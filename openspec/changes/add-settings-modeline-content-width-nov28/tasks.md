@@ -32,3 +32,11 @@
 - [x] 5.1 将 modeline range 的 visually-hidden label 实际挂载进 DOM；新增 `toHaveAccessibleName("内容区域宽度")` 断言，旧实现先行 FAIL，修复后 PASS。
 - [x] 5.2 新增独立名称缺失反例 `negative-a11y-name-red.log`；补有效关闭焦点反例 `negative-focus-return-red.log`，不再把实际 PASS 的 `negative-focus-red.log` 计入反向证据。
 - [ ] 5.3 复跑目标 Chromium、相关单测、build、验收静态与 quick；不跑完整 visual/native，不更新基线，不 merge/archive。
+
+
+## 6. 完整视觉失败分类与旧合同更新
+
+- [x] 6.1 逐项读取 12 个失败：设置 10 项与 modeline 均为新增区块导致的旧像素基线差异，实际图未见真实横向溢出或 provider 布局回归；titlebar 为旧右段文本正则漏掉“↔栏宽”。
+- [x] 6.2 共享 `openSettings` 新增阅读 range 的可见性、可访问名称（随语言）与上下限断言；provider CRUD、vision、dirty、焦点圈定等原判据全部保留。
+- [x] 6.3 titlebar 补栏宽可见性与完整右段拼接，modeline 补栏宽可见性与文本；移除入口/阅读节的反向故障均真实 FAIL 后恢复，受影响 spec 52/52 PASS。
+- [ ] 6.4 12 张像素基线仅列候选到主仓 `baseline-candidates/`，待 Alex 过目；不更新正式基线，不跑完整 visual/native，不 merge/archive。

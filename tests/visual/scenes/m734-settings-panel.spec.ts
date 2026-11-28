@@ -264,7 +264,12 @@ async function openSettings(page: Page, options: SettingsStubOptions): Promise<v
   await page.keyboard.press("Meta+Comma");
   await expect(page.locator(".lumir-set-panel")).toBeVisible();
   await expect(page.locator(".lumir-set-section-title")).toHaveCount(3);
-  // 等 settings_get 落地：加载态里两节标题已经在 DOM 里（静态头），只看标题会读到半成品。
+  const contentWidth = page.locator("#lumir-settings-content-width");
+  await expect(contentWidth).toBeVisible();
+  await expect(contentWidth).toHaveAccessibleName(language === "en" ? "Content area width" : "内容区域宽度");
+  await expect(contentWidth).toHaveAttribute("min", "760");
+  await expect(contentWidth).toHaveAttribute("max", "1200");
+  // 等 settings_get 落地：加载态里三节标题已经在 DOM 里（静态头），只看标题会读到半成品。
   await expect(page.locator(".lumir-set-status")).not.toHaveText("正在读取配置文件…");
   await page.locator(".lumir-set-provider-row, .lumir-set-empty").first().waitFor();
 }
@@ -1594,6 +1599,7 @@ test("设置阅读节候选：三主题与窄窗，range 完整可见且不溢�
     { theme: "light", width: 1200 },
     { theme: "dark", width: 1200 },
     { theme: "eink", width: 1200 },
+    { theme: "light", width: 900 },
     { theme: "light", width: 560 },
   ] as const) {
     await page.setViewportSize({ width: item.width, height: 800 });
