@@ -40,3 +40,11 @@
 - [x] 6.2 共享 `openSettings` 新增阅读 range 的可见性、可访问名称（随语言）与上下限断言；provider CRUD、vision、dirty、焦点圈定等原判据全部保留。
 - [x] 6.3 titlebar 补栏宽可见性与完整右段拼接，modeline 补栏宽可见性与文本；移除入口/阅读节的反向故障均真实 FAIL 后恢复，受影响 spec 52/52 PASS。
 - [ ] 6.4 12 张像素基线仅列候选到主仓 `baseline-candidates/`，待 Alex 过目；不更新正式基线，不跑完整 visual/native，不 merge/archive。
+
+
+## 7. native 38 验收 oracle 修正
+
+- [x] 7.1 按真实 WK AX 把 modeline 入口从 `AXButton` 改为 `AXPopUpButton`，完整读屏名和 AXSlider「内容区域宽度」持焦判据不变，不修改产品角色。
+- [x] 7.2 修正快捷键与 `waitFor` 形状、模态期间编辑器读取时机和设置 range 调值通道：modeline 拖到约 840，设置真实拖到上限 1200；不在模态打开时读取 AXTextArea。
+- [x] 7.3 串行 native 38 最终 1/1 PASS、29 条断言、0 失败；配置合并写、文档 sha/mtime 与逐字文本、重启保持全部通过。完整证据复制到主仓 `.local/reviews/settings-modeline-content-width-nov28/native-38-pass/`。
+- [ ] 7.4 完整 visual、merge/archive 不在本任务范围，正式基线不更新。
