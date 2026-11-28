@@ -54,6 +54,12 @@ const REGISTRY: RegistryEntry[] = [
   {
     tier: "list",
     shape: "relative",
+    selectors: [".content-width-popover"],
+    note: "阅读栏宽：`min(320px, 100vw − 28px)`，原生 Popover 贴 modeline 上方并落在视口内。",
+  },
+  {
+    tier: "list",
+    shape: "relative",
     selectors: [".lumir-qo"],
     note: "Quick Open：`clamp(26em,50vw,56em)` + viewport 夹取；只随视口/字号变，O7 输入框置底。",
   },
@@ -318,11 +324,12 @@ test("浮层宽度注册表与源码双向对齐，且各档声明实际成立",
   );
 });
 
-test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {
+test("注册表覆盖盘点出的全部浮层壳（18 个选择器）", () => {
   const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
   assert.deepEqual(
     detected,
     [
+      ".content-width-popover",
       ".ft-menu",
       ".lumir-goto",
       ".lumir-hp-ctxpop",

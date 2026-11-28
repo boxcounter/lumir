@@ -210,7 +210,7 @@ test("fullscreenTableAt：空表集 / 边界位置不抛错", () => {
 
 test("触发钮读屏名与文案 deck D124 逐字一致", async () => {
   const { TABLE_TRIGGER_LABEL, TABLE_TRIGGER_CLASS, TABLE_SLOT_CLASS } = await import("../../src/preview/table-trigger.ts");
-  // deck（文案-Copy.md）里 D124 的中文列就是这一串；两边漂移即红（与 D120/D122 的同款对账）。
+  // deck（文案-Copy.md）里 D124 的中文列就是这一串；两边漂移即红（与 D121/D122 的同款对账）。
   assert.equal(TABLE_TRIGGER_LABEL(), "放大查看表格");
   assert.equal(TABLE_TRIGGER_LABEL(), COPY["D124"].zh, "常量与文案表同源（deck D124）");
   // 三个常量是样式 / 测试 / 克隆卫生共用的单一来源：改一处即三处一致，故这里也钉住取值。

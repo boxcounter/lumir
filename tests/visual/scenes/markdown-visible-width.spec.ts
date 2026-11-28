@@ -59,7 +59,6 @@ interface WindowReading {
   endMarkerRight: number | null;
   gutterLeft: number | null;
   gutterRight: number | null;
-  handleRight: number | null;
   scrollTop: number;
 }
 
@@ -164,7 +163,6 @@ async function readWindow(page: Page, paneIndex = 0): Promise<WindowReading> {
     const title = box(pane.querySelector(".cm-lp-doc-title-outer"));
     const endMarker = box(pane.querySelector(".cm-lp-end-marker"));
     const gutter = box(pane.querySelector(".cm-gutters"));
-    const handle = box(pane.querySelector(".content-width-handle-right"));
     const layer = pane.querySelector(".cm-layer");
     const result = {
       left: contentBox.left, right: contentBox.right, textLeft, textRight,
@@ -182,7 +180,6 @@ async function readWindow(page: Page, paneIndex = 0): Promise<WindowReading> {
       titleLeft: title?.left ?? null, titleRight: title?.right ?? null,
       endMarkerLeft: endMarker?.left ?? null, endMarkerRight: endMarker?.right ?? null,
       gutterLeft: gutter?.left ?? null, gutterRight: gutter?.right ?? null,
-      handleRight: handle ? handle.left + handle.width / 2 : null,
       scrollTop: scroller.scrollTop,
     };
     if (args.mutation === "glyph") result.visibleRight = result.right + 2;
@@ -217,7 +214,6 @@ function expectVisibleWindow(reading: WindowReading, wrap: boolean): void {
     expect(Math.abs(reading.endMarkerLeft - reading.left)).toBeLessThanOrEqual(0.51);
     expect(Math.abs((reading.endMarkerRight ?? 0) - reading.right)).toBeLessThanOrEqual(0.51);
   }
-  if (reading.handleRight !== null) expect(Math.abs(reading.handleRight - reading.right)).toBeLessThanOrEqual(0.51);
 }
 
 function expectEndReachable(reading: WindowReading): void {

@@ -234,7 +234,6 @@ const COPY_TABLE = {
   D117: { zh: "没有匹配的条目", en: "No matching items" },
   D118: { zh: "输入以筛选", en: "Type to filter" },
   D119: { zh: "筛选", en: "Filter" },
-  D120: { zh: "调整内容宽度", en: "Adjust content width" },
   D121: {
     zh: "内容宽度没能存进配置：{reason}（本次调整仍生效，重启后恢复）",
     en: "Couldn't save the content width: {reason} (the new width applies now, but reverts after restart)",
@@ -816,7 +815,7 @@ const COPY_TABLE = {
   },
   // 分隔条的读屏名（M319，change pane-system-split-view 分组 6.2 的零视觉影响部分）。
   // 消费者是装配层 `src/main.ts` 的 `SPLITTER_LABEL`（`createPaneHandle` 建元素时写、
-  // `onRelabel` 重写）。与栏宽手柄的读屏名（D120，同为 role=separator）是两条不同的东西。
+  // `onRelabel` 重写）。与已退场的阅读栏手柄读屏名是两条不同的东西。
   D368: {
     zh: "分隔条——拖拽调整左右两个 pane 的宽度",
     en: "Divider — drag to resize the two panes",
@@ -1995,8 +1994,8 @@ const COPY_TABLE = {
   // -------------------------------------------------------------------------
   D698: { zh: "设置", en: "Settings" },
   D699: {
-    zh: "模型接入与自动化 · 配置文件 {path}",
-    en: "Model access and automation · Config file {path}",
+    zh: "阅读、模型接入与自动化 · 配置文件 {path}",
+    en: "Reading, model access and automation · Config file {path}",
   },
   D700: { zh: "关闭设置（Escape）", en: "Close settings (Escape)" },
   D701: { zh: "模型接入", en: "Model access" },
@@ -3141,6 +3140,26 @@ const COPY_TABLE = {
     zh: "在笔记旁运行 AI 工作会话。",
     en: "Keep an AI working session beside your notes.",
   },
+  // 设置 + modeline 的阅读栏宽入口（change add-settings-modeline-content-width-nov28）。
+  D1096: { zh: "阅读", en: "Reading" },
+  D1097: { zh: "内容区域宽度", en: "Content area width" },
+  D1098: {
+    zh: "所有 Markdown 与所有 pane 共用同一栏宽。窗口不足时只收缩实际列宽，不改配置。",
+    en: "All Markdown documents and panes share one width. Limited space only narrows the visible column; it does not change the config.",
+  },
+  D1099: {
+    zh: "拖动时实时预览；松手保存一次。文档内容不变。",
+    en: "Drag to preview live; release to save once. Document content stays unchanged.",
+  },
+  D1100: { zh: "栏宽：调整阅读内容区域宽度", en: "Width: adjust the reading content area width" },
+  D1101: { zh: "{width} px", en: "{width} px" },
+  D1102: { zh: "栏宽", en: "Width" },
+  D1103: { zh: "阅读栏宽", en: "Reading width" },
+  D1104: {
+    zh: "此项即时预览，松手保存；其他设置仍在点“保存”后生效。",
+    en: "This setting previews live and saves on release; other settings still apply when you choose Save.",
+  },
+  D1105: { zh: "{width} 像素", en: "{width} pixels" },
 
 } satisfies Record<string, CopyEntry>;
 

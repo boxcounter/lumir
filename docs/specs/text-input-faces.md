@@ -95,6 +95,7 @@ email / password / number），默认「不认识就不算输入面」。判据 
 | 键位面板查询框 | 原生 `input`（`src/bindings-panel.ts`） | 同上 | `text-input-select-all-nov26` |
 | 设置面板文本框 | 原生 `input`（`src/settings-panel.ts`） | 同上 | 静态清单 + 统一行为（无独立 ⌘A 用例） |
 | 审批理由 | 原生 `textarea`（`src/harness-panel.ts`） | 同上 | 静态清单 + 统一行为 |
+| modeline 阅读栏宽 range（**非文本面**） | 原生 `input[type=range]`（`src/content-width-popover.ts`） | `selectAllAt` 的类型正向清单排除，⌘A 落回平台 | 静态清单 + range 类型边界 |
 | 表格 / 代码块全屏 | 只读内容根（`src/table-fullscreen.ts` / `src/code-block-fullscreen.ts`） | 遮罩自己的 `selectAllOf`（**不在**输入面分派内） | `m642-overlay-select-all` |
 
 Skill 候选与 wikilink 候选没有独立输入框——它们过滤的是 composer 文本，⌘A 归 composer 面。

@@ -745,6 +745,12 @@ export async function stubTauri(
           ...((w.__uiValueWrites as Array<{ key: string; value: unknown }>) ?? []),
           { key: String(args.key), value: args.value },
         ];
+        if (current !== null) {
+          current.config = {
+            ...(current.config as Record<string, unknown> | undefined),
+            [String(args.key)]: args.value,
+          } as VaultFixture["config"];
+        }
         return null;
       },
       vault_current: () => {

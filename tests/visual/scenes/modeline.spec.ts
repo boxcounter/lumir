@@ -31,6 +31,7 @@ test("modeline 条带：五段文本逐字钉住 + 元素级基线", async ({ pa
   // （change global-line-numbers-toggle-nov23 的常驻归因出口，默认读数为 off）+ 主题指示钮
   // （M237 的常驻归因出口）。
   await expect(page.locator(".modeline-meta")).toHaveText("Markdown · 7 行 · UTF-8");
+  await expect(page.locator(".modeline-content-width")).toHaveAttribute("aria-label", "栏宽：调整阅读内容区域宽度");
   await expect(page.locator(".modeline-line-numbers")).toHaveText("off");
   await expect(page.locator(".modeline-theme")).toHaveText("light");
 

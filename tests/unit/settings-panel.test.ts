@@ -968,10 +968,13 @@ test("结构：设置面板源码里没有 TAB / 侧边导航与独立命名摘�
   assert.equal(/摘要/.test(source), false);
 });
 
-test("结构：单页两节——源码里恰好两个设置节（模型接入 / 自动化）", () => {
+test("结构：单页三节——阅读 / 模型接入 / 自动化，栏宽不进 Draft", () => {
   const source = readFileSync(path.join(root, "src/settings-panel.ts"), "utf8");
-  assert.equal((source.match(/element\("section", "lumir-set-section"\)/g) ?? []).length, 2);
-  assert.equal((source.match(/lumir-set-section-title/g) ?? []).length, 2);
+  assert.equal((source.match(/element\("section", "lumir-set-section(?:\s|")/g) ?? []).length, 3);
+  assert.equal((source.match(/lumir-set-section-title/g) ?? []).length, 3);
+  assert.match(source, /lumir-set-reading/);
+  const draftBody = source.slice(source.indexOf("export function createDraft"), source.indexOf("export function defaultSelection"));
+  assert.doesNotMatch(draftBody, /content_width/);
 });
 
 test("draftIsDirty：配置里本来就有显式开关 → 打开即干净（基线比较，不把既有显式值当 dirty）", () => {

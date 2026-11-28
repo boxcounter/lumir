@@ -110,7 +110,14 @@ import type { DocumentSwitchOptions, TabsHandle } from "./tabs";
 import { shouldClaimFocus } from "./focus-claim";
 import { createBindingsPanel } from "./bindings-panel";
 import { createSettingsPanel } from "./settings-panel";
-import { WIDTH_HANDLE_LABEL, WIDTH_SAVE_FAILED_TEXT, createContentWidthDrag } from "./content-width";
+import {
+  WIDTH_SAVE_FAILED_TEXT,
+  WIDTH_VALUE_TEXT,
+  bindContentWidthRange,
+  createContentWidthGesture,
+} from "./content-width";
+import type { ContentWidthControls } from "./content-width";
+import { createContentWidthPopover } from "./content-width-popover";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   SIDEBAR_HIDDEN_CLASS,
@@ -390,8 +397,7 @@ let splitRatio = DEFAULT_SPLIT_RATIO;
 let dividerEl: HTMLElement | null = null;
 /** 分隔条拖拽控制器（与 dividerEl 同生命周期；元素移除前先摘监听）。 */
 let dividerDrag: DividerDrag | null = null;
-/** 分隔条的读屏名（M319，文案 D368）：`role=separator` 需要一句可读的身份——它与栏宽拖拽手柄
- *  （同为 `role=separator`、读屏名 D120）是两回事，读屏不该听到两个无名的分隔符。元素在分栏时
+/** 分隔条的读屏名（M319，文案 D368）：`role=separator` 需要一句可读的身份，元素在分栏时
  *  现建、close 时移除，因此没有「挂载时写死」的问题；语言切换由下方 onRelabel 重写
  *（design §5.2 的不变量：挂载后无法重写的语言相关文本 MUST NOT 存在）。 */
 const SPLITTER_LABEL = (): string => t("D368");
@@ -1073,8 +1079,7 @@ const editor: EditorHandle = {
   ) as Record<EditorCommandId, CommandRunner>,
   setMode: (mode) => {
     forEachEditor((handle) => handle.setMode(mode));
-    syncWidthHandleVisibility();
-  },
+    },
   mode: () => activeEditor().mode(),
   setWrap: (next) => forEachEditor((handle) => handle.setWrap(next)),
   wrapSettings: () => activeEditor().wrapSettings(),
@@ -1701,28 +1706,40 @@ async function copyPathLine(path: string | undefined, line: number): Promise<voi
   }
 }
 
-// 栏宽拖拽手柄（M228，change content-width-drag）：DOM 在 shell（编辑器 pane 的覆盖层），
-// 控制器在 src/content-width.ts；装配侧给三样东西——当前宽度的读写口（editor 闭包真源）、
-// 松手后的持久化（D3：通用键值合并写命令 config_set_ui_value，写失败降级为 toast + 诊断
-// 日志，运行期宽度**不回滚**——与 remember_last_vault 的「主结果不受写失败影响」同口径）。
-const widthDrag = createContentWidthDrag({
-  // 坐标参照系 = pane A 挂载元素（覆盖层就挂在它里面；M316 容器化后下沉一层，几何不变）。
-  // 栏宽手柄只有 pane A 槽这一套：栏宽是全局 token，双栏时手柄留在 root pane（已知过渡
-  // 形态，记录在 M316 完成报告）。
-  pane: shell.editorPane,
-  overlay: shell.widthHandles.overlay,
-  leftHandle: shell.widthHandles.left,
-  rightHandle: shell.widthHandles.right,
-  content: editor.view.contentDOM,
-  scroller: editor.view.scrollDOM,
-  getWidth: () => editor.contentWidth(),
-  setWidth: (width) => editor.setContentWidth(width),
-  onCommit(width) {
-    configSetUiValue("content_width", width).catch((e: unknown) => {
-      toast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
-      logEvent("config_warning", { source: "content-width", message: errorMessage(e) });
+// 设置与 modeline 共用同一运行期栏宽；range 只记录各自手势起点，不复制当前值。
+function commitContentWidth(width: number): void {
+  configSetUiValue("content_width", width).catch((e: unknown) => {
+    toast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
+    logEvent("config_warning", { source: "content-width", message: errorMessage(e) });
+  });
+}
+
+const contentWidthRanges: Array<{ range: HTMLInputElement; output: HTMLOutputElement }> = [];
+const contentWidthControls: ContentWidthControls = {
+  register(range, output) {
+    const gesture = createContentWidthGesture({
+      getWidth: () => editor.contentWidth(),
+      setWidth: (width) => editor.setContentWidth(width),
+      onCommit: commitContentWidth,
+      onSync: () => contentWidthControls.sync(),
     });
+    bindContentWidthRange(range, gesture);
+    contentWidthRanges.push({ range, output });
+    contentWidthControls.sync();
   },
+  sync() {
+    const width = editor.contentWidth();
+    for (const { range, output } of contentWidthRanges) {
+      range.value = String(width);
+      range.setAttribute("aria-valuetext", WIDTH_VALUE_TEXT(width));
+      output.value = t("D1101", { width });
+    }
+  },
+};
+const contentWidthPopover = createContentWidthPopover({
+  mount: document.body,
+  trigger: shell.modelineContentWidth,
+  controls: contentWidthControls,
 });
 
 // 左栏宽度（change add-sidebar-resize-hide-and-root-create，design §1）——唯一运行期真源 =
@@ -1827,7 +1844,6 @@ function renderNotice(text: string, action?: { label: string; run: () => void })
   placeNotice();
   // 覆盖层在场时宿主 pane 的空工作区让位：不可见按钮 MUST NOT 留在 Tab 序里。
   syncEmptySurfaces();
-  widthDrag.setVisible(false); // 覆盖层在：栏宽手柄 MUST NOT 出现（spec「空态无手柄」）
 }
 
 function showNotice(text: string) {
@@ -1852,33 +1868,17 @@ function renderFirstRunTips(): void {
 function showFirstRunTips(): void {
   firstRunTipsVisible = true;
   renderFirstRunTips();
-  widthDrag.setVisible(false);
   relabelNotice = renderFirstRunTips;
   renderAllTabStrips();
   firstRunTipsEl?.focus();
 }
 
-/** 阅读手柄只服务 Markdown；root 宿主与活跃 doc 会话必须同型，覆盖层 / tips / 空工作区优先隐藏。 */
-function syncWidthHandleVisibility(): void {
-  const root = docPanes()[0];
-  const rootIsMarkdown = root?.handle.kind === "doc" && root.handle.editor.mode() === "md";
-  const hasDoc = visibleTabsOf(activeEditor().sessions()).length > 0;
-  widthDrag.setVisible(
-    notice.hidden &&
-      !firstRunTipsVisible &&
-      hasDoc &&
-      rootIsMarkdown &&
-      activeEditor().mode() === "md",
-  );
-}
-
-/** 撤下 tips：清 flag、移除 DOM、恢复 widthDrag 与可编辑性；由 showEditor 统一调用。 */
+/** 撤下 tips：清 flag、移除 DOM、恢复可编辑性；由 showEditor 统一调用。 */
 function hideFirstRunTips(): void {
   if (!firstRunTipsVisible) return;
   firstRunTipsVisible = false;
   firstRunTipsEl?.remove();
   firstRunTipsEl = null;
-  syncWidthHandleVisibility();
   renderAllTabStrips();
 }
 
@@ -1892,7 +1892,6 @@ function showEditor() {
   }
   // 覆盖层撤下后空工作区按「有没有标签」重新在场（有文档时仍隐藏）。
   syncEmptySurfaces();
-  syncWidthHandleVisibility();
 }
 
 // 瞬时提示（锚点缺失 / 创建结果 / 解析错误）：**发起它的 pane** 右下角浮条，自动消隐。
@@ -2994,9 +2993,6 @@ function syncActiveDocument({ passiveOverlayClose = false }: DocumentSwitchOptio
   // 大纲浮层打开期间活跃 pane / 前台文档变化 ⇒ 内容源即时换源（M317 2.1；未打开时 no-op）。
   toc.sourceChanged();
   tree.setCurrentPath(session.path);
-  // 会话 / pane 激活后先按内容模式同步阅读手柄，再贴合 Markdown 列缘。
-  syncWidthHandleVisibility();
-  widthDrag.reposition();
   // 标签账本与各 pane 会话表对齐（M317 标签级接线）：这是「标签集合 / 归属变化」的唯一同步点，
   // 开 / 关 / 移动标签与实例内部建会话都汇到这里。
   reconcilePaneLedger();
@@ -3651,7 +3647,10 @@ const harnessPanel = createHarnessPanel({  shell,
   },
   // 模型 chip 空态的「去设置」（design §8）：与 ⌘, 走同一条面板入口（settingsPanel 在下方
   // 声明；这条回调只在用户点击时求值，没有初始化顺序依赖）。
-  openSettings: () => settingsPanel.open(),
+  openSettings: () => {
+    contentWidthPopover.close();
+    settingsPanel.open();
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -4073,7 +4072,10 @@ const commands: CommandRuntime = {
   "app.describe-bindings": () => bindingsPanel.toggle(),
   // 设置面板（change add-model-automation-settings-oct24 tasks §5.1）：⌘, 与菜单「设置…」
   // 是同一条命令的键盘 / 鼠标两条路径（菜单项不带 accelerator，否则 [keys] 重绑会失效）。
-  "app.settings-open": () => settingsPanel.toggle(),
+  "app.settings-open": () => {
+    contentWidthPopover.close();
+    settingsPanel.toggle();
+  },
   // 文件内搜索（M139）：能力与 panel 在 src/search.ts，此处只把编辑器视图交过去。
   // 作用域 global——焦点在文件树 / 搜索框里时同样要能开（⌘F 的 mac 惯例，理由见 keys.ts）。
   // M317 2.7：交出的是**活跃 pane** 的视图；panel 在构造期绑死这一个 view、此后只用它
@@ -4316,6 +4318,7 @@ const settingsPanel = createSettingsPanel({
   mount: document.body,
   inertRoot: app,
   restoreFocus: () => focusActiveDocPaneEntry(),
+  contentWidth: contentWidthControls,
   // design §8：面板关闭时发一次既有 configGet 重取（provider / configured 可能已变），
   // 不引入全局配置状态层。
   onClosed: () => {
@@ -4416,7 +4419,10 @@ const MENU_COMMANDS: Record<string, CommandRunner | undefined> = {
   "describe-bindings": () => bindingsPanel.toggle(),
   // change add-model-automation-settings-oct24：应用菜单「设置…」与 ⌘, 走同一条命令实现
   // （`app.settings-open` 的 toggle）；菜单项本身不带 accelerator（spec「设置面板入口」）。
-  settings: () => settingsPanel.toggle(),
+  settings: () => {
+    contentWidthPopover.close();
+    settingsPanel.toggle();
+  },
   // change add-acceptance-installed-app-pause：File → Save All 与命令层同一条实现
   // （`document.save-all`），不新开第二条保存链路或第二个屏障。
   saveAll: commands["document.save-all"],
@@ -4515,11 +4521,7 @@ onRelabel(() => {
   // 首启 tips 与 notice 的动作标签同样是解析过的字符串，切换语言时按当前语言重建一次
   //（与树空态同一条 design §5.2 不变量）。
   relabelNotice?.();
-  // 栏宽手柄的读屏名：`createShell` 在挂载时写死（D120），它没有「打开」这个点时重写的机会，
-  // 因此必须走重绘注册（design §5.2 的不变量：挂载后无法重写的语言相关文本 MUST NOT 存在）。
-  const handleLabel = WIDTH_HANDLE_LABEL();
-  shell.widthHandles.left.setAttribute("aria-label", handleLabel);
-  shell.widthHandles.right.setAttribute("aria-label", handleLabel);
+  contentWidthControls.sync();
   // 分隔条的读屏名（M319，D368）：只在分栏态在场（dividerEl 非 null），切换语言时同样要重写。
   if (dividerEl !== null) dividerEl.setAttribute("aria-label", SPLITTER_LABEL());
   // 普通 / 双 pane 空态与首启共享同一文案源：原位重建全部常驻 region，保留 hidden 与焦点。
@@ -5065,10 +5067,11 @@ consumeConfigSnapshot().then((snapshot) => {
     console.warn(`lumir: ${warning}`);
     logEvent("config_warning", { source: "config", message: warning });
   }
-  // 阅读栏宽（M228，change content-width-drag）：配置给的是**启动时的初值**——运行期由栏宽
-  // 拖拽推进并回写 `ui.content_width`（D3），因此不存在「运行期态 vs 配置默认」的双真源。
+  // 阅读栏宽：配置给启动初值；设置与 modeline 的 range 推进并回写同一配置键。
   // 前端不判区间（Rust 侧 validate 已越界回落默认 + warning，与主题同口径）。
   editor.setContentWidth(snapshot.config.ui.content_width);
+  contentWidthControls.sync();
+  shell.modelineContentWidth.hidden = false;
   // 左栏宽度（change add-sidebar-resize-hide-and-root-create）：配置给的是**启动时的意图值**
   // ——运行期由分隔条拖拽推进并回写 `ui.sidebar_width`，因此不存在「运行期态 vs 配置默认」的
   // 双真源。前端不判静态区间（Rust 侧 validate 已越界回落默认 + warning）；窗口四成的显示

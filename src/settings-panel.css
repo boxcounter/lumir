@@ -450,6 +450,39 @@
   line-height: 1.45;
 }
 
+.lumir-set-range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 12px;
+}
+
+.lumir-set-range {
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--accent-fill);
+  cursor: pointer;
+}
+
+.lumir-set-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.lumir-set-range-value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.lumir-set-range-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
 .lumir-set-field-error {
   margin: 0;
   font-size: 11.5px;

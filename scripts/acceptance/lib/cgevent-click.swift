@@ -15,7 +15,7 @@
 //   mode 5 = 拖拽（需 x2 y2）：leftMouseDown at (x,y) → 24 步 leftMouseDragged 插值到 (x2,y2) →
 //            leftMouseUp——**套件动作 `drag` 用这条**（M228：KimiCU 的 drag 工具在 WKWebView 里
 //            连文本选择都造不出来，与 dblclick 同一类注入边界）。**它的可用边界（M536 定案）**：
-//            对栏宽手柄 / 文件树拖放 / 1px 抖动点击这类 DOM 控件目标成立；**在 CM 编辑器正文上
+//            对原生滑块 / 文件树拖放 / 1px 抖动点击这类 DOM 控件目标成立；**在 CM 编辑器正文上
 //            造不出任何文本选区**（裸拖 / 前置 hover / 段内短拖三变体 3/3 全败，带修饰 flag 的
 //            点击——mode 6——也不延拓选区）。编辑器侧需要选区只用双击族（mode 2，套件动作
 //            `doubleClick`）或键盘 chord（`⌘A` 本机不可行）——见 REVIEW.md 「编辑器选区双击族」条。

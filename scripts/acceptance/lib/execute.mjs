@@ -964,7 +964,7 @@ export function checkScenario(scenario) {
     if (step.do === "configWrite" && step.mode !== undefined && typeof step.mode !== "string")
       push(`${at} do=configWrite 的 mode 需要字符串（editor.mode），实际 ${JSON.stringify(step.mode)}`);
     if (step.do === "drag" && (!step.target || (step.dx === undefined && step.dy === undefined)))
-      push(`${at} do=drag 需要 target（带 bbox 的节点、{x,y} 窗口局部坐标或 textareaEdge）与 dx/dy 位移（窗口局部点）`);
+      push(`${at} do=drag 需要 target（带 bbox 的节点或 {x,y} 窗口局部坐标）与 dx/dy 位移（窗口局部点）`);
     // 选区正观测（M501）：与 ax.has 同一 matcher 口径（子串或 /正则/），写错类型会在真机
     // 等一整轮才发现——静态这里按「拼错即静默不生效」的同一口径挡掉。
     if (step.do === "drag" && step.selection !== undefined && (typeof step.selection !== "string" || !step.selection))
@@ -1817,7 +1817,7 @@ async function globFiles(full) {
  */
 /**
  * 读系统剪贴板（M244）：**只有这一条固定命令**——套件刻意不引入通用 shell 通道
- *（38-content-width-drag 记过这条口径），这里要的只是一个可断言的读数出口。
+ *（套件刻意不引入通用 shell 通道），这里要的只是一个可断言的读数出口。
  * 返回值区分「读到空串」与「读失败」：后者由调用方一律判 FAIL，不许当成空。
  *
  * **行尾归一（M277 补，实测踩到）**：AppleScript 把粘贴板的文本强制按**经典 Mac 行尾**（CR）
@@ -1879,7 +1879,7 @@ async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button } = {}
  * `focusWindow click` 与 `clickEditor real` 共用的**唯一**一份。
  *
  * 三个坐标空间在一处换算：AXTextArea 的 bbox 是 mode=full 快照的**截图像素**；`dx` / `dy` 是
- * **窗口局部点**（与 `drag {x,y}` / `textareaEdge` / mode=ax 的 bbox 同一空间）；两者相加之前先
+ * **窗口局部点**（与 `drag {x,y}` / mode=ax 的 bbox 同一空间）；两者相加之前先
  * 把 bbox 折成点（`窗口宽 ÷ 截图宽`），最后加窗口原点 = Quartz 屏幕点
  * （`injectClickWithClickState` 的口径）。
  *
@@ -4905,18 +4905,12 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return `窗口局部 ${Math.round(local.x)},${Math.round(local.y)} → 屏幕 ${Math.round(point.x)},${Math.round(point.y)}｜${out}`;
     }
     case "drag": {
-      // 拖拽（M228，content-width-drag）：栏宽手柄这类「只能拖」的控件没有点击语义。KimiCU 的
-      // drag 工具在 WKWebView 里**不产生 DOM 拖拽**（实测：对手柄与对正文文本各试一次，连文本
-      // 选择都造不出来——与 dblclick 同一类注入边界），因此走 doubleClick 同一条
+      // 拖拽：KimiCU 的 drag 工具在 WKWebView 里不产生 DOM 拖拽，因此走 doubleClick 同一条
       // swift + CGEvent 通道（mode 5：down → 插值 dragged → up），坐标换算也完全同口径：
       // 先拿前台（真鼠标拖拽落在最上层那扇窗），再把窗口局部点换算成 Quartz 屏幕坐标。
-      //
       // target 两种形态（窗口局部点空间，mode=ax 的 bbox）：
       //   1. `{role,name|any,nth}`：节点 bbox 中心（target.dx0/dy0 给 0..1 偏移）；
-      //   2. `{textareaEdge: "left"|"right"}`：编辑器列缘——WKWebView 把 role=separator 暴露成
-      //      **无 bbox 的 AXSplitter**（M228 实测：节点在树里、名字对，frame 为空），手柄节点
-      //      定位不可用；AXTextArea 的 bbox 即 `.cm-content` 的 border box（手柄命中区贴其左右缘
-      //      ±5px），从列缘内侧 2px、中高处起拖等价于抓住手柄。
+      //   2. `{x,y}`：窗口局部坐标。
       const fg = await tryForeground(cu, p, { retries: step.retries ?? 4 });
       if (!fg.frontmost) {
         throw new Error(
@@ -4933,13 +4927,6 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         if (t.x !== undefined) {
           // 窗口局部坐标直给（M236：标题栏标识块这类不一定有 AX bbox 的展示元素）
           local = { x: t.x, y: t.y };
-        } else if (t.textareaEdge !== undefined) {
-          const ta = ax.textarea;
-          if (!ta?.bbox) throw new Error("drag(textareaEdge)：编辑器节点没有 bbox，无法定位列缘");
-          local = {
-            x: t.textareaEdge === "left" ? ta.bbox.x + 2 : ta.bbox.x + ta.bbox.w - 2,
-            y: ta.bbox.y + ta.bbox.h / 2,
-          };
         } else {
           const node =
             t.any !== undefined

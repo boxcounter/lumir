@@ -1,0 +1,27 @@
+# Tasks: add-settings-modeline-content-width-nov28
+
+## 1. 合同与失败先行
+
+- [x] 1.1 阅读 AGENTS/REVIEW、当前实现、2026-11-27 研究与原型，并用 modern-web-guidance 核对原生 range、表单、Popover 与焦点。
+- [x] 1.2 新建 change，记录 Alex 已批准范围、单源/提交例外、旧手柄切断与视觉保真；不提前改 living spec。
+- [x] 1.3 先写纯逻辑、真实前端与设置结构断言，在旧实现上取得预期 FAIL；实现后逐类故障注入反向必红并恢复绿，证据落主仓 `.local/reviews/settings-modeline-content-width-nov28/`。
+
+## 2. 实现
+
+- [x] 2.1 共享 range 控制器只记录手势起点；`input` 实时广播预览且零写，`change` 且变化才经既有合并写一次，双入口同步。
+- [x] 2.2 设置新增“阅读 / 内容区域宽度”原生 range；不进入 Draft/脏判定/页级还原/settings_apply，保存中禁用。
+- [x] 2.3 modeline 新增宽窗文字、窄窗 24×24 的“↔ 栏宽”入口与原生 Popover；焦点进出、Escape、light dismiss 和设置互斥正确，其他控件不溢出。
+- [x] 2.4 删除旧手柄 DOM/控制器/样式/装配调用及 `textareaEdge` 验收死面；code 满 pane、Markdown 可见宽度、代码块/宽表局部横滚不改。
+- [x] 2.5 更新文案 deck、配置参考与注释，保持 `ui.content_width` 唯一配置居所，无新依赖。
+
+## 3. 自动化与候选
+
+- [x] 3.1 目标纯逻辑与真实前端场景覆盖双入口、预览/提交、交叉一致、重开/重载、文档不变、焦点、三节、窄窗和保存中禁用。
+- [x] 3.2 场景 38 改为真实 range 双入口、合并写、文档零写、重启保持；同步 COVERAGE 与验收 README，`node scripts/acceptance/run.mjs --check` 通过，不跑 native。
+- [x] 3.3 生成宽/窄、三主题、双 pane 与设置页候选到主仓 `.local/reviews/settings-modeline-content-width-nov28/`，实际查看；不更新正式基线。
+- [x] 3.4 跑目标测试、`pnpm test`、`pnpm build`、验收静态与 `scripts/gate.sh quick`，记录命令原文、计数和退出码；不跑完整 visual/native。
+
+## 4. 收口
+
+- [x] 4.1 清扫旧手柄与旧表述，核对无兼容/双写/迁移残留，无真实 vault 内容，无新增依赖或基线 diff。
+- [ ] 4.2 在指定 mission 分支提交并返回 exact tip、验证、候选和未跑项；不 merge/push/archive。后续独立评审、merge 与归档不在本任务范围，故不启用归档跟踪队列。

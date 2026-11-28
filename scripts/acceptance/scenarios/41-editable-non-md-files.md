@@ -2,7 +2,7 @@
 id: "41-editable-non-md-files"
 item: 41
 tier: full
-title: 非 md 文本文件满 pane 且无阅读手柄——键入 / dirty / ⌘S 落盘 / 撤销收窄，外部修改走同一组冲突双逃生口
+title: 非 md 文本文件满 pane 且无旧栏宽手柄——键入 / dirty / ⌘S 落盘 / 撤销收窄，外部修改走同一组冲突双逃生口
 fixtures: [notes.txt, nonmd-config.yaml, LICENSE]
 open: notes.txt
 marker: "真机验收用的非 md 文件"
@@ -16,7 +16,7 @@ steps:
         file: { path: notes.txt, exists: true }
       - label: 渲染态可读（正向锚点：本次 AX 读取是活的）
         editor: { has: "真机验收用的非 md 文件" }
-      - label: code 满 pane 工作区没有阅读栏宽手柄（Markdown 才有两条同名 separator）
+      - label: code 满 pane 工作区没有旧栏宽手柄（全局已删除该控制）
         ax: { count: { pattern: "/AXSplitter \\(调整内容宽度\\)/", exact: 0 } }
       - label: 打开 code 不写阅读栏宽度配置
         file: { path: "env:config.json", not: "content_width" }

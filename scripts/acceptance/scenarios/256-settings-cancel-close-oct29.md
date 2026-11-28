@@ -20,11 +20,11 @@ steps:
   - name: 等面板落到可观测终态
     do: waitFor
     waitFor:
-      has: ["模型接入与自动化 · 配置文件", "还没有 provider"]
+      has: ["阅读、模型接入与自动化 · 配置文件", "还没有 provider"]
     timeoutMs: 20000
     expect:
       - label: 面板打开在配置文件上
-        ax: { has: "模型接入与自动化 · 配置文件" }
+        ax: { has: "阅读、模型接入与自动化 · 配置文件" }
       - label: 干净态：状态行写明没有未保存的修改
         ax: { has: "没有未保存的修改" }
       # 名称仍是「取消」（英文 Cancel）：它的语义是关闭对话框，与另外三条关闭路径同义。
@@ -54,7 +54,7 @@ steps:
     expect:
       # 旧语义在这里会「在面板里把草稿恢复成已保存配置」并留着面板；Alex 已否定该语义。
       - label: 面板不关闭（脏草稿先确认，MUST NOT 静默丢弃）
-        ax: { has: "模型接入与自动化 · 配置文件" }
+        ax: { has: "阅读、模型接入与自动化 · 配置文件" }
       - label: 出现两步确认的确认句
         ax: { has: "放弃未保存的修改？" }
       - label: 确认框给「继续编辑」
@@ -68,7 +68,7 @@ steps:
     target: { role: "AXButton", name: "^继续编辑$" }
     expect:
       - label: 面板仍在（确认框撤下，不关闭）
-        ax: { has: "模型接入与自动化 · 配置文件" }
+        ax: { has: "阅读、模型接入与自动化 · 配置文件" }
       - label: 草稿保留（状态仍是「有未保存的修改」）
         ax: { has: "有未保存的修改" }
       - label: 继续编辑不写盘
@@ -83,11 +83,11 @@ steps:
   - name: 等面板关闭
     do: waitFor
     waitFor:
-      not: ["模型接入与自动化 · 配置文件"]
+      not: ["阅读、模型接入与自动化 · 配置文件"]
     timeoutMs: 10000
     expect:
       - label: 面板关闭（放弃一律走关闭，不是在面板里恢复出一份「已保存配置」）
-        ax: { not: "模型接入与自动化 · 配置文件" }
+        ax: { not: "阅读、模型接入与自动化 · 配置文件" }
       - label: 放弃草稿不写盘（文件逐字节不变）
         file: { path: "env:config.json", unchangedSince: before-cancel }
       # unchangedSince 只比 sha256：把同一份字节重写一遍也会 PASS。mtime 是另一条判据。
@@ -101,7 +101,7 @@ steps:
   - name: 等面板重新落到终态
     do: waitFor
     waitFor:
-      has: ["模型接入与自动化 · 配置文件", "没有未保存的修改"]
+      has: ["阅读、模型接入与自动化 · 配置文件", "没有未保存的修改"]
     timeoutMs: 20000
     expect:
       - label: 重新打开是干净态（上一份草稿真被丢弃，不是留着旧草稿）
@@ -115,14 +115,14 @@ steps:
   - name: 等面板关闭
     do: waitFor
     waitFor:
-      not: ["模型接入与自动化 · 配置文件"]
+      not: ["阅读、模型接入与自动化 · 配置文件"]
     timeoutMs: 10000
     expect:
       # 干净草稿不需要放弃，因此不出现两步确认；旧语义下这里会「重置草稿、面板留着」。
       - label: 干净草稿直接关闭，不出现确认框
         ax: { not: "放弃未保存的修改？" }
       - label: 面板已关闭
-        ax: { not: "模型接入与自动化 · 配置文件" }
+        ax: { not: "阅读、模型接入与自动化 · 配置文件" }
       - label: 干净关闭同样不写盘
         file: { path: "env:config.json", unchangedSince: before-cancel }
       - shot: 04-干净-直接关闭
