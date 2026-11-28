@@ -42,7 +42,7 @@ export function createContentWidthPopover(deps: ContentWidthPopoverDeps): Conten
   output.id = "lumir-modeline-content-width-value";
   output.className = "content-width-range-value";
   output.htmlFor = range.id;
-  row.append(range, output);
+  row.append(label, range, output);
   const ends = document.createElement("div");
   ends.className = "content-width-range-ends";
   ends.setAttribute("aria-hidden", "true");

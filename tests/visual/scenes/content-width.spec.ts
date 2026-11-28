@@ -71,6 +71,8 @@ test("配置启动生效，旧手柄零节点，modeline 入口有完整读屏�
   await expect(entry).toHaveAttribute("aria-haspopup", "true");
   await expect(entry).toHaveAttribute("aria-controls", "lumir-content-width-popover");
   await openModelineWidth(page);
+  await expect(page.locator("#lumir-modeline-content-width")).toHaveAccessibleName("内容区域宽度");
+  await expect(page.locator('label[for="lumir-modeline-content-width"]')).toHaveText("内容区域宽度");
   await expect(page.locator("#lumir-modeline-content-width")).toHaveValue("800");
   await expect(page.locator("#lumir-modeline-content-width")).toHaveAttribute("aria-valuetext", "800 像素");
 });

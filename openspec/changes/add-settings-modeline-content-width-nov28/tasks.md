@@ -25,3 +25,10 @@
 
 - [x] 4.1 清扫旧手柄与旧表述，核对无兼容/双写/迁移残留，无真实 vault 内容，无新增依赖或基线 diff。
 - [ ] 4.2 在指定 mission 分支提交并返回 exact tip、验证、候选和未跑项；不 merge/push/archive。后续独立评审、merge 与归档不在本任务范围，故不启用归档跟踪队列。
+
+
+## 5. 独立评审返修（P2-1 / P3-1）
+
+- [x] 5.1 将 modeline range 的 visually-hidden label 实际挂载进 DOM；新增 `toHaveAccessibleName("内容区域宽度")` 断言，旧实现先行 FAIL，修复后 PASS。
+- [x] 5.2 新增独立名称缺失反例 `negative-a11y-name-red.log`；补有效关闭焦点反例 `negative-focus-return-red.log`，不再把实际 PASS 的 `negative-focus-red.log` 计入反向证据。
+- [ ] 5.3 复跑目标 Chromium、相关单测、build、验收静态与 quick；不跑完整 visual/native，不更新基线，不 merge/archive。
