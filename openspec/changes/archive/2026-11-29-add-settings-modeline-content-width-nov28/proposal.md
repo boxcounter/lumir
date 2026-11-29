@@ -24,7 +24,7 @@ Alex 已批准采用“设置项 + modeline + 实时预览”，并明确：不�
 - 不改 `ui.content_width` 的默认值、合法区间、Rust schema 或合并写实现，不新增配置热重载。
 - 不做 per-file / per-vault 宽度，不解决极窄多 pane 的容量分配，不把容量钳制后的实际宽度写回配置。
 - 不引入第二份设置草稿、自动保存其他设置项或修改 `settings_apply` 的 revision 语义。
-- 不更新正式视觉基线，不 merge/push/archive；本任务不跑完整 visual 或 native。
+- 不 merge/push；不更新未经 Alex 过目的视觉基线，不扩大完整 visual 与 native 38 之外的验收范围。
 
 ## Impact
 
@@ -34,14 +34,24 @@ Alex 已批准采用“设置项 + modeline + 实时预览”，并明确：不�
 - 关联约束：ADR 0002 §5 配置即数据、ADR 0002 §6 性能合同、ADR 0003 §3 不改写源文件。
 - 候选证据：主仓 `.local/reviews/settings-modeline-content-width-nov28/`，只含合成 fixture 与候选，不改正式基线。
 
-## 节点 2：归档记录（本任务不请求归档）
+## 节点 2：归档记录
+
+### 五态
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 已实现并提交；exact tip 由主会话读取分支 HEAD | 指定 mission 分支，未 merge |
+| implemented | 已实现并提交 `e53edabc4d88b9697ef325953372390af8903b9c` | 分支 `feat/settings-modeline-content-width-nov28`，未 merge |
 | released | 否：本批不打包、不 merge | 不适用 |
-| machine PASS | quick `GATE RESULT: 13/13 PASS（SKIP 0）`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`（exit 0）；前端 2207/2207；build、验收静态 313 与 OpenSpec 39 均通过 | 主仓 `.local/reviews/settings-modeline-content-width-nov28/gate-visual-final-retry.log` 与同目录门禁/哈希证据 |
-| native PASS | native 38：1/1 PASS，29 条断言、0 失败；配置合并写、文档不变与重启保持通过 | 主仓 `.local/reviews/settings-modeline-content-width-nov28/native-38-pass/` |
-| archived | 否：待后续独立评审与归档流程 | 本任务不 archive |
+| machine PASS | quick `GATE RESULT: 13/13 PASS（SKIP 0）`、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码均 0 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/visual-contract-gate-quick-retry-2.log`、`gate-visual-final-retry.log` |
+| native PASS | native 38：1/1 PASS，29 条断言、0 失败；配置合并写、文档不变与重启保持通过 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/native-38-pass/summary.md` |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后回填 |
 
-本表不代替后续归档前的五要件核对与归档后审计。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 已批准“设置项 + modeline + 实时预览”、删除旧手柄与滑块提交例外，实现期未扩 scope。12 张视觉基线另获 Alex 明确批准，原话「栏宽基线按候选」。
+2. **独立 reviewer clean/merge**：K3 对 exact tip `e53edabc4d88b9697ef325953372390af8903b9c` 给出 clean/merge，P1/P2/P3=0；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/independent-review-baselines.md`。
+3. **tasks 全部勾选**：实现、返修、native、基线与本轮归档收口均记入 `tasks.md`，无放弃项。
+4. **门禁与真机证据通过**：quick 与完整 visual 读数见五态表；native 38 为 1/1 PASS、29 断言。12 张正式基线的 approved candidate / actual / after SHA-256 全部一致，见同目录 `baseline-update-hashes.tsv` 与 `independent-baselines-sha-check.log`。
+5. **规格对账无丢段**：活跃 delta 未提前写入 living spec。archive-check 门禁模式 `PASS（扫过 10 份 delta，12 条 MODIFIED，对比 172 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；strict validate 39/39、docs-check PASS、backlog `80/80` 行 PASS，本 change 恰一条队列项；quick 本轮复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0。日志为同目录 `preflight-archive-check.log`、`preflight-validate.log`、`preflight-docs-check.log`、`preflight-backlog-check.log`、`preflight-gate-quick.log`。
+
+放行方式：**机器 + 独立评审放行（本节五要件）**。没有未决价值/行为裁决、审美手感、影响面升级、评审异常或证据缺口；Alex 的基线过目已经完成。
