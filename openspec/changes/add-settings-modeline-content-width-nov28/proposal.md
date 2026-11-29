@@ -40,8 +40,8 @@ Alex 已批准采用“设置项 + modeline + 实时预览”，并明确：不�
 |---|---|---|
 | implemented | 已实现并提交；exact tip 由主会话读取分支 HEAD | 指定 mission 分支，未 merge |
 | released | 否：本批不打包、不 merge | 不适用 |
-| machine PASS | quick `GATE RESULT: 13/13 PASS（SKIP 0）`；前端 2207/2207；build、验收静态 313 与 OpenSpec 39 均通过 | 主仓 `.local/reviews/settings-modeline-content-width-nov28/` |
-| native PASS | 不适用：任务明确不跑 native；只更新场景并跑 `--check` | 同上 |
+| machine PASS | quick `GATE RESULT: 13/13 PASS（SKIP 0）`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`（exit 0）；前端 2207/2207；build、验收静态 313 与 OpenSpec 39 均通过 | 主仓 `.local/reviews/settings-modeline-content-width-nov28/gate-visual-final-retry.log` 与同目录门禁/哈希证据 |
+| native PASS | native 38：1/1 PASS，29 条断言、0 失败；配置合并写、文档不变与重启保持通过 | 主仓 `.local/reviews/settings-modeline-content-width-nov28/native-38-pass/` |
 | archived | 否：待后续独立评审与归档流程 | 本任务不 archive |
 
 本表不代替后续归档前的五要件核对与归档后审计。

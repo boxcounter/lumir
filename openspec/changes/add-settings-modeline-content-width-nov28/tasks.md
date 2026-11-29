@@ -48,3 +48,10 @@
 - [x] 7.2 修正快捷键与 `waitFor` 形状、模态期间编辑器读取时机和设置 range 调值通道：modeline 拖到约 840，设置真实拖到上限 1200；不在模态打开时读取 AXTextArea。
 - [x] 7.3 串行 native 38 最终 1/1 PASS、29 条断言、0 失败；配置合并写、文档 sha/mtime 与逐字文本、重启保持全部通过。完整证据复制到主仓 `.local/reviews/settings-modeline-content-width-nov28/native-38-pass/`。
 - [ ] 7.4 完整 visual、merge/archive 不在本任务范围，正式基线不更新。
+
+
+## 8. Alex 批准后的正式基线更新
+
+- [x] 8.1 Alex 明确批准「栏宽基线按候选」；当前 tip 的 12 张实际图与获批候选 SHA-256 全部 MATCH。
+- [x] 8.2 仅更新 `baseline-candidates/README.md` 映射的 12 张正式基线，before/candidate/actual/after 哈希落主仓 `baseline-update-hashes.tsv`；无清单外变更。
+- [x] 8.3 完整 `scripts/gate.sh visual` 最终 `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0；日志落主仓 `gate-visual-final-retry.log`，首轮独立性能项原始 FAIL 保留在 `gate-visual-final.log`。不 merge/push/archive。
