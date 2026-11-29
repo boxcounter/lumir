@@ -1,7 +1,9 @@
 // 设置面板（change add-model-automation-settings-oct24 tasks §5；capability `settings`）。
 //
-// 单页两节，没有 TAB / 侧边导航：**模型接入**（provider 列表 + 选中项的编辑表单，可增删改）
-// 与**自动化**（四个全局开关 + 会话命名 / 图片命名各自内联的目标选择与一行生效说明，另有独立的网页访问网络授权区）。
+// 单页三节，没有 TAB / 侧边导航：**阅读**（栏宽原生 range，即时预览、松手提交）、
+// **模型接入**（provider 列表 + 选中项的编辑表单，可增删改）与**自动化**（四个全局开关 +
+// 会话命名 / 图片命名各自内联的目标选择与一行生效说明，另有独立的网页访问网络授权区）。
+// 栏宽是唯一即时提交例外，不进入下方 Draft / patch / 页级还原。
 //
 // 分层（与本仓既有面板同一条纪律）：
 //   - **纯模型层**（本文件上半部，零 DOM）：草稿 `Draft`、脏判定、patch 构造、命名目标预览、
@@ -47,6 +49,8 @@ import type { AutomationPatch } from "./bindings/AutomationPatch";
 import type { WebAccessPatch } from "./bindings/WebAccessPatch";
 import type { WebApproval } from "./bindings/WebApproval";
 import type { WebProviderStatus } from "./bindings/WebProviderStatus";
+import { CONTENT_WIDTH_MAX, CONTENT_WIDTH_MIN } from "./content-width";
+import type { ContentWidthControls } from "./content-width";
 
 // ---------------------------------------------------------------------------
 // 文案键（全部走文案表；本文件零 CJK 串字面量——文案层门禁扫描 src/**）
@@ -252,6 +256,10 @@ const C = {
   webSearchEgress: "D1021",
   webFetchEgress: "D1022",
   webUntrusted: "D1023",
+  sectionReading: "D1096",
+  contentWidthLabel: "D1097",
+  contentWidthHint: "D1098",
+  contentWidthNote: "D1104",
 } satisfies Record<string, CopyKey>;
 
 // ---------------------------------------------------------------------------
@@ -1649,6 +1657,8 @@ export interface SettingsPanelDeps {
   restoreFocus(): void;
   /** 面板关闭后的一次取数（chip 重取；不引入全局配置状态层）。 */
   onClosed?(): void;
+  /** 与 modeline 共用的栏宽控件注册口；不复制当前宽度。 */
+  contentWidth: ContentWidthControls;
 }
 
 export interface SettingsPanelHandle {
@@ -1706,6 +1716,35 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   const body = element("div", "lumir-set-body");
   const bannerSlot = element("div", "lumir-set-banner-slot");
 
+  const readingSection = element("section", "lumir-set-section lumir-set-reading");
+  const readingHead = element("div", "lumir-set-section-head");
+  const readingTitle = element("h2", "lumir-set-section-title");
+  const readingNote = element("span", "lumir-set-section-note");
+  readingHead.append(readingTitle, readingNote);
+  const readingPane = element("div", "lumir-set-pane");
+  const widthLabel = element("label", "lumir-set-label");
+  widthLabel.htmlFor = "lumir-settings-content-width";
+  const widthHint = element("p", "lumir-set-hint");
+  widthHint.id = "lumir-settings-content-width-hint";
+  const widthRow = element("div", "lumir-set-range-row");
+  const widthRange = element("input", "lumir-set-range");
+  widthRange.id = "lumir-settings-content-width";
+  widthRange.name = "content_width";
+  widthRange.type = "range";
+  widthRange.min = String(CONTENT_WIDTH_MIN);
+  widthRange.max = String(CONTENT_WIDTH_MAX);
+  widthRange.step = "1";
+  widthRange.setAttribute("aria-describedby", widthHint.id);
+  const widthOutput = element("output", "lumir-set-range-value");
+  widthOutput.id = "lumir-settings-content-width-value";
+  widthOutput.htmlFor = widthRange.id;
+  widthRow.append(widthRange, widthOutput);
+  const widthEnds = element("div", "lumir-set-range-ends");
+  widthEnds.setAttribute("aria-hidden", "true");
+  widthEnds.append(element("span", undefined, String(CONTENT_WIDTH_MIN)), element("span", undefined, String(CONTENT_WIDTH_MAX)));
+  readingPane.append(widthLabel, widthHint, widthRow, widthEnds);
+  readingSection.append(readingHead, readingPane);
+
   const modelSection = element("section", "lumir-set-section");
   const modelHead = element("div", "lumir-set-section-head");
   const modelTitle = element("h2", "lumir-set-section-title");
@@ -1741,7 +1780,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   automationPane.append(automationBody, automationDiags, automationList, webAccess);
   automationSection.append(automationHead, automationPane);
 
-  body.append(bannerSlot, modelSection, automationSection);
+  body.append(bannerSlot, readingSection, modelSection, automationSection);
 
   const foot = element("footer", "lumir-set-foot");
   const resetPageButton = button("lumir-set-btn lumir-set-btn-ghost", "");
@@ -1763,6 +1802,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   card.append(head, body, foot);
   overlay.append(card);
   deps.mount.append(overlay);
+  deps.contentWidth.register(widthRange, widthOutput);
 
   // ── 状态 ────────────────────────────────────────────────────────────────
   interface AutomationRow {
@@ -1802,6 +1842,11 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     title.textContent = t(C.title);
     closeButton.setAttribute("aria-label", t(C.closeLabel));
     closeButton.title = t(C.closeLabel);
+    readingTitle.textContent = t(C.sectionReading);
+    readingNote.textContent = t(C.contentWidthNote);
+    widthLabel.textContent = t(C.contentWidthLabel);
+    widthHint.textContent = t(C.contentWidthHint);
+    deps.contentWidth.sync();
     modelTitle.textContent = t(C.sectionModel);
     modelNote.textContent = t(C.modelNote);
     automationTitle.textContent = t(C.sectionAutomation);
@@ -1856,6 +1901,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     // 底栏「取消」是第四条关闭路径（与 × / Escape / 点遮罩同义）：只有保存中禁用。读取中 /
     // 读取失败也允许关——那时草稿还没有内容，没有什么可丢弃的。
     cancelButton.disabled = mode === "saving";
+    widthRange.disabled = locked();
     if (snapshot === null) {
       const failed = lastError !== null;
       statusLine.textContent = failed ? t(C.statusLoadFailed) : t(C.statusLoading);

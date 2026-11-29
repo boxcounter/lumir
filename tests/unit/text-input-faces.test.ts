@@ -93,6 +93,11 @@ const REGISTRY: readonly RegistryEntry[] = [
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
   },
   {
+    file: "src/content-width-popover.ts",
+    surface: "modeline 阅读栏宽 range（非文本输入面）",
+    selectAll: "range → selectAllAt 的 SELECTABLE_INPUT_TYPES 正向清单排除，⌘A 落回平台",
+  },
+  {
     file: "src/harness-panel.ts",
     surface: "权限理由 textarea（审批对话框的两处）",
     selectAll: "原生 textarea → selectAllAt → 宿主 `.select()`",

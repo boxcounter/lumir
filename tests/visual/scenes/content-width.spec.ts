@@ -1,231 +1,232 @@
-// 内容区域宽度拖拽场景（M228，change content-width-drag）。
-//
-// 判据一律是**读数**（token 计算值、列缘几何、写入序列、toast 文本），不是「某个函数被调用过」：
-// 本 change 的可见结果就是栏宽本身与那两条手柄（REVIEW.md 「断言等价于子串 / 键盘注入丢键」条）。
-//
-// 覆盖：出厂口径（D1 = 760，默认值即下限）、Markdown 手柄的读屏名与几何贴合、
-// hover/拖拽显现、对称拖拽换算（栏宽变化 = 2 × 位移）、上下限钳制（D2 = [760, 1200]）、
-// 松手写一次且只在有变化时写（D3 = config_set_ui_value）、写失败的 toast 与不回滚（D121）、
-// 配置值启动生效、空态无手柄。
-//
-// 刻意**不新增整页像素基线**：手柄常态不可见，既有基线唯一的变化面是 heading 阶梯
-//（同 mission 的 heading-hierarchy-ramp）带来的位移，过目包统一在 test-results/m228/。
-
+// 设置项 + modeline 阅读栏宽：真实 range、单源预览/提交、焦点、几何与旧手柄退场。
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { configApplied, stubTauri } from "./tauri-stub";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { configApplied, fileText, stubTauri } from "./tauri-stub";
 
-/** 场景文档：一段足以撑满栏宽的长行（列缘矩形可读）+ 若干短行。 */
-/** 首段刻意长于两个栏宽的可容纳量（约 990 字符 = 6 遍下句）：文字宽 672px（框宽 760）下约 12 个可视行、
- *  828px（拖到 920 后被 pane 钳住）下约 10 个——折行数明显不同且离折行边界有富余。
- *  为什么要这么长（M236 2026-09-26 改默认 760 时踩到）：原稿是一遍（165 字符），在 592px（框宽 680）
- *  下 3 行、752px 下 2 行，断言成立；改 760 后 672px 已是 2 行、拖宽后仍 2 行，「行盒变矮」这条
- *  会假红——判据落在折行边界附近就等于把断言绑死在字体度量上（CI 与本机字族不同）。 */
-const PARAGRAPH =
-  "Ordinary paragraph with enough words to wrap across the reading column so that the width of the column is measurable and the wrap count changes when the column widens. ";
-const DOC = [
-  PARAGRAPH.repeat(6).trim(),
-  "",
-  ...Array.from({ length: 30 }, (_, i) => `line ${String(i + 1).padStart(2, "0")} filler`),
-  "",
-].join("\n");
+const PARAGRAPH = "Ordinary paragraph with enough words to wrap across the reading column so that the width of the column is measurable and the wrap count changes when the column widens. ";
+const DOC = [PARAGRAPH.repeat(6).trim(), "", ...Array.from({ length: 30 }, (_, i) => `line ${String(i + 1).padStart(2, "0")} filler`), ""].join("\n");
 
-interface WidthConfig {
-  content_width?: number;
-}
-
-/** 打开一个文档页。`config` 只放栏宽一项（缺省 = 出厂口径 760）。 */
-async function open(page: Page, options: { config?: WidthConfig; text?: string; failures?: Record<string, { code: string; message: string }> } = {}): Promise<void> {
-  const text = options.text ?? DOC;
+async function open(page: Page, options: { width?: number; failures?: Record<string, { code: string; message: string }>; split?: boolean; theme?: "light" | "dark" | "eink" } = {}): Promise<void> {
   await stubTauri(page, {
-    entries: [{ path: "doc.md", kind: "file", size: text.length, mtime_ms: 0 }],
-    files: { "doc.md": text },
-    config: options.config,
+    entries: [
+      { path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 },
+      ...(options.split ? [{ path: "other.md", kind: "file", size: DOC.length, mtime_ms: 0 }] : []),
+    ],
+    files: { "doc.md": DOC, ...(options.split ? { "other.md": DOC } : {}) },
+    config: { content_width: options.width, theme: options.theme, ...(options.split ? { keys: { F2: "pane.split" } } : {}) },
     failures: options.failures,
   });
   await page.goto("/");
   await page.locator('.ft-row[title="doc.md"]').click();
   await expect(page.locator(".modeline-path")).toHaveText("doc.md");
-  // 等配置装载完成（setContentWidth 在配置装配块里，晚于首帧）
   await configApplied(page);
-  await page.waitForTimeout(80);
+  if (options.split) {
+    await page.keyboard.press("F2");
+    await page.locator('.ft-row[title="other.md"]').click();
+    await expect(page.locator(".editor-pane")).toHaveCount(2);
+  }
 }
 
-/** 栏宽 token 的当前生效值（documentElement 的计算值：默认值来自样式表，运行期值是 inline 写入）。 */
 async function widthToken(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--layout-doc-measure").trim());
 }
 
-/** 已记录的 `[ui]` 写入序列（桩侧真源）。 */
 async function uiValueWrites(page: Page): Promise<Array<{ key: string; value: unknown }>> {
   return page.evaluate(() => [...((window as never as { __uiValueWrites: Array<{ key: string; value: unknown }> }).__uiValueWrites ?? [])]);
 }
 
-/** 拖一条手柄：`dx` 为指针位移（向右为正；左缘手柄向左拖 = 放宽）。分段移动模拟真实轨迹。 */
-async function dragHandle(page: Page, side: "left" | "right", dx: number, options: { release?: boolean } = {}): Promise<void> {
-  const handle = page.locator(`.content-width-handle-${side}`);
-  const box = (await handle.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  const steps = 8;
-  for (let i = 1; i <= steps; i++) {
-    await page.mouse.move(x + (dx * i) / steps, y);
-  }
-  if (options.release !== false) await page.mouse.up();
+async function openModelineWidth(page: Page): Promise<void> {
+  await page.locator(".modeline-content-width").click();
+  await expect(page.locator("#lumir-content-width-popover")).toBeVisible();
+  await expect(page.locator("#lumir-modeline-content-width")).toBeFocused();
 }
 
-// ---------------------------------------------------------------------------
-// 默认口径与手柄形态
-// ---------------------------------------------------------------------------
-
-test("缺省配置即出厂口径（D1 = 760px），手柄读屏名与命中区就位", async ({ page }) => {
-  await open(page);
-  expect(await widthToken(page)).toBe("760px");
-  // 列宽上限语义：内容列实测宽度 = 760（视口 1200 减左栏后足够宽，中列吃满上限）
-  const contentWidth = await page.evaluate(() => document.querySelector(".cm-content")!.getBoundingClientRect().width);
-  expect(contentWidth).toBe(760);
-
-  // 手柄覆盖层可见（有前台文档），左右各一，读屏名 D120、role=separator、纵向
-  const handles = page.locator(".content-width-handle");
-  await expect(handles).toHaveCount(2);
-  for (const side of ["left", "right"] as const) {
-    const handle = page.locator(`.content-width-handle-${side}`);
-    await expect(handle).toHaveAttribute("role", "separator");
-    await expect(handle).toHaveAttribute("aria-orientation", "vertical");
-    await expect(handle).toHaveAttribute("aria-label", "调整内容宽度");
+async function dragRange(page: Page, selector: string, target: number, release = false): Promise<void> {
+  const range = page.locator(selector);
+  const box = (await range.boundingBox())!;
+  const min = Number(await range.getAttribute("min"));
+  const max = Number(await range.getAttribute("max"));
+  let x = box.x + ((target - min) / (max - min)) * box.width;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 2, y);
+  await page.mouse.down();
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await page.mouse.move(x, y, { steps: 8 });
+    const current = Number(await range.inputValue());
+    if (current === target) break;
+    x += ((target - current) / (max - min)) * box.width;
   }
+  await expect(range).toHaveValue(String(target));
+  if (release) await page.mouse.up();
+}
 
-  // 几何贴合：两条手柄的命中区中线 = 内容列的左右缘（命中区 10px，向列缘两侧各伸 5px）
-  const geometry = await page.evaluate(() => {
-    const rect = document.querySelector(".cm-content")!.getBoundingClientRect();
-    const left = document.querySelector(".content-width-handle-left")!.getBoundingClientRect();
-    const right = document.querySelector(".content-width-handle-right")!.getBoundingClientRect();
-    return { rectLeft: rect.left, rectRight: rect.right, leftMid: left.left + left.width / 2, rightMid: right.left + right.width / 2, hitWidth: left.width };
-  });
-  expect(geometry.hitWidth).toBe(10);
-  expect(geometry.leftMid).toBeCloseTo(geometry.rectLeft, 0);
-  expect(geometry.rightMid).toBeCloseTo(geometry.rectRight, 0);
-
-  // 常态不可见：视觉线 opacity 0（不占布局、不吃命中区外的指针事件由结构保证）
-  const idleOpacity = await page.evaluate(() => getComputedStyle(document.querySelector(".content-width-handle-right")!, "::before").opacity);
-  expect(idleOpacity).toBe("0");
+test("配置启动生效，旧手柄零节点，modeline 入口有完整读屏名", async ({ page }) => {
+  await open(page, { width: 800 });
+  await expect.poll(() => widthToken(page)).toBe("800px");
+  await expect(page.locator(".content-width-handles, .content-width-handle")).toHaveCount(0);
+  const entry = page.locator(".modeline-content-width");
+  await expect(entry).toHaveAttribute("aria-label", "栏宽：调整阅读内容区域宽度");
+  await expect(entry).toHaveAttribute("aria-haspopup", "true");
+  await expect(entry).toHaveAttribute("aria-controls", "lumir-content-width-popover");
+  await openModelineWidth(page);
+  await expect(page.locator("#lumir-modeline-content-width")).toHaveAccessibleName("内容区域宽度");
+  await expect(page.locator('label[for="lumir-modeline-content-width"]')).toHaveText("内容区域宽度");
+  await expect(page.locator("#lumir-modeline-content-width")).toHaveValue("800");
+  await expect(page.locator("#lumir-modeline-content-width")).toHaveAttribute("aria-valuetext", "800 像素");
 });
 
-test("hover 显现视觉线，移开恢复", async ({ page }) => {
+test("modeline range 拖动实时预览且零写，松手一次写，文档不变，Escape 交还焦点", async ({ page }) => {
   await open(page);
-  const handle = page.locator(".content-width-handle-right");
-  const opacity = () => page.evaluate(() => getComputedStyle(document.querySelector(".content-width-handle-right")!, "::before").opacity);
-  await handle.hover();
-  expect(await opacity()).toBe("1");
-  await page.locator(".cm-content").hover({ position: { x: 100, y: 400 } });
-  expect(await opacity()).toBe("0");
-});
-
-test("空态无手柄（覆盖层在时隐藏，回文档恢复）", async ({ page }) => {
-  // 空 vault：没有任何条目 → 启动即空态
-  await stubTauri(page, { entries: [], files: {} });
-  await page.goto("/");
-  await configApplied(page);
-  await expect(page.locator(".content-width-handles")).toBeHidden();
-});
-
-// ---------------------------------------------------------------------------
-// 拖拽：对称换算、live 生效、松手写一次
-// ---------------------------------------------------------------------------
-
-test("右缘向右拖 80px → 栏宽 +160（对称律），live 生效，松手写一次", async ({ page }) => {
-  await open(page);
-  // 折行重算判据（design §4-3 的试金石之一）：首段是超长行，栏宽 +160 后折点数减少、
-  // 行盒高度随之下降——没有显式 requestMeasure 时高度图停在旧宽度，这条会停在原值。
-  const firstLineHeight = () =>
-    page.evaluate(() => document.querySelector(".cm-line")!.getBoundingClientRect().height);
-  const heightBefore = await firstLineHeight();
-  await dragHandle(page, "right", 80, { release: false });
-  // live（D4）：拖拽过程中 token 已经变了（rAF 合并后的最后一次 move）
+  const before = await fileText(page, "doc.md");
+  const heightBefore = await page.locator(".cm-line").first().evaluate((node) => node.getBoundingClientRect().height);
+  await openModelineWidth(page);
+  await dragRange(page, "#lumir-modeline-content-width", 920);
   await expect.poll(() => widthToken(page)).toBe("920px");
-  // 拖拽过程零写盘（持久化只在松手时发生一次）
   expect(await uiValueWrites(page)).toEqual([]);
+  await expect(page.locator("#lumir-modeline-content-width-value")).toHaveText("920 px");
   await page.mouse.up();
   expect(await uiValueWrites(page)).toEqual([{ key: "content_width", value: 920 }]);
-  // 内容列随之变宽——但**要看两个不同的量**：token 是 920，视口里渲染出的列宽被 pane 容量钳住。
-  // 中列轨道是 `minmax(0, var(--layout-doc-measure))`，语义是**上限**；两侧各留 24px 最小轨道，
-  // 所以实际列宽 = min(token, paneWidth − 48)。760 + 160 = 920 > 964 − 48 = 916 ⇒ 这里读到 916。
-  // （M228 时默认 680、拖到 840 < 916，两个量恰好相等，这条钳制因此一直没被断言暴露。）
-  const geo = await page.evaluate(() => ({
-    contentWidth: document.querySelector(".cm-content")!.getBoundingClientRect().width,
-    paneWidth: document.querySelector(".pane-editor")!.getBoundingClientRect().width,
-  }));
-  expect(geo.contentWidth).toBeCloseTo(geo.paneWidth - 48, 0);
-  expect(geo.contentWidth).toBeGreaterThan(840); // 确实比默认 760 宽出一档
-  // 折行重算真的发生了：同一行文本在更宽的列里占更少的可视行
-  const heightAfter = await firstLineHeight();
-  expect(heightAfter, `折点重算后行盒应变矮（${heightBefore} → ${heightAfter}）`).toBeLessThan(heightBefore);
+  expect(await fileText(page, "doc.md")).toBe(before);
+  const heightAfter = await page.locator(".cm-line").first().evaluate((node) => node.getBoundingClientRect().height);
+  expect(heightAfter).toBeLessThan(heightBefore);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#lumir-content-width-popover")).toBeHidden();
+  await expect(page.locator(".modeline-content-width")).toBeFocused();
 });
 
-test("左缘向左拖 50px → 栏宽 +100（两手柄对称同效）", async ({ page }) => {
+test("light dismiss 不抢焦点，打开设置前 Popover 已关闭", async ({ page }) => {
   await open(page);
-  await dragHandle(page, "left", -50);
-  await expect.poll(() => widthToken(page)).toBe("860px");
-  expect(await uiValueWrites(page)).toEqual([{ key: "content_width", value: 860 }]);
+  await openModelineWidth(page);
+  await page.locator(".modeline-theme").click();
+  await expect(page.locator("#lumir-content-width-popover")).toBeHidden();
+  await expect(page.locator(".modeline-theme")).toBeFocused();
+  expect((await uiValueWrites(page)).filter((write) => write.key === "content_width")).toEqual([]);
+  await openModelineWidth(page);
+  await page.keyboard.press("Meta+Comma");
+  await expect(page.locator("#lumir-content-width-popover")).toBeHidden();
+  await expect(page.locator(".lumir-set-panel")).toBeVisible();
+  expect(await page.locator("#app").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
 });
 
-test("上下限：默认即下限（往窄拖不动），触顶 1200 后钳住", async ({ page }) => {
+test("无变化不写，上下限只提交钳制意图，重开与重载保持", async ({ page }) => {
   await open(page);
-  await dragHandle(page, "right", -120);
-  await expect.poll(() => widthToken(page)).toBe("760px");
-  // 无变化 → 松手不写盘
+  await openModelineWidth(page);
+  const range = page.locator("#lumir-modeline-content-width");
+  await range.evaluate((node) => {
+    const input = node as HTMLInputElement;
+    input.value = "760";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   expect(await uiValueWrites(page)).toEqual([]);
-  await dragHandle(page, "right", 2000);
-  await expect.poll(() => widthToken(page)).toBe("1200px");
+  await dragRange(page, "#lumir-modeline-content-width", 1200, true);
   expect(await uiValueWrites(page)).toEqual([{ key: "content_width", value: 1200 }]);
+  await page.keyboard.press("Escape");
+  await openModelineWidth(page);
+  await expect(range).toHaveValue("1200");
+  await page.keyboard.press("Escape");
+  await stubTauri(page, {
+    entries: [{ path: "doc.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+    files: { "doc.md": DOC },
+    config: { content_width: 1200 },
+  });
+  await page.reload();
+  await configApplied(page);
+  await expect.poll(() => widthToken(page)).toBe("1200px");
+  await openModelineWidth(page);
+  await expect(range).toHaveValue("1200");
 });
 
-test("写盘失败：toast D121 + 诊断日志，运行期宽度不回滚", async ({ page }) => {
+test("写盘失败 toast + 诊断日志，运行期宽度不回滚", async ({ page }) => {
   await open(page, { failures: { config_set_ui_value: { code: "config_write_failed", message: "只读文件系统" } } });
-  await dragHandle(page, "right", 60);
+  await openModelineWidth(page);
+  await dragRange(page, "#lumir-modeline-content-width", 880, true);
   await expect.poll(() => widthToken(page)).toBe("880px");
   await expect(page.locator(".lumir-toast", { hasText: "内容宽度没能存进配置" })).toContainText("只读文件系统");
   await expect(page.locator(".lumir-toast", { hasText: "内容宽度没能存进配置" })).toContainText("本次调整仍生效，重启后恢复");
-  // 运行期宽度不回滚（与 remember_last_vault 的「主结果不受写失败影响」同口径）
-  expect(await widthToken(page)).toBe("880px");
-  const warnings = await page.evaluate(() =>
-    ((window as never as { __logEvents: Array<{ event: string; fields: Record<string, string> }> }).__logEvents ?? [])
-      .filter((entry) => entry.event === "config_warning")
-      .map((entry) => entry.fields.message ?? ""),
-  );
+  const warnings = await page.evaluate(() => ((window as never as { __logEvents: Array<{ event: string; fields: Record<string, string> }> }).__logEvents ?? []).filter((entry) => entry.event === "config_warning").map((entry) => entry.fields.message ?? ""));
   expect(warnings.some((message) => message.includes("只读文件系统"))).toBe(true);
 });
 
-// ---------------------------------------------------------------------------
-// 配置与模式
-// ---------------------------------------------------------------------------
-
-test("配置值启动生效（config 800 → token 800px）", async ({ page }) => {
-  await open(page, { config: { content_width: 800 } });
-  await expect.poll(() => widthToken(page)).toBe("800px");
-  const contentWidth = await page.evaluate(() => document.querySelector(".cm-content")!.getBoundingClientRect().width);
-  expect(contentWidth).toBe(800);
+test("宽窄窗与三主题：入口至少 24×24，其他控件在界内，modeline 不横溢", async ({ page }) => {
+  await open(page);
+  for (const theme of ["light", "dark", "eink"] as const) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+    for (const width of [1200, 700, 560]) {
+      await page.setViewportSize({ width, height: 800 });
+      const reading = await page.locator(".modeline").evaluate((line) => {
+        const entry = line.querySelector(".modeline-content-width")!.getBoundingClientRect();
+        const controls = [...line.querySelectorAll("button")].filter((node) => node.getClientRects().length > 0).map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        });
+        return { client: line.clientWidth, scroll: line.scrollWidth, w: entry.width, h: entry.height, controls, viewport: innerWidth };
+      });
+      expect(reading.w, `${theme}/${width}`).toBeGreaterThanOrEqual(24);
+      expect(reading.h, `${theme}/${width}`).toBeGreaterThanOrEqual(24);
+      expect(reading.scroll, `${theme}/${width}`).toBeLessThanOrEqual(reading.client);
+      for (const control of reading.controls) {
+        expect(control.left).toBeGreaterThanOrEqual(0);
+        expect(control.right).toBeLessThanOrEqual(reading.viewport);
+      }
+    }
+  }
 });
 
-test("code 模式：正文占满 pane，阅读栏手柄没有作用对象", async ({ page }) => {
-  const code = ["const alpha = 1;", "const bravo = 2;", "", "// filler", ...Array.from({ length: 20 }, (_, i) => `const line${i} = ${i};`)].join("\n");
-  await stubTauri(page, {
-    entries: [{ path: "main.ts", kind: "file", size: code.length, mtime_ms: 0 }],
-    files: { "main.ts": code },
-  });
+test("双 pane 共用意图且容量钳制不回写，code 仍满 pane 且无手柄", async ({ page }) => {
+  await open(page, { split: true });
+  await openModelineWidth(page);
+  await dragRange(page, "#lumir-modeline-content-width", 1200, true);
+  expect(await uiValueWrites(page)).toEqual([{ key: "content_width", value: 1200 }]);
+  const geometry = await page.locator(".editor-pane").evaluateAll((panes) => panes.map((pane) => ({
+    pane: pane.getBoundingClientRect().width,
+    content: pane.querySelector(".cm-content")!.getBoundingClientRect().width,
+  })));
+  for (const item of geometry) expect(item.content).toBeLessThanOrEqual(item.pane - 48 + 1);
+  await expect.poll(() => widthToken(page)).toBe("1200px");
+
+  const code = "const alpha = 1;\nconst bravo = 2;\n";
+  await stubTauri(page, { entries: [{ path: "main.ts", kind: "file", size: code.length, mtime_ms: 0 }], files: { "main.ts": code } });
   await page.goto("/");
   await page.locator('.ft-row[title="main.ts"]').click();
-  await expect(page.locator(".modeline-path")).toHaveText("main.ts");
   await configApplied(page);
-  await page.waitForTimeout(80);
-  const geometry = await page.evaluate(() => {
-    const content = document.querySelector(".cm-content")!.getBoundingClientRect();
-    const scroller = document.querySelector(".cm-scroller")!.getBoundingClientRect();
-    return { contentLeft: content.left, contentRight: content.right, scrollerLeft: scroller.left, scrollerRight: scroller.right };
-  });
-  expect(geometry.contentLeft).toBeCloseTo(geometry.scrollerLeft, 0);
-  expect(geometry.contentRight).toBeCloseTo(geometry.scrollerRight, 0);
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  const codeGeometry = await page.evaluate(() => ({
+    content: document.querySelector(".cm-content")!.getBoundingClientRect(),
+    scroller: document.querySelector(".cm-scroller")!.getBoundingClientRect(),
+  }));
+  expect(codeGeometry.content.left).toBeCloseTo(codeGeometry.scroller.left, 0);
+  expect(codeGeometry.content.right).toBeCloseTo(codeGeometry.scroller.right, 0);
+  await expect(page.locator(".content-width-handles, .content-width-handle")).toHaveCount(0);
+});
+
+
+const REVIEW_DIR = process.env.LUMIR_CONTENT_WIDTH_REVIEW_DIR;
+
+test("候选图矩阵：三主题 × 宽窗/窄窗/双 pane，modeline 不横溢", async ({ page }) => {
+  for (const theme of ["light", "dark", "eink"] as const) {
+    for (const item of [
+      { name: "wide", width: 1200, split: false },
+      { name: "narrow", width: 560, split: false },
+      { name: "double", width: 1200, split: true },
+    ] as const) {
+      await page.setViewportSize({ width: item.width, height: 800 });
+      await open(page, { theme, split: item.split });
+      if (item.name === "wide") await openModelineWidth(page);
+      const geometry = await page.locator(".modeline").evaluate((line) => ({
+        client: line.clientWidth,
+        scroll: line.scrollWidth,
+      }));
+      expect(geometry.scroll).toBeLessThanOrEqual(geometry.client);
+      await expect(page.locator(".modeline-content-width")).toBeVisible();
+      if (REVIEW_DIR !== undefined) {
+        mkdirSync(REVIEW_DIR, { recursive: true });
+        await page.screenshot({
+          path: path.join(REVIEW_DIR, `${theme}-${item.name}${item.name === "wide" ? "-popover" : ""}.png`),
+          animations: "disabled",
+        });
+      }
+    }
+  }
 });

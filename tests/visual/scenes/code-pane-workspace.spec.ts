@@ -110,17 +110,27 @@ async function uiValueWrites(page: Page): Promise<Array<{ key: string; value: un
   return page.evaluate(() => [...((window as never as { __uiValueWrites?: Array<{ key: string; value: unknown }> }).__uiValueWrites ?? [])]);
 }
 
-async function dragMarkdownHandle(page: Page, dx: number): Promise<void> {
-  const handle = page.locator(".content-width-handle-right");
-  await expect(handle).toBeVisible();
-  const box = await handle.boundingBox();
-  if (!box) throw new Error("Markdown handle has no bounding box");
-  const x = box.x + box.width / 2;
-  const y = box.y + Math.min(200, box.height / 2);
-  await page.mouse.move(x, y);
+async function dragMarkdownWidth(page: Page, target: number): Promise<void> {
+  await page.locator(".modeline-content-width").click();
+  const range = page.locator("#lumir-modeline-content-width");
+  await expect(range).toBeFocused();
+  const box = await range.boundingBox();
+  if (!box) throw new Error("content width range has no bounding box");
+  const min = Number(await range.getAttribute("min"));
+  const max = Number(await range.getAttribute("max"));
+  let x = box.x + ((target - min) / (max - min)) * box.width;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 2, y);
   await page.mouse.down();
-  await page.mouse.move(x + dx, y, { steps: 8 });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await page.mouse.move(x, y, { steps: 8 });
+    const current = Number(await range.inputValue());
+    if (current === target) break;
+    x += ((target - current) / (max - min)) * box.width;
+  }
+  await expect(range).toHaveValue(String(target));
   await page.mouse.up();
+  await page.keyboard.press("Escape");
 }
 
 async function longLineEnd(page: Page, needle: string, paneIndex = 0) {
@@ -183,7 +193,7 @@ test("code 无 gutter 时满 pane、无阅读手柄、长行可达；普通手�
   const reading = await geometry(page);
   expectWorkspaceGeometry(reading);
   expect(() => expectWorkspaceGeometry({ ...reading, contentRight: reading.contentRight - 1 })).toThrow();
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
   expect(reading.whiteSpace).toBe("pre");
   expect(reading.contentEditable).not.toBe("false");
   expect(reading.scrollerScroll).toBeGreaterThan(reading.scrollerClient);
@@ -211,7 +221,7 @@ test("code 无 gutter 时满 pane、无阅读手柄、长行可达；普通手�
   await expect(page.locator(".modeline-meta")).toContainText("vault 外 · 只读");
   const external = await geometry(page);
   expectWorkspaceGeometry(external);
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
   expect((await editorState(page)).readOnly).toBe(true);
   expect(external.contentEditable).toBe("false");
 });
@@ -221,8 +231,8 @@ test("Markdown 拖宽只改变阅读栏；既有 code 的几何、文档与选�
   const before = await geometry(page);
   const stateBefore = await editorState(page);
   await showFile(page, "doc.md");
-  await expect(page.locator(".content-width-handles")).toBeVisible();
-  await dragMarkdownHandle(page, 80);
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
+  await dragMarkdownWidth(page, 920);
   await expect.poll(() => widthToken(page)).toBe("920px");
   const markdown = await geometry(page);
   expect(markdown.column).toBeCloseTo(markdown.scrollerClient - 48, 1);
@@ -233,7 +243,7 @@ test("Markdown 拖宽只改变阅读栏；既有 code 的几何、文档与选�
   const stateAfter = await editorState(page);
   expect(stateAfter).toEqual(stateBefore);
   expect(() => expect(stateAfter).toEqual({ ...stateBefore, selection: { ...stateBefore.selection, head: stateBefore.selection.head + 1 } })).toThrow();
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
   expect(await uiValueWrites(page)).toEqual([{ key: "content_width", value: 920 }]);
 });
 
@@ -264,39 +274,38 @@ test("Markdown 栏与代码块/宽表保持文档组件；切走切回不改变�
     { ...before, tableScroll: before.tableClient },
     { ...before, mainScroll: before.mainScroll + 1 },
   ]) expect(() => expectMarkdownBlockGeometry(wrong)).toThrow();
-  await expect(page.locator(".content-width-handles")).toBeVisible();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
 
   await showFile(page, "long-line.ts");
   expectWorkspaceGeometry(await geometry(page));
   await showFile(page, "doc.md");
   expect(await readBlocks()).toEqual(before);
   expect((await editorState(page)).doc).toBe(MARKDOWN);
-  await expect(page.locator(".content-width-handles")).toBeVisible();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
 });
 
-test("双 pane 各按内容模式布局；活跃 pane 切换同步阅读手柄", async ({ page }) => {
+test("双 pane 各按内容模式布局；活跃 pane 切换共享栏宽且不改各自几何", async ({ page }) => {
   await boot(page, "doc.md");
   await page.keyboard.press("F2");
   await expect(page.locator(".editor-pane")).toHaveCount(2);
   await showFile(page, "long-line.ts");
   const right = await geometry(page, 1);
   expectWorkspaceGeometry(right);
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
 
   await page.locator(".editor-pane").nth(0).locator(".cm-content").click();
-  await expect(page.locator(".content-width-handles")).toBeVisible();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
   const left = await geometry(page, 0);
   expect(Math.abs(left.column - Math.min(760, left.scrollerClient - 48))).toBeLessThanOrEqual(0.51);
   expectWorkspaceGeometry(await geometry(page, 1));
   await page.locator(".editor-pane").nth(1).locator(".cm-content").click();
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
 
-  // 反向组合：手柄 DOM 仍在 root，但 root 已是 code；活跃的右侧 Markdown 不得让
-  // root code 上出现阅读手柄。只读 activeEditor().mode() 会在这里误判。
+  // 反向组合：root 已是 code、右侧是 Markdown；全局入口仍在 modeline，正文布局各自独立。
   await boot(page, "long-line.ts");
   await page.keyboard.press("F2");
   await showFile(page, "doc.md");
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
   expectWorkspaceGeometry(await geometry(page, 0));
 });
 
@@ -343,7 +352,7 @@ test("行号、折行、字号与窄窗组合保持工作区几何、长行可�
   await expect(page.locator(".cm-lineNumbers")).toHaveCount(0);
   const narrow = await geometry(page);
   expectWorkspaceGeometry(narrow);
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
   expect(narrow.scrollerScroll).toBeGreaterThan(narrow.scrollerClient);
 });
 
@@ -378,5 +387,5 @@ test("候选图矩阵：三主题 × 单/双 pane，覆盖行号、折行与窄�
   for (const item of readings) {
     expectWorkspaceGeometry((item as { reading: Geometry }).reading);
   }
-  await expect(page.locator(".content-width-handles")).toBeHidden();
+  await expect(page.locator(".content-width-handles")).toHaveCount(0);
 });

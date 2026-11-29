@@ -1,5 +1,4 @@
 // app-shell 布局骨架 —— M1 接缝（架构复查 P2-7）。
-import { WIDTH_HANDLE_LABEL } from "./content-width";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   SIDEBAR_DIVIDER_LABEL,
@@ -47,7 +46,7 @@ export interface AppShell {
    *  双栏时 row 内是 [paneA, 分隔条, paneB]，后两者由装配层动态创建 / 移除，本模块不建。
    *  notice / toast 等覆盖层仍挂它（定位基准不变）。 */
   editor: HTMLElement;
-  /** pane A 的挂载元素（`.editor-pane`）：pane A 的 CM 内核与栏宽手柄覆盖层都挂它；
+  /** pane A 的挂载元素（`.editor-pane`）：pane A 的 CM 内核挂它；
    *  双栏时它与 pane B 的同类元素按比例（inline flexGrow）分容器宽。 */
   editorPane: HTMLElement;
   /** pane 行容器（`.editor-pane-row`）：承载横幅之下的横向分栏行（pane A / 分隔条 / pane B）。 */
@@ -55,9 +54,8 @@ export interface AppShell {
   /** 标签条工厂（M316）：pane B 的标签槽在 split 时由装配层现建——读屏名的「唯一写入点 +
    *  运行期可重跑」口径（M285）必须同源，因此工厂在本模块（复制一份写法就是两处真源）。 */
   createTabStrip(): HTMLElement;
-  /** 栏宽拖拽手柄（M228，change content-width-drag）：覆盖层容器 + 左右缘手柄条。
-   *  定位 / 拖拽 / 空态显隐由 src/content-width.ts 的控制器承担，这里只建 DOM。 */
-  widthHandles: { overlay: HTMLElement; left: HTMLElement; right: HTMLElement };
+  /** modeline 的阅读栏宽入口（change add-settings-modeline-content-width-nov28）。 */
+  modelineContentWidth: HTMLButtonElement;
   /** modeline 容器：它同时是大纲浮层的定位块（见 src/toc.ts 的 mount）。 */
   modeline: HTMLElement;
   /** modeline 左段的当前文件路径（含 dirty 后缀），由装配层写入。 */
@@ -162,7 +160,7 @@ export function createShell(mount: HTMLElement): AppShell {
   const fileTree = pane("pane-filetree", "");
   const editor = pane("pane-editor", "");
 
-  // pane A 挂载元素（M316 分栏容器化）：CM 内核与栏宽手柄的挂点从 `.pane-editor` 容器
+  // pane A 挂载元素（M316 分栏容器化）：CM 内核的挂点从 `.pane-editor` 容器
   // 下沉一层——双栏时容器内要并列第二个 pane 与分隔条，单栏时这一个元素 flex:1 填满容器，
   // 几何与此前逐像素一致（容器转 flex 行盒、唯一子项拉伸占满）。
   const editorRow = document.createElement("div");
@@ -172,28 +170,6 @@ export function createShell(mount: HTMLElement): AppShell {
   editorRow.append(editorPane);
   editor.append(editorRow);
 
-  // 栏宽拖拽手柄（M228，change content-width-drag，D5：md 与 code 模式都有）：shell 层覆盖
-  // 元素，与 CM 挂载点并列、MUST NOT 进 `.cm-scroller` / `.cm-content`（CM 按 border-box 量
-  // 行高，文档流内的异物会污染测量——M110 同族纪律）。常态不可见（视觉线 opacity 0 + 容器
-  // hidden，显隐由控制器按空态分叉管），hover / 拖拽中显现；读屏身份是 separator。
-  // 读屏名取 src/content-width.ts 的 WIDTH_HANDLE_LABEL（文案 D120 的单一来源）。
-  const widthOverlay = document.createElement("div");
-  widthOverlay.className = "content-width-handles";
-  widthOverlay.hidden = true;
-  const makeHandle = (side: string): HTMLElement => {
-    const el = document.createElement("div");
-    el.className = `content-width-handle content-width-handle-${side}`;
-    el.setAttribute("role", "separator");
-    el.setAttribute("aria-orientation", "vertical");
-    el.setAttribute("aria-label", WIDTH_HANDLE_LABEL());
-    el.tabIndex = 0;
-    return el;
-  };
-  const widthLeft = makeHandle("left");
-  const widthRight = makeHandle("right");
-  widthOverlay.append(widthLeft, widthRight);
-  // 覆盖层挂 pane A 挂载元素（inset:0 几何与挂容器逐像素一致；双栏时它随 pane A 分宽）。
-  editorPane.append(widthOverlay);
   const treeMount = document.createElement("section");
   treeMount.className = "tree-pane";
   fileTree.append(treeMount);
@@ -203,7 +179,7 @@ export function createShell(mount: HTMLElement): AppShell {
   // :focus-visible 时显现一档 `--hover`（零新色值、零新尺寸 token）。**绝对定位、不是网格项**
   // ——`.app-shell` 的 grid-template-columns 只有两列，多一个网格项会把正文挤到下一行；
   // left 由 `--layout-sidebar-w` 派生，纵跨主行（不进标题栏行）。读屏身份是 separator
-  // （与栏宽手柄同族），读屏名取文案 D549 的单一来源。
+  // 读屏名取文案 D549 的单一来源。
   const sidebarDivider = document.createElement("div");
   sidebarDivider.className = "sidebar-divider";
   sidebarDivider.setAttribute("role", "separator");
@@ -236,6 +212,26 @@ export function createShell(mount: HTMLElement): AppShell {
   const modelineVersion = document.createElement("span");
   modelineVersion.className = "modeline-version";
   modelineVersion.hidden = true;
+  const modelineContentWidth = document.createElement("button");
+  modelineContentWidth.type = "button";
+  modelineContentWidth.className = "modeline-content-width";
+  modelineContentWidth.hidden = true;
+  modelineContentWidth.setAttribute("aria-haspopup", "true");
+  modelineContentWidth.setAttribute("aria-controls", "lumir-content-width-popover");
+  modelineContentWidth.setAttribute("aria-expanded", "false");
+  const contentWidthIcon = document.createElement("span");
+  contentWidthIcon.setAttribute("aria-hidden", "true");
+  contentWidthIcon.textContent = "↔";
+  const contentWidthLabel = document.createElement("span");
+  contentWidthLabel.className = "modeline-content-width-label";
+  const applyContentWidthLabels = (): void => {
+    contentWidthLabel.textContent = t("D1102");
+    modelineContentWidth.setAttribute("aria-label", t("D1100"));
+    modelineContentWidth.title = t("D1100");
+  };
+  applyContentWidthLabels();
+  onRelabel(applyContentWidthLabels);
+  modelineContentWidth.append(contentWidthIcon, contentWidthLabel);
   // 行号指示钮（change global-line-numbers-toggle-nov23）：与主题 / 语言钮同族——可见文本 =
   // 当前开关读数（`on` / `off` 逐字，即 `[ui] line_numbers` 的配置值，属读数不属文案）、
   // 点击 = 切换（与 `view.toggle-line-numbers` 是**同一条**实现路径）。文案（悬停提示与读屏名）
@@ -263,7 +259,7 @@ export function createShell(mount: HTMLElement): AppShell {
   modelineLanguage.hidden = true;
   const right = document.createElement("div");
   right.className = "modeline-right";
-  right.append(modelineMeta, modelineVersion, modelineLineNumbers, modelineTheme, modelineLanguage);
+  right.append(modelineMeta, modelineVersion, modelineContentWidth, modelineLineNumbers, modelineTheme, modelineLanguage);
   modeline.append(left, right);
 
   root.append(titlebar, fileTree, sidebarDivider, editor, modeline);
@@ -279,7 +275,7 @@ export function createShell(mount: HTMLElement): AppShell {
     editorPane,
     editorRow,
     createTabStrip: makeTabStrip,
-    widthHandles: { overlay: widthOverlay, left: widthLeft, right: widthRight },
+    modelineContentWidth,
     modeline,
     modelinePath,
     modelineSection,

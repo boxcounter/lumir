@@ -21,13 +21,13 @@ steps:
   - name: 等面板落到可观测终态
     do: waitFor
     waitFor:
-      has: ["模型接入与自动化 · 配置文件", "还没有 provider"]
+      has: ["阅读、模型接入与自动化 · 配置文件", "还没有 provider"]
     timeoutMs: 20000
     expect:
       # 判据形态：`ax.has` / `file.has` 只收**单个**字符串或 /…/ 正则（数组只有 `waitFor.has`
       # 支持，写数组会被 matcher 拼成「a,b,c」一个字面串而恒不命中）。
       - label: 面板打开在配置文件上（副标题写明路径来源）
-        ax: { has: "模型接入与自动化 · 配置文件" }
+        ax: { has: "阅读、模型接入与自动化 · 配置文件" }
       - label: 第一节「模型接入」在位
         ax: { has: "AXHeading (模型接入)" }
       - label: 第二节「自动化」同屏在位——单页两节，没有 TAB

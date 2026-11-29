@@ -263,8 +263,13 @@ async function openSettings(page: Page, options: SettingsStubOptions): Promise<v
   await page.locator(".modeline-language").waitFor({ state: "visible" });
   await page.keyboard.press("Meta+Comma");
   await expect(page.locator(".lumir-set-panel")).toBeVisible();
-  await expect(page.locator(".lumir-set-section-title")).toHaveCount(2);
-  // 等 settings_get 落地：加载态里两节标题已经在 DOM 里（静态头），只看标题会读到半成品。
+  await expect(page.locator(".lumir-set-section-title")).toHaveCount(3);
+  const contentWidth = page.locator("#lumir-settings-content-width");
+  await expect(contentWidth).toBeVisible();
+  await expect(contentWidth).toHaveAccessibleName(language === "en" ? "Content area width" : "内容区域宽度");
+  await expect(contentWidth).toHaveAttribute("min", "760");
+  await expect(contentWidth).toHaveAttribute("max", "1200");
+  // 等 settings_get 落地：加载态里三节标题已经在 DOM 里（静态头），只看标题会读到半成品。
   await expect(page.locator(".lumir-set-status")).not.toHaveText("正在读取配置文件…");
   await page.locator(".lumir-set-provider-row, .lumir-set-empty").first().waitFor();
 }
@@ -292,12 +297,12 @@ async function setTheme(page: Page, theme: "light" | "dark" | "eink"): Promise<v
 // 1）单页两节、落位、焦点圈定、无 TAB
 // ---------------------------------------------------------------------------
 
-test("设置面板：单页两节、O1/O2 落位、无 TAB、背景 inert、焦点圈定", async ({ page }) => {
+test("设置面板：单页三节、O1/O2 落位、无 TAB、背景 inert、焦点圈定", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await openSettings(page, { snapshot: settingsSnapshot() });
 
   const titles = await page.locator(".lumir-set-section-title").allTextContents();
-  expect(titles).toEqual(["模型接入", "自动化"]);
+  expect(titles).toEqual(["阅读", "模型接入", "自动化"]);
   await expect(page.locator('.lumir-set-panel [role="tab"], .lumir-set-panel [role="tablist"]')).toHaveCount(0);
   // 背景 inert（键盘 / 指针 / AT 三者都不可达）。
   expect(await page.locator("#app").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
@@ -324,6 +329,57 @@ test("设置面板：单页两节、O1/O2 落位、无 TAB、背景 inert、焦�
   await page.keyboard.press("Escape");
   await expect(page.locator(".lumir-set-panel")).toBeHidden();
   expect(await page.locator("#app").evaluate((node) => (node as HTMLElement).inert)).toBe(false);
+});
+
+test("设置阅读节：实时预览松手一次写、不变脏、与 modeline 交叉一致且不进入 settings_apply", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, { snapshot: settingsSnapshot() });
+  const range = page.locator("#lumir-settings-content-width");
+  await expect(range).toHaveAttribute("type", "range");
+  await expect(range).toHaveValue("760");
+  await expect(page.locator('label[for="lumir-settings-content-width"]')).toHaveText("内容区域宽度");
+  const box = (await range.boundingBox())!;
+  let x = box.x + ((840 - 760) / (1200 - 760)) * box.width;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 2, y);
+  await page.mouse.down();
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await page.mouse.move(x, y, { steps: 6 });
+    const current = Number(await range.inputValue());
+    if (current === 840) break;
+    x += ((840 - current) / (1200 - 760)) * box.width;
+  }
+  await expect(range).toHaveValue("840");
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--layout-doc-measure").trim())).toBe("840px");
+  expect(await page.evaluate(() => (window as unknown as { __uiValueWrites?: unknown[] }).__uiValueWrites ?? [])).toEqual([]);
+  await page.mouse.up();
+  expect(await page.evaluate(() => (window as unknown as { __uiValueWrites?: unknown[] }).__uiValueWrites ?? [])).toEqual([{ key: "content_width", value: 840 }]);
+  await expect(page.locator(".lumir-set-status")).toHaveText("没有未保存的修改");
+  await page.locator(".lumir-set-actions .lumir-set-btn").first().click();
+  await expect(page.locator(".lumir-set-panel")).toBeHidden();
+  await expect(page.locator(".lumir-set-discard")).toBeHidden();
+
+  await page.locator(".modeline-content-width").click();
+  const modelineRange = page.locator("#lumir-modeline-content-width");
+  await expect(modelineRange).toHaveValue("840");
+  await modelineRange.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(modelineRange).toHaveValue("841");
+  expect(await page.evaluate(() => (window as unknown as { __uiValueWrites?: unknown[] }).__uiValueWrites ?? [])).toEqual([
+    { key: "content_width", value: 840 },
+    { key: "content_width", value: 841 },
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".modeline-content-width")).toBeFocused();
+  await page.keyboard.press("Meta+Comma");
+  await expect(range).toHaveValue("841");
+
+  await page.locator('[data-auto-row="auto_compact"] [role="switch"]').click();
+  await page.locator(".lumir-set-btn-primary").click();
+  await expect(page.locator(".lumir-set-status")).toContainText("已保存");
+  const patches = await appliedPatches(page);
+  expect(JSON.stringify(patches.at(-1))).not.toContain("content_width");
+  await expect(range).toHaveValue("841");
 });
 
 test("设置面板：1280×800 与 900×700 下打开即完整可见（含窄窗）", async ({ page }) => {
@@ -1533,4 +1589,35 @@ test("网页访问：provider 异常状态显示并跳转，无条目时落到 D
   await page.locator("[data-web-provider-jump]").click();
   await expect(page.locator("#lumir-set-add-id")).toBeVisible();
   await expect(page.locator('[data-preset="deepseek"]')).toHaveAttribute("aria-pressed", "true");
+});
+
+
+const SETTINGS_WIDTH_REVIEW_DIR = process.env.LUMIR_SETTINGS_WIDTH_REVIEW_DIR;
+
+test("设置阅读节候选：三主题与窄窗，range 完整可见且不溢出", async ({ page }) => {
+  for (const item of [
+    { theme: "light", width: 1200 },
+    { theme: "dark", width: 1200 },
+    { theme: "eink", width: 1200 },
+    { theme: "light", width: 900 },
+    { theme: "light", width: 560 },
+  ] as const) {
+    await page.setViewportSize({ width: item.width, height: 800 });
+    await openSettings(page, { snapshot: settingsSnapshot() });
+    await setTheme(page, item.theme);
+    await expect(page.locator("#lumir-settings-content-width")).toBeVisible();
+    const panel = await page.locator(".lumir-set-panel").boundingBox();
+    expect(panel).not.toBeNull();
+    expect(panel!.x).toBeGreaterThanOrEqual(0);
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(item.width);
+    if (SETTINGS_WIDTH_REVIEW_DIR !== undefined) {
+      mkdirSync(SETTINGS_WIDTH_REVIEW_DIR, { recursive: true });
+      await page.locator(".lumir-set-body").evaluate((node) => { (node as HTMLElement).scrollTop = 0; });
+      await page.screenshot({
+        path: join(SETTINGS_WIDTH_REVIEW_DIR, `settings-${item.theme}-${item.width}.png`),
+        animations: "disabled",
+      });
+    }
+    await page.keyboard.press("Escape");
+  }
 });

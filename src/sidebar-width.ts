@@ -42,7 +42,7 @@ export const SIDEBAR_WIDTH_VIEWPORT_RATIO = 0.4;
 export const SIDEBAR_HIDDEN_CLASS = "is-sidebar-hidden";
 
 /** 分隔条的读屏名（文案 D549）。**函数**：读屏名是可见文案，语言切换后由装配层重跑写入点
- *  取新值（与 `WIDTH_HANDLE_LABEL` 同款，M282 起文案一律经 `t()`）。 */
+ *  取新值（M282 起文案一律经 `t()`）。 */
 export const SIDEBAR_DIVIDER_LABEL = (): string => t("D549");
 
 /** 写盘失败 toast（文案 D550）：`{reason}` 处填后端错误人话。运行期宽度不回滚（与 D121 同
@@ -94,7 +94,7 @@ export interface SidebarDrag {
 /**
  * 分隔条拖拽控制器（design §1.2）：`pointerdown` → `setPointerCapture` → 每次 `pointermove`
  * 只记读数，rAF 合并后施加一次（拖拽期零 IPC、零布局读取）；`pointerup` 时若意图值有变化
- * 才回调一次提交。与 `src/content-width.ts` 的 `createContentWidthDrag` 同一条结构——差别只在
+ * 才回调一次提交。与阅读栏 range 的「预览 / 松手提交」分时相同——差别只在
  * 方向（右拖变宽）与钳制的第二层（窗口四成）。
  */
 export function createSidebarDrag(deps: SidebarDragDeps): SidebarDrag {

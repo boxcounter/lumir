@@ -88,7 +88,7 @@ token 形态注意：含 Alt 的组合按物理键 `KeyboardEvent.code` 判定�
 | 键 | 类型 | 默认 | 取值范围 | 生效时机 | 真源 |
 |---|---|---|---|---|---|
 | `ui.theme` | string 枚举 | `"light"` | `"light"` \| `"dark"` \| `"eink"` | 启动装载施加一次（写 `documentElement.dataset.theme`）；运行期由 `view.theme-cycle` / modeline 主题钮切换，**切换即回写本键** | `config.rs:428`、`:2139-2149` |
-| `ui.content_width` | number | `760` | 闭区间 `[760, 1200]`，区间外回落 `760` + warning | 启动时装配一次；运行期由阅读栏拖拽推进，**松手回写本键** | `config.rs:435`、`:2152-2161` |
+| `ui.content_width` | number | `760` | 闭区间 `[760, 1200]`，区间外回落 `760` + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”原生滑块实时预览，**松手回写本键一次**；pane 容量钳制不回写 | `config.rs:435`、`:2152-2161` |
 | `ui.sidebar_width` | number | `236` | 闭区间 `[180, 480]`，区间外回落 `236` + warning | 启动时装配一次；运行期由左栏分隔条拖拽推进，**松手回写本键**；窗口过窄时的「按窗口四成再钳」是显示口径（前端做、不落盘） | `config.rs:441`、`:2166-2175` |
 | `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮切换，**切换即回写本键** | `config.rs` 的 `LineNumbers` / `UiConfig::line_numbers` / `validate` |
 | `ui.language` | string 枚举 | `"en"` | `"en"` \| `"zh"`，档外回落 `"en"` + warning | 启动装载施加一次（写 `documentElement.lang`，文档与预览装饰按它取值）；运行期由 `view.language-cycle` / modeline 语言钮切换，**切换即回写本键** | `config.rs:454`、`:2195-2208` |
@@ -114,7 +114,7 @@ token 形态注意：含 Alt 的组合按物理键 `KeyboardEvent.code` 判定�
 warning，显式 `null` 与键缺席同义、不告警（AGENTS.md「变更默认直接切断」：不迁移、不双读）。
 
 `ui` 的这几个键与 `editor.font_size` 的差别是**持久偏好 vs 瞬态口径**：主题、阅读栏宽、左栏宽、界面语言与
-行号开关是用户显式选择的结果，切换 / 拖拽松手即回写（让下次启动的真源跟上运行态）；字号步进与折行翻转是
+行号开关是用户显式选择的结果，切换 / 滑块松手即回写（让下次启动的真源跟上运行态）；字号步进与折行翻转是
 瞬态显示口径，不落盘、重启回到配置值。`ui` 是结构化表：表内取值非法 → 回落该字段 + warning；整表错形状
 （如 `"ui": "dark"`）或表内类型不符（如 `"theme": 2`、`"line_numbers": 2`、`"language": 2`）走整文件回落
 （见 §2）。退场键 `markdown_line_numbers` 是类型容忍的**唯一例外**：它收成 `serde_json::Value`，写错类型
@@ -538,7 +538,7 @@ patch，MUST NOT 用打开时的旧快照整份覆盖。
 
 - `last_vault` → 打开 vault 成功（`commands.rs:731` 的 `remember_last_vault`；remap 短路不算打开）；
 - `ui.theme` → 主题切换（`view.theme-cycle` / modeline 主题钮，`src/main.ts:2912` 的 `configSetUiValue`）；
-- `ui.content_width` → 阅读栏宽拖拽松手（`src/main.ts:1529`）；
+- `ui.content_width` → 设置“阅读”或 modeline“栏宽”原生滑块松手（`src/main.ts` 的 `commitContentWidth`）；
 - `ui.sidebar_width` → 左栏分隔条拖拽松手（`src/main.ts:1571`）；
 - `ui.language` → 语言切换（`view.language-cycle` / modeline 语言钮，`src/main.ts` 的 `cycleLanguage`）；
 - `ui.line_numbers` → 行号开关切换（`view.toggle-line-numbers` / modeline 行号钮，`src/main.ts` 的

@@ -697,6 +697,7 @@ body {
   grid-row: 3;
   position: relative;
   display: flex;
+  min-width: 0;
   align-items: center;
   justify-content: space-between;
   height: var(--layout-modeline-h);
@@ -713,12 +714,15 @@ body {
   min-width: 0;
 }
 .modeline-left {
+  flex: 1 1 auto;
   gap: var(--sp-6);
+  overflow: hidden;
 }
 /* 右段：meta（语法 · 行数 · 编码）+ 版本号段（M236，窄窗退让的落点，常态 hidden）。
    gap 取 0——版本号段自带前导「 · 」文本（white-space: pre 保住前导空格），与 meta 内部
    分隔的节奏逐字同形；版本号段 hidden 时本行视觉与 M211 原状逐像素一致。 */
 .modeline-right {
+  flex: 0 0 auto;
   gap: 0;
 }
 .modeline-version {
@@ -774,6 +778,7 @@ body {
    行号指示钮（change global-line-numbers-toggle-nov23）并入同一套 pill 规则：它是同一族的
    常驻读数 + 切换入口，`on` / `off` 两种读数等宽（`min-width` 覆盖较长的 `off` + 居中），
    切换因此是状态变化、不是布局事件——右段其它元素不位移。 */
+.modeline-content-width,
 .modeline-theme,
 .modeline-language,
 .modeline-line-numbers {
@@ -800,18 +805,38 @@ body {
   min-width: 3.2em;
   text-align: center;
 }
+.modeline-content-width {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.modeline-content-width:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 759px) {
+  .modeline-content-width-label {
+    display: none;
+  }
+}
 /* 主题还没施加到 `data-theme` 时钮整体不显示（与标题栏标识块同口径：宁可不显示，也不显示
    一个尚未生效的主题名）。折叠掉它连右段的 12px 外边距一起收走。行号钮同理：施加前不显示。 */
+.modeline-content-width[hidden],
 .modeline-theme[hidden],
 .modeline-language[hidden],
 .modeline-line-numbers[hidden] {
   display: none;
 }
+.modeline-content-width:hover,
 .modeline-theme:hover,
 .modeline-language:hover,
 .modeline-line-numbers:hover {
   color: var(--text);
 }
+:root[data-theme="eink"] .modeline-content-width,
 :root[data-theme="eink"] .modeline-theme,
 :root[data-theme="eink"] .modeline-language,
 :root[data-theme="eink"] .modeline-line-numbers {
@@ -833,7 +858,7 @@ body {
 /* 左栏宽度拖拽分隔条（change add-sidebar-resize-hide-and-root-create，design §1.2 / §5）：
    静止态**零足迹**——6px 透明命中带骑在既有 1px 右侧 hairline 上，只有中央 1px 在 hover /
    拖拽中 / `:focus-visible` 时显现一档 `--hover` 底色（零新色值、零新尺寸 token，eink 由
-   token 层自动落位）。命中宽度与可见宽度分离是栏宽手柄的既有手法（src/content-width.ts）。
+   token 层自动落位）。命中宽度与可见宽度分离沿用既有侧栏分隔条手法。
    定位：绝对定位、不是网格项——`.app-shell` 的 grid-template-columns 只有两列，多一个网格项
    会把正文挤到下一行；left 由 `--layout-sidebar-w` 派生，纵跨主行（标题栏是独立网格行，
    拖拽热区只覆盖 row 2）。
@@ -956,9 +981,8 @@ body {
   font: inherit;
   cursor: pointer;
 }
-/* pane 挂载元素（M316）：pane 的 CM 内核与栏宽手柄覆盖层的挂点；position:relative 是
-   两者的定位基准（content-width-handles 的 inset:0 与 CM 内部度量）。双栏时它与 pane B
-   的同类元素按 inline flexGrow 分容器宽（比例真源在装配层的分隔条拖拽）。 */
+/* pane 挂载元素（M316）：pane 的 CM 内核挂点；position:relative 是 notice 等覆盖层的
+   定位基准。双栏时它与 pane B 的同类元素按 inline flexGrow 分容器宽（比例真源在装配层的分隔条拖拽）。 */
 .editor-pane {
   flex: 1 1 0;
   min-width: 0;
@@ -1035,7 +1059,7 @@ body {
   cursor: pointer;
 }
 /* 分栏分隔条（M316）：hairline 1px 取既有 --border（零新配色），命中区加宽到 7px
-  （与栏宽手柄「视觉线细、命中区宽」同族形态）。只在双栏时在场（装配层动态创建 / 移除），
+  （与侧栏分隔条「视觉线细、命中区宽」同族形态）。只在双栏时在场（装配层动态创建 / 移除），
    单栏 DOM 里没有它——默认样式对单栏零影响。读屏名归后续 mission（6.2），本版不做
    键盘聚焦（它不是 tab 序成员）。 */
 .pane-divider {
@@ -1059,40 +1083,70 @@ body {
 .pane-divider.dragging::before {
   background: var(--accent);
 }
-/* 栏宽拖拽手柄（M228，change content-width-drag）：shell 层覆盖元素，常态不可见、不占布局。
-   容器不吃指针事件，只有 10px 命中区的两条手柄吃——命中区外的文本选择 / 点击 / 滚动零影响。
-   视觉线 2px、hover 或拖拽中（容器 .dragging）显现，色取既有 --accent（零新配色，eink 档由
-   token 层自动落位）；位置（left）由 src/content-width.ts 按 .cm-content 实测矩形写入。 */
-.content-width-handles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 3;
+.visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
-.content-width-handles[hidden] {
-  display: none;
+.content-width-popover {
+  position: fixed;
+  inset: auto 14px 36px auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 28px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r10);
+  background: var(--preview-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-raise);
 }
-.content-width-handle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 10px;
-  pointer-events: auto;
-  cursor: col-resize;
+.content-width-popover h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
 }
-.content-width-handle::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  width: 2px;
-  background: var(--accent);
-  opacity: 0;
+.content-width-popover p {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
 }
-.content-width-handle:hover::before,
-.content-width-handles.dragging .content-width-handle::before {
-  opacity: 1;
+.content-width-range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 12px;
+}
+.content-width-range-row input[type="range"] {
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--accent-fill);
+  cursor: pointer;
+}
+.content-width-range-row input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.content-width-range-value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.content-width-range-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-3);
+  font-size: 10px;
+}
+:root[data-theme="eink"] .content-width-popover {
+  border-width: 1.4px;
+  box-shadow: none;
 }
 .tree-pane {
   flex: 1 1 auto;
