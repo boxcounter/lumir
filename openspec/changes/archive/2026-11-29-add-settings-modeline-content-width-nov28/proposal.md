@@ -44,7 +44,7 @@ Alex 已批准采用“设置项 + modeline + 实时预览”，并明确：不�
 | released | 否：本批不打包、不 merge | 不适用 |
 | machine PASS | quick `GATE RESULT: 13/13 PASS（SKIP 0）`、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码均 0 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/visual-contract-gate-quick-retry-2.log`、`gate-visual-final-retry.log` |
 | native PASS | native 38：1/1 PASS，29 条断言、0 失败；配置合并写、文档不变与重启保持通过 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/native-38-pass/summary.md` |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后回填 |
+| archived | 是：归档提交 `bab89584cf96b2f854d2460a77e4a896de845c4b`，`--archived` PASS | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/archive-wrapper.log`、`archive-audit.log` |
 
 ### 五要件（归档前）
 
@@ -55,3 +55,11 @@ Alex 已批准采用“设置项 + modeline + 实时预览”，并明确：不�
 5. **规格对账无丢段**：活跃 delta 未提前写入 living spec。archive-check 门禁模式 `PASS（扫过 10 份 delta，12 条 MODIFIED，对比 172 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；strict validate 39/39、docs-check PASS、backlog `80/80` 行 PASS，本 change 恰一条队列项；quick 本轮复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0。日志为同目录 `preflight-archive-check.log`、`preflight-validate.log`、`preflight-docs-check.log`、`preflight-backlog-check.log`、`preflight-gate-quick.log`。
 
 放行方式：**机器 + 独立评审放行（本节五要件）**。没有未决价值/行为裁决、审美手感、影响面升级、评审异常或证据缺口；Alex 的基线过目已经完成。
+
+### 归档后记录
+
+- 包装器：`node scripts/openspec-archive.mjs add-settings-modeline-content-width-nov28`；`content-width: update` 为 `+ 1 added / ~ 5 modified / - 1 removed`，`settings: update` 为 `+ 1 added / - 1 removed`，合计 `+ 2, ~ 5, - 2, → 0`。归档目录 `openspec/changes/archive/2026-11-29-add-settings-modeline-content-width-nov28/`。
+- 修链：`归档后修链 0 处`（扫过 5 篇 Markdown / 0 条相对链接）；`openspec-links: PASS（校验 720 条相对链接，全部可达）`。
+- 归档结果提交：`bab89584cf96b2f854d2460a77e4a896de845c4b`。
+- 审计：2026-11-29 09:34 CST 执行 `node scripts/openspec-archive-check.mjs --archived add-settings-modeline-content-width-nov28`，输出 `openspec-archive-check: PASS（openspec/changes/archive/2026-11-29-add-settings-modeline-content-width-nov28：5 条 MODIFIED，对比 63 段；人工恢复 0 段，声明认领 0 段）`，退出码 0。
+- 证据日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/settings-modeline-content-width-nov28/archive-wrapper.log` 与 `archive-audit.log`。
