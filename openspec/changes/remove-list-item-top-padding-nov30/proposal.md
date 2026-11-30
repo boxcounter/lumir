@@ -62,3 +62,8 @@
 五要件：节点 1 与 6 张基线均已获 Alex 批准；K3 对 `300b8e8f` clean / merge、P1/P2/P3=0；
 tasks 全部完成；上述机器与真机证据有效；归档前 `openspec-archive-check` 与 `validate --all --strict`
 须在本记录提交后再取 PASS。CI 观察按批次收尾单独跟进本合并提交，未终态不归档。
+
+合并后 CI 终态：docs `46365871730` **success**；perf `46365871761` **success**；visual
+`46365871731` **success**（37m24s，结构 / 计算属性断言通过）。三条均已完成，归档前无未终态 CI。
+原始日志：`.local/reviews/remove-list-item-top-padding-nov30/` 的 `ci-visual-master.log`，docs / perf
+终态由对应 run 页面与批次 watcher 记录复核。
