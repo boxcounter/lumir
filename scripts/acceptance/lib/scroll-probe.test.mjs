@@ -121,6 +121,23 @@ test("缺 cm-scroller 同样 inconclusive（必需链条元素不可少）", () 
   assert.ok(summary.requiredMissing.includes("cmScroller"));
 });
 
+test("双 pane：取全部 cm-scroller 的最大 scrollTop 与最大可滚动量", () => {
+  const first = sample({ ts: 0 });
+  first.elements.cmScrollers = [
+    reading({ scrollTop: 0, scrollHeight: 733, clientHeight: 733 }),
+    reading({ scrollTop: 0, scrollHeight: 2400, clientHeight: 700 }),
+  ];
+  const second = sample({ ts: 100 });
+  second.elements.cmScrollers = [
+    reading({ scrollTop: 0, scrollHeight: 733, clientHeight: 733 }),
+    reading({ scrollTop: 900, scrollHeight: 2400, clientHeight: 700 }),
+  ];
+  const summary = summarizeScrollProbe([first, second]);
+  assert.equal(summary.cmScroller.scrollTop.span, 900);
+  assert.equal(summary.cmScroller.scrollableMax, 1700);
+  assert.ok(!summary.requiredMissing.includes("cmScroller"));
+});
+
 test("单采样不伪造漂移：span 为 0、duration 为 0", () => {
   const summary = summarizeScrollProbe([sample({ ts: 42 })]);
   assert.equal(summary.modeline.bottom.span, 0);

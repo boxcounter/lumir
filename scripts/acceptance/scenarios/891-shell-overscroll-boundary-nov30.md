@@ -11,6 +11,12 @@
 # `scripts/acceptance/probe-scroll-boundary.mjs`（root / cm-scroller / modeline 的原始几何），
 # 并回来改判据——不得降级成截图目测。
 #
+# **本场景不能单独证明 WKWebView 回弹已修**：2026-11-30 实测，合成层回弹期间 DOM 的
+# getBoundingClientRect 与 AX bbox 逐值不变，未修版本本场景也 PASS。回弹判据 = 手势保持期的
+# 像素读数（cgevent-click.swift mode 9 + 截图，见
+# .local/probes/editor-overscroll-shell-nov30/readings.md）；本场景守 AX 可见几何、内层滚动与
+# 长短文 / 双 pane / 窗口尺寸的回归，是回弹判据的必要但不充分条件。
+#
 # 滚动通道：`do: scroll` + `wheel: true` 直接投 CGEvent 滚轮（KimiCU 的 scroll 在本 app 的
 # `.cm-scroller` 上产不出位移，见 224 的「已知边界」）；dy 正数 = 上滚、负数 = 下滚。
 #

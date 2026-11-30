@@ -168,7 +168,25 @@ node scripts/acceptance/probe-scroll-boundary.mjs --label release --duration-ms 
 node scripts/acceptance/probe-scroll-boundary.mjs --analyze .local/probes/editor-overscroll-shell-nov30/<readings>.json
 ```
 
-## 节点 1：裁决记录
+## 真机测量结论（2026-11-30，窗口内）
+
+- **机制 = WKWebView 合成层回弹，不是根真实溢出**。连续滚动手势（mode 9）保持期间，modeline 灰带
+  从 1632–1679 移到 1506–1553（设备像素，dpr 2）＝ **63 CSS px**；同刻探针读数：根
+  `scrollHeight − clientHeight = 0`、`scrollTop` / `window.scrollY` / `visualViewport.offsetTop`
+  全 0，modeline rect `top=775 / bottom=800`（视口 800）不变。
+- **DOM 与 AX 几何对合成层位移是盲的**：同一现场下 `getBoundingClientRect` 与 891 的 `geom`
+  基线 `@1693,1324 90×41` 逐值不变；未修版本上 891 **PASS**。因此 891 的 `geom` 只能守
+  「AX 可见的几何」，回弹是否消除必须由**手势保持期的像素读数**判（探针与截图口径见
+  `.local/probes/editor-overscroll-shell-nov30/readings.md`）。
+- **修复落点**：`.pane` 与 `.editor-pane .cm-scroller` 声明 `overscroll-behavior: contain`，把越界量
+  消费在编辑器 / pane 边界；不改根布局、不用 fixed / 全局 hidden / 动画。
+- **修复后复测**：同一手势（向下与向上各一次）rest / hold / after 三态 modeline 灰带恒为
+  **1632–1679**（位移 0）；`.pane` 与两个 `.cm-scroller` 的计算值均为 `contain`；正常滚动仍把右 pane
+  的 `scrollTop` 从 2665 拉到 0；891 复跑 **PASS**（39.8s）。证据
+  `.local/probes/editor-overscroll-shell-nov30/`（`pre-fix/`、`post-fix/`、`readings.md`、
+  `reverse-red/`）与 `.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-{unfixed,fixed}/`。
+
+
 
 Alex 于 2026-11-30 原话「**四项都按推荐**」，批准本提案全部四项：
 
@@ -190,11 +208,11 @@ Alex 于 2026-11-30 原话「**四项都按推荐**」，批准本提案全部�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：提案阶段 | 待提交 |
+| implemented | 是：本分支提交 | `src/style.css` 的 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；tip 见提交流水 |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待验证 | 待门禁与 Chromium 结构场景读数 |
-| native PASS | 否：待验证 | 待 WKWebView 真机场景与 `.local/acceptance/...` 的 `status.txt` |
-| archived | 否：待归档 | 待归档后审计 |
+| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` 1 passed（端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
+| native PASS | 是 | 891 修复后 **PASS**（39.8s）：`.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-fixed/status.txt`；手势保持期像素：rest/hold/after 灰带恒 1632–1679（修复前同手势 1506–1553 = 63 CSS px）：`.local/probes/editor-overscroll-shell-nov30/{pre-fix,post-fix}/` 与 `readings.md` |
+| archived | 否：待归档 | 待独立 reviewer、归档队列条目与 `--archived` 审计 |
 
-归档前须补：节点 1 批准原话与日期、reviewer 的 verdict 与评审 tip、tasks 完成数、门禁 `GATE RESULT`
-原文行与证据目录、`openspec-archive-check.mjs` 门禁模式与 `validate --all --strict` 的读数。
+归档前仍缺：独立 reviewer 的 clean/merge verdict（当前没有）、tasks 3.4（按窗口指令不跑）与 3.10
+（合并时落 `docs/backlog.md` 归档跟踪条目）、`openspec-archive-check.mjs` 门禁模式读数。

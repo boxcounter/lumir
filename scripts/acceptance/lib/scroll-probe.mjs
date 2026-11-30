@@ -22,6 +22,7 @@ export const SCROLL_PROBE_CHAIN = [
   { key: "editorPane", selector: ".editor-pane" },
   { key: "cmEditor", selector: ".cm-editor" },
   { key: "cmScroller", selector: ".cm-scroller" },
+  { key: "cmScrollers", selector: ".cm-scroller", all: true, note: "全部编辑器滚动器（双 pane 时各一个）" },
   { key: "cmContent", selector: ".cm-content" },
   { key: "treePane", selector: ".pane-filetree" },
   { key: "tree", selector: ".tree-pane" },
@@ -104,7 +105,17 @@ export function summarizeScrollProbe(samples) {
 
   const element = (sample, key) => sample?.elements?.[key] ?? { present: false };
   const presentIn = (key) => samples.every((sample) => element(sample, key).present === true);
+  // 双 pane 时每个 pane 各有一个 `.cm-scroller`；只读 `querySelector` 的第一个会漏掉右侧 pane
+  // （889 的实测现场）。`cmScrollers` 是全部实例，优先用它；单 pane / 旧采样回落到单数键。
+  const scrollers = (sample) => {
+    const all = sample?.elements?.cmScrollers;
+    if (Array.isArray(all) && all.length > 0) return all.filter((entry) => entry?.present === true);
+    const one = element(sample, "cmScroller");
+    return one.present === true ? [one] : [];
+  };
+  const scrollersPresent = (sample) => scrollers(sample).length > 0;
   const requiredMissing = REQUIRED_KEYS.filter((key) => !presentIn(key));
+  if (!samples.every(scrollersPresent)) requiredMissing.push("cmScroller");
 
   const rootScrollable = maxOf(
     samples.map((sample) => {
@@ -129,12 +140,13 @@ export function summarizeScrollProbe(samples) {
 
   const shellTop = minMaxSpan(samples.map((sample) => element(sample, "shell").rect?.top));
   const shellBottom = minMaxSpan(samples.map((sample) => element(sample, "shell").rect?.bottom));
-  const cmScrollTop = minMaxSpan(samples.map((sample) => element(sample, "cmScroller").scrollTop));
+  const cmScrollTop = minMaxSpan(
+    samples.map((sample) => maxOf(scrollers(sample).map((scroller) => scroller.scrollTop))),
+  );
   const cmScrollable = maxOf(
-    samples.map((sample) => {
-      const scroller = element(sample, "cmScroller");
-      return scroller.present ? scroller.scrollHeight - scroller.clientHeight : null;
-    }),
+    samples.map((sample) =>
+      maxOf(scrollers(sample).map((scroller) => scroller.scrollHeight - scroller.clientHeight)),
+    ),
   );
 
   let verdict = "no-displacement";

@@ -26,8 +26,9 @@ MUST NOT 存在绕过它的第二条传播路径。判定按每个容器的 `ove
 判定面 SHALL 覆盖：单 pane 与双 pane（doc+doc、doc+harness）；长文档（可滚动）与短文档（不足一屏）；
 窗口从最小可用宽度到工作区尺寸；向上越界与向下越界；侧栏 pane；三主题（几何逐值相同）；浮层
 （大纲 / 快速打开 / 查找 / vault 切换）开合不改变上述不变量。验证分层 SHALL 明确：Chromium 结构断言
-只能证明声明值与几何不变量，MUST NOT 被当作 WKWebView 回弹行为的证据；回弹是否消除 MUST 由真实
-WKWebView 下的真机读数给出。
+只能证明声明值与几何不变量，MUST NOT 被当作 WKWebView 回弹行为的证据；WKWebView 的合成层回弹
+MUST 由**手势保持期的像素读数**判定（DOM `getBoundingClientRect` 与 AX bbox 对合成层位移不可见，
+2026-11-30 实测），MUST NOT 只凭 AX 几何断言宣称回弹已消除。
 
 #### Scenario: 长文档到底后继续滚动（单 pane）
 
