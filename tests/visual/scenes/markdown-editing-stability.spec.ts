@@ -839,6 +839,7 @@ interface FrameLine {
   paddingBottom: number;
   textLeft: number | null;
   markerText: string | null;
+  glyphBottom: number | null;
 }
 
 interface GeometryFrame {
@@ -868,9 +869,17 @@ async function startFrameRecorder(page: Page): Promise<void> {
           const style = getComputedStyle(line);
           const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
           const lefts: number[] = [];
+          let glyphBottom: number | null = null;
           while (walker.nextNode()) {
             const node = walker.currentNode;
             if (!node.textContent?.trim()) continue;
+            if (glyphBottom === null) {
+              const offset = node.textContent.search(/\S/);
+              const glyphRange = document.createRange();
+              glyphRange.setStart(node, offset);
+              glyphRange.setEnd(node, offset + 1);
+              glyphBottom = glyphRange.getBoundingClientRect().bottom;
+            }
             if (node.parentElement?.closest(".cm-lp-list-marker")) continue;
             const range = document.createRange();
             range.selectNodeContents(node);
@@ -885,6 +894,7 @@ async function startFrameRecorder(page: Page): Promise<void> {
             paddingBottom: parseFloat(style.paddingBottom),
             textLeft: lefts.length ? Math.min(...lefts) : null,
             markerText: line.querySelector(".cm-lp-list-marker")?.textContent ?? null,
+            glyphBottom,
           };
         });
         host.__blockFrames!.push({
@@ -957,8 +967,8 @@ for (const c of [
         expect(Math.abs(frame.lines[0].height - 25.5), `${step.key}：前一行高度`).toBeLessThanOrEqual(TOL);
         expect(frame.lines[0].paddingBottom).toBe(0);
         if (step.doc.includes(`\n${c.marker}`)) {
-          expect(frame.lines[1].paddingTop).toBe(2);
-          expect(Math.abs(frame.lines[1].height - 27.5), `${step.key}：marker 行高度`).toBeLessThanOrEqual(TOL);
+          expect(frame.lines[1].paddingTop).toBe(0);
+          expect(Math.abs(frame.lines[1].height - 25.5), `${step.key}：marker 行高度`).toBeLessThanOrEqual(TOL);
         }
       }
     }
@@ -977,6 +987,41 @@ for (const c of [
   });
 }
 
+test("块边界逐帧：有序 marker 歧义前缀与反向删除保持行盒和基线", async ({ page }) => {
+  const doc = "词汇\n后续";
+  await openDoc(page, "boundary-ordered-prefix.md", doc);
+  await setCaret(page, doc.indexOf("\n"));
+  await startFrameRecorder(page);
+  const steps = [
+    { key: "Enter", doc: "词汇\n\n后续" },
+    { key: "1", doc: "词汇\n1\n后续" },
+    { key: ".", doc: "词汇\n1.\n后续" },
+    { key: "Space", doc: "词汇\n1. \n后续" },
+    { key: "项", doc: "词汇\n1. 项\n后续" },
+    { key: "Backspace", doc: "词汇\n1. \n后续" },
+    { key: "Backspace", doc: "词汇\n\n后续" },
+  ];
+  await typeSequence(page, steps);
+  const frames = await stopFrameRecorder(page, "boundary-ordered-prefix");
+  for (const step of steps) {
+    for (const frame of framesFor(frames, step.doc)) {
+      expect(frame.lines.length).toBe(3);
+      for (const line of frame.lines) {
+        expect(line.paddingTop, `${step.key}：padding-top`).toBe(0);
+        expect(line.paddingBottom, `${step.key}：padding-bottom`).toBe(0);
+        expect(Math.abs(line.height - 25.5), `${step.key}：行盒高度`).toBeLessThanOrEqual(TOL);
+      }
+      expect(Math.abs(frame.lines[2].top - frame.lines[0].top - 51), `${step.key}：后续行不得额外位移`).toBeLessThanOrEqual(TOL);
+      const firstGlyphBottom = frame.lines[0].glyphBottom;
+      const currentGlyphBottom = frame.lines[1].glyphBottom;
+      if (firstGlyphBottom !== null && currentGlyphBottom !== null) {
+        expect(Math.abs(currentGlyphBottom - firstGlyphBottom - 25.5), `${step.key}：当前行首字符基线不得跳动`).toBeLessThanOrEqual(TOL);
+      }
+      if (step.doc === "词汇\n1. \n后续") expect(frame.lines[1].markerText).toBe("1.");
+    }
+  }
+});
+
 test("块边界首帧：空行起列表对照组不新增前序几何变化", async ({ page }) => {
   const doc = "词汇\n\n";
   await openDoc(page, "boundary-control.md", doc);
@@ -994,7 +1039,7 @@ test("块边界首帧：空行起列表对照组不新增前序几何变化", as
       expect(frame.lines[0].paddingBottom).toBe(0);
       expect(frame.lines[1].paddingTop).toBe(0);
       expect(frame.lines[1].paddingBottom).toBe(0);
-      expect(frame.lines[2].paddingTop).toBe(2);
+      expect(frame.lines[2].paddingTop).toBe(0);
     }
   }
 });
@@ -1015,7 +1060,7 @@ test("块边界首帧：嵌套有序新组立即使用复合编号与最终正�
   const frames = await stopFrameRecorder(page, "boundary-nested-ordered");
   for (const step of steps.slice(1)) {
     for (const frame of framesFor(frames, step.doc)) {
-      expect(frame.lines[1].paddingTop).toBe(2);
+      expect(frame.lines[1].paddingTop).toBe(0);
       expect(frame.lines[1].className).toContain("cm-lp-list-line");
       expect(frame.lines[1].markerText).toBe("1.1");
     }

@@ -233,7 +233,7 @@
 | 268 | `268-grapheme-backspace` | 无修饰物理 Backspace 与 composer ⌃H 按字素簇整簇删除（M860） | full |
 | 269 | `269-list-enter-indent`<br>`269-url-paste-and-cjk-boundary-nov21` | 段首 marker / setext 下线后 Enter 的下一行不带无意义行首缩进（修前留 `  ` 空行）<br>粘贴 URL 取标题（成功 / 失败保留）与裸 URL 中文边界（真机） | full<br>full |
 | 271 | `271-ime-list-composition-wkwebview` | 列表行 IME 合成序列：deleteCompositionText 接管 / 候选提交与 marker 恢复（合成事件，非原生 IME） | full |
-| 272 | `272-block-boundary-geometry-nov21` | 块边界真实按键现场：Enter → bullet → 中文、精确源码与正式 marker（三段几何证据截图） | full |
+| 272 | `272-block-boundary-geometry-nov21` | 块边界真实按键现场：bullet 与有序前缀的输入 / 删除、精确源码与无额外上距截图 | full |
 | 423 | `121-harness-message-excerpt` | harness 消息摘录 ① transcript 选区 → 浮动钮 → 卡片入 composer（+ 序列化结构 / 视口 skip / transcript 同构） | full |
 | 531 | `160-quote-button-viewport-clamp` | 摘录浮动钮落点钳制：选区并集盒越出挂载容器（长行）时钮仍在视口内 | full |
 | 552 | `161-harness-path-link`<br>`221-harness-path-line-range` | harness 输出里的 vault 路径可点击（新标签 + 行号锚定 + 卡片路径）<br>harness 输出里的行范围路径可点击（:起-止 落到起始行，畸形形态不吞半截） | full<br>full |

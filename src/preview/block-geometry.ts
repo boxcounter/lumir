@@ -84,7 +84,7 @@ function classifyBoundary(
  *  是否块边界 / 本行是否文档末行」决定本行 8px 下距，于是空行↔有字、标题↔正文、EOF 输入都会让
  *  未编辑行的高度翻转。段落之间的纵向间隔只由空行行高与各块自身的间距承担。
  *
- *  标题各级间距与列表项首行 2px 是**块自身**的形态，不读邻居，保持不变。 */
+ *  标题各级间距是**块自身**的形态，不读邻居，保持不变。列表项首行与普通正文一样，纵向 padding 恒为 0。 */
 function classifyLine(
   doc: Text,
   tree: Tree,
@@ -102,7 +102,6 @@ function classifyLine(
       headingLevel: level,
     };
   }
-  if (classified.kind === "list-item") return { kind: "list-item", top: 2, bottom: 0 };
   return { kind: classified.kind, top: 0, bottom: 0 };
 }
 

@@ -266,9 +266,8 @@ test("缺省配置即出厂口径（D1 = 15px / 行高 1.7 / 标记 .9em）", as
   expect(now.listMarkerFontFamily).toBe(BODY_BASELINE); // C3（M218）：标记族改 sans（--editor-font-family）
   expect(now.listMarkerFontSize).toBe(`${BASE_FONT_SIZE * 0.9}px`);
   expect(now.codeLineFontFamily).toBe(MONO_BASELINE);
-  // 单行行盒 = 字号 × 1.7 + 2px 列表项间距（定稿 li margin 2px 由每个 item 首行的
-  //  paddingTop 承载，theme.ts:306-309）——读数行是列表行，间距计入行盒。
-  expect(now.singleLineHeight).toBeCloseTo(BASE_FONT_SIZE * BASE_LINE_HEIGHT_RATIO + 2, 1);
+  // 普通正文与列表项共用行盒：字号 × 1.7，不再有列表项上距。
+  expect(now.singleLineHeight).toBeCloseTo(BASE_FONT_SIZE * BASE_LINE_HEIGHT_RATIO, 1);
   // 唯一的写值点是 --editor-font-size（15px），字体族 token 未被写入（沿用 :root 的 var() 引用）
   expect(now.rootInlineTokens.size).toBe(`${BASE_FONT_SIZE}px`);
   expect(now.rootInlineTokens.family).toBe("");
@@ -548,9 +547,9 @@ test("改字号后：行高与字号一致、点中该行落点正确、标记�
   await page.waitForTimeout(60);
   const after = await readings(page);
   expect(after.contentFontSize).toBe("32px");
-  // 行高 = 字号 × 1.7 + 2px 列表项间距（项间距是常量，不随字号缩放，见 :260 的注释）
-  expect(after.singleLineHeight).toBeCloseTo(32 * BASE_LINE_HEIGHT_RATIO + 2, 1);
-  expect((after.singleLineHeight - 2) / (before.singleLineHeight - 2)).toBeCloseTo(32 / BASE_FONT_SIZE, 2);
+  // 普通正文与列表项的行盒都随字号按 1.7 等比缩放。
+  expect(after.singleLineHeight).toBeCloseTo(32 * BASE_LINE_HEIGHT_RATIO, 1);
+  expect(after.singleLineHeight / before.singleLineHeight).toBeCloseTo(32 / BASE_FONT_SIZE, 2);
   // 列表标记宽度按新字号重测：它由 canvas 量出的「0」宽 × 组宽算出，字号按比例放大即等比放大。
   // 这条读数在**没有重测**时会停在旧值（比值 1.0）——判据有区分度。
   expect(after.listMarkerWidth / before.listMarkerWidth).toBeCloseTo(32 / BASE_FONT_SIZE, 1);
