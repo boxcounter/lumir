@@ -12,9 +12,11 @@
 #    只留给真正不支持的类型，如 gif）。M662 时代本段断言的是「svg 引用失败 + D586 留痕」，
 #    M666 把 svg 移进可引用表后该断言与产品行为相反，故整段改写。
 # M670（change image-hover-quote-btn-oct24）：①/④ 的 hover 前提改成「正文真实单击建立 webview
-#    焦点」，并给两条正观测各配一条紧邻的负观测（陈旧 hover 状态会让「悬停后钮在场」恒真）；
-#    ② 的扩选次数按可视行重算（图片行在第 4 个可视行上）并留丢键余量。归因与读数见
-#    `.local/probes/m670-hover-probe.md`。
+#    焦点」，并给两条正观测各配一条紧邻的负观测（陈旧 hover 状态会让「悬停后钮在场」恒真）。
+#    M670 当时的 ② 按「可视行」重算扩选次数并留丢键余量；change
+#    fix-logical-line-selection-nov30（2026-11-30 起）把编辑器 ⌃⇧N 改按源文档逻辑行，② 的
+#    配方随之改为「从第 3 行行首两次 ⌃⇧N」（不再需要 ⌃⇧E 预推进），细则见步骤内注释。
+#    归因与读数见 `.local/probes/m670-hover-probe.md`。
 id: "222-image-quote-to-chat"
 item: 222
 tier: full
@@ -109,24 +111,21 @@ steps:
     retries: 4
     # 真实单击（同第 1 步）：KimiCU 的坐标点击会把窗口的 key 状态打掉，此后的 `do: keys`
     # 整批不落地、`do: hover` 的移动事件也不投递（M669 探针同一条读数）。
-  - name: 光标下移到第 3 行、再扩选到行尾
+  - name: 光标下移到第 3 行行首（两拍 ⌃N：第 2 行空行是真实视觉行）
     do: keys
-    keys: ["ctrl+n", "ctrl+n", "ctrl+shift+e"]
-  # M670 的扩选配方（实测定的，别再改回「连按 ⌃⇧N 若干次」）：
-  #   1) **先把选区头推到第 3 行的行尾**（⌃⇧E，`editor.extend-line-end`）：⌃⇧N 是
-  #      `editor.extend-line-down`（`extendVertically`，按可视行）；从折行后**续行的行首**往下
-  #      推不动（M670 实测：连按五次 `sel=` 读数是同一个折行首）。从行尾出发则每次稳定推进一行
-  #      （同轮探针 Q-C/Q-D/Q-E 的 `sel=` 逐次变长）。
-  #      注意用 **⌃⇧E（扩选）而不是 ⌃E（移动）**：⌃E 会把锚点也带到行尾，摘录原文因此没有正文
-  #      （M670 实测退化成「选区只有图片」的单图片块路径）。
-  #   2) 三次（不是两次）：两次只把选区头落在图片行行首，图片源码被严格重叠判据排除
-  #      （`start < hi`，src/preview/attachments.ts 的 `overlaps`）——M669 的 222 就红在这里。
-  #   3) 不多于三次：四次起会把第 7 行（QOMEGA）与第 9 行的缺图引用一起括进来，卡片角标随之读成
-  #      「含 2 张图片 · 1 张图片未能引用」（M670 实测），与「只跨一张图」的判据不符。
-  - name: ⌃⇧N 从行尾扩选三次——正文、空行与图片源码一起进选区
+    keys: ["ctrl+n", "ctrl+n"]
+  # change fix-logical-line-selection-nov30（2026-11-30 起）的扩选配方：
+  #   编辑器 ⌃⇧N 的步长 = **源文档逻辑行**（硬换行），软折行屏行不再是停靠点；每次按键
+  #   恰好纳入一整条逻辑行并在下一逻辑行行首停住。因此不再需要 M670 的「先 ⌃⇧E 到行尾」：
+  #   1) 第一次：第 3 行（QALPHA）整行纳入，head 落到第 4 行行首（空行）；
+  #   2) 第二次：第 4 行（空行）+ 第 5 行（图片源码行）纳入，head 落到第 6 行行首——
+  #      图片起点严格落在选区内（`start < hi`，src/preview/attachments.ts 的 `overlaps`）。
+  #   3) 第三次会把第 7 行（QOMEGA）括进来；第四次起把第 9 行的缺图引用也括进来，卡片角标
+  #      随之读成「含 2 张图片 · 1 张图片未能引用」，与「只跨一张图」的判据不符。
+  - name: ⌃⇧N 两次——正文、空行与图片源码一起进选区
     do: keys
     gapMs: 500
-    keys: ["ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n"]
+    keys: ["ctrl+shift+n", "ctrl+shift+n"]
     expect:
       - label: 浮动摘录钮浮现（选区有效）
         ax: { has: "/AXButton \\(摘录到对话\\)/" }

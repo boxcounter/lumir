@@ -136,8 +136,9 @@ spec 判据（change add-harness-quote-cards 的「摘录失锚降级链」）�
 
 ## 行几何假设：空白行是一条真视觉行（无「空白行透明」假设）
 
-fixture 的第 2 行是空段落（第 1 行标题、第 3 行 QANCHOR、第 4 行 QSECOND）。**⌃N / ⌃⇧N 是按
-视觉行移动的**（`editor.cursor-down` → `view.moveVertically`，`src/editor.ts` 的垂直移动族；
+fixture 的第 2 行是空段落（第 1 行标题、第 3 行 QANCHOR、第 4 行 QSECOND）。**⌃N 按视觉行移动**
+（`editor.cursor-down` → `view.moveVertically`）；**⌃⇧N 自 change fix-logical-line-selection-nov30
+起按源文档逻辑行（硬换行）移动**，每次纳入一整条逻辑行并在下一逻辑行行首停住（`src/logical-line.ts`；
 绑定见 `src/keys.ts` 的 `Ctrl-n` / `Ctrl-Shift-n` 两条）。M399（2026-10-09，Alex 裁决 A）
 删掉了空段落的零高规则之后，**空白行占一条正常行高，光标会停在它上面**——本场景因此显式写
 两拍 ⌃N（第 1 行 → 第 2 行空白行 → 第 3 行 QANCHOR），不再隐含「空白行透明、一拍跨过」。
@@ -150,3 +151,8 @@ fixture 的第 2 行是空段落（第 1 行标题、第 3 行 QANCHOR、第 4 �
 **反向失配也会红**（判据有区分度）：若行几何回到「空白行零高」，两拍 ⌃N 会落到第 4 行
 （QSECOND），`⌃⇧N` 摘出的是 QSECOND 那一行 ⇒ 第二层的 `xwQSECOND…` 与「摘录原文已消失」
 两条断言必然红，不会静默通过。
+
+**本条在两种 ⌃⇧N 口径下都成立**：第 3 行与第 4 行都不折行，一次 ⌃⇧N 在旧「视觉行」与新
+「逻辑行」口径下都从第 3 行行首走到第 4 行行首（旧口径走一屏行、新口径纳入一整条逻辑行）。
+差异只会在折行行上显现：旧口径要按屏数多次、新口径一次一整行——这正是 change
+fix-logical-line-selection-nov30 修掉的形态。
