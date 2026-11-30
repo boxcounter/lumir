@@ -57,15 +57,17 @@
 ## 3. 验证
 
 - [x] 3.1 新增 Chromium 结构场景（`tests/visual/scenes/shell-scroll-boundary-nov30.spec.ts`），断言：
-      链上各容器的 `overscroll-behavior-x/y` 计算值符合合同；根 `scrollHeight === clientHeight` 且
-      `window.scrollY === 0`；modeline `getBoundingClientRect().bottom` 与 `innerHeight` 偏差 ≤ 1；
-      在 `.cm-scroller` 滚到底后继续投滚轮，上述三条仍成立；内层仍能滚（`scrollTop` 变化）且块级横滚
-      容器 `scrollLeft` 仍可变化。
+      链上各容器的 `overscroll-behavior-x/y` 计算值符合合同；根 `scrollHeight === clientHeight`；
+      modeline `getBoundingClientRect().bottom` 与 `innerHeight` 偏差 ≤ 1；壳矩形贴视口；
+      在 `.cm-scroller` 滚到底后继续投滚轮，上述不变量仍成立；内层仍能滚（`scrollTop` 变化）且块级
+      横滚容器存在、可见、`scrollLeft` 仍可变化。
 - [x] 3.2 3.1 的每条保留断言都有**独立红态**（结构视觉统一 `expect.soft` + 稳定 ID，同 test 内不短路）：
       A1/A2/D6 ← 删声明；B1/B8/C1/C5/D1/D4 ← `#app { height:120vh }`；B2 ← modeline 常量移位；
       B3/B4 ← `.app-shell { transform }`；B5/B6 ← `.cm-content { display:none }`（B6 另有
       `.cm-scroller { overflow:visible }`）；B7/C2/C4 ← rest **之后**才移位（时序 mutation）；
-      D3 ← 短文档 `min-height:2400px`；C3 ← 块级 `overflow: clip`。删除了无独立反例的
+      D3 ← 短文档 `min-height:2400px`；C3 ← 块级 `overflow: clip`。**setup 守卫**：D6a 非空 pane
+      集合 ← `LUMIR_SHELL_MUTATE=empty-pane-set` 清空 `.pane` class；C3a 可见性 ←
+      `.cm-lp-block-scroll { visibility:hidden }`（元素仍在 DOM）。删除了无独立反例的
       `window.scrollY === 0`（根 scrollable=0 时不可能非零）。逐条表与全部原卷：
       `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md` + `p2-1-r2-*.log`；
       恢复后 4 视觉 test 全绿。

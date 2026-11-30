@@ -68,6 +68,15 @@ async function maybeShiftAfterRest(page: import("@playwright/test").Page) {
   }
 }
 
+/** 集合 mutation：清空 `.pane` 集合，用于证明 D6a 的非空守卫不是空真。 */
+async function maybeEmptyPaneSet(page: import("@playwright/test").Page) {
+  if (process.env.LUMIR_SHELL_MUTATE === "empty-pane-set") {
+    await page.evaluate(() => {
+      document.querySelectorAll(".pane").forEach((element) => element.classList.remove("pane"));
+    });
+  }
+}
+
 test("A：阻断声明进入计算样式", async ({ page }) => {
   await openDoc(page, "long.md", "长文");
   const state = await readState(page);
@@ -122,8 +131,9 @@ test("C：到底继续滚不带动根与 modeline；横向滚动照常", async (
     await page.waitForTimeout(50);
     blockCount = await block.count();
   }
-  expect.soft(blockCount, "C3a 超长代码行形成块级横滚容器").toBeGreaterThan(0);
+  expect.soft(blockCount, "C3a 超长代码行形成块级横滚容器（存在）").toBeGreaterThan(0);
   if (blockCount > 0) {
+    expect.soft(await block.isVisible(), "C3a 超长代码行形成块级横滚容器（可见）").toBe(true);
     await block.evaluate((element) => {
       (element as HTMLElement).scrollLeft = (element as HTMLElement).scrollWidth;
     });
@@ -154,8 +164,10 @@ test("D：短文档与 doc+harness 的壳层不变量与 pane 声明", async ({ 
   expect.soft(harness.rootScrollable, "D4 doc+harness 根无真实溢出").toBe(0);
   expect.soft(Math.abs(harness.modelineBottom - harness.innerHeight), "D5 doc+harness modeline 贴底").toBeLessThanOrEqual(1);
 
+  await maybeEmptyPaneSet(page);
   const paneValues = await page.evaluate(() =>
     [...document.querySelectorAll(".pane")].map((element) => getComputedStyle(element).overscrollBehaviorY),
   );
+  expect.soft(paneValues.length, "D6a 至少两个 .pane（文档 + harness / 侧栏）").toBeGreaterThanOrEqual(2);
   expect.soft(paneValues.every((value) => value === "contain"), `D6 所有 pane 都必须 contain，实际 ${JSON.stringify(paneValues)}`).toBe(true);
 });
