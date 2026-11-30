@@ -220,10 +220,11 @@ Alex 于 2026-11-30 原话「**四项都按推荐**」，批准本提案全部�
 |---|---|---|
 | implemented | 是：`a780bb6c` | `src/style.css` 的 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；tip 见提交流水 |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（`expect.soft` + 断言 ID，端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；**逐断言反向必红 A1…D6**（含 rest 之后才移位的时序 mutation）红绿原卷见 `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
+| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（`expect.soft` + 断言 ID，端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；**逐断言反向必红 A1…D6**（含 rest 之后才移位的时序 mutation）红绿原卷见 `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。集成批 `70a46648` 完整门禁 `GATE RESULT: 15/15 PASS（SKIP 0）`、退出码 0（2037 视觉 / 2231 单测），日志 `.local/reviews/integration-overscroll-nov30/`；未更新基线 |
 | native PASS | 部分：手势像素仅 900×800 / 双文档 pane / light / 向下与向上；891 AX 几何单双 pane、长短文、1200+900 宽 | 891 修复后 **PASS**（39.8s）：`.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-fixed/status.txt`；手势保持期 rest/hold/after 灰带恒 1632–1679（修复前 1506–1553 = 63 CSS px）：`.local/probes/editor-overscroll-shell-nov30/{pre-fix,post-fix}/`。**未覆盖**：单 pane 与 doc+harness 保持期像素、harness transcript/composer 越界、三主题像素、侧栏、浮层内滚动、最小到工作区逐档、宽表横滚、双 pane 左侧/向上 |
-| archived | 否：待归档 | 待独立 reviewer、归档队列条目与 `--archived` 审计 |
+| archived | 否：暂缓归档 | tasks 2.4 的未覆盖原生组合须补齐或写明放弃理由；归档队列已登记 |
 
-归档前仍缺：独立 reviewer 对收口后 tip 的复审 clean/merge（K3 对 `efaccf13` 判 blocked/no-merge，
-P2/P3 已在本轮逐项收口）、tasks 2.4 的未覆盖组合补齐或转集成后验收、3.4（按窗口指令不跑）与 3.10
-（合并时落 `docs/backlog.md` 归档跟踪条目）、`openspec-archive-check.mjs` 门禁模式读数。
+归档前评审已齐：K3 对原实现与最终集成均 clean/merge、P1/P2/P3=0，集成 verdict 绑定 `b44a55f0`
+（`.local/reviews/integration-overscroll-nov30/integration-verdict.md`）。归档仍缺 tasks 2.4 的未覆盖
+组合补齐或明确放弃理由，以及 3.4 的既有滚动场景回扫；不得把当前「部分」原生证据写成全量 PASS。
+归档包装器与 `--archived` 审计待解除该边界后执行。
