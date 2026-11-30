@@ -112,7 +112,7 @@ CM `moveVertically`（逐视觉行，`src/editor.ts:325`、`src/editor.ts:1094`�
 | released | 否：本批不打包 | 无发布产物 |
 | machine PASS | 是：主线集成批 `bash scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`LUMIR_VISUAL_PORT=4290 bash scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（playwright 2033 passed / 13 skipped / 0 failed，24.8m；单测 2227 pass / 0 fail）；`openspec validate --all --strict` 40 passed / 0 failed；未更新任何视觉基线 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/gate-quick.log`、`gate-visual.log`、`gate-visual-regression-detail.log`、`gate-unit-tests-detail.log` |
 | native PASS | 是：890 PASS 29 断言、222 PASS 33、66 PASS 33、84 PASS 17；890 / 222 / 66 在 `fa56dbbe` 上跑；84 的 PASS 使用 `86273ccb` 固化的修正口径（运行发生在该提交前的工作区；该提交只改 84 / 888 两个场景文件、未动产品实现，内容经独立复核与最终证据逐项核对一致） | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-11-30/890-logical-line-selection-tab/status.txt`（`222-image-quote-to-chat` / `66-code-block-selection` / `84-quote-card-anchor-loss` 同目录），批次汇总同目录 `summary.md`；运行日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/native-master.log`、`native-84-wait.log` |
-| archived | 否：待归档 | 待包装器归档与 `--archived` 审计 |
+| archived | 是：归档提交 `82aa2ea0`，`--archived` PASS | 审计读数见下方归档后记录 |
 
 ### 五要件（归档前）
 
@@ -128,6 +128,13 @@ CM `moveVertically`（逐视觉行，`src/editor.ts:325`、`src/editor.ts:1094`�
 - `perf`：fa56 push `46355848277` **failure**——`keypress-to-paint` median 73.40ms vs 基线 median-of-medians 45.85ms，回退 60.1% 超 60.0% 容忍线拒合；当前 master 手动重跑 `46357553262` **success**。两条分列，不以重跑覆盖 push run 的 failure。
 - `visual`：fa56 push `46355848231` **success**（结构 / 计算属性断言通过，34m44s），终态日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/ci-visual-final.log`。
 
-### 归档后记录（待归档）
+### 归档后记录
 
-待执行 `node scripts/openspec-archive.mjs fix-logical-line-selection-nov30` 后在此追加：归档提交 hash、包装器实际输出、`归档后修链 N 处` 与逐条 `from → to`、`--archived fix-logical-line-selection-nov30` 的 PASS 读数与时间。
+- 归档提交：`82aa2ea0ab8a237fff2986be64a40e01eeb9f281`（2026-11-30）。
+- 包装器：`keymap-commands ~ 1 modified`，`Totals: +0, ~1, -0, →0`；归档目录
+  `openspec/changes/archive/2026-11-30-fix-logical-line-selection-nov30/`；`归档后修链 0 处`
+  （扫过 3 篇 Markdown / 0 条相对链接），`openspec-links: PASS（720 条相对链接全部可达）`。
+- `node scripts/openspec-archive-check.mjs --archived fix-logical-line-selection-nov30`：
+  `PASS（1 条 MODIFIED，对比 6 段；人工恢复 0 段，声明认领 0 段）`，退出码 0。
+- 原始日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/archive-selection-indent-prep-nov30/`
+  的 `archive-logical.log`、`docs-logical-archive.log`、`audit-logical.log`。
