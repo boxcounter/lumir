@@ -130,7 +130,7 @@
 - [x] 3.9 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /
       machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算；
       **不沿用旧 commit `a780bb6c`，不把部分覆盖写成全量 PASS**。
-- [ ] 3.10 归档跟踪条目已改写为根层现状（`docs/backlog.md:79`：删掉旧 pane-contain「修复后 0」的
-      过时结论，改为 0.21.1 暴露零范围根层路径、根 `none` 修正已落工作区、原生证据为部分、
-      视觉门禁 PASS（启动早于评审后探针改动）、最新 quick 13/13 PASS、复审 / 合并 / CI 待完成、归档暂缓）。
-      仍待实现合并后补 commit / merge / CI 与归档读数，本项保持未勾。
+- [x] 3.10 归档跟踪条目已更新（`docs/backlog.md:79`）：根 `none` 实现 `6eea453e`、合并
+      `af7a3d4e`、K3 clean/merge、功能 CI 全 SUCCESS；0.21.2 版本提交 `14124594` 的 rust / perf / visual
+      CI 全 SUCCESS，`PACK RESULT: PASS` / `VERIFY RESULT: PASS`，release index 与 sha256 已落
+      `.local/releases/release-0.21.2/`。原生证据仍为部分、tasks 3.4 未执行，归档暂缓；本项完成不代表归档放行。

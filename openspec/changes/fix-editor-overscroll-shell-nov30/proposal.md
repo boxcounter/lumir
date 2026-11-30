@@ -12,7 +12,7 @@
 > 已落在本分支实现中；提交 / 合并 / CI 以 git 历史与批次报告为准。旧「只 pane / scroller contain 已修复」的结论标
 > **superseded**，失败史保留在「真机测量结论」节。原生证据目前为**部分**：light 零范围已由新探针
 > 复核（红绿 + 负向守卫），eink / dark 零范围、窗口档与大纲 / 查找 / vault 切换等仍有缺口；
-> 完整视觉门禁 15/15 PASS（启动早于评审后探针改动），最终 quick 13/13 PASS；复审、合并与 CI 未完成，归档暂缓。
+> 完整视觉门禁 15/15 PASS（启动早于评审后探针改动），最终 quick 13/13 PASS；K3 clean/merge，合并与 CI 全绿，0.21.2 已打包；归档暂缓。
 
 ## Why
 
@@ -240,7 +240,7 @@
 - 宽表只验从左到右的横向滚动与 modeline 稳定，未做横向越界手势。
 - 全量滚动类既有场景回归（tasks 3.4）未执行：runner 起跑自检因用户已有安装版 Lumir 实例而拒绝，
   未关闭 / 注入安装版；手工覆盖不能冒充指定场景的全量 PASS。
-- 上述是**部分证据**，不是规格判定面已覆盖，也不等于全笛卡尔矩阵；K3 复审、合并与 CI 尚未完成。
+- 上述是**部分证据**，不是规格判定面已覆盖，也不等于全笛卡尔矩阵；K3 已 clean/merge，合并与 CI 已完成。
   完整视觉门禁已终态 **`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0**（visual-regression 1455s，日志
   `.local/probes/overscroll-root/gate-visual.log`，未更新基线）；最新 quick 亦终态
   **`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0**（日志 `.local/probes/overscroll-root/gate-quick-final.log`）。
@@ -272,10 +272,10 @@ Non-goals 已否决的手段（不是 `position: fixed`、不是 `overflow: hidd
 | 状态 | 值 | 证据指针 |
 |---|---|---|
 | implemented | 是：本分支实现已就绪；具体 tip 以 git 历史为准 | `src/style.css` 新增 `html, body { overscroll-behavior: none; }`，保留 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；旧内层实现 `a780bb6c` 已被 0.21.1 真机复测判为不足（superseded），不作本行指针 |
-| released | 否：本批不打包 | 0.21.1 的 CSS 面已含旧内层实现；等价配置真机复测短文档零范围路径仍红（`deltaPx=-126`） |
-| machine PASS | **是（实现合并机器判据；不等于归档放行）** | 完整视觉门禁 **`GATE RESULT: 15/15 PASS（SKIP 0）`**，exit 0，visual-regression 1455s，日志 `.local/probes/overscroll-root/gate-visual.log`；未更新基线。该门禁启动早于评审后的探针改动，视觉产品 / 场景未再改。评审后最新工作区 quick **`GATE RESULT: 13/13 PASS（SKIP 0）`**，exit 0，日志 `.local/probes/overscroll-root/gate-quick-final.log`；验收自测 359/359 PASS（`check-suite-review-fixes.log`）。K3 复审、合并与 CI 仍未完成 |
+| released | 是：0.21.2 | 版本提交 `1412459479231d947ff674aefd66f898c0d998bc`；release index `.local/releases/release-0.21.2/index.md`；`PACK RESULT: PASS`、`VERIFY RESULT: PASS`，sha256 `2d9a37e87b31ad4b220603156eb5f391fdc64c8f481cd42957085e30f6b6af29` |
+| machine PASS | **是（实现合并机器判据；不等于归档放行）** | 完整视觉门禁 **`GATE RESULT: 15/15 PASS（SKIP 0）`**，exit 0，visual-regression 1455s，日志 `.local/probes/overscroll-root/gate-visual.log`；未更新基线。该门禁启动早于评审后的探针改动，视觉产品 / 场景未再改。评审后最新工作区 quick **`GATE RESULT: 13/13 PASS（SKIP 0）`**，exit 0，日志 `.local/probes/overscroll-root/gate-quick-final.log`；验收自测 359/359 PASS（`check-suite-review-fixes.log`）。K3 clean/merge 绑定 `6eea453e`，合并 `af7a3d4e`；功能与版本提交 CI 均 SUCCESS |
 | native PASS | **部分** | **新探针 light 零范围**：`review-zero-short-down`（1200×800 双 doc 左 foo 短文）`run.json` range0 / scrollTop0、40 条本次 wheel，holding 后 6ms 开始截图、98ms 完成、ended 约 4000ms 后，`deltaPx=0` / exit0；`review-zero-unfixed` 同路径根 `auto` `deltaPx=-126` / exit1；`review-zero-wrong-boundary` 在 light 零范围场景上要求 `bottom`，触发前置守卫，exit2 且无 `analysis.json` / `run.json`；首次错误落点在长文范围 2277 被判 2，后被正确左 pane 证据覆盖，不单列。**历史**：单 pane 长文、双 doc 左右上下、doc+harness（左文档 / composer / 空 transcript / 长 transcript 范围 1263；流式二轮 2386 后阅读位置与未读浮钮保持）、Quick Open 1776、宽表最左→最右、标题栏向下。**文件树只有普通向下滚动**（120→900、范围 1561、未到底），不是向下越界。**未验 / 作废**：`final-guard-short-down` 仍作废；eink / dark 零范围、520 / 900 / 1440 窗口档、三主题其他 pane 组合未验；大纲 / 查找 / vault 切换未验（浮层只有 Quick Open）；文件树上下越界未验。Quick Open 根 `auto` 对照 delta0，非红态 |
-| archived | 否：暂缓归档 | tasks 2.4 未勾（部分）；tasks 3.4 因用户已有安装版 Lumir 实例挡跑、未关闭 / 未注入，尚未执行；K3 复审、合并与 CI 未完成；完整视觉门禁与最新 quick 均 PASS；backlog 已同步部分证据与门禁结果。不得把机器 PASS 写成原生覆盖或归档完成 |
+| archived | 否：暂缓归档 | tasks 2.4 未勾（部分）；tasks 3.4 因用户已有安装版 Lumir 实例挡跑、未关闭 / 未注入，尚未执行。K3 clean/merge、合并与 CI 已完成，0.21.2 已打包；完整视觉门禁与最新 quick 均 PASS；backlog 已同步。不得把机器 PASS 或发布写成原生覆盖、归档完成 |
 
 旧实现的评审（K3 clean/merge、集成 verdict 绑定 `b44a55f0`，`.local/reviews/integration-overscroll-nov30/`）
 只覆盖内层 `contain`，**不覆盖**根层修正；根层追加需要新的独立评审与门禁读数后才能归档。
