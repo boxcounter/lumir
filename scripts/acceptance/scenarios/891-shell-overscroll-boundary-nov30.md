@@ -1,15 +1,15 @@
 ---
-# 壳层滚动边界的真机判据草案（change fix-editor-overscroll-shell-nov30，tasks 3.3）。
+# 壳层滚动边界的真机判据（change fix-editor-overscroll-shell-nov30，tasks 3.3）。
 #
-# 状态：**草案，未真机跑过**。首跑在 2026-11-30 11:32–13:25 的窗口内做；跑完按现场读数回改，
-# 不把本文件当成已验证覆盖（REVIEW.md「覆盖声明超出真实验证」条）。
+# 状态：**已真机跑过**（2026-11-30：未修版本 PASS、修复后 PASS）。首跑确认 modeline 栏宽入口钮的
+# AX bbox 可读（`@1693,1324 90×41`）；两支原卷在
+# `.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-{unfixed,fixed}/`。
 #
 # 判据锚点：modeline 右段的「栏宽」入口（AXPopUpButton，`栏宽：调整阅读内容区域宽度`）是模型行内
 # 一个有 bbox 的 flex 子项——模型行被抬高 / 压低时它逐值移动，因此用 `geom` 的
 # `record` → `unchangedSince` 判「模型行没动」，再用不带基线的 `geom` 判它仍完整落在视口内。
-# **首跑先确认该节点确有 bbox**：没有 bbox 时本场景第一步就会红，此时真机读数改走
-# `scripts/acceptance/probe-scroll-boundary.mjs`（root / cm-scroller / modeline 的原始几何），
-# 并回来改判据——不得降级成截图目测。
+# **该 bbox 对合成层回弹是盲的**（未修版本本场景也 PASS）：回弹判据见手势保持期像素，
+# 本场景只守 AX 可见几何与内层滚动回归，不能单凭它宣称回弹已修。
 #
 # **本场景不能单独证明 WKWebView 回弹已修**：2026-11-30 实测，合成层回弹期间 DOM 的
 # getBoundingClientRect 与 AX bbox 逐值不变，未修版本本场景也 PASS。回弹判据 = 手势保持期的
@@ -202,9 +202,9 @@ steps:
       - shot: 07-缩窗越界
 ---
 
-# 壳层滚动边界的真机判据（草案）
+# 壳层滚动边界的真机判据
 
-本场景判「内容 pane 的越界滚动不把壳层 / modeline 抬起」这一条不变量，覆盖 proposal 的判定面：
+本场景判「内容 pane 的越界滚动不把壳层 / modeline 抬起」这一条不变量（AX 可见几何层）：
 
 - 单 pane 长文：静止、到底继续滚、回到文首、到顶继续滚；
 - 短文档（不足一屏）：向下 / 向上越界；
@@ -212,11 +212,13 @@ steps:
 - 窗口尺寸：默认宽与 900px 两档；
 - 每个越界段都同时判「锚点逐值未变」与「锚点完整落在视口内」。
 
-**不覆盖 / 待现场确认**：
+**本场景不覆盖**：
 
-- `geom` 锚点（modeline 栏宽入口钮）在 WKWebView AX 里的 bbox 可读性未验证——首跑第一步即判；
-  不可读时改用 `scripts/acceptance/probe-scroll-boundary.mjs` 的原始读数，不降级成目测。
+- **WKWebView 合成层回弹**：AX bbox 对它是盲的，未修版本本场景也 PASS。回弹判据是手势保持期的
+  像素读数（`cgevent-click.swift` mode 9 + 截图），现有原生证据只覆盖 900×800、双文档 pane、
+  light 主题、向下与向上越界；单 pane、doc+harness、三主题、侧栏、浮层与宽度逐档的保持期像素
+  **仍未验**（见 proposal 节点 2 与 tasks 2.4 的未覆盖清单）。
 - 「根真实溢出 / 可视视口回弹」的机制归因不在本场景：本场景只判 `modeline` 几何，机制读数归
-  探针的 rest / normal / overscroll / release 四段时序。
+  探针的 rest / normal / overscroll / release 时点。
 - 返回左右 pane 各自的 `scrollTop`：验收套件没有该读数通道（README「已知边界」的滚动条），
   由探针补。

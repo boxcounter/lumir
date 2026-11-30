@@ -140,19 +140,22 @@
   （普通 dev 与生产构建都没有端点）。`scripts/acceptance/probe-scroll-boundary.mjs` 提供
   `--label` / `--samples` / `--duration-ms` / `--interval-ms` / `--analyze`，证据落**主仓**
   `.local/probes/editor-overscroll-shell-nov30/`（worktree 清理后仍可复核）。
-- **验收场景草案**：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`
+- **验收场景**：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`
   （`item: 891`，`tier: full`）以 modeline 右段「栏宽」入口钮为几何锚点，覆盖单 / 双 pane、
   长短文档、默认宽与 900px 两档窗口、上下越界；`scripts/acceptance/COVERAGE.md` 已由生成器重算。
-  **草案未真机跑过**：首跑在 11:32–13:25 窗口内，锚点 bbox 可读性由第一步验；不可读时真机读数
-  改走探针，不降级成截图目测。
-- **已跑的校验**：`node --test scripts/acceptance/lib/scroll-probe.test.mjs` 11/11 PASS（五档归因的
-  区分度、缺元素不当 0）；`node --test scripts/acceptance/lib/scroll-probe-server.test.mjs`
+  **已真机跑过两次**（2026-11-30：未修版本 PASS、修复后 PASS）；首跑确认锚点 bbox 可读，但该 bbox
+  对合成层回弹是盲的——回弹判据是手势保持期像素，见下节。
+- **已跑的校验（准备阶段）**：`node --test scripts/acceptance/lib/scroll-probe.test.mjs` 12/12 PASS
+  （五档归因的区分度、缺元素不当 0）；`node --test scripts/acceptance/lib/scroll-probe-server.test.mjs`
   10/10 PASS（含 `POST /result` 必须回 204、否则页面侧 fetch 永久悬挂的回归——协议抽出时抓到并
-  修掉）；`bash scripts/acceptance/check-suite.sh` 354/354 PASS；
+  修掉）；`bash scripts/acceptance/check-suite.sh` 355/355 PASS；
   `node scripts/acceptance/run.mjs --check` PASS（314 个场景）；
   `node scripts/acceptance/coverage.mjs --check` PASS；`LUMIR_ACCEPTANCE_PORT=1430
   LUMIR_ACCEPTANCE_SCROLL_PROBE=1 pnpm exec vite build` 退出码 0（config 与插件工厂可加载）。
-  **未跑** Chromium 浏览器仪表，也**未起真机**——本 change 目前不声称回弹已验。
+  结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（拆成 4 个独立 test）；反向必红矩阵
+  （声明删除 / fixed / 全局 hidden / 滚动条声明 / 根溢出 / modeline 移位）的红绿原卷在
+  `.local/probes/editor-overscroll-shell-nov30/reverse-red/`。上述只是准备与机器判据读数；真机结果
+  与范围见下节。
 
 窗口内的测量命令（app 由验收 runner 起，探针才能注入；`--keep-app` 让 app 留在场供人工注入滚轮）：
 
@@ -171,9 +174,11 @@ node scripts/acceptance/probe-scroll-boundary.mjs --analyze .local/probes/editor
 ## 真机测量结论（2026-11-30，窗口内）
 
 - **机制 = WKWebView 合成层回弹，不是根真实溢出**。连续滚动手势（mode 9）保持期间，modeline 灰带
-  从 1632–1679 移到 1506–1553（设备像素，dpr 2）＝ **63 CSS px**；同刻探针读数：根
-  `scrollHeight − clientHeight = 0`、`scrollTop` / `window.scrollY` / `visualViewport.offsetTop`
-  全 0，modeline rect `top=775 / bottom=800`（视口 800）不变。
+  从 1632–1679 移到 1506–1553（设备像素，dpr 2）＝ **63 CSS px**；**静止态**探针读数（保持期只留了
+  像素，未采 DOM JSON）：根 `scrollHeight − clientHeight = 0`、`scrollTop` / `window.scrollY` /
+  `visualViewport.offsetTop` 全 0，modeline rect `top=775 / bottom=800`（视口 800）不变。结论由
+  「静止根无溢出 + 保持期整层像素位移 + DOM/AX 对该位移盲」三者组合得出，不把静止读数写成与
+  hold 同刻采集。
 - **DOM 与 AX 几何对合成层位移是盲的**：同一现场下 `getBoundingClientRect` 与 891 的 `geom`
   基线 `@1693,1324 90×41` 逐值不变；未修版本上 891 **PASS**。因此 891 的 `geom` 只能守
   「AX 可见的几何」，回弹是否消除必须由**手势保持期的像素读数**判（探针与截图口径见
@@ -185,6 +190,11 @@ node scripts/acceptance/probe-scroll-boundary.mjs --analyze .local/probes/editor
   的 `scrollTop` 从 2665 拉到 0；891 复跑 **PASS**（39.8s）。证据
   `.local/probes/editor-overscroll-shell-nov30/`（`pre-fix/`、`post-fix/`、`readings.md`、
   `reverse-red/`）与 `.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-{unfixed,fixed}/`。
+- **原生覆盖范围（不夸大）**：手势保持期像素只覆盖 **900×800、双文档 pane、light 主题、向下与向上
+  越界**；891 的 AX 几何覆盖单 / 双 pane、长短文、1200 / 900 两档宽（light）。**未验**：单 pane 与
+  doc+harness 的保持期像素、harness transcript / composer 越界与跟随状态、三主题像素、侧栏越界、
+  浮层内滚动、最小宽度到工作区逐档、宽表横滚、双 pane 左侧与双 pane 向上。这些组合列在 tasks 2.4
+  与节点 2，不得读成已验。
 
 
 
@@ -210,9 +220,10 @@ Alex 于 2026-11-30 原话「**四项都按推荐**」，批准本提案全部�
 |---|---|---|
 | implemented | 是：`a780bb6c` | `src/style.css` 的 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；tip 见提交流水 |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` 1 passed（端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
-| native PASS | 是 | 891 修复后 **PASS**（39.8s）：`.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-fixed/status.txt`；手势保持期像素：rest/hold/after 灰带恒 1632–1679（修复前同手势 1506–1553 = 63 CSS px）：`.local/probes/editor-overscroll-shell-nov30/{pre-fix,post-fix}/` 与 `readings.md` |
+| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（拆成 4 个独立 test，端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；反向必红矩阵（声明删除 / fixed / 全局 hidden / 滚动条声明 / 根溢出 / modeline 移位）红绿原卷见 `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
+| native PASS | 部分：手势像素仅 900×800 / 双文档 pane / light / 向下与向上；891 AX 几何单双 pane、长短文、1200+900 宽 | 891 修复后 **PASS**（39.8s）：`.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-fixed/status.txt`；手势保持期 rest/hold/after 灰带恒 1632–1679（修复前 1506–1553 = 63 CSS px）：`.local/probes/editor-overscroll-shell-nov30/{pre-fix,post-fix}/`。**未覆盖**：单 pane 与 doc+harness 保持期像素、harness transcript/composer 越界、三主题像素、侧栏、浮层内滚动、最小到工作区逐档、宽表横滚、双 pane 左侧/向上 |
 | archived | 否：待归档 | 待独立 reviewer、归档队列条目与 `--archived` 审计 |
 
-归档前仍缺：独立 reviewer 的 clean/merge verdict（当前没有）、tasks 3.4（按窗口指令不跑）与 3.10
+归档前仍缺：独立 reviewer 对收口后 tip 的复审 clean/merge（K3 对 `efaccf13` 判 blocked/no-merge，
+P2/P3 已在本轮逐项收口）、tasks 2.4 的未覆盖组合补齐或转集成后验收、3.4（按窗口指令不跑）与 3.10
 （合并时落 `docs/backlog.md` 归档跟踪条目）、`openspec-archive-check.mjs` 门禁模式读数。

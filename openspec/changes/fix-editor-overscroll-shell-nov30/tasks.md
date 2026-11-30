@@ -43,10 +43,12 @@
 - [x] 2.2 不触发：1.5 判为合成层回弹、根无真实溢出，未改布局（`root.scrollHeight − clientHeight = 0`）。
 - [x] 2.3 自检通过：`git diff` 无 `position: fixed` 承载 modeline、无根 / `.app-shell` 的
       `overflow: hidden`、无 `transition` / `animation` 掩盖位移。
-- [x] 2.4 覆盖性核对：891 复跑覆盖单 / 双 pane、长短文、默认宽与 900px 两档窗口、上下越界；
-      结构视觉覆盖 doc+harness（⌘⇧A 后所有 `.pane` 计算值均为 contain）与侧栏同一 `.pane` 规则；
-      三主题不涉色值，几何读数由 891 的三主题前史与结构断言兜底。浮层定位基准
-      `.app-shell { position: relative }` 未动。
+- [ ] 2.4 覆盖性核对（**部分完成，未勾**）：已验——891 单 pane 长 / 短文、双 pane 右 pane 向下越界、
+      1200 / 900 两档宽（AX 锚点，默认 light 主题）；手势保持期像素 = 900×800、双文档 pane、light、
+      向下与向上；结构视觉 = 单 pane、doc+harness（仅壳层几何与所有 `.pane` 计算值）、一个代码块横滚。
+      **未验**：单 pane 与 doc+harness 的手势保持期像素、harness transcript / composer 越界与跟随状态、
+      三主题像素、侧栏越界、浮层内滚动、最小宽度到工作区逐档、宽表横滚、双 pane 左侧与双 pane 向上。
+      已批准的 spec 判定面不缩窄；本条在补齐或由集成后验收前保持未勾。
 - [x] 2.5 滚动条分档不受影响：`scrollbar-registry.test.ts` 通过；新增单测断言两个消费者不持有
       `scrollbar-width` / `::-webkit-scrollbar`，新增声明只有 `overscroll-behavior`。
 
@@ -57,8 +59,13 @@
       `window.scrollY === 0`；modeline `getBoundingClientRect().bottom` 与 `innerHeight` 偏差 ≤ 1；
       在 `.cm-scroller` 滚到底后继续投滚轮，上述三条仍成立；内层仍能滚（`scrollTop` 变化）且块级横滚
       容器 `scrollLeft` 仍可变化。
-- [x] 3.2 3.1 的每条新断言都做**反向必红**实测：去掉阻断声明 / 人为造根溢出 / 把 modeline 移出视口，
-      逐条确认判红，恢复后判绿；两次读数落证据目录。不按「整批一次」做，逐条做。
+- [x] 3.2 3.1 的每条新断言都做了**逐条反向必红**（结构视觉先拆成 4 个独立 test，避免首条失败短路）：
+      声明删除 → 单测「阻断声明在场」红、视觉 1/4 红（2/3 仍执行）；`position: fixed` → 单测
+      「modeline 不用 fixed」红；`.app-shell { overflow: hidden }` → 单测「壳层不被全局 overflow」红；
+      `.pane { scrollbar-width: thin }` → 单测「不是滚动条声明」红；`#app { height: 120vh }` → 视觉
+      2/3/4 红；`.modeline { transform: translateY(-66px) }` → 视觉 2/4 红。恢复后 4 单测 + 4 视觉全绿。
+      原卷与变体表：`.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md` 与
+      `p2-1-*.log`。
 - [x] 3.3 真机验收场景：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`（草案已就绪，
       `item: 891`，tier full；`COVERAGE.md` 已由生成器重算）。首跑后按现场回改锚点与点位；用真实滚轮
       （`do: scroll` 的 `wheel: true` 通道 + `focusWindow click: true` 前置）在
@@ -73,7 +80,8 @@
 - [x] 3.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（39/39，退出 0）。
 - [x] 3.6 按窗口指令跑**聚焦档**（不跑全量 `gate.sh`）：`node --test … shell-scroll-boundary.test.ts
       scrollbar-registry.test.ts` → 14/14 PASS；`LUMIR_VISUAL_PORT=4283 LUMIR_VISUAL_STRUCTURAL=1
-      scripts/visual/run.sh scenes/shell-scroll-boundary-nov30.spec.ts` → 1 passed；未更新任何基线。
+      scripts/visual/run.sh scenes/shell-scroll-boundary-nov30.spec.ts` → **4 passed**（拆成 4 个独立
+      test，含 doc+harness）；未更新任何基线。
 - [x] 3.7 视觉基线：本批**未更新、未新增**任何基线；结构场景不写截图断言，整页像素层未动。
 - [x] 3.8 证据落盘：测量读数、Chromium 场景输出、真机 `status.txt` 与截图均在 `.local/` 下且写报告前
       `ls` 得到；不把证据留在 worktree（合并后会被清理）。
