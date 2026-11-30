@@ -152,8 +152,8 @@
   `node scripts/acceptance/run.mjs --check` PASS（314 个场景）；
   `node scripts/acceptance/coverage.mjs --check` PASS；`LUMIR_ACCEPTANCE_PORT=1430
   LUMIR_ACCEPTANCE_SCROLL_PROBE=1 pnpm exec vite build` 退出码 0（config 与插件工厂可加载）。
-  结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（拆成 4 个独立 test）；反向必红矩阵
-  （声明删除 / fixed / 全局 hidden / 滚动条声明 / 根溢出 / modeline 移位）的红绿原卷在
+  结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（`expect.soft` + 断言 ID）；**逐断言**
+  反向必红 A1…D6（含「rest 之后才移位」的时序 mutation）的红绿原卷在
   `.local/probes/editor-overscroll-shell-nov30/reverse-red/`。上述只是准备与机器判据读数；真机结果
   与范围见下节。
 
@@ -220,7 +220,7 @@ Alex 于 2026-11-30 原话「**四项都按推荐**」，批准本提案全部�
 |---|---|---|
 | implemented | 是：`a780bb6c` | `src/style.css` 的 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；tip 见提交流水 |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（拆成 4 个独立 test，端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；反向必红矩阵（声明删除 / fixed / 全局 hidden / 滚动条声明 / 根溢出 / modeline 移位）红绿原卷见 `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
+| machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` **4 passed**（`expect.soft` + 断言 ID，端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；**逐断言反向必红 A1…D6**（含 rest 之后才移位的时序 mutation）红绿原卷见 `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
 | native PASS | 部分：手势像素仅 900×800 / 双文档 pane / light / 向下与向上；891 AX 几何单双 pane、长短文、1200+900 宽 | 891 修复后 **PASS**（39.8s）：`.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-fixed/status.txt`；手势保持期 rest/hold/after 灰带恒 1632–1679（修复前 1506–1553 = 63 CSS px）：`.local/probes/editor-overscroll-shell-nov30/{pre-fix,post-fix}/`。**未覆盖**：单 pane 与 doc+harness 保持期像素、harness transcript/composer 越界、三主题像素、侧栏、浮层内滚动、最小到工作区逐档、宽表横滚、双 pane 左侧/向上 |
 | archived | 否：待归档 | 待独立 reviewer、归档队列条目与 `--archived` 审计 |
 

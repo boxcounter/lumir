@@ -24,10 +24,12 @@
 - [x] 1.4 五个时点已采（修复后）：`post-fix-rest` / `post-fix-normal`（mode 8 上滚，右 pane scrollTop
       2665→0）/ `post-fix-overscroll`（mode 9 保持期）/ `post-fix-release`；向上越界另有一组
       `up-{rest,hold,after}.png`。五段读数与截图在 `.local/probes/editor-overscroll-shell-nov30/post-fix/`。
-- [x] 1.5 归因结论：**②可视视口 / 合成层回弹**。同刻 `root.scrollHeight − clientHeight = 0`、
-      `scrollTop` / `scrollY` / `visualViewport.offsetTop` 全 0，modeline rect `top=775 / bottom=800`
-      不变；DOM rect 与 AX bbox 对合成层位移不可见。读数与截图落
-      `.local/probes/editor-overscroll-shell-nov30/`（`readings.md` + `pre-fix/` + `post-fix/`）。
+- [x] 1.5 归因结论：**②可视视口 / 合成层回弹**。**静止态**探针（保持期只留了像素，未采 DOM JSON）：
+      `root.scrollHeight − clientHeight = 0`、`scrollTop` / `scrollY` / `visualViewport.offsetTop` 全 0，
+      modeline rect `top=775 / bottom=800` 不变；DOM rect 与 AX bbox 对合成层位移不可见。结论由
+      「静止根无溢出 + 保持期整层像素位移 + DOM/AX 对该位移盲」组合得出，不把静止读数写成与 hold
+      同刻采集。读数与截图落 `.local/probes/editor-overscroll-shell-nov30/`（`readings.md` +
+      `pre-fix/` + `post-fix/`）。
 - [x] 1.6 真机判据通道：modeline 栏宽入口钮的 AX bbox **可读**（`@1693,1324 90×41`），但它对回弹
       是盲的（未修版本 891 PASS）⇒ 回弹判据改走手势保持期像素；891 继续守 AX 可见几何与内层滚动，
       场景头已写明「不能单凭本场景宣称回弹已修」。
@@ -59,19 +61,21 @@
       `window.scrollY === 0`；modeline `getBoundingClientRect().bottom` 与 `innerHeight` 偏差 ≤ 1；
       在 `.cm-scroller` 滚到底后继续投滚轮，上述三条仍成立；内层仍能滚（`scrollTop` 变化）且块级横滚
       容器 `scrollLeft` 仍可变化。
-- [x] 3.2 3.1 的每条新断言都做了**逐条反向必红**（结构视觉先拆成 4 个独立 test，避免首条失败短路）：
-      声明删除 → 单测「阻断声明在场」红、视觉 1/4 红（2/3 仍执行）；`position: fixed` → 单测
-      「modeline 不用 fixed」红；`.app-shell { overflow: hidden }` → 单测「壳层不被全局 overflow」红；
-      `.pane { scrollbar-width: thin }` → 单测「不是滚动条声明」红；`#app { height: 120vh }` → 视觉
-      2/3/4 红；`.modeline { transform: translateY(-66px) }` → 视觉 2/4 红。恢复后 4 单测 + 4 视觉全绿。
-      原卷与变体表：`.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md` 与
-      `p2-1-*.log`。
-- [x] 3.3 真机验收场景：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`（草案已就绪，
-      `item: 891`，tier full；`COVERAGE.md` 已由生成器重算）。首跑后按现场回改锚点与点位；用真实滚轮
-      （`do: scroll` 的 `wheel: true` 通道 + `focusWindow click: true` 前置）在
-      **长文档 / 短文档 × 单 pane / 双 pane × 两个窗口尺寸** 下各做「到底继续滚」「到顶继续滚」；
-      判据 = modeline 锚点的 AX 几何 `record` → `unchangedSince` 不变，且 `geom` 判其完整落在视口内。
-      证据落 `.local/acceptance/<日期>/<场景 id>/`，`status.txt` 必须为 PASS。
+- [x] 3.2 3.1 的每条保留断言都有**独立红态**（结构视觉统一 `expect.soft` + 稳定 ID，同 test 内不短路）：
+      A1/A2/D6 ← 删声明；B1/B8/C1/C5/D1/D4 ← `#app { height:120vh }`；B2 ← modeline 常量移位；
+      B3/B4 ← `.app-shell { transform }`；B5/B6 ← `.cm-content { display:none }`（B6 另有
+      `.cm-scroller { overflow:visible }`）；B7/C2/C4 ← rest **之后**才移位（时序 mutation）；
+      D3 ← 短文档 `min-height:2400px`；C3 ← 块级 `overflow: clip`。删除了无独立反例的
+      `window.scrollY === 0`（根 scrollable=0 时不可能非零）。逐条表与全部原卷：
+      `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md` + `p2-1-r2-*.log`；
+      恢复后 4 视觉 test 全绿。
+- [x] 3.3 真机验收场景：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`
+      （`item: 891`，tier full；`COVERAGE.md` 已由生成器重算）。**实际执行的子集**：
+      单 pane / 1200 宽——长文向下、向上，短文向下、向上；双 pane / 1200 宽——右 pane 长文向下；
+      双 pane / 900 宽——右 pane 长文向下。判据 = modeline 锚点的 AX 几何 `record` → `unchangedSince`
+      不变，且 `geom` 判其完整落在视口内；fixed / unfixed 两支均 PASS。
+      **未执行**：双 pane 向上、双 pane 短文、双 pane 左侧、单 pane 900 宽，以及完整笛卡尔矩阵——
+      这些留在 2.4 的未覆盖清单，本项不得读成矩阵已覆盖。
 - [ ] 3.4 回扫既有滚动类场景，确认期望未被本 change 改坏：至少 `224-harness-scroll-lock`、
       `26-svg-scroll-stability`、`28-remember-reading-position`、`06-callout-and-width`、
       `218-harness-bubble-and-scrollbar`；改动涉及 pane 滚动时一并跑 `14-tabs` / `119-toast-anchor-pane`。
