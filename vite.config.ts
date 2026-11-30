@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { validateImeCommand } from "./scripts/acceptance/driver/ime-cases.mjs";
+import { createScrollProbeServer } from "./scripts/acceptance/lib/scroll-probe-server.mjs";
 
 // 验收实例的 watch 忽略面（M359）。
 //
@@ -42,6 +43,11 @@ const acceptanceVaultOpen = acceptanceRun && process.env.LUMIR_ACCEPTANCE_VAULT_
 // 场景由 run.mjs 设 `LUMIR_ACCEPTANCE_LAYOUT=1` 时才装。生产构建不跑 `configureServer`，
 // 普通 1420 dev 不带该变量，端点与驱动都不存在。
 const acceptanceLayout = acceptanceRun && process.env.LUMIR_ACCEPTANCE_LAYOUT === "1";
+// 壳层滚动边界探针（change fix-editor-overscroll-shell-nov30 的实现前置）：只读采集器 + 请求/回传
+// 端点。只有验收实例且显式设 `LUMIR_ACCEPTANCE_SCROLL_PROBE=1` 时才装；普通 dev 与生产构建看不到。
+// 与上面的 layout 探针互不遮蔽：两者是独立插件、独立端点（/__lumir-acceptance-layout 与
+// /__lumir-scroll-probe），各自只受自己的环境变量控制。
+const acceptanceScrollProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE === "1";
 
 function acceptanceImeDriver() {
   let driverReady = false;
@@ -344,6 +350,33 @@ if (acceptanceRun) {
   );
 }
 
+/** 仅验收实例：壳层滚动边界的只读测量探针（change fix-editor-overscroll-shell-nov30）。
+ *
+ *  页面驱动轮询 `/request` → 在页面里跑 `lib/scroll-probe.mjs` 的 `collectScrollProbe` → 回传
+ *  `/result`；Node 侧 `scripts/acceptance/probe-scroll-boundary.mjs` 用 `/snapshot` 同步取一份读数。
+ *  协议与超时/互斥分支在 `lib/scroll-probe-server.mjs`（有单测）；本节只做 mount 与注入。
+ */
+function acceptanceScrollProbeDriver() {
+  const probe = createScrollProbeServer({ timeoutMs: 5_000 });
+  return {
+    name: "lumir-acceptance-scroll-probe",
+    apply: "serve" as const,
+    transformIndexHtml() {
+      return [
+        {
+          tag: "script",
+          attrs: { type: "module", src: "/scripts/acceptance/driver/scroll-probe-driver.mjs" },
+          injectTo: "body" as const,
+        },
+      ];
+    },
+    configureServer(server: { middlewares: { use: (path: string, handler: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void) => void } }) {
+      server.middlewares.use("/__lumir-scroll-probe", (req, res) => probe.handle(req, res));
+      console.log("[vite] 验收滚动边界探针已装入（/__lumir-scroll-probe）");
+    },
+  };
+}
+
 // Tauri 2 约定：固定端口、直连、相对 base（见 tauri.conf.json devUrl/frontendDist）
 export default defineConfig({
   base: "./",
@@ -351,6 +384,7 @@ export default defineConfig({
     ...(acceptanceIme ? [acceptanceImeDriver()] : []),
     ...(acceptanceVaultOpen ? [acceptanceVaultOpenDriver()] : []),
     ...(acceptanceLayout ? [acceptanceLayoutProbe()] : []),
+    ...(acceptanceScrollProbe ? [acceptanceScrollProbeDriver()] : []),
   ],
   server: {
     port: 1420,

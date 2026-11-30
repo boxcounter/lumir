@@ -1224,6 +1224,17 @@ body {
   overflow: auto;
 }
 
+/* 壳层滚动边界（change fix-editor-overscroll-shell-nov30）：内容滚动到顶 / 到底后继续滚，
+   越界量 MUST 在编辑器滚动器或 pane 边界被消费，MUST NOT 沿祖先链传到根滚动器。
+   真机实测（2026-11-30，1200×800 与 900×800）：不加时连续滚动手势把整页内容上移
+   **63 CSS px**，modeline 被抬、下方露出窗口底色；DOM `getBoundingClientRect` 与 AX bbox
+   全程不变（回弹是合成层位移），只有手势保持期的截图能看见。`overscroll-behavior` 不是
+   滚动条声明，两个消费者仍归「原生 overlay 豁免」档（#scrollbar 分档条款不受影响）。 */
+.pane,
+.editor-pane .cm-scroller {
+  overscroll-behavior: contain;
+}
+
 /* 空 pane 显示占位标签（data-empty-label），后续波次挂载真实内容后移除。 */
 .pane[data-empty-label]:not([data-empty-label=""]):empty::after {
   content: attr(data-empty-label);

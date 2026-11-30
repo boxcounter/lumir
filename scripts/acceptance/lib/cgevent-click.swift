@@ -25,6 +25,12 @@
 //            KimiCU 的 click 没有修饰键参数（工具 schema 实测），⌘-Click 只能走这里。
 //            mods 是 `,` 分隔的 cmd|shift|ctrl|opt（别名集与执行器一侧同源）。
 //   mode 8 = 滚轮（需 dy [dx]，单位 = 行）：光标先移到 (x,y)，再按拍投 `CGEvent` 的
+//            scrollWheel（M669 真机标定：正数 = 上滚）。离散事件没有手势相位，WebKit 的
+//            橡皮筋不一定触发。
+//   mode 9 = **连续滚动手势**（需 dy [holdMs] [steps]，单位 = 像素）：began → changed ×N →
+//            保持 holdMs → ended，带 `scrollWheelEventIsContinuous` 与
+//            `scrollWheelEventScrollPhase`。给「越界回弹」这类只在手势相期间出现的视觉位移用；
+//            hold 窗口内可从外部截图（结束后回弹）。正数 = 上滚，与 mode 8 同向。
 //            scrollWheel（units = .line；wheel1 = 纵向、wheel2 = 横向）。**套件动作 `scroll`
 //            的 wheel 兜底用这条**（M644）：KimiCU 的 scroll 在本 app 上从未产出过位移
 //            （M252 / M379 的通道边界），滚轮注入因此是唯一能真正滚起来的通道。**dy 符号已
@@ -43,7 +49,7 @@ import Foundation
 
 let args = CommandLine.arguments
 guard args.count >= 4, let x = Double(args[1]), let y = Double(args[2]), let mode = Int(args[3]) else {
-    FileHandle.standardError.write("usage: cgevent-click <x> <y> <mode 0|1|2|3|4|5|6|7|8> [pid | x2 y2 | mods [count] | dy [dx]]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: cgevent-click <x> <y> <mode 0|1|2|3|4|5|6|7|8|9> [pid | x2 y2 | mods [count] | dy [dx] | dy [holdMs] [steps]]\n".data(using: .utf8)!)
     exit(2)
 }
 let point = CGPoint(x: x, y: y)
@@ -202,6 +208,43 @@ case 8:
         wheel?.post(tap: .cghidEventTap)
         usleep(16_000)
     }
+case 9:
+    // 连续滚动手势（越界回弹的复现通道）：相位 began(1) / changed(2) / ended(4)，单位像素。
+    // 保持窗口内不结束手势，外部可截图；结束后 WebKit 回弹，截图与静止态应逐像素回到原位。
+    guard args.count >= 5, let totalY = Int32(args[4]) else {
+        FileHandle.standardError.write("mode 9 需要第 5 个参数：纵向像素 dy（可带第 6 个 holdMs、第 7 个 steps）\n".data(using: .utf8)!)
+        exit(2)
+    }
+    guard totalY != 0 else {
+        FileHandle.standardError.write("mode 9 的 dy 是 0（等价于「没滚」）\n".data(using: .utf8)!)
+        exit(2)
+    }
+    let holdMs = args.count >= 6 ? max(0, Int32(args[5]) ?? 800) : 800
+    let steps = max(1, args.count >= 7 ? (Int32(args[6]) ?? 40) : 40)
+    func postPhase(_ delta: Int32, _ phase: Int64) {
+        let event = CGEvent(
+            scrollWheelEvent2Source: source,
+            units: .pixel,
+            wheelCount: 2,
+            wheel1: delta,
+            wheel2: 0,
+            wheel3: 0,
+        )
+        event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        event?.post(tap: .cghidEventTap)
+    }
+    postPhase(0, 1) // began
+    var sentY: Int32 = 0
+    for i in 1...steps {
+        let targetY = Int32((Double(totalY) * Double(i) / Double(steps)).rounded())
+        let stepY = targetY - sentY
+        sentY = targetY
+        if stepY != 0 { postPhase(stepY, 2) }
+        usleep(16_000)
+    }
+    usleep(useconds_t(Double(holdMs) * 1000))
+    postPhase(0, 4) // ended
 default:
     FileHandle.standardError.write("unknown mode \(mode)\n".data(using: .utf8)!)
     exit(2)

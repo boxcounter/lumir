@@ -15,6 +15,16 @@ node scripts/acceptance/run.mjs --keep-app   # 跑完保留 app，人工接手�
 node scripts/acceptance/run.mjs --pause-installed …  # 先按请求暂停安装版（opt-in，见下节）
 ```
 
+### 壳层滚动边界探针（change fix-editor-overscroll-shell-nov30）
+
+只读测量工具，用于「内容 pane 越界滚动是否抬高 modeline」的根因判定。只在验收实例注入
+（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_SCROLL_PROBE=1`），端点 `/__lumir-scroll-probe`；
+采集 root / `body` / `#app` / `.app-shell` / `.modeline` / pane 链 / `.cm-scroller` 的
+`scrollTop` / `scrollHeight` / `clientHeight` / rect 与 `overflow` / `overscroll-behavior` 计算值。
+用法与退出码以 `node scripts/acceptance/probe-scroll-boundary.mjs --help` 为准；归因只给提示
+（root-overflow / shell-displacement / viewport-rubber-band / drift-unclassified / no-displacement），
+WKWebView 回弹是否成立仍以真机实测读数为准，Chromium 结果不能替代。
+
 ### 批次（tier）：core / full / bundle / evidence
 
 批次是 **runner 的能力**，不是第二份手维护的场景清单：每个场景在 front-matter 里声明 `tier:`

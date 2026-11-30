@@ -18,6 +18,8 @@ node --test \
   scripts/acceptance/lib/native-menu.test.mjs \
   scripts/acceptance/lib/ime-driver.test.mjs \
   scripts/acceptance/lib/layout-probe.test.mjs \
+  scripts/acceptance/lib/scroll-probe.test.mjs \
+  scripts/acceptance/lib/scroll-probe-server.test.mjs \
   scripts/acceptance/lib/evidence.test.mjs \
   scripts/acceptance/build-bundle.test.mjs \
   scripts/acceptance/coverage.test.mjs
