@@ -4,8 +4,14 @@
 // 但「阻断声明是否还在」「有没有用 fixed / 全局 hidden 兜底」可以在机器层逐条钉住——
 // 前者被删掉时结构视觉的计算值断言会红，这里给出更早、更直接的一层。
 //
-// 反向必红：删掉 `.pane` / `.editor-pane .cm-scroller` 的 overscroll-behavior、或给
-// `.modeline` 加 position: fixed，本文件逐条判红（见 tasks 的反向实测记录）。
+// 根链阻断：真机 A/B 坐实短文档零滚动范围时
+// `.pane` / `.editor-pane .cm-scroller` 的 contain 虽在 wheel 路径上但范围 0、事件仍到
+// html/body——根上 `overscroll-behavior: auto` 时 modeline 上移 63 CSS px，改 `none` 后
+// 像素 delta 0。所以根的两级（html 与 body）都必须 `none`，不能只靠内层 contain。
+//
+// 反向必红：删掉 html/body 的 none、删掉 `.pane` / `.editor-pane .cm-scroller` 的
+// overscroll-behavior、或给 `.modeline` 加 position: fixed，本文件逐条判红
+// （见 tasks 的反向实测记录）。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +23,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const rules = parseCss(readFileSync(path.join(root, "src/style.css"), "utf8"), "style.css");
 const values = (selector: string, prop: string) =>
   declValues(rules, selector, prop).map((entry) => entry.value);
+
+test("根链阻断声明在场：html 与 body 都是 overscroll-behavior: none", () => {
+  for (const selector of ["html", "body"]) {
+    const found = values(selector, "overscroll-behavior");
+    assert.deepEqual(
+      found,
+      ["none"],
+      `${selector} 的 overscroll-behavior 应为 none（缺省 auto 时短文档的越界会传到根），实际 ${JSON.stringify(found)}`,
+    );
+  }
+});
 
 test("阻断声明在场：.pane 与编辑器滚动器都是 overscroll-behavior: contain", () => {
   for (const selector of [".pane", ".editor-pane .cm-scroller"]) {

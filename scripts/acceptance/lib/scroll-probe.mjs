@@ -71,6 +71,9 @@ export function collectScrollProbe(chain) {
   return {
     ts: Date.now(),
     href: location.href,
+    wheelEvents: Array.isArray(globalThis.__lumirScrollWheelEvents)
+      ? globalThis.__lumirScrollWheelEvents.map((event) => ({ ...event }))
+      : [],
     viewport: {
       innerWidth: window.innerWidth,
       innerHeight: window.innerHeight,

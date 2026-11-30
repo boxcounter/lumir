@@ -5,13 +5,16 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 //
 // 每条合同断言都有稳定 ID（A1…D6）并统一用 `expect.soft`：同一 test 内某条失败不会短路后续
 // 断言，反向必红的日志因此能逐条读出「哪条红、哪条仍绿」。对应 mutation 表见
-// `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`。
+// `.local/probes/editor-overscroll-shell-nov30/reverse-red/README.md`；A3/A4 的根值 mutation
+// 原卷见 `.local/probes/overscroll-root/reverse-red/`。
 //
 // 删除的断言：`window.scrollY === 0`。根 `scrollHeight - clientHeight === 0` 时它不可能非零，
 // 没有独立反例；保留会让「每条断言都有红态」退化成同义反复。
 //
-// 能判的：阻断声明进入计算样式、根无真实溢出、modeline 贴底、壳矩形、内层/横向滚动能力。
-// **不能判的**：WKWebView 合成层回弹——由手势保持期像素证据判。本场景不写截图断言、不产生基线。
+// 能判的：阻断声明进入计算样式（根 html/body 的 none + 内层 contain）、根无真实溢出、modeline 贴底、
+// 壳矩形、内层/横向滚动能力。
+// **不能判的**：WKWebView 合成层回弹——由手势保持期像素证据判。本场景不写截图断言、不产生基线；
+// Chromium 绿不代表真机回弹已验。
 
 const LONG_DOC = [
   "# 长文",
@@ -41,6 +44,8 @@ async function readState(page: import("@playwright/test").Page) {
     const scroller = document.querySelector(".editor-pane .cm-scroller") as HTMLElement;
     const root = document.scrollingElement as HTMLElement;
     return {
+      htmlOverscrollY: getComputedStyle(document.documentElement).overscrollBehaviorY,
+      bodyOverscrollY: getComputedStyle(document.body).overscrollBehaviorY,
       paneOverscrollY: getComputedStyle(pane).overscrollBehaviorY,
       scrollerOverscrollY: getComputedStyle(scroller).overscrollBehaviorY,
       rootScrollable: root.scrollHeight - root.clientHeight,
@@ -61,6 +66,13 @@ async function openDoc(page: import("@playwright/test").Page, name: string, mark
   await expect(page.locator(".cm-content")).toContainText(marker);
 }
 
+/** 根值 mutation：把 html / body 的计算值改回 auto，用于证明 A3/A4 有区分度；只注入页面样式，不动产品文件。 */
+async function maybeRootAuto(page: import("@playwright/test").Page) {
+  if (process.env.LUMIR_SHELL_MUTATE === "root-auto") {
+    await page.addStyleTag({ content: "html, body { overscroll-behavior: auto !important; }" });
+  }
+}
+
 /** 时序 mutation：在 rest 读数**之后**才把 modeline 上移，用于证明相对 rest 的 delta 断言有区分度。 */
 async function maybeShiftAfterRest(page: import("@playwright/test").Page) {
   if (process.env.LUMIR_SHELL_MUTATE === "shift-after-rest") {
@@ -77,11 +89,14 @@ async function maybeEmptyPaneSet(page: import("@playwright/test").Page) {
   }
 }
 
-test("A：阻断声明进入计算样式", async ({ page }) => {
+test("A：阻断声明进入计算样式（根 none + 内层 contain）", async ({ page }) => {
   await openDoc(page, "long.md", "长文");
+  await maybeRootAuto(page);
   const state = await readState(page);
   expect.soft(state.paneOverscrollY, "A1 pane 必须 overscroll-behavior: contain").toBe("contain");
   expect.soft(state.scrollerOverscrollY, "A2 编辑器滚动器必须 overscroll-behavior: contain").toBe("contain");
+  expect.soft(state.htmlOverscrollY, "A3 html 必须 overscroll-behavior: none（短文档越界不得传到根）").toBe("none");
+  expect.soft(state.bodyOverscrollY, "A4 body 必须 overscroll-behavior: none（短文档越界不得传到根）").toBe("none");
 });
 
 test("B：根不滚动、modeline/壳贴底；内层滚动照常", async ({ page }) => {
