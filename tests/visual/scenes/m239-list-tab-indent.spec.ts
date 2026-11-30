@@ -17,7 +17,11 @@ import { readDocument } from "./parity-checks";
 //   - 本场景：**键位层 → 命令 → 文档**（真 CM view、真键位分发、真 History 扩展），即 runner 那一半；
 //     多行选区在真键位链路上走一遍（单测已覆盖判定，这里覆盖「Tab / Shift-Tab 按键 + 选区」）。
 //   - `scripts/acceptance/scenarios/43-list-tab-indent.md`：真机上的命令链路与落盘（单行 / 引用 /
-//     有序 / 非列表）；`888-list-line-indent`：真机上的多行选区（用户截图形态）。
+//     有序 / 非列表）；`888-list-line-indent`：真机上的多行选区（用户截图形态 + 父子同选整族）。
+//
+// 父项联动（change fix-parent-child-list-indent-nov30）的两条用例在下面「多行选区 TAB」组：
+// 父项 marker 行与子项同选时，子项落点由父项**本次的实际位移**决定；真机 `Tab` 注入不可达
+// （见上），这两条的按键链路只能在本场景覆盖，真机侧只验同一条命令经 `[keys]` 的落盘形态。
 //
 // 判据一律落在 **CM 文档源码**（`readDocument`）：列表标记与行首空白在渲染层被 widget 吃掉，
 // live preview 的 DOM 读不到它们。
@@ -33,6 +37,15 @@ const WITH_CHILD = "- alpha\n- bravo\n  - child\n";
 const BLOCK = "- alpha\n  - bravo\n    - charlie\n    - delta\n  - echo\n  - foxtrot\n    - golf\n  - hotel\n- india\n";
 const BLOCK_OUTDENTED =
   "- alpha\n  - bravo\n  - charlie\n  - delta\n- echo\n- foxtrot\n  - golf\n- hotel\n- india\n";
+// 父项 + 子项同选（change fix-parent-child-list-indent-nov30）：bravo 有上一同级项 alpha，
+// child / sibling 是它的子项；TAB 后整族右移、child / sibling 仍是 bravo 的子项。
+const FAMILY = "- alpha\n- bravo\n  - child\n  - sibling\n";
+const FAMILY_INDENTED = "- alpha\n  - bravo\n    - child\n    - sibling\n";
+// 混合 marker 宽度：`10. ` 的内容列宽 4（父项右移 3 格后内容列 7）。
+const WIDE_FAMILY = "9. alpha\n10. bravo\n    - child\n";
+const WIDE_FAMILY_INDENTED = "9. alpha\n   10. bravo\n       - child\n";
+// 父项 0 位移 + 过缩进子项（K3 P2-1）：bravo 比 alpha 的内容列多缩进 2 格，两个方向都必须 no-op。
+const OVER_INDENTED = "- alpha\n    - bravo\n";
 
 /** 打开 fixture 里的某个文件（装载 vault → 点树行）。 */
 async function openFile(page: Page, files: Record<string, string>, name: string): Promise<void> {
@@ -235,6 +248,51 @@ test("多行选区 TAB：块内各行按各自结构步长缩进，未选中的�
   await expect
     .poll(() => readDocument(page))
     .toBe("- alpha\n  - bravo\n    - charlie\n      - delta\n    - echo\n  - foxtrot\n    - golf\n  - hotel\n- india\n");
+});
+
+test("多行选区 TAB：父项与子项同选时整族右移，子项仍是父项的子项、未选中的首行逐字节不动", async ({ page }) => {
+  await openFile(page, { "doc.md": FAMILY }, "doc.md");
+  await setSelection(page, lineStart(FAMILY, 2), lineEnd(FAMILY, 4));
+  await expect.poll(() => activeElementClass(page)).toContain("cm-content");
+
+  await page.keyboard.press("Tab");
+
+  // 父项 bravo 右移 2 格（按 alpha 的内容列），child / sibling 都落到 bravo 移动后的内容列 4：
+  // 旧行为会把 child 留在 2 格（成为 bravo 的同级项）、sibling 叠到 child 之下。
+  await expect.poll(() => readDocument(page)).toBe(FAMILY_INDENTED);
+  expect(await activeElementClass(page)).toContain("cm-content");
+});
+
+test("多行选区 TAB：`10.` 宽父项 + 子项同选后整族 Shift+Tab 逐字节回原样", async ({ page }) => {
+  await openFile(page, { "doc.md": WIDE_FAMILY }, "doc.md");
+  await setSelection(page, lineStart(WIDE_FAMILY, 2), lineEnd(WIDE_FAMILY, 3));
+  await expect.poll(() => activeElementClass(page)).toContain("cm-content");
+
+  await page.keyboard.press("Tab");
+  // 父项按 `9. ` 的内容列右移 3 格，子项从 4 落到父项移动后的内容列 7（不是 6）。
+  await expect.poll(() => readDocument(page)).toBe(WIDE_FAMILY_INDENTED);
+
+  await page.keyboard.press("Shift+Tab");
+  // 凸排时子项跟随父项的实际位移 −3：3 格父项 + 4 格子项逐字节回到原样。
+  await expect.poll(() => readDocument(page)).toBe(WIDE_FAMILY);
+  expect(await activeElementClass(page)).toContain("cm-content");
+});
+
+test("父项零位移 + 过缩进子项：Tab / Shift+Tab 都不得改动文档（子项不单独收敛）", async ({ page }) => {
+  await openFile(page, { "doc.md": OVER_INDENTED }, "doc.md");
+  await setSelection(page, lineStart(OVER_INDENTED, 1), lineEnd(OVER_INDENTED, 2));
+  await expect.poll(() => activeElementClass(page)).toContain("cm-content");
+
+  // K3 P2-1：父项 alpha 已在顶层、实际位移 0；子项 bravo 在 4 格（比内容列 2 多缩 2 格）。
+  // 旧行为会把它单独收敛到 2 格（`  - bravo`）——同一按键悄悄改掉父子相对缩进。
+  await page.keyboard.press("Shift+Tab");
+  await page.waitForTimeout(50);
+  expect(await readDocument(page), "父项 0 位移时过缩进子项 MUST NOT 单独凸排").toBe(OVER_INDENTED);
+
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(50);
+  expect(await readDocument(page), "TAB 方向同样不得改动文档").toBe(OVER_INDENTED);
+  expect(await activeElementClass(page)).toContain("cm-content");
 });
 
 test("混合列表 / 非列表选区：只处理列表行（段落逐字节不动）", async ({ page }) => {

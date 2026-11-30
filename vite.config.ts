@@ -38,6 +38,10 @@ const acceptanceIme = acceptanceRun && process.env.LUMIR_ACCEPTANCE_IME === "1";
 // 动作的场景由 run.mjs 设 `LUMIR_ACCEPTANCE_VAULT_OPEN=1` 时才装。普通 1420 dev 无此变量，
 // 端点不存在；production build 不跑 `apply:"serve"`，桥与端点都不进产物。
 const acceptanceVaultOpen = acceptanceRun && process.env.LUMIR_ACCEPTANCE_VAULT_OPEN === "1";
+// 只读编辑器几何探针（change fix-logical-line-selection-nov30）：只有含 `layoutProbe` 动作的
+// 场景由 run.mjs 设 `LUMIR_ACCEPTANCE_LAYOUT=1` 时才装。生产构建不跑 `configureServer`，
+// 普通 1420 dev 不带该变量，端点与驱动都不存在。
+const acceptanceLayout = acceptanceRun && process.env.LUMIR_ACCEPTANCE_LAYOUT === "1";
 
 function acceptanceImeDriver() {
   let driverReady = false;
@@ -232,6 +236,104 @@ function acceptanceVaultOpenDriver() {
   };
 }
 
+/** 仅验收实例：把编辑器当前排版下的逻辑行 → 屏行几何只读地报给 runner。
+ *
+ *  为什么需要：真机场景要证明「这一行在**当次 WKWebView** 里确实软折行」——源文件里的长文本
+ *  没有硬换行只是形态，宽度 / 字体 / 缩放一变就可能不折。驱动只读 `EditorView` 的
+ *  `moveToLineBoundary(includeWrap)` 与行元素高度，不 dispatch、不改选区、不改文档；报告由
+ *  runner 落隔离 env，场景用 `file.jsonl` 断言。端点只在 `LUMIR_ACCEPTANCE_PORT` +
+ *  `LUMIR_ACCEPTANCE_LAYOUT=1` 时存在（与 IME / vault-open 同一注入纪律）。
+ */
+function acceptanceLayoutProbe() {
+  let driverReady = false;
+  let command: unknown = null;
+  let report: { id?: string } | null = null;
+  const json = (res: import("node:http").ServerResponse, status: number, payload: unknown) => {
+    res.statusCode = status;
+    res.setHeader("content-type", "application/json; charset=utf-8");
+    res.setHeader("cache-control", "no-store");
+    res.end(payload === undefined ? "" : JSON.stringify(payload));
+  };
+  const readJson = (req: import("node:http").IncomingMessage) =>
+    new Promise<unknown>((resolve, reject) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 1_000_000) reject(new Error("请求体过大"));
+      });
+      req.on("end", () => {
+        try {
+          resolve(body ? JSON.parse(body) : null);
+        } catch (error) {
+          reject(error);
+        }
+      });
+      req.on("error", reject);
+    });
+
+  return {
+    name: "lumir-acceptance-layout",
+    apply: "serve" as const,
+    transformIndexHtml() {
+      return [
+        {
+          tag: "script",
+          attrs: { type: "module", src: "/scripts/acceptance/driver/layout-probe-driver.mjs" },
+          injectTo: "body" as const,
+        },
+      ];
+    },
+    configureServer(server: { middlewares: { use: (path: string, handler: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void) => void } }) {
+      server.middlewares.use("/__lumir-acceptance-layout", (req, res) => {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        const pathname = url.pathname;
+        if (req.method === "GET" && pathname === "/ready") return json(res, 200, { ready: driverReady });
+        if (req.method === "POST" && pathname === "/ready") {
+          driverReady = true;
+          return json(res, 204, undefined);
+        }
+        if (req.method === "GET" && pathname === "/command") {
+          return command === null ? (res.statusCode = 204, res.end()) : json(res, 200, command);
+        }
+        if (req.method === "POST" && pathname === "/command") {
+          void readJson(req).then(
+            (payload) => {
+              const body = payload as { id?: unknown; line?: unknown } | null;
+              if (!body || typeof body.id !== "string" || !Number.isInteger(body.line) || (body.line as number) < 1) {
+                return json(res, 400, { error: "命令需要 id 与正整数 line" });
+              }
+              command = { id: body.id, line: body.line };
+              return json(res, 202, { accepted: true });
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        if (req.method === "POST" && pathname === "/report") {
+          void readJson(req).then(
+            (payload) => {
+              const body = payload as { id?: unknown } | null;
+              if (!body || typeof body.id !== "string") return json(res, 400, { error: "报告需要 id" });
+              report = body as { id?: string };
+              return json(res, 204, undefined);
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        if (req.method === "GET" && pathname === "/report") {
+          const id = url.searchParams.get("id");
+          if (report && report.id === id) return json(res, 200, report);
+          return json(res, 404, { error: "report not found" });
+        }
+        return json(res, 404, { error: "not found" });
+      });
+      console.log("[vite] 验收布局探针已装入（/__lumir-acceptance-layout）");
+    },
+  };
+}
+
 if (acceptanceRun) {
   // 正向见证：让「跑批期间一次 reload 都没有」这条**负向**判据有输入——app.log 里看得到忽略面
   // 确实装上了。少了这行，日志里没有 reload 既可能是修好了，也可能是这段配置根本没生效
@@ -248,6 +350,7 @@ export default defineConfig({
   plugins: [
     ...(acceptanceIme ? [acceptanceImeDriver()] : []),
     ...(acceptanceVaultOpen ? [acceptanceVaultOpenDriver()] : []),
+    ...(acceptanceLayout ? [acceptanceLayoutProbe()] : []),
   ],
   server: {
     port: 1420,

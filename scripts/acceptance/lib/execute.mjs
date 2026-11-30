@@ -59,6 +59,7 @@ import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, secondVaul
 import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.mjs";
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
+import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { IME_CASES, IME_CASE_NAMES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
@@ -169,6 +170,9 @@ export const ACTIONS = new Set([
   // WKWebView 合成 IME 序列（change fix-ime-list-composition-nov20 收尾）：只在验收实例的
   // Vite 注入驱动里跑；报告写隔离 env，由场景用 file.jsonl 断言。
   "imeDrive",
+  // 只读编辑器几何探针（change fix-logical-line-selection-nov30）：读当次 WKWebView 的屏行
+  // 序列，证明「这一行真的软折行」；报告写隔离 env，由场景用 file.jsonl 断言。
+  "layoutProbe",
   // 首启验收的首个 vault 打开（change add-first-run-onboarding-nov25）：只在验收实例的
   // Vite 注入桥里跑，内部走 switchToVault 完整链路；不重启、不 reload。
   "vaultOpenPath",
@@ -739,6 +743,22 @@ export function checkScenario(scenario) {
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=imeDrive 的 ime.line 需要正整数`);
         if (spec.timeoutMs !== undefined && (!Number.isFinite(spec.timeoutMs) || spec.timeoutMs <= 0)) {
           push(`${at} do=imeDrive 的 ime.timeoutMs 需要正数`);
+        }
+      }
+    }
+    if (step.do === "layoutProbe") {
+      const spec = step.layout;
+      if (!isPlainTable(spec)) {
+        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows? }`);
+      } else {
+        for (const key of Object.keys(spec)) {
+          if (!["line", "minRows"].includes(key)) {
+            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows）`);
+          }
+        }
+        if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
+        if (spec.minRows !== undefined && (!Number.isInteger(spec.minRows) || spec.minRows < 1)) {
+          push(`${at} do=layoutProbe 的 layout.minRows 需要正整数`);
         }
       }
     }
@@ -4580,6 +4600,40 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       }
       const file = await writeImeReport(caseName, report);
       evidence.record({ kind: "note", text: `imeDrive ${caseName} 报告：${path.relative(ctx.repoRoot, file)}` });
+      return;
+    }
+    // 只读编辑器几何探针（change fix-logical-line-selection-nov30）：证明目标逻辑行在**当次**
+    // WKWebView 排版下真的软折成多屏。动作内判 `minRows`——不满足即场景前提失败（StepError），
+    // 不把源文件长文本当成折行证据；报告落隔离 env 供 file.jsonl 复核。
+    case "layoutProbe": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=layoutProbe 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const spec = step.layout ?? {};
+      await waitLayoutReady(10_000);
+      const tag = vars.$runTag ?? runTag();
+      const id = `${tag}-layout-${Date.now().toString(36)}`;
+      await sendLayoutCommand({ id, line: spec.line });
+      const report = await waitLayoutReport(id, 20_000);
+      if (report.fatal) {
+        throw new InfraError(`layoutProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
+      }
+      const file = await writeLayoutReport(id, report);
+      evidence.record({
+        kind: "note",
+        text: `layoutProbe 第 ${report.line} 行：${report.row_count} 屏（行高 ${report.line_height}，文本 ${report.text_len} 字符，报告 ${path.relative(ctx.repoRoot, file)}）`,
+      });
+      const minRows = spec.minRows ?? 1;
+      if (!(report.row_count >= minRows)) {
+        throw new StepError(
+          `layoutProbe 前提失败：第 ${spec.line} 行在当次窗口里只有 ${report.row_count} 屏（要求 ≥ ${minRows}；` +
+            `行高 ${report.line_height}，行元素高 ${report.line_element_height}，文本 ${report.text_len} 字符）。` +
+            "这是场景排版前提不成立（宽度 / 字体 / 缩放变了），不是产品缺陷。",
+        );
+      }
       return;
     }
     case "quitApp": {
