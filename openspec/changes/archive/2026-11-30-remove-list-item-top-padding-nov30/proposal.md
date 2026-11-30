@@ -57,7 +57,7 @@
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：quick 13/13、visual 15/15，均退出码 0；2035 视觉通过 / 13 跳过 | `.local/reviews/remove-list-item-top-padding-nov30/` 的 `gate-quick-final.log`、`gate-visual-final.log`；反向红绿同目录 |
 | native PASS | 是：真机 272 PASS | `.local/acceptance/2026-11-30/272-block-boundary-geometry-nov21/status.txt` 与六段截图 |
-| archived | 否：待归档 | 待包装器归档与 `--archived` 审计 |
+| archived | 是：归档提交 `158312f6`，`--archived` PASS | 审计读数见下方归档后记录 |
 
 五要件：节点 1 与 6 张基线均已获 Alex 批准；K3 对 `300b8e8f` clean / merge、P1/P2/P3=0；
 tasks 全部完成；上述机器与真机证据有效；归档前 `openspec-archive-check` 与 `validate --all --strict`
@@ -67,3 +67,14 @@ tasks 全部完成；上述机器与真机证据有效；归档前 `openspec-arc
 `46365871731` **success**（37m24s，结构 / 计算属性断言通过）。三条均已完成，归档前无未终态 CI。
 原始日志：`.local/reviews/remove-list-item-top-padding-nov30/` 的 `ci-visual-master.log`，docs / perf
 终态由对应 run 页面与批次 watcher 记录复核。
+
+## 归档后记录
+
+- 归档提交：`158312f677c9114126ee228b7ebad47c8e5130e9`（2026-11-30）。
+- 包装器：`editor-live-preview ~ 1 modified`，`Totals: +0, ~1, -0, →0`；归档目录
+  `openspec/changes/archive/2026-11-30-remove-list-item-top-padding-nov30/`；`归档后修链 0 处`
+  （扫过 3 篇 Markdown / 0 条相对链接），`openspec-links: PASS（721 条相对链接全部可达）`。
+- `node scripts/openspec-archive-check.mjs --archived remove-list-item-top-padding-nov30`：
+  `PASS（1 条 MODIFIED，对比 16 段；人工恢复 0 段，声明认领 0 段）`，退出码 0。
+- 原始日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/remove-list-item-top-padding-nov30/`
+  的 `archive.log`、`docs-archive.log`、`audit.log`。
