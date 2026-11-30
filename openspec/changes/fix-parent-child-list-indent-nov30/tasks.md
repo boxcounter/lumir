@@ -65,10 +65,11 @@
 - [ ] 5.3 动过 `tests/visual/**` 后本地跑 `bash scripts/gate.sh visual`（像素层），读数记录；
       CI 绿不替代本地像素层。
       **本批读数**：`gate.sh visual` 未整跑（含 quick 层 cargo，同 5.2 口径）；像素层改由**全量**
-      playwright 视觉套件承载——`LUMIR_VISUAL_PORT=4282 pnpm --dir tests/visual exec playwright test`，
-      读数见 `.local/probes/fix-parent-child-list-indent-nov30/visual-full-suite.log`（末尾 `passed/failed`
-      行即读数）；m239 单场景另有 `visual-green.log`（17 passed）与 `visual-red-old-impl.log`
-      （旧实现 2 failed）两次读数。**未更新任何像素基线**。
+      playwright 视觉套件承载——`LUMIR_VISUAL_PORT=4282 pnpm --dir tests/visual exec playwright test`：
+      **2016 passed / 13 skipped / 0 failed（24.8m，退出码 0，chromium + webkit-realua 两个 project）**，
+      读数见 `.local/probes/fix-parent-child-list-indent-nov30/visual-full-suite.log`（副本在
+      `.local/reviews/fix-parent-child-list-indent-nov30/`）；m239 单场景另有 `visual-green.log`
+      （17 passed）与 `visual-red-old-impl.log`（旧实现 2 failed）两次读数。**未更新任何像素基线**。
 - [ ] 5.4 实现 PR 合并时在 `docs/backlog.md` 的归档跟踪队列落一条本 change 的记录（五要件齐
       待归档 / 命中例外待裁只写可核事实）。
 - [x] 5.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写 implemented / released /
