@@ -298,4 +298,4 @@
 | 887 | `887-harness-withdraw-restored-session` | 恢复旧会话后撤回最近一条用户消息：删的是恢复来源、再恢复不复活 | full |
 | 888 | `888-list-line-indent` | 列表行缩进的行模型——6 行多选 Shift+Tab 逐行凸排（正向 / 反向同一结果）、未选中的首行与子项逐字节不动、一次撤销还原 | full |
 | 889 | `889-markdown-visible-width` | Markdown 不折行可见窗口：正文横滚不越出阅读栏、行尾可达、全选复制不含 chrome、源文件零改写 | full |
-| 890 | `890-shell-overscroll-boundary-nov30` | 壳层滚动边界：内容 pane 到底 / 到顶继续滚不抬高 modeline（单双 pane、长短文、窗口尺寸） | full |
+| 891 | `891-shell-overscroll-boundary-nov30` | 壳层滚动边界：内容 pane 到底 / 到顶继续滚不抬高 modeline（单双 pane、长短文、窗口尺寸） | full |

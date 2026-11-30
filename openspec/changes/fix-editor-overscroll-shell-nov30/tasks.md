@@ -7,11 +7,11 @@
       `scripts/acceptance/lib/scroll-probe-server.mjs`（请求/回传协议）、
       `scripts/acceptance/driver/scroll-probe-driver.mjs`（页面驱动）、
       `scripts/acceptance/probe-scroll-boundary.mjs`（CLI）、
-      `scripts/acceptance/scenarios/890-shell-overscroll-boundary-nov30.md`（场景草案，tier full）。
+      `scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`（场景草案，tier full）。
       归因单测 11/11 + 协议单测 10/10 PASS，`check-suite.sh` 354/354 PASS，
       `run.mjs --check` / `coverage.mjs --check` PASS，env 门控下 `vite build` 退出 0；
       **未起真机、未跑 Chromium 仪表**，不得据此声称回弹已验。
-- [ ] 1.1 起真实 app 做测量：`LUMIR_ACCEPTANCE_SCROLL_PROBE=1 node scripts/acceptance/run.mjs 890 --keep-app`
+- [ ] 1.1 起真实 app 做测量：`LUMIR_ACCEPTANCE_SCROLL_PROBE=1 node scripts/acceptance/run.mjs 891 --keep-app`
       （WKWebView；验收 vault `/tmp/lumir-m102-acceptance`，用户真实 vault **只读**）。起实例前若刚跑过
       `cargo test`，先重新 `cargo build --features custom-protocol`（`AGENTS.md` 的「白屏陷阱」）。
       机器窗口：2026-11-30 11:32–13:25（本地）；超窗先向 Alex 重新申报。
@@ -29,9 +29,9 @@
 - [ ] 1.5 归因三选一并写结论：①根真实溢出（根 `scrollHeight > clientHeight` 或 `scrollY ≠ 0`）；
       ②可视视口回弹（根无溢出、`visualViewport` 偏移变化）；③内层元素自身位移 / 变换。
       结论落 `.local/probes/editor-overscroll-shell-nov30/readings.md`，含原始读数表与截图路径。
-- [ ] 1.6 真机判据通道：场景 890 第一步用 `geom` 记录 modeline 栏宽入口钮的 bbox；若该节点没有
+- [ ] 1.6 真机判据通道：场景 891 第一步用 `geom` 记录 modeline 栏宽入口钮的 bbox；若该节点没有
       bbox（首跑即红），真机读数改走探针的 `readings-*.json`（root / `.cm-scroller` / modeline 的
-      原始几何），并回来改 890 的判据——不得因「读不到」降级成截图目测。
+      原始几何），并回来改 891 的判据——不得因「读不到」降级成截图目测。
 - [ ] 1.7 若测量结论要求采用 Non-goals 已否决的手段（例如只有 `position: fixed` 能达到合同），
       或发现根因是另一处布局缺陷、修法会扩到本 change 之外：**停下**，带读数与选项上报 Alex，
       不自行扩 scope。
@@ -60,8 +60,8 @@
       容器 `scrollLeft` 仍可变化。
 - [ ] 3.2 3.1 的每条新断言都做**反向必红**实测：去掉阻断声明 / 人为造根溢出 / 把 modeline 移出视口，
       逐条确认判红，恢复后判绿；两次读数落证据目录。不按「整批一次」做，逐条做。
-- [ ] 3.3 真机验收场景：`scripts/acceptance/scenarios/890-shell-overscroll-boundary-nov30.md`（草案已就绪，
-      `item: 890`，tier full；`COVERAGE.md` 已由生成器重算）。首跑后按现场回改锚点与点位；用真实滚轮
+- [ ] 3.3 真机验收场景：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`（草案已就绪，
+      `item: 891`，tier full；`COVERAGE.md` 已由生成器重算）。首跑后按现场回改锚点与点位；用真实滚轮
       （`do: scroll` 的 `wheel: true` 通道 + `focusWindow click: true` 前置）在
       **长文档 / 短文档 × 单 pane / 双 pane × 两个窗口尺寸** 下各做「到底继续滚」「到顶继续滚」；
       判据 = modeline 锚点的 AX 几何 `record` → `unchangedSince` 不变，且 `geom` 判其完整落在视口内。

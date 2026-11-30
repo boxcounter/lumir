@@ -140,8 +140,8 @@
   （普通 dev 与生产构建都没有端点）。`scripts/acceptance/probe-scroll-boundary.mjs` 提供
   `--label` / `--samples` / `--duration-ms` / `--interval-ms` / `--analyze`，证据落**主仓**
   `.local/probes/editor-overscroll-shell-nov30/`（worktree 清理后仍可复核）。
-- **验收场景草案**：`scripts/acceptance/scenarios/890-shell-overscroll-boundary-nov30.md`
-  （`item: 890`，`tier: full`）以 modeline 右段「栏宽」入口钮为几何锚点，覆盖单 / 双 pane、
+- **验收场景草案**：`scripts/acceptance/scenarios/891-shell-overscroll-boundary-nov30.md`
+  （`item: 891`，`tier: full`）以 modeline 右段「栏宽」入口钮为几何锚点，覆盖单 / 双 pane、
   长短文档、默认宽与 900px 两档窗口、上下越界；`scripts/acceptance/COVERAGE.md` 已由生成器重算。
   **草案未真机跑过**：首跑在 11:32–13:25 窗口内，锚点 bbox 可读性由第一步验；不可读时真机读数
   改走探针，不降级成截图目测。
@@ -158,7 +158,7 @@
 
 ```bash
 # 终端 A：起验收实例并保留（场景判定不影响 app 留场）
-LUMIR_ACCEPTANCE_SCROLL_PROBE=1 node scripts/acceptance/run.mjs 890 --keep-app
+LUMIR_ACCEPTANCE_SCROLL_PROBE=1 node scripts/acceptance/run.mjs 891 --keep-app
 
 # 终端 B：分时点采样（滚轮由 KimiCU / cgevent-click.swift mode 8 在 A 的窗口内注入）
 node scripts/acceptance/probe-scroll-boundary.mjs --label rest --wait-timeout-ms 60000

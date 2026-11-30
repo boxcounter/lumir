@@ -17,8 +17,8 @@
 # 分栏步的边界：`editor` / `do: open` 的 marker 读的是 AX 里第一个 AXTextArea（DOM 顺序 = 左
 # pane），右 pane 的正文没有可断言通道（79 的「已知边界」）。因此分栏步的断言只落在壳层几何上，
 # 「内容确实在右 pane」由 79 的场景覆盖，本场景不重复断言。
-id: "890-shell-overscroll-boundary-nov30"
-item: 890
+id: "891-shell-overscroll-boundary-nov30"
+item: 891
 tier: full
 title: 壳层滚动边界：内容 pane 到底 / 到顶继续滚不抬高 modeline（单双 pane、长短文、窗口尺寸）
 open: tabs-long.md
