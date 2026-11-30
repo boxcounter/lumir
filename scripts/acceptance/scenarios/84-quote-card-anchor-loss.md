@@ -150,14 +150,16 @@ fix-logical-line-selection-nov30 起 `⌃⇧N` 按逻辑行走，空白行（`fr
 一次按键会纳入相邻的 QANCHOR 行，摘录正文不再是空串。
 
 **新语义下少一拍 ⌃N 的实际结果与判据**：光标停在空白行（第 2 行）按一次 `⌃⇧N`，head 落到
-QSECOND 行首（第 4 行），选区 = 空白行换行 + QANCHOR 行 + 换行；卡片仍能建出来，但 `lines`
-范围从空白行起（2-3）而不是 QANCHOR 行（3-4），原文以 `\nQANCHOR` 开头。第一层的行号前缀
-比对仍可能命中（空白行 + QANCHOR 的文档切片与卡片原文共同长度内相等），所以**第一层断言
+QSECOND 行首（第 4 行），选区 = 空白行换行 + QANCHOR 行 + 换行；卡片仍能建出来，但真实
+`quoteLinesOf`（终点是 `doc.lineAt(to).number`，没有「终点在行首就减一行」）给出的 `lines`
+是 **2-4**，而不是正确配方的 **3-4**；原文以 `\nQANCHOR` 开头。第一层的行号前缀比对仍可能
+命中（空白行 + QANCHOR + QSECOND 的文档切片与卡片原文共同长度内相等），所以**第一层断言
 不足以发现少一拍**；真正的红灯在漂移后的第二层：在 QANCHOR 行首插入 `x` 之后，卡片原文的
 行号前缀与全文搜索都失配（文档里只剩 `\nxQANCHOR…`），点击落进第三层 toast，
 `ax: { not: "该摘录已失锚" }` 与 `editor: { has: "xwQSECOND…" }` 必红。这条新签名由
-`tests/unit/quote-gesture.test.ts` 的「84 新语义签名」用例钉住（未漂移层一命中 / 漂移后返回
-null / 正确配方同一漂移走层二命中），真机复跑时按它判。
+`tests/unit/quote-gesture.test.ts` 的「84 新语义签名」用例钉住——用例用真实选区端点调用
+`quoteLinesOf` 先断言 2-4 / 3-4，再把真实产物交给 `resolveQuoteAnchor`（未漂移层一命中 /
+漂移后返回 null / 正确配方同一漂移走层二命中）；真机复跑时按它判。
 
 **反向失配也会红**（判据有区分度）：若行几何回到「空白行零高」，两拍 ⌃N 会落到第 4 行
 （QSECOND），`⌃⇧N` 摘出的是 QSECOND 那一行 ⇒ 第二层的 `xwQSECOND…` 与「摘录原文已消失」

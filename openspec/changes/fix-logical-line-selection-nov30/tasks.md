@@ -21,15 +21,16 @@
       一致；84 旧「空串」失败签名标成旧视觉行语义、按新语义重写为「卡片 lines 从空白行起，
       漂移后第二层失配 → 第三层 toast」；890 增加 `layoutProbe` dev-server 只读几何探针作当次
       WKWebView 的真实折行前提（源文件正则降级为 fixture 形态检查）；84 的新签名由
-      `tests/unit/quote-gesture.test.ts` 的专项用例钉住。
+      `tests/unit/quote-gesture.test.ts` 的专项用例钉住——用例用真实选区端点调
+      `quoteLinesOf` 先断言 2-4 / 3-4，再把真实产物交给 `resolveQuoteAnchor`。
 
 ## 2. 验证
 
 - [x] 2.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [x] 2.2 聚焦层已跑：`pnpm test` 2214/2214 PASS、`tsc`（根 / 单测 / tests/visual）PASS、
-      新场景与相关视觉套件 chromium 60/60 PASS、webkit-realua 16 PASS（1 skip）。全量
-      `scripts/gate.sh quick` 按 brief 不在本 mission 执行，留主线集成后统一跑（`GATE RESULT`
-      原文行届时补）。
+- [x] 2.2 聚焦层已跑：`pnpm test` 2215/2215 PASS、聚焦单测 88/88 PASS、`tsc`（根 / 单测 /
+      tests/visual）PASS、新场景与相关视觉套件 chromium 62/62 PASS、webkit-realua 18 PASS
+      （1 skip，CDP 用例按设计只在 Chromium 跑）。全量 `scripts/gate.sh quick` 按 brief 不在本
+      mission 执行，留主线集成后统一跑（`GATE RESULT` 原文行届时补）。
 - [x] 2.3 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入（把行边界改回视觉行、
       把 band 期望扩到整行、把 TAB 行集改多 / 改少、把 composer 改成逻辑行），实测判红；恢复输入后
       判绿。两次读数记进 `.local/reviews/fix-logical-line-selection-nov30/`；无断言变化写「无新增断言」。
