@@ -48,7 +48,7 @@
 ## What Changes
 
 对应 `specs/keymap-commands/spec.md` 的 1 条 MODIFIED（整条复制现行 requirement 后改两段正文、
-把「撤销一次还原整次编辑」场景的 WHEN 写宽以覆盖整族形态，并补 9 个场景）。行模型、命令 id、
+把「撤销一次还原整次编辑」场景的 WHEN 写宽以覆盖整族形态，并补 10 个场景）。行模型、命令 id、
 默认键位、单次 dispatch、写回区间与禁区都不变。
 
 1. **父项联动（TAB / SHIFT+TAB 同一规则）**：项首行的父项（最近的祖先列表项）的 marker 行也在
@@ -57,9 +57,10 @@
    marker 列 − 目标列」删除；步长 ≤ 0 时仍不写。这给现行「没有上一同级项则 MUST NOT 写」开一个
    有界例外：首子项可写，前提是父项确实在行集内。
 2. **凸排跟随父项的实际位移**：父项在行集内但本次没有可动位移（如顶层父项凸排、或父项自身也是
-   父项未选中的家族首项）时，子项目标列等于它当前所在的列 ⇒ 子项不动。现状是父项不动、子项单独
-   凸排到更外层；本 change 起改成整族跟随。这是为了让「先缩进再凸排」逐字节互逆，也是「不整族
-   首项一律给步长」的直接推论。
+   父项未选中的家族首项）时，子项目标列等于它当前所在的列 ⇒ 子项及其后代整条不动，**子项本来
+   就行内多缩进时也不单独收敛到父项内容列**。现状是父项不动、子项单独凸排到更外层；本 change
+   起改成整族跟随。这是为了让「先缩进再凸排」逐字节互逆，也是「不整族首项一律给步长」的直接
+   推论。
 3. **保留现行边界**：父项 marker 行不在行集内时，首子项 TAB 仍 no-op（不可见 dirty diff 裁决
    不变）；扁平兄弟（父项是列表容器、不是 `ListItem`）仍按上一同级项逐行判定，`- a\n- b\n- c`
    多行 TAB 的既有期望不变；续行仍按所属项内容列宽；标记 / 任务标记 / 有序编号不改写；代码块、
@@ -98,8 +99,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：`src/list-indent.ts` 按文档序记录项首行实际位移（TAB 正 / SHIFT+TAB 负 / 无写 0），`lineDelta` 项首行先读父项位移算目标列；`tests/unit/list-indent.test.ts` 新增 11 条父子联动用例（逐字节 + 结构深度向量）；`tests/visual/scenes/m239-list-tab-indent.spec.ts` 新增 2 条真键用例；场景 888 新增 3 份 fixture 与整族缩进 / 凸排步骤；D299 / D300 文案与 `src/keys.ts` 来由注释同步 | 分支 `fix-parent-child-list-indent-nov30`（tip 待 tower 合并） |
+| implemented | 是：`src/list-indent.ts` 按文档序记录项首行实际位移（TAB 正 / SHIFT+TAB 负 / 无写 0），`lineDelta` 项首行先读父项位移算目标列；`tests/unit/list-indent.test.ts` 新增 12 条父子联动用例（逐字节 + 结构深度向量；含 K3 P2-1 的零位移 + 过缩进回归）；`tests/visual/scenes/m239-list-tab-indent.spec.ts` 新增 3 条真键用例；场景 888 新增 3 份 fixture 与整族缩进 / 凸排步骤；D299 / D300 文案与 `src/keys.ts` 来由注释同步；K3 P2-1 修复——父项实际位移为 0 时 `parentShift === 0` 直接返回 0，过缩进子项及后代整条不动 | 分支 `fix-parent-child-list-indent-nov30`（tip 待 tower 合并） |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：`pnpm test` 全绿；`bash scripts/gate.sh quick` 见门禁读数；`openspec validate --all --strict` 39 passed / 0 failed；视觉 m239 17 passed（`LUMIR_VISUAL_PORT=4282`）；全量视觉套件 2016 passed / 13 skipped / 0 failed（24.8m，退出码 0，含 webkit-realua 子集） | `.local/probes/fix-parent-child-list-indent-nov30/`（`current-behavior.txt` / `after-behavior.txt` / `reverse-must-red.txt` / `visual-green.log` / `visual-red-old-impl.log`） |
+| machine PASS | 是：`pnpm test` 2219 pass / 0 fail；聚焦 `list-indent` 33 pass；反向必红（修复前实现 + master 旧实现）26 绿 / 24 红；`openspec validate --all --strict` 39 passed / 0 failed；视觉 m239 18 passed（`LUMIR_VISUAL_PORT=4282`，P2 修复后；修复前 1 failed）；全量视觉套件 2016 passed / 13 skipped / 0 failed（24.8m，退出码 0，含 webkit-realua 子集）为**修复前 6676882d 读数**，P2 修复后按指示不重跑全量 | `.local/probes/fix-parent-child-list-indent-nov30/`（`current-behavior.txt` / `after-behavior.txt` / `reverse-must-red.txt` / `visual-green.log` / `visual-red-old-impl.log`） |
 | native PASS | 否：本批未起真机；场景 888 的 fixture / steps 已更新并通过 `node scripts/acceptance/run.mjs --check`，真机执行留主线集成批 | 待 `node scripts/acceptance/run.mjs 888`（证据将落 `.local/acceptance/<日期>/888-list-line-indent/`） |
 | archived | 否：待归档 | 待归档后 `--archived` 审计 |

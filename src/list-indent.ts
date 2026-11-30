@@ -39,9 +39,10 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 // - **父项联动**（change fix-parent-child-list-indent-nov30）：项首行的父项 marker 行也在行集内
 //   时，目标列 = 父项 marker 列 + 父项本次**实际位移** + 父项内容列宽（= 父项移动后的内容列）。
 //   位移按文档序记录：TAB 取插入的空格数、SHIFT+TAB 取实际删除的空格数（负）、该行没写记 0。
-//   父项位移 0（顶层项凸排 / 父项自身也是父项未选中的家族首项）时子项的目标列就是它当前所在
-//   的列 ⇒ 子项不动，MUST NOT 单独凸排。这是「没有上一同级项 MUST NOT 写」的**有界例外**（仅
-//   父项 marker 行在行集内时成立），不是「全选区统一步长」——不许拿 head 的步长去套别的行。
+//   父项位移 **0**（顶层项凸排 / 父项自身也是父项未选中的家族首项）时目标列 = 子项当前所在的
+//   列 ⇒ 子项及后代**整条不动**，不论子项本来就多缩进了几格（MUST NOT 把它单独往父项内容列收敛）。
+//   这是「没有上一同级项 MUST NOT 写」的**有界例外**（仅父项 marker 行在行集内时成立），不是
+//   「全选区统一步长」——不许拿 head 的步长去套别的行。
 // - **删除**：`min(结构步长, 本行可删空白)`；不越过 `>` 之后的分隔空白（`> - a` 已是该层顶
 //   层），不碰 marker / 正文。行首 tab 读得动（一个 tab 记一个删除单位），写入侧只产空格。
 // - **首项 TAB 无操作**：**父项 marker 行不在行集内**时，没有上一同级项的首项 / 首子项没有可
@@ -177,6 +178,9 @@ function lineDelta(
     const parent = ancestorListItem(item);
     const parentShift = parent ? shifts.get(parent.from) : undefined;
     if (parent && parentShift !== undefined) {
+      // 父项本次没有实际位移 ⇒ 子项目标列 = 当前列，一律不写（含本就行内多缩进的子项——
+      // MUST NOT 把它单独往父项内容列收敛）。返回 0 让 0 进位移表，后代同样整条不动。
+      if (parentShift === 0) return 0;
       const marker = itemMarkerColumn(state, parent);
       const content = itemContentColumn(state, parent);
       if (marker === null || content === null) return null;

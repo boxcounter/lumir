@@ -402,6 +402,30 @@ test("父项没有可动位移时子项不单独凸排 / 缩进", () => {
   );
 });
 
+test("父项零位移时过缩进子项及后代整条不动（含引用 / 反向 / 互逆）", () => {
+  // 合同：父项本次实际位移为 0 时，子项目标列 = 它当前所在的列——不是父项内容列。
+  // 子项比父内容列多缩进时同样不动（MUST NOT 被单独收敛/凸排），这正是 K3 P2-1 的反例。
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "outdent", null, "过缩进子项凸排");
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "indent", null, "过缩进子项缩进");
+  // 反向选区：同一行集、同一结果（anchor 方向不影响）
+  moved(selection("- a\n    - b\n", 2, 7, 1, 0), "outdent", null, "反向选区");
+  // 多层：0 位移逐层传递，后代同样整条不动
+  moved(selection("- a\n    - b\n        - c\n", 1, 0, 3, 11), "outdent", null, "三层过缩进");
+  // 引用前缀内同理：`> - a` 可删空白为 0，过缩进子项不单独收敛到 `> ` 之后的内容列
+  moved(selection("> - a\n>     - b\n", 1, 0, 2, 9), "outdent", null, "引用内过缩进子项");
+  // 互逆：两个方向都 no-op，文档逐字节不变（先 TAB 再 SHIFT+TAB 不制造位移）
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "indent", null, "互逆第一步（TAB）");
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "outdent", null, "互逆第二步（SHIFT+TAB）");
+  // 对照：父项确有可凸层时，过缩进子项照常跟随父项的实际位移（证明上组不是恒真）
+  movedShape(
+    selection("- z\n  - a\n      - b\n", 2, 0, 3, 9),
+    "outdent",
+    "- z\n- a\n  - b\n",
+    [0, 0, 1],
+    "父项可凸的过缩进子项",
+  );
+});
+
 test("单次 dispatch：整族父项 + 子项编辑一次 undo 还原全部被触及行", () => {
   const doc = "- a\n- b\n  - b1\n  - b2\n";
   const base = completeTree(EditorState.create({ doc, extensions: [...MD, history()] }));

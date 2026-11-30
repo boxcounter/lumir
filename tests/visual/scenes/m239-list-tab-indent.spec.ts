@@ -44,6 +44,8 @@ const FAMILY_INDENTED = "- alpha\n  - bravo\n    - child\n    - sibling\n";
 // 混合 marker 宽度：`10. ` 的内容列宽 4（父项右移 3 格后内容列 7）。
 const WIDE_FAMILY = "9. alpha\n10. bravo\n    - child\n";
 const WIDE_FAMILY_INDENTED = "9. alpha\n   10. bravo\n       - child\n";
+// 父项 0 位移 + 过缩进子项（K3 P2-1）：bravo 比 alpha 的内容列多缩进 2 格，两个方向都必须 no-op。
+const OVER_INDENTED = "- alpha\n    - bravo\n";
 
 /** 打开 fixture 里的某个文件（装载 vault → 点树行）。 */
 async function openFile(page: Page, files: Record<string, string>, name: string): Promise<void> {
@@ -273,6 +275,23 @@ test("多行选区 TAB：`10.` 宽父项 + 子项同选后整族 Shift+Tab 逐�
   await page.keyboard.press("Shift+Tab");
   // 凸排时子项跟随父项的实际位移 −3：3 格父项 + 4 格子项逐字节回到原样。
   await expect.poll(() => readDocument(page)).toBe(WIDE_FAMILY);
+  expect(await activeElementClass(page)).toContain("cm-content");
+});
+
+test("父项零位移 + 过缩进子项：Tab / Shift+Tab 都不得改动文档（子项不单独收敛）", async ({ page }) => {
+  await openFile(page, { "doc.md": OVER_INDENTED }, "doc.md");
+  await setSelection(page, lineStart(OVER_INDENTED, 1), lineEnd(OVER_INDENTED, 2));
+  await expect.poll(() => activeElementClass(page)).toContain("cm-content");
+
+  // K3 P2-1：父项 alpha 已在顶层、实际位移 0；子项 bravo 在 4 格（比内容列 2 多缩 2 格）。
+  // 旧行为会把它单独收敛到 2 格（`  - bravo`）——同一按键悄悄改掉父子相对缩进。
+  await page.keyboard.press("Shift+Tab");
+  await page.waitForTimeout(50);
+  expect(await readDocument(page), "父项 0 位移时过缩进子项 MUST NOT 单独凸排").toBe(OVER_INDENTED);
+
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(50);
+  expect(await readDocument(page), "TAB 方向同样不得改动文档").toBe(OVER_INDENTED);
   expect(await activeElementClass(page)).toContain("cm-content");
 });
 
