@@ -16,7 +16,8 @@
       按真实输出记录，视觉像素差异先作为需求 / 视觉迭代单列，不擅自更新基线。
 - [x] 2.3 新增 / 修改的断言做反向必红实测：临时恢复列表项 2px 上距，逐组运行受影响测试并取得 FAIL；
       恢复实现后逐组复绿。两次读数落入 `.local/reviews/remove-list-item-top-padding-nov30/`。
-- [ ] 2.4 真机场景 272 PASS，并保留合成 vault 的输入 / 删除与截图证据；机器与真机结果分列。
+- [x] 2.4 真机场景 272 PASS（2026-11-30 批准窗口；状态与截图见
+      `.local/acceptance/2026-11-30/272-block-boundary-geometry-nov21/`）；机器与真机结果分列。
 - [ ] 2.5 独立 reviewer 对当前 tip 给出 clean / merge；视觉候选截图与差异清单交 Alex 过目后再更新基线。
 - [ ] 2.6 节点 2 记录按 proposal 五态表填写 implemented / released / machine PASS / native PASS / archived；
       失败项按产品缺陷、测试 oracle 缺陷、环境 INVALID、需求或视觉迭代分类，不混算。
