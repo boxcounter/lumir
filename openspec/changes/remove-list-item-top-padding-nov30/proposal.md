@@ -53,8 +53,12 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现中 | 待提交 |
+| implemented | 是：master 合并 `5e3d6391` | 原实现 `ed6ee9d7`，评审收口 `02cc6d84`，基线 `30f77ad6` / `300b8e8f` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待验证 | 待门禁与测试读数 |
-| native PASS | 否：待验证 | 待真机场景 272 |
-| archived | 否：待归档 | 待归档后审计 |
+| machine PASS | 是：quick 13/13、visual 15/15，均退出码 0；2035 视觉通过 / 13 跳过 | `.local/reviews/remove-list-item-top-padding-nov30/` 的 `gate-quick-final.log`、`gate-visual-final.log`；反向红绿同目录 |
+| native PASS | 是：真机 272 PASS | `.local/acceptance/2026-11-30/272-block-boundary-geometry-nov21/status.txt` 与六段截图 |
+| archived | 否：待归档 | 待包装器归档与 `--archived` 审计 |
+
+五要件：节点 1 与 6 张基线均已获 Alex 批准；K3 对 `300b8e8f` clean / merge、P1/P2/P3=0；
+tasks 全部完成；上述机器与真机证据有效；归档前 `openspec-archive-check` 与 `validate --all --strict`
+须在本记录提交后再取 PASS。CI 观察按批次收尾单独跟进本合并提交，未终态不归档。
