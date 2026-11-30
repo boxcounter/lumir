@@ -29,7 +29,9 @@
 //            橡皮筋不一定触发。
 //   mode 9 = **连续滚动手势**（需 dy [holdMs] [steps]，单位 = 像素）：began → changed ×N →
 //            保持 holdMs → ended，带 `scrollWheelEventIsContinuous` 与
-//            `scrollWheelEventScrollPhase`。给「越界回弹」这类只在手势相期间出现的视觉位移用；
+//            `scrollWheelEventScrollPhase`。began / holding / ended 另以
+//            `phase=<名> ts_ms=<epoch ms>` 无缓冲写 stdout，外部探针据此只在 holding 相位截图。
+//            给「越界回弹」这类只在手势相期间出现的视觉位移用；
 //            hold 窗口内可从外部截图（结束后回弹）。正数 = 上滚，与 mode 8 同向。
 //            scrollWheel（units = .line；wheel1 = 纵向、wheel2 = 横向）。**套件动作 `scroll`
 //            的 wheel 兜底用这条**（M644）：KimiCU 的 scroll 在本 app 上从未产出过位移
@@ -234,7 +236,12 @@ case 9:
         event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
         event?.post(tap: .cghidEventTap)
     }
+    func emitPhase(_ phase: String) {
+        let line = "phase=\(phase) ts_ms=\(Int64(Date().timeIntervalSince1970 * 1000))\n"
+        FileHandle.standardOutput.write(line.data(using: .utf8)!)
+    }
     postPhase(0, 1) // began
+    emitPhase("began")
     var sentY: Int32 = 0
     for i in 1...steps {
         let targetY = Int32((Double(totalY) * Double(i) / Double(steps)).rounded())
@@ -243,8 +250,10 @@ case 9:
         if stepY != 0 { postPhase(stepY, 2) }
         usleep(16_000)
     }
+    emitPhase("holding")
     usleep(useconds_t(Double(holdMs) * 1000))
     postPhase(0, 4) // ended
+    emitPhase("ended")
 default:
     FileHandle.standardError.write("unknown mode \(mode)\n".data(using: .utf8)!)
     exit(2)

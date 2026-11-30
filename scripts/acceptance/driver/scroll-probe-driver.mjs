@@ -17,6 +17,53 @@ if (!globalThis.__lumirScrollProbeDriver) {
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  const wheelEvents = [];
+  globalThis.__lumirScrollWheelEvents = wheelEvents;
+  const STRUCTURAL_CLASSES = new Set([
+    "app-shell", "titlebar", "tabstrip", "modeline",
+    "pane", "pane-editor", "pane-filetree", "editor-pane", "editor-pane-row",
+    "tree-pane", "filetree", "ft-name", "ft-row", "ft-md", "ft-item", "ft-children", "ft-root-list",
+    "cm-editor", "cm-scroller", "cm-content", "cm-line", "cm-lineWrapping",
+    "cm-lp-codeblock-nowrap", "cm-lp-doc-title-top", "cm-lp-block-scroll", "cm-lp-table-scroll",
+    "cm-lp-table-slot", "cm-lp-table", "cm-lp-table-row", "cm-lp-table-cell",
+    "lumir-harness", "lumir-hp-body", "lumir-hp-transcript", "lumir-hp-transcript-viewport",
+    "lumir-hp-composer", "lumir-hp-composer-box", "lumir-hp-composer-area", "is-empty",
+    "lumir-qo", "lumir-qo-list", "lumir-qo-item",
+  ]);
+  const describeElement = (element) => {
+    if (!(element instanceof Element)) return null;
+    const style = getComputedStyle(element);
+    const structuralClasses = Array.from(element.classList).filter((name) => STRUCTURAL_CLASSES.has(name));
+    return {
+      tag: element.tagName.toLowerCase(),
+      className: structuralClasses.length > 0 ? structuralClasses.join(" ") : null,
+      role: element.getAttribute("role"),
+      scrollTop: element.scrollTop,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      overflowX: style.overflowX,
+      overflowY: style.overflowY,
+      overscrollX: style.overscrollBehaviorX,
+      overscrollY: style.overscrollBehaviorY,
+      position: style.position,
+    };
+  };
+  window.addEventListener("wheel", (event) => {
+    wheelEvents.push({
+      ts: Date.now(),
+      deltaX: event.deltaX,
+      deltaY: event.deltaY,
+      deltaMode: event.deltaMode,
+      cancelable: event.cancelable,
+      defaultPrevented: event.defaultPrevented,
+      phase: event.webkitScrollPhase ?? null,
+      momentumPhase: event.webkitMomentumPhase ?? null,
+      target: describeElement(event.target),
+      path: event.composedPath().map(describeElement).filter(Boolean),
+    });
+    if (wheelEvents.length > 40) wheelEvents.shift();
+  }, { capture: true, passive: true });
+
   const postReady = async () => {
     for (;;) {
       try {

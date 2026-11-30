@@ -17,13 +17,107 @@ node scripts/acceptance/run.mjs --pause-installed …  # 先按请求暂停安�
 
 ### 壳层滚动边界探针（change fix-editor-overscroll-shell-nov30）
 
-只读测量工具，用于「内容 pane 越界滚动是否抬高 modeline」的根因判定。只在验收实例注入
-（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_SCROLL_PROBE=1`），端点 `/__lumir-scroll-probe`；
-采集 root / `body` / `#app` / `.app-shell` / `.modeline` / pane 链 / `.cm-scroller` 的
-`scrollTop` / `scrollHeight` / `clientHeight` / rect 与 `overflow` / `overscroll-behavior` 计算值。
-用法与退出码以 `node scripts/acceptance/probe-scroll-boundary.mjs --help` 为准；归因只给提示
-（root-overflow / shell-displacement / viewport-rubber-band / drift-unclassified / no-displacement），
-WKWebView 回弹是否成立仍以真机实测读数为准，Chromium 结果不能替代。
+用于「内容 pane 越界滚动是否抬高 modeline」的根因定位与回归。判据分两层，互不替代。
+
+#### 页面滚动链读数（dev-only，只读）
+
+只在验收实例注入（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_SCROLL_PROBE=1`），端点
+`/__lumir-scroll-probe`；采集 root / `body` / `#app` / `.app-shell` / `.modeline` / pane 链 /
+`.cm-scroller` 的 `scrollTop` / `scrollHeight` / `clientHeight` / rect 与 `overflow` /
+`overscroll-behavior` 计算值。`driver/scroll-probe-driver.mjs` 另记录最近 40 条**白名单结构** wheel
+事件：target 与 `composedPath()` 上每一级只保留 tag / role / 白名单结构 class token / 滚动量 /
+overflow / overscroll / position；**不含 DOM id、文本、原始 SVG id 或任意 class**。`className` 只
+保留结构 class（如 `cm-scroller` / `lumir-qo-list` / `lumir-hp-transcript`），不是通用 class 快照。
+`lib/scroll-probe.mjs` 的快照带 `wheelEvents`。它用来回答「事件到了
+哪一层、哪一层的可滚动范围是 0」，不能替代像素判据。用法与退出码以
+`node scripts/acceptance/probe-scroll-boundary.mjs --help` 为准；归因只给提示（root-overflow /
+shell-displacement / viewport-rubber-band / drift-unclassified / no-displacement），
+WKWebView 回弹是否成立仍以手势保持期像素为准，Chromium / DOM 结果不能替代。
+
+#### 合成层回弹像素判据（真实 WKWebView）
+
+```bash
+node scripts/acceptance/probe-shell-rubber-band.mjs \
+  --window-id <CGWindowID> --x <screen-x> --y <screen-y> \
+  --base-url http://127.0.0.1:1420 \
+  --expect-target cm-scroller --expect-boundary zero
+```
+
+- **必填参数**：`--window-id` / `--x` / `--y` 定位窗口与手势落点；`--base-url` 是验收 dev server；
+  `--expect-target <class>` 是单个白名单结构 class token；`--expect-boundary <zero|top|bottom|within>`
+  指定期望的滚动边界。缺任一项直接退出 2；`--expect-target` 只在白名单结构 class 里匹配，
+  不接受 DOM id 或任意 class。
+- **场景前置断言**：取**最后一个本次手势时间窗内的 wheel 事件**（`ts >= gestureStartedAt`），在它的
+  `composedPath()` 上找含 `--expect-target` 的结构元素，再按 `--expect-boundary` 判：
+  `zero` = `scrollHeight - clientHeight === 0`；`top` = 范围 > 0 且 `scrollTop <= 0`；
+  `bottom` = 范围 > 0 且 `scrollTop >= range - 1`；`within` = 范围 > 0 且 `0 < scrollTop < range`。
+  目标不在路径上或边界不符 ⇒ 退出 2，不得当 PASS。前置成立后写 `run.json`，记录
+  `gestureStartedAt` / `holdingTs` / `holdCaptureStartedAt` / `holdCaptureCompletedAt` / `endedTs` /
+  `expectTarget` / `expectBoundary` / `observedScrollTop` / `observedRange` / `wheelEventCount` /
+  `devicePixelRatio`，供复核前置是否真成立。
+- **手势必须是 mode 9，且按相位驱动**：`lib/cgevent-click.swift` 的连续手势（began → changed ×N →
+  holding → ended，单位像素；正数 = 上滚，负数 = 下滚），另以无缓冲
+  `phase=began|holding|ended ts_ms=<epoch ms>` 写 stdout。Node 侧等到 `holding` 后才截 `hold.png`，
+  并校验截图开始不早于 `holding`、完成不晚于 `ended`；不满足即退出 2。离散滚轮 mode 8 没有手势
+  相位，**不触发**该回弹；用 mode 8 跑不出位移不等于已修。
+- **三态截图与清理**：探针在 `rest` / `hold` / `after` 各截一次窗口（`screencapture -l<window-id>`），
+  证据默认落 `.local/probes/shell-rubber-band/`（`--out-dir` 可改）。每次起跑先删除同 label 的旧
+  `analysis.json` / `run.json`；成功路径的截图与日志按同名覆盖，失败运行不得遗留陈旧判据绿灯。
+  `--dy` 默认 -900（向下越界），`--steps` 可调；`--hold-ms` 默认 4000、**最小 3000**。
+- **判据**：`lib/modeline-pixel-drift.swift` 比较 `rest` 与 `hold`。静止图**只搜索窗底 320 设备像素**，
+  在该范围内用相距约 50 设备像素（25 CSS px、2x 截图）的 modeline 上下边界**共同标定**；这样既避开
+  light 主题下窗口外框的强横线，也避免把 Quick Open 等浮层的列表行当成 modeline。保持图不重新选
+  「最强横线」，而是对静止图的上边界做**模板匹配**，命中处还须有可辨边缘强度。命令行探针只接受
+  页面采样 `devicePixelRatio === 2`，其他缩放退出 2；模板次优匹配差距尚未纳入判据，不外推到未验证缩放。
+  `deltaPx` 绝对值 > 2 设备像素退出 1。
+- **退出码**：`0` = 场景前置成立且 modeline 稳定；`1` = 检到位移；`2` = 通道 / 场景前置 / 图片 /
+  参数无效。**退出码 2 不是 PASS**：常见原因是 `--window-id` 给错、截图尺寸不一致、modeline 边界
+  不可读、手势时前台不是 Lumir、`hold.png` 未完整落在 holding 相位内，或最后一个本次 wheel 事件
+  不含 `--expect-target` / 边界不符；必须修前置后重跑，不得把「没算出来」或「目标/边界没对上」
+  写成「没位移」。
+- **`--window-id` 是 CGWindowID，不是 AX window id**：`screencapture -l` 只认
+  `CGWindowListCopyWindowInfo` 返回的窗口编号；套件 `geom` / `focusWindow` 用的 AX 窗口标识与它
+  不是同一个值。给错时截图可能失败（退出码 2），也可能截到另一扇窗后照常比较——后者的绿不可信。
+  采判据前先看 `rest.png` 确实是目标窗口（标题栏 / 尺寸 / 内容对得上），不是就重新取 id。
+- **`--base-url`（必填）**：同一次 hold 内跑 `probe-scroll-boundary.mjs --label <label>-hold`，把
+  wheel 路径与 DOM 快照写进同一证据目录，用于解释「内层 `contain` 在路径上但范围为 0」。命令行探针
+  只认时间不早于本次手势启动的新 wheel 事件；旧环形缓冲里的历史事件不能充当正观测，没有目标/边界
+  成立的新事件时不得产出机器 PASS。仍可用独立 Swift 分析器比较截图作诊断，但诊断不是机器 PASS。
+
+#### 合同自验（2026-11-30，light 零范围）
+
+证据在 `.local/probes/overscroll-root/`：
+
+- **绿**：`review-zero-short-down`——1200×800 双 doc 左 pane foo 短文，`--expect-target cm-scroller
+  --expect-boundary zero`；`run.json` observedRange=0 / scrollTop=0、40 条本次 wheel，holding 后
+  6ms 开始截图、98ms 完成、ended 约 4000ms 后；`deltaPx=0` / exit0。
+- **红**：`review-zero-unfixed`——同路径根 `auto`，`deltaPx=-126` / exit1。
+- **负向守卫**：`review-zero-wrong-boundary`——在 light 零范围场景上要求 `bottom`，触发前置守卫，
+  exit2，目录无 `analysis.json` / `run.json`；该用例不是场景证据，只证明期望不符时不会产出判据产物。
+- 同一 label 的首次错误落点在长文范围 2277 被 zero 断言判 2，后被正确左 pane 证据覆盖；该错误落点
+  不单列证据。
+- **隐私**：本次 440 个 event path 元素无 id、无生成 class；`className` 仅白名单结构 token。
+
+#### 判据边界（写清楚，别当成 PASS）
+
+- **DOM / AX 对合成层位移是盲的**：回弹保持期 `getBoundingClientRect()`、AX bbox 与 `window.scrollY`
+  可以逐值不变；891 场景在未修版本上也 PASS，页面滚动链探针也可能给出 `no-displacement`（它同样是
+  DOM 读数）。不得用 `geom` / `unchangedSince` / DOM 读数 / `no-displacement` 归因宣称回弹已修；
+  它们只守 AX 可见几何与内层滚动回归。
+- **三主题反向红态：light 已复核，eink / dark 待重跑**：light 零范围由 `review-zero-short-down`
+  （exit0 / delta0）、`review-zero-unfixed`（exit1 / -126）与 `review-zero-wrong-boundary`（exit2，
+  无分析产物）复核（见上节）；eink / dark 零范围与窗口档仍待按 `--expect-target` +
+  `--expect-boundary zero` 重跑。`final-guard-short-down` 仍作废（实际落在长文范围 2277）。**红态不是
+  「凡能滚必红」**：有可滚动列表的路径（如 Quick Open，范围 1776）在根 `auto` 下也 `deltaPx=0`——
+  该路径未出现同类回弹，不得伪报红态，也不得拿它当修复有效的证据。
+- **窗口尺寸不同不能当 PASS**：`rest` 与 `hold` 截图尺寸不一致时判据退出 2；两张图必须同窗口、
+  同尺寸、同缩放。keep-app 期间窗口被 resize 后要重新取 `rest`。
+- **零范围路径**：短文档下 `.cm-scroller` / `.pane` 的 `contain` 仍在 wheel 路径上，但可滚动范围为 0，
+  事件仍到根；根 `html` / `body` 的 `overscroll-behavior: none` 是最后防线。只验内层 `contain`
+  在场不能证明该路径被阻断。
+- 证据目录（git 外）：`.local/probes/overscroll-root/`（根层 A/B、三主题、窗口宽度、harness 各组），
+  `.local/probes/editor-overscroll-shell-nov30/`（旧内层实验与 reverse-red），
+  `.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-{unfixed,fixed}/`（891 AX 几何）。
 
 ### 批次（tier）：core / full / bundle / evidence
 
