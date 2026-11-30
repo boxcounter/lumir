@@ -126,7 +126,7 @@ CM `moveVertically`（逐视觉行，`src/editor.ts:325`、`src/editor.ts:1094`�
 
 - `docs-check`：fa56 push `46355848256` **success**；oracle 修正 push `46357486750` **success**。
 - `perf`：fa56 push `46355848277` **failure**——`keypress-to-paint` median 73.40ms vs 基线 median-of-medians 45.85ms，回退 60.1% 超 60.0% 容忍线拒合；当前 master 手动重跑 `46357553262` **success**。两条分列，不以重跑覆盖 push run 的 failure。
-- `visual`：fa56 push `46355848231` **in_progress，未终态**——归档前不得视为绿，须待终态后补记录。
+- `visual`：fa56 push `46355848231` **success**（结构 / 计算属性断言通过，34m44s），终态日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/ci-visual-final.log`。
 
 ### 归档后记录（待归档）
 
