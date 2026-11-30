@@ -110,8 +110,8 @@ CM `moveVertically`（逐视觉行，`src/editor.ts:325`、`src/editor.ts:1094`�
 |---|---|---|
 | implemented | 是：2026-11-30，分支 `fix-logical-line-selection-nov30` | `src/logical-line.ts`（逻辑行步长纯函数）、`src/editor.ts` 的 `extendVertically`（逻辑行 target + 表格委托 + 块级钳制 `includeLanding`）、`src/copy-data.ts` D288/D289、`tests/unit/logical-line.test.ts`、`tests/visual/scenes/logical-line-selection-nov30.spec.ts` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 部分：聚焦层 PASS；全量 gate 留主线集成后统一跑 | openspec validate 39/39；`pnpm test` 2214/2214；tsc（根 / 单测 / tests/visual）PASS；chromium 聚焦套件 60/60；webkit-realua 16 PASS / 1 skip；反向必红 3 failed → 恢复后 6 passed，日志 `.local/reviews/fix-logical-line-selection-nov30/`（`reverse-red.log` / `reverse-green.log` / `unit-focused.log`） |
-| native PASS | 否：待实现后验证 | 待真机场景 `890-logical-line-selection-tab` 与回扫 `222` / `84` / `66`；证据落 `.local/acceptance/.../status.txt` |
+| machine PASS | 部分：聚焦层 PASS；全量 gate 留主线集成后统一跑 | openspec validate 39/39；`pnpm test` 2214/2214；tsc（根 / 单测 / tests/visual）PASS；聚焦单测 84/84；新视觉场景 chromium 8/8、webkit-realua 8/8；验收套件静态契约与自测 `check-suite.sh` PASS（337 tests）；反向必红三组：旧 `moveVertically` 5 failed / 3 passed、强制扩选方向 assoc 1 failed、恢复后 8/8，日志 `.local/reviews/fix-logical-line-selection-nov30/`（`reverse-red-oldpath.log` / `reverse-red-assoc.log` / `reverse-green.log` / `reverse-green-webkit.log` / `unit-focused.log` / `acceptance-check-suite.log`） |
+| native PASS | 否：待实现后验证 | 待真机场景 `890-logical-line-selection-tab`（含 `layoutProbe` 当次 WKWebView 折行前提）与回扫 `222` / `84` / `66`；证据落 `.local/acceptance/.../status.txt` |
 | archived | 否：待归档 | 待归档后审计 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。归档前五要件事实与指针、

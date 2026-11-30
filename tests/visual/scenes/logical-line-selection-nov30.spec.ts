@@ -15,6 +15,9 @@ import { readDocument } from "./parity-checks";
 
 const LONG = "LONGLOGICAL ".repeat(28).trim();
 const WRAP_DOC = `para-before\n${LONG}\nafter-line`;
+const LAST_LONG = "LASTWRAP ".repeat(34).trim();
+const LAST_WRAP_DOC = `lead-line\n${LAST_LONG}`;
+const CONT_DOC = "- Z\n- A first line\n  continuation line with hidden indent\n- B\n- C";
 
 const LIST_ITEM = `- A ${"listwrap ".repeat(26).trim()} QALINE`;
 const LIST_DOC = `- Z\n${LIST_ITEM}\n- B\n- C`;
@@ -124,12 +127,20 @@ async function rowVertical(page: Page, pos: number, selector = EDITOR_VIEW): Pro
 
 /** band 是否逐屏行覆盖整个逻辑行：每个屏行都要有一块覆盖到右缘的底色。
  *  首屏行的底色从选区起点（anchor 的 x）起，后续屏行由 CM 画成从左缘起的整行块——
- *  两者的左缘因此分别按起点 x / 内容左缘判，右缘一律到内容右缘（选区继续到下一行 = 开放端）。 */
-async function expectFullLineBand(page: Page, rowStartList: number[]): Promise<void> {
+ *  两者的左缘因此分别按起点 x / 内容左缘判。右缘默认到内容右缘（选区继续到下一行 = 开放端）；
+ *  `endsAt` 给出「选区正好结束在某逻辑行行尾」（末行折行）时，最后一条屏行的底色只到该行
+ *  最后一个字符的右缘——末行没有下一行的开放端可借。 */
+async function expectFullLineBand(page: Page, rowStartList: number[], endsAt?: number): Promise<void> {
   const edges = await lineEdges(page);
+  const endRight = endsAt === undefined ? null : await page.evaluate((pos) => {
+    const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    const coords = view.coordsAtPos(pos, -1);
+    return coords ? coords.right : null;
+  }, endsAt);
   for (const [index, row] of rowStartList.entries()) {
     const bandRect = await rowVertical(page, row);
     const expectedLeft = index === 0 ? bandRect.left : edges.left;
+    const expectedRight = index === rowStartList.length - 1 && endRight !== null ? endRight : edges.right;
     await expect.poll(async () => {
       const bands = await selectionBands(page);
       return bands.some(
@@ -137,10 +148,30 @@ async function expectFullLineBand(page: Page, rowStartList: number[]): Promise<v
           b.top <= bandRect.top + 1 &&
           b.bottom >= bandRect.bottom - 1 &&
           b.left <= expectedLeft + 2 &&
-          b.right >= edges.right - 2,
+          b.right >= expectedRight - 2,
       );
-    }, { message: `屏行 ${row} 应有从 ${expectedLeft} 到右缘 ${edges.right} 的整行底色` }).toBe(true);
+    }, { message: `屏行 ${row} 应有从 ${expectedLeft} 到 ${expectedRight} 的整行底色` }).toBe(true);
   }
+}
+
+interface LandingInfo {
+  head: number;
+  assoc: number;
+  degenerate: boolean;
+}
+
+/** 选区 head 的落点读数：位置、state.assoc、以及 assoc 侧（退化时用 1）的坐标是否退化。 */
+async function landingInfo(page: Page): Promise<LandingInfo> {
+  return page.evaluate(() => {
+    const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    const main = view.state.selection.main;
+    const coords = view.coordsAtPos(main.head, main.assoc || 1);
+    return {
+      head: main.head,
+      assoc: main.assoc,
+      degenerate: coords === null || (coords.top === 0 && coords.left === 0 && coords.right === 0 && coords.bottom === 0),
+    };
+  });
 }
 
 async function insertedText(page: Page): Promise<string> {
@@ -319,6 +350,59 @@ test("块级 widget：紧邻正文行一步落进块内最近源码行，不跨�
   await page.keyboard.press("Control+Shift+p");
   expect((await selection(page)).head, "向上进块：落在块内（块结束 -1）").toBe(blockTo - 1);
   expect(await insertedText(page)).toBe(MATH_DOC);
+});
+
+test("末行自身软折行：一次 ⌃⇧N 到行尾，全部屏行都有 band", async ({ page }) => {
+  await openDoc(page, { "last.md": LAST_WRAP_DOC }, "last.md");
+  const lines = await docLines(page);
+  expect(lines.length, "fixture 行数固定").toBe(2);
+  const last = lines[1];
+  const rows = await rowStarts(page, last.from, last.to);
+  expect(rows.length, `末行必须软折行（当前 ${rows.length} 屏）`).toBeGreaterThan(1);
+
+  await setCaret(page, last.from);
+  await page.keyboard.press("Control+Shift+n");
+  expect(await selection(page), "末行一次纳入整行，head 到末行行尾").toEqual({
+    anchor: last.from,
+    head: last.to,
+    empty: false,
+  });
+  expect(await insertedText(page), "扩选不改文档").toBe(LAST_WRAP_DOC);
+  await expectFullLineBand(page, rows, last.to);
+  await page.keyboard.press("Control+Shift+n");
+  expect((await selection(page)).head, "末行行尾再按原地不动").toBe(last.to);
+});
+
+test("隐藏 marker / 续行缩进：落点留在行首，assoc 取可见侧且坐标非退化", async ({ page }) => {
+  await openDoc(page, { "cont.md": CONT_DOC }, "cont.md");
+  const lines = await docLines(page);
+  const a = lines[1];
+  const cont = lines[2];
+  const b = lines[3];
+  expect(cont.text.startsWith("  "), "续行行首是会被渲染吞掉的源码缩进").toBe(true);
+  expect(b.text.startsWith("- "), "B 行行首是隐藏/replace 的列表 marker").toBe(true);
+
+  // 向下：A 行首 → 续行行首（行首缩进被 replace 吞掉）。
+  await setCaret(page, a.from);
+  await page.keyboard.press("Control+Shift+n");
+  let info = await landingInfo(page);
+  expect(info.head, "落点仍是续行行首，不被推进行内").toBe(cont.from);
+  expect(info.assoc, "向下扩选停在上一屏侧（可见侧）").toBe(-1);
+  expect(info.degenerate, "assoc 侧坐标非退化").toBe(false);
+
+  // 再向下：B 行首（列表 marker 被 replace 成可见 widget）。
+  await page.keyboard.press("Control+Shift+n");
+  info = await landingInfo(page);
+  expect(info.head, "落点仍是 B 行行首").toBe(b.from);
+  expect(info.degenerate, "marker 行行首坐标非退化").toBe(false);
+
+  // 向上：B 行首 → 续行行首（反向取下一屏侧）。
+  await setCaret(page, b.from);
+  await page.keyboard.press("Control+Shift+p");
+  info = await landingInfo(page);
+  expect(info.head, "向上落点仍是续行行首").toBe(cont.from);
+  expect(info.assoc, "向上扩选停在下一屏侧（可见侧）").toBe(1);
+  expect(info.degenerate, "assoc 侧坐标非退化").toBe(false);
 });
 
 /** 打开 harness 面板并给 composer 填入一条无硬换行的长文本（等价 m831 的 draft 注入，少一层 stub）。 */

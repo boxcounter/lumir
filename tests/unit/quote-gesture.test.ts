@@ -107,6 +107,27 @@ test("resolveQuoteAnchor 第三层：行号失配且全文搜索不到 → null�
   assert.equal(resolveQuoteAnchor(doc, { lines: "2-2", text: "" }), null);
 });
 
+test("84 新语义签名：少一拍 ⌃N 的卡片 lines 从空白行起 → 漂移后层一/层二都失配（层三 toast）", () => {
+  // 真机场景 84 的 fixture：第 2 行空白、第 3 行 QANCHOR、第 4 行 QSECOND。
+  const original = "# 失锚验收\n\nQANCHOR 这一段用于行号定位。\nQSECOND 第二段，不动。";
+  const doc = docOf(original);
+  // 少一拍 ⌃N：光标停在空白行，一次 ⌃⇧N 纳入空白行 + QANCHOR 行，卡片原文带前导换行，lines 2-3。
+  const short = { lines: "2-3", text: "\nQANCHOR 这一段用于行号定位。\n" };
+  // 未漂移时层一仍命中（空白行 + QANCHOR 的文档切片与卡片原文共同长度内相等）——
+  // 这正是「第一层断言不足以发现少一拍」的原因，场景的新红灯必须落在漂移后的层二。
+  assert.deepEqual(resolveQuoteAnchor(doc, short), { from: doc.line(2).from, to: doc.line(3).to });
+  // 在 QANCHOR 行首插 x：层一前缀失配，层二的整串（含前导换行）也不再存在 → null（层三 toast）。
+  const driftAt = doc.line(3).from;
+  const drifted = docOf(original.slice(0, driftAt) + "x" + original.slice(driftAt));
+  assert.equal(resolveQuoteAnchor(drifted, short), null);
+  // 对照：正确配方（lines 3-3、原文不含前导换行）在同一漂移下走层二命中——第二层能找到 QANCHOR。
+  const correct = { lines: "3-3", text: "QANCHOR 这一段用于行号定位。\n" };
+  assert.deepEqual(resolveQuoteAnchor(drifted, correct), {
+    from: driftAt + 1,
+    to: driftAt + 1 + correct.text.length,
+  });
+});
+
 test("resolveQuoteAnchor：摘录原文可含换行，整串命中（层一截短前缀 / 层二整串）", () => {
   const doc = docOf("head\nalpha\nbeta\ntail");
   const start = doc.line(2).from;
