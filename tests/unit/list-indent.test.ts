@@ -13,20 +13,27 @@
 // 六条实现期口径（写在这里，避免下一个人按「整项 / 固定 2 空格」的直觉改回去）：
 // 1. **行集 = 选区触及的行**：空选区取 head 行；非空选区取与选区相交的行，终点恰在行首的那行不计
 //   （与 CM `changeBySelectedLine` 的选择口径一致）。
-// 2. **首行用结构目标、续行用内容列宽**：首行 TAB 的量 = 上一同级项内容列 − 本行 marker 列
-//   （`1. a` 之下要 3 空格、`10. b` 之下要 4 空格，固定 2 会嵌不进去）；续行的量 = 所属项的内容列宽。
-// 3. **首项 TAB 无操作**：没有上一同级项可嵌套，写入只会留下不可见的空白 diff（M239 的 S1b 理由
-//   在行模型下仍成立）；首项的续行照常按内容列宽处理。
+// 2. **首行用结构目标、续行用内容列宽**：父项 marker 行**不在行集内**时，首行 TAB 的量 = 上一同级项
+//   内容列 − 本行 marker 列（`1. a` 之下要 3 空格、`10. b` 之下要 4 空格，固定 2 会嵌不进去）；
+//   续行的量 = 所属项的内容列宽。
+// 3. **首项 TAB 无操作（父项 marker 行不在行集内时）**：没有上一同级项可嵌套，写入只会留下不可见
+//   的空白 diff（M239 的 S1b 理由在行模型下仍成立）；父项在行集内时首子项按父项联动可写（第 7 条）。
+//   首项的续行照常按内容列宽处理。
 // 4. **不带子树**：选中一行只改这一行；同一项未选中的续行 / 子项 MUST NOT 被「顺手」平移。
 // 5. **不改编号**（切断 M239 的 D2c）：重排会改动未选中的兄弟项；只排选中行又会制造重复 / 跳号。
 //   有序列表的显示编号由渲染层按组序算，不读源码字面数字。
 // 6. **单次 dispatch**：多行编辑是一个 changeset，一次 undo 全还原；命令不重设选区。
+// 7. **父项联动**（change fix-parent-child-list-indent-nov30）：项首行的父项（最近祖先列表项）marker
+//   行也在行集内时，目标列 = 父项移动后的内容列（marker 列 + 实际位移 + 内容列宽）；凸排跟随父项
+//   的实际位移，父项位移 0（顶层父项 / 父项自身也是未选中的家族首项）时子项不单独凸排。这是
+//   「没有上一同级项 MUST NOT 写」的有界例外，不是「全选区统一步长」——不许拿 head 的步长套别的行。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
+import { syntaxTree } from "@codemirror/language";
 import { history, undo } from "@codemirror/commands";
 import { listIndentChange } from "../../src/list-indent.ts";
 import type { ListIndentDirection } from "../../src/list-indent.ts";
@@ -54,6 +61,26 @@ function selection(doc: string, fromLine: number, fromColumn: number, toLine: nu
   }).state;
 }
 
+/** 真 EditorState + 真 markdown 解析器，多 range 选区（每项 `[fromLine, fromColumn, toLine, toColumn]`）。
+ *  当前产品入口只有单 range（`allowMultipleSelections` 未开），本 helper 只用于钉「行集 = 全部
+ *  range 的并集」这一实现口径——父项联动用例里「父项 + 非首子项」的选区形态需要它。 */
+function multiSelection(doc: string, ranges: [number, number, number, number][]): EditorState {
+  const base = completeTree(
+    EditorState.create({ doc, extensions: [...MD, EditorState.allowMultipleSelections.of(true)] }),
+  );
+  const at = (lineNo: number, column: number): number => {
+    const line = base.doc.line(lineNo);
+    return Math.min(line.from + column, line.to);
+  };
+  return base.update({
+    selection: EditorSelection.create(
+      ranges.map(([fromLine, fromColumn, toLine, toColumn]) =>
+        EditorSelection.range(at(fromLine, fromColumn), at(toLine, toColumn)),
+      ),
+    ),
+  }).state;
+}
+
 /** 一次按键后的文档全文；无操作（不 dispatch）时返回 null——与「动完正好等于原样」区分开。 */
 function shifted(state: EditorState, dir: ListIndentDirection): string | null {
   const edit = listIndentChange(state, dir);
@@ -64,6 +91,43 @@ function shifted(state: EditorState, dir: ListIndentDirection): string | null {
 /** 断言一次按键的产物（`null` 期望写在这里，省得每条用例都判 no-op）。 */
 function moved(state: EditorState, dir: ListIndentDirection, expected: string | null, label: string): void {
   assert.equal(shifted(state, dir), expected, `${label} 按 ${dir}`);
+}
+
+/** 每行列表项的结构深度向量（`ListItem` 的祖先 `ListItem` 个数；非列表行 / 空行记 -1），行序与
+ *  文档一致、末尾换行产生的空尾行不进向量。与逐字节期望配对使用：空白对了但归属错了（父子被
+ *  压平成兄弟）必须判红。oracle 走**重新解析**的 lezer 树，不复用实现里的列算法。 */
+function listDepths(doc: string): number[] {
+  const state = completeTree(EditorState.create({ doc, extensions: MD }));
+  const byLine = new Map<number, number>();
+  syntaxTree(state).iterate({
+    enter: (ref) => {
+      if (ref.name !== "ListItem") return;
+      let depth = 0;
+      for (let parent = ref.node.parent; parent; parent = parent.parent) {
+        if (parent.name === "ListItem") depth++;
+      }
+      byLine.set(state.doc.lineAt(ref.from).number, depth);
+    },
+  });
+  const lineCount = doc.endsWith("\n") ? state.doc.lines - 1 : state.doc.lines;
+  const out: number[] = [];
+  for (let n = 1; n <= lineCount; n++) out.push(byLine.get(n) ?? -1);
+  return out;
+}
+
+/** 断言一次按键的产物：逐字节全文 + 每行列表项的嵌套深度向量（父项联动的主判据——同一份空白
+ *  若把子项落成父项的同级项，逐字节期望与深度向量至少一条必红）。 */
+function movedShape(
+  state: EditorState,
+  dir: ListIndentDirection,
+  expected: string,
+  expectedDepths: number[],
+  label: string,
+): void {
+  const result = shifted(state, dir);
+  assert.equal(result, expected, `${label} 按 ${dir}`);
+  assert.ok(result !== null, `${label} 按 ${dir} 应有非空产物（不能让 no-op 混过深度比较）`);
+  assert.deepEqual(listDepths(result), expectedDepths, `${label} 按 ${dir} 后的结构深度`);
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +241,205 @@ test("多行选区 TAB：块内各行按各自结构步长缩进", () => {
   // 有序块 TAB 后 SHIFT+TAB 逐字节回到原样（编号全程未动）
   const indented = "1. a\n   2. b\n   3. c\n";
   moved(selection(indented, 2, 0, 3, 3), "outdent", "1. a\n2. b\n3. c\n", "有序块往返");
+});
+
+// ---------------------------------------------------------------------------
+// 父项联动：父项 marker 行在行集内时，子项落到父项移动后的内容列
+//（change fix-parent-child-list-indent-nov30；逐字节期望 + 结构深度向量成对判）
+// ---------------------------------------------------------------------------
+
+test("TAB：父项与全部子项同选时整族右移，父子层级不变、未选中的首行不动", () => {
+  movedShape(
+    selection("- a\n- b\n  - b1\n  - b2\n", 2, 0, 4, 6),
+    "indent",
+    "- a\n  - b\n    - b1\n    - b2\n",
+    [0, 1, 2, 2],
+    "bullet 家族 b / b1 / b2",
+  );
+  // 首项 a 也在行集内但自身无位移（记 0）不妨碍后续两行：b 仍按上一同级项右移，b1 跟随 b
+  movedShape(
+    selection("- a\n- b\n  - b1\n", 1, 0, 3, 7),
+    "indent",
+    "- a\n  - b\n    - b1\n",
+    [0, 1, 2],
+    "首项 + 父项 + 子项全选",
+  );
+});
+
+test("TAB：父子 marker 宽度不同时子项落到父项移动后的内容列，源码编号不改写", () => {
+  // `10. ` 的内容列宽 4：父项右移 3 格后内容列落在 7；子项从 4 直接落到 7（不是再叠一层）
+  movedShape(
+    selection("9. a\n10. b\n    - b1\n", 2, 0, 3, 8),
+    "indent",
+    "9. a\n   10. b\n       - b1\n",
+    [0, 1, 2],
+    "`10.` 父项 + `- ` 子项",
+  );
+  // 有序父项 + 有序子项：父项内容列 3，右移后 6；子项从 3 落到 6，源码编号保持字面值
+  movedShape(
+    selection("1. a\n2. b\n   1. b1\n   1. b2\n", 2, 0, 4, 8),
+    "indent",
+    "1. a\n   2. b\n      1. b1\n      1. b2\n",
+    [0, 1, 2, 2],
+    "有序家族",
+  );
+});
+
+test("TAB：从非首子项开始的选区也跟随父项，未选中的子项逐字节不动", () => {
+  // 多 range：父项 b 与 b2 / b3（b1 未选中）。钉的是「行集 = 全部 range 的并集 + 父项联动
+  // 只认行集里的父项 marker 行」——b2 / b3 都落到 b 移动后的内容列，不在前一项上再叠一层。
+  movedShape(
+    multiSelection("- a\n- b\n  - b1\n  - b2\n  - b3\n", [
+      [2, 0, 2, 3],
+      [4, 0, 5, 4],
+    ]),
+    "indent",
+    "- a\n  - b\n  - b1\n    - b2\n    - b3\n",
+    [0, 1, 1, 2, 2],
+    "父项 + 非首子项 b2 / b3",
+  );
+  // 判别夹具（bullet 家族天然不判别：b1 的旧内容列 4 恰等于父项移动后的新内容列）：
+  // `10. ` 父项移动后内容列 7，未选中 b1 的旧内容列只有 6——跟随父项得 7、跟随旧 b1 得 6。
+  movedShape(
+    multiSelection("9. a\n10. b\n    - b1\n    - b2\n    - b3\n", [
+      [2, 0, 2, 3],
+      [4, 0, 5, 4],
+    ]),
+    "indent",
+    "9. a\n   10. b\n    - b1\n       - b2\n       - b3\n",
+    [0, 1, 1, 2, 2],
+    "混合宽度 + 非首子项",
+  );
+});
+
+test("TAB：反向选区的父子联动结果与正向逐字节相同", () => {
+  const doc = "- a\n- b\n  - b1\n  - b2\n";
+  movedShape(
+    selection(doc, 4, 6, 2, 0),
+    "indent",
+    "- a\n  - b\n    - b1\n    - b2\n",
+    [0, 1, 2, 2],
+    "反向选区（anchor 在下）",
+  );
+});
+
+test("TAB：引用内的父项与子项同选，两层都只在最内层 `>` 之后加空格", () => {
+  movedShape(
+    selection("> - a\n> - b\n>   - b1\n", 2, 0, 3, 8),
+    "indent",
+    "> - a\n>   - b\n>     - b1\n",
+    [0, 1, 2],
+    "引用内父子",
+  );
+});
+
+test("TAB：三层嵌套逐层跟随父项", () => {
+  movedShape(
+    selection("- a\n- b\n  - b1\n    - b11\n", 2, 0, 4, 9),
+    "indent",
+    "- a\n  - b\n    - b1\n      - b11\n",
+    [0, 1, 2, 3],
+    "三层父子",
+  );
+});
+
+test("SHIFT+TAB：父子同选时整族按父项的实际位移左移（含 `10.` 宽度）", () => {
+  // 规范形态（均匀宽度、正常嵌套）：父项旧 marker 列恰等于「祖先 marker + 内容列宽」，旧规则与
+  // 父项联动在这个形态上同果——本组判别夹具在下方两条（过缩进 / 混合宽度）。
+  movedShape(
+    selection("- a\n  - b\n    - b1\n", 2, 0, 3, 8),
+    "outdent",
+    "- a\n- b\n  - b1\n",
+    [0, 0, 1],
+    "bullet 家族凸排",
+  );
+  // 判别夹具：父项多缩了 2 格。父项实际位移 −4，子项跟随到「位移后的内容列」2；旧规则按父项
+  // 旧 marker 列 4 只删 4 格、把子项留在 4——「先缩进再凸排」也不互逆。
+  movedShape(
+    selection("- a\n    - b\n        - b1\n", 2, 0, 3, 12),
+    "outdent",
+    "- a\n- b\n  - b1\n",
+    [0, 0, 1],
+    "过缩进家族凸排",
+  );
+  movedShape(
+    selection("1. a\n   10. b\n       - c\n", 2, 0, 3, 11),
+    "outdent",
+    "1. a\n10. b\n    - c\n",
+    [0, 0, 1],
+    "有序 / 无序混合凸排",
+  );
+});
+
+test("缩进与凸排互逆：`10.` 宽父项 + 子项先 TAB 再 SHIFT+TAB 逐字节回到原样", () => {
+  const doc = "9. a\n10. b\n    - b1\n";
+  const indented = "9. a\n   10. b\n       - b1\n";
+  movedShape(selection(doc, 2, 0, 3, 8), "indent", indented, [0, 1, 2], "互逆：先缩进");
+  movedShape(selection(indented, 2, 0, 3, 11), "outdent", doc, [0, 0, 1], "互逆：再凸排");
+});
+
+test("父项未选中时首子项 TAB 仍无操作", () => {
+  moved(caret("- a\n- b\n  - b1\n", 3, 4), "indent", null, "父项 b 的 marker 行不在行集内");
+  // 区分度对照：把父项 b 的 marker 行也纳入行集，同一形态立刻有非空产物（上一条不是恒真）
+  assert.ok(
+    listIndentChange(selection("- a\n- b\n  - b1\n", 2, 0, 3, 6), "indent") !== null,
+    "父项在行集内时同一形态必须可写（证明上一条 no-op 的区分度）",
+  );
+});
+
+test("父项没有可动位移时子项不单独凸排 / 缩进", () => {
+  // 顶层父项 SHIFT+TAB 无目标：子项跟随 0 位移，整族 no-op——MUST NOT 把子项单独凸到顶层
+  moved(selection("- a\n  - b\n", 1, 0, 2, 4), "outdent", null, "顶层父项 + 子项凸排");
+  moved(selection("- a\n  - b\n    - c\n", 1, 0, 3, 6), "outdent", null, "三层全选凸排");
+  // 家族首项（无上一同级项）TAB：子项跟随 0 位移，同样不凭空写空白
+  moved(selection("- a\n  - b\n", 1, 0, 2, 4), "indent", null, "家族首项 + 子项缩进");
+  // 引用内同理：`> - a` 已是引用层首项、可删空白为 0 ⇒ 子项跟随 0 位移，整族 no-op
+  moved(selection("> - a\n>   - b\n", 1, 0, 2, 7), "outdent", null, "引用内顶层父项 + 子项凸排");
+  // 区分度对照：同一引用列表里父项确有可凸层时，命令必须可写（证明上一条不是恒真）
+  assert.ok(
+    listIndentChange(selection("> - a\n>   - b\n>     - c\n", 2, 0, 3, 9), "outdent") !== null,
+    "引用内父项可凸时同一命令必须可写（上一条 no-op 的区分度）",
+  );
+});
+
+test("父项零位移时过缩进子项及后代整条不动（含引用 / 反向 / 互逆）", () => {
+  // 合同：父项本次实际位移为 0 时，子项目标列 = 它当前所在的列——不是父项内容列。
+  // 子项比父内容列多缩进时同样不动（MUST NOT 被单独收敛/凸排），这正是 K3 P2-1 的反例。
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "outdent", null, "过缩进子项凸排");
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "indent", null, "过缩进子项缩进");
+  // 反向选区：同一行集、同一结果（anchor 方向不影响）
+  moved(selection("- a\n    - b\n", 2, 7, 1, 0), "outdent", null, "反向选区");
+  // 多层：0 位移逐层传递，后代同样整条不动
+  moved(selection("- a\n    - b\n        - c\n", 1, 0, 3, 11), "outdent", null, "三层过缩进");
+  // 引用前缀内同理：`> - a` 可删空白为 0，过缩进子项不单独收敛到 `> ` 之后的内容列
+  moved(selection("> - a\n>     - b\n", 1, 0, 2, 9), "outdent", null, "引用内过缩进子项");
+  // 互逆：两个方向都 no-op，文档逐字节不变（先 TAB 再 SHIFT+TAB 不制造位移）
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "indent", null, "互逆第一步（TAB）");
+  moved(selection("- a\n    - b\n", 1, 0, 2, 7), "outdent", null, "互逆第二步（SHIFT+TAB）");
+  // 对照：父项确有可凸层时，过缩进子项照常跟随父项的实际位移（证明上组不是恒真）
+  movedShape(
+    selection("- z\n  - a\n      - b\n", 2, 0, 3, 9),
+    "outdent",
+    "- z\n- a\n  - b\n",
+    [0, 0, 1],
+    "父项可凸的过缩进子项",
+  );
+});
+
+test("单次 dispatch：整族父项 + 子项编辑一次 undo 还原全部被触及行", () => {
+  const doc = "- a\n- b\n  - b1\n  - b2\n";
+  const base = completeTree(EditorState.create({ doc, extensions: [...MD, history()] }));
+  let state = base.update({
+    selection: EditorSelection.range(base.doc.line(2).from, base.doc.line(4).to),
+  }).state;
+  const edit = listIndentChange(state, "indent");
+  assert.ok(edit !== null);
+  assert.equal(edit.changes.length, 3, "父项 + 两个子项 ⇒ 三条行首空白 change");
+  state = state.update({ changes: edit.changes, userEvent: "input.indent" }).state;
+  assert.equal(state.doc.toString(), "- a\n  - b\n    - b1\n    - b2\n");
+  const target = { state, dispatch: (tr: { state: EditorState }) => { state = tr.state; } };
+  undo(target);
+  assert.equal(state.doc.toString(), doc, "一次 undo 应还原整族编辑");
 });
 
 test("用户截图形态：6 行嵌套选区逐行凸排，首行与未选中的子项不受牵连", () => {
