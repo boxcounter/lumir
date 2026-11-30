@@ -806,6 +806,13 @@ async function main() {
       );
       if (needsVaultOpen) process.env.LUMIR_ACCEPTANCE_VAULT_OPEN = "1";
       else delete process.env.LUMIR_ACCEPTANCE_VAULT_OPEN;
+      // 只读布局探针（change fix-logical-line-selection-nov30）：只有含 `layoutProbe` 的场景
+      // 才让 Vite 注入驱动 / 开 `/__lumir-acceptance-layout`；其它场景完全无感。
+      const needsLayout = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "layoutProbe",
+      );
+      if (needsLayout) process.env.LUMIR_ACCEPTANCE_LAYOUT = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_LAYOUT;
       // 场景声明的实例 flavour（M605）：`requires: bundle` 的通知点击类场景在 dev flavour 下
       // 物理上验不到（点击响应按 `com.apple.Terminal` 路由，本进程收不到）——直接判 INVALID，
       // 不让它跑成一串「cron_click 零条」的产品 FAIL。复跑条件写进证据与提示。

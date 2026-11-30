@@ -51,6 +51,7 @@ import { cellClamp, cellContentEdge } from "./cell-geometry";
 import type { CellClamp } from "./cell-geometry";
 import { listIndentChange } from "./list-indent";
 import type { ListIndentDirection } from "./list-indent";
+import { logicalLineHead } from "./logical-line";
 import { listContentStartAt, listHiddenRangeAt } from "./preview/lists";
 import { createInvokeAttachmentProvider, codeLanguageOfPath, collectImageRefs, fileClassOfPath, isEditablePath } from "./preview/attachments";
 import type { AttachmentProvider, ImageQuoteHandler, ImageRef } from "./preview/attachments";
@@ -127,6 +128,8 @@ import {
 // 浏览器延迟揭示并与 CM6 视口重建叠加，实测 scrollTop 单次跳 ~388px（整屏突变）。
 // CM6 moveVertically 逐视觉行移动（支持软换行与 goal column），每次 dispatch 按
 // y:"nearest" 最小滚动，光标贴边时逐行顺滑跟随。
+// 例外是 ⌃⇧N / ⌃⇧P（change fix-logical-line-selection-nov30）：扩选步长按源文档逻辑行
+//（src/logical-line.ts），软折行屏行不是停靠点；普通 ⌃N / ⌃P 与 ↑↓ 仍是上面的视觉行口径。
 
 // 块级 replace widget（frontmatter / $$ 公式 / mermaid 围栏）的边界收集。
 // moveVertically 跨这类原子块时会把光标一步扔到块另一侧（M110 真实桌面缺陷：
@@ -172,17 +175,29 @@ function blockWidgetBoundaries(state: EditorState, from: number, to: number): { 
  *  properties + doc-title 的竖线。停到边界另一侧也不行：M110 裁定「一步跨过整块」是缺陷
  *  （落点感知丢失）。因此推进一个字符进块：三类 replace（frontmatter / $$ 公式 / mermaid）
  *  的源码长度都 ≥ 2，`best ± 1` 必在块内，且严格重叠会撤下装饰、显露出光标所在的源码行。
- *  合同见 `docs/specs/editor-caret.md` 的 C1 / C4。 */
-function clampAcrossBlockWidgets(state: EditorState, from: number, to: number, forward: boolean): number {
+ *  合同见 `docs/specs/editor-caret.md` 的 C1 / C4。
+ *
+ *  `includeLanding`（change fix-logical-line-selection-nov30）：逻辑行扩选的落点本身就是行边界，
+ *  可能**正好落在块的近端**（向下落在块起始行行首、向上落在块结束行行尾）。此时选区还没触及
+ *  块、块仍是渲染态 widget，空光标停在边界上会被 CM 按整块包围盒画 caret（C4 的同一现场）——
+ *  把「正好停靠」也算作跨入：向下落到块起始 +1、向上落到块结束 -1。⌃N / ⌃P 的调用方不传此
+ *  旗标，行为一字不变。 */
+function clampAcrossBlockWidgets(state: EditorState, from: number, to: number, forward: boolean, includeLanding = false): number {
   if (from === to) return to;
-  const { starts, ends } = blockWidgetBoundaries(state, Math.min(from, to), Math.max(from, to));
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  // blockWidgetBoundaries 的收集口径是严格重叠：落点正好等于块的近端时块不在 [lo, hi] 内。
+  // 探测窗口向行进方向多伸一个字符，让「正好停靠」的块进入 starts / ends。
+  const probeLo = includeLanding && !forward ? Math.max(0, lo - 1) : lo;
+  const probeHi = includeLanding && forward ? Math.min(state.doc.length, hi + 1) : hi;
+  const { starts, ends } = blockWidgetBoundaries(state, probeLo, probeHi);
   if (forward) {
     let best = Infinity;
-    for (const s of starts) if (s > from && s < to && s < best) best = s;
+    for (const s of starts) if (s > from && (includeLanding ? s <= to : s < to) && s < best) best = s;
     return best === Infinity ? to : best + 1;
   }
   let best = -1;
-  for (const e of ends) if (e < from && e > to && e > best) best = e;
+  for (const e of ends) if (e < from && (includeLanding ? e >= to : e > to) && e > best) best = e;
   return best === -1 ? to : best - 1;
 }
 
@@ -319,9 +334,23 @@ function routeGridTable(
   return cursorInTableRow(view, row, goalColumn);
 }
 
+/** 逻辑行扩选的一步是否落在 grid 表格行上（起点或逻辑行落点）：是则整步交给 `verticalTarget`，
+ *  沿用与 ⌃N 相同的表格行路由与 cell 吸附（表格行不参与逻辑行边界落点）。
+ *  过滤条件与 `routeGridTable` 逐字相同（矩形且未降级）——两处只能有一份判据。 */
+function touchesGridTable(state: EditorState, a: number, b: number): boolean {
+  const { doc } = state;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const tree = ensureSyntaxTree(state, hi, 25) ?? syntaxTree(state);
+  const tables = findTables((s, e) => doc.sliceString(s, e), doc.length, tree, lo, hi)
+    .filter((t) => t.rectangular && !t.degraded);
+  return tableAt(tables, a) !== undefined || tableAt(tables, b) !== undefined;
+}
+
 /** 垂直移动的落点（不含「非空选区折叠」这类调用方语义）：从 `start` 出发走一步。
- *  扩选命令与 ⌃N/⌃P 共用本函数——硬化口径只此一份（起点归一化 / 文档边界兜底 /
- *  跨原子块钳制 / 表格行路由）。 */
+ *  ⌃N / ⌃P 整条路径用本函数；⌃⇧N / ⌃⇧P 只在**表格行上**（或一步进入 grid 表格时）委托
+ *  本函数——逻辑行扩选的普通行步长见 src/logical-line.ts。硬化口径只此一份（起点归一化 /
+ *  文档边界兜底 / 跨原子块钳制 / 表格行路由）。 */
 function verticalTarget(view: EditorView, start: SelectionRange, forward: boolean): SelectionRange {
   // 起点归一化：DOM 选区回读会把 assoc 归 0（实证：dispatch assoc=-1 的 cursor
   // 后同步读回 assoc=0）。落点停在隐藏 replace 左缘（表格管道符边界）时，CM
@@ -1090,12 +1119,23 @@ function extendHorizontally(view: EditorView, forward: boolean): void {
   if (head !== main.head) extendSelection(view, head, forward ? 1 : -1, main.goalColumn);
 }
 
-/** ⌃⇧N / ⌃⇧P：逐行扩选（落点口径同 ⌃N / ⌃P，含跨原子块钳制与表格行路由）。 */
+/** ⌃⇧N / ⌃⇧P：逐**逻辑行**扩选（步长 = 源文档硬换行，软折行屏行不是停靠点；普通 ⌃N / ⌃P
+ *  仍逐视觉行，MUST NOT 随本命令改判）。普通行落到逻辑行边界（src/logical-line.ts）；
+ *  表格行 / 一步进入 grid 表格时整步委托 `verticalTarget`（与 ⌃N 同一表格行路由与 cell 吸附）；
+ *  跨块级 replace widget 复用 `clampAcrossBlockWidgets`，落点正好在块近端时也算跨入（块内 ±1）。 */
 function extendVertically(view: EditorView, forward: boolean): void {
   const main = view.state.selection.main;
-  const from = EditorSelection.cursor(main.head, main.assoc || (forward ? 1 : -1), undefined, main.goalColumn);
-  const target = verticalTarget(view, from, forward);
-  if (target.head !== main.head) extendSelection(view, target.head, (target.assoc || 1) as -1 | 1, target.goalColumn ?? main.goalColumn);
+  const raw = logicalLineHead(view.state.doc, main.head, forward);
+  if (raw !== main.head && touchesGridTable(view.state, main.head, raw)) {
+    const start = EditorSelection.cursor(main.head, main.assoc || (forward ? 1 : -1), undefined, main.goalColumn);
+    const target = verticalTarget(view, start, forward);
+    if (target.head !== main.head) {
+      extendSelection(view, target.head, (target.assoc || 1) as -1 | 1, target.goalColumn ?? main.goalColumn);
+    }
+    return;
+  }
+  const head = clampAcrossBlockWidgets(view.state, main.head, raw, forward, true);
+  if (head !== main.head) extendSelection(view, head, forward ? 1 : -1, main.goalColumn);
 }
 
 /** ⌃⇧A / ⌃⇧E：扩选到行首 / 行尾（落点口径同 ⌃A / ⌃E）。 */
