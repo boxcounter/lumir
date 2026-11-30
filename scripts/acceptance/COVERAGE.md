@@ -296,6 +296,6 @@
 | 885 | `885-no-tab-empty-state` | 无 TAB 空工作区：共享四条 tips、不可输入、region 焦点与分栏 Quick Open 归还 | full |
 | 886 | `886-harness-web-mode-unsupported`<br>`886b-harness-web-no-fabricated-evidence` | Web 不支持的模式失败关闭：web_mode_unsupported、无批准卡、无徽标、零读数<br>Web 失败不伪造证据读数：未配置 provider 无徽标、五字段不渲染 | full<br>full |
 | 887 | `887-harness-withdraw-restored-session` | 恢复旧会话后撤回最近一条用户消息：删的是恢复来源、再恢复不复活 | full |
-| 888 | `888-list-line-indent` | 列表行缩进的行模型——6 行多选 Shift+Tab 逐行凸排（正向 / 反向同一结果）、未选中的首行与子项逐字节不动、一次撤销还原 | full |
+| 888 | `888-list-line-indent` | 列表行缩进的行模型——父子同选整族缩进 / 凸排（含 `10.` 混合 marker 宽度、父项无位移不单独凸排）、6 行多选凸排（正向 / 反向同一结果）、未选行逐字节不动、一次撤销还原 | full |
 | 889 | `889-markdown-visible-width` | Markdown 不折行可见窗口：正文横滚不越出阅读栏、行尾可达、全选复制不含 chrome、源文件零改写 | full |
 | 890 | `890-logical-line-selection-tab` | 折行逻辑行扩选 → 列表缩进端到端：两次 ⌃⇧N 恰好覆盖 ALPHA、BRAVO 两条逻辑行（折行只计一行），⌘J 只缩进这两行、CHARLIE 逐字节不动，一次撤销还原 | full |
