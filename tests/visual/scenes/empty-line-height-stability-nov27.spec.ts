@@ -217,7 +217,7 @@ test.describe("普通行局部性（DOM 层）", () => {
     });
   }
 
-  test("对照：标题阶梯与列表 2px 仍是块自身的间距（归零只作用于普通行）", async ({ page }) => {
+  test("对照：标题阶梯保留，列表与普通行同样归零", async ({ page }) => {
     await openDoc(page, "正文行。\n## 标题\n- 列表项");
     const snap = await snapshot(page);
     const heading = snap.lines.find((line) => line.text.includes("标题"));
@@ -229,7 +229,7 @@ test.describe("普通行局部性（DOM 层）", () => {
     expect(body!.paddingBottom, "正文行下距归零").toBe(0);
     expect(heading!.paddingTop, "H2 上距保留 20px").toBe(20);
     expect(heading!.paddingBottom, "H2 下距保留 6px").toBe(6);
-    expect(item!.paddingTop, "列表项上距保留 2px").toBe(2);
+    expect(item!.paddingTop, "列表项与普通正文共用无额外上距的行盒").toBe(0);
   });
 });
 

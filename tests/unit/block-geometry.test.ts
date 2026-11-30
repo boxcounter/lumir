@@ -53,13 +53,13 @@ const PREFIX_FAMILIES = [
   ["*", "* ", "* 哈"],
 ] as const;
 
-test("边界单调性：bullet 每个前缀都同步保留 marker 行 2px，正文行纵向 padding 恒 0", () => {
+test("边界单调性：bullet 每个前缀与正文行的纵向 padding 都恒为 0", () => {
   for (const prefixes of PREFIX_FAMILIES) {
     for (const prefix of prefixes) {
       for (const doc of [`alpha\n${prefix}`, `首段\n中间\n${prefix}`, `${prefix}\n尾段`]) {
         const previous = doc.startsWith(prefix) ? null : shapeAt(doc, doc.split("\n").length - 1);
         if (previous) assert.deepEqual(previous, LOCAL_TEXT, `${JSON.stringify(doc)}：marker 前缀不得改动前一正文行几何`);
-        assert.equal(shapeAt(doc, doc.startsWith(prefix) ? 1 : doc.split("\n").length).top, 2);
+        assert.equal(shapeAt(doc, doc.startsWith(prefix) ? 1 : doc.split("\n").length).top, 0);
       }
       const control = `alpha\n\n${prefix}`;
       assert.deepEqual(shapeAt(control, 1), LOCAL_TEXT);
@@ -68,11 +68,13 @@ test("边界单调性：bullet 每个前缀都同步保留 marker 行 2px，正�
   }
 });
 
-test("无中段翻转与首帧即终帧：bullet / 有序序列只改当前编辑行", () => {
-  for (const prefixes of [...PREFIX_FAMILIES, ["1.", "1. ", "1. 哈"] as const]) {
+test("无中段翻转：bullet / 有序序列中所有行的纵向几何保持不变", () => {
+  for (const prefixes of [...PREFIX_FAMILIES, ["1", "1.", "1. ", "1. 哈"] as const]) {
     for (let i = 1; i < prefixes.length; i++) {
       assertUneditedLinesEqual(`alpha\n${prefixes[i - 1]}`, `alpha\n${prefixes[i]}`, 2);
-      assert.deepEqual(shapeAt(`alpha\n${prefixes[i - 1]}`, 2), shapeAt(`alpha\n${prefixes[i]}`, 2));
+      const before = shapeAt(`alpha\n${prefixes[i - 1]}`, 2);
+      const after = shapeAt(`alpha\n${prefixes[i]}`, 2);
+      assert.deepEqual({ top: after.top, bottom: after.bottom }, { top: before.top, bottom: before.bottom });
     }
   }
   assert.equal(shapeAt("alpha\n1", 1).bottom, 0, "普通数字前缀不得改动前一正文行");
@@ -83,7 +85,7 @@ test("无中段翻转与首帧即终帧：bullet / 有序序列只改当前编�
   assert.equal(shapeAt("alpha\n---x", 1).bottom, 0, "---x 回到普通文本同样不改动前一行");
 });
 
-test("取值表：标题阶梯、首内容块、列表、空行、引用、代码、表格与 HR 逐项不变", () => {
+test("取值表：标题阶梯保持不变，列表、空行、引用、代码、表格与 HR 纵向 padding 为 0", () => {
   const tops = [24, 20, 16, 14, 12, 10];
   const bottoms = [9, 6, 5, 5, 4, 4];
   for (let level = 1; level <= 6; level++) {
@@ -91,7 +93,7 @@ test("取值表：标题阶梯、首内容块、列表、空行、引用、代�
     assert.deepEqual(shapeAt(doc, 3), { kind: "heading", top: tops[level - 1], bottom: bottoms[level - 1], headingLevel: level });
     assert.equal(shapeAt(`${"#".repeat(level)} title`, 1).top, 0, "首个内容块标题上距为 0");
   }
-  assert.deepEqual(shapeAt("- item", 1), { kind: "list-item", top: 2, bottom: 0 });
+  assert.deepEqual(shapeAt("- item", 1), { kind: "list-item", top: 0, bottom: 0 });
   assert.deepEqual(shapeAt("> quote", 1), { kind: "quote", top: 0, bottom: 0 });
   assert.deepEqual(shapeAt("alpha\n\n---", 3), { kind: "hr", top: 0, bottom: 0 });
   for (const doc of ["```js\n- code\n```", "| a |\n| --- |\n| - b |"]) {
@@ -232,7 +234,7 @@ test("语义 reflow 有界：heading↔text 只改标题行自身，块外行几
 
   const list = "正文行\n- 列表项\n尾行";
   assert.deepEqual(shapeAt(list, 1), LOCAL_TEXT, "正文行不受下一行列表影响");
-  assert.deepEqual(shapeAt(list, 2), { kind: "list-item", top: 2, bottom: 0 });
+  assert.deepEqual(shapeAt(list, 2), { kind: "list-item", top: 0, bottom: 0 });
 });
 
 test("语义 reflow 有界：标题台阶变化只改变标题行自身的上下距", () => {

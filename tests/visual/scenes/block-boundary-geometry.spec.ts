@@ -14,8 +14,8 @@ async function openDoc(page: Page, doc: string): Promise<void> {
 }
 
 const CASES = [
-  { name: "dash-space", doc: "para\n- ", top: 2, bottom: 0 },
-  { name: "plus-space", doc: "para\n+ ", top: 2, bottom: 0 },
+  { name: "dash-space", doc: "para\n- ", top: 0, bottom: 0 },
+  { name: "plus-space", doc: "para\n+ ", top: 0, bottom: 0 },
   { name: "setext-dash", doc: "para\n---", top: 0, bottom: 0 },
   { name: "setext-equals", doc: "para\n===", top: 0, bottom: 0 },
 ] as const;

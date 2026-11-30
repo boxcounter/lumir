@@ -384,7 +384,6 @@ export const livePreviewTheme = EditorView.theme({
   // 生成逻辑在 lists.ts）、标记族 sans（原型 ::before 继承 .doc-body 的正文族）、
   // 字号逐级递减 13.5 / 13 / 12.5（深度 >3 同第三档）。族与三档字号比值与 lists.ts 的
   // canvas 测量是同一组写值的两个落点：改一处必须改另一处（那边注释里互相指向）。
-  // 列表项 2px 上距由 block-geometry.ts 同步写入，与组扫描和光标状态无关。
   ".cm-line.cm-lp-list-line": { paddingInlineStart: "var(--lp-list-body)", textIndent: "0" },
   ".cm-line.cm-lp-list-first": { textIndent: "calc(-1 * var(--lp-list-marker))" },
   ".cm-lp-list-marker": { display: "inline-flex", inlineSize: "var(--lp-list-marker)", boxSizing: "border-box", paddingInlineEnd: "1ch", justifyContent: "flex-end", gap: ".5ch", textIndent: "0", whiteSpace: "pre", color: "var(--text-3)", fontFamily: "var(--editor-font-family)", fontVariantNumeric: "tabular-nums" },
