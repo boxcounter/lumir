@@ -161,8 +161,11 @@ steps:
 
   - name: 向上扩选 5 行（第 8 → 3 行，反向选区），再把选区头送到第 3 行行首
     do: keys
+    # 从第 8 行行尾起，第一次 ⌃⇧P 先补齐当前行到行首；之后五次才逐行到第 3 行。
+    # 旧视觉行配方只发五次，会漏掉 charlie；⌃⇧A 保留作行首归位护栏。
     keys:
       [
+        "ctrl+shift+p",
         "ctrl+shift+p",
         "ctrl+shift+p",
         "ctrl+shift+p",

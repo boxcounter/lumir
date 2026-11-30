@@ -20,10 +20,17 @@ steps:
     retries: 4
   - name: 光标下移到 QANCHOR 那一行（两拍 ⌃N：M399 后空白行是真视觉行，一拍只到第 2 行）
     do: keys
+    channel: cgevent
     keys: ["ctrl+n", "ctrl+n"]
   - name: ⌃⇧N 扩选（选区从第 3 行行首起，摘录原文 = QANCHOR 那一行）
     do: keys
+    channel: cgevent
     keys: ["ctrl+shift+n"]
+  - name: 等摘录浮动钮出现（选区捕获到浮钮装配有一拍）
+    do: waitFor
+    waitFor:
+      has: ["AXButton (摘录到对话)"]
+    timeoutMs: 5000
   - name: 点浮动钮把摘录做成卡片
     do: click
     target: { role: AXButton, name: "摘录到对话" }
@@ -34,7 +41,7 @@ steps:
 
   - name: 第一层——行号命中：点卡片跳回，选区落在摘录行范围
     do: click
-    target: { role: AXGroup, help: "—— 失锚验收" }
+    target: { role: AXGroup, name: "跳回原文位置" }
     expect:
       - label: 没走第三层（行号命中不应弹失锚 toast）
         ax: { not: "该摘录已失锚" }
@@ -84,7 +91,7 @@ steps:
 
   - name: 第二层——漂移后全文搜索命中：跳回落在摘录字符串处（x 前缀被保留）
     do: click
-    target: { role: AXGroup, help: "—— 失锚验收" }
+    target: { role: AXGroup, name: "跳回原文位置" }
     expect:
       - label: 仍没走第三层
         ax: { not: "该摘录已失锚" }
@@ -100,7 +107,7 @@ steps:
 
   - name: 第三层——原文已失锚：点卡片应弹 toast（不静默跳别处）
     do: click
-    target: { role: AXGroup, help: "—— 失锚验收" }
+    target: { role: AXGroup, name: "跳回原文位置" }
   - name: 等失锚告知出现
     do: waitFor
     waitFor:
