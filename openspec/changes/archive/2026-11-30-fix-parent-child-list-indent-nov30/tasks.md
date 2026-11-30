@@ -50,23 +50,29 @@
       混合 marker 宽度一段）并在 `fixtures` 里登记。
 - [x] 4.2 新增步骤：⌘J 缩进整族 → ⌘S 落盘 → 断言父项与每个子项的缩进列、未选行逐字节不动；
       再 ⌘⇧J 凸排 → 落盘 → 断言逐字节回到原样（含父项无可动位移时子项不单独凸排的对照）。
-- [ ] 4.3 跑 `node scripts/acceptance/run.mjs 888` 取得 PASS，证据落 `.local/acceptance/<日期>/`；
+- [x] 4.3 跑 `node scripts/acceptance/run.mjs 888` 取得 PASS，证据落 `.local/acceptance/<日期>/`；
       FAIL 按 `docs/process/openspec-workflow.md`「失败与 finding 归类」四类归因，不混算。
-      **本批未跑**：真机执行留主线集成批（与本批「不跑全量 gate」同一口径）。场景与 fixture 已就绪
-     并通过 `node scripts/acceptance/run.mjs --check`（888-list-line-indent CHECK PASS）。
+      **主线集成批已跑**：`888-list-line-indent` PASS 96 断言（
+      `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-11-30/888-list-line-indent/
+      status.txt`）；场景配方（六次 ⌃⇧P）由 `86273ccb` 固化，PASS 运行在该提交前的工作区（提交内容即运行所用场景文件）；
+      该修正经独立复核 clean / merge（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/
+      fix-logical-line-selection-nov30/native-oracle-verdict.md`）。
 
 ## 5. 门禁与收口
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
       **读数**：`Totals: 39 passed, 0 failed (39 items)`（仅 INFO 级长 requirement 提示）。
-- [ ] 5.2 `pnpm test` 通过（单测新增用例计入）；`bash scripts/gate.sh quick` 通过，照抄
+- [x] 5.2 `pnpm test` 通过（单测新增用例计入）；`bash scripts/gate.sh quick` 通过，照抄
       `GATE RESULT` 原文行与退出码。
       **本批读数**：`pnpm test` → tests 2218 / pass 2218 / fail 0（含新增 11 条父子联动用例）。
       `gate.sh quick` **未整跑**（Rust 面零改动 + 本批「不跑全量 gate，主线集成统一跑」口径）；
       同层非 Rust 门禁逐条跑绿：tsc-root / tsc-visual / tsc-unit 退出 0、acceptance-suite 333 pass /
       0 fail、docs-check PASS、perf fixtures 47 pass、visual isolation 2 pass、openspec 39 passed。
       无 `GATE RESULT` 行可抄——不以自拼读数冒充。
-- [ ] 5.3 动过 `tests/visual/**` 后本地跑 `bash scripts/gate.sh visual`（像素层），读数记录；
+      **主线集成批已补读数**：`bash scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，
+      退出码 0；单测 2227 pass / 0 fail（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/
+      integration-selection-indent-nov30/gate-quick.log`、`gate-unit-tests-detail.log`）。
+- [x] 5.3 动过 `tests/visual/**` 后本地跑 `bash scripts/gate.sh visual`（像素层），读数记录；
       CI 绿不替代本地像素层。
       **本批读数**：`gate.sh visual` 未整跑（含 quick 层 cargo，同 5.2 口径）；像素层改由**全量**
       playwright 视觉套件承载——`LUMIR_VISUAL_PORT=4282 pnpm --dir tests/visual exec playwright test`：
@@ -74,7 +80,12 @@
       读数见 `.local/probes/fix-parent-child-list-indent-nov30/visual-full-suite.log`（副本在
       `.local/reviews/fix-parent-child-list-indent-nov30/`）；m239 单场景另有 `visual-green.log`
       （17 passed）与 `visual-red-old-impl.log`（旧实现 2 failed）两次读数。**未更新任何像素基线**。
-- [ ] 5.4 实现 PR 合并时在 `docs/backlog.md` 的归档跟踪队列落一条本 change 的记录（五要件齐
-      待归档 / 命中例外待裁只写可核事实）。
+      **主线集成批已补读数**（取代上述 2016 历史读数）：`LUMIR_VISUAL_PORT=4290 bash scripts/gate.sh
+      visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0；playwright 2033 passed / 13 skipped /
+      0 failed（24.8m），m239 真键场景 18 ✓（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/
+      integration-selection-indent-nov30/gate-visual.log`、`gate-visual-regression-detail.log`）。
+- [x] 5.4 实现 PR 合并时在 `docs/backlog.md` 的归档跟踪队列落一条本 change 的记录（五要件齐
+      待归档 / 命中例外待裁只写可核事实）。**已落**：`docs/backlog.md`「归档跟踪队列」一条
+      `fix-parent-child-list-indent-nov30` 条目（docs-check 的队列判据随归档前门禁复核）。
 - [x] 5.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写 implemented / released /
       machine PASS / native PASS / archived，各带证据指针；未发生项写「否 / 不适用 + 原因」。

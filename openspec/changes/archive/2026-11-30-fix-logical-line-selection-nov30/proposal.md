@@ -101,18 +101,40 @@ CM `moveVertically`（逐视觉行，`src/editor.ts:325`、`src/editor.ts:1094`�
    `touchedLines` 规则计入 TAB 行集；band 只覆盖这一段，不扩到整行。反向逐行收缩、不保证回到
    原行中列位。
 
-## 节点 2：归档记录（实现完成后填写）
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
-五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+## 节点 2：归档记录
+
+### 状态分列（归档前，2026-11-30）
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：2026-11-30，分支 `fix-logical-line-selection-nov30` | `src/logical-line.ts`（逻辑行步长纯函数）、`src/editor.ts` 的 `extendVertically`（逻辑行 target + 表格委托 + 块级钳制 `includeLanding`）、`src/copy-data.ts` D288/D289、`tests/unit/logical-line.test.ts`、`tests/visual/scenes/logical-line-selection-nov30.spec.ts` |
-| released | 否：本批不打包 | 不适用 |
-| machine PASS | 部分：聚焦层 PASS；全量 gate 留主线集成后统一跑 | openspec validate 39/39；`pnpm test` 2215/2215；tsc（根 / 单测 / tests/visual）PASS；聚焦单测 88/88；新视觉场景 chromium 8/8、webkit-realua 8/8，聚焦视觉套件 chromium 62/62、webkit-realua 18 PASS / 1 skip；验收套件静态契约与自测 `check-suite.sh` PASS（337 tests）；反向必红三组：旧 `moveVertically` 5 failed / 3 passed、强制扩选方向 assoc 1 failed、恢复后 8/8，日志 `.local/reviews/fix-logical-line-selection-nov30/`（`reverse-red-oldpath.log` / `reverse-red-assoc.log` / `reverse-green.log` / `reverse-green-webkit.log` / `unit-focused.log` / `acceptance-check-suite.log`） |
-| native PASS | 否：待实现后验证 | 待真机场景 `890-logical-line-selection-tab`（含 `layoutProbe` 当次 WKWebView 折行前提）与回扫 `222` / `84` / `66`；证据落 `.local/acceptance/.../status.txt` |
-| archived | 否：待归档 | 待归档后审计 |
+| implemented | 是：原分支 `fix-logical-line-selection-nov30` tip `8e7c4169`，集成 merge `2c3817f6`，master 合并 `fa56dbbe`；改动面 `src/logical-line.ts`（逻辑行步长纯函数）、`src/editor.ts`（`extendVertically` 逻辑行 target + 表格委托 + 块级钳制 `includeLanding`）、`src/copy-data.ts` D288/D289 与 `文案-Copy.md`、`tests/unit/logical-line.test.ts`、`tests/unit/quote-gesture.test.ts`、`tests/visual/scenes/logical-line-selection-nov30.spec.ts`、验收套件 `layoutProbe`（`lib/layout-probe*.mjs`、`driver/layout-probe-driver.mjs`、`lib/execute.mjs`、`run.mjs`、`check-suite.sh`、`README.md`）、场景 890 与回扫 222 / 66 / 84、`scripts/acceptance/COVERAGE.md`（完整清单 `git diff --name-only d6f1d77d..8e7c4169`） | `fa56dbbe` / `2c3817f6` / `8e7c4169`（master 历史）；集成记录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/integration-notes.md` |
+| released | 否：本批不打包 | 无发布产物 |
+| machine PASS | 是：主线集成批 `bash scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`LUMIR_VISUAL_PORT=4290 bash scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（playwright 2033 passed / 13 skipped / 0 failed，24.8m；单测 2227 pass / 0 fail）；`openspec validate --all --strict` 40 passed / 0 failed；未更新任何视觉基线 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/gate-quick.log`、`gate-visual.log`、`gate-visual-regression-detail.log`、`gate-unit-tests-detail.log` |
+| native PASS | 是：890 PASS 29 断言、222 PASS 33、66 PASS 33、84 PASS 17；890 / 222 / 66 在 `fa56dbbe` 上跑；84 的 PASS 使用 `86273ccb` 固化的修正口径（运行发生在该提交前的工作区；该提交只改 84 / 888 两个场景文件、未动产品实现，内容经独立复核与最终证据逐项核对一致） | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-11-30/890-logical-line-selection-tab/status.txt`（`222-image-quote-to-chat` / `66-code-block-selection` / `84-quote-card-anchor-loss` 同目录），批次汇总同目录 `summary.md`；运行日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/native-master.log`、`native-84-wait.log` |
+| archived | 是：归档提交 `82aa2ea0`，`--archived` PASS | 审计读数见下方归档后记录 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。归档前五要件事实与指针、
-归档后归档提交 hash / 包装器输出 / 修链读数 / `--archived` 读数，均待实现与归档阶段补齐。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 已于 2026-11-30 获 Alex「四项都按推荐」批准（见本文件头部），四条口径变化全部按推荐落地；实现期 K3 r1 / r2 / r3 的收口均为测试、场景与文档修正，未新增未批行为。
+2. **独立 reviewer clean / merge**：K3 r3 对分支 tip `8e7c4169` 给出 clean / merge，P1 / P2 / P3 = 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/fix-logical-line-selection-nov30/k3-verdict.md`）。tip 之后的改动只有真机场景口径修正 `86273ccb`（84 改用真实 AX 节点名 + 浮钮等待、888 六次 ⌃⇧P 配方），由独立复核对该提交给出 clean / merge、P1 / P2 / P3 = 0（同目录 `native-oracle-verdict.md`）；84 / 888 的两次 PASS 运行发生在该提交落地前的工作区，提交内容即运行所用场景文件（独立复核已逐项核对）。两段评审合起来覆盖当前实际内容，无未评审改动。
+3. **tasks 完成**：`tasks.md` 全部勾选（11/11），无放弃项。
+4. **门禁与真机证据通过**：quick 13/13、visual 15/15、单测 2227、真机 890 / 222 / 66 / 84 全 PASS，指针见上表；本 change 无像素基线改动，不触人肉基线裁决点。
+5. **规格对账无丢段（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（MODIFIED「shift-extend 扩选」无静默删段）。原文读数：`openspec-archive-check: PASS（扫过 10 份 delta，9 条 MODIFIED，对比 145 段，无静默丢段；归档队列 2 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（`Totals: 40 passed, 0 failed (40 items)`）；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 条目。读数日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/archive-selection-indent-prep-nov30/`（`archive-check-gate.log`、`openspec-validate.log`、`docs-check.log`）。
+
+### CI 观察（批次收尾，非五要件）
+
+- `docs-check`：fa56 push `46355848256` **success**；oracle 修正 push `46357486750` **success**。
+- `perf`：fa56 push `46355848277` **failure**——`keypress-to-paint` median 73.40ms vs 基线 median-of-medians 45.85ms，回退 60.1% 超 60.0% 容忍线拒合；当前 master 手动重跑 `46357553262` **success**。两条分列，不以重跑覆盖 push run 的 failure。
+- `visual`：fa56 push `46355848231` **success**（结构 / 计算属性断言通过，34m44s），终态日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/ci-visual-final.log`。
+
+### 归档后记录
+
+- 归档提交：`82aa2ea0ab8a237fff2986be64a40e01eeb9f281`（2026-11-30）。
+- 包装器：`keymap-commands ~ 1 modified`，`Totals: +0, ~1, -0, →0`；归档目录
+  `openspec/changes/archive/2026-11-30-fix-logical-line-selection-nov30/`；`归档后修链 0 处`
+  （扫过 3 篇 Markdown / 0 条相对链接），`openspec-links: PASS（720 条相对链接全部可达）`。
+- `node scripts/openspec-archive-check.mjs --archived fix-logical-line-selection-nov30`：
+  `PASS（1 条 MODIFIED，对比 6 段；人工恢复 0 段，声明认领 0 段）`，退出码 0。
+- 原始日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/archive-selection-indent-prep-nov30/`
+  的 `archive-logical.log`、`docs-logical-archive.log`、`audit-logical.log`。
