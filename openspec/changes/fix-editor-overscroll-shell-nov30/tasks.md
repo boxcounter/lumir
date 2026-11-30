@@ -77,7 +77,7 @@
 - [x] 3.7 视觉基线：本批**未更新、未新增**任何基线；结构场景不写截图断言，整页像素层未动。
 - [x] 3.8 证据落盘：测量读数、Chromium 场景输出、真机 `status.txt` 与截图均在 `.local/` 下且写报告前
       `ls` 得到；不把证据留在 worktree（合并后会被清理）。
-- [ ] 3.9 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /
+- [x] 3.9 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /
       machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算。
 - [ ] 3.10 实现 PR 合并时在 `docs/backlog.md` 的归档跟踪队列落一条本 change 记录（``- **`fix-editor-overscroll-shell-nov30`**（…）``）；
       本 change 不是 backlog 既有条目的修复（`docs/backlog.md` 无对应条目），无需删除条目。

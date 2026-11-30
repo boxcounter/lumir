@@ -208,7 +208,7 @@ Alex 于 2026-11-30 原话「**四项都按推荐**」，批准本提案全部�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：本分支提交 | `src/style.css` 的 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；tip 见提交流水 |
+| implemented | 是：`a780bb6c` | `src/style.css` 的 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；tip 见提交流水 |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是 | 静态单测 14/14（`shell-scroll-boundary.test.ts` + `scrollbar-registry.test.ts`）；结构视觉 `shell-scroll-boundary-nov30.spec.ts` 1 passed（端口 4283，`LUMIR_VISUAL_STRUCTURAL=1`）；`check-suite.sh` 355/355；`validate --all --strict` 39/39；`docs-check` PASS。**未跑全量 gate**（窗口指令），未更新基线 |
 | native PASS | 是 | 891 修复后 **PASS**（39.8s）：`.local/acceptance/2026-11-30/891-shell-overscroll-boundary-nov30-fixed/status.txt`；手势保持期像素：rest/hold/after 灰带恒 1632–1679（修复前同手势 1506–1553 = 63 CSS px）：`.local/probes/editor-overscroll-shell-nov30/{pre-fix,post-fix}/` 与 `readings.md` |
