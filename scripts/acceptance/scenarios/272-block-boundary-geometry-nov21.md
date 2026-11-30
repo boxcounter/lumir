@@ -1,7 +1,7 @@
 ---
 # change stabilize-block-boundary-geometry-nov21：Alex 实测序列的真实按键现场。
 # 目标不是 269 的 Enter 缩进，也不是 271 的合成 IME 事件链；本场景验证块边界输入时
-# 文档精确终态、正式 marker 恢复与供 Alex 过目行高 / marker 的三段截图。
+# 文档精确终态、正式 marker 恢复与供 Alex 过目行高 / marker 的六段截图。
 # 逐帧行高 / padding / 正文左缘的机器判据已在 Chromium；AX 不暴露这些几何读数，
 # 本场景绝不把 AX 快照或 shot 包装成 scroll / 像素断言。
 id: "272-block-boundary-geometry-nov21"

@@ -178,7 +178,8 @@ MUST NOT 随 marker 前缀（首字符 / 尾随空白 / 首个正文字符）变
 2. `tests/unit/list-group-estimate.test.ts` 对同一文档状态比较新组估算与扫描的 `width / body / labels`，
    覆盖 ul / ol / 任务项、父 ul 断链与父 ol 复合编号。
 3. `tests/visual/scenes/markdown-editing-stability.spec.ts` 在每帧读取行高、padding、正文左缘与光标矩形，
-   覆盖 `Enter → - → 空格 → 中文`、`+` 族、空行对照和嵌套有序列表。反向恢复「新组等待扫描」或
+   覆盖 `Enter → - → 空格 → 中文`、`+` 族、有序 `1` → `1.` → `1. ` → 内容及反向删除、
+   空行对照和嵌套有序列表。反向恢复「新组等待扫描」、列表项 2px 上距或
    「树决定段落下距」时，对应断言 MUST 变红。
 
 ## 证伪方式（L1–L6 属性测试口径）
