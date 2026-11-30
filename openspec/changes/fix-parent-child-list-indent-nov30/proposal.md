@@ -95,12 +95,37 @@
 - 视觉基线：预期无变化（只改源码行首空白，渲染态由 live preview 消费）；若像素门禁报警按
   `tests/visual/README.md` 的人肉裁决点处理，不在本提案默认更新基线。
 
-## 节点 2：归档记录（实现完成后填写）
+
+## 节点 2：归档记录
+
+### 状态分列（归档前，2026-11-30）
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：`src/list-indent.ts` 按文档序记录项首行实际位移（TAB 正 / SHIFT+TAB 负 / 无写 0），`lineDelta` 项首行先读父项位移算目标列；`tests/unit/list-indent.test.ts` 新增 12 条父子联动用例（逐字节 + 结构深度向量；含 K3 P2-1 的零位移 + 过缩进回归）；`tests/visual/scenes/m239-list-tab-indent.spec.ts` 新增 3 条真键用例；场景 888 新增 3 份 fixture 与整族缩进 / 凸排步骤；D299 / D300 文案与 `src/keys.ts` 来由注释同步；K3 P2-1 修复——父项实际位移为 0 时 `parentShift === 0` 直接返回 0，过缩进子项及后代整条不动 | 分支 `fix-parent-child-list-indent-nov30`（tip 待 tower 合并） |
-| released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：`pnpm test` 2219 pass / 0 fail；聚焦 `list-indent` 33 pass；反向必红（修复前实现 + master 旧实现）26 绿 / 24 红；`openspec validate --all --strict` 39 passed / 0 failed；视觉 m239 18 passed（`LUMIR_VISUAL_PORT=4282`，P2 修复后；修复前 1 failed）；全量视觉套件 2016 passed / 13 skipped / 0 failed（24.8m，退出码 0，含 webkit-realua 子集）为**修复前 6676882d 读数**，P2 修复后按指示不重跑全量 | `.local/probes/fix-parent-child-list-indent-nov30/`（`current-behavior.txt` / `after-behavior.txt` / `reverse-must-red.txt` / `visual-green.log` / `visual-red-old-impl.log`） |
-| native PASS | 否：本批未起真机；场景 888 的 fixture / steps 已更新并通过 `node scripts/acceptance/run.mjs --check`，真机执行留主线集成批 | 待 `node scripts/acceptance/run.mjs 888`（证据将落 `.local/acceptance/<日期>/888-list-line-indent/`） |
-| archived | 否：待归档 | 待归档后 `--archived` 审计 |
+| implemented | 是：原分支 `fix-parent-child-list-indent-nov30` tip `e6d16325`（实现 `6676882d` + K3 P2-1 修复 `e6d16325`），集成 merge `8c3b42b5`，master 合并 `fa56dbbe`；改动面 `src/list-indent.ts`（按文档序记录项首行实际位移 + `lineDelta` 父项联动分支）、`src/copy-data.ts` D299/D300、`src/keys.ts` 来由注释、`文案-Copy.md`、`tests/unit/list-indent.test.ts`、`tests/visual/scenes/m239-list-tab-indent.spec.ts`、验收场景 888 与 fixture、`scripts/acceptance/COVERAGE.md` | `fa56dbbe` / `8c3b42b5` / `e6d16325` / `6676882d`（master 历史）；集成记录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/integration-notes.md` |
+| released | 否：本批不打包 | 无发布产物 |
+| machine PASS | 是：主线集成批 `bash scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`LUMIR_VISUAL_PORT=4290 bash scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（playwright 2033 passed / 13 skipped / 0 failed，24.8m；单测 2227 pass / 0 fail）；m239 真键场景 18 ✓；`openspec validate --all --strict` 40 passed / 0 failed；未更新任何视觉基线。本档读数取代分支期「修复前 `6676882d` 全量视觉 2016 passed」的历史读数 | `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/gate-quick.log`、`gate-visual.log`、`gate-visual-regression-detail.log`、`gate-unit-tests-detail.log` |
+| native PASS | 是：888 PASS 96 断言（父子同选整族缩进 / 凸排、`10.` 混合 marker 宽度、零位移父项不单独凸排、6 行多选、一次撤销、收尾逐字节还原）；场景配方（六次 ⌃⇧P）由 `86273ccb` 固化，PASS 运行在该提交前的工作区（提交内容即运行所用场景文件） | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-11-30/888-list-line-indent/status.txt`；运行日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/integration-selection-indent-nov30/native-oracles.log`、`oracle-84-check-final.log` |
+| archived | 否：待归档 | 待包装器归档与 `--archived` 审计 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 已于 2026-11-30 获 Alex「四项都按推荐」批准（见本文件头部），含「父项无可动位移时子项不单独凸排」这一现存角落行为变更；实现期 K3 P2-1 的修复在该批准口径内，未静默扩 scope。
+2. **独立 reviewer clean / merge**：K3 对分支 tip `e6d16325` 给出 clean / merge，P1 / P2 / P3 = 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/fix-parent-child-list-indent-nov30/k3-verdict.md`）。tip 之后的改动只有真机场景 888 的配方修正 `86273ccb`（六次 ⌃⇧P），由独立复核给出 clean / merge、P1 / P2 / P3 = 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/fix-logical-line-selection-nov30/native-oracle-verdict.md`）；888 的 PASS 运行发生在该提交前的工作区，提交内容即运行所用场景文件（复核已核对）。两段评审合起来覆盖当前实际内容。
+3. **tasks 完成**：`tasks.md` 全部勾选（25/25），无放弃项。
+4. **门禁与真机证据通过**：quick 13/13、visual 15/15、单测 2227、真机 888 PASS，指针见上表；无像素基线改动，不触人肉基线裁决点。
+5. **规格对账无丢段（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（MODIFIED「列表行缩进键（TAB / SHIFT+TAB）」无静默删段）。原文读数：`openspec-archive-check: PASS（扫过 10 份 delta，9 条 MODIFIED，对比 145 段，无静默丢段；归档队列 2 项已完成 change 均有唯一条目）`，退出码 0；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（`Totals: 40 passed, 0 failed (40 items)`）；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 条目。读数日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/archive-selection-indent-prep-nov30/`（`archive-check-gate.log`、`openspec-validate.log`、`docs-check.log`）。
+
+### 归档顺序备注
+
+本 change 与本批 `fix-logical-line-selection-nov30` 改的是 `keymap-commands` 下**两条不同 requirement**（「列表行缩进键（TAB / SHIFT+TAB）」与「shift-extend 扩选」），delta 不叠成前后基线，**不构成同 requirement 有序链**；两者归档可独立进行，不存在「后落者用旧基线抹掉先落者增量」的串行约束。归档先后仍由 tower 排期决定。
+
+### CI 观察（批次收尾，非五要件）
+
+- `docs-check`：fa56 push `46355848256` **success**；oracle 修正 push `46357486750` **success**。
+- `perf`：fa56 push `46355848277` **failure**——`keypress-to-paint` median 73.40ms vs 基线 median-of-medians 45.85ms，回退 60.1% 超 60.0% 容忍线拒合；当前 master 手动重跑 `46357553262` **success**。两条分列，不以重跑覆盖 push run 的 failure。
+- `visual`：fa56 push `46355848231` **in_progress，未终态**——归档前不得视为绿，须待终态后补记录。
+
+### 归档后记录（待归档）
+
+待执行 `node scripts/openspec-archive.mjs fix-parent-child-list-indent-nov30` 后在此追加：归档提交 hash、包装器实际输出、`归档后修链 N 处` 与逐条 `from → to`、`--archived fix-parent-child-list-indent-nov30` 的 PASS 读数与时间。
