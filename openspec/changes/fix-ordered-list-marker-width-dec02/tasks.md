@@ -15,7 +15,7 @@
 - [x] 2.2 跑该测试，确认在未实现修复时判红（记录读数与失败形态）。
 - [x] 2.3 新增 chromium 场景 `tests/visual/scenes/list-enter-renumber.spec.ts`（真键位
       链路 + 真 History；判源码与一次 undo，不写像素基线）。
-- [x] 2.4 新增验收场景 `scripts/acceptance/scenarios/892-list-marker-renumber-indent.md`
+- [x] 2.4 新增验收场景 `scripts/acceptance/scenarios/893-list-marker-renumber-indent.md`
       与 fixture；更新 `COVERAGE.md`（生成物）。
 
 ## 3. 实现
@@ -34,7 +34,7 @@
       `.local/probes/list-marker-width-dec02/`。
 - [x] 4.4 本地跑相关视觉场景（`list-enter-renumber.spec.ts` + `lists.spec.ts` +
       `m239-list-tab-indent.spec.ts`）；全量 `scripts/gate.sh visual` 留主会话。
-- [x] 4.5 真机验收：尝试跑场景 892；被安装版 / 非在途实例挡住时按套件规则如实登记，
+- [x] 4.5 真机验收：尝试跑场景 893；被安装版 / 非在途实例挡住时按套件规则如实登记，
       不伪造 PASS。
 - [x] 4.6 `node scripts/acceptance/run.mjs --check` / `coverage.mjs --check`（若动过套件）。
 

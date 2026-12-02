@@ -10,7 +10,7 @@ import { readDocument } from "./parity-checks";
 //     不经过 CM 键位分发；
 //   - 本场景判 `Enter` → `Prec.highest` 键位 → 生产命令 → 文档 → `history` 的整条链路，
 //     以及真 view 下一次 `⌘Z` 是否完整还原；
-//   - 真机场景 892 判 WKWebView 下的落盘形态。
+//   - 真机场景 893 判 WKWebView 下的落盘形态。
 //
 // 判据一律落在 CM 源码（`readDocument`）：列表 marker 与行首空白在 live preview 里被
 // widget 吃掉，DOM 文本读不到缩进；显示编号是复合编号，也判不出源码嵌套。

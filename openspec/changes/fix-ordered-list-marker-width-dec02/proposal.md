@@ -81,7 +81,7 @@ worker 实现并提交，独立 reviewer 与归档由 tower 在其后执行，�
 | implemented | 是：本分支 `fix-ordered-list-marker-width-dec02` 的实现提交（提交信息 `fix: 有序列表 Enter 自动重排后同步后代缩进`；hash 见分支 HEAD / 交接报告）。改动：`src/list-marker-reindent.ts`（新增）、`src/enter-indent.ts`、`docs/specs/lists.md` L9、spec delta、单测 / 视觉 / 验收场景。 |
 | released | 否：本批不打包。 |
 | machine PASS | 新单测 **17/17 PASS**（`.local/probes/list-marker-width-dec02/unit-green-after-restore.log`）；反向必红 **17 tests / 14 fail / 3 pass**（`unit-reverse-red.log`）；全量单测 **2249/2249 PASS**（`unit-all-final.log`）；`tsc --noEmit` 退出 0（`tsc-final.log`）；相关视觉场景 **40 passed**（`visual-list-scenes.log`）；`validate --all --strict` **40/40**（`openspec-validate.log`）；archive-check 门禁模式 **PASS**（`openspec-archive-check.log`）。 |
-| native PASS | 场景 `892-list-marker-renumber-indent` **PASS**（WKWebView dev flavour，1/1，场景 10.5s）；`status.txt` = `PASS`，证据 `.local/probes/list-marker-width-dec02/native-892/`（含 `steps.md` / `ax/` / `shots/` / `summary.md`），运行日志 `acceptance-892.log`。 |
+| native PASS | 场景 `893-list-marker-renumber-indent` **PASS**（WKWebView dev flavour，1/1，场景 10.3s）；`status.txt` = `PASS`，证据 `.local/probes/list-marker-width-dec02/native-893/`（含 `steps.md` / `ax/` / `shots/` / `summary.md`），运行日志 `acceptance-893.log`。 |
 | archived | 否：待独立 reviewer clean/merge 后由 tower 按五要件归档。 |
 
 五要件逐条：

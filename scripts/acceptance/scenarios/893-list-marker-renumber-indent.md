@@ -4,8 +4,8 @@
 # 但 `   1. child` 仍是 3 空格——按 CommonMark 已不是 nine 的子项（解析深度 2→1）。
 # 本场景判 WKWebView 下的落盘源码：子项/孙项缩进随内容列同步 +1，未受影响行不动，
 # 一次 ⌘Z 完整还原。解析树嵌套深度归 unit / chromium 层（AX 不暴露列表层级）。
-id: "892-list-marker-renumber-indent"
-item: 892
+id: "893-list-marker-renumber-indent"
+item: 893
 tier: full
 title: 有序列表 Enter 自动重排（9→10）后子项/孙项缩进同步，一次撤销还原
 fixtures: [list-marker-renumber.md]

@@ -300,4 +300,4 @@
 | 889 | `889-markdown-visible-width` | Markdown 不折行可见窗口：正文横滚不越出阅读栏、行尾可达、全选复制不含 chrome、源文件零改写 | full |
 | 890 | `890-logical-line-selection-tab` | 折行逻辑行扩选 → 列表缩进端到端：两次 ⌃⇧N 恰好覆盖 ALPHA、BRAVO 两条逻辑行（折行只计一行），⌘J 只缩进这两行、CHARLIE 逐字节不动，一次撤销还原 | full |
 | 891 | `891-shell-overscroll-boundary-nov30` | 壳层滚动边界：内容 pane 到底 / 到顶继续滚不抬高 modeline（单双 pane、长短文、窗口尺寸） | full |
-| 892 | `892-list-marker-renumber-indent` | 有序列表 Enter 自动重排（9→10）后子项/孙项缩进同步，一次撤销还原 | full |
+| 893 | `893-list-marker-renumber-indent` | 有序列表 Enter 自动重排（9→10）后子项/孙项缩进同步，一次撤销还原 | full |

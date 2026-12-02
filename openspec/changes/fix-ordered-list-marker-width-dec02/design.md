@@ -114,7 +114,7 @@ if (extra) {
   显示编号。
 - chromium（`tests/visual/scenes/list-enter-renumber.spec.ts`）：真键位链路 + 真 History
   扩展，判源码与一次 undo；像素层不改基线。
-- 真机（`scripts/acceptance/scenarios/892-list-marker-renumber-indent.md`）：WKWebView 下
+- 真机（`scripts/acceptance/scenarios/893-list-marker-renumber-indent.md`）：WKWebView 下
   按 Enter、⌘S 落盘，判源码缩进与子项缩进；无法执行时如实登记，不记 PASS。
 - 反向必红：临时关闭后代同步（返回 null）跑同一批单测，确认矩阵判红；恢复后判绿。读数落
   `.local/probes/list-marker-width-dec02/`。
