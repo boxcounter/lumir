@@ -77,10 +77,11 @@
       三种序列 + 普通 Enter / Escape，读 DOM 事实（编辑态是否在、值、焦点、搜索计数、设置状态行）。
 - [x] 6.2 新增验收场景 892（tree 重命名 / 新建、search 三类序列 + 普通 Enter 正向 + Escape），
       断言读驱动 JSONL；正文如实声明「合成事件、非原生 IME，原生 TSM 仍归 156 / 262 人工矩阵」。
-- [x] 6.3 真机执行该场景：**未执行（环境 INVALID）**——同机安装版 Lumir 实例（pid 47521）被
-      `assertNoForeignLumir` 预检挡住，按 AGENTS.md 安装版实例不代退；登记 `NATIVE_IME_NOT_RUN`，
-      不宣称原生输入法 PASS。场景与驱动已就绪，安装版退出后可复跑
-      `node scripts/acceptance/run.mjs 892`。
+- [x] 6.3 真机执行该场景：**PASS**（`status.txt` = PASS，42 条断言 / 0 FAIL，场景 20.2s；
+      `.local/acceptance/2026-12-02/892-input-face-ime-enter-dec02/`）。r1 的
+      「右键目标在可视区外」归测试 oracle 缺陷，改用 `aaa-` 前缀的靠前文件后通过。这是真实
+      WKWebView 里的**合成 IME 序列**，不证明原生 TSM / 候选窗；`NATIVE_IME_UNREACHED` 边界仍在，
+      MUST NOT 读成原生输入法 PASS。
 
 ## 7. 门禁与归档记录
 
@@ -109,3 +110,5 @@
       窗内 `⇧Enter` 被吞是既有语义），不为迎合文档改变 composer。
 - [x] 8.4 返修后复跑：`pnpm test` 2248/2248；新视觉 15/15；回归 164/164；根 / visual tsc exit 0；
       docs-check PASS；validate 40/40；archive-check PASS（17 份 delta / 14 条 MODIFIED / 259 段）。
+- [x] 8.5 真机 892 复跑 PASS（42 断言 / 0 FAIL，场景 20.2s）；r1 的右键目标可见性归测试 oracle
+      缺陷，按 47b 的「靠前文件」惯例改用 `aaa-ime.md`，未用坐标硬绕。合成序列边界如实保留。

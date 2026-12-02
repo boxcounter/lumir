@@ -6,28 +6,34 @@
 id: "892-input-face-ime-enter-dec02"
 item: 892
 tier: full
-fixtures: [plain.md]
 title: "原生输入面的 IME 就地键：tree 重命名 / 新建、search 三种确认序不动作，普通 Enter / Escape 照常"
 steps:
+  # 树里 resetVault 会铺满全套 fixture 文件，原目标 `plain.md` 落在可视区外（真机实测 y=3066）。
+  # 沿用 47b 的「靠前文件」惯例：新建一个 `aaa-` 前缀的文件，排序后稳定落在树顶可视区，
+  # 右键走真实指针事件时目标在窗口内。
+  - name: 造一个靠前的重命名目标（aaa- 前缀保证排序在树顶）
+    do: vaultWrite
+    file: aaa-ime.md
+    content: "# 纯文本基线\n\n第一行内容。\n\n第二行内容。\n\n第三行内容。\n"
   - name: 建一个可右键的目录行（新建文件的落点）
     do: vaultWrite
     file: sub/note.md
     content: "# 子目录探针\n\n给新建文件一个目录行。\n"
   - name: 等树收敛到两个目标行
     do: waitFor
-    waitFor: { has: ["plain.md", "sub"] }
+    waitFor: { has: ["aaa-ime.md", "sub"] }
     timeoutMs: 20000
     expect:
       - label: 树里有可重命名的文件行
-        ax: { has: "plain.md" }
+        ax: { has: "aaa-ime.md" }
       - label: 树里有可新建文件的目录行
         ax: { has: "sub" }
       - shot: 00-启动现场
 
   # ── tree 重命名：三种确认序都不提交 ─────────────────────────────────────
-  - name: 打开 plain.md 的右键菜单
+  - name: 打开 aaa-ime.md 的右键菜单
     do: click
-    target: { role: AXButton, name: "^plain.md$", button: right }
+    target: { role: AXButton, name: "^aaa-ime.md$", button: right }
     expect:
       - label: 菜单在场
         ax: { has: "重命名…" }
@@ -36,7 +42,7 @@ steps:
     target: { any: "重命名…" }
     expect:
       - label: 内联编辑框在场且预填原名
-        ax: { has: '/AXTextField = "plain.md" /' }
+        ax: { has: '/AXTextField = "aaa-ime.md" /' }
 
   - name: 序列①：组合期 Enter（isComposing=true / keyCode=229）
     do: imeDrive
@@ -49,7 +55,7 @@ steps:
       - label: 编辑态与输入串保留
         file:
           path: "env:acceptance/ime/native-input-composing-229.jsonl"
-          jsonl: { run_tag: "$runTag", element_present_after: true, value_after: "plain.md", focused_after: true }
+          jsonl: { run_tag: "$runTag", element_present_after: true, value_after: "aaa-ime.md", focused_after: true }
 
   - name: 序列②：组合期确认拍（isComposing=false / keyCode=229）
     do: imeDrive
@@ -62,7 +68,7 @@ steps:
       - label: 编辑态与输入串保留
         file:
           path: "env:acceptance/ime/native-input-resolved-229.jsonl"
-          jsonl: { run_tag: "$runTag", element_present_after: true, value_after: "plain.md" }
+          jsonl: { run_tag: "$runTag", element_present_after: true, value_after: "aaa-ime.md" }
 
   - name: 序列③：compositionend 后的普通 Enter（WebKit end-first）
     do: imeDrive
@@ -75,9 +81,9 @@ steps:
       - label: 编辑态与输入串保留
         file:
           path: "env:acceptance/ime/native-input-end-first.jsonl"
-          jsonl: { run_tag: "$runTag", element_present_after: true, value_after: "plain.md" }
-      - label: 磁盘上 plain.md 仍在（三次序列都没有提交）
-        file: { path: plain.md, exists: true }
+          jsonl: { run_tag: "$runTag", element_present_after: true, value_after: "aaa-ime.md" }
+      - label: 磁盘上 aaa-ime.md 仍在（三次序列都没有提交）
+        file: { path: aaa-ime.md, exists: true }
       - shot: 01-三次序列后
 
   - name: Esc 退出编辑态（普通 Escape，应用接管）
@@ -85,23 +91,23 @@ steps:
     key: "escape"
     expect:
       - label: 内联编辑框已退出
-        ax: { not: "重命名 plain.md" }
+        ax: { not: "重命名 aaa-ime.md" }
 
   # ── tree 重命名：普通 Enter 正向对照 ───────────────────────────────────
   - name: 重新打开重命名
     do: click
-    target: { role: AXButton, name: "^plain.md$", button: right }
+    target: { role: AXButton, name: "^aaa-ime.md$", button: right }
   - name: 点「重命名…」
     do: click
     target: { any: "重命名…" }
   - name: 输入新名（replace：先真实 ⌘A 再注入）
     do: typeInNode
-    target: { role: AXTextField, name: "plain.md|renamed.md" }
-    text: "renamed.md"
+    target: { role: AXTextField, name: "aaa-ime.md|aaa-renamed.md" }
+    text: "aaa-renamed.md"
     replace: true
     expect:
       - label: 输入框里是新名
-        ax: { has: '/AXTextField = "renamed.md" /' }
+        ax: { has: '/AXTextField = "aaa-renamed.md" /' }
   - name: 普通 Enter 提交
     do: imeDrive
     ime: { case: native-input, selector: ".ft-row.is-editing .ft-edit", sequence: plain-enter }
@@ -116,13 +122,13 @@ steps:
           jsonl: { run_tag: "$runTag", element_present_after: false }
   - name: 等 watcher 把新名收敛进树
     do: waitFor
-    waitFor: { has: ["renamed.md"] }
+    waitFor: { has: ["aaa-renamed.md"] }
     timeoutMs: 20000
     expect:
-      - label: 磁盘上出现 renamed.md
-        file: { path: renamed.md, exists: true }
-      - label: 磁盘上不再有 plain.md
-        file: { path: plain.md, exists: false }
+      - label: 磁盘上出现 aaa-renamed.md
+        file: { path: aaa-renamed.md, exists: true }
+      - label: 磁盘上不再有 aaa-ime.md
+        file: { path: aaa-ime.md, exists: false }
       - shot: 02-普通-Enter-改名后
 
   # ── tree 新建文件：三种确认序都不创建 ───────────────────────────────────
@@ -189,9 +195,9 @@ steps:
       - shot: 04-普通-Enter-新建后
 
   # ── search：三种确认序不导航，普通 Enter 导航，普通 Escape 关闭 ───────────
-  - name: 打开 renamed.md
+  - name: 打开 aaa-renamed.md
     do: click
-    target: { role: AXButton, name: "^renamed.md$" }
+    target: { role: AXButton, name: "^aaa-renamed.md$" }
     expect:
       - label: 正文在场
         editor: { has: "纯文本基线" }
@@ -279,5 +285,5 @@ WKWebView 里按观测序列工作。它**不证明**原生 TSM / 候选窗 / ma
 （重命名 / 新建）与搜索导航，避免场景体量失控。设置面的真机行为由既有设置场景与后续批次承担。
 
 **判据来源**：全部来自驱动 JSONL（`env:acceptance/ime/native-input-<sequence>.jsonl`）；
-场景不按 AX 文本猜按键是否被消费。tree 的正向对照另用磁盘事实（`renamed.md` 出现 /
-`plain.md` 消失 / `sub/未命名笔记.md` 出现）证明提交链路真的跑通。
+场景不按 AX 文本猜按键是否被消费。tree 的正向对照另用磁盘事实（`aaa-renamed.md` 出现 /
+`aaa-ime.md` 消失 / `sub/未命名笔记.md` 出现）证明提交链路真的跑通。

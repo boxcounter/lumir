@@ -112,7 +112,7 @@
 | implemented | 是 | 实现提交 `5d9f345b`；K3 返修提交 `0b3225dd`（分支 `fix-input-face-ime-keys-dec02`） |
 | released | 否 | 本批不打包（未进 release 产物） |
 | machine PASS | 是 | `pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full-r2.log`）；新视觉场景 `15 passed`；回归 `164 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS（`docs-check-r2.log`）；`openspec-archive-check.mjs` PASS（17 份 delta / 14 MODIFIED / 259 段，`archive-check-r2.log`）；`validate --all --strict` 40/40（`validate-r2.log`）；`acceptance/run.mjs --check` 316 场景 PASS |
-| native PASS | 否 | `NATIVE_IME_NOT_RUN`：同机安装版 Lumir 实例（pid 47521）被 `assertNoForeignLumir` 挡跑，未执行场景 892；驱动与场景已就绪，安装版退出后可复跑。MUST NOT 读成原生输入法 PASS |
+| native PASS | 是 | 场景 892 **PASS**（真实 WKWebView，42 条断言 / 0 FAIL，场景 20.2s；`.local/acceptance/2026-12-02/892-input-face-ime-enter-dec02/status.txt`，复跑日志 `.local/probes/input-ime-dec02/acceptance-892-r2.log`）。这是**合成 IME 序列**，不证明原生 TSM / 候选窗；`NATIVE_IME_UNREACHED` 边界仍在，MUST NOT 读成原生输入法 PASS |
 | archived | 否 | 待归档 |
 
 **评审返修（K3 changes requested，2026-12-02）**：
@@ -138,5 +138,6 @@
    `validate --all --strict` 40 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本
    change 条目（backlog-check 80/80 行 PASS）。
 
-**失败与 finding 归类**：本批唯一未通过项为环境 INVALID（安装版实例挡跑），不计产品 FAIL；
-无 oracle 缺陷、无产品缺陷、无需求 / 视觉迭代。
+**失败与 finding 归类**：r1 真机跑批的「右键目标在可视区外」归 **测试 oracle 缺陷**（场景选了
+排序靠后的 `plain.md`），修正为 `aaa-` 前缀的靠前文件后 PASS；不计产品 FAIL。r1 之前安装版实例
+挡跑归环境 INVALID。本轮无产品缺陷、无需求 / 视觉迭代。
