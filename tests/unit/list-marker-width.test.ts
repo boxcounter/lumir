@@ -28,6 +28,8 @@ import { listLineInfo, listLineRender, markerTextAt } from "../../src/preview/li
 import type { EditorMode } from "../../src/bindings/EditorMode.ts";
 import { completeTree } from "./syntax-tree.ts";
 
+type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
+
 const MD: Extension[] = [markdown({ base: markdownLanguage, extensions: [GFM] })];
 
 interface PressResult {
@@ -92,7 +94,7 @@ function lineShape(doc: string, token: string): { indent: number; depth: number;
   const anchor = marker
     ? marker.markerFrom
     : line.from + Math.max(0, line.text.search(/[^ \t>]/));
-  let node = syntaxTree(state).resolveInner(anchor, 1);
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(anchor, 1);
   let depth = 0;
   while (node && node.name !== "Document") {
     if (node.name === "ListItem") depth += 1;
