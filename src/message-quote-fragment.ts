@@ -1,7 +1,7 @@
 // 消息摘录跳回的片段定位（change fix-message-quote-fragment-dec02）。
 //
-// 分层：本模块是**纯逻辑 + 结构 DOM 投影**——不读布局、不写滚动、不建 Range（`rangeForFragment`
-// 只做 Range 构造，供面板同步调用）。消费者：
+// 分层：本模块是**纯逻辑 + 结构 DOM 投影**——不读布局、不写滚动；唯一的结构性 DOM 出口是
+// `rangeForFragment`，只构造 Range 供面板同步测量并立即丢弃。消费者：
 //   - src/message-quote-gesture.ts 的消息身份判定（role + at 唯一）；
 //   - src/harness-panel.ts 的 jumpToMessageQuote（投影 → 匹配 → Range → transcript.scrollTop）。
 //
