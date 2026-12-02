@@ -3734,7 +3734,7 @@ composer 图片卡片 SHALL 提供 `@` 钮，点击在当前文本选区插入�
 
 系统 SHALL 提供消息摘录手势：在 transcript 用户 / 助手消息体内选中片段后出现浮动「摘录到对话」钮，点击把消息摘录按「CM 对话输入区与区外附件」的落位规则加入对话输入区；面板未打开时先打开。选区稳定时机、落点钳制、排除思考 / 工具 / 批准 / 引用卡内部选区和两手势互斥不变。附件呈现竖条、至多两行摘录、`对话 · 角色` 出处、移除钮与完整摘录 / 绝对时间 hover；数据保留 role、可缺 at 与所见文本。
 
-点击附件 SHALL 按 role+at → 摘录原文搜索 → 失锚 toast 的三层路径跳回并瞬态高亮，MUST NOT 静默跳到其他消息。插入 SHALL 按 caret 落位规则执行：可能拆行 / 补行、caret 落到卡片下方行首，MUST NOT 删除问题文字；完成后焦点回文本区。携带消息摘录时继续跳过视口注入；历史快照仍按留存原文还原消息摘录卡及其历史交错位置。
+点击附件 SHALL 按 role + at 唯一定位来源消息：`at` 缺失或 role + at 命中 0 条 / 多条时 MUST 只提示、不滚动、不高亮，MUST NOT 退回摘录原文全文搜索；消息唯一且摘录片段在该消息渲染文本中唯一时 SHALL 按片段 Range 几何只滚 transcript 并保留整消息瞬态高亮；片段找不到、歧义或几何不可测时 SHALL 滚到该消息并明确提示未精确定位片段，MUST NOT 猜第一个命中。插入 SHALL 按 caret 落位规则执行：可能拆行 / 补行、caret 落到卡片下方行首，MUST NOT 删除问题文字；完成后焦点回文本区。携带消息摘录时继续跳过视口注入；历史快照仍按留存原文还原消息摘录卡及其历史交错位置。
 
 #### Scenario: 消息摘录入 tray 后可继续输入
 
@@ -3751,6 +3751,18 @@ composer 图片卡片 SHALL 提供 `@` 钮，点击在当前文本选区插入�
 composer 的 Emacs 文本导航族 SHALL 经统一键位表 `text` 作用域分发，并适配到 CM EditorView / EditorState；MUST NOT 再由旧块模型或浏览器原生 contenteditable caret 决定。键位覆盖不变：⌃F/B、⌃A/E、⌃N/P、⌃D/H、⌥D/⌥⌫、⌃K/Y、⌃T、扩选六键与按词扩选；族外键位路径不变。
 
 所有命令只作用于纯文本。字符与视觉行移动、逻辑行首尾和扩选 SHALL 用 CM 移动原语；扩选 anchor 不动。字素簇 / 词边界 SHALL 复用编辑器共享扫描核；⌃D/H 与**折叠光标上的无修饰物理 Backspace** 删除一个字素簇或选区（同一份 `clusterBackward` 步长），⌥D/⌥⌫ 按词 kill，⌃K kill 到逻辑行尾（在行尾则杀行界），⌃Y 插入共享 kill 槽，⌃T 转置相邻字素簇。kill 槽继续跨编辑器 / composer 共用，内容不含卡片。任何文本命令 MUST NOT 添加、移除或重排卡片；anchor 按精确偏移随文档映射（MUST NOT 钳到行首），不属于「重排」。
+
+composer 的卡片是零长度块级 widget：同一文档偏移在视觉上把文字拆成上、下两行。落在**行中卡片锚点**
+（该偏移严格位于所在文本行的行首与行尾之间）的**折叠 caret** SHALL 归属卡片**下方**那一行——模型侧
+SHALL 以 `assoc = -1` 表达该归属，使 DOM 选区同步把原生 caret 解析到卡片下方行，MUST NOT 停在卡片
+上方行的行尾。⌃F / ⌃B、←/→ 与选区折叠 SHALL 把落在该锚点的折叠 caret 归一为这一归属；落点仍由 CM 的
+移动原语决定，归一只改 `assoc`：MUST NOT 改动 head / anchor / goalColumn / bidiLevel，MUST NOT 修改
+文档或追加第二条事务，MUST NOT 改写卡片 anchor 或 `mapPos` 语义。行首卡片锚点（偏移等于所在行行首）
+与无卡片文本 MUST NOT 被归一，行为与本节之前逐条相同。非空选区（⇧ 扩选的中间态）MUST 保持 CM 的
+anchor / head / `assoc` 端点语义，其折叠后的落点同样服从本条。输入点仍是模型的 head，归一只影响原生
+caret 的侧别，键入 MUST 继续落在卡片下方。判据 MUST 是原生 DOM Selection 的节点 / offset / 矩形，
+MUST NOT 用 `coordsAtPos`、`caretRangeFromPoint` 或任何坐标测量反推 caret 归属——坐标读数不是原生
+caret 的可靠 oracle（Chromium 与 WebKit 均已实测）。
 
 物理 Backspace / Delete 的 `deleteContentBackward` / `deleteContentForward` SHALL 由 composer 的 `beforeinput` 闸门按统一选区事务合同处理：单区间非空选区 MUST `preventDefault()` 并按 `state.selection` 删除；折叠 caret 上只有 Backspace（`deleteContentBackward`）由本闸门接管，按同一份 `clusterBackward` 删一个整字素簇，forward Delete 交还原生路径。一次删除 = 一条 history 步（一次 undo 复原）。修饰键变体（`deleteWordBackward` / `deleteHardLineBackward` / `deleteSoftLineBackward`）、IME 组合期、只读会话与多区间 MUST NOT 被本闸门改变；MUST NOT 在 composer 侧复制第二份字素判定表。
 
@@ -3770,6 +3782,25 @@ composer 的 Emacs 文本导航族 SHALL 经统一键位表 `text` 作用域分�
 
 - **WHEN** 在编辑器 kill 一段多行文本后到 composer yank，再反向操作
 - **THEN** 两侧使用同一 kill 槽与连续 kill 合并规则，多行文本进入当前文本选区，卡片不成为 kill 内容
+
+#### Scenario: 行中卡片锚点后的原生 caret 归属
+
+- **WHEN** composer 文档为 `AABB`、一张卡片 anchor 为 2（行中），caret 在 3，用户按 ⌃B（或 ←）
+- **THEN** 模型 caret 为 `head = 2 / assoc = -1`，原生 DOM Selection 折叠在卡片下方 `BB` 行的行首
+  （offset 0），MUST NOT 停在卡片上方 `AA` 行的行尾；随后键入的字符落在卡片下方，块序为
+  `[AA, card, XBB]`
+
+#### Scenario: 扩选与折叠的锚点归属
+
+- **WHEN** caret 在行中卡片锚点右侧，用户按 ⇧⌃B 扩选到锚点，再按 ⌃B 折叠
+- **THEN** 扩选期间 anchor / head 与 CM 的端点语义不变（`head = 2`、`anchor = 3`）；折叠后原生
+  caret 在卡片下方行首，MUST NOT 停在卡片上方行尾
+
+#### Scenario: 行首锚点与无卡文本不被归一
+
+- **WHEN** 卡片 anchor 为 0（行首）或 composer 没有卡片，caret 从锚点右侧按 ⌃B 回到该位置
+- **THEN** 原生 caret 落在该位置的可见行（行首锚点下为卡片下方行的行首；无卡文本为同一行的字符
+  边界），行为与本增量之前一致；行首锚点 MUST NOT 被当作行中锚点归一
 
 ### Requirement: CM composer 的文本全选
 
@@ -6022,3 +6053,60 @@ MUST NOT 因本条款新增 Tab 停靠点或接管文本编辑按键。
   并通过真实指针事件核对动作 / 父卡副作用；只读取 CSS 声明 MUST NOT 被判为命中 PASS
 - **AND** 每条断言分别以尺寸回退、相邻重叠、祖先裁切、正文覆盖或事件隔离失效等必红输入实测 FAIL，
   恢复后实测 PASS，红 / 绿证据分别留存
+
+### Requirement: 审批理由输入面的 IME 让路
+
+审批卡（会话内批准卡与子运行批准卡）的「理由」`textarea` 是以 `⌘Enter` / `⌃Enter` 拒绝的就地键
+输入面。它的 IME 准入 SHALL 使用 `src/ime-keys.ts` 的共享谓词 `isImeKeydown`（合同
+`docs/specs/text-input-faces.md` 的 T4），MUST NOT 在面板里另写一份 `isComposing` 判断。
+输入法组合期（`isComposing` 为真或 `keyCode === 229`）的 `⌘Enter` / `⌃Enter` MUST NOT 执行拒绝、
+MUST NOT 被本层 `preventDefault`，理由文本与待批状态 SHALL 保留。IME 的候选确认键是无修饰
+Enter，`⌘Enter` / `⌃Enter` 不是确认键，因此不适用 `compositionend` 后的确认窗；本面 MUST NOT
+把无修饰 Enter 当拒绝动作。非组合期的 `⌘Enter` / `⌃Enter` SHALL 照常拒绝并 `preventDefault`，
+决策保持既有幂等（同一批准项只有第一次生效）。
+
+#### Scenario: 组合期 ⌘Enter 不拒绝
+
+- **WHEN** 理由框处于输入法组合期（`isComposing=true` 或 `keyCode=229`），用户按 `⌘Enter`
+- **THEN** 批准项仍待批、理由文本逐字保留、没有发出批准决策；该 keydown 的
+  `defaultPrevented` 为 `false`
+
+#### Scenario: 普通 ⌘Enter 仍拒绝
+
+- **WHEN** 没有组合，用户在理由框输入原因后按 `⌘Enter`
+- **THEN** 批准项被拒绝一次，理由进入终态记录；该 keydown 的 `defaultPrevented` 为 `true`
+
+### Requirement: 消息摘录跳回的片段定位
+
+点击消息摘录附件时，系统 SHALL 只用 `role + at` 定位来源消息。`at` 为 null 时 MUST 提示不支持并不滚动，MUST NOT 用摘录原文搜索替代；role + at 命中 0 条或多条时 MUST 判失锚并只提示，MUST NOT 滚动、高亮或改猜其他消息。消息身份 MUST NOT 由摘录原文全文搜索决定。
+
+来源消息唯一时，系统 SHALL 在该消息**全部** `.lumir-hp-body` 的渲染文本投影中定位摘录片段，MUST NOT 只读第一个 body。投影 SHALL 带投影偏移 → TextNode 映射，并覆盖段落边界、`<br>`、行内拆分、列表、表格与 `pre` 的分隔形态；MUST NOT 用 `textContent` 直接代替 `selection.toString()` 口径。定位 SHALL 精确匹配优先、去空白匹配兜底；任一匹配出现多处时 MUST 判歧义，MUST NOT 取第一个。
+
+片段唯一且 Range 几何可测时，滚动 SHALL 按 Range 矩形计算：片段不高于 transcript 可视带时居中；片段高于可视带时其起始行顶部对齐并保留上下文。滚动 MUST 只写 `transcript.scrollTop`，MUST NOT 调用 `scrollIntoView` 或滚动祖先容器；Range 只允许在本次同步执行内使用，MUST NOT 跨帧持有。成功跳回 SHALL 保留现有整条消息瞬态高亮，MUST NOT 新增片段高亮、band 或其他视觉物种。
+
+片段找不到、出现多处或 Range 几何不可测时，系统 SHALL 把来源消息滚入 transcript 可视带并提示未精确定位片段；整消息瞬态高亮保持。跳回 MUST NOT 改写消息 DOM（揭示不得引入包裹元素、标记或持久装饰）。卡片数据模型与投递协议 MUST 保持 `role / at / text` 三项，MUST NOT 新增 offset / occurrence / index，MUST NOT 为旧会话卡片做迁移或兼容层。
+
+#### Scenario: 长消息中片段唯一时跳到引文
+
+- **WHEN** 点击一条消息摘录卡，role + at 唯一命中一条高度超过 transcript 可视带的消息，且摘录片段在该消息全部 body 的渲染文本中恰出现一次
+- **THEN** transcript 滚动到引文 Range 所在的几何位置：片段不高于可视带时居中，高于可视带时起始行顶部对齐并留上下文；引文 Range 落在 transcript 可视带内，整条来源消息瞬态高亮，消息 DOM 不被改写
+
+#### Scenario: 片段重复时不猜位置
+
+- **WHEN** 来源消息唯一，但同一摘录片段在该消息中出现两处或更多
+- **THEN** 系统滚到来源消息并提示「未精确定位片段」，不选择第一处，不新增片段视觉标记
+
+#### Scenario: 无时间戳旧消息不被全文搜索替代
+
+- **WHEN** 卡片的 at 为 null，或 role + at 在当前 transcript 命中 0 条 / 多条
+- **THEN** 系统只提示（无时间戳给「不支持」、其余给失锚），transcript 滚动位置不变、无高亮；即使别的消息含相同摘录原文也不跳过去
+
+#### Scenario: 流式多 body 消息的后段片段
+
+- **WHEN** 来源消息因流式分段含多个 `.lumir-hp-body`，摘录片段只出现在第二个或更后的 body 中
+- **THEN** 定位遍历全部 body 并命中该片段，按片段几何滚动；MUST NOT 因只读第一个 body 而误判片段不存在
+
+#### Scenario: 跳回不改写消息内容
+
+- **WHEN** 任意成功或降级的跳回发生
+- **THEN** 来源消息的 `innerHTML` 与跳回前逐字相同，不出现新的包裹元素、片段标记或常驻装饰

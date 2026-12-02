@@ -498,6 +498,8 @@ MUST NOT 被写进 `aria-activedescendant`。
 并保持阅读位置，被动关闭不抢焦点。本条与 `docs/specs/selector-contract.md` 的选择器交互合同同源；
 条目级细节以本合同为准，合同本身不在本文件复制。
 
+IME 确认拍（WebKit end-first）SHALL 走同一份共享确认窗：`compositionend` 之后确认窗内的无修饰 `Enter` MUST NOT 接受当前项、MUST NOT 跳转、MUST NOT 关闭浮层，MUST NOT `preventDefault`；确认窗外的 `Enter` SHALL 保持既有接受行为。
+
 #### Scenario: 组合期不导航不接受
 
 - **WHEN** 浮层打开、焦点在筛选输入框，输入法组合进行中（`isComposing` 为真或 `keyCode === 229`）

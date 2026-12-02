@@ -706,6 +706,13 @@ MUST NOT 另建 origin 表、复制规则到 `web_access` 或误改 allow / 其�
 `settings_revision_conflict` 且文件逐字节不变。移除 / 清空只影响 deny：在默认 `allow_all` 下恢复允许，
 在 `ask` 下恢复 Ask，MUST NOT 暗中重置 approval 或重写会话历史。
 
+origin 新增输入框的就地 `Enter` SHALL 经 `src/ime-keys.ts` 的共享 IME 准入（合同
+`docs/specs/text-input-faces.md` 的 T4），MUST NOT 在设置面板里另写一份 `isComposing` 判断。
+组合期与 IME 确认拍（`compositionend` 后确认窗内的无修饰 Enter）的 `Enter` MUST NOT 调用
+`addOrigin`、MUST NOT 把草稿标记为脏、MUST NOT 被本层 `preventDefault`；输入串与面板状态 SHALL
+保留。非组合期、确认窗外的无修饰 `Enter` SHALL 照常新增（与点击「添加」等价），并
+`preventDefault`。
+
 默认 Allow SHALL NOT 被表述为网页可以修改授权。该区与工具结果 SHALL 持续显示 query / URL、provider、
 费用、Lumir 预检 + DeepSeek 双路外发与 untrusted 提示；只有 `approval=ask` 时才显示批准卡，
 其依据 SHALL 为独立 `WebAccessPolicy{approval:"ask"}`，不得复用 `ModeDefault` 或 full_access 档释义。
@@ -747,6 +754,18 @@ Web 专用持久 allow / 免问动作 MUST NOT 作为本区状态生成，origin
 - **WHEN** approval 缺省为 `allow_all`，模型连续搜索并抓取多个 origin
 - **THEN** 不出现逐次批准卡，跨 origin 经完整硬校验与 deny 判定后直接执行；工具行 / 结果仍保留
   完整 query / URL、provider、费用与 `trust:"untrusted"`，设置区不会把该行为描述为网页可改授权
+
+#### Scenario: 组合期与确认拍 Enter 不新增 origin
+
+- **WHEN** origin 输入框处于输入法组合期，或在 `compositionend` 后的确认窗内送达无修饰 Enter
+- **THEN** 草稿不新增 origin、不被标记为脏、不产生 `settings_apply`；输入串逐字保留、
+  `defaultPrevented` 为 `false`
+
+#### Scenario: 普通 Enter 仍新增 origin
+
+- **WHEN** 没有组合、也不在确认窗内，用户在 origin 输入框按 Enter
+- **THEN** 草稿新增该 origin 并标记为脏，与点击「添加」等价；该 keydown 的 `defaultPrevented`
+  为 `true`
 
 ### Requirement: 设置面板的形态、范围与阅读栏宽例外
 

@@ -43,7 +43,8 @@
 - [x] 5.1 证据落主仓 `.local/probes/list-marker-width-dec02/`，不落 worktree。
 - [x] 5.2 commit 到本分支；不 merge / push / 归档。
 - [x] 5.3 在 proposal 的节点 2 块写 implemented / machine / native / archived 状态与指针。
-- [ ] 5.4 独立 reviewer clean/merge 与 tower 归档（非 worker 范围；未勾以保持「未完成」状态）
+- [x] 5.4 独立 reviewer clean/merge 与 tower 归档：K3 clean/merge 绑 `e9f85882`（P1/P2/P3=0），
+      合并 `57389399`；本批归档并跑 `--archived`，读数见 proposal 节点 2
 
 ## 6. 评审返修（K3 r1，2026-12-02）
 
@@ -53,4 +54,7 @@
       逐行定位缩进区间；补 1–3 个空格与逐行不同前缀的深度测试，并核对渲染消费者共用同一份判定。
 - [x] 6.3 更新 L9 / design 的 tab 与引用前缀口径；反向必红与全量单测 / tsc / docs-check /
       validate / archive-check 复跑。
-- [ ] 6.4 K3 返修后的视觉 / 真机门禁由主会话按需重跑（本 worker 未重复全量 visual / 原生）。
+- [x] 6.4 K3 返修后的视觉 / 真机门禁：完整视觉 `GATE RESULT: 15/15 PASS（SKIP 0）`
+      （`.local/missions/list-marker-width-dec02/gate-visual-after-k3.log`）；native 893 复跑
+      1/1 PASS（`.local/probes/list-marker-width-dec02/acceptance-893-after-k3.log`，17.4s）。
+      验收目录原件随 mission worktree 清理，主仓副本 `native-893/status.txt` = PASS（17 断言）。

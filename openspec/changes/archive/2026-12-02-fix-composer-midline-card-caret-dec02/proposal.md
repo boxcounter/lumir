@@ -78,8 +78,23 @@ Alex 于 2026-12-02 对「卡片后左移：共享导航的视图层模式问题
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 本分支提交（tip 以 git 历史为准）：`src/harness-composer.ts` 的 `moveComposerChar` + `normalizedCardCaret`；键位表 / 卡片 anchor / `mapPos` / decoration 未动 |
+| implemented | 是 | 合并提交 `f164bc3d5199854c811820f4eb0abf81e31b9c24`（K3 评审绑定 tip `4dd76089799fc2e5ad7d96b8aec02c33bcc8f747`）；实现只动 `src/harness-composer.ts` 的 `moveComposerChar` + `normalizedCardCaret`，键位表 / 卡片 anchor / `mapPos` / decoration 未动 |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `pnpm test`：`ℹ tests 2240 / pass 2240 / fail 0`（`.local/probes/composer-caret-dec02/green/unit-all.log`）；根 `tsc --noEmit` exit 0（`green/tsc-root.log`）；`tests/visual` 的 `tsc --noEmit` exit 0（`green/tsc-visual.log`）；目标场景 `chromium` + `webkit-realua` 各 10/10：`20 passed`（`green/visual.log`）；聚焦单测 45/45（`green/unit.log`） |
+| machine PASS | 是 | 完整视觉档 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/composer-caret-dec02/gate-visual.log`）；`pnpm test`：`ℹ tests 2240 / pass 2240 / fail 0`（`.local/probes/composer-caret-dec02/green/unit-all.log`）；根 `tsc --noEmit` exit 0（`green/tsc-root.log`）；`tests/visual` 的 `tsc --noEmit` exit 0（`green/tsc-visual.log`）；目标场景 `chromium` + `webkit-realua` 各 10/10：`20 passed`（`green/visual.log`） |
 | native PASS | 不适用（无真机项） | `scripts/acceptance` 的 AX 通道不暴露 contenteditable 光标位（场景 140 头部与 README 同口径）；桌面原生 caret 由 Playwright WebKit + 原生 DOM Selection 覆盖，是否补桌面取证由主会话裁决 |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `686dcc49f94db10684cc47b7cf22f2e3b8e843d4`；`--archived` PASS（1 条 MODIFIED / 9 段 / 人工恢复 0 / 声明认领 0） |
+
+**五要件（归档前）**：
+
+1. **方案已批准**：Alex 2026-12-02 对「卡片后左移：共享导航的视图层模式问题」无异议并要求安排（见本文件节点 1）。
+2. **独立 reviewer**：K3 verdict **clean / merge**，P1/P2/P3=0，绑定 `4dd76089`（`.local/reviews/composer-caret-dec02/k3-verdict.md`）。
+3. **tasks**：20/20 全部勾选；无放弃项。
+4. **门禁与真机证据**：machine PASS 见上表（完整视觉档与目标场景双引擎）；native 不适用，原因见上表。证据指针写记录时已 `ls`，均在主仓 `.local/`。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 20 份 delta，17 条 MODIFIED，对比 304 段，无静默丢段）；`validate --all --strict` 43 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 条目（`bash scripts/docs-check.sh` PASS，78/80 行）。
+
+**归档后记录**：
+
+- **归档提交**：`686dcc49f94db10684cc47b7cf22f2e3b8e843d4`。
+- **包装器输出**：`Task status: ✓ Complete`；`harness: update`；`~ 1 modified`；`Totals: + 0, ~ 1, - 0, → 0`；归档为 `2026-12-02-fix-composer-midline-card-caret-dec02`。
+- **修链**：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 724 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-02-fix-composer-midline-card-caret-dec02：1 条 MODIFIED，对比 9 段；人工恢复 0 段，声明认领 0 段）`。

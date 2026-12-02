@@ -68,9 +68,9 @@
 - [x] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 6.6 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入
       后判绿。两次读数记进证据；无断言变化写「无新增断言」
-- [ ] 6.7 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
+- [x] 6.7 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS /
       native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
-      **本 mission 只提交、不 merge / push / 归档**：五态表已填（implemented `1bc0a4ea`、
-      machine PASS、native PASS、archived=否），归档时的包装器输出与 `--archived` 读数由 tower
-      在归档批次补齐；tasks 因此保留本项未勾，不冒充已归档
+      归档批次已补齐：K3 clean/merge 绑 `95913aea`、合并 `d9aa2f42`；完整视觉 15/15、quick
+      13/13；native 121 + 423a PASS；归档提交与 `--archived` 读数写入 proposal 节点 2 的
+      「归档后记录」

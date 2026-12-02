@@ -9,8 +9,8 @@
 > change 的节点 1 批准；同时划定不改列表显示编号策略、不做保存时格式化、不把缩进统一成
 > 4 空格。实现不扩这些边界。
 >
-> 节点 2（归档放行）：待实现完成后按 [openspec-workflow.md](../../../docs/process/openspec-workflow.md)
-> 「节点 2：归档默认由独立评审 + 机器判据放行」五要件填写；本 change 不自行归档。
+> 节点 2（归档放行）：按 [openspec-workflow.md](../../../../docs/process/openspec-workflow.md)
+> 「节点 2：归档默认由独立评审 + 机器判据放行」五要件填写；本批由 tower 归档。
 
 ## Why
 
@@ -35,7 +35,7 @@
 
 ## What Changes
 
-- **合同条款**：在 [docs/specs/lists.md](../../../docs/specs/lists.md) 新增 L9——`Enter`
+- **合同条款**：在 [docs/specs/lists.md](../../../../docs/specs/lists.md) 新增 L9——`Enter`
   自动编号重排导致既有 ordered marker 内容列变化时，受影响项的后代行缩进 SHALL 同步平移
   相同列数，保持重排前后的解析嵌套深度与文本语义。
 - **实现层**：在 `src/enter-indent.ts` 委派上游续行命令处捕获该次事务，在**同一事务**内把
@@ -90,27 +90,32 @@ K3 对 `ed77bac0` 判 NOT clean / DO NOT MERGE，两个 finding 均已复现并�
 
 ## 节点 2 记录（归档前，2026-12-02）
 
-口径见 [openspec-workflow.md](../../../docs/process/openspec-workflow.md)「节点 2」；本 change 由
+口径见 [openspec-workflow.md](../../../../docs/process/openspec-workflow.md)「节点 2」；本 change 由
 worker 实现并提交，独立 reviewer 与归档由 tower 在其后执行，下表如实标注未完成项。
 
 | 状态 | 事实与指针 |
 |---|---|
-| implemented | 是：本分支 `fix-ordered-list-marker-width-dec02` 的实现提交（提交信息 `fix: 有序列表 Enter 自动重排后同步后代缩进`；hash 见分支 HEAD / 交接报告）。改动：`src/list-marker-reindent.ts`（新增）、`src/enter-indent.ts`、`docs/specs/lists.md` L9、spec delta、单测 / 视觉 / 验收场景。 |
+| implemented | 是：合并提交 `573893995bb0fa99f73db8ecea8e380b22ab5657`（K3 评审绑定 tip `e9f85882107d4e46cac63d821b3f67bb2b05e105`）。改动：`src/list-marker-reindent.ts`（新增）、`src/enter-indent.ts`、`docs/specs/lists.md` L9、spec delta、单测 / 视觉 / 验收场景。 |
 | released | 否：本批不打包。 |
-| machine PASS | K3 返修后：新单测 **25/25 PASS**（`.local/probes/list-marker-width-dec02/unit-green-after-k3.log`）；反向必红 **25 tests / 20 fail / 5 pass**（`unit-reverse-red-k3.log`）；全量单测 **2257/2257 PASS**（`unit-all-after-k3.log`）；`tsc --noEmit` 退出 0（`tsc-after-k3.log`）；`validate --all --strict` **40/40**（`openspec-validate-k3.log`）；archive-check 门禁模式 **PASS**（`archive-check-k3.log`）；`docs-check` **PASS**（`docs-check-k3.log`）。相关视觉场景 **40 passed** 与原生 893 PASS 是 K3 返修**之前**的读数（`visual-list-scenes.log` / `native-893/`），返修后未由本 worker 复跑，主会话可按需重跑。 |
-| native PASS | 场景 `893-list-marker-renumber-indent` **PASS**（WKWebView dev flavour，1/1，场景 10.3s，返修前一轮）；`status.txt` = `PASS`，证据 `.local/probes/list-marker-width-dec02/native-893/`（含 `steps.md` / `ax/` / `shots/` / `summary.md`），运行日志 `acceptance-893.log`。返修后未复跑原生，按主会话门禁处理。 |
-| archived | 否：待独立 reviewer clean/merge 后由 tower 按五要件归档。 |
+| machine PASS | K3 返修后：新单测 **25/25 PASS**（`.local/probes/list-marker-width-dec02/unit-green-after-k3.log`）；反向必红 **25 tests / 20 fail / 5 pass**（`unit-reverse-red-k3.log`）；全量单测 **2257/2257 PASS**（`unit-all-after-k3.log`）；`tsc --noEmit` 退出 0（`tsc-after-k3.log`）；完整视觉档 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/list-marker-width-dec02/gate-visual-after-k3.log`）；`validate --all --strict` PASS；archive-check 门禁模式 **PASS**（`archive-check-k3.log`）；`docs-check` **PASS**（`docs-check-k3.log`）。 |
+| native PASS | 场景 `893-list-marker-renumber-indent` 返修后复跑 **PASS**（WKWebView dev flavour，1/1，17.4s；`.local/probes/list-marker-width-dec02/acceptance-893-after-k3.log`）。验收目录原件随 mission worktree 清理；主仓副本 `.local/probes/list-marker-width-dec02/native-893/status.txt` = `PASS`（17 条断言，含 `steps.md` / `ax/` / `shots/` / `summary.md`），K3 返修只收窄测试可空类型、未改产品代码。 |
+| archived | 是：归档提交 `a75cb9aaf6b87583937621d7323e745d2eb42c10`；`--archived` PASS（1 条 MODIFIED / 30 段 / 人工恢复 0 / 声明认领 0）。 |
 
 五要件逐条：
 
 1. **方案已批准**：Alex 2026-12-02 明确要求安排本独立修复，视为节点 1 批准；实现未扩
    Non-goals（已核对：未改显示编号策略、未做保存期格式化、未把缩进统一成 4 空格）。
-2. **独立 reviewer**：**未执行**（worker 交接后由 tower 指派非作者 reviewer；本记录不冒充）。
-3. **tasks 完成**：除「待 reviewer / 归档」一项外全部勾选，未勾项已就地写明原因。
-4. **门禁与真机证据**：见上表；证据均在主仓 `.local/probes/list-marker-width-dec02/`（git 外）。
-5. **规格对账（归档前读数）**：`validate --all --strict` 40/40 PASS；`openspec-archive-check.mjs`
-   门禁模式 PASS（10 份 delta / 8 条 MODIFIED / 139 段 / 无静默丢段；归档队列 0 项已完成
-   change 均有唯一条目——本 change 尚有未勾项，未计入「已完成」）。未命中「必须找 Alex 的
-   例外类别」中的价值 / 行为裁决；审美手感与视觉基线未动。
+2. **独立 reviewer**：K3 verdict **clean / merge**，P1/P2/P3=0，绑定 `e9f85882`（`.local/reviews/list-marker-width-dec02/k3-verdict.md`）。
+3. **tasks 完成**：24/24 全部勾选；无放弃项。
+4. **门禁与真机证据**：machine PASS 与 native PASS 见上表；证据指针写记录时已 `ls`（worktree 原件已清理的，用主仓副本并注明）。
+5. **规格对账（归档前读数）**：`validate --all --strict` 40 passed / 0 failed；`openspec-archive-check.mjs`
+   门禁模式 PASS（扫过 10 份 delta，8 条 MODIFIED，对比 139 段，无静默丢段；归档队列有且仅有
+   一条本 change 条目）；`docs-check` PASS。未命中「必须找 Alex 的例外类别」中的价值 / 行为
+   裁决；审美手感与视觉基线未动。
 
-未合并 / 未 push / 未归档；`docs/backlog.md` 无需删除条目（本缺陷此前不在 backlog）。
+**归档后记录**：
+
+- **归档提交**：`a75cb9aaf6b87583937621d7323e745d2eb42c10`。
+- **包装器输出**：`Task status: ✓ Complete`；`editor-live-preview: update`；`~ 1 modified`；`Totals: + 0, ~ 1, - 0, → 0`；归档为 `2026-12-02-fix-ordered-list-marker-width-dec02`。
+- **修链**：`归档后修链 3 处（扫过 4 篇 Markdown / 3 条相对链接）`——proposal.md:12 `../../../docs/process/openspec-workflow.md → ../../../../docs/process/openspec-workflow.md`；:38 `../../../docs/specs/lists.md → ../../../../docs/specs/lists.md`；:93 `../../../docs/process/openspec-workflow.md → ../../../../docs/process/openspec-workflow.md`。`openspec-links: PASS（校验 724 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-02-fix-ordered-list-marker-width-dec02：1 条 MODIFIED，对比 30 段；人工恢复 0 段，声明认领 0 段）`。

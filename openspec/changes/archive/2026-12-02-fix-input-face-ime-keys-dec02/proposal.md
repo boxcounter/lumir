@@ -109,11 +109,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `5d9f345b`；K3 返修提交 `0b3225dd`（分支 `fix-input-face-ime-keys-dec02`） |
-| released | 否 | 本批不打包（未进 release 产物） |
-| machine PASS | 是 | `pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full-r2.log`）；新视觉场景 `15 passed`；回归 `164 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS（`docs-check-r2.log`）；`openspec-archive-check.mjs` PASS（17 份 delta / 14 MODIFIED / 259 段，`archive-check-r2.log`）；`validate --all --strict` 40/40（`validate-r2.log`）；`acceptance/run.mjs --check` 316 场景 PASS |
-| native PASS | 是 | 场景 892 **PASS**（真实 WKWebView，42 条断言 / 0 FAIL，场景 20.2s；`.local/acceptance/2026-12-02/892-input-face-ime-enter-dec02/status.txt`，复跑日志 `.local/probes/input-ime-dec02/acceptance-892-r2.log`）。这是**合成 IME 序列**，不证明原生 TSM / 候选窗；`NATIVE_IME_UNREACHED` 边界仍在，MUST NOT 读成原生输入法 PASS |
-| archived | 否 | 待归档 |
+| implemented | 是 | 合并提交 `e95a6a41df6654529a5d50be271e598fffbb10fd`（K3 评审绑定 tip `b28528a4fefc6cba098df51d1a0f5b428a6d91cc`；实现提交 `5d9f345b`、返修 `0b3225dd`） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | 完整 gate（visual 档）`GATE RESULT: 14/15 PASS（SKIP 0）`，唯一 FAIL 为既有 `link-suggest` 计时单测超预算（41.49ms / 36.53ms vs 25ms），quick 复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`（`.local/missions/input-ime-dec02/gate-visual.log` / `gate-quick-retry.log`）；`pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full-r2.log`）；新视觉场景 `15 passed`；回归 `164 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS；`openspec-archive-check.mjs` 门禁模式 PASS；`validate --all --strict` 42 passed / 0 failed；`acceptance/run.mjs --check` 316 场景 PASS |
+| native PASS | 是 | 场景 892 在 master 重跑 **PASS**（真实 WKWebView 合成序列；`.local/acceptance/2026-12-02/892-input-face-ime-enter-dec02/status.txt`，运行日志 `.local/missions/input-ime-dec02/acceptance-892-master.log`）；`steps.md` 41 条逐项 PASS，加顶部状态共 42 个 PASS 标记，0 FAIL。这是**合成 IME 序列**，不证明原生 TSM / 候选窗；`NATIVE_IME_UNREACHED` 边界仍在，MUST NOT 读成原生输入法 PASS |
+| archived | 是 | 归档提交 `2bb2f59a08897df767cac0655c66ea24d1e04964`；`--archived` PASS（7 条 MODIFIED / 150 段 / 人工恢复 0 / 声明认领 0） |
 
 **评审返修（K3 changes requested，2026-12-02）**：
 
@@ -131,13 +131,21 @@
 1. **方案已批准**：节点 1（2026-12-02）Alex 对第三项 IME 模式问题无异议并要求安排；实现期无静默
    扩 scope——行为变化只落在 proposal「What Changes」列出的四个缺陷面与 Quick Open / TOC /
    vault / goto-line 的 end-first 确认窗升级；其余重复双条件的替换为等价迁移。
-2. **独立 reviewer**：待分配（本 worker 不冒充评审结论）。
-3. **tasks**：全部勾选；6.3 真机执行按「环境不允许」登记 `NATIVE_IME_NOT_RUN`，理由写在该项。
-4. **门禁与真机证据**：machine PASS 见上表；native 缺口按「证据缺口」如实登记，不互相替代。
+2. **独立 reviewer**：K3 verdict **clean / merge**，P1/P2/P3=0，绑定 `b28528a4`（`.local/reviews/input-ime-dec02/k3-verdict.md`）。
+3. **tasks**：30/30 全部勾选；6.3 真机 892 最终 PASS，无放弃项。
+4. **门禁与真机证据**：machine PASS 与 native PASS 见上表，两者不互相替代；证据指针写记录时已 `ls`。
 5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；
-   `validate --all --strict` 40 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本
-   change 条目（backlog-check 80/80 行 PASS）。
+   `validate --all --strict` 42 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本
+   change 条目（`bash scripts/docs-check.sh` PASS，78/80 行）。
 
 **失败与 finding 归类**：r1 真机跑批的「右键目标在可视区外」归 **测试 oracle 缺陷**（场景选了
 排序靠后的 `plain.md`），修正为 `aaa-` 前缀的靠前文件后 PASS；不计产品 FAIL。r1 之前安装版实例
-挡跑归环境 INVALID。本轮无产品缺陷、无需求 / 视觉迭代。
+挡跑归环境 INVALID。完整 gate 的 `link-suggest` 计时断言超预算在 quick 复跑未复现，归测试 oracle
+缺陷（计时断言受并行负载影响），不计产品 FAIL。本轮无产品缺陷、无需求 / 视觉迭代。
+
+**归档后记录**：
+
+- **归档提交**：`2bb2f59a08897df767cac0655c66ea24d1e04964`。
+- **包装器输出**：`Task status: ✓ Complete`；8 个 capability 更新（`file-tree: +1 added / ~1 modified`、`harness: +1 added`，其余 6 个各 `~1 modified`）；`Totals: + 2, ~ 7, - 0, → 0`；归档为 `2026-12-02-fix-input-face-ime-keys-dec02`。另有非阻塞 warning：`Why section should not exceed 1000 characters`。
+- **修链**：`归档后修链 0 处（扫过 11 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 724 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-02-fix-input-face-ime-keys-dec02：7 条 MODIFIED，对比 150 段；人工恢复 0 段，声明认领 0 段）`。

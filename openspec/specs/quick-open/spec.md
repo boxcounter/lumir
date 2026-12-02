@@ -328,6 +328,8 @@ MUST NOT 参与普通名字匹配、排序或打分。
 本身以 `:行` 结尾）在读取前无法与「剥后缀 + 落点行」区分，vault 外路径按「剥后缀 + 落点行」优先、
 字面形态作为读取失败后的回退。这些边界不依赖任何 direct action 视觉行。
 
+IME 确认拍（WebKit end-first）SHALL 走 `src/ime-keys.ts` 的共享确认窗：`compositionend` 之后确认窗内的无修饰 `Enter` MUST NOT 执行本条的打开 / 揭示动作，MUST NOT `preventDefault`；确认窗外（或带修饰键）的 `Enter` SHALL 保持本条既有行为。
+
 #### Scenario: vault 外绝对路径不落空态
 
 - **WHEN** vault 根为 `/v`，用户粘贴一个 vault 外、真实存在的绝对文件路径 `/tmp/x/notes.md`

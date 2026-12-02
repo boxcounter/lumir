@@ -2,9 +2,9 @@
 
 > `openspec/specs/**` 活跃期只读；规格变更只写本 change 的 delta。
 >
-> 实现批记录（2026-12-02）：全部任务已执行；真机场景 892 因同机安装版 Lumir 实例挡跑
-> （`assertNoForeignLumir`，pid 47521）未执行，按任务 6.3 的「环境不允许」口径登记
-> `NATIVE_IME_NOT_RUN`，详见 `proposal.md` 节点 2。
+> 实现批记录（2026-12-02）：全部任务已执行。真机场景 892 首轮因同机安装版 Lumir 实例挡跑
+> （`assertNoForeignLumir`，pid 47521）登记环境 INVALID（非 `NATIVE_IME_NOT_RUN`）；随后在
+> master 重跑 **PASS**，详见 `proposal.md` 节点 2。
 
 ## 1. 合同与共享模块
 
