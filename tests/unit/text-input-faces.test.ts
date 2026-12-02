@@ -348,7 +348,11 @@ function referencesIdentifier(source: ts.SourceFile, name: string): boolean {
     }
     ts.forEachChild(node, visit);
   };
-  visit(source);
+  // 只看实际引用，不算 import 说明符（import 了但没用不算接上）。
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement)) continue;
+    visit(statement);
+  }
   return found;
 }
 
