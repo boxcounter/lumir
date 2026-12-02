@@ -47,6 +47,23 @@
 - **验收**：新增真实 WKWebView 场景（落盘源码 + 解析形态），并在 chromium 层补一条 Enter
   键位链路场景；全量视觉门禁留主会话。
 
+## 评审返修（K3 r1，2026-12-02）
+
+K3 对 `ed77bac0` 判 NOT clean / DO NOT MERGE，两个 finding 均已复现并修复，不扩产品范围：
+
+- **P1（tab 制表位）**：正向平移原先插在 tab 之前，`3 空格 + tab` 的子项会从第 4 列跳到
+  第 8 列，解析深度 2→1。修复：缩进区间按 CommonMark 4 列制表位计算，正向插在既有缩进
+  **之后**（tab 之后）；负向先删 tab 后的空格，不足时按目标列重写空白（仍优先用 tab）。
+  单测覆盖正向 / 负向平移与「末尾有 / 无空格」两种 tab 边界，判解析深度。
+- **P2（引用前缀前导空格）**：`markerTextAt` 原先要求 `>` 在行首，` > 9.` 这类 CommonMark
+  合法形态识别不到。修复：共享正则允许每层 `>` 前 0–3 个空格（4 个空格仍按缩进代码，不识别）；
+  本模块按引用深度逐行定位缩进区间，允许各行前导空格数不同。单测覆盖 1–3 个空格、逐行不同
+  前缀与共享判定本身。
+
+两份 finding 的回归测试都在 `tests/unit/list-marker-width.test.ts`；产品代码只动
+`src/list-marker-reindent.ts` 与共享的 `src/preview/lists.ts` marker 正则，未改渲染语义的
+其它分支。
+
 ## Non-goals
 
 - **不改列表显示编号策略**：不复刻、不替换 Lumir 的复合显示编号；源码字面编号仍由上游
@@ -65,7 +82,7 @@
   有序列表自动重排口径与一个 Scenario）
 - 质量合同：`docs/specs/lists.md` 新增 L9
 - 影响的代码/系统：`src/enter-indent.ts`（委派层）、新增 `src/list-marker-reindent.ts`
-  （纯判定 + ChangeSet 构造）、`src/list-indent.ts` 仅按需导出既有前缀 / 内容列纯函数；
+  （纯判定 + ChangeSet 构造）、`src/preview/lists.ts`（共享 marker 正则支持 `>` 前 0–3 空格）；
   `tests/unit/list-marker-width.test.ts`、`tests/visual/scenes/list-enter-renumber.spec.ts`、
   验收场景与 fixture
 - 关联约束：ADR 0003 §3（装饰不改文档——本修复只改显式编辑动作）、ADR 0004（agent 起草与
@@ -80,8 +97,8 @@ worker 实现并提交，独立 reviewer 与归档由 tower 在其后执行，�
 |---|---|
 | implemented | 是：本分支 `fix-ordered-list-marker-width-dec02` 的实现提交（提交信息 `fix: 有序列表 Enter 自动重排后同步后代缩进`；hash 见分支 HEAD / 交接报告）。改动：`src/list-marker-reindent.ts`（新增）、`src/enter-indent.ts`、`docs/specs/lists.md` L9、spec delta、单测 / 视觉 / 验收场景。 |
 | released | 否：本批不打包。 |
-| machine PASS | 新单测 **17/17 PASS**（`.local/probes/list-marker-width-dec02/unit-green-after-restore.log`）；反向必红 **17 tests / 14 fail / 3 pass**（`unit-reverse-red.log`）；全量单测 **2249/2249 PASS**（`unit-all-final.log`）；`tsc --noEmit` 退出 0（`tsc-final.log`）；相关视觉场景 **40 passed**（`visual-list-scenes.log`）；`validate --all --strict` **40/40**（`openspec-validate.log`）；archive-check 门禁模式 **PASS**（`openspec-archive-check.log`）。 |
-| native PASS | 场景 `893-list-marker-renumber-indent` **PASS**（WKWebView dev flavour，1/1，场景 10.3s）；`status.txt` = `PASS`，证据 `.local/probes/list-marker-width-dec02/native-893/`（含 `steps.md` / `ax/` / `shots/` / `summary.md`），运行日志 `acceptance-893.log`。 |
+| machine PASS | K3 返修后：新单测 **25/25 PASS**（`.local/probes/list-marker-width-dec02/unit-green-after-k3.log`）；反向必红 **25 tests / 20 fail / 5 pass**（`unit-reverse-red-k3.log`）；全量单测 **2257/2257 PASS**（`unit-all-after-k3.log`）；`tsc --noEmit` 退出 0（`tsc-after-k3.log`）；`validate --all --strict` **40/40**（`openspec-validate-k3.log`）；archive-check 门禁模式 **PASS**（`archive-check-k3.log`）；`docs-check` **PASS**（`docs-check-k3.log`）。相关视觉场景 **40 passed** 与原生 893 PASS 是 K3 返修**之前**的读数（`visual-list-scenes.log` / `native-893/`），返修后未由本 worker 复跑，主会话可按需重跑。 |
+| native PASS | 场景 `893-list-marker-renumber-indent` **PASS**（WKWebView dev flavour，1/1，场景 10.3s，返修前一轮）；`status.txt` = `PASS`，证据 `.local/probes/list-marker-width-dec02/native-893/`（含 `steps.md` / `ax/` / `shots/` / `summary.md`），运行日志 `acceptance-893.log`。返修后未复跑原生，按主会话门禁处理。 |
 | archived | 否：待独立 reviewer clean/merge 后由 tower 按五要件归档。 |
 
 五要件逐条：

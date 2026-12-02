@@ -19,7 +19,7 @@
 // - 本文件不得出现 strip-only 不支持的语法，单测在 Node 类型剥离层直接跑它。
 
 import { ChangeSet } from "@codemirror/state";
-import type { Text, Transaction } from "@codemirror/state";
+import type { Transaction } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { markerTextAt } from "./preview/lists";
 
@@ -42,11 +42,65 @@ function listItemAt(tree: SyntaxTree, pos: number): ListItemNode | null {
   return null;
 }
 
-/** 一行的缩进平移目标：引用前缀之后（有引用时）或行首。空白行返回 null（不写行尾空白）。 */
-function shiftAnchor(doc: Text, lineFrom: number, quote: string): number | null {
-  const line = doc.lineAt(lineFrom);
-  if (/^\s*$/.test(line.text)) return null;
-  return line.from + (quote.length > 0 && line.text.startsWith(quote) ? quote.length : 0);
+/** CommonMark 的制表位宽度。解析器按 4 列展开 tab，与编辑器 tabSize 配置无关；缩进平移必须
+ *  用同一口径，否则「插入一个空格」会在 tab 前制造一次额外的制表位跳跃。 */
+const COMMONMARK_TAB_SIZE = 4;
+
+/** 引用前缀的层数（`> ` / `> > ` …）。 */
+function quoteDepth(quote: string): number {
+  let depth = 0;
+  for (const ch of quote) if (ch === ">") depth += 1;
+  return depth;
+}
+
+/** 跳过 `depth` 层 CommonMark 引用前缀，返回其后的位置；不足 depth（lazy continuation 等）
+ *  返回 0——按「没有可识别的引用前缀」处理，不猜半截结构。每层允许 `>` 前 0–3 个空格。 */
+function blockquotePrefixLength(text: string, depth: number): number {
+  let i = 0;
+  for (let level = 0; level < depth; level += 1) {
+    let spaces = 0;
+    while (spaces < 3 && text[i] === " ") {
+      i += 1;
+      spaces += 1;
+    }
+    if (text[i] !== ">") return 0;
+    i += 1;
+    if (text[i] === " " || text[i] === "\t") i += 1;
+  }
+  return i;
+}
+
+/** 文本前 `upto` 个字符的显示列（tab 按 CommonMark 4 列制表位展开）。 */
+function columnAt(text: string, upto: number): number {
+  let column = 0;
+  for (let i = 0; i < upto; i += 1) {
+    column += text[i] === "\t" ? COMMONMARK_TAB_SIZE - (column % COMMONMARK_TAB_SIZE) : 1;
+  }
+  return column;
+}
+
+/** 一行的空白缩进区间：引用前缀之后到首个非空白之前。空白行返回 null。 */
+function indentRegion(text: string, depth: number): { start: number; end: number } | null {
+  if (/^\s*$/.test(text)) return null;
+  const start = depth > 0 ? blockquotePrefixLength(text, depth) : 0;
+  let end = start;
+  while (end < text.length && (text[end] === " " || text[end] === "\t")) end += 1;
+  return { start, end };
+}
+
+/** 从 `startColumn` 起生成一段空白，使 marker / 内容恰好落在 `targetColumn`。优先用 tab 停在
+ *  制表位上，余下列补空格；只用于负向平移删空格不足、必须重写缩进的情况。 */
+function whitespaceToColumn(startColumn: number, targetColumn: number): string {
+  let column = startColumn;
+  let out = "";
+  while (column < targetColumn) {
+    const nextTab = column + (COMMONMARK_TAB_SIZE - (column % COMMONMARK_TAB_SIZE));
+    if (nextTab > targetColumn) break;
+    out += "\t";
+    column = nextTab;
+  }
+  if (column < targetColumn) out += " ".repeat(targetColumn - column);
+  return out;
 }
 
 /**
@@ -66,9 +120,9 @@ export function markerWidthReindentChanges(tr: Transaction): ChangeSet | null {
   const oldTree =
     ensureSyntaxTree(tr.startState, Math.min(oldDoc.length, maxOldTo + 4096), 25) ?? syntaxTree(tr.startState);
 
-  // 行起始位 → { 插入点（行内偏移）, 平移列数 }。多个受影响项覆盖同一行时按行聚合，
-  // 外层项先遇到、以它的引用前缀决定插入点；内层项的内容列变化继续叠加到同一行。
-  const perLine = new Map<number, { at: number; delta: number }>();
+  // 行起始位 → { 空白缩进区间（行内偏移）, 平移列数 }。多个受影响项覆盖同一行时按行聚合，
+  // 外层项先遇到、以它的引用前缀决定区间；内层项的内容列变化继续叠加到同一行。
+  const perLine = new Map<number, { start: number; end: number; delta: number }>();
 
   tr.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
     const before = oldDoc.sliceString(fromA, toA);
@@ -79,6 +133,7 @@ export function markerWidthReindentChanges(tr: Transaction): ChangeSet | null {
     const oldLine = oldDoc.lineAt(fromA);
     const oldMarker = markerTextAt(oldLine.text, oldLine.from);
     if (!oldMarker || !oldMarker.ordered) return;
+    const depth = quoteDepth(oldMarker.quote);
     // 数字段 = marker 去掉末尾分隔符（`.` / `)`）。change 必须正好落在这里，避免把正文里的
     // 纯数字替换误认成编号重排。
     if (fromA !== oldMarker.markerFrom || toA !== oldMarker.markerTo - 1) return;
@@ -105,13 +160,13 @@ export function markerWidthReindentChanges(tr: Transaction): ChangeSet | null {
     const endLine = newDoc.lineAt(endPos - 1);
     for (let number = newLine.number + 1; number <= endLine.number; number += 1) {
       const line = newDoc.line(number);
-      const at = shiftAnchor(newDoc, line.from, oldMarker.quote);
-      if (at === null) continue;
+      const region = indentRegion(line.text, depth);
+      if (region === null) continue;
       const existing = perLine.get(line.from);
       if (existing) {
         existing.delta += delta;
       } else {
-        perLine.set(line.from, { at: at - line.from, delta });
+        perLine.set(line.from, { start: region.start, end: region.end, delta });
       }
     }
   });
@@ -119,20 +174,31 @@ export function markerWidthReindentChanges(tr: Transaction): ChangeSet | null {
   if (perLine.size === 0) return null;
 
   const edits: { from: number; to: number; insert: string }[] = [];
-  for (const [lineFrom, { at, delta }] of [...perLine].sort((a, b) => a[0] - b[0])) {
+  for (const [lineFrom, { start, end, delta }] of [...perLine].sort((a, b) => a[0] - b[0])) {
     if (delta === 0) continue;
-    const from = lineFrom + at;
+    const text = newDoc.lineAt(lineFrom).text;
     if (delta > 0) {
+      // 正向：插在既有缩进**之后**（首个非空白之前）。放在 tab 之前会改变制表位，让 marker
+      // 多跳 4 列；放在 tab 之后则恰好增加 delta 列，既有 tab 停位不动。
+      const from = lineFrom + end;
       edits.push({ from, to: from, insert: " ".repeat(delta) });
       continue;
     }
-    // 负向：只删空格，遇到 tab 即停——不引入第二套 tab 展开 / 改写规则；少删只会保留额外
-    // 缩进，不会破坏嵌套。
-    const text = newDoc.lineAt(lineFrom).text;
-    let available = 0;
-    while (at + available < text.length && text[at + available] === " ") available += 1;
-    const remove = Math.min(-delta, available);
-    if (remove > 0) edits.push({ from, to: from + remove, insert: "" });
+    // 负向：先删缩进末尾的空格——空格在 tab 之后，每删一个恰好减 1 列。末尾空格不足时，
+    // 按制表位把整段缩进重写成恰好 `targetColumn` 的空白（仍优先用 tab），不「遇 tab 停」。
+    const remove = -delta;
+    const segment = text.slice(start, end);
+    const trailingSpaces = / *$/.exec(segment)?.[0].length ?? 0;
+    if (trailingSpaces >= remove) {
+      edits.push({ from: lineFrom + end - remove, to: lineFrom + end, insert: "" });
+      continue;
+    }
+    const startColumn = columnAt(text, start);
+    const targetColumn = Math.max(startColumn, columnAt(text, end) - remove);
+    const replacement = whitespaceToColumn(startColumn, targetColumn);
+    if (replacement !== segment) {
+      edits.push({ from: lineFrom + start, to: lineFrom + end, insert: replacement });
+    }
   }
   if (edits.length === 0) return null;
   return ChangeSet.of(edits, newDoc.length);

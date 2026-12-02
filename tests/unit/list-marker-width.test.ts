@@ -24,7 +24,7 @@ import { history, undo } from "@codemirror/commands";
 import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { enterWithAutoIndent } from "../../src/enter-indent.ts";
-import { markerTextAt } from "../../src/preview/lists.ts";
+import { listLineInfo, listLineRender, markerTextAt } from "../../src/preview/lists.ts";
 import type { EditorMode } from "../../src/bindings/EditorMode.ts";
 import { completeTree } from "./syntax-tree.ts";
 
@@ -336,6 +336,94 @@ test("loose list 的空行保持为空，不被写入行尾空白", () => {
     Child: { indent: 4, depth: 2 },
     Sibling: { indent: 4, depth: 2 },
   });
+});
+
+// ---------------------------------------------------------------------------
+// D2. P1（K3 r1）：tab 缩进必须按 CommonMark 制表位平移，不能插入空格改变 tab 停位
+// ---------------------------------------------------------------------------
+
+test("tab 缩进正向 +1：插在既有缩进之后，tab 停位不动，子项深度保持 2", () => {
+  const input = "8. Alpha\n9. Bravo\n   \t1. Child\n10. Delta";
+  // 修前（在 tab 前插空格）：`    \t1. Child` → tab 从第 4 列跳到第 8 列，子项掉成深度 1。
+  // 修后：空格落在 tab 之后 → `   \t 1. Child`，marker 列 4→5，仍是 Bravo 的子项。
+  const { doc } = pressEnterAtEndOf(input, "Alpha");
+  assert.equal(doc, "8. Alpha\n9. \n10. Bravo\n   \t 1. Child\n11. Delta");
+  assertShape(doc, { Bravo: { indent: 0, depth: 1 }, Child: { indent: 3, depth: 2 } });
+});
+
+test("tab 缩进多层后代：每层都在既有缩进之后 +1，深度 2 / 3 保持", () => {
+  const input = "8. Alpha\n9. Bravo\n   \t1. Child\n   \t   \t1. Grand\n10. Delta";
+  const { doc } = pressEnterAtEndOf(input, "Alpha");
+  assert.equal(
+    doc,
+    "8. Alpha\n9. \n10. Bravo\n   \t 1. Child\n   \t   \t 1. Grand\n11. Delta",
+  );
+  assertShape(doc, {
+    Bravo: { indent: 0, depth: 1 },
+    Child: { indent: 3, depth: 2 },
+    Grand: { indent: 3, depth: 3 },
+  });
+});
+
+test("tab 缩进负向 -1（末尾有空格）：删 tab 之后的空格，深度保持 2", () => {
+  const input = "98. a\n99. \n100. x\n\t 1. child";
+  const { doc } = pressEnterAt(input, input.indexOf("99. ") + 3);
+  // 空项退出自身可能在被删行留下上游的空白残留（不属于后代行）；这里只钉后代行。
+  assert.equal(doc.split("\n").at(-1), "\t1. child");
+  assertShape(doc, { x: { indent: 0, depth: 1 }, child: { indent: 0, depth: 2 } });
+});
+
+test("tab 缩进负向 -1（末尾无空格）：按目标列重写缩进，tab → tab+3 空格，深度保持 2", () => {
+  const input = "98. a\n99. \n100. x\n\t\t1. child";
+  const { doc } = pressEnterAt(input, input.indexOf("99. ") + 3);
+  assert.equal(doc.split("\n").at(-1), "\t   1. child");
+  assertShape(doc, { x: { indent: 0, depth: 1 }, child: { indent: 0, depth: 2 } });
+});
+
+// ---------------------------------------------------------------------------
+// D3. P2（K3 r1）：CommonMark 允许引用前缀 `>` 前有 0–3 个空格
+// ---------------------------------------------------------------------------
+
+test("共享 markerTextAt 识别 1–3 个空格 + `>`；4 个空格按缩进代码不识别", () => {
+  for (const prefix of [" ", "  ", "   "]) {
+    const marker = markerTextAt(`${prefix}> 1. abc`);
+    assert.ok(marker, `前缀 ${JSON.stringify(prefix)} 应识别为引用内的列表 marker`);
+    assert.equal(marker.quote, `${prefix}> `, "quote 保留前导空格，供退出 / 续行复用");
+    assert.equal(marker.markerFrom, prefix.length + 2);
+    assert.equal(marker.contentFrom, prefix.length + 5);
+  }
+  assert.equal(markerTextAt("    > 1. abc"), null, "4 个前导空格是缩进代码，不是引用");
+});
+
+test("共享 markerTextAt 的渲染消费者：` > 1.` 按引用内列表渲染，4 空格仍不识别", () => {
+  const quoted = completeTree(EditorState.create({ doc: " > 1. abc", extensions: MD }));
+  const quotedLine = quoted.doc.line(1);
+  const info = listLineInfo(syntaxTree(quoted), quoted.doc, quotedLine);
+  assert.equal(info.rendered, true, "` > 1.` 应被渲染层认作引用内的列表项");
+  assert.ok(info.item, "语法树归属 ListItem");
+  const render = listLineRender(syntaxTree(quoted), quoted.doc, quotedLine, true);
+  assert.equal(render.hidden?.from, 0, "渲染层隐藏区间从行首（含前导空格）开始");
+  assert.equal(render.bare, null, "真列表项不走裸 marker 分支");
+
+  const code = completeTree(EditorState.create({ doc: "    > 1. abc", extensions: MD }));
+  const codeLine = code.doc.line(1);
+  const codeInfo = listLineInfo(syntaxTree(code), code.doc, codeLine);
+  assert.equal(codeInfo.rendered, false, "4 个前导空格是缩进代码，不按引用列表渲染");
+  assert.equal(markerTextAt(codeLine.text), null);
+});
+
+test("引用前缀前有 1 个空格：重排后子项深度保持 2", () => {
+  const input = " > 8. Alpha\n > 9. Bravo\n >    1. Child\n > 10. Delta";
+  const { doc } = pressEnterAtEndOf(input, "Alpha");
+  assert.ok(doc.includes("\n >     1. Child\n"), `子项应多缩进一格：${JSON.stringify(doc)}`);
+  assertShape(doc, { Bravo: { indent: 1, depth: 1 }, Child: { indent: 1, depth: 2 }, Delta: { indent: 1, depth: 1 } });
+});
+
+test("引用前缀前的空格数逐行不同（1 / 2 / 3）：仍按各自前缀定位缩进区间，深度保持 2", () => {
+  const input = " > 8. Alpha\n  > 9. Bravo\n   >    1. Child\n > 10. Delta";
+  const { doc } = pressEnterAtEndOf(input, "Alpha");
+  assertShape(doc, { Bravo: { indent: 2, depth: 1 }, Child: { indent: 3, depth: 2 }, Delta: { indent: 1, depth: 1 } });
+  assert.ok(doc.includes("   >     1. Child"), `子项在自身引用前缀之后 +1：${JSON.stringify(doc)}`);
 });
 
 // ---------------------------------------------------------------------------
