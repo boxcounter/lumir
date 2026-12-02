@@ -813,6 +813,13 @@ async function main() {
       );
       if (needsLayout) process.env.LUMIR_ACCEPTANCE_LAYOUT = "1";
       else delete process.env.LUMIR_ACCEPTANCE_LAYOUT;
+      // 消息摘录片段跳回的只读几何探针（change fix-message-quote-fragment-dec02）：只有含
+      // `quoteProbe` 的场景才让 Vite 注入驱动 / 开 `/__lumir-acceptance-quote`；其它场景无感。
+      const needsQuoteProbe = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "quoteProbe",
+      );
+      if (needsQuoteProbe) process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE;
       // 场景声明的实例 flavour（M605）：`requires: bundle` 的通知点击类场景在 dev flavour 下
       // 物理上验不到（点击响应按 `com.apple.Terminal` 路由，本进程收不到）——直接判 INVALID，
       // 不让它跑成一串「cron_click 零条」的产品 FAIL。复跑条件写进证据与提示。

@@ -3160,6 +3160,16 @@ const COPY_TABLE = {
     en: "This setting previews live and saves on release; other settings still apply when you choose Save.",
   },
   D1105: { zh: "{width} 像素", en: "{width} pixels" },
+  // 消息摘录跳回（change fix-message-quote-fragment-dec02）：D1106 = 无时间戳旧消息直接判
+  // 「不支持」（不退回全文搜索）；D1107 = 来源消息已定位但片段找不到 / 歧义 / 几何不可测。
+  D1106: {
+    zh: "这条摘录来自没有时间戳的旧消息，暂不支持跳回来源消息",
+    en: "This quote comes from an older message without a timestamp; jumping back is not supported yet",
+  },
+  D1107: {
+    zh: "已定位到来源消息，但未能精确定位摘录片段",
+    en: "Located the source message, but could not pinpoint the quoted fragment",
+  },
 
 } satisfies Record<string, CopyEntry>;
 

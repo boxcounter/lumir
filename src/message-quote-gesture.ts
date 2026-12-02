@@ -1,9 +1,10 @@
-// 消息摘录手势与跳回（change harness-message-excerpt design §5–§6）。
+// 消息摘录手势与跳回（change harness-message-excerpt design §5–§6；跳回身份判定见
+// change fix-message-quote-fragment-dec02）。
 //
 // 与 src/quote-gesture.ts 同一分层纪律，但来源端是 **harness transcript 的消息体**（而非编辑器
 // 选区）：
-//   1. 纯逻辑（零 DOM）：跳回定位判定 resolveMessageQuoteTarget（role+at → 搜索 → 失锚三层里的
-//      前两层；第三层是调用方的 toast）——tests/unit 零 DOM 直接驱动；
+//   1. 纯逻辑（零 DOM）：消息身份判定 resolveMessageAnchor（role + at 唯一；at 缺失 / 0 条 /
+//      多条一律 lost，MUST NOT 退回摘录原文全文搜索）——tests/unit 零 DOM 直接驱动；
 //   2. DOM 手势工厂 createMessageQuoteGesture：transcript 内选区 → 浮动「摘录到对话」钮（复用
 //      D370 文案与 .quote-gesture-btn 视觉）→ 捕获所见文本 + 来源 role/at → 交调用方入 composer。
 //
@@ -24,7 +25,6 @@ import {
   clampGestureButton,
   gestureTimingVisible,
   idleGestureTiming,
-  quotePrefixMatched,
   reduceGestureTiming,
 } from "./quote-gesture";
 
@@ -35,54 +35,42 @@ import {
 /** 跳回高亮的消退时长（design §6：~1.4s，与编辑器跳回 `.cm-quote-jump-flash` 同节奏）。 */
 export const MESSAGE_QUOTE_FLASH_MS = 1400;
 
-/** transcript 消息的结构替身（面板把 DOM 折成它，纯逻辑只认这三样）。 */
+/** transcript 消息的结构替身（面板把 DOM 折成它，纯逻辑只认这两样）。 */
 export interface MessageAnchor {
   /** who 行的 role（`who.dataset.role`）。 */
   role: string;
   /** when 行的上屏戳 ms（`when.dataset.ts`）；快照恢复无 ts 的旧消息为 null。 */
   at: number | null;
-  /** 消息体的渲染文本（`.lumir-hp-body` 的 textContent）。 */
-  text: string;
 }
 
 /**
- * 第 2 层「全文搜索摘录原文」的命中判定（design §6：前缀匹配口径，复用 quotePrefixMatched 的
- * 判定语义）。整串包含即命中；否则按 quotePrefixMatched 的共同长度口径再试一次——覆盖
- * 「消息文本是摘录前缀」的流式截断形态（消息比摘录短）。空摘录恒不命中（作为锚没有区分度）。
+ * 消息身份定位（design §5，change fix-message-quote-fragment-dec02）：**只**按 role + at 找。
+ *   - `at` 为 null（无戳旧消息）→ lost / at-missing：调用方提示「不支持」，MUST NOT 用摘录原文
+ *     搜索替代（旧实现的第二层已删除）；
+ *   - role 相符且格式化到秒后相等的消息恰 1 条 → found；
+ *   - 0 条或多条（同秒双消息 / 不存在）→ lost / message-missing：调用方只 toast，不滚动、不高亮。
+ *
+ * 不返回消息文本、不在这里做片段匹配：片段定位在消息的渲染文本投影上做（message-quote-fragment）。
  */
-export function messageExcerptMatches(messageText: string, excerpt: string): boolean {
-  if (excerpt === "") return false;
-  if (messageText.includes(excerpt)) return true;
-  return messageText.length > 0 && quotePrefixMatched(messageText, excerpt);
-}
+export type MessageAnchorResolution =
+  | { kind: "found"; index: number }
+  | { kind: "lost"; reason: "at-missing" | "message-missing" };
 
-/**
- * 消息级跳回定位（design §6 三层降级的前两层；第 3 层 toast 归调用方）：
- *   1. **role + at**：按 role 相符、且两侧上屏戳格式化为**同一 ISO 串**（秒级）后相等来找；
- *      **恰命中一条**才算层一命中——同秒双消息（命中 ≥2）视作层一未命中（歧义），落到层二按
- *      摘录原文消歧；card.at 为 null（无戳旧消息）时层一直接跳过。
- *   2. **全文搜索**：逐个消息查 messageExcerptMatches；命中返回**首个**匹配下标（transcript 序）。
- *   3. 都找不到 → null（调用方 toast 失锚，MUST NOT 静默跳到别的消息）。
- * 返回消息在 messages 里的下标（调用方据此取 DOM 元素滚动 + 高亮）。
- */
-export function resolveMessageQuoteTarget(
+export function resolveMessageAnchor(
   messages: readonly MessageAnchor[],
-  card: Pick<MessageQuoteCard, "role" | "at" | "text">,
-): number | null {
-  if (card.at !== null) {
-    const want = formatMessageAt(card.at);
-    const hits: number[] = [];
-    messages.forEach((message, index) => {
-      if (message.role === card.role && message.at !== null && formatMessageAt(message.at) === want) {
-        hits.push(index);
-      }
-    });
-    if (hits.length === 1) return hits[0];
-  }
+  card: Pick<MessageQuoteCard, "role" | "at">,
+): MessageAnchorResolution {
+  if (card.at === null) return { kind: "lost", reason: "at-missing" };
+  const want = formatMessageAt(card.at);
+  let found = -1;
   for (let index = 0; index < messages.length; index += 1) {
-    if (messageExcerptMatches(messages[index].text, card.text)) return index;
+    const message = messages[index];
+    if (message.role !== card.role || message.at === null) continue;
+    if (formatMessageAt(message.at) !== want) continue;
+    if (found >= 0) return { kind: "lost", reason: "message-missing" };
+    found = index;
   }
-  return null;
+  return found >= 0 ? { kind: "found", index: found } : { kind: "lost", reason: "message-missing" };
 }
 
 // ---------------------------------------------------------------------------
