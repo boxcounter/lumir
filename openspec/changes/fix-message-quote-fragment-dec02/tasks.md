@@ -25,8 +25,8 @@
       整消息高亮；片段失败 / 歧义走消息级 + D1107；lost 只 toast
 - [x] 3.4 `src/copy-data.ts` + `文案-Copy.md`：新增 D1106（无时间戳旧消息不支持）与
       D1107（未精确定位片段），copy 漂移门禁同步
-- [x] 3.5 全量单测转绿：`pnpm test` 2255 条 PASS，日志
-      `.local/probes/quote-fragment-dec02/green/unit-final.txt`
+- [x] 3.5 全量单测转绿：`pnpm test` 2256/2256 PASS（最终计数），日志
+      `.local/probes/quote-fragment-dec02/green/unit-final-2256.txt`
 
 ## 4. 视觉
 
