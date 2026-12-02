@@ -34,9 +34,10 @@
       后退后键入的输入落点。
 - [x] 3.3 `tests/visual/playwright.config.ts` 的 `webkit-realua` testMatch 加入该场景文件；同一场景
       在 `chromium` 与 `webkit-realua` 两个 project 各跑一遍并通过。
-- [x] 3.4 反向必红：临时移除归一逻辑（保留新断言）复跑单测与目标场景，确认 assoc / DOM Selection /
-      输入落点断言判红，日志落 `.local/probes/composer-caret-dec02/red/`；恢复归一转绿，日志落
-      `green/`。红绿两次读数齐全后本项才算完成。
+- [x] 3.4 反向必红：临时移除归一逻辑（保留新断言）复跑单测与目标场景，确认 assoc / DOM Selection
+      断言判红（后退 / 折叠 / 多卡同锚），日志落 `.local/probes/composer-caret-dec02/red/`；恢复归一转绿，
+      日志落 `green/`。红绿两次读数齐全后本项才算完成。「输入落点」用例只作输入行为守卫，红态同样
+      为绿（模型 head 决定落点），MUST NOT 计入反向必红或用作 assoc 判据。
 
 ## 4. 验证
 

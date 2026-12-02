@@ -109,13 +109,17 @@ caret 在 3；按 ⌃B 或 ← 后模型 `head = 2`、`assoc = +1`（移动目�
 | 行首锚点 | card@0、caret 0 → ⌃F → ⌃B | 单行 `AABB` offset 0，不归一 |
 | 无卡文本 | 无卡、caret 3 → ⌃B | 单行 offset 2，不归一 |
 | 多卡同锚 | card@2 ×2、caret 3 → ⌃B | `BB` 行 offset 0 |
-| 输入落点 | 后退后键入 `X` | doc `AAXBB`，卡片仍在 `X` 之前（块序 `[AA, card, XBB]`） |
+| 输入落点（守卫） | 后退后键入 `X` | doc `AAXBB`，卡片仍在 `X` 之前（块序 `[AA, card, XBB]`）；只证输入按模型 head 落点，不检查原生 caret，不能作 assoc 判据 |
 
 ### 5.3 反向必红
 
-新增断言写完后，先临时移除归一（保留测试）复跑目标场景，确认「后退 / 折叠 / 输入落点」判红并
-留日志；恢复归一后再判绿。红绿两次读数落
+新增断言写完后，先临时移除归一（保留测试）复跑目标场景，确认「后退 / 折叠 / 多卡同锚」的原生
+caret 判据（`.cm-line` / offset / rect）判红并留日志；恢复归一后再判绿。红绿两次读数落
 `.local/probes/composer-caret-dec02/{red,green}/`。单测同样做一次：临时移出归一，确认 assoc 断言红。
+
+「输入落点」用例**是输入行为守卫，不是 assoc 修复的反向判据**：它只断言模型 head 决定的内容与
+块序（doc `AAXBB`、卡片在 `X` 之前），红态下同样为绿（`red/visual.log` 中 Chromium 与 WebKit 均
+PASS）——键入始终按模型 head 落点，缺陷只在原生 caret 的视觉位置。MUST NOT 把该用例计入反向必红。
 
 ### 5.4 验收套件评估（不造假）
 
