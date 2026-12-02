@@ -90,6 +90,6 @@ Alex 于 2026-12-02 对「卡片后左移：共享导航的视图层模式问题
 2. **独立 reviewer**：K3 verdict **clean / merge**，P1/P2/P3=0，绑定 `4dd76089`（`.local/reviews/composer-caret-dec02/k3-verdict.md`）。
 3. **tasks**：20/20 全部勾选；无放弃项。
 4. **门禁与真机证据**：machine PASS 见上表（完整视觉档与目标场景双引擎）；native 不适用，原因见上表。证据指针写记录时已 `ls`，均在主仓 `.local/`。
-5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；`validate --all --strict` PASS；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 条目。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 20 份 delta，17 条 MODIFIED，对比 304 段，无静默丢段）；`validate --all --strict` 43 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 条目（`bash scripts/docs-check.sh` PASS，78/80 行）。
 
 **归档后记录**：归档提交、包装器输出、修链读数与 `--archived` PASS 读数待本批归档后补齐。
