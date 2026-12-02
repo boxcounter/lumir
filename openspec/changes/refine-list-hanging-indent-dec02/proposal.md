@@ -6,6 +6,12 @@
 - 前序：CommonMark 显示编号已落地（`73439b20`，change `change-commonmark-ordered-list-display-dec02`）
 - 节点 1：Alex 2026-12-02 已同意——另立视觉 change，将列表每层额外缩进 +2 降为 +1；
   不新增配置，不改源码缩进；节点 1 通过。
+- 视觉候选裁决：Alex 2026-12-03 对三主题（light / dark / eink）的 before / after / diff 候选
+  （主仓 `.local/reviews/list-hanging-indent-dec02/`）明确「通过」，批准 **+1 的实际效果**。
+  批准范围**仅限候选图展示的变化**（深度 ≥2 的列表行每层横向收紧 1 个单位，深度 1 与非列表
+  内容不动），**不扩大为允许候选外的任何变化**。现有视觉基线未改；K3 独立复核
+  （clean / merge，bound `d6a9e891`，`k3-verdict.md` 同目录）确认目标 diff 不涉及既有
+  baselines。
 
 ## Why
 
@@ -75,13 +81,16 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `openspec validate --all --strict`：`Totals: 42 passed, 0 failed (42 items)`；`pnpm test`：`tests 2255 / pass 2255 / fail 0`；`pnpm exec tsc --noEmit` 退出码 0；`scripts/docs-check.sh` PASS；目标视觉 `scenes/lists-hanging-indent.spec.ts` 3 passed（light/dark/eink），相关列表视觉 27 passed。读数在 `.local/probes/list-hanging-indent-dec02/` |
 | native PASS | 不适用 | 本 change 只改 chromium 可判的渲染几何；既有验收场景的判据是源码字节 / 字符列（AX 为源码口径），没有内容列 / 悬挂缩进断言；理由与核对范围见 tasks 4.6 |
-| archived | 否 | 待归档（候选图待 Alex 裁决；视觉基线未更新） |
+| archived | 否 | 待归档（Alex 2026-12-03 已批准 +1 实际效果；视觉基线未更新，全量视觉与基线更新归主会话） |
 
 **归档前五要件事实（本 mission 结束时）**：
 
 1. 方案已批准：Alex 2026-12-02 同意另立视觉 change、+2 → +1、不新增配置、不改源码缩进，
-   节点 1 通过；实现期无 scope 扩张（只改 `groupContext`）。
-2. 独立 reviewer 结论：待评审（本 mission 只交付实现与候选材料，不自行评审 / 合并）。
+   节点 1 通过；实现期无 scope 扩张（只改 `groupContext`）。视觉候选另经 Alex 2026-12-03
+   批准（范围仅限候选图展示的 +1 效果，见文件头「视觉候选裁决」）。
+2. 独立 reviewer 结论：K3 复核 clean / merge（bound `d6a9e891`，P1=0 / P2=0 / P3=0，
+   `k3-verdict.md` 同目录）；本记录提交只做裁决归档、不改代码 / 测试 / spec delta，归档批次
+   按当时 tip 复核绑定。
 3. tasks：除 4.7（视觉基线更新，人肉裁决点）外全部勾选，4.7 已就地写明放弃原因。
 4. 门禁与证据：见上表 machine PASS；全量 `scripts/gate.sh visual` 归主会话，本 mission
    不宣称全量视觉绿；无真机项（native 不适用，理由见 tasks 4.6）。
