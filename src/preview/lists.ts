@@ -265,14 +265,12 @@ export function listContentStartAt(state: EditorState, pos: number): boolean {
   return false;
 }
 
-/** ol 复合多级编号（定稿 direction-c/index.html:250-270 的 counter 拼接）：L1 `1.`、
- *  L2 `1.1`、L3 `1.5.1`——只有第一层带尾点。`prefix` 是父项的复合编号（仅当父列表
- *  也是 ol；父列表是 ul 时链条断开，本项从自己起编号）。父编号深层不带尾点，
- *  拼 stem 时按有无尾点两种形态都归一到「无尾点再拼」。 */
-export function orderedItemLabel(prefix: string | null, index: number): string {
-  if (prefix === null) return `${index}.`;
-  const stem = prefix.endsWith(".") ? prefix.slice(0, -1) : prefix;
-  return `${stem}.${index}`;
+/** ol 显示编号（CommonMark）：每组以该组**首项**的源码数字为起始，组内按位置递增——
+ *  第 k 项（1 基）显示 `起始 + k − 1` 加尾点。后续项的源码数字不参与（`1. / 1. / 1.`
+ *  显示 `1. / 2. / 3.`），也不拼父项编号（`1.` 下的子组显示 `1. / 2.`，不是 `1.1 / 1.2`）。
+ *  编号只是显示：本函数与调用方 MUST NOT 改写文档（ADR 0003 §3 铁律）。 */
+export function orderedItemLabel(start: number, index: number): string {
+  return `${start + index - 1}.`;
 }
 
 /** ul 标记 glyph（定稿 index.html:271-277）：L1 `–`（en dash）、L2 及更深 `◦`。 */
@@ -491,8 +489,8 @@ export interface GroupScan {
   indent: number;
   /** 列表嵌套深度（1 = 顶层）：标记 glyph 与字号档按它取。 */
   depth: number;
-  /** 父项的复合编号（父列表是 ol 时）；ul 断链为 null。 */
-  prefix: string | null;
+  /** ol 组的起始编号 = 该组首项的源码数字（CommonMark）；非有序组为 null。 */
+  start: number | null;
   /** ol 组内已扫到的项序号（1 基）。 */
   index: number;
   /** item.from → 显示编号（ol 组；ul 组恒为空表）。 */
@@ -502,7 +500,6 @@ export interface GroupScan {
 interface GroupContext {
   readonly indent: number;
   readonly depth: number;
-  readonly prefix: string | null;
 }
 
 function parentList(list: Node): Node | null {
@@ -514,24 +511,30 @@ function parentList(list: Node): Node | null {
 function groupContext(list: Node, ancestor: Group | null): GroupContext | null {
   const parent = parentList(list);
   if (parent !== null && ancestor === null) return null;
-  const parentItem = list.parent;
-  const prefix = parent?.name === "OrderedList" && parentItem && ancestor
-    ? ancestor.labels.get(parentItem.from) ?? null
-    : null;
   return {
     indent: (ancestor?.body ?? 0) + (parent ? 2 : 0),
     depth: ancestor ? ancestor.depth + 1 : 1,
-    prefix,
   };
 }
 
-function groupItemShape(item: Node, doc: Text, context: GroupContext, index: number) {
+/** 有序组的起始编号 = 该组首项 marker 的源码数字（CommonMark：只有首项的数字参与，
+ *  后续项按位置递增）。非有序组 / 首项没有 marker 时 null。 */
+function orderedStart(list: Node, doc: Text): number | null {
+  const mark = list.firstChild?.getChild("ListMark");
+  if (!mark) return null;
+  const digits = /^(\d{1,9})/.exec(doc.sliceString(mark.from, mark.to));
+  return digits ? Number(digits[1]) : null;
+}
+
+function groupItemShape(item: Node, doc: Text, context: GroupContext, index: number, start: number | null) {
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const source = doc.sliceString(mark.from, mark.to);
   const task = item.getChild("Task")?.getChild("TaskMarker");
   const ordered = /^\d/.test(source);
-  const display = ordered ? orderedItemLabel(context.prefix, index) : bulletGlyph(context.depth);
+  const display = ordered
+    ? orderedItemLabel(start ?? Number(source.replace(/[.)].*$/, "")), index)
+    : bulletGlyph(context.depth);
   return {
     ordered,
     display,
@@ -553,7 +556,7 @@ export function estimateGroup(list: Node, doc: Text, item: Node | null = list.fi
   const inherited = ancestor === undefined ? estimatedAncestor(list, doc) : ancestor;
   const context = groupContext(list, inherited);
   if (!context) return null;
-  const shape = groupItemShape(item, doc, context, 1);
+  const shape = groupItemShape(item, doc, context, 1, orderedStart(list, doc));
   if (!shape) return null;
   return {
     width: shape.width,
@@ -572,7 +575,7 @@ export function createGroupScan(list: Node, doc: Text, ancestor?: Group | null):
     width: 0,
     indent: context.indent,
     depth: context.depth,
-    prefix: context.prefix,
+    start: orderedStart(list, doc),
     index: 0,
     labels: new Map(),
   };
@@ -583,7 +586,7 @@ export function advanceGroupScan(scan: GroupScan, doc: Text, count: number): voi
   while (scan.item && remaining-- > 0) {
     const item = scan.item;
     const index = scan.index + 1;
-    const shape = groupItemShape(item, doc, scan, index);
+    const shape = groupItemShape(item, doc, scan, index, scan.start);
     if (shape) {
       if (shape.ordered) {
         scan.index = index;
@@ -1227,9 +1230,9 @@ class ListLayout {
             if (render.hidden && info.first && mark) {
               const task = info.item.getChild("Task")?.getChild("TaskMarker");
               const label = doc.sliceString(mark.from, mark.to);
-              // 显示标记：ol 取组扫描算好的复合编号（扫描保证覆盖本项；陈旧组顶
-              // 渲染期间取不到时退回源码字面数字，重扫 publish 后归位），ul 按深度
-              // 取 glyph（`–` / `◦`）。
+              // 显示标记：ol 取组扫描算好的 CommonMark 编号（组首项源码数字起、组内递增；
+              // 扫描保证覆盖本项；陈旧组顶渲染期间取不到时退回源码字面数字，重扫 publish
+              // 后归位），ul 按深度取 glyph（`–` / `◦`）。
               const display = /^\d/.test(label)
                 ? group.labels.get(info.item.from) ?? label
                 : bulletGlyph(group.depth);

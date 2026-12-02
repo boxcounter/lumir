@@ -7,7 +7,10 @@ import { readDocument } from "./parity-checks";
 // 引用内的列表（M138）：blockquote 里的有序/无序/嵌套列表按常规列表渲染——同一个
 // 标记 widget、同一套正文起点对齐。此前只有 callout 放开这条路径，
 // 普通引用里的列表停在源码态（`> - 甲项` 原样显示）。
-// 标记体系本身是 M218 C3 口径：sans 族 + tabular-nums、ul glyph `–`/`◦`、ol 复合编号。
+// 标记体系本身是 M218 C3 口径：sans 族 + tabular-nums、ul glyph `–`/`◦`；有序编号自
+// change change-commonmark-ordered-list-display-dec02 起按 CommonMark（组首项源码数字起、
+// 组内位置递增，不拼父前缀）——本 fixture 各组首项都是 1（或父项是 ul 的子组源码 1/2），
+// 显示值因此与旧口径一致，只有口径表述随本 change 改准。
 const source = readFileSync(new URL("../fixtures/render-quote-list/quote-list.md", import.meta.url), "utf8");
 
 async function open(page: Page): Promise<void> {
@@ -54,9 +57,10 @@ test("引用内的有序/无序/嵌套列表按常规列表渲染", async ({ pag
   expect(quoteText).not.toContain(">");
   expect(quoteText).not.toContain("- ");
 
-  // 标记族与编号口径（M218 C3）：标记 widget 走正文族（sans，--editor-font-family），
-  // 数字带 tabular-nums 等宽；ol 显示编号 = 组内序号（复合多级编号，父列表是 ul 时断链
-  // 从自己起）——源码里的字面数字不再是显示口径。
+  // 标记族与编号口径（M218 C3 + change change-commonmark-ordered-list-display-dec02）：标记
+  // widget 走正文族（sans，--editor-font-family），数字带 tabular-nums 等宽；有序编号按
+  // CommonMark 由各组自己的首项源码数字起算（组内递增、不拼父前缀），源码后续项的字面数字
+  // 不是显示口径。
   const markers = await page.locator(".cm-lp-quote-line .cm-lp-list-marker").evaluateAll((els) =>
     els.map((el) => ({ text: el.textContent ?? "", font: getComputedStyle(el).fontFamily, numeric: getComputedStyle(el).fontVariantNumeric })),
   );

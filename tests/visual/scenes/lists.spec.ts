@@ -59,9 +59,10 @@ for (const width of [1280, 640]) {
       }
       expect((await geometry(page, 'Nested ordinary')).rects[0].x).toBeGreaterThan((await geometry(page, 'Gamma completed')).rects[0].x);
       expect((await geometry(page, 'Third level')).rects[0].x).toBeGreaterThan((await geometry(page, 'Nested ordinary')).rects[0].x);
-      // C3（M218）：ol 显示编号 = 组内序号的复合编号，不再是源码字面数字——
-      // 首个 ol 组（9./10./100.）的第三项显示为 "3."，任务标记 [x] 跟在编号后。
-      await expect(page.locator('.cm-lp-list-line').filter({ hasText: 'Gamma completed' }).locator('.cm-lp-list-marker')).toHaveText('3.[x]');
+      // CommonMark 编号（change change-commonmark-ordered-list-display-dec02）：组首项源码
+      // 数字是起点、组内按位置递增——首个 ol 组（9./10./100.）显示 9./10./11.，任务标记
+      // [x] 跟在编号后。
+      await expect(page.locator('.cm-lp-list-line').filter({ hasText: 'Gamma completed' }).locator('.cm-lp-list-marker')).toHaveText('11.[x]');
       await expect(page.locator('.cm-lp-codeblock-line.cm-lp-list-line')).toHaveCount(0);
       await page.setViewportSize({ width: width === 640 ? 1280 : 640, height: 1600 });
       expect(await readDocument(page)).toBe(source);
@@ -129,8 +130,8 @@ test('嵌套列表：祖先组宽度变化后子组跟随重对齐', async ({ pa
   await open(page, text);
   const before = await geometry(page, 'Child one');
   // 粘贴是单次 docChanged（Enter 会触发列表自动续标、击键会逐键产生后续
-  // 编辑而自愈，都不能用）：顶层列表一次追加 8 项（组内序号到 10，显示编号
-  // "10." 是 C3 的序号口径——组 max width +1 unit），之后不再有编辑。旧实现
+  // 编辑而自愈，都不能用）：顶层列表一次追加 8 项（组首项 1 起、组内递增到
+  // "10."——组 max width +1 unit），之后不再有编辑。旧实现
   // 子组重扫按祖先 stale cached body 登记 indent，祖先 publish 新 body 后子组
   // 错位 ~1 unit 滞留到下一击键（r1 review P2-1）；修复后祖先 stale 视为未
   // 就绪，子组下轮 build 拿到新 body 自行右移 1 unit。
@@ -147,6 +148,76 @@ test('嵌套列表：祖先组宽度变化后子组跟随重对齐', async ({ pa
   // 重对齐稳定，不回落。
   await page.waitForTimeout(200);
   expect((await geometry(page, 'Child one')).rects[0].x).toBeGreaterThan(before.rects[0].x + 4);
+});
+
+// ---------------------------------------------------------------------------
+// 有序编号遵循 CommonMark（change change-commonmark-ordered-list-display-dec02）
+// ---------------------------------------------------------------------------
+// 口径：每组的起始编号 = 该组**首项**的源码数字，组内按位置递增，不读后续项的源码数字、
+// 不拼父项编号。取代 M218 C3 的「组内序号 + 复合编号」与 change
+// rework-list-tab-line-model-nov27 design §3 ③ 的「不读源码字面数字」接受差异。
+// 判据落在渲染出的 marker 文本上（源码编号在渲染态被 widget 顶掉，读 DOM 才看得见）。
+
+/** 文档序的全部列表行显示 marker（`.cm-lp-list-line` 在 DOM 里按文档序排列）。 */
+const markerLabels = (page: Page) =>
+  page.locator('.cm-lp-list-line').evaluateAll(els => els.map(el => el.querySelector('.cm-lp-list-marker')?.textContent ?? null));
+
+test('有序编号按 CommonMark：首项源码起号、组内递增、不拼父前缀、只认首项', async ({ page }) => {
+  const text = [
+    '98. ninety eight', '99. ninety nine', '100. hundred',
+    '',
+    // 段落 / 标题这类块才是组的边界：空行只把列表变 loose，仍是同一组（编号会继续递增）。
+    '## second group',
+    '7. seven', '1. eight', '3. nine',
+    '',
+    '## third group',
+    '1. parent',
+    '   1. child one',
+    '   1. child two',
+    '      - bullet child',
+    '',
+    '        5. deep five',
+    '',
+    '## fourth group',
+    '- bullet parent',
+    '',
+    '  9. nine start',
+    '  1. ten after',
+  ].join('\n') + '\n';
+  await open(page, text);
+  // 逐行对应上列正文：98/99/100（宽度跨 2→3 字符）、7/8/9（后续源码 1、3 不参与）、
+  // 1/1/2（嵌套不与父项拼接）、◦（ul 子项）、5（深度不影响起号）、–（顶层 ul）、9/10。
+  await expect.poll(() => markerLabels(page)).toEqual([
+    '98.', '99.', '100.',
+    '7.', '8.', '9.',
+    '1.', '1.', '2.', '◦', '5.',
+    '–', '9.', '10.',
+  ]);
+  // 98/99/100 一组的正文左缘仍一致：marker 宽度按组内最大编号预分配，个位 / 百位混排不错位。
+  const group = await Promise.all(['ninety eight', 'ninety nine', 'hundred'].map(body => geometry(page, body)));
+  for (const row of group) expect(Math.abs(row.rects[0].x - group[0].rects[0].x)).toBeLessThanOrEqual(1);
+  // 编号是渲染层结果：文档逐字节不变。
+  expect(await readDocument(page)).toBe(text);
+});
+
+test('陈旧组重扫：首项源码数字变化后编号归位，后续项源码数字不参与', async ({ page }) => {
+  const text = '1. uno\n2. dos\n3. tres\n';
+  await open(page, text);
+  // 首项行首插入 `7`：源码首项变 71，组内显示应整体变为 71/72/73（旧口径仍是 1/2/3）。
+  // 落点走模型选区（Playwright 的 Home 在本应用的 Emacs 键位下不保证到行首）。
+  await setListContentCursor(page, 0);
+  await page.keyboard.type('7');
+  const retitled = '71. uno\n2. dos\n3. tres\n';
+  expect(await readDocument(page), '键入只改首项数字').toBe(retitled);
+  await expect.poll(() => markerLabels(page), { timeout: SCROLL_SETTLE_TIMEOUT }).toEqual(['71.', '72.', '73.']);
+  expect(await readDocument(page), '编号重扫不写文档').toBe(retitled);
+  // 后续项源码数字改成 92：只有首项参与起号，组内显示保持 71/72/73。
+  await setListContentCursor(page, retitled.indexOf('2. dos'));
+  await page.keyboard.type('9');
+  const edited = '71. uno\n92. dos\n3. tres\n';
+  expect(await readDocument(page), '后续项源码编号按用户键入变化').toBe(edited);
+  await expect.poll(() => markerLabels(page), { timeout: SCROLL_SETTLE_TIMEOUT }).toEqual(['71.', '72.', '73.']);
+  expect(await readDocument(page), '渲染不改文档字节').toBe(edited);
 });
 
 test('列表模式隔离与嵌套代码保护', async ({ page }) => {
@@ -193,7 +264,7 @@ test('partial组超出后台提前范围仍完成且末端标记不重叠', asyn
   const before = await geometry(page, 'Item 1 long');
   const scroller = page.locator('.cm-scroller');
   await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  // 末端项的显示编号是组内序号 "18000."（C3：ol 编号按序号重算，源码字面 999999999 不显示）
+  // 末端项的显示编号 = 组首项 1 起、组内位置递增 ⇒ "18000."（源码字面 999999999 不参与）
   await expect(page.locator('.cm-lp-list-marker').filter({ hasText: '18000.' })).toBeVisible();
   const tail = await geometry(page, 'Item 18000');
   expect(Math.abs(tail.rects[0].x - before.rects[0].x)).toBeLessThanOrEqual(1);
@@ -257,7 +328,7 @@ test('100k密集项完整回调预算与最终标记', async ({ page }, info) =>
   // 改动无关，属环境噪声；随 dogfood 性能专项复核是否回调）。
   expect(p95).toBeLessThan(60);
   await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = el.scrollHeight; });
-  // 末端项显示编号 = 序号 "100000."（C3 序号口径，同 :167 注释）
+  // 末端项显示编号 = "100000."（组首项 1 起 + 组内第 100000 项；源码字面 999999999 不参与）
   await expect(page.locator('.cm-lp-list-marker').filter({ hasText: '100000.' })).toHaveText('100000.[x]');
   expect(await readDocument(page)).toBe(text);
 });

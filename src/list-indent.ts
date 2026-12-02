@@ -49,7 +49,8 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 //   跟随的位移，写入只会留下渲染态看不见的空白 diff（M239 的 S1b 理由在行模型下仍成立）。首项
 //   的续行照常按内容列宽处理；首项 SHIFT+TAB 照常按祖先层凸排。
 // - **不改写编号**（切断 M239 的 D2c）：行模型下重排会改动未选中的兄弟项；只排选中行又会制造
-//   重复 / 跳号。有序列表的显示编号由 `src/preview/lists.ts` 按组序计算、不读源码字面数字。
+//   重复 / 跳号。有序列表的显示编号由 `src/preview/lists.ts` 按 CommonMark 计算：各组以自身
+//   首项源码数字起算、组内递增；源码编号一律不改写（显示编号只是渲染结果）。
 
 type ListSyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 

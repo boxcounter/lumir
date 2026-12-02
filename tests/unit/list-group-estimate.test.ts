@@ -61,23 +61,27 @@ test("多项组不走单项首帧估算：保留组宽扫描，避免后扫描�
   assert.deepEqual([...scan.labels.values()], ["1.", "2.", "3."]);
 });
 
-test("嵌套有序：父 ol 的复合编号在首帧与扫描同式", () => {
-  const doc = "1. parent\n   1. child";
+test("嵌套有序：子组编号取自身首项源码数字，不拼父项编号；首帧与扫描同式", () => {
+  const doc = "5. parent\n   3. child";
   const tree = parser.parse(doc);
   const text = Text.of(doc.split("\n"));
   const lists: Node[] = [];
   tree.iterate({ enter(node) { if (node.name === "OrderedList") lists.push(node.node); } });
   assert.equal(lists.length, 2);
+  const parentLabels = scanned(lists[0], text).labels;
+  assert.deepEqual([...parentLabels.values()], ["5."]);
   const child = lists[1].firstChild;
   assert.ok(child);
   const estimate = estimateGroup(lists[1], text, child);
   assert.ok(estimate);
-  assert.equal(estimate.labels.get(child.from), "1.1");
+  assert.equal(estimate.labels.get(child.from), "3.");
   assert.deepEqual(estimate, scanned(lists[1], text));
 });
 
-test("嵌套断链：父 ul 不把编号传给子 ol；估算仍等于扫描", () => {
-  const doc = "- parent\n  1. child";
+test("嵌套 ul 父项：子 ol 编号仍由自身首项起算；估算仍等于扫描", () => {
+  // 父项内容与子 ol 之间留空行：非 1 起号的有序列表不能打断段落（CommonMark 解析语义，
+  // 不在编号判据内），否则 `7. child` 只是父项段落的一行续写。
+  const doc = "- parent\n\n  7. child";
   const tree = parser.parse(doc);
   const text = Text.of(doc.split("\n"));
   let childList: Node | null = null;
@@ -88,6 +92,6 @@ test("嵌套断链：父 ul 不把编号传给子 ol；估算仍等于扫描", (
   assert.ok(child);
   const estimate = estimateGroup(list, text, child);
   assert.ok(estimate);
-  assert.equal(estimate.labels.get(child.from), "1.");
+  assert.equal(estimate.labels.get(child.from), "7.");
   assert.deepEqual(estimate, scanned(list, text));
 });
