@@ -113,7 +113,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 完整 gate（visual 档）`GATE RESULT: 14/15 PASS（SKIP 0）`，唯一 FAIL 为既有 `link-suggest` 计时单测超预算（41.49ms / 36.53ms vs 25ms），quick 复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`（`.local/missions/input-ime-dec02/gate-visual.log` / `gate-quick-retry.log`）；`pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full-r2.log`）；新视觉场景 `15 passed`；回归 `164 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS；`openspec-archive-check.mjs` 门禁模式 PASS；`validate --all --strict` 42 passed / 0 failed；`acceptance/run.mjs --check` 316 场景 PASS |
 | native PASS | 是 | 场景 892 在 master 重跑 **PASS**（真实 WKWebView 合成序列；`.local/acceptance/2026-12-02/892-input-face-ime-enter-dec02/status.txt`，运行日志 `.local/missions/input-ime-dec02/acceptance-892-master.log`）；`steps.md` 41 条逐项 PASS，加顶部状态共 42 个 PASS 标记，0 FAIL。这是**合成 IME 序列**，不证明原生 TSM / 候选窗；`NATIVE_IME_UNREACHED` 边界仍在，MUST NOT 读成原生输入法 PASS |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数见下方「归档后记录」 |
+| archived | 是 | 归档提交 `2bb2f59a08897df767cac0655c66ea24d1e04964`；`--archived` PASS（7 条 MODIFIED / 150 段 / 人工恢复 0 / 声明认领 0） |
 
 **评审返修（K3 changes requested，2026-12-02）**：
 
@@ -143,4 +143,9 @@
 挡跑归环境 INVALID。完整 gate 的 `link-suggest` 计时断言超预算在 quick 复跑未复现，归测试 oracle
 缺陷（计时断言受并行负载影响），不计产品 FAIL。本轮无产品缺陷、无需求 / 视觉迭代。
 
-**归档后记录**：归档提交、包装器输出、修链读数与 `--archived` PASS 读数待本批归档后补齐。
+**归档后记录**：
+
+- **归档提交**：`2bb2f59a08897df767cac0655c66ea24d1e04964`。
+- **包装器输出**：`Task status: ✓ Complete`；8 个 capability 更新（`file-tree: +1 added / ~1 modified`、`harness: +1 added`，其余 6 个各 `~1 modified`）；`Totals: + 2, ~ 7, - 0, → 0`；归档为 `2026-12-02-fix-input-face-ime-keys-dec02`。另有非阻塞 warning：`Why section should not exceed 1000 characters`。
+- **修链**：`归档后修链 0 处（扫过 11 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 724 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-02-fix-input-face-ime-keys-dec02：7 条 MODIFIED，对比 150 段；人工恢复 0 段，声明认领 0 段）`。
