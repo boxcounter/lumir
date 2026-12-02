@@ -121,6 +121,21 @@ CM 独占组合文本、组合选区与组合中删除。实现 MUST NOT 在 com
    写回；写失败只走 warning / 重试，不谎报已保存，旧写不得夺回新编辑。
 5. 发送成功清除；拒绝 / 失败保留；切 vault 不串草稿。恢复后新建 state，旧 history 不可达。
 
+### HC7 — 行中卡片锚点的 caret 归属
+
+卡片是零长度块级 widget：同一文档偏移在视觉上把文字拆成上、下两行。落在**行中卡片锚点**（该偏移
+严格位于所在文本行的行首与行尾之间）的**折叠 caret** SHALL 归属卡片**下方**那一行——模型侧以
+`assoc = -1` 表达，原生 DOM Selection MUST 折叠在下方行的行首，MUST NOT 停在卡片上方行的行尾。
+
+1. ⌃F / ⌃B、←/→ 与选区折叠 SHALL 把落在行中锚点的折叠 caret 归一为该归属；落点仍由 CM 的移动
+   原语决定，归一只改 `assoc`：MUST NOT 改 `head` / `anchor` / `goalColumn` / `bidiLevel`，MUST NOT
+   改文档、MUST NOT 追加第二条事务，MUST NOT 改写卡片 anchor 或 `mapPos` 语义。
+2. 行首卡片锚点（偏移等于所在行行首）与无卡片文本 MUST NOT 被归一；它们的行为与本条之前逐条相同。
+3. 非空选区（⇧ 扩选的中间态）保持 CM 的 anchor / head / `assoc` 端点语义；其折叠后的落点服从第 1 条。
+4. 输入点仍是模型的 `head`：归一只影响原生 caret 的侧别，键入 MUST 继续落在卡片下方。
+5. 判据 MUST 是原生 DOM Selection 的节点 / offset / 矩形，MUST NOT 用 `coordsAtPos`、`caretRangeFromPoint`
+   或任何坐标测量反推 caret 归属——坐标读数不是原生 caret 的可靠 oracle（Chromium 与 WebKit 均已实测）。
+
 ## 证伪方式
 
 - **纯状态属性测试**：初始落位矩阵、精确 anchor 与完整块序、删除行界 / 跨行删除 / 全选替换、
@@ -130,6 +145,9 @@ CM 独占组合文本、组合选区与组合中删除。实现 MUST NOT 在 com
 - **IME 状态机**：连续两卡 FIFO、重复 pendingSend、切视图取消、drain 失败保留队列并禁止缺卡投递。
 - **真实浏览器结构**：行首与行中 widget 顺序、无占位字符、copy event 纯文本、选区不覆盖卡片、
   200 字输入 DOM 身份复用与图片读回计数不增。
+- **原生 caret 归属（HC7）**：行中 / 行首 / 无卡 / 多卡同锚的移动与扩选矩阵，以
+  `document.getSelection()` 的节点、offset 与矩形为判据（Chromium 与 WebKit 各跑一遍）；不查模型
+  `head` 单独下结论，不用 `coordsAtPos` 反推。
 - **真机 scoped AX**：只在 composer 子树判序与负向 value；编辑器原文作为合法对照。scope 不可读、
   不唯一或顺序反转都必须判红。
 - **性能**：最小 CM 实例 keypress-to-paint `<16ms`；卡片在场连续 200 字无长帧、无逐键 IPC。

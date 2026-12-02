@@ -1,0 +1,286 @@
+import { expect, test, type Page } from "@playwright/test";
+import { stubTauri, type VaultFixture } from "./tauri-stub";
+import { standardProviders } from "./provider-config";
+
+// 行中卡片锚点的原生 caret 归属（change fix-composer-midline-card-caret-dec02）。
+//
+// 判据是**原生 DOM Selection**：卡片是零长度 block widget，同一文档偏移在视觉上把文字拆成
+// 上下两行；模型 head 对了不代表原生 caret 在卡片下方（缺陷签名：head=2 而 focusNode 落在
+// 卡片上方 AA 行行尾）。因此每条用例都读 document.getSelection() 的节点 / offset / 矩形，
+// 模型 state 只作辅助读数。两个 project（chromium / webkit-realua）都跑——Chromium 与 WKWebView
+// 的选区 DOM 同步是同一段 CM 代码，但只有真 WebKit 引擎能证明真机分支。
+
+const QUOTED = "CW-CARD-A";
+const DOC = `# inline cards\n\n${QUOTED}\n`;
+const VAULT: VaultFixture = {
+  entries: [{ path: "inline.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+  files: { "inline.md": DOC },
+  links: {},
+};
+const QUOTE = {
+  kind: "quote",
+  card: { file: "inline.md", heading: "inline cards", headingPath: "inline cards", lines: "3-3", text: QUOTED },
+};
+const EMPTY_STATE = {
+  messages: [],
+  usage: { ctx_pct: 0, cache_pct_session: 0 },
+  pending_approval: null,
+  warn_ctx_pct: 85,
+};
+
+interface Draft {
+  text: string;
+  caret: number;
+  cards: Array<{ card: typeof QUOTE; at: number }>;
+}
+
+interface NodeReading {
+  nodeName: string;
+  text: string | null;
+  offset: number;
+  lineIndex: number;
+  lineText: string | null;
+}
+
+interface NativeSelectionReading {
+  collapsed: boolean;
+  anchor: NodeReading | null;
+  focus: NodeReading | null;
+  rect: { top: number; bottom: number; height: number } | null;
+  lines: Array<{ text: string | null; top: number; bottom: number }>;
+}
+
+async function openComposerDraft(page: Page, draft: Draft): Promise<void> {
+  await stubTauri(page, VAULT);
+  await page.addInitScript(
+    ({ providers, draft: seed, emptyState }) => {
+      const w = window as unknown as Record<string, any>;
+      w.__sentMessages = [];
+      const invoke = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+        if (cmd === "harness_send") {
+          w.__sentMessages.push(args.parts_json);
+          return null;
+        }
+        if (cmd === "harness_state") return JSON.stringify(emptyState);
+        if (cmd === "harness_draft_get") return JSON.stringify({ version: 3, skills: [], ...seed });
+        if (cmd === "harness_draft_put") return null;
+        const result = await invoke(cmd, args);
+        if (cmd === "config_get" && result?.config) {
+          result.config.harness = {
+            provider: "mock",
+            providers,
+            permissions: { allow: [], deny: [] },
+            loop_max: 8,
+            warn_ctx_pct: 85,
+            auto_compact: true,
+          };
+        }
+        return result;
+      };
+    },
+    { providers: standardProviders(), draft, emptyState: EMPTY_STATE },
+  );
+  await page.goto("/");
+  await page.locator('.ft-row[title="inline.md"]').click();
+  await page.locator(".lumir-hp-toggle").click();
+  const content = page.locator(".lumir-hp-composer .cm-content");
+  await expect(content).toBeVisible();
+  await expect(content.locator(".lumir-hp-cwidget")).toHaveCount(draft.cards.length === 0 ? 0 : 1);
+  // 真焦点：真实 mousedown 才能让 CM 的 contentDOM 持焦，否则 updateSelection 不写 DOM。
+  await content.locator(".cm-line").last().click();
+  await page.evaluate((caret) => {
+    const view = (document.querySelector(".lumir-hp-composer .cm-content") as unknown as {
+      cmTile: { root: { view: any } };
+    }).cmTile.root.view;
+    view.dispatch({ selection: { anchor: caret } });
+  }, draft.caret);
+  await settle(page);
+}
+
+/** CM 的 updateSelection 在 dispatch 内同步写 DOM，enforceCursorAssoc 在紧随的 measure 里复核。 */
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
+}
+
+async function composerState(page: Page): Promise<{ doc: string; head: number; anchor: number; assoc: number }> {
+  return page.evaluate(() => {
+    const view = (document.querySelector(".lumir-hp-composer .cm-content") as unknown as {
+      cmTile: { root: { view: any } };
+    }).cmTile.root.view;
+    const main = view.state.selection.main;
+    return { doc: view.state.doc.toString(), head: main.head, anchor: main.anchor, assoc: main.assoc };
+  });
+}
+
+async function nativeSelection(page: Page): Promise<NativeSelectionReading | null> {
+  return page.evaluate(() => {
+    const content = document.querySelector<HTMLElement>(".lumir-hp-composer .cm-content");
+    const selection = document.getSelection();
+    if (content === null || selection === null) return null;
+    const lines = [...content.querySelectorAll<HTMLElement>(".cm-line")];
+    const describe = (node: Node | null, offset: number) => {
+      if (node === null) return null;
+      const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement);
+      const line = element?.closest<HTMLElement>(".cm-line") ?? null;
+      return {
+        nodeName: node.nodeName,
+        text: node.textContent,
+        offset,
+        lineIndex: line === null ? -1 : lines.indexOf(line),
+        lineText: line?.textContent ?? null,
+      };
+    };
+    const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    const box = range === null ? null : (range.getClientRects()[0] ?? range.getBoundingClientRect());
+    return {
+      collapsed: selection.isCollapsed,
+      anchor: describe(selection.anchorNode, selection.anchorOffset),
+      focus: describe(selection.focusNode, selection.focusOffset),
+      rect: box === null ? null : { top: box.top, bottom: box.bottom, height: box.height },
+      lines: lines.map((line) => {
+        const rect = line.getBoundingClientRect();
+        return { text: line.textContent, top: rect.top, bottom: rect.bottom };
+      }),
+    };
+  });
+}
+
+/** 折叠 caret 落在目标行行首：节点在目标 .cm-line、offset 0、矩形在该行的几何带内。 */
+async function expectCaretOnLine(page: Page, lineText: string, offset: number): Promise<NativeSelectionReading> {
+  const reading = await nativeSelection(page);
+  expect(reading).not.toBeNull();
+  const sel = reading as NativeSelectionReading;
+  // soft：节点 / offset / 矩形是三条独立判据，红态要一次看全（不只停在第一条）。
+  expect.soft(sel.collapsed).toBe(true);
+  expect.soft(sel.focus).not.toBeNull();
+  expect.soft(sel.focus?.lineText).toBe(lineText);
+  expect.soft(sel.focus?.offset).toBe(offset);
+  const target = sel.lines.find((line) => line.text === lineText);
+  expect.soft(target).toBeDefined();
+  expect.soft(sel.rect).not.toBeNull();
+  if (target !== undefined && sel.rect !== null) {
+    expect.soft(sel.rect.top).toBeGreaterThanOrEqual(target.top - 1);
+    expect.soft(sel.rect.bottom).toBeLessThanOrEqual(target.bottom + 1);
+  }
+  return sel;
+}
+
+async function typeProbe(page: Page, text: string): Promise<void> {
+  await page.keyboard.type(text);
+  await settle(page);
+}
+
+const MID_DRAFT: Draft = { text: "AABB", caret: 3, cards: [{ card: QUOTE, at: 2 }] };
+
+test("行中卡片锚点：⌃B 后原生 caret 在卡片下方行首", async ({ page }) => {
+  await openComposerDraft(page, MID_DRAFT);
+  await page.keyboard.press("Control+b");
+  await settle(page);
+  // 模型读数：后移目标 head=2 不变，assoc 归一到卡片下方侧。
+  await expectCaretOnLine(page, "BB", 0);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 2, anchor: 2, assoc: -1 });
+});
+
+test("行中卡片锚点：← 与 ⌃B 同源，原生 caret 在卡片下方行首", async ({ page }) => {
+  await openComposerDraft(page, MID_DRAFT);
+  await page.keyboard.press("ArrowLeft");
+  await settle(page);
+  await expectCaretOnLine(page, "BB", 0);
+  expect(await composerState(page)).toMatchObject({ head: 2, assoc: -1 });
+});
+
+test("行中卡片锚点：⌃F 前进后原生 caret 在卡片下方行首", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 2 }] });
+  await page.keyboard.press("Control+f");
+  await settle(page);
+  await expectCaretOnLine(page, "BB", 0);
+  expect(await composerState(page)).toMatchObject({ head: 2, assoc: -1 });
+});
+
+test("行中卡片锚点：⇧⌃B 扩选后折叠，原生 caret 在卡片下方行首", async ({ page }) => {
+  await openComposerDraft(page, MID_DRAFT);
+  await page.keyboard.press("Shift+Control+b");
+  await settle(page);
+  // 非空选区保持 CM 端点语义：anchor 在卡片下方行、head 在锚点（上方侧）。
+  expect(await composerState(page)).toMatchObject({ anchor: 3, head: 2 });
+  await page.keyboard.press("Control+b");
+  await settle(page);
+  await expectCaretOnLine(page, "BB", 0);
+  expect(await composerState(page)).toMatchObject({ head: 2, assoc: -1 });
+});
+
+test("行中卡片锚点：⇧⌃F 扩选焦点在卡片下方行首，anchor 在上方行", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 2 }] });
+  await page.keyboard.press("Shift+Control+f");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ anchor: 1, head: 2, assoc: -1 });
+  const reading = await nativeSelection(page);
+  expect(reading).not.toBeNull();
+  const sel = reading as NativeSelectionReading;
+  expect(sel.collapsed).toBe(false);
+  expect(sel.anchor?.lineText).toBe("AA");
+  expect(sel.anchor?.offset).toBe(1);
+  expect(sel.focus?.lineText).toBe("BB");
+  expect(sel.focus?.offset).toBe(0);
+});
+
+test("行中卡片锚点：⇧⌃B 扩选的端点语义不变（anchor 在下方行、焦点在上方行尾）", async ({ page }) => {
+  await openComposerDraft(page, MID_DRAFT);
+  await page.keyboard.press("Shift+Control+b");
+  await settle(page);
+  const reading = await nativeSelection(page);
+  expect(reading).not.toBeNull();
+  const sel = reading as NativeSelectionReading;
+  expect(sel.collapsed).toBe(false);
+  expect(sel.anchor?.lineText).toBe("BB");
+  expect(sel.anchor?.offset).toBe(1);
+  expect(sel.focus?.lineText).toBe("AA");
+  expect(sel.focus?.offset).toBe(2);
+});
+
+test("行首卡片锚点不被归一：⌃B 回到锚点，原生 caret 在同一可见行行首", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 0 }] });
+  await page.keyboard.press("Control+b");
+  await settle(page);
+  await expectCaretOnLine(page, "AABB", 0);
+  expect(await composerState(page)).toMatchObject({ head: 0, assoc: -1 });
+});
+
+test("无卡文本不被归一：⌃B 回退到同一行的字符边界", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 3, cards: [] });
+  await page.keyboard.press("Control+b");
+  await settle(page);
+  await expectCaretOnLine(page, "AABB", 2);
+  expect(await composerState(page)).toMatchObject({ head: 2, assoc: 1 });
+});
+
+test("多卡同锚：⌃B 后原生 caret 仍在卡片下方行首", async ({ page }) => {
+  await openComposerDraft(page, {
+    text: "AABB",
+    caret: 3,
+    cards: [{ card: QUOTE, at: 2 }, { card: QUOTE, at: 2 }],
+  });
+  await page.keyboard.press("Control+b");
+  await settle(page);
+  await expectCaretOnLine(page, "BB", 0);
+  expect(await composerState(page)).toMatchObject({ head: 2, assoc: -1 });
+});
+
+test("输入落点：⌃B 后键入字符落在卡片下方", async ({ page }) => {
+  await openComposerDraft(page, MID_DRAFT);
+  await page.keyboard.press("Control+b");
+  await settle(page);
+  await typeProbe(page, "X");
+  expect(await composerState(page)).toMatchObject({ doc: "AAXBB" });
+  const order = await page.locator(".lumir-hp-composer .cm-content").evaluate((el) => (
+    [...el.children].flatMap((child) => {
+      if (child.classList.contains("lumir-hp-cwidget")) return [["card"]];
+      if (child.classList.contains("cm-line")) return [["text", child.textContent]];
+      return [];
+    })
+  ));
+  expect(order).toEqual([["text", "AA"], ["card"], ["text", "XBB"]]);
+});
