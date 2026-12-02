@@ -46,7 +46,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 完整视觉档 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/quote-fragment-dec02/gate-visual.log`）；quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0（`.local/probes/quote-fragment-dec02/green/gate-quick-r3.txt`）；`pnpm test` 2256/2256；m423 视觉 15/15（`.local/probes/quote-fragment-dec02/green/visual-m423-r4.txt`） |
 | native PASS | 是 | `121-harness-message-excerpt` PASS 19 断言 + `423a-harness-message-quote-fragment` PASS 9 断言（`.local/probes/quote-fragment-dec02/native/121-status.txt` / `423a-status.txt`；`final-423a-unique.jsonl`）。`drag` 是合成 CGEvent，不声称原生 IME |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数见下方「归档后记录」 |
+| archived | 是 | 归档提交 `24ea4343834c62fe90cd3464e1d9640521dd94f2`；`--archived` PASS（1 条 MODIFIED / 6 段 / 人工恢复 0 / 声明认领 0） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -73,4 +73,9 @@
 - `gate.sh quick` 首轮曾因既有 `link-suggest` 计时用例（41.49ms / 36.53ms 超 25ms）判红；
   单独复跑该文件 15/15 PASS，最终 r3 全量 `GATE RESULT: 13/13 PASS（SKIP 0）`。
 
-**归档后记录**：归档提交、包装器输出、修链读数与 `--archived` PASS 读数待本批归档后补齐。
+**归档后记录**：
+
+- **归档提交**：`24ea4343834c62fe90cd3464e1d9640521dd94f2`。
+- **包装器输出**：`Task status: ✓ Complete`；`harness: update`；`Totals: + 1, ~ 1, - 0, → 0`；归档为 `2026-12-02-fix-message-quote-fragment-dec02`。
+- **修链**：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 724 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-02-fix-message-quote-fragment-dec02：1 条 MODIFIED，对比 6 段；人工恢复 0 段，声明认领 0 段）`。
