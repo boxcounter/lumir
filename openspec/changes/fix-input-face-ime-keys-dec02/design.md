@@ -60,8 +60,9 @@ export function bindImeLifecycle(
 - **`ImeKeyGate` 原样搬移**：状态字段、`IME_CONFIRM_WINDOW_MS = 250`、四条跃迁逐字不变，
   composer 的语义与既有 8 条单测不重写。
 - **确认窗只作用于无修饰 Enter**：IME 确认永远是无修饰 Enter；`⇧Enter` / `⌘Enter` / `⌃Enter`
-  不是确认键，MUST NOT 被确认窗吞掉。`blocks` 对这类组合键按「非 Enter」处理（顺手关窗、
-  放行），避免把「组合结束 250ms 内按 ⌘Enter」误吞。
+  不是确认键，**原生 `imeEnterAdmission` 面** MUST NOT 被确认窗吞掉。`blocks` 对这类组合键按
+  「非 Enter」处理（顺手关窗、放行），避免把「组合结束 250ms 内按 ⌘Enter」误吞。composer 的
+  既有 `ImeKeyGate` 仍按 `event.key` 判定（窗内 `⇧Enter` 被吞是既有语义，本 change 不修改）。
 - **原生面确认拍不 `preventDefault`**：原生 input 的 Enter 没有需要压住的默认动作，让路即
   交还平台；composer 仍保持既有吞键语义（`preventDefault` + 不发送 / 不换行），因为 CM 的
   Enter 默认动作会插换行。
@@ -111,7 +112,7 @@ export function bindImeLifecycle(
 
 ## 5. 测试策略（先红后绿）
 
-1. **单测**：谓词真值表；确认窗三条序 + 正向对照（普通 Enter 放行、⇧Enter / ⌘Enter 不被吞、
+1. **单测**：谓词真值表；确认窗三条序 + 正向对照（普通 Enter 放行、原生准入的 ⇧Enter / ⌘Enter 不被吞、
    窗口外 Enter 放行）；`imeEnterAdmission.blocks` 的完整矩阵。先在旧实现上跑红（旧模块不存在，
    测试编译失败也算红，但更有区分度的是把 `blocks` 的旧等价实现临时写出来跑红——见任务 2.x）。
 2. **浏览器矩阵**：真实 Chromium DOM。每条序列在 tree 重命名 / tree 新建 / search / settings
@@ -141,7 +142,7 @@ export function bindImeLifecycle(
 
 ## 7. 风险与取舍
 
-- **确认窗误吞**：窗口 250ms 沿用 composer 的既有取值与实测；只作用于无修饰 Enter，且被真实
+- **确认窗误吞**：窗口 250ms 沿用 composer 的既有取值与实测；只作用于原生准入的无修饰 Enter（composer gate 不变），且被真实
   输入键立即关窗。原生面不 `preventDefault`，即使误判也只是「这一次没动作」，不会丢字符。
 - **composer 行为漂移**：状态机原样搬移 + 既有 8 条单测改导入路径后必须逐条仍绿；composer 的
   入口代码不改判定顺序。

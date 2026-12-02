@@ -311,17 +311,18 @@ function containsEnterEscape(node: ts.Node): boolean {
   return found;
 }
 
-/** 处理器体里有没有共享 IME 准入的调用（`*.blocks()` / `isImeKeydown` / `imeGateKeydown`）。 */
-function containsImeGuard(node: ts.Node): boolean {
+/** 处理器体里有没有实际调用 admission 的确认窗（`ime.blocks(event)` / `this.ime.blocks(event)`）。 */
+function containsAdmissionBlocks(node: ts.Node): boolean {
   let found = false;
   const visit = (child: ts.Node): void => {
     if (found) return;
-    if (ts.isCallExpression(child)) {
-      const callee = child.expression;
-      if (ts.isPropertyAccessExpression(callee) && callee.name.text === "blocks") found = true;
-      if (ts.isIdentifier(callee) && (callee.text === "isImeKeydown" || callee.text === "imeGateKeydown")) {
-        found = true;
-      }
+    if (
+      ts.isCallExpression(child) &&
+      ts.isPropertyAccessExpression(child.expression) &&
+      child.expression.name.text === "blocks"
+    ) {
+      found = true;
+      return;
     }
     ts.forEachChild(child, visit);
   };
@@ -424,9 +425,9 @@ test("IME 策略：enter-admission 面的 Enter/Escape 处理器必须调用共�
     );
     for (const handler of handlers) {
       assert.ok(
-        containsImeGuard(handler.body),
-        `${entry.file}:${handler.line} 的 Enter/Escape 处理器没有调用共享 IME 准入` +
-          "（imeEnterAdmission.blocks / isImeKeydown / imeGateKeydown）——本地副本正是本 change 收掉的形态",
+        containsAdmissionBlocks(handler.body),
+        `${entry.file}:${handler.line} 的 Enter/Escape 处理器没有调用 admission.blocks()——` +
+          "只挂 isImeKeydown 会在 end-first 确认拍上重新执行动作（谓词不足以覆盖 WebKit 序）",
       );
     }
   }

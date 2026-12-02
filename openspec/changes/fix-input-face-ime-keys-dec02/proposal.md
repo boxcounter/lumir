@@ -62,15 +62,19 @@
    `src/quit-dialog.ts`、`src/settings-panel.ts`、`src/link-suggest.ts` 的
    `event.isComposing || event.keyCode === 229` 全部改走 `isImeKeydown`；Enter 作为接纳动作的
    浮层（Quick Open / TOC / vault / goto-line）同时接 `imeEnterAdmission`，与 tree / search /
-   settings 同一套双序准入。迁移后源码里 MUST NOT 再保留该双条件的本地副本。
+   settings 同一套双序准入。**这四面的 end-first 确认拍因此从「执行动作」变为「不动作」，是本
+   change 的显式行为变化，不只是等价迁移**；`keys` / `escape-router` / `bindings-panel` /
+   `quit-dialog` / `link-suggest` 的谓词替换才是等价迁移。迁移后源码里 MUST NOT 再保留该双条件
+   的本地副本。
 5. **清单静态对账**：`tests/unit/text-input-faces.test.ts` 的 `REGISTRY` 每面新增 `ime` 策略列
-   （`enter-admission` / `predicate` / `none`）；扫描已登记文件里的 keydown 监听与
+   （`enter-admission` / `ime-gate` / `predicate` / `none`）；扫描已登记文件里的 keydown 监听与
    `"Enter"` / `"Escape"` 字面量——声明了 Enter/Escape 处理却未引用共享模块即判红；新增原生
    输入面未登记照旧判红。
 6. **测试与验收场景**：单测覆盖谓词、确认窗、原生准入矩阵；浏览器矩阵覆盖 tree（重命名与新建）、
    search、settings origin 的三种序列 + 普通 Enter 正向 + Escape，断言无提交 / 无导航 / 无添加、
-   编辑态与文本保留、`defaultPrevented` 符合原生让路口径；扩展验收套件的 IME 驱动到原生输入框并
-   新增真机合成场景（合成事件，不冒充原生输入法）。
+   编辑态与文本保留、`defaultPrevented` 符合原生让路口径；Quick Open / TOC / vault / goto-line
+   另补 end-first 不动作 + 普通 Enter 正向；扩展验收套件的 IME 驱动到原生输入框并新增真机合成
+   场景（合成事件，不冒充原生输入法）。
 
 ## Non-goals
 
@@ -84,12 +88,14 @@
 
 ## Impact
 
-- 影响的 specs：`file-tree`、`in-file-search`、`settings`、`harness`。
+- 影响的 specs：`file-tree`、`in-file-search`、`settings`、`harness`、`quick-open`、
+  `toc-outline`、`vault-workspace`、`keymap-commands`。
 - 影响的代码：新增 `src/ime-keys.ts`；`src/tree.ts` / `src/search.ts` /
-  `src/settings-panel.ts` / `src/harness-panel.ts` 接共享准入；`src/keys.ts` /
-  `src/escape-router.ts` / `src/quick-open.ts` / `src/toc.ts` / `src/vault-switcher.ts` /
-  `src/goto-line.ts` / `src/bindings-panel.ts` / `src/quit-dialog.ts` / `src/link-suggest.ts`
-  迁移到共享谓词。行为变化只落在四个缺陷面，其余为等价迁移。
+  `src/settings-panel.ts` / `src/harness-panel.ts` 接共享准入；`src/quick-open.ts` /
+  `src/toc.ts` / `src/vault-switcher.ts` / `src/goto-line.ts` 从组合期谓词升级为确认窗；
+  `src/keys.ts` / `src/escape-router.ts` / `src/bindings-panel.ts` / `src/quit-dialog.ts` /
+  `src/link-suggest.ts` 迁移到共享谓词。行为变化落在四个缺陷面与四个 Enter 接纳浮层的
+  end-first 确认拍；其余为等价迁移。
 - 影响的测试：`tests/unit/ime-keys.test.ts`（新增）、`tests/unit/harness-ime-enter.test.ts`
   （改从共享模块导入）、`tests/unit/text-input-faces.test.ts`（策略列与静态对账）、
   `tests/visual/scenes/input-face-ime-enter-dec02.spec.ts`（新增）、验收驱动与场景。
@@ -105,14 +111,26 @@
 |---|---|---|
 | implemented | 是 | 实现提交 `5d9f345b`（分支 `fix-input-face-ime-keys-dec02`） |
 | released | 否 | 本批不打包（未进 release 产物） |
-| machine PASS | 是 | `pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full.log`）；新视觉场景 `11 passed`；回归 `29 passed` + `135 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS；`openspec-archive-check.mjs` PASS（11 份 delta / 9 MODIFIED / 133 段）；`validate --all --strict` 40/40；`acceptance/run.mjs --check` 316 场景 PASS |
+| machine PASS | 是 | `pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full-r2.log`）；新视觉场景 `15 passed`；回归 `164 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS（`docs-check-r2.log`）；`openspec-archive-check.mjs` PASS（17 份 delta / 14 MODIFIED / 259 段，`archive-check-r2.log`）；`validate --all --strict` 40/40（`validate-r2.log`）；`acceptance/run.mjs --check` 316 场景 PASS |
 | native PASS | 否 | `NATIVE_IME_NOT_RUN`：同机安装版 Lumir 实例（pid 47521）被 `assertNoForeignLumir` 挡跑，未执行场景 892；驱动与场景已就绪，安装版退出后可复跑。MUST NOT 读成原生输入法 PASS |
 | archived | 否 | 待归档 |
+
+**评审返修（K3 changes requested，2026-12-02）**：
+
+- **P2-1**：静态判据改为「处理普通 Enter 的 `enter-admission` 处理器必须调用实际
+  `admission.blocks()`」；补 Quick Open / TOC / vault / goto-line 的 end-first 不动作 + 普通
+  Enter 正向；退化谓词探针在静态判据与 Quick Open 行为用例上双双判红后恢复判绿。
+- **P2-2**：补 `quick-open` / `toc-outline` / `vault-workspace` / `keymap-commands` 四份
+  MODIFIED delta，并修正本 proposal 的 Impact 与「等价迁移」表述——四个 Enter 接纳浮层的
+  end-first 行为是显式变化。
+- **P3**：`docs/specs/text-input-faces.md` 把 `⇧/⌘/⌃/⌥Enter` 不被确认窗吞的保证限定到原生
+  `imeEnterAdmission` 面；composer 保留既有 `ImeKeyGate` 语义（窗内 `⇧Enter` 被吞不变）。
 
 **五要件（归档前）**：
 
 1. **方案已批准**：节点 1（2026-12-02）Alex 对第三项 IME 模式问题无异议并要求安排；实现期无静默
-   扩 scope——行为变化只落在 proposal「What Changes」列出的四个缺陷面与既有重复双条件的等价迁移。
+   扩 scope——行为变化只落在 proposal「What Changes」列出的四个缺陷面与 Quick Open / TOC /
+   vault / goto-line 的 end-first 确认窗升级；其余重复双条件的替换为等价迁移。
 2. **独立 reviewer**：待分配（本 worker 不冒充评审结论）。
 3. **tasks**：全部勾选；6.3 真机执行按「环境不允许」登记 `NATIVE_IME_NOT_RUN`，理由写在该项。
 4. **门禁与真机证据**：machine PASS 见上表；native 缺口按「证据缺口」如实登记，不互相替代。

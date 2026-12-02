@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fsMutations, stubTauri, type VaultFixture } from "./tauri-stub";
+import { fsMutations, invokes, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
 
 // 文本输入面的就地键 IME 准入（change fix-input-face-ime-keys-dec02）。
 //
@@ -17,15 +17,41 @@ import { fsMutations, stubTauri, type VaultFixture } from "./tauri-stub";
 // 真机合成序列在验收场景 `input-face-ime-enter-dec02`；原生终判仍归 156 / 262 人工矩阵。
 
 const PLAN_DOC = "# 计划\n\nPLAN-A 第一处。\n\nPLAN-B 第二处。\n";
+const OTHER_DOC = "# 其它\n\nOTHER-MARKER。\n";
+const TOC_DOC = "# 第一部分\n第一部分说明段落。\n\n## 甲小节\n甲小节正文。\n";
+const LONG_DOC = "# 长文\n\n第一行。\n第二行。\n第三行。\n第四行。\n";
+
+const VAULT_ROWS: VaultListRow[] = [
+  {
+    id: "fixture-vault",
+    path: "/v",
+    name: "demo-vault",
+    available: true,
+    last_opened_at: 1757000002000,
+    tab_count: 1,
+  },
+  {
+    id: "fv-notes",
+    path: "/Users/alex/notes-vault",
+    name: "notes-vault",
+    available: true,
+    last_opened_at: 1757000001000,
+    tab_count: 0,
+  },
+];
 
 const VAULT: VaultFixture = {
   root: "/v",
   entries: [
     { path: "notes", kind: "dir", size: 0, mtime_ms: 0 },
     { path: "plan.md", kind: "file", size: PLAN_DOC.length, mtime_ms: 0 },
+    { path: "other.md", kind: "file", size: OTHER_DOC.length, mtime_ms: 0 },
+    { path: "toc.md", kind: "file", size: TOC_DOC.length, mtime_ms: 0 },
+    { path: "long.md", kind: "file", size: LONG_DOC.length, mtime_ms: 0 },
   ],
-  files: { "plan.md": PLAN_DOC },
+  files: { "plan.md": PLAN_DOC, "other.md": OTHER_DOC, "toc.md": TOC_DOC, "long.md": LONG_DOC },
   links: {},
+  vaults: VAULT_ROWS,
 };
 
 type Sequence = "composing-229" | "resolved-229" | "end-first";
@@ -132,6 +158,15 @@ async function beginCreateFile(page: Page): Promise<void> {
   await expect(page.locator(".ft-item.is-new .ft-edit")).toBeFocused();
 }
 
+async function editorDoc(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.querySelector(".cm-content") as unknown as {
+      cmTile: { root: { view: { state: { doc: { toString(): string } } } } };
+    };
+    return el.cmTile.root.view.state.doc.toString();
+  });
+}
+
 async function editorSelection(page: Page): Promise<{ anchor: number; head: number }> {
   return page.evaluate(() => {
     const el = document.querySelector(".cm-content") as unknown as {
@@ -139,6 +174,25 @@ async function editorSelection(page: Page): Promise<{ anchor: number; head: numb
     };
     const main = el.cmTile.root.view.state.selection.main;
     return { anchor: main.anchor, head: main.head };
+  });
+}
+
+async function editorLine(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const el = document.querySelector(".cm-content") as unknown as {
+      cmTile: {
+        root: {
+          view: {
+            state: {
+              doc: { lineAt: (pos: number) => { number: number } };
+              selection: { main: { head: number } };
+            };
+          };
+        };
+      };
+    };
+    const view = el.cmTile.root.view;
+    return view.state.doc.lineAt(view.state.selection.main.head).number;
   });
 }
 
@@ -529,4 +583,104 @@ test("设置 origin：组合期 Escape 不关面板，普通 Escape 关闭并 pr
   const plain = await dispatchKey(page, "[data-web-origin-input]", { key: "Escape", keyCode: 27 });
   expect(plain.prevented, "普通 Escape 由应用接管").toBe(true);
   await expect(page.locator(".lumir-set-panel")).toBeHidden();
+});
+
+// ---------------------------------------------------------------------------
+// 迁移面：从组合期谓词升级为确认窗的四个 Enter 接纳面
+// ---------------------------------------------------------------------------
+
+test("Quick Open：end-first 确认拍不打开候选，普通 Enter 正向（prevented 各按其位）", async ({ page }) => {
+  await openDoc(page);
+  const before = await editorDoc(page);
+  await page.keyboard.press("Meta+p");
+  const input = page.locator(".lumir-qo-input");
+  await expect(input).toBeFocused();
+  await input.fill("other");
+  await expect(page.locator(".lumir-qo-item")).toHaveCount(1);
+
+  const key = await runImeSequence(page, ".lumir-qo-input", "end-first");
+  expect(key.prevented, "end-first 确认拍归输入法").toBe(false);
+  await expect(page.locator(".lumir-qo")).toBeVisible();
+  expect(await input.inputValue(), "查询串保留").toBe("other");
+  expect(await editorDoc(page), "MUST NOT 打开候选").toBe(before);
+
+  const positive = await dispatchKey(page, ".lumir-qo-input", { key: "Enter", keyCode: 13 });
+  expect(positive.prevented, "普通 Enter 由应用接管").toBe(true);
+  await expect(page.locator(".lumir-qo")).toBeHidden();
+  await expect(page.locator(".cm-content")).toContainText("OTHER-MARKER");
+});
+
+test("TOC：end-first 确认拍不接受当前项，普通 Enter 正向（prevented 各按其位）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await page.locator('.ft-row[title="toc.md"]').click();
+  await expect(page.locator(".cm-content")).toContainText("第一部分");
+  await page.locator(".modeline-section").click();
+  await expect(page.locator(".lumir-toc")).toBeVisible();
+  await page.locator(".lumir-toc-input").focus();
+  await page.keyboard.press("ArrowDown");
+  const active = page.locator(".lumir-toc-item.is-active");
+  await expect(active).toHaveText("甲小节");
+  const before = await editorLine(page);
+
+  const key = await runImeSequence(page, ".lumir-toc-input", "end-first");
+  expect(key.prevented, "end-first 确认拍归输入法").toBe(false);
+  await expect(page.locator(".lumir-toc")).toBeVisible();
+  await expect(active, "游标不动").toHaveText("甲小节");
+  expect(await editorLine(page), "MUST NOT 接受当前项").toBe(before);
+
+  const positive = await dispatchKey(page, ".lumir-toc-input", { key: "Enter", keyCode: 13 });
+  expect(positive.prevented, "普通 Enter 由应用接管").toBe(true);
+  await expect(page.locator(".lumir-toc")).toBeHidden();
+  expect(await editorLine(page), "普通 Enter 跳到甲小节标题行").toBe(4);
+});
+
+test("vault 切换器：end-first 确认拍不切换，普通 Enter 正向（prevented 各按其位）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await expect(page.locator(".ft-vault")).toBeVisible();
+  await page.locator(".ft-vault").click();
+  await expect(page.locator(".vault-pop")).toBeVisible();
+  await page.locator(".vault-filter").focus();
+  await page.keyboard.press("ArrowDown");
+  const active = page.locator(".vault-row.is-active");
+  await expect(active.locator(".vault-row-name")).toHaveText("notes-vault");
+  const switches = async (): Promise<number> =>
+    (await invokes(page)).filter((cmd) => cmd === "vault_open_path").length;
+  const before = await switches();
+
+  const key = await runImeSequence(page, ".vault-filter", "end-first");
+  expect(key.prevented, "end-first 确认拍归输入法").toBe(false);
+  await expect(page.locator(".vault-pop")).toBeVisible();
+  await expect(active.locator(".vault-row-name"), "游标不动").toHaveText("notes-vault");
+  expect(await switches(), "MUST NOT 发起切换").toBe(before);
+
+  const positive = await dispatchKey(page, ".vault-filter", { key: "Enter", keyCode: 13 });
+  expect(positive.prevented, "普通 Enter 由应用接管").toBe(true);
+  await expect(page.locator(".vault-pop")).toBeHidden();
+  await expect.poll(switches, { message: "普通 Enter 发起一次 vault_open_path" }).toBe(before + 1);
+});
+
+test("goto-line：end-first 确认拍不跳转，普通 Enter 正向（prevented 各按其位）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await page.locator('.ft-row[title="long.md"]').click();
+  await expect(page.locator(".cm-content")).toContainText("第一行");
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Alt+g");
+  const input = page.locator(".lumir-goto-input");
+  await expect(input).toBeFocused();
+  await input.fill("4");
+  const before = await editorLine(page);
+
+  const key = await runImeSequence(page, ".lumir-goto-input", "end-first");
+  expect(key.prevented, "end-first 确认拍归输入法").toBe(false);
+  await expect(page.locator(".lumir-goto")).toBeVisible();
+  expect(await input.inputValue(), "行号保留").toBe("4");
+  expect(await editorLine(page), "MUST NOT 跳转").toBe(before);
+
+  const positive = await dispatchKey(page, ".lumir-goto-input", { key: "Enter", keyCode: 13 });
+  expect(positive.prevented, "普通 Enter 由应用接管").toBe(true);
+  await expect(page.locator(".lumir-goto")).toBeHidden();
+  expect(await editorLine(page), "普通 Enter 跳到第 4 行").toBe(4);
 });

@@ -55,17 +55,22 @@ MUST NOT 提交、取消、导航、新增、切换或关闭浮层；两者都 M
 **无修饰 Enter** 当作 IME 候选确认拍，MUST NOT 执行产品动作、MUST NOT `preventDefault`。
 只判 `isComposing` / `keyCode === 229` 不足以覆盖这一序：WebKit 先派 `compositionend`，确认
 keydown 到达时 `isComposing` 已复位、`keyCode` 可能为 13。`⇧Enter` / `⌘Enter` / `⌃Enter` /
-`⌥Enter` 不是 IME 确认键，MUST NOT 被确认窗吞掉。
+`⌥Enter` 不是 IME 确认键：**原生 `imeEnterAdmission` 面** MUST NOT 被确认窗吞掉。CM composer
+沿用既有 `ImeKeyGate`（只按 `event.key` 判定），确认窗内 `⇧Enter` 的既有行为不变——本条款
+MUST NOT 被读成对 composer 的修改承诺。
 
 **单一来源**：谓词与确认窗在 `src/ime-keys.ts`（`isImeKeydown` / `imeEnterAdmission` /
 `ImeKeyGate`）；输入面 MUST NOT 再写一份 `isComposing || keyCode === 229` 或第二套确认窗。
 `tests/unit/text-input-faces.test.ts` 的 `REGISTRY` 每面声明 IME 策略（`enter-admission` /
-`ime-gate` / `predicate` / `none`），并静态对账「处理 Enter / Escape 的 keydown 处理器必须调用
-共享准入」。本条款的「输入面集合」就是下方清单与 `REGISTRY`，MUST NOT 另建第二份清单。
+`ime-gate` / `predicate` / `none`），并静态对账：**`enter-admission` 面处理普通 Enter 的
+keydown 处理器必须调用实际 `admission.blocks()`**；`isImeKeydown` 只允许 Escape-only 处理器与
+`⌘Enter` 这类非确认键动作使用——只挂谓词会在 end-first 确认拍上重新执行动作。本条款的
+「输入面集合」就是下方清单与 `REGISTRY`，MUST NOT 另建第二份清单。
 
 **原生面与 composer 的差异**：原生 `input` / `textarea` 的确认拍只让路、不 `preventDefault`
 （Enter 没有需要压住的默认动作）；CM composer 保持既有吞键语义——确认拍 `preventDefault` 且
-不发送、不换行。`bindings-panel` 的捕获态主动捕获所有键，只接组合期谓词、不接确认窗（确认窗会
+不发送、不换行，其 `ImeKeyGate` 仍按 `event.key` 判定（确认窗内 `⇧Enter` 会被吞是既有行为，
+本 change 不修改）。`bindings-panel` 的捕获态主动捕获所有键，只接组合期谓词、不接确认窗（确认窗会
 吞掉用户想绑定的 Enter）。
 
 ### T5 — 焦点不在输入面时不消费

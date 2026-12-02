@@ -43,7 +43,8 @@
 
 - [x] 4.1 `tests/unit/text-input-faces.test.ts` 的 `REGISTRY` 每面新增 `ime` 策略列
       （`enter-admission` / `ime-gate` / `predicate` / `none`），条目必须与源码实际接入一致。
-- [x] 4.2 新增静态判据：已登记文件的 keydown 处理器处理 `Enter` / `Escape` 却未引用共享模块即红；
+- [x] 4.2 新增静态判据：**处理普通 Enter 的 `enter-admission` 处理器必须调用实际
+      `admission.blocks()`**（只挂 `isImeKeydown` 即红——谓词挡不住 end-first 确认拍）；
       策略声明必须真在用；`none` 声明不得与本地 Enter/Escape 处理并存；新增输入面未登记照旧红。
 - [x] 4.3 反向探针：临时给一个已登记面加未接共享策略的 Enter 处理器、临时新增一个未登记输入面，
       两条判据分别实测判红（读数见 `.local/probes/input-ime-dec02/reverse-red-static-*.log`）。
@@ -57,13 +58,17 @@
 - [x] 5.3 新增 `tests/visual/scenes/input-face-ime-enter-dec02.spec.ts`：tree 重命名 / tree 新建 /
       search / settings origin 四组，每组三种序列 + 普通 Enter 正向 + Escape；断言无提交 /
       无创建 / 无导航 / 无 `settings_apply`、编辑态与文本保留、`defaultPrevented` 符合让路口径。
+      另补 Quick Open / TOC / vault / goto-line 的 end-first 不动作 + 普通 Enter 正向（共 15 条）。
 - [x] 5.4 回归：`selector-aria-ime-nov25`、`m361-harness-ime-enter`（chromium + webkit-realua）、
       `text-input-select-all-nov26`、`m734-settings-panel`、`quick-open*`、`tree-menu`、
       `default-note-name-nov24`、`quit-dialog-escape-nov27`、`m627-composer-select-all`、
       `m831-harness-composer-codemirror` 全绿。
 - [x] 5.5 每条新增断言做**反向必红**实测：旧实现整场红、确认窗关掉 / 处理器未接策略 / 声明与实现
       不符 / 未登记输入面 / 手写副本 / 正向动作被移除逐条判红，恢复后判绿；两次读数落
-      `.local/probes/input-ime-dec02/reverse-{red,green}-*.log`。
+      `.local/probes/input-ime-dec02/reverse-{red,green}-*.log`。另做「退化谓词」探针：保留
+      `imeEnterAdmission()` 与 `bindImeLifecycle`、只把 `ime.blocks` 换成 `isImeKeydown`，静态判据
+      与 Quick Open end-first 行为用例同时判红（`reverse-red-static-degraded-predicate.log` /
+      `reverse-red-browser-degraded-predicate.log`）。
 
 ## 6. 验收场景（真机合成通道）
 
@@ -89,3 +94,18 @@
 - [x] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS /
       native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
+
+## 8. 评审返修（K3 changes requested，2026-12-02）
+
+- [x] 8.1 **P2-1**：`containsImeGuard` 拆为 `containsAdmissionBlocks`；`enter-admission` 处理器的
+      Enter/Escape 必须调用实际 `admission.blocks()`，`isImeKeydown` 只允许 Escape-only /
+      组合键动作。补 Quick Open / TOC / vault / goto-line 的 end-first 不动作 + 普通 Enter 正向；
+      退化谓词反向探针双红（静态 + 行为）。
+- [x] 8.2 **P2-2**：补 `quick-open` / `toc-outline` / `vault-workspace` / `keymap-commands`
+      四份 MODIFIED delta（整块复制 living requirement，写明 end-first 不动作、确认窗外普通
+      Enter 保持原行为）；修正 proposal Impact 与「等价迁移」表述。
+- [x] 8.3 **P3**：`docs/specs/text-input-faces.md` 把「⇧/⌘/⌃/⌥Enter 不被确认窗吞」限定到原生
+      `imeEnterAdmission` 面；明确 CM composer 沿用既有 `ImeKeyGate`（按 `event.key` 判定，
+      窗内 `⇧Enter` 被吞是既有语义），不为迎合文档改变 composer。
+- [x] 8.4 返修后复跑：`pnpm test` 2248/2248；新视觉 15/15；回归 164/164；根 / visual tsc exit 0；
+      docs-check PASS；validate 40/40；archive-check PASS（17 份 delta / 14 条 MODIFIED / 259 段）。
