@@ -512,7 +512,12 @@ function groupContext(list: Node, ancestor: Group | null): GroupContext | null {
   const parent = parentList(list);
   if (parent !== null && ancestor === null) return null;
   return {
-    indent: (ancestor?.body ?? 0) + (parent ? 2 : 0),
+    // 嵌套增量 = **1 个 marker 宽度单位**（父组内容列 → 子 marker 左缘的可见间距）：
+    // body(n) = body(n-1) + 1 + width(n)，顶层 body = width（Alex 2026-12-02 裁决，原为 +2）。
+    // 单位是当前层标记字号下数字 "0" 的宽度，像素换算由 build() 的 `group.body * unit` 完成。
+    // 合同（不变量与证伪口径）见 change refine-list-hanging-indent-dec02 的
+    // `specs/editor-live-preview`「嵌套列表悬挂缩进的内容列递推」。
+    indent: (ancestor?.body ?? 0) + (parent ? 1 : 0),
     depth: ancestor ? ancestor.depth + 1 : 1,
   };
 }
