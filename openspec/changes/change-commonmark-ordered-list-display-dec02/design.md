@@ -96,8 +96,14 @@ marker 列宽（组最大编号字符数变化时悬挂缩进随之变化）：
   下的 `lists/mixed.md`（无像素断言）与 `markdown-combo/combo.md`（整页截图目标是图片
   lightbox 遮罩，不含列表正文）。
 - 候选 before/after 元素截图与 diff 由本 mission 产出到主仓
-  `.local/reviews/commonmark-list-display-dec02/`；**基线文件保持不动**，由 Alex 过目后
-  再执行 `--update`（人肉裁决点）。
+  `.local/reviews/commonmark-list-display-dec02/`（`before.png` / `after.png` / `diff.png` /
+  `diff.json`）。**Alex 2026-12-03 核过候选审批图后明确「没有异议，这个审批图通过」**：批准
+  范围是**路线 A 的实际显示效果**，不构成「任意额外基线变化」的授权。
+- **实际未执行 `--update`：既有像素基线无需更新**。本 change 改变的显示只出现在非 1 起号或嵌套
+  ol 的列表正文；全量清点 `tests/visual/fixtures/**`（含 `.md` / `.txt` / `.html`）与像素场景的
+  内联 fixture 后，这类内容只落在上面两处（均不进列表正文的像素断言），`1.` 起号且无嵌套的
+  列表显示与本 change 前逐像素相同。全量视觉由主会话在跑；若出现候选图之外的基线差异，按
+  「批准范围仅限路线 A 显示效果」送回 Alex，不据本次批准自行更新。
 
 ## 7. 边界（如实登记）
 

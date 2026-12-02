@@ -52,8 +52,10 @@ Alex 2026-12-02 明确选择**路线 A**：Lumir 的显示遵循 CommonMark，�
 - **不改 ul glyph / 字号档 / 颜色 / 悬挂缩进机制**，也不改 `)` 分隔符归一到 `.` 的既有显示
   归一（只把「起始数字」换成组首项源码值）。
 - **不改真机输入通道 / IME / 光标几何 / 组合恢复链**。
-- **不在本 mission 更新视觉基线**：基线变化是 Alex 的人肉裁决点，本 change 只产出候选
-  before/after 截图与 diff，基线文件保持不动。
+- **不更新任何既有视觉基线**：Alex 2026-12-03 已批准路线 A 的实际显示效果（候选 before/after/
+  diff 在主仓 `.local/reviews/commonmark-list-display-dec02/`），但该批准只覆盖这一显示效果，不是
+  「任意额外基线变化」的授权；本 change 的显示变化不落在任何既有像素基线的内容上（见 design §6），
+  因此未执行 `--update`。
 
 ## Impact
 
@@ -77,7 +79,13 @@ Alex 2026-12-02 明确选择**路线 A**：Lumir 的显示遵循 CommonMark，�
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `openspec validate --all --strict` 41 passed / 0 failed；`scripts/docs-check.sh` PASS；`pnpm test` 2247 pass / 0 fail；`pnpm exec tsc --noEmit` 退出码 0；目标视觉场景 `scenes/lists.spec.ts` 22 passed、`scenes/markdown-editing-stability.spec.ts` + `scenes/render-quote-list.spec.ts` 145 passed（chromium + webkit-realua） |
 | native PASS | 不适用 | 既有真机场景无显示编号断言（AX 是源码口径），编号 oracle 在 chromium DOM；本 worktree 无 `src-tauri/target`，未做全量 cargo 构建 |
-| archived | 否 | 待归档（视觉基线待 Alex 裁决） |
+| archived | 否 | 待归档（视觉基线已裁决：既有基线无需更新） |
+
+**视觉基线裁决（2026-12-03）**：Alex 核过候选审批图（`before.png` / `after.png` / `diff.png`，
+主仓 `.local/reviews/commonmark-list-display-dec02/`）后明确「没有异议，这个审批图通过」，批准
+**路线 A 的实际显示效果**；该批准不扩大为「任意额外基线变化」的授权。既有像素基线无需更新，
+未执行 `--update`——受影响的列表正文不落在任何既有像素基线的内容上（清点与原因见 `design.md` §6）。
+全量视觉由主会话在跑；若出现候选图之外的基线差异，送回 Alex 裁决，不据本次批准自行更新。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 

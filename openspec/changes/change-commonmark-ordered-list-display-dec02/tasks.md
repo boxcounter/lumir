@@ -51,8 +51,12 @@
       `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/commonmark-list-display-dec02/`
       （`before.png` / `after.png` / `diff.png` / `diff.json`：diffPixels 5982 / 532000 = 1.12%）；
       **视觉基线文件未动**
-- [ ] 4.7 视觉基线 `--update`：Alex 人肉裁决点，本 mission 不执行（放弃原因：基线更新须 Alex
-      过目后由主会话或后续 mission 执行）
+- [x] 4.7 视觉基线裁决：Alex 2026-12-03 核过候选审批图后批准路线 A 的实际显示效果（原话
+      「没有异议，这个审批图通过」）；候选 before/after/diff 在主仓
+      `.local/reviews/commonmark-list-display-dec02/`。既有像素基线**无需更新**，未执行
+      `--update`（原因：受影响的列表正文只存在于 `lists/mixed.md`（无像素断言）与
+      `combo.md`（截图目标是 lightbox 遮罩），清点见 `design.md` §6）。批准范围**不扩大**为
+      任意额外基线变化——全量视觉若出现候选图之外的红，送回 Alex，不据本次批准自行更新
 - [x] 4.8 真机列表场景：核实既有 `scripts/acceptance/scenarios/` 中**没有**断言有序列表显示编号
       的场景（120/153/269/43/888 的判据都落在源码与落盘字节，AX `AXTextArea.value` 是源码口径），
       无需回改；未新增场景——显示编号的 oracle 在 chromium DOM 层，真机场景没有判别力，新增
