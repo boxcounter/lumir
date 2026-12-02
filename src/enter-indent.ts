@@ -46,13 +46,14 @@
 //    不受本标志影响——这是 D5a 的显式不对称，不是漏实现。
 
 import type { EditorView } from "@codemirror/view";
-import { EditorSelection } from "@codemirror/state";
+import { EditorSelection, Transaction } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 import { countColumn } from "@codemirror/state";
 import { insertNewlineAndIndent } from "@codemirror/commands";
 import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { IndentContext, getIndentation, indentString, syntaxTree } from "@codemirror/language";
 import { bareListMarkerLine } from "./preview/lists";
+import { markerWidthReindentChanges } from "./list-marker-reindent";
 import type { EditorMode } from "./bindings/EditorMode";
 
 /**
@@ -61,6 +62,44 @@ import type { EditorMode } from "./bindings/EditorMode";
  * `insertNewlineContinueMarkup` 是上游同一份实现，仅这一项配置不同。
  */
 const continueMarkupExitEmptyItem = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+
+/**
+ * 委派上游列表续行，并在**同一事务**里补上「自动编号重排使 ordered marker 内容列变化」
+ * 时受影响项的后代缩进（change fix-ordered-list-marker-width-dec02，合同 docs/specs/lists.md
+ * L9；判定与 changes 见 `src/list-marker-reindent.ts`）。
+ *
+ * 上游命令只接受 `{state, dispatch}`，且自己构造并 dispatch 事务；这里用一个只捕获、不落地
+ * 的 dispatch 拿到它的 Transaction，再把后代缩进补丁 `compose` 进同一个 ChangeSet，从原
+ * state 重建成**一个**事务 dispatch。一次 Enter 仍是一次撤销步，不依赖 history 的时间窗分组；
+ * 没有补丁时原样 dispatch 上游事务，既有行为逐字节不变。
+ */
+function continueMarkupWithReindent(view: EditorView): boolean {
+  const state = view.state;
+  const captured: { tr: Transaction | null } = { tr: null };
+  const handled = continueMarkupExitEmptyItem({
+    state,
+    dispatch: (tr) => {
+      captured.tr = tr;
+    },
+  });
+  if (!handled || captured.tr === null) return handled;
+  const base = captured.tr;
+  const extra = markerWidthReindentChanges(base);
+  if (extra === null) {
+    view.dispatch(base);
+    return true;
+  }
+  view.dispatch(
+    state.update({
+      changes: base.changes.compose(extra),
+      // 选区用补丁平移：上游把光标放在新 marker 之后，后代行的缩进补丁在它之后。
+      selection: base.newSelection.map(extra),
+      scrollIntoView: base.scrollIntoView,
+      userEvent: base.annotation(Transaction.userEvent) ?? "input",
+    }),
+  );
+  return true;
+}
 
 /**
  * `editor.auto_indent` 的 TypeScript 侧出厂默认：键缺席 = 出厂 `true`。与
@@ -93,7 +132,7 @@ export function enterWithAutoIndent(
   // 产生任何文档变更」，故在这里挡一次、而不是各分支自守。
   if (state.readOnly) return false;
   if (mode === "md" && enterBareMarkerLine(view)) return true;
-  if (mode === "md" && continueMarkupExitEmptyItem(view)) return true;
+  if (mode === "md" && continueMarkupWithReindent(view)) return true;
   if (!autoIndent) return false;
   if (mode !== "md") return insertNewlineAndIndent(view);
   return enterMarkdownNewline(view);
