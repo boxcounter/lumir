@@ -99,7 +99,7 @@ worker 实现并提交，独立 reviewer 与归档由 tower 在其后执行，�
 | released | 否：本批不打包。 |
 | machine PASS | K3 返修后：新单测 **25/25 PASS**（`.local/probes/list-marker-width-dec02/unit-green-after-k3.log`）；反向必红 **25 tests / 20 fail / 5 pass**（`unit-reverse-red-k3.log`）；全量单测 **2257/2257 PASS**（`unit-all-after-k3.log`）；`tsc --noEmit` 退出 0（`tsc-after-k3.log`）；完整视觉档 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/list-marker-width-dec02/gate-visual-after-k3.log`）；`validate --all --strict` PASS；archive-check 门禁模式 **PASS**（`archive-check-k3.log`）；`docs-check` **PASS**（`docs-check-k3.log`）。 |
 | native PASS | 场景 `893-list-marker-renumber-indent` 返修后复跑 **PASS**（WKWebView dev flavour，1/1，17.4s；`.local/probes/list-marker-width-dec02/acceptance-893-after-k3.log`）。验收目录原件随 mission worktree 清理；主仓副本 `.local/probes/list-marker-width-dec02/native-893/status.txt` = `PASS`（17 条断言，含 `steps.md` / `ax/` / `shots/` / `summary.md`），K3 返修只收窄测试可空类型、未改产品代码。 |
-| archived | 否：待归档（本批由 tower 执行；归档提交与 `--archived` 读数见下方「归档后记录」）。 |
+| archived | 是：归档提交 `a75cb9aaf6b87583937621d7323e745d2eb42c10`；`--archived` PASS（1 条 MODIFIED / 30 段 / 人工恢复 0 / 声明认领 0）。 |
 
 五要件逐条：
 
@@ -113,4 +113,9 @@ worker 实现并提交，独立 reviewer 与归档由 tower 在其后执行，�
    一条本 change 条目）；`docs-check` PASS。未命中「必须找 Alex 的例外类别」中的价值 / 行为
    裁决；审美手感与视觉基线未动。
 
-**归档后记录**：归档提交、包装器输出、修链读数与 `--archived` PASS 读数待本批归档后补齐。
+**归档后记录**：
+
+- **归档提交**：`a75cb9aaf6b87583937621d7323e745d2eb42c10`。
+- **包装器输出**：`Task status: ✓ Complete`；`editor-live-preview: update`；`~ 1 modified`；`Totals: + 0, ~ 1, - 0, → 0`；归档为 `2026-12-02-fix-ordered-list-marker-width-dec02`。
+- **修链**：`归档后修链 3 处（扫过 4 篇 Markdown / 3 条相对链接）`——proposal.md:12 `../../../docs/process/openspec-workflow.md → ../../../../docs/process/openspec-workflow.md`；:38 `../../../docs/specs/lists.md → ../../../../docs/specs/lists.md`；:93 `../../../docs/process/openspec-workflow.md → ../../../../docs/process/openspec-workflow.md`。`openspec-links: PASS（校验 724 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-02-fix-ordered-list-marker-width-dec02：1 条 MODIFIED，对比 30 段；人工恢复 0 段，声明认领 0 段）`。
