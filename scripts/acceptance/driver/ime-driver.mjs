@@ -231,7 +231,99 @@ if (!globalThis.__lumirImeDriver) {
     };
   };
 
+  /** 原生输入框的就地键 IME 序列（change fix-input-face-ime-keys-dec02）。
+   *  合成事件 + DOM 事实读取；不证明原生 TSM / 候选窗（边界见场景正文）。 */
+  const NATIVE_READ_MS = 350;
+  const runNativeCase = async (cmd) => {
+    const selector = typeof cmd.selector === "string" ? cmd.selector : "";
+    const sequence = cmd.sequence;
+    const report = {
+      id: cmd.id,
+      run_tag: cmd.runTag,
+      case: cmd.case,
+      sequence,
+      selector,
+      synthetic: true,
+      fatal: false,
+      error: "",
+      element_found: false,
+      prevented: null,
+      value_before: null,
+      element_present_after: false,
+      value_after: null,
+      focused_after: false,
+      search_count: null,
+      status_text: null,
+      origin_rows: null,
+      editor_head: null,
+    };
+    const target = selector === "" ? null : document.querySelector(selector);
+    if (!(target instanceof HTMLElement)) fatal(`找不到原生输入目标：${selector}`);
+    report.element_found = true;
+    const readValue = (el) =>
+      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : null;
+    report.value_before = readValue(target);
+    const composition = (type) =>
+      target.dispatchEvent(new CompositionEvent(type, { bubbles: true, cancelable: true }));
+    const key = (init) => {
+      const event = new KeyboardEvent("keydown", {
+        key: init.key,
+        bubbles: true,
+        cancelable: true,
+        isComposing: init.isComposing === true,
+        shiftKey: init.shiftKey === true,
+        metaKey: init.metaKey === true,
+        ctrlKey: init.ctrlKey === true,
+        altKey: init.altKey === true,
+      });
+      Object.defineProperty(event, "keyCode", { get: () => init.keyCode });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    switch (sequence) {
+      case "composing-229":
+        composition("compositionstart");
+        report.prevented = key({ key: "Enter", isComposing: true, keyCode: 229 });
+        break;
+      case "resolved-229":
+        composition("compositionstart");
+        report.prevented = key({ key: "Enter", isComposing: false, keyCode: 229 });
+        break;
+      case "end-first":
+        composition("compositionstart");
+        composition("compositionend");
+        report.prevented = key({ key: "Enter", isComposing: false, keyCode: 13 });
+        break;
+      case "plain-enter":
+        report.prevented = key({ key: "Enter", isComposing: false, keyCode: 13 });
+        break;
+      case "composing-escape":
+        composition("compositionstart");
+        report.prevented = key({ key: "Escape", isComposing: true, keyCode: 229 });
+        break;
+      case "plain-escape":
+        report.prevented = key({ key: "Escape", isComposing: false, keyCode: 27 });
+        break;
+      default:
+        fatal(`未知 native sequence ${sequence}`);
+    }
+    await sleep(NATIVE_READ_MS);
+    const after = document.querySelector(selector);
+    report.element_present_after = after !== null;
+    report.value_after = readValue(after);
+    report.focused_after = after !== null && document.activeElement === after;
+    const countEl = document.querySelector(".lumir-search-count");
+    report.search_count = countEl ? countEl.textContent : null;
+    const statusEl = document.querySelector(".lumir-set-status");
+    report.status_text = statusEl ? statusEl.textContent : null;
+    report.origin_rows = document.querySelectorAll("[data-web-origin-remove]").length;
+    const view = findView();
+    report.editor_head = view ? view.state.selection.main.head : null;
+    return report;
+  };
+
   const runCase = async (cmd) => {
+    if (cmd.case === "native-input") return await runNativeCase(cmd);
     const view = findView();
     if (!view) fatal("找不到编辑器 EditorView（.editor-pane .cm-content 无 cmTile）");
     const { line, pos } = lineAt(view, cmd.line);

@@ -18,6 +18,7 @@
 
 import { onRelabel, t } from "./copy";
 import { escapeDisposition, escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { isImeKeydown } from "./ime-keys";
 import { createQuitFlow } from "./quit-flow";
 import type { QuitFailure, QuitFlowState } from "./quit-flow";
 
@@ -216,7 +217,7 @@ export function createQuitDialog(deps: QuitDialogDeps): QuitDialogHandle {
   });
 
   overlay.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isImeKeydown(event)) return;
     if (event.defaultPrevented) return;
     const topLayer = escapeRouter.top();
     if (topLayer !== null && topLayer.id !== LAYER_ID) {

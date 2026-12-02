@@ -156,6 +156,14 @@ import { createHarnessDraftStore } from "./harness-draft";
 import { hoverSkillHighlight, moveSkillHighlight, sameSkillMenuState, skillMenuNavigationDelta, skillSelectionSpec, skillTokenAt, syncSkillMenuState } from "./skill-menu";
 import { isFullyVisibleWithin, revealElementWithin } from "./selector-reveal";
 import { scheduleCompositionSettle, cancelCompositionSettle } from "./composition-settle";
+import {
+  imeGateCompositionEnd,
+  imeGateCompositionStart,
+  imeGateKeydown,
+  imeKeyGate,
+  isImeKeydown,
+} from "./ime-keys";
+import type { ImeKeyGate } from "./ime-keys";
 import type { SkillMenuState } from "./skill-menu";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
 import type { SkillSummary } from "./bindings/SkillSummary";
@@ -1698,68 +1706,6 @@ export function reduceSendPhase(phase: SendPhase, event: SendEvent): SendPhase {
     case "finished":
       return "idle";
   }
-}
-
-/**
- * IME 组合期 Enter 拦截门（M361 2.3）：WKWebView 下「确认候选」那拍 Enter 的
- * keydown.isComposing 不可靠——WebKit 先派 compositionend 再派确认 keydown（isComposing
- * 已是 false），现行早退挡不住，发送被误触发。改用 compositionstart/end 自跟踪 + 双序防线：
- *
- * - Chromium 序（确认 Enter 在组合期内到达）：keydown 分支吞掉，并 endDisarmed——随后的
- *   compositionend 不再开窗，避免用户紧接着再按一次 Enter 想发送时被误吞；
- * - WebKit 序（compositionend 先到）：compositionend 开一扇短确认窗，窗口内紧邻的 Enter
- *   按确认拍吞掉（consume 后关窗）；
- * - 窗口外 Enter / 非 Enter 键一律放行（不得破坏正常 Enter 发送与 ⇧Enter 换行）。
- *
- * 纯函数、now 一律外注，假时钟可测（tests/unit/harness-ime-enter.test.ts）。
- */
-export interface ImeKeyGate {
-  /** compositionstart 之后、compositionend 之前。 */
-  composing: boolean;
-  /** 确认窗截止（epoch ms）：compositionend 时刻 + IME_CONFIRM_WINDOW_MS；0 = 未开窗。 */
-  confirmUntil: number;
-  /** 组合期内那拍 Enter 已被吞：随后的 compositionend 不开确认窗。 */
-  endDisarmed: boolean;
-}
-
-export const IME_CONFIRM_WINDOW_MS = 250;
-
-export function imeKeyGate(): ImeKeyGate {
-  return { composing: false, confirmUntil: 0, endDisarmed: false };
-}
-
-export function imeGateCompositionStart(gate: ImeKeyGate): ImeKeyGate {
-  return { composing: true, confirmUntil: 0, endDisarmed: false };
-}
-
-export function imeGateCompositionEnd(gate: ImeKeyGate, now: number): ImeKeyGate {
-  return {
-    composing: false,
-    confirmUntil: gate.endDisarmed ? 0 : now + IME_CONFIRM_WINDOW_MS,
-    endDisarmed: false,
-  };
-}
-
-/** 驱动一拍 keydown：swallow = true 表示「IME 候选确认拍」——调用方须 preventDefault 且不发送、不换行。 */
-export function imeGateKeydown(
-  gate: ImeKeyGate,
-  key: string,
-  now: number,
-): { gate: ImeKeyGate; swallow: boolean } {
-  if (key === "Enter") {
-    if (gate.composing) {
-      // Chromium 序的确认拍：吞；compositionend 随后就到，但不再开窗。
-      return { gate: { ...gate, endDisarmed: true }, swallow: true };
-    }
-    if (gate.confirmUntil > now) {
-      // WebKit 序的确认拍：吞并关窗；再下一拍 Enter 就是真发送。
-      return { gate: { ...gate, confirmUntil: 0 }, swallow: true };
-    }
-    // 窗口外的真 Enter：放行（正常发送 / ⇧Enter 换行），顺手清掉过期窗。
-    return { gate: { ...gate, confirmUntil: 0 }, swallow: false };
-  }
-  // 非 Enter 键是真实输入：关掉确认窗（组合期状态不动——编辑键仍走 IME 原生路径）。
-  return { gate: { ...gate, confirmUntil: 0 }, swallow: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -9035,7 +8981,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     approve.addEventListener("click", () => decide(true));
     reject.addEventListener("click", () => decide(false));
     reason.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // IME 组合期让路（合同 docs/specs/text-input-faces.md 的 T4）：组合期的 ⌘Enter 不是
+      // 「拒绝」意图，不消费。确认拍是无修饰 Enter，组合键不需要确认窗。
+      if (isImeKeydown(event)) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         decide(false);
@@ -9605,7 +9553,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     approve.addEventListener("click", () => decide(true));
     reject.addEventListener("click", () => decide(false));
     reason.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // IME 组合期让路（合同 docs/specs/text-input-faces.md 的 T4）：组合期的 ⌘Enter 不是
+      // 「拒绝」意图，不消费。确认拍是无修饰 Enter，组合键不需要确认窗。
+      if (isImeKeydown(event)) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         decide(false);

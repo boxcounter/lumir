@@ -232,6 +232,7 @@
 // 「绑定 → 文案表键」的引用，因此是纯类型导入（类型剥离后不留任何运行期依赖）。
 import type { CopyKey } from "./copy-data";
 import { escapeRouter } from "./escape-router";
+import { isImeKeydown } from "./ime-keys";
 
 /**
  * 绑定作用域（M447 起三值）：
@@ -1287,7 +1288,7 @@ export class Keymap {
     }
     // IME 组合期不接管（原 CM keymap 由 ignoreDuringComposition 挡住同一批事件；
     // 229 是旧口径的「输入法正在处理」信号）。
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isImeKeydown(event)) return;
 
     // 可编辑宿主守卫（change list-filter，M199 r1 P1-1）：**只拦「打字键」**——事件目标是编辑器
     // 之外的可编辑宿主（原生输入框 / textarea / contenteditable）且按下的键是无修饰键的可打印单字符

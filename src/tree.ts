@@ -19,6 +19,7 @@
 import type { FsChange } from "./bindings/FsChange";
 import type { FsEntry } from "./bindings/FsEntry";
 import { keyToken } from "./keys";
+import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import { fileClassOfPath } from "./preview/attachments";
 import type { TreeMenuTarget } from "./tree-menu";
 
@@ -1069,11 +1070,19 @@ export function createFileTree(mount: HTMLElement, cb: FileTreeCallbacks): FileT
     // Enter 提交、Esc 取消。两个键在输入框内就地消费（preventDefault）：编辑器键位层
     // 的作用域按「事件目标是否在 contentDOM 内」判定，这里本来就不命中；显式消费是给
     // 「以后谁在 window 上加监听」留一道不依赖作用域的保险。
-    // ⌘A **不在**这里接管（change fix-text-input-select-all-nov26）：内联编辑框是原生
-    // `input`，统一键位层的 `editor.select-all` 带 `inputHosts` 附加面，按事件目标落到本框
-    // 并调用其 `.select()`。MUST NOT 在此另写 `case "Cmd-A"`——各输入面各写一份就是本
-    // change 收掉的缺陷形态（重命名漏写、⌘A 静默落空）。
+    //
+    // IME 准入（change fix-input-face-ime-keys-dec02，合同 docs/specs/text-input-faces.md 的
+    // T4）：组合期与 WebKit end-first 的确认拍 MUST NOT 提交 / 取消，也 MUST NOT preventDefault
+    // ——那一拍归输入法。共享准入按 compositionstart / compositionend 自跟踪确认窗；
+    // 本文件 MUST NOT 另写一份 isComposing 判断。
+    const ime = imeEnterAdmission();
+    bindImeLifecycle(input, ime);
     input.addEventListener("keydown", (event) => {
+      if (ime.blocks(event)) return;
+      // ⌘A **不在**这里接管（change fix-text-input-select-all-nov26）：内联编辑框是原生
+      // `input`，统一键位层的 `editor.select-all` 带 `inputHosts` 附加面，按事件目标落到本框
+      // 并调用其 `.select()`。MUST NOT 在此另写 `case "Cmd-A"`——各输入面各写一份就是本
+      // change 收掉的缺陷形态（重命名漏写、⌘A 静默落空）。
       const token = keyToken(event);
       if (token === "Enter") {
         event.preventDefault();

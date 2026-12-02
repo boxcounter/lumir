@@ -4,6 +4,7 @@ import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
 import { onRelabel } from "./copy";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { isImeKeydown } from "./ime-keys";
 import { FILTER_LABEL, NO_MATCH_TEXT, foldCase, isFoldedMatch } from "./list-filter";
 import {
   applyOverlayPlacement,
@@ -307,7 +308,7 @@ class LinkSuggestView {
   }
 
   accept(event?: KeyboardEvent): boolean {
-    if (event !== undefined && (event.isComposing || event.keyCode === 229)) return false;
+    if (event !== undefined && isImeKeydown(event)) return false;
     const state = this.state;
     if (state === null || state.active < 0 || this.composing || this.settling || this.view.compositionStarted) return false;
     const selected = state.items[state.active];
@@ -336,7 +337,7 @@ class LinkSuggestView {
   }
 
   move(direction: 1 | -1, event?: KeyboardEvent): boolean {
-    if (event !== undefined && (event.isComposing || event.keyCode === 229)) return false;
+    if (event !== undefined && isImeKeydown(event)) return false;
     const state = this.state;
     if (state === null || this.composing || this.settling) return false;
     const enabled = state.items.map((item, index) => item.target === null ? -1 : index).filter((index) => index >= 0);

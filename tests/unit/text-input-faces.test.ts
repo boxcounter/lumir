@@ -42,7 +42,20 @@ interface RegistryEntry {
   surface: string;
   /** 该面的 ⌘A 落在这条链路的哪一段。 */
   selectAll: string;
+  /**
+   * 该面的就地键 IME 策略（合同 `docs/specs/text-input-faces.md` 的 T4）：
+   * - `enter-admission`：有会执行产品动作的 Enter / Escape 处理器，必须接 `imeEnterAdmission`
+   *   （或至少 `isImeKeydown`）——确认窗挡住 WebKit end-first 的确认拍；
+   * - `ime-gate`：只接共享 `ImeKeyGate`（composer）或组合键谓词，不套原生确认窗；
+   * - `predicate`：只处理 Escape / Tab / 捕获键，接 `isImeKeydown` 即可；
+   * - `none`：不挂 keydown（range 等非文本面）。
+   */
+  ime: ImePolicy;
+  /** 这个面为什么归该档（静态对账的人读依据）。 */
+  imeNote: string;
 }
+
+type ImePolicy = "enter-admission" | "ime-gate" | "predicate" | "none";
 
 /**
  * 原生文本输入宿主清单（`src/` 下创建 input / textarea 的模块）。
@@ -56,51 +69,71 @@ const REGISTRY: readonly RegistryEntry[] = [
     file: "src/tree.ts",
     surface: "文件树内联编辑（重命名 / 新建文件 / 新建子目录，`.ft-edit`）",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "enter-admission",
+    imeNote: "Enter 提交 / Escape 取消经 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/quick-open.ts",
     surface: "按路径快速打开（⌘P）的筛选框",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "enter-admission",
+    imeNote: "Enter 确认 / 方向键经 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/toc.ts",
     surface: "大纲浮层（⌘⇧O）的筛选框",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "enter-admission",
+    imeNote: "Enter 接纳 / 方向键经 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/vault-switcher.ts",
     surface: "vault 切换器（⌘O）的筛选框",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "enter-admission",
+    imeNote: "Enter 切换 / Delete 经 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/search.ts",
     surface: "文件内搜索（⌘F）的查询框",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "enter-admission",
+    imeNote: "Enter / ⇧Enter 导航经 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/goto-line.ts",
     surface: "跳转到行（⌥G）的行号框",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`（打开时另有预选）",
+    ime: "enter-admission",
+    imeNote: "Enter 跳转经 imeEnterAdmission；组合期与确认拍不动作",
   },
   {
     file: "src/bindings-panel.ts",
     surface: "键位查看面板（⌘/）的查询框",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "predicate",
+    imeNote: "捕获态主动捕获所有键：只做组合期谓词，不接确认窗",
   },
   {
     file: "src/settings-panel.ts",
     surface: "设置面板的文本输入（模型 id / Base URL / API key / 窗口等；两个 checkbox 不是文本面）",
     selectAll: "原生 input → selectAllAt → 宿主 `.select()`",
+    ime: "enter-admission",
+    imeNote: "origin Enter 新增经 imeEnterAdmission；Esc / Tab 经 isImeKeydown",
   },
   {
     file: "src/content-width-popover.ts",
     surface: "modeline 阅读栏宽 range（非文本输入面）",
     selectAll: "range → selectAllAt 的 SELECTABLE_INPUT_TYPES 正向清单排除，⌘A 落回平台",
+    ime: "none",
+    imeNote: "range 非文本输入面，不挂 keydown",
   },
   {
     file: "src/harness-panel.ts",
     surface: "权限理由 textarea（审批对话框的两处）",
     selectAll: "原生 textarea → selectAllAt → 宿主 `.select()`",
+    ime: "ime-gate",
+    imeNote: "composer 经共享 ImeKeyGate；审批理由 ⌘Enter 经 isImeKeydown",
   },
 ];
 
@@ -206,12 +239,224 @@ const SCAN = new Map(
   }),
 );
 
+const SOURCES = new Map(sourceFiles(srcDir).map((file) => [rel(file), parse(file)] as const));
+
+/** 一个 keydown 处理器（`this.onKeydown` 这类简单方法委托已解析到方法体）。 */
+interface LocalKeyHandler {
+  line: number;
+  body: ts.Node;
+}
+
+function findMethodBody(source: ts.SourceFile, name: string): ts.Block | undefined {
+  let found: ts.Block | undefined;
+  const visit = (node: ts.Node): void => {
+    if (found !== undefined) return;
+    if (ts.isMethodDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.body !== undefined) {
+      found = node.body;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** 文件里每个 `addEventListener("keydown", …)` 的处理器体。 */
+function keydownHandlers(source: ts.SourceFile): LocalKeyHandler[] {
+  const out: LocalKeyHandler[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "addEventListener"
+    ) {
+      const [type, listener] = node.arguments;
+      if (type !== undefined && ts.isStringLiteralLike(type) && type.text === "keydown" && listener !== undefined) {
+        let body: ts.Node | undefined;
+        if (ts.isArrowFunction(listener) || ts.isFunctionExpression(listener)) {
+          if (ts.isBlock(listener.body)) {
+            body = listener.body;
+          } else if (
+            ts.isCallExpression(listener.body) &&
+            ts.isPropertyAccessExpression(listener.body.expression) &&
+            ts.isIdentifier(listener.body.expression.name)
+          ) {
+            body = findMethodBody(source, listener.body.expression.name.text) ?? listener.body;
+          } else {
+            body = listener.body;
+          }
+        }
+        if (body !== undefined) {
+          out.push({ line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, body });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
+function containsEnterEscape(node: ts.Node): boolean {
+  let found = false;
+  const visit = (child: ts.Node): void => {
+    if (found) return;
+    if (ts.isStringLiteralLike(child) && (child.text === "Enter" || child.text === "Escape")) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return found;
+}
+
+/** 处理器体里有没有实际调用 admission 的确认窗（`ime.blocks(event)` / `this.ime.blocks(event)`）。 */
+function containsAdmissionBlocks(node: ts.Node): boolean {
+  let found = false;
+  const visit = (child: ts.Node): void => {
+    if (found) return;
+    if (
+      ts.isCallExpression(child) &&
+      ts.isPropertyAccessExpression(child.expression) &&
+      child.expression.name.text === "blocks"
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return found;
+}
+
+function importsIme(source: ts.SourceFile): boolean {
+  return source.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteralLike(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === "./ime-keys",
+  );
+}
+
+function referencesIdentifier(source: ts.SourceFile, name: string): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isIdentifier(node) && node.text === name) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  // 只看实际引用，不算 import 说明符（import 了但没用不算接上）。
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement)) continue;
+    visit(statement);
+  }
+  return found;
+}
+
+/** 手写的 `x.isComposing || x.keyCode === 229` 副本（两种顺序都认）。 */
+function hasHandWrittenImeOr(source: ts.SourceFile): boolean {
+  const isComposing = (node: ts.Node): boolean =>
+    ts.isPropertyAccessExpression(node) && node.name.text === "isComposing";
+  const is229 = (node: ts.Node): boolean =>
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    ((ts.isPropertyAccessExpression(node.left) && node.left.name.text === "keyCode" &&
+      ts.isNumericLiteral(node.right) && node.right.text === "229") ||
+      (ts.isPropertyAccessExpression(node.right) && node.right.name.text === "keyCode" &&
+        ts.isNumericLiteral(node.left) && node.left.text === "229"));
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+      ((isComposing(node.left) && is229(node.right)) || (is229(node.left) && isComposing(node.right)))
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+const IME_POLICIES: readonly ImePolicy[] = ["enter-admission", "ime-gate", "predicate", "none"];
+
 function filesWithSites(): string[] {
   return [...SCAN.entries()]
     .filter(([, result]) => result.sites.length > 0)
     .map(([file]) => file)
     .sort();
 }
+
+test("IME 策略：每个登记面声明合法策略，且声明的策略在源码里真的接上", () => {
+  for (const entry of REGISTRY) {
+    assert.ok(IME_POLICIES.includes(entry.ime), `${entry.file} 的 ime 策略非法：${String(entry.ime)}`);
+    assert.ok(entry.imeNote.length > 0, `${entry.file} 缺少 ime 策略说明（清单要能被人读懂）`);
+    const source = SOURCES.get(entry.file);
+    assert.ok(source !== undefined, `${entry.file} 读不到源码`);
+    if (entry.ime === "none") continue;
+    assert.ok(
+      importsIme(source),
+      `${entry.file} 声明了 ${entry.ime}，但没有从 ./ime-keys 导入共享 IME 策略`,
+    );
+    const symbol =
+      entry.ime === "enter-admission" ? "imeEnterAdmission" : entry.ime === "ime-gate" ? "imeGateKeydown" : "isImeKeydown";
+    assert.ok(
+      referencesIdentifier(source, symbol),
+      `${entry.file} 声明了 ${entry.ime}，但源码里没有引用 ${symbol}`,
+    );
+  }
+});
+
+test("IME 策略：enter-admission 面的 Enter/Escape 处理器必须调用共享准入（未接即红）", () => {
+  for (const entry of REGISTRY.filter((item) => item.ime === "enter-admission")) {
+    const source = SOURCES.get(entry.file);
+    assert.ok(source !== undefined, `${entry.file} 读不到源码`);
+    const handlers = keydownHandlers(source).filter((handler) => containsEnterEscape(handler.body));
+    assert.ok(
+      handlers.length > 0,
+      `${entry.file} 声明了 enter-admission，但没扫描到 Enter/Escape keydown 处理器——面变了就要改策略`,
+    );
+    for (const handler of handlers) {
+      assert.ok(
+        containsAdmissionBlocks(handler.body),
+        `${entry.file}:${handler.line} 的 Enter/Escape 处理器没有调用 admission.blocks()——` +
+          "只挂 isImeKeydown 会在 end-first 确认拍上重新执行动作（谓词不足以覆盖 WebKit 序）",
+      );
+    }
+  }
+});
+
+test("IME 策略：none 面不得出现本地 Enter/Escape 处理器（声明与实现对不上即红）", () => {
+  for (const entry of REGISTRY.filter((item) => item.ime === "none")) {
+    const source = SOURCES.get(entry.file);
+    assert.ok(source !== undefined, `${entry.file} 读不到源码`);
+    const handlers = keydownHandlers(source).filter((handler) => containsEnterEscape(handler.body));
+    assert.deepEqual(
+      handlers.map((handler) => `${entry.file}:${handler.line}`),
+      [],
+      `${entry.file} 声明 ime: none，却挂了处理 Enter/Escape 的 keydown 处理器`,
+    );
+  }
+});
+
+test("单一来源：源码里不再有手写的 isComposing || keyCode === 229 副本", () => {
+  const offenders = [...SOURCES.entries()]
+    .filter(([file, source]) => file !== "src/ime-keys.ts" && hasHandWrittenImeOr(source))
+    .map(([file]) => file)
+    .sort();
+  assert.deepEqual(
+    offenders,
+    [],
+    "组合期判断只允许来自 src/ime-keys.ts 的 isImeKeydown；本地副本已在本 change 收口，不要加回来",
+  );
+});
 
 test("覆盖：每个创建原生文本输入的模块都在输入面清单里（新增输入端未登记即红）", () => {
   const registered = new Set(REGISTRY.map((entry) => entry.file));

@@ -43,6 +43,7 @@ import {
   setSearchQuery,
 } from "@codemirror/search";
 import { keyToken } from "./keys";
+import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { focusPreservingReadingPosition } from "./scroll-position-view";
 
@@ -101,6 +102,8 @@ class LumirSearchPanel implements Panel {
   private readonly stepPrev: HTMLButtonElement;
   private readonly stepNext: HTMLButtonElement;
   private readonly caseToggle: HTMLButtonElement;
+  /** 就地键的 IME 准入（组合期 + WebKit end-first 确认窗），与契约 T4 同一份实现。 */
+  private readonly ime = imeEnterAdmission();
   /** 上一次同步过的 state：panel 的 update 在每次视图更新都会来，用 state 同一性挡掉
    *  与查询/文档/选区无关的更新（纯视口变化），省掉一次全文档扫描。 */
   private lastState: EditorState | null = null;
@@ -139,6 +142,7 @@ class LumirSearchPanel implements Panel {
     this.dom.append(label, input, count, this.stepPrev, this.stepNext, this.caseToggle, close);
 
     input.addEventListener("input", () => this.commit());
+    bindImeLifecycle(input, this.ime);
     // 关闭键与 Enter 就地消费，不进键位表（理由见文件头）。preventDefault 让 window 上的
     // 分发器让路；不 stopPropagation——那会变成第二条键位路径的雏形。
     this.dom.addEventListener("keydown", (event) => this.onKeydown(event));
@@ -217,6 +221,9 @@ class LumirSearchPanel implements Panel {
   }
 
   private onKeydown(event: KeyboardEvent): void {
+    // IME 准入先于一切就地分支（合同 docs/specs/text-input-faces.md 的 T4）：组合期与
+    // compositionend 后确认窗内的无修饰 Enter 归输入法——不关闭、不导航、不 preventDefault。
+    if (this.ime.blocks(event)) return;
     // Escape 归**窗口级兜底同一个** `escapeRouter.handle`（change fix-escape-overlay-close-oct24）：
     // 按层的打开序关**栈顶**（不持焦的 hover 提示可以后开在下层之上），关闭实现是该层登记时的
     // 既有 close；准入（无修饰才关、组合期让路、已消费让路）也只有那一份。本处理器的 ⇧/⌘/⌃/⌥+Escape

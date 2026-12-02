@@ -39,6 +39,7 @@ import type { EditorSession, ScrollSnapshot } from "./editor";
 // 键位 token 走 keys.ts 的同一份归一化实现：浮层就地消费 ↑↓ / ⌃N⌃P / Enter / Esc 时也要用
 // 统一口径判断按键（自写一份解析是 REVIEW.md 「同一语义两处真源」条那类漂移的温床）。
 import { keyToken } from "./keys";
+import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import {
   escapeDisposition,
   escapeRouter,
@@ -895,6 +896,8 @@ class VaultSwitcher implements VaultSwitcherHandle {
   private readonly store: VaultSessionStore;
   private readonly popover: HTMLDivElement;
   private readonly input: HTMLInputElement;
+  /** 就地键的 IME 准入（组合期 + WebKit end-first 确认窗），与契约 T4 同一份实现。 */
+  private readonly ime = imeEnterAdmission();
   private readonly list: HTMLDivElement;
   private readonly empty: HTMLParagraphElement;
   private readonly addRow: HTMLButtonElement;
@@ -1009,6 +1012,7 @@ class VaultSwitcher implements VaultSwitcherHandle {
 
     // 列表内导航：↑↓ / ⌃N⌃P 移动，Enter 切换，Esc 关闭。挂点在**浮层容器**上：持焦点的是输入框，
     // 它的键冒泡到这里；行为口径一字不改（仍是就地消费 + preventDefault）。
+    bindImeLifecycle(popover, this.ime);
     popover.addEventListener("keydown", (event) => this.onKeydown(event));
     // 输入即筛（组合期不刷新，见 composing 的说明）。组合结束按**最终串**刷一次；引擎在
     // `compositionend` 之后补发的同值 `input` 按 `lastRenderedQuery` 去重（不刷第二次）。
@@ -1665,7 +1669,7 @@ class VaultSwitcher implements VaultSwitcherHandle {
     // 选候选 / 编辑组合串的，浮层 MUST NOT 移动游标、MUST NOT 发起切换 / 重定位 / 删除确认，
     // 也不消费该键。与 Quick Open 的同一行守卫同源；`escapeRouter` 的组合期让路只覆盖 Escape，
     // 本守卫覆盖全部就地键。
-    if (event.isComposing || event.keyCode === 229) return;
+    if (this.ime.blocks(event)) return;
     // 确认态在场时 Esc **只撤确认**（第一次按下）：准入仍走 `escapeDisposition` 这一份（组合期
     // 与带修饰键的口径与窗口兜底逐字一致），只是这次「关闭」落在确认态这一层上。层栈不注销
     // ——第二次 Esc 照旧经 `escapeRouter.handle` 关掉整个浮层（既有规则）。这一步不能下沉到
