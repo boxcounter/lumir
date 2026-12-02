@@ -194,7 +194,7 @@ steps:
     target: { role: AXButton, name: "^renamed.md$" }
     expect:
       - label: 正文在场
-        editor: { has: "plain" }
+        editor: { has: "纯文本基线" }
   - name: ⌘F 打开搜索
     do: keys
     keys: ["cmd+f"]
