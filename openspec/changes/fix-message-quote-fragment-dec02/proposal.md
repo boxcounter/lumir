@@ -42,13 +42,35 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔实现完成后填 commit hash〕 |
-| released | 否 | 〔本批不打包；待填后续版本〕 |
-| machine PASS | 否 | 〔待填 GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔待填场景 id + .local/acceptance/... 的 status.txt〕 |
-| archived | 否 | 否：待归档 |
+| implemented | 是 | `1bc0a4ea`（fix: 消息摘录跳回按片段 Range 定位） |
+| released | 否 | 本批不打包（未进发布产物） |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0（`.local/probes/quote-fragment-dec02/green/gate-quick-r3.txt`）；`pnpm test` 2256/2256；m423 视觉 15/15（`.local/probes/quote-fragment-dec02/green/visual-m423-r4.txt`） |
+| native PASS | 是 | `121-harness-message-excerpt` PASS 19 断言 + `423a-harness-message-quote-fragment` PASS 9 断言；指针 `.local/probes/quote-fragment-dec02/native/423a-status.txt`、`final-423a-unique.jsonl` |
+| archived | 否 | 否：本 mission 不 merge / push / 归档；归档记录由 tower 批次补齐 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+
+### 归档前五要件事实（本 mission 可核部分）
+
+- **方案已批准**：Alex 2026-12-02 批准完整合同（见本文件 Why 与 design §1），节点 1 通过；实现期
+  未扩 scope——`MessageQuoteCard` 仍为 role / at / text，捕获手势与投递协议未动。
+- **独立 reviewer**：本 mission 不 merge / 归档，review 由 tower 批次安排的非作者 reviewer 在
+  `1bc0a4ea` 上执行；本 change 不自行宣称 clean。
+- **tasks**：实现与验证项已勾；6.7 归档记录项保留未勾并就地写明「本 mission 不归档」。
+- **门禁与真机证据**：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；m423 视觉 15/15；
+  121 + 423a 真机 2/2 PASS（`.local/acceptance/2026-12-02/`，副本
+  `.local/probes/quote-fragment-dec02/native/`）。反向必红 7 组见
+  `.local/probes/quote-fragment-dec02/reverse-red/README.md`。
+- **规格对账**：`openspec validate --all --strict` 41/41；`scripts/openspec-archive-check.mjs`
+  门禁模式 PASS（扫 11 份 delta / 9 条 MODIFIED / 124 段无静默丢段）。归档队列条目与
+  `--archived` 审计由 tower 在归档批次补齐。
+
+### 已知边界
+
+- 真机 `obj` 拖选是合成 CGEvent，不是原生 IME；场景正文与报告均如实登记。
+- 重复摘录 / at null 的 native 分支未覆盖（原因见 tasks 5.2），由视觉 m423 与单测覆盖。
+- `gate.sh quick` 首轮曾因既有 `link-suggest` 计时用例（41.49ms / 36.53ms 超 25ms）判红；
+  单独复跑该文件 15/15 PASS，最终 r3 全量 `GATE RESULT: 13/13 PASS（SKIP 0）`。

@@ -49,7 +49,7 @@
 - [x] 5.1 新增验收场景 `423a-harness-message-quote-fragment`：长多段消息里摘录末段 → 发送卡片 →
       点 transcript 卡片 → 真实 WKWebView 下引文可见；dev-only `quoteProbe` 读数
       `kind=unique` / `quote_top=334.34` / `quote_bottom=352` / `quote_fully_visible=true` /
-      `flash=true`，场景 PASS（`.local/acceptance/2026-12-02/423a-harness-message-quote-fragment/status.txt`）。
+      `flash=true`，场景 PASS（`.local/probes/quote-fragment-dec02/native/423a-status.txt`（真机证据副本，主仓 `.local`，不随 worktree 清理））。
       `drag` 是合成 CGEvent，报告与场景正文均如实登记，不声称原生 IME
 - [x] 5.2 重复摘录 / 无时间戳旧消息的 **native** 分支未覆盖，原因：重复片段需重新标定第二处拖选
       坐标、at null 需预置无 ts 的会话留存，两者超出本场景主路径；分别由视觉 m423 的「同一片段
@@ -62,11 +62,15 @@
 
 - [x] 6.1 `pnpm test` 全绿
 - [x] 6.2 `pnpm exec tsc --noEmit` 全绿
-- [ ] 6.3 `scripts/gate.sh quick` 的 `GATE RESULT` 原文行与退出码记录进报告（运行中）
+- [x] 6.3 `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0
+      （`.local/probes/quote-fragment-dec02/green/gate-quick-r3.txt`）
 - [x] 6.4 相关视觉场景本地跑绿（m423 15 条 PASS）；全量 visual 留主会话
 - [x] 6.5 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 6.6 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入
       后判绿。两次读数记进证据；无断言变化写「无新增断言」
 - [ ] 6.7 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS /
-      native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算
+      native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
+      **本 mission 只提交、不 merge / push / 归档**：五态表已填（implemented `1bc0a4ea`、
+      machine PASS、native PASS、archived=否），归档时的包装器输出与 `--archived` 读数由 tower
+      在归档批次补齐；tasks 因此保留本项未勾，不冒充已归档
