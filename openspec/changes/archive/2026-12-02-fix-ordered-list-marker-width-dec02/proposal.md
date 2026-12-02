@@ -9,7 +9,7 @@
 > change 的节点 1 批准；同时划定不改列表显示编号策略、不做保存时格式化、不把缩进统一成
 > 4 空格。实现不扩这些边界。
 >
-> 节点 2（归档放行）：按 [openspec-workflow.md](../../../docs/process/openspec-workflow.md)
+> 节点 2（归档放行）：按 [openspec-workflow.md](../../../../docs/process/openspec-workflow.md)
 > 「节点 2：归档默认由独立评审 + 机器判据放行」五要件填写；本批由 tower 归档。
 
 ## Why
@@ -35,7 +35,7 @@
 
 ## What Changes
 
-- **合同条款**：在 [docs/specs/lists.md](../../../docs/specs/lists.md) 新增 L9——`Enter`
+- **合同条款**：在 [docs/specs/lists.md](../../../../docs/specs/lists.md) 新增 L9——`Enter`
   自动编号重排导致既有 ordered marker 内容列变化时，受影响项的后代行缩进 SHALL 同步平移
   相同列数，保持重排前后的解析嵌套深度与文本语义。
 - **实现层**：在 `src/enter-indent.ts` 委派上游续行命令处捕获该次事务，在**同一事务**内把
@@ -90,7 +90,7 @@ K3 对 `ed77bac0` 判 NOT clean / DO NOT MERGE，两个 finding 均已复现并�
 
 ## 节点 2 记录（归档前，2026-12-02）
 
-口径见 [openspec-workflow.md](../../../docs/process/openspec-workflow.md)「节点 2」；本 change 由
+口径见 [openspec-workflow.md](../../../../docs/process/openspec-workflow.md)「节点 2」；本 change 由
 worker 实现并提交，独立 reviewer 与归档由 tower 在其后执行，下表如实标注未完成项。
 
 | 状态 | 事实与指针 |
