@@ -42,11 +42,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | `1bc0a4ea`（fix: 消息摘录跳回按片段 Range 定位） |
-| released | 否 | 本批不打包（未进发布产物） |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0（`.local/probes/quote-fragment-dec02/green/gate-quick-r3.txt`）；`pnpm test` 2256/2256；m423 视觉 15/15（`.local/probes/quote-fragment-dec02/green/visual-m423-r4.txt`） |
-| native PASS | 是 | `121-harness-message-excerpt` PASS 19 断言 + `423a-harness-message-quote-fragment` PASS 9 断言；指针 `.local/probes/quote-fragment-dec02/native/423a-status.txt`、`final-423a-unique.jsonl` |
-| archived | 否 | 否：本 mission 不 merge / push / 归档；归档记录由 tower 批次补齐 |
+| implemented | 是 | 合并提交 `d9aa2f425b4619a167f846c6be387a4e31e22c2e`（K3 评审绑定 tip `95913aea02f8b0e42f13a41a4dd2bea3feb44da5`；原始实现提交 `1bc0a4ea`） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | 完整视觉档 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/quote-fragment-dec02/gate-visual.log`）；quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0（`.local/probes/quote-fragment-dec02/green/gate-quick-r3.txt`）；`pnpm test` 2256/2256；m423 视觉 15/15（`.local/probes/quote-fragment-dec02/green/visual-m423-r4.txt`） |
+| native PASS | 是 | `121-harness-message-excerpt` PASS 19 断言 + `423a-harness-message-quote-fragment` PASS 9 断言（`.local/probes/quote-fragment-dec02/native/121-status.txt` / `423a-status.txt`；`final-423a-unique.jsonl`）。`drag` 是合成 CGEvent，不声称原生 IME |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数见下方「归档后记录」 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -57,16 +57,14 @@
 
 - **方案已批准**：Alex 2026-12-02 批准完整合同（见本文件 Why 与 design §1），节点 1 通过；实现期
   未扩 scope——`MessageQuoteCard` 仍为 role / at / text，捕获手势与投递协议未动。
-- **独立 reviewer**：本 mission 不 merge / 归档，review 由 tower 批次安排的非作者 reviewer 在
-  `1bc0a4ea` 上执行；本 change 不自行宣称 clean。
-- **tasks**：实现与验证项已勾；6.7 归档记录项保留未勾并就地写明「本 mission 不归档」。
-- **门禁与真机证据**：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；m423 视觉 15/15；
-  121 + 423a 真机 2/2 PASS（`.local/acceptance/2026-12-02/`，副本
-  `.local/probes/quote-fragment-dec02/native/`）。反向必红 7 组见
-  `.local/probes/quote-fragment-dec02/reverse-red/README.md`。
-- **规格对账**：`openspec validate --all --strict` 41/41；`scripts/openspec-archive-check.mjs`
-  门禁模式 PASS（扫 11 份 delta / 9 条 MODIFIED / 124 段无静默丢段）。归档队列条目与
-  `--archived` 审计由 tower 在归档批次补齐。
+- **独立 reviewer**：K3 verdict **clean / merge**，P1/P2/P3=0，绑定 `95913aea`（`.local/reviews/quote-fragment-dec02/k3-verdict.md`）。
+- **tasks**：30/30 全部勾选；6.7 归档记录项由本批补齐，无放弃项。
+- **门禁与真机证据**：完整视觉档 `GATE RESULT: 15/15 PASS（SKIP 0）`；quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；m423 视觉 15/15；
+  121 + 423a 真机 2/2 PASS（`.local/probes/quote-fragment-dec02/native/`）。反向必红 7 组见
+  `.local/probes/quote-fragment-dec02/reverse-red/README.md`。证据指针写记录时已 `ls`。
+- **规格对账**：`openspec validate --all --strict` 41 passed / 0 failed；`scripts/openspec-archive-check.mjs`
+  门禁模式 PASS（扫过 11 份 delta，9 条 MODIFIED，对比 145 段，无静默丢段；归档队列有且仅有一条
+  本 change 条目）；`bash scripts/docs-check.sh` PASS。`--archived` 审计由本批归档提交后执行。
 
 ### 已知边界
 
@@ -74,3 +72,5 @@
 - 重复摘录 / at null 的 native 分支未覆盖（原因见 tasks 5.2），由视觉 m423 与单测覆盖。
 - `gate.sh quick` 首轮曾因既有 `link-suggest` 计时用例（41.49ms / 36.53ms 超 25ms）判红；
   单独复跑该文件 15/15 PASS，最终 r3 全量 `GATE RESULT: 13/13 PASS（SKIP 0）`。
+
+**归档后记录**：归档提交、包装器输出、修链读数与 `--archived` PASS 读数待本批归档后补齐。
