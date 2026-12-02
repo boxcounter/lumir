@@ -2,7 +2,8 @@
 
 ### Requirement: 嵌套列表悬挂缩进的内容列递推
 
-md 模式下，任意列表项行（项首行与真续行）的内容列（`--lp-list-body`，正文起点）SHALL 按
+md 模式下，解析树归属为列表项（`ListItem`）的任意行（项首行与真续行；裸 marker 行的文本模式
+特判走自己的前缀列 + marker 宽口径，不在本条）的内容列（`--lp-list-body`，正文起点）SHALL 按
 单位数递推：顶层项的内容列 = 本组 marker 宽；嵌套项的内容列 = **父项所属组的内容列 + 1 个
 marker 宽度单位 + 本组 marker 宽**。marker 宽度单位 SHALL 是当前层标记字号下数字 `0` 的宽度
 （组模型与 canvas 测量见 `src/preview/lists.ts`）。该嵌套增量 SHALL 恒为 1 个单位——MUST NOT
