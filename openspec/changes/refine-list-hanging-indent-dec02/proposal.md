@@ -71,7 +71,7 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 待回填 | 本分支实现提交（commit 后回填 hash）；实现面只有 `src/preview/lists.ts` 的 `groupContext` 一处 |
+| implemented | 是 | 实现提交 `859772c4`（`src/preview/lists.ts` 的 `groupContext` 一处 + 测试 + 规格）；本记录提交紧随其后 |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `openspec validate --all --strict`：`Totals: 42 passed, 0 failed (42 items)`；`pnpm test`：`tests 2255 / pass 2255 / fail 0`；`pnpm exec tsc --noEmit` 退出码 0；`scripts/docs-check.sh` PASS；目标视觉 `scenes/lists-hanging-indent.spec.ts` 3 passed（light/dark/eink），相关列表视觉 27 passed。读数在 `.local/probes/list-hanging-indent-dec02/` |
 | native PASS | 不适用 | 本 change 只改 chromium 可判的渲染几何；既有验收场景的判据是源码字节 / 字符列（AX 为源码口径），没有内容列 / 悬挂缩进断言；理由与核对范围见 tasks 4.6 |
