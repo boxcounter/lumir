@@ -135,7 +135,7 @@
 3. **tasks**：30/30 全部勾选；6.3 真机 892 最终 PASS，无放弃项。
 4. **门禁与真机证据**：machine PASS 与 native PASS 见上表，两者不互相替代；证据指针写记录时已 `ls`。
 5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；
-   `validate --all --strict` 43 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本
+   `validate --all --strict` 42 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本
    change 条目（`bash scripts/docs-check.sh` PASS，78/80 行）。
 
 **失败与 finding 归类**：r1 真机跑批的「右键目标在可视区外」归 **测试 oracle 缺陷**（场景选了

@@ -1322,6 +1322,8 @@ SHALL 整体跳过该项并留下可诊断的告警，MUST NOT 静默产生半�
 
 已知边界（如实记录，MUST NOT 当成缺陷回头修）：① 焦点不在编辑器内容区时 `⌥G` 不命中（`editor` 作用域的既有边界，与 ⌃N 一族相同）；② 不做 Emacs 的 `goto-line-history`（行号历史）与 `goto-line` 的 `push-mark` 回跳（本仓 v0 无 mark ring）；③ 不做 `M-g` 家族的其它成员（`M-g c` 按字符位置、`M-g TAB` 按列）；④ 输入面只有行号一种语法，不做百分比 / 字符位置 / 列的输入形式；⑤ md 的 gutter 在**被块级替换覆盖的源行**上没有行号（frontmatter 区块恒缺——它始终是一个块级 replace widget；块级数学 / mermaid 在该块因光标落进其内部而回退为源码时补上）——这是 CM 的 gutter 对 widget 行块的默认行为，本 change 不为它新增 `lineNumberWidgetMarker` 提供者；⑥ 行号开关可在运行期切换（`view.toggle-line-numbers`，见该条），但切换只改 gutter 的在场，不改本命令的落点 / 钳制 / 取消语义；`"off"` 下只有跳转输入条能临时带出 gutter，除此之外没有第三个行号可见面。
 
+IME 确认拍（WebKit end-first）SHALL 走 `src/ime-keys.ts` 的共享确认窗：`compositionend` 之后确认窗内的无修饰 `Enter` MUST NOT 确认跳转、MUST NOT 收起输入条，MUST NOT `preventDefault`；确认窗外的 `Enter` SHALL 保持本条既有的确认与落点行为。
+
 #### Scenario: 表的不变量与三条来源的冲突核对
 
 - **WHEN** 装配应用（构造分发器并注入命令实现），并对 `⌥G` 的三条来源逐条复核

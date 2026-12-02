@@ -845,6 +845,8 @@ MUST NOT 被读成「不可聚焦 / 不可指向」（与原生 `disabled` 不�
 被动关闭（点浮层外 / 焦点离开 / 行点击）不抢焦点。本条与 `docs/specs/selector-contract.md` 的选择器
 交互合同同源；匹配与筛选规则仍引用 `toc-outline`，本 capability 不重述。
 
+IME 确认拍（WebKit end-first）SHALL 走同一份共享确认窗：`compositionend` 之后确认窗内的无修饰 `Enter` MUST NOT 切换 / 重定位、MUST NOT 关闭浮层，MUST NOT `preventDefault`；确认窗外的 `Enter` SHALL 保持既有切换 / 重定位行为。
+
 #### Scenario: 组合期不导航不切换
 
 - **WHEN** 浮层打开、焦点在筛选输入框，输入法组合进行中（`isComposing` 为真或 `keyCode === 229`）
