@@ -60,7 +60,7 @@ import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.m
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
 import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
-import { IME_CASES, IME_CASE_NAMES } from "../driver/ime-cases.mjs";
+import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
 function homeDir() {
@@ -724,15 +724,23 @@ export function checkScenario(scenario) {
     if (step.do === "imeDrive") {
       const spec = step.ime;
       if (!isPlainTable(spec)) {
-        push(`${at} do=imeDrive 需要 ime 对象 { case, line, timeoutMs? }`);
+        push(`${at} do=imeDrive 需要 ime 对象 { case, line?, selector?, sequence?, timeoutMs? }`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["case", "line", "timeoutMs"].includes(key)) {
-            push(`${at} do=imeDrive 的 ime.${key} 未知键（拼错即静默不生效，允许：case / line / timeoutMs）`);
+          if (!["case", "line", "timeoutMs", "selector", "sequence"].includes(key)) {
+            push(`${at} do=imeDrive 的 ime.${key} 未知键（拼错即静默不生效，允许：case / line / selector / sequence / timeoutMs）`);
           }
         }
+        const native = spec.case === "native-input";
         if (!IME_CASE_NAMES.includes(spec.case)) {
           push(`${at} do=imeDrive 的 ime.case 必须是 ${IME_CASE_NAMES.join(" / ")}，实际 ${JSON.stringify(spec.case)}`);
+        } else if (native) {
+          if (typeof spec.selector !== "string" || spec.selector === "") {
+            push(`${at} ime case native-input 需要非空 selector`);
+          }
+          if (!IME_NATIVE_SEQUENCES.includes(spec.sequence)) {
+            push(`${at} ime case native-input 的 sequence 必须是 ${IME_NATIVE_SEQUENCES.join(" / ")}`);
+          }
         } else {
           const data = IME_CASES[spec.case];
           if (typeof data.text !== "string" || data.text === "") push(`${at} ime case ${spec.case} 缺非空 text`);
@@ -740,7 +748,9 @@ export function checkScenario(scenario) {
             push(`${at} ime case commit 缺非空 commit`);
           }
         }
-        if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=imeDrive 的 ime.line 需要正整数`);
+        if (!native && (!Number.isInteger(spec.line) || spec.line < 1)) {
+          push(`${at} do=imeDrive 的 ime.line 需要正整数`);
+        }
         if (spec.timeoutMs !== undefined && (!Number.isFinite(spec.timeoutMs) || spec.timeoutMs <= 0)) {
           push(`${at} do=imeDrive 的 ime.timeoutMs 需要正数`);
         }
@@ -4579,26 +4589,23 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       const spec = step.ime ?? {};
-      const data = IME_CASES[spec.case];
       const caseName = spec.case;
+      const native = caseName === "native-input";
+      const data = native ? null : IME_CASES[caseName];
       const timeoutMs = spec.timeoutMs ?? 20_000;
       const tag = vars.$runTag ?? runTag();
       await waitReady(10_000);
       const id = `${tag}-${caseName}-${Date.now().toString(36)}`;
-      await sendCommand({
-        id,
-        runTag: tag,
-        case: caseName,
-        line: spec.line,
-        text: data.text,
-        commit: data.commit ?? null,
-        timeoutMs,
-      });
+      await sendCommand(
+        native
+          ? { id, runTag: tag, case: caseName, selector: spec.selector, sequence: spec.sequence, timeoutMs }
+          : { id, runTag: tag, case: caseName, line: spec.line, text: data.text, commit: data.commit ?? null, timeoutMs },
+      );
       const report = await waitReport(id, timeoutMs + 4_000);
       if (report.fatal) {
         throw new InfraError(`imeDrive ${caseName} fatal（驱动场不成立，不是产品 FAIL）：${report.error}`);
       }
-      const file = await writeImeReport(caseName, report);
+      const file = await writeImeReport(native ? `${caseName}-${spec.sequence}` : caseName, report);
       evidence.record({ kind: "note", text: `imeDrive ${caseName} 报告：${path.relative(ctx.repoRoot, file)}` });
       return;
     }

@@ -15,7 +15,7 @@ import {
   imeGateCompositionStart,
   imeGateKeydown,
   imeKeyGate,
-} from "../../src/harness-panel.ts";
+} from "../../src/ime-keys.ts";
 
 const T0 = 1_000_000;
 

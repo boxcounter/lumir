@@ -30,6 +30,7 @@
 import { NO_MATCH_TEXT, filterIndices, foldCase } from "./list-filter";
 import { keyToken } from "./keys";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import { t, tPlural } from "./copy";
 import { lineSuffixAt } from "./harness-path-link";
 
@@ -1233,8 +1234,12 @@ export function createQuickOpen(options: QuickOpenOptions): QuickOpenHandle {
   //（留给原生焦点遍历，spec 明写）。⌘A **不在此列**（change fix-text-input-select-all-nov26）：
   // 它是平台级全选，落面由统一键位层按 `isTextInputEvent` 分派到输入框本身——浮层 MUST NOT
   // 再写一份就地 `input.select()`（那条单边分支正是本 change 收掉的形态）。
+  // IME 准入（合同 docs/specs/text-input-faces.md 的 T4）：组合期与 WebKit end-first 的
+  // 确认拍归输入法，不确认、不移动游标、不关闭、不 preventDefault。
+  const ime = imeEnterAdmission();
+  bindImeLifecycle(input, ime);
   popover.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (ime.blocks(event)) return;
     // Escape 归共享准入（change fix-escape-overlay-close-oct24）：无修饰才关层，带修饰键只消费
     // 默认行为，组合期归输入法——那套判断不在本文件重写。
     if (escapeRouter.handle(event)) return;

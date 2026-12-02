@@ -33,13 +33,34 @@ const fakeFetch = (handler) => {
 };
 
 test("imeDrive case 数据与命令校验", () => {
-  assert.deepEqual(Object.keys(IME_CASES).sort(), ["commit", "commit-inserttext", "compose", "delete-empty", "delete-uncancelable"]);
+  assert.deepEqual(Object.keys(IME_CASES).sort(), [
+    "commit",
+    "commit-inserttext",
+    "compose",
+    "delete-empty",
+    "delete-uncancelable",
+    "native-input",
+  ]);
   const base = { id: "x", runTag: "t", case: "commit", line: 2, text: "s", commit: "是", timeoutMs: 1000 };
   assert.equal(validateImeCommand(base), null);
   assert.match(validateImeCommand({ ...base, case: "bogus" }), /case/);
   assert.match(validateImeCommand({ ...base, line: 0 }), /line/);
   assert.match(validateImeCommand({ ...base, text: "" }), /text/);
   assert.match(validateImeCommand({ ...base, extra: 1 }), /未知键/);
+
+  const native = {
+    id: "x",
+    runTag: "t",
+    case: "native-input",
+    selector: ".ft-row.is-editing .ft-edit",
+    sequence: "end-first",
+    timeoutMs: 1000,
+  };
+  assert.equal(validateImeCommand(native), null);
+  assert.match(validateImeCommand({ ...native, selector: "" }), /selector/);
+  assert.match(validateImeCommand({ ...native, sequence: "bogus" }), /sequence/);
+  // native 不需要 text / line；写了非法 line 仍判红（防拼错静默）。
+  assert.match(validateImeCommand({ ...native, line: 0 }), /line/);
 });
 
 test("waitReady / sendCommand / waitReport 走同一端点", async () => {

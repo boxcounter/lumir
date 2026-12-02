@@ -3,6 +3,7 @@ import { createEditor } from "./editor";
 import { isDocSession, textModeOf } from "./editor";
 import type { EditorHandle, EditorSession } from "./editor";
 import { linkSuggestionIsOpen, linkSuggestionIsSettling } from "./link-suggest";
+import { isImeKeydown } from "./ime-keys";
 import { createImageViewer, imageModelineText } from "./image-viewer";
 import type { ImageInfo, ImageViewerHandle } from "./image-viewer";
 import type { EditorView } from "@codemirror/view";
@@ -4225,7 +4226,7 @@ const keymapContext = {
   commandGate: (command: CommandId, event: KeyboardEvent) => {
     if (
       (command === "editor.cursor-up" || command === "editor.cursor-down") &&
-      linkSuggestionIsOpen(editor.view) && (linkSuggestionIsSettling(editor.view) || event.isComposing || event.keyCode === 229)
+      linkSuggestionIsOpen(editor.view) && (linkSuggestionIsSettling(editor.view) || isImeKeydown(event))
     ) return false;
     if (command === "table.toggle-fullscreen") {
       return tableFullscreen.isOpen() || tableFullscreenTarget(editor.view) !== null;

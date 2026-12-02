@@ -28,6 +28,8 @@
 // `handle`）；兜底排在它前面就会抢走在位绑定。**不是 capture 阶段**：capture 先于各层就地处理器
 // 运行，在「无层」时无条件消费就会抢走 `editor.widget-escape`。
 
+import { isImeKeydown } from "./ime-keys";
+
 /** 一次 Escape 的处置（准入判据的三个取值）。 */
 export type EscapeDisposition = "ignore" | "swallow" | "close";
 
@@ -67,7 +69,7 @@ export interface EscapeKeyEvent {
 export function escapeDisposition(event: EscapeKeyEvent): EscapeDisposition {
   if (event.key !== "Escape") return "ignore";
   // 组合期先判：输入法处理中的 Escape 归输入法（取消候选），既不关层也不消费。
-  if (event.isComposing || event.keyCode === 229) return "ignore";
+  if (isImeKeydown(event)) return "ignore";
   if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return "swallow";
   return "close";
 }

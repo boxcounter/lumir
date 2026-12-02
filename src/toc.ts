@@ -65,6 +65,7 @@ import { itemIndexAt, itemPath, peekStructureEntries, structureEntries, supports
 import type { StructureEntry } from "./code-structure";
 import { keyToken } from "./keys";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import { FILTER_LABEL, FILTER_PLACEHOLDER, NO_MATCH_TEXT, createListFilter } from "./list-filter";
 import { onRelabel, t } from "./copy";
 import type { ListFilter } from "./list-filter";
@@ -281,6 +282,8 @@ class Toc implements TocHandle {
   private readonly indicator: HTMLButtonElement;
   private readonly popover: HTMLDivElement;
   private readonly input: HTMLInputElement;
+  /** 就地键的 IME 准入（组合期 + WebKit end-first 确认窗），与契约 T4 同一份实现。 */
+  private readonly ime = imeEnterAdmission();
   private readonly list: HTMLDivElement;
   private readonly empty: HTMLParagraphElement;
   /** 浮层底部的键位提示行（D86）：构造期写死，语言切换后经 `relabel()` 重写。 */
@@ -385,6 +388,7 @@ class Toc implements TocHandle {
 
     // 就地键挂在**浮层容器**上：持焦点的是输入框，它的键冒泡到这里；列表已不是焦点路径。
     // 行为口径一字不改（仍是就地消费 + preventDefault，未消费的键照常走原生路径）。
+    bindImeLifecycle(popover, this.ime);
     popover.addEventListener("keydown", (event) => this.onKeydown(event));
     // 输入即筛。组合期不刷新（见 composing 的说明）；组合结束按**最终串**刷一次——真实引擎在
     // `compositionend` 之后还会补发一次同值 `input`，按 `lastRenderedQuery` 去重，MUST NOT 刷两次。
@@ -731,7 +735,7 @@ class Toc implements TocHandle {
     // 输入法组合期归输入法：`↑↓` / `Enter` 在组合期是被输入法用来选候选的，浮层 MUST NOT 移动
     // 游标、MUST NOT 接受，也不消费该键。与 Quick Open 的同一行守卫（src/quick-open.ts）同源；
     // `escapeRouter` 内部再有组合期让路只覆盖 Escape，本守卫覆盖全部就地键。
-    if (event.isComposing || event.keyCode === 229) return;
+    if (this.ime.blocks(event)) return;
     // Escape 归**窗口级兜底同一个** `escapeRouter.handle`（change fix-escape-overlay-close-oct24）：
     // 按层的打开序关**栈顶**（不持焦的 hover 提示可以后开在下层之上），关闭实现是该层登记时的
     // 既有 close；准入（无修饰才关、组合期让路、已消费让路）也只有那一份。无修饰才关层；带修饰键只消费

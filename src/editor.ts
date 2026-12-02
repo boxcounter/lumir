@@ -30,6 +30,7 @@ import { tags } from "@lezer/highlight";
 import { GFM } from "@lezer/markdown";
 import type { EditorMode } from "./bindings/EditorMode";
 import { isDocSession } from "./session-kind";
+import { isImeKeydown } from "./ime-keys";
 import type { EditorSessionKind } from "./session-kind";
 import { livePreview, previewRefresh, widgetCommands } from "./preview/livePreview";
 import { blockCopyTarget, codeBlockSlotWrappers, codeBlockWrappers, focusBlockScroll } from "./preview/livePreview";
@@ -2143,7 +2144,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           key: "Enter",
           run: (view) => {
             const event = linkSuggestKeyboardEvent(view);
-            if (mode === "md" && linkSuggestionIsOpen(view) && (linkSuggestionIsSettling(view) || (event !== undefined && (event.isComposing || event.keyCode === 229)))) return false;
+            if (mode === "md" && linkSuggestionIsOpen(view) && (linkSuggestionIsSettling(view) || (event !== undefined && isImeKeydown(event)))) return false;
             if (mode === "md" && acceptLinkSuggestion(view, event)) return true;
             return enterWithAutoIndent(view, mode, autoIndent);
           },

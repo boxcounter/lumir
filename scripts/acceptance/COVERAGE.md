@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：315
-- 验收项（不同 item 编号）：282
-- 分档：core 32 / full 273 / bundle 5 / evidence 5（full 批 = 全部 315 个，含其余各档）
+- 场景：316
+- 验收项（不同 item 编号）：283
+- 分档：core 32 / full 274 / bundle 5 / evidence 5（full 批 = 全部 316 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -300,3 +300,4 @@
 | 889 | `889-markdown-visible-width` | Markdown 不折行可见窗口：正文横滚不越出阅读栏、行尾可达、全选复制不含 chrome、源文件零改写 | full |
 | 890 | `890-logical-line-selection-tab` | 折行逻辑行扩选 → 列表缩进端到端：两次 ⌃⇧N 恰好覆盖 ALPHA、BRAVO 两条逻辑行（折行只计一行），⌘J 只缩进这两行、CHARLIE 逐字节不动，一次撤销还原 | full |
 | 891 | `891-shell-overscroll-boundary-nov30` | 壳层滚动边界：内容 pane 到底 / 到顶继续滚不抬高 modeline（单双 pane、长短文、窗口尺寸） | full |
+| 892 | `892-input-face-ime-enter-dec02` | 原生输入面的 IME 就地键：tree 重命名 / 新建、search 三种确认序不动作，普通 Enter / Escape 照常 | full |

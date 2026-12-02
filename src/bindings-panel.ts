@@ -49,6 +49,7 @@ import {
 import type { CommandId, KeyBinding, KeyScope } from "./keys";
 import { t, onRelabel, interpolate } from "./copy";
 import { escapeDisposition, escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { isImeKeydown } from "./ime-keys";
 import type { CopyKey } from "./copy-data";
 import { COPY } from "./copy-data";
 import { COMMAND_META, SCOPE_DESCRIPTION_KEYS, SCOPE_LABEL_KEYS } from "./command-meta";
@@ -818,7 +819,7 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
   }
 
   overlay.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isImeKeydown(event)) return;
     // ① 已消费即让路（M718 的公共口径，fresh review rebase-r1 P1-1 的回归修复）：更靠近事件目标的
     //    处理器已经消费了这一拍，面板的任何级联（捕获复位 / 查询清理 / 关闭）都 MUST NOT 再跑。
     //    这一条必须在**最前面**——尤其不能把「其它层在栈顶时 handle() 返回 false」当作继续级联的

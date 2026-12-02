@@ -1,0 +1,124 @@
+# Proposal: 文本输入面的就地键统一做 IME 准入（Enter / Escape 模式修复）
+
+- Change ID: `fix-input-face-ime-keys-dec02`
+- 日期: 2026-12-02
+- 角色: Alex Lee（缺陷报告 / 裁决），AI agent（诊断与起草）
+
+> 评审记录
+> 节点 1（提案评审）：**通过**（2026-12-02）。Alex 对第三项「IME 模式下 Enter / Escape 会提交、
+> 导航或关闭」的模式问题无异议，并要求安排处理；批准范围：把输入面就地键的 IME 准入收口为一份
+> 共享谓词 + 可复用的 Enter 双序准入，覆盖文件树内联编辑（重命名 / 新建）、文件内搜索、设置
+> 网页访问 origin 输入框、harness 审批理由，并迁移存量重复双条件；不新增键位、不改筛选策略、
+> 不改视觉。
+> 诊断依据：`.local/probes/tree-ime-enter-dec02/evidence.json`（三种合成序列均提交
+> `fs_rename_entry` 并退出编辑）与基线 `73e387d4` 的当前工作树复核。
+
+## Why
+
+文件树内联重命名的缺陷不是「少了一行判断」，而是**输入面就地键的 IME 准入没有单一来源**：
+
+1. `src/tree.ts:1076-1087` 的 Enter / Escape 处理器没有任何组合期守卫。真实 WKWebView 的三种
+   序列都会提交 `fs_rename_entry` 并退出编辑：
+   - `compositionstart → Enter(isComposing=true, keyCode=229)`；
+   - `compositionstart → Enter(isComposing=false, keyCode=229)`；
+   - `compositionstart → compositionend → Enter(isComposing=false, keyCode=13)`（WebKit 先派
+     `compositionend` 再派确认 keydown，`isComposing` 已复位）。
+2. 同类形态在其它面各有各的写法：`src/search.ts:219-239` 完全没有守卫，Enter / ⇧Enter 直接
+   `findNext` / `findPrevious`；`src/settings-panel.ts:3123-3127` 只有 `!event.isComposing`；
+   `src/harness-panel.ts:9037-9043` 与 `:9607-9613` 同样只有 `isComposing`。
+3. 已有正确实现的只有 TOC / vault / Quick Open / goto-line / 键位面板 / keys / escape-router /
+   link-suggest 等处的**逐文件副本**（`isComposing || keyCode === 229`），以及只服务 composer 的
+   `ImeKeyGate`（`src/harness-panel.ts:1703-1763`）。上一轮 `fix-selector-ime-aria-nov25`
+   明确只修 TOC / Vault、不抽共享函数，模式于是继续在别的面漏网。
+4. 只判 `isComposing || keyCode === 229` 仍然挡不住 WebKit 的**确认拍**：确认 keydown 可能
+   `isComposing=false` 且 `keyCode=13`，必须用 `compositionstart` / `compositionend` 自跟踪出
+   一扇短确认窗。这条机制今天只活在 composer 里，原生输入面无法复用。
+
+`docs/specs/text-input-faces.md` 的 T4 目前只写 `⌘A` 的组合期让路，没有覆盖 Enter / Escape 这类
+**会执行产品动作**的就地键；四份 living spec（`file-tree` / `in-file-search` / `settings` /
+`harness`）也没有对应的行为条款。缺陷因此是合同缺口，不是四个孤立案例。
+
+## What Changes
+
+1. **合同扩展**（`docs/specs/text-input-faces.md`）：把 T4 从「组合期 ⌘A 归输入法」扩成
+   「组合期与 IME 确认拍的就地键归输入法」，明确：组合期（`isComposing` / `keyCode === 229`）
+   任何就地键 MUST NOT 执行产品动作；以 Enter 作为提交 / 接纳动作的输入面 MUST 用组合生命周期
+   确认窗挡住 WebKit 的 end-first 确认拍；确认拍 MUST NOT `preventDefault`（原生输入面交还
+   平台）。条款引用既有「输入面清单」与 `REGISTRY`，不另建第二份清单。
+2. **共享模块**（新增 `src/ime-keys.ts`）：`isImeKeydown(event)` 谓词；从 `harness-panel.ts`
+   原样抽离的 `ImeKeyGate` 状态机（`imeKeyGate` / `imeGateCompositionStart` /
+   `imeGateCompositionEnd` / `imeGateKeydown` / `IME_CONFIRM_WINDOW_MS`）；给原生输入面复用的
+   `imeEnterAdmission()`（`compositionStart` / `compositionEnd` / `blocks(event)`）与
+   `bindImeLifecycle(target, admission)`。模块零 DOM 依赖，可直接在零 DOM 单测里驱动。
+3. **四个缺陷面接共享准入**：
+   - 文件树内联编辑（重命名 / 新建文件 / 新建子目录）：Enter 提交、Escape 取消都先过
+     `blocks(event)`；组合期与确认拍不提交、不取消、不 `preventDefault`，编辑态与输入串保留。
+   - 文件内搜索：Enter / ⇧Enter 导航先过 `blocks(event)`；Escape 仍归 `escapeRouter`。
+   - 设置网页访问 origin 输入框：Enter 新增先过 `blocks(event)`。
+   - harness 审批理由：`⌘Enter` 拒绝先过 `isImeKeydown`（IME 确认拍是无修饰 Enter，
+     `⌘Enter` 不需要确认窗）。
+4. **迁移存量重复双条件**：`src/keys.ts`、`src/escape-router.ts`、`src/bindings-panel.ts`、
+   `src/goto-line.ts`、`src/quick-open.ts`、`src/toc.ts`、`src/vault-switcher.ts`、
+   `src/quit-dialog.ts`、`src/settings-panel.ts`、`src/link-suggest.ts` 的
+   `event.isComposing || event.keyCode === 229` 全部改走 `isImeKeydown`；Enter 作为接纳动作的
+   浮层（Quick Open / TOC / vault / goto-line）同时接 `imeEnterAdmission`，与 tree / search /
+   settings 同一套双序准入。迁移后源码里 MUST NOT 再保留该双条件的本地副本。
+5. **清单静态对账**：`tests/unit/text-input-faces.test.ts` 的 `REGISTRY` 每面新增 `ime` 策略列
+   （`enter-admission` / `predicate` / `none`）；扫描已登记文件里的 keydown 监听与
+   `"Enter"` / `"Escape"` 字面量——声明了 Enter/Escape 处理却未引用共享模块即判红；新增原生
+   输入面未登记照旧判红。
+6. **测试与验收场景**：单测覆盖谓词、确认窗、原生准入矩阵；浏览器矩阵覆盖 tree（重命名与新建）、
+   search、settings origin 的三种序列 + 普通 Enter 正向 + Escape，断言无提交 / 无导航 / 无添加、
+   编辑态与文本保留、`defaultPrevented` 符合原生让路口径；扩展验收套件的 IME 驱动到原生输入框并
+   新增真机合成场景（合成事件，不冒充原生输入法）。
+
+## Non-goals
+
+- 不新增键位、不新增作用域、不改任何筛选 / 候选 / 保存策略，不改视觉与布局，不更新视觉基线。
+- 不把非输入面的 Enter / Escape 处理器（标签栏、树菜单、只读遮罩、lightbox 等）纳入本 change。
+- 不改变 composer 的既有吞键语义：确认拍仍 `preventDefault` 且不发送、不换行；原生输入面确认拍
+  只让路、不 `preventDefault`。
+- 不另建输入面清单：清单真源仍是 `tests/unit/text-input-faces.test.ts` 的 `REGISTRY`。
+- 不把 Playwright / 验收套件的合成事件写成「原生输入法 PASS」；原生 TSM / 候选窗仍归人工矩阵
+  （验收 156 / 262）。
+
+## Impact
+
+- 影响的 specs：`file-tree`、`in-file-search`、`settings`、`harness`。
+- 影响的代码：新增 `src/ime-keys.ts`；`src/tree.ts` / `src/search.ts` /
+  `src/settings-panel.ts` / `src/harness-panel.ts` 接共享准入；`src/keys.ts` /
+  `src/escape-router.ts` / `src/quick-open.ts` / `src/toc.ts` / `src/vault-switcher.ts` /
+  `src/goto-line.ts` / `src/bindings-panel.ts` / `src/quit-dialog.ts` / `src/link-suggest.ts`
+  迁移到共享谓词。行为变化只落在四个缺陷面，其余为等价迁移。
+- 影响的测试：`tests/unit/ime-keys.test.ts`（新增）、`tests/unit/harness-ime-enter.test.ts`
+  （改从共享模块导入）、`tests/unit/text-input-faces.test.ts`（策略列与静态对账）、
+  `tests/visual/scenes/input-face-ime-enter-dec02.spec.ts`（新增）、验收驱动与场景。
+- 关联约束：渲染 / 交互缺陷合同先行（`docs/process/rendering-defect-contract-first.md`）；
+  输入面合同 `docs/specs/text-input-faces.md`；不改写源文件铁律与真实 vault 只读不受影响。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
+五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 实现提交 `<hash 待回填>`（分支 `fix-input-face-ime-keys-dec02`；提交后回填） |
+| released | 否 | 本批不打包（未进 release 产物） |
+| machine PASS | 是 | `pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full.log`）；新视觉场景 `11 passed`；回归 `29 passed` + `135 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS；`openspec-archive-check.mjs` PASS（11 份 delta / 9 MODIFIED / 133 段）；`validate --all --strict` 40/40；`acceptance/run.mjs --check` 316 场景 PASS |
+| native PASS | 否 | `NATIVE_IME_NOT_RUN`：同机安装版 Lumir 实例（pid 47521）被 `assertNoForeignLumir` 挡跑，未执行场景 892；驱动与场景已就绪，安装版退出后可复跑。MUST NOT 读成原生输入法 PASS |
+| archived | 否 | 待归档 |
+
+**五要件（归档前）**：
+
+1. **方案已批准**：节点 1（2026-12-02）Alex 对第三项 IME 模式问题无异议并要求安排；实现期无静默
+   扩 scope——行为变化只落在 proposal「What Changes」列出的四个缺陷面与既有重复双条件的等价迁移。
+2. **独立 reviewer**：待分配（本 worker 不冒充评审结论）。
+3. **tasks**：全部勾选；6.3 真机执行按「环境不允许」登记 `NATIVE_IME_NOT_RUN`，理由写在该项。
+4. **门禁与真机证据**：machine PASS 见上表；native 缺口按「证据缺口」如实登记，不互相替代。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS；
+   `validate --all --strict` 40 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本
+   change 条目（backlog-check 80/80 行 PASS）。
+
+**失败与 finding 归类**：本批唯一未通过项为环境 INVALID（安装版实例挡跑），不计产品 FAIL；
+无 oracle 缺陷、无产品缺陷、无需求 / 视觉迭代。

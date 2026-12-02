@@ -29,6 +29,7 @@ import type { Language } from "./copy";
 import { FIELD_ERROR_COPY } from "./copy-data";
 import type { CopyKey } from "./copy-data";
 import { escapeDisposition, escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindImeLifecycle, imeEnterAdmission, isImeKeydown } from "./ime-keys";
 import { settingsApply, settingsGet } from "./ipc";
 import type { SettingsSnapshot } from "./bindings/SettingsSnapshot";
 import type { SettingsFileState } from "./bindings/SettingsFileState";
@@ -3120,8 +3121,13 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       render();
     };
     add.addEventListener("click", addOrigin);
+    // IME 准入（合同 docs/specs/text-input-faces.md 的 T4）：组合期与 WebKit end-first 的
+    // 确认拍 MUST NOT 新增 origin、MUST NOT 把草稿标记为脏、MUST NOT preventDefault。
+    const originIme = imeEnterAdmission();
+    bindImeLifecycle(originInput, originIme);
     originInput.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key === "Enter" && !event.isComposing) {
+      if (originIme.blocks(event)) return;
+      if (event.key === "Enter") {
         event.preventDefault();
         addOrigin();
       }
@@ -3501,7 +3507,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   });
 
   overlay.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isImeKeydown(event)) return;
     if (event.defaultPrevented) return;
     const topLayer = escapeRouter.top();
     if (topLayer !== null && topLayer.id !== "settings-panel") {

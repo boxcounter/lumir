@@ -13,6 +13,7 @@
 import { keyToken } from "./keys";
 import { t, tPlural } from "./copy";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 
 /** 输入框的读屏名（文案 deck D152）。输入框只有数字、没有可见标签，读屏需要一个动作说明。
  *  **函数**而不是常量：浮层每次打开重写这两个属性，语言切换后新开的浮层自然是新语言。 */
@@ -141,8 +142,12 @@ export function createGotoLinePrompt(options: GotoLinePromptOptions): GotoLinePr
   // Enter / Escape / ⌃G / ⌥G 四类都由输入条自己消费。`preventDefault` 同时是**分发表那边的
   // 信号**：`Keymap.handle` 对 `event.defaultPrevented` 的事件直接让路（src/keys.ts），
   // 「打开期间再按同键」因此不会二次打开、也不会重复分发。
+  // IME 准入（合同 docs/specs/text-input-faces.md 的 T4）：组合期与 WebKit end-first 的
+  // 确认拍归输入法，不跳转、不关闭、不 preventDefault。
+  const ime = imeEnterAdmission();
+  bindImeLifecycle(popover, ime);
   popover.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (ime.blocks(event)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       confirm();
