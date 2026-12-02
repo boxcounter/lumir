@@ -103,7 +103,7 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `<hash 待回填>`（分支 `fix-input-face-ime-keys-dec02`；提交后回填） |
+| implemented | 是 | 实现提交 `5d9f345b`（分支 `fix-input-face-ime-keys-dec02`） |
 | released | 否 | 本批不打包（未进 release 产物） |
 | machine PASS | 是 | `pnpm test`：`ℹ tests 2248 / pass 2248 / fail 0`（`.local/probes/input-ime-dec02/unit-full.log`）；新视觉场景 `11 passed`；回归 `29 passed` + `135 passed`；根 / visual `tsc --noEmit` exit 0；`bash scripts/docs-check.sh` PASS；`openspec-archive-check.mjs` PASS（11 份 delta / 9 MODIFIED / 133 段）；`validate --all --strict` 40/40；`acceptance/run.mjs --check` 316 场景 PASS |
 | native PASS | 否 | `NATIVE_IME_NOT_RUN`：同机安装版 Lumir 实例（pid 47521）被 `assertNoForeignLumir` 挡跑，未执行场景 892；驱动与场景已就绪，安装版退出后可复跑。MUST NOT 读成原生输入法 PASS |
