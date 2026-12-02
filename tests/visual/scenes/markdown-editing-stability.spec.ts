@@ -1044,7 +1044,7 @@ test("块边界首帧：空行起列表对照组不新增前序几何变化", as
   }
 });
 
-test("块边界首帧：嵌套有序新组立即使用复合编号与最终正文列", async ({ page }) => {
+test("块边界首帧：嵌套有序新组立即使用自身首项编号与最终正文列", async ({ page }) => {
   const doc = "1. parent\n   ";
   await openDoc(page, "boundary-nested.md", doc);
   await setCaret(page, doc.length);
@@ -1062,7 +1062,8 @@ test("块边界首帧：嵌套有序新组立即使用复合编号与最终正�
     for (const frame of framesFor(frames, step.doc)) {
       expect(frame.lines[1].paddingTop).toBe(0);
       expect(frame.lines[1].className).toContain("cm-lp-list-line");
-      expect(frame.lines[1].markerText).toBe("1.1");
+      // CommonMark 编号：子组从自己的首项源码数字 1 起算，不与父项拼接（旧口径 1.1）。
+      expect(frame.lines[1].markerText).toBe("1.");
     }
   }
   const settled = (await readGeometry(page))[1];

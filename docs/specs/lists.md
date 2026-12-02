@@ -4,8 +4,9 @@
 > 可被测试证伪的不变量条款。渲染/交互缺陷修复的「合同先行」规则见
 > [../process/rendering-defect-contract-first.md](../process/rendering-defect-contract-first.md)——
 > 定位到本文件某一条、配不变量级属性测试，两者与修复同 PR。
-> 列表的**标记外观**（glyph / 复合编号 / 字号档 / 悬挂缩进像素）不在本文件，见
+> 列表的**标记外观**（glyph / 字号档 / 悬挂缩进像素 / 颜色）不在本文件，见
 > `src/preview/lists.ts` 与 `src/preview/theme.ts` 的 `.cm-lp-list-*` 规则；
+> 有序列表**显示编号的数值口径**是行为不变量，见下文 N1。
 > 列表的**解析语义**（CommonMark 归属）不在本文件——本文件只约束**渲染归属**。
 > **L7 是唯一的例外**：它约束「原生删除跨过 replace 装饰边界」时的源码保真；按行为类别
 > 收在此处，是因为列表 marker 是这类 replace 装饰最常见的一格，判据本身不限于列表。
@@ -44,7 +45,7 @@
 - **任意**真续行（行首带源码缩进、解析进列表项内段落），SHALL 保持项内渲染：行首源码空白
   SHALL 被隐藏、文本左缘 SHALL 落在**项正文起点**（正文左缘 + 该项组的 `--lp-list-body`），
   MUST NOT 按顶层段落渲染。
-- **任意**项首行（marker 行），SHALL 保持标记渲染（marker 换 glyph / 复合编号、悬挂缩进），
+- **任意**项首行（marker 行），SHALL 保持标记渲染（marker 换 glyph / 有序编号、悬挂缩进），
   MUST NOT 因其项内段落的归属而落到 L1。
 
 ### L3 — 判定与光标位置无关
@@ -144,7 +145,7 @@ B1 的进入 / 离开 MUST NOT 改写文档源码：裸行在编辑态与字面�
   组合冻结永久保留 shield；持续拼音（`insertCompositionText` / `isComposing:true`）
   MUST NOT 触发该补 end。
 - **marker 与几何**：渲染稳定后，每个可见列表项 MUST 恰有一个 marker widget；显示 glyph /
-  复合序号、计算样式与正文起点 x MUST 保持输入前同合同。普通输入、组合更新 / 删除与组合提交
+  有序编号、计算样式与正文起点 x MUST 保持输入前同合同。普通输入、组合更新 / 删除与组合提交
   MUST NOT 造成 marker 丢失、重复、样式退化或正文悬挂位置漂移。
 - **DOM/AX 不是文档真源**：marker widget 与正文可在 DOM/AX 中序列化为无空格拼接（源码
   `7. a` 呈现为 `7.a`）。该形状本身 MUST NOT 作为改写文档、拒收输入或恢复旧吞弃护栏的依据；
@@ -166,8 +167,9 @@ MUST NOT 随 marker 前缀（首字符 / 尾随空白 / 首个正文字符）变
 空行 0/0 的纵向 padding。段落之间的纵向间隔只由空行行高与各块自身的间距承担。
 
 新列表组的横向几何 SHALL 在首个可用帧按与后台扫描相同的显示标记公式估算；对单一项新组，估算的
-`width / body / labels` MUST 与扫描结果逐项相等，嵌套有序列表 SHALL 包含父项复合编号。已有组的宽度增长、
-树未就绪时的标签回退可以异步修正，但这些修正 MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
+`width / body / labels` MUST 与扫描结果逐项相等，嵌套有序组 SHALL 按 N1 由自身首项源码数字起算
+（MUST NOT 拼接父项编号）。已有组的宽度增长、树未就绪时的标签回退可以异步修正，但这些修正
+MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
 沿用 L6 的冻结与恢复窗口；几何恢复不得提前于 `compositionSettled` 重建列表 DOM。
 
 ### 证伪方式
@@ -176,11 +178,35 @@ MUST NOT 随 marker 前缀（首字符 / 尾随空白 / 首个正文字符）变
    块边界单调性、包括当前编辑行在内的逐项稳定、列表项与普通行均为 0 纵向 padding；`markerTextAt` 命中的普通上下文
    MUST 命中同一 marker 形态，避免两条文本判据分叉。
 2. `tests/unit/list-group-estimate.test.ts` 对同一文档状态比较新组估算与扫描的 `width / body / labels`，
-   覆盖 ul / ol / 任务项、父 ul 断链与父 ol 复合编号。
-3. `tests/visual/scenes/markdown-editing-stability.spec.ts` 在每帧读取行高、padding、正文左缘与光标矩形，
+   覆盖 ul / ol / 任务项、start>1 与多层嵌套（子组按 N1 由自身首项起算）。
+3. `tests/unit/list-ordered-numbering.test.ts` 对「start>1 × 源码数字不连续 × 重复 1 × 多层 ×
+   混合 ul / ol」的输入分布断言每组显示编号逐项等于 `start + k − 1`（N1）。
+4. `tests/visual/scenes/markdown-editing-stability.spec.ts` 在每帧读取行高、padding、正文左缘与光标矩形，
    覆盖 `Enter → - → 空格 → 中文`、`+` 族、有序 `1` → `1.` → `1. ` → 内容及反向删除、
    空行对照和嵌套有序列表。反向恢复「新组等待扫描」、列表项 2px 上距或
    「树决定段落下距」时，对应断言 MUST 变红。
+
+## N1 — 有序列表显示编号遵循 CommonMark（change change-commonmark-ordered-list-display-dec02）
+
+**任意**有序列表组（`OrderedList` 节点），显示编号 SHALL 是：该组**首项**的源码数字 + 组内位置 − 1
+（1 基、恒带尾点）。后续项的源码数字 MUST NOT 参与（`1. / 1. / 1.` 的组显示 `1. / 2. / 3.`）；
+嵌套组的编号 MUST NOT 拼接父项编号——每一层只由自己的首项源码数字起算（父 `1.` 下的子组显示
+`1. / 2.`，不是 `1.1 / 1.2`）。ul glyph、任务标记与组外行不受本条影响。
+
+编号只是渲染结果：本条 MUST NOT 改写文档（L4 同口径），MUST NOT 引入保存时重排；编辑后的陈旧组
+重扫 MUST 最终归位到上述口径，MUST NOT 永久停留在旧编号。
+
+### 证伪方式
+
+1. **纯判定 / 组扫描**（`tests/unit/list-ordered-numbering.test.ts`）：对「start>1 × 源码数字
+   不连续 × 重复 1 × 多层 × 混合 ul / ol」的输入分布逐个取样，断言每组 labels 逐项等于
+   `start + k − 1`；`tests/unit/list-group-estimate.test.ts` 另断言单组首帧估算与扫描同式。
+2. **渲染层**（chromium，`tests/visual/scenes/lists.spec.ts`）：逐行比较渲染出的 marker 文本
+   （`9./10./100.` → `9./10./11.`；`98./99./100.` 组正文左缘一致），并断言文档逐字节不变；
+   编辑首项数字后编号归位、改后续项数字不改变任何显示编号。`tests/visual/scenes/markdown-editing-stability.spec.ts`
+   钉嵌套新组的 marker 文本（`1.`，不是 `1.1`）。
+3. **反向验证**：把编号公式改回「组内序号」或「逐项读源码数字」，对应断言 MUST 变红；恢复后
+   MUST 全绿。
 
 ## 证伪方式（L1–L6 属性测试口径）
 

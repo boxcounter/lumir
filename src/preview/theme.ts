@@ -380,8 +380,9 @@ export const livePreviewTheme = EditorView.theme({
 
   // 列表（标记测量机制不动，换族与逐级递减的字号档）：标记在正文字族（sans）下右对齐到
   // 正文起点，悬挂缩进由 lists.ts 测量的 `--lp-list-*` 像素值驱动。定稿列表标记体系
-  //（index.html:249-277）：ul L1 `–` / L2+ `◦`、ol 复合多级编号（`1.` / `1.1` / `1.5.1`，
-  // 生成逻辑在 lists.ts）、标记族 sans（原型 ::before 继承 .doc-body 的正文族）、
+  //（index.html:249-277）：ul L1 `–` / L2+ `◦`、ol 显示编号按 CommonMark（各组取自身首项
+  // 源码数字起算、组内递增，生成逻辑在 lists.ts；change change-commonmark-ordered-list-display-dec02）、
+  // 标记族 sans（原型 ::before 继承 .doc-body 的正文族）、
   // 字号逐级递减 13.5 / 13 / 12.5（深度 >3 同第三档）。族与三档字号比值与 lists.ts 的
   // canvas 测量是同一组写值的两个落点：改一处必须改另一处（那边注释里互相指向）。
   ".cm-line.cm-lp-list-line": { paddingInlineStart: "var(--lp-list-body)", textIndent: "0" },

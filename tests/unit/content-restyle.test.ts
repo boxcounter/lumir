@@ -1,9 +1,10 @@
-// M218 内容渲染修复的纯逻辑单测：列表复合编号 / callout 13 类双段标签映射 /
+// M218 内容渲染修复的纯逻辑单测：列表标记序号 / callout 13 类双段标签映射 /
 // doc-title & doc-meta 的格式化（判据 = M216 gap 表 §2.2/§2.3 与定稿原型出处）。
 //
 // 为什么这一层只测纯函数：列表扫描与装饰装配要 DOM（harness.ts 的口径），但编号公式、
-// 类型映射与 meta 格式化是判据里有逐字出处的部分——公式写错（如深层编号拼成 `1..1`）
-// 在像素层之前就该红。
+// 类型映射与 meta 格式化是判据里有逐字出处的部分——公式写错在像素层之前就该红。
+// 编号口径自 change change-commonmark-ordered-list-display-dec02 起是 CommonMark（组首项
+// 源码数字起、组内位置递增）；完整矩阵见 tests/unit/list-ordered-numbering.test.ts。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,14 +18,12 @@ import { docDirFromPath, docTitleFromPath, formatDocDate } from "../../src/previ
 // 列表标记体系（C3；定稿 direction-c/index.html:249-277）
 // ---------------------------------------------------------------------------
 
-test("ol 复合编号：L1 带尾点、L2/L3 拼接不带尾点", () => {
-  assert.equal(orderedItemLabel(null, 1), "1.");
-  assert.equal(orderedItemLabel(null, 12), "12.");
-  assert.equal(orderedItemLabel("1.", 1), "1.1");
-  assert.equal(orderedItemLabel("5.", 2), "5.2");
-  // L3 的父编号是 L2 形态（无尾点）——拼错成 `1..1` 的那条路就是这条
-  assert.equal(orderedItemLabel("1.5", 1), "1.5.1");
-  assert.equal(orderedItemLabel("1.5.1", 2), "1.5.1.2");
+test("ol 编号：起始编号取组首项源码数字，组内按位置递增、恒带尾点", () => {
+  assert.equal(orderedItemLabel(1, 1), "1.");
+  assert.equal(orderedItemLabel(1, 12), "12.");
+  assert.equal(orderedItemLabel(5, 1), "5.");
+  assert.equal(orderedItemLabel(5, 2), "6.");
+  assert.equal(orderedItemLabel(9, 3), "11.");
 });
 
 test("ul glyph：L1 en dash、L2 及更深 ◦", () => {
