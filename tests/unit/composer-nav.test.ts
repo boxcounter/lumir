@@ -9,6 +9,7 @@ import {
   createComposerState,
   runComposerCommand,
 } from "../../src/harness-composer.ts";
+import type { PlacedAttachment } from "../../src/harness-composer.ts";
 import {
   clusterBackward,
   clusterForward,
@@ -53,9 +54,9 @@ function nearestColumn(text: string, goal: number): number {
   return best;
 }
 
-function viewWith(text: string, caret: number) {
+function viewWith(text: string, caret: number, cards: readonly PlacedAttachment[] = [placedAttachment]) {
   const view = {
-    state: createComposerState({ text, caret, cards: [placedAttachment], skills: [] }),
+    state: createComposerState({ text, caret, cards: [...cards], skills: [] }),
     dispatch(spec: TransactionSpec | Transaction) {
       view.state = spec instanceof Transaction ? spec.state : view.state.update(spec).state;
     },
@@ -68,12 +69,16 @@ function viewWith(text: string, caret: number) {
         head = pos === line.to
           ? Math.min(view.state.doc.length, pos + 1)
           : clusterForward(read, pos, line.to);
-      } else {
-        head = pos === line.from
-          ? Math.max(0, pos - 1)
-          : clusterBackward(read, pos, line.from);
+        return EditorSelection.cursor(head, -1);
       }
-      return EditorSelection.cursor(head, forward ? -1 : 1);
+      if (pos === line.from) {
+        // 与 CM moveVisually 同口径：跨行回退落在上一行行尾（assoc +1）；文档首原地不动。
+        if (pos === 0) return range;
+        return EditorSelection.cursor(pos - 1, 1);
+      }
+      head = clusterBackward(read, pos, line.from);
+      // CM 的 moveVisually 在回退到本行行首时给 -1（「属于本行」），行内其余位置给 +1。
+      return EditorSelection.cursor(head, head === line.from ? -1 : 1);
     },
     lineBlockAt(pos: number) {
       const line = view.state.doc.lineAt(pos);
@@ -303,4 +308,60 @@ test("⇧⌃N / ⇧⌃P 重建 range 时带上目标的 assoc 与 goalColumn", (
   const clampedUp = viewWith("xy\nabcdefghij", 12);
   runComposerCommand(clampedUp, "editor.extend-line-up");
   assert.deepEqual(readRange(clampedUp), { anchor: 12, head: 2, assoc: -1, goal: 9 });
+});
+
+// ── 行中卡片锚点的 caret 归属（change fix-composer-midline-card-caret-dec02）──────────
+// 卡片是零长度 block widget：同一文档偏移在视觉上把文字拆成上下两行。CM 的 DOM 选区同步对
+// 折叠光标按 `main.assoc || 1` 选 side（`@codemirror/view` 的 `inlineDOMNearPos`），后移与
+// 选区折叠给出的 +1 / 0 会解析到卡片上方行的行尾。归一后折叠 caret 的 assoc = -1（卡片下方
+// 行）；行首锚点没有「上方的行」、无卡文本没有 widget，都不归一。
+const midCard: PlacedAttachment = { id: 2, card: attachment, anchor: 2 };
+
+test("行中卡片锚点：⌃B 后退落点归一为 assoc -1（卡片下方行）", () => {
+  const view = viewWith("AABB", 3, [midCard]);
+  runComposerCommand(view, "editor.cursor-backward");
+  assert.deepEqual(readRange(view), { anchor: 2, head: 2, assoc: -1, goal: null });
+});
+
+test("行中卡片锚点：⌃F 前进落点同样在卡片下方行", () => {
+  const view = viewWith("AABB", 1, [midCard]);
+  runComposerCommand(view, "editor.cursor-forward");
+  assert.deepEqual(readRange(view), { anchor: 2, head: 2, assoc: -1, goal: null });
+});
+
+test("行中卡片锚点：选区在锚点处折叠时归一为 assoc -1", () => {
+  const view = viewWith("AABB", 3, [midCard]);
+  view.dispatch({ selection: EditorSelection.range(2, 3) });
+  runComposerCommand(view, "editor.cursor-backward");
+  assert.deepEqual(readRange(view), { anchor: 2, head: 2, assoc: -1, goal: null });
+});
+
+test("行中卡片锚点：多卡同锚按锚点判，与卡片张数无关", () => {
+  const view = viewWith("AABB", 3, [midCard, { ...midCard, id: 3 }]);
+  runComposerCommand(view, "editor.cursor-backward");
+  assert.deepEqual(readRange(view), { anchor: 2, head: 2, assoc: -1, goal: null });
+});
+
+test("行首卡片锚点不被归一：assoc 保持 stock 的 -1", () => {
+  const view = viewWith("AABB", 1, [placedAttachment]);
+  runComposerCommand(view, "editor.cursor-backward");
+  assert.deepEqual(readRange(view), { anchor: 0, head: 0, assoc: -1, goal: null });
+});
+
+test("无卡文本不被归一：assoc 保持 stock 的 +1", () => {
+  const view = viewWith("AABB", 3, []);
+  runComposerCommand(view, "editor.cursor-backward");
+  assert.deepEqual(readRange(view), { anchor: 2, head: 2, assoc: 1, goal: null });
+});
+
+test("⇧⌃F 扩选到行中锚点：端点语义不变，焦点在卡片下方行", () => {
+  const view = viewWith("AABB", 1, [midCard]);
+  runComposerCommand(view, "editor.extend-char-forward");
+  assert.deepEqual(readRange(view), { anchor: 1, head: 2, assoc: -1, goal: null });
+});
+
+test("⇧⌃B 扩选到行中锚点：非空选区不归一，anchor / head 与 stock 一致", () => {
+  const view = viewWith("AABB", 3, [midCard]);
+  runComposerCommand(view, "editor.extend-char-backward");
+  assert.deepEqual(readRange(view), { anchor: 3, head: 2, assoc: 1, goal: null });
 });

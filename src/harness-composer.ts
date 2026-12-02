@@ -9,8 +9,6 @@ import {
 import type { Extension, TransactionSpec } from "@codemirror/state";
 import type { SelectionRange } from "@codemirror/state";
 import {
-  cursorCharBackward,
-  cursorCharForward,
   cursorLineEnd,
   cursorLineStart,
   deleteCharForward,
@@ -18,8 +16,6 @@ import {
   isolateHistory,
   history,
   redo,
-  selectCharBackward,
-  selectCharForward,
   selectLineEnd,
   selectLineStart,
   undo,
@@ -777,19 +773,69 @@ function extendComposerLine(view: EditorView, forward: boolean): void {
   });
 }
 
+/** 行中卡片锚点上的折叠 caret 归属（合同 docs/specs/harness-composer.md HC7）。
+ *
+ *  卡片是零长度 block widget，同一偏移在视觉上把文字拆成上下两行；CM 的 DOM 选区同步对折叠
+ *  光标按 `main.assoc || 1` 选 side（`@codemirror/view` 的 `inlineDOMNearPos`），assoc 0 / +1
+ *  都会解析到卡片**上方**那一行的行尾。后移（⌃B / ←）与选区折叠给出的正是这两档，原生 caret
+ *  因此停在卡片上方，而模型的输入点仍在卡片下方。归一只把这类落点的 assoc 改成 -1：head /
+ *  anchor / goalColumn / bidiLevel 与文档都不动；行首锚点（pos === line.from）没有「上方的行」，
+ *  无卡文本没有 widget，两者都不归一。 */
+function midLineCardAnchor(state: EditorState, pos: number): boolean {
+  const line = state.doc.lineAt(pos);
+  if (pos <= line.from || pos >= line.to) return false;
+  return state.field(composerAttachmentsField).some((attachment) => attachment.anchor === pos);
+}
+
+function normalizedCardCaret(state: EditorState, range: SelectionRange): SelectionRange {
+  if (!range.empty || range.assoc < 0 || !midLineCardAnchor(state, range.head)) return range;
+  return EditorSelection.cursor(range.head, -1, range.bidiLevel ?? undefined, range.goalColumn ?? undefined);
+}
+
+/** ⌃F / ⌃B 与 ⇧ 扩选的共享入口。移动目标仍由 CM 的移动原语决定（bidi / 字素簇 / 跨行 / 原子
+ *  跳过都在 `EditorView.moveByChar` 内），这里只在折叠落点上做 HC7 的 assoc 归一，并只发一次
+ *  selection 事务——形态与 stock `cursorByChar` / `selectByChar` 同序。 */
+function moveComposerChar(view: EditorView, forward: boolean, extend: boolean): void {
+  const selection = view.state.selection;
+  const next = EditorSelection.create(selection.ranges.map((range) => {
+    if (!extend) {
+      const target = range.empty
+        ? view.moveByChar(range, forward)
+        : EditorSelection.cursor(forward ? range.to : range.from);
+      return normalizedCardCaret(view.state, target);
+    }
+    // 与 CM extendSel 同形：undirectional 选区先按方向翻转，head 的 goalColumn / bidiLevel /
+    // assoc 全部随移动目标走；非空选区不归一（端点语义由 CM 定义）。
+    const start = range.undirectional && (range.head >= range.anchor) !== forward
+      ? EditorSelection.range(range.head, range.anchor)
+      : range;
+    const moved = view.moveByChar(start, forward);
+    return EditorSelection.range(
+      start.anchor,
+      moved.head,
+      moved.goalColumn ?? undefined,
+      moved.bidiLevel || undefined,
+      moved.assoc,
+    );
+  }), selection.mainIndex);
+  // 与 stock 同口径：折叠命令比较 assoc（`moveSel`），扩选只比较端点（`extendSel`）。
+  if (next.eq(selection, !extend)) return;
+  view.dispatch({ selection: next, scrollIntoView: true, userEvent: "select" });
+}
+
 export function runComposerCommand(view: EditorView, command: CommandId): void {
   switch (command) {
     case "editor.select-all":
       view.dispatch({ selection: EditorSelection.range(0, view.state.doc.length), userEvent: "select" });
       return;
-    case "editor.cursor-forward": cursorCharForward(view); return;
-    case "editor.cursor-backward": cursorCharBackward(view); return;
+    case "editor.cursor-forward": moveComposerChar(view, true, false); return;
+    case "editor.cursor-backward": moveComposerChar(view, false, false); return;
     case "editor.line-start": cursorLineStart(view); return;
     case "editor.line-end": cursorLineEnd(view); return;
     case "editor.cursor-up": moveComposerLine(view, false); return;
     case "editor.cursor-down": moveComposerLine(view, true); return;
-    case "editor.extend-char-forward": selectCharForward(view); return;
-    case "editor.extend-char-backward": selectCharBackward(view); return;
+    case "editor.extend-char-forward": moveComposerChar(view, true, true); return;
+    case "editor.extend-char-backward": moveComposerChar(view, false, true); return;
     case "editor.extend-line-start": selectLineStart(view); return;
     case "editor.extend-line-end": selectLineEnd(view); return;
     case "editor.extend-line-up": extendComposerLine(view, false); return;
