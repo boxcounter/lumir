@@ -202,7 +202,19 @@ import { blobToBase64, firstImageFileIndex } from "./paste-image";
 import { ImageThumbCache } from "./image-thumb-cache";
 import type { ImageThumbCacheLimits } from "./image-thumb-cache";
 import type { QuoteImageOutcome, QuotedImage } from "./quote-image";
-import { createMessageQuoteGesture, MESSAGE_QUOTE_FLASH_MS, resolveMessageQuoteTarget } from "./message-quote-gesture";
+import {
+  createMessageQuoteGesture,
+  MESSAGE_QUOTE_FLASH_MS,
+  resolveMessageAnchor,
+  type MessageAnchor,
+} from "./message-quote-gesture";
+import {
+  fragmentScrollTop,
+  locateRenderedFragment,
+  messageScrollTop,
+  projectRenderedText,
+  rangeForFragment,
+} from "./message-quote-fragment";
 import { highlightCode } from "./preview/code";
 import { attachmentMimeOfName, countExcerptImageRefs } from "./preview/attachments";
 import { BLOCK_TRIGGER_CLASS, CODEBLOCK_FS_TRIGGER_LABEL, CORNERS_ICON_SVG } from "./preview/block-trigger";
@@ -403,7 +415,8 @@ export interface HarnessPanelHandle {
   isViewCurrent(token: number): boolean;
   /**
    * 注册「点击卡片跳回原文」处理器（M343 为 M344/QC3 留的挂载点）：composer 与 transcript
-   *  内的卡片点击（× 钮除外）都经它；未注册时点击无操作。失锚三层降级链与跳回高亮由 QC3 实现。
+   *  内的卡片点击（× 钮除外）都经它；未注册时点击无操作。消息身份严格 role + at 唯一、片段级
+   *  定位 / 消息级降级与跳回高亮由 QC3 实现（change fix-message-quote-fragment-dec02）。
    */
   setQuoteJumpHandler(handler: ((card: QuoteCard) => void) | null): void;
   /**
@@ -5669,22 +5682,30 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
   }
 
-  /** transcript 消息折成纯逻辑层的锚序列（role / at / 渲染文本 + DOM 元素，供跳回定位与高亮）。 */
-  function collectTranscriptMessages(): Array<{
-    role: string;
-    at: number | null;
-    text: string;
+  /**
+   * transcript 消息折成纯逻辑层的锚序列（role / at + DOM 元素与全部 body）。消息身份只由
+   * role + at 判定（message-quote-gesture 的 resolveMessageAnchor）；body 收集**全部**
+   * `.lumir-hp-body`——流式消息按工具边界分段，后续段落不在第一个 body 里。
+   */
+  interface TranscriptMessageAnchor extends MessageAnchor {
     element: HTMLElement;
-  }> {
-    const out: Array<{ role: string; at: number | null; text: string; element: HTMLElement }> = [];
+    bodies: HTMLElement[];
+  }
+
+  function collectTranscriptMessages(): TranscriptMessageAnchor[] {
+    const out: TranscriptMessageAnchor[] = [];
     for (const element of transcript.querySelectorAll<HTMLElement>(".lumir-hp-msg")) {
       const who = element.querySelector<HTMLElement>(".lumir-hp-who");
       const role = who?.dataset.role ?? "";
       const when = who?.querySelector<HTMLElement>(".lumir-hp-when");
       const raw = when?.dataset.ts;
       const at = raw === undefined ? null : Number(raw);
-      const body = element.querySelector<HTMLElement>(".lumir-hp-body");
-      out.push({ role, at: at !== null && Number.isFinite(at) ? at : null, text: body?.textContent ?? "", element });
+      out.push({
+        role,
+        at: at !== null && Number.isFinite(at) ? at : null,
+        element,
+        bodies: Array.from(element.querySelectorAll<HTMLElement>(".lumir-hp-body")),
+      });
     }
     return out;
   }
@@ -5707,20 +5728,76 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   /**
-   * 消息摘录卡跳回（design §6 三层降级）：① role + at 定位 → ② 全文搜索摘录原文 → ③ 失锚 toast。
-   * 命中滚动居中 + 整条消息瞬态高亮；MUST NOT 静默跳到别的消息。失锚经 `deps.toast` 上屏
-   * （装配层的 showToast，锚 harness pane 右下——面板不自建 toast 产出点）。
+   * 只写 transcript 自身的 scrollTop（design §5）：MUST NOT 用 scrollIntoView——它会连带滚动
+   * 祖先容器；跳回的可见范围只由 transcript 的滚动窗口定义。
+   */
+  function scrollTranscriptTo(top: number): void {
+    transcript.scrollTop = top;
+  }
+
+  /** 片段 Range → transcript 可视带内的目标滚动位置；Range 无高度（不可测）返回 false。 */
+  function scrollTranscriptToRange(range: Range): boolean {
+    const rect = range.getBoundingClientRect();
+    if (rect.height <= 0) return false;
+    const band = transcript.getBoundingClientRect();
+    scrollTranscriptTo(
+      fragmentScrollTop({
+        quoteTop: rect.top,
+        quoteBottom: rect.bottom,
+        viewportTop: band.top,
+        viewportHeight: transcript.clientHeight,
+        scrollTop: transcript.scrollTop,
+        scrollHeight: transcript.scrollHeight,
+      }),
+    );
+    return true;
+  }
+
+  /** 消息元素 → transcript 可视带内的目标滚动位置（片段降级路径共用）。 */
+  function scrollTranscriptToMessage(element: HTMLElement): void {
+    const rect = element.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const band = transcript.getBoundingClientRect();
+    scrollTranscriptTo(
+      messageScrollTop({
+        messageTop: rect.top,
+        messageBottom: rect.bottom,
+        viewportTop: band.top,
+        viewportHeight: transcript.clientHeight,
+        scrollTop: transcript.scrollTop,
+        scrollHeight: transcript.scrollHeight,
+      }),
+    );
+  }
+
+  /**
+   * 消息摘录卡跳回（change fix-message-quote-fragment-dec02 design §5）：
+   *   ① role + at 唯一定位来源消息；at null → D1106 只提示（不退回全文搜索）；0 条 / 多条 →
+   *      D443 只提示，不滚动、不高亮。
+   *   ② 来源消息全部 body 的渲染文本投影里片段唯一 → 按 Range 几何只滚 transcript + 整消息高亮。
+   *   ③ 片段缺失 / 多命中 / Range 几何不可测 → 滚到消息 + D1107；不猜第一个命中。
+   * Range 在本同步执行内创建、测量、丢弃，MUST NOT 跨帧持有。
    */
   function jumpToMessageQuote(card: MessageQuoteCard): void {
     const messages = collectTranscriptMessages();
-    const index = resolveMessageQuoteTarget(messages, card);
-    if (index === null) {
-      deps.toast(t("D443"));
+    const resolved = resolveMessageAnchor(messages, card);
+    if (resolved.kind === "lost") {
+      deps.toast(t(resolved.reason === "at-missing" ? "D1106" : "D443"));
       return;
     }
-    const target = messages[index].element;
-    target.scrollIntoView({ block: "center" });
-    flashMessage(target);
+    const message = messages[resolved.index];
+    const projection = projectRenderedText(message.bodies);
+    const located = locateRenderedFragment(projection, card.text);
+    if (located.kind === "unique") {
+      const range = rangeForFragment(projection, located.from, located.to);
+      if (range !== null && scrollTranscriptToRange(range)) {
+        flashMessage(message.element);
+        return;
+      }
+    }
+    scrollTranscriptToMessage(message.element);
+    flashMessage(message.element);
+    deps.toast(t("D1107"));
   }
 
   // ── 长驻文案施加（onRelabel 的重跑路径：全部从已存状态重取，不重放旧字符串）──

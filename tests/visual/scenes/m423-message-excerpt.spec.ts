@@ -56,7 +56,15 @@ const STATE = {
   warn_ctx_pct: 85,
 };
 
-async function stubHarness(page: Page, snapshot: typeof STATE = STATE): Promise<void> {
+/** 会话快照的测试形态（ts 可缺 = 无戳旧消息；reasoning 可缺 = 无思考块）。 */
+interface HarnessSnapshot {
+  messages: Array<{ role: string; text: string; ts?: number; reasoning?: string }>;
+  usage: { ctx_pct: number; cache_pct_session: number };
+  pending_approval: null;
+  warn_ctx_pct: number;
+}
+
+async function stubHarness(page: Page, snapshot: HarnessSnapshot = STATE): Promise<void> {
   await page.addInitScript((providers) => {
     (window as unknown as Record<string, unknown>).__VISUAL_PROVIDERS = providers;
   }, PROVIDERS);
@@ -92,9 +100,10 @@ async function stubHarness(page: Page, snapshot: typeof STATE = STATE): Promise<
   }, snapshot);
 }
 
-async function openPanel(page: Page): Promise<void> {
+async function openPanel(page: Page, snapshot: HarnessSnapshot = STATE): Promise<void> {
+  await installQuoteTestHelpers(page);
   await stubTauri(page, VAULT);
-  await stubHarness(page);
+  await stubHarness(page, snapshot);
   await page.goto("/");
   await page.locator('.ft-row[title="harness-note.md"]').click();
   await expect(page.locator(".cm-content")).toContainText("第一段");
@@ -102,6 +111,292 @@ async function openPanel(page: Page): Promise<void> {
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect(page.locator(".lumir-hp-msg-assistant").first()).toBeVisible();
   await expect(page.locator(".lumir-hp-transcript > .quote-gesture-btn")).toBeHidden();
+}
+
+/** 测试侧独立的渲染文本投影 / Range 定位（不复用产品模块——oracle 必须独立于被测实现）。 */
+async function installQuoteTestHelpers(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const BLOCK = new Set([
+      "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "DD", "DETAILS", "DIV", "DL", "DT",
+      "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5",
+      "H6", "HEADER", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY",
+      "TABLE", "TBODY", "TFOOT", "THEAD", "TR", "UL",
+    ]);
+    const SKIP = new Set(["SCRIPT", "STYLE", "SVG", "NOSCRIPT", "TEMPLATE"]);
+
+    const project = (roots: Element[]) => {
+      let text = "";
+      const segments: Array<{ start: number; end: number; node: Text }> = [];
+      const walk = (node: Node): void => {
+        if (node.nodeType === 3) {
+          const value = (node as Text).data;
+          const start = text.length;
+          text += value;
+          if (value !== "") segments.push({ start, end: text.length, node: node as Text });
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        const tag = (node as Element).tagName.toUpperCase();
+        if (SKIP.has(tag)) return;
+        if (tag === "BR") {
+          text += "\n";
+          return;
+        }
+        const cell = tag === "TD" || tag === "TH";
+        if (cell) {
+          if (text !== "" && !text.endsWith("\n") && !text.endsWith("\t")) text += "\t";
+        } else if (BLOCK.has(tag)) {
+          if (text !== "" && !text.endsWith("\n")) text += "\n";
+        }
+        for (const child of Array.from(node.childNodes)) walk(child);
+        if (!cell && BLOCK.has(tag) && text !== "" && !text.endsWith("\n")) text += "\n";
+      };
+      roots.forEach((root, index) => {
+        if (index > 0 && text !== "") {
+          if (text.endsWith("\n\n")) {
+            // 已有空行
+          } else if (text.endsWith("\n")) {
+            text += "\n";
+          } else {
+            text += "\n\n";
+          }
+        }
+        walk(root);
+      });
+      return { text, segments };
+    };
+
+    const occurrences = (haystack: string, needle: string): number[] => {
+      const out: number[] = [];
+      if (needle === "") return out;
+      let index = 0;
+      for (;;) {
+        const at = haystack.indexOf(needle, index);
+        if (at < 0) break;
+        out.push(at);
+        index = at + 1;
+      }
+      return out;
+    };
+
+    const collapse = (value: string) => {
+      let text = "";
+      const map: number[] = [];
+      let index = 0;
+      while (index < value.length) {
+        if (/\s/.test(value[index])) {
+          const start = index;
+          while (index < value.length && /\s/.test(value[index])) index += 1;
+          text += " ";
+          map.push(start);
+          continue;
+        }
+        text += value[index];
+        map.push(index);
+        index += 1;
+      }
+      return { text, map };
+    };
+
+    const rangesOf = (roots: Element[], quote: string) => {
+      const p = project(roots);
+      let hits = occurrences(p.text, quote).map((at) => ({ from: at, to: at + quote.length }));
+      if (hits.length === 0) {
+        const wanted = collapse(quote.trim());
+        const projected = collapse(p.text);
+        hits = occurrences(projected.text, wanted.text).map((at) => ({
+          from: projected.map[at],
+          to: projected.map[at + wanted.text.length - 1] + 1,
+        }));
+      }
+      return { projection: p, hits };
+    };
+
+    const rangeOf = (kind: { projection: { segments: Array<{ start: number; end: number; node: Text }> }; hits: Array<{ from: number; to: number }> }, hit: { from: number; to: number }) => {
+      const start = kind.projection.segments.find((s) => hit.from >= s.start && hit.from < s.end);
+      const end = kind.projection.segments.find((s) => hit.to - 1 >= s.start && hit.to - 1 < s.end);
+      if (start === undefined || end === undefined) return null;
+      const range = document.createRange();
+      range.setStart(start.node, hit.from - start.start);
+      range.setEnd(end.node, hit.to - end.start);
+      return range;
+    };
+
+    (window as unknown as Record<string, unknown>).__quoteTest = {
+      /** 选第 occurrence 个命中（重复摘录用）。 */
+      pick(roots: Element[], quote: string, occurrence = 0): Range | null {
+        const found = rangesOf(roots, quote);
+        const hit = found.hits[occurrence];
+        return hit === undefined ? null : rangeOf(found, hit);
+      },
+      /** 跳回后的判定：恰一处 → unique；多处 → ambiguous；0 处 → missing。 */
+      locate(roots: Element[], quote: string) {
+        const found = rangesOf(roots, quote);
+        if (found.hits.length === 0) return { kind: "missing" as const };
+        if (found.hits.length > 1) return { kind: "ambiguous" as const };
+        const range = rangeOf(found, found.hits[0]);
+        if (range === null) return { kind: "missing" as const };
+        return {
+          kind: "unique" as const,
+          range,
+          rangeText: found.projection.text.slice(found.hits[0].from, found.hits[0].to),
+        };
+      },
+    };
+  });
+}
+
+/** 在指定消息的 body 里选中一段文本（测试侧投影定位），并滚动到该处附近。 */
+async function selectTextInMessage(page: Page, messageIndex: number, text: string, occurrence = 0): Promise<void> {
+  await page.evaluate(
+    ({ messageIndex, text, occurrence }) => {
+      const msg = document.querySelectorAll(".lumir-hp-msg")[messageIndex] as HTMLElement | undefined;
+      if (!msg) throw new Error(`no message ${messageIndex}`);
+      const bodies = Array.from(msg.querySelectorAll<HTMLElement>(".lumir-hp-body"));
+      const range = (window as unknown as {
+        __quoteTest: { pick: (roots: Element[], quote: string, occurrence: number) => Range | null };
+      }).__quoteTest.pick(bodies, text, occurrence);
+      if (range === null) throw new Error(`quote not found: ${text}`);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const selection = window.getSelection();
+      if (selection === null) throw new Error("no selection");
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      const transcript = document.querySelector(".lumir-hp-transcript") as HTMLElement;
+      const tr = transcript.getBoundingClientRect();
+      const rect = range.getBoundingClientRect();
+      if (rect.top < tr.top + 24 || rect.bottom > tr.bottom - 24) {
+        transcript.scrollTop += rect.top - tr.top - 80;
+      }
+    },
+    { messageIndex, text, occurrence },
+  );
+}
+
+/** 从消息里摘一段并点浮动钮入 composer；返回新卡在 composer 里的下标。 */
+async function quoteFromMessage(page: Page, messageIndex: number, text: string, occurrence = 0): Promise<number> {
+  const cards = page.locator(".lumir-hp-composer .lumir-hp-qcard.lumir-hp-msgquote");
+  const before = await cards.count();
+  await selectTextInMessage(page, messageIndex, text, occurrence);
+  const button = page.locator(".lumir-hp-transcript > .quote-gesture-btn");
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(cards).toHaveCount(before + 1);
+  return before;
+}
+
+interface JumpReading {
+  quote: string;
+  kind: "unique" | "ambiguous" | "missing";
+  quoteTop: number | null;
+  quoteBottom: number | null;
+  transcriptTop: number;
+  transcriptBottom: number;
+  clientHeight: number;
+  scrollTop: number;
+  scrollHeight: number;
+  messageTop: number;
+  messageBottom: number;
+  rootScrollTop: number;
+  shellScrollTop: number;
+  beforeScrollTop: number;
+  htmlUnchanged: boolean;
+  toast: string;
+  flash: number;
+}
+
+/** 点卡片 → 等两帧 → 用独立投影测量引文 Range 相对 transcript 的几何。 */
+async function jumpAndMeasure(
+  page: Page,
+  messageIndex: number,
+  cardIndex: number,
+  preClickScrollTop?: number,
+): Promise<JumpReading> {
+  const card = page.locator(".lumir-hp-composer .lumir-hp-qcard.lumir-hp-msgquote").nth(cardIndex);
+  const quote = (await card.locator(".lumir-hp-qc-ex").getAttribute("data-excerpt")) ?? "";
+  if (preClickScrollTop !== undefined) {
+    await page.evaluate((top) => {
+      (document.querySelector(".lumir-hp-transcript") as HTMLElement).scrollTop = top;
+    }, preClickScrollTop);
+  }
+  const before = await page.evaluate((index) => {
+    const msg = document.querySelectorAll(".lumir-hp-msg")[index] as HTMLElement;
+    const transcript = document.querySelector(".lumir-hp-transcript") as HTMLElement;
+    return { html: msg.innerHTML, scrollTop: transcript.scrollTop };
+  }, messageIndex);
+  await card.click();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const measured = await page.evaluate(
+    ({ messageIndex, quote }) => {
+      const msg = document.querySelectorAll(".lumir-hp-msg")[messageIndex] as HTMLElement;
+      const bodies = Array.from(msg.querySelectorAll<HTMLElement>(".lumir-hp-body"));
+      const located = (window as unknown as {
+        __quoteTest: {
+          locate: (roots: Element[], quote: string) =>
+            | { kind: "missing" | "ambiguous" }
+            | { kind: "unique"; range: Range; rangeText: string };
+        };
+      }).__quoteTest.locate(bodies, quote);
+      const transcript = document.querySelector(".lumir-hp-transcript") as HTMLElement;
+      const tr = transcript.getBoundingClientRect();
+      const message = msg.getBoundingClientRect();
+      const rect = located.kind === "unique" ? located.range.getBoundingClientRect() : null;
+      return {
+        kind: located.kind,
+        quoteTop: rect?.top ?? null,
+        quoteBottom: rect?.bottom ?? null,
+        transcriptTop: tr.top,
+        transcriptBottom: tr.bottom,
+        clientHeight: transcript.clientHeight,
+        scrollTop: transcript.scrollTop,
+        scrollHeight: transcript.scrollHeight,
+        messageTop: message.top,
+        messageBottom: message.bottom,
+        rootScrollTop: document.scrollingElement?.scrollTop ?? 0,
+        shellScrollTop: (document.querySelector(".app-shell") as HTMLElement | null)?.scrollTop ?? 0,
+      };
+    },
+    { messageIndex, quote },
+  );
+  const after = await page.evaluate((index) => {
+    const msg = document.querySelectorAll(".lumir-hp-msg")[index] as HTMLElement;
+    return { html: msg.innerHTML };
+  }, messageIndex);
+  const toast = (await page.locator(".lumir-toast").allTextContents()).join("\n");
+  const flash = await page.locator(".lumir-hp-msg.is-jump-flash").count();
+  return {
+    quote,
+    ...measured,
+    beforeScrollTop: before.scrollTop,
+    htmlUnchanged: before.html === after.html,
+    toast,
+    flash,
+  };
+}
+
+function expectQuoteVisible(reading: JumpReading): void {
+  expect(reading.kind, "测试侧投影必须唯一命中引文（否则几何判据空转）").toBe("unique");
+  expect(reading.quoteTop, "引文 Range 上缘读不到").not.toBeNull();
+  const top = reading.quoteTop ?? Number.NaN;
+  const bottom = reading.quoteBottom ?? Number.NaN;
+  const height = bottom - top;
+  if (height <= reading.clientHeight) {
+    expect(top, "引文上缘越出 transcript 可视带").toBeGreaterThanOrEqual(reading.transcriptTop - 0.5);
+    expect(bottom, "引文下缘越出 transcript 可视带").toBeLessThanOrEqual(reading.transcriptBottom + 0.5);
+  } else {
+    // 超高片段：起始行顶部对齐并留上下文；底缘允许在视口外。
+    expect(top, "超高引文的起始行没有落在可视带顶部附近").toBeGreaterThanOrEqual(reading.transcriptTop - 0.5);
+    expect(top, "超高引文的上下文留白过大").toBeLessThanOrEqual(reading.transcriptTop + 24 + 40);
+    expect(bottom, "超高引文的底缘没有超出可视带（本用例前提不成立）").toBeGreaterThan(reading.transcriptBottom);
+  }
+  expect(reading.flash, "整消息瞬态高亮必须在场").toBe(1);
+  expect(reading.htmlUnchanged, "跳回 MUST NOT 改写消息 DOM").toBe(true);
+  expect(reading.rootScrollTop, "跳回 MUST NOT 滚动文档根").toBe(0);
+  expect(reading.shellScrollTop, "跳回 MUST NOT 滚动祖先容器").toBe(0);
+  expect(reading.toast, "片段唯一命中时 MUST NOT 出现「未精确定位」提示").not.toContain(
+    "已定位到来源消息，但未能精确定位摘录片段",
+  );
 }
 
 /** 程序化选区（真 gesture 监听 document selectionchange）：选区落在 selector 命中的第 nth 个元素内。 */
@@ -360,4 +655,217 @@ test("钳制：选区贴 transcript 可视区底缘时，钮收进可视滚动�
   expect(r.buttonLeft, "钮左缘越出可视区").toBeGreaterThanOrEqual(-0.5);
   expect(r.buttonBottom, "钮下缘越出可视区底缘（4px 留白）").toBeLessThanOrEqual(r.clientHeight - 4 + 0.5);
   expect(r.buttonRight, "钮右缘越出可视区右缘（4px 留白）").toBeLessThanOrEqual(r.clientWidth - 4 + 0.5);
+});
+
+// ---------------------------------------------------------------------------
+// 片段级跳回（change fix-message-quote-fragment-dec02）
+//
+// 成功判据是**引文 Range 落在 transcript 可视带内**（不是「文本存在」或「消息高亮」）：
+// 测试侧独立实现一份渲染文本投影与 Range 定位，不复用产品模块，避免用被测实现给自己判分。
+// ---------------------------------------------------------------------------
+
+function longParagraphs(count: number): string[] {
+  return Array.from(
+    { length: count },
+    (_, index) => `第 ${index + 1} 段：合成长消息正文，用于验证片段跳回，不含真实 vault 内容。`,
+  );
+}
+
+/** 从当前选区建卡（selectRangeBetween 之后调用），返回新卡下标。 */
+async function quoteFromCurrentSelection(page: Page): Promise<number> {
+  const cards = page.locator(".lumir-hp-composer .lumir-hp-qcard.lumir-hp-msgquote");
+  const before = await cards.count();
+  const button = page.locator(".lumir-hp-transcript > .quote-gesture-btn");
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(cards).toHaveCount(before + 1);
+  return before;
+}
+
+/** 从 startText 的开头选到 endText 的结尾（超高片段用例）。 */
+async function selectRangeBetween(page: Page, messageIndex: number, startText: string, endText: string): Promise<void> {
+  await page.evaluate(
+    ({ messageIndex, startText, endText }) => {
+      const msg = document.querySelectorAll(".lumir-hp-msg")[messageIndex] as HTMLElement | undefined;
+      if (!msg) throw new Error(`no message ${messageIndex}`);
+      const bodies = Array.from(msg.querySelectorAll<HTMLElement>(".lumir-hp-body"));
+      const helper = (window as unknown as {
+        __quoteTest: { pick: (roots: Element[], quote: string) => Range | null };
+      }).__quoteTest;
+      const start = helper.pick(bodies, startText);
+      const end = helper.pick(bodies, endText);
+      if (start === null || end === null) throw new Error("range endpoints not found");
+      const range = document.createRange();
+      range.setStart(start.startContainer, start.startOffset);
+      range.setEnd(end.endContainer, end.endOffset);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const selection = window.getSelection();
+      if (selection === null) throw new Error("no selection");
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      const transcript = document.querySelector(".lumir-hp-transcript") as HTMLElement;
+      const tr = transcript.getBoundingClientRect();
+      const rect = range.getBoundingClientRect();
+      if (rect.top < tr.top + 24 || rect.bottom > tr.bottom - 24) {
+        transcript.scrollTop += rect.top - tr.top - 80;
+      }
+    },
+    { messageIndex, startText, endText },
+  );
+}
+
+test("片段跳回：长消息的首 / 中 / 尾片段都落在 transcript 可视带内", async ({ page }) => {
+  const paragraphs = longParagraphs(80);
+  paragraphs[0] = "首段目标：QUOTE-HEAD 是这段摘录。";
+  paragraphs[39] = "中段目标：QUOTE-MIDDLE 是这段摘录。";
+  paragraphs[79] = "尾段目标：QUOTE-TAIL 是这段摘录。";
+  const state = { ...STATE, messages: [{ role: "assistant", text: paragraphs.join("\n\n"), ts: TS_ASSISTANT }] };
+  await openPanel(page, state);
+
+  for (const token of ["QUOTE-HEAD", "QUOTE-MIDDLE", "QUOTE-TAIL"]) {
+    const card = await quoteFromMessage(page, 0, token);
+    const reading = await jumpAndMeasure(page, 0, card);
+    expectQuoteVisible(reading);
+  }
+});
+
+test("片段跳回：跨段落 / <br> / 行内拆分 / 列表 / 表格 / pre 的摘录都能精确到达", async ({ page }) => {
+  const markdown = [
+    "跨段 Alpha：第一段。",
+    "",
+    "跨段 Beta：第二段。",
+    "",
+    "行一  ",
+    "行二",
+    "",
+    "**粗体** 与 *斜体* 与 `行内代码` 混合。",
+    "",
+    "- 列表甲",
+    "- 列表乙",
+    "",
+    "| 表头A | 表头B |",
+    "| --- | --- |",
+    "| 单元A | 单元B |",
+    "",
+    "```",
+    "pre 第一行",
+    "pre 第二行",
+    "```",
+  ].join("\n");
+  const state = { ...STATE, messages: [{ role: "assistant", text: markdown, ts: TS_ASSISTANT }] };
+  await openPanel(page, state);
+
+  const quotes = [
+    "跨段 Alpha：第一段。\n\n跨段 Beta：第二段。",
+    "行一\n行二",
+    "粗体 与 斜体 与 行内代码 混合。",
+    "列表甲\n列表乙",
+    "表头A\t表头B",
+    "pre 第一行\npre 第二行",
+  ];
+  for (const quote of quotes) {
+    const card = await quoteFromMessage(page, 0, quote);
+    const reading = await jumpAndMeasure(page, 0, card);
+    expectQuoteVisible(reading);
+  }
+});
+
+test("片段跳回：同一片段出现两处 → 滚到消息并提示未精确定位，不猜第一处、不改写 DOM", async ({ page }) => {
+  const markdown = [
+    "重复段落：DUPLICATE-TARGET 出现在这里。",
+    "",
+    "中间隔一段。",
+    "",
+    "重复段落：DUPLICATE-TARGET 出现在这里。",
+  ].join("\n");
+  const state = { ...STATE, messages: [{ role: "assistant", text: markdown, ts: TS_ASSISTANT }] };
+  await openPanel(page, state);
+
+  const card = await quoteFromMessage(page, 0, "DUPLICATE-TARGET", 0);
+  const reading = await jumpAndMeasure(page, 0, card);
+
+  expect(reading.kind, "测试侧投影必须判歧义（否则本用例空转）").toBe("ambiguous");
+  expect(reading.toast).toContain("已定位到来源消息，但未能精确定位摘录片段");
+  expect(reading.flash, "消息级降级仍保留整消息瞬态高亮").toBe(1);
+  expect(reading.htmlUnchanged, "跳回 MUST NOT 改写消息 DOM").toBe(true);
+  expect(reading.messageTop, "来源消息应在 transcript 可视带内").toBeGreaterThanOrEqual(reading.transcriptTop - 0.5);
+  expect(reading.messageTop).toBeLessThanOrEqual(reading.transcriptBottom);
+});
+
+test("片段跳回：at 为 null → 只提示不支持，不滚动、不高亮、不退回全文搜索", async ({ page }) => {
+  const state = {
+    ...STATE,
+    messages: [
+      { role: "assistant", text: longParagraphs(60).join("\n\n"), ts: TS_ASSISTANT },
+      { role: "assistant", text: "旧消息：NO-TS-TARGET 内容。", reasoning: undefined },
+    ],
+  };
+  await openPanel(page, state);
+
+  const card = await quoteFromMessage(page, 1, "NO-TS-TARGET");
+  // 先把 transcript 滚回顶部：来源消息（长会话末尾）不在视口里。若 lost 路径错误地滚动，
+  // 它会把消息带进视口——这比「scrollTop 数值不变」更有区分度（toast 布局可能引起几像素锚定）。
+  const reading = await jumpAndMeasure(page, 1, card, 0);
+
+  expect(reading.toast).toContain("这条摘录来自没有时间戳的旧消息，暂不支持跳回来源消息");
+  expect(reading.scrollTop, "at null 的 lost 路径 MUST NOT 把来源消息滚进视口").toBeLessThan(100);
+  expect(reading.messageTop, "at null 时来源消息应仍在视口外").toBeGreaterThan(reading.transcriptBottom);
+  expect(reading.flash, "lost 路径 MUST NOT 高亮").toBe(0);
+});
+
+test("片段跳回：同 role 同秒双消息（消息歧义）→ 失锚提示，不滚动、不高亮", async ({ page }) => {
+  const state = {
+    ...STATE,
+    messages: [
+      { role: "assistant", text: longParagraphs(40).join("\n\n"), ts: TS_ASSISTANT },
+      { role: "assistant", text: "第二消息：AMBIG-TWO 内容。", ts: TS_ASSISTANT },
+    ],
+  };
+  await openPanel(page, state);
+
+  const card = await quoteFromMessage(page, 1, "AMBIG-TWO");
+  const reading = await jumpAndMeasure(page, 1, card, 0);
+
+  expect(reading.toast).toContain("该摘录已失锚：原文已不在对话中");
+  expect(reading.scrollTop, "消息歧义 MUST NOT 把候选消息滚进视口").toBeLessThan(100);
+  expect(reading.messageTop, "消息歧义时来源消息应仍在视口外").toBeGreaterThan(reading.transcriptBottom);
+  expect(reading.flash, "消息歧义 MUST NOT 高亮").toBe(0);
+});
+
+test("片段跳回：流式多 body 消息的第二段片段也能定位（不只读第一个 body）", async ({ page }) => {
+  const state = {
+    ...STATE,
+    messages: [{ role: "assistant", text: "第一段正文。", ts: TS_ASSISTANT }],
+  };
+  await openPanel(page, state);
+  await page.evaluate(() => {
+    const msg = document.querySelector(".lumir-hp-msg-assistant") as HTMLElement;
+    const body = document.createElement("div");
+    body.className = "lumir-hp-body";
+    const p = document.createElement("p");
+    p.textContent = "第二段正文：MULTI-BODY-TARGET 只在这里。";
+    body.append(p);
+    msg.append(body);
+  });
+  await expect(page.locator(".lumir-hp-msg-assistant .lumir-hp-body")).toHaveCount(2);
+
+  const card = await quoteFromMessage(page, 0, "MULTI-BODY-TARGET");
+  const reading = await jumpAndMeasure(page, 0, card);
+  expectQuoteVisible(reading);
+});
+
+test("片段跳回：超高片段起始行顶部对齐并留上下文，底缘允许在视口外", async ({ page }) => {
+  const paragraphs = longParagraphs(90);
+  const state = { ...STATE, messages: [{ role: "assistant", text: paragraphs.join("\n\n"), ts: TS_ASSISTANT }] };
+  await openPanel(page, state);
+
+  await selectRangeBetween(page, 0, "第 10 段：", "第 70 段：");
+  const card = await quoteFromCurrentSelection(page);
+  const reading = await jumpAndMeasure(page, 0, card);
+
+  const height = (reading.quoteBottom ?? 0) - (reading.quoteTop ?? 0);
+  expect(height, "本用例前提是引文高于 transcript 可视带（否则走居中分支）").toBeGreaterThan(reading.clientHeight);
+  expectQuoteVisible(reading);
+  expect(reading.scrollTop).toBeGreaterThan(0);
 });

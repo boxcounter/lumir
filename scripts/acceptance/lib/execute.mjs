@@ -60,6 +60,7 @@ import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.m
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
 import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
+import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
 import { IME_CASES, IME_CASE_NAMES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
@@ -173,6 +174,9 @@ export const ACTIONS = new Set([
   // 只读编辑器几何探针（change fix-logical-line-selection-nov30）：读当次 WKWebView 的屏行
   // 序列，证明「这一行真的软折行」；报告写隔离 env，由场景用 file.jsonl 断言。
   "layoutProbe",
+  // 消息摘录片段跳回的真实 WKWebView Range 几何（change fix-message-quote-fragment-dec02）：
+  // 只读卡片摘录对应的 Range 与 transcript 客户盒的相对几何；报告写隔离 env。
+  "quoteProbe",
   // 首启验收的首个 vault 打开（change add-first-run-onboarding-nov25）：只在验收实例的
   // Vite 注入桥里跑，内部走 switchToVault 完整链路；不重启、不 reload。
   "vaultOpenPath",
@@ -759,6 +763,29 @@ export function checkScenario(scenario) {
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
         if (spec.minRows !== undefined && (!Number.isInteger(spec.minRows) || spec.minRows < 1)) {
           push(`${at} do=layoutProbe 的 layout.minRows 需要正整数`);
+        }
+      }
+    }
+    if (step.do === "quoteProbe") {
+      const spec = step.quote;
+      if (spec !== undefined) {
+        if (!isPlainTable(spec)) {
+          push(`${at} do=quoteProbe 的 quote 需要对象 { cardIndex?, kind?, fullyVisible? }`);
+        } else {
+          for (const key of Object.keys(spec)) {
+            if (!["cardIndex", "kind", "fullyVisible"].includes(key)) {
+              push(`${at} do=quoteProbe 的 quote.${key} 未知键（拼错即静默不生效，允许：cardIndex / kind / fullyVisible）`);
+            }
+          }
+          if (spec.cardIndex !== undefined && (!Number.isInteger(spec.cardIndex) || spec.cardIndex < 0)) {
+            push(`${at} do=quoteProbe 的 quote.cardIndex 需要非负整数`);
+          }
+          if (spec.kind !== undefined && !["unique", "ambiguous", "missing"].includes(spec.kind)) {
+            push(`${at} do=quoteProbe 的 quote.kind 只能是 unique / ambiguous / missing`);
+          }
+          if (spec.fullyVisible !== undefined && typeof spec.fullyVisible !== "boolean") {
+            push(`${at} do=quoteProbe 的 quote.fullyVisible 需要布尔`);
+          }
         }
       }
     }
@@ -4632,6 +4659,47 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           `layoutProbe 前提失败：第 ${spec.line} 行在当次窗口里只有 ${report.row_count} 屏（要求 ≥ ${minRows}；` +
             `行高 ${report.line_height}，行元素高 ${report.line_element_height}，文本 ${report.text_len} 字符）。` +
             "这是场景排版前提不成立（宽度 / 字体 / 缩放变了），不是产品缺陷。",
+        );
+      }
+      return;
+    }
+    // 消息摘录片段跳回的真实 WKWebView Range 几何（change fix-message-quote-fragment-dec02）：
+    // 只读卡片摘录对应的 Range 与 transcript 客户盒的相对几何。真机不暴露 scrollTop，AX 也不给
+    // 静态文本 bbox；报告落隔离 env，动作内按场景期望判 kind / fullyVisible。
+    case "quoteProbe": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=quoteProbe 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const spec = step.quote ?? {};
+      await waitQuoteReady(10_000);
+      const tag = vars.$runTag ?? runTag();
+      const id = `${tag}-quote-${Date.now().toString(36)}`;
+      await sendQuoteCommand({ id, cardIndex: spec.cardIndex ?? -1 });
+      const report = await waitQuoteReport(id, 20_000);
+      if (report.fatal) {
+        throw new InfraError(`quoteProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
+      }
+      const file = await writeQuoteReport(id, report);
+      evidence.record({
+        kind: "note",
+        text:
+          `quoteProbe 卡片 #${report.card_index}/${report.card_count}：${report.kind}，` +
+          `引文 ${report.quote_top}..${report.quote_bottom}（transcript 高 ${report.transcript_height}，` +
+          `scrollTop ${report.scroll_top}，整段可见 ${report.quote_fully_visible}），报告 ${path.relative(ctx.repoRoot, file)}`,
+      });
+      if (spec.kind !== undefined && report.kind !== spec.kind) {
+        throw new StepError(
+          `quoteProbe 期望 ${spec.kind}，实际 ${report.kind}（候选 ${report.candidate_count}，` +
+            `引文 ${report.quote_top}..${report.quote_bottom}，transcript 高 ${report.transcript_height}）。`,
+        );
+      }
+      if (spec.fullyVisible !== undefined && report.quote_fully_visible !== spec.fullyVisible) {
+        throw new StepError(
+          `quoteProbe 期望整段可见=${spec.fullyVisible}，实际 ${report.quote_fully_visible}` +
+            `（引文 ${report.quote_top}..${report.quote_bottom}，transcript 高 ${report.transcript_height}）。`,
         );
       }
       return;

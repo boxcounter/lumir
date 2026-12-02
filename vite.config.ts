@@ -48,6 +48,10 @@ const acceptanceLayout = acceptanceRun && process.env.LUMIR_ACCEPTANCE_LAYOUT ==
 // 与上面的 layout 探针互不遮蔽：两者是独立插件、独立端点（/__lumir-acceptance-layout 与
 // /__lumir-scroll-probe），各自只受自己的环境变量控制。
 const acceptanceScrollProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE === "1";
+// 消息摘录片段跳回的只读几何探针（change fix-message-quote-fragment-dec02）：只有含
+// `quoteProbe` 动作的场景由 run.mjs 设 `LUMIR_ACCEPTANCE_QUOTE_PROBE=1` 时才装。生产构建不跑
+// `configureServer`，普通 1420 dev 不带该变量，端点与驱动都不存在。
+const acceptanceQuoteProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE === "1";
 
 function acceptanceImeDriver() {
   let driverReady = false;
@@ -242,6 +246,109 @@ function acceptanceVaultOpenDriver() {
   };
 }
 
+/**
+ * 仅验收实例：把「消息摘录卡片的摘录对应的 Range 相对 transcript 的几何」只读地报给 runner
+ * （change fix-message-quote-fragment-dec02）。真机 WKWebView 不暴露 transcript scrollTop，
+ * AX 也不给静态文本 bbox；驱动在页面里独立投影、建 Range、读矩形，不改 DOM / 选区 / 滚动。
+ * 端点只在 `LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_QUOTE_PROBE=1` 时存在。
+ */
+function acceptanceQuoteProbeDriver() {
+  let driverReady = false;
+  let command: unknown = null;
+  let report: { id?: string } | null = null;
+  const json = (res: import("node:http").ServerResponse, status = 200, payload: unknown = undefined) => {
+    res.statusCode = status;
+    res.setHeader("content-type", "application/json; charset=utf-8");
+    res.setHeader("cache-control", "no-store");
+    res.end(payload === undefined ? "" : JSON.stringify(payload));
+  };
+  const readJson = (req: import("node:http").IncomingMessage) =>
+    new Promise<unknown>((resolve, reject) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 1_000_000) reject(new Error("请求体过大"));
+      });
+      req.on("end", () => {
+        try {
+          resolve(body ? JSON.parse(body) : null);
+        } catch (error) {
+          reject(error);
+        }
+      });
+      req.on("error", reject);
+    });
+
+  return {
+    name: "lumir-acceptance-quote",
+    apply: "serve" as const,
+    transformIndexHtml() {
+      return [
+        {
+          tag: "script",
+          attrs: { type: "module", src: "/scripts/acceptance/driver/quote-probe-driver.mjs" },
+          injectTo: "body" as const,
+        },
+      ];
+    },
+    configureServer(server: { middlewares: { use: (path: string, handler: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void) => void } }) {
+      server.middlewares.use("/__lumir-acceptance-quote", (req, res) => {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        const pathname = url.pathname;
+        if (req.method === "GET" && pathname === "/ready") return json(res, 200, { ready: driverReady });
+        if (req.method === "POST" && pathname === "/ready") {
+          driverReady = true;
+          return json(res, 204);
+        }
+        if (req.method === "GET" && pathname === "/command") {
+          if (command === null) {
+            res.statusCode = 204;
+            res.end();
+            return;
+          }
+          return json(res, 200, command);
+        }
+        if (req.method === "POST" && pathname === "/command") {
+          void readJson(req).then(
+            (payload) => {
+              const body = payload as { id?: unknown; cardIndex?: unknown } | null;
+              if (!body || typeof body.id !== "string") return json(res, 400, { error: "命令需要 id" });
+              const cardIndex = body.cardIndex ?? -1;
+              if (!Number.isInteger(cardIndex) || (cardIndex as number) < -1) {
+                return json(res, 400, { error: "cardIndex 需要 ≥ -1 的整数" });
+              }
+              command = { id: body.id, cardIndex };
+              return json(res, 202, { accepted: true });
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        if (req.method === "POST" && pathname === "/report") {
+          void readJson(req).then(
+            (payload) => {
+              const body = payload as { id?: unknown } | null;
+              if (!body || typeof body.id !== "string") return json(res, 400, { error: "报告需要 id" });
+              report = body as { id?: string };
+              return json(res, 204);
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        if (req.method === "GET" && pathname === "/report") {
+          const id = url.searchParams.get("id");
+          if (report && report.id === id) return json(res, 200, report);
+          return json(res, 404, { error: "report not found" });
+        }
+        return json(res, 404, { error: "not found" });
+      });
+      console.log("[vite] 验收消息摘录几何探针已装入（/__lumir-acceptance-quote）");
+    },
+  };
+}
+
 /** 仅验收实例：把编辑器当前排版下的逻辑行 → 屏行几何只读地报给 runner。
  *
  *  为什么需要：真机场景要证明「这一行在**当次 WKWebView** 里确实软折行」——源文件里的长文本
@@ -385,6 +492,7 @@ export default defineConfig({
     ...(acceptanceVaultOpen ? [acceptanceVaultOpenDriver()] : []),
     ...(acceptanceLayout ? [acceptanceLayoutProbe()] : []),
     ...(acceptanceScrollProbe ? [acceptanceScrollProbeDriver()] : []),
+    ...(acceptanceQuoteProbe ? [acceptanceQuoteProbeDriver()] : []),
   ],
   server: {
     port: 1420,
