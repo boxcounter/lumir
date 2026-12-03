@@ -82,7 +82,7 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | `4e6beda6866ebe898f6c14e8e04c85692157b518`（首版）+ `88c41f33c253309908f1b0c4b5603e86389492dc`（K3 返修）+ `6e360637a`（注释口径修正） |
+| implemented | 是 | 合并 `284933da1df57427ca438d89e73e8f1b334dd449`；最终评审 tip `dcc499883e0e8b1204e297ec80249ce5b20cbd0e` |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是（quick / 完整视觉；all 有已裁例外） | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；完整 all 中 quick、视觉与其余构建 / 测量均通过，最终 `GATE RESULT: 21/22 PASS（SKIP 0）`，唯一红项 resident-memory max=270.31MB >250MB；master 同端点 266.91MB 也超阈，CI macos-15 最近 master 同项 219.39MB PASS。证据 `.local/missions/list-indent-renumber-dec03/gate-all-final.log`、`ci-perf-master-46998058560.log`；例外裁决见下 |
 | native PASS | 是 | 场景 43 PASS（57.9s，exit 0），`.local/acceptance/2026-12-03-list-renumber-green/43-list-tab-indent/status.txt`；恢复前反向红态 8 条编号断言 FAIL，`.local/acceptance/2026-12-03-list-renumber-reverse-red-r2/43-list-tab-indent/status.txt` |
@@ -92,6 +92,11 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
 恢复前红态是反向断言的预期 FAIL。反向必红读数见
 `.local/probes/list-indent-renumber-dec03/reverse-red-{a,b,c,visual}.log`、`reverse-red-p1-{1,2,3}.log`
 与 `acceptance-43-reverse-red-r2.log`。
+
+归档前放行：机器 + 独立评审放行（五要件）。K3 clean/merge 绑 `dcc499883e0e8b1204e297ec80249ce5b20cbd0e`，
+P1/P2/P3=0（`.local/reviews/list-indent-renumber-dec03/k3-final.md`）；tasks 全勾；最终 tip quick
+`GATE RESULT: 13/13 PASS（SKIP 0）`、exit 0（`.local/missions/list-indent-renumber-dec03/gate-quick-final-tip.log`）；
+`openspec-archive-check` 门禁模式 PASS、`validate --all --strict` 40/40、归档队列唯一（均由该次 quick 覆盖）。
 
 本地 all 例外：Alex 2026-12-03 采纳「以 quick、完整视觉、真机证据和合并后的远端 CI 为准，明确记录本地
 all 内存红项，不伪装成全绿」。性能规格 `docs/specs/perf-measurement.md` 明确非 macos-15 的本地绝对值不可直接
