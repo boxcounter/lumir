@@ -3,7 +3,8 @@
 - Change ID: `refine-list-hanging-indent-dec02`
 - 日期: 2026-12-02
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 前序：CommonMark 显示编号已落地（`73439b20`，change `change-commonmark-ordered-list-display-dec02`）
+- 前序：CommonMark 显示编号已落地并归档（实现 `73439b20`，合并 `45c01501`，归档提交 `d6c3f75c`；
+  change `change-commonmark-ordered-list-display-dec02`）
 - 节点 1：Alex 2026-12-02 已同意——另立视觉 change，将列表每层额外缩进 +2 降为 +1；
   不新增配置，不改源码缩进；节点 1 通过。
 - 视觉候选裁决：Alex 2026-12-03 对三主题（light / dark / eink）的 before / after / diff 候选
@@ -66,9 +67,9 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
   列表视觉场景（`lists`、`render-quote-list`、`markdown-editing-stability`）的断言口径不变，
   只需实跑确认仍绿。
 - 关联约束：ADR 0003 §3（不改写源文件铁律）；
-  [rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)
+  [rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md)
   （先写可证伪的不变量 + 属性测试）；
-  [tests/visual/README.md](../../../tests/visual/README.md) 的基线更新纪律。
+  [tests/visual/README.md](../../../../tests/visual/README.md) 的基线更新纪律。
 
 ## 节点 2：归档记录（实现完成后填写）
 
@@ -77,13 +78,13 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `859772c4`（`src/preview/lists.ts` 的 `groupContext` 一处 + 测试 + 规格）；本记录提交紧随其后 |
-| released | 否 | 本批不打包 |
-| machine PASS | 是 | `openspec validate --all --strict`：`Totals: 42 passed, 0 failed (42 items)`；`pnpm test`：`tests 2255 / pass 2255 / fail 0`；`pnpm exec tsc --noEmit` 退出码 0；`scripts/docs-check.sh` PASS；目标视觉 `scenes/lists-hanging-indent.spec.ts` 3 passed（light/dark/eink），相关列表视觉 27 passed。读数在 `.local/probes/list-hanging-indent-dec02/` |
-| native PASS | 不适用 | 本 change 只改 chromium 可判的渲染几何；既有验收场景的判据是源码字节 / 字符列（AX 为源码口径），没有内容列 / 悬挂缩进断言；理由与核对范围见 tasks 4.6 |
-| archived | 否 | 待归档（Alex 2026-12-03 已批准 +1 实际效果；视觉基线未更新，全量视觉与基线更新归主会话） |
+| implemented | 是 | 实现提交 `859772c4`（`src/preview/lists.ts` 的 `groupContext` 一处 + 测试 + 规格）；合并提交 `75c13016de1c5b102e32b46b384ce667428468c1`（K3 绑定 tip `d6a9e891925e36ab6453a36bfeba5212a3586e68`） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | mission 读数：`validate --all --strict` 42/42、`pnpm test` 2255/2255、`tsc --noEmit` 退出 0、`docs-check` PASS、目标视觉 `scenes/lists-hanging-indent.spec.ts` 3 passed（light/dark/eink）+ 相关列表视觉 27 passed（`.local/probes/list-hanging-indent-dec02/`）；两 change 合并后集成档 `GATE RESULT: 14/15 PASS（SKIP 0）`——唯一 FAIL `cargo-test` 为 withdraw 回滚测试偶发（1307 passed / 1 failed），`visual-regression` PASS（1516s）（`.local/missions/list-hanging-indent-dec02/gate-visual-integrated-r2.log`），lib 全量复跑 `1308 passed / 0 failed`（同目录 `cargo-test-lib-retry.log`）；master push `31425acf` 的 docs-check / visual / perf CI 均 success（runs `46998058686` / `46998058568` / `46998058560`） |
+| native PASS | 不适用 | AX 为源码口径，不提供内容列 / 悬挂缩进几何；几何 oracle 在 chromium DOM / Playwright，既有验收场景无该断言（tasks 4.6） |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后追加 |
 
-**归档前五要件事实（本 mission 结束时）**：
+**归档前五要件事实（2026-12-03 归档期核对）**：
 
 1. 方案已批准：Alex 2026-12-02 同意另立视觉 change、+2 → +1、不新增配置、不改源码缩进，
    节点 1 通过；实现期无 scope 扩张（只改 `groupContext`）。视觉候选另经 Alex 2026-12-03
@@ -91,10 +92,14 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
 2. 独立 reviewer 结论：K3 复核 clean / merge（bound `d6a9e891`，P1=0 / P2=0 / P3=0，
    `k3-verdict.md` 同目录）；本记录提交只做裁决归档、不改代码 / 测试 / spec delta，归档批次
    按当时 tip 复核绑定。
-3. tasks：除 4.7（视觉基线更新，人肉裁决点）外全部勾选，4.7 已就地写明放弃原因。
-4. 门禁与证据：见上表 machine PASS；全量 `scripts/gate.sh visual` 归主会话，本 mission
-   不宣称全量视觉绿；无真机项（native 不适用，理由见 tasks 4.6）。
-5. 规格对账：delta 全部为 `## ADDED Requirements`（无 MODIFIED 整块替换风险）；
-   `validate --all --strict` 42/42；`docs-check.sh` PASS；本 change 因 4.7 未勾而不属于
-   「tasks 全勾」的完成态，归档跟踪队列条目留到归档批次登记。
+3. tasks：全部勾选；4.7 的候选图已落主仓且既有基线保持不动（2026-12-03 Alex 批准，范围仅限
+   候选图展示的 +1 效果），4.10 记录视觉裁决；无放弃项。
+4. 门禁与证据：见上表 machine PASS——mission 读数与两 change 合并后的集成档都在；集成档
+   `cargo-test` 的 withdraw 偶发红由 lib 全量复跑 `1308 passed / 0 failed` 收口，
+   `visual-regression` PASS；无真机项（native 不适用，理由见 tasks 4.6）。
+5. 规格对账（归档前读数）：delta 全部为 `## ADDED Requirements`（无 MODIFIED 整块替换风险）；
+   `openspec-archive-check.mjs` 门禁模式 PASS（扫过 10 份 delta，7 条 MODIFIED，对比 109 段，
+   无静默丢段；已完成 change 均有唯一条目）；`validate --all --strict` 40 passed / 0 failed
+   （CommonMark change 归档后的读数）；`docs-check.sh` PASS；`docs/backlog.md` 有且仅有一条本
+   change 条目。
 

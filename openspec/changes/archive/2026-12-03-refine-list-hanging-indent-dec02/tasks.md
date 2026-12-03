@@ -52,14 +52,17 @@
       43 / 888 TAB、269 等）——判据是源码字节与字符列，AX 是源码口径，没有内容列 / 悬挂缩进
       断言；渲染几何的 oracle 在 chromium DOM，本 change 不新增真机场景。本 worktree 无
       `src-tauri/target`，未做全量 cargo 构建
-- [ ] 4.7 候选 before / after / diff 图落主仓 `.local/reviews/list-hanging-indent-dec02/`
-      （git 外），覆盖 1–4 层与 `100.` 长 marker、三主题；**视觉基线文件保持不动**
-      （`--update` 归 Alex 人肉裁决点，本 mission 不执行）
-      —— **放弃原因**：基线更新须 Alex 过目候选图后由主会话 / 后续 mission 执行，本 mission
-      只产出裁决材料。**后续记录（2026-12-03）**：Alex 已批准三主题候选（范围仅限候选图
-      展示的 +1 效果）；基线仍未更新，全量视觉与基线更新归主会话。
-- [x] 4.8 边界声明：全量 `scripts/gate.sh visual` 归主会话；候选已于 2026-12-03 获 Alex 批准，
-      但本 mission 仍不宣称全量视觉绿（全量视觉由主会话统一跑）
+- [x] 4.7 候选 before / after / diff 图落主仓 `.local/reviews/list-hanging-indent-dec02/`
+      （git 外；已 `ls`：三主题 before/after/diff 共 9 张 + `README.md`），覆盖 1–4 层与
+      `100.` 长 marker、三主题；**视觉基线文件保持不动**（`--update` 归 Alex 人肉裁决点）。
+      2026-12-03 Alex 批准三主题候选（范围仅限候选图展示的 +1 效果），既有像素基线未改；
+      K3 确认目标 diff 不涉及既有 baselines（`k3-verdict.md`，bound `d6a9e891`）
+- [x] 4.8 边界声明与集成读数（归档期回填）：全量 `scripts/gate.sh` 由主会话在两 change 合并后
+      执行——集成档 `GATE RESULT: 14/15 PASS（SKIP 0）`，唯一 FAIL `cargo-test` 为
+      `harness::withdraw_tests::withdraw_reports_incomplete_rollback_when_cleanup_also_fails`
+      偶发（1307 passed / 1 failed），`visual-regression` PASS（1516s）；随后 lib 全量复跑
+      `1308 passed / 0 failed`（`.local/missions/list-hanging-indent-dec02/gate-visual-integrated-r2.log`、
+      同目录 `cargo-test-lib-retry.log`）。本 change 不新增像素基线变化，未执行 `--update`
 - [x] 4.9 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）
 - [x] 4.10 视觉裁决归档（2026-12-03）：Alex 对三主题 before / after / diff 候选
