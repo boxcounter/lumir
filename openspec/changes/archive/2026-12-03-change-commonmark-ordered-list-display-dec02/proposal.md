@@ -79,7 +79,7 @@ Alex 2026-12-02 明确选择**路线 A**：Lumir 的显示遵循 CommonMark，�
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 完整档 `GATE RESULT: 14/15 PASS（SKIP 0）`，唯一 FAIL 为 `unit-tests` 的 link-suggest 本地计时（2246/2247，万文件过滤 37.92ms > 25ms），`visual-regression` PASS（1465s）（`.local/missions/commonmark-list-display-dec02/gate-visual.log`）；quick 复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`（同目录 `gate-quick-retry.log`）；merge 后 docs-check PASS（同目录 `docs-check-merge.log`）；`validate --all --strict` 41 passed / 0 failed；`pnpm test` 2247 pass / 0 fail；`tsc --noEmit` 退出码 0；目标视觉 `scenes/lists.spec.ts` 22 passed、`scenes/markdown-editing-stability.spec.ts` + `scenes/render-quote-list.spec.ts` 145 passed（chromium + webkit-realua）；master push `31425acf` 的 docs-check / visual / perf CI 均 success（runs `46998058686` / `46998058568` / `46998058560`） |
 | native PASS | 不适用 | AX 只暴露源码文本（`AXTextArea.value`），读不到显示编号；既有验收场景无显示编号断言，oracle 在 chromium DOM（tasks 4.8） |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后追加 |
+| archived | 是 | 归档提交 `d6c3f75c`；`--archived` PASS（4 条 MODIFIED / 97 段 / 人工恢复 0 / 声明认领 0） |
 
 **视觉基线裁决（2026-12-03）**：Alex 核过候选审批图（`before.png` / `after.png` / `diff.png`，
 主仓 `.local/reviews/commonmark-list-display-dec02/`）后明确「没有异议，这个审批图通过」，批准
@@ -106,4 +106,9 @@ Alex 2026-12-02 明确选择**路线 A**：Lumir 的显示遵循 CommonMark，�
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
-**归档后记录**：待归档提交后追加（归档提交 hash、包装器输出、修链读数、`--archived` PASS 读数）。
+**归档后记录（2026-12-03 09:35 CST）**：
+
+- **归档提交**：`d6c3f75c`。
+- **包装器输出**：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added` / `~ 3 modified`）；`keymap-commands: update`（`~ 1 modified`）；`Totals: + 1, ~ 4, - 0, → 0`；归档为 `2026-12-03-change-commonmark-ordered-list-display-dec02`。
+- **修链**：`归档后修链 2 处（扫过 5 篇 Markdown / 2 条相对链接）`——proposal.md:67 `../../../docs/process/rendering-defect-contract-first.md → ../../../../docs/process/rendering-defect-contract-first.md`；:68 `../../../tests/visual/README.md → ../../../../tests/visual/README.md`。`openspec-links: PASS（校验 728 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-03-change-commonmark-ordered-list-display-dec02：4 条 MODIFIED，对比 97 段；人工恢复 0 段，声明认领 0 段）`。
