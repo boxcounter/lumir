@@ -284,3 +284,144 @@ test("输入落点：⌃B 后键入字符落在卡片下方", async ({ page }) =
   ));
   expect(order).toEqual([["text", "AA"], ["card"], ["text", "XBB"]]);
 });
+
+// ── fix-composer-caret-boundaries-dec03 ───────────────────────────────────
+// 两条判据：
+// ① composer 行首标点不得悬挂：首个字形（直引号）左缘 = 内容盒左缘，⌃A 的原生 caret 与逻辑
+//    行首一致。Chromium 不支持 `hanging-punctuation`，这条几何断言在 chromium 修前修后都绿——
+//    判别力只在 webkit-realua；chromium 保留作模型 / DOM offset 对照。
+// ② 行尾卡片锚点与行中同属 HC7：⌃E / ⇧⌃E 的折叠落点归一到 assoc=-1，原生 caret 在卡片下方
+//    行首，而不是卡片上方行尾。两引擎都复现，两个 project 都判。
+
+interface ComposerGeometry {
+  contentLeft: number;
+  firstCharText: string | null;
+  firstCharLeft: number | null;
+}
+
+async function composerFirstCharGeometry(page: Page): Promise<ComposerGeometry> {
+  return page.evaluate(() => {
+    const content = document.querySelector<HTMLElement>(".lumir-hp-composer .cm-content");
+    if (content === null) return { contentLeft: 0, firstCharText: null, firstCharLeft: null };
+    const style = getComputedStyle(content);
+    const contentLeft = content.getBoundingClientRect().left + (Number.parseFloat(style.paddingLeft) || 0);
+    const line = content.querySelector<HTMLElement>(".cm-line");
+    let firstCharText: string | null = null;
+    let firstCharLeft: number | null = null;
+    if (line !== null) {
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      const textNode = walker.nextNode() as Text | null;
+      if (textNode !== null && textNode.nodeValue !== null && textNode.nodeValue.length > 0) {
+        const range = document.createRange();
+        range.setStart(textNode, 0);
+        range.setEnd(textNode, 1);
+        firstCharText = textNode.nodeValue.slice(0, 1);
+        firstCharLeft = range.getBoundingClientRect().left;
+      }
+    }
+    return { contentLeft, firstCharText, firstCharLeft };
+  });
+}
+
+async function widgetBounds(page: Page): Promise<Array<{ top: number; bottom: number }>> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".lumir-hp-composer .lumir-hp-cwidget")]
+    .map((widget) => {
+      const rect = widget.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom };
+    }));
+}
+
+/** 折叠 caret 在卡片下方行首：焦点节点属于卡片之后的第一条 .cm-line（空行），offset 0。 */
+async function expectCaretBelowCard(page: Page, lineIndex: number): Promise<NativeSelectionReading> {
+  const reading = await nativeSelection(page);
+  expect(reading).not.toBeNull();
+  const sel = reading as NativeSelectionReading;
+  expect.soft(sel.collapsed).toBe(true);
+  expect.soft(sel.focus).not.toBeNull();
+  expect.soft(sel.focus?.lineIndex).toBe(lineIndex);
+  expect.soft(sel.focus?.offset).toBe(0);
+  expect.soft(sel.focus?.lineText).toBe("");
+  const widgets = await widgetBounds(page);
+  expect.soft(widgets).toHaveLength(1);
+  expect.soft(sel.lines[lineIndex]?.top).toBeGreaterThanOrEqual((widgets[0]?.bottom ?? 0) - 1);
+  return sel;
+}
+
+test("行首直引号不悬挂：⌃A 后首字符与内容盒左缘对齐，原生 caret 在逻辑行首", async ({ page }) => {
+  await openComposerDraft(page, { text: '"AB"', caret: 3, cards: [] });
+  await page.keyboard.press("Control+a");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ doc: '"AB"', head: 0, anchor: 0 });
+  const selection = await nativeSelection(page);
+  expect(selection).not.toBeNull();
+  const sel = selection as NativeSelectionReading;
+  expect(sel.collapsed).toBe(true);
+  expect(sel.focus?.lineText).toBe('"AB"');
+  expect(sel.focus?.offset).toBe(0);
+  const geometry = await composerFirstCharGeometry(page);
+  expect(geometry.firstCharText).toBe('"');
+  expect(geometry.firstCharLeft).not.toBeNull();
+  expect(Math.abs((geometry.firstCharLeft as number) - geometry.contentLeft)).toBeLessThanOrEqual(1);
+});
+
+test("行尾卡片锚点：⌃E 后模型 assoc=-1，原生 caret 在卡片下方行首（文末）", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
+  await page.keyboard.press("Control+e");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: -1 });
+  await expectCaretBelowCard(page, 1);
+});
+
+test("行尾卡片锚点：⌃E 后原生 caret 在卡片下方行首（后接文本行）", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB\nCC", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
+  await page.keyboard.press("Control+e");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB\nCC", head: 4, anchor: 4, assoc: -1 });
+  await expectCaretBelowCard(page, 1);
+});
+
+test("行尾卡片锚点：⇧⌃E 扩选后焦点在卡片下方行首，anchor 不动", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
+  await page.keyboard.press("Shift+Control+e");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 1, assoc: -1 });
+  const reading = await nativeSelection(page);
+  expect(reading).not.toBeNull();
+  const sel = reading as NativeSelectionReading;
+  expect(sel.collapsed).toBe(false);
+  expect(sel.anchor?.lineText).toBe("AABB");
+  expect(sel.anchor?.offset).toBe(1);
+  expect(sel.focus?.lineIndex).toBe(1);
+  expect(sel.focus?.offset).toBe(0);
+  expect(sel.focus?.lineText).toBe("");
+});
+
+test("行尾卡片锚点：⌃E 后键入落在卡片下方", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
+  await page.keyboard.press("Control+e");
+  await settle(page);
+  await typeProbe(page, "X");
+  expect(await composerState(page)).toMatchObject({ doc: "AABBX" });
+  const order = await page.locator(".lumir-hp-composer .cm-content").evaluate((el) => (
+    [...el.children].flatMap((child) => {
+      if (child.classList.contains("lumir-hp-cwidget")) return [["card"]];
+      if (child.classList.contains("cm-line")) return [["text", child.textContent]];
+      return [];
+    })
+  ));
+  expect(order).toEqual([["text", "AABB"], ["card"], ["text", "X"]]);
+});
+
+test("行首锚点 / 无卡文本不被行尾归一：⌃A 与 ⌃E 行为不变", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 3, cards: [{ card: QUOTE, at: 0 }] });
+  await page.keyboard.press("Control+a");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 0, anchor: 0 });
+  await expectCaretOnLine(page, "AABB", 0);
+
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [] });
+  await page.keyboard.press("Control+e");
+  await settle(page);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: 1 });
+  await expectCaretOnLine(page, "AABB", 4);
+});

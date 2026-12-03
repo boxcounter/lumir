@@ -95,9 +95,10 @@ function viewWith(text: string, caret: number, cards: readonly PlacedAttachment[
       return EditorSelection.cursor(target.from + column, 0, undefined, goal);
     },
     // includeWrap 在本假 view 里无几何可测（单测不造假软折行）：渲染行 = 逻辑行。
+    // 落点 assoc 与 stock `moveToLineBoundary` 同口径：前向 = 行尾 +1，后向 = 行首 -1。
     moveToLineBoundary(range: SelectionRange, forward: boolean, _includeWrap?: boolean): SelectionRange {
       const line = view.state.doc.lineAt(range.head);
-      return EditorSelection.cursor(forward ? line.to : line.from);
+      return EditorSelection.cursor(forward ? line.to : line.from, forward ? 1 : -1);
     },
   };
   return view as EditorView;
@@ -364,4 +365,46 @@ test("⇧⌃B 扩选到行中锚点：非空选区不归一，anchor / head 与 
   const view = viewWith("AABB", 3, [midCard]);
   runComposerCommand(view, "editor.extend-char-backward");
   assert.deepEqual(readRange(view), { anchor: 3, head: 2, assoc: 1, goal: null });
+});
+
+// ── 行尾卡片锚点的 caret 归属（change fix-composer-caret-boundaries-dec03）────────────
+// 行尾锚点（pos === line.to）与行中锚点是同一类零长度 block widget 拆分：CM 的 DOM 侧别选择
+// 把 assoc 0 / +1 解析到卡片上方行的行尾。归一只改 assoc，行首锚点与无卡文本保持 stock。
+const endCard: PlacedAttachment = { id: 4, card: attachment, anchor: 4 };
+
+test("行尾卡片锚点：⌃E 落点归一为 assoc -1（卡片下方行）", () => {
+  const view = viewWith("AABB", 1, [endCard]);
+  runComposerCommand(view, "editor.line-end");
+  assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: -1, goal: null });
+  assert.equal(view.state.doc.toString(), "AABB");
+});
+
+test("行尾卡片锚点：后接文本行同样归一到卡片下方行首", () => {
+  const view = viewWith("AABB\nCC", 1, [endCard]);
+  runComposerCommand(view, "editor.line-end");
+  assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: -1, goal: null });
+});
+
+test("行尾卡片锚点：无卡文本的 ⌃E 保持 stock 的 +1", () => {
+  const view = viewWith("AABB", 1, []);
+  runComposerCommand(view, "editor.line-end");
+  assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: 1, goal: null });
+});
+
+test("行尾卡片锚点：光标在别的行时只走 stock 行尾，不归一", () => {
+  const view = viewWith("AABB\nCC", 6, [endCard]);
+  runComposerCommand(view, "editor.line-end");
+  assert.deepEqual(readRange(view), { anchor: 7, head: 7, assoc: 1, goal: null });
+});
+
+test("⇧⌃E 扩选到行尾锚点：anchor 不动，焦点 assoc -1", () => {
+  const view = viewWith("AABB", 1, [endCard]);
+  runComposerCommand(view, "editor.extend-line-end");
+  assert.deepEqual(readRange(view), { anchor: 1, head: 4, assoc: -1, goal: null });
+});
+
+test("行尾卡片锚点：从下一行行首 ⌃B 回退也在卡片下方行", () => {
+  const view = viewWith("AABB\nCC", 5, [endCard]);
+  runComposerCommand(view, "editor.cursor-backward");
+  assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: -1, goal: null });
 });
