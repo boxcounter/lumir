@@ -45,8 +45,12 @@
 - [x] 4.4 目标视觉场景：`scenes/lists.spec.ts` 22 passed；`scenes/markdown-editing-stability.spec.ts`
       + `scenes/render-quote-list.spec.ts` 145 passed（chromium + webkit-realua）；恢复实现后定向
       复跑 2 + 2 passed（隔离端口 `LUMIR_VISUAL_PORT=4317`）
-- [x] 4.5 边界声明：全量 `scripts/visual/run.sh` 与 `scripts/gate.sh` 归主会话（基线未获 Alex
-      批准前全量像素可能红）；本 mission 不宣称全量视觉绿，`scripts/docs-check.sh` 已 PASS
+- [x] 4.5 边界声明与全量读数（归档期回填）：全量 `scripts/gate.sh` 由主会话执行——完整档
+      `GATE RESULT: 14/15 PASS（SKIP 0）`（唯一 FAIL 为 `unit-tests` 的 link-suggest 本地计时，
+      2246/2247，万文件过滤 37.92ms > 25ms；`visual-regression` PASS，1465s），
+      quick 复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`；读数在
+      `.local/missions/commonmark-list-display-dec02/{gate-visual,gate-quick-retry,docs-check-merge}.log`。
+      本 change 不新增像素基线变化，未执行 `--update`
 - [x] 4.6 候选 before/after 截图 + diff 已落主仓
       `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/commonmark-list-display-dec02/`
       （`before.png` / `after.png` / `diff.png` / `diff.json`：diffPixels 5982 / 532000 = 1.12%）；
@@ -57,10 +61,11 @@
       `--update`（原因：受影响的列表正文只存在于 `lists/mixed.md`（无像素断言）与
       `combo.md`（截图目标是 lightbox 遮罩），清点见 `design.md` §6）。批准范围**不扩大**为
       任意额外基线变化——全量视觉若出现候选图之外的红，送回 Alex，不据本次批准自行更新
-- [x] 4.8 真机列表场景：核实既有 `scripts/acceptance/scenarios/` 中**没有**断言有序列表显示编号
-      的场景（120/153/269/43/888 的判据都落在源码与落盘字节，AX `AXTextArea.value` 是源码口径），
-      无需回改；未新增场景——显示编号的 oracle 在 chromium DOM 层，真机场景没有判别力，新增
-      只会造出假覆盖。真机未跑（本 worktree 无 `src-tauri/target`，需要全量 cargo 构建）
+- [x] 4.8 真机列表场景：**native 不适用**——AX 只暴露源码文本（`AXTextArea.value`），读不到
+      显示编号；核实既有 `scripts/acceptance/scenarios/` 中**没有**断言有序列表显示编号的场景
+      （120/153/269/43/888 的判据都落在源码与落盘字节），无需回改；未新增场景——显示编号的
+      oracle 在 chromium DOM 层，真机场景没有判别力，新增只会造出假覆盖。本 worktree 无
+      `src-tauri/target`，未做全量 cargo 构建
 - [x] 4.9 节点 2 记录（见 `proposal.md` 的「节点 2：归档记录」五态表）
 
 ## 证据指针（主仓 `.local/`，不落 worktree）

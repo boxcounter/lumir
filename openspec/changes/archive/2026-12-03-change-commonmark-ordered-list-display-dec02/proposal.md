@@ -64,8 +64,8 @@ Alex 2026-12-02 明确选择**路线 A**：Lumir 的显示遵循 CommonMark，�
 - 影响的代码 / 系统：`src/preview/lists.ts`（编号公式与组扫描字段）；`src/preview/theme.ts`
   的注释口径。
 - 影响的测试：3 个单元文件、2 个视觉场景（另有 `render-quote-list` 的注释口径）。
-- 关联约束：ADR 0003 §3（不改写源文件铁律）；[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)
-  （先定位合同条款 + 不变量级属性测试）；[tests/visual/README.md](../../../tests/visual/README.md)
+- 关联约束：ADR 0003 §3（不改写源文件铁律）；[rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md)
+  （先定位合同条款 + 不变量级属性测试）；[tests/visual/README.md](../../../../tests/visual/README.md)
   的基线更新纪律（人肉裁决点）。
 
 ## 节点 2：归档记录（实现完成后填写）
@@ -75,19 +75,35 @@ Alex 2026-12-02 明确选择**路线 A**：Lumir 的显示遵循 CommonMark，�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 本 change 分支的实现提交（`src/preview/lists.ts` + 测试 + 规格）；合并后以 merge hash 为准 |
-| released | 否 | 本批不打包 |
-| machine PASS | 是 | `openspec validate --all --strict` 41 passed / 0 failed；`scripts/docs-check.sh` PASS；`pnpm test` 2247 pass / 0 fail；`pnpm exec tsc --noEmit` 退出码 0；目标视觉场景 `scenes/lists.spec.ts` 22 passed、`scenes/markdown-editing-stability.spec.ts` + `scenes/render-quote-list.spec.ts` 145 passed（chromium + webkit-realua） |
-| native PASS | 不适用 | 既有真机场景无显示编号断言（AX 是源码口径），编号 oracle 在 chromium DOM；本 worktree 无 `src-tauri/target`，未做全量 cargo 构建 |
-| archived | 否 | 待归档（视觉基线已裁决：既有基线无需更新） |
+| implemented | 是 | 合并提交 `45c01501bc6b1c96e79a67163de37c032626d834`（父提交 `664c1ab9`；K3 绑定 tip `191888498f1fb5fb7397e90ea03b5077dad119f4`），实现含 `src/preview/lists.ts` + 测试 + 规格 |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | 完整档 `GATE RESULT: 14/15 PASS（SKIP 0）`，唯一 FAIL 为 `unit-tests` 的 link-suggest 本地计时（2246/2247，万文件过滤 37.92ms > 25ms），`visual-regression` PASS（1465s）（`.local/missions/commonmark-list-display-dec02/gate-visual.log`）；quick 复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`（同目录 `gate-quick-retry.log`）；merge 后 docs-check PASS（同目录 `docs-check-merge.log`）；`validate --all --strict` 41 passed / 0 failed；`pnpm test` 2247 pass / 0 fail；`tsc --noEmit` 退出码 0；目标视觉 `scenes/lists.spec.ts` 22 passed、`scenes/markdown-editing-stability.spec.ts` + `scenes/render-quote-list.spec.ts` 145 passed（chromium + webkit-realua）；master push `31425acf` 的 docs-check / visual / perf CI 均 success（runs `46998058686` / `46998058568` / `46998058560`） |
+| native PASS | 不适用 | AX 只暴露源码文本（`AXTextArea.value`），读不到显示编号；既有验收场景无显示编号断言，oracle 在 chromium DOM（tasks 4.8） |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后追加 |
 
 **视觉基线裁决（2026-12-03）**：Alex 核过候选审批图（`before.png` / `after.png` / `diff.png`，
 主仓 `.local/reviews/commonmark-list-display-dec02/`）后明确「没有异议，这个审批图通过」，批准
 **路线 A 的实际显示效果**；该批准不扩大为「任意额外基线变化」的授权。既有像素基线无需更新，
 未执行 `--update`——受影响的列表正文不落在任何既有像素基线的内容上（清点与原因见 `design.md` §6）。
-全量视觉由主会话在跑；若出现候选图之外的基线差异，送回 Alex 裁决，不据本次批准自行更新。
+
+**归档前五要件事实（2026-12-03）**：
+
+1. **方案已批准**：Alex 2026-12-02 选择路线 A（显示编号遵循 CommonMark），节点 1 通过；实现期
+   未扩 scope（Non-goals 已核对：源码编号 / 缩进 / 解析 / 基线均未动）。视觉候选另经 Alex
+   2026-12-03 批准（原话「没有异议，这个审批图通过」）。
+2. **独立 reviewer**：K3 verdict **clean / merge**，P1/P2/P3=0，绑定 tip
+   `191888498f1fb5fb7397e90ea03b5077dad119f4`（`.local/reviews/commonmark-list-display-dec02/k3-verdict.md`）。
+3. **tasks 完成**：`tasks.md` 全部勾选（含 4.7 视觉基线裁决、4.9 节点 2 记录）；无放弃项。
+4. **门禁与真机证据**：machine PASS 见上表（完整视觉 14/15 的唯一红是 link-suggest 本地计时，
+   非本 change 行为；quick 复跑 13/13）。两 change 合并后的集成视觉 `visual-regression` PASS
+   （`.local/missions/list-hanging-indent-dec02/gate-visual-integrated-r2.log`），该轮 `cargo-test`
+   的 withdraw 偶发红由全量 lib 复跑 `1308 passed / 0 failed` 收口
+   （同目录 `cargo-test-lib-retry.log`）；native 不适用（理由见上表）。
+5. **规格对账（归档前读数）**：`openspec-archive-check.mjs` 门禁模式 PASS（扫过 12 份 delta，
+   11 条 MODIFIED，对比 206 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）；
+   `validate --all --strict` 41 passed / 0 failed；`scripts/docs-check.sh` PASS；`docs/backlog.md`
+   有且仅有一条本 change 条目。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+**归档后记录**：待归档提交后追加（归档提交 hash、包装器输出、修链读数、`--archived` PASS 读数）。
