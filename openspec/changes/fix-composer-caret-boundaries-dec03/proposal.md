@@ -47,7 +47,7 @@
 - 不改卡片 decoration 的 `block` / `side` 与 widget DOM 结构。
 - 不改编辑器既有的 base theme `none`；全局 `.cm-content` 的 `first last` 声明保留不动。
 - 不引入 `coordsAtPos`、`caretRangeFromPoint` 或折叠 Range 矩形作为 caret 绘制位置的 oracle。
-- 不跑全量视觉门禁、不更新任何视觉基线、不打包 / 不发布 / 不归档。
+- 实现 worker 不跑全量视觉门禁（由主会话在合并前执行）；不更新任何视觉基线，不打包 / 不发布。
 
 ## Impact
 
@@ -65,9 +65,9 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 本分支实现提交（含 r1 返修；hash 见 mission 完工报告）；实现只动 `src/style.css` 与 `src/harness-composer.ts` |
+| implemented | 是 | `e3fc5b670`（首版）+ `8ffa7086923caa03869139c478f5998e0b456c7a`（r1 返修 tip）；实现只动 `src/style.css` 与 `src/harness-composer.ts` |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | r1 返修后：`pnpm test` 2321 tests / 2321 pass / 0 fail；根与 `tests/visual` 的 `tsc --noEmit` exit 0；目标场景 chromium 18 passed / webkit-realua 18 passed；相关视觉 11 文件 81 passed / 0 failed；`validate --all --strict` 40 passed / 0 failed；`openspec-archive-check` 门禁模式 PASS；`docs-check.sh` PASS（359 tests）——日志在 `.local/probes/composer-caret-boundaries-dec03/{red,green}/` |
+| machine PASS | 是 | 完整视觉 `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0（`.local/missions/composer-caret-boundaries-dec03/gate-visual.log`）；r1 返修后 `pnpm test` 2321/2321、目标场景 chromium 18/18 与 webkit-realua 18/18、相关视觉 81/81；`validate --all --strict` 40/40、`openspec-archive-check` 与 `docs-check.sh` PASS（`.local/probes/composer-caret-boundaries-dec03/{red,green}/`） |
 | native PASS | 不适用（无真机项） | `scripts/acceptance` 的 AX 通道不暴露 contenteditable 光标位；原生 caret 由 Playwright WebKit + 原生 DOM Selection 覆盖 |
 | archived | 否：待归档 | — |
 
