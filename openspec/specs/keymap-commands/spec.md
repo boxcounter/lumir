@@ -1616,9 +1616,9 @@ token，两者 MUST 互不干扰。
 
 写回 SHALL 遵守最小写回（ADR 0003 §3 铁律的编辑态推论）：一次命令的 changes MUST 只含行首
 空白区间；列表标记字符、任务标记与**有序列表源码编号 MUST NOT 改写**（本 change 切断 M239 的
-D2c 分组重排：行模型下重排会改动未选中的行，违反「未触及行逐字节不动」）。有序列表的显示
-编号由渲染层按组序计算、不读源码字面数字，源码编号缩进后与显示不一致是本模型接受并记录的
-代价。一次 TAB / SHIFT+TAB SHALL 是单次 dispatch（带 `userEvent`），MUST NOT 显式重设选区
+D2c 分组重排：行模型下重排会改动未选中的行，违反「未触及行逐字节不动」）。有序列表的显示编号由渲染层按 CommonMark 计算（各组以自身首项源码数字起算、组内
+递增，见 editor-live-preview 的「有序列表显示编号遵循 CommonMark」）；后续项的源码编号
+与显示编号可以不一致是 CommonMark 口径的固有结果，本模型接受并记录。一次 TAB / SHIFT+TAB SHALL 是单次 dispatch（带 `userEvent`），MUST NOT 显式重设选区
 （由 change mapping 平移）；⌘Z 一次撤销 SHALL 还原整次编辑。
 
 收口行为：行集内没有任何可写行（父项不在行集内的首项 TAB、顶层项 SHIFT+TAB、非列表行、代码块 /

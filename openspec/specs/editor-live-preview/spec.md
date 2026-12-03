@@ -239,7 +239,7 @@ md 模式 SHALL 在基础装饰之外渲染下列三类结构（M138 落地）�
 
 1. **分隔线**：`---` / `***` / `___` 主题行 SHALL 渲染为一条横线（replace widget，读屏名「分隔线」），渲染态 MUST NOT 露出源码标记。**文档首部 frontmatter 块内的 `---` 定界符 MUST NOT 被当作分隔线**（frontmatter 判定复用既有唯一实现，toc 与装饰层不得各写一份）。横线的宽度 SHALL 取阅读栏宽，本体 SHALL 不参与行高计算；光标或选区触及该行时 SHALL 显露源码（否则作者既看不到光标也看不到刚敲入的字符）。
 2. **围栏代码块着色**：带 info string 且语言在收录表内的围栏代码块 SHALL 按该语言着色，token 色值 MUST 取自 design tokens 的语法高亮 token（`--tk-k` keyword / `--tk-s` string / `--tk-n` number / `--tk-c` comment，三主题各一份值；MUST NOT 在 token 层之外引入字面色值，MUST NOT 再借用 callout 色或正文层级色充当高亮色）；同一段代码经围栏渲染与整文件（code 模式）打开时 SHALL 得到同一套 tag 与配色，MUST NOT 出现两侧漂移。**该一致性 SHALL 由两侧共用同一张语言表（`src/preview/code.ts` 的 `LANGUAGES`）保证，MUST NOT 由两侧各自维护一份语言或配色表。** 语言相关的键名口径按各自 capability 条目处置：json 见「JSON 键名与值分色」，yaml 见「YAML 代码块的键名配色」。info string 缺失、语言不在收录表内时 SHALL 保持纯文本（源码逐字保留，MUST NOT 用近似 parser 冒充着色）。块级 mermaid 走自身的 widget 渲染路径，不适用本条。围栏代码块的分隔行与源码 SHALL 保持可选中的原文，装饰 MUST NOT 吞掉字符。着色 SHALL 受单一代码块长度上限约束（超过即回落纯文本，MUST NOT 因语言不同而放宽）。**已知例外（如实记录，缺陷在案）**：toml 的表头 `[x]` 与 `true` / `false`、日期共用 legacy mode 的同一个 `atom` token（`@codemirror/legacy-modes` 的 `mode/toml.js:44,57,59`），tokenTable 按 token 名映射、分不开三者，因此表头取的是字面量色（与数字、布尔同色）——两侧口径一致（不构成漂移），修它需要改 vendored mode 的词法，本 capability 记为接受现状，记 `docs/backlog.md`。
-3. **引用内列表**：引用块（含嵌套引用 `> >`）内的有序 / 无序 / 任务列表 SHALL 与正文里的列表走同一套标记装饰与正文对齐——行首连续的 `>` 与紧随空格、以及列表标记 SHALL 在渲染态被隐藏；callout 内的列表与普通引用内的列表同一口径（callout 本就是 blockquote）。嵌套层级、多位编号与任务状态 SHALL 保留，MUST NOT 重新编号或写入任务状态。
+3. **引用内列表**：引用块（含嵌套引用 `> >`）内的有序 / 无序 / 任务列表 SHALL 与正文里的列表走同一套标记装饰与正文对齐——行首连续的 `>` 与紧随空格、以及列表标记 SHALL 在渲染态被隐藏；callout 内的列表与普通引用内的列表同一口径（callout 本就是 blockquote）。嵌套层级与任务状态 SHALL 保留；源码里的列表编号 MUST NOT 被改写，显示编号 SHALL 按「有序列表显示编号遵循 CommonMark」requirement 由各有序组自己的首项源码数字起算（不是复合多级编号）。
 
 三项装饰 SHALL 遵守本 spec 的视口增量纪律（`live preview 装饰层` requirement）：只为可见区域构建，MUST NOT 因这三项在打开文档时引入全量构建。
 
@@ -1830,7 +1830,7 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 
 在未被用户单字符键位覆盖的默认文本输入路径，任意列表项内容起点（真列表/嵌套项的 `listLineRender.hidden.to`，或裸 marker 行编辑态的内容起点）SHALL 接受普通 `insertText`、IME 组合更新、组合中删除与组合提交。提交文本 MUST 只插入当前空光标或替换当前选区；marker 源码、尾随空白及其他列表项 MUST 逐字节不变，空光标场景的 `selection.main.head` MUST 落在提交文本末尾。
 
-渲染稳定后，每个可见列表项 MUST 恰有一个 marker widget；其显示 glyph/复合序号、计算样式与正文起点 x MUST 保持输入前同合同，普通输入、组合更新 / 删除与组合提交 MUST NOT 造成 marker 丢失、重复、相邻行 DOM 清空或正文悬挂位置漂移。marker widget 与正文在 DOM/AX 中可序列化为无空格的拼接文本（例如源码 `7. a` 呈现为 `7.a`）；该形状是渲染结果，MUST NOT 被用作改写文档、拒收输入或恢复旧吞弃护栏的依据。专项不变量与证伪口径见 `docs/specs/lists.md` L6。
+渲染稳定后，每个可见列表项 MUST 恰有一个 marker widget；其显示 glyph / 有序编号、计算样式与正文起点 x MUST 保持输入前同合同，普通输入、组合更新 / 删除与组合提交 MUST NOT 造成 marker 丢失、重复、相邻行 DOM 清空或正文悬挂位置漂移。marker widget 与正文在 DOM/AX 中可序列化为无空格的拼接文本（例如源码 `7. a` 呈现为 `7.a`）；该形状是渲染结果，MUST NOT 被用作改写文档、拒收输入或恢复旧吞弃护栏的依据。专项不变量与证伪口径见 `docs/specs/lists.md` L6。
 
 组合中 Backspace SHALL 只删除组合起点之后、光标之前的一个完整字素；marked text 已空时 MUST 消费事件且不改文档，MUST NOT 删除组合前正文、marker 或相邻行。组合期判定 SHALL 使用覆盖完整组合窗口的 `view.compositionStarted`，MUST NOT 只依赖会在组合中删除时错报 false 的 `event.isComposing`；删除类型 SHALL 覆盖 Chromium 的 `deleteContentBackward` 与 WKWebView 实测的 `deleteCompositionText`。该接管 MUST 只发生在上述列表内容起点（含段落后 `- ` 的 setext 候选）；普通段落、表格 cell、代码块等非列表位置的组合删除 SHALL 交回原生 IME。从 compositionstart 到 compositionend，列表装饰 SHALL 保持组合前的 DOM 形态，不得在输入法持有原始文本节点时插入或替换 marker widget；组合结束后 MUST 最终恢复为当前源码对应形态。到达 compositionend 时若 DOM 已有最终候选而 `EditorState` 尚未更新，MUST 等 CM 的 pending MutationRecord flush 后再唤醒重建，MUST NOT 在事件 handler 内同步 dispatch。恢复链 SHALL 以有界工作分片推进，解析未覆盖提交行时以有界重试 / 低频重试继续，MUST NOT 以同步解析整篇文档作为刷新前提，也 MUST NOT 在截止后放弃目标或依赖下一次用户编辑。
 
@@ -2084,7 +2084,7 @@ SHALL 在语义成立后保持局部，MUST NOT 用过渡动画掩盖输入期�
 
 #### Scenario: 空行分隔与嵌套对照
 
-- **WHEN** 同一 marker 输入序列出现在空行之后，或在嵌套有序列表中建立含复合编号的新组
+- **WHEN** 同一 marker 输入序列出现在空行之后，或在嵌套有序列表中建立按自身首项源码数字起算的新组
 - **THEN** 空行及前序块保持既有几何（空行与普通正文行均为 0 纵向 padding、正常行高）；新组首帧的显示编号
   与正文左缘等于扫描同式结果，列表项与嵌套项的纵向 padding 均为 0，后续横向复核不改变任何纵向几何
 
@@ -2326,3 +2326,78 @@ md 模式下，正文末尾 SHALL 出现一个装饰标记，表明「正文到�
 
 - **WHEN** 在分栏态打开一个空白 pane（结构调整为只读），再在该 pane 打开一份带路径的 md 文档
 - **THEN** 空白 pane 没有标记；打开文档后结构只读撤下，标记出现在正文末尾
+
+### Requirement: 有序列表显示编号遵循 CommonMark
+
+md 模式的有序列表 marker SHALL 显示 CommonMark 口径的编号：每组（`OrderedList` 节点）的起始编号
+SHALL 取该组**首项**的源码数字（`1.` → 1、`5.` → 5、`3)` → 3），组内第 k 项（1 基）SHALL 显示
+`起始 + k − 1` 加尾点。后续项的源码数字 MUST NOT 参与显示编号（`1. / 1. / 1.` 的组显示
+`1. / 2. / 3.`，不显示 `1. / 1. / 1.`）；嵌套组的编号 MUST NOT 拼接父项编号（`1.` 下的子组显示
+`1. / 2.`，不显示 `1.1 / 1.2`），每一层只由自己的首项源码数字起算。ul 父项、任务标记与 ul glyph
+不受本条影响。
+
+显示编号只是渲染结果：本 requirement MUST NOT 改写文档（源码编号、marker 字符与空白逐字节不变，
+ADR 0003 §3 铁律），MUST NOT 引入保存时重排；编辑后的陈旧组重扫 MUST 最终归位到上述口径，MUST NOT
+永久停留在旧编号。
+
+#### Scenario: 组起始编号取首项源码数字
+
+- **WHEN** 打开 `5. alpha\n6. beta\n7. gamma` 或 `3) alpha\n9) beta`
+- **THEN** 三项显示为 `5. / 6. / 7.`（`)` 分隔符归一见既有显示口径，显示 `3. / 4.`）
+
+#### Scenario: 后续项源码数字不参与
+
+- **WHEN** 打开 `7. alpha\n1. beta\n3. gamma` 或 `1. alpha\n1. beta\n1. gamma`
+- **THEN** 显示为 `7. / 8. / 9.` 与 `1. / 2. / 3.`：只有组首项的源码数字参与起号
+
+#### Scenario: 嵌套组不拼父项编号
+
+- **WHEN** 打开 `1. parent\n   1. child\n   2. child two` 或 `5. parent\n   3. child\n   9. child two`
+- **THEN** 两个子组分别显示 `1. / 2.` 与 `3. / 4.`，父组显示 `1.` 与 `5.`；MUST NOT 出现
+  `1.1` / `5.3` 这类复合编号
+
+#### Scenario: 渲染不改写文档
+
+- **WHEN** 任意有序列表（含 start>1、重复源码 1、多层嵌套、混合 ul / ol）渲染完成
+- **THEN** `EditorState.doc` 与保存载荷逐字节保持源码，渲染前后文档相同
+
+#### Scenario: 编辑首项数字后编号归位
+
+- **WHEN** 在 `1. uno\n2. dos\n3. tres` 的首项行首插入 `7`（源码首项变为 `71.`）
+- **THEN** 重扫发布后显示编号为 `71. / 72. / 73.`，文档只含用户键入的那一笔；此后把第二项源码
+  改成 `92.` MUST NOT 改变任何显示编号
+
+### Requirement: 嵌套列表悬挂缩进的内容列递推
+
+md 模式下，解析树归属为列表项（`ListItem`）的任意行（项首行与真续行；裸 marker 行的文本模式
+特判走自己的前缀列 + marker 宽口径，不在本条）的内容列（`--lp-list-body`，正文起点）SHALL 按
+单位数递推：顶层项的内容列 = 本组 marker 宽；嵌套项的内容列 = **父项所属组的内容列 + 1 个
+marker 宽度单位 + 本组 marker 宽**。marker 宽度单位 SHALL 是当前层标记字号下数字 `0` 的宽度
+（组模型与 canvas 测量见 `src/preview/lists.ts`）。该嵌套增量 SHALL 恒为 1 个单位——MUST NOT
+随嵌套深度、列表类型（ul / ol / task）、显示 marker 的位数（`-` / `9.` / `10.` / `100.`）、
+字号或主题改变，MUST NOT 由新增配置项调整。
+
+同一列表组的内容列 SHALL 按组内最大显示 marker 预分配（组内各项内容列一致）；marker 盒的
+右缘 SHALL 与同一行的内容列对齐，正文文本左缘 SHALL 落在内容列（悬挂）。本 requirement
+MUST NOT 改写文档字节（源码缩进、marker 字符与空白逐字节不变，ADR 0003 §3 铁律），MUST NOT
+改变解析树中的嵌套深度，也 MUST NOT 改变 TAB / SHIFT+TAB、Enter 续行等源码缩进规则。
+
+#### Scenario: 四层嵌套逐层一个单位
+
+- **WHEN** 打开四层嵌套的无序列表（`- L1` / 2 空格 `- L2` / 4 空格 `- L3` / 6 空格 `- L4`）
+- **THEN** 每层内容列 = 父层内容列 + 1 个 marker 宽度单位 + 本层 marker 宽；四层的嵌套深度
+  保持 1 / 2 / 3 / 4，源码与渲染前逐字节相同
+
+#### Scenario: 多位 marker 与任务项不改变系数
+
+- **WHEN** 打开 `100.` → `10.` → `9.` → `- [x]` 的四层嵌套，或同一组内 `9.` / `10.` / `100.`
+  混排
+- **THEN** 每一层仍只增加 1 个 marker 宽度单位（组内混排时该组内容列按组内最大**显示** marker
+  宽预分配，后续项的源码数字不参与，组内各项一致）；marker 右缘与正文左缘落在同一内容列，
+  文档逐字节不变
+
+#### Scenario: 主题与字号只缩放单位、不改系数
+
+- **WHEN** 在 light / dark / eink 三个主题下，以及把编辑器字号提高一档后，打开同一份嵌套列表
+- **THEN** 内容列递推仍成立：单位像素随字号变化，但「父内容列 + 1 个单位 + 本层 marker 宽」
+  的系数恒为 1；主题切换不改变任何横向几何
