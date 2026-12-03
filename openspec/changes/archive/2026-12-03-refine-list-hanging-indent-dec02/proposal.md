@@ -82,7 +82,7 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | mission 读数：`validate --all --strict` 42/42、`pnpm test` 2255/2255、`tsc --noEmit` 退出 0、`docs-check` PASS、目标视觉 `scenes/lists-hanging-indent.spec.ts` 3 passed（light/dark/eink）+ 相关列表视觉 27 passed（`.local/probes/list-hanging-indent-dec02/`）；两 change 合并后集成档 `GATE RESULT: 14/15 PASS（SKIP 0）`——唯一 FAIL `cargo-test` 为 withdraw 回滚测试偶发（1307 passed / 1 failed），`visual-regression` PASS（1516s）（`.local/missions/list-hanging-indent-dec02/gate-visual-integrated-r2.log`），lib 全量复跑 `1308 passed / 0 failed`（同目录 `cargo-test-lib-retry.log`）；master push `31425acf` 的 docs-check / visual / perf CI 均 success（runs `46998058686` / `46998058568` / `46998058560`） |
 | native PASS | 不适用 | AX 为源码口径，不提供内容列 / 悬挂缩进几何；几何 oracle 在 chromium DOM / Playwright，既有验收场景无该断言（tasks 4.6） |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数在归档后追加 |
+| archived | 是 | 归档提交 `1ec0b0b5`；`--archived` PASS（0 条 MODIFIED / 0 段 / 人工恢复 0 / 声明认领 0） |
 
 **归档前五要件事实（2026-12-03 归档期核对）**：
 
@@ -102,4 +102,11 @@ Enter 续行）逐字节不变，解析树里的嵌套深度也不变；只有�
    无静默丢段；已完成 change 均有唯一条目）；`validate --all --strict` 40 passed / 0 failed
    （CommonMark change 归档后的读数）；`docs-check.sh` PASS；`docs/backlog.md` 有且仅有一条本
    change 条目。
+
+**归档后记录（2026-12-03 09:37 CST）**：
+
+- **归档提交**：`1ec0b0b5`。
+- **包装器输出**：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added`）；`Totals: + 1, ~ 0, - 0, → 0`；归档为 `2026-12-03-refine-list-hanging-indent-dec02`。
+- **修链**：`归档后修链 2 处（扫过 4 篇 Markdown / 2 条相对链接）`——proposal.md:70 `../../../docs/process/rendering-defect-contract-first.md → ../../../../docs/process/rendering-defect-contract-first.md`；:72 `../../../tests/visual/README.md → ../../../../tests/visual/README.md`。`openspec-links: PASS（校验 728 条相对链接，全部可达）`。
+- **`--archived`**：`PASS（openspec/changes/archive/2026-12-03-refine-list-hanging-indent-dec02：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`。
 
