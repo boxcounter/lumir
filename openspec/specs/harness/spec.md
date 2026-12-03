@@ -3752,12 +3752,13 @@ composer 的 Emacs 文本导航族 SHALL 经统一键位表 `text` 作用域分�
 
 所有命令只作用于纯文本。字符与视觉行移动、逻辑行首尾和扩选 SHALL 用 CM 移动原语；扩选 anchor 不动。字素簇 / 词边界 SHALL 复用编辑器共享扫描核；⌃D/H 与**折叠光标上的无修饰物理 Backspace** 删除一个字素簇或选区（同一份 `clusterBackward` 步长），⌥D/⌥⌫ 按词 kill，⌃K kill 到逻辑行尾（在行尾则杀行界），⌃Y 插入共享 kill 槽，⌃T 转置相邻字素簇。kill 槽继续跨编辑器 / composer 共用，内容不含卡片。任何文本命令 MUST NOT 添加、移除或重排卡片；anchor 按精确偏移随文档映射（MUST NOT 钳到行首），不属于「重排」。
 
-composer 的卡片是零长度块级 widget：同一文档偏移在视觉上把文字拆成上、下两行。落在**行中卡片锚点**
-（该偏移严格位于所在文本行的行首与行尾之间）的**折叠 caret** SHALL 归属卡片**下方**那一行——模型侧
-SHALL 以 `assoc = -1` 表达该归属，使 DOM 选区同步把原生 caret 解析到卡片下方行，MUST NOT 停在卡片
-上方行的行尾。⌃F / ⌃B、←/→ 与选区折叠 SHALL 把落在该锚点的折叠 caret 归一为这一归属；落点仍由 CM 的
-移动原语决定，归一只改 `assoc`：MUST NOT 改动 head / anchor / goalColumn / bidiLevel，MUST NOT 修改
-文档或追加第二条事务，MUST NOT 改写卡片 anchor 或 `mapPos` 语义。行首卡片锚点（偏移等于所在行行首）
+composer 的卡片是零长度块级 widget：同一文档偏移在视觉上把文字拆成上、下两行。落在**行中或行尾卡片
+锚点**（该偏移位于所在文本行的行首之后，含行尾 `pos === line.to`）的**折叠 caret** SHALL 归属卡片
+**下方**那一行——模型侧 SHALL 以 `assoc = -1` 表达该归属，使 DOM 选区同步把原生 caret 解析到卡片
+下方行，MUST NOT 停在卡片上方行的行尾。⌃F / ⌃B、←/→、⌃E / ⇧⌃E 与选区折叠 SHALL 把落在该锚点的折叠
+caret 归一为这一归属；落点仍由 CM 的移动原语决定（⌃E 保持 stock `cursorLineEnd` / `selectLineEnd`
+的落点与扩选形态），归一只改 `assoc`：MUST NOT 改动 head / anchor / goalColumn / bidiLevel，MUST NOT
+修改文档或追加第二条事务，MUST NOT 改写卡片 anchor 或 `mapPos` 语义。行首卡片锚点（偏移等于所在行行首）
 与无卡片文本 MUST NOT 被归一，行为与本节之前逐条相同。非空选区（⇧ 扩选的中间态）MUST 保持 CM 的
 anchor / head / `assoc` 端点语义，其折叠后的落点同样服从本条。输入点仍是模型的 head，归一只影响原生
 caret 的侧别，键入 MUST 继续落在卡片下方。判据 MUST 是原生 DOM Selection 的节点 / offset / 矩形，
@@ -3801,6 +3802,18 @@ caret 的可靠 oracle（Chromium 与 WebKit 均已实测）。
 - **WHEN** 卡片 anchor 为 0（行首）或 composer 没有卡片，caret 从锚点右侧按 ⌃B 回到该位置
 - **THEN** 原生 caret 落在该位置的可见行（行首锚点下为卡片下方行的行首；无卡文本为同一行的字符
   边界），行为与本增量之前一致；行首锚点 MUST NOT 被当作行中锚点归一
+
+#### Scenario: 行尾卡片锚点后的原生 caret 归属
+
+- **WHEN** composer 文档为 `AABB`、一张卡片 anchor 为 4（行尾），caret 在 1，用户按 ⌃E
+- **THEN** 模型 caret 为 `head = 4 / assoc = -1`，原生 DOM Selection 折叠在卡片下方行的行首
+  （offset 0），MUST NOT 停在卡片上方 `AABB` 行的行尾；随后键入的字符落在卡片下方
+
+#### Scenario: 行尾扩选与无卡对照
+
+- **WHEN** caret 在行尾卡片锚点左侧，用户按 ⇧⌃E；或 composer 没有卡片时按 ⌃E
+- **THEN** 扩选保持 anchor 不动、焦点在卡片下方行首（`head = 4 / assoc = -1`）；无卡文本的 ⌃E
+  仍为 stock 行尾落点（`assoc = +1`）
 
 ### Requirement: CM composer 的文本全选
 
@@ -6110,3 +6123,21 @@ Enter，`⌘Enter` / `⌃Enter` 不是确认键，因此不适用 `compositionen
 
 - **WHEN** 任意成功或降级的跳回发生
 - **THEN** 来源消息的 `innerHTML` 与跳回前逐字相同，不出现新的包裹元素、片段标记或常驻装饰
+
+### Requirement: composer 行首标点不悬挂
+
+composer 行的首个字形若属于会被悬挂的标点（如直双引号），其字形左缘 SHALL 与内容盒左缘对齐；
+逻辑行首（offset 0）的原生 caret MUST NOT 因标点悬挂到内容盒外而看起来停在首字符之后。编辑器
+既有 base theme 的 `hanging-punctuation: none` 不变。
+
+1. composer 面 MUST 以 `hanging-punctuation: none` 覆盖全局 `.cm-content` 的 `first last`；覆盖只作用
+   于 composer 内容盒，MUST NOT 改写编辑器面的排版口径。
+2. 判据 MUST 是首个字符的 `Range.getBoundingClientRect().left` 与内容盒左缘之差（≤1px），加原生 DOM
+   Selection 的节点 / offset；MUST NOT 用折叠 Range 的矩形反推 caret 的绘制位置。Chromium 忽略
+   `hanging-punctuation`，该几何判据在 chromium 无判别力，MUST 在 WebKit 引擎（`webkit-realua`）至少判一次。
+
+#### Scenario: 行首双引号不悬挂
+
+- **WHEN** composer 文档以直双引号开头（如 `"AB"`），caret 在行尾，用户按 ⌃A
+- **THEN** 模型 caret 为 `head = 0`，原生 DOM Selection 的焦点节点 offset 为 0；引号字形左缘与
+  `.cm-content` 内容盒左缘之差 ≤1px，MUST NOT 悬挂到内容盒外
