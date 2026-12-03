@@ -57,7 +57,7 @@
 - [x] 4.3 `tests/visual` 的 tsc 与 m239 场景通过（本地全量视觉留主会话）。
 - [x] 4.4 反向必红读数与恢复后绿读数记入证据。
 - [x] 4.5 节点 2 记录按 proposal 的五态表填写（implemented / released / machine PASS /
-      native PASS / archived），失败项按四类归因；native PASS 记「否：阻塞，见 3.6」。
+      native PASS / archived），失败项按四类归因；native PASS 记场景 43 的恢复后 PASS 与反向红态证据（见 3.6 / 3.7）。
 
 
 ## 5. Reviewer 返修（K3 verdict CHANGES_REQUESTED，2026-12-03）
