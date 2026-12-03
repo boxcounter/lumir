@@ -69,7 +69,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是（quick / 完整视觉；all 按同批已裁例外不另跑） | 完整视觉 `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0（`.local/missions/composer-caret-boundaries-dec03/gate-visual.log`）；r1 返修后 `pnpm test` 2321/2321、目标场景 chromium 18/18 与 webkit-realua 18/18、相关视觉 81/81；`validate --all --strict` 40/40、`openspec-archive-check` 与 `docs-check.sh` PASS（`.local/probes/composer-caret-boundaries-dec03/{red,green}/`）；同批本地 all 内存例外与最终 CI 口径见下 |
 | native PASS | 不适用（无真机项） | `scripts/acceptance` 的 AX 通道不暴露 contenteditable 光标位；原生 caret 由 Playwright WebKit + 原生 DOM Selection 覆盖 |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `b9420596`；`--archived` PASS（1 条 MODIFIED / 16 段 / 人工恢复 0 / 声明认领 0） |
 
 **反向必红（新断言）**：回退两处源码修复后，`webkit-realua` 3 failed（引号几何 + 2 条 ⌃E）、
 chromium 2 failed（2 条 ⌃E）、单测 3 failed；恢复后全部转绿。`⇧⌃E` 与「⌃E 后键入」红态即绿
@@ -87,3 +87,6 @@ P1/P2/P3=0（`.local/reviews/composer-caret-boundaries-dec03/k3-final.md`）；t
 本地 all 内存红项，不伪装成全绿」。同机 master 266.91MB 与 TAB 分支 270.31MB 均超过本地 250MB 红线，
 且性能规格限定绝对阈值环境为 macos-15；本 change 不另跑预期同样受该存量红项阻塞的 all，最终性能由合并后的
 标准 CI 环境判定。
+
+归档包装器：harness `+ 1, ~ 1, - 0, → 0`；修链 0 处，links 728 条全可达；
+`openspec-archive-check --archived` 于 2026-12-03 PASS。

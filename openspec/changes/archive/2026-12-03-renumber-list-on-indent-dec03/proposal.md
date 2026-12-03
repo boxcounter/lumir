@@ -86,7 +86,7 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是（quick / 完整视觉；all 有已裁例外） | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；完整 all 中 quick、视觉与其余构建 / 测量均通过，最终 `GATE RESULT: 21/22 PASS（SKIP 0）`，唯一红项 resident-memory max=270.31MB >250MB；master 同端点 266.91MB 也超阈，CI macos-15 最近 master 同项 219.39MB PASS。证据 `.local/missions/list-indent-renumber-dec03/gate-all-final.log`、`ci-perf-master-46998058560.log`；例外裁决见下 |
 | native PASS | 是 | 场景 43 PASS（57.9s，exit 0），`.local/acceptance/2026-12-03-list-renumber-green/43-list-tab-indent/status.txt`；恢复前反向红态 8 条编号断言 FAIL，`.local/acceptance/2026-12-03-list-renumber-reverse-red-r2/43-list-tab-indent/status.txt` |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `57b27010`；`--archived` PASS（1 条 MODIFIED / 13 段 / 人工恢复 0 / 声明认领 0） |
 
 失败项归类：首轮同机外部实例与后续一次 agent 60s 进程超时均属**环境 INVALID**，不计产品 FAIL；
 恢复前红态是反向断言的预期 FAIL。反向必红读数见
@@ -101,3 +101,6 @@ P1/P2/P3=0（`.local/reviews/list-indent-renumber-dec03/k3-final.md`）；tasks 
 本地 all 例外：Alex 2026-12-03 采纳「以 quick、完整视觉、真机证据和合并后的远端 CI 为准，明确记录本地
 all 内存红项，不伪装成全绿」。性能规格 `docs/specs/perf-measurement.md` 明确非 macos-15 的本地绝对值不可直接
 对阈值；本记录不宣称本地 all 全绿，最终性能由合并后的标准 CI 环境判定。
+
+归档包装器：keymap-commands `+ 1, ~ 1, - 1, → 0`；修链 0 处，links 728 条全可达；
+`openspec-archive-check --archived` 于 2026-12-03 PASS。
