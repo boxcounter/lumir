@@ -33,16 +33,19 @@
       + 选中子项的宽度变化；tab 缩进的列换算。
 - [x] 3.5 `tests/visual/scenes/m239-list-tab-indent.spec.ts`：更新有序列表期望；新增主例
       按键链路（Tab）与一次 ⌘Z；断言 CM 源码逐字节。
-- [ ] 3.6 真机场景 43：更新有序列表期望（`2. dos` → `   1. dosq`）；新增顶层兄弟重排
+- [x] 3.6 真机场景 43：更新有序列表期望（`2. dos` → `   1. dosq`）；新增顶层兄弟重排
       fixture / 步骤（`3. tres`、`4. cuatro` 前移）；跑 `node scripts/acceptance/run.mjs 43`。
-      **未跑（阻塞）**：同机安装版 pid 92045 + 主 checkout dev 实例 pid 90228（ttys003，归属无法
-      确认）触发 `assertNoForeignLumir`，exit 2；按 README 未退出任何实例、未绕过预检。证据
-      `.local/probes/list-indent-renumber-dec03/acceptance-43.log`。需主会话 / Alex 处置后复跑。
-- [ ] 3.7 新增 / 修改的断言逐条做**反向必红**：临时关闭编号重排（或改错目标值），确认
+      **PASS（57.9s，exit 0）**：新子列表首项为 `1.`，顶层兄弟前移为 `2. / 3.`。证据
+      `.local/acceptance/2026-12-03-list-renumber-green/43-list-tab-indent/status.txt` 与
+      `.local/probes/list-indent-renumber-dec03/acceptance-43-green.log`。此前外部实例阻塞与一次
+      agent 60s 超时均属环境 INVALID，不计产品 FAIL；处置登记见 `acceptance-43.log`。
+- [x] 3.7 新增 / 修改的断言逐条做**反向必红**：临时关闭编号重排（或改错目标值），确认
       主例 / 顶层前移 / 后代同步断言判红；恢复后判绿。两次读数落证据。
-      **单元 / 视觉已完成**：关闭重排 21 红、start 压成 1 红 7 条、关闭宽度同步 7 红、视觉关闭
+      **单元 / 视觉**：关闭重排 21 红、start 压成 1 红 7 条、关闭宽度同步 7 红、视觉关闭
       重排 3 红；恢复后单元 49/49、m239 19/19。读数见 `.local/probes/list-indent-renumber-dec03/
-      reverse-red-{a,b,c,visual}.log`。**真机断言的反向必红随 3.6 阻塞**，未做。
+      reverse-red-{a,b,c,visual}.log`。**真机**：关闭重排后 8 条编号断言（含 teardown）判红，
+      恢复后整场 PASS；证据根分别为 `.local/acceptance/2026-12-03-list-renumber-reverse-red-r2/`
+      与 `.local/acceptance/2026-12-03-list-renumber-green/`。
 - [x] 3.8 证据落 `.local/probes/list-indent-renumber-dec03/`（原型、解析探针、前后读数）
       与 `.local/acceptance/`（真机 43）。
 
