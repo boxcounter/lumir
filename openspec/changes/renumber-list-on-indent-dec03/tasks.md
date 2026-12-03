@@ -53,6 +53,6 @@
       `list-marker-reindent` 相关文件）全绿。
 - [x] 4.3 `tests/visual` 的 tsc 与 m239 场景通过（本地全量视觉留主会话）。
 - [x] 4.4 反向必红读数与恢复后绿读数记入证据。
-- [ ] 4.5 节点 2 记录按 proposal 的五态表填写（implemented / released / machine PASS /
+- [x] 4.5 节点 2 记录按 proposal 的五态表填写（implemented / released / machine PASS /
       native PASS / archived），失败项按四类归因。**待实现提交 hash 落定后补 `implemented` 与
       `archived` 读取**；native PASS 记「否：阻塞，见 3.6」。

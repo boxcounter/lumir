@@ -80,7 +80,7 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 本分支实现提交（hash 见本 change 的 git 记录；后续 docs 提交补记） |
+| implemented | 是 | `4e6beda6866ebe898f6c14e8e04c85692157b518`（本分支实现提交） |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`pnpm test` 2327/2327；m239 19/19；`docs-check` PASS；`openspec validate --all --strict` 40/40；证据 `.local/probes/list-indent-renumber-dec03/gate-quick.log`、`visual-m239-final.log` |
 | native PASS | 否：未跑（阻塞） | 同机安装版 pid 92045 + 主 checkout dev 实例 pid 90228（ttys003，归属无法确认）触发 `assertNoForeignLumir`，`node scripts/acceptance/run.mjs 43` exit 2；未退出任何实例、未绕过预检。证据 `.local/probes/list-indent-renumber-dec03/acceptance-43.log` |
