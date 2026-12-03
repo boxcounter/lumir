@@ -334,6 +334,10 @@ body {
   padding: 0;
   line-height: inherit;
   caret-color: var(--text);
+  /* 行首悬挂引号会被画到内容盒外，而 offset 0 的 caret 仍在盒内起点——看起来停在引号之后。
+     composer 关闭悬挂标点，首字符左缘与内容盒左缘对齐；编辑器既有 base theme 的 none 不变
+     （change fix-composer-caret-boundaries-dec03）。 */
+  hanging-punctuation: none;
 }
 .lumir-hp-composer .cm-line {
   padding: 0;
@@ -354,6 +358,9 @@ body {
 .cm-content {
   line-height: var(--lh-reading);
 }
+/* Chromium 忽略 hanging-punctuation，WKWebView 支持：全局 `.cm-content` 的 `first last` 声明保留，
+   但编辑器面由 `src/editor.ts` 的 base theme 设为 none；composer 面在这里覆盖为 none
+   （行首 caret 归属需要标点不悬挂）。 */
 .cm-content {
   text-autospace: normal;
   hanging-punctuation: first last;
@@ -362,7 +369,6 @@ body {
 .cm-content .cm-lp-link-mark {
   vertical-align: baseline;
 }
-/* Chromium currently ignores hanging-punctuation; WKWebView supports it. CM6 retains defaults to preserve cursor alignment. */
 /* 摘录跳回高亮（M344，change add-harness-quote-cards design §5）：借用 pending-tint（find-in-page
    黄语义），~1.4s 消退由 src/quote-gesture.ts 的计时器收口，这里只管色值。eink 档 --pending-tint
    恒 transparent（语义色退场档），按裁决转 10% 黑。 */

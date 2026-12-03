@@ -9,14 +9,12 @@ import {
 import type { Extension, TransactionSpec } from "@codemirror/state";
 import type { SelectionRange } from "@codemirror/state";
 import {
-  cursorLineEnd,
   cursorLineStart,
   deleteCharForward,
   invertedEffects,
   isolateHistory,
   history,
   redo,
-  selectLineEnd,
   selectLineStart,
   undo,
 } from "@codemirror/commands";
@@ -773,22 +771,22 @@ function extendComposerLine(view: EditorView, forward: boolean): void {
   });
 }
 
-/** 行中卡片锚点上的折叠 caret 归属（合同 docs/specs/harness-composer.md HC7）。
+/** 行中 / 行尾卡片锚点上的折叠 caret 归属（合同 docs/specs/harness-composer.md HC7）。
  *
  *  卡片是零长度 block widget，同一偏移在视觉上把文字拆成上下两行；CM 的 DOM 选区同步对折叠
  *  光标按 `main.assoc || 1` 选 side（`@codemirror/view` 的 `inlineDOMNearPos`），assoc 0 / +1
- *  都会解析到卡片**上方**那一行的行尾。后移（⌃B / ←）与选区折叠给出的正是这两档，原生 caret
- *  因此停在卡片上方，而模型的输入点仍在卡片下方。归一只把这类落点的 assoc 改成 -1：head /
- *  anchor / goalColumn / bidiLevel 与文档都不动；行首锚点（pos === line.from）没有「上方的行」，
- *  无卡文本没有 widget，两者都不归一。 */
-function midLineCardAnchor(state: EditorState, pos: number): boolean {
+ *  都会解析到卡片**上方**那一行的行尾。后移（⌃B / ←）、行尾落点（⌃E）与选区折叠给出的正是这两档，
+ *  原生 caret 因此停在卡片上方，而模型的输入点仍在卡片下方。归一只把这类落点的 assoc 改成 -1：
+ *  head / anchor / goalColumn / bidiLevel 与文档都不动；行首锚点（pos === line.from）没有「上方的
+ *  行」，无卡文本没有 widget，两者都不归一。 */
+function cardAnchorAfterLineStart(state: EditorState, pos: number): boolean {
   const line = state.doc.lineAt(pos);
-  if (pos <= line.from || pos >= line.to) return false;
+  if (pos <= line.from) return false;
   return state.field(composerAttachmentsField).some((attachment) => attachment.anchor === pos);
 }
 
 function normalizedCardCaret(state: EditorState, range: SelectionRange): SelectionRange {
-  if (!range.empty || range.assoc < 0 || !midLineCardAnchor(state, range.head)) return range;
+  if (!range.empty || range.assoc < 0 || !cardAnchorAfterLineStart(state, range.head)) return range;
   return EditorSelection.cursor(range.head, -1, range.bidiLevel ?? undefined, range.goalColumn ?? undefined);
 }
 
@@ -823,6 +821,52 @@ function moveComposerChar(view: EditorView, forward: boolean, extend: boolean): 
   view.dispatch({ selection: next, scrollIntoView: true, userEvent: "select" });
 }
 
+/** ⌃E / ⇧⌃E 的共享入口：落点与端点语义沿用 stock `cursorLineEnd` / `selectLineEnd`
+ *  （折叠命令按 `moveToLineBoundary(head, true, false)`，扩选按 `extendSel` 形态——
+ *  undirectional 选区先翻转，anchor 不动、head 走 `lineBlockAt(head).to`），只把落在
+ *  行尾卡片锚点上的**折叠** caret 的 `assoc` 归一为 -1。一次 selection 事务；无卡文本与
+ *  行首锚点不在归一范围内。
+ *
+ *  ⇧⌃E 的两个边界（r1 review P2）：
+ *  - 归一只能作用于**最终仍折叠**的落点。反向非空选区的 head 落在行尾锚点时，stock
+ *    `EditorSelection.range` 会按 `head < anchor` 推 assoc = +1；若先归一临时空 cursor 再
+ *    构造 range，会把非空结果错误改成 -1。
+ *  - 初始 caret 已在行尾锚点时端点不变，stock `extendSel` 的端点比较会吞掉 assoc-only 修正；
+ *    这里只在「卡片归一确实改了 assoc」时放行事务。无卡端点不变仍是 stock no-op（不因
+ *    stock cursor 的 assoc 0 与当前 assoc 不同而补发事务）。 */
+function moveComposerLineEnd(view: EditorView, extend: boolean): void {
+  const selection = view.state.selection;
+  let cardAssocAdjusted = false;
+  const next = EditorSelection.create(selection.ranges.map((range) => {
+    if (!extend) {
+      return normalizedCardCaret(view.state, view.moveToLineBoundary(range, true, false));
+    }
+    // 与 stock extendSel 同形：undirectional 选区先按方向翻转，anchor 不动、head 走行尾。
+    const start = range.undirectional && range.head < range.anchor
+      ? EditorSelection.range(range.head, range.anchor)
+      : range;
+    const head = view.lineBlockAt(start.head).to;
+    // 非空结果保持 stock 的端点 / assoc 语义，不做卡片归一。
+    if (start.anchor !== head) return EditorSelection.range(start.anchor, head);
+    const normalized = normalizedCardCaret(view.state, EditorSelection.cursor(head));
+    if (normalized.assoc !== 0) cardAssocAdjusted = true;
+    return EditorSelection.range(
+      start.anchor,
+      normalized.head,
+      normalized.goalColumn ?? undefined,
+      normalized.bidiLevel || undefined,
+      normalized.assoc,
+    );
+  }), selection.mainIndex);
+  // 与 stock 同口径：折叠命令比较 assoc；扩选端点有变化就发事务，端点相同只有卡片
+  // caret 的 assoc 修正可放行（无卡时 stock selectLineEnd 是 no-op）。
+  const noChange = extend
+    ? next.eq(selection, false) && (!cardAssocAdjusted || next.eq(selection, true))
+    : next.eq(selection, true);
+  if (noChange) return;
+  view.dispatch({ selection: next, scrollIntoView: true, userEvent: "select" });
+}
+
 export function runComposerCommand(view: EditorView, command: CommandId): void {
   switch (command) {
     case "editor.select-all":
@@ -831,13 +875,13 @@ export function runComposerCommand(view: EditorView, command: CommandId): void {
     case "editor.cursor-forward": moveComposerChar(view, true, false); return;
     case "editor.cursor-backward": moveComposerChar(view, false, false); return;
     case "editor.line-start": cursorLineStart(view); return;
-    case "editor.line-end": cursorLineEnd(view); return;
+    case "editor.line-end": moveComposerLineEnd(view, false); return;
     case "editor.cursor-up": moveComposerLine(view, false); return;
     case "editor.cursor-down": moveComposerLine(view, true); return;
     case "editor.extend-char-forward": moveComposerChar(view, true, true); return;
     case "editor.extend-char-backward": moveComposerChar(view, false, true); return;
     case "editor.extend-line-start": selectLineStart(view); return;
-    case "editor.extend-line-end": selectLineEnd(view); return;
+    case "editor.extend-line-end": moveComposerLineEnd(view, true); return;
     case "editor.extend-line-up": extendComposerLine(view, false); return;
     case "editor.extend-line-down": extendComposerLine(view, true); return;
     case "editor.extend-word-forward": extendWord(view, true); return;
