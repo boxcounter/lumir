@@ -76,7 +76,7 @@
 | 40 | `40-table-fullscreen-view` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件 | full |
 | 41 | `41-editable-non-md-files` | 非 md 文本文件满 pane 且无旧栏宽手柄——键入 / dirty / ⌘S 落盘 / 撤销收窄，外部修改走同一组冲突双逃生口 | full |
 | 42 | `42-non-md-edit-guardrails` | 非 md 可编辑的护栏矩阵——二进制仍「暂不支持预览」、非 UTF-8 打开即拒、文本类不受牵连 | core |
-| 43 | `43-list-tab-indent` | 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型：有序列表只动空白、不改编号）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原 | full |
+| 43 | `43-list-tab-indent` | 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型 + 有序编号按受影响组重排）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原 | full |
 | 44 | `44-theme-live-switch` | 主题运行期切换：⌘⇧T 与 modeline 钮三档循环、逐档写回 config.json、重启后首帧持久 | full |
 | 45 | `45-tab-cycle-keys` | 标签循环键——⌃⇥ / ⌃⇧⇥ 与 ⌘⇧] / ⌘⇧[ 的真机循环语义（末端 / 首端回卷、单标签无操作） | full |
 | 46 | `46-dotfile-jsonc-highlight` | dotfile 与 JSONC 高亮——.gitignore / .gitattributes / x.jsonc 逐字节回读与语言登记，.secret 对照组仍纯文本；三类可编辑（编辑 → 回读 → ⌘S 落盘） | full |

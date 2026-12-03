@@ -8,10 +8,12 @@
 // src/cell-geometry.ts 的存在理由同源，见其文件头）。
 //
 // 纪律（与 cell-geometry.ts 同）：本文件不得出现 strip-only 不支持的语法（enum、
-// 构造函数参数属性等），且只 import @codemirror 的 state / language 与 @lezer 类型推导。
-import { EditorState } from "@codemirror/state";
-import type { Line } from "@codemirror/state";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+// 构造函数参数属性等），且只 import @codemirror 的 state / language、@lezer 类型推导与
+// 本仓的纯函数列换算（src/indent-columns.ts）。
+import { ChangeSet, EditorState } from "@codemirror/state";
+import type { Line, Text } from "@codemirror/state";
+import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
+import { columnAt, columnSpan, indentRegion, lineQuoteDepth, whitespaceToColumn } from "./indent-columns";
 
 // ---------------------------------------------------------------------------
 // 行模型（change rework-list-tab-line-model-nov27）
@@ -48,24 +50,36 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 // - **首项 TAB 无操作**：**父项 marker 行不在行集内**时，没有上一同级项的首项 / 首子项没有可
 //   跟随的位移，写入只会留下渲染态看不见的空白 diff（M239 的 S1b 理由在行模型下仍成立）。首项
 //   的续行照常按内容列宽处理；首项 SHIFT+TAB 照常按祖先层凸排。
-// - **不改写编号**（切断 M239 的 D2c）：行模型下重排会改动未选中的兄弟项；只排选中行又会制造
-//   重复 / 跳号。有序列表的显示编号由 `src/preview/lists.ts` 按 CommonMark 计算：各组以自身
-//   首项源码数字起算、组内递增；源码编号一律不改写（显示编号只是渲染结果）。
+// - **有序编号重排**（change renumber-list-on-indent-dec03，推翻 2026-11-27 的切断）：TAB /
+//   SHIFT+TAB 改变项首行的组归属后，按**最终结构**重排受影响的 OrderedList 组。新建缩进子列表
+//   首项 = 1；其余受影响组保留对应旧组的 start（顶层 start>1、既有子组非 1 起均保留），组内按
+//   新归属连续递增。行模型不搬子树，缩进父项时未选中的子项会被解析器重挂到新组——它们属于
+//   受影响组，一并重排（否则出现 1 / 3 / 4 跳号）。未受影响组与其它文本逐字节不动。
+//   编号 changes 与空白 changes 合成**一个 ChangeSet**（一次 dispatch / 一次 undo）；marker
+//   宽度变化（`9.` → `10.`）时后代缩进按 docs/specs/lists.md L9 在同一事务内同步。
 
 type ListSyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 
 /** 缩进方向（`TAB` = indent，`SHIFT+TAB` = outdent）。 */
 export type ListIndentDirection = "indent" | "outdent";
 
-/** 一次按键的编辑面：只含行首空白区间（设计口径见上）。 */
+/** 一次按键的编辑面：行首空白、受影响有序项的 marker 数字段、后代缩进补偿（设计口径见上）。 */
 export interface ListIndentEdit {
-  changes: { from: number; to: number; insert: string }[];
+  changes: ChangeSet;
 }
 
 /** 一次按键里每个**项首行**被处理 `ListItem` 的实际位移（键 = 旧树里的 `ListItem.from`）：
  *  TAB 记插入的空格数（正）、SHIFT+TAB 记实际删除的空格数（负）、该行没写记 0。只收行集内
  *  的项首行——父项 marker 行不在行集内时查不到，联动不生效。 */
 type LineShifts = Map<number, number>;
+
+/** 一次按键里真正被移动的项首行；`follow` 表示按父项位移跟随（组归属不变）。 */
+interface LineMove {
+  line: number;
+  kind: "indent" | "outdent" | "follow";
+  item: ListSyntaxNode;
+  delta: number;
+}
 
 /** 落在这些节点内的行一律不写（代码块 / 表格 / HTML 块），即便它们嵌在某个列表项里。 */
 const LIST_INDENT_CODE_BLOCK_NODES = new Set(["FencedCode", "CodeBlock", "Table", "HTMLBlock"]);
@@ -163,6 +177,28 @@ function itemContentColumn(state: EditorState, item: ListSyntaxNode): number | n
   return column;
 }
 
+/** 列表节点的直接 `ListItem` 子节点（组内成员，按文档序）。 */
+function listItemsOf(list: ListSyntaxNode): ListSyntaxNode[] {
+  const items: ListSyntaxNode[] = [];
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name === "ListItem") items.push(child);
+  }
+  return items;
+}
+
+/** 缩进后本项会并入的既有子列表（M239 D2c 的并入判定）；不并入时 null（另起一个新列表）。 */
+function joinedSublist(
+  state: EditorState,
+  prev: ListSyntaxNode,
+  type: string,
+  targetColumn: number,
+): ListSyntaxNode | null {
+  const last = prev.lastChild;
+  if (!last || last.name !== type) return null;
+  const first = listItemsOf(last)[0];
+  return first && itemMarkerColumn(state, first) === targetColumn ? last : null;
+}
+
 /** 一行的步长：项首行先查父项联动（父项 marker 行在位移表里时按父项移动后的内容列），否则用
  *  结构目标（上一同级项内容列 / 祖先项 marker 列）；续行用所属项的内容列宽。返回 null = 该行
  *  没有可写的缩进 / 凸排目标。 */
@@ -205,13 +241,15 @@ function lineDelta(
 
 /** 单行的编辑：TAB 在行首结构前缀之后插空格；SHIFT+TAB 删该前缀末尾不超过步长的空白。
  *  项首行顺手把**实际位移**记进 `shifts`（TAB 正、SHIFT+TAB 负、没写记 0），供后面的子项
- *  按文档序读取——行集按文档序处理，父项 marker 行一定先于它的子项出现。 */
+ *  按文档序读取——行集按文档序处理，父项 marker 行一定先于它的子项出现。真正写出了编辑的
+ *  项首行同时记进 `moves`，供编号重排按最终结构判定受影响组。 */
 function lineEdit(
   state: EditorState,
   tree: ReturnType<typeof syntaxTree>,
   line: Line,
   dir: ListIndentDirection,
   shifts: LineShifts,
+  moves: LineMove[],
 ): { from: number; to: number; insert: string } | null {
   if (/^\s*$/.test(line.text)) return null; // 纯空白行不写
   const item = listItemForLine(state, tree, line);
@@ -219,6 +257,8 @@ function lineEdit(
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const first = state.doc.lineAt(mark.from).from === line.from;
+  const parent = first ? ancestorListItem(item) : null;
+  const follow = parent !== null && shifts.has(parent.from);
   const delta = lineDelta(state, item, first, dir, shifts);
   if (delta === null || delta <= 0) {
     if (first) shifts.set(item.from, 0);
@@ -227,7 +267,10 @@ function lineEdit(
 
   if (dir === "indent") {
     const at = line.from + linePrefixEnd(line.text);
-    if (first) shifts.set(item.from, delta);
+    if (first) {
+      shifts.set(item.from, delta);
+      moves.push({ line: line.number, kind: follow ? "follow" : "indent", item, delta });
+    }
     return { from: at, to: at, insert: " ".repeat(delta) };
   }
 
@@ -238,9 +281,342 @@ function lineEdit(
     return null;
   }
   const written = Math.min(delta, available);
-  if (first) shifts.set(item.from, -written);
+  if (first) {
+    shifts.set(item.from, -written);
+    moves.push({ line: line.number, kind: follow ? "follow" : "outdent", item, delta: written });
+  }
   const from = editable.to - written;
   return { from: line.from + from, to: line.from + editable.to, insert: "" };
+}
+
+// ---------------------------------------------------------------------------
+// 有序编号重排（change renumber-list-on-indent-dec03）
+// ---------------------------------------------------------------------------
+//
+// 判定全部按**移动后的最终结构**：先把行首空白 changes 应用到文档得到中间文档，再用同一份
+// markdown 语言 parser 解析受影响项所在的顶层块。只解析这些块（不是整篇），超长文档仍按
+// 25ms 预算推进旧树；新结构本身总是覆盖完整块。
+//
+// 受影响组 = 最终组的成员集合与「对应旧组」不同，或该组是本次 indent 新建的子列表。对应旧组
+// **按最终组首项在旧结构中的组**确定（首项不可得时才退回成员多数）。只重排 OrderedList；组内
+// 有未移动旧成员时 start 取对应旧组首项的源码数字，整组都是本次移动项的凸排新建组取首项原编号，
+// 新建缩进子列表取 1。未受影响组与其它文本逐字节不动。
+
+interface GroupMember {
+  line: number;
+  markerFrom: number;
+  markerTo: number;
+  digits: string | null;
+  itemTo: number;
+}
+
+interface ListGroupSnapshot {
+  type: string;
+  key: string;
+  startLine: number;
+  blockStartLine: number;
+  blockEndLine: number;
+  startDigits: string | null;
+  memberLines: number[];
+  memberSet: Set<number>;
+  memberByLine: Map<number, GroupMember>;
+}
+
+/** 收集 `tree` 里的全部列表组快照。`mapPos` 把树内位置映射为 `doc` 的绝对位置（整篇解析 =
+ *  恒等；切片解析 = 加切片起点）。 */
+function collectListGroups(
+  tree: ReturnType<typeof syntaxTree>,
+  doc: Text,
+  mapPos: (pos: number) => number,
+): ListGroupSnapshot[] {
+  const groups: ListGroupSnapshot[] = [];
+  const clamp = (pos: number): number => Math.min(Math.max(pos, 0), doc.length);
+  tree.iterate({
+    enter: (ref) => {
+      if (ref.name !== "OrderedList" && ref.name !== "BulletList") return;
+      const node = ref.node;
+      const memberLines: number[] = [];
+      const memberByLine = new Map<number, GroupMember>();
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.name !== "ListItem") continue;
+        const mark = child.getChild("ListMark");
+        if (!mark) continue;
+        const markerFrom = clamp(mapPos(mark.from));
+        const markerTo = clamp(mapPos(mark.to));
+        const line = doc.lineAt(markerFrom);
+        const text = doc.sliceString(markerFrom, markerTo);
+        const digits = /^(\d{1,9})[.)]$/.exec(text)?.[1] ?? null;
+        memberLines.push(line.number);
+        memberByLine.set(line.number, {
+          line: line.number,
+          markerFrom,
+          markerTo,
+          digits,
+          itemTo: clamp(mapPos(child.to)),
+        });
+      }
+      if (memberLines.length === 0) return;
+      let top: ListSyntaxNode = node;
+      while (top.parent && top.parent.name !== "Document") top = top.parent;
+      const blockFrom = clamp(mapPos(top.from));
+      const blockTo = clamp(mapPos(top.to));
+      const blockStartLine = doc.lineAt(blockFrom).number;
+      const blockEndLine = doc.lineAt(Math.max(blockFrom, blockTo - 1)).number;
+      const first = memberByLine.get(memberLines[0]);
+      groups.push({
+        type: ref.name,
+        key: `${ref.name}:${doc.lineAt(clamp(mapPos(node.from))).number}`,
+        startLine: doc.lineAt(clamp(mapPos(node.from))).number,
+        blockStartLine,
+        blockEndLine,
+        startDigits: first?.digits ?? null,
+        memberLines,
+        memberSet: new Set(memberLines),
+        memberByLine,
+      });
+    },
+  });
+  return groups;
+}
+
+/** 行首 marker 数字段的兜底定位（旧树没覆盖到该行时用）：引用前缀 + 缩进之后、`\d{1,9}` + `.` / `)`。 */
+function markerDigitsInLine(text: string): { offset: number; digits: string } | null {
+  const hit = /^([ \t]*(?:>[ \t]*)*)(\d{1,9})[.)]/.exec(text);
+  return hit ? { offset: hit[1].length, digits: hit[2] } : null;
+}
+
+/** 一行真正处于几层 Blockquote 里：按语法树从行首结构前缀之后向上数 `Blockquote` 祖先。
+ *  围栏 / 缩进代码块里的 `>` 是 CodeText（代码正文），不是引用前缀——按文本数 `>` 会把补偿
+ *  写到代码正文里（reviewer P1-3）。树没覆盖该行时退回文本判定。 */
+function treeQuoteDepth(tree: ReturnType<typeof syntaxTree>, line: Line): number {
+  const anchor = Math.min(line.from + linePrefixEnd(line.text), line.to);
+  let node: ListSyntaxNode | null = tree.resolveInner(anchor, anchor === line.to ? -1 : 1);
+  let depth = 0;
+  while (node && node.name !== "Document") {
+    if (node.name === "Blockquote") depth += 1;
+    node = node.parent;
+  }
+  return depth;
+}
+
+/** 把一次「后代缩进平移」合并到该行已有的行首空白编辑上；返回合并后的编辑（null = 不写）。
+ *  `delta` 是列数（正 = 右移、负 = 左移）；tab 按 CommonMark 4 列制表位换算。`depth` 是该行
+ *  真实的 Blockquote 层数（由语法树给出，代码正文里的 `>` 不算）。 */
+function mergeIndentShift(
+  line: Line,
+  base: { from: number; to: number; insert: string } | null,
+  delta: number,
+  depth: number,
+): { from: number; to: number; insert: string } | null {
+  if (delta === 0) return base;
+  const region = indentRegion(line.text, depth);
+  if (!region) return base;
+  const oldSegment = line.text.slice(region.start, region.end);
+  let segment = oldSegment;
+  if (base) {
+    if (base.insert !== "" && base.from === line.from + region.end && base.to === base.from) {
+      segment += base.insert;
+    } else if (base.insert === "" && base.to === line.from + region.end) {
+      segment = segment.slice(0, Math.max(0, segment.length - (base.to - base.from)));
+    } else {
+      return base; // 非行首空白编辑：不合并，保留原编辑
+    }
+  }
+  if (delta > 0) {
+    segment += " ".repeat(delta);
+  } else {
+    const remove = -delta;
+    const trailingSpaces = / *$/.exec(segment)?.[0].length ?? 0;
+    if (trailingSpaces >= remove) {
+      segment = segment.slice(0, segment.length - remove);
+    } else {
+      const startColumn = columnAt(line.text, region.start);
+      const endColumn = startColumn + columnSpan(segment, startColumn);
+      segment = whitespaceToColumn(startColumn, Math.max(startColumn, endColumn + delta));
+    }
+  }
+  if (segment === oldSegment) return base;
+  return { from: line.from + region.start, to: line.from + region.end, insert: segment };
+}
+
+/** 装配一次按键的全部 changes：行首空白（含被后代平移替换的行）+ 编号数字段。
+ *  同一行的缩进编辑与编号编辑相邻时合成一条 change，避免同一位置出现插入 + 替换。 */
+function assembleChanges(
+  state: EditorState,
+  lineEdits: { from: number; to: number; insert: string }[],
+  indentByLine: Map<number, { from: number; to: number; insert: string }>,
+  numbers: { line: number; from: number; to: number; insert: string }[],
+): ChangeSet {
+  const byLine = new Map<number, { from: number; to: number; insert: string }>();
+  for (const edit of lineEdits) byLine.set(state.doc.lineAt(edit.from).number, edit);
+  for (const [lineNo, edit] of indentByLine) byLine.set(lineNo, edit);
+  const numbersByLine = new Map<number, { from: number; to: number; insert: string }>();
+  for (const { line, ...edit } of numbers) numbersByLine.set(line, edit);
+  const out: { from: number; to: number; insert: string }[] = [];
+  const lineNumbers = new Set<number>([...byLine.keys(), ...numbersByLine.keys()]);
+  for (const lineNo of lineNumbers) {
+    const indent = byLine.get(lineNo);
+    const number = numbersByLine.get(lineNo);
+    if (indent && number) {
+      if (indent.to === number.from) {
+        out.push({ from: indent.from, to: number.to, insert: indent.insert + number.insert });
+      } else {
+        out.push(indent, number);
+      }
+    } else if (indent) {
+      out.push(indent);
+    } else if (number) {
+      out.push(number);
+    }
+  }
+  out.sort((a, b) => a.from - b.from || a.to - b.to);
+  return ChangeSet.of(out, state.doc.length);
+}
+
+/** 按最终结构重排受影响的有序组，返回其后代缩进平移与编号替换（都在**旧文档**坐标里）。 */
+function renumberAfterMove(
+  state: EditorState,
+  tree: ReturnType<typeof syntaxTree>,
+  midDoc: Text,
+  structuralMoves: LineMove[],
+  lineEdits: { from: number; to: number; insert: string }[],
+  movedLines: Set<number>,
+): {
+  indentByLine: Map<number, { from: number; to: number; insert: string }>;
+  numbers: { line: number; from: number; to: number; insert: string }[];
+} {
+  const empty = { indentByLine: new Map(), numbers: [] };
+  // 初始树已覆盖整篇时不再推进解析（常见小文档零额外成本）；超长文档仍受 25ms 预算约束。
+  const oldTree = tree.length >= state.doc.length ? tree : ensureSyntaxTree(state, state.doc.length, 25) ?? tree;
+  const oldGroups = collectListGroups(oldTree, state.doc, (pos) => pos);
+  const oldByKey = new Map(oldGroups.map((group) => [group.key, group]));
+  const oldByLine = new Map<number, ListGroupSnapshot>();
+  const oldMemberByLine = new Map<number, GroupMember>();
+  for (const group of oldGroups) {
+    for (const line of group.memberLines) {
+      oldByLine.set(line, group);
+      const member = group.memberByLine.get(line);
+      if (member) oldMemberByLine.set(line, member);
+    }
+  }
+
+  // indent 新建子列表的首行：上一同级项没有同型、同列的末位子列表。
+  const newSublistFirst = new Set<number>();
+  for (const move of structuralMoves) {
+    if (move.kind !== "indent") continue;
+    const parent = move.item.parent;
+    if (!parent || (parent.name !== "BulletList" && parent.name !== "OrderedList")) continue;
+    const prev = previousSiblingItem(move.item);
+    if (!prev) continue;
+    const own = itemMarkerColumn(state, move.item);
+    if (own === null) continue;
+    if (joinedSublist(state, prev, parent.name, own + move.delta) === null) newSublistFirst.add(move.line);
+  }
+
+  let sliceStartLine = Number.POSITIVE_INFINITY;
+  let sliceEndLine = 0;
+  for (const move of structuralMoves) {
+    const group = oldByLine.get(move.line);
+    if (!group) continue;
+    sliceStartLine = Math.min(sliceStartLine, group.blockStartLine);
+    sliceEndLine = Math.max(sliceEndLine, group.blockEndLine);
+  }
+  if (!Number.isFinite(sliceStartLine) || sliceEndLine < sliceStartLine) return empty;
+  if (sliceStartLine < 1 || sliceEndLine > midDoc.lines) return empty;
+
+  const lang = state.facet(language);
+  if (!lang) return empty;
+  const sliceFrom = midDoc.line(sliceStartLine).from;
+  const sliceTo = midDoc.line(sliceEndLine).to;
+  const sliceTree = lang.parser.parse(midDoc.sliceString(sliceFrom, sliceTo));
+  const midGroups = collectListGroups(sliceTree, midDoc, (pos) => sliceFrom + pos);
+
+  const numbers: { line: number; from: number; to: number; insert: string }[] = [];
+  const widthShift = new Map<number, number>();
+
+  for (const group of midGroups) {
+    if (group.type !== "OrderedList") continue;
+    const lines = group.memberLines;
+    const firstLine = lines[0];
+    // 对应旧组按**最终组首项**在旧结构里的组确定：缩进并入既有子列表时首项是既有项（保留其
+    // start），凸排并回祖先组时首项是祖先（保留祖先组 start），首项离开时新首项承接旧组。
+    // 成员多数在「移动项多于目标原成员」时会错取被移动项的原组（reviewer P1-1 反例 A/B）。
+    const firstOld = oldByLine.get(firstLine);
+    let oldGroup = firstOld;
+    if (!oldGroup) {
+      // 旧树没覆盖首行时的兜底（超长列表的解析预算边界）：退回成员多数。
+      const counts = new Map<string, number>();
+      for (const line of lines) {
+        const key = oldByLine.get(line)?.key;
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      let bestKey: string | null = null;
+      let bestCount = -1;
+      for (const [key, count] of counts) {
+        if (count > bestCount) {
+          bestKey = key;
+          bestCount = count;
+        }
+      }
+      oldGroup = bestKey ? oldByKey.get(bestKey) : undefined;
+    }
+    const same =
+      oldGroup !== undefined &&
+      lines.length === oldGroup.memberLines.length &&
+      lines.every((line) => oldGroup.memberSet.has(line));
+    if (same) continue;
+
+    // 全部成员都是本次移动项 ⇒ 该组没有旧成员可承接，是凸排新建的组：start 取首项移动前的
+    // 源码数字（reviewer P1-1 跨类型反例：`2. y` 凸排后仍是 2，不回退到旧子组 start 1）。
+    // 缩进新建的子列表由 newSublistFirst 单独判为 1（优先于本条）。
+    const allMoved = lines.every((line) => movedLines.has(line));
+    const ownDigits =
+      oldMemberByLine.get(firstLine)?.digits ??
+      markerDigitsInLine(state.doc.line(firstLine).text)?.digits ??
+      null;
+    const start = newSublistFirst.has(firstLine)
+      ? 1
+      : allMoved
+        ? Number(ownDigits ?? group.startDigits ?? "1")
+        : firstOld?.startDigits
+          ? Number(firstOld.startDigits)
+          : Number(group.startDigits ?? "1");
+    lines.forEach((line, index) => {
+      const oldMember = oldMemberByLine.get(line);
+      const digits = oldMember?.digits ?? markerDigitsInLine(state.doc.line(line).text)?.digits;
+      if (!digits) return;
+      const target = String(start + index);
+      if (digits === target) return;
+      const from = oldMember?.markerFrom ?? state.doc.line(line).from + (markerDigitsInLine(state.doc.line(line).text)?.offset ?? 0);
+      numbers.push({ line, from, to: from + digits.length, insert: target });
+      const delta = target.length - digits.length;
+      if (delta === 0 || !oldMember) return;
+      const markerLine = state.doc.line(line);
+      const endPos = Math.min(oldMember.itemTo, state.doc.length);
+      if (endPos <= markerLine.to) return;
+      const endLine = state.doc.lineAt(endPos - 1).number;
+      for (let number = line + 1; number <= endLine; number += 1) {
+        const child = state.doc.line(number);
+        if (child.from >= endPos) break;
+        if (/^\s*$/.test(child.text)) continue;
+        // L9：所有后代非空白行都随 marker 宽度平移，不受是否选中限制（reviewer P1-2）。
+        widthShift.set(number, (widthShift.get(number) ?? 0) + delta);
+      }
+    });
+  }
+
+  if (numbers.length === 0 && widthShift.size === 0) return empty;
+  const baseByLine = new Map<number, { from: number; to: number; insert: string }>();
+  for (const edit of lineEdits) baseByLine.set(state.doc.lineAt(edit.from).number, edit);
+  const indentByLine = new Map<number, { from: number; to: number; insert: string }>();
+  for (const [lineNo, delta] of widthShift) {
+    if (delta === 0) continue;
+    const line = state.doc.line(lineNo);
+    const depth = line.to <= oldTree.length ? treeQuoteDepth(oldTree, line) : lineQuoteDepth(line.text);
+    const merged = mergeIndentShift(line, baseByLine.get(lineNo) ?? null, delta, depth);
+    if (merged) indentByLine.set(lineNo, merged);
+  }
+  return { indentByLine, numbers };
 }
 
 /** 列表行缩进（TAB / SHIFT+TAB）的纯判定：返回一次 dispatch 的 changes，无操作时 null。 */
@@ -254,11 +630,23 @@ export function listIndentChange(state: EditorState, dir: ListIndentDirection): 
   // `touchedLines` 已按文档序排好：父项 marker 行先于子项处理，位移表因此总在子项判定前就绪。
   const shifts: LineShifts = new Map();
   const edits: { from: number; to: number; insert: string }[] = [];
+  const moves: LineMove[] = [];
   for (const line of lines) {
-    const edit = lineEdit(state, tree, line, dir, shifts);
+    const edit = lineEdit(state, tree, line, dir, shifts, moves);
     if (edit) edits.push(edit);
   }
   if (edits.length === 0) return null;
   edits.sort((a, b) => a.from - b.from || a.to - b.to);
-  return { changes: edits };
+
+  const structural = moves.filter((move) => move.kind !== "follow");
+  if (structural.length === 0) return { changes: ChangeSet.of(edits, state.doc.length) };
+
+  // 行首空白先落到中间文档；重排只解析受影响项所在的顶层块，不解析整篇。
+  const whitespace = ChangeSet.of(edits, state.doc.length);
+  const midDoc = whitespace.apply(state.doc);
+  const movedLines = new Set(moves.map((move) => move.line));
+  const renumber = renumberAfterMove(state, tree, midDoc, structural, edits, movedLines);
+  // 后代缩进平移已在 renumber 里合并到该行已有的行首空白编辑上；装配时按行覆盖。
+  const changes = assembleChanges(state, edits, renumber.indentByLine, renumber.numbers);
+  return { changes };
 }

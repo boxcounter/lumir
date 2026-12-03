@@ -2,8 +2,8 @@
 id: "43-list-tab-indent"
 item: 43
 tier: full
-title: 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型：有序列表只动空白、不改编号）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原
-fixtures: [list-indent-bullet.md, list-indent-ordered.md, list-indent-quote.md, list-indent-nested.md, list-indent-paragraph.md, code-outline.js]
+title: 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型 + 有序编号按受影响组重排）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原
+fixtures: [list-indent-bullet.md, list-indent-ordered.md, list-indent-ordered-siblings.md, list-indent-quote.md, list-indent-nested.md, list-indent-paragraph.md, code-outline.js]
 open: list-indent-bullet.md
 marker: "alpha"
 config:
@@ -163,23 +163,68 @@ steps:
       - label: q 落在 dos 这一行 ⇒ 落点已钉住
         editor: { has: "dosq" }
 
-  - name: 按 ⌘J：步长 3（`2. ` 的内容列）且源码编号保持字面 `2.`（行模型切断 D2c 重排）
+  - name: 按 ⌘J：步长 3（`2. ` 的内容列），新子列表首项按新组重排为 `1.`
     do: key
     key: "cmd+j"
   - name: 按 ⌘S 落盘（⌘S 发两次换一次丢键的容错）
     do: keys
     keys: ["cmd+s", "cmd+s"]
-  - name: 落盘后核对缩进与编号不动
+  - name: 落盘后核对缩进与新子列表编号
     do: sleep
     ms: 1200
     expect:
-      - label: dos 成为 uno 的子项且源码编号保持 `2.`（`   2. dosq`，3 空格 = `1. ` 的内容列宽）
-        file: { path: list-indent-ordered.md, has: "/^   2\\. dosq$/" }
-      - label: 反向：原来的 `2. dosq` 不再存在
+      - label: dos 成为 uno 的子项且新子列表首项为 `1.`（`   1. dosq`，3 空格 = `1. ` 的内容列宽）
+        file: { path: list-indent-ordered.md, has: "/^   1\\. dosq$/" }
+      - label: 反向：原来的 `2. dosq` 不再存在（编号真的被重排，不是只动空白）
         file: { path: list-indent-ordered.md, not: "/^2\\. dosq$/" }
-      - label: 原分组第一项 `1. uno` 逐字节未动（行模型不改写任何编号）
+      - label: 原分组第一项 `1. uno` 逐字节未动
         file: { path: list-indent-ordered.md, has: "/^1\\. uno$/" }
-      - shot: dos-缩进与编号不动
+      - shot: dos-缩进与新子列表编号
+
+  - name: 换文件：有序列表的顶层兄弟（`1. uno` / `2. dos` / `3. tres` / `4. cuatro`）
+    do: open
+    file: list-indent-ordered-siblings.md
+    marker: "dos"
+    expect:
+      - label: 新文件已装载（渲染态可读）
+        editor: { has: "cuatro" }
+
+  - name: 建立编辑器焦点（新会话光标在文档首行）
+    do: clickEditor
+    expect:
+      - label: 焦点在编辑器正文里
+        ax: { focused: "AXTextArea" }
+
+  - name: 移到第 2 行（`2. dos`）到行尾并键入见证字符
+    do: keys
+    keys: ["ctrl+n", "ctrl+e", "q"]
+    expect:
+      - label: q 落在 dos 这一行 ⇒ 落点已钉住
+        editor: { has: "dosq" }
+
+  - name: 按 ⌘J：dos 缩进为子项，顶层后续兄弟按新归属前移
+    do: key
+    key: "cmd+j"
+  - name: 按 ⌘S 落盘（⌘S 发两次换一次丢键的容错）
+    do: keys
+    keys: ["cmd+s", "cmd+s"]
+  - name: 落盘后核对顶层兄弟重排
+    do: sleep
+    ms: 1200
+    expect:
+      - label: dos 成为 uno 的子项，新子列表首项 `1.`
+        file: { path: list-indent-ordered-siblings.md, has: "/^   1\\. dosq$/" }
+      - label: 顶层剩余项按新顺序连续：`2. tres`
+        file: { path: list-indent-ordered-siblings.md, has: "/^2\\. tres$/" }
+      - label: 顶层剩余项按新顺序连续：`3. cuatro`
+        file: { path: list-indent-ordered-siblings.md, has: "/^3\\. cuatro$/" }
+      - label: 反向：原来的 `3. tres` 不再存在（顶层没有跳号）
+        file: { path: list-indent-ordered-siblings.md, not: "/^3\\. tres$/" }
+      - label: 反向：原来的 `4. cuatro` 不再存在
+        file: { path: list-indent-ordered-siblings.md, not: "/^4\\. cuatro$/" }
+      - label: 首项 `1. uno` 逐字节未动
+        file: { path: list-indent-ordered-siblings.md, has: "/^1\\. uno$/" }
+      - shot: 顶层兄弟重排
 
   - name: 换文件：引用内的列表（`> - echo` / `> - foxtrot`）
     do: open
@@ -339,8 +384,10 @@ steps:
 teardown:
   - label: 收尾：bravo 已由一次撤销还原（`- bravoq`）
     file: { path: list-indent-bullet.md, has: "/^- bravoq$/" }
-  - label: 收尾：有序列表的 dos 停在缩进、编号未重排的形态
-    file: { path: list-indent-ordered.md, has: "/^   2\\. dosq$/" }
+  - label: 收尾：有序列表的 dos 停在缩进、新子列表首项为 1 的形态
+    file: { path: list-indent-ordered.md, has: "/^   1\\. dosq$/" }
+  - label: 收尾：顶层兄弟重排后的形态（子项 1、顶层 2 / 3）
+    file: { path: list-indent-ordered-siblings.md, has: "/^2\\. tres$/" }
   - label: 收尾：引用内列表停在 `>   - foxtrotq`
     file: { path: list-indent-quote.md, has: "/^>   - foxtrotq$/" }
   - label: 收尾：嵌套列表里 charlie 停在再缩一层的形态
@@ -365,17 +412,18 @@ Alex 节点 1 裁决（D1a / D2c / D3a / D4a / D5a）把 `Tab` / `Shift-Tab` 绑
 上走一遍「按键 → 键位层分发 → 语法树归属判定 → 源码写回 → 落盘」——**验的是命令本身与它下游的一切**。
 
 **`Tab` / `Shift-Tab` 这个键本身的链路在真机上未验**（`press_key("tab")` 不落 WKWebView），它的判据
-落在 chromium：`tests/visual/scenes/m239-list-tab-indent.spec.ts`（真 CM + 真键位层，15 条用例：单行 / 引用 /
+落在 chromium：`tests/visual/scenes/m239-list-tab-indent.spec.ts`（真 CM + 真键位层，19 条用例：单行 / 引用 /
 有序 / 首项 / 不带子树 / 多行选区（正向 + 反向，含选区 anchor / head 映射与方向）/ 尾落行首 /
 混合选区（含 head 在段落）/ 多行撤销 / `[keys]` 解绑 Tab 的反向对照）。两层合起来才等于「D1a–D4a 全部落地」——**不要把本场景的 PASS 读成
 「Tab 也验过了」**（REVIEW.md 「覆盖声明超出真实验证」条）。
 
 1. **无序列表缩进**：`- bravo`（第二项）按 ⌘J 变 `  - bravoq`（步长 2 = 上一同级项的内容列）。
 2. **一次撤销**：同一现场按一次 ⌘Z，源文件回到 `- bravoq`（单次 dispatch = 一步撤销）。
-3. **有序列表缩进、编号不改写**：`2. dos` 变 `   2. dosq`——3 空格是 `2. ` 的内容列宽（固定 2
-   空格在有序列表上**嵌不进去**，实测见旧 change 的 design §3）；行模型（change
-   rework-list-tab-line-model-nov27）切断 D2c 的分组重排，源码编号保持字面 `2.`，原分组第一项
-   `1. uno` 逐字节不动。显示编号由渲染层按组序计算，不读源码数字。
+3. **有序列表缩进、受影响组重排**：`2. dos` 变 `   1. dosq`——3 空格是 `1. ` 的内容列宽（固定 2
+   空格在有序列表上**嵌不进去**，实测见旧 change 的 design §3）；change
+   renumber-list-on-indent-dec03 起，新子列表首项为 `1.`，原分组第一项 `1. uno` 逐字节不动。
+   顶层兄弟形态另用 `list-indent-ordered-siblings.md` 验：`2. dos` 缩进后，`3. tres` / `4. cuatro`
+   前移为 `2.` / `3.`（没有跳号）。
 4. **引用内列表**：`> - foxtrot` 变 `>   - foxtrotq`（2 空格加在最内层 `>` 之后）。
 5. **嵌套列表再缩一层**：`  - charlie`（与 bravo 同层）变 `    - charlieq`，兄弟项 bravo 逐字节不动。
 6. **无操作三形态**：列表第一项 ⌘J（没有可嵌套的父项）、顶层项 ⌘⇧J（D3a）、非列表行 ⌘J / ⌘⇧J
@@ -388,7 +436,7 @@ Alex 节点 1 裁决（D1a / D2c / D3a / D4a / D5a）把 `Tab` / `Shift-Tab` 绑
 
 | 要判的东西 | 通道 | 为什么不是别的 |
 |---|---|---|
-| 源码写回（缩进量、编号不动） | **落盘后的 vault 文件**（行锚点正则） | 编辑器内容的 AX 读数 = **渲染后**文本：列表标记被 widget 替换、行首空白不进 AX（README「已知边界」）——源码级判据只能从磁盘取 |
+| 源码写回（缩进量、编号重排） | **落盘后的 vault 文件**（行锚点正则） | 编辑器内容的 AX 读数 = **渲染后**文本：列表标记被 widget 替换、行首空白不进 AX（README「已知边界」）——源码级判据只能从磁盘取 |
 | 写盘时机 | **用户的 ⌘S（发两次换一次丢键的容错）+ 等 1200ms** | M278 起写盘只由用户的显式动作触发（自动保存整条移除），⌘S 是唯一通道。旧写法的顾虑是「⌘S 丢键会让负向断言假绿」——现在由**配对的磁盘断言**兜住：保存那一步同时断言正向内容在场（丢键即红），负向断言的同一步里因此不可能空过（REVIEW.md 「断言等价于子串 / 读不到当成空」条的两条纪律） |
 | 命令是否真的被注入落实 | **每个用例先键入见证字符 `q` 并回读**（`bravoq` / `dosq` / `foxtrotq` / `charlieq`） | `keys` 的可打印序列走「回读 + 只在字节未变时重试」，落地即被证实；q 落在正确的行才说明定位键（⌃N / ⌃E）也落了地。**这条同时是后面文件断言的正观测**（REVIEW.md 「断言等价于子串」条：负向断言必须有配对的活观测） |
 | dirty 是否被点亮 | **标签读屏名里的「（未保存）」（D90）** | 套件读不到 dirty 位；标签 aria-label 是它唯一的可读出口。且只在**从未被编辑过**的文件上断言（fresh fixture），断言才有区分度 |

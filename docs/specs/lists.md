@@ -209,7 +209,8 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
   文档其余部分 MUST 逐字节不变。
 - 平移 MUST 发生在触发它的编辑事务内：一次 `Enter` = 一个事务，一次 undo 完整还原文档与
   选区。MUST NOT 在保存链路修补、MUST NOT 全局格式化、MUST NOT 引入新的缩进单位、MUST NOT
-  改写 Lumir 的复合显示编号（源码字面编号的变化只来自上游重排）。
+  改写 Lumir 的 CommonMark 显示编号（各组按自身首项源码数字起算，见 N1；源码字面编号的变化
+  只来自上游重排）。
 - 后代里的空白行 MUST NOT 被写入行尾空白。新插入的 marker 行不是「已有项的内容列变化」，
   不在本条内。
 
