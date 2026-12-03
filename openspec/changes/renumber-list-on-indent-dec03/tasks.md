@@ -54,5 +54,24 @@
 - [x] 4.3 `tests/visual` 的 tsc 与 m239 场景通过（本地全量视觉留主会话）。
 - [x] 4.4 反向必红读数与恢复后绿读数记入证据。
 - [x] 4.5 节点 2 记录按 proposal 的五态表填写（implemented / released / machine PASS /
-      native PASS / archived），失败项按四类归因。**待实现提交 hash 落定后补 `implemented` 与
-      `archived` 读取**；native PASS 记「否：阻塞，见 3.6」。
+      native PASS / archived），失败项按四类归因；native PASS 记「否：阻塞，见 3.6」。
+
+
+## 5. Reviewer 返修（K3 verdict CHANGES_REQUESTED，2026-12-03）
+
+- [x] 5.1 P1-1：对应旧组改为**最终组首项**在旧结构中的组（不是成员多数）；全部成员都是移动项
+      的新建组 start 取首项原编号。生产反例 A（并入既有子组、移动项多于原成员）、B（整子组
+      凸排回祖先组）、跨类型凸排各补单测。反向必红：退回旧「多数 + 旧组 start」口径 → A/B/跨类型
+      3 条红（A `1/2/3/4`、B `7/8/9/10`、跨类型 `1. y`），恢复 55/55 绿。
+- [x] 5.2 P1-2：宽度同步覆盖**所有**旧后代非空白行，取消 onlySelected；补「只缩进父项、未选中
+      child 4→3」反例。反向必红：恢复 onlySelected → 5 条红（含 child 停在 4），恢复 55/55 绿。
+- [x] 5.3 P1-3：引用层数按语法树 `Blockquote` 祖先进数确定，CodeText 里的 `>` 不当引用前缀；
+      补围栏代码正文 `   > code` 反例（补偿后 `    > code`）与引用内围栏反例。反向必红：退回
+      按文本数 `>` → 2 条红（`   >  code` / 引用内 `>    >  code`），恢复 55/55 绿。
+- [x] 5.4 P2：改准 spec 中两条旧行为 scenario（父项 10→1、互逆 1→10），并把「未受影响组」
+      fixture 用段落隔开（空行不结束列表）。
+- [x] 5.5 P3：acceptance 43 的 m239 计数 15→19、「编号不动」→「编号重排」；proposal 计数用
+      独立复跑；4.5 移除「待补」措辞。
+- [x] 5.6 逐项跑生产反例（`p1-counterexamples.mjs` 5/5）、相关单测 55/55、全量前端单测
+      2334/2334、tsc、m239 19/19、docs-check / validate 40/40 / archive-check；P1-1/2/3 新增
+      断言各做反向必红（3 / 5 / 2 红），恢复后全绿。

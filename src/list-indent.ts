@@ -384,15 +384,30 @@ function markerDigitsInLine(text: string): { offset: number; digits: string } | 
   return hit ? { offset: hit[1].length, digits: hit[2] } : null;
 }
 
+/** 一行真正处于几层 Blockquote 里：按语法树从行首结构前缀之后向上数 `Blockquote` 祖先。
+ *  围栏 / 缩进代码块里的 `>` 是 CodeText（代码正文），不是引用前缀——按文本数 `>` 会把补偿
+ *  写到代码正文里（reviewer P1-3）。树没覆盖该行时退回文本判定。 */
+function treeQuoteDepth(tree: ReturnType<typeof syntaxTree>, line: Line): number {
+  const anchor = Math.min(line.from + linePrefixEnd(line.text), line.to);
+  let node: ListSyntaxNode | null = tree.resolveInner(anchor, anchor === line.to ? -1 : 1);
+  let depth = 0;
+  while (node && node.name !== "Document") {
+    if (node.name === "Blockquote") depth += 1;
+    node = node.parent;
+  }
+  return depth;
+}
+
 /** 把一次「后代缩进平移」合并到该行已有的行首空白编辑上；返回合并后的编辑（null = 不写）。
- *  `delta` 是列数（正 = 右移、负 = 左移）；tab 按 CommonMark 4 列制表位换算。 */
+ *  `delta` 是列数（正 = 右移、负 = 左移）；tab 按 CommonMark 4 列制表位换算。`depth` 是该行
+ *  真实的 Blockquote 层数（由语法树给出，代码正文里的 `>` 不算）。 */
 function mergeIndentShift(
   line: Line,
   base: { from: number; to: number; insert: string } | null,
   delta: number,
+  depth: number,
 ): { from: number; to: number; insert: string } | null {
   if (delta === 0) return base;
-  const depth = lineQuoteDepth(line.text);
   const region = indentRegion(line.text, depth);
   if (!region) return base;
   const oldSegment = line.text.slice(region.start, region.end);
@@ -464,7 +479,6 @@ function renumberAfterMove(
   midDoc: Text,
   structuralMoves: LineMove[],
   lineEdits: { from: number; to: number; insert: string }[],
-  selectedLines: Set<number>,
   movedLines: Set<number>,
 ): {
   indentByLine: Map<number, { from: number; to: number; insert: string }>;
@@ -522,32 +536,50 @@ function renumberAfterMove(
   for (const group of midGroups) {
     if (group.type !== "OrderedList") continue;
     const lines = group.memberLines;
-    const counts = new Map<string, number>();
-    for (const line of lines) {
-      const key = oldByLine.get(line)?.key;
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    let bestKey: string | null = null;
-    let bestCount = -1;
-    for (const [key, count] of counts) {
-      if (count > bestCount) {
-        bestKey = key;
-        bestCount = count;
+    const firstLine = lines[0];
+    // 对应旧组按**最终组首项**在旧结构里的组确定：缩进并入既有子列表时首项是既有项（保留其
+    // start），凸排并回祖先组时首项是祖先（保留祖先组 start），首项离开时新首项承接旧组。
+    // 成员多数在「移动项多于目标原成员」时会错取被移动项的原组（reviewer P1-1 反例 A/B）。
+    const firstOld = oldByLine.get(firstLine);
+    let oldGroup = firstOld;
+    if (!oldGroup) {
+      // 旧树没覆盖首行时的兜底（超长列表的解析预算边界）：退回成员多数。
+      const counts = new Map<string, number>();
+      for (const line of lines) {
+        const key = oldByLine.get(line)?.key;
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
       }
+      let bestKey: string | null = null;
+      let bestCount = -1;
+      for (const [key, count] of counts) {
+        if (count > bestCount) {
+          bestKey = key;
+          bestCount = count;
+        }
+      }
+      oldGroup = bestKey ? oldByKey.get(bestKey) : undefined;
     }
-    const oldGroup = bestKey ? oldByKey.get(bestKey) : undefined;
     const same =
       oldGroup !== undefined &&
       lines.length === oldGroup.memberLines.length &&
       lines.every((line) => oldGroup.memberSet.has(line));
     if (same) continue;
 
-    const firstLine = lines[0];
+    // 全部成员都是本次移动项 ⇒ 该组没有旧成员可承接，是凸排新建的组：start 取首项移动前的
+    // 源码数字（reviewer P1-1 跨类型反例：`2. y` 凸排后仍是 2，不回退到旧子组 start 1）。
+    // 缩进新建的子列表由 newSublistFirst 单独判为 1（优先于本条）。
+    const allMoved = lines.every((line) => movedLines.has(line));
+    const ownDigits =
+      oldMemberByLine.get(firstLine)?.digits ??
+      markerDigitsInLine(state.doc.line(firstLine).text)?.digits ??
+      null;
     const start = newSublistFirst.has(firstLine)
       ? 1
-      : oldGroup?.startDigits
-        ? Number(oldGroup.startDigits)
-        : Number(group.startDigits ?? "1");
+      : allMoved
+        ? Number(ownDigits ?? group.startDigits ?? "1")
+        : firstOld?.startDigits
+          ? Number(firstOld.startDigits)
+          : Number(group.startDigits ?? "1");
     lines.forEach((line, index) => {
       const oldMember = oldMemberByLine.get(line);
       const digits = oldMember?.digits ?? markerDigitsInLine(state.doc.line(line).text)?.digits;
@@ -562,12 +594,11 @@ function renumberAfterMove(
       const endPos = Math.min(oldMember.itemTo, state.doc.length);
       if (endPos <= markerLine.to) return;
       const endLine = state.doc.lineAt(endPos - 1).number;
-      const onlySelected = movedLines.has(line);
       for (let number = line + 1; number <= endLine; number += 1) {
         const child = state.doc.line(number);
         if (child.from >= endPos) break;
         if (/^\s*$/.test(child.text)) continue;
-        if (onlySelected && !selectedLines.has(number)) continue;
+        // L9：所有后代非空白行都随 marker 宽度平移，不受是否选中限制（reviewer P1-2）。
         widthShift.set(number, (widthShift.get(number) ?? 0) + delta);
       }
     });
@@ -579,7 +610,9 @@ function renumberAfterMove(
   const indentByLine = new Map<number, { from: number; to: number; insert: string }>();
   for (const [lineNo, delta] of widthShift) {
     if (delta === 0) continue;
-    const merged = mergeIndentShift(state.doc.line(lineNo), baseByLine.get(lineNo) ?? null, delta);
+    const line = state.doc.line(lineNo);
+    const depth = line.to <= oldTree.length ? treeQuoteDepth(oldTree, line) : lineQuoteDepth(line.text);
+    const merged = mergeIndentShift(line, baseByLine.get(lineNo) ?? null, delta, depth);
     if (merged) indentByLine.set(lineNo, merged);
   }
   return { indentByLine, numbers };
@@ -610,9 +643,8 @@ export function listIndentChange(state: EditorState, dir: ListIndentDirection): 
   // 行首空白先落到中间文档；重排只解析受影响项所在的顶层块，不解析整篇。
   const whitespace = ChangeSet.of(edits, state.doc.length);
   const midDoc = whitespace.apply(state.doc);
-  const selectedLines = new Set(lines.map((line) => line.number));
   const movedLines = new Set(moves.map((move) => move.line));
-  const renumber = renumberAfterMove(state, tree, midDoc, structural, edits, selectedLines, movedLines);
+  const renumber = renumberAfterMove(state, tree, midDoc, structural, edits, movedLines);
   // 后代缩进平移已在 renumber 里合并到该行已有的行首空白编辑上；装配时按行覆盖。
   const changes = assembleChanges(state, edits, renumber.indentByLine, renumber.numbers);
   return { changes };

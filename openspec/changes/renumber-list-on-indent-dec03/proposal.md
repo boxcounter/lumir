@@ -29,19 +29,21 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
    「列表行缩进键（TAB / SHIFT+TAB）」整条 REMOVED，由新承接条「列表行缩进键与有序编号重排
    （TAB / SHIFT+TAB）」ADDED（OpenSpec 的 MODIFIED 块不允许删 / 改 scenario 名）。TAB /
    SHIFT+TAB 改变层级后，在**同一事务**内重排**受影响的有序列表组**的源码编号。
-2. **受影响组**：按本次移动后的**最终结构**判定——最终组与它对应的旧组（成员多数来自的旧组）
-   成员集合不同，或最终组是本次缩进新建的子列表，即为受影响。只重排 `OrderedList`；
-   `BulletList` 与未受影响的组逐字节不动。
+2. **受影响组**：按本次移动后的**最终结构**判定——最终组与它对应的旧组（**最终组首项**在
+   移动前所属的组，不是成员多数）成员集合不同，或最终组是本次缩进新建的子列表，即为受影响。
+   只重排 `OrderedList`；`BulletList` 与未受影响的组逐字节不动。
 3. **编号口径**：
    - 本次缩进新建的子列表：首项 = `1`，组内按位置连续递增。
-   - 其余受影响组：保留对应旧组首项的源码数字作为 start（顶层 start>1、既有子组非 1 起都保留），
-     组内按新归属连续递增；首项离开后由新的首项承接该 start。
+   - 其余受影响组：组内有未移动旧成员时，保留对应旧组首项的源码数字作为 start（顶层
+     start>1、既有子组非 1 起都保留），首项离开后由新的首项承接；整组都是本次移动项
+     （跨类型凸排新建的组）时，start = 首项移动前的源码数字。组内按新归属连续递增。
    - 分隔符（`.` / `)`）沿用原 marker；只改数字段。
 4. **行模型与重排的整合**：行模型只缩进 / 凸排选中行；缩进父项时未选中的子项会被解析器重挂到
    新组，这些行也必须按最终组重排（否则出现 `1 / 3 / 4` 跳号）。受影响组之外的行逐字节不动。
 5. **标记宽度变化的后代缩进同步**（承接 `docs/specs/lists.md` L9 语义）：重排把某项从 `9.` 变
-   `10.`（或反向）时，其后代行的缩进在同一事务内平移相同列数，保证解析嵌套深度不变；含 tab
-   时按 CommonMark 4 列制表位计算。
+   `10.`（或反向）时，其**所有**后代非空白行（不受是否选中限制）的缩进在同一事务内平移相同
+   列数，保证解析嵌套深度不变；含 tab 时按 CommonMark 4 列制表位计算。引用层数按语法树的
+   `Blockquote` 祖先进数确定，围栏 / 缩进代码块里的 `>` 是 CodeText，不当作引用前缀。
 6. **事务与状态**：缩进 / 凸排 whitespace 编辑 + 编号编辑 + 后代缩进补偿合成**一个 ChangeSet**、
    一次 dispatch、一次 undo；选区交由 CM change mapping 平移；history / dirty / 保存链路不变。
 7. **测试与证据**：单测矩阵（主例、并入、start>1、重复 1、混合 ul/ol、引用、多行、反向选区、
@@ -82,10 +84,10 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
 |---|---|---|
 | implemented | 是 | `4e6beda6866ebe898f6c14e8e04c85692157b518`（本分支实现提交） |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`pnpm test` 2327/2327；m239 19/19；`docs-check` PASS；`openspec validate --all --strict` 40/40；证据 `.local/probes/list-indent-renumber-dec03/gate-quick.log`、`visual-m239-final.log` |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`pnpm test` 2334/2334（独立复跑；reviewer 复跑基线 2328，本 tip 新增 5 条 P1 反例 + 1 条引用内围栏 + 1 条 Enter 空项）；m239 19/19；`docs-check` PASS；`openspec validate --all --strict` 40/40；证据 `.local/probes/list-indent-renumber-dec03/gate-quick-refix.log`、`visual-m239-refix-final.log`、`p1-counterexamples.log` |
 | native PASS | 否：未跑（阻塞） | 同机安装版 pid 92045 + 主 checkout dev 实例 pid 90228（ttys003，归属无法确认）触发 `assertNoForeignLumir`，`node scripts/acceptance/run.mjs 43` exit 2；未退出任何实例、未绕过预检。证据 `.local/probes/list-indent-renumber-dec03/acceptance-43.log` |
 | archived | 否：待归档 | — |
 
 失败项归类：native 未跑属**环境 INVALID**（同机外部实例），不计产品 FAIL。反向必红读数见
-`.local/probes/list-indent-renumber-dec03/reverse-red-{a,b,c,visual}.log`；真机断言的反向必红
+`.local/probes/list-indent-renumber-dec03/reverse-red-{a,b,c,visual}.log` 与 `reverse-red-p1-{1,2,3}.log`；真机断言的反向必红
 随 native 阻塞未做。
