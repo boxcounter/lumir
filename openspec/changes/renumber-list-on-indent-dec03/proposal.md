@@ -82,7 +82,7 @@ Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | `4e6beda6866ebe898f6c14e8e04c85692157b518`（本分支实现提交） |
+| implemented | 是 | `4e6beda6866ebe898f6c14e8e04c85692157b518`（首版）+ `88c41f33c253309908f1b0c4b5603e86389492dc`（K3 返修 tip） |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`pnpm test` 2334/2334（独立复跑；reviewer 复跑基线 2328，本 tip 新增 5 条 P1 反例 + 1 条引用内围栏 + 1 条 Enter 空项）；m239 19/19；`docs-check` PASS；`openspec validate --all --strict` 40/40；证据 `.local/probes/list-indent-renumber-dec03/gate-quick-refix.log`、`visual-m239-refix-final.log`、`p1-counterexamples.log` |
 | native PASS | 否：未跑（阻塞） | 同机安装版 pid 92045 + 主 checkout dev 实例 pid 90228（ttys003，归属无法确认）触发 `assertNoForeignLumir`，`node scripts/acceptance/run.mjs 43` exit 2；未退出任何实例、未绕过预检。证据 `.local/probes/list-indent-renumber-dec03/acceptance-43.log` |
