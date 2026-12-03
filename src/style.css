@@ -335,7 +335,7 @@ body {
   line-height: inherit;
   caret-color: var(--text);
   /* 行首悬挂引号会被画到内容盒外，而 offset 0 的 caret 仍在盒内起点——看起来停在引号之后。
-     composer 关闭悬挂标点，首字符左缘与内容盒左缘对齐；编辑器面的悬挂排版不受影响
+     composer 关闭悬挂标点，首字符左缘与内容盒左缘对齐；编辑器既有 base theme 的 none 不变
      （change fix-composer-caret-boundaries-dec03）。 */
   hanging-punctuation: none;
 }
@@ -358,8 +358,9 @@ body {
 .cm-content {
   line-height: var(--lh-reading);
 }
-/* Chromium 忽略 hanging-punctuation，WKWebView 支持：编辑器面保留 `first last` 的悬挂标点排版，
-   composer 面在 `.lumir-hp-composer .cm-content` 覆盖为 none（行首 caret 归属需要标点不悬挂）。 */
+/* Chromium 忽略 hanging-punctuation，WKWebView 支持：全局 `.cm-content` 的 `first last` 声明保留，
+   但编辑器面由 `src/editor.ts` 的 base theme 设为 none；composer 面在这里覆盖为 none
+   （行首 caret 归属需要标点不悬挂）。 */
 .cm-content {
   text-autospace: normal;
   hanging-punctuation: first last;

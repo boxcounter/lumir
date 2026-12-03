@@ -824,27 +824,46 @@ function moveComposerChar(view: EditorView, forward: boolean, extend: boolean): 
 /** ⌃E / ⇧⌃E 的共享入口：落点与端点语义沿用 stock `cursorLineEnd` / `selectLineEnd`
  *  （折叠命令按 `moveToLineBoundary(head, true, false)`，扩选按 `extendSel` 形态——
  *  undirectional 选区先翻转，anchor 不动、head 走 `lineBlockAt(head).to`），只把落在
- *  行尾卡片锚点上的折叠 caret 的 `assoc` 归一为 -1。一次 selection 事务；无卡文本与
- *  行首锚点不在归一范围内。 */
+ *  行尾卡片锚点上的**折叠** caret 的 `assoc` 归一为 -1。一次 selection 事务；无卡文本与
+ *  行首锚点不在归一范围内。
+ *
+ *  ⇧⌃E 的两个边界（r1 review P2）：
+ *  - 归一只能作用于**最终仍折叠**的落点。反向非空选区的 head 落在行尾锚点时，stock
+ *    `EditorSelection.range` 会按 `head < anchor` 推 assoc = +1；若先归一临时空 cursor 再
+ *    构造 range，会把非空结果错误改成 -1。
+ *  - 初始 caret 已在行尾锚点时端点不变，stock `extendSel` 的端点比较会吞掉 assoc-only 修正；
+ *    这里只在「卡片归一确实改了 assoc」时放行事务。无卡端点不变仍是 stock no-op（不因
+ *    stock cursor 的 assoc 0 与当前 assoc 不同而补发事务）。 */
 function moveComposerLineEnd(view: EditorView, extend: boolean): void {
   const selection = view.state.selection;
+  let cardAssocAdjusted = false;
   const next = EditorSelection.create(selection.ranges.map((range) => {
     if (!extend) {
       return normalizedCardCaret(view.state, view.moveToLineBoundary(range, true, false));
     }
+    // 与 stock extendSel 同形：undirectional 选区先按方向翻转，anchor 不动、head 走行尾。
     const start = range.undirectional && range.head < range.anchor
       ? EditorSelection.range(range.head, range.anchor)
       : range;
-    const moved = normalizedCardCaret(view.state, EditorSelection.cursor(view.lineBlockAt(start.head).to));
+    const head = view.lineBlockAt(start.head).to;
+    // 非空结果保持 stock 的端点 / assoc 语义，不做卡片归一。
+    if (start.anchor !== head) return EditorSelection.range(start.anchor, head);
+    const normalized = normalizedCardCaret(view.state, EditorSelection.cursor(head));
+    if (normalized.assoc !== 0) cardAssocAdjusted = true;
     return EditorSelection.range(
       start.anchor,
-      moved.head,
-      moved.goalColumn ?? undefined,
-      moved.bidiLevel || undefined,
-      moved.assoc,
+      normalized.head,
+      normalized.goalColumn ?? undefined,
+      normalized.bidiLevel || undefined,
+      normalized.assoc,
     );
   }), selection.mainIndex);
-  if (next.eq(selection, !extend)) return;
+  // 与 stock 同口径：折叠命令比较 assoc；扩选端点有变化就发事务，端点相同只有卡片
+  // caret 的 assoc 修正可放行（无卡时 stock selectLineEnd 是 no-op）。
+  const noChange = extend
+    ? next.eq(selection, false) && (!cardAssocAdjusted || next.eq(selection, true))
+    : next.eq(selection, true);
+  if (noChange) return;
   view.dispatch({ selection: next, scrollIntoView: true, userEvent: "select" });
 }
 

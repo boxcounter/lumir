@@ -13,7 +13,7 @@
 ## 2. 实现
 
 - [x] 2.1 `src/style.css`：`.lumir-hp-composer .cm-content` 覆盖 `hanging-punctuation: none`；
-      删除与 `first last` 声明矛盾的旧注释并改准（编辑器面不动）。
+      删除与代码不符的旧注释并改准（全局声明保留、编辑器 base theme 的 none 不变）。
 - [x] 2.2 `src/harness-composer.ts`：`cardAnchorAfterLineStart` 允许 `pos === line.to`；
       `normalizedCardCaret` 对行尾折叠落点归一到 `assoc = -1`。
 - [x] 2.3 `src/harness-composer.ts`：新增 `moveComposerLineEnd(view, extend)`，⌃E / ⇧⌃E 收口；
@@ -55,3 +55,20 @@
 - [x] 6.2 proposal 的节点 2 表按实际读数填写（implemented / released / machine PASS / native PASS /
       archived），不把部分覆盖写成全量 PASS。
 - [x] 6.3 `git add` + `git commit`（不 merge、不 push、不归档）。
+
+## 3b. r1 返修（K3 P2-1 / P2-2 / P3）
+
+- [x] 3b.1 P2-1：`moveComposerLineEnd` 的扩选事务比较改为「端点变化照发；端点相同仅卡片
+      assoc-only 修正放行」；无卡端点相同保持 stock no-op。
+- [x] 3b.2 P2-2：扩选归一只作用于最终仍折叠的落点；非空反向选区交给 stock
+      `EditorSelection.range` 推导 assoc，不再先归一临时空 cursor。
+- [x] 3b.3 单测补 3 条：初始 caret 已在行尾锚点、反向非空选区 stock assoc、无卡 stock no-op。
+- [x] 3b.4 场景补 2 条双引擎回归：初始 caret 已在行尾锚点（⇧⌃E 仍归到卡片下方）、反向非空选区
+      （anchor 6 / head 1 → anchor 6 / head 4 / assoc +1）。
+- [x] 3b.5 P3-2：新老行尾用例改为原生 caret 断言先跑；补跑红态，确认原生断言本身判红
+      （lineIndex 0 vs 1、offset 4 vs 0、lineText AABB vs 空行）。
+- [x] 3b.6 P3-1：style.css / design / proposal / spec 改准「全局声明保留、编辑器 base theme
+      none 不变」。
+- [x] 3b.7 返修后复跑：相关单测 54/54；双引擎目标场景各 18/18；全量前端单测 2321/2321；
+      tsc 根与 tests/visual exit 0；相关视觉 81/81；docs-check / validate / archive-check PASS；
+      红绿日志与 `README.md` 索引已更新到证据目录。

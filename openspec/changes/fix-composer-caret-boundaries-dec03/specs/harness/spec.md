@@ -75,7 +75,7 @@ caret 的可靠 oracle（Chromium 与 WebKit 均已实测）。
 
 composer 行的首个字形若属于会被悬挂的标点（如直双引号），其字形左缘 SHALL 与内容盒左缘对齐；
 逻辑行首（offset 0）的原生 caret MUST NOT 因标点悬挂到内容盒外而看起来停在首字符之后。编辑器
-（非 composer）的悬挂标点排版不变。
+既有 base theme 的 `hanging-punctuation: none` 不变。
 
 1. composer 面 MUST 以 `hanging-punctuation: none` 覆盖全局 `.cm-content` 的 `first last`；覆盖只作用
    于 composer 内容盒，MUST NOT 改写编辑器面的排版口径。

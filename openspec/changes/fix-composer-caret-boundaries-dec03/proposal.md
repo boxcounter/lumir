@@ -13,9 +13,9 @@
 两处缺陷共享同一个边界语义：**原生 caret 的 DOM 归属与模型插入点不一致**。
 
 1. **行首标点悬挂（A）**：composer 首字符为直双引号时，⌃A 的模型 `head = 0` 与 DOM offset 0
-   都正确，但 WebKit 的 `hanging-punctuation: first last`（全局 `.cm-content` 声明）把引号字形
-   悬挂到内容盒外约 7px；offset 0 的原生 caret 仍画在内容盒起点，视觉上像停在引号之后。编辑器面
-   保留悬挂排版，composer 是输入面，插入点必须与首字符对齐。
+   都正确，但 WebKit 的 `hanging-punctuation: first last`（全局 `.cm-content` 声明；编辑器面另有
+   base theme `none`）把引号字形悬挂到内容盒外约 7px；offset 0 的原生 caret 仍画在内容盒起点，
+   视觉上像停在引号之后。composer 是输入面，插入点必须与首字符对齐。
 2. **行尾卡片锚点（B）**：卡片是零长度 block widget，行尾锚点（`pos === line.to`）与行中锚点
    同样把同一偏移拆成上下两行。⌃E 的模型 `head = line.to / assoc = +1` 正确，但 CM 的 DOM 选区
    同步按 `main.assoc || 1` 选 side，+1 解析到卡片**上方**行的行尾——原生 caret 在上、键入落在
@@ -29,7 +29,8 @@
 2. **规格增量**：`harness` capability 的「CM composer 的 Emacs 文本导航族」按 MODIFIED 整条替换
    （整块复制 living requirement 后追加行尾条款与场景）；另 ADDED「composer 行首标点不悬挂」。
 3. **实现（A）**：只在 `.lumir-hp-composer .cm-content` 覆盖 `hanging-punctuation: none`；全局
-   `.cm-content` 的 `first last` 与编辑器面不动，并删除与代码矛盾的旧注释。
+   `.cm-content` 的 `first last` 声明保留、编辑器既有 base theme 的 `none` 不变，并删除与代码
+   矛盾的旧注释。
 4. **实现（B）**：`cardAnchorAfterLineStart` 允许 `pos === line.to`；`normalizedCardCaret` 对行尾
    折叠落点归一到 `assoc = -1`；⌃E / ⇧⌃E 收口到 `moveComposerLineEnd`，保持 stock
    `cursorLineEnd` / `selectLineEnd` 的落点与 extendSel 形态，一次 selection 事务。
@@ -44,7 +45,7 @@
 - 不改统一键位表（`src/keys.ts`）与命令 id；⌃A 保持 stock `cursorLineStart`，不新增归一。
 - 不改卡片 anchor 契约、`mapPos(anchor, -1)` 映射、插入落位规则与 `composerBlocks()` 块序。
 - 不改卡片 decoration 的 `block` / `side` 与 widget DOM 结构。
-- 不改编辑器面的悬挂标点排版（`.cm-content` 的 `first last` 保留）。
+- 不改编辑器既有的 base theme `none`；全局 `.cm-content` 的 `first last` 声明保留不动。
 - 不引入 `coordsAtPos`、`caretRangeFromPoint` 或折叠 Range 矩形作为 caret 绘制位置的 oracle。
 - 不跑全量视觉门禁、不更新任何视觉基线、不打包 / 不发布 / 不归档。
 
@@ -64,9 +65,9 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 本分支实现提交（hash 见 mission 完工报告）；实现只动 `src/style.css` 与 `src/harness-composer.ts` |
+| implemented | 是 | 本分支实现提交（含 r1 返修；hash 见 mission 完工报告）；实现只动 `src/style.css` 与 `src/harness-composer.ts` |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `pnpm test`：2318 tests / 2318 pass / 0 fail；根 `tsc --noEmit` exit 0；`tests/visual` 的 `tsc --noEmit` exit 0；目标场景 chromium 16 passed / webkit-realua 16 passed；相关视觉 11 文件 81 passed / 0 failed；`validate --all --strict` 40 passed / 0 failed；`openspec-archive-check` 门禁模式 PASS；`docs-check.sh` PASS（359 tests）——日志在 `.local/probes/composer-caret-boundaries-dec03/{red,green}/` |
+| machine PASS | 是 | r1 返修后：`pnpm test` 2321 tests / 2321 pass / 0 fail；根与 `tests/visual` 的 `tsc --noEmit` exit 0；目标场景 chromium 18 passed / webkit-realua 18 passed；相关视觉 11 文件 81 passed / 0 failed；`validate --all --strict` 40 passed / 0 failed；`openspec-archive-check` 门禁模式 PASS；`docs-check.sh` PASS（359 tests）——日志在 `.local/probes/composer-caret-boundaries-dec03/{red,green}/` |
 | native PASS | 不适用（无真机项） | `scripts/acceptance` 的 AX 通道不暴露 contenteditable 光标位；原生 caret 由 Playwright WebKit + 原生 DOM Selection 覆盖 |
 | archived | 否：待归档 | — |
 

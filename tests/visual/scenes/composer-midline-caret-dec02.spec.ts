@@ -173,6 +173,24 @@ async function typeProbe(page: Page, text: string): Promise<void> {
   await settle(page);
 }
 
+/** 直接设 composer 选区。空 caret 需要显式 assoc 时必须包成 EditorSelection——transaction 规格里的
+ *  SelectionRange 会按 anchor / head 重建并丢掉 assoc。 */
+async function setComposerSelection(page: Page, anchor: number, head: number, assoc?: number): Promise<void> {
+  await page.evaluate(({ anchor, head, assoc }) => {
+    const view = (document.querySelector(".lumir-hp-composer .cm-content") as unknown as {
+      cmTile: { root: { view: any } };
+    }).cmTile.root.view;
+    const EditorSelection = view.state.selection.constructor as {
+      create(ranges: unknown[], mainIndex?: number): unknown;
+      range(anchor: number, head: number, goalColumn?: number, bidiLevel?: number, assoc?: number): unknown;
+    };
+    view.dispatch({
+      selection: EditorSelection.create([EditorSelection.range(anchor, head, undefined, undefined, assoc)]),
+    });
+  }, { anchor, head, assoc });
+  await settle(page);
+}
+
 const MID_DRAFT: Draft = { text: "AABB", caret: 3, cards: [{ card: QUOTE, at: 2 }] };
 
 test("行中卡片锚点：⌃B 后原生 caret 在卡片下方行首", async ({ page }) => {
@@ -351,7 +369,7 @@ test("行首直引号不悬挂：⌃A 后首字符与内容盒左缘对齐，原
   await openComposerDraft(page, { text: '"AB"', caret: 3, cards: [] });
   await page.keyboard.press("Control+a");
   await settle(page);
-  expect(await composerState(page)).toMatchObject({ doc: '"AB"', head: 0, anchor: 0 });
+  // 原生 / 几何判据先跑：模型断言在红态可能提前终止，不能让它挡住 caret 判据的取证。
   const selection = await nativeSelection(page);
   expect(selection).not.toBeNull();
   const sel = selection as NativeSelectionReading;
@@ -362,29 +380,29 @@ test("行首直引号不悬挂：⌃A 后首字符与内容盒左缘对齐，原
   expect(geometry.firstCharText).toBe('"');
   expect(geometry.firstCharLeft).not.toBeNull();
   expect(Math.abs((geometry.firstCharLeft as number) - geometry.contentLeft)).toBeLessThanOrEqual(1);
+  expect(await composerState(page)).toMatchObject({ doc: '"AB"', head: 0, anchor: 0 });
 });
 
 test("行尾卡片锚点：⌃E 后模型 assoc=-1，原生 caret 在卡片下方行首（文末）", async ({ page }) => {
   await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
   await page.keyboard.press("Control+e");
   await settle(page);
-  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: -1 });
   await expectCaretBelowCard(page, 1);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: -1 });
 });
 
 test("行尾卡片锚点：⌃E 后原生 caret 在卡片下方行首（后接文本行）", async ({ page }) => {
   await openComposerDraft(page, { text: "AABB\nCC", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
   await page.keyboard.press("Control+e");
   await settle(page);
-  expect(await composerState(page)).toMatchObject({ doc: "AABB\nCC", head: 4, anchor: 4, assoc: -1 });
   await expectCaretBelowCard(page, 1);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB\nCC", head: 4, anchor: 4, assoc: -1 });
 });
 
 test("行尾卡片锚点：⇧⌃E 扩选后焦点在卡片下方行首，anchor 不动", async ({ page }) => {
   await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
   await page.keyboard.press("Shift+Control+e");
   await settle(page);
-  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 1, assoc: -1 });
   const reading = await nativeSelection(page);
   expect(reading).not.toBeNull();
   const sel = reading as NativeSelectionReading;
@@ -394,6 +412,37 @@ test("行尾卡片锚点：⇧⌃E 扩选后焦点在卡片下方行首，anchor
   expect(sel.focus?.lineIndex).toBe(1);
   expect(sel.focus?.offset).toBe(0);
   expect(sel.focus?.lineText).toBe("");
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 1, assoc: -1 });
+});
+
+test("行尾卡片锚点：初始 caret 已在锚点，⇧⌃E 仍把原生 caret 归到卡片下方", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
+  // assoc=+1 的折叠 caret 解析到卡片上方行尾——这是缺陷现场，也是本用例的前提。
+  await setComposerSelection(page, 4, 4, 1);
+  const before = await nativeSelection(page);
+  expect(before?.collapsed).toBe(true);
+  expect(before?.focus?.lineText).toBe("AABB");
+  expect(before?.focus?.offset).toBe(4);
+  await page.keyboard.press("Shift+Control+e");
+  await settle(page);
+  await expectCaretBelowCard(page, 1);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: -1 });
+});
+
+test("行尾卡片锚点：反向非空选区 ⇧⌃E 保持 stock 端点 assoc", async ({ page }) => {
+  await openComposerDraft(page, { text: "AABB\nCC", caret: 1, cards: [{ card: QUOTE, at: 4 }] });
+  await setComposerSelection(page, 6, 1);
+  await page.keyboard.press("Shift+Control+e");
+  await settle(page);
+  const reading = await nativeSelection(page);
+  expect(reading).not.toBeNull();
+  const sel = reading as NativeSelectionReading;
+  expect(sel.collapsed).toBe(false);
+  expect(sel.anchor?.lineText).toBe("CC");
+  expect(sel.anchor?.offset).toBe(1);
+  expect(sel.focus?.lineText).toBe("AABB");
+  expect(sel.focus?.offset).toBe(4);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB\nCC", anchor: 6, head: 4, assoc: 1 });
 });
 
 test("行尾卡片锚点：⌃E 后键入落在卡片下方", async ({ page }) => {
@@ -416,12 +465,12 @@ test("行首锚点 / 无卡文本不被行尾归一：⌃A 与 ⌃E 行为不变
   await openComposerDraft(page, { text: "AABB", caret: 3, cards: [{ card: QUOTE, at: 0 }] });
   await page.keyboard.press("Control+a");
   await settle(page);
-  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 0, anchor: 0 });
   await expectCaretOnLine(page, "AABB", 0);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 0, anchor: 0 });
 
   await openComposerDraft(page, { text: "AABB", caret: 1, cards: [] });
   await page.keyboard.press("Control+e");
   await settle(page);
-  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: 1 });
   await expectCaretOnLine(page, "AABB", 4);
+  expect(await composerState(page)).toMatchObject({ doc: "AABB", head: 4, anchor: 4, assoc: 1 });
 });

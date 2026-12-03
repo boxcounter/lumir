@@ -408,3 +408,24 @@ test("行尾卡片锚点：从下一行行首 ⌃B 回退也在卡片下方行",
   runComposerCommand(view, "editor.cursor-backward");
   assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: -1, goal: null });
 });
+
+test("行尾卡片锚点：初始 caret 已在锚点，⇧⌃E 仍执行 assoc-only 归一", () => {
+  const view = viewWith("AABB", 4, [endCard]);
+  view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(4, 1)]) });
+  runComposerCommand(view, "editor.extend-line-end");
+  assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: -1, goal: null });
+});
+
+test("行尾卡片锚点：反向非空选区 ⇧⌃E 保持 stock 的端点 assoc（+1）", () => {
+  const view = viewWith("AABB\nCC", 1, [endCard]);
+  view.dispatch({ selection: EditorSelection.create([EditorSelection.range(6, 1)]) });
+  runComposerCommand(view, "editor.extend-line-end");
+  assert.deepEqual(readRange(view), { anchor: 6, head: 4, assoc: 1, goal: null });
+});
+
+test("无卡且初始 caret 已在行尾：⇧⌃E 保持 stock no-op（assoc 不变）", () => {
+  const view = viewWith("AABB", 4, []);
+  view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(4, 1)]) });
+  runComposerCommand(view, "editor.extend-line-end");
+  assert.deepEqual(readRange(view), { anchor: 4, head: 4, assoc: 1, goal: null });
+});

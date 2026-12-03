@@ -4,7 +4,8 @@
 
 ### 根因（已坐实）
 
-`src/style.css` 的全局 `.cm-content` 声明 `hanging-punctuation: first last`（编辑器面排版口径）。
+`src/style.css` 的全局 `.cm-content` 声明 `hanging-punctuation: first last`；编辑器面由
+`src/editor.ts:2223-2228` 的 CM base theme 设为 `none`，composer 此前没有覆盖，因而继承全局值。
 WebKit 支持该属性，Chromium 忽略。Playwright `webkit-realua` 对 `"AB"`、caret 在行尾、按 ⌃A
 的读数（修复前）：
 
@@ -18,9 +19,9 @@ WebKit 支持该属性，Chromium 忽略。Playwright `webkit-realua` 对 `"AB"`
 
 ### 修复
 
-`.lumir-hp-composer .cm-content` 覆盖 `hanging-punctuation: none`。作用域限定在 composer 内容盒，
-全局 `.cm-content` 与编辑器面不动。旧注释「CM6 retains defaults to preserve cursor alignment」与
-上方 `first last` 声明直接矛盾，随修复替换为准确说明。
+`.lumir-hp-composer .cm-content` 覆盖 `hanging-punctuation: none`。作用域限定在 composer 内容盒：
+全局 `.cm-content` 的 `first last` 声明保留，编辑器既有 base theme 的 `none` 不变。旧注释
+「CM6 retains defaults to preserve cursor alignment」与代码不符，随修复替换为准确说明。
 
 ## 2. B：行尾卡片锚点
 
@@ -45,8 +46,11 @@ WebKit 支持该属性，Chromium 忽略。Playwright `webkit-realua` 对 `"AB"`
 2. `moveComposerLineEnd(view, extend)`：
    - 折叠：`view.moveToLineBoundary(range, true, false)`，再 `normalizedCardCaret`；
    - 扩选：复制 stock `extendSel` 形态（undirectional 翻转、anchor 不动、head 取
-     `lineBlockAt(head).to`），再归一 head 的 assoc；
-   - 只发一次 `{selection, scrollIntoView, userEvent:"select"}` 事务；无变化不 dispatch。
+     `lineBlockAt(head).to`）；只有**最终仍折叠**的落点才归一，非空结果交给 stock
+     `EditorSelection.range` 推导端点 assoc；
+   - 事务判据：折叠命令比较 assoc；扩选端点有变化即发，端点相同只在卡片归一确实改了
+     assoc 时放行（无卡端点相同保持 stock no-op）；
+   - 只发一次 `{selection, scrollIntoView, userEvent:"select"}` 事务。
 3. `moveComposerChar` 共用同一 `normalizedCardCaret`，因此从下一行行首 ⌃B 回退到行尾锚点也自动
    归一到卡片下方，无需第二条路径。⌃A / line-start 不经过归一（`pos <= line.from` 排除）。
 
@@ -56,7 +60,22 @@ WebKit 支持该属性，Chromium 忽略。Playwright `webkit-realua` 对 `"AB"`
   `.cm-line`（`lineIndex = 1`、`offset = 0`），行顶 = widget 底边。
 - `AABB\nCC` + card@4 + ⌃E：同一落点（空行），不是 `CC` 行、也不是 `AABB` 行尾。
 - ⇧⌃E：`anchor = 1 / head = 4 / assoc = -1`，原生 anchor 在 `AABB` offset 1、焦点在卡片下方空行。
+- 初始 caret 已在行尾锚点（`assoc = +1`）+ ⇧⌃E：端点不变但卡片归一把 assoc 改为 -1，原生 caret
+  从卡片上方行尾移到卡片下方空行。
+- 反向非空选区（`anchor = 6 / head = 1`，卡片 @4）+ ⇧⌃E：`anchor = 6 / head = 4 / assoc = +1`
+  （stock 端点语义），原生 anchor 在 `CC` offset 1、焦点在 `AABB` offset 4。
 - 无卡 ⌃E：`head = 4 / assoc = +1`，原生 caret 在 `AABB` offset 4；行首卡片 + ⌃A 行为不变。
+
+### r1 返修（K3 P2-1 / P2-2）
+
+- **P2-1（assoc-only 修正被吞）**：初始 caret 已在行尾锚点（`anchor = head = line.to`、`assoc = +1`）
+  时，stock `extendSel` 只比较端点，会判 no-op，卡片归一没有机会落地。修复后的放行条件是
+  「端点相同 + 卡片归一确实把 assoc 从 0 改成 -1」；无卡端点相同仍 no-op（不因 stock cursor 的
+  assoc 0 与当前 +1 不同而补发事务）。
+- **P2-2（非空反向选区被误归一）**：初始 `anchor = 6 / head = 1`、卡片 anchor = 4 时，stock
+  `selectLineEnd` 应得 `anchor = 6 / head = 4 / assoc = +1`。旧实现先把临时空 cursor 归一到
+  -1 再构造 range，final assoc 错误保持 -1。现在只在 `start.anchor === line.to`（最终仍折叠）
+  时归一；非空结果走 stock 推导。
 
 ## 3. 判据与测试
 
@@ -65,7 +84,9 @@ WebKit 支持该属性，Chromium 忽略。Playwright `webkit-realua` 对 `"AB"`
 - **HC7 DOM Selection**：`document.getSelection()` 的焦点节点 / offset / 所在 `.cm-line` /
   与 widget 的纵向关系；不用 `coordsAtPos` 反推。
 - **反向必红**：临时回退 `src/style.css` 与 `src/harness-composer.ts` 的修复（保留新断言），
-  在 `webkit-realua` 确认引号几何判红、在两引擎确认 ⌃E / ⇧⌃E 判红；恢复后同命令判绿。
+  在 `webkit-realua` 确认引号几何判红、在两引擎确认 ⌃E 与「初始 caret 已在行尾锚点」的 ⇧⌃E
+  判红；另用 K3 评审的 `e3fc5b67` 实现确认 P2-1 / P2-2 两条判红；恢复后同命令判绿。
+  原生 caret 断言必须先于模型断言执行，红态日志要能看到 `lineIndex / offset / lineText` 本身判红。
   「⌃E 后键入落在卡片下方」只作输入行为守卫（模型 head 决定落点），红态同样为绿，不计入反向必红。
 
 ## 4. 风险与边界
