@@ -67,7 +67,7 @@
 |---|---|---|
 | implemented | 是 | `e3fc5b670`（首版）+ `8ffa7086923caa03869139c478f5998e0b456c7a`（r1 返修 tip）；实现只动 `src/style.css` 与 `src/harness-composer.ts` |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | 完整视觉 `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0（`.local/missions/composer-caret-boundaries-dec03/gate-visual.log`）；r1 返修后 `pnpm test` 2321/2321、目标场景 chromium 18/18 与 webkit-realua 18/18、相关视觉 81/81；`validate --all --strict` 40/40、`openspec-archive-check` 与 `docs-check.sh` PASS（`.local/probes/composer-caret-boundaries-dec03/{red,green}/`） |
+| machine PASS | 是（quick / 完整视觉；all 按同批已裁例外不另跑） | 完整视觉 `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0（`.local/missions/composer-caret-boundaries-dec03/gate-visual.log`）；r1 返修后 `pnpm test` 2321/2321、目标场景 chromium 18/18 与 webkit-realua 18/18、相关视觉 81/81；`validate --all --strict` 40/40、`openspec-archive-check` 与 `docs-check.sh` PASS（`.local/probes/composer-caret-boundaries-dec03/{red,green}/`）；同批本地 all 内存例外与最终 CI 口径见下 |
 | native PASS | 不适用（无真机项） | `scripts/acceptance` 的 AX 通道不暴露 contenteditable 光标位；原生 caret 由 Playwright WebKit + 原生 DOM Selection 覆盖 |
 | archived | 否：待归档 | — |
 
@@ -77,3 +77,8 @@ chromium 2 failed（2 条 ⌃E）、单测 3 failed；恢复后全部转绿。`�
 只作守卫，不计入反向必红。详见 `design.md` §3 与证据目录。
 
 未发生项按 workflow「状态分列」写原因，不留空；归档前五要件与归档后读数由 tower 归档时补齐。
+
+同批本地 all 例外：Alex 2026-12-03 采纳「以 quick、完整视觉、真机证据和合并后的远端 CI 为准，明确记录
+本地 all 内存红项，不伪装成全绿」。同机 master 266.91MB 与 TAB 分支 270.31MB 均超过本地 250MB 红线，
+且性能规格限定绝对阈值环境为 macos-15；本 change 不另跑预期同样受该存量红项阻塞的 all，最终性能由合并后的
+标准 CI 环境判定。
