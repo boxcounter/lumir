@@ -22,6 +22,7 @@ import { ChangeSet } from "@codemirror/state";
 import type { Transaction } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { markerTextAt } from "./preview/lists";
+import { columnAt, indentRegion, lineQuoteDepth, whitespaceToColumn } from "./indent-columns";
 
 type ListItemNode = ReturnType<typeof syntaxTree>["topNode"];
 type SyntaxTree = ReturnType<typeof syntaxTree>;
@@ -40,67 +41,6 @@ function listItemAt(tree: SyntaxTree, pos: number): ListItemNode | null {
     node = node.parent;
   }
   return null;
-}
-
-/** CommonMark 的制表位宽度。解析器按 4 列展开 tab，与编辑器 tabSize 配置无关；缩进平移必须
- *  用同一口径，否则「插入一个空格」会在 tab 前制造一次额外的制表位跳跃。 */
-const COMMONMARK_TAB_SIZE = 4;
-
-/** 引用前缀的层数（`> ` / `> > ` …）。 */
-function quoteDepth(quote: string): number {
-  let depth = 0;
-  for (const ch of quote) if (ch === ">") depth += 1;
-  return depth;
-}
-
-/** 跳过 `depth` 层 CommonMark 引用前缀，返回其后的位置；不足 depth（lazy continuation 等）
- *  返回 0——按「没有可识别的引用前缀」处理，不猜半截结构。每层允许 `>` 前 0–3 个空格。 */
-function blockquotePrefixLength(text: string, depth: number): number {
-  let i = 0;
-  for (let level = 0; level < depth; level += 1) {
-    let spaces = 0;
-    while (spaces < 3 && text[i] === " ") {
-      i += 1;
-      spaces += 1;
-    }
-    if (text[i] !== ">") return 0;
-    i += 1;
-    if (text[i] === " " || text[i] === "\t") i += 1;
-  }
-  return i;
-}
-
-/** 文本前 `upto` 个字符的显示列（tab 按 CommonMark 4 列制表位展开）。 */
-function columnAt(text: string, upto: number): number {
-  let column = 0;
-  for (let i = 0; i < upto; i += 1) {
-    column += text[i] === "\t" ? COMMONMARK_TAB_SIZE - (column % COMMONMARK_TAB_SIZE) : 1;
-  }
-  return column;
-}
-
-/** 一行的空白缩进区间：引用前缀之后到首个非空白之前。空白行返回 null。 */
-function indentRegion(text: string, depth: number): { start: number; end: number } | null {
-  if (/^\s*$/.test(text)) return null;
-  const start = depth > 0 ? blockquotePrefixLength(text, depth) : 0;
-  let end = start;
-  while (end < text.length && (text[end] === " " || text[end] === "\t")) end += 1;
-  return { start, end };
-}
-
-/** 从 `startColumn` 起生成一段空白，使 marker / 内容恰好落在 `targetColumn`。优先用 tab 停在
- *  制表位上，余下列补空格；只用于负向平移删空格不足、必须重写缩进的情况。 */
-function whitespaceToColumn(startColumn: number, targetColumn: number): string {
-  let column = startColumn;
-  let out = "";
-  while (column < targetColumn) {
-    const nextTab = column + (COMMONMARK_TAB_SIZE - (column % COMMONMARK_TAB_SIZE));
-    if (nextTab > targetColumn) break;
-    out += "\t";
-    column = nextTab;
-  }
-  if (column < targetColumn) out += " ".repeat(targetColumn - column);
-  return out;
 }
 
 /**
@@ -133,7 +73,7 @@ export function markerWidthReindentChanges(tr: Transaction): ChangeSet | null {
     const oldLine = oldDoc.lineAt(fromA);
     const oldMarker = markerTextAt(oldLine.text, oldLine.from);
     if (!oldMarker || !oldMarker.ordered) return;
-    const depth = quoteDepth(oldMarker.quote);
+    const depth = lineQuoteDepth(oldMarker.quote);
     // 数字段 = marker 去掉末尾分隔符（`.` / `)`）。change 必须正好落在这里，避免把正文里的
     // 纯数字替换误认成编号重排。
     if (fromA !== oldMarker.markerFrom || toA !== oldMarker.markerTo - 1) return;

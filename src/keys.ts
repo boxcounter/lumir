@@ -73,8 +73,9 @@
 // 不变——该命令默认有绑定，MUST NOT 登记进「默认不绑键」清单。
 //
 // M239：表新增两条**有默认绑定**的编辑器命令（`Tab` → `editor.list-indent`、`Shift-Tab` →
-// `editor.list-outdent`，change list-tab-indent 的 D1a/D2c/D3a/D4a/D5a 裁决；其中 D2c 的有序
-// 编号重排已被 change rework-list-tab-line-model-nov27 切断——行模型只写选中行的空白）。键位占用已核
+// `editor.list-outdent`，change list-tab-indent 的 D1a/D2c/D3a/D4a/D5a 裁决；D2c 的编号重排
+// 在 2026-11-27 行模型下被切断，change renumber-list-on-indent-dec03 起以「保留组 start」的
+// 新口径恢复）。键位占用已核
 //（三条独立来源，逐条可复核）：① 表内无 `Tab` / `Shift-Tab` token——`Ctrl-Tab` /
 // `Ctrl-Shift-Tab`（tab.next / tab.prev，M149）归一化后是不同 token，互不干扰；② 原生菜单
 // accelerator 集合（tauri 的 `Menu::default()` 逐项来自 muda `items/predefined.rs`，清单见
@@ -818,8 +819,9 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   // change list-tab-indent 的 design §3）。**父项联动**（change
   // fix-parent-child-list-indent-nov30）：项首行的父项 marker 行也在选区行集内时，目标列 =
   // 父项移动后的内容列（父项 marker 列 + 本次实际位移 + 内容列宽），父子同选整族保持层级；
-  // 凸排时子项跟随父项的实际位移，父项无位移则子项不动。列表标记与有序源码编号不改写
-  //（D2c 已切断）。
+  // 凸排时子项跟随父项的实际位移，父项无位移则子项不动。列表标记不改写；受影响的
+  // ordered 组按最终结构重排源码编号（change renumber-list-on-indent-dec03，见
+  // src/list-indent.ts 的文件头与 openspec 的承接条）。
   // 无操作：父项 marker 行不在行集内的首项 / 首子项 TAB（无上一同级项、无位移可跟随）、顶层项
   // SHIFT+TAB、非列表行（段落 / 标题 / 引用正文）、
   // 表格 / 代码块 / HTML 块内、纯空白行——**命中即消费**（键位层统一吞默认行为），文档逐字节

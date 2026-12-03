@@ -12,8 +12,8 @@ import { readDocument } from "./parity-checks";
 //   的 `keyboard.press` 产的是真实 DOM KeyboardEvent（`key="Tab"`，见 README 已知边界那一节）。
 //
 // 本层与既有两层的分工（别重复也不要留缺口）：
-//   - `tests/unit/list-indent.test.ts`：纯判定（选区展开行集 + 逐行归属 + 写回规则 + 编号不动），
-//     不碰 view；它自己的文件头写明「runner（readOnly 提前返回 + 单次 dispatch）本层测不到」。
+//   - `tests/unit/list-indent.test.ts`：纯判定（选区展开行集 + 逐行归属 + 写回规则 + 受影响组
+//     编号重排），不碰 view；它自己的文件头写明「runner（readOnly 提前返回 + 单次 dispatch）本层测不到」。
 //   - 本场景：**键位层 → 命令 → 文档**（真 CM view、真键位分发、真 History 扩展），即 runner 那一半；
 //     多行选区在真键位链路上走一遍（单测已覆盖判定，这里覆盖「Tab / Shift-Tab 按键 + 选区」）。
 //   - `scripts/acceptance/scenarios/43-list-tab-indent.md`：真机上的命令链路与落盘（单行 / 引用 /
@@ -23,11 +23,18 @@ import { readDocument } from "./parity-checks";
 // 父项 marker 行与子项同选时，子项落点由父项**本次的实际位移**决定；真机 `Tab` 注入不可达
 // （见上），这两条的按键链路只能在本场景覆盖，真机侧只验同一条命令经 `[keys]` 的落盘形态。
 //
+// 有序编号重排（change renumber-list-on-indent-dec03）：主例（顶层 1–8 选 3–4 行）与一次
+// ⌘Z 的按键链路在本场景；单行有序缩进 / start>1 / 并入既有子组归单测与真机场景 43。
+//
 // 判据一律落在 **CM 文档源码**（`readDocument`）：列表标记与行首空白在渲染层被 widget 吃掉，
 // live preview 的 DOM 读不到它们。
 
 const BULLET = "- alpha\n- bravo\n";
 const ORDERED = "1. uno\n2. dos\n";
+const ORDERED_INDENTED = "1. uno\n   1. dos\n";
+const MAIN_ORDERED = "1. alpha\n2. bravo\n3. charlie\n4. delta\n5. echo\n6. foxtrot\n7. golf\n8. hotel\n";
+const MAIN_ORDERED_INDENTED =
+  "1. alpha\n2. bravo\n   1. charlie\n   2. delta\n3. echo\n4. foxtrot\n5. golf\n6. hotel\n";
 const NESTED = "- alpha\n  - bravo\n  - charlie\n";
 const QUOTE = "> - echo\n> - foxtrot\n";
 const PARAGRAPH = "这一行是普通段落。\n";
@@ -43,7 +50,7 @@ const FAMILY = "- alpha\n- bravo\n  - child\n  - sibling\n";
 const FAMILY_INDENTED = "- alpha\n  - bravo\n    - child\n    - sibling\n";
 // 混合 marker 宽度：`10. ` 的内容列宽 4（父项右移 3 格后内容列 7）。
 const WIDE_FAMILY = "9. alpha\n10. bravo\n    - child\n";
-const WIDE_FAMILY_INDENTED = "9. alpha\n   10. bravo\n       - child\n";
+const WIDE_FAMILY_INDENTED = "9. alpha\n   1. bravo\n      - child\n";
 // 父项 0 位移 + 过缩进子项（K3 P2-1）：bravo 比 alpha 的内容列多缩进 2 格，两个方向都必须 no-op。
 const OVER_INDENTED = "- alpha\n    - bravo\n";
 
@@ -131,14 +138,29 @@ test("SHIFT+TAB：刚缩进的那一项凸排回顶层（逐字节回到原源�
   expect(await activeElementClass(page)).toContain("cm-content");
 });
 
-test("TAB：有序列表只加空白、源码编号不改写（切断 D2c，3 空格 = `1. ` 的内容列）", async ({ page }) => {
+test("TAB：有序列表按内容列缩进，新子列表首项从 1 起", async ({ page }) => {
   await setup(page, ORDERED, "dos");
 
   await page.keyboard.press("Tab");
 
-  // 固定 2 空格在有序列表上嵌不进去（真 lezer 实测），步长仍按上一同级项的内容列取；
-  // 但行模型不再按新归属重排编号：`2. dos` 保持字面 `2.`，`1. uno` 逐字节不动。
-  await expect.poll(() => readDocument(page)).toBe("1. uno\n   2. dos\n");
+  // 固定 2 空格在有序列表上嵌不进去（真 lezer 实测），步长按上一同级项的内容列取；
+  // 新子列表按 change renumber-list-on-indent-dec03 从 1 起，`1. uno` 逐字节不动。
+  await expect.poll(() => readDocument(page)).toBe(ORDERED_INDENTED);
+});
+
+test("TAB：主例 8 行选中 3–4 行 —— 子组 1/2、顶层连续前移；一次 ⌘Z 还原", async ({ page }) => {
+  await openFile(page, { "doc.md": MAIN_ORDERED }, "doc.md");
+  await setSelection(page, lineStart(MAIN_ORDERED, 3), lineEnd(MAIN_ORDERED, 4));
+  await expect.poll(() => activeElementClass(page)).toContain("cm-content");
+
+  await page.keyboard.press("Tab");
+
+  await expect.poll(() => readDocument(page)).toBe(MAIN_ORDERED_INDENTED);
+
+  await page.keyboard.press("Meta+z");
+
+  // 空白 + 编号重排在同一个 changeset，一次撤销回到按键前。
+  await expect.poll(() => readDocument(page)).toBe(MAIN_ORDERED);
 });
 
 test("TAB：嵌套列表只动光标所在行（未选中的子项 / 兄弟项逐字节不变）", async ({ page }) => {
@@ -269,11 +291,12 @@ test("多行选区 TAB：`10.` 宽父项 + 子项同选后整族 Shift+Tab 逐�
   await expect.poll(() => activeElementClass(page)).toContain("cm-content");
 
   await page.keyboard.press("Tab");
-  // 父项按 `9. ` 的内容列右移 3 格，子项从 4 落到父项移动后的内容列 7（不是 6）。
+  // 父项按 `9. ` 的内容列右移 3 格，子项落到父项移动后的内容列 7；父项编号 10 → 1
+  // （新子列表首项），marker 变窄 1 列，子项按 L9 同步到 6。
   await expect.poll(() => readDocument(page)).toBe(WIDE_FAMILY_INDENTED);
 
   await page.keyboard.press("Shift+Tab");
-  // 凸排时子项跟随父项的实际位移 −3：3 格父项 + 4 格子项逐字节回到原样。
+  // 凸排时父项编号 1 → 10（顶层 start 9），child 跟随父项位移与宽度变化逐字节回到原样。
   await expect.poll(() => readDocument(page)).toBe(WIDE_FAMILY);
   expect(await activeElementClass(page)).toContain("cm-content");
 });

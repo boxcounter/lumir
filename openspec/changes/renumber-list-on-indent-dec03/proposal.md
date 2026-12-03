@@ -1,0 +1,91 @@
+# Proposal: 列表 TAB / SHIFT+TAB 改变层级后重排受影响的有序列表源码编号
+
+- Change ID: `renumber-list-on-indent-dec03`
+- 日期: 2026-12-03
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+- 节点 1：Alex 2026-12-03 已明确接受「TAB 同时重排受影响的兄弟项」，节点 1 通过。
+  本 change 推翻 2026-11-27 行模型（change `rework-list-tab-line-model-nov27`）切断 M239 D2c 的
+  局部约定；接受代价是**受影响组内未选中的兄弟项也会被改写编号**（见 What Changes 的边界）。
+
+## Why
+
+现状（2026-12-03 复现）：`Enter` 续行在顶层产出 `3. `，再按 TAB 缩进成子项后源码仍是
+`   3. c`。CommonMark 的显示编号由各组首项源码数字起算，因此新子列表显示为 `3.` 而不是用户
+预期的 `1.`；后续顶层兄弟也不会因为这一项离开而前移，出现跳号。
+
+根因是 2026-11-27 的行模型裁决（`src/list-indent.ts` 文件头「不改写编号」段、
+`openspec/specs/keymap-commands/spec.md` 的「有序列表源码编号 MUST NOT 改写」）：
+行模型下重排会改动未选中的兄弟项，为守住「未触及行逐字节不动」而切断了 M239 D2c 的编号重排。
+Alex 2026-12-03 明确接受「TAB 同时重排受影响的兄弟项」，要求通用、符合用户直觉的编号语义，
+而不是只改选中行导致顶层跳号。
+
+旧实现（`bda4e335e^:src/list-indent.ts`）的 D2c 已有可复用的分组判定（并入既有子列表 /
+另起新组），但它无条件把两组压成 1 起，也不支持行模型下「未选中的子项被重挂到新组」的形态。
+本 change 复用其分组判定，重写编号口径，并与当前行模型、最小影响面整合。
+
+## What Changes
+
+1. **新增有序编号重排语义**（capability `keymap-commands`）：旧 requirement
+   「列表行缩进键（TAB / SHIFT+TAB）」整条 REMOVED，由新承接条「列表行缩进键与有序编号重排
+   （TAB / SHIFT+TAB）」ADDED（OpenSpec 的 MODIFIED 块不允许删 / 改 scenario 名）。TAB /
+   SHIFT+TAB 改变层级后，在**同一事务**内重排**受影响的有序列表组**的源码编号。
+2. **受影响组**：按本次移动后的**最终结构**判定——最终组与它对应的旧组（成员多数来自的旧组）
+   成员集合不同，或最终组是本次缩进新建的子列表，即为受影响。只重排 `OrderedList`；
+   `BulletList` 与未受影响的组逐字节不动。
+3. **编号口径**：
+   - 本次缩进新建的子列表：首项 = `1`，组内按位置连续递增。
+   - 其余受影响组：保留对应旧组首项的源码数字作为 start（顶层 start>1、既有子组非 1 起都保留），
+     组内按新归属连续递增；首项离开后由新的首项承接该 start。
+   - 分隔符（`.` / `)`）沿用原 marker；只改数字段。
+4. **行模型与重排的整合**：行模型只缩进 / 凸排选中行；缩进父项时未选中的子项会被解析器重挂到
+   新组，这些行也必须按最终组重排（否则出现 `1 / 3 / 4` 跳号）。受影响组之外的行逐字节不动。
+5. **标记宽度变化的后代缩进同步**（承接 `docs/specs/lists.md` L9 语义）：重排把某项从 `9.` 变
+   `10.`（或反向）时，其后代行的缩进在同一事务内平移相同列数，保证解析嵌套深度不变；含 tab
+   时按 CommonMark 4 列制表位计算。
+6. **事务与状态**：缩进 / 凸排 whitespace 编辑 + 编号编辑 + 后代缩进补偿合成**一个 ChangeSet**、
+   一次 dispatch、一次 undo；选区交由 CM change mapping 平移；history / dirty / 保存链路不变。
+7. **测试与证据**：单测矩阵（主例、并入、start>1、重复 1、混合 ul/ol、引用、多行、反向选区、
+   SHIFT+TAB、空项、未受影响组、9→10 后代同步、一次 undo）；chromium 场景 m239 扩展按键链路；
+   真机场景 43 更新有序列表期望并新增顶层重排用例；证据落
+   `.local/probes/list-indent-renumber-dec03/` 与 `.local/acceptance/`。
+
+## Non-goals
+
+- **不做全篇格式化，不在保存时重排**：重排只发生在 TAB / SHIFT+TAB 的那一次事务里；打开、保存、
+  外部修改、Enter 续行（其自身已有 `renumberList` 与 L9 同步）都不重排。
+- **不改 CommonMark 渲染口径**：显示编号仍由 `src/preview/lists.ts` 按组首项起算；本 change 只让
+  源码编号与用户预期一致。
+- **不改未受影响组**：手写的非连续编号（如 `1. / 3. / 7.`）在不被本次移动波及的组里原样保留。
+- **不改 bullet 标记 / 任务标记 / 列表标记字符**；不新增配置项；不改列表缩进步长。
+- **不修 CommonMark 的解析边界**：混合类型凸排后新有序列表若因「非 1 起的 ordered list 不能打断
+  段落」而解析不成列表，本 change 不改变该行的解析结果（行模型既有边界，见 design「已知边界」）。
+- **不改 Enter 续行的重排与后代同步实现**：只复用其列换算与 L9 口径，不重构其行为。
+
+## Impact
+
+- 影响的 specs：`keymap-commands`（REMOVED 旧条「列表行缩进键（TAB / SHIFT+TAB）」、
+  ADDED 承接条「列表行缩进键与有序编号重排（TAB / SHIFT+TAB）」；另 MODIFIED「轨道 D」
+  里对该条名的交叉引用）。
+- 影响的代码/系统：`src/list-indent.ts`（判定与 changes 生成）、`src/editor.ts`（runner 接受
+  `ChangeSet`；若接口不变则只改注释）、新增共享列换算模块和 `src/list-marker-reindent.ts` 的
+  复用接线（不改变其行为）、`tests/unit/list-indent.test.ts`、
+  `tests/visual/scenes/m239-list-tab-indent.spec.ts`、
+  `scripts/acceptance/scenarios/43-list-tab-indent.md` 与 fixture、`docs/specs/lists.md` L9 的
+  陈旧表述（「复合显示编号」改为 CommonMark 显示编号）。
+- 关联约束：ADR 0003 §3 最小写回（改动面仍只含行首空白与 marker 数字段）；L9 后代缩进同步；
+  一次 dispatch / 一次 undo；性能合同（解析限定在受影响顶层块，沿用 25ms 预算）。
+
+
+## 节点 2：归档记录（实现完成后填写）
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 本分支实现提交（hash 见本 change 的 git 记录；后续 docs 提交补记） |
+| released | 否：本批不打包 | 不适用 |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；`pnpm test` 2327/2327；m239 19/19；`docs-check` PASS；`openspec validate --all --strict` 40/40；证据 `.local/probes/list-indent-renumber-dec03/gate-quick.log`、`visual-m239-final.log` |
+| native PASS | 否：未跑（阻塞） | 同机安装版 pid 92045 + 主 checkout dev 实例 pid 90228（ttys003，归属无法确认）触发 `assertNoForeignLumir`，`node scripts/acceptance/run.mjs 43` exit 2；未退出任何实例、未绕过预检。证据 `.local/probes/list-indent-renumber-dec03/acceptance-43.log` |
+| archived | 否：待归档 | — |
+
+失败项归类：native 未跑属**环境 INVALID**（同机外部实例），不计产品 FAIL。反向必红读数见
+`.local/probes/list-indent-renumber-dec03/reverse-red-{a,b,c,visual}.log`；真机断言的反向必红
+随 native 阻塞未做。
