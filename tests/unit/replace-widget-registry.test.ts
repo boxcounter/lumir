@@ -547,7 +547,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     widget: "ListMarker",
     span: "inline",
     ordinal: 1,
-    reveal: always(A.listLineRender, "真列表项首行恒按列表行渲染；源 marker 的隐藏不看选区（与裸 marker 的编辑态门控相反）"),
+    reveal: always(A.listLineRender, "真列表项首行恒按列表行渲染；源 marker 的隐藏不看选区（唯一例外：活动无空格真空项显示原文，见 lists.md B1）"),
     pointerReadonly: noPointer(A.listMarker, "widget 不挂指针监听；水平移动的原子步由 listHiddenRangeAt 处理"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("lists.ts ListMarker.coordsAt / theme .cm-lp-list-marker", [A.listMarker, A.listMarkerStyle], "marker 宽度进 --lp-list-marker，纵向 coordsAt 对齐正文行盒"),

@@ -83,9 +83,9 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
  *  setext 标题下线（`para\n- ` 的 `- `，与 Obsidian 同口径交给标题语义）、围栏 / 缩进代码块、
  *  HTMLBlock、表格——那些上下文里 marker 形文本不是列表。
  *
- *  无尾随空白的有序 `1.` / `1)` 也在识别面内：起始编号 1 的有序项是唯一能打断段落的
- *  有序形态（CommonMark），因此它与 `1. ` / `1) ` 在活动行同形候选；`2.` 等编号仍要求
- *  尾随空白（change stabilize-list-editing-semantics-dec05 的裁决点 2）。 */
+ *  无尾随空白的有序 `1.` / `1)` 仍由 `markerTextAt` 识别（真列表空项、重编号等消费者的
+ *  文本级形态），但**不再是裸候选**：change require-list-marker-separator-dec05 撤回了它的
+ *  候选资格，活动无空格真空项按原文呈现，段落后无空格行保持普通文本命令。 */
 export interface ListMarkerText {
   /** marker 起点（绝对位，= 行首 + 前缀宽）。 */
   readonly markerFrom: number;
@@ -95,6 +95,9 @@ export interface ListMarkerText {
   readonly contentFrom: number;
   /** marker 字面文本（`1.` / `2)` / `-` / `+` / `*`）。 */
   readonly marker: string;
+  /** marker 后是否有至少一个 ASCII 空格或 tab（change require-list-marker-separator-dec05：
+   *  列表创建反馈只看首个分隔空白；行尾无空白的形态为 false）。 */
+  readonly spaced: boolean;
   readonly ordered: boolean;
   /** 有序：数字部分；无序：null。 */
   readonly number: number | null;
@@ -113,18 +116,19 @@ export interface ListMarkerText {
  *  字符面）；`>` 前的 tab 仍不在本正则内，见 lists.md L9 的已知边界。 */
 const BARE_MARKER_RE = /^((?: {0,3}>[ \t]?)*)([ \t]*)((\d{1,9})([.)])|([-+*]))([ \t]+)(.*)$/;
 
-/** 行尾无尾随空白的有序起始标记 `1.` / `1)`。只认起始编号 1：有序列表里只有它能打断
- *  段落（CommonMark），`2.` 等编号的裸行没有可升级的候选语义，仍要求既有尾随空白。
- *  其余分组与 `BARE_MARKER_RE` 同形（引用前缀 / 行首缩进）。 */
-const BARE_MARKER_EOL_RE = /^((?: {0,3}>[ \t]?)*)([ \t]*)(1)([.)])$/;
+/** 行尾无尾随空白的 `1.` / `1)`（真列表空项的文本级形态）。只在 `markerTextAt` 这一层
+ *  识别给重编号等消费者用；`bareListMarkerLine` 在候选面把它排除（无分隔空白不是候选，
+ *  change require-list-marker-separator-dec05）。其余分组与 `BARE_MARKER_RE` 同形。 */
+const MARKER_EOL_RE = /^((?: {0,3}>[ \t]?)*)([ \t]*)(1)([.)])$/;
 
 /** 从任意文本起点解析「行首列表 marker」：可选引用前缀 + 行首缩进 + 一个合法列表标记 +
  *  其后空白；或行尾无空白的 `1.` / `1)`。`from` 是文本在文档里的起点（行首时 = `line.from`）。
- *  纯文本形态级：不读语法树，围栏 / 表格 / 标题等上下文由调用方各自排除。 */
+ *  纯文本形态级：不读语法树，围栏 / 表格 / 标题等上下文由调用方各自排除。`spaced` 区分
+ *  两种形态：只有前者带首个分隔空白。 */
 export function markerTextAt(text: string, from = 0): ListMarkerText | null {
   const m = BARE_MARKER_RE.exec(text);
   if (m === null) {
-    const eol = BARE_MARKER_EOL_RE.exec(text);
+    const eol = MARKER_EOL_RE.exec(text);
     if (eol === null) return null;
     const markerFrom = from + eol[1].length + eol[2].length;
     return {
@@ -133,6 +137,7 @@ export function markerTextAt(text: string, from = 0): ListMarkerText | null {
       // 无尾随空白：marker 后即行尾，内容起点 == 行尾。
       contentFrom: from + text.length,
       marker: `${eol[3]}${eol[4]}`,
+      spaced: false,
       ordered: true,
       number: 1,
       delimiter: eol[4],
@@ -151,6 +156,7 @@ export function markerTextAt(text: string, from = 0): ListMarkerText | null {
     // 内容起点钳到文本末尾：空项行（`2. `）的 contentFrom = 文本末位。
     contentFrom: Math.min(markerTo + m[7].length, from + text.length),
     marker: m[3],
+    spaced: true,
     ordered,
     number: ordered ? Number(m[4]) : null,
     delimiter: ordered ? m[5] : "",
@@ -159,8 +165,10 @@ export function markerTextAt(text: string, from = 0): ListMarkerText | null {
   };
 }
 
-/** 裸 marker 行判定：null = 不是（含语法树已接管的全部形态）。纯函数，只读树与行文本。 */
-export function bareListMarkerLine(tree: Tree, doc: Text, line: Line): ListMarkerText | null {
+/** 文本级 marker 行 + 树侧排除（语法树已接管的形态 / 非列表上下文）：共享给裸候选判定与
+ *  多行候选块划界。**不带 `spaced` 门控**——无空格的 `1.` 虽然不再是候选，仍是 B4 观察块
+ *  里的有序 marker 文本，不能让相邻候选行单独出 widget（B4 的整块一致性）。 */
+function markerLineText(tree: Tree, doc: Text, line: Line): ListMarkerText | null {
   // 文本级形态（marker 字面 / 位置 / 前缀）取 markerTextAt 这一份，本函数只加树侧排除。
   const marker = markerTextAt(line.text, line.from);
   if (marker === null) return null;
@@ -183,6 +191,19 @@ export function bareListMarkerLine(tree: Tree, doc: Text, line: Line): ListMarke
   return marker;
 }
 
+/** 裸 marker 行判定：null = 不是（含语法树已接管的全部形态，以及 marker 后没有分隔空白的
+ *  行尾形态）。纯函数，只读树与行文本。
+ *
+ *  change require-list-marker-separator-dec05 撤回的是**候选资格**：`para\n1.` / `para\n1)`
+ *  不再按列表编辑态渲染，Enter / Backspace / 水平导航 / IME 全部走普通文本路径。真列表
+ *  空项（文档首部 / 空行后 / 列表续项）由语法树接管，命令语义不变；`markerTextAt` 仍保留
+ *  行尾形态给重编号等文本级消费者。 */
+export function bareListMarkerLine(tree: Tree, doc: Text, line: Line): ListMarkerText | null {
+  const marker = markerLineText(tree, doc, line);
+  if (marker === null || !marker.spaced) return null;
+  return marker;
+}
+
 /** 行所在语法树块容器（候选块划界用）：最近的 Paragraph；不在段落里时返回 null。
  *  候选块以「语法树容器 + 空行」划界——段落节点天然不跨空行，区间相同即同一容器。 */
 function paragraphAt(tree: Tree, pos: number): Node | null {
@@ -197,9 +218,11 @@ function paragraphAt(tree: Tree, pos: number): Node | null {
  *  change stabilize-list-editing-semantics-dec05 裁决点 4）。
  *
  *  裸 marker 行的候选反馈只承认「单行创建意图」：同一段落容器内、无空行分隔的**相邻**
- *  行上还有别的有序裸 marker 行时，该块已经无法形成真列表（多行都未形成），整块 MUST
- *  按字面文本降级——MUST NOT 只给光标所在行补 widget、让相邻行显示原文。编号与 `.`／`)`
- *  分隔符不参与划界；不同段落 / 引用 / 外层列表容器各不相同（容器区间不同即分块）。
+ *  行上还有别的有序 marker 文本时，该块已经无法形成真列表（多行都未形成），整块 MUST
+ *  按字面文本降级——MUST NOT 只给光标所在行补 widget、让相邻行显示原文。无空格的 `1.`
+ *  虽已不是候选（change require-list-marker-separator-dec05），仍是观察块里的有序 marker
+ *  文本：相邻的带空白候选行不得越过它单独出 widget。编号与 `.`／`)` 分隔符不参与划界；
+ *  不同段落 / 引用 / 外层列表容器各不相同（容器区间不同即分块）。
  *
  *  只约束有序 marker：无序裸行（`+ ` / `* `）仍按单行候选处理，混排风险不在本条款。 */
 export function bareMarkerBlockDegraded(tree: Tree, doc: Text, line: Line, marker: ListMarkerText): boolean {
@@ -210,7 +233,7 @@ export function bareMarkerBlockDegraded(tree: Tree, doc: Text, line: Line, marke
     // 解析快照未覆盖相邻行时不能对它下结论（resolveInner 越界会落回 Document，把真列表行
     // 误判成裸行）；先不降级，等后台解析覆盖后由下一次 build 收敛到同一终态。
     if (tree.length < other.to) return false;
-    const candidate = bareListMarkerLine(tree, doc, other);
+    const candidate = markerLineText(tree, doc, other);
     if (candidate === null || !candidate.ordered) return false;
     const otherContainer = paragraphAt(tree, candidate.markerFrom);
     return otherContainer !== null && otherContainer.from === container.from && otherContainer.to === container.to;
@@ -225,8 +248,9 @@ export function bareMarkerBlockDegraded(tree: Tree, doc: Text, line: Line, marke
  *  `listHiddenRangeAt`）、几何（`ListMarker.coordsAt`）共用这一份判定：藏了哪段源码、
  *  为什么藏，只有这里写一次（REVIEW.md 「同一语义两处真源」条）。纯函数，只读树与行文本。
  *
- *  `editing` 只对裸 marker 行有意义（合同 docs/specs/lists.md 的 B1：判据选区与该行相接
- *  才按列表项首行渲染）；真列表项（`info.rendered && info.item`）恒按列表行渲染，不看它。 */
+ *  `editing` 对裸 marker 行（合同 docs/specs/lists.md 的 B1：判据选区与该行相接才按列表项
+ *  首行渲染）与活动无空格真空项（change require-list-marker-separator-dec05：相接时显示
+ *  完整原文）有意义；其余真列表项（`info.rendered && info.item`）恒按列表行渲染，不看它。 */
 export interface ListLineRender {
   /** 按真实列表项渲染的那一份判定；null = 不是项首行 / 真续行。 */
   readonly info: ListLineInfo | null;
@@ -236,8 +260,22 @@ export interface ListLineRender {
   /** setext 候选（`- ` 标题下划线）在编辑态的源码隔离 widget：字面文本、非可编辑原子节点。
    *  null = 不是 setext 候选、或不在编辑态。 */
   readonly shield: ListMarkerText | null;
+  /** 活动无空格真空项的原文呈现（change require-list-marker-separator-dec05）：判据选区与
+   *  真列表空项 `\d{1,9}[.)]` 相接且 marker 后没有 ASCII 空格 / tab 时为 true——MUST NOT
+   *  隐藏源码、创建 marker widget、施加悬挂缩进或提供原子导航；光标离开后回到真列表渲染。
+   *  `info` 仍保留该行的解析归属，结构命令不因呈现 reveal 降格。 */
+  readonly emptyMarkerReveal: boolean;
   /** 被 replace 掉的源码区间（marker + 尾随空白、或续行行首缩进）；null = 本行不隐藏源码。 */
   readonly hidden: { readonly from: number; readonly to: number } | null;
+}
+
+/** 真列表空项 marker 后没有 ASCII 空格 / tab（行尾即 marker 终点）：活动行显示完整原文。
+ *  CommonMark 只认 space / tab 作列表 marker 的分隔空白——NBSP / 全角空格不算，但那种
+ *  行也不会被解析成列表项（`info.first` 为 false），因此这里只需看紧邻字符。 */
+function emptyMarkerWithoutSeparator(doc: Text, line: Line, mark: Node): boolean {
+  if (!/^\d{1,9}[.)]$/.test(doc.sliceString(mark.from, mark.to))) return false;
+  if (mark.to >= line.to) return true;
+  return !/[ \t]/.test(doc.sliceString(mark.to, mark.to + 1));
 }
 
 /** setext 候选的源码隔离判定：行文本是纯 `-` + 空白、树把它判为 SetextHeading2，且本行是
@@ -265,25 +303,31 @@ export function listLineRender(tree: Tree, doc: Text, line: Line, editing: boole
   if (info.rendered && info.item) {
     const mark = info.item.getChild("ListMark");
     if (info.first && mark) {
+      // 活动无空格真空项：完整原文，不隐藏、不 widget、不悬挂缩进、无原子步（本 change 的
+      // 唯一例外；光标离开后走下面的真列表渲染）。判据取 marker 后紧邻字符，首个 `[ \t]`
+      // 即恢复既有反馈。
+      if (editing && emptyMarkerWithoutSeparator(doc, line, mark)) {
+        return { info, bare: null, shield: null, emptyMarkerReveal: true, hidden: null };
+      }
       const task = info.item.getChild("Task")?.getChild("TaskMarker");
       let end = task?.to ?? mark.to;
       while (end < line.to && /[ \t]/.test(doc.sliceString(end, end + 1))) end++;
-      return { info, bare: null, shield: null, hidden: { from: line.from, to: end } };
+      return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: end } };
     }
-    if (info.offset > 0) return { info, bare: null, shield: null, hidden: { from: line.from, to: line.from + info.offset } };
-    return { info, bare: null, shield: null, hidden: null };
+    if (info.offset > 0) return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: line.from + info.offset } };
+    return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null };
   }
   if (editing) {
     const shield = setextCandidateShield(tree, doc, line);
-    if (shield) return { info: null, bare: null, shield, hidden: { from: line.from, to: shield.contentFrom } };
+    if (shield) return { info: null, bare: null, shield, emptyMarkerReveal: false, hidden: { from: line.from, to: shield.contentFrom } };
     const bare = bareListMarkerLine(tree, doc, line);
     // 多行候选块整块原文降级：任何一行都不出 marker widget，也不隐藏源码（渲染、水平
     // 原子步与 IME 内容起点都取这一份判定，避免「显示原文但命令按候选接管」的分叉）。
     if (bare && !bareMarkerBlockDegraded(tree, doc, line, bare)) {
-      return { info: null, bare, shield: null, hidden: { from: line.from, to: bare.contentFrom } };
+      return { info: null, bare, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: bare.contentFrom } };
     }
   }
-  return { info: null, bare: null, shield: null, hidden: null };
+  return { info: null, bare: null, shield: null, emptyMarkerReveal: false, hidden: null };
 }
 
 /** 判据选区是否与行范围相接（含端点）——裸 marker 行的编辑态门控（B1）。
@@ -319,7 +363,9 @@ export function listContentStartAt(state: EditorState, pos: number): boolean {
   const render = listLineRender(tree, doc, line, lineTouchesSelection(state, line));
   if (render.hidden !== null && render.hidden.to === pos) return true;
   const marker = markerTextAt(line.text, line.from);
-  if (marker === null || marker.contentFrom !== pos) return false;
+  // 活动无空格真空项没有 hidden.to，也不属于列表内容起点（本 change 的显式例外）：
+  // 行尾无分隔空白的形态只保留文本级识别给重编号等消费者，不进 L6 闸门。
+  if (marker === null || !marker.spaced || marker.contentFrom !== pos) return false;
   // 只补 setext 候选：本行是 `-` 标记、语法树把它当作 SetextHeading2 的 HeaderMark。
   // 代码块 / 表格 / HTML / ATX 标题与 `=` 下线按树侧排除（与 bareListMarkerLine 同一排除面）。
   for (let node: Node | null = tree.resolveInner(marker.markerFrom, 1); node; node = node.parent) {
@@ -1286,10 +1332,13 @@ class ListLayout {
           seen.add(line.from);
           const render = listLineRender(this.tree, doc, line, this.units !== null && cursorOnLine(line));
           const info = render.info;
+          // 活动无空格真空项（change require-list-marker-separator-dec05）：与 lazy
+          // continuation 同走「不加 `cm-lp-list-line` / 不施加 `--lp-list-body`」的原文
+          // 分支——没有隐藏区间、没有 widget、没有悬挂缩进；结构命令仍按真列表处理。
           // lazy continuation 行（`info.rendered === false` 的项内段落行）按顶层段落渲染：
           // 不加 `cm-lp-list-line`、不施加 `--lp-list-body`，字符与光标落在行首
           // （合同 docs/specs/lists.md 的 L1；判定与光标位置无关，L3）。
-          if (info && info.item) {
+          if (info && info.item && !render.emptyMarkerReveal) {
             const mark = info.item.getChild("ListMark");
             const group = this.group(info.item.parent!, view.state, info.item);
             if (!group || !this.units) {

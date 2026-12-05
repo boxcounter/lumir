@@ -5,7 +5,9 @@
 //     语义结构 / 一次 undo；`tests/unit/bare-marker-block.test.ts` 判裸 marker 的判定与命令同源；
 //   - 本场景补真 `EditorView` + 真键盘 + 真 DOM 的那一半：两条 dogfood 路径的逐键终态、
 //     可见 marker 数量与无混排、行高 / padding 几何、一次 undo / redo、直接装载多行裸 marker
-//     fixture 与 `para\n2. abc` 续行的整块原文降级，以及无空格候选的水平原子步 / Backspace / IME。
+//     fixture 与 `para\n2. abc` 续行的整块原文降级；change require-list-marker-separator-dec05
+//     起补分隔空白门控：无空格真空项 / 段落后无空格 marker 的原文呈现、首个 `[ \t]` 触发、
+//     caret 离开恢复、命令分流与 IME 全生命周期。
 //
 // 判据全部落在 `EditorState.doc`（源码真源）与 DOM 计算属性 / marker 数量（呈现真源）上；
 // 不写像素基线（结构断言，不触发基线更新）。所有 fixture 为合成文本。
@@ -50,6 +52,10 @@ interface LineFacts {
   paddingTop: string;
   paddingBottom: string;
   classes: string;
+  /** 行装饰写出的悬挂缩进（`--lp-list-body`）；空串 = 不施加。 */
+  bodyVar: string;
+  /** 行内第一段正文文本的左缘（排除 marker widget 自己的文本）；无正文为 null。 */
+  textLeft: number | null;
 }
 
 async function lineFacts(page: Page): Promise<LineFacts[]> {
@@ -59,6 +65,19 @@ async function lineFacts(page: Page): Promise<LineFacts[]> {
     clone.querySelectorAll(".cm-lp-list-marker, .cm-lp-task-marker").forEach((node) => node.remove());
     const rect = line.getBoundingClientRect();
     const style = getComputedStyle(line);
+    let textLeft: number | null = null;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!(node.textContent ?? "").trim()) continue;
+      if (node.parentElement?.closest(".cm-lp-list-marker")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = Array.from(range.getClientRects()).find((candidate) => candidate.width > 0 || candidate.height > 0);
+      if (box) {
+        textLeft = box.left;
+        break;
+      }
+    }
     return {
       text: line.textContent ?? "",
       markerCount: markers.length,
@@ -68,6 +87,8 @@ async function lineFacts(page: Page): Promise<LineFacts[]> {
       paddingTop: style.paddingTop,
       paddingBottom: style.paddingBottom,
       classes: line.className,
+      bodyVar: line.style.getPropertyValue("--lp-list-body"),
+      textLeft,
     };
   }));
 }
@@ -342,6 +363,9 @@ test("多行裸 marker fixture：整块按字面原文呈现，无 marker widget
   expect(rows.map((row) => row.markerCount)).toEqual([0, 0, 0, 0]);
   expect(rows.some((row) => row.classes.includes("cm-lp-list-line")), "降级块不得带列表行 class").toBe(false);
   expect(rows.map((row) => row.text)).toEqual(doc.split("\n"));
+  // 第 2 行 `1.` 已不是候选（change require-list-marker-separator-dec05），但仍参与 B4 观察块：
+  // 相邻的 `2. bbbbbbb` / `3. ccccccc` 不得越过它单独补 marker widget。
+  expect(rows[1].markerFreeText, "无空格 `1.` 仍显示原文").toBe("1.");
 
   // 没有隐藏区间：水平移动一次只走一个字素，不跳到内容起点。
   const secondMarkerLineStart = doc.split("\n")[0].length + 1 + "1.".length + 1;
@@ -365,61 +389,219 @@ test("`para\\n2. abc` 经既有裸行 Enter 形成多行非真列表：整块原
   expect(rows.map((row) => row.text)).toEqual(["para", "2. abc", "3. "]);
 });
 
-test("无空格候选 `1.`：可见 marker、水平原子步、Backspace 删 marker、一次 undo", async ({ page }) => {
-  const doc = "para\n1.";
-  await openDoc(page, doc);
-  await setCaret(page, doc.length);
-  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
-  const rows = await settledLineFacts(page);
-  expect(rows[1].markerText).toEqual(["1."]);
-  expect(rows[1].markerFreeText).toBe("");
-  expect(rows[1].classes).toContain("cm-lp-bare");
-  expect(await readDocument(page)).toBe(doc);
+/** 原文行：无 marker widget、无列表行 class / 悬挂缩进，可见文本就是源码。 */
+function expectRawLine(row: LineFacts, source: string, label: string): void {
+  expect(row.markerCount, `${label}: 无 marker widget`).toBe(0);
+  expect(row.markerFreeText, `${label}: 完整原文`).toBe(source);
+  expect(row.classes, `${label}: 不得带列表行 class`).not.toContain("cm-lp-list-line");
+  expect(row.classes, `${label}: 不得带裸候选 class`).not.toContain("cm-lp-bare");
+  expect(row.bodyVar, `${label}: 不得施加悬挂缩进`).toBe("");
+  expect(row.paddingTop, `${label}: 纵向 padding 为 0`).toBe("0px");
+  expect(row.paddingBottom, `${label}: 纵向 padding 为 0`).toBe("0px");
+}
 
-  // 隐藏区间是一个原子步：行首 → 内容起点；反向对称。
-  await setCaret(page, doc.indexOf("1."));
+test("段落后无空格 `1.` + 普通字符：逐键原文、无 marker / 无悬挂缩进、左缘与行高不变", async ({ page }) => {
+  const base = "para";
+  await openDoc(page, base);
+  await setCaret(page, base.length);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1");
+  await expect.poll(() => readDocument(page)).toBe("para\n1");
+  await page.keyboard.type(".");
+  await expect.poll(() => readDocument(page)).toBe("para\n1.");
+
+  const atMarker = await settledLineFacts(page);
+  expectRawLine(atMarker[1], "1.", "1.");
+
+  // 无隐藏区间：水平移动逐字素，不跳到内容起点。
+  await setCaret(page, "para\n".length);
   await page.keyboard.press("ArrowRight");
-  await expect.poll(() => caret(page)).toBe(doc.length);
+  await expect.poll(() => caret(page)).toBe("para\n".length + 1);
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(() => caret(page)).toBe(doc.indexOf("1."));
+  await expect.poll(() => caret(page)).toBe("para\n".length);
 
-  await setCaret(page, doc.length);
+  await setCaret(page, "para\n1.".length);
+  await page.keyboard.type("s");
+  await expect.poll(() => readDocument(page)).toBe("para\n1.s");
+  const atText = await settledLineFacts(page);
+  expectRawLine(atText[1], "1.s", "1.s");
+  expect(atText[1].height, "`1.` → `1.s` 行高不变").toBeCloseTo(atMarker[1].height, 1);
+  expect(atText[1].textLeft, "`1.` → `1.s` 文本左缘不变").toBeCloseTo(atMarker[1].textLeft!, 1);
+  expect(atText[1].paddingTop).toBe(atMarker[1].paddingTop);
+  expect(atText[1].paddingBottom).toBe(atMarker[1].paddingBottom);
+
+  // Backspace 是普通字素删除，不是整 marker 删除。
   await page.keyboard.press("Backspace");
-  await expect.poll(() => readDocument(page)).toBe("para\n");
-  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
-
+  await expect.poll(() => readDocument(page)).toBe("para\n1.");
   await page.waitForTimeout(600);
-  await page.keyboard.press("Meta+z");
-  await expect.poll(() => readDocument(page)).toBe(doc);
-  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => readDocument(page)).toBe("para\n1");
 });
 
-test("无空格候选的 IME：组合删除不吃 marker；提交后回到字面文本（Chromium CDP）", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "CDP 只存在于 Chromium；WKWebView 原生 IME 归真机验收");
-  const doc = "para\n1.";
-  await openDoc(page, doc);
-  await setCaret(page, doc.length);
-  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+test("首个分隔空白触发：段落后 `1.` + 空格恢复既有反馈，后续字符不再跳变", async ({ page }) => {
+  const base = "para";
+  await openDoc(page, base);
+  await setCaret(page, base.length);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1.");
+  await expect.poll(() => readDocument(page)).toBe("para\n1.");
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
 
+  await page.keyboard.type(" ");
+  await expect.poll(() => readDocument(page)).toBe("para\n1. ");
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+  let rows = await settledLineFacts(page);
+  expect(rows[1].classes, "首个空格后空项仍是裸候选").toContain("cm-lp-bare");
+  expect(rows[1].markerText).toEqual(["1."]);
+  expect(rows[1].markerFreeText).toBe("");
+
+  await page.keyboard.type("x");
+  await expect.poll(() => readDocument(page)).toBe("para\n1. x");
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+  rows = await settledLineFacts(page);
+  expectRealListLine(rows[1], "1. x");
+  expect(rows[1].markerFreeText).toContain("x");
+  expect(await readDocument(page), "门控不改写字节").toBe("para\n1. x");
+});
+
+test("真列表无空格真空项：活动行原文；caret 离开恢复 marker；`1.`/`1)`/`2.`/`9)` 同形", async ({ page }) => {
+  for (const marker of ["1.", "1)", "2.", "9)"]) {
+    const doc = `${marker}\n\nx`;
+    await openDoc(page, doc);
+    await setCaret(page, marker.length);
+    let rows = await settledLineFacts(page);
+    expectRawLine(rows[0], marker, `${marker} 活动行`);
+    expect(await readDocument(page)).toBe(doc);
+
+    // 光标离开：恢复真列表渲染（marker widget + 悬挂缩进）。
+    await setCaret(page, doc.length);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+    rows = await settledLineFacts(page);
+    expect(rows[0].markerCount).toBe(1);
+    expect(rows[0].markerText).toEqual([marker.replace(")", ".")]);
+    expect(rows[0].classes).toContain("cm-lp-list-line");
+    expect(rows[0].bodyVar, `${marker}: 离开后悬挂缩进恢复`).not.toBe("");
+
+    // 光标回到该行：再次显示完整原文。
+    await setCaret(page, marker.length);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
+    rows = await settledLineFacts(page);
+    expectRawLine(rows[0], marker, `${marker} 回到活动行`);
+    expect(await readDocument(page)).toBe(doc);
+  }
+});
+
+test("真列表无空格真空项的指针门控：点入原文行无 marker，点到别行恢复渲染", async ({ page }) => {
+  const doc = "1.\n\nx";
+  await openDoc(page, doc);
+  // 真实鼠标点入 marker 行：pointerPressFrame 快照与该行相接 → 原文，无 widget。
+  await page.locator(".cm-line").nth(0).click();
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
+  expectRawLine((await settledLineFacts(page))[0], "1.", "点入后");
+
+  // 点到段落行：离开该行 → 真列表恢复 marker。
+  await page.locator(".cm-line").nth(2).click();
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+  expect((await settledLineFacts(page))[0].markerCount, "点到别行后 marker 恢复").toBe(1);
+  expect(await readDocument(page)).toBe(doc);
+});
+
+test("引用 / 嵌套真列表无空格真空项同形：活动行原文，首个空格恢复 marker", async ({ page }) => {
+  const cases = [
+    { name: "引用", doc: "> 1.\n\nx", markerEnd: 4, line: 0, rawText: "1." },
+    { name: "嵌套", doc: "- a\n\n  1.\n\nx", markerEnd: 9, line: 2, rawText: "  1." },
+  ];
+  for (const item of cases) {
+    await openDoc(page, item.doc);
+    await setCaret(page, item.markerEnd);
+    let rows = await settledLineFacts(page);
+    expectRawLine(rows[item.line], item.rawText, `${item.name} 活动行`);
+
+    await page.keyboard.type(" ");
+    const expected = item.name === "引用" ? "> 1. \n\nx" : "- a\n\n  1. \n\nx";
+    await expect.poll(() => readDocument(page), { message: item.name }).toBe(expected);
+    // 嵌套场景里外层列表也有 marker，因此按**目标行**的 marker 数判，不数全文档。
+    await expect.poll(async () => (await lineFacts(page))[item.line].markerCount, { message: item.name }).toBe(1);
+    rows = await settledLineFacts(page);
+    expect(rows[item.line].markerCount, `${item.name}: 首个空格后 marker 恢复`).toBe(1);
+    expect(rows[item.line].markerFreeText).toBe("");
+  }
+});
+
+test("段落后无空格 `1.` 的命令走普通文本：Enter 普通换行、Backspace 单字素删除", async ({ page }) => {
+  const base = "para";
+  await openDoc(page, base);
+  await setCaret(page, base.length);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1.");
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readDocument(page)).toBe("para\n1.\n");
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Meta+z");
+  await expect.poll(() => readDocument(page)).toBe("para\n1.");
+
+  // 真列表 `1.` 的 Enter 仍是 M399 空项退出（结构命令不因活动 reveal 改变）。
+  await openDoc(page, "1.");
+  await setCaret(page, 2);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readDocument(page)).toBe("");
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
+
+  // 真列表 `1.` 的 Backspace 仍按既有 `deleteMarkupBackward` 删整个 marker（结构命令不变）：
+  // 活动 reveal 只改呈现，不把真列表降格成普通字素删除。
+  await openDoc(page, "1.");
+  await setCaret(page, 2);
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => readDocument(page)).toBe("");
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Meta+z");
+  await expect.poll(() => readDocument(page)).toBe("1.");
+  await page.keyboard.press("Meta+Shift+z");
+  await expect.poll(() => readDocument(page)).toBe("");
+});
+
+test("无空格真空项的 IME：从 compositionstart 起无 marker；带分隔空白候选继续走 L6（Chromium CDP）", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "CDP 只存在于 Chromium；WKWebView 原生 IME 归真机验收");
   const cdp = await page.context().newCDPSession(page);
   const compose = async (text: string) => cdp.send("Input.imeSetComposition", {
     text,
     selectionStart: text.length,
     selectionEnd: text.length,
   });
+
+  for (const doc of ["1.", "para\n1."]) {
+    await openDoc(page, doc);
+    await setCaret(page, doc.length);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count(), { message: doc }).toBe(0);
+
+    await compose("s");
+    await expect.poll(() => readDocument(page)).toBe(`${doc}s`);
+    await page.waitForTimeout(80);
+    await expect(page.locator(".cm-lp-list-marker"), "组合期也不得出现 marker").toHaveCount(0);
+
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => readDocument(page)).toBe(doc);
+    await expect(page.locator(".cm-lp-list-marker")).toHaveCount(0);
+
+    await compose("候");
+    await cdp.send("Input.insertText", { text: "是" });
+    await expect.poll(() => readDocument(page)).toBe(`${doc}是`);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
+    await expect.poll(async () => (await lineFacts(page)).at(-1)!.markerFreeText).toBe(`${doc.split("\n").at(-1)}是`);
+  }
+
+  // 对照：带分隔空白候选从 compositionstart 起保持既有 marker 形态，提交后按源码收敛。
+  const spaced = "para\n1. ";
+  await openDoc(page, spaced);
+  await setCaret(page, spaced.length);
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
   await compose("s");
-  await expect.poll(() => readDocument(page)).toBe("para\n1.s");
+  await expect.poll(() => readDocument(page)).toBe("para\n1. s");
   await page.waitForTimeout(80);
-  await expect(page.locator(".cm-lp-list-marker"), "组合期装饰冻结在候选形态").toHaveCount(1);
-
-  await page.keyboard.press("Backspace");
-  await expect.poll(() => readDocument(page)).toBe(doc);
-  await expect(page.locator(".cm-lp-list-marker"), "组合删除不得吃掉 marker").toHaveCount(1);
-
-  await compose("候");
+  await expect(page.locator(".cm-lp-list-marker"), "带分隔空白候选组合期装饰冻结").toHaveCount(1);
   await cdp.send("Input.insertText", { text: "是" });
-  await expect.poll(() => readDocument(page)).toBe("para\n1.是");
-  // 提交后源码不再是合法候选：稳定终态回到字面文本，marker 不残留。
-  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(0);
-  await expect.poll(async () => (await lineFacts(page))[1].markerFreeText).toBe("1.是");
+  await expect.poll(() => readDocument(page)).toBe("para\n1. 是");
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
 });

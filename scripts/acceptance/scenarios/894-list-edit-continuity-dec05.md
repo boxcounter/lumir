@@ -5,7 +5,8 @@
 # 本场景判 WKWebView 下的落盘源码：顶层与「引用 × 外层列表」两种容器各补一个必要空行
 # （顶层空物理行；组合容器只含外层缩进 + 引用前缀），三个 item 保留、一次撤销完整还原。
 # 引用容器数量 / 解析树归属归 unit（真 lezer）与 chromium 层；AX 不暴露列表层级与 marker widget。
-# 另附无尾随空白的 `1.` 候选：Enter 空项退出在同一真栈上生效（装饰与命令同源）。
+# 另附分隔空白门控（change require-list-marker-separator-dec05）：段落后无空格 `1.` + 普通字符
+# 必须保持原文 `1.s`；首个空格后才恢复列表反馈，`1. s` 逐字落盘。
 #
 # 2026-12-05 真机 run 的 FAIL 全部归因为**本场景 oracle / 驱动缺陷，不计产品 FAIL**
 # （证据 .local/acceptance/2026-12-05-list-semantics-native/894-list-edit-continuity-dec05/）：
@@ -18,7 +19,7 @@
 id: "894-list-edit-continuity-dec05"
 item: 894
 tier: full
-title: 首项正文起点 Enter 的容器感知空行与结构连续（顶层 / 引用 × 外层列表；无空格候选 Enter 退出）
+title: 首项正文起点 Enter 的容器感知空行与结构连续（顶层 / 引用 × 外层列表；分隔空白门控）
 fixtures: [list-edit-split.md, list-edit-split-quote.md, list-edit-candidate.md]
 open: list-edit-split.md
 marker: "bbbbbbb"
@@ -184,18 +185,20 @@ steps:
       - label: 一次 undo 逐字恢复组合容器原文
         file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
 
-  # ---- 用例 3：无尾随空白的 `1.` 候选（装饰与命令同源） ----
+  # ---- 用例 3：段落后无空格 `1.` + 普通字符：不提前显示列表（change
+  # require-list-marker-separator-dec05）。AX 把「marker + 正文」序列化成 `1.\ns`；
+  # 原文 `1.s` 才是同一行的连续子串——因此 `editor.has: "1.s"` 有区分度。
   - name: 打开候选 fixture（一段正文）
     do: open
     file: list-edit-candidate.md
     marker: "aaaa"
 
-  - name: 建立焦点
+  - name: 建立焦点与编辑器焦点（真键盘通道前置）
     do: focusWindow
     retries: 4
     click: true
 
-  - name: 记录落盘基线（本用例不保存）
+  - name: 记录落盘基线
     do: record
     as: 候选前
     file: list-edit-candidate.md
@@ -210,44 +213,91 @@ steps:
     do: key
     key: "return"
 
-  - name: 输入 marker「1」（单字符可回读；单独的 `1` 不是候选）
-    do: type
-    text: "1"
-
-  - name: 补「.」（盲发：一落即成活动行候选，widget 接管后不保证字面回读）
+  - name: 输入 marker「1」（单字符可回读；单独的 `1` 不是列表）
     do: keys
-    keys: [".", "ctrl+e"]
+    keys: ["1"]
+    gapMs: 150
+
+  - name: 补「.」与普通字符「s」（`1.` 不再构成候选，`.` 之后继续键入不会出现 marker）
+    do: keys
+    keys: [".", "s"]
     gapMs: 150
     expect:
-      - label: 源码确有 `1.`（候选装饰不改写文档）
-        editor: { has: "1." }
-      - shot: 候选-光标驻留
+      - label: 源码是同行的 `1.s`，不是 marker + 正文序列化（后者是 `1.\ns`）
+        editor: { has: "1.s" }
+      - shot: 无空格候选-原文
 
-  - name: 候选上的 Enter（空项退出：删 marker、行保留为空行）
-    do: key
-    key: "return"
-    expect:
-      - label: 命令与装饰同源：marker 被删，AX 文本里不再有 `1.`
-        editor: { not: "1." }
-
-  - name: 键入 x 确认行仍在
+  - name: 光标离开该行（Ctrl+P 到上一行），再保存
     do: keys
-    keys: ["x"]
+    keys: ["ctrl+p", "cmd+s", "cmd+s"]
     gapMs: 150
-    expect:
-      - label: x 落在空行上
-        editor: { has: "x" }
 
-  - name: 全程零写盘（未按 ⌘S）
+  - name: 落盘后核对
     do: sleep
-    ms: 1000
+    ms: 1200
     expect:
-      - label: 候选 / 退出 / 键入都没有写盘（sha256 + mtime 双比）
-        file: { path: list-edit-candidate.md, unchangedSince: 候选前, mtimeUnchangedSince: 候选前 }
-      - shot: 候选-退出后
+      - label: 精确落盘：段落后无空格 `1.s` 逐字保存，未自动补空格
+        file: { path: list-edit-candidate.md, exact: "aaaa\n1.s" }
+      - shot: 无空格候选-落盘
+
+  # ---- 用例 4：段落后 `1.` + 空格 + 普通字符：首个分隔空白恢复列表反馈 ----
+  - name: 重写候选 fixture 为一段正文
+    do: vaultWrite
+    file: list-edit-candidate.md
+    content: "aaaa"
+
+  - name: 打开 fixture
+    do: open
+    file: list-edit-candidate.md
+    marker: "aaaa"
+
+  - name: 建立焦点
+    do: focusWindow
+    retries: 4
+    click: true
+
+  - name: 到首行行尾并换行
+    do: keys
+    keys: ["ctrl+e", "return"]
+    channel: cgevent
+    gapMs: 150
+
+  - name: 输入「1.」（无分隔空白，仍显示原文）
+    do: keys
+    keys: ["1", "."]
+    gapMs: 150
+    expect:
+      - label: 无分隔空白时源码是 `1.`（不出现 marker 与正文的换行序列化）
+        editor: { has: "1." }
+      - shot: 分隔空白前-原文
+
+  - name: 输入空格（首个分隔空白，恢复正常 marker 反馈）
+    do: keys
+    keys: [" "]
+    gapMs: 150
+    expect:
+      - label: 空格后按 marker + 正文序列化判读（不要求 AX 与源码同串）
+        editor: { has: '/1\.\s*/' }
+      - shot: 分隔空白-候选
+
+  - name: 继续输入普通字符「s」
+    do: keys
+    keys: ["s"]
+    gapMs: 150
+
+  - name: 落盘并核对
+    do: keys
+    keys: ["cmd+s", "cmd+s"]
+    gapMs: 150
+    expect:
+      - label: 精确落盘：`1. s`（首个分隔空白逐字保留，不吞不补）
+        file: { path: list-edit-candidate.md, exact: "aaaa\n1. s" }
+      - shot: 分隔空白-落盘
+
 teardown:
   - label: 收尾：顶层 fixture 回到打开时的逐字形态
     file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
+  - label: 收尾：候选 fixture 允许停在用例 4 的 `1. s`（合成 fixture，不读用户 vault）
 ---
 # 首项正文起点 Enter 的容器感知空行与结构连续（change `stabilize-list-editing-semantics-dec05`）
 
@@ -258,7 +308,7 @@ teardown:
 | `aaaa\n1. bbbbbbb\n2. ccccccc` 首项正文起点 Enter | `aaaa\n1.\n2. bbbbbbb\n3. ccccccc`（整列表降成段落） | `aaaa\n\n1. \n2. bbbbbbb\n3. ccccccc` | `file.exact` 逐字 |
 | 组合容器 `- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc` 首项正文起点 Enter | 引用内列表降成段落 | 空行 `   >`、引用容器不拆开 | `file.exact` + 无空物理行对照 |
 | 一次 ⌘Z | （修复与上游同事务） | 逐字恢复按键前 | `file.exact` |
-| 段落后输入无空格 `1.` 再 Enter | Enter 是普通换行（候选装饰与命令分叉） | 空项退出、删 marker、行保留 | `editor` 值不再含 `1.`；零写盘 |
+| 段落后输入无空格 `1.` + 普通字符 | 先显示 marker，下一字符跳回原文 | 全程原文；首个空格才恢复列表反馈 | `editor.has: "1.s"`；`file.exact: "aaaa\n1.s"` |
 
 ## 判据的写法纪律
 

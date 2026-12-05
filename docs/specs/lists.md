@@ -62,10 +62,12 @@ L1/L3 的实现 MUST NOT 改写文档源码（ADR 0003 §3 铁律）：上文各
 ## 裸 marker 行条款（M461，2026-10-12）
 
 **裸 marker 行** = 行首是合法列表标记（有序 `\d{1,9}[.)]`、无序 `-` / `+` / `*`）、
-标记后为空白至行尾（空项）或带内容，但语法树未把该行认作列表项首行——典型
+标记后**有首个 ASCII 空格或 tab**，且语法树未把该行认作列表项首行——典型
 `para\n1. `（空列表项按 CommonMark 不能打断段落，行是 lazy continuation）。判定
 `bareListMarkerLine` 与 L1–L4 共用一个文件、一份 `listLineInfo` 真源（补集关系，
-树已接管的形态一律让回既有路径）。
+树已接管的形态一律让回既有路径）。行尾无分隔空白的 `1.` / `1)` 不再是裸候选（change
+require-list-marker-separator-dec05）：活动行显示原文，命令走普通文本路径；`markerTextAt`
+仍在文本级识别它给真列表空项 / 重编号消费者。
 
 ### B1 — 列表编辑态门控与光标相接即算
 
@@ -76,12 +78,45 @@ L1/L3 的实现 MUST NOT 改写文档源码（ADR 0003 §3 铁律）：上文各
 条款：L3 约束「归属判定」与光标无关，B1 约束的是其上的「编辑态门控」——后者本就
 是光标驱动的渲染事件。
 
-可升级为打断段落列表的有序起始 marker `1.` / `1)` 在行尾且无尾随空白时（change
-stabilize-list-editing-semantics-dec05），SHALL 与 `1. ` / `1) ` 一样构成活动行候选，
-消除同一输入序列仅因上文是否存在段落而产生的首帧差异；其他编号（`2.` 等）仍要求
-既有尾随空白——只有起始编号 1 的有序项能打断段落。候选识别、Enter 空项退出、内容
-起点 Backspace、水平原子步与 IME 内容起点判定 MUST 共用同一份 marker 判定，MUST
-NOT 只改装饰而让命令仍按普通段落处理。
+候选资格以 **marker 后的首个 ASCII 空格或 tab** 为门槛（change
+require-list-marker-separator-dec05）：只有存在该分隔空白时，裸 marker 行才 SHALL 按
+列表项首行渲染；首个 `[ \t]` 即构成入口，后续空白逐字保留，NBSP、全角空格等 Unicode
+空白 MUST NOT 触发。`1.s` 这类形态 MUST NOT 自动补入空白字节。
+
+行尾无分隔空白的 `1.` / `1)` 曾作为候选（change stabilize-list-editing-semantics-dec05），
+现已**撤回候选资格**：段落后无空格形态保持普通原文与普通文本命令，MUST NOT 触发整 marker
+Backspace、空项 Enter 退出、marker 原子步或列表 IME 内容起点闸门。撤回的是候选资格，不是
+全局无空格 marker 识别：真列表空项、重编号等文本级消费者继续识别行尾形态。
+
+**真空列表无空格空项的活动呈现（唯一例外）**：当判据选区与真列表空项
+`\d{1,9}[.)]` 行相接且 marker 后没有 ASCII 空格 / tab 时，该行 SHALL 显示完整原文：
+MUST NOT 隐藏源码、创建 marker widget、施加列表悬挂缩进或提供 marker 原子导航区间。
+该规则只改变呈现，文档与真列表结构命令不变；光标离开后恢复正常列表渲染。它是「每个
+可见列表项恰有一个 marker widget」与悬挂缩进要求的**唯一例外**：活动无空格真空项没有
+`hidden.to`，普通输入与 IME 走普通文本路径，不属于列表内容起点；Enter、真列表
+Backspace、编号等结构命令仍按真列表处理。
+
+候选识别、Enter 空项退出、内容起点 Backspace、水平原子步与 IME 内容起点判定 MUST
+共用同一份 marker 判定，MUST NOT 只改装饰而让命令仍按普通段落处理；带分隔空白的候选
+继续走既有命令语义。
+
+### 证伪方式（B1）
+
+1. **独立模型 + 矩阵**（`tests/unit/list-marker-separator-dec05.test.ts`）：`1.` / `1)` /
+   `2.` / `9)` × 普通字符 / CJK / 空格 / tab / 多空格 × 文档首部 / 空行后 / 段落后 /
+   已有列表 / 引用 / 嵌套，逐键断言精确文档、选区、`bare` / `info` / `emptyMarkerReveal`、
+   隐藏区间与 L6 归属；期望值由只读文本 + 语法树的独立模型算出，不从生产输出反抄。
+   `tests/unit/bare-marker-block.test.ts` 另钉命令分流（无空格 Enter 普通换行 / 真列表
+   空项仍退出 / 无空格 Backspace 不接管 / 带分隔空白候选仍接管）。
+2. **Chromium 真编辑器**（`tests/visual/scenes/list-semantics-dec05.spec.ts`）：真键盘逐键
+   `1` → `.` → 普通字符 / 空格、真列表 `1.` 的 caret 往返、Backspace、undo / redo、直接装载
+   与 IME 组合生命周期；断言可见 marker 数、列表行 class（悬挂缩进）、隐藏区间对应的
+   原子步与稳定终态。
+3. **反向验证**：把无空格候选资格装回去（`bareListMarkerLine` 不看 `spaced`）后
+   「`1.` 原文 / 无 marker」断言 MUST 变红；去掉真空项 reveal（或只让裸候选撤回）后
+   「真列表活动行原文 / 无悬挂缩进」断言 MUST 变红；破坏首个分隔空白触发或真列表离开
+   恢复后对应断言 MUST 变红。恢复后 MUST 全绿。证据落
+   `.local/missions/require-list-marker-separator-dec05/`。
 
 ### B2 — 编辑态不改写文档
 
@@ -100,8 +135,10 @@ B1 的进入 / 离开 MUST NOT 改写文档源码：裸行在编辑态与字面�
 ### B4 — 多行候选块的整块字面降级（change stabilize-list-editing-semantics-dec05）
 
 候选反馈 MUST 有块级一致性：候选块 SHALL 以语法树容器与空行划界，MUST NOT 由光标或
-DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序裸 marker 行属于同一个降级观察块；
+DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序 marker 文本属于同一个降级观察块；
 编号与 `.`／`)` 分隔符不得把相邻行拆成可混排的独立块，不同引用或外层列表容器 MUST 分块。
+无空格的 `1.` 虽已不是候选（change require-list-marker-separator-dec05），仍是观察块里的
+有序 marker 文本：相邻的带分隔空白候选行不得越过它单独出 widget。
 
 若一个观察块内两行以上有序 marker 文本均未形成真列表，系统 SHALL 把整个候选块统一按
 字面文本呈现（不建 marker widget、不隐藏源码），MUST NOT 只给光标所在行补 widget、而让
@@ -111,13 +148,13 @@ DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序裸
 
 ### 证伪方式（B4）
 
-1. **单元判定**（`tests/unit/bare-marker-block.test.ts`）：直接装载
-   `aaaa\n1.\n2. bbbbbbb\n3. ccccccc`，逐行断言 `listLineRender` 不给 bare / hidden
-   （整块原文）；直接装载 `para\n2. abc` 并经生产 Enter 形成 `para\n2. abc\n3. ` 后
-   同样整块降级；单行 `para\n2. abc` 仍是候选；跨容器（`para\n2. abc\n- x`）的单行候选
-   不受影响。另断言降级块**活动行**（光标驻留行）的 marker 内部没有水平原子步——探针必须
-   落在该行 marker 内部；别行的换行位不在判据选区内，关掉降级时也恒为 null，没有区分度。
-   IME 内容起点在降级块内不接管。
+1. **单元判定**（`tests/unit/bare-marker-block.test.ts`、`tests/unit/list-marker-separator-dec05.test.ts`）：
+   直接装载 `aaaa\n1.\n2. bbbbbbb\n3. ccccccc`，逐行断言 `listLineRender` 不给 bare /
+   hidden（整块原文；无空格的 `1.` 仍参与划界）；直接装载 `para\n2. abc` 并经生产 Enter
+   形成 `para\n2. abc\n3. ` 后同样整块降级；单行 `para\n2. abc` 仍是候选；跨容器
+   （`para\n2. abc\n- x`）的单行候选不受影响。另断言降级块**活动行**（光标驻留行）的
+   marker 内部没有水平原子步——探针必须落在该行 marker 内部；别行的换行位不在判据选区内，
+   关掉降级时也恒为 null，没有区分度。IME 内容起点在降级块内不接管。
 2. **Chromium 真编辑器**（`tests/visual/scenes/list-semantics-dec05.spec.ts`）：直接装载
    多行 fixture 与 `para\n2. abc` 续行，断言每个可见行都显示源码字面文本、无 marker
    widget、光标所在行也不例外。
@@ -126,8 +163,10 @@ DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序裸
 
 ## L5 — 列表 marker 的隐藏源码区间是水平导航的一个原子步（M795）
 
-**任意**列表行（项首行 / 真续行 / 裸 marker 行的编辑态），渲染层隐藏的源码区间 MUST 恰好是水平导航
-当作**原子步**跨过的区间，两者 MUST 取自同一份判定（`src/preview/lists.ts` 的 `listLineRender`）：
+**任意**列表行（项首行 / 真续行 / 带分隔空白的裸 marker 行编辑态），渲染层隐藏的源码区间
+MUST 恰好是水平导航当作**原子步**跨过的区间，两者 MUST 取自同一份判定
+（`src/preview/lists.ts` 的 `listLineRender`）。活动无空格真空项是 B1 的原文例外：没有
+hidden 区间，也没有 marker 原子步（行首缩进隐藏属于 L2 的结构缩进，不属于 marker 反馈）：
 
 - 区间端点 = 渲染层 `Decoration.replace` 覆盖的范围（marker + 尾随空白、引用前缀、续行行首缩进、
   裸行的标记段）。多藏一个字符会让光标落在看不见的源码上，少藏一个字符会让「一步跨过」停在可见字形
@@ -144,9 +183,11 @@ DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序裸
 ## L6 — 列表项内容起点输入的跨层一致性（M830）
 
 **适用范围**：未被用户单字符键位覆盖的默认文本输入路径；空光标位于真列表 / 嵌套项
-`listLineRender.hidden.to`、裸 marker 行编辑态的内容起点，或段落后 `- ` 触发 setext 与列表
-解析切换时的内容起点。普通 `insertText`、IME 组合更新、组合中删除与组合提交走同一合同，
-不按列表类型、项序号、字符或 DOM/AX 形状分叉。
+`listLineRender.hidden.to`、**带分隔空白**的裸 marker 行编辑态的内容起点，或段落后 `- `
+触发 setext 与列表解析切换时的内容起点。活动无空格真空项与段落后无空格 marker 行是显式
+例外：它们没有 `hidden.to`，显示完整原文，普通输入与 IME 走普通文本路径（change
+require-list-marker-separator-dec05）。普通 `insertText`、IME 组合更新、组合中删除与组合
+提交走同一合同，不按列表类型、项序号、字符或 DOM/AX 形状分叉。
 
 - **文档与选区**：提交文本 SHALL 只插入当前空光标或替换当前选区；marker 源码、尾随空白与
   其他项文本 MUST 逐字节不变。空光标输入后 `selection.main.head` MUST 位于提交文本末尾。
@@ -181,7 +222,8 @@ DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序裸
   MUST NOT 触发该补 end。
 - **marker 与几何**：渲染稳定后，每个可见列表项 MUST 恰有一个 marker widget；显示 glyph /
   有序编号、计算样式与正文起点 x MUST 保持输入前同合同。普通输入、组合更新 / 删除与组合提交
-  MUST NOT 造成 marker 丢失、重复、样式退化或正文悬挂位置漂移。
+  MUST NOT 造成 marker 丢失、重复、样式退化或正文悬挂位置漂移。唯一例外是活动无空格真空项
+  （B1）：它显示完整原文，没有 widget / 悬挂缩进，输入走普通文本路径。
 - **DOM/AX 不是文档真源**：marker widget 与正文可在 DOM/AX 中序列化为无空格拼接（源码
   `7. a` 呈现为 `7.a`）。该形状本身 MUST NOT 作为改写文档、拒收输入或恢复旧吞弃护栏的依据；
   行为判定的文档真源是 CodeMirror `EditorState.doc`，落盘真源是显式保存载荷 / 文件字节。
@@ -308,8 +350,9 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
   恢复编辑后状态。
 - **渲染终态**：装饰与后台解析稳定后，目标列表每个可见真列表项 SHALL 恰有一个 marker
   widget，源码 `ListMark` MUST NOT 以原文形式混入同一可见真列表；相同文档与选区的稳定
-  呈现 MUST NOT 依赖到达该状态的输入路径、既往装饰或缓存历史。视口外项目继续遵守视口
-  增量构建。
+  呈现 MUST NOT 依赖到达该状态的输入路径、既往装饰或缓存历史。活动无空格真空项按 B1 的
+  原文例外处理（Enter 后光标落在新 item 正文起点，不落在空首项上，因此该例外不影响本条
+  的常见路径）。视口外项目继续遵守视口增量构建。
 - **明示代价与既有行为**：目标 `OrderedList` 内部既有 item 间的松紧 MUST NOT 被额外改写；
   为新建合法空首项而插入的块间空行可能使嵌套祖先列表按 CommonMark 由 tight 变 loose，
   这是本 change 明示接受的代价，MUST NOT 通过移动空行位置或全局重排去伪装保持祖先 tight。
