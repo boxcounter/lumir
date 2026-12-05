@@ -52,4 +52,25 @@
 
 ## 节点 2：归档记录（实现完成后填写）
 
-当前：implemented = 否（提案阶段）；released = 否（本批不打包）；machine PASS = 仅诊断与制品校验；native PASS = 不适用（节点 1 后执行）；archived = 否。
+记录日期：2026-12-05。状态分列如下（五态各自独立，不以一项代替另一项）：
+
+- **implemented**：是。mission 分支 `feat/require-list-marker-separator-dec05`（基线 `006a805b`），实现提交 `fc2374dd`（前置实现提交 `24acdb9`）；未 merge / 未 push。
+- **released**：否。本批不打包，无 release 产物。
+- **machine PASS**：是。`pnpm test` → 2370 pass / 0 fail；`pnpm build` → PASS（tsc + vite build）；`openspec validate --all --strict` → `Totals: 40 passed, 0 failed`（exit 0）；`scripts/docs-check.sh` → PASS（exit 0）；`scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`（exit 0）；本地完整视觉 `LUMIR_VISUAL_PORT=1491 scripts/visual/run.sh` → `2121 passed` / 13 skipped（exit 0）。证据：`.local/missions/require-list-marker-separator-dec05/`（`pnpm-test.log` / `openspec-validate.log` / `docs-check.log` / `gate-quick.log` / `visual-full-rerun2.log` / `isolation-runs.log`）。
+- **native PASS**：否（未跑，不记 PASS）。新增 `scripts/acceptance/scenarios/895-list-marker-separator-dec05.md`（`1.` + 普通字符、`1.` + 空格 + 普通字符、caret 离开与精确落盘、`2.` / `9)` 同形），并更新 894 / 153；真机由主会话在 WKWebView 执行，本 mission 未操作安装版。
+- **archived**：否。待独立评审、归档前对账与归档；本 mission 不 merge / 不 archive。
+
+失败四类归因（2026-11-27 口径）：
+
+- **产品缺陷**：0。
+- **测试 oracle 缺陷**（不计产品 FAIL，均已修正）：
+  1. 旧单测 / 独立模型仍把无空格 `1.` / `1)` 当候选，与新合同相反——改为撤回候选 + 原文矩阵；
+  2. 新 Chromium 用例的 fixture 起点（`para\n` 带尾随换行）、嵌套原文期望（漏算行首缩进）、真列表 Backspace 期望（按单字素而非既有整 marker 删除）不符真实行为——修正期望；
+  3. `markdown-editing-stability` 的嵌套新组首帧仍期望 `.` 后立刻出 marker——改为「`.` 后原文、首个分隔空白出 marker」；
+  4. 全量视觉首次 `gate visual` 因 2 条上述过期期望 exit 1（`GATE RESULT: 14/15 PASS`）；修正后第二次全量运行只剩 `m440-harness-image-card` 的时序 flake（单测同场景 3× 复跑全过，与列表无关），第三次全量 `2121 passed` exit 0。
+- **环境 INVALID**：0。
+- **需求或视觉迭代**：本 change 是 Alex 已批准的分隔空白门控（列表反馈语义变更），不属于回归；旧行为固化的断言按新合同更新。
+
+反向必红（**故意破坏的自验，不是产品缺陷**）：分别破坏活动无空格 reveal、首个分隔空白触发、真列表离开恢复、命令分流后，对应单测与 Chromium 断言均 exit 1；恢复后 `green-unit.log` / `green-visual.log` exit 0。证据：`.local/missions/require-list-marker-separator-dec05/reverse-red/`。
+
+归档前对账：本 mission 不归档；`openspec validate` 与 `docs-check`（含归档对账门禁模式）已通过，独立评审 / 归档由主会话继续。
