@@ -43,7 +43,7 @@
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是 | 最终 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；`pnpm test` 2371/2371；validate 40/40；日志在 `.local/missions/preserve-list-split-separator-dec05/` 的 `gate-quick-final-67d976e6.log` / `gate-visual-final-67d976e6-r2.log` |
 | native PASS | 是 | 894 最终 42 断言 / 0 失败；895 / 153 回归分别 18 / 21 断言、0 失败。证据 `.local/acceptance/2026-12-05-list-split-separator-native-final/` 与 `2026-12-05-list-split-separator-native-r2/` |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数待填 |
+| archived | 是 | 归档提交 `017b1dc5`；`--archived` PASS（1 条 MODIFIED / 16 段 / 人工恢复 0 / 声明认领 0），日志 `.local/missions/preserve-list-split-separator-dec05/archive-audit.log` |
 
 ### 归档前五要件
 
@@ -62,4 +62,7 @@
 
 ### 归档后记录
 
-待归档提交、`--archived` 审计、合并与 CI 终态取得后填写。
+- 实现合并：`fc890901`。合并后 master quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`gate-quick-master-fc890901-r2.log`）；真机 894 / 895 / 153 为 3/3 PASS（42 / 18 / 21 条断言、0 失败），证据 `.local/acceptance/2026-12-05-list-split-separator-master-fc890901/`。
+- 归档包装器：`Totals: + 0, ~ 1, - 0, → 0`；归档目录 `openspec/changes/archive/2026-12-05-preserve-list-split-separator-dec05/`；修链 0 处，`openspec-links` PASS（728 条相对链接全部可达）。
+- 归档提交：`017b1dc5`。归档后审计：`PASS（1 条 MODIFIED，对比 16 段；人工恢复 0 段，声明认领 0 段）`，证据 `.local/missions/preserve-list-split-separator-dec05/archive-audit.log`。
+- released 仍为否：本批不打包；push 与远端 CI 终态由批次收尾记录。
