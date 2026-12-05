@@ -47,7 +47,7 @@
 
 import type { EditorView } from "@codemirror/view";
 import { ChangeSet, EditorSelection, Transaction } from "@codemirror/state";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Text } from "@codemirror/state";
 import { countColumn } from "@codemirror/state";
 import { insertNewlineAndIndent } from "@codemirror/commands";
 import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
@@ -95,30 +95,34 @@ function previousContentSibling(node: Node): Node | null {
 }
 
 /**
- * Enter 拆空有序首项时的结构连续修复（change stabilize-list-editing-semantics-dec05，
- * spec「有序列表 Enter 的结构连续性与稳定终态」）。
- *
- * 现场：`aaaa\n1. |bbbb\n2. c` 的首项正文起点按 Enter，上游把首项拆成空项并顺延编号，
- * 但空列表项不能打断前导段落，整棵有序列表随即降级成普通段落。命令层必须把结果写成
- * 合法 CommonMark，而不是把合法化责任推给渲染层。
- *
- * 命中条件（全部满足才接管）：单折叠光标；光标 = 有序列表**首项**首个段落的内容起点；
- * 首项非空且起始编号为 `1` 的 `.`／`)` 形态；该列表的上一个兄弟是**紧邻的段落**（空行
- * 之后列表本来就能以空项开始，不需要空行）。输出只补两类字节，且与原事务合并为**一个**
- * 事务（一次 undo 完整还原）：
- *
- *  1. 列表首行前插入最短必要逻辑空行：无引用祖先时是不含空白字符的物理空行；存在任一
- *     Blockquote 祖先时只含外层列表缩进与完整引用前缀（行尾空白剥掉，如 `>` / `   >`）。
- *     引用前缀规则优先于嵌套列表的「原始空行」——引用 × 外层列表组合里原始空行会拆出
- *     第二个 Blockquote。
- *  2. 上游会把首项 mark 后的分隔空白挪到新项；合同的目标文档保留首项 `1. ` 形态，因此
- *     在空首项的 marker 后补回同一段分隔空白。只在补空行后该行确为空项（marker 后即
- *     换行）时补，避免与上游形状不符时重复写空白。
- *
- * 返回 null = 本次 Enter 不是该形态，或上游事务没有把首项清成空项；调用方原样 dispatch
- * 上游事务，既有行为逐字节不变。返回的 ChangeSet 以**上游事务后的新文档**为坐标。
+ * 上游拆分事务的上下文（纯判定）。`splitContext` 只回答「本次 Enter 是否在某已有
+ * OrderedList 项的首个非空 Paragraph 内容起点，上游是否在此拆出了新 item」，以及新 item
+ * 的上游行前缀 / 上游 marker 文本。两层修复共用这一份判定，不各自复写 marker/前缀规则。
  */
-export function listSplitContinuityChanges(base: Transaction): ChangeSet | null {
+interface SplitContext {
+  readonly doc: Text;
+  readonly item: Node;
+  readonly list: Node;
+  readonly mark: Node;
+  readonly paragraph: Node;
+  readonly markerText: string;
+  /** 原项 marker 后的分隔空白（`[ \t]+`），用于补回合法 marker/正文边界。 */
+  readonly separator: string;
+  /** 原项 line.from → mark.from 的完整结构前缀（外层列表缩进 + 引用前缀）。 */
+  readonly expectedPrefix: string;
+  /** 上游插入的拆分 change：新 item 行起点 = fromB + 1；upstreamPrefix / newMarker 来自插入文本。 */
+  readonly split: {
+    readonly fromB: number;
+    readonly upstreamPrefix: string;
+    readonly newMarker: string;
+  };
+}
+
+/** 识别「单空光标、已有 OrderedList 项首个非空 Paragraph 内容起点、上游拆出新 item」。
+ *
+ *  不要求首项：文档首部、空行后、非首项、引用 / 嵌套 / 引用 × 外层列表等路径都必须得到
+ *  同一份上下文；新 item 的编号取上游插入文本里的原文，不在这里算编号。 */
+function splitContext(base: Transaction): SplitContext | null {
   const state = base.startState;
   const doc = state.doc;
   const selection = state.selection;
@@ -128,6 +132,98 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   if (!item) return null;
   const list = item.parent;
   if (!list || list.name !== "OrderedList") return null;
+  const mark = item.getChild("ListMark");
+  if (!mark) return null;
+  const markerText = doc.sliceString(mark.from, mark.to);
+  if (!/^\d{1,9}[.)]$/.test(markerText)) return null;
+  const paragraph = item.getChild("Paragraph");
+  if (!paragraph) return null;
+  // marker 是项的第一个子节点、其后紧跟首个段落——用位置比较，不依赖节点身份。
+  const firstChild = item.firstChild;
+  if (!firstChild || firstChild.name !== "ListMark" || firstChild.from !== mark.from || firstChild.to !== mark.to) return null;
+  const secondChild = firstChild.nextSibling;
+  if (!secondChild || secondChild.name !== "Paragraph" || secondChild.from !== paragraph.from || secondChild.to !== paragraph.to) return null;
+  if (paragraph.from !== selection.main.head || paragraph.to <= paragraph.from) return null;
+  if (doc.lineAt(paragraph.from).number !== doc.lineAt(mark.from).number) return null;
+  const separator = doc.sliceString(mark.to, paragraph.from);
+  if (!/^[ \t]+$/.test(separator)) return null;
+
+  // 上游在内容起点把 marker 后的分隔空白替换成「换行 + 新 item 行前缀 + 新 marker
+  // [+ 分隔空白]」。新 marker 的编号/分隔符直接取插入文本；这里只做位置与形状提取，
+  // 不另写编号规则。前缀可能是引用 / 外层缩进，也可能是上游写错的顶层前缀（B 反例）。
+  const splits: Array<{ fromB: number; text: string }> = [];
+  base.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
+    if (fromA === mark.to && toA === paragraph.from) splits.push({ fromB, text: inserted.toString() });
+  });
+  if (splits.length !== 1 || !splits[0].text.startsWith("\n")) return null;
+  const split = splits[0];
+  const after = split.text.slice(1);
+  const delimiter = markerText.slice(-1);
+  const delimIndex = after.indexOf(delimiter);
+  if (delimIndex < 1) return null;
+  let digitStart = delimIndex;
+  while (digitStart > 0 && /[0-9]/.test(after[digitStart - 1])) digitStart -= 1;
+  if (digitStart === delimIndex) return null;
+  const newMarker = after.slice(digitStart, delimIndex + 1);
+  if (newMarker.slice(-1) !== delimiter) return null;
+  const upstreamPrefix = after.slice(0, digitStart);
+  return {
+    doc,
+    item,
+    list,
+    mark,
+    paragraph,
+    markerText,
+    separator,
+    expectedPrefix: doc.sliceString(doc.lineAt(mark.from).from, mark.from),
+    split: { fromB: split.fromB, upstreamPrefix, newMarker },
+  };
+}
+
+/**
+ * 通用层：**所有**单空光标、已有 OrderedList 项首个非空 Paragraph 内容起点的上游拆分，
+ * 都校正新 item 行：
+ *
+ *  1. 新行前缀 MUST 是原项 line.from → mark.from 的完整结构前缀（外层列表缩进 + 引用
+ *     前缀），MUST NOT 沿用上游在嵌套 / 引用组合里可能写出的顶层前缀；编号沿用上游。
+ *  2. 新 marker 后缺 space/tab 时补回原项的分隔风格（tab / 四空格 / 普通空格），保证
+ *     移动正文仍是该项的合法列表项。
+ *
+ * 本层不插空行、不碰旧首项；普通空格路径的前缀与分隔离上游原样已有，返回 null，字节不变。
+ */
+export function splitNewItemChanges(base: Transaction): ChangeSet | null {
+  const context = splitContext(base);
+  if (context === null) return null;
+  const newLineStart = context.split.fromB + 1;
+  const upstreamPrefixLength = context.split.upstreamPrefix.length;
+  const newMarkerEnd = newLineStart + upstreamPrefixLength + context.split.newMarker.length;
+  const edits: Array<{ from: number; to: number; insert: string }> = [];
+  if (context.split.upstreamPrefix !== context.expectedPrefix) {
+    edits.push({
+      from: newLineStart,
+      to: newLineStart + upstreamPrefixLength,
+      insert: context.expectedPrefix,
+    });
+  }
+  if (!/^[ \t]$/.test(base.newDoc.sliceString(newMarkerEnd, newMarkerEnd + 1))) {
+    edits.push({ from: newMarkerEnd, to: newMarkerEnd, insert: context.separator });
+  }
+  return edits.length === 0 ? null : ChangeSet.of(edits, base.newDoc.length);
+}
+
+/**
+ * 合法化层：仅「首项 + 紧邻前导段落 + 起始 1」额外补最短必要空行与空首项分隔
+ * （change stabilize-list-editing-semantics-dec05，spec「有序列表 Enter 的结构连续性与
+ * 稳定终态」）。新 item 的前缀 / 分隔由 `splitNewItemChanges` 的通用层负责，本层不重复。
+ *
+ * 返回 null = 不满足合法化条件；调用方原样 dispatch 上游事务。返回的 ChangeSet 以
+ * **上游事务后的新文档**为坐标。
+ */
+export function listSplitContinuityChanges(base: Transaction): ChangeSet | null {
+  const context = splitContext(base);
+  if (context === null) return null;
+  const { doc, item, list, mark, markerText, separator } = context;
+  if (!/^1[.)]$/.test(markerText)) return null;
 
   // 首项：列表子序列里的第一个非 QuoteMark 节点（引用列表在项之间夹 QuoteMark）。
   // lezer 的 Tree 节点按需物化，跨调用不能依赖对象身份——一律按 name + 区间比较。
@@ -135,38 +231,6 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   while (firstItem && firstItem.name === "QuoteMark") firstItem = firstItem.nextSibling;
   if (!firstItem || firstItem.name !== "ListItem") return null;
   if (firstItem.from !== item.from || firstItem.to !== item.to) return null;
-
-  const mark = item.getChild("ListMark");
-  if (!mark) return null;
-  const markerText = doc.sliceString(mark.from, mark.to);
-  if (!/^1[.)]$/.test(markerText)) return null;
-  const paragraph = item.getChild("Paragraph");
-  if (!paragraph) return null;
-  // marker 是项的第二个子节点（首个子节点是 ListMark、其后紧跟首个段落）——用位置比较，
-  // 不依赖节点身份。
-  const firstChild = item.firstChild;
-  if (!firstChild || firstChild.name !== "ListMark" || firstChild.from !== mark.from || firstChild.to !== mark.to) return null;
-  const secondChild = firstChild.nextSibling;
-  if (!secondChild || secondChild.name !== "Paragraph" || secondChild.from !== paragraph.from || secondChild.to !== paragraph.to) return null;
-  if (paragraph.from !== selection.main.head || paragraph.to <= paragraph.from) return null;
-  if (doc.lineAt(paragraph.from).number !== doc.lineAt(mark.from).number) return null;
-  // 首项正文起点 = paragraph.from 且分隔空白非空：`1.` 后直接是正文不是合法列表项。
-  const separator = doc.sliceString(mark.to, paragraph.from);
-  if (!/^[ \t]+$/.test(separator)) return null;
-
-  // 上游在内容起点把分隔空白替换成「换行 + 新 marker [+ 分隔空白]」。普通 1–3 空格会
-  // 被保留到新项；tab 与四空格会丢掉，新项成了 `2.bbbb`（正文掉出 OrderedList）。先认准
-  // 这次拆分 change，稍后在新 item 的 marker 后补回原分隔风格。
-  const nextMarker = `${Number(markerText.slice(0, -1)) + 1}${markerText.slice(-1)}`;
-  const splits: Array<{ fromB: number; text: string }> = [];
-  base.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
-    if (fromA === mark.to && toA === paragraph.from) splits.push({ fromB, text: inserted.toString() });
-  });
-  if (splits.length !== 1 || !splits[0].text.startsWith("\n")) return null;
-  const split = splits[0];
-  const markerIndex = split.text.indexOf(nextMarker);
-  // marker 必须落在换行后的行首前缀（引用 `>` / 缩进空白）之后，而不是正文里的巧合子串。
-  if (markerIndex < 1 || !/^\n[ \t>]*$/.test(split.text.slice(0, markerIndex))) return null;
 
   // 紧邻的前导段落：空行之后的列表不需要合法化空行；只认同容器内的 Paragraph。
   const previous = previousContentSibling(list);
@@ -185,32 +249,26 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   const edits: { from: number; to: number; insert: string }[] = [
     { from: lineStart, to: lineStart, insert: `${blankPrefix}\n` },
   ];
-  // 上游在内容起点把分隔空白替换成「换行 + 新 marker」：普通空格会被带进新项，tab 与
-  // 四空格则不会。旧首项 marker 后与新 item marker 后分别检查一次；缺空白时补回原分隔
-  // 风格（同一段 `separator`），保证空首项与移动正文都是合法列表项。
+  // 空首项保留合同规定的分隔空白（上游拆分会把旧首项 marker 后的空白挪走）。
   if (base.newDoc.sliceString(markTo, markTo + 1) === "\n") {
     edits.push({ from: markTo, to: markTo, insert: separator });
-  }
-  const newMarkerTo = split.fromB + markerIndex + nextMarker.length;
-  if (!/^[ \t]$/.test(base.newDoc.sliceString(newMarkerTo, newMarkerTo + 1))) {
-    edits.push({ from: newMarkerTo, to: newMarkerTo, insert: separator });
   }
   return ChangeSet.of(edits, base.newDoc.length);
 }
 
-/** 两个都以同一新文档为坐标的 ChangeSet 合并成一个（两处编辑互不重叠：合法化空行在
- *  列表首行之前，后代缩进补丁在光标之后）。 */
-function mergeNewDocChanges(a: ChangeSet | null, b: ChangeSet | null, length: number): ChangeSet | null {
-  if (a === null) return b;
-  if (b === null) return a;
+/** 都以同一新文档为坐标的多个 ChangeSet 合并成一个（各编辑互不重叠：通用层的
+ *  新 item 前缀 / 分隔在光标附近，合法化空行在列表首行之前，后代缩进补丁在光标之后）。 */
+function mergeNewDocChanges(length: number, ...sets: Array<ChangeSet | null>): ChangeSet | null {
   const edits: { from: number; to: number; insert: string }[] = [];
-  const collect = (set: ChangeSet): void => {
+  let any = false;
+  for (const set of sets) {
+    if (set === null) continue;
+    any = true;
     set.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
       edits.push({ from: fromA, to: toA, insert: inserted.toString() });
     });
-  };
-  collect(a);
-  collect(b);
+  }
+  if (!any) return null;
   edits.sort((left, right) => left.from - right.from || left.to - right.to);
   return ChangeSet.of(edits, length);
 }
@@ -238,9 +296,10 @@ function continueMarkupWithReindent(view: EditorView): boolean {
   if (!handled || captured.tr === null) return handled;
   const base = captured.tr;
   const extra = mergeNewDocChanges(
-    markerWidthReindentChanges(base),
-    listSplitContinuityChanges(base),
     base.newDoc.length,
+    markerWidthReindentChanges(base),
+    splitNewItemChanges(base),
+    listSplitContinuityChanges(base),
   );
   if (extra === null) {
     view.dispatch(base);

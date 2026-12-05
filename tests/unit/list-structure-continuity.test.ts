@@ -152,6 +152,17 @@ const at = (needle: string, offset = 0) => (doc: string): number => {
   return index + offset;
 };
 
+// 输入分布矩阵（高风险组合全覆盖 + 代表 pairwise；不为凑数做全笛卡尔）：
+//   位置 × 分隔 × 容器
+//   - 顶层：文档首部 / 空行后 × tab / 四空格；段落后 × 单空格 / tab / 四空格；
+//     非首项 × 单空格 / tab / 四空格。
+//   - 引用：段落后 × 单空格 / tab；非首项 × 单空格 / tab；引用前缀 `>\t` × tab。
+//   - 嵌套：段落后 × 单空格 / tab。
+//   - 引用 × 外层列表：段落后 × 单空格 / tab（B 反例）。
+//   不变量：精确 doc / selection；目标 OrderedList item 数 = 原数 + 1；祖先容器链不变；
+//   新 item 行前缀 = 原项 line.from → mark.from 的完整结构前缀；新 marker 后为合法
+//   space/tab；必要空行只出现在首项 + 紧邻前导段落的合法化格；普通空格旧路径逐字节不变；
+//   一次 undo / redo。
 const CASES: Case[] = [
   {
     name: "顶层 .：首项正文起点拆空，补物理空行",
@@ -319,15 +330,125 @@ const CASES: Case[] = [
     firstItemLine: "1.    ",
   },
   {
-    name: "引用前缀 `>\\t`：真列表不被裸行分派抢占，保留同一 Blockquote 与重编号",
+    name: "引用前缀含 tab：真列表不被裸行分派抢占，保留同一 Blockquote 与重编号",
     doc: ">\taaaa\n>\t1. bbbbbbb\n>\t2. ccccccc",
     caret: at("bbbbbbb"),
-    expected: ">\taaaa\n>\n>\t1. \n>   2. bbbbbbb\n>\t3. ccccccc",
+    expected: ">\taaaa\n>\n>\t1. \n>\t2. bbbbbbb\n>\t3. ccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document", "Blockquote"],
     marks: ["1.", "2.", "3."],
     blankLine: ">",
     firstItemLine: ">\t1. ",
+  },
+  {
+    name: "文档首部 × tab：通用层只补新 item 分隔，不插空行",
+    doc: "1.\tbbbbbbb\n2.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: "1.\n2.\tbbbbbbb\n3.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3."],
+    blankLine: null,
+    firstItemLine: "1.",
+  },
+  {
+    name: "文档首部 × 四空格：通用层补回四空格分隔",
+    doc: "1.    bbbbbbbb\n2.    cccccccc",
+    caret: at("bbbbbbbb"),
+    expected: "1.\n2.    bbbbbbbb\n3.    cccccccc",
+    expectedCaret: at("bbbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3."],
+    blankLine: null,
+    firstItemLine: "1.",
+  },
+  {
+    name: "空行后 × tab：列表已合法，不插空行，只补新 item 分隔",
+    doc: "aaaa\n\n1.\tbbbbbbb\n2.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: "aaaa\n\n1.\n2.\tbbbbbbb\n3.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3."],
+    blankLine: null,
+    firstItemLine: "1.",
+  },
+  {
+    name: "空行后 × 四空格：同上，补回四空格",
+    doc: "aaaa\n\n1.    bbbbbbbb\n2.    cccccccc",
+    caret: at("bbbbbbbb"),
+    expected: "aaaa\n\n1.\n2.    bbbbbbbb\n3.    cccccccc",
+    expectedCaret: at("bbbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3."],
+    blankLine: null,
+    firstItemLine: "1.",
+  },
+  {
+    name: "非首项 × tab：通用层对任意项生效，首项与列表结构不变",
+    doc: "1.\tfirst\n2.\tbbbbbbb\n3.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: "1.\tfirst\n2.\n3.\tbbbbbbb\n4.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "1.\tfirst",
+  },
+  {
+    name: "非首项 × 四空格：同上，补回四空格",
+    doc: "1.    first\n2.    bbbbbbbb\n3.    cccccccc",
+    caret: at("bbbbbbbb"),
+    expected: "1.    first\n2.\n3.    bbbbbbbb\n4.    cccccccc",
+    expectedCaret: at("bbbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "1.    first",
+  },
+  {
+    name: "引用 × 非首项 × tab：新 item 前缀沿用原项，编号只由上游重排",
+    doc: "> 1. first\n> 2.\tbbbbbbb\n> 3.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: "> 1. first\n> 2.\n> 3.\tbbbbbbb\n> 4.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document", "Blockquote"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "> 1. first",
+  },
+  {
+    name: "引用 tab × 非首项 × tab：前缀与分隔同时走通用层",
+    doc: ">\t1. first\n>\t2.\tbbbbbbb\n>\t3.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: ">\t1. first\n>\t2.\n>\t3.\tbbbbbbb\n>\t4.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document", "Blockquote"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: ">\t1. first",
+  },
+  {
+    name: "嵌套 × tab：外层列表项内补空行，新 item 沿用原项缩进与 tab 分隔",
+    doc: "- parent\n   continuation\n   1.\tbbbbbbb\n   2.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: "- parent\n   continuation\n\n   1.\t\n   2.\tbbbbbbb\n   3.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document", "BulletList", "ListItem"],
+    marks: ["1.", "2.", "3."],
+    blankLine: "",
+    firstItemLine: "   1.\t",
+  },
+  {
+    name: "引用 × 外层列表 × tab：新 item 前缀必须恢复外层缩进与引用 tab，不是顶层上游前缀",
+    doc: "-\tparent\n    >\taaaa\n    >\t1. bbbbbbb\n    >\t2. ccccccc",
+    caret: at("bbbbbbb"),
+    expected: "-\tparent\n    >\taaaa\n    >\n    >\t1. \n    >\t2. bbbbbbb\n    >\t3. ccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document", "BulletList", "ListItem", "Blockquote"],
+    marks: ["1.", "2.", "3."],
+    blankLine: "    >",
+    firstItemLine: "    >\t1. ",
   },
   {
     name: "单项：首项正文起点拆分只补空行并下移唯一 item（无兄弟项可重编号）",
@@ -382,7 +503,7 @@ function assertStructure(item: Case, doc: string): void {
   assert.equal(countNodes(root, "Blockquote"), expectedQuotes, `${item.name}：Blockquote 数量变了`);
 }
 
-test("Enter 首项正文起点拆分：17 个形态（容器 × 分隔符 + tab / 四空格 / 引用 tab + 单项）的文档 / 选区 / 语义结构 / 必要空行", () => {
+test("Enter 正文起点拆分：27 个形态矩阵（位置 × 分隔 × 容器）的文档 / 选区 / 语义结构 / 必要空行", () => {
   for (const item of CASES) {
     const caret = item.caret(item.doc);
     const result = pressEnter(item.doc, caret);

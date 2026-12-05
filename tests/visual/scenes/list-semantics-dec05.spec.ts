@@ -205,7 +205,7 @@ test("反例回归：tab / 四空格 / 引用 tab 的首项正文起点 Enter �
       name: "引用 tab",
       doc: ">\taaaa\n>\t1. bbbbbbb\n>\t2. ccccccc",
       token: "bbbbbbb",
-      expected: ">\taaaa\n>\n>\t1. \n>   2. bbbbbbb\n>\t3. ccccccc",
+      expected: ">\taaaa\n>\n>\t1. \n>\t2. bbbbbbb\n>\t3. ccccccc",
     },
   ];
   for (const item of cases) {
@@ -217,6 +217,59 @@ test("反例回归：tab / 四空格 / 引用 tab 的首项正文起点 Enter �
     const rows = await settledLineFacts(page);
     expect(rows, item.name).toHaveLength(5);
     for (const [index, label] of [[2, "1."], [3, "2."], [4, "3."]] as const) {
+      expectRealListLine(rows[index], `${item.name}/${label}`);
+      expect(rows[index].markerText, `${item.name}/${label}`).toEqual([label]);
+    }
+    expect(rows.some((row) => row.classes.includes("cm-lp-bare")), `${item.name}: 真列表无裸候选`).toBe(false);
+    expect(await caret(page), `${item.name}: caret 在新 item 正文起点`).toBe(item.expected.indexOf(item.token));
+
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Meta+z");
+    await expect.poll(() => readDocument(page), { message: `${item.name}: undo` }).toBe(item.doc);
+    await page.keyboard.press("Meta+Shift+z");
+    await expect.poll(() => readDocument(page), { message: `${item.name}: redo` }).toBe(item.expected);
+  }
+});
+
+test("A/B 反例回归：文档首部 / 非首项 tab 与引用 × 外层列表的通用新项前缀", async ({ page }) => {
+  const cases = [
+    {
+      name: "文档首部 × tab",
+      doc: "1.\tbbbbbbb\n2.\tccccccc",
+      token: "bbbbbbb",
+      expected: "1.\n2.\tbbbbbbb\n3.\tccccccc",
+      lines: 3,
+      markerTotal: 3,
+      listLines: [[0, "1."], [1, "2."], [2, "3."]] as const,
+    },
+    {
+      name: "非首项 × 四空格",
+      doc: "1.    first\n2.    bbbbbbbb\n3.    cccccccc",
+      token: "bbbbbbbb",
+      expected: "1.    first\n2.\n3.    bbbbbbbb\n4.    cccccccc",
+      lines: 4,
+      markerTotal: 4,
+      listLines: [[0, "1."], [1, "2."], [2, "3."], [3, "4."]] as const,
+    },
+    {
+      name: "引用 × 外层列表 × tab",
+      doc: "-\tparent\n    >\taaaa\n    >\t1. bbbbbbb\n    >\t2. ccccccc",
+      token: "bbbbbbb",
+      expected: "-\tparent\n    >\taaaa\n    >\n    >\t1. \n    >\t2. bbbbbbb\n    >\t3. ccccccc",
+      lines: 6,
+      markerTotal: 4,
+      listLines: [[3, "1."], [4, "2."], [5, "3."]] as const,
+    },
+  ];
+  for (const item of cases) {
+    await openDoc(page, item.doc);
+    await setCaret(page, item.doc.indexOf(item.token));
+    await page.keyboard.press("Enter");
+    await expect.poll(() => readDocument(page), { message: item.name }).toBe(item.expected);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count(), { message: item.name }).toBe(item.markerTotal);
+    const rows = await settledLineFacts(page);
+    expect(rows, item.name).toHaveLength(item.lines);
+    for (const [index, label] of item.listLines) {
       expectRealListLine(rows[index], `${item.name}/${label}`);
       expect(rows[index].markerText, `${item.name}/${label}`).toEqual([label]);
     }
