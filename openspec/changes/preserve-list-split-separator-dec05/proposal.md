@@ -33,14 +33,33 @@
 - 影响的代码/系统：`src/enter-indent.ts` 的拆分事务补丁；`docs/specs/lists.md`；独立编辑模型、单元 / Chromium 场景与真机场景 894。
 - 关联约束：ADR 0003 §3 源文件铁律；`docs/process/rendering-defect-contract-first.md`；REVIEW.md「同一语义两处真源」「断言等价于子串」。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+### 状态分列
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现待完成 | 待填 commit |
+| implemented | 是 | 实现 `67d976e62e5449e322176a4e4d26818b08e168ac`；提案 `72eaad41` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待门禁 | 待填 GATE RESULT 与日志 |
-| native PASS | 否：待真机 | 待填场景与 `.local/acceptance/` 指针 |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| machine PASS | 是 | 最终 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；`pnpm test` 2371/2371；validate 40/40；日志在 `.local/missions/preserve-list-split-separator-dec05/` 的 `gate-quick-final-67d976e6.log` / `gate-visual-final-67d976e6-r2.log` |
+| native PASS | 是 | 894 最终 42 断言 / 0 失败；895 / 153 回归分别 18 / 21 断言、0 失败。证据 `.local/acceptance/2026-12-05-list-split-separator-native-final/` 与 `2026-12-05-list-split-separator-native-r2/` |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数待填 |
 
-归档前补五要件事实与指针；归档后补包装器输出、修链读数、归档提交和 `--archived` 审计。失败按产品缺陷 / 测试 oracle 缺陷 / 环境 INVALID / 需求或视觉迭代分列。
+### 归档前五要件
+
+1. **方案已批准**：节点 1 通过（2026-12-05），Alex 原话「采纳你推荐的方案，请你安排。」；实现未改变手动输入门控、存量不迁移或空项退出边界。
+2. **独立 reviewer 结论 clean / merge**：K3.1 Pro clean/merge 绑 `67d976e62e5449e322176a4e4d26818b08e168ac`，无 P1/P2；报告 `.local/reviews/preserve-list-split-separator-dec05/k3-verdict.md`。其后仅记录制品变化，不改生产代码。
+3. **tasks 完成或有放弃理由**：1.1–2.5 全部完成；2.6 是归档后步骤，按任务原文保持未勾，不是放弃项。
+4. **门禁与真机证据通过**：quick 13/13、完整 visual 15/15、native 894/895/153 均通过；新增 native 精确断言分别完成反向必红与恢复绿色，证据见 `native-reverse-red.md`。
+5. **规格对账无丢段**：delta = `editor-live-preview` 1 条 MODIFIED；归档前 archive-check 随 docs-check / quick 通过，validate 40/40；backlog 归档队列有且仅有一条本 change 条目。
+
+### 失败归类
+
+- **产品缺陷**：最终实现与评审无未修 P1/P2。
+- **测试 oracle 缺陷**：无遗留；反向红轮均为故意改错期望，不计产品 FAIL。
+- **环境 INVALID**：真机 r1 被非在途主仓开发实例挡住，按归属规则正常 ⌘Q 后复跑通过；一次 visual 重跑发生浏览器 MachPortRendezvousServer 启动失败并导致 733 项级联失败，现场清理后首个失败场景单独 PASS，完整复跑 15/15。上述均不计产品 FAIL。
+- **需求或视觉迭代**：本 change 是 Alex 批准的 Enter 分隔空白行为调整，不更新视觉基线，不作为回归计数。
+
+### 归档后记录
+
+待归档提交、`--archived` 审计、合并与 CI 终态取得后填写。
