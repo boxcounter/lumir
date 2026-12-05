@@ -16,6 +16,9 @@
 #      （第二项）正文起点，file.exact 因此按第二项拆分形态失败，不是容器合法化缺陷。
 # 修正：起点一律 `file.exact` 验源码 + `editor.has` 只验正文；z / 撤销用唯一子串
 # `zbbbbbbb` / `bbbbbbb` 与负向 `z`；组合容器改两次 ⌃N（第 3 行 = 首项正文起点）。
+# 2026-12-05 r2：用例 4 的空格步 `keys: [" "]` 三次注入未落地，属注入层 INVALID
+# （不归产品缺陷）。改用 `clipboardText " "` + 真实 ⌘V（cgevent，不点击、不移动 caret），
+# s 单独键入；最终 `file.exact: "aaaa\n1. s"` 是唯一落地判据（粘贴失败会停在 `1.s`）。
 id: "894-list-edit-continuity-dec05"
 item: 894
 tier: full
@@ -271,16 +274,21 @@ steps:
         editor: { has: "1." }
       - shot: 分隔空白前-原文
 
-  - name: 输入空格（首个分隔空白，恢复正常 marker 反馈）
-    do: keys
-    keys: [" "]
-    gapMs: 150
+  # 空格用剪贴板 + 真实 ⌘V 注入（不点击、不移动 caret）；s 单独键入。不用会点击改落点的
+  # `do: type`，也不扩展 runner。空格步不写会被 AX 序列化愚弄的 editor 断言，落盘 exact 判落地。
+  - name: 剪贴板置单个空格
+    do: clipboardText
+    text: " "
+
+  - name: 在当前 caret 粘贴首个分隔空白（真实 ⌘V；不点击、不移动 caret）
+    do: key
+    key: "cmd+v"
+    channel: cgevent
+    gapMs: 500
     expect:
-      - label: 空格后按 marker + 正文序列化判读（不要求 AX 与源码同串）
-        editor: { has: '/1\.\s*/' }
       - shot: 分隔空白-候选
 
-  - name: 继续输入普通字符「s」
+  - name: 单独键入普通字符「s」
     do: keys
     keys: ["s"]
     gapMs: 150

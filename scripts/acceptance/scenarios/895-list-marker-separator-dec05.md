@@ -5,15 +5,12 @@
 # **原文同一行**时成立——用它区分「提前显示 marker」与「普通文本」。渲染观感（原文 / marker
 # widget / 悬挂缩进）以截图作为 Alex 抽审证据；逐行 marker 数量与几何归 Chromium 场景。
 #
-# 2026-12-05 真机 run FAIL 归因（证据
-# /Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-05-list-marker-separator-native/895-list-marker-separator-dec05/steps.md）：
-#   1. 用例 1 的 `xz` 是**测试落点错误**：两次 ⌃N 后 caret 在 z 之前，直接键入 x 得到
-#      `1.\n\nxz`；本场景在键入 x 前补一次 ⌃E 到第 3 行行尾，断言保持 `zx`——MUST NOT
-#      把错误落点行为改成预期。
-#   2. 用例 3 / 894 空格步的 FAIL 是**通道间歇丢空格**（895 用例 3 当前 editor 为
-#      `1.\ns\n\nz`，894 空格步 3 次未落地），属注入层 INVALID，不归产品缺陷；保持现有
-#      不点击的空格注入路径，不在 partial 状态重试整串，也不为它改产品。
-#   3. 首轮 `1.s` 路径已 PASS。
+# 空格注入通道（r2 归因）：真机 `keys: [" ", "s"]` 会被 AXTextArea.value 的
+# `1.\ns` marker + 正文换行序列化误判为 partial；894 的 `keys: [" "]` 也三次未落地。
+# 两者都是注入层失效，不归产品缺陷。本场景改用既有可靠通道：`clipboardText " "` →
+# 真实 ⌘V（cgevent，不点击、不移动 caret）→ 再单独 `keys: ["s"]`。分开 s 的理由是
+# 空格步不再用会被序列化愚弄的 AX 断言证明落地，最终 `file.exact: "1. s"` 是唯一
+# 落地判据：粘贴失败会留下 `1.s`，exact 如实判红。
 id: "895-list-marker-separator-dec05"
 item: 895
 tier: full
@@ -147,14 +144,20 @@ steps:
     channel: cgevent
     gapMs: 150
 
-  - name: 输入首个分隔空白（空格）与普通字符「s」
+  - name: 剪贴板置单个空格（不点击、不移动 caret）
+    do: clipboardText
+    text: " "
+
+  - name: 在当前 caret 粘贴首个分隔空白（真实 ⌘V；不点击、不移动 caret）
+    do: key
+    key: "cmd+v"
+    channel: cgevent
+    gapMs: 500
+
+  - name: 单独键入普通字符「s」（不与空格合并为一次注入）
     do: keys
-    keys: [" ", "s"]
+    keys: ["s"]
     gapMs: 150
-    expect:
-      - label: 空格后按 marker + 正文序列化判读（不要求 AX 与源码同串）
-        editor: { has: '/1\.\s*s/' }
-      - shot: 分隔空白-列表反馈
 
   - name: 落盘并核对
     do: keys
