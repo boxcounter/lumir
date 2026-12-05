@@ -87,6 +87,7 @@ import {
   samePath,
   vaultGuardText,
   vaultRemovedText,
+  vaultRevealPlan,
 } from "./vault-switcher";
 import type { VaultSwitcherHandle } from "./vault-switcher";
 import { createReadingPositionStore } from "./reading-position";
@@ -812,6 +813,10 @@ function createPaneTabs(paneId: PaneId, handle: EditorHandle, stripEl: HTMLEleme
     // 树是下面 `let tree` 绑定的单例，赋值在 createPaneTabs 首次调用之后——闭包在动作
     // 发生时读，装配期不读，因此没有时序问题（与 M149 起就有的那条注释同款模式）。
     revealInTree: (path) => tree.revealPath(path),
+    // vault 外只读标签的右键首项：解析文件所属的已注册 vault → 复用既有切换门（dirty 时
+    // 保存 / 放弃 / 取消三出口）→ 切换成功后才在目标 vault 的树里定位。判定与落点全在
+    // 装配层，标签模块只转发路径（它没有注册表，也不该有第二条切换通道）。
+    switchToVaultAndReveal: (path) => void switchToVaultAndReveal(path),
     keepMountWhenEmpty: () => paneLayout.isSplit(),
   });
   return raw;
@@ -4620,6 +4625,35 @@ async function switchToVault(path: string): Promise<void> {
     const info = await vaultOpenPath(path, false);
     phaseMs(openedAt, "vault_load_open");
     await applyVault(info.root, info.entries, info.vault_id, false);
+  });
+}
+
+/** vault 外只读标签右键菜单的「切换到它所属的 vault 并定位」。
+ *
+ *  解析只认**已注册** vault（`vaultForPath` 的最长根匹配）：没有归属时只给一条人话提示，
+ *  MUST NOT 新增注册项、MUST NOT 切走。已有归属时复用 `switchToVault` 与 `guardVaultSwitch`
+ *  ——dirty 拦截、保存失败不继续、一次只处理一个切换这三条语义因此只有既有那一份实现。
+ *  定位排在整个切换**成功之后**：失败 / 用户取消时当前上下文原样保留，目标路径也不动树。 */
+async function switchToVaultAndReveal(path: string): Promise<void> {
+  let vaults: VaultListEntry[];
+  try {
+    vaults = await vaultList();
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  const plan = vaultRevealPlan(path, vaults, loadedRoot);
+  if (plan.kind === "unregistered") {
+    toast(t("D1117"));
+    return;
+  }
+  if (plan.kind === "reveal") {
+    tree.revealPath(plan.relativePath);
+    return;
+  }
+  guardVaultSwitch(async () => {
+    await switchToVault(plan.vault.path);
+    tree.revealPath(plan.relativePath);
   });
 }
 

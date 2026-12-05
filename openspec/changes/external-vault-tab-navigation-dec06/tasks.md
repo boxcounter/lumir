@@ -1,0 +1,42 @@
+# Tasks: external-vault-tab-navigation-dec06
+
+## 1. 归属解析（纯逻辑）
+
+- [x] 1.1 `src/vault-switcher.ts` 增加 `vaultRelativePath`：绝对路径 → vault 相对路径，按整段根边界，处理尾斜杠与根 `/`
+- [x] 1.2 增加 `vaultForPath`：已注册 vault 最长根匹配（嵌套根取子 vault），无归属返回 undefined
+- [x] 1.3 增加 `vaultRevealPlan`：当前 vault 只定位 / 另一已注册 vault 先切换 / 无归属，供装配层单一分支使用
+
+## 2. 标签菜单与悬停
+
+- [x] 2.1 `src/tabs.ts`：vault 外只读标签首项改为 `Switch to Its Vault and Reveal…`（D1116），内部标签仍 D322
+- [x] 2.2 `tabs.ts`：外部标签 `title` 保留完整路径并追加 D1115 只读原因；`aria-label`（D579）不变
+- [x] 2.3 `TabsDeps` 增加 `switchToVaultAndReveal` 注入；动作派发只转发路径，不激活被右键标签
+
+## 3. 装配层切换与定位
+
+- [x] 3.1 `src/main.ts` 注入 `switchToVaultAndReveal`：读取 `vault_list` → `vaultRevealPlan` → 无归属只提示
+- [x] 3.2 切换经既有 `guardVaultSwitch` 与 `switchToVault`；定位只在切换成功后调用，使用目标 vault 相对路径
+- [x] 3.3 已在当前 vault 时不重载，只调用既有 `tree.revealPath`
+
+## 4. 文案
+
+- [x] 4.1 `src/copy-data.ts` 与 `文案-Copy.md` 追加 D1115（悬停原因）/ D1116（菜单项，上屏列锁定 en）/ D1117（无注册归属提示），末位更新为 D1117
+- [x] 4.2 D1116 纳入 `tests/unit/copy.test.ts` 的上屏列锁定断言
+
+## 5. 测试
+
+- [x] 5.1 单测：`vaultRelativePath` / `vaultForPath` / `vaultRevealPlan` 覆盖嵌套根、尾斜杠、根 `/`、无归属
+- [x] 5.2 单测：`tabMenuItems` 两态首项、外部菜单 DOM 派发、内部 D322 不变、tooltip 原因与 D579 不变、右键不激活
+- [x] 5.3 Chromium：外部菜单首项 / 右键不改上下文 / 切换后目标行可见且旧标签作废 / 无归属只提示 / dirty 取消不切换
+- [x] 5.4 真机场景 898：dirty 守卫、取消、切换后树头部与目标行、外部标签作废；`--check` 与 COVERAGE 生成通过
+
+## 6. 验证
+
+- [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 6.2 `pnpm test` 全绿
+- [x] 6.3 `pnpm build`（含 `tsc --noEmit`）通过
+- [x] 6.4 `bash scripts/docs-check.sh` 通过
+- [x] 6.5 相关 Chromium 场景 `tests/visual/scenes/tab-menu.spec.ts` 全绿（不跑完整 visual）
+- [x] 6.6 `node scripts/acceptance/run.mjs --check 898` 与 `node scripts/acceptance/coverage.mjs` 通过
+- [x] 6.7 新增 / 修改的断言逐条做**反向必红**实测：改坏匹配方向、去掉 tooltip 原因、把外部首项换回 D322、绕过 dirty 门，实测判红；恢复输入后判绿，读数落 `.local/missions/external-vault-tab-navigation-dec06/`
+- [ ] 6.8 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；完整门禁 / 真机 / 归档在 mission 收尾时由 tower 复核（本 worker 不勾）

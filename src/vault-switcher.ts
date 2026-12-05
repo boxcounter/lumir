@@ -253,13 +253,87 @@ export function shortPath(path: string, segments = 3): string {
   return `…/${parts.slice(-segments).join("/")}`;
 }
 
+function stripTrailingSlash(value: string): string {
+  return value.length > 1 ? value.replace(/\/+$/, "") : value;
+}
+
 /** 两个路径是否指同一处（重定位的占用判定）。只归一去尾斜杠——更强的比较要在文件系统上做
  *  （canonicalize），那是后端的语义（vault_registry.rs 的 find_by_path），前端不复制一份近似实现。
  *  已知边界：注册表存的是 canonicalize 后的路径，系统目录选择器给出的是原样路径，走 /tmp
  *  这类软链接的 vault 上两者可能不相等。 */
 export function samePath(a: string, b: string): boolean {
-  const strip = (value: string) => (value.length > 1 ? value.replace(/\/+$/, "") : value);
-  return strip(a) === strip(b);
+  return stripTrailingSlash(a) === stripTrailingSlash(b);
+}
+
+/**
+ * 绝对路径 → 某个 vault 根下的相对路径（`file-tree` 的 `revealPath` / 会话持久化都用这一套
+ * 键）。**根边界按整段比**：`/vault` 不能把 `/vault-2026/a.md` 吃成大根下的文件。
+ * 路径就是根本身（目录，不是文件）或根本不含这个前缀时返回 undefined。
+ *
+ * 这是「绝对路径 ↔ vault 相对路径」在前端的唯一一份前缀判定，外部只读标签的
+ * 「切换到它所属的 vault 并定位」与 `vaultForPath` 共用它——两处各写一套前缀逻辑会
+ * 在嵌套根 / 尾斜杠上给出不同答案（REVIEW.md「同一语义两处真源」条）。
+ */
+export function vaultRelativePath(path: string, root: string): string | undefined {
+  const base = stripTrailingSlash(root);
+  if (base === "/") {
+    if (!path.startsWith("/")) return undefined;
+    const rest = path.replace(/^\/+/, "");
+    return rest === "" ? undefined : rest;
+  }
+  if (!path.startsWith(`${base}/`)) return undefined;
+  return path.slice(base.length + 1);
+}
+
+/**
+ * 一个绝对路径属于哪个**已注册** vault：按最长根匹配（嵌套注册时子 vault 胜过父 vault）。
+ * 返回注册表行本身（调用方要拿它的 `path` 去切换 / 拿 `id` 记活动）。
+ *
+ * 只做纯字符串前缀，不 canonicalize：注册表存的是后端规范化后的路径，而外部只读标签的
+ * 路径来自快速打开的原样输入；软链 / 大小写差异下的不相等是已知边界（与 `samePath` 同一
+ * 口径，前端不复制一份后端语义）。
+ */
+export function vaultForPath(
+  path: string,
+  vaults: readonly VaultListEntry[],
+): VaultListEntry | undefined {
+  let best: VaultListEntry | undefined;
+  let bestLength = -1;
+  for (const vault of vaults) {
+    if (vaultRelativePath(path, vault.path) === undefined) continue;
+    const length = stripTrailingSlash(vault.path).length;
+    if (length > bestLength) {
+      best = vault;
+      bestLength = length;
+    }
+  }
+  return best;
+}
+
+/** 外部只读标签「切换并定位」的目标判定（纯函数，单测覆盖三条出口）。 */
+export type VaultRevealPlan =
+  | { kind: "reveal"; vault: VaultListEntry; relativePath: string }
+  | { kind: "switch"; vault: VaultListEntry; relativePath: string }
+  | { kind: "unregistered" };
+
+/**
+ * 外部文件路径 → 该做什么：已在当前 vault 里就只定位（不重载、不丢标签）；属于另一个
+ * **已注册** vault 就切换后定位；不属于任何注册项时返回 `unregistered`——调用方据此给
+ * 人话反馈并保留现场，MUST NOT 把它当成「新增 vault」的入口。
+ */
+export function vaultRevealPlan(
+  path: string,
+  vaults: readonly VaultListEntry[],
+  currentRoot: string | undefined,
+): VaultRevealPlan {
+  const vault = vaultForPath(path, vaults);
+  if (vault === undefined) return { kind: "unregistered" };
+  const relativePath = vaultRelativePath(path, vault.path);
+  if (relativePath === undefined) return { kind: "unregistered" };
+  if (currentRoot !== undefined && samePath(currentRoot, vault.path)) {
+    return { kind: "reveal", vault, relativePath };
+  }
+  return { kind: "switch", vault, relativePath };
 }
 
 // ---------------------------------------------------------------------------
