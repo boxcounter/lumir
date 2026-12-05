@@ -267,8 +267,9 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
 
 **适用范围**：md 模式，空光标位于已有 `OrderedList` 项内按 `Enter`（非空选区的 Enter 按
 统一选区替换合同处理，不在本条内）。输入分布：`.`／`)` × 顶层／引用／嵌套／「引用 × 外层
-列表」组合 × 文档首部／空行后／段落后 × 单项／多项；首项正文起点（拆分会让首项变空）是
-必要空行的触发形态。
+列表」组合 × 文档首部／空行后／段落后 × 单项／多项；marker 后的分隔空白覆盖普通空格、
+tab 与四空格；引用前缀的 `>` 后分隔空白覆盖 space/tab（`>\t1.` 与 `> 1.` 同属引用内列表，
+不是 L9 的「`>` 前 tab」已知边界）。首项正文起点（拆分会让首项变空）是必要空行的触发形态。
 
 **不变量**：
 
@@ -284,11 +285,13 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
   「引用 × 外层列表」组合里原始空行会拆出第二个 `Blockquote`。文档首部、空行之后、非首项、
   首项拆分后仍非空的形态 MUST NOT 插空行；除必要空行与本次列表编辑外，文档其他字节
   MUST NOT 改变。
-- **空首项的分隔空白（仅限本条补必要空行的形态）**：当本条的容器感知必要空行被插入时，
-  上游拆分会把首项 mark 后的分隔空白挪到新项；该形态的空首项 SHALL 保留同一段分隔空白
-  （规范形态 `1. ` / `1) `，多空白输入保留原空白段）。文档首部、空行之后等**不插必要空行**
-  的 `1.` / `1)` 真列表空项不属于本款，行为按既有路径（上游输出 `1.` 等、无尾随空格）；
-  本款 MUST NOT 被读成对这些形态的全称要求。
+- **空首项与新 item 的 marker 分隔空白（仅限本条补必要空行的形态）**：当本条的容器感知
+  必要空行被插入时，上游拆分会把首项 mark 后的分隔空白挪到新项（普通 1–3 空格）或丢掉
+  （tab / 四空格）。该形态的空首项与新 item SHALL 各有一段合法 marker 分隔空白（空首项
+  marker 后接换行、新 item marker 后接移动正文），实现 SHALL 优先复用原首项的分隔风格
+  （`1. ` / `1.\t` / `1.    ` 等）。文档首部、空行之后等**不插必要空行**的 `1.` / `1)`
+  真列表空项不属于本款，行为按既有路径（上游输出 `1.` 等、无尾随空格）；本款 MUST NOT
+  被读成对这些形态的全称要求。
 - **同事务**：必要空行、列表拆分与既有编号重排 MUST 合并在同一编辑事务：一次 Enter =
   一次撤销步，一次 undo 逐字恢复操作前文档与选区，一次 redo 逐字恢复编辑后状态。
 - **渲染终态**：装饰与后台解析稳定后，目标列表每个可见真列表项 SHALL 恰有一个 marker
@@ -304,22 +307,26 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
 ### 证伪方式
 
 1. **单元矩阵**（`tests/unit/list-structure-continuity.test.ts`）：真 `EditorState` + 真
-   lezer 解析器驱动生产 `Enter` 命令体，覆盖 14 个形态（`.`／`)` × 顶层／引用／嵌套／
+   lezer 解析器驱动生产 `Enter` 命令体，覆盖 17 个形态（`.`／`)` × 顶层／引用／嵌套／
    引用 × 外层列表／双层引用 × 文档首部／空行后／段落后／非首项／正文中间／多空白分隔／
-   首项续行／硬换行，另有单项列表 `aaaa\n1. bbbbbbb`：无兄弟项可重编号，只补空行并下移
-   唯一 item）。断言逐字节文档与选区、真语法树里的目标列表 item 数 / 祖先容器链 /
-   `ListMark` 文本、必要空行的精确原文（无行尾空白）、目标列表内部无空行、一次 undo / redo。
+   首项续行／硬换行；tab、四空格、引用前缀 `>\t` 各有独立用例；另有单项列表
+   `aaaa\n1. bbbbbbb`：无兄弟项可重编号，只补空行并下移唯一 item）。断言逐字节文档与选区、
+   真语法树里的目标列表 item 数 / 祖先容器链 / `ListMark` 文本、必要空行的精确原文
+   （无行尾空白）、目标列表内部无空行、一次 undo / redo。引用前缀 `>\t` 的真列表 / 裸候选
+   分流另由 `tests/unit/bare-marker-block.test.ts` 的 `listLineInfo` 断言覆盖。
 2. **独立模型**（`tests/unit/editing-oracle.test.ts`）：同一形态对拍
-   `BodyOracle.enter()` 与生产命令，期望值由模型算出；单项列表另有精确 doc / selection /
-   真 lezer 结构 / 一次 undo / redo 的定向对拍；`tests/unit/editor-transition-matrix.test.ts`
-   另用真 lezer 判矩阵 list-marker 格的正文起点 Enter 仍产出「段落 + 三 item 的 OrderedList」。
+   `BodyOracle.enter()` 与生产命令，期望值由模型算出；tab / 四空格与单项列表均纳入对拍，
+   单项另有精确 doc / selection / 真 lezer 结构 / 一次 undo / redo 的定向对拍；
+   `tests/unit/editor-transition-matrix.test.ts` 另用真 lezer 判矩阵 list-marker 格的正文
+   起点 Enter 仍产出「段落 + 三 item 的 OrderedList」。
 3. **Chromium 真编辑器**（`tests/visual/scenes/list-semantics-dec05.spec.ts`）：真实键盘
    执行两条 dogfood 路径与组合容器路径，断言文档、选区、逐行可见 marker 数量、无源码
    marker 混排、行高 / padding 几何与一次 undo / redo；并直接装载多行裸 marker fixture 与
    `para\n2. abc` 续行验证 B4 的整块降级。
 4. **反向验证**：关闭 `listSplitContinuityChanges` 后文档 / 语义结构断言 MUST 变红；
-   把引用形态改成原始空行后 Blockquote 数量断言 MUST 变红；把空行拆成第二个事务后一次
-   undo 断言 MUST 变红；恢复后 MUST 全绿。
+   去掉新 item 的 marker 分隔补丁后 tab / 四空格用例 MUST 变红；把引用扫描退回「只跳空格」
+   后 `>\t` 用例与 `listLineInfo` 分流断言 MUST 变红；把引用形态改成原始空行后 Blockquote
+   数量断言 MUST 变红；把空行拆成第二个事务后一次 undo 断言 MUST 变红；恢复后 MUST 全绿。
 
 ## N1 — 有序列表显示编号遵循 CommonMark（change change-commonmark-ordered-list-display-dec02）
 

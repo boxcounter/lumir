@@ -187,6 +187,50 @@ test("稳定终态不依赖到达路径：Enter 产生态与直接装载同一�
   expect(direct, "同一文档与选区的稳定呈现不得依赖输入路径 / 缓存历史").toEqual(viaEnter);
 });
 
+test("反例回归：tab / 四空格 / 引用 tab 的首项正文起点 Enter 仍保持 OrderedList", async ({ page }) => {
+  const cases = [
+    {
+      name: "tab",
+      doc: "aaaa\n1.\tbbbbbbb\n2.\tccccccc",
+      token: "bbbbbbb",
+      expected: "aaaa\n\n1.\t\n2.\tbbbbbbb\n3.\tccccccc",
+    },
+    {
+      name: "四空格",
+      doc: "aaaa\n1.    bbbbbbbb\n2.    cccccccc",
+      token: "bbbbbbbb",
+      expected: "aaaa\n\n1.    \n2.    bbbbbbbb\n3.    cccccccc",
+    },
+    {
+      name: "引用 tab",
+      doc: ">\taaaa\n>\t1. bbbbbbb\n>\t2. ccccccc",
+      token: "bbbbbbb",
+      expected: ">\taaaa\n>\n>\t1. \n>   2. bbbbbbb\n>\t3. ccccccc",
+    },
+  ];
+  for (const item of cases) {
+    await openDoc(page, item.doc);
+    await setCaret(page, item.doc.indexOf(item.token));
+    await page.keyboard.press("Enter");
+    await expect.poll(() => readDocument(page), { message: item.name }).toBe(item.expected);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count(), { message: item.name }).toBe(3);
+    const rows = await settledLineFacts(page);
+    expect(rows, item.name).toHaveLength(5);
+    for (const [index, label] of [[2, "1."], [3, "2."], [4, "3."]] as const) {
+      expectRealListLine(rows[index], `${item.name}/${label}`);
+      expect(rows[index].markerText, `${item.name}/${label}`).toEqual([label]);
+    }
+    expect(rows.some((row) => row.classes.includes("cm-lp-bare")), `${item.name}: 真列表无裸候选`).toBe(false);
+    expect(await caret(page), `${item.name}: caret 在新 item 正文起点`).toBe(item.expected.indexOf(item.token));
+
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Meta+z");
+    await expect.poll(() => readDocument(page), { message: `${item.name}: undo` }).toBe(item.doc);
+    await page.keyboard.press("Meta+Shift+z");
+    await expect.poll(() => readDocument(page), { message: `${item.name}: redo` }).toBe(item.expected);
+  }
+});
+
 test("多行裸 marker fixture：整块按字面原文呈现，无 marker widget / 无原子步", async ({ page }) => {
   const doc = "aaaa\n1.\n2. bbbbbbb\n3. ccccccc";
   await openDoc(page, doc);

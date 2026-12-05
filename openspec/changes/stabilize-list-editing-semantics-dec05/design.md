@@ -82,8 +82,8 @@ aaaa
 
 ## 4. 实现落点假设（节点 1 后验证）
 
-- `src/enter-indent.ts`：在既有「捕获上游事务 + 合成额外 ChangeSet」通道里检测本次 Enter 是否会使打断段落的列表首项变空；命中时把容器感知的必要空行并入同一 ChangeSet。不得先 dispatch 再补第二个事务，不得在引用内插入会拆散容器的原始空行。
-- `src/preview/lists.ts`：扩展起始编号 1 的有序空 marker 文本判定以覆盖行尾 `1.` / `1)`；为同容器相邻有序裸 marker 行建立统一降级判据。渲染、水平导航、Enter、Backspace 与 IME 继续共用同一份 marker 识别，不复制正则。
+- `src/enter-indent.ts`：在既有「捕获上游事务 + 合成额外 ChangeSet」通道里检测本次 Enter 是否会使打断段落的列表首项变空；命中时把容器感知的必要空行并入同一 ChangeSet。不得先 dispatch 再补第二个事务，不得在引用内插入会拆散容器的原始空行。上游对 tab / 四空格分隔拆出新项时可能丢掉新 item marker 后的分隔空白；同一 ChangeSet 里同时补回旧首项与新 item 的合法 marker/正文边界（复用原分隔风格），选区用 assoc=1 映射到补回空白之后。
+- `src/preview/lists.ts`：扩展起始编号 1 的有序空 marker 文本判定以覆盖行尾 `1.` / `1)`；为同容器相邻有序裸 marker 行建立统一降级判据。渲染、水平导航、Enter、Backspace 与 IME 继续共用同一份 marker 识别，不复制正则。`listLineInfo` 的引用前缀空白扫描 MUST 与 `BARE_MARKER_RE` 的 `[ \t]?` 同字符面——`>\t1.` 是真列表，不得被裸行判定抢先；这不是 L9 登记的「`>` 前 tab」例外。
 - 结构检测应以操作前后的语法树与受影响列表块为证据，不以 DOM 文本或 widget 数量猜测。
 - 异步 `settledTree` / `referenceParse` / 组扫描不在本 change 的预定修改面；若实现探针发现第二个独立缺陷，先上报，不静默扩 scope。
 
@@ -91,7 +91,7 @@ aaaa
 
 ### 5.1 单元与独立模型
 
-输入维度：`.`／`)` × 顶层／引用／嵌套／「引用 × 外层列表」组合 × 文档首部／空行后／段落后 × `1`／`1.`／`1. `／带正文 × caret 在 marker 前／marker 后／正文起点／正文中间 × 单项／多项列表。
+输入维度：`.`／`)` × 顶层／引用／嵌套／「引用 × 外层列表」组合 × 文档首部／空行后／段落后 × `1`／`1.`／`1. `／带正文 × caret 在 marker 前／marker 后／正文起点／正文中间 × 单项／多项列表 × marker 分隔空白（普通空格 / tab / 四空格）× 引用前缀（space / tab）。
 
 断言：
 

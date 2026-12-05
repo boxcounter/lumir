@@ -29,6 +29,7 @@ import {
   bareMarkerBlockDegraded,
   listContentStartAt,
   listHiddenRangeAt,
+  listLineInfo,
   listLineRender,
 } from "../../src/preview/lists.ts";
 import { backspaceBareMarkerLine, enterWithAutoIndent } from "../../src/enter-indent.ts";
@@ -156,6 +157,33 @@ test("`para\\n2. abc` 经裸行 Enter 形成的多行非真列表整块降级", 
     assert.equal(rows[index].bare, null, `第 ${index + 1} 行不得单独补 widget`);
     assert.equal(rows[index].hidden, null);
   }
+});
+
+test("引用前缀含 tab：真列表项由 listLineInfo 接管，裸行判定不误抢；同形裸候选仍命中", () => {
+  const real = ">\taaaa\n>\t1. bbbbbbb\n>\t2. ccccccc";
+  const realState = stateAt(real);
+  const realTree = syntaxTree(realState);
+  for (const number of [2, 3]) {
+    const line = realState.doc.line(number);
+    const info = listLineInfo(realTree, realState.doc, line);
+    assert.ok(info.item, `第 ${number} 行应被解析进 ListItem`);
+    assert.equal(info.first, true, `第 ${number} 行是项首行`);
+    assert.equal(info.rendered, true);
+    assert.equal(bareListMarkerLine(realTree, realState.doc, line), null, "真列表 MUST NOT 被裸行判定接管");
+    const render = listLineRender(realTree, realState.doc, line, true);
+    assert.equal(render.bare, null, "真列表项不得走 bare 渲染");
+    assert.ok(render.hidden, "真列表项应有隐藏区间");
+  }
+
+  // 引用内的 lazy 候选仍应命中（`2.` 不能打断 `para`），不能被 tab 扫描误当成真列表。
+  const bareDoc = ">\tpara\n>\t2. abc";
+  const bareState = stateAt(bareDoc);
+  const bareLine = bareState.doc.line(2);
+  assert.equal(
+    bareListMarkerLine(syntaxTree(bareState), bareState.doc, bareLine)?.marker,
+    "2.",
+    "引用内 tab 前缀的裸候选仍应由 bare 路径接管",
+  );
 });
 
 test("多行降级按容器分块：同段落相邻行降级，跨容器的单行候选不受影响", () => {

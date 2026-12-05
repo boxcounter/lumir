@@ -22,4 +22,5 @@
 - [x] 3.4 真机验收场景 PASS，证据落 `.local/acceptance/`；未跑不得记 native PASS。
   - 894 修正后 r2 PASS：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-05-list-semantics-native-r2/894-list-edit-continuity-dec05/status.txt`（首轮 FAIL 归因场景 oracle / 驱动缺陷，修正 `85174386`）。
   - 153 PASS：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-05-list-semantics-native/153-ordered-list-auto-mode/status.txt`。
+  - 注：上述 native PASS 是 **P1/P2 返修前** 的实现；P1/P2（tab / 四空格 / 引用 tab）改变了生产行为，主会话需在返修后复跑 894 / 153，返修后的 native PASS 另行记录。
 - [ ] 3.5 节点 2 记录按 workflow 五态与失败四类归因填写；独立评审、门禁、规格对账与归档审计完成后方可归档。

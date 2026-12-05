@@ -137,7 +137,9 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   if (firstItem.from !== item.from || firstItem.to !== item.to) return null;
 
   const mark = item.getChild("ListMark");
-  if (!mark || !/^1[.)]$/.test(doc.sliceString(mark.from, mark.to))) return null;
+  if (!mark) return null;
+  const markerText = doc.sliceString(mark.from, mark.to);
+  if (!/^1[.)]$/.test(markerText)) return null;
   const paragraph = item.getChild("Paragraph");
   if (!paragraph) return null;
   // marker 是项的第二个子节点（首个子节点是 ListMark、其后紧跟首个段落）——用位置比较，
@@ -151,6 +153,20 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   // 首项正文起点 = paragraph.from 且分隔空白非空：`1.` 后直接是正文不是合法列表项。
   const separator = doc.sliceString(mark.to, paragraph.from);
   if (!/^[ \t]+$/.test(separator)) return null;
+
+  // 上游在内容起点把分隔空白替换成「换行 + 新 marker [+ 分隔空白]」。普通 1–3 空格会
+  // 被保留到新项；tab 与四空格会丢掉，新项成了 `2.bbbb`（正文掉出 OrderedList）。先认准
+  // 这次拆分 change，稍后在新 item 的 marker 后补回原分隔风格。
+  const nextMarker = `${Number(markerText.slice(0, -1)) + 1}${markerText.slice(-1)}`;
+  const splits: Array<{ fromB: number; text: string }> = [];
+  base.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
+    if (fromA === mark.to && toA === paragraph.from) splits.push({ fromB, text: inserted.toString() });
+  });
+  if (splits.length !== 1 || !splits[0].text.startsWith("\n")) return null;
+  const split = splits[0];
+  const markerIndex = split.text.indexOf(nextMarker);
+  // marker 必须落在换行后的行首前缀（引用 `>` / 缩进空白）之后，而不是正文里的巧合子串。
+  if (markerIndex < 1 || !/^\n[ \t>]*$/.test(split.text.slice(0, markerIndex))) return null;
 
   // 紧邻的前导段落：空行之后的列表不需要合法化空行；只认同容器内的 Paragraph。
   const previous = previousContentSibling(list);
@@ -169,10 +185,15 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   const edits: { from: number; to: number; insert: string }[] = [
     { from: lineStart, to: lineStart, insert: `${blankPrefix}\n` },
   ];
-  // 上游在内容起点把分隔空白替换成「换行 + 新 marker」：新文档里首项 marker 后就是换行。
-  // 仅在确认这一形状时补回分隔空白，保持目标文档的 `1. ` 形态。
+  // 上游在内容起点把分隔空白替换成「换行 + 新 marker」：普通空格会被带进新项，tab 与
+  // 四空格则不会。旧首项 marker 后与新 item marker 后分别检查一次；缺空白时补回原分隔
+  // 风格（同一段 `separator`），保证空首项与移动正文都是合法列表项。
   if (base.newDoc.sliceString(markTo, markTo + 1) === "\n") {
     edits.push({ from: markTo, to: markTo, insert: separator });
+  }
+  const newMarkerTo = split.fromB + markerIndex + nextMarker.length;
+  if (!/^[ \t]$/.test(base.newDoc.sliceString(newMarkerTo, newMarkerTo + 1))) {
+    edits.push({ from: newMarkerTo, to: newMarkerTo, insert: separator });
   }
   return ChangeSet.of(edits, base.newDoc.length);
 }
@@ -228,8 +249,9 @@ function continueMarkupWithReindent(view: EditorView): boolean {
   view.dispatch(
     state.update({
       changes: base.changes.compose(extra),
-      // 选区用补丁平移：上游把光标放在新 marker 之后，后代行的缩进补丁在它之后。
-      selection: base.newSelection.map(extra),
+      // 选区用补丁平移：上游把光标放在新 marker 之后；assoc=1 让恰好落在新 item
+      // marker/正文边界插入点上的光标走到补回的分隔空白之后（正文起点）。
+      selection: base.newSelection.map(extra, 1),
       scrollIntoView: base.scrollIntoView,
       userEvent: base.annotation(Transaction.userEvent) ?? "input",
     }),

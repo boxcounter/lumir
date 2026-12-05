@@ -39,14 +39,18 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   let offset = line.text.search(/\S/);
   if (offset >= 0 && line.text[offset] === ">") {
     // 引用内的列表（M138）：行首是引用标记时内容位置在标记之后，扫过全部连续 `>` 与紧随
-    // 的空格后按常规列表判定——引用内的列表与正文里的列表同一套标记 widget、同一套等宽
-    // 序号与正文缩进。此前只有 callout（M109）放开这一路径，普通引用的列表停在源码态；
+    // 的空格 / tab 后按常规列表判定——引用内的列表与正文里的列表同一套标记 widget、同一套
+    // 等宽序号与正文缩进。此前只有 callout（M109）放开这一路径，普通引用的列表停在源码态；
     // 放开后 callout 与普通引用走同一分支（callout 本就是 blockquote），嵌套引用
-    // `> > ` 也自然按最内层内容起点解析。
+    // `> > ` 也自然按最内层内容起点解析。`>` 后的分隔空白必须与 BARE_MARKER_RE 的
+    // `[ \t]?` 同字符面；只跳空格会让 `>\t1.` 的真列表被 bare 路径抢先。
     let content = offset;
     while (line.text[content] === ">") {
       content++;
-      while (content < line.text.length && line.text[content] === " ") content++;
+      // 引用标记后的分隔空白按 marker 正则的 `[ \t]?` 识别（change
+      // stabilize-list-editing-semantics-dec05）：只跳空格会把 `>\t1.` 当成裸 marker，
+      // 真列表被 Enter 的裸行分派抢先。此处与 BARE_MARKER_RE 的 quote 分组同字符面。
+      while (content < line.text.length && (line.text[content] === " " || line.text[content] === "\t")) content++;
     }
     if (content < line.text.length) offset = content;
   }
@@ -105,7 +109,8 @@ export interface ListMarkerText {
 
 /** 引用前缀 + 行首缩进（**行首前缀**的分段：`quote` 是行结构，`indent` 是空白）。
  *  引用前缀按 CommonMark 允许每层 `>` 前有 0–3 个**空格**（` > 1. a` 合法；4 个空格是
- *  缩进代码，不按引用解析）。制表位前的反例不在本正则内，见 lists.md L9 的已知边界。 */
+ *  缩进代码，不按引用解析）。`>` 后的分隔空白接受 space/tab（与 `listLineInfo` 的扫描同
+ *  字符面）；`>` 前的 tab 仍不在本正则内，见 lists.md L9 的已知边界。 */
 const BARE_MARKER_RE = /^((?: {0,3}>[ \t]?)*)([ \t]*)((\d{1,9})([.)])|([-+*]))([ \t]+)(.*)$/;
 
 /** 行尾无尾随空白的有序起始标记 `1.` / `1)`。只认起始编号 1：有序列表里只有它能打断

@@ -297,6 +297,39 @@ const CASES: Case[] = [
     firstItemLine: "1. ",
   },
   {
+    name: "tab 分隔：上游新 item 丢掉分隔，修复须同时补首项与新项的 marker 边界",
+    doc: "aaaa\n1.\tbbbbbbb\n2.\tccccccc",
+    caret: at("bbbbbbb"),
+    expected: "aaaa\n\n1.\t\n2.\tbbbbbbb\n3.\tccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3."],
+    blankLine: "",
+    firstItemLine: "1.\t",
+  },
+  {
+    name: "四空格分隔：上游新 item 同样丢分隔，补回原分隔风格",
+    doc: "aaaa\n1.    bbbbbbbb\n2.    cccccccc",
+    caret: at("bbbbbbbb"),
+    expected: "aaaa\n\n1.    \n2.    bbbbbbbb\n3.    cccccccc",
+    expectedCaret: at("bbbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3."],
+    blankLine: "",
+    firstItemLine: "1.    ",
+  },
+  {
+    name: "引用前缀 `>\\t`：真列表不被裸行分派抢占，保留同一 Blockquote 与重编号",
+    doc: ">\taaaa\n>\t1. bbbbbbb\n>\t2. ccccccc",
+    caret: at("bbbbbbb"),
+    expected: ">\taaaa\n>\n>\t1. \n>   2. bbbbbbb\n>\t3. ccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document", "Blockquote"],
+    marks: ["1.", "2.", "3."],
+    blankLine: ">",
+    firstItemLine: ">\t1. ",
+  },
+  {
     name: "单项：首项正文起点拆分只补空行并下移唯一 item（无兄弟项可重编号）",
     doc: "aaaa\n1. bbbbbbb",
     caret: at("bbbbbbb"),
@@ -349,7 +382,7 @@ function assertStructure(item: Case, doc: string): void {
   assert.equal(countNodes(root, "Blockquote"), expectedQuotes, `${item.name}：Blockquote 数量变了`);
 }
 
-test("Enter 首项正文起点拆分：14 个形态（容器 × 分隔符 + 单项）的文档 / 选区 / 语义结构 / 必要空行", () => {
+test("Enter 首项正文起点拆分：17 个形态（容器 × 分隔符 + tab / 四空格 / 引用 tab + 单项）的文档 / 选区 / 语义结构 / 必要空行", () => {
   for (const item of CASES) {
     const caret = item.caret(item.doc);
     const result = pressEnter(item.doc, caret);
