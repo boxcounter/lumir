@@ -13,6 +13,7 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { findTables, tableAt } from "./preview/table";
+import type { TableModel } from "./preview/table";
 
 /** 光标所在 grid 表格 cell 的可见内容区间；落点在行内但不在 cell 内容区（隐藏管道符区 /
  *  行首尾）时 `inside` 为 false，命令据此不动文档。不在 grid 表格行内返回 null——非矩形与
@@ -51,6 +52,65 @@ export function cellClamp(state: EditorState, pos: number): CellClamp | null {
 export function cellContentRange(state: EditorState, cell: { from: number; to: number }): { from: number; to: number } {
   const text = state.doc.sliceString(cell.from, cell.to);
   return { from: cell.from + (text.length - text.trimStart().length), to: cell.from + text.trimEnd().length };
+}
+
+/** 光标所在行与矩形且未降级的 grid 表相交时返回该表。
+ *
+ *  为什么按**行**取而不是直接 `findTables(pos, pos)`：引用内的表，`Table` 节点从首个 `|`
+ *  起算，行首的 `>` 前缀落在节点范围之外；caret 停在同一条表行的引用前缀上时，按点查会
+ *  漏掉整张表。行区间与 Table 区间相交即算表块（不要求 caret 落在 Table 节点内），移动
+ *  落点仍由 `cellClamp` 的 cell 归属决定。 */
+function gridTableOnLine(state: EditorState, pos: number): TableModel | null {
+  const line = state.doc.lineAt(pos);
+  const tree = ensureSyntaxTree(state, line.to, 25) ?? syntaxTree(state);
+  const tables = findTables((s, e) => state.doc.sliceString(s, e), state.doc.length, tree, line.from, line.to)
+    .filter((t) => t.rectangular && !t.degraded);
+  return tables.find((t) => t.from <= line.to && t.to >= line.from) ?? null;
+}
+
+/** 区间与矩形且未降级的 grid 表相交（非空选区专用；口径与 gridTableOnLine 同一份行区间
+ *  相交规则，引用前缀行不漏）。 */
+export function gridTableIntersectsRange(state: EditorState, from: number, to: number): boolean {
+  if (from === to) return false;
+  const start = state.doc.lineAt(Math.min(from, to));
+  const end = state.doc.lineAt(Math.max(from, to));
+  const tree = ensureSyntaxTree(state, end.to, 25) ?? syntaxTree(state);
+  return findTables((s, e) => state.doc.sliceString(s, e), state.doc.length, tree, start.from, end.to)
+    .filter((t) => t.rectangular && !t.degraded)
+    .some((t) => t.from <= end.to && t.to >= start.from);
+}
+
+/** grid 表格内 Enter / Shift-Enter 的落点判定（纯位置，命令层只负责消费与 dispatch）。
+ *
+ *  返回 null = caret 不在矩形且未降级的 grid 表块内（降级 / 非矩形表与 grid 外都走原生
+ *  换行）；`{ target: null }` = 在 grid 块内但原位（末数据行 / 分隔行 / 管道空隙 / 行首尾 /
+ *  引用前缀等非 cell 内容位置）；`target` 非空 = 下一数据行同列 cell 的内容起点。
+ *
+ *  「下一数据行」：表头行 → 第一数据行；数据行 → 紧随其后的数据行；末数据行 → 原位。
+ *  「同列」按 `TableModel.rows[].slots` 的列序取；短行补出来的零宽空列也参与（GFM 的
+ *  empty-cell 规则，见 preview/table.ts 的 padShortRow）。内容起点复用 cellContentRange：
+ *  有内容时去掉左侧对齐空白；空 cell（含纯空白 / 短行补列）只能停靠其左缘。 */
+export interface GridEnterTarget {
+  /** 下一数据行同列 cell 内容起点；null = 原位。 */
+  readonly target: number | null;
+}
+
+export function gridEnterTarget(state: EditorState, pos: number): GridEnterTarget | null {
+  const table = gridTableOnLine(state, pos);
+  if (table === null) return null;
+  const clamp = cellClamp(state, pos);
+  if (clamp === null || !clamp.inside) return { target: null };
+  const row = table.rows.find((candidate) => pos >= candidate.from && pos <= candidate.to);
+  if (!row) return { target: null };
+  const index = row.slots.findIndex((slot) => pos >= slot.from && pos <= slot.to);
+  if (index < 0) return { target: null };
+  const rowIndex = table.rows.indexOf(row);
+  const next = row.header ? table.rows[1] : table.rows[rowIndex + 1];
+  if (!next) return { target: null };
+  const slot = next.slots[index];
+  if (!slot) return { target: null };
+  const content = cellContentRange(state, slot);
+  return { target: content.from <= content.to ? content.from : slot.from };
 }
 
 /** grid 表格 cell 内容右缘（⌃E / ⌃⇧E 的落点来源）：cell 内容区（cellClamp 给出的 slot）去掉

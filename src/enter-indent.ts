@@ -15,6 +15,11 @@
 // 放回原生路径」的纪律会与「在列表 / 引用里让位给上游续行」直接冲突（裁决 D1a）。
 //
 // 口径（spec「Enter 换行与自动缩进」）：
+// **md grid 表格分支**（change fix-grid-table-cell-enter-dec05）：矩形且未降级的 grid 表块内
+// Enter / Shift-Enter 不写裸换行；折叠 caret 在 cell 内容区时移到下一数据行同列 cell 内容
+// 起点（表头 → 第一数据行），末行 / 分隔行 / 管道空隙 / 块内其他位置原位；非空选区与 grid
+// 相交时只消费、文档与选区不变。判定在 src/cell-geometry.ts 的 gridEnterTarget /
+// gridTableIntersectsRange；本模块只做命令层分派（见 enterGridTableCell）。
 // 0. md 裸 marker 行（M461，`para\n1. ` 等语法树不接管形态，判定在 src/preview/lists.ts
 //    的 bareListMarkerLine）：Enter 两态分派——空项退出（删标记留空行）、有内容续行
 //    （下一序号 / 同标记），先于下条的树驱动续行检查；详细口径见文件尾部的
@@ -53,6 +58,7 @@ import { insertNewlineAndIndent } from "@codemirror/commands";
 import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { IndentContext, getIndentation, indentString, syntaxTree } from "@codemirror/language";
 import { bareListMarkerLine } from "./preview/lists";
+import { gridEnterTarget, gridTableIntersectsRange } from "./cell-geometry";
 import { markerWidthReindentChanges } from "./list-marker-reindent";
 import type { EditorMode } from "./bindings/EditorMode";
 
@@ -339,6 +345,42 @@ function continueMarkupWithReindent(view: EditorView): boolean {
 export const DEFAULT_AUTO_INDENT = true;
 
 /**
+ * md grid 表格内的 Enter / Shift-Enter 命令体（change fix-grid-table-cell-enter-dec05）。
+ *
+ * 返回 true = 已消费（不写裸换行、不把按键放回原生路径）；false = 不在矩形 grid 块内，
+ * 调用方维持既有行为（Enter 继续走裸 marker / 列表 / 自动缩进 / 回落；Shift-Enter 维持
+ * 原生裸换行）。
+ *
+ * 非空选区与 grid 相交时**只消费不 dispatch**：文档与选区逐字节不变，也不产生撤销步。
+ * 折叠 caret 的移动是纯选区事务（selection-only update，无 changes、无 userEvent），
+ * 因此同样不进撤销栈。只读会话返回 false、不产生任何文档变更（Enter 的调用方在入口已有
+ * 统一守卫；Shift-Enter 直接调本函数，故这里再守一次）。
+ */
+export function enterGridTableCell(view: EditorView): boolean {
+  const state = view.state;
+  if (state.readOnly) return false;
+  const selection = state.selection;
+  if (selection.ranges.length !== 1) {
+    return selection.ranges.some(
+      (range) => !range.empty && gridTableIntersectsRange(state, range.from, range.to),
+    );
+  }
+  const main = selection.main;
+  if (!main.empty) return gridTableIntersectsRange(state, main.from, main.to);
+  const navigation = gridEnterTarget(state, main.head);
+  if (navigation === null) return false;
+  if (navigation.target !== null && navigation.target !== main.head) {
+    view.dispatch(
+      state.update({
+        selection: EditorSelection.cursor(navigation.target),
+        scrollIntoView: true,
+      }),
+    );
+  }
+  return true;
+}
+
+/**
  * `Enter` 键位的命令体。返回 true = 已消费（CM 的 keymap 据此不再往下问别的处理器）；
  * 返回 false = 不接管，按键继续走（上游 `markdownKeymap` 或浏览器默认）。
  *
@@ -347,8 +389,9 @@ export const DEFAULT_AUTO_INDENT = true;
  * 只靠各分支自守会让真实列表 / 引用在只读会话里照旧改文档。
  *
  * `Shift-Enter` 收不到本命令：CM 的键位查表在按住 Shift 时只查 `Shift-Enter`
- *（`runHandlers` 的 `modifiers(name, event, !isChar)`，Enter 不是单字符键）——两键的不对称
- * 因此是机制性的，不是靠判据挡出来的。
+ *（`runHandlers` 的 `modifiers(name, event, !isChar)`，Enter 不是单字符键）。`editor.ts`
+ * 的 markupKeymap 另绑了 `Shift-Enter`：只在 md 且 `enterGridTableCell` 命中时委托同一处理，
+ * 其余返回 false 维持既有裸换行——两键在 grid 外的不对称仍是机制性的，不是靠判据挡出来的。
  */
 export function enterWithAutoIndent(
   view: EditorView,
@@ -360,6 +403,9 @@ export function enterWithAutoIndent(
   // `readOnly`（M399 之前只靠键位层不投递，程序化调用会改文档），契约是「只读会话 MUST NOT
   // 产生任何文档变更」，故在这里挡一次、而不是各分支自守。
   if (state.readOnly) return false;
+  // grid 表格分支：在 autoIndent 检查之前——表内导航与缩进开关无关；也不在列表 / 引用
+  // 委派之后，表内任何位置都不允许落进上游续行或裸换行。
+  if (mode === "md" && enterGridTableCell(view)) return true;
   if (mode === "md" && enterBareMarkerLine(view)) return true;
   if (mode === "md" && continueMarkupWithReindent(view)) return true;
   if (!autoIndent) return false;

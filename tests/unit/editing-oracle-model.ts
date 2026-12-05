@@ -419,7 +419,11 @@ export class BodyOracle {
    *  - marker 后只有空白 ⇒ 删 marker 与其后空白，该行保留为空行、不新增行；
    *  - marker 后有内容 ⇒ 在光标处插 `\n<下一 marker>`（有序 +1 沿用分隔符，无序同标记）。
    *  非列表行 ⇒ 普通换行（不复制行首空白；行首 / 行首空白内的归一化见 `plainEnter`）。
-   *  调用位限定在行尾 / 内容位。 */
+   *  调用位限定在行尾 / 内容位。
+   *
+   *  grid 表格 Enter 不在本模型内：矩形 grid 的同列下移 / 原位由
+   *  `src/cell-geometry.ts` 的 `gridEnterTarget` 判定，矩阵用 noop 期望（消费、文档 / 选区
+   *  不变）；本模型 MUST NOT 复制第二份表格解析（change fix-grid-table-cell-enter-dec05）。 */
   enter(): void {
     const from = Math.min(this.anchor, this.head);
     const to = Math.max(this.anchor, this.head);

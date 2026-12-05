@@ -409,6 +409,16 @@ function expectationFor(cell: MatrixCell, item: MatrixCase, fixture: ContextFixt
   if (item.setup.finalSelection !== undefined) {
     oracle.body.setSelection(item.setup.finalSelection.anchor, item.setup.finalSelection.head);
   }
+  if (item.noop === true) {
+    // grid 表格 Enter：消费按键但不改文档 / 选区；模型不复制表格解析，期望直接取动作前状态。
+    const before = preActionState(cell, item, fixture);
+    return {
+      ...before,
+      history: { steps: 0, restores: null },
+      touched: null,
+      settle: cell.state === "settling" ? "pending" : "none",
+    };
+  }
   return oracle.apply(item.action);
 }
 

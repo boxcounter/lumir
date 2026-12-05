@@ -144,6 +144,9 @@ export const FIXTURES: Record<EditContext, ContextFixture> = {
     pointerAt: at(TABLE_DOC, "| c | d |") + 2,
     // `c` + 空格 + 隐藏管道 + 空格：跨 cell 的选区（M855 的键入替换现场）。
     range: { anchor: at(TABLE_DOC, "| c | d |") + 2, head: at(TABLE_DOC, "| c | d |") + 6 },
+    // Enter 落点省略 = lineEndAt：末数据行的 cell 右缘，grid Enter 的期望是「消费 + 原位」。
+    // 精确的同列下移由 tests/unit/grid-table-cell-enter.test.ts 与 Chromium 场景覆盖；
+    // 独立模型不复制第二份表格解析。
     widget: ".cm-lp-table-cell",
     widgetMin: 1,
     targetLine: 3,
@@ -198,6 +201,9 @@ export interface MatrixCase {
   action: EditAction;
   /** 执行层是否断言 beforeinput 被 preventDefault（闸门接管）；null = 不判。 */
   consumed: boolean | null;
+  /** 期望值是「按键被消费但文档 / 选区逐字节不变」（grid 表格 Enter）：独立模型不重复
+   *  解析表格，执行层直接以动作前状态为期望；撤销量由 0 步断言兜住。 */
+  noop?: boolean;
   /** 该 case 的现场说明（失败读数里能看到是哪种缺陷形态）。 */
   note: string;
 }
@@ -220,7 +226,7 @@ const CONTEXT_CLAUSES: Record<EditContext, string> = {
   "inline-replace": "M836 / L7 跨 replace 装饰的跨行删除；M854 跨渲染隐藏区的非空选区编辑",
   "block-replace": "M836 块级 replace 的跨行合并；M854 块级 replace 上的选区编辑；C2 指针入口",
   "list-marker": "L6 / L7 列表 marker；M860 字素前删；Enter 续行与空项退出",
-  "table-cell": "M855 表格 cell 内的原生键入与单字符删除；C2 指针落点",
+  "table-cell": "M855 表格 cell 内的原生键入与单字符删除；grid Enter 同列下移 / 原位消费；C2 指针落点",
 };
 
 /** 一格为什么值得测：状态 / 选区优先于上下文（同一上下文在不同态下的合同边不同）。 */
@@ -279,6 +285,14 @@ export const HIGH_RISK_FAMILIES: readonly HighRiskFamily[] = [
     })),
   },
   {
+    name: "grid-table-cell-enter",
+    why: "矩形 grid 内 Enter 必须消费且不写裸换行：分支缺失会拆散表格，只消费不移动则丢键",
+    cells: [
+      { state: "idle", selection: "collapsed", context: "table-cell", action: "enter" },
+      { state: "settling", selection: "collapsed", context: "table-cell", action: "enter" },
+    ],
+  },
+  {
     name: "L6-composition-delete",
     why: "组合中 Backspace 越过 marked 区 / 起点再删改了文档",
     cells: [{ state: "composing", selection: "collapsed", context: "list-marker", action: "deleteBackward" }],
@@ -309,8 +323,9 @@ export const HIGH_RISK_FAMILIES: readonly HighRiskFamily[] = [
     name: "readonly-noop",
     why: "只读会话的全部编辑动作必须空转（视图层拒收 + changeFilter 兜底）",
     cells: [
-      // 只读 no-op 是全局的：表格 Enter / 折叠粘贴的「无条款」只针对可编辑态
-      // （N/A 规则按状态集合收窄），因此这里**不按上下文过滤**，6 个动作 × 2 个上下文逐格在场。
+      // 只读 no-op 是全局的：表格折叠粘贴的「无条款」只针对可编辑态（N/A 规则按状态集合
+      // 收窄）；Enter 已有 grid 合同，只读仍必须空转。因此这里**不按上下文过滤**，6 个动作
+      // × 2 个上下文逐格在场。
       ...(["type", "deleteBackward", "deleteForward", "enter", "paste", "pointer"] as const).flatMap((action) =>
         (["plain", "table-cell"] as const).map((context) => ({
           state: "readOnly" as const,
@@ -344,13 +359,6 @@ export interface NotApplicable {
 
 export const NOT_APPLICABLE: readonly NotApplicable[] = [
   // --- 合同缺口：没有条款覆盖的组合（MUST 上报，不得静默当作通过） ---
-  {
-    state: ["idle", "settling", "composing"],
-    selection: "collapsed",
-    context: "table-cell",
-    action: "enter",
-    reason: "无合同条款；2026-11-27 probe 实测 Enter 会拆散 grid 表格（`| \\nd |`），属产品缺陷候选，见完工报告——本矩阵不把它固化成期望",
-  },
   {
     state: ["idle", "settling", "composing"],
     selection: "collapsed",
@@ -495,13 +503,6 @@ export const NOT_APPLICABLE: readonly NotApplicable[] = [
   {
     state: "settling",
     selection: "collapsed",
-    context: "table-cell",
-    action: "enter",
-    reason: "表格 cell 的 Enter 本就没有合同条款（见上），settling 不改这一点",
-  },
-  {
-    state: "settling",
-    selection: "collapsed",
     context: "block-replace",
     action: "enter",
     reason: "settling 窗口内 Enter 只能合成 keydown；块级公式旁的新行会先显露源码，落点无独立条款，按 idle 已覆盖",
@@ -633,6 +634,10 @@ function casesFor(key: CellKey): MatrixCase[] {
   const position = key.selection === "range" ? fixture.range : positionFor(fixture, key.action);
   const action: EditAction =
     key.action === "pointer" ? { kind: "pointer", at: fixture.pointerAt ?? caretOf(position) } : actionFor(key.action);
+  // grid 表格 Enter 的期望是「消费但不改文档 / 选区」：矩阵的 table-cell fixture 落在末数据行
+  // （enterAt 省略 = lineEndAt），精确的同列下移由 tests/unit/grid-table-cell-enter.test.ts 与
+  // Chromium 场景承担；独立模型不复制第二份表格解析。
+  const gridEnter = key.context === "table-cell" && key.action === "enter";
   // 折叠 caret 的删除都经过 beforeinput 闸门（M860 / L7 / M855）；选区删除 / 选区键入归 M854；
   // 表格 cell 的折叠键入归 M855。其余动作（Enter / 粘贴 / 指针 / 行内折叠键入）不经过闸门。
   let gateHandled: boolean | null = null;
@@ -645,7 +650,15 @@ function casesFor(key: CellKey): MatrixCase[] {
 
   switch (key.state) {
     case "idle":
-      return [{ setup: { selection: position }, action, consumed: gateHandled, note: "idle 基准格" }];
+      return [
+        {
+          setup: { selection: position },
+          action,
+          consumed: gridEnter ? true : gateHandled,
+          noop: gridEnter,
+          note: "idle 基准格",
+        },
+      ];
     case "readOnly":
       return [
         {
@@ -687,7 +700,8 @@ function casesFor(key: CellKey): MatrixCase[] {
             ...(range ? { finalSelection: fixture.range } : {}),
           },
           action,
-          consumed: gateHandled,
+          consumed: gridEnter ? true : gateHandled,
+          noop: gridEnter,
           note: "compositionend 之后、结算回调之前（同一同步拍内动作）",
         },
       ];

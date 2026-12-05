@@ -8,7 +8,7 @@ import type { ViewUpdate } from "@codemirror/view";
 export type ScrollSnapshot = ReturnType<EditorView["scrollSnapshot"]>;
 import { history, isolateHistory, redo, undo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { backspaceBareMarkerLine, DEFAULT_AUTO_INDENT, enterWithAutoIndent } from "./enter-indent";
+import { backspaceBareMarkerLine, DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
 // M447：词 / 字素簇扫描与 kill 槽的**共用**实现（两侧只有一份）住在叶子模块 src/quote-card.ts
 // ——composer 侧的模块图必须能进零 DOM 单测，而本模块的 import 图里有参数属性，两侧不能直接互
 // import（同 src/enter-indent.ts / src/list-indent.ts 的模块头所述）。
@@ -1840,8 +1840,10 @@ const linkSuggestCompartment = new Compartment();
  * 语法上下文判据，且表内「命中即消费、MUST NOT 放回原生路径」的纪律会与「在列表 / 引用里让位给
  * 上游续行」直接冲突（裁决 D1a，代价见 `src/keys.ts` 的更正条）。
  *
- * `Shift-Enter` 天然不受影响：CM 的键位查表在按住 Shift 时只查 `Shift-Enter`
- *（`runHandlers` 的 `modifiers(name, event, !isChar)`，Enter 不是单字符键），本绑定收不到它。
+ * `Shift-Enter` 收不到上面的 `Enter` 绑定：CM 的键位查表在按住 Shift 时只查
+ * `Shift-Enter`（`runHandlers` 的 `modifiers(name, event, !isChar)`，Enter 不是单字符键）。
+ * 本文件另绑一条 `Shift-Enter`：只在 md 且 `enterGridTableCell` 命中（矩形未降级 grid 内）
+ * 时委托同一处理，其余返回 false 维持既有裸换行（change fix-grid-table-cell-enter-dec05）。
  */
 // 剪贴板图片粘贴（change paste-clipboard-image，M416）：**纯判据**（拦截判定 / 落盘目录推导 /
 // 插入事务形态 / 落盘段）住在 `src/paste-image.ts`——那一层 DOM 无关、可被 `tests/unit` 直接测
@@ -2148,6 +2150,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
             if (mode === "md" && acceptLinkSuggestion(view, event)) return true;
             return enterWithAutoIndent(view, mode, autoIndent);
           },
+        },
+        {
+          // Shift-Enter 只在 md grid 表格内委托同一处理；其余上下文返回 false，维持
+          // 「裸换行」的既有行为（code 模式的知情不对称照旧）。
+          key: "Shift-Enter",
+          run: (view) => mode === "md" && enterGridTableCell(view),
         },
         {
           key: "Backspace",
