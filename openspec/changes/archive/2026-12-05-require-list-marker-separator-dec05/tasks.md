@@ -20,4 +20,4 @@
 - [x] 3.3 新增／修改断言逐条做反向必红：分别破坏活动无空格 reveal、首个分隔空白触发、真列表离开恢复与命令分流，恢复后全绿；证据落 `.local/`。（证据：`.local/missions/require-list-marker-separator-dec05/reverse-red/{m1,m2,m3,m4}-*.log` 均 exit 1，`green-*.log` exit 0）
 - [x] 3.4 真机场景 PASS，证据落 `.local/acceptance/`。（最终 r3：895 PASS 18 断言、894 PASS 33 断言、153 PASS 21 断言，均 0 失败；整轮 exit 0；证据 `.local/acceptance/2026-12-05-list-marker-separator-native-r3/`）
 - [x] 3.5 节点 2 五态与失败归因记录完成；K3.1 Pro 最终 clean/merge 绑 `ddfbfb02`，归档前对账、门禁与真机证据齐全。（评审：`.local/reviews/list-marker-separator-dec05/final-code-review.md`）
-- [ ] 3.6 归档提交后执行 `node scripts/openspec-archive-check.mjs --archived require-list-marker-separator-dec05`，记录归档提交、审计、合并与 CI 终态。（归档时执行）
+- [x] 3.6 归档提交 `c2903608` 后执行 `node scripts/openspec-archive-check.mjs --archived require-list-marker-separator-dec05`，取得 `PASS（1 条 MODIFIED，对比 32 段；人工恢复 0 段，声明认领 0 段）`；实现合并 `0606f5d8`，push / CI 终态由批次收尾记录。
