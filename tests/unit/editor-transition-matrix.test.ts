@@ -155,11 +155,33 @@ test("模型自检：list-marker 的正文起点 Enter 操作后仍是合法 Ord
   assert.deepEqual(items, [{ mark: "1." }, { mark: "2." }, { mark: "3." }]);
 });
 
-test("模型自检：非空选区的 Enter 一律是用换行替换选区（两引擎 probe 的四格）", () => {
+test("模型自检：table-cell Enter 不再是「无合同」N/A；折叠 idle / settling 进高风险族且期望 noop", () => {
+  for (const state of ["idle", "settling"] as const) {
+    assert.equal(
+      notApplicableReason(state, "collapsed", "table-cell", "enter"),
+      null,
+      `${state}/collapsed/table-cell/enter 必须可行（grid Enter 已有合同）`,
+    );
+    const found = buildMatrix().cells.find((cell) => cell.id === cellId({ state, selection: "collapsed", context: "table-cell", action: "enter" }));
+    assert.ok(found, `${state}: 矩阵缺 table-cell Enter 格`);
+    assert.equal(found.highRisk, "grid-table-cell-enter", `${state}: 必须进 grid Enter 高风险族`);
+    assert.equal(found.cases[0]?.noop, true, `${state}: 矩阵期望必须是消费但不改文档（noop）`);
+  }
+  // 组合中的 Enter 仍由 IME 合成通道的通用 N/A 收窄（不是「无合同」）。
+  assert.notEqual(
+    notApplicableReason("composing", "collapsed", "table-cell", "enter"),
+    null,
+    "composing/Enter 仍不可由合成通道忠实驱动",
+  );
+});
+
+test("模型自检：非空选区的 Enter 一律是用换行替换选区（两引擎 probe 的普通选区格）", () => {
+  // 表格 cell 的非空选区不在这一条：change fix-grid-table-cell-enter-dec05 起，与矩形 grid
+  // 相交的选区按 Enter 只消费、文档与选区不变；矩阵用 noop 期望，精确判据由
+  // tests/unit/grid-table-cell-enter.test.ts 与 Chromium 场景承担。独立模型不复制表格解析。
   const cases: Array<{ doc: string; anchor: number; head: number; expected: string }> = [
     { doc: "alpha beta\ngamma\n", anchor: 2, head: 6, expected: "al\nbeta\ngamma\n" },
     { doc: "- a\n- b\n", anchor: 2, head: 4, expected: "- \n- b\n" },
-    { doc: "| a | b |\n| --- | --- |\n| c | d |\n", anchor: 26, head: 30, expected: "| a | b |\n| --- | --- |\n| \nd |\n" },
     { doc: "alpha\n$$\nx+y\n$$\n", anchor: 2, head: 5, expected: "al\n\n$$\nx+y\n$$\n" },
   ];
   for (const item of cases) {
