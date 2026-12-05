@@ -284,6 +284,55 @@ test("A/B 反例回归：文档首部 / 非首项 tab 与引用 × 外层列表�
   }
 });
 
+test("loose list 回归：顶层 / 引用第二项拆分保留上游空行", async ({ page }) => {
+  const cases = [
+    {
+      name: "顶层 loose",
+      doc: "1. a\n\n2. b\n\n3. c",
+      token: "b",
+      expected: "1. a\n\n2.\n\n3. b\n\n4. c",
+      lines: 7,
+      markerTotal: 4,
+      listLines: [[0, "1."], [2, "2."], [4, "3."], [6, "4."]] as const,
+      blankLines: [1, 3, 5] as const,
+    },
+    {
+      name: "引用 loose",
+      doc: "> 1. a\n>\n> 2. b\n>\n> 3. c",
+      token: "b",
+      expected: "> 1. a\n>\n> 2.\n>\n> 3. b\n>\n> 4. c",
+      lines: 7,
+      markerTotal: 4,
+      listLines: [[0, "1."], [2, "2."], [4, "3."], [6, "4."]] as const,
+      blankLines: [1, 3, 5] as const,
+    },
+  ];
+  for (const item of cases) {
+    await openDoc(page, item.doc);
+    await setCaret(page, item.doc.indexOf(item.token));
+    await page.keyboard.press("Enter");
+    await expect.poll(() => readDocument(page), { message: item.name }).toBe(item.expected);
+    await expect.poll(() => page.locator(".cm-lp-list-marker").count(), { message: item.name }).toBe(item.markerTotal);
+    const rows = await settledLineFacts(page);
+    expect(rows, item.name).toHaveLength(item.lines);
+    for (const [index, label] of item.listLines) {
+      expectRealListLine(rows[index], `${item.name}/${label}`);
+      expect(rows[index].markerText, `${item.name}/${label}`).toEqual([label]);
+    }
+    for (const index of item.blankLines) {
+      expect(rows[index].text.trim(), `${item.name}: loose 空行保留`).toBe("");
+      expect(rows[index].markerCount, `${item.name}: loose 空行无 marker`).toBe(0);
+    }
+    expect(await caret(page), `${item.name}: caret 在新 item 正文起点`).toBe(item.expected.indexOf(item.token));
+
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Meta+z");
+    await expect.poll(() => readDocument(page), { message: `${item.name}: undo` }).toBe(item.doc);
+    await page.keyboard.press("Meta+Shift+z");
+    await expect.poll(() => readDocument(page), { message: `${item.name}: redo` }).toBe(item.expected);
+  }
+});
+
 test("多行裸 marker fixture：整块按字面原文呈现，无 marker widget / 无原子步", async ({ page }) => {
   const doc = "aaaa\n1.\n2. bbbbbbb\n3. ccccccc";
   await openDoc(page, doc);

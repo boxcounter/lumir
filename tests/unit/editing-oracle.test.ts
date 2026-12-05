@@ -561,6 +561,7 @@ test("首项正文起点 Enter：独立模型与生产同值（合法化空行 +
     { doc: "aaaa\n\n1.\tbbbbbbb\n2.\tccccccc", caret: "aaaa\n\n1.\t".length },
     { doc: "aaaa\n\n1.    bbbbbbbb\n2.    cccccccc", caret: "aaaa\n\n1.    ".length },
     { doc: "1.\tfirst\n2.\tbbbbbbb\n3.\tccccccc", caret: "1.\tfirst\n2.\t".length },
+    { doc: "1. a\n\n2. b\n\n3. c", caret: "1. a\n\n2. ".length },
     { doc: "1.    first\n2.    bbbbbbbb\n3.    cccccccc", caret: "1.    first\n2.    ".length },
     { doc: "aaaa\n1. bbbbbbb", caret: "aaaa\n1. ".length },
     { doc: "para\n1.", caret: "para\n1.".length },

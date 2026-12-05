@@ -82,7 +82,7 @@ aaaa
 
 ## 4. 实现落点假设（节点 1 后验证）
 
-- `src/enter-indent.ts`：拆成两层共用同一份 `splitContext`（单空光标、已有 OrderedList 项首个非空 Paragraph 内容起点、上游拆出新 item）。**通用层**对所有项校正新 item 行：前缀取原项 `line.from → mark.from` 的完整结构前缀（外层缩进 + 引用前缀），编号沿用上游插入文本，marker 后缺 space/tab 时补回原分隔风格；普通空格旧路径返回 null、字节不变。**合法化层**只在首项 + 紧邻前导段落 + 起始 1 时额外补容器感知必要空行与空首项分隔，不承担通用新项修复。两层的 changes 与 L9 后代缩进补丁合入同一 ChangeSet，选区用 assoc=1 映射到补回空白之后；不得先 dispatch 再补第二个事务。
+- `src/enter-indent.ts`：拆成两层共用同一份 `splitContext`（单空光标、已有 OrderedList 项首个非空 Paragraph 内容起点、上游拆出新 item）。**通用层**对所有项校正新 item 行：前缀取原项 `line.from → mark.from` 的完整结构前缀（外层缩进 + 引用前缀），编号沿用上游插入文本，marker 后缺 space/tab 时补回原分隔风格；loose list 的上游插入文本可能先写 `\n\n` / `\n>\n` / 缩进空行；新 item 行起点取插入文本最后一个换行之后，前缀替换只作用于该行，原样保留 loose 分隔。普通空格旧路径返回 null、字节不变。**合法化层**只在首项 + 紧邻前导段落 + 起始 1 时额外补容器感知必要空行与空首项分隔，不承担通用新项修复。两层的 changes 与 L9 后代缩进补丁合入同一 ChangeSet，选区用 assoc=1 映射到补回空白之后；不得先 dispatch 再补第二个事务。
 - `src/preview/lists.ts`：扩展起始编号 1 的有序空 marker 文本判定以覆盖行尾 `1.` / `1)`；为同容器相邻有序裸 marker 行建立统一降级判据。渲染、水平导航、Enter、Backspace 与 IME 继续共用同一份 marker 识别，不复制正则。`listLineInfo` 的引用前缀空白扫描 MUST 与 `BARE_MARKER_RE` 的 `[ \t]?` 同字符面——`>\t1.` 是真列表，不得被裸行判定抢先；这不是 L9 登记的「`>` 前 tab」例外。
 - 结构检测应以操作前后的语法树与受影响列表块为证据，不以 DOM 文本或 widget 数量猜测。
 - 异步 `settledTree` / `referenceParse` / 组扫描不在本 change 的预定修改面；若实现探针发现第二个独立缺陷，先上报，不静默扩 scope。

@@ -113,6 +113,8 @@ interface SplitContext {
   /** 上游插入的拆分 change：新 item 行起点 = fromB + 1；upstreamPrefix / newMarker 来自插入文本。 */
   readonly split: {
     readonly fromB: number;
+    /** 新 item 行在插入文本内的起点（保留其前的 loose 空行 / 引用空行）。 */
+    readonly lineOffset: number;
     readonly upstreamPrefix: string;
     readonly newMarker: string;
   };
@@ -157,16 +159,19 @@ function splitContext(base: Transaction): SplitContext | null {
   });
   if (splits.length !== 1 || !splits[0].text.startsWith("\n")) return null;
   const split = splits[0];
-  const after = split.text.slice(1);
   const delimiter = markerText.slice(-1);
-  const delimIndex = after.indexOf(delimiter);
+  const delimIndex = split.text.indexOf(delimiter);
   if (delimIndex < 1) return null;
   let digitStart = delimIndex;
-  while (digitStart > 0 && /[0-9]/.test(after[digitStart - 1])) digitStart -= 1;
+  while (digitStart > 0 && /[0-9]/.test(split.text[digitStart - 1])) digitStart -= 1;
   if (digitStart === delimIndex) return null;
-  const newMarker = after.slice(digitStart, delimIndex + 1);
+  const newMarker = split.text.slice(digitStart, delimIndex + 1);
   if (newMarker.slice(-1) !== delimiter) return null;
-  const upstreamPrefix = after.slice(0, digitStart);
+  // 只取**实际新 item 行**的前缀：loose list 的上游插入文本是 `\n\n3. `（引用
+  // loose 是 `\n>\n> 3. `、嵌套 loose 带缩进空行）；把最后一个换行之前的内容计入
+  // upstreamPrefix 会在前缀替换时删掉 loose 分隔行。lineOffset 指向最后一行行首。
+  const lineOffset = split.text.lastIndexOf("\n", digitStart - 1) + 1;
+  const upstreamPrefix = split.text.slice(lineOffset, digitStart);
   return {
     doc,
     item,
@@ -176,7 +181,7 @@ function splitContext(base: Transaction): SplitContext | null {
     markerText,
     separator,
     expectedPrefix: doc.sliceString(doc.lineAt(mark.from).from, mark.from),
-    split: { fromB: split.fromB, upstreamPrefix, newMarker },
+    split: { fromB: split.fromB, lineOffset, upstreamPrefix, newMarker },
   };
 }
 
@@ -194,7 +199,7 @@ function splitContext(base: Transaction): SplitContext | null {
 export function splitNewItemChanges(base: Transaction): ChangeSet | null {
   const context = splitContext(base);
   if (context === null) return null;
-  const newLineStart = context.split.fromB + 1;
+  const newLineStart = context.split.fromB + context.split.lineOffset;
   const upstreamPrefixLength = context.split.upstreamPrefix.length;
   const newMarkerEnd = newLineStart + upstreamPrefixLength + context.split.newMarker.length;
   const edits: Array<{ from: number; to: number; insert: string }> = [];

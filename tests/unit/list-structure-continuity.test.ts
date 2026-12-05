@@ -144,6 +144,8 @@ interface Case {
   blankLine: string | null;
   /** 目标列表首项的完整源码行（含空首项保留的分隔空白）。 */
   firstItemLine: string;
+  /** loose list：目标列表内部本来就有空行（上游 loose 分隔），跳过「内部无空行」检查。 */
+  loose?: boolean;
 }
 
 const at = (needle: string, offset = 0) => (doc: string): number => {
@@ -159,6 +161,7 @@ const at = (needle: string, offset = 0) => (doc: string): number => {
 //   - 引用：段落后 × 单空格 / tab；非首项 × 单空格 / tab；引用前缀 `>\t` × tab。
 //   - 嵌套：段落后 × 单空格 / tab。
 //   - 引用 × 外层列表：段落后 × 单空格 / tab（B 反例）。
+//   - loose list：顶层 / 引用 / 嵌套 × 普通空格（保留上游 `\n\n` / `>\n>` / 缩进空行）。
 //   不变量：精确 doc / selection；目标 OrderedList item 数 = 原数 + 1；祖先容器链不变；
 //   新 item 行前缀 = 原项 line.from → mark.from 的完整结构前缀；新 marker 后为合法
 //   space/tab；必要空行只出现在首项 + 紧邻前导段落的合法化格；普通空格旧路径逐字节不变；
@@ -451,6 +454,42 @@ const CASES: Case[] = [
     firstItemLine: "    >\t1. ",
   },
   {
+    name: "顶层 loose list × 普通空格：第二项拆分保留上游 loose 空行",
+    doc: "1. a\n\n2. b\n\n3. c",
+    caret: at("b"),
+    expected: "1. a\n\n2.\n\n3. b\n\n4. c",
+    expectedCaret: at("b"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "1. a",
+    loose: true,
+  },
+  {
+    name: "引用 loose list × 普通空格：保留 `>\n>` 空行，只规范化新 item 行",
+    doc: "> 1. a\n>\n> 2. b\n>\n> 3. c",
+    caret: at("b"),
+    expected: "> 1. a\n>\n> 2.\n>\n> 3. b\n>\n> 4. c",
+    expectedCaret: at("b"),
+    ancestors: ["Document", "Blockquote"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "> 1. a",
+    loose: true,
+  },
+  {
+    name: "嵌套 loose list × 普通空格：保留缩进空行与目标内层 OrderedList",
+    doc: "1. parent\n   1. a\n\n   2. b\n\n   3. c",
+    caret: at("b"),
+    expected: "1. parent\n   1. a\n\n   2.\n  \n   3. b\n\n   4. c",
+    expectedCaret: at("b"),
+    ancestors: ["Document", "OrderedList", "ListItem"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "   1. a",
+    loose: true,
+  },
+  {
     name: "单项：首项正文起点拆分只补空行并下移唯一 item（无兄弟项可重编号）",
     doc: "aaaa\n1. bbbbbbb",
     caret: at("bbbbbbb"),
@@ -466,22 +505,30 @@ const CASES: Case[] = [
 function assertStructure(item: Case, doc: string): void {
   const root = shapeOf(PARSER.parse(doc));
   const lists = orderedLists(root, doc);
-  assert.equal(lists.length, 1, `${item.name}：结果应恰有一棵 OrderedList`);
-  const target = lists[0];
+  // 嵌套有序列表会同时出现外层与目标内层两棵 OrderedList；按预期 item 序列选目标。
+  const target = lists.find(
+    (candidate) =>
+      candidate.items.length === item.marks.length &&
+      candidate.marks.every((mark, index) => mark === item.marks[index]),
+  );
+  assert.ok(target, `${item.name}：找不到预期 item 序列的目标 OrderedList`);
   assert.deepEqual(target.ancestors, item.ancestors, `${item.name}：目标列表的祖先容器链变了`);
   assert.deepEqual(target.marks, item.marks, `${item.name}：目标列表的 item 编号 / 分隔符不符`);
   assert.equal(target.items.length, item.marks.length, `${item.name}：item 数不符`);
 
-  // 目标列表内部 item 之间不插空行（祖先 tight→loose 是接受代价，不在本条内）。
+  // 目标列表内部 item 之间不插空行（祖先 tight→loose 是接受代价，不在本条内）；
+  // loose list 的上游空行是既有结构，由精确 doc 断言，不在此条循环里判。
   const listLines = doc.split("\n");
-  const first = lineNumberAt(doc, target.list.from);
-  const last = lineNumberAt(doc, Math.max(target.list.from, target.list.to - 1));
-  for (let number = first; number <= last; number += 1) {
-    assert.notEqual(
-      listLines[number - 1].trim(),
-      "",
-      `${item.name}：目标列表内部不得出现空行（第 ${number} 行）：${JSON.stringify(listLines[number - 1])}`,
-    );
+  if (item.loose !== true) {
+    const first = lineNumberAt(doc, target.list.from);
+    const last = lineNumberAt(doc, Math.max(target.list.from, target.list.to - 1));
+    for (let number = first; number <= last; number += 1) {
+      assert.notEqual(
+        listLines[number - 1].trim(),
+        "",
+        `${item.name}：目标列表内部不得出现空行（第 ${number} 行）：${JSON.stringify(listLines[number - 1])}`,
+      );
+    }
   }
 
   if (item.blankLine !== null) {
@@ -503,7 +550,7 @@ function assertStructure(item: Case, doc: string): void {
   assert.equal(countNodes(root, "Blockquote"), expectedQuotes, `${item.name}：Blockquote 数量变了`);
 }
 
-test("Enter 正文起点拆分：27 个形态矩阵（位置 × 分隔 × 容器）的文档 / 选区 / 语义结构 / 必要空行", () => {
+test("Enter 正文起点拆分：30 个形态矩阵（位置 × 分隔 × 容器 + loose）的文档 / 选区 / 语义结构 / 必要空行", () => {
   for (const item of CASES) {
     const caret = item.caret(item.doc);
     const result = pressEnter(item.doc, caret);

@@ -539,7 +539,10 @@ export class BodyOracle {
       if (marker.ordered && this.head === marker.contentFrom) {
         const separator = this.doc.slice(marker.markerTo, marker.contentFrom);
         const nextBase = `${(marker.number ?? 0) + 1}${marker.delimiter}`;
-        this.replace(marker.markerTo, marker.contentFrom, `\n${nextBase}${separator}`);
+        // loose list 的拆分在空项与新项之间多插一个空行（上游 `\n\n3. `）；tight 保持
+        // 单个换行。该空行是列表既有松紧，不属于新 item 行前缀。
+        const loose = this.isLooseList(line.from);
+        this.replace(marker.markerTo, marker.contentFrom, `\n${loose ? "\n" : ""}${nextBase}${separator}`);
         if (renumber) this.renumberFollowingOrdered(marker.delimiter, (marker.number ?? 0) + 2);
         return;
       }
