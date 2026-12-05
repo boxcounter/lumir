@@ -10,7 +10,7 @@
 import katex from "katex";
 import { Decoration, WidgetType } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
-import type { EditorState, Range } from "@codemirror/state";
+import type { EditorState, Range, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 import { logEvent } from "../diagnostics";
@@ -21,6 +21,7 @@ import { findTables, tableAt } from "./table";
 import type { TableModel } from "./table";
 import { t } from "../copy";
 import { codeContextAt } from "./code-context";
+import { mathLexFacts, type MathLexFacts } from "./math-lex-cache";
 
 export interface MathSpan {
   /** 整条公式的范围 `[from, to)`，含定界 `$` / `$$`。 */
@@ -299,25 +300,30 @@ export function collectInlineMath(
  * 表格单元格内的 $$ 不做 replace（block replace 会拆散表格 grid 行），保留原文；
  * cell 内的行内 $ 公式不受影响，由 collectInlineMath 正常渲染。
  */
-export function mathBlockSet(state: EditorState): DecorationSet {
-  // 廉价存在性检查先行（tr.selection 每次光标移动都触发本函数，全量
-  // sliceString 的大字符串分配只在确有 "$$" 时发生）。任何块级公式
-  // 都有一行包含开启 $$，逐行检查不会漏。
-  const { doc } = state;
-  let hasDisplay = false;
-  for (let n = 1; n <= doc.lines; n++) {
+/** 首次遇到某份 Text 时做词法事实：逐行存在性检查，有 `$$` 才读全文 + findMathSpans。 */
+function analyzeMathDocument(doc: Text): MathLexFacts {
+  for (let n = 1; n <= doc.lines; n += 1) {
     if (doc.line(n).text.includes("$$")) {
-      hasDisplay = true;
-      break;
+      const text = doc.sliceString(0, doc.length);
+      return { hasDisplay: true, text, spans: findMathSpans(text) };
     }
   }
-  if (!hasDisplay) return Decoration.none;
-  const text = doc.sliceString(0, doc.length);
+  return { hasDisplay: false };
+}
+
+export function mathBlockSet(state: EditorState): DecorationSet {
+  const { doc } = state;
+  // 词法结果只依赖不可变 Text：树推进 / 选区变化时复用；编辑产生新 Text 时 WeakMap
+  // 自然走未命中。缓存不含表格 / 代码上下文 / 选区 / 装饰——这些仍每次重算。
+  const facts = mathLexFacts(doc, analyzeMathDocument);
+  if (!facts.hasDisplay) return Decoration.none;
+  const text = facts.text ?? "";
+  const spans = facts.spans ?? [];
   const fm = detectFrontmatter(doc);
   const tree = syntaxTree(state);
   let tables: TableModel[] | null = null;
   const decos: Range<Decoration>[] = [];
-  for (const span of findMathSpans(text)) {
+  for (const span of spans) {
     if (!span.display) continue;
     if (fm !== null && span.from >= fm.from && span.to <= fm.to) continue;
     if (codeContextAt(tree, span.from, doc.length) !== "outside") continue;

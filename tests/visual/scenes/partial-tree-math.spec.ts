@@ -32,7 +32,7 @@ type Snapshot = {
   snapshotPartial: boolean;
   docHash: number;
   selectionHead: number;
-  targets: Record<string, { covered: boolean; deco: string | null; sourceInCode: boolean }>;
+  targets: Record<string, { pos: number; line: number; covered: boolean; deco: string | null; sourceInCode: boolean; sourceInFence?: boolean }>;
   dom: Record<string, boolean>;
 };
 
@@ -101,4 +101,81 @@ test("树推进：无 doc / selection 重算，合法公式收敛、代码上下
   }
   expect(result.after.snapshot.dom.fenceInline, "覆盖后围栏内 inline 仍不得发布").toBe(false);
   expect(result.after.snapshot.dom.fenceWiki, "覆盖后围栏内 wikilink 仍不得发布").toBe(false);
+});
+
+test("同一 Text 的树推进 / 选区只词法分析一次，编辑后的新 Text 重新分析", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openFixture(page);
+  const counts = await page.evaluate(async () => {
+    const api = (window as any).partialTree;
+    api.resetLexCount();
+    api.advance();
+    const afterAdvance = api.lexCount();
+    await api.scrollTo("fence");
+    const afterScroll = api.lexCount();
+    api.select(0);
+    const afterSelect = api.lexCount();
+    api.edit();
+    const afterEdit = api.lexCount();
+    return { afterAdvance, afterScroll, afterSelect, afterEdit };
+  });
+  expect(counts.afterAdvance, "树推进复用同一 Text 的缓存").toBe(0);
+  expect(counts.afterScroll, "视口变化不触发词法分析").toBe(0);
+  expect(counts.afterSelect, "选区变化复用同一 Text 的缓存").toBe(0);
+  expect(counts.afterEdit, "编辑产生新 Text，必须重新分析一次").toBe(1);
+});
+
+test("公式位置已覆盖但文档末尾未覆盖时立即发布", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { first } = await openFixture(page);
+  const outsidePos = first.targets.outside.pos;
+  const result = await page.evaluate((pos: number) => {
+    const api = (window as any).partialTree;
+    return api.advanceTo(pos + 1) as { ok: boolean; snapshot: Snapshot };
+  }, outsidePos);
+  expect(result.ok).toBe(true);
+  expect(result.snapshot.treeLen, "本用例要求树只覆盖到公式、不覆盖文档末尾").toBeLessThan(result.snapshot.docLen);
+  expect(result.snapshot.targets.outside.covered).toBe(true);
+  expect(result.snapshot.targets.outside.deco, "已覆盖的合法公式应发布").toBe("block");
+  expect(result.snapshot.targets.indent.deco).toBe(null);
+  expect(result.snapshot.targets.html.deco).toBe(null);
+});
+
+test("表格表头公式在分隔行到达后不得残留块装饰", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openFixture(page);
+  const result = await page.evaluate(() => {
+    const api = (window as any).partialTree;
+    api.openText("| $$x$$ | y |\n");
+    const before = api.decoAtPos(2) as string | null;
+    api.insertAtEnd("| --- | --- |\n");
+    const after = api.decoAtPos(2) as string | null;
+    return { before, after };
+  });
+  expect(result.before, "分隔行未到达时表头公式暂按块级公式处理").toBe("block");
+  expect(result.after, "表树就位后 tableAt 必须让块装饰退出（缓存不得绕过表格重算）").toBe(null);
+});
+
+test("新增 / 删除 $$ 与选区显露在词法缓存下不回归", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openFixture(page);
+  const result = await page.evaluate(() => {
+    const api = (window as any).partialTree;
+    api.openText("plain\n");
+    const before = api.decoAtPos(6) as string | null;
+    api.insertAtEnd("$$x$$");
+    const afterInsert = api.decoAtPos(6) as string | null;
+    api.select(7);
+    const whileSelected = api.decoAtPos(6) as string | null;
+    api.select(0);
+    const afterDeselect = api.decoAtPos(6) as string | null;
+    api.removeRange(6, 11);
+    const afterRemove = api.decoAtPos(6) as string | null;
+    return { before, afterInsert, whileSelected, afterDeselect, afterRemove };
+  });
+  expect(result.before).toBe(null);
+  expect(result.afterInsert, "新增的 $$ 必须被新 Text 的分析看见").toBe("block");
+  expect(result.whileSelected, "选区进入公式范围时显露源码").toBe(null);
+  expect(result.afterDeselect, "选区离开后恢复装饰").toBe("block");
+  expect(result.afterRemove, "删除 $$ 后装饰消失").toBe(null);
 });

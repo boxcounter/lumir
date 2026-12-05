@@ -6,6 +6,7 @@
 import { EditorView } from "@codemirror/view";
 import { forceParsing, syntaxTree } from "@codemirror/language";
 import { createEditor } from "../../../../src/editor";
+import { mathLexAnalysisCount, resetMathLexAnalysisCount } from "../../../../src/preview/math-lex-cache";
 import {
   buildPartialTreeMathDoc,
   PARTIAL_TREE_TARGETS,
@@ -103,6 +104,37 @@ const open = ({ fillerLines = 24000 } = {}) => {
   return snapshot();
 };
 
+const openText = (text: string) => {
+  docText = text;
+  targetInfo = {};
+  maxTarget = 0;
+  editor.reloadSession(editor.activeSession(), text, "partial-tree-raw.md");
+  return snapshot();
+};
+
+const decoAtPos = (pos: number) => decoAt(view.state, pos);
+const insertAtEnd = (text: string) => {
+  view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+  return snapshot();
+};
+const removeRange = (from: number, to: number) => {
+  view.dispatch({ changes: { from, to } });
+  return snapshot();
+};
+const select = (pos: number) => {
+  view.dispatch({ selection: { anchor: pos } });
+  return snapshot();
+};
+const edit = () => {
+  view.dispatch({ changes: { from: 0, insert: "x" } });
+  return snapshot();
+};
+const advanceTo = (upto: number) => {
+  const ok = forceParsing(view, upto, 5000);
+  view.dispatch({});
+  return { ok, snapshot: snapshot() };
+};
+
 const advance = () => {
   const beforeDoc = view.state.doc;
   const beforeSelection = view.state.selection;
@@ -126,4 +158,21 @@ const scrollTo = async (name) => {
 
 const destroy = () => view.destroy();
 
-Object.assign(window, { partialTree: { open, advance, snapshot, scrollTo, destroy } });
+Object.assign(window, {
+  partialTree: {
+    open,
+    openText,
+    advance,
+    advanceTo,
+    snapshot,
+    scrollTo,
+    decoAtPos,
+    insertAtEnd,
+    removeRange,
+    select,
+    edit,
+    lexCount: mathLexAnalysisCount,
+    resetLexCount: resetMathLexAnalysisCount,
+    destroy,
+  },
+});
