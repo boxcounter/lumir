@@ -58,6 +58,27 @@ Lumir 的源码保真铁律与 Obsidian 路线更接近。本提案因此不把�
 - 影响的代码/系统：预计限 `src/enter-indent.ts` 与 `src/preview/lists.ts` 的判定和事务合成，以及对应单测、编辑模型、Chromium 场景和真机验收场景。当前证据不支持重写通用渲染管线。
 - 关联约束：ADR 0002 §6 性能合同；ADR 0003 §3 源文件格式铁律；`docs/process/rendering-defect-contract-first.md`；REVIEW.md「同一语义两处真源」与假绿防线。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档前记录
 
-当前状态：implemented = 是（实现提交 `77e4b1a9`；场景 oracle / 驱动修正 `85174386`；机械核验修复 `d94d2d5f`；P1/P2 通用收敛与 loose 修复见本轮提交：`splitContext` 共用判定、所有项的新 item 前缀 / 分隔通用规范化（`splitNewItemChanges`）、`lineOffset` 只规范化实际新 item 行并完整保留 loose 上游空行、首项合法化层独立、`>\t` 引用前缀识别）。released = 否（本批不打包）。machine PASS = 是（全量单测（串行）2366/2366；默认 `pnpm test` 并发下唯一 FAIL 是既有 `link-suggest` 计时断言，隔离复跑 15/15 PASS；30 个定向形态矩阵覆盖位置 × 分隔 × 容器 + loose；独立模型对拍、tab / 四空格 / 引用 tab / 非首项 / 文档首部 / 空行后 / loose list 全绿；Chromium `list-semantics-dec05` 11/11、`editor-transition-matrix` 8/8；上一轮 quick（P1/P2 返修前）`GATE RESULT: 13/13 PASS（SKIP 0）`；上一轮 visual-regression `2113 passed / 13 skipped`、combined `14/15 PASS`，唯一 FAIL 是既有 `link-suggest` 计时断言（隔离复跑 PASS）；**P1/P2 返修改变了生产行为，完整 quick / visual / native 由主会话统一重跑，尚未有结果，不写全绿**）。native PASS = 既有证据（894 r2 PASS：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-05-list-semantics-native-r2/894-list-edit-continuity-dec05/status.txt`；153 PASS：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-05-list-semantics-native/153-ordered-list-auto-mode/status.txt`），但均为 **P1/P2 返修前** 的实现；生产已变化，**返修后的 native PASS 需主会话复跑 894 / 153 后另行记录**，本记录不宣称返修后的 native PASS。archived = 否（3.5 与归档审计未完成）。
+### 状态分列
+
+- **implemented = 是**：实现 `77e4b1a9`；场景 oracle / 驱动修正 `85174386`；机械核验修复 `d94d2d5f`；P1/P2 通用收敛 `c1172e3a`（`splitContext` 共用判定、所有项新 item 前缀 / 分隔规范化、首项合法化层独立、`>\t` 引用前缀识别）；loose 修复 `a773be07`（`lineOffset` 只规范化实际新 item 行，完整保留上游 `\n\n` / `>\n>` / 嵌套缩进空行）。生产代码在此之后不再改动。
+- **released = 否**：本批不打包。
+- **machine PASS = 是**：最终 `scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；最终完整 `scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；全量单测（串行）2366/2366 PASS（`unit-full-serial.log`）；`openspec validate --all --strict` 40 passed / 0 failed；`scripts/docs-check.sh` PASS（`docs-check-final.log`）。门禁日志：`.local/missions/stabilize-list-editing-semantics-dec05/gate-quick-final-a773be07.log`、`gate-visual-final-a773be07-r2.log`。
+- **native PASS = 是**：最终 894 PASS 31 断言 / 0 失败；153 PASS 21 断言 / 0 失败。status：`.local/acceptance/2026-12-05-list-semantics-final-a773be07/894-list-edit-continuity-dec05/status.txt`、`.local/acceptance/2026-12-05-list-semantics-final-a773be07/153-ordered-list-auto-mode/status.txt`（同目录 `summary.md`）。
+- **archived = 否**：待归档；归档提交后按 tasks 3.6 跑 `--archived` 审计并记录。
+
+### 归档前五要件
+
+1. **方案已批准**：节点 1 通过（2026-12-05）。Alex 原话「接受。整个 proposal 我没有异议。请你安排。」；批准范围为四项推荐裁决及其明示代价，实现期未静默扩 scope。
+2. **独立 reviewer 结论 clean / merge**：K3 终审 clean / merge，绑定生产 tip `a773be07dea25b362810e9f32dbb32a69984b341`，无新 P1/P2；评审文件 `.local/reviews/list-semantics-dec05/final-code-review.md`。其后仅有本记录提交（proposal / tasks / backlog），不改生产代码。
+3. **tasks 完成或有放弃理由**：归档前任务 3.1–3.5 全部勾选；3.6 是归档后步骤，按任务原文保持未勾，不是放弃项；无空勾。
+4. **要求的门禁与真机证据通过**：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（含本地像素层）、native 894 / 153 2/2 PASS；证据指针见上方状态分列与 `.local/acceptance/2026-12-05-list-semantics-final-a773be07/`。
+5. **规格对账无丢段（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（`扫过 10 份 delta，8 条 MODIFIED，对比 118 段，无静默丢段`；delta = `editor-live-preview` 1 条 MODIFIED + 1 条 ADDED）；`validate --all --strict` 40 passed / 0 failed；`docs/backlog.md` 归档跟踪队列有且仅有一条本 change 条目（手工 `grep -c` = 1；3.6 归档后步骤未勾，archive-check 不把本 change 计入已完成队列）。
+
+### 失败归类
+
+- **894 首轮 FAIL（6/28）→ 测试 oracle / 驱动缺陷**：场景断言 / 驾驶步骤有误，不是产品 FAIL；修正 `85174386` 后 r2 与最终复跑均 PASS。
+- **完整 visual 1491 端口那轮 14/15 → 环境 INVALID**：端口 / 实例冲突导致该轮无效，不计产品 FAIL；最终完整 visual 为 15/15 PASS，历史 14/15 不是当前最终状态。
+- **既有 `link-suggest` 负载计时断言超预算 → 非本 change 产品缺陷**：该测试对并发负载敏感，单独复跑 15/15 PASS；不计入本 change 产品 FAIL。
+- **K3 评审反例 → 产品缺陷，已全部返修**：通用新项前缀 / loose 拆分误删上游空行等反例均归为产品缺陷，已由 `c1172e3a` / `a773be07` 修复；K3 终审 clean / merge，无新 P1/P2。
