@@ -1,4 +1,6 @@
 import { defineConfig } from "vite";
+import { appendFile, mkdir, rm } from "node:fs/promises";
+import path from "node:path";
 import { validateImeCommand } from "./scripts/acceptance/driver/ime-cases.mjs";
 import { createScrollProbeServer } from "./scripts/acceptance/lib/scroll-probe-server.mjs";
 
@@ -52,6 +54,9 @@ const acceptanceScrollProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_SCRO
 // `quoteProbe` 动作的场景由 run.mjs 设 `LUMIR_ACCEPTANCE_QUOTE_PROBE=1` 时才装。生产构建不跑
 // `configureServer`，普通 1420 dev 不带该变量，端点与驱动都不存在。
 const acceptanceQuoteProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE === "1";
+// 部分语法树 / 块公式的永久真机探针（change fix-block-math-partial-tree-dec05）：只有场景
+// 显式声明 `probe: partial-tree` 时 run.mjs 设该变量；普通 dev 与生产构建看不到端点 / driver。
+const acceptancePartialTree = acceptanceRun && process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE === "1";
 
 function acceptanceImeDriver() {
   let driverReady = false;
@@ -447,6 +452,88 @@ function acceptanceLayoutProbe() {
   };
 }
 
+/**
+ * 部分语法树 / 块公式的只读真机探针（change fix-block-math-partial-tree-dec05）。
+ * driver 在 head-prepend 注入（先于 boot），记录首次 load 事务、树覆盖事务与选择事务；
+ * 报告固定写 `<XDG_CONFIG_HOME>/lumir/acceptance/partial-tree/partial-tree.jsonl`，由场景用
+ * `file.jsonl` 断言。端点只在验收实例 + 场景显式声明时存在（与 layout / quote 探针同一纪律）。
+ */
+function acceptancePartialTreeProbe() {
+  const configHome = process.env.XDG_CONFIG_HOME;
+  if (!configHome) throw new Error("acceptancePartialTreeProbe：验收实例缺少 XDG_CONFIG_HOME");
+  const outPath = path.join(configHome, "lumir", "acceptance", "partial-tree", "partial-tree.jsonl");
+  void rm(outPath, { force: true });
+  let queue = Promise.resolve();
+  const json = (res, status, payload) => {
+    res.statusCode = status;
+    res.setHeader("content-type", "application/json; charset=utf-8");
+    res.setHeader("cache-control", "no-store");
+    res.end(payload === undefined ? "" : JSON.stringify(payload));
+  };
+  const readJson = (req) =>
+    new Promise((resolve, reject) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 1_000_000) reject(new Error("请求体过大"));
+      });
+      req.on("end", () => {
+        try {
+          resolve(body ? JSON.parse(body) : null);
+        } catch (error) {
+          reject(error);
+        }
+      });
+      req.on("error", reject);
+    });
+
+  return {
+    name: "lumir-acceptance-partial-tree",
+    apply: "serve" as const,
+    transformIndexHtml() {
+      return [
+        {
+          tag: "script",
+          attrs: { type: "module", src: "/scripts/acceptance/driver/partial-tree-probe-driver.mjs" },
+          injectTo: "head-prepend" as const,
+        },
+      ];
+    },
+    configureServer(server) {
+      server.middlewares.use("/__lumir-acceptance-partial-tree", (req, res) => {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (req.method === "GET" && url.pathname === "/health") {
+          return json(res, 200, { out: outPath });
+        }
+        if (req.method === "POST" && url.pathname === "/report") {
+          void readJson(req).then(
+            (payload) => {
+              if (!payload || typeof payload !== "object" || typeof payload.event !== "string") {
+                return json(res, 400, { error: "记录需要 event 字符串" });
+              }
+              const line = `${JSON.stringify(payload)}\n`;
+              queue = queue
+                .then(async () => {
+                  await mkdir(path.dirname(outPath), { recursive: true });
+                  await appendFile(outPath, line);
+                })
+                .catch((error) => {
+                  console.error(`[vite] partial-tree 记录写盘失败：${String(error?.message ?? error)}`);
+                });
+              return json(res, 204, undefined);
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        return json(res, 404, { error: "not found" });
+      });
+      console.log(`[vite] 验收 partial-tree 探针已装入（${outPath}）`);
+    },
+  };
+}
+
 if (acceptanceRun) {
   // 正向见证：让「跑批期间一次 reload 都没有」这条**负向**判据有输入——app.log 里看得到忽略面
   // 确实装上了。少了这行，日志里没有 reload 既可能是修好了，也可能是这段配置根本没生效
@@ -493,6 +580,7 @@ export default defineConfig({
     ...(acceptanceLayout ? [acceptanceLayoutProbe()] : []),
     ...(acceptanceScrollProbe ? [acceptanceScrollProbeDriver()] : []),
     ...(acceptanceQuoteProbe ? [acceptanceQuoteProbeDriver()] : []),
+    ...(acceptancePartialTree ? [acceptancePartialTreeProbe()] : []),
   ],
   server: {
     port: 1420,

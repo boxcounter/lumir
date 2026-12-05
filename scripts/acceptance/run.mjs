@@ -820,6 +820,10 @@ async function main() {
       );
       if (needsQuoteProbe) process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE;
+      // 部分语法树 / 块公式探针（change fix-block-math-partial-tree-dec05）：只有场景显式声明
+      // `probe: partial-tree` 时才注入 driver / 端点；其它场景完全无感。
+      if (scenario.probe === "partial-tree") process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE;
       // 场景声明的实例 flavour（M605）：`requires: bundle` 的通知点击类场景在 dev flavour 下
       // 物理上验不到（点击响应按 `com.apple.Terminal` 路由，本进程收不到）——直接判 INVALID，
       // 不让它跑成一串「cron_click 零条」的产品 FAIL。复跑条件写进证据与提示。

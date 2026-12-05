@@ -731,6 +731,12 @@ flavour」）。这类场景在 front-matter 写 `requires: bundle`：dev 下 ru
 `INVALID`（退出码 2，附复跑指引），不跑出一串与产品缺陷无法区分的 FAIL。`--check` 只接受
 `bundle` 这一个取值（写错即报）。
 
+**探针声明（`probe: partial-tree`，change fix-block-math-partial-tree-dec05）**：场景在 front-matter
+写 `probe: partial-tree` 时，runner 才让 Vite 注入部分语法树探针 driver / 端点；driver 在
+head-prepend 先于 app boot 执行，记录首次 load 事务、树覆盖事务与选择事务，报告写
+`<隔离配置>/lumir/acceptance/partial-tree/partial-tree.jsonl`。普通场景完全无感；写错值由
+`--check` 挡住。当前消费者是 990 / 991。
+
 **步骤表必须写在 front-matter 内**（M543）：`loadScenario` 只解析**第一段** front-matter（首个闭合
 `---` 之前），写到闭合 `---` 之后的 `steps:` 整表会被丢进正文、**完全不生效**——旧实现下这种场景
 零断言判 PASS（158 的实证，M535 才补上场景本体）。三道防线现在都在：`--check` 挡「缺少 steps
@@ -853,6 +859,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `seed.harnessFlatSessions[]` | `{ name, vaultRoot? , raw? }`（`name` 须 `*.jsonl`；`vaultRoot` 给 `$vault` / `$vault2` 记号或绝对路径，`raw` 给了就原样落盘） | `<隔离配置>/lumir/harness/sessions/<name>.jsonl`（**旧布局**的平铺留存，场景 125 的现场）：这些文件是「升级前遗留」，产品运行时只按新布局读写（`sessions/<vault 稳定 id>/`），根下平铺的 `*.jsonl` 不参与列举 / 恢复 / 删除；归位由场景动作 `migrateHarnessSessions` 跑一次仓内脚本完成。`vaultRoot` **刻意不做 realpath**（`/tmp/...` vs 注册表里的 `/private/tmp/...`）——脚本的规范化一步因此是承重的（M433） |
 | `seed.harnessSessions[]` | `{ vaultId, name, vaultRoot?, firstUserText?, raw? }`（`vaultId` 须与 `seed.registry` 的某个 `id` 同名；`name` 须 `*.jsonl`；`raw` 给了就原样落盘） | `<隔离配置>/lumir/harness/sessions/<vaultId>/<name>.jsonl`（**新布局**的会话留存）：预置「本 change 之前的旧会话文件」这类只能由磁盘状态表达的现场（场景 165 的旧文件回落）。缺省合成 `session_open` + 一条问答（**没有** `session_title` 记录）；`vault_root` 走 `resolveSeedPath` 且不做 realpath（归属判据是逐字比较）。`raw` 里的 `$vault` / `$vault2` 记号同样替换（精确控制每条信封 ts / `restored_from` / sidecar 的场景用，如场景 724） |
 | `seed.envFiles[]` | `{ path, from }`：`path` 相对 `<隔离配置>/lumir`（与 `envWrite` / `mockFill` 同一判定点 `envRelPath`，拒绝绝对路径与 `..`）；`from` 是仓库 fixture（场景里通常写 `$fixtures/...`） | 把 `from` 的内容**预置**到 `<隔离配置>/lumir/<path>`（M745）。给「`config.harness.fixture` 指向运行期才会被改写的副本」这类场景用：`config` 在 `launchApp()` 之前就要读一遍 fixture，模板晚到（由运行期第一个 `envWrite` 写）在干净 `env/` 下会 ENOENT、整场 INVALID——189/190/191/206 的现场。预置之后 `mockFill` 照旧就地替换副本里的 `${run_id}`，仓库 fixture 原文不动。`from` 读不到即抛（不静默跳过）；`--check` 也挡「`from` 指向的文件不存在」 |
+| `seed.generatedFixtures[]` | `{ name, path, options? }`：`name` 是 `scripts/acceptance/lib/generated-fixtures.mjs` 的生成器名（当前 `partial-tree-math`），`path` 相对验收 vault，`options.fillerLines` 控制大文档规模，`options.positionPath`（可选）把生成器算出的阅读位置种子写进隔离配置目录 | 在起 app 前把**生成式** vault fixture 写进验收 vault（change fix-block-math-partial-tree-dec05）。给 1MB 级正文 / 配套阅读位置这类不能塞进 YAML 的现场；生成器与路径闸门在 `app.mjs` 的 `writeGeneratedFixture`，静态校验在 `execute.mjs` |
 | `seed.bulkVault` | `true` 或 `{ markdown?, files?, dirs?, mdBytes?, maxMdBytes?, ignoredMd?, ignoredDirs?, lazyDirs? }` | **生成**到验收 vault（`$vault`）里（M283）：复刻真实 vault 的 scan-visible 形状——默认 `2142` 文件 / `426` 目录 / `1341` 个 md / ≈`7MB`、行长正常（约 78 字符/行，含标题与 wikilink）、根下带一个 `node_modules`（验证默认 `lazy` 档出惰性行）。前六个参数与 Rust 侧读数 harness（`src-tauri/tests/vault_open_readings.rs`）同形状，**改形状时两边一起改** |
 | ↑ 的两类忽略探针（M296，change `vault-open-ignore-set`） | `ignoredDirs: { <根下目录名>: <md 条数> }`（默认 `lazy` 档的构建产物族）；`lazyDirs: { gitignore: [...], gitignoreNegations: [...], exclude: [...] }`（用户规则：写根 `.gitignore` / 根 `.git/info/exclude`，各目录带一个 `tutorial.md`，正文含 marker「本地教程正文」） | 只服务**可见性判据**（场景 67），不参与任何读数口径，因此**只在 JS 侧**——Rust 读数 harness 不生成它们。探针一律落在 vault **根**下：树的默认态才断得到「这一行在不在」（`ignoredDirs` 命中默认 `lazy` 档 ⇒ 出惰性行；`lazyDirs` 命中用户规则 ⇒ **行在树里**、展开才枚举）。默认不生成，既有调用方（如场景 60 的 `bulkVault: {}`）逐字节不变 |
 

@@ -20,7 +20,7 @@ import { findClosingRun, runLen } from "./lexical";
 import { findTables, tableAt } from "./table";
 import type { TableModel } from "./table";
 import { t } from "../copy";
-import { isInsideCodeContext } from "./code-context";
+import { codeContextAt } from "./code-context";
 
 export interface MathSpan {
   /** 整条公式的范围 `[from, to)`，含定界 `$` / `$$`。 */
@@ -272,7 +272,7 @@ export function collectInlineMath(
         // 引用行等）继续走 mathBlockSet 的块级路径，跨 slot/降级表不渲染。
         if (span.display && !insideTableSlot(from, to)) continue;
         if (fm !== null && from >= fm.from && to <= fm.to) continue;
-        if (isInsideCodeContext(tree, from)) continue;
+        if (codeContextAt(tree, from, doc.length) !== "outside") continue;
         if (crossesTableSlotBoundary(from, to)) continue;
         // 选区进入公式范围时跳过装饰显示源码（与 mathBlockSet 同口径；
         // M110：Ctrl-F/B 跨入即显露；M111：点击 widget 亦直接进入编辑态）。
@@ -320,7 +320,7 @@ export function mathBlockSet(state: EditorState): DecorationSet {
   for (const span of findMathSpans(text)) {
     if (!span.display) continue;
     if (fm !== null && span.from >= fm.from && span.to <= fm.to) continue;
-    if (isInsideCodeContext(tree, span.from)) continue;
+    if (codeContextAt(tree, span.from, doc.length) !== "outside") continue;
     if (state.selection.ranges.some((r) => r.from < span.to && r.to > span.from)) continue;
     // 首个 display span 才做一次表格扫描（findTables 走语法树 Table 节点）。
     tables ??= findTables((s, e) => doc.sliceString(s, e), doc.length, tree, 0, doc.length);

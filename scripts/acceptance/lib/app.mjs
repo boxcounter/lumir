@@ -13,6 +13,7 @@ import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CuError } from "./cu.mjs";
 import { envHome, envRelPath, exists, InfraError, log, mkdirp, readText, repoRoot, secondVaultDir, sleep, stripAnsi, vaultDir } from "./util.mjs";
+import { generateFixture } from "./generated-fixtures.mjs";
 
 /**
  * 验收副本的 bundle id（M622，Alex 2026-10-21 裁决的 B 方案）：构建期用 `tauri build --config`
@@ -937,7 +938,7 @@ export function substituteSeedTokens(text) {
  *  `legacyRegistry`（M248）写进**旧名**目录 `workspaces/`，供迁移场景 48 构造「升级前现场」，
  *  与其他块同一时点、同一纪律。 */
 export async function prepareSeed(seed) {
-  const written = { registry: [], legacyRegistry: [], sessions: [], harnessFlat: [], harnessSessions: [], envFiles: [], bulkVault: null };
+  const written = { registry: [], legacyRegistry: [], sessions: [], harnessFlat: [], harnessSessions: [], envFiles: [], generatedFixtures: [], bulkVault: null };
   if (!seed) return written;
   // 复刻真实形状的批量内容（M283）：先重置（调用方已做）再生成，之后才是注册表 / 会话
   // ——会话里的路径必须指向真实存在的文件，否则恢复时会按「不在 vault 内」跳过。
@@ -987,7 +988,44 @@ export async function prepareSeed(seed) {
   for (const e of seed.envFiles ?? []) {
     written.envFiles.push(await writeSeedEnvFile(e));
   }
+  for (const e of seed.generatedFixtures ?? []) {
+    written.generatedFixtures.push(await writeGeneratedFixture(e));
+  }
   return written;
+}
+
+/** 生成式 vault fixture（change fix-block-math-partial-tree-dec05）：大文档正文由生成器产出，
+ *  不塞进 YAML / 仓库 fixture。**必须在起 app 之前**写进 vault（与 fixtures / registry 同一
+ *  时点），否则打开 vault 时枚举 / 会话恢复看不到它。`positionPath` 同时把阅读位置种子写进
+ *  隔离配置目录，供深层恢复场景使用。 */
+async function writeGeneratedFixture(entry) {
+  const spec = entry ?? {};
+  const result = generateFixture(spec.name, { ...(spec.options ?? {}), path: spec.path });
+  const written = { name: spec.name, files: [], envFiles: [] };
+  for (const file of result.files) {
+    const rel = vaultRelPath(file.path, `seed.generatedFixtures(${spec.name}).path`);
+    const target = path.join(vaultDir(), rel);
+    await mkdirp(path.dirname(target));
+    await writeFile(target, file.content);
+    written.files.push(target);
+  }
+  for (const file of result.envFiles) {
+    const rel = envRelPath(file.path, `seed.generatedFixtures(${spec.name}).options.positionPath`);
+    const target = path.join(envHome(), "lumir", rel);
+    await mkdirp(path.dirname(target));
+    await writeFile(target, file.content);
+    written.envFiles.push(target);
+  }
+  written.meta = result.meta;
+  return written;
+}
+
+/** vault 相对路径的唯一闸门：与 envRelPath 同形，拒绝绝对路径与 `..`。 */
+function vaultRelPath(rel, tag) {
+  if (typeof rel !== "string" || rel === "" || path.isAbsolute(rel) || rel.split(/[\\/]/).includes("..")) {
+    throw new Error(`${tag} 需要相对验收 vault 的路径（拒绝绝对路径与 ..），收到 ${JSON.stringify(rel)}`);
+  }
+  return rel;
 }
 
 /**

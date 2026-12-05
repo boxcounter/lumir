@@ -23,6 +23,7 @@ import {
   substituteSeedTokens,
   writeWindowState,
 } from "./app.mjs";
+import { GENERATED_FIXTURE_NAMES } from "./generated-fixtures.mjs";
 import { encodePng, syntheticScreenshot } from "./png.mjs";
 import { DEFAULT_MIN_DIFF, DEFAULT_TOL, colorDiff, decodeScreenshot, dominantColor, formatColor, lumaSpread } from "./pixel.mjs";
 import {
@@ -496,6 +497,52 @@ export function checkScenario(scenario) {
     } else if (!existsSync(e.from)) {
       push(`seed.envFiles[${i}].from 指向的文件不存在：${e.from}（预置源缺失 = 起 app 前 ENOENT、整场 INVALID）`);
     }
+  }
+  // 生成式 vault fixture（change fix-block-math-partial-tree-dec05）：`name` / `path` / 选项
+  // 写错会在 prepareSeed 前静默不生成（或落错文件），断言对着缺文件的 vault 判红——静态层
+  // 把未知生成器、非法路径、未知选项都挡在起跑前。
+  const generated = scenario.seed?.generatedFixtures;
+  if (generated !== undefined) {
+    if (!Array.isArray(generated)) push("seed.generatedFixtures 需要数组");
+    else {
+      for (const [i, e] of generated.entries()) {
+        if (!isPlainTable(e)) {
+          push(`seed.generatedFixtures[${i}] 需要对象（{ name, path, options? }）`);
+          continue;
+        }
+        if (!GENERATED_FIXTURE_NAMES.includes(e.name)) {
+          push(`seed.generatedFixtures[${i}].name 未知生成器 ${JSON.stringify(e.name)}（可用：${GENERATED_FIXTURE_NAMES.join(" / ")}）`);
+        }
+        if (typeof e.path !== "string" || e.path === "" || path.isAbsolute(e.path) || e.path.split(/[\\/]/).includes("..")) {
+          push(`seed.generatedFixtures[${i}].path 需要相对验收 vault 的路径（拒绝绝对路径与 ..），收到 ${JSON.stringify(e.path)}`);
+        }
+        if (e.options !== undefined && !isPlainTable(e.options)) push(`seed.generatedFixtures[${i}].options 需要对象`);
+        else {
+          const options = e.options ?? {};
+          for (const key of Object.keys(options)) {
+            if (!["fillerLines", "positionPath"].includes(key)) {
+              push(`seed.generatedFixtures[${i}].options 未知键 ${key}（允许：fillerLines / positionPath）`);
+            }
+          }
+          if (options.fillerLines !== undefined && (!Number.isInteger(options.fillerLines) || options.fillerLines <= 0)) {
+            push(`seed.generatedFixtures[${i}].options.fillerLines 需要正整数，实际 ${JSON.stringify(options.fillerLines)}`);
+          }
+          if (options.positionPath !== undefined) {
+            try {
+              envRelPath(options.positionPath, `seed.generatedFixtures[${i}].options.positionPath`);
+            } catch (err) {
+              push(err.message);
+            }
+          }
+        }
+      }
+    }
+  }
+  // 显式探针开关（change fix-block-math-partial-tree-dec05）：probe 写错会让 Vite 不注入 driver、
+  // 场景等不到报告而红在「文件不存在」，归因指向别处。
+  const probe = scenario.probe;
+  if (probe !== undefined && probe !== "partial-tree") {
+    push(`probe 只支持 partial-tree（实际 ${JSON.stringify(probe)}）`);
   }
   // mock fixture 的可达性（M745）：`config.harness.fixture` 在 `launchApp()` 之前就被读一遍
   // （`materializeMockFixture` 的时刻记号展开），文件不在场就在启动处 ENOENT、整场 INVALID。
