@@ -13,6 +13,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
 import {
   BodyOracle,
   TransitionOracle,
@@ -34,6 +36,7 @@ import {
   formatMatrixReport,
   notApplicableReason,
   pairwiseTuples,
+  positionFor,
 } from "./editor-transition-matrix.ts";
 
 const reportEnabled = Boolean(
@@ -118,6 +121,38 @@ test("模型自检：settling 窗口内的期望与 idle 同一格逐字节相�
       assert.equal(settlingExpected.settle, "pending", `${context}/${action.kind}: 动作后结算仍未跑`);
     }
   }
+});
+
+test("模型自检：list-marker 的正文起点 Enter 操作后仍是合法 OrderedList（语义结构判据）", () => {
+  const fixture = FIXTURES["list-marker"];
+  assert.ok(fixture.enterAt !== undefined, "list-marker 必须声明正文起点 Enter 位置");
+  assert.equal(fixture.enterAt, fixture.doc.indexOf("item"), "Enter 位置应落在首项正文起点");
+  assert.deepEqual(positionFor(fixture, "enter"), { caret: fixture.enterAt });
+
+  const oracle = new TransitionOracle(fixture.doc, fixture.enterAt);
+  const expected = oracle.apply({ kind: "enter" });
+  // 文字期望由合同给出：空行 + `1. ` 空首项 + 原文成为 `2. item` + 兄弟项顺延。
+  assert.equal(expected.doc, "intro\n\n1. \n2. item\n3. second\n");
+  assert.equal(expected.history.steps, 1, "合法化空行必须与拆分同属一个撤销步");
+
+  // 操作后语义结构用真 lezer 解析器独立判：前导段落 + 三个 item 的 OrderedList。
+  const parser = markdown({ base: markdownLanguage, extensions: [GFM] }).language.parser;
+  const top = parser.parse(expected.doc).topNode;
+  const blocks: string[] = [];
+  for (let child = top.firstChild; child; child = child.nextSibling) blocks.push(child.name);
+  assert.deepEqual(blocks, ["Paragraph", "OrderedList"], "操作后必须仍是「段落 + 有序列表」");
+  let list = top.firstChild?.nextSibling ?? null;
+  assert.ok(list !== null && list.name === "OrderedList");
+  const items: Array<{ mark: string | null }> = [];
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name !== "ListItem") continue;
+    let mark: string | null = null;
+    for (let itemChild = child.firstChild; itemChild; itemChild = itemChild.nextSibling) {
+      if (itemChild.name === "ListMark") mark = expected.doc.slice(itemChild.from, itemChild.to);
+    }
+    items.push({ mark });
+  }
+  assert.deepEqual(items, [{ mark: "1." }, { mark: "2." }, { mark: "3." }]);
 });
 
 test("模型自检：非空选区的 Enter 一律是用换行替换选区（两引擎 probe 的四格）", () => {

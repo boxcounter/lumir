@@ -39,14 +39,18 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   let offset = line.text.search(/\S/);
   if (offset >= 0 && line.text[offset] === ">") {
     // 引用内的列表（M138）：行首是引用标记时内容位置在标记之后，扫过全部连续 `>` 与紧随
-    // 的空格后按常规列表判定——引用内的列表与正文里的列表同一套标记 widget、同一套等宽
-    // 序号与正文缩进。此前只有 callout（M109）放开这一路径，普通引用的列表停在源码态；
+    // 的空格 / tab 后按常规列表判定——引用内的列表与正文里的列表同一套标记 widget、同一套
+    // 等宽序号与正文缩进。此前只有 callout（M109）放开这一路径，普通引用的列表停在源码态；
     // 放开后 callout 与普通引用走同一分支（callout 本就是 blockquote），嵌套引用
-    // `> > ` 也自然按最内层内容起点解析。
+    // `> > ` 也自然按最内层内容起点解析。`>` 后的分隔空白必须与 BARE_MARKER_RE 的
+    // `[ \t]?` 同字符面；只跳空格会让 `>\t1.` 的真列表被 bare 路径抢先。
     let content = offset;
     while (line.text[content] === ">") {
       content++;
-      while (content < line.text.length && line.text[content] === " ") content++;
+      // 引用标记后的分隔空白按 marker 正则的 `[ \t]?` 识别（change
+      // stabilize-list-editing-semantics-dec05）：只跳空格会把 `>\t1.` 当成裸 marker，
+      // 真列表被 Enter 的裸行分派抢先。此处与 BARE_MARKER_RE 的 quote 分组同字符面。
+      while (content < line.text.length && (line.text[content] === " " || line.text[content] === "\t")) content++;
     }
     if (content < line.text.length) offset = content;
   }
@@ -77,7 +81,11 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
  *  空行后的 `1. `、`- `、引用内 `> 1. `、列表自身的空续项）一律不看——那些形态既有渲染与
  *  M399 退出行为已覆盖，同语义不得两处抢（REVIEW.md「同一语义两处真源」条）。排除面：
  *  setext 标题下线（`para\n- ` 的 `- `，与 Obsidian 同口径交给标题语义）、围栏 / 缩进代码块、
- *  HTMLBlock、表格——那些上下文里 marker 形文本不是列表。 */
+ *  HTMLBlock、表格——那些上下文里 marker 形文本不是列表。
+ *
+ *  无尾随空白的有序 `1.` / `1)` 也在识别面内：起始编号 1 的有序项是唯一能打断段落的
+ *  有序形态（CommonMark），因此它与 `1. ` / `1) ` 在活动行同形候选；`2.` 等编号仍要求
+ *  尾随空白（change stabilize-list-editing-semantics-dec05 的裁决点 2）。 */
 export interface ListMarkerText {
   /** marker 起点（绝对位，= 行首 + 前缀宽）。 */
   readonly markerFrom: number;
@@ -101,15 +109,37 @@ export interface ListMarkerText {
 
 /** 引用前缀 + 行首缩进（**行首前缀**的分段：`quote` 是行结构，`indent` 是空白）。
  *  引用前缀按 CommonMark 允许每层 `>` 前有 0–3 个**空格**（` > 1. a` 合法；4 个空格是
- *  缩进代码，不按引用解析）。制表位前的反例不在本正则内，见 lists.md L9 的已知边界。 */
+ *  缩进代码，不按引用解析）。`>` 后的分隔空白接受 space/tab（与 `listLineInfo` 的扫描同
+ *  字符面）；`>` 前的 tab 仍不在本正则内，见 lists.md L9 的已知边界。 */
 const BARE_MARKER_RE = /^((?: {0,3}>[ \t]?)*)([ \t]*)((\d{1,9})([.)])|([-+*]))([ \t]+)(.*)$/;
 
+/** 行尾无尾随空白的有序起始标记 `1.` / `1)`。只认起始编号 1：有序列表里只有它能打断
+ *  段落（CommonMark），`2.` 等编号的裸行没有可升级的候选语义，仍要求既有尾随空白。
+ *  其余分组与 `BARE_MARKER_RE` 同形（引用前缀 / 行首缩进）。 */
+const BARE_MARKER_EOL_RE = /^((?: {0,3}>[ \t]?)*)([ \t]*)(1)([.)])$/;
+
 /** 从任意文本起点解析「行首列表 marker」：可选引用前缀 + 行首缩进 + 一个合法列表标记 +
- *  其后空白。`from` 是文本在文档里的起点（行首时 = `line.from`）。纯文本形态级：不读语法树，
- *  围栏 / 表格 / 标题等上下文由调用方各自排除。 */
+ *  其后空白；或行尾无空白的 `1.` / `1)`。`from` 是文本在文档里的起点（行首时 = `line.from`）。
+ *  纯文本形态级：不读语法树，围栏 / 表格 / 标题等上下文由调用方各自排除。 */
 export function markerTextAt(text: string, from = 0): ListMarkerText | null {
   const m = BARE_MARKER_RE.exec(text);
-  if (!m) return null;
+  if (m === null) {
+    const eol = BARE_MARKER_EOL_RE.exec(text);
+    if (eol === null) return null;
+    const markerFrom = from + eol[1].length + eol[2].length;
+    return {
+      markerFrom,
+      markerTo: markerFrom + 2,
+      // 无尾随空白：marker 后即行尾，内容起点 == 行尾。
+      contentFrom: from + text.length,
+      marker: `${eol[3]}${eol[4]}`,
+      ordered: true,
+      number: 1,
+      delimiter: eol[4],
+      quote: eol[1],
+      indent: eol[2],
+    };
+  }
   const quote = m[1];
   const indent = m[2];
   const markerFrom = from + quote.length + indent.length;
@@ -153,6 +183,42 @@ export function bareListMarkerLine(tree: Tree, doc: Text, line: Line): ListMarke
   return marker;
 }
 
+/** 行所在语法树块容器（候选块划界用）：最近的 Paragraph；不在段落里时返回 null。
+ *  候选块以「语法树容器 + 空行」划界——段落节点天然不跨空行，区间相同即同一容器。 */
+function paragraphAt(tree: Tree, pos: number): Node | null {
+  for (let node: Node | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+    if (node.name === "Paragraph") return node;
+    if (node.name === "Document") return null;
+  }
+  return null;
+}
+
+/** 多行裸 marker 候选块的整块降级判定（合同 docs/specs/lists.md 的 B1 块级一致性；
+ *  change stabilize-list-editing-semantics-dec05 裁决点 4）。
+ *
+ *  裸 marker 行的候选反馈只承认「单行创建意图」：同一段落容器内、无空行分隔的**相邻**
+ *  行上还有别的有序裸 marker 行时，该块已经无法形成真列表（多行都未形成），整块 MUST
+ *  按字面文本降级——MUST NOT 只给光标所在行补 widget、让相邻行显示原文。编号与 `.`／`)`
+ *  分隔符不参与划界；不同段落 / 引用 / 外层列表容器各不相同（容器区间不同即分块）。
+ *
+ *  只约束有序 marker：无序裸行（`+ ` / `* `）仍按单行候选处理，混排风险不在本条款。 */
+export function bareMarkerBlockDegraded(tree: Tree, doc: Text, line: Line, marker: ListMarkerText): boolean {
+  if (!marker.ordered) return false;
+  const container = paragraphAt(tree, marker.markerFrom);
+  if (container === null) return false;
+  const sameBlock = (other: Line): boolean => {
+    // 解析快照未覆盖相邻行时不能对它下结论（resolveInner 越界会落回 Document，把真列表行
+    // 误判成裸行）；先不降级，等后台解析覆盖后由下一次 build 收敛到同一终态。
+    if (tree.length < other.to) return false;
+    const candidate = bareListMarkerLine(tree, doc, other);
+    if (candidate === null || !candidate.ordered) return false;
+    const otherContainer = paragraphAt(tree, candidate.markerFrom);
+    return otherContainer !== null && otherContainer.from === container.from && otherContainer.to === container.to;
+  };
+  if (line.number > 1 && sameBlock(doc.line(line.number - 1))) return true;
+  return line.number < doc.lines && sameBlock(doc.line(line.number + 1));
+}
+
 /** 一行的列表渲染判定，以及随之被 replace 掉的源码区间。
  *
  *  `ListLayout.build()` 与水平移动（`src/editor.ts` 的 `horizontalTarget` 经
@@ -164,7 +230,8 @@ export function bareListMarkerLine(tree: Tree, doc: Text, line: Line): ListMarke
 export interface ListLineRender {
   /** 按真实列表项渲染的那一份判定；null = 不是项首行 / 真续行。 */
   readonly info: ListLineInfo | null;
-  /** 裸 marker 行的编辑态判定（M461）；null = 不是裸行、或不在编辑态。 */
+  /** 裸 marker 行的编辑态判定（M461）；null = 不是裸行、不在编辑态，或该行属于已整块
+   *  降级的多行候选块（此时源码按字面文本渲染，不隐藏）。 */
   readonly bare: ListMarkerText | null;
   /** setext 候选（`- ` 标题下划线）在编辑态的源码隔离 widget：字面文本、非可编辑原子节点。
    *  null = 不是 setext 候选、或不在编辑态。 */
@@ -210,7 +277,11 @@ export function listLineRender(tree: Tree, doc: Text, line: Line, editing: boole
     const shield = setextCandidateShield(tree, doc, line);
     if (shield) return { info: null, bare: null, shield, hidden: { from: line.from, to: shield.contentFrom } };
     const bare = bareListMarkerLine(tree, doc, line);
-    if (bare) return { info: null, bare, shield: null, hidden: { from: line.from, to: bare.contentFrom } };
+    // 多行候选块整块原文降级：任何一行都不出 marker widget，也不隐藏源码（渲染、水平
+    // 原子步与 IME 内容起点都取这一份判定，避免「显示原文但命令按候选接管」的分叉）。
+    if (bare && !bareMarkerBlockDegraded(tree, doc, line, bare)) {
+      return { info: null, bare, shield: null, hidden: { from: line.from, to: bare.contentFrom } };
+    }
   }
   return { info: null, bare: null, shield: null, hidden: null };
 }

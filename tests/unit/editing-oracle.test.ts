@@ -542,6 +542,108 @@ test("正文对拍：固定前缀 + 随机序列（4 worlds × seeds），doc / 
   }
 });
 
+test("首项正文起点 Enter：独立模型与生产同值（合法化空行 + 保留空首项分隔）", () => {
+  // 期望值全部由独立模型算出；生产只当适配器。覆盖 . / ) 、前导段落 / 无前导 / 空行之后 /
+  // 非首项 / 正文中间 / 无空格裸候选退出 / 裸 `2.` 普通换行。
+  const cases: Array<{ doc: string; caret: number }> = [
+    { doc: "intro\n1. item\n2. second\n", caret: "intro\n1. ".length },
+    { doc: "aaaa\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n1. ".length },
+    { doc: "aaaa\n1) bbbbbbb\n2) ccccccc", caret: "aaaa\n1) ".length },
+    { doc: "aaaa\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n1. bb".length },
+    { doc: "aaaa\n1. aaa\n2. bbbbbbb\n3. ccc", caret: "aaaa\n1. aaa\n2. ".length },
+    { doc: "1. bbbbbbb\n2. ccccccc", caret: "1. ".length },
+    { doc: "aaaa\n\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n\n1. ".length },
+    { doc: "aaaa\n1. bbbbbbb\n   cont\n2. ccccccc", caret: "aaaa\n1. ".length },
+    { doc: "aaaa\n1.\tbbbbbbb\n2.\tccccccc", caret: "aaaa\n1.\t".length },
+    { doc: "aaaa\n1.    bbbbbbbb\n2.    cccccccc", caret: "aaaa\n1.    ".length },
+    { doc: "1.\tbbbbbbb\n2.\tccccccc", caret: "1.\t".length },
+    { doc: "1.    bbbbbbbb\n2.    cccccccc", caret: "1.    ".length },
+    { doc: "aaaa\n\n1.\tbbbbbbb\n2.\tccccccc", caret: "aaaa\n\n1.\t".length },
+    { doc: "aaaa\n\n1.    bbbbbbbb\n2.    cccccccc", caret: "aaaa\n\n1.    ".length },
+    { doc: "1.\tfirst\n2.\tbbbbbbb\n3.\tccccccc", caret: "1.\tfirst\n2.\t".length },
+    { doc: "1. a\n\n2. b\n\n3. c", caret: "1. a\n\n2. ".length },
+    { doc: "1.    first\n2.    bbbbbbbb\n3.    cccccccc", caret: "1.    first\n2.    ".length },
+    { doc: "aaaa\n1. bbbbbbb", caret: "aaaa\n1. ".length },
+    { doc: "para\n1.", caret: "para\n1.".length },
+    { doc: "para\n1)", caret: "para\n1)".length },
+    { doc: "para\n2.", caret: "para\n2.".length },
+  ];
+  for (const { doc, caret } of cases) {
+    const model = new BodyOracle(doc, caret);
+    model.enter();
+    const expected = model.reading();
+    const actual = productionEnter(doc, caret);
+    assert.equal(actual.handled, true, `doc=${JSON.stringify(doc)}：生产 Enter 未接管`);
+    assert.deepEqual(
+      { doc: actual.doc, anchor: actual.anchor, head: actual.head },
+      { doc: expected.doc, anchor: expected.anchor, head: expected.head },
+      `doc=${JSON.stringify(doc)} pos=${caret}：生产与独立模型不一致`,
+    );
+  }
+});
+
+test("单项首项正文起点 Enter：结构仍为两 item OrderedList，一次 undo/redo 逐字复原", () => {
+  const doc = "aaaa\n1. bbbbbbb";
+  const caret = "aaaa\n1. ".length;
+  const model = new BodyOracle(doc, caret);
+  model.enter();
+  const expected = model.reading();
+  const adapter = bodyAdapter(doc, caret);
+  adapter.apply({ kind: "enter" });
+  const entered = adapter.reading();
+  assert.deepEqual(
+    { doc: entered.doc, anchor: entered.anchor, head: entered.head },
+    { doc: expected.doc, anchor: expected.anchor, head: expected.head },
+    "生产结果与独立模型不一致",
+  );
+  assert.equal(entered.doc, "aaaa\n\n1. \n2. bbbbbbb");
+
+  // 操作后语义结构：段落 + 两个 item 的 OrderedList（单项路径没有兄弟项可重编号）。
+  const parser = markdown({ base: markdownLanguage, extensions: [GFM] }).language.parser;
+  const top = parser.parse(entered.doc).topNode;
+  const blocks: string[] = [];
+  for (let child = top.firstChild; child; child = child.nextSibling) blocks.push(child.name);
+  assert.deepEqual(blocks, ["Paragraph", "OrderedList"]);
+  const list = top.firstChild?.nextSibling ?? null;
+  assert.ok(list !== null && list.name === "OrderedList");
+  const marks: string[] = [];
+  let items = 0;
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name !== "ListItem") continue;
+    items += 1;
+    for (let itemChild = child.firstChild; itemChild; itemChild = itemChild.nextSibling) {
+      if (itemChild.name === "ListMark") marks.push(entered.doc.slice(itemChild.from, itemChild.to));
+    }
+  }
+  assert.equal(items, 2);
+  assert.deepEqual(marks, ["1.", "2."]);
+  assert.equal(entered.doc.split("\n")[2], "1. ", "空首项保留分隔空白");
+
+  adapter.apply({ kind: "undo" });
+  const undone = adapter.reading();
+  assert.deepEqual({ doc: undone.doc, anchor: undone.anchor, head: undone.head }, { doc, anchor: caret, head: caret });
+  adapter.apply({ kind: "redo" });
+  const redone = adapter.reading();
+  assert.deepEqual(
+    { doc: redone.doc, anchor: redone.anchor, head: redone.head },
+    { doc: entered.doc, anchor: entered.anchor, head: entered.head },
+  );
+});
+
+test("模型自检：无尾随空白的 `1.` / `1)` 是裸候选（Enter 退出 / Backspace 删除）", () => {
+  for (const doc of ["para\n1.", "para\n1)"]) {
+    assert.deepEqual(bareBackspacePositions(doc), [doc.length], `${JSON.stringify(doc)}：内容起点应可裸行 Backspace`);
+    const model = new BodyOracle(doc, doc.length);
+    model.bareMarkerBackspace();
+    assert.equal(model.doc, "para\n", "Backspace 删 marker、留空行");
+  }
+  // `2.` 不是候选：Backspace 不接管，Enter 落回普通换行（生产同样路径）。
+  assert.deepEqual(bareBackspacePositions("para\n2."), []);
+  const plain = new BodyOracle("para\n2.", "para\n2.".length);
+  plain.enter();
+  assert.equal(plain.doc, "para\n2.\n");
+});
+
 test("正文对拍：一次 undo 撤销结构步（列表 Enter / 裸 marker Backspace），一次 redo 恢复", () => {
   const cases: Array<{ doc: string; op: BodyOp }> = [
     { doc: "- a\n- ", op: { kind: "enter", at: 6 } },

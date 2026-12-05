@@ -1,0 +1,284 @@
+---
+# change stabilize-list-editing-semantics-dec05：有序列表首项正文起点 Enter 的结构连续性。
+# 修前现场（.local/probes/list-semantics-dec05）：`aaaa\n1. bbbbbbb\n2. ccccccc` 的首项正文
+# 起点按 Enter，上游拆出空首项；空列表项不能打断前导段落，整棵 OrderedList 降成 Paragraph。
+# 本场景判 WKWebView 下的落盘源码：顶层与「引用 × 外层列表」两种容器各补一个必要空行
+# （顶层空物理行；组合容器只含外层缩进 + 引用前缀），三个 item 保留、一次撤销完整还原。
+# 引用容器数量 / 解析树归属归 unit（真 lezer）与 chromium 层；AX 不暴露列表层级与 marker widget。
+# 另附无尾随空白的 `1.` 候选：Enter 空项退出在同一真栈上生效（装饰与命令同源）。
+#
+# 2026-12-05 真机 run 的 FAIL 全部归因为**本场景 oracle / 驱动缺陷，不计产品 FAIL**
+# （证据 .local/acceptance/2026-12-05-list-semantics-native/894-list-edit-continuity-dec05/）：
+#   1. AXTextArea.value 把 marker 与正文序列化成 `1.\nbbbbbbb`（不是源码同串 `1. bbbbbbb`）；
+#      起点 / z 断言误按源码同串判，产品实际落盘 file.exact 与一次 undo 均 PASS。
+#   2. focusWindow.click 的落点在第 1 行 `- parent`；组合容器多按一次 ⌃N 到了第 4 行
+#      （第二项）正文起点，file.exact 因此按第二项拆分形态失败，不是容器合法化缺陷。
+# 修正：起点一律 `file.exact` 验源码 + `editor.has` 只验正文；z / 撤销用唯一子串
+# `zbbbbbbb` / `bbbbbbb` 与负向 `z`；组合容器改两次 ⌃N（第 3 行 = 首项正文起点）。
+id: "894-list-edit-continuity-dec05"
+item: 894
+tier: full
+title: 首项正文起点 Enter 的容器感知空行与结构连续（顶层 / 引用 × 外层列表；无空格候选 Enter 退出）
+fixtures: [list-edit-split.md, list-edit-split-quote.md, list-edit-candidate.md]
+open: list-edit-split.md
+marker: "bbbbbbb"
+steps:
+  # ---- 用例 1：顶层 `aaaa\n1. bbbbbbb\n2. ccccccc` ----
+  - name: 起点：顶层 fixture 打开且是两 item 的合法有序列表
+    do: clickEditor
+    expect:
+      - label: 起始源码逐字是两 item 有序列表（不猜 AX 的 marker 序列化）
+        file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
+      - label: 起始正文：首项正文在（AX 把 marker 与正文序列化成不同行）
+        editor: { has: "bbbbbbb" }
+      - label: 起始正文：第二项正文在
+        editor: { has: "ccccccc" }
+      - shot: 起点-顶层
+
+  - name: 建立 key window 与编辑器焦点（真键盘通道前置）
+    do: focusWindow
+    retries: 4
+    click: true
+
+  - name: 记录落盘基线（Enter 有没有落地的正观测走磁盘）
+    do: record
+    as: 顶层拆分前
+    file: list-edit-split.md
+
+  - name: 光标到首项正文起点（⌃N 到第 2 行、⌃A 行首；真键盘事件通道）
+    do: keys
+    keys: ["ctrl+n", "ctrl+a"]
+    channel: cgevent
+    gapMs: 150
+    expect:
+      - label: 编辑器仍持焦点
+        ax: { focused: "AXTextArea" }
+
+  - name: 一次 → 原子跨过 marker 到正文起点
+    do: keys
+    keys: ["right"]
+    gapMs: 150
+
+  - name: 按 Enter（拆分首项 + 补必要空行 + 重编号，同一事务）
+    do: key
+    key: "return"
+
+  - name: 留一拍让 Enter 单独成一个撤销步
+    do: sleep
+    ms: 700
+
+  - name: 按 ⌘S 落盘（发两次换一次丢键的容错）
+    do: keys
+    keys: ["cmd+s", "cmd+s"]
+
+  - name: 落盘后核对
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条先红
+        file: { path: list-edit-split.md, changedSince: 顶层拆分前 }
+      - label: 精确落盘：必要空行 + `1. ` 空首项 + 正文下移 + 兄弟项顺延
+        file: { path: list-edit-split.md, exact: "aaaa\n\n1. \n2. bbbbbbb\n3. ccccccc" }
+      - shot: 顶层-拆分后
+
+  - name: 光标落点探针：键入 z 看它落在新 `2.` 项正文起点
+    do: keys
+    keys: ["z"]
+    gapMs: 150
+    expect:
+      - label: z 落在新 2. 项正文起点（唯一子串 zbbbbbbb；不要求 marker 与正文同串）
+        editor: { has: "zbbbbbbb" }
+
+  - name: 一次 ⌘Z 撤回 z（不回到 Enter 之前）
+    do: keys
+    keys: ["cmd+z"]
+    gapMs: 150
+    expect:
+      - label: z 已撤回，新 2. 项正文还原
+        editor: { has: "bbbbbbb" }
+      - label: 对照：z 不在（负向 z）
+        editor: { not: "z" }
+
+  - name: 再一次 ⌘Z 撤回 Enter 并落盘
+    do: keys
+    keys: ["cmd+z", "cmd+s", "cmd+s"]
+    gapMs: 150
+
+  - name: 还原后核对
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 一次 undo 逐字恢复按键前（空行消失、空首项消失）
+        file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
+      - shot: 顶层-撤销后
+
+  # ---- 用例 2：引用 × 外层列表组合容器 ----
+  - name: 打开组合容器 fixture
+    do: open
+    file: list-edit-split-quote.md
+    marker: "bbbbbbb"
+    expect:
+      - label: 起始源码逐字是外层列表 + 引用内两 item 有序列表
+        file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
+      - label: 起始正文：外层列表项正文在
+        editor: { has: "parent" }
+      - label: 起始正文：引用内首项正文在（AX 把 marker 与正文序列化成不同行）
+        editor: { has: "bbbbbbb" }
+      - label: 起始正文：引用内第二项正文在
+        editor: { has: "ccccccc" }
+      - shot: 起点-组合容器
+
+  - name: 建立焦点
+    do: focusWindow
+    retries: 4
+    click: true
+
+  - name: 记录落盘基线
+    do: record
+    as: 组合拆分前
+    file: list-edit-split-quote.md
+
+  - name: 光标到引用内首项正文起点（⌃N 两次到第 3 行；focusWindow.click 落在第 1 行 parent）
+    do: keys
+    keys: ["ctrl+n", "ctrl+n", "ctrl+a"]
+    channel: cgevent
+    gapMs: 150
+
+  - name: 一次 → 原子跨过引用前缀与 marker
+    do: keys
+    keys: ["right"]
+    gapMs: 150
+
+  - name: 按 Enter
+    do: key
+    key: "return"
+
+  - name: 留一拍让 Enter 单独成一个撤销步
+    do: sleep
+    ms: 700
+
+  - name: 按 ⌘S 落盘
+    do: keys
+    keys: ["cmd+s", "cmd+s"]
+
+  - name: 落盘后核对
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 正观测：Enter 确实落地
+        file: { path: list-edit-split-quote.md, changedSince: 组合拆分前 }
+      - label: 精确落盘：必要空行只含外层缩进与引用前缀，Blockquote 不拆开
+        file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   >\n   > 1. \n   > 2. bbbbbbb\n   > 3. ccccccc" }
+      - label: 对照：原始空行形态（真正空物理行）MUST NOT 出现
+        file: { path: list-edit-split-quote.md, not: "/^$/" }
+      - shot: 组合容器-拆分后
+
+  - name: 一次 ⌘Z 并落盘
+    do: keys
+    keys: ["cmd+z", "cmd+s", "cmd+s"]
+
+  - name: 还原后核对
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 一次 undo 逐字恢复组合容器原文
+        file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
+
+  # ---- 用例 3：无尾随空白的 `1.` 候选（装饰与命令同源） ----
+  - name: 打开候选 fixture（一段正文）
+    do: open
+    file: list-edit-candidate.md
+    marker: "aaaa"
+
+  - name: 建立焦点
+    do: focusWindow
+    retries: 4
+    click: true
+
+  - name: 记录落盘基线（本用例不保存）
+    do: record
+    as: 候选前
+    file: list-edit-candidate.md
+
+  - name: 到首行行尾并换行
+    do: keys
+    keys: ["ctrl+e"]
+    channel: cgevent
+    gapMs: 150
+
+  - name: 按 Enter 新建一行（普通换行）
+    do: key
+    key: "return"
+
+  - name: 输入 marker「1」（单字符可回读；单独的 `1` 不是候选）
+    do: type
+    text: "1"
+
+  - name: 补「.」（盲发：一落即成活动行候选，widget 接管后不保证字面回读）
+    do: keys
+    keys: [".", "ctrl+e"]
+    gapMs: 150
+    expect:
+      - label: 源码确有 `1.`（候选装饰不改写文档）
+        editor: { has: "1." }
+      - shot: 候选-光标驻留
+
+  - name: 候选上的 Enter（空项退出：删 marker、行保留为空行）
+    do: key
+    key: "return"
+    expect:
+      - label: 命令与装饰同源：marker 被删，AX 文本里不再有 `1.`
+        editor: { not: "1." }
+
+  - name: 键入 x 确认行仍在
+    do: keys
+    keys: ["x"]
+    gapMs: 150
+    expect:
+      - label: x 落在空行上
+        editor: { has: "x" }
+
+  - name: 全程零写盘（未按 ⌘S）
+    do: sleep
+    ms: 1000
+    expect:
+      - label: 候选 / 退出 / 键入都没有写盘（sha256 + mtime 双比）
+        file: { path: list-edit-candidate.md, unchangedSince: 候选前, mtimeUnchangedSince: 候选前 }
+      - shot: 候选-退出后
+teardown:
+  - label: 收尾：顶层 fixture 回到打开时的逐字形态
+    file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
+---
+# 首项正文起点 Enter 的容器感知空行与结构连续（change `stabilize-list-editing-semantics-dec05`）
+
+## 这个场景验什么
+
+| 动作 | 修前 | 修后 | 真机判据 |
+|---|---|---|---|
+| `aaaa\n1. bbbbbbb\n2. ccccccc` 首项正文起点 Enter | `aaaa\n1.\n2. bbbbbbb\n3. ccccccc`（整列表降成段落） | `aaaa\n\n1. \n2. bbbbbbb\n3. ccccccc` | `file.exact` 逐字 |
+| 组合容器 `- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc` 首项正文起点 Enter | 引用内列表降成段落 | 空行 `   >`、引用容器不拆开 | `file.exact` + 无空物理行对照 |
+| 一次 ⌘Z | （修复与上游同事务） | 逐字恢复按键前 | `file.exact` |
+| 段落后输入无空格 `1.` 再 Enter | Enter 是普通换行（候选装饰与命令分叉） | 空项退出、删 marker、行保留 | `editor` 值不再含 `1.`；零写盘 |
+
+## 判据的写法纪律
+
+1. **正观测配负向断言**：Enter 是盲发注入，丢键时「旧形态不在」会静默变绿；因此每条落盘
+   断言都先要 `file.changedSince`，并保留 `exact` 全文判据（不是子串）。
+2. **选区不靠 AX，也不猜 AX 的 marker 序列化**：真机 AX 不暴露 caret 几何，且
+   `AXTextArea.value` 会把 marker 与正文序列化成 `1.\nbbbbbbb`（不是源码同串）；用例 1
+   用唯一子串 `zbbbbbbb` 读落点，撤销后用 `bbbbbbb` + 负向 `z`，不要求 marker 与正文同串。
+   精确选区与一次 undo 的选区恢复由 unit / chromium 层判定。
+3. **解析树与 marker widget 不在本场景**：AX 不暴露列表层级与 widget；容器计数、逐行
+   marker 数量、行高与 padding 归 `tests/unit/list-structure-continuity.test.ts`、
+   `tests/unit/bare-marker-block.test.ts` 与 `tests/visual/scenes/list-semantics-dec05.spec.ts`。
+   本场景只守 WKWebView 下真实保存载荷与命令行为。
+
+## 已知边界
+
+- **AX 序列化口径**：`AXTextArea.value` 会把 marker 与正文分行（`1.\nbbbbbbb`），本场景
+  因此只用 `file.exact` 判源码、`editor.has` 只判唯一正文子串；不把 AX 形状当源码。
+  2026-12-05 首次真机 run 的起点 / z FAIL 即误按源码同串判——归因本场景 oracle 缺陷，
+  不计产品 FAIL（产品实际 `file.exact` 与一次 undo 均 PASS）。
+- 光标精确列、解析树祖先链、目标列表 tight/loose 与多行裸 marker 的逐行呈现由单测与
+  Chromium 场景覆盖；真机不复跑矩阵（注入成本与判据增量不成比例）。
+- 用例 3 不保存（只判编辑器文档与零写盘）；保存载荷由用例 1 / 2 的 `file.exact` 负责。

@@ -42,6 +42,9 @@ export interface ContextFixture {
   lineStartAt: number;
   /** 行尾：forward Delete 吸收下一行（L7），或 Enter 续行。 */
   lineEndAt: number;
+  /** Enter 的专用位置（省略 = `lineEndAt`）。列表 Enter 的结构连续性判据在首项正文
+   *  起点（change stabilize-list-editing-semantics-dec05），矩阵的 list-marker 格用它。 */
+  enterAt?: number;
   /** 指针动作点击的源码位置（null = 该上下文不做指针格）。 */
   pointerAt: number | null;
   /** 非空选区（起点 / 终点都落在隐藏源码区或跨行）。 */
@@ -118,6 +121,10 @@ export const FIXTURES: Record<EditContext, ContextFixture> = {
     typeAt: at(LIST_DOC, "item"),
     lineStartAt: at(LIST_DOC, "2. second"),
     lineEndAt: at(LIST_DOC, "item") + 4,
+    // 首项正文起点：Enter 在这里会拆出空首项，必须补必要空行才不把整列表降成段落
+    //（change stabilize-list-editing-semantics-dec05；合同 docs/specs/lists.md 的 L10）。
+    // 矩阵的 list-marker Enter 格因此判「操作后仍是合法 OrderedList」，不再只判续行文本。
+    enterAt: at(LIST_DOC, "item"),
     pointerAt: null,
     // 起点在 marker 前、终点落在下一项 marker 的数字内部（M854 的「端点落在 marker 里」）。
     range: { anchor: at(LIST_DOC, "1. item"), head: at(LIST_DOC, "2. second") + 1 },
@@ -151,7 +158,7 @@ export function positionFor(fixture: ContextFixture, action: EditActionKind): { 
     case "deleteForward":
       return { caret: fixture.lineEndAt };
     case "enter":
-      return { caret: fixture.lineEndAt };
+      return { caret: fixture.enterAt ?? fixture.lineEndAt };
     case "pointer":
       if (fixture.pointerAt === null) throw new Error(`${fixture.context}: 指针位置未声明`);
       // 指针动作的 setup 用中性 caret：动作前 context 的装饰必须仍在场（点击目标本身会 reveal 它）。
