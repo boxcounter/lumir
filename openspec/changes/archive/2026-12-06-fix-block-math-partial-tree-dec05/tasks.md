@@ -18,4 +18,4 @@
 - [x] 2.4 真机 990 / 991 与 02 公式回归 PASS，证据落 `.local/acceptance/`。
   - 主会话复跑：990 19 断言、991 6 断言、02 8 断言，均 0 失败；证据 `.local/acceptance/2026-12-06-block-math-partial-tree-native-r2/`。
 - [x] 2.5 节点 2 五态、五要件与失败归因完成；独立 reviewer clean/merge、归档前对账与队列唯一性齐全。（K3 clean/merge 绑 `50697d34`，报告 `.local/reviews/fix-block-math-partial-tree-dec05/k3-verdict.md`）
-- [ ] 2.6 归档提交后执行 `node scripts/openspec-archive-check.mjs --archived fix-block-math-partial-tree-dec05`，记录归档提交、审计、合并与 CI 终态。（归档时执行）
+- [x] 2.6 归档提交 `0c34d60d` 后执行 `node scripts/openspec-archive-check.mjs --archived fix-block-math-partial-tree-dec05`，取得 `PASS（0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段；3 条 ADDED 已并入）`；实现合并 `8c706dba`，push / CI 终态由批次收尾记录。

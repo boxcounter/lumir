@@ -43,7 +43,7 @@
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；`pnpm test` 2392/2392；validate 40/40。日志 `.local/missions/fix-block-math-partial-tree-dec05/gate-quick-50697d34.log` / `gate-visual-50697d34-r2.log` |
 | native PASS | 是 | 990 / 991 / 02 为 3/3 PASS（19 / 6 / 8 断言、0 失败），证据 `.local/acceptance/2026-12-06-block-math-partial-tree-native-r2/` |
-| archived | 否：待归档 | 归档提交与 `--archived` 读数待填 |
+| archived | 是 | 归档提交 `0c34d60d`；`--archived` PASS（0 条 MODIFIED / 0 段 / 人工恢复 0 / 声明认领 0；3 条 ADDED 已并入），日志 `.local/missions/fix-block-math-partial-tree-dec05/archive-audit.log` |
 
 ### 归档前五要件
 
@@ -62,4 +62,7 @@
 
 ### 归档后记录
 
-待归档提交、`--archived` 审计、合并与 CI 终态取得后填写。
+- 实现合并：`8c706dba`。合并后 master quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`gate-quick-master-8c706dba-r2.log`）；真机 990 / 991 / 02 为 3/3 PASS（19 / 6 / 8 条断言、0 失败），证据 `.local/acceptance/2026-12-06-block-math-partial-tree-master-8c706dba/`。
+- 归档包装器：`Totals: + 3, ~ 0, - 0, → 0`；归档目录 `openspec/changes/archive/2026-12-06-fix-block-math-partial-tree-dec05/`；修链 0 处，`openspec-links` PASS（728 条相对链接全部可达）。
+- 归档提交：`0c34d60d`。归档后审计：`PASS（0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段；3 条 ADDED 已并入）`，证据 `.local/missions/fix-block-math-partial-tree-dec05/archive-audit.log`。
+- released 仍为否：本批不打包；push 与远端 CI 终态由批次收尾记录。
