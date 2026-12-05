@@ -1058,7 +1058,14 @@ test("块边界首帧：嵌套有序新组立即使用自身首项编号与最�
   await typeSequence(page, steps);
   await page.waitForTimeout(120);
   const frames = await stopFrameRecorder(page, "boundary-nested-ordered");
-  for (const step of steps.slice(1)) {
+  // change require-list-marker-separator-dec05：`.` 之后、首个分隔空白之前，活动无空格真空项
+  // 显示原文（无 marker widget / 无列表行 class）。首个分隔空白是 `1. ` 那一拍。
+  for (const frame of framesFor(frames, steps[1].doc)) {
+    expect(frame.lines[1].paddingTop).toBe(0);
+    expect(frame.lines[1].className).not.toContain("cm-lp-list-line");
+    expect(frame.lines[1].markerText).toBeNull();
+  }
+  for (const step of steps.slice(2)) {
     for (const frame of framesFor(frames, step.doc)) {
       expect(frame.lines[1].paddingTop).toBe(0);
       expect(frame.lines[1].className).toContain("cm-lp-list-line");

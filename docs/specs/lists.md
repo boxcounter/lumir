@@ -86,7 +86,8 @@ require-list-marker-separator-dec05）：只有存在该分隔空白时，裸 ma
 行尾无分隔空白的 `1.` / `1)` 曾作为候选（change stabilize-list-editing-semantics-dec05），
 现已**撤回候选资格**：段落后无空格形态保持普通原文与普通文本命令，MUST NOT 触发整 marker
 Backspace、空项 Enter 退出、marker 原子步或列表 IME 内容起点闸门。撤回的是候选资格，不是
-全局无空格 marker 识别：真列表空项、重编号等文本级消费者继续识别行尾形态。
+全局无空格 marker 识别：真列表空项由语法树接管，重编号等文本级消费者继续识别行尾
+`1.` / `1)` 形态（`markerTextAt` 的已知窄面，`2.` 等由树判定）。
 
 **真空列表无空格空项的活动呈现（唯一例外）**：当判据选区与真列表空项
 `\d{1,9}[.)]` 行相接且 marker 后没有 ASCII 空格 / tab 时，该行 SHALL 显示完整原文：
@@ -128,9 +129,10 @@ B1 的进入 / 离开 MUST NOT 改写文档源码：裸行在编辑态与字面�
 
 ### B3 — 内容起点 Backspace 第一次按键即删标记
 
-裸 marker 行的空光标位于内容起点时，Backspace SHALL 单次删除 marker 与其后空白，保留
-引用前缀 / 行首缩进，光标落在删除起点。第一次按键 MUST 生效；真列表、非空选区、正文其他
-位置与只读会话 MUST NOT 被这条裸行分派接管。
+**带分隔空白**的裸 marker 行（候选）的空光标位于内容起点时，Backspace SHALL 单次删除
+marker 与其后空白，保留引用前缀 / 行首缩进，光标落在删除起点。第一次按键 MUST 生效；
+真列表、非空选区、正文其他位置与只读会话 MUST NOT 被这条裸行分派接管。无空格 EOL 形态
+不再是候选，Backspace 走普通文本 / 真列表既有命令（change require-list-marker-separator-dec05）。
 
 ### B4 — 多行候选块的整块字面降级（change stabilize-list-editing-semantics-dec05）
 

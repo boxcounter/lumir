@@ -297,7 +297,6 @@ steps:
 teardown:
   - label: 收尾：顶层 fixture 回到打开时的逐字形态
     file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
-  - label: 收尾：候选 fixture 允许停在用例 4 的 `1. s`（合成 fixture，不读用户 vault）
 ---
 # 首项正文起点 Enter 的容器感知空行与结构连续（change `stabilize-list-editing-semantics-dec05`）
 

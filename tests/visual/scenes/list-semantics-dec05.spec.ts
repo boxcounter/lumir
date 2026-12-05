@@ -528,7 +528,7 @@ test("引用 / 嵌套真列表无空格真空项同形：活动行原文，首�
   }
 });
 
-test("段落后无空格 `1.` 的命令走普通文本：Enter 普通换行、Backspace 单字素删除", async ({ page }) => {
+test("段落后无空格 `1.` 的命令走普通文本：Enter 普通换行、Backspace 删单字符；真列表结构命令不变", async ({ page }) => {
   const base = "para";
   await openDoc(page, base);
   await setCaret(page, base.length);
@@ -582,6 +582,13 @@ test("无空格真空项的 IME：从 compositionstart 起无 marker；带分隔
     await expect(page.locator(".cm-lp-list-marker"), "组合期也不得出现 marker").toHaveCount(0);
 
     await page.keyboard.press("Backspace");
+    await expect.poll(() => readDocument(page)).toBe(doc);
+    await expect(page.locator(".cm-lp-list-marker")).toHaveCount(0);
+
+    // 取消一次组合：文档回到组合前，marker 仍不出现。
+    await compose("候");
+    await expect.poll(() => readDocument(page)).toBe(`${doc}候`);
+    await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
     await expect.poll(() => readDocument(page)).toBe(doc);
     await expect(page.locator(".cm-lp-list-marker")).toHaveCount(0);
 

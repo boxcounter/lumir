@@ -162,6 +162,8 @@ test("判定：围栏代码块 / 缩进代码块内的 marker 形态 MUST NOT �
 
 test("判定：非 marker 行与病态形态 MUST NOT 命中", () => {
   assert.equal(detect("para\n12", 2), null, "无标记符");
+  assert.equal(detect("para\n1.", 2), null, "行尾无分隔空白的 `1.` 不再是候选（change require-list-marker-separator-dec05）");
+  assert.equal(detect("para\n1)", 2), null, "行尾无分隔空白的 `1)` 不再是候选");
   assert.equal(detect("para\n1.x", 2), null, "marker 后无空白");
   assert.equal(detect("para\n1234567890. ", 2), null, "超过 9 位不是合法有序标记");
   assert.equal(detect("para", 1), null);

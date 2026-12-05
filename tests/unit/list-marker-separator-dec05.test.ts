@@ -16,7 +16,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EditorSelection, EditorState, Text } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import type { Extension, Line, Text as TextType, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { history, redo, undo } from "@codemirror/commands";
@@ -135,7 +135,6 @@ type ModelPresentation =
 function modelPresentation(tree: Tree, doc: TextType, line: Line, active: boolean): ModelPresentation {
   const marker = modelMarker(line);
   const shape = modelListShape(tree, doc, line);
-  if (shape.first && marker === null) return { kind: "list", hidden: { from: line.from, to: line.from + modelOffset(line) } };
   if (marker === null) return { kind: "text" };
   if (shape.first) {
     // 光标离开后恢复真列表渲染；活动无空格真空项是唯一例外。
@@ -270,6 +269,8 @@ test("矩阵：4 种编号 × 5 种键序列 × 8 种上下文，逐键文档 / 
         assert.equal(state.doc.toString(), start, `${label}：起始文档`);
         seen.add(modelPresentation(PARSER.parse(start), state.doc, state.doc.line(state.doc.lines), true).kind);
         assertPresentation(start, state.doc.lines, true);
+        // 起始态（只输入 marker、无后续字符）的离开态也必须符合模型：真列表恢复渲染。
+        assertPresentation(start, state.doc.lines, false);
 
         for (const [index, char] of keys.chars.entries()) {
           const head = state.selection.main.head;
