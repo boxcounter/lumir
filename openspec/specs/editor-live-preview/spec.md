@@ -1074,6 +1074,18 @@ MUST NOT 在键入路径与文档打开路径上新增解析或测量工作（AD
 - **md 模式的围栏代码块与缩进代码块内**：`Enter` SHALL 插入换行并沿用光标所在行的行首空白。
   MUST NOT 在该上下文里续写列表标记（围栏内的 `- x` 是代码文本，不是列表项）。本 change MUST NOT 为围栏内容引入语法级缩进——围栏内容在编辑器的语法树里没有子语言，本 change 如实登记这条能力
   边界，MUST NOT 假装已覆盖。
+- **md 模式的矩形且未降级 grid 表格内**：`Enter` 与 `Shift-Enter` MUST NOT 向文档插入换行，
+  不得拆散 grid 或让 cell 数据错位。判据 SHALL 复用表格模型的 `rectangular && !degraded`
+  （`findTables` / `tableAt` 与既有渲染同一份过滤），MUST NOT 另写 pipe 正则；表块判定
+  SHALL 取 caret 所在行与 `Table` 范围相交（引用前缀行不能漏）。折叠 caret 位于 cell 内容区
+  时，按键 SHALL 把 caret 移到下一数据行同列 cell 的内容起点：表头 → 第一数据行，数据行 →
+  紧随其后的数据行；内容起点复用 `cellContentRange` 的左侧对齐空白之后（空 cell 取 cell
+  左缘）。已是最后数据行、分隔行、管道 / 空隙 / 行首尾与块内其他位置时，按键 SHALL 只消费，
+  caret 与文档逐字节不变。与 grid 表块相交的非空选区按 `Enter` / `Shift-Enter` SHALL 只
+  消费，文档与选区 MUST 逐字节不变。上述导航 SHALL 与 `editor.auto_indent` 无关；纯选区
+  事务 MUST NOT 新增撤销步；只读会话 MUST NOT 产生文档变更。降级表与非矩形表 MUST NOT 进入
+  本条，继续按原生源码换行编辑；grid 外的 `Enter` / `Shift-Enter` 不变。本条 MUST NOT 插入
+  `<br>`、新增 / 删除行列、引入多行 cell，也 MUST NOT 改动渲染 / DOM 回读闸门 / `Tab`。
 - **md 模式的正文段落与列表续行的回落**（上游续行命令不接管的行：普通段落、行首带空白的段落、
   setext 下线之后的行）：`Enter` SHALL 平换行，MUST NOT 照抄当前行的行首空白——行首空白在
   这两类行里不是结构，复制给新行会造出只含空白的行或让新行落在与顶层段落不同的列上。
@@ -1103,8 +1115,10 @@ MUST NOT 受本键影响（本键的作用面只有本 change 新增的两处，
 `openspec/changes/archive/2026-09-28-enter-auto-indent/proposal.md` 的裁决项 D1 与同目录
 `design.md` §1.3。本 change MUST NOT 新增命令 id。
 
-`Shift-Enter` MUST NOT 被本 change 改变：它维持现状（裸换行）。因此 code 模式下两个键的行为从此不同
-——这是知情的不对称（`Shift-Enter` 成为「插一个不缩进的裸换行」的逃生口），也是本 change 的显式
+`Shift-Enter` 在矩形且未降级的 grid 表格内 SHALL 与 `Enter` 同判据（同列下移 / 原位 /
+选区只消费），由 `editor.ts` 的 markupKeymap 单独委托同一命令体；其余上下文 `Shift-Enter`
+MUST NOT 被本 change 改变：它维持现状（裸换行）。因此 code 模式下两个键的行为从此不同——这是
+知情的不对称（`Shift-Enter` 成为「插一个不缩进的裸换行」的逃生口），也是本 change 的显式
 Non-goal。
 
 #### Scenario: 裸 marker 行空项 Enter 退出（M461，Obsidian 惯例）
@@ -1190,6 +1204,29 @@ Non-goal。
 - **WHEN** 配置 `{"editor": {"auto_indent": false}}` 后启动，在 code 模式的文件里按 `Enter`
 - **THEN** 新行为裸换行（退回本次变更之前的行为）
 - **AND** 同样配置下，md 的 `- alpha` 行按 `Enter` 仍续写 `- `（本键 MUST NOT 关掉既有的续行行为）
+
+#### Scenario: grid 表格 cell 内 Enter 移到同列下一数据行
+
+- **WHEN** 文档为 `| h1 | h2 |\n| --- | --- |\n| c1 | c2 |\n| d1 | d2 |`，光标位于表头第二个
+  cell 的 `h2` 内容区，按 `Enter`（或 `Shift-Enter`）
+- **THEN** 文档逐字节不变，光标位于第一数据行同列 cell 的 `c2` 内容起点；再按一次落到 `d2`；
+  末数据行再按后光标原位、文档仍不变
+- **AND** 两个键在 grid 内走同一判据；`)` / 引用内表 / 无首尾 pipe 与转义 pipe 形态同构
+
+#### Scenario: grid 表格的边界位置与降级表对照
+
+- **WHEN** 光标分别位于分隔行、行首 / 尾管道空隙、引用前缀（如 `> | h1 | h2 |` 的表头行）
+  与最后数据行，按 `Enter`；随后在非矩形 / 降级表的 cell 内按同一键
+- **THEN** 前四种位置只消费、caret 与文档逐字节不变；降级表仍插入原生源码换行（可由显式
+  保存载荷复核盘上字节），不进入 grid 导航
+- **AND** grid 外的 `Enter` / `Shift-Enter` 与既有段落行为逐字节一致
+
+#### Scenario: grid 表格选区、配置与只读边界
+
+- **WHEN** 在 grid cell 内选中跨 cell 的非空选区后按 `Enter` / `Shift-Enter`；在
+  `editor.auto_indent = false` 下重复 cell 内 Enter；在只读会话中重复同一按键
+- **THEN** 非空选区只消费按键，文档与选区逐字节不变且不新增撤销步；`auto_indent = false`
+  仍执行同列下移；只读会话不产生任何文档变更
 
 #### Scenario: 缺字段时的默认与类型边界
 
