@@ -60,4 +60,4 @@ Lumir 的源码保真铁律与 Obsidian 路线更接近。本提案因此不把�
 
 ## 节点 2：归档记录（实现完成后填写）
 
-当前状态：implemented = 否（提案阶段）；released = 否（本批不打包）；machine PASS = 仅诊断与制品校验，不代表实现；native PASS = 不适用（节点 1 后才进入真机验收）；archived = 否（待实现与归档）。
+当前状态：implemented = 是（提交 `77e4b1a9`；生产代码、合同、单元 / Chromium 场景与真机验收场景同批）；released = 否（本批不打包）；machine PASS = 是（`pnpm test` 2364/2364；Chromium `list-semantics-dec05` 8/8、`editor-transition-matrix` 8/8；`scripts/gate.sh quick` `GATE RESULT: 13/13 PASS（SKIP 0）`；`scripts/gate.sh visual` 的 visual-regression 2113/2113 PASS，combined 结果 14/15 的唯一 FAIL 是既有的 `link-suggest` 万文件过滤计时测试在负载下超预算（隔离复跑 2364/2364 PASS，与本次改动无关））；native PASS = 未跑（场景 894 已新增并通过套件静态校验，真机执行待主会话）；archived = 否（待独立评审与归档）。

@@ -17,7 +17,7 @@
 ## 3. 验证与收尾
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [ ] 3.2 `pnpm test`、相关 Chromium 场景与 `scripts/gate.sh quick` 通过；涉及视觉实现时按视觉门禁纪律跑本地像素层。
-- [ ] 3.3 新增／修改的断言逐条做反向必红实测：分别破坏必要空行、无空格候选识别、多行一致性降级和一次 undo，确认对应断言判红；恢复后判绿，红／绿读数落 `.local/`。
+- [x] 3.2 `pnpm test`、相关 Chromium 场景与 `scripts/gate.sh quick` 通过；涉及视觉实现时按视觉门禁纪律跑本地像素层。
+- [x] 3.3 新增／修改的断言逐条做反向必红实测：分别破坏必要空行、无空格候选识别、多行一致性降级和一次 undo，确认对应断言判红；恢复后判绿，红／绿读数落 `.local/`。
 - [ ] 3.4 真机验收场景 PASS，证据落 `.local/acceptance/`；未跑不得记 native PASS。
 - [ ] 3.5 节点 2 记录按 workflow 五态与失败四类归因填写；独立评审、门禁、规格对账与归档审计完成后方可归档。
