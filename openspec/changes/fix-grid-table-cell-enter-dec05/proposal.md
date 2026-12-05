@@ -34,14 +34,33 @@
 - 影响的代码/系统：`src/enter-indent.ts`、`src/cell-geometry.ts` 与 `src/editor.ts` 的 Enter / Shift-Enter 装配；独立模型、状态矩阵、Chromium 与真机验收。
 - 关联约束：ADR 0003 §3 源文件铁律；ADR 0006 的 Emacs keybinding PKM 定位；org-mode `org-table-next-row` 先例；REVIEW.md「同一语义两处真源」「读不到当成空」。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+### 状态分列
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现待完成 | 待填 commit |
+| implemented | 是 | 实现 `3d1fa46c`；P2 返修 `ca27de9e3e1a30f02a49f70888c89799e28b6454` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待门禁 | 待填 GATE RESULT 与日志 |
-| native PASS | 否：待真机 | 待填场景与 `.local/acceptance/` 指针 |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；`pnpm test` 2382/2382；validate 40/40。日志 `.local/missions/fix-grid-table-cell-enter-dec05/gate-quick-ca27de9e.log` / `gate-visual-ca27de9e.log` |
+| native PASS | 是 | 896 最终 19 断言 / 0 失败；03 / 59 回归分别 15 / 29 断言、0 失败。证据 `.local/acceptance/2026-12-05-grid-table-enter-native-final/` 与 `2026-12-05-grid-table-enter-native-r2/` |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数待填 |
 
-归档前补五要件事实与指针；归档后补包装器输出、修链读数、归档提交和 `--archived` 审计。失败按产品缺陷 / 测试 oracle 缺陷 / 环境 INVALID / 需求或视觉迭代分列。
+### 归档前五要件
+
+1. **方案已批准**：Alex 通过 `delegate` 授权常规交互自裁；选择有 org-table 先例的下一行同列导航，理由与边界已在本提案节点 1 明示。
+2. **独立 reviewer 结论 clean / merge**：K3.1 Pro 最终 clean/merge 绑 `ca27de9e3e1a30f02a49f70888c89799e28b6454`；初轮 P2 多字节 oversize 与内部 pipe 归属均已修复，剩余场景疑点经真实生产链路复核后撤回。
+3. **tasks 完成或有放弃理由**：1.1–2.5 全部完成；2.6 是归档后步骤，保持未勾，不是放弃项。
+4. **门禁与真机证据通过**：quick 13/13、完整 visual 15/15、native 896/03/59 全绿；native 哨兵在“只消费不移动”变异下精确判红，恢复后 PASS，见 `native-reverse-red.md`。
+5. **规格对账无丢段**：delta = `editor-live-preview` 1 条 MODIFIED；MODIFIED 保留全部旧 requirement 与 Scenario；archive-check / validate / docs-check 通过，backlog 队列仅一条本 change 条目。
+
+### 失败归类
+
+- **产品缺陷**：初轮 oversize 与内部 pipe 两个 P2 已修复并反向验证；最终无未修 P1/P2。
+- **测试 oracle / 驱动缺陷**：896 首轮大写 Q 被注入为小写 q，修正为小写 sentinel；不属于产品 FAIL。
+- **环境 INVALID / 非本 change flake**：`link-suggest` 计时在负载下偶发超预算，目标与全量复跑通过；不计本 change 产品缺陷。
+- **需求或视觉迭代**：本 change 是报告授权的表格导航行为合同，不更新视觉基线。
+
+### 归档后记录
+
+待归档提交、`--archived` 审计、合并与 CI 终态取得后填写。
