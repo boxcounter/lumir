@@ -24,4 +24,4 @@
   - 最终 153 PASS 21 断言 / 0 失败：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-05-list-semantics-final-a773be07/153-ordered-list-auto-mode/status.txt`。
   - 历史（返修前）：894 首轮 FAIL 归因场景 oracle / 驱动缺陷，修正 `85174386` 后 r2 PASS；153 PASS。旧结果不作为当前最终状态。
 - [x] 3.5 节点 2 记录按 workflow 五态与失败四类归因填写；独立评审 clean / merge、门禁与真机证据、归档前规格对账（archive-check 门禁模式 / validate / 队列唯一）完成。
-- [ ] 3.6 归档提交后跑 `node scripts/openspec-archive-check.mjs --archived stabilize-list-editing-semantics-dec05` 审计 PASS 并记录；merge / push / CI 由主会话执行。此项是归档后步骤，归档前不勾。
+- [x] 3.6 归档提交 `b0454d9e` 后执行 `node scripts/openspec-archive-check.mjs --archived stabilize-list-editing-semantics-dec05`，取得 `PASS（1 条 MODIFIED，对比 9 段；人工恢复 0 段，声明认领 0 段）`；实现合并 `65e616d8`，push / CI 由批次收尾执行。

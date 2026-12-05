@@ -58,7 +58,7 @@ Lumir 的源码保真铁律与 Obsidian 路线更接近。本提案因此不把�
 - 影响的代码/系统：预计限 `src/enter-indent.ts` 与 `src/preview/lists.ts` 的判定和事务合成，以及对应单测、编辑模型、Chromium 场景和真机验收场景。当前证据不支持重写通用渲染管线。
 - 关联约束：ADR 0002 §6 性能合同；ADR 0003 §3 源文件格式铁律；`docs/process/rendering-defect-contract-first.md`；REVIEW.md「同一语义两处真源」与假绿防线。
 
-## 节点 2：归档前记录
+## 节点 2：归档记录
 
 ### 状态分列
 
@@ -66,7 +66,7 @@ Lumir 的源码保真铁律与 Obsidian 路线更接近。本提案因此不把�
 - **released = 否**：本批不打包。
 - **machine PASS = 是**：最终 `scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；最终完整 `scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；全量单测（串行）2366/2366 PASS（`unit-full-serial.log`）；`openspec validate --all --strict` 40 passed / 0 failed；`scripts/docs-check.sh` PASS（`docs-check-final.log`）。门禁日志：`.local/missions/stabilize-list-editing-semantics-dec05/gate-quick-final-a773be07.log`、`gate-visual-final-a773be07-r2.log`。
 - **native PASS = 是**：最终 894 PASS 31 断言 / 0 失败；153 PASS 21 断言 / 0 失败。status：`.local/acceptance/2026-12-05-list-semantics-final-a773be07/894-list-edit-continuity-dec05/status.txt`、`.local/acceptance/2026-12-05-list-semantics-final-a773be07/153-ordered-list-auto-mode/status.txt`（同目录 `summary.md`）。
-- **archived = 否**：待归档；归档提交后按 tasks 3.6 跑 `--archived` 审计并记录。
+- **archived = 是**：归档提交 `b0454d9e`；`node scripts/openspec-archive-check.mjs --archived stabilize-list-editing-semantics-dec05` 输出 `PASS（1 条 MODIFIED，对比 9 段；人工恢复 0 段，声明认领 0 段）`。
 
 ### 归档前五要件
 
@@ -82,3 +82,10 @@ Lumir 的源码保真铁律与 Obsidian 路线更接近。本提案因此不把�
 - **完整 visual 1491 端口那轮 14/15 → 环境 INVALID**：端口 / 实例冲突导致该轮无效，不计产品 FAIL；最终完整 visual 为 15/15 PASS，历史 14/15 不是当前最终状态。
 - **既有 `link-suggest` 负载计时断言超预算 → 非本 change 产品缺陷**：该测试对并发负载敏感，单独复跑 15/15 PASS；不计入本 change 产品 FAIL。
 - **K3 评审反例 → 产品缺陷，已全部返修**：通用新项前缀 / loose 拆分误删上游空行等反例均归为产品缺陷，已由 `c1172e3a` / `a773be07` 修复；K3 终审 clean / merge，无新 P1/P2。
+
+### 归档后记录
+
+- 实现合并：`65e616d8`。合并后 master quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/missions/stabilize-list-editing-semantics-dec05/gate-quick-master-65e616d8.log`）；真机 894 / 153 2/2 PASS（`.local/acceptance/2026-12-05-list-semantics-master-65e616d8/`）。
+- 归档包装器：`Totals: + 1, ~ 1, - 0, → 0`；归档目录 `openspec/changes/archive/2026-12-05-stabilize-list-editing-semantics-dec05/`；修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）；`openspec-links: PASS（校验 728 条相对链接，全部可达）`。
+- 归档提交：`b0454d9e`。归档后审计：`openspec-archive-check: PASS（1 条 MODIFIED，对比 9 段；人工恢复 0 段，声明认领 0 段）`，证据 `.local/missions/stabilize-list-editing-semantics-dec05/archive-audit.log`。
+- released 仍为否：本批不打包；push 与远端 CI 终态由批次收尾记录。
