@@ -6,6 +6,15 @@
 # （顶层空物理行；组合容器只含外层缩进 + 引用前缀），三个 item 保留、一次撤销完整还原。
 # 引用容器数量 / 解析树归属归 unit（真 lezer）与 chromium 层；AX 不暴露列表层级与 marker widget。
 # 另附无尾随空白的 `1.` 候选：Enter 空项退出在同一真栈上生效（装饰与命令同源）。
+#
+# 2026-12-05 真机 run 的 FAIL 全部归因为**本场景 oracle / 驱动缺陷，不计产品 FAIL**
+# （证据 .local/acceptance/2026-12-05-list-semantics-native/894-list-edit-continuity-dec05/）：
+#   1. AXTextArea.value 把 marker 与正文序列化成 `1.\nbbbbbbb`（不是源码同串 `1. bbbbbbb`）；
+#      起点 / z 断言误按源码同串判，产品实际落盘 file.exact 与一次 undo 均 PASS。
+#   2. focusWindow.click 的落点在第 1 行 `- parent`；组合容器多按一次 ⌃N 到了第 4 行
+#      （第二项）正文起点，file.exact 因此按第二项拆分形态失败，不是容器合法化缺陷。
+# 修正：起点一律 `file.exact` 验源码 + `editor.has` 只验正文；z / 撤销用唯一子串
+# `zbbbbbbb` / `bbbbbbb` 与负向 `z`；组合容器改两次 ⌃N（第 3 行 = 首项正文起点）。
 id: "894-list-edit-continuity-dec05"
 item: 894
 tier: full
@@ -18,10 +27,12 @@ steps:
   - name: 起点：顶层 fixture 打开且是两 item 的合法有序列表
     do: clickEditor
     expect:
-      - label: 起始形态：首项与第二项在
-        editor: { has: "1. bbbbbbb" }
-      - label: 起始形态：第二项在
-        editor: { has: "2. ccccccc" }
+      - label: 起始源码逐字是两 item 有序列表（不猜 AX 的 marker 序列化）
+        file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
+      - label: 起始正文：首项正文在（AX 把 marker 与正文序列化成不同行）
+        editor: { has: "bbbbbbb" }
+      - label: 起始正文：第二项正文在
+        editor: { has: "ccccccc" }
       - shot: 起点-顶层
 
   - name: 建立 key window 与编辑器焦点（真键盘通道前置）
@@ -75,10 +86,8 @@ steps:
     keys: ["z"]
     gapMs: 150
     expect:
-      - label: z 落在新 2. 项正文起点（`2. zbbbbbbb`）
-        editor: { has: "2. zbbbbbbb" }
-      - label: 区分度反向对照：MUST NOT 落在空首项或行尾
-        editor: { not: "1. z" }
+      - label: z 落在新 2. 项正文起点（唯一子串 zbbbbbbb；不要求 marker 与正文同串）
+        editor: { has: "zbbbbbbb" }
 
   - name: 一次 ⌘Z 撤回 z（不回到 Enter 之前）
     do: keys
@@ -86,9 +95,9 @@ steps:
     gapMs: 150
     expect:
       - label: z 已撤回，新 2. 项正文还原
-        editor: { has: "2. bbbbbbb" }
-      - label: 对照：z 不在
-        editor: { not: "2. z" }
+        editor: { has: "bbbbbbb" }
+      - label: 对照：z 不在（负向 z）
+        editor: { not: "z" }
 
   - name: 再一次 ⌘Z 撤回 Enter 并落盘
     do: keys
@@ -109,8 +118,14 @@ steps:
     file: list-edit-split-quote.md
     marker: "bbbbbbb"
     expect:
-      - label: 起点：外层列表项与引用内列表在
-        editor: { has: "> 1. bbbbbbb" }
+      - label: 起始源码逐字是外层列表 + 引用内两 item 有序列表
+        file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
+      - label: 起始正文：外层列表项正文在
+        editor: { has: "parent" }
+      - label: 起始正文：引用内首项正文在（AX 把 marker 与正文序列化成不同行）
+        editor: { has: "bbbbbbb" }
+      - label: 起始正文：引用内第二项正文在
+        editor: { has: "ccccccc" }
       - shot: 起点-组合容器
 
   - name: 建立焦点
@@ -123,9 +138,9 @@ steps:
     as: 组合拆分前
     file: list-edit-split-quote.md
 
-  - name: 光标到引用内首项正文起点（⌃N 三次到第 4 行、⌃A 行首）
+  - name: 光标到引用内首项正文起点（⌃N 两次到第 3 行；focusWindow.click 落在第 1 行 parent）
     do: keys
-    keys: ["ctrl+n", "ctrl+n", "ctrl+n", "ctrl+a"]
+    keys: ["ctrl+n", "ctrl+n", "ctrl+a"]
     channel: cgevent
     gapMs: 150
 
@@ -249,9 +264,10 @@ teardown:
 
 1. **正观测配负向断言**：Enter 是盲发注入，丢键时「旧形态不在」会静默变绿；因此每条落盘
    断言都先要 `file.changedSince`，并保留 `exact` 全文判据（不是子串）。
-2. **选区不靠 AX**：真机 AX 不暴露 caret 几何；用例 1 用「键入 z 落在哪」读出光标位
-   （`2. zbbbbbbb`），并用「MUST NOT 落在空首项」作反向对照。精确选区与一次 undo 的
-   选区恢复由 unit / chromium 层判定。
+2. **选区不靠 AX，也不猜 AX 的 marker 序列化**：真机 AX 不暴露 caret 几何，且
+   `AXTextArea.value` 会把 marker 与正文序列化成 `1.\nbbbbbbb`（不是源码同串）；用例 1
+   用唯一子串 `zbbbbbbb` 读落点，撤销后用 `bbbbbbb` + 负向 `z`，不要求 marker 与正文同串。
+   精确选区与一次 undo 的选区恢复由 unit / chromium 层判定。
 3. **解析树与 marker widget 不在本场景**：AX 不暴露列表层级与 widget；容器计数、逐行
    marker 数量、行高与 padding 归 `tests/unit/list-structure-continuity.test.ts`、
    `tests/unit/bare-marker-block.test.ts` 与 `tests/visual/scenes/list-semantics-dec05.spec.ts`。
@@ -259,6 +275,10 @@ teardown:
 
 ## 已知边界
 
+- **AX 序列化口径**：`AXTextArea.value` 会把 marker 与正文分行（`1.\nbbbbbbb`），本场景
+  因此只用 `file.exact` 判源码、`editor.has` 只判唯一正文子串；不把 AX 形状当源码。
+  2026-12-05 首次真机 run 的起点 / z FAIL 即误按源码同串判——归因本场景 oracle 缺陷，
+  不计产品 FAIL（产品实际 `file.exact` 与一次 undo 均 PASS）。
 - 光标精确列、解析树祖先链、目标列表 tight/loose 与多行裸 marker 的逐行呈现由单测与
   Chromium 场景覆盖；真机不复跑矩阵（注入成本与判据增量不成比例）。
 - 用例 3 不保存（只判编辑器文档与零写盘）；保存载荷由用例 1 / 2 的 `file.exact` 负责。
