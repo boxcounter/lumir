@@ -544,7 +544,7 @@ test("正文对拍：固定前缀 + 随机序列（4 worlds × seeds），doc / 
 
 test("首项正文起点 Enter：独立模型与生产同值（合法化空行 + 保留空首项分隔）", () => {
   // 期望值全部由独立模型算出；生产只当适配器。覆盖 . / ) 、前导段落 / 无前导 / 空行之后 /
-  // 非首项 / 正文中间 / 无空格裸候选退出 / 裸 `2.` 普通换行。
+  // 非首项 / 正文中间 / 段落后无空格 `1.` / `2.` 均走普通换行（无分隔空白不再是候选）。
   const cases: Array<{ doc: string; caret: number }> = [
     { doc: "intro\n1. item\n2. second\n", caret: "intro\n1. ".length },
     { doc: "aaaa\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n1. ".length },
@@ -630,18 +630,26 @@ test("单项首项正文起点 Enter：结构仍为两 item OrderedList，一次
   );
 });
 
-test("模型自检：无尾随空白的 `1.` / `1)` 是裸候选（Enter 退出 / Backspace 删除）", () => {
-  for (const doc of ["para\n1.", "para\n1)"]) {
-    assert.deepEqual(bareBackspacePositions(doc), [doc.length], `${JSON.stringify(doc)}：内容起点应可裸行 Backspace`);
+test("模型自检：无分隔空白的 `1.` / `1)` 不再是裸候选（普通文本命令）", () => {
+  // change require-list-marker-separator-dec05：行尾无空白的 marker 只在真列表里是空项；
+  // 段落后形态既不是候选，也不触发整 marker Backspace / Enter 退出。
+  for (const doc of ["para\n1.", "para\n1)", "para\n2.", "para\n9)"]) {
+    assert.deepEqual(bareBackspacePositions(doc), [], `${JSON.stringify(doc)}：不再是裸候选`);
     const model = new BodyOracle(doc, doc.length);
     model.bareMarkerBackspace();
-    assert.equal(model.doc, "para\n", "Backspace 删 marker、留空行");
+    assert.equal(model.doc, doc, "模型不接管时逐字节不变");
+    model.enter();
+    assert.equal(model.doc, `${doc}\n`, "无分隔空白 marker 上的 Enter 是普通换行");
   }
-  // `2.` 不是候选：Backspace 不接管，Enter 落回普通换行（生产同样路径）。
-  assert.deepEqual(bareBackspacePositions("para\n2."), []);
-  const plain = new BodyOracle("para\n2.", "para\n2.".length);
-  plain.enter();
-  assert.equal(plain.doc, "para\n2.\n");
+  // 真列表空项仍是 M399 退出：文档首部的 `1.` / `9)` 空格命令不变。
+  for (const doc of ["1.", "1)", "9)"]) {
+    const model = new BodyOracle(doc, doc.length);
+    model.enter();
+    assert.equal(model.doc, "", `${JSON.stringify(doc)}：真列表空项 Enter 仍退出`);
+  }
+  const real = new BodyOracle("1. a\n2.", "1. a\n2.".length);
+  real.enter();
+  assert.equal(real.doc, "1. a\n", "真列表空第二项 Enter 仍退出");
 });
 
 test("正文对拍：一次 undo 撤销结构步（列表 Enter / 裸 marker Backspace），一次 redo 恢复", () => {

@@ -31,14 +31,14 @@ steps:
   # 回读判据：value 里 "alpha" 基线 0 次 → 恰 1 次（widget 只替换 marker，内容字面在场）。
   # 空格那一键若丢（盲发通道无回读）则 widget 不触发、「1. alpha」不成列表项——下游断言如实红，
   # 不为它配重试（重试会把空格重复插入，反而制造「1.  alpha」这类脏文本）。
-  # dec05 起无尾随空白的 `1.` 也是活动行候选（change stabilize-list-editing-semantics-dec05），
-  # 「无尾空格 ⇒ 不进列表态」的旧前提不再成立：因此 marker 拆成「1（可回读）+ .（盲发）」，
-  # `.` 一落即 widget 接管，避免把「value 不再字面含 1.」误判成注入未落地。
+  # change require-list-marker-separator-dec05 起，无尾随空白的 `1.` 不再是候选：`.` 一落
+  # 仍显示同一行原文，首个 ASCII 空格才触发列表态。marker 仍拆成「1（可回读）+ . + 空格」，
+  # 空格是唯一会触发 widget 接管的键；此前注入配方（旧 dec05 的 `.` 即候选）已不再适用。
   # 失效条件：widget 的 AX 序列化形态变化（例如内容也不再字面在场）时，回读判据需重取。
   - name: 输入 marker 的首字符「1」（单字符可回读；单独的 `1` 不是候选、不触发 widget 序列化）
     do: type
     text: "1"
-  - name: 补「.」与尾空格（盲发：`.` 一落即成活动行候选、widget 接管后 value 不保证字面回读；空格继续触发列表态）
+  - name: 补「.」与首个分隔空格（盲发：`.` 后仍是原文；空格触发列表态，widget 接管后 value 不保证字面回读）
     do: keys
     keys: [".", " ", "ctrl+e"]
     gapMs: 150

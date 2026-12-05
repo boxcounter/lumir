@@ -82,7 +82,7 @@ IME 策略、测试指针。
 | id | 定位（文件 · 函数 · widget · #） | span | 显露 | 指针 / 只读 | 几何写入者 | IME | 测试指针 |
 |---|---|---|---|---|---|---|---|
 | `callout-label` | `callout.ts` · `calloutMarkerDecorations` · `CalloutLabelWidget` · 1 | inline | 行严格重叠：callout 首行被选区触及即显示 `[!type]` 源码 | 不消费；只读同左 | `theme.ts` `.cm-lp-callout-type` | 原生 | `tests/visual/scenes/callout.spec.ts`、`tests/visual/scenes/m119-callout-source.spec.ts` |
-| `list-marker-first` | `lists.ts` · `ListLayout.build` · `ListMarker` · 1 | inline | 恒渲染：真列表项首行 marker 不看选区 | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` + `--lp-list-marker` | 共享 | `tests/unit/list-indent.test.ts`、`tests/visual/scenes/lists.spec.ts` |
+| `list-marker-first` | `lists.ts` · `ListLayout.build` · `ListMarker` · 1 | inline | 恒渲染：真列表项首行 marker 不看选区（唯一例外：活动无空格真空项显示原文，见 lists.md B1） | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` + `--lp-list-marker` | 共享 | `tests/unit/list-indent.test.ts`、`tests/visual/scenes/lists.spec.ts` |
 | `list-continuation-indent` | `lists.ts` · `ListLayout.build` · `hide` · 1 | inline | 恒渲染：真续行行首缩进不看选区 | 不消费；只读同左 | `lists.ts` 行样式 `--lp-list-body` | 共享 | `tests/unit/list-lazy-continuation.test.ts`、`scripts/acceptance/scenarios/120-list-lazy-continuation-indent.md` |
 | `list-marker-bare` | `lists.ts` · `ListLayout.build` · `ListMarker` · 2 | inline | 行相接：裸 marker 行进入编辑态才渲染 | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` | 共享 | `tests/unit/ordered-list-auto-mode.test.ts`、`tests/visual/scenes/lists.spec.ts` |
 | `list-setext-shield` | `lists.ts` · `ListLayout.build` · `SourceShield` · 1 | inline | 行相接：setext 候选行进入编辑态才屏蔽 `- ` | 不消费；只读同左 | `lists.ts` 行样式（不另加几何） | 共享（组合删除的原子节点） | `tests/unit/ordered-list-auto-mode.test.ts`、`scripts/acceptance/scenarios/271-ime-list-composition-wkwebview.md` |

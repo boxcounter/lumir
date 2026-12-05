@@ -1,19 +1,20 @@
-// 裸 marker 候选的活动行语义与块级降级（change stabilize-list-editing-semantics-dec05；
-// 合同 docs/specs/lists.md 的 B1 / B4）。
+// 裸 marker 候选的活动行语义与块级降级（change stabilize-list-editing-semantics-dec05，
+// change require-list-marker-separator-dec05 修订；合同 docs/specs/lists.md 的 B1 / B4）。
 //
 // 两条合同：
-//   1. 无尾随空白的 `1.` / `1)`（仅起始编号 1）在光标驻留时与 `1. ` / `1) ` 一样是候选；
-//      渲染、Enter 空项退出、内容起点 Backspace、水平原子导航与 IME 内容起点判定同源，
-//      MUST NOT 只改装饰而让命令仍按普通段落处理。
-//   2. 同一段落容器内无空行分隔的相邻有序裸 marker 行组成一个候选块；多行都未形成真列表时
-//      整块按字面文本降级，MUST NOT 只给光标所在行补 widget。不同容器（引用 / 外层列表 /
-//      段落）分块；单行候选仍按第 1 条反馈。
+//   1. 空 marker 行只有在 marker 后存在首个 ASCII 空格 / tab 时才是候选；带分隔空白的
+//      `1. ` / `1) ` / `2. abc` 等保持既有渲染与命令。行尾无分隔空白的 `1.` / `1)` 不再是
+//      裸候选（活动行显示原文，Enter / Backspace / 导航 / IME 走普通文本路径）；真列表空项
+//      由语法树接管。
+//   2. 同一段落容器内无空行分隔的相邻有序 marker 文本组成一个候选块；多行都未形成真列表时
+//      整块按字面文本降级，MUST NOT 只给光标所在行补 widget。无空格的 `1.` 虽已不是候选，
+//      仍是观察块里的 marker 文本。不同容器（引用 / 外层列表 / 段落）分块；单行候选仍按
+//      第 1 条反馈。
 //
 // 本层用**真 lezer 解析器** + 生产纯函数（`listLineRender` / `listHiddenRangeAt` /
 // `listContentStartAt` / `bareListMarkerLine`）与生产 Enter / Backspace 命令体（假 view）。
-// 反向必红见 .local/missions/stabilize-list-editing-semantics-dec05/：关掉多行降级后
-// 「整块原文 / 无原子步」断言必须变红；删掉无空格候选识别后 Enter / Backspace / 导航 / IME
-// 四组断言必须同时变红。
+// 反向必红见 .local/missions/require-list-marker-separator-dec05/：关掉多行降级后
+// 「整块原文 / 无原子步」断言必须变红；退回无空格候选后「原文 / 普通命令」断言必须变红。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -31,6 +32,7 @@ import {
   listHiddenRangeAt,
   listLineInfo,
   listLineRender,
+  markerTextAt,
 } from "../../src/preview/lists.ts";
 import { backspaceBareMarkerLine, enterWithAutoIndent } from "../../src/enter-indent.ts";
 import type { EditorMode } from "../../src/bindings/EditorMode.ts";
@@ -96,33 +98,27 @@ function pressBackspace(doc: string, caret: number) {
 }
 
 // ---------------------------------------------------------------------------
-// A. 活动行候选识别：无空格 `1.` / `1)` 与有空格形态同形；`2.` 等不扩面
+// A. 活动行候选识别：只有首个分隔空白构成候选；无空格 EOL 形态已撤回
 // ---------------------------------------------------------------------------
 
-test("无空格候选：`para\\n1.` / `para\\n1)` 在光标驻留时按候选渲染，源码字节不变", () => {
-  for (const [doc, marker, hidden] of [
-    ["para\n1.", "1.", { from: 5, to: 7 }],
-    ["para\n1)", "1)", { from: 5, to: 7 }],
-    ["para\n  1.", "1.", { from: 5, to: 9 }],
-    ["> para\n> 1.", "1.", { from: 7, to: 11 }],
-  ] as const) {
+test("无空格 EOL marker 不再是候选：段落后 `1.` / `1)` / `2.` 均显示原文，无隐藏区间", () => {
+  for (const doc of ["para\n1.", "para\n1)", "para\n2.", "para\n9)", "para\n  1.", "> para\n> 1."]) {
     const rows = renders(doc, true);
-    assert.equal(rows[1].bare, marker, `${JSON.stringify(doc)}：第 2 行应为候选`);
-    assert.deepEqual(rows[1].hidden, hidden, `${JSON.stringify(doc)}：隐藏区间不符`);
+    assert.equal(rows[1].bare, null, `${JSON.stringify(doc)}：第 2 行不得成为候选`);
+    assert.equal(rows[1].hidden, null, `${JSON.stringify(doc)}：不得隐藏任何源码`);
   }
+  // 非编辑态同值（门控不改文档；两种状态都是原文）。
+  assert.deepEqual(renders("para\n1.", false), renders("para\n1.", true));
 });
 
-test("无空格候选不扩面：`2.` / `2)` / 带正文的无空白 marker 不是候选", () => {
-  assert.equal(renders("para\n2.", true)[1].bare, null, "`2.` 不能打断段落，不是候选");
-  assert.equal(renders("para\n2)", true)[1].bare, null);
-  assert.equal(renders("para\n1.x", true)[1].bare, null, "marker 后无空白且有正文不是候选");
-  assert.equal(renders("para\n1234567890.", true)[1].bare, null);
-});
-
-test("有空格形态保持既有候选；单行 `2. abc` 仍是候选", () => {
+test("候选只在首个 ASCII 空格 / tab 之后成立；`1.x` / 超长编号不是候选", () => {
   assert.equal(renders("para\n1. ", true)[1].bare, "1.");
+  assert.equal(renders("para\n1.\t", true)[1].bare, "1.", "tab 也是分隔空白");
   assert.equal(renders("para\n2. abc", true)[1].bare, "2.");
-  assert.equal(renders("para\n+ ", true)[1].bare, "+");
+  assert.equal(renders("para\n1.x", true)[1].bare, null, "marker 后无空白且有正文不是候选");
+  assert.equal(renders("para\n1.\u00a0", true)[1].bare, null, "NBSP 不是分隔空白");
+  assert.equal(renders("para\n1.\u3000", true)[1].bare, null, "全角空格不是分隔空白");
+  assert.equal(renders("para\n1234567890.", true)[1].bare, null);
 });
 
 test("真列表 / setext / 代码块内的同形文本不被候选抢", () => {
@@ -196,8 +192,10 @@ test("多行降级按容器分块：同段落相邻行降级，跨容器的单�
   for (const index of [1, 2, 3]) {
     assert.equal(renders(quote, true)[index].bare, null, `引用内多行块第 ${index + 1} 行降级`);
   }
-  const quoteSingle = "> para\n> 1.";
-  assert.equal(renders(quoteSingle, true)[1].bare, "1.", "引用内单行候选仍反馈");
+  // 无空格的 `1.` 已不是候选，但仍参与 B4 观察块：它不隐藏、相邻带空白行也不得单独出 widget。
+  assert.equal(renders("> para\n> 1.", true)[1].bare, null, "引用内单行无空格 marker 是原文");
+  const quoteSingle = "> para\n> 1. ";
+  assert.equal(renders(quoteSingle, true)[1].bare, "1.", "引用内带分隔空白的单行候选仍反馈");
 });
 
 test("外层列表项内的零缩进 lazy 多行块：整块降级；单行仍候选", () => {
@@ -211,14 +209,17 @@ test("外层列表项内的零缩进 lazy 多行块：整块降级；单行仍�
   }
 });
 
-test("bareMarkerBlockDegraded：相邻同容器有序裸行才整块降级；编号 / 分隔符不参与划界", () => {
+test("bareMarkerBlockDegraded：相邻同容器有序 marker 文本才整块降级；无空格 `1.` 仍参与划界", () => {
   const doc = "aaaa\n1.\n2) bbbbbbb\n3. ccccccc";
   const state = stateAt(doc);
   const tree = syntaxTree(state);
-  for (const number of [2, 3, 4]) {
+  // 无空格的 `1.` 不再是候选，但仍是观察块里的有序 marker 文本（`markerTextAt` 识别）。
+  assert.equal(bareListMarkerLine(tree, state.doc, state.doc.line(2)), null, "无空格 `1.` 不是候选");
+  assert.ok(markerTextAt(state.doc.line(2).text, state.doc.line(2).from), "文本级仍识别行尾形态");
+  for (const number of [3, 4]) {
     const line = state.doc.line(number);
     const marker = bareListMarkerLine(tree, state.doc, line);
-    assert.ok(marker, `第 ${number} 行应是裸 marker 行`);
+    assert.ok(marker, `第 ${number} 行应是带分隔空白的候选`);
     assert.equal(bareMarkerBlockDegraded(tree, state.doc, line, marker), true, `第 ${number} 行应整块降级`);
   }
   const singleState = stateAt("para\n2. abc");
@@ -233,53 +234,77 @@ test("bareMarkerBlockDegraded：相邻同容器有序裸行才整块降级；编
 // C. 命令与装饰同源：Enter 退出 / Backspace / 水平原子步 / IME 内容起点
 // ---------------------------------------------------------------------------
 
-test("无空格候选 Enter：空项退出与 `1. ` 同口径，一次事务", () => {
-  for (const doc of ["para\n1.", "para\n1)", "> para\n> 1."]) {
-    const result = pressEnter(doc, doc.length, { history: true });
+test("无空格 EOL marker 上的 Enter：段落后是普通换行；真列表空项仍 M399 退出", () => {
+  const plain = pressEnter("para\n1.", "para\n1.".length, { history: true });
+  assert.equal(plain.handled, true, "普通文本换行由 Enter 命令体接管");
+  assert.equal(plain.dispatches, 1, "必须只产生一个事务");
+  assert.equal(plain.state.doc.toString(), "para\n1.\n", "段落后无空格 marker 走普通换行");
+  assert.equal(plain.state.selection.main.head, "para\n1.\n".length, "光标落在新行末尾");
+  let undone = plain.state;
+  undo({ state: plain.state, dispatch: (tr: Transaction) => { undone = tr.state; } });
+  assert.equal(undone.doc.toString(), "para\n1.", "一次 undo 应逐字还原");
+
+  // 真列表空项：文档首部 / 空行后 / 列表续项（含全部合法编号），结构命令不因活动 reveal 改变。
+  for (const [doc, expected] of [
+    ["1.", ""],
+    ["1)", ""],
+    ["9)", ""],
+    ["aaaa\n\n2.", "aaaa\n\n"],
+    ["1. a\n2.", "1. a\n"],
+  ] as const) {
+    const result = pressEnter(doc, doc.length);
     assert.equal(result.handled, true, `${JSON.stringify(doc)}：Enter 应接管`);
-    assert.equal(result.dispatches, 1, `${JSON.stringify(doc)}：必须只产生一个事务`);
-    const expected = doc.startsWith(">") ? "> para\n> " : "para\n";
-    assert.equal(result.state.doc.toString(), expected, `${JSON.stringify(doc)}：退出结果不符`);
-    assert.equal(result.state.selection.main.head, expected.length, `${JSON.stringify(doc)}：光标应落在删后位置`);
-    const undone = (() => {
-      let next = result.state;
-      undo({ state: result.state, dispatch: (tr: Transaction) => { next = tr.state; } });
-      return next.doc.toString();
-    })();
-    assert.equal(undone, doc, `${JSON.stringify(doc)}：一次 undo 应逐字还原`);
+    assert.equal(result.state.doc.toString(), expected, `${JSON.stringify(doc)}：真列表空项应退出`);
   }
 });
 
-test("无空格候选 Backspace：内容起点第一次按键删 marker，一次事务", () => {
-  for (const doc of ["para\n1.", "para\n1)", "> para\n> 1."]) {
+test("无空格 EOL marker 的 Backspace：不接管（普通字素删除）；带分隔空白候选仍接管", () => {
+  for (const doc of ["para\n1.", "para\n1)", "> para\n> 1.", "1."]) {
     const result = pressBackspace(doc, doc.length);
-    assert.equal(result.handled, true, `${JSON.stringify(doc)}：Backspace 应接管`);
-    assert.equal(result.dispatches, 1);
+    assert.equal(result.handled, false, `${JSON.stringify(doc)}：Backspace MUST NOT 接管`);
+    assert.equal(result.dispatches, 0);
+    assert.equal(result.state.doc.toString(), doc, "不接管时文档逐字节不变");
+  }
+  // 带分隔空白的候选仍按 B3 单次删 marker。
+  for (const doc of ["para\n1. ", "para\n1) ", "> para\n> 1. "]) {
+    const result = pressBackspace(doc, doc.length);
+    assert.equal(result.handled, true, `${JSON.stringify(doc)}：带分隔空白候选的 Backspace 应接管`);
     const expected = doc.startsWith(">") ? "> para\n> " : "para\n";
     assert.equal(result.state.doc.toString(), expected);
   }
 });
 
-test("无空格候选的水平导航：隐藏区间是一个原子步；多行降级块没有原子步", () => {
-  const single = "para\n1.";
-  const on = stateAt(single, single.length);
-  for (let pos = 6; pos < 7; pos += 1) {
-    assert.equal(listHiddenRangeAt(on, pos, true), 7, `pos=${pos} 前进应跨到内容起点`);
-    assert.equal(listHiddenRangeAt(on, pos, false), 5, `pos=${pos} 后退应到可见行首`);
+test("无空格 EOL marker 没有水平原子步；带分隔空白候选与真列表仍有", () => {
+  // 段落后无空格：完整原文可见，逐字素移动。
+  for (const doc of ["para\n1.", "para\n1)", "> para\n> 1."]) {
+    const line = stateAt(doc, doc.length).doc.line(2);
+    const on = stateAt(doc, line.from);
+    for (let pos = line.from + 1; pos < line.to; pos += 1) {
+      assert.equal(listHiddenRangeAt(on, pos, true), null, `${JSON.stringify(doc)} pos=${pos}：不得钳制`);
+      assert.equal(listHiddenRangeAt(on, pos, false), null, `${JSON.stringify(doc)} pos=${pos}：不得钳制`);
+    }
   }
-  assert.equal(listHiddenRangeAt(on, 5, true), null, "行首边界不钳制");
-  assert.equal(listHiddenRangeAt(on, 7, false), null, "内容起点边界不钳制");
 
-  const away = stateAt(single, 0);
-  assert.equal(listHiddenRangeAt(away, 6, true), null, "光标不在该行时源码可见，不得钳制");
+  // 真列表无空格真空项：活动行没有 hidden.to，也没有原子步（结构命令不受影响）。
+  const real = stateAt("1.", 1);
+  assert.equal(listHiddenRangeAt(real, 1, true), null, "真列表活动无空格真空项不得有原子步");
+  assert.equal(listHiddenRangeAt(real, 1, false), null, "真列表活动无空格真空项不得有原子步");
+  // 光标离开后恢复正常列表渲染：隐藏区间回来，导航恢复原子步（`1.` 的两字符一步）。
+  const away = stateAt("1.\n\nx", 5);
+  assert.equal(listHiddenRangeAt(away, 1, true), 2, "非活动无空格真空项按真列表隐藏 marker");
 
+  // 带分隔空白候选仍是一个原子步。
+  const candidate = "para\n1. ";
+  const on = stateAt(candidate, candidate.length);
+  assert.equal(listHiddenRangeAt(on, candidate.length - 2, true), candidate.length, "候选 marker 内部前进钳到内容起点");
+  assert.equal(listHiddenRangeAt(on, candidate.length - 1, false), 5, "候选 marker 内部后退钳到可见行首");
+
+  // 多行降级块没有原子步。
   const multi = "aaaa\n1.\n2. bbbbbbb\n3. ccccccc";
   const mid = multi.indexOf("bbbbbbb");
   const blockState = stateAt(multi, mid);
   const activeLine = blockState.doc.lineAt(mid);
   assert.equal(activeLine.text, "2. bbbbbbb");
-  // 探针必须落在**光标驻留行**（第 3 行）的 marker 内部：`2.` 的 `.` 位置。别用别行的
-  // 换行位——那不在判据选区内，关闭多行降级时也恒为 null，没有区分度（机械核验 P2）。
   assert.equal(
     listHiddenRangeAt(blockState, activeLine.from + 1, true),
     null,
@@ -287,14 +312,16 @@ test("无空格候选的水平导航：隐藏区间是一个原子步；多行�
   );
 });
 
-test("无空格候选的 IME 内容起点判定与有空格候选一致；多行降级块不接管", () => {
-  const withSpace = "para\n1. ";
-  const noSpace = "para\n1.";
-  for (const doc of [withSpace, noSpace]) {
-    const on = stateAt(doc, doc.length);
-    assert.equal(listContentStartAt(on, doc.length), true, `${JSON.stringify(doc)}：内容起点应归 IME 闸门`);
-    const away = stateAt(doc, 0);
-    assert.equal(listContentStartAt(away, doc.length), false, `${JSON.stringify(doc)}：光标不在该行时不接管`);
+test("无空格 EOL marker 不属于 IME 内容起点；带分隔空白候选与真列表仍接管", () => {
+  // 段落后 / 真列表无空格：普通文本路径，L6 闸门不接管。
+  for (const doc of ["para\n1.", "para\n1)", "> para\n> 1.", "1.", "aaaa\n\n9)"]) {
+    const state = stateAt(doc, doc.length);
+    assert.equal(listContentStartAt(state, doc.length), false, `${JSON.stringify(doc)}：不得归 IME 闸门`);
+  }
+  // 带分隔空白候选 / 真列表：内容起点仍归 L6。
+  for (const doc of ["para\n1. ", "para\n2. ", "1. ", "aaaa\n\n9) "]) {
+    const state = stateAt(doc, doc.length);
+    assert.equal(listContentStartAt(state, doc.length), true, `${JSON.stringify(doc)}：内容起点应归 IME 闸门`);
   }
   const multi = "aaaa\n1.\n2. bbbbbbb\n3. ccccccc";
   const atContent = multi.indexOf("bbbbbbb");

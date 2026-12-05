@@ -198,27 +198,25 @@ function nextMarkerText(marker: MarkerText): string {
   return marker.ordered ? `${(marker.number ?? 0) + 1}${marker.delimiter} ` : `${marker.marker} `;
 }
 
-/** 裸 marker 行的文本级近似：**空 marker 行**且上一行是普通正文（非列表行、非空行）。
+/** 裸 marker 行的文本级近似：**带分隔空白的空 marker 行**且上一行是普通正文（非列表行、
+ *  非空行）。
  *
  *  生产侧的裸行判定走语法树（`bareListMarkerLine`）；本模型不重建语法树，只在生成器实际
  *  会产出的形态上给出等价判据：`para\n1. `。真实列表的空项（如 `- a\n- `）上一行是列表行，
  *  不在裸行分支，Backspace 由原生单字符删除接管——本模型不覆盖那一半。
  *
- *  无尾随空白的 `1.` / `1)` 同样在裸行面内（change stabilize-list-editing-semantics-dec05
- *  裁决点 2：只有起始编号 1 能打断段落）；`2.` 等编号的 EOL 形态不是候选，Enter 落回普通
- *  换行。 */
+ *  change require-list-marker-separator-dec05 起，行尾无分隔空白的 `1.` / `1)` 不再是候选
+ *  （`MARKER_EOL_RE` 只留给真列表空项判定）：活动行显示原文，Enter / Backspace 走普通文本
+ *  路径。 */
 export function isBareMarkerLine(doc: string, pos: number): boolean {
   const line = lineSpanAt(doc, pos);
   const text = doc.slice(line.from, line.to);
   const only = MARKER_ONLY_RE.exec(text);
-  const eol = only === null ? MARKER_EOL_RE.exec(text) : null;
-  // 只认 `1. ` / `1.` / `1)` / `+ ` / `* `：`3. ` 紧跟段落时解析器可能接成 setext 等其它形态；
-  // EOL 形态只收起始编号 1（可打断段落的有序形态）。
-  if (only === null && (eol === null || eol[1] !== "1")) return false;
-  if (only !== null) {
-    if (only[2] !== undefined && Number(only[2]) !== 1) return false;
-    if (only[4] !== undefined && only[4] === "-") return false;
-  }
+  // 只认 `1. ` / `+ ` / `* `：`3. ` 紧跟段落时解析器可能接成 setext 等其它形态；
+  // 无分隔空白的 EOL 形态在此彻底退出候选面。
+  if (only === null) return false;
+  if (only[2] !== undefined && Number(only[2]) !== 1) return false;
+  if (only[4] !== undefined && only[4] === "-") return false;
   if (line.from === 0) return false;
   const previous = lineSpanAt(doc, line.from - 1);
   const previousText = doc.slice(previous.from, previous.to);
@@ -248,6 +246,10 @@ export function hiddenMarkerRangeAt(doc: string, pos: number): { from: number; t
   const line = lineSpanAt(doc, pos);
   const marker = markerTextAt(doc.slice(line.from, line.to), line.from);
   if (marker === null) return null;
+  // 活动无空格真空项 / 段落后无空格 marker 都显示完整原文（change
+  // require-list-marker-separator-dec05）：没有隐藏区间，水平移动逐字素通行。水平移动的
+  // 判据只看光标落在的这条线，因此这里不必区分真列表与普通段落。
+  if (marker.contentFrom === marker.markerTo) return null;
   return { from: line.from, to: marker.contentFrom };
 }
 
@@ -430,20 +432,12 @@ export class BodyOracle {
     }
     const line = lineSpanAt(this.doc, this.head);
     const marker = markerTextAt(this.doc.slice(line.from, line.to), line.from);
-    // 行尾无空白的 `2.`：只有真实列表块里才是空项；`p\n2.` 的空项不能打断段落，
-    // 生产侧是普通换行（`1.` 同理，空项即使是 1 也不能打断段落）。
+    // 行尾无空白的 marker（`para\n1.` / `para\n2.`）：无分隔空白不是列表创建反馈，也不是
+    // 裸候选（change require-list-marker-separator-dec05）——普通换行。只有真实列表块里
+    // 的空项才继续按 M399 退出（`1.` 空项即使编号为 1 也不能打断段落）。
     const eolMarkerOnly =
       marker !== null && marker.ordered && marker.contentFrom === marker.markerTo && marker.markerTo === line.to;
     if (eolMarkerOnly && !this.isRealListBlock(line.from)) {
-      // 无尾随空白的起始 `1.` / `1)` 在裸行上下文是活动行候选：Enter 与 `1. ` 同口径
-      // 退出（删 marker、行保留为空行），不是普通换行（裁决点 2 的命令语义）。
-      if (marker.number === 1 && isBareMarkerLine(this.doc, line.to)) {
-        this.push();
-        this.doc = this.doc.slice(0, marker.markerFrom) + this.doc.slice(line.to);
-        this.anchor = marker.markerFrom;
-        this.head = marker.markerFrom;
-        return;
-      }
       this.plainEnter(from, to);
       return;
     }
