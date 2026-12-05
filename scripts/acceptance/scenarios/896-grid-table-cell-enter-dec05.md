@@ -1,9 +1,13 @@
 ---
 # change fix-grid-table-cell-enter-dec05：grid 表格 cell 内 Enter 的同列下移与降级表对照。
 # `Enter` 后文档必须逐字节不变（editor.unchangedSince + 磁盘 sha256/mtime 同判），但「文档
-# 不变」本身不能证明按键落地——随后键入 sentinel Q（不用 e，避开既有逐键丢 e 的已知注入
-# 边界），⌘S 后 file.exact 证明 Q 落在下一数据行同列 cell 的内容起点（`|QA|`）。
+# 不变」本身不能证明按键落地——随后键入 sentinel q（不用 e，避开既有逐键丢 e 的已知注入
+# 边界），⌘S 后 file.exact 证明 q 落在下一数据行同列 cell 的内容起点（`|qA|`）。
 # 第二条用例用非矩形 / 降级表对照：同一按键仍插原生源码换行，证明 grid 分支没有扩大接管面。
+# 2026-12-05 native r1：sentinel 步 FAIL 归因为 oracle / 注入层，不计产品 FAIL——工具注入
+# 大写 Q 实际落盘为小写 q（editor 从 `top\n\nH\nA\nB` 变为 `top\n\nH\nqA\nB`，caret 已到
+# 下一数据行 A 之前），runner 期望大写 Q 导致 partial。sentinel 因此改小写 q，file.exact
+# 以实际落盘为准；03 / 59 已 PASS。
 id: "896-grid-table-cell-enter-dec05"
 item: 896
 tier: full
@@ -12,7 +16,7 @@ fixtures: [grid-table-enter.md, grid-table-enter-degraded.md]
 open: grid-table-enter.md
 marker: "top"
 steps:
-  # ---- 用例 1：矩形 grid 表内 Enter 下移同列；Q 的落点由 file.exact 反证 ----
+  # ---- 用例 1：矩形 grid 表内 Enter 下移同列；q 的落点由 file.exact 反证 ----
   - name: 起点：矩形 grid 表打开且渲染为表格
     do: clickEditor
     expect:
@@ -61,24 +65,24 @@ steps:
         ax: { has: "Markdown 表格" }
       - shot: Enter-后-文档不变
 
-  - name: 键入 sentinel Q（不用 e；若 caret 没到下一数据行，Q 的落点会不同）
+  - name: 键入 sentinel q（不用 e；若 caret 没到下一数据行，q 的落点会不同）
     do: keys
-    keys: ["Q"]
+    keys: ["q"]
     gapMs: 150
 
   - name: 按 ⌘S 落盘（发两次换一次丢键的容错）
     do: keys
     keys: ["cmd+s", "cmd+s"]
 
-  - name: 落盘后核对 Q 的落点
+  - name: 落盘后核对 q 的落点
     do: sleep
     ms: 1200
     expect:
-      - label: 正观测：Q 确实落地（文件被写过）
+      - label: 正观测：q 确实落地（文件被写过）
         file: { path: grid-table-enter.md, changedSince: gridEnter磁盘基线 }
-      - label: 精确落盘：Q 在第一数据行同列 cell 内容起点（`|QA|`），表头与第二数据行不动
-        file: { path: grid-table-enter.md, exact: "top\n\n|H|\n|---|\n|QA|\n|B|\n" }
-      - shot: Q-落点
+      - label: 精确落盘：q 在第一数据行同列 cell 内容起点（`|qA|`），表头与第二数据行不动
+        file: { path: grid-table-enter.md, exact: "top\n\n|H|\n|---|\n|qA|\n|B|\n" }
+      - shot: q-落点
 
   # ---- 用例 2：降级 / 非矩形表对照——同一按键仍插原生源码换行 ----
   - name: 打开非矩形（降级）表 fixture
@@ -136,14 +140,15 @@ steps:
 | 动作 | 期望 | 真机判据 |
 |---|---|---|
 | `top\n\n\|H\|\n\|---\|\n\|A\|\n\|B\|` 表头 cell 内容区按 Enter | 文档逐字节不变；caret 到第一数据行同列 cell 内容起点 | `editor.unchangedSince` + `file` 双基线 |
-| 随后键入 Q 并 ⌘S | Q 落在 `|A|` 的内容起点 → `|QA|` | `file.exact` 全文 |
+| 随后键入 q 并 ⌘S | q 落在 `|A|` 的内容起点 → `|qA|` | `file.exact` 全文 |
 | 非矩形 / 降级表表头行末按 Enter | 插入原生源码换行 | `file.exact` 全文 |
 
 ## 判据的写法纪律
 
 1. **「文档不变」不是键落地的证据**：Enter 是盲发注入，丢键时 doc 不变会静默假绿；
-   因此第二条正观测必须是 sentinel 键 + 精确落盘全文。sentinel 用 `Q`，不用 `e`（既有注入层对
-   `e` 有已知丢键边界，见 894/895 的 r2 归因）。
+   因此第二条正观测必须是 sentinel 键 + 精确落盘全文。sentinel 用 `q`，不用 `e`（既有注入层对
+   `e` 有已知丢键边界，见 894/895 的 r2 归因）；也不再用大写 `Q`——native r1 实测工具注入
+   大写 Q 落盘为小写 q，runner 按大写比会判 partial，属 oracle / 注入层归因，不计产品缺陷。
 2. **对照必须有区分度**：降级表用例要求真实新增换行；若 grid 分支错误地扩大到降级表，这条
    会 FAIL，而不是和主用例一起「文档不变」。
 3. **解析树 / 逐列落点不在本场景**：AX 不暴露 table 内部 caret；精确列位与同列递推由

@@ -20,8 +20,10 @@ import type { EditorView } from "@codemirror/view";
 import { history, undoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
+import { syntaxTree } from "@codemirror/language";
+import { findTables } from "../../src/preview/table.ts";
+import { cellClamp, gridEnterTarget, gridTableIntersectsRange } from "../../src/cell-geometry.ts";
 import { enterGridTableCell, enterWithAutoIndent } from "../../src/enter-indent.ts";
-import { gridEnterTarget, gridTableIntersectsRange } from "../../src/cell-geometry.ts";
 import { completeTree } from "./syntax-tree.ts";
 
 const MD: Extension[] = [markdown({ base: markdownLanguage, extensions: [GFM] })];
@@ -343,4 +345,113 @@ test("生产 Enter：只读不改文档；降级 / 非矩形表保留原生源�
   const degradedResult = press(degradedState);
   assert.equal(degradedResult.handled, true, "降级表继续走 md 换行回落");
   assert.equal(degradedResult.state.doc.toString(), "| H |\n| --- |\n| \nA | B |\n", "降级表保留原生源码换行");
+});
+
+test("多字节 oversize：caret / range / cellClamp 都用完整 Table 的 sourceBytes 判定", () => {
+  const cjk = "| h |\n| --- |\n| " + "漢".repeat(22000) + " |\n";
+  const bigState = stateAt(cjk, at(cjk, "漢"));
+  const bigModel = findTables(
+    (from, to) => cjk.slice(from, to),
+    cjk.length,
+    syntaxTree(bigState),
+    0,
+    cjk.length,
+  )[0];
+  assert.ok(bigModel, "fixture 必须解析成 Table");
+  assert.equal(bigModel.degraded, true, "22,000 CJK 表必须判降级");
+  assert.equal(bigModel.reason, "oversize");
+  assert.ok(bigModel.sourceBytes > 64 * 1024, "sourceBytes 必须按完整 Table 计算（> 64 KiB）");
+  assert.equal(cellClamp(bigState, at(cjk, "漢")), null, "cellClamp 点查询不得把降级大表当 grid");
+  assert.equal(gridEnterTarget(bigState, at(cjk, "漢")), null, "Enter 不得在降级大表内导航");
+  assert.equal(
+    gridTableIntersectsRange(bigState, at(cjk, "漢"), at(cjk, "漢") + 1),
+    false,
+    "选区不得把降级大表当 grid",
+  );
+  assert.equal(runGridCommand(bigState).handled, false, "Shift-Enter 同样不得导航");
+  const bigEnter = press(bigState);
+  assert.equal(bigEnter.handled, true, "降级大表继续走 md 换行回落");
+  assert.notEqual(bigEnter.state.doc.toString(), cjk, "降级大表必须允许原生源码换行");
+
+  // 同字节 ASCII：字符数本身超过 64 KiB，按长度降级；再验证一次路径一致。
+  const ascii = "| h |\n| --- |\n| " + "A".repeat(66025) + " |\n";
+  const asciiState = stateAt(ascii, at(ascii, "A"));
+  const asciiModel = findTables(
+    (from, to) => ascii.slice(from, to),
+    ascii.length,
+    syntaxTree(asciiState),
+    0,
+    ascii.length,
+  )[0];
+  assert.ok(asciiModel && asciiModel.degraded, "同字节 ASCII 表必须降级");
+  assert.equal(cellClamp(asciiState, at(ascii, "A")), null);
+  assert.equal(gridEnterTarget(asciiState, at(ascii, "A")), null);
+
+  // 小型 CJK 对照：6,000 字节未过阈值，仍是 grid 且可导航。
+  const small = "| h |\n| --- |\n| " + "漢".repeat(2000) + " |\n";
+  const smallState = stateAt(small, at(small, "h"));
+  const smallModel = findTables(
+    (from, to) => small.slice(from, to),
+    small.length,
+    syntaxTree(smallState),
+    0,
+    small.length,
+  )[0];
+  assert.ok(smallModel && !smallModel.degraded, "小型 CJK 表不得降级");
+  assert.notEqual(cellClamp(smallState, at(small, "h")), null);
+  assert.equal(gridEnterTarget(smallState, at(small, "h"))?.target, at(small, "漢"));
+  assert.equal(gridTableIntersectsRange(smallState, at(small, "h"), at(small, "h") + 1), true);
+});
+
+test("内部 pipe 左右端点与相邻空隙原位；cellClamp 仍按既有闭区间，空 cell 仍可导航", () => {
+  const doc = "| h1 | h2 |\n| --- | --- |\n| c1 | c2 |\n| d1 | d2 |\n";
+  const state = stateAt(doc, 0);
+  const headerPipe = at(doc, "| h1 | h2 |") + 5;
+  const headerRightGap = headerPipe + 1;
+  const headerLeftGap = headerPipe - 1;
+  const headerTrailingGap = at(doc, "| h1 | h2 |") + 9;
+  const headerTrailingPipe = at(doc, "| h1 | h2 |") + 10;
+  const headerContent = at(doc, "h1");
+  const secondContent = at(doc, "h2");
+
+  // cellClamp 的既有语义不变：pipe 端点仍算相邻 cell 的 inside。
+  assert.equal(cellClamp(state, headerPipe)?.inside, true, "cellClamp 不改既有闭区间语义");
+  assert.equal(cellClamp(state, headerRightGap)?.inside, true, "cellClamp 不改既有闭区间语义");
+
+  for (const pos of [headerLeftGap, headerPipe, headerRightGap, headerTrailingGap, headerTrailingPipe]) {
+    const nav = gridEnterTarget(state, pos);
+    assert.ok(nav, `pos ${pos}: 必须识别为 grid 块`);
+    assert.equal(nav.target, null, `pos ${pos}: 内部 pipe / 相邻空隙必须原位`);
+    const result = press(stateAt(doc, pos));
+    assert.equal(result.handled, true, `pos ${pos}: 必须消费`);
+    assert.equal(result.dispatches, 0, `pos ${pos}: 原位无 dispatch`);
+    assert.equal(result.state.doc.toString(), doc, `pos ${pos}: 文档不变`);
+    assert.equal(result.state.selection.main.head, pos, `pos ${pos}: caret 原位`);
+  }
+
+  for (const [pos, target] of [
+    [headerContent, at(doc, "c1")],
+    [secondContent, at(doc, "c2")],
+  ] as const) {
+    const nav = gridEnterTarget(state, pos);
+    assert.ok(nav);
+    assert.equal(nav.target, target, `pos ${pos}: 正文位置仍下移同列`);
+  }
+
+  // 数据行的内部 pipe / 右空隙同形。
+  const dataLine = at(doc, "| c1 | c2 |");
+  for (const pos of [dataLine + 5, dataLine + 6, dataLine + 10]) {
+    const nav = gridEnterTarget(state, pos);
+    assert.ok(nav, `data pos ${pos}: 必须识别为 grid 块`);
+    assert.equal(nav.target, null, `data pos ${pos}: 内部 pipe / 空隙原位`);
+  }
+
+  // 空 cell 仍可导航：空格槽左缘（及槽内空白）都落到下一行同列内容起点。
+  const empty = "| h1 | h2 |\n| --- | --- |\n|  | c2 |\n| d1 | d2 |\n";
+  const emptyLine = at(empty, "|  | c2 |");
+  for (const pos of [emptyLine + 1, emptyLine + 2]) {
+    const nav = gridEnterTarget(stateAt(empty, pos), pos);
+    assert.ok(nav, `empty pos ${pos}: 必须识别为 grid 块`);
+    assert.equal(nav.target, at(empty, "d1"), `empty pos ${pos}: 空 cell 仍可导航`);
+  }
 });

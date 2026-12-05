@@ -28,10 +28,29 @@ export interface CellClamp {
   next: { from: number; to: number } | null;
 }
 
+/** 按行 / 点 / 选区查询命中的**候选** Table 再用完整 `table.from..table.to` 复核降级态。
+ *
+ *  `findTables` 只在查询窗完整覆盖 Table 时计算 `sourceBytes`；按行 / 点查询会把「字符数
+ *  未超 64 KiB、UTF-8 字节数超 64 KiB」的多字节大表误判为未降级（22,000 个 CJK 字符就是
+ *  66,025 字节但只有 22,025 字符）。这里只对查询命中的候选再以它自己的完整区间查一次：
+ *  不扫全文档、不扫所有表，保持既有视口 / 行级查询边界；`cellClamp` 也因此不会把渲染层
+ *  已降级的大表当成 grid（否则同表「渲染降级、Enter 却导航」）。 */
+function verifiedGridTables(state: EditorState, from: number, to: number): TableModel[] {
+  const tree = ensureSyntaxTree(state, to, 25) ?? syntaxTree(state);
+  const source = (s: number, e: number): string => state.doc.sliceString(s, e);
+  const candidates = findTables(source, state.doc.length, tree, from, Math.max(from, to));
+  const verified: TableModel[] = [];
+  for (const candidate of candidates) {
+    if (!candidate.rectangular || candidate.degraded) continue;
+    const full = findTables(source, state.doc.length, tree, candidate.from, candidate.to)
+      .find((table) => table.from === candidate.from && table.to === candidate.to);
+    if (full && full.rectangular && !full.degraded) verified.push(full);
+  }
+  return verified;
+}
+
 export function cellClamp(state: EditorState, pos: number): CellClamp | null {
-  const tree = ensureSyntaxTree(state, pos, 25) ?? syntaxTree(state);
-  const tables = findTables((s, e) => state.doc.sliceString(s, e), state.doc.length, tree, pos, pos)
-    .filter((t) => t.rectangular && !t.degraded);
+  const tables = verifiedGridTables(state, pos, pos);
   const table = tableAt(tables, pos);
   if (!table) return null;
   const row = table.rows.find((r) => pos >= r.from && pos <= r.to);
@@ -62,9 +81,7 @@ export function cellContentRange(state: EditorState, cell: { from: number; to: n
  *  落点仍由 `cellClamp` 的 cell 归属决定。 */
 function gridTableOnLine(state: EditorState, pos: number): TableModel | null {
   const line = state.doc.lineAt(pos);
-  const tree = ensureSyntaxTree(state, line.to, 25) ?? syntaxTree(state);
-  const tables = findTables((s, e) => state.doc.sliceString(s, e), state.doc.length, tree, line.from, line.to)
-    .filter((t) => t.rectangular && !t.degraded);
+  const tables = verifiedGridTables(state, line.from, line.to);
   return tables.find((t) => t.from <= line.to && t.to >= line.from) ?? null;
 }
 
@@ -74,10 +91,9 @@ export function gridTableIntersectsRange(state: EditorState, from: number, to: n
   if (from === to) return false;
   const start = state.doc.lineAt(Math.min(from, to));
   const end = state.doc.lineAt(Math.max(from, to));
-  const tree = ensureSyntaxTree(state, end.to, 25) ?? syntaxTree(state);
-  return findTables((s, e) => state.doc.sliceString(s, e), state.doc.length, tree, start.from, end.to)
-    .filter((t) => t.rectangular && !t.degraded)
-    .some((t) => t.from <= end.to && t.to >= start.from);
+  return verifiedGridTables(state, start.from, end.to).some(
+    (t) => t.from <= end.to && t.to >= start.from,
+  );
 }
 
 /** grid 表格内 Enter / Shift-Enter 的落点判定（纯位置，命令层只负责消费与 dispatch）。
@@ -95,15 +111,31 @@ export interface GridEnterTarget {
   readonly target: number | null;
 }
 
+/** 本合同（grid Enter）的 cell 内容区窄判定。
+ *
+ *  `cellClamp` 的闭区间归属服务既有编辑命令（slot.to 是右缘、slot.from 是左缘，含隐藏
+ *  pipe 的左右端点）；Enter 导航不能直接拿它当「cell 内容区」，否则内部 pipe 的左右端点
+ *  与相邻对齐空隙都会触发下移。这里在 slot 归属之上再按 `cellContentRange` 收窄：
+ *  - 有内容：只认正文覆盖的 `[content.from, content.to)`（不含两侧对齐空白与 pipe 端点）；
+ *  - 空 cell：认 slot 左缘到右 pipe 左缘之前（零宽补列只认唯一位置），保证空 cell 仍可
+ *    导航，但不认右 pipe 左缘。
+ *  MUST NOT 改 `cellClamp` 本身：其它命令仍按既有闭区间口径工作。 */
+function inGridCellContent(state: EditorState, slot: { from: number; to: number }, pos: number): boolean {
+  const content = cellContentRange(state, slot);
+  if (content.from < content.to) return pos >= content.from && pos < content.to;
+  if (slot.from === slot.to) return pos === slot.from;
+  return pos >= slot.from && pos < slot.to;
+}
+
 export function gridEnterTarget(state: EditorState, pos: number): GridEnterTarget | null {
   const table = gridTableOnLine(state, pos);
   if (table === null) return null;
-  const clamp = cellClamp(state, pos);
-  if (clamp === null || !clamp.inside) return { target: null };
   const row = table.rows.find((candidate) => pos >= candidate.from && pos <= candidate.to);
   if (!row) return { target: null };
   const index = row.slots.findIndex((slot) => pos >= slot.from && pos <= slot.to);
   if (index < 0) return { target: null };
+  const own = row.slots[index];
+  if (!inGridCellContent(state, own, pos)) return { target: null };
   const rowIndex = table.rows.indexOf(row);
   const next = row.header ? table.rows[1] : table.rows[rowIndex + 1];
   if (!next) return { target: null };

@@ -118,6 +118,28 @@ test("非空选区与 grid 相交：Enter 只消费，文档 / 选区不变且�
   expect(await selection(page)).toEqual({ anchor, head });
 });
 
+test("内部 pipe / 相邻空隙原位；正文位置与空 cell 仍导航", async ({ page }) => {
+  await openDoc(page, TABLE);
+  const line = at(TABLE, "| h1 | h2 |");
+  for (const pos of [line + 4, line + 5, line + 6, line + 9, line + 10]) {
+    await setSelection(page, pos);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => readDocument(page), { message: `pos ${pos}` }).toBe(TABLE);
+    await expect.poll(() => caret(page), { message: `pos ${pos}` }).toBe(pos);
+  }
+  await setSelection(page, at(TABLE, "h2"));
+  await page.keyboard.press("Enter");
+  await expect.poll(() => caret(page)).toBe(at(TABLE, "c2"));
+
+  const empty = "| h1 | h2 |\n| --- | --- |\n|  | c2 |\n| d1 | d2 |\n";
+  await openDoc(page, empty);
+  const emptyLine = at(empty, "|  | c2 |");
+  await setSelection(page, emptyLine + 1);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readDocument(page)).toBe(empty);
+  await expect.poll(() => caret(page)).toBe(at(empty, "d1"));
+});
+
 test("引用内表：grid 导航成立；降级 / 非矩形表仍插原生源码换行", async ({ page }) => {
   const quoted = "> | h1 | h2 |\n> | --- | --- |\n> | c1 | c2 |\n> | d1 | d2 |\n";
   await openDoc(page, quoted);
