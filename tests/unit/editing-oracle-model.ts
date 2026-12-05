@@ -527,8 +527,9 @@ export class BodyOracle {
           break;
         }
       }
-      // 有序项内容起点的续行：上游把「分隔空白」替换成 `\n<下一 marker><原分隔空白>`——
-      // 空出的首项 mark 后不留空白，新项沿用原分隔。需要补必要空行的形态已由上面的
+      // 有序项内容起点的续行：上游把「分隔空白」替换成 `\n<下一 marker><原分隔空白>`，
+      // 旧项因此变空；change preserve-list-split-separator-dec05 起旧空项 MUST 保留原
+      // 分隔空白（`1. \n2. `），新项同时沿用原分隔。需要补必要空行的形态已由上面的
       // 连续性分支返回。无序项的该形态不在模型生成器范围，保留原插入口径。
       if (marker.ordered && this.head === marker.contentFrom) {
         const separator = this.doc.slice(marker.markerTo, marker.contentFrom);
@@ -536,7 +537,7 @@ export class BodyOracle {
         // loose list 的拆分在空项与新项之间多插一个空行（上游 `\n\n3. `）；tight 保持
         // 单个换行。该空行是列表既有松紧，不属于新 item 行前缀。
         const loose = this.isLooseList(line.from);
-        this.replace(marker.markerTo, marker.contentFrom, `\n${loose ? "\n" : ""}${nextBase}${separator}`);
+        this.replace(marker.markerTo, marker.contentFrom, `${separator}\n${loose ? "\n" : ""}${nextBase}${separator}`);
         if (renumber) this.renumberFollowingOrdered(marker.delimiter, (marker.number ?? 0) + 2);
         return;
       }

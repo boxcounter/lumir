@@ -15,10 +15,16 @@
 //     tight）；
 //   - 一次 Enter = 一个事务、一次 undo 逐字恢复、一次 redo 逐字恢复。
 //
-// 反向必红（证据落 .local/missions/stabilize-list-editing-semantics-dec05/）：
+// change preserve-list-split-separator-dec05 起，正文起点拆分出的旧空项保留拆分前的分隔
+// 空白（`1. ` / `1.\t` / `1.   `），普通形态为 `1. \n2. alpha`；该规则与容器 / 位置无关，
+// 且存量无空格空项不被迁移。
+//
+// 反向必红（证据落 .local/missions/preserve-list-split-separator-dec05/）：
 //   - 关掉 `listSplitContinuityChanges`（恒返回 null）后「文档逐字 / 语义结构」断言变红；
 //   - 改成总插原始空行（不判 Blockquote 祖先）后引用形态的 Blockquote 数量断言变红；
-//   - 把空行与拆分拆成两个事务后一次 undo 的断言变红。
+//   - 把空行与拆分拆成两个事务后一次 undo 的断言变红；
+//   - 去掉通用层的旧空项分隔补丁后所有非合法化形态的 `1. ` / tab / 多空白断言变红；
+//   - 让通用层与合法化层同时补旧空项分隔（双补丁）后旧空项行出现两段空白，断言变红。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -97,14 +103,7 @@ interface PressResult {
 }
 
 /** 生产 Enter 命令体的假 view 驱动（真 EditorState + 真 parser + 真 history）。 */
-function pressEnter(doc: string, caret: number): PressResult {
-  const state = completeTree(
-    EditorState.create({
-      doc,
-      extensions: [...MD, history()],
-      selection: EditorSelection.cursor(caret),
-    }),
-  );
+function pressEnterOnState(state: EditorState): PressResult {
   let next = state;
   let dispatches = 0;
   const view = {
@@ -116,6 +115,18 @@ function pressEnter(doc: string, caret: number): PressResult {
   } as unknown as EditorView;
   const handled = enterWithAutoIndent(view, "md" satisfies EditorMode, true);
   return { handled, state: next, dispatches };
+}
+
+function pressEnter(doc: string, caret: number): PressResult {
+  return pressEnterOnState(
+    completeTree(
+      EditorState.create({
+        doc,
+        extensions: [...MD, history()],
+        selection: EditorSelection.cursor(caret),
+      }),
+    ),
+  );
 }
 
 function undoOnce(state: EditorState): EditorState {
@@ -142,7 +153,7 @@ interface Case {
   marks: string[];
   /** 目标列表首行前插入的必要空行原文；null = 该形态不需要插入。 */
   blankLine: string | null;
-  /** 目标列表首项的完整源码行（含空首项保留的分隔空白）。 */
+  /** 目标列表首项的完整源码行（拆分项是首项时含旧空项保留的分隔空白）。 */
   firstItemLine: string;
   /** loose list：目标列表内部本来就有空行（上游 loose 分隔），跳过「内部无空行」检查。 */
   loose?: boolean;
@@ -157,15 +168,15 @@ const at = (needle: string, offset = 0) => (doc: string): number => {
 // 输入分布矩阵（高风险组合全覆盖 + 代表 pairwise；不为凑数做全笛卡尔）：
 //   位置 × 分隔 × 容器
 //   - 顶层：文档首部 / 空行后 × tab / 四空格；段落后 × 单空格 / tab / 四空格；
-//     非首项 × 单空格 / tab / 四空格。
-//   - 引用：段落后 × 单空格 / tab；非首项 × 单空格 / tab；引用前缀 `>\t` × tab。
+//     非首项 × 单空格 / tab / 四空格 / 多空格。
+//   - 引用：段落后 × 单空格 / tab；非首项 × 单空格 / tab / 多空格；引用前缀 `>\t` × tab。
 //   - 嵌套：段落后 × 单空格 / tab。
 //   - 引用 × 外层列表：段落后 × 单空格 / tab（B 反例）。
 //   - loose list：顶层 / 引用 / 嵌套 × 普通空格（保留上游 `\n\n` / `>\n>` / 缩进空行）。
 //   不变量：精确 doc / selection；目标 OrderedList item 数 = 原数 + 1；祖先容器链不变；
-//   新 item 行前缀 = 原项 line.from → mark.from 的完整结构前缀；新 marker 后为合法
-//   space/tab；必要空行只出现在首项 + 紧邻前导段落的合法化格；普通空格旧路径逐字节不变；
-//   一次 undo / redo。
+//   旧空项保留原项的分隔空白（且只一段）；新 item 行前缀 = 原项 line.from → mark.from 的
+//   完整结构前缀；新 marker 后为合法 space/tab；必要空行只出现在首项 + 紧邻前导段落的
+//   合法化格；一次 undo / redo。
 const CASES: Case[] = [
   {
     name: "顶层 .：首项正文起点拆空，补物理空行",
@@ -234,32 +245,32 @@ const CASES: Case[] = [
     firstItemLine: "> > 1. ",
   },
   {
-    name: "文档首部：无前导段落，不插空行",
+    name: "文档首部：无前导段落，不插空行，旧空项保留普通空格",
     doc: "1. bbbbbbb\n2. ccccccc",
     caret: at("bbbbbbb"),
-    expected: "1.\n2. bbbbbbb\n3. ccccccc",
+    expected: "1. \n2. bbbbbbb\n3. ccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3."],
     blankLine: null,
-    firstItemLine: "1.",
+    firstItemLine: "1. ",
   },
   {
-    name: "空行之后：列表已有合法分隔，不插空行",
+    name: "空行之后：列表已有合法分隔，不插空行，旧空项保留普通空格",
     doc: "aaaa\n\n1. bbbbbbb\n2. ccccccc",
     caret: at("bbbbbbb"),
-    expected: "aaaa\n\n1.\n2. bbbbbbb\n3. ccccccc",
+    expected: "aaaa\n\n1. \n2. bbbbbbb\n3. ccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3."],
     blankLine: null,
-    firstItemLine: "1.",
+    firstItemLine: "1. ",
   },
   {
-    name: "非首项：列表早已合法，不插空行",
+    name: "非首项：列表早已合法，不插空行，旧空项保留普通空格",
     doc: "aaaa\n1. aaa\n2. bbbbbbb\n3. ccc",
     caret: at("bbbbbbb"),
-    expected: "aaaa\n1. aaa\n2.\n3. bbbbbbb\n4. ccc",
+    expected: "aaaa\n1. aaa\n2. \n3. bbbbbbb\n4. ccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3.", "4."],
@@ -344,54 +355,54 @@ const CASES: Case[] = [
     firstItemLine: ">\t1. ",
   },
   {
-    name: "文档首部 × tab：通用层只补新 item 分隔，不插空行",
+    name: "文档首部 × tab：通用层同时补旧空项与新 item 的 tab 分隔，不插空行",
     doc: "1.\tbbbbbbb\n2.\tccccccc",
     caret: at("bbbbbbb"),
-    expected: "1.\n2.\tbbbbbbb\n3.\tccccccc",
+    expected: "1.\t\n2.\tbbbbbbb\n3.\tccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3."],
     blankLine: null,
-    firstItemLine: "1.",
+    firstItemLine: "1.\t",
   },
   {
-    name: "文档首部 × 四空格：通用层补回四空格分隔",
+    name: "文档首部 × 四空格：通用层补回旧空项与新 item 的四空格分隔",
     doc: "1.    bbbbbbbb\n2.    cccccccc",
     caret: at("bbbbbbbb"),
-    expected: "1.\n2.    bbbbbbbb\n3.    cccccccc",
+    expected: "1.    \n2.    bbbbbbbb\n3.    cccccccc",
     expectedCaret: at("bbbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3."],
     blankLine: null,
-    firstItemLine: "1.",
+    firstItemLine: "1.    ",
   },
   {
-    name: "空行后 × tab：列表已合法，不插空行，只补新 item 分隔",
+    name: "空行后 × tab：列表已合法，不插空行，旧空项与新 item 都保留 tab",
     doc: "aaaa\n\n1.\tbbbbbbb\n2.\tccccccc",
     caret: at("bbbbbbb"),
-    expected: "aaaa\n\n1.\n2.\tbbbbbbb\n3.\tccccccc",
+    expected: "aaaa\n\n1.\t\n2.\tbbbbbbb\n3.\tccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3."],
     blankLine: null,
-    firstItemLine: "1.",
+    firstItemLine: "1.\t",
   },
   {
-    name: "空行后 × 四空格：同上，补回四空格",
+    name: "空行后 × 四空格：同上，旧空项与新 item 都补回四空格",
     doc: "aaaa\n\n1.    bbbbbbbb\n2.    cccccccc",
     caret: at("bbbbbbbb"),
-    expected: "aaaa\n\n1.\n2.    bbbbbbbb\n3.    cccccccc",
+    expected: "aaaa\n\n1.    \n2.    bbbbbbbb\n3.    cccccccc",
     expectedCaret: at("bbbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3."],
     blankLine: null,
-    firstItemLine: "1.",
+    firstItemLine: "1.    ",
   },
   {
-    name: "非首项 × tab：通用层对任意项生效，首项与列表结构不变",
+    name: "非首项 × tab：通用层对任意项生效，旧空项保留 tab，首项与列表结构不变",
     doc: "1.\tfirst\n2.\tbbbbbbb\n3.\tccccccc",
     caret: at("bbbbbbb"),
-    expected: "1.\tfirst\n2.\n3.\tbbbbbbb\n4.\tccccccc",
+    expected: "1.\tfirst\n2.\t\n3.\tbbbbbbb\n4.\tccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3.", "4."],
@@ -399,10 +410,10 @@ const CASES: Case[] = [
     firstItemLine: "1.\tfirst",
   },
   {
-    name: "非首项 × 四空格：同上，补回四空格",
+    name: "非首项 × 四空格：同上，旧空项保留四空格",
     doc: "1.    first\n2.    bbbbbbbb\n3.    cccccccc",
     caret: at("bbbbbbbb"),
-    expected: "1.    first\n2.\n3.    bbbbbbbb\n4.    cccccccc",
+    expected: "1.    first\n2.    \n3.    bbbbbbbb\n4.    cccccccc",
     expectedCaret: at("bbbbbbbb"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3.", "4."],
@@ -410,10 +421,32 @@ const CASES: Case[] = [
     firstItemLine: "1.    first",
   },
   {
-    name: "引用 × 非首项 × tab：新 item 前缀沿用原项，编号只由上游重排",
+    name: "非首项 × 多空格：旧空项保留整段拆分前空白，不压成一个空格",
+    doc: "1.   first\n2.   bbbbbbb\n3.   ccccccc",
+    caret: at("bbbbbbb"),
+    expected: "1.   first\n2.   \n3.   bbbbbbb\n4.   ccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "1.   first",
+  },
+  {
+    name: "引用 × 非首项 × 多空格：前缀与旧空项空白同时保留",
+    doc: "> 1.   first\n> 2.   bbbbbbb\n> 3.   ccccccc",
+    caret: at("bbbbbbb"),
+    expected: "> 1.   first\n> 2.   \n> 3.   bbbbbbb\n> 4.   ccccccc",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document", "Blockquote"],
+    marks: ["1.", "2.", "3.", "4."],
+    blankLine: null,
+    firstItemLine: "> 1.   first",
+  },
+  {
+    name: "引用 × 非首项 × tab：新 item 前缀沿用原项，旧空项保留 tab，编号只由上游重排",
     doc: "> 1. first\n> 2.\tbbbbbbb\n> 3.\tccccccc",
     caret: at("bbbbbbb"),
-    expected: "> 1. first\n> 2.\n> 3.\tbbbbbbb\n> 4.\tccccccc",
+    expected: "> 1. first\n> 2.\t\n> 3.\tbbbbbbb\n> 4.\tccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document", "Blockquote"],
     marks: ["1.", "2.", "3.", "4."],
@@ -421,10 +454,10 @@ const CASES: Case[] = [
     firstItemLine: "> 1. first",
   },
   {
-    name: "引用 tab × 非首项 × tab：前缀与分隔同时走通用层",
+    name: "引用 tab × 非首项 × tab：前缀与旧空项 / 新 item 分隔同时走通用层",
     doc: ">\t1. first\n>\t2.\tbbbbbbb\n>\t3.\tccccccc",
     caret: at("bbbbbbb"),
-    expected: ">\t1. first\n>\t2.\n>\t3.\tbbbbbbb\n>\t4.\tccccccc",
+    expected: ">\t1. first\n>\t2.\t\n>\t3.\tbbbbbbb\n>\t4.\tccccccc",
     expectedCaret: at("bbbbbbb"),
     ancestors: ["Document", "Blockquote"],
     marks: ["1.", "2.", "3.", "4."],
@@ -454,10 +487,10 @@ const CASES: Case[] = [
     firstItemLine: "    >\t1. ",
   },
   {
-    name: "顶层 loose list × 普通空格：第二项拆分保留上游 loose 空行",
+    name: "顶层 loose list × 普通空格：第二项拆分保留上游 loose 空行与旧空项分隔",
     doc: "1. a\n\n2. b\n\n3. c",
     caret: at("b"),
-    expected: "1. a\n\n2.\n\n3. b\n\n4. c",
+    expected: "1. a\n\n2. \n\n3. b\n\n4. c",
     expectedCaret: at("b"),
     ancestors: ["Document"],
     marks: ["1.", "2.", "3.", "4."],
@@ -466,10 +499,10 @@ const CASES: Case[] = [
     loose: true,
   },
   {
-    name: "引用 loose list × 普通空格：保留 `>\n>` 空行，只规范化新 item 行",
+    name: "引用 loose list × 普通空格：保留 `>\n>` 空行与旧空项分隔，只规范化 item 行",
     doc: "> 1. a\n>\n> 2. b\n>\n> 3. c",
     caret: at("b"),
-    expected: "> 1. a\n>\n> 2.\n>\n> 3. b\n>\n> 4. c",
+    expected: "> 1. a\n>\n> 2. \n>\n> 3. b\n>\n> 4. c",
     expectedCaret: at("b"),
     ancestors: ["Document", "Blockquote"],
     marks: ["1.", "2.", "3.", "4."],
@@ -478,10 +511,10 @@ const CASES: Case[] = [
     loose: true,
   },
   {
-    name: "嵌套 loose list × 普通空格：保留缩进空行与目标内层 OrderedList",
+    name: "嵌套 loose list × 普通空格：保留缩进空行、目标内层 OrderedList 与旧空项分隔",
     doc: "1. parent\n   1. a\n\n   2. b\n\n   3. c",
     caret: at("b"),
-    expected: "1. parent\n   1. a\n\n   2.\n  \n   3. b\n\n   4. c",
+    expected: "1. parent\n   1. a\n\n   2. \n  \n   3. b\n\n   4. c",
     expectedCaret: at("b"),
     ancestors: ["Document", "OrderedList", "ListItem"],
     marks: ["1.", "2.", "3.", "4."],
@@ -543,14 +576,14 @@ function assertStructure(item: Case, doc: string): void {
   assert.equal(
     listLines[lineNumberAt(doc, target.list.from) - 1],
     item.firstItemLine,
-    `${item.name}：空首项的源码行不符`,
+    `${item.name}：目标列表首项的源码行不符（含旧空项分隔）`,
   );
   // 引用形态：所有祖先引用容器保持，不得拆出第二个 Blockquote。
   const expectedQuotes = item.ancestors.filter((name) => name === "Blockquote").length;
   assert.equal(countNodes(root, "Blockquote"), expectedQuotes, `${item.name}：Blockquote 数量变了`);
 }
 
-test("Enter 正文起点拆分：30 个形态矩阵（位置 × 分隔 × 容器 + loose）的文档 / 选区 / 语义结构 / 必要空行", () => {
+test("Enter 正文起点拆分：32 个形态矩阵（位置 × 分隔 × 容器 + loose）的文档 / 选区 / 语义结构 / 必要空行 / 旧空项分隔", () => {
   for (const item of CASES) {
     const caret = item.caret(item.doc);
     const result = pressEnter(item.doc, caret);
@@ -578,6 +611,59 @@ test("一次 undo 逐字恢复编辑前文档与选区；一次 redo 恢复编�
     const redone = redoOnce(undone);
     assert.equal(redone.doc.toString(), item.expected, `${item.name}：一次 redo 未恢复编辑后文档`);
     assert.equal(redone.selection.main.head, item.expectedCaret(item.expected), `${item.name}：一次 redo 未恢复编辑后 caret`);
+  }
+});
+
+test("连续三次正文起点 Enter：逐次精确文档 / 选区，四 item 单一 OrderedList，逐次 undo / redo", () => {
+  // 合同场景（change preserve-list-split-separator-dec05）：`1. alpha` 连续三次 Enter →
+  // `1. \n2. \n3. \n4. alpha`；每个旧空项都保留原分隔空白，三次按键各是一个撤销步。
+  const steps = [
+    { after: "1. \n2. alpha", caret: "1. \n2. ".length },
+    { after: "1. \n2. \n3. alpha", caret: "1. \n2. \n3. ".length },
+    { after: "1. \n2. \n3. \n4. alpha", caret: "1. \n2. \n3. \n4. ".length },
+  ];
+  const snapshots: Array<{ doc: string; caret: number }> = [{ doc: "1. alpha", caret: "1. ".length }];
+  let state = completeTree(
+    EditorState.create({
+      doc: "1. alpha",
+      extensions: [...MD, history()],
+      selection: EditorSelection.cursor("1. ".length),
+    }),
+  );
+  for (const step of steps) {
+    const result = pressEnterOnState(state);
+    assert.equal(result.handled, true, "连续拆分必须由生产 Enter 接管");
+    assert.equal(result.dispatches, 1, "每次 Enter 必须只产生一个事务");
+    state = completeTree(result.state);
+    assert.equal(state.doc.toString(), step.after, "连续拆分的文档逐字不符");
+    assert.equal(state.selection.main.head, step.caret, "caret 必须落在新 item 正文起点");
+    snapshots.push({ doc: step.after, caret: step.caret });
+  }
+
+  // 真语法树：单个四 item 的 OrderedList，编号 1.–4.，无前导段落。
+  const doc = state.doc.toString();
+  const lists = orderedLists(shapeOf(PARSER.parse(doc)), doc);
+  assert.equal(lists.length, 1, "连续拆分后必须仍是一棵 OrderedList");
+  assert.equal(lists[0].items.length, 4);
+  assert.deepEqual(lists[0].marks, ["1.", "2.", "3.", "4."]);
+  assert.deepEqual(lists[0].ancestors, ["Document"]);
+  assert.deepEqual(
+    doc.split("\n"),
+    ["1. ", "2. ", "3. ", "4. alpha"],
+    "三个旧空项都必须保留原分隔空白",
+  );
+
+  // 逐次 undo：每次退回上一按键前的文档与选区；逐次 redo 恢复。
+  let current = state;
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    current = undoOnce(current);
+    assert.equal(current.doc.toString(), snapshots[index].doc, `第 ${index + 1} 次 undo 文档不符`);
+    assert.equal(current.selection.main.head, snapshots[index].caret, `第 ${index + 1} 次 undo 选区不符`);
+  }
+  for (let index = 0; index < steps.length; index += 1) {
+    current = redoOnce(current);
+    assert.equal(current.doc.toString(), snapshots[index + 1].doc, `第 ${index + 1} 次 redo 文档不符`);
+    assert.equal(current.selection.main.head, snapshots[index + 1].caret, `第 ${index + 1} 次 redo 选区不符`);
   }
 });
 

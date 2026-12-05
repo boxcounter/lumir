@@ -106,7 +106,7 @@ interface SplitContext {
   readonly mark: Node;
   readonly paragraph: Node;
   readonly markerText: string;
-  /** 原项 marker 后的分隔空白（`[ \t]+`），用于补回合法 marker/正文边界。 */
+  /** 原项 marker 后的分隔空白（`[ \t]+`），用于补回旧空项与新 item 的 marker/正文边界。 */
   readonly separator: string;
   /** 原项 line.from → mark.from 的完整结构前缀（外层列表缩进 + 引用前缀）。 */
   readonly expectedPrefix: string;
@@ -187,14 +187,18 @@ function splitContext(base: Transaction): SplitContext | null {
 
 /**
  * 通用层：**所有**单空光标、已有 OrderedList 项首个非空 Paragraph 内容起点的上游拆分，
- * 都校正新 item 行：
+ * 都校正旧空项与新 item 行：
  *
- *  1. 新行前缀 MUST 是原项 line.from → mark.from 的完整结构前缀（外层列表缩进 + 引用
+ *  1. 旧项因正文全部移到新 item 而变空时，补回拆分前的分隔空白（`1. ` 而不是 `1.`）：
+ *     上游把 marker 后的空白一并换走；保留它使旧空项不命中「活动无空格真空项」的原文
+ *     例外，caret 进入时继续显示既有 marker 与悬挂缩进。
+ *  2. 新行前缀 MUST 是原项 line.from → mark.from 的完整结构前缀（外层列表缩进 + 引用
  *     前缀），MUST NOT 沿用上游在嵌套 / 引用组合里可能写出的顶层前缀；编号沿用上游。
- *  2. 新 marker 后缺 space/tab 时补回原项的分隔风格（tab / 四空格 / 普通空格），保证
+ *  3. 新 marker 后缺 space/tab 时补回原项的分隔风格（tab / 四空格 / 普通空格），保证
  *     移动正文仍是该项的合法列表项。
  *
- * 本层不插空行、不碰旧首项；普通空格路径的前缀与分隔离上游原样已有，返回 null，字节不变。
+ * 旧空项与新 item 的分隔空白都只在本层补一次；合法化层（`listSplitContinuityChanges`）
+ * 不再重复插入。本层不插空行。
  */
 export function splitNewItemChanges(base: Transaction): ChangeSet | null {
   const context = splitContext(base);
@@ -203,6 +207,13 @@ export function splitNewItemChanges(base: Transaction): ChangeSet | null {
   const upstreamPrefixLength = context.split.upstreamPrefix.length;
   const newMarkerEnd = newLineStart + upstreamPrefixLength + context.split.newMarker.length;
   const edits: Array<{ from: number; to: number; insert: string }> = [];
+  // 旧项变空：上游把 `[mark.to, paragraph.from)` 整段换成了拆分行。新文档坐标里
+  // assoc=-1 落在旧 marker 之后、拆分行之前；只有紧随换行（上游没有保留空白）时才补，
+  // 避免与上游输出重复。
+  const oldMarkerEnd = base.changes.mapPos(context.mark.to, -1);
+  if (base.newDoc.sliceString(oldMarkerEnd, oldMarkerEnd + 1) === "\n") {
+    edits.push({ from: oldMarkerEnd, to: oldMarkerEnd, insert: context.separator });
+  }
   if (context.split.upstreamPrefix !== context.expectedPrefix) {
     edits.push({
       from: newLineStart,
@@ -217,9 +228,10 @@ export function splitNewItemChanges(base: Transaction): ChangeSet | null {
 }
 
 /**
- * 合法化层：仅「首项 + 紧邻前导段落 + 起始 1」额外补最短必要空行与空首项分隔
+ * 合法化层：仅「首项 + 紧邻前导段落 + 起始 1」额外补最短必要空行
  * （change stabilize-list-editing-semantics-dec05，spec「有序列表 Enter 的结构连续性与
- * 稳定终态」）。新 item 的前缀 / 分隔由 `splitNewItemChanges` 的通用层负责，本层不重复。
+ * 稳定终态」）。旧空项与新 item 的分隔空白统一由 `splitNewItemChanges` 的通用层补一次，
+ * 本层 MUST NOT 重复插入。
  *
  * 返回 null = 不满足合法化条件；调用方原样 dispatch 上游事务。返回的 ChangeSet 以
  * **上游事务后的新文档**为坐标。
@@ -227,7 +239,7 @@ export function splitNewItemChanges(base: Transaction): ChangeSet | null {
 export function listSplitContinuityChanges(base: Transaction): ChangeSet | null {
   const context = splitContext(base);
   if (context === null) return null;
-  const { doc, item, list, mark, markerText, separator } = context;
+  const { doc, item, list, mark, markerText } = context;
   if (!/^1[.)]$/.test(markerText)) return null;
 
   // 首项：列表子序列里的第一个非 QuoteMark 节点（引用列表在项之间夹 QuoteMark）。
@@ -250,19 +262,14 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   const blankPrefix = quoted ? prefix.replace(/[ \t]+$/, "") : "";
 
   const lineStart = base.changes.mapPos(line.from, -1);
-  const markTo = base.changes.mapPos(mark.to, -1);
   const edits: { from: number; to: number; insert: string }[] = [
     { from: lineStart, to: lineStart, insert: `${blankPrefix}\n` },
   ];
-  // 空首项保留合同规定的分隔空白（上游拆分会把旧首项 marker 后的空白挪走）。
-  if (base.newDoc.sliceString(markTo, markTo + 1) === "\n") {
-    edits.push({ from: markTo, to: markTo, insert: separator });
-  }
   return ChangeSet.of(edits, base.newDoc.length);
 }
 
-/** 都以同一新文档为坐标的多个 ChangeSet 合并成一个（各编辑互不重叠：通用层的
- *  新 item 前缀 / 分隔在光标附近，合法化空行在列表首行之前，后代缩进补丁在光标之后）。 */
+/** 都以同一新文档为坐标的多个 ChangeSet 合并成一个（各编辑互不重叠：旧空项分隔 /
+ *  新 item 前缀与分隔在光标附近，合法化空行在列表首行之前，后代缩进补丁在光标之后）。 */
 function mergeNewDocChanges(length: number, ...sets: Array<ChangeSet | null>): ChangeSet | null {
   const edits: { from: number; to: number; insert: string }[] = [];
   let any = false;

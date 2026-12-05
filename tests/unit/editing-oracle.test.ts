@@ -542,9 +542,10 @@ test("正文对拍：固定前缀 + 随机序列（4 worlds × seeds），doc / 
   }
 });
 
-test("首项正文起点 Enter：独立模型与生产同值（合法化空行 + 保留空首项分隔）", () => {
+test("正文起点 Enter：独立模型与生产同值（合法化空行 + 旧空项保留分隔）", () => {
   // 期望值全部由独立模型算出；生产只当适配器。覆盖 . / ) 、前导段落 / 无前导 / 空行之后 /
-  // 非首项 / 正文中间 / 段落后无空格 `1.` / `2.` 均走普通换行（无分隔空白不再是候选）。
+  // 非首项 / 正文中间 / tab / 四空格 / loose / 单项，旧空项一律保留原分隔空白；
+  // 段落后无空格 `1.` / `2.` 仍走普通换行（无分隔空白不再是候选）。
   const cases: Array<{ doc: string; caret: number }> = [
     { doc: "intro\n1. item\n2. second\n", caret: "intro\n1. ".length },
     { doc: "aaaa\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n1. ".length },
@@ -556,8 +557,11 @@ test("首项正文起点 Enter：独立模型与生产同值（合法化空行 +
     { doc: "aaaa\n1. bbbbbbb\n   cont\n2. ccccccc", caret: "aaaa\n1. ".length },
     { doc: "aaaa\n1.\tbbbbbbb\n2.\tccccccc", caret: "aaaa\n1.\t".length },
     { doc: "aaaa\n1.    bbbbbbbb\n2.    cccccccc", caret: "aaaa\n1.    ".length },
+    { doc: "aaaa\n1.   bbbbbbb\n2.   ccccccc", caret: "aaaa\n1.   ".length },
     { doc: "1.\tbbbbbbb\n2.\tccccccc", caret: "1.\t".length },
     { doc: "1.    bbbbbbbb\n2.    cccccccc", caret: "1.    ".length },
+    { doc: "1.   bbbbbbb\n2.   ccccccc", caret: "1.   ".length },
+    { doc: "1.   first\n2.   bbbbbbb\n3.   ccccccc", caret: "1.   first\n2.   ".length },
     { doc: "aaaa\n\n1.\tbbbbbbb\n2.\tccccccc", caret: "aaaa\n\n1.\t".length },
     { doc: "aaaa\n\n1.    bbbbbbbb\n2.    cccccccc", caret: "aaaa\n\n1.    ".length },
     { doc: "1.\tfirst\n2.\tbbbbbbb\n3.\tccccccc", caret: "1.\tfirst\n2.\t".length },

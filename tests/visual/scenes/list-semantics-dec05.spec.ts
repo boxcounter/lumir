@@ -7,7 +7,9 @@
 //     可见 marker 数量与无混排、行高 / padding 几何、一次 undo / redo、直接装载多行裸 marker
 //     fixture 与 `para\n2. abc` 续行的整块原文降级；change require-list-marker-separator-dec05
 //     起补分隔空白门控：无空格真空项 / 段落后无空格 marker 的原文呈现、首个 `[ \t]` 触发、
-//     caret 离开恢复、命令分流与 IME 全生命周期。
+//     caret 离开恢复、命令分流与 IME 全生命周期。change preserve-list-split-separator-dec05
+//     起补正文起点拆分的旧空项分隔：连续三次 Enter 的精确文档、旧空项活动行的 marker /
+//     悬挂缩进 / 原子步，以及存量无空格空项直接装载仍 reveal、零改写。
 //
 // 判据全部落在 `EditorState.doc`（源码真源）与 DOM 计算属性 / marker 数量（呈现真源）上；
 // 不写像素基线（结构断言，不触发基线更新）。所有 fixture 为合成文本。
@@ -208,6 +210,71 @@ test("稳定终态不依赖到达路径：Enter 产生态与直接装载同一�
   expect(direct, "同一文档与选区的稳定呈现不得依赖输入路径 / 缓存历史").toEqual(viaEnter);
 });
 
+test("连续三次正文起点 Enter：旧空项保留分隔空白，caret 进入仍有 marker / 悬挂缩进与原子步", async ({ page }) => {
+  const doc = "1. alpha";
+  const expected = "1. \n2. \n3. \n4. alpha";
+  await openDoc(page, doc);
+  await setCaret(page, "1. ".length);
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(1);
+  for (const step of ["1. \n2. alpha", "1. \n2. \n3. alpha", expected]) {
+    await page.keyboard.press("Enter");
+    await expect.poll(() => readDocument(page)).toBe(step);
+    expect(await caret(page), "caret 落在新 item 正文起点").toBe(step.indexOf("alpha"));
+  }
+  await expect.poll(() => page.locator(".cm-lp-list-marker").count()).toBe(4);
+
+  let rows = await settledLineFacts(page);
+  expect(rows).toHaveLength(4);
+  for (const [index, label] of [[0, "1."], [1, "2."], [2, "3."], [3, "4."]] as const) {
+    expectRealListLine(rows[index], label);
+    expect(rows[index].markerText, `${label}: 显示编号`).toEqual([label]);
+    expect(rows[index].bodyVar, `${label}: 真列表悬挂缩进`).not.toBe("");
+  }
+  expect(rows.slice(0, 3).map((row) => row.markerFreeText.trim())).toEqual(["", "", ""]);
+  expect(rows[3].markerFreeText).toContain("alpha");
+
+  // caret 进入第一个旧空项：带分隔空白，不命中无空格原文例外——marker 与悬挂缩进保持。
+  await setCaret(page, "1. ".length);
+  rows = await settledLineFacts(page);
+  expectRealListLine(rows[0], "1. 活动行");
+  expect(rows[0].markerFreeText.trim(), "旧空项可见正文为空").toBe("");
+  expect(rows[0].bodyVar, "旧空项活动行仍有悬挂缩进").not.toBe("");
+  expect(rows[0].classes, "旧空项不得落到裸候选 / 原文态").not.toContain("cm-lp-bare");
+
+  // 隐藏区间仍是原子步：行首一次 → 直接到正文起点（= 行尾）。
+  await setCaret(page, 0);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => caret(page)).toBe("1. ".length);
+  expect(await readDocument(page), "呈现与导航不得改写文档").toBe(expected);
+
+  // 一次 undo 只撤回最后一次 Enter。
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Meta+z");
+  await expect.poll(() => readDocument(page)).toBe("1. \n2. \n3. alpha");
+  expect(await caret(page), "undo 恢复第三次按键前选区").toBe("1. \n2. \n3. ".length);
+});
+
+test("存量无空格空项不被迁移：活动行仍 reveal 原文，caret 离开恢复 marker，零改写", async ({ page }) => {
+  // 合同场景「存量无空格空项不被迁移」：直接装载、未执行显式编辑时文档逐字不变；
+  // 活动行按既有无空格真空项规则显示原文，离开后恢复列表渲染。
+  const doc = "1. alpha\n2.\n3. omega";
+  await openDoc(page, doc);
+  await setCaret(page, doc.indexOf("2.") + 2);
+  let rows = await settledLineFacts(page);
+  expect(rows).toHaveLength(3);
+  expectRawLine(rows[1], "2.", "存量无空格空项活动行");
+  expect(rows[0].markerCount, "相邻非空项仍按真列表渲染").toBe(1);
+  expect(rows[2].markerCount, "相邻非空项仍按真列表渲染").toBe(1);
+  expect(await readDocument(page)).toBe(doc);
+
+  await setCaret(page, doc.length);
+  rows = await settledLineFacts(page);
+  expect(rows[1].markerCount, "离开后恢复 marker").toBe(1);
+  expect(rows[1].markerText).toEqual(["2."]);
+  expect(rows[1].bodyVar, "离开后恢复悬挂缩进").not.toBe("");
+  expect(await readDocument(page)).toBe(doc);
+});
+
 test("反例回归：tab / 四空格 / 引用 tab 的首项正文起点 Enter 仍保持 OrderedList", async ({ page }) => {
   const cases = [
     {
@@ -258,7 +325,7 @@ test("A/B 反例回归：文档首部 / 非首项 tab 与引用 × 外层列表�
       name: "文档首部 × tab",
       doc: "1.\tbbbbbbb\n2.\tccccccc",
       token: "bbbbbbb",
-      expected: "1.\n2.\tbbbbbbb\n3.\tccccccc",
+      expected: "1.\t\n2.\tbbbbbbb\n3.\tccccccc",
       lines: 3,
       markerTotal: 3,
       listLines: [[0, "1."], [1, "2."], [2, "3."]] as const,
@@ -267,7 +334,7 @@ test("A/B 反例回归：文档首部 / 非首项 tab 与引用 × 外层列表�
       name: "非首项 × 四空格",
       doc: "1.    first\n2.    bbbbbbbb\n3.    cccccccc",
       token: "bbbbbbbb",
-      expected: "1.    first\n2.\n3.    bbbbbbbb\n4.    cccccccc",
+      expected: "1.    first\n2.    \n3.    bbbbbbbb\n4.    cccccccc",
       lines: 4,
       markerTotal: 4,
       listLines: [[0, "1."], [1, "2."], [2, "3."], [3, "4."]] as const,
@@ -311,7 +378,7 @@ test("loose list 回归：顶层 / 引用第二项拆分保留上游空行", asy
       name: "顶层 loose",
       doc: "1. a\n\n2. b\n\n3. c",
       token: "b",
-      expected: "1. a\n\n2.\n\n3. b\n\n4. c",
+      expected: "1. a\n\n2. \n\n3. b\n\n4. c",
       lines: 7,
       markerTotal: 4,
       listLines: [[0, "1."], [2, "2."], [4, "3."], [6, "4."]] as const,
@@ -321,7 +388,7 @@ test("loose list 回归：顶层 / 引用第二项拆分保留上游空行", asy
       name: "引用 loose",
       doc: "> 1. a\n>\n> 2. b\n>\n> 3. c",
       token: "b",
-      expected: "> 1. a\n>\n> 2.\n>\n> 3. b\n>\n> 4. c",
+      expected: "> 1. a\n>\n> 2. \n>\n> 3. b\n>\n> 4. c",
       lines: 7,
       markerTotal: 4,
       listLines: [[0, "1."], [2, "2."], [4, "3."], [6, "4."]] as const,
