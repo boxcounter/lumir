@@ -7,6 +7,9 @@
 # 引用容器数量 / 解析树归属归 unit（真 lezer）与 chromium 层；AX 不暴露列表层级与 marker widget。
 # 另附分隔空白门控（change require-list-marker-separator-dec05）：段落后无空格 `1.` + 普通字符
 # 必须保持原文 `1.s`；首个空格后才恢复列表反馈，`1. s` 逐字落盘。
+# 用例 5（change preserve-list-split-separator-dec05）：`1. alpha` 正文起点连续三次 Enter，
+# 三个旧空项都保留分隔空白（`1. \n2. \n3. \n4. alpha`）；⌃P 回旧空项留截图，一次 ⌘Z 只
+# 撤回第三次拆分（`1. \n2. \n3. alpha`）。
 #
 # 2026-12-05 真机 run 的 FAIL 全部归因为**本场景 oracle / 驱动缺陷，不计产品 FAIL**
 # （证据 .local/acceptance/2026-12-05-list-semantics-native/894-list-edit-continuity-dec05/）：
@@ -22,7 +25,7 @@
 id: "894-list-edit-continuity-dec05"
 item: 894
 tier: full
-title: 首项正文起点 Enter 的容器感知空行与结构连续（顶层 / 引用 × 外层列表；分隔空白门控）
+title: 首项正文起点 Enter 的容器感知空行与结构连续（顶层 / 引用 × 外层列表；分隔空白门控；连续拆分）
 fixtures: [list-edit-split.md, list-edit-split-quote.md, list-edit-candidate.md]
 open: list-edit-split.md
 marker: "bbbbbbb"
@@ -302,6 +305,102 @@ steps:
         file: { path: list-edit-candidate.md, exact: "aaaa\n1. s" }
       - shot: 分隔空白-落盘
 
+  # ---- 用例 5：连续三次正文起点 Enter（change preserve-list-split-separator-dec05） ----
+  # `1. alpha` 的正文起点连续三次 Enter：每次拆出一个旧空项，旧项 marker 后必须保留
+  # 拆分前的分隔空白（普通形态 `1. `），最终逐字 `1. \n2. \n3. \n4. alpha`。
+  # 三次 Enter 之间留历史边界（sleep），一次 ⌘Z 只撤回第三次按键。
+  - name: 重写候选 fixture 为单行 `1. alpha`
+    do: vaultWrite
+    file: list-edit-candidate.md
+    content: "1. alpha"
+
+  - name: 打开单行 fixture
+    do: open
+    file: list-edit-candidate.md
+    marker: "alpha"
+    expect:
+      - label: 起始源码逐字是单行有序列表
+        file: { path: list-edit-candidate.md, exact: "1. alpha" }
+      - shot: 连续拆分-起点
+
+  - name: 建立 key window 与编辑器焦点（真键盘通道前置）
+    do: focusWindow
+    retries: 4
+    click: true
+
+  - name: 记录落盘基线（Enter 有没有落地的正观测走磁盘）
+    do: record
+    as: 连续拆分前
+    file: list-edit-candidate.md
+
+  - name: 光标到正文起点（⌃A 行首 + 一次 → 原子跨过 marker 与分隔空白）
+    do: keys
+    keys: ["ctrl+a", "right"]
+    channel: cgevent
+    gapMs: 150
+    expect:
+      - label: 编辑器仍持焦点
+        ax: { focused: "AXTextArea" }
+
+  - name: 第一次 Enter（拆出第一个旧空项）
+    do: key
+    key: "return"
+
+  - name: 留一拍让第一次 Enter 单独成一个撤销步
+    do: sleep
+    ms: 700
+
+  - name: 第二次 Enter（拆出第二个旧空项）
+    do: key
+    key: "return"
+
+  - name: 留一拍让第二次 Enter 单独成一个撤销步
+    do: sleep
+    ms: 700
+
+  - name: 第三次 Enter（拆出第三个旧空项）
+    do: key
+    key: "return"
+
+  - name: 留一拍让第三次 Enter 单独成一个撤销步
+    do: sleep
+    ms: 700
+
+  - name: 按 ⌘S 落盘
+    do: keys
+    keys: ["cmd+s", "cmd+s"]
+
+  - name: 落盘后核对连续拆分
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 正观测：三次 Enter 确实落地（文件被写过）——丢键时这条先红
+        file: { path: list-edit-candidate.md, changedSince: 连续拆分前 }
+      - label: 精确落盘：三个旧空项均保留原分隔空白，正文在第四个 item
+        file: { path: list-edit-candidate.md, exact: "1. \n2. \n3. \n4. alpha" }
+      - shot: 连续拆分-落盘
+
+  - name: 光标到旧空项（⌃P 从第 4 行正文起点回到第 3 行 `3. `）留证
+    do: keys
+    keys: ["ctrl+p"]
+    channel: cgevent
+    gapMs: 150
+    expect:
+      - shot: 连续拆分-旧空项
+
+  - name: 一次 ⌘Z 只撤回第三次 Enter 并落盘
+    do: keys
+    keys: ["cmd+z", "cmd+s", "cmd+s"]
+    gapMs: 150
+
+  - name: 还原后核对
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 一次 undo 只撤回最后一次拆分，前两个旧空项与正文逐字保留
+        file: { path: list-edit-candidate.md, exact: "1. \n2. \n3. alpha" }
+      - shot: 连续拆分-撤销后
+
 teardown:
   - label: 收尾：顶层 fixture 回到打开时的逐字形态
     file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
@@ -316,6 +415,7 @@ teardown:
 | 组合容器 `- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc` 首项正文起点 Enter | 引用内列表降成段落 | 空行 `   >`、引用容器不拆开 | `file.exact` + 无空物理行对照 |
 | 一次 ⌘Z | （修复与上游同事务） | 逐字恢复按键前 | `file.exact` |
 | 段落后输入无空格 `1.` + 普通字符 | 先显示 marker，下一字符跳回原文 | 全程原文；首个空格才恢复列表反馈 | `editor.has: "1.s"`；`file.exact: "aaaa\n1.s"` |
+| `1. alpha` 正文起点连续三次 Enter | `1.\n2.\n3.\n4. alpha`（旧空项无分隔） | `1. \n2. \n3. \n4. alpha`（三个旧空项都保留分隔） | `file.exact` 逐字 + 旧空项活动行截图 + 一次 ⌘Z 只撤回第三次 |
 
 ## 判据的写法纪律
 
