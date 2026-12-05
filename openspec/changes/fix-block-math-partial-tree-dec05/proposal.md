@@ -33,14 +33,33 @@
 - 影响的代码/系统：`src/preview/code-context.ts`、`src/preview/math.ts`、`src/preview/livePreview.ts` 及必要的调用方；单元 / Chromium / 真机验收与现有探针驱动。
 - 关联约束：ADR 0002 §6 性能合同；ADR 0003 §3 源文件铁律；REVIEW.md「读不到当成空」「同一语义两处真源」。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+### 状态分列
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现待完成 | 待填 commit |
+| implemented | 是 | 修复 `c06bf2c5`；性能返修 `50697d34a8addbbe7257177583419abdd0ff5f02` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待门禁 | 待填 GATE RESULT 与日志 |
-| native PASS | 否：待真机 | 待填场景与 `.local/acceptance/` 指针 |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；`pnpm test` 2392/2392；validate 40/40。日志 `.local/missions/fix-block-math-partial-tree-dec05/gate-quick-50697d34.log` / `gate-visual-50697d34-r2.log` |
+| native PASS | 是 | 990 / 991 / 02 为 3/3 PASS（19 / 6 / 8 断言、0 失败），证据 `.local/acceptance/2026-12-06-block-math-partial-tree-native-r2/` |
+| archived | 否：待归档 | 归档提交与 `--archived` 读数待填 |
 
-归档前补五要件事实与指针；归档后补包装器输出、修链读数、归档提交和 `--archived` 审计。失败按产品缺陷 / 测试 oracle 缺陷 / 环境 INVALID / 需求或视觉迭代分列。
+### 归档前五要件
+
+1. **方案已批准**：Alex 通过 `delegate` 授权继续落实；本 change 是真实探针确认的缺陷修复，技术合同与边界已在本提案节点 1 明示。
+2. **独立 reviewer 结论 clean / merge**：K3.1 Pro 最终 clean/merge 绑 `50697d34a8addbbe7257177583419abdd0ff5f02`，无 P1/P2；报告 `.local/reviews/fix-block-math-partial-tree-dec05/k3-verdict.md`。
+3. **tasks 完成或有放弃理由**：1.1–2.5 全部完成；2.6 是归档后步骤，保持未勾，不是放弃项。
+4. **门禁与真机证据通过**：quick 13/13、完整 visual 15/15、native 990/991/02 全绿；unknown 门控、树推进重算与缓存性能均有红绿证据。
+5. **规格对账无丢段**：delta = `editor-live-preview` 3 条 ADDED；archive-check / validate / docs-check 通过，backlog 队列仅一条本 change 条目。
+
+### 失败归类
+
+- **产品缺陷**：原始块公式误装饰已修复；初版引入的大文档 IME 性能回归已按 Text 身份缓存词法分析修复，未放宽预算。
+- **测试 oracle / 驱动缺陷**：无遗留；反向红均为故意破坏，WebKit 无 cache 单跑未红，未伪称双引擎必红。
+- **环境 INVALID / 非本 change flake**：既有 `link-suggest` 计时在负载下偶发超预算，原样复跑通过；不计本 change 产品缺陷。
+- **需求或视觉迭代**：无视觉基线更新；本批不打包。
+
+### 归档后记录
+
+待归档提交、`--archived` 审计、合并与 CI 终态取得后填写。

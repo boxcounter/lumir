@@ -11,11 +11,11 @@
 ## 2. 验证与收尾
 
 - [x] 2.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [ ] 2.2 `pnpm test`、`scripts/gate.sh quick` 与本地完整 `scripts/gate.sh visual` 通过；不更新视觉基线。
-  - 已跑：`pnpm test` 2388/2388、相关 Chromium scene 6/6、目标 IME 性能用例 Chromium + WebKit 均 PASS（cache 读数 Chromium `settleSliceMax=44.6ms`、WebKit `5ms`；无 cache 红 Chromium `80.1ms`）、`pnpm build`、`docs-check`、`openspec validate --all --strict`、acceptance `--check`；完整 `scripts/gate.sh visual` 按本批指示未跑。
+- [x] 2.2 `pnpm test`、`scripts/gate.sh quick` 与本地完整 `scripts/gate.sh visual` 通过；不更新视觉基线。
+  - 最终：`pnpm test` 2392/2392；quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0。目标 IME 性能用例 Chromium / WebKit 分别为 44.6ms / 5ms，既有 60ms 预算不变。
 - [x] 2.3 新增 / 修改断言逐条反向必红：至少分别破坏 unknown 门控与树推进重算，并对真机 990 / 991 做修前红 / 修后绿；证据落 `.local/`。
-  - 证据：`.local/missions/fix-block-math-partial-tree-dec05/red-unknown-gate/`、`red-tree-update/`、`red-no-cache/`、`green-990/`、`green-991/`、`green-perf/`（红：990 FAIL / Chromium 2 失败；树推进红：990 FAIL / Chromium 1 失败；无 cache 性能红 Chromium 80.1ms；绿：990+991 PASS、双引擎性能 PASS）。
-- [ ] 2.4 真机 990 / 991 与 02 公式回归 PASS，证据落 `.local/acceptance/`。
-  - 已跑：990 / 991 真机 PASS；02 公式回归按本批指示留给主会话。
-- [ ] 2.5 节点 2 五态、五要件与失败归因完成；独立 reviewer clean/merge、归档前对账与队列唯一性齐全。
+  - 证据：`.local/missions/fix-block-math-partial-tree-dec05/red-unknown-gate/`、`red-tree-update/`、`red-no-cache/`、`green-990/`、`green-991/`、`green-perf/`（红：990 FAIL / Chromium 2 失败；树推进红：990 FAIL / Chromium 1 失败；无 cache 性能红 Chromium 80.1ms；绿：990+991 PASS、双引擎性能 PASS）。WebKit 无 cache 单跑未红，不伪称双引擎反向红。
+- [x] 2.4 真机 990 / 991 与 02 公式回归 PASS，证据落 `.local/acceptance/`。
+  - 主会话复跑：990 19 断言、991 6 断言、02 8 断言，均 0 失败；证据 `.local/acceptance/2026-12-06-block-math-partial-tree-native-r2/`。
+- [x] 2.5 节点 2 五态、五要件与失败归因完成；独立 reviewer clean/merge、归档前对账与队列唯一性齐全。（K3 clean/merge 绑 `50697d34`，报告 `.local/reviews/fix-block-math-partial-tree-dec05/k3-verdict.md`）
 - [ ] 2.6 归档提交后执行 `node scripts/openspec-archive-check.mjs --archived fix-block-math-partial-tree-dec05`，记录归档提交、审计、合并与 CI 终态。（归档时执行）
