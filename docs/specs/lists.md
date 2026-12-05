@@ -8,8 +8,9 @@
 > `src/preview/lists.ts` 与 `src/preview/theme.ts` 的 `.cm-lp-list-*` 规则；
 > 有序列表**显示编号的数值口径**是行为不变量，见下文 N1。
 > 列表的**解析语义**（CommonMark 归属）不在本文件——本文件只约束**渲染归属**。
-> **L7 是唯一的例外**：它约束「原生删除跨过 replace 装饰边界」时的源码保真；按行为类别
-> 收在此处，是因为列表 marker 是这类 replace 装饰最常见的一格，判据本身不限于列表。
+> **L7 与 L10 是例外**：L7 约束「原生删除跨过 replace 装饰边界」时的源码保真；L10 约束
+> `Enter` 结构命令必须把结果写成合法 CommonMark（列表不能因拆出空首项而降成段落）。两者
+> 按行为类别收在此处，判据本身不限于渲染。
 > 相关 living spec（requirement 层）：`openspec/specs/editor-live-preview/spec.md`
 > 「Markdown 渲染保真」（引用内列表）与 M399 的「空行渲染不变量」。
 
@@ -75,6 +76,13 @@ L1/L3 的实现 MUST NOT 改写文档源码（ADR 0003 §3 铁律）：上文各
 条款：L3 约束「归属判定」与光标无关，B1 约束的是其上的「编辑态门控」——后者本就
 是光标驱动的渲染事件。
 
+可升级为打断段落列表的有序起始 marker `1.` / `1)` 在行尾且无尾随空白时（change
+stabilize-list-editing-semantics-dec05），SHALL 与 `1. ` / `1) ` 一样构成活动行候选，
+消除同一输入序列仅因上文是否存在段落而产生的首帧差异；其他编号（`2.` 等）仍要求
+既有尾随空白——只有起始编号 1 的有序项能打断段落。候选识别、Enter 空项退出、内容
+起点 Backspace、水平原子步与 IME 内容起点判定 MUST 共用同一份 marker 判定，MUST
+NOT 只改装饰而让命令仍按普通段落处理。
+
 ### B2 — 编辑态不改写文档
 
 B1 的进入 / 离开 MUST NOT 改写文档源码：裸行在编辑态与字面态两种渲染下，行内
@@ -88,6 +96,31 @@ B1 的进入 / 离开 MUST NOT 改写文档源码：裸行在编辑态与字面�
 裸 marker 行的空光标位于内容起点时，Backspace SHALL 单次删除 marker 与其后空白，保留
 引用前缀 / 行首缩进，光标落在删除起点。第一次按键 MUST 生效；真列表、非空选区、正文其他
 位置与只读会话 MUST NOT 被这条裸行分派接管。
+
+### B4 — 多行候选块的整块字面降级（change stabilize-list-editing-semantics-dec05）
+
+候选反馈 MUST 有块级一致性：候选块 SHALL 以语法树容器与空行划界，MUST NOT 由光标或
+DOM 形状划界。同一段落容器内、无空行分隔的**相邻**有序裸 marker 行属于同一个降级观察块；
+编号与 `.`／`)` 分隔符不得把相邻行拆成可混排的独立块，不同引用或外层列表容器 MUST 分块。
+
+若一个观察块内两行以上有序 marker 文本均未形成真列表，系统 SHALL 把整个候选块统一按
+字面文本呈现（不建 marker widget、不隐藏源码），MUST NOT 只给光标所在行补 widget、而让
+相邻行显示原文；初版 MUST NOT 把语义上不成立的候选块伪装成列表。单行创建候选仍按 B1
+反馈。降级只改呈现：Enter / 内容起点 Backspace 仍是显式编辑动作，文档字节不被渲染事件
+改写（B2 照旧）。
+
+### 证伪方式（B4）
+
+1. **单元判定**（`tests/unit/bare-marker-block.test.ts`）：直接装载
+   `aaaa\n1.\n2. bbbbbbb\n3. ccccccc`，逐行断言 `listLineRender` 不给 bare / hidden
+   （整块原文）；直接装载 `para\n2. abc` 并经生产 Enter 形成 `para\n2. abc\n3. ` 后
+   同样整块降级；单行 `para\n2. abc` 仍是候选；跨容器（`para\n2. abc\n- x`）的单行候选
+   不受影响。另断言降级块没有水平原子步、IME 内容起点不接管。
+2. **Chromium 真编辑器**（`tests/visual/scenes/list-semantics-dec05.spec.ts`）：直接装载
+   多行 fixture 与 `para\n2. abc` 续行，断言每个可见行都显示源码字面文本、无 marker
+   widget、光标所在行也不例外。
+3. **反向验证**：关掉块级降级判定（`bareMarkerBlockDegraded` 恒 false）后，上述「整块
+   原文 / 无原子步」断言 MUST 变红；恢复后 MUST 全绿。
 
 ## L5 — 列表 marker 的隐藏源码区间是水平导航的一个原子步（M795）
 
@@ -228,6 +261,59 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
    分发与真 History 扩展上按 `Enter`，判源码与一次 undo；像素层不改基线。
 3. **反向验证**：临时关闭后代同步（判定返回 null）后，矩阵中「后代缩进 / 嵌套深度」断言
    MUST 变红；恢复后 MUST 全绿。不变红说明断言对该缺陷没有区分度，不算覆盖。
+## L10 — 有序列表 Enter 的结构连续性（change stabilize-list-editing-semantics-dec05）
+
+**适用范围**：md 模式，空光标位于已有 `OrderedList` 项内按 `Enter`（非空选区的 Enter 按
+统一选区替换合同处理，不在本条内）。输入分布：`.`／`)` × 顶层／引用／嵌套／「引用 × 外层
+列表」组合 × 文档首部／空行后／段落后 × 单项／多项；首项正文起点（拆分会让首项变空）是
+必要空行的触发形态。
+
+**不变量**：
+
+- **结构连续性**：除 M399 空项退出外，操作后被拆分的正文与原有兄弟项 SHALL 仍留在该
+  `OrderedList` 内，原 `Blockquote` 与外层列表容器身份 MUST 保持。MUST NOT 因新首项为空、
+  失去打断段落的资格而让整棵列表降级为普通段落；该不变量 SHALL 由操作后的真 lezer 语法树
+  验证，MUST NOT 只以 marker 字符串或 widget 数量代替。
+- **容器感知的必要空行**：当列表原本以非空 `1.`／`1)` 首项打断**紧邻段落**，且空光标位于
+  首项正文起点时，命令 SHALL 在列表首行前插入能维持全部祖先容器的最短逻辑空行：
+  无 `Blockquote` 祖先时是不含空格或 tab 的物理空行（MUST NOT 为嵌套写出纯空白行）；
+  只要存在任一 `Blockquote` 祖先，空行 SHALL 只含维持所有祖先所需的外层列表缩进与各层完整
+  引用前缀、无行尾空白（如 `>` / `   >` / `> >`），该规则优先于「嵌套用原始空行」——
+  「引用 × 外层列表」组合里原始空行会拆出第二个 `Blockquote`。文档首部、空行之后、非首项、
+  首项拆分后仍非空的形态 MUST NOT 插空行；除必要空行与本次列表编辑外，文档其他字节
+  MUST NOT 改变。
+- **空首项的分隔空白**：上游拆分会把首项 mark 后的分隔空白挪到新项；合同目标的空首项
+  SHALL 保留同一段分隔空白（规范形态 `1. ` / `1) `，多空白输入保留原空白段）。
+- **同事务**：必要空行、列表拆分与既有编号重排 MUST 合并在同一编辑事务：一次 Enter =
+  一次撤销步，一次 undo 逐字恢复操作前文档与选区，一次 redo 逐字恢复编辑后状态。
+- **渲染终态**：装饰与后台解析稳定后，目标列表每个可见真列表项 SHALL 恰有一个 marker
+  widget，源码 `ListMark` MUST NOT 以原文形式混入同一可见真列表；相同文档与选区的稳定
+  呈现 MUST NOT 依赖到达该状态的输入路径、既往装饰或缓存历史。视口外项目继续遵守视口
+  增量构建。
+- **明示代价与既有行为**：目标 `OrderedList` 内部既有 item 间的松紧 MUST NOT 被额外改写；
+  为新建合法空首项而插入的块间空行可能使嵌套祖先列表按 CommonMark 由 tight 变 loose，
+  这是本 change 明示接受的代价，MUST NOT 通过移动空行位置或全局重排去伪装保持祖先 tight。
+  既有空项 Enter 退出、CommonMark 显示编号（N1）、后代缩进同步（L9）与
+  `editor.auto_indent` 的作用面不变。
+
+### 证伪方式
+
+1. **单元矩阵**（`tests/unit/list-structure-continuity.test.ts`）：真 `EditorState` + 真
+   lezer 解析器驱动生产 `Enter` 命令体，覆盖 13 个形态（`.`／`)` × 顶层／引用／嵌套／
+   引用 × 外层列表／双层引用 × 文档首部／空行后／段落后／非首项／正文中间／多空白分隔／
+   首项续行／硬换行）。断言逐字节文档与选区、真语法树里的目标列表 item 数 / 祖先容器链 /
+   `ListMark` 文本、必要空行的精确原文（无行尾空白）、目标列表内部无空行、一次 undo / redo。
+2. **独立模型**（`tests/unit/editing-oracle.test.ts`）：同一形态对拍
+   `BodyOracle.enter()` 与生产命令，期望值由模型算出；`tests/unit/editor-transition-matrix.test.ts`
+   另用真 lezer 判矩阵 list-marker 格的正文起点 Enter 仍产出「段落 + 三 item 的 OrderedList」。
+3. **Chromium 真编辑器**（`tests/visual/scenes/list-semantics-dec05.spec.ts`）：真实键盘
+   执行两条 dogfood 路径与组合容器路径，断言文档、选区、逐行可见 marker 数量、无源码
+   marker 混排、行高 / padding 几何与一次 undo / redo；并直接装载多行裸 marker fixture 与
+   `para\n2. abc` 续行验证 B4 的整块降级。
+4. **反向验证**：关闭 `listSplitContinuityChanges` 后文档 / 语义结构断言 MUST 变红；
+   把引用形态改成原始空行后 Blockquote 数量断言 MUST 变红；把空行拆成第二个事务后一次
+   undo 断言 MUST 变红；恢复后 MUST 全绿。
+
 ## N1 — 有序列表显示编号遵循 CommonMark（change change-commonmark-ordered-list-display-dec02）
 
 **任意**有序列表组（`OrderedList` 节点），显示编号 SHALL 是：该组**首项**的源码数字 + 组内位置 − 1

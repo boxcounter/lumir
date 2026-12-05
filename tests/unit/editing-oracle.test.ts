@@ -542,6 +542,50 @@ test("正文对拍：固定前缀 + 随机序列（4 worlds × seeds），doc / 
   }
 });
 
+test("首项正文起点 Enter：独立模型与生产同值（合法化空行 + 保留空首项分隔）", () => {
+  // 期望值全部由独立模型算出；生产只当适配器。覆盖 . / ) 、前导段落 / 无前导 / 空行之后 /
+  // 非首项 / 正文中间 / 无空格裸候选退出 / 裸 `2.` 普通换行。
+  const cases: Array<{ doc: string; caret: number }> = [
+    { doc: "intro\n1. item\n2. second\n", caret: "intro\n1. ".length },
+    { doc: "aaaa\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n1. ".length },
+    { doc: "aaaa\n1) bbbbbbb\n2) ccccccc", caret: "aaaa\n1) ".length },
+    { doc: "aaaa\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n1. bb".length },
+    { doc: "aaaa\n1. aaa\n2. bbbbbbb\n3. ccc", caret: "aaaa\n1. aaa\n2. ".length },
+    { doc: "1. bbbbbbb\n2. ccccccc", caret: "1. ".length },
+    { doc: "aaaa\n\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n\n1. ".length },
+    { doc: "aaaa\n1. bbbbbbb\n   cont\n2. ccccccc", caret: "aaaa\n1. ".length },
+    { doc: "para\n1.", caret: "para\n1.".length },
+    { doc: "para\n1)", caret: "para\n1)".length },
+    { doc: "para\n2.", caret: "para\n2.".length },
+  ];
+  for (const { doc, caret } of cases) {
+    const model = new BodyOracle(doc, caret);
+    model.enter();
+    const expected = model.reading();
+    const actual = productionEnter(doc, caret);
+    assert.equal(actual.handled, true, `doc=${JSON.stringify(doc)}：生产 Enter 未接管`);
+    assert.deepEqual(
+      { doc: actual.doc, anchor: actual.anchor, head: actual.head },
+      { doc: expected.doc, anchor: expected.anchor, head: expected.head },
+      `doc=${JSON.stringify(doc)} pos=${caret}：生产与独立模型不一致`,
+    );
+  }
+});
+
+test("模型自检：无尾随空白的 `1.` / `1)` 是裸候选（Enter 退出 / Backspace 删除）", () => {
+  for (const doc of ["para\n1.", "para\n1)"]) {
+    assert.deepEqual(bareBackspacePositions(doc), [doc.length], `${JSON.stringify(doc)}：内容起点应可裸行 Backspace`);
+    const model = new BodyOracle(doc, doc.length);
+    model.bareMarkerBackspace();
+    assert.equal(model.doc, "para\n", "Backspace 删 marker、留空行");
+  }
+  // `2.` 不是候选：Backspace 不接管，Enter 落回普通换行（生产同样路径）。
+  assert.deepEqual(bareBackspacePositions("para\n2."), []);
+  const plain = new BodyOracle("para\n2.", "para\n2.".length);
+  plain.enter();
+  assert.equal(plain.doc, "para\n2.\n");
+});
+
 test("正文对拍：一次 undo 撤销结构步（列表 Enter / 裸 marker Backspace），一次 redo 恢复", () => {
   const cases: Array<{ doc: string; op: BodyOp }> = [
     { doc: "- a\n- ", op: { kind: "enter", at: 6 } },

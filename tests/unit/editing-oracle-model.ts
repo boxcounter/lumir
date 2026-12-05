@@ -202,15 +202,23 @@ function nextMarkerText(marker: MarkerText): string {
  *
  *  生产侧的裸行判定走语法树（`bareListMarkerLine`）；本模型不重建语法树，只在生成器实际
  *  会产出的形态上给出等价判据：`para\n1. `。真实列表的空项（如 `- a\n- `）上一行是列表行，
- *  不在裸行分支，Backspace 由原生单字符删除接管——本模型不覆盖那一半。 */
+ *  不在裸行分支，Backspace 由原生单字符删除接管——本模型不覆盖那一半。
+ *
+ *  无尾随空白的 `1.` / `1)` 同样在裸行面内（change stabilize-list-editing-semantics-dec05
+ *  裁决点 2：只有起始编号 1 能打断段落）；`2.` 等编号的 EOL 形态不是候选，Enter 落回普通
+ *  换行。 */
 export function isBareMarkerLine(doc: string, pos: number): boolean {
   const line = lineSpanAt(doc, pos);
   const text = doc.slice(line.from, line.to);
   const only = MARKER_ONLY_RE.exec(text);
-  if (only === null) return false;
-  // 只认 `1. ` / `+ ` / `* `：`3. ` 紧跟段落时解析器可能接成 setext 等其它形态。
-  if (only[2] !== undefined && Number(only[2]) !== 1) return false;
-  if (only[4] !== undefined && only[4] === "-") return false;
+  const eol = only === null ? MARKER_EOL_RE.exec(text) : null;
+  // 只认 `1. ` / `1.` / `1)` / `+ ` / `* `：`3. ` 紧跟段落时解析器可能接成 setext 等其它形态；
+  // EOL 形态只收起始编号 1（可打断段落的有序形态）。
+  if (only === null && (eol === null || eol[1] !== "1")) return false;
+  if (only !== null) {
+    if (only[2] !== undefined && Number(only[2]) !== 1) return false;
+    if (only[4] !== undefined && only[4] === "-") return false;
+  }
   if (line.from === 0) return false;
   const previous = lineSpanAt(doc, line.from - 1);
   const previousText = doc.slice(previous.from, previous.to);
@@ -427,6 +435,15 @@ export class BodyOracle {
     const eolMarkerOnly =
       marker !== null && marker.ordered && marker.contentFrom === marker.markerTo && marker.markerTo === line.to;
     if (eolMarkerOnly && !this.isRealListBlock(line.from)) {
+      // 无尾随空白的起始 `1.` / `1)` 在裸行上下文是活动行候选：Enter 与 `1. ` 同口径
+      // 退出（删 marker、行保留为空行），不是普通换行（裁决点 2 的命令语义）。
+      if (marker.number === 1 && isBareMarkerLine(this.doc, line.to)) {
+        this.push();
+        this.doc = this.doc.slice(0, marker.markerFrom) + this.doc.slice(line.to);
+        this.anchor = marker.markerFrom;
+        this.head = marker.markerFrom;
+        return;
+      }
       this.plainEnter(from, to);
       return;
     }
@@ -466,6 +483,20 @@ export class BodyOracle {
         if (renumber) this.renumberFollowingOrdered(marker.delimiter, marker.number ?? 0);
         return;
       }
+      // 首项正文起点拆分（change stabilize-list-editing-semantics-dec05）：列表以非空 `1.`／
+      // `1)` 首项打断**紧邻段落**时，空首项会失去打断段落的资格、整列表降成段落。期望值 =
+      // 在原容器内补一个最短必要空行（本模型只覆盖顶层：物理空行），保留空首项的分隔空白，
+      // 正文下移为新项，后续兄弟项重编号——全部是一步。
+      if (
+        real &&
+        marker.number === 1 &&
+        this.head === marker.contentFrom &&
+        this.firstItemInterruptsParagraph(line.from, marker)
+      ) {
+        this.splitFirstItem(line.from, marker);
+        this.renumberFollowingOrdered(marker.delimiter, (marker.number ?? 0) + 2);
+        return;
+      }
       // 行尾回车且下一行是空行、空行之后仍是同型列表项时，上游把新项插在空行**之后**
       // （保持 loose list 的空行分隔）：`1. a\n\n2. b` → `1. a\n\n2. \n\n3. b`。
       // 空行后不是同型列表（不同标记 / 不同分隔符 / 普通文本 / 文件末尾）时按普通插入处理。
@@ -502,6 +533,16 @@ export class BodyOracle {
           break;
         }
       }
+      // 有序项内容起点的续行：上游把「分隔空白」替换成 `\n<下一 marker><原分隔空白>`——
+      // 空出的首项 mark 后不留空白，新项沿用原分隔。需要补必要空行的形态已由上面的
+      // 连续性分支返回。无序项的该形态不在模型生成器范围，保留原插入口径。
+      if (marker.ordered && this.head === marker.contentFrom) {
+        const separator = this.doc.slice(marker.markerTo, marker.contentFrom);
+        const nextBase = `${(marker.number ?? 0) + 1}${marker.delimiter}`;
+        this.replace(marker.markerTo, marker.contentFrom, `\n${nextBase}${separator}`);
+        if (renumber) this.renumberFollowingOrdered(marker.delimiter, (marker.number ?? 0) + 2);
+        return;
+      }
       const insert = `${real && this.isLooseList(line.from) ? "\n\n" : "\n"}${nextMarkerText(marker)}`;
       // 行尾回车：上游先删掉本行尾随空白再续 marker（`1. one ` → `1. one\n2. `）。
       const trailing = this.head === line.to ? /[ \t]+$/.exec(this.doc.slice(line.from, line.to)) : null;
@@ -515,6 +556,47 @@ export class BodyOracle {
       return;
     }
     this.plainEnter(from, to);
+  }
+
+  /** 本行是否是「以非空 `1.`／`1)` 首项打断紧邻段落」的列表首项。
+   *
+   *  模型只覆盖顶层形态（生成器范围）：向上不允许再遇到同型 marker（否则不是首项），
+   *  首行上面必须是一条非空、非 marker 的段落行。空行之后或别的块之后，空项本来就能
+   *  合法开始，不需要必要空行。 */
+  private firstItemInterruptsParagraph(lineFrom: number, marker: MarkerText): boolean {
+    if (!marker.ordered || marker.number !== 1) return false;
+    const here = lineSpanAt(this.doc, lineFrom);
+    let scan = lineFrom;
+    while (scan > 0) {
+      const above = lineSpanAt(this.doc, scan - 1);
+      const text = this.doc.slice(above.from, above.to);
+      if (text.trim() === "") break;
+      const aboveMarker = markerTextAt(text, above.from);
+      if (aboveMarker === null) break;
+      const sameType =
+        aboveMarker.ordered === marker.ordered &&
+        (marker.ordered ? aboveMarker.delimiter === marker.delimiter : aboveMarker.marker === marker.marker);
+      if (sameType) return false;
+      break;
+    }
+    if (here.from === 0) return false;
+    const above = lineSpanAt(this.doc, here.from - 1);
+    const text = this.doc.slice(above.from, above.to);
+    return text.trim() !== "" && markerTextAt(text, above.from) === null;
+  }
+
+  /** 首项正文起点拆分的期望编辑：必要空行 + 保留空首项分隔空白 + 正文下移为新项。
+   *  一步压快照（一次 undo 复原），与生产「一个 Enter = 一个事务」同粒度。 */
+  private splitFirstItem(lineFrom: number, marker: MarkerText): void {
+    const line = lineSpanAt(this.doc, lineFrom);
+    const separator = this.doc.slice(marker.markerTo, marker.contentFrom);
+    const next = `${(marker.number ?? 0) + 1}${marker.delimiter}${separator}`;
+    const linePart = this.doc.slice(line.from, marker.contentFrom);
+    this.push();
+    this.doc = `${this.doc.slice(0, line.from)}\n${linePart}\n${next}${this.doc.slice(marker.contentFrom)}`;
+    const caret = line.from + 1 + linePart.length + 1 + next.length;
+    this.anchor = caret;
+    this.head = caret;
   }
 
   /** 当前项所在的列表是不是 loose list（项之间出现过空行）。loose list 的 Enter 在
