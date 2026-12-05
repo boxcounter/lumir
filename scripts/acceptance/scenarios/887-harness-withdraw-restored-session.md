@@ -107,7 +107,7 @@ steps:
   - name: 等新会话重置完成（transcript 回到空态）
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层
@@ -170,7 +170,7 @@ steps:
   - name: 等新会话重置完成
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层（此时清单里只有 B，名字取 seed 的首条用户消息）

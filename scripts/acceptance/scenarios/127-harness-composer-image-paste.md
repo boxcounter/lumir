@@ -163,13 +163,13 @@ steps:
   - name: 等 pane 打开（状态驱动）
     do: waitFor
     waitFor:
-      has: ["/AXButton \\(发送\\)/", "与当前文档对话"]
+      has: ["/AXButton \\(发送\\)/", "展开或收起"]
     timeoutMs: 30000
     expect:
       - label: 面板在位（发送钮在场）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: transcript 是空态（重启后会话真源已空，不伪造）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
 
   - name: 打开会话浮层（重启后无在途会话：会话名钮读 D330「新会话」；
       带 aria-haspopup → AXPopUpButton，场景 92/106 同口径）

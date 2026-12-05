@@ -1269,7 +1269,7 @@ test("node 断言忽略编辑器内部文本（真机 882：composer 里的原�
       "    - [19] AXScrollArea @0,0 1200×800",
       "      - [20] AXWebArea (Lumir)",
       "        - [217] AXGroup (Harness 面板)",
-      '          - [218] AXStaticText = "与当前文档对话——发送时会携带上方显示的上下文。"',
+      '          - [218] AXStaticText = "展开或收起。"',
       ...(withTranscriptRow ? ['          - [221] AXStaticText = "q882-WITHDRAW"'] : []),
       "          - [223] AXGroup (问点什么…（Enter 发送，⇧Enter 换行）)",
       '            - [224] AXTextArea = "q882-WITHDRAW" @748,688 423×24 actions=[AXPress] (focused)',

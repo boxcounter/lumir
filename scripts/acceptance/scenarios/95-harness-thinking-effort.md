@@ -75,7 +75,7 @@ steps:
       - label: 新会话后 chip 读数 = 默认 High（裁决点 1：新会话回到默认，不写回配置）
         ax: { has: "模型：mock · 思考程度：High（点击切换）" }
       - label: 视图回到空会话态（resetView 的构造性判据——会话确实被新建）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - shot: 04-新会话-回-High
 ---
 

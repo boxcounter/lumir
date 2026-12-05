@@ -176,7 +176,7 @@ steps:
   - name: 等新空会话
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
     expect:
       - label: 旧 pending 发布后才有第四份文件

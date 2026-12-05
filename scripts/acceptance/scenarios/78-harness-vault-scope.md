@@ -36,7 +36,7 @@ steps:
       - label: 面板在位（发送钮在场 = 本次 AX 读取活着的正观测）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: transcript 是空态提示（它只在 transcript 没有子节点时挂上）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - shot: 01-A-面板打开
 
   - name: 在 A 里输入提问标记（两串字符两个 vault 都不复现）
@@ -97,7 +97,7 @@ steps:
       - label: 面板出现（正观测）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: transcript 回到空态提示（B 还没有会话）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: A 的提问没有留在 B 的面板里
         ax: { not: "alphaonly" }
       - label: A 的回答没有留在 B 的面板里
@@ -121,7 +121,7 @@ steps:
       - label: A 的提问也没有串台
         ax: { not: "alphaonly" }
       - label: B 的面板仍是空态
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - shot: 05-B-回合结束后
 
   # ── 判据到此为止（为什么不判「切回 A 看得到自己的会话」，见文末覆盖边界）────────────

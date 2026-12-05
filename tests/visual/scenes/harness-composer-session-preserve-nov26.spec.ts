@@ -49,6 +49,8 @@ interface PreserveOptions {
   resumeMessages?: Array<{ role: string; text: string }>;
   /** 非空 = `harness_new_session` 按这份信封 reject。 */
   rejectNewSession?: { code: string; message: string };
+  /** 把 `harness_new_session` 回包挂起到页面调 `__releaseNewSession()`（造迟到回包窗口）。 */
+  holdNewSession?: boolean;
   /** 把首次 `harness_draft_get` 挂起到页面调 `__releaseDraftGet()`（造「读回在途」窗口）。 */
   holdDraftGet?: boolean;
   /** 盘上初值草稿（按 vault id 落进桩的文件表）。 */
@@ -83,6 +85,7 @@ async function setup(page: Page, options: PreserveOptions = {}): Promise<void> {
       w.__sessionEpoch = 0;
       w.__resumeCalls = 0;
       w.__newSessionCalls = 0;
+      w.__newSessionRelease = null as null | (() => void);
       w.__draftGetCalls = 0;
       w.__draftRelease = null as null | (() => void);
       w.__harnessEventIds = [] as number[];
@@ -102,11 +105,25 @@ async function setup(page: Page, options: PreserveOptions = {}): Promise<void> {
         }
         if (cmd === "harness_new_session") {
           w.__newSessionCalls += 1;
-          if (opts.rejectNewSession) throw opts.rejectNewSession;
-          w.__sessionEpoch += 1;
-          w.__currentSessionId = "new";
-          messages = [];
-          return null;
+          const finish = () => {
+            if (opts.rejectNewSession) throw opts.rejectNewSession;
+            w.__sessionEpoch += 1;
+            w.__currentSessionId = "new";
+            messages = [];
+            return null;
+          };
+          if (opts.holdNewSession) {
+            return new Promise((resolve, reject) => {
+              w.__newSessionRelease = () => {
+                try {
+                  resolve(finish());
+                } catch (error) {
+                  reject(error);
+                }
+              };
+            });
+          }
+          return finish();
         }
         if (cmd === "harness_skills_list") return opts.skills ?? [];
         if (cmd === "harness_list_sessions") return opts.sessionList ?? [];
@@ -175,6 +192,13 @@ async function setup(page: Page, options: PreserveOptions = {}): Promise<void> {
         const release = w.__draftRelease as null | (() => void);
         if (release === null) throw new Error("没有挂起的草稿读回");
         w.__draftRelease = null;
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      w.__releaseNewSession = async () => {
+        const release = w.__newSessionRelease as null | (() => void);
+        if (release === null) throw new Error("没有挂起的新会话回包");
+        w.__newSessionRelease = null;
         release();
         await new Promise((resolve) => setTimeout(resolve, 0));
       };
@@ -317,6 +341,8 @@ test("新建会话保留纯文本与 caret：只清 transcript，输入区逐字
 
   await page.locator(".lumir-hp-seg-new").click();
   await expect(page.locator(".lumir-hp-sname")).toHaveText("新会话");
+  // 显式新建成功：焦点交回 composer。
+  await expect(composer).toBeFocused();
   // 消息列表确实切换（transcript 清空）——否则「保留」可能只是没切会话。
   await expect(page.locator(".lumir-hp-msg")).toHaveCount(0);
   expect(await composerState(page)).toEqual(before);
@@ -365,6 +391,8 @@ test("选择历史会话后的发送进入选中会话：之后不再切到别�
   await expect(page.locator(".lumir-hp-sesspop-history").first()).toBeVisible();
   await page.locator(".lumir-hp-sesspop-history").first().click();
   await expect(page.locator(".lumir-hp-transcript")).toContainText("RESTORED-SESSION-MESSAGE");
+  // 历史恢复只换消息列表，不得把焦点抢回 composer。
+  await expect(page.locator(".lumir-hp-composer .cm-content")).not.toBeFocused();
   const session = await sessionState(page);
   expect(session.sessionId).toBe("s-old");
 
@@ -381,6 +409,27 @@ test("选择历史会话后的发送进入选中会话：之后不再切到别�
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
   await expect(page.locator(".lumir-hp-msg-user")).toContainText("SEND-TO-SELECTED-TEXT");
   expect((await composerState(page)).doc).toBe("");
+});
+
+test("新建会话回包迟到（期间已恢复历史会话）：不得抢 composer 焦点", async ({ page }) => {
+  await setup(page, {
+    holdNewSession: true,
+    sessionList: [{ session_id: "s-old", first_user_text: "OLD-SESSION 旧会话", ts: 1759912345 }],
+    resumeMessages: RESTORED_MESSAGES,
+  });
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await page.keyboard.type("LATE-KEEP-TEXT");
+  await page.locator(".lumir-hp-seg-new").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __newSessionCalls: number }).__newSessionCalls)).toBe(1);
+
+  // 新会话回包未到就恢复历史会话：viewGeneration 前进，旧回包到达时必须整段忽略。
+  await page.locator(".lumir-hp-session").click();
+  await page.locator(".lumir-hp-sesspop-history").first().click();
+  await expect(page.locator(".lumir-hp-transcript")).toContainText("RESTORED-SESSION-MESSAGE");
+  await page.evaluate(() => (window as unknown as { __releaseNewSession: () => Promise<void> }).__releaseNewSession());
+  await page.waitForTimeout(50);
+  await expect(page.locator(".lumir-hp-composer .cm-content")).not.toBeFocused();
+  expect((await composerState(page)).doc).toBe("LATE-KEEP-TEXT");
 });
 
 // ── 新建会话：卡片 / Skill / 撤销历史 ──────────────────────────────────────
@@ -400,6 +449,7 @@ test("新建会话保留引用卡 / 图片卡 / Skill，撤销历史仍可撤销
 
   await page.locator(".lumir-hp-seg-new").click();
   await expect(page.locator(".lumir-hp-msg")).toHaveCount(0);
+  await expect(page.locator(".lumir-hp-composer .cm-content")).toBeFocused();
 
   // 卡片与 Skill 的投影原样在场；文本逐字节不变。
   await expect(
@@ -518,6 +568,8 @@ test("新建会话回包被拒绝：只追加错误行，输入区与草稿不�
 
   await page.locator(".lumir-hp-seg-new").click();
   await expect(page.locator(".lumir-hp-error")).toHaveCount(1);
+  // 失败路径不得抢焦点：错误行只追加，焦点留在触发控件上。
+  await expect(page.locator(".lumir-hp-composer .cm-content")).not.toBeFocused();
   expect(await composerState(page)).toEqual(before);
   expect(await draftPuts(page)).not.toContain("");
 });

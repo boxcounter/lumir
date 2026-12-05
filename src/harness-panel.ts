@@ -101,6 +101,7 @@ import {
 import type { ComposerContent, ComposerContentInput, PlacedAttachment, PlacedAttachmentInput } from "./harness-composer";
 import { createComposerImeCoordinator } from "./harness-composer-ime";
 import { currentLanguage, errorText, formatDate, formatRelative, onRelabel, t, tPlural } from "./copy";
+import { glyphForCommand } from "./key-glyphs";
 import { byteSizeText } from "./byte-size";
 import type { CopyKey, Language } from "./copy";
 import { progressTailView } from "./harness-progress-tail";
@@ -3961,6 +3962,28 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   const emptyHint = document.createElement("div");
   emptyHint.className = "lumir-hp-empty";
+  // 空 transcript 的紧凑 tips（change refine-pane-tips-session-focus-dec06）：不复用大卡片 /
+  // 营销式空态，只保留两条能立刻上手的动作。文案在 applyLabels 里按当前语言重取。
+  const emptyTips = document.createElement("ul");
+  emptyTips.className = "lumir-hp-empty-tips";
+  const emptyHarnessTip = document.createElement("li");
+  emptyHarnessTip.className = "lumir-hp-empty-tip";
+  const emptyHarnessKey = document.createElement("kbd");
+  emptyHarnessKey.className = "lumir-hp-empty-key";
+  const emptyHarnessLabel = document.createElement("span");
+  emptyHarnessLabel.className = "lumir-hp-empty-tip-label";
+  const emptyHarnessDesc = document.createElement("span");
+  emptyHarnessDesc.className = "lumir-hp-empty-tip-desc";
+  emptyHarnessTip.append(emptyHarnessKey, emptyHarnessLabel, emptyHarnessDesc);
+  const emptyQuoteTip = document.createElement("li");
+  emptyQuoteTip.className = "lumir-hp-empty-tip";
+  const emptyQuoteGesture = document.createElement("span");
+  emptyQuoteGesture.className = "lumir-hp-empty-gesture";
+  const emptyQuoteLabel = document.createElement("span");
+  emptyQuoteLabel.className = "lumir-hp-empty-tip-label";
+  emptyQuoteTip.append(emptyQuoteGesture, emptyQuoteLabel);
+  emptyTips.append(emptyHarnessTip, emptyQuoteTip);
+  emptyHint.append(emptyTips);
 
   // 上下文 chip（M370 移位：横线之下、composer 之上——进 composerArea 内、composerBox
   // 上方；横线是 composerArea 的 border-top。发送前可核对的读数与它的消费场景同区）。
@@ -5747,6 +5770,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   // ── 长驻文案施加（onRelabel 的重跑路径：全部从已存状态重取，不重放旧字符串）──
+  function applyEmptyTips(): void {
+    emptyHarnessKey.textContent = glyphForCommand("harness.toggle", true);
+    emptyHarnessLabel.textContent = t("D1040");
+    emptyHarnessDesc.textContent = t("D1114");
+    emptyQuoteGesture.textContent = `${t("D1046")} →`;
+    emptyQuoteLabel.textContent = t("D1043");
+  }
+
   function applyLabels(): void {
     // toggle 钮面是图标（D326 已退场）——可读身份只剩读屏名（D327）与面板容器读屏名，
     // 二者共用一句。悬停提示（`title`）**不在这里写**：它随三态追加状态词，唯一写点是
@@ -5761,7 +5792,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composer.dataset.placeholder = t("D328");
     composer.setAttribute("aria-label", t("D328"));
     composerView.contentDOM.setAttribute("aria-label", t("D328"));
-    emptyHint.textContent = t("D346");
+    applyEmptyTips();
     applyChip();
     applySelChip();
     rebuildSelPopIfOpen();
@@ -11490,6 +11521,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 文字 / 卡片 / Skill / 光标 / 撤销历史与盘上草稿都不动；在途的草稿恢复作废，免得迟到的
         // 读回把保留下来的内容换成切换前的盘上草稿。下一次发送进入新会话。
         preserveComposerAcrossSessionSwitch();
+        // 显式新建成功（且回包仍属于发起视图 / vault）后把焦点交回 composer；失败、迟到回包、
+        // 切 vault 与历史恢复路径都在此之前返回，MUST NOT 抢焦点。
+        composerView.focus();
         // 新逻辑会话：旧会话的 token 与「已提示」标记作废；完整快照是空健康的地板。
         resetPersistenceView(previousToken);
         fetchPersistenceSnapshot();

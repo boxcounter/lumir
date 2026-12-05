@@ -52,7 +52,7 @@ steps:
   - name: 等新会话重置完成（transcript 回到空态——resetView 的正观测）
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层（会话名钮带 aria-haspopup → AXPopUpButton）
@@ -100,7 +100,7 @@ steps:
       - label: transcript 重建出源会话的**助手回复**（该文案只可能来自恢复出来的历史）
         ax: { has: "验收回答：上下文已收到。" }
       - label: 空态提示已摘掉（transcript 非空的构造性正观测，与场景 96 同口径）
-        ax: { not: "与当前文档对话" }
+        ax: { not: "展开或收起" }
       - shot: 02-恢复-transcript
 
   - name: 等恢复后读数上屏（M526：源会话读数种子灌进新会话——ctx 1% = 1000/131072、

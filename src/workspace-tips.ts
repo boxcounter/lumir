@@ -2,17 +2,16 @@
 //
 // 本模块只产 DOM，不读全局状态、不注册事件。首启与普通 / 双 pane 空态由装配层选择挂载点，
 // 但内容、顺序与语义只能来自这里。静态 region 用 tabindex=-1 承接程序焦点，不进入 Tab 序；
-// 可见 h2 同时是它的读屏名，h3 让四项进入读屏标题导航。
+// 可见 h2 同时是它的读屏名，h3 让五条进入读屏标题导航。
 
 import "./workspace-tips.css";
 import type { CopyKey } from "./copy";
 import { t } from "./copy";
-import { glyphOfToken } from "./key-glyphs";
-import { KEY_BINDINGS } from "./keys";
+import { glyphForCommand } from "./key-glyphs";
 import type { CommandId } from "./keys";
 
 interface TipFeature {
-  id: "outline" | "quote" | "wikilink" | "harness";
+  id: "outline" | "quick-open" | "wikilink" | "split-pane" | "close-pane";
   title: CopyKey;
   description: CopyKey;
   token:
@@ -21,6 +20,9 @@ interface TipFeature {
     | { kind: "gesture"; token: CopyKey };
 }
 
+// 2026-12-06 重排（change refine-pane-tips-session-focus-dec06）：保留 outline / wikilink
+// 的既有槽位，quote 槽换 Quick Open、Harness 槽换 Split Pane，Close Pane 接在 Split 之后。
+// 键位字形从默认绑定表派生，不硬编码。
 const FEATURES: readonly TipFeature[] = [
   {
     id: "outline",
@@ -29,10 +31,10 @@ const FEATURES: readonly TipFeature[] = [
     token: { kind: "key", command: "toc.toggle" },
   },
   {
-    id: "quote",
-    title: "D1043",
-    description: "D1093",
-    token: { kind: "gesture", token: "D1046" },
+    id: "quick-open",
+    title: "D1108",
+    description: "D1111",
+    token: { kind: "key", command: "app.quick-open" },
   },
   {
     id: "wikilink",
@@ -41,17 +43,18 @@ const FEATURES: readonly TipFeature[] = [
     token: { kind: "token", text: "[[" },
   },
   {
-    id: "harness",
-    title: "D1040",
-    description: "D1095",
-    token: { kind: "key", command: "harness.toggle" },
+    id: "split-pane",
+    title: "D1109",
+    description: "D1112",
+    token: { kind: "key", command: "pane.split" },
+  },
+  {
+    id: "close-pane",
+    title: "D1110",
+    description: "D1113",
+    token: { kind: "key", command: "pane.close" },
   },
 ];
-
-function keyGlyph(command: CommandId): string {
-  const binding = KEY_BINDINGS.find((entry) => entry.command === command);
-  return binding === undefined ? "" : glyphOfToken(binding.key);
-}
 
 /** 建一块共享空态 tips。id 由调用方按 pane 提供，保证可见标题与 region 的引用唯一。 */
 export function createWorkspaceTips(id: string): HTMLElement {
@@ -97,7 +100,7 @@ export function createWorkspaceTips(id: string): HTMLElement {
     token.className = `workspace-tips-token workspace-tips-${feature.token.kind}`;
     token.textContent =
       feature.token.kind === "key"
-        ? keyGlyph(feature.token.command)
+        ? glyphForCommand(feature.token.command, true)
         : feature.token.kind === "gesture"
           ? `${t(feature.token.token)} →`
           : feature.token.text;

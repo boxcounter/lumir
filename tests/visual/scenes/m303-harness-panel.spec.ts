@@ -134,7 +134,13 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   // 双 pane 右簇退让：harness toggle 钮隐藏（标题栏腾给标签段与 harness 段按比分宽）。
   await expect(toggle).toBeHidden();
   // 面板区块：空态提示、chip（视口口径）、composer、发送钮。
-  await expect(page.locator(".lumir-hp-empty")).toContainText("与当前文档对话");
+  const empty = page.locator(".lumir-hp-empty");
+  await expect(empty).toContainText("Harness 面板");
+  await expect(empty).toContainText("摘录到对话");
+  await expect(empty.locator(".lumir-hp-empty-key")).toHaveText("⇧ ⌘ A");
+  await expect(empty.locator(".lumir-hp-empty-tip-desc").first()).toHaveText("展开或收起。");
+  await expect(empty.locator(".lumir-hp-empty-gesture")).toHaveText("选中文本 →");
+  await expect(empty).not.toContainText("与当前文档对话");
   await expect(page.locator(".lumir-hp-chip")).toContainText("上下文：harness-note.md · 视口");
   // M370 移位：chip 在 composer 区内部、composerBox 上方（横线之下、composer 之上）。
   await expect(page.locator(".lumir-hp-composer-area > .lumir-hp-chip")).toHaveCount(1);
@@ -311,7 +317,7 @@ test("新会话幂等（界面后果）：连续点击后空态仍在、无错�
   const error = page.locator(".lumir-hp-error");
   const nameButton = page.locator(".lumir-hp-sname");
   const newButton = page.locator(".lumir-hp-seg-new");
-  await expect(empty).toContainText("与当前文档对话");
+  await expect(empty).toContainText("Harness 面板");
   await expect(error).toHaveCount(0);
   // 结构基线：两个同名「新会话」钮（会话名钮 + 新建钮）——「新会话」这个名字恰出现两次。
   await expect(nameButton).toHaveText("新会话");
@@ -320,7 +326,7 @@ test("新会话幂等（界面后果）：连续点击后空态仍在、无错�
   for (const round of [1, 2]) {
     await newButton.click();
     // 空态仍在（resetView 把视图回空白会话形态，而不是停在「正在重置」或错误现场）
-    await expect(empty, `第 ${round} 次点击后空态应仍在`).toContainText("与当前文档对话");
+    await expect(empty, `第 ${round} 次点击后空态应仍在`).toContainText("Harness 面板");
     // 无错误横幅（M350 的缺陷形态：D348 错误行出现在 transcript 里）
     await expect(error, `第 ${round} 次点击后不得出现错误横幅`).toHaveCount(0);
     // 两个同名钮结构守恒（改名 / 掉一个都是回归）

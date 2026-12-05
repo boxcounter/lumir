@@ -3,7 +3,7 @@ import { configApplied, documentWrites, fsMutations, stubTauri, type VaultFixtur
 
 // change make-no-tab-empty-workspace-nov28 / Alex 2026-11-28 空态重设计合同（chromium 结构层）。
 //
-// 同一组四条 Lumir 特有 tips 同时服务首启、普通无 Tab、空 vault 与双 pane；布局可按 pane 容量
+// 同一组五条 Lumir 特有 tips 同时服务首启、普通无 Tab、空 vault 与双 pane；布局可按 pane 容量
 // 退让，但内容 / 顺序 / 语义不变。空态没有 Open / New 按钮、通用快捷键或右键新建提示，也没有
 // 正文焦点 / 输入。焦点由静态 region（tabindex=-1）承接；被覆盖的 cm-editor 必须 inert，既不进
 // Tab 序，也不能被程序聚焦或进入读屏树。候选截图只落 .local/reviews，不在这里新增像素基线。
@@ -30,34 +30,33 @@ const FIRST_RUN_VAULT: VaultFixture = {
 
 const FEATURES = {
   en: [
-    ["outline", "Outline", "Jump between headings in the current document."],
-    ["quote", "Quote to chat", "Send selected text to a conversation, with its source attached."],
-    ["wikilink", "Knowledge links", "Connect related notes without leaving the editor."],
-    ["harness", "Harness pane", "Keep an AI working session beside your notes."],
+    ["outline", "Outline", "Jump between headings in the current document.", "⇧ ⌘ O"],
+    ["quick-open", "Quick open", "Open a note in the vault by path.", "⌘ P"],
+    ["wikilink", "Knowledge links", "Connect related notes without leaving the editor.", "[["],
+    ["split-pane", "Split pane", "Split the current editor into two panes.", "⌥ S"],
+    ["close-pane", "Close pane", "Close the current pane and keep the others open.", "⌥ W"],
   ],
   zh: [
-    ["outline", "大纲", "按标题浏览并跳转到当前文档的章节。"],
-    ["quote", "摘录到对话", "选中文本，连同来源一起送入对话。"],
-    ["wikilink", "知识链接", "在编辑器里连接相关笔记，让上下文彼此可达。"],
-    ["harness", "Harness 面板", "在笔记旁运行 AI 工作会话。"],
+    ["outline", "大纲", "按标题浏览并跳转到当前文档的章节。", "⇧ ⌘ O"],
+    ["quick-open", "快速打开", "按路径快速打开 vault 内的笔记。", "⌘ P"],
+    ["wikilink", "知识链接", "在编辑器里连接相关笔记，让上下文彼此可达。", "[["],
+    ["split-pane", "拆分窗格", "把当前编辑区拆成两个窗格。", "⌥ S"],
+    ["close-pane", "关闭窗格", "关闭当前窗格，其他窗格保持打开。", "⌥ W"],
   ],
 } as const;
 
 const GENERIC_COPY = [
-  "Quick open a file",
   "Find in the current file",
   "Switch or add a vault",
   "Settings",
   "press ⌘/ for all shortcuts",
   "Right-click the vault name",
-  "快速打开文件",
   "文件内查找",
   "切换或新增 vault",
   "设置",
   "默认键位",
   "查看全部",
   "右键左栏 vault 名",
-  "⌘P",
   "⌘F",
   "⌘,",
 ];
@@ -105,15 +104,16 @@ async function expectWorkspaceTips(surface: Locator, language: "en" | "zh" = "en
   await expect(surface).toHaveAccessibleName(regionName);
   await expect(surface.locator("h2")).toHaveText(language === "en" ? "Get started" : "开始使用");
   const items = surface.locator(".workspace-tips-item");
-  await expect(items).toHaveCount(4);
+  await expect(items).toHaveCount(5);
   const identities = await items.evaluateAll((rows) =>
     rows.map((row) => (row as HTMLElement).dataset.tip ?? null),
   );
   expect(identities).toEqual(FEATURES[language].map(([id]) => id));
-  for (const [index, [, title, description]] of FEATURES[language].entries()) {
+  for (const [index, [, title, description, token]] of FEATURES[language].entries()) {
     const item = items.nth(index);
     await expect(item.locator(".workspace-tips-label")).toHaveText(title);
     await expect(item.locator(".workspace-tips-description")).toHaveText(description);
+    await expect(item.locator(".workspace-tips-token")).toHaveText(token);
   }
   await expect(surface.locator("button, input, textarea, [contenteditable='true']")).toHaveCount(0);
   for (const forbidden of GENERIC_COPY) {
@@ -124,7 +124,7 @@ async function expectWorkspaceTips(surface: Locator, language: "en" | "zh" = "en
   const semantics = await surface.ariaSnapshot();
   expect(semantics).toContain(`region "${regionName}"`);
   expect(semantics).toContain("list");
-  expect(semantics.match(/listitem/g) ?? []).toHaveLength(4);
+  expect(semantics.match(/listitem/g) ?? []).toHaveLength(5);
 }
 
 async function expectNoHorizontalOverflow(surface: Locator): Promise<void> {
@@ -142,7 +142,7 @@ async function expectNoHorizontalOverflow(surface: Locator): Promise<void> {
     };
   });
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
-  expect(geometry.rows).toHaveLength(4);
+  expect(geometry.rows).toHaveLength(5);
   for (const row of geometry.rows) {
     expect(row.left).toBeGreaterThanOrEqual(geometry.root.left - 1);
     expect(row.right).toBeLessThanOrEqual(geometry.root.right + 1);
@@ -292,7 +292,7 @@ test("首启与普通空态共用同一内容和语义；双 pane 各自隔离�
 
 for (const theme of ["light", "dark", "eink"] as const) {
   for (const language of ["en", "zh"] as const) {
-    test(`空态内容矩阵（${theme} / ${language}）：四条完整、窄窗无横向溢出`, async ({ page }) => {
+    test(`空态内容矩阵（${theme} / ${language}）：五条完整、窄窗无横向溢出`, async ({ page }) => {
       await page.setViewportSize({ width: 640, height: 720 });
       await stubTauri(page, { ...EMPTY_VAULT, config: { language, theme } });
       await page.goto("/");
