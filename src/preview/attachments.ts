@@ -31,7 +31,7 @@ import type { EditorState } from "@codemirror/state";
 import { errorMessage } from "../ipc";
 import { t } from "../copy";
 import { BLOCK_TRIGGER_CLASS, IMAGE_QUOTE_TRIGGER_CLASS, QUOTE_ICON } from "./block-trigger";
-import { isInsideCodeContext } from "./code-context";
+import { codeContextAt } from "./code-context";
 import { detectFrontmatter } from "./frontmatter";
 import { findTables, tableAt } from "./table";
 import { findWikilinkSpans } from "./wikilinks";
@@ -353,7 +353,7 @@ export function countExcerptImageRefs(text: string, currentFilePath?: string): n
     for (const span of findWikilinkSpans(line)) {
       if (!span.embed) continue;
       const from = lineStart + span.from;
-      if (isInsideCodeContext(tree, from)) continue;
+      if (codeContextAt(tree, from, text.length) !== "outside") continue;
       if (insideNodeNamed(tree, from, "Table")) continue;
       const raw = line.slice(span.from, span.to);
       // `![[target|alias]]`：竖线后是显示参数，只取目标（与 resolveEmbeddedImagePath 同口径）。
@@ -536,7 +536,7 @@ export function collectImageRefs(
       const spanTo = line.from + span.to;
       if (!overlaps(spanFrom, spanTo)) continue;
       if (fm !== null && spanFrom >= fm.from && spanTo <= fm.to) continue;
-      if (isInsideCodeContext(tree, spanFrom)) continue;
+      if (codeContextAt(tree, spanFrom, doc.length) !== "outside") continue;
       const raw = doc.sliceString(spanFrom, spanTo);
       const path = resolveEmbeddedImagePath(raw, resolver, provider);
       if (path === null) continue;

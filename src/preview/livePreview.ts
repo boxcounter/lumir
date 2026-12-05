@@ -31,7 +31,7 @@ import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
 import { classifyLinkTarget, literalLinkOfNode, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
-import { isInsideCodeContext } from "./code-context";
+import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
 import {
@@ -937,13 +937,20 @@ const mermaidSettleBridge = ViewPlugin.fromClass(
 
 // 块级数学公式 $$...$$ 可跨行，与 frontmatter 同约束走 StateField（插件装饰
 // 不允许替换换行符）；词法扫描为单趟全文档字符循环，渲染在 widget toDOM
-// 惰性发生且有缓存（见 math.ts），docChanged/selection 变化时重算。
+// 惰性发生且有缓存（见 math.ts），docChanged / selection 变化时重算。
+//
+// 语法树推进也必须重算（change fix-block-math-partial-tree-dec05）：部分快照下
+// `codeContextAt` 返回 unknown、不发布装饰；后台解析经 Language.setState 事务推进树时
+// 没有 doc / selection 变化，若字段不监听树比较，合法的围栏外公式会永久缺席、树覆盖后的
+// 判定也不会收敛。比较口径与同文件 ViewPlugin 的 inline 装饰、mermaid StateField 同形。
 const mathBlockDecorations = StateField.define<DecorationSet>({
   create(state) {
     return mathBlockSet(state);
   },
   update(value, tr) {
-    return tr.docChanged || tr.selection ? mathBlockSet(tr.state) : value;
+    return tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)
+      ? mathBlockSet(tr.state)
+      : value;
   },
   provide: (f) => EditorView.decorations.from(f),
 });
@@ -1538,7 +1545,7 @@ function collectWikilinks(
     for (const span of findWikilinkSpans(line.text)) {
       const from = line.from + span.from;
       const to = line.from + span.to;
-      if (inFrontmatter(fm, from, to) || isInsideCodeContext(syntaxTree(view.state), from)) continue;
+      if (inFrontmatter(fm, from, to) || codeContextAt(syntaxTree(view.state), from, doc.length) !== "outside") continue;
       const raw = doc.sliceString(from, to);
       const decoration = buildWikilink(raw, span.embed, ctx, resolver, touchesSource(view.state, from, to));
       if (decoration !== null) decos.push(decoration.range(from, to));

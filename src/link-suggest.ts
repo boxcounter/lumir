@@ -12,7 +12,7 @@ import {
   placeOverlay,
   type OverlayPlacement,
 } from "./overlay-placement";
-import { isInsideCodeContext } from "./preview/code-context";
+import { codeContextAt } from "./preview/code-context";
 import { detectFrontmatter } from "./preview/frontmatter";
 import { findWikilinkSpans } from "./preview/wikilinks";
 import { isFullyVisibleWithin, revealElementWithin } from "./selector-reveal";
@@ -90,7 +90,11 @@ export function findLinkSuggestTrigger(state: EditorState, options: LinkSuggestO
   const frontmatter = detectFrontmatter(state.doc);
   if (frontmatter !== null && head >= frontmatter.from && head <= frontmatter.to) return null;
   const tree = syntaxTree(state);
-  if (isInsideCodeContext(tree, Math.min(head, openerFrom + 1)) || isInsideCodeContext(tree, head)) return null;
+  if (
+    codeContextAt(tree, Math.min(head, openerFrom + 1), state.doc.length) !== "outside" ||
+    codeContextAt(tree, head, state.doc.length) !== "outside"
+  )
+    return null;
   if (insideStandardLink(state, openerFrom) || insideStandardLink(state, head)) return null;
   return { openerFrom, queryFrom: openerFrom + 2, head, query };
 }
