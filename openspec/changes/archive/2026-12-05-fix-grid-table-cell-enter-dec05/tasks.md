@@ -15,4 +15,4 @@
 - [x] 2.3 新增 / 修改断言逐条做反向必红：至少覆盖分支缺失、只消费不移动、仍插换行、错误 caret、auto_indent 置后及 native sentinel；红 / 绿证据落 `.local/`。（含两个 P2 返修与 native sentinel，见 `.local/missions/fix-grid-table-cell-enter-dec05/`）
 - [x] 2.4 真机新场景及 03 / 59 回归 PASS，证据落 `.local/acceptance/`。（896 最终 19 断言；03 / 59 分别 15 / 29 断言，均 0 失败）
 - [x] 2.5 节点 2 五态、五要件与失败归因完成；独立 reviewer clean/merge、归档前对账与队列唯一性齐全。（K3 clean/merge 绑 `ca27de9e`）
-- [ ] 2.6 归档提交后执行 `node scripts/openspec-archive-check.mjs --archived fix-grid-table-cell-enter-dec05`，记录归档提交、审计、合并与 CI 终态。（归档时执行）
+- [x] 2.6 归档提交 `87eb16a2` 后执行 `node scripts/openspec-archive-check.mjs --archived fix-grid-table-cell-enter-dec05`，取得 `PASS（1 条 MODIFIED，对比 32 段；人工恢复 0 段，声明认领 0 段）`；实现合并 `15cc4abe`，push / CI 终态由批次收尾记录。
