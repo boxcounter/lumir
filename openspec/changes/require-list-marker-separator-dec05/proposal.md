@@ -50,27 +50,35 @@
 - 影响的代码/系统：预计 `src/preview/lists.ts` 的呈现与隐藏区间判定，以及对应单元、Chromium 和真机验收场景。
 - 关联约束：ADR 0003 §3 源文件铁律；`docs/process/rendering-defect-contract-first.md`；REVIEW.md「断言等价于子串」与「同一语义两处真源」。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-记录日期：2026-12-05。状态分列如下（五态各自独立，不以一项代替另一项）：
+记录日期：2026-12-05。五态各自独立，不以一项代替另一项。
 
-- **implemented**：是。mission 分支 `feat/require-list-marker-separator-dec05`（基线 `006a805b`），实现提交 `fc2374dd`（前置实现提交 `24acdb9`）；未 merge / 未 push。
-- **released**：否。本批不打包，无 release 产物。
-- **machine PASS**：是。`pnpm test` → 2370 pass / 0 fail；`pnpm build` → PASS（tsc + vite build）；`openspec validate --all --strict` → `Totals: 40 passed, 0 failed`（exit 0）；`scripts/docs-check.sh` → PASS（exit 0）；`scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`（exit 0）；本地完整视觉 `LUMIR_VISUAL_PORT=1491 scripts/visual/run.sh` → `2121 passed` / 13 skipped（exit 0）。证据：`.local/missions/require-list-marker-separator-dec05/`（`pnpm-test.log` / `openspec-validate.log` / `docs-check.log` / `gate-quick.log` / `visual-full-rerun2.log` / `isolation-runs.log`）。
-- **native PASS**：否（未跑，不记 PASS）。新增 `scripts/acceptance/scenarios/895-list-marker-separator-dec05.md`（`1.` + 普通字符、`1.` + 空格 + 普通字符、caret 离开与精确落盘、`2.` / `9)` 同形），并更新 894 / 153；真机由主会话在 WKWebView 执行，本 mission 未操作安装版。
-- **archived**：否。待独立评审、归档前对账与归档；本 mission 不 merge / 不 archive。
+### 状态分列
 
-失败四类归因（2026-11-27 口径）：
+- **implemented = 是**：实现提交 `24acdb90` / `fc2374dd`；真机场景落点与输入通道修正 `efc23f55` / `ddfbfb02`。生产代码在 `fc2374dd` 后未再改动。
+- **released = 否**：本批不打包，无 release 产物。
+- **machine PASS = 是**：最终 `scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；最终完整 `scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0，含本地像素层且未更新基线；`pnpm test` → 2370 pass / 0 fail；`pnpm build` → PASS；`openspec validate --all --strict` → 40 passed / 0 failed；`scripts/docs-check.sh` → PASS。证据目录 `.local/missions/require-list-marker-separator-dec05/`，最终门禁日志 `gate-quick-final-ddfbfb02.log` / `gate-visual-final-ddfbfb02.log`。
+- **native PASS = 是**：最终 r3 的 895 / 894 / 153 为 3/3 PASS，分别 18 / 33 / 21 条断言、0 失败，整轮 exit 0。证据 `.local/acceptance/2026-12-05-list-marker-separator-native-r3/`，运行日志 `native-r3.log`。
+- **archived = 否**：归档及归档后审计待执行。
 
-- **产品缺陷**：0。
-- **测试 oracle 缺陷**（不计产品 FAIL，均已修正）：
-  1. 旧单测 / 独立模型仍把无空格 `1.` / `1)` 当候选，与新合同相反——改为撤回候选 + 原文矩阵；
-  2. 新 Chromium 用例的 fixture 起点（`para\n` 带尾随换行）、嵌套原文期望（漏算行首缩进）、真列表 Backspace 期望（按单字素而非既有整 marker 删除）不符真实行为——修正期望；
-  3. `markdown-editing-stability` 的嵌套新组首帧仍期望 `.` 后立刻出 marker——改为「`.` 后原文、首个分隔空白出 marker」；
-  4. 全量视觉首次 `gate visual` 因 2 条上述过期期望 exit 1（`GATE RESULT: 14/15 PASS`）；修正后第二次全量运行只剩 `m440-harness-image-card` 的时序 flake（单测同场景 3× 复跑全过，与列表无关），第三次全量 `2121 passed` exit 0。
-- **环境 INVALID**：0。
-- **需求或视觉迭代**：本 change 是 Alex 已批准的分隔空白门控（列表反馈语义变更），不属于回归；旧行为固化的断言按新合同更新。
+### 归档前五要件
 
-反向必红（**故意破坏的自验，不是产品缺陷**）：分别破坏活动无空格 reveal、首个分隔空白触发、真列表离开恢复、命令分流后，对应单测与 Chromium 断言均 exit 1；恢复后 `green-unit.log` / `green-visual.log` exit 0。证据：`.local/missions/require-list-marker-separator-dec05/reverse-red/`。
+1. **方案已批准**：节点 1 通过（2026-12-05）。Alex 原话「好，采纳。请你安排。」；实现未改变已批准的分隔空白门控、不自动补字节及结构连续性边界。
+2. **独立 reviewer 结论 clean / merge**：K3.1 Pro 最终 clean/merge 绑 `ddfbfb02353716566780959aa5b3e3cacae547f4`，无 findings；报告 `.local/reviews/list-marker-separator-dec05/final-code-review.md`。其后仅允许记录制品变化，不改生产代码。
+3. **tasks 完成或有放弃理由**：归档前任务 3.1–3.5 全部完成；3.6 是归档后步骤，按任务原文保持未勾，不是放弃项。
+4. **要求的门禁与真机证据通过**：quick 13/13、完整 visual 15/15、native 3/3 均 exit 0；证据指针见状态分列。
+5. **规格对账无丢段**：delta = `editor-live-preview` 1 条 MODIFIED + 1 条 ADDED，REMOVED 是旧裸 marker requirement 的显式替换；机械核验确认 6 个 REMOVED Scenario 与 living 逐字相同、13 个 MODIFIED Scenario 无旧段丢失。归档前 archive-check 随 quick / docs-check 通过；backlog 队列保留且仅保留一条本 change 条目。
 
-归档前对账：本 mission 不归档；`openspec validate` 与 `docs-check`（含归档对账门禁模式）已通过，独立评审 / 归档由主会话继续。
+### 失败归类
+
+- **产品缺陷**：实现与最终评审未发现新增未修产品缺陷。
+- **测试 oracle / 驱动缺陷**：旧断言仍把无空格 `1.` 当候选；新 Chromium fixture / 嵌缩进 / Backspace 期望不符合同；895 的 x 落点少一次 ⌃E；895 的组合空格 + s 被 AX marker 换行序列化误判 partial，894 的空格键注入未落地。均已修正，最终 native 3/3 PASS。
+- **环境 INVALID / 非本 change flake**：完整视觉中途出现 `m440-harness-image-card` 时序 flake，目标场景复跑与最终完整门禁均通过；不计本 change 产品 FAIL。
+- **需求或视觉迭代**：本 change 是 Alex 批准的分隔空白门控，不是把回归改写成预期；未更新视觉基线。
+
+反向必红：分别破坏活动无空格 reveal、首个分隔空白触发、真列表离开恢复、命令分流后，对应单测与 Chromium 断言均 exit 1；恢复后全绿。证据 `.local/missions/require-list-marker-separator-dec05/reverse-red/`。
+
+### 归档后记录
+
+待归档提交、`--archived` 审计、合并与 CI 终态取得后填写。
