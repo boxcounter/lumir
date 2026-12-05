@@ -82,9 +82,9 @@ IME 策略、测试指针。
 | id | 定位（文件 · 函数 · widget · #） | span | 显露 | 指针 / 只读 | 几何写入者 | IME | 测试指针 |
 |---|---|---|---|---|---|---|---|
 | `callout-label` | `callout.ts` · `calloutMarkerDecorations` · `CalloutLabelWidget` · 1 | inline | 行严格重叠：callout 首行被选区触及即显示 `[!type]` 源码 | 不消费；只读同左 | `theme.ts` `.cm-lp-callout-type` | 原生 | `tests/visual/scenes/callout.spec.ts`、`tests/visual/scenes/m119-callout-source.spec.ts` |
-| `list-marker-first` | `lists.ts` · `ListLayout.build` · `ListMarker` · 1 | inline | 恒渲染：真列表项首行 marker 不看选区（唯一例外：活动无空格真空项显示原文，见 lists.md B1） | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` + `--lp-list-marker` | 共享 | `tests/unit/list-indent.test.ts`、`tests/visual/scenes/lists.spec.ts` |
+| `list-marker-first` | `lists.ts` · `ListLayout.build` · `ListMarker` · 1 | inline | 恒渲染：真列表项首行 marker 不看选区（唯一例外：活动无空格真空项显示原文，见 lists.md B1） | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` + `--lp-list-marker` | 共享 | `tests/unit/list-indent.test.ts`、`tests/visual/scenes/lists.spec.ts`、`tests/unit/list-marker-separator-dec05.test.ts`、`tests/visual/scenes/list-semantics-dec05.spec.ts` |
 | `list-continuation-indent` | `lists.ts` · `ListLayout.build` · `hide` · 1 | inline | 恒渲染：真续行行首缩进不看选区 | 不消费；只读同左 | `lists.ts` 行样式 `--lp-list-body` | 共享 | `tests/unit/list-lazy-continuation.test.ts`、`scripts/acceptance/scenarios/120-list-lazy-continuation-indent.md` |
-| `list-marker-bare` | `lists.ts` · `ListLayout.build` · `ListMarker` · 2 | inline | 行相接：裸 marker 行进入编辑态才渲染 | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` | 共享 | `tests/unit/ordered-list-auto-mode.test.ts`、`tests/visual/scenes/lists.spec.ts` |
+| `list-marker-bare` | `lists.ts` · `ListLayout.build` · `ListMarker` · 2 | inline | 行相接 + 首个 `[ \t]` 分隔空白才进入候选并渲染 marker；无空格 `1.` / `1)` 不是候选；同容器相邻有序 marker 文本组成的多行候选块按 B4 整块字面降级 | 不消费；只读同左 | `lists.ts` `ListMarker.coordsAt` | 共享 | `tests/unit/ordered-list-auto-mode.test.ts`、`tests/visual/scenes/lists.spec.ts`、`tests/unit/bare-marker-block.test.ts`、`tests/unit/list-marker-separator-dec05.test.ts`、`tests/visual/scenes/list-semantics-dec05.spec.ts` |
 | `list-setext-shield` | `lists.ts` · `ListLayout.build` · `SourceShield` · 1 | inline | 行相接：setext 候选行进入编辑态才屏蔽 `- ` | 不消费；只读同左 | `lists.ts` 行样式（不另加几何） | 共享（组合删除的原子节点） | `tests/unit/ordered-list-auto-mode.test.ts`、`scripts/acceptance/scenarios/271-ime-list-composition-wkwebview.md` |
 | `frontmatter-block` | `livePreview.ts` · `frontmatterSet` · `FrontmatterWidget` · 1 | block | 区严格重叠：选区与块源码重叠即显示 YAML | 点击 properties 盒入源；只读同左（仅改选区） | `theme.ts` `.cm-lp-frontmatter-outer` | 原生 | `tests/visual/scenes/doc-title.spec.ts`、`tests/unit/frontmatter-caret.test.ts` |
 | `table-gap-start` | `livePreview.ts` · `collectTableDecorations` · `hide` · 1 | inline | 恒渲染：grid 行首到首 cell 的间隙保持隐藏 | 不消费；只读同左 | `livePreview.ts` `tableWrappers` | 原生 | `tests/visual/scenes/m119-table-width.spec.ts`、`tests/visual/scenes/table-foundation-v2.spec.ts` |
@@ -110,6 +110,18 @@ IME 策略、测试指针。
 | `inline-math` | `math.ts` · `collectInlineMath` · `InlineMathWidget` · 1 | inline | 区严格重叠：选区与公式范围重叠即显示 `$...$` | 点击入源；只读同左 | `math.ts` `InlineMathWidget`（行内固有几何，无额外 CSS） | 原生 | `tests/visual/scenes/math.spec.ts`、`tests/visual/scenes/m111-math-interaction.spec.ts` |
 | `block-math` | `math.ts` · `mathBlockSet` · `BlockMathWidget` · 1 | block | 区严格重叠：选区与块范围重叠即显示 `$$...$$` | 点击入源；只读同左 | `style.css` `.cm-lp-math-block` | 原生 | `tests/visual/scenes/math.spec.ts`、`scripts/acceptance/scenarios/02-math-click.md` |
 | `mermaid-block` | `mermaid.ts` · `mermaidBlockSet` · `MermaidBlockWidget` · 1 | block | 区严格重叠：选区与块范围重叠即显示围栏源码 | 点击入源；只读同左 | `style.css` `.cm-lp-mermaid` | 原生 | `tests/visual/scenes/mermaid.spec.ts`、`tests/visual/scenes/m112-mermaid-click.spec.ts`、`scripts/acceptance/scenarios/01-mermaid-click.md` |
+
+## 块级 replace 消费者的边界
+
+`src/editor.ts` 的 `blockWidgetBoundaries` 是块级 replace 的**读取方**（不是构造）：垂直移动 /
+逻辑行扩选跨越块级原子 widget 时，用它把落点钳到块内源码位。当前只认三类块：
+
+- `frontmatter`（`detectFrontmatter`）
+- display math（`findMathSpans` 中 `span.display`）
+- `mermaid`（`FencedCode` 的 `CodeInfo` 为 `mermaid`）
+
+**尚无第四类**。新增块级 replace 构造时必须同步这里；漏同步时跨块移动会把该块当普通文本，
+落点不再钳到源码位。本层不提前抽象成注册表 / 回调表——出现第四类时按实际构造扩。
 
 ## 证伪方式
 
