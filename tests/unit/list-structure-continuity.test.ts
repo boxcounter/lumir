@@ -296,6 +296,17 @@ const CASES: Case[] = [
     blankLine: "",
     firstItemLine: "1. ",
   },
+  {
+    name: "单项：首项正文起点拆分只补空行并下移唯一 item（无兄弟项可重编号）",
+    doc: "aaaa\n1. bbbbbbb",
+    caret: at("bbbbbbb"),
+    expected: "aaaa\n\n1. \n2. bbbbbbb",
+    expectedCaret: at("bbbbbbb"),
+    ancestors: ["Document"],
+    marks: ["1.", "2."],
+    blankLine: "",
+    firstItemLine: "1. ",
+  },
 ];
 
 function assertStructure(item: Case, doc: string): void {
@@ -338,7 +349,7 @@ function assertStructure(item: Case, doc: string): void {
   assert.equal(countNodes(root, "Blockquote"), expectedQuotes, `${item.name}：Blockquote 数量变了`);
 }
 
-test("Enter 首项正文起点拆分：13 个容器形态的文档 / 选区 / 语义结构 / 必要空行", () => {
+test("Enter 首项正文起点拆分：14 个形态（容器 × 分隔符 + 单项）的文档 / 选区 / 语义结构 / 必要空行", () => {
   for (const item of CASES) {
     const caret = item.caret(item.doc);
     const result = pressEnter(item.doc, caret);

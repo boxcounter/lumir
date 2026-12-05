@@ -554,6 +554,7 @@ test("首项正文起点 Enter：独立模型与生产同值（合法化空行 +
     { doc: "1. bbbbbbb\n2. ccccccc", caret: "1. ".length },
     { doc: "aaaa\n\n1. bbbbbbb\n2. ccccccc", caret: "aaaa\n\n1. ".length },
     { doc: "aaaa\n1. bbbbbbb\n   cont\n2. ccccccc", caret: "aaaa\n1. ".length },
+    { doc: "aaaa\n1. bbbbbbb", caret: "aaaa\n1. ".length },
     { doc: "para\n1.", caret: "para\n1.".length },
     { doc: "para\n1)", caret: "para\n1)".length },
     { doc: "para\n2.", caret: "para\n2.".length },
@@ -570,6 +571,54 @@ test("首项正文起点 Enter：独立模型与生产同值（合法化空行 +
       `doc=${JSON.stringify(doc)} pos=${caret}：生产与独立模型不一致`,
     );
   }
+});
+
+test("单项首项正文起点 Enter：结构仍为两 item OrderedList，一次 undo/redo 逐字复原", () => {
+  const doc = "aaaa\n1. bbbbbbb";
+  const caret = "aaaa\n1. ".length;
+  const model = new BodyOracle(doc, caret);
+  model.enter();
+  const expected = model.reading();
+  const adapter = bodyAdapter(doc, caret);
+  adapter.apply({ kind: "enter" });
+  const entered = adapter.reading();
+  assert.deepEqual(
+    { doc: entered.doc, anchor: entered.anchor, head: entered.head },
+    { doc: expected.doc, anchor: expected.anchor, head: expected.head },
+    "生产结果与独立模型不一致",
+  );
+  assert.equal(entered.doc, "aaaa\n\n1. \n2. bbbbbbb");
+
+  // 操作后语义结构：段落 + 两个 item 的 OrderedList（单项路径没有兄弟项可重编号）。
+  const parser = markdown({ base: markdownLanguage, extensions: [GFM] }).language.parser;
+  const top = parser.parse(entered.doc).topNode;
+  const blocks: string[] = [];
+  for (let child = top.firstChild; child; child = child.nextSibling) blocks.push(child.name);
+  assert.deepEqual(blocks, ["Paragraph", "OrderedList"]);
+  const list = top.firstChild?.nextSibling ?? null;
+  assert.ok(list !== null && list.name === "OrderedList");
+  const marks: string[] = [];
+  let items = 0;
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name !== "ListItem") continue;
+    items += 1;
+    for (let itemChild = child.firstChild; itemChild; itemChild = itemChild.nextSibling) {
+      if (itemChild.name === "ListMark") marks.push(entered.doc.slice(itemChild.from, itemChild.to));
+    }
+  }
+  assert.equal(items, 2);
+  assert.deepEqual(marks, ["1.", "2."]);
+  assert.equal(entered.doc.split("\n")[2], "1. ", "空首项保留分隔空白");
+
+  adapter.apply({ kind: "undo" });
+  const undone = adapter.reading();
+  assert.deepEqual({ doc: undone.doc, anchor: undone.anchor, head: undone.head }, { doc, anchor: caret, head: caret });
+  adapter.apply({ kind: "redo" });
+  const redone = adapter.reading();
+  assert.deepEqual(
+    { doc: redone.doc, anchor: redone.anchor, head: redone.head },
+    { doc: entered.doc, anchor: entered.anchor, head: entered.head },
+  );
 });
 
 test("模型自检：无尾随空白的 `1.` / `1)` 是裸候选（Enter 退出 / Backspace 删除）", () => {

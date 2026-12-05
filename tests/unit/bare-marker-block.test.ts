@@ -248,7 +248,15 @@ test("无空格候选的水平导航：隐藏区间是一个原子步；多行�
   const multi = "aaaa\n1.\n2. bbbbbbb\n3. ccccccc";
   const mid = multi.indexOf("bbbbbbb");
   const blockState = stateAt(multi, mid);
-  assert.equal(listHiddenRangeAt(blockState, mid - 4, true), null, "降级块没有隐藏区间，水平移动不得跳字");
+  const activeLine = blockState.doc.lineAt(mid);
+  assert.equal(activeLine.text, "2. bbbbbbb");
+  // 探针必须落在**光标驻留行**（第 3 行）的 marker 内部：`2.` 的 `.` 位置。别用别行的
+  // 换行位——那不在判据选区内，关闭多行降级时也恒为 null，没有区分度（机械核验 P2）。
+  assert.equal(
+    listHiddenRangeAt(blockState, activeLine.from + 1, true),
+    null,
+    "降级块活动行 marker 内部没有隐藏区间，水平移动不得跳字",
+  );
 });
 
 test("无空格候选的 IME 内容起点判定与有空格候选一致；多行降级块不接管", () => {
