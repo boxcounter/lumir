@@ -74,7 +74,7 @@
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log` |
 | native PASS | 是：最终整栈场景 898 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/898-external-vault-tab-navigation-dec06/status.txt` |
-| archived | 归档已执行，待提交后审计 | 包装器 +1/~2/-0，修链 0 处；审计读数待填 |
+| archived | 是：归档提交 `1b81e7091801420eb6a6ca09d43b1e3134afefe8`，`--archived` PASS、exit 0 | 2 条 MODIFIED / 对比 44 段 / 人工恢复 0 / 声明认领 0；`.local/missions/archive-ux-navigation-dec06/external-audit.log` |
 
 ### 归档前五要件
 

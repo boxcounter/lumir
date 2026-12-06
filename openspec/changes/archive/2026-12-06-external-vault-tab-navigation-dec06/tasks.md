@@ -45,4 +45,4 @@
 - [x] 6.7 新增 / 修改的断言逐条做**反向必红**实测：改坏匹配方向、去掉 tooltip 原因、把外部首项换回 D322、绕过 dirty 门、把 canonical 路径改回用户输入路径，实测判红；恢复输入后判绿，读数落 `.local/missions/external-vault-tab-navigation-dec06/`
 - [x] 6.8 主会话真机 898 随最终整栈 8/8 PASS；证据落主仓 `.local/acceptance/2026-12-06-ux-navigation-final-r2/`
 - [x] 6.9 完整 `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0；证据 `.local/missions/unify-document-navigation-dec06/gate-visual-final.log`
-- [ ] 6.10 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；最终评审 / 归档在 mission 收尾时由 tower 复核
+- [x] 6.10 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；最终评审 / 归档在 mission 收尾时由 tower 复核
