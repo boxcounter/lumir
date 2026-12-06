@@ -213,6 +213,25 @@ impl Fixture {
         self.runtime.release_turn(&self.scope);
     }
 
+    /// 模拟「抢占时已完整解析但尚未执行」的调用（change add-harness-steer-message-dec06，
+    /// Alex 2026-12-06 裁决 (b)）：压 `function_call` 项 + 合成的「未执行」配对输出。
+    /// 不改撤回目标（撤回目标仍是本轮那条交互用户消息）。
+    fn push_not_run_call(&self, call_id: &str, name: &str) {
+        self.runtime
+            .with_session(&self.scope, |s| {
+                s.push_input(session::function_call_item(
+                    call_id,
+                    name,
+                    "{\"path\":\"a.md\"}",
+                ));
+                s.push_input(session::function_call_output_item(
+                    call_id,
+                    &super::turn::steer_not_run_output(),
+                ));
+            })
+            .unwrap();
+    }
+
     /// 把当前 input 原样落成一条 `llm_request`（模拟非交互轮发布 / 让通知进留存）。
     fn persist_input(&self) {
         self.runtime
@@ -698,6 +717,53 @@ fn withdraw_still_refuses_when_a_notice_follows_the_steer_item() {
         .withdraw_last_turn(&fixture.scope, &fixture.config, false)
         .expect_err("预览同样拒绝");
     assert_eq!(preview.code, "harness_withdraw_tail_notice");
+}
+
+/// 抢占时「未执行」的调用 MUST NOT 算进「本轮已执行」（评审 I2）：它们也压 `function_call` 项，
+/// 但配对输出是合成的「未执行」，没有产生副作用——否则撤回二次确认条会说谎（「本轮已执行：
+/// {tools}，这些操作不会撤销」与 transcript 同一行的「未执行」自相矛盾），且整轮只有未执行调用时
+/// 会凭空多出一道确认闸（违反 delta「其说明 SHALL 同时给出本轮**已执行**的工具名」）。
+#[test]
+fn not_run_calls_do_not_trigger_the_withdraw_confirmation() {
+    let fixture = Fixture::new("not-run-tools");
+    fixture.seed_turn("q1-ALPHA");
+    fixture.push_not_run_call("cNR1", "vault_read");
+    fixture.push_not_run_call("cNR2", "vault_patch");
+
+    // 整轮只有未执行调用 ⇒ 不需确认，直接执行。
+    let outcome = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, false)
+        .expect("未执行调用不应挡住撤回");
+    assert!(
+        !outcome.needs_confirmation,
+        "只有未执行调用时 MUST NOT 凭空多出一道确认闸：{outcome:?}"
+    );
+    assert!(
+        outcome.tool_names.is_empty(),
+        "未执行调用 MUST NOT 进 tool_names：{:?}",
+        outcome.tool_names
+    );
+}
+
+/// 反向：有**真实执行**的调用时仍照常列出（跳过未执行的那条不改变既有口径）。
+#[test]
+fn executed_calls_still_trigger_the_withdraw_confirmation_alongside_not_run_ones() {
+    let fixture = Fixture::new("mixed-tools");
+    fixture.seed_tool_turn("q1-TOOL");
+    fixture.push_not_run_call("cNR", "vault_read");
+
+    let outcome = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, false)
+        .expect("有工具调用时先回执工具名");
+    assert!(outcome.needs_confirmation, "真实执行的调用仍需二次确认");
+    assert_eq!(
+        outcome.tool_names,
+        vec!["vault_create".to_string()],
+        "只列真实执行的那条，未执行的 vault_read 不进名单：{:?}",
+        outcome.tool_names
+    );
 }
 
 /// K3 P1-3：不可读的派生候选必须 fail closed——无法排除派生就不允许删 A。

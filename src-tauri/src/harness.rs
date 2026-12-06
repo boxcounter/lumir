@@ -1385,10 +1385,41 @@ impl Runtime {
 
 /// 撤回回执里的工具名（去重、按出现序）：只看被撤回那一轮里的 `function_call` 项——调用
 /// 出现即视为「可能已产生副作用」（保守；denied / 失败的调用也列）。
+///
+/// **例外（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）**：抢占时
+/// 「已完整解析但尚未执行」的调用也会压 `function_call` 项（配对输出是合成的「未执行」），
+/// 它们**没有产生副作用**，MUST NOT 算进「本轮已执行」——否则撤回二次确认条会说谎
+///（「本轮已执行：{tools}，这些操作不会撤销」与 transcript 同一行的「未执行」自相矛盾），
+/// 且整轮只有未执行调用时会凭空多出一道确认闸（违反 delta「其说明 SHALL 同时给出本轮**已执行**
+/// 的工具名」）。判据：按 `call_id` 找配对输出，`code` 为 [`turn::STEER_NOT_RUN_CODE`] 的跳过。
 fn turn_tool_names(items: &[serde_json::Value]) -> Vec<String> {
+    let mut not_run: HashSet<&str> = HashSet::new();
+    for item in items {
+        if item["type"].as_str() != Some("function_call_output") {
+            continue;
+        }
+        let Some(call_id) = item["call_id"].as_str() else {
+            continue;
+        };
+        let is_not_run = item["output"]
+            .as_str()
+            .and_then(|output| serde_json::from_str::<serde_json::Value>(output).ok())
+            .and_then(|value| value["code"].as_str().map(str::to_string))
+            .is_some_and(|code| code == turn::STEER_NOT_RUN_CODE);
+        if is_not_run {
+            not_run.insert(call_id);
+        }
+    }
     let mut names: Vec<String> = Vec::new();
     for item in items {
         if item["type"].as_str() != Some("function_call") {
+            continue;
+        }
+        // 抢占时未执行的调用：配对输出是合成的「未执行」⇒ 不算已执行。
+        if item["call_id"]
+            .as_str()
+            .is_some_and(|call_id| not_run.contains(call_id))
+        {
             continue;
         }
         let Some(name) = item["name"].as_str() else {

@@ -89,8 +89,10 @@ steps:
         ax: { has: "STEER908-PARTIAL" }
       - label: MUST NOT 标「已停止」（那是用户主动停止的语义）
         ax: { not: "已停止" }
-      - label: 该响应的 tool call **不执行**（无「已执行」的工具终态行；未执行行另判）
-        ax: { not: "/vault_read.*成功/" }
+      - label: 该响应的 tool call **不执行**——判在留存上：任何 llm_request 里都没有 ok 为 true 的
+          function_call_output（合成输出是 ok=false / code=steer_interrupted 的三键 JSON；真正执行成功
+          的输出 ok 为 true）。AX 侧读不到 class，MUST NOT 用它判终态（评审 I1）
+        file: { path: "env:harness/sessions/*/*.jsonl", not: '/"kind":"llm_request".*\\?"ok\\?":true/' }
       - label: 未执行的调用有「未执行」标记行（D1134）
         ax: { has: "未执行：被你的消息打断" }
       - label: JSONL 记下抢占事件（turn_steer_interrupted）
@@ -158,6 +160,11 @@ steps:
 - **`"type":"function_call",`（带尾逗号）**：只匹配调用项、不匹配 `function_call_output`
   （否则子串会误命中输出项）。`llm_request` 的记录体只有 provider / model / system / messages /
   params，**不含 tools 定义数组**，因此这个判据不会撞上工具定义。
+- **「不执行」判在留存上，不判 AX**（评审 I1）：`function_call_output.output` 是**字符串化的
+  JSON**，落盘时引号被转义（`\"ok\":true`），故正则写 `\\?"ok\\?":true`（可选反斜杠）；
+  合成输出的 `ok` 为 false、真正执行成功的输出 `ok` 为 true。AX 快照读不到 class，且 harness 工具行
+  的成功态是 `is-done` + ✓ + 参数、**无尾注**——用 AX 文本判终态会恒真、无区分度
+  （REVIEW.md「断言等价于子串 / 没有区分度」条）。
 - **区分度自证**：`llm_response` 记录里带 `tool_calls`（模型当时回的是什么，如实留存）——
   场景断言它在场，证明「不执行 / 保留调用项 + 配对输出」这几条判据不是空过。
 - **项序单行正则**：`"kind":"llm_request".*"type":"function_call",.*"type":"function_call_output".*q908-STEER`
