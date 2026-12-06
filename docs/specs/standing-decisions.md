@@ -49,3 +49,8 @@
 | Harness UX 一揽子（事件标识 / 原型 / 宽度 / 模型选择 / 摘录卡片） | `docs/adr/0008-pane-system-split-view-and-harness.md` |
 | 版本号 bump 口径 | `docs/process/release.md` |
 | M277 块级复制 / 代码块全屏七条边界 | `openspec/specs/editor-live-preview/spec.md` 的块级复制与全屏 requirement、`docs/specs/table-reading.md` 的 64 KiB 降级；仅「窄块按钮向左溢出」「blur 兜底关闭未真机验」仍为已知边界（复核：块级复制 / 代码块全屏下次动到时） |
+
+## 五、流程与工具链长期口径
+
+- **agent 侧流程与工具链 harness 无关**（Alex 2026-12-06 采纳，change `harness-agnostic-docs-dec06`）：仓库 agent 侧流程与工具链的主干（判定、断言、契约）不依赖某一个 harness 特有的能力；harness 特有能力隔离在适配层（实现手段不限），harness 专有细节落在 `docs/process/harness/<name>.md` 附录里，主干只留中性口径与指针。硬规则正文见 `AGENTS.md` 的「harness 无关」条。复核：新增 harness 接入时需要改主干、或新增 / 修订的主干文档再次出现 harness 专有名词时。另：真机验收套件的驱动层解耦（当前仓内驱动实现只对接一个 harness 的 computer use 能力）是独立 change，本条不覆盖它。
+
