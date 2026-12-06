@@ -695,11 +695,13 @@ test("vault 外只读标签：文件不属于任何已注册 vault 时只给提�
   await expect(page.locator(".tab.is-active .tab-name")).toHaveText("unregistered.md");
 });
 
-test("vault 外只读标签：缺 canonical 映射时 fail closed，不按原始 /tmp 路径猜归属", async ({ page }) => {
-  // 独立评审 P2 的回归：装配层 WeakMap 没有这条外部会话的 canonical 映射时，MUST NOT 退回
-  // `session.path` 用原样输入猜归属（spec「MUST NOT 用用户输入的原样路径」）。现场让原始
-  // `/tmp` 路径**真的命中**一条注册根：fallback 若还在，它会切过去（反向必红）；修好后只给
-  // 无归属提示，当前 vault / 标签 / 树原样。
+test("vault 外只读标签：缺 canonical 时不激活无路径占位会话，菜单 fail closed 不按原始 /tmp 路径猜归属", async ({ page }) => {
+  // 两条独立评审 P2 的回归，共用「后端应答缺 canonical path」这一个现场：
+  //   1. 打开外部文件时，去重链 MUST NOT 拿 undefined 调 `sessionForPath`——那会命中编辑器
+  //      恒有的 pathless 占位会话，把它错当成「同一文件」激活，目标外部标签根本不创建；
+  //   2. 缺映射时归属解析 MUST 退回失败（D1117），MUST NOT 用 `session.path` 的原样输入
+  //      猜归属（spec「MUST NOT 用用户输入的原样路径」）。原始 `/tmp` 路径在这里**真的
+  //      命中**一条诱饵注册根：fallback 若还在，它会切过去（反向必红）。
   const typed = "/tmp/lumir-external-alias/notes/draft.md";
   const rawRoot = "/tmp/lumir-external-alias";
   const canonicalRoot = "/private/tmp/lumir-external-alias";
@@ -753,9 +755,14 @@ test("vault 外只读标签：缺 canonical 映射时 fail closed，不按原始
     },
   });
   await page.goto("/");
-  await openTabs(page, ["alpha.md"]);
+  // 现场必须是真实的无路径会话：空工作区就是编辑器的 pathless 占位会话（不先开任何文件）。
+  await expect(page.locator(".tab")).toHaveCount(0);
+  await expect(page.locator(".pane-empty-workspace")).toBeVisible();
   await openExternalTab(page, typed);
+  // 目标外部标签正常创建并成为前台；占位会话没有被误激活成「同一文件」。
+  await expect(page.locator(".tab", { hasText: "draft.md" })).toHaveCount(1);
   await expect(page.locator(".tab.is-active .tab-name")).toHaveText("draft.md");
+  await expect(page.locator(".pane-empty-workspace")).toBeHidden();
 
   await openTabMenu(page, "draft.md");
   await menuItem(page, SWITCH_REVEAL_LABEL).click();
