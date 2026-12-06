@@ -137,8 +137,15 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。现在三条分支一律先 `app.activate()`，
     并按纪律 ③ 加**落地自验**：注入前后各读一次树，比对目标控件的 value（给了 index 就比那个元素，否则比
     当前 focused 节点；都定位不到时退回整树 `role|value` 指纹），纹丝不动回 `ok: false`。取 `before` 的时机
-    在点击与 `clear` 之后、`typeText` 之前（否则 `clear` 会把「没注入」伪装成「有变化」）。
-    **副作用**：与 `scroll` 一样，`type_text` 现在会重读 AX 树 ⇒ 调用后套件手头的 index 失效。
+    在点击与 `clear` 之后、`typeText` 之前（否则 `clear` 会把「没注入」伪装成「有变化」）；`after` 在
+    `typeText` 之后、**`submit` 的 Return 之前**（否则「提交即清空」的目标上 before/after 都是空串 ⇒ 假红）。
+    判据本体在 `landing.mjs`（纯函数），程序用 `toString()` 嵌同一份源码；**focused 链取叶子**（能力侧把
+    祖先也标 focused，取文档序第一个会拿到最外层祖先 ⇒ 恒判未落地）；目标行没有 value 形态时回 `null`
+    落到**目标子树**指纹，不拿整行余串。**整树指纹只是 best-effort 兜底**（只在目标行根本定位不到时用），
+    **不当作「落地」的证明**——别的节点 value 变了它也会算落地。
+    **副作用**：与 `scroll` 一样，`type_text` 现在会重读 AX 树 ⇒ 调用后套件手头的 index 失效；紧接着的
+    `click {index}` / `set_value` / `perform_secondary_action` 会撞 `elementId is absent from the selected
+    snapshot` → 驱动映射成套件 `isStaleIndexError` 认的措辞 → 套件**重读重试**（上限 3），即退化成重试而非静默失败。
 14. **`type_text {index}` / `count: 2` / 非左键的指针路径与坐标路径共享同一进程定向投递机制**（评审 INFO-2）：
     core 批对 `count: 2` 与非左键**零覆盖**，这两条路径的焦点落地行为没有真机证据；`type_text {index}`
     已随 P1-1 统一 activate，但 `count: 2` / 非左键的 element-id 指针路径**没有**加 activate（改了会动到

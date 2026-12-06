@@ -12,6 +12,8 @@
 //   - 动作类程序不读 AX 树：能力侧「每次显式读树都会作废上一次快照」，动作前重读会让
 //     套件刚拿到的 index 全部失效。动作只用上一次 get_app_state 留下的 windowId。
 
+import { pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
+
 const RETRY_READ = [
   "const readTree = async (win) => {",
   "  let last;",
@@ -190,10 +192,15 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
  * （目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。
  *
  * **落地自验**（纪律 ③：能力侧不自报失败的地方由 shim 自验并如实报 `ok: false`）：注入前后各读一次树，
- * 比对**目标控件的 value**（给了 elementId 就比那个元素，否则比当前 focused 节点；两者都定位不到时退回
- * 整棵树的 `role|value` 指纹），纹丝不动就回 `ok: false`——与 `scrollProgram` 的 before/after 同一手法。
- * 取 `before` 的时机在**点击与 clear 之后**、typeText 之前：这样 before/after 之间的任何变化都只能归因于
- * 注入本身（否则 clear 会把「没注入」伪装成「有变化」）。
+ * 比对**目标控件的 value**（给了 elementId 就比那个元素，否则比 focused 链的**叶子**；目标行没有
+ * `= "…"` 时退到**目标子树**指纹；目标行根本定位不到才退到整树指纹，且整树指纹只是 best-effort、
+ * 不当作「落地」的证明），纹丝不动就回 `ok: false`——与 `scrollProgram` 的 before/after 同一手法。
+ * 判据本体在 `landing.mjs`（纯函数），这里用 `toString()` 把**同一份源码**嵌进程序；单测直接跑那份
+ * 纯函数的行为，不另写文本形状的判据（REVIEW.md「断言等价于子串 / 没有区分度」条）。
+ *
+ * 取样时机：`before` 在**点击与 clear 之后**、`typeText` 之前（否则 clear 会把「没注入」伪装成
+ * 「有变化」）；`after` 在 `typeText` 之后、**`submit` 的 Return 之前**（否则「提交即清空」的目标上
+ * 会假红——composer 的 `before` 是 `""`、submit 后 `after` 又是 `""`）。
  */
 export function typeTextProgram({ pid, windowId, elementId = null, globalPoint = null, text, clear = false, submit = false }) {
   const lines = ["await (async () => {", RETRY_READ, windowByIdSnippet(pid, windowId)];
@@ -211,37 +218,27 @@ export function typeTextProgram({ pid, windowId, elementId = null, globalPoint =
   if (clear) {
     lines.push('await app.pressKey("a", ["cmd"]);', 'await app.pressKey("backspace");');
   }
+  const wanted = elementId === null ? "null" : JSON.stringify(elementId);
   lines.push(
-    "const targetValue = (tree) => {",
-    "  const lines = tree.split(\"\\n\");",
-    "  const wanted = " + (elementId === null ? "null" : JSON.stringify(elementId)) + ";",
-    "  const line = wanted === null",
-    "    ? lines.find((l) => /- \\[\\d+\\]/.test(l) && / focused\\b/.test(l)) ?? null",
-    "    : lines.find((l) => new RegExp(\"^\\\\s*- \\\\[\" + wanted + \"\\\\] \").test(l)) ?? null;",
-    "  if (line === null) return null;",
-    '  const v = / = "((?:[^"\\\\]|\\\\.)*)"/.exec(line);',
-    '  return v ? v[1] : line.replace(/^\\s*-\\s*\\[\\d+\\]\\s*/, "");',
-    "};",
-    "const treeFingerprint = (tree) => tree",
-    '  .split("\\n")',
-    '  .filter((l) => /- \\[\\d+\\]/.test(l))',
-    "  .map((l) => {",
-    '    const role = /- \\[\\d+\\] (AX[A-Za-z0-9_]*)/.exec(l);',
-    '    const v = / = "((?:[^"\\\\]|\\\\.)*)"/.exec(l);',
-    '    return (role ? role[1] : "?") + "|" + (v ? v[1] : "-");',
-    "  })",
-    '  .join(";");',
+    // 判据本体来自 landing.mjs（纯函数），用 toString() 原样嵌进程序——单一真源。
+    "const pickTargetLine = " + pickTargetLine.toString() + ";",
+    "const targetValue = " + pickTargetValue.toString() + ";",
+    "const subtreeFingerprint = " + subtreeFingerprint.toString() + ";",
+    "const treeFingerprint = " + treeFingerprint.toString() + ";",
+    "const wanted = " + wanted + ";",
+    "const fingerprint = (tree) => targetValue(tree, wanted) ?? subtreeFingerprint(tree, wanted) ?? treeFingerprint(tree);",
     "const beforeTree = await readTree(win);",
-    "const before = targetValue(beforeTree) ?? treeFingerprint(beforeTree);",
+    "const before = fingerprint(beforeTree);",
     "const res = await app.typeText(" + JSON.stringify(text) + ");",
-  );
-  if (submit) lines.push('await app.pressKey("return");');
-  lines.push(
     "await new Promise((r) => setTimeout(r, 250));",
     "const afterTree = await readTree(win);",
-    "const after = targetValue(afterTree) ?? treeFingerprint(afterTree);",
+    "const after = fingerprint(afterTree);",
     "const landed = before !== after;",
-    "inspect(JSON.stringify({ ok: landed, landed, target: " + (elementId === null ? '"focused-or-tree"' : JSON.stringify(elementId)) + ", clear: " + clear + ", submit: " + submit + ", dispatched: res.dispatched !== false, result: res }));",
+  );
+  // submit 的 Return 在**取完 after 之后**才按（P2-2）：否则「提交即清空」的目标上 before/after 都是空串 ⇒ 假红。
+  if (submit) lines.push('await app.pressKey("return");');
+  lines.push(
+    "inspect(JSON.stringify({ ok: landed, landed, target: " + (elementId === null ? '"focused-leaf-or-subtree"' : JSON.stringify(elementId)) + ", clear: " + clear + ", submit: " + submit + ", dispatched: res.dispatched !== false, result: res }));",
     "})();",
   );
   return { code: lines.join("\n"), description: "Type text at the current focus and verify it landed" };

@@ -17,6 +17,7 @@ import { snapshotBody } from "../../lib/drive.mjs";
 import { screenshotSize } from "../../lib/execute.mjs";
 import { SYNTHETIC_INDEX_BASE, parseDshTree, renderSnapshot } from "./ax-render.mjs";
 import { TOOL_NAMES, convertImageToJpeg, createDriver } from "./driver.mjs";
+import { pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import * as programs from "./programs.mjs";
 
@@ -616,44 +617,130 @@ test("type_text 三条分支都在 typeText 之前 activate（最常用的无 in
     ["index", programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", text: "hi" })],
     ["坐标", programs.typeTextProgram({ pid: 1, windowId: "9", globalPoint: { x: 10, y: 20 }, text: "hi" })],
   ];
+  /** 判据本身（真断言与反向必红共用同一份，不各写一遍）。 */
+  const activatesBeforeType = (code) => {
+    const activateAt = code.indexOf("await app.activate();");
+    const typeAt = code.indexOf("app.typeText(");
+    return activateAt >= 0 && activateAt < typeAt;
+  };
   for (const [name, prog] of branches) {
-    const activateAt = prog.code.indexOf("await app.activate();");
-    const typeAt = prog.code.indexOf("app.typeText(");
-    assert.ok(activateAt >= 0, name + "：缺 activate");
-    assert.ok(activateAt < typeAt, name + "：activate 必须在 typeText 之前");
+    assert.ok(activatesBeforeType(prog.code), name + "：缺 activate，或 activate 不在 typeText 之前");
   }
-  // 反向必红：把 activate 去掉，判据必须不成立。
-  const without = branches[0][1].code.replace("await app.activate();\n", "");
-  assert.notEqual(without, branches[0][1].code, "反向用例必须真的改动了程序");
-  assert.ok(without.indexOf("await app.activate();") < 0, "去掉后判据即不成立");
+  // 反向必红：把 activate 去掉后**同一条判据**必须判假（不是只断言 replace 生效了）。
+  for (const [name, prog] of branches) {
+    const without = prog.code.replace("await app.activate();\n", "").replace('await app.activate(); ', "");
+    if (without === prog.code) continue; // 该分支的 activate 与别的语句同行时上面两条替换都命中不到，跳过
+    assert.equal(activatesBeforeType(without), false, name + "：去掉 activate 后判据必须判假");
+  }
 });
 
 test("type_text 落地自验：注入前后比对目标控件 value，纹丝不动回 ok:false（纪律 ③）", () => {
   const prog = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" });
-  assert.match(prog.code, /const beforeTree = await readTree\(win\)/, "注入前必须读一次树");
-  assert.match(prog.code, /const afterTree = await readTree\(win\)/, "注入后必须再读一次");
-  assert.match(prog.code, /const landed = before !== after/, "ok 必须由前后差决定——能力侧只自报 dispatched，不验就是假绿");
-  assert.match(prog.code, /ok: landed/, "ok 必须绑到 landed，不是绑到 res.dispatched");
-  assert.match(prog.code, /const before = targetValue\(beforeTree\)/, "指纹取目标控件的 value（给了 elementId 就比那个元素，否则比 focused 节点）");
-  // 取 before 的时机：点击与 clear 之后、typeText 之前——否则 clear 会把「没注入」伪装成「有变化」。
-  const clearAt = prog.code.indexOf('app.pressKey("backspace")');
-  const beforeAt = prog.code.indexOf("const beforeTree");
-  const typeAt = prog.code.indexOf("app.typeText(");
-  assert.ok(beforeAt > 0 && beforeAt < typeAt, "before 必须在 typeText 之前");
+  /** 判据本身。 */
+  const selfVerifies = (code) =>
+    /const beforeTree = await readTree\(win\)/.test(code) &&
+    /const afterTree = await readTree\(win\)/.test(code) &&
+    /const landed = before !== after/.test(code) &&
+    /ok: landed/.test(code);
+  assert.ok(selfVerifies(prog.code), "注入前后各读一次树，且 ok 绑 landed（不是绑 res.dispatched）");
+  // 取样时机：before 在 clear 之后、typeText 之前；after 在 typeText 之后、submit 的 Return 之前。
+  const order = (code, a, b) => code.indexOf(a) >= 0 && code.indexOf(a) < code.indexOf(b);
+  assert.ok(order(prog.code, "const beforeTree", "app.typeText("), "before 必须在 typeText 之前");
+  assert.ok(order(prog.code, "app.typeText(", "const afterTree"), "after 必须在 typeText 之后");
   const clearProg = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi", clear: true });
-  assert.ok(clearProg.code.indexOf('app.pressKey("backspace")') < clearProg.code.indexOf("const beforeTree"), "clear 必须在取 before 之前");
-  assert.ok(clearAt === -1 || beforeAt > 0);
-  // 反向必红：把自验拿掉（恒 ok:true）必须被拦下。
+  assert.ok(order(clearProg.code, 'app.pressKey("backspace")', "const beforeTree"), "clear 必须在取 before 之前");
+  const submitProg = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi", submit: true });
+  assert.ok(
+    order(submitProg.code, "const afterTree", 'app.pressKey("return")'),
+    "submit 的 Return 必须在取完 after 之后——否则「提交即清空」的目标上 before/after 都是空串 ⇒ 假红",
+  );
+  // 反向必红：把自验拿掉（恒 landed = true）后**同一条判据**必须判假。
   const tampered = prog.code.replace("const landed = before !== after;", "const landed = true;");
-  assert.notEqual(tampered, prog.code);
-  assert.ok(!/const landed = before !== after/.test(tampered), "自验被拿掉的程序不再含这条判据——测试因此会红");
+  assert.notEqual(tampered, prog.code, "反向用例必须真的改动了程序");
+  assert.equal(selfVerifies(tampered), false, "自验被拿掉的程序必须让同一条判据判假");
 });
 
-test("type_text 落地自验的判据形状：目标控件定位（elementId / focused）与整树指纹兜底", () => {
+test("type_text 落地自验的判据形状：目标控件定位（elementId / focused 叶子）与子树 / 整树兜底", () => {
   const byIndex = programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", text: "hi" });
-  assert.match(byIndex.code, /const wanted = "7"/, "给了 index 就比那个元素");
   const plain = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" });
-  assert.match(plain.code, /const wanted = null/, "没给 index 就比 focused 节点");
-  assert.match(plain.code, /focused\\b/, "focused 节点的定位判据要在程序里");
-  assert.match(plain.code, /targetValue\(beforeTree\) \?\? treeFingerprint\(beforeTree\)/, "定位不到时退回整树 role|value 指纹，不静默当成功");
+  /** 判据本身：指纹链必须是「目标 value → 目标子树 → 整树」三级，且 wanted 按参数给。 */
+  const fingerprintChain = (code, wanted) =>
+    code.includes("const wanted = " + wanted + ";") &&
+    /targetValue\(tree, wanted\) \?\? subtreeFingerprint\(tree, wanted\) \?\? treeFingerprint\(tree\)/.test(code);
+  assert.ok(fingerprintChain(byIndex.code, '"7"'), "给了 index 就比那个元素");
+  assert.ok(fingerprintChain(plain.code, "null"), "没给 index 就比 focused 叶子");
+  // 反向必红：把指纹链退化成「只比整树」必须让同一条判据判假。
+  const loosened = plain.code.replace(
+    "targetValue(tree, wanted) ?? subtreeFingerprint(tree, wanted) ?? treeFingerprint(tree)",
+    "treeFingerprint(tree)",
+  );
+  assert.notEqual(loosened, plain.code, "反向用例必须真的改动了程序");
+  assert.equal(fingerprintChain(loosened, "null"), false, "退化成整树指纹后判据必须判假");
+});
+
+// --------------------------------------------------------------------------
+// 落地自验的**行为**单测（2026-12-07 返修第二轮，独立评审 P1）：判据必须跑在真实树形态上，
+// 不是断言生成代码的文本形状。上一轮就是「只断言文本形状」放走了「focused 取到最外层祖先」的 P1。
+// --------------------------------------------------------------------------
+
+test("落地自验行为：focused 链取**叶子**（能力侧把祖先也标 focused），value 变了 ⇒ landed", () => {
+  // FOCUS_CHAIN_TREE 里 [1] AXScrollArea / [2] AXWebArea / [3] AXTextArea 三个都带 focused。
+  const leaf = pickTargetLine(FOCUS_CHAIN_TREE, null);
+  assert.match(leaf, /AXTextArea/, "必须取到叶子（缩进最深的 focused 行），不是文档序第一个 focused 的祖先");
+  assert.ok(!/AXScrollArea|AXWebArea/.test(leaf), "不得取到焦点链的祖先");
+  assert.equal(pickTargetValue(FOCUS_CHAIN_TREE, null), "正文");
+  const fingerprint = (tree, wanted) =>
+    pickTargetValue(tree, wanted) ?? subtreeFingerprint(tree, wanted) ?? treeFingerprint(tree);
+  const before = fingerprint(FOCUS_CHAIN_TREE, null);
+  // 注入落地：目标控件 value 变了。
+  const after = fingerprint(FOCUS_CHAIN_TREE.replace('= "正文"', '= "正文hi"'), null);
+  assert.equal(before !== after, true, "value 变了必须判 landed");
+  // 反向必红：value 没变 ⇒ landed 必须是 false。
+  assert.equal(fingerprint(FOCUS_CHAIN_TREE, null) !== before, false, "value 没变必须判未落地");
+});
+
+test("落地自验行为：index 路径按 elementId 取值（评审复算 wanted=3 的形状）", () => {
+  const fingerprint = (tree, wanted) =>
+    pickTargetValue(tree, wanted) ?? subtreeFingerprint(tree, wanted) ?? treeFingerprint(tree);
+  assert.equal(pickTargetValue(FOCUS_CHAIN_TREE, "3"), "正文");
+  const before = fingerprint(FOCUS_CHAIN_TREE, "3");
+  const after = fingerprint(FOCUS_CHAIN_TREE.replace('= "正文"', '= "正文hi"'), "3");
+  assert.equal(before, "正文");
+  assert.equal(after, "正文hi");
+  assert.equal(before !== after, true);
+});
+
+test('落地自验行为：目标行没有 value 形态时回 null（不拿整行余串），落到目标子树指纹', () => {
+  const noValue = FOCUS_CHAIN_TREE.replace('= "正文"', "");
+  assert.equal(pickTargetValue(noValue, null), null, "没有 value 必须回 null——整行余串是稳定的，正是它制造假红");
+  // 落到子树指纹后，value 变化仍要能判出 landed（子树里含那行）。
+  const fingerprint = (tree, wanted) =>
+    pickTargetValue(tree, wanted) ?? subtreeFingerprint(tree, wanted) ?? treeFingerprint(tree);
+  const before = fingerprint(noValue, null);
+  const after = fingerprint(noValue.replace("AXTextArea focused", 'AXTextArea focused = "正文hi"'), null);
+  assert.equal(before !== after, true, "子树指纹必须收进目标控件自己的 value 变化");
+});
+
+test("落地自验行为：子树指纹不被**无关节点**的 value 变化污染（整树指纹在绿的方向上太松）", () => {
+  const fingerprint = (tree, wanted) =>
+    pickTargetValue(tree, wanted) ?? subtreeFingerprint(tree, wanted) ?? treeFingerprint(tree);
+  // 目标行**没有 value 形态** ⇒ 指纹链才会真的落到 subtreeFingerprint（目标有 value 时链在第一级就短路，
+  // 这条判据因此必须用无 value 的目标来跑，否则等于没测）。
+  const noValue = FOCUS_CHAIN_TREE.replace('= "正文"', "");
+  assert.equal(pickTargetValue(noValue, null), null, "前提：目标行没有 value，链落到子树指纹");
+  const before = fingerprint(noValue, null);
+  // 注入没落地，但树里**别的**节点 value 变了（评审举的 modeline 例子）。
+  const unrelated = noValue.replace('= " vault_read "', '= " vault_read 13 行 "');
+  assert.notEqual(unrelated, noValue, "反向用例必须真的改动了树");
+  assert.equal(
+    fingerprint(unrelated, null) !== before,
+    false,
+    "无关节点的 value 变化不得算「落地」——子树指纹只收目标控件自己这一支",
+  );
+  // 反向必红：整树指纹在同样的输入上**确实会**误判 landed（证明上面那条判据有区分度）。
+  assert.equal(
+    treeFingerprint(unrelated) !== treeFingerprint(noValue),
+    true,
+    "整树指纹在这种输入上会误判 landed——所以兜底只能当 best-effort",
+  );
 });

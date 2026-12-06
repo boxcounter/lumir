@@ -90,7 +90,7 @@
 |---|---|---|
 | implemented | 是 | commit `f1082124`（中性化）/ `7c145d27`（shim）/ `ac4e90d0`、`920f9c57`、`b9f293e0`、`bbd3de45`（真机跑批暴露的 shim 缺陷） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 是（自测层） | `bash scripts/acceptance/check-suite.sh` 398 tests / 0 fail（exit 0）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 40 passed / 0 failed。**`scripts/gate.sh quick` 由编排方跑，未在本会话跑** |
+| machine PASS | 是（自测层） | `bash scripts/acceptance/check-suite.sh` **404 tests / 0 fail**（exit 0，绑定本 change 的 tip；`690a00f8` 时是 401）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 40 passed / 0 failed；`docs-check.sh` PASS。**`scripts/gate.sh quick` 由编排方跑，未在本会话跑** |
 | native PASS | 部分（基线 (a)） | DSH 驱动一侧：`--batch core` 33 场景 **25 PASS + 8 FAIL，0 INVALID**（最终整批，tip `690a00f8`，证据 `.local/acceptance/2026-12-06-r8-final-batch/`；逐条归因见 `tasks.md` §3 的基线表，含注入 / 粘贴 flake 族）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
 | archived | 否：待归档 | 〔待归档〕 |
 
