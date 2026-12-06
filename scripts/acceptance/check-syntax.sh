@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/acceptance/check-syntax.sh — 验收套件语法层：scripts/acceptance 入口与 lib/*.mjs 逐文件
-# `node --check`。
+# scripts/acceptance/check-syntax.sh — 验收套件语法层：scripts/acceptance 入口、lib/*.mjs、driver/*.mjs 与
+# drivers/*/*.mjs（每个 harness 一个驱动实现）逐文件 `node --check`。
 #
 # 唯一实现：本地 quick 与 docs-check.sh（CI）都经 scripts/acceptance/check-suite.sh 调这一份，
 # 不各写一遍（REVIEW.md「同一语义两处真源」条）。
@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 n=0
-for f in scripts/acceptance/*.mjs scripts/acceptance/lib/*.mjs scripts/acceptance/driver/*.mjs; do
+for f in scripts/acceptance/*.mjs scripts/acceptance/lib/*.mjs scripts/acceptance/driver/*.mjs scripts/acceptance/drivers/*/*.mjs; do
   node --check "$f"
   n=$((n + 1))
 done

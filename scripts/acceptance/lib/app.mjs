@@ -1177,8 +1177,15 @@ export function findAppPid(pgid) {
   return Math.max(...hits.map(([pid]) => Number(pid)));
 }
 
+/**
+ * 同步跑一条命令并取 stdout。**`maxBuffer` 显式放大**（2026-12-06，change harness-agnostic-driver-dec06
+ * 收尾）：`execFileSync` 的缺省上限是 1 MiB，而这里跑的是 `ps -axo pid=,pgid=,command=` 这类
+ * 「整张进程表」——机器忙时（多个构建 / 测试并行）输出会超限，`execFileSync` 抛 `ENOBUFS`，
+ * 把**与产品无关**的场景判成 INVALID（首轮真机跑批把场景 67 判成「运行环境无效」即此）。
+ * 放大到 64 MiB：进程表正常是几百 KB 量级，超限只可能是真的异常。
+ */
 function spawnSyncText(cmd, args) {
-  return execFileSync(cmd, args, { encoding: "utf8" });
+  return execFileSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
 /**

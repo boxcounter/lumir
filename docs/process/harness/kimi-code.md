@@ -31,8 +31,9 @@ worker 实施期命中「影响面升级线」时走 `TowerSend` 把问题升级
 ## computer use 能力：KimiCU
 
 - **安装**：KimiCU.app（`/Applications/KimiCU.app`），需授予**辅助功能 + 屏幕录制**。
-- **套件驱动层入口**：`kimi-cu mcp`（stdio JSON-RPC），由 `scripts/acceptance/lib/cu.mjs` 起；二进制路径缺省
-  `/Applications/KimiCU.app/Contents/MacOS/kimi-cu`，可用环境变量 `KIMICU_BIN` 覆写。
+- **套件驱动层入口**：`kimi-cu mcp`（stdio JSON-RPC）。2026-12-06 起套件**不再内置默认路径**，要用它就显式配：
+  `LUMIR_CU_BIN=/Applications/KimiCU.app/Contents/MacOS/kimi-cu`（套件会把它以 `<命令> mcp` 拉起）。
+  旧环境变量名 `KIMICU_BIN` 已直接切断，不留别名。
 - **套件经驱动层用到的 8 个工具**：`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` /
   `set_value` / `scroll` / `perform_secondary_action`。
 - **服务老化与重注册**：`ps -Ao pid,etime,time,command | grep -i kimi-cu` 看龄期与 CPU；龄期 >1 天或 CPU 十几小时
