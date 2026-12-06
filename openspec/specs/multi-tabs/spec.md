@@ -358,19 +358,29 @@ MUST NOT 跨 vault 保留，也 MUST NOT 阻止切换（它不 dirty、没有可
 ### Requirement: 标签的关闭操作
 
 标签栏 SHALL 为每个标签提供右键菜单（`role=menu` 浮层，读屏名 D148），五项按固定顺序：
-**Reveal in File Tree / Close / Close Other Tabs / Close Tabs to the Right / Close All Tabs**。
-五项的**上屏文案 SHALL 一律取英文原文、不随界面语言变**：三条关闭项是 M257 裁决（原中文措辞留
-在 `文案-Copy.md` 备查），定位项是 Alex 2026-10-01 的裁决「菜单内语言统一」（其需求原话
-「在左栏中定位到此文件」留在中文列作沿革备查），关闭全部项（D946）沿用同一口径——`zh`
-界面下整条菜单因此都是英文（MUST NOT 回落中文列）。读屏名 D148「标签操作」不随这些裁决改语言。
+**首项按会话类型分流——vault 内标签为 Reveal in File Tree（D322），vault 外只读标签为
+Switch to Its Vault and Reveal…（D1116）**；其余四项恒为 Close / Close Other Tabs /
+Close Tabs to the Right / Close All Tabs。五项的**上屏文案 SHALL 一律取英文原文、不随界面语言变**：
+三条关闭项是 M257 裁决（原中文措辞留在 `文案-Copy.md` 备查），定位项是 Alex 2026-10-01 的裁决
+「菜单内语言统一」（其需求原话「在左栏中定位到此文件」留在中文列作沿革备查），关闭全部项（D946）
+与外部标签的切换并定位项（D1116）沿用同一口径——`zh` 界面下整条菜单因此都是英文（MUST NOT
+回落中文列）。读屏名 D148「标签操作」不随这些裁决改语言。
 
-**定位项 SHALL 排在首位**：标签菜单没有分隔线（本 change 不引入分隔线），顺序因此是唯一的分组表达
+**非破坏性首项 SHALL 排在首位**：标签菜单没有分隔线（本 change 不引入分隔线），顺序因此是唯一的分组表达
 方式——非破坏性项在前、四条关闭路径仍是尾部连续的一块，与文件树条目菜单「非破坏性项在破坏性项之前」
-（`tree-menu.ts` 的项集里 `reveal` 排在 `trash` 之前）同一方向。默认游标（首项）因此落在定位项上。
+（`tree-menu.ts` 的项集里 `reveal` 排在 `trash` 之前）同一方向。默认游标（首项）因此落在定位项 /
+切换并定位项上。
 
 定位项 SHALL 作用于**指针落在的那一条标签**的文件路径：调文件树的「在树中定位路径」（见 `file-tree`
 的同名 requirement），MUST NOT 改变前台标签、MUST NOT 打开或关闭任何标签。路径不在当前树模型里时
 （文件已被外部删除 / vault 变过）SHALL 是空动作，MUST NOT 报错、也 MUST NOT 给提示。
+
+vault 外只读标签的首项 SHALL 是这样一条复合动作：解析该绝对路径所属的**已注册** vault
+（最长根匹配，见 `vault-workspace` 的「外部文件所属 vault 的解析与切换」），再经既有 vault
+切换链路切换；**只有切换成功后才**在目标 vault 的树里定位该文件。文件不属于任何已注册 vault 时
+SHALL 只给一条人话提示，MUST NOT 新增 vault、MUST NOT 切走、MUST NOT 调用定位。切换前的 dirty
+拦截 SHALL 复用 `vault-workspace` 的既有三出口守卫；取消或保存失败 MUST NOT 切换、MUST NOT 定位。
+该动作 MUST NOT 激活被右键的标签，也 MUST NOT 重复激活目标文件（定位本身不改前台标签）。
 
 菜单 SHALL 支持 ↑↓ 与 ⌃N⌃P 等价的游标移动、Enter 触发、Esc 与外部点击关闭；打开时 SHALL 持焦点
 （游标落在首项），关闭时 SHALL 把焦点归还触发它的那一个标签；菜单非模态，其余按键照走原生路径。
@@ -408,7 +418,7 @@ vault 外只读会话与图片会话沿用 `closeTab` 的既有语义（恒无�
 
 #### Scenario: 右键标签弹出菜单且不改上下文
 
-- **WHEN** 标签栏里有三个标签、前台是第二个，右键第一个标签
+- **WHEN** 标签栏里有三个 vault 内标签、前台是第二个，右键第一个标签
 - **THEN** 菜单出现，含「Reveal in File Tree / Close / Close Other Tabs / Close Tabs to the Right /
   Close All Tabs」五项且顺序如上；前台仍是第二个标签（右键不改上下文），标签总数不变
 
@@ -417,6 +427,18 @@ vault 外只读会话与图片会话沿用 `closeTab` 的既有语义（恒无�
 - **WHEN** 前台是标签 A，标签 B 指向 `a/b/c.md`（树里 `a`、`b` 折叠），右键 B 并选 Reveal in File Tree
   定位项
 - **THEN** 树展开 `a`、`b` 并列出 `a/b/c.md`，该行滚进可视区且成为当前行；前台仍是 A，标签总数不变
+
+#### Scenario: vault 外只读标签的首项是切换并定位
+
+- **WHEN** 标签栏里有一个 vault 内标签与一个 vault 外只读标签，前台是那个内部标签；右键外部标签
+- **THEN** 菜单首项是 `Switch to Its Vault and Reveal…`（不是 `Reveal in File Tree`），其余四项
+  仍是三条关闭路径 + Close All Tabs；前台仍是那个内部标签（右键不改上下文），标签总数不变
+
+#### Scenario: 无已注册归属时只提示、不切走
+
+- **WHEN** 对 vault 外只读标签执行首项，而它的绝对路径不属于任何已注册 vault
+- **THEN** 只出现一条人话提示（D1117）；当前 vault、标签集合与树都原样保留，MUST NOT 新增 vault、
+  MUST NOT 切换、MUST NOT 定位
 
 #### Scenario: 关闭右键那一个标签
 
@@ -499,7 +521,7 @@ vault 外只读标签（`session.external`）的可见标记 SHALL 是一枚小�
 #### Scenario: 只读标签的可见标记
 
 - **WHEN** 通过快速打开打开一个 vault 外绝对路径
-- **THEN** 该标签可见文字只有文件名，文件名前有一枚 `aria-hidden` 的锁形图标；按钮的可访问名仍是 `{名称}（vault 外只读）`，悬停提示仍是完整绝对路径
+- **THEN** 该标签可见文字只有文件名，文件名前有一枚 `aria-hidden` 的锁形图标；按钮的可访问名仍是 `{名称}（vault 外只读）`，悬停提示 SHALL 是完整的绝对路径，并在其后追加一句明确原因（D1115「文件不在当前 vault，因此只读」）；这句原因 MUST NOT 改变可访问名
 
 #### Scenario: vault 内标签没有该图标
 
