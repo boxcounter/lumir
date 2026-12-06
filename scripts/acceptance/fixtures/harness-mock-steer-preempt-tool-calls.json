@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER908-PARTIAL 这段半截回答应当保留。后面还有。",
+      "chunks": [
+        "STEER908-PARTIAL 这段半截回答",
+        "应当保留。",
+        "后面还有。"
+      ],
+      "chunk_delay_ms": 10000,
+      "tool_calls": [
+        {
+          "id": "c908",
+          "name": "vault_read",
+          "arguments": "{\"path\":\"harness-note.md\"}"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      }
+    },
+    {
+      "text": "STEER908 收到你的消息后继续。"
+    }
+  ]
+}

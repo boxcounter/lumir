@@ -75,8 +75,8 @@ steps:
       has: ["STEER901 收到你的补充了。"]
     timeoutMs: 60000
     expect:
-      - label: 思考块在场（已产出内容不因注入回滚）
-        ax: { has: "STEER901-THINK" }
+      - label: 思考块**元素**在场（已产出内容不因注入回滚；折叠态可接受——正文读数留截图）
+        node: { role: AXButton, name: "^思考过程", present: true }
       - label: 第一轮正文保留
         ax: { has: "STEER901 思考后的回答。" }
       - label: 注入项作为用户气泡留在 transcript
@@ -119,10 +119,12 @@ steps:
 
 ## 已知边界（如实登记）
 
-- **不判思考时长**：读数在前端按分片墙钟差算，AX 读不到；本场景只判思考文本在场。
-- **思考块折叠态**：默认折叠（`createRestoredThinking` / `createThinkingView` 的 M542 口径），
-  折叠行仍带 D388/D468 文案；本场景判的是思考**文本**在场，因此要求展开——若默认折叠导致
-  AX 读不到正文，判据会红；届时按截图复核（`shot: 03-收口`）。
+- **思考块只判结构、不判正文**：思考块默认折叠（M542 口径，`createThinkingView` 的
+  `aria-expanded="false"` + `body.hidden`），真机 AX 读不到折叠的思考正文——判正文会假红。
+  因此本场景判**折叠行按钮元素在场**（`node: { role: AXButton, name: "^思考过程" }`，
+  live 路径的折叠行文案是 D388「思考过程 · {sec} 秒」、恢复路径是 D468「思考过程」，
+  `^思考过程` 两档都命中）；思考正文本身留 `shot: 03-收口` 供人复核。
+- **不判思考时长**：读数在前端按分片墙钟差算（`{sec}` 随墙钟漂），AX 判它没有可重复性。
 
 ## 环境与副作用
 

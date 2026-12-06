@@ -8,7 +8,7 @@
 #    （sha256 + mtime 成对判），且留存里 MUST NOT 出现这条消息的文本。
 id: "907-harness-steer-cancel"
 item: 907
-tier: full
+tier: core
 title: 收件箱撤回：气泡消失、原文回填 composer、留存文件逐字节不变
 open: harness-note.md
 marker: "HNL-ALPHA"

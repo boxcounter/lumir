@@ -10,7 +10,7 @@
 #    （交错即被 provider 以 400 拒绝）。
 id: "900-harness-steer-tool-loop"
 item: 900
-tier: full
+tier: core
 title: 工具循环中注入：消息在下一轮首进入模型，排在全部调用项之后，本轮不产生中断
 open: harness-note.md
 marker: "HNL-ALPHA"

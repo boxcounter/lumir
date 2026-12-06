@@ -5,7 +5,7 @@
 # （那是用户主动停止的语义）、MUST NOT 产生 aborted 终态；消息在同一轮内送回模型，模型据此继续。
 id: "904-harness-steer-preempt"
 item: 904
-tier: full
+tier: core
 title: 最后一轮打断式注入：流式中止、已产出保留并标「被你的消息打断」、无 aborted 终态、同轮继续
 open: harness-note.md
 marker: "HNL-ALPHA"
