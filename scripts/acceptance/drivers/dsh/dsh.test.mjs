@@ -629,7 +629,7 @@ test("type_text 三条分支都在 typeText 之前 activate（最常用的无 in
   // 反向必红：把 activate 去掉后**同一条判据**必须判假（不是只断言 replace 生效了）。
   for (const [name, prog] of branches) {
     const without = prog.code.replace("await app.activate();\n", "").replace('await app.activate(); ', "");
-    if (without === prog.code) continue; // 该分支的 activate 与别的语句同行时上面两条替换都命中不到，跳过
+    assert.notEqual(without, prog.code, name + "：变异必须真的打上（activate 与别的语句同行时上面两条替换都命中不到）");
     assert.equal(activatesBeforeType(without), false, name + "：去掉 activate 后判据必须判假");
   }
 });
@@ -696,7 +696,8 @@ test("落地自验行为：focused 链取**叶子**（能力侧把祖先也标 f
   const after = fingerprint(FOCUS_CHAIN_TREE.replace('= "正文"', '= "正文hi"'), null);
   assert.equal(before !== after, true, "value 变了必须判 landed");
   // 反向必红：value 没变 ⇒ landed 必须是 false。
-  assert.equal(fingerprint(FOCUS_CHAIN_TREE, null) !== before, false, "value 没变必须判未落地");
+  // （原写法 `fingerprint(同一棵树) !== before` 恒为 false，是死断言，已删；真正的「未落地 ⇒ false」
+  //  判据在下一条用例里用**无 value 的目标**跑——有 value 时指纹链在第一级短路，子树指纹根本不被调用。）
 });
 
 test("落地自验行为：index 路径按 elementId 取值（评审复算 wanted=3 的形状）", () => {

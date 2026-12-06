@@ -77,7 +77,8 @@
 
 - 影响的 specs：无（零产品行为变更，`skip_specs: true`）。
 - 影响的文件：`scripts/acceptance/lib/cu.mjs`、`scripts/acceptance/run.mjs`、`scripts/acceptance/README.md`、
-  新增 `scripts/acceptance/drivers/dsh/`（shim）、可能 `scripts/acceptance/COVERAGE.md`。
+  新增 `scripts/acceptance/drivers/dsh/`（shim）、可能 `scripts/acceptance/COVERAGE.md`、
+  `REVIEW.md`（按 AGENTS.md「重复踩到表内某条时把新现场补进该条证据」的长期授权补现场，不另起条目）。
 - 合并顺序：steer 等本 change 的 shim 落地并对照跑过后再合并（Alex 2026-12-06 采纳 B）。
 - 关联约束：硬规则「harness 无关」；`scripts/acceptance/README.md` 的用法与已知边界是 canonical。
 
