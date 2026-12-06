@@ -283,16 +283,21 @@ function toShotBounds(bounds, windowBounds, shot) {
 function renderNodeLine(node, index, bbox, { actions, focused }) {
   let line = `${"  ".repeat(node.level)}- [${index}] ${node.role}`;
   const label = trimText(node.title ?? node.description ?? null);
-  const quotedValue = node.valueForm === "quoted" && QUOTED_VALUE_ROLES.has(node.role);
+  const value = node.valueForm === "quoted" ? trimText(node.value) : null;
   // 文本控件（AXTextField / AXTextArea / AXStaticText）**有值时不带可访问名**（实测上游 dump：
   // 空 composer 是 `AXTextArea (问点什么…) @…`，有值时是 `AXTextArea = "…" @…`，两者从不同时出现；
   // 0 行同时带括号名与 `= "…"`）。照搬会让钉 `AXTextArea = "…"` 形态的判据恒红。
+  // **空值不算「有值」**：能力侧对空值给 `value=""`，而上游对空 composer 只给可访问名、不写
+  // `= ""`（套件按 `name: "问点什么"` 定位空 composer，丢了名就找不到节点）。
+  const quotedValue = value !== null && value !== "" && QUOTED_VALUE_ROLES.has(node.role);
   if (label !== null && label !== "" && !quotedValue) line += ` (${encodeText(label)})`;
   if (node.url) line += ` URL: ${node.url}`;
-  if (node.valueForm === "quoted") {
-    const value = trimText(node.value);
-    if (QUOTED_VALUE_ROLES.has(node.role)) line += ` = "${encodeText(value)}"`;
-    else line += ` Value: ${encodeText(formatRawValue(node.role, value))}`;
+  if (value !== null) {
+    if (QUOTED_VALUE_ROLES.has(node.role)) {
+      if (value !== "") line += ` = "${encodeText(value)}"`;
+    } else {
+      line += ` Value: ${encodeText(formatRawValue(node.role, value))}`;
+    }
   }
   if (bbox) line += ` @${bbox.x},${bbox.y} ${bbox.w}×${bbox.h}`;
   if (actions.length > 0) line += ` actions=[${actions.join(",")}]`;

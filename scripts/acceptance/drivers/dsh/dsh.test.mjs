@@ -567,3 +567,19 @@ test("文本控件有值时不带可访问名（上游 dump：空 composer 带�
   const withLabel = text.replace('AXTextArea = "/tmp"', 'AXTextArea (问点什么…) = "/tmp"');
   assert.ok(!/AXTextArea = "\/tmp"/.test(withLabel), "留着名就匹配不上——判据靠这条差值才有区分度");
 });
+
+test("文本控件空值不算有值：能力侧给 value=\"\"，上游只给可访问名（套件按 name 定位空 composer）", () => {
+  const tree = [
+    "AX scope=window offsets=UTF-16 bounds=global-points",
+    '  - [0] AXTextArea "问点什么…（Enter 发送，⇧Enter 换行）" valueWritable=true value="" actions=["AXPress"] bounds=[1277.0,1174.0,722.0,41.0]',
+  ].join("\n");
+  const { text } = renderSnapshot({ appName: "Lumir", pid: 1, window: WINDOW, tree, shot: null, snapshotId: "S", screenshotId: "I" });
+  const node = parseNodes(text)[0];
+  assert.match(node.raw, /AXTextArea \(问点什么/, "空值时给可访问名");
+  assert.ok(!/= ""/.test(node.raw), "空值不写 `= \"\"`（上游 dump 里没有这种行）");
+  // 套件按 name 定位空 composer：`findNode({ role: AXTextArea, name: "问点什么" })` 靠的就是这个名。
+  assert.equal(findNode(parseNodes(text), { role: "AXTextArea", name: "问点什么" }) !== null, true);
+  // 反向必红：把空值当「有值」渲染（丢名 + 写 `= ""`）就找不到节点。
+  const broken = text.replace("AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）)", 'AXTextArea = ""');
+  assert.equal(findNode(parseNodes(broken), { role: "AXTextArea", name: "问点什么" }), null, "丢名就定位不到——判据靠这条差值才有区分度");
+});
