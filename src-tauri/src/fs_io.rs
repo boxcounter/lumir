@@ -1473,8 +1473,8 @@ pub fn list_external_dir(path: &str) -> Result<Vec<ExternalDirEntry>, CommandErr
 ///
 /// `path` 是 [`read_external_text`] 内部 `canonicalize` 的产物（跟随符号链接，macOS 上
 /// `/tmp` → `/private/tmp`）。装配层把它作为「这个会话实际是哪个文件」的规范身份，供
-/// 已注册 vault 的归属解析使用；`session.path` 仍保留用户输入的原样绝对路径（标签提示 /
-/// 去重 / 行号跳转都按它），两者不得合并成一份。
+/// 已注册 vault 的归属解析与跨别名去重使用；`session.path` 仍保留用户输入的原样绝对路径
+///（标签提示 / 原键查找 / 行号跳转按它），两者不得合并成一份。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalText {
     pub path: String,
