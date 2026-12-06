@@ -50,9 +50,25 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
   不要用 `dsh plugin --profile cua-mcp add` 往已 compose `dsh-base` 的 profile 里加这个 bundle——两套 composition
   声明同一批 row id。出处：`dsh-cua-mcp/README.md:31-36`、`:48`、`:105-117`；`cordis.patch.yml:59-65`。
-- **套件侧**：真机验收套件要接 DSH 的 computer use 能力，需要一层**驱动**把套件的 8 个工具
-  （`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` / `set_value` / `scroll` /
-  `perform_secondary_action`）翻译成 `cua_run_code` 程序——那是驱动层解耦 change 的范围，本附录只记入口。
+- **套件侧（驱动已实现，change harness-agnostic-driver-dec06）**：`scripts/acceptance/drivers/dsh/`
+  把套件的 8 个工具（`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` /
+  `set_value` / `scroll` / `perform_secondary_action`）翻译成 `cua_run_code` 程序，并把能力侧的 AX 文本
+  重排成套件能解析的快照格式。跑法：
+
+  ```sh
+  LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" node scripts/acceptance/run.mjs --batch core
+  ```
+
+  驱动自己的环境变量（缺省都不需要设）：
+
+  - `LUMIR_DSH_BIN`：dsh 可执行文件（缺省 PATH 上的 `dsh`，其次 app 包内路径）。
+  - `LUMIR_DSH_HOME`：Harness home。**缺省是驱动自建的临时目录**——驱动 MUST NOT 写 `~/.dsh`，
+    并自己在其中写 `profiles/cua-mcp/package.json`（只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
+  - `LUMIR_DSH_WORKSPACE`：程序工作目录（缺省临时目录）。
+  - `LUMIR_DSH_PERMISSION_MODE`：服务端沙箱档位，缺省 `danger-full-access`（无人值守不能被 approval 卡住）。
+
+  驱动固定设 `DSH_CUA_CONSENT=allow`（无人值守放行）。翻译细节、快照重排规则与已知 fidelity 缺口见
+  [scripts/acceptance/drivers/dsh/README.md](../../../scripts/acceptance/drivers/dsh/README.md)。
 
 ## 可用模型
 

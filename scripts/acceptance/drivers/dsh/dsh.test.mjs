@@ -1,0 +1,445 @@
+// scripts/acceptance/drivers/dsh/dsh.test.mjs —— DSH 驱动的对账自测（node:test，零新增依赖）。
+//
+// 纪律：全部用假 runProgram（记录发出的程序 + 回放固定结果），**不起 dsh、不碰真机、不碰 ~/.dsh**。
+//
+// 判据分三层，每条都配**反向必红**（把该有的东西拿掉，判据必须判红——否则判据没有区分度，
+// REVIEW.md「断言等价于子串」条同族）：
+//   ① 纯函数层：键名映射（keys.mjs）与快照重排（ax-render.mjs）逐字段对账，**并用套件自己的
+//      lib/ax.mjs 解析器回读**——重排的产物必须真的能被判定层解析，不是「看着像」。
+//   ② 程序层：8 个工具各一条用例，钉住发到能力侧的程序（调了哪个方法、带什么参数）。
+//   ③ 结果层：驱动回给套件的 MCP result 形状（ok / isError / 图片块 / 可重试的失效索引措辞）。
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { parseNodes, coordsSpace, windowBounds, nodeName, findNode } from "../../lib/ax.mjs";
+import { snapshotBody } from "../../lib/drive.mjs";
+import { screenshotSize } from "../../lib/execute.mjs";
+import { SYNTHETIC_INDEX_BASE, parseDshTree, renderSnapshot } from "./ax-render.mjs";
+import { TOOL_NAMES, createDriver } from "./driver.mjs";
+import { mapChord } from "./keys.mjs";
+import * as programs from "./programs.mjs";
+
+// --------------------------------------------------------------------------
+// 夹具：一份能力侧（details: true）的 AX 文本，覆盖各字段形态。
+// --------------------------------------------------------------------------
+
+const DSH_TREE = [
+  "AX scope=window offsets=UTF-16 bounds=global-points",
+  '- [0] AXWindow subrole=AXStandardWindow "Lumir" actions=["AXRaise"] bounds=[8.0,40.0,1200.0,800.0]',
+  '  - [1] AXScrollArea id="_NS:61" actions=["AXScrollToVisible"] bounds=[8.0,40.0,1200.0,800.0]',
+  '    - [2] AXWebArea description="Lumir" url="tauri://localhost" actions=["AXShowMenu"] bounds=[8.0,40.0,1200.0,800.0]',
+  '      - [3] AXRadioButton expanded=false selected valueWritable=false "tabs-a.md" = "1" help="a.md" actions=["AXPress"] bounds=[199.0,45.0,55.0,15.0]',
+  '      - [4] AXRadioButton expanded=false selected=false valueWritable=false "tabs-b.md" = "0" actions=["AXPress"] bounds=[300.0,45.0,52.0,15.0]',
+  '      - [5] AXCheckBox subrole=AXToggle expanded=false selected=false valueWritable=false "Harness pane" = "0" actions=["AXPress"] bounds=[1470.0,38.0,30.0,29.0]',
+  '      - [6] AXButton disabled "保存" actions=[] bounds=[100.0,60.0,40.0,20.0]',
+  '      - [7] AXTextArea valueWritable=true selectionWritable=true = "第一行\\n第二行 \\"引号\\" 与 \\\\ 反斜杠" actions=["AXPress"] bounds=[220.0,300.0,900.0,600.0]',
+  '      - [8] AXStaticText selectionWritable=false = "无当前文件" bounds=[300.0,700.0,120.0,24.0]',
+  '      - [9] AXComboBox valueWritable=true "筛选" = "acceptance" actions=["AXPress"] bounds=[400.0,100.0,200.0,24.0]',
+  "      - AXStaticText selectionWritable=false = \"没有 index 的文本\"",
+  '      - [10] AXButton focused "发送" actions=["AXPress"] bounds=[1000.0,740.0,60.0,24.0]',
+  "Menu contents omitted; request includeMenus=true to expand.",
+].join("\n");
+
+const WINDOW = { windowId: "11500", title: "Lumir", bounds: { x: 8, y: 40, width: 1200, height: 800 } };
+const SHOT = { width: 2048, height: 1365 };
+
+function statePayload(mode) {
+  return {
+    ok: true,
+    appName: "Lumir",
+    pid: 4321,
+    window: WINDOW,
+    tree: DSH_TREE,
+    shot: mode === "full" ? SHOT : null,
+  };
+}
+
+/** 假 runProgram：记录程序，按 tool 名回放固定结果。 */
+function fakeRunner(responder) {
+  const calls = [];
+  const runProgram = async (program, opts) => {
+    calls.push({ program, opts });
+    return responder(program, opts, calls.length);
+  };
+  return { runProgram, calls };
+}
+
+function driverWith(responder, { convertImage } = {}) {
+  const { runProgram, calls } = fakeRunner(responder);
+  const driver = createDriver({
+    runProgram,
+    convertImage: convertImage ?? (({ data, mimeType }) => ({ data, mimeType: "image/png" })),
+  });
+  return { driver, calls };
+}
+
+const jsonOf = (result) => JSON.parse(result.content[0].text);
+
+// --------------------------------------------------------------------------
+// ① 纯函数层
+// --------------------------------------------------------------------------
+
+test("键名映射：chord 串 → 能力侧主键 + 修饰键数组（别名 minus / equals / plus 显式映射）", () => {
+  assert.deepEqual(mapChord("cmd+minus"), { key: "-", modifiers: ["cmd"] });
+  assert.deepEqual(mapChord("cmd+equals"), { key: "=", modifiers: ["cmd"] });
+  assert.deepEqual(mapChord("ctrl+shift+n"), { key: "n", modifiers: ["ctrl", "shift"] });
+  assert.deepEqual(mapChord("ctrl-shift-n"), { key: "n", modifiers: ["ctrl", "shift"] });
+  assert.deepEqual(mapChord("alt+g"), { key: "g", modifiers: ["option"] });
+  assert.deepEqual(mapChord("space"), { key: "space", modifiers: [] });
+  assert.deepEqual(mapChord("-"), { key: "-", modifiers: [] });
+  assert.deepEqual(mapChord("Down"), { key: "Down", modifiers: [] });
+});
+
+test("键名映射反向必红：认不出的键名 / 修饰键必须抛错（不猜键码）", () => {
+  for (const bad of ["cmd+bogus", "meta+n", "", "cmd+", "a-b"]) {
+    assert.throws(() => mapChord(bad), /不认识|不在能力侧的键码表|空段|必须是非空字符串/, "应抛错的输入：" + bad);
+  }
+  // 反向：把别名映射拿掉（minus 直通）必须被拦下——能力侧键码表里没有 minus。
+  assert.notEqual(mapChord("minus").key, "minus", "minus 必须映射成 -，直通会让能力侧报 Unknown key name");
+});
+
+test("快照重排：能力侧行 → 套件可解析的节点行（逐字段对账）", () => {
+  const { text, nodes } = renderSnapshot({
+    appName: "Lumir",
+    pid: 4321,
+    window: WINDOW,
+    tree: DSH_TREE,
+    shot: null,
+    snapshotId: "S-1",
+    screenshotId: "I-1",
+  });
+  const parsed = parseNodes(text);
+  // 12 行节点（11 个带 index + 1 个无 index 的合成节点）全部要能被套件解析器认出来。
+  assert.equal(nodes.size, 12);
+  assert.equal(parsed.length, 12, "重排后套件解析器必须认出全部节点（含合成 index 的那一个）");
+
+  const radio = findNode(parsed, { role: "AXRadioButton", name: /tabs-a\.md/ });
+  assert.equal(radio.label, "tabs-a.md", "可访问名走 label（括号形态）");
+  assert.match(radio.raw, /Value: true/, "AXRadioButton 的 1 必须渲染成 Value: true（套件断言按这个写）");
+  assert.ok(!/AXRadioButton \(tabs-a\.md\) = /.test(radio.raw), "AXRadioButton MUST NOT 渲染成 = \"…\" 形态（那是文本控件的形态）");
+  // 套件解析器的已知宽松口径：`= "` 出现在 `help="…"` 里也算 value 命中（lib/ax.mjs 的 valueStart）。
+  // 驱动的字段顺序与上游一致（label → value → bbox → actions → help），所以这条 quirk 原样保留——
+  // 不在这里「顺手修好」，否则与上游 dump 的解析结果不一致。
+  assert.equal(radio.value, "a.md", "help 仍会被套件的宽松 value 口径命中（与上游同形）");
+  const radioOff = findNode(parsed, { role: "AXRadioButton", name: /tabs-b\.md/ });
+  assert.match(radioOff.raw, /Value: false/, "AXRadioButton 的 0 必须渲染成 Value: false");
+
+  const checkbox = findNode(parsed, { role: "AXCheckBox", name: /Harness pane/ });
+  assert.match(checkbox.raw, /Value: 0/, "AXCheckBox 的 value 走 Value: 形态且不翻成布尔");
+
+  const combo = findNode(parsed, { role: "AXComboBox", name: /筛选/ });
+  assert.match(combo.raw, /Value: acceptance/, "AXComboBox 的 value 走 Value: 形态（无引号）");
+
+  const textarea = parsed.find((n) => n.role === "AXTextArea");
+  assert.equal(textarea.value, '第一行\n第二行 "引号" 与 \\ 反斜杠', "Swift 字面量转义必须解掉（套件只解 \\n）");
+  assert.equal(textarea.bbox.x, 212, "mode=ax 的 bbox 必须是窗口局部点（220 - 8）");
+  assert.equal(textarea.bbox.y, 260);
+
+  const web = parsed.find((n) => n.role === "AXWebArea");
+  assert.equal(nodeName(web), "Lumir", "无 title 时用 description 当可访问名");
+  assert.match(web.raw, /URL: tauri:\/\/localhost/);
+
+  const send = findNode(parsed, { role: "AXButton", name: /发送/ });
+  assert.equal(send.focused, true, "focused 必须渲染成 (focused)");
+  const save = findNode(parsed, { role: "AXButton", name: /保存/ });
+  assert.match(save.raw, /\(disabled\)/, "disabled 必须渲染成 (disabled)");
+
+  // 无 index 的节点拿到合成 index，且不与真实 index 碰撞。
+  const synthetic = [...nodes.entries()].filter(([, v]) => v.kind === "synthetic");
+  assert.equal(synthetic.length, 1);
+  assert.ok(synthetic[0][0] >= SYNTHETIC_INDEX_BASE);
+  assert.equal(synthetic[0][1].elementId, null, "合成 index MUST NOT 冒充 elementId");
+});
+
+test("快照重排：header 与坐标口径（mode=ax 窗口局部点 / mode=full 截图像素）", () => {
+  const ax = renderSnapshot({ appName: "Lumir", pid: 4321, window: WINDOW, tree: DSH_TREE, shot: null, snapshotId: "S", screenshotId: "I" });
+  assert.deepEqual(windowBounds(ax.text), { x: 8, y: 40, w: 1200, h: 800 });
+  assert.equal(coordsSpace(ax.text), "window-local");
+  assert.equal(screenshotSize(ax.text), null);
+  assert.match(ax.text, /^- window_bounds: x=8 y=40 w=1200 h=800 \(screen points\)$/m);
+  assert.match(ax.text, /^- truncated: true \[closed_menu\]$/m, "菜单折叠提示要落到 header 的 truncated 上");
+
+  const full = renderSnapshot({ appName: "Lumir", pid: 4321, window: WINDOW, tree: DSH_TREE, shot: { w: SHOT.width, h: SHOT.height }, snapshotId: "S", screenshotId: "I" });
+  assert.deepEqual(windowBounds(full.text), { x: 8, y: 40, w: 1200, h: 800 });
+  assert.equal(coordsSpace(full.text), "screenshot-pixels");
+  assert.deepEqual(screenshotSize(full.text), { w: 2048, h: 1365 });
+  assert.match(full.text, /^- captured_bounds: /m);
+  const textarea = parseNodes(full.text).find((n) => n.role === "AXTextArea");
+  // (220-8) * 2048/1200 = 361.8 → 362；(300-40) * 1365/800 = 443.6 → 444
+  assert.equal(textarea.bbox.x, 362);
+  assert.equal(textarea.bbox.y, 444);
+});
+
+test("快照重排：同一份树两次渲染的正文逐字节相同（settle 的前提；产物 id 行被剥掉）", () => {
+  const a = renderSnapshot({ appName: "Lumir", pid: 1, window: WINDOW, tree: DSH_TREE, shot: null, snapshotId: "A", screenshotId: "X" });
+  const b = renderSnapshot({ appName: "Lumir", pid: 1, window: WINDOW, tree: DSH_TREE, shot: null, snapshotId: "B", screenshotId: "Y" });
+  assert.equal(snapshotBody(a.text), snapshotBody(b.text), "换了 snapshot id 的两次读数正文必须相同，否则 settle 永远不稳定");
+  assert.notEqual(a.text, b.text, "产物 id 行本身仍应不同（否则剥 id 这条防线没有输入）");
+});
+
+test("快照重排反向必红：不补合成 index / 不解转义 / 不翻布尔，判据必须判红", () => {
+  const { text } = renderSnapshot({ appName: "Lumir", pid: 1, window: WINDOW, tree: DSH_TREE, shot: null, snapshotId: "S", screenshotId: "I" });
+  const parsed = parseNodes(text);
+  // ① 不补合成 index ⇒ 套件解析器少认一个节点。
+  const withoutSynthetic = parseNodes(text.split("\n").filter((l) => !l.includes("没有 index 的文本")).join("\n"));
+  assert.equal(parsed.length - withoutSynthetic.length, 1, "去掉合成 index 的那一行，解析器就少一个节点——判据靠这条差值才有区分度");
+  // ② 不解转义 ⇒ 引号 / 反斜杠以字面量形式留在 value 里。
+  const escaped = '第一行\\n第二行 \\"引号\\" 与 \\\\ 反斜杠';
+  assert.notEqual(parsed.find((n) => n.role === "AXTextArea").value, escaped, "不解 Swift 转义就会等于这份字面量");
+  // ③ 不翻布尔 ⇒ AXRadioButton 的 raw 里没有 Value: true。
+  assert.ok(!/AXRadioButton \(tabs-a\.md\) = "1"/.test(text), "不翻布尔就会退回 = \"1\" 形态，套件的 Value: true 断言必红");
+});
+
+// --------------------------------------------------------------------------
+// ② + ③ 程序层与结果层：8 个工具各一条
+// --------------------------------------------------------------------------
+
+test("list_apps：程序调 cua.listApps()，结果带 pid + bundle_id（反向必红：缺 bundle_id 判红）", async () => {
+  const { driver, calls } = driverWith(async () => ({
+    texts: [JSON.stringify({ ok: true, apps: [{ pid: 7, bundle_id: "com.lumir.app.acceptance", name: "Lumir" }] })],
+    images: [],
+  }));
+  const result = await driver.callTool("list_apps", {});
+  assert.match(calls[0].program.code, /cua\.listApps\(\)/);
+  const payload = jsonOf(result);
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(payload.apps[0], { pid: 7, bundle_id: "com.lumir.app.acceptance", name: "Lumir" });
+  // 反向必红：判据要求每行都有 pid 与 bundle_id（套件 app.mjs 的 cuSeesApp 按这两个字段核身份）。
+  const shapeOk = (apps) => apps.every((a) => Number.isInteger(a.pid) && typeof a.bundle_id === "string" && a.bundle_id !== "");
+  assert.ok(shapeOk(payload.apps));
+  assert.ok(!shapeOk([{ pid: 7, name: "Lumir" }]), "缺 bundle_id 的清单必须被这条判据判红");
+});
+
+test("get_app_state（mode=ax）：程序读 details:true 的树 + 选 AXStandardWindow 主窗，结果是套件可解析的快照", async () => {
+  const { driver, calls } = driverWith(async () => ({ texts: [JSON.stringify(statePayload("ax"))], images: [] }));
+  const result = await driver.callTool("get_app_state", { pid: 4321, mode: "ax", disable_diff: true });
+  const code = calls[0].program.code;
+  assert.match(code, /getAccessibilityTree\(\{ details: true \}\)/, "必须读 details:true（否则没有 bounds 与完整动作名）");
+  assert.match(code, /AXStandardWindow/, "主窗选择只认 AXStandardWindow");
+  assert.match(code, /attempt < 4/, "AX 读必须带重试（实测偶发 -25201）");
+  assert.equal(result.content.length, 1, "mode=ax 不带图");
+  assert.equal(parseNodes(result.content[0].text).length, 12);
+  assert.equal(coordsSpace(result.content[0].text), "window-local");
+  // 记录 windowId 与节点表，供后续动作用。
+  assert.equal(driver.state.windowId, "11500");
+  assert.equal(driver.state.nodes.size, 12);
+});
+
+test("get_app_state（mode=full）：带截图块，bbox 换算成截图像素", async () => {
+  const { driver, calls } = driverWith(async () => ({
+    texts: [JSON.stringify(statePayload("full"))],
+    images: [{ type: "image", data: "BASE64", mimeType: "image/webp" }],
+  }));
+  const result = await driver.callTool("get_app_state", { pid: 4321, mode: "full" });
+  assert.match(calls[0].program.code, /getScreenshot\(\)/);
+  assert.equal(result.content.length, 2);
+  assert.equal(result.content[1].type, "image");
+  assert.equal(result.content[1].mimeType, "image/png", "webp 必须转成 PNG 再回给套件（套件按 base64 图片块消费并交给 sips）");
+  assert.equal(coordsSpace(result.content[0].text), "screenshot-pixels");
+  assert.deepEqual(screenshotSize(result.content[0].text), { w: 2048, h: 1365 });
+  assert.ok(driver.state.lastFull, "mode=full 必须记下窗口矩形 + 截图尺寸，供坐标动作换算");
+});
+
+test("get_app_state 反向必红：未知 mode / ax_filter 必须 isError，不回退成空树", async () => {
+  const { driver } = driverWith(async () => ({ texts: [JSON.stringify(statePayload("ax"))], images: [] }));
+  for (const args of [{ pid: 1, mode: "image" }, { pid: 1, mode: "ax", ax_filter: "AXButton" }]) {
+    const result = await driver.callTool("get_app_state", args);
+    assert.equal(result.isError, true, JSON.stringify(args) + " 必须报错");
+    assert.match(result.content[0].text, /未实现/);
+  }
+});
+
+test("press_key：程序调 app.pressKey(主键, 修饰键数组)（键盘在应用级）", async () => {
+  const { driver, calls } = driverWith(async () => ({
+    texts: [JSON.stringify({ ok: true, key: "-", modifiers: ["cmd"], result: { dispatched: true } })],
+    images: [],
+  }));
+  const result = await driver.callTool("press_key", { pid: 4321, keys: "cmd+minus" });
+  assert.match(calls[0].program.code, /app\.pressKey\("-", \["cmd"\]\)/);
+  assert.equal(jsonOf(result).ok, true);
+});
+
+test("click（索引）：左键单次走 invoke，dispatched:false 才退指针并在结果里报 path", async () => {
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: true, path: "invoke", elementId: "10", result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const result = await driver.callTool("click", { pid: 4321, index: 10 });
+  const code = calls[1].program.code;
+  assert.match(code, /win\.invoke\("10"\)/, "左键单次必须先走默认动作（与套件既有 AXPress 语义一致）");
+  assert.match(code, /pointer-fallback/, "没有默认动作时退指针，且 path 如实写进结果");
+  assert.equal(jsonOf(result).path, "invoke");
+});
+
+test("click（坐标）：先折成全局点，程序里按新截图折回当前截图像素", async () => {
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("full"))], images: [{ type: "image", data: "B", mimeType: "image/webp" }] };
+    return { texts: [JSON.stringify({ ok: true, path: "pointer", point: [1024, 683], result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "full" });
+  const result = await driver.callTool("click", { pid: 4321, x: 1024, y: 683 });
+  const code = calls[1].program.code;
+  // 套件像素 (1024,683) → 全局点：8 + 1024*1200/2048 = 608；40 + 683*800/1365 = 440.3
+  assert.match(code, /getScreenshot\(\)/, "坐标动作前必须取一张新截图（能力侧的坐标以最近一次截图为准）");
+  assert.match(code, /\(608[\d.]*\) - w\.bounds\.x/, "必须用上一次 full 快照的窗口矩形把套件像素折成全局点");
+  assert.match(code, /win\.click\(\[px, py\]/);
+  assert.equal(jsonOf(result).ok, true);
+});
+
+test("click 反向必红：count=3 / 合成 index / 失效 index / 没读过快照都必须 isError", async () => {
+  const { driver } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: true })], images: [] };
+  });
+  // 没读过快照：动作不能猜窗口。
+  const cold = await driver.callTool("click", { pid: 4321, index: 10 });
+  assert.equal(cold.isError, true);
+  assert.match(cold.content[0].text, /还没有任何 get_app_state 读数/);
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const bad3 = await driver.callTool("click", { pid: 4321, index: 10, count: 3 });
+  assert.equal(bad3.isError, true);
+  assert.match(bad3.content[0].text, /count=3 不支持/);
+  const synthetic = await driver.callTool("click", { pid: 4321, index: SYNTHETIC_INDEX_BASE });
+  assert.equal(synthetic.isError, true);
+  assert.match(synthetic.content[0].text, /合成的索引/);
+  const stale = await driver.callTool("click", { pid: 4321, index: 999 });
+  assert.equal(stale.isError, true);
+  assert.match(stale.content[0].text, /AX target index/i);
+  assert.match(stale.content[0].text, /no action was sent/i, "失效索引必须带「动作没发出去」，套件才敢重读重试");
+});
+
+test("type_text：index 先点焦点，clear 合成 ⌘A+Backspace，submit 合成 Return", async () => {
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: true, clear: true, submit: true, result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const result = await driver.callTool("type_text", { pid: 4321, text: "hi", index: 7, clear: true, submit: true });
+  const code = calls[1].program.code;
+  assert.match(code, /win\.click\("7"/, "带 index 时先做一次真实点击建立焦点");
+  assert.match(code, /app\.pressKey\("a", \["cmd"\]\)/);
+  assert.match(code, /app\.pressKey\("backspace"\)/);
+  assert.match(code, /app\.typeText\("hi"\)/);
+  assert.match(code, /app\.pressKey\("return"\)/);
+  assert.equal(jsonOf(result).ok, true);
+  // 反向必红：不写 clear 就不该出现 ⌘A（判据钉的是「按参数合成」，不是恒真）。
+  const plain = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" });
+  assert.ok(!/pressKey\("a"/.test(plain.code), "没写 clear 的程序里不得出现 ⌘A");
+  assert.ok(!/pressKey\("return"\)/.test(plain.code), "没写 submit 的程序里不得出现 Return");
+});
+
+test("set_value：程序调 win.setValue(elementId, value)；合成 index 必须 isError", async () => {
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: true, elementId: "9", result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const result = await driver.callTool("set_value", { pid: 4321, index: 9, value: "acceptance" });
+  assert.match(calls[1].program.code, /win\.setValue\("9", "acceptance"\)/);
+  assert.equal(jsonOf(result).ok, true);
+  const synthetic = await driver.callTool("set_value", { pid: 4321, index: SYNTHETIC_INDEX_BASE, value: "x" });
+  assert.equal(synthetic.isError, true);
+});
+
+test("scroll：位移由 shim 自验（前后指纹比对），无位移必须回 ok:false", async () => {
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: false, moved: false, point: [1, 2], steps: [{ dispatched: true }] })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const result = await driver.callTool("scroll", { pid: 4321, index: 1, dy: -3 });
+  const code = calls[1].program.code;
+  assert.match(code, /const before = fingerprint/, "滚动前必须取指纹");
+  assert.match(code, /const after = fingerprint/, "滚动后必须取指纹");
+  assert.match(code, /ok: before !== after/, "ok 必须由前后指纹差决定——能力侧不自报位移，不验就是假绿");
+  assert.match(code, /win\.scroll\(/);
+  // 驱动原样把 ok:false 回给套件（套件 lib/cu.mjs 的 call() 会因此抛错并退到滚轮兜底）。
+  assert.equal(jsonOf(result).ok, false);
+  // 反向必红：把自验拿掉（改成恒 true）的程序必须被这条判据拦下。
+  const tampered = code.replace("ok: before !== after", "ok: true");
+  assert.notEqual(tampered, code);
+  assert.ok(!/ok: before !== after/.test(tampered), "自验被拿掉的程序不再含这条判据——测试因此会红");
+});
+
+test("scroll 反向必红：page 形态 / dx=dy=0 / 无落点必须 isError", async () => {
+  const { driver } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: true })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  for (const args of [
+    { pid: 4321, index: 1, page: 1 },
+    { pid: 4321, index: 1 },
+    { pid: 4321, dy: -1, index: 4242 },
+  ]) {
+    const result = await driver.callTool("scroll", args);
+    assert.equal(result.isError, true, JSON.stringify(args) + " 必须报错（不猜、不静默当成功）");
+  }
+});
+
+test("perform_secondary_action：先 listActions 对名再 performAction", async () => {
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    return { texts: [JSON.stringify({ ok: true, action: "AXRaise", result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const result = await driver.callTool("perform_secondary_action", { pid: 4321, index: 0, action: "AXRaise" });
+  const code = calls[1].program.code;
+  assert.match(code, /win\.listActions\("0"\)/);
+  assert.match(code, /win\.performAction\("0", resolved\)/);
+  assert.equal(jsonOf(result).action, "AXRaise");
+});
+
+test("动作类程序 MUST NOT 读 AX 树（反向必红：读树会让套件刚拿到的 index 全部失效）", () => {
+  const actionPrograms = [
+    programs.clickProgram({ pid: 1, windowId: "9", elementId: "3" }),
+    programs.clickProgram({ pid: 1, windowId: "9", globalPoint: { x: 1, y: 2 } }),
+    programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "3", text: "x" }),
+    programs.setValueProgram({ pid: 1, windowId: "9", elementId: "3", value: "x" }),
+    programs.performActionProgram({ pid: 1, windowId: "9", elementId: "3", action: "AXRaise" }),
+    programs.pressKeyProgram({ pid: 1, key: "a", modifiers: [] }),
+  ];
+  for (const p of actionPrograms) {
+    assert.ok(!/getAccessibilityTree/.test(p.code), "动作程序里出现了 getAccessibilityTree：" + p.description);
+  }
+  // 反向必红：只有 scroll 例外（它必须自验位移），且这条例外是显式的。
+  assert.match(programs.scrollProgram({ pid: 1, windowId: "9", globalPoint: { x: 1, y: 2 }, dy: -1 }).code, /getAccessibilityTree/);
+});
+
+test("驱动只实现套件的 8 个工具；未知工具名回 isError", async () => {
+  const { driver } = driverWith(async () => ({ texts: ["{}"], images: [] }));
+  assert.deepEqual([...TOOL_NAMES].sort(), [
+    "click",
+    "get_app_state",
+    "list_apps",
+    "perform_secondary_action",
+    "press_key",
+    "scroll",
+    "set_value",
+    "type_text",
+  ]);
+  const result = await driver.callTool("drag", {});
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /未知工具/);
+});
+
+test("能力侧元素失效（absent from the selected snapshot）映射成套件可重试的失效索引措辞", async () => {
+  const { driver } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
+    throw new Error("INVALID_ARGUMENT: elementId is absent from the selected snapshot");
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  const result = await driver.callTool("click", { pid: 4321, index: 3 });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /AX target index 3 is stale/);
+  assert.match(result.content[0].text, /no action was sent/);
+});
+
+test("解析层：能力侧的非节点行（提示 / 未读子节点）不进节点表", () => {
+  const { nodes, notices } = parseDshTree(DSH_TREE);
+  assert.equal(nodes.length, 12);
+  assert.ok(notices.some((n) => /Menu contents omitted/.test(n)));
+  assert.ok(!nodes.some((n) => /Menu contents/.test(n.role)));
+});

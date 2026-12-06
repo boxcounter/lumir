@@ -1230,6 +1230,14 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
 
 ## 已知边界（写清楚，别当成 bug 去追）
 
+- **驱动侧的能力边界（换驱动时会变，别当产品缺陷追）**：套件只认「一个 stdio JSON-RPC 的 MCP server，
+  暴露 8 个工具」这个能力端口；具体 harness 的驱动实现各自有边界，**不在主干里逐条列**——每条写在
+  那个驱动自己的 README 里（`scripts/acceptance/drivers/<harness>/README.md` 的「已知边界」节）。
+  三条判读纪律对所有驱动成立：① 驱动没实现的形态一律**如实报错**，不回退成空树 / 空 diff / `ok:true`
+  （REVIEW.md「读不到当成空」条同族）；② 驱动**不伪造稳定**——能力侧读数本身不稳定时 `settle`
+  会如实不成立；③ 场景断言不因驱动边界放宽，边界归边界、断言归断言。
+  本仓提供的驱动实现见 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)。
+
 - **cron 通知点击在当前 macOS 构建上不可自动驱动（M752，macOS 26.6.2 / 25G83，2026-10-28 实测）**：
   `notify-then-run` 的通知是**瞬时**的——usernoted 有 `Delivering` + `Presenting` 记录，但它
   **不驻留在通知中心列表里**（面板开着时列表始终没有该条目，`scroll` 报 `already at end`；
