@@ -453,9 +453,9 @@ body {
      用 margin 而不是 padding-right：WebKit 的横向滚动容器可能不把 inline-end padding 算进
      可滚动区，margin 在两个引擎里都同样生效。 */
   margin-right: var(--sp-3);
-  /* 溢出：v1 只做横向滚动（不做拖拽排序 / 不折叠成下拉）。溢出时标签自身宽度不变，
-     正文列宽也不受影响。滚动条形态归下面的「隐藏档」共用组（M257 起的口径，M660 扩到
-     三处浮层列表），本规则不再各写一份 scrollbar-width。 */
+  /* 空间不足时标签先按状态下限收缩，继续溢出则由横向滚动承载（不做拖拽排序 /
+     不折叠成下拉）；正文列宽不受影响。滚动条形态归下面的「隐藏档」共用组
+     （M257 起的口径，M660 扩到三处浮层列表），本规则不再各写一份 scrollbar-width。 */
   overflow-x: auto;
   overflow-y: hidden;
 }
