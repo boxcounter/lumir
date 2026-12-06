@@ -89,8 +89,14 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", not: '"kind":"turn_aborted"' }
       - label: 注入项带「运行中注入」机器字段
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"lumir_steer_injected":true' }
-      - label: 注入项进第二条 llm_request（第一条在 steer 到达前已发出）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call".*q901-STEER/' }
+      - label: 注入项进第二条 llm_request——恰好命中 1 行（第一条在 steer 到达前已发出，必然不含它）
+        file:
+          path: "env:harness/sessions/*/*.jsonl"
+          count: { pattern: '/"kind":"llm_request".*q901-STEER/', exact: 1 }
+      - label: 区分度自证——会话共 2 条 llm_request（否则「恰好 1 行」无法区分第一条与第二条）
+        file:
+          path: "env:harness/sessions/*/*.jsonl"
+          count: { pattern: '/"kind":"llm_request"/', exact: 2 }
       - shot: 03-收口
 ---
 
@@ -111,9 +117,14 @@ steps:
 
 ## 断言口径
 
-- **注入进第二条请求**：第一条 `llm_request` 在 steer 到达之前已发出（发送点落盘），
-  必然不含 `q901-STEER`；因此 `"kind":"llm_request".*"type":"function_call".*q901-STEER`
-  这类单行正则只可能命中第二条（第一条没有 `function_call` 项）。
+- **注入进第二条请求**（真机 2026-12-07 r2 现场修）：原判据带 `"type":"function_call"` 合取项，
+  而**本场景的 fixture 两条 response 都没有 tool_calls** ⇒ 任何 `llm_request` 都不可能有
+  `function_call` 项（复跑留存全文 `"type":"function_call"` 出现 **0** 次），判据恒红。
+  901 是把 900 / 902（有 tool_calls 的 fixture）的判据套到了无工具调用的 fixture 上。
+  修法：去掉 `function_call` 合取项，改用 `file.count` **按行计数**——「`llm_request` 行含
+  `q901-STEER` 恰好 1 行」+ 自证「会话共 2 条 `llm_request`」。两条合起来即「只命中第二条、
+  不命中第一条」，且不依赖字段序。**不改 fixture**（加 tool_call 会把本场景从「thinking 中注入」
+  变成另一条路径）。
 - **思考块**：`node: { role: AXButton, name: "^思考过程", present: true }`——判**折叠行按钮
   元素在场**（结构），不判思考正文（默认折叠，真机 AX 读不到；口径见「已知边界」）。
   思考分片由解析层即时转发（M369），注入不触碰它。
