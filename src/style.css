@@ -453,9 +453,9 @@ body {
      用 margin 而不是 padding-right：WebKit 的横向滚动容器可能不把 inline-end padding 算进
      可滚动区，margin 在两个引擎里都同样生效。 */
   margin-right: var(--sp-3);
-  /* 溢出：v1 只做横向滚动（不做拖拽排序 / 不折叠成下拉）。溢出时标签自身宽度不变，
-     正文列宽也不受影响。滚动条形态归下面的「隐藏档」共用组（M257 起的口径，M660 扩到
-     三处浮层列表），本规则不再各写一份 scrollbar-width。 */
+  /* 空间不足时标签先按状态下限收缩，继续溢出则由横向滚动承载（不做拖拽排序 /
+     不折叠成下拉）；正文列宽不受影响。滚动条形态归下面的「隐藏档」共用组
+     （M257 起的口径，M660 扩到三处浮层列表），本规则不再各写一份 scrollbar-width。 */
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -562,12 +562,16 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  /* 定稿 .tab（index.html:145-154）：内 gap 7、左右 padding 12。 */
-  gap: 7px;
-  flex: 0 0 auto;
+  /* Stage 2（change adaptive-tab-width-dec06）：右侧 padding 12→8、tab↔close gap 7→5，
+     左侧 12 保留为按住 Command 的序号槽位（见 .tab-cmd-index）。 */
+  gap: 5px;
+  /* Stage 1：空间足够时 flex-basis auto 仍是内容宽；空间不足时才允许收缩，下限由下面的
+     状态规则给。Stage 2 不改 flex 语义，只收紧 chrome 与下限。 */
+  flex: 0 1 auto;
+  min-width: calc(43px + 2.5em);
   max-width: 230px;
   height: var(--layout-tab-h);
-  padding: 0 var(--sp-6);
+  padding: 0 var(--sp-4) 0 var(--sp-6);
   border: 1px solid transparent;
   border-radius: var(--r7);
   background: none;
@@ -588,7 +592,7 @@ body {
 .tab-open {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
@@ -605,6 +609,22 @@ body {
   border-color: var(--border);
   box-shadow: var(--shadow-pop);
   font-weight: var(--fw-medium);
+}
+/* 标签收缩下限（change adaptive-tab-width-dec06 的 Stage 1 + Stage 2）：基数只含既有 chrome——
+   左 padding 12 + 右 padding 8 + 上下边框 2 + tab 与关闭钮之间的 gap 5 + 关闭钮 16 = 43；
+   dirty 再加圆点 6 + tab-open 内 icon↔name gap 5 = 54；只读锁再加图标 10 + gap 5 = 58；
+   名字至少留 2.5em。`:not(.is-readonly)` 让 dirty+lock 的未来组合不会被 dirty 规则覆盖；
+   组合态按两者 chrome 之和给 69（43+11+15），保证圆点 / 锁 / 关闭钮都仍完整可见。
+   这些规则只改 min-width；Stage 2 的静止态盒模型（padding / gap）由上面的 .tab / .tab-open
+   负责，空间足够时 flex-basis auto 仍取内容宽。 */
+.tab.is-dirty:not(.is-readonly) {
+  min-width: calc(54px + 2.5em);
+}
+.tab.is-readonly {
+  min-width: calc(58px + 2.5em);
+}
+.tab.is-dirty.is-readonly {
+  min-width: calc(69px + 2.5em);
 }
 :root[data-theme="eink"] .tab.is-active {
   border-width: 1.4px;

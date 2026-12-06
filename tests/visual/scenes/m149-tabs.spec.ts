@@ -498,7 +498,8 @@ test("零标签时 ⌘W 无操作：空工作区不是标签（reviewer r1 P2-1 
 //（REVIEW.md 「断言等价于子串」条）；「活跃标签读不到」判 FAIL，不当成「无需滚动」（「读不到当成空」条）。
 // ---------------------------------------------------------------------------
 
-/** 13 个文件名足够长的 fixture：保证标签栏真的溢出（短名字的 12 个标签可能装得下）。 */
+/** 文件名足够长的 fixture：14 个在 Stage 1+2 收缩下仍保证溢出（Stage 2 实测 12 个约 25px、
+ *  14 个约 180px；低于本条要判的稳定溢出带，见下方 precondition）。 */
 function overflowVault(count: number): VaultFixture {
   const files: Record<string, string> = {};
   for (let i = 0; i < count; i += 1) {
@@ -574,7 +575,7 @@ test("标签整区可点：点边缘与空白区也切换，× 仍独立（M238�
 });
 
 test("标签溢出：活跃标签恒完整可见（键盘直达 / 循环 / 关闭后的落点，M238）＋ 溢出形态（M257：无滚动条、右缘间距）", async ({ page }) => {
-  const count = 12;
+  const count = 14;
   await stubTauri(page, overflowVault(count));
   await page.goto("/");
   await page.locator('.ft-row[title="chapter-00-probe.md"]').click();
@@ -588,7 +589,9 @@ test("标签溢出：活跃标签恒完整可见（键盘直达 / 循环 / 关�
     const el = document.querySelector(".tabstrip") as HTMLElement;
     return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
   });
-  expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
+  // 显式要求溢出带足够宽（不是 10px 级临界余量）：Stage 1+2 的收紧后 12 个长名标签溢出约
+  // 25px、14 个约 180px；14 个仍留出稳定判据，后面的滚动 / 活跃项 reveal 才不是临界假绿。
+  expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth + 24);
 
   await page.locator(".cm-content").click();
   /**
@@ -640,7 +643,7 @@ test("标签溢出：活跃标签恒完整可见（键盘直达 / 循环 / 关�
   //     （scrollbar-width: thin 时代差 ~7px），none 之后与 offsetHeight 相等；WKWebView
   //      的悬浮条遮挡由同一声明消除（那条只有真机看得见，chromium 这条守布局面）。
   //   ② 标签区右缘与其后的动作钮之间恒有 --sp-3 的间距（.tabstrip 的 margin-right）。
-  // 此刻仍在溢出态（关了一个还剩 11 个），两条判据才不是空转（上面的 scrollWidth >
+  // 此刻仍在溢出态（关了一个还剩 13 个），两条判据才不是空转（上面的 scrollWidth >
   // clientWidth 已坐实溢出）。
   const geometry = await page.evaluate(() => {
     const strip = document.querySelector(".tabstrip") as HTMLElement;
