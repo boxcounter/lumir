@@ -57,8 +57,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现待完成 | 待填 commit |
+| implemented | 是：实现与验收注释收尾已提交 | `f1971fd91f190e531abfc0a42bbb06e643e5d476`、`7057d83d` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待门禁 | 待填 GATE RESULT 与日志 |
-| native PASS | 否：待真机 | 待填场景与 `.local/acceptance/` 指针 |
+| machine PASS | 是：quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/refine-pane-tips-session-focus-dec06/gate-quick-final.log`；完整 visual 待基线批准后执行 |
+| native PASS | 是：主会话场景 897 PASS（12 断言） | `.local/acceptance/2026-12-06-pane-tips-session-focus-native-r2/897-refine-harness-new-session-focus/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
