@@ -38,6 +38,7 @@ import {
   fsWriteAttachment,
   fetchUrlTitle,
   appQuit,
+  appDiscardAllQuit,
   documentSetDirty,
   isCommandError,
   onAttachmentNaming,
@@ -4049,6 +4050,18 @@ const quitDialog = createQuitDialog({
   saveAll: () => saveAll.run(),
   anyDirty: () => editor.sessions().some((session) => session.dirty),
   quit: () => appQuit(),
+  // 「放弃全部并退出」的两阶段出口（change quit-discard-all-dec06）：路径与 dirty 数实时取自
+  // 全部 pane 的会话并集；有保存 / 写盘在途时拒绝开始；备份静默化在 save-controller 内完成，
+  // 删除与清镜像只在后端显式命令里做。
+  dirtyPaths: () =>
+    editor
+      .sessions()
+      .filter((session) => session.path !== undefined && session.dirty)
+      .map((session) => session.path as string),
+  canDiscard: () => !saveAll.isRunning() && !save.hasInFlightSave(),
+  prepareDiscard: (paths) => save.prepareDiscard(paths),
+  discardQuit: (paths) => appDiscardAllQuit(paths),
+  restoreBackupProtection: (paths) => save.restoreBackupProtection(paths),
   restoreFocus: () => focusActiveDocPaneEntry(),
 });
 

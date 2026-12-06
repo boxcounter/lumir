@@ -161,6 +161,18 @@ export interface SaveController {
   /** 清除某路径的崩溃备份（「关标签时放弃修改」这类不经 dirty 跃迁的放弃动作的出口）。
    *  dirty 转 clean 的常规路径由本模块自己的订阅覆盖，无须调用方显式调用。 */
   forgetBackup(path: string): void;
+  /** 是否还有文档保存在写盘（「放弃全部并退出」入口的前置判据；有在途保存时不得开始清理）。 */
+  hasInFlightSave(): boolean;
+  /** 「放弃全部并退出」前的备份静默化（change quit-discard-all-dec06）：取消这些路径的待写
+   *  debounce、阻止退出阶段排入新备份、await 已在途的 `recovery_backup`。返回 false 表示
+   *  此刻不能安全开始（已有保存在途），调用方 MUST NOT 继续删除备份或退出。
+   *
+   *  只做「不再有新写入」这一步；删除由后端显式 discard 命令一次完成（不在这里调用
+   *  `forgetBackup`——它只推进请求序号并 fire-and-forget，无法证明没有迟到写入）。 */
+  prepareDiscard(paths: string[]): Promise<boolean>;
+  /** 清理失败 / 退出被拒时恢复备份保护：解除静默化，并给仍 dirty 的路径立即补一份备份。
+   *  幂等；没有进入过静默化时是 no-op。 */
+  restoreBackupProtection(paths: string[]): void;
   /** app 内改名后把按路径键控的状态迁到新键上（**备份生命周期的第五条路径**，r1 评审 P2-2）：
    *  旧路径的备份作废，磁盘 revision 基准迁到新键（改名不改字节，CAS 依旧有效），仍 dirty
    *  的会话按新路径立即补一份备份。目录改名由调用方对每个受影响的会话路径各调一次
@@ -260,6 +272,11 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  它是 dirty 内容目前**唯一**的定时写入者，路径键控因此更要紧：错位的代价从
    *  「写错文件」变成「恢复时给出错路径的内容」。 */
   const timers = new Map<string, number>();
+  /** 在途的崩溃备份写入，按路径（change quit-discard-all-dec06）：退出前的清理必须等完它们，
+   *  否则删除之后迟到的写入会把刚丢弃的内容重新备份出来。 */
+  const backupInFlight = new Map<string, Promise<void>>();
+  /** 退出清理阶段：不再排期 / 不再开始任何新备份，直到清理闭环或恢复保护。 */
+  let backupsSuppressed = false;
   /** 崩溃备份恢复提示的浮条（换 vault 时整批撤下，避免提示指向旧 vault）。 */
   const recoveryPrompts = new Set<HTMLElement>();
 
@@ -375,6 +392,44 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     timers.delete(path);
   }
 
+  /** 开始一次崩溃备份并登记在途凭据。所有备份触发点都经这里（定时器与改名后的立即补写），
+   *  退出清理的 `prepareDiscard` 才能确定「await 完这些 promise 就不会再有迟到写入」。 */
+  function trackBackup(path: string): void {
+    const task = backupDirty(path);
+    backupInFlight.set(path, task);
+    const settle = (): void => {
+      if (backupInFlight.get(path) === task) backupInFlight.delete(path);
+    };
+    void task.then(settle, settle);
+  }
+
+  /** 退出清理前的备份静默化：见接口注释。检查与抑制在同一个同步段内完成——JS 单线程下，
+   *  此后不会有定时器回调或改名补写插入新的备份。 */
+  async function prepareDiscard(paths: string[]): Promise<boolean> {
+    if (backupsSuppressed) return false;
+    if (saving.size > 0) return false;
+    for (const path of paths) cancelBackupTimer(path);
+    backupsSuppressed = true;
+    const pending: Array<Promise<void>> = [];
+    for (const path of paths) {
+      const task = backupInFlight.get(path);
+      if (task !== undefined) pending.push(task);
+    }
+    // backupDirty 自己吞掉写失败（失败只记入 recoveryFailures），这里等的是「写入尝试结束」，
+    // 与成败无关：失败的写在删除之后不会再落盘，成功的写已经落盘、随后被后端删除。
+    await Promise.all(pending);
+    return true;
+  }
+
+  /** 退出取消失败后的备份保护：解除静默化，仍 dirty 且可备份的路径立即补写。 */
+  function restoreBackupProtection(paths: string[]): void {
+    if (!backupsSuppressed) return;
+    backupsSuppressed = false;
+    for (const path of paths) {
+      if (isDirty(path) && saveBaseline(path) !== null) trackBackup(path);
+    }
+  }
+
   /** 清除某路径的崩溃备份：幂等、失败只作罢（备份的清理不得反过来打断编辑路径）。
    *  「恢复提示的丢弃动作」另有一条带 toast 的同族函数（discardBackup），别混。 */
   function forgetBackup(path: string): void {
@@ -416,7 +471,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     forgetBackup(from);
     const session = sessionOf(to);
     if (session === undefined || !session.dirty) return;
-    void backupDirty(to); // 立即补一份：不留「旧备份已清、下次键入才有新备份」的空窗
+    trackBackup(to); // 立即补一份：不留「旧备份已清、下次键入才有新备份」的空窗
   }
 
   /** 推进磁盘 revision 基准（change add-semantic-image-naming，design §5.3）：dirty 文档的
@@ -549,6 +604,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     const hadFailures = failedBackups.size > 0 || recoveryListFailed;
     failedBackups.clear();
     backupRequests.clear();
+    // 退出清理的静默化属于旧 vault 的退出流程：复位后解除，避免新 vault 永久不写备份。
+    backupsSuppressed = false;
+    backupInFlight.clear();
     recoveryListFailed = false;
     if (hadFailures) notifyRecoveryFailures();
     removeRecoveryPrompts();
@@ -924,10 +982,12 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  由落盘改为备份写入）。 */
   function onDocChanged(path: string | undefined): void {
     if (path === undefined || !isDirty(path)) return; // 装载/复位导致的文档替换不排期
+    // 退出清理阶段：不再为新的键入排期备份（此时后台已 inert，正常 UI 也进不来）。
+    if (backupsSuppressed) return;
     cancelBackupTimer(path);
     timers.set(path, window.setTimeout(() => {
       timers.delete(path);
-      void backupDirty(path);
+      trackBackup(path);
     }, RECOVERY_DEBOUNCE_MS));
   }
 
@@ -941,6 +1001,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  openspec change non-md-readonly-open，触发面经 editable-non-md-files 收窄（已打开的非
    *  md 文本文件均登记磁盘 revision，天然进入备份路径，不再是本条款的触发面）。 */
   async function backupDirty(path: string): Promise<void> {
+    if (backupsSuppressed) return;
     const revision = saveBaseline(path);
     const content = contentOf(path);
     if (!isDirty(path) || revision === null || content === null) return;
@@ -1110,6 +1171,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     },
     handleExternalChange,
     forgetBackup,
+    hasInFlightSave: () => saving.size > 0,
+    prepareDiscard,
+    restoreBackupProtection,
     noteRenamed,
     noteRevisionAdvanced,
     noteRewritten,

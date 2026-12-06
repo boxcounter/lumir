@@ -159,6 +159,10 @@ pub fn run() {
             // 受控退出（change add-quit-save-all-dialog-nov27）：退出确认弹框「保存全部并退出」
             // 在保存屏障成功后调用；命令内复核 dirty 镜像，仍脏即拒绝（前端不能绕过退出守卫）。
             commands::app_quit,
+            // 显式放弃全部并退出（change quit-discard-all-dec06）：用户完成第二确认后调用；
+            // 先删除这些 dirty 文档的崩溃备份，全部成功后才清镜像并退出。普通 app_quit 的
+            // 守卫逐字不变。
+            commands::app_discard_all_quit,
             commands::log_event,
             commands::open_external_url,
             commands::fetch_url_title,

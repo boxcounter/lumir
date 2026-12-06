@@ -1252,3 +1252,107 @@ test("P1-1c 保存成功后，旧备份的迟到失败不得把已 clean 的路�
     mock.timers.reset();
   }
 });
+
+// ---------------------------------------------------------------------------
+// change quit-discard-all-dec06：退出前的备份静默化（取消待写 / 等完在途 / 失败后恢复）
+// ---------------------------------------------------------------------------
+
+test("prepareDiscard：取消待写定时器并 await 在途备份；清理后不得再有迟到写入", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const rig = createRig();
+    const call = deferred<void>();
+    rig.backend.handle("recovery_backup", () => call.promise);
+    rig.editor.open("a.md", "# A");
+    rig.controller.noteOpened("a.md", "rev-1");
+    rig.editor.edit("a.md", "# A v1");
+    mock.timers.tick(RECOVERY_DEBOUNCE_MS);
+    await flush();
+    assert.equal(rig.backend.countOf("recovery_backup"), 1, "前提：一份备份在途");
+
+    // 再键入一次：排期第二份（准备阶段必须把它取消，否则删除之后它会重建备份）。
+    rig.editor.edit("a.md", "# A v2");
+    assert.equal(rig.controller.hasInFlightSave(), false);
+
+    let prepared: boolean | undefined;
+    const pending = rig.controller.prepareDiscard(["a.md"]).then((ok) => {
+      prepared = ok;
+    });
+    await flush();
+    assert.equal(prepared, undefined, "在途备份未结束时不得返回");
+
+    call.resolve();
+    await pending;
+    assert.equal(prepared, true);
+
+    mock.timers.tick(RECOVERY_DEBOUNCE_MS);
+    await flush();
+    assert.equal(rig.backend.countOf("recovery_backup"), 1, "待写定时器已取消，清理后不得补写");
+    rig.controller.noteVaultReset();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("prepareDiscard：文档保存在写盘时拒绝开始；保存结束后可重试", async () => {
+  const rig = createRig();
+  const save = deferred<string>();
+  rig.backend.handle("document_save", () => save.promise);
+  rig.editor.open("a.md", "# A");
+  rig.controller.noteOpened("a.md", "rev-1");
+  rig.editor.edit("a.md", "# A 改");
+  const saving = rig.controller.save();
+  await flush();
+  assert.equal(rig.controller.hasInFlightSave(), true, "前提：保存写盘在途");
+  assert.equal(await rig.controller.prepareDiscard(["a.md"]), false, "有写盘在途不得开始清理");
+
+  save.resolve("rev-2");
+  await saving;
+  assert.equal(rig.controller.hasInFlightSave(), false);
+  assert.equal(await rig.controller.prepareDiscard([]), true, "保存闭环后可重试");
+  rig.controller.restoreBackupProtection([]);
+  rig.controller.noteVaultReset();
+});
+
+test("prepareDiscard 后键入不排期；restoreBackupProtection 立即补备份且幂等", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const rig = createRig();
+    rig.editor.open("a.md", "# A");
+    rig.controller.noteOpened("a.md", "rev-1");
+    rig.editor.edit("a.md", "# A 改");
+    rig.editor.open("b.md", "# B");
+    rig.controller.noteOpened("b.md", "rev-1");
+    rig.backend.reset();
+
+    assert.equal(await rig.controller.prepareDiscard(["a.md", "b.md"]), true);
+
+    // 静默化期间（退出清理阶段）新的内容变化不得排期备份。
+    rig.editor.activate("a.md");
+    rig.editor.edit("a.md", "# A 再改");
+    mock.timers.tick(RECOVERY_DEBOUNCE_MS);
+    await flush();
+    assert.equal(rig.backend.countOf("recovery_backup"), 0, "静默化期间不得写备份");
+
+    // 清理失败 / 退出被拒：恢复保护，仍 dirty 的 a.md 立即补一份最新内容；clean 的 b.md 不补。
+    rig.controller.restoreBackupProtection(["a.md", "b.md"]);
+    await flush();
+    const backups = rig.backend.argsOf("recovery_backup");
+    assert.deepEqual(backups.map((args) => args.path), ["a.md"]);
+    assert.equal(backups[0].content, "# A 再改", "恢复保护写的是当前缓冲，不是清理前的快照");
+
+    // 幂等：再次恢复不产生第二份写入。
+    rig.controller.restoreBackupProtection(["a.md", "b.md"]);
+    await flush();
+    assert.equal(rig.backend.countOf("recovery_backup"), 1);
+
+    // 恢复之后新的键入重新排期（抑制已解除）。
+    rig.editor.edit("a.md", "# A 三改");
+    mock.timers.tick(RECOVERY_DEBOUNCE_MS);
+    await flush();
+    assert.equal(rig.backend.countOf("recovery_backup"), 2, "恢复保护后备份排期回到正常");
+    rig.controller.noteVaultReset();
+  } finally {
+    mock.timers.reset();
+  }
+});

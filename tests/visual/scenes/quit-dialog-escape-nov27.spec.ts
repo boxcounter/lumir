@@ -70,3 +70,20 @@ test("退出确认：连续 quit_blocked 单弹框；Escape 后再次拦截仍�
   await page.keyboard.press("Escape");
   await expect(page.locator(".lumir-quit-overlay")).toBeHidden();
 });
+
+test("第二确认：Cancel 持焦，Escape 完整取消且未保存内容仍在（Chromium / WebKit 同判）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await page.goto("/");
+  await openDirty(page);
+  await fireQuitBlocked(page);
+
+  await page.locator(".lumir-quit-btn-danger").click();
+  await expect(page.locator("#lumir-quit-title")).toHaveText("放弃全部未保存的修改？");
+  await expect(page.locator(".lumir-quit-btn-secondary")).toBeFocused();
+  await expect(page.locator(".lumir-quit-btn-primary")).toBeHidden();
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lumir-quit-overlay")).toBeHidden();
+  await expect(page.locator(".cm-content")).toContainText("QESC-DIRTY");
+  await expect(page.locator(".modeline-path")).toContainText("未保存");
+});

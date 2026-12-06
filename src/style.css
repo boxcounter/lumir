@@ -3632,3 +3632,19 @@ body {
   background: var(--accent-fill);
   filter: brightness(1.05);
 }
+
+/* 「放弃全部并退出」：破坏性动作。用 `margin-right:auto` 把它推到动作组最左、与取消 / 保存
+   分开（同一位置的双击由视图层的 arm 间隔兜底）；颜色取 --danger，默认焦点仍不落在这里。 */
+.lumir-quit-btn-danger {
+  margin-right: auto;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.lumir-quit-btn-danger:hover:not(:disabled) {
+  background: var(--danger-tint);
+}
+
+:root[data-theme="eink"] .lumir-quit-btn-danger {
+  border-width: 1.4px;
+}

@@ -79,7 +79,8 @@ pub fn list(root: &Path) -> Result<Vec<String>, CommandError> {
     list_in(&backup_dir()?, root)
 }
 
-fn backup_in(
+/// 写入到指定恢复目录根（测试与 `backup` 共用同一实现；`base` 是 `recovery/` 的等价物）。
+pub(crate) fn backup_in(
     base: &Path,
     root: &Path,
     rel: &str,
@@ -146,7 +147,7 @@ fn parse_backup(text: &str) -> BackupEntry {
     }
 }
 
-fn discard_in(base: &Path, root: &Path, rel: &str) -> Result<(), CommandError> {
+pub(crate) fn discard_in(base: &Path, root: &Path, rel: &str) -> Result<(), CommandError> {
     let path = entry_path(base, root, rel)?;
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(()),
@@ -192,7 +193,7 @@ fn list_in(base: &Path, root: &Path) -> Result<Vec<String>, CommandError> {
 }
 
 /// 单个备份的绝对路径（vault-key 目录 + path-key 文件名）。
-fn entry_path(base: &Path, root: &Path, rel: &str) -> Result<PathBuf, CommandError> {
+pub(crate) fn entry_path(base: &Path, root: &Path, rel: &str) -> Result<PathBuf, CommandError> {
     validate_rel(rel)?;
     Ok(base.join(vault_key(root)).join(encode_path(rel)))
 }
