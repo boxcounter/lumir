@@ -385,6 +385,61 @@ test("反向：去掉快照重绘的宿主改写 / 面板下标登记，本层�
     "去掉面板下标登记后判据必须如实判红",
   );
 });
+// ── 抢占时未执行的 tool call（评审 H，Alex 2026-12-06 裁决 (b)）─────────────────
+
+test("未执行工具行：live 与快照恢复共用同一处渲染，事件只带元数据", () => {
+  // 共享渲染出口（REVIEW.md「恢复渲染与默认渲染一致」）。
+  const row = functionBodyOf(PANEL_SOURCE, "createNotRunToolRow");
+  assert.match(stripComments(row), /lumir-hp-tool-row is-not-run/, "独立的行类");
+  assert.match(stripComments(row), /t\("D1134"\)/, "行尾注取 D1134「未执行：被你的消息打断」");
+  // live：`appendToolCall` 的 `not_run` 分支。
+  const live = functionBodyOf(PANEL_SOURCE, "appendToolCall");
+  assert.match(
+    stripComments(live),
+    /if \(status === "not_run"\) \{[\s\S]{0,400}?createNotRunToolRow\(name, summary\)/,
+    "live 的 not_run 分支必须走共用的 createNotRunToolRow",
+  );
+  // 快照恢复：`appendRestoredToolRow` 的 `status === "not_run"` 分支。
+  const restored = functionBodyOf(PANEL_SOURCE, "appendRestoredToolRow");
+  assert.match(
+    stripComments(restored),
+    /if \(status === "not_run"\) \{[\s\S]{0,400}?createNotRunToolRow\(name, summary\)/,
+    "快照恢复的 not_run 分支必须走同一处 createNotRunToolRow",
+  );
+  // 事件：tool_call 的 status 联合含 not_run，载荷仍只带元数据（正文不在事件里）。
+  assert.match(
+    IPC_SOURCE,
+    /\| \{ type: "tool_call"; name: string; status: "started" \| "done" \| "not_run"; summary: string ; call_id: string; web\?: unknown \}/,
+    "tool_call 的 status 联合必须含 not_run",
+  );
+  const line = IPC_SOURCE.split("\n").find((l) => l.includes('| { type: "tool_call"'));
+  assert.ok(line !== undefined);
+  assertNoMatch(line, /text:|content:/, "tool_call 载荷 MUST NOT 带正文");
+  // 两个 steer type 仍不进 GATED_EVENT_TYPES。
+  const gated = PANEL_SOURCE.slice(
+    PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES"),
+    PANEL_SOURCE.indexOf("]);", PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES")) + 3,
+  );
+  assertNoMatch(gated, /steer_queued|steer_consumed/, "两个 steer 事件 MUST NOT 进轮次闸门");
+});
+
+test("反向：把 live 的 not_run 分支去掉 / 把尾注改掉，本层必须判红", () => {
+  const withoutLive = PANEL_SOURCE.replace(
+    '    if (status === "not_run") {\n      const block = ensureToolsBlock();\n      const row = createNotRunToolRow(name, summary);\n      block.el.append(row);\n      block.rows.push(row);\n      syncEmptyHint();\n      follow.contentGrew();\n      return;\n    }',
+    "",
+  );
+  assert.notEqual(withoutLive, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/createNotRunToolRow\(name, summary\)/.test(stripComments(functionBodyOf(withoutLive, "appendToolCall"))),
+    "去掉 live 的 not_run 分支后判据必须如实判红",
+  );
+  const withoutTail = PANEL_SOURCE.replace('t("D1134")', 't("D383")');
+  assert.notEqual(withoutTail, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/t\("D1134"\)/.test(stripComments(functionBodyOf(withoutTail, "createNotRunToolRow"))),
+    "尾注改掉后判据必须如实判红（MUST NOT 用「已停止」文案）",
+  );
+});
 // ── 判别键 preempted 的反向输入 ──────────────────────────────────────────────
 
 test("反向：把 preempted 判别键从事件联合里去掉，本层必须判红", () => {

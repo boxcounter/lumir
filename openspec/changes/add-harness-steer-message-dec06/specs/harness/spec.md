@@ -18,9 +18,11 @@ tool call 执行中 MUST NOT 被 steer 打断。
 **最后一轮**：本轮响应不带 tool call、循环即将结束时到达的 steer SHALL 中止当前流式输出、保留已产出内容、
 把消息送回模型并在同一轮继续；被打断的半截回答 SHALL 标注「被你的消息打断」，MUST NOT 标注「已停止」
 （那是用户主动停止的语义）。用户已请求停止时 steer MUST NOT 抢占、MUST NOT 撤销停止。
-抢占中止流式输出时，该响应里**尚未执行**的 tool call SHALL NOT 执行、SHALL NOT 进入 `input`，
-MUST NOT 留下没有配对 `function_call_output` 的悬空 `function_call`（本条保护的是「执行中」的调用，
-与「tool call 执行中 MUST NOT 被 steer 打断」相容）。
+抢占中止流式输出时，该响应里**已完整解析但尚未执行**的 tool call SHALL 保留调用项，并为每个合成一条
+**配对**的 `function_call_output`（内容为明确的「未执行：被你的消息打断」），成组压栈（全部调用项在前、
+全部输出项在后），steer 用户项在其后；下一条 `llm_request` MUST NOT 出现悬空 `function_call`。
+参数不完整（无法解析成合法 JSON）的调用 SHALL NOT 进入 `input`。本条保护的是「执行中」的调用，
+与「tool call 执行中 MUST NOT 被 steer 打断」相容。
 
 **收口与竞态**：注入请求到达时本轮已结束，或本轮因停止 / 失败 / 触顶 / 自动压缩而收口时收件箱仍非空，
 SHALL 自动以收件箱内容起一次普通交互轮，MUST NOT 让用户重发。自动压缩进行中 MUST NOT 注入。
@@ -99,11 +101,19 @@ MUST NOT 产生任何文件变化。收件箱 SHALL 按到达顺序消费，MUST
 - **WHEN** 一轮里在轮首注入了一条 steer 消息
 - **THEN** 工具循环的轮次计数不因这次注入增加；注入项计入上下文用量读数
 
-#### Scenario: 抢占丢弃尚未执行的 tool call
+#### Scenario: 抢占时未执行的 tool call 保留调用项并合成配对输出
 
-- **WHEN** steer 在流式期间抢占了某一轮，而该轮响应带尚未执行的 tool call
-- **THEN** 该 tool call 不执行、不进 `input`；会话里 MUST NOT 出现没有配对 `function_call_output` 的
-  悬空 `function_call`；已产出正文保留并标注「被你的消息打断」
+- **WHEN** steer 在流式期间抢占了某一轮，而该轮响应带已完整解析但尚未执行的 tool call
+- **THEN** 这些调用不执行，但调用项 SHALL 进入 `input`，且每个调用项都有一条配对的
+  `function_call_output`（内容为「未执行：被你的消息打断」）；调用项成组在输出项之前，steer 用户项在其后；
+  会话里 MUST NOT 出现悬空 `function_call`；面板上这些调用 SHALL 带「未执行」标记；
+  已产出正文保留并标注「被你的消息打断」
+
+#### Scenario: 抢占时参数不完整的调用不进 input
+
+- **WHEN** steer 抢占时，某个 tool call 的参数只流了一半（无法解析成合法 JSON）
+- **THEN** 该调用 SHALL NOT 进入 `input`（避免 provider 拒非法 JSON），也不产生面板行；
+  参数完整的其余调用照常保留调用项与配对输出；会话里 MUST NOT 出现悬空 `function_call`
 
 #### Scenario: 抢占后的续跑轮计入轮次
 

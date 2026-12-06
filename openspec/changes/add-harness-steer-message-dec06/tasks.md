@@ -50,3 +50,17 @@
       同一 `request_id` 重复到达只入队一次。
 - [ ] 4.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）；失败项按四类归因，不混算。
+
+## 5. 抢占语义（Alex 2026-12-06 裁决 (b)）
+
+- [x] 5.1 抢占时该响应里**已完整解析但尚未执行**的 tool call 保留调用项，并为每个合成一条**配对**的
+      `function_call_output`（「未执行：被你的消息打断」）；成组压栈（调用项在前、输出项在后），
+      steer 项在其后；下一条 `llm_request` MUST NOT 出现悬空 `function_call`。
+- [x] 5.2 参数不完整（无法解析成合法 JSON）的调用不进 `input`、不产生面板行；`design.md` 登记已知边界。
+- [x] 5.3 可见性：面板「未执行」工具行（live `tool_call` 事件 `status=not_run` 与快照恢复
+      `status=not_run` 共用同一处渲染）；新增文案 D1134，同步 `src/copy-data.ts` 与 `文案-Copy.md`。
+- [x] 5.4 `steer_consumed` 的 `preempted` 判别键不变；`tool_call` 事件新增 `not_run` 状态（仍只带元数据）；
+      两个 steer type 仍不进 `GATED_EVENT_TYPES`。
+- [x] 5.5 delta 把 E8 登记的「抢占丢弃尚未执行的 tool call」scenario 替换为「保留调用项并合成配对输出」
+      + 新增「参数不完整的调用不进 input」scenario；`design.md` §2.4 同步。
+- [x] 5.6 场景 908 判据改写（配对 / 未执行口径 / 无悬空对），保留区分度自证。

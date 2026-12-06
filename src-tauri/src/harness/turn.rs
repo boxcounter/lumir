@@ -701,6 +701,10 @@ pub(crate) const STEER_INJECTED_FIELD: &str = "lumir_steer_injected";
 /// 只换文案——`stopped` 是用户主动停止的语义，MUST NOT 用在 steer 打断上。
 pub(crate) const PANEL_STATUS_STEER_INTERRUPTED: &str = "steer_interrupted";
 
+/// 抢占时「已完整解析、尚未执行」的 tool call 在面板上的标注值（Alex 2026-12-06 裁决 (b)）。
+/// 前端据此渲染「未执行」工具行（live 与快照恢复同一口径）。
+pub(crate) const PANEL_STATUS_STEER_NOT_RUN: &str = "not_run";
+
 /// 一条 input 项是否为交互用户消息（恢复期重建撤回目标的唯一判据）。
 pub(crate) fn is_interactive_user_item(item: &serde_json::Value) -> bool {
     item["role"].as_str() == Some("user")
@@ -1757,18 +1761,54 @@ fn abort_turn<C: RunContext>(ctx: &mut C, panel_base: usize, output: &llm::TurnO
     }
 }
 
+/// 抢占时为「已完整解析、尚未执行」的调用合成的配对输出（Alex 2026-12-06 裁决 (b)）。
+///
+/// 口径照 Codex 的「aborted before dispatch」：一句明确的「未执行：被你的消息打断」。
+/// 形状与既有工具输出一致（`ToolOutput::err` 的三键 JSON），因此面板 / 恢复路径能按同一套解析读它。
+pub(crate) const STEER_NOT_RUN_CODE: &str = "steer_interrupted";
+
+/// 见 [`STEER_NOT_RUN_CODE`]：合成的配对输出文本（`function_call_output.output` 的值）。
+pub(crate) fn steer_not_run_output() -> String {
+    tools::ToolOutput::err(STEER_NOT_RUN_CODE, "未执行：被你的消息打断")
+        .value
+        .to_string()
+}
+
 /// 被 steer 抢占的半截回答收口（change add-harness-steer-message-dec06，design §2.4）：
 ///
 /// - **已产出保留**：`output` 里本轮拿到的文本 / 思考回放项照常入 `input` 与面板，面板消息标
 ///   [`PANEL_STATUS_STEER_INTERRUPTED`]（「被你的消息打断」）——MUST NOT 标 `stopped`，那是用户
 ///   主动停止的语义；
 /// - **不发 `aborted` 终态、不 `finish_turn`**：本轮继续，调用侧 drain 收件箱后 `continue`；
-/// - **不压任何调用项**：`output.calls` 只在流正常收尾时才有意义，抢占时 MUST NOT 入 input，
-///   否则会留下没有 `function_call_output` 的悬空调用（provider 400）；
+/// - **未执行的 tool call 保留调用项 + 合成配对输出**（Alex 2026-12-06 裁决 (b)）：该响应里
+///   已完整解析但尚未执行的调用**不丢弃**——压调用项并为每个合成一条配对的
+///   `function_call_output`（「未执行：被你的消息打断」），成组压栈（全部调用项在前、全部输出项
+///   在后，沿用 [`flush_call_items`] 的分组纪律），steer 用户项在其后。这样下一条 `llm_request`
+///   MUST NOT 出现悬空 `function_call`——丢弃方案当初的动机（避免悬空）改由**配对**来满足。
+///   **参数不完整的调用不进 `input`**（流被抢占时参数可能只流了一半）：只有 `arguments` 能解析成
+///   合法 JSON 的调用才记录调用项 + 配对输出，否则 provider 会拒非法 JSON（已知边界，见 design）。
+/// - **不打断执行中**：抢占只挂在流式接收路径上，已进入 [`execute_calls`] 的调用照旧执行到底；
 /// - 分片不在这里补发（M369）：正文 / 思考分片已由 [`TurnStreamSink`] 即时转发过；
 /// - 如实留痕：JSONL 记 `turn_steer_interrupted`（wire 不可推导的用户决策，与 `turn_aborted` 同族）。
 fn steer_interrupt_turn<C: RunContext>(ctx: &mut C, output: &llm::TurnOutput) {
     let assistant_text = output.text.clone();
+    // 只记录**参数完整**（能解析成合法 JSON）的调用；参数只流了一半的不进 `input`。
+    let recorded: Vec<&llm::ToolCall> = output
+        .calls
+        .iter()
+        .filter(|call| serde_json::from_str::<serde_json::Value>(&call.arguments).is_ok())
+        .collect();
+    let not_run_output = steer_not_run_output();
+    let panel_rows: Vec<(String, String, String)> = recorded
+        .iter()
+        .map(|call| {
+            (
+                call.name.clone(),
+                summarize_args(&call.arguments),
+                call.call_id.clone(),
+            )
+        })
+        .collect();
     let _ = ctx.with_session(|s| {
         if !assistant_text.is_empty() {
             for item in session::assistant_item(&assistant_text, output.reasoning.as_ref()) {
@@ -1791,9 +1831,42 @@ fn steer_interrupt_turn<C: RunContext>(ctx: &mut C, output: &llm::TurnOutput) {
                 s.push_input(item);
             }
         }
+        // 调用项成组在前、输出项成组在后（与 `flush_call_items` 同一分组纪律）。
+        for call in &recorded {
+            s.push_input(session::function_call_item(
+                &call.call_id,
+                &call.name,
+                &call.arguments,
+            ));
+        }
+        for call in &recorded {
+            s.push_input(session::function_call_output_item(
+                &call.call_id,
+                &not_run_output,
+            ));
+        }
+        // 面板：每个未执行调用一行「未执行」标记（live 与快照恢复渲染同一口径）。
+        for (name, summary, _) in &panel_rows {
+            s.push_panel(PanelMessage {
+                role: "tool".into(),
+                text: Some(not_run_output.clone()),
+                summary: Some(summary.clone()),
+                name: Some(name.clone()),
+                web_input: None,
+                status: Some(PANEL_STATUS_STEER_NOT_RUN.into()),
+                reasoning: None,
+                decision: None,
+                ts: jsonl::unix_secs_now(),
+            });
+        }
         s.jsonl()
             .record(&serde_json::json!({"kind": "turn_steer_interrupted"}));
     });
+    // live 可见面：每个未执行调用发一条 `tool_call` 事件（status = "not_run"；仍只带元数据）。
+    for (name, summary, call_id) in &panel_rows {
+        ctx.sink()
+            .emit(events::tool_call(name, "not_run", summary, call_id));
+    }
 }
 
 /// 流式增量 → 面板事件的转发器（M369 真流式）：`llm` 的解析层在流中调用它。

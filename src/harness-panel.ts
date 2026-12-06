@@ -7792,6 +7792,29 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     return text;
   }
 
+  /**
+   * 抢占时「已完整解析、尚未执行」的 tool call 的工具行（change add-harness-steer-message-dec06，
+   * Alex 2026-12-06 裁决 (b)）。
+   *
+   * **live 与快照恢复共用这一处**（`appendToolCall` 的 `not_run` 分支 / `appendRestoredToolRow` 的
+   * `status === "not_run"` 分支）——两条渲染必须一致（REVIEW.md「恢复渲染与默认渲染一致」）。
+   * 行尾注取 D1134「未执行：被你的消息打断」；`is-not-run` 与 `is-fail` / `is-done` 区分。
+   */
+  function createNotRunToolRow(name: string, summary: string): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "lumir-hp-tool-row is-not-run";
+    row.append(
+      createToolIcon("fail"),
+      createToolText(
+        name,
+        toolArgsText(name, summary),
+        t("D1134"),
+        toolPathTargetsOf(name, summary),
+      ),
+    );
+    return row;
+  }
+
   function createToolLabel(text: string): HTMLElement {
     const label = document.createElement("span");
     label.className = "lumir-hp-tool-text";
@@ -8417,11 +8440,23 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   function appendToolCall(
     name: string,
-    status: "started" | "done",
+    status: "started" | "done" | "not_run",
     summary: string,
     callId: string | null = null,
     web?: unknown,
   ): void {
+    // 抢占时未执行的调用（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）：
+    // 走**独立**的建行路径——不进 started/done 的配对与幂等机器（它从未执行，没有 started 可配）。
+    // 与快照恢复的 `status === "not_run"` 分支共用 [`createNotRunToolRow`]，两条渲染一致。
+    if (status === "not_run") {
+      const block = ensureToolsBlock();
+      const row = createNotRunToolRow(name, summary);
+      block.el.append(row);
+      block.rows.push(row);
+      syncEmptyHint();
+      follow.contentGrew();
+      return;
+    }
     // `task` 工具行由 run 事件驱动终态（design §12.2 第 2 条：行在调用时创建、之后只就地更新）。
     // 通用 done 配对会把并行多调用的行配错（`block.running` 只有一个），因此单独一条路径。
     if (name === "task") {
@@ -10980,6 +11015,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         block.rows.push(wrap);
         return;
       }
+    }
+    // 抢占时未执行的调用（change add-harness-steer-message-dec06）：与 live 的 `not_run` 分支共用
+    // [`createNotRunToolRow`]——恢复渲染与默认渲染一致。
+    if (status === "not_run") {
+      const row = createNotRunToolRow(name, summary);
+      block.el.append(row);
+      block.rows.push(row);
+      return;
     }
     const outcome = restoredApprovalOutcome(record);
     if (outcome !== null) {

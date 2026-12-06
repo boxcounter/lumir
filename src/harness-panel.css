@@ -895,6 +895,13 @@
 .lumir-hp-tool-row.is-rej .lumir-hp-tool-ic {
   color: var(--danger);
 }
+/* 抢占时「已完整解析、尚未执行」的调用（change add-harness-steer-message-dec06，Alex 2026-12-06
+   裁决 (b)）：图标形状沿用 ✕，但**色**取次级文本色而非 danger——「未执行」不是失败，
+   不能与 is-fail / is-rej 的红混同；语义由尾注 D1134「未执行：被你的消息打断」承担。
+   eink 下 --danger 与 --text-3 同为黑，尾注文案承载语义。 */
+.lumir-hp-tool-row.is-not-run .lumir-hp-tool-ic {
+  color: var(--text-3);
+}
 .lumir-hp-tool-row.is-running,
 .lumir-hp-tool-row.is-waiting {
   color: var(--text);

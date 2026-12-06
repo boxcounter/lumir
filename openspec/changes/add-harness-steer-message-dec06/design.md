@@ -64,11 +64,22 @@ MUST NOT 另存一份布尔：撤回一条之后标志与可见态会漂移（RE
 - 抢占只挂在**流式接收路径**上：`execute_calls` 期间 MUST NOT 抢占，期间到达的 steer 等轮首。
 - 优先级：`abort_requested` 已置时 steer 不再抢占（用户已要求停止），照 §2.5 处理。
 - 触顶：抢占后若 `loop_max` 或预算闸不再放行 → 不发请求，收件箱按 §2.5 转新一轮，面板照既有触顶提示。
-- **抢占丢弃尚未执行的 tool call**（语义登记，行为不动）：抢占中止流式输出时，该响应里**尚未执行**的
-  tool call 一律**不执行、不进 `input`**，MUST NOT 留下没有配对 `function_call_output` 的悬空
-  `function_call`（provider 400）。delta 保护的是「**执行中**的调用」（`execute_calls` 期间不抢占），
-  与本条相容。是否改成更保守的形态（例如只在响应不带 tool call 时抢占）由 Alex 裁。
+- **抢占时保留未执行的 tool call 并合成配对输出**（Alex 2026-12-06 裁决 (b)）：抢占中止流式输出时，
+  该响应里**已完整解析但尚未执行**的 tool call **保留调用项**，并为每个合成一条**配对**的
+  `function_call_output`（内容口径照 Codex 的「aborted before dispatch」：一句明确的
+  「未执行：被你的消息打断」），成组压栈（全部调用项在前、全部输出项在后，沿用 `flush_call_items`
+  的分组纪律），steer 用户项在其后。下一条 `llm_request` MUST NOT 出现悬空 `function_call`——
+  丢弃方案当初的动机（避免悬空）改由**配对**来满足。
+  调研依据：主流没有一家在抢占时静默丢弃已宣布的调用（Codex 保留 call 项并合成配对输出；
+  Gemini CLI 整条回滚该 model turn，注释写明「leaving it unpaired corrupts every subsequent request」；
+  Claude Code 把「unpaired tool_use block left in the transcript」当 bug 修过，UI 有 `Not run` 标记）。
+  delta 保护的是「**执行中**的调用」（`execute_calls` 期间不抢占），与本条相容。
   真机判据见场景 `908-harness-steer-preempt-with-tool-calls`。
+
+> **已知边界（参数不完整的调用）**：流被抢占时某个 tool call 的参数可能只流了一半。只有
+> `arguments` 能解析成合法 JSON 的调用才记录调用项 + 配对输出；**参数不完整的调用不进 `input`**
+> （避免 provider 拒非法 JSON），也不产生面板行。判据见 Rust 单测
+> `preempted_call_with_incomplete_arguments_is_not_recorded`。
 
 ### 2.5 收口时收件箱非空 → 转新一轮
 

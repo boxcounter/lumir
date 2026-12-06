@@ -89,13 +89,15 @@ steps:
         ax: { has: "STEER908-PARTIAL" }
       - label: MUST NOT 标「已停止」（那是用户主动停止的语义）
         ax: { not: "已停止" }
-      - label: 该响应的 tool call **不执行**（transcript 无工具行）
-        ax: { not: "vault_read" }
+      - label: 该响应的 tool call **不执行**（无「已执行」的工具终态行；未执行行另判）
+        ax: { not: "/vault_read.*成功/" }
+      - label: 未执行的调用有「未执行」标记行（D1134）
+        ax: { has: "未执行：被你的消息打断" }
       - label: JSONL 记下抢占事件（turn_steer_interrupted）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"kind":"turn_steer_interrupted"' }
       - label: MUST NOT 产生用户停止事件
         file: { path: "env:harness/sessions/*/*.jsonl", not: '"kind":"turn_aborted"' }
-      - label: 区分度自证——该响应确实带 tool call（否则上面「不执行 / 不进 input」是空过）
+      - label: 区分度自证——该响应确实带 tool call（否则上面「不执行 / 配对」是空过）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_response".*"tool_calls".*vault_read/' }
       - shot: 03-被打断
 
@@ -111,10 +113,14 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"lumir_steer_injected":true' }
       - label: 注入项进第二条 llm_request
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q908-STEER/' }
-      - label: 任何 llm_request 里都没有 function_call 项（被抢占的调用不进 input）
-        file: { path: "env:harness/sessions/*/*.jsonl", not: '/"kind":"llm_request".*"type":"function_call",/' }
-      - label: 任何 llm_request 里都没有 function_call_output 项（⇒ 不存在悬空调用对）
-        file: { path: "env:harness/sessions/*/*.jsonl", not: '/"kind":"llm_request".*"type":"function_call_output"/' }
+      - label: 被抢占的调用**保留调用项**（Alex 2026-12-06 裁决 (b)）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call",.*vault_read/' }
+      - label: 每个调用项都有**配对**的 function_call_output（无悬空对）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call_output".*steer_interrupted/' }
+      - label: 配对输出的内容是「未执行」口径
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '未执行：被你的消息打断' }
+      - label: 调用项成组在输出项之前，steer 项在其后（项序合同）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call",.*"type":"function_call_output".*q908-STEER/' }
       - label: 半截回答的标注仍在（终态对账后以留存为准）
         ax: { has: "被你的消息打断" }
       - shot: 04-同轮继续
@@ -126,19 +132,26 @@ steps:
 
 补上 900 / 901 / 904 / 905 之间那条没被覆盖的路径：**steer 在流式期间到达，而该轮响应带 tool call**。
 
-按实现（design §2.4）：抢占挂在流式接收路径上——流未收尾时无法预知响应会不会带 tool call，
-因此任何一轮的流式期间到达 steer 都会抢占；抢占时 `output.calls` **一律不压栈**
-（否则会留下没有 `function_call_output` 的悬空调用，provider 400）。本场景把这条实现边界
-钉成机器判据：
+按实现（design §2.4，Alex 2026-12-06 裁决 (b)）：抢占挂在流式接收路径上——流未收尾时无法预知
+响应会不会带 tool call，因此任何一轮的流式期间到达 steer 都会抢占；抢占时该响应里**已完整解析
+但尚未执行**的调用**保留调用项**并为每个合成一条**配对**的 `function_call_output`（「未执行：
+被你的消息打断」），成组压栈（调用项在前、输出项在后），steer 项在其后——丢弃方案当初的动机
+（避免悬空）改由**配对**来满足。本场景把这条钉成机器判据：
 
 1. **抢占真的发生在流式期间**：fixture 用 `chunk_delay_ms`（可中断节拍，每 25ms 问一次
    `StreamSink::aborted`），不是 `delay_ms`（不可中断、不轮询）。
-2. **tool call 不执行**：transcript 里没有 `vault_read` 工具行。
-3. **tool call 不进 input**：任何 `llm_request` 里都没有 `function_call` 项，也没有
-   `function_call_output` 项——两条一起钉住「不存在悬空调用对」。
-4. **已产出保留 + 标注**：半截正文在 transcript 里，标「被你的消息打断」（D1131），
+2. **调用不执行**：transcript 里没有「已执行」的工具终态行（无 `vault_read … 成功`）。
+3. **调用项保留 + 配对输出**：`llm_request` 里有 `function_call` 项与同 `call_id` 的
+   `function_call_output`（`steer_interrupted` / 「未执行：被你的消息打断」）——不存在悬空对。
+4. **项序合同**：调用项成组在输出项之前，steer 用户项在其后。
+5. **可见性**：面板上这些调用带「未执行」标记行（D1134）。
+6. **已产出保留 + 标注**：半截正文在 transcript 里，标「被你的消息打断」（D1131），
    MUST NOT 标「已停止」。
-5. **同轮继续**：注入项进第二条 `llm_request`，第二轮产出上屏；无 `turn_aborted`。
+7. **同轮继续**：注入项进第二条 `llm_request`，第二轮产出上屏；无 `turn_aborted`。
+
+**参数不完整的调用**（只流了一半、无法解析成合法 JSON）**不进 `input`**、不产生面板行——
+本场景的 fixture 参数完整，因此不触发该分支；判据在 Rust 单测
+`preempted_call_with_incomplete_arguments_is_not_recorded`（边界登记见 design §2.4）。
 
 ## 断言口径与区分度
 
@@ -146,7 +159,10 @@ steps:
   （否则子串会误命中输出项）。`llm_request` 的记录体只有 provider / model / system / messages /
   params，**不含 tools 定义数组**，因此这个判据不会撞上工具定义。
 - **区分度自证**：`llm_response` 记录里带 `tool_calls`（模型当时回的是什么，如实留存）——
-  场景断言它在场，证明「不执行 / 不进 input」这两条负向判据不是空过。
+  场景断言它在场，证明「不执行 / 保留调用项 + 配对输出」这几条判据不是空过。
+- **项序单行正则**：`"kind":"llm_request".*"type":"function_call",.*"type":"function_call_output".*q908-STEER`
+  在同一行内同时钉住「调用项在输出项之前」与「steer 项在两者之后」（`matcher()` 对 `/…/` 形态加 `m` flag，
+  `.` 不跨行）。
 - **`preempted: true` 的可观测后果**：「被你的消息打断」标注只在 `steer_consumed` 的
   `preempted === true`（或快照 `status = "steer_interrupted"`）时挂上，因此它就是判别键的
   机器读数。
@@ -154,7 +170,8 @@ steps:
 ## 已知边界（如实登记）
 
 - **不判「该 tool call 是否曾进入 `llm_response` 之外的任何面」**：留存里 `llm_response.tool_calls`
-  如实记录了模型当时回的调用（wire 不可推导的留痕），本场景只判它**不执行、不进 input**。
+  如实记录了模型当时回的调用（wire 不可推导的留痕），本场景判的是它**不执行**、且**调用项保留 + 配对输出**。
+- **参数不完整的调用不在本场景**：fixture 参数完整；该分支的判据在 Rust 单测（见上）。
 - **不判轮次计数**：抢占后 `rounds` 照常 +1（裁决点 4，Alex 2026-12-06 采纳 A）；本场景不判触顶。
 - **像素层**：抢占标注复用「已停止」的 meta 行位与样式，只换文案——像素判据在视觉层。
 

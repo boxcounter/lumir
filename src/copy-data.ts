@@ -3254,6 +3254,9 @@ const COPY_TABLE = {
   D1132: { zh: "待注入 · 下一轮开始前送达", en: "Pending · arrives before the next round starts" },
   // D1133：待注入气泡上撤回钮的读屏名（可见文字退场，只剩图标）。
   D1133: { zh: "撤回这条待注入的消息", en: "Withdraw this pending message" },
+  // D1134：抢占时「已完整解析、尚未执行」的 tool call 的工具行尾注（Alex 2026-12-06 裁决 (b)）。
+  // live（`tool_call` 事件 status=not_run）与快照恢复（面板行 status=not_run）同一口径。
+  D1134: { zh: "未执行：被你的消息打断", en: "Not run: interrupted by your message" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

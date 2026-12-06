@@ -1371,3 +1371,269 @@ fn snapshot_withdraw_target_panel_points_at_the_first_batch_item() {
     let json = serde_json::to_value(&snapshot).unwrap();
     assert_eq!(json["withdraw_target_panel"], serde_json::json!(target));
 }
+// ---------------------------------------------------------------------------
+// H 批（Alex 2026-12-06 裁决 (b)）：抢占时保留未执行的 tool call + 合成配对输出
+// ---------------------------------------------------------------------------
+
+/// 抢占 + 该响应带完整 tool call：调用项与输出项**成对成组**（全部调用项在前、全部输出项在后），
+/// steer 项在其后，下一条 `llm_request` MUST NOT 出现悬空 `function_call`。
+#[test]
+fn preempted_calls_are_retained_with_paired_not_run_outputs() {
+    let fx = Fixture::new("preempt-paired");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = PreemptWithCallsClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        requests: Vec::new(),
+        calls: vec![
+            super::llm::ToolCall {
+                call_id: "cH1".to_string(),
+                name: "vault_read".to_string(),
+                arguments: "{\"path\":\"a.md\"}".to_string(),
+            },
+            super::llm::ToolCall {
+                call_id: "cH2".to_string(),
+                name: "vault_list".to_string(),
+                arguments: "{\"path\":\".\"}".to_string(),
+            },
+        ],
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "写一段长回答".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let input = fx.input();
+    // ① 调用项与输出项成对成组：全部调用项在前、全部输出项在后。
+    let call_idx: Vec<usize> = input
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item["type"].as_str() == Some("function_call"))
+        .map(|(index, _)| index)
+        .collect();
+    let out_idx: Vec<usize> = input
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item["type"].as_str() == Some("function_call_output"))
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(call_idx.len(), 2, "两个调用项都要保留：{input:?}");
+    assert_eq!(out_idx.len(), 2, "每个调用项都要有配对输出：{input:?}");
+    assert!(
+        call_idx.iter().max() < out_idx.iter().min(),
+        "调用项必须成组在输出项之前（provider 项序合同）：call={call_idx:?} out={out_idx:?}"
+    );
+    // ② 无悬空对：每个 function_call 都有同 call_id 的 function_call_output。
+    for item in input
+        .iter()
+        .filter(|item| item["type"].as_str() == Some("function_call"))
+    {
+        let call_id = item["call_id"].as_str().unwrap();
+        assert!(
+            input.iter().any(|candidate| {
+                candidate["type"].as_str() == Some("function_call_output")
+                    && candidate["call_id"].as_str() == Some(call_id)
+            }),
+            "悬空 function_call（无配对输出）：{call_id}"
+        );
+    }
+    // ③ 输出内容是「未执行」口径。
+    let first_output = input
+        .iter()
+        .find(|item| item["type"].as_str() == Some("function_call_output"))
+        .unwrap();
+    let output_text = first_output["output"].as_str().unwrap();
+    assert!(
+        output_text.contains("未执行：被你的消息打断"),
+        "配对输出必须是「未执行」口径：{output_text}"
+    );
+    assert!(
+        output_text.contains("steer_interrupted"),
+        "带稳定 code：{output_text}"
+    );
+    // ④ steer 项在调用项与输出项**之后**。
+    let steer_idx = input
+        .iter()
+        .position(|item| is_user_item(item) && item_text(item).contains("STEER-PROBE-PAIRED"))
+        .expect("注入项必须进 input");
+    assert!(
+        steer_idx > *out_idx.iter().max().unwrap(),
+        "steer 项必须在全部调用项与输出项之后：steer={steer_idx} out={out_idx:?}"
+    );
+    // ⑤ 下一条 llm_request 里同样成对成组、无悬空。
+    let second = &client.requests[1];
+    let req_calls = second
+        .iter()
+        .filter(|item| item["type"].as_str() == Some("function_call"))
+        .count();
+    let req_outs = second
+        .iter()
+        .filter(|item| item["type"].as_str() == Some("function_call_output"))
+        .count();
+    assert_eq!(req_calls, 2, "下一条请求里调用项都在：{second:?}");
+    assert_eq!(req_outs, 2, "下一条请求里配对输出都在：{second:?}");
+    // ⑥ 面板：每个未执行调用一行 `not_run`（live 与快照恢复同一口径）。
+    let panel = fx.panel();
+    let not_run: Vec<&str> = panel
+        .iter()
+        .filter(|message| message.status.as_deref() == Some("not_run"))
+        .filter_map(|message| message.name.as_deref())
+        .collect();
+    assert_eq!(
+        not_run,
+        vec!["vault_read", "vault_list"],
+        "面板各一行未执行标记：{panel:?}"
+    );
+    // ⑦ live 事件：每个未执行调用一条 `tool_call` status=not_run（只带元数据）。
+    let events = seen.lock().unwrap().clone();
+    let not_run_events: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| {
+            event["type"].as_str() == Some("tool_call")
+                && event["status"].as_str() == Some("not_run")
+        })
+        .collect();
+    assert_eq!(not_run_events.len(), 2, "两条 not_run 事件：{events:?}");
+    assert!(
+        not_run_events
+            .iter()
+            .all(|event| event.get("text").is_none()),
+        "事件只带元数据（正文不在事件里）：{not_run_events:?}"
+    );
+}
+
+/// 抢占 + 参数不完整的调用：该调用**不进 `input`**（provider 会拒非法 JSON），且无悬空对。
+#[test]
+fn preempted_call_with_incomplete_arguments_is_not_recorded() {
+    let fx = Fixture::new("preempt-partial-args");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut client = PreemptWithCallsClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        requests: Vec::new(),
+        calls: vec![
+            super::llm::ToolCall {
+                call_id: "cOK".to_string(),
+                name: "vault_read".to_string(),
+                arguments: "{\"path\":\"a.md\"}".to_string(),
+            },
+            // 参数只流了一半（非法 JSON）：MUST NOT 进 input。
+            super::llm::ToolCall {
+                call_id: "cBAD".to_string(),
+                name: "vault_patch".to_string(),
+                arguments: "{\"path\":\"a.md\",\"edits\":[{\"old_".to_string(),
+            },
+        ],
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "写一段长回答".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let input = fx.input();
+    assert!(
+        !input
+            .iter()
+            .any(|item| item["call_id"].as_str() == Some("cBAD")),
+        "参数不完整的调用 MUST NOT 进 input：{input:?}"
+    );
+    assert!(
+        input
+            .iter()
+            .any(|item| item["call_id"].as_str() == Some("cOK")),
+        "参数完整的调用照常保留：{input:?}"
+    );
+    // 无悬空对：进 input 的每个调用项都有配对输出。
+    for item in input
+        .iter()
+        .filter(|item| item["type"].as_str() == Some("function_call"))
+    {
+        let call_id = item["call_id"].as_str().unwrap();
+        assert!(
+            input.iter().any(|candidate| {
+                candidate["type"].as_str() == Some("function_call_output")
+                    && candidate["call_id"].as_str() == Some(call_id)
+            }),
+            "悬空 function_call：{call_id}"
+        );
+    }
+    // 面板同样只有完整参数的那一条。
+    let panel = fx.panel();
+    let not_run: Vec<&str> = panel
+        .iter()
+        .filter(|message| message.status.as_deref() == Some("not_run"))
+        .filter_map(|message| message.name.as_deref())
+        .collect();
+    assert_eq!(
+        not_run,
+        vec!["vault_read"],
+        "参数不完整的调用不出面板行：{not_run:?}"
+    );
+}
+
+/// 抢占 + 该响应带 tool call 的驱动 client：第 1 轮流式产出首片后入队 steer，在**既有轮询点**
+/// 被读到即收流；`calls` 是该响应里已解析出的调用（正常收尾时才会被执行，抢占时不会）。
+struct PreemptWithCallsClient {
+    runtime: Runtime,
+    scope: VaultScope,
+    rounds: usize,
+    requests: Vec<Vec<serde_json::Value>>,
+    calls: Vec<super::llm::ToolCall>,
+}
+
+impl super::llm::LlmClient for PreemptWithCallsClient {
+    fn complete(
+        &mut self,
+        request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.rounds += 1;
+        self.requests.push(request.input.clone());
+        let mut output = super::llm::TurnOutput::default();
+        if self.rounds == 1 {
+            output.text.push_str("前半段回答");
+            sink.text_delta("前半段回答");
+            self.runtime
+                .with_session(&self.scope, |session| {
+                    session.enqueue_steer(
+                        "req-paired",
+                        vec![DeliveryPart {
+                            kind: "text".to_string(),
+                            text: Some("STEER-PROBE-PAIRED".to_string()),
+                            name: None,
+                            label: None,
+                        }],
+                        None,
+                        Vec::new(),
+                        jsonl::unix_secs_now(),
+                    )
+                })
+                .unwrap();
+            output.calls = self.calls.clone();
+            // 既有轮询点：翻真即收流（已产出的分片与已解析的调用都留在返回值里）。
+            if sink.aborted() {
+                return output;
+            }
+        }
+        output.text.push_str("后半段回答");
+        sink.text_delta("后半段回答");
+        output
+    }
+}
