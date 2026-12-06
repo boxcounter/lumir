@@ -283,7 +283,11 @@ function toShotBounds(bounds, windowBounds, shot) {
 function renderNodeLine(node, index, bbox, { actions, focused }) {
   let line = `${"  ".repeat(node.level)}- [${index}] ${node.role}`;
   const label = trimText(node.title ?? node.description ?? null);
-  if (label !== null && label !== "") line += ` (${encodeText(label)})`;
+  const quotedValue = node.valueForm === "quoted" && QUOTED_VALUE_ROLES.has(node.role);
+  // 文本控件（AXTextField / AXTextArea / AXStaticText）**有值时不带可访问名**（实测上游 dump：
+  // 空 composer 是 `AXTextArea (问点什么…) @…`，有值时是 `AXTextArea = "…" @…`，两者从不同时出现；
+  // 0 行同时带括号名与 `= "…"`）。照搬会让钉 `AXTextArea = "…"` 形态的判据恒红。
+  if (label !== null && label !== "" && !quotedValue) line += ` (${encodeText(label)})`;
   if (node.url) line += ` URL: ${node.url}`;
   if (node.valueForm === "quoted") {
     const value = trimText(node.value);
@@ -296,7 +300,7 @@ function renderNodeLine(node, index, bbox, { actions, focused }) {
   const help =
     ownHelp !== null && ownHelp !== ""
       ? ownHelp
-      : label !== null && label !== "" && HELP_FROM_LABEL_ROLES.has(node.role)
+      : label !== null && label !== "" && !quotedValue && HELP_FROM_LABEL_ROLES.has(node.role)
         ? label
         : null;
   if (help !== null && help !== "") line += ` help="${encodeText(help)}"`;

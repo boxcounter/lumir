@@ -63,6 +63,9 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
   要求**恰有一个** focused 节点（上游 dump 也只标叶子）。驱动只保留「没有 focused 后代」的那个。
 - **文本字段裁首尾空白**：上游 6773 行 dump 里 value / label / help 没有一处带首尾空白，能力侧原样
   保留（例如工具行徽章的 `"vault_read "` 会让钉行尾的判据恒红）。
+- **文本控件有值时不带可访问名**：上游 dump 里空 composer 是 `AXTextArea (问点什么…) @…`、有值时是
+  `AXTextArea = "…" @…`，两者从不同时出现（实测 0 行同时带括号名与 `= "…"`）。照搬能力侧的
+  「名 + 值」会让钉 `AXTextArea = "…"` 形态的判据恒红（core 批 726 即此）。
 - **同值 help 补回**：能力侧对**同值字段去重**（`AXTextFormatter.field` 的 `deduplicate`），于是
   `AXButton` / `AXPopUpButton` / `AXRadioButton` / `AXCheckBox` 上「与可访问名同值」的 help 被吞掉。
   上游 dump 是两者都给（实测 AXButton 4680 行里 4568 行带 help，取值与括号里的可访问名逐字相同），

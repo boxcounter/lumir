@@ -551,3 +551,19 @@ test("help 补回：能力侧对同值字段去重吞掉的 help，按同值从�
   const withoutHelp = rendered.text.replace(/ help="keys\.md"/, "");
   assert.equal(parseNodes(withoutHelp).find((n) => n.role === "AXButton").title, null, "不补 help ⇒ title 为 null ⇒ hasFiles 恒假");
 });
+
+test("文本控件有值时不带可访问名（上游 dump：空 composer 带名、有值时只有值，两者从不同时出现）", () => {
+  const tree = [
+    "AX scope=window offsets=UTF-16 bounds=global-points",
+    '  - [0] AXTextArea "问点什么…（Enter 发送，⇧Enter 换行）" valueWritable=true actions=["AXPress"] bounds=[1277.0,1174.0,722.0,41.0]',
+    '  - [1] AXTextArea "问点什么…（Enter 发送，⇧Enter 换行）" valueWritable=true = "/tmp" actions=["AXPress"] bounds=[844.0,688.0,327.0,24.0]',
+  ].join("\n");
+  const { text } = renderSnapshot({ appName: "Lumir", pid: 1, window: WINDOW, tree, shot: null, snapshotId: "S", screenshotId: "I" });
+  const [empty, filled] = parseNodes(text);
+  assert.match(empty.raw, /AXTextArea \(问点什么/, "空值时带可访问名（上游同形）");
+  assert.match(filled.raw, /AXTextArea = "\/tmp"/, "有值时只有值——钉 `AXTextArea = \"…\"` 形态的判据靠这条");
+  assert.ok(!/AXTextArea \(问点什么[^\n]*= "/.test(text), "两者不得同时出现（上游 0 行同时带名与值）");
+  // 反向必红：把名留着，`AXTextArea = "/tmp"` 判据就恒红。
+  const withLabel = text.replace('AXTextArea = "/tmp"', 'AXTextArea (问点什么…) = "/tmp"');
+  assert.ok(!/AXTextArea = "\/tmp"/.test(withLabel), "留着名就匹配不上——判据靠这条差值才有区分度");
+});
