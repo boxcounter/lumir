@@ -18,7 +18,15 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 ## computer use 能力入口
 
-- **会话内**：agent 用 `cua_run_code`。**PTC 环境须先经 bridge 初始化**（`connectCua(() => tools.cua)`，初始化一次并保留返回对象）；**非 PTC 环境 `cua` 随工具可用**。未初始化时 `globalThis.cua` 不存在（2026-12-06 本会话实测为 `undefined`）。
+- **会话内**：agent 用 `cua_run_code`。**PTC 环境须先经 bridge 初始化**（初始化一次并保留返回对象）：
+
+  ```ts
+  var { connectCua } = await import("file:///…/dsh-cua/lib/bridge.js");
+  var cua = connectCua(() => tools.cua);
+  ```
+
+  bridge 模块路径**随安装位置变化**（上面的 `…` 是占位，按本机 `node_modules/@deepseek-ai/dsh-cua/lib/bridge.js` 的实际绝对路径填）。
+  **非 PTC 环境 `cua` 随工具可用**。未初始化时 `globalThis.cua` 不存在（2026-12-06 本会话实测为 `undefined`）。
 - **给外部 harness / 脚本用**：`dsh --profile cua-mcp` —— 一个 MCP stdio server，暴露
   `cua_get_api_reference` / `cua_run_code` / `cua_reset`。每个 DSH 安装都自带该 profile bundle
   （`@deepseek-ai/dsh-cua-mcp`）；一条连接独占一个 Agent，程序里的 app / window 对象在多次调用之间保留。
@@ -30,9 +38,18 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
   printf '%s\n' '{ "name": "dsh-profile-cua-mcp", "private": true, "dependencies": {}, "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-cua-mcp"] } } }' > "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp/package.json"
   ```
 
-  `DSH_HOME` 指定 Harness home（缺省 `~/.dsh`）；`DSH_CUA_CONSENT` 选同意模式（`allow` = 本会话无人值守放行，
-  缺省 `elicit` 把请求转给 MCP 客户端）。不要用 `dsh plugin --profile cua-mcp add` 往已 compose `dsh-base` 的
-  profile 里加这个 bundle——两套 composition 声明同一批 row id。出处：`dsh-cua-mcp/README.md:31-36`、`:48`、`:105-117`。
+  环境变量：
+
+  - `DSH_HOME`：Harness home，缺省 `~/.dsh`。
+  - `DSH_CUA_CONSENT`：同意模式，`allow` = 本会话无人值守放行，缺省 `elicit` 把请求转给 MCP 客户端。
+  - `DSH_CUA_WORKSPACE`：程序的工作目录，缺省 `<DSH_HOME>/cua-mcp/workspace`。它是程序 `workspace-write` 的可写根，
+    与客户端从哪个目录启动 server 无关——套件驱动若要在仓库里跑程序，**必须**显式设它
+    （`dsh-cua-mcp/README.md:48`、`:105`、`:117`；`cordis.patch.yml:60`）。
+  - `DSH_PERMISSION_MODE`：cua-mcp 服务端的沙箱档位，缺省 `workspace-write`，此时 approval 策略随之是 `ask`；
+    设成 `danger-full-access` 时策略是 `never`（`cordis.patch.yml:59`、`:65`）。
+
+  不要用 `dsh plugin --profile cua-mcp add` 往已 compose `dsh-base` 的 profile 里加这个 bundle——两套 composition
+  声明同一批 row id。出处：`dsh-cua-mcp/README.md:31-36`、`:48`、`:105-117`；`cordis.patch.yml:59-65`。
 - **套件侧**：真机验收套件要接 DSH 的 computer use 能力，需要一层**驱动**把套件的 8 个工具
   （`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` / `set_value` / `scroll` /
   `perform_secondary_action`）翻译成 `cua_run_code` 程序——那是驱动层解耦 change 的范围，本附录只记入口。
@@ -47,11 +64,11 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 本节只记**观察到的结果**与 DSH 自述口径，**不写机制**。
 
-### 观察（2026-12-06 实测，master `ad5ba1c5`）
+### 观察（2026-12-06 自测，未留运行日志；代码基线 master `ad5ba1c5`）
 
-| 被测命令 | `workspace-write` 档 | `danger-full-access` 档 | 证据指针 |
+| 被测命令 | `workspace-write` 档 | `danger-full-access` 档 | 相关源码行 |
 |---|---|---|---|
-| `cargo test`（`src-tauri`） | 4 条失败 | 同 4 条通过 | `fs_io::tests::document_save_preserves_setgid_or_fails_without_touching_target`（`src-tauri/src/fs_io.rs:4021` 的构造前提断言）、`fs_io::tests::trash_moves_entry_out_of_vault_and_reports_human_errors`（`src-tauri/src/fs_io.rs:5236`，AppleScript `-10004`）、`harness::tools::tests::vault_move_and_delete_through_registry`（`src-tauri/src/harness/tools.rs:2380`）、`harness::subagents::tests::approval_wait_does_not_count_against_the_time_budget`（`src-tauri/src/harness/subagents.rs:3985`，级联） |
+| `cargo test`（`src-tauri`） | 4 条失败 | 同 4 条通过 | `fs_io::tests::document_save_preserves_setgid_or_fails_without_touching_target`（`src-tauri/src/fs_io.rs:4021`）、`fs_io::tests::trash_moves_entry_out_of_vault_and_reports_human_errors`（`src-tauri/src/fs_io.rs:5236`）、`harness::tools::tests::vault_move_and_delete_through_registry`（`src-tauri/src/harness/tools.rs:2380`）、`harness::subagents::tests::approval_wait_does_not_count_against_the_time_budget`（`src-tauri/src/harness/subagents.rs:3985`） |
 | perf 夹具自测（`node --test scripts/perf/{memory,keypress-startup,isolation}.test.mjs`） | `scripts/perf/isolation.test.mjs` 失败于 `scripts/perf/memory.mjs:346` 的 `spawn EPERM` | 47 条全过 | `scripts/perf/memory.mjs:346` |
 
 **机制未验证**：DSH 自述沙箱只管文件效果——`dsh-bash-sandbox/README.md:97`「File effects only — the mode vocabulary
@@ -85,3 +102,7 @@ a per-call file-access policy」。上表里 spawn 子进程、setgid 位、端�
 
 遇到拒绝标记时按上面的方式对**同一条命令**单次提权。审批被拒、或审批被禁用（自动拒绝）时停下，把限制报给
 编排方，不换手段绕过（不换解释器、不改环境变量、不改脚本）。会话本身已是 `danger-full-access` 时不需要提权。
+
+**升级成可核证据的路径**：本节观察目前**没有可 `ls` 的运行日志**（REVIEW.md「证据只在终端跑过，没落成文件或指针已失效」条：
+写不出可 `ls` 的指针就等于没跑）。要在 `workspace-write` 与 `danger-full-access` 两档下各跑一次 `cargo test`（`src-tauri`）
+与 perf 夹具自测，把输出落到 `.local/`（git 外）并在本节给出可 `ls` 的绝对路径，这一节的观察才升级成可核证据。
