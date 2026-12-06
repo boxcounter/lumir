@@ -91,7 +91,7 @@
 |---|---|---|
 | implemented | 是 | 分支 `feat/harness-agnostic-driver-dec06`，tip 见合并提交；实现提交 `f1082124`（中性化）/ `7c145d27`（shim）/ 真机跑批暴露的 shim 缺陷 `ac4e90d0`、`920f9c57`、`b9f293e0`、`bbd3de45` / 收尾与评审返修 `06863d11`、`acb1bb0f`、`690a00f8`、`95762e72`、`26e584f9`、`264eecb3`；已 merge `origin/master`（`a48fbc71`） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0（tip `a48fbc71`；SKIP 为 `tsc-visual`——该 worktree 未装 `tests/visual` 依赖，本 change 不碰视觉代码）；`bash scripts/acceptance/check-suite.sh` 全绿（exit 0，绑定同一 tip；计数随每轮加单测漂移，故不写死数字）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 40 passed / 0 failed；`docs-check.sh` PASS |
+| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0（tip `a48fbc71`；SKIP 为 `tsc-visual`——该 worktree 未装 `tests/visual` 依赖，本 change 不碰视觉代码）；`bash scripts/acceptance/check-suite.sh` 全绿（exit 0，绑定同一 tip；计数随每轮加单测漂移，故不写死数字）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 全绿（exit 0，绑定同一 tip；items 数随归档漂移，故不写死数字）；`docs-check.sh` PASS |
 | native PASS | 部分（基线 (a)） | DSH 驱动一侧：`--batch core` 33 场景 **25 PASS + 8 FAIL，0 INVALID**（最终整批，tip `690a00f8`，证据 `.local/acceptance/2026-12-06-r8-final-batch/`；逐条归因见 `tasks.md` §3 的基线表，含注入 / 粘贴 flake 族）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
 | archived | 否：待归档 | 〔待归档〕 |
 
