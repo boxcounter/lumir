@@ -499,6 +499,31 @@ pub fn error_with_retry(code: &str, message: &str, retry_turn: Option<u64>) -> s
     }
 }
 
+/// `{"type":"steer_queued","steer_id":N,"request_id":"…","arrived_ts":N}`——运行中注入的
+/// 消息进了收件箱（change add-harness-steer-message-dec06，design §2.6）。
+///
+/// **正文不在事件里**——正文真源是收件箱项 / 会话项，事件只带元数据（与 `notice` 同一纪律）。
+/// MUST NOT 进 `GATED_EVENT_TYPES`：消息可能在轮次闸门关闭的窗口到达。
+pub fn steer_queued(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_json::Value {
+    serde_json::json!({
+        "type": "steer_queued",
+        "steer_id": steer_id,
+        "request_id": request_id,
+        "arrived_ts": arrived_ts,
+    })
+}
+
+/// `{"type":"steer_consumed",…}`——收件箱里的一条消息被轮首消费、已作为用户项进会话
+///（design §2.6）。正文同样不在事件里；消费后正文在会话项 / 面板里。
+pub fn steer_consumed(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_json::Value {
+    serde_json::json!({
+        "type": "steer_consumed",
+        "steer_id": steer_id,
+        "request_id": request_id,
+        "arrived_ts": arrived_ts,
+    })
+}
+
 /// `{"type":"aborted"}`——本轮被用户停止（design §5：中断是「不再继续」，不是回滚；
 /// 已流式产出内容保留在 transcript 并标注「已停止」）。终态事件：面板收到后经
 /// 与 done/error 同一出口回 idle，composer 立即可开新一轮。

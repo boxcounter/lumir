@@ -211,6 +211,11 @@ pub fn run() {
             // abort 为 M348 新增（发送钮停止态点击，design §5「不再继续」）。
             // set_thinking_effort 为 M362 新增（思考程度档位，会话内生效、不写回配置）。
             harness::harness_send,
+            // 运行中消息注入（change add-harness-steer-message-dec06）：会话在途时消息进收件箱，
+            // 下一个轮首注入同一轮；`harness_send` 的 busy 语义不变。`harness_steer_cancel` 只从
+            // 收件箱移除一条尚未消费的消息。
+            harness::harness_steer,
+            harness::harness_steer_cancel,
             harness::harness_skills_list,
             // 失败轮次的显式重试（change add-harness-turn-retry-nov23）：只重发失败的那一次
             // provider 往返；守卫与 vision 前置闸在 `Runtime::begin_retry`。

@@ -17,6 +17,9 @@ import type { SettingsPatch } from "./bindings/SettingsPatch";
 import type { SettingsApplyOutcome } from "./bindings/SettingsApplyOutcome";
 import type { FsChange } from "./bindings/FsChange";
 import type { WithdrawOutcome } from "./bindings/WithdrawOutcome";
+import type { WithdrawnComposer } from "./bindings/WithdrawnComposer";
+import type { SteerOutcome } from "./bindings/SteerOutcome";
+import type { PendingSteerSnapshot } from "./bindings/PendingSteerSnapshot";
 import type { FsEntryChangedEvent } from "./bindings/FsEntryChangedEvent";
 import type { ReadingPositions } from "./bindings/ReadingPositions";
 import type { VaultInfo } from "./bindings/VaultInfo";
@@ -606,6 +609,34 @@ export type HarnessEvent = HarnessEventEnvelope &
 export function harnessSend(parts_json: string, context_json: string, skills_json: string): Promise<void> {
   return invoke<void>("harness_send", { parts_json, context_json, skills_json });
 }
+
+/** 运行中消息注入（change add-harness-steer-message-dec06）。`parts_json` / `context_json` /
+ *  `skills_json` 与 [`harnessSend`] 同一份投递投影与预检（后端 `send_preflight` 是唯一实现）。
+ *  `request_id` 是幂等键：同一 id 重复到达只入队一次。
+ *
+ *  回执 `disposition`：`"queued"` = 会话在途、消息已进收件箱（`steer_id` 是撤回入参）；
+ *  `"started_new_turn"` = 会话不在途、按普通发送起了新一轮（`steer_id` 为 0）。
+ *  预检类同步拒绝（图片能力闸 `harness_image_unsupported`、缺 provider 等）与普通发送同码。 */
+export function harnessSteer(
+  parts_json: string,
+  context_json: string,
+  skills_json: string,
+  request_id: string,
+): Promise<SteerOutcome> {
+  return invoke<SteerOutcome>("harness_steer", { parts_json, context_json, skills_json, request_id });
+}
+
+/** 撤回一条**尚未被轮首消费**的待注入消息（design §3）：只从收件箱移除，不碰 `input` / 面板 /
+ *  任何文件。回执是 composer 回填素材（原文在前、当前输入在后的合并由调用侧做）。
+ *  **幂等**：收件箱里已经没有这条（已被消费 / 已撤回过）时 resolve `null`——目标状态已成立，
+ *  调用方按「无事可做」处理。 */
+export function harnessSteerCancel(steer_id: number): Promise<WithdrawnComposer | null> {
+  return invoke<WithdrawnComposer | null>("harness_steer_cancel", { steer_id });
+}
+
+/** `harness_state` 快照的 `pending_steer` 字段类型（待注入气泡的重放素材；恒在场，空态为 `[]`）。
+ *  MUST NOT 并进 `messages`——它还没进会话。 */
+export type { PendingSteerSnapshot };
 
 export function harnessSkillsList(): Promise<import("./bindings/SkillSummary").SkillSummary[]> {
   return invoke("harness_skills_list");

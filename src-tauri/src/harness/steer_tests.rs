@@ -1,0 +1,738 @@
+//! 运行中消息注入（steer）的单元测试（change add-harness-steer-message-dec06）。
+//!
+//! 判据口径：每条用例都要能在**没有收件箱 / 没有轮首消费 / 没有抢占分支**的实现上红。
+//! 断言落点一律取线上形状（`llm_request` 的 `messages`、面板 `status`、`harness:event` 载荷、
+//! 盘上文件字节），不读内部中间量。
+
+use super::attachments::DeliveryPart;
+use super::events::{EventSink, StreamSink};
+use super::jsonl;
+use super::run::SessionContext;
+use super::session::{self, PendingSteer};
+use super::turn::{self, TurnInput, TurnOrigin};
+use super::xdg_test_lock;
+use super::{Runtime, VaultScope};
+use crate::config;
+use crate::fs_io::IgnorePolicy;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// `XDG_CONFIG_HOME` 是**进程全局**：本模块的用例必须与其它改 XDG 的用例串行。
+struct XdgGuard(Option<std::ffi::OsString>);
+impl Drop for XdgGuard {
+    fn drop(&mut self) {
+        match &self.0 {
+            Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
+            None => std::env::remove_var("XDG_CONFIG_HOME"),
+        }
+    }
+}
+
+struct Fixture {
+    root: PathBuf,
+    scope: VaultScope,
+    config: config::HarnessConfig,
+    runtime: Runtime,
+    _lock: std::sync::MutexGuard<'static, ()>,
+    _env: XdgGuard,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let lock = xdg_test_lock();
+        let root = std::env::temp_dir().join(format!(
+            "lumir-steer-{name}-{}-{:016x}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        let vault = root.join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("a.md"), "正文\n").unwrap();
+        let previous_env = std::env::var_os("XDG_CONFIG_HOME");
+        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let scope = VaultScope {
+            root: vault.clone(),
+            policy: {
+                let defaults = config::VaultConfig::default();
+                IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
+            },
+            vault_id: "vault-steer".to_string(),
+        };
+        Self {
+            root,
+            scope,
+            config: config::test_mock(None),
+            runtime: Runtime::default(),
+            _lock: lock,
+            _env: XdgGuard(previous_env),
+        }
+    }
+
+    fn text_part(text: &str) -> Vec<DeliveryPart> {
+        vec![DeliveryPart {
+            kind: "text".to_string(),
+            text: Some(text.to_string()),
+            name: None,
+            label: None,
+        }]
+    }
+
+    /// 入队一条 steer（`harness_steer` 命令在 busy 时的落点，逐字同一实现）。
+    fn enqueue(&self, request_id: &str, text: &str) -> (u64, bool) {
+        self.runtime
+            .with_session(&self.scope, |session| {
+                session.enqueue_steer(
+                    request_id,
+                    Self::text_part(text),
+                    None,
+                    Vec::new(),
+                    jsonl::unix_secs_now(),
+                )
+            })
+            .unwrap()
+    }
+
+    fn pending(&self, request_id: &str, text: &str) -> PendingSteer {
+        PendingSteer {
+            steer_id: 0,
+            request_id: request_id.to_string(),
+            parts: Self::text_part(text),
+            context_section: None,
+            skill_names: Vec::new(),
+            arrived_ts: jsonl::unix_secs_now(),
+        }
+    }
+
+    fn input(&self) -> Vec<serde_json::Value> {
+        self.runtime
+            .with_session(&self.scope, |session| session.input().to_vec())
+            .unwrap()
+    }
+
+    fn panel(&self) -> Vec<session::PanelMessage> {
+        self.runtime
+            .with_session(&self.scope, |session| session.panel().to_vec())
+            .unwrap()
+    }
+
+    /// 整棵临时根的「路径 → 字节」快照（撤回不得产生任何文件变化的判据）。
+    fn tree(&self) -> BTreeMap<String, Vec<u8>> {
+        fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(base, &path, out);
+                } else {
+                    let key = path
+                        .strip_prefix(base)
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string();
+                    out.insert(key, std::fs::read(&path).unwrap_or_default());
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(&self.root, &self.root, &mut out);
+        out
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// 收集事件的 sink。
+#[derive(Default)]
+struct Collect(std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>);
+
+impl EventSink for Collect {
+    fn emit(&self, payload: serde_json::Value) {
+        self.0.lock().unwrap().push(payload);
+    }
+}
+
+fn has_event(events: &[serde_json::Value], kind: &str) -> bool {
+    events
+        .iter()
+        .any(|event| event["type"].as_str() == Some(kind))
+}
+
+fn item_text(item: &serde_json::Value) -> String {
+    item["content"]
+        .as_array()
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(|part| part["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+fn is_user_item(item: &serde_json::Value) -> bool {
+    item["role"].as_str() == Some("user")
+}
+
+fn is_call_item(item: &serde_json::Value) -> bool {
+    matches!(
+        item["type"].as_str(),
+        Some("function_call") | Some("function_call_output")
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 1. 轮首消费 + 项序合同
+// ---------------------------------------------------------------------------
+
+/// 在第 N 次 `complete` **返回之后**往收件箱放一条 steer 的 client——模拟「tool call 执行中 /
+/// 两轮之间到达」：写入发生在第 1 轮响应之后，因此第 1 轮的请求里必然没有它。
+struct SteerAfterRound {
+    inner: super::llm::MockClient,
+    runtime: Runtime,
+    scope: VaultScope,
+    after_round: usize,
+    rounds: usize,
+    request_id: String,
+    text: String,
+}
+
+impl SteerAfterRound {
+    fn received_inputs(&self) -> &[Vec<serde_json::Value>] {
+        self.inner.received_inputs()
+    }
+}
+
+impl super::llm::LlmClient for SteerAfterRound {
+    fn complete(
+        &mut self,
+        request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.rounds += 1;
+        let output = self.inner.complete(request, sink);
+        if self.rounds == self.after_round {
+            let parts = vec![DeliveryPart {
+                kind: "text".to_string(),
+                text: Some(self.text.clone()),
+                name: None,
+                label: None,
+            }];
+            self.runtime
+                .with_session(&self.scope, |session| {
+                    session.enqueue_steer(
+                        &self.request_id,
+                        parts,
+                        None,
+                        Vec::new(),
+                        jsonl::unix_secs_now(),
+                    )
+                })
+                .unwrap();
+        }
+        output
+    }
+
+    fn fixture_source(&self) -> Option<&str> {
+        self.inner.fixture_source()
+    }
+
+    fn mock_script_len(&self) -> Option<usize> {
+        self.inner.mock_script_len()
+    }
+
+    fn mock_consumed(&self) -> usize {
+        self.inner.mock_consumed()
+    }
+
+    fn external_consumed(&self) -> usize {
+        self.inner.external_consumed()
+    }
+
+    fn mock_region_span(&self) -> usize {
+        self.inner.mock_region_span()
+    }
+}
+
+/// 轮首消费后注入项出现在 `llm_request.messages`，且位置在全部 `function_call` /
+/// `function_call_output` **之后**；负向断言：MUST NOT 出现在某个 `function_call` 与它配对的
+/// `function_call_output` 之间（交错即 provider 400）。
+#[test]
+fn steer_consumed_at_round_head_lands_after_every_call_item() {
+    let fx = Fixture::new("order");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let script = r#"{"responses": [
+        {"text": "先读文件。",
+         "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]},
+        {"text": "读完了。"}
+    ]}"#;
+    let mut client = SteerAfterRound {
+        inner: super::llm::MockClient::from_str(script, "steer-order").unwrap(),
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        after_round: 1,
+        rounds: 0,
+        request_id: "req-order".to_string(),
+        text: "STEER-PROBE-ORDER".to_string(),
+    };
+    turn::run_turn_for(
+        &Collect::default(),
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "这段讲了什么".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let inputs = client.received_inputs();
+    assert_eq!(inputs.len(), 2, "一轮工具往返 + 一轮收尾往返：{inputs:?}");
+    let first = &inputs[0];
+    let second = &inputs[1];
+    let probe = |item: &serde_json::Value| {
+        is_user_item(item) && item_text(item).contains("STEER-PROBE-ORDER")
+    };
+
+    // 区分度自证（REVIEW.md「断言等价于子串」条）：steer 在第 1 轮响应**之后**才到达，
+    // 第 1 轮请求里必然没有它——「注入点在轮首」因此真的被钉住，而不是恒真。
+    assert!(
+        !first.iter().any(probe),
+        "第 1 轮请求不得含注入项：{first:?}"
+    );
+    let probe_index = second
+        .iter()
+        .position(probe)
+        .expect("第 2 轮请求必须含被轮首消费的注入项");
+    let last_call_index = second
+        .iter()
+        .rposition(is_call_item)
+        .expect("第 2 轮请求必须带上一轮的调用项与输出项（否则本用例没跑到工具往返）");
+    // 正向：注入项在全部 function_call / function_call_output 之后。
+    assert!(
+        probe_index > last_call_index,
+        "注入项必须排在全部调用项之后：probe={probe_index} last_call={last_call_index}"
+    );
+    // 负向：MUST NOT 落在某个 function_call 与它配对的 function_call_output 之间。
+    for (index, item) in second.iter().enumerate() {
+        if item["type"].as_str() != Some("function_call") {
+            continue;
+        }
+        let call_id = item["call_id"].as_str().unwrap();
+        let output_index = second
+            .iter()
+            .position(|candidate| {
+                candidate["type"].as_str() == Some("function_call_output")
+                    && candidate["call_id"].as_str() == Some(call_id)
+            })
+            .expect("每个 function_call 都要有配对的输出项");
+        assert!(
+            !(probe_index > index && probe_index < output_index),
+            "注入项落进了项序禁区（call={index} output={output_index} probe={probe_index}）"
+        );
+    }
+
+    // 机器字段（design §2.6）：会话 input 里带「运行中注入」标记 + 交互来源标记；
+    // wire 前整体剥除——provider 永不看见，来源 MUST NOT 由正文文本推断。
+    let session_input = fx.input();
+    let injected = session_input
+        .iter()
+        .find(|item| probe(item))
+        .expect("会话 input 必须含注入项");
+    assert_eq!(
+        injected[turn::STEER_INJECTED_FIELD],
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        injected[turn::USER_ORIGIN_FIELD],
+        serde_json::json!(turn::USER_ORIGIN_INTERACTIVE)
+    );
+    let wire_probe = &second[probe_index];
+    assert!(
+        wire_probe.get(turn::STEER_INJECTED_FIELD).is_none(),
+        "wire 前必须剥除本地字段：{wire_probe}"
+    );
+    // 消费后收件箱为空（只入队一次、已被消费）。
+    assert!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.pending_steer().len())
+            .unwrap()
+            == 0
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 2. 幂等
+// ---------------------------------------------------------------------------
+
+/// 同一 `request_id` 重复到达只入队一次——**含已消费之后**（重试可能发生在消费之后）。
+#[test]
+fn duplicate_request_id_enqueues_once_and_survives_consumption() {
+    let fx = Fixture::new("idempotent");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+
+    let (first_id, first_duplicate) = fx.enqueue("req-dup", "STEER-PROBE-DUP");
+    let (second_id, second_duplicate) = fx.enqueue("req-dup", "STEER-PROBE-DUP");
+    assert!(!first_duplicate, "首次到达不是重复");
+    assert!(second_duplicate, "第二次到达必须被认成重复");
+    assert_eq!(first_id, second_id, "重复到达返回既有 steer_id");
+    assert_eq!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.pending_steer().len())
+            .unwrap(),
+        1,
+        "同一 request_id 只入队一次"
+    );
+
+    // 消费之后再来一次：仍不重复入队（幂等键覆盖「已消费」）。
+    let taken = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.take_pending_steer())
+        .unwrap();
+    assert_eq!(taken.len(), 1);
+    let (third_id, third_duplicate) = fx.enqueue("req-dup", "STEER-PROBE-DUP");
+    assert!(third_duplicate);
+    assert_eq!(third_id, first_id);
+    assert_eq!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.pending_steer().len())
+            .unwrap(),
+        0,
+        "已消费的 request_id 不得复活成第二条"
+    );
+    fx.runtime.release_turn(&fx.scope);
+}
+
+// ---------------------------------------------------------------------------
+// 3. 最后一轮抢占
+// ---------------------------------------------------------------------------
+
+/// 第 1 轮在流式期间到达 steer 的 client：写收件箱后在**既有轮询点**（`StreamSink::aborted`，
+/// SSE 读循环 / mock 分片节拍唯一会问的那个口）被读到，翻真即收流、已产出保留。
+struct PreemptMidStreamClient {
+    runtime: Runtime,
+    scope: VaultScope,
+    rounds: usize,
+    requests: Vec<Vec<serde_json::Value>>,
+    /// 第 1 轮流式期间到达的 steer 文本；None = 不注入。
+    steer_text: Option<String>,
+    /// 第 1 轮流式期间是否同时请求停止（stopping 档）。
+    request_abort: bool,
+}
+
+impl super::llm::LlmClient for PreemptMidStreamClient {
+    fn complete(
+        &mut self,
+        request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.rounds += 1;
+        self.requests.push(request.input.clone());
+        let mut output = super::llm::TurnOutput::default();
+        output.text.push_str("前半段回答");
+        sink.text_delta("前半段回答");
+        if self.rounds == 1 {
+            if let Some(text) = self.steer_text.clone() {
+                self.runtime
+                    .with_session(&self.scope, |session| {
+                        session.enqueue_steer(
+                            "req-preempt",
+                            vec![DeliveryPart {
+                                kind: "text".to_string(),
+                                text: Some(text),
+                                name: None,
+                                label: None,
+                            }],
+                            None,
+                            Vec::new(),
+                            jsonl::unix_secs_now(),
+                        )
+                    })
+                    .unwrap();
+            }
+            if self.request_abort {
+                self.runtime.request_abort(&self.scope).unwrap();
+            }
+            // 既有轮询点：翻真即收流（已产出的分片保留在返回值里）。
+            if sink.aborted() {
+                return output;
+            }
+        }
+        output.text.push_str("后半段回答");
+        sink.text_delta("后半段回答");
+        output
+    }
+}
+
+/// 最后一轮抢占：流式中止、已产出保留并标「被你的消息打断」、**无 `aborted` 终态**、同轮继续。
+#[test]
+fn last_round_steer_preempts_stream_without_aborted_terminal() {
+    let fx = Fixture::new("preempt");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = PreemptMidStreamClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        requests: Vec::new(),
+        steer_text: Some("STEER-PROBE-PREEMPT".to_string()),
+        request_abort: false,
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "写一段长回答".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    // 同轮继续：抢占后 `continue` 进下一轮（rounds 照常 +1）。
+    assert_eq!(client.rounds, 2, "抢占后必须在同一轮里继续下一次往返");
+    let events = seen.lock().unwrap().clone();
+    assert!(
+        !has_event(&events, "aborted"),
+        "steer 抢占 MUST NOT 发 aborted 终态：{events:?}"
+    );
+    assert!(has_event(&events, "done"), "本轮仍以 done 收口：{events:?}");
+    assert!(
+        has_event(&events, "steer_consumed"),
+        "抢占后 drain 收件箱并发出消费事件：{events:?}"
+    );
+
+    // 已产出保留 + 标注「被你的消息打断」（MUST NOT 是 stopped）。
+    let panel = fx.panel();
+    let partial = panel
+        .iter()
+        .find(|message| message.text.as_deref() == Some("前半段回答"))
+        .expect("被抢占的半截回答必须留在面板上");
+    assert_eq!(
+        partial.status.as_deref(),
+        Some(turn::PANEL_STATUS_STEER_INTERRUPTED),
+        "半截回答必须标「被你的消息打断」"
+    );
+    assert!(
+        !panel
+            .iter()
+            .any(|message| message.status.as_deref() == Some("stopped")),
+        "steer 打断 MUST NOT 标「已停止」（那是用户主动停止的语义）：{panel:?}"
+    );
+
+    // 第 2 轮请求里：半截 assistant 项 + 注入的 user 项都在（消息真的送回了模型）。
+    let second = &client.requests[1];
+    assert!(
+        second.iter().any(|item| {
+            item["role"].as_str() == Some("assistant") && item_text(item).contains("前半段回答")
+        }),
+        "半截产出必须进下一轮请求：{second:?}"
+    );
+    assert!(
+        second
+            .iter()
+            .any(|item| { is_user_item(item) && item_text(item).contains("STEER-PROBE-PREEMPT") }),
+        "注入项必须在同轮送回模型：{second:?}"
+    );
+    // 第 1 轮请求里没有注入项（它是在流式期间才到达的）。
+    assert!(
+        !client.requests[0]
+            .iter()
+            .any(|item| { is_user_item(item) && item_text(item).contains("STEER-PROBE-PREEMPT") }),
+        "注入项不得出现在它到达之前的那次请求里"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 4. stopping 期间 steer 不撤销停止
+// ---------------------------------------------------------------------------
+
+/// stopping 期间到达的 steer：MUST NOT 抢占、MUST NOT 撤销停止；本轮照常以 `aborted` 收口，
+/// 消息留在收件箱里等收口转新一轮（§2.5 的输入）。
+#[test]
+fn steer_during_stopping_neither_preempts_nor_cancels_the_stop() {
+    let fx = Fixture::new("stopping");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = PreemptMidStreamClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        requests: Vec::new(),
+        steer_text: Some("STEER-PROBE-STOPPING".to_string()),
+        request_abort: true,
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "写一段长回答".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    assert_eq!(
+        client.rounds, 1,
+        "停止后 MUST NOT 再开一轮（steer 不得抢占）"
+    );
+    let events = seen.lock().unwrap().clone();
+    assert!(has_event(&events, "aborted"), "停止照常收口：{events:?}");
+    assert!(!has_event(&events, "done"), "停止轮不发 done：{events:?}");
+    assert!(
+        !has_event(&events, "steer_consumed"),
+        "stopping 期间的 steer MUST NOT 被本轮消费：{events:?}"
+    );
+    let panel = fx.panel();
+    assert!(
+        panel
+            .iter()
+            .any(|message| message.status.as_deref() == Some("stopped")),
+        "已产出内容仍标「已停止」：{panel:?}"
+    );
+    // 停止标志没有被 steer 撤销。
+    assert!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.abort_requested())
+            .unwrap(),
+        "steer MUST NOT 撤销停止"
+    );
+    // 收口后收件箱仍非空 —— 这就是「收口转新一轮」（§2.5）的输入。
+    let pending = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.take_pending_steer())
+        .unwrap();
+    assert_eq!(pending.len(), 1, "消息必须留在收件箱里等收口转新一轮");
+    assert_eq!(pending[0].request_id, "req-preempt");
+}
+
+// ---------------------------------------------------------------------------
+// 5. 收口转新一轮：逐条入队为连续 user 项
+// ---------------------------------------------------------------------------
+
+/// 收口转新一轮的批次（`TurnInput::SteerBatch`，`start_turn_steer_batch` 喂给线程体的同一形态）：
+/// 多条待注入消息按到达顺序入队为同一轮里**连续的 user 项**，MUST NOT 合并成一条。
+#[test]
+fn close_out_batch_enqueues_each_message_as_its_own_user_item() {
+    let fx = Fixture::new("batch");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut ctx = SessionContext::new(&sink, &fx.runtime, &fx.scope, &fx.config);
+    let items = vec![
+        fx.pending("req-a", "STEER-BATCH-A"),
+        fx.pending("req-b", "STEER-BATCH-B"),
+    ];
+    let script = r#"{"responses": [{"text": "好的。"}]}"#;
+    let mut client = super::llm::MockClient::from_str(script, "steer-batch").unwrap();
+    let _ = turn::run_turn_core_with_mode(
+        &mut ctx,
+        &fx.config,
+        TurnInput::SteerBatch { items },
+        TurnOrigin::Interactive,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let input = client.received_inputs()[0].clone();
+    let users: Vec<String> = input
+        .iter()
+        .filter(|item| is_user_item(item))
+        .map(item_text)
+        .collect();
+    assert_eq!(
+        users,
+        vec!["STEER-BATCH-A".to_string(), "STEER-BATCH-B".to_string()],
+        "两条待注入消息必须是两条连续 user 项（按到达顺序），MUST NOT 合并：{input:?}"
+    );
+    // 面板同源：两条 user 行。
+    let panel = fx.panel();
+    let panel_users: Vec<&str> = panel
+        .iter()
+        .filter(|message| message.role == "user")
+        .filter_map(|message| message.text.as_deref())
+        .collect();
+    assert_eq!(panel_users, vec!["STEER-BATCH-A", "STEER-BATCH-B"]);
+    // 两条各发一次消费事件。
+    let events = seen.lock().unwrap().clone();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["type"].as_str() == Some("steer_consumed"))
+            .count(),
+        2,
+        "每条各发一次 steer_consumed：{events:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 6. 收件箱撤回不产生任何文件变化
+// ---------------------------------------------------------------------------
+
+/// 未消费的 steer 可撤回：只从收件箱移除——`input`、面板与**盘上任何文件**都不变。
+#[test]
+fn steer_cancel_removes_from_inbox_without_touching_any_file() {
+    let fx = Fixture::new("cancel");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    // 先跑一轮，让留存文件真实在场（否则「没有文件变化」在空目录上恒真，
+    // REVIEW.md「断言等价于子串」条）。
+    let script = r#"{"responses": [{"text": "读完了。"}]}"#;
+    let mut client = super::llm::MockClient::from_str(script, "steer-cancel").unwrap();
+    turn::run_turn_for(
+        &Collect::default(),
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "这段讲了什么".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let before_tree = fx.tree();
+    assert!(
+        !before_tree.is_empty(),
+        "跑过一轮之后盘上必须有留存文件，否则本用例的负向断言恒真"
+    );
+    let before_input = fx.input();
+    let before_panel = fx.panel();
+
+    let (steer_id, _) = fx.enqueue("req-cancel", "STEER-PROBE-CANCEL");
+    // 入队本身也不落盘（消费之前只在内存里）。
+    assert_eq!(fx.tree(), before_tree, "入队 MUST NOT 产生任何文件变化");
+    assert_eq!(fx.input(), before_input, "入队 MUST NOT 写 input");
+    assert_eq!(fx.panel().len(), before_panel.len(), "入队 MUST NOT 写面板");
+
+    let removed = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.remove_pending_steer(steer_id))
+        .unwrap()
+        .expect("收件箱里必须有这条消息");
+    assert_eq!(removed.request_id, "req-cancel");
+    assert_eq!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.pending_steer().len())
+            .unwrap(),
+        0,
+        "撤回后收件箱为空"
+    );
+    assert_eq!(fx.tree(), before_tree, "撤回 MUST NOT 产生任何文件变化");
+    assert_eq!(fx.input(), before_input, "撤回 MUST NOT 写 input");
+    assert_eq!(fx.panel().len(), before_panel.len(), "撤回 MUST NOT 写面板");
+    // 再撤一次：幂等地找不到（不是错误地重复删除）。
+    assert!(fx
+        .runtime
+        .with_session(&fx.scope, |session| session.remove_pending_steer(steer_id))
+        .unwrap()
+        .is_none());
+    assert_eq!(fx.tree(), before_tree);
+}

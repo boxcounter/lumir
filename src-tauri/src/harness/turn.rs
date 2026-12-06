@@ -305,6 +305,25 @@ pub fn run_turn_resume<R: tauri::Runtime>(
     );
 }
 
+/// 收口转新一轮的线程入口（change add-harness-steer-message-dec06，design §2.5）：收件箱内容
+/// 起一次普通交互轮。与 [`run_turn`] 共用同一个线程体（`run_turn_inner`），只是输入形态不同。
+pub fn run_turn_steer_batch<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    runtime: Runtime,
+    scope: VaultScope,
+    config: HarnessConfig,
+    items: Vec<super::session::PendingSteer>,
+) {
+    run_turn_inner(
+        app,
+        runtime,
+        scope,
+        config,
+        TurnInput::SteerBatch { items },
+        TurnOrigin::Interactive,
+    );
+}
+
 /// `run_turn` 与 `run_turn_resume` 共用的线程体。
 fn run_turn_inner<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -427,6 +446,29 @@ fn run_turn_inner<R: tauri::Runtime>(
             })
         {
             eprintln!("lumir: 会话标题线程启动失败：{e}");
+        }
+    }
+    // —— 收口转新一轮（change add-harness-steer-message-dec06，design §2.5）——
+    // 本轮以 done / aborted / error / 触顶 / 压缩任一方式收口后收件箱仍非空 ⇒ 以收件箱内容起一次
+    // **普通交互轮**（复用 `acquire_turn` + 起线程的同一条运行实现），MUST NOT 让用户重发。
+    //
+    // 取走收件箱与 `harness_steer` 的入队在**同一把会话锁**里线性化：`release_turn` 之后到达的
+    // steer 看到的是「不 busy」→ 直接按普通发送起新一轮；之前到达的落在这里。无人值守运行槽
+    // （isolated）没有面板收件箱，不参与。
+    if !runtime.is_isolated() {
+        let pending = runtime
+            .with_session(&scope, |session| session.take_pending_steer())
+            .unwrap_or_default();
+        if !pending.is_empty() {
+            if let Err(e) = super::start_turn_steer_batch(
+                app.clone(),
+                runtime.clone(),
+                scope.clone(),
+                config.clone(),
+                pending,
+            ) {
+                eprintln!("lumir: 收件箱转新一轮失败（{}）：{}", e.code, e.message);
+            }
         }
     }
 }
@@ -589,6 +631,12 @@ pub(crate) enum TurnInput {
     Resume {
         user_text: String,
     },
+    /// 收口转新一轮（change add-harness-steer-message-dec06，design §2.5）：收件箱里的待注入
+    /// 消息起一次**普通交互轮**，逐条按到达顺序入队为**连续的 user 项**——MUST NOT 合并成一条
+    /// （合并会丢卡片与附件结构）。
+    SteerBatch {
+        items: Vec<super::session::PendingSteer>,
+    },
 }
 
 /// 轮次来源（change add-harness-turn-retry-nov23 design §8）：只有交互用户轮与重试轮允许
@@ -646,6 +694,15 @@ pub(crate) const USER_ORIGIN_FIELD: &str = "lumir_user_origin";
 
 /// [`USER_ORIGIN_FIELD`] 的唯一取值（只有交互发送 / 重试轮会写它）。
 pub(crate) const USER_ORIGIN_INTERACTIVE: &str = "interactive";
+
+/// 运行中注入（steer）用户项的机器字段（change add-harness-steer-message-dec06，design §2.6）：
+/// 「这一条是运行中注入的」——来源 MUST NOT 由正文文本推断。与 [`USER_ORIGIN_FIELD`] 同纪律：
+/// 随 `llm_request.messages` 与 `withdraw_seed` 持久化，provider wire 前由 `attachments` 剥除。
+pub(crate) const STEER_INJECTED_FIELD: &str = "lumir_steer_injected";
+
+/// 被打断的半截回答在面板上的标注值（design §2.4 / §5）：复用「已停止」的 meta 行位，
+/// 只换文案——`stopped` 是用户主动停止的语义，MUST NOT 用在 steer 打断上。
+pub(crate) const PANEL_STATUS_STEER_INTERRUPTED: &str = "steer_interrupted";
 
 /// 一条 input 项是否为交互用户消息（恢复期重建撤回目标的唯一判据）。
 pub(crate) fn is_interactive_user_item(item: &serde_json::Value) -> bool {
@@ -910,6 +967,137 @@ fn explicit_skill_parts<C: RunContext>(
     (parts, traces)
 }
 
+/// 一条用户消息入队的结果（面板文本投影 + 显式 Skill 痕迹，供调用侧发事件 / 取命名素材）。
+struct EnqueuedUser {
+    panel_text: String,
+    traces: Vec<ExplicitSkillTrace>,
+}
+
+/// 一条用户消息按**既有入队口径**压入会话（LLM 侧 input 项 + 面板侧 user 行 + 痕迹行）。
+///
+/// 三个调用点共用这一处——普通发送（`TurnInput::User`）、收口转新一轮的 steer 批次
+///（`TurnInput::SteerBatch`）与轮首消费（[`drain_pending_steer`]）；MUST NOT 另抄一份入队逻辑
+///（REVIEW.md「同一语义两处真源」条）。
+///
+/// - `interactive_origin`：打 [`USER_ORIGIN_FIELD`]（只有交互发送 / 重试轮与 steer 项带它——
+///   后台通知不带，撤回守卫据此把「非交互来源的 user 项」与 steer 项分开）。
+/// - `steer_injected`：打 [`STEER_INJECTED_FIELD`]（「运行中注入」机器字段，来源 MUST NOT 由
+///   正文文本推断）。
+/// - `record_withdraw_target`：只有**本轮那条交互用户消息**为真——steer 项 MUST NOT 改撤回
+///   目标（design §2.3 / §3：撤回目标仍是本轮那条交互用户消息，steer 项随该轮一并移除）。
+///
+/// 留存口径：user 消息不进 sidecar——它逐字节在下一条 `llm_request.messages` 里。
+#[allow(clippy::too_many_arguments)]
+fn enqueue_user_message<C: RunContext>(
+    ctx: &mut C,
+    skills: &[super::context::SkillEntry],
+    parts: Vec<super::attachments::DeliveryPart>,
+    context_section: Option<String>,
+    skill_names: &[String],
+    interactive_origin: bool,
+    steer_injected: bool,
+    record_withdraw_target: bool,
+) -> Result<EnqueuedUser, CommandError> {
+    // 显式 Skill 的执行期加载在**会话锁外**做（`decide` 自己会取会话锁）。
+    let (explicit_parts, explicit_traces) = explicit_skill_parts(ctx, skills, skill_names);
+    let context_section_for_session = context_section.clone();
+    let traces_for_session = explicit_traces.clone();
+    ctx.with_session(|s| {
+        let parts = super::attachments::apply_context_section(parts, context_section.as_deref());
+        let mut item = super::attachments::user_item_of_parts(&parts);
+        // 来源标记（change withdraw-restored-user-message-nov27）：只有交互发送 / 重试轮（与
+        // 本 change 的 steer 项）的用户项带它——cron（含交互槽）/ 自动唤醒 / 子运行走同一条
+        // 入队路径但不打标。随 `llm_request.messages` 与 `withdraw_seed` 持久化，wire 前由
+        // attachments 剥除。
+        if interactive_origin {
+            item[USER_ORIGIN_FIELD] = serde_json::json!(USER_ORIGIN_INTERACTIVE);
+        }
+        if steer_injected {
+            item[STEER_INJECTED_FIELD] = serde_json::json!(true);
+        }
+        if let Some(content) = item["content"].as_array_mut() {
+            content.extend(explicit_parts);
+        }
+        if !traces_for_session.is_empty() {
+            // 痕迹随消息进 input / llm_request.messages（wire 前由 attachments 剥离）：
+            // 它只描述「哪个名字、成没成、为什么」，正文不在其中。
+            item[SKILL_TRACE_FIELD] = serde_json::to_value(&traces_for_session).unwrap_or_default();
+        }
+        let panel_text = item["content"]
+            .as_array()
+            .and_then(|content| super::attachments::panel_text_of_content(content))
+            .unwrap_or_default();
+        // 撤回目标的两份下标在**入队前**取：input 是即将压入的 user 项，panel 是同一条消息
+        // 的 user 行（痕迹行紧随其后）。撤回只认这两个下标——MUST NOT 用「最后一条 role=user」
+        // 反推，后台通知也是 user 项（change add-harness-message-withdraw-nov26）。
+        let withdraw_target = super::session::WithdrawTarget {
+            input: s.input().len(),
+            panel: s.panel_len(),
+        };
+        s.push_input(item);
+        s.push_panel(PanelMessage {
+            role: "user".into(),
+            text: Some(panel_text.clone()),
+            summary: None,
+            name: None,
+            web_input: None,
+            status: None,
+            reasoning: None,
+            decision: None,
+            ts: jsonl::unix_secs_now(),
+        });
+        // 痕迹行紧跟用户消息（live 与恢复同一顺序）：行的构造走 `explicit_skill_panel_message`
+        // 单一出口，恢复路径从同一份痕迹数组重建。
+        for trace in &traces_for_session {
+            s.push_panel(explicit_skill_panel_message(trace));
+        }
+        if record_withdraw_target {
+            s.set_withdraw_target(withdraw_target);
+        }
+        s.set_current_context(context_section_for_session);
+        EnqueuedUser {
+            panel_text,
+            traces: traces_for_session,
+        }
+    })
+}
+
+/// 轮首消费（change add-harness-steer-message-dec06，design §2.3）：drain 收件箱，按到达顺序
+/// 逐条按既有入队口径压入会话。
+///
+/// **注入点只有这一处**——循环头、`build_request` 之前，也就是上一轮 `flush_call_items` 之后：
+/// 注入项因此恒在全部 `function_call` / `function_call_output` **之后**，MUST NOT 落在两者之间
+///（同一批调用交错即被 provider 以 400 拒绝，见 `session::function_call_item` 的项序合同）。
+///
+/// 不改 `withdraw_target`、不加 `rounds` 计数。
+fn drain_pending_steer<C: RunContext>(
+    ctx: &mut C,
+    skills: &[super::context::SkillEntry],
+) -> Result<(), CommandError> {
+    let pending = ctx.with_session(|session| session.take_pending_steer())?;
+    for item in pending {
+        let enqueued = enqueue_user_message(
+            ctx,
+            skills,
+            item.parts,
+            item.context_section,
+            &item.skill_names,
+            true,
+            true,
+            false,
+        )?;
+        for trace in &enqueued.traces {
+            emit_explicit_skill_trace(ctx, trace);
+        }
+        ctx.sink().emit(events::steer_consumed(
+            item.steer_id,
+            &item.request_id,
+            item.arrived_ts,
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     ctx: &mut C,
     config: &HarnessConfig,
@@ -926,6 +1114,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     let mut parts: Option<DeliveryInput> = None;
     let mut context_section: Option<String> = None;
     let mut skill_names: Vec<String> = Vec::new();
+    let mut steer_batch: Option<Vec<super::session::PendingSteer>> = None;
     match input {
         TurnInput::User {
             parts: user_parts,
@@ -939,6 +1128,10 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         }
         TurnInput::Preloaded { user_text } => preloaded = Some(user_text),
         TurnInput::Resume { user_text } => resumed_user_text = Some(user_text),
+        TurnInput::SteerBatch { items } => {
+            ctx.begin_user_turn();
+            steer_batch = Some(items);
+        }
     }
     // 轮次来源（change add-harness-message-withdraw-nov26）：撤回入口只对交互发送 / 重试轮
     // 开放。记在**轮次真正开跑**的这一刻——起线程失败不会走到这里，因此不会把上一轮的来源
@@ -958,69 +1151,60 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     let root = ctx.vault_root().to_path_buf();
     let skills = super::context::discover_skills(&root);
     if let Some(parts) = parts {
-        let (explicit_parts, explicit_traces) = explicit_skill_parts(ctx, &skills, &skill_names);
-        // 事件在入队成功之后发（与面板行的相对次序无关，但失败发送不留下幽灵事件）。
-        let traces_for_events = explicit_traces.clone();
-        let context_section_for_session = context_section.clone();
-        let enqueue = ctx.with_session(|s| {
-            let parts =
-                super::attachments::apply_context_section(parts.0, context_section.as_deref());
-            let mut item = super::attachments::user_item_of_parts(&parts);
-            // 来源标记（change withdraw-restored-user-message-nov27）：只有交互发送 / 重试轮的
-            // 用户项带它——cron（含交互槽）/ 自动唤醒 / 子运行走同一条入队路径但不打标，
-            // 恢复期据此区分「用户发出的那一句」与同形的后台通知。随 `llm_request.messages`
-            // 与 `withdraw_seed` 持久化，wire 前由 attachments 剥除。
-            if origin.is_interactive() {
-                item[USER_ORIGIN_FIELD] = serde_json::json!(USER_ORIGIN_INTERACTIVE);
+        let enqueued = enqueue_user_message(
+            ctx,
+            &skills,
+            parts.0,
+            context_section,
+            &skill_names,
+            origin.is_interactive(),
+            false,
+            true,
+        );
+        match enqueued {
+            Ok(enqueued) => {
+                turn_user_text = strip_context_section(&enqueued.panel_text).to_string();
+                // 事件在入队成功之后发（与面板行的相对次序无关，但失败发送不留下幽灵事件）。
+                for trace in &enqueued.traces {
+                    emit_explicit_skill_trace(ctx, trace);
+                }
             }
-            if let Some(content) = item["content"].as_array_mut() {
-                content.extend(explicit_parts);
+            Err(e) => {
+                emit_terminal(ctx, events::error(&e.code, &e.message));
+                return None;
             }
-            if !explicit_traces.is_empty() {
-                // 痕迹随消息进 input / llm_request.messages（wire 前由 attachments 剥离）：
-                // 它只描述「哪个名字、成没成、为什么」，正文不在其中。
-                item[SKILL_TRACE_FIELD] =
-                    serde_json::to_value(&explicit_traces).unwrap_or_default();
-            }
-            let panel_text = item["content"]
-                .as_array()
-                .and_then(|content| super::attachments::panel_text_of_content(content))
-                .unwrap_or_default();
-            turn_user_text = strip_context_section(&panel_text).to_string();
-            // 撤回目标的两份下标在**入队前**取：input 是即将压入的 user 项，panel 是同一条消息
-            // 的 user 行（痕迹行紧随其后）。撤回只认这两个下标——MUST NOT 用「最后一条 role=user」
-            // 反推，后台通知也是 user 项（change add-harness-message-withdraw-nov26）。
-            let withdraw_target = super::session::WithdrawTarget {
-                input: s.input().len(),
-                panel: s.panel_len(),
-            };
-            s.push_input(item);
-            s.push_panel(PanelMessage {
-                role: "user".into(),
-                text: Some(panel_text),
-                summary: None,
-                name: None,
-                web_input: None,
-                status: None,
-                reasoning: None,
-                decision: None,
-                ts: jsonl::unix_secs_now(),
-            });
-            // 痕迹行紧跟用户消息（live 与恢复同一顺序）：行的构造走 `explicit_skill_panel_message`
-            // 单一出口，恢复路径从同一份痕迹数组重建。
-            for trace in &explicit_traces {
-                s.push_panel(explicit_skill_panel_message(trace));
-            }
-            s.set_withdraw_target(withdraw_target);
-            s.set_current_context(context_section_for_session);
-            // 留存口径：user 消息不进 sidecar——它逐字节在下一条 llm_request.messages 里。
-        });
-        if let Err(e) = enqueue {
-            emit_terminal(ctx, events::error(&e.code, &e.message));
-            return None;
         }
-        for trace in &traces_for_events {
-            emit_explicit_skill_trace(ctx, trace);
+    }
+    // 收口转新一轮（steer §2.5）：收件箱内容逐条按到达顺序入队为**连续 user 项**，
+    // MUST NOT 合并成一条。
+    if let Some(items) = steer_batch {
+        for item in items {
+            let enqueued = enqueue_user_message(
+                ctx,
+                &skills,
+                item.parts,
+                item.context_section,
+                &item.skill_names,
+                true,
+                true,
+                false,
+            );
+            match enqueued {
+                Ok(enqueued) => {
+                    for trace in &enqueued.traces {
+                        emit_explicit_skill_trace(ctx, trace);
+                    }
+                }
+                Err(e) => {
+                    emit_terminal(ctx, events::error(&e.code, &e.message));
+                    return None;
+                }
+            }
+            ctx.sink().emit(events::steer_consumed(
+                item.steer_id,
+                &item.request_id,
+                item.arrived_ts,
+            ));
         }
     }
     // 中断标注的 base：本轮起点（user 消息已入队）——`abort_turn` 只在此后的消息里
@@ -1068,6 +1252,16 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
             script_len,
         );
 
+        // —— 轮首消费（steer，design §2.3）——
+        // 注入点只有这一处：`flush_call_items`（上一轮末）之后、`build_request` 之前。
+        // `aborted()` 已置时不消费——留给收口转新一轮（§2.5）。
+        if !ctx.aborted() {
+            if let Err(e) = drain_pending_steer(ctx, &skills) {
+                emit_terminal(ctx, events::error(&e.code, &e.message));
+                return None;
+            }
+        }
+
         let request = build_request(ctx);
         // 发送量（M463）：实际会发的 body 字节数，与发送共用 client 的同一份 body 构造
         //（wire 展开只此一份），紧贴发送点取。
@@ -1079,9 +1273,16 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         // （`aborted()`）——流式期间点停止即收流，已产出内容留在 `output` 里。思考块序号在
         // 本轮开始时定下：一次 LLM 往返最多一个思考块，该块的所有分片共用同一序号。
         let aborted = || ctx.aborted();
+        // steer 流式抢占（design §2.4）：与 `aborted()` **共用同一处轮询点**——`StreamSink::aborted`
+        // 是 SSE 读循环 / mock 分片节拍唯一会问的那个口，MUST NOT 另起第二套轮询或第二条收流路径。
+        // `preempted` 记「这一轮的流真的被 steer 收掉了」，供收流后区分「正常完成」与「被抢占」。
+        let steer_preempt = || ctx.steer_preempt();
+        let preempted = std::sync::atomic::AtomicBool::new(false);
         let stream = TurnStreamSink {
             sink: ctx.sink(),
             aborted: &aborted,
+            steer_preempt: &steer_preempt,
+            preempted: &preempted,
             reasoning_block,
         };
         // provider 请求闸（design §12.3）：父会话自己的往返优先、子请求 FIFO；cron 与子运行
@@ -1089,6 +1290,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         let request_permit = ctx.request_permit();
         let output = client.complete(&request, &stream);
         drop(request_permit);
+        let steer_preempted = preempted.load(std::sync::atomic::Ordering::SeqCst);
         // 翻译层诊断（chat 方言的悬空 function_call 丢弃等）：翻译期事件 wire 不可推导，
         // 按 sidecar 记录入留存（与本轮请求-响应同文件、紧贴发送点）。
         record_wire_diagnostics(ctx, client.take_wire_diagnostics());
@@ -1129,6 +1331,20 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         if ctx.aborted() {
             abort_turn(ctx, panel_base, &output);
             return None;
+        }
+
+        // —— 最后一轮抢占式注入（steer，design §2.4）——
+        // 流式被 steer 收掉：已产出内容按既有口径入 `input` / 面板并标注「被你的消息打断」；
+        // **不**发 `aborted` 终态、**不** `finish_turn`；drain 收件箱后 `continue` 进下一轮。
+        // `abort_requested` 已置时 steer 不抢占（`steer_preempt` 恒假），因此这里不会与停止抢道。
+        // 本轮若已带错误（错误帧先到），按既有错误路径收口——收件箱由 §2.5 转新一轮。
+        if steer_preempted && output.error.is_none() {
+            steer_interrupt_turn(ctx, &output);
+            if let Err(e) = drain_pending_steer(ctx, &skills) {
+                emit_terminal(ctx, events::error(&e.code, &e.message));
+                return None;
+            }
+            continue;
         }
 
         // —— 错误路径：上下文超限可压缩重试一次，其余错误即终态 ——
@@ -1501,6 +1717,45 @@ fn abort_turn<C: RunContext>(ctx: &mut C, panel_base: usize, output: &llm::TurnO
     }
 }
 
+/// 被 steer 抢占的半截回答收口（change add-harness-steer-message-dec06，design §2.4）：
+///
+/// - **已产出保留**：`output` 里本轮拿到的文本 / 思考回放项照常入 `input` 与面板，面板消息标
+///   [`PANEL_STATUS_STEER_INTERRUPTED`]（「被你的消息打断」）——MUST NOT 标 `stopped`，那是用户
+///   主动停止的语义；
+/// - **不发 `aborted` 终态、不 `finish_turn`**：本轮继续，调用侧 drain 收件箱后 `continue`；
+/// - **不压任何调用项**：`output.calls` 只在流正常收尾时才有意义，抢占时 MUST NOT 入 input，
+///   否则会留下没有 `function_call_output` 的悬空调用（provider 400）；
+/// - 分片不在这里补发（M369）：正文 / 思考分片已由 [`TurnStreamSink`] 即时转发过；
+/// - 如实留痕：JSONL 记 `turn_steer_interrupted`（wire 不可推导的用户决策，与 `turn_aborted` 同族）。
+fn steer_interrupt_turn<C: RunContext>(ctx: &mut C, output: &llm::TurnOutput) {
+    let assistant_text = output.text.clone();
+    let _ = ctx.with_session(|s| {
+        if !assistant_text.is_empty() {
+            for item in session::assistant_item(&assistant_text, output.reasoning.as_ref()) {
+                s.push_input(item);
+            }
+            s.push_panel(PanelMessage {
+                role: "assistant".into(),
+                text: Some(assistant_text.clone()),
+                summary: None,
+                name: None,
+                web_input: None,
+                status: Some(PANEL_STATUS_STEER_INTERRUPTED.into()),
+                reasoning: None,
+                decision: None,
+                ts: jsonl::unix_secs_now(),
+            });
+        } else if let Some(reasoning) = output.reasoning.as_ref() {
+            // 只有思考、还没正文就被抢占：回放项照常入 input（M306 纪律），面板不落空正文行。
+            for item in session::assistant_item("", Some(reasoning)) {
+                s.push_input(item);
+            }
+        }
+        s.jsonl()
+            .record(&serde_json::json!({"kind": "turn_steer_interrupted"}));
+    });
+}
+
 /// 流式增量 → 面板事件的转发器（M369 真流式）：`llm` 的解析层在流中调用它。
 ///
 /// 事件形状收在这里（解析层不该知道 `text_chunk` / `reasoning_chunk` 的字段，也不该知道
@@ -1512,6 +1767,11 @@ struct TurnStreamSink<'a> {
     sink: &'a dyn EventSink,
     /// 在途停止的判据（上下文注入；不持有 `&mut ctx`，流式期间只读）。
     aborted: &'a dyn Fn() -> bool,
+    /// 运行中注入的抢占判据（design §2.4）：与 `aborted` **同一个轮询口**里加查，
+    /// MUST NOT 另起第二套轮询或第二条收流路径。
+    steer_preempt: &'a dyn Fn() -> bool,
+    /// 本轮流是否**真的**被 steer 收掉（收流后据此区分「正常完成」与「被抢占」）。
+    preempted: &'a std::sync::atomic::AtomicBool,
     /// 本轮思考块序号：一次 LLM 往返最多一块，该块的全部思考分片共用它。
     reasoning_block: u32,
 }
@@ -1526,8 +1786,18 @@ impl StreamSink for TurnStreamSink<'_> {
             .emit(events::reasoning_chunk(delta, self.reasoning_block));
     }
 
+    /// 流式期间的唯一轮询口（SSE 读循环 / mock 分片节拍都只问这一个）：
+    /// 先问停止、再问 steer 抢占——两者共用这一处，返回真即收流，已产出的分片保留。
     fn aborted(&self) -> bool {
-        (self.aborted)()
+        if (self.aborted)() {
+            return true;
+        }
+        if (self.steer_preempt)() {
+            self.preempted
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            return true;
+        }
+        false
     }
 }
 
@@ -3976,8 +4246,8 @@ mod tests {
             .unwrap_or(source);
         assert_eq!(
             calls_of(production, "emit_terminal"),
-            8,
-            "交互回合的终态发射语句数变了（预期 8：入队失败 / overflow 跳过 / 压缩重试 / LLM / 空响应 / done / 中止两条）"
+            11,
+            "交互回合的终态发射语句数变了（预期 11：入队失败 / steer 批次入队失败 / overflow 跳过 / 压缩重试 / LLM / 空响应 / done / 中止两条 / 轮首 drain 失败 / 抢占 drain 失败）"
         );
         assert_eq!(
             calls_of(production, "emit_terminal_on"),
