@@ -1320,3 +1320,54 @@ fn steer_consumed_withdraw_target_is_true_only_for_the_first_batch_item() {
         );
     }
 }
+/// 快照的 `withdraw_target_panel`（评审 G1）：批次 ≥2 条时它必须指向批次**第一条**，而不是
+/// `appendUserMessage` 默认落到的最后一条 user 消息——否则重载 / 中途接管 / 切 vault 之后
+///（这批 `steer_consumed` 事件没被当前视图观察到）撤回钮挂错宿主，悬停预览少画批次前面的条目、
+/// 点击后实际删除范围比预览大（违反 delta「预览只描述实际可执行的撤回」）。
+#[test]
+fn snapshot_withdraw_target_panel_points_at_the_first_batch_item() {
+    let fx = Fixture::new("snapshot-target");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut ctx = SessionContext::new(&sink, &fx.runtime, &fx.scope, &fx.config);
+    let items = vec![
+        fx.pending("req-snap-1", "STEER-SNAP-1"),
+        fx.pending("req-snap-2", "STEER-SNAP-2"),
+        fx.pending("req-snap-3", "STEER-SNAP-3"),
+    ];
+    let script = r#"{"responses": [{"text": "好的。"}]}"#;
+    let mut client = super::llm::MockClient::from_str(script, "snapshot-target").unwrap();
+    let _ = turn::run_turn_core_with_mode(
+        &mut ctx,
+        &fx.config,
+        TurnInput::SteerBatch { items },
+        TurnOrigin::Interactive,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let snapshot = fx.runtime.snapshot(&fx.scope, &fx.config);
+    let target = snapshot
+        .withdraw_target_panel
+        .expect("批次转新一轮必须给出撤回目标的面板下标");
+    let panel = fx.panel();
+    assert_eq!(panel[target].role, "user", "撤回目标下标必须落在 user 行上");
+    assert_eq!(
+        panel[target].text.as_deref(),
+        Some("STEER-SNAP-1"),
+        "撤回目标必须是批次**第一条**（不是最后一条）：{panel:?}"
+    );
+    // 区分度自证：最后一条 user 消息不是目标（否则「指向第一条」这条断言在单条批次上恒真）。
+    let last_user = panel
+        .iter()
+        .rposition(|message| message.role == "user")
+        .expect("面板里必须有 user 行");
+    assert_ne!(
+        target, last_user,
+        "本用例必须真的有多条 user 行，否则断言无区分度"
+    );
+    assert_eq!(panel[last_user].text.as_deref(), Some("STEER-SNAP-3"));
+    // 快照 JSON 同形（前端读的是这份）。
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(json["withdraw_target_panel"], serde_json::json!(target));
+}

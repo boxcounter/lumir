@@ -287,10 +287,16 @@ test("steer_consumed 的 withdraw_target：仅收口转新一轮的批次第一�
   );
   // 批次其余条目 / 轮首 / 抢占消费恒 false ⇒ MUST NOT 搬宿主（否则钮会挂到批次最后一条，
   // 预览范围与实际删除范围不一致）。
-  assertNoMatch(
-    consumed,
-    /if \(event\.preempted === true\) \{[\s\S]*?lastUserMessageEl = el;/,
-    "抢占消费 MUST NOT 搬撤回钮宿主",
+  // 判据用**计数 + 守卫归属**，不用「preempted 分支里没有搬宿主」那种形态——源码里
+  // `if (event.preempted === true && sealed !== null) attachSteerInterruptedMark(sealed);`
+  // 没有花括号，那类正则永远匹配不上 ⇒ 恒真、无区分度（评审 G2）。
+  const moves = [...consumed.matchAll(/lastUserMessageEl = el;/g)];
+  assert.equal(moves.length, 1, "`lastUserMessageEl = el;` 在该 case 体内只出现一次（唯一搬宿主点）");
+  const guard = consumed.lastIndexOf("if (event.withdraw_target === true)");
+  assert.ok(guard !== -1, "搬宿主必须被 withdraw_target 守卫");
+  assert.ok(
+    guard < (moves[0]?.index ?? -1),
+    "搬宿主必须落在 `withdraw_target === true` 分支之内（不得在 preempted / 无条件路径上）",
   );
   // 事件只带元数据（正文不进事件）：withdraw_target 是判别键，不是正文。
   const line = IPC_SOURCE.split("\n").find((l) => l.includes('| { type: "steer_consumed"'));
@@ -319,6 +325,66 @@ test("反向：把 withdraw_target 判别键从联合里去掉，本层必须判
   );
 });
 
+// ── 快照重绘后的撤回钮宿主（评审 G1）────────────────────────────────────────
+
+test("快照重绘：按 withdraw_target_panel 把撤回钮宿主指回批次第一条（多条批次）", () => {
+  // `renderSnapshotMessages` 必须按**面板下标**记下每条 user 记录上屏出的气泡。
+  const render = functionBodyOf(PANEL_SOURCE, "renderSnapshotMessages");
+  assert.match(
+    stripComments(render),
+    /snapshotUserEls\.clear\(\);/,
+    "重绘前必须清空面板下标表（否则跨次重绘会残留旧元素）",
+  );
+  assert.match(
+    stripComments(render),
+    /appendSnapshotMessage\(message as Record<string, unknown>, index\)/,
+    "必须把面板下标传进单条上屏（否则无法按快照的 withdraw_target_panel 寻址）",
+  );
+  const append = functionBodyOf(PANEL_SOURCE, "appendSnapshotMessage");
+  assert.match(
+    stripComments(append),
+    /snapshotUserEls\.set\(panelIndex, el\)/,
+    "user 记录必须把上屏出的气泡登记到面板下标表",
+  );
+  // `restoreSnapshot` 必须按快照字段改回宿主（而不是留在 appendUserMessage 落到的最后一条）。
+  const restore = stripComments(functionBodyOf(PANEL_SOURCE, "restoreSnapshot"));
+  assert.match(
+    restore,
+    /const targetPanel = state\.withdraw_target_panel;/,
+    "restoreSnapshot 必须读快照的 withdraw_target_panel",
+  );
+  assert.match(
+    restore,
+    /const targetEl = snapshotUserEls\.get\(targetPanel\);[\s\S]{0,80}?lastUserMessageEl = targetEl;/,
+    "必须按面板下标把 lastUserMessageEl 改回撤回目标那一条",
+  );
+  // 该改写必须排在 `syncWithdrawButton()` 之前（否则钮已经挂到错误的宿主上）。
+  const targetIdx = restore.indexOf("lastUserMessageEl = targetEl;");
+  const syncIdx = restore.indexOf("syncWithdrawButton();", targetIdx);
+  assert.ok(targetIdx !== -1 && syncIdx > targetIdx, "改宿主必须排在 syncWithdrawButton 之前");
+});
+
+test("反向：去掉快照重绘的宿主改写 / 面板下标登记，本层必须判红", () => {
+  const withoutFix = PANEL_SOURCE.replace(
+    "      const targetEl = snapshotUserEls.get(targetPanel);\n      if (targetEl !== undefined) lastUserMessageEl = targetEl;\n",
+    "",
+  );
+  assert.notEqual(withoutFix, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  const restore = stripComments(functionBodyOf(withoutFix, "restoreSnapshot"));
+  assert.ok(
+    !/lastUserMessageEl = targetEl;/.test(restore),
+    "去掉宿主改写后判据必须如实判红",
+  );
+  const withoutIndex = PANEL_SOURCE.replace(
+    "      if (panelIndex >= 0) snapshotUserEls.set(panelIndex, el);",
+    "",
+  );
+  assert.notEqual(withoutIndex, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/snapshotUserEls\.set\(panelIndex, el\)/.test(stripComments(functionBodyOf(withoutIndex, "appendSnapshotMessage"))),
+    "去掉面板下标登记后判据必须如实判红",
+  );
+});
 // ── 判别键 preempted 的反向输入 ──────────────────────────────────────────────
 
 test("反向：把 preempted 判别键从事件联合里去掉，本层必须判红", () => {

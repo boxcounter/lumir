@@ -72,6 +72,12 @@ MUST NOT 另存一份布尔：撤回一条之后标志与可见态会漂移（RE
 
 ### 2.5 收口时收件箱非空 → 转新一轮
 
+> **已知边界**：`run_turn_inner`（线程体）目前**没有直接单测**——所有集成测试都驱动
+> `run_turn_for*`（循环本体）。收口块因此靠等价覆盖：判空 + 取票抽成
+> [`acquire_steer_handover`]（`harness.rs`），由单测直接驱动并断言「空收件箱不碰
+> `failed` / `turn_seq`、非空收件箱照常起轮」。起线程本身（需 `AppHandle`）仍无单测。
+
+
 turn 收口（`done` / `aborted` / `error`）时若收件箱非空，SHALL 以收件箱内容起一次**普通交互轮**：
 复用 `harness_send` 的 `acquire_turn` + `start_turn` 路径，MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉
 （`运行公共层` 的单循环约束，`openspec/specs/harness/spec.md:2717`）。

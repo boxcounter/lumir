@@ -444,6 +444,7 @@ impl StateSnapshot {
             persistence: PersistenceHealth::default(),
             retry: None,
             pending_steer: Vec::new(),
+            withdraw_target_panel: None,
             withdrawable: false,
         }
     }
@@ -516,6 +517,16 @@ pub struct StateSnapshot {
     /// 供中途接管与 webview 重载重放「待注入」气泡。MUST NOT 并进 `messages`——它还没进会话。
     /// 恒在场（空态同形 `[]`）。
     pub pending_steer: Vec<PendingSteerSnapshot>,
+    /// 撤回目标在 `messages` 里的**面板下标**（评审 G1）：前端快照重绘后据此把撤回钮的宿主
+    /// 指向那一条，而不是「最后一条 user 消息」。
+    ///
+    /// 缺这条时：收口转新一轮的批次有 ≥2 条待注入消息、而这批 `steer_consumed` 事件没被当前
+    /// 视图观察到（webview 重载 / 中途接管 / 切 vault）时，前端只能落到「最后一条 user 消息」，
+    /// 而后端目标是批次**第一条**——撤回钮挂错宿主，悬停预览少画批次前面的条目，点击后实际
+    /// 删除范围比预览大（违反 delta「预览只描述实际可执行的撤回」）。
+    ///
+    /// 恒在场（空态 / 无合法撤回目标时为 `null`）。
+    pub withdraw_target_panel: Option<usize>,
     /// 最近一条用户消息能否撤回：仅本进程发起的交互发送 / 重试轮、或恢复出来且本进程尚未跑过
     /// 任何轮时的恢复目标为 true；空会话、cron / 自动唤醒轮、没有来源标记的旧记录为 false。
     /// 面板据它决定最后一条用户消息是否挂撤回钮——**只做可见性**，真正的判定仍由撤回命令复跑
@@ -1203,6 +1214,12 @@ impl Session {
         self.withdraw_source().is_some()
     }
 
+    /// 撤回目标在面板里的下标（评审 G1）：与 `withdrawable` 同一判据（[`Self::withdraw_source`]），
+    /// 只是把 `WithdrawTarget::panel` 露给快照。无合法撤回目标时为 `None`。
+    pub fn withdraw_target_panel(&self) -> Option<usize> {
+        self.withdraw_source().map(|source| source.target().panel)
+    }
+
     /// 缓存计数累计的只读投影（撤回 fork 把它作为新文件的 `session_open` 种子）。
     pub fn cache_totals(&self) -> &CacheTotals {
         &self.cache_totals
@@ -1550,6 +1567,7 @@ impl Session {
                 .as_ref()
                 .map(|failed| RetrySnapshot { turn: failed.turn }),
             pending_steer: self.pending_steer_snapshot(),
+            withdraw_target_panel: self.withdraw_target_panel(),
             withdrawable: self.withdrawable(),
         }
     }

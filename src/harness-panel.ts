@@ -10806,15 +10806,22 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  气泡、assistant → who 行 + 可选思考块 + 正文、tool → 工具行、compact → 压缩标记；
    *  尾部可能吊着未收尾的清单块，统一 collapseTools 收尾。 */
   function renderSnapshotMessages(messages: readonly unknown[]): void {
-    for (const message of messages) {
+    // 面板下标 → 该记录上屏出的**用户气泡**（评审 G1）：快照的 `withdraw_target_panel` 按面板下标
+    // 指人，而 `appendUserMessage` 默认把 `lastUserMessageEl` 落到**最后一条** user 消息——批次 ≥2 条
+    // 且这批 `steer_consumed` 事件没被当前视图观察到时（重载 / 中途接管 / 切 vault），钮会挂错宿主。
+    snapshotUserEls.clear();
+    for (const [index, message] of messages.entries()) {
       if (typeof message !== "object" || message === null) continue;
-      appendSnapshotMessage(message as Record<string, unknown>);
+      appendSnapshotMessage(message as Record<string, unknown>, index);
     }
     collapseTools(); // 恢复尾部可能吊着未收尾的清单块（最后一条记录是 tool 时）
   }
 
+  /** 面板下标 → 该记录上屏出的用户气泡（`renderSnapshotMessages` 期间有效，见其注释）。 */
+  const snapshotUserEls = new Map<number, HTMLElement>();
+
   /** 单条恢复记录的上屏（项映射的唯一出口，快照恢复与会话恢复共用）。 */
-  function appendSnapshotMessage(record: Record<string, unknown>): void {
+  function appendSnapshotMessage(record: Record<string, unknown>, panelIndex = -1): void {
     const role = record.role;
     if (role === "user" && typeof record.text === "string") {
       // 已发送消息的存留是序列化文本（含 <quote> 块与上下文节）：解析回块序列同构呈现。
@@ -10822,7 +10829,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const blocks = parseQuoteMessage(record.text);
       // 会话名按同口径从恢复的消息重算（首条用户消息的原始问题文本）。
       if (firstUserText === null) firstUserText = firstUserTextOf(blocks);
-      appendUserMessage(blocks, record.text, messageTs(record), "restored"); // 复制源 = 留存原文；戳 = 后端 ts（无则不显示）
+      const el = appendUserMessage(blocks, record.text, messageTs(record), "restored"); // 复制源 = 留存原文；戳 = 后端 ts（无则不显示）
+      if (panelIndex >= 0) snapshotUserEls.set(panelIndex, el);
     } else if (role === "notice" && typeof record.text === "string") {
       // 后台完成通知（change add-harness-subagents design §12.6.4 / §19.3）：留存里的面板行
       // 是后端渲染好的展示串（固定前缀 + 每 run 一行 + 固定收尾）。能还原出 run 行就按
@@ -11120,6 +11128,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 时的恢复目标才为 true）：cron / 自动唤醒 / 子运行轮之后不挂撤回钮；真正的判定仍由撤回
     // 命令复跑。
     withdrawable = state.withdrawable === true;
+    // 撤回目标的**面板下标**（评审 G1）：批次 ≥2 条且这批 `steer_consumed` 没被当前视图观察到时，
+    // `appendUserMessage` 已把 `lastUserMessageEl` 落到最后一条 user 消息——按后端目标改回那一条，
+    // 否则悬停预览少画批次前面的条目、点击后实际删除范围比预览大（delta「预览只描述实际可执行的撤回」）。
+    const targetPanel = state.withdraw_target_panel;
+    if (typeof targetPanel === "number" && Number.isInteger(targetPanel)) {
+      const targetEl = snapshotUserEls.get(targetPanel);
+      if (targetEl !== undefined) lastUserMessageEl = targetEl;
+    }
     syncWithdrawButton();
     // 可重试失败的动作行（change add-harness-turn-retry-nov23 design §6.3）：**两档都重建**。
     // enter 档在消息重放后追加；content 档上面已清面，这里同样按快照 `retry` 幂等重建
