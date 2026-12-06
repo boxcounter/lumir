@@ -2,10 +2,16 @@
 
 ### Requirement: 外部文件所属 vault 的解析与切换
 
-当用户对 vault 外只读标签执行「切换到它所属的 vault 并定位」时，系统 SHALL 用该标签的
-**绝对路径**在 `vault_list` 返回的已注册 vault 中做**最长根匹配**：按整段路径边界比较
-（`/vaults/a` 不得匹配 `/vaults/a-2026/...`），嵌套注册时子 vault 胜过父 vault；MUST NOT
-用「包含子串」「取第一个命中」或「取最短根」的近似判定。
+当用户对 vault 外只读标签执行「切换到它所属的 vault 并定位」时，系统 SHALL 用该外部文件
+**后端 canonicalize 后的真实路径**（`fs_read_external` 返回的 `path`；跟随符号链接，macOS
+上 `/tmp` → `/private/tmp`）在 `vault_list` 返回的已注册 vault 中做**最长根匹配**：按整段
+路径边界比较（`/vaults/a` 不得匹配 `/vaults/a-2026/...`），嵌套注册时子 vault 胜过父
+vault；MUST NOT 用用户输入的原样路径、MUST NOT 用「包含子串」「取第一个命中」或「取最短根」
+的近似判定。注册表存的是 canonicalize 后的根，用户输入的软链写法 MUST NOT 被误判成未注册。
+
+会话的 `session.path` SHALL 保留用户输入的原样绝对路径（标签悬停 / 去重 / 行号跳转按它），
+canonical 路径只用于归属解析；两者 MUST NOT 合并成一份。别名写法重复打开同一个文件时
+SHALL 去重到既有标签，MUST NOT 留下第二个外部标签。
 
 匹配成功且目标就是当前 vault 时 SHALL 只定位，MUST NOT 重新装载或重置标签。匹配到另一个
 已注册 vault 时 SHALL 经既有的 `vault_open_path` / `applyVault` 切换链路切换，MUST NOT
@@ -27,6 +33,13 @@ SHALL 保留当前 vault 与上下文；定位 MUST NOT 发生在切换成功之
 - **WHEN** 注册表同时有 `/vaults/a` 与 `/vaults/a/sub`，外部文件路径是 `/vaults/a/sub/notes/x.md`
 - **THEN** 匹配到 `/vaults/a/sub`（不是父 vault `/vaults/a`）；换算出的相对路径是 `notes/x.md`
 
+#### Scenario: 软链别名按 canonical 真实路径匹配
+
+- **WHEN** 用户用 `/tmp/v/note.md` 打开外部文件，注册表里的同一 vault 根是
+  canonicalize 后的 `/private/tmp/v`
+- **THEN** 匹配到该 vault（不是「未注册」）；切换后换算出的相对路径是 `note.md`
+- **AND** 该外部标签的悬停提示仍显示用户输入的 `/tmp/v/note.md`（会话路径不因归属解析改写）
+
 #### Scenario: 前缀不是整段边界时不匹配
 
 - **WHEN** 注册表只有 `/vaults/a`，外部文件路径是 `/vaults/a-2026/x.md`
@@ -34,7 +47,7 @@ SHALL 保留当前 vault 与上下文；定位 MUST NOT 发生在切换成功之
 
 #### Scenario: 已在当前 vault 时只定位
 
-- **WHEN** 外部文件的绝对路径属于当前已装载的 vault
+- **WHEN** 外部文件的 canonical 路径属于当前已装载的 vault
 - **THEN** 不重新打开 vault、不作废标签；只在当前树里定位并高亮该文件的行
 
 #### Scenario: 不属于任何已注册 vault

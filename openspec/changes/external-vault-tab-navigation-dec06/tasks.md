@@ -5,6 +5,8 @@
 - [x] 1.1 `src/vault-switcher.ts` 增加 `vaultRelativePath`：绝对路径 → vault 相对路径，按整段根边界，处理尾斜杠与根 `/`
 - [x] 1.2 增加 `vaultForPath`：已注册 vault 最长根匹配（嵌套根取子 vault），无归属返回 undefined
 - [x] 1.3 增加 `vaultRevealPlan`：当前 vault 只定位 / 另一已注册 vault 先切换 / 无归属，供装配层单一分支使用
+- [x] 1.4 `fs_read_external` 返回后端 canonicalize 后的真实路径（`src-tauri/src/fs_io.rs` / `commands.rs` / `ExternalTextSnapshot.ts`），复用既有读取通道的归一结果
+- [x] 1.5 装配层按会话记 canonical 路径（WeakMap）：归属解析用它，`session.path` 仍保留用户输入；`/tmp` ↔ `/private/tmp` 别名重复打开去重到既有标签
 
 ## 2. 标签菜单与悬停
 
@@ -29,6 +31,7 @@
 - [x] 5.2 单测：`tabMenuItems` 两态首项、外部菜单 DOM 派发、内部 D322 不变、tooltip 原因与 D579 不变、右键不激活
 - [x] 5.3 Chromium：外部菜单首项 / 右键不改上下文 / 切换后目标行可见且旧标签作废 / 无归属只提示 / dirty 取消不切换
 - [x] 5.4 真机场景 898：dirty 守卫、取消、切换后树头部与目标行、外部标签作废；`--check` 与 COVERAGE 生成通过
+- [x] 5.5 别名回归：Rust `read_external_text` 断言返回 canonical 真实路径；Chromium 用 `externalCanonicalPaths` 造 `/tmp` → `/private/tmp`，断言归属解析成功且会话路径 / tooltip 仍是用户输入
 
 ## 6. 验证
 
@@ -36,7 +39,7 @@
 - [x] 6.2 `pnpm test` 全绿
 - [x] 6.3 `pnpm build`（含 `tsc --noEmit`）通过
 - [x] 6.4 `bash scripts/docs-check.sh` 通过
-- [x] 6.5 相关 Chromium 场景 `tests/visual/scenes/tab-menu.spec.ts` 全绿（不跑完整 visual）
+- [x] 6.5 相关 Chromium 场景 `tests/visual/scenes/tab-menu.spec.ts` / `quick-open.spec.ts` 全绿（不跑完整 visual）
 - [x] 6.6 `node scripts/acceptance/run.mjs --check 898` 与 `node scripts/acceptance/coverage.mjs` 通过
-- [x] 6.7 新增 / 修改的断言逐条做**反向必红**实测：改坏匹配方向、去掉 tooltip 原因、把外部首项换回 D322、绕过 dirty 门，实测判红；恢复输入后判绿，读数落 `.local/missions/external-vault-tab-navigation-dec06/`
+- [x] 6.7 新增 / 修改的断言逐条做**反向必红**实测：改坏匹配方向、去掉 tooltip 原因、把外部首项换回 D322、绕过 dirty 门、把 canonical 路径改回用户输入路径，实测判红；恢复输入后判绿，读数落 `.local/missions/external-vault-tab-navigation-dec06/`
 - [ ] 6.8 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；完整门禁 / 真机 / 归档在 mission 收尾时由 tower 复核（本 worker 不勾）

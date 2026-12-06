@@ -11,6 +11,11 @@
 > ③ 显式命令本身承担切换预期——当前 workspace 干净时直接切换，不再弹纯确认框；dirty 时复用
 > 既有 vault 切换 / Save All 三出口，不写第二套保存逻辑；④ 目标文件不属于任何已注册 vault 时
 > 不擅自新增注册项、不切走，只给人话反馈（D1117）。明确不更新视觉基线；无原型。
+>
+> 实现期修正（2026-12-06 native r1）：真机场景 898 暴露注册表根是 canonicalize 后的
+> `/private/tmp/...`，而外部会话路径是用户输入的 `/tmp/...`，原实现按字符串前缀把它误判成
+> 「未注册」。修正为消费 `fs_read_external` 已做过的 canonicalize 结果（返回值新增 `path`），
+> 归属解析用真实路径；`session.path` 仍保留用户输入（悬停 / 去重 / 行号跳转不变）。
 
 ## Why
 
@@ -28,9 +33,11 @@
 2. **右键菜单首项分流**：vault 内标签仍是 `Reveal in File Tree`（D322）；vault 外只读标签
    改为 `Switch to Its Vault and Reveal…`（D1116，上屏列锁定 en）。四条关闭项与顺序不变，
    右键不激活目标标签的语义不变。
-3. **按已注册 vault 解析归属**：用目标绝对路径在 `vault_list` 中做最长根匹配（整段边界，
-   嵌套根取子 vault）；已在当前 vault 时只定位，属于另一个已注册 vault 时切换。没有归属时
-   只给一条人话提示（D1117），不新增 vault、不切走。
+3. **按已注册 vault 解析归属**：用后端 `canonicalize` 后的真实路径（`fs_read_external` 返回的
+   `path`；macOS `/tmp` → `/private/tmp`）在 `vault_list` 中做最长根匹配（整段边界，嵌套根
+   取子 vault）；已在当前 vault 时只定位，属于另一个已注册 vault 时切换。没有归属时只给一条
+   人话提示（D1117），不新增 vault、不切走。外部会话的 `session.path` 仍保留用户输入的原样
+   路径（悬停 / 去重 / 行号跳转），canonical 路径只用于归属解析。
 4. **切换前复用既有 dirty 守卫，成功后定位**：干净路径直接切换（显式命令即预期）；dirty
    路径走既有「保存并切换 / 放弃修改并切换 / 取消」，取消或保存未闭环不切换；只有切换成功
    后才把绝对路径换算成目标 vault 相对路径并调用既有树定位入口。定位不打开文件、不激活标签。
@@ -48,7 +55,8 @@
 - specs：`multi-tabs`（标签菜单项分流、外部标签悬停说明）、`vault-workspace`
   （外部文件所属 vault 的最长根解析、无归属、dirty 复用、切换成功后才定位）。
 - code：`src/tabs.ts`、`src/main.ts`、`src/vault-switcher.ts`、`src/copy-data.ts`、
-  `文案-Copy.md`。
+  `文案-Copy.md`、`src-tauri/src/fs_io.rs`、`src-tauri/src/commands.rs`、
+  `src/bindings/ExternalTextSnapshot.ts`。
 - tests：`tests/unit/vault-switcher.test.ts`、`tests/unit/tab-menu.test.ts`、
   `tests/unit/tabs.test.ts`、`tests/unit/copy.test.ts`、
   `tests/visual/scenes/tab-menu.spec.ts`、真机场景 898。
