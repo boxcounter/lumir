@@ -87,7 +87,7 @@ Stage 2 因此只收紧这三处与「关闭钮右侧空白」直接相关的 ch
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；相关结构 38/38 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`、`.local/missions/adaptive-tab-width-dec06/structural-after-review-r2.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
 | native PASS | 是：最终整栈 8/8 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/summary.md` |
-| archived | 归档已执行，待提交后审计 | 包装器 +1/~0/-0，修链 0 处；审计读数待填 |
+| archived | 是：归档提交 `2ec68ed2da2cd26ae7b22ee7d56b132d9e1a6aa0`，`--archived` PASS、exit 0 | 0 条 MODIFIED / 0 段 / 人工恢复 0 / 声明认领 0；`.local/missions/archive-ux-navigation-dec06/adaptive-audit.log` |
 
 ### 归档前五要件
 
