@@ -583,3 +583,24 @@ test("文本控件空值不算有值：能力侧给 value=\"\"，上游只给可
   const broken = text.replace("AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）)", 'AXTextArea = ""');
   assert.equal(findNode(parseNodes(broken), { role: "AXTextArea", name: "问点什么" }), null, "丢名就定位不到——判据靠这条差值才有区分度");
 });
+
+test("坐标点击先 activate 再点：这条通道的语义是真实鼠标点击，缺省进程定向投递会拿不到 DOM 焦点", () => {
+  const click = programs.clickProgram({ pid: 1, windowId: "9", globalPoint: { x: 100, y: 200 } });
+  assert.match(click.code, /await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/, "坐标点击前必须显式激活目标 app");
+  const typed = programs.typeTextProgram({ pid: 1, windowId: "9", globalPoint: { x: 100, y: 200 }, text: "x" });
+  assert.match(typed.code, /await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/, "type_text 的坐标落点同样先激活");
+  // 系统指针这条路在本机走不通（能力侧报 FOREGROUND_REQUIRED: Pointer input requires foreground PID 1），
+  // 因此 MUST NOT 引入 useSystemInput——它会把一次点击变成硬失败。
+  assert.ok(!/useSystemInput/.test(click.code), "不得引入 useSystemInput（实测被能力侧拒绝）");
+  // 索引路径不受影响：左键单次仍是默认动作（invoke），与套件既有 AXPress 语义一致。
+  const byIndex = programs.clickProgram({ pid: 1, windowId: "9", elementId: "12" });
+  assert.match(byIndex.code, /win\.invoke\("12"\)/);
+  assert.ok(!/useSystemInput/.test(byIndex.code), "索引路径不引入系统指针");
+  // 反向必红：去掉 activate 就退回「裸进程定向点击」——2026-12-06 实测焦点拿不到（场景 42 连续 4 次判红）。
+  const without = click.code.replace("await app.activate();\n", "");
+  assert.notEqual(without, click.code, "反向用例必须真的改动了程序");
+  assert.ok(
+    !/await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/.test(without),
+    "去掉 activate 后判据即不成立——这条断言靠它才有区分度",
+  );
+});

@@ -105,12 +105,19 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
    `metaLineReading` 那类「角色节点 + 紧邻同级时间节点」的结构判据——所以不合并是保真，不是取舍。
 8. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
    （同一窗口连续读，失败后重试即成功）。驱动读树一律重试 4 次、间隔 400ms，仍失败则如实报错。
-9. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
+9. **坐标点击先 `app.activate()` 再点**（2026-12-06 实测修的 shim 缺陷）：套件 `clickEditor` 的非 `real`
+   分支与 `do: click {x,y}` 都靠坐标点击建立 WKWebView 的 DOM 焦点；能力侧缺省是**进程定向**投递，
+   会自报 `dispatched: true` 而焦点仍停在文件树按钮上——场景 42 因此连续 4 次判红
+   （`focused=AXButton「notes.txt」`）。**系统指针这条路在本机走不通**：能力侧要求目标进程是它自己
+   判定的前台，实测报 `FOREGROUND_REQUIRED: Pointer input requires foreground PID 1`（引入
+   `useSystemInput` 会把一次点击变成硬失败，故不引入）。改为投递前显式 `app.activate()`，
+   42 复跑两次均 PASS。索引路径不受影响。
+10. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
    元素没有默认动作时退到指针点击，并在结果里报 `path: "pointer-fallback"`。`count: 2` 与非左键直接走
    指针点击。
-10. **能力侧的树文本不保证逐字节稳定**（实测 Finder 同一窗口连续三次长度 461935 / 461869 / 461936），
+11. **能力侧的树文本不保证逐字节稳定**（实测 Finder 同一窗口连续三次长度 461935 / 461869 / 461936），
    因此 `settle` 的「连续两次正文一致」在某些 app 上会一直不成立——这是能力侧读数的性质，驱动不伪造稳定。
-11. **726 的「恢复后只有一条请求」计数断言与驱动无关（oracle 侧）**：2026-12-06 复跑 726 并补三条正观测——
+12. **726 的「恢复后只有一条请求」计数断言与驱动无关（oracle 侧）**：2026-12-06 复跑 726 并补三条正观测——
     「composer 值含 `resume`」与「transcript 出现用户回声 `resume`」**两条都 PASS**，即输入链落地、
     发送落地、shim 无缺陷。同一断言在**单独跑**时 PASS（`"kind":"llm_request"` 命中 1 行），
     在**整批跑**时 FAIL（命中 7 行）：它的 glob 是 `env:harness/sessions/acc-hybrid/*.jsonl`，

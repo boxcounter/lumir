@@ -140,6 +140,12 @@ export function pressKeyProgram({ pid, key, modifiers }) {
  *     count === 2 / 非左键直接走指针点击（invoke 没有次数与按键参数）。
  *   - 坐标路径：套件给的是上一次 mode=full 快照的截图像素，shim 先折成全局点，
  *     程序里再按当前窗口矩形与一张新截图折回当前截图像素（窗口挪动 / 缩放后仍落在同一物理点）。
+ *     **先 `app.activate()` 再点**：这条通道的语义是「真实鼠标点击」（套件 `clickEditor` 的非 real
+ *     分支与 `do: click {x,y}` 都靠它建立 WKWebView 的 DOM 焦点）。能力侧缺省是**进程定向**投递，
+ *     2026-12-06 实测会自报 `dispatched: true` 而焦点仍停在文件树按钮上（场景 42 连续 4 次判红，
+ *     `focused=AXButton「notes.txt」`）。**系统指针这条路走不通**：能力侧要求目标进程是它自己判定的
+ *     前台，实测报 `FOREGROUND_REQUIRED: Pointer input requires foreground PID 1`（本机环境）。
+ *     所以改为投递前显式激活目标 app。
  */
 export function clickProgram({ pid, windowId, elementId = null, globalPoint = null, button = "left", count = 1 }) {
   const lines = ["await (async () => {", windowByIdSnippet(pid, windowId)];
@@ -164,6 +170,7 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
   } else {
     lines.push(
       globalToShotSnippet(globalPoint.x, globalPoint.y),
+      "await app.activate();",
       "const res = await win.click([px, py], { mouseButton: " + JSON.stringify(button) + ", clickCount: " + count + " });",
       'inspect(JSON.stringify({ ok: res.dispatched !== false, path: "pointer", point: [px, py], result: res }));',
     );
@@ -183,7 +190,7 @@ export function typeTextProgram({ pid, windowId, elementId = null, globalPoint =
   if (elementId !== null) {
     lines.push("await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });');
   } else if (globalPoint !== null) {
-    lines.push(globalToShotSnippet(globalPoint.x, globalPoint.y), 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
+    lines.push(globalToShotSnippet(globalPoint.x, globalPoint.y), "await app.activate();", 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
   }
   if (clear) {
     lines.push('await app.pressKey("a", ["cmd"]);', 'await app.pressKey("backspace");');
