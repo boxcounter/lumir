@@ -3167,8 +3167,8 @@ async function openFile(
 
 /** 外部只读会话 → **后端 canonicalize 后的真实路径**（`fs_read_external` 的 `path`）。
  *
- *  `session.path` 保留用户输入的原样绝对路径（标签悬停 / 去重 / 行号跳转都按它），这份映射
- *  只服务「这个文件属于哪个已注册 vault」：注册表存的是 canonicalize 后的根，用户从 Finder /
+ *  `session.path` 保留用户输入的原样绝对路径（标签悬停 / 原键查找 / 行号跳转按它）；这份
+ *  映射承担已注册 vault 归属与跨别名去重：注册表存的是 canonicalize 后的根，用户从 Finder /
  *  命令行拿到的 `/tmp/...` 与注册表的 `/private/tmp/...` 是同一个文件。WeakMap 随会话对象
  *  回收，不另存一份可漂移的路径清单。
  *
