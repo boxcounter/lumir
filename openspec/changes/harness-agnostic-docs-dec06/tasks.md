@@ -14,6 +14,9 @@
 - [ ] 2.4 `scripts/acceptance/README.md`：只改规范性段落（依赖、用法、驱动层说明）；历史现场记录逐字保留。
       改前改后各 grep 一次 harness 专有名词计数，计数写进证据。
 - [ ] 2.5 `README.md`：1 处 harness 专有表述。
+- [ ] 2.6 抽附录：新建 `docs/process/harness/kimi-code.md`（tower 操作、TowerSend、`WaitFor`、`kimi-cu` 安装、
+      模型 alias、配额 runbook）与 `docs/process/harness/dsh.md`（subagent + Timeline 记账、CUA 驱动入口
+      `dsh --profile cua-mcp`、可用模型以 `list_subagent_models` 为准）；`AGENTS.md` 对应位置改成指针。
 
 ## 3. 验证
 

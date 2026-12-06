@@ -6,7 +6,11 @@
 
 > **裁决留痕（2026-12-06，Alex 在 `/align` 对齐中回话）**：五个问题全部采纳推荐——驱动层形态 A、
 > 顺序 A、harness 无关上升为长期口径、文档范围 A、验收判据 A。
-> 本 change 只做文档口径；验收套件驱动层解耦是**另一个 change**，等 DSH 能否把 CUA 暴露给外部进程的研究结论。
+> 本 change 只做文档口径；验收套件驱动层解耦是**另一个 change**。
+>
+> **追加裁决（2026-12-06）**：采纳「能力端口 + 每个 harness 一个驱动实现 + 文档附录化」；
+> 硬规则用**结果导向**措辞（不把「按 harness 分支」写成手段）。DSH 侧研究结论：DSH 自带
+> `dsh --profile cua-mcp`（stdio MCP，暴露 `cua_run_code`），套件可经一层 shim 不改代码运行。
 
 ## Why
 
@@ -22,7 +26,7 @@
 
 ## What Changes
 
-1. `AGENTS.md` 硬规则新增一条「harness 无关」（原文见下，**须 Alex 过目**）。
+1. `AGENTS.md` 硬规则新增一条「harness 无关」（原文见下，Alex 2026-12-06 已采纳）。
 2. `AGENTS.md` 的 harness 专有表述改中性：tower 操作 → 当前 harness 的编排能力与 mission 记账；
    KimiCU 真机复验 → 当前 harness 的 GUI 驱动；子代理模型调度表 → 以当前 harness 的可用模型为准 + 示例；
    配额 runbook → 标注为 Kimi Code 专属并给中性替代。
@@ -32,15 +36,17 @@
 5. `scripts/acceptance/README.md`：**只改规范性段落**（依赖、用法、驱动层说明），历史现场记录逐字保留。
 6. `README.md`：1 处 harness 专有表述。
 7. `docs/specs/standing-decisions.md`：新增一条长期口径。
+8. **抽附录**：harness 专有的操作细节（tower 命令、TowerSend、`WaitFor`、`kimi-cu` 安装、模型 alias、
+   配额 runbook）从 `AGENTS.md` 移到 `docs/process/harness/<name>.md`，每个 harness 一份；本 change 先落
+   `kimi-code.md` 与 `dsh.md`，`AGENTS.md` 只留中性口径与指针。
 
-### 硬规则草案（须 Alex 过目）
+### 硬规则（Alex 2026-12-06 采纳，落盘时逐字使用）
 
 > **harness 无关**：仓库的 agent 侧流程与工具链，主干（判定、断言、契约）MUST NOT 依赖某一个 harness 特有的
-> 能力（特定的 GUI 驱动、特定的编排模式、特定的模型 alias）。harness 特有能力 SHALL 只出现在按 harness
-> 显式分支的适配层里（`if harness == X … else if …` 可接受，不要求统一抽象），且每个受支持的 harness MUST
-> 有可用分支或显式降级路径。判据：换一个 harness 时 MUST NOT 出现「缺某个工具 / 某个模式不存在」这类阻塞；
-> 新增 harness 接入时 SHALL 只需补一个分支，MUST NOT 重写判定逻辑。新增或修订文档 MUST NOT 引入新的
-> harness 专有名词。
+> 能力。harness 特有能力 SHALL 隔离在适配层里，实现手段不限（能力端口加发现、显式分支、会话内 agent 执行等）。
+> 判据：换一个 harness 时 MUST NOT 出现「缺某个工具 / 某个模式不存在」这类阻塞；新增 harness 接入时 SHALL
+> 只需提供一个适配实现，MUST NOT 改主干。新增或修订文档 MUST NOT 在主干里引入 harness 专有名词，
+> harness 专有细节 SHALL 落在该 harness 的附录里。
 
 ## Non-goals
 
@@ -54,7 +60,8 @@
 
 - 影响的 specs：无（零产品行为变更，`skip_specs: true`）。
 - 影响的文件：`AGENTS.md`、`README.md`、`docs/process/openspec-workflow.md`、
-  `docs/process/real-machine-acceptance.md`、`scripts/acceptance/README.md`、`docs/specs/standing-decisions.md`。
+  `docs/process/real-machine-acceptance.md`、`scripts/acceptance/README.md`、`docs/specs/standing-decisions.md`、
+  新增 `docs/process/harness/kimi-code.md` 与 `docs/process/harness/dsh.md`。
 - 合并顺序：本 change 不改场景文件与套件代码，可先合；steer mission 与解耦 change 各自在其后。
 - 关联约束：`AGENTS.md` 硬规则节的修订须 Alex 过目；历史记录不追溯改写。
 
