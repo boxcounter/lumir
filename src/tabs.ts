@@ -255,9 +255,10 @@ export interface TabsDeps {
    *  发生时读，不在装配时读）。 */
   revealInTree: (path: string) => void;
   /** vault 外只读标签的「切换到它所属的 vault 并定位」：解析注册归属、复用装配层的 dirty
-   *  前置门与切换链路，成功后才在目标 vault 的树里定位。标签模块只转发绝对路径——注册表、
-   *  `tree` 与切换门都在装配层，这里 MUST NOT 长出第二条切换通道。 */
-  switchToVaultAndReveal: (path: string) => void;
+   *  前置门与切换链路，成功后才在目标 vault 的树里定位。标签模块只转发**会话本体**——注册表、
+   *  后端 canonicalize 后的真实路径、`tree` 与切换门都在装配层，这里 MUST NOT 长出第二条
+   *  切换通道，也 MUST NOT 拿 `session.path` 近似真实路径（别名会判错归属）。 */
+  switchToVaultAndReveal: (session: EditorSession) => void;
   /** 本标签条是否属于标签命令的目标 pane（按住 Command 的序号只落在该 pane）。真源由装配层
    *  的 activeDocPane 提供；Harness 持焦时与 ⌘1–9 一样回退文档 pane，MUST NOT 另存活跃指针。 */
   isActivePane: () => boolean;
@@ -727,7 +728,7 @@ export function createTabs(deps: TabsDeps): TabsHandle {
       // 判据再核一次 `external`：这一项只对 vault 外只读标签成立；内部标签即使拿到这条动作
       // （菜单不会生成）也 MUST NOT 触发一次整窗 vault 切换。
       if (session.path !== undefined && session.external === true) {
-        switchToVaultAndReveal(session.path);
+        switchToVaultAndReveal(session);
       }
       return;
     }

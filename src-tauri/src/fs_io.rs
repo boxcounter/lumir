@@ -1469,6 +1469,18 @@ pub fn list_external_dir(path: &str) -> Result<Vec<ExternalDirEntry>, CommandErr
     Ok(entries)
 }
 
+/// vault 外文本文件的读取结果：**规范化后的绝对路径** + 内容。
+///
+/// `path` 是 [`read_external_text`] 内部 `canonicalize` 的产物（跟随符号链接，macOS 上
+/// `/tmp` → `/private/tmp`）。装配层把它作为「这个会话实际是哪个文件」的规范身份，供
+/// 已注册 vault 的归属解析使用；`session.path` 仍保留用户输入的原样绝对路径（标签提示 /
+/// 去重 / 行号跳转都按它），两者不得合并成一份。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalText {
+    pub path: String,
+    pub content: String,
+}
+
 /// vault **外**文本文件的只读读取（change quick-open-file-oct23 的 `fs-io` ADDED
 /// 「vault 外只读读取通道」；消费方只有 `quick-open` 的 vault 外只读会话）。
 ///
@@ -1487,8 +1499,9 @@ pub fn list_external_dir(path: &str) -> Result<Vec<ExternalDirEntry>, CommandErr
 ///    平行 code（错误码到文案的映射表只有 `src/copy-data.ts` 一份）。
 ///
 /// 不提供目录列举、通配、递归与写入：本函数只回答「读出这一个文件」。不读写任何 vault 状态
-/// （没有打开 vault 时同样可用——它不依赖 vault）。
-pub fn read_external_text(path: &str) -> Result<String, CommandError> {
+/// （没有打开 vault 时同样可用——它不依赖 vault）。返回的 `path` 是第 2 条那次归一化的结果，
+/// 调用方 MUST NOT 再从原入参重算一份（同一语义两处真源）。
+pub fn read_external_text(path: &str) -> Result<ExternalText, CommandError> {
     if path.is_empty() {
         return Err(CommandError::new("fs_path_invalid", "路径为空"));
     }
@@ -1543,12 +1556,16 @@ pub fn read_external_text(path: &str) -> Result<String, CommandError> {
             .param("rel", path)
             .param("reason", e.to_string())
     })?;
-    String::from_utf8(bytes).map_err(|_| {
+    let content = String::from_utf8(bytes).map_err(|_| {
         CommandError::new(
             "fs_invalid_utf8",
             format!("文件 {path} 不是合法 UTF-8 编码（可能是 GBK 等其他编码），暂不支持读取"),
         )
         .param("rel", path)
+    })?;
+    Ok(ExternalText {
+        path: canon.to_string_lossy().into_owned(),
+        content,
     })
 }
 
@@ -3452,7 +3469,10 @@ mod tests {
         let v = TempVault::with_fixture();
         let note = v.0.join("note.md");
         let note_abs = note.to_str().unwrap().to_string();
-        assert_eq!(read_external_text(&note_abs).unwrap(), "# hello");
+        let text = read_external_text(&note_abs).unwrap();
+        assert_eq!(text.content, "# hello");
+        // 返回的是 canonicalize 后的真实路径（macOS 上 /tmp → /private/tmp 这类别名由它归一）。
+        assert_eq!(text.path, note.canonicalize().unwrap().to_str().unwrap());
 
         // 相对路径 / 裸文件名：拒绝（`fs_path_invalid`，D172 无占位符）。
         for bad in ["note.md", "sub/deep/a.txt", "./note.md"] {
@@ -3496,10 +3516,10 @@ mod tests {
         let target = v.0.join("note.md");
         let link = v.0.join("link.md");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_eq!(
-            read_external_text(link.to_str().unwrap()).unwrap(),
-            "# hello"
-        );
+        let text = read_external_text(link.to_str().unwrap()).unwrap();
+        assert_eq!(text.content, "# hello");
+        // 符号链接也被归一到真实文件路径：归属解析因此不会把同一条软链算成别处的文件。
+        assert_eq!(text.path, target.canonicalize().unwrap().to_str().unwrap());
     }
 
     #[test]

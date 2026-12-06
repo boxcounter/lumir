@@ -605,6 +605,76 @@ test("vault 外只读标签：目标 vault 打开失败时不切换、不定位"
   await expect(page.locator(".ft-row.is-current")).toHaveCount(0);
 });
 
+test("vault 外只读标签：/tmp 与 /private/tmp 别名按后端 canonical 路径解析归属", async ({ page }) => {
+  // 真机 r1 的失败现场：用户输入 `/tmp/...`，注册表存 canonicalize 后的 `/private/tmp/...`。
+  // 前端 MUST 用 `fs_read_external` 返回的 `path` 解析归属；`session.path` 仍保留输入原样
+  // （标签悬停仍显示用户看到的路径），两者不得合并。
+  const typed = "/tmp/lumir-external-alias/notes/draft.md";
+  const canonicalRoot = "/private/tmp/lumir-external-alias";
+  const canonical = `${canonicalRoot}/notes/draft.md`;
+  const targetText = "# 别名 vault\n\nEXTERNAL-ALIAS-TARGET\n";
+  await stubTauri(page, {
+    ...VAULT,
+    externalFiles: { [typed]: EXTERNAL_DRAFT, [canonical]: EXTERNAL_DRAFT },
+    externalCanonicalPaths: { [typed]: canonical },
+    vaults: [
+      {
+        id: "fixture-vault",
+        path: "/Users/alex/demo-vault",
+        name: "demo-vault",
+        available: true,
+        last_opened_at: null,
+        tab_count: 0,
+      },
+      {
+        id: "alias-vault",
+        path: canonicalRoot,
+        name: "lumir-external-alias",
+        available: true,
+        last_opened_at: 1,
+        tab_count: 0,
+      },
+    ],
+    switchTo: {
+      root: canonicalRoot,
+      vault_id: "alias-vault",
+      entries: [
+        { path: "notes", kind: "dir", size: 0, mtime_ms: 0 },
+        { path: "notes/draft.md", kind: "file", size: targetText.length, mtime_ms: 0 },
+      ],
+      files: { "notes/draft.md": targetText },
+      links: {},
+    },
+  });
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openExternalTab(page, typed);
+
+  // 会话身份仍是用户输入的路径：悬停提示不被 canonical 路径改写
+  await expect(page.locator(".tab", { hasText: "draft.md" }).locator(".tab-open")).toHaveAttribute(
+    "title",
+    `${typed} — 文件不在当前 vault，因此只读`,
+  );
+
+  // 别名写法重复打开同一个文件：去重到既有标签（不产生第二个外部标签，标题仍是输入的原样路径）
+  await openExternalTab(page, canonical);
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab", { hasText: "draft.md" }).locator(".tab-open")).toHaveAttribute(
+    "title",
+    `${typed} — 文件不在当前 vault，因此只读`,
+  );
+
+  await openTabMenu(page, "draft.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  // canonical 路径命中已注册的 `/private/tmp/...` 根：切换并定位，而不是 D1117
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+  await expect(page.locator(".ft-vault-name")).toHaveText("lumir-external-alias");
+  const targetRow = page.locator('.ft-item[data-path="notes/draft.md"] > .ft-row');
+  await expect(targetRow).toBeVisible();
+  await expect(targetRow).toHaveClass(/is-current/);
+});
+
 test("vault 外只读标签：文件不属于任何已注册 vault 时只给提示，不切走、不新增注册项", async ({ page }) => {
   const unregistered = "/tmp/lumir-verify/unregistered.md";
   await stubTauri(page, {

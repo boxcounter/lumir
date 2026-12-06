@@ -123,6 +123,12 @@ export interface VaultFixture {
    * 侧（桩不复制形状校验），那几类用通用 `failures` 通道注入。
    */
   externalFiles?: Record<string, string>;
+  /**
+   * `fs_read_external` 的**canonical 路径**映射：键 = 用户输入的绝对路径，值 = 后端
+   * `canonicalize` 后的真实路径。缺省原样返回输入（单测 / 多数场景不需要别名）；造
+   * `/tmp` → `/private/tmp` 这类软链别名现场时给一条映射，前端必须用返回值解析 vault 归属。
+   */
+  externalCanonicalPaths?: Record<string, string>;
   /** Quick Open 显式目录语境的一层桩；未收录时从 entries 过滤直接子项。 */
   directoryEntries?: Record<string, unknown[]>;
   /** `fs_list_external_dir` 桩：绝对目录 → 直接子项（path + kind）。 */
@@ -850,7 +856,10 @@ export async function stubTauri(
         if (content === undefined) {
           throw { code: "fs_not_found", message: `文件不存在：${path}`, params: { rel: path } };
         }
-        return { content };
+        return {
+          path: current?.externalCanonicalPaths?.[path] ?? path,
+          content,
+        };
       },
       // 二进制附件读取（M629，change add-image-file-preview 的 5.1）：真后端的契约是
       // 「vault 相对路径 → base64 字符串」，50MB 上限与路径校验归 Rust（桩不复制）。

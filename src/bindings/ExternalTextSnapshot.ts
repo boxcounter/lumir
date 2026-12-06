@@ -4,7 +4,9 @@
  * vault 外文本文件的只读快照（change quick-open-file-oct23 的 `fs-io` ADDED
  * 「vault 外只读读取通道」；消费方只有 `quick-open` 的 vault 外只读会话）。
  *
- * **只含内容**：外部会话不保存、不参与监听，revision 与 mtime 都没有消费者
- *（REVIEW.md「值或开关声明了却没有消费者」条）。
+ * `path` 是后端 `canonicalize` 后的**真实路径**（跟随符号链接；macOS `/tmp` →
+ * `/private/tmp`）。装配层拿它解析「这个外部文件属于哪个已注册 vault」——注册表里存的是
+ * canonicalize 后的根，用用户输入的原样 `/tmp/...` 去比会假判成未注册。外部会话的
+ * `session.path` 仍保留用户输入的原样绝对路径，两者各司其职。
  */
-export type ExternalTextSnapshot = { content: string, };
+export type ExternalTextSnapshot = { path: string, content: string, };
