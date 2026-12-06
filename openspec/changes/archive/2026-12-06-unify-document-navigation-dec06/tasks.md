@@ -54,7 +54,7 @@
 - [x] 6.4 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 6.5 `bash scripts/docs-check.sh` 通过
 - [x] 6.6 反向必红实测：去掉 mouseup 导航、禁用 history commit、去掉 dirty fallback、改坏 `Cmd-[` 绑定，逐项判红后恢复判绿；读数落 `.local/missions/unify-document-navigation-dec06/`
-- [ ] 6.7 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；完整门禁 / 真机 / 归档在 mission 收尾时由 tower 复核（本 worker 不勾）
+- [x] 6.7 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；完整门禁 / 真机 / 归档由主会话复核
 
 ## 7. r1 返修（K3 + 真机 r1）
 
@@ -76,4 +76,4 @@
 - [x] 8.3 新增 ready 全序列、切换不重发、双长文档视口 / 选区与外部只读事件范围判据；修复前 ready 为空、scrollTop 4650 ≠ 0，外部 defer 变异实测红，恢复后绿。
 - [x] 8.4 焦点 + readiness + 导航 28/28、相关结构 143/143、最终导航结构 10/10；日志落主仓 `.local/missions/unify-document-navigation-dec06/`。
 - [x] 8.5 最终 quick `GATE RESULT: 13/13 PASS（SKIP 0）`、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、真机 8/8 PASS，均 exit 0。
-- [ ] 8.6 最终整栈独立评审、合并与归档审计由主会话完成。
+- [x] 8.6 最终整栈独立评审、合并与归档审计由主会话完成。
