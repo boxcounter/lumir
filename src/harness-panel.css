@@ -616,6 +616,29 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* 待注入气泡（change add-harness-steer-message-dec06，design §5）：与普通用户气泡**同骨架**，
+   只把文字色降到次级（text-3 档）——MUST NOT 加边框或底色（避免与错误态混淆）。 */
+.lumir-hp-msg-user.is-pending-steer > .lumir-hp-body {
+  color: var(--text-3);
+}
+/* 待注入 meta 行：文案 + 撤回钮（撤回钮沿用既有 `.lumir-hp-withdraw` 形态——小型图标钮，
+   悬停或键盘聚焦才显形；这里只把它从消息右上角的绝对定位改成行内）。 */
+.lumir-hp-pending-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.lumir-hp-steer-cancel {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+.lumir-hp-steer-cancel::before {
+  inset: 0;
+  width: auto;
+  height: auto;
+}
 /* eink 用户气泡（M628）：灰实底退场，改白面 + 结构档描边。依据 tokens 文档 eink 规则⑤
    的同一条口径——「区块不另立色面 ⇒ 取正文面，层次由线宽承担」（代码块 eink 翻白同款）：
    #b9b9b9 在 e-ink 屏是靠抖动呈现的中间调，整块灰底上的字发糊；纸面 + 1px 黑框既守
@@ -1003,7 +1026,12 @@
 .lumir-hp-stopped,
 /* 失败轮半截正文的「未完成」标记（change add-harness-turn-retry-nov23 design §9.2）：
    复用「已停止」的几何与字级，只换文案；不新增颜色 / 图标 / 动效。 */
-.lumir-hp-incomplete {
+.lumir-hp-incomplete,
+/* 被 steer 打断的半截回答（change add-harness-steer-message-dec06，D1131）：同一处 meta 行位
+   与样式，只换文案——「已停止」是用户主动停止的语义，MUST NOT 用在 steer 打断上。 */
+.lumir-hp-steer-interrupted,
+/* 待注入气泡下方的 meta 行（change add-harness-steer-message-dec06，D1132）：同一处 meta 行位。 */
+.lumir-hp-pending-meta {
   display: inline-block;
   margin-top: var(--sp-1);
   font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
@@ -2537,20 +2565,16 @@
 .lumir-hp-msg-user .lumir-hp-qtext:last-child {
   margin-bottom: 0;
 }
-/* 发送钮（M351 图标化，原型 .h-send；M356 配色与脉冲环回继承原型——Alex 2026-10-07
-   裁决「按照原型做，包括按钮颜色」，推翻此前 tower 的「选 b」偏差记档，M347 danger
-   实心退役）：26×26、r6、实心，↑ / ■ 两态 glyph 按相位显隐（SVG 无 hidden 属性
-   映射——[hidden] 选择器兜 display:none）；可读名/悬停走 D329/D378（aria-label/title）。
-   配色走组件级变量而非全局 token：原型 accent-fill 是中性灰族（浅 #38372f /
-   深 #c7c6bd / eink #000），产品现行 --accent-fill 是蓝——全局去蓝是 Alex 已裁决
-   未排期的独立 change，这里只让发送钮按原型取值，不动全局 --accent 一族（链接 /
-   焦点 / 选中仍蓝）。
-   busy（处理中）= ■ 停止态 + 脉冲环（原型 h-sendpulse：box-shadow 0→3px 呼吸，
-   --pulse-cycle = 1.6s ease-in-out infinite）；环色 --lumir-hp-send-tint 取原型
-   accent-tint 的中性值（不用产品蓝 --accent-tint），与按钮同族。eink 下 tint 为
-   transparent——环不可见，状态由 glyph 显隐承担（原型同口径）。
-   prefers-reduced-motion 下不脉冲（style.css vault-loading 同口径：省动效不省
-   状态表达——glyph 仍在）；stopping 子态禁用（:disabled）。 */
+/* 发送钮（M351 图标化，原型 .h-send；M356 配色回继承原型——Alex 2026-10-07 裁决「按照原型做，
+   包括按钮颜色」）：26×26、r6、实心；可读名 / 悬停恒为 D329。
+   配色走组件级变量而非全局 token：原型 accent-fill 是中性灰族（浅 #38372f / 深 #c7c6bd /
+   eink #000），产品现行 --accent-fill 是蓝——全局去蓝是 Alex 已裁决未排期的独立 change，这里
+   只让发送钮按原型取值，不动全局 --accent 一族（链接 / 焦点 / 选中仍蓝）。
+
+   change add-harness-steer-message-dec06 起：glyph **恒为** 13×13 的 ↑（MUST NOT 再切 ■ 态），
+   运行中 MUST NOT 加 is-busy 脉冲（它仍可点，脉冲会读成「忙 / 不可点」）；■ 与脉冲环都移到
+   独立的停止钮（`.lumir-hp-stop`）。--lumir-hp-send-tint 三主题取值保留——停止钮的脉冲环
+   沿用它（design §5）。 */
 .lumir-hp-send {
   --lumir-hp-send-fill: #38372f;
   --lumir-hp-send-fill-hover: #55534a;
@@ -2573,7 +2597,7 @@
      三主题（light/dark/eink）一致给反馈，eink 为纯明度变化（规则①无色彩语义）。 */
   transition: background var(--dur-ui) var(--ease-standard);
 }
-.lumir-hp-send:hover:not(:disabled) {
+.lumir-hp-send:hover {
   background: var(--lumir-hp-send-fill-hover);
 }
 :root[data-theme="dark"] .lumir-hp-send {
@@ -2588,13 +2612,46 @@
   --lumir-hp-send-fill-text: #ffffff;
   --lumir-hp-send-tint: transparent;
 }
-.lumir-hp-send svg[hidden] {
+
+/* 停止钮（change add-harness-steer-message-dec06，design §5）：独立的一颗钮，插在发送钮左侧
+   （与发送钮之间沿用控制行的 gap，MUST NOT 另设间距）。26×26、r6、**描边非实心**——与实心
+   发送钮分主次；glyph 沿用现行 10×10 的 ■（rect 8×8 / rx 1.5），颜色取次级文本色；hover 底
+   --hover。仅在相位非 idle 时可见（`hidden` ⇒ 零像素占位）；stopping 时 :disabled。
+   运行中的脉冲环移到这里：box-shadow 0 → 3px、--pulse-cycle 1.6s、环色沿用
+   --lumir-hp-send-tint 三主题取值（eink 为 transparent ⇒ 环不可见，状态由 glyph 承担）；
+   prefers-reduced-motion 下不脉冲（省动效不省状态表达——glyph 仍在）。 */
+.lumir-hp-stop {
+  --lumir-hp-send-tint: rgba(0, 0, 0, 0.05);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r6);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur-ui) var(--ease-standard);
+}
+.lumir-hp-stop[hidden] {
   display: none;
 }
-.lumir-hp-send.is-busy {
-  animation: lumir-hp-send-pulse var(--pulse-cycle);
+:root[data-theme="dark"] .lumir-hp-stop {
+  --lumir-hp-send-tint: rgba(255, 255, 255, 0.09);
 }
-@keyframes lumir-hp-send-pulse {
+:root[data-theme="eink"] .lumir-hp-stop {
+  --lumir-hp-send-tint: transparent;
+}
+.lumir-hp-stop:hover:not(:disabled) {
+  background: var(--hover);
+}
+.lumir-hp-stop.is-running {
+  animation: lumir-hp-stop-pulse var(--pulse-cycle);
+}
+@keyframes lumir-hp-stop-pulse {
   0%,
   100% {
     box-shadow: 0 0 0 0 var(--lumir-hp-send-tint);
@@ -2604,11 +2661,11 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lumir-hp-send.is-busy {
+  .lumir-hp-stop.is-running {
     animation: none;
   }
 }
-.lumir-hp-send:disabled {
+.lumir-hp-stop:disabled {
   opacity: 0.45;
   cursor: default;
 }

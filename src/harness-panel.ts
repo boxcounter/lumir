@@ -125,6 +125,8 @@ import {
   harnessSetThinkingEffort,
   harnessSkillsList,
   harnessState,
+  harnessSteer,
+  harnessSteerCancel,
   harnessSubagentContinue,
   harnessSubagentStop,
   harnessWithdraw,
@@ -135,6 +137,7 @@ import {
 } from "./ipc";
 import type { HarnessEvent } from "./ipc";
 import type { SessionWithdrawInfo } from "./bindings/SessionWithdrawInfo";
+import type { WithdrawnComposer } from "./bindings/WithdrawnComposer";
 import type { DecisionReason } from "./bindings/DecisionReason";
 import type { WebApprovalPayload } from "./bindings/WebApprovalPayload";
 import type { WebProviderStatus } from "./bindings/WebProviderStatus";
@@ -4118,9 +4121,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   composer.setAttribute("aria-label", t("D328"));
   const ctlSpacer = document.createElement("span");
   ctlSpacer.className = "lumir-hp-ctl-spacer";
-  // 发送钮（M351 图标化，原型 .h-send）：26×26 accent 实心，↑ / ■ 两态 glyph 按相位显隐；
-  // 可读名与悬停沿用 D329/D378（真机 AX 名断言不受影响）。glyph 取自原型 SVG，
-  // 经 DOM API 构建（本模块无 innerHTML 的渲染纪律不变）。
+  // 发送钮（M351 图标化，原型 .h-send）：26×26 accent 实心。change add-harness-steer-message-dec06
+  // 起**恒为发送动作**：glyph 恒为 13×13 的 ↑（MUST NOT 再切 ■ 态），处理中仍可点（点击 = steer），
+  // MUST NOT 加 is-busy 脉冲（脉冲会读成「忙 / 不可点」）。可读名与悬停恒为 D329。
+  // glyph 取自原型 SVG，经 DOM API 构建（本模块无 innerHTML 的渲染纪律不变）。
   const sendButton = document.createElement("button");
   sendButton.type = "button";
   sendButton.className = "lumir-hp-send";
@@ -4138,23 +4142,31 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const sendGoPath = document.createElementNS(SVG_NS, "path");
   sendGoPath.setAttribute("d", "M7 11.5v-9M3.5 6 7 2.5 10.5 6");
   sendGo.append(sendGoPath);
-  const sendStop = document.createElementNS(SVG_NS, "svg");
-  sendStop.setAttribute("width", "10");
-  sendStop.setAttribute("height", "10");
-  sendStop.setAttribute("viewBox", "0 0 12 12");
-  sendStop.setAttribute("fill", "currentColor");
-  sendStop.classList.add("lumir-hp-send-stop");
-  sendStop.setAttribute("aria-hidden", "true");
-  sendStop.setAttribute("hidden", ""); // 初始 = 发送态（SVG 无 hidden 属性映射，CSS [hidden] 兜显隐）
-  const sendStopRect = document.createElementNS(SVG_NS, "rect");
-  sendStopRect.setAttribute("x", "2");
-  sendStopRect.setAttribute("y", "2");
-  sendStopRect.setAttribute("width", "8");
-  sendStopRect.setAttribute("height", "8");
-  sendStopRect.setAttribute("rx", "1.5");
-  sendStop.append(sendStopRect);
-  sendButton.append(sendGo, sendStop);
-  ctl.append(modelWrap, permWrap, ctxWrap, ctlSpacer, sendButton);
+  sendButton.append(sendGo);
+  // 停止钮（change add-harness-steer-message-dec06，design §5）：独立的一颗钮，插在发送钮**左侧**，
+  // 26×26、r6、**描边非实心**（与实心发送钮分主次）；glyph 沿用现行 10×10 的 ■（rect 8×8 / rx 1.5），
+  // 颜色取次级文本色；hover 底 --hover。仅在相位非 idle 时可见（idle 时 hidden，零像素占位）；
+  // stopping 时 :disabled。运行中的脉冲环移到这里。
+  const stopButton = document.createElement("button");
+  stopButton.type = "button";
+  stopButton.className = "lumir-hp-stop";
+  stopButton.hidden = true;
+  const stopGlyph = document.createElementNS(SVG_NS, "svg");
+  stopGlyph.setAttribute("width", "10");
+  stopGlyph.setAttribute("height", "10");
+  stopGlyph.setAttribute("viewBox", "0 0 12 12");
+  stopGlyph.setAttribute("fill", "currentColor");
+  stopGlyph.setAttribute("aria-hidden", "true");
+  const stopRect = document.createElementNS(SVG_NS, "rect");
+  stopRect.setAttribute("x", "2");
+  stopRect.setAttribute("y", "2");
+  stopRect.setAttribute("width", "8");
+  stopRect.setAttribute("height", "8");
+  stopRect.setAttribute("rx", "1.5");
+  stopGlyph.append(stopRect);
+  stopButton.append(stopGlyph);
+  // 控制行子项顺序（design §5）：modelWrap → permWrap → ctxWrap → ctlSpacer → 停止钮 → 发送钮。
+  ctl.append(modelWrap, permWrap, ctxWrap, ctlSpacer, stopButton, sendButton);
   // 引用失败的持久留痕（M662，Alex 2026-10-24 反馈 #3 / survey §2.4）：卡片能挂留痕时挂在
   // 卡片的出处行（D586），但「只有图片、没有文本卡片」的引用（图片悬停引用钮 / 只选图片）
   // 没有可挂的卡——状态行落在输入区上方，直到下一次引用 / 发送 / 切会话。呈现复用出处行的
@@ -5820,6 +5832,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       withdrawButtonEl.title = withdrawButtonEl.disabled ? t("D1053") : t("D1089");
     }
     if (withdrawConfirmEl !== null) relabelWithdrawConfirm(withdrawConfirmEl);
+    // 待注入气泡同属交互中的 UI（change add-harness-steer-message-dec06）：meta 行文案与撤回钮
+    // 读屏名随语言重取；已消费的普通用户气泡不再重取（与 transcript 历史同口径）。
+    for (const el of new Set([...pendingSteerByRequest.values(), ...pendingSteerById.values()])) {
+      relabelPendingSteer(el);
+    }
     // 已决策的终态记录同口径：结果词 / 原因句 / 详情摘要重取文案（正文性质的时间戳由
     // refreshWhoLines 按当前语言与时刻重算）。
     for (const rec of decidedApprovals.values()) relabelDecided(rec);
@@ -6818,21 +6835,25 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   panel.addEventListener("scroll", reclampOpenOverlays, { passive: true });
   window.addEventListener("resize", () => reclampOpenOverlays());
 
-  /** 发送钮相位施加：机器算出的每个新相位经这一处落 DOM（glyph 显隐 / 可读名 / 可点性 /
-   *  进度条显隐），不第二处写按钮。running = 可点（点击 = 停止）；stopping = 禁用（连点幂等）。
-   *  M351 图标化：钮面是两枚 SVG glyph（↑ 发送 / ■ 停止），D329/D378 落 title 与 aria-label
-   *  ——textContent 赋值会抹掉 glyph 子节点，可读名不能再走钮面文本。
+  /** 发送 / 停止钮的相位施加：机器算出的每个新相位经这一处落 DOM（可读名 / 可点性 / 显隐 /
+   *  进度条显隐），不第二处写按钮。
+   *
+   *  change add-harness-steer-message-dec06 起两枚钮职责分开：
+   *  - **发送钮恒为发送动作**（空闲 = 普通发送；处理中 = steer）——glyph 恒 ↑、不加脉冲、
+   *    处理中态 MUST NOT 变为不可点；
+   *  - **停止钮**仅在处理中可见（idle 时 hidden，零像素占位），running 可点、stopping 禁用
+   *    （连点幂等），运行中的脉冲环在它身上。
+   *
    *  `next` 由 [`dispatchActivity`] 从活动模型取出：本函数只落 DOM，MUST NOT 反写相位。 */
   function applySendPhase(next: SendPhase, relabelOnly = false): void {
     const running = next !== "idle";
-    sendButton.classList.toggle("is-busy", running);
-    const label = running ? t("D378") : t("D329");
-    sendButton.title = label;
-    sendButton.setAttribute("aria-label", label);
-    // SVG 元素无 hidden IDL 属性（TS2339）——显隐走 attribute（CSS 的 [hidden] 规则兜 display）。
-    sendGo.toggleAttribute("hidden", running);
-    sendStop.toggleAttribute("hidden", !running);
-    sendButton.disabled = next === "stopping";
+    sendButton.title = t("D329");
+    sendButton.setAttribute("aria-label", t("D329"));
+    stopButton.hidden = !running;
+    stopButton.disabled = next === "stopping";
+    stopButton.classList.toggle("is-running", next === "running");
+    stopButton.title = t("D378");
+    stopButton.setAttribute("aria-label", t("D378"));
     if (relabelOnly) {
       applyStage();
       return;
@@ -7050,12 +7071,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (currentActivity().phase !== "idle") applyStage();
   }
 
-  sendButton.addEventListener("click", () => {
+  // 停止钮（change add-harness-steer-message-dec06）：发送钮不再承担停止——停止是这一颗钮的
+  // 唯一职责。状态机先行（running → stopping，挡连点），再调停止钩子。
+  // 记录记到**点击时的 vault**（停止钮在面板内，只可能是当前 vault；定格是为了把迟到的
+  // 拒绝回包收口到发起停止的那一轮，见 §6.4）。
+  stopButton.addEventListener("click", () => {
     if (currentActivity().phase !== "running") return;
-    // 停止路径：状态机先行（running → stopping，挡连点），再调停止钩子——M348 接通 Rust
-    // abort 前，钩子是 null，点击只走状态机直到本轮终态回 idle。
-    // 记录记到**点击时的 vault**（停止钮在面板内，只可能是当前 vault；定格是为了把迟到的
-    // 拒绝回包收口到发起停止的那一轮，见 §6.4）。
     dispatchActivity(currentVault, { type: "stop_clicked" });
     stopHandler?.();
   });
@@ -7203,22 +7224,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     btn.setAttribute("aria-label", t("D1052"));
     // 小型撤销图标（change clarify-harness-withdraw-scope-nov27）：可见文字退场，图标
     // aria-hidden；后果说明走 title（AX 通道上的 help=），读屏名只报动作。
-    const icon = document.createElementNS(SVG_NS, "svg");
-    icon.setAttribute("width", "12");
-    icon.setAttribute("height", "12");
-    icon.setAttribute("viewBox", "0 0 12 12");
-    icon.setAttribute("fill", "none");
-    icon.setAttribute("stroke", "currentColor");
-    icon.setAttribute("stroke-width", "1.4");
-    icon.setAttribute("stroke-linecap", "round");
-    icon.setAttribute("stroke-linejoin", "round");
-    icon.setAttribute("aria-hidden", "true");
-    const head = document.createElementNS(SVG_NS, "path");
-    head.setAttribute("d", "M4.5 2.5 2 5l2.5 2.5");
-    const tail = document.createElementNS(SVG_NS, "path");
-    tail.setAttribute("d", "M2 5h5a3 3 0 0 1 0 6H4");
-    icon.append(head, tail);
-    btn.append(icon);
+    // glyph 与待注入撤回钮共用 [`createWithdrawIcon`] 一处。
+    btn.append(createWithdrawIcon());
     btn.disabled = busy;
     btn.title = busy ? t("D1053") : t("D1089");
     btn.addEventListener("pointerenter", () => {
@@ -7504,6 +7511,202 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     syncWithdrawButton();
     // 元素即回滚把手：发送被同步拒绝时只撤这一条（`rollbackRejectedSend`），不碰历史。
     return el;
+  }
+
+  // ── 运行中消息注入（steer，change add-harness-steer-message-dec06）──────────────────
+  /** 待注入气泡的两张索引：`request_id` → 元素（回执 / `steer_queued` 事件绑定 `steer_id` 用）、
+   *  `steer_id` → 元素（`steer_consumed` 事件转普通用户气泡用）。清面 / 换会话时一并清空。 */
+  const pendingSteerByRequest = new Map<string, HTMLElement>();
+  const pendingSteerById = new Map<number, HTMLElement>();
+  /** 本轮有 steer 被消费、但本视图没有对应气泡（webview 重载 / 中途接管）⇒ 终态按后端快照对账。 */
+  let steerReconcileNeeded = false;
+  /** 进程内单调的 `request_id`（幂等键；同一 id 重复到达后端只入队一次）。 */
+  let steerRequestSeq = 0;
+
+  function nextSteerRequestId(): string {
+    steerRequestSeq += 1;
+    return `steer-${Date.now().toString(36)}-${steerRequestSeq}`;
+  }
+
+  /** 撤回钮的 12px 撤销图标（`syncWithdrawButton` 与待注入撤回钮共用同一枚 glyph）。 */
+  function createWithdrawIcon(): SVGSVGElement {
+    const icon = document.createElementNS(SVG_NS, "svg");
+    icon.setAttribute("width", "12");
+    icon.setAttribute("height", "12");
+    icon.setAttribute("viewBox", "0 0 12 12");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("stroke-width", "1.4");
+    icon.setAttribute("stroke-linecap", "round");
+    icon.setAttribute("stroke-linejoin", "round");
+    icon.setAttribute("aria-hidden", "true");
+    const head = document.createElementNS(SVG_NS, "path");
+    head.setAttribute("d", "M4.5 2.5 2 5l2.5 2.5");
+    const tail = document.createElementNS(SVG_NS, "path");
+    tail.setAttribute("d", "M2 5h5a3 3 0 0 1 0 6H4");
+    icon.append(head, tail);
+    return icon;
+  }
+
+  /**
+   * 待注入气泡（design §4.3）：与普通用户气泡**同骨架**，文字色降到次级（text-3 档），
+   * MUST NOT 加边框或底色（避免与错误态混淆）；气泡下方一条 meta 行（D1132）+ 撤回钮
+   * （沿用既有撤回钮形态，悬停或键盘聚焦才显形；读屏名 D1133）。
+   *
+   * **不动 `lastUserMessageEl` / `withdrawable`**：这条消息还没进会话，撤回入口仍属上一条
+   * 交互用户消息（design §3：撤回目标不变）。
+   */
+  function appendPendingSteerBubble(
+    blocks: readonly ComposerBlock[],
+    source: string,
+    at: number | null,
+    form: WhenForm = "live",
+  ): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "lumir-hp-msg lumir-hp-msg-user is-pending-steer";
+    el.append(createWhoLine("user", at, form));
+    const body = document.createElement("div");
+    body.className = "lumir-hp-body";
+    const ordinals = imageOrdinals(blocks);
+    for (let index = 0; index < blocks.length; index += 1) {
+      const block = blocks[index];
+      if (block.kind !== "paragraph") {
+        body.append(createCardEl(block.card, "transcript", ordinals.get(index) ?? null));
+      } else if (block.text !== "") {
+        const p = document.createElement("div");
+        p.className = "lumir-hp-qtext";
+        p.textContent = block.text;
+        body.append(p);
+      }
+    }
+    if (body.childElementCount === 0) body.textContent = "";
+    el.append(body);
+    if (source !== "") attachCopyButton(el, source);
+    const meta = document.createElement("div");
+    meta.className = "lumir-hp-pending-meta";
+    const metaText = document.createElement("span");
+    metaText.className = "lumir-hp-pending-text";
+    metaText.textContent = t("D1132");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "lumir-hp-withdraw lumir-hp-steer-cancel";
+    cancel.setAttribute("aria-label", t("D1133"));
+    cancel.title = t("D1133");
+    cancel.append(createWithdrawIcon());
+    // `steer_id` 到位之前点不动（后端按 id 撤回；回执 / `steer_queued` 事件任一到即解除）。
+    cancel.disabled = true;
+    cancel.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void cancelPendingSteer(el);
+    });
+    meta.append(metaText, cancel);
+    el.append(meta);
+    appendTranscriptNode(el);
+    syncEmptyHint();
+    return el;
+  }
+
+  /** 把后端给的 `steer_id` 绑到气泡上（撤回钮随之可点）。幂等。 */
+  function bindPendingSteerId(el: HTMLElement, steerId: number): void {
+    if (!Number.isFinite(steerId) || steerId <= 0) return;
+    el.dataset.steerId = String(steerId);
+    pendingSteerById.set(steerId, el);
+    const cancel = el.querySelector<HTMLButtonElement>(".lumir-hp-steer-cancel");
+    if (cancel !== null) cancel.disabled = false;
+  }
+
+  /** 待注入气泡的索引清理（撤回 / 消费 / 清面共用）。 */
+  function forgetPendingSteerBubble(el: HTMLElement): void {
+    const requestId = el.dataset.steerRequestId;
+    if (requestId !== undefined && pendingSteerByRequest.get(requestId) === el) {
+      pendingSteerByRequest.delete(requestId);
+    }
+    const steerId = el.dataset.steerId;
+    if (steerId !== undefined) {
+      const id = Number(steerId);
+      if (pendingSteerById.get(id) === el) pendingSteerById.delete(id);
+    }
+  }
+
+  /** 撤回一条尚未消费的待注入消息：只从收件箱移除；原文回填 composer（合并口径
+   *  `mergeRejectedComposerContent`：原文在前、当前输入在后）。回执 `null` = 收件箱里已无该条
+   *  （已被消费 / 已撤回过）——目标状态已成立，无事可做、不弹错误。 */
+  async function cancelPendingSteer(el: HTMLElement): Promise<void> {
+    const raw = el.dataset.steerId;
+    if (raw === undefined) return;
+    const steerId = Number(raw);
+    if (!Number.isFinite(steerId)) return;
+    const actionVault = currentVault;
+    const actionGeneration = viewGeneration;
+    let withdrawn: WithdrawnComposer | null = null;
+    try {
+      withdrawn = await harnessSteerCancel(steerId);
+    } catch (e) {
+      if (actionVault !== currentVault || actionGeneration !== viewGeneration) return;
+      appendError(t("D348", { message: errorText(e) }));
+      return;
+    }
+    if (actionVault !== currentVault || actionGeneration !== viewGeneration) return;
+    forgetPendingSteerBubble(el);
+    el.remove();
+    syncEmptyHint();
+    if (withdrawn === null) return;
+    const restored = composerContentFromMessage(withdrawn.text, withdrawn.skills);
+    resetComposer(mergeRejectedComposerContent(restored, composerContentOf(composerView.state)));
+    markDraft();
+    composerView.focus();
+  }
+
+  /** 待注入气泡转普通用户气泡（`steer_consumed` / `started_new_turn` 回执的落点）：去掉
+   *  「待注入」meta 行与撤回钮、去掉待注入类。**不动撤回目标**——steer 项随本轮那条交互
+   *  用户消息一并移除（design §3）。 */
+  function settlePendingSteerBubble(el: HTMLElement): void {
+    forgetPendingSteerBubble(el);
+    el.classList.remove("is-pending-steer");
+    el.querySelector(".lumir-hp-pending-meta")?.remove();
+  }
+
+  /** 待注入气泡的文案重施（语言切换）：meta 行 + 撤回钮读屏名 / 提示。 */
+  function relabelPendingSteer(el: HTMLElement): void {
+    const text = el.querySelector(".lumir-hp-pending-text");
+    if (text !== null) text.textContent = t("D1132");
+    const cancel = el.querySelector<HTMLButtonElement>(".lumir-hp-steer-cancel");
+    if (cancel !== null) {
+      cancel.setAttribute("aria-label", t("D1133"));
+      cancel.title = t("D1133");
+    }
+  }
+
+  /** 快照 `pending_steer` 的重放（webview 重载 / 中途接管）：与乐观上屏同一套骨架。 */
+  function renderPendingSteerSnapshot(raw: unknown): void {
+    if (!Array.isArray(raw)) return;
+    for (const item of raw) {
+      if (typeof item !== "object" || item === null) continue;
+      const pending = item as Record<string, unknown>;
+      if (typeof pending.steer_id !== "number" || typeof pending.request_id !== "string") continue;
+      // 已在场（同一 request_id 的乐观气泡）就不重放第二份。
+      if (pendingSteerByRequest.has(pending.request_id) || pendingSteerById.has(pending.steer_id)) continue;
+      const text = typeof pending.text === "string" ? pending.text : "";
+      const blocks = parseQuoteMessage(text);
+      const at =
+        typeof pending.arrived_ts === "number" && pending.arrived_ts > 0
+          ? pending.arrived_ts * 1000
+          : null;
+      const el = appendPendingSteerBubble(blocks, text, at, "restored");
+      el.dataset.steerRequestId = pending.request_id;
+      pendingSteerByRequest.set(pending.request_id, el);
+      bindPendingSteerId(el, pending.steer_id);
+    }
+  }
+
+  /** 被 steer 打断的半截回答的标注（design §2.4 / §5）：复用「已停止」的同一处 meta 行位与
+   *  样式，只换文案——`stopped` 是用户主动停止的语义，MUST NOT 用在 steer 打断上。
+   *  与 [`attachStoppedMark`] 同口径：已发生事实的记录，不进 onRelabel。 */
+  function attachSteerInterruptedMark(el: HTMLElement): void {
+    const mark = document.createElement("span");
+    mark.className = "lumir-hp-stopped lumir-hp-steer-interrupted";
+    mark.textContent = t("D1131");
+    el.append(mark);
   }
 
   // ── 工具调用清单（M351 还原原型屏 4 形态，design §2.4/§3.3；Alex 2026-10-06 裁决）──
@@ -10432,6 +10635,29 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       case "notice":
         appendNotice(noticeRunsOf(event.runs), Date.now());
         return;
+      case "steer_queued":
+        // 入队可见面（design §2.6）：正文不在事件里，本视图的乐观气泡按 `request_id` 绑上
+        // `steer_id`（撤回钮随之可点）。回执先到时这里幂等。
+        if (typeof event.request_id === "string" && typeof event.steer_id === "number") {
+          const el = pendingSteerByRequest.get(event.request_id);
+          if (el !== undefined) bindPendingSteerId(el, event.steer_id);
+        }
+        return;
+      case "steer_consumed": {
+        // 消费可见面（design §2.6）：这条消息已在轮首作为用户项进了会话。
+        // ① 本视图的待注入气泡转普通用户气泡（去掉 meta 行与撤回钮）；
+        // ② 上一轮的流式泡就地收口——注入点就在轮首，下一轮的正文必须另起一条 assistant
+        //    消息（否则半截回答与续写会并进同一个泡）；
+        // ③ 终态按后端快照对账一次渲染面：顺序与「被你的消息打断」标注以留存为准。
+        const el =
+          typeof event.steer_id === "number" ? pendingSteerById.get(event.steer_id) : undefined;
+        finalizeStreamingMessage();
+        steerReconcileNeeded = true;
+        if (el === undefined || !transcript.contains(el)) return;
+        settlePendingSteerBubble(el);
+        appendTranscriptNode(el); // 注入点在轮首：气泡排到已收口的上一轮产出之后
+        return;
+      }
       case "auto_turn_started":
         // 自动回合（design §12.6）：没有用户发送动作，面板必须自己打开轮次闸门与处理中相位，
         // 否则随后的 text_chunk 会被当成「已结束轮次的迟到产出」丢弃；`done` 照常收口。
@@ -10465,7 +10691,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 两条都走**只内容**档位（tasks 2.1 / 4.2）：MUST NOT 复用 `reloadSession`——它内部的
         // `resetView` 以 `vault_changed` 结算，会把刚刚这一步 terminal 产生的未读吃掉
         // （r1 P1-2 的现场：点击 cron → 收起面板 → 完成，指示退回空闲而不是「有新的回复」）。
-        if (takeover || adopted) fetchSnapshot("content");
+        if (takeover || adopted || steerReconcileNeeded) fetchSnapshot("content");
         return;
       }
       case "aborted": {
@@ -10502,7 +10728,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           syncEmptyHint();
           follow.contentGrew(); // 分流表 #14：中断收口不拽视口
         }
-        if (takeover) fetchSnapshot("content");
+        if (takeover || steerReconcileNeeded) fetchSnapshot("content");
         return;
       }
       case "error": {
@@ -10522,7 +10748,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         if (accounted !== null && prevActivity !== null) {
           projectActivity(vault, accounted, prevActivity);
         }
-        if (takeover) fetchSnapshot("content");
+        if (takeover || steerReconcileNeeded) fetchSnapshot("content");
         // 上屏走 errorText（按 code 取文案表的唯一入口），不把后端 message 直接当文案：流式
         // 错误的 message 是 Rust 侧的中文原文（网络失败还带内部 URL 与 reqwest 原始串）。
         // 事件只有 `{code, message}`、没有 params，因此这里的判据是「code 有文案表条目且模板
@@ -10620,7 +10846,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           attachCopyButton(el, text); // 复制源 = 模型原始输出（留存原文）
         }
         // 中断轮留存的产出：标注「已停止」（M348，D383；status 缺省 = 正常完成不标）。
+        // 被 steer 抢占的半截回答（change add-harness-steer-message-dec06）：同一处 meta 行位，
+        // 只换文案（D1131）——`stopped` 是用户主动停止的语义，MUST NOT 用在 steer 打断上。
         if (record.status === "stopped") attachStoppedMark(el);
+        else if (record.status === "steer_interrupted") attachSteerInterruptedMark(el);
         appendTranscriptNode(el);
         lastAssistantEl = el; // 其后的 tool 记录挂进这条消息的清单块
       }
@@ -10870,6 +11099,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     const messages = Array.isArray(state.messages) ? state.messages : [];
     renderSnapshotMessages(messages);
+    // 待注入消息（change add-harness-steer-message-dec06）：快照新增的 `pending_steer`，
+    // MUST NOT 并进 `messages`——它还没进会话，只是「下一轮开始前会送达」的可见态。
+    renderPendingSteerSnapshot(state.pending_steer);
     // 可撤回性以后端快照为准（本进程发起的交互轮 / 重试轮，或恢复出来且本进程尚未跑过任何轮
     // 时的恢复目标才为 true）：cron / 自动唤醒 / 子运行轮之后不挂撤回钮；真正的判定仍由撤回
     // 命令复跑。
@@ -11047,6 +11279,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     withdrawButtonEl = null;
     dismissWithdrawConfirm();
     withdrawable = false;
+    // 待注入气泡的两张索引与对账标志同属渲染面：清面即失效（换会话 / 终态对账共用）。
+    pendingSteerByRequest.clear();
+    pendingSteerById.clear();
+    steerReconcileNeeded = false;
     // 先清 DOM 再 prune（顺序是判据）：此刻 transcript 里的缩略图已离场，composer 仍在场的
     // 图片保持 active；会话级淘汰只释放不再显示的非活跃项。
     imageThumbCache.prune();
@@ -11281,13 +11517,85 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     composerView.focus();
   }
 
+  /**
+   * 发送入口（change add-harness-steer-message-dec06）：**不再按相位早退**——空闲走普通发送、
+   * 处理中走 steer，按相位选命令在 [`performSend`] 里（`running` / `stopping` 都发 steer）。
+   */
   function send(): void {
-    if (currentActivity().phase !== "idle") return;
     composerIme.send(viewGeneration, composerIsComposing());
   }
 
+  /** 运行中注入的发送（steer，design §2.2 / §4.1）：会话在途时消息进收件箱，等下一个轮首注入
+   *  同一轮。**不开轮次闸门、不动相位**——本轮还在跑；回执 `started_new_turn` 时后端其实按普通
+   *  发送起了新一轮，那一刻才补上乐观起点。 */
+  function performSteer(args: {
+    partsJson: string;
+    contextJson: string;
+    skillsJson: string;
+    blocks: readonly ComposerBlock[];
+    text: string;
+    content: ComposerContent;
+    sendViewGeneration: number;
+    sendVault: string | null;
+    sendDraftVaultId: string | null;
+    sendDraftEditVersion: number;
+  }): void {
+    const requestId = nextSteerRequestId();
+    const bubble = appendPendingSteerBubble(args.blocks, args.text, Date.now());
+    bubble.dataset.steerRequestId = requestId;
+    pendingSteerByRequest.set(requestId, bubble);
+    follow.jumpToBottom();
+    harnessSteer(args.partsJson, args.contextJson, args.skillsJson, requestId)
+      .then((outcome) => {
+        if (viewGeneration !== args.sendViewGeneration) return;
+        const el = pendingSteerByRequest.get(requestId);
+        if (outcome.disposition === "queued") {
+          if (el !== undefined) bindPendingSteerId(el, outcome.steer_id);
+          void draft.clearSent(args.sendDraftVaultId, args.sendDraftEditVersion);
+          return;
+        }
+        // started_new_turn：会话其实不在途，后端按普通发送起了新一轮（竞态口径）——气泡转普通
+        // 用户消息（撤回钮的宿主随之搬过来），轮次闸门与相位照普通发送的乐观起点补上。
+        if (el !== undefined) {
+          settlePendingSteerBubble(el);
+          lastUserMessageEl = el;
+          withdrawable = true;
+          syncWithdrawButton();
+        }
+        if (firstUserText === null) {
+          firstUserText = firstUserTextOf(args.blocks);
+          applySessionName();
+        }
+        removeRetryActions();
+        stageWaiting = true;
+        if (args.sendVault !== null) beginSendActivity(args.sendVault);
+        follow.jumpToBottom();
+        void draft.clearSent(args.sendDraftVaultId, args.sendDraftEditVersion);
+      })
+      .catch((e: unknown) => {
+        if (viewGeneration !== args.sendViewGeneration) return;
+        const el = pendingSteerByRequest.get(requestId);
+        if (el === undefined) return;
+        forgetPendingSteerBubble(el);
+        el.remove();
+        syncEmptyHint();
+        if (errorCodeOf(e) === "harness_image_unsupported") {
+          // 能力闸：卡片标错误态 + toast（D445），不追加错误行——与普通发送同一出口。
+          for (const attachment of args.content.cards) {
+            if (attachment.card.kind === "image") imageGateErrored.add(attachment.card.card.name);
+          }
+          deps.toast(errorText(e));
+        } else {
+          appendError(t("D347", { reason: errorText(e) }));
+        }
+        resetComposer(mergeRejectedComposerContent(args.content, composerContentOf(composerView.state)));
+        markDraft();
+        composerView.focus();
+      });
+  }
+
   function performSend(): void {
-    if (currentActivity().phase !== "idle") return;
+    const steerMode = currentActivity().phase !== "idle";
     const content = composerContentOf(composerView.state);
     const skillsJson = composerSkillsJson(composerView.state);
     const blocks = composerBlocks(composerView.state);
@@ -11300,6 +11608,30 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const block = assembleHarnessContext(editor, { skipViewport: hasCards });
     lastChip = block ?? "none";
     applyChip();
+    if (steerMode) {
+      // 视图世代 / vault / 草稿归属在**发出时**定格（与普通发送同一条纪律）。
+      const steerViewGeneration = viewGeneration;
+      const steerVault = currentVault;
+      const steerDraftVaultId = currentVaultId;
+      const steerDraftEditVersion = draft.editVersion();
+      const partsJson = JSON.stringify(parts);
+      const contextJson = block !== null ? serializeHarnessContext(block) : "";
+      resetComposer();
+      composerView.focus();
+      performSteer({
+        partsJson,
+        contextJson,
+        skillsJson,
+        blocks,
+        text,
+        content,
+        sendViewGeneration: steerViewGeneration,
+        sendVault: steerVault,
+        sendDraftVaultId: steerDraftVaultId,
+        sendDraftEditVersion: steerDraftEditVersion,
+      });
+      return;
+    }
     // 视图世代在**发出时**定格：拒绝回包只对这一代视图生效（见 `viewGeneration` 注释）。
     const sendViewGeneration = viewGeneration;
     // 发送的 vault 同样定格（design §6.2）：同步拒绝到达时可能已在 B——记录只收口 A，
@@ -11390,10 +11722,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       });
   }
 
-  // 发送钮的点击路由：空闲相位（= 钮面「发送」）走 send()；running 相位（= 钮面「停止」）
-  // 的停止路径在控制行段落（applySendPhase 附近），同一颗钮两态两个处理器按相位分派。
+  // 发送钮的点击路由（change add-harness-steer-message-dec06）：**恒为发送动作**——空闲走普通
+  // 发送、处理中走 steer，按相位选命令在 `performSend` 里（`send()` 不再按相位早退）。
+  // 停止由独立的停止钮承担（控制行段落）。
   sendButton.addEventListener("click", () => {
-    if (currentActivity().phase === "idle") send();
+    send();
   });
   composer.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.isComposing) {

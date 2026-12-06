@@ -587,6 +587,12 @@ export type HarnessEvent = HarnessEventEnvelope &
     // `auto_turn_started`（tasks §10.4）：自动回合开始。面板据此打开轮次闸门 / 处理中相位——
     // 自动回合没有用户发送动作，`done` 之前的所有内容事件否则会被轮次闸门丢弃。
     | { type: "auto_turn_started"; chain_index: number }
+    // 运行中消息注入（change add-harness-steer-message-dec06，design §2.6）：入队 / 消费两个
+    // 可见面。**正文不在事件里**——正文真源是收件箱项 / 会话项，事件只带元数据。
+    // 两个 type MUST NOT 进 harness-panel.ts 的 `GATED_EVENT_TYPES`：消息可能在轮次闸门关闭的
+    // 窗口到达。
+    | { type: "steer_queued"; steer_id: number; request_id: string; arrived_ts: number }
+    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number }
     | { type: "done" }
     // error 的可选 `retry`（change add-harness-turn-retry-nov23 design §6.1）：后端唯一分类
     // 判可重试时在场（`{turn:N}`），不可重试时**缺键**。前端 MUST NOT 按 code / 文案自行
@@ -870,6 +876,8 @@ function isHarnessEventType(type: string): boolean {
     case "subagent_rejected":
     case "subagent_catalog_large":
     case "notice":
+    case "steer_queued":
+    case "steer_consumed":
     case "auto_turn_started":
     case "done":
     case "error":

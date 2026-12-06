@@ -1,0 +1,268 @@
+// 运行中消息注入（steer）的**前端接线层**结构对账（change add-harness-steer-message-dec06，
+// tasks §2.1–2.4）。
+//
+// 这一层判的是「面板有没有按合同接上后端」，不是 DOM 行为——零 DOM 单测跑不起
+// `createHarnessPanel`（见 tests/unit/README.md），因此对源码做结构对账。
+//
+// 反向纪律（REVIEW.md「断言等价于子串」条）：每条断言都要能对「实现退回旧形态」判红——
+// 注释里点名的那种旧写法就是它的反例输入。
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const PANEL_SOURCE = readFileSync(new URL("../../src/harness-panel.ts", import.meta.url), "utf8");
+const PANEL_CSS = readFileSync(new URL("../../src/harness-panel.css", import.meta.url), "utf8");
+const IPC_SOURCE = readFileSync(new URL("../../src/ipc.ts", import.meta.url), "utf8");
+
+/** `assert.doesNotMatch` 在本仓钉的 @types/node 档里没有声明——用同语义的本地断言替代。 */
+function assertNoMatch(source: string, pattern: RegExp, message: string): void {
+  assert.ok(!pattern.test(source), message);
+}
+
+/** 去掉行注释与块注释后的代码（断言「某机制已删除」时不能把文档里的点名当成实现）。 */
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+/** 取 `function <name>(...)...{` 之后配对到右花括号的函数体（含声明行）。 */
+function functionBodyOf(source: string, name: string): string {
+  const header = new RegExp(`function ${name}\\(`);
+  const match = header.exec(source);
+  if (match === null) throw new Error(`源码里找不到 function ${name}(`);
+  let parens = 0;
+  let afterParams = -1;
+  for (let i = source.indexOf("(", match.index); i < source.length; i += 1) {
+    if (source[i] === "(") parens += 1;
+    else if (source[i] === ")") {
+      parens -= 1;
+      if (parens === 0) {
+        afterParams = i;
+        break;
+      }
+    }
+  }
+  if (afterParams === -1) throw new Error(`function ${name} 的括号没有配对`);
+  const open = source.indexOf("{", afterParams);
+  if (open === -1) throw new Error(`function ${name} 找不到函数体起点`);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") depth += 1;
+    else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(match.index, i + 1);
+    }
+  }
+  throw new Error(`function ${name} 的花括号没有配对`);
+}
+
+/** 取 `case "<label>":` 到下一个同级 `case` / `default:` 之间的分支体。 */
+function switchCaseOf(source: string, label: string): string {
+  const start = source.indexOf(`case "${label}":`);
+  if (start === -1) throw new Error(`源码里找不到 case "${label}":`);
+  const next = source.slice(start + 1).search(/\n\s{6}(case "|default:)/);
+  assert.notEqual(next, -1, `case "${label}" 之后找不到下一个分支`);
+  return source.slice(start, start + 1 + next);
+}
+
+const HANDLE = functionBodyOf(PANEL_SOURCE, "handleEvent");
+const PERFORM_SEND = functionBodyOf(PANEL_SOURCE, "performSend");
+const PERFORM_STEER = functionBodyOf(PANEL_SOURCE, "performSteer");
+const APPLY_SEND_PHASE = functionBodyOf(PANEL_SOURCE, "applySendPhase");
+const RESTORE = functionBodyOf(PANEL_SOURCE, "restoreSnapshot");
+const APPEND_SNAPSHOT = functionBodyOf(PANEL_SOURCE, "appendSnapshotMessage");
+const CANCEL = functionBodyOf(PANEL_SOURCE, "cancelPendingSteer");
+const CLEAR = functionBodyOf(PANEL_SOURCE, "clearTranscriptSurface");
+
+// ── §2.1 发送闸与命令选择 ────────────────────────────────────────────────────
+
+test("send() 不再按相位早退；performSend 按相位选命令（idle → harnessSend；处理中 → harnessSteer）", () => {
+  const send = functionBodyOf(PANEL_SOURCE, "send");
+  assertNoMatch(
+    stripComments(send),
+    /currentActivity\(\)\.phase/,
+    "send() MUST NOT 再按相位早退（运行中 Enter / 发送钮要发 steer）",
+  );
+  assert.match(
+    stripComments(PERFORM_SEND),
+    /const steerMode = currentActivity\(\)\.phase !== "idle";/,
+    "命令选择读当前 vault 的记录（不读局部副本）",
+  );
+  // steer 分支走 harnessSteer；普通分支仍走 harnessSend（busy 语义不变）。
+  const steerBranch = PERFORM_SEND.slice(PERFORM_SEND.indexOf("if (steerMode)"));
+  assert.match(steerBranch, /performSteer\(/, "处理中必须走 steer 路径");
+  assert.match(stripComments(PERFORM_SEND), /harnessSend\(/, "空闲仍走普通发送");
+  // 回执分派：queued = 待注入；started_new_turn = 按普通发送补乐观起点。
+  assert.match(
+    stripComments(PERFORM_STEER),
+    /outcome\.disposition === "queued"/,
+    "queued 回执保持待注入态（不开轮次闸门、不动相位）",
+  );
+  assert.match(
+    stripComments(PERFORM_STEER),
+    /beginSendActivity\(args\.sendVault\)/,
+    "started_new_turn 必须补上普通发送的乐观起点（否则后续分片被闸门丢弃）",
+  );
+  // 幂等键：每次发送一个 request_id。
+  assert.match(stripComments(PERFORM_STEER), /nextSteerRequestId\(\)/, "steer 必须带幂等键 request_id");
+  // 预检类拒绝沿用既有回滚口径（原文在前、当前输入在后）。
+  assert.match(
+    stripComments(PERFORM_STEER),
+    /mergeRejectedComposerContent\(/,
+    "预检类拒绝沿用 rollbackRejectedSend 的合并口径",
+  );
+});
+
+test("反向：把 send() 的相位早退放回去，本层必须判红", () => {
+  const reverted = PANEL_SOURCE.replace(
+    "  function send(): void {\n    composerIme.send(viewGeneration, composerIsComposing());",
+    "  function send(): void {\n    if (currentActivity().phase !== \"idle\") return;\n    composerIme.send(viewGeneration, composerIsComposing());",
+  );
+  assert.notEqual(reverted, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  const send = functionBodyOf(reverted, "send");
+  assert.ok(
+    /currentActivity\(\)\.phase/.test(stripComments(send)),
+    "旧形态（相位早退）必须被 send() 的判据抓出来",
+  );
+});
+
+// ── §2.2 独立停止钮 ──────────────────────────────────────────────────────────
+
+test("停止钮：独立、插在发送钮左侧、idle 零像素占位、stopping 禁用；发送钮恒 ↑ 且无脉冲", () => {
+  // 控制行子项顺序（design §5）：modelWrap → permWrap → ctxWrap → ctlSpacer → 停止钮 → 发送钮。
+  assert.match(
+    PANEL_SOURCE,
+    /ctl\.append\(modelWrap, permWrap, ctxWrap, ctlSpacer, stopButton, sendButton\);/,
+    "停止钮必须在发送钮左侧（与发送钮之间沿用行内 gap）",
+  );
+  // 发送钮：glyph 恒 ↑，MUST NOT 再切 ■ 态、MUST NOT 加 is-busy 脉冲、MUST NOT 禁用。
+  assertNoMatch(
+    stripComments(APPLY_SEND_PHASE),
+    /is-busy|sendButton\.disabled|sendStop/,
+    "发送钮 MUST NOT 再切 ■ 态 / 加脉冲 / 变不可点",
+  );
+  assert.match(
+    stripComments(APPLY_SEND_PHASE),
+    /sendButton\.title = t\("D329"\)/,
+    "发送钮的可读名恒为 D329（发送）",
+  );
+  // 停止钮：仅处理中可见、stopping 禁用、running 带脉冲。
+  assert.match(
+    stripComments(APPLY_SEND_PHASE),
+    /stopButton\.hidden = !running;/,
+    "idle 时停止钮 hidden（零像素占位）",
+  );
+  assert.match(
+    stripComments(APPLY_SEND_PHASE),
+    /stopButton\.disabled = next === "stopping";/,
+    "stopping 时禁用（连点幂等）",
+  );
+  assert.match(
+    stripComments(APPLY_SEND_PHASE),
+    /stopButton\.classList\.toggle\("is-running", next === "running"\);/,
+    "运行中的脉冲环在停止钮上",
+  );
+  // CSS：停止钮 26×26 / r6 / 描边非实心 / hover 底 --hover / 脉冲 / reduced-motion 不脉冲。
+  const stopCss = PANEL_CSS.slice(PANEL_CSS.indexOf(".lumir-hp-stop {"), PANEL_CSS.indexOf(".lumir-hp-stop[hidden]"));
+  assert.match(stopCss, /width: 26px;/, "停止钮 26×26");
+  assert.match(stopCss, /height: 26px;/, "停止钮 26×26");
+  assert.match(stopCss, /border-radius: var\(--r6\);/, "r6");
+  assert.match(stopCss, /border: 1px solid var\(--border\);/, "描边");
+  assert.match(stopCss, /background: transparent;/, "非实心（与实心发送钮分主次）");
+  assert.match(PANEL_CSS, /\.lumir-hp-stop:hover:not\(:disabled\) \{\s*\n\s*background: var\(--hover\);/, "hover 底");
+  assert.match(
+    PANEL_CSS,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\n\s*\.lumir-hp-stop\.is-running \{\s*\n\s*animation: none;/,
+    "reduced-motion 下不脉冲（状态由 glyph 承担）",
+  );
+  // 发送钮的脉冲规则已退场。
+  assertNoMatch(PANEL_CSS, /\.lumir-hp-send\.is-busy/, "发送钮 MUST NOT 再有 is-busy 脉冲规则");
+});
+
+// ── §2.3 待注入态 ────────────────────────────────────────────────────────────
+
+test("待注入气泡：乐观上屏 + meta 行 + 撤回钮；撤回只从收件箱移除并回填 composer", () => {
+  assert.match(
+    stripComments(PERFORM_STEER),
+    /appendPendingSteerBubble\(/,
+    "steer 发出后乐观上屏一条待注入气泡",
+  );
+  const bubble = functionBodyOf(PANEL_SOURCE, "appendPendingSteerBubble");
+  assert.match(stripComments(bubble), /is-pending-steer/, "待注入态有独立类");
+  assert.match(stripComments(bubble), /lumir-hp-pending-meta/, "气泡下方一条 meta 行");
+  assert.match(stripComments(bubble), /t\("D1132"\)/, "meta 行文案 D1132");
+  assert.match(stripComments(bubble), /lumir-hp-withdraw lumir-hp-steer-cancel/, "撤回入口沿用既有撤回钮形态");
+  assert.match(stripComments(bubble), /t\("D1133"\)/, "撤回钮读屏名 D1133");
+  // MUST NOT 动撤回目标：待注入项还没进会话。
+  assertNoMatch(
+    stripComments(bubble),
+    /lastUserMessageEl|withdrawable|syncWithdrawButton/,
+    "待注入气泡 MUST NOT 改撤回目标（撤回目标仍是本轮那条交互用户消息）",
+  );
+  // 撤回：调 harness_steer_cancel；null = 无事可做；非 null 回填 composer（原文在前）。
+  assert.match(stripComments(CANCEL), /harnessSteerCancel\(steerId\)/, "撤回调 harness_steer_cancel");
+  assert.match(stripComments(CANCEL), /if \(withdrawn === null\) return;/, "null 回执 = 无事可做，不弹错误");
+  assert.match(
+    stripComments(CANCEL),
+    /mergeRejectedComposerContent\(/,
+    "原文回填 composer 的合并口径沿用 mergeRejectedComposerContent",
+  );
+  // 待注入气泡：文字色降到次级，MUST NOT 加边框或底色。
+  const pendingCss = PANEL_CSS.slice(PANEL_CSS.indexOf(".lumir-hp-msg-user.is-pending-steer"));
+  assert.match(pendingCss, /color: var\(--text-3\);/, "文字色降到次级（text-3 档）");
+  assertNoMatch(
+    pendingCss.slice(0, pendingCss.indexOf("}")),
+    /border|background/,
+    "待注入气泡 MUST NOT 加边框或底色（避免与错误态混淆）",
+  );
+});
+
+test("steer_consumed：转普通用户气泡；steer_queued 绑定 steer_id；两个事件不进轮次闸门", () => {
+  const queued = switchCaseOf(HANDLE, "steer_queued");
+  assert.match(stripComments(queued), /pendingSteerByRequest\.get\(event\.request_id\)/, "按 request_id 找乐观气泡");
+  assert.match(stripComments(queued), /bindPendingSteerId\(/, "绑定 steer_id（撤回钮随之可点）");
+  const consumed = switchCaseOf(HANDLE, "steer_consumed");
+  assert.match(stripComments(consumed), /settlePendingSteerBubble\(/, "转普通用户气泡（去掉 meta 行与撤回钮）");
+  assert.match(stripComments(consumed), /finalizeStreamingMessage\(\)/, "上一轮流式泡就地收口（下一轮另起一条）");
+  assert.match(stripComments(consumed), /steerReconcileNeeded = true;/, "终态按后端快照对账一次渲染面");
+  // 两个 type MUST NOT 进 GATED_EVENT_TYPES（消息可能在轮次闸门关闭的窗口到达）。
+  const gated = PANEL_SOURCE.slice(
+    PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES"),
+    PANEL_SOURCE.indexOf("]);", PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES")) + 3,
+  );
+  assertNoMatch(gated, /steer_queued|steer_consumed/, "两个 steer 事件 MUST NOT 进轮次闸门");
+  // 快照 pending_steer 重放；MUST NOT 并进 messages。
+  assert.match(stripComments(RESTORE), /renderPendingSteerSnapshot\(state\.pending_steer\)/, "快照重放待注入气泡");
+  assert.match(stripComments(CLEAR), /pendingSteerByRequest\.clear\(\)/, "清面即失效两张索引");
+});
+
+// ── §2.4 被打断的半截回答 ────────────────────────────────────────────────────
+
+test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换文案（D1131）", () => {
+  assert.match(
+    stripComments(APPEND_SNAPSHOT),
+    /record\.status === "steer_interrupted"\) attachSteerInterruptedMark\(el\)/,
+    "快照路径消费面板 status = steer_interrupted",
+  );
+  const mark = functionBodyOf(PANEL_SOURCE, "attachSteerInterruptedMark");
+  assert.match(stripComments(mark), /lumir-hp-stopped lumir-hp-steer-interrupted/, "复用「已停止」的同一处 meta 行位");
+  assert.match(stripComments(mark), /t\("D1131"\)/, "只换文案");
+  assertNoMatch(stripComments(mark), /D383/, "MUST NOT 用「已停止」（那是用户主动停止的语义）");
+  // CSS：与 .lumir-hp-stopped 同组（同一处 meta 行位与样式）。
+  assert.match(
+    PANEL_CSS,
+    /\.lumir-hp-stopped,[\s\S]*?\.lumir-hp-steer-interrupted,/,
+    "CSS 与 .lumir-hp-stopped 同组",
+  );
+});
+
+// ── 事件面 ───────────────────────────────────────────────────────────────────
+
+test("steer_queued / steer_consumed 只带元数据（正文不在事件里）", () => {
+  for (const type of ["steer_queued", "steer_consumed"]) {
+    const line = IPC_SOURCE.split("\n").find((l) => l.includes(`| { type: "${type}"`));
+    assert.ok(line !== undefined, `ipc.ts 联合里找不到 ${type}`);
+    assertNoMatch(line, /text:|content:/, `${type} 的事件载荷 MUST NOT 带正文`);
+    assert.match(line, /steer_id: number; request_id: string; arrived_ts: number/, `${type} 只带元数据`);
+  }
+});
