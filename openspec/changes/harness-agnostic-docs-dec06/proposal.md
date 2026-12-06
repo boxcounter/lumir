@@ -11,6 +11,9 @@
 > **追加裁决（2026-12-06）**：采纳「能力端口 + 每个 harness 一个驱动实现 + 文档附录化」；
 > 硬规则用**结果导向**措辞（不把「按 harness 分支」写成手段）。DSH 侧研究结论：DSH 自带
 > `dsh --profile cua-mcp`（stdio MCP，暴露 `cua_run_code`），套件可经一层 shim 不改代码运行。
+>
+> **节点 1 通过（2026-12-06，Alex 原话）**：「该 proposal 我没有其他疑问」。
+> 唯一修订是术语：harness 侧能力叫 **computer use 能力**，套件侧适配层叫**驱动**（见 What Changes 第 9 条）。
 
 ## Why
 
@@ -28,17 +31,19 @@
 
 1. `AGENTS.md` 硬规则新增一条「harness 无关」（原文见下，Alex 2026-12-06 已采纳）。
 2. `AGENTS.md` 的 harness 专有表述改中性：tower 操作 → 当前 harness 的编排能力与 mission 记账；
-   KimiCU 真机复验 → 当前 harness 的 GUI 驱动；子代理模型调度表 → 以当前 harness 的可用模型为准 + 示例；
+   KimiCU 真机复验 → 当前 harness 的 computer use 能力；子代理模型调度表 → 以当前 harness 的可用模型为准 + 示例；
    配额 runbook → 标注为 Kimi Code 专属并给中性替代。
 3. `docs/process/openspec-workflow.md`：节点 2 五要件与批次收尾里的「tower」主语改中性，并注明 tower 是
    Kimi Code 下的实现。
-4. `docs/process/real-machine-acceptance.md`：KimiCU 改成「当前 harness 的 GUI 驱动」；历史记录段不改。
+4. `docs/process/real-machine-acceptance.md`：KimiCU 改成「当前 harness 的 computer use 能力」；历史记录段不改。
 5. `scripts/acceptance/README.md`：**只改规范性段落**（依赖、用法、驱动层说明），历史现场记录逐字保留。
 6. `README.md`：1 处 harness 专有表述。
 7. `docs/specs/standing-decisions.md`：新增一条长期口径。
 8. **抽附录**：harness 专有的操作细节（tower 命令、TowerSend、`WaitFor`、`kimi-cu` 安装、模型 alias、
    配额 runbook）从 `AGENTS.md` 移到 `docs/process/harness/<name>.md`，每个 harness 一份；本 change 先落
    `kimi-code.md` 与 `dsh.md`，`AGENTS.md` 只留中性口径与指针。
+9. **术语口径**：harness 侧提供的能力统一叫 **computer use 能力**（Kimi Computer Use、DSH Computer Use 属同一类）；
+   套件侧把它翻译成 8 个工具的那层叫**驱动**（driver）。两者不混用。
 
 ### 硬规则（Alex 2026-12-06 采纳，落盘时逐字使用）
 
