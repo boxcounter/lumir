@@ -17,5 +17,5 @@
 - [x] 2.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
 - [x] 2.2 `pnpm test`、`pnpm build`、`scripts/docs-check.sh`、acceptance `--check`/COVERAGE 通过。
 - [x] 2.3 相关 Chromium 场景通过；像素变化只生成候选，不更新基线。
-- [ ] 2.4 真机场景 897 由主会话复跑；证据落 `.local/acceptance/`。
+- [x] 2.4 主会话真机场景 897 PASS（12 断言）；证据落 `.local/acceptance/2026-12-06-pane-tips-session-focus-native-r2/`。
 - [ ] 2.5 节点 2 五态、五要件与归档审计完成；独立 reviewer clean/merge。
