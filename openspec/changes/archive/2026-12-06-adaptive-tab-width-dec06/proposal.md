@@ -83,11 +83,11 @@ Stage 2 因此只收紧这三处与「关闭钮右侧空白」直接相关的 ch
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：Stage 1、Stage 2 与评审返修已提交 | `6fea145d477398d4c4ace665bd7312243edc11a9`、`8320006c15179d1bf050c191d3af278beddd2e62`、`28ae0064` |
+| implemented | 是：已合并 | 最终实现 `2087b0739b9f0b4a7169c7316f5817e0551eff45`；合并 `6bbee6a0` |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；相关结构 38/38 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`、`.local/missions/adaptive-tab-width-dec06/structural-after-review-r2.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
 | native PASS | 是：最终整栈 8/8 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/summary.md` |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| archived | 归档已执行，待提交后审计 | 包装器 +1/~0/-0，修链 0 处；审计读数待填 |
 
 ### 归档前五要件
 
