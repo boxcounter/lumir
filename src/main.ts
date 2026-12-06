@@ -3315,18 +3315,26 @@ async function openExternalText(path: string, line?: number): Promise<ExternalOp
     }
     return { kind: "failed", message: errorMessage(e) };
   }
-  const canonicalPath = snapshot.path;
+  // `fs_read_external` 的契约恒带 canonical `path`；这里仍按「可能缺失」读取（回归现场用
+  // tauri-stub 的 `externalCanonicalPathMissing` 造缺字段应答）。缺了 MUST 跳过下面两条
+  // canonical 去重查询：`sessionForPath(undefined)` 会命中首个无路径占位会话，把它错当成
+  // 「同一文件」激活，目标外部标签根本不会创建；WeakMap 对无映射会话同样返回 undefined。
+  // 缺映射的归属解析另走 fail-closed（见 switchToVaultAndReveal）。
+  const canonicalPath: string | undefined = snapshot.path;
   // 读盘期间同一路径可能已经被打开（连按 Enter / 两个入口同时发起）：复查一次去重，
   // MUST NOT 为同一份外部文件留下第二个标签（判据与读盘前那次相同）。`canonicalPath`
   // 覆盖 `/tmp/x` 与 `/private/tmp/x` 这类别名写法：两次输入不同、文件是同一个。
-  const raced =
-    editor.sessionForPath(path) ??
-    editor.sessionForPath(canonicalPath) ??
-    externalSessionForCanonicalPath(canonicalPath);
+  const racedByCanonical =
+    canonicalPath === undefined
+      ? undefined
+      : (editor.sessionForPath(canonicalPath) ??
+        externalSessionForCanonicalPath(canonicalPath));
+  const raced = editor.sessionForPath(path) ?? racedByCanonical;
   if (raced !== undefined) return showExternal(raced);
   const handle = activeEditor();
   const session = handle.createExternalSession(path);
-  externalCanonicalPaths.set(session, canonicalPath);
+  // 缺 canonical 时不写映射：WeakMap 的值类型是真实路径，`undefined` 不是可存的身份。
+  if (canonicalPath !== undefined) externalCanonicalPaths.set(session, canonicalPath);
   handle.reloadSession(session, snapshot.content, path);
   // 落的 pane = 活跃 doc pane（与 `openFile` 的「打开意图落在活跃 pane」同口径）。
   return showExternal(session);
