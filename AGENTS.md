@@ -16,12 +16,13 @@ Lumir：本地文本工作台，当前阶段定位为 Emacs keybinding PKM（[AD
 | [openspec/](openspec/) | 功能规格：living specs + change proposals（做什么）；流程见 [openspec-workflow.md](docs/process/openspec-workflow.md) |
 | [docs/specs/](docs/specs/) | 专项规格（性能测量方法学等） |
 | [docs/process/](docs/process/) | 制品流程约定 |
+| [docs/process/harness/](docs/process/harness/) | 各 harness 的专有操作附录（编排命令、等待原语、模型 alias、配额 runbook、computer use 能力入口）——主干只留中性口径与指针 |
 | [docs/backlog.md](docs/backlog.md) | 暂不修 / 待裁决的 findings 队列——新 findings 首选提议安排处理（见硬规则），这里只收暂不修的；不再积在 HANDOFF.md |
 | [REVIEW.md](REVIEW.md) | 反复踩过的坑与开工前检查清单（症状/根因/证据/防线）——**worker 动工前、reviewer 出 verdict 前必读** |
 | `.local/`（git 外） | 本地证据与材料根：按使用场景分层（`acceptance` / `missions` / `probes` / `reviews` / `releases` / `design` / `reports`）；新证据落哪个桶的判据与 `test-results/` 旧路径对照见 `.local/README.md` |
 | [scripts/acceptance/](scripts/acceptance/) | 真机验收套件（用法与场景格式见其 [README](scripts/acceptance/README.md)） |
 | [tests/visual/README.md](tests/visual/README.md) | 视觉门禁口径与基线更新纪律 |
-| `HANDOFF.md`（git 外） | 当前 session 状态、桌面复验现场、配额 runbook 细节 |
+| `HANDOFF.md`（git 外） | 当前 session 状态、桌面复验现场；配额 / 恢复 runbook 的 harness 专有细节见 [docs/process/harness/](docs/process/harness/) |
 
 关键约束（性能合同、不改写源文件铁律、非目标、配置即数据）以 [openspec/project.md](openspec/project.md) 为准，不在这里复制。
 
@@ -64,51 +65,58 @@ CI 的 `visual.yml` 跑结构 / 计算属性断言（置 `LUMIR_VISUAL_STRUCTURA
 
 - **HANDOFF.md 永不入 git**。
 - **findings 首选提议安排处理，不落 backlog**：发现新 finding 时，首选应对是向 Alex 提议安排处理（立项修掉），而不是默认落 backlog 排队——避免积累不必要的技术债务，有债务尽早偿还。backlog 只收「Alex 裁决暂不修 / 需等人肉节点 / 确实无法立即安排」的项。
-- **影响面升级线**：Alex 提的需求若对既有产品设定 / 逻辑 / 实现有重大影响乃至推倒重做，**先告知 Alex 并讨论，不得蛮干**。判定与举证责任在 tower / agent：规划期发现即升级；worker 实施期发现走 TowerSend 升级给 tower，由 tower 报 Alex。
-- **已裁决事项不等开工口令**：提案 / 需求一经 Alex 裁决（含「按倾向」「通过」「好」式批准），实现与后续批次由 tower 直接立项开工，**不停下来等「开始」**。只有真正缺裁决时才停：未裁的裁决点、影响面升级线（见上条）命中的事项、基线过目等人肉裁决点。
+- **影响面升级线**：Alex 提的需求若对既有产品设定 / 逻辑 / 实现有重大影响乃至推倒重做，**先告知 Alex 并讨论，不得蛮干**。判定与举证责任在编排方 / agent：规划期发现即升级；worker 实施期发现按当前 harness 的 agent 间消息通道升级给编排方，由编排方报 Alex（通道见 [docs/process/harness/](docs/process/harness/)）。
+- **已裁决事项不等开工口令**：提案 / 需求一经 Alex 裁决（含「按倾向」「通过」「好」式批准），实现与后续批次由编排方直接立项开工，**不停下来等「开始」**。只有真正缺裁决时才停：未裁的裁决点、影响面升级线（见上条）命中的事项、基线过目等人肉裁决点。
 - **基线更新是人肉裁决点**：视觉基线 `--update` 前截图须 Alex 过目，不要机械执行（[tests/visual/README.md](tests/visual/README.md)）。
 - **仓库信息卫生**：任何入库制品——原型 HTML、测试/视觉 fixture、视觉基线与原型截图、文档——MUST NOT 包含真实 vault 内容（真实人名、真实项目/目录/文件名、真实文档正文），一律用合成 fixture；含截图类二进制（内容以像素形式存在，只能靠重截清除）。纪律文本本身也不得引用真实字符串——检索针只活在当次会话，不落 git。提交前对改动面做一次 text 级 grep 清扫。动过原型 HTML 必须同步重截对应截图——HTML 清了而截图没重截等于没清。
 - **原型控制面板**：交互原型 MUST 在页面内置可点击的控制面板（切屏 / 切主题等全部选项点击可达），不得要求人手改 URL query；query 参数（如 `?screen=` / `?theme=`）保留作深链，截图脚本用显式参数（如 `&panel=0`）关面板。
-- **给 Alex 的路径必须当下可开**：凡让 Alex 审阅/查看的文件，给出的路径必须在主仓 checkout 里**当下真实存在**——未合并分支 / worktree 里的文件，先复制到 `.local/reviews/` 下（git 外），再给绝对路径 + 一条可整段运行的 `open` 命令；禁止直接给 `docs/...` 这类「分支合并后才存在」的仓内相对路径。与用户级 AGENTS.md「给我的材料零前置知识」同源，仓内钉给 tower 与所有 worker。
+- **给 Alex 的路径必须当下可开**：凡让 Alex 审阅/查看的文件，给出的路径必须在主仓 checkout 里**当下真实存在**——未合并分支 / worktree 里的文件，先复制到 `.local/reviews/` 下（git 外），再给绝对路径 + 一条可整段运行的 `open` 命令；禁止直接给 `docs/...` 这类「分支合并后才存在」的仓内相对路径。与用户级 AGENTS.md「给我的材料零前置知识」同源，仓内钉给编排方与所有 worker。
 - **变更默认直接切断**：见到「兼容」「迁移」「过渡」「双写」「保留旧路径」这类方案字样，先回答「消费者是谁」——零读者 / 单用户场景一律直接切断（不双写、不留过渡期；存量制品按孤儿先例「不再续写、不做迁移」处理，并在代码注释就地写明），需要迁移就一次迁干净。只有能指名具体消费者（外部用户、已发布契约、不可逆数据）才允许兼容层，且必须在提案里写出该消费者作为举证——写不出来就等于没有。
+- **harness 无关**：仓库的 agent 侧流程与工具链，主干（判定、断言、契约）MUST NOT 依赖某一个 harness 特有的
+  能力。harness 特有能力 SHALL 隔离在适配层里，实现手段不限（能力端口加发现、显式分支、会话内 agent 执行等）。
+  判据：换一个 harness 时 MUST NOT 出现「缺某个工具 / 某个模式不存在」这类阻塞；新增 harness 接入时 SHALL
+  只需提供一个适配实现，MUST NOT 改主干。新增或修订文档 MUST NOT 在主干里引入 harness 专有名词，
+  harness 专有细节 SHALL 落在该 harness 的附录里。
 
 ### 操作流程（机器 / 工具 / 协作通道的使用）
 
-- **tower 操作**：worker 必须在 mission 分支提交；TowerMerge 前清 `.review-worktree` 残留（`git worktree remove --force`）；TowerPlan 分支 slug 须与历史分支（含 abandoned）逐一核对；resume reviewer 时核对 assigned reviewer 是否正确；批次收尾顺带 `git push origin master` 保持两端同步。
-- **CI 观察者是 tower 的批次收尾责任**（Alex 2026-10-24 裁决 A）：每次 `git push origin master` 后，tower 必须用 `gh run list --branch master`（或等价渠道）跟进该次 push 触发的**每条 workflow 的终态**——`success` / `failure` / `cancelled` / `timed_out` 都算终态，`queued` / `in_progress` 不算。任一失败须继续处理（修复重推，或查明原因并记录），并在批次报告里附 run 链接与原因；**未看到全绿前不得宣称批次完成**。本地门禁全绿（`scripts/gate.sh`）是提交合并请求的前置，远端 CI 是最终确认，两者分工不互替；Alex 不承担观察者职责。
-- **worktree 即合即清**：mission 合并后立即清掉对应 worktree（`git worktree remove`，残留仅 gitignore 产物如 node_modules/target 时加 `--force`），不攒到批次 teardown；TowerTeardown 只是批次收尾的兜底通道。磁盘占用自查：`du -sh .tower/worktrees/*`。
+- **编排操作**：worker 必须在 mission 分支提交；合并前清 `.review-worktree` 残留（`git worktree remove --force`）；规划分支 slug 须与历史分支（含 abandoned）逐一核对；resume reviewer 时核对 assigned reviewer 是否正确；批次收尾顺带 `git push origin master` 保持两端同步。harness 专有的编排命令按 harness 分文件收在 [docs/process/harness/](docs/process/harness/)。
+- **CI 观察者是编排方的批次收尾责任**（Alex 2026-10-24 裁决 A）：每次 `git push origin master` 后，编排方必须用 `gh run list --branch master`（或等价渠道）跟进该次 push 触发的**每条 workflow 的终态**——`success` / `failure` / `cancelled` / `timed_out` 都算终态，`queued` / `in_progress` 不算。任一失败须继续处理（修复重推，或查明原因并记录），并在批次报告里附 run 链接与原因；**未看到全绿前不得宣称批次完成**。本地门禁全绿（`scripts/gate.sh`）是提交合并请求的前置，远端 CI 是最终确认，两者分工不互替；Alex 不承担观察者职责。
+- **worktree 即合即清**：mission 合并后立即清掉对应 worktree（`git worktree remove`，残留仅 gitignore 产物如 node_modules/target 时加 `--force`），不攒到批次 teardown；批次 teardown 只是兜底通道。磁盘占用自查按当前 harness 的 worktree 根目录（路径见 [docs/process/harness/](docs/process/harness/)）。
 - **视觉门禁卫生**：删除/移动 UI 元素后，核对该元素出现过的所有整页基线的时间戳是否随本次更新——容差收紧到 0.001 之前，「删左栏 UI」级变化曾静默假绿。
-- **真机复验**：`pnpm tauri dev` 起真实 app，用 KimiCU 操作（pid 用 `ps aux | grep target/debug/lumir` 找）；桌面验收 vault：`/tmp/lumir-m102-acceptance`；用户真实 vault **只读**（真实路径按信息卫生纪律不落库，需要时由 tower 在会话内提供）。**白屏陷阱**：`cargo test` 会把 `target/debug/lumir` 重编译为不带 `custom-protocol` 的 dev flavour，此后裸二进制起 app 会去加载 devUrl `http://127.0.0.1:1420` 而整窗白屏；起实例前须重新 `cargo build --features custom-protocol`（或直接用 `pnpm tauri dev`）。
+- **真机复验**：`pnpm tauri dev` 起真实 app，用**当前 harness 的 computer use 能力**操作（pid 用 `ps aux | grep target/debug/lumir` 找）；桌面验收 vault：`/tmp/lumir-m102-acceptance`；用户真实 vault **只读**（真实路径按信息卫生纪律不落库，需要时由编排方在会话内提供）。该能力的入口与安装方式按 harness 分文件收在 [docs/process/harness/](docs/process/harness/)。**白屏陷阱**：`cargo test` 会把 `target/debug/lumir` 重编译为不带 `custom-protocol` 的 dev flavour，此后裸二进制起 app 会去加载 devUrl `http://127.0.0.1:1420` 而整窗白屏；起实例前须重新 `cargo build --features custom-protocol`（或直接用 `pnpm tauri dev`）。
 - **阻挡验收的非在途 Lumir dev 实例可代为正常退出**（Alex 2026-10-24 裁决）：验收套件被**非本任务**的 Lumir dev 实例（`target/debug/lumir`）挡住（起跑自检 `assertNoForeignLumir` 拒跑、退出码 2）时，先确认该实例**不属于任何在途任务**（判据、核实与登记口径见 [scripts/acceptance/README.md](scripts/acceptance/README.md) 的「被挡住的非在途实例：可代为正常退出」节）；确认后 agent 可代为**正常退出**——⌘Q / 应用「退出」菜单，随后核实进程真的退出。禁止 SIGKILL、禁止 `pkill -f` 这类模式匹配、禁止改代码或环境变量绕过 `assertNoForeignLumir`；安装版实例不适用上述通用代退授权；需要暂停安装版时，MUST 使用 `node scripts/acceptance/run.mjs --pause-installed …`，不得要求 Alex 手动退出。该通道先完成保存全部屏障，再按 pid 正常 ⌘Q，随后执行原有 preflight；保存失败、身份不符、退出受阻或暂停锁被占用时停手并保留现场。成功或失败均不恢复安装版，详细口径以 `scripts/acceptance/README.md` 的「安装版显式暂停」为准。**异常边界（任一命中即停手问 Alex，不得代为选择丢弃更改）**：退出被未保存修改挡住、实例归属无法确认、正常退出失败。真实 vault 仍**只读**；代为退出必须登记进完工报告（pid / 二进制路径 / 起于何时 / 归属判据）。
 - **Chromium 隔离**：浏览器探针 / 截图优先用 Playwright 默认 launcher；必须直接启动 Chrome 时，MUST 用独立临时 `--user-data-dir` 并带 `--use-mock-keychain`、`--password-store=basic`，MUST NOT 挂真实浏览器 profile / Cookie / Keychain。出现凭据授权框（如 `Chromium Safe Storage`）一律 Deny、结束进程并修正启动参数——不得输入密码或点 Always Allow。参数用途、授权框归因与处置见 [tests/visual/README.md](tests/visual/README.md)。
 - **机器窗口申报口径**：向 Alex 申请/报告真机时段时，报的是**整个任务队列的总窗口**（含已知后续任务的构建与验证耗时），不是单项任务的耗时；执行中长出新真机任务**不停工、继续用**，但要重新向 Alex 申报新的总时长（申报是义务，停工不是——超窗继续使用是对的，只要知会）。
-- **配额全瘫 runbook**：tower 主模型与 K3.1 Pro 子智能体都解析 `k3.1-pro` alias，provider 额度耗尽即全瘫。恢复（按序）：① 把 `~/.kimi-code/config.toml` 的 `[models."k3.1-pro"]` 里 `provider` 切到另一个 provider，重启 Kimi Code 后 resume 原会话；② 两个 provider 都不可用时改顶层 `default_model = "deepseek/deepseek-flash"`（或 `kimi -m deepseek/deepseek-flash` 起新会话）→ resume 原会话 → tower 从 `.tower/comms/` + `HANDOFF.md` 恢复上下文。
-- **worker 等待纪律**：等自己的后台任务一律用 `WaitFor`（挂起零 LLM 请求、完成即唤醒）或结束 turn（回复经 resume 送达）；禁止前台分钟级 `sleep` 盲等轮询。只有无事件源的外部状态（锁文件、磁盘水位）允许 ≤60s 短采样，且采样须带诊断负载。tower 每次 spawn/resume worker 时在 instructions 里显式写入本条，不靠 worker 自觉。
+- **配额 / 模型不可用 runbook**：主模型与子代理模型解析到同一个 provider alias 时，provider 额度耗尽即全瘫（判据：主模型与子代理同时不可用）。恢复顺序：先换 provider，仍不可用再降到低成本档模型，然后 resume 原会话、从当前 harness 的通信记录 + `HANDOFF.md` 恢复上下文。具体命令、配置路径与 alias 是该 harness 的专有细节，按 harness 分文件收在 [docs/process/harness/](docs/process/harness/)。
+- **worker 等待纪律**：等自己的后台任务一律用当前 harness 的挂起等待原语（挂起零 LLM 请求、完成即唤醒；原语名按 harness 分文件收在 [docs/process/harness/](docs/process/harness/)）或结束 turn（回复经 resume 送达）；禁止前台分钟级 `sleep` 盲等轮询。只有无事件源的外部状态（锁文件、磁盘水位）允许 ≤60s 短采样，且采样须带诊断负载。编排方每次 spawn/resume worker 时在 instructions 里显式写入本条，不靠 worker 自觉。
 
 ## 子代理模型调度
 
-动机：Kimi 配额紧，执行层尽量压到不占配额的模型；安全网是机器验收（gate / 测试 / 验收套件）+ 强 review。分流标准**不是任务难度，而是「失败能否被机器立刻抓住」**；拿不准「有无机器验收」时按没有处理（升档）。
+动机：配额紧，执行层尽量压到不占配额的模型；安全网是机器验收（gate / 测试 / 验收套件）+ 强 review。分流标准**不是任务难度，而是「失败能否被机器立刻抓住」**；拿不准「有无机器验收」时按没有处理（升档）。
 
-| 任务类型 | 模型 alias |
+**模型档位以当前 harness 的可用模型为准**：只有两档——「低成本档」（执行层默认）与「强档」（判断层）。下表的 alias 是示例，换 harness 时按这两档映射到该 harness 的可用模型；各 harness 的 alias 与可用模型查询方式见 [docs/process/harness/](docs/process/harness/)。
+
+| 任务类型 | 模型档位（示例 alias） |
 |---|---|
-| 有机器验收的开发（做完须过 gate / 测试 / 验收场景判定）；文案 / 文档 / 数值类、机械批量活；代码库探索定位（explore） | `deepseek/deepseek-flash` |
-| 视觉机械改动：样式值替换、视觉场景断言 / 文案 / fixture 调整、基线重截执行、原型 HTML——派发前先要求把期望效果写成机器断言（断言先行） | `deepseek/deepseek-flash` |
-| 机械核验与证据复跑：mission tasks 对账、门禁输出比对、scope 越界检查、gate / 验收套件复跑、截图归档 | `deepseek/deepseek-flash` |
-| 无机器验收的判断类开发（交互手感、新功能设计、结构调整）；探针 / 探错类步骤（结果未知、需设计退路，探针通过后的照章实现段仍归 deepseek） | `deepseek/deepseek-flash` |
-| 复杂任务、review 判断层、像素表现本身的改动（`src/style.css` 全局面、`src/preview/**` 渲染语义）——「看着对不对」是唯一判据的活 | K3.1 Pro（provider 无关的稳定 alias `k3.1-pro`；Agent 工具里也可用 alias `primary`） |
+| 有机器验收的开发（做完须过 gate / 测试 / 验收场景判定）；文案 / 文档 / 数值类、机械批量活；代码库探索定位（explore） | 低成本档（示例 `deepseek/deepseek-flash`） |
+| 视觉机械改动：样式值替换、视觉场景断言 / 文案 / fixture 调整、基线重截执行、原型 HTML——派发前先要求把期望效果写成机器断言（断言先行） | 低成本档（示例 `deepseek/deepseek-flash`） |
+| 机械核验与证据复跑：mission tasks 对账、门禁输出比对、scope 越界检查、gate / 验收套件复跑、截图归档 | 低成本档（示例 `deepseek/deepseek-flash`） |
+| 无机器验收的判断类开发（交互手感、新功能设计、结构调整）；探针 / 探错类步骤（结果未知、需设计退路，探针通过后的照章实现段仍归低成本档） | 低成本档（示例 `deepseek/deepseek-flash`） |
+| 复杂任务、review 判断层、像素表现本身的改动（`src/style.css` 全局面、`src/preview/**` 渲染语义）——「看着对不对」是唯一判据的活 | 强档（示例 K3.1 Pro，provider 无关的稳定 alias `k3.1-pro`；Agent 工具里也可用 alias `primary`） |
 
 执行规则：
 
-- **显式指定 alias**，不依赖默认值；**prompt 写窄**：已知路径 / 行号 / 测试命令直接写进派发 prompt，砍掉子代理的探索消耗。
+- **显式指定模型**（alias 或 model id），不依赖默认值；**prompt 写窄**：已知路径 / 行号 / 测试命令直接写进派发 prompt，砍掉子代理的探索消耗。
 - **优先 resume**，少开新实例；失败升级时 resume 原 agent 换更强模型继续，不重开实例、不同模型原地重试；在途 worker 不中途换模型（重开要重读代码，总消耗更高）。
-- **「UI 批次」不自动升档**：设计已裁决、照章落地、有验收场景 + 视觉门禁兜底的 UI mission 归 deepseek；升档触发条件仍是「无机器验收的判断类」。
-- **评审分层**：deepseek 先做机械核验层并产出结构化核验报告，k3 只做判断层；代码类 mission 的评审判断层不降档——评审是 deepseek worker 的安全网；验收 oracle 全机器判定的 mission（如纯文档修订）可试行「deepseek 审 + k3 抽审」。
-- tower 自身模型不降：路由错误代价高于配额节省。
+- **「UI 批次」不自动升档**：设计已裁决、照章落地、有验收场景 + 视觉门禁兜底的 UI mission 归低成本档；升档触发条件仍是「无机器验收的判断类」。
+- **评审分层**：低成本档先做机械核验层并产出结构化核验报告，强档只做判断层；代码类 mission 的评审判断层不降档——评审是低成本档 worker 的安全网；验收 oracle 全机器判定的 mission（如纯文档修订）可试行「低成本档审 + 强档抽审」。
+- 编排方自身模型不降：路由错误代价高于配额节省。
 
 ## 工作流分工速查
 
 - **开工前必读**：worker 动工前与 reviewer 给 verdict 前先过一遍 [REVIEW.md](REVIEW.md)，逐条对一眼自己的改动面；重复踩到表内某条时把新现场补进该条证据，不另起条目。
-- 功能变更（新能力、行为修改）→ OpenSpec change（提案评审 → 实现 → 归档）。节点 1（提案评审）是 Alex 硬门禁；节点 2（归档放行）默认不找 Alex——独立 reviewer clean/merge + 机器对账 + 要求的门禁与真机证据齐即由 tower 归档，归档提交后还须 `--archived` 审计 PASS 才算完成；只有价值 / 行为裁决未决、审美手感、影响面升级、评审异常、证据缺口五类例外才送裁；有序 change 链批量裁决、小变更合并送裁、材料不构成阻塞、依赖按真实文件冲突——五要件与全部口径以 [openspec-workflow.md](docs/process/openspec-workflow.md) 为 canonical，此处不复刻。
+- 功能变更（新能力、行为修改）→ OpenSpec change（提案评审 → 实现 → 归档）。节点 1（提案评审）是 Alex 硬门禁；节点 2（归档放行）默认不找 Alex——独立 reviewer clean/merge + 机器对账 + 要求的门禁与真机证据齐即由编排方归档，归档提交后还须 `--archived` 审计 PASS 才算完成；只有价值 / 行为裁决未决、审美手感、影响面升级、评审异常、证据缺口五类例外才送裁；有序 change 链批量裁决、小变更合并送裁、材料不构成阻塞、依赖按真实文件冲突——五要件与全部口径以 [openspec-workflow.md](docs/process/openspec-workflow.md) 为 canonical，此处不复刻。
 - 跨切面架构决策 → ADR。
 - 渲染/交互缺陷修复 → 合同先行（[rendering-defect-contract-first.md](docs/process/rendering-defect-contract-first.md)）：先定位不变量条款 + 属性测试，禁止只做案例级补丁。
 - 拿不准归属：只影响一个 capability 走 OpenSpec；影响多个 capability 的结构关系或推翻技术选型走 ADR。

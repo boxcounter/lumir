@@ -41,7 +41,7 @@ cargo run --release                              # 错误：白屏（缺 custom-
 
 ## 文档地图
 
-agent 会话入口见 [AGENTS.md](AGENTS.md)（门禁自验入口、tower 硬规则、真机复验方法）。
+agent 会话入口见 [AGENTS.md](AGENTS.md)（门禁自验入口、硬规则、真机复验方法）。
 
 | 目录 | 内容 |
 |---|---|

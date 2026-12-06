@@ -25,15 +25,17 @@ scripts/openspec-archive.mjs <id>（并入 living spec + 修链） ◄───�
 | 节点 | 时机 | 看的制品 | 通过标准 |
 |---|---|---|---|
 | 1. 提案评审 | 实现开始前 | `proposal.md`（+ `design.md` 如有） | 不看代码即可裁决：为什么改、改什么、不做什么，三者都答清楚了 |
-| 2. 归档放行 | 实现完成、archive 前 | `tasks.md` 勾选状态、`specs/` 增量、独立 reviewer 评审结论、门禁与真机证据 | 默认不找 Alex：下文「节点 2 五要件」全满足即由 tower 归档；命中「必须找 Alex 的例外类别」才送裁 |
+| 2. 归档放行 | 实现完成、archive 前 | `tasks.md` 勾选状态、`specs/` 增量、独立 reviewer 评审结论、门禁与真机证据 | 默认不找 Alex：下文「节点 2 五要件」全满足即由编排方归档；命中「必须找 Alex 的例外类别」才送裁 |
 
 节点 1 是硬门禁：**未经节点 1 通过的 change 不进入实现**——这是"人不 review 代码"模式下意图层的第一道防线（ADR 0004）。节点 2 **不是 Alex 的常规动作**（2026-10-25 Alex 裁决）：它仍是必须通过的闸，只是判据换成下文的五要件（独立评审 + 规格对账 + 门禁与真机证据），Alex 只在例外类别上出现。
 
 ## 节点 2：归档默认由独立评审 + 机器判据放行（2026-10-25 Alex 裁决）
 
+本节的「编排方」指当前 harness 里承担 mission 编排与记账的角色；tower 是 Kimi Code 下的实现（专有命令见 [harness/kimi-code.md](harness/kimi-code.md)）。
+
 裁决原话「认可。」：**归档默认机器与独立评审通过即可**，只有真正需要价值 / 行为裁决、审美手感、影响面升级、评审异常或证据缺口时才找 Alex。本节吸收 2026-10-18 的「纯目录移动才可由机器替代」判据（原判据的两个机器读数改挂在**归档后**的强制完成步骤里，不再作为归档前要件；来历见 git 历史与 change `trim-ignore-default-names` 的归档记录）——归档不再按「delta 有无新增内容」分通道，区分改由五要件承担。
 
-**五要件**（归档前缺一不可；每条都要有可 `ls`、可复跑的证据，才由 tower 归档。这里只认**归档前**能取得的读数——`openspec archive` 自己的输出与归档后审计不在此列，见下文「归档后的强制完成步骤」）：
+**五要件**（归档前缺一不可；每条都要有可 `ls`、可复跑的证据，才由编排方归档。这里只认**归档前**能取得的读数——`openspec archive` 自己的输出与归档后审计不在此列，见下文「归档后的强制完成步骤」）：
 
 1. **方案已批准**：该 change 的节点 1 已通过（Alex 裁决原话，或整条有序链的批量裁决记录），实现期没有静默扩 scope。
 2. **独立 reviewer 结论 clean / merge**：由非作者的 assigned reviewer 评审，结论 `clean`（无 P1 / P2 findings）且合并建议 `merge`，并绑定当前分支 tip——tip 之后有任何改动须重新评审。
@@ -97,9 +99,9 @@ scripts/openspec-archive.mjs <id>（并入 living spec + 修链） ◄───�
 
 ## 归档节奏：批量裁决、材料与依赖（2026-10-25 Alex 裁决）
 
-- **有序 change 链一次批量裁决**：多个 change 改同一条 requirement、delta 叠成先后基线（后一环以前一环归档后的 living 为基线）时，它们是一条**有序链**。链的裁决一次做完：tower 把链内例外项合成一次送裁，Alex 一次回话覆盖整条链；各环达到五要件即按链序归档，不再逐环送裁。链序由 delta 基线决定，MUST 串行归档——乱序归档时，后落的那一环用自己更早的基线整块替换 living，把先落的一环的增量静默抹掉，而对账门禁对此无感（它只比活跃 delta 与当次 living，不回看已归档的历史）。每一环归档后先提交归档结果、取得 `--archived` PASS，再归档下一环——前一环审计不 PASS（或归档没提交、审计定位不到提交），后一环的基线就不可信。
+- **有序 change 链一次批量裁决**：多个 change 改同一条 requirement、delta 叠成先后基线（后一环以前一环归档后的 living 为基线）时，它们是一条**有序链**。链的裁决一次做完：编排方把链内例外项合成一次送裁，Alex 一次回话覆盖整条链；各环达到五要件即按链序归档，不再逐环送裁。链序由 delta 基线决定，MUST 串行归档——乱序归档时，后落的那一环用自己更早的基线整块替换 living，把先落的一环的增量静默抹掉，而对账门禁对此无感（它只比活跃 delta 与当次 living，不回看已归档的历史）。每一环归档后先提交归档结果、取得 `--archived` PASS，再归档下一环——前一环审计不 PASS（或归档没提交、审计定位不到提交），后一环的基线就不可信。
 - **小变更合并送裁**：同一批里小型、无价值 / 行为裁决的 change 可以合并成一个评审包，一次过目同一节点（一批节点 1 一起送，或一批例外项一起送）。合并只减少往返次数，不改变裁决面，也不放宽「节点 1 在各自实现前批准」。
-- **材料不自动构成阻塞**：送裁材料（评审包、README、截图归档）在场不构成阻塞理由——归档默认走五要件通道，不因「材料已备好、等 Alex 看」而停。阻塞只来自两类事实：命中例外类别且未裁决，或门禁红灯未修。反过来，材料备齐也不等于放行：五要件缺一仍不归档。tower 排期不把「材料齐 / 待送裁」记成队列阻塞项（`docs/backlog.md` 归档跟踪队列只记跟踪项与真实阻塞理由）。
+- **材料不自动构成阻塞**：送裁材料（评审包、README、截图归档）在场不构成阻塞理由——归档默认走五要件通道，不因「材料已备好、等 Alex 看」而停。阻塞只来自两类事实：命中例外类别且未裁决，或门禁红灯未修。反过来，材料备齐也不等于放行：五要件缺一仍不归档。编排方排期不把「材料齐 / 待送裁」记成队列阻塞项（`docs/backlog.md` 归档跟踪队列只记跟踪项与真实阻塞理由）。
 - **依赖按真实文件冲突判**：mission 合并依赖按**实际改动的文件集**重叠判定（`git diff --name-only <base>...<branch>` 的交集），不按 mission scope 里声明的宽泛 glob——`tests/visual/**` 这类声明只用来画越界边界，不是依赖证据（现场：M722 因 M715 的 `tests/visual/**` 被判伪依赖，最终用无真实文件重叠的新 mission 承载同一提交）。伪依赖不得阻塞合并。change 归档顺序是另一回事：按 delta 基线依赖判，见上一条。
 
 评估性约定（ADR 0004 第 4 条）：自首个全循环跑通起算，跑满 ≥3 个全循环或满两周，先到为准，评估"评审制品是否真的让 Alex 不看代码也能裁决"。不达标则退化为 `docs/proposals/` + 模板自建约定，不留恋。
@@ -133,7 +135,7 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 
 已知边界：同一 gap 里删一段、增一段时按位置配对判「改写」，故「删一段、原地写一段无关内容」会被当作改写放行——这类改动在 PR diff 里是可见的，不属本判据守的静默丢失面。
 
-**活跃 change 的 MODIFIED 内容 MUST NOT 提前写进 living spec**（2026-10-18 Alex 裁决，2026-10-25 口径延续；原话：「如果只是需要两个字，不需要我做什么，那真的有必要等我回一句吗？」——归档默认放行的前提就是 delta 必须留下可对账的增量，不能先写进 living 把判据掏空）：living spec 只由 `archive` 从 delta 并入；change 仍活跃时直接改写 living，会让 delta 与 living 逐字相同——归档退化为纯目录移动，独立 reviewer 与「节点 2 五要件」的要件 5 都没有增量可核，上面的对账门禁也同样判不出任何东西（delta == living ⇒ 无段落可丢）。现场：change `trim-ignore-default-names` 的 delta 在活跃期被直接写进 `openspec/specs/{fs-io,file-tree}/spec.md`，沉淀为 finding `.tower/comms/findings/20261018-worker-m569-improve-change-trim-ignore-default-names-delta-living-spec-living.md`，M571 以「直接归档」处置。特例：行为随实现合并立即生效、living spec 必须描述现状（读者拿 living 当现状读）时允许提前改写，但须 tower 在 mission 里**显式授权**并写明理由；授权只针对该 change，不构成后续 change 的先例。
+**活跃 change 的 MODIFIED 内容 MUST NOT 提前写进 living spec**（2026-10-18 Alex 裁决，2026-10-25 口径延续；原话：「如果只是需要两个字，不需要我做什么，那真的有必要等我回一句吗？」——归档默认放行的前提就是 delta 必须留下可对账的增量，不能先写进 living 把判据掏空）：living spec 只由 `archive` 从 delta 并入；change 仍活跃时直接改写 living，会让 delta 与 living 逐字相同——归档退化为纯目录移动，独立 reviewer 与「节点 2 五要件」的要件 5 都没有增量可核，上面的对账门禁也同样判不出任何东西（delta == living ⇒ 无段落可丢）。现场：change `trim-ignore-default-names` 的 delta 在活跃期被直接写进 `openspec/specs/{fs-io,file-tree}/spec.md`，沉淀为 finding `.tower/comms/findings/20261018-worker-m569-improve-change-trim-ignore-default-names-delta-living-spec-living.md`，M571 以「直接归档」处置。特例：行为随实现合并立即生效、living spec 必须描述现状（读者拿 living 当现状读）时允许提前改写，但须编排方在 mission 里**显式授权**并写明理由；授权只针对该 change，不构成后续 change 的先例。
 
 ## 有原型时的设计合同：视觉保真必填（2026-10-06）
 
@@ -164,7 +166,7 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 2. **自验**：`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 必须通过；CI 会重复此校验。
 3. **提案 PR**：提交并在 PR 描述中 @ Alex 请求节点 1 评审。未通过则按批注修订，保持 change 不进入实现。
 4. **实现**：按 `tasks.md` 逐项实现并勾选（`- [x]`）。发现 proposal 意图需要变更时，停下：更新 proposal 并重新走节点 1，不静默扩 scope。**修复类 PR（收掉某个既有 backlog 条目）MUST 同批删除 `docs/backlog.md` 对应条目，reviewer 合并前核对本批 diff 是否带删除**——不把删除留给下一批清理。
-5. **归档放行**：tasks 全部勾选（或标注放弃原因）后，同一 PR 在 `docs/backlog.md` 的归档跟踪队列落一条记录（判据见「批次收尾 checklist（归档跟踪）」下的「归档队列的机器判据」——缺条目 / 重复条目会让 docs-check 报红），逐条核对「节点 2 五要件」并把记录写进 proposal 的节点 2 块；五要件齐即由 tower 归档，命中「必须找 Alex 的例外类别」才送裁。
+5. **归档放行**：tasks 全部勾选（或标注放弃原因）后，同一 PR 在 `docs/backlog.md` 的归档跟踪队列落一条记录（判据见「批次收尾 checklist（归档跟踪）」下的「归档队列的机器判据」——缺条目 / 重复条目会让 docs-check 报红），逐条核对「节点 2 五要件」并把记录写进 proposal 的节点 2 块；五要件齐即由编排方归档，命中「必须找 Alex 的例外类别」才送裁。
 6. **归档与归档后审计**：五要件齐（例外项另经 Alex 裁决）后执行 `node scripts/openspec-archive.mjs <change-id>`（包装器内调 `npx --yes @fission-ai/openspec@1.12.0 archive <change-id> --yes`，living spec 自动并入 `openspec/specs/`，随后修归档链接并自跑相对链接门禁——不要绕过包装器直接调 CLI）；**提交归档结果**（归档目录 + living spec + 修链改动），再按上文「归档后的强制完成步骤」跑 `node scripts/openspec-archive-check.mjs --archived <change-id>` 并取得 `PASS`、把归档提交 hash 与两次读数记进归档记录——**归档提交后审计不 PASS 不算归档完成**。
 
 **新断言的反向必红（2026-11-27 治理项）**：任何新增 / 修改的断言（单测、视觉、真机）MUST 在写完后先构造一个**必须让它 FAIL** 的输入并实测判红；恢复输入后再判绿。逐条，不是整批。反例按断言类型选：节点在场性——正向断言把标记挪走，负向断言把标记放进会被匹配到的普通节点（不是编辑器内部文本）；文本 / 文件——把目标串换成只差一字的值，或放到不该被匹配的位置；几何 / 绘制——把被测元素改回被祖先裁切的形态；通道——断开或回退被测通道。两次读数（红 / 绿）进该 change 的证据；没有反向实测的新断言不得在报告里写成「已验」。真机场景的具体做法见 [scripts/acceptance/README.md](../../scripts/acceptance/README.md)「新断言必须做反向必红实测」。
@@ -173,13 +175,13 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 
 实测失效模式（M150 归档对账，2026-09-17）：**实现 PR 合并后没人跟进归档**——当时 11 个活跃 change 里 7 个已实现未归档（`add-wikilink` 积压 12 天），living spec 因此长期落后于实现，其间还出现 living spec 与实现直接矛盾（`editor-live-preview` 自称「M1 只读口径」而 md 模式早已可编辑）。防线是把它做成批次收尾的强制项：
 
-- [ ] **本批 merge 的 change 全部列入归档待办并跟踪到归档**：每个 change 在实现 PR 合并时即落一条归档跟踪记录（记在 `docs/backlog.md`；待归档属可客观核对的事项，由 tower 记账、不进「待 Alex 裁决」区），批次收尾时用 `npx --yes @fission-ai/openspec@1.12.0 list` 逐个核对——列表里出现 `✓ Complete` 却仍在活跃列表里的，就是漏跟踪的那个。**这条已机器化**（2026-10-24，M684）：tasks 全勾的活跃 change 在 `docs/backlog.md` 没有条目或有多条，`scripts/openspec-archive-check.mjs` 直接报红（判据口径见下）。
-- [ ] **归档前逐条对账**（对账口径）：tasks 勾选状态 / spec 增量 / 当前实现三者一致才归档；任务未勾但有正当理由的，先就地标注放弃原因再归档；spec 增量与实现矛盾的，**不归档**，并在 `docs/backlog.md` 说明矛盾点。其中「spec 增量没丢掉 living spec 的既有段落」由机器判据分工兜底——**归档前**由 `scripts/openspec-archive-check.mjs` 门禁模式（随 `scripts/docs-check.sh` 在 PR 阶段就跑）判 delta 有没有静默删段，**归档后**由同一脚本的 `--archived <change-id>` 判 delta 的段落是否真的落进了 living（按上文「归档后的强制完成步骤」执行，不 PASS 不算归档完成）。「节点 2 五要件」齐即由 tower 归档（默认不找 Alex），命中「必须找 Alex 的例外类别」才送裁；纯目录移动（delta 与 living 逐字相同）照跑同一套对账。
+- [ ] **本批 merge 的 change 全部列入归档待办并跟踪到归档**：每个 change 在实现 PR 合并时即落一条归档跟踪记录（记在 `docs/backlog.md`；待归档属可客观核对的事项，由编排方记账、不进「待 Alex 裁决」区），批次收尾时用 `npx --yes @fission-ai/openspec@1.12.0 list` 逐个核对——列表里出现 `✓ Complete` 却仍在活跃列表里的，就是漏跟踪的那个。**这条已机器化**（2026-10-24，M684）：tasks 全勾的活跃 change 在 `docs/backlog.md` 没有条目或有多条，`scripts/openspec-archive-check.mjs` 直接报红（判据口径见下）。
+- [ ] **归档前逐条对账**（对账口径）：tasks 勾选状态 / spec 增量 / 当前实现三者一致才归档；任务未勾但有正当理由的，先就地标注放弃原因再归档；spec 增量与实现矛盾的，**不归档**，并在 `docs/backlog.md` 说明矛盾点。其中「spec 增量没丢掉 living spec 的既有段落」由机器判据分工兜底——**归档前**由 `scripts/openspec-archive-check.mjs` 门禁模式（随 `scripts/docs-check.sh` 在 PR 阶段就跑）判 delta 有没有静默删段，**归档后**由同一脚本的 `--archived <change-id>` 判 delta 的段落是否真的落进了 living（按上文「归档后的强制完成步骤」执行，不 PASS 不算归档完成）。「节点 2 五要件」齐即由编排方归档（默认不找 Alex），命中「必须找 Alex 的例外类别」才送裁；纯目录移动（delta 与 living 逐字相同）照跑同一套对账。
 - [ ] **归档后核对新建 capability 的 Purpose**：`archive` 会为新建的 living spec 写入占位 Purpose（`TBD - created by archiving change …`），`validate --all --strict` 会因此报红——须手写替换为「这个 capability 是干什么的」，再跑一次 validate 确认全绿。
 - [ ] **backlog 卫生（2026-10-12 Alex 裁决；2026-10-24 机器化）**：本批核销 / 裁决落地的条目**直接从 `docs/backlog.md` 删除、不留索引**（git 历史即台账；含仍在生效的长期口径时迁 `docs/specs/standing-decisions.md`）；**修复 PR MUST 同批删除对应条目、reviewer 合并前核对本批 diff 是否带删除**——不把删除留给下一批清理；条目一律一行 gist + 证据指针 + 出口，批次报告与全量回归总表只留指针；只记改变未来动作的信息（结论 / 待办 / 裁决点 / 复现口径）——过程性验证状态（「跑完、PASS」类）不入账（2026-10-16 Alex 裁决，口径见该文件头部「维护规则」）；体量红线 **80 行是硬上限、无 ratchet、无既有豁免**（Alex 2026-10-24 自 300 下调），超限由 `scripts/backlog-check.mjs` 在 docs-check 里直接报红——「已查即过」的免死口已删除；不为压行数删活条目（该删的是已完成 / 无出口的僵尸条目）。
 - [ ] **finding 落账率对账（2026-10-12 Alex 认可）**：本批 `.tower/comms/findings/` 新增文件数与 `docs/backlog.md` 新增条目数逐一核对，不等即查漏——漏落账的 finding 等于没登记。每条按上文「失败与 finding 归类」标类别；只有产品缺陷进失败轮数，oracle 缺陷 / 环境 INVALID / 需求或视觉迭代分列，不混算。
-- [ ] **复发对账（2026-10-17 Alex 裁决）**：本批踩的坑若命中 REVIEW.md 已有条目（含已固化删除、只存于 git 历史的条目），复发 = 居所没拦住——先查防线该不该往更近的居所搬（人读 → tower 注入 → 机器门禁）或改写，不是只往该条证据里补一行现场。
-- [ ] **新条目准入与引用写法自检（2026-10-12 Alex 认可）**：本批新增的「待 Alex 裁决」条目只收**价值取舍 / 产品语义**类（答案客观可核的由 tower 直接裁并记录）；跨文件引用 backlog 条目一律用**主题关键词锚**，不用编号 / 行号。
+- [ ] **复发对账（2026-10-17 Alex 裁决）**：本批踩的坑若命中 REVIEW.md 已有条目（含已固化删除、只存于 git 历史的条目），复发 = 居所没拦住——先查防线该不该往更近的居所搬（人读 → 编排方注入 → 机器门禁）或改写，不是只往该条证据里补一行现场。
+- [ ] **新条目准入与引用写法自检（2026-10-12 Alex 认可）**：本批新增的「待 Alex 裁决」条目只收**价值取舍 / 产品语义**类（答案客观可核的由编排方直接裁并记录）；跨文件引用 backlog 条目一律用**主题关键词锚**，不用编号 / 行号。
 - [ ] **push 后跟进到 CI 终态**：按 AGENTS.md「操作流程」的 CI 观察者条执行；未全绿不得宣称批次完成。
 - [ ] **版本与打包（仅本批需要交付安装包时）**：按 `docs/process/release.md` 执行——semver 口径、bump 面（`src-tauri/tauri.conf.json` 的 `version` 为唯一真源，`package.json` / `Cargo.toml` / `Cargo.lock` 同步；视觉桩钉死 9.9.9 不跟随）、打包前置条件、产物路径与 sha256 记录惯例均以该文为 canonical（M522 落地，2026-10-15）。
 
@@ -188,7 +190,7 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 - **活跃面按位置判**：`openspec/changes/` 的直接子目录才是活跃 change；撤回件在 `changes/archive/<日期>-withdrawn-<id>/` 之下，天然不在扫描面。不按名字里的 `withdrawn` / `archive` 字样过滤（活跃 id 恰好含这些字样时仍是活跃 change）。
 - **完成判定**：`tasks.md` 的 checkbox 行至少一项且全部勾选（`- [x]`）；`]` 之后是否紧跟正文不限（既有 `- [ ]（归档时执行…）` 写法同样算未勾）。零任务项不判完成——避免「没有任务 ⇒ 空真放行」；`tasks.md` 缺失或读不到才报红，制品完整性另由 `validate --all --strict` 兜底。
 - **条目判定**：`docs/backlog.md` 里一行列表项，加粗首段**恰好**是 ``序 N · `<change-id>` ``（新批次可省略「序 N ·」，只留反引号里的 change-id），即 ``- **序 3 · `scrollbar-tiers-oct24`**（…）``。完成 change 必须有且仅有一条：缺失报出补登模板，重复报出行号。**正文里的提及不算条目**（如「外部前置」段落里点名一个 change），否则判据会退化成子串匹配（REVIEW.md「断言等价于子串，没有区分度」条）。
-- 完成 change 的实现 PR 就须落这条记录（M 号用该实现 mission 的编号，只写可核事实与放行状态：五要件齐待归档 / 命中例外待裁；归档顺序与同 requirement 冲突由 tower 排期时核对）。
+- 完成 change 的实现 PR 就须落这条记录（M 号用该实现 mission 的编号，只写可核事实与放行状态：五要件齐待归档 / 命中例外待裁；归档顺序与同 requirement 冲突由编排方排期时核对）。
 - 本判据只判台账在场：**不判节点 2 五要件是否满足、不判归档顺序、不执行 archive**——放行判定按上文「节点 2：归档默认由独立评审 + 机器判据放行」执行。
 
 **backlog 出口的机器判据（2026-10-24，M692）**：`backlog 卫生` 一条里的「核销即删除 / 一行一个可关闭单元 / 80 行上限」已由 `scripts/backlog-check.mjs` 执行（随 `scripts/docs-check.sh` 进本地 `gate.sh quick` 与 CI 的 docs-check.yml）。判据按 `## ` 区块分类，口径：
@@ -220,4 +222,4 @@ ADR 0004 第 4 条指定 OpenSpec 的首个全循环验证对象为 M8（feat/pe
 - **change-id**：`add-perf-measurement-methodology`。
 - **capability**：`perf-measurement`（living spec 落在 `openspec/specs/perf-measurement/spec.md`）。
 - **proposal 内容要点**：为 ADR 0002 第 6 条的四个性能数字（冷启动 <300ms、keypress-to-paint <16ms、打开 1MB Markdown <100ms、常驻内存 <200MB）各写一节测量方法学——测量端点、工具链、采样口径、fixture 规格；注明空壳 app 阶段的口径（headless CI 注入近似为下界、占位 fixture），绝对值仅用于 ADR 0002 revisit 的一次性校准，不代表达标。
-- **本 mission（M10）提供的衔接物**：上述模板 + 本流程文档即 M8 的操作依据。M8 worker 启动后，如有制品格式分歧，通过 tower 消息对齐；模板改动的所有权在 M10 归档后的 repo 现状，谁改谁负责同步更新本文件。
+- **本 mission（M10）提供的衔接物**：上述模板 + 本流程文档即 M8 的操作依据。M8 worker 启动后，如有制品格式分歧，通过当前 harness 的 agent 间消息通道对齐；模板改动的所有权在 M10 归档后的 repo 现状，谁改谁负责同步更新本文件。

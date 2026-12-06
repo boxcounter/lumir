@@ -1,0 +1,57 @@
+# Kimi Code 附录（harness 专有操作细节）
+
+术语口径：harness 侧能力 = computer use 能力；套件侧适配层 = 驱动（driver）。
+
+本附录只收 **Kimi Code 下才成立**的操作细节；主干口径（判定、断言、契约）见 [AGENTS.md](../../../AGENTS.md)
+的硬规则与「子代理模型调度」。换 harness 时本附录整体不适用，主干不改。
+
+## 编排（tower）
+
+- **tower** 是 Kimi Code 下的编排角色实现：持有 mission 记账、spawn / resume worker、合并与批次收尾。
+  主干里的「编排方」在 Kimi Code 下就是 tower。
+- **TowerPlan**：立项并写 mission（scope / 分支 slug / 派发 prompt）。分支 slug 须与历史分支（含 abandoned）逐一核对。
+- **worker 分支纪律**：worker 必须在 mission 分支提交。
+- **TowerMerge**：合并前清 `.review-worktree` 残留（`git worktree remove --force`）。
+- **resume reviewer**：resume 时核对 assigned reviewer 是否正确。
+- **TowerTeardown**：批次收尾的兜底通道（worktree 正常情况下即合即清）。
+- **批次收尾**：顺带 `git push origin master` 保持两端同步。
+- **worktree 根**：`.tower/worktrees/*`；磁盘占用自查 `du -sh .tower/worktrees/*`。
+- **通信与证据**：`.tower/comms/**`（inbox / findings / reviews / log）不入 git；finding 落账率对账读
+  `.tower/comms/findings/` 的新增文件数。
+
+## worker → 编排方升级通道：TowerSend
+
+worker 实施期命中「影响面升级线」时走 `TowerSend` 把问题升级给 tower，由 tower 报 Alex；不自行扩 scope。
+
+## 等待后台任务：WaitFor
+
+等自己的后台任务用 `WaitFor`（挂起零 LLM 请求、完成即唤醒），或结束 turn（回复经 resume 送达）；
+禁止前台分钟级 `sleep` 盲等轮询。
+
+## computer use 能力：KimiCU
+
+- **安装**：KimiCU.app（`/Applications/KimiCU.app`），需授予**辅助功能 + 屏幕录制**。
+- **套件驱动层入口**：`kimi-cu mcp`（stdio JSON-RPC），由 `scripts/acceptance/lib/cu.mjs` 起；二进制路径缺省
+  `/Applications/KimiCU.app/Contents/MacOS/kimi-cu`，可用环境变量 `KIMICU_BIN` 覆写。
+- **套件经驱动层用到的 8 个工具**：`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` /
+  `set_value` / `scroll` / `perform_secondary_action`。
+- **服务老化与重注册**：`ps -Ao pid,etime,time,command | grep -i kimi-cu` 看龄期与 CPU；龄期 >1 天或 CPU 十几小时
+  先重注册 `/Applications/KimiCU.app/Contents/MacOS/kimi-cu install`。
+- 依赖、预检与已知边界见 [scripts/acceptance/README.md](../../../scripts/acceptance/README.md)。
+
+## 模型 alias
+
+| 档位 | alias |
+|---|---|
+| 低成本档（执行层默认） | `deepseek/deepseek-flash` |
+| 强档（判断层 / 像素表现本身的改动） | `k3.1-pro`（provider 无关的稳定 alias；Agent 工具里也可用 alias `primary`） |
+
+显式指定 alias，不依赖默认值。
+
+## 配额全瘫 runbook
+
+tower 主模型与 K3.1 Pro 子智能体都解析 `k3.1-pro` alias，provider 额度耗尽即全瘫。恢复（按序）：
+① 把 `~/.kimi-code/config.toml` 的 `[models."k3.1-pro"]` 里 `provider` 切到另一个 provider，重启 Kimi Code 后
+resume 原会话；② 两个 provider 都不可用时改顶层 `default_model = "deepseek/deepseek-flash"`
+（或 `kimi -m deepseek/deepseek-flash` 起新会话）→ resume 原会话 → tower 从 `.tower/comms/` + `HANDOFF.md`
+恢复上下文。
