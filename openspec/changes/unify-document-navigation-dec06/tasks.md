@@ -44,7 +44,7 @@
 - [x] 5.6 真机场景 `scripts/acceptance/scenarios/899-unify-document-navigation-dec06.md`（新）：普通点击 / ⌘-点击 / ⌘⏎ / Back / Forward / ⌘⇧ 循环 / dirty 退回
 - [x] 5.7 真机场景 `865-wikilink-caret-reveal-nov24.md`：普通点击步骤改为跟随到 `plain.md`，随后真实 `⌘[` 回源文档，再继续修饰键矩阵
 - [x] 5.8 `node scripts/acceptance/run.mjs --check` 与 `node scripts/acceptance/coverage.mjs` 通过
-- [x] 5.9 场景 899 / 865 真机执行（r2 返修后均 PASS；证据 `.local/acceptance/2026-12-06/`）
+- [x] 5.9 场景 899 / 865 由主会话复跑（2/2 PASS、exit 0；证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r2/`）
 
 ## 6. 验证
 

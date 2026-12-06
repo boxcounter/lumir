@@ -145,5 +145,5 @@ K3 对 `c9d98b23` 判不可 merge，真机 r1 的 865 / 899 也失败。逐项�
 | implemented | 是：r1 返修提交见分支 HEAD | `feat/unify-document-navigation-dec06` |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是 | `pnpm test` 2433 pass；相关 Chromium 110 pass；build；openspec 44 pass；docs-check PASS；acceptance 326 场景通过 |
-| native PASS | 是 | 899 / 865 真机 PASS，证据 `.local/acceptance/2026-12-06/` 与返修前失败证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r1/` |
+| native PASS | 是 | 主会话复跑 899 / 865 为 2/2 PASS、exit 0，证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r2/`；返修前失败证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r1/` |
 | archived | 否：待归档 | 待 tower 归档提交与 `--archived` 读数 |
