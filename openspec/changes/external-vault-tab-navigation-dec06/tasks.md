@@ -12,7 +12,7 @@
 
 - [x] 2.1 `src/tabs.ts`：vault 外只读标签首项改为 `Switch to Its Vault and Reveal…`（D1116），内部标签仍 D322
 - [x] 2.2 `tabs.ts`：外部标签 `title` 保留完整路径并追加 D1115 只读原因；`aria-label`（D579）不变
-- [x] 2.3 `TabsDeps` 增加 `switchToVaultAndReveal` 注入；动作派发只转发路径，不激活被右键标签
+- [x] 2.3 `TabsDeps` 增加 `switchToVaultAndReveal` 注入；动作派发只转发会话，不激活被右键标签
 
 ## 3. 装配层切换与定位
 
