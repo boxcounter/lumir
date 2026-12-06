@@ -8,7 +8,8 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 ## 编排：subagent + Timeline 记账
 
 - **派发**：`subagent`（独立上下文的子代理）与 `subagent_fork`（继承本会话已完成轮次的子代理）；
-  两者都在返回后由运行时自动送达完成通知。
+  两者都在返回后由运行时自动送达完成通知。派发必须显式写 `provider` / `model`（见「可用模型与分档」），
+  省略等于把主会话模型复制给子代理。
 - **协作树**：`list_agents` 看整棵 subagent 树（名称、状态、共享容量 running / limit）；容量受限时不再 spawn。
 - **消息**：`send_message` 给树内任意 agent 发消息（工作中的 agent 在下一步收到，空闲的 agent 起新 turn）。
 - **等待**：`wait_agent` 等下一条输入（agent 消息 / 完成通知 / 用户 steering），不忙轮询、不 sleep。
@@ -54,11 +55,41 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
   （`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` / `set_value` / `scroll` /
   `perform_secondary_action`）翻译成 `cua_run_code` 程序——那是驱动层解耦 change 的范围，本附录只记入口。
 
-## 可用模型
+## 可用模型与分档
 
 以 `list_subagent_models` 的读数为准（无参列已授权 provider；给 `provider` 列模型；给 `provider` + `model` 列推理档）。
-`subagent` / `subagent_fork` 可显式写 `provider` / `model` / `reasoning_effort`；不写则沿用当前会话的模型与推理档。
-主干「子代理模型调度」的两档（低成本档 / 强档）按这里读到的可用模型映射，不照抄别的 harness 的 alias。
+
+### 子代理默认跟随主会话
+
+`subagent` / `subagent_fork` 只在调用里写了 `provider` + `model` 时才换模型；三个字段全省略时沿用当前会话的模型与推理档。
+随包 `ptc` preset 没有给 `tool-subagent` 配 `agentOptions`，所以没有工具级默认值可兜底。
+
+这不是理论风险：2026-12-06 本仓库那次编排会话（主会话 `minimax-cn` / `MiniMax-M4`）派出的 13 个子代理全部没写路由，
+全部继承成 M4，合计占该编排树约 85% 的 token。
+
+**Plugins → Subagent → Model selection 的开关只授权「可显式选择」：不设默认值，也不拦继承。**
+勾选列表决定哪些路由允许被显式选中；取消勾选的模型不能被显式派下去（报 `MODEL_ROUTE_NOT_ALLOWED`）。
+但省略路由的调用根本不查白名单，直接继承主会话模型——M4 主会话下，哪怕 M4 没勾选，
+不写路由的子代理照样是 M4。拦住它的只有「每次都写路由」这条纪律。
+
+### 档位映射
+
+主干「子代理模型调度」的三档在 DSH 上落到这三个具体路由：
+
+| 档位 | 路由 | 用途 | 推理档 |
+|---|---|---|---|
+| 低成本档 | `deepseek-official` / `deepseek-flash` | 执行层默认：有机器验收的开发、机械批量、探索定位、文档与文案 | `high`（琐碎任务 `low` 或 `off`） |
+| 中档 | `deepseek-official` / `deepseek-v4-pro` | 复杂实现、需要更强推理但仍由机器验收兜底的活 | `high`，硬任务 `max` |
+| 强档 | `minimax-cn` / `MiniMax-M4` | review 判断层、无机器验收的复杂任务、像素表现本身的改动 | `high` 起，必要时 `xhigh` / `max` |
+
+### 派发纪律
+
+- 每次 `subagent` 都显式写 `provider` + `model`；拿不准就写低成本档，不要省略。
+- 强档花的是 MiniMax 配额：只在判断层用，用完即收，不留作默认。
+- `MiniMax-M4` 要在 Plugins → Subagent 里保持勾选才能被显式选中；不勾选时显式选它报 `MODEL_ROUTE_NOT_ALLOWED`，继承路径不受影响。
+- `subagent_fork` 在随包 `ptc` preset 里没有开放路由字段，只能用主会话模型；需要换模型的判断走 `subagent`，不要用 fork。
+
+主干「子代理模型调度」按这里读到的可用模型映射，不照抄别的 harness 的 alias。
 
 ## 沙箱档位与提权
 
