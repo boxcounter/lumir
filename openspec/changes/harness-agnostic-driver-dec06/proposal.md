@@ -39,6 +39,7 @@
    （`initialize` / `notifications/initialized` / `tools/call`），内部起 `dsh --profile cua-mcp`，
    把套件的 8 个工具翻译成 `cua_run_code` 程序，并把 DSH 的 AX 文本重排成套件能解析的快照格式。
    端口协议不变；判定层、场景文件、断言零改动。profile 放临时 `DSH_HOME`，MUST NOT 写用户的 `~/.dsh`。
+   术语：harness 侧的能力叫 **computer use 能力**；本 change 说的「驱动」指套件侧的适配实现（KimiCU 客户端、DSH shim）。
 3. **双驱动对照**：同一批场景（至少 `--batch core`）在 KimiCU 驱动与 DSH 驱动下各跑一遍，差异逐条归类：
    shim 缺陷 / DSH 能力边界 / 场景断言过严。前两类要么在 shim 里补齐，要么写成已知边界。
 4. **fidelity 缺口**（已知，须在 shim 里处理或写成边界）：
