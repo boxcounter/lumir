@@ -77,10 +77,25 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是 | 分支 `docs/harness-agnostic-dec06` 的实现提交 `94c354b5`（未合并、未 push） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 否 | 〔待跑门禁〕 |
+| machine PASS | 是 | `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 39 passed, 0 failed (39 items)`，退出码 0；`bash scripts/docs-check.sh` → `docs-check: PASS（ADR 8 份结构合法 + … + 验收套件语法与自测通过）`，退出码 0 |
 | native PASS | 不适用 | 纯文档 change，无真机项 |
 | archived | 否：待归档 | 〔待归档〕 |
+
+**任务 2.4 的 grep 计数证据**（case-sensitive 出现次数，改前 → 改后；`kimi-cu` / `KimiCU` / `tower` / `k3.1` / `deepseek-flash`）：
+
+| 文件 | kimi-cu | KimiCU | tower | k3.1 | deepseek-flash |
+|---|---|---|---|---|---|
+| `AGENTS.md` | 0 → 0 | 1 → 0 | 16 → 0 | 3 → 1 | 6 → 4 |
+| `README.md` | 0 → 0 | 0 → 0 | 1 → 0 | 0 → 0 | 0 → 0 |
+| `docs/process/openspec-workflow.md` | 0 → 0 | 0 → 0 | 16 → 5 | 0 → 0 | 0 → 0 |
+| `docs/process/real-machine-acceptance.md` | 1 → 1 | 6 → 4 | 2 → 2 | 0 → 0 | 0 → 0 |
+| `scripts/acceptance/README.md` | 4 → 2 | 85 → 76 | 19 → 19 | 0 → 0 | 0 → 0 |
+| `docs/specs/standing-decisions.md` | 0 → 0 | 0 → 0 | 6 → 6 | 0 → 0 | 0 → 0 |
+
+改后仍留在主干里的命中全部是**历史记录 / 现场证据 / 机器判据里的路径引用**（逐条看过 diff 确认，不是按计数推断）：`real-machine-acceptance.md` 的 Why（M116 实证）、「实现落地（M135）」偏差记录与「覆盖映射（实现态）」；`scripts/acceptance/README.md` 的「已知边界」实测记录、动作表里的 M 号现场与 `.tower/comms/**` finding 指针；`openspec-workflow.md` 的 `.tower/comms/findings/` 路径与新增的「tower 是 Kimi Code 下的实现」注解。`AGENTS.md` 剩下的 `k3.1` / `deepseek-flash` 是模型调度表里按 proposal 第 2 条保留的**示例 alias**。
+
+harness 专有细节的落点：[docs/process/harness/kimi-code.md](../../../docs/process/harness/kimi-code.md) 与 [docs/process/harness/dsh.md](../../../docs/process/harness/dsh.md)。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
