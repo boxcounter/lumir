@@ -71,11 +71,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：两阶段退出与同路径在途备份返修已提交 | `09d5c1b0`、`fee4e6b49141618ffeccc45cda5f70cc1979901f` |
+| implemented | 是：已合并 | 最终实现 `330f544c659f85fbb8c4c53092a18e4933b5fe8c`；合并 `1e4aabc8` |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
 | native PASS | 是：最终整栈 884 / 239 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/884-quit-save-all-dialog/status.txt`、`.local/acceptance/2026-12-06-ux-navigation-final-r2/239-escape-quit-guard/status.txt` |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| archived | 归档已执行，待提交后审计 | 包装器 +0/~1/-0，修链 0 处；审计读数待填 |
 
 ### 归档前五要件
 
