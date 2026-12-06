@@ -3182,6 +3182,22 @@ const COPY_TABLE = {
     zh: "展开或收起。",
     en: "Open or collapse.",
   },
+  // change external-vault-tab-navigation-dec06：vault 外只读标签的悬停原因、右键首项与
+  // 未注册归属的结果提示。D1116 是**上屏列锁定 en** 的菜单项（与 D322 / D149–D151 同一条
+  // 「菜单内语言统一」口径）；D1115 只进 `title`，不碰 D579 的读屏名。
+  D1115: {
+    zh: "文件不在当前 vault，因此只读",
+    en: "This file is outside the current vault, so it is read-only",
+  },
+  D1116: {
+    zh: "切换到它所属的 vault 并定位",
+    en: "Switch to Its Vault and Reveal…",
+    lock: "en",
+  },
+  D1117: {
+    zh: "无法切换：这个文件不在任何已注册的 vault 中",
+    en: "Can't switch: this file isn't inside any registered vault",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

@@ -474,6 +474,339 @@ test("M300 定位项：展开祖先、目标行滚进左栏可视区并成为当
 });
 
 // ---------------------------------------------------------------------------
+// change external-vault-tab-navigation-dec06：vault 外只读标签的右键切换与定位
+//
+// 判据分工：纯匹配逻辑（最长根 / 无归属 / 当前 vault）在 tests/unit/vault-switcher.test.ts；
+// 标签菜单项与动作派发在 tests/unit/tab-menu.test.ts / tabs.test.ts。这里钉真实 DOM 链路：
+// 右键不改上下文 → 外部标签首项不是普通定位 → 切换成功后目标 vault 的树里出现并高亮目标行；
+// 无注册归属只给提示、不切走；dirty 时复用既有三出口守卫，取消不切换。
+// ---------------------------------------------------------------------------
+
+const EXTERNAL_VAULT_ROOT = "/Users/alex/lumir-external-vault";
+const EXTERNAL_DRAFT = "# 外部草稿\n\nEXTERNAL-NAV-DRAFT\n";
+const EXTERNAL_DRAFT_PATH = `${EXTERNAL_VAULT_ROOT}/notes/draft.md`;
+const SWITCH_REVEAL_LABEL = "Switch to Its Vault and Reveal…";
+
+/** 第二个已注册 vault 的 fixture：目标文件在 `notes/` 下，切换后由 reveal 展开。 */
+function externalVaultFixture(): VaultFixture {
+  const targetText = "# 外部所属 vault\n\nEXTERNAL-VAULT-TARGET\n";
+  return {
+    ...VAULT,
+    externalFiles: { [EXTERNAL_DRAFT_PATH]: EXTERNAL_DRAFT },
+    vaults: [
+      {
+        id: "fixture-vault",
+        path: "/Users/alex/demo-vault",
+        name: "demo-vault",
+        available: true,
+        last_opened_at: null,
+        tab_count: 0,
+      },
+      {
+        id: "other-vault",
+        path: EXTERNAL_VAULT_ROOT,
+        name: "lumir-external-vault",
+        available: true,
+        last_opened_at: 1,
+        tab_count: 0,
+      },
+    ],
+    switchTo: {
+      root: EXTERNAL_VAULT_ROOT,
+      vault_id: "other-vault",
+      entries: [
+        { path: "notes", kind: "dir", size: 0, mtime_ms: 0 },
+        { path: "notes/draft.md", kind: "file", size: targetText.length, mtime_ms: 0 },
+      ],
+      files: { "notes/draft.md": targetText },
+      links: {},
+    },
+  };
+}
+
+test("vault 外只读标签：右键不改上下文、首项是切换并定位（不是普通 Reveal）、悬停带原因", async ({ page }) => {
+  await stubTauri(page, externalVaultFixture());
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openExternalTab(page, EXTERNAL_DRAFT_PATH);
+  // 右键前把前台收回内部标签：外部标签的菜单项不能因为「它正好是前台」才正确
+  await page.locator(".tab-open", { hasText: "alpha.md" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("alpha.md");
+
+  const externalTab = page.locator(".tab", { hasText: "draft.md" });
+  await expect(externalTab).toHaveCount(1);
+  await expect(externalTab.locator(".tab-open")).toHaveAttribute(
+    "title",
+    `${EXTERNAL_DRAFT_PATH} — 文件不在当前 vault，因此只读`,
+  );
+  // 读屏名不因悬停原因改变（D579 原语义）
+  await expect(externalTab.locator(".tab-open")).toHaveAttribute(
+    "aria-label",
+    "draft.md（vault 外只读）",
+  );
+
+  await openTabMenu(page, "draft.md");
+  const labels = await page.locator(".tab-menu .ft-menu-item").allTextContents();
+  expect(labels[0]).toBe(SWITCH_REVEAL_LABEL);
+  expect(labels).not.toContain("Reveal in File Tree");
+  expect(labels.slice(1)).toEqual([
+    "Close",
+    "Close Other Tabs",
+    "Close Tabs to the Right",
+    "Close All Tabs",
+  ]);
+  // 右键不改上下文：前台仍是 alpha，外部标签没有被激活
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("alpha.md");
+  await expect(page.locator(".tab-menu .ft-menu-item.is-active")).toHaveText(SWITCH_REVEAL_LABEL);
+  await page.keyboard.press("Escape");
+});
+
+test("vault 外只读标签：切换成功后目标 vault 的树里出现并高亮目标行，旧标签全部作废", async ({ page }) => {
+  await stubTauri(page, externalVaultFixture());
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openExternalTab(page, EXTERNAL_DRAFT_PATH);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("draft.md");
+
+  await openTabMenu(page, "draft.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  // 切换成功：树头部点名目标 vault
+  await expect(page.locator(".ft-vault-name")).toHaveText("lumir-external-vault");
+  // 目标行由 reveal 展开 ancestors（notes 目录）并成为当前行
+  const targetRow = page.locator('.ft-item[data-path="notes/draft.md"] > .ft-row');
+  await expect(targetRow).toBeVisible();
+  await expect(targetRow).toHaveClass(/is-current/);
+  await expect(targetRow).toHaveAttribute("aria-current", "true");
+  // 外部标签与内部标签都随整窗上下文替换作废（外部标签 MUST NOT 跨 vault 保留）
+  await expect(page.locator(".tab")).toHaveCount(0);
+  // 菜单已收起
+  await expect(page.locator(".tab-menu")).toBeHidden();
+});
+
+test("vault 外只读标签：目标 vault 打开失败时不切换、不定位", async ({ page }) => {
+  const fixture = externalVaultFixture();
+  // 注册行仍指向目标 vault（所以归属解析成功），但后端打开路径与注册路径不一致 ⇒ 打开失败。
+  // 判据：当前 vault / 外部标签保留，目标行没有因为「先定位再切换」的错误顺序而出现在当前树。
+  fixture.switchTo = { ...fixture.switchTo!, root: "/Users/alex/missing-vault" };
+  await stubTauri(page, fixture);
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openExternalTab(page, EXTERNAL_DRAFT_PATH);
+
+  await openTabMenu(page, "draft.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  await expect(page.locator(".lumir-toast")).toBeVisible();
+  await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
+  await expect(page.locator(".tab", { hasText: "draft.md" })).toHaveCount(1);
+  // 目标文件属于另一个 vault，当前树里本来就没有它；关键是失败后也 MUST NOT 被定位进来
+  await expect(page.locator('.ft-item[data-path="notes/draft.md"]')).toHaveCount(0);
+  await expect(page.locator(".ft-row.is-current")).toHaveCount(0);
+});
+
+test("vault 外只读标签：/tmp 与 /private/tmp 别名按后端 canonical 路径解析归属", async ({ page }) => {
+  // 真机 r1 的失败现场：用户输入 `/tmp/...`，注册表存 canonicalize 后的 `/private/tmp/...`。
+  // 前端 MUST 用 `fs_read_external` 返回的 `path` 解析归属；`session.path` 仍保留输入原样
+  // （标签悬停仍显示用户看到的路径），两者不得合并。
+  const typed = "/tmp/lumir-external-alias/notes/draft.md";
+  const canonicalRoot = "/private/tmp/lumir-external-alias";
+  const canonical = `${canonicalRoot}/notes/draft.md`;
+  const targetText = "# 别名 vault\n\nEXTERNAL-ALIAS-TARGET\n";
+  await stubTauri(page, {
+    ...VAULT,
+    externalFiles: { [typed]: EXTERNAL_DRAFT, [canonical]: EXTERNAL_DRAFT },
+    externalCanonicalPaths: { [typed]: canonical },
+    vaults: [
+      {
+        id: "fixture-vault",
+        path: "/Users/alex/demo-vault",
+        name: "demo-vault",
+        available: true,
+        last_opened_at: null,
+        tab_count: 0,
+      },
+      {
+        id: "alias-vault",
+        path: canonicalRoot,
+        name: "lumir-external-alias",
+        available: true,
+        last_opened_at: 1,
+        tab_count: 0,
+      },
+    ],
+    switchTo: {
+      root: canonicalRoot,
+      vault_id: "alias-vault",
+      entries: [
+        { path: "notes", kind: "dir", size: 0, mtime_ms: 0 },
+        { path: "notes/draft.md", kind: "file", size: targetText.length, mtime_ms: 0 },
+      ],
+      files: { "notes/draft.md": targetText },
+      links: {},
+    },
+  });
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openExternalTab(page, typed);
+
+  // 会话身份仍是用户输入的路径：悬停提示不被 canonical 路径改写
+  await expect(page.locator(".tab", { hasText: "draft.md" }).locator(".tab-open")).toHaveAttribute(
+    "title",
+    `${typed} — 文件不在当前 vault，因此只读`,
+  );
+
+  // 别名写法重复打开同一个文件：去重到既有标签（不产生第二个外部标签，标题仍是输入的原样路径）
+  await openExternalTab(page, canonical);
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab", { hasText: "draft.md" }).locator(".tab-open")).toHaveAttribute(
+    "title",
+    `${typed} — 文件不在当前 vault，因此只读`,
+  );
+
+  await openTabMenu(page, "draft.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  // canonical 路径命中已注册的 `/private/tmp/...` 根：切换并定位，而不是 D1117
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+  await expect(page.locator(".ft-vault-name")).toHaveText("lumir-external-alias");
+  const targetRow = page.locator('.ft-item[data-path="notes/draft.md"] > .ft-row');
+  await expect(targetRow).toBeVisible();
+  await expect(targetRow).toHaveClass(/is-current/);
+});
+
+test("vault 外只读标签：文件不属于任何已注册 vault 时只给提示，不切走、不新增注册项", async ({ page }) => {
+  const unregistered = "/tmp/lumir-verify/unregistered.md";
+  await stubTauri(page, {
+    ...VAULT,
+    externalFiles: { [unregistered]: "# 未注册\n\nUNREGISTERED-NAV\n" },
+  });
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await openExternalTab(page, unregistered);
+
+  await openTabMenu(page, "unregistered.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  await expect(page.locator(".lumir-toast")).toContainText("这个文件不在任何已注册的 vault 中");
+  // 现场保留：仍停在原 vault，外部标签还在
+  await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
+  await expect(page.locator(".tab", { hasText: "unregistered.md" })).toHaveCount(1);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("unregistered.md");
+});
+
+test("vault 外只读标签：缺 canonical 时不激活无路径占位会话，菜单 fail closed 不按原始 /tmp 路径猜归属", async ({ page }) => {
+  // 两条独立评审 P2 的回归，共用「后端应答缺 canonical path」这一个现场：
+  //   1. 打开外部文件时，去重链 MUST NOT 拿 undefined 调 `sessionForPath`——那会命中编辑器
+  //      恒有的 pathless 占位会话，把它错当成「同一文件」激活，目标外部标签根本不创建；
+  //   2. 缺映射时归属解析 MUST 退回失败（D1117），MUST NOT 用 `session.path` 的原样输入
+  //      猜归属（spec「MUST NOT 用用户输入的原样路径」）。原始 `/tmp` 路径在这里**真的
+  //      命中**一条诱饵注册根：fallback 若还在，它会切过去（反向必红）。
+  const typed = "/tmp/lumir-external-alias/notes/draft.md";
+  const rawRoot = "/tmp/lumir-external-alias";
+  const canonicalRoot = "/private/tmp/lumir-external-alias";
+  const canonical = `${canonicalRoot}/notes/draft.md`;
+  const decoyText = "# 原始路径的诱饵 vault\n\nRAW-FALLBACK-DECOY\n";
+  await stubTauri(page, {
+    ...VAULT,
+    // `/tmp` 与 `/private/tmp` 是同一个文件（macOS 软链）：两种拼写都能读到。
+    externalFiles: { [typed]: EXTERNAL_DRAFT, [canonical]: EXTERNAL_DRAFT },
+    // 应答缺 `path`（后端异常）：装配层因此没有该会话的 canonical 映射。
+    externalCanonicalPathMissing: [typed],
+    vaults: [
+      {
+        id: "fixture-vault",
+        path: "/Users/alex/demo-vault",
+        name: "demo-vault",
+        available: true,
+        last_opened_at: null,
+        tab_count: 0,
+      },
+      // 有映射时真正的归属（canonical 根）。
+      {
+        id: "alias-vault",
+        path: canonicalRoot,
+        name: "lumir-external-alias",
+        available: true,
+        last_opened_at: 1,
+        tab_count: 0,
+      },
+      // **诱饵**：真实注册表只存 canonicalize 后的根，这一行刻意写原始 `/tmp` 拼写，用来让
+      // 「缺映射时按原始路径猜归属」的老实现真的命中并切换——否则 fallback 只会得到
+      // unregistered，修前修后同绿，回归没有区分度。
+      {
+        id: "raw-alias-decoy",
+        path: rawRoot,
+        name: "lumir-external-raw-decoy",
+        available: true,
+        last_opened_at: 0,
+        tab_count: 0,
+      },
+    ],
+    switchTo: {
+      root: rawRoot,
+      vault_id: "raw-alias-decoy",
+      entries: [
+        { path: "notes", kind: "dir", size: 0, mtime_ms: 0 },
+        { path: "notes/draft.md", kind: "file", size: decoyText.length, mtime_ms: 0 },
+      ],
+      files: { "notes/draft.md": decoyText },
+      links: {},
+    },
+  });
+  await page.goto("/");
+  // 现场必须是真实的无路径会话：空工作区就是编辑器的 pathless 占位会话（不先开任何文件）。
+  await expect(page.locator(".tab")).toHaveCount(0);
+  await expect(page.locator(".pane-empty-workspace")).toBeVisible();
+  await openExternalTab(page, typed);
+  // 目标外部标签正常创建并成为前台；占位会话没有被误激活成「同一文件」。
+  await expect(page.locator(".tab", { hasText: "draft.md" })).toHaveCount(1);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("draft.md");
+  await expect(page.locator(".pane-empty-workspace")).toBeHidden();
+
+  await openTabMenu(page, "draft.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  // fail closed：只给无归属提示（D1117）；不切到诱饵 vault、不给任何定位。
+  await expect(page.locator(".lumir-toast")).toHaveCount(1);
+  await expect(page.locator(".lumir-toast")).toContainText("这个文件不在任何已注册的 vault 中");
+  await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
+  await expect(page.locator(".tab", { hasText: "draft.md" })).toHaveCount(1);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("draft.md");
+  await expect(page.locator('.ft-item[data-path="notes/draft.md"]')).toHaveCount(0);
+  await expect(page.locator(".ft-row.is-current")).toHaveCount(0);
+  const invokes = await page.evaluate(
+    () => (window as unknown as { __invokes: string[] }).__invokes,
+  );
+  expect(invokes).not.toContain("vault_open_path");
+});
+
+test("vault 外只读标签：dirty 时复用既有三出口守卫，取消不切换", async ({ page }) => {
+  await stubTauri(page, externalVaultFixture());
+  await page.goto("/");
+  await openTabs(page, ["alpha.md"]);
+  await dirty(page, "NAV-DIRTY");
+  await openExternalTab(page, EXTERNAL_DRAFT_PATH);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("draft.md");
+
+  await openTabMenu(page, "draft.md");
+  await menuItem(page, SWITCH_REVEAL_LABEL).click();
+
+  // 既有 dirty 拦截：点名当前 vault 与脏标签数，三条出口齐全
+  const guard = page.locator(".lumir-toast", { hasText: "切换会丢弃这些修改" });
+  await expect(guard).toBeVisible();
+  await expect(guard.getByRole("button", { name: "保存并切换" })).toBeVisible();
+  await expect(guard.getByRole("button", { name: "放弃修改并切换" })).toBeVisible();
+  // 取消：不切换、不定位，现场原样（仍停在当前 vault，外部标签与脏内部标签都在）
+  await guard.getByRole("button", { name: "取消" }).click();
+  await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
+  await expect(page.locator(".tab", { hasText: "draft.md" })).toHaveCount(1);
+  await expect(page.locator(".tab", { hasText: "alpha.md" }).locator(".tab-dirty")).toBeVisible();
+  await expect(page.locator(".lumir-toast", { hasText: "切换会丢弃这些修改" })).toHaveCount(0);
+});
+
+
+// ---------------------------------------------------------------------------
 // change close-all-tabs-nov21：「关闭全部标签」
 //
 // 判据分工：

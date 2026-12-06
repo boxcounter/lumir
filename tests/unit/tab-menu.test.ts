@@ -21,6 +21,7 @@ import {
   TAB_MENU_CLOSE_ALL,
   TAB_MENU_LABEL,
   TAB_MENU_REVEAL,
+  TAB_MENU_SWITCH_VAULT_REVEAL,
   closeAllTargets,
   closeEach,
   closeOtherTargets,
@@ -199,15 +200,27 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 // 项集与文案（deck D148–D151 + D322）
 // ---------------------------------------------------------------------------
 
-test("项集：五项、顺序固定、文案逐字（deck D322 + D148–D151 + D946）", () => {
+test("项集：内部标签五项、顺序固定、文案逐字（deck D322 + D148–D151 + D946）", () => {
   assert.equal(TAB_MENU_LABEL(), "标签操作");
   // 五项都是**上屏列锁定 en** 的条目（M257 裁决的三条关闭项 + Alex 2026-10-01 裁决的定位项 +
   // change close-all-tabs-nov21 的同口径新项）：单测环境的界面语言钉在 zh，而这里取到的都是
   // English 列——这一条断言就是锁列的判据（中文列只作沿革备查，「在左栏中定位到此文件」MUST NOT 上屏）。
   assert.equal(TAB_MENU_REVEAL(), "Reveal in File Tree");
   assert.equal(TAB_MENU_CLOSE_ALL(), "Close All Tabs");
-  assert.deepEqual(tabMenuItems(), [
+  assert.deepEqual(tabMenuItems(session("a.md")), [
     { action: "reveal-in-tree", label: "Reveal in File Tree" },
+    { action: "close", label: "Close" },
+    { action: "close-others", label: "Close Other Tabs" },
+    { action: "close-right", label: "Close Tabs to the Right" },
+    { action: "close-all", label: "Close All Tabs" },
+  ]);
+});
+
+test("项集：vault 外只读标签的首项换成切换并定位（D1116 上屏锁 en），四项关闭不变", () => {
+  // 判据是 `session.external`，不是「所有标签」：同一份项集函数在两种会话上给出不同首项。
+  assert.equal(TAB_MENU_SWITCH_VAULT_REVEAL(), "Switch to Its Vault and Reveal…");
+  assert.deepEqual(tabMenuItems(session("/tmp/draft.md", { external: true })), [
+    { action: "switch-vault-and-reveal", label: "Switch to Its Vault and Reveal…" },
     { action: "close", label: "Close" },
     { action: "close-others", label: "Close Other Tabs" },
     { action: "close-right", label: "Close Tabs to the Right" },
@@ -301,6 +314,29 @@ test("定位项：打开即落首项，回车直接派发 reveal-in-tree（带�
   assert.equal(rig.selected[0].session, target);
   assert.equal(rig.menu.isOpen(), false, "触发即收起");
   assert.deepEqual(rig.focused, [target], "关闭后焦点仍归还触发它的那一条标签");
+});
+
+test("vault 外只读标签：首项显示切换并定位，回车派发 switch-vault-and-reveal", () => {
+  const rig = menuRig();
+  const target = session("/tmp/draft.md", { external: true });
+  rig.menu.open(target, { x: 0, y: 0 });
+
+  const items = rig.element.find("ft-menu-item");
+  assert.equal(items[0].textContent, TAB_MENU_SWITCH_VAULT_REVEAL());
+  assert.equal(items[0].classList.contains("is-active"), true);
+  assert.equal(
+    items.some((item) => item.textContent === TAB_MENU_REVEAL()),
+    false,
+    "外部标签 MUST NOT 再显示普通定位项",
+  );
+  rig.element.fire("keydown", keydown("Enter"));
+
+  assert.deepEqual(
+    rig.selected.map((entry) => entry.action),
+    ["switch-vault-and-reveal"],
+  );
+  assert.equal(rig.selected[0].session, target);
+  assert.equal(rig.menu.isOpen(), false);
 });
 
 test("Esc 关闭并归还焦点；外部点击关闭但不抢焦点", () => {

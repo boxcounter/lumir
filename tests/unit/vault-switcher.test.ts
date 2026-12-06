@@ -33,7 +33,10 @@ import {
   shortPath,
   skippedText,
   summaryText,
+  vaultForPath,
   vaultGuardText,
+  vaultRelativePath,
+  vaultRevealPlan,
 } from "../../src/vault-switcher.ts";
 import type { StoredPane } from "../../src/vault-switcher.ts";
 
@@ -297,6 +300,59 @@ test("shortPath：路径尾部三段；不足三段原样；samePath 只归一�
   assert.equal(shortPath("a/b/c/d/e", 2), "…/d/e");
   assert.equal(samePath("/Users/alex/notes/", "/Users/alex/notes"), true);
   assert.equal(samePath("/Users/alex/notes", "/Users/alex/notes-2026"), false);
+});
+
+// ---------------------------------------------------------------------------
+// 外部文件 → 所属 vault 的解析（change external-vault-tab-navigation-dec06）
+// ---------------------------------------------------------------------------
+
+test("vaultRelativePath：按整段根边界取值，尾斜杠与根目录本身都有明确答案", () => {
+  assert.equal(vaultRelativePath("/vaults/a/notes/x.md", "/vaults/a"), "notes/x.md");
+  assert.equal(vaultRelativePath("/vaults/a/notes/x.md", "/vaults/a/"), "notes/x.md");
+  assert.equal(vaultRelativePath("/vaults/a/notes/x.md", "/vaults/a-2026"), undefined);
+  assert.equal(vaultRelativePath("/vaults/a", "/vaults/a"), undefined, "根目录本身不是可定位的文件");
+  assert.equal(vaultRelativePath("/tmp/x.md", "/"), "tmp/x.md");
+  assert.equal(vaultRelativePath("tmp/x.md", "/"), undefined, "相对路径不属于根为 / 的 vault");
+  assert.equal(vaultRelativePath("/", "/"), undefined);
+});
+
+test("vaultForPath：最长根匹配——嵌套注册时子 vault 胜过父 vault；无归属返回 undefined", () => {
+  const parent = listRow({ id: "parent", path: "/vaults/a" });
+  const child = listRow({ id: "child", path: "/vaults/a/sub" });
+  const other = listRow({ id: "other", path: "/vaults/b" });
+  const vaults = [parent, child, other];
+
+  assert.equal(vaultForPath("/vaults/a/notes/x.md", vaults), parent);
+  assert.equal(vaultForPath("/vaults/a/sub/notes/x.md", vaults), child, "嵌套根取更长的那一个");
+  assert.equal(vaultForPath("/vaults/b/x.md", vaults), other);
+  assert.equal(vaultForPath("/vaults/a-2026/x.md", vaults), undefined, "前缀不是整段边界");
+  assert.equal(vaultForPath("/tmp/x.md", vaults), undefined);
+  assert.equal(vaultForPath("/vaults/a", vaults), undefined, "目录本身不是文件");
+});
+
+test("vaultRevealPlan：当前 vault 只定位 / 另一已注册 vault 先切换 / 无归属不切走", () => {
+  const a = listRow({ id: "a", path: "/vaults/a" });
+  const b = listRow({ id: "b", path: "/vaults/b" });
+  const vaults = [a, b];
+
+  assert.deepEqual(vaultRevealPlan("/vaults/a/notes/x.md", vaults, "/vaults/a"), {
+    kind: "reveal",
+    vault: a,
+    relativePath: "notes/x.md",
+  });
+  // 当前根带尾斜杠（装配层的 loadedRoot 与注册表拼写可能不同）：同一条判定
+  assert.equal(vaultRevealPlan("/vaults/a/notes/x.md", vaults, "/vaults/a/")?.kind, "reveal");
+  assert.deepEqual(vaultRevealPlan("/vaults/b/notes/x.md", vaults, "/vaults/a"), {
+    kind: "switch",
+    vault: b,
+    relativePath: "notes/x.md",
+  });
+  assert.deepEqual(vaultRevealPlan("/vaults/b/notes/x.md", vaults, undefined), {
+    kind: "switch",
+    vault: b,
+    relativePath: "notes/x.md",
+  });
+  assert.deepEqual(vaultRevealPlan("/tmp/x.md", vaults, "/vaults/a"), { kind: "unregistered" });
 });
 
 // ---------------------------------------------------------------------------

@@ -349,7 +349,9 @@ test("接线：横幅订阅同时重绘横幅与标签条；两段各自接 save
 test("接线：标签的备份失败后缀只进 aria-label / title，可见像素不变（U2 可见面）", () => {
   assert.ok(TABS_SOURCE.includes('const backupSuffix = backupFailed ? ` ${t("D960")}` : "";'));
   assert.ok(TABS_SOURCE.includes('open.setAttribute("aria-label", `${baseLabel}${backupSuffix}`);'));
-  assert.ok(TABS_SOURCE.includes('open.title = `${path}${backupSuffix}`;'));
+  // change external-vault-tab-navigation-dec06：title 在路径 / 备份后缀之后追加外部只读原因。
+  assert.ok(TABS_SOURCE.includes('const externalReason = session.external === true ? ` — ${t("D1115")}` : "";'));
+  assert.ok(TABS_SOURCE.includes('open.title = `${path}${backupSuffix}${externalReason}`;'));
   // 反向：后缀不得进 .tab-name 的可见文本（renderTabs 里可见名仍是 name）。
   assert.ok(!TABS_SOURCE.includes("name = `${name}${backupSuffix}`"));
 });

@@ -344,7 +344,10 @@ test("vault 外绝对路径只读打开：标签与 modeline 的只读标记、�
   await expect(lock).toHaveCount(1);
   await expect(lock).toHaveAttribute("aria-hidden", "true");
   await expect(lock.locator("svg")).toHaveCount(1);
-  await expect(tab).toHaveAttribute("title", EXTERNAL_PATH);
+  await expect(tab).toHaveAttribute(
+    "title",
+    `${EXTERNAL_PATH} — 文件不在当前 vault，因此只读`,
+  );
   await expect(tab).toHaveAttribute("aria-label", "draft.md（vault 外只读）");
   // 负向对照：vault 内标签不得带这枚图标（判据是 `session.external`，不是「所有标签」）。
   // 开一个 vault 内文件看一眼再关掉——用例末尾按「标签总数 1」判去重，这里不能留残局。

@@ -191,6 +191,10 @@ interface Rig {
   }>;
   /** 被真正关掉的会话路径（按关闭顺序）。 */
   closed: string[];
+  /** revealInTree 收到的路径（内部标签定位）。 */
+  revealed: string[];
+  /** switchToVaultAndReveal 收到的绝对路径（vault 外标签的首项）。 */
+  switched: string[];
   /** focusEditor 被调用的次数。 */
   focusEditorCalls: number;
   editor: {
@@ -216,6 +220,8 @@ function createRig(
   const order: string[] = [];
   const toasts: Rig["toasts"] = [];
   const closed: string[] = [];
+  const revealed: string[] = [];
+  const switched: string[] = [];
   const counters = { focusEditor: 0 };
   const editorState = { sessions, active };
   const fakeEditor = {
@@ -258,7 +264,8 @@ function createRig(
       counters.focusEditor += 1;
       order.push("focusEditor");
     },
-    revealInTree: () => {},
+    revealInTree: (path: string) => revealed.push(path),
+    switchToVaultAndReveal: (session: EditorSession) => switched.push(session.path as string),
     activatePane: () => order.push("activatePane"),
     isActivePane: options.isActivePane ?? (() => true),
   } as unknown as TabsDeps;
@@ -279,6 +286,8 @@ function createRig(
     order,
     toasts,
     closed,
+    revealed,
+    switched,
     get focusEditorCalls() {
       return counters.focusEditor;
     },
@@ -386,7 +395,39 @@ test("vault 外只读标签（M660 #7）：可见侧是 aria-hidden 的锁形图
     t("D579", { name: "draft.md" }),
     "读屏名仍是 D579（{名称}（vault 外只读））",
   );
+  assert.equal(
+    extTab.find("tab-open")[0].title,
+    `/tmp/draft.md — ${t("D1115")}`,
+    "悬停提示保留完整绝对路径，并追加「文件不在当前 vault，因此只读」的原因（D1115）",
+  );
+  assert.equal(tabOf("a.md").find("tab-open")[0].title, "a.md", "内部标签的悬停提示只有路径");
   assert.equal(tabOf("a.md").find("tab-readonly").length, 0, "vault 内标签没有这枚图标");
+});
+
+test("vault 外只读标签：右键不改上下文，首项派发切换并定位、不调内部定位", () => {
+  const inner = session("a.md");
+  const ext = session("/tmp/draft.md", { external: true });
+  const rig = createRig([inner, ext], inner);
+
+  rig.openMenu("/tmp/draft.md");
+  assert.equal(rig.editor.active, inner, "右键 MUST NOT 激活被右键的标签");
+
+  rig.menuItem("Switch to Its Vault and Reveal…").fire("click");
+  assert.deepEqual(rig.switched, ["/tmp/draft.md"], "动作把绝对路径交给装配层");
+  assert.deepEqual(rig.revealed, [], "外部标签 MUST NOT 走当前树的普通定位");
+  assert.equal(rig.editor.active, inner, "菜单动作不改前台标签");
+  assert.equal(rig.order.includes("activateSession"), false, "不重复激活目标标签");
+});
+
+test("vault 内标签：首项仍派发 revealInTree（D322 语义不变）", () => {
+  const inner = session("a/b/c.md");
+  const rig = createRig([inner], inner);
+
+  rig.openMenu("a/b/c.md");
+  rig.menuItem("Reveal in File Tree").fire("click");
+  assert.deepEqual(rig.revealed, ["a/b/c.md"]);
+  assert.deepEqual(rig.switched, []);
+  assert.equal(rig.order.includes("activateSession"), false);
 });
 
 // ---------------------------------------------------------------------------

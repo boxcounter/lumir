@@ -935,24 +935,29 @@ pub fn fs_read_snapshot(
 /// vault 外文本文件的只读快照（change quick-open-file-oct23 的 `fs-io` ADDED
 /// 「vault 外只读读取通道」；消费方只有 `quick-open` 的 vault 外只读会话）。
 ///
-/// **只含内容**：外部会话不保存、不参与监听，revision 与 mtime 都没有消费者
-///（REVIEW.md「值或开关声明了却没有消费者」条）。
+/// `path` 是后端 `canonicalize` 后的**真实路径**（跟随符号链接；macOS `/tmp` →
+/// `/private/tmp`）。装配层拿它解析「这个外部文件属于哪个已注册 vault」——注册表里存的是
+/// canonicalize 后的根，用用户输入的原样 `/tmp/...` 去比会假判成未注册。外部会话的
+/// `session.path` 仍保留用户输入的原样绝对路径，两者各司其职。
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct ExternalTextSnapshot {
+    pub path: String,
     pub content: String,
 }
 
 /// 按**绝对路径**读取一个 vault 外文本文件（只读、只读单个文件、不列举目录）。
 ///
-/// 形状校验、常规文件判定、50MB 上限与 UTF-8 解码全在 [`fs_io::read_external_text`] 里
-/// （Rust 侧强制，webview 不参与）；本命令只做转发。它**不依赖 vault**（未打开 vault 时同样
-/// 可用），也不改任何 vault 状态。既有「vault 内路径约束」一条不放宽——vault 内文件仍经
-/// `fs_read_snapshot` 读。
+/// 形状校验、常规文件判定、50MB 上限、UTF-8 解码与 canonicalize 全在
+/// [`fs_io::read_external_text`] 里（Rust 侧强制，webview 不参与）；本命令只做转发。
+/// 它**不依赖 vault**（未打开 vault 时同样可用），也不改任何 vault 状态。既有「vault 内路径
+/// 约束」一条不放宽——vault 内文件仍经 `fs_read_snapshot` 读。
 #[tauri::command]
 pub fn fs_read_external(path: &str) -> Result<ExternalTextSnapshot, CommandError> {
+    let text = fs_io::read_external_text(path)?;
     Ok(ExternalTextSnapshot {
-        content: fs_io::read_external_text(path)?,
+        path: text.path,
+        content: text.content,
     })
 }
 

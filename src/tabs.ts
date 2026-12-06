@@ -68,6 +68,12 @@ export const TAB_MENU_LABEL = (): string => t("D148");
  *  无论界面语言都取 English 列——`zh` 界面下整条菜单因此都是英文（中文措辞留在
  *  `文案-Copy.md` 的 zh 列作沿革备查）。 */
 export const TAB_MENU_REVEAL = (): string => t("D322");
+/** vault 外只读标签的定位项（change external-vault-tab-navigation-dec06，D1116）：这一条
+ *  的文件不在当前 vault 里，普通 `Reveal in File Tree` 在当前的树上**必然找不到**它。
+ *  动作因此是「先切到它所属的已注册 vault，再在目标树里定位」；文案把切换这层意图写明，
+ *  不留下一条看起来只是定位、实际会换整窗上下文的菜单项。与 D322 / 三条关闭项同一条
+ *  **上屏列锁定 en** 口径（`zh` 界面下整条菜单仍是英文）。 */
+export const TAB_MENU_SWITCH_VAULT_REVEAL = (): string => t("D1116");
 /** 菜单四条关闭项（D149–D151、D946）。**上屏英文是 Alex 2026-09-27 的裁决**（M254 菜单初上屏为中文，
  *  Alex 答复「上屏」给英文）：Close / Close Other Tabs / Close Tabs to the Right 是 Alex 给的
  *  原文、逐字保留（D946 由 change close-all-tabs-nov21 按同一措辞口径追加）。M282 起这些条目在
@@ -83,6 +89,7 @@ export const TAB_MENU_CLOSE_ALL = (): string => t("D946");
 
 export type TabMenuAction =
   | "reveal-in-tree"
+  | "switch-vault-and-reveal"
   | "close"
   | "close-others"
   | "close-right"
@@ -95,6 +102,11 @@ export interface TabMenuItem {
 
 /** 项集（菜单渲染、单测、验收断言三处同源，与文件树菜单的 `menuItemsFor` 同一纪律）。
  *
+ *  **首项按目标会话分流**（change external-vault-tab-navigation-dec06）：vault 内标签是
+ *  `Reveal in File Tree`（D322，定位当前树）；vault 外只读标签改为
+ *  `Switch to Its Vault and Reveal…`（D1116）——它的文件不在当前 vault 的树里，普通定位
+ *  必然落空，动作必须先切到文件所属的已注册 vault。四条关闭项与顺序在两态下完全一致。
+ *
  *  **定位项在首位**（M300）：标签菜单没有分隔线，顺序因此是唯一的分组表达方式——非破坏性项
  *  在前、四条关闭路径仍是尾部连续的一块。方向与文件树条目菜单一致（`tree-menu.ts` 的项集里
  *  `reveal` 排在 `trash` 之前）。副作用：默认游标（首项）从 `Close` 变成定位项，右键后直接
@@ -102,9 +114,13 @@ export interface TabMenuItem {
  *
  *  **「关闭全部标签」排在关闭块末尾**（change close-all-tabs-nov21）：范围最大的那条放在三条
  *  有锚点的路径之后，既有四条项的相对顺序因此一个都没动（基线与肌肉记忆不受影响）。 */
-export function tabMenuItems(): TabMenuItem[] {
+export function tabMenuItems(session: EditorSession): TabMenuItem[] {
+  const reveal: TabMenuItem =
+    session.external === true
+      ? { action: "switch-vault-and-reveal", label: TAB_MENU_SWITCH_VAULT_REVEAL() }
+      : { action: "reveal-in-tree", label: TAB_MENU_REVEAL() };
   return [
-    { action: "reveal-in-tree", label: TAB_MENU_REVEAL() },
+    reveal,
     { action: "close", label: TAB_MENU_CLOSE() },
     { action: "close-others", label: TAB_MENU_CLOSE_OTHERS() },
     { action: "close-right", label: TAB_MENU_CLOSE_RIGHT() },
@@ -238,6 +254,11 @@ export interface TabsDeps {
    *  而标签模块没有、也不该有树的句柄——与 `syncActiveDocument` 同一条接线模式（闭包在动作
    *  发生时读，不在装配时读）。 */
   revealInTree: (path: string) => void;
+  /** vault 外只读标签的「切换到它所属的 vault 并定位」：解析注册归属、复用装配层的 dirty
+   *  前置门与切换链路，成功后才在目标 vault 的树里定位。标签模块只转发**会话本体**——注册表、
+   *  后端 canonicalize 后的真实路径、`tree` 与切换门都在装配层，这里 MUST NOT 长出第二条
+   *  切换通道，也 MUST NOT 拿 `session.path` 近似真实路径（别名会判错归属）。 */
+  switchToVaultAndReveal: (session: EditorSession) => void;
   /** 本标签条是否属于标签命令的目标 pane（按住 Command 的序号只落在该 pane）。真源由装配层
    *  的 activeDocPane 提供；Harness 持焦时与 ⌘1–9 一样回退文档 pane，MUST NOT 另存活跃指针。 */
   isActivePane: () => boolean;
@@ -351,6 +372,7 @@ export function createTabs(deps: TabsDeps): TabsHandle {
     focusEditor,
     activatePane,
     revealInTree,
+    switchToVaultAndReveal,
   } = deps;
 
   // 右键菜单本体（M254）：菜单与确认框的界面形态在本模块，动作也在这里——与文件树菜单的
@@ -487,7 +509,11 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         open.setAttribute("aria-label", `${baseLabel}${backupSuffix}`);
         // 悬停提示给完整路径（同名文件分散在不同目录时要能分辨，文案 D91）。vault 外只读会话的
         // path 就是**绝对路径**：这条 tooltip 因此天然满足「hover 显示完整绝对路径」。
-        open.title = `${path}${backupSuffix}`;
+        // change external-vault-tab-navigation-dec06：外部标签在路径之后追加一句明确原因
+        // （D1115「文件不在当前 vault，因此只读」）——只看到锁形图标时，用户不知道只读是
+        // 因为文件不在当前 vault，容易以为应用坏了。读屏名（D579）不变，原因只进悬停提示。
+        const externalReason = session.external === true ? ` — ${t("D1115")}` : "";
+        open.title = `${path}${backupSuffix}${externalReason}`;
         // 按钮上的这条与 M149 起逐字相同（点标签不该抢编辑器焦点、不拖出选区）。它不在
         // 拖拽问题的那条路径上（拖拽落点在标题栏右端的标识块），保留原样。
         open.addEventListener("mousedown", (event) => event.preventDefault());
@@ -686,7 +712,10 @@ export function createTabs(deps: TabsDeps): TabsHandle {
   }
 
   /** 菜单五项的落点。定位项只把路径交给树（不改前台、不开不关，见 tabMenuItems 的顺序说明）；
-   *  四条关闭路径都经 `resolveClose`：脏标签一律复用 M149 的 sticky 确认，不新造确认 UI。
+   *  vault 外只读标签的首项换成「切换到它所属的 vault 并定位」——同样不改前台、不开关标签，
+   *  只把会话本体交给装配层（读取 canonical 映射、解析注册归属 + 复用切换门，成功后才定位）。
+   *  四条关闭路径都经
+   *  `resolveClose`：脏标签一律复用 M149 的 sticky 确认，不新造确认 UI。
    *  「关闭其他 / 右侧 / 全部」是**批量**——交 closeEach 顺序关，用户取消即停手（停手后剩下的
    *  标签还在，脏内容一个字节都不动；已经关掉的不回滚）。 */
   function runTabMenuAction(action: TabMenuAction, session: EditorSession): void {
@@ -694,6 +723,14 @@ export function createTabs(deps: TabsDeps): TabsHandle {
       // 标签一定有路径（visibleTabsOf 的口径），这条守卫只是把「没有路径的会话」这条路封死——
       // 定位的对象是磁盘上的一个文件，没有路径就没有可定位的东西。
       if (session.path !== undefined) revealInTree(session.path);
+      return;
+    }
+    if (action === "switch-vault-and-reveal") {
+      // 判据再核一次 `external`：这一项只对 vault 外只读标签成立；内部标签即使拿到这条动作
+      // （菜单不会生成）也 MUST NOT 触发一次整窗 vault 切换。
+      if (session.path !== undefined && session.external === true) {
+        switchToVaultAndReveal(session);
+      }
       return;
     }
     if (action === "close") {
@@ -952,7 +989,10 @@ class TabContextMenu implements TabContextMenuHandle {
     this.items = [];
     this.actions = [];
     const children: HTMLElement[] = [];
-    tabMenuItems().forEach((item, index) => {
+    const target = this.target;
+    // `open()` 先写 target 再 render；这里的守卫只防「将来有别的调用点提前 render」。
+    if (target === undefined) return;
+    tabMenuItems(target).forEach((item, index) => {
       const el = document.createElement("button");
       el.type = "button";
       el.className = "ft-menu-item";
