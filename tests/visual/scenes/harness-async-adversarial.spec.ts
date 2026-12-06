@@ -153,15 +153,18 @@ test("停止：只收口目标轮次，迟到分片不复活并留下已停止�
   await fire(page, { type: "text_chunk", text: "半截回答。" });
   await expect.poll(() => agentText(page)).toContain("半截回答。");
 
-  // 运行中点击发送钮 = 停止：真的调到了 harness_abort（相位机与后端接线同一动作）。
+  // 运行中点击**独立停止钮** = 停止：真的调到了 harness_abort（相位机与后端接线同一动作）。
+  // change add-harness-steer-message-dec06：发送钮在处理中改为发 steer，停止由 `.lumir-hp-stop` 承担。
   // 计数读桩自己的账（wrapper 拦截的命令不会进 tauri-stub 的 __invokes）。
   const abortCount = () =>
     page.evaluate(() => (window as unknown as { __harnessAborts: number }).__harnessAborts);
   const before = await abortCount();
-  await page.locator(".lumir-hp-send").click();
+  await page.locator(".lumir-hp-stop").click();
   await expect.poll(abortCount).toBe(before + 1);
-  // 连点闸：stopping 相位里按钮禁用，第二次点击不会再发一条停止请求。
-  await expect(page.locator(".lumir-hp-send")).toBeDisabled();
+  // 连点闸：stopping 相位里停止钮禁用，第二次点击不会再发一条停止请求。
+  await expect(page.locator(".lumir-hp-stop")).toBeDisabled();
+  // 发送钮在 stopping 下仍可点（发 steer），MUST NOT 被禁用。
+  await expect(page.locator(".lumir-hp-send")).toBeEnabled();
 
   await fire(page, { type: "aborted" });
   await expect(page.locator(".lumir-hp-msg-assistant .lumir-hp-stopped").last()).toBeVisible();

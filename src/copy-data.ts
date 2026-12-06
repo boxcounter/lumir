@@ -3246,6 +3246,17 @@ const COPY_TABLE = {
   // 直接塞进英文模板会得到 "can't Back"；动作短语因此单独取号。
   D1129: { zh: "后退到上一个文档", en: "go back to the previous document" },
   D1130: { zh: "前进到下一个文档", en: "go forward to the next document" },
+  // ── 运行中消息注入（steer，change add-harness-steer-message-dec06）───────────────
+  // D1131：被 steer 抢占的半截回答的 meta 标注。复用 D383「已停止」的同一处 meta 行位与样式，
+  // 只换文案——「已停止」是用户主动停止的语义，MUST NOT 用在 steer 打断上。
+  D1131: { zh: "被你的消息打断", en: "Interrupted by your message" },
+  // D1132：待注入气泡下方的 meta 行（消息还没被模型读到，区别于已被消费的用户气泡）。
+  D1132: { zh: "待注入 · 下一轮开始前送达", en: "Pending · arrives before the next round starts" },
+  // D1133：待注入气泡上撤回钮的读屏名（可见文字退场，只剩图标）。
+  D1133: { zh: "撤回这条待注入的消息", en: "Withdraw this pending message" },
+  // D1134：抢占时「已完整解析、尚未执行」的 tool call 的工具行尾注（Alex 2026-12-06 裁决 (b)）。
+  // live（`tool_call` 事件 status=not_run）与快照恢复（面板行 status=not_run）同一口径。
+  D1134: { zh: "未执行：被你的消息打断", en: "Not run: interrupted by your message" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

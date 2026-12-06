@@ -17,6 +17,9 @@ import type { SettingsPatch } from "./bindings/SettingsPatch";
 import type { SettingsApplyOutcome } from "./bindings/SettingsApplyOutcome";
 import type { FsChange } from "./bindings/FsChange";
 import type { WithdrawOutcome } from "./bindings/WithdrawOutcome";
+import type { WithdrawnComposer } from "./bindings/WithdrawnComposer";
+import type { SteerOutcome } from "./bindings/SteerOutcome";
+import type { PendingSteerSnapshot } from "./bindings/PendingSteerSnapshot";
 import type { FsEntryChangedEvent } from "./bindings/FsEntryChangedEvent";
 import type { ReadingPositions } from "./bindings/ReadingPositions";
 import type { VaultInfo } from "./bindings/VaultInfo";
@@ -525,7 +528,10 @@ export type HarnessEvent = HarnessEventEnvelope &
   (
     | { type: "text_chunk"; text: string }
     | { type: "reasoning_chunk"; text: string; index: number }
-    | { type: "tool_call"; name: string; status: "started" | "done"; summary: string ; call_id: string; web?: unknown }
+    // status 的 `not_run`（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）：
+    // steer 抢占流式输出时，该响应里已完整解析但尚未执行的 tool call —— 后端保留调用项并合成
+    // 配对输出，这一条只带元数据（仍不含正文），前端据此渲染「未执行」工具行。
+    | { type: "tool_call"; name: string; status: "started" | "done" | "not_run"; summary: string ; call_id: string; web?: unknown }
     // approval_request 的 argv 是**数组**（后端 events.rs 发完整 argv 的 JSON 数组；
     // M406 修类型错配——此前这里声明 string，live 渲染成逗号拼接、快照恢复整段丢弃）。
     // purpose 是 M407 契约的可选字段（模型自述的用途句，阅读辅助——卡片展示用，
@@ -584,6 +590,19 @@ export type HarnessEvent = HarnessEventEnvelope &
     // `auto_turn_started`（tasks §10.4）：自动回合开始。面板据此打开轮次闸门 / 处理中相位——
     // 自动回合没有用户发送动作，`done` 之前的所有内容事件否则会被轮次闸门丢弃。
     | { type: "auto_turn_started"; chain_index: number }
+    // 运行中消息注入（change add-harness-steer-message-dec06，design §2.6）：入队 / 消费两个
+    // 可见面。**正文不在事件里**——正文真源是收件箱项 / 会话项，事件只带元数据。
+    // 两个 type MUST NOT 进 harness-panel.ts 的 `GATED_EVENT_TYPES`：消息可能在轮次闸门关闭的
+    // 窗口到达。
+    | { type: "steer_queued"; steer_id: number; request_id: string; arrived_ts: number }
+    // `preempted` = 这次消费是否抢占了流式输出（后端唯一判据）：true = 最后一轮抢占式消费
+    //（上一轮半截回答标「被你的消息打断」）；false = 普通轮首消费 / 收口转新一轮。前端
+    // MUST NOT 由正文或时序推断。
+    // `withdraw_target` = 这一条是否是**本轮的撤回目标**：仅「收口转新一轮的批次第一条」为 true
+    // （它就是这一轮的用户消息）；轮首消费 / 抢占消费 / 批次其余条目恒 false。前端据此把撤回钮的
+    // 宿主搬到这一条——MUST NOT 由时序推断（否则 live 路径钮会挂在上一轮消息上、重载路径会指向
+    // 批次最后一条，预览范围与实际删除范围都不一致）。
+    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; withdraw_target: boolean }
     | { type: "done" }
     // error 的可选 `retry`（change add-harness-turn-retry-nov23 design §6.1）：后端唯一分类
     // 判可重试时在场（`{turn:N}`），不可重试时**缺键**。前端 MUST NOT 按 code / 文案自行
@@ -606,6 +625,34 @@ export type HarnessEvent = HarnessEventEnvelope &
 export function harnessSend(parts_json: string, context_json: string, skills_json: string): Promise<void> {
   return invoke<void>("harness_send", { parts_json, context_json, skills_json });
 }
+
+/** 运行中消息注入（change add-harness-steer-message-dec06）。`parts_json` / `context_json` /
+ *  `skills_json` 与 [`harnessSend`] 同一份投递投影与预检（后端 `send_preflight` 是唯一实现）。
+ *  `request_id` 是幂等键：同一 id 重复到达只入队一次。
+ *
+ *  回执 `disposition`：`"queued"` = 会话在途、消息已进收件箱（`steer_id` 是撤回入参）；
+ *  `"started_new_turn"` = 会话不在途、按普通发送起了新一轮（`steer_id` 为 0）。
+ *  预检类同步拒绝（图片能力闸 `harness_image_unsupported`、缺 provider 等）与普通发送同码。 */
+export function harnessSteer(
+  parts_json: string,
+  context_json: string,
+  skills_json: string,
+  request_id: string,
+): Promise<SteerOutcome> {
+  return invoke<SteerOutcome>("harness_steer", { parts_json, context_json, skills_json, request_id });
+}
+
+/** 撤回一条**尚未被轮首消费**的待注入消息（design §3）：只从收件箱移除，不碰 `input` / 面板 /
+ *  任何文件。回执是 composer 回填素材（原文在前、当前输入在后的合并由调用侧做）。
+ *  **幂等**：收件箱里已经没有这条（已被消费 / 已撤回过）时 resolve `null`——目标状态已成立，
+ *  调用方按「无事可做」处理。 */
+export function harnessSteerCancel(steer_id: number): Promise<WithdrawnComposer | null> {
+  return invoke<WithdrawnComposer | null>("harness_steer_cancel", { steer_id });
+}
+
+/** `harness_state` 快照的 `pending_steer` 字段类型（待注入气泡的重放素材；恒在场，空态为 `[]`）。
+ *  MUST NOT 并进 `messages`——它还没进会话。 */
+export type { PendingSteerSnapshot };
 
 export function harnessSkillsList(): Promise<import("./bindings/SkillSummary").SkillSummary[]> {
   return invoke("harness_skills_list");
@@ -839,6 +886,8 @@ function isHarnessEventType(type: string): boolean {
     case "subagent_rejected":
     case "subagent_catalog_large":
     case "notice":
+    case "steer_queued":
+    case "steer_consumed":
     case "auto_turn_started":
     case "done":
     case "error":

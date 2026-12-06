@@ -352,16 +352,24 @@ test("projectActivity：非快照的相位跃迁推进世代；终态一律推�
   assert.match(PROJECT, /next\.phase !== prev\.phase \|\| event\.type === "terminal"/, "终态即使相位已是 idle 也推进世代（拒绝回滚后的终态不能放行旧快照）");
 });
 
-test("终态对账：只在「中途接管」/ cron 收尾时做，且走内容档位", () => {
+test("终态对账：只在「中途接管」/ cron 收尾 / 本轮消费过 steer 时做，且走内容档位", () => {
   const takeoverReads = [...HANDLE.matchAll(/const takeover = midTakeover;/g)];
   assert.equal(takeoverReads.length, 3, "三类终态都要在投影前记住接管标志（投影会清它）");
   for (const kind of ["error", "aborted"]) {
     const block = switchCaseOf(HANDLE, kind);
-    assert.match(block, /if \(takeover\) fetchSnapshot\("content"\)/, `${kind} 分支的对账必须走内容档位`);
+    assert.match(
+      block,
+      /if \(takeover \|\| steerReconcileNeeded\) fetchSnapshot\("content"\)/,
+      `${kind} 分支的对账必须走内容档位（第三种理由 = 本轮消费过 steer，change add-harness-steer-message-dec06）`,
+    );
   }
   const done = switchCaseOf(HANDLE, "done");
   assert.match(done, /const adopted = cronRunAdopted;/, "done 必须在投影前记住 cron 切屏态");
-  assert.match(done, /if \(takeover \|\| adopted\) fetchSnapshot\("content"\)/, "两种理由合并成一次内容重建");
+  assert.match(
+    done,
+    /if \(takeover \|\| adopted \|\| steerReconcileNeeded\) fetchSnapshot\("content"\)/,
+    "三种理由合并成一次内容重建",
+  );
   assertNoMatch(done, /reloadSession\(\)/, "cron 收尾不得走会清未读的会话复位路径");
   const contentCalls = stripComments(PANEL_SOURCE).match(/fetchSnapshot\("content"\)/g) ?? [];
   assert.equal(contentCalls.length, 3, `内容档调用只允许出现在 done / error / aborted 三条终态里（实际 ${contentCalls.length} 处）`);
@@ -428,9 +436,30 @@ test("停止：点击定格 vault 与世代，拒绝时只对停止时那一轮�
   assert.ok(settle < guard, "记录收口排在视图守卫之前；错误行才受世代守卫");
 });
 
-test("停止：发送钮的点击路由读当前 vault 的记录（不读局部副本）", () => {
-  assert.match(PANEL_SOURCE, /if \(currentActivity\(\)\.phase !== "running"\) return;/, "停止路由按记录判相位");
-  assert.match(PANEL_SOURCE, /if \(currentActivity\(\)\.phase === "idle"\) send\(\);/, "发送路由按记录判相位");
+test("停止钮与发送钮的点击路由：停止按记录判相位；发送恒为发送动作（按相位选命令在 performSend）", () => {
+  // change add-harness-steer-message-dec06：停止从发送钮里拆出来，由独立停止钮承担——发送钮
+  // MUST NOT 再呈现为停止钮，MUST NOT 在处理中态变为不可点。
+  assert.match(
+    PANEL_SOURCE,
+    /stopButton\.addEventListener\("click", \(\) => \{\s*\n\s*if \(currentActivity\(\)\.phase !== "running"\) return;/,
+    "停止路由按记录判相位（且在独立停止钮上）",
+  );
+  assert.match(
+    PANEL_SOURCE,
+    /sendButton\.addEventListener\("click", \(\) => \{\s*\n\s*send\(\);/,
+    "发送钮恒为发送动作：不再按相位早退，按相位选命令在 performSend 里",
+  );
+  // 反向：发送钮上 MUST NOT 再挂停止路径（相位早退 / stop_clicked）。
+  const sendClick = PANEL_SOURCE.slice(
+    PANEL_SOURCE.indexOf('sendButton.addEventListener("click"'),
+    PANEL_SOURCE.indexOf('composer.addEventListener("keydown"'),
+  );
+  assertNoMatch(sendClick, /stop_clicked|stopHandler/, "发送钮不得再承担停止");
+  assert.match(
+    PANEL_SOURCE,
+    /const steerMode = currentActivity\(\)\.phase !== "idle";/,
+    "performSend 按当前 vault 的记录选命令（idle → harnessSend；running / stopping → harnessSteer）",
+  );
 });
 
 test("重试拒绝：当前视图不本地收口/不关闸；非当前才按发起 vault 撤销乐观起点", () => {

@@ -213,6 +213,25 @@ impl Fixture {
         self.runtime.release_turn(&self.scope);
     }
 
+    /// 模拟「抢占时已完整解析但尚未执行」的调用（change add-harness-steer-message-dec06，
+    /// Alex 2026-12-06 裁决 (b)）：压 `function_call` 项 + 合成的「未执行」配对输出。
+    /// 不改撤回目标（撤回目标仍是本轮那条交互用户消息）。
+    fn push_not_run_call(&self, call_id: &str, name: &str) {
+        self.runtime
+            .with_session(&self.scope, |s| {
+                s.push_input(session::function_call_item(
+                    call_id,
+                    name,
+                    "{\"path\":\"a.md\"}",
+                ));
+                s.push_input(session::function_call_output_item(
+                    call_id,
+                    &super::turn::steer_not_run_output(),
+                ));
+            })
+            .unwrap();
+    }
+
     /// 把当前 input 原样落成一条 `llm_request`（模拟非交互轮发布 / 让通知进留存）。
     fn persist_input(&self) {
         self.runtime
@@ -236,6 +255,20 @@ impl Fixture {
         self.runtime
             .resume_session(&self.scope, &self.config, source)
             .expect("留存可恢复")
+    }
+
+    /// 模拟「本轮运行中注入的 steer 用户项」（change add-harness-steer-message-dec06）：
+    /// 与生产入队点同形——带交互来源标记 + 「运行中注入」机器字段。**不改撤回目标**
+    ///（撤回目标仍是本轮那条交互用户消息，steer 项随该轮一并移除）。
+    fn push_steer_item(&self, text: &str) {
+        self.runtime
+            .with_session(&self.scope, |s| {
+                let mut item = Self::interactive_item(&session::user_item(text));
+                item[super::turn::STEER_INJECTED_FIELD] = serde_json::json!(true);
+                s.push_input(item);
+                s.push_panel(panel("user", text));
+            })
+            .unwrap();
     }
 
     /// 模拟 blocked / 触顶分支：不起新回合，把一条后台通知直接压进 input + 面板。
@@ -624,6 +657,113 @@ fn withdraw_refuses_when_a_background_notice_follows_the_turn() {
         .withdraw_last_turn(&fixture.scope, &fixture.config, false)
         .expect_err("预览同样拒绝");
     assert_eq!(preview.code, "harness_withdraw_tail_notice");
+}
+
+/// 撤回守卫放宽（change add-harness-steer-message-dec06，design §3）：目标之后存在**交互来源**的
+/// steer 用户项时，撤回照常执行——steer 项随该轮一并移除，撤回目标不变，MUST NOT 报
+/// `harness_withdraw_tail_notice`（那是后台通知的拒绝口径）。
+#[test]
+fn withdraw_proceeds_when_an_interactive_steer_item_follows_the_turn() {
+    let fixture = Fixture::new("steer-after");
+    fixture.seed_turn("q1-ALPHA");
+    fixture.seed_turn("q2-WITHDRAWN");
+    let a_id = fixture.current_id();
+    let a_path = fixture.session_file(&a_id);
+    fixture.push_steer_item("q2-STEER 注入项");
+
+    let outcome = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, true)
+        .expect("目标之后只有交互来源的 steer 项时撤回照常执行");
+    let info = outcome.info.expect("成功回执必须带 info");
+    assert_eq!(
+        info.withdrawn.text, "q2-WITHDRAWN",
+        "撤回目标仍是本轮那条交互用户消息"
+    );
+    assert!(!a_path.exists(), "A 的 JSONL 必须被删除");
+    let content = std::fs::read_to_string(fixture.session_file(&info.session_id)).unwrap();
+    assert!(!content.contains("q2-WITHDRAWN"), "被撤回文本不得进入 B");
+    assert!(
+        !content.contains("q2-STEER 注入项"),
+        "steer 项随该轮一并移除，不得留在 B 里"
+    );
+    assert!(content.contains("q1-ALPHA"), "上一轮历史保留");
+    let _ = a_id;
+}
+
+/// 放宽 MUST NOT 波及后台通知：目标之后既有 steer 项又有通知项时，仍按
+/// `harness_withdraw_tail_notice` 拒绝（通知不是用户发出去的消息，删掉会把后台结果静默吞掉）。
+#[test]
+fn withdraw_still_refuses_when_a_notice_follows_the_steer_item() {
+    let fixture = Fixture::new("steer-then-notice");
+    fixture.seed_turn("q1-ALPHA");
+    fixture.seed_turn("q2-WITHDRAWN");
+    let a_id = fixture.current_id();
+    let a_path = fixture.session_file(&a_id);
+    fixture.push_steer_item("q2-STEER 注入项");
+    fixture.push_notice("后台完成：某任务结束");
+
+    let error = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, true)
+        .expect_err("尾部有后台通知必须拒绝");
+    assert_eq!(error.code, "harness_withdraw_tail_notice");
+    assert_eq!(fixture.current_id(), a_id, "拒绝后会话不变");
+    assert!(a_path.exists(), "拒绝后 A 的文件不动");
+    assert_eq!(fixture.session_files().len(), 1, "拒绝时不得创建 B");
+    // 预览同样拒绝（先拒绝，不进入工具确认流程）。
+    let preview = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, false)
+        .expect_err("预览同样拒绝");
+    assert_eq!(preview.code, "harness_withdraw_tail_notice");
+}
+
+/// 抢占时「未执行」的调用 MUST NOT 算进「本轮已执行」（评审 I2）：它们也压 `function_call` 项，
+/// 但配对输出是合成的「未执行」，没有产生副作用——否则撤回二次确认条会说谎（「本轮已执行：
+/// {tools}，这些操作不会撤销」与 transcript 同一行的「未执行」自相矛盾），且整轮只有未执行调用时
+/// 会凭空多出一道确认闸（违反 delta「其说明 SHALL 同时给出本轮**已执行**的工具名」）。
+#[test]
+fn not_run_calls_do_not_trigger_the_withdraw_confirmation() {
+    let fixture = Fixture::new("not-run-tools");
+    fixture.seed_turn("q1-ALPHA");
+    fixture.push_not_run_call("cNR1", "vault_read");
+    fixture.push_not_run_call("cNR2", "vault_patch");
+
+    // 整轮只有未执行调用 ⇒ 不需确认，直接执行。
+    let outcome = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, false)
+        .expect("未执行调用不应挡住撤回");
+    assert!(
+        !outcome.needs_confirmation,
+        "只有未执行调用时 MUST NOT 凭空多出一道确认闸：{outcome:?}"
+    );
+    assert!(
+        outcome.tool_names.is_empty(),
+        "未执行调用 MUST NOT 进 tool_names：{:?}",
+        outcome.tool_names
+    );
+}
+
+/// 反向：有**真实执行**的调用时仍照常列出（跳过未执行的那条不改变既有口径）。
+#[test]
+fn executed_calls_still_trigger_the_withdraw_confirmation_alongside_not_run_ones() {
+    let fixture = Fixture::new("mixed-tools");
+    fixture.seed_tool_turn("q1-TOOL");
+    fixture.push_not_run_call("cNR", "vault_read");
+
+    let outcome = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, false)
+        .expect("有工具调用时先回执工具名");
+    assert!(outcome.needs_confirmation, "真实执行的调用仍需二次确认");
+    assert_eq!(
+        outcome.tool_names,
+        vec!["vault_create".to_string()],
+        "只列真实执行的那条，未执行的 vault_read 不进名单：{:?}",
+        outcome.tool_names
+    );
 }
 
 /// K3 P1-3：不可读的派生候选必须 fail closed——无法排除派生就不允许删 A。

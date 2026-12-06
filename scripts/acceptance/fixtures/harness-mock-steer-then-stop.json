@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER906-KEEP 这段产出应当保留。",
+      "tool_calls": [
+        {
+          "id": "c906",
+          "name": "vault_read",
+          "arguments": "{\"path\":\"harness-note.md\"}"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      },
+      "delay_ms": 14000
+    },
+    {
+      "text": "STEER906 停止后自动起的新一轮。"
+    }
+  ]
+}

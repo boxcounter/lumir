@@ -97,8 +97,8 @@
    「该轮之后混入任何其它 user 项时撤回 MUST 被拒绝」（`openspec/specs/harness/spec.md:5618`）：
    推荐 **撤回目标仍是本轮那条交互用户消息，steer 项随该轮一并移除**；后台通知项仍触发拒绝。
    备选：含已消费 steer 的轮次拒绝撤回并说明原因。
-4. **循环上限与用量**：推荐 **注入不增加 `loop_max` 计数，注入项照常计入上下文用量**。
-   备选：注入也算一次循环（会改变触顶行为）。
+4. **循环上限与用量**（Alex 2026-12-06 采纳 A）：轮首注入不占轮次；最后一轮抢占后的续跑轮照常计入轮次并受
+   `loop_max` 约束，触顶时收件箱转新一轮。理由：不让 steer 成为绕过循环上限的后门。注入项照常计入上下文用量。
 5. **「后台 subagent 在跑」的落点**：**已由后端读数解决，无需裁决**——父轮次已结束、只有后台子运行在跑时
    会话不 busy，今天就能普通发送；steer 只在父轮次在途时生效。
 
@@ -135,10 +135,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是 | 分支 `feat/harness-steer-message-dec06`，tip `e9219c5a`（未合并）：后端 `1edf7136`（§1.1–1.8）+ 前端 `ae908879`（§2.1–2.5）+ 判别键 `4780c038` + 评审返修 E `66b78fdb` / F `227498fa` / G `ea9ceead` / H `987fb85e` / I `95ee772e` / J `b2a68258`（真机首跑返修）/ K `9ceca14f` / L `e9219c5a`；已 merge `origin/master`（`d3fbc028`，4 个 openspec 文件的 add/add 冲突取分支版本） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 否 | 〔待跑门禁〕 |
-| native PASS | 否 | 〔待跑真机验收〕 |
+| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（**tip `e9219c5a`**，编排方跑；独立评审在同 tip 复跑同读数）；`scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（**tip `b2a68258`**；其后的 K `9ceca14f` / L `e9219c5a` 只改 `scripts/acceptance/scenarios/**` 与 `COVERAGE.md`，未碰 CSS 与面板代码，故该读数对最终 tip 有效）。日志：`.local/missions/steer-dec06/gate-quick-steer-final.log`、`gate-visual-final-j.log` |
+| native PASS | 是 | 9 条真机场景（item 900–908，DSH 驱动）全部 PASS：首跑 `4 PASS / 5 FAIL / 0 INVALID`（`.local/acceptance/2026-12-07-steer/`）→ r2 `8 PASS / 1 FAIL / 0 INVALID`（`-steer-r2/`）→ 901 单跑 `PASS 13/13`（`-steer-r3-901/`）。首跑暴露的两处产品缺陷（收口转新一轮不开轮次闸门、live 吞 `tool_call.status="not_run"`）与两处 oracle 缺陷（908 键序假设、901 恒红断言）已在 J / K / L 批修掉并被 r2 / r3 的机器读数证实 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。

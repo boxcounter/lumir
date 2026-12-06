@@ -256,7 +256,7 @@ async function releasePendingReject(page: Page): Promise<void> {
  *  渲染面 / 输入区 / 会话名都不得被 A 的迟到拒绝污染。 */
 async function expectOldRejectIgnored(page: Page, bText: string): Promise<void> {
   // ① 相位不得被 local_finish 打回空闲（B 仍在途）。
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   // ② 闸门未关：旧代拒绝之后到达的分片仍要上屏。
   await fire(page, { type: "text_chunk", text: "B-ANSWER-2" });
   await expect(page.locator(".lumir-hp-transcript")).toContainText("B-ANSWER-2");
@@ -364,7 +364,7 @@ test("provider_missing：撤销幽灵消息，富内容逐字段还原（text / 
   // ④ 会话名回退：首条消息的乐观命名被撤回（仍显示「新会话」）。
   await expect(page.locator(".lumir-hp-sname")).toHaveText("新会话");
   // ⑤ 相位本地收口：送钮回到「发送」。
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
   // ⑥ 焦点回输入区（可以立刻重发 / 继续编辑）。
   await expect(page.locator(".lumir-hp-composer .cm-content")).toBeFocused();
 
@@ -397,7 +397,7 @@ async function textOnlyRejectCase(
   await expect.poll(() => composerState(page)).toEqual(before);
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(0);
   await expect(page.locator(".lumir-hp-sname")).toHaveText("新会话");
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 }
 
 test("provider 缺 Key（harness_api_key_missing）：撤销幽灵消息并还原输入区", async ({ page }) => {
@@ -445,7 +445,7 @@ test("成功受理后的异步 error 事件不回滚：消息保留、输入区�
     { type: "error", code: "llm_upstream", message: "上游炸了" },
   );
 
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
   // 已受理的消息不属于任何回滚：它必须留在 transcript；输入区不得被「还原」成发送前内容。
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
   await expect(page.locator(".lumir-hp-msg-user")).toContainText("这条会被受理");
@@ -485,7 +485,7 @@ test("视图换代后的迟到拒绝：不关 B 的闸门、不丢 B 的分片�
   await page.locator(".lumir-hp-composer .cm-content").fill("B-NEW 新会话的问题");
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 
   // B 的第一片正文：旧代拒绝到达之前在屏。
   await fire(page, { type: "text_chunk", text: "B-ANSWER-1 " });
@@ -528,7 +528,7 @@ test("视图换代（切 vault）后的迟到拒绝：同样整条 no-op", async
   await page.locator(".lumir-hp-composer .cm-content").fill("B-NEW 新 vault 的问题");
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   await fire(page, { type: "text_chunk", text: "B-ANSWER-1 " });
   await expect(page.locator(".lumir-hp-transcript")).toContainText("B-ANSWER-1");
 

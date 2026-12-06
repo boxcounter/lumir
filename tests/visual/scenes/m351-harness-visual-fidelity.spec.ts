@@ -299,20 +299,23 @@ test("composer：圆角卡片容器 + focus-within 强调框 + 图标发送钮",
   // 元素级基线：composer 区（卡片容器 + 控制行的观感面）。
   await expectScreenshot(page.locator(".lumir-hp-composer-area"), "m351-harness-composer.png");
 
-  // busy 态脉冲环（M356 回继承原型 h-sendpulse）：is-busy 挂 box-shadow 呼吸动画；
-  // 环色读计算态 box-shadow（动画全周期颜色恒定为 tint，只有 spread 在动）——
-  // 必须是中性灰族（原型浅主题 accent-tint），不是产品蓝 --accent-tint（#eef1fb）。
-  await page.locator(".lumir-hp-composer .cm-content").fill("触发 busy 态");
+  // 运行中脉冲环（M356 回继承原型 h-sendpulse）：change add-harness-steer-message-dec06 起
+  // **脉冲环移到独立的停止钮** `.lumir-hp-stop`（`is-running`），发送钮 MUST NOT 再加脉冲
+  // （它仍可点，脉冲会读成「忙 / 不可点」）。环色读计算态 box-shadow（动画全周期颜色恒定为
+  // tint，只有 spread 在动）——必须是中性灰族（原型浅主题 accent-tint），不是产品蓝
+  // --accent-tint（#eef1fb）。
+  await page.locator(".lumir-hp-composer .cm-content").fill("触发运行中态");
   await page.locator(".lumir-hp-send").click();
-  await expect(page.locator(".lumir-hp-send")).toHaveClass(/is-busy/);
-  const busyStyle = await page.locator(".lumir-hp-send").evaluate((el) => {
+  await expect(page.locator(".lumir-hp-send")).not.toHaveClass(/is-busy/);
+  await expect(page.locator(".lumir-hp-stop")).toHaveClass(/is-running/);
+  const busyStyle = await page.locator(".lumir-hp-stop").evaluate((el) => {
     const s = getComputedStyle(el);
     return { animationName: s.animationName, boxShadow: s.boxShadow };
   });
-  expect(busyStyle.animationName).toBe("lumir-hp-send-pulse");
+  expect(busyStyle.animationName).toBe("lumir-hp-stop-pulse");
   expect(busyStyle.boxShadow).toContain("rgba(0, 0, 0, 0.05)");
   await fire(page, { type: "done" });
-  await expect(page.locator(".lumir-hp-send")).not.toHaveClass(/is-busy/);
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 });
 
 test("发送后焦点回 composer：点击发送钮 → 回答到达后焦点在输入区，续打字不落文档（真机场景 100 的下沉面）", async ({
@@ -326,7 +329,8 @@ test("发送后焦点回 composer：点击发送钮 → 回答到达后焦点在
 
   // 点击路径（真机缺陷现场：按钮拿到 DOM 焦点，焦点留在按钮上）
   await page.locator(".lumir-hp-send").click();
-  await expect(page.locator(".lumir-hp-send")).toHaveClass(/is-busy/);
+  // change add-harness-steer-message-dec06：处理中的判据改看独立停止钮（发送钮不再翻成停止态）。
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   await fire(page, { type: "text_chunk", text: "CARET-ANSWER-01" });
   await fire(page, { type: "done" });
   await expect(page.locator(".lumir-hp-msg-assistant")).toContainText("CARET-ANSWER-01");

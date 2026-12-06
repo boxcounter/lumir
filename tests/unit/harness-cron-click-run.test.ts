@@ -128,8 +128,8 @@ test("done 收尾：cron 切屏态下按后端快照只重建内容（专用会�
   assert.match(doneBody, /const adopted = cronRunAdopted;/, "done 必须在投影前记住 cron 切屏态");
   assert.match(
     doneBody,
-    /if \(takeover \|\| adopted\) fetchSnapshot\("content"\)/,
-    "done 后必须按 cronRunAdopted 重建内容（与中途接管对账合并成一次只内容档快照）",
+    /if \(takeover \|\| adopted \|\| steerReconcileNeeded\) fetchSnapshot\("content"\)/,
+    "done 后必须按 cronRunAdopted 重建内容（与中途接管对账、本轮消费过 steer 合并成一次只内容档快照）",
   );
   // 本仓钉的 @types/node 档没有声明 `assert.doesNotMatch`（运行时存在、类型面缺）。
   assert.equal(/reloadSession\(\)/.test(doneBody), false, "MUST NOT 复用会清未读的会话复位路径");

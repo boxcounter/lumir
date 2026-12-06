@@ -408,7 +408,8 @@ test("停止撤回：卡撤下、标已停止、状态退场（无「等待批�
   await frames(page, 2);
   await expect(page.locator(".lumir-hp-pend")).toHaveCount(1);
 
-  await page.locator(".lumir-hp-send").click(); // running 相位 = 停止
+  // change add-harness-steer-message-dec06：停止由独立停止钮承担（发送钮在处理中 = 发 steer）。
+  await page.locator(".lumir-hp-stop").click();
   await expect(page.locator(".lumir-hp-stage")).toHaveText("正在停止…");
   await expect(page.locator(".lumir-hp-seg-status")).toBeHidden();
   await fire(page, { type: "aborted" });
@@ -427,7 +428,7 @@ test("发送最终几何：引用卡与纯文本发送都在同一 task 内贴�
   // 收一轮：发送钮回到「发送」态，正文可被摘录（流式消息也会 finalize）。
   await fire(page, { type: "done" });
   await frames(page, 3);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 
   await selectTranscriptText(page);
   const quoteButton = page.locator(".lumir-hp-transcript > .quote-gesture-btn");
@@ -455,12 +456,16 @@ test("发送最终几何：引用卡与纯文本发送都在同一 task 内贴�
       cards: document.querySelectorAll(".lumir-hp-composer .cm-content .lumir-hp-cwidget .lumir-hp-qcard").length,
       progressHidden: progress?.hidden ?? true,
       sendLabel: sendAfter?.getAttribute("aria-label") ?? "",
+      stopPresent: document.querySelector<HTMLElement>(".lumir-hp-stop")?.hidden === false,
     };
   });
   // 输入维度：卡片确实移除、进度块确实显示（否则「贴底」在空转）。
   expect(quoted.cards, "引用卡已被发送取走").toBe(0);
   expect(quoted.progressHidden, "进度块已显隐落定（进入 running）").toBe(false);
-  expect(quoted.sendLabel).toBe("停止");
+  // change add-harness-steer-message-dec06：发送钮恒为「发送」（处理中发 steer），停止由独立钮承担；
+  // 「进入 running」的判据因此改看进度块显隐（上一条）与停止钮在场。
+  expect(quoted.sendLabel).toBe("发送");
+  expect(quoted.stopPresent, "独立停止钮在场（进入 running）").toBe(true);
   expect(
     Math.abs(quoted.scrollTop - quoted.max),
     "引用卡发送完成时 scrollTop 必须等于最终滚动上限（±1px）",

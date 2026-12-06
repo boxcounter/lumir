@@ -288,12 +288,14 @@ fn expand_image_refs_from(
     for item in input {
         // 本地字段只活在留存 / 装配面：显式 Skill 痕迹（`lumir_skill_trace`，change
         // add-explicit-skill-trace-nov26）、交互来源标记（`lumir_user_origin`，change
-        // withdraw-restored-user-message-nov27）与 `lumir_skill` / `lumir_label` 同一纪律——
+        // withdraw-restored-user-message-nov27）、运行中注入标记（`lumir_steer_injected`，change
+        // add-harness-steer-message-dec06）与 `lumir_skill` / `lumir_label` 同一纪律——
         // provider 永不看见。剥离在 content 形态分支**之前**：无图片早退的路径同样要剥。
         let mut cleaned_item = item.clone();
         if let Some(object) = cleaned_item.as_object_mut() {
             object.remove(super::turn::SKILL_TRACE_FIELD);
             object.remove(super::turn::USER_ORIGIN_FIELD);
+            object.remove(super::turn::STEER_INJECTED_FIELD);
         }
         let Some(parts) = item["content"].as_array() else {
             out.push(cleaned_item);

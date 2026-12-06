@@ -185,11 +185,13 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
   const ctlOrder = await page.locator(".lumir-hp-ctl > *").evaluateAll((els) =>
     els.map((el) => el.classList[0]),
   );
+  // change add-harness-steer-message-dec06：独立停止钮插在发送钮左侧（design §5 的子项顺序）。
   expect(ctlOrder).toEqual([
     "lumir-hp-modelwrap",
     "lumir-hp-permwrap",
     "lumir-hp-ctxwrap",
     "lumir-hp-ctl-spacer",
+    "lumir-hp-stop",
     "lumir-hp-send",
   ]);
 
@@ -343,21 +345,25 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
   await expect(ctxRead).not.toHaveClass(/is-warn/);
   await expect(ctxPop).toBeHidden();
 
-  // ── 发送钮两态 + 进度条/阶段指示：发送 → 停止态；停止点击 → 状态机；done → 回 idle ──
-  // M351 图标化：钮面是 ↑ / ■ 两态 SVG glyph（[hidden] 切换），两态文案落 aria-label。
+  // ── 发送 / 停止两钮 + 进度条/阶段指示：空闲只有发送钮；处理中停止钮出现；done → 回 idle ──
+  // M351 图标化：发送钮面是 ↑ SVG glyph。change add-harness-steer-message-dec06 起**恒为发送
+  // 动作**（glyph 恒 ↑、不加 is-busy 脉冲、处理中仍可点 = 发 steer）；■ 与脉冲环移到独立的
+  // 停止钮 `.lumir-hp-stop`（idle 时 hidden，零像素占位；stopping 时 :disabled）。
   const sendBtn = page.locator(".lumir-hp-send");
   const sendGo = page.locator(".lumir-hp-send-go");
-  const sendStop = page.locator(".lumir-hp-send-stop");
+  const stopBtn = page.locator(".lumir-hp-stop");
   await expect(sendBtn).toHaveAttribute("aria-label", "发送");
   await expect(sendGo).toBeVisible();
-  await expect(sendStop).toBeHidden();
+  await expect(stopBtn).toBeHidden(); // idle：停止钮零像素占位
   await page.locator(".lumir-hp-composer .cm-content").fill("这段会触发压缩吗");
   await sendBtn.click(); // 空闲相位 = 发送
-  await expect(sendBtn).toHaveAttribute("aria-label", "停止");
-  await expect(sendGo).toBeHidden();
-  await expect(sendStop).toBeVisible();
-  await expect(sendBtn).toHaveClass(/is-busy/);
-  await expect(sendBtn).toBeEnabled(); // 停止态可点
+  await expect(sendBtn).toHaveAttribute("aria-label", "发送"); // 发送钮恒为发送动作
+  await expect(sendGo).toBeVisible(); // glyph 恒 ↑，MUST NOT 再切 ■ 态
+  await expect(sendBtn).not.toHaveClass(/is-busy/); // 运行中 MUST NOT 加脉冲
+  await expect(sendBtn).toBeEnabled(); // 处理中仍可点（发 steer）
+  await expect(stopBtn).toBeVisible();
+  await expect(stopBtn).toHaveAttribute("aria-label", "停止");
+  await expect(stopBtn).toHaveClass(/is-running/); // 脉冲环在停止钮上
   await expect(page.locator(".lumir-hp-progress")).toBeVisible();
   await expect(page.locator(".lumir-hp-stage")).toHaveText("等待响应…");
   // 阶段指示第二档：首个 text_chunk 到达 → 「生成中」。
@@ -483,18 +489,20 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
   await page.mouse.move(10, 10);
   await expect(ctxPop).toBeHidden();
   // 停止点击（M348 桩期：只走状态机——running → stopping，连点被幂等挡下；
-  // stopping 子态钮已禁用，playwright 的 actionability 会拒点——force 模拟真实双击的第二次落下）。
-  await sendBtn.click();
-  await expect(sendBtn).toBeDisabled();
-  await sendBtn.click({ force: true });
-  await expect(sendBtn).toBeDisabled();
-  // done 收口：钮回发送态、进度条退场、消息定稿。
+  // stopping 子态**停止钮**已禁用，playwright 的 actionability 会拒点——force 模拟真实双击的
+  // 第二次落下）。发送钮在 stopping 下仍可点（发 steer），因此不再是「禁用」判据。
+  await stopBtn.click();
+  await expect(stopBtn).toBeDisabled();
+  await stopBtn.click({ force: true });
+  await expect(stopBtn).toBeDisabled();
+  await expect(sendBtn).toBeEnabled(); // 发送钮恒可点（stopping 期间发 steer）
+  // done 收口：停止钮离场、进度条退场、消息定稿。
   await page.evaluate(() =>
     (window as unknown as { __fireHarnessEvent: (p: unknown) => void }).__fireHarnessEvent({ type: "done" }),
   );
   await expect(sendBtn).toHaveAttribute("aria-label", "发送");
   await expect(sendGo).toBeVisible();
-  await expect(sendStop).toBeHidden();
+  await expect(stopBtn).toBeHidden();
   await expect(sendBtn).not.toHaveClass(/is-busy/);
   await expect(page.locator(".lumir-hp-progress")).toBeHidden();
   await expect(page.locator(".lumir-hp-msg-assistant")).toContainText("初步回答");
@@ -1110,7 +1118,8 @@ test("尾行结构：transcript 末位 / 节点与几何恒定 / 顶层追加兜
     }
   });
 
-  await page.locator(".lumir-hp-send").click();
+  // change add-harness-steer-message-dec06：停止由独立停止钮承担（发送钮在处理中 = 发 steer）。
+  await page.locator(".lumir-hp-stop").click();
   await expect(page.locator(".lumir-hp-stage")).toHaveText("正在停止…");
   await expect(progress).toHaveAttribute("data-phase", "stopping");
   expect(await page.locator(".lumir-hp-bar-fill").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");

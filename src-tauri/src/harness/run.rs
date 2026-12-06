@@ -297,6 +297,16 @@ pub trait RunContext {
     /// 本轮是否已被请求停止。
     fn aborted(&self) -> bool;
 
+    /// 运行中注入的**流式抢占**判据（change add-harness-steer-message-dec06，design §2.4）：
+    /// 收件箱非空且用户未请求停止时为真。
+    ///
+    /// 它与 [`Self::aborted`] **共用同一处轮询点**（[`super::turn::TurnStreamSink`] 的
+    /// `StreamSink::aborted`，SSE 读循环 / mock 分片节拍都只问那一个口）——MUST NOT 另起第二套
+    /// 轮询或第二条收流路径。缺省 `false` = 不参与抢占的运行面（子运行 / 单测替身）。
+    fn steer_preempt(&self) -> bool {
+        false
+    }
+
     /// Web 独立工作单元使用的同一取消事实源（拥有所有权，可跨阻塞 DNS / HTTP 轮询）。
     fn web_abort(&self) -> std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -738,6 +748,15 @@ impl RunContext for SessionContext<'_> {
         session_aborted(self.runtime, self.scope, self.hub.as_deref())
     }
 
+    /// 流式抢占判据（design §2.4）：收件箱非空**且**用户未请求停止——`abort_requested` 已置时
+    /// steer MUST NOT 抢占、MUST NOT 撤销停止（裁决点 1）。
+    fn steer_preempt(&self) -> bool {
+        self.runtime
+            .with_session(self.scope, |session| {
+                session.steer_requested() && !session.abort_requested()
+            })
+            .unwrap_or(false)
+    }
     fn web_abort(&self) -> std::sync::Arc<dyn Fn() -> bool + Send + Sync> {
         let runtime = self.runtime.clone();
         let scope = self.scope.clone();
