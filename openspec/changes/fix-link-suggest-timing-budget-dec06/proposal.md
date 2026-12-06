@@ -55,3 +55,9 @@
 实测分布与全部原始读数（git 外）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/link-suggest-timing-dec06/`。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 触发侧偏离公式的说明（独立评审建议留档）
+
+`TRIGGER_BUDGET_MS` 保持 16ms，**未**按「p95 × 2」收紧：照公式会得到 0.12ms，低于同批次实测 max 0.76ms，
+等于用本 change 的手段制造它要消除的负载敏感假红；Alex 批准的是「提高预算」而非收紧。
+该偏离已写进 `tasks.md` 2.1 与测试注释。

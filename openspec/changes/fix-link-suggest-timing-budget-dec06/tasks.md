@@ -24,7 +24,8 @@
 
 - [x] 3.1 `node tests/unit/run.mjs` 连续 5 次全绿（每次 tests 2433 / pass 2433 / fail 0，退出码 0；
       读数见证据目录 `verify-5x.txt`）。
-- [ ] 3.2 `scripts/gate.sh quick` —— 按分工由编排方跑（本 worker 未跑）。
+- [x] 3.2 `scripts/gate.sh quick`（编排方跑）：`GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0；
+      SKIP 为 `tsc-visual`（该 worktree 未装 `tests/visual` 依赖），本 change 不碰视觉代码。
 - [x] 3.3 反向必红：`FILTER_BUDGET_MS = 1` 时 exit=1（2432 pass / 1 fail，「万文件过滤 14.06ms 超过预算 1ms」）；
       `TRIGGER_BUDGET_MS = 0.001` 时 exit=1（2432 pass / 1 fail，「1MB 文档当前行触发 0.05ms 超过预算 0.001ms」）；
       还原 100ms / 16ms 后 exit=0（2433 pass / 0 fail）。读数见证据目录 `README.md`。
