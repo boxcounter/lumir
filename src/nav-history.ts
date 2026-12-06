@@ -36,6 +36,11 @@ interface PendingState {
   kind: "push" | "traverse";
   target: NavEntry;
   targetIndex?: number;
+  /** push：历史为空时应在**成功 commit** 后种下的当前文档快照（含离开行）。 */
+  seed?: NavEntry;
+  /** 当前 entry 的离开行 / 路径快照；只在成功 commit 时写回，失败不写历史。 */
+  sync?: NavEntry;
+  syncIndex?: number;
 }
 
 interface HistoryState {
@@ -85,9 +90,9 @@ function currentEntry(state: HistoryState): NavEntry | undefined {
 }
 
 /**
- * 开始一次**普通导航**（当前标签将换文档）。捕获当前 entry 的 path / external / 离开行；
- * 历史为空且当前会话有路径时，先把当前文档种成 index 0（第一次导航后 Back 才回得去）。
- * 返回的凭据必须交给 commit / abort——只有真正进入目标之后才 push 并截断 Forward。
+ * 开始一次**普通导航**（当前标签将换文档）。只捕获当前 entry 的离开行与目标，**不写 entries**：
+ * seed 与离开行都要等真正进入目标后由 commit 落账（失败 / abort MUST NOT 留下写入痕迹）。
+ * 返回的凭据必须交给 commit / abort。
  */
 export function beginPush(
   session: EditorSession,
@@ -96,22 +101,26 @@ export function beginPush(
 ): NavPending {
   const state = stateOf(session);
   const token = ++state.nextToken;
-  state.pending = { token, kind: "push", target: copyEntry(target) };
+  const pending: PendingState = { token, kind: "push", target: copyEntry(target) };
   if (session.path !== undefined) {
     const current = currentEntry(state);
     if (current === undefined) {
-      state.entries.push(syncEntry({ path: session.path, external: session.external === true }, session, currentLine));
-      state.index = 0;
+      // 首次导航：成功后先把当前文档种成 index 0，Back 才回得去。
+      pending.seed = syncEntry({ path: session.path, external: session.external === true }, session, currentLine);
     } else {
-      state.entries[state.index] = syncEntry(current, session, currentLine);
+      // 既有栈：离开行 / 路径迁移到 commit 时再写回当前 entry。
+      pending.sync = syncEntry(current, session, currentLine);
+      pending.syncIndex = state.index;
     }
   }
+  state.pending = pending;
   return { token, session, kind: "push" };
 }
 
 /**
- * 开始一次 Back / Forward：先把当前 entry 的离开行写回，再算目标下标。没有可去的历史返回
- * undefined（不产生 pending）。目标 entry 是快照；成功后 commit 只移动 index，不 push。
+ * 开始一次 Back / Forward：先算出目标下标与当前 entry 的离开行快照，**不写 entries**。
+ * 没有可去的历史返回 undefined（不产生 pending、不留下离开行修改）。成功后 commit 才写回
+ * 离开行并移动 index。
  */
 export function beginTraverse(
   session: EditorSession,
@@ -119,25 +128,36 @@ export function beginTraverse(
   currentLine?: number,
 ): { pending: NavPending; entry: NavEntry } | undefined {
   const state = stateOf(session);
-  const current = currentEntry(state);
-  if (current !== undefined) {
-    state.entries[state.index] = syncEntry(current, session, currentLine);
-  }
   const targetIndex = state.index + (direction === "back" ? -1 : 1);
   if (targetIndex < 0 || targetIndex >= state.entries.length) return undefined;
   const token = ++state.nextToken;
   const target = copyEntry(state.entries[targetIndex]);
-  state.pending = { token, kind: "traverse", target: copyEntry(target), targetIndex };
+  const pending: PendingState = {
+    token,
+    kind: "traverse",
+    target: copyEntry(target),
+    targetIndex,
+  };
+  const current = currentEntry(state);
+  if (current !== undefined) {
+    pending.sync = syncEntry(current, session, currentLine);
+    pending.syncIndex = state.index;
+  }
+  state.pending = pending;
   return { pending: { token, session, kind: "traverse" }, entry: target };
 }
 
-/** 进入目标成功：push 截断 Forward 后追加（同目标去重）；traverse 移动 index。旧 token 一律 no-op。 */
+/** 进入目标成功：先把 begin 捕获的离开行 / seed 落账，再 push 或移动 index。旧 token 一律 no-op。 */
 export function commit(session: EditorSession, pending: NavPending): void {
   const state = histories.get(session);
   if (state === undefined || pending.session !== session) return;
   const current = state.pending;
   if (current === null || current.token !== pending.token) return;
   state.pending = null;
+  if (current.sync !== undefined && current.syncIndex !== undefined) {
+    const at = state.entries[current.syncIndex];
+    if (at !== undefined) state.entries[current.syncIndex] = copyEntry(current.sync);
+  }
   if (current.kind === "traverse") {
     if (
       current.targetIndex !== undefined &&
@@ -147,6 +167,10 @@ export function commit(session: EditorSession, pending: NavPending): void {
       state.index = current.targetIndex;
     }
     return;
+  }
+  if (current.seed !== undefined && state.entries.length === 0) {
+    state.entries.push(copyEntry(current.seed));
+    state.index = 0;
   }
   const at = currentEntry(state);
   if (at !== undefined && sameEntry(at, current.target)) {
@@ -189,8 +213,11 @@ export function remapAll(
     for (const entry of state.entries) {
       if (!entry.external) entry.path = remap(entry.path);
     }
-    if (state.pending !== null && !state.pending.target.external) {
-      state.pending.target.path = remap(state.pending.target.path);
+    if (state.pending !== null) {
+      const pending = state.pending;
+      if (!pending.target.external) pending.target.path = remap(pending.target.path);
+      if (pending.seed !== undefined && !pending.seed.external) pending.seed.path = remap(pending.seed.path);
+      if (pending.sync !== undefined && !pending.sync.external) pending.sync.path = remap(pending.sync.path);
     }
   }
 }

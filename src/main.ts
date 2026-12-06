@@ -2118,7 +2118,11 @@ const save = createSaveController({
   // `"current"`（或删掉这个参数）后，这一层适配可以整个删掉。kind 也在这里现取——落点路径
   // 已确定，分类归扩展名注册表（`openKind`），save-controller 不持第二份判据。
   openFile: async (path, intent) => {
-    await openFile(path, openKind(path), intent === "current" ? "current" : "new");
+    // 另存为新文件 / 恢复崩溃备份是「当前这份文档换个落点」：dirty 是动作的前提，
+    // 迟到复核不得把它改成新标签。
+    await openFile(path, openKind(path), intent === "current" ? "current" : "new", false, undefined, {
+      lateDirty: "allow",
+    });
   },
   invalidateResolve: () => linkFollow.invalidate(),
   showEditor: () => showEditor(),
@@ -3089,6 +3093,13 @@ function openImage(path: string, targetPane?: number): boolean {
  *  `navPending` 只由 openFile 的内部路径与 Back/Forward 传；表现层同步不消费它。 */
 interface LoadOptions extends DocumentSwitchOptions {
   navPending?: NavPending;
+  /** 读盘在途期间目标会话变 dirty 时的收口（change unify-document-navigation-dec06 r1）：
+   *  - `new-tab`（缺省）：普通打开按 dirty 合同改落新标签，绝不覆盖；
+   *  - `abort`：Back / Forward 安全放弃，文档 / 历史 / dirty 都不动；
+   *  - `allow`：显式替换（另存为 / 恢复备份 / 壳态首次装载），dirty 是动作本身的前提。 */
+  lateDirty?: "new-tab" | "abort" | "allow";
+  /** 强制新建会话：迟到 dirty 退回新标签时 MUST NOT 复用 dirty 的空文档。 */
+  forceNewSession?: boolean;
 }
 
 // 打开文件：读出文本交给内核装载——模式裁决（以扩展名注册表为唯一事实源：
@@ -3177,8 +3188,13 @@ async function openFile(
     // 壳态标签的「首次装载」不是当前标签换文档：历史 index 不移动，凭据作废。
     abortPending();
     return withSessionLoad(existing, () =>
-      // 壳态首次装载不是导航：不把（已作废的）凭据交给装载收尾。
-      loadSessionContent(() => existing, path, kind, quiet, { ...options, navPending: undefined }),
+      // 壳态首次装载不是导航：不把（已作废的）凭据交给装载收尾；壳的内容本来就是空的，
+      // 装载它就是动作本身（lateDirty allow）。
+      loadSessionContent(() => existing, path, kind, quiet, {
+        ...options,
+        navPending: undefined,
+        lateDirty: "allow",
+      }),
     );
   }
   // 已经打开的文件一律切到既有标签：不重复开、也不重读（非 md 只读，重读只会把用户
@@ -3201,7 +3217,9 @@ async function openFile(
   // 新开一个标签（"new"）或就地替换前台标签（"current"）：会话在快照读成之后才落点——
   // 读失败的请求不许留下一个多余的空标签。落点 = 活跃 pane 的标签条（已裁形态）。
   const active = editor.activeSession();
-  const targetSession = activeTabs().targetSessionFor(intent);
+  const targetSession = options.forceNewSession
+    ? editor.createSession()
+    : activeTabs().targetSessionFor(intent);
   const replacesCurrent = intent === "current" && targetSession === active;
   if (!replacesCurrent) {
     // 新标签（或图片会话无法就地换轨）：历史从空开始；Back/Forward 的凭据也不能跨到新标签。
@@ -3317,10 +3335,6 @@ async function loadSessionContent(
       abortPending();
       return false;
     }
-    // 可编辑文本类（注册表 md/code/text）进保存链路并登记磁盘 revision——dirty 有真实
-    // 出口（Cmd+S / 冲突恢复 / 崩溃备份全部可达，editable-non-md-files 裁决 D3）。
-    // 判据取 isEditablePath（与编辑器会话的 editable 标志同源同一真源），MUST NOT 另写集合。
-    save.noteOpened(path, isEditablePath(path) ? snapshot.revision : undefined);
     const session = resolveSession();
     // 成员复查（M283 r1 P2-1）：`resolveSession` 的两条路径都可能在读盘**之前**就绑定了会话对象
     // （壳态的两条装载路径——`openFile` 的壳态分支与 `ensureActiveSessionLoaded`——都是早绑定），
@@ -3331,8 +3345,31 @@ async function loadSessionContent(
     // 用户看到的是一次正常的恢复。新标签路径（`tabs.targetSessionFor`）晚绑定，结构上不可能命中。
     if (!editor.sessions().includes(session)) {
       abortPending();
+      showEditor();
       return false;
     }
+    // 迟到 dirty 复核（r1）：动作发起时 clean 不等于收尾时 clean——用户可能在读盘在途期间切走、
+    // 切回并输入。覆盖前必须按**目标会话本身**再判一次，而不是相信发起时的判定。
+    if (options.lateDirty !== "allow" && session.dirty) {
+      abortPending();
+      if (options.lateDirty === "abort") {
+        // 安全放弃也要撤下「正在打开」覆盖层：动作已经结束，不能把浮层留在正文上。
+        showEditor();
+        return false;
+      }
+      // 普通打开：按 dirty 合同改落新标签（重新读快照；正确性优先于多一次 IO）。
+      // `lateDirty: allow` + `forceNewSession` 保证递归不再触发这条分支、且不复用 dirty 空文档。
+      return openFile(path, kind, "new", quiet, undefined, {
+        ...options,
+        navPending: undefined,
+        lateDirty: "allow",
+        forceNewSession: true,
+      });
+    }
+    // 可编辑文本类（注册表 md/code/text）进保存链路并登记磁盘 revision——dirty 有真实
+    // 出口（Cmd+S / 冲突恢复 / 崩溃备份全部可达，editable-non-md-files 裁决 D3）。
+    // 判据取 isEditablePath（与编辑器会话的 editable 标志同源同一真源），MUST NOT 另写集合。
+    save.noteOpened(path, isEditablePath(path) ? snapshot.revision : undefined);
     // 新标签 / 后台壳先装内容、再切前台（change unify-document-navigation-dec06）：把
     // 视图先切到一份空的 / 结构性只读 state 再 dispatch 装载事务，会让按压窗口等 state
     // 字段在中间态上映射旧位置（实测 RangeError）；当前标签替换仍是先激活（no-op）后装载。
@@ -3469,6 +3506,8 @@ async function navigateHistory(direction: "back" | "forward"): Promise<void> {
   }
   const opened = await openFile(entry.path, openKind(entry.path), "current", false, undefined, {
     navPending: candidate.pending,
+    // Back / Forward 只操作当前标签：目标在途变 dirty 时安全放弃，不改落新标签。
+    lateDirty: "abort",
   });
   const active = editor.activeSession();
   // 只有当前 session 自己换到了目标（对象不变）才恢复离开行；目标已在别的标签里被激活时

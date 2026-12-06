@@ -23,6 +23,7 @@ import {
   wikilinkCreate,
 } from "./ipc";
 import { literalLinkAt, standardLinkAt } from "./preview/links";
+import { pointerClickOutcome } from "./pointer-gesture";
 import { findWikilinkSpans } from "./preview/wikilinks";
 import type { WikilinkResolver } from "./preview/livePreview";
 import { openKind } from "./tree";
@@ -390,8 +391,34 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     // 不导航。目标取**按压瞬间**的判定——mousedown 的源码显露会重排文本，mouseup 重新
     // posAtCoords 可能落到链接外；click 事件在节点被替换后不一定派发，故不用 click 判定。
     // 导航后的 click 在 400ms 内被吞掉，避免它落到新文档的同坐标链接上。
-    let pressed: { target: LinkTarget; x: number; y: number } | null = null;
+    let pressed: {
+      target: LinkTarget;
+      x: number;
+      y: number;
+      session: ReturnType<typeof deps.editor.activeSession>;
+      path: string | undefined;
+    } | null = null;
     let suppressClickUntil = 0;
+    // 任何一次新的按下 / 抬起 / 失焦都结束上一次指针手势：mouseup 落在编辑器外时 view.dom
+    // 收不到它，过期记录若留着，下一次从外部按下再移回原链接处抬起会被当成同一次点击。
+    const clearPressed = (): void => {
+      pressed = null;
+    };
+    const win = view.dom.ownerDocument.defaultView;
+    win?.addEventListener("mousedown", clearPressed, true);
+    win?.addEventListener("mouseup", clearPressed);
+    win?.addEventListener("blur", clearPressed);
+    // 按下后才按下的修饰键同样让手势作废（抬起时可能已经松开，不能只看 mouseup 的 flags）。
+    win?.addEventListener(
+      "keydown",
+      (e) => {
+        if (pressed === null) return;
+        if (e.key === "Shift" || e.key === "Alt" || e.key === "Control" || e.key === "Meta") {
+          pressed = null;
+        }
+      },
+      true,
+    );
     view.dom.addEventListener(
       "mousedown",
       (e) => {
@@ -417,7 +444,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         const internal = target.kind === "wikilink" || target.kind === "note";
         // Shift / Alt / Ctrl 的普通点击保留原生手势（选区 / 次级点击），不导航。
         if (!internal || e.shiftKey || e.altKey || e.ctrlKey) return;
-        pressed = { target, x: e.clientX, y: e.clientY };
+        const session = deps.editor.activeSession();
+        pressed = { target, x: e.clientX, y: e.clientY, session, path: session.path };
       },
       true,
     );
@@ -427,9 +455,25 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         if (e.button !== 0 || pressed === null) return;
         const start = pressed;
         pressed = null;
-        if (e.metaKey) return;
-        // 拖拽（位移超过点击抖动）不导航：原生选区照旧。
-        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return;
+        const active = deps.editor.activeSession();
+        // 修饰键 / 位移 / 源会话身份三条都在纯函数里判（tests/unit/pointer-gesture.test.ts）。
+        if (
+          pointerClickOutcome(
+            start,
+            {
+              x: e.clientX,
+              y: e.clientY,
+              button: e.button,
+              metaKey: e.metaKey,
+              shiftKey: e.shiftKey,
+              altKey: e.altKey,
+              ctrlKey: e.ctrlKey,
+            },
+            { session: active, path: active.path },
+          ) === "ignore"
+        ) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         suppressClickUntil = performance.now() + 400;

@@ -44,7 +44,7 @@
 - [x] 5.6 真机场景 `scripts/acceptance/scenarios/899-unify-document-navigation-dec06.md`（新）：普通点击 / ⌘-点击 / ⌘⏎ / Back / Forward / ⌘⇧ 循环 / dirty 退回
 - [x] 5.7 真机场景 `865-wikilink-caret-reveal-nov24.md`：普通点击步骤改为跟随到 `plain.md`，随后真实 `⌘[` 回源文档，再继续修饰键矩阵
 - [x] 5.8 `node scripts/acceptance/run.mjs --check` 与 `node scripts/acceptance/coverage.mjs` 通过
-- [ ] 5.9 场景 899 / 865 真机执行（本 worker 未跑；留给 tower 的批次真机窗口）
+- [x] 5.9 场景 899 / 865 真机执行（r2 返修后均 PASS；证据 `.local/acceptance/2026-12-06/`）
 
 ## 6. 验证
 
@@ -55,3 +55,16 @@
 - [x] 6.5 `bash scripts/docs-check.sh` 通过
 - [x] 6.6 反向必红实测：去掉 mouseup 导航、禁用 history commit、去掉 dirty fallback、改坏 `Cmd-[` 绑定，逐项判红后恢复判绿；读数落 `.local/missions/unify-document-navigation-dec06/`
 - [ ] 6.7 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；完整门禁 / 真机 / 归档在 mission 收尾时由 tower 复核（本 worker 不勾）
+
+## 7. r1 返修（K3 + 真机 r1）
+
+- [x] 7.1 P1 迟到装载：`loadSessionContent` 覆盖前复查目标会话 dirty；普通打开改落新标签（`forceNewSession`），Back/Forward 安全 abort；`save.noteOpened` 后移
+- [x] 7.2 P1 回归：延迟 B → 切 C → 回 A → 输入 → B 回包；Back/Forward 在途变 dirty；在途关闭源标签
+- [x] 7.3 P2 手势：mouseup 复查 Shift/Alt/Ctrl/Meta、位移、源会话（对象 + path）；中途修饰 keydown 作废；window mousedown/mouseup/blur 清理过期按压
+- [x] 7.4 P2 手势回归：四种中途修饰键、按住期间 `⌃⇥` 切标签、编辑器外抬起后的过期按压
+- [x] 7.5 P2 历史：seed / 路径快照 / 离开行延迟到成功 commit；`abort` 不写；`remapAll` 迁移 pending
+- [x] 7.6 P2 历史回归：首次失败不 seed、既有栈 push / traverse 失败逐项不变、栈尾 traverse 不写行、pending 期间改名
+- [x] 7.7 真机驱动：`cgevent-click.swift` mode 6 点击后逐个抬起修饰键并自检残留；865 首步 `⌘↑` 回篇首；865 Back 断言接受渲染态
+- [x] 7.8 真机复跑 865 / 899（均 PASS）
+- [x] 7.9 新增 / 修改断言逐项反向红；全量前端单测（2433 pass）、相关 Chromium（110 pass）、build、validate / docs-check / acceptance check
+- [x] 7.10 节点 2 记录与提交（不 merge / push / archive）

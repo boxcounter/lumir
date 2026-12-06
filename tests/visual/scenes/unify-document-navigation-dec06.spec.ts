@@ -210,6 +210,137 @@ test("dirty：普通点击退回新标签并原样保留原会话；wikilink 普
   expect(await fileText(page, "nav-a.md")).toBe(DOC_A);
 });
 
+test("迟到装载：源标签在途变 dirty 时改落新标签，不覆盖", async ({ page }) => {
+  await stubTauri(page, vault({ snapshotDelayMs: { "nav-b.md": 2500 } }));
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  // 先开 C 标签，给「切走再切回」一个真实目标。
+  await page.locator('.ft-row[title="nav-c.md"]').click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await page.locator(".tab", { hasText: "nav-a.md" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+
+  // A → B 的快照停在读盘；在途期间切 C、回 A 并键入。
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await page.locator(".tab", { hasText: "nav-c.md" }).click();
+  await page.locator(".tab", { hasText: "nav-a.md" }).click();
+  await leaveLink(page);
+  await page.keyboard.type("QNAV-LATE");
+  await expect(page.locator(".tab.is-dirty")).toHaveCount(1);
+
+  // B 回包：源标签已 dirty，按合同改落新标签，A 原样保留。
+  await expect(page.locator(".tab")).toHaveCount(3, { timeout: 8000 });
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".cm-content")).toContainText("B 正文");
+  await expect(page.locator(".tab.is-dirty")).toContainText("nav-a.md");
+  await page.locator(".tab", { hasText: "nav-a.md" }).click();
+  await expect(page.locator(".cm-content")).toContainText("QNAV-LATE");
+  expect(await fileText(page, "nav-a.md")).toBe(DOC_A);
+});
+
+test("迟到装载：Back/Forward 目标在途变 dirty 时安全放弃", async ({ page }) => {
+  await stubTauri(page, vault({ snapshotDelayMs: { "nav-b.md": 1200 } }));
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md", { timeout: 8000 });
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+
+  // Forward 的 B 快照在途；焦点仍在编辑器，直接键入（不去点正文：打开提示层会挡住指针，
+  // 等它消失就等于等装载完成）。
+  await page.keyboard.press("Meta+]");
+  await page.keyboard.type("QNAV-FWD");
+  await expect(page.locator(".tab.is-dirty")).toHaveCount(1);
+  // 等「正在打开」覆盖层撤下 = 等回包收尾，不能只看回包前的状态。
+  await expect(page.locator(".editor-notice")).toBeHidden({ timeout: 8000 });
+  // 回包后安全放弃：仍是 A、仍 dirty、不新开标签。
+  await expect(page.locator(".tab")).toHaveCount(1, { timeout: 8000 });
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await expect(page.locator(".cm-content")).toContainText("QNAV-FWD");
+  await expect(page.locator(".tab.is-dirty")).toHaveCount(1);
+});
+
+test("迟到装载：源标签在途被关闭后回包不复活", async ({ page }) => {
+  await stubTauri(page, vault({ snapshotDelayMs: { "nav-b.md": 1500 } }));
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await page.keyboard.press("Meta+w");
+  await expect(page.locator(".tab")).toHaveCount(0);
+  await page.waitForTimeout(2200);
+  await expect(page.locator(".tab")).toHaveCount(0);
+  await expect(page.locator(".cm-content")).not.toContainText("B 正文");
+});
+
+test("指针手势：中途修饰 / 源会话变化 / 过期按压都不导航", async ({ page }) => {
+  await stubTauri(page, vault());
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  const linkPoint = async (): Promise<{ x: number; y: number }> => {
+    const box = await page.locator(".cm-lp-link", { hasText: "去 B" }).boundingBox();
+    if (box === null) throw new Error("链接没有 bbox");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  // 按下后才按修饰键：两种时序都不导航——① 按下后按住到 mouseup（抬起复查）；
+  // ② 按下后把修饰键按下又松开、再 mouseup（keydown 作废，不能只看抬起 flags）。
+  for (const modifier of ["Shift", "Alt", "Control", "Meta"]) {
+    await leaveLink(page);
+    const point = await linkPoint();
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.keyboard.down(modifier);
+    await page.mouse.up();
+    await page.keyboard.up(modifier);
+    await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+    await expect(page.locator(".tab")).toHaveCount(1);
+  }
+  for (const modifier of ["Shift", "Alt", "Control", "Meta"]) {
+    await leaveLink(page);
+    const point = await linkPoint();
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.keyboard.down(modifier);
+    await page.keyboard.up(modifier);
+    await page.mouse.up();
+    await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+    await expect(page.locator(".tab")).toHaveCount(1);
+  }
+
+  // 按住期间源会话变化：用程序化 click 切标签（不经过键盘修饰键，避免 keydown 作废层
+  // 抢先清掉 pressed，这条就只验「源会话身份」这一层）。
+  await page.locator('.ft-row[title="nav-c.md"]').click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await page.locator(".tab", { hasText: "nav-a.md" }).click();
+  await leaveLink(page);
+  const changePoint = await linkPoint();
+  await page.mouse.move(changePoint.x, changePoint.y);
+  await page.mouse.down();
+  await page.locator(".tab", { hasText: "nav-c.md" }).evaluate((el) => (el as HTMLElement).click());
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  await page.mouse.up();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".cm-content")).toContainText("C 正文");
+
+  // 编辑器外抬起清掉过期按压：下一次从外部按下、移回原链接抬起不得导航。
+  await page.locator(".tab", { hasText: "nav-a.md" }).click();
+  await leaveLink(page);
+  const stalePoint = await linkPoint();
+  await page.mouse.move(stalePoint.x, stalePoint.y);
+  await page.mouse.down();
+  const modeline = await page.locator(".modeline").boundingBox();
+  if (modeline === null) throw new Error("modeline 没有 bbox");
+  await page.mouse.move(modeline.x + 10, modeline.y + 10);
+  await page.mouse.up();
+  await page.mouse.down();
+  await page.mouse.move(stalePoint.x, stalePoint.y);
+  await page.mouse.up();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await expect(page.locator(".tab")).toHaveCount(2);
+});
+
 test("per-tab 身份：关闭丢弃、split 移动随迁、重命名重映射", async ({ page }) => {
   await stubTauri(page, vault());
   await page.goto("/");

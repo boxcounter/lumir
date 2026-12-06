@@ -14,9 +14,11 @@ unify-document-navigation-dec06）：**无修饰主键点击**（按下与抬起
 把「停在源码编辑态」当作点击的最终结果。Ctrl / Shift / Alt 主键 MUST 在调用 helper 前直接
 让开，不得先 `preventDefault`、dispatch 选区、显露或聚焦：Ctrl 让回既有系统次级点击与 CM 原生
 路径（不激活），Shift / Alt 保留既有原生手势与选区结果（Shift-click MUST NOT 被折叠为空光标）。
-拖拽（指针位移超过点击抖动）SHALL 保留既有源码进入 / 空光标口径，不导航。`EditorState.readOnly`
-会话的点击 MUST NOT 经该入口改变选区或进入编辑态；vault 外只读文档没有 wikilink 解析基准，
-点击不产生跳转。
+拖拽（指针位移超过点击抖动）SHALL 保留既有源码进入 / 空光标口径，不导航。按下之后才按下的
+Shift / Alt / Ctrl / Meta、或按下之后前台会话 / 路径发生变化（键盘切标签、另一命令换文档）
+同样 MUST 让本次手势作废；任何 mouseup（含落在编辑器外）SHALL 清理按压记录，过期记录 MUST NOT
+参与下一次手势。`EditorState.readOnly` 会话的点击 MUST NOT 经该入口改变选区或进入编辑态；
+vault 外只读文档没有 wikilink 解析基准，点击不产生跳转。
 
 指针拖选 SHALL 采用两次手势：第一次无修饰 **drag** 只进入源码，drag 在 mouseup 后保持空光标，不得声称从 widget 直接拖出 alias，也不得触发导航；第二次在已显露源码上拖选 target / alias 时走 CM 原生文本选区，选区精确等于用户拖出的源码范围，定界符不得被隐式外扩；没有位移的第一次无修饰 click 按上段的链接跟随处理。`![[…]]`、unsupported / 附件渲染路径不在本段改动范围内。
 
@@ -62,6 +64,13 @@ unify-document-navigation-dec06）：**无修饰主键点击**（按下与抬起
 
 - **WHEN** 用户正在编辑 pending 的普通 wikilink，解析随后完成为 resolved、ambiguous 或 unresolved，且选区仍触及 span
 - **THEN** 完整源码持续可见且可编辑，三态只在选区离开后恢复
+
+#### Scenario: 按下后中途修饰 / 切会话不导航
+
+- **WHEN** 在普通 wikilink widget 上按下主键，保持按住后按下 Shift（或 Alt / Ctrl / Meta），
+  随后抬起；另一轮在按下后用键盘切到另一个标签再抬起
+- **THEN** 两种手势都不导航、不新开标签、不改文档；前者的原生选区结果保留，后者切到的标签
+  内容不变
 
 #### Scenario: 只读会话不进入编辑态
 

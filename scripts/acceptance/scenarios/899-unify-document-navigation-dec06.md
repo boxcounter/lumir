@@ -176,7 +176,7 @@ steps:
     gapMs: 200
     expect:
       - label: 字符落进 nav-a 文末
-        editor: { has: "甲正文。x" }
+        editor: { has: "/甲正文。\nx/" }
       - label: 未保存标记上屏
         ax: { has: "（未保存）" }
       - label: 尚未写盘
@@ -204,7 +204,7 @@ steps:
     gapMs: 300
     expect:
       - label: 回到 nav-a 且键入的字符仍在
-        editor: { has: "甲正文。x" }
+        editor: { has: "/甲正文。\nx/" }
       - label: 仍未写盘（直到用户显式保存 / 放弃）
         file: { path: nav-a.md, unchangedSince: nav-a 基线, mtimeUnchangedSince: nav-a 基线 }
 
@@ -214,7 +214,7 @@ steps:
     gapMs: 300
     expect:
       - label: 字符已撤销
-        editor: { not: "甲正文。x" }
+        editor: { not: "/甲正文。\\nx/" }
       - label: 内容回到原始正文
         editor: { has: "甲正文。" }
 ---

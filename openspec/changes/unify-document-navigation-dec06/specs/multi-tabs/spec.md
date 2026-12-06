@@ -140,8 +140,20 @@ HistoryState>`）：不落盘、不跨重启、不跨 vault；标签关闭后随
 - **不写入**：新标签（⌘-点击 / 快速打开 / 恢复会话）、⌘⏎、vault 外只读打开、标签切换、标签
   移动、另存为、崩溃恢复 MUST NOT 在当前标签的历史里留下 entry；新标签的起点永远是一条空历史。
   目标文件已在别的标签打开时，那次打开是标签激活 / 移动，不是当前标签换文档，MUST NOT push。
-- **失败**：装载失败、被更新的请求取代、目标不存在、dirty 守卫拒绝 SHALL 保持 entries 原样
-  （只作废在途凭据），MUST NOT 留下一个「看起来到过」的 entry。
+- **失败**：装载失败、被更新的请求取代、目标不存在、dirty 守卫拒绝、装载收尾复核拒绝 SHALL
+  保持 entries、index 与已有 entry 的离开行原样（只作废在途凭据），MUST NOT 留下一个「看起来
+  到过」的 entry。**seed 与离开行 SHALL 只在成功 commit 时写入**：首次导航失败 MUST NOT 把当前
+  文档种成 index 0，既有栈失败 MUST NOT 更新当前 entry 的离开行——失败不写历史。
+
+**装载在途的复核**：读快照是异步的，目标标签可能在读盘期间变 dirty（用户切走再切回并输入）。
+装载收尾 SHALL 在覆盖目标会话之前**重新检查目标会话本身的 dirty 状态与会话身份**，MUST NOT 只
+相信动作发起时的 clean 判定：
+
+- **普通打开**（链接跟随 / 文件树 / 快速打开等「当前标签」意图）发现目标会话已 dirty：SHALL 按
+  既有 dirty 规则改落**新标签**，原标签与其修改原样保留，MUST NOT 覆盖。
+- **Back / Forward** 发现目标会话已 dirty：SHALL 安全 abort（文档、历史与 dirty 都不动），
+  MUST NOT 覆盖、MUST NOT 退回新标签。
+- 目标会话在途被关闭 / 不再属于会话表：SHALL abort，MUST NOT 装载进已脱离的会话。
 
 系统 SHALL 提供 `nav.back` / `nav.forward` 两条命令（键位见 `keymap-commands` 的「文档访问
 历史键位」）。它们 SHALL **只操作当前标签的文档栈**：Back 移到前一条、Forward 移到后一条，
@@ -159,6 +171,31 @@ HistoryState>`）：不落盘、不跨重启、不跨 vault；标签关闭后随
 外部只读标签**（外部文档没有「就地替换当前标签」的打开语义），当前标签的 index 因此不动——
 连续 Back 可能打开多个外部标签。本 capability 只登记该边界，MUST NOT 为它改写外部文档的打开
 语义。
+
+#### Scenario: 装载在途变 dirty 不覆盖（普通打开改落新标签）
+
+- **WHEN** 当前标签 A 普通点击指向 B 的链接，B 的快照读取被延迟；在途期间用户切到别的标签再
+  回到 A 并键入，随后 B 的回包到达
+- **THEN** A 的标签、dirty 标记与键入内容全部保留；B 在新标签里打开并激活，MUST NOT 覆盖 A
+
+#### Scenario: 装载在途变 dirty 时 Back / Forward 安全放弃
+
+- **WHEN** 当前标签按 Back（或 Forward），目标文档的快照读取被延迟；在途期间用户在该标签键入
+  使其 dirty，随后回包到达
+- **THEN** 当前文档、dirty 与历史 index 都不变；MUST NOT 覆盖当前文档、MUST NOT 新开标签
+
+#### Scenario: 装载在途关闭目标标签后回包不复活
+
+- **WHEN** 当前标签 A 普通点击指向 B 的链接，B 的快照读取被延迟；在途期间用户关闭 A 标签，
+  随后回包到达
+- **THEN** 不产生任何新标签、不把内容装进已脱离的会话；标签栏保持关闭后的状态
+
+#### Scenario: 首次失败不 seed、既有栈失败逐项不变
+
+- **WHEN** 空历史的标签发起一次会失败的导航；随后一个有既有栈的标签分别发起失败的 push 与失败
+  的 traverse
+- **THEN** 前者历史仍为空（MUST NOT 种下当前文档）；后者的 entries、index、离开行与 Forward
+  可用性逐项不变，下一次成功导航读到的是上次成功离开时的行
 
 #### Scenario: 普通导航建立可回退的历史
 

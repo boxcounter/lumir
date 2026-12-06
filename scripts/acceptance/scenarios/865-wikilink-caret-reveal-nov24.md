@@ -26,6 +26,14 @@ steps:
       - label: 落点在链接右侧，widget 仍渲染
         editor: { not: "[[plain]]" }
 
+  - name: 光标移到篇首（不点击链接；下一步 → 才能进入隐藏 span）
+    do: key
+    key: "cmd+up"
+    gapMs: 150
+    expect:
+      - label: 光标在链接之前，widget 仍渲染
+        editor: { not: "[[plain]]" }
+
   - name: 记录非编辑手势与落盘的公共基线
     do: record
     file: links-wiki.md
@@ -118,8 +126,10 @@ steps:
     key: "cmd+leftbracket"
     gapMs: 400
     expect:
-      - label: 回到 links-wiki（源码或渲染态都可，判据只认源文档文本）
-        editor: { has: "[[plain]]" }
+      - label: 回到 links-wiki（源码或渲染态都可：两态都含第二段正文）
+        editor: { has: "第二段内容" }
+      - label: 不是停在 plain.md
+        editor: { not: "纯文本基线" }
       - label: 回退不写盘
         file: { path: links-wiki.md, unchangedSince: 手势基线, mtimeUnchangedSince: 手势基线 }
 

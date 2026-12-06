@@ -105,9 +105,60 @@ test("失败 / abort：不写 entry、不截断 Forward、不移动 index", () =
 
   const failed = beginPush(s, { path: "missing.md", external: false }, 3);
   abort(s, failed);
-  // 离开行是「当前光标位置」的捕获，失败导航也如实更新（A 仍在前台，3 就是它的当前位置）。
-  assert.deepEqual(current(s), { path: "a.md", external: false, line: 3 });
+  // 失败不写历史：离开行也不更新（它只在成功 commit 时才落账）。
+  assert.deepEqual(current(s), { path: "a.md", external: false, line: 1 });
   assert.equal(canForward(s), true, "失败不得截断已有的 Forward");
+});
+
+test("首次导航失败不 seed：空历史保持空", () => {
+  const s = session("a.md");
+  const failed = beginPush(s, { path: "missing.md", external: false }, 7);
+  abort(s, failed);
+  assert.equal(current(s), undefined, "失败的首次导航不得种下 A");
+  assert.equal(canBack(s), false);
+  assert.equal(canForward(s), false);
+});
+
+test("既有栈失败逐项不变：push 与 traverse 都不改 entries / index / 离开行", () => {
+  const s = session("a.md");
+  push(s, "b.md", 1); // [a(line 1), b]，当前 b
+  back(s, 2); // b.line=2，index=0，当前 a
+  const before = current(s);
+  assert.deepEqual(before, { path: "a.md", external: false, line: 1 });
+
+  const failedPush = beginPush(s, { path: "missing.md", external: false }, 9);
+  abort(s, failedPush);
+  assert.deepEqual(current(s), before);
+  assert.equal(canForward(s), true, "失败 push 不得截断 Forward");
+
+  const failedTraverse = beginTraverse(s, "forward", 8);
+  assert.ok(failedTraverse !== undefined);
+  abort(s, failedTraverse.pending);
+  assert.deepEqual(current(s), before, "失败 traverse 不得写离开行");
+  assert.equal(canForward(s), true, "失败 traverse 不得移动 index");
+
+  // 下一次成功 Forward 读到的仍是 B 上次成功离开时的行 2，不是失败尝试的 8。
+  const target = forward(s, 10);
+  assert.deepEqual(target.entry, { path: "b.md", external: false, line: 2 });
+});
+
+test("不可用的 traverse 不写离开行", () => {
+  const s = session("a.md");
+  push(s, "b.md", 1);
+  const before = current(s);
+  assert.equal(beginTraverse(s, "forward", 9), undefined, "已在栈尾：没有可去目标");
+  assert.deepEqual(current(s), before);
+});
+
+test("pending 期间改名：seed 随 remapAll 迁移，成功后 Back 打开新路径", () => {
+  const s = session("dir/a.md");
+  const pending = beginPush(s, { path: "dir/b.md", external: false }, 5);
+  remapAll([s], "dir", "moved");
+  s.path = "moved/a.md";
+  commit(s, pending);
+  s.path = "moved/b.md";
+  const target = back(s, 6);
+  assert.deepEqual(target.entry, { path: "moved/a.md", external: false, line: 5 });
 });
 
 test("快速连点 / 迟到回包：旧 token 的 commit / abort 不影响新 pending", () => {
@@ -115,7 +166,7 @@ test("快速连点 / 迟到回包：旧 token 的 commit / abort 不影响新 pe
   const first = beginPush(s, { path: "b.md", external: false }, 1);
   const second = beginPush(s, { path: "c.md", external: false }, 2);
   commit(s, first); // 旧应答迟到：必须整体作废
-  assert.equal(current(s)?.path, "a.md", "旧 commit 不得先写入 B");
+  assert.equal(current(s), undefined, "旧 commit 不得先 seed A 或写入 B");
   commit(s, second);
   assert.equal(current(s)?.path, "c.md");
   const back = beginTraverse(s, "back", 3)!;

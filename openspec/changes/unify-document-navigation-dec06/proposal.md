@@ -57,6 +57,54 @@
   在归档身份上保留原名；正文改为「按压相位显露源码、抬起若为点击则跟随链接」——按压相位
   仍然进入源码，名称因此没有说谎。
 
+## r1 返修记录（2026-12-06）
+
+K3 对 `c9d98b23` 判不可 merge，真机 r1 的 865 / 899 也失败。逐项定位与修复如下（本段是返修
+证据的入口，不替代测试）。
+
+### P1：迟到装载覆盖在途变 dirty 的源标签（数据丢失，已修）
+
+- **根因**：`openFile` 在 `fs_read_snapshot` 之前固定 `targetSession`，`loadSessionContent`
+  await 回包后直接 `reloadSession(targetSession, ...)`。期间用户切走再切回 A 并输入时，A 已
+  dirty，但装载收尾只看 `isCurrent(request)`（切标签不推进这个序号），于是 B 的内容覆盖 A。
+- **修复**：装载收尾在覆盖前复查**目标会话本身**的 `dirty` 与会话身份；普通打开改落新标签
+  （`forceNewSession`，绝不复用 dirty 空文档），Back / Forward 安全 abort；成员复查（关闭 /
+  vault 切换）照旧先于这些判断。`save.noteOpened` 也移到复核之后，失败的收尾不再登记目标
+  revision。
+- **回归**：Chromium 三条真实链路——延迟 B → 切 C → 回 A → 输入 → B 回包（改落新标签）；
+  Back / Forward 在途变 dirty（安全放弃，不新开）；在途关闭源标签（回包不复活）。三条都走
+  真实 `openFile` / `reloadSession` / `snapshotDelayMs` 链路。
+
+### P2：指针手势只看按下时刻（已修）
+
+- **根因**：mouseup 只查 `metaKey`，按下后才按下的 Shift / Alt / Ctrl 在抬起时仍会导航；
+  `pressed` 也不带源会话身份，且 mouseup 落在编辑器外时记录不会清理。
+- **修复**：抬起时复查 Shift / Alt / Ctrl / Meta、指针位移与源会话（对象 + path）；按下后的
+  修饰键 keydown 直接作废本次手势；window 的 mousedown / mouseup / blur 清理过期按压。回归
+  覆盖四种中途修饰键、按住期间 `⌃⇥` 切标签、编辑器外抬起后的过期按压。
+
+### P2：历史失败仍写 seed / 离开行（已修）
+
+- **根因**：`beginPush` 在历史为空时立即 seed 当前文档，既有栈时立即改写离开行；`beginTraverse`
+  在计算目标前也先写离开行。随后 abort 不回滚，违反「失败不写历史」。
+- **修复**：`beginPush` / `beginTraverse` 只把 seed、路径快照与离开行放进 pending；`commit`
+  成功时才落账，`abort` 不碰 entries / index。`remapAll` 同步 pending 里的 seed / sync 路径。
+  单测覆盖首次失败不 seed、既有栈 push / traverse 失败逐项不变、栈尾 traverse 不写行、pending
+  期间改名。
+
+### Native r1：865 / 899 归因
+
+- **865**：两处驱动问题，不是产品缺陷。① 首步把焦点落在首行行尾后直接按 `→`，光标实际去了
+  下一段，`z` 落进正文——改为 `⌘↑` 回篇首再 `→` 进入 span；精确源码编辑 / undo / save 的断言
+  全部保留并通过。② Back 后源文档以**渲染态**上屏（`plain`），断言只写了源码态 `[[plain]]`
+  才假红——改为判源文档正文 `第二段内容`，并加「不是 plain.md」。
+- **899**：普通点击被识别成 `⌘`-点击、后续键入被识别成 `⌘X`。真机取证（DOM 侧临时探针 +
+  `CGEventSource.flagsState`）确认系统修饰位停在 Command（`0x20100000`）；根因是验收驱动的
+  `cgevent-click.swift` mode 6（Meta / Ctrl / Shift / Alt 点击）只把 flags 挂在鼠标事件上、
+  不抬起修饰键，污染后续所有真实点击与键入。修复 mode 6：点击后逐个 keyUp 用到的修饰键并
+  自检残留为零；清位后 899 的普通点击 / Back / Forward / Meta 点击 / 标签循环全部按合同执行，
+  后续 dirty 键入也可落地。产品侧未改键位，`⌘[` / `⌘]` 未替换。
+
 ## Known boundary（如实登记，不扩 scope）
 
 - **外部只读 entry 的 Back**：外部只读文档的 entry（绝对路径）只在内存里；Back 到它时按既有
@@ -94,8 +142,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现待提交 | 待填 commit |
+| implemented | 是：r1 返修提交见分支 HEAD | `feat/unify-document-navigation-dec06` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待门禁 | 待填 GATE RESULT 与日志 |
-| native PASS | 否：场景 899 未跑 | 待填 899 / 865 与 `.local/acceptance/` 指针 |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| machine PASS | 是 | `pnpm test` 2433 pass；相关 Chromium 110 pass；build；openspec 44 pass；docs-check PASS；acceptance 326 场景通过 |
+| native PASS | 是 | 899 / 865 真机 PASS，证据 `.local/acceptance/2026-12-06/` 与返修前失败证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r1/` |
+| archived | 否：待归档 | 待 tower 归档提交与 `--archived` 读数 |
