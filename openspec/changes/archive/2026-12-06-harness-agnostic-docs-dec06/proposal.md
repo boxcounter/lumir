@@ -85,11 +85,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `docs/harness-agnostic-dec06`：实现提交 `94c354b5` + 记录提交 `ba0de520` + 独立评审返修提交（P1-1 / P2-1 / P2-2 / P2-4 / INFO-1 / INFO-2 / INFO-3 / INFO-4 / P2-3 扩面，hash 见本分支 `git log`）；未合并、未 push |
+| implemented | 是 | 分支 `docs/harness-agnostic-dec06`：实现提交 `94c354b5` + 记录提交 `ba0de520` + 独立评审返修提交（P1-1 / P2-1 / P2-2 / P2-4 / INFO-1 / INFO-2 / INFO-3 / INFO-4 / P2-3 扩面，hash 见本分支 `git log`）；分支 tip `ac5f46ef`，已合并进 master（合并提交 `727db939`，已 push 到 `origin/master`） |
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是 | `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 39 passed, 0 failed (39 items)`，退出码 0；`bash scripts/docs-check.sh` → `docs-check: PASS（ADR 8 份结构合法 + … + 验收套件语法与自测通过）`，退出码 0 |
 | native PASS | 不适用 | 纯文档 change，无真机项 |
-| archived | 否：待归档 | 〔待归档〕 |
+| archived | 是 | 归档提交 `58bc3c2c`；`node scripts/openspec-archive-check.mjs --archived harness-agnostic-docs-dec06` → `openspec-archive-check: PASS（openspec/changes/archive/2026-12-06-harness-agnostic-docs-dec06 没有 specs/ 增量，无需对账）`，退出码 0（2026-12-06）；详见本节「归档后记录」 |
 
 **任务 2.4 的 grep 计数证据**（case-sensitive 出现次数，改前 → 改后；`kimi-cu` / `KimiCU` / `tower` / `k3.1` / `deepseek-flash`）：
 
@@ -114,3 +114,14 @@ harness 专有细节的落点：[docs/process/harness/kimi-code.md](../../../../
 **已修 finding（P2-3，独立评审提出）**：`scripts/acceptance/README.md:566` / `:573` / `:606` 三处现行指令的「经 tower / 问 tower」已改成「编排方」。裁决依据：Alex 2026-12-06 裁「扩面修」，并确认提案第 5 条括号里的三项（依赖、用法、驱动层说明）按**描述性**读，因此扩面不需要重走节点 1。本 change 至此没有未修 finding，`docs/backlog.md` 无需为此加条目。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档后记录（2026-12-06）
+
+- 合并与推送：分支 tip `ac5f46ef` 合并进 master（合并提交 `727db939`），已 push 到 `origin/master`。
+- 合并前门禁（master `727db939`）：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；日志 `.local/missions/steer-dec06/gate-quick-master-docs.log`。
+- 归档提交：`58bc3c2c`（`chore(openspec): 归档 harness-agnostic-docs-dec06（零 delta；修链 2 处；链接门禁绿；backlog 队列条目核销）`）。
+- 包装器输出：`Task status: ✓ Complete`；`Change 'harness-agnostic-docs-dec06' archived as '2026-12-06-harness-agnostic-docs-dec06'.`；零 delta，无 living spec 变更。
+- 修链读数：`归档后修链 2 处（扫过 2 篇 Markdown / 2 条相对链接）`——`proposal.md:112` 的 `../../../docs/process/harness/kimi-code.md → ../../../../docs/process/harness/kimi-code.md` 与 `../../../docs/process/harness/dsh.md → ../../../../docs/process/harness/dsh.md`；`openspec-links: PASS（校验 733 条相对链接，全部可达）`。
+- `--archived` 审计：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-06-harness-agnostic-docs-dec06 没有 specs/ 增量，无需对账）`，退出码 0，2026-12-06。
+- 归档后门禁：`validate --all --strict` → `Totals: 38 passed, 0 failed (38 items)`，退出码 0；`docs-check: PASS`，退出码 0。
+- 归档跟踪队列条目已按 backlog 卫生核销删除。
