@@ -108,6 +108,8 @@ import type { TreeMenuAction, TreeMenuTarget } from "./tree-menu";
 // M151：名字听不出归属的三块能力各自的模块（见各处装配点与模块头注释）。
 // link-follow（解析缓存 + 链接跟随）、tabs（标签栏 DOM）、bindings-panel（键位查看面板）。
 import { createLinkFollow } from "./link-follow";
+import * as navHistory from "./nav-history";
+import type { NavPending } from "./nav-history";
 import { createTabs, visibleTabsOf } from "./tabs";
 import type { DocumentSwitchOptions, TabsHandle } from "./tabs";
 import { shouldClaimFocus } from "./focus-claim";
@@ -302,6 +304,19 @@ function activeDocPane() {
 function activeEditor(): EditorHandle {
   const pane = activeDocPane();
   return (pane.handle as { kind: "doc"; editor: EditorHandle }).editor;
+}
+
+/** 当前标签的顶行（1-based）：per-tab 历史的「离开位置」捕获口（change
+ *  unify-document-navigation-dec06）。只在该 pane 的前台会话上调用——后台会话没有自己的视口。
+ *  读不到（视图未就绪 / 没有可见范围）返回 undefined；entry 因此只存「可用」的位置。 */
+function historyLineOf(session: EditorSession): number | undefined {
+  const entry = paneEntryOfSession(session);
+  if (entry === undefined || entry[1].handle.kind !== "doc") return undefined;
+  const handle = entry[1].handle.editor;
+  if (handle.activeSession() !== session) return undefined;
+  const range = handle.view.visibleRanges[0];
+  if (range === undefined) return undefined;
+  return handle.view.state.doc.lineAt(range.from).number;
 }
 
 const paneAssemblies = new Map<PaneId, PaneAssembly>();
@@ -2859,6 +2874,9 @@ async function moveTreeEntry(from: string, to: string): Promise<void> {
   for (const remap of editor.remapSessionPaths(from, moved)) {
     save.noteRenamed(remap.from, remap.to);
   }
+  // 文件 / 目录移动同样改路径键：per-tab 历史里的旧路径一并重映射（change
+  // unify-document-navigation-dec06）。
+  navHistory.remapAll(editor.sessions(), from, moved);
   syncActiveDocument();
 }
 
@@ -2892,6 +2910,8 @@ async function submitInlineEdit(request: InlineEditRequest): Promise<void> {
     for (const remap of editor.remapSessionPaths(request.path, renamed)) {
       save.noteRenamed(remap.from, remap.to);
     }
+    // 改名换的是路径键：历史 entry 同步迁移，Back / Forward 不会打开已不存在的旧路径。
+    navHistory.remapAll(editor.sessions(), request.path, renamed);
     tree.endInlineEdit(true);
     // 表现层一次对齐：modeline 的路径段、标签栏可见文本与 `dataset.path`、树高亮、标签
     // 会话落盘、阅读位置 flush——「当前文档」在装配层的唯一同步点。
@@ -3065,6 +3085,12 @@ function openImage(path: string, targetPane?: number): boolean {
   return true;
 }
 
+/** 装载口径 + 本次导航的历史凭据（change unify-document-navigation-dec06）。
+ *  `navPending` 只由 openFile 的内部路径与 Back/Forward 传；表现层同步不消费它。 */
+interface LoadOptions extends DocumentSwitchOptions {
+  navPending?: NavPending;
+}
+
 // 打开文件：读出文本交给内核装载——模式裁决（以扩展名注册表为唯一事实源：
 // .md/.markdown → md 模式；其余已打开的文件一律 code，含未知扩展与 basename
 // 无点的文件，M130 方向 A）和附件相对路径解析依赖的 currentFilePath 都在内核里完成
@@ -3074,12 +3100,14 @@ function openImage(path: string, targetPane?: number): boolean {
 // 模式并登记磁盘 revision；image 在下面早于文本装载分流（`openImage`，M629），binary 仍走
 // `loadSessionContent` 里的 D25 分支——两条判定都不在这里重复（`kind` 取 `openKind` 一处分类）。
 //
-// 落点由 intent 决定（M254 起只剩两个取值；文件树的普通点击 / ⌘-点击在
-// improve-file-open-harness-affordance-nov26 起分别落到这两个取值）：
-//   - "current"（**默认值**）：当前标签跟随换文档——文档内链接跟随 / 另存为新文件 /
-//     恢复备份 / **文件树普通点击**都是「当前这份文档换个落点」，也是「不传就退化成
-//     M149 之前的行为」这个保守兜底；
-//   - "new"：新开一个标签（**文件树 ⌘-点击**、新建文件后的自动打开、快速打开、会话恢复）。
+// 落点由 intent 决定（M254 起只剩两个取值；文件树与文档内链接的普通点击 / ⌘-点击在
+// improve-file-open-harness-affordance-nov26 与 unify-document-navigation-dec06 起共用
+// 同一套映射）：
+//   - "current"（**默认值**）：当前标签跟随换文档——**文件树普通点击**、**文档内链接普通点击**、
+//     另存为新文件 / 恢复备份都是「当前这份文档换个落点」，也是「不传就退化成 M149 之前的行为」
+//     这个保守兜底；
+//   - "new"：新开一个标签（**文件树 ⌘-点击**、**文档内链接 ⌘-点击 / ⌘⏎**、新建文件后的自动
+//     打开、快速打开、会话恢复）。
 //
 // `targetPane`（pane 下标，缺省 undefined）是**显式落点**，只有会话恢复批量路径传它（M321）：
 // 命中他 pane 已开的同文件时，落点取这个指定 pane 而不是活跃 pane——恢复期活跃 pane 是后建的
@@ -3098,8 +3126,15 @@ async function openFile(
   targetPane?: number,
   // 创建链路的装载口径（change focus-created-document-nov23）：只有 `submitInlineEdit` 的
   // create-file 分支传 `{ passiveOverlayClose: true }`，其余调用方不传、行为逐字不变。
-  options: DocumentSwitchOptions = {},
+  // `navPending` 由 Back/Forward 或本函数下方的普通导航创建（change unify-document-navigation-dec06）。
+  options: LoadOptions = {},
 ): Promise<boolean> {
+  // 历史凭据只属于「这一次装载」：任何提前返回 / 失败路径都必须 abort（commit 在成功装载的
+  // 收尾处，见 loadSessionContent）。`pending` 可能在下方被普通导航替换成 beginPush 的凭据。
+  let pending = options.navPending;
+  const abortPending = (): void => {
+    if (pending !== undefined) navHistory.abort(pending.session, pending);
+  };
   // 壳态标签（vault 会话恢复建出来、内容还没装载，M283 的 3.1）：把内容填进**它自己**的
   // 标签，不新建标签（标签栏点击那条路径另有触发点，见 ensureActiveSessionLoaded）。
   const existing = editor.sessionForPath(path);
@@ -3111,7 +3146,10 @@ async function openFile(
   // 壳态分支排在它**之后**：走这条分支的动作（树里点开一个已在会话里的文件）与「点一个已打开
   // 的文件」是同一件事的两态，守卫口径必须一致；会话恢复那条批量路径进入时前台是装载刚复位出的
   // 空文档（clean），守卫照常放行。
-  if (editor.activeSession().path === undefined && !save.guard(t("D209"))) return false;
+  if (editor.activeSession().path === undefined && !save.guard(t("D209"))) {
+    abortPending();
+    return false;
+  }
   // M317 4.2：在活跃 pane 里的「打开」意图命中**他 pane 已开的同文件**时执行**移动**（源 pane
   // 失去它、目标 pane 前台变为它），而不是只把活跃指针切过去；链接跟随命中已开文件同样移动并
   // 激活，当前标签保留。移动不重建 state（见 moveSessionToPane）。
@@ -3129,12 +3167,18 @@ async function openFile(
   // 图片文件（M629，design §3.2）：不进文本装载链路——建 / 命中图片标签并前台化，字节装载
   // 由唯一同步点上的查看面触发。`kind === "binary"` 的 D25 分支逐字不变（PDF / 可执行文件
   // 仍在 loadSessionContent 里给提示）。
-  if (kind === "image") return openImage(path, targetPane);
+  if (kind === "image") {
+    abortPending();
+    return openImage(path, targetPane);
+  }
   if (existing !== undefined && !existing.loaded) {
     // 经 `withSessionLoad` 登记在途：装载里的 `tabs.activateTab` 会经同步点回调到
     // `ensureActiveSessionLoaded`，不登记就会为同一个文件并发发起第二次装载。
+    // 壳态标签的「首次装载」不是当前标签换文档：历史 index 不移动，凭据作废。
+    abortPending();
     return withSessionLoad(existing, () =>
-      loadSessionContent(() => existing, path, kind, quiet, options),
+      // 壳态首次装载不是导航：不把（已作废的）凭据交给装载收尾。
+      loadSessionContent(() => existing, path, kind, quiet, { ...options, navPending: undefined }),
     );
   }
   // 已经打开的文件一律切到既有标签：不重复开、也不重读（非 md 只读，重读只会把用户
@@ -3150,11 +3194,32 @@ async function openFile(
     // 上面的移动分支已把「开在他 pane」的同文件移到活跃 pane 并激活；这一句覆盖剩余情形
     //（本就在活跃 pane）与移动分支之外的兜底，已是前台时是 no-op。
     activateSessionInOwnerPane(existing);
+    // 目标已在某处打开：只激活 / 移动标签，不换当前标签的文档，也不写历史。
+    abortPending();
     return true;
   }
   // 新开一个标签（"new"）或就地替换前台标签（"current"）：会话在快照读成之后才落点——
   // 读失败的请求不许留下一个多余的空标签。落点 = 活跃 pane 的标签条（已裁形态）。
-  return loadSessionContent(() => activeTabs().targetSessionFor(intent), path, kind, quiet, options);
+  const active = editor.activeSession();
+  const targetSession = activeTabs().targetSessionFor(intent);
+  const replacesCurrent = intent === "current" && targetSession === active;
+  if (!replacesCurrent) {
+    // 新标签（或图片会话无法就地换轨）：历史从空开始；Back/Forward 的凭据也不能跨到新标签。
+    abortPending();
+    pending = undefined;
+    navHistory.clear(targetSession);
+  } else if (pending === undefined && active.path !== path) {
+    // 普通导航：当前 entry 的离开行在装载前捕获；进入目标成功后由 loadSessionContent commit。
+    pending = navHistory.beginPush(
+      targetSession,
+      { path, external: false },
+      historyLineOf(active),
+    );
+  }
+  return loadSessionContent(() => targetSession, path, kind, quiet, {
+    ...options,
+    navPending: pending,
+  });
 }
 
 // vault 外只读打开（M655，change quick-open-file-oct23 的 D2 倾向侧 / design §5.6）：
@@ -3229,11 +3294,17 @@ async function loadSessionContent(
   kind: Exclude<OpenKind, "image">,
   quiet: boolean,
   // 创建链路的装载口径（change focus-created-document-nov23）：沿激活链与装载收尾两段
-  // 同步点原样透传；缺省 = 既有行为。
-  options: DocumentSwitchOptions = {},
+  // 同步点原样透传；缺省 = 既有行为。`navPending` 的历史 commit 只在这一条成功收尾上发生
+  //（change unify-document-navigation-dec06：所有真实「当前标签换文档」共用这一处）。
+  options: LoadOptions = {},
 ): Promise<boolean> {
   const request = save.beginSwitch();
+  const pending = options.navPending;
+  const abortPending = (): void => {
+    if (pending !== undefined) navHistory.abort(pending.session, pending);
+  };
   if (kind === "binary") {
+    abortPending();
     if (!quiet) showNotice(t("D25", { path }));
     return false;
   }
@@ -3242,7 +3313,10 @@ async function loadSessionContent(
     const snapshot = await fsReadSnapshot(path);
     if (!save.isCurrent(request)) return false;
     // 守卫复查：请求在途期间前台可能已经换过（并发打开 / 用户切走）。
-    if (editor.activeSession().path === undefined && !save.guard(t("D209"))) return false;
+    if (editor.activeSession().path === undefined && !save.guard(t("D209"))) {
+      abortPending();
+      return false;
+    }
     // 可编辑文本类（注册表 md/code/text）进保存链路并登记磁盘 revision——dirty 有真实
     // 出口（Cmd+S / 冲突恢复 / 崩溃备份全部可达，editable-non-md-files 裁决 D3）。
     // 判据取 isEditablePath（与编辑器会话的 editable 标志同源同一真源），MUST NOT 另写集合。
@@ -3255,8 +3329,15 @@ async function loadSessionContent(
     // `tabs.activateTab` 会把一个已脱离会话表的壳置为前台——正文显示已关闭标签的内容、标签栏里
     // 却没有它（无数据丢失，但状态机出格）。按失败收口：调用方（会话恢复）据此退化到下一个候选，
     // 用户看到的是一次正常的恢复。新标签路径（`tabs.targetSessionFor`）晚绑定，结构上不可能命中。
-    if (!editor.sessions().includes(session)) return false;
-    activateSessionInOwnerPane(session, options); // 已在同一会话上时是 no-op
+    if (!editor.sessions().includes(session)) {
+      abortPending();
+      return false;
+    }
+    // 新标签 / 后台壳先装内容、再切前台（change unify-document-navigation-dec06）：把
+    // 视图先切到一份空的 / 结构性只读 state 再 dispatch 装载事务，会让按压窗口等 state
+    // 字段在中间态上映射旧位置（实测 RangeError）；当前标签替换仍是先激活（no-op）后装载。
+    const wasActive = session === editor.activeSession();
+    if (wasActive) activateSessionInOwnerPane(session, options); // 已在同一会话上时是 no-op
     // 解析缓存整批失效必须在装载**之前**（save-controller.ts 外部重载路径的同序写法）：
     // 装饰层在 reloadSession 的装载事务里首次构建并发起 link_graph_resolve（在途），
     // 装完再清会把在途标记一并抹掉——随后 mtime 到达触发的 previewRefresh 重建时，
@@ -3266,6 +3347,13 @@ async function loadSessionContent(
     // 装载走事务派生（editor.reloadSession）而不是新建 state：同一标签内换文件时
     // 搜索面板的查询与开合状态因此保留（M139 以来的既有行为）。
     editor.reloadSession(session, snapshot.content, path, request);
+    if (!wasActive) {
+      if (!editor.sessions().includes(session)) {
+        abortPending();
+        return false;
+      }
+      activateSessionInOwnerPane(session, options);
+    }
     // 阅读位置恢复（M194）：**必须在装载复位之后**（reloadSession 内部的 `scrollTop = 0` 是
     // 既有的、有现场依据的复位，顺序与写法都不动），也必须在文档已经进入 view 之后——后台会话
     // 分支只换代 state，那里不恢复（design §5）。
@@ -3277,8 +3365,11 @@ async function loadSessionContent(
     // 从「装载完成时」后移到「首次成为前台时」——spec 已把这条写成可观察结果不变的边界）。
     readingPositions.restoreFor(path);
     afterLoad(options);
+    // 进入新文档成功：只有这一刻才写历史（push 截断 Forward / traverse 移动 index）。
+    if (pending !== undefined) navHistory.commit(session, pending);
     return true;
   } catch (e) {
+    abortPending();
     if (!save.isCurrent(request)) return false;
     if (!quiet) showNotice(errorMessage(e));
     return false;
@@ -3338,11 +3429,60 @@ window.addEventListener("beforeunload", (event) => {
 // 解析缓存的失效入口由 linkFollow 暴露（invalidate / resetForVault），装配层不持副本。
 // ---------------------------------------------------------------------------
 
+/** 用户「打开 / 跟随」类动作的落点（change unify-document-navigation-dec06）：普通点击在当前
+ *  标签换文档；当前标签 dirty 时退回新标签。这条 dirty 规则原来只写在文件树回调里
+ *  （change improve-file-open-harness-affordance-nov26），现在文件树与正文链接共用这一处，
+ *  MUST NOT 在 link-follow 或 tree 回调里再抄一份守卫。非导航动作（另存为 / 恢复备份）直接
+ *  调 openFile，不经过这里。 */
+function openFromNavigation(
+  path: string,
+  kind: OpenKind,
+  intent: "current" | "new",
+): Promise<boolean> {
+  const resolved = intent === "current" && editor.activeSession().dirty ? "new" : intent;
+  return openFile(path, kind, resolved);
+}
+
+/** Back / Forward（change unify-document-navigation-dec06）：只操作**当前标签**的文档替换。
+ *  当前标签 dirty 时复用既有 save.guard（保存 / 撤销出口）拒绝——不能为了后退丢掉未保存内容；
+ *  目标 entry 的离开行在装载成功后恢复。目标已在别处打开时 openFile 只激活 / 移动标签，历史
+ *  index 不动（pending 由 openFile 的 existing 分支 abort）。 */
+async function navigateHistory(direction: "back" | "forward"): Promise<void> {
+  const session = editor.activeSession();
+  if (session.path === undefined) return;
+  // 先判「有没有可去的历史」：没有时按 MOVE_STOP 处理，不拿保存提示误导用户
+  //（dirty + 无历史曾弹出与动作无关的保存警报）。
+  const canMove = direction === "back" ? navHistory.canBack(session) : navHistory.canForward(session);
+  if (!canMove) return;
+  if (session.dirty) {
+    save.guard(t(direction === "back" ? "D1129" : "D1130"));
+    return;
+  }
+  const candidate = navHistory.beginTraverse(session, direction, historyLineOf(session));
+  if (candidate === undefined) return;
+  const entry = candidate.entry;
+  if (entry.external) {
+    // 外部只读 entry 在内存里；它的打开链路恒新开标签，不是当前标签换文档。
+    navHistory.abort(session, candidate.pending);
+    await openExternalText(entry.path, entry.line);
+    return;
+  }
+  const opened = await openFile(entry.path, openKind(entry.path), "current", false, undefined, {
+    navPending: candidate.pending,
+  });
+  const active = editor.activeSession();
+  // 只有当前 session 自己换到了目标（对象不变）才恢复离开行；目标已在别的标签里被激活时
+  // 不把那份标签的视口拽走。
+  if (opened && active === session && active.path === entry.path && entry.line !== undefined) {
+    editor.revealLine(entry.line);
+  }
+}
+
 const linkFollow = createLinkFollow({
   editor,
-  // intent 不传：链接跟随一律就地替换前台标签（openFile 的默认值 "current"）。
-  openFile: async (path, kind) => {
-    await openFile(path, kind);
+  // 手势 → 意图在 link-follow.ts 判定；dirty 退回新标签与文件树共用 openFromNavigation。
+  openFile: async (path, kind, intent) => {
+    await openFromNavigation(path, kind, intent);
   },
   toast,
   // M317 2.3：⌘-Click 挂到每个 pane 的视图上（与 toc 共用 viewTrackers 注册表，含未来 pane）；
@@ -4087,6 +4227,9 @@ const commands: CommandRuntime = {
   // 浏览器、wikilink 走既有跳转链路；M145 补齐其余形态：相对路径 md 走应用内跳转、
   // vault 内非 md 交系统默认应用、纯锚点只提示。落在非链接处无操作（不假装有反馈）。
   "link.follow": () => linkFollow.followAt(editor.view.state.selection.main.head),
+  // 文档访问历史（change unify-document-navigation-dec06）：当前标签的 Back / Forward。
+  "nav.back": () => void navigateHistory("back"),
+  "nav.forward": () => void navigateHistory("forward"),
   // 键位查看面板（M133）：列出**生效中**的键位表（含 [keys] 覆盖的产物）。
   "app.describe-bindings": () => bindingsPanel.toggle(),
   // 设置面板（change add-model-automation-settings-oct24 tasks §5.1）：⌘, 与菜单「设置…」
@@ -4772,8 +4915,7 @@ tree = createFileTree(shell.treeMount, {
   // 唯一的例外是**当前标签有未保存修改**：普通点击退回「新开一个」——就地替换会把那份修改
   // 连同标签一起丢掉，而「打开另一个文件不丢修改、也不弹拦截」是 M149 起的既有口径（save-guard
   // 场景判的就是它）。判定放在装配层（它持有 editor），树仍只报手势。
-  onOpenFile: (path, kind, intent) =>
-    void openFile(path, kind, intent === "current" && editor.activeSession().dirty ? "new" : intent),
+  onOpenFile: (path, kind, intent) => void openFromNavigation(path, kind, intent),
   // 空态按钮（未装载 vault 时唯一入口）与浮层底部的「新增 vault…」同一条链路。
   onOpenVault: () => requestAddVault(),
   // 树头部的常驻入口（形态 A）：展开 / 收起列表浮层。

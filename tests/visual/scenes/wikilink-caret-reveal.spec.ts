@@ -161,18 +161,23 @@ for (const status of STATUSES) {
   });
 
   for (const ratio of [0.1, 0.5, 0.9]) {
-    test(`${status}：无修饰点击 widget ${ratio} 只进入源码`, async ({ page }) => {
+    // change unify-document-navigation-dec06：普通点击不再是「进入源码」——它与文件树普通
+    // 点击统一为「当前标签跟随链接」；源码编辑仍由键盘进入（本文件其余用例）。
+    test(`${status}：无修饰点击 widget ${ratio} 跟随链接（当前标签）`, async ({ page }) => {
       const raw = "[[target|alias]]";
       const doc = await openDoc(page, raw, status);
-      const from = doc.indexOf(raw);
       const point = await widgetPoint(page, status, ratio);
       await page.mouse.click(point.x, point.y);
-      const state = await reading(page);
-      expect(state.head).toBeGreaterThanOrEqual(from + 2);
-      expect(state.head).toBeLessThanOrEqual(from + raw.length - 2);
-      expect(state.anchor).toBe(state.head);
-      expect(state.focused).toBe(true);
-      await expectRevealed(page, doc, raw);
+      if (status === "unresolved") {
+        // 未创建链接：只给显式创建入口，不自动建文件、不跳转。
+        await expect(page.locator(".lumir-toast", { hasText: "未创建的链接" })).toBeVisible();
+        expect((await reading(page)).doc).toBe(doc);
+      } else {
+        const target = status === "resolved" ? ["target.md", "TARGET-OPENED"] : ["ambiguous.md", "AMBIGUOUS-OPENED"];
+        await expect(page.locator(".tab.is-active .tab-name")).toHaveText(target[0]);
+        await expect(page.locator(".cm-content")).toContainText(target[1]);
+        await expect(page.locator(".tab")).toHaveCount(1);
+      }
       expect(await fileText(page, "source.md")).toBe(doc);
     });
   }
@@ -241,8 +246,7 @@ test("首次 drag 只进入源码并保持空光标；点击他处后恢复 widg
 test("切换标签后返回按当前选区重新判定", async ({ page }) => {
   const raw = "[[target|alias]]";
   const doc = await openDoc(page, raw, "resolved");
-  const point = await widgetPoint(page, "resolved", 0.5);
-  await page.mouse.click(point.x, point.y);
+  await select(page, doc.indexOf(raw) + 2);
   await expectRevealed(page, doc, raw);
   await select(page, doc.length);
   await expect(page.locator(".cm-lp-wikilink-resolved")).toHaveCount(1);
@@ -266,8 +270,14 @@ for (const c of DRAG_CASES) {
     const raw = "[[target|alias]]";
     const doc = await openDoc(page, raw, "resolved");
     const rawFrom = doc.indexOf(raw);
-    const point = await widgetPoint(page, "resolved", 0.5);
-    await page.mouse.click(point.x, point.y);
+    // 第一次手势改为 drag：普通点击现在跟随链接，不再承担「进入源码」；第一次 drag 的
+    // 口径（只进入源码、空光标）由「首次 drag 只进入源码」用例守，这里复用它建立源码态。
+    const firstStart = await widgetPoint(page, "resolved", 0.15);
+    const firstEnd = await widgetPoint(page, "resolved", 0.85);
+    await page.mouse.move(firstStart.x, firstStart.y);
+    await page.mouse.down();
+    await page.mouse.move(firstEnd.x, firstEnd.y, { steps: 12 });
+    await page.mouse.up();
     await expectRevealed(page, doc, raw);
     const anchor = doc.indexOf(c.from, rawFrom) + c.fromOffset;
     const head = doc.indexOf(c.to, rawFrom) + c.toOffset;
@@ -324,14 +334,17 @@ for (const status of STATUSES) {
     await recordModifierMouse(page);
     const point = await widgetPoint(page, status, 0.5);
     await modifiedClick(page, point, "Meta");
-    if (status === "resolved") await expect(page.locator(".modeline-path")).toHaveText("target.md");
-    else if (status === "ambiguous") await expect(page.locator(".modeline-path")).toHaveText("ambiguous.md");
-    else await expect(page.locator(".lumir-toast")).toContainText("未创建的链接");
-    const events = await modifierEvents(page);
-    expect(events).toHaveLength(2);
-    expect(events[0]).toMatchObject({ phase: "widget", defaultPrevented: false, anchor: 0, head: 2, widgets: 1, focused: true });
-    expect(events[1]).toMatchObject({ phase: "window", defaultPrevented: true });
-    if (status === "unresolved") {
+    // Meta 手势在 mousedown 捕获阶段直接进入链接跟随（preventDefault + 停止传播），
+    // widget 自己的编辑入口因此 MUST NOT 被调用——记录器为空就是这条合同的正向读数。
+    expect(await modifierEvents(page)).toHaveLength(0);
+    if (status === "resolved") {
+      await expect(page.locator(".modeline-path")).toHaveText("target.md");
+      await expect(page.locator(".tab")).toHaveCount(2);
+    } else if (status === "ambiguous") {
+      await expect(page.locator(".modeline-path")).toHaveText("ambiguous.md");
+      await expect(page.locator(".tab")).toHaveCount(2);
+    } else {
+      await expect(page.locator(".lumir-toast")).toContainText("未创建的链接");
       expect((await reading(page)).doc).toBe(doc);
       expect((await reading(page)).widgets).toBe(1);
     }

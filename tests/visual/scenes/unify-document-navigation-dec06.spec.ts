@@ -1,0 +1,308 @@
+import { expect, test, type Page } from "@playwright/test";
+import { DEMO_VAULT, fileText, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+
+// change unify-document-navigation-dec06：文件树 / 正文链接的统一手势 + 每标签文档历史。
+//
+// 判据走**真实生产链路**：真 EditorView、真 openFile / targetSessionFor / reloadSession、
+// 真键位分发与真树 / 标签 DOM；stub 只替代 Tauri 后端（文件内容 / 链接解析 / 重命名）。
+// 纯状态机在 tests/unit/nav-history.test.ts；真机指针与磁盘字节在场景 899。
+
+const DOC_A = "[去 B](nav-b.md)\n\n[去 C](nav-c.md)\n\n[[nav-b]]\n\nA 正文。\n";
+const DOC_B = "# B\n\n[去 C](nav-c.md)\n\nB 正文。\n";
+const DOC_C = "# C\n\nC 正文。\n";
+const DOC_D = "# D\n\nD 正文。\n";
+const EXTERNAL_PATH = "/Users/alex/lumir-external-vault/notes/external-nav-probe.md";
+const EXTERNAL_DOC = "# External\n\nexternal nav body.\n";
+
+function vault(extra: Partial<VaultFixture> = {}): VaultFixture {
+  const files = {
+    "nav-a.md": DOC_A,
+    "nav-b.md": DOC_B,
+    "nav-c.md": DOC_C,
+    "nav-d.md": DOC_D,
+  };
+  return {
+    ...DEMO_VAULT,
+    entries: Object.entries(files).map(([path, text]) => ({
+      path,
+      kind: "file",
+      size: text.length,
+      mtime_ms: 0,
+    })),
+    files,
+    links: {
+      "[[nav-b]]": { status: "resolved", path: "nav-b.md", candidates: [], embed_target: null, anchor: { status: "none", heading: null, line: null } },
+    },
+    noteLinks: {
+      "nav-a.md\nnav-b.md": "nav-b.md",
+      "nav-a.md\nnav-c.md": "nav-c.md",
+      "nav-b.md\nnav-c.md": "nav-c.md",
+    },
+    externalFiles: { [EXTERNAL_PATH]: EXTERNAL_DOC },
+    config: { keys: { F2: "pane.split", F3: "pane.close" } },
+    ...extra,
+  };
+}
+
+async function openDoc(page: Page, path: string, marker: string): Promise<void> {
+  await page.locator(`.ft-row[title="${path}"]`).click();
+  await expect(page.locator(".cm-content")).toContainText(marker);
+}
+
+async function activeTab(page: Page): Promise<string> {
+  return (await page.locator(".tab.is-active .tab-name").innerText()).trim();
+}
+
+/** 把光标移出链接 span：渲染态 widget 在光标触及 span 时显露源码，点 widget 的用例
+ *  需要先让光标落到普通正文上（与用户移开鼠标后点链接同形）。 */
+async function leaveLink(page: Page): Promise<void> {
+  await page.locator(".cm-line").last().click({ position: { x: 4, y: 4 } });
+}
+
+async function goLine(page: Page, line: number): Promise<void> {
+  // 先把焦点交还正文（最后一次点击可能在标签 / 树上）；点最后一行普通文字，不碰链接。
+  await page.locator(".cm-line").last().click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("Alt+g");
+  const input = page.locator(".lumir-goto-input");
+  await expect(input).toBeVisible();
+  await input.fill(String(line));
+  await page.keyboard.press("Enter");
+  await expect(input).toBeHidden();
+}
+
+test("手势统一：普通点击当前标签、⌘-点击 / ⌘⏎ 新标签；Back / Forward 与 Forward 截断", async ({ page }) => {
+  await stubTauri(page, vault());
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  expect(await activeTab(page)).toBe("nav-a.md");
+
+  // 普通点击标准链接：当前标签换文档，不新开。
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".tab")).toHaveCount(1);
+
+  // Back / Forward 只改当前标签的文档。
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await expect(page.locator(".cm-content")).toContainText("A 正文");
+  await page.keyboard.press("Meta+]");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+
+  // dirty 时 Back / Forward 被同一守卫拒绝：此刻 A 是 index 0，可去的历史在 Forward 侧，
+  // 所以用 ⌘] 触发。内容与历史都留在原地，给既有保存提示（不换文档、不新开标签）。
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("QNAV-BACK-DIRTY");
+  await expect(page.locator(".tab.is-dirty")).toHaveCount(1);
+  await page.keyboard.press("Meta+]");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await expect(page.locator(".cm-content")).toContainText("QNAV-BACK-DIRTY");
+  await expect(page.locator(".tab")).toHaveCount(1);
+  await expect(page.locator(".lumir-toast")).toContainText("无法前进");
+  await page.keyboard.press("Meta+z");
+  await expect(page.locator(".cm-content")).not.toContainText("QNAV-BACK-DIRTY");
+
+  // Back 到 A 后普通导航到 C：Forward 被截断。
+  await page.locator(".cm-lp-link", { hasText: "去 C" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  await page.keyboard.press("Meta+]");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  await expect(page.locator(".cm-content")).toContainText("C 正文");
+
+  // ⌘⇧] / ⌘⇧[ 仍是 tab.next / tab.prev，不被 SHIFTED_SYMBOLS 抢成历史前进 / 后退。
+  await page.locator('.ft-row[title="nav-b.md"]').click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.keyboard.press("Meta+Shift+]");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  await page.keyboard.press("Meta+Shift+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.keyboard.press("Meta+w");
+  await expect(page.locator(".tab")).toHaveCount(1);
+
+  // 文件树普通点击 = 当前标签；⌘-点击 = 新标签。
+  await page.locator('.ft-row[title="nav-d.md"]').click();
+  await expect(page.locator(".tab")).toHaveCount(1);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-d.md");
+  await page.locator('.ft-row[title="nav-c.md"]').click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  // 新标签历史为空：Back 不得把 C 换回 D。
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-c.md");
+  await page.keyboard.press("Meta+w");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-d.md");
+
+  // ⌘⏎ 与 ⌘-点击同义：新标签并激活（先回 A，第一行就是去 B 的链接）。
+  await page.locator('.ft-row[title="nav-a.md"]').click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await goLine(page, 1);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Meta+Enter");
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+
+  expect(await fileText(page, "nav-a.md")).toBe(DOC_A);
+  expect(await fileText(page, "nav-b.md")).toBe(DOC_B);
+  expect(await fileText(page, "nav-c.md")).toBe(DOC_C);
+});
+
+test("dirty：普通点击退回新标签并原样保留原会话；wikilink 普通点击同样走当前标签", async ({ page }) => {
+  await stubTauri(page, vault());
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("QNAV-DIRTY");
+  await expect(page.locator(".tab.is-dirty")).toHaveCount(1);
+
+  // dirty 时普通点击链接：新开标签，A 的未保存内容不丢。
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".tab.is-dirty")).toHaveCount(1);
+  await page.locator(".tab", { hasText: "nav-a.md" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await expect(page.locator(".cm-content")).toContainText("QNAV-DIRTY");
+  await expect(page.locator(".modeline-path")).toContainText("未保存");
+  expect(await fileText(page, "nav-a.md")).toBe(DOC_A);
+
+  // 撤销回 clean。B 已开在另一标签：wikilink 普通点击只激活它，不新开、不重复。
+  await page.keyboard.press("Meta+z");
+  await expect(page.locator(".cm-content")).not.toContainText("QNAV-DIRTY");
+  await page.locator(".cm-lp-wikilink", { hasText: "nav-b" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".tab")).toHaveCount(2);
+
+  // 关掉 B，回到 A：wikilink 普通点击 = 当前标签换文档，Back 回 A。
+  await page.locator(".tab", { hasText: "nav-b.md" }).click();
+  await page.keyboard.press("Meta+w");
+  await expect(page.locator(".tab")).toHaveCount(1);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await leaveLink(page);
+  await page.locator(".cm-lp-wikilink", { hasText: "nav-b" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".tab")).toHaveCount(1);
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+
+  // 回到 A，⌘-点击 wikilink = 新标签（不替换 A）。
+  await leaveLink(page);
+  await page.locator(".cm-lp-wikilink", { hasText: "nav-b" }).click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".tab")).toHaveCount(2);
+  // 新标签历史为空。
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+
+  // ⌘⏎ 在 wikilink 上同样开新标签（先关掉刚开的 B，避免命中「目标已开」）。
+  await page.keyboard.press("Meta+w");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await goLine(page, 5);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Meta+Enter");
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+
+  expect(await fileText(page, "nav-a.md")).toBe(DOC_A);
+});
+
+test("per-tab 身份：关闭丢弃、split 移动随迁、重命名重映射", async ({ page }) => {
+  await stubTauri(page, vault());
+  await page.goto("/");
+
+  // 关闭丢弃：A→B 后关掉 B，再开 B 是全新会话，Back 不可用。
+  await openDoc(page, "nav-a.md", "A 正文");
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.keyboard.press("Meta+w");
+  await expect(page.locator(".tab")).toHaveCount(0);
+  await openDoc(page, "nav-b.md", "B 正文");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+
+  // split 移动随迁：A→B 后把唯一的 B 标签移到右 pane，Back 仍在右 pane 回 A。
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.keyboard.press("F2");
+  await expect(page.locator(".pane-divider")).toBeVisible();
+  await page.locator('.ft-row[title="nav-b.md"]').click();
+  const strips = page.locator(".tabstrip");
+  await expect(strips.nth(1).locator(".tab-name")).toHaveText("nav-b.md");
+  await expect(strips.nth(0).locator(".tab")).toHaveCount(0);
+  await page.keyboard.press("Meta+[");
+  await expect(strips.nth(1).locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await expect(page.locator(".editor-pane").nth(1).locator(".cm-content")).toContainText("A 正文");
+
+  // 重命名重映射：A→B 后把 B 改名，Back / Forward 仍能回到改名后的文件。
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await page.locator('.ft-row[title="nav-b.md"]').click({ button: "right" });
+  await page.locator(".ft-menu .ft-menu-item", { hasText: "重命名…" }).click();
+  const input = page.locator('.ft-item[data-path="nav-b.md"] .ft-edit');
+  await expect(input).toBeVisible();
+  await input.fill("nav-b2.md");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b2.md");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-a.md");
+  await page.keyboard.press("Meta+]");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b2.md");
+  await expect(page.locator(".cm-content")).toContainText("B 正文");
+});
+
+test("vault 切换清空、外部只读与恢复会话都不带历史", async ({ page }) => {
+  const vaultB: VaultFixture & { root: string } = {
+    root: "/Users/alex/notes-vault-b",
+    vault_id: "fixture-vault-b",
+    entries: [{ path: "other.md", kind: "file", size: DOC_D.length, mtime_ms: 0 }],
+    files: { "other.md": DOC_D },
+    links: {},
+  };
+  const rows: VaultListRow[] = [
+    { id: "fixture-vault", path: "/Users/alex/demo-vault", name: "demo-vault", available: true, last_opened_at: 2, tab_count: 1 },
+    { id: "fixture-vault-b", path: vaultB.root, name: "notes-vault-b", available: true, last_opened_at: 1, tab_count: 0 },
+  ];
+  await stubTauri(page, vault({ vaults: rows, switchTo: vaultB }));
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  await page.locator(".cm-lp-link", { hasText: "去 B" }).click();
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+
+  await page.locator(".ft-vault").click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".ft-vault-name")).toHaveText("notes-vault-b");
+  await openDoc(page, "other.md", "D 正文");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("other.md");
+  await expect(page.locator(".cm-content")).toContainText("D 正文");
+});
+
+test("外部只读与恢复会话：新会话空历史", async ({ page }) => {
+  await stubTauri(
+    page,
+    vault({ sessions: { "fixture-vault": { tabs: ["nav-b.md"], active: "nav-b.md" } } }),
+  );
+  await page.goto("/");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  await expect(page.locator(".cm-content")).toContainText("B 正文");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+
+  await page.keyboard.press("Meta+p");
+  await expect(page.locator(".lumir-qo")).toBeVisible();
+  await page.keyboard.type(EXTERNAL_PATH);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lumir-qo")).toBeHidden();
+  await expect(page.locator(".cm-content")).toContainText("external nav body");
+  await page.keyboard.press("Meta+[");
+  await expect(page.locator(".cm-content")).toContainText("external nav body");
+});

@@ -3229,6 +3229,23 @@ const COPY_TABLE = {
     zh: "仍有保存正在进行，暂时无法放弃；请稍后重试",
     en: "A save is still in progress, so changes can't be discarded right now. Try again in a moment.",
   },
+  // 当前标签的文档访问历史（change unify-document-navigation-dec06）：两条命令标签 +
+  // 两条绑定的键位来由。⌘[ / ⌘] 与 ⇧⌘[ / ⇧⌘] 的区分见 D1127 / D1128；Back / Forward
+  // 只操作当前标签的文档替换，不切换标签、不写全局历史。
+  D1125: { zh: "后退", en: "Back" },
+  D1126: { zh: "前进", en: "Forward" },
+  D1127: {
+    zh: "⌘[ 回到当前标签的上一个文档（Back）。不占用 ⇧⌘[：物理 ⌘⇧[ 经 SHIFTED_SYMBOLS 归一成 Cmd-{，仍归 tab.prev（上一个标签）；⌘[ 与 ⌘⇧[ 因此是两条互不抢占的绑定。只操作当前标签的文档替换，不切换标签、不写全局历史",
+    en: "⌘[ goes back to the previous document in the current tab. ⇧⌘[ is not taken: physical ⌘⇧[ normalizes through SHIFTED_SYMBOLS to Cmd-{, which still points at tab.prev (previous tab); ⌘[ and ⇧⌘[ are two non-overlapping bindings. Back only replaces the current tab's document; it does not switch tabs or keep global history",
+  },
+  D1128: {
+    zh: "⌘] 前进到当前标签的下一个文档（Forward）。不占用 ⇧⌘]：物理 ⌘⇧] 经 SHIFTED_SYMBOLS 归一成 Cmd-}，仍归 tab.next（下一个标签）；⌘] 与 ⌘⇧] 因此是两条互不抢占的绑定。只操作当前标签的文档替换，不切换标签、不写全局历史",
+    en: "⌘] goes forward to the next document in the current tab. ⇧⌘] is not taken: physical ⌘⇧] normalizes through SHIFTED_SYMBOLS to Cmd-}, which still points at tab.next (next tab); ⌘] and ⇧⌘] are two non-overlapping bindings. Forward only replaces the current tab's document; it does not switch tabs or keep global history",
+  },
+  // save.guard 的 {action} 需要小写动词短语：命令标签 D1125 / D1126（"Back" / "Forward"）
+  // 直接塞进英文模板会得到 "can't Back"；动作短语因此单独取号。
+  D1129: { zh: "后退到上一个文档", en: "go back to the previous document" },
+  D1130: { zh: "前进到下一个文档", en: "go forward to the next document" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
