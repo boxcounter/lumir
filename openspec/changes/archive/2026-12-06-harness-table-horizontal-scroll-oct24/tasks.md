@@ -56,7 +56,8 @@
       视觉套件 826 passed / 1 skipped，未新增或更新像素基线
 - [x] 6.4 `bash scripts/docs-check.sh` PASS / `openspec validate --all --strict` 42/42 PASS /
       `node scripts/acceptance/run.mjs --check` PASS
-- [ ] 6.5 证据与完工报告对账后提交（source only），TowerComplete
+- [x] 6.5 证据与完工报告对账后提交（source only），TowerComplete —— 实现提交
+      `5b940b1e`、合并 `ff34a830` 已于 2026-10-24 入 master，书面未勾属收尾遗漏，2026-12-06 归档前补勾
 
 ## 7. 归档（节点 2）
 

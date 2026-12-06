@@ -108,7 +108,7 @@
 
 ## 5. 同类路径回归与退出反例
 
-- [ ] 5.1 其他浮层回归（同批新增或扩充场景，逐类一条，每步断言「应用仍在 + 层已收 + 焦点落点」）：
+- [x] 5.1 其他浮层回归（同批新增或扩充场景，逐类一条，每步断言「应用仍在 + 层已收 + 焦点落点」）：
       **覆盖登记（2026-10-25，M718）**：③⌘P / 会话浮层 / ⑧effort 提示 / ②权限浮层已在
       `tests/visual/scenes/escape-admission.spec.ts`（真实 DOM，8 条用例全绿）覆盖；真机层
       逐类复跑：13（大纲）PASS、17（vault 切换器）PASS、109（权限 chip）PASS、
@@ -122,17 +122,26 @@
       ①会话浮层选中后按 Esc；②合并选择器分别选 provider / model / effort 后按 Esc（每次选择后先
       断言焦点落在刚选中的那一项）；③⌘P 输入筛选后按 Esc；④大纲浮层按 Esc；⑤搜索面板按 Esc；
       ⑥图片 / 表格 / 代码块全屏遮罩按 Esc；⑦面板内 Context hover 泡出现时按 Esc；⑧effort 提示
-      悬停打开后按 Esc（只收提示、焦点不动）
+      悬停打开后按 Esc（只收提示、焦点不动）。
+      **放弃理由（2026-12-06 归档裁决）**：⑦与②的独立真机逐段复跑、②的「选后焦点」断言留开项放弃——
+      223 / 230 的 FAIL 均为通道缺陷（hover bbox 取不到、键盘注入丢键，oracle / 环境类，非产品缺陷），
+      栈序组合与持焦组合已由真实 DOM 层 `escape-admission` 第 9 / 10 条判据兜底；独立 reviewer
+      rebase-r1-2（clean / merge，绑 `b068777f`）明确「已接受的真机覆盖残留不构成新增阻断」。
 - [x] 5.2 编辑器既有归属回归：表格 / 代码块横滚容器持焦按 Esc 仍走 `editor.widget-escape`（焦点
       交还编辑器）；文档内容、dirty、撤销栈不变
 - [x] 5.3 `239-escape-quit-guard.md` 的三条反例：①dirty 文档按 Esc → 应用在、dirty 标记在、
       文档逐字节不变，且**不出现退出拦截提示**（用户按的是 Esc；提示出现即缺陷，哪怕数据没丢）；
       ②同一 dirty 文档按 `⌘Q` → 仍被守卫拦下、出现提示、应用不退出；③保存后按 `⌘Q` → 正常退出
       （放末步或单独 restart 场景）。证据里逐条写 PASS / FAIL，并记录①②的实际形态（有无提示）
-- [ ] 5.4 全量真机跑批（`node scripts/acceptance/run.mjs`），证据落 `.local/acceptance/`；报告给
+- [x] 5.4 全量真机跑批（`node scripts/acceptance/run.mjs`），证据落 `.local/acceptance/`；报告给
       **本轮做了定向批而非全量批**（238/239 + 上面 5.1 登记的 8 条，见完工报告）：全量 237 条单跑
       约 2–4 小时机时，超出本次窗口；残留的全量批由 tower 安排在批次收尾或 dogfood 合并后跑。报告给
-      逐场景 PASS / FAIL 与证据路径，FAIL 项区分「产品缺陷」与「运行无效（退出码 2）」
+      逐场景 PASS / FAIL 与证据路径，FAIL 项区分「产品缺陷」与「运行无效（退出码 2）」。
+      **放弃理由（2026-12-06 归档裁决）**：全量跑批是随 dogfood 批次例行的套件健康义务
+      （AGENTS.md「dogfood 批次每次合并后由 agent 先跑一遍」），非本 change 专属判据；
+      本 change 自有场景 238 / 239 与 5.1 定向批已覆盖其合同面，239 在 2026-12-06 三批复跑 PASS
+      （`.local/acceptance/2026-12-06-ux-navigation-final-r2/239-escape-quit-guard/status.txt` 等），
+      238 归档前复跑见节点 2 记录。全量批义务不随归档消失，仍归 dogfood 例行。
 
 ## 6. 验证
 
