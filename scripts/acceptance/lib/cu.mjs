@@ -1,26 +1,97 @@
-// KimiCU MCP 客户端 —— 验收套件驱动真实 app 的唯一通道。
+// 驱动（driver）MCP 客户端 —— 验收套件驱动真实 app 的唯一通道。
 //
 // 为什么直接说 stdio JSON-RPC 而不是让 agent 手动调 MCP 工具：套件要能「一条命令跑完」，
 // 且断言必须确定性（同一场景两次跑得到同一判定）。agent 手调的路径无法固化成制品。
-// 这里复用 KimiCU 官方 MCP server 本体（`kimi-cu mcp`，与 kimi-code 插件同一入口），
-// 因此不引入任何新依赖，也不绕过设计不变量——事件注入仍由 KimiCU launchd 服务在后台
-// 执行，不改前台、不动真实鼠标。
+//
+// **驱动是 harness 无关的能力端口**：本文件只认「一个 stdio JSON-RPC 的 MCP server，暴露套件的
+// 8 个工具（`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` / `set_value` /
+// `scroll` / `perform_secondary_action`）」，不认任何具体 harness。驱动实现由 `LUMIR_CU_BIN` 指定，
+// 本仓提供的实现见 `scripts/acceptance/drivers/`；事件注入仍由驱动自己在后台执行，
+// 不改前台、不动真实鼠标。
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 
-const DEFAULT_BIN = "/Applications/KimiCU.app/Contents/MacOS/kimi-cu";
+/** 驱动命令的环境变量名（2026-12-06 起；旧名直接切断，不留别名——零外部消费者）。 */
+export const DRIVER_ENV = "LUMIR_CU_BIN";
+/** 显式选「会话内 agent 传输」的环境变量名（本批未实现，选它如实报错，不静默降级）。 */
+export const AGENT_MODE_ENV = "LUMIR_CU_AGENT";
 
 /**
- * KimiCU `press_key` 的键名 DSL 归一（M379；早期 backlog「验收套件 `press_key` 键名 DSL 没有 `-` 的拼法」条，
+ * 已知外部驱动的注册表：**当前为空**——套件不内置任何 harness 的安装路径，缺省即「无默认外部驱动」。
+ * 要接一个 harness，就在 `scripts/acceptance/drivers/` 下放一个驱动实现并用 `LUMIR_CU_BIN` 指过去；
+ * 往这里加条目等于给主干引入 harness 专有路径，违反「harness 无关」硬规则。
+ */
+export const KNOWN_EXTERNAL_DRIVERS = Object.freeze([]);
+
+/**
+ * 缺驱动时的报错文案：**单一真源**（`cu.mjs` 的 spawn 失败与 `run.mjs` 的 preflight 都调它）。
+ *
+ * 文案纪律：MUST NOT 出现任何 harness 的专有名词或安装脚本（换一个 harness 时这段话仍然成立），
+ * 且必须给出可执行的下一步。回归测试见 `cu.test.mjs` 的「缺驱动报错」两条（含反向必红）。
+ */
+export function missingDriverMessage(reason) {
+  return [
+    `没有可用的 GUI 驱动：${reason}`,
+    "下一步（二选一）：",
+    `  1. 配一个驱动：${DRIVER_ENV}=<命令> node scripts/acceptance/run.mjs …`,
+    "     <命令> 会被以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server，暴露套件的 8 个工具；",
+    "     本仓提供的驱动实现见 scripts/acceptance/drivers/（每个 harness 一个适配实现）。",
+    `  2. 显式选 agent 模式：${AGENT_MODE_ENV}=1 node scripts/acceptance/run.mjs …`,
+    "     （会话内 agent 传输本批未实现，选它会如实报错，不静默降级到别的通道。）",
+    `发现顺序：显式参数 > ${DRIVER_ENV} > 已知外部驱动（当前注册表为空）> ${AGENT_MODE_ENV}；`,
+    "任何一步都没有就停在这里，不会静默降级。",
+  ].join("\n");
+}
+
+/** 显式选了 agent 模式时的报错（本批 Non-goal：不做会话内 agent 传输）。 */
+export function agentModeMessage() {
+  return (
+    `${AGENT_MODE_ENV}=1 已显式选中 agent 模式，但会话内 agent 传输本批未实现（Non-goal）——` +
+    `请改配 ${DRIVER_ENV}=<命令> 指向一个 stdio MCP 驱动。`
+  );
+}
+
+/**
+ * 驱动发现（**显式顺序，MUST NOT 静默降级**）：
+ *   1. 显式参数（`CuClient.start({ bin })`）；
+ *   2. `LUMIR_CU_BIN` 环境变量；
+ *   3. 已知外部驱动（`KNOWN_EXTERNAL_DRIVERS`，当前为空）；
+ *   4. 显式 agent 模式（`LUMIR_CU_AGENT=1`）——本批未实现，如实报错。
+ * 都没有 → 抛 `CuError`（文案见 `missingDriverMessage`）。
+ *
+ * 环境变量给的是**命令**而不是路径：不含 `/` 的值交给 `spawn` 走 PATH 解析，只有含 `/` 的才按
+ * 路径核存在性（核不到就报错，不静默换别的驱动）。
+ */
+export function resolveDriverBin({ explicit, env = process.env, exists = existsSync } = {}) {
+  if (explicit) return { bin: explicit, source: "explicit" };
+  const fromEnv = env[DRIVER_ENV];
+  if (fromEnv) {
+    if (fromEnv.includes("/") && !exists(fromEnv)) {
+      throw new CuError(
+        `${DRIVER_ENV} 指向的驱动不存在（${fromEnv}）。\n${missingDriverMessage(`${DRIVER_ENV} 配错了路径`)}`,
+      );
+    }
+    return { bin: fromEnv, source: DRIVER_ENV };
+  }
+  for (const known of KNOWN_EXTERNAL_DRIVERS) {
+    if (exists(known.bin)) return { bin: known.bin, source: `known:${known.name}` };
+  }
+  if (env[AGENT_MODE_ENV] === "1") throw new CuError(agentModeMessage());
+  throw new CuError(missingDriverMessage(`未配 ${DRIVER_ENV}，也没有已知外部驱动`));
+}
+
+/**
+ * 驱动 `press_key` 的键名 DSL 归一（M379；早期 backlog「验收套件 `press_key` 键名 DSL 没有 `-` 的拼法」条，
  * 原文见 git 历史；现行归一就在本文件与 README 的 `key` / `keys` 条；M324 现场）。
  *
  * `-` 在 DSL 里是**修饰键分隔符**（与 `+` 同义，实测 `a-b` 报 `unknown modifier \`a\``），
- * 因此字面量连字符没有拼法：`press_key("-")` 报 `error: empty key DSL`（本机实测，0.5.11），
+ * 因此字面量连字符没有拼法：`press_key("-")` 报 `error: empty key DSL`（本机实测），
  * 而键名表里有 `minus`。这里只做三处确定性改写：
  *   - 整串恰为 `-` → `minus`（`keys: ["-"]` / `key: "-"` 这条最常用的写法）；
  *   - `+` 分隔后某一段恰为 `-` → `minus`（`cmd+-` 这类 chord 里的主键）；
  *   - 整串恰为一个空格 → `space`（M455：空格同样没有字面量拼法，`press_key(" ")` 报
  *     `error: empty key DSL`——场景 144 键入 `alpha beta gamma` 时踩到；键名表里有 `space`）。
- * 其余含 `-` 的形态（`Cmd--` 之类）歧义不可消除，原样透传让 KimiCU 如实报错——不猜。
+ * 其余含 `-` 的形态（`Cmd--` 之类）歧义不可消除，原样透传让驱动如实报错——不猜。
  *
  * 位置放在这一层（而不是场景层）：`do: key` 与 `do: keys` 都经 `drive.pressKey` 落到这里，
  * 单一入口；同时**不改场景侧的键名字面量**，`keys` 动作的可打印字符判定与回读期望值仍按
@@ -46,9 +117,10 @@ export class CuClient {
   #stderr = [];
   #spawnError = null;
 
-  static async start({ bin = process.env.KIMICU_BIN ?? DEFAULT_BIN } = {}) {
+  static async start({ bin } = {}) {
     const client = new CuClient();
-    await client.#spawn(bin);
+    const { bin: resolved } = resolveDriverBin({ explicit: bin });
+    await client.#spawn(resolved);
     return client;
   }
 
@@ -56,14 +128,14 @@ export class CuClient {
     try {
       this.#proc = spawn(bin, ["mcp"], { stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) {
-      throw new CuError(`无法启动 KimiCU MCP server（${bin}）：${e.message}`);
+      throw new CuError(`无法启动驱动 MCP server（${bin}）：${e.message}\n${missingDriverMessage("驱动进程起不来")}`);
     }
     // spawn 失败（ENOENT 等）走 'error' 事件，不经同步 try/catch。这里**不 throw**（会变成
     // uncaughtException，进程带栈崩溃、绕过 README 的退出码约定），改为存下错误并 reject 在飞请求，
     // 让 initialize 正常 reject → run.mjs 走「运行失败 = exit 2」的路径留痕。
     this.#proc.on("error", (e) => {
       this.#spawnError = new CuError(
-        `KimiCU 不可用（${bin}）：${e.message}。安装：curl -fsSL https://cdn.kimi.com/kimi-computer-use/latest/setup_macos.sh | bash`,
+        `驱动不可用（${bin}）：${e.message}\n${missingDriverMessage("驱动进程起不来")}`,
       );
       for (const { reject } of this.#pending.values()) reject(this.#spawnError);
       this.#pending.clear();
@@ -72,7 +144,7 @@ export class CuClient {
     this.#proc.stdout.on("data", (d) => this.#onData(d.toString()));
     this.#proc.on("exit", (code) => {
       for (const { reject } of this.#pending.values()) {
-        reject(new CuError(`KimiCU MCP server 退出（code=${code}）：${this.#stderr.join("").slice(-500)}`));
+        reject(new CuError(`驱动 MCP server 退出（code=${code}）：${this.#stderr.join("").slice(-500)}`));
       }
       this.#pending.clear();
     });
@@ -137,7 +209,7 @@ export class CuClient {
     });
   }
 
-  /** 调一个 KimiCU 工具；返回 { text, image, json }。工具自报 ok:false 时抛 CuError。 */
+  /** 调一个驱动工具；返回 { text, image, json }。工具自报 ok:false 时抛 CuError。 */
   async call(name, args = {}, { timeoutMs = 30_000 } = {}) {
     const res = await this.#request("tools/call", { name, arguments: args }, timeoutMs);
     const blocks = res?.content ?? [];
@@ -161,7 +233,7 @@ export class CuClient {
 
   /** AX 树 + 截图。mode: full | ax | image。
    *
-   *  `disable_diff: true` **无条件**随每次请求发出（M751）：KimiCU 新版缺省回「与上一次快照的
+   *  `disable_diff: true` **无条件**随每次请求发出（M751）：上游新版缺省回「与上一次快照的
    *  增量 diff」，只给 pid/mode 时第二次读取拿到空 diff——空 diff 与「真的没有节点」在文本上
    *  无法区分，`settle` / `waitFor` 与 `ax.*` 断言会因此在空树上静默成立或静默判红。每一次
    *  读取都要能独立断言整棵树，所以不做「第二次才补」。口径与现场见 scripts/acceptance/README.md
@@ -211,9 +283,9 @@ export class CuClient {
     return this.call("set_value", { pid, index, value });
   }
 
-  /** 滚动（M379 接入场景 DSL）：KimiCU 的 scroll 四种定位方式都透传——`index`（快照节点，
+  /** 滚动（M379 接入场景 DSL）：驱动的 scroll 四种定位方式都透传——`index`（快照节点，
    *  = 该滚动区）、`page`（整页数，正上负下）、`dx`/`dy`（行式增量，旧口径）、`x`/`y`（截图像素
-   *  落点）。只传进来的字段，不补缺省值：KimiCU 侧「没给就是没给」，补 0 会变成另一种语义。
+   *  落点）。只传进来的字段，不补缺省值：驱动侧「没给就是没给」，补 0 会变成另一种语义。
    *
    *  自报 `ok:false`（没检测到位移 / 已到末尾）由 `call()` 一律抛 CuError——那一刻**不许当成功**
    *  静默放过：后面的「某行在视口内」类断言会对着没滚动的现场判红/假绿（REVIEW.md 「读不到当成空」条同族）。 */

@@ -194,9 +194,15 @@ item 13 与所有 13x 前缀场景——按「跑第 13 项」的读法把整个
 前提：本机已装**当前 harness 的 computer use 能力**对应的 GUI 通道，并授予辅助功能 + 屏幕录制
 （各 harness 的安装路径与重注册方式见 [docs/process/harness/](../../docs/process/harness/)）。套件自身零新增
 依赖——只用 Node 内置模块 + 仓库已有的 `js-yaml`；GUI 通道经**驱动**（driver）接入：驱动把 harness 侧的
-computer use 能力翻译成套件的 8 个工具。现行驱动实现（`lib/cu.mjs`）对接的 MCP server 与二进制路径见
-[docs/process/harness/kimi-code.md](../../docs/process/harness/kimi-code.md)；接入别的 harness 的 computer use
-能力属驱动层解耦 change。
+computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state` / `press_key` / `click` /
+`type_text` / `set_value` / `scroll` / `perform_secondary_action`）。
+
+**驱动由 `LUMIR_CU_BIN=<命令>` 指定**（2026-12-06 起；旧环境变量名直接切断，不留别名）：缺省**无默认外部
+驱动**，`<命令>` 会被以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server。发现顺序显式：
+显式参数 > `LUMIR_CU_BIN` > 已知外部驱动（当前注册表为空）> 显式 agent 模式（`LUMIR_CU_AGENT=1`，
+会话内 agent 传输本批未实现）；任何一步都没有就退出码 2，**不静默降级**。本仓提供的驱动实现见
+[scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)（每个 harness 一个适配实现），各 harness 的
+驱动入口与环境变量见 [docs/process/harness/](../../docs/process/harness/)。
 
 ### 生产反向断言（Web 验收装配）
 
@@ -334,7 +340,7 @@ LS 数据库里指向一个已删除的路径。
 ## 它做了什么
 
 1. **起真实 app**：`pnpm tauri dev`（WKWebView，非 chromium 近似）。
-2. **驱动**：经当前 harness 的 computer use 能力（stdio JSON-RPC 的 MCP server）读 AX 树 / 截图 / 注入键盘与点击；现行驱动实现的入口见 [docs/process/harness/kimi-code.md](../../docs/process/harness/kimi-code.md)。
+2. **驱动**：经 `LUMIR_CU_BIN` 指定的驱动（stdio JSON-RPC 的 MCP server）读 AX 树 / 截图 / 注入键盘与点击；驱动实现见 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)。
 3. **断言**：AX 文本、编辑器文档文本、磁盘文件（sha256 / mtime / 内容 / glob）。
 4. **落证**：`.local/acceptance/<日期>/<场景>/`（git 外）。
 
@@ -344,7 +350,7 @@ runner 在启动前做预检，不满足直接退出且不产生半截证据：
 
 | 检查 | 规则 | 为什么 |
 |---|---|---|
-| computer use 能力可用（驱动通道） | 二进制不存在即报错并给安装命令（安装方式见 [docs/process/harness/](../../docs/process/harness/)） | 驱动通道缺失时跑也是白跑 |
+| 驱动可用（GUI 通道） | 未配 `LUMIR_CU_BIN`、或它指向的驱动不存在 / 起不来，即报错并给出下一步（退出码 2；判据与文案见 `lib/cu.mjs` 的 `resolveDriverBin` / `missingDriverMessage`） | 驱动通道缺失时跑也是白跑；文案 MUST 中性（不含任何 harness 专有名词或安装脚本） |
 | 磁盘水位 | `< 2G` 拒绝启动（可选显式绕过，见下） | 真机实例触发 cargo/vite 时 ENOSPC 硬失败（批次四实证） |
 | 同机已有 Lumir 实例 | 检出**安装版**（`*.app/Contents/MacOS/lumir`）或**残留的开发实例**（`target/debug/lumir`）即拒绝启动，消息给出 pid 与清除指引（退出码 2）；挡住之后怎么处理按「被挡住的非在途实例：可代为正常退出」判归属，不要一律 `kill` | 在场的第二个实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id 自 M622 起已独立，但前台 / AX 归属仍是全机共享资源），**静默**改变「前台焦点归谁」这个所有键盘 / 鼠标动作的前提，产出一串与产品缺陷无法区分的假 FAIL（REVIEW.md 「键盘注入丢键」条；2026-10-13 的复跑就是在这样的现场上跑的） |
 | 打包实例身份 | bundle flavour 下从产物 `Contents/Info.plist` 读 `CFBundleIdentifier`，必须等于 `com.lumir.app.acceptance`（≠ 产品 id `com.lumir.app`），否则拒绝启动（退出码 2） | 同 bundle id 的验收副本点通知会被 LaunchServices 解析到安装版（M619 的根因）；漏了构建期 `--config` 的产物在这里就红，不留假绿（见「实例 flavour」） |

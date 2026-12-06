@@ -15,12 +15,12 @@
 // （显式覆写 `LUMIR_ACCEPTANCE_VAULT` 到别的 vault 则跳过锁，按「各自隔离」并行——见下方 acquireRmachineLock）。
 //
 // 设计（docs/process/real-machine-acceptance.md）：起真实 app（`pnpm tauri dev`，WKWebView 非
-// chromium 近似）→ KimiCU 驱动 → AX/内容断言 + 截图证据 → .local/acceptance/<日期>/（git 外）。
+// chromium 近似）→ 驱动（driver，MCP stdio）→ AX/内容断言 + 截图证据 → .local/acceptance/<日期>/（git 外）。
 // 每个场景前重置验收 vault、重置隔离配置、重启 app——场景之间零串扰，代价是每次重启几秒。
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { CuClient } from "./lib/cu.mjs";
+import { CuClient, resolveDriverBin } from "./lib/cu.mjs";
 import {
   acceptPort,
   acceptanceBundleId,
@@ -442,7 +442,7 @@ function defaultVaultDir() {
 
 /**
  * 起实例前的环境预检（tower 纪律，2026-09-16）：
- * - KimiCU 不存在 → 直接说清安装命令，不要跑到一半才发现；
+ * - 驱动不可用 → 直接说清怎么配（`LUMIR_CU_BIN`），不要跑到一半才发现；
  * - 磁盘水位 < 2G 不起真机实例（cargo/vite 会 ENOSPC 硬失败，批次四实证）；
  * - **同机已有 Lumir 实例在场**（安装版 / 残留的开发实例）→ 拒跑并给出 pid 与按归属分档的清除指引
  *   （M478 / M689）；
@@ -450,12 +450,10 @@ function defaultVaultDir() {
  *   `pnpm tauri dev` 在跑，机器负载与 AX 稳定性都会受影响）。
  */
 async function preflight() {
-  const bin = process.env.KIMICU_BIN ?? "/Applications/KimiCU.app/Contents/MacOS/kimi-cu";
-  if (!existsSync(bin)) {
-    throw new Error(
-      `KimiCU 未安装（${bin}）。安装：curl -fsSL https://cdn.kimi.com/kimi-computer-use/latest/setup_macos.sh | bash`,
-    );
-  }
+  // 驱动发现走 `resolveDriverBin`（单一真源，与 `CuClient.start` 同一份）：显式顺序、
+  // 不静默降级、报错文案中性且可执行。这里提前跑一次，是为了让「没配驱动」在碰任何机器
+  // 资源之前就退出码 2，而不是跑到一半才发现。
+  resolveDriverBin();
   const { statfsSync } = await import("node:fs");
   const fs = statfsSync(repoRoot());
   const freeGb = (fs.bavail * fs.bsize) / 1e9;
@@ -566,17 +564,20 @@ function assertNoForeignLumir() {
  * 没有恢复步骤——安装版保持关闭，需要时由用户自己启动（Alex 2026-11-26 决定）。
  */
 async function runPausePhase() {
-  const kimi = process.env.KIMICU_BIN ?? "/Applications/KimiCU.app/Contents/MacOS/kimi-cu";
-  if (!existsSync(kimi)) {
+  // 驱动不可用时**零副作用**退出（不激活、不点菜单、不 ⌘Q）：安装版暂停要 AX 通道，
+  // 没驱动就什么都不做。
+  try {
+    resolveDriverBin();
+  } catch (e) {
     throw new PauseFailed(
-      `KimiCU 未安装（${kimi}）：安装版暂停需要 AX 通道，本次零副作用退出（未触碰安装版）。` +
-        "安装：curl -fsSL https://cdn.kimi.com/kimi-computer-use/latest/setup_macos.sh | bash",
+      `${e instanceof Error ? e.message : String(e)}\n` +
+        "安装版暂停需要 AX 通道，本次零副作用退出（未触碰安装版）。",
     );
   }
   const ensureCu = async () => {
     if (!cu) {
       cu = await CuClient.start();
-      log("KimiCU MCP 已连接（安装版暂停阶段）\n");
+      log("驱动 MCP 已连接（安装版暂停阶段）\n");
     }
     return cu;
   };
@@ -589,8 +590,8 @@ async function runPausePhase() {
     readBundleId: (appPath) => readBundleId(appPath),
     activate: (pid) => activateByPid({ pid }).then(() => undefined),
     readLog: (pid) => readSaveAllLog({ pid, readState }),
-    // 保存全部走与场景 880/880b 相同的按 pid 原生菜单 helper（File → Save All），不读 KimiCU
-    // 的折叠菜单栏——真实安装版的 `AXMenuBarItem` 在 KimiCU 文本里不是可点节点。
+    // 保存全部走与场景 880/880b 相同的按 pid 原生菜单 helper（File → Save All），不读驱动
+    // 的 AX 文本——真实安装版的 `AXMenuBarItem` 在驱动文本里不是可点节点（菜单栏被折叠）。
     triggerSaveAll: (pid) => triggerSaveAllMenuItem({ pid }),
     waitSaveAll: (pid, baseline) =>
       waitSaveAllCompletion({
@@ -767,7 +768,7 @@ async function main() {
 
   if (!cu) {
     cu = await CuClient.start();
-    log("KimiCU MCP 已连接\n");
+    log("驱动 MCP 已连接\n");
   }
 
   const results = [];
@@ -977,7 +978,7 @@ async function main() {
       markPhase();
     } catch (e) {
       markPhase();
-      // 基建错误（app 起不来 / 前端未就绪 / KimiCU AX 服务退化 / 动作内部的重启起不来）与产品
+      // 基建错误（app 起不来 / 前端未就绪 / 驱动侧 AX 服务退化 / 动作内部的重启起不来）与产品
       // 判红分开表达：前者整场标 INVALID、整轮退出码升到 2（本次读数不可用于判产品缺陷，请复跑），
       // 后者照旧 FAIL（退出码 1）。混在一起时复盘只能靠人读步骤形态区分——M281 实证（finding
       // `.tower/comms/findings/20260928-worker-impl-goto-line-c-improve-0-1-pass-1.md`，退出码
