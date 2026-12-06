@@ -44,11 +44,12 @@
 ## 4. 验证
 
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 4.2 `scripts/gate.sh quick` 绿（改过 ts-rs 导出面时先 `git add` 重导出产物）
+- [x] 4.2 `scripts/gate.sh quick` 绿：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（tip `e9219c5a`）；
+      `scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（tip `b2a68258`；其后 K / L 批只改场景文件与 `COVERAGE.md`）。
 - [x] 4.3 新增 / 修改的断言逐条做**反向必红**实测，两次读数记进证据。至少两条：
       注入项 MUST NOT 出现在 `function_call` 与其 `function_call_output` 之间；
       同一 `request_id` 重复到达只入队一次。
-- [ ] 4.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
+- [x] 4.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见
       `docs/process/openspec-workflow.md`「状态分列」）；失败项按四类归因，不混算。
 
 ## 5. 抢占语义（Alex 2026-12-06 裁决 (b)）

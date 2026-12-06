@@ -135,10 +135,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 后端 `1edf7136`（§1.1–1.8）+ 前端 `ae908879`（§2.1–2.5）+ 判别键 `4780c038` + 评审返修 E 批 |
+| implemented | 是 | 分支 `feat/harness-steer-message-dec06`，tip `e9219c5a`（未合并）：后端 `1edf7136`（§1.1–1.8）+ 前端 `ae908879`（§2.1–2.5）+ 判别键 `4780c038` + 评审返修 E `66b78fdb` / F `227498fa` / G `ea9ceead` / H `987fb85e` / I `95ee772e` / J `b2a68258`（真机首跑返修）/ K `9ceca14f` / L `e9219c5a`；已 merge `origin/master`（`d3fbc028`，4 个 openspec 文件的 add/add 冲突取分支版本） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 部分：本地门禁两条环境性 FAIL（沙箱），套件本体已跑通 | `scripts/gate.sh quick` → `GATE RESULT: 11/13 PASS（SKIP 0）`（退出码 1，FAIL = `cargo-test` 的 4 条 setgid / Finder AppleScript `-10004` 与 `perf-fixture-tests` 的 `spawn EPERM`，均已在基线 commit 上复现）；视觉套件本体 `2167 passed / 13 skipped / 0 failed`（`scripts/gate.sh visual` 的 `visual-regression` 一步只因 `playwright install` 的 dirlock EPERM 判红）。**全绿读数待无沙箱终端复跑。** |
-| native PASS | 否：真机未跑，等解耦 shim | 9 条真机场景（item 900–908）只做了静态校验 `node scripts/acceptance/run.mjs --check`（退出码 0）与 `COVERAGE.md` 重新生成（335 场景 / 301 item；core 37 / full 288 / bundle 5 / evidence 5）；真机跑批需 KimiCU + 桌面时段 |
+| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（**tip `e9219c5a`**，编排方跑；独立评审在同 tip 复跑同读数）；`scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（**tip `b2a68258`**；其后的 K `9ceca14f` / L `e9219c5a` 只改 `scripts/acceptance/scenarios/**` 与 `COVERAGE.md`，未碰 CSS 与面板代码，故该读数对最终 tip 有效）。日志：`.local/missions/steer-dec06/gate-quick-steer-final.log`、`gate-visual-final-j.log` |
+| native PASS | 是 | 9 条真机场景（item 900–908，DSH 驱动）全部 PASS：首跑 `4 PASS / 5 FAIL / 0 INVALID`（`.local/acceptance/2026-12-07-steer/`）→ r2 `8 PASS / 1 FAIL / 0 INVALID`（`-steer-r2/`）→ 901 单跑 `PASS 13/13`（`-steer-r3-901/`）。首跑暴露的两处产品缺陷（收口转新一轮不开轮次闸门、live 吞 `tool_call.status="not_run"`）与两处 oracle 缺陷（908 键序假设、901 恒红断言）已在 J / K / L 批修掉并被 r2 / r3 的机器读数证实 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
