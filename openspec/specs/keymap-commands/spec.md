@@ -711,7 +711,15 @@ key equivalent，菜单键等价在 NSApplication 分发阶段就被截获，web
 
 ### Requirement: 链接跟随——⌘⏎ 与 ⌘-Click 同一命令
 
-系统 SHALL 提供一个链接跟随命令承担「激活光标/点击处的链接」，命令 id SHALL 为 `link.follow`，作用域 SHALL 为 `global`，默认绑定 SHALL 为 `⌘⏎`。该 id 取代 `wikilink.follow`（命令跟随的已经是**链接**这件事本身，不再只管 wikilink；旧 id 不再使用，`[keys]` 配置里引用旧 id 会按既有口径产生未知命令 warning 并忽略该条）。⌘-Click SHALL 走同一条命令实现——鼠标路径就地判定（键位表只管键盘），MUST NOT 衍生第二套跟随逻辑。
+系统 SHALL 提供一个链接跟随命令承担「激活光标/点击处的链接」，命令 id SHALL 为 `link.follow`，作用域 SHALL 为 `global`，默认绑定 SHALL 为 `⌘⏎`。该 id 取代 `wikilink.follow`（命令跟随的已经是**链接**这件事本身，不再只管 wikilink；旧 id 不再使用，`[keys]` 配置里引用旧 id 会按既有口径产生未知命令 warning 并忽略该条）。鼠标路径 SHALL 与键盘路径共用同一条命令实现：普通点击、⌘-点击与 ⌘⏎ 都落到同一份链接判定与打开链路，MUST NOT 衍生第二套跟随逻辑。
+
+指针落点 SHALL 按手势区分（与文件树同一套口径，见 `multi-tabs` 的打开语义）：
+
+- **普通点击**（无修饰主键）：应用内笔记（wikilink / 相对路径 md）落到**当前标签**；当前标签有未保存修改时退回新标签（复用文件树的 dirty 规则）。外链 / vault 内资产 / 纯锚点 MUST NOT 在普通点击上产生打开请求（保持既有安全语义），普通点击对这些形态不消费事件。
+- **⌘-点击**：应用内笔记落到**新标签**并激活；外链 / vault 内资产 / 纯锚点照旧激活。
+- **⌘⏎**：与 ⌘-点击同落点（应用内笔记新标签），外链 / 资产 / 锚点的行为不变。
+
+普通点击的导航判定 SHALL 在**抬起时**完成：按下只记录按压位置与命中的链接（MUST NOT `preventDefault`、MUST NOT 预导航），抬起时指针位移不超过点击抖动才算点击；拖拽 MUST 保留原生选段与「第一次 drag 只进入源码」的既有口径，不导航。**抬起时 SHALL 重新检查修饰键**：按下之后才按下的 Shift / Alt / Ctrl / Meta 任一键 MUST 让本次手势不导航（MUST NOT 只看按下那一刻的修饰状态）。**抬起时 SHALL 重新检查源会话身份**：按下之后前台会话或它的路径发生变化（键盘切标签、另一命令换文档）MUST 让本次手势作废。**任何 mouseup（含落在编辑器外的抬起）SHALL 清理按压记录**；过期记录 MUST NOT 参与下一次手势。双击的第二下 MUST NOT 再次导航。导航之后紧邻的 `click` SHALL 被吞掉，MUST NOT 落到新文档的同坐标链接上。普通点击同样 SHALL 落下 `link_open` 诊断事件（与 ⌘ 手势同一组字段，`outcome` 反映实际结果）。
 
 跟随 SHALL 按键盘路径的当前选区（head）或鼠标路径的点击位置判定，按链接类别分流（分类口径见 `editor-live-preview` 的链接形态矩阵）：
 
@@ -1867,3 +1875,50 @@ token，两者 MUST 互不干扰。
 
 - **WHEN** 以只读 code 模式打开含列表形态文本的非 md 文件，按下 TAB / SHIFT+TAB
 - **THEN** 文档内容与之前逐字节相同（只读保证不因命令的模型调整而放宽）
+
+### Requirement: 文档访问历史键位
+
+系统 SHALL 为每标签文档访问历史（见 `multi-tabs` 的「每标签的文档访问历史」）提供两条全局
+命令：`nav.back` 与 `nav.forward`，作用域 SHALL 为 `global`（标签级对象，焦点在文件树 /
+搜索框 / 浮层 / harness composer 内时同样要能按）。默认绑定 SHALL 为 `⌘[` → `nav.back`、
+`⌘]` → `nav.forward`，token 形态 SHALL 为未 Shift 的 `Cmd-[` / `Cmd-]`。
+
+`⌘⇧[` / `⌘⇧]` MUST NOT 被这两条命令占用：物理按键的未 Shift 字符形态经既有
+`SHIFTED_SYMBOLS` 归一为 `Cmd-{` / `Cmd-}`，仍归 `tab.prev` / `tab.next`（见标签命令族）。
+表内 MUST NOT 为 `Cmd-Shift-[` / `Cmd-Shift-]` 写第二条绑定；`⌘[` 与 `⌘⇧[` 是两个不同
+token、两条互不抢占的绑定，单测 SHALL 逐对断言。两条命令 MUST NOT 使用 `⌥←` / `⌥→` 一类
+方向键——那些键归文本面的既有移动 / 扩选语义。
+
+两条命令 SHALL 进 `KEY_BINDINGS` 与 `GLOBAL_COMMAND_IDS`，`[keys]` 配置 SHALL 能重绑或解绑，
+`app.describe-bindings` 面板 SHALL 自动列出它们并可看到各自来由（D1127 / D1128）。命令
+MUST NOT 有可见的工具栏按钮——键盘与命令面板是唯一入口。绑定的 `doc` 字段 SHALL 写明取键
+来由、与 `⇧⌘[` / `⇧⌘]` 的零冲突结论，以及「只操作当前标签文档栈」的边界。
+
+#### Scenario: 按下后中途修饰键变化不导航
+
+- **WHEN** 在内部链接上按下主键（未按修饰键），保持按住后依次按下 Shift / Alt / Ctrl / Meta，
+  再抬起
+- **THEN** 四次手势都不导航；当前标签、文档与后台打开请求都不变，原生选区结果保留
+
+#### Scenario: 按下后源会话变化不导航
+
+- **WHEN** 在标签 A 的链接上按下主键，保持按住并用键盘切到标签 C，随后抬起
+- **THEN** 本次手势作废：不打开链接目标、不改变 A 或 C 的文档、不新开标签
+
+#### Scenario: 编辑器外抬起清理过期按压
+
+- **WHEN** 在链接上按下主键、把指针移到编辑器外抬起（mouseup 不在编辑器内），随后从编辑器外
+  重新按下并移回原链接处抬起
+- **THEN** 第二次抬起 MUST NOT 使用第一次残留的按压记录导航；文档与标签不变
+
+#### Scenario: ⌘[ / ⌘] 与 ⌘⇧[ / ⌘⇧] 互不抢占
+
+- **WHEN** 打开两个标签并各自导航过，先后派发 `⌘[`、`⌘⇧[`
+- **THEN** `⌘[` 触发 `nav.back`（当前标签回到上一个文档，标签数不变）；`⌘⇧[` 仍触发
+  `tab.prev`（前台切到上一个标签）；两条命令不因同一物理键的 Shift 形态互相命中
+
+#### Scenario: 键位面板可见并可重绑
+
+- **WHEN** 按 `⌘/` 打开键位面板；另一轮用 `[keys]` 把 `⌘[` 重绑为 `⌃[` 后按 `⌘/`
+- **THEN** 第一轮面板里有 `⌘[ → nav.back` 与 `⌘] → nav.forward` 两行（含来由）；第二轮
+  `nav.back` 的键位显示为 `⌃[`；解绑后仍被列出并标注「未绑定」

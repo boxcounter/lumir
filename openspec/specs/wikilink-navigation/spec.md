@@ -12,9 +12,21 @@ md 模式装饰层 SHALL 在视口内定位 wikilink span（词法范围识别�
 
 普通 `[[…]]` 的编辑态 SHALL 复用 live preview 共享的 `touchesSource` 判据：光标或选区触及 span 时，三态 replace 装饰 MUST 撤下并显露完整源码；选区离开后 SHALL 恢复对应三态。进入后 SHALL 允许按字素逐位移动和编辑，MUST NOT 把整条 wikilink 作为原子步。无 resolver 与 pending 态的原文显示保持现状；pending 转为任一三态时，若选区仍触及 span，MUST NOT 重新隐藏正在编辑的源码。显露与装饰重建 MUST NOT 改写文档。
 
-普通 wikilink widget 只在**无修饰主键且可编辑**时复用 `enterReplacedSource`：点击后编辑器持焦、完整源码显露，空光标落在 target / alias 的源码区内；进入后仍可移动到定界符。Meta / Ctrl / Shift / Alt 主键 MUST 在调用 helper 前直接让开，不得先 `preventDefault`、dispatch 选区、显露或聚焦：Meta 冒泡给既有链接跟随，Ctrl 让回既有系统次级点击与 CM 原生路径，不改变「Meta 激活、Ctrl 不激活」的现行合同；Shift / Alt 保留既有原生手势与选区结果，Shift-click MUST NOT 被折叠为空光标。`EditorState.readOnly` 会话 MUST NOT 通过该入口改变选区或进入编辑态。
+普通 wikilink widget 的指针手势 SHALL 与文件树、标准 Markdown 链接统一（change
+unify-document-navigation-dec06）：**无修饰主键点击**（按下与抬起之间没有拖动）SHALL 跟随
+链接——可编辑会话落到当前标签，当前标签有未保存修改时退回新标签；**Meta-点击** SHALL 新开
+标签并激活。按压相位仍复用 `enterReplacedSource`：可编辑会话按下后编辑器持焦、完整源码显露，
+空光标落在 target / alias 的源码区内（为原生拖选保留落点）；抬起若是点击则以导航收尾，MUST NOT
+把「停在源码编辑态」当作点击的最终结果。Ctrl / Shift / Alt 主键 MUST 在调用 helper 前直接
+让开，不得先 `preventDefault`、dispatch 选区、显露或聚焦：Ctrl 让回既有系统次级点击与 CM 原生
+路径（不激活），Shift / Alt 保留既有原生手势与选区结果（Shift-click MUST NOT 被折叠为空光标）。
+拖拽（指针位移超过点击抖动）SHALL 保留既有源码进入 / 空光标口径，不导航。按下之后才按下的
+Shift / Alt / Ctrl / Meta、或按下之后前台会话 / 路径发生变化（键盘切标签、另一命令换文档）
+同样 MUST 让本次手势作废；任何 mouseup（含落在编辑器外）SHALL 清理按压记录，过期记录 MUST NOT
+参与下一次手势。`EditorState.readOnly` 会话的点击 MUST NOT 经该入口改变选区或进入编辑态；
+vault 外只读文档没有 wikilink 解析基准，点击不产生跳转。
 
-指针拖选 SHALL 采用两次手势：第一次无修饰 click 或 drag 只进入源码，第一次 drag 在 mouseup 后保持空光标，不得声称从 widget 直接拖出 alias；第二次在已显露源码上拖选 target / alias 时走 CM 原生文本选区，选区精确等于用户拖出的源码范围，定界符不得被隐式外扩。`![[…]]`、unsupported / 附件渲染路径不在本段改动范围内。
+指针拖选 SHALL 采用两次手势：第一次无修饰 **drag** 只进入源码，drag 在 mouseup 后保持空光标，不得声称从 widget 直接拖出 alias，也不得触发导航；第二次在已显露源码上拖选 target / alias 时走 CM 原生文本选区，选区精确等于用户拖出的源码范围，定界符不得被隐式外扩；没有位移的第一次无修饰 click 按上段的链接跟随处理。`![[…]]`、unsupported / 附件渲染路径不在本段改动范围内。
 
 #### Scenario: 未创建链接区分显示
 
@@ -33,8 +45,10 @@ md 模式装饰层 SHALL 在视口内定位 wikilink span（词法范围识别�
 
 #### Scenario: 无修饰点击 widget 中部进入源码
 
-- **WHEN** 可编辑会话中，用户用无修饰主键点击普通 wikilink widget 的中部
-- **THEN** 编辑器持焦，完整源码显露，空光标位于 target / alias 源码区内而不是链接前后边界；仅点击时文档逐字节不变
+- **WHEN** 可编辑会话中，用户用无修饰主键点击普通 wikilink widget 的中部（按下与抬起之间没有拖动）
+- **THEN** 按压相位编辑器持焦、完整源码显露，空光标位于 target / alias 源码区内而不是链接前后
+  边界；抬起后作为一次点击跟随链接——当前标签打开目标文档（dirty 时退回新标签），MUST NOT 停在
+  源码编辑态；仅点击时源文档逐字节不变
 
 #### Scenario: Meta / Ctrl 不先经过编辑入口
 
@@ -57,10 +71,18 @@ md 模式装饰层 SHALL 在视口内定位 wikilink span（词法范围识别�
 - **WHEN** 用户正在编辑 pending 的普通 wikilink，解析随后完成为 resolved、ambiguous 或 unresolved，且选区仍触及 span
 - **THEN** 完整源码持续可见且可编辑，三态只在选区离开后恢复
 
+#### Scenario: 按下后中途修饰 / 切会话不导航
+
+- **WHEN** 在普通 wikilink widget 上按下主键，保持按住后按下 Shift（或 Alt / Ctrl / Meta），
+  随后抬起；另一轮在按下后用键盘切到另一个标签再抬起
+- **THEN** 两种手势都不导航、不新开标签、不改文档；前者的原生选区结果保留，后者切到的标签
+  内容不变
+
 #### Scenario: 只读会话不进入编辑态
 
 - **WHEN** `EditorState.readOnly` 会话中用户用无修饰主键点击普通 wikilink widget
-- **THEN** 不通过编辑入口改变选区或焦点，不显露可编辑源码，文档逐字节不变
+- **THEN** 不通过编辑入口改变选区或焦点，不显露可编辑源码，文档逐字节不变；有 wikilink 解析
+  基准时按链接跟随处理（不进入编辑态），vault 外只读文档没有解析基准，点击不产生跳转
 
 ### Requirement: 跳转与标题定位
 

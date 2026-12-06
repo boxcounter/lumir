@@ -166,7 +166,7 @@ md 模式下的链接判定 SHALL 取自 lezer 语法树（`src/editor.ts` 的 `
 
 wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]` 在语法树里是一个不带 `URL` 子节点的 `Link` 节点，本 requirement 的判据天然不命中它。普通 wikilink 的编辑态显露与指针入口由 wikilink-navigation 的「链接 span 定位与三态显示」规定，本 requirement MUST NOT 复制其判据；`![[…]]` 的附件 / 嵌入分流不属于这两个 requirement 的本次变更。
 
-本 change MUST NOT 改变标准链接（形态 1）的任何既有行为：五类分类、`title` 属性、三段源码隐藏、尾标、光标显露、表格 cell 内照常渲染、未转义管道符处保持原文——逐条不变，并由既有断言（`tests/visual/scenes/render-link.spec.ts`、`scripts/acceptance/scenarios/12-links.md`）守。
+标准链接（形态 1）的五类分类、`title` 属性、三段源码隐藏、尾标、光标 / 选区的源码显露、表格 cell 内照常渲染、未转义管道符处保持原文 SHALL 保持不变，并由既有断言（`tests/visual/scenes/render-link.spec.ts`、`scripts/acceptance/scenarios/12-links.md`）守。**指针激活语义**（普通点击 / ⌘-点击各落到哪个标签、普通点击是否导航）不在本 requirement 内定义：它归 `keymap-commands` 的「链接跟随——⌘⏎ 与 ⌘-Click 同一命令」与 `multi-tabs` 的「打开语义」。change unify-document-navigation-dec06 起，普通点击在应用内笔记上是「当前标签跟随」（dirty 退回新标签），与本段的渲染与显露口径互不影响。
 
 #### Scenario: 外链与应用内链接各自渲染出正确的标记
 

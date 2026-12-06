@@ -151,11 +151,11 @@ K3 对 `c9d98b23` 判不可 merge，真机 r1 的 865 / 899 也失败。逐项�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：r1 返修提交见分支 HEAD | `feat/unify-document-navigation-dec06` |
+| implemented | 是：已合并 | 最终评审前实现 `62eb912c3ca180a1a7fec42cccec344cc20434aa`；合并 `74a89068` |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`；2433 单测、相关 Chromium 110、build、OpenSpec 44、326 个场景静态检查均通过 |
 | native PASS | 是：最终整栈 899 / 865 PASS，全队列 8/8、exit 0 | `.local/acceptance/2026-12-06-ux-navigation-final-r2/`；返修前失败证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r1/` |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| archived | 归档已执行，待提交后审计 | 包装器 +2/~4/-0，修链 0 处；审计读数待填 |
 
 ### 归档前五要件
 
