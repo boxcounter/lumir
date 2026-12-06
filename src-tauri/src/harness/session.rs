@@ -19,6 +19,7 @@ use ts_rs::TS;
 use crate::commands::CommandError;
 
 use super::approval::{ApprovalDecision, ApprovalRequest, ApprovalSignal};
+use super::attachments::DeliveryPart;
 use super::jsonl::{JsonlWriter, PersistenceHealth};
 use super::llm::{normalize_reasoning_item, Usage};
 use super::permissions::DecisionReason;
@@ -442,6 +443,8 @@ impl StateSnapshot {
             title: None,
             persistence: PersistenceHealth::default(),
             retry: None,
+            pending_steer: Vec::new(),
+            withdraw_target_panel: None,
             withdrawable: false,
         }
     }
@@ -510,6 +513,20 @@ pub struct StateSnapshot {
     /// 重建的是尾部通用动作行，不复制 code / message / 半截正文。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry: Option<RetrySnapshot>,
+    /// 收件箱里尚未被轮首消费的运行中注入消息（change add-harness-steer-message-dec06）：
+    /// 供中途接管与 webview 重载重放「待注入」气泡。MUST NOT 并进 `messages`——它还没进会话。
+    /// 恒在场（空态同形 `[]`）。
+    pub pending_steer: Vec<PendingSteerSnapshot>,
+    /// 撤回目标在 `messages` 里的**面板下标**（评审 G1）：前端快照重绘后据此把撤回钮的宿主
+    /// 指向那一条，而不是「最后一条 user 消息」。
+    ///
+    /// 缺这条时：收口转新一轮的批次有 ≥2 条待注入消息、而这批 `steer_consumed` 事件没被当前
+    /// 视图观察到（webview 重载 / 中途接管 / 切 vault）时，前端只能落到「最后一条 user 消息」，
+    /// 而后端目标是批次**第一条**——撤回钮挂错宿主，悬停预览少画批次前面的条目，点击后实际
+    /// 删除范围比预览大（违反 delta「预览只描述实际可执行的撤回」）。
+    ///
+    /// 恒在场（空态 / 无合法撤回目标时为 `null`）。
+    pub withdraw_target_panel: Option<usize>,
     /// 最近一条用户消息能否撤回：仅本进程发起的交互发送 / 重试轮、或恢复出来且本进程尚未跑过
     /// 任何轮时的恢复目标为 true；空会话、cron / 自动唤醒轮、没有来源标记的旧记录为 false。
     /// 面板据它决定最后一条用户消息是否挂撤回钮——**只做可见性**，真正的判定仍由撤回命令复跑
@@ -902,6 +919,66 @@ impl WithdrawSource {
     }
 }
 
+/// 收件箱里一条**尚未被轮首消费**的运行中注入消息（change add-harness-steer-message-dec06）。
+///
+/// 它只在内存里：消费之前 MUST NOT 进 `input`、面板或 JSONL（design §2.1 / §2.7）。载荷与普通
+/// 发送走同一份投递投影（parts / 上下文节 / 显式 Skill 名），因此消费时能逐字节复用既有入队口径。
+#[derive(Debug, Clone)]
+pub struct PendingSteer {
+    /// 进程内单调的收件箱 id（`harness_steer` 回执与 `harness_steer_cancel` 的入参）。
+    pub steer_id: u64,
+    /// 幂等键：同一 `request_id` 重复到达只入队一次（design §2.2）。
+    pub request_id: String,
+    /// 投递投影（与 `harness_send` 的 `parts_json` 同一形状）。
+    pub parts: Vec<DeliveryPart>,
+    /// 自动注入的「当前编辑器上下文」节（与普通发送同一份生成结果）。
+    pub context_section: Option<String>,
+    /// 显式 Skill 名（与普通发送同一份解析结果）。
+    pub skill_names: Vec<String>,
+    /// 到达时刻（UNIX 秒）——事件与快照的可见面读数。
+    pub arrived_ts: u64,
+}
+
+/// `harness_state.pending_steer` 的元素：待注入消息的**渲染素材**（ts-rs 导出）。
+///
+/// MUST NOT 并进 `messages`——它还没进会话，只是「下一轮开始前会送达」的可见态。
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct PendingSteerSnapshot {
+    /// 收件箱 id（撤回入参）。
+    #[ts(type = "number")]
+    pub steer_id: u64,
+    /// 幂等键。
+    pub request_id: String,
+    /// 面板文本投影（引用卡 / 图片占位按原交错；自动注入的上下文节**不在**其中）。
+    pub text: String,
+    /// 显式 Skill 名（按选择顺序去重）。
+    pub skills: Vec<String>,
+    /// 到达时刻（UNIX 秒）。
+    #[ts(type = "number")]
+    pub arrived_ts: u64,
+}
+
+/// `harness_steer` 的回执（ts-rs 导出）。
+///
+/// `disposition` 是闭集合：`queued` = 会话在途，消息已进收件箱；`started_new_turn` = 会话不在途，
+/// 按普通发送起了新一轮（竞态口径，design §2.2）。`steer_id` 在 `queued` 时是收件箱 id，
+/// `started_new_turn` 时为 `0`（= 不适用，与 `session_token` / `ts` 的零值口径一致）。
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct SteerOutcome {
+    pub disposition: String,
+    #[ts(type = "number")]
+    pub steer_id: u64,
+    /// 同一 `request_id` 重复到达：回执与首次相同，本键为 true（幂等，design §2.2）。
+    pub duplicate: bool,
+}
+
+/// `harness_steer` 的两种落点。
+pub const STEER_DISPOSITION_QUEUED: &str = "queued";
+/// 见 [`STEER_DISPOSITION_QUEUED`]。
+pub const STEER_DISPOSITION_STARTED_NEW_TURN: &str = "started_new_turn";
+
 /// 一个 vault 的会话。
 pub struct Session {
     root: PathBuf,
@@ -982,6 +1059,14 @@ pub struct Session {
     restored_withdraw_target: Option<WithdrawTarget>,
     /// 本会话是从哪一份源恢复出来的占用（`None` = 不是恢复出来的）。随会话丢弃释放。
     resume_claim: Option<ResumeClaim>,
+    /// 运行中注入的**收件箱**（change add-harness-steer-message-dec06，design §2.1）：按到达顺序
+    /// 排列，消费之前 MUST NOT 写 `input` / 面板 / JSONL。轮首 drain、收口时转新一轮。
+    pending_steer: Vec<PendingSteer>,
+    /// 收件箱 id 的进程内单调序号。
+    steer_seq: u64,
+    /// 已受理过的 `request_id` → `steer_id`（幂等键，design §2.2）：**含已消费**的——重复到达
+    /// 无论消息还在收件箱还是已进 `input`，都只认第一次。
+    steer_requests: HashMap<String, u64>,
     jsonl: JsonlWriter,
 }
 
@@ -1046,6 +1131,9 @@ impl Session {
             withdraw_target: None,
             restored_withdraw_target: None,
             resume_claim: None,
+            pending_steer: Vec::new(),
+            steer_seq: 0,
+            steer_requests: HashMap::new(),
             jsonl,
         }
     }
@@ -1124,6 +1212,12 @@ impl Session {
     /// 命令层仍分别校验来源与目标，好给出准确的拒绝原因。
     pub fn withdrawable(&self) -> bool {
         self.withdraw_source().is_some()
+    }
+
+    /// 撤回目标在面板里的下标（评审 G1）：与 `withdrawable` 同一判据（[`Self::withdraw_source`]），
+    /// 只是把 `WithdrawTarget::panel` 露给快照。无合法撤回目标时为 `None`。
+    pub fn withdraw_target_panel(&self) -> Option<usize> {
+        self.withdraw_source().map(|source| source.target().panel)
     }
 
     /// 缓存计数累计的只读投影（撤回 fork 把它作为新文件的 `session_open` 种子）。
@@ -1472,6 +1566,8 @@ impl Session {
                 .failed
                 .as_ref()
                 .map(|failed| RetrySnapshot { turn: failed.turn }),
+            pending_steer: self.pending_steer_snapshot(),
+            withdraw_target_panel: self.withdraw_target_panel(),
             withdrawable: self.withdrawable(),
         }
     }
@@ -1628,6 +1724,103 @@ impl Session {
         };
         message.status = Some("stopped".to_string());
         true
+    }
+
+    // ── 运行中消息注入（steer，change add-harness-steer-message-dec06）──────────────
+
+    /// 收件箱的只读视图（快照 / 测试 / 诊断）。
+    pub fn pending_steer(&self) -> &[PendingSteer] {
+        &self.pending_steer
+    }
+
+    /// 流式抢占的判据（design §2.4 的 `steer_requested`）：**与 `abort_requested` 独立的第二个
+    /// 标志**，由收件箱派生而非另存一份——撤回一条之后标志与可见态 MUST NOT 漂移（REVIEW.md
+    /// 「同一语义两处真源」条）。`abort_requested` 已置时调用方不读它（优先级见 turn.rs）。
+    pub fn steer_requested(&self) -> bool {
+        !self.pending_steer.is_empty()
+    }
+
+    /// 入队一条待注入消息（`harness_steer` 的落点）。**幂等**：同一 `request_id` 第二次到达
+    /// 不重复入队，返回首次的 `steer_id` 且 `duplicate = true`。
+    ///
+    /// 只写收件箱——MUST NOT 碰 `input` / `panel` / JSONL（design §2.1）。
+    pub fn enqueue_steer(
+        &mut self,
+        request_id: &str,
+        parts: Vec<DeliveryPart>,
+        context_section: Option<String>,
+        skill_names: Vec<String>,
+        arrived_ts: u64,
+    ) -> (u64, bool) {
+        if let Some(existing) = self.steer_requests.get(request_id) {
+            return (*existing, true);
+        }
+        self.steer_seq = self.steer_seq.saturating_add(1);
+        let steer_id = self.steer_seq;
+        self.steer_requests.insert(request_id.to_string(), steer_id);
+        self.pending_steer.push(PendingSteer {
+            steer_id,
+            request_id: request_id.to_string(),
+            parts,
+            context_section,
+            skill_names,
+            arrived_ts,
+        });
+        (steer_id, false)
+    }
+
+    /// 取走收件箱里的全部消息（按到达顺序）。轮首消费与收口转新一轮共用这一处——
+    /// MUST NOT 另写第二份 drain。
+    pub fn take_pending_steer(&mut self) -> Vec<PendingSteer> {
+        std::mem::take(&mut self.pending_steer)
+    }
+
+    /// 起轮 / 入队失败时把**已取走**的收件箱项原样放回（评审 P2-1）：保持到达顺序——插回队首，
+    /// 先于失败之后才到达的新项。
+    ///
+    /// **MUST NOT** 走 [`Self::enqueue_steer`]：这些 `request_id` 已在 `steer_requests` 里，
+    /// 走入队会被判成重复而整条丢弃（那正是「静默丢失」）。
+    pub fn restore_pending_steer(&mut self, items: Vec<PendingSteer>) {
+        if items.is_empty() {
+            return;
+        }
+        let mut merged = items;
+        merged.append(&mut self.pending_steer);
+        self.pending_steer = merged;
+    }
+
+    /// 撤回一条**尚未消费**的待注入消息（`harness_steer_cancel` 的落点）：只从收件箱移除，
+    /// 不碰 `input` / `panel` / 任何文件（design §3）。找不到返回 `None`。
+    pub fn remove_pending_steer(&mut self, steer_id: u64) -> Option<PendingSteer> {
+        let index = self
+            .pending_steer
+            .iter()
+            .position(|pending| pending.steer_id == steer_id)?;
+        Some(self.pending_steer.remove(index))
+    }
+
+    /// 收件箱的快照投影（`harness_state.pending_steer`）。
+    pub fn pending_steer_snapshot(&self) -> Vec<PendingSteerSnapshot> {
+        self.pending_steer
+            .iter()
+            .map(|pending| {
+                let content = super::attachments::content_of_parts(&pending.parts);
+                let text = super::attachments::panel_text_of_content(&content).unwrap_or_default();
+                let mut skills: Vec<String> = Vec::new();
+                for name in &pending.skill_names {
+                    if !skills.iter().any(|existing| existing == name) {
+                        skills.push(name.clone());
+                    }
+                }
+                PendingSteerSnapshot {
+                    steer_id: pending.steer_id,
+                    request_id: pending.request_id.clone(),
+                    text: super::turn::strip_context_section(&text).to_string(),
+                    skills,
+                    arrived_ts: pending.arrived_ts,
+                }
+            })
+            .collect()
     }
 
     /// 面板消息条数（中断标注的 base 计数用）。

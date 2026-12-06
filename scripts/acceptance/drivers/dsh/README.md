@@ -1,0 +1,161 @@
+# DSH 驱动（套件侧适配实现）
+
+把套件的 8 个工具翻译成 DeepSeek Harness 的 computer use 能力（`dsh --profile cua-mcp` 暴露的
+`cua_run_code`），并把能力侧的 AX 文本重排成套件能解析的快照格式。**判定层、场景文件、断言零改动**。
+
+DSH 专有的入口与环境变量口径以 [docs/process/harness/dsh.md](../../../../docs/process/harness/dsh.md)
+为 canonical；本文件只讲这个驱动自己怎么用、怎么翻译、边界在哪。
+
+## 用法
+
+```bash
+LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
+  node scripts/acceptance/run.mjs --batch core
+```
+
+`<命令>` 会被套件以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server（`initialize` /
+`notifications/initialized` / `tools/list` / `tools/call`）。
+
+| 环境变量 | 缺省 | 含义 |
+|---|---|---|
+| `LUMIR_DSH_BIN` | PATH 上的 `dsh`，其次 app 包内路径 | dsh 可执行文件 |
+| `LUMIR_DSH_HOME` | 临时目录 | Harness home。**MUST NOT 写 `~/.dsh`**：驱动自己建临时 home 并写 profile manifest |
+| `LUMIR_DSH_WORKSPACE` | 临时目录 | 程序工作目录（能力侧 `workspace-write` 的可写根） |
+| `LUMIR_DSH_PERMISSION_MODE` | `danger-full-access` | 服务端沙箱档位。缺省取这一档是因为无人值守不能被 approval 卡住 |
+
+驱动**不装插件、不改 DSH profile**：profile manifest 是驱动自己在临时 home 里写的那一份
+（`profiles/cua-mcp/package.json`，只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
+
+## 8 个工具怎么翻译
+
+| 套件工具 | 能力侧 | 备注 |
+|---|---|---|
+| `list_apps` | `cua.listApps()` | `bundle_id` 取能力侧的 `id`（bundle id；无 bundle id 的进程是 pid 串） |
+| `get_app_state` | `app.getWindows()` + `win.getAccessibilityTree({details:true})`（+ `win.getScreenshot()`） | 主窗只认 `AXStandardWindow`；多扇 / 一扇都没有都如实报错（不按面积猜） |
+| `press_key` | `app.pressKey(key, modifiers)` | 键名映射见 `keys.mjs`；认不出的名字如实报错 |
+| `click` | `win.invoke(id)`（左键单次）/ `win.click(id 或 [px,py], {mouseButton, clickCount})` | `count` 只支持 1–2；坐标先折成全局点再按新截图折回像素 |
+| `type_text` | `win.click(id)`（建立焦点）+ `app.typeText(text)` | `clear` 合成 ⌘A + Backspace；`submit` 合成 Return |
+| `set_value` | `win.setValue(id, value)` | |
+| `scroll` | `win.scroll({x, y, deltaLinesX, deltaLinesY})` | `page` 形态**未实现**（要猜视口高度）；位移由驱动自验 |
+| `perform_secondary_action` | `win.listActions(id)` + `win.performAction(id, action)` | 动作名先与元素实际广告的动作对一遍 |
+
+## 快照重排（`ax-render.mjs`）
+
+- **header 合成**：能力侧只给 `AX scope=window offsets=UTF-16 bounds=global-points` 一行；套件要的
+  `app` / `pid` / `window_title` / `element_count` / 窗口矩形 / `coords` / `screenshot` 由驱动合成。
+- **坐标口径**：能力侧 bounds 是**全局点**（浮点）。`mode=ax` 折成窗口局部点，`mode=full` 折成截图像素
+  （按 `截图尺寸 ÷ 窗口矩形` 现算，不写死常数）。
+- **合成 index**：能力侧**只有可寻址节点**才有 `[N]`（`AXTreeProjection.swift`：
+  `node.index = node.addressable ? indexed.count : nil`）；无 index 的行驱动编合成 index
+  （从 `1_000_000` 起），**MUST NOT 当 elementId 用**——对合成 index 发动作一律报错。
+- **字段形态**：可访问名走括号 `(label)`（无 title 时用 description）；文本控件（`AXTextField` /
+  `AXTextArea` / `AXStaticText`）用 `= "…"`，其余有值的控件用 `Value: …`（`AXRadioButton` 的
+  `1` / `0` 翻成 `true` / `false`，套件断言按这个写）；`focused` / `disabled` 渲染成 `(focused)` /
+  `(disabled)`；actions 去引号；Swift 字面量转义解掉（套件只解 `\n`）。
+- **动作表过滤**：能力侧给 WKWebView 的**每个**节点都加 `AXShowMenu` / `AXScrollToVisible`，而上游
+  dump 里从不出现它们（实测 6773 行：AXButton 只带 `[AXPress]`、AXTextArea 只带 `[AXPress]` 或
+  `[AXPress, AXShowWritingTools]`、AXMenuBar 带 `[AXCancel, AXPress, AXPick]`）。驱动丢掉
+  `AXShowMenu` / `AXScrollToVisible` / `AXShowDefaultUI` / `AXShowAlternateUI`，其余原样。
+- **bbox 口径**：有可见动作的节点给 bbox；`AXScrollArea` / `AXTable` / `AXList` / `AXWindow` 即使
+  没有动作也给；`AXMenuBar` / `AXMenu` 只给动作不给 bbox；其余（静态文本 / group / row / cell /
+  heading / tab group / web area / application）一律不给——与上游 dump 的实测分布一致。
+- **焦点只标叶子**：能力侧把整条焦点链（祖先 + 叶子）都标 `focused`，而套件的 `focusedRoleReading`
+  要求**恰有一个** focused 节点（上游 dump 也只标叶子）。驱动只保留「没有 focused 后代」的那个。
+- **文本字段裁首尾空白**：上游 6773 行 dump 里 value / label / help 没有一处带首尾空白，能力侧原样
+  保留（例如工具行徽章的 `"vault_read "` 会让钉行尾的判据恒红）。
+- **文本控件有值时不带可访问名**：上游 dump 里空 composer 是 `AXTextArea (问点什么…) @…`、有值时是
+  `AXTextArea = "…" @…`，两者从不同时出现（实测 0 行同时带括号名与 `= "…"`）。照搬能力侧的
+  「名 + 值」会让钉 `AXTextArea = "…"` 形态的判据恒红（core 批 726 即此）。
+- **同值 help 补回**：能力侧对**同值字段去重**（`AXTextFormatter.field` 的 `deduplicate`），于是
+  `AXButton` / `AXPopUpButton` / `AXRadioButton` / `AXCheckBox` 上「与可访问名同值」的 help 被吞掉。
+  上游 dump 是两者都给（实测 AXButton 4680 行里 4568 行带 help，取值与括号里的可访问名逐字相同），
+  套件的就绪门 `hasFiles` 又正是靠 `n.title`（`lib/ax.mjs` 的宽松口径会吃到 `help="…"`）判
+  「树里有 .md 行」——不补回就整批卡在「前端未就绪」（2026-12-06 core 批 8 个 INVALID 即此）。
+  驱动按**同值**补回，不是凭空造数据；不在名单里的角色（AXGroup / AXStaticText / AXTextArea 等）不补。
+- **菜单栏子项不进 dump**：`AXMenuBarItem` 在上游被折叠进 `AXMenuBar` 行，套件因此用 Swift helper
+  点菜单；驱动不把它作为独立节点吐出来（也不给它 index）。
+- **不搬的字段**：`subrole` / `expanded` / `selected` / `valueWritable` / `selectionWritable` /
+  `id` / `selection` / `selectedText` / `placeholder`——上游 dump 没有对应形态，搬过来会改变既有断言的
+  解析结果。能力侧的提示行（菜单折叠 / 截断 / 未读子节点）不进节点表，菜单折叠与截断落到 header 的
+  `truncated:` 上。
+
+## 已知边界（fidelity 缺口）
+
+1. **不可寻址节点点不了**：合成 index 的节点在能力侧既没有 elementId、**也没有 bounds**（`details:true`
+   下 bounds 只随 index 一起给），所以既不能按 id 点也不能按坐标点。实测 Lumir（WKWebView）整棵树
+   **517/517 全部可寻址**（每个节点都带 `AXShowMenu` / `AXScrollToVisible`），缺口在本 app 上不触发；
+   别的 app（如 Finder 的 `AXStaticText`）会触发。
+2. **不合成多窗口目录**：套件 header 的 `- windows: N` 一节驱动不写，因此 `mainWindowPlan` 恒为
+   `{pin:null}`；主窗选择改由驱动负责（只认唯一的 `AXStandardWindow`）。套件的钉窗路径因此不触发。
+3. **`scroll` 的 `page` 形态未实现**：能力侧只有行式增量，换算成行数要猜视口高度。给 `page` 的步骤
+   如实报错（套件的滚轮兜底同样只接 `dy` / `dx`）。
+4. **`scroll` 会重读 AX 树**（自验位移需要），因此滚动后套件手头的 index 失效——先重读再动作。
+5. **`mode: "image"` 与 `ax_filter` 未实现**：套件当前无调用点，驱动如实报错，不回退成空树。
+6. **截图以 JPEG 字节返回**（能力侧给 webp，驱动用 `sips -s format jpeg -s formatOptions 95` 转）。
+   为什么不是 PNG：套件 `lib/pixel.mjs` 把截图交给 `sips -s format bmp` 再逐字节解析，而 `sips` 对
+   **PNG 源**产出的 BMP 头是 124 字节的 BITMAPV5HEADER（32bpp），`parseBmp` 只认 40 字节的
+   BITMAPINFOHEADER ⇒ 像素 / 几何断言会一律抛「BMP 头不是 BITMAPINFOHEADER」（2026-12-06 真机
+   跑批实测的 shim 缺陷，已修）。JPEG 源产出 40 字节 / 24bpp。
+7. **相邻静态文本不合并（保真所必需，不是缺口）**：驱动**不做**相邻 `AXStaticText` 的合并。
+   实测两侧都不合并——2026-12-06 的 DSH 读数里 modeline 左右两段、标题栏「Lumir」与版本号各占一个
+   节点；KimiCU 侧同样不合并，证据在**主 checkout** 的
+   `<main>/.local/acceptance/2026-12-06/{34-restyle-theme-skeleton,39-titlebar-identity}/`
+   （KimiCU 驱动跑的 33 场景；34 的 `ax/01-eink-首屏.txt:252-253` 是两个节点，39 的 dump 也是
+   `AXStaticText = "Lumir"` 与 `AXStaticText = "0.22.0"` 两个节点；全 `.local/acceptance/` 里
+   `AXStaticText = "Lumir…0.2x"` 零命中）。
+   **是场景断言要求合并**（core 批 34 的 modeline、39 的标题栏、96 的 who 行），因此这三条属
+   **oracle 陈旧、与驱动无关**（Alex 2026-12-06 裁 (a)）。驱动若为它们合并，会打断
+   `metaLineReading` 那类「角色节点 + 紧邻同级时间节点」的结构判据——所以不合并是保真，不是取舍。
+8. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
+   （同一窗口连续读，失败后重试即成功）。驱动读树一律重试 4 次、间隔 400ms，仍失败则如实报错。
+9. **坐标点击先 `app.activate()` 再点**（2026-12-06 实测修的 shim 缺陷）：套件 `clickEditor` 的非 `real`
+   分支与 `do: click {x,y}` 都靠坐标点击建立 WKWebView 的 DOM 焦点；能力侧缺省是**进程定向**投递，
+   会自报 `dispatched: true` 而焦点仍停在文件树按钮上——场景 42 因此连续 4 次判红
+   （`focused=AXButton「notes.txt」`）。**系统指针这条路在本机走不通**：能力侧要求目标进程是它自己
+   判定的前台，实测报 `FOREGROUND_REQUIRED: Pointer input requires foreground PID 1`（引入
+   `useSystemInput` 会把一次点击变成硬失败，故不引入）。改为投递前显式 `app.activate()`，
+   42 修复后实测 **PASS 三次**（15:35:26Z 单跑、15:36:55Z 四场景批、15:47:47Z r8 整批）。索引路径不受影响。
+10. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
+   元素没有默认动作时退到指针点击，并在结果里报 `path: "pointer-fallback"`。`count: 2` 与非左键直接走
+   指针点击。
+11. **能力侧的树文本不保证逐字节稳定**（实测 Finder 同一窗口连续三次长度 461935 / 461869 / 461936），
+   因此 `settle` 的「连续两次正文一致」在某些 app 上会一直不成立——这是能力侧读数的性质，驱动不伪造稳定。
+12. **726 的「恢复后只有一条请求」计数断言与驱动无关（oracle 侧）**：2026-12-06 复跑 726 并补三条正观测——
+    「composer 值含 `resume`」与「transcript 出现用户回声 `resume`」当时**两条都 PASS**，但**这批读数已被后续
+    同场景跑批覆盖、未留存**（四个证据目录的 `726-*/ax/` 现在都只有 `01-03-恢复会话清单.txt`，
+    `grep -c resume` 在所有 726 `steps.md` 里都是 0）⇒ **不再拿它当「shim 无缺陷」的依据**（评审 P2-1）。
+    同一断言在**单独跑**时 PASS（`"kind":"llm_request"` 命中 1 行），
+    在**整批跑**时 FAIL（命中 7 行）：它的 glob 是 `env:harness/sessions/acc-hybrid/*.jsonl`，
+    整批里同目录还有别的场景写下的会话文件，计数被一起算进去。判据要的是「恢复产生的新会话里只有
+    一条请求」，写法却数了整个目录——按套件自己的口径应取 mtime 最新一份（README 的 `record` /
+    `file` 条）。**本 change 只登记归因，不改断言**（修断言是另一个 change，Alex 2026-12-06 已同意立项）。
+    证据：`.local/acceptance/2026-12-06-r8-final-batch/726-harness-skill-hybrid-invocation/steps.md`（r8 整批读数）。
+    **探针那批读数已不可核**（见上），不要引用 `ax/02-探针-*` / `ax/03-探针-*`——它们已被覆盖。
+13. **`type_text` 三条分支统一 activate + 落地自验**（2026-12-07 返修，独立评审 P1-1）：原先只有坐标分支
+    激活，`elementId` 分支只点不激活，而**最常用的「无 index / 无坐标」形态既不点击也不激活**，`ok` 直接取
+    能力侧的 `dispatched !== false`——焦点没落到目标时就是**假绿**（`2026-12-06-r6-22pass` 的 07 / 08c：
+    目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。现在三条分支一律先 `app.activate()`，
+    并按纪律 ③ 加**落地自验**：注入前后各读一次树，比对目标控件的 value（给了 index 就比那个元素，否则比
+    当前 focused 节点；都定位不到时退回整树 `role|value` 指纹），纹丝不动回 `ok: false`。取 `before` 的时机
+    在点击与 `clear` 之后、`typeText` 之前（否则 `clear` 会把「没注入」伪装成「有变化」）；`after` 在
+    `typeText` 之后、**`submit` 的 Return 之前**（否则「提交即清空」的目标上 before/after 都是空串 ⇒ 假红）。
+    判据本体在 `landing.mjs`（纯函数），程序用 `toString()` 嵌同一份源码；**focused 链取叶子**（能力侧把
+    祖先也标 focused，取文档序第一个会拿到最外层祖先 ⇒ 恒判未落地）；目标行没有 value 形态时回 `null`
+    落到**目标子树**指纹，不拿整行余串。**整树指纹只是 best-effort 兜底**（只在目标行根本定位不到时用），
+    **不当作「落地」的证明**——别的节点 value 变了它也会算落地。
+    **副作用**：与 `scroll` 一样，`type_text` 现在会重读 AX 树 ⇒ 调用后套件手头的 index 失效；紧接着的
+    `click {index}` / `set_value` / `perform_secondary_action` 会撞 `elementId is absent from the selected
+    snapshot` → 驱动映射成套件 `isStaleIndexError` 认的措辞 → 套件**重读重试**（上限 3），即退化成重试而非静默失败。
+14. **`type_text {index}` / `count: 2` / 非左键的指针路径与坐标路径共享同一进程定向投递机制**（评审 INFO-2）：
+    core 批对 `count: 2` 与非左键**零覆盖**，这两条路径的焦点落地行为没有真机证据；`type_text {index}`
+    已随 P1-1 统一 activate，但 `count: 2` / 非左键的 element-id 指针路径**没有**加 activate（改了会动到
+    既有 PASS 场景的语义），登记为已知边界。
+
+## 自测
+
+```bash
+node --test scripts/acceptance/drivers/dsh/dsh.test.mjs
+```
+
+（已接入 `scripts/acceptance/check-suite.sh`，本地 `scripts/gate.sh quick` 与 docs CI 共用。）
+全部用假 `runProgram`，不起 dsh、不碰真机、不碰 `~/.dsh`。

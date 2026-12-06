@@ -10,7 +10,8 @@
   消息送回模型并在同一轮继续。tool call 执行中 MUST NOT 打断。
 - stopping 期间不撤销停止（裁决点 1 默认）：消息进收件箱，本轮收口后转新一轮。
 - 撤回分两段：未消费（收件箱）可撤回；已消费随本轮一并移除（裁决点 3 默认）。
-- 注入不加 `loop_max` 计数，照常计入上下文用量（裁决点 4 默认）。
+- 轮首注入不加 `loop_max` 计数；最后一轮抢占后的续跑轮照常计数并受 `loop_max` 约束，触顶时收件箱转新一轮
+  （裁决点 4，Alex 2026-12-06 采纳 A）。
 - 自动压缩进行中不注入。
 
 ## 2. 后端
@@ -50,7 +51,10 @@ drain 收件箱，按到达顺序逐条按**既有入队口径**压入（`turn.r
 
 ### 2.4 最后一轮打断式注入
 
-现状流式只有一种中断：`ctx.aborted()`（用户停止）。新增**独立**标志 `steer_requested`：
+现状流式只有一种中断：`ctx.aborted()`（用户停止）。新增**与 `abort_requested` 独立的第二个
+抢占判据** `steer_requested`——实现上由**收件箱派生**（`Session::steer_requested()` = 收件箱非空），
+MUST NOT 另存一份布尔：撤回一条之后标志与可见态会漂移（REVIEW.md「同一语义两处真源」条）。
+它与 `aborted()` **共用同一处轮询点**（`TurnStreamSink` 的 `StreamSink::aborted`）：
 
 - 检查点复用既有的 `aborted()` 轮询点（`TurnStreamSink`，`turn.rs:1510`；SSE 读循环 `llm.rs:1236`），
   在同一处加查 `steer_requested`，MUST NOT 新增第二套轮询或第二条收流路径。
@@ -60,8 +64,38 @@ drain 收件箱，按到达顺序逐条按**既有入队口径**压入（`turn.r
 - 抢占只挂在**流式接收路径**上：`execute_calls` 期间 MUST NOT 抢占，期间到达的 steer 等轮首。
 - 优先级：`abort_requested` 已置时 steer 不再抢占（用户已要求停止），照 §2.5 处理。
 - 触顶：抢占后若 `loop_max` 或预算闸不再放行 → 不发请求，收件箱按 §2.5 转新一轮，面板照既有触顶提示。
+- **抢占时保留未执行的 tool call 并合成配对输出**（Alex 2026-12-06 裁决 (b)）：抢占中止流式输出时，
+  该响应里**已完整解析但尚未执行**的 tool call **保留调用项**，并为每个合成一条**配对**的
+  `function_call_output`（内容口径照 Codex 的「aborted before dispatch」：一句明确的
+  「未执行：被你的消息打断」），成组压栈（全部调用项在前、全部输出项在后，沿用 `flush_call_items`
+  的分组纪律），steer 用户项在其后。下一条 `llm_request` MUST NOT 出现悬空 `function_call`——
+  丢弃方案当初的动机（避免悬空）改由**配对**来满足。
+  调研依据：主流没有一家在抢占时静默丢弃已宣布的调用（Codex 保留 call 项并合成配对输出；
+  Gemini CLI 整条回滚该 model turn，注释写明「leaving it unpaired corrupts every subsequent request」；
+  Claude Code 把「unpaired tool_use block left in the transcript」当 bug 修过，UI 有 `Not run` 标记）。
+  delta 保护的是「**执行中**的调用」（`execute_calls` 期间不抢占），与本条相容。
+  真机判据见场景 `908-harness-steer-preempt-with-tool-calls`。
+
+> **已知边界（参数不完整的调用）**：流被抢占时某个 tool call 的参数可能只流了一半。只有
+> `arguments` 能解析成合法 JSON 的调用才记录调用项 + 配对输出；**参数不完整的调用不进 `input`**
+> （避免 provider 拒非法 JSON），也不产生面板行。判据见 Rust 单测
+> `preempted_call_with_incomplete_arguments_is_not_recorded`。
+>
+> **过滤判据是「能否解析成合法 JSON」，因此空串与「完整但非法 JSON」（模型自己写坏的参数）
+> 走同一分支**——同样不进 `input`、不产生面板行。**正常路径对同一形态是容忍的**
+> （`turn.rs` 的 `parsed.unwrap_or_default()` ⇒ 仍执行并回送输出），两条路径因此不对称：
+> 抢占路径保守丢弃，正常路径宽容执行。这是刻意的取舍：抢占路径**不执行**这些调用，没有
+> 「执行并回送输出」这个选项；而把非法 JSON 的 `arguments` 压进 `input` 会让下一条请求被
+> provider 以 400 拒掉（与 `turn.rs` 的代码注释同一判据）。登记在此以免下一位读者以为只有
+> 「半截参数」会被丢。
 
 ### 2.5 收口时收件箱非空 → 转新一轮
+
+> **已知边界**：`run_turn_inner`（线程体）目前**没有直接单测**——所有集成测试都驱动
+> `run_turn_for*`（循环本体）。收口块因此靠等价覆盖：判空 + 取票抽成
+> [`acquire_steer_handover`]（`harness.rs`），由单测直接驱动并断言「空收件箱不碰
+> `failed` / `turn_seq`、非空收件箱照常起轮」。起线程本身（需 `AppHandle`）仍无单测。
+
 
 turn 收口（`done` / `aborted` / `error`）时若收件箱非空，SHALL 以收件箱内容起一次**普通交互轮**：
 复用 `harness_send` 的 `acquire_turn` + `start_turn` 路径，MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉

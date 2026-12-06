@@ -172,3 +172,106 @@ test("发出点扫描有区分度：单引号 / 双引号 / 反引号写成的�
   withMention.set("note.mjs", '// 这里提一句 get_app_state 不算发出点\nconst doc = "调用 get_app_state 的地方在 cu.mjs";\n');
   assert.deepEqual(getAppStateCallSites(withMention), baseline);
 });
+
+// ---------------------------------------------------------------------------
+// 驱动发现与缺驱动报错的中性化（change harness-agnostic-driver-dec06 §1）
+//
+// 三条纪律各有机器判据：
+//   ① 缺驱动的报错**不含任何 harness 专有名词**（含大小写变体）且给出可执行下一步；
+//   ② 发现顺序显式（显式参数 > LUMIR_CU_BIN > 已知外部驱动 > 显式 agent 模式），任何一步失败都
+//      **不静默降级**到下一步；
+//   ③ 驱动层源码里不再有旧环境变量名 / 旧安装路径字面量。
+// 每条都配**反向必红**：把违禁内容放回去，判据必须判红（否则判据没有区分度，REVIEW.md
+// 「断言等价于子串」条同族）。
+import {
+  AGENT_MODE_ENV,
+  CuError,
+  DRIVER_ENV,
+  KNOWN_EXTERNAL_DRIVERS,
+  agentModeMessage,
+  missingDriverMessage,
+  resolveDriverBin,
+} from "./cu.mjs";
+
+/** 「这条文案是中性且可执行的」判据——真断言与反向必红共用同一份，避免各写一遍。 */
+function assertNeutralAndActionable(message, label) {
+  assert.equal(typeof message, "string", `${label}：文案得是字符串`);
+  assert.ok(!/kimi/i.test(message), `${label}：缺驱动文案 MUST NOT 含 harness 专有名词（实测文案：${message}）`);
+  assert.ok(!/curl\s|-fsSL|setup_macos\.sh|https?:\/\//i.test(message), `${label}：缺驱动文案 MUST NOT 教人跑安装脚本`);
+  assert.ok(message.includes(DRIVER_ENV), `${label}：必须给出「怎么配驱动」的下一步（${DRIVER_ENV}）`);
+  assert.ok(message.includes(AGENT_MODE_ENV), `${label}：必须给出「怎么显式选 agent 模式」的下一步（${AGENT_MODE_ENV}）`);
+}
+
+test("缺驱动报错：中性且可执行（不含 harness 专有名词、不教安装脚本、给下一步）", () => {
+  assertNeutralAndActionable(missingDriverMessage("未配 LUMIR_CU_BIN"), "missingDriverMessage");
+  assertNeutralAndActionable(agentModeMessage(), "agentModeMessage");
+  // 两条文案都不得默认成某个 harness 的路径。
+  assert.ok(!/\/Applications\//.test(missingDriverMessage("x")), "缺驱动文案不得内置任何 harness 的安装路径");
+});
+
+test("反向必红：把 harness 专有名词 / 安装脚本放回缺驱动文案，判据必须判红", () => {
+  const good = missingDriverMessage("未配 LUMIR_CU_BIN");
+  const tainted = [
+    `${good} KimiCU 未安装`,
+    `${good} 安装：curl -fsSL https://example.invalid/setup_macos.sh | bash`,
+    good.replace(DRIVER_ENV, "KIMICU_BIN"),
+  ];
+  for (const bad of tainted) {
+    assert.throws(
+      () => assertNeutralAndActionable(bad, "反向"),
+      (e) => e instanceof assert.AssertionError,
+      `反向用例必须被拦下（判据没有区分度就等于放行）：${bad.slice(0, 80)}`,
+    );
+  }
+  // 同时确认判据对**合规**文案不误报（否则上面那条恒红、变成噪音）。
+  assertNeutralAndActionable(good, "合规基线");
+});
+
+test("驱动发现顺序：显式参数 > LUMIR_CU_BIN > 已知外部驱动（空）> 显式 agent 模式", () => {
+  const env = { [DRIVER_ENV]: "/opt/driver-a" };
+  const exists = (p) => p === "/opt/driver-a" || p === "/opt/known";
+  assert.deepEqual(resolveDriverBin({ explicit: "/opt/explicit", env, exists }), {
+    bin: "/opt/explicit",
+    source: "explicit",
+  });
+  assert.deepEqual(resolveDriverBin({ env, exists }), { bin: "/opt/driver-a", source: DRIVER_ENV });
+  // 已知外部驱动注册表为空 ⇒ 缺省就是「无默认外部驱动」。
+  assert.deepEqual(KNOWN_EXTERNAL_DRIVERS, []);
+  // 什么都没配：不得静默降级成任何默认路径，必须抛错。
+  assert.throws(
+    () => resolveDriverBin({ env: {}, exists: () => true }),
+    (e) => e instanceof CuError && /没有可用的 GUI 驱动/.test(e.message),
+    "未配驱动时必须抛错，不得回落到任何默认 bin",
+  );
+});
+
+test("驱动发现不静默降级：LUMIR_CU_BIN 配错路径就报错，不落到 agent 模式", () => {
+  const env = { [DRIVER_ENV]: "/opt/missing-driver", [AGENT_MODE_ENV]: "1" };
+  assert.throws(
+    () => resolveDriverBin({ env, exists: () => false }),
+    (e) => e instanceof CuError && e.message.includes("/opt/missing-driver"),
+    "环境变量配错路径时必须指名报错，不得静默改走 agent 模式",
+  );
+  // 显式选 agent 模式：如实报「未实现」，不静默换通道。
+  assert.throws(
+    () => resolveDriverBin({ env: { [AGENT_MODE_ENV]: "1" }, exists: () => false }),
+    (e) => e instanceof CuError && /agent 模式/.test(e.message) && /未实现/.test(e.message),
+    "显式 agent 模式必须如实报未实现",
+  );
+});
+
+test("驱动层源码不含旧环境变量名与旧安装路径（含反向必红）", async () => {
+  const libDir = path.dirname(fileURLToPath(import.meta.url));
+  const sources = new Map([
+    ["cu.mjs", await readFile(path.join(libDir, "cu.mjs"), "utf8")],
+    ["run.mjs", await readFile(path.join(libDir, "..", "run.mjs"), "utf8")],
+  ]);
+  const banned = /KIMICU_BIN|kimi-cu|KimiCU\.app|kimi/i;
+  const hits = [...sources.entries()].filter(([, src]) => banned.test(src)).map(([name]) => name);
+  assert.deepEqual(hits, [], `驱动层源码里还留着 harness 专有字面量：${hits.join(", ")}`);
+  // 反向必红：往副本里塞回一处，扫描必须把它扫出来。
+  const tainted = new Map(sources);
+  tainted.set("cu.mjs", `${sources.get("cu.mjs")}\nconst DEFAULT_BIN = "/Applications/KimiCU.app/Contents/MacOS/kimi-cu";\n`);
+  const taintedHits = [...tainted.entries()].filter(([, src]) => banned.test(src)).map(([name]) => name);
+  assert.deepEqual(taintedHits, ["cu.mjs"], "把旧安装路径放回去必须被扫到（扫不到就等于放行）");
+});

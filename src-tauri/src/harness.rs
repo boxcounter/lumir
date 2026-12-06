@@ -1139,13 +1139,14 @@ impl Runtime {
         if target_item["role"].as_str() != Some("user") {
             return Err(stale());
         }
-        // 本轮之后混入了其它 user 项（后台通知 / 自动唤醒通知）⇒ 拒绝：这些通知不是用户
-        // 发出去的消息，删掉它们会把后台结果静默吞掉，还会让工具清单从空切片起算、绕过二次确认。
-        if input
-            .iter()
-            .skip(target.input + 1)
-            .any(|item| item["role"].as_str() == Some("user"))
-        {
+        // 本轮之后混入了**非交互来源**的 user 项（后台通知 / 自动唤醒通知）⇒ 拒绝：这些通知不是
+        // 用户发出去的消息，删掉它们会把后台结果静默吞掉，还会让工具清单从空切片起算、绕过二次确认。
+        //
+        // change add-harness-steer-message-dec06（design §3）：本轮运行中注入的 steer 用户项**带
+        // 交互来源标记**，撤回照常执行——steer 项随该轮一并移除，撤回目标不变；后台通知项照旧拒绝。
+        if input.iter().skip(target.input + 1).any(|item| {
+            item["role"].as_str() == Some("user") && !turn::is_interactive_user_item(item)
+        }) {
             return Err(CommandError::new(
                 "harness_withdraw_tail_notice",
                 "本轮之后又到达了后台通知；为避免把通知当成你的消息处理，请先发下一条消息再撤回",
@@ -1384,10 +1385,41 @@ impl Runtime {
 
 /// 撤回回执里的工具名（去重、按出现序）：只看被撤回那一轮里的 `function_call` 项——调用
 /// 出现即视为「可能已产生副作用」（保守；denied / 失败的调用也列）。
+///
+/// **例外（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）**：抢占时
+/// 「已完整解析但尚未执行」的调用也会压 `function_call` 项（配对输出是合成的「未执行」），
+/// 它们**没有产生副作用**，MUST NOT 算进「本轮已执行」——否则撤回二次确认条会说谎
+///（「本轮已执行：{tools}，这些操作不会撤销」与 transcript 同一行的「未执行」自相矛盾），
+/// 且整轮只有未执行调用时会凭空多出一道确认闸（违反 delta「其说明 SHALL 同时给出本轮**已执行**
+/// 的工具名」）。判据：按 `call_id` 找配对输出，`code` 为 [`turn::STEER_NOT_RUN_CODE`] 的跳过。
 fn turn_tool_names(items: &[serde_json::Value]) -> Vec<String> {
+    let mut not_run: HashSet<&str> = HashSet::new();
+    for item in items {
+        if item["type"].as_str() != Some("function_call_output") {
+            continue;
+        }
+        let Some(call_id) = item["call_id"].as_str() else {
+            continue;
+        };
+        let is_not_run = item["output"]
+            .as_str()
+            .and_then(|output| serde_json::from_str::<serde_json::Value>(output).ok())
+            .and_then(|value| value["code"].as_str().map(str::to_string))
+            .is_some_and(|code| code == turn::STEER_NOT_RUN_CODE);
+        if is_not_run {
+            not_run.insert(call_id);
+        }
+    }
     let mut names: Vec<String> = Vec::new();
     for item in items {
         if item["type"].as_str() != Some("function_call") {
+            continue;
+        }
+        // 抢占时未执行的调用：配对输出是合成的「未执行」⇒ 不算已执行。
+        if item["call_id"]
+            .as_str()
+            .is_some_and(|call_id| not_run.contains(call_id))
+        {
             continue;
         }
         let Some(name) = item["name"].as_str() else {
@@ -2481,6 +2513,39 @@ fn parse_explicit_skill_names(skills_json: &str) -> Result<Vec<String>, CommandE
     })
 }
 
+/// 发送预检的产物（`harness_send` 与 `harness_steer` **共用同一份预检**，design §2.2）：
+/// Skill 名解析 → 投递投影解析 → 发送期缺失态 → 图片能力闸 → 上下文块解析。
+/// MUST NOT 出现第二套预检——steer 消息与普通消息的能力面因此逐字相同。
+struct SendPayload {
+    parts: Vec<attachments::DeliveryPart>,
+    context_section: Option<String>,
+    skill_names: Vec<String>,
+}
+
+fn send_preflight(
+    parts_json: &str,
+    context_json: &str,
+    skills_json: &str,
+    config: &HarnessConfig,
+) -> Result<SendPayload, CommandError> {
+    let skill_names = parse_explicit_skill_names(skills_json)?;
+    let parts = attachments::parse_delivery_parts(parts_json)?;
+    // 发送期缺失态（task 4.7）：没有 provider / 缺 Key / 缺 Base URL / 没有模型时在建会话之前
+    // 给出人话错误——顺序在图片闸之前，否则「没有 provider 却附了图」会报成图片不支持。
+    llm::send_preflight(config)?;
+    // 发送闸（design §6，能力判据的唯一产出点）：不建会话、不入队。
+    if let Some(error) = image_gate_error(&parts, config) {
+        return Err(error);
+    }
+    let context = turn::parse_context(context_json)?;
+    let context_section = turn::context_section(&context);
+    Ok(SendPayload {
+        parts,
+        context_section,
+        skill_names,
+    })
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn harness_send<R: tauri::Runtime>(
     vault: tauri::State<'_, crate::commands::VaultState>,
@@ -2492,31 +2557,169 @@ pub fn harness_send<R: tauri::Runtime>(
 ) -> Result<(), CommandError> {
     let scope = vault_scope(&vault)?;
     let config = config::load()?.config.harness;
-    let skill_names = parse_explicit_skill_names(&skills_json)?;
-    let parts = attachments::parse_delivery_parts(&parts_json)?;
-    // 发送期缺失态（task 4.7）：没有 provider / 缺 Key / 缺 Base URL / 没有模型时在建会话之前
-    // 给出人话错误——顺序在图片闸之前，否则「没有 provider 却附了图」会报成图片不支持。
-    llm::send_preflight(&config)?;
-    // 发送闸（design §6，能力判据的唯一产出点）：不建会话、不入队。
-    if let Some(error) = image_gate_error(&parts, &config) {
-        return Err(error);
-    }
-    let context = turn::parse_context(&context_json)?;
-    let context_section = turn::context_section(&context);
+    let payload = send_preflight(&parts_json, &context_json, &skills_json, &config)?;
+    // `harness_send` 的 busy 语义**保持不变**（`acquire_turn` 仍回 `harness_busy`）：
+    // 在途注入走独立的 `harness_steer`，MUST NOT 让普通发送悄悄变成注入（design §2.2）。
     start_turn(
         app,
         runtime.inner().clone(),
         scope,
         config,
-        parts,
-        context_section,
-        skill_names,
+        payload.parts,
+        payload.context_section,
+        payload.skill_names,
         // 交互发送没有运行交接契约：注册表原样暴露（`None`）。
         None,
         None,
         // 交互用户轮：失败允许登记可重试状态（design §8）。
         turn::TurnOrigin::Interactive,
     )
+}
+
+/// 运行中消息注入（change add-harness-steer-message-dec06，design §2.2）。
+///
+/// - 会话**不 busy** → 走普通发送路径（`started_new_turn`），MUST NOT 让用户重发；
+/// - 会话 busy → 写进收件箱（`queued` + `steer_id`），**只写收件箱**：消费之前 MUST NOT 进
+///   `input` / 面板 / JSONL；
+/// - 幂等：同一 `request_id` 重复到达只入队一次，回执与首次相同（`duplicate = true`）；
+/// - stopping 期间照常入队（不碰 `abort_requested`，裁决点 1）。
+///
+/// busy 判定与入队在**同一把会话锁**里完成：与「收口转新一轮」的取走线性化——判定之后才起的
+/// 轮次不会把这条消息漏在收件箱里（design §2.5）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_steer<R: tauri::Runtime>(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+    runtime: tauri::State<'_, Runtime>,
+    app: tauri::AppHandle<R>,
+    parts_json: String,
+    context_json: String,
+    skills_json: String,
+    request_id: String,
+) -> Result<session::SteerOutcome, CommandError> {
+    let scope = vault_scope(&vault)?;
+    let config = config::load()?.config.harness;
+    let payload = send_preflight(&parts_json, &context_json, &skills_json, &config)?;
+    let arrived_ts = jsonl::unix_secs_now();
+    let runtime_ref = runtime.inner().clone();
+    let enqueue = |runtime: &Runtime, scope: &VaultScope| {
+        runtime
+            .with_session(scope, |session| {
+                if !session.is_busy() {
+                    return None;
+                }
+                Some(session.enqueue_steer(
+                    &request_id,
+                    payload.parts.clone(),
+                    payload.context_section.clone(),
+                    payload.skill_names.clone(),
+                    arrived_ts,
+                ))
+            })
+            // 无会话 = 不 busy（M350 的宽容探测）：按普通发送走。
+            .unwrap_or(None)
+    };
+    if let Some((steer_id, duplicate)) = enqueue(&runtime_ref, &scope) {
+        emit_steer_queued(
+            &app,
+            &runtime_ref,
+            &scope,
+            steer_id,
+            &request_id,
+            arrived_ts,
+        );
+        return Ok(session::SteerOutcome {
+            disposition: session::STEER_DISPOSITION_QUEUED.to_string(),
+            steer_id,
+            duplicate,
+        });
+    }
+    match start_turn(
+        app.clone(),
+        runtime_ref.clone(),
+        scope.clone(),
+        config.clone(),
+        payload.parts.clone(),
+        payload.context_section.clone(),
+        payload.skill_names.clone(),
+        None,
+        None,
+        turn::TurnOrigin::Interactive,
+    ) {
+        Ok(()) => Ok(session::SteerOutcome {
+            disposition: session::STEER_DISPOSITION_STARTED_NEW_TURN.to_string(),
+            steer_id: 0,
+            duplicate: false,
+        }),
+        // 竞态：判定与起轮之间会话刚落进 busy ⇒ 入收件箱（与已在途时同一口径）。
+        Err(error) if error.code == "harness_busy" => {
+            let Some((steer_id, duplicate)) = enqueue(&runtime_ref, &scope) else {
+                return Err(error);
+            };
+            emit_steer_queued(
+                &app,
+                &runtime_ref,
+                &scope,
+                steer_id,
+                &request_id,
+                arrived_ts,
+            );
+            Ok(session::SteerOutcome {
+                disposition: session::STEER_DISPOSITION_QUEUED.to_string(),
+                steer_id,
+                duplicate,
+            })
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// `steer_queued` 事件（design §2.6）：只带元数据，正文不在事件里——正文真源是收件箱项。
+fn emit_steer_queued<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    runtime: &Runtime,
+    scope: &VaultScope,
+    steer_id: u64,
+    request_id: &str,
+    arrived_ts: u64,
+) {
+    use events::EventSink as _;
+    let token = runtime
+        .with_session(scope, |session| session.subagent_token())
+        .unwrap_or(0);
+    let sink = turn::TauriEventSink(app.clone());
+    let scoped = events::ScopedSink::new(&sink, scope.key(), token);
+    scoped.emit(events::steer_queued(steer_id, request_id, arrived_ts));
+}
+
+/// 撤回一条**尚未被轮首消费**的待注入消息（design §3）：只从收件箱移除，不碰 `input` / 面板 /
+/// 任何文件——MUST NOT 产生任何文件变化。回执给前端回填 composer（原文在前、当前输入在后）。
+///
+/// **幂等**：收件箱里已经没有这条（已被轮首消费 / 已撤回过 / id 不认识）时返回 `null`——
+/// 目标状态「它不在收件箱里」已经成立，不另造一个错误码（前端按「无事可做」处理）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_steer_cancel(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+    runtime: tauri::State<'_, Runtime>,
+    steer_id: u64,
+) -> Result<Option<session::WithdrawnComposer>, CommandError> {
+    let scope = vault_scope(&vault)?;
+    let Some(pending) =
+        runtime.with_session(&scope, |session| session.remove_pending_steer(steer_id))?
+    else {
+        return Ok(None);
+    };
+    let content = attachments::content_of_parts(&pending.parts);
+    let text = attachments::panel_text_of_content(&content).unwrap_or_default();
+    let mut skills: Vec<String> = Vec::new();
+    for name in &pending.skill_names {
+        if !skills.iter().any(|existing| existing == name) {
+            skills.push(name.clone());
+        }
+    }
+    Ok(Some(session::WithdrawnComposer {
+        text: turn::strip_context_section(&text).to_string(),
+        skills,
+    }))
 }
 
 /// 显式重试（change add-harness-turn-retry-nov23 design §4.2）：在同一个会话、同一个逻辑轮次
@@ -2614,6 +2817,86 @@ fn start_turn<R: tauri::Runtime>(
     {
         // 起线程失败：释放 busy，别把会话永远留在占用态。
         runtime_release.release_turn(&scope_release);
+        return Err(
+            CommandError::new("harness_thread_failed", format!("无法启动对话线程：{e}"))
+                .param("reason", e.to_string()),
+        );
+    }
+    Ok(())
+}
+
+/// 收口转新一轮的运行发起（change add-harness-steer-message-dec06，design §2.5）：与
+/// [`start_turn`] 同一条链路——`acquire_turn`（busy 判定）→ 起 `lumir-harness-llm` 线程 →
+/// `turn::run_turn_steer_batch`。MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉。
+/// 收口转新一轮的**判空 + 取票**（不含起线程；抽成独立函数以便单测——`run_turn_inner` 的收口块
+/// 此前零覆盖，这正是评审 F1 那个 P1 全量测试没红的原因）。
+///
+/// **先判空、再 `acquire_turn`**（评审 F1）：空收件箱时**不碰 busy、不碰 `failed` / `turn_seq`**——
+/// `acquire_turn` 会 `begin_turn()`，它会 `turn_seq += 1` 且 `self.failed = None`；无条件 acquire 会把
+/// 失败轮登记的 `failed` 静默清空，「失败轮显式重试」因此被废掉（change add-harness-turn-retry-nov23
+/// 的静默功能回归）。
+///
+/// 竞态推演（不丢消息）：判空与 acquire 之间到达的 steer 看到 `!busy`（上一轮已 `release_turn`）⇒
+/// 直接 `started_new_turn`、不进收件箱；acquire 因别的轮次在跑而失败 ⇒ 收件箱原样保留，该轮自己的
+/// 轮首 drain 会消费它。
+///
+/// 顺带：收口不再无条件占用 busy 窗口（并发 `harness_send` 不会再撞上 `harness_busy`）。
+pub(crate) fn acquire_steer_handover(
+    runtime: &Runtime,
+    scope: &VaultScope,
+    config: &HarnessConfig,
+) -> Result<Option<Vec<session::PendingSteer>>, CommandError> {
+    let has_pending = runtime
+        .with_session(scope, |session| !session.pending_steer().is_empty())
+        .unwrap_or(false);
+    if !has_pending {
+        return Ok(None);
+    }
+    runtime.acquire_turn(scope, config)?;
+    let items = runtime
+        .with_session(scope, |session| session.take_pending_steer())
+        .unwrap_or_default();
+    if items.is_empty() {
+        // 拿到 busy 之后收件箱已被别的路径取空（撤回 / 竞态）：没有可发的内容，平凡释放。
+        runtime.release_turn(scope);
+        return Ok(None);
+    }
+    Ok(Some(items))
+}
+
+/// 收口转新一轮的运行发起（change add-harness-steer-message-dec06，design §2.5）：与
+/// [`start_turn`] 同一条链路——`acquire_turn`（busy 判定）→ 起 `lumir-harness-llm` 线程 →
+/// `turn::run_turn_steer_batch`。MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉。
+///
+/// 起线程失败时把已取走的项**放回收件箱**（[`session::Session::restore_pending_steer`]，
+/// 不走 `enqueue_steer`——`request_id` 已在幂等键表里）。
+pub(crate) fn start_turn_steer_batch<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    runtime: Runtime,
+    scope: VaultScope,
+    config: HarnessConfig,
+) -> Result<(), CommandError> {
+    let Some(items) = acquire_steer_handover(&runtime, &scope, &config)? else {
+        return Ok(());
+    };
+    let runtime_thread = runtime.clone();
+    let runtime_release = runtime.clone();
+    let scope_release = scope.clone();
+    let restore_runtime = runtime.clone();
+    let restore_scope = scope.clone();
+    let restore_items = items.clone();
+    if let Err(e) = std::thread::Builder::new()
+        .name("lumir-harness-llm".into())
+        .spawn(move || {
+            turn::run_turn_steer_batch(app, runtime_thread, scope, config, items);
+        })
+    {
+        // 起线程失败：释放 busy，别把会话永远留在占用态（与 `start_turn` 同一处置），
+        // 并把已取走的项放回收件箱——MUST NOT 静默丢失。
+        runtime_release.release_turn(&scope_release);
+        let _ = restore_runtime.with_session(&restore_scope, |session| {
+            session.restore_pending_steer(restore_items)
+        });
         return Err(
             CommandError::new("harness_thread_failed", format!("无法启动对话线程：{e}"))
                 .param("reason", e.to_string()),
@@ -3171,6 +3454,8 @@ pub(crate) fn xdg_test_lock() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(test)]
 mod lazy_restore_tests;
+#[cfg(test)]
+mod steer_tests;
 #[cfg(test)]
 mod withdraw_tests;
 #[cfg(test)]

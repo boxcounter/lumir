@@ -499,6 +499,52 @@ pub fn error_with_retry(code: &str, message: &str, retry_turn: Option<u64>) -> s
     }
 }
 
+/// `{"type":"steer_queued","steer_id":N,"request_id":"…","arrived_ts":N}`——运行中注入的
+/// 消息进了收件箱（change add-harness-steer-message-dec06，design §2.6）。
+///
+/// **正文不在事件里**——正文真源是收件箱项 / 会话项，事件只带元数据（与 `notice` 同一纪律）。
+/// MUST NOT 进 `GATED_EVENT_TYPES`：消息可能在轮次闸门关闭的窗口到达。
+pub fn steer_queued(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_json::Value {
+    serde_json::json!({
+        "type": "steer_queued",
+        "steer_id": steer_id,
+        "request_id": request_id,
+        "arrived_ts": arrived_ts,
+    })
+}
+
+/// `{"type":"steer_consumed","preempted":bool,…}`——收件箱里的一条消息被消费、已作为用户项
+/// 进会话（design §2.6）。正文同样不在事件里；消费后正文在会话项 / 面板里。
+///
+/// `preempted` = 这次消费是否**抢占了流式输出**（design §2.4）：
+/// - `true` = 最后一轮抢占式消费——上一轮的流式输出被收掉、半截回答标「被你的消息打断」；
+/// - `false` = 普通轮首消费 / 收口转新一轮的批次入队——上一轮正常完成，没有半截回答。
+///
+/// 前端据此决定「是否即时在当前 assistant 消息尾部挂打断标注、是否需要终态全量对账」，
+/// MUST NOT 由正文或时序推断。
+///
+/// `withdraw_target` = 这一条是否是**本轮的撤回目标**（评审 F2）：仅「收口转新一轮的批次
+/// **第一条**」为真——它就是这一轮的用户消息（`record_withdraw_target = true`）；轮首消费 /
+/// 抢占消费 / 批次其余条目恒为假（它们是同一轮里后续的注入项，撤回目标不变）。前端据此把
+/// 撤回钮的宿主搬到这一条，MUST NOT 由时序推断（否则 live 路径钮会挂在上一轮消息上、
+/// 重载路径会指向批次最后一条，预览范围与实际删除范围都不一致）。
+pub fn steer_consumed(
+    steer_id: u64,
+    request_id: &str,
+    arrived_ts: u64,
+    preempted: bool,
+    withdraw_target: bool,
+) -> serde_json::Value {
+    serde_json::json!({
+        "type": "steer_consumed",
+        "steer_id": steer_id,
+        "request_id": request_id,
+        "arrived_ts": arrived_ts,
+        "preempted": preempted,
+        "withdraw_target": withdraw_target,
+    })
+}
+
 /// `{"type":"aborted"}`——本轮被用户停止（design §5：中断是「不再继续」，不是回滚；
 /// 已流式产出内容保留在 transcript 并标注「已停止」）。终态事件：面板收到后经
 /// 与 done/error 同一出口回 idle，composer 立即可开新一轮。

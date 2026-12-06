@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER901 思考后的回答。",
+      "reasoning": {
+        "type": "reasoning",
+        "summary": [
+          {
+            "type": "summary_text",
+            "text": "STEER901-THINK 先想一遍。"
+          }
+        ]
+      },
+      "reasoning_chunks": [
+        "STEER901-THINK ",
+        "先想一遍。"
+      ],
+      "chunks": [
+        "STEER901 ",
+        "思考后的回答。"
+      ],
+      "chunk_delay_ms": 0,
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      },
+      "delay_ms": 12000
+    },
+    {
+      "text": "STEER901 收到你的补充了。"
+    }
+  ]
+}

@@ -79,12 +79,13 @@ steps:
   - name: composer 收口回空闲（aborted 经 finished 回 idle）
     do: waitFor
     waitFor:
-      has: ["/AXButton \\(发送\\)/"]
+      # change add-harness-steer-message-dec06：发送钮恒在场，「回到空闲」的判据改看**停止钮离场**。
+      not: ["/AXButton \\(停止\\)/"]
     timeoutMs: 15000
     expect:
-      - label: 停止后钮面回到发送态（本轮结束）
+      - label: 发送钮在场（面板在位；发送钮不再随相位离场）
         ax: { has: "/AXButton \\(发送\\)/" }
-      - label: 停止钮已离场
+      - label: 停止钮已离场（本轮结束）
         ax: { not: "/AXButton \\(停止\\)/" }
       - label: 阶段行随相位收起
         ax: { not: "正在生成回复…" }

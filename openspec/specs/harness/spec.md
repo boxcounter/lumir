@@ -1136,7 +1136,7 @@ chip 是日常切换入口，设置面板在管理 provider 时也可设置（�
 
 ### Requirement: 发送与停止
 
-发送钮 SHALL 有两态：空闲态（可发送）与处理中态（模型生成或工具循环进行中）。处理中态下发送钮 SHALL 呈现为停止钮，点击 SHALL 中断本轮：停止流式输出与工具循环，已产出的内容保留在 transcript 并标注「已停止」，待决批准项 SHALL 随中断收回，JSONL SHALL 如实记录中断事件。停止后输入区 SHALL 立即可继续提问（新消息开启新一轮）。
+发送钮 SHALL 恒为发送动作：空闲态发送普通消息，处理中态（模型生成、工具循环、等待批准、停止中）发送 steer 消息（见「运行中消息注入（steer）」）。停止 SHALL 由**独立的停止钮**承担：停止钮仅在处理中态可见，点击 SHALL 中断本轮：停止流式输出与工具循环，已产出的内容保留在 transcript 并标注「已停止」，待决批准项 SHALL 随中断收回，JSONL SHALL 如实记录中断事件。停止后输入区 SHALL 立即可继续提问（新消息开启新一轮）。发送钮 MUST NOT 再呈现为停止钮，MUST NOT 在处理中态变为不可点。
 
 #### Scenario: 停止中断工具循环
 
@@ -1147,6 +1147,16 @@ chip 是日常切换入口，设置面板在管理 provider 时也可设置（�
 
 - **WHEN** 一轮被停止后，立即输入新消息并发送
 - **THEN** 新消息作为新一轮正常处理，会话上下文保留（含被停止轮的已产出部分）
+
+#### Scenario: 处理中态的发送钮发 steer
+
+- **WHEN** 一轮对话处于处理中态，用户在输入区输入消息并按 Enter 或点击发送钮
+- **THEN** 该消息按「运行中消息注入（steer）」进入本轮；发送钮不中断本轮，停止钮仍是唯一的中断入口
+
+#### Scenario: 空闲态不显示停止钮
+
+- **WHEN** 面板处于空闲态
+- **THEN** 停止钮不渲染（零像素占位），发送钮是唯一的动作钮
 
 ### Requirement: 复制消息
 
@@ -5637,9 +5647,9 @@ MUST NOT 被当作撤回。
 
 撤回目标 SHALL 是**入队时记录的那一条交互用户消息**（input 与 panel 两份下标），MUST NOT 用
 「输入里最后一条 `role=user`」反推——后台通知（blocked / 触顶分支）同样以 user 项进入 input、
-以 notice 行进入面板，反推会把它当成目标、错删真实用户轮次并让工具清单从空切片起算。该轮之后
-混入任何其它 user 项时，撤回 MUST 被拒绝（不得吞掉通知），且 MUST NOT 产生任何文件或 composer
-变化。
+以 notice 行进入面板，反推会把它当成目标、错删真实用户轮次并让工具清单从空切片起算。该轮之后混入**非交互来源**的 user 项（后台通知）时，撤回 MUST 被拒绝（不得吞掉通知），
+且 MUST NOT 产生任何文件或 composer 变化。该轮之后存在**本轮运行中注入的 steer 用户项**
+（见「运行中消息注入（steer）」）时，撤回 SHALL 照常执行：steer 项随该轮一并移除，撤回目标不变。
 
 恢复出来的会话 SHALL 在恢复时从灌回的 input 重建撤回目标：取**最后一条带交互来源标记的用户项**及
 其在重建面板里的行下标。该标记 SHALL 是用户项顶层的机器字段（`lumir_user_origin`，值
@@ -5828,6 +5838,12 @@ provider wire 前整体剥除），旧记录缺完整原名时 SHALL 回落展�
 - **WHEN** 被撤回的消息包含一个成功加载的 Skill 与一个不存在 / 被拒的显式 Skill
 - **THEN** composer 后端的 Skill 名单同时包含两者（按选择顺序去重），重发后两个 `/name` 仍是
   显式调用；Skill 正文不回填
+
+#### Scenario: 本轮含已消费的 steer 项时照常撤回
+
+- **WHEN** 一轮交互对话里含一条已被轮首消费的 steer 用户项，用户在该轮结束后请求撤回
+- **THEN** 撤回目标仍是本轮那条交互用户消息；该轮与 steer 项一并从显示面与模型上下文移除；
+  MUST NOT 报 `harness_withdraw_tail_notice`（那是后台通知的拒绝口径）
 
 ### Requirement: 标题栏 toggle 钮的悬停提示与可访问名
 
@@ -6262,3 +6278,115 @@ auto 表布局压回正文栏宽、容器永不溢出（`scrollWidth === clientW
 - **WHEN** 点击宽表或窄表的全屏钮
 - **THEN** 遮罩快照的直接内容节点是 `table.lumir-hp-table`（不含 `.lumir-hp-table-scroll` 层），
   表格按自然尺寸呈现、放不下时双向滚动；关闭路径与既有条款一致
+
+### Requirement: 运行中消息注入（steer）
+
+会话在途时（模型生成、工具循环进行中、等待批准、停止中）发出的消息 SHALL 进入本轮收件箱，并在**下一个轮首**
+（下一轮 provider 往返开始之前）作为新的用户项注入同一轮。注入 MUST NOT 中止或回滚在途的 tool call 与
+已产出内容，MUST NOT 出现在同一轮的 `function_call` 与其 `function_call_output` 之间。
+tool call 执行中 MUST NOT 被 steer 打断。
+
+**最后一轮**：本轮响应不带 tool call、循环即将结束时到达的 steer SHALL 中止当前流式输出、保留已产出内容、
+把消息送回模型并在同一轮继续；被打断的半截回答 SHALL 标注「被你的消息打断」，MUST NOT 标注「已停止」
+（那是用户主动停止的语义）。用户已请求停止时 steer MUST NOT 抢占、MUST NOT 撤销停止。
+抢占中止流式输出时，该响应里**已完整解析但尚未执行**的 tool call SHALL 保留调用项，并为每个合成一条
+**配对**的 `function_call_output`（内容为明确的「未执行：被你的消息打断」），成组压栈（全部调用项在前、
+全部输出项在后），steer 用户项在其后；下一条 `llm_request` MUST NOT 出现悬空 `function_call`。
+参数不完整（无法解析成合法 JSON）的调用 SHALL NOT 进入 `input`。本条保护的是「执行中」的调用，
+与「tool call 执行中 MUST NOT 被 steer 打断」相容。
+
+**收口与竞态**：注入请求到达时本轮已结束，或本轮因停止 / 失败 / 触顶 / 自动压缩而收口时收件箱仍非空，
+SHALL 自动以收件箱内容起一次普通交互轮，MUST NOT 让用户重发。自动压缩进行中 MUST NOT 注入。
+
+**内容与预检**：steer 消息 SHALL 走与普通消息同一份投递投影与预检（附件、显式 Skill 引用、编辑器上下文块、
+图片能力闸），MUST NOT 另立一套。轮首注入 SHALL NOT 增加工具循环的轮次计数；最后一轮抢占后的续跑轮 SHALL
+照常计入轮次并受 `loop_max` 约束，触顶时收件箱按收口口径转新一轮。注入项 SHALL 照常计入上下文用量。
+
+**留存与呈现**：注入项在被消费之前 MUST NOT 进入 `input`、面板或留存文件；消费后与既有用户消息同口径进入
+`input`、面板与 `llm_request.messages`，并带机器字段标明「运行中注入」，来源 MUST NOT 由正文文本推断。
+消费之前该消息 SHALL 以「待注入」态可见并 SHALL 可撤回——撤回只从收件箱移除、原文回填输入区，
+MUST NOT 产生任何文件变化。收件箱 SHALL 按到达顺序消费，MUST NOT 提供重排。同一请求重复到达 SHALL 只入队一次。
+
+**入口**：处理中态的发送钮与 Enter SHALL 发送 steer 消息；停止 SHALL 由独立停止钮承担（见「发送与停止」）。
+
+#### Scenario: 工具循环中注入
+
+- **WHEN** 一轮对话处于工具循环中（模型已发起一批 tool call、结果尚未全部回填），用户发送一条消息
+- **THEN** 该消息进入收件箱并以「待注入」态可见；在途 tool call 全部执行完、结果回填之后的下一轮首注入同一轮；
+  本轮不产生中断事件
+
+#### Scenario: 等待批准中注入
+
+- **WHEN** 面板有待决批准项时用户发送一条消息
+- **THEN** 消息进入收件箱，批准卡保持待决；批准决策之后的下一轮首注入同一轮
+
+#### Scenario: 最后一轮打断式注入
+
+- **WHEN** 模型正在输出最终回答（本轮响应不带 tool call）时用户发送一条消息
+- **THEN** 流式输出中止，已产出正文保留在 transcript 并标注「被你的消息打断」；该消息在同一轮内送回模型，
+  模型据此继续；MUST NOT 产生「已停止」标注或 `aborted` 终态
+
+#### Scenario: tool call 执行中不被打断
+
+- **WHEN** 一条长 tool call 正在执行时用户发送一条消息
+- **THEN** 该 tool call 执行到底、结果照常回填；消息等下一轮首注入，MUST NOT 中止该调用
+
+#### Scenario: 竞态转新一轮
+
+- **WHEN** 消息到达时本轮刚好已结束
+- **THEN** 该消息按普通发送自动转为新一轮，MUST NOT 要求用户重发
+
+#### Scenario: 停止中注入不撤销停止
+
+- **WHEN** 用户已请求停止、轮次尚未收口时发送一条消息
+- **THEN** 消息进入收件箱，停止照常收口（`aborted` 终态、已产出内容标注「已停止」）；
+  收口后以该消息自动起新一轮
+
+#### Scenario: 收件箱撤回
+
+- **WHEN** 一条消息仍在收件箱（尚未被轮首消费），用户撤回它
+- **THEN** 该消息从收件箱移除并从显示面消失，原文回填输入区；`input`、面板与留存文件均不变
+
+#### Scenario: 重复请求幂等
+
+- **WHEN** 同一 steer 请求因重试重复到达
+- **THEN** 只入队一次，模型上下文里只出现一条该消息
+
+#### Scenario: 注入不落在项序禁区
+
+- **WHEN** 注入项被消费并进入 `input`
+- **THEN** 它出现在本轮全部 `function_call` 与 `function_call_output` 之后；MUST NOT 出现在两者之间
+
+#### Scenario: 自动压缩中不注入
+
+- **WHEN** 自动压缩正在进行时用户发送一条消息
+- **THEN** 消息留在收件箱，本轮收口后按竞态口径转新一轮；压缩结果不受影响
+
+#### Scenario: 内容能力与预检同口径
+
+- **WHEN** steer 消息带图片附件而当前模型未声明 vision 能力
+- **THEN** 按既有图片能力闸拒绝（`harness_image_unsupported`），消息不进收件箱、输入区内容保留
+
+#### Scenario: 轮次计数与用量
+
+- **WHEN** 一轮里在轮首注入了一条 steer 消息
+- **THEN** 工具循环的轮次计数不因这次注入增加；注入项计入上下文用量读数
+
+#### Scenario: 抢占时未执行的 tool call 保留调用项并合成配对输出
+
+- **WHEN** steer 在流式期间抢占了某一轮，而该轮响应带已完整解析但尚未执行的 tool call
+- **THEN** 这些调用不执行，但调用项 SHALL 进入 `input`，且每个调用项都有一条配对的
+  `function_call_output`（内容为「未执行：被你的消息打断」）；调用项成组在输出项之前，steer 用户项在其后；
+  会话里 MUST NOT 出现悬空 `function_call`；面板上这些调用 SHALL 带「未执行」标记；
+  已产出正文保留并标注「被你的消息打断」
+
+#### Scenario: 抢占时参数不完整的调用不进 input
+
+- **WHEN** steer 抢占时，某个 tool call 的参数只流了一半（无法解析成合法 JSON）
+- **THEN** 该调用 SHALL NOT 进入 `input`（避免 provider 拒非法 JSON），也不产生面板行；
+  参数完整的其余调用照常保留调用项与配对输出；会话里 MUST NOT 出现悬空 `function_call`
+
+#### Scenario: 抢占后的续跑轮计入轮次
+
+- **WHEN** steer 抢占了最后一轮的流式输出，模型据此续跑一轮
+- **THEN** 该续跑轮计入工具循环的轮次计数并受 loop_max 约束；触顶时不再发请求，收件箱按收口口径转新一轮

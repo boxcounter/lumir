@@ -1,0 +1,358 @@
+// 驱动（driver）：套件的 8 个工具 → computer use 能力侧的 cua_run_code 程序 + 快照重排。
+//
+// 端口协议不变（stdio JSON-RPC 的 MCP server，工具名与参数与套件 lib/cu.mjs 逐字对齐）；
+// 判定层、场景文件、断言零改动。所有 harness 专有细节都收在本目录里。
+//
+// 三条实现纪律（都有实测依据，见同目录 README）：
+//   ① 快照重排走 ax-render.mjs，并用套件自己的 lib/ax.mjs 解析器对过账；
+//   ② 动作类工具**不重读 AX 树**（能力侧每次显式读树都会作废上一次快照）；
+//   ③ 能力侧「不自报失败」的地方（scroll 位移、元素默认动作缺失）由 shim 自验并如实报 ok:false。
+
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { SYNTHETIC_INDEX_BASE, renderSnapshot } from "./ax-render.mjs";
+import { mapChord } from "./keys.mjs";
+import {
+  clickProgram,
+  listAppsProgram,
+  performActionProgram,
+  pressKeyProgram,
+  scrollProgram,
+  setValueProgram,
+  stateProgram,
+  typeTextProgram,
+} from "./programs.mjs";
+
+/** 套件经驱动用到的 8 个工具（名字与参数面由套件 lib/cu.mjs 定义，这里只实现）。 */
+export const TOOL_NAMES = Object.freeze([
+  "list_apps",
+  "get_app_state",
+  "press_key",
+  "click",
+  "type_text",
+  "set_value",
+  "scroll",
+  "perform_secondary_action",
+]);
+
+/** 每个工具的 program 超时：必须小于套件侧对应 MCP 请求的超时（state / type_text 60s，其余 30s）。 */
+const TIMEOUT_MS = { get_app_state: 50_000, type_text: 50_000, default: 25_000 };
+
+class ToolError extends Error {}
+
+/** 「索引已失效且动作没发出去」——套件侧 isStaleIndexError 认这一族，允许重读重试。 */
+class StaleIndexError extends Error {}
+
+function textResult(payload) {
+  return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+}
+
+function errorResult(message) {
+  return { isError: true, content: [{ type: "text", text: message }] };
+}
+
+/** 能力侧报错里「索引失效且动作没发出去」的那一族 → 套件 isStaleIndexError 认的措辞。 */
+const STALE_RE = /elementId is absent from the selected snapshot/i;
+
+function staleIndexMessage(index, raw) {
+  return (
+    "AX target index " + index + " is stale: the element is absent from the current accessibility snapshot; " +
+    "no action was sent. Re-read with get_app_state and retry.（驱动侧原文：" + raw + "）"
+  );
+}
+
+/**
+ * 能力侧的 webp 截图 → JPEG 字节（套件侧按 base64 图片块消费，交给 `sips` 解成 BMP 再逐点取色）。
+ *
+ * 为什么必须是 JPEG 而不是 PNG（2026-12-06 真机跑批实测的 shim 缺陷）：`sips -s format bmp` 对
+ * **PNG 源**产出的 BMP 头是 124 字节的 BITMAPV5HEADER（32bpp），套件 `lib/pixel.mjs` 的 `parseBmp`
+ * 只认 40 字节的 BITMAPINFOHEADER，于是像素 / 几何断言一律抛「BMP 头不是 BITMAPINFOHEADER」；
+ * 对 **JPEG 源**产出的正是 40 字节 / 24bpp。质量取 95，尽量不再叠一层可感知的压缩损失。
+ */
+export function convertImageToJpeg({ data, mimeType }) {
+  if (mimeType === "image/jpeg") return { data, mimeType };
+  const dir = mkdtempSync(path.join(tmpdir(), "lumir-dsh-driver-shot-"));
+  try {
+    const src = path.join(dir, "shot." + (mimeType ?? "image/webp").split("/")[1]);
+    const out = path.join(dir, "shot.jpg");
+    writeFileSync(src, Buffer.from(data, "base64"));
+    execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "95", src, "--out", out], {
+      stdio: "pipe",
+    });
+    return { data: readFileSync(out).toString("base64"), mimeType: "image/jpeg" };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function parsePayload(texts, tool) {
+  const text = texts.join("\n").trim();
+  if (text === "") throw new ToolError(tool + "：能力侧没有返回任何文本（程序没 inspect 结果）");
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new ToolError(tool + "：能力侧返回的不是 JSON：" + text.slice(0, 300));
+  }
+  return payload;
+}
+
+/**
+ * @param {object} deps
+ * @param {(program: {code: string, description: string}, opts: {timeoutMs: number}) => Promise<{texts: string[], images: object[]}>} deps.runProgram
+ * @param {(image: {data: string, mimeType?: string}) => {data: string, mimeType: string}} [deps.convertImage]
+ */
+export function createDriver({ runProgram, convertImage = convertImageToJpeg }) {
+  /** 上一次 get_app_state 的读数：动作类工具靠它定位窗口与 index。 */
+  const state = { windowId: null, nodes: new Map(), lastFull: null };
+
+  function requireWindow(tool) {
+    if (state.windowId === null) {
+      throw new ToolError(tool + "：还没有任何 get_app_state 读数——先读一次快照（动作要用它的窗口与 index）");
+    }
+    return state.windowId;
+  }
+
+  function elementIdFor(tool, index) {
+    if (!Number.isInteger(index)) throw new ToolError(tool + "：index 必须是整数，收到 " + JSON.stringify(index));
+    const node = state.nodes.get(index);
+    if (!node) {
+      // 动作**没有发出**（驱动在自己的读数里就找不到它），按套件的可重试族报。
+      throw new StaleIndexError(tool + "：index=" + index + " 不在最近一次快照里（快照已变）");
+    }
+    if (node.kind === "synthetic") {
+      throw new ToolError(
+        tool + "：index=" + index + " 是驱动合成的索引——该节点（" + node.role +
+          "）在能力侧不可寻址，既没有 elementId 也没有 bounds，点不了；请改点可寻址的祖先或用坐标。",
+      );
+    }
+    return node.elementId;
+  }
+
+  function pixelToGlobal(tool, px, py) {
+    const full = state.lastFull;
+    if (!full) {
+      throw new ToolError(
+        tool + "：坐标动作需要先读一次 mode=full 的快照（拿不到窗口矩形 / 截图尺寸就换算不出落点）",
+      );
+    }
+    return {
+      x: full.bounds.x + (px * full.bounds.w) / full.shot.w,
+      y: full.bounds.y + (py * full.bounds.h) / full.shot.h,
+    };
+  }
+
+  function pointFor(tool, args) {
+    if (args.index !== undefined) {
+      const node = state.nodes.get(args.index);
+      if (!node) throw new StaleIndexError(tool + "：index=" + args.index + " 不在最近一次快照里（快照已变）");
+      if (!node.globalBounds) {
+        throw new ToolError(tool + "：index=" + args.index + " 的节点没有 bounds，算不出落点");
+      }
+      const b = node.globalBounds;
+      return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    }
+    if (args.x === undefined || args.y === undefined) {
+      throw new ToolError(tool + "：既没有 index 也没有 {x, y}，定位不到落点");
+    }
+    return pixelToGlobal(tool, args.x, args.y);
+  }
+
+  async function run(tool, program) {
+    try {
+      return await runProgram(program, { timeoutMs: TIMEOUT_MS[tool] ?? TIMEOUT_MS.default });
+    } catch (e) {
+      const raw = e instanceof Error ? e.message : String(e);
+      throw new ToolError(raw);
+    }
+  }
+
+  const handlers = {
+    async list_apps() {
+      const { texts } = await run("list_apps", listAppsProgram());
+      return textResult(parsePayload(texts, "list_apps"));
+    },
+
+    async get_app_state(args) {
+      const mode = args.mode ?? "full";
+      if (mode !== "ax" && mode !== "full") {
+        throw new ToolError(
+          "get_app_state：mode=" + JSON.stringify(mode) + " 未实现（驱动只支持 ax / full；" +
+            "不给未知模式回退成空树——那是最像假绿的形态）",
+        );
+      }
+      if (args.ax_filter !== undefined) {
+        throw new ToolError("get_app_state：ax_filter 未实现（套件当前无调用点；不静默忽略）");
+      }
+      const { texts, images } = await run(
+        "get_app_state",
+        stateProgram({ pid: args.pid, mode, windowId: args.window_id ?? null }),
+      );
+      const payload = parsePayload(texts, "get_app_state");
+      const rendered = renderSnapshot({
+        appName: payload.appName,
+        pid: payload.pid,
+        window: payload.window,
+        tree: payload.tree,
+        shot: payload.shot ? { w: payload.shot.width, h: payload.shot.height } : null,
+        snapshotId: randomUUID(),
+        screenshotId: randomUUID(),
+      });
+      state.windowId = payload.window.windowId;
+      state.nodes = rendered.nodes;
+      if (payload.shot) {
+        state.lastFull = {
+          bounds: {
+            x: payload.window.bounds.x,
+            y: payload.window.bounds.y,
+            w: payload.window.bounds.width,
+            h: payload.window.bounds.height,
+          },
+          shot: { w: payload.shot.width, h: payload.shot.height },
+        };
+      }
+      const content = [{ type: "text", text: rendered.text }];
+      if (mode === "full") {
+        const image = images[0];
+        if (!image) throw new ToolError("get_app_state：mode=full 但能力侧没有返回截图（截图通道退化）");
+        content.push({ type: "image", ...convertImage({ data: image.data, mimeType: image.mimeType }) });
+      }
+      return { content };
+    },
+
+    async press_key(args) {
+      let chord;
+      try {
+        chord = mapChord(args.keys);
+      } catch (e) {
+        throw new ToolError(e instanceof Error ? e.message : String(e));
+      }
+      const { texts } = await run("press_key", pressKeyProgram({ pid: args.pid, key: chord.key, modifiers: chord.modifiers }));
+      return textResult(parsePayload(texts, "press_key"));
+    },
+
+    async click(args) {
+      const button = args.button ?? "left";
+      if (!["left", "right", "middle"].includes(button)) {
+        throw new ToolError("click：button=" + JSON.stringify(button) + " 不认识（left / right / middle）");
+      }
+      const count = args.count ?? 1;
+      if (!Number.isInteger(count) || count < 1 || count > 2) {
+        throw new ToolError(
+          "click：count=" + JSON.stringify(args.count) + " 不支持——能力侧只接受 1 或 2（不静默改次数）",
+        );
+      }
+      const windowId = requireWindow("click");
+      const program =
+        args.index !== undefined
+          ? clickProgram({ pid: args.pid, windowId, elementId: elementIdFor("click", args.index), button, count })
+          : clickProgram({
+              pid: args.pid,
+              windowId,
+              globalPoint: pixelToGlobal("click", args.x, args.y),
+              button,
+              count,
+            });
+      const { texts } = await run("click", program);
+      return textResult(parsePayload(texts, "click"));
+    },
+
+    async type_text(args) {
+      if (typeof args.text !== "string") throw new ToolError("type_text：text 必须是字符串");
+      const windowId = requireWindow("type_text");
+      const program =
+        args.index !== undefined
+          ? typeTextProgram({
+              pid: args.pid,
+              windowId,
+              elementId: elementIdFor("type_text", args.index),
+              text: args.text,
+              clear: args.clear === true,
+              submit: args.submit === true,
+            })
+          : typeTextProgram({
+              pid: args.pid,
+              windowId,
+              globalPoint: args.x !== undefined ? pixelToGlobal("type_text", args.x, args.y) : null,
+              text: args.text,
+              clear: args.clear === true,
+              submit: args.submit === true,
+            });
+      const { texts } = await run("type_text", program);
+      return textResult(parsePayload(texts, "type_text"));
+    },
+
+    async set_value(args) {
+      const windowId = requireWindow("set_value");
+      const { texts } = await run(
+        "set_value",
+        setValueProgram({ pid: args.pid, windowId, elementId: elementIdFor("set_value", args.index), value: args.value }),
+      );
+      return textResult(parsePayload(texts, "set_value"));
+    },
+
+    async scroll(args) {
+      if (args.page !== undefined) {
+        throw new ToolError(
+          "scroll：page（整页数）形态未实现——能力侧只有行式增量，换算成行数要猜视口高度，驱动不猜；" +
+            "请改写 dy / dx（套件的滚轮兜底同样只接 dy / dx）。",
+        );
+      }
+      const dx = args.dx ?? 0;
+      const dy = args.dy ?? 0;
+      if (!Number.isInteger(dx) || !Number.isInteger(dy)) {
+        throw new ToolError("scroll：dx / dy 必须是整数，收到 " + JSON.stringify({ dx: args.dx, dy: args.dy }));
+      }
+      if (dx === 0 && dy === 0) throw new ToolError("scroll：dy 与 dx 都是 0（等于没滚）");
+      const windowId = requireWindow("scroll");
+      const { texts } = await run(
+        "scroll",
+        scrollProgram({ pid: args.pid, windowId, globalPoint: pointFor("scroll", args), dx, dy }),
+      );
+      return textResult(parsePayload(texts, "scroll"));
+    },
+
+    async perform_secondary_action(args) {
+      const windowId = requireWindow("perform_secondary_action");
+      const { texts } = await run(
+        "perform_secondary_action",
+        performActionProgram({
+          pid: args.pid,
+          windowId,
+          elementId: elementIdFor("perform_secondary_action", args.index),
+          action: args.action,
+        }),
+      );
+      return textResult(parsePayload(texts, "perform_secondary_action"));
+    },
+  };
+
+  /** MCP tools/call 入口：成功回 result，失败回 isError（套件侧一律抛 CuError）。 */
+  async function callTool(name, args = {}) {
+    const handler = handlers[name];
+    if (!handler) {
+      return errorResult("未知工具 " + JSON.stringify(name) + "（驱动只实现：" + TOOL_NAMES.join(" / ") + "）");
+    }
+    try {
+      return await handler(args);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      const index = args.index ?? "?";
+      // 两族都满足「索引失效 + 动作没发出去」：驱动自己的读数里没有它，或能力侧按快照拒发。
+      if (e instanceof StaleIndexError || STALE_RE.test(message)) {
+        return errorResult(staleIndexMessage(index, message));
+      }
+      // 不再加 "<tool> 失败：" 前缀——套件侧 lib/cu.mjs 的 call() 已经统一加过一遍。
+      return errorResult(message);
+    }
+  }
+
+  return { callTool, state };
+}
+
+/** 供单测读取合成 index 的起点（驱动不把合成 index 当 elementId 用）。 */
+export { SYNTHETIC_INDEX_BASE };

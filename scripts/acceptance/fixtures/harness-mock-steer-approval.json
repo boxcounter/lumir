@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER902 我来改第二行。",
+      "tool_calls": [
+        {
+          "id": "call_s902",
+          "name": "vault_patch",
+          "arguments": "{\"path\":\"harness-note.md\",\"edits\":[{\"old_string\":\"HNL-BETA 第二行，等待 patch。\",\"new_string\":\"HNL-BETA 第二行，steer 已落盘。\"}]}"
+        }
+      ]
+    },
+    {
+      "text": "STEER902 第二行处理完了。"
+    }
+  ]
+}

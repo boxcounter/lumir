@@ -3327,27 +3327,30 @@ test("cgevent chord 错误路径：无权限 / 无回读行 ⇒ InfraError（环
   );
 });
 
-test("cgevent chord 回归面：不写 channel 的 step 全走 KimiCU；写了 channel 只路由 chord 键", () => {
+test("cgevent chord 回归面：不写 channel 的 step 全走驱动通道；写了 channel 只路由 chord 键", () => {
   // 既有场景的形态（140/145/154 等）——一个键都不该被新通道接走。
   const legacy = { do: "keys", keys: ["ctrl+a", "y", "ctrl+b", "cmd+a", "shift+return"] };
-  for (const k of legacy.keys) assert.equal(keyChannel(legacy, k), "kimicu", `未写 channel 时「${k}」必须走 KimiCU`);
+  for (const k of legacy.keys) assert.equal(keyChannel(legacy, k, "dsh"), "dsh", `未写 channel 时「${k}」必须走驱动通道`);
   // 140 的 ⌃A 步：⌃A 走真键盘事件，同一行紧随的普通字符仍走 KimiCU（探针 A1：普通字符没有全选兼容路径）。
   const chorded = { do: "keys", channel: "cgevent", keys: ["ctrl+a", "y"] };
   assert.equal(keyChannel(chorded, "ctrl+a"), "cgevent");
-  assert.equal(keyChannel(chorded, "y"), "kimicu", "channel 只作用于 chord 键，普通字符不引入 keycode 的布局依赖");
-  assert.equal(keyChannel(chorded, "escape"), "kimicu", "do: keys 列表里的命名键仍走 KimiCU（100 的逐键分工不变）");
+  assert.equal(keyChannel(chorded, "y", "dsh"), "dsh", "channel 只作用于 chord 键，普通字符不引入 keycode 的布局依赖");
+  assert.equal(keyChannel(chorded, "escape", "dsh"), "dsh", "do: keys 列表里的命名键仍走驱动通道（100 的逐键分工不变）");
   assert.equal(keyChannel({ do: "key", channel: "cgevent", key: "escape" }, "escape"), "cgevent", "do: key 单数形态的命名键 opt-in 真键盘通道（M885 的 Esc 丢键实证）");
   // 可打印命名键（space / 标点）MUST NOT 被这条口子接走：它们是普通字符的另一种拼写，
   // 走 CGEvent 会引入物理 keycode 的布局依赖（K3 r3 P2-1）。
   for (const k of ["space", "minus", "comma", "period", "slash"]) {
-    assert.equal(keyChannel({ do: "key", channel: "cgevent", key: k }, k), "kimicu", `「${k}」是可打印命名键，必须仍走 KimiCU`);
+    assert.equal(keyChannel({ do: "key", channel: "cgevent", key: k }, k, "dsh"), "dsh", `「${k}」是可打印命名键，必须仍走驱动通道`);
   }
   // 未知 channel 值在运行期也抛：真机跑批不重跑 checkScenario，静默退回 KimiCU 就是 M766 的假红/假绿形态。
   assert.throws(
     () => keyChannel({ do: "keys", channel: "kimicu", keys: ["ctrl+a"] }, "ctrl+a"),
-    /不静默退回 KimiCU press_key/,
+    /不静默退回驱动 press_key/,
     "拼错的 channel 值必须在运行期判红",
   );
+  // 驱动标签来自调用方（`CuClient.driverLabel`），不是硬编码：换驱动时证据与报错跟着变。
+  assert.equal(keyChannel(legacy, "y", "probe-driver"), "probe-driver", "驱动标签必须由参数给，不得硬编码某个 harness 的名字");
+  assert.equal(keyChannel(legacy, "y"), "driver", "缺省标签是中性的 driver（不是任何 harness 的专有名词）");
   assert.equal(KEY_CHANNELS.has("cgevent"), true);
 });
 
@@ -3402,7 +3405,7 @@ test("cgevent 命名键白名单：只放非打印控制键；space 与命名标
     "backslash", "leftbracket", "rightbracket", "grave", "a", "Y", "0",
   ]) {
     assert.equal(isNamedKeySpec(k), false, `「${k}」有可打印语义，MUST NOT 进白名单`);
-    assert.equal(keyChannel({ do: "key", channel: "cgevent", key: k }, k), "kimicu");
+    assert.equal(keyChannel({ do: "key", channel: "cgevent", key: k }, k, "dsh"), "dsh");
     assert.ok(
       channelSpecProblem({ do: "key", channel: "cgevent", key: k })?.includes("不是 chord"),
       `「${k}」的单数 cgevent 形态必须判 problem，实际：${channelSpecProblem({ do: "key", channel: "cgevent", key: k })}`,

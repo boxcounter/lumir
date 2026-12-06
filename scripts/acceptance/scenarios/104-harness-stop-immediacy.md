@@ -77,11 +77,15 @@ steps:
   - name: composer 收口回空闲（可继续发问）
     do: waitFor
     waitFor:
-      has: ["/AXButton \\(发送\\)/"]
+      # change add-harness-steer-message-dec06：发送钮恒在场，「回到空闲」的判据改看**停止钮离场**。
+      not: ["/AXButton \\(停止\\)/"]
     timeoutMs: 15000
     expect:
-      - label: 停止后钮面回到发送态（本轮结束）
+      - label: 发送钮在场（本轮结束；change add-harness-steer-message-dec06 起发送钮恒在场，
+          不再随相位离场——判据改看停止钮离场）
         ax: { has: "/AXButton \\(发送\\)/" }
+      - label: 停止钮已离场（idle 零像素占位）
+        ax: { not: "/AXButton \\(停止\\)/" }
 
   - name: 继续提问（同一会话发第二个问题）
     do: typeInNode

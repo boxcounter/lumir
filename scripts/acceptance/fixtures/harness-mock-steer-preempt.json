@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER904-PARTIAL 这段半截回答应当保留。后面还有。",
+      "chunks": [
+        "STEER904-PARTIAL 这段半截回答",
+        "应当保留。",
+        "后面还有。"
+      ],
+      "chunk_delay_ms": 10000,
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      }
+    },
+    {
+      "text": "STEER904 收到你的消息后继续。"
+    }
+  ]
+}
