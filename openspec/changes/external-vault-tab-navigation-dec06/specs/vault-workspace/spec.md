@@ -9,9 +9,10 @@
 vault；MUST NOT 用用户输入的原样路径、MUST NOT 用「包含子串」「取第一个命中」或「取最短根」
 的近似判定。注册表存的是 canonicalize 后的根，用户输入的软链写法 MUST NOT 被误判成未注册。
 
-会话的 `session.path` SHALL 保留用户输入的原样绝对路径（标签悬停 / 去重 / 行号跳转按它），
-canonical 路径只用于归属解析；两者 MUST NOT 合并成一份。别名写法重复打开同一个文件时
-SHALL 去重到既有标签，MUST NOT 留下第二个外部标签。
+会话的 `session.path` SHALL 保留用户输入的原样绝对路径（标签悬停 / 原键查找 / 行号跳转按它），
+canonical 路径 SHALL 用于归属解析与跨别名去重；两者 MUST NOT 合并成一份。别名写法重复打开
+同一个文件时 SHALL 去重到既有标签，MUST NOT 留下第二个外部标签。会话缺 canonical 映射时
+MUST fail closed：MUST NOT 退回 `session.path` 猜归属，只给无归属提示，不切换、不定位。
 
 匹配成功且目标就是当前 vault 时 SHALL 只定位，MUST NOT 重新装载或重置标签。匹配到另一个
 已注册 vault 时 SHALL 经既有的 `vault_open_path` / `applyVault` 切换链路切换，MUST NOT
@@ -39,6 +40,11 @@ SHALL 保留当前 vault 与上下文；定位 MUST NOT 发生在切换成功之
   canonicalize 后的 `/private/tmp/v`
 - **THEN** 匹配到该 vault（不是「未注册」）；切换后换算出的相对路径是 `note.md`
 - **AND** 该外部标签的悬停提示仍显示用户输入的 `/tmp/v/note.md`（会话路径不因归属解析改写）
+
+#### Scenario: canonical 映射缺失时不退回原始路径
+
+- **WHEN** 外部会话没有后端返回的 canonical 映射，而原始 `/tmp` 输入恰好能前缀命中一条注册根
+- **THEN** 不按该原始输入切到任何 vault；只给无归属提示，当前 vault、标签与树保持不变
 
 #### Scenario: 前缀不是整段边界时不匹配
 
