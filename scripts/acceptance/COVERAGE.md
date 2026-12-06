@@ -316,6 +316,6 @@
 | 905 | `905-harness-steer-race` | 竞态转新一轮：消息到达时本轮已结束，自动按普通发送起新一轮（不要求用户重发） | full |
 | 906 | `906-harness-steer-then-stop` | 注入后停止：停止语义不变（已停止标注 + turn_aborted），收件箱项在收口后自动起新一轮 | full |
 | 907 | `907-harness-steer-cancel` | 收件箱撤回：气泡消失、原文回填 composer、留存文件逐字节不变 | core |
-| 908 | `908-harness-steer-preempt-with-tool-calls` | 带 tool call 的流式抢占：流式中止、该响应的 tool call 不执行也不进 input、无悬空调用对、同轮继续 | core |
+| 908 | `908-harness-steer-preempt-with-tool-calls` | 带 tool call 的流式抢占：流式中止、调用项保留并合成配对输出、无悬空对、同轮继续 | core |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |

@@ -3,20 +3,19 @@
 #
 # 覆盖缺口：900 / 901 / 905 用的是不可中断的 mock delay_ms（验「轮首注入」），904 验的是
 # 「最后一轮（无 tool call）抢占」。本场景补上「流式期间到达 + 该轮响应带 tool call」这条路径：
-# 按实现，抢占中止流式，该响应里的 tool call **不执行、不进 input**（压栈会留下没有
-# function_call_output 的悬空调用 → provider 400）。
+# 按实现（Alex 2026-12-06 裁决 (b)），抢占中止流式，该响应里的 tool call **不执行**，但
+# **保留调用项**并为每个合成一条**配对**的 function_call_output（无悬空对）。
 #
 # 判据分五层，每层都有区分度：
 # 1. 抢占真的发生在流式期间（fixture 用可中断的 chunk_delay_ms；JSONL 记 turn_steer_interrupted）；
-# 2. 该响应的 tool call 不执行（transcript 无工具行）；
-# 3. tool call 不进 input（任何 llm_request 里都没有 function_call / function_call_output 项 ⇒
-#    不存在「有调用却没有输出」的悬空对）；
+# 2. 该响应的 tool call 不执行（留存里没有任何 ok 为 true 的 function_call_output）；
+# 3. 调用项保留 + 配对输出（结构化 jsonlOutput 判，键序无关）+ 项序（值锚定单行正则）；
 # 4. 已产出正文保留并标「被你的消息打断」，MUST NOT 标「已停止」；
 # 5. 收件箱项在同一轮内消费（注入项进第二条 llm_request），无 turn_aborted。
 id: "908-harness-steer-preempt-with-tool-calls"
 item: 908
 tier: core
-title: 带 tool call 的流式抢占：流式中止、该响应的 tool call 不执行也不进 input、无悬空调用对、同轮继续
+title: 带 tool call 的流式抢占：流式中止、调用项保留并合成配对输出、无悬空对、同轮继续
 open: harness-note.md
 marker: "HNL-ALPHA"
 config:
@@ -115,17 +114,15 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"lumir_steer_injected":true' }
       - label: 注入项进第二条 llm_request
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q908-STEER/' }
-      - label: 被抢占的调用**保留调用项 + 配对输出**（Alex 2026-12-06 裁决 (b)）；结构化判据，键序无关
+      - label: 被抢占的调用**保留调用项 + 配对输出**（Alex 2026-12-06 裁决 (b)）；结构化判据，键序无关——
+          `tool` 作用域同时要求该输出项的 call_id 配得上某个 function_call（配不上即 FAIL）
         file:
           path: "env:harness/sessions/*/*.jsonl"
           jsonlOutput: { tool: "vault_read", has: { code: "steer_interrupted" } }
-      - label: 每个调用项都有**配对**的 function_call_output（无悬空对）——`tool` 作用域遇 call_id 配不上
-          function_call 的孤儿输出即 FAIL
-        file:
-          path: "env:harness/sessions/*/*.jsonl"
-          jsonlOutput: { has: { code: "steer_interrupted" } }
       - label: 配对输出的内容是「未执行」口径
         file: { path: "env:harness/sessions/*/*.jsonl", has: '未执行：被你的消息打断' }
+      - label: 项序——调用项在输出项之前、steer 项在其后（值锚定，不假设键序）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"name":"vault_read".*steer_interrupted.*q908-STEER/' }
       - label: 半截回答的标注仍在（终态对账后以留存为准）
         ax: { has: "被你的消息打断" }
       - shot: 04-同轮继续
@@ -145,10 +142,10 @@ steps:
 
 1. **抢占真的发生在流式期间**：fixture 用 `chunk_delay_ms`（可中断节拍，每 25ms 问一次
    `StreamSink::aborted`），不是 `delay_ms`（不可中断、不轮询）。
-2. **调用不执行**：transcript 里没有「已执行」的工具终态行（无 `vault_read … 成功`）。
+2. **调用不执行**：留存里没有任何 `ok` 为 true 的 `function_call_output`（判在留存上，不判 AX）。
 3. **调用项保留 + 配对输出**：`llm_request` 里有 `function_call` 项与同 `call_id` 的
-   `function_call_output`（`steer_interrupted` / 「未执行：被你的消息打断」）——不存在悬空对。
-4. **项序合同**：调用项成组在输出项之前，steer 用户项在其后。
+   `function_call_output`（`steer_interrupted` / 「未执行：被你的消息打断」）。
+4. **项序合同**：调用项成组在输出项之前，steer 用户项在其后（值锚定单行正则，见「断言口径」）。
 5. **可见性**：面板上这些调用带「未执行」标记行（D1134）。
 6. **已产出保留 + 标注**：半截正文在 transcript 里，标「被你的消息打断」（D1131），
    MUST NOT 标「已停止」。
@@ -160,9 +157,6 @@ steps:
 
 ## 断言口径与区分度
 
-- **`"type":"function_call",`（带尾逗号）**：只匹配调用项、不匹配 `function_call_output`
-  （否则子串会误命中输出项）。`llm_request` 的记录体只有 provider / model / system / messages /
-  params，**不含 tools 定义数组**，因此这个判据不会撞上工具定义。
 - **「不执行」判在留存上，不判 AX**（评审 I1）：`function_call_output.output` 是**字符串化的
   JSON**，落盘时引号被转义（`\"ok\":true`），故正则写 `\\?"ok\\?":true`（可选反斜杠）；
   合成输出的 `ok` 为 false、真正执行成功的输出 `ok` 为 true。AX 快照读不到 class，且 harness 工具行
@@ -174,13 +168,21 @@ steps:
   `{"arguments":…,"call_id":…,"name":…,"type":"function_call"}`（`type` 是**最后一个**键，后面直接
   `}`）与 `{"call_id":…,"output":"…steer_interrupted…","type":"function_call_output"}`（正文在
   `type` **之前**）。写死 `"type":"function_call",`（带尾逗号）或「正文在 type 之后」的正则恒不命中。
-  因此「保留调用项 + 配对输出 + 无悬空对」改用套件的结构化 JSONL 匹配 `file.jsonlOutput`
-  （`collectToolOutputs` 解析 `llm_request.messages[]`、按 `call_id` 配对、**解析字符串化的
-  `output`** 后按字段子集比；`tool` 作用域遇孤儿输出即 FAIL）。
-- **跨项次序（调用项成组在输出项之前、steer 项在其后）不在本层判**：`file` / `jsonlOutput` 都无法
-  在**不假设键序**的前提下表达「跨 items 的先后」，该判据由 Rust 单测
-  `preempted_calls_are_retained_with_paired_not_run_outputs` 精确钉住（`max(call_idx) < min(out_idx)`
-  且 steer 项在全部调用/输出项之后）。套件层只判「无悬空对」。
+  因此「保留调用项 + 配对输出」用套件的结构化 JSONL 匹配 `file.jsonlOutput`（`collectToolOutputs`
+  解析 `llm_request.messages[]`、按 `call_id` 配对、**解析字符串化的 `output`** 后按字段子集比）。
+  该条的 `tool` 作用域同时要求**该输出项的 `call_id` 配得上某个 `function_call`**（配不上即 FAIL）——
+  这是「output 方向有配对」。**反方向（每个 `function_call` 都有配对 output）本层判不了**：
+  `collectToolOutputs` 只收集 `function_call_output`、从不校验调用项是否都有输出，由 Rust 单测
+  `preempted_calls_are_retained_with_paired_not_run_outputs` 的第 ② 条覆盖。
+- **项序用值锚定的单行正则判**（评审 L3）：`llm_request.messages[]` 是数组，单行 JSON 里 items
+  顺序保序，因此可以用**值锚定**（不假设键序）表达跨 items 的先后——
+  `/"name":"vault_read".*steer_interrupted.*q908-STEER/` 同时钉住「调用项在输出项之前」与
+  「steer 项在其后」（`matcher()` 对 `/…/` 形态加 `m` flag，`.` 不跨行）。
+  **上一版删掉这条判据的理由（「`file` / `jsonlOutput` 无法在不假设键序的前提下表达跨 items 先后」）
+  不成立**——恒红的真正原因是旧判据锚在 `"type":"function_call",`（带尾逗号 = 假设 `type` 不是
+  最后一个键）与「正文在 type 之后」，而不是「跨 items 先后不可表达」。
+  r2 留存实测：基线命中 **1** 行（items 顺序 `user | assistant | function_call | function_call_output | user`）；
+  反向必红两条——call 与 output 换序 ⇒ 命中 **0**；steer 前移到 call 之前 ⇒ 命中 **0**。
 - **`preempted: true` 的可观测后果**：「被你的消息打断」标注只在 `steer_consumed` 的
   `preempted === true`（或快照 `status = "steer_interrupted"`）时挂上，因此它就是判别键的
   机器读数。
