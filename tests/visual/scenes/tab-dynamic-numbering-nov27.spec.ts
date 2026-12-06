@@ -116,14 +116,15 @@ test("Command 动态序号：溢出时只有 1–9，显示不改宽度/滚动�
   await boot(page);
   await openTabs(page, 12);
   await page.locator(".cm-content").click();
-  await page.locator(".tabstrip").evaluate((strip: HTMLElement) => {
-    strip.scrollLeft = 37;
+  const initialScrollLeft = await page.locator(".tabstrip").evaluate((strip: HTMLElement) => {
+    strip.scrollLeft = Math.min(37, strip.scrollWidth - strip.clientWidth);
+    return strip.scrollLeft;
   });
   const before = await layoutSnapshot(page);
   const documentBefore = await readDocument(page);
   expect(before).not.toBeNull();
   expect(before!.scrollWidth).toBeGreaterThan(before!.stripWidth);
-  expect(before!.scrollLeft).toBe(37);
+  expect(before!.scrollLeft).toBe(initialScrollLeft);
 
   await page.keyboard.down("Meta");
   await expect(page.locator(".tab-cmd-index:visible")).toHaveText(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
