@@ -14,6 +14,14 @@
 >
 > **节点 1 通过（2026-12-06，Alex 原话）**：「该 proposal 我没有其他疑问」。
 > 唯一修订是术语：harness 侧能力叫 **computer use 能力**，套件侧适配层叫**驱动**（见 What Changes 第 9 条）。
+>
+> **追加裁决（2026-12-06，Alex 过目接受）**：硬规则节 6 条未点名条目的中性化经 Alex 2026-12-06 过目接受
+> （影响面升级线 / 已裁决事项不等开工口令 / 给 Alex 的路径必须当下可开 / CI 观察者 / worktree 即合即清 /
+> worker 等待纪律）；硬规则正文一个字未动。
+>
+> **追加裁决（2026-12-06，Alex 裁「扩面修」）**：`scripts/acceptance/README.md` 三处现行指令里的
+> 「经 tower / 问 tower」改「编排方」（原 P2-3）。提案第 5 条括号里的三项（依赖、用法、驱动层说明）按**描述性**读，
+> 因此本次扩面不需要重走节点 1。
 
 ## Why
 
@@ -77,7 +85,7 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `docs/harness-agnostic-dec06`：实现提交 `94c354b5` + 记录提交 `ba0de520` + 独立评审返修提交（P1-1 / P2-1 / P2-2 / P2-4 / INFO-1 / INFO-3 / INFO-4，hash 见本分支 `git log`）；未合并、未 push |
+| implemented | 是 | 分支 `docs/harness-agnostic-dec06`：实现提交 `94c354b5` + 记录提交 `ba0de520` + 独立评审返修提交（P1-1 / P2-1 / P2-2 / P2-4 / INFO-1 / INFO-2 / INFO-3 / INFO-4 / P2-3 扩面，hash 见本分支 `git log`）；未合并、未 push |
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是 | `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 39 passed, 0 failed (39 items)`，退出码 0；`bash scripts/docs-check.sh` → `docs-check: PASS（ADR 8 份结构合法 + … + 验收套件语法与自测通过）`，退出码 0 |
 | native PASS | 不适用 | 纯文档 change，无真机项 |
@@ -91,18 +99,18 @@
 | `README.md` | 0 → 0 | 0 → 0 | 1 → 0 | 0 → 0 | 0 → 0 |
 | `docs/process/openspec-workflow.md` | 0 → 0 | 0 → 0 | 16 → 6 | 0 → 0 | 0 → 0 |
 | `docs/process/real-machine-acceptance.md` | 1 → 1 | 6 → 4 | 2 → 2 | 0 → 0 | 0 → 0 |
-| `scripts/acceptance/README.md` | 4 → 2 | 85 → 76 | 19 → 19 | 0 → 0 | 0 → 0 |
+| `scripts/acceptance/README.md` | 4 → 2 | 85 → 76 | 19 → 16 | 0 → 0 | 0 → 0 |
 | `docs/specs/standing-decisions.md` | 0 → 0 | 0 → 0 | 6 → 6 | 0 → 0 | 0 → 0 |
 
 改后仍留在主干里的命中分两类（逐条看过 diff 确认，不是按计数推断）：
 
 - **历史记录 / 现场证据 / 机器判据里的路径引用**（本轮按纪律逐字保留）：`real-machine-acceptance.md` 的 Why（M116 实证）、「实现落地（M135）」偏差记录与「覆盖映射（实现态）」；`scripts/acceptance/README.md` 的「已知边界」实测记录、动作表里的 M 号现场与 `.tower/comms/**` finding 指针；`openspec-workflow.md` 的 `.tower/comms/findings/` 路径与新增的「tower 是 Kimi Code 下的实现」指针式注解（该注解按 INFO-1 补了一句口径说明：硬规则把主干定义为判定 / 断言 / 契约三类，指针式注解不属这三类）。
-- **本轮未改的规范性指令**（不是历史记录，如实登记）：`scripts/acceptance/README.md` 的「被挡住的非在途实例：可代为正常退出」与「安装版显式暂停」两节里三处仍写「问 tower」（`:566` / `:573` / `:606`）——它们是现行规范性指令，落在 proposal 第 5 条的改动面枚举之外，本轮**未改**；出口见下「未修 finding」。
+- **已按 Alex 2026-12-06「扩面修」裁决改中性的规范性指令**（不是历史记录）：`scripts/acceptance/README.md` 的「被挡住的非在途实例：可代为正常退出」与「安装版显式暂停」两节里三处「经 tower / 问 tower」（`:566` / `:573` / `:606`）已改成「编排方」，与 `AGENTS.md` 同口径；裁决依据与扩面不重走节点 1 的理由见节首「裁决留痕」与下文「已修 finding」。该文件里剩下的 tower 命中全是历史 attribution（`tower 定` / `tower 已批此口径` / `tower 纪律明令`）、`.tower/**` 路径与 finding 指针，逐字保留。
 
 `AGENTS.md` 剩下的 `k3.1` / `deepseek-flash` 是模型调度表里按 proposal 第 2 条保留的**示例 alias**；强档行尾的 Kimi Code 专有细节「Agent 工具里也可用 alias `primary`」已按 P2-2 从主干删除，只留在 `docs/process/harness/kimi-code.md`。
 
 harness 专有细节的落点：[docs/process/harness/kimi-code.md](../../../docs/process/harness/kimi-code.md) 与 [docs/process/harness/dsh.md](../../../docs/process/harness/dsh.md)。
 
-**未修 finding（P2-3，独立评审提出）**：`scripts/acceptance/README.md:566` / `:573` / `:606` 三处现行指令仍写「问 tower」。未修原因：超出 proposal 第 5 条的改动面枚举（该条只授权改依赖 / 用法 / 驱动层说明），改这三处等于扩面。出口：等 Alex 裁决——裁「扩面」则按同一口径改中性并入本 change；裁「不扩面」则记入 `docs/backlog.md`（本批不落 backlog：它只收 Alex 裁决暂不修的项，Alex 尚未裁）。
+**已修 finding（P2-3，独立评审提出）**：`scripts/acceptance/README.md:566` / `:573` / `:606` 三处现行指令的「经 tower / 问 tower」已改成「编排方」。裁决依据：Alex 2026-12-06 裁「扩面修」，并确认提案第 5 条括号里的三项（依赖、用法、驱动层说明）按**描述性**读，因此扩面不需要重走节点 1。本 change 至此没有未修 finding，`docs/backlog.md` 无需为此加条目。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
