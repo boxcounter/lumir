@@ -829,10 +829,11 @@ function createPaneTabs(paneId: PaneId, handle: EditorHandle, stripEl: HTMLEleme
     // 树是下面 `let tree` 绑定的单例，赋值在 createPaneTabs 首次调用之后——闭包在动作
     // 发生时读，装配期不读，因此没有时序问题（与 M149 起就有的那条注释同款模式）。
     revealInTree: (path) => tree.revealPath(path),
-    // vault 外只读标签的右键首项：解析文件所属的已注册 vault → 复用既有切换门（dirty 时
-    // 保存 / 放弃 / 取消三出口）→ 切换成功后才在目标 vault 的树里定位。判定与落点全在
-    // 装配层，标签模块只转发路径（它没有注册表，也不该有第二条切换通道）。
-    switchToVaultAndReveal: (path) => void switchToVaultAndReveal(path),
+    // vault 外只读标签的右键首项：用后端 canonicalize 后的真实路径解析文件所属的已注册
+    // vault → 复用既有切换门（dirty 时保存 / 放弃 / 取消三出口）→ 切换成功后才在目标 vault
+    // 的树里定位。判定与落点全在装配层，标签模块只转发会话（它没有注册表，也不该有第二条
+    // 切换通道）。
+    switchToVaultAndReveal: (session) => void switchToVaultAndReveal(session),
     keepMountWhenEmpty: () => paneLayout.isSplit(),
   });
   return raw;
@@ -3246,6 +3247,24 @@ async function openFile(
 //
 // 逐项不参与（都在别处显式跳过，这里只负责本次打开）：不保存 / 不登记 revision / 不写崩溃
 // 备份 / 不参与 watch / 不记阅读位置 / 不入标签持久化 / 不提供链接解析基准 / 不取 mtime。
+
+/** 外部只读会话 → **后端 canonicalize 后的真实路径**（`fs_read_external` 的 `path`）。
+ *
+ *  `session.path` 保留用户输入的原样绝对路径（标签悬停 / 去重 / 行号跳转都按它），这份映射
+ *  只服务「这个文件属于哪个已注册 vault」：注册表存的是 canonicalize 后的根，用户从 Finder /
+ *  命令行拿到的 `/tmp/...` 与注册表的 `/private/tmp/...` 是同一个文件。WeakMap 随会话对象
+ *  回收，不另存一份可漂移的路径清单。 */
+const externalCanonicalPaths = new WeakMap<EditorSession, string>();
+
+/** 按 canonical 路径找已打开的外部会话（别名重复打开的去重：`/tmp/x` 与 `/private/tmp/x`
+ *  是同一个文件，MUST NOT 留下两个标签）。 */
+function externalSessionForCanonicalPath(canonical: string): EditorSession | undefined {
+  for (const session of editor.sessions()) {
+    if (externalCanonicalPaths.get(session) === canonical) return session;
+  }
+  return undefined;
+}
+
 async function openExternalText(path: string, line?: number): Promise<ExternalOpenOutcome> {
   // 外部只读只覆盖文本类（md / code / text）：图片与二进制给一句人话，不打开空标签。
   const kind = openKind(path);
@@ -3258,10 +3277,13 @@ async function openExternalText(path: string, line?: number): Promise<ExternalOp
     activateSessionInOwnerPane(session);
     afterLoad();
     if (line !== undefined) {
-      // 行跳转与 vault 内**同一份**编排；`open` 恒真（文件已经打开了）。
+      // 行跳转与 vault 内**同一份**编排；`open` 恒真（文件已经打开了）。目标路径取会话
+      // 自己的 `path`（不是本次输入）：同一文件可能用 `/tmp` 与 `/private/tmp` 两种写法
+      // 打开，跳转规划必须落在会话实际持有的键上。
+      const targetPath = session.path ?? path;
       void openPathAtLine(
-        jumpPlanFor(activeEditor(), path, line, () => Promise.resolve(true)),
-        path,
+        jumpPlanFor(activeEditor(), targetPath, line, () => Promise.resolve(true)),
+        targetPath,
         line,
       );
     }
@@ -3272,9 +3294,9 @@ async function openExternalText(path: string, line?: number): Promise<ExternalOp
   // 内容是「打开那一刻的快照」，见 design §9 的已知边界）。
   const existing = editor.sessionForPath(path);
   if (existing !== undefined) return showExternal(existing);
-  let content: string;
+  let snapshot;
   try {
-    content = (await fsReadExternal(path)).content;
+    snapshot = await fsReadExternal(path);
   } catch (e) {
     // 三级分流（事件源头在 Rust，见 fs_io::read_external_text）：`fs_not_found` = 这一级候选
     // 不成立（`/tmp/x.md:12` 的第二级是 `/tmp/x.md`，必须继续试）；`fs_not_a_file` = 是目录；
@@ -3286,13 +3308,19 @@ async function openExternalText(path: string, line?: number): Promise<ExternalOp
     }
     return { kind: "failed", message: errorMessage(e) };
   }
+  const canonicalPath = snapshot.path;
   // 读盘期间同一路径可能已经被打开（连按 Enter / 两个入口同时发起）：复查一次去重，
-  // MUST NOT 为同一份外部文件留下第二个标签（判据与读盘前那次相同）。
-  const raced = editor.sessionForPath(path);
+  // MUST NOT 为同一份外部文件留下第二个标签（判据与读盘前那次相同）。`canonicalPath`
+  // 覆盖 `/tmp/x` 与 `/private/tmp/x` 这类别名写法：两次输入不同、文件是同一个。
+  const raced =
+    editor.sessionForPath(path) ??
+    editor.sessionForPath(canonicalPath) ??
+    externalSessionForCanonicalPath(canonicalPath);
   if (raced !== undefined) return showExternal(raced);
   const handle = activeEditor();
   const session = handle.createExternalSession(path);
-  handle.reloadSession(session, content, path);
+  externalCanonicalPaths.set(session, canonicalPath);
+  handle.reloadSession(session, snapshot.content, path);
   // 落的 pane = 活跃 doc pane（与 `openFile` 的「打开意图落在活跃 pane」同口径）。
   return showExternal(session);
 }
@@ -4825,11 +4853,15 @@ async function switchToVault(path: string): Promise<void> {
 
 /** vault 外只读标签右键菜单的「切换到它所属的 vault 并定位」。
  *
- *  解析只认**已注册** vault（`vaultForPath` 的最长根匹配）：没有归属时只给一条人话提示，
- *  MUST NOT 新增注册项、MUST NOT 切走。已有归属时复用 `switchToVault` 与 `guardVaultSwitch`
- *  ——dirty 拦截、保存失败不继续、一次只处理一个切换这三条语义因此只有既有那一份实现。
- *  定位排在整个切换**成功之后**：失败 / 用户取消时当前上下文原样保留，目标路径也不动树。 */
-async function switchToVaultAndReveal(path: string): Promise<void> {
+ *  解析只认**已注册** vault（`vaultForPath` 的最长根匹配），且用的是后端 `fs_read_external`
+ *  返回的 canonical 真实路径：注册表存 canonicalize 后的根，用户输入的 `/tmp/...` 与
+ *  `/private/tmp/...` 是同一个文件。没有归属时只给一条人话提示，MUST NOT 新增注册项、
+ *  MUST NOT 切走。已有归属时复用 `switchToVault` 与 `guardVaultSwitch`——dirty 拦截、保存
+ *  失败不继续、一次只处理一个切换这三条语义因此只有既有那一份实现。定位排在整个切换
+ *  **成功之后**：失败 / 用户取消时当前上下文原样保留，目标路径也不动树。 */
+async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
+  if (session.external !== true || session.path === undefined) return;
+  const path = externalCanonicalPaths.get(session) ?? session.path;
   let vaults: VaultListEntry[];
   try {
     vaults = await vaultList();

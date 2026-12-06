@@ -15,6 +15,10 @@ fixtures: [tabs-a.md]
 open: tabs-a.md
 marker: "标签场景 A"
 seed:
+  # 两个 vault 都预先注册。**`$vault2` 在 macOS 上是 `/tmp/...`，后端把注册表根 canonicalize
+  # 成 `/private/tmp/...`**——这个差别是本场景要真实经过的路径：外部会话由
+  # `fs_read_external` 的 canonical `path` 解析归属，不能用用户输入的 `/tmp` 原样前缀去比较。
+  # 因此 MUST NOT 为了让断言好写而把 registry 改成非 canonical 的 `/tmp` 写法。
   registry:
     - { id: acc-a, path: $vault, lastOpenedAt: 1757000002000 }
     - { id: acc-b, path: $vault2, lastOpenedAt: 1757000001000 }

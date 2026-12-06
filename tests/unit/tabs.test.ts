@@ -265,7 +265,7 @@ function createRig(
       order.push("focusEditor");
     },
     revealInTree: (path: string) => revealed.push(path),
-    switchToVaultAndReveal: (path: string) => switched.push(path),
+    switchToVaultAndReveal: (session: EditorSession) => switched.push(session.path as string),
     activatePane: () => order.push("activatePane"),
     isActivePane: options.isActivePane ?? (() => true),
   } as unknown as TabsDeps;
