@@ -97,10 +97,11 @@ steps:
     do: keys
     keys: ["cmd+shift+a"]
     expect:
-      - label: 发送钮呈停止态——用户不会在以为空闲的状态下撞上「对话正在进行中」的拒绝
+      - label: 独立的停止钮在场——用户不会在以为空闲的状态下撞上「对话正在进行中」的拒绝
         ax: { has: "/AXButton \\(停止\\)/" }
-      - label: 发送钮不是「发送」态
-        ax: { not: "/AXButton \\(发送\\)/" }
+      - label: 发送钮仍在场且仍可点（change add-harness-steer-message-dec06：发送钮恒为发送动作，
+          处理中点击 = 发 steer；停止由独立钮承担——旧的「发送钮不是发送态」已随两钮拆分退役）
+        ax: { has: "/AXButton \\(发送\\)/" }
       - shot: 03-切回后停止态
 
   - name: 等切回之后的增量继续上屏（轮次闸门随相位一并恢复）
@@ -116,11 +117,12 @@ steps:
   - name: 等终态收口（对账：完整回答，不是缺开头的半截）
     do: waitFor
     waitFor:
-      has: ["/AXButton \\(发送\\)/"]
+      # change add-harness-steer-message-dec06：发送钮恒在场，「回到空闲」的判据改看**停止钮离场**。
+      not: ["/AXButton \\(停止\\)/"]
     timeoutMs: 60000
     expect:
-      - label: 终态后回到空闲
-        ax: { has: "/AXButton \\(发送\\)/" }
+      - label: 终态后回到空闲（停止钮离场；发送钮恒在场）
+        ax: { not: "/AXButton \\(停止\\)/" }
       - label: 对账生效——开头那一片（切走期间被 vault 过滤掉的）重新在场
         ax: { has: "VAULT-A 第一片。" }
       - label: 末片也在场（完整回答）
@@ -271,11 +273,12 @@ steps:
   - name: 等收口
     do: waitFor
     waitFor:
-      has: ["/AXButton \\(发送\\)/"]
+      # change add-harness-steer-message-dec06：发送钮恒在场，「回到空闲」的判据改看**停止钮离场**。
+      not: ["/AXButton \\(停止\\)/"]
     timeoutMs: 90000
     expect:
-      - label: 终态只收口一次、回到空闲
-        ax: { has: "/AXButton \\(发送\\)/" }
+      - label: 终态只收口一次、回到空闲（停止钮离场；发送钮恒在场）
+        ax: { not: "/AXButton \\(停止\\)/" }
       - label: 回答完整（含切走期间的开头一片）
         ax: { has: "VAULT3-A 第一片。" }
       - label: transcript 里没有重复消息（同一条开头只出现一次）

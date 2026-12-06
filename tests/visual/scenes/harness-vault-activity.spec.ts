@@ -345,10 +345,11 @@ test("停止拒绝跨 vault：只收口停止时那一轮，B 的视图不受影
   await page.locator(".lumir-hp-toggle").click();
   await page.locator(".lumir-hp-composer .cm-content").fill("A 的一轮");
   await page.locator(".lumir-hp-send").click();
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 
   // 点停止（进入 stopping），随后切到 B，拒绝才回来。
-  await page.locator(".lumir-hp-send").click();
+  // change add-harness-steer-message-dec06：停止由独立停止钮承担（发送钮在处理中 = 发 steer）。
+  await page.locator(".lumir-hp-stop").click();
   await page.keyboard.press("Meta+Shift+A");
   await switchTo(page, "act-b", "lumir-activity-b");
   await expect(toggle(page)).toHaveAttribute("data-activity", "idle");

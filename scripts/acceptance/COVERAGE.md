@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：326
-- 验收项（不同 item 编号）：292
-- 分档：core 33 / full 283 / bundle 5 / evidence 5（full 批 = 全部 326 个，含其余各档）
+- 场景：334
+- 验收项（不同 item 编号）：300
+- 分档：core 33 / full 291 / bundle 5 / evidence 5（full 批 = 全部 334 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -308,5 +308,13 @@
 | 897 | `897-refine-harness-new-session-focus` | Harness 空态紧凑 tips 与显式新建会话后的 composer 焦点（真实键入 sentinel 不发送） | core |
 | 898 | `898-external-vault-tab-navigation-dec06` | vault 外只读标签右键切换并定位——dirty 守卫、取消不切换、切换后目标行现身 | full |
 | 899 | `899-unify-document-navigation-dec06` | 正文链接手势统一——普通点击当前标签、修饰键新标签、每标签 Back/Forward 与 dirty 退回 | full |
+| 900 | `900-harness-steer-tool-loop` | 工具循环中注入：消息在下一轮首进入模型，排在全部调用项之后，本轮不产生中断 | full |
+| 901 | `901-harness-steer-thinking` | thinking 中注入：思考块保留、消息在下一轮首进入模型、本轮不中断 | full |
+| 902 | `902-harness-steer-approval` | 等待批准中注入：批准卡保持待决，决策后的下一轮首注入同一轮 | full |
+| 903 | `903-harness-steer-stopping` | stopping 中注入：不撤销停止、本轮照常收口、收口后以该消息自动起新一轮 | full |
+| 904 | `904-harness-steer-preempt` | 最后一轮打断式注入：流式中止、已产出保留并标「被你的消息打断」、无 aborted 终态、同轮继续 | full |
+| 905 | `905-harness-steer-race` | 竞态转新一轮：消息到达时本轮已结束，自动按普通发送起新一轮（不要求用户重发） | full |
+| 906 | `906-harness-steer-then-stop` | 注入后停止：停止语义不变（已停止标注 + turn_aborted），收件箱项在收口后自动起新一轮 | full |
+| 907 | `907-harness-steer-cancel` | 收件箱撤回：气泡消失、原文回填 composer、留存文件逐字节不变 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER903-KEEP 这段产出应当保留。",
+      "chunks": [
+        "STEER903-KEEP 这段",
+        "产出应当保留。"
+      ],
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      },
+      "delay_ms": 14000
+    },
+    {
+      "text": "STEER903 收口后自动起的新一轮。"
+    }
+  ]
+}

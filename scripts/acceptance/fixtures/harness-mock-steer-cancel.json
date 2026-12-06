@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER907 长流占住窗口。",
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      },
+      "delay_ms": 14000
+    },
+    {
+      "text": "STEER907 收尾。"
+    }
+  ]
+}

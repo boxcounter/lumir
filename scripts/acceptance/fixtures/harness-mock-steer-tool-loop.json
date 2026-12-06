@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER900 先读文件。",
+      "tool_calls": [
+        {
+          "id": "c900",
+          "name": "vault_read",
+          "arguments": "{\"path\":\"harness-note.md\"}"
+        }
+      ],
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      },
+      "delay_ms": 12000
+    },
+    {
+      "text": "STEER900 读完了。"
+    }
+  ]
+}

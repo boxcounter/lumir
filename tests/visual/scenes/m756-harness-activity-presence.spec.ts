@@ -190,7 +190,7 @@ test("活动在场：三态结构 / 点锚在钮内 / 收起不复位 / 空闲�
   await expect(status).toHaveText("处理中"); // D870
   await expect(toggle).toHaveAttribute("title", "Harness 面板 · 处理中"); // AX 通道上的同一句话
   // 展开态：送钮自己就是「停止」态（钮面 glyph 已换），与标题栏的状态点同一份相位。
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 
   // ── ③ 收起 ≠ 复位：收起后在途态仍在，且状态点此时才真正上屏（空心环）────────
   // 收起走 ⌘⇧A：面板展开时 toggle 钮按退让条款隐藏（双 pane 时那颗钮不在场上），
@@ -259,7 +259,8 @@ test("活动在场：三态结构 / 点锚在钮内 / 收起不复位 / 空闲�
   await expect(toggle).toHaveAttribute("data-activity", "idle");
   await composer.locator(".cm-content").fill("这一轮我会主动停止");
   await page.locator(".lumir-hp-send").click();
-  await page.locator(".lumir-hp-send").click(); // running 相位 = 停止
+  // change add-harness-steer-message-dec06：停止由独立停止钮承担（发送钮在处理中 = 发 steer）。
+  await page.locator(".lumir-hp-stop").click();
   await expect(toggle).toHaveAttribute("data-activity", "inflight");
   await page.keyboard.press("Meta+Shift+A"); // 收起（stopping 仍在途）
   await expect(page.locator(".lumir-harness")).toBeHidden();
@@ -315,7 +316,7 @@ test("harness_busy 拒绝：既有消息不重复、回包不拽视口、相位�
   await page.waitForTimeout(900);
 
   // ① 相位按 in_flight（false）收口：发送钮回到「发送」。
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
   // ② 历史只上屏一遍：既有 N 条，绝不 2N；乐观上屏的那条 user 气泡已被回滚（无幽灵消息）。
   await expect(messages).toHaveCount(HISTORY.length);
   await expect(page.locator(".lumir-hp-msg-user").filter({ hasText: "这条会被 busy 拒绝" })).toHaveCount(0);
@@ -412,11 +413,11 @@ test("只内容档快照的世代守卫：回包落地不得清掉请求之后�
   await expect(page.locator(".lumir-harness")).toBeVisible();
   const messages = page.locator(".lumir-hp-msg");
   await expect(messages).toHaveCount(2);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 
   // 终态：接管标志 ⇒ 发起只内容档快照（回包被延迟 700ms）。
   await fire(page, { type: "done" });
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 
   // 回包在途时开新一轮：新消息乐观上屏。
   await page.locator(".lumir-hp-composer .cm-content").fill("NEW-TURN 新的一轮");
@@ -455,7 +456,7 @@ test("视图换代作废在途快照：新建会话后旧内容回包不得回�
 
   // 终态 ⇒ 只内容档回包发出（被延迟 700ms）。
   await fire(page, { type: "done" });
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 
   // 回包在途时新建会话（同 vault）：视图换代。
   await page.locator(".lumir-hp-seg-new").click();
@@ -582,7 +583,7 @@ test("跨 vault 往返：切回仍在途的 vault 恢复内容与停止态（不
   await toggle.click();
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect(messages).toHaveCount(2);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 
   // 收起：与 dogfood 现场一致（切 vault 时面板不在屏幕上）。
   await page.keyboard.press("Meta+Shift+A");
@@ -606,7 +607,7 @@ test("跨 vault 往返：切回仍在途的 vault 恢复内容与停止态（不
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect(messages).toHaveCount(2);
   await expect(messages.filter({ hasText: "VLT-1 切走之前的提问" })).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 });
 
 // ── 待批可见性（change fix-harness-approval-visibility-nov23 tasks 1.4）───────────────
@@ -814,7 +815,7 @@ test("content 对账 · 非空列表 + 面板开：相位 idle 下不复活待�
   await expect(page.locator(".lumir-hp-pend")).toHaveCount(1);
   await expect(page.locator(".lumir-hp-stage")).toHaveText("等待批准…");
   await fireTerminalAndWaitSnapshot(page);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
   await expect(page.locator(".lumir-hp-stage")).toBeHidden();
   await expect(page.locator(".lumir-hp-seg-status")).toBeHidden();
   await expect(page.locator(".lumir-hp-toggle-status")).toHaveText("");
@@ -846,7 +847,7 @@ test("content 对账 · 空列表 + 面板开：终态后无待批状态", async
   await expect(page.locator(".lumir-hp-stage")).toHaveText("正在继续本轮…");
   await expect(page.locator(".lumir-hp-seg-status")).toBeHidden();
   await fireTerminalAndWaitSnapshot(page);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
   await expect(page.locator(".lumir-hp-stage")).toBeHidden();
   await expect(page.locator(".lumir-hp-seg-status")).toBeHidden();
   await expect(page.locator(".lumir-hp-toggle-status")).toHaveText("");

@@ -223,7 +223,7 @@ test("F1/F2：error 带 retry 才出现动作；点击恰好一次、立即禁�
   expect(await retryCalls(page)).toEqual([7]);
   await expect(btn).toBeDisabled();
   // 相位进入 running（送钮切到「停止」）。
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   // 连点不再发第二次（按钮禁用 + in-flight 守卫）。
   await btn.click({ force: true });
   expect(await retryCalls(page)).toEqual([7]);
@@ -329,19 +329,19 @@ test("F5/F9：busy 拒绝不本地收口；第一次重试的后续分片与 don
   });
   // 第一次重试在途：后端视图里 in_flight = true（拒绝后的轻量快照读它）。
   await page.locator(".lumir-hp-retry-btn").click();
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   await settleRejection(page);
   // busy 拒绝：错误行照常上屏、相位仍 running（MUST NOT local_finish / 强制 idle）。
   // 拒绝是**新的一条**错误行（原失败行保留）——按文案收窄，避免 strict mode 撞上两条。
   await expect(
     page.locator(".lumir-hp-error").filter({ hasText: "重试未能发出" }),
   ).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   // 第一次重试的后续分片仍要上屏（闸门未被第二次 busy 关掉）。
   await fire(page, { type: "text_chunk", text: "BUSY-LATER" });
   await expect(page.locator(".lumir-hp-transcript")).toContainText("BUSY-LATER");
   await fire(page, { type: "done" });
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 });
 
 test("F5（busy 窗口）：拒绝后快照未回时的真实分片仍上屏；快照返回后相位恢复、旧动作不复活", async ({
@@ -374,7 +374,7 @@ test("F5（busy 窗口）：拒绝后快照未回时的真实分片仍上屏；�
   await expect(page.locator(".lumir-hp-transcript")).toContainText("BUSY-WINDOW-CHUNK");
   // 权威快照返回：相位按 in_flight 恢复（仍 running），已失效的动作不得复活。
   await releaseHeldSnapshots(page);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   await expect(page.locator(".lumir-hp-retry-btn")).toHaveCount(0);
   await expect(page.locator(".lumir-hp-retry-row")).toHaveCount(0);
 });
@@ -405,7 +405,7 @@ test("F11：线程启动失败 → 轻量快照 retry 仍在，动作重建且�
   // 动作由快照 retry 重建（尾部行），可再点。
   const row = page.locator(".lumir-hp-retry-row");
   await expect(row).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
   await row.locator(".lumir-hp-retry-btn").click();
   expect(await retryCalls(page)).toEqual([9, 9]);
 });
@@ -485,7 +485,7 @@ test("F5（延迟快照·终态后）：旧拒绝回包不得复活已失效的�
   await releaseHeldSnapshots(page);
   await expect(page.locator(".lumir-hp-retry-row")).toHaveCount(0);
   await expect(page.locator(".lumir-hp-retry-btn")).toHaveCount(0);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "发送");
+  await expect(page.locator(".lumir-hp-stop")).toBeHidden();
 });
 
 test("F5（延迟快照·新发送后）：旧回包不得把重试动作挂到新轮次上", async ({ page }) => {
@@ -511,12 +511,12 @@ test("F5（延迟快照·新发送后）：旧回包不得把重试动作挂到�
   await page.locator(".lumir-hp-composer .cm-content").click();
   await page.keyboard.type("新问题");
   await page.keyboard.press("Enter");
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
   await releaseHeldSnapshots(page);
   // 新轮次仍在跑，旧回包既不能挂回动作、也不能把它打回 idle。
   await expect(page.locator(".lumir-hp-retry-row")).toHaveCount(0);
   await expect(page.locator(".lumir-hp-retry-btn")).toHaveCount(0);
-  await expect(page.locator(".lumir-hp-send")).toHaveAttribute("aria-label", "停止");
+  await expect(page.locator(".lumir-hp-stop")).toBeVisible();
 });
 
 test("F12：含图失败切非 vision 模型 → 重试被拒、人话错误行 + 动作仍在", async ({ page }) => {

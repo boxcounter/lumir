@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER905 第一轮很快结束。",
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      },
+      "delay_ms": 2000
+    },
+    {
+      "text": "STEER905 自动转的新一轮。"
+    }
+  ]
+}
