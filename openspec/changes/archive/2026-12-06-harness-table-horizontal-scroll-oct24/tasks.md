@@ -61,5 +61,6 @@
 
 ## 7. 归档（节点 2）
 
-- [ ] 7.1 节点 2 归档评审通过后 `openspec archive harness-table-horizontal-scroll-oct24`
-      （批次收尾执行；本 change 活跃期不改 living spec / backlog）
+- [x] 7.1 节点 2 归档评审通过后 `openspec archive harness-table-horizontal-scroll-oct24`
+      （批次收尾执行；本 change 活跃期不改 living spec / backlog）——2026-12-06 已归档，提交
+      `31a7745d`，`--archived` PASS（2 条 MODIFIED / 24 段 / 0 丢段）

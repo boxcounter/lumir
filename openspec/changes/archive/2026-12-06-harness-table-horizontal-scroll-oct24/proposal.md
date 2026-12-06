@@ -32,7 +32,10 @@
 > 具体版本未核）；machine PASS：归档前复跑 quick 13/13、visual 15/15 exit 0（同上日志）；native PASS：
 > 234 PASS（同上 status.txt）；archived：否（归档后回填）。
 >
-> **归档后**：（回填）
+> **归档后**：归档提交 `31a7745d`；包装器输出 `+ 1, ~ 2, - 0, → 0`（harness +1 ADDED / ~1 MODIFIED，
+> ui-design-system ~1 MODIFIED）；修链 0 处（扫过 5 篇 / 0 条相对链接，links 731 全可达）；
+> `--archived` PASS（2026-12-06：2 条 MODIFIED / 对比 24 段 / 人工恢复 0 / 声明认领 0）。
+> archived：是（归档提交 `31a7745d`，`--archived` PASS）。
 
 ## Why
 
