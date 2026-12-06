@@ -109,7 +109,7 @@
 
 `AGENTS.md` 剩下的 `k3.1` / `deepseek-flash` 是模型调度表里按 proposal 第 2 条保留的**示例 alias**；强档行尾的 Kimi Code 专有细节「Agent 工具里也可用 alias `primary`」已按 P2-2 从主干删除，只留在 `docs/process/harness/kimi-code.md`。
 
-harness 专有细节的落点：[docs/process/harness/kimi-code.md](../../../docs/process/harness/kimi-code.md) 与 [docs/process/harness/dsh.md](../../../docs/process/harness/dsh.md)。
+harness 专有细节的落点：[docs/process/harness/kimi-code.md](../../../../docs/process/harness/kimi-code.md) 与 [docs/process/harness/dsh.md](../../../../docs/process/harness/dsh.md)。
 
 **已修 finding（P2-3，独立评审提出）**：`scripts/acceptance/README.md:566` / `:573` / `:606` 三处现行指令的「经 tower / 问 tower」已改成「编排方」。裁决依据：Alex 2026-12-06 裁「扩面修」，并确认提案第 5 条括号里的三项（依赖、用法、驱动层说明）按**描述性**读，因此扩面不需要重走节点 1。本 change 至此没有未修 finding，`docs/backlog.md` 无需为此加条目。
 
