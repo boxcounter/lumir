@@ -135,10 +135,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是 | 后端 `1edf7136`（§1.1–1.8）+ 前端 `ae908879`（§2.1–2.5）+ 判别键 `4780c038` + 评审返修 E 批 |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 否 | 〔待跑门禁〕 |
-| native PASS | 否 | 〔待跑真机验收〕 |
+| machine PASS | 部分：本地门禁两条环境性 FAIL（沙箱），套件本体已跑通 | `scripts/gate.sh quick` → `GATE RESULT: 11/13 PASS（SKIP 0）`（退出码 1，FAIL = `cargo-test` 的 4 条 setgid / Finder AppleScript `-10004` 与 `perf-fixture-tests` 的 `spawn EPERM`，均已在基线 commit 上复现）；视觉套件本体 `2167 passed / 13 skipped / 0 failed`（`scripts/gate.sh visual` 的 `visual-regression` 一步只因 `playwright install` 的 dirlock EPERM 判红）。**全绿读数待无沙箱终端复跑。** |
+| native PASS | 否：真机未跑，等解耦 shim | 9 条真机场景（item 900–908）只做了静态校验 `node scripts/acceptance/run.mjs --check`（退出码 0）与 `COVERAGE.md` 重新生成（335 场景 / 301 item；core 37 / full 288 / bundle 5 / evidence 5）；真机跑批需 KimiCU + 桌面时段 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。

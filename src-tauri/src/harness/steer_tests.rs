@@ -759,3 +759,339 @@ fn steer_cancel_removes_from_inbox_without_touching_any_file() {
         .is_none());
     assert_eq!(fx.tree(), before_tree);
 }
+
+// ---------------------------------------------------------------------------
+// E 批（评审返修）：触顶守卫 / 起轮失败不丢消息 / 批次撤回目标 / 压缩后不注入
+// ---------------------------------------------------------------------------
+
+/// 抢占后触顶（评审 P1-1）：`loop_max = 1` 时抢占分支 MUST NOT 先 drain 再 `continue`——
+/// 回到循环头就会 `break`，而收口转新一轮只从收件箱取，消息于是进了 `input` 与面板却
+/// **永不发往模型**。修法是抢占分支镜像循环头的预算判据：触顶即 `break`，收件箱留给 §2.5。
+#[test]
+fn preempt_then_budget_exhausted_leaves_inbox_for_close_out_handover() {
+    let mut fx = Fixture::new("preempt-budget");
+    fx.config.loop_max = 1;
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = PreemptMidStreamClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        requests: Vec::new(),
+        steer_text: Some("STEER-PROBE-BUDGET".to_string()),
+        request_abort: false,
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "写一段长回答".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    // ① 不发第二次请求（触顶后 MUST NOT 再开一轮）。
+    assert_eq!(client.rounds, 1, "触顶后 MUST NOT 再发请求");
+    // ② 注入项 MUST NOT 出现在任何已发出的请求里（它从未被消费）。
+    assert!(
+        !client.requests.iter().any(|request| request
+            .iter()
+            .any(|item| is_user_item(item) && item_text(item).contains("STEER-PROBE-BUDGET"))),
+        "触顶时注入项 MUST NOT 进任何 llm_request：{:?}",
+        client.requests
+    );
+    // ③ 消费事件 MUST NOT 发（未消费）。
+    let events = seen.lock().unwrap().clone();
+    assert!(
+        !has_event(&events, "steer_consumed"),
+        "触顶时 MUST NOT 发 steer_consumed（消息未被消费）：{events:?}"
+    );
+    // ④ 抢占事实仍如实留痕（半截回答 + turn_steer_interrupted）。
+    assert!(
+        fx.panel()
+            .iter()
+            .any(|message| message.status.as_deref() == Some(turn::PANEL_STATUS_STEER_INTERRUPTED)),
+        "被抢占的半截回答仍须标「被你的消息打断」"
+    );
+    // ⑤ 收件箱原样保留 —— 这就是 §2.5 收口转新一轮的输入。
+    let pending = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.take_pending_steer())
+        .unwrap();
+    assert_eq!(pending.len(), 1, "触顶时收件箱 MUST NOT 被 drain");
+    assert_eq!(pending[0].request_id, "req-preempt");
+
+    // ⑥ 收口后转新一轮：消息出现在下一条 llm_request（§2.5 的核心读数）。
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink2 = Collect::default();
+    let mut ctx = SessionContext::new(&sink2, &fx.runtime, &fx.scope, &fx.config);
+    let script = r#"{"responses": [{"text": "收到。"}]}"#;
+    let mut client2 = super::llm::MockClient::from_str(script, "steer-budget-handover").unwrap();
+    let _ = turn::run_turn_core_with_mode(
+        &mut ctx,
+        &fx.config,
+        TurnInput::SteerBatch { items: pending },
+        TurnOrigin::Interactive,
+        &mut client2,
+    );
+    fx.runtime.release_turn(&fx.scope);
+    assert!(
+        client2.received_inputs()[0]
+            .iter()
+            .any(|item| is_user_item(item) && item_text(item).contains("STEER-PROBE-BUDGET")),
+        "收口转新一轮后消息必须出现在下一条 llm_request"
+    );
+}
+
+/// 起轮失败不丢消息（评审 P2-1）：`restore_pending_steer` 把已取走的项原样放回（保持到达顺序），
+/// 且 MUST NOT 走 `enqueue_steer`——`request_id` 已在幂等键表里，走入队会被判成重复而整条丢弃。
+#[test]
+fn restore_pending_steer_keeps_order_and_does_not_touch_the_idempotency_table() {
+    let fx = Fixture::new("restore");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let (first, _) = fx.enqueue("req-r1", "STEER-RESTORE-1");
+    let (second, _) = fx.enqueue("req-r2", "STEER-RESTORE-2");
+    let taken = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.take_pending_steer())
+        .unwrap();
+    assert_eq!(taken.len(), 2);
+    assert!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.pending_steer().len())
+            .unwrap()
+            == 0
+    );
+
+    // 取走之后又来了一条新的（失败窗口内到达）。
+    let (third, _) = fx.enqueue("req-r3", "STEER-RESTORE-3");
+
+    // 起轮失败：把已取走的项放回 —— 必须排在「失败窗口内新到达的那条」**之前**（到达顺序）。
+    fx.runtime
+        .with_session(&fx.scope, |session| session.restore_pending_steer(taken))
+        .unwrap();
+    let order: Vec<String> = fx
+        .runtime
+        .with_session(&fx.scope, |session| {
+            session
+                .pending_steer()
+                .iter()
+                .map(|pending| pending.request_id.clone())
+                .collect()
+        })
+        .unwrap();
+    assert_eq!(
+        order,
+        vec![
+            "req-r1".to_string(),
+            "req-r2".to_string(),
+            "req-r3".to_string()
+        ],
+        "放回项必须保持到达顺序（插回队首）"
+    );
+    // 幂等键表未被污染：同一 request_id 再次到达仍判重复（不入队第二条）。
+    let (again, duplicate) = fx.enqueue("req-r1", "STEER-RESTORE-1");
+    assert!(
+        duplicate,
+        "放回 MUST NOT 动幂等键表——同一 request_id 仍是重复"
+    );
+    assert_eq!(again, first);
+    let _ = (second, third);
+    fx.runtime.release_turn(&fx.scope);
+}
+
+/// 收口转新一轮的批次**第一条** steer 项记撤回目标（评审 P2-2）：撤回删的是这一批而非上一轮。
+#[test]
+fn close_out_batch_records_withdraw_target_on_its_first_item() {
+    let fx = Fixture::new("batch-target");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut ctx = SessionContext::new(&sink, &fx.runtime, &fx.scope, &fx.config);
+    let items = vec![
+        fx.pending("req-b1", "STEER-BATCH-T1"),
+        fx.pending("req-b2", "STEER-BATCH-T2"),
+    ];
+    let script = r#"{"responses": [{"text": "好的。"}]}"#;
+    let mut client = super::llm::MockClient::from_str(script, "steer-batch-target").unwrap();
+    let _ = turn::run_turn_core_with_mode(
+        &mut ctx,
+        &fx.config,
+        TurnInput::SteerBatch { items },
+        TurnOrigin::Interactive,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let target = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.withdraw_target())
+        .unwrap()
+        .expect("批次转新一轮必须设撤回目标");
+    let input = fx.input();
+    // 撤回目标指向**这一批的第一条**（不是上一轮、也不是最后一条）。
+    assert_eq!(
+        input[target.input]["role"].as_str(),
+        Some("user"),
+        "撤回目标必须落在 user 项上"
+    );
+    assert!(
+        item_text(&input[target.input]).contains("STEER-BATCH-T1"),
+        "撤回目标必须是批次的第一条 steer 项：{:?}",
+        input[target.input]
+    );
+    // 第二条在目标之后（随这一批一并移除），且它不是目标。
+    assert!(
+        input[target.input + 1..]
+            .iter()
+            .any(|item| item_text(item).contains("STEER-BATCH-T2")),
+        "第二条 steer 项在撤回目标之后"
+    );
+}
+/// 自动压缩（overflow 重试路径）后**下一个轮首**不得消费收件箱（评审 P2-3）：
+/// `compact_now` → `Rotated` → `continue` 回到循环头，若照常 drain，压缩期间到达的 steer 就会被
+/// 注入同一轮——违反 delta「自动压缩进行中 MUST NOT 注入；消息留在收件箱，本轮收口后按竞态口径
+/// 转新一轮」。阈值压缩那条走 `break`（本轮收口），本就合规。
+///
+/// 判据：压缩后同轮继续 ⇒ 收件箱项**未被消费**（无 `steer_consumed` 事件、收件箱非空）；
+/// 本轮收口后转新一轮 ⇒ 该项出现在下一条 `llm_request`。
+#[test]
+fn steer_arriving_during_overflow_compaction_is_not_injected_into_the_same_turn() {
+    let mut fx = Fixture::new("compact-steer");
+    fx.config.auto_compact = true;
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = OverflowCompactClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        calls: 0,
+        requests: Vec::new(),
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "一段会溢出的长历史".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    // ① 压缩确实发生了（轮换 + compact 事件）。
+    let events = seen.lock().unwrap().clone();
+    assert!(
+        has_event(&events, "compact"),
+        "overflow 重试路径应触发压缩：{events:?}"
+    );
+    // ② 压缩后同轮继续（overflow 重试既有行为，MUST NOT 被本改动牺牲）。
+    assert_eq!(
+        client.calls, 3,
+        "1 次溢出往返 + 1 次压缩调用 + 1 次重试往返"
+    );
+    // ③ 压缩期间到达的 steer **未被消费**（无 steer_consumed 事件）。
+    assert!(
+        !has_event(&events, "steer_consumed"),
+        "压缩后的下一个轮首 MUST NOT 消费收件箱：{events:?}"
+    );
+    // ④ 它也没有进任何已发出的请求。
+    assert!(
+        !client.requests.iter().any(|request| request
+            .iter()
+            .any(|item| is_user_item(item) && item_text(item).contains("STEER-PROBE-COMPACT"))),
+        "压缩期间到达的 steer MUST NOT 进同一轮的 llm_request：{:?}",
+        client.requests
+    );
+    // ⑤ 收件箱原样保留 —— §2.5 收口转新一轮的输入。
+    let pending = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.take_pending_steer())
+        .unwrap();
+    assert_eq!(pending.len(), 1, "压缩期间到达的 steer 必须留在收件箱");
+
+    // ⑥ 收口后转新一轮：该消息出现在下一条 llm_request。
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink2 = Collect::default();
+    let mut ctx = SessionContext::new(&sink2, &fx.runtime, &fx.scope, &fx.config);
+    let script = r#"{"responses": [{"text": "收到。"}]}"#;
+    let mut client2 = super::llm::MockClient::from_str(script, "steer-compact-handover").unwrap();
+    let _ = turn::run_turn_core_with_mode(
+        &mut ctx,
+        &fx.config,
+        TurnInput::SteerBatch { items: pending },
+        TurnOrigin::Interactive,
+        &mut client2,
+    );
+    fx.runtime.release_turn(&fx.scope);
+    assert!(
+        client2.received_inputs()[0]
+            .iter()
+            .any(|item| is_user_item(item) && item_text(item).contains("STEER-PROBE-COMPACT")),
+        "收口转新一轮后消息必须出现在下一条 llm_request"
+    );
+}
+
+/// overflow 重试 + 压缩的驱动 client：第 1 次往返回上下文超限错误并**在此时**入队一条 steer
+///（模拟「压缩期间到达」）；第 2 次调用是压缩汇总（回摘要文本）；第 3 次是重试往返。
+struct OverflowCompactClient {
+    runtime: Runtime,
+    scope: VaultScope,
+    calls: usize,
+    requests: Vec<Vec<serde_json::Value>>,
+}
+
+impl super::llm::LlmClient for OverflowCompactClient {
+    fn complete(
+        &mut self,
+        request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.calls += 1;
+        self.requests.push(request.input.clone());
+        match self.calls {
+            1 => {
+                // 压缩期间到达的 steer（写在压缩调用**之前**，落在「压缩后的下一个轮首」窗口里）。
+                self.runtime
+                    .with_session(&self.scope, |session| {
+                        session.enqueue_steer(
+                            "req-compact",
+                            vec![DeliveryPart {
+                                kind: "text".to_string(),
+                                text: Some("STEER-PROBE-COMPACT".to_string()),
+                                name: None,
+                                label: None,
+                            }],
+                            None,
+                            Vec::new(),
+                            jsonl::unix_secs_now(),
+                        )
+                    })
+                    .unwrap();
+                let _ = sink;
+                super::llm::TurnOutput {
+                    error: Some(
+                        // `context_overflow` 是 `TurnError` 的字段（第三参），与 code 无关；
+                        // code 取已有 ERROR_COPY 条目且模板不带占位的 `harness_network_failed`
+                        //（文案完整性门禁：事件字面量 code 必须在 ERROR_COPY 里且模板无占位）。
+                        super::llm::TurnError::new("harness_network_failed", "too long", true)
+                            .with_kind(super::llm::FailureKind::HttpNon2xx(400)),
+                    ),
+                    ..Default::default()
+                }
+            }
+            // 压缩汇总调用（`DiscardStreamSink`）：回一段非空摘要。
+            2 => super::llm::TurnOutput {
+                text: "压缩摘要：此前对话的要点。".to_string(),
+                ..Default::default()
+            },
+            // 重试往返：无 tool call ⇒ 本轮收口。
+            _ => super::llm::TurnOutput {
+                text: "压缩后重试的回答。".to_string(),
+                ..Default::default()
+            },
+        }
+    }
+}

@@ -2797,25 +2797,43 @@ fn start_turn<R: tauri::Runtime>(
 /// 收口转新一轮的运行发起（change add-harness-steer-message-dec06，design §2.5）：与
 /// [`start_turn`] 同一条链路——`acquire_turn`（busy 判定）→ 起 `lumir-harness-llm` 线程 →
 /// `turn::run_turn_steer_batch`。MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉。
+///
+/// **先 `acquire_turn` 成功、再取箱**（评审 P2-1）：起轮失败（`harness_busy` / 建会话失败）时
+/// 收件箱原样保留，MUST NOT 让消息离箱后静默丢失。起线程失败时把已取走的项**放回收件箱**
+///（[`session::Session::restore_pending_steer`]，不走 `enqueue_steer`——`request_id` 已在幂等键表里）。
 pub(crate) fn start_turn_steer_batch<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     runtime: Runtime,
     scope: VaultScope,
     config: HarnessConfig,
-    items: Vec<session::PendingSteer>,
 ) -> Result<(), CommandError> {
     runtime.acquire_turn(&scope, &config)?;
+    let items = runtime
+        .with_session(&scope, |session| session.take_pending_steer())
+        .unwrap_or_default();
+    if items.is_empty() {
+        // 拿到 busy 之后收件箱已被别的路径取空（撤回 / 竞态）：没有可发的内容，平凡释放。
+        runtime.release_turn(&scope);
+        return Ok(());
+    }
     let runtime_thread = runtime.clone();
     let runtime_release = runtime.clone();
     let scope_release = scope.clone();
+    let restore_runtime = runtime.clone();
+    let restore_scope = scope.clone();
+    let restore_items = items.clone();
     if let Err(e) = std::thread::Builder::new()
         .name("lumir-harness-llm".into())
         .spawn(move || {
             turn::run_turn_steer_batch(app, runtime_thread, scope, config, items);
         })
     {
-        // 起线程失败：释放 busy，别把会话永远留在占用态（与 `start_turn` 同一处置）。
+        // 起线程失败：释放 busy，别把会话永远留在占用态（与 `start_turn` 同一处置），
+        // 并把已取走的项放回收件箱——MUST NOT 静默丢失。
         runtime_release.release_turn(&scope_release);
+        let _ = restore_runtime.with_session(&restore_scope, |session| {
+            session.restore_pending_steer(restore_items)
+        });
         return Err(
             CommandError::new("harness_thread_failed", format!("无法启动对话线程：{e}"))
                 .param("reason", e.to_string()),

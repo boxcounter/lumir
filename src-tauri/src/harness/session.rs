@@ -1757,6 +1757,20 @@ impl Session {
         std::mem::take(&mut self.pending_steer)
     }
 
+    /// 起轮 / 入队失败时把**已取走**的收件箱项原样放回（评审 P2-1）：保持到达顺序——插回队首，
+    /// 先于失败之后才到达的新项。
+    ///
+    /// **MUST NOT** 走 [`Self::enqueue_steer`]：这些 `request_id` 已在 `steer_requests` 里，
+    /// 走入队会被判成重复而整条丢弃（那正是「静默丢失」）。
+    pub fn restore_pending_steer(&mut self, items: Vec<PendingSteer>) {
+        if items.is_empty() {
+            return;
+        }
+        let mut merged = items;
+        merged.append(&mut self.pending_steer);
+        self.pending_steer = merged;
+    }
+
     /// 撤回一条**尚未消费**的待注入消息（`harness_steer_cancel` 的落点）：只从收件箱移除，
     /// 不碰 `input` / `panel` / 任何文件（design §3）。找不到返回 `None`。
     pub fn remove_pending_steer(&mut self, steer_id: u64) -> Option<PendingSteer> {

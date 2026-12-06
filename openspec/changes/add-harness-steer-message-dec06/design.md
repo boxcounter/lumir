@@ -51,7 +51,10 @@ drain 收件箱，按到达顺序逐条按**既有入队口径**压入（`turn.r
 
 ### 2.4 最后一轮打断式注入
 
-现状流式只有一种中断：`ctx.aborted()`（用户停止）。新增**独立**标志 `steer_requested`：
+现状流式只有一种中断：`ctx.aborted()`（用户停止）。新增**与 `abort_requested` 独立的第二个
+抢占判据** `steer_requested`——实现上由**收件箱派生**（`Session::steer_requested()` = 收件箱非空），
+MUST NOT 另存一份布尔：撤回一条之后标志与可见态会漂移（REVIEW.md「同一语义两处真源」条）。
+它与 `aborted()` **共用同一处轮询点**（`TurnStreamSink` 的 `StreamSink::aborted`）：
 
 - 检查点复用既有的 `aborted()` 轮询点（`TurnStreamSink`，`turn.rs:1510`；SSE 读循环 `llm.rs:1236`），
   在同一处加查 `steer_requested`，MUST NOT 新增第二套轮询或第二条收流路径。
@@ -61,6 +64,11 @@ drain 收件箱，按到达顺序逐条按**既有入队口径**压入（`turn.r
 - 抢占只挂在**流式接收路径**上：`execute_calls` 期间 MUST NOT 抢占，期间到达的 steer 等轮首。
 - 优先级：`abort_requested` 已置时 steer 不再抢占（用户已要求停止），照 §2.5 处理。
 - 触顶：抢占后若 `loop_max` 或预算闸不再放行 → 不发请求，收件箱按 §2.5 转新一轮，面板照既有触顶提示。
+- **抢占丢弃尚未执行的 tool call**（语义登记，行为不动）：抢占中止流式输出时，该响应里**尚未执行**的
+  tool call 一律**不执行、不进 `input`**，MUST NOT 留下没有配对 `function_call_output` 的悬空
+  `function_call`（provider 400）。delta 保护的是「**执行中**的调用」（`execute_calls` 期间不抢占），
+  与本条相容。是否改成更保守的形态（例如只在响应不带 tool call 时抢占）由 Alex 裁。
+  真机判据见场景 `908-harness-steer-preempt-with-tool-calls`。
 
 ### 2.5 收口时收件箱非空 → 转新一轮
 

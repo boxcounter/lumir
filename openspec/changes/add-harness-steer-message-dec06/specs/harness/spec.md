@@ -18,6 +18,9 @@ tool call 执行中 MUST NOT 被 steer 打断。
 **最后一轮**：本轮响应不带 tool call、循环即将结束时到达的 steer SHALL 中止当前流式输出、保留已产出内容、
 把消息送回模型并在同一轮继续；被打断的半截回答 SHALL 标注「被你的消息打断」，MUST NOT 标注「已停止」
 （那是用户主动停止的语义）。用户已请求停止时 steer MUST NOT 抢占、MUST NOT 撤销停止。
+抢占中止流式输出时，该响应里**尚未执行**的 tool call SHALL NOT 执行、SHALL NOT 进入 `input`，
+MUST NOT 留下没有配对 `function_call_output` 的悬空 `function_call`（本条保护的是「执行中」的调用，
+与「tool call 执行中 MUST NOT 被 steer 打断」相容）。
 
 **收口与竞态**：注入请求到达时本轮已结束，或本轮因停止 / 失败 / 触顶 / 自动压缩而收口时收件箱仍非空，
 SHALL 自动以收件箱内容起一次普通交互轮，MUST NOT 让用户重发。自动压缩进行中 MUST NOT 注入。
@@ -95,6 +98,12 @@ MUST NOT 产生任何文件变化。收件箱 SHALL 按到达顺序消费，MUST
 
 - **WHEN** 一轮里在轮首注入了一条 steer 消息
 - **THEN** 工具循环的轮次计数不因这次注入增加；注入项计入上下文用量读数
+
+#### Scenario: 抢占丢弃尚未执行的 tool call
+
+- **WHEN** steer 在流式期间抢占了某一轮，而该轮响应带尚未执行的 tool call
+- **THEN** 该 tool call 不执行、不进 `input`；会话里 MUST NOT 出现没有配对 `function_call_output` 的
+  悬空 `function_call`；已产出正文保留并标注「被你的消息打断」
 
 #### Scenario: 抢占后的续跑轮计入轮次
 

@@ -114,8 +114,9 @@ steps:
 - **注入进第二条请求**：第一条 `llm_request` 在 steer 到达之前已发出（发送点落盘），
   必然不含 `q901-STEER`；因此 `"kind":"llm_request".*"type":"function_call".*q901-STEER`
   这类单行正则只可能命中第二条（第一条没有 `function_call` 项）。
-- **思考块**：`ax.has "STEER901-THINK"`——思考分片由解析层即时转发（M369），
-  注入不触碰它。
+- **思考块**：`node: { role: AXButton, name: "^思考过程", present: true }`——判**折叠行按钮
+  元素在场**（结构），不判思考正文（默认折叠，真机 AX 读不到；口径见「已知边界」）。
+  思考分片由解析层即时转发（M369），注入不触碰它。
 
 ## 已知边界（如实登记）
 

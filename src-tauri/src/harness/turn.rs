@@ -455,20 +455,17 @@ fn run_turn_inner<R: tauri::Runtime>(
     // 取走收件箱与 `harness_steer` 的入队在**同一把会话锁**里线性化：`release_turn` 之后到达的
     // steer 看到的是「不 busy」→ 直接按普通发送起新一轮；之前到达的落在这里。无人值守运行槽
     // （isolated）没有面板收件箱，不参与。
+    //
+    // **取箱在 `acquire_turn` 成功之后**（`start_turn_steer_batch` 内部，评审 P2-1）：起轮失败时
+    // 收件箱原样保留，MUST NOT 让消息离箱后静默丢失。
     if !runtime.is_isolated() {
-        let pending = runtime
-            .with_session(&scope, |session| session.take_pending_steer())
-            .unwrap_or_default();
-        if !pending.is_empty() {
-            if let Err(e) = super::start_turn_steer_batch(
-                app.clone(),
-                runtime.clone(),
-                scope.clone(),
-                config.clone(),
-                pending,
-            ) {
-                eprintln!("lumir: 收件箱转新一轮失败（{}）：{}", e.code, e.message);
-            }
+        if let Err(e) = super::start_turn_steer_batch(
+            app.clone(),
+            runtime.clone(),
+            scope.clone(),
+            config.clone(),
+        ) {
+            eprintln!("lumir: 收件箱转新一轮失败（{}）：{}", e.code, e.message);
         }
     }
 }
@@ -1184,7 +1181,14 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     // 收口转新一轮（steer §2.5）：收件箱内容逐条按到达顺序入队为**连续 user 项**，
     // MUST NOT 合并成一条。
     if let Some(items) = steer_batch {
-        for item in items {
+        // 批次的**第一条** steer 项就是这一轮的用户消息 ⇒ 记撤回目标（评审 P2-2）：
+        // 「最后一条用户消息上的撤回入口」与后端目标一致，撤回删的是这一批而非上一轮。
+        // 其余项 `false`——它们是同一轮里后续的注入项，随这一批一并移除。
+        let mut iter = items.into_iter().enumerate();
+        while let Some((index, item)) = iter.next() {
+            let steer_id = item.steer_id;
+            let request_id = item.request_id.clone();
+            let arrived_ts = item.arrived_ts;
             let enqueued = enqueue_user_message(
                 ctx,
                 &skills,
@@ -1193,7 +1197,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                 &item.skill_names,
                 true,
                 true,
-                false,
+                index == 0,
             );
             match enqueued {
                 Ok(enqueued) => {
@@ -1202,15 +1206,19 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                     }
                 }
                 Err(e) => {
+                    // 入队失败（会话不存在等）时把**尚未入队**的剩余项放回收件箱：它们已离箱，
+                    // MUST NOT 静默丢失（评审 P2-1 同族）。
+                    let rest: Vec<_> = iter.map(|(_, pending)| pending).collect();
+                    let _ = ctx.with_session(|session| session.restore_pending_steer(rest));
                     emit_terminal(ctx, events::error(&e.code, &e.message));
                     return None;
                 }
             }
             // 收口转新一轮的批次入队：上一轮已收口，没有半截回答 ⇒ `preempted = false`。
             ctx.sink().emit(events::steer_consumed(
-                item.steer_id,
-                &item.request_id,
-                item.arrived_ts,
+                steer_id,
+                &request_id,
+                arrived_ts,
                 false,
             ));
         }
@@ -1237,6 +1245,11 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
 
     let mut rounds: usize = 0;
     let mut overflow_retried = false;
+    // 自动压缩后**下一个轮首**跳过 steer drain（一次性，评审 P2-3）：overflow 重试路径的
+    // `compact_now` 成功后会 `continue` 回循环头，若照常 drain，压缩期间到达的 steer 就会被注入
+    // 同一轮——违反 delta「自动压缩进行中 MUST NOT 注入；消息留在收件箱，本轮收口后按竞态口径
+    // 转新一轮」。阈值压缩那条走 `break`（本轮收口），本就合规。
+    let mut skip_steer_drain_once = false;
     // 思考块序号（M362）：本轮工具循环里第几次产出思考。每次 LLM 往返最多产出一个思考块
     // （一次响应一条 reasoning 通道），多个工具轮因此自然形成多个块，序号从前到后递增。
     let mut reasoning_block: u32 = 0;
@@ -1263,7 +1276,11 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         // —— 轮首消费（steer，design §2.3）——
         // 注入点只有这一处：`flush_call_items`（上一轮末）之后、`build_request` 之前。
         // `aborted()` 已置时不消费——留给收口转新一轮（§2.5）。
-        if !ctx.aborted() {
+        // 刚做完 overflow 压缩重试的那一拍也不消费（`skip_steer_drain_once`，评审 P2-3）：
+        // 压缩期间到达的 steer 留在收件箱，本轮收口后按竞态口径转新一轮。
+        if skip_steer_drain_once {
+            skip_steer_drain_once = false;
+        } else if !ctx.aborted() {
             if let Err(e) = drain_pending_steer(ctx, &skills, false) {
                 emit_terminal(ctx, events::error(&e.code, &e.message));
                 return None;
@@ -1348,6 +1365,14 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         // 本轮若已带错误（错误帧先到），按既有错误路径收口——收件箱由 §2.5 转新一轮。
         if steer_preempted && output.error.is_none() {
             steer_interrupt_turn(ctx, &output);
+            // 触顶守卫（评审 P1-1）：抢占后若预算闸不再放行，MUST NOT 先 drain 再 `continue`——
+            // 回到循环头就会 `break`，而收口转新一轮只从收件箱取，消息于是进了 `input` 与面板
+            // 却**永不发往模型**（静默丢失）。这里镜像循环头的预算判据：触顶即 `break`，收件箱
+            // 原样留给 §2.5 收口转新一轮。
+            if let BudgetVerdict::Exhausted(reason) = ctx.budget(rounds as u32) {
+                ctx.on_budget_exhausted(reason);
+                break;
+            }
             if let Err(e) = drain_pending_steer(ctx, &skills, true) {
                 emit_terminal(ctx, events::error(&e.code, &e.message));
                 return None;
@@ -1381,6 +1406,9 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                         // 压缩重试成功：撤销刚才那条「上下文超限」错误，否则子运行引擎会把
                         // 已恢复的请求误判为终态（设计 §7.5 的「沿用一次重试」）。
                         ctx.on_llm_error_recovered();
+                        // 压缩期间到达的 steer 不得在压缩后的下一个轮首注入同一轮（评审 P2-3）：
+                        // 置一次性标志，轮首跳过 drain，留给本轮收口后转新一轮。
+                        skip_steer_drain_once = true;
                         // 停止检查点（M374）：压缩期间点的停止在此收口——否则 `continue`
                         // 会再开一轮 LLM 往返，被取消的请求重新跑起来（迟到完成复活）。
                         if ctx.aborted() {
