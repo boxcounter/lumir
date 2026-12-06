@@ -498,8 +498,8 @@ test("零标签时 ⌘W 无操作：空工作区不是标签（reviewer r1 P2-1 
 //（REVIEW.md 「断言等价于子串」条）；「活跃标签读不到」判 FAIL，不当成「无需滚动」（「读不到当成空」条）。
 // ---------------------------------------------------------------------------
 
-/** 文件名足够长的 fixture：14 个在 Stage 1 收缩下仍保证溢出（12 个只剩十几 px 余量，
- *  低于本条要判的稳定溢出带；见 change adaptive-tab-width-dec06）。 */
+/** 文件名足够长的 fixture：14 个在 Stage 1+2 收缩下仍保证溢出（Stage 2 实测 12 个约 25px、
+ *  14 个约 180px；低于本条要判的稳定溢出带，见下方 precondition）。 */
 function overflowVault(count: number): VaultFixture {
   const files: Record<string, string> = {};
   for (let i = 0; i < count; i += 1) {
@@ -589,8 +589,8 @@ test("标签溢出：活跃标签恒完整可见（键盘直达 / 循环 / 关�
     const el = document.querySelector(".tabstrip") as HTMLElement;
     return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
   });
-  // 显式要求溢出带足够宽（不是 10px 级临界余量）：Stage 1 的收缩会把 12 个标签压到
-  // 只剩十几 px；14 个仍留出稳定判据，后面的滚动 / 活跃项 reveal 才不是临界假绿。
+  // 显式要求溢出带足够宽（不是 10px 级临界余量）：Stage 1+2 的收紧后 12 个长名标签溢出约
+  // 25px、14 个约 180px；14 个仍留出稳定判据，后面的滚动 / 活跃项 reveal 才不是临界假绿。
   expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth + 24);
 
   await page.locator(".cm-content").click();
