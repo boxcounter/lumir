@@ -17,10 +17,11 @@
 - [x] 2.5 更新 spec delta / proposal / tasks：移除「静止态不变」与「Stage 2 不做」，记录 Alex 的 Stage 2 新批准与三处 chrome 的边界。
 - [x] 2.6 产出所有受影响候选与 diff（single / dirty / two-tabs / overflow + m303 / m320 的 6 张基线）到 `.local/reviews/adaptive-tab-width-dec06/stage1+2/`（10 张候选 + 5 张 diff）；不 `--update`，README 写清当前候选是 Stage 1+2。
 - [x] 2.7 反向红：恢复右 padding / gap ⇒ 静止态宽度断言 `1 failed`；恢复 Stage 1 最小宽度 ⇒ `3 failed`（min-width / 收缩 / 容量）。证据落主仓 `.local/missions/adaptive-tab-width-dec06/`。
+- [x] 2.8 修正两处旧合同注释；Command 动态序号溢出夹具按当前最大滚动距离夹取，避免把 37px 输入被浏览器夹到 25px 误判为产品回归。
 
 ## 3. 验证与收尾
 
-- [x] 3.1 `pnpm test`（2401/2401）、相关 Chromium 结构模式（57/57）、`pnpm build`、
-      `openspec validate --all --strict`（42/42）、`docs-check` 通过。
+- [x] 3.1 `pnpm test`（2401/2401）、`pnpm build`、`openspec validate --all --strict`（42/42）、
+      `docs-check` 通过；相关 Chromium 结构模式最终读数以 `structural-after-review*.log` 为准。
 - [ ] 3.2 完整 `scripts/gate.sh visual` 与真机验收；按本批指示留给主会话，不勾。
 - [ ] 3.3 节点 2（五态 / 归档 / CI）留待归档阶段，不勾。

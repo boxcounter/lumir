@@ -37,7 +37,8 @@ Stage 2 因此只收紧这三处与「关闭钮右侧空白」直接相关的 ch
    减少——clean `-6px`、dirty / lock `-8px`——并守住 name / close / dirty / lock 的几何不重叠。
 4. **测试**：`tests/visual/scenes/adaptive-tab-width-dec06.spec.ts` 更新为 Stage 2 判据
    （静止态精确扣减、新下限 43/54/58、容量边界 11 容纳 / 12 起溢出、窄窗 / 双 pane、⌘ 序号、
-   收缩态真实关闭点击）；`m149-tabs.spec.ts` 的溢出 precondition 注释与期望随 Stage 2 同步。
+   收缩态真实关闭点击）；`m149-tabs.spec.ts` 的溢出 precondition 注释与期望随 Stage 2 同步；
+   `tab-dynamic-numbering-nov27.spec.ts` 的溢出夹具按当前最大滚动距离夹取，不再写死旧几何的 37px。
 5. **视觉基线**：受影响候选（至少 single / dirty / two-tabs / overflow，以及 m303 titlebar、
    m320 pane-split 等实际受影响基线）产出到 `.local/reviews/adaptive-tab-width-dec06/`，
    **不 `--update`**；当前候选是 Stage 1 + Stage 2 的合成结果，替代旧 Stage 1 候选。
