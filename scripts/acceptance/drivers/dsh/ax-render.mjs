@@ -37,6 +37,16 @@ const ACTIONS_WITHOUT_BBOX = new Set(["AXMenuBar", "AXMenu"]);
 /** 上游 dump 里不作为独立节点出现的角色（菜单栏子项被折叠进 AXMenuBar 行）。 */
 const DROPPED_ROLES = new Set(["AXMenuBarItem"]);
 
+/**
+ * 上游 dump 里「help 与可访问名同值」的角色（实测：AXButton 4680 行里 4568 行带 help，
+ * 且取值与括号里的可访问名逐字相同；AXCheckBox / AXPopUpButton 同形；AXRadioButton 未保存时
+ * 两者不同、已保存时相同）。能力侧对**同值字段去重**（`AXTextFormatter.field` 的
+ * `deduplicate`），于是这些节点的 help 被吞掉——而套件的就绪门 `hasFiles` 正是靠
+ * `n.title`（`lib/ax.mjs` 的宽松口径会吃到 `help="…"`）判「树里有 .md 行」。
+ * 所以驱动按同值把 help 补回来：这不是凭空造数据，被吞掉的就是同一个字符串。
+ */
+const HELP_FROM_LABEL_ROLES = new Set(["AXButton", "AXPopUpButton", "AXRadioButton", "AXCheckBox"]);
+
 const NODE_LINE_RE = /^(\s*)- (?:\[(\d+)\] )?([A-Za-z][A-Za-z0-9_]*)(.*)$/;
 
 /**
@@ -282,7 +292,13 @@ function renderNodeLine(node, index, bbox, { actions, focused }) {
   }
   if (bbox) line += ` @${bbox.x},${bbox.y} ${bbox.w}×${bbox.h}`;
   if (actions.length > 0) line += ` actions=[${actions.join(",")}]`;
-  const help = trimText(node.help);
+  const ownHelp = trimText(node.help);
+  const help =
+    ownHelp !== null && ownHelp !== ""
+      ? ownHelp
+      : label !== null && label !== "" && HELP_FROM_LABEL_ROLES.has(node.role)
+        ? label
+        : null;
   if (help !== null && help !== "") line += ` help="${encodeText(help)}"`;
   if (focused) line += " (focused)";
   if (node.disabled) line += " (disabled)";

@@ -527,3 +527,27 @@ test("截图转换：默认转 JPEG（sips 对 PNG 源产出的 BMP 头是 124 �
   // 已是 JPEG 时原样透传（不调 sips，测试因此在任何平台都能跑）。
   assert.deepEqual(convertImageToJpeg({ data: "QUJD", mimeType: "image/jpeg" }), { data: "QUJD", mimeType: "image/jpeg" });
 });
+
+test("help 补回：能力侧对同值字段去重吞掉的 help，按同值从可访问名补回（就绪门 hasFiles 靠它）", () => {
+  const { text } = renderFocusChain();
+  const nodes = parseNodes(text);
+  // 夹具里 AXTextArea 有自己的 help 语义；这里另造一个「只有可访问名」的按钮。
+  const tree = [
+    "AX scope=window offsets=UTF-16 bounds=global-points",
+    '  - [0] AXButton expanded=false selected=false "keys.md" actions=["AXPress"] bounds=[27.0,676.0,360.0,43.0]',
+    '  - [1] AXCheckBox "Harness 面板" = "0" actions=["AXPress"] bounds=[1470.0,38.0,30.0,29.0]',
+    '  - [2] AXGroup "只有名字的组" actions=["AXShowMenu"] bounds=[10.0,10.0,100.0,20.0]',
+  ].join("\n");
+  const rendered = renderSnapshot({ appName: "Lumir", pid: 1, window: WINDOW, tree, shot: null, snapshotId: "S", screenshotId: "I" });
+  const out = parseNodes(rendered.text);
+  const row = out.find((n) => n.role === "AXButton");
+  assert.match(row.raw, /help="keys\.md"/, "AXButton 缺 help 时按同值补回（上游 dump 就是这么写的）");
+  // 套件的就绪门 `hasFiles` 用的正是 `n.title`——`lib/ax.mjs` 的宽松口径会吃到 `help="…"`。
+  assert.equal(row.title, "keys.md", "补回后 title 必须能被 hasFiles 的 /\.md$/ 命中");
+  assert.match(out.find((n) => n.role === "AXCheckBox").raw, /help="Harness 面板"/);
+  // 不在补回名单里的角色不补（AXGroup 上游只有 17/90 带 help，不能凭空造）。
+  assert.ok(!/help="只有名字的组"/.test(rendered.text), "AXGroup 不得补 help");
+  // 反向必红：不补 help 时 title 为 null，hasFiles 判据就落空。
+  const withoutHelp = rendered.text.replace(/ help="keys\.md"/, "");
+  assert.equal(parseNodes(withoutHelp).find((n) => n.role === "AXButton").title, null, "不补 help ⇒ title 为 null ⇒ hasFiles 恒假");
+});
