@@ -18,10 +18,21 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 ## computer use 能力入口
 
-- **会话内**：agent 直接用 `cua_run_code`（`cua` 对象自动可用；PTC 环境用 host 提供的 bridge 初始化一次并保留对象）。
+- **会话内**：agent 用 `cua_run_code`。**PTC 环境须先经 bridge 初始化**（`connectCua(() => tools.cua)`，初始化一次并保留返回对象）；**非 PTC 环境 `cua` 随工具可用**。未初始化时 `globalThis.cua` 不存在（2026-12-06 本会话实测为 `undefined`）。
 - **给外部 harness / 脚本用**：`dsh --profile cua-mcp` —— 一个 MCP stdio server，暴露
   `cua_get_api_reference` / `cua_run_code` / `cua_reset`。每个 DSH 安装都自带该 profile bundle
   （`@deepseek-ai/dsh-cua-mcp`）；一条连接独占一个 Agent，程序里的 app / window 对象在多次调用之间保留。
+  **一次性前置**：该 profile 的 manifest 要先建一次（2026-12-06 复核本机 `~/.dsh/profiles/` 只有 `desktop` /
+  `headless` / `web`，没有 `cua-mcp`）：
+
+  ```sh
+  mkdir -p "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp"
+  printf '%s\n' '{ "name": "dsh-profile-cua-mcp", "private": true, "dependencies": {}, "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-cua-mcp"] } } }' > "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp/package.json"
+  ```
+
+  `DSH_HOME` 指定 Harness home（缺省 `~/.dsh`）；`DSH_CUA_CONSENT` 选同意模式（`allow` = 本会话无人值守放行，
+  缺省 `elicit` 把请求转给 MCP 客户端）。不要用 `dsh plugin --profile cua-mcp add` 往已 compose `dsh-base` 的
+  profile 里加这个 bundle——两套 composition 声明同一批 row id。出处：`dsh-cua-mcp/README.md:31-36`、`:48`、`:105-117`。
 - **套件侧**：真机验收套件要接 DSH 的 computer use 能力，需要一层**驱动**把套件的 8 个工具
   （`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` / `set_value` / `scroll` /
   `perform_secondary_action`）翻译成 `cua_run_code` 程序——那是驱动层解耦 change 的范围，本附录只记入口。
@@ -34,20 +45,43 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 ## 沙箱档位与提权
 
-DSH 的文件沙箱按档位收窄。下列命令在收窄档位下会被拦，需要**单次**提权，不必把整个会话切档：
+本节只记**观察到的结果**与 DSH 自述口径，**不写机制**。
 
-| 命令 | 为什么需要更宽的权限 |
-|---|---|
-| `scripts/gate.sh` 的 perf 夹具测试（`node --test scripts/perf/{memory,keypress-startup,isolation}.test.mjs`）与 `all` 档的 perf 端点（`scripts/perf/*.mjs`） | spawn 子进程：`isolation.test.mjs` 用 `execFile` 起 node 子进程与 app 二进制；`cold-start.mjs` / `memory.mjs` spawn release 二进制并读 `ps`；`keypress-to-paint.mjs` spawn Chrome |
-| `cargo test` 里的平台语义测试 | ① `fs_io::svg_raster::tests::dangerous_recursive_references_terminate` 用 `std::process::Command` 以 `--ignored --exact` 起子进程跑危险输入；② `fs_io` 的 `document_save_preserves_setgid_or_fails_without_touching_target` 要在 staging 目录把文件 `chmod 0o2745` 设上 **setgid 位**（并断言「staging 目录里必须能设上 setgid」，前提不成立即红），再 rename 进 `/tmp` 下的 vault 跨 group |
-| 视觉门禁（`scripts/gate.sh visual` → `scripts/visual/run.sh`） | spawn 浏览器进程（Playwright launcher）并绑定隔离端口 `LUMIR_VISUAL_PORT`（缺省 4273） |
-| 真机验收（`node scripts/acceptance/run.mjs`） | `pnpm tauri dev` 起真实 app；驱动层经 **AppleEvents 自动化**（System Events `set frontmost`、osascript）与辅助功能 / CGEvent 注入操作别的 app |
+### 观察（2026-12-06 实测，master `ad5ba1c5`）
 
-**单次提权方式**：给这一条命令的 `bash` / `run_code` 调用加 `sandbox_permissions`
-（`workspace-write` 或 `danger-full-access`）与一句 `justification`（为什么这条命令需要更宽的权限）。
-`bash` 的 `sandbox_permissions` 是对刚被拒的同一条命令的一次性重试；`run_code` 的 `sandbox_permissions`
-覆盖该次完整程序执行。两者都只对这一次调用生效，不要求整个会话切档。
+| 被测命令 | `workspace-write` 档 | `danger-full-access` 档 | 证据指针 |
+|---|---|---|---|
+| `cargo test`（`src-tauri`） | 4 条失败 | 同 4 条通过 | `fs_io::tests::document_save_preserves_setgid_or_fails_without_touching_target`（`src-tauri/src/fs_io.rs:4021` 的构造前提断言）、`fs_io::tests::trash_moves_entry_out_of_vault_and_reports_human_errors`（`src-tauri/src/fs_io.rs:5236`，AppleScript `-10004`）、`harness::tools::tests::vault_move_and_delete_through_registry`（`src-tauri/src/harness/tools.rs:2380`）、`harness::subagents::tests::approval_wait_does_not_count_against_the_time_budget`（`src-tauri/src/harness/subagents.rs:3985`，级联） |
+| perf 夹具自测（`node --test scripts/perf/{memory,keypress-startup,isolation}.test.mjs`） | `scripts/perf/isolation.test.mjs` 失败于 `scripts/perf/memory.mjs:346` 的 `spawn EPERM` | 47 条全过 | `scripts/perf/memory.mjs:346` |
 
-**判据与边界**：被拦时命令返回 `[sandbox: file access denied under <mode> mode]`——按上面的方式对同一条命令
-重试一次。审批被拒、或审批被禁用（自动拒绝）时停下，把限制报给编排方，不换手段绕过（不换解释器、
-不改环境变量、不改脚本）。会话本身已是 `danger-full-access` 时不需要提权。
+**机制未验证**：DSH 自述沙箱只管文件效果——`dsh-bash-sandbox/README.md:97`「File effects only — the mode vocabulary
+claims only file effects」、`dsh-bash-sandbox/README.md:170`「Confinement covers file effects only … not a
+general-purpose security sandbox」、`dsh-sandbox/README.md:12`「run a subprocess and everything it spawns under
+a per-call file-access policy」。上表里 spawn 子进程、setgid 位、端口、AppleEvents 自动化各自为什么在
+`workspace-write` 档下失败，**没有依据**，MUST NOT 写成已验证的机制；也 MUST NOT 声称某个档位必然拦截某类命令。
+
+**未观察的项**：视觉门禁（`scripts/gate.sh visual` → `scripts/visual/run.sh`）与真机验收
+（`node scripts/acceptance/run.mjs`）本批**没有**在两档下实测，因此本节不给它们的档位结论；需要时按下面的方式
+单次提权，并把观察补进本节。端口口径（与沙箱无关的事实）：直接调 `scripts/visual/run.sh` 时缺省是 `4173`
+（`scripts/visual/run.sh:24`），`LUMIR_VISUAL_PORT=4273` 只在经 `scripts/gate.sh visual` 时成立
+（`scripts/gate.sh:155`）。
+
+### DSH 的口径（读本机安装的包 README，DSH 0.2.3-alpha.2）
+
+- 被拒时命令报拒绝标记 `[sandbox: file access denied under <mode> mode]`（`dsh-sandbox/README.md:66`）。
+- 提权：对**同一次调用**用 `sandbox_permissions`（够用的最窄更宽档位）加一句 `justification` 重试一次；
+  更宽档位需要审批，且**只对那一次调用生效**（`dsh-sandbox/README.md:66`）。`bash` 的
+  `sandbox_permissions` 是对刚被拒的同一条命令的一次性重试；`run_code` 的 `sandbox_permissions` 覆盖该次
+  完整程序执行。两者都不要求整个会话切档。
+- 升权阶梯是闭表：`read-only` 可升到 `workspace-write` 或 `danger-full-access`，`workspace-write`
+  **只能**升到 `danger-full-access`（`dsh-sandbox/README.md:99`）。
+- 请求的档位无法强制执行时，调用以 `SANDBOX_UNAVAILABLE` 失败，不无约束运行（fail-closed，
+  `dsh-sandbox/README.md:70`；同口径见 `dsh-bash-sandbox/README.md:12`）。
+- 拒绝是从失败命令的 stderr 推断的：匹配的应用错误可能被误判成拒绝，保留尾部里漏掉的拒绝也可能被漏判
+  （`dsh-bash-sandbox/README.md:171`）。所以「没看到拒绝标记」不等于「没被拦」，归因按观察到的失败形态记，
+  不下机制结论。
+
+### 操作口径
+
+遇到拒绝标记时按上面的方式对**同一条命令**单次提权。审批被拒、或审批被禁用（自动拒绝）时停下，把限制报给
+编排方，不换手段绕过（不换解释器、不改环境变量、不改脚本）。会话本身已是 `danger-full-access` 时不需要提权。

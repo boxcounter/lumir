@@ -77,7 +77,7 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `docs/harness-agnostic-dec06` 的实现提交 `94c354b5`（未合并、未 push） |
+| implemented | 是 | 分支 `docs/harness-agnostic-dec06`：实现提交 `94c354b5` + 记录提交 `ba0de520` + 独立评审返修提交（P1-1 / P2-1 / P2-2 / P2-4 / INFO-1 / INFO-3 / INFO-4，hash 见本分支 `git log`）；未合并、未 push |
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是 | `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 39 passed, 0 failed (39 items)`，退出码 0；`bash scripts/docs-check.sh` → `docs-check: PASS（ADR 8 份结构合法 + … + 验收套件语法与自测通过）`，退出码 0 |
 | native PASS | 不适用 | 纯文档 change，无真机项 |
@@ -89,12 +89,12 @@
 |---|---|---|---|---|---|
 | `AGENTS.md` | 0 → 0 | 1 → 0 | 16 → 0 | 3 → 1 | 6 → 4 |
 | `README.md` | 0 → 0 | 0 → 0 | 1 → 0 | 0 → 0 | 0 → 0 |
-| `docs/process/openspec-workflow.md` | 0 → 0 | 0 → 0 | 16 → 5 | 0 → 0 | 0 → 0 |
+| `docs/process/openspec-workflow.md` | 0 → 0 | 0 → 0 | 16 → 6 | 0 → 0 | 0 → 0 |
 | `docs/process/real-machine-acceptance.md` | 1 → 1 | 6 → 4 | 2 → 2 | 0 → 0 | 0 → 0 |
 | `scripts/acceptance/README.md` | 4 → 2 | 85 → 76 | 19 → 19 | 0 → 0 | 0 → 0 |
 | `docs/specs/standing-decisions.md` | 0 → 0 | 0 → 0 | 6 → 6 | 0 → 0 | 0 → 0 |
 
-改后仍留在主干里的命中全部是**历史记录 / 现场证据 / 机器判据里的路径引用**（逐条看过 diff 确认，不是按计数推断）：`real-machine-acceptance.md` 的 Why（M116 实证）、「实现落地（M135）」偏差记录与「覆盖映射（实现态）」；`scripts/acceptance/README.md` 的「已知边界」实测记录、动作表里的 M 号现场与 `.tower/comms/**` finding 指针；`openspec-workflow.md` 的 `.tower/comms/findings/` 路径与新增的「tower 是 Kimi Code 下的实现」注解。`AGENTS.md` 剩下的 `k3.1` / `deepseek-flash` 是模型调度表里按 proposal 第 2 条保留的**示例 alias**。
+改后仍留在主干里的命中全部是**历史记录 / 现场证据 / 机器判据里的路径引用**（逐条看过 diff 确认，不是按计数推断）：`real-machine-acceptance.md` 的 Why（M116 实证）、「实现落地（M135）」偏差记录与「覆盖映射（实现态）」；`scripts/acceptance/README.md` 的「已知边界」实测记录、动作表里的 M 号现场与 `.tower/comms/**` finding 指针；`openspec-workflow.md` 的 `.tower/comms/findings/` 路径与新增的「tower 是 Kimi Code 下的实现」指针式注解（该注解按 INFO-1 补了一句口径说明：硬规则把主干定义为判定 / 断言 / 契约三类，指针式注解不属这三类）。`AGENTS.md` 剩下的 `k3.1` / `deepseek-flash` 是模型调度表里按 proposal 第 2 条保留的**示例 alias**；强档行尾的 Kimi Code 专有细节「Agent 工具里也可用 alias `primary`」已按 P2-2 从主干删除，只留在 `docs/process/harness/kimi-code.md`。计数表覆盖的文件里本轮返修只改了 `AGENTS.md`（`primary` 不在计数词表内，计数不变）与 `openspec-workflow.md`（tower 5 → 6）。
 
 harness 专有细节的落点：[docs/process/harness/kimi-code.md](../../../docs/process/harness/kimi-code.md) 与 [docs/process/harness/dsh.md](../../../docs/process/harness/dsh.md)。
 

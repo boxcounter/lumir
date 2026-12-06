@@ -31,7 +31,7 @@ scripts/openspec-archive.mjs <id>（并入 living spec + 修链） ◄───�
 
 ## 节点 2：归档默认由独立评审 + 机器判据放行（2026-10-25 Alex 裁决）
 
-本节的「编排方」指当前 harness 里承担 mission 编排与记账的角色；tower 是 Kimi Code 下的实现（专有命令见 [harness/kimi-code.md](harness/kimi-code.md)）。
+本节的「编排方」指当前 harness 里承担 mission 编排与记账的角色；tower 是 Kimi Code 下的实现（专有命令见 [harness/kimi-code.md](harness/kimi-code.md)）。这句注解是**指针**：硬规则「harness 无关」把主干定义为判定 / 断言 / 契约三类，指针式注解不属这三类，因此与该条「MUST NOT 在主干里引入 harness 专有名词」相容；tower 的专有操作细节本身仍在附录里，主干不复述。
 
 裁决原话「认可。」：**归档默认机器与独立评审通过即可**，只有真正需要价值 / 行为裁决、审美手感、影响面升级、评审异常或证据缺口时才找 Alex。本节吸收 2026-10-18 的「纯目录移动才可由机器替代」判据（原判据的两个机器读数改挂在**归档后**的强制完成步骤里，不再作为归档前要件；来历见 git 历史与 change `trim-ignore-default-names` 的归档记录）——归档不再按「delta 有无新增内容」分通道，区分改由五要件承担。
 

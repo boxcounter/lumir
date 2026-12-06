@@ -103,7 +103,7 @@ CI 的 `visual.yml` 跑结构 / 计算属性断言（置 `LUMIR_VISUAL_STRUCTURA
 | 视觉机械改动：样式值替换、视觉场景断言 / 文案 / fixture 调整、基线重截执行、原型 HTML——派发前先要求把期望效果写成机器断言（断言先行） | 低成本档（示例 `deepseek/deepseek-flash`） |
 | 机械核验与证据复跑：mission tasks 对账、门禁输出比对、scope 越界检查、gate / 验收套件复跑、截图归档 | 低成本档（示例 `deepseek/deepseek-flash`） |
 | 无机器验收的判断类开发（交互手感、新功能设计、结构调整）；探针 / 探错类步骤（结果未知、需设计退路，探针通过后的照章实现段仍归低成本档） | 低成本档（示例 `deepseek/deepseek-flash`） |
-| 复杂任务、review 判断层、像素表现本身的改动（`src/style.css` 全局面、`src/preview/**` 渲染语义）——「看着对不对」是唯一判据的活 | 强档（示例 K3.1 Pro，provider 无关的稳定 alias `k3.1-pro`；Agent 工具里也可用 alias `primary`） |
+| 复杂任务、review 判断层、像素表现本身的改动（`src/style.css` 全局面、`src/preview/**` 渲染语义）——「看着对不对」是唯一判据的活 | 强档（示例 K3.1 Pro，provider 无关的稳定 alias `k3.1-pro`） |
 
 执行规则：
 
