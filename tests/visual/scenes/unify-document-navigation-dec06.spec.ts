@@ -422,6 +422,14 @@ test("外部只读与恢复会话：新会话空历史", async ({ page }) => {
     page,
     vault({ sessions: { "fixture-vault": { tabs: ["nav-b.md"], active: "nav-b.md" } } }),
   );
+  await page.addInitScript((externalPath) => {
+    const w = window as unknown as { __externalReady: string[] };
+    w.__externalReady = [];
+    window.addEventListener("lumir:source-ready", (event) => {
+      const path = (event as CustomEvent).detail?.path;
+      if (path === externalPath) w.__externalReady.push(path);
+    });
+  }, EXTERNAL_PATH);
   await page.goto("/");
   await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
   await expect(page.locator(".cm-content")).toContainText("B 正文");
@@ -434,6 +442,37 @@ test("外部只读与恢复会话：新会话空历史", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator(".lumir-qo")).toBeHidden();
   await expect(page.locator(".cm-content")).toContainText("external nav body");
+  expect(await page.evaluate(() => (window as unknown as { __externalReady: string[] }).__externalReady)).toEqual([]);
   await page.keyboard.press("Meta+[");
   await expect(page.locator(".cm-content")).toContainText("external nav body");
+});
+
+test("新标签首次激活：完整 ready 只在装载后补一次，新文档视口与选区回篇首", async ({ page }) => {
+  const lines = Array.from({ length: 200 }, (_, index) => `滚动行 ${index + 1}`).join("\n");
+  await stubTauri(page, vault({
+    files: {
+      "nav-a.md": `${DOC_A}\n${lines}`,
+      "nav-b.md": `${DOC_B}\n${lines}`,
+      "nav-c.md": DOC_C,
+      "nav-d.md": DOC_D,
+    },
+  }));
+  await page.goto("/");
+  await openDoc(page, "nav-a.md", "A 正文");
+  expect(await page.locator(".cm-content").evaluate((content) => {
+    const view = (content as unknown as { cmTile: { root: { view: { state: { doc: { lines: number } } } } } }).cmTile.root.view;
+    return view.state.doc.lines;
+  })).toBeGreaterThan(200);
+  await page.locator(".cm-scroller").evaluate((scroller: HTMLElement) => {
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect.poll(() => page.locator(".cm-scroller").evaluate((scroller: HTMLElement) => scroller.scrollTop)).toBeGreaterThan(0);
+
+  await page.locator('.ft-row[title="nav-b.md"]').click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("nav-b.md");
+  expect(await page.locator(".cm-scroller").evaluate((scroller: HTMLElement) => scroller.scrollTop)).toBe(0);
+  expect(await page.locator(".cm-content").evaluate((content) => {
+    const view = (content as unknown as { cmTile: { root: { view: { state: { selection: { main: { head: number } } } } } } }).cmTile.root.view;
+    return view.state.selection.main.head;
+  })).toBe(0);
 });

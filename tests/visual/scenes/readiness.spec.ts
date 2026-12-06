@@ -50,7 +50,7 @@ test("A/B/A and same-length documents bind each ready event to its path", async 
   await stubTauri(page, FIXTURE);
   await page.addInitScript(() => {
     (window as unknown as { __paths: Array<{ type: string; path?: string }> }).__paths = [];
-    for (const type of ["source-ready", "paint"]) window.addEventListener(`lumir:${type}`, (event) => {
+    for (const type of ["source-ready", "decoration-ready", "frontmatter-ready", "paint"]) window.addEventListener(`lumir:${type}`, (event) => {
       const detail = (event as CustomEvent).detail;
       (window as unknown as { __paths: Array<{ type: string; path?: string }> }).__paths.push({ type, path: detail.path });
     });
@@ -62,10 +62,17 @@ test("A/B/A and same-length documents bind each ready event to its path", async 
     await page.locator(`.ft-row[title="${path}"]`).click(path === "b.md" ? { modifiers: ["Meta"] } : {});
     await expect(page.locator(".cm-content")).toContainText(path === "b.md" ? "Beta" : "Alpha");
   }
-  // 第三次「打开 a」：M254 起单击一个**已经打开**的文件只是切到它的标签（复用既有会话，
-  // 不重新装载、因此不派发任何 ready 事件——这是标签语义，不是缺事件）。本用例要判的是
-  // 「同一条路径的第二次装载把 ready 绑到正确的路径上」，所以先关掉它的标签再单击重开：
-  // 关掉非前台标签不影响前台，随后那次单击是一次真正的装载。
+  // 新标签 b 必须在首次激活时补齐完整且有序的四阶段事件。
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __paths: Array<{ type: string; path?: string }> }).__paths.filter((e) => e.path === "b.md").map((e) => e.type))).toEqual(["source-ready", "decoration-ready", "frontmatter-ready", "paint"]);
+
+  // 普通切换到已经打开、没有重新装载的标签不得重发 ready。
+  const beforeSwitch = await page.evaluate(() => (window as unknown as { __paths: unknown[] }).__paths.length);
+  await page.locator(".tab", { hasText: "a.md" }).locator(".tab-open").click();
+  await page.locator(".tab", { hasText: "b.md" }).locator(".tab-open").click();
+  expect(await page.evaluate(() => (window as unknown as { __paths: unknown[] }).__paths.length)).toBe(beforeSwitch);
+
+  // 第三次「打开 a」：先关掉它的标签再单击重开，确保是一次真正的新装载。
+  // 关掉非前台标签不影响前台，随后那次单击会把 ready 绑回 a.md。
   await page.locator(".tab", { hasText: "a.md" }).locator(".tab-close").click();
   await expect(page.locator(".tab")).toHaveCount(1);
   await page.locator('.ft-row[title="a.md"]').click();

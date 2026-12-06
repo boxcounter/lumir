@@ -1166,13 +1166,14 @@ const editor: EditorHandle = {
   // 的视图上——因此与 createSession 等写类口径一致，广播到全部实例（后建 pane 经 injectEach
   // 重放，见下方装配点）。
   setExternalEditGuard: (guard) => forEachEditor((handle) => handle.setExternalEditGuard(guard)),
-  reloadSession: (session, doc, path, requestId) => {
+  reloadSession: (session, doc, path, requestId, deferReady) => {
     const owner = paneEntryOfSession(session)?.[1].handle;
     ((owner?.kind === "doc" ? owner.editor : undefined) ?? activeEditor()).reloadSession(
       session,
       doc,
       path,
       requestId,
+      deferReady,
     );
   },
   // 通过属主 pane 路由（与 reloadSession / setSessionEditable 同口径）：会话的 state 与
@@ -3416,6 +3417,7 @@ async function loadSessionContent(
     // 新标签 / 后台壳先装内容、再切前台（change unify-document-navigation-dec06）：把
     // 视图先切到一份空的 / 结构性只读 state 再 dispatch 装载事务，会让按压窗口等 state
     // 字段在中间态上映射旧位置（实测 RangeError）；当前标签替换仍是先激活（no-op）后装载。
+    // 内部文档后台装载的 ready 与篇首复位延到紧随其后的首次激活，普通切标签不重发。
     const wasActive = session === editor.activeSession();
     if (wasActive) activateSessionInOwnerPane(session, options); // 已在同一会话上时是 no-op
     // 解析缓存整批失效必须在装载**之前**（save-controller.ts 外部重载路径的同序写法）：
@@ -3426,7 +3428,7 @@ async function loadSessionContent(
     linkFollow.invalidate(); // 内容已换，按 from 键控的解析缓存整批失效
     // 装载走事务派生（editor.reloadSession）而不是新建 state：同一标签内换文件时
     // 搜索面板的查询与开合状态因此保留（M139 以来的既有行为）。
-    editor.reloadSession(session, snapshot.content, path, request);
+    editor.reloadSession(session, snapshot.content, path, request, true);
     if (!wasActive) {
       if (!editor.sessions().includes(session)) {
         abortPending();

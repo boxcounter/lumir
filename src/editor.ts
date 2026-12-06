@@ -1460,7 +1460,7 @@ export interface EditorHandle {
    * 用新内容改写一个既有会话（外部重载 / 放弃我的修改 / 恢复崩溃备份）。
    * 目标会话不在前台时只换它的 state，不碰 view。
    */
-  reloadSession(session: EditorSession, doc: string, path: string | undefined, requestId?: number): void;
+  reloadSession(session: EditorSession, doc: string, path: string | undefined, requestId?: number, deferReady?: boolean): void;
   /**
    * 对一个会话应用一组**文本改写点**（change add-semantic-image-naming，design §5.3）：异步改名
    * 完成时，dirty 文档的内存文本里可能还有指向旧名的引用（刚粘贴、尚未保存的引用只存在于内存）。
@@ -1981,6 +1981,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
   let readyPath: string | undefined;
   let readyRequestId: number | undefined;
   let readySerial = 0;
+  const pendingReady = new WeakMap<EditorSession, number | undefined>();
   const dirtyListeners = new Set<(dirty: boolean) => void>();
   /** 逐会话的 dirty 跃迁订阅者（与 dirtyListeners 的区别：带会话，且**后台会话**也算）。
    *  保存链路用它把崩溃备份的生命周期挂在 dirty 上（M278）。 */
@@ -3132,6 +3133,19 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     // 会话不会再触发 focus 事件——已聚焦状态下换 state 后补一刀边界光标规范化。code 模式
     // 没有检测场，normalizer 自然 no-op。只改选区，不碰滚动（上面的快照恢复优先）。
     if (view.hasFocus) normalizeFrontmatterCaret(view);
+    if (pendingReady.has(session)) {
+      readyRequestId = pendingReady.get(session);
+      pendingReady.delete(session);
+      duringViewportTransition(() => {
+        view.scrollDOM.scrollTop = 0;
+        view.scrollDOM.scrollLeft = 0;
+        view.contentDOM.scrollLeft = 0;
+      });
+      emitReady("source-ready");
+      emitReady("decoration-ready");
+      emitReady("frontmatter-ready");
+      schedulePaint(readySerial);
+    }
   }
 
   /**
@@ -3393,7 +3407,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     setExternalEditGuard(guard) {
       externalEditGuard = guard;
     },
-    reloadSession(session: EditorSession, doc: string, path: string | undefined, requestId?: number) {
+    reloadSession(session: EditorSession, doc: string, path: string | undefined, requestId?: number, deferReady = false) {
       // 图片会话没有可装载的文本：字节装载走查看面（装配层），MUST NOT 经本条把一份
       // 「空文本」装进图片会话——那会把它变成一份可被 ⌘S 写回的空文档（design §1.2 的红线）。
       if (!isDocSession(session)) return;
@@ -3423,12 +3437,15 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // 内容整篇换掉：旧的滚动快照锚在一份已经不存在的正文上，作废。
       session.scroll = undefined;
       if (session !== active) {
-        // 后台会话（外部变更自动重载 / 恢复备份）：只换代它的 state，不碰 view，
-        // 也不发装载阶段事件——那些事件的消费者（视觉门禁截图、诊断日志）看的是前台。
+        // 后台会话只换代 state，不碰正在显示另一篇文档的 view。内部文档若由「先装载、再激活」
+        // 路径显式选择 deferReady，则在首次成为前台时补齐一次 ready 与篇首视口；外部变更自动
+        // 重载、恢复备份和外部只读文档维持既有语义，不在后台发事件。
         session.state = loadedState(session.state, doc, mode, path, editable, session.structuralReadOnly);
         setSessionDirty(session, false);
+        if (deferReady) pendingReady.set(session, requestId);
         return;
       }
+      pendingReady.delete(session);
       closeLinkSuggestion(view);
       readyPath = path;
       readyRequestId = requestId;

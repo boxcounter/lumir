@@ -54,6 +54,18 @@ MUST NOT 跨 vault 保留，也 MUST NOT 阻止切换（它不 dirty、没有可
 的指针判定细节（抬起时判定、拖拽与修饰键让开、双击第二下）由 `keymap-commands` 的链接跟随
 requirement 规定，本 capability 只认它的落点。
 
+内部文档的新标签 / 后台壳 SHALL 允许「先装载、再首次激活」，以避免空 state 的中间态；首次激活时
+SHALL 补齐且只补一次该次装载的 `source-ready` / `decoration-ready` / `frontmatter-ready` /
+`paint`，并把新文档的纵向 / 横向视口与选区复位到篇首。普通切换到已装载标签 MUST NOT 重发
+ready。后台自动重载、恢复备份与 vault 外只读文档 SHALL 保持各自既有事件语义，不因这条补发规则
+扩大事件面。
+
+#### Scenario: 新标签首次激活补齐装载边界
+
+- **WHEN** 长文档 A 已向下滚动，用户用 ⌘-点击在新标签打开内部文档 B
+- **THEN** B 首次激活后按序补齐一次四阶段 ready，视口顶行与选区回到 B 的篇首；随后普通切换
+  到已装载的 A / B 不新增任何 ready 事件
+
 #### Scenario: 单击树文件开一个标签
 
 - **WHEN** 活跃 pane 的标签栏里已有 A，单击树里的 B

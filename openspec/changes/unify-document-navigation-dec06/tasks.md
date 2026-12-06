@@ -68,3 +68,11 @@
 - [x] 7.8 真机复跑 865 / 899（均 PASS）
 - [x] 7.9 新增 / 修改断言逐项反向红；全量前端单测（2433 pass）、相关 Chromium（110 pass）、build、validate / docs-check / acceptance check
 - [x] 7.10 节点 2 记录与提交（不 merge / push / archive）
+
+## 8. 完整视觉集成返修
+
+- [x] 8.1 更新命令计数、窗口监听职责与 wikilink 普通 / Mod 点击旧期望；相关 33/33 通过。
+- [x] 8.2 内部文档「先装载、再激活」首次激活补一次四阶段 ready，并复位新文档篇首；pane 复合句柄透传 deferReady。普通切标签不重发，后台重载 / 恢复备份 / 外部只读不扩大事件语义。
+- [x] 8.3 新增 ready 全序列、切换不重发、双长文档视口 / 选区与外部只读事件范围判据；修复前 ready 为空、scrollTop 4650 ≠ 0，外部 defer 变异实测红，恢复后绿。
+- [x] 8.4 焦点 + readiness + 导航 28/28、相关结构 143/143、最终导航结构 10/10；日志落主仓 `.local/missions/unify-document-navigation-dec06/`。
+- [ ] 8.5 最终 quick、完整 visual、真机与归档审计由主会话完成。
