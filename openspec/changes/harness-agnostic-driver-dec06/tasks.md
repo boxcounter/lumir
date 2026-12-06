@@ -24,7 +24,9 @@
 - [x] 3.1 `--batch core` 在 DSH 驱动下跑通，证据落 `.local/acceptance/`。
 - [x] 3.2 差异逐条归类并处置：shim 缺陷修掉 / DSH 能力边界写进 README /
       场景断言过严按 oracle 缺陷处理（本 change 只登记归因，**未改任何断言**）。
-- [ ] 3.3 KimiCU 一侧在有 KimiCU 的机器补跑；本机做不了，写进节点 2 记录。
+- [ ] 3.3 KimiCU 一侧在有 KimiCU 的机器补跑——**放弃理由**：本机没有 `kimi-cu`（DSH 工具链），无法跑；
+      已在 `proposal.md` 的 Non-goals 与节点 2 五态表的 native PASS 行如实登记为已知验证缺口。
+      双驱动对照只完成了 DSH 一侧；`docs/process/harness/kimi-code.md` 记着 KimiCU 的安装与 `LUMIR_CU_BIN` 用法。
 
 ### 验收基线（Alex 2026-12-06 裁 (a)；2026-12-07 返修按独立评审改成最终整批读数）
 
@@ -59,7 +61,8 @@ r6 与 r8 之间是**干净对翻**：r6 = 07 / 08c / 114 FAIL、112 PASS；r8 =
 
 ## 4. 验证
 
-- [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（40 passed / 0 failed）。
-- [ ] 4.2 `scripts/gate.sh quick` 绿（由编排方跑）。
+- [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（全绿，exit 0）。
+- [x] 4.2 `scripts/gate.sh quick` 绿（编排方跑）：`GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0（tip `a48fbc71`；
+      SKIP 为 `tsc-visual`——该 worktree 未装 `tests/visual` 依赖，本 change 不碰视觉代码）。
 - [x] 4.3 反向必红读数逐条记进证据（见报告）。
 - [x] 4.4 节点 2 记录按 `proposal.md` 五态表填写；KimiCU 侧的验证缺口如实写。
