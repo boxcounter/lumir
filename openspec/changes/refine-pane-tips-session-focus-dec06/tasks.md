@@ -17,5 +17,6 @@
 - [x] 2.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
 - [x] 2.2 `pnpm test`、`pnpm build`、`scripts/docs-check.sh`、acceptance `--check`/COVERAGE 通过。
 - [x] 2.3 相关 Chromium 场景通过；像素变化只生成候选，不更新基线。
-- [x] 2.4 主会话真机场景 897 PASS（12 断言）；证据落 `.local/acceptance/2026-12-06-pane-tips-session-focus-native-r2/`。
-- [ ] 2.5 节点 2 五态、五要件与归档审计完成；独立 reviewer clean/merge。
+- [x] 2.4 主会话真机场景 897 随最终整栈 8/8 PASS；证据落 `.local/acceptance/2026-12-06-ux-navigation-final-r2/`。
+- [x] 2.5 完整 `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0；证据 `.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
+- [ ] 2.6 节点 2 五态、五要件与归档审计完成；独立 reviewer clean/merge。

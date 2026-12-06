@@ -415,6 +415,12 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // M144：`wikilink.follow` → `link.follow`——命令现在跟随光标/点击处的**链接**，
   // 外链交给系统浏览器、wikilink 走既有跳转链路。名字不再只覆盖 wikilink。
   "link.follow",
+  // change unify-document-navigation-dec06：当前标签的文档访问历史。取 `nav.` 前缀
+  // （不需要编辑器内核状态，操作对象是当前标签的文档访问栈），作用域由本清单派生为 global
+  // ——文件树 / 浮层 / harness composer 持焦时也要能按。两条都有默认绑定，MUST NOT 登记进
+  // KEYLESS_COMMAND_IDS。
+  "nav.back",
+  "nav.forward",
   "app.describe-bindings",
   // M139：⌘F 打开文件内搜索（能力与 panel 在 src/search.ts，装配在 main.ts）
   "app.search-open",
@@ -836,6 +842,11 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   // ── 全局
   { key: "Cmd-s", command: "document.save", scope: "global", docKey: "D301" },
   { key: "Cmd-Enter", command: "link.follow", scope: "global", docKey: "D302" },
+  // change unify-document-navigation-dec06：当前标签的 Back / Forward。token 写**未 Shift**
+  // 的 `Cmd-[` / `Cmd-]`；物理 ⌘⇧[ / ⌘⇧] 由 SHIFTED_SYMBOLS 归一为 `Cmd-{` / `Cmd-}`，
+  // 仍命中下方既有的 tab.prev / tab.next——两条绑定互不抢占（单测 `key-token` 逐对判）。
+  { key: "Cmd-[", command: "nav.back", scope: "global", docKey: "D1127" },
+  { key: "Cmd-]", command: "nav.forward", scope: "global", docKey: "D1128" },
   { key: "Cmd-/", command: "app.describe-bindings", scope: "global", docKey: "D303" },
   { key: "Cmd-f", command: "app.search-open", scope: "global", docKey: "D304" },
   // M655：⌘P 按路径快速打开（change quick-open-file-oct23 的 D1 裁决；三条独立来源的键位

@@ -44,7 +44,6 @@ type PointerPolicy =
   | "none"
   | "enter-source"
   | "follow-link"
-  | "wikilink-source-or-restore"
   | "image-actions"
   | "image-or-notice";
 type ReadonlyPolicy = "same-as-editable" | "restores-selection" | "not-consumed";
@@ -62,7 +61,6 @@ const POINTER_POLICIES: ReadonlySet<PointerPolicy> = new Set([
   "none",
   "enter-source",
   "follow-link",
-  "wikilink-source-or-restore",
   "image-actions",
   "image-or-notice",
 ]);
@@ -927,10 +925,10 @@ const REGISTRY: readonly RegistryEntry[] = [
     ordinal: 1,
     reveal: revealNode("普通 wikilink 被选区严格重叠即整条显示源码（collectWikilinks 把 touchesSource 传入 revealSource）"),
     pointerReadonly: {
-      policy: "wikilink-source-or-restore",
+      policy: "follow-link",
       readonlyPolicy: "restores-selection",
-      anchors: [A.enterSource, text("src/preview/livePreview.ts", "view.state.readOnly")],
-      note: "可编辑会话点击入源；只读会话不 preventDefault，手势结束恢复原选区与焦点",
+      anchors: [A.followLink, text("src/preview/livePreview.ts", "view.state.readOnly")],
+      note: "普通点击在 mouseup 跟随链接（与编辑入口共用一次按压）；只读会话不解析 wikilink，按压相位的选区 / 焦点还原保持既有行为",
     },
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-wikilink", [A.wikilinkStyle], "链接是行内节点，行盒由正文承担"),

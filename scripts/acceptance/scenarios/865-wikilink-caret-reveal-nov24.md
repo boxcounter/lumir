@@ -10,17 +10,38 @@ steps:
   - name: 起点：普通 wikilink 以 replace widget 渲染
     do: focusWindow
     retries: 4
-    click: true
     expect:
       - label: label 与后段正文可读
         editor: { has: "plain" }
       - label: 光标未触及 span 时不显露源码
         editor: { not: "[[plain]]" }
 
+  - name: 真实点击首行行尾建立 key window 与编辑器焦点（落点避开链接）
+    do: clickEditor
+    dx: 600
+    dy: 6
+    real: true
+    retries: 4
+    expect:
+      - label: 落点在链接右侧，widget 仍渲染
+        editor: { not: "[[plain]]" }
+
+  - name: 光标移到篇首（不点击链接；下一步 → 才能进入隐藏 span）
+    do: key
+    key: "cmd+up"
+    gapMs: 150
+    expect:
+      - label: 光标在链接之前，widget 仍渲染
+        editor: { not: "[[plain]]" }
+
   - name: 记录非编辑手势与落盘的公共基线
     do: record
     file: links-wiki.md
     as: wikilink 基线
+  - name: 记录目标文档的落盘基线
+    do: record
+    file: plain.md
+    as: plain 基线
 
   - name: → 首次进入隐藏 span，完整源码立即上屏
     do: key
@@ -84,18 +105,32 @@ steps:
       - label: 离开与恢复不写盘
         file: { path: links-wiki.md, unchangedSince: 手势基线, mtimeUnchangedSince: 手势基线 }
 
-  - name: 无修饰主键点击 widget 只进入源码、不跳转
+  - name: 无修饰主键点击 widget 跟随到 plain.md（当前标签）
     do: clickEditor
     dx: 50
     dy: 6
     real: true
     retries: 2
     expect:
-      - label: 点击后完整源码显露
-        editor: { has: "[[plain]]" }
-      - label: 未打开目标文件
-        editor: { not: "纯文本基线" }
+      - label: 当前标签打开目标文档
+        editor: { has: "纯文本基线" }
+      - label: 目标未新开标签（仍只有一个标签）
+        ax: { count: { pattern: "关闭 ", exact: 1 } }
       - label: 点击本身不写盘
+        file: { path: links-wiki.md, unchangedSince: 手势基线, mtimeUnchangedSince: 手势基线 }
+      - label: 目标文件字节不变
+        file: { path: plain.md, unchangedSince: plain 基线, mtimeUnchangedSince: plain 基线 }
+
+  - name: ⌘[ 回到源文档（真实 Back）
+    do: key
+    key: "cmd+leftbracket"
+    gapMs: 400
+    expect:
+      - label: 回到 links-wiki（源码或渲染态都可：两态都含第二段正文）
+        editor: { has: "第二段内容" }
+      - label: 不是停在 plain.md
+        editor: { not: "纯文本基线" }
+      - label: 回退不写盘
         file: { path: links-wiki.md, unchangedSince: 手势基线, mtimeUnchangedSince: 手势基线 }
 
   - name: 回到渲染态，准备修饰键矩阵

@@ -5,7 +5,7 @@
 //     私有状态，装配侧不持有副本，只能经 invalidate()（from 变了 / watch 增量 / 创建后）与
 //     resetForVault()（换 vault）让它整批失效；
 //   - 链接判定与五条跟随链路（wikilink / 外链 / 相对路径 md / vault 内资产 / 纯锚点）都在这里，
-//     键盘路径（followAt）与鼠标路径（⌘-Click，构造时就地挂监听）共用同一份判定与跟随；
+//     键盘路径（followAt）与鼠标路径（普通点击 / ⌘-点击，构造时就地挂监听）共用同一份判定与跟随；
 //   - 装配侧只注入三样它才知道的事实：编辑器句柄（活读前台会话 + 重建装饰）、打开文档的落点
 //     （main 的 openFile：含模式裁决、保存链路登记与标签意图）、人话提示出口。
 
@@ -23,6 +23,7 @@ import {
   wikilinkCreate,
 } from "./ipc";
 import { literalLinkAt, standardLinkAt } from "./preview/links";
+import { pointerClickOutcome } from "./pointer-gesture";
 import { findWikilinkSpans } from "./preview/wikilinks";
 import type { WikilinkResolver } from "./preview/livePreview";
 import { openKind } from "./tree";
@@ -32,8 +33,9 @@ import type { LinkResolveResult } from "./bindings/LinkResolveResult";
 export interface LinkFollowDeps {
   editor: EditorHandle;
   /** 打开文档（main 的 openFile：模式裁决、保存链路登记与标签落点都在那边）。
-   *  **不传 intent**：链接跟随一律就地替换前台标签（"current" 是 openFile 的默认值）。 */
-  openFile: (path: string, kind: OpenKind) => Promise<void>;
+   *  `intent` 由手势决定（change unify-document-navigation-dec06）：普通主键点击 = "current"
+   *  （当前标签换文档，dirty 时由装配层退回新标签）；⌘-点击 / ⌘⏎ = "new"。 */
+  openFile: (path: string, kind: OpenKind, intent: "current" | "new") => Promise<void>;
   /** 人话提示出口（装配层注入）。 */
   toast: (
     text: string,
@@ -41,8 +43,8 @@ export interface LinkFollowDeps {
     sticky?: boolean,
     tone?: "neutral" | "success",
   ) => void;
-  /** 把 ⌘-Click 监听挂到**每个 pane** 的视图上（M317 tasks 2.3）：双 pane 下左右两栏各自可
-   *  跟随链接——构造期只挂单例视图的写法会让非 root pane 的 ⌘-Click 完全失效。装配层保证
+  /** 把链接跟随的指针监听挂到**每个 pane** 的视图上（M317 tasks 2.3）：双 pane 下左右两栏
+   *  各自可跟随链接——构造期只挂单例视图的写法会让非 root pane 的点击完全失效。装配层保证
    *  现存与将来新建的 pane 都挂上（缺省时退回挂当期视图，等价单 pane 旧行为）。 */
   eachView?(attach: (view: EditorView) => void): void;
   /** 点击落在某 pane 时先把它置为**活跃 pane**（M317 tasks 2.3）：鼠标事件早于 focusin，
@@ -147,8 +149,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     invalidate();
   }
 
-  /** 激活链接（Mod-Click / ⌘Enter）：按解析结果跳转、提示或给出一键创建入口。 */
-  async function followWikilink(raw: string): Promise<void> {
+  /** 激活 wikilink：普通点击 = 当前标签，⌘-点击 / ⌘⏎ = 新标签（intent 由手势决定）。 */
+  async function followWikilink(raw: string, intent: "current" | "new"): Promise<void> {
     const from = resolveBase();
     if (from === undefined) return;
     let result = resolveCache.get(`${from}\n${raw}`);
@@ -166,7 +168,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       case "ambiguous": {
         const path = result.path;
         if (path === null) return;
-        await openFile(path, openKind(path));
+        await openFile(path, openKind(path), intent);
         // spec §4.2：锚点找到定位标题行；缺失时打开文件并提示，不静默停在顶部
         if (result.anchor.status === "found" && result.anchor.line !== null) {
           editor.revealLine(result.anchor.line);
@@ -179,7 +181,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         // spec §4.3：unresolved 不是错误；§4.4：提供一键创建入口
         toast(t("D21", { raw }), [{
           label: t("D39"),
-          run: () => void createForWikilink(from, raw),
+          run: () => void createForWikilink(from, raw, intent),
         }]);
         break;
       case "unsupported":
@@ -188,12 +190,16 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     }
   }
 
-  async function createForWikilink(from: string, raw: string): Promise<void> {
+  async function createForWikilink(
+    from: string,
+    raw: string,
+    intent: "current" | "new",
+  ): Promise<void> {
     try {
       const { created } = await wikilinkCreate(from, raw);
       invalidate();
       editor.refreshPreview(); // 创建成功后链接转为正常态（spec §4.4）
-      await openFile(created, "md");
+      await openFile(created, "md", intent);
       toast(t("D22", { path: created }), [], false, "success");
     } catch (e) {
       // 目标已存在 = 索引过期（spec §4.4）：清缓存重解析而非覆盖
@@ -271,18 +277,37 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     }
   }
 
+  /** 鼠标点击的目标判定：posAtCoords 在渲染态链接的右缘可能返回 span 末尾（落在链接外），
+   *  而事件目标本身仍在 `.cm-lp-link` / `.cm-lp-wikilink` / 尾标里。此时向左退一位再判一次，
+   *  避免「点链接最右侧不生效」；事件目标不在链接装饰里时（点链接右侧的普通文本）不退化。 */
+  function clickTargetAt(
+    pos: number | null,
+    view: EditorView,
+    target: EventTarget | null,
+  ): LinkTarget | null {
+    if (pos === null) return null;
+    const direct = linkTargetAt(pos, view);
+    if (direct !== null) return direct;
+    if (pos <= 0) return null;
+    const node = target instanceof Node ? target : null;
+    const el = node instanceof Element ? node : node?.parentElement ?? null;
+    if (el?.closest(".cm-lp-wikilink, .cm-lp-link, .cm-lp-link-mark") == null) return null;
+    return linkTargetAt(pos - 1, view);
+  }
+
   /** 跟随链接：应用内跳转（wikilink / 相对路径 md）与交系统默认应用（外链 / vault 内资产）
-   *  各走各的链路，纯锚点只给提示（M145：不做文档内滚动跳转）。 */
-  function followLink(target: LinkTarget): void {
+   *  各走各的链路，纯锚点只给提示（M145：不做文档内滚动跳转）。`intent` 只影响应用内笔记：
+   *  普通点击 "current"、⌘-点击 / ⌘⏎ "new"；外链 / 资产 / 锚点忽略它。 */
+  function followLink(target: LinkTarget, intent: "current" | "new"): void {
     switch (target.kind) {
       case "wikilink":
-        void followWikilink(target.raw);
+        void followWikilink(target.raw, intent);
         break;
       case "external":
         void openExternalLink(target.url);
         break;
       case "note":
-        void followNoteLink(target.target);
+        void followNoteLink(target.target, intent);
         break;
       case "asset":
         void openVaultAsset(target.target);
@@ -312,7 +337,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
    * 相对路径链接不继承它——作者写错路径时，凭空多出一个文件和只给一句提示相比，
    * 后者才是他要的。
    */
-  async function followNoteLink(target: string): Promise<void> {
+  async function followNoteLink(target: string, intent: "current" | "new"): Promise<void> {
     const from = resolveBase();
     if (from === undefined) return;
     try {
@@ -323,7 +348,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         return;
       }
       logEvent("link_open", { category: "internal-md", outcome: "opened" });
-      await openFile(path, openKind(path));
+      await openFile(path, openKind(path), intent);
     } catch (e) {
       toast(errorText(e));
     }
@@ -341,17 +366,18 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     }
   }
 
-  /** 键位路径（⌘⏎ / link.follow）：判定 + 跟随，不在链接上无操作（不假装有反馈）。 */
+  /** 键位路径（⌘⏎ / link.follow）：判定 + 跟随。change unify-document-navigation-dec06 起
+   *  与 ⌘-点击同义——应用内笔记打开到**新标签**（不再让键盘与鼠标落点相反）；外链 / 资产 /
+   *  锚点的语义不变。不在链接上无操作（不假装有反馈）。 */
   function followAt(pos: number): void {
     const target = linkTargetAt(pos);
-    if (target !== null) followLink(target);
+    if (target !== null) followLink(target, "new");
   }
 
-  // 点击跳转（spec §4.2）：⌘-Click 命中链接时阻止选区落点，直接跟随链接；
-  // 裸点击不拦截，保持链接文本可正常落点编辑。
-  // M132 收窄：鼠标路径与 D1 的 ⌘/⌃ 拆分对齐——只有 ⌘-Click 跟随链接；⌃-Click 让位给
-  // macOS 的系统级次级点击（右键等价手势），不再被当作链接激活。键位表只管键盘，鼠标
-  // 路径就地判定（收窄前是 e.metaKey || e.ctrlKey，与拆分前的键盘口径同源）。
+  // 点击跟随（change unify-document-navigation-dec06）：普通点击在 mouseup 落到当前标签
+  //（按下不导航，widget 的按压进入源码 / 原生拖选照旧可达），⌘-点击在 mousedown 立即落到
+  // 新标签。Ctrl / Shift / Alt 的普通点击让回原生手势——⌃-Click 归 macOS 的系统级次级点击
+  //（右键等价手势），不再被当作链接激活；键位表只管键盘，鼠标路径就地判定。
   // M144：鼠标路径同样覆盖外链——外链不需要 vault 上下文，故不再以 currentPath 提前返回。
   // M145：同一条路径覆盖全部可激活形态（应用内跳转类仍要求 vault 上下文，判定在 linkTargetAt）。
   // M272：字面 URL（裸 URL / 定义行 / 角括号自动链接）由同一判定自动获得 ⌘-Click。
@@ -360,17 +386,110 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
   // 的点击会用活跃 pane 的 state 去算坐标 → 命中判定错位。同时先把该 pane 置为活跃 pane，
   // 让 `resolveBase()`（活读活跃 pane 前台文档）解析到被点的这一份。
   function bindClick(view: EditorView): void {
-    view.dom.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
-      if (!e.metaKey) return;
-      deps.activateView?.(view);
-      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
-      if (pos === null) return;
-      const target = linkTargetAt(pos, view);
-      if (target === null) return; // 不在链接上：不拦截，选区正常落点
-      e.preventDefault();
-      followLink(target);
-    });
+    // 普通点击在 **mouseup** 判定：mousedown 不导航，widget 的「按压进入源码」与原生拖选
+    // 因此照旧可达（拖选不是新的鼠标编辑手势）；按下与抬起之间位移超过点击抖动即视为拖拽，
+    // 不导航。目标取**按压瞬间**的判定——mousedown 的源码显露会重排文本，mouseup 重新
+    // posAtCoords 可能落到链接外；click 事件在节点被替换后不一定派发，故不用 click 判定。
+    // 导航后的 click 在 400ms 内被吞掉，避免它落到新文档的同坐标链接上。
+    let pressed: {
+      target: LinkTarget;
+      x: number;
+      y: number;
+      session: ReturnType<typeof deps.editor.activeSession>;
+      path: string | undefined;
+    } | null = null;
+    let suppressClickUntil = 0;
+    // 任何一次新的按下 / 抬起 / 失焦都结束上一次指针手势：mouseup 落在编辑器外时 view.dom
+    // 收不到它，过期记录若留着，下一次从外部按下再移回原链接处抬起会被当成同一次点击。
+    const clearPressed = (): void => {
+      pressed = null;
+    };
+    const win = view.dom.ownerDocument.defaultView;
+    win?.addEventListener("mousedown", clearPressed, true);
+    win?.addEventListener("mouseup", clearPressed);
+    win?.addEventListener("blur", clearPressed);
+    // 按下后才按下的修饰键同样让手势作废（抬起时可能已经松开，不能只看 mouseup 的 flags）。
+    win?.addEventListener(
+      "keydown",
+      (e) => {
+        if (pressed === null) return;
+        if (e.key === "Shift" || e.key === "Alt" || e.key === "Control" || e.key === "Meta") {
+          pressed = null;
+        }
+      },
+      true,
+    );
+    view.dom.addEventListener(
+      "mousedown",
+      (e) => {
+        if (e.button !== 0) return;
+        // 双击的第二下不再导航（第一下已经换过文档）。
+        if (e.detail > 1) {
+          pressed = null;
+          return;
+        }
+        deps.activateView?.(view);
+        pressed = null;
+        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+        const target = clickTargetAt(pos, view, e.target);
+        if (target === null) return; // 不在链接上：不拦截，选区正常落点
+        if (e.metaKey) {
+          // ⌘-点击：既有口径（外链 / 资产 / 锚点也在这里激活），应用内笔记落到新标签。
+          e.preventDefault();
+          e.stopPropagation();
+          followLink(target, "new");
+          suppressClickUntil = performance.now() + 400;
+          return;
+        }
+        const internal = target.kind === "wikilink" || target.kind === "note";
+        // Shift / Alt / Ctrl 的普通点击保留原生手势（选区 / 次级点击），不导航。
+        if (!internal || e.shiftKey || e.altKey || e.ctrlKey) return;
+        const session = deps.editor.activeSession();
+        pressed = { target, x: e.clientX, y: e.clientY, session, path: session.path };
+      },
+      true,
+    );
+    view.dom.addEventListener(
+      "mouseup",
+      (e) => {
+        if (e.button !== 0 || pressed === null) return;
+        const start = pressed;
+        pressed = null;
+        const active = deps.editor.activeSession();
+        // 修饰键 / 位移 / 源会话身份三条都在纯函数里判（tests/unit/pointer-gesture.test.ts）。
+        if (
+          pointerClickOutcome(
+            start,
+            {
+              x: e.clientX,
+              y: e.clientY,
+              button: e.button,
+              metaKey: e.metaKey,
+              shiftKey: e.shiftKey,
+              altKey: e.altKey,
+              ctrlKey: e.ctrlKey,
+            },
+            { session: active, path: active.path },
+          ) === "ignore"
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        suppressClickUntil = performance.now() + 400;
+        followLink(start.target, "current");
+      },
+      true,
+    );
+    view.dom.addEventListener(
+      "click",
+      (e) => {
+        if (performance.now() >= suppressClickUntil) return;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
   }
   if (deps.eachView) deps.eachView(bindClick);
   else bindClick(editor.view);

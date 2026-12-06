@@ -97,38 +97,30 @@ test("链接三态显示（resolved / ambiguous / unresolved）", async ({ page 
   await expectScreenshot(page, "wikilink-states.png");
 });
 
-test("点击跳转：Mod-Click 跟随，锚点命中定位，锚点缺失给提示", async ({ page }) => {
+test("点击跳转：普通点击当前标签、Mod-Click 新标签，锚点命中定位，锚点缺失给提示", async ({ page }) => {
   await openA(page);
-  // 裸点击不跳转：撤下 replace、显露完整源码并把空光标送入链接内部。
   const anchored = page.locator(".cm-lp-wikilink-resolved", { hasText: "b#目标" });
   await anchored.waitFor();
   await anchored.click();
-  await expect(anchored).toHaveCount(0);
-  await expect(page.locator(".cm-content")).toContainText("[[b#目标]]"); // 仍在 a.md
+  await expect(page.locator(".cm-content")).toContainText("目标内容");
+  await expect(page.locator(".tab")).toHaveCount(1);
   await expect(page.locator(".lumir-toast")).toHaveCount(0);
-  const selInEditor = await page.evaluate(() => {
-    const s = window.getSelection();
-    const content = document.querySelector(".cm-content");
-    return s !== null && content !== null && content.contains(s.anchorNode);
-  });
-  expect(selInEditor).toBe(true);
-  await page.locator(".cm-content").evaluate((content) => {
-    const view = (content as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
-    view.dispatch({ selection: { anchor: 0 } });
-  });
-  await page.locator('.ft-row[title="a.md"]').click(); // 还原现场
 
-  // Mod-Click 锚点命中：打开 b.md 并定位到标题行
+  await page.keyboard.press("Meta+[");
   await anchored.waitFor();
+
+  // Mod-Click 锚点命中：新标签打开 b.md 并定位到标题行。
   await anchored.click({ modifiers: ["Meta"] });
   await expect(page.locator(".cm-content")).toContainText("目标内容");
+  await expect(page.locator(".tab")).toHaveCount(2);
 
-  // Mod-Click 锚点缺失：打开文件并提示「标题未找到」，不静默停在顶部
+  // Mod-Click 锚点缺失：b.md 已打开时回到既有标签，并提示「标题未找到」，不重复建标签。
   await page.locator('.ft-row[title="a.md"]').click();
   const missingAnchor = page.locator(".cm-lp-wikilink-resolved", { hasText: "b#没有" });
   await missingAnchor.waitFor();
   await missingAnchor.click({ modifiers: ["Meta"] });
   await expect(page.locator(".cm-content")).toContainText("目标内容");
+  await expect(page.locator(".tab")).toHaveCount(2);
   await expect(page.locator(".lumir-toast")).toContainText("标题未找到：没有");
 });
 

@@ -80,6 +80,9 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
   // 默认不绑键（见 keys.ts 的 KEYLESS_COMMAND_IDS）。别名写成自然短语，便于在键位面板里查。
   "document.save-all": { labelKey: "D1048", aliases: ["save all"] },
   "link.follow": { labelKey: "D632", aliases: ["follow link", "open link"] },
+  // change unify-document-navigation-dec06：当前标签的 Back / Forward（Cmd-[ / Cmd-]）。
+  "nav.back": { labelKey: "D1125", aliases: ["back", "previous document"] },
+  "nav.forward": { labelKey: "D1126", aliases: ["forward", "next document"] },
   "app.describe-bindings": {
     labelKey: "D633",
     aliases: ["keybindings", "keyboard shortcuts", "shortcuts", "bindings", "help keys"],

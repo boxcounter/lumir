@@ -213,6 +213,32 @@ test("KEY_BINDINGS：⌘1–9 与 TAB_GOTO_IDS 按序号逐一对应，标签族
 // key="]"）。
 // 现行合同：两种形态是**同一个物理键**，MUST 归一到 `Cmd-}` / `Cmd-{`；表内仍然只写 Shift 后的
 // 字符（`Cmd-}`），不双写第二条绑定。
+// change unify-document-navigation-dec06：⌘[ / ⌘] 是当前标签的 Back / Forward；
+// 物理 ⌘⇧[ / ⌘⇧] 经 SHIFTED_SYMBOLS 归一后仍是 tab.prev / tab.next，两条不互相抢占。
+test("⌘[ / ⌘] 归 nav.back / nav.forward；物理 ⌘⇧[ / ⌘⇧] 仍归 tab.prev / tab.next", () => {
+  const base = { code: "BracketLeft", metaKey: true, ctrlKey: false, altKey: false };
+  const plainBack = { ...base, key: "[", shiftKey: false };
+  const plainForward = { ...base, key: "]", code: "BracketRight", shiftKey: false };
+  const shiftBack = { ...base, key: "[", shiftKey: true };
+  const shiftForward = { ...base, key: "]", code: "BracketRight", shiftKey: true };
+  assert.equal(keyToken(plainBack), "Cmd-[");
+  assert.equal(keyToken(plainForward), "Cmd-]");
+  assert.equal(keyToken(shiftBack), "Cmd-{");
+  assert.equal(keyToken(shiftForward), "Cmd-}");
+
+  const navBack = KEY_BINDINGS.filter((item) => normalizeKey(item.key) === "Cmd-[");
+  const navForward = KEY_BINDINGS.filter((item) => normalizeKey(item.key) === "Cmd-]");
+  assert.equal(navBack.length, 1, "⌘[ 只应有一条绑定");
+  assert.equal(navForward.length, 1, "⌘] 只应有一条绑定");
+  assert.equal(navBack[0]?.command, "nav.back");
+  assert.equal(navForward[0]?.command, "nav.forward");
+  assert.equal(navBack[0]?.scope, "global");
+  assert.equal(navForward[0]?.scope, "global");
+  // Shift 形态仍归既有标签族，且各只有一条（同一物理键不双写）。
+  assert.equal(KEY_BINDINGS.filter((item) => normalizeKey(item.key) === "Cmd-{")[0]?.command, "tab.prev");
+  assert.equal(KEY_BINDINGS.filter((item) => normalizeKey(item.key) === "Cmd-}")[0]?.command, "tab.next");
+});
+
 test("⌘} / ⌘{ 的 token 形态：Shift 后的字符与「未 Shift 字符 + shiftKey」同 token", () => {
   // 形态 ①：部分浏览器/合成器按 US 布局先算出 Shift 后的字符。
   const shifted = { key: "}", code: "BracketRight", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true };

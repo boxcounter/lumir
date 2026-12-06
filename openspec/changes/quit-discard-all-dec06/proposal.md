@@ -73,6 +73,14 @@
 |---|---|---|
 | implemented | 是：两阶段退出与同路径在途备份返修已提交 | `09d5c1b0`、`fee4e6b49141618ffeccc45cda5f70cc1979901f` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/quit-discard-all-dec06/gate-quick-final.log`；完整 visual 待基线批准后执行 |
-| native PASS | 是：主会话 884 / 239 PASS（79 / 35 断言） | `.local/acceptance/2026-12-06-quit-discard-native-r2/884-quit-save-all-dialog/status.txt`、`.local/acceptance/2026-12-06-quit-discard-native-r2/239-escape-quit-guard/status.txt` |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
+| native PASS | 是：最终整栈 884 / 239 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/884-quit-save-all-dialog/status.txt`、`.local/acceptance/2026-12-06-ux-navigation-final-r2/239-escape-quit-guard/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+
+### 归档前五要件
+
+1. 节点 1 已批；视觉候选由 Alex「批准更新基线」、正式基线由 Alex「批准正式基线」（2026-12-06）。
+2. K3 独立终审 clean/merge 绑 `330f544c659f85fbb8c4c53092a18e4933b5fe8c`：`.local/missions/quit-discard-all-dec06/final-independent-review.md`。
+3. 实现、反向红、quick 与 native 任务均完成；仅完整视觉与最终归档项在门禁 / 归档时核销。
+4. 最新 quick / native 见五态表；视觉更新 2167 passed / 0 failed / exit 0：`.local/missions/unify-document-navigation-dec06/visual-update-final.log`；完整 gate visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0：`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
+5. 归档前对账与严格校验随 quick 通过；`docs/backlog.md` 本 change 队列条目唯一。

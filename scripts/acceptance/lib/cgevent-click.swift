@@ -118,6 +118,27 @@ func modifierFlags(_ names: [String]) -> CGEventFlags {
     post(up)
 }
 
+/// 修饰键 flag → 左键 keycode（与 cgevent-key.swift 同一张表）。mode 6 只把 flags 挂在鼠标
+/// 事件上，WebKit 读 `NSEvent.modifierFlags` 时同时受**事件源残留 flags** 影响：投完一次
+/// Meta-Click 后 `CGEventSource.flagsState(.combinedSessionState)` 会停在 Command 上，后续
+/// 普通点击 / 键入被当成 ⌘-点击、⌘X（真机 r1 的 899 现场：普通点击开出新标签、键入 x 落地 0 次）。
+/// 因此 mode 6 结束必须逐个抬起用到的修饰键，并自检残留为零。
+let modifierKeys: [(CGEventFlags, CGKeyCode, String)] = [
+    (.maskControl, 59, "control"), (.maskShift, 56, "shift"),
+    (.maskAlternate, 58, "option"), (.maskCommand, 55, "command"),
+]
+let modifierMask: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
+
+@inline(__always) func releaseModifierFlags(_ flags: CGEventFlags, source: CGEventSource?) {
+    for (flag, keycode, _) in modifierKeys where flags.contains(flag) {
+        if let release = CGEvent(keyboardEventSource: source, virtualKey: keycode, keyDown: false) {
+            release.flags = []
+            release.post(tap: .cghidEventTap)
+            usleep(8_000)
+        }
+    }
+}
+
 let before = CGEvent(source: nil)?.location ?? .zero
 moveCursor(point)
 usleep(150_000)
@@ -175,6 +196,17 @@ case 6:
     }
     let count = args.count >= 6 ? (Int64(args[5]) ?? 1) : 1
     clickWithFlags(point, clickCount: count, flags: flags)
+    releaseModifierFlags(flags, source: source)
+    usleep(50_000)
+    let leftover = CGEventSource.flagsState(.combinedSessionState).intersection(modifierMask)
+    if !leftover.isEmpty {
+        let remaining = modifierKeys.filter { leftover.contains($0.0) }.map { $0.2 }.joined(separator: "+")
+        FileHandle.standardError.write(
+            "mode 6 修饰位没有复位（残留：\(remaining)）——后续普通点击 / 键入会被当成 chord，拒绝按已投递返回\n".data(using: .utf8)!
+        )
+        exit(5)
+    }
+    print("click-with-flags x=\(Int(point.x)) y=\(Int(point.y)) flags=0x\(String(flags.rawValue, radix: 16)) count=\(count) flags-cleared")
 case 8:
     // 滚轮注入（M644）：按拍投 `scrollWheel`。dy / dx 的符号已真机标定（M669）：正数 = 上滚
     // （头注释同口径）。分多拍而不是单发一个大 delta——单发在 WKWebView 的滚动容器里常被钳成
