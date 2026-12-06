@@ -44,7 +44,7 @@
 - [x] 5.6 真机场景 `scripts/acceptance/scenarios/899-unify-document-navigation-dec06.md`（新）：普通点击 / ⌘-点击 / ⌘⏎ / Back / Forward / ⌘⇧ 循环 / dirty 退回
 - [x] 5.7 真机场景 `865-wikilink-caret-reveal-nov24.md`：普通点击步骤改为跟随到 `plain.md`，随后真实 `⌘[` 回源文档，再继续修饰键矩阵
 - [x] 5.8 `node scripts/acceptance/run.mjs --check` 与 `node scripts/acceptance/coverage.mjs` 通过
-- [x] 5.9 场景 899 / 865 由主会话复跑（2/2 PASS、exit 0；证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r2/`）
+- [x] 5.9 场景 899 / 865 随最终整栈 8/8 PASS、exit 0；证据 `.local/acceptance/2026-12-06-ux-navigation-final-r2/`
 
 ## 6. 验证
 
@@ -75,4 +75,5 @@
 - [x] 8.2 内部文档「先装载、再激活」首次激活补一次四阶段 ready，并复位新文档篇首；pane 复合句柄透传 deferReady。普通切标签不重发，后台重载 / 恢复备份 / 外部只读不扩大事件语义。
 - [x] 8.3 新增 ready 全序列、切换不重发、双长文档视口 / 选区与外部只读事件范围判据；修复前 ready 为空、scrollTop 4650 ≠ 0，外部 defer 变异实测红，恢复后绿。
 - [x] 8.4 焦点 + readiness + 导航 28/28、相关结构 143/143、最终导航结构 10/10；日志落主仓 `.local/missions/unify-document-navigation-dec06/`。
-- [ ] 8.5 最终 quick、完整 visual、真机与归档审计由主会话完成。
+- [x] 8.5 最终 quick `GATE RESULT: 13/13 PASS（SKIP 0）`、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、真机 8/8 PASS，均 exit 0。
+- [ ] 8.6 最终整栈独立评审、合并与归档审计由主会话完成。

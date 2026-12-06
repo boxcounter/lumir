@@ -72,6 +72,14 @@
 |---|---|---|
 | implemented | 是：实现与 canonical path 返修已提交 | `d825d801b71943a1b61513b42424540e135ebfd4` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log` |
-| native PASS | 是：最终整栈场景 898 PASS | `.local/acceptance/2026-12-06-ux-navigation-final/898-external-vault-tab-navigation-dec06/status.txt` |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log` |
+| native PASS | 是：最终整栈场景 898 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/898-external-vault-tab-navigation-dec06/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+
+### 归档前五要件
+
+1. 节点 1 已批；实现期 canonical / fail-closed 修正均属原合同，不扩大产品范围；本 change 无像素基线变化。
+2. K3 独立终审 clean/merge 绑 `1e83e344cdd6a10f53738f0dfbc5a13874ba8a22`：`.local/missions/external-vault-tab-navigation-dec06/final-independent-review.md`。
+3. 实现、反向红、quick 与 native 任务均完成；仅最终归档项在归档时核销。
+4. 最新 quick / native 见五态表；完整整栈 gate visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0：`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
+5. 归档前对账与严格校验随 quick 通过；`docs/backlog.md` 本 change 队列条目唯一。

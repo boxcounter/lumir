@@ -153,6 +153,14 @@ K3 对 `c9d98b23` 判不可 merge，真机 r1 的 865 / 899 也失败。逐项�
 |---|---|---|
 | implemented | 是：r1 返修提交见分支 HEAD | `feat/unify-document-navigation-dec06` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log`；2433 单测、相关 Chromium 110、build、OpenSpec 44、326 个场景静态检查均通过 |
-| native PASS | 是：最终整栈 899 / 865 PASS，全队列 8/8、exit 0 | `.local/acceptance/2026-12-06-ux-navigation-final/`；返修前失败证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r1/` |
-| archived | 否：待归档 | 待 tower 归档提交与 `--archived` 读数 |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`；2433 单测、相关 Chromium 110、build、OpenSpec 44、326 个场景静态检查均通过 |
+| native PASS | 是：最终整栈 899 / 865 PASS，全队列 8/8、exit 0 | `.local/acceptance/2026-12-06-ux-navigation-final-r2/`；返修前失败证据 `.local/acceptance/2026-12-06-unify-document-navigation-native-r1/` |
+| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+
+### 归档前五要件
+
+1. 节点 1 已批；r1 / r2 返修均为原导航合同内的竞态与装载边界修复；本 change 自身无新增像素基线。
+2. 原实现 K3 clean/merge；ready / 视口修复 K3 clean/merge 绑 `1ed6d11040cd8b4aa01fab981177b40b1787e0b9`：`.local/missions/unify-document-navigation-dec06/ready-fix-independent-review.md`；最终整栈 tip 评审待填。
+3. 实现、反向红、结构、quick 与 native 任务均完成；仅最终门禁与归档项在收尾时核销。
+4. 最新 quick / native 见五态表；完整 gate visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0：`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
+5. 归档前对账与严格校验随 quick 通过；`docs/backlog.md` 本 change 队列条目唯一。

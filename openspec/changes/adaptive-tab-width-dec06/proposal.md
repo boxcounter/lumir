@@ -85,6 +85,14 @@ Stage 2 因此只收紧这三处与「关闭钮右侧空白」直接相关的 ch
 |---|---|---|
 | implemented | 是：Stage 1、Stage 2 与评审返修已提交 | `6fea145d477398d4c4ace665bd7312243edc11a9`、`8320006c15179d1bf050c191d3af278beddd2e62`、`28ae0064` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；相关结构 38/38 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log`、`.local/missions/adaptive-tab-width-dec06/structural-after-review-r2.log`；完整 visual 待基线批准后执行 |
-| native PASS | 是：最终整栈 8/8 PASS | `.local/acceptance/2026-12-06-ux-navigation-final/summary.md` |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；相关结构 38/38 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`、`.local/missions/adaptive-tab-width-dec06/structural-after-review-r2.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
+| native PASS | 是：最终整栈 8/8 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/summary.md` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+
+### 归档前五要件
+
+1. Stage 1 / Stage 2 节点 1 均已批；视觉候选由 Alex「批准更新基线」、正式基线由 Alex「批准正式基线」（2026-12-06）。
+2. K3 独立终审 clean/merge 绑 `2087b0739b9f0b4a7169c7316f5817e0551eff45`：`.local/reviews/adaptive-tab-width-dec06/final-independent-review.md`。
+3. 实现、反向红、结构、quick 与 native 任务均完成；仅完整视觉与最终归档项在门禁 / 归档时核销。
+4. 最新 quick / native 见五态表；视觉更新 2167 passed / 0 failed / exit 0：`.local/missions/unify-document-navigation-dec06/visual-update-final.log`；完整 gate visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0：`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
+5. 归档前对账与严格校验随 quick 通过；`docs/backlog.md` 本 change 队列条目唯一。
