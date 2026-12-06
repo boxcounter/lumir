@@ -93,7 +93,7 @@
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0（tip `a48fbc71`；SKIP 为 `tsc-visual`——该 worktree 未装 `tests/visual` 依赖，本 change 不碰视觉代码）；`bash scripts/acceptance/check-suite.sh` 全绿（exit 0，绑定同一 tip；计数随每轮加单测漂移，故不写死数字）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 全绿（exit 0，绑定同一 tip；items 数随归档漂移，故不写死数字）；`docs-check.sh` PASS |
 | native PASS | 部分（基线 (a)） | DSH 驱动一侧：`--batch core` 33 场景 **25 PASS + 8 FAIL，0 INVALID**（最终整批，tip `690a00f8`，证据 `.local/acceptance/2026-12-06-r8-final-batch/`；逐条归因见 `tasks.md` §3 的基线表，含注入 / 粘贴 flake 族）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
-| archived | 否：待归档 | 〔待归档〕 |
+| archived | 是 | 归档提交 `00f97226`；`node scripts/openspec-archive-check.mjs --archived harness-agnostic-driver-dec06` → `openspec-archive-check: PASS（… 没有 specs/ 增量，无需对账）`，退出码 0（2026-12-07）；归档时五项真机验证尚未完成，见下文「归档后记录（真机验证）」 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -129,3 +129,37 @@
   工具却回 `ok: true`）——即独立评审 **P1-1**，已在驱动里修：`type_text` 三条分支统一在 `app.typeText` 之前
   `await app.activate()`，并加**落地自验**（注入前后各读一次树、比对目标控件 value，纹丝不动回 `ok: false`）。
 - **待验**：07 / 08c 各复跑 3 次确认 flake 消失——因 Alex 2026-12-07 冻结真机验收而未做。
+
+### 归档后记录（2026-12-07）
+
+- 合并与推送：分支 tip `82760ae8` 合并进 master（合并提交 `604f401b`），已 push 到 `origin/master`。
+- 合并前门禁（master `604f401b`）：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；日志 `.local/missions/steer-dec06/gate-quick-master-driver.log`。
+- 归档提交：`00f97226`；包装器输出 `Task status: 14/15 tasks`（未勾的一条是 3.3 KimiCU 侧，已就地写放弃理由）、
+  `Change 'harness-agnostic-driver-dec06' archived as '2026-12-07-harness-agnostic-driver-dec06'.`；修链 0 处；
+  `openspec-links: PASS（校验 733 条相对链接，全部可达）`。
+- `--archived` 审计：`openspec-archive-check: PASS（… 没有 specs/ 增量，无需对账）`，退出码 0，2026-12-07。
+- 归档跟踪队列条目已按 backlog 卫生核销删除。
+
+### 归档后记录（真机验证，2026-12-07）
+
+**顺序说明**：本 change 在五项真机验证完成**之前**就归档了（编排方的顺序失误）。上表 native PASS 行如实反映归档那一刻的状态
+（r8 整批 25 PASS + 8 FAIL + 待验项）；本节记录冻结解除后补做的真机验证。
+
+- 绑定 tip：master `00f97226`（代码与合并提交 `604f401b` 相同）。驱动 `LUMIR_CU_BIN=scripts/acceptance/drivers/dsh/bin.mjs`，临时 `DSH_HOME`。
+- 证据：`.local/acceptance/2026-12-07-post-p1/`（含 `report.md`）。
+- **五项待验全部通过**：
+  1. `07-recovery-paths` / `08c-crash-recovery` 各复跑 3 次全 PASS（本轮合计 07 = 7/7、08c = 7/7）；r6 的失败签名
+     （目标串 0 次 + 编辑器内容逐字节一致 + 工具回 `ok: true`）零复现。
+  2. `type_text` 落地自验的假红面：core 批含 `do: type` 的 5 条场景（07 / 08c / 09 / 239 / 42）整批 5/5 PASS，无新增假红。
+  3. `42-non-md-edit-guardrails` 单跑 + 整批 2/2 PASS。
+  4. **整批 `--batch core`：26 PASS + 7 FAIL + 0 INVALID**（33 场景）。与 r8 基线（25 + 8）逐条对差异：**只有 112 由 FAIL 翻 PASS，
+     其余 32 条状态完全一致，无新增 FAIL、无 INVALID**。
+  5. flake 频率：112 / 114 各 4/4 PASS；07 / 08c 各 7/7 PASS。112 在 r8 的 `waitFor` 超时未复现。
+- 7 条 FAIL 与 r8 同型：117（像素 y≈723）、224（像素底部带）、34（modeline 合并静态文本）、39（3 条合并文本 + 窗口拖拽 Δ=(0,0) 间歇）、
+  64（选区像素）、726（4 条形状正则）、96（who 行合并）。即已立项的 `fix-stale-acceptance-oracles-dec06` 要修的 oracle 陈旧 / 像素面。
+- **未发现新的 shim 缺陷**：0 INVALID、整批 `[动作]` 失败 0、run.log 无 driver 错误 / 重试 / 截断行。
+- 现场登记：一次 `run_code` 的 120s 上限打断了第 3 轮 07+08c，套件 SIGTERM 释放锁后留下本轮 dev 实例
+  （pgid 52313 / app pid 52515，`target/debug/lumir`，起于 2026-12-07 00:54:47）；按套件 dev 收尾语义对该进程组发 SIGTERM、
+  核实整组退出且 1430 释放后复跑；未触碰其它实例，未用 SIGKILL / pkill。
+- **native PASS 的最终读数**：DSH 驱动一侧 `--batch core` **26 PASS + 7 FAIL + 0 INVALID**（P1-1 与第二轮修复之后）。
+  KimiCU 一侧本机仍跑不了（无 `kimi-cu`），是本 change 的已知验证缺口。
