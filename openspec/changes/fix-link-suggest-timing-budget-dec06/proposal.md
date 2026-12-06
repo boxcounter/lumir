@@ -44,10 +44,14 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是 | `tests/unit/link-suggest.test.ts`：`FILTER_BUDGET_MS = 100`（p95 49.94 × 2）、`TRIGGER_BUDGET_MS = 16`（保持，理由见注释与 `tasks.md` 2.1）；`src/**` 未改 |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 否 | 〔待跑门禁〕 |
+| machine PASS | 单测层与两条文档门禁绿；`scripts/gate.sh quick` 待编排方跑 | `node tests/unit/run.mjs` 连续 5 次 2433/2433 退出码 0；`validate --all --strict` 39 passed / 0 failed（退出码 0）；`scripts/docs-check.sh` PASS（退出码 0）；`tsc -p tests/unit/tsconfig.json` 退出码 0；反向必红两次读数见下 |
 | native PASS | 不适用 | 纯测试口径 change，无真机项 |
-| archived | 否：待归档 | 〔待归档〕 |
+| archived | 否：待归档 | 〔待编排方归档〕 |
+
+反向必红读数（2026-12-06）：`FILTER_BUDGET_MS = 1` → exit=1，2432 pass / 1 fail，「万文件过滤 14.06ms 超过预算 1ms」；
+`TRIGGER_BUDGET_MS = 0.001` → exit=1，2432 pass / 1 fail，「1MB 文档当前行触发 0.05ms 超过预算 0.001ms」；还原后 exit=0，2433 pass / 0 fail。
+实测分布与全部原始读数（git 外）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/link-suggest-timing-dec06/`。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。

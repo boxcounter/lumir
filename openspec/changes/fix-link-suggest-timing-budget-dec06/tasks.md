@@ -2,18 +2,30 @@
 
 ## 1. 实测
 
-- [ ] 1.1 在安静的机器上跑 N ≥ 20 次，记录两个计时（万文件过滤 / 当前行触发）的 min / median / p95 / max；
-      证据落 `.local/`（git 外），并在测试注释里给可 `ls` 的绝对路径。
-      若机器此刻有其它重负载（构建 / 门禁 / 子代理在跑），先说明并等空闲，或用多次采样里的低分位作基线并写明口径。
+- [x] 1.1 实测完成（2026-12-06，Apple M6 / macOS 27.2.1 / Node v26.13.1，两个批次各 N=30）：
+      整套并发（`node tests/unit/run.mjs`，170 个测试文件并发，load 18-27）：
+      万文件过滤 min 3.01 / median 4.23 / p95 49.94 / max 69.61 ms；当前行触发 min 0.04 / median 0.05 / p95 0.06 / max 0.76 ms。
+      单文件（无套件并发）：万文件过滤 median 2.20 / p95 2.39 / max 2.44 ms；当前行触发 median 0.03 / p95 0.04 / max 0.04 ms。
+      负载口径：测量前 load 2.58 / 2.67 / 3.23（12 核），无 cargo / rustc；整套批次的 load 18-27 由套件自身并发压出，
+      即门禁真实条件（假红就发生在该条件），故预算以整套批次为准，不取单文件低分位。
+      证据（git 外，可 `ls`）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/link-suggest-timing-dec06/`
+      （`README.md` / `distribution.json` / `timings.jsonl` / `timings-single.jsonl` / `raw-samples*.txt` / `measure*.sh` / `probe-link-suggest.test.ts`）。
 
 ## 2. 调整
 
-- [ ] 2.1 预算 = 实测 p95 × 2（两个断言各自），注释写明实测日期、机器、分布与系数。
-- [ ] 2.2 可选：改成 N 次取中位数（只降噪，不改预算口径）。
+- [x] 2.1 预算 = 实测 p95 × 2：万文件过滤 49.94 × 2 = 99.88 → `FILTER_BUDGET_MS = 100`（原 25ms）。
+      当前行触发 p95 × 2 = 0.12ms 低于实测 max（0.76ms）与原 16ms，照公式收紧只会制造新的负载敏感假红，
+      与本 change 目的相反，故 `TRIGGER_BUDGET_MS` 保持 16ms（对实测 max 约 21 倍余量）。
+      依据（实测日期、机器、两批次分布、系数、证据绝对路径、已知代价）已写进测试注释。
+- [x] 2.2 可选项**不采用**：提案禁止因中位数把预算放回原值，而按中位数分布重算的 p95 × 2 会落在原值以下；
+      单次计时 + 100ms 预算已覆盖实测 max（69.61ms）并留约 1.4 倍余量。
 
 ## 3. 验证
 
-- [ ] 3.1 `node tests/unit/run.mjs` 全绿，并连续跑 5 次全绿。
-- [ ] 3.2 `scripts/gate.sh quick` 绿（编排方跑）。
-- [ ] 3.3 **反向必红**：把预算临时改成一个明显不可达的小值（如 1ms），实测必须判红，证明断言仍有效；还原后判绿。两次读数记进证据。
-- [ ] 3.4 节点 2 记录按 `proposal.md` 五态表填写。
+- [x] 3.1 `node tests/unit/run.mjs` 连续 5 次全绿（每次 tests 2433 / pass 2433 / fail 0，退出码 0；
+      读数见证据目录 `verify-5x.txt`）。
+- [ ] 3.2 `scripts/gate.sh quick` —— 按分工由编排方跑（本 worker 未跑）。
+- [x] 3.3 反向必红：`FILTER_BUDGET_MS = 1` 时 exit=1（2432 pass / 1 fail，「万文件过滤 14.06ms 超过预算 1ms」）；
+      `TRIGGER_BUDGET_MS = 0.001` 时 exit=1（2432 pass / 1 fail，「1MB 文档当前行触发 0.05ms 超过预算 0.001ms」）；
+      还原 100ms / 16ms 后 exit=0（2433 pass / 0 fail）。读数见证据目录 `README.md`。
+- [x] 3.4 节点 2 五态表已按实测与验证读数填写（`proposal.md`）；`scripts/gate.sh quick` 与归档 / 合并由编排方收口。
