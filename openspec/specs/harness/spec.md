@@ -1467,7 +1467,9 @@ SHALL NOT 追加堆叠；不同文案的错误照常追加。
 
 ### Requirement: 浮层可访问性
 
-harness 的浮层（模型 chip 的 provider 浮层、标题栏 harness 段的会话浮层）SHALL 对辅助技术可达：浮层 MUST NOT 嵌在 `<button>` 元素内（WKWebView 将嵌套按钮当叶子、不暴露其内容）；浮层 SHALL 以 `role="menu"` 及菜单项角色（provider 项 `menuitemradio` + `aria-checked`）呈现，触发钮 SHALL 带 `aria-haspopup="menu"` 与随开合翻转的 `aria-expanded`。浮层打开时 Escape SHALL 先收浮层，无浮层打开时 Escape 才收面板。
+harness 的**菜单型浮层**（模型 chip 的 provider 浮层、权限浮层、合并选择器浮层、标题栏 harness 段的会话浮层）SHALL 对辅助技术可达：浮层 MUST NOT 嵌在 `<button>` 元素内（WKWebView 将嵌套按钮当叶子、不暴露其内容）；浮层 SHALL 以 `role="menu"` 及菜单项角色（provider 项 `menuitemradio` + `aria-checked`）呈现，触发钮 SHALL 带 `aria-haspopup="menu"` 与随开合翻转的 `aria-expanded`。harness 面板的**全部可关闭层**（上列菜单型浮层，以及 Context hover 泡、effort 提示与面板本体）打开时，Escape SHALL 先收**最上层**那一层（「最上层」的判据与「什么算关闭意图」的准入见 `keymap-commands` 的「Escape 的顶层关闭语义与窗口隔离」条），无层打开时 Escape 才收面板；Escape 收层 MUST NOT 关闭窗口或退出应用。hover 泡与 effort 提示不持焦，不属于上文的 `role="menu"` 口径——本条不改变它们的既有呈现形态。effort 提示（effort 读数悬停时出现）打开时按 Escape SHALL 只收起该提示，焦点 MUST NOT 移动，面板与窗口保持。
+
+浮层因用户动作重建自身内容时（点选权限档位、切换 provider / model / effort 后按新值重绘列表），若重建前焦点在该浮层内，重建后焦点 SHALL 留在浮层内的**同一语义项**上——语义键 SHALL 为「段 + 该项 id」（provider 段取 provider id、model 段取当前 provider 的 model id、effort 段取 effort id），且 MUST 按**重建时的当前状态**取键，MUST NOT 取点击目标：写回失败回滚后的重建要落回回滚后的当前项，而不是失败的新项。焦点 MUST NOT 落到 `body` / `documentElement` 或浮层之外；该层没有可回落的对应项时 SHALL 把焦点交给触发钮。重建 MUST NOT 改变浮层的开合状态（开-闭跃迁与「自身重建不得改变可见态」的通用口径见 `docs/specs/overlay-visibility.md` 的 O6，本条补的是重建后的**焦点位置**与它关闭时的窗口隔离面）。
 
 #### Scenario: 浮层项读屏可达
 
@@ -1478,6 +1480,26 @@ harness 的浮层（模型 chip 的 provider 浮层、标题栏 harness 段的�
 
 - **WHEN** 任一浮层打开时按 Escape
 - **THEN** 只收起浮层，面板保持打开；浮层全关时再按 Escape 才收起面板
+
+#### Scenario: 选择档位后 Escape 只收浮层
+
+- **WHEN** 打开权限浮层、点选「完全访问」（浮层保持打开并按新档重建内容），随后按 Escape
+- **THEN** 只收起浮层，焦点回到权限 chip，harness 面板与窗口仍在、Lumir 进程不退出；文档内容与 dirty 状态逐字节不变
+
+#### Scenario: 重建后焦点仍在浮层内
+
+- **WHEN** 打开合并选择器，分别选择另一个 provider、另一个 model、另一档 effort（浮层保持打开并重建列表）
+- **THEN** 每种选择后焦点都停在刚选中的那一项上（同一段 + 同一 id），不是 `body`；随后的 ↑↓ / Enter / Escape 仍在该浮层内生效
+
+#### Scenario: 写回失败回滚后焦点落在回滚项
+
+- **WHEN** 选择另一个 provider（或 model / effort）而配置写回失败，浮层按回滚后的值重建内容
+- **THEN** 焦点落在回滚后的当前项上（不是失败的新项、不是 `body`）；错误行可见，浮层保持打开
+
+#### Scenario: effort 提示按 Escape 只收提示
+
+- **WHEN** 悬停 effort 读数使提示打开，按 Escape
+- **THEN** 只收起该提示，焦点与面板状态不变，窗口与应用保持
 
 ### Requirement: 工具调用呈现
 
@@ -2289,7 +2311,8 @@ harness 面板里，表格块的全屏触发钮 SHALL 锚定在**表格自身可
 #### Scenario: 宽表与代码块
 
 - **WHEN** 表格自然宽达到或超过面板正文宽 / 指针悬停一个代码块
-- **THEN** 表格的定位容器以面板正文宽为上限（不溢出、宽表行为与改动前逐值相同）；代码块的定位容器仍与面板正文同宽
+- **THEN** 表格的定位容器以面板正文宽为上限且自身不横向溢出，表格保持内容固有宽、超出部分由面板内的
+  局部横滚容器承载（见「对话表格的固有宽与局部横滚」）；代码块的定位容器仍与面板正文同宽
 
 ### Requirement: 图片摘录到对话
 
@@ -6176,3 +6199,66 @@ vault 仍匹配、且既有 `preserveComposerAcrossSessionSwitch` 执行后，�
 - **WHEN** `harness_new_session` 失败，或回包到达前已切 vault / 恢复历史会话，或在历史会话浮层
   选择一项恢复
 - **THEN** 焦点留在触发控件或当前视图，MUST NOT 被交回 composer；文档、composer 内容与草稿不变
+
+### Requirement: 对话表格的固有宽与局部横滚
+
+harness transcript 里渲染出的 GFM 表格 SHALL 按**内容固有宽**布局（`width: max-content`），
+单元格 MUST NOT 因 pane / 正文栏宽不足而折行；自然宽窄于正文栏宽的表格 SHALL 贴合内容宽度，
+MUST NOT 被拉满整栏。宽表的横向溢出 SHALL 只落在表格自己的横滚容器 `.lumir-hp-table-scroll` 内
+（块级、`max-inline-size: 100%`、`overflow-x: auto`、`overflow-y: hidden`、
+`overscroll-behavior-inline: contain`）；transcript 与消息列 MUST NOT 因表格出现横向溢出
+（`scrollWidth === clientWidth`）。
+
+**两半缺一不可**（M699 探针逐值实测，pane 480 / 正文栏 463）：只加横滚容器而无固有宽时，表仍被
+auto 表布局压回正文栏宽、容器永不溢出（`scrollWidth === clientWidth`，与改动前逐值相同）；
+只加固有宽而无容器时，表的溢出抬高整个正文列、transcript 整列横向滚动（实测溢出 53px）。
+实现 MUST 同时满足两条，MUST NOT 以「只包一层容器」或「只给表加宽」交付。
+
+结构 SHALL 是 `定位容器 > 横滚容器 > table`：全屏触发钮的定位容器（`.lumir-hp-block-slot`）仍在
+横滚容器**之外**，内容横向滚动时钮不动；全屏入口 SHALL 仍以 `<table>` 本身为快照源（不是横滚容器），
+遮罩快照里 MUST NOT 出现横滚容器层。表格可嵌套在 blockquote 与 list item 内，横滚容器 MUST NOT
+假设自己是 `.lumir-hp-body` 的直接子节点，SHALL 以 `max-inline-size: 100%` 随包含块收缩。
+
+横滚容器 SHALL 归细条档（与 harness 代码块 / diff / argv 共用同一份声明，见 ui-design-system 的
+「滚动条分档与滚动容器注册表」），MUST NOT 声明 `scrollbar-gutter`。横向条只占容器底带，右上角
+6px 的块级全屏钮不在条带上（与正文 `.cm-lp-table-scroll` + `.cm-lp-table-slot` 的既有组合同构）。
+
+非目标：MUST NOT 引入 sticky 表头、列宽拖拽或固定列上限（沿用 `docs/specs/table-reading.md` §3
+的宽度合同与 M119 禁则）；MUST NOT 用 JS 测量回写宽度（纯声明式）；全屏遮罩的呈现与关闭路径
+逐值不变——固有宽声明收敛在 `.lumir-hp-table` 一处，快照克隆随元素命中同一条声明。
+
+#### Scenario: 窄 pane 下的宽表
+
+- **WHEN** harness pane 约 480px 宽（1:1 分栏），消息里有一张自然宽约 524px 的 4 列表格
+- **THEN** 表格保持 524px 固有宽、每个 th/td 的文本仍是单行；表格的横滚容器出现＞20px 的横向溢出，
+  而 `.lumir-hp-transcript` 的 `scrollWidth === clientWidth`（整列不横滚）；定位容器的右缘与横滚
+  容器右缘相差 ≤1px，全屏钮距该右缘 6px
+
+#### Scenario: 宽 pane 下的同一张表
+
+- **WHEN** harness pane 宽于表格固有宽（如窗口 1800px、1:1 分栏）
+- **THEN** 横滚容器无横向溢出（`scrollWidth === clientWidth`），表格仍按固有宽呈现、不被拉伸满栏，
+  也不出现滚动条带
+
+#### Scenario: 长 URL 单元格
+
+- **WHEN** 表格 cell 里有一个长 URL，使表格自然宽明显超过正文栏宽
+- **THEN** URL 不在 cell 内折行（文本单行），表格保持固有宽，溢出只由表格的横滚容器承载
+
+#### Scenario: 窄表回归
+
+- **WHEN** 消息里的表格自然宽明显窄于正文栏宽
+- **THEN** 定位容器、横滚容器与表格三者同宽（相差 ≤1px）；横滚容器无横向溢出；全屏钮仍锚在
+  表格右缘内侧 6px
+
+#### Scenario: 嵌套在 blockquote / list item 内
+
+- **WHEN** 宽表落在 blockquote 或 list item 内，包含块窄于正文栏
+- **THEN** 横滚容器收缩到该包含块的内容宽，表格保持固有宽，溢出只在该容器内滚动；
+  transcript 仍无横向溢出
+
+#### Scenario: 全屏入口仍以表格为快照源
+
+- **WHEN** 点击宽表或窄表的全屏钮
+- **THEN** 遮罩快照的直接内容节点是 `table.lumir-hp-table`（不含 `.lumir-hp-table-scroll` 层），
+  表格按自然尺寸呈现、放不下时双向滚动；关闭路径与既有条款一致

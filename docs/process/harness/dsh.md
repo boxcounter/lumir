@@ -1,0 +1,169 @@
+# DeepSeek Harness（DSH）附录（harness 专有操作细节）
+
+术语口径：harness 侧能力 = computer use 能力；套件侧适配层 = 驱动（driver）。
+
+本附录只收 **DSH 下才成立**的操作细节；主干口径（判定、断言、契约）见 [AGENTS.md](../../../AGENTS.md)。
+DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline 记账。
+
+## 编排：subagent + Timeline 记账
+
+- **派发**：`subagent`（独立上下文的子代理）与 `subagent_fork`（继承本会话已完成轮次的子代理）；
+  两者都在返回后由运行时自动送达完成通知。派发必须显式写 `provider` / `model`（见「可用模型与分档」），
+  省略等于把主会话模型复制给子代理。
+- **协作树**：`list_agents` 看整棵 subagent 树（名称、状态、共享容量 running / limit）；容量受限时不再 spawn。
+- **消息**：`send_message` 给树内任意 agent 发消息（工作中的 agent 在下一步收到，空闲的 agent 起新 turn）。
+- **等待**：`wait_agent` 等下一条输入（agent 消息 / 完成通知 / 用户 steering），不忙轮询、不 sleep。
+- **Timeline 记账**：共享 Timeline 树由 manager（父会话 / 计划所有者）拥有。子代理在里程碑、阻塞与完成时
+  把 tree id、task id、已验证结果与剩余工作报给父 agent；再往下派发时把同一组引用传下去。
+  引用不是授权：按最新一次分配里的 tree / task id 行事，缺 id 时向父 agent 要。
+
+## computer use 能力入口
+
+- **会话内**：agent 用 `cua_run_code`。**PTC 环境须先经 bridge 初始化**（初始化一次并保留返回对象）：
+
+  ```ts
+  var { connectCua } = await import("file:///…/dsh-cua/lib/bridge.js");
+  var cua = connectCua(() => tools.cua);
+  ```
+
+  bridge 模块路径**随安装位置变化**（上面的 `…` 是占位，按本机 `node_modules/@deepseek-ai/dsh-cua/lib/bridge.js` 的实际绝对路径填）。
+  **非 PTC 环境 `cua` 随工具可用**。未初始化时 `globalThis.cua` 不存在（2026-12-06 本会话实测为 `undefined`）。
+- **给外部 harness / 脚本用**：`dsh --profile cua-mcp` —— 一个 MCP stdio server，暴露
+  `cua_get_api_reference` / `cua_run_code` / `cua_reset`。每个 DSH 安装都自带该 profile bundle
+  （`@deepseek-ai/dsh-cua-mcp`）；一条连接独占一个 Agent，程序里的 app / window 对象在多次调用之间保留。
+  **一次性前置**：该 profile 的 manifest 要先建一次（2026-12-06 复核本机 `~/.dsh/profiles/` 只有 `desktop` /
+  `headless` / `web`，没有 `cua-mcp`）：
+
+  ```sh
+  mkdir -p "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp"
+  printf '%s\n' '{ "name": "dsh-profile-cua-mcp", "private": true, "dependencies": {}, "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-cua-mcp"] } } }' > "${DSH_HOME:-$HOME/.dsh}/profiles/cua-mcp/package.json"
+  ```
+
+  环境变量：
+
+  - `DSH_HOME`：Harness home，缺省 `~/.dsh`。
+  - `DSH_CUA_CONSENT`：同意模式，`allow` = 本会话无人值守放行，缺省 `elicit` 把请求转给 MCP 客户端。
+  - `DSH_CUA_WORKSPACE`：程序的工作目录，缺省 `<DSH_HOME>/cua-mcp/workspace`。它是程序 `workspace-write` 的可写根，
+    与客户端从哪个目录启动 server 无关——套件驱动若要在仓库里跑程序，**必须**显式设它
+    （`dsh-cua-mcp/README.md:48`、`:105`、`:117`；`cordis.patch.yml:60`）。
+  - `DSH_PERMISSION_MODE`：cua-mcp 服务端的沙箱档位，缺省 `workspace-write`，此时 approval 策略随之是 `ask`；
+    设成 `danger-full-access` 时策略是 `never`（`cordis.patch.yml:59`、`:65`）。
+
+  不要用 `dsh plugin --profile cua-mcp add` 往已 compose `dsh-base` 的 profile 里加这个 bundle——两套 composition
+  声明同一批 row id。出处：`dsh-cua-mcp/README.md:31-36`、`:48`、`:105-117`；`cordis.patch.yml:59-65`。
+- **套件侧（驱动已实现，change harness-agnostic-driver-dec06）**：`scripts/acceptance/drivers/dsh/`
+  把套件的 8 个工具（`list_apps` / `get_app_state` / `press_key` / `click` / `type_text` /
+  `set_value` / `scroll` / `perform_secondary_action`）翻译成 `cua_run_code` 程序，并把能力侧的 AX 文本
+  重排成套件能解析的快照格式。跑法：
+
+  ```sh
+  LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" node scripts/acceptance/run.mjs --batch core
+  ```
+
+  驱动自己的环境变量（缺省都不需要设）：
+
+  - `LUMIR_DSH_BIN`：dsh 可执行文件（缺省 PATH 上的 `dsh`，其次 app 包内路径）。
+  - `LUMIR_DSH_HOME`：Harness home。**缺省是驱动自建的临时目录**——驱动 MUST NOT 写 `~/.dsh`，
+    并自己在其中写 `profiles/cua-mcp/package.json`（只选 `@deepseek-ai/dsh-cua-mcp` 一个 bundle）。
+  - `LUMIR_DSH_WORKSPACE`：程序工作目录（缺省临时目录）。
+  - `LUMIR_DSH_PERMISSION_MODE`：服务端沙箱档位，缺省 `danger-full-access`（无人值守不能被 approval 卡住）。
+
+  驱动固定设 `DSH_CUA_CONSENT=allow`（无人值守放行）。翻译细节、快照重排规则与已知 fidelity 缺口见
+  [scripts/acceptance/drivers/dsh/README.md](../../../scripts/acceptance/drivers/dsh/README.md)。
+
+## 可用模型与分档
+
+以 `list_subagent_models` 的读数为准（无参列已授权 provider；给 `provider` 列模型；给 `provider` + `model` 列推理档）。
+
+### 子代理默认跟随主会话
+
+`subagent` / `subagent_fork` 只在调用里写了 `provider` + `model` 时才换模型；三个字段全省略时沿用当前会话的模型与推理档。
+随包 `ptc` preset 没有给 `tool-subagent` 配 `agentOptions`，所以没有工具级默认值可兜底。
+
+这不是理论风险：2026-12-06 本仓库那次编排会话（主会话 `minimax-cn` / `MiniMax-M4`）派出的 13 个子代理全部没写路由，
+全部继承成 M4，合计占该编排树约 85% 的 token。
+
+**Plugins → Subagent → Model selection 的开关只授权「可显式选择」：不设默认值，也不拦继承。**
+勾选列表决定哪些路由允许被显式选中；取消勾选的模型不能被显式派下去（报 `MODEL_ROUTE_NOT_ALLOWED`）。
+但省略路由的调用根本不查白名单，直接继承主会话模型——M4 主会话下，哪怕 M4 没勾选，
+不写路由的子代理照样是 M4。拦住它的只有「每次都写路由」这条纪律。
+
+### 档位映射
+
+主干「子代理模型调度」的三档在 DSH 上落到这三个具体路由：
+
+| 档位 | 路由 | 用途 | 推理档 |
+|---|---|---|---|
+| 低成本档 | `deepseek-official` / `deepseek-flash` | 执行层默认：有机器验收的开发、机械批量、探索定位、文档与文案 | `high`（琐碎任务 `low` 或 `off`） |
+| 中档 | `deepseek-official` / `deepseek-v4-pro` | 复杂实现、需要更强推理但仍由机器验收兜底的活 | `high`，硬任务 `max` |
+| 强档 | `minimax-cn` / `MiniMax-M4` | review 判断层、无机器验收的复杂任务、像素表现本身的改动 | `high` 起，必要时 `xhigh` / `max` |
+
+### 派发纪律
+
+- 每次 `subagent` 都显式写 `provider` + `model`；拿不准就写低成本档，不要省略。
+- 强档花的是 MiniMax 配额：只在判断层用，用完即收，不留作默认。
+- `MiniMax-M4` 要在 Plugins → Subagent 里保持勾选才能被显式选中；不勾选时显式选它报 `MODEL_ROUTE_NOT_ALLOWED`，继承路径不受影响。
+- `subagent_fork` 在随包 `ptc` preset 里没有开放路由字段，只能用主会话模型；需要换模型的判断走 `subagent`，不要用 fork。
+
+### 路由守卫（本机插件）
+
+desktop profile 装了一个 Host 级插件 `~/.dsh/profiles/desktop/plugins/subagent-route-guard.mjs`
+（由 `~/.dsh/profiles/desktop/cordis.patch.yml` 的 `subagent-route-guard` 行挂载）。它在
+`ctx.subagents.startActivation` 之前检查：**父会话跑在 `minimax-cn` 且这次派发没写 `provider` / `model` 时直接拒绝**，
+错误文本会要求补写路由。写了路由就放行——显式选 M4 不受影响。
+
+- `subagent_fork` 豁免：该工具不开放路由字段，只能继承父模型，拦住等于禁用 fork。
+- 审计：每次判定写一行进 `~/.dsh/subagent-route-guard.log`（`allow` / `reject` + provider + 是否显式）。
+- 升级风险：插件依赖 `ctx.subagents.startActivation` 这个方法名与 `agentOptions` 的「未传即继承」语义。
+  DSH 升级后若方法改名，插件会在加载时抛错（fail loud）；若语义变了而方法名没变，则可能静默失效——
+  升级后拿一个 M4 会话派一次不带路由的子代理，看到报错才算守卫还在。
+- 自测：`node --test .local/dsh-guard/guard.test.mjs`（拒绝 / 放行 / fork 豁免 / 显式放行 / 幂等 / 热更新，共 6 项）。
+
+主干「子代理模型调度」按这里读到的可用模型映射，不照抄别的 harness 的 alias。
+
+## 沙箱档位与提权
+
+本节只记**观察到的结果**与 DSH 自述口径，**不写机制**。
+
+### 观察（2026-12-06 自测，未留运行日志；代码基线 master `ad5ba1c5`）
+
+| 被测命令 | `workspace-write` 档 | `danger-full-access` 档 | 相关源码行 |
+|---|---|---|---|
+| `cargo test`（`src-tauri`） | 4 条失败 | 同 4 条通过 | `fs_io::tests::document_save_preserves_setgid_or_fails_without_touching_target`（`src-tauri/src/fs_io.rs:4021`）、`fs_io::tests::trash_moves_entry_out_of_vault_and_reports_human_errors`（`src-tauri/src/fs_io.rs:5236`）、`harness::tools::tests::vault_move_and_delete_through_registry`（`src-tauri/src/harness/tools.rs:2380`）、`harness::subagents::tests::approval_wait_does_not_count_against_the_time_budget`（`src-tauri/src/harness/subagents.rs:3985`） |
+| perf 夹具自测（`node --test scripts/perf/{memory,keypress-startup,isolation}.test.mjs`） | `scripts/perf/isolation.test.mjs` 失败于 `scripts/perf/memory.mjs:346` 的 `spawn EPERM` | 47 条全过 | `scripts/perf/memory.mjs:346` |
+
+**机制未验证**：DSH 自述沙箱只管文件效果——`dsh-bash-sandbox/README.md:97`「File effects only — the mode vocabulary
+claims only file effects」、`dsh-bash-sandbox/README.md:170`「Confinement covers file effects only … not a
+general-purpose security sandbox」、`dsh-sandbox/README.md:12`「run a subprocess and everything it spawns under
+a per-call file-access policy」。上表里 spawn 子进程、setgid 位、端口、AppleEvents 自动化各自为什么在
+`workspace-write` 档下失败，**没有依据**，MUST NOT 写成已验证的机制；也 MUST NOT 声称某个档位必然拦截某类命令。
+
+**未观察的项**：视觉门禁（`scripts/gate.sh visual` → `scripts/visual/run.sh`）与真机验收
+（`node scripts/acceptance/run.mjs`）本批**没有**在两档下实测，因此本节不给它们的档位结论；需要时按下面的方式
+单次提权，并把观察补进本节。端口口径（与沙箱无关的事实）：直接调 `scripts/visual/run.sh` 时缺省是 `4173`
+（`scripts/visual/run.sh:24`），`LUMIR_VISUAL_PORT=4273` 只在经 `scripts/gate.sh visual` 时成立
+（`scripts/gate.sh:155`）。
+
+### DSH 的口径（读本机安装的包 README，DSH 0.2.3-alpha.2）
+
+- 被拒时命令报拒绝标记 `[sandbox: file access denied under <mode> mode]`（`dsh-sandbox/README.md:66`）。
+- 提权：对**同一次调用**用 `sandbox_permissions`（够用的最窄更宽档位）加一句 `justification` 重试一次；
+  更宽档位需要审批，且**只对那一次调用生效**（`dsh-sandbox/README.md:66`）。`bash` 的
+  `sandbox_permissions` 是对刚被拒的同一条命令的一次性重试；`run_code` 的 `sandbox_permissions` 覆盖该次
+  完整程序执行。两者都不要求整个会话切档。
+- 升权阶梯是闭表：`read-only` 可升到 `workspace-write` 或 `danger-full-access`，`workspace-write`
+  **只能**升到 `danger-full-access`（`dsh-sandbox/README.md:99`）。
+- 请求的档位无法强制执行时，调用以 `SANDBOX_UNAVAILABLE` 失败，不无约束运行（fail-closed，
+  `dsh-sandbox/README.md:70`；同口径见 `dsh-bash-sandbox/README.md:12`）。
+- 拒绝是从失败命令的 stderr 推断的：匹配的应用错误可能被误判成拒绝，保留尾部里漏掉的拒绝也可能被漏判
+  （`dsh-bash-sandbox/README.md:171`）。所以「没看到拒绝标记」不等于「没被拦」，归因按观察到的失败形态记，
+  不下机制结论。
+
+### 操作口径
+
+遇到拒绝标记时按上面的方式对**同一条命令**单次提权。审批被拒、或审批被禁用（自动拒绝）时停下，把限制报给
+编排方，不换手段绕过（不换解释器、不改环境变量、不改脚本）。会话本身已是 `danger-full-access` 时不需要提权。
+
+**升级成可核证据的路径**：本节观察目前**没有可 `ls` 的运行日志**（REVIEW.md「证据只在终端跑过，没落成文件或指针已失效」条：
+写不出可 `ls` 的指针就等于没跑）。要在 `workspace-write` 与 `danger-full-access` 两档下各跑一次 `cargo test`（`src-tauri`）
+与 perf 夹具自测，把输出落到 `.local/`（git 外）并在本节给出可 `ls` 的绝对路径，这一节的观察才升级成可核证据。

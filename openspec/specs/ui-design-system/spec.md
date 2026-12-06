@@ -345,8 +345,9 @@ WebKit 一旦为某容器自绘 `::-webkit-scrollbar`，就把它两条轴一起
   `--border`、轨道 `transparent`。两条声明都要——标准通道管标准渲染，`::-webkit-scrollbar` 管
   WKWebView 与 chromium（只写前者时 WKWebView 仍是系统默认条）。配方 SHALL 由**一份共用选择器组**承担，
   消费者 MUST NOT 各自再写一份值。现行消费者：harness transcript 的代码块 / diff / argv（M406 起，
-  M628 把代码块并入同一份声明）、编辑器预览的块级横滚容器——代码块 `.cm-lp-block-scroll`、宽表
-  `.cm-lp-table-scroll`、公式 `.cm-lp-math-block`、mermaid 图 `.cm-lp-mermaid`（M663）。
+  M628 把代码块并入同一份声明）、harness 对话表格的横滚容器 `.lumir-hp-table-scroll`（M703）、
+  编辑器预览的块级横滚容器——代码块 `.cm-lp-block-scroll`、宽表 `.cm-lp-table-scroll`、
+  公式 `.cm-lp-math-block`、mermaid 图 `.cm-lp-mermaid`（M663）。
 - **隐藏档**：`scrollbar-width: none` + `::-webkit-scrollbar { display: none }`。滚动能力保留（触控板手势 /
   程序化对齐），只是不占位、不上屏。现行消费者：标签栏（M257，与浏览器标签条同形态）、右缘 0 留白且
   逐行有常驻钮的三处浮层列表——vault 切换浮层 `.vault-list`、harness 会话浮层 `.lumir-hp-sesspop-list`、
@@ -373,7 +374,9 @@ MUST 实际持有该档的声明且全档共用一份选择器组，豁免档消
 滚动容器右缘 12px 内 MUST NOT 放常驻可交互件（逐行删除钮、复制钮、浮动操作钮），除非该容器归隐藏档：
 overlay 条不占布局、直接画在内容上，条与钮占同一条带时滚动期间钮会被压住。第二解是给容器右缘留出
 ≥12px 净留白把 overlay 条吸收进 padding；两种做法都 SHALL 在实现处写明取舍，MUST NOT 只调细条尺寸
-了事（4px 条仍会盖住 0 留白容器的钮右缘）。
+了事（4px 条仍会盖住 0 留白容器的钮右缘）。**横向单轴细条容器**（`overflow-y: hidden`）的条只占容器
+**底带**，不进入右上角动作钮的判据：`.lumir-hp-table-scroll` 的定位容器在横滚容器之外、全屏钮在右上角
+6px，与正文 `.cm-lp-table-scroll` + `.cm-lp-table-slot` 的既有组合同构。
 
 横向细条容器 MUST NOT 声明 `scrollbar-gutter`：其纵向已显式 `overflow-y: hidden`，不存在「纵向条出现
 导致抖宽」的场景，该声明只在 classic 滚动条环境换来常驻沟槽（M177 实测 `offsetWidth − clientWidth = 15`，
@@ -385,6 +388,13 @@ overlay 环境为 0）。浮层 / 列表类滚动容器的验收场景 SHALL 先
 
 - **WHEN** harness transcript 里出现横向溢出的代码块（超长代码行）
 - **THEN** 其滚动条为 4px 细条（`scrollbar-width: thin` + `::-webkit-scrollbar` 的 4px 声明，与工具详情的 diff / argv 同一份声明逐值一致），系统默认粗条不出现
+
+#### Scenario: harness 对话表格横向溢出是细条
+
+- **WHEN** harness transcript 里出现宽于正文栏的 Markdown 表格（表格按固有宽布局，溢出由
+  `.lumir-hp-table-scroll` 承载）
+- **THEN** 该容器先满足 `scrollWidth − clientWidth > 0`（区分度输入），再取到与代码块 / diff / argv
+  逐值一致的 `scrollbar-width: thin` 与 `::-webkit-scrollbar` 4px 声明；`scrollbar-gutter` 计算值为 `auto`
 
 #### Scenario: 预览横向滚动面是细条，且断言前先证明溢出
 

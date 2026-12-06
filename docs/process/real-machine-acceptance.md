@@ -14,7 +14,7 @@ AI-only 模式下（ADR 0004）「待真机验收」清单只增不减，全部�
 **形态**：`scripts/acceptance/` 下每个验收项一个场景文件（markdown 步骤 + 机器断言定义），由一个 runner 约定串起来：
 
 1. `pnpm tauri dev` 起真实 app（WKWebView，非 chromium 近似），加载桌面验收 vault `/tmp/lumir-m102-acceptance`；
-2. KimiCU（AX 树 / 截图 / 键盘注入）按场景步骤驱动；
+2. 当前 harness 的 computer use 能力（AX 树 / 截图 / 键盘注入）经套件侧的驱动（driver）按场景步骤驱动；
 3. 断言分两类：**AX/内容断言**（模式切换、toast 出现、文档内容、磁盘文件落盘轮询）与**截图证据**（留档供 Alex 抽审）；
 4. 结果落 `.local/acceptance/<日期>/`（git 外，与 perf 读数 `.local/perf/` 同一惯例）：每场景 PASS/FAIL + 证据截图 + 失败时的 AX dump；摘要表进执行报告（tower review 或 session 汇报）。
 
@@ -38,7 +38,7 @@ AI-only 模式下（ADR 0004）「待真机验收」清单只增不减，全部�
 
 - 不做输入法（IMK）与触控板手感的机器判定——归 Alex。
 - 不进 CI（v0）：macos runner 跑真机 Tauri 成本高、失败模式多（tests/visual/README.md 已论证同类 trade-off）；稳定后二期再评。
-- 不引入新测试框架/依赖：复用 KimiCU MCP 与既有验收 vault。
+- 不引入新测试框架/依赖：复用当前 harness 的 computer use 能力（经套件侧的驱动接入）与既有验收 vault。
 - 不替代视觉像素门禁。
 
 ## 裁决点

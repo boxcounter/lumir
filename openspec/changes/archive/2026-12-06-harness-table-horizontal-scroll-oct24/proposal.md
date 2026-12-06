@@ -10,7 +10,32 @@
 > 来源是 Alex 的 dogfood 截图 `kimi-code-composer://attachments/m3`：harness 面板里的 Markdown 表格被
 > 挤压得很窄、单元格折行，Alex 要求「参考正文横向铺开、左右滑动」。只读 survey
 > `.local/reviews/harness-table-overflow-audit-oct24.md`（M699）用合成 DOM + 真实 CSS 逐值实测了根因与
-> 修法组合。节点 2（归档评审）：实现完成后填写。
+> 修法组合。节点 2（归档放行，2026-12-06）：机器 + 独立评审放行（五要件）。
+>
+> **归档前**：
+>
+> 1. 方案已批准：节点 1 通过（2026-10-24，Alex 原话「提案和截图都认可。」）；实现期未静默扩 scope。
+> 2. 独立 reviewer：r1 / r1-2 均 clean / merge，绑定 tip `114ca4ee`
+>    （`.tower/comms/reviews/review-feat-harness-table-horizontal-scroll-oct24-reviewer-harness-table-scroll-r1-2.md`）；
+>    实现合并 `ff34a830`（merge 第二父即评审 tip），实现提交 `5b940b1e`。
+> 3. tasks：27/27 勾选（6.5 提交事实早已成立，2026-12-06 补勾；7.1 归档后回填）。
+> 4. 门禁与真机：归档前复跑 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0、完整 visual
+>    `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/missions/archive-cleanup-dec06/gates-and-native.log`）；
+>    历史读数 quick 11/11、visual 13/13 原始日志已清理——归档记录报告 PASS（原证据已清理，当前不可复核）。
+>    native 234 归档前复跑 PASS（`.local/acceptance/2026-12-06/234-harness-table-horizontal-scroll/status.txt`，
+>    2026-11-24 亦有一轮 PASS）。
+> 5. 规格对账：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（2 份 delta / 2 条 MODIFIED /
+>    24 段，无静默丢段）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 40/40 PASS；
+>    归档队列条目唯一（`docs/backlog.md`，2026-12-06 补登）。
+>
+> 状态分列：implemented（merge `ff34a830`）；released：是（代码 2026-10-24 入 master，随后续版本发布，
+> 具体版本未核）；machine PASS：归档前复跑 quick 13/13、visual 15/15 exit 0（同上日志）；native PASS：
+> 234 PASS（同上 status.txt）；archived：否（归档后回填）。
+>
+> **归档后**：归档提交 `31a7745d`；包装器输出 `+ 1, ~ 2, - 0, → 0`（harness +1 ADDED / ~1 MODIFIED，
+> ui-design-system ~1 MODIFIED）；修链 0 处（扫过 5 篇 / 0 条相对链接，links 731 全可达）；
+> `--archived` PASS（2026-12-06：2 条 MODIFIED / 对比 24 段 / 人工恢复 0 / 声明认领 0）。
+> archived：是（归档提交 `31a7745d`，`--archived` PASS）。
 
 ## Why
 

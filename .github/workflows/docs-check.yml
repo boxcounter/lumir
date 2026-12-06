@@ -120,6 +120,14 @@ jobs:
                 fail=1
               fi
             done
+            # 零行为变更的例外（docs/process/openspec-workflow.md「零行为变更的例外」）：change 根放
+            # `.openspec.yaml` 声明 `skip_specs: true` 时不带 specs/ 增量，validate 接受零 delta、归档时
+            # 直接移动目录。本结构检查必须放行同一例外，否则纯流程 / 工具类 change 在活跃期必然假红
+            # （2026-12-06 实测：harness-agnostic-docs-dec06 本地 gate 13/13 绿而 CI 红）。
+            # proposal.md / tasks.md 仍然必填，不受本例外影响。
+            if [ -f "${d}.openspec.yaml" ] && grep -Eq '^[[:space:]]*skip_specs:[[:space:]]*true' "${d}.openspec.yaml"; then
+              continue
+            fi
             if [ ! -d "${d}specs" ]; then
               echo "::error::change '$name' 缺少 specs/ 增量目录"
               fail=1

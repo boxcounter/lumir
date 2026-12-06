@@ -17,7 +17,38 @@
 > 准入判断（组合期 / 带修饰键不关层），并补真实监听链测试；②effort 提示补进层栈、关闭实现与
 > 回归矩阵；③合并选择器语义键改为「段 + 该项 id」并覆盖 provider / model / effort 与写回失败
 > 回滚。三处已同步进 design / tasks / 两份 delta，待 fresh review。
-> 节点 2（归档评审）：实现完成后填写。
+> 节点 2（归档放行，2026-12-06）：机器 + 独立评审放行（五要件）。
+>
+> **归档前**：
+>
+> 1. 方案已批准：节点 1 通过（2026-10-24，Alex 原话「采纳你的提案。」）；实现期未静默扩 scope。
+> 2. 独立 reviewer：最终 rebase-r1-2 clean / merge，绑定 tip `b068777f`
+>    （`.tower/comms/reviews/review-feat-implement-escape-overlay-close-oct24-reviewer-escape-overlay-rebase-r1-2.md`）；
+>    实现合并 `eaa0e7eb`（merge 第二父即评审 tip），实现主体提交 `28c8645d`。
+> 3. tasks：36/36 勾选；5.1 残留子项与 5.4 全量真机批就地写明放弃理由（通道类 FAIL 归 oracle /
+>    环境类非产品缺陷、栈序组合已由真实 DOM 层 `escape-admission` 判据兜底、reviewer rebase-r1-2 明确
+>    接受覆盖残留；全量批义务归 dogfood 例行，不随归档消失）；7.1 归档后回填。
+> 4. 门禁与真机：归档前复跑 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0、完整 visual
+>    `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/missions/archive-cleanup-dec06/gates-and-native.log`）；
+>    历史读数（最终 tip `b068777f`）quick 13/13、visual 15/15 原始日志已清理——归档记录报告 PASS
+>    （原证据已清理，当前不可复核）。native：239 于 2026-12-06 三批复跑 PASS
+>    （`.local/acceptance/2026-12-06-ux-navigation-final-r2/239-escape-quit-guard/status.txt` 等）；238 归档前
+>    复跑 PASS（`.local/acceptance/2026-12-06/238-escape-overlay-close/status.txt`；首跑一次 FAIL 为通道类
+>    丢击、复跑即过，归环境 INVALID，不计产品 FAIL）；238 原始 10-24 红 / 绿证据已清理——归档记录报告
+>    PASS（原证据已清理，当前不可复核）。
+> 5. 规格对账：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（2 份 delta / 1 条 MODIFIED /
+>    5 段，无静默丢段）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 40/40 PASS；
+>    归档队列条目唯一（`docs/backlog.md`，2026-12-06 更新）。
+>
+> 状态分列：implemented（merge `eaa0e7eb`）；released：是（代码 2026-10-25 入 master，随后续版本发布，
+> 具体版本未核）；machine PASS：归档前复跑 quick 13/13、visual 15/15 exit 0（同上日志）；native PASS：
+> 238 复跑 PASS、239 复跑 PASS（同上 status.txt 指针）；archived：否（归档后回填）。
+>
+> **归档后**：归档提交 `87764cc0`；包装器输出 `+ 1, ~ 1, - 0, → 0`（keymap-commands +1 ADDED，
+> harness ~1 MODIFIED）；修链 0 处（扫过 5 篇 / 2 条相对链接，links 731 全可达）；
+> `--archived` PASS（2026-12-06：1 条 MODIFIED / 对比 5 段 / 人工恢复 0 / 声明认领 0），
+> 「浮层可访问性」条整块替换后逐段核对无丢段（tasks 7.1）。
+> archived：是（归档提交 `87764cc0`，`--archived` PASS）。
 
 ## Why
 

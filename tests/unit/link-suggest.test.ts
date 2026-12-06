@@ -210,13 +210,35 @@ test("已有候选时语法树暂不可用仍重算 query，且不绕过关闭�
   }
 });
 
-test("大库与 1MB 文档：万文件过滤保持在 25ms 内、当前行触发保持在 16ms 内", () => {
+// 计时预算的依据（change fix-link-suggest-timing-budget-dec06；Alex 2026-12-06 同意「接受提高预算」）。
+// 实测：2026-12-06，Apple M6（Mac18,1，12 核）/ macOS 27.2.1 / Node v26.13.1，两个批次各 N=30 次。
+//   整套并发（`node tests/unit/run.mjs`，170 个测试文件并发；机器被套件自身压满，load 18-27）：
+//     万文件过滤 min 3.01 / median 4.23 / p95 49.94 / max 69.61 ms
+//     当前行触发 min 0.04 / median 0.05 / p95 0.06 / max 0.76 ms
+//   单文件（只跑本文件，无套件并发）：
+//     万文件过滤 min 2.12 / median 2.20 / p95 2.39 / max 2.44 ms
+//     当前行触发 min 0.03 / median 0.03 / p95 0.04 / max 0.04 ms
+// 过滤的尾部完全来自调度争用：同一份代码，单文件 max 2.44ms vs 整套 max 69.61ms（28 倍）。
+// 原 25ms 预算因此在机器一忙就假红（2026-12-06 实测到 41.56 / 55.48 / 58.13ms，而被测代码未改）。
+// 预算 = 实测 p95 × 2：过滤 49.94 × 2 = 99.88 → 取 100ms。
+// 触发侧 p95 × 2 = 0.12ms，低于实测 max（0.76ms）也低于原 16ms——照公式收紧只会制造新的
+// 负载敏感假红，与本 change 的目的相反，故触发预算保持 16ms（对实测 max 仍有约 21 倍余量）。
+// 原始读数与驱动脚本（git 外，可 ls）：
+//   /Users/boxcounter/Code/Boxcounter/lumir/.local/probes/link-suggest-timing-dec06/
+//   （distribution.json / timings.jsonl / timings-single.jsonl / raw-samples*.txt / measure*.sh /
+//     probe-link-suggest.test.ts）
+// 已知代价：预算放宽后，本断言只拦得住「过滤退化到 100ms 量级」，拦不住十倍以内的真实退化；
+// 想要更紧的护栏应另做「N 次取中位数 + 按中位数分布重设预算」，不在本 change 范围内。
+const FILTER_BUDGET_MS = 100;
+const TRIGGER_BUDGET_MS = 16;
+
+test("大库与 1MB 文档：万文件过滤保持在 100ms 内、当前行触发保持在 16ms 内", () => {
   const files = Array.from({ length: 10_000 }, (_, index) => `dir-${index % 40}/note-${index}.md`);
   const started = performance.now();
   const suggestions = buildLinkSuggestions(files, "note-9999");
   const filterMs = performance.now() - started;
   assert.deepEqual(suggestions.map((item) => item.path), ["dir-39/note-9999.md"]);
-  assert.ok(filterMs < 25, `万文件过滤 ${filterMs.toFixed(2)}ms 超过预算`);
+  assert.ok(filterMs < FILTER_BUDGET_MS, `万文件过滤 ${filterMs.toFixed(2)}ms 超过预算 ${FILTER_BUDGET_MS}ms`);
 
   const prefix = "ordinary text\n".repeat(76_000);
   const doc = `${prefix}[[note`;
@@ -226,5 +248,5 @@ test("大库与 1MB 文档：万文件过滤保持在 25ms 内、当前行触发
   const trigger = findLinkSuggestTrigger(state, { focused: true });
   const triggerMs = performance.now() - triggerStarted;
   assert.equal(trigger?.query, "note");
-  assert.ok(triggerMs < 16, `1MB 文档当前行触发 ${triggerMs.toFixed(2)}ms 超过预算`);
+  assert.ok(triggerMs < TRIGGER_BUDGET_MS, `1MB 文档当前行触发 ${triggerMs.toFixed(2)}ms 超过预算 ${TRIGGER_BUDGET_MS}ms`);
 });

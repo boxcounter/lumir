@@ -2181,17 +2181,23 @@ const PRINTABLE_KEY_RE = /^[\x20-\x7e]$/;
  *  共用（REVIEW.md「同一语义两处真源」条）。 */
 export const KEY_CHANNELS = new Set(["cgevent"]);
 
-/** 某个键在这条 step 上该走哪个通道：`kimicu` | `cgevent`。
+/**
+ * 某个键在这条 step 上该走哪个通道：`<驱动标签>` | `cgevent`。
+ *
+ * **驱动标签由调用方给**（`CuClient.driverLabel`，取自 MCP `initialize` 的 `serverInfo.name`）：
+ * 按键注入走的是当前驱动，早先这里硬编码某个 harness 的名字，换驱动后证据与报错会误报通道
+ * （2026-12-06，change harness-agnostic-driver-dec06 收尾）。
+ *
  *
  *  未知的 `channel` 值在**运行期**也抛错（不只在 `--check`）：真机跑批不重跑 `checkScenario`，
- *  静默退回 KimiCU 会让「场景以为在验真键盘事件、实际验的是全选兼容路径」——正是 M766 的假红 /
+ *  静默退回驱动通道会让「场景以为在验真键盘事件、实际验的是全选兼容路径」——正是 M766 的假红 /
  *  假绿形态（README「拼错即静默不生效」口径）。 */
-export function keyChannel(step, key) {
-  if (step.channel === undefined) return "kimicu";
+export function keyChannel(step, key, driverLabel = "driver") {
+  if (step.channel === undefined) return driverLabel;
   if (!KEY_CHANNELS.has(step.channel))
     throw new Error(
       `do=${step.do} 的 channel 只支持 ${[...KEY_CHANNELS].join(" / ")}（真键盘事件通道），实际 ` +
-        `${JSON.stringify(step.channel)}——不静默退回 KimiCU press_key`,
+        `${JSON.stringify(step.channel)}——不静默退回驱动 press_key`,
     );
   // chord（含 +）走 cgevent；**非打印控制键白名单**（escape / tab / return / 方向 / 删除 …）
   // 只在 `do: key` 单数形态放行（M885 的 Esc 丢键实证），`do: keys` 列表里的命名控制键仍走
@@ -2200,7 +2206,7 @@ export function keyChannel(step, key) {
   // 走 CGEvent 会引入物理 keycode 的布局依赖（K3 r3 P2-1）。放行集合见 drive.mjs 的
   // `NAMED_CONTROL_KEYS` / `isNamedKeySpec`。
   const singleNamed = step.do === "key" && isNamedKeySpec(key);
-  return isChordSpec(key) || singleNamed ? "cgevent" : "kimicu";
+  return isChordSpec(key) || singleNamed ? "cgevent" : driverLabel;
 }
 
 /** 一步的 `channel` 形态问题（M767；M768 扩到 `do: key`）：合法返回 `null`，否则返回问题串。
@@ -2235,7 +2241,7 @@ export function channelSpecProblem(step) {
     return (
       `${doName} 写了 channel: ${JSON.stringify(step.channel)}，但 ` +
       (step.do === "keys" ? "keys 里没有 chord（含 + 的键）" : `key「${step.key}」不是 chord（含 + 的键）或非打印控制键（escape / tab / return …）`) +
-      "——通道不会生效（普通键仍走 KimiCU press_key）"
+      "——通道不会生效（普通键仍走驱动 press_key）"
     );
   for (const k of routable) {
     try {
@@ -4119,8 +4125,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 单数形态——不接这条路由，那两步验的仍是「全选」而不是应用自己的 `editor.line-start`。
       // **配置错误先判**（在任何注入 / 抢前台之前）：写错的 channel 不该先产生副作用再报错。
       const channelProblem = channelSpecProblem(step);
-      if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回 KimiCU press_key`);
-      const route = keyChannel(step, step.key);
+      if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回驱动 press_key`);
+      const route = keyChannel(step, step.key, cu.driverLabel);
       await noteIfFocusLost(ctx, p);
       if (route === "cgevent") requireFrontmostForChords(p, [step.key]);
       const inject = async () => {
@@ -4148,12 +4154,12 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const results = [];
       // 通道路由（M767；M768 扩到 `do: key`）：只对 chord 键生效，判定集中在 `keyChannel`（与静态
       // 校验同一份口径）。入口先过 `channelSpecProblem`——真机跑批不重跑 checkScenario，把「值拼错 /
-      // 没有 chord / 键名不认识」留给运行期静默退回 KimiCU，就是 M766 的假红 / 假绿形态。
+      // 没有 chord / 键名不认识」留给运行期静默退回驱动通道，就是 M766 的假红 / 假绿形态。
       // **配置错误先判**（在注入 / 抢前台之前）：写错的 channel 不该先产生副作用再报错。
       const channelProblem = channelSpecProblem(step);
-      if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回 KimiCU press_key`);
+      if (channelProblem !== null) throw new StepError(`${channelProblem}——不静默退回驱动 press_key`);
       await noteIfFocusLost(ctx, p);
-      const chords = step.keys.filter((k) => keyChannel(step, k) === "cgevent");
+      const chords = step.keys.filter((k) => keyChannel(step, k, cu.driverLabel) === "cgevent");
       // 真键盘事件是 **HID tap → 前台 app**，不是 pid 寻址：Lumir 不在前台时 chord 会投给别的
       // app（等于把 ⌃A 打进用户正在用的窗口），而场景断言只会莫名其妙地红。读不到前台（lsappinfo
       // 失败）同样不算通过（REVIEW.md「读不到当成空」条）。两类都按环境项 InfraError 报——
@@ -4161,7 +4167,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       if (chords.length) requireFrontmostForChords(p, chords);
       const inject = async () => {
         for (const k of step.keys) {
-          if (keyChannel(step, k) === "cgevent") {
+          if (keyChannel(step, k, cu.driverLabel) === "cgevent") {
             const out = injectChordCGEvent(k);
             results.push({ channel: "cgevent", spec: k, out });
             // 通道自证落证据：真机复跑时「走的是哪条通道、投了什么」一眼可查，不必从场景推断。

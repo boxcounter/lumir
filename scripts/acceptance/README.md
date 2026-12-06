@@ -181,7 +181,7 @@ item 13 与所有 13x 前缀场景——按「跑第 13 项」的读法把整个
 
 退出码（三档，M379 起）：**0 = 全 PASS，1 = 有场景判红（断言面；归因见「失败与 finding 归类」，不都是产品缺陷），2 = 运行失败 / 运行环境无效**。
 第 2 档的含义是「**本次运行的读数不算数**」，不是产品缺陷：基建错误（app 起不来、前端未就绪、
-窗口形态自检不过、KimiCU AX 服务退化、被跑批锁挡住、动作内部的重启起不来）一律把该场景标成
+窗口形态自检不过、computer use 能力服务退化、被跑批锁挡住、动作内部的重启起不来）一律把该场景标成
 `INVALID`（`status.txt` 同步写 INVALID）并让整轮退出码升到 2，同时按数量在结尾打印一行提醒复跑。
 此前两者都表达成「0/1 PASS + 退出码 1」，复盘时只能靠人读失败项的形态区分（M281 实证连续 4 次
 运行里 3 次属无效运行；finding `.tower/comms/findings/20260928-worker-impl-goto-line-c-improve-0-1-pass-1.md`）。
@@ -191,8 +191,18 @@ item 13 与所有 13x 前缀场景——按「跑第 13 项」的读法把整个
 **真跑批串行**：`--check` / `--list` 不碰机器、也不建锁；起实例的真跑批先在
 `/tmp/lumir-acceptance-rmachine.lock` 抢锁，同机已有跑批时**拒绝启动**（见下文「跑批独占锁」）。
 
-前提：本机已装 KimiCU.app（`/Applications/KimiCU.app`）并授予辅助功能 + 屏幕录制。套件自身零新增
-依赖——只用 Node 内置模块 + 仓库已有的 `js-yaml`，GUI 通道复用 KimiCU 官方 MCP server。
+前提：本机已装**当前 harness 的 computer use 能力**对应的 GUI 通道，并授予辅助功能 + 屏幕录制
+（各 harness 的安装路径与重注册方式见 [docs/process/harness/](../../docs/process/harness/)）。套件自身零新增
+依赖——只用 Node 内置模块 + 仓库已有的 `js-yaml`；GUI 通道经**驱动**（driver）接入：驱动把 harness 侧的
+computer use 能力翻译成套件的 8 个工具（`list_apps` / `get_app_state` / `press_key` / `click` /
+`type_text` / `set_value` / `scroll` / `perform_secondary_action`）。
+
+**驱动由 `LUMIR_CU_BIN=<命令>` 指定**（2026-12-06 起；旧环境变量名直接切断，不留别名）：缺省**无默认外部
+驱动**，`<命令>` 会被以 `<命令> mcp` 拉起，充当 stdio JSON-RPC 的 MCP server。发现顺序显式：
+显式参数 > `LUMIR_CU_BIN` > 已知外部驱动（当前注册表为空）> 显式 agent 模式（`LUMIR_CU_AGENT=1`，
+会话内 agent 传输本批未实现）；任何一步都没有就退出码 2，**不静默降级**。本仓提供的驱动实现见
+[scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)（每个 harness 一个适配实现），各 harness 的
+驱动入口与环境变量见 [docs/process/harness/](../../docs/process/harness/)。
 
 ### 生产反向断言（Web 验收装配）
 
@@ -330,7 +340,7 @@ LS 数据库里指向一个已删除的路径。
 ## 它做了什么
 
 1. **起真实 app**：`pnpm tauri dev`（WKWebView，非 chromium 近似）。
-2. **驱动**：经 KimiCU MCP（stdio JSON-RPC）读 AX 树 / 截图 / 注入键盘与点击。
+2. **驱动**：经 `LUMIR_CU_BIN` 指定的驱动（stdio JSON-RPC 的 MCP server）读 AX 树 / 截图 / 注入键盘与点击；驱动实现见 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)。
 3. **断言**：AX 文本、编辑器文档文本、磁盘文件（sha256 / mtime / 内容 / glob）。
 4. **落证**：`.local/acceptance/<日期>/<场景>/`（git 外）。
 
@@ -340,7 +350,7 @@ runner 在启动前做预检，不满足直接退出且不产生半截证据：
 
 | 检查 | 规则 | 为什么 |
 |---|---|---|
-| KimiCU 可用 | 二进制不存在即报错并给安装命令 | 驱动通道缺失时跑也是白跑 |
+| 驱动可用（GUI 通道） | 未配 `LUMIR_CU_BIN`、或它指向的驱动不存在 / 起不来，即报错并给出下一步（退出码 2；判据与文案见 `lib/cu.mjs` 的 `resolveDriverBin` / `missingDriverMessage`） | 驱动通道缺失时跑也是白跑；文案 MUST 中性（不含任何 harness 专有名词或安装脚本） |
 | 磁盘水位 | `< 2G` 拒绝启动（可选显式绕过，见下） | 真机实例触发 cargo/vite 时 ENOSPC 硬失败（批次四实证） |
 | 同机已有 Lumir 实例 | 检出**安装版**（`*.app/Contents/MacOS/lumir`）或**残留的开发实例**（`target/debug/lumir`）即拒绝启动，消息给出 pid 与清除指引（退出码 2）；挡住之后怎么处理按「被挡住的非在途实例：可代为正常退出」判归属，不要一律 `kill` | 在场的第二个实例会与套件实例共用同一份 AX / 前台归属（bundle flavour 的 bundle id 自 M622 起已独立，但前台 / AX 归属仍是全机共享资源），**静默**改变「前台焦点归谁」这个所有键盘 / 鼠标动作的前提，产出一串与产品缺陷无法区分的假 FAIL（REVIEW.md 「键盘注入丢键」条；2026-10-13 的复跑就是在这样的现场上跑的） |
 | 打包实例身份 | bundle flavour 下从产物 `Contents/Info.plist` 读 `CFBundleIdentifier`，必须等于 `com.lumir.app.acceptance`（≠ 产品 id `com.lumir.app`），否则拒绝启动（退出码 2） | 同 bundle id 的验收副本点通知会被 LaunchServices 解析到安装版（M619 的根因）；漏了构建期 `--config` 的产物在这里就红，不留假绿（见「实例 flavour」） |
@@ -349,7 +359,7 @@ runner 在启动前做预检，不满足直接退出且不产生半截证据：
 | 跑批独占锁 | 需持锁的真跑批先 `mkdir` 抢 `/tmp/lumir-acceptance-rmachine.lock`；已被别人持有时拒绝启动（退出码 2） | 合成 vault 与 dev 端口都是**全机共享**的，光靠人工约定会漏——两条跑批错开启动就能互相 `resetVault`（见下节） |
 | 锁屏 / 息屏 | `ioreg -n Root -d1 \| grep IOConsoleLocked` 为 `Yes` 即拒绝启动（退出码 2）；跑批期间 `caffeinate -dimsu`，合盖状态本身仍会强制息屏 | 锁屏 / 息屏时 macOS 不向后台暴露窗口 AX 内容，一切 AX / 截图通道失效，重注册 KimiCU 也无效——只能等唤醒（M508/M511） |
 | display-sleep 探针前置 | `defaults read com.apple.screensaver askForPassword` 为 1 时，先请 Alex 临时关闭或改走不触发锁屏的路径 | 该机「显示器睡眠后立即要求密码」会让 `pmset displaysleepnow` 唤醒后直接锁屏，后续步骤全被挡且只能等 Alex 输密码 |
-| KimiCU 服务龄期 / CPU | `ps -Ao pid,etime,time,command \| grep -i kimi-cu`：龄期 >1 天或 CPU 十几小时先重注册（`/Applications/KimiCU.app/Contents/MacOS/kimi-cu install`） | 老化服务会污染注入的修饰键状态（press_key 字母全大写而系统级修饰键读数干净），也能让 AX 树整体退化；重启服务即恢复 |
+| computer use 服务龄期 / CPU | 按当前 harness 的服务口径查龄期与 CPU：龄期 >1 天或 CPU 十几小时先重注册（命令与路径见 [docs/process/harness/](../../docs/process/harness/)） | 老化服务会污染注入的修饰键状态（press_key 字母全大写而系统级修饰键读数干净），也能让 AX 树整体退化；重启服务即恢复 |
 
 **键盘场景的前台纪律**（tower 定，M134 实证；M478 补第二条通道）：KimiCU 对 WKWebView 内 CodeMirror
 的键盘注入在窗口**被遮挡时不落地**（返回 `occluded:true`），activate 后也未必恢复。因此 runner 在每个
@@ -559,14 +569,14 @@ runner、或读不出 pid 的登记，暂停拒绝；普通跑批启动时若暂
 |---|---|
 | **自己的实例**（本 worktree / 本任务起的，含 `--keep-app` 留下的） | 自己退出：⌘Q（或应用「退出」菜单），核实进程退出；退不掉再按自己的进程组 `kill -- -<pgid>`（口径见「已知边界」的清理条） |
 | **非在途任务的 dev 实例**（别的 worktree 的 `target/debug/lumir`、别的批漏清的实例） | **可代为正常退出**（Alex 2026-10-24 裁决）：⌘Q / 应用「退出」菜单，**禁止 SIGKILL**；随后核实进程退出，并在完工报告 / 消息里登记（pid、二进制路径、起于何时、归属判据） |
-| **归属无法确认 / 可能有人正在用 / 可能属于在途任务** | **停手问 Alex**（经 tower），不自行退出 |
+| **归属无法确认 / 可能有人正在用 / 可能属于在途任务** | **停手问 Alex**（经编排方），不自行退出 |
 
 **「非在途」怎么判**：三样证据一起看，缺一样或互相矛盾就归入「归属无法确认」——
 
 1. **它在哪个 worktree**：dev 实例的命令行只有 `target/debug/lumir` 这一段，不含 worktree（Tauri CLI
    以相对路径起，裸二进制同理；见「运行环境是隔离的」节末段）——用 `lsof -a -p <pid> -d cwd` 读它的
    cwd，落在哪个 worktree 的目录树里（根或 `src-tauri/`）就是哪个起的；再确认那个 worktree 没有
-   在途任务（不确定就问 tower；`mtime` 只能当线索、不能当依据）。
+   在途任务（不确定就问编排方；`mtime` 只能当线索、不能当依据）。
 2. **起于何时**：`ps -axo pid=,etime=,command=` 的 `etime`——几分钟前刚起的更可能是别人正在跑的批。
 3. **有没有人在用它**：前台是不是它、有没有近期键鼠输入（有人正在 dogfood / 演示时，退出会打断人）；
    本机是否正有别的验收批（`/tmp/lumir-acceptance-rmachine.lock` 里的 `pid` / `cwd`）。
@@ -599,7 +609,7 @@ bundle 身份，按名字解析会落到安装版（激活一律用按 pid 的
 三条都要求「停下来问」，不是「挑一个损失小的选项接着干」。真实 vault 仍**只读**——代为退出不是
 碰用户数据的入口。
 
-**安装版实例不在本节授权内**：`/Applications/Lumir.app` 这类打包实例只在空闲 ≥10 分钟且前台是别的 app 时才可优雅退出（Apple Event quit）并登记；活跃使用时先问 tower。它同样受「不得丢数据」约束：Apple Event 不经过退出守卫，拿不准 dirty 状态就先停手问 Alex，别把「空闲」当成「没有未保存修改」。**唯一的例外是显式 `--pause-installed` 通道**（下一节）：那是一条 opt-in、有保存屏障与身份复核的机器流程，不是「代退出」的通用授权。
+**安装版实例不在本节授权内**：`/Applications/Lumir.app` 这类打包实例只在空闲 ≥10 分钟且前台是别的 app 时才可优雅退出（Apple Event quit）并登记；活跃使用时先问编排方。它同样受「不得丢数据」约束：Apple Event 不经过退出守卫，拿不准 dirty 状态就先停手问 Alex，别把「空闲」当成「没有未保存修改」。**唯一的例外是显式 `--pause-installed` 通道**（下一节）：那是一条 opt-in、有保存屏障与身份复核的机器流程，不是「代退出」的通用授权。
 
 ### 安装版显式暂停（`--pause-installed`，change add-acceptance-installed-app-pause）
 
@@ -1219,6 +1229,14 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
 `compositionend` 的原生路径：产品在 `input insertText` 上补 end，恢复正式 marker。
 
 ## 已知边界（写清楚，别当成 bug 去追）
+
+- **驱动侧的能力边界（换驱动时会变，别当产品缺陷追）**：套件只认「一个 stdio JSON-RPC 的 MCP server，
+  暴露 8 个工具」这个能力端口；具体 harness 的驱动实现各自有边界，**不在主干里逐条列**——每条写在
+  那个驱动自己的 README 里（`scripts/acceptance/drivers/<harness>/README.md` 的「已知边界」节）。
+  三条判读纪律对所有驱动成立：① 驱动没实现的形态一律**如实报错**，不回退成空树 / 空 diff / `ok:true`
+  （REVIEW.md「读不到当成空」条同族）；② 驱动**不伪造稳定**——能力侧读数本身不稳定时 `settle`
+  会如实不成立；③ 场景断言不因驱动边界放宽，边界归边界、断言归断言。
+  本仓提供的驱动实现见 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)。
 
 - **cron 通知点击在当前 macOS 构建上不可自动驱动（M752，macOS 26.6.2 / 25G83，2026-10-28 实测）**：
   `notify-then-run` 的通知是**瞬时**的——usernoted 有 `Delivering` + `Presenting` 记录，但它
@@ -1880,7 +1898,7 @@ bash scripts/acceptance/check-suite.sh
 （清单的真源是 `check-suite.sh` 本身，这里不抄组数——抄一次漂一次）。需要单文件迭代时仍可直接
 `node --test <文件>`。
 
-纯 `node:test`、零新增依赖、不起真机（file 类断言与零断言兜底都不读 app / KimiCU，ctx 桩化即可）。
+纯 `node:test`、零新增依赖、不起真机（file 类断言与零断言兜底都不读 app / computer use 能力，ctx 桩化即可）。
 `execute.test.mjs` 钉的是这一层最容易重犯的**静默**缺陷——「步骤表写在闭合 `---` 之外 ⇒ 整表
 被丢弃、零断言判绿」「一条 `file` 断言只判优先级最高的键 ⇒ 多写的键静默失效（README 要求的
 `unchangedSince` + `mtimeUnchangedSince` 成对写法正好命中）」「裸串里写正则转义 ⇒ 按子串永远
