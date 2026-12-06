@@ -17,6 +17,9 @@
 - [ ] 2.6 抽附录：新建 `docs/process/harness/kimi-code.md`（tower 操作、TowerSend、`WaitFor`、`kimi-cu` 安装、
       模型 alias、配额 runbook）与 `docs/process/harness/dsh.md`（subagent + Timeline 记账、CUA 驱动入口
       `dsh --profile cua-mcp`、可用模型以 `list_subagent_models` 为准）；`AGENTS.md` 对应位置改成指针。
+- [ ] 2.7 `docs/process/harness/dsh.md` 补一节「沙箱档位与提权」：列出需要无沙箱执行的命令（`scripts/gate.sh` 的
+      perf 夹具与 `cargo test` 里的平台语义测试、视觉门禁、真机验收）、各自为什么（spawn 子进程、setgid 位、
+      AppleEvents 自动化）、以及单次提权方式（`bash` / `run_code` 的 `sandbox_permissions`），不要求整个会话切档。
 
 ## 3. 验证
 
