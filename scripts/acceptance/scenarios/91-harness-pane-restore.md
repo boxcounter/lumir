@@ -125,7 +125,7 @@ steps:
 ## 断言口径
 
 - **面板在场** = D368 分隔条在位 + `AXButton (发送)` 在场（与场景 86 同源）。
-- **空会话** = transcript 空态提示「展开或收起」（D346）在场——它是「transcript 没有子
+- **空会话** = transcript 空态提示「展开或收起」（D1114）在场——它是「transcript 没有子
   节点」的构造性判据（`syncEmptyHint`，与场景 78 同口径）：提示在场即证明恢复出的是空会话，
   也同时是「A 的旧对话没有随存储回流」的正观测。
 - **会话文件**：`env:vault-sessions/acc-a.json` 的 `harness_pane` 位是断言的来源（预置值）；
