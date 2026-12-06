@@ -112,6 +112,7 @@ export class CuError extends Error {}
 export class CuClient {
   #proc;
   #buf = "";
+  #serverInfo = null;
   #nextId = 1;
   #pending = new Map();
   #stderr = [];
@@ -149,11 +150,12 @@ export class CuClient {
       this.#pending.clear();
     });
 
-    await this.#request("initialize", {
+    const init = await this.#request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
       clientInfo: { name: "lumir-acceptance", version: "0" },
     });
+    this.#serverInfo = init?.serverInfo ?? null;
     this.#notify("notifications/initialized", {});
   }
 
@@ -207,6 +209,14 @@ export class CuClient {
       });
       this.#send({ jsonrpc: "2.0", id, method, params });
     });
+  }
+
+  /**
+   * 当前驱动的标签（MCP `initialize` 的 `serverInfo.name`；驱动没报就退成中性的 `driver`）。
+   * 证据与报错里的「按键注入走的是哪条通道」用它，不再硬编码任何 harness 的名字。
+   */
+  get driverLabel() {
+    return this.#serverInfo?.name ?? "driver";
   }
 
   /** 调一个驱动工具；返回 { text, image, json }。工具自报 ok:false 时抛 CuError。 */
