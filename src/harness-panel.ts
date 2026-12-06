@@ -10662,6 +10662,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         }
         settlePendingSteerBubble(el);
         appendTranscriptNode(el); // 注入点在轮首：气泡排到已收口的上一轮产出之后
+        // `withdraw_target === true`（后端唯一判据，仅「收口转新一轮的批次第一条」）：这一条就是
+        // 本轮的用户消息 ⇒ 撤回钮的宿主搬过来。轮首 / 抢占消费与批次其余条目恒 false——撤回目标
+        // 仍是本轮那条交互用户消息，MUST NOT 由时序推断（评审 F2）。
+        if (event.withdraw_target === true) {
+          lastUserMessageEl = el;
+          withdrawable = true;
+          syncWithdrawButton();
+        }
         return;
       }
       case "auto_turn_started":

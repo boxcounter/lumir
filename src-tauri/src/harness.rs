@@ -2797,25 +2797,57 @@ fn start_turn<R: tauri::Runtime>(
 /// 收口转新一轮的运行发起（change add-harness-steer-message-dec06，design §2.5）：与
 /// [`start_turn`] 同一条链路——`acquire_turn`（busy 判定）→ 起 `lumir-harness-llm` 线程 →
 /// `turn::run_turn_steer_batch`。MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉。
+/// 收口转新一轮的**判空 + 取票**（不含起线程；抽成独立函数以便单测——`run_turn_inner` 的收口块
+/// 此前零覆盖，这正是评审 F1 那个 P1 全量测试没红的原因）。
 ///
-/// **先 `acquire_turn` 成功、再取箱**（评审 P2-1）：起轮失败（`harness_busy` / 建会话失败）时
-/// 收件箱原样保留，MUST NOT 让消息离箱后静默丢失。起线程失败时把已取走的项**放回收件箱**
-///（[`session::Session::restore_pending_steer`]，不走 `enqueue_steer`——`request_id` 已在幂等键表里）。
+/// **先判空、再 `acquire_turn`**（评审 F1）：空收件箱时**不碰 busy、不碰 `failed` / `turn_seq`**——
+/// `acquire_turn` 会 `begin_turn()`，它会 `turn_seq += 1` 且 `self.failed = None`；无条件 acquire 会把
+/// 失败轮登记的 `failed` 静默清空，「失败轮显式重试」因此被废掉（change add-harness-turn-retry-nov23
+/// 的静默功能回归）。
+///
+/// 竞态推演（不丢消息）：判空与 acquire 之间到达的 steer 看到 `!busy`（上一轮已 `release_turn`）⇒
+/// 直接 `started_new_turn`、不进收件箱；acquire 因别的轮次在跑而失败 ⇒ 收件箱原样保留，该轮自己的
+/// 轮首 drain 会消费它。
+///
+/// 顺带：收口不再无条件占用 busy 窗口（并发 `harness_send` 不会再撞上 `harness_busy`）。
+pub(crate) fn acquire_steer_handover(
+    runtime: &Runtime,
+    scope: &VaultScope,
+    config: &HarnessConfig,
+) -> Result<Option<Vec<session::PendingSteer>>, CommandError> {
+    let has_pending = runtime
+        .with_session(scope, |session| !session.pending_steer().is_empty())
+        .unwrap_or(false);
+    if !has_pending {
+        return Ok(None);
+    }
+    runtime.acquire_turn(scope, config)?;
+    let items = runtime
+        .with_session(scope, |session| session.take_pending_steer())
+        .unwrap_or_default();
+    if items.is_empty() {
+        // 拿到 busy 之后收件箱已被别的路径取空（撤回 / 竞态）：没有可发的内容，平凡释放。
+        runtime.release_turn(scope);
+        return Ok(None);
+    }
+    Ok(Some(items))
+}
+
+/// 收口转新一轮的运行发起（change add-harness-steer-message-dec06，design §2.5）：与
+/// [`start_turn`] 同一条链路——`acquire_turn`（busy 判定）→ 起 `lumir-harness-llm` 线程 →
+/// `turn::run_turn_steer_batch`。MUST NOT 新增触发源、MUST NOT 在循环内按来源分叉。
+///
+/// 起线程失败时把已取走的项**放回收件箱**（[`session::Session::restore_pending_steer`]，
+/// 不走 `enqueue_steer`——`request_id` 已在幂等键表里）。
 pub(crate) fn start_turn_steer_batch<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     runtime: Runtime,
     scope: VaultScope,
     config: HarnessConfig,
 ) -> Result<(), CommandError> {
-    runtime.acquire_turn(&scope, &config)?;
-    let items = runtime
-        .with_session(&scope, |session| session.take_pending_steer())
-        .unwrap_or_default();
-    if items.is_empty() {
-        // 拿到 busy 之后收件箱已被别的路径取空（撤回 / 竞态）：没有可发的内容，平凡释放。
-        runtime.release_turn(&scope);
+    let Some(items) = acquire_steer_handover(&runtime, &scope, &config)? else {
         return Ok(());
-    }
+    };
     let runtime_thread = runtime.clone();
     let runtime_release = runtime.clone();
     let scope_release = scope.clone();

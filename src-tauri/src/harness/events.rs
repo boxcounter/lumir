@@ -522,11 +522,18 @@ pub fn steer_queued(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_j
 ///
 /// 前端据此决定「是否即时在当前 assistant 消息尾部挂打断标注、是否需要终态全量对账」，
 /// MUST NOT 由正文或时序推断。
+///
+/// `withdraw_target` = 这一条是否是**本轮的撤回目标**（评审 F2）：仅「收口转新一轮的批次
+/// **第一条**」为真——它就是这一轮的用户消息（`record_withdraw_target = true`）；轮首消费 /
+/// 抢占消费 / 批次其余条目恒为假（它们是同一轮里后续的注入项，撤回目标不变）。前端据此把
+/// 撤回钮的宿主搬到这一条，MUST NOT 由时序推断（否则 live 路径钮会挂在上一轮消息上、
+/// 重载路径会指向批次最后一条，预览范围与实际删除范围都不一致）。
 pub fn steer_consumed(
     steer_id: u64,
     request_id: &str,
     arrived_ts: u64,
     preempted: bool,
+    withdraw_target: bool,
 ) -> serde_json::Value {
     serde_json::json!({
         "type": "steer_consumed",
@@ -534,6 +541,7 @@ pub fn steer_consumed(
         "request_id": request_id,
         "arrived_ts": arrived_ts,
         "preempted": preempted,
+        "withdraw_target": withdraw_target,
     })
 }
 

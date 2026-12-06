@@ -269,12 +269,62 @@ test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换
   );
 });
 
+// ── 判别键 withdraw_target（评审 F2）─────────────────────────────────────────
+
+test("steer_consumed 的 withdraw_target：仅收口转新一轮的批次第一条为 true，前端据此搬撤回钮宿主", () => {
+  // 联合成员必须带判别键（前端 MUST NOT 由时序推断）。
+  assert.match(
+    IPC_SOURCE,
+    /\| \{ type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; withdraw_target: boolean \}/,
+    "steer_consumed 联合成员必须带 withdraw_target: boolean",
+  );
+  const consumed = stripComments(switchCaseOf(HANDLE, "steer_consumed"));
+  // true ⇒ 撤回钮宿主搬到这一条（批次第一条就是本轮的用户消息）。
+  assert.match(
+    consumed,
+    /if \(event\.withdraw_target === true\) \{\s*\n\s*lastUserMessageEl = el;\s*\n\s*withdrawable = true;\s*\n\s*syncWithdrawButton\(\);\s*\n\s*\}/,
+    "withdraw_target === true 时必须把撤回钮宿主（lastUserMessageEl）搬到这一条并重施可见性",
+  );
+  // 批次其余条目 / 轮首 / 抢占消费恒 false ⇒ MUST NOT 搬宿主（否则钮会挂到批次最后一条，
+  // 预览范围与实际删除范围不一致）。
+  assertNoMatch(
+    consumed,
+    /if \(event\.preempted === true\) \{[\s\S]*?lastUserMessageEl = el;/,
+    "抢占消费 MUST NOT 搬撤回钮宿主",
+  );
+  // 事件只带元数据（正文不进事件）：withdraw_target 是判别键，不是正文。
+  const line = IPC_SOURCE.split("\n").find((l) => l.includes('| { type: "steer_consumed"'));
+  assert.ok(line !== undefined);
+  assertNoMatch(line, /text:|content:/, "steer_consumed 的载荷 MUST NOT 带正文");
+});
+
+test("反向：把 withdraw_target 判别键从联合里去掉，本层必须判红", () => {
+  const withoutKey = IPC_SOURCE.replace("; withdraw_target: boolean }", " }");
+  assert.notEqual(withoutKey, IPC_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  const line = withoutKey.split("\n").find((l) => l.includes('| { type: "steer_consumed"'));
+  assert.ok(line !== undefined);
+  assert.ok(
+    !/withdraw_target: boolean/.test(line),
+    "去掉判别键后联合里不再有 withdraw_target —— 上一条的判据必须能判红",
+  );
+  // 反向：把 handler 的搬宿主分支去掉，同样必须判红。
+  const withoutBranch = PANEL_SOURCE.replace(
+    "        if (event.withdraw_target === true) {\n          lastUserMessageEl = el;\n          withdrawable = true;\n          syncWithdrawButton();\n        }",
+    "",
+  );
+  assert.notEqual(withoutBranch, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/lastUserMessageEl = el;/.test(stripComments(switchCaseOf(withoutBranch, "steer_consumed"))),
+    "去掉搬宿主分支后判据必须如实判红",
+  );
+});
+
 // ── 判别键 preempted 的反向输入 ──────────────────────────────────────────────
 
 test("反向：把 preempted 判别键从事件联合里去掉，本层必须判红", () => {
   const withoutKey = IPC_SOURCE.replace(
-    "; arrived_ts: number; preempted: boolean }",
-    "; arrived_ts: number }",
+    "; arrived_ts: number; preempted: boolean; withdraw_target: boolean }",
+    "; arrived_ts: number; withdraw_target: boolean }",
   );
   assert.notEqual(withoutKey, IPC_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
   const line = withoutKey.split("\n").find((l) => l.includes('| { type: "steer_consumed"'));
@@ -286,7 +336,7 @@ test("反向：把 preempted 判别键从事件联合里去掉，本层必须判
   // 判据本身：联合必须声明 preempted: boolean，且 handleEvent 必须读它。
   assert.match(
     IPC_SOURCE,
-    /\| \{ type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean \}/,
+    /\| \{ type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean;/,
     "steer_consumed 联合成员必须带 preempted: boolean",
   );
   assert.match(

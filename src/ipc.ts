@@ -595,7 +595,11 @@ export type HarnessEvent = HarnessEventEnvelope &
     // `preempted` = 这次消费是否抢占了流式输出（后端唯一判据）：true = 最后一轮抢占式消费
     //（上一轮半截回答标「被你的消息打断」）；false = 普通轮首消费 / 收口转新一轮。前端
     // MUST NOT 由正文或时序推断。
-    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean }
+    // `withdraw_target` = 这一条是否是**本轮的撤回目标**：仅「收口转新一轮的批次第一条」为 true
+    // （它就是这一轮的用户消息）；轮首消费 / 抢占消费 / 批次其余条目恒 false。前端据此把撤回钮的
+    // 宿主搬到这一条——MUST NOT 由时序推断（否则 live 路径钮会挂在上一轮消息上、重载路径会指向
+    // 批次最后一条，预览范围与实际删除范围都不一致）。
+    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; withdraw_target: boolean }
     | { type: "done" }
     // error 的可选 `retry`（change add-harness-turn-retry-nov23 design §6.1）：后端唯一分类
     // 判可重试时在场（`{turn:N}`），不可重试时**缺键**。前端 MUST NOT 按 code / 文案自行

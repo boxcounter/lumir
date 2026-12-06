@@ -1091,11 +1091,13 @@ fn drain_pending_steer<C: RunContext>(
         for trace in &enqueued.traces {
             emit_explicit_skill_trace(ctx, trace);
         }
+        // 轮首消费 / 抢占消费：撤回目标不变（仍是本轮那条交互用户消息）⇒ `withdraw_target = false`。
         ctx.sink().emit(events::steer_consumed(
             item.steer_id,
             &item.request_id,
             item.arrived_ts,
             preempted,
+            false,
         ));
     }
     Ok(())
@@ -1214,12 +1216,14 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                     return None;
                 }
             }
-            // 收口转新一轮的批次入队：上一轮已收口，没有半截回答 ⇒ `preempted = false`。
+            // 收口转新一轮的批次入队：上一轮已收口，没有半截回答 ⇒ `preempted = false`；
+            // 批次**第一条**是本轮的撤回目标 ⇒ `withdraw_target = true`，其余条目 `false`。
             ctx.sink().emit(events::steer_consumed(
                 steer_id,
                 &request_id,
                 arrived_ts,
                 false,
+                index == 0,
             ));
         }
     }

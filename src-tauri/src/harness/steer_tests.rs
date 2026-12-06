@@ -1095,3 +1095,228 @@ impl super::llm::LlmClient for OverflowCompactClient {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// F 批（评审返修）：收口判空守卫 / steer_consumed 的 withdraw_target 判别键
+// ---------------------------------------------------------------------------
+
+/// 收口转新一轮的判空守卫（评审 F1，P1）：空收件箱时 `acquire_steer_handover` **MUST NOT** 碰
+/// busy——`acquire_turn` 会 `begin_turn()`，它 `turn_seq += 1` 且 `failed = None`；无条件 acquire 会把
+/// 失败轮登记的 `failed` 静默清空，「失败轮显式重试」因此被废掉（change add-harness-turn-retry-nov23
+/// 的静默功能回归）。收口块此前零覆盖（全量测试都驱动 `run_turn_for*` 循环本体，没有一个驱动
+/// `run_turn_inner` 线程体），这正是该 P1 全量测试没红的原因。
+#[test]
+fn close_out_with_empty_inbox_does_not_touch_failed_turn_registration() {
+    let fx = Fixture::new("close-out-empty");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    // 一轮可重试的失败（mock 的 `harness_network_failed` → `FailureKind::NetworkSend`）。
+    let script = r#"{"responses": [
+        {"error": {"code": "harness_network_failed", "message": "断"}}
+    ]}"#;
+    let mut client = super::llm::MockClient::from_str(script, "steer-close-out").unwrap();
+    turn::run_turn_for(
+        &Collect::default(),
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "会失败的一轮".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    // 前置：失败轮确实登记了可重试状态（否则本用例的断言是空过）。
+    let failed_before = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.failed().cloned())
+        .unwrap();
+    assert!(
+        failed_before.is_some(),
+        "前置：失败轮必须登记可重试状态（否则本用例的守卫断言是空过）"
+    );
+    let turn_before = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.turn_seq())
+        .unwrap();
+
+    // 收口：收件箱为空 ⇒ 不碰 busy、不碰 failed / turn_seq。
+    let handover = super::acquire_steer_handover(&fx.runtime, &fx.scope, &fx.config);
+    assert!(
+        matches!(handover, Ok(None)),
+        "空收件箱时 MUST NOT 起轮：{handover:?}"
+    );
+    let failed_after = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.failed().cloned())
+        .unwrap();
+    assert_eq!(
+        failed_after, failed_before,
+        "空收件箱的收口 MUST NOT 清空失败轮登记（否则「重试」钮必然 harness_no_failed_turn）"
+    );
+    assert_eq!(
+        fx.runtime
+            .with_session(&fx.scope, |session| session.turn_seq())
+            .unwrap(),
+        turn_before,
+        "空收件箱的收口 MUST NOT 推进轮次世代"
+    );
+    // 端到端读数：显式重试的取票不再返 `harness_no_failed_turn`。
+    let retry = fx
+        .runtime
+        .begin_retry(&fx.scope, &fx.config, failed_before.as_ref().unwrap().turn);
+    assert!(
+        retry.is_ok(),
+        "失败轮收口后显式重试 MUST NOT 被废掉：{retry:?}"
+    );
+    fx.runtime.rollback_retry(&fx.scope, retry.unwrap());
+}
+
+/// 反向：收件箱非空时 `acquire_steer_handover` 照常起轮（判空守卫不是「一律不起」）。
+#[test]
+fn close_out_with_non_empty_inbox_starts_the_handover_turn() {
+    let fx = Fixture::new("close-out-nonempty");
+    // 建会话 + 入队，然后**释放 busy**（收口发生在上一轮已 `release_turn` 之后）。
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let (steer_id, _) = fx.enqueue("req-handover", "STEER-HANDOVER");
+    fx.runtime.release_turn(&fx.scope);
+    let handover = super::acquire_steer_handover(&fx.runtime, &fx.scope, &fx.config);
+    let items = match handover {
+        Ok(Some(items)) => items,
+        other => panic!("非空收件箱必须起轮：{other:?}"),
+    };
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].steer_id, steer_id);
+    assert_eq!(items[0].request_id, "req-handover");
+    fx.runtime.release_turn(&fx.scope);
+}
+
+/// `steer_consumed` 的 `withdraw_target` 判别键（评审 F2）：仅「收口转新一轮的批次**第一条**」为真；
+/// 轮首消费 / 抢占消费 / 批次其余条目恒为假（撤回目标仍是本轮那条交互用户消息）。
+#[test]
+fn steer_consumed_withdraw_target_is_true_only_for_the_first_batch_item() {
+    // 三段各用一个**独立作用域**的 Fixture：`Fixture::new` 取的是进程级 XDG 锁（同一线程重复
+    // 取锁会自死锁），因此每段跑完必须先 drop 再建下一个。
+    // ① 轮首消费（900 形态）：false。
+    {
+        let fx = Fixture::new("wt-round-head");
+        fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+        let script = r#"{"responses": [
+        {"text": "先读文件。",
+         "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]},
+        {"text": "读完了。"}
+    ]}"#;
+        let sink = Collect::default();
+        let seen = sink.0.clone();
+        let mut client = SteerAfterRound {
+            inner: super::llm::MockClient::from_str(script, "wt-round-head").unwrap(),
+            runtime: fx.runtime.clone(),
+            scope: fx.scope.clone(),
+            after_round: 1,
+            rounds: 0,
+            request_id: "req-wt".to_string(),
+            text: "STEER-WT-HEAD".to_string(),
+        };
+        turn::run_turn_for(
+            &sink,
+            &fx.runtime,
+            &fx.scope,
+            &fx.config,
+            "这段讲了什么".to_string(),
+            None,
+            &mut client,
+        );
+        fx.runtime.release_turn(&fx.scope);
+        let events = seen.lock().unwrap().clone();
+        let consumed = events
+            .iter()
+            .find(|event| event["type"].as_str() == Some("steer_consumed"))
+            .expect("轮首消费必须发出事件");
+        assert_eq!(
+            consumed["withdraw_target"],
+            serde_json::json!(false),
+            "轮首消费的 withdraw_target 必须为 false：{consumed}"
+        );
+    }
+
+    // ② 抢占消费（904 形态）：false。
+    {
+        let fx2 = Fixture::new("wt-preempt");
+        fx2.runtime.acquire_turn(&fx2.scope, &fx2.config).unwrap();
+        let sink2 = Collect::default();
+        let seen2 = sink2.0.clone();
+        let mut client2 = PreemptMidStreamClient {
+            runtime: fx2.runtime.clone(),
+            scope: fx2.scope.clone(),
+            rounds: 0,
+            requests: Vec::new(),
+            steer_text: Some("STEER-WT-PREEMPT".to_string()),
+            request_abort: false,
+        };
+        turn::run_turn_for(
+            &sink2,
+            &fx2.runtime,
+            &fx2.scope,
+            &fx2.config,
+            "写一段长回答".to_string(),
+            None,
+            &mut client2,
+        );
+        fx2.runtime.release_turn(&fx2.scope);
+        let events2 = seen2.lock().unwrap().clone();
+        let consumed2 = events2
+            .iter()
+            .find(|event| event["type"].as_str() == Some("steer_consumed"))
+            .expect("抢占消费必须发出事件");
+        assert_eq!(
+            consumed2["preempted"],
+            serde_json::json!(true),
+            "抢占消费的 preempted 必须为 true：{consumed2}"
+        );
+        assert_eq!(
+            consumed2["withdraw_target"],
+            serde_json::json!(false),
+            "抢占消费的 withdraw_target 必须为 false：{consumed2}"
+        );
+    }
+
+    // ③ 收口转新一轮的批次：第一条 true，其余 false。
+    {
+        let fx3 = Fixture::new("wt-batch");
+        fx3.runtime.acquire_turn(&fx3.scope, &fx3.config).unwrap();
+        let sink3 = Collect::default();
+        let seen3 = sink3.0.clone();
+        let mut ctx = SessionContext::new(&sink3, &fx3.runtime, &fx3.scope, &fx3.config);
+        let items = vec![
+            fx3.pending("req-wt-1", "STEER-WT-B1"),
+            fx3.pending("req-wt-2", "STEER-WT-B2"),
+        ];
+        let script3 = r#"{"responses": [{"text": "好的。"}]}"#;
+        let mut client3 = super::llm::MockClient::from_str(script3, "wt-batch").unwrap();
+        let _ = turn::run_turn_core_with_mode(
+            &mut ctx,
+            &fx3.config,
+            TurnInput::SteerBatch { items },
+            TurnOrigin::Interactive,
+            &mut client3,
+        );
+        fx3.runtime.release_turn(&fx3.scope);
+        let events3 = seen3.lock().unwrap().clone();
+        let consumed3: Vec<&serde_json::Value> = events3
+            .iter()
+            .filter(|event| event["type"].as_str() == Some("steer_consumed"))
+            .collect();
+        assert_eq!(consumed3.len(), 2, "批次两条各发一次：{events3:?}");
+        assert_eq!(
+            consumed3[0]["withdraw_target"],
+            serde_json::json!(true),
+            "批次**第一条**必须是本轮撤回目标：{}",
+            consumed3[0]
+        );
+        assert_eq!(
+            consumed3[1]["withdraw_target"],
+            serde_json::json!(false),
+            "批次其余条目 MUST NOT 冒充撤回目标（否则前端钮会挂到批次最后一条）：{}",
+            consumed3[1]
+        );
+    }
+}
