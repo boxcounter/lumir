@@ -10,13 +10,14 @@ steps:
   - name: 标识块在场：产品名与版本号（值从 tauri.conf.json 读入，不硬编码）
     do: settle
     expect:
-      - label: 标识块整体上屏——产品名与版本号落在同一个 AX 文本节点内（真机实测 WKWebView 把三段
-          合并成一个静态文本「Lumir 0.2.0」；分隔符 aria-hidden 不出现，故此处按「相邻」判而非按「·」判）
-        ax: { has: "/$appName[^\\n]{0,4}$appVersion/" }
+      - label: 标识块在场——产品名与版本号是同一父节点下的**相邻两个** AXStaticText（文本恰为 Lumir 与版本号；
+          当前真机不合并，分隔符 aria-hidden 不出现，故按「相邻同级」判而非按「·」判）
+        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "$appName"[^\n]*\n\1- \[\d+\] AXStaticText = "$appVersion"/' }
       - label: AX 树含版本号（$appVersion = tauri.conf.json 的 version，逐字节比对靠占位符代入保证）
         ax: { has: "$appVersion" }
-      - label: 宽窗下 modeline 右段不带版本号（展示位互斥：版本号在标题栏）
-        ax: { not: "/UTF-8 · $appVersion/" }
+      - label: 宽窗下 modeline 右段尾**没有**版本号节点（展示位互斥：版本号只在标题栏；按节点判，不按
+          「UTF-8 · $appVersion」合并串判——当前真机两者从不合并，那条串恒不命中）
+        node: { role: AXStaticText, name: '^· $appVersion$', present: false }
       - shot: 标识块-light-宽窗
 
   - name: 窄窗退让（D2 备选）：窗口调到 520 宽，版本号退 modeline 右段尾部
@@ -25,10 +26,10 @@ steps:
     expect:
       - label: 窗口宽度生效值 ≈520（AX 钳制后的真实值，±8pt）
         window: { width: 520 }
-      - label: modeline 右段拼出版本号（「… UTF-8 · $appVersion」形态）
-        ax: { has: "/UTF-8 · $appVersion/" }
-      - label: 版本号与产品名已拆开——没有任何 AX 文本节点同时含两者（该断言在宽窗下必须 FAIL，
-          实测过：宽窗 dump 的「Lumir 0.2.0」节点会让它命中）
+      - label: modeline 右段尾有一个文本恰为「· $appVersion」的节点（当前真机把版本号报成独立节点，不再与右段合并成一条）
+        node: { role: AXStaticText, name: '^· $appVersion$', present: true }
+      - label: 版本号与产品名已拆开——没有任何 AX 文本节点同时含两者（当前真机两者恒为独立节点，这条是「合并形态」的回归守卫；
+          2026-09 的宽窗 dump 里那个「Lumir 0.2.0」合并节点会让它命中，今天不再命中）
         ax: { not: "/$appName[^\\n]{0,4}$appVersion/" }
       - shot: 标识块-窄窗520-退让
 
@@ -38,10 +39,10 @@ steps:
     expect:
       - label: 窗口宽度恢复 ≈1200
         window: { width: 1200 }
-      - label: modeline 右段不再带版本号
-        ax: { not: "/UTF-8 · $appVersion/" }
-      - label: 版本号回到标题栏——产品名与版本号重新合体在同一 AX 文本节点内
-        ax: { has: "/$appName[^\\n]{0,4}$appVersion/" }
+      - label: modeline 右段尾不再有版本号节点（拉宽后版本号回标题栏）
+        node: { role: AXStaticText, name: '^· $appVersion$', present: false }
+      - label: 版本号回到标题栏——产品名与版本号重新成为同一父节点下的相邻两个 AXStaticText
+        ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "$appName"[^\n]*\n\1- \[\d+\] AXStaticText = "$appVersion"/' }
       - shot: 标识块-恢复宽窗
 
   - name: 标识块上按下拖拽窗口成立（drag region 不被标识块阻断）
@@ -98,13 +99,24 @@ steps:
 
 ## 已知边界
 
-- **AX 树里标识块的粒度（真机实测，2026-09-26）**：WKWebView 把标题栏的
-  `ti-name / ti-sep / ti-version` 三段**合并成一个静态文本节点**（宽窗 dump：`AXStaticText = "Lumir 0.2.0"`；
-  分隔符「·」标了 `aria-hidden` 不出现，三段之间只剩一个空格）。modeline 侧同理：路径、meta、
-  版本号被并成一个节点（窄窗 dump：`AXStaticText = "identity.md Markdown · 8 行 · UTF-8 · 0.2.0"`）。
-  因此「版本号在标题栏还是 modeline」只能靠两条互补判据定位：`has "/UTF-8 · $appVersion/"`
-  （该串只可能由 modeline 右段产生）与 `has "/$appName[^\n]{0,4}$appVersion/"`
-  （两者相邻 = 合体在标题栏）——两条在宽 / 窄窗下取值相反，互为反向输入。
+- **AX 树里标识块的粒度（真机实测，2026-12-06 重取；2026-09-26 的旧读数已作废）**：WKWebView **不合并**
+  标题栏的 `ti-name / ti-sep / ti-version` 三段——宽窗 dump 里是同一父节点下的**相邻两个**
+  `AXStaticText`（`- [5] AXStaticText = "Lumir"` 与 `- [6] AXStaticText = "0.22.0"`；分隔符「·」标了
+  `aria-hidden` 不出现）。modeline 侧同理：窄窗 dump 里路径、右段、版本号是三个相邻节点
+  （`"identity.md"` / `"Markdown · 8 行 · UTF-8"` / `"· 0.22.0"`），版本号**不**并进右段。
+  因此「版本号在标题栏还是 modeline」靠三条互补判据定位：宽窗 = 产品名与版本号**相邻同级**
+  （行级结构判据：dump 里缩进相同且紧邻的两行）+ modeline 尾**没有**版本号节点（`node … present: false`）；
+  窄窗 = 存在文本恰为 `· $appVersion` 的 `AXStaticText` 节点（`node … present: true`）+ 标题栏那对
+  相邻节点不再成立。宽 / 窄窗下取值相反。
+- **旧的 `not "/UTF-8 · $appVersion/"` 已换成节点判据（2026-12-06）**：版本号今天从不并进右段，那条串
+  在宽窗与窄窗下都恒不命中 ⇒ 负向断言恒真。实测「宽窗 modeline 尾多出一个 `· 0.22.0` 节点」这一回归
+  形态下它照样 PASS；换成 `node … present: false` 后该形态判红（反向必红读数见证据目录）。
+- **为什么不用 `metaLine` 表达「相邻同级」**：套件里唯一实现 `nextSiblingNode` 的断言是 `metaLine`，
+  它的 `role` 逐字比较要求「文本恰为 role 的节点」全是文本节点且都成对——而 `Lumir` 同时是
+  `AXApplication "Lumir"` / `AXWindow (Lumir)` / `AXWebArea (Lumir)` 的可访问名，`metaLine` 会因这些
+  非文本节点判红。故此处用「缩进相同 + 紧邻」的行级判据（等价于同一父节点下的相邻同级）。
+- **`not "/$appName[^\n]{0,4}$appVersion/"` 现在是恒真守卫**：两个文本今天从不合并，它只在「合并形态」
+  回归时判红。判「版本号在标题栏」不要靠它，靠上面那条相邻同级判据。
 - **`AX 树含产品名` 这类子串断言在这里没有区分度**（REVIEW.md 「断言等价于子串」条）：窗口标题是「Lumir」，
   AX dump 里 `AXApplication "Lumir"` / `AXWindow "Lumir"` / `AXWebArea (Lumir)` / 菜单项都不来自标识块，
   所以「含 Lumir」在标识块整个隐藏时照样 PASS——ACL 漏配那一轮实测正是如此（版本号四条断言全红、
