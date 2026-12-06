@@ -147,16 +147,14 @@ steps:
     do: keys
     keys: ["cmd+q"]
 
-  - name: 留一拍让退出流程走完（app 退出后本步的断言不再读 AX）
-    do: sleep
-    ms: 2500
+  - name: 断言 app 进程已退出（干净 ⌘Q 真的退出，而不是被后面的 restart 收掉）
+    do: expectAppGone
+    timeoutMs: 15000
     expect:
       - label: 退出过程没有留下新的磁盘写入（干净文档的 ⌘Q 不碰文档）
         file: { path: harness-note.md, unchangedSince: docSaved }
-      - label: 边界登记——本套件没有断言「进程已消失」的动词（见文末「已知边界」）
-        file: { path: "env:config.json", exists: true }
 
-  - name: 重启（若上一步的 ⌘Q 已被守卫吞掉，这一步只是把同一实例收掉再起；矩阵语义见文末）
+  - name: 重启（上一步已断言原进程消失；这里只验重启后的恢复）
     do: restart
     expect:
       - label: app 重新起来且编辑器在位（退出 / 重启通道未被本 change 破坏）
@@ -207,12 +205,10 @@ DOM 渲染，落到 AX 要几百毫秒；紧贴按键读 AX 的 `not` 断言会�
 - **dirty 由构造就是持久的**（M278 移除自动保存）：输入之后没有定时器会把 dirty 清掉，因此
   「输入 → Esc」之间不需要与防抖赛跑（与场景 19 的外部改写构造不同，那里是为了让「保存」停顿在
   未闭环态）。
-- **③ 的「进程真的退出」这一半不在本场景的机器判据内**：套件当前没有「断言进程消失」的动词
-  （`scripts/acceptance/lib/**` 不在本 change 的 scope，见 mission scope），`do: restart` 会先
-  `stopApp` 再起，因此它对「⌘Q 自己退出了」与「⌘Q 被吞掉、随后被 stopApp 收掉」这两种现场给出
-  同样的读数。本场景因此只判「干净文档下 ⌘Q 不被守卫拦下（无提示）」+「app 能正常重起、保存内容
-  仍在」；`ps -p <pid>` 的实测读数由跑批 agent 在证据目录里另记（`.local/acceptance/<批次>/`）。
-  补齐这条需要一个新动作（如 `expectAppGone`），已作为套件表达力缺口单独报给 tower。
+- **③ 的「进程真的退出」由 `do: expectAppGone` 机器判定**（change quit-discard-all-dec06）：
+  动作只读 **runner 当前实例**的 pid（`ctx.pid`，场景 YAML 不能传 pid / shell），轮询
+  `kill(pid, 0)` 到进程消失；仍存活即超时 FAIL 并把 pid / 等待时长写进证据。它放在 `restart`
+  之前，因此「⌘Q 自己退出了」与「⌘Q 被吞掉、随后被 stopApp 收掉」不再同形。
 - **不做「只用 ⌘Q 验退出」的替代**：① 判的是「Esc 这条键不引导出路径」，把它并进 ② 就丢掉了
   本缺陷的核心对照（同一个应用、两条键、提示行为必须相反）。
 - **保存的内容是合成串**：`ESC-DIRTY-LINE` 只是判据串，不涉及任何真实 vault 内容（仓库信息

@@ -1677,6 +1677,43 @@ export async function waitForProcessExit(
 }
 
 /**
+ * 进程存活判据：`kill(pid, 0)` 不抛即存在；`EPERM` 说明进程在、只是不归本用户（照样算存活）。
+ * 非法 pid 直接判「不在」——调用方在此之前还会用 [`waitForAppExit`] 的显式校验挡一层。
+ * `kill` 可注入只为自测：本函数**只发信号 0**（探测），不杀任何进程。
+ */
+export function pidAlive(pid, { kill = process.kill } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+/**
+ * 等 **runner 当前实例**的 app 进程退出（change quit-discard-all-dec06 的 884 判据）。
+ *
+ * 为什么必须由套件自持：`do: restart` 会先 `stopApp` 再起，因此「受控命令真的让进程退出」与
+ * 「命令没退出、随后被 stopApp 收掉」在重启后的读数里同形。本函数只读 `kill(pid, 0)`，不杀
+ * 进程、不跑场景提供的 shell；`pid` 只来自 `ctx.pid`（runner 的 launchApp 读数），场景 YAML
+ * 不能传 pid / shell（`--check` 会拒绝这些键）。
+ *
+ * 返回 `{ pid, gone, waitedMs }`；`gone=false` 时由调用方（execute 层）判 FAIL 并写明超时。
+ */
+export async function waitForAppExit(
+  pid,
+  { timeoutMs = 15_000, everyMs = 100, alive = pidAlive, sleepFn = sleep, now = Date.now } = {},
+) {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    throw new InfraError(`waitForAppExit 需要 runner 当前实例的有效 pid，实际 ${JSON.stringify(pid)}`);
+  }
+  const startedAt = now();
+  const gone = await waitForProcessExit(() => alive(pid), { timeoutMs, everyMs, sleepFn, now });
+  return { pid, gone, waitedMs: now() - startedAt };
+}
+
+/**
  * 停 app。进程退出即返回；原 2s / 0.5s 上界与 SIGKILL 兜底不变。
  * - dev：先整组 SIGTERM，再兜底 SIGKILL 残留（只在本次运行的进程组内）。
  * - bundle（M619）：app 由 launchd 启动、**不在本进程组里**，按本次跑批自己的二进制路径精确定位

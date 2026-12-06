@@ -273,8 +273,12 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  「写错文件」变成「恢复时给出错路径的内容」。 */
   const timers = new Map<string, number>();
   /** 在途的崩溃备份写入，按路径（change quit-discard-all-dec06）：退出前的清理必须等完它们，
-   *  否则删除之后迟到的写入会把刚丢弃的内容重新备份出来。 */
-  const backupInFlight = new Map<string, Promise<void>>();
+   *  否则删除之后迟到的写入会把刚丢弃的内容重新备份出来。
+   *
+   *  每条路径保存**全部**在途 promise，而不是只留最新一份：同一路径允许两份备份同时在途
+   *  （用户在先一份写完前继续键入）；只等最新一份时，较旧的那份仍可能在删除之后落盘，
+   *  把刚丢弃的内容重新备份出来。完成时按**对象身份**从集合里移除，不能误删同路径的新项。 */
+  const backupInFlight = new Map<string, Set<Promise<void>>>();
   /** 退出清理阶段：不再排期 / 不再开始任何新备份，直到清理闭环或恢复保护。 */
   let backupsSuppressed = false;
   /** 崩溃备份恢复提示的浮条（换 vault 时整批撤下，避免提示指向旧 vault）。 */
@@ -396,9 +400,18 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
    *  退出清理的 `prepareDiscard` 才能确定「await 完这些 promise 就不会再有迟到写入」。 */
   function trackBackup(path: string): void {
     const task = backupDirty(path);
-    backupInFlight.set(path, task);
+    let tasks = backupInFlight.get(path);
+    if (tasks === undefined) {
+      tasks = new Set();
+      backupInFlight.set(path, tasks);
+    }
+    tasks.add(task);
     const settle = (): void => {
-      if (backupInFlight.get(path) === task) backupInFlight.delete(path);
+      const current = backupInFlight.get(path);
+      if (current === undefined) return;
+      // 按对象身份移除：同路径后起的备份不能被前一份的收尾误删。
+      current.delete(task);
+      if (current.size === 0) backupInFlight.delete(path);
     };
     void task.then(settle, settle);
   }
@@ -412,8 +425,8 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     backupsSuppressed = true;
     const pending: Array<Promise<void>> = [];
     for (const path of paths) {
-      const task = backupInFlight.get(path);
-      if (task !== undefined) pending.push(task);
+      const tasks = backupInFlight.get(path);
+      if (tasks !== undefined) pending.push(...tasks);
     }
     // backupDirty 自己吞掉写失败（失败只记入 recoveryFailures），这里等的是「写入尝试结束」，
     // 与成败无关：失败的写在删除之后不会再落盘，成功的写已经落盘、随后被后端删除。

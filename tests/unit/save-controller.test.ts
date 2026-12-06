@@ -1294,6 +1294,48 @@ test("prepareDiscard：取消待写定时器并 await 在途备份；清理后�
   }
 });
 
+test("prepareDiscard：同路径两份在途、较新先完成时必须继续等较旧一份（不能只等最新）", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const rig = createRig();
+    const calls: Deferred<void>[] = [];
+    rig.backend.handle("recovery_backup", () => {
+      const call = deferred<void>();
+      calls.push(call);
+      return call.promise;
+    });
+    rig.editor.open("a.md", "# A");
+    rig.controller.noteOpened("a.md", "rev-a");
+    rig.editor.edit("a.md", "# A v1");
+    mock.timers.tick(RECOVERY_DEBOUNCE_MS);
+    await flush();
+    rig.editor.edit("a.md", "# A v2");
+    mock.timers.tick(RECOVERY_DEBOUNCE_MS);
+    await flush();
+    assert.equal(calls.length, 2, "前提：同一路径有两份备份在途");
+
+    let prepared: boolean | undefined;
+    const pending = rig.controller.prepareDiscard(["a.md"]).then((ok) => {
+      prepared = ok;
+    });
+    await flush();
+    assert.equal(prepared, undefined, "前提：两份都还没完成");
+
+    // 较新的一份先完成：只留最新一份的实现会在这里错误地放行，随后较旧的一份迟到落盘。
+    calls[1].resolve();
+    await flush();
+    assert.equal(prepared, undefined, "较旧一份仍在写，prepare MUST NOT 返回");
+
+    // 较旧的一份完成后才允许返回。
+    calls[0].resolve();
+    await pending;
+    assert.equal(prepared, true);
+    rig.controller.noteVaultReset();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("prepareDiscard：文档保存在写盘时拒绝开始；保存结束后可重试", async () => {
   const rig = createRig();
   const save = deferred<string>();

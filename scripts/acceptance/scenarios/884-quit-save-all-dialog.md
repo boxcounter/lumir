@@ -190,16 +190,13 @@ steps:
     do: click
     target: { role: AXButton, name: "^放弃并退出$" }
 
-  - name: 留一拍让受控退出走完（app 退出后本步的 AX 断言不再读）
-    do: sleep
-    ms: 2500
-    expect:
-      # 套件没有「断言进程消失」的动词（与 239 同一条边界，见文末）：跑批 agent 在点下最终确认
-      # 前记录原 pid，并在本步之后用 `ps -p <pid>` 复核其消失，证据落 `.local/acceptance/<批次>/`。
-      - label: 边界登记——原 pid 是否消失由跑批 agent 另记（套件无该动词）
-        file: { path: "env:config.json", exists: true }
+  - name: 断言原 app 进程已退出（discard 的受控退出真的结束了进程）
+    do: expectAppGone
+    timeoutMs: 15000
+    # 动作本身只读 runner 当前实例 pid：仍存活即超时 FAIL，证据行记 pid 与等待时长。
+    # 必须在 restart 之前——restart 会先 stopApp，重启后的读数区分不了「命令退出」与「被收掉」。
 
-  - name: 重启（若上一步已退出则重新拉起；若未退出则 stopApp 后拉起）
+  - name: 重启（上一步已断言原进程消失；这里只验重启后的磁盘与恢复提示）
     do: restart
     expect:
       - label: app 重新起来且编辑器在位
@@ -430,7 +427,7 @@ change `quit-discard-all-dec06` 增加第三条**两阶段确认**的出口「�
 | 段 | 用户路径 | 期望 | 本条判据 |
 |---|---|---|---|
 | ① | 两个 dirty 标签按 `⌘Q` | 应用不退出，弹居中确认，三条动作；点「放弃全部并退出…」只进第二确认 | 三条按钮都在 AX；第二确认显示「2 个标签」；两份磁盘逐字节不变（sha256 + mtime） |
-| ② | 第二确认按 Escape；重走后点「放弃并退出」 | Escape 完整取消；最终确认清备份、清镜像、退出；重启后磁盘不含被放弃内容、无恢复提示 | 取消后 dirty 与正文仍在、磁盘不变；重启后两份磁盘都不含 sentinel、不出现「发现未保存的崩溃备份」 |
+| ② | 第二确认按 Escape；重走后点「放弃并退出」 | Escape 完整取消；最终确认清备份、清镜像、退出；**restart 前原 pid 必须已消失**；重启后磁盘不含被放弃内容、无恢复提示 | 取消后 dirty 与正文仍在、磁盘不变；`do: expectAppGone` 以 runner 当前 pid 轮询到 `kill(pid,0)` 失败；重启后两份磁盘都不含 sentinel、不出现「发现未保存的崩溃备份」 |
 | ③ | 重新制造 dirty 后点「保存全部并退出」 | 保存全部仍然生效；discard 没有把保存路径带偏 | 重启后磁盘含 `QDLG-KEEP`、不含早先被放弃的 `QDLG-DIRTY` |
 | ④ | 会话 flush 失败后点主按钮；恢复权限后重试 | 失败留场、错误可见、不自动重试；重试成功后内容落盘 | 可见错误 + `s2:g1:failed` 且无 `g1:ok`；重启后 `QDLG-FAIL` 与 `QDLG-RETRY` 都在盘上 |
 
@@ -448,10 +445,12 @@ change `quit-discard-all-dec06` 增加第三条**两阶段确认**的出口「�
   显式 `sleep 700`，否则一次快速点击会被产品正确吞掉、被误读成缺陷。
 - **Escape 的修饰键 / 焦点交接不属于本条的主判据**：239 已独立覆盖 Escape 的 key-window 前提；
   本场景只用它验「第二确认 Escape = 完整取消」。
-- **原 pid 消失**：套件目前没有「断言进程消失」的动词（与 239 同一条边界），`do: restart` 会先
-  `stopApp` 再起，因此「受控命令真的让进程退出」与「命令没退出、随后被 stopApp 收掉」在读数里
-  同形。跑批 agent 在点最终确认**之前**记录原 pid，在 sleep 步骤之后用 `ps -p <pid>` 另记证据
-  （`.local/acceptance/<批次>/`），并把结论写进批次报告。
+- **原 pid 消失**：由 `do: expectAppGone` 机器判定（change quit-discard-all-dec06）。动作只读
+  **runner 当前实例**的 pid（`ctx.pid`，来自 `launchApp`），用 `kill(pid, 0)` 轮询到进程消失；
+  仍存活即超时 FAIL 并把 pid / 等待时长写进证据。场景 YAML 不能传 pid / shell / command
+  （`--check` 拒绝这些键），也不存在「手工口头报告」或「用一个新 pid 代替」的路径。它必须在
+  `do: restart` 之前——restart 会先 `stopApp` 再起，重启后的读数区分不了「受控命令真的退出」
+  与「命令没退出、随后被 stopApp 收掉」。
 - **恢复提示的判断靠 sticky 语义**：`发现未保存的崩溃备份` 提示是 sticky（用户处置前不消隐）；
   重启后留 2500ms 让启动恢复 / 枚举落定，再看它是否出现。若枚举本身失败，会有独立的「备份枚举
   失败」横幅，不会被本条当成「没有恢复提示」的假绿。

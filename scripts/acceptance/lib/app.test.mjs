@@ -18,11 +18,14 @@ import {
   findBundleAppPid,
   listLumirInstances,
   parseElapsedSeconds,
+  pidAlive,
   readBundleId,
   stopApp,
   straysInClickWindow,
+  waitForAppExit,
   waitForProcessExit,
 } from "./app.mjs";
+import { InfraError } from "./util.mjs";
 
 test("parseElapsedSeconds：[[dd-]hh:]mm:ss → 秒；解析不出给 null", () => {
   assert.equal(parseElapsedSeconds("09:42"), 9 * 60 + 42);
@@ -534,4 +537,64 @@ test("stopApp：handle.binary 是 `.app` 根时按同一归一点收到 exec 之
     unregister: () => {},
   });
   assert.deepEqual(killed[0], [301, "SIGTERM"], "收尸的目标必须是 ps 里那条 lumir-bin 进程");
+});
+
+test("pidAlive：kill(pid, 0) 成功 / EPERM 算存活，ESRCH 与非法 pid 算退出", () => {
+  assert.equal(pidAlive(123, { kill: () => undefined }), true);
+  assert.equal(
+    pidAlive(123, {
+      kill: () => {
+        throw Object.assign(new Error("eperm"), { code: "EPERM" });
+      },
+    }),
+    true,
+    "EPERM 说明进程在、只是不归本用户：照样算存活",
+  );
+  assert.equal(
+    pidAlive(123, {
+      kill: () => {
+        throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      },
+    }),
+    false,
+  );
+  let called = false;
+  const kill = () => void (called = true);
+  assert.equal(pidAlive(0, { kill }), false);
+  assert.equal(pidAlive(-1, { kill }), false);
+  assert.equal(pidAlive(1.5, { kill }), false);
+  assert.equal(called, false, "非法 pid 不得发信号");
+});
+
+test("waitForAppExit：按轮询等到进程消失；超时如实 gone=false；非法 pid 抛 InfraError", async () => {
+  let nowValue = 0;
+  const sleeps = [];
+  const sequence = [true, true, false];
+  let index = 0;
+  const result = await waitForAppExit(4242, {
+    alive: () => sequence[index++] ?? false,
+    timeoutMs: 1000,
+    everyMs: 10,
+    now: () => nowValue,
+    sleepFn: async (ms) => {
+      sleeps.push(ms);
+      nowValue += ms;
+    },
+  });
+  assert.deepEqual(result, { pid: 4242, gone: true, waitedMs: 20 });
+  assert.deepEqual(sleeps, [10, 10], "只在进程仍存活时等下一拍");
+
+  let timeoutNow = 0;
+  const timeout = await waitForAppExit(4242, {
+    alive: () => true,
+    timeoutMs: 15,
+    everyMs: 10,
+    now: () => timeoutNow,
+    sleepFn: async (ms) => {
+      timeoutNow += ms;
+    },
+  });
+  assert.deepEqual(timeout, { pid: 4242, gone: false, waitedMs: 15 }, "超时不得伪装成已退出");
+
+  await assert.rejects(() => waitForAppExit(0, { alive: () => true }), InfraError);
 });

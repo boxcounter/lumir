@@ -41,7 +41,10 @@
 7. **测试**：quit-flow 单测（单飞 / 失败 / 代次 / 在途 / 后备保护）、save-controller 单测
    （debounce 取消 / await 在途 / 抑制与恢复）、Rust 单测（删完才清镜像 / 失败不清 / 路径校验）、
    Chromium + 真 WebKit 结构场景（两阶段 / 焦点 / Tab / Escape / 重复事件 / busy / 失败 / 三主题
-   danger 与 eink 规则）、真机 884 两 dirty 标签 / 零写盘 / 原 pid 消失 / 重启无恢复提示。
+   danger 与 eink 规则）、真机 884 两 dirty 标签 / 零写盘 / 原 pid 消失 / 重启无恢复提示；
+   acceptance 套件新增 `do: expectAppGone`（只读 runner 当前实例 pid，场景不能传 pid / shell），
+   884 在最终确认后、restart 前用它机器判定原进程已退出（restart 会先 stopApp，重启后的读数
+   无法区分「命令退出」与「被收掉」）。
 8. **视觉基线**：本轮只产候选（初始 + 第二确认 × 三主题），**不更新**；基线更新留待 Alex 过目。
 
 ## Non-goals
