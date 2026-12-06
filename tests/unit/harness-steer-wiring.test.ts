@@ -440,6 +440,102 @@ test("反向：把 live 的 not_run 分支去掉 / 把尾注改掉，本层必�
     "尾注改掉后判据必须如实判红（MUST NOT 用「已停止」文案）",
   );
 });
+// ── 收口转新一轮必须自己开轮次闸门（真机 2026-12-07 首跑 J1）─────────────────
+
+test("批次轮发 auto_turn_started：前端据此开闸门，后续 text_chunk 不被丢", () => {
+  // 后端在批次轮的循环之前发一次 `auto_turn_started`（复用既有事件，MUST NOT 新增类型）——
+  // 该发射的次序由 Rust 单测 `steer_batch_turn_emits_auto_turn_started_before_any_content_event`
+  // 钉住（批次轮在任何内容事件之前发出）。本条只判**前端**这一跳。
+  // 前端：记账层把它映射成 `turn_started`（闸门 + 相位的唯一写点）。
+  assert.match(
+    stripComments(functionBodyOf(PANEL_SOURCE, "accountEventOf")),
+    /case "auto_turn_started":\s*\n\s*return \{ type: "turn_started" \};/,
+    "accountEventOf 必须把 auto_turn_started 映射成 turn_started",
+  );
+  // 投影层：`turn_started` 把闸门置真（`terminal` 才置假）——上一轮 done 置假、本轮重新打开。
+  const project = stripComments(functionBodyOf(PANEL_SOURCE, "projectActivity"));
+  assert.match(project, /case "turn_started":[\s\S]{0,300}?turnOpen = true;/, "turn_started 必须开闸门");
+  assert.match(project, /case "terminal":[\s\S]{0,120}?turnOpen = false;/, "终态才关闸门");
+  // handleEvent 里必须有 auto_turn_started 的 case（否则 default 走 uncoveredEventType）。
+  assert.match(
+    stripComments(HANDLE),
+    /case "auto_turn_started":/,
+    "handleEvent 必须有 auto_turn_started 的 case",
+  );
+  // 闸门确实管 text_chunk（否则「开闸门」这条断言没有意义）。
+  const gated = PANEL_SOURCE.slice(
+    PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES"),
+    PANEL_SOURCE.indexOf("]);", PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES")) + 3,
+  );
+  assert.match(gated, /"text_chunk"/, "text_chunk 必须在轮次闸门集合里（否则闸门无关）");
+  assertNoMatch(gated, /steer_queued|steer_consumed/, "两个 steer 事件仍不进轮次闸门");
+});
+
+test("反向：把 accountEventOf 的 auto_turn_started 映射去掉 / 把 handleEvent 的 case 去掉，本层必须判红", () => {
+  const withoutMapping = PANEL_SOURCE.replace(
+    '      case "auto_turn_started":\n        return { type: "turn_started" };',
+    "",
+  );
+  assert.notEqual(withoutMapping, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/case "auto_turn_started":\s*\n\s*return \{ type: "turn_started" \};/.test(
+      stripComments(functionBodyOf(withoutMapping, "accountEventOf")),
+    ),
+    "去掉记账映射后判据必须如实判红",
+  );
+  // 两处都要去（`accountEventOf` 与 `handleEvent` 各有一个同名 case，`String.replace` 只替第一处）。
+  const withoutCase = PANEL_SOURCE.split('      case "auto_turn_started":\n').join("");
+  assert.notEqual(withoutCase, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/case "auto_turn_started":/.test(stripComments(functionBodyOf(withoutCase, "handleEvent"))),
+    "去掉 handleEvent 的 case 后判据必须如实判红",
+  );
+});
+
+// ── live 分派必须保留 not_run（真机 2026-12-07 首跑 J2）────────────────────────
+
+test("live 分派原样透传 not_run（钉分派行本身，不只是「分支存在」）", () => {
+  // 分派行：status 必须是三值透传，MUST NOT 钉成 `done ? "done" : "started"`（那会把 not_run 吞成
+  // started——真机 908 现场：transcript 上只剩进行态蓝点、没有 D1134 尾注）。
+  const dispatch = stripComments(HANDLE);
+  assert.match(
+    dispatch,
+    /appendToolCall\(\s*\n\s*typeof event\.name === "string" \? event\.name : "\?",\s*\n\s*event\.status === "done" \|\| event\.status === "not_run" \? event\.status : "started",/,
+    "live 分派必须原样透传 done / not_run，未知值落 started 兜底",
+  );
+  assertNoMatch(
+    dispatch,
+    /event\.status === "done" \? "done" : "started"/,
+    "MUST NOT 把状态钉回两值（那会吞掉 not_run）",
+  );
+  // 签名接受三值 + 共用渲染出口（与恢复路径同形）。
+  assert.match(
+    stripComments(functionBodyOf(PANEL_SOURCE, "appendToolCall")),
+    /status: "started" \| "done" \| "not_run"/,
+    "appendToolCall 的 status 形参必须接受 not_run",
+  );
+  const row = functionBodyOf(PANEL_SOURCE, "createNotRunToolRow");
+  assert.match(stripComments(row), /lumir-hp-tool-row is-not-run/, "独立行类");
+  assert.match(stripComments(row), /t\("D1134"\)/, "尾注 D1134「未执行：被你的消息打断」");
+  // 恢复路径同出口（恢复渲染与默认渲染一致）。
+  assert.match(
+    stripComments(functionBodyOf(PANEL_SOURCE, "appendRestoredToolRow")),
+    /if \(status === "not_run"\) \{[\s\S]{0,400}?createNotRunToolRow\(name, summary\)/,
+    "恢复路径的 not_run 分支走同一处 createNotRunToolRow",
+  );
+});
+
+test("反向：把 live 分派钉回两值，本层必须判红", () => {
+  const pinned = PANEL_SOURCE.replace(
+    'event.status === "done" || event.status === "not_run" ? event.status : "started",',
+    'event.status === "done" ? "done" : "started",',
+  );
+  assert.notEqual(pinned, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    /event\.status === "done" \? "done" : "started"/.test(stripComments(functionBodyOf(pinned, "handleEvent"))),
+    "钉回两值后判据必须如实判红",
+  );
+});
 // ── 判别键 preempted 的反向输入 ──────────────────────────────────────────────
 
 test("反向：把 preempted 判别键从事件联合里去掉，本层必须判红", () => {

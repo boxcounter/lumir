@@ -10488,9 +10488,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // （模型先调工具后说话）——先立一条空 agent 消息，正文 chunk 随后开新段落在
         // 工具块之后（M374：工具行保持在它发生的文本段之前的原位）。
         ensureStreamingMessage();
+        // 状态**原样透传**（真机 2026-12-07 现场：908 的 `not_run` 被钉成 `done ? "done" : "started"`
+        // 吞掉，transcript 上只剩进行态蓝点、没有 D1134「未执行」尾注；后端数据与恢复路径分支都在，
+        // 只有 live 分派这一跳丢了）。三值闭集合 `started` / `done` / `not_run`——未知值落 `started`
+        // 兜底（旧载荷宽容）。
         appendToolCall(
           typeof event.name === "string" ? event.name : "?",
-          event.status === "done" ? "done" : "started",
+          event.status === "done" || event.status === "not_run" ? event.status : "started",
           typeof event.summary === "string" ? event.summary : "",
           typeof event.call_id === "string" ? event.call_id : null,
           event.web,

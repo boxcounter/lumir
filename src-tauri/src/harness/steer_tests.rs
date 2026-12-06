@@ -1372,6 +1372,57 @@ fn snapshot_withdraw_target_panel_points_at_the_first_batch_item() {
     assert_eq!(json["withdraw_target_panel"], serde_json::json!(target));
 }
 // ---------------------------------------------------------------------------
+// J 批（真机 2026-12-07 首跑）：收口转新一轮必须自己打开轮次闸门
+// ---------------------------------------------------------------------------
+
+/// 批次轮必须在**任何内容事件之前**发出 `auto_turn_started`（真机 2026-12-07 现场：901 / 903 /
+/// 905 / 906 后端起了新一轮、留存里第二轮响应已落盘，界面却只有待注入气泡、没有回复）。
+/// 根因：上一轮 `done` 已把闸门置假，本轮没有用户发送动作 ⇒ 前端 `turnOpen` 保持假 ⇒ 第二轮的
+/// `text_chunk` 被 `GATED_EVENT_TYPES` 丢弃（`steer_consumed` 不在闸门集合，所以气泡在、回复不在）。
+#[test]
+fn steer_batch_turn_emits_auto_turn_started_before_any_content_event() {
+    let fx = Fixture::new("batch-gate");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut ctx = SessionContext::new(&sink, &fx.runtime, &fx.scope, &fx.config);
+    let items = vec![fx.pending("req-gate", "STEER-GATE")];
+    let script = r#"{"responses": [{"text": "批次轮的正文。"}]}"#;
+    let mut client = super::llm::MockClient::from_str(script, "batch-gate").unwrap();
+    let _ = turn::run_turn_core_with_mode(
+        &mut ctx,
+        &fx.config,
+        TurnInput::SteerBatch { items },
+        TurnOrigin::Interactive,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let events = seen.lock().unwrap().clone();
+    // 批次轮必须发出 `auto_turn_started`（前端据此开闸门；MUST NOT 新增事件类型）。
+    let gate_idx = events
+        .iter()
+        .position(|event| event["type"].as_str() == Some("auto_turn_started"))
+        .expect("批次轮必须发 auto_turn_started（否则前端闸门关闭、正文分片被丢）");
+    // 它必须在**任何内容事件之前**：`steer_consumed`（批次条目）与 `text_chunk` 都排在它之后。
+    let first_content = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event["type"].as_str(),
+                Some("text_chunk") | Some("reasoning_chunk") | Some("tool_call")
+            ) || (event["type"].as_str() == Some("steer_consumed"))
+        })
+        .expect("批次轮必须有内容事件");
+    assert!(
+        gate_idx < first_content,
+        "auto_turn_started 必须早于任何内容事件与 steer_consumed：gate={gate_idx} first_content={first_content} events={events:?}"
+    );
+    // 载荷形状与既有自动回合同形（`chain_index` 在场；本路径不是唤醒链的一环，记 0）。
+    assert_eq!(events[gate_idx]["chain_index"], serde_json::json!(0));
+}
+
+// ---------------------------------------------------------------------------
 // H 批（Alex 2026-12-06 裁决 (b)）：抢占时保留未执行的 tool call + 合成配对输出
 // ---------------------------------------------------------------------------
 

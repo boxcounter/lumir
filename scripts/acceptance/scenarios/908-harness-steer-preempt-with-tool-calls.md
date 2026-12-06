@@ -115,14 +115,17 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"lumir_steer_injected":true' }
       - label: 注入项进第二条 llm_request
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q908-STEER/' }
-      - label: 被抢占的调用**保留调用项**（Alex 2026-12-06 裁决 (b)）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call",.*vault_read/' }
-      - label: 每个调用项都有**配对**的 function_call_output（无悬空对）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call_output".*steer_interrupted/' }
+      - label: 被抢占的调用**保留调用项 + 配对输出**（Alex 2026-12-06 裁决 (b)）；结构化判据，键序无关
+        file:
+          path: "env:harness/sessions/*/*.jsonl"
+          jsonlOutput: { tool: "vault_read", has: { code: "steer_interrupted" } }
+      - label: 每个调用项都有**配对**的 function_call_output（无悬空对）——`tool` 作用域遇 call_id 配不上
+          function_call 的孤儿输出即 FAIL
+        file:
+          path: "env:harness/sessions/*/*.jsonl"
+          jsonlOutput: { has: { code: "steer_interrupted" } }
       - label: 配对输出的内容是「未执行」口径
         file: { path: "env:harness/sessions/*/*.jsonl", has: '未执行：被你的消息打断' }
-      - label: 调用项成组在输出项之前，steer 项在其后（项序合同）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*"type":"function_call",.*"type":"function_call_output".*q908-STEER/' }
       - label: 半截回答的标注仍在（终态对账后以留存为准）
         ax: { has: "被你的消息打断" }
       - shot: 04-同轮继续
@@ -167,9 +170,17 @@ steps:
   （REVIEW.md「断言等价于子串 / 没有区分度」条）。
 - **区分度自证**：`llm_response` 记录里带 `tool_calls`（模型当时回的是什么，如实留存）——
   场景断言它在场，证明「不执行 / 保留调用项 + 配对输出」这几条判据不是空过。
-- **项序单行正则**：`"kind":"llm_request".*"type":"function_call",.*"type":"function_call_output".*q908-STEER`
-  在同一行内同时钉住「调用项在输出项之前」与「steer 项在两者之后」（`matcher()` 对 `/…/` 形态加 `m` flag，
-  `.` 不跨行）。
+- **结构化判据、键序无关**（真机 2026-12-07 现场）：落盘项按 serde 的字母序输出键——
+  `{"arguments":…,"call_id":…,"name":…,"type":"function_call"}`（`type` 是**最后一个**键，后面直接
+  `}`）与 `{"call_id":…,"output":"…steer_interrupted…","type":"function_call_output"}`（正文在
+  `type` **之前**）。写死 `"type":"function_call",`（带尾逗号）或「正文在 type 之后」的正则恒不命中。
+  因此「保留调用项 + 配对输出 + 无悬空对」改用套件的结构化 JSONL 匹配 `file.jsonlOutput`
+  （`collectToolOutputs` 解析 `llm_request.messages[]`、按 `call_id` 配对、**解析字符串化的
+  `output`** 后按字段子集比；`tool` 作用域遇孤儿输出即 FAIL）。
+- **跨项次序（调用项成组在输出项之前、steer 项在其后）不在本层判**：`file` / `jsonlOutput` 都无法
+  在**不假设键序**的前提下表达「跨 items 的先后」，该判据由 Rust 单测
+  `preempted_calls_are_retained_with_paired_not_run_outputs` 精确钉住（`max(call_idx) < min(out_idx)`
+  且 steer 项在全部调用/输出项之后）。套件层只判「无悬空对」。
 - **`preempted: true` 的可观测后果**：「被你的消息打断」标注只在 `steer_consumed` 的
   `preempted === true`（或快照 `status = "steer_interrupted"`）时挂上，因此它就是判别键的
   机器读数。

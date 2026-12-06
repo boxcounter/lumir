@@ -1118,6 +1118,24 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
     // 用户回合开始：排队中的后台通知必须在 user 消息**之前**并入历史（design §12.6.2），
     // 并取消待起唤醒、清零链计数。自动回合的链计数已在调度器起回合时推进。
     // 重试回合**不**并入排队通知（design §5.3：重试只补发失败的那次往返，不等待、不并入）。
+    // 收口转新一轮（steer §2.5）必须**自己打开轮次闸门**（真机 2026-12-07 现场：901 / 903 /
+    // 905 / 906 后端起了新一轮、留存里第二轮响应已落盘，界面却只有待注入气泡、没有回复）。
+    // 根因：上一轮 `done` 已把闸门置假，本轮没有用户发送动作 ⇒ 前端 `turnOpen` 保持假 ⇒ 第二轮的
+    // `text_chunk` 被 `GATED_EVENT_TYPES` 丢弃（`steer_consumed` 不在闸门集合，所以气泡在、回复不在）。
+    //
+    // 复用既有的 `auto_turn_started` 事件（它的存在理由正是「自动回合没有用户发送动作，`done` 之前
+    // 的内容事件否则会被轮次闸门丢弃」），MUST NOT 新增事件类型。发在**循环之前**：早于任何内容
+    // 事件与 `steer_consumed`（批次条目）；上一轮的 `done` 已先到，闸门随后重新打开。
+    //
+    // 落点在循环本体而不是线程体（`run_turn_inner`）：线程体需 `AppHandle`、零单测覆盖，而这里是
+    // **所有**批次轮的必经之路，且「早于任何内容事件」这条次序可直接被单测钉住。
+    if matches!(input, TurnInput::SteerBatch { .. }) {
+        ctx.sink().emit(serde_json::json!({
+            "type": "auto_turn_started",
+            // 收口转新一轮不是唤醒链的一环；链序号无读数可给，记 0（前端只用它开闸门与相位）。
+            "chain_index": 0,
+        }));
+    }
     let mut preloaded: Option<String> = None;
     let mut resumed_user_text: Option<String> = None;
     let mut parts: Option<DeliveryInput> = None;
