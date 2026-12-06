@@ -32,7 +32,7 @@
 - [x] 5.3 Chromium：外部菜单首项 / 右键不改上下文 / 切换后目标行可见且旧标签作废 / 无归属只提示 / dirty 取消不切换
 - [x] 5.4 真机场景 898：dirty 守卫、取消、切换后树头部与目标行、外部标签作废；`--check` 与 COVERAGE 生成通过
 - [x] 5.5 别名回归：Rust `read_external_text` 断言返回 canonical 真实路径；Chromium 用 `externalCanonicalPaths` 造 `/tmp` → `/private/tmp`，断言归属解析成功且会话路径 / tooltip 仍是用户输入
-- [x] 5.6 canonical 映射缺失回归：原始 `/tmp` 输入故意命中诱饵注册根；恢复 raw-path fallback 时场景 FAIL，删除 fallback 后不切换、不定位、只给无归属提示（`red-raw-fallback.log` / `green-raw-fallback-restored.log`）
+- [x] 5.6 canonical 映射缺失回归：从真实空工作区打开外部文件，缺 canonical 时不把无路径占位会话当目标，仍正常创建外部标签；原始 `/tmp` 输入故意命中诱饵注册根，菜单不切换、不定位、只给无归属提示。恢复 raw-path fallback 或无条件 `sessionForPath(canonicalPath)` 均实测 FAIL，修复后 PASS（`red-raw-fallback.log` / `green-raw-fallback-restored.log` / `p2b-red-unconditional-sessionforpath.log` / `p2b-green-restored.log`）
 
 ## 6. 验证
 
