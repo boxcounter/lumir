@@ -51,14 +51,14 @@
 ### Requirement: 首启工作区初始构成
 
 首个 vault 装载完成且 content pane 没有任何带路径的标签时，系统 SHALL 在 content pane 呈现首启
-tips：与普通无 Tab、空 vault、双 pane 完全相同的四条 Lumir 特有功能，顺序为 Outline、Quote to
-chat、Knowledge links、Harness pane。只有 Outline 与 Harness 可显示从产品默认绑定表派生的键位；
-Quote 显示选择文本手势，Knowledge links 显示 `[[`。tips MUST NOT 包含 Quick Open、文件内查找、
-设置、vault 切换、`⌘/` 查看全部等通用快捷键或右键新建提示，MUST NOT 提供 Open note / New note
+tips：与普通无 Tab、空 vault、双 pane 完全相同的五条 Lumir 特有功能，顺序为 Outline、Quick open、
+Knowledge links、Split pane、Close pane。Outline、Quick open、Split pane 与 Close pane 可显示从产品
+默认绑定表派生的键位；Knowledge links 显示 `[[`。tips MUST NOT 包含文件内查找、设置、vault 切换、
+`⌘/` 查看全部等通用快捷键或右键新建提示，MUST NOT 提供 Open note / New note
 按钮、输入框或可编辑元素。布局可按 pane 容量退让，但内容、顺序与中英文语义不变。
 
 tips MUST NOT 新增 pane，也 MUST NOT 覆盖 harness pane；它 SHALL 只覆盖 root doc pane。共享表面
-SHALL 是由可见 `h2` 命名的 `role=region`，四项有列表与 `h3` 语义；region 仅 `tabindex=-1`，用于
+SHALL 是由可见 `h2` 命名的 `role=region`，五项有列表与 `h3` 语义；region 仅 `tabindex=-1`，用于
 程序焦点归还而不进入 Tab 序，被覆盖编辑器宿主 SHALL 为 `inert`，避免正文焦点 / 输入与读屏旁路。
 
 tips SHALL 没有关闭钮、没有第二动作；打开首个文档（content pane 出现带路径的标签）时 SHALL 单帧
@@ -77,7 +77,7 @@ tips SHALL 没有关闭钮、没有第二动作；打开首个文档（content p
 #### Scenario: 首启空工作区呈 tips 与默认 harness
 
 - **WHEN** 首个 vault 装载完成，且没有恢复出任何带路径的标签
-- **THEN** content pane 显示与普通 / 双 pane 完全相同的四条产品特有 tips；tips 只覆盖 root doc
+- **THEN** content pane 显示与普通 / 双 pane 完全相同的五条产品特有 tips；tips 只覆盖 root doc
   pane，harness pane 按 1:1 仍可见；MUST NOT 出现 Open note / New note 按钮或通用快捷键提示
 
 #### Scenario: 打开首个文档即撤下 tips
@@ -111,5 +111,5 @@ tips SHALL 没有关闭钮、没有第二动作；打开首个文档（content p
 #### Scenario: 老用户空 vault 不出现首启 tips
 
 - **WHEN** 非首启的空 vault 装载完成
-- **THEN** 呈现与普通无 Tab 相同的共享四条 tips，无按钮、无通用快捷键；MUST NOT 继承首启专属
+- **THEN** 呈现与普通无 Tab 相同的共享五条 tips，无按钮、无通用快捷键；MUST NOT 继承首启专属
   生命周期或默认展开 harness pane

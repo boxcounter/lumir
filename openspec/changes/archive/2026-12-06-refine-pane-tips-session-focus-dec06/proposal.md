@@ -57,11 +57,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是：实现与验收注释收尾已提交 | `f1971fd91f190e531abfc0a42bbb06e643e5d476`、`7057d83d` |
+| implemented | 是：已合并 | 实现 `f1971fd91f190e531abfc0a42bbb06e643e5d476`；合并 `79f23baf` |
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
 | native PASS | 是：最终整栈场景 897 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/897-refine-harness-new-session-focus/status.txt` |
-| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
+| archived | 归档已执行，待提交后审计 | 包装器 +1/~3/-0，修链 0 处；审计读数待填 |
 
 ### 归档前五要件
 
