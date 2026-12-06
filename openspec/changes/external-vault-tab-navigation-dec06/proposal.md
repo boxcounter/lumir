@@ -15,7 +15,9 @@
 > 实现期修正（2026-12-06 native r1）：真机场景 898 暴露注册表根是 canonicalize 后的
 > `/private/tmp/...`，而外部会话路径是用户输入的 `/tmp/...`，原实现按字符串前缀把它误判成
 > 「未注册」。修正为消费 `fs_read_external` 已做过的 canonicalize 结果（返回值新增 `path`），
-> 归属解析用真实路径；`session.path` 仍保留用户输入（悬停 / 去重 / 行号跳转不变）。
+> 归属解析用真实路径；`session.path` 仍保留用户输入（悬停 / 原键查找 / 行号跳转不变）。
+> 最终评审另关闭两条 fail-closed 边界：WeakMap 缺映射不退回原始路径；canonical 缺失时读盘后
+> 去重整体跳过 canonical 查询，避免 `sessionForPath(undefined)` 误中空工作区占位会话。
 
 ## Why
 
