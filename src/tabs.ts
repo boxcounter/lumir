@@ -452,6 +452,10 @@ export function createTabs(deps: TabsDeps): TabsHandle {
         tab.className = "tab";
         tab.dataset.path = path;
         tab.classList.toggle("is-active", isActive);
+        // 收缩下限的状态面（change adaptive-tab-width-dec06）：dirty / vault 外只读。
+        // 两者当前互斥（外部会话恒不 dirty），CSS 仍为未来组合留了 79px 基数的规则。
+        tab.classList.toggle("is-dirty", session.dirty);
+        tab.classList.toggle("is-readonly", session.external === true);
         // 闪烁态按会话对象重新施加：`renderTabs` 是全量重建，不能只靠上一次挂上的 class。
         if (session === flashed) tab.classList.add("is-flash");
         tabEls.set(session, tab);

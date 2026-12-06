@@ -564,7 +564,11 @@ body {
   align-items: center;
   /* 定稿 .tab（index.html:145-154）：内 gap 7、左右 padding 12。 */
   gap: 7px;
-  flex: 0 0 auto;
+  /* Stage 1（change adaptive-tab-width-dec06）：空间足够时 flex-basis auto 仍是内容宽，
+     与 0 0 auto 的静止态逐像素一致；空间不足时才允许收缩，下限由下面的状态规则给。
+     不动 padding / gap / 字号 / 高度 / 关闭钮 / 图标 / max-width 230。 */
+  flex: 0 1 auto;
+  min-width: calc(49px + 2.5em);
   max-width: 230px;
   height: var(--layout-tab-h);
   padding: 0 var(--sp-6);
@@ -605,6 +609,21 @@ body {
   border-color: var(--border);
   box-shadow: var(--shadow-pop);
   font-weight: var(--fw-medium);
+}
+/* 标签收缩下限（change adaptive-tab-width-dec06 的 Stage 1）：基数只含既有 chrome——
+   左右 padding 24 + 上下边框 2 + tab 与关闭钮之间的 gap 7 + 关闭钮 16 = 49；dirty 再加
+   圆点 6 + gap 7 = 62；只读锁再加图标 10 + gap 7 = 66；名字至少留 2.5em。
+   `:not(.is-readonly)` 让 dirty+lock 的未来组合不会被 dirty 规则覆盖；组合态按两者
+   chrome 之和给 79（24+2+7+16+13+17），保证圆点 / 锁 / 关闭钮都仍完整可见。
+   这两条只改 min-width，不改任何静止态盒模型；空间足够时 flex-basis auto 仍取内容宽。 */
+.tab.is-dirty:not(.is-readonly) {
+  min-width: calc(62px + 2.5em);
+}
+.tab.is-readonly {
+  min-width: calc(66px + 2.5em);
+}
+.tab.is-dirty.is-readonly {
+  min-width: calc(79px + 2.5em);
 }
 :root[data-theme="eink"] .tab.is-active {
   border-width: 1.4px;
