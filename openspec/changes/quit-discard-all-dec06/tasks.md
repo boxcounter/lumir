@@ -43,5 +43,6 @@
       WebKit 真机 UA 3/3（`quit-dialog-escape-nov27`）。
 - [x] 2.4 初始 / 第二确认 × 三主题候选截图已产出到 `.local/reviews/quit-discard-all-dec06/`；
       不更新视觉基线，待 Alex 过目。
-- [ ] 2.5 完整 `scripts/gate.sh visual` 与真机 884；按本批指示留给主会话，不勾。
-- [ ] 2.6 节点 2（归档 / CI）留待归档阶段，不勾。
+- [x] 2.5 主会话真机 884 / 239 复跑 PASS（79 / 35 断言），含 `expectAppGone` 原进程退出判据；证据落主仓 `.local/acceptance/2026-12-06-quit-discard-native-r2/`。
+- [ ] 2.6 完整 `scripts/gate.sh visual` 留待主会话在基线批准后执行。
+- [ ] 2.7 节点 2（归档 / CI）留待归档阶段，不勾。
