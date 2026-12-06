@@ -396,7 +396,6 @@ test("动作类程序 MUST NOT 读 AX 树（反向必红：读树会让套件刚
   const actionPrograms = [
     programs.clickProgram({ pid: 1, windowId: "9", elementId: "3" }),
     programs.clickProgram({ pid: 1, windowId: "9", globalPoint: { x: 1, y: 2 } }),
-    programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "3", text: "x" }),
     programs.setValueProgram({ pid: 1, windowId: "9", elementId: "3", value: "x" }),
     programs.performActionProgram({ pid: 1, windowId: "9", elementId: "3", action: "AXRaise" }),
     programs.pressKeyProgram({ pid: 1, key: "a", modifiers: [] }),
@@ -404,8 +403,10 @@ test("动作类程序 MUST NOT 读 AX 树（反向必红：读树会让套件刚
   for (const p of actionPrograms) {
     assert.ok(!/getAccessibilityTree/.test(p.code), "动作程序里出现了 getAccessibilityTree：" + p.description);
   }
-  // 反向必红：只有 scroll 例外（它必须自验位移），且这条例外是显式的。
+  // 反向必红：只有两个例外，且都是显式的——scroll（自验位移）与 type_text（自验注入落地，
+  // 2026-12-07 返修 P1-1）。两者都在动作**之后**才读树，不影响动作本身用套件刚拿到的 index。
   assert.match(programs.scrollProgram({ pid: 1, windowId: "9", globalPoint: { x: 1, y: 2 }, dy: -1 }).code, /getAccessibilityTree/);
+  assert.match(programs.typeTextProgram({ pid: 1, windowId: "9", text: "x" }).code, /getAccessibilityTree/);
 });
 
 test("驱动只实现套件的 8 个工具；未知工具名回 isError", async () => {
@@ -603,4 +604,56 @@ test("坐标点击先 activate 再点：这条通道的语义是真实鼠标点�
     !/await app\.activate\(\);[\s\S]*win\.click\(\[px, py\]/.test(without),
     "去掉 activate 后判据即不成立——这条断言靠它才有区分度",
   );
+});
+
+// --------------------------------------------------------------------------
+// 独立评审 P1-1（2026-12-07 返修）：type_text 三条分支统一 activate + 落地自验
+// --------------------------------------------------------------------------
+
+test("type_text 三条分支都在 typeText 之前 activate（最常用的无 index / 无坐标形态原先既不点也不激活）", () => {
+  const branches = [
+    ["无 index / 无坐标（最常用）", programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" })],
+    ["index", programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", text: "hi" })],
+    ["坐标", programs.typeTextProgram({ pid: 1, windowId: "9", globalPoint: { x: 10, y: 20 }, text: "hi" })],
+  ];
+  for (const [name, prog] of branches) {
+    const activateAt = prog.code.indexOf("await app.activate();");
+    const typeAt = prog.code.indexOf("app.typeText(");
+    assert.ok(activateAt >= 0, name + "：缺 activate");
+    assert.ok(activateAt < typeAt, name + "：activate 必须在 typeText 之前");
+  }
+  // 反向必红：把 activate 去掉，判据必须不成立。
+  const without = branches[0][1].code.replace("await app.activate();\n", "");
+  assert.notEqual(without, branches[0][1].code, "反向用例必须真的改动了程序");
+  assert.ok(without.indexOf("await app.activate();") < 0, "去掉后判据即不成立");
+});
+
+test("type_text 落地自验：注入前后比对目标控件 value，纹丝不动回 ok:false（纪律 ③）", () => {
+  const prog = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" });
+  assert.match(prog.code, /const beforeTree = await readTree\(win\)/, "注入前必须读一次树");
+  assert.match(prog.code, /const afterTree = await readTree\(win\)/, "注入后必须再读一次");
+  assert.match(prog.code, /const landed = before !== after/, "ok 必须由前后差决定——能力侧只自报 dispatched，不验就是假绿");
+  assert.match(prog.code, /ok: landed/, "ok 必须绑到 landed，不是绑到 res.dispatched");
+  assert.match(prog.code, /const before = targetValue\(beforeTree\)/, "指纹取目标控件的 value（给了 elementId 就比那个元素，否则比 focused 节点）");
+  // 取 before 的时机：点击与 clear 之后、typeText 之前——否则 clear 会把「没注入」伪装成「有变化」。
+  const clearAt = prog.code.indexOf('app.pressKey("backspace")');
+  const beforeAt = prog.code.indexOf("const beforeTree");
+  const typeAt = prog.code.indexOf("app.typeText(");
+  assert.ok(beforeAt > 0 && beforeAt < typeAt, "before 必须在 typeText 之前");
+  const clearProg = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi", clear: true });
+  assert.ok(clearProg.code.indexOf('app.pressKey("backspace")') < clearProg.code.indexOf("const beforeTree"), "clear 必须在取 before 之前");
+  assert.ok(clearAt === -1 || beforeAt > 0);
+  // 反向必红：把自验拿掉（恒 ok:true）必须被拦下。
+  const tampered = prog.code.replace("const landed = before !== after;", "const landed = true;");
+  assert.notEqual(tampered, prog.code);
+  assert.ok(!/const landed = before !== after/.test(tampered), "自验被拿掉的程序不再含这条判据——测试因此会红");
+});
+
+test("type_text 落地自验的判据形状：目标控件定位（elementId / focused）与整树指纹兜底", () => {
+  const byIndex = programs.typeTextProgram({ pid: 1, windowId: "9", elementId: "7", text: "hi" });
+  assert.match(byIndex.code, /const wanted = "7"/, "给了 index 就比那个元素");
+  const plain = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" });
+  assert.match(plain.code, /const wanted = null/, "没给 index 就比 focused 节点");
+  assert.match(plain.code, /focused\\b/, "focused 节点的定位判据要在程序里");
+  assert.match(plain.code, /targetValue\(beforeTree\) \?\? treeFingerprint\(beforeTree\)/, "定位不到时退回整树 role|value 指纹，不静默当成功");
 });

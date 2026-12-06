@@ -10,10 +10,14 @@
 > - 范围：先中性化驱动发现与报错口径，再做 DSH shim，**两个 commit**。
 > - 「KimiCU 真对照在本机跑不了」写进 Non-goals 与节点 2 记录。
 > - steer 的 native PASS 排期采纳 **B**：等本 change 的 shim 落地并双驱动对照跑过，steer 再合并。
-> - **验收基线取 (a)（Alex 2026-12-06 裁）**：本 change 的验收基线写成「DSH 驱动下 core 批 =
->   26 PASS + 7 条 oracle 陈旧（与驱动无关）」，逐条归因与证据指针见 `tasks.md` §3 的基线表。
->   7 条里 34 / 39 / 96 / 726 有本机可核的一手证据，117 有「输入已落地」的一手证据；224 / 64 的失败面
->   落在套件自己的 CGEvent 通道 + 像素探针上，无 KimiCU 对照，按本裁决归入 oracle 侧。
+> - **验收基线取 (a)（Alex 2026-12-06 裁；2026-12-07 返修按独立评审改成最终整批读数）**：本 change 的
+>   验收基线 = 「DSH 驱动下 core 批 = **25 PASS + 8 FAIL（0 INVALID）**」，读数取**最终整批**
+>   `.local/acceptance/2026-12-06-r8-final-batch/`（tip `690a00f8`）。逐条归因与证据指针见 `tasks.md` §3。
+>   **不得用 `.local/acceptance/2026-12-06/` 的累积索引**（每个场景只留最近一次，112 的最近一次是事后
+>   单场景复跑的 PASS，会把整批里的 FAIL 换成 PASS）。
+>   8 条里 34 / 39(A) / 96 / 726 有两侧可核的一手证据，117 有「输入已落地」的一手证据，112 判为 flake，
+>   39(B) 窗口拖拽 Δ=(0,0) 判为**间歇未归因**（KimiCU 同日同场景该条 PASS、DSH r6 也通过）；
+>   224 / 64 的失败面落在套件自己的 CGEvent 通道 + 像素探针上，无 KimiCU 对照，按裁决归入 oracle 侧。
 > - 收尾批次并入两处**实现期发现的同子系统缺陷**（随本 change 一并修，见节点 2 的登记）：
 >   `lib/app.mjs` 的 `spawnSyncText` 缺 `maxBuffer`（`ps` 输出超 1 MiB → `ENOBUFS` 把场景判成 INVALID）；
 >   `lib/execute.mjs` 的 `keyChannel` 硬编码返回某个 harness 的名字（换驱动后证据与报错误报通道）。
@@ -87,7 +91,7 @@
 | implemented | 是 | commit `f1082124`（中性化）/ `7c145d27`（shim）/ `ac4e90d0`、`920f9c57`、`b9f293e0`、`bbd3de45`（真机跑批暴露的 shim 缺陷） |
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是（自测层） | `bash scripts/acceptance/check-suite.sh` 398 tests / 0 fail（exit 0）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 40 passed / 0 failed。**`scripts/gate.sh quick` 由编排方跑，未在本会话跑** |
-| native PASS | 部分（基线 (a)） | DSH 驱动一侧：`--batch core` 33 场景 **26 PASS + 7 条 oracle 陈旧（与驱动无关）**，0 INVALID（第五轮 2026-12-06；证据 `.local/acceptance/2026-12-06/`，逐条归因见 `tasks.md` §3 的基线表）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
+| native PASS | 部分（基线 (a)） | DSH 驱动一侧：`--batch core` 33 场景 **25 PASS + 8 FAIL，0 INVALID**（最终整批，tip `690a00f8`，证据 `.local/acceptance/2026-12-06-r8-final-batch/`；逐条归因见 `tasks.md` §3 的基线表，含注入 / 粘贴 flake 族）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
@@ -112,7 +116,15 @@
   而正则要求 `content` 在 `role` 之前、`text` 在 `type` 之前。
 - **1 条计数断言**（`env:harness/sessions/acc-hybrid/*.jsonl` 数 `"kind":"llm_request"` 恰 1 行）的 glob
   数了整个目录：**单独跑 PASS（命中 1 行）、整批跑 FAIL（命中 7 行）**。
-- **2026-12-06 复跑 726 并补三条正观测**：composer 值含 `resume`、transcript 出现用户回声 `resume` ——
-  **两条都 PASS** ⇒ 输入链落地、发送落地、shim 无缺陷。证据：
-  `.local/acceptance/2026-12-06/726-harness-skill-hybrid-invocation/`（`steps.md` + `ax/02-探针-恢复后输入.txt`、
-  `ax/03-探针-恢复后发送.txt`）。
+- **2026-12-06 曾复跑 726 并补三条正观测**（composer 值含 `resume`、transcript 出现用户回声 `resume`），
+  当时两条都 PASS。**但这批读数已被后续同场景跑批覆盖、未留存**（四个证据目录的 `726-*/ax/` 现在都只有
+  `01-03-恢复会话清单.txt`，`grep -c resume` 在所有 726 `steps.md` 里都是 0）——因此**不再拿它当
+  「shim 无缺陷」的依据**。726 的 shim 侧结论改由 P1-1 的修复与待验项承担（2026-12-07 返修，独立评审 P2-1）。
+
+### 注入 / 粘贴 flake 族（07 / 08c / 114 / 112）与 P1-1
+
+- r6 与 r8 之间**干净对翻**：r6 = 07 / 08c / 114 FAIL、112 PASS；r8 = 07 / 08c / 114 PASS、112 FAIL。
+- 07 / 08c 的失败签名是 `type_text` 的 `dispatched: true` 假绿（目标串出现 0 次、编辑器内容前后逐字节一致，
+  工具却回 `ok: true`）——即独立评审 **P1-1**，已在驱动里修：`type_text` 三条分支统一在 `app.typeText` 之前
+  `await app.activate()`，并加**落地自验**（注入前后各读一次树、比对目标控件 value，纹丝不动回 `ok: false`）。
+- **待验**：07 / 08c 各复跑 3 次确认 flake 消失——因 Alex 2026-12-07 冻结真机验收而未做。

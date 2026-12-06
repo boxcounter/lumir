@@ -184,24 +184,67 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
  *   - index / x,y：先做一次真实点击把焦点交给目标（与套件既有语义一致）；
  *   - clear：⌘A + Backspace（能力侧没有「清空」原语）；
  *   - submit：键入后补一个 Return。
+ *
+ * **三条分支一律先 `app.activate()`**（2026-12-07 返修，独立评审 P1-1）：能力侧缺省是进程定向投递，
+ * 不激活时自报 `dispatched: true` 而焦点没落到目标——`2026-12-06-r6-22pass` 的 07 / 08c 就是这个形状
+ * （目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。
+ *
+ * **落地自验**（纪律 ③：能力侧不自报失败的地方由 shim 自验并如实报 `ok: false`）：注入前后各读一次树，
+ * 比对**目标控件的 value**（给了 elementId 就比那个元素，否则比当前 focused 节点；两者都定位不到时退回
+ * 整棵树的 `role|value` 指纹），纹丝不动就回 `ok: false`——与 `scrollProgram` 的 before/after 同一手法。
+ * 取 `before` 的时机在**点击与 clear 之后**、typeText 之前：这样 before/after 之间的任何变化都只能归因于
+ * 注入本身（否则 clear 会把「没注入」伪装成「有变化」）。
  */
 export function typeTextProgram({ pid, windowId, elementId = null, globalPoint = null, text, clear = false, submit = false }) {
-  const lines = ["await (async () => {", windowByIdSnippet(pid, windowId)];
+  const lines = ["await (async () => {", RETRY_READ, windowByIdSnippet(pid, windowId)];
   if (elementId !== null) {
-    lines.push("await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });');
+    lines.push(
+      "await app.activate();",
+      "await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });',
+    );
   } else if (globalPoint !== null) {
     lines.push(globalToShotSnippet(globalPoint.x, globalPoint.y), "await app.activate();", 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
+  } else {
+    // 最常用形态（无 index / 无坐标）：原先既不点击也不激活，直接键入——焦点没落到目标时就是假绿。
+    lines.push("await app.activate();");
   }
   if (clear) {
     lines.push('await app.pressKey("a", ["cmd"]);', 'await app.pressKey("backspace");');
   }
-  lines.push("const res = await app.typeText(" + JSON.stringify(text) + ");");
+  lines.push(
+    "const targetValue = (tree) => {",
+    "  const lines = tree.split(\"\\n\");",
+    "  const wanted = " + (elementId === null ? "null" : JSON.stringify(elementId)) + ";",
+    "  const line = wanted === null",
+    "    ? lines.find((l) => /- \\[\\d+\\]/.test(l) && / focused\\b/.test(l)) ?? null",
+    "    : lines.find((l) => new RegExp(\"^\\\\s*- \\\\[\" + wanted + \"\\\\] \").test(l)) ?? null;",
+    "  if (line === null) return null;",
+    '  const v = / = "((?:[^"\\\\]|\\\\.)*)"/.exec(line);',
+    '  return v ? v[1] : line.replace(/^\\s*-\\s*\\[\\d+\\]\\s*/, "");',
+    "};",
+    "const treeFingerprint = (tree) => tree",
+    '  .split("\\n")',
+    '  .filter((l) => /- \\[\\d+\\]/.test(l))',
+    "  .map((l) => {",
+    '    const role = /- \\[\\d+\\] (AX[A-Za-z0-9_]*)/.exec(l);',
+    '    const v = / = "((?:[^"\\\\]|\\\\.)*)"/.exec(l);',
+    '    return (role ? role[1] : "?") + "|" + (v ? v[1] : "-");',
+    "  })",
+    '  .join(";");',
+    "const beforeTree = await readTree(win);",
+    "const before = targetValue(beforeTree) ?? treeFingerprint(beforeTree);",
+    "const res = await app.typeText(" + JSON.stringify(text) + ");",
+  );
   if (submit) lines.push('await app.pressKey("return");');
   lines.push(
-    "inspect(JSON.stringify({ ok: res.dispatched !== false, clear: " + clear + ", submit: " + submit + ", result: res }));",
+    "await new Promise((r) => setTimeout(r, 250));",
+    "const afterTree = await readTree(win);",
+    "const after = targetValue(afterTree) ?? treeFingerprint(afterTree);",
+    "const landed = before !== after;",
+    "inspect(JSON.stringify({ ok: landed, landed, target: " + (elementId === null ? '"focused-or-tree"' : JSON.stringify(elementId)) + ", clear: " + clear + ", submit: " + submit + ", dispatched: res.dispatched !== false, result: res }));",
     "})();",
   );
-  return { code: lines.join("\n"), description: "Type text at the current focus" };
+  return { code: lines.join("\n"), description: "Type text at the current focus and verify it landed" };
 }
 
 /** set_value：写控件值（能力侧 setValue(elementId, value)）。 */
