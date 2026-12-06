@@ -10,6 +10,13 @@
 > - 范围：先中性化驱动发现与报错口径，再做 DSH shim，**两个 commit**。
 > - 「KimiCU 真对照在本机跑不了」写进 Non-goals 与节点 2 记录。
 > - steer 的 native PASS 排期采纳 **B**：等本 change 的 shim 落地并双驱动对照跑过，steer 再合并。
+> - **验收基线取 (a)（Alex 2026-12-06 裁）**：本 change 的验收基线写成「DSH 驱动下 core 批 =
+>   26 PASS + 7 条 oracle 陈旧（与驱动无关）」，逐条归因与证据指针见 `tasks.md` §3 的基线表。
+>   7 条里 34 / 39 / 96 / 726 有本机可核的一手证据，117 有「输入已落地」的一手证据；224 / 64 的失败面
+>   落在套件自己的 CGEvent 通道 + 像素探针上，无 KimiCU 对照，按本裁决归入 oracle 侧。
+> - 收尾批次并入两处**实现期发现的同子系统缺陷**（随本 change 一并修，见节点 2 的登记）：
+>   `lib/app.mjs` 的 `spawnSyncText` 缺 `maxBuffer`（`ps` 输出超 1 MiB → `ENOBUFS` 把场景判成 INVALID）；
+>   `lib/execute.mjs` 的 `keyChannel` 硬编码返回某个 harness 的名字（换驱动后证据与报错误报通道）。
 
 ## Why
 
@@ -80,7 +87,32 @@
 | implemented | 是 | commit `f1082124`（中性化）/ `7c145d27`（shim）/ `ac4e90d0`、`920f9c57`、`b9f293e0`、`bbd3de45`（真机跑批暴露的 shim 缺陷） |
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是（自测层） | `bash scripts/acceptance/check-suite.sh` 398 tests / 0 fail（exit 0）；`node scripts/acceptance/run.mjs --check` exit 0；`openspec validate --all --strict` 40 passed / 0 failed。**`scripts/gate.sh quick` 由编排方跑，未在本会话跑** |
-| native PASS | 部分 | DSH 驱动一侧：`--batch core` 33 场景 **26 PASS / 7 FAIL / 0 INVALID**（第五轮，2026-12-06，证据 `.local/acceptance/2026-12-06/`）。7 条 FAIL 的归类见报告：3 条属 DSH AX 形态边界（相邻静态文本不合并）、4 条待逐场景定位（像素层 / JSONL 层）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
+| native PASS | 部分（基线 (a)） | DSH 驱动一侧：`--batch core` 33 场景 **26 PASS + 7 条 oracle 陈旧（与驱动无关）**，0 INVALID（第五轮 2026-12-06；证据 `.local/acceptance/2026-12-06/`，逐条归因见 `tasks.md` §3 的基线表）。**KimiCU 一侧本机跑不了**（无 `kimi-cu`），是本 change 的已知验证缺口 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 实现期发现的同子系统缺陷（随本 change 一并修，2026-12-06 收尾批次）
+
+1. `scripts/acceptance/lib/app.mjs` 的 `spawnSyncText`：`execFileSync` 的缺省 `maxBuffer` 是 1 MiB，而它跑的
+   是 `ps -axo pid=,pgid=,command=`（整张进程表）。机器忙时（多个构建 / 测试并行）输出超限 → `ENOBUFS`，
+   把**与产品无关**的场景判成 INVALID（首轮真机跑批把场景 67 判成「运行环境无效」即此）。
+   **已修**：显式 `maxBuffer: 64 MiB`（进程表正常是几百 KB 量级，超限只可能是真的异常）。
+2. `scripts/acceptance/lib/execute.mjs` 的 `keyChannel`：硬编码返回某个 harness 的名字当「驱动通道」标签，
+   换驱动后证据与报错会误报通道（DSH 驱动下按键注入走 shim）。已核**无场景写该 `channel` 值**
+   （只有 `cgevent`）。**已修**：标签改由 `CuClient.driverLabel`（MCP `initialize` 的 `serverInfo.name`）
+   提供，缺省退成中性的 `driver`；`channel:` 的合法取值集合不变（仍只 `cgevent`）。
+
+### 726 的归因登记（本 change 只登记，不改断言；修断言是另一个 change，Alex 2026-12-06 已同意立项）
+
+- **4 条形状正则可由 Rust 源码证明必然不匹配**：`ExplicitSkillTrace` 的字段序是 `name` → `raw_name` →
+  `status`（`src-tauri/src/harness/turn.rs:661-679`；`raw_name` 是 `#[serde(default)]` 且不 skip，恒在中间），
+  而正则要求 `"name":"…","status":"done"` 相邻；留存消息的键序是 `role` → `content` →
+  `lumir_skill_trace` → `lumir_user_origin`（`src-tauri/src/harness/attachments.rs:820-832`），
+  而正则要求 `content` 在 `role` 之前、`text` 在 `type` 之前。
+- **1 条计数断言**（`env:harness/sessions/acc-hybrid/*.jsonl` 数 `"kind":"llm_request"` 恰 1 行）的 glob
+  数了整个目录：**单独跑 PASS（命中 1 行）、整批跑 FAIL（命中 7 行）**。
+- **2026-12-06 复跑 726 并补三条正观测**：composer 值含 `resume`、transcript 出现用户回声 `resume` ——
+  **两条都 PASS** ⇒ 输入链落地、发送落地、shim 无缺陷。证据：
+  `.local/acceptance/2026-12-06/726-harness-skill-hybrid-invocation/`（`steps.md` + `ax/02-探针-恢复后输入.txt`、
+  `ax/03-探针-恢复后发送.txt`）。

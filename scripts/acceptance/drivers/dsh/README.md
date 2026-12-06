@@ -96,10 +96,13 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
    **PNG 源**产出的 BMP 头是 124 字节的 BITMAPV5HEADER（32bpp），`parseBmp` 只认 40 字节的
    BITMAPINFOHEADER ⇒ 像素 / 几何断言会一律抛「BMP 头不是 BITMAPINFOHEADER」（2026-12-06 真机
    跑批实测的 shim 缺陷，已修）。JPEG 源产出 40 字节 / 24bpp。
-7. **相邻静态文本不合并**：上游 dump 在某些状态下把相邻的 `AXStaticText` 合并成一个节点（modeline
-   左右两段、标题栏产品名 + 版本号），能力侧按 DOM 逐个节点报。驱动**不做合并**——合并会让
-   `metaLineReading` 那类「角色节点 + 紧邻同级时间节点」的结构判据失效。代价是钉「同一节点内含两段
-   文本」的断言在 DSH 驱动下判红（core 批 34 / 39 的部分断言即此形态）。
+7. **相邻静态文本不合并（保真所必需，不是缺口）**：驱动**不做**相邻 `AXStaticText` 的合并。
+   实测两侧都不合并——2026-12-06 的 DSH 读数里 modeline 左右两段、标题栏「Lumir」与版本号各占一个
+   节点；同日（`2026-12-06-ux-navigation-final`）与 2026-11-28（`2026-11-28-*`）的 KimiCU dump 同样是
+   `AXStaticText = "Markdown · 6 行 · UTF-8"` / `AXStaticText = "Lumir"` 各自独立。
+   **是场景断言要求合并**（core 批 34 的 modeline、39 的标题栏、96 的 who 行），因此这三条属
+   **oracle 陈旧、与驱动无关**（Alex 2026-12-06 裁 (a)）。驱动若为它们合并，会打断
+   `metaLineReading` 那类「角色节点 + 紧邻同级时间节点」的结构判据——所以不合并是保真，不是取舍。
 8. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
    （同一窗口连续读，失败后重试即成功）。驱动读树一律重试 4 次、间隔 400ms，仍失败则如实报错。
 9. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
@@ -107,6 +110,15 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
    指针点击。
 10. **能力侧的树文本不保证逐字节稳定**（实测 Finder 同一窗口连续三次长度 461935 / 461869 / 461936），
    因此 `settle` 的「连续两次正文一致」在某些 app 上会一直不成立——这是能力侧读数的性质，驱动不伪造稳定。
+11. **726 的「恢复后只有一条请求」计数断言与驱动无关（oracle 侧）**：2026-12-06 复跑 726 并补三条正观测——
+    「composer 值含 `resume`」与「transcript 出现用户回声 `resume`」**两条都 PASS**，即输入链落地、
+    发送落地、shim 无缺陷。同一断言在**单独跑**时 PASS（`"kind":"llm_request"` 命中 1 行），
+    在**整批跑**时 FAIL（命中 7 行）：它的 glob 是 `env:harness/sessions/acc-hybrid/*.jsonl`，
+    整批里同目录还有别的场景写下的会话文件，计数被一起算进去。判据要的是「恢复产生的新会话里只有
+    一条请求」，写法却数了整个目录——按套件自己的口径应取 mtime 最新一份（README 的 `record` /
+    `file` 条）。**本 change 只登记归因，不改断言**（修断言是另一个 change，Alex 2026-12-06 已同意立项）。
+    证据：`.local/acceptance/2026-12-06/726-harness-skill-hybrid-invocation/steps.md`（复跑，含两条探针 PASS）
+    与 `ax/02-探针-恢复后输入.txt`、`ax/03-探针-恢复后发送.txt`。
 
 ## 自测
 
