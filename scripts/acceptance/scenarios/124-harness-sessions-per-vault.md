@@ -32,7 +32,7 @@ steps:
       - label: 面板在位（发送钮在场 = 本次 AX 读取活着的正观测）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: transcript 是空态提示（A 还没有会话）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
 
   - name: 在 A 里输入提问标记（两串标记各只由本场景注入）
     do: typeInNode
@@ -122,7 +122,7 @@ steps:
       - label: 标题栏 harness 段在场（M435 修复判据）：段 = 会话名钮（AXPopUpButton，未命名时读 D330「新会话」）+ 新建会话钮；切 vault 后重开的 pane 若没把段重挂回 titlebar，这里读不到它（M433 首跑实测两次缺失）
         ax: { has: "/AXPopUpButton \\(新会话\\)/" }
       - label: transcript 回到空态提示（B 还没有会话——判据「A 的内容没串过来」的正观测）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: A 的提问没有留在 B 的任何界面里（会话名钮 / 浮层都不该有它）
         ax: { not: "pvaultalpha" }
       - shot: 02-B-空态

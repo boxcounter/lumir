@@ -34,7 +34,7 @@ steps:
     keys: ["cmd+shift+a"]
     expect:
       - label: 空态提示在场，尾行尚未产生任何阶段文案
-        ax: { has: "与当前文档对话——发送时会携带上方显示的上下文，发送前可核对。" }
+        ax: { has: "展开或收起。" }
       - label: 空闲态发送钮在场
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: idle 不显示等待 / 生成 / 接管 / 停止阶段行

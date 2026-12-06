@@ -152,7 +152,7 @@ steps:
     do: settle
     expect:
       - label: 空源显示空态提示
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: 空源查看仍三份 JSONL
         glob: { dir: "env:harness/sessions", pattern: "\\.jsonl$", exact: 3 }
   - name: 在空源里输入首条真实消息

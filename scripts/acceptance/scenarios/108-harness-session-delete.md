@@ -57,7 +57,7 @@ steps:
   - name: 等新会话重置完成（transcript 回到空态——resetView 的正观测）
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 点 composer 建立输入焦点（点钮后 DOM 焦点不在输入框——场景 106 同法）

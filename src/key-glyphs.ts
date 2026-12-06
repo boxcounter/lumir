@@ -14,7 +14,8 @@
 //
 // 归一化复用 `normalizeKey`：字形与分发层认的是同一个 token，两处口径不许漂。
 
-import { SHIFT_IMPLIED_KEYS, SHIFTED_SYMBOLS, normalizeKey } from "./keys";
+import { KEY_BINDINGS, SHIFT_IMPLIED_KEYS, SHIFTED_SYMBOLS, normalizeKey } from "./keys";
+import type { CommandId } from "./keys";
 
 /** 修饰键字形，顺序即 Apple HIG 的书写顺序。 */
 const MODIFIER_GLYPHS: ReadonlyArray<readonly [string, string]> = [
@@ -75,8 +76,11 @@ function keyGlyph(key: string): string {
   return key.length === 1 ? key.toUpperCase() : key;
 }
 
-/** token → 人类字形（如 `Shift-Cmd-o` → `⇧⌘O`）。无法解析的 token 原样返回，不抛错。 */
-export function glyphOfToken(token: string): string {
+/** token → 人类字形（如 `Shift-Cmd-o` → `⇧⌘O`）。无法解析的 token 原样返回，不抛错。
+ *
+ *  `spaced` 默认 false，逐字保持既有字形（键位面板 / 文档不受影响）；true 时只在**展示层**
+ *  的 tips 里给修饰键与主键之间加空格（`⇧⌘O` → `⇧ ⌘ O`），不改变 token 解析或分发层。 */
+export function glyphOfToken(token: string, spaced = false): string {
   let normalized: string;
   try {
     normalized = normalizeKey(token);
@@ -102,8 +106,13 @@ export function glyphOfToken(token: string): string {
   } else if (SHIFT_IMPLIED_KEYS.has(key)) {
     mods.add("Shift");
   }
-  const prefix = MODIFIER_GLYPHS.filter(([name]) => mods.has(name))
-    .map(([, symbol]) => symbol)
-    .join("");
-  return `${prefix}${glyph}`;
+  const modifierGlyphs = MODIFIER_GLYPHS.filter(([name]) => mods.has(name)).map(([, symbol]) => symbol);
+  return spaced ? [...modifierGlyphs, glyph].join(" ") : `${modifierGlyphs.join("")}${glyph}`;
+}
+
+/** 命令 → 默认绑定的字形（未知命令返回空串）。tips 只消费这一条派生；MUST NOT 在
+ *  tips 源码里硬编码键位。`spaced` 透传给 `glyphOfToken`，默认 false。 */
+export function glyphForCommand(command: CommandId, spaced = false): string {
+  const binding = KEY_BINDINGS.find((entry) => entry.command === command);
+  return binding === undefined ? "" : glyphOfToken(binding.key, spaced);
 }

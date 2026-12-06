@@ -55,7 +55,7 @@ steps:
     key: "cmd+shift+a"
     expect:
       - label: harness pane 未打开
-        ax: { not: "与当前文档对话" }
+        ax: { not: "展开或收起" }
   - name: 命令闸门：Cmd-/
     do: key
     key: "cmd+/"
@@ -83,7 +83,7 @@ steps:
       - label: 旧「默认键位 · ⌘/ 查看全部」脚注不回流（vault 入口的“点击查看全部 vault”是合法文案）
         ax: { not: "默认键位 · ⌘/ 查看全部" }
       - label: harness pane 默认在场（不抢焦点也可见）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: 不再有打开 / 新建按钮
         ax: { not: "/AXButton[^\\n]*(新建笔记|打开笔记…)/" }
       - label: D369 空 pane 引导让位
@@ -161,7 +161,7 @@ steps:
       - label: 共享内容包含知识链接
         ax: { has: "知识链接" }
       - label: 老用户不默认展开 harness
-        ax: { not: "与当前文档对话" }
+        ax: { not: "展开或收起" }
       - shot: 06-老用户空vault回归
 ---
 

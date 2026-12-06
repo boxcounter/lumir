@@ -119,7 +119,7 @@ steps:
       - label: 面板在位（正观测）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: B 的 transcript 是空态（A 的内容没串过来）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: A 的提问不在 B 的任何界面里
         ax: { not: "vaulta-img" }
 

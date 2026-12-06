@@ -64,7 +64,7 @@ steps:
   - name: 等新会话重置完成（transcript 回到空态——resetView 的正观测）
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层（会话名钮带 aria-haspopup → AXPopUpButton）
@@ -102,7 +102,7 @@ steps:
       - label: 恢复的助手回复同样带时间读数
         metaLine: { role: "Agent", time: '/^· [0-9]+ ?(秒|分钟|小时)前(?![\s\S])/' }
       - label: 空态提示已摘掉（transcript 非空的构造性正观测，与场景 96 同口径）
-        ax: { not: "与当前文档对话" }
+        ax: { not: "展开或收起" }
       - label: 恢复的正文里裸 URL 仍上屏（重放走同一份渲染器，两类宿主都不例外）
         ax: { has: "https://example.com/cell/y" }
       # 排版截图说明（只复用前置 metaLine 判据，不改断言）：长链接由正文 anywhere 换行，

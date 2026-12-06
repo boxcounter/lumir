@@ -10,7 +10,7 @@ import type { VaultFixture } from "./tauri-stub";
 //      命令闸门阻断设置 / harness / 键位面板（含原生菜单来源）。
 //   2. **首启空工作区**（首个 vault 无标签）：content pane 出共享 tips + 默认 harness；
 //      打开首个文档后 tips 消失，编辑器恢复可编辑。
-//   3. **非首启空 vault**（老用户）：与首启共用四条产品特有 tips，无 Open / New 按钮；
+//   3. **非首启空 vault**（老用户）：与首启共用五条产品特有 tips，无 Open / New 按钮；
 //      vault 右键新建默认 .md、显式扩展名保留。判据取后端实际创建路径。
 //
 // 判据落点一律是「用户可见文本 / 后端调用参数」：前者在 DOM 上直接读，后者读桩的
@@ -218,10 +218,12 @@ pageTest("首启空工作区：tips + 默认 harness，空工作区标题与动�
   const tips = page.locator(".workspace-tips:not(.pane-empty-workspace)");
   await expect(tips).toBeVisible();
   await expect(tips).toContainText("Get started");
-  await expect(tips.locator(".workspace-tips-item")).toHaveCount(4);
+  await expect(tips.locator(".workspace-tips-item")).toHaveCount(5);
   await expect(tips).toContainText("Knowledge links");
-  await expect(tips).toContainText("Send selected text to a conversation, with its source attached.");
-  await expect(tips).not.toContainText("Quick open a file");
+  await expect(tips).toContainText("Quick open");
+  await expect(tips).toContainText("Open a note in the vault by path.");
+  await expect(tips).toContainText("Split pane");
+  await expect(tips).toContainText("Close pane");
   await expect(tips).not.toContainText("press ⌘/ for all shortcuts");
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect(page.locator(".pane-divider")).toHaveCount(1);
@@ -297,11 +299,11 @@ pageTest("老用户空 vault：共享 tips 无按钮；vault 右键新建默认 
 
   await expect(page.locator(".ft-vault-name")).toHaveText("empty-vault");
 
-  // 空 vault 与普通无 Tab、首启共用同一组四条 tips；不再提供 Open / New 按钮。
+  // 空 vault 与普通无 Tab、首启共用同一组五条 tips；不再提供 Open / New 按钮。
   const surface = page.locator(".editor-pane").first().locator(".pane-empty-workspace");
   await expect(surface).toBeVisible();
   await expect(surface.locator(".workspace-tips-title")).toHaveText("Get started");
-  await expect(surface.locator(".workspace-tips-item")).toHaveCount(4);
+  await expect(surface.locator(".workspace-tips-item")).toHaveCount(5);
   await expect(surface.locator("button")).toHaveCount(0);
   await expect(page.locator(".editor-notice")).toBeHidden();
 

@@ -106,7 +106,7 @@ steps:
   - name: 等新会话空态
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层

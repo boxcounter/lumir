@@ -782,10 +782,8 @@ const COPY_TABLE = {
     zh: "在旁侧 pane 打开 / 收起 harness（M303 唤起/收起面板；M346/HP1 语义改 pane 化，change move-harness-to-pane-chat-frame）：无第二 pane 时自动分栏（默认宽度比 harness:文档 = 1:1），已有第二 doc pane 时其标签并入另一 pane 后换位；再按收起、标签不丢。语义取「A = Agent」，⌘ 系归 mac 惯例。取 global——焦点在左栏 / 搜索框 / 浮层里时同样要能打开；面板打开时焦点在面板的输入框里（不在 contentDOM 内），再按要能收起。冲突已核（零冲突，三条独立来源）：① 表内——keys.ts 即真源，⌘⇧ 系现有 Cmd-Shift-z（重做）/ Cmd-Shift-o（toc.toggle）/ Cmd-Shift-T（view.theme-cycle）/ Cmd-Shift-L（view.language-cycle）四条，⌘⇧A 不在其中；② 原生菜单 accelerator 集合（tauri 的 Menu::default() 逐项来自 muda 的 items/predefined.rs，清单见 keys.ts 文件头 M149 段）不含 ⌘⇧A；③ macOS 系统级不预置 ⌘⇧A（Finder 的「应用程序」快捷键只在 Finder 窗口作用域）。可经 [keys] 重绑 / 解绑",
     en: "Open / collapse the Harness pane (M303 opened/collapsed the panel; M346/HP1 changed the semantics to the pane model, change move-harness-to-pane-chat-frame): with no second pane it splits automatically (default width ratio harness:document = 1:1); with a second document pane that pane's tabs merge into the other pane before the swap; pressing again collapses it without losing tabs. The letter means A = Agent, and the ⌘ family follows mac conventions. Scope is global — it must also work with focus in the left column, the search box or a popover; with the pane open focus is in its input (not inside contentDOM) and pressing again must close it. Conflicts checked (none, three independent sources): (1) the table's ⌘⇧ bindings are ⇧⌘Z (redo) / ⇧⌘O (toc.toggle) / ⇧⌘T (view.theme-cycle) / ⇧⌘L (view.language-cycle) and ⌘⇧A is not among them (keys.ts is the source of truth); (2) the native menu accelerator set (tauri's Menu::default() takes each item from muda's items/predefined.rs, list in the M149 section of the keys.ts header) has no ⌘⇧A; (3) macOS presets no ⌘⇧A (Finder's Applications-folder shortcut is scoped to Finder windows). Can be rebound / unbound via [keys]",
   },
-  D346: {
-    zh: "与当前文档对话——发送时会携带上方显示的上下文，发送前可核对。",
-    en: "Chat about the current document — the context shown above is sent with your message; check it before sending.",
-  },
+  // D346 的 Harness 空态长提示已随 change refine-pane-tips-session-focus-dec06 删除
+  //（空态改为两条紧凑 tips），编号不复用。
   D347: {
     zh: "发送失败：{reason}",
     en: "Send failed: {reason}",
@@ -3123,22 +3121,15 @@ const COPY_TABLE = {
     en: "Withdraw this message, the reply and tool records it triggered; the original text returns to the composer",
   },
   // D1090–D1091 的空态标题 / Open note 按钮已删除，编号不复用。
-  // D1092–D1095：首启与所有无 Tab pane 共享的四条产品特有说明（唯一消费者 workspace-tips）。
+  // D1092 / D1094：共享空态 tips 的大纲 / 知识链接说明。D1093 的摘录说明与 D1095 的
+  // Harness 说明已随本次 workspace tips / Harness 空态重设计删除，编号不复用。
   D1092: {
     zh: "按标题浏览并跳转到当前文档的章节。",
     en: "Jump between headings in the current document.",
   },
-  D1093: {
-    zh: "选中文本，连同来源一起送入对话。",
-    en: "Send selected text to a conversation, with its source attached.",
-  },
   D1094: {
     zh: "在编辑器里连接相关笔记，让上下文彼此可达。",
     en: "Connect related notes without leaving the editor.",
-  },
-  D1095: {
-    zh: "在笔记旁运行 AI 工作会话。",
-    en: "Keep an AI working session beside your notes.",
   },
   // 设置 + modeline 的阅读栏宽入口（change add-settings-modeline-content-width-nov28）。
   D1096: { zh: "阅读", en: "Reading" },
@@ -3170,7 +3161,27 @@ const COPY_TABLE = {
     zh: "已定位到来源消息，但未能精确定位摘录片段",
     en: "Located the source message, but could not pinpoint the quoted fragment",
   },
-
+  // change refine-pane-tips-session-focus-dec06：共享空态 tips 的 Quick Open / Split Pane /
+  // Close Pane 三条（labels + descriptions），以及 Harness 空态的新 tips。
+  D1108: { zh: "快速打开", en: "Quick open" },
+  D1109: { zh: "拆分窗格", en: "Split pane" },
+  D1110: { zh: "关闭窗格", en: "Close pane" },
+  D1111: {
+    zh: "按路径快速打开 vault 内的笔记。",
+    en: "Open a note in the vault by path.",
+  },
+  D1112: {
+    zh: "把当前编辑区拆成两个窗格。",
+    en: "Split the current editor into two panes.",
+  },
+  D1113: {
+    zh: "关闭当前窗格，其他窗格保持打开。",
+    en: "Close the current pane and keep the others open.",
+  },
+  D1114: {
+    zh: "展开或收起。",
+    en: "Open or collapse.",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

@@ -109,7 +109,7 @@ steps:
       - label: ⑥ 重启后图片卡片按引用名还原（卡片元信息行在场）
         ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
       - label: 恢复后 transcript 仍是空态（内容在输入区，不是被当成已发送的消息渲染）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: ① 恢复不写盘：草稿文件逐字节未变
         file: { path: "env:harness/drafts/acc-draft.json", unchangedSince: draft-file }
       - shot: 03-重启后恢复

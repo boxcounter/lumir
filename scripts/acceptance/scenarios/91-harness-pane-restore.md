@@ -29,7 +29,7 @@ steps:
       - label: 面板在位（发送钮）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: 恢复的是**空会话**（transcript 空态提示在场——会话内容不持久化）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: 文档标签一并恢复（一个关闭钮）
         ax: { count: { pattern: "关闭 ", exact: 1 } }
       - label: 恢复的正文是 A 的 tabs-a
@@ -101,7 +101,7 @@ steps:
       - label: 面板重建（发送钮）
         ax: { has: "/AXButton \\(发送\\)/" }
       - label: 重建出的是空会话（内容不持久化）
-        ax: { has: "与当前文档对话" }
+        ax: { has: "展开或收起" }
       - label: 文档标签也随会话恢复
         ax: { count: { pattern: "关闭 ", exact: 1 } }
       - label: 恢复的正文是 tabs-a
@@ -125,7 +125,7 @@ steps:
 ## 断言口径
 
 - **面板在场** = D368 分隔条在位 + `AXButton (发送)` 在场（与场景 86 同源）。
-- **空会话** = transcript 空态提示「与当前文档对话」（D346）在场——它是「transcript 没有子
+- **空会话** = transcript 空态提示「展开或收起」（D1114）在场——它是「transcript 没有子
   节点」的构造性判据（`syncEmptyHint`，与场景 78 同口径）：提示在场即证明恢复出的是空会话，
   也同时是「A 的旧对话没有随存储回流」的正观测。
 - **会话文件**：`env:vault-sessions/acc-a.json` 的 `harness_pane` 位是断言的来源（预置值）；

@@ -18,11 +18,11 @@ steps:
   - name: 等面板与空会话落定
     do: waitFor
     waitFor:
-      has: ["Chat about the current document", "Ask something"]
+      has: ["Open or collapse", "Ask something"]
     timeoutMs: 20000
     expect:
       - label: en 界面（正观测：面板说明句取 English 列，本场景后续的「不含中文」判据才有意义）
-        ax: { has: "Chat about the current document" }
+        ax: { has: "Open or collapse" }
       - label: 发送钮在位
         ax: { has: "/AXButton \\(Send\\)/" }
       - shot: 01-空会话-en

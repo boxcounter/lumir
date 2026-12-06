@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：323
-- 验收项（不同 item 编号）：289
-- 分档：core 32 / full 281 / bundle 5 / evidence 5（full 批 = 全部 323 个，含其余各档）
+- 场景：324
+- 验收项（不同 item 编号）：290
+- 分档：core 33 / full 281 / bundle 5 / evidence 5（full 批 = 全部 324 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -305,5 +305,6 @@
 | 894 | `894-list-edit-continuity-dec05` | 首项正文起点 Enter 的容器感知空行与结构连续（顶层 / 引用 × 外层列表；分隔空白门控；连续拆分） | full |
 | 895 | `895-list-marker-separator-dec05` | 有序空 marker 的分隔空白门控（无空格原文 / 首个空格触发 / 真列表离开恢复 / 精确落盘） | full |
 | 896 | `896-grid-table-cell-enter-dec05` | grid 表格 cell 内 Enter 的同列下移（文档不变 / sentinel 精确落盘）与降级表源码换行对照 | full |
+| 897 | `897-refine-harness-new-session-focus` | Harness 空态紧凑 tips 与显式新建会话后的 composer 焦点（真实键入 sentinel 不发送） | core |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |

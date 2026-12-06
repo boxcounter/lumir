@@ -90,7 +90,7 @@ steps:
   - name: 等新会话重置（transcript 回空态——resetView 的正观测）
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层（会话名钮带 aria-haspopup → AXPopUpButton）

@@ -540,6 +540,37 @@
   line-height: var(--lh-chat);
   text-align: center;
 }
+/* 空 transcript 的紧凑 tips：两条动作提示，沿用空态容器与既有 token，不引入卡片 / 新层次。 */
+.lumir-hp-empty-tips {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(var(--fs-ui-s) * var(--lumir-hp-scale, 1));
+  line-height: var(--lh-chat);
+}
+.lumir-hp-empty-tip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.lumir-hp-empty-key,
+.lumir-hp-empty-gesture {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.lumir-hp-empty-tip-label {
+  color: var(--text-2);
+}
+.lumir-hp-empty-tip-desc {
+  color: var(--text-3);
+}
 /* who meta 行（M351，原型 .who/.when）：角色 + 相对时间同行，micro 字号 + semibold +
    宽字距；角色取二级色保证任务身份可读，when 回常规字重字距并保留三级色。 */
 .lumir-hp-who {

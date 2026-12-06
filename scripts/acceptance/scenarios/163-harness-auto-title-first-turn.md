@@ -60,7 +60,7 @@ steps:
   - name: 等新会话重置完成（transcript 回空态）
     do: waitFor
     waitFor:
-      has: ["与当前文档对话"]
+      has: ["展开或收起"]
     timeoutMs: 15000
 
   - name: 打开会话浮层（此刻标题栏是「新会话」，标题串只可能出现在浮层行里）
