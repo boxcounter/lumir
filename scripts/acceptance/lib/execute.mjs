@@ -21,6 +21,7 @@ import {
   quiesceStrayBundleInstances,
   SCENARIO_CONFIG_KEYS,
   substituteSeedTokens,
+  waitForAppExit,
   writeWindowState,
 } from "./app.mjs";
 import { GENERATED_FIXTURE_NAMES } from "./generated-fixtures.mjs";
@@ -169,6 +170,9 @@ export const ACTIONS = new Set([
   // 靠 `sleep` 猜时长，或借通知横幅（M616 之前横幅会被**更早一次 run 的同标题通知**满足；M617
   // 给通知等待加了新鲜度基线，横幅不再有这个缺口，但「等某个日志事件」仍应直接读那份日志）。
   "waitForFile",
+  // 等 runner 当前实例的 app 进程退出（change quit-discard-all-dec06）：只接受 ctx.pid，场景
+  // YAML 不能传 pid / shell；用于区分「受控命令真的退出」与「随后被 restart 的 stopApp 收掉」。
+  "expectAppGone",
   // WKWebView 合成 IME 序列（change fix-ime-list-composition-nov20 收尾）：只在验收实例的
   // Vite 注入驱动里跑；报告写隔离 env，由场景用 file.jsonl 断言。
   "imeDrive",
@@ -999,6 +1003,19 @@ export function checkScenario(scenario) {
       }
       pushBare(`${at} 的 waitForFile.has`, spec?.has);
       pushBare(`${at} 的 waitForFile.count.pattern`, spec?.count?.pattern);
+    }
+    // `do: expectAppGone`（change quit-discard-all-dec06）：只判 **runner 当前实例**的 pid。
+    // 场景不能传 pid / shell / command（也不接受拼错的 timeout），否则会静默变成「什么都不判」。
+    if (step.do === "expectAppGone") {
+      if (step.timeoutMs !== undefined && (!Number.isInteger(step.timeoutMs) || step.timeoutMs <= 0))
+        push(`${at} do=expectAppGone 的 timeoutMs 需要正整数，实际 ${JSON.stringify(step.timeoutMs)}`);
+      const allowed = ["do", "name", "timeoutMs", "expect"];
+      for (const k of Object.keys(step)) {
+        if (!allowed.includes(k))
+          push(
+            `${at} do=expectAppGone 不接受键 ${k}（只判 runner 当前实例 pid；允许：${allowed.join(" / ")}）`,
+          );
+      }
     }
     if (step.do === "doubleClick" && !step.target) push(`${at} do=doubleClick 需要 target（节点或 {x,y} 窗口局部坐标）`);
     // `clickEditor.real`（M669）：只在 clickEditor 上有意义；非布尔会在 `=== true` 上静默不生效。
@@ -3939,6 +3956,27 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           throw new Error(`do=waitForFile 超时（${timeoutMs}ms / ${attempt} 次读取）：${last}`);
         await sleep(500);
       }
+    }
+    case "expectAppGone": {
+      // 只判 **runner 当前实例**：pid 来自 ctx.pid（doAction 顶部的 p），场景 YAML 不能传
+      // pid / shell（静态校验拒绝这些键）。这是「受控退出真的结束了进程」的机器判据——
+      // 后续 `do: restart` 会先 stopApp，重启后的读数区分不了「命令退出」与「被收掉」。
+      if (!Number.isInteger(p) || p <= 0) {
+        throw new InfraError("do=expectAppGone 没有 runner 当前实例 pid（ctx.pid 缺失）");
+      }
+      const timeoutMs = step.timeoutMs ?? 15_000;
+      const result = await waitForAppExit(p, { timeoutMs });
+      if (!result.gone) {
+        throw new StepError(
+          `do=expectAppGone 超时（${timeoutMs}ms）：app 进程 pid ${p} 仍在——` +
+            "受控退出没有结束进程（不是被后续 restart 的 stopApp 收掉）",
+        );
+      }
+      evidence.record({
+        kind: "note",
+        text: `do=expectAppGone：原实例 pid ${result.pid} 已退出（等待 ${result.waitedMs}ms）`,
+      });
+      return;
     }
     case "sleep":
       return sleep(step.ms ?? 1000);

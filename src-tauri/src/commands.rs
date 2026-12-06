@@ -1180,6 +1180,16 @@ pub fn quit_allowed(state: &DirtyState) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// 受控退出的**执行体**（change quit-discard-all-dec06 抽出以便反向红）：先复核 dirty 镜像，
+/// 通过后才执行退出动作。命令本体只注入 `app.exit(0)`；守卫判据 [`quit_allowed`] 逐字不变。
+/// 抽出的唯一目的是让「守卫真的接在退出动作之前」有无 AppHandle 的机器判据——删掉 `?` 或把
+/// 顺序倒过来都会让 `quit_guarded_refuses_dirty_and_exits_once_when_clean` 变红。
+pub fn run_quit_guarded(state: &DirtyState, exit: impl FnOnce()) -> Result<(), CommandError> {
+    quit_allowed(state)?;
+    exit();
+    Ok(())
+}
+
 /// 受控退出（change add-quit-save-all-dialog-nov27）：前端「保存全部并退出」在保存屏障成功
 /// 且本地复查无新 dirty 之后调用。命令内 MUST 复核 dirty 镜像——前端 MUST NOT 凭任意字符串
 /// 命令绕过退出守卫；镜像仍为 true 时返回 `quit_blocked_dirty`，前端留在弹框内、不自动重试。
@@ -1189,8 +1199,55 @@ pub fn app_quit(
     app: tauri::AppHandle,
     state: tauri::State<'_, DirtyState>,
 ) -> Result<(), CommandError> {
-    quit_allowed(&state)?;
-    app.exit(0);
+    run_quit_guarded(&state, || app.exit(0))
+}
+
+/// 删除一批 dirty 文档的崩溃备份，全部成功后才清 dirty 镜像并执行退出动作（change
+/// quit-discard-all-dec06）。抽成可测函数：命令本体里的 `app.exit(0)` 需要真实 AppHandle，
+/// 无窗口单测跑不到「删完才清镜像、才退出」这个顺序。
+///
+/// 任一删除失败立即返回 Err：不再继续删、不清镜像、不执行退出——前端据此留在弹框内，并把仍
+/// dirty 文档的备份保护重新建立起来。已删除的前几条不回滚：它们正是用户明确要丢弃的内容；
+/// 退出没发生时前端会为仍 dirty 的路径重写备份。
+pub fn discard_all_and_quit(
+    base: &Path,
+    root: &Path,
+    dirty_paths: &[String],
+    dirty: &DirtyState,
+    exit: impl FnOnce(),
+) -> Result<(), CommandError> {
+    for path in dirty_paths {
+        crate::recovery::discard_in(base, root, path)?;
+    }
+    dirty.set(false);
+    exit();
+    Ok(())
+}
+
+/// 显式放弃全部未保存修改并退出（change quit-discard-all-dec06）：只有前端完成第二确认、
+/// 且备份静默化（取消待写 + 等完在途）之后才调用。与 `app_quit` 的分工：普通 `app_quit`
+/// 永不放行 dirty；本命令是另一条**显式授权**的入口，但顺序固定——先删备份，全部成功后才
+/// 清镜像并 `app.exit(0)`。MUST NOT 只清镜像：残留备份会在下次启动时追问是否恢复已放弃的内容。
+#[tauri::command(rename_all = "snake_case")]
+pub fn app_discard_all_quit(
+    app: tauri::AppHandle,
+    dirty: tauri::State<'_, DirtyState>,
+    vault: tauri::State<'_, VaultState>,
+    dirty_paths: Vec<String>,
+) -> Result<(), CommandError> {
+    if dirty_paths.is_empty() {
+        // 没有待清理的备份（例如弹框打开后保存完成）：仍是用户显式确认的退出。
+        dirty.set(false);
+        app.exit(0);
+    } else {
+        discard_all_and_quit(
+            &crate::recovery::backup_dir()?,
+            &vault.root()?,
+            &dirty_paths,
+            &dirty,
+            || app.exit(0),
+        )?;
+    }
     Ok(())
 }
 
@@ -1838,6 +1895,40 @@ mod tests {
         }
     }
 
+    /// 临时目录（恢复目录 / vault 根的替身）：随机名、`create_dir_all` 独占，Drop 时整棵删除。
+    /// 备份路径含 SHA-256 目录名，沿用 `TempFile` 的随机命名口径避免并行测试互撞。
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let base = std::env::temp_dir();
+            for _ in 0..16 {
+                let path = base.join(format!(
+                    "lumir-commands-dir-{}-{}-{:016x}",
+                    std::process::id(),
+                    SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                    rand::random::<u64>(),
+                ));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(err) => panic!("create temp dir {}: {err}", path.display()),
+                }
+            }
+            panic!("create temp dir: 16 次随机目录名全部撞名");
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn dirty_state_mirrors_latest_report() {
         let state = DirtyState::default();
@@ -1859,6 +1950,100 @@ mod tests {
         assert_eq!(err.code, "quit_blocked_dirty");
         state.set(false);
         assert!(quit_allowed(&state).is_ok(), "清干净后应放行");
+    }
+
+    /// 显式 discard 的顺序不变量（change quit-discard-all-dec06）：全部备份删除成功之后才清
+    /// dirty 镜像并退出；普通 `app_quit` 的守卫不受影响（`quit_guarded_*` / `quit_allowed`）。
+    #[test]
+    fn discard_all_and_quit_clears_mirror_only_after_all_deletions() {
+        let base = TempDir::new();
+        let root = TempDir::new();
+        crate::recovery::backup_in(base.path(), root.path(), "a.md", "# A 改", "rev-a")
+            .expect("写 a.md 备份");
+        crate::recovery::backup_in(base.path(), root.path(), "dir/b.md", "# B 改", "rev-b")
+            .expect("写 b.md 备份");
+        let a = crate::recovery::entry_path(base.path(), root.path(), "a.md").unwrap();
+        let b = crate::recovery::entry_path(base.path(), root.path(), "dir/b.md").unwrap();
+        assert!(a.exists() && b.exists(), "前提：两份备份都在");
+
+        let dirty = DirtyState::default();
+        dirty.set(true);
+        let mut exited = 0;
+        discard_all_and_quit(
+            base.path(),
+            root.path(),
+            &["a.md".to_string(), "dir/b.md".to_string()],
+            &dirty,
+            || exited += 1,
+        )
+        .expect("全部删除成功");
+
+        assert!(!a.exists() && !b.exists(), "两份备份都必须删除");
+        assert!(!dirty.is_dirty(), "全部清理成功后才允许清 dirty 镜像");
+        assert_eq!(exited, 1, "清理闭环后恰好执行一次退出");
+    }
+
+    /// 任一删除失败：立即返回错误、**不清镜像、不退出**（前端据此保持 dirty 并恢复备份保护）。
+    /// 现场用「备份路径被一个目录占住」制造真实的 `remove_file` 失败（非路径校验失败）。
+    #[test]
+    fn discard_all_and_quit_keeps_mirror_and_does_not_exit_when_a_deletion_fails() {
+        let base = TempDir::new();
+        let root = TempDir::new();
+        let entry = crate::recovery::entry_path(base.path(), root.path(), "a.md").unwrap();
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::create_dir(&entry).unwrap();
+
+        let dirty = DirtyState::default();
+        dirty.set(true);
+        let mut exited = 0;
+        let err = discard_all_and_quit(
+            base.path(),
+            root.path(),
+            &["a.md".to_string()],
+            &dirty,
+            || exited += 1,
+        )
+        .expect_err("删除失败必须返回错误");
+        assert_eq!(err.code, "recovery_discard_failed");
+        assert!(dirty.is_dirty(), "删除失败时 MUST NOT 清 dirty 镜像");
+        assert_eq!(exited, 0, "删除失败时 MUST NOT 执行退出");
+    }
+
+    /// 路径仍经 recovery 的既有越界校验：非法路径在删除前被拒绝，镜像保持 dirty、不退出。
+    #[test]
+    fn discard_all_and_quit_rejects_paths_outside_the_vault() {
+        let base = TempDir::new();
+        let root = TempDir::new();
+        let dirty = DirtyState::default();
+        dirty.set(true);
+        let mut exited = 0;
+        let err = discard_all_and_quit(
+            base.path(),
+            root.path(),
+            &["../escape.md".to_string()],
+            &dirty,
+            || exited += 1,
+        )
+        .expect_err("越界路径必须拒绝");
+        assert_eq!(err.code, "recovery_invalid_path");
+        assert!(dirty.is_dirty(), "参数非法不得清 dirty 镜像");
+        assert_eq!(exited, 0, "参数非法不得退出");
+    }
+
+    /// 普通 `app_quit` 的执行体：守卫接在退出动作之前，镜像干净才恰好退出一次。
+    /// 删掉 `quit_allowed(...)?` 或把 exit 移到守卫前，本用例立刻变红。
+    #[test]
+    fn quit_guarded_refuses_dirty_and_exits_once_when_clean() {
+        let dirty = DirtyState::default();
+        dirty.set(true);
+        let mut exited = 0;
+        let err = run_quit_guarded(&dirty, || exited += 1).expect_err("dirty 必须拒绝");
+        assert_eq!(err.code, "quit_blocked_dirty");
+        assert_eq!(exited, 0, "守卫拒绝时 MUST NOT 执行退出");
+
+        dirty.set(false);
+        run_quit_guarded(&dirty, || exited += 1).expect("clean 应放行");
+        assert_eq!(exited, 1, "clean 时恰好执行一次退出");
     }
 
     /// 外链 scheme 白名单（M144）：白名单内的 scheme 大小写不敏感归一到规范写法，

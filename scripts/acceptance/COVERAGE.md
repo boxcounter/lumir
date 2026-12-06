@@ -292,7 +292,7 @@
 | 881 | `881-text-input-select-all-nov26` | 文本输入面的 ⌘A——文件内搜索 / 跳转到行由应用接管（整串替换），正文逐字节不变 | full |
 | 882 | `882-harness-withdraw-message` | 撤回最近一条用户消息：transcript 移除、原文回 composer、新会话 B 唯一且上下文不再含它 | full |
 | 883 | `883-file-open-harness-affordance` | 文件树打开意图（普通点击=当前标签、⌘点击=新标签并保留）与无标签时 Harness 图标贴右缘 / 文案 | full |
-| 884 | `884-quit-save-all-dialog` | 退出前的保存全部确认弹框：⌘Q 弹居中模态、取消留场、保存失败留场不退出、保存全部并退出落盘 | full |
+| 884 | `884-quit-save-all-dialog` | 退出确认：放弃全部两阶段（两 dirty 标签、零写盘、重启无恢复提示）与保存全部正路径 / 失败留场 | full |
 | 885 | `885-no-tab-empty-state` | 无 TAB 空工作区：共享四条 tips、不可输入、region 焦点与分栏 Quick Open 归还 | full |
 | 886 | `886-harness-web-mode-unsupported`<br>`886b-harness-web-no-fabricated-evidence` | Web 不支持的模式失败关闭：web_mode_unsupported、无批准卡、无徽标、零读数<br>Web 失败不伪造证据读数：未配置 provider 无徽标、五字段不渲染 | full<br>full |
 | 887 | `887-harness-withdraw-restored-session` | 恢复旧会话后撤回最近一条用户消息：删的是恢复来源、再恢复不复活 | full |

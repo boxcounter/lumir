@@ -3198,6 +3198,37 @@ const COPY_TABLE = {
     zh: "无法切换：这个文件不在任何已注册的 vault 中",
     en: "Can't switch: this file isn't inside any registered vault",
   },
+  // 退出确认弹框的「放弃全部并退出」两阶段出口（change quit-discard-all-dec06）。第一阶段
+  // 只是入口（省略号表示还有一次确认）；第二确认的 body 带实时 dirty 数；清理 / 退出失败时
+  // 修改仍在应用里，因此错误文案明确「修改仍在」。D1074（退出被拒）与 D136（取消）复用。
+  D1118: {
+    zh: "放弃全部并退出…",
+    en: "Discard All and Quit…",
+  },
+  D1119: {
+    zh: "放弃全部未保存的修改？",
+    en: "Discard all unsaved changes?",
+  },
+  D1120: {
+    zh: "将丢弃 {count} 个标签中的未保存修改，且无法恢复。磁盘上的文件不会被改动。",
+    en: "This discards unsaved changes in {count} tabs and can't be undone. Files on disk stay unchanged.",
+  },
+  D1121: {
+    zh: "放弃并退出",
+    en: "Discard and Quit",
+  },
+  D1122: {
+    zh: "正在清理未保存内容的备份，随后退出",
+    en: "Clearing backups of unsaved changes, then quitting",
+  },
+  D1123: {
+    zh: "未能清理未保存内容的备份，退出已取消；修改仍在，请重试",
+    en: "Couldn't clear the backups of unsaved changes, so Lumir didn't quit. Your changes are still here; try again.",
+  },
+  D1124: {
+    zh: "仍有保存正在进行，暂时无法放弃；请稍后重试",
+    en: "A save is still in progress, so changes can't be discarded right now. Try again in a moment.",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

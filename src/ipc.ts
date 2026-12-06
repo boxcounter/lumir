@@ -170,6 +170,14 @@ export function appQuit(): Promise<void> {
   return invoke<void>("app_quit");
 }
 
+/** 显式「放弃全部未保存修改并退出」（change quit-discard-all-dec06）：只有在用户完成
+ *  第二确认、且 `save-controller` 已静默化备份之后才调用。后端先逐条删除这些 dirty 文档的
+ *  崩溃备份，全部成功后才清 dirty 镜像并 `app.exit(0)`；任一删除失败即返回错误、不退出。
+ *  普通 `app_quit` 的 dirty 守卫逐字不变——本命令是另一条**显式授权**的入口。 */
+export function appDiscardAllQuit(paths: string[]): Promise<void> {
+  return invoke<void>("app_discard_all_quit", { dirty_paths: paths });
+}
+
 /**
  * 订阅「启动恢复已结束」事件（M159，change startup-restore-off-main-thread）；
  * 返回退订函数。**无载荷**：它只是唤醒信号，让前端去拉一次权威状态（`vaultCurrent`）

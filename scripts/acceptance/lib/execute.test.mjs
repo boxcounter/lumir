@@ -14,7 +14,7 @@
 // 纪律（REVIEW.md 「测试污染真实环境」条）：全程对临时目录（`os.tmpdir()`）跑——不碰验收 vault、不碰用户的
 // `~/.config/lumir`、不写 `.local/`。file 类断言与零断言兜底都不读 app / KimiCU，故 ctx 可桩化。
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1172,6 +1172,56 @@ test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / �
     errs({ path: "x.jsonl", has: "x", bogus: 1 }).some((p) => p.includes("bogus")),
     "未知键应报 problem（拼错即静默不判）",
   );
+});
+
+test("do: expectAppGone 静态校验：只判 runner 当前 pid，拒绝 pid / shell / 未知键与非正 timeout", () => {
+  const scenario = (extra) => ({
+    id: "gone",
+    item: 0,
+    title: "等进程退出",
+    steps: [{ name: "等退出", do: "expectAppGone", ...extra }],
+  });
+  assert.deepEqual(checkScenario(scenario({})), []);
+  assert.deepEqual(checkScenario(scenario({ timeoutMs: 5000 })), []);
+  for (const extra of [{ pid: 1234 }, { shell: "ps -p 1" }, { command: "kill -0 1" }, { timeout: 1000 }]) {
+    const problems = checkScenario(scenario(extra));
+    assert.ok(
+      problems.some((p) => p.includes("不接受键")),
+      `${JSON.stringify(extra)} 应报 problem（场景不能自带 pid / shell）：${JSON.stringify(problems)}`,
+    );
+  }
+  const negative = checkScenario(scenario({ timeoutMs: -1 }));
+  assert.ok(
+    negative.some((p) => p.includes("timeoutMs")),
+    `非正 timeoutMs 应报 problem：${JSON.stringify(negative)}`,
+  );
+});
+
+test("do: expectAppGone：runner 当前 pid 已退出才 PASS；仍存活则超时 FAIL", async () => {
+  const root = tmpRoot("expect-app-gone");
+  useTmpEnv(root);
+  // 先起一个立刻退出的子进程，拿到一个**真实已死**的 pid（spawnSync 返回时已被回收）。
+  const dead = spawnSync(process.execPath, ["-e", ""], { stdio: "ignore" }).pid;
+  const ok = await drive(
+    root,
+    {
+      steps: [{ name: "等原进程退出", do: "expectAppGone", timeoutMs: 2000 }],
+    },
+    { pid: dead },
+  );
+  assert.equal(ok.status, "PASS", `已退出的 pid 应 PASS，实际：${JSON.stringify(ok.records)}`);
+
+  const alive = await drive(
+    root,
+    {
+      steps: [{ name: "等自己退出", do: "expectAppGone", timeoutMs: 200 }],
+    },
+    { pid: process.pid },
+  );
+  assert.equal(alive.status, "FAIL", "仍存活的 pid 必须超时判 FAIL（不能恒真）");
+  const actionFail = alive.records.find((r) => !r.ok && r.label.includes("等自己退出"));
+  assert.ok(actionFail, `应落一条动作 FAIL，实际：${JSON.stringify(alive.records)}`);
+  assert.match(actionFail.detail ?? "", /仍在|未退出/, "失败理由应点明进程仍存活");
 });
 
 test("缺文件时内容类判据仍判 FAIL（不把「读不到」当「为空」）", async () => {
