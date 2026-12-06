@@ -16,7 +16,7 @@ import { parseNodes, coordsSpace, windowBounds, nodeName, findNode } from "../..
 import { snapshotBody } from "../../lib/drive.mjs";
 import { screenshotSize } from "../../lib/execute.mjs";
 import { SYNTHETIC_INDEX_BASE, parseDshTree, renderSnapshot } from "./ax-render.mjs";
-import { TOOL_NAMES, createDriver } from "./driver.mjs";
+import { TOOL_NAMES, convertImageToJpeg, createDriver } from "./driver.mjs";
 import { mapChord } from "./keys.mjs";
 import * as programs from "./programs.mjs";
 
@@ -69,7 +69,7 @@ function driverWith(responder, { convertImage } = {}) {
   const { runProgram, calls } = fakeRunner(responder);
   const driver = createDriver({
     runProgram,
-    convertImage: convertImage ?? (({ data, mimeType }) => ({ data, mimeType: "image/png" })),
+    convertImage: convertImage ?? (({ data }) => ({ data, mimeType: "image/jpeg" })),
   });
   return { driver, calls };
 }
@@ -235,7 +235,7 @@ test("get_app_state（mode=full）：带截图块，bbox 换算成截图像素",
   assert.match(calls[0].program.code, /getScreenshot\(\)/);
   assert.equal(result.content.length, 2);
   assert.equal(result.content[1].type, "image");
-  assert.equal(result.content[1].mimeType, "image/png", "webp 必须转成 PNG 再回给套件（套件按 base64 图片块消费并交给 sips）");
+  assert.equal(result.content[1].mimeType, "image/jpeg", "webp 必须转成 JPEG 再回给套件——sips 对 PNG 源产出的 BMP 头是 124 字节，套件 parseBmp 只认 40 字节");
   assert.equal(coordsSpace(result.content[0].text), "screenshot-pixels");
   assert.deepEqual(screenshotSize(result.content[0].text), { w: 2048, h: 1365 });
   assert.ok(driver.state.lastFull, "mode=full 必须记下窗口矩形 + 截图尺寸，供坐标动作换算");
@@ -442,4 +442,88 @@ test("解析层：能力侧的非节点行（提示 / 未读子节点）不进�
   assert.equal(nodes.length, 12);
   assert.ok(notices.some((n) => /Menu contents omitted/.test(n)));
   assert.ok(!nodes.some((n) => /Menu contents/.test(n.role)));
+});
+
+// --------------------------------------------------------------------------
+// 真机跑批（2026-12-06，core 批 33 场景）暴露的 shim 缺陷与它们的机器判据
+// --------------------------------------------------------------------------
+
+const FOCUS_CHAIN_TREE = [
+  "AX scope=window offsets=UTF-16 bounds=global-points",
+  '- [0] AXWindow subrole=AXStandardWindow "Lumir" actions=["AXRaise"] bounds=[8.0,40.0,1200.0,800.0]',
+  '  - [1] AXScrollArea focused actions=["AXShowMenu","AXScrollToVisible"] bounds=[8.0,40.0,1200.0,800.0]',
+  '    - [2] AXWebArea focused description="Lumir" url="tauri://localhost" actions=["AXShowMenu","AXScrollToVisible"] bounds=[8.0,40.0,1200.0,800.0]',
+  '      - [3] AXTextArea focused valueWritable=true = "正文" actions=["AXPress"] bounds=[220.0,300.0,900.0,600.0]',
+  "      - AXStaticText selectionWritable=false = \"编辑器里的文本\"",
+  '      - [4] AXMenuBar actions=["AXCancel","AXPress","AXPick","AXShowMenu"] bounds=[0.0,0.0,1200.0,24.0]',
+  '        - [5] AXMenuBarItem "File" actions=["AXCancel","AXPress","AXPick"] bounds=[100.0,0.0,40.0,24.0]',
+  '      - [6] AXStaticText selectionWritable=false = " vault_read " bounds=[300.0,700.0,120.0,24.0]',
+].join("\n");
+
+function renderFocusChain() {
+  return renderSnapshot({
+    appName: "Lumir",
+    pid: 1,
+    window: WINDOW,
+    tree: FOCUS_CHAIN_TREE,
+    shot: null,
+    snapshotId: "S",
+    screenshotId: "I",
+  });
+}
+
+test("焦点链只标叶子：能力侧把祖先也标 focused，套件要求恰有一个 focused 节点", () => {
+  const { text } = renderFocusChain();
+  const focused = parseNodes(text).filter((n) => n.focused);
+  assert.equal(focused.length, 1, "整条焦点链只许叶子带 (focused)——多一个，focusedRoleReading 就判红");
+  assert.equal(focused[0].role, "AXTextArea");
+  // 反向必红：把「只标叶子」拿掉（整条链都标）必须被同一条判据拦下——
+  // 判据是「focused 节点数恰为 1」，所以手工把祖先也标上就得是 3。
+  const broken = text
+    .replace(/^(\s*- \[\d+\] AXScrollArea.*)$/m, "$1 (focused)")
+    .replace(/^(\s*- \[\d+\] AXWebArea.*)$/m, "$1 (focused)");
+  assert.equal(parseNodes(broken).filter((n) => n.focused).length, 3, "整条链都标时 focused 数是 3——count === 1 的判据因此会红");
+  assert.notEqual(broken, text);
+});
+
+test("动作表过滤：能力侧给每个 WKWebView 节点加的 AXShowMenu / AXScrollToVisible 不进 dump", () => {
+  const { text } = renderFocusChain();
+  const scrollArea = parseNodes(text).find((n) => n.role === "AXScrollArea");
+  assert.deepEqual(scrollArea.actions, [], "上游 dump 的 AXScrollArea 没有动作；照搬能力侧的 ShowMenu/ScrollToVisible 会改掉解析结果");
+  const textarea = parseNodes(text).find((n) => n.role === "AXTextArea");
+  assert.deepEqual(textarea.actions, ["AXPress"]);
+  assert.ok(!/AXShowMenu/.test(text), "整份 dump 不得出现 AXShowMenu");
+  assert.ok(!/AXScrollToVisible/.test(text), "整份 dump 不得出现 AXScrollToVisible");
+});
+
+test("bbox 口径：有可见动作 / 滚动容器给 bbox，AXMenuBar 只给动作，静态文本不给", () => {
+  const { text } = renderFocusChain();
+  const nodes = parseNodes(text);
+  assert.ok(nodes.find((n) => n.role === "AXTextArea").bbox, "有 AXPress 的节点要有 bbox");
+  assert.ok(nodes.find((n) => n.role === "AXScrollArea").bbox, "AXScrollArea 没有动作也要有 bbox");
+  const menuBar = nodes.find((n) => n.role === "AXMenuBar");
+  assert.deepEqual(menuBar.actions, ["AXCancel", "AXPress", "AXPick"]);
+  assert.equal(menuBar.bbox, null, "AXMenuBar 上游 dump 只有动作没有 bbox");
+  const statics = nodes.filter((n) => n.role === "AXStaticText");
+  assert.ok(statics.length > 0);
+  for (const s of statics) assert.equal(s.bbox, null, "AXStaticText 上游 dump 不带 bbox");
+});
+
+test("文本字段裁首尾空白：能力侧原样保留的 \" vault_read \" 会让钉行尾的判据恒红", () => {
+  const { text } = renderFocusChain();
+  const badge = parseNodes(text).find((n) => n.role === "AXStaticText" && /vault_read/.test(n.value ?? ""));
+  assert.equal(badge.value, "vault_read", "首尾空白必须裁掉（上游 6773 行 dump 无一处带首尾空白）");
+  // 钉行尾的判据形态：`vault_read"` 后面直接换行。
+  assert.match(text, /vault_read"\n/);
+});
+
+test("菜单栏子项不进 dump（上游把子项折叠进 AXMenuBar 行；套件因此用 Swift helper 点菜单）", () => {
+  const { text, nodes } = renderFocusChain();
+  assert.ok(!/AXMenuBarItem/.test(text), "AXMenuBarItem 不得作为独立节点出现");
+  assert.ok(![...nodes.values()].some((n) => n.role === "AXMenuBarItem"), "nodeMap 也不留它——留着等于给它一个套件看不见的 index");
+});
+
+test("截图转换：默认转 JPEG（sips 对 PNG 源产出的 BMP 头是 124 字节，套件 parseBmp 只认 40 字节）", () => {
+  // 已是 JPEG 时原样透传（不调 sips，测试因此在任何平台都能跑）。
+  assert.deepEqual(convertImageToJpeg({ data: "QUJD", mimeType: "image/jpeg" }), { data: "QUJD", mimeType: "image/jpeg" });
 });

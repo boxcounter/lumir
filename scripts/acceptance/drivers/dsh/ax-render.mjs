@@ -19,6 +19,24 @@ export const SYNTHETIC_INDEX_BASE = 1_000_000;
 /** 套件侧用 `= "…"` 渲染 value 的角色（实测：AXTextField / AXTextArea / AXStaticText）。 */
 const QUOTED_VALUE_ROLES = new Set(["AXTextField", "AXTextArea", "AXStaticText"]);
 
+/**
+ * 能力侧广告、但上游 dump 里**从不出现**的动作（实测 6773 行上游 dump：AXButton 只带
+ * `[AXPress]`、AXTextArea 只带 `[AXPress]` 或 `[AXPress, AXShowWritingTools]`、AXMenuBar 带
+ * `[AXCancel, AXPress, AXPick]`）。能力侧给 WKWebView 的每个节点都加 `AXShowMenu` /
+ * `AXScrollToVisible`，照搬会让行尾多出一截、也会让 `AXStaticText` 之类「上游没有动作」的
+ * 节点凭空多出动作——两者都会改掉既有断言的解析结果。
+ */
+const DROPPED_ACTIONS = new Set(["AXShowMenu", "AXScrollToVisible", "AXShowDefaultUI", "AXShowAlternateUI"]);
+
+/** 上游 dump 里「有 bbox 但没有动作」的角色（实测：AXScrollArea / AXTable / AXList）。 */
+const BBOX_WITHOUT_ACTIONS = new Set(["AXScrollArea", "AXTable", "AXList", "AXWindow"]);
+
+/** 上游 dump 里「有动作但没有 bbox」的角色（实测：AXMenuBar / AXMenu）。 */
+const ACTIONS_WITHOUT_BBOX = new Set(["AXMenuBar", "AXMenu"]);
+
+/** 上游 dump 里不作为独立节点出现的角色（菜单栏子项被折叠进 AXMenuBar 行）。 */
+const DROPPED_ROLES = new Set(["AXMenuBarItem"]);
+
 const NODE_LINE_RE = /^(\s*)- (?:\[(\d+)\] )?([A-Za-z][A-Za-z0-9_]*)(.*)$/;
 
 /**
@@ -200,6 +218,14 @@ export function parseDshTree(tree) {
   return { nodes, notices };
 }
 
+/**
+ * 文本字段的首尾空白裁掉（实测：上游 6773 行 dump 里 value / label / help **没有一处**带首尾空白，
+ * 而能力侧原样保留——例如工具行徽章的 `"vault_read "` 会被原样带出来，钉行尾的判据因此恒红）。
+ */
+export function trimText(text) {
+  return text === null || text === undefined ? null : String(text).trim();
+}
+
 /** 能力侧文本字段 → 套件侧编码：只把真换行写成 `\n` 两字符（套件只解这一条）。 */
 export function encodeText(text) {
   return String(text).replace(/\n/g, "\\n");
@@ -212,6 +238,16 @@ export function formatRawValue(role, value) {
     if (value === "0") return "false";
   }
   return value;
+}
+
+/** 节点 i 之下（更深层）是否还有 focused 节点——焦点链的叶子判据。 */
+function hasFocusedDescendant(nodes, i) {
+  const level = nodes[i].level;
+  for (let j = i + 1; j < nodes.length; j += 1) {
+    if (nodes[j].level <= level) return false;
+    if (nodes[j].focused) return true;
+  }
+  return false;
 }
 
 function toLocalBounds(bounds, windowBounds) {
@@ -234,19 +270,21 @@ function toShotBounds(bounds, windowBounds, shot) {
   };
 }
 
-function renderNodeLine(node, index, bbox) {
+function renderNodeLine(node, index, bbox, { actions, focused }) {
   let line = `${"  ".repeat(node.level)}- [${index}] ${node.role}`;
-  const label = node.title ?? node.description ?? null;
+  const label = trimText(node.title ?? node.description ?? null);
   if (label !== null && label !== "") line += ` (${encodeText(label)})`;
   if (node.url) line += ` URL: ${node.url}`;
   if (node.valueForm === "quoted") {
-    if (QUOTED_VALUE_ROLES.has(node.role)) line += ` = "${encodeText(node.value)}"`;
-    else line += ` Value: ${encodeText(formatRawValue(node.role, node.value))}`;
+    const value = trimText(node.value);
+    if (QUOTED_VALUE_ROLES.has(node.role)) line += ` = "${encodeText(value)}"`;
+    else line += ` Value: ${encodeText(formatRawValue(node.role, value))}`;
   }
   if (bbox) line += ` @${bbox.x},${bbox.y} ${bbox.w}×${bbox.h}`;
-  if (node.actions.length > 0) line += ` actions=[${node.actions.join(",")}]`;
-  if (node.help !== null && node.help !== "") line += ` help="${encodeText(node.help)}"`;
-  if (node.focused) line += " (focused)";
+  if (actions.length > 0) line += ` actions=[${actions.join(",")}]`;
+  const help = trimText(node.help);
+  if (help !== null && help !== "") line += ` help="${encodeText(help)}"`;
+  if (focused) line += " (focused)";
   if (node.disabled) line += " (disabled)";
   return line;
 }
@@ -281,20 +319,35 @@ export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshot
   const lines = [];
   const nodeMap = new Map();
   let nextSynthetic = SYNTHETIC_INDEX_BASE;
-  for (const node of nodes) {
+  let rendered = 0;
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    // 菜单栏子项在上游 dump 里被折叠进 AXMenuBar 行，不作为独立节点出现（套件因此用 Swift helper
+    // 点菜单）。照搬成独立节点会改掉既有断言的解析结果，也会让菜单点击的兜底判据失效。
+    if (DROPPED_ROLES.has(node.role)) continue;
     const synthetic = node.index === null;
     const index = synthetic ? nextSynthetic++ : node.index;
-    const bbox = node.bounds
-      ? mode === "full"
-        ? toShotBounds(node.bounds, windowBounds, shot)
-        : toLocalBounds(node.bounds, windowBounds)
-      : null;
-    lines.push(renderNodeLine(node, index, bbox));
+    const actions = node.actions.filter((a) => !DROPPED_ACTIONS.has(a));
+    // bbox 口径（实测上游 dump）：有可见动作的节点给 bbox；AXScrollArea / AXTable / AXList /
+    // AXWindow 即使没有动作也给；AXMenuBar / AXMenu 只给动作不给 bbox；其余一律不给。
+    const wantBbox =
+      (actions.length > 0 && !ACTIONS_WITHOUT_BBOX.has(node.role)) || BBOX_WITHOUT_ACTIONS.has(node.role);
+    const bbox =
+      wantBbox && node.bounds
+        ? mode === "full"
+          ? toShotBounds(node.bounds, windowBounds, shot)
+          : toLocalBounds(node.bounds, windowBounds)
+        : null;
+    // 能力侧把整条焦点链（祖先 + 叶子）都标 focused，而套件的 `focusedRoleReading` 要求**恰有一个**
+    // focused 节点（上游 dump 也只标叶子）。所以只保留「没有 focused 后代」的那个。
+    const focused = node.focused && !hasFocusedDescendant(nodes, i);
+    lines.push(renderNodeLine(node, index, bbox, { actions, focused }));
+    rendered += 1;
     nodeMap.set(index, {
       kind: synthetic ? "synthetic" : "element",
       elementId: synthetic ? null : String(node.index),
       role: node.role,
-      label: node.title ?? node.description ?? null,
+      label: trimText(node.title ?? node.description ?? null),
       // 全局点：点击 / 滚动的落点换算只认这一份，不受渲染口径影响
       globalBounds: node.bounds ? { ...node.bounds } : null,
     });
@@ -313,7 +366,7 @@ export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshot
     `- app: ${appName}`,
     `- pid: ${pid}`,
     `- window_title: ${win.title ?? ""}`,
-    `- element_count: ${nodes.length}`,
+    `- element_count: ${rendered}`,
     "- is_electron: false",
     truncatedLine,
     `- ${mode === "full" ? "captured_bounds" : "window_bounds"}: x=${windowBounds.x} y=${windowBounds.y} w=${windowBounds.w} h=${windowBounds.h} (screen points)`,

@@ -65,16 +65,25 @@ function staleIndexMessage(index, raw) {
   );
 }
 
-/** 能力侧的 webp 截图 → PNG 字节（套件侧按 base64 图片块消费，并交给 sips 解码）。 */
-export function convertImageToPng({ data, mimeType }) {
-  if (mimeType === "image/png") return { data, mimeType };
+/**
+ * 能力侧的 webp 截图 → JPEG 字节（套件侧按 base64 图片块消费，交给 `sips` 解成 BMP 再逐点取色）。
+ *
+ * 为什么必须是 JPEG 而不是 PNG（2026-12-06 真机跑批实测的 shim 缺陷）：`sips -s format bmp` 对
+ * **PNG 源**产出的 BMP 头是 124 字节的 BITMAPV5HEADER（32bpp），套件 `lib/pixel.mjs` 的 `parseBmp`
+ * 只认 40 字节的 BITMAPINFOHEADER，于是像素 / 几何断言一律抛「BMP 头不是 BITMAPINFOHEADER」；
+ * 对 **JPEG 源**产出的正是 40 字节 / 24bpp。质量取 95，尽量不再叠一层可感知的压缩损失。
+ */
+export function convertImageToJpeg({ data, mimeType }) {
+  if (mimeType === "image/jpeg") return { data, mimeType };
   const dir = mkdtempSync(path.join(tmpdir(), "lumir-dsh-driver-shot-"));
   try {
     const src = path.join(dir, "shot." + (mimeType ?? "image/webp").split("/")[1]);
-    const out = path.join(dir, "shot.png");
+    const out = path.join(dir, "shot.jpg");
     writeFileSync(src, Buffer.from(data, "base64"));
-    execFileSync("/usr/bin/sips", ["-s", "format", "png", src, "--out", out], { stdio: "pipe" });
-    return { data: readFileSync(out).toString("base64"), mimeType: "image/png" };
+    execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "95", src, "--out", out], {
+      stdio: "pipe",
+    });
+    return { data: readFileSync(out).toString("base64"), mimeType: "image/jpeg" };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -97,7 +106,7 @@ function parsePayload(texts, tool) {
  * @param {(program: {code: string, description: string}, opts: {timeoutMs: number}) => Promise<{texts: string[], images: object[]}>} deps.runProgram
  * @param {(image: {data: string, mimeType?: string}) => {data: string, mimeType: string}} [deps.convertImage]
  */
-export function createDriver({ runProgram, convertImage = convertImageToPng }) {
+export function createDriver({ runProgram, convertImage = convertImageToJpeg }) {
   /** 上一次 get_app_state 的读数：动作类工具靠它定位窗口与 index。 */
   const state = { windowId: null, nodes: new Map(), lastFull: null };
 

@@ -52,6 +52,19 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
   `AXTextArea` / `AXStaticText`）用 `= "…"`，其余有值的控件用 `Value: …`（`AXRadioButton` 的
   `1` / `0` 翻成 `true` / `false`，套件断言按这个写）；`focused` / `disabled` 渲染成 `(focused)` /
   `(disabled)`；actions 去引号；Swift 字面量转义解掉（套件只解 `\n`）。
+- **动作表过滤**：能力侧给 WKWebView 的**每个**节点都加 `AXShowMenu` / `AXScrollToVisible`，而上游
+  dump 里从不出现它们（实测 6773 行：AXButton 只带 `[AXPress]`、AXTextArea 只带 `[AXPress]` 或
+  `[AXPress, AXShowWritingTools]`、AXMenuBar 带 `[AXCancel, AXPress, AXPick]`）。驱动丢掉
+  `AXShowMenu` / `AXScrollToVisible` / `AXShowDefaultUI` / `AXShowAlternateUI`，其余原样。
+- **bbox 口径**：有可见动作的节点给 bbox；`AXScrollArea` / `AXTable` / `AXList` / `AXWindow` 即使
+  没有动作也给；`AXMenuBar` / `AXMenu` 只给动作不给 bbox；其余（静态文本 / group / row / cell /
+  heading / tab group / web area / application）一律不给——与上游 dump 的实测分布一致。
+- **焦点只标叶子**：能力侧把整条焦点链（祖先 + 叶子）都标 `focused`，而套件的 `focusedRoleReading`
+  要求**恰有一个** focused 节点（上游 dump 也只标叶子）。驱动只保留「没有 focused 后代」的那个。
+- **文本字段裁首尾空白**：上游 6773 行 dump 里 value / label / help 没有一处带首尾空白，能力侧原样
+  保留（例如工具行徽章的 `"vault_read "` 会让钉行尾的判据恒红）。
+- **菜单栏子项不进 dump**：`AXMenuBarItem` 在上游被折叠进 `AXMenuBar` 行，套件因此用 Swift helper
+  点菜单；驱动不把它作为独立节点吐出来（也不给它 index）。
 - **不搬的字段**：`subrole` / `expanded` / `selected` / `valueWritable` / `selectionWritable` /
   `id` / `selection` / `selectedText` / `placeholder`——上游 dump 没有对应形态，搬过来会改变既有断言的
   解析结果。能力侧的提示行（菜单折叠 / 截断 / 未读子节点）不进节点表，菜单折叠与截断落到 header 的
@@ -69,14 +82,21 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
    如实报错（套件的滚轮兜底同样只接 `dy` / `dx`）。
 4. **`scroll` 会重读 AX 树**（自验位移需要），因此滚动后套件手头的 index 失效——先重读再动作。
 5. **`mode: "image"` 与 `ax_filter` 未实现**：套件当前无调用点，驱动如实报错，不回退成空树。
-6. **截图以 PNG 字节返回**（能力侧给 webp，驱动用 `sips` 转 PNG，避免再叠一层有损压缩影响像素断言）；
-   套件证据文件名仍沿用 `.jpeg` 后缀，内容是 PNG。
-7. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
+6. **截图以 JPEG 字节返回**（能力侧给 webp，驱动用 `sips -s format jpeg -s formatOptions 95` 转）。
+   为什么不是 PNG：套件 `lib/pixel.mjs` 把截图交给 `sips -s format bmp` 再逐字节解析，而 `sips` 对
+   **PNG 源**产出的 BMP 头是 124 字节的 BITMAPV5HEADER（32bpp），`parseBmp` 只认 40 字节的
+   BITMAPINFOHEADER ⇒ 像素 / 几何断言会一律抛「BMP 头不是 BITMAPINFOHEADER」（2026-12-06 真机
+   跑批实测的 shim 缺陷，已修）。JPEG 源产出 40 字节 / 24bpp。
+7. **相邻静态文本不合并**：上游 dump 在某些状态下把相邻的 `AXStaticText` 合并成一个节点（modeline
+   左右两段、标题栏产品名 + 版本号），能力侧按 DOM 逐个节点报。驱动**不做合并**——合并会让
+   `metaLineReading` 那类「角色节点 + 紧邻同级时间节点」的结构判据失效。代价是钉「同一节点内含两段
+   文本」的断言在 DSH 驱动下判红（core 批 34 / 39 的部分断言即此形态）。
+8. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
    （同一窗口连续读，失败后重试即成功）。驱动读树一律重试 4 次、间隔 400ms，仍失败则如实报错。
-8. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
+9. **`click` 索引路径的语义**：左键单次走能力侧的**默认动作**（`invoke`，对应套件既有的 AXPress 语义）；
    元素没有默认动作时退到指针点击，并在结果里报 `path: "pointer-fallback"`。`count: 2` 与非左键直接走
    指针点击。
-9. **能力侧的树文本不保证逐字节稳定**（实测 Finder 同一窗口连续三次长度 461935 / 461869 / 461936），
+10. **能力侧的树文本不保证逐字节稳定**（实测 Finder 同一窗口连续三次长度 461935 / 461869 / 461936），
    因此 `settle` 的「连续两次正文一致」在某些 app 上会一直不成立——这是能力侧读数的性质，驱动不伪造稳定。
 
 ## 自测
