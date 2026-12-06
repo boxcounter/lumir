@@ -160,7 +160,7 @@ K3 对 `c9d98b23` 判不可 merge，真机 r1 的 865 / 899 也失败。逐项�
 ### 归档前五要件
 
 1. 节点 1 已批；r1 / r2 返修均为原导航合同内的竞态与装载边界修复；本 change 自身无新增像素基线。
-2. 原实现 K3 clean/merge；ready / 视口修复 K3 clean/merge 绑 `1ed6d11040cd8b4aa01fab981177b40b1787e0b9`：`.local/missions/unify-document-navigation-dec06/ready-fix-independent-review.md`；最终整栈 tip 评审待填。
+2. 原实现 K3 clean/merge；ready / 视口修复 K3 clean/merge 绑 `1ed6d11040cd8b4aa01fab981177b40b1787e0b9`：`.local/missions/unify-document-navigation-dec06/ready-fix-independent-review.md`；最终整栈 K3 clean/merge 绑 `fc9b3d682d4e6084ac1be8ed078167757bd2a118`：`.local/missions/unify-document-navigation-dec06/final-independent-review.md`。
 3. 实现、反向红、结构、quick 与 native 任务均完成；仅最终门禁与归档项在收尾时核销。
 4. 最新 quick / native 见五态表；完整 gate visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0：`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
 5. 归档前对账与严格校验随 quick 通过；`docs/backlog.md` 本 change 队列条目唯一。
