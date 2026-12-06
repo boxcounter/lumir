@@ -3169,12 +3169,19 @@ async function openFile(
  *  `session.path` 保留用户输入的原样绝对路径（标签悬停 / 去重 / 行号跳转都按它），这份映射
  *  只服务「这个文件属于哪个已注册 vault」：注册表存的是 canonicalize 后的根，用户从 Finder /
  *  命令行拿到的 `/tmp/...` 与注册表的 `/private/tmp/...` 是同一个文件。WeakMap 随会话对象
- *  回收，不另存一份可漂移的路径清单。 */
+ *  回收，不另存一份可漂移的路径清单。
+ *
+ *  **缺这条映射时 MUST fail closed**：归属解析只认这里取到的值，MUST NOT 退回 `session.path`
+ *  的原样输入兜底——原样输入（如 `/tmp/...`）可能命中另一条注册根，切到错误的 vault。 */
 const externalCanonicalPaths = new WeakMap<EditorSession, string>();
 
 /** 按 canonical 路径找已打开的外部会话（别名重复打开的去重：`/tmp/x` 与 `/private/tmp/x`
- *  是同一个文件，MUST NOT 留下两个标签）。 */
-function externalSessionForCanonicalPath(canonical: string): EditorSession | undefined {
+ *  是同一个文件，MUST NOT 留下两个标签）。缺 canonical 时 MUST NOT 命中任何会话：WeakMap
+ *  对没有映射的会话恒返回 `undefined`，拿它直接比较会把任一内部会话判成「同一文件」。 */
+function externalSessionForCanonicalPath(
+  canonical: string | undefined,
+): EditorSession | undefined {
+  if (canonical === undefined) return undefined;
   for (const session of editor.sessions()) {
     if (externalCanonicalPaths.get(session) === canonical) return session;
   }
@@ -4658,15 +4665,22 @@ async function switchToVault(path: string): Promise<void> {
 
 /** vault 外只读标签右键菜单的「切换到它所属的 vault 并定位」。
  *
- *  解析只认**已注册** vault（`vaultForPath` 的最长根匹配），且用的是后端 `fs_read_external`
- *  返回的 canonical 真实路径：注册表存 canonicalize 后的根，用户输入的 `/tmp/...` 与
- *  `/private/tmp/...` 是同一个文件。没有归属时只给一条人话提示，MUST NOT 新增注册项、
- *  MUST NOT 切走。已有归属时复用 `switchToVault` 与 `guardVaultSwitch`——dirty 拦截、保存
- *  失败不继续、一次只处理一个切换这三条语义因此只有既有那一份实现。定位排在整个切换
- *  **成功之后**：失败 / 用户取消时当前上下文原样保留，目标路径也不动树。 */
+ *  解析只认**已注册** vault（`vaultForPath` 的最长根匹配），且路径 MUST 取后端
+ *  `fs_read_external` 返回的 canonical 真实路径：注册表存 canonicalize 后的根，用户输入的
+ *  `/tmp/...` 与 `/private/tmp/...` 是同一个文件。会话缺这条 canonical 映射时 **fail
+ *  closed**——MUST NOT 退回 `session.path` 用原样输入猜归属（spec「MUST NOT 用用户输入的
+ *  原样路径」），原样输入可能命中另一条注册根，切到错误的 vault；此时与真正无归属同一档，
+ *  只给一条人话提示。没有归属时 MUST NOT 新增注册项、MUST NOT 切走。已有归属时复用
+ *  `switchToVault` 与 `guardVaultSwitch`——dirty 拦截、保存失败不继续、一次只处理一个切换
+ *  这三条语义因此只有既有那一份实现。定位排在整个切换 **成功之后**：失败 / 用户取消时
+ *  当前上下文原样保留，目标路径也不动树。 */
 async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
   if (session.external !== true || session.path === undefined) return;
-  const path = externalCanonicalPaths.get(session) ?? session.path;
+  const path = externalCanonicalPaths.get(session);
+  if (path === undefined) {
+    toast(t("D1117"));
+    return;
+  }
   let vaults: VaultListEntry[];
   try {
     vaults = await vaultList();
