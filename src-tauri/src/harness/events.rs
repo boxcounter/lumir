@@ -513,14 +513,27 @@ pub fn steer_queued(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_j
     })
 }
 
-/// `{"type":"steer_consumed",…}`——收件箱里的一条消息被轮首消费、已作为用户项进会话
-///（design §2.6）。正文同样不在事件里；消费后正文在会话项 / 面板里。
-pub fn steer_consumed(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_json::Value {
+/// `{"type":"steer_consumed","preempted":bool,…}`——收件箱里的一条消息被消费、已作为用户项
+/// 进会话（design §2.6）。正文同样不在事件里；消费后正文在会话项 / 面板里。
+///
+/// `preempted` = 这次消费是否**抢占了流式输出**（design §2.4）：
+/// - `true` = 最后一轮抢占式消费——上一轮的流式输出被收掉、半截回答标「被你的消息打断」；
+/// - `false` = 普通轮首消费 / 收口转新一轮的批次入队——上一轮正常完成，没有半截回答。
+///
+/// 前端据此决定「是否即时在当前 assistant 消息尾部挂打断标注、是否需要终态全量对账」，
+/// MUST NOT 由正文或时序推断。
+pub fn steer_consumed(
+    steer_id: u64,
+    request_id: &str,
+    arrived_ts: u64,
+    preempted: bool,
+) -> serde_json::Value {
     serde_json::json!({
         "type": "steer_consumed",
         "steer_id": steer_id,
         "request_id": request_id,
         "arrived_ts": arrived_ts,
+        "preempted": preempted,
     })
 }
 

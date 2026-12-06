@@ -224,7 +224,20 @@ test("steer_consumed：转普通用户气泡；steer_queued 绑定 steer_id；�
   const consumed = switchCaseOf(HANDLE, "steer_consumed");
   assert.match(stripComments(consumed), /settlePendingSteerBubble\(/, "转普通用户气泡（去掉 meta 行与撤回钮）");
   assert.match(stripComments(consumed), /finalizeStreamingMessage\(\)/, "上一轮流式泡就地收口（下一轮另起一条）");
-  assert.match(stripComments(consumed), /steerReconcileNeeded = true;/, "终态按后端快照对账一次渲染面");
+  // 判别键：preempted === true 才即时挂打断标注；只有「本视图没有这条气泡」才置对账标志。
+  assert.match(
+    stripComments(consumed),
+    /event\.preempted === true && sealed !== null\) attachSteerInterruptedMark\(sealed\)/,
+    "preempted === true 时即时在当前 assistant 消息尾部标「被你的消息打断」",
+  );
+  assert.match(
+    stripComments(consumed),
+    /if \(el === undefined \|\| !transcript\.contains\(el\)\) \{\s*\n\s*steerReconcileNeeded = true;/,
+    "只有本视图没有这条气泡（正文不在事件里）才置终态对账标志",
+  );
+  // 气泡在场时 MUST NOT 置对账标志（普通轮首消费不做终态全量重放）。
+  const afterGuard = stripComments(consumed).slice(stripComments(consumed).indexOf("steerReconcileNeeded = true;") + 30);
+  assertNoMatch(afterGuard, /steerReconcileNeeded = true;/, "气泡在场时 MUST NOT 再置对账标志");
   // 两个 type MUST NOT 进 GATED_EVENT_TYPES（消息可能在轮次闸门关闭的窗口到达）。
   const gated = PANEL_SOURCE.slice(
     PANEL_SOURCE.indexOf("const GATED_EVENT_TYPES"),
@@ -253,6 +266,33 @@ test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换
     PANEL_CSS,
     /\.lumir-hp-stopped,[\s\S]*?\.lumir-hp-steer-interrupted,/,
     "CSS 与 .lumir-hp-stopped 同组",
+  );
+});
+
+// ── 判别键 preempted 的反向输入 ──────────────────────────────────────────────
+
+test("反向：把 preempted 判别键从事件联合里去掉，本层必须判红", () => {
+  const withoutKey = IPC_SOURCE.replace(
+    "; arrived_ts: number; preempted: boolean }",
+    "; arrived_ts: number }",
+  );
+  assert.notEqual(withoutKey, IPC_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  const line = withoutKey.split("\n").find((l) => l.includes('| { type: "steer_consumed"'));
+  assert.ok(line !== undefined);
+  assert.ok(
+    !/preempted: boolean/.test(line),
+    "去掉判别键后联合里不再有 preempted —— 上一条「只带元数据 + 判别键」的判据必须能判红",
+  );
+  // 判据本身：联合必须声明 preempted: boolean，且 handleEvent 必须读它。
+  assert.match(
+    IPC_SOURCE,
+    /\| \{ type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean \}/,
+    "steer_consumed 联合成员必须带 preempted: boolean",
+  );
+  assert.match(
+    stripComments(switchCaseOf(HANDLE, "steer_consumed")),
+    /event\.preempted === true/,
+    "handleEvent 必须读判别键（不得由正文或时序推断）",
   );
 });
 

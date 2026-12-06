@@ -10645,15 +10645,21 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         return;
       case "steer_consumed": {
         // 消费可见面（design §2.6）：这条消息已在轮首作为用户项进了会话。
-        // ① 本视图的待注入气泡转普通用户气泡（去掉 meta 行与撤回钮）；
-        // ② 上一轮的流式泡就地收口——注入点就在轮首，下一轮的正文必须另起一条 assistant
-        //    消息（否则半截回答与续写会并进同一个泡）；
-        // ③ 终态按后端快照对账一次渲染面：顺序与「被你的消息打断」标注以留存为准。
+        // ① 上一轮的流式泡就地收口——注入点就在轮首，下一轮的正文必须另起一条 assistant
+        //    消息（`ensureStreamingMessage` 复用 `streamingEl`，不收口会让下一轮正文落回
+        //    用户气泡**之前**，顺序错）；
+        // ② `preempted === true`（后端唯一判据）：被抢占的半截回答即时挂「被你的消息打断」；
+        // ③ 本视图的待注入气泡转普通用户气泡（去掉 meta 行与撤回钮）；
+        // ④ 只有「本视图没有这条气泡」（webview 重载 / 中途接管，正文不在事件里）时才置
+        //    `steerReconcileNeeded`，让终态按后端快照对账一次渲染面。
         const el =
           typeof event.steer_id === "number" ? pendingSteerById.get(event.steer_id) : undefined;
-        finalizeStreamingMessage();
-        steerReconcileNeeded = true;
-        if (el === undefined || !transcript.contains(el)) return;
+        const sealed = finalizeStreamingMessage();
+        if (event.preempted === true && sealed !== null) attachSteerInterruptedMark(sealed);
+        if (el === undefined || !transcript.contains(el)) {
+          steerReconcileNeeded = true;
+          return;
+        }
         settlePendingSteerBubble(el);
         appendTranscriptNode(el); // 注入点在轮首：气泡排到已收口的上一轮产出之后
         return;

@@ -592,7 +592,10 @@ export type HarnessEvent = HarnessEventEnvelope &
     // 两个 type MUST NOT 进 harness-panel.ts 的 `GATED_EVENT_TYPES`：消息可能在轮次闸门关闭的
     // 窗口到达。
     | { type: "steer_queued"; steer_id: number; request_id: string; arrived_ts: number }
-    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number }
+    // `preempted` = 这次消费是否抢占了流式输出（后端唯一判据）：true = 最后一轮抢占式消费
+    //（上一轮半截回答标「被你的消息打断」）；false = 普通轮首消费 / 收口转新一轮。前端
+    // MUST NOT 由正文或时序推断。
+    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean }
     | { type: "done" }
     // error 的可选 `retry`（change add-harness-turn-retry-nov23 design §6.1）：后端唯一分类
     // 判可重试时在场（`{turn:N}`），不可重试时**缺键**。前端 MUST NOT 按 code / 文案自行

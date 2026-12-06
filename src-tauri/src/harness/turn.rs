@@ -1070,9 +1070,14 @@ fn enqueue_user_message<C: RunContext>(
 ///（同一批调用交错即被 provider 以 400 拒绝，见 `session::function_call_item` 的项序合同）。
 ///
 /// 不改 `withdraw_target`、不加 `rounds` 计数。
+///
+/// `preempted` 原样进 `steer_consumed` 事件的判别键（design §2.4）：`false` = 普通轮首消费，
+/// `true` = 这一轮抢占了流式输出（半截回答标「被你的消息打断」）。前端据此决定是否即时挂
+/// 打断标注 / 是否需要终态全量对账——MUST NOT 由正文或时序推断。
 fn drain_pending_steer<C: RunContext>(
     ctx: &mut C,
     skills: &[super::context::SkillEntry],
+    preempted: bool,
 ) -> Result<(), CommandError> {
     let pending = ctx.with_session(|session| session.take_pending_steer())?;
     for item in pending {
@@ -1093,6 +1098,7 @@ fn drain_pending_steer<C: RunContext>(
             item.steer_id,
             &item.request_id,
             item.arrived_ts,
+            preempted,
         ));
     }
     Ok(())
@@ -1200,10 +1206,12 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                     return None;
                 }
             }
+            // 收口转新一轮的批次入队：上一轮已收口，没有半截回答 ⇒ `preempted = false`。
             ctx.sink().emit(events::steer_consumed(
                 item.steer_id,
                 &item.request_id,
                 item.arrived_ts,
+                false,
             ));
         }
     }
@@ -1256,7 +1264,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         // 注入点只有这一处：`flush_call_items`（上一轮末）之后、`build_request` 之前。
         // `aborted()` 已置时不消费——留给收口转新一轮（§2.5）。
         if !ctx.aborted() {
-            if let Err(e) = drain_pending_steer(ctx, &skills) {
+            if let Err(e) = drain_pending_steer(ctx, &skills, false) {
                 emit_terminal(ctx, events::error(&e.code, &e.message));
                 return None;
             }
@@ -1340,7 +1348,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         // 本轮若已带错误（错误帧先到），按既有错误路径收口——收件箱由 §2.5 转新一轮。
         if steer_preempted && output.error.is_none() {
             steer_interrupt_turn(ctx, &output);
-            if let Err(e) = drain_pending_steer(ctx, &skills) {
+            if let Err(e) = drain_pending_steer(ctx, &skills, true) {
                 emit_terminal(ctx, events::error(&e.code, &e.message));
                 return None;
             }

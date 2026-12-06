@@ -281,8 +281,10 @@ fn steer_consumed_at_round_head_lands_after_every_call_item() {
         request_id: "req-order".to_string(),
         text: "STEER-PROBE-ORDER".to_string(),
     };
+    let sink = Collect::default();
+    let seen = sink.0.clone();
     turn::run_turn_for(
-        &Collect::default(),
+        &sink,
         &fx.runtime,
         &fx.scope,
         &fx.config,
@@ -291,6 +293,7 @@ fn steer_consumed_at_round_head_lands_after_every_call_item() {
         &mut client,
     );
     fx.runtime.release_turn(&fx.scope);
+    let events = seen.lock().unwrap().clone();
 
     let inputs = client.received_inputs();
     assert_eq!(inputs.len(), 2, "一轮工具往返 + 一轮收尾往返：{inputs:?}");
@@ -306,6 +309,17 @@ fn steer_consumed_at_round_head_lands_after_every_call_item() {
         !first.iter().any(probe),
         "第 1 轮请求不得含注入项：{first:?}"
     );
+    // 轮首消费（不是抢占）必须发 `preempted: false`——前端据此不挂打断标注、不做终态全量对账。
+    let consumed = events
+        .iter()
+        .find(|event| event["type"].as_str() == Some("steer_consumed"))
+        .expect("轮首消费必须发出消费事件");
+    assert_eq!(
+        consumed["preempted"],
+        serde_json::json!(false),
+        "普通轮首消费必须带 preempted=false：{consumed}"
+    );
+
     let probe_index = second
         .iter()
         .position(probe)
@@ -504,9 +518,14 @@ fn last_round_steer_preempts_stream_without_aborted_terminal() {
         "steer 抢占 MUST NOT 发 aborted 终态：{events:?}"
     );
     assert!(has_event(&events, "done"), "本轮仍以 done 收口：{events:?}");
-    assert!(
-        has_event(&events, "steer_consumed"),
-        "抢占后 drain 收件箱并发出消费事件：{events:?}"
+    let consumed = events
+        .iter()
+        .find(|event| event["type"].as_str() == Some("steer_consumed"))
+        .expect("抢占后 drain 收件箱并发出消费事件");
+    assert_eq!(
+        consumed["preempted"],
+        serde_json::json!(true),
+        "抢占式消费必须带 preempted=true（前端据此即时挂打断标注）：{consumed}"
     );
 
     // 已产出保留 + 标注「被你的消息打断」（MUST NOT 是 stopped）。
@@ -662,16 +681,20 @@ fn close_out_batch_enqueues_each_message_as_its_own_user_item() {
         .filter_map(|message| message.text.as_deref())
         .collect();
     assert_eq!(panel_users, vec!["STEER-BATCH-A", "STEER-BATCH-B"]);
-    // 两条各发一次消费事件。
+    // 两条各发一次消费事件；收口转新一轮不是抢占 ⇒ `preempted: false`。
     let events = seen.lock().unwrap().clone();
-    assert_eq!(
-        events
-            .iter()
-            .filter(|event| event["type"].as_str() == Some("steer_consumed"))
-            .count(),
-        2,
-        "每条各发一次 steer_consumed：{events:?}"
-    );
+    let consumed: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["type"].as_str() == Some("steer_consumed"))
+        .collect();
+    assert_eq!(consumed.len(), 2, "每条各发一次 steer_consumed：{events:?}");
+    for event in consumed {
+        assert_eq!(
+            event["preempted"],
+            serde_json::json!(false),
+            "收口转新一轮的批次入队不得标抢占：{event}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
