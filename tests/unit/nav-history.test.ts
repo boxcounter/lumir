@@ -22,26 +22,27 @@ function session(path: string | undefined, external = false): EditorSession {
   return { path, external } as EditorSession;
 }
 
+type TraverseResult = NonNullable<ReturnType<typeof beginTraverse>>;
+
 /** 模拟真实装载：成功导航后会话 path 变成目标（reloadSession 的职责）。 */
 function push(s: EditorSession, path: string, line: number, external = false): void {
   commit(s, beginPush(s, { path, external }, line));
-  s.path = path;
-  s.external = external;
+  Object.assign(s, { path, external });
 }
 
-function back(s: EditorSession, line: number): ReturnType<typeof beginTraverse> {
-  const target = beginTraverse(s, "back", line)!;
+function back(s: EditorSession, line: number): TraverseResult {
+  const target = beginTraverse(s, "back", line);
+  assert.ok(target);
   commit(s, target.pending);
-  s.path = target.entry.path;
-  s.external = target.entry.external;
+  Object.assign(s, { path: target.entry.path, external: target.entry.external });
   return target;
 }
 
-function forward(s: EditorSession, line: number): ReturnType<typeof beginTraverse> {
-  const target = beginTraverse(s, "forward", line)!;
+function forward(s: EditorSession, line: number): TraverseResult {
+  const target = beginTraverse(s, "forward", line);
+  assert.ok(target);
   commit(s, target.pending);
-  s.path = target.entry.path;
-  s.external = target.entry.external;
+  Object.assign(s, { path: target.entry.path, external: target.entry.external });
   return target;
 }
 
