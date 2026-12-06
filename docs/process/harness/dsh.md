@@ -89,6 +89,20 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 - `MiniMax-M4` 要在 Plugins → Subagent 里保持勾选才能被显式选中；不勾选时显式选它报 `MODEL_ROUTE_NOT_ALLOWED`，继承路径不受影响。
 - `subagent_fork` 在随包 `ptc` preset 里没有开放路由字段，只能用主会话模型；需要换模型的判断走 `subagent`，不要用 fork。
 
+### 路由守卫（本机插件）
+
+desktop profile 装了一个 Host 级插件 `~/.dsh/profiles/desktop/plugins/subagent-route-guard.mjs`
+（由 `~/.dsh/profiles/desktop/cordis.patch.yml` 的 `subagent-route-guard` 行挂载）。它在
+`ctx.subagents.startActivation` 之前检查：**父会话跑在 `minimax-cn` 且这次派发没写 `provider` / `model` 时直接拒绝**，
+错误文本会要求补写路由。写了路由就放行——显式选 M4 不受影响。
+
+- `subagent_fork` 豁免：该工具不开放路由字段，只能继承父模型，拦住等于禁用 fork。
+- 审计：每次判定写一行进 `~/.dsh/subagent-route-guard.log`（`allow` / `reject` + provider + 是否显式）。
+- 升级风险：插件依赖 `ctx.subagents.startActivation` 这个方法名与 `agentOptions` 的「未传即继承」语义。
+  DSH 升级后若方法改名，插件会在加载时抛错（fail loud）；若语义变了而方法名没变，则可能静默失效——
+  升级后拿一个 M4 会话派一次不带路由的子代理，看到报错才算守卫还在。
+- 自测：`node --test .local/dsh-guard/guard.test.mjs`（拒绝 / 放行 / fork 豁免 / 显式放行 / 幂等 / 热更新，共 6 项）。
+
 主干「子代理模型调度」按这里读到的可用模型映射，不照抄别的 harness 的 alias。
 
 ## 沙箱档位与提权
