@@ -1,0 +1,23 @@
+# Tasks: harness-agnostic-docs-dec06
+
+## 1. 硬规则与长期口径
+
+- [ ] 1.1 `AGENTS.md` 硬规则新增「harness 无关」——原文经 Alex 过目后落盘，不自行改写措辞。
+- [ ] 1.2 `docs/specs/standing-decisions.md` 新增长期口径条目（harness 无关 + 复核条件）。
+
+## 2. 文档改写
+
+- [ ] 2.1 `AGENTS.md`：tower 操作 / KimiCU 真机复验 / 子代理模型调度表 / 配额 runbook 改中性表述。
+- [ ] 2.2 `docs/process/openspec-workflow.md`：节点 2 五要件与批次收尾的「tower」主语改中性，并注明
+      tower 是 Kimi Code 下的实现。
+- [ ] 2.3 `docs/process/real-machine-acceptance.md`：GUI 驱动表述改中性；历史记录段不改。
+- [ ] 2.4 `scripts/acceptance/README.md`：只改规范性段落（依赖、用法、驱动层说明）；历史现场记录逐字保留。
+      改前改后各 grep 一次 harness 专有名词计数，计数写进证据。
+- [ ] 2.5 `README.md`：1 处 harness 专有表述。
+
+## 3. 验证
+
+- [ ] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 3.2 `scripts/docs-check.sh` PASS
+- [ ] 3.3 逐文件核对：改动只落在规范性段落，历史证据段零改动（逐条看 diff，不靠计数推断）。
+- [ ] 3.4 节点 2 记录按 `proposal.md` 的五态表填写。
