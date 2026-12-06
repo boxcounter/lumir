@@ -139,9 +139,22 @@
 | released | 不适用 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（**tip `e9219c5a`**，编排方跑；独立评审在同 tip 复跑同读数）；`scripts/gate.sh visual` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（**tip `b2a68258`**；其后的 K `9ceca14f` / L `e9219c5a` 只改 `scripts/acceptance/scenarios/**` 与 `COVERAGE.md`，未碰 CSS 与面板代码，故该读数对最终 tip 有效）。日志：`.local/missions/steer-dec06/gate-quick-steer-final.log`、`gate-visual-final-j.log` |
 | native PASS | 是 | 9 条真机场景（item 900–908，DSH 驱动）全部 PASS：首跑 `4 PASS / 5 FAIL / 0 INVALID`（`.local/acceptance/2026-12-07-steer/`）→ r2 `8 PASS / 1 FAIL / 0 INVALID`（`-steer-r2/`）→ 901 单跑 `PASS 13/13`（`-steer-r3-901/`）。首跑暴露的两处产品缺陷（收口转新一轮不开轮次闸门、live 吞 `tool_call.status="not_run"`）与两处 oracle 缺陷（908 键序假设、901 恒红断言）已在 J / K / L 批修掉并被 r2 / r3 的机器读数证实 |
-| archived | 否：待归档 | 〔待归档〕 |
+| archived | 是 | 归档提交 `ad8366b6`；`node scripts/openspec-archive-check.mjs --archived add-harness-steer-message-dec06` → `openspec-archive-check: PASS（… 2 条 MODIFIED，对比 69 段；人工恢复 0 段，声明认领 0 段）`，退出码 0（2026-12-07）；详见本节「归档后记录」 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+
+### 归档后记录（2026-12-07）
+
+- 合并与推送：分支 tip `f6158f87` 合并进 master（合并提交 `d2e784f0`），已 push 到 `origin/master`。
+- 独立评审：clean / merge 绑 `f6158f87`（评审轮次记录 `.local/reviews/add-harness-steer-message-dec06/review-verdicts.md`，git 外）。
+- 合并前门禁（master `d2e784f0`）：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；日志 `.local/missions/steer-dec06/gate-quick-master-steer.log`。
+  分支上的读数：quick `13/13 PASS（SKIP 0）`（tip `f6158f87`，评审与编排方均跑过）、visual `15/15 PASS（SKIP 0）`（tip `b2a68258`；其后只改场景文件与 `COVERAGE.md` / `docs/backlog.md`，未碰 CSS 与面板代码）。
+- 归档提交：`ad8366b6`；包装器输出 `Totals: + 1, ~ 2, - 0, → 0`（`harness`：1 条 ADDED「运行中消息注入（steer）」+ 2 条 MODIFIED「发送与停止」「撤回最近一条用户消息」）；
+  `Change 'add-harness-steer-message-dec06' archived as '2026-12-07-add-harness-steer-message-dec06'.`；修链 0 处（扫过 4 篇 Markdown / 3 条相对链接）；`openspec-links: PASS（校验 733 条相对链接，全部可达）`。
+- `--archived` 审计：`openspec-archive-check: PASS（… 2 条 MODIFIED，对比 69 段；人工恢复 0 段，声明认领 0 段）`，退出码 0，2026-12-07。
+- 归档跟踪队列条目已按 backlog 卫生核销删除。
+- **真机证据**（DSH 驱动，git 外）：首跑 `.local/acceptance/2026-12-07-steer/`（4 PASS / 5 FAIL）、r2 `-steer-r2/`（8 PASS / 1 FAIL）、
+  901 单跑 `-steer-r3-901/`（PASS 13/13）、**908 单跑 `-steer-r4-908/`（PASS 22/22，L 批之后当前断言集的端到端读数）**。
