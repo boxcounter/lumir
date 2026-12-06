@@ -45,4 +45,4 @@
       `.local/reviews/final-visual-baselines-dec06/`。
 - [x] 2.5 主会话真机 884 / 239 随最终整栈 8/8 PASS，含 `expectAppGone` 原进程退出判据；证据落主仓 `.local/acceptance/2026-12-06-ux-navigation-final-r2/`。
 - [x] 2.6 完整 `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0；证据 `.local/missions/unify-document-navigation-dec06/gate-visual-final.log`。
-- [ ] 2.7 节点 2（归档 / CI）留待归档阶段，不勾。
+- [x] 2.7 节点 2 五态与归档审计完成；独立 reviewer clean/merge。

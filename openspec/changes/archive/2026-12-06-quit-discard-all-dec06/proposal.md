@@ -75,7 +75,7 @@
 | released | 否：本批不打包 | 不适用 |
 | machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-after-ready-fix.log`；完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`、exit 0（`.local/missions/unify-document-navigation-dec06/gate-visual-final.log`） |
 | native PASS | 是：最终整栈 884 / 239 PASS | `.local/acceptance/2026-12-06-ux-navigation-final-r2/884-quit-save-all-dialog/status.txt`、`.local/acceptance/2026-12-06-ux-navigation-final-r2/239-escape-quit-guard/status.txt` |
-| archived | 归档已执行，待提交后审计 | 包装器 +0/~1/-0，修链 0 处；审计读数待填 |
+| archived | 是：归档提交 `2e40f49cd378b563bcfed6a0de006ff2d919047f`，`--archived` PASS、exit 0 | 1 条 MODIFIED / 对比 21 段 / 人工恢复 0 / 声明认领 0；`.local/missions/archive-ux-navigation-dec06/quit-audit.log` |
 
 ### 归档前五要件
 
