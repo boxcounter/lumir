@@ -67,8 +67,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现待提交 | 待填 commit |
+| implemented | 是：实现与 canonical path 返修已提交 | `d825d801b71943a1b61513b42424540e135ebfd4` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 否：待门禁 | 待填 GATE RESULT 与日志 |
-| native PASS | 否：待真机 | 待填场景 898 与 `.local/acceptance/` 指针 |
+| machine PASS | 否：待最终整栈门禁 | 待填 GATE RESULT 与日志 |
+| native PASS | 是：主会话场景 898 PASS（39 断言） | `.local/acceptance/2026-12-06-external-vault-tab-native-r2/898-external-vault-tab-navigation-dec06/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
