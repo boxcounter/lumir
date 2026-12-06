@@ -23,7 +23,8 @@ tool call 执行中 MUST NOT 被 steer 打断。
 SHALL 自动以收件箱内容起一次普通交互轮，MUST NOT 让用户重发。自动压缩进行中 MUST NOT 注入。
 
 **内容与预检**：steer 消息 SHALL 走与普通消息同一份投递投影与预检（附件、显式 Skill 引用、编辑器上下文块、
-图片能力闸），MUST NOT 另立一套。注入 SHALL NOT 增加工具循环的轮次计数；注入项 SHALL 照常计入上下文用量。
+图片能力闸），MUST NOT 另立一套。轮首注入 SHALL NOT 增加工具循环的轮次计数；最后一轮抢占后的续跑轮 SHALL
+照常计入轮次并受 `loop_max` 约束，触顶时收件箱按收口口径转新一轮。注入项 SHALL 照常计入上下文用量。
 
 **留存与呈现**：注入项在被消费之前 MUST NOT 进入 `input`、面板或留存文件；消费后与既有用户消息同口径进入
 `input`、面板与 `llm_request.messages`，并带机器字段标明「运行中注入」，来源 MUST NOT 由正文文本推断。
@@ -92,8 +93,13 @@ MUST NOT 产生任何文件变化。收件箱 SHALL 按到达顺序消费，MUST
 
 #### Scenario: 轮次计数与用量
 
-- **WHEN** 一轮里注入了一条 steer 消息
-- **THEN** 工具循环的轮次计数不因注入增加；注入项计入上下文用量读数
+- **WHEN** 一轮里在轮首注入了一条 steer 消息
+- **THEN** 工具循环的轮次计数不因这次注入增加；注入项计入上下文用量读数
+
+#### Scenario: 抢占后的续跑轮计入轮次
+
+- **WHEN** steer 抢占了最后一轮的流式输出，模型据此续跑一轮
+- **THEN** 该续跑轮计入工具循环的轮次计数并受 loop_max 约束；触顶时不再发请求，收件箱按收口口径转新一轮
 
 ## MODIFIED Requirements
 
