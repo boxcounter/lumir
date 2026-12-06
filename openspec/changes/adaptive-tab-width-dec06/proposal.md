@@ -78,3 +78,13 @@ Stage 2 因此只收紧这三处与「关闭钮右侧空白」直接相关的 ch
   tab-open 内 gap 影响（-8）。`max-width: 230px` 的标签在两种 chrome 下都可能仍取上限，因此
   精确扣减断言使用未触顶的自然宽标签；触顶标签只判几何不重叠。
 - 容量断言按实测更新：Stage 2 下 11 个长名标签仍容纳，12 个开始溢出（Stage 1 的边界是 10/11）。
+
+## 节点 2：归档记录
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是：Stage 1、Stage 2 与评审返修已提交 | `6fea145d477398d4c4ace665bd7312243edc11a9`、`8320006c15179d1bf050c191d3af278beddd2e62`、`28ae0064` |
+| released | 否：本批不打包 | 不适用 |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；相关结构 38/38 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log`、`.local/missions/adaptive-tab-width-dec06/structural-after-review-r2.log`；完整 visual 待基线批准后执行 |
+| native PASS | 是：最终整栈 8/8 PASS | `.local/acceptance/2026-12-06-ux-navigation-final/summary.md` |
+| archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |

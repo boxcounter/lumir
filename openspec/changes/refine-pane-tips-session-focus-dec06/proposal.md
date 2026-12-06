@@ -59,6 +59,6 @@
 |---|---|---|
 | implemented | 是：实现与验收注释收尾已提交 | `f1971fd91f190e531abfc0a42bbb06e643e5d476`、`7057d83d` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/refine-pane-tips-session-focus-dec06/gate-quick-final.log`；完整 visual 待基线批准后执行 |
-| native PASS | 是：主会话场景 897 PASS（12 断言） | `.local/acceptance/2026-12-06-pane-tips-session-focus-native-r2/897-refine-harness-new-session-focus/status.txt` |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log`；完整 visual 待基线批准后执行 |
+| native PASS | 是：最终整栈场景 897 PASS | `.local/acceptance/2026-12-06-ux-navigation-final/897-refine-harness-new-session-focus/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |

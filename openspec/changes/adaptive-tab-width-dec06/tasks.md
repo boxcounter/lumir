@@ -23,5 +23,6 @@
 
 - [x] 3.1 `pnpm test`（2401/2401）、`pnpm build`、`openspec validate --all --strict`（42/42）、
       `docs-check` 通过；相关 Chromium 结构模式最终读数以 `structural-after-review*.log` 为准。
-- [ ] 3.2 完整 `scripts/gate.sh visual` 与真机验收；按本批指示留给主会话，不勾。
-- [ ] 3.3 节点 2（五态 / 归档 / CI）留待归档阶段，不勾。
+- [x] 3.2 最终整栈真机 8/8 PASS（含本变更相关 897 / 898 / 865 / 899 / 884 / 239 与回归 03 / 59）；证据 `.local/acceptance/2026-12-06-ux-navigation-final/`。
+- [ ] 3.3 完整 `scripts/gate.sh visual` 待基线批准后执行。
+- [ ] 3.4 节点 2（五态 / 归档 / CI）留待归档阶段，不勾。

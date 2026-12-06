@@ -73,6 +73,6 @@
 |---|---|---|
 | implemented | 是：两阶段退出与同路径在途备份返修已提交 | `09d5c1b0`、`fee4e6b49141618ffeccc45cda5f70cc1979901f` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/quit-discard-all-dec06/gate-quick-final.log`；完整 visual 待基线批准后执行 |
-| native PASS | 是：主会话 884 / 239 PASS（79 / 35 断言） | `.local/acceptance/2026-12-06-quit-discard-native-r2/884-quit-save-all-dialog/status.txt`、`.local/acceptance/2026-12-06-quit-discard-native-r2/239-escape-quit-guard/status.txt` |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log`；完整 visual 待基线批准后执行 |
+| native PASS | 是：最终整栈 884 / 239 PASS | `.local/acceptance/2026-12-06-ux-navigation-final/884-quit-save-all-dialog/status.txt`、`.local/acceptance/2026-12-06-ux-navigation-final/239-escape-quit-guard/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |

@@ -72,6 +72,6 @@
 |---|---|---|
 | implemented | 是：实现与 canonical path 返修已提交 | `d825d801b71943a1b61513b42424540e135ebfd4` |
 | released | 否：本批不打包 | 不适用 |
-| machine PASS | 是：quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/external-vault-tab-navigation-dec06/gate-quick-final-r2.log`；首轮仅有已知 `link-suggest` 计时抖动且缺 visual 依赖，装依赖后原样复跑通过 |
-| native PASS | 是：主会话场景 898 PASS（39 断言） | `.local/acceptance/2026-12-06-external-vault-tab-native-r2/898-external-vault-tab-navigation-dec06/status.txt` |
+| machine PASS | 是：最终整栈 quick `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0 | `.local/missions/unify-document-navigation-dec06/gate-quick-final.log` |
+| native PASS | 是：最终整栈场景 898 PASS | `.local/acceptance/2026-12-06-ux-navigation-final/898-external-vault-tab-navigation-dec06/status.txt` |
 | archived | 否：待归档 | 待填归档提交与 `--archived` 读数 |
