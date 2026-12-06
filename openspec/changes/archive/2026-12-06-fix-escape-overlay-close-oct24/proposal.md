@@ -44,7 +44,11 @@
 > 具体版本未核）；machine PASS：归档前复跑 quick 13/13、visual 15/15 exit 0（同上日志）；native PASS：
 > 238 复跑 PASS、239 复跑 PASS（同上 status.txt 指针）；archived：否（归档后回填）。
 >
-> **归档后**：（回填）
+> **归档后**：归档提交 `87764cc0`；包装器输出 `+ 1, ~ 1, - 0, → 0`（keymap-commands +1 ADDED，
+> harness ~1 MODIFIED）；修链 0 处（扫过 5 篇 / 2 条相对链接，links 731 全可达）；
+> `--archived` PASS（2026-12-06：1 条 MODIFIED / 对比 5 段 / 人工恢复 0 / 声明认领 0），
+> 「浮层可访问性」条整块替换后逐段核对无丢段（tasks 7.1）。
+> archived：是（归档提交 `87764cc0`，`--archived` PASS）。
 
 ## Why
 

@@ -162,8 +162,9 @@
 
 ## 7. 收尾
 
-- [ ] 7.1 归档时核对 `openspec/specs/harness/spec.md` 的「浮层可访问性」条整块替换后逐段仍在
-      （`node scripts/openspec-archive-check.mjs --archived fix-escape-overlay-close-oct24`）
+- [x] 7.1 归档时核对 `openspec/specs/harness/spec.md` 的「浮层可访问性」条整块替换后逐段仍在
+      （`node scripts/openspec-archive-check.mjs --archived fix-escape-overlay-close-oct24`）——
+      2026-12-06 已归档，提交 `87764cc0`，`--archived` PASS（1 条 MODIFIED / 5 段 / 0 丢段）
 - [x] 7.2 `docs/backlog.md` 补一条归档跟踪条目（格式见 `scripts/openspec-archive-check.mjs` 的
       `QUEUE_ENTRY`：列表项 + 加粗首段 + 反引号包住的 change id），节点 2 状态与归档顺序按批次
       收尾口径填写
