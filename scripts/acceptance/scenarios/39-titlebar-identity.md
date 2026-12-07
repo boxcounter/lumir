@@ -53,7 +53,7 @@ steps:
     allowOutOfBounds: true
     expect:
       - label: 窗口位置随拖拽移动（Δ ≥ 8pt，动作前后 window_bounds 对比）
-        window: { moved: true }
+        window: { moved: true, control: { x: 600, y: 21, dx: 80, dy: 0 } }
 
   - name: 主题 dark 下标识块同构（吃 token，零组件级覆盖）
     do: configWrite
@@ -94,6 +94,16 @@ steps:
   阻断元素，于是窗口拖不动、断言假红（实测 Δ=(0,0)），而标识块的拖拽面其实完好。盒子口径由视觉层
   `tests/visual/scenes/titlebar-identity.spec.ts` 的属性测试钉住：它断言本点落在标识块盒内、且盒内
   均匀采样点全部是拖拽区（无 drag 阻断元素）。**改本场景的落点或改标识块的位置时，两边一起改。**
+- **控制拖拽点 {x:600, y:21}（change `classify-window-drag-env-invalid-dec07`）**：`window.moved` 判红时
+  套件在同一标题栏的**已知可拖点**补一次控制拖拽，区分「环境不能做原生窗口拖拽」（记 INVALID）与
+  「标识块阻断拖拽」（记 FAIL）。控制点取 (600,21)：标题栏 42pt 全宽行内、traffic 灯区（x<78）与
+  标识块（x≈78 起、结束于 236 之前，`titlebar-identity.spec.ts` 钉 `box.x≈78` 与 `box.x+box.width ≤ 236`）
+  之后、标签栏空区——本场景只开 `identity.md` 一个标签，标签占标签栏左段、其右到 harness toggle 之间是
+  空的 `nav.tabstrip` 背景。判据（`src/shell.ts` 的 `header.titlebar` 带 `data-tauri-drag-region="deep"`，
+  `nav.tabstrip` role=tablist 不是 clickable）：该点是拖拽区，且不落在标识块 / 标签（role=tab）/
+  harness toggle（button）任一阻断元素上——与视觉层「盒内采样点都是拖拽区」同一套
+  CLICKABLE_TAGS / INTERACTIVE_ROLES 判据。向量 (80,0) 只做水平最小位移，终点 (680,21) 仍在 1200pt 窗口内。
+  **改标识块 / 标签栏 / toggle 的布局时，核对本点仍落在空拖拽区。**
 - **主题截图三张**是 Alex 的过目证据（三主题同构的结构断言在 chromium 侧
   `tests/visual/scenes/titlebar-identity.spec.ts`，真机这里留观感证据）。
 

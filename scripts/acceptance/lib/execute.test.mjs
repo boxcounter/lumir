@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
@@ -47,6 +47,7 @@ function stubCtx(root, opts = {}) {
   return {
     cu: opts.cu ?? {},
     injectModifierCGEvent: opts.injectModifierCGEvent,
+    injectDrag: opts.injectDrag,
     readFrontmostPid: opts.readFrontmostPid,
     pid: opts.pid ?? 0,
     repoRoot: repoRoot(),
@@ -4168,3 +4169,107 @@ test("889 native 长行行尾 oracle：跳转第 3 行、Ctrl+E 后行号读数�
   assert.equal(steps[endIndex + 2]?.do, "key");
   assert.equal(steps[endIndex + 2]?.key, "escape");
 });
+
+/** 构造带窗口矩形的 AX 快照文本（`windowBounds` 认 `captured_bounds` / `window_bounds` 行）。 */
+function axWithBounds(b) {
+  return [
+    "app: Lumir",
+    "pid: 0",
+    "element_count: 0",
+    `- captured_bounds: x=${b.x} y=${b.y} w=${b.w} h=${b.h}`,
+    "- coords: bbox are WINDOW-LOCAL POINTS",
+  ].join("\n");
+}
+
+/** 跑一个 `window.moved: true` 判红的场景：目标点拖拽不动，控制拖拽按 controlMoves 决定动/不动。
+ *  返回 { status, records, rejected, injects }——INVALID 分支抛 InfraError，落在 rejected。 */
+async function runDragClassify(root, { controlMoves }) {
+  useTmpEnv(root);
+  let current = { x: 8, y: 40, w: 1200, h: 800 };
+  const injects = [];
+  const cu = {
+    state: async () => ({ text: axWithBounds(current), image: null }),
+  };
+  const injectDrag = async (from, to) => {
+    injects.push({ from, to });
+    if (controlMoves) current = { ...current, x: current.x + 80 };
+    return "mode=5 target=600,21 cursor_before=680,61 cursor_after=760,61 frontmost=lumir";
+  };
+  const ctx = stubCtx(root, { cu, injectDrag });
+  const scenario = {
+    steps: [
+      {
+        name: "断言窗口拖拽移动",
+        do: "note",
+        text: "noop",
+        expect: [{ label: "窗口移动", window: { moved: true, control: { x: 600, y: 21, dx: 80, dy: 0 } } }],
+      },
+    ],
+  };
+  try {
+    const { status } = await runScenario(ctx, {
+      id: "drag-classify",
+      item: 0,
+      title: "拖拽分类",
+      file: path.join(root, "drag-classify.md"),
+      ...scenario,
+    });
+    return { status, records: ctx.evidence.records, injects };
+  } catch (e) {
+    return { rejected: e, records: ctx.evidence.records, injects };
+  }
+}
+
+test("window.moved:true 判红 → 控制拖拽动了 → FAIL（产品回归不被环境归类掩盖；反向必红：恒 INVALID 必红）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-fail"), { controlMoves: true });
+  assert.equal(res.status, "FAIL", "控制点动了、目标点没动必须判 FAIL（不是 INVALID）");
+  assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok), "FAIL 分支要落一条断言失败记录");
+  assert.equal(res.injects.length, 1, "只应发生一次控制拖拽（do: note 不发拖拽）");
+  assert.deepEqual(res.injects[0].from, { x: 608, y: 61 }, "控制点 (600,21) 折到屏幕点 = 窗口 (8,40) + 局部点");
+});
+
+test("window.moved:true 判红 → 控制拖拽也没动 → INVALID（环境不能做原生窗口拖拽；反向必红：恒 FAIL 必红）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-invalid"), { controlMoves: false });
+  assert.ok(res.rejected instanceof InfraError, "控制点也没动必须抛 InfraError（整场 INVALID，不是 FAIL）");
+  assert.match(res.rejected.message, /环境不能做原生窗口拖拽/);
+  assert.match(res.rejected.message, /控制拖拽点 \(600,21\)/, "INVALID 理由必须带控制点");
+  assert.match(res.rejected.message, /控制拖拽自报/, "INVALID 理由必须带控制拖拽自报");
+  assert.match(res.rejected.message, /Δ=\(0,0\)/, "INVALID 理由必须带控制 Δ");
+});
+
+test("classifyWindowDragFailure 纯函数：控制 Δ 达标 → FAIL，未达标 → INVALID", () => {
+  assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 80 }), "FAIL");
+  assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 7 }), "INVALID");
+  assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 8 }), "FAIL", "阈值 8pt 含界");
+});
+
+test("window.moved 静态校验：moved:true 必带 control、control 与 target 同点判红、moved:false 带 control 判红", () => {
+  const valid = checkScenario({
+    id: "drag-static-valid",
+    item: 0,
+    steps: [{ name: "拖", do: "drag", target: { x: 120, y: 21 }, dx: 120, dy: 40, allowOutOfBounds: true, expect: [{ label: "动", window: { moved: true, control: { x: 600, y: 21, dx: 80, dy: 0 } } }] }],
+  });
+  assert.equal(valid.length, 0, `合法形态不该报 problem：${JSON.stringify(valid)}`);
+
+  const missing = checkScenario({
+    id: "drag-static-missing",
+    item: 0,
+    steps: [{ name: "拖", do: "drag", target: { x: 120, y: 21 }, dx: 120, dy: 40, expect: [{ label: "动", window: { moved: true } }] }],
+  });
+  assert.ok(missing.some((p) => p.includes("需要 control")), `moved:true 缺 control 必须判红：${JSON.stringify(missing)}`);
+
+  const samePoint = checkScenario({
+    id: "drag-static-same",
+    item: 0,
+    steps: [{ name: "拖", do: "drag", target: { x: 120, y: 21 }, dx: 120, dy: 40, expect: [{ label: "动", window: { moved: true, control: { x: 120, y: 21, dx: 80, dy: 0 } } }] }],
+  });
+  assert.ok(samePoint.some((p) => p.includes("同点")), `control 与 target 同点必须判红：${JSON.stringify(samePoint)}`);
+
+  const movedFalse = checkScenario({
+    id: "drag-static-false",
+    item: 0,
+    steps: [{ name: "拖", do: "drag", target: { x: 120, y: 21 }, dx: 120, dy: 40, expect: [{ label: "动", window: { moved: false, control: { x: 600, y: 21, dx: 80, dy: 0 } } }] }],
+  });
+  assert.ok(movedFalse.some((p) => p.includes("只在 moved=true 时有效")), `moved:false 带 control 必须判红：${JSON.stringify(movedFalse)}`);
+});
+
