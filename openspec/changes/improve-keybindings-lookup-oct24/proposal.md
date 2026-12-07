@@ -10,10 +10,53 @@
 > 按键捕获、分组/scope、非自指入口；分页与 11 族 TAB 不做，键位编辑暂留配置文件。D1–D6 未逐项
 > 单独回复，按提案内的倾向落地（D1-A Help 菜单 / D2-A ⌃⌥⇧⌘ / D3-A 行内手风琴 / D4-A 显式捕获按钮 /
 > D5-A Esc 分层与 ⌃G 例外 / D6-A 71 条全集标签）。实现期取值的记录见 design §9。
-> 节点 2（归档评审）：实现完成后填写。
+> 节点 2（归档放行）：按 2026-10-25 裁决由**机器 + 独立评审**放行（`docs/process/openspec-workflow.md`
+> 五要件，见下文「节点 2 记录」），不送 Alex 人肉节点；本分支只备归档记录，不执行 archive。
 > 基线（2026-10-25）：Alex 对 `.local/reviews/keybindings-lookup-oct24-M715/` 的 m133
 > before / after / diff 明确回复「批准。」，授权更新这一张快捷键面板基线。更新后用同一构建复跑
 > 全量视觉门禁；m133 之外的基线未改写。
+>
+> **节点 2 记录（归档前）** — 2026-12-07 备
+>
+> 1. **方案已批准**：节点 1 通过 2026-10-24（Alex 原话「采纳。」，tasks 0.4 已勾）；m133 像素基线
+>    2026-10-25 经 Alex「批准。」（tasks 4.3）；实现期未静默扩 scope。
+> 2. **独立 reviewer clean / merge**：绑 tip `2b8e2c9e`
+>    （`.tower/comms/reviews/review-feat-keybindings-lookup-implementation-oct24-reviewer-keybindings-lookup-fi-r1.md`）；
+>    实现合并 `6d2f128b`（合并树 `b44f916c`，change 制品与评审 tip 逐字一致，仅两份无关视觉文档有分支基线差）。
+>    本分支追加归档记录与存量对账后，归档前须由独立 reviewer 对本次 exact tip 复核：
+>    〔待 lead 填：复核 verdict / 绑定 tip / 评审文件路径〕
+> 3. **tasks 完成或放弃理由**：4.4 未勾（237 已退役、235 / 236 待当前 master 复跑，原因就地写明）；
+>    5.4 未勾（归档执行项，本分支不执行）；6.4 已由本分支对账勾选；其余全勾，无删除任务项。
+> 4. **门禁与真机证据**：machine PASS〔待 lead 填：quick / visual 的 `GATE RESULT` 原文行 + 退出码 +
+>    日志指针〕；native PASS〔待 lead 填：场景 235 / 236 的 `.local/acceptance/.../status.txt` 指针〕。
+>    历史读数：2026-10-24 真机 235 / 236 / 237 PASS（26 / 54 / 40 断言，3/3 场景）——**归档记录报告
+>    PASS（原证据 `.local/acceptance/2026-10-24-m715/` 已清理，当前不可复核）**。237 于 2026-10-27
+>    由提交 `c050979f`（M750）退役：键盘全程判据已在低层逐条命中——`tests/visual/scenes/m133-describe-bindings.spec.ts`
+>    的「键盘全程」测试覆盖 Tab 四停 / PageDown / End / Esc 分层 / 焦点交还，单测覆盖其余；235 / 236
+>    保留并待复跑。**2026-12-07 lead 在 master `f867d007` 复跑**：235 = 21 PASS / 5 FAIL、236 = 51 PASS /
+>    3 FAIL，8 条 FAIL 全部是同一个计数断言写死「72 条命令 · 11 组 / 命中 1 / 72」（面板当前 76）。
+>    按 `docs/process/openspec-workflow.md` 的「失败与 finding 归类」记为**测试 oracle 缺陷**，不计产品
+>    FAIL；oracle 已改——计数标签用正则 `/\d+ 条命令 · 11 组/`，235 的命中分母改为
+>    `/命中 1 \/ 76\b/` 并注明 76 = `src/keys.ts` 的 `COMMAND_IDS.length`（新增命令后按总数更新）。
+>    待 lead 复跑。
+> 5. **规格对账**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（1 份 delta / 1 条 MODIFIED /
+>    对比 17 段）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（37 passed /
+>    0 failed，2026-12-07 复跑）；归档队列条目唯一（`docs/backlog.md`）。**存量对账**：当前 master 为
+>    76 条 `COMMAND_IDS`（提案 / 任务里的 71 是 2026-10-24 实现批读数；面板行数与计数断言取
+>    `COMMAND_IDS` 动态值，m133 已随新增命令更新）；带 `when` 的绑定现为 3 条（Home / End / Escape），
+>    `when` ⇔ `whenKey` ⇔ `whenShortKey` 单测仍绿；11 组分组、Help 菜单无 accelerator 且接同一
+>    toggle、字形矩阵与 680px 壳均与 delta 一致。未发现 delta 与当前实现矛盾。
+>    `bash scripts/docs-check.sh` PASS（2026-12-07 复跑，输出见本分支完工报告）。
+>    **归档顺序 / 冲突核对**：keymap-commands 的「键位查看面板」条自 2026-09-18 归档后无后续归档 change
+>    改过（`fix-escape-overlay-close-oct24` 只在同 capability 新增 Escape 条），MODIFIED 整块替换不会
+>    丢后续内容；与 `overlay-width-contract-oct24` 不共用 requirement。
+>
+> **状态分列**：implemented：合并 `6d2f128b`；released：是（0.10.0，版本 bump 提交 `f0070ba1` 已含
+> 本 change；该版本 release index 本机未留存、安装包未复核）；machine PASS：〔待 lead 填：GATE RESULT 原文行 + 退出码〕；
+> native PASS：〔待 lead 填：场景 id + status.txt 指针〕；archived：否（待归档）。
+>
+> **归档后**：〔待 lead 填：归档提交 hash、包装器输出、修链 N 处与逐条 from → to、`--archived` PASS
+> 读数与时间〕
 
 ## Why
 

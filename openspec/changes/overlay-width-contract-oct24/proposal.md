@@ -15,7 +15,46 @@
 > （逐项落地与证据见文末「节点 1 追认材料」，tasks 0.3 / 0.4 已勾）。
 > 像素基线：本 change 重截的 4 张元素基线（ctxpop / toc / toc-long / code-outline-popover）经
 > Alex 分批过目批准（前三张「OK，认可。」，第四张同日补批），明细见 Impact。
-> 节点 2（归档评审）：**未开始**——节点 1 认可与基线批准都**不是**归档批准，归档仍须 Alex 人肉节点 2。
+> 节点 2（归档放行）：按 2026-10-25 裁决由**机器 + 独立评审**放行（`docs/process/openspec-workflow.md`
+> 五要件，见下文「节点 2 记录」），不送 Alex 人肉节点；本分支只备归档记录，不执行 archive。
+>
+> **节点 2 记录（归档前）** — 2026-12-07 备
+>
+> 1. **方案已批准**：节点 1 通过 2026-10-24（Alex 原话「现在就认可。」，tasks 0.3 / 0.4 已勾）；
+>    实现期未静默扩 scope。4 张像素基线经 Alex 分批过目批准（2026-10-24「OK，认可。」+ 同日补批），
+>    属视觉人肉裁决点，不是节点 2 批准。
+> 2. **独立 reviewer clean / merge**：实现批绑 tip `42c3aa01`
+>    （`.tower/comms/reviews/review-feat-overlay-width-contract-oct24-reviewer-overlay-width-oct24-r-r1.md`）、
+>    记录回填批绑 tip `ed89aac0`
+>    （`.tower/comms/reviews/review-feat-record-overlay-archive-approvals-oct24-reviewer-overlay-archive-recor-r1.md`），
+>    两份均 status clean / merge；实现合并 `18bc031e` / `22229b71`，记录回填 `ed89aac0`。
+>    本分支追加归档记录与存量对账后，归档前须由独立 reviewer 对本次 exact tip 复核：
+>    〔待 lead 填：复核 verdict / 绑定 tip / 评审文件路径〕
+> 3. **tasks 完成或放弃理由**：0.1–8.6 全勾；9.1 是归档执行项，本分支不执行、由编排方在五要件齐后
+>    跑 `scripts/openspec-archive.mjs` 并回填，无删除任务项、无空勾。
+> 4. **门禁与真机证据**：machine PASS〔待 lead 填：quick / visual 的 `GATE RESULT` 原文行 + 退出码 +
+>    日志指针〕；native PASS〔待 lead 填：场景 231 / 232 的 `.local/acceptance/.../status.txt` 指针〕。
+>    历史读数：2026-10-24 真机 231 / 232 PASS（5 + 11 断言，0 FAIL）——**归档记录报告 PASS
+>    （原证据 `.local/acceptance/2026-10-24-m711/` 已清理，当前不可复核）**。
+> 5. **规格对账**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（1 份 delta / 0 条 MODIFIED /
+>    0 段）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（37 passed / 0 failed，
+>    2026-12-07 复跑）；归档队列条目唯一（`docs/backlog.md`）。**存量对账**：本 change 原定的 ⌘P 宽度
+>    `min(26em, 100vw − 28px)` 已被 2026-11-25 归档的 `add-quick-open-directory-stable-nov25` 改为
+>    `clamp(26em,50vw,56em)`（Alex 2026-11-25「Quick Open 按推荐」；living `quick-open` 条与真机 231 的
+>    minWidth 450）——delta 的 ⌘P 宽度措辞已改为引用该现行合同，TOC 仍 26em；其余 delta 断言（三档、
+>    单点夹取、重夹、注册表、ctxpop / permpop / effhint / selpop / sesspop 内容驱动、路径文件名保全）
+>    与当前实现一致。`bash scripts/docs-check.sh` PASS（2026-12-07 复跑，输出见本分支完工报告）。
+>    **归档顺序 / 冲突核对**：与 `improve-keybindings-lookup-oct24` 不共用 requirement；ui-design-system
+>    侧是 ADDED 条，较晚归档的 `fix-escape-overlay-close-oct24` / `harness-table-horizontal-scroll-oct24` 改的是
+>    别的 requirement（浮层可访问性 / Escape、表格横滚 / 滚动条分档），无 MODIFIED 整块替换冲突。
+>
+> **状态分列**：implemented：合并 `18bc031e` / `22229b71` / 记录 `ed89aac0`；released：是（0.10.0，
+> 版本 bump 提交 `f0070ba1` 已含本 change；该版本 release index 本机未留存、安装包未复核）；
+> machine PASS：〔待 lead 填：GATE RESULT 原文行 + 退出码〕；native PASS：〔待 lead 填：场景 id +
+> status.txt 指针〕；archived：否（待归档）。
+>
+> **归档后**：〔待 lead 填：归档提交 hash、包装器输出、修链 N 处与逐条 from → to、`--archived` PASS
+> 读数与时间〕
 
 ## Why
 
@@ -66,8 +105,11 @@
 3. **单一夹取 helper**（`src/overlay-placement.ts`）：收窄 → 换边 → 平移三步收敛在一处，
    按「位移最小」选边；现有 `clampCtxPop` / `clampPermPop` / `placeSessPop` 收敛到它。
 4. **逐组件落地**：
-   - `.lumir-qo` / `.lumir-toc`：`width: min(26em, 100vw − 28px)`（字体基准 12.5px ⇒ 325px），
-     ⌘P 的行渲染改「目录前缀可中段省略 + **文件名恒完整** + `title` 全路径」；
+   - `.lumir-qo` / `.lumir-toc`：本次落地时 `width: min(26em, 100vw − 28px)`（字体基准 12.5px ⇒ 325px），
+     ⌘P 的行渲染改「目录前缀可中段省略 + **文件名恒完整** + `title` 全路径」。**存量更新
+     （2026-11-25）**：`add-quick-open-directory-stable-nov25` 已把 ⌘P 宽度改为
+     `clamp(26em,50vw,56em)` + `max-width: 100vw − 28px`（living `quick-open` 条；真机 231 的
+     `minWidth` 450），TOC 仍为 26em——本 change 的 delta 已按现行合同改准，归档不再写入旧 26em 约定；
    - `.vault-pop`：`min(320px, 100vw − 16px)`；
    - `.lumir-hp-ctxpop` / `.lumir-hp-permpop` / `.lumir-hp-effhint`：P 档，内容驱动 +
      34em 上限 + 组件下限（ctxpop / effhint 224px、permpop 208px）；
@@ -108,6 +150,9 @@
   ——若 Alex 觉得 ctxpop 更该短行（如 28em），只改一个 token。
 - **D2 ⌘P 宽度**：`min(26em, 100vw − 28px)`（325px @12.5px），不再随内容抖动。
   倾向：采纳——列表需要稳定宽度，典型 48 字符路径恰好放下，深层路径靠截断方向 + title 解决。
+  **存量更新（2026-11-25）**：`add-quick-open-directory-stable-nov25` 经 Alex「Quick Open 按推荐」
+  批准，把 ⌘P 改为 `clamp(26em,50vw,56em)` + `max-width: 100vw − 28px`（本机 1200px 视口下 600px）；
+  D2 的「宽度稳定、不随内容抖动」目的不变，具体数值以 living `quick-open` 条为准，TOC 仍 26em。
 - **D3 截断方向**：目录前缀可中段省略、**文件名恒完整**，全路径落 `title`；MUST NOT 无条件
   把所有行折成 `…/文件名`（同名文件在同一条列表里不可分辨，违背 quick-open 的匹配语义）。
   倾向：按 DOM 两段（`.lumir-qo-dirs` / `.lumir-qo-name`）实现，文本内容仍是完整路径。
@@ -123,17 +168,19 @@
 本 change 已按上表「倾向」侧实现并跑完机器判据。下表把**每项落地了什么、证据在哪、否决时改
 哪里**摆出来，供 Alex 追认。**追认结果：2026-10-24 Alex 原话「现在就认可。」，D1–D5 全部按
 「倾向」侧落地、无一项被否决**（tasks 0.3 / 0.4 已勾，design 与 delta 无需回改）。本材料只记录
-节点 1 的认可，不构成节点 2（归档评审）的批准——节点 2 仍待 Alex 人肉裁决。
+节点 1 的认可；节点 2 按 2026-10-25 裁决走机器 + 独立评审（五要件记录见 proposal 开头的「节点 2
+记录」），不再需要 Alex 人肉裁决。
 
 | # | 倾向侧（已落地） | 落地与证据 | 若否决的回改面 |
 |---|---|---|---|
 | D1 | C 24em / L 26em / P 34em；下限 C 160 / L 200 / P 200（组件可覆盖） | `src/overlay-placement.ts` 的 `OVERLAY_TIERS`；`tests/unit/overlay-placement.test.ts` 的 host × natural × fontSize 网格（含换边与「不拉伸」负例）；`tests/unit/overlay-width-registry.test.ts` 的档位声明双向对账 | 只改档位表一处，视觉矩阵期望宽随动 |
-| D2 | `min(26em, 100vw − 28px)`（12.5px 基准 ⇒ 325px），列表宽度不随内容抖动 | `src/style.css` 的 `.lumir-qo` / `.lumir-toc`；`tests/visual/scenes/m702-overlay-width.spec.ts` 长路径用例；真机 231 的输入面几何（≥280 截图 px；旧 300px 定值下 ≈263 必红） | 改一个 CSS 宽度与场景 231 的 `minWidth` 阈值 |
+| D2 | `min(26em, 100vw − 28px)`（12.5px 基准 ⇒ 325px），列表宽度不随内容抖动。**2026-11-25 起 ⌘P 由后续 change 改为 `clamp(26em,50vw,56em)`；TOC 仍 26em** | `src/style.css` 的 `.lumir-qo` / `.lumir-toc`；`tests/visual/scenes/m702-overlay-width.spec.ts` 长路径用例（现断言 50vw = 600px）；真机 231 的输入面几何（现 `minWidth` 450；旧 26em / 300px 定值下必红） | 改一个 CSS 宽度与场景 231 的 `minWidth` 阈值 |
 | D3 | 目录前缀可中段省略、文件名恒完整、全路径落 `title`；textContent 仍是完整文本 | `src/quick-open.ts` 的 `splitPathRowText` + 两段 DOM；单测覆盖深路径 / 根文件 / vault 外绝对路径 / path 不在文本里的防御分支；视觉矩阵断言 `.lumir-qo-dirs` 出省略号且 `.lumir-qo-name` 不溢出；真机 231 断言完整相对路径仍在 AX 里 | 改 `splitPathRowText` 的收缩优先级与视觉期望（M606 的裁决口径不变） |
 | D4 | ctxpop 保留 224px 组件下限（P 档默认 200），长内容按固有宽展开、34em 封顶 | `src/harness-panel.css` 的组件下限；`m347-ctxpop-cache-metrics-chromium-darwin.png` 由 225×103 重截为 262×67（Alex 过目批准，M702 提交 `18bc031e`）；真机 232 判 hover 翻出、三段内容齐全、绘制段亮度跨度 97 | 调组件下限并重截基线（人肉裁决点，禁止自行 `--update`） |
 | D5 | 浮层宽 > 宿主/2 时按可用宽铺满并居中偏移，不强行换边；否则选位移最小的锚定边 | `src/overlay-placement.ts` 的 `placeOverlay`；单测的 240 / 320 / 420 / 700 host 矩阵与「两侧都不够宽」负例；`placePop` 统一入口 + `ResizeObserver` 重夹 | 改 `placeOverlay` 的落点选择，视觉矩阵的窄 pane / resize 用例随动 |
 
-**机器证据现状**：真机 231 / 232 于 2026-10-24 跑通（5 + 11 断言，0 FAIL，证据
-`.local/acceptance/2026-10-24-m711/`）；chromium 结构矩阵与纯几何单测见 tasks 第 5 / 6 组。
+**机器证据现状**：真机 231 / 232 于 2026-10-24 跑通（5 + 11 断言，0 FAIL）——**归档记录报告
+PASS（原证据 `.local/acceptance/2026-10-24-m711/` 已清理，当前不可复核）**；归档前复跑读数见
+「节点 2 记录」的 native 行。chromium 结构矩阵与纯几何单测见 tasks 第 5 / 6 组。
 **如实登记的边界**：气泡宽度与行数在 WKWebView 的 AX 里不可量（232 只判翻出 / 内容 / 绘制 /
 收起），宽度数字归 chromium 矩阵；2.13 倍字号档的真机手感归 Alex。
