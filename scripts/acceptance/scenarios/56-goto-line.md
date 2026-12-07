@@ -190,9 +190,9 @@ change `global-line-numbers-toggle-nov23` 起 md 与只读 code 共用这一个�
   预填值 = 打开时的光标行号这一条也由它的值直接判（步 8 的 `"39"`、步 12 的 `"49"` 顺便把
   「光标停在第几行」钉死）。
 - **落点判据 = 输入条自己的预填值**（`AXTextField = "…"` 读两次）：KimiCU 的 AX 不暴露
-  `AXSelectedTextRange`（README 的已知边界「光标/选区不可断言」），而**整篇文档都在
-  `AXTextArea.value` 里**（不是只有视口内的行——首轮实测推翻了 README 里那句「长文档只有视口内的
-  行在 AX 里」，见下面的覆盖边界），所以「目标行在视口里」这类断言没有区分度。改用的判据是
+  `AXSelectedTextRange`（README 的已知边界「光标/选区不可断言」），而 `AXTextArea.value` 只是
+  **CM 渲染窗口**的文档文本（不是整篇；本 fixture 48 行正文、整篇都渲染进窗口，见下面的覆盖边界），
+  所以「目标行在窗口里」这类断言在本 fixture 上没有区分度。改用的判据是
   **读输入条的预填值**：预填 = 打开时的光标行号（实现口径，本场景步 4 的 `"1"` 先证明它确实跟着
   光标走），因此「跳到第 39 行 ⇒ 再开一次读出 39」是光标位置的正函数，跳到别处会读出别的值——
   这是 13 号场景「用被测功能自己产出的读数当判据」的同一手法（那里的判据是标题链条，这里是预填值）。
@@ -217,9 +217,11 @@ change `global-line-numbers-toggle-nov23` 起 md 与只读 code 共用这一个�
   chromium 层覆盖（那里能改配置起两轮），真机侧由场景 722 覆盖 `⌘⇧N` 与指示钮。
 - **输入条的读屏名（deck D152）在真机 AX 里读不到**（实测 `AXTextField = "1"`，没有 label/help）：
   真机侧判「框在场 + 值正确 + 焦点在它身上」，`aria-label` 的断言在 chromium 层（同一常量）。
-- **README 的一句已知边界被本场景证伪（已落 finding）**：`scripts/acceptance/README.md` 写
-  「长文档只有视口内的行在 AX 里」，实测 `AXTextArea.value` 是**整篇文档**（45 行 fixture 的
-  第 37 行标记在视口外也读得到）。任何「某行在/不在视口」类断言在真机上因此没有区分度，别再用。
+- **初版 README（M281 起已改准）那句「长文档只有视口内的行在 AX 里」在本 fixture 上看似不成立，实为短文档全渲染**：
+  `scripts/acceptance/README.md` 的 `editor` 行已定口径——`AXTextArea.value` 是 **CM 渲染窗口**，
+  长文档只含渲染到的行（2026-11-27 场景 881 r4：160 行文档只到第 53 行）。本 fixture 是 48 行
+  正文，整篇都落在渲染窗口里（视口外的第 39 / 48 行也读得到），所以「某行在窗口里」在本 fixture
+  上没有区分度；别把本条读成「value 是整篇文档」。
 - **图片行之后的行号会低约一个文字盒**（已知边界，非本 change 引入）：md 的行若含 inline replace
   widget，CM 的高度表比 DOM 行盒高一个文字盒（实测 165.5 vs 147.5）。改动前的构建上逐值相同，
   见 change 的 design §1.4 与 `tests/visual/scenes/m281-goto-line.spec.ts` 文件头；修它要动

@@ -130,8 +130,9 @@ mission harness-navigation-nov21 的第二个缺陷：`handleCronOpenSession` �
 
 ## 覆盖边界（如实登记）
 
-- **阅读位置（滚动）没有机器判据**：AXTextArea.value 是整个文档文本，AX 读不到 scrollTop
-  （CL-1 / CL-2 的同一已知边界）；`02` 截图由人判读「点击通知前后视口是否跳走」。
+- **阅读位置（滚动）没有机器判据**：AXTextArea.value 是 CM **渲染窗口**；本场景的 harness-note.md
+  只有 5 行、整篇落在窗口里，窗口内容不随滚动变化，AX 又读不到 scrollTop（CL-1 / CL-2 的同一
+  已知边界）；`02` 截图由人判读「点击通知前后视口是否跳走」。
 - **pane 已打开态**：本场景只判「pane 关闭 → 点击展开」这一条真实缺陷路径；「pane 已打开时点击
   通知」的同口径判据在 `tests/visual/scenes/harness-navigation-nov21.spec.ts`（chromium 层，
   事件经真实 listen 回调注入）。

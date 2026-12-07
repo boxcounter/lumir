@@ -316,7 +316,8 @@ Enter 后结果断言不放宽；每组自带启动状态与 fixture，独立诊
 
 ## 覆盖边界（如实登记，三组共用一份）
 
-- **行号落点由 ⌥G 预填值精确判定**：`AXTextArea.value` 是整个文档文本，目标行在场不能证明落点；
+- **行号落点由 ⌥G 预填值精确判定**：`AXTextArea.value` 是 CM **渲染窗口**的文档文本；本组 fixture
+  goto-line-long.md 是 48 行短文档，一打开整篇（含可见视口外的第 39 行）就在渲染窗口里，目标行在场不能证明落点；
   本组在 Enter 后读 ⌥G 输入条的预填值 `39`，并复用既有标签。视口居中位置与选区像素仍由截图和
   `tests/visual/scenes/quick-open.spec.ts`（真 CM view 上读 `selection.main.head`）承担，解析矩阵在
   `tests/unit/quick-open.test.ts`。

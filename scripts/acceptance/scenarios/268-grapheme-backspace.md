@@ -220,7 +220,8 @@ Backspace 完全交给浏览器原生（WKWebView 对阿拉伯文 / 希伯来文
 - **物理 Backspace 的注入通道是 KimiCU `press_key`**（`do: key` 的裸键步）：cgevent 单数步只接受
   chord（`channelSpecProblem` 判红），144 的裸 Backspace 步是这条通道的既有先例。本场景判的是
   「真实 WKWebView 收到一次 Backspace 后的文档结果」，注入通道不改变被测路径。
-- **正文与 composer 的读数来源不同**：正文走 `editor` 断言（AXTextArea.value 的整篇文档）；
+- **正文与 composer 的读数来源不同**：正文走 `editor` 断言（AXTextArea.value 是 CM 渲染窗口，
+  本场景的探针串只有几个字符，撤回后的 fixture 也只有 5 行，整篇都在窗口里）；
   composer 与编辑器同为 `AXTextArea`，因此 composer 用 `node` 的值锚定（`^…$`）而不是跨节点
   子串正则（REVIEW.md「断言等价于子串」条）。W1 的 `editor: { not: "xم" }` 只在正文范围内成立
   （composer 此时不在场）。
