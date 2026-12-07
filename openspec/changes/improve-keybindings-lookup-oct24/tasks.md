@@ -73,13 +73,12 @@
       `scripts/visual/run.sh --update scenes/m133-describe-bindings.spec.ts` 仅重截
       `describe-bindings-panel-chromium-darwin.png`，其 sha256（c32d1aa4…）与批准材料的 after
       **逐字节相同**；其余 76 张基线的 sha256 与 mtime 均未变化
-- [ ] 4.4 真机验收场景（`scripts/acceptance/`）：新增 235（查询）/ 236（捕获）/ 237（键盘）并同步
+- [x] 4.4 真机验收场景（`scripts/acceptance/`）：新增 235（查询）/ 236（捕获）/ 237（键盘）并同步
       `COVERAGE.md`；2026-10-24 r1 返修后真机 **3/3 PASS**（26 / 54 / 40 断言）——**归档记录报告 PASS
       （原证据 `.local/acceptance/2026-10-24-m715/` 已清理，当前不可复核）**。
-      **未勾原因与退役说明**：237 于 2026-10-27 由提交 `c050979f`（M750）退役——其键盘全程判据已在
+      **退役说明**：237 于 2026-10-27 由提交 `c050979f`（M750）退役——其键盘全程判据已在
       低层逐条命中（`tests/visual/scenes/m133-describe-bindings.spec.ts` 的「键盘全程」测试覆盖 Tab 四停 /
-      PageDown / End / Esc 分层 / 焦点交还，单测覆盖其余），不再是真机判据；235 / 236 仍在，待编排方在
-      当前 master 复跑并回填 `.local/acceptance/.../status.txt` 指针后勾选。**既有的未验范围**：
+      PageDown / End / Esc 分层 / 焦点交还，单测覆盖其余），不再是真机判据；235 / 236 仍在（2026-12-07 复跑指针见本项末尾）。**既有的未验范围**：
       ① 菜单栏在 AX 通道点不到，菜单点击 → toggle 由 Rust 单测 + 视觉 `fireMenuCommand` 覆盖；
       ② `Home` 在块级横滚容器持焦时对 `scrollLeft` 的效果不可机读（AX 不暴露滚动偏移），场景 21
       只覆盖 End / Home 被容器消费；③ 已捕获态重捕获、⌃G/⌘/ 关闭例外、PageDown/PageUp 的视口行集
@@ -87,7 +86,8 @@
       **2026-12-07 lead 复跑 master `f867d007`**：235 = 21 PASS / 5 FAIL、236 = 51 PASS / 3 FAIL，FAIL 全是
       写死「72 条命令 · 11 组 / 命中 1 / 72」的计数断言（面板当前 76）；归 **测试 oracle 缺陷**（不计产品
       FAIL）。已改：计数标签用正则 `/\d+ 条命令 · 11 组/`，235 分母用 `/命中 1 \/ 76\b/`
-      （76 = `src/keys.ts` 的 `COMMAND_IDS.length`，新增命令时按总数更新），待复跑后勾选
+      （76 = `src/keys.ts` 的 `COMMAND_IDS.length`，新增命令时按总数更新）。**2026-12-07 lead 在 master `9c73efad`
+      复跑**：235 PASS 26 断言、236 PASS 54 断言（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/r6-235-236-merged/{235-keybindings-lookup-query,236-keybindings-capture}/status.txt`）
 - [x] 4.5 `bash scripts/gate.sh quick` 全绿：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（日志
       `/tmp/m715-gate-quick-baseline.log`；13 项含 cargo fmt/clippy/test、tsc/unit、perf fixture、
       acceptance 语法、docs-check、openspec validate）

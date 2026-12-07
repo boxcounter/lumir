@@ -29,11 +29,10 @@
 >    （`.tower/comms/reviews/review-feat-record-overlay-archive-approvals-oct24-reviewer-overlay-archive-recor-r1.md`），
 >    两份均 status clean / merge；实现合并 `18bc031e` / `22229b71`，记录回填 `ed89aac0`。
 >    本分支追加归档记录与存量对账后，归档前须由独立 reviewer 对本次 exact tip 复核：
->    〔待 lead 填：复核 verdict / 绑定 tip / 评审文件路径〕
+>    独立复核 r1 clean / merge 绑 `14d31e68`（`.tower/comms/reviews/review-docs-archive-records-oct24-dec07-r1.md`），r2 clean / merge 绑 `fbf0f333`（`.tower/comms/reviews/review-docs-archive-records-oct24-dec07-r2.md`，P1/P2 = 0，P3 一条：released 缺 release index 指针，已披露）；分支合并 `9c73efad`。
 > 3. **tasks 完成或放弃理由**：0.1–8.6 全勾；9.1 是归档执行项，本分支不执行、由编排方在五要件齐后
 >    跑 `scripts/openspec-archive.mjs` 并回填，无删除任务项、无空勾。
-> 4. **门禁与真机证据**：machine PASS〔待 lead 填：quick / visual 的 `GATE RESULT` 原文行 + 退出码 +
->    日志指针〕；native PASS〔待 lead 填：场景 231 / 232 的 `.local/acceptance/.../status.txt` 指针〕。
+> 4. **门禁与真机证据**：machine PASS：master `f867d007` 上 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/gate-quick-master.log`）、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（visual-regression 1573s，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/gate-visual-master.log`，未更新基线）；合并后 master `9c73efad` quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/gate-quick-merged.log`）；native PASS：2026-12-07 DSH 驱动、master `f867d007`：231 PASS 5 断言（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/evidence/231-quick-open-long-path-width/status.txt`）；232 首跑 hover 后气泡未翻出（4 条 FAIL，截图无气泡），同批另 3 个 hover 场景中 155 首跑同样失败、复跑即过，归**环境 INVALID**（hover 通道瞬时，不计产品 FAIL；首跑输出 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/r2/runner-stdout.log`），复跑 232 PASS 11 断言（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/evidence/232-harness-ctxpop-width/status.txt`）。
 >    历史读数：2026-10-24 真机 231 / 232 PASS（5 + 11 断言，0 FAIL）——**归档记录报告 PASS
 >    （原证据 `.local/acceptance/2026-10-24-m711/` 已清理，当前不可复核）**。
 > 5. **规格对账**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（1 份 delta / 0 条 MODIFIED /
@@ -50,8 +49,7 @@
 >
 > **状态分列**：implemented：合并 `18bc031e` / `22229b71` / 记录 `ed89aac0`；released：是（0.10.0，
 > 版本 bump 提交 `f0070ba1` 已含本 change；该版本 release index 本机未留存、安装包未复核）；
-> machine PASS：〔待 lead 填：GATE RESULT 原文行 + 退出码〕；native PASS：〔待 lead 填：场景 id +
-> status.txt 指针〕；archived：否（待归档）。
+> machine PASS：quick / visual 见上文第 4 条（`GATE RESULT: 13/13 PASS（SKIP 0）` / `GATE RESULT: 15/15 PASS（SKIP 0）`，均 exit 0）；native PASS：231 / 232（指针见上文第 4 条）；archived：否（待归档）。
 >
 > **归档后**：〔待 lead 填：归档提交 hash、包装器输出、修链 N 处与逐条 from → to、`--archived` PASS
 > 读数与时间〕

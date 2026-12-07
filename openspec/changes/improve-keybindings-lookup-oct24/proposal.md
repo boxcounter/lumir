@@ -24,11 +24,10 @@
 >    （`.tower/comms/reviews/review-feat-keybindings-lookup-implementation-oct24-reviewer-keybindings-lookup-fi-r1.md`）；
 >    实现合并 `6d2f128b`（合并树 `b44f916c`，change 制品与评审 tip 逐字一致，仅两份无关视觉文档有分支基线差）。
 >    本分支追加归档记录与存量对账后，归档前须由独立 reviewer 对本次 exact tip 复核：
->    〔待 lead 填：复核 verdict / 绑定 tip / 评审文件路径〕
-> 3. **tasks 完成或放弃理由**：4.4 未勾（237 已退役、235 / 236 待当前 master 复跑，原因就地写明）；
+>    独立复核 r1 clean / merge 绑 `14d31e68`（`.tower/comms/reviews/review-docs-archive-records-oct24-dec07-r1.md`），r2 clean / merge 绑 `fbf0f333`（`.tower/comms/reviews/review-docs-archive-records-oct24-dec07-r2.md`，P1/P2 = 0，P3 一条：released 缺 release index 指针，已披露）；分支合并 `9c73efad`。
+> 3. **tasks 完成或放弃理由**：4.4 已勾（237 已退役、理由就地写明；235 / 236 于 2026-12-07 复跑 PASS）；
 >    5.4 未勾（归档执行项，本分支不执行）；6.4 已由本分支对账勾选；其余全勾，无删除任务项。
-> 4. **门禁与真机证据**：machine PASS〔待 lead 填：quick / visual 的 `GATE RESULT` 原文行 + 退出码 +
->    日志指针〕；native PASS〔待 lead 填：场景 235 / 236 的 `.local/acceptance/.../status.txt` 指针〕。
+> 4. **门禁与真机证据**：machine PASS：master `f867d007` 上 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/gate-quick-master.log`）、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（visual-regression 1573s，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/gate-visual-master.log`，未更新基线）；合并后 master `9c73efad` quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/gate-quick-merged.log`）；native PASS：2026-12-07 DSH 驱动、master `9c73efad`（含 oracle 修正）：235 PASS 26 断言（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/r6-235-236-merged/235-keybindings-lookup-query/status.txt`）、236 PASS 54 断言（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-archive-oct24/r6-235-236-merged/236-keybindings-capture/status.txt`）。
 >    历史读数：2026-10-24 真机 235 / 236 / 237 PASS（26 / 54 / 40 断言，3/3 场景）——**归档记录报告
 >    PASS（原证据 `.local/acceptance/2026-10-24-m715/` 已清理，当前不可复核）**。237 于 2026-10-27
 >    由提交 `c050979f`（M750）退役：键盘全程判据已在低层逐条命中——`tests/visual/scenes/m133-describe-bindings.spec.ts`
@@ -38,7 +37,7 @@
 >    按 `docs/process/openspec-workflow.md` 的「失败与 finding 归类」记为**测试 oracle 缺陷**，不计产品
 >    FAIL；oracle 已改——计数标签用正则 `/\d+ 条命令 · 11 组/`，235 的命中分母改为
 >    `/命中 1 \/ 76\b/` 并注明 76 = `src/keys.ts` 的 `COMMAND_IDS.length`（新增命令后按总数更新）。
->    待 lead 复跑。
+>    lead 复跑结果：235 / 236 均 PASS（26 / 54 断言，指针见本条上文）。
 > 5. **规格对账**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（1 份 delta / 1 条 MODIFIED /
 >    对比 17 段）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（37 passed /
 >    0 failed，2026-12-07 复跑）；归档队列条目唯一（`docs/backlog.md`）。**存量对账**：当前 master 为
@@ -52,8 +51,8 @@
 >    丢后续内容；与 `overlay-width-contract-oct24` 不共用 requirement。
 >
 > **状态分列**：implemented：合并 `6d2f128b`；released：是（0.10.0，版本 bump 提交 `f0070ba1` 已含
-> 本 change；该版本 release index 本机未留存、安装包未复核）；machine PASS：〔待 lead 填：GATE RESULT 原文行 + 退出码〕；
-> native PASS：〔待 lead 填：场景 id + status.txt 指针〕；archived：否（待归档）。
+> 本 change；该版本 release index 本机未留存、安装包未复核）；machine PASS：quick / visual 见上文第 4 条（`GATE RESULT: 13/13 PASS（SKIP 0）` / `GATE RESULT: 15/15 PASS（SKIP 0）`，均 exit 0）；
+> native PASS：235 / 236（指针见上文第 4 条；237 已退役）；archived：否（待归档）。
 >
 > **归档后**：〔待 lead 填：归档提交 hash、包装器输出、修链 N 处与逐条 from → to、`--archived` PASS
 > 读数与时间〕
