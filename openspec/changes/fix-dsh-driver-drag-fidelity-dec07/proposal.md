@@ -62,10 +62,10 @@ DSH 驱动（`scripts/acceptance/drivers/dsh/`，已随 `harness-agnostic-driver
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是（诊断完成，无代码改动） | 分支 `fix/dsh-driver-drag-fidelity-dec07`；结论与证据见 `design.md`；探针证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`（git 外） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 否 | 〔待跑门禁〕 |
-| native PASS | 否 | 〔待跑真机探针与复跑〕 |
+| machine PASS | 是 | 轻量校验全绿（`node --test scripts/acceptance/drivers/dsh/dsh.test.mjs`、`bash scripts/acceptance/check-suite.sh`、`node scripts/acceptance/run.mjs --check`、`openspec validate --all --strict` 钉 `@1.12.0`、`docs-check.sh`）；本 change 不碰产品代码，视觉门禁不适用 |
+| native PASS | 不适用 | 诊断型 change：无产品行为可验。39 在本机当前环境恒 Δ=(0,0)，复跑不能作为验收读数（见 `design.md` 与 `tasks.md` 3.1 的放弃理由）；159 的重试方案未实施 |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
