@@ -110,10 +110,14 @@ steps:
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/"lumir_skill_trace":\[[^\]]*"code":"skill_user_invocation_disabled"/' }
       - label: 非法元数据失败进显式痕迹字段
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/"lumir_skill_trace":\[[^\]]*"code":"skill_invocation_invalid"/' }
-      - label: 两个成功 Skill 各留一条 done 痕迹
-        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/"lumir_skill_trace":\[[^\]]*"name":"tmp-acc","status":"done"/' }
-      - label: 路径 Skill 的成功痕迹在场
-        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/"lumir_skill_trace":\[[^\]]*"name":"acc-skill-abc","status":"done"/' }
+      # 键序无关（2026-12-06 收口）：痕迹项的结构体字段序是 `name → raw_name → status → …`（`turn.rs` 的
+      # `ExplicitSkillTrace`），旧判据把 `"name":"X","status":"done"` 写死成相邻 ⇒ `raw_name` 插在中间后恒不命中。
+      # 新判据用两条 lookahead 把两个键收在**同一个扁平对象**里（`[^{}]*` 不跨花括号），键序任意；
+      # 键前的 `(?<=[{,])` 守卫保证 `"name"` 不会命中 `"raw_name"` 的尾巴（反向必红 B 钉住这一条）。
+      - label: 两个成功 Skill 各留一条 done 痕迹（键序无关：同一条痕迹对象里同时有 name=tmp-acc 与 status=done）
+        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/"lumir_skill_trace":\[[^\]]*\{(?=[^{}]*(?<=[{,])"name":"tmp-acc")(?=[^{}]*(?<=[{,])"status":"done")[^{}]*\}/' }
+      - label: 路径 Skill 的成功痕迹在场（键序无关：同一条痕迹对象里同时有 name=acc-skill-abc 与 status=done）
+        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/"lumir_skill_trace":\[[^\]]*\{(?=[^{}]*(?<=[{,])"name":"acc-skill-abc")(?=[^{}]*(?<=[{,])"status":"done")[^{}]*\}/' }
       - label: 失败原因只活在痕迹字段，不冒充正文 part（反例实测见证据：text 键在任何位置都判红）
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", not: '/"text":"(?:[^"\\]|\\.)*skill_user_invocation_disabled/' }
       - label: deny 的显式正文未注入
@@ -192,8 +196,13 @@ steps:
     waitFor:
       has: ["普通路径回合完成。"]
     expect:
-      - label: /tmp 用户消息只有带编辑器上下文的原文 part，没有任何 Skill ref
-        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/^.*"kind":"llm_request".*"content":\[{"text":"/tmp\\n\\n\[当前编辑器上下文：\\n文件：harness-note.md\\n视口（第 1-6 行）\]","type":"input_text"}\],"role":"user".*$/' }
+      - label: /tmp 用户消息只有带编辑器上下文的原文 part，没有任何 Skill ref（键序无关）
+        # 键序无关（2026-12-06 收口）：留存里的用户项多了一个 `lumir_user_origin` 字段，排在 `role` 之前，
+        # 旧判据把 `],"role":"user"` 写死成相邻形态 ⇒ 恒不命中。改成「整行 + 逐键 lookahead」：该行是
+        # llm_request、含 role=user、且 content 恰是**一个**扁平 part——那个 part 同时有 text=/tmp 原文与
+        # type=input_text，且**没有** lumir_skill（= 没有任何 Skill ref）。键全部收在同一个扁平对象里
+        # （`[^{}]*` 不跨花括号），因此键序无关而配对不丢。
+        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/^(?=[^\n]*(?<=[{,])"kind":"llm_request")(?=[^\n]*(?<=[{,])"role":"user")(?=[^\n]*"content":\[\{(?=[^{}]*(?<=[{,])"text":"/tmp\\n\\n\[当前编辑器上下文：\\n文件：harness-note\.md\\n视口（第 1-6 行）\]")(?=[^{}]*(?<=[{,])"type":"input_text")(?![^{}]*(?<=[{,])"lumir_skill":)[^{}]*\}\])[^\n]*$/' }
 
   - name: 键入 /acc-d 并 ↓ 进入选择态（保留下方向键与 Enter 的真实候选选择）
     do: typeInNode
@@ -215,8 +224,16 @@ steps:
     expect:
       - label: 禁自动 Skill 仍可经真实候选显式注入
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: "ACC-DEPLOY-BODY" }
-      - label: 候选用户消息含原文 part、acc-deploy part 与显式痕迹字段
-        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/^.*"kind":"llm_request".*"content":\[{"text":"/acc-deploy \\n\\n\[当前编辑器上下文：\\n文件：harness-note.md\\n视口（第 1-6 行）\]","type":"input_text"},{"lumir_skill":"acc-deploy","text":"\[已加载 Skill：acc-deploy\]\\n---\\ndescription: 合成禁自动 Skill\\ndisable-model-invocation: true\\n---\\nACC-DEPLOY-BODY\\n","type":"input_text"}\],"lumir_skill_trace":\[[^\]]*\],"role":"user".*$/' }
+      - label: 候选用户消息是 llm_request 的 user 消息且带显式痕迹字段（键序无关）
+        # 键序无关（2026-12-06 收口）：旧判据把 part 的键序（text→type）与「content 之后紧跟
+        # lumir_skill_trace、再紧跟 role」写死；`lumir_user_origin` 插在 role 之前 ⇒ 恒不命中。
+        # 拆成两条逐键 lookahead：① 该行是 llm_request 的 user 消息且带 lumir_skill_trace 字段；
+        # ② content 恰是**两个**扁平 part——第一个是 /acc-deploy 原文（text + type=input_text），
+        # 第二个是 acc-deploy 的 Skill 正文（lumir_skill + text + type=input_text）。每条都把键收在
+        # 同一个扁平对象里（`[^{}]*` 不跨花括号），键序无关而 part 配对不丢（part 顺序仍是产品语义）。
+        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/^(?=[^\n]*(?<=[{,])"kind":"llm_request")(?=[^\n]*[{,]"role":"user")(?=[^\n]*(?<=[{,])"lumir_skill_trace":\[[^\]]*\])[^\n]*$/' }
+      - label: 候选用户消息的 content 恰两个 part：原文 part（text + type=input_text）与 acc-deploy part（lumir_skill + Skill 正文 + type=input_text），键序无关
+        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", has: '/^(?=[^\n]*(?<=[{,])"kind":"llm_request")(?=[^\n]*"content":\[\{(?=[^{}]*(?<=[{,])"text":"/acc-deploy \\n\\n\[当前编辑器上下文：\\n文件：harness-note\.md\\n视口（第 1-6 行）\]")(?=[^{}]*(?<=[{,])"type":"input_text")[^{}]*\},\{(?=[^{}]*(?<=[{,])"lumir_skill":"acc-deploy")(?=[^{}]*(?<=[{,])"text":"\[已加载 Skill：acc-deploy\]\\n---\\ndescription: 合成禁自动 Skill\\ndisable-model-invocation: true\\n---\\nACC-DEPLOY-BODY\\n")(?=[^{}]*(?<=[{,])"type":"input_text")[^{}]*\}\])[^\n]*$/' }
       - label: 显式正文仍不上屏
         ax: { not: "ACC-DEPLOY-BODY" }
 
