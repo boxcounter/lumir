@@ -69,3 +69,14 @@ DSH 驱动（`scripts/acceptance/drivers/dsh/`，已随 `harness-agnostic-driver
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档后记录（2026-12-07）
+
+- 合并与推送：分支 tip `af6e497b` 合并进 master（合并提交 `26280b05`）；合并后 backlog 81 行超 80 行硬上限，删除归档跟踪队列内一条历史遗留的多余空行（`09be13b4`，不删任何条目）后回到 80 行。
+- 独立评审：clean / merge 绑 `af6e497b`（三轮评审：两条 P1 与 5 条 P2 全部改到位）。
+- 合并前门禁（master `09be13b4`）：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；日志 `.local/missions/steer-dec06/gate-quick-master-fidelity.log`。
+- 归档提交：`90cb2940`；包装器输出 `Task status: 5/9 tasks`（未勾的 4 项是 2.1 / 2.2 / 3.1 / 3.2，均已就地写放弃理由）、
+  `Change 'fix-dsh-driver-drag-fidelity-dec07' archived as '2026-12-07-fix-dsh-driver-drag-fidelity-dec07'.`；修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）；`openspec-links: PASS（校验 733 条相对链接，全部可达）`。
+- `--archived` 审计：`openspec-archive-check: PASS（… 没有 specs/ 增量，无需对账）`，退出码 0，2026-12-07。
+- 归档跟踪队列条目已按 backlog 卫生核销删除；`#probe` 条与「待 Alex 裁决」条的指针已同步改指本归档目录的 `design.md`。
+- 证据（git 外）：`.local/acceptance/2026-12-07-dsh-drag-probe/`（含 2026-12-07 13:10 / 13:20 的更正横幅与「补做实验与更正」段、`ab-probe-after-helper-stop.log`）。
