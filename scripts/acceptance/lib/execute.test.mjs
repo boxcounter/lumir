@@ -3728,6 +3728,21 @@ test("clickWithRetry：判据委托 isStaleIndexError 全措辞，缺「索引�
   assert.equal(clicks, 1, "判据必须委托 isStaleIndexError（两段同时），不得放宽成单段正则");
 });
 
+test("clickWithRetry：只报索引不匹配、缺 no action was sent 半段也不重试（可能已生效）", async () => {
+  let clicks = 0;
+  const indexOnly = new Error("click 失败：error: AX target index 6 no longer matches its observed AX path");
+  await assert.rejects(
+    clickWithRetry(
+      { state: async () => ({}), click: async () => { clicks += 1; throw indexOnly; } },
+      1, 10, 20,
+      { sleepFn: async () => {} },
+    ),
+    (e) => e === indexOnly,
+    "只说索引不匹配、没说动作未发送时，点击可能已经生效，必须原样重抛",
+  );
+  assert.equal(clicks, 1, "缺 no action was sent 半段时重试就是潜在双击");
+});
+
 test("clickWithRetry：其余错误只点一次并原样重抛同一个错误对象", async () => {
   // ① 瞬时观察错误（截图期间窗口变化，可能已投递）：不重试。
   let wc = 0;

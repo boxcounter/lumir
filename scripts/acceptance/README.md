@@ -1238,7 +1238,8 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   会如实不成立；③ 场景断言不因驱动边界放宽，边界归边界、断言归断言。
   本仓提供的驱动实现见 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)。
 
-- **点击重试只认「动作未发送」族，坐标点击不重放**：套件的点击重试只有一种——`clickWithRetry` 只在
+- **点击重试只认「动作未发送」族，坐标点击不重放**：套件的点击重试有两处，判据相同：坐标点击走 `clickWithRetry`，通知横幅的索引点击走
+  `clickNotification`（每次重试落一条证据 note）。两处都只在
   错误文本同时给出「AX target index」与 `no action was sent` 两段（`isStaleIndexError`，即「动作未发送」族，
   只对索引点击成立）时才重读再点，至多 3 次；其余错误（含瞬时观察错误、通用错误）原样上抛，绝不重放
   已投递的点击（重放一次就是双击，会伪装成产品缺陷）。三个坐标点击调用点（`click` 非左键、`clickEditor`
