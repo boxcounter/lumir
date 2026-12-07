@@ -78,3 +78,15 @@
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档后记录（2026-12-07）
+
+- 合并与推送：分支 tip `1bd4a1c7` 合并进 master（合并提交 `dcf53fed`），已 push 到 `origin/master`。
+- 独立评审：clean / merge 绑 `1bd4a1c7`（三轮评审 + 一次机械确认）。
+- 合并前门禁（master `dcf53fed`）：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0；日志 `.local/missions/steer-dec06/gate-quick-master-stale-oracles.log`。
+- 归档提交：`01a60327`；包装器输出 `Task status: ✓ Complete`、`Change 'fix-stale-acceptance-oracles-dec06' archived as '2026-12-07-fix-stale-acceptance-oracles-dec06'.`；修链 0 处；
+  `openspec-links: PASS（校验 733 条相对链接，全部可达）`。
+- `--archived` 审计：`openspec-archive-check: PASS（… 没有 specs/ 增量，无需对账）`，退出码 0，2026-12-07。
+- 归档跟踪队列条目已按 backlog 卫生核销删除。
+- **评审 INFO 的处置**（第三轮复评提出）：五态表 native PASS 行里「登记为 finding」原本没有可解析指针——现已落成 `docs/backlog.md` 的 `#probe` 条
+  「窗口拖拽在本机当前环境不生效」（带下一动作与证据指针）；同句的引用按评审建议精确化：归因证伪出自 `bb44b9ec`（四条候选假设）与 `987a0875`（helper 假设）。

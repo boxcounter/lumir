@@ -3,6 +3,7 @@
 ## 待 Alex 裁决（`#decide`，一行一题）
 - **「末尾之后」空段落 / 卡片两子档的呈现**（M457/M473）：末尾空段落是否渲染成可键入的空行、卡片两子档的模型语义——口径草案见 `docs/specs/harness-composer.md` 的 HC3，需 Alex 定表现。
 - **`harness.subagents` 整节 / 权限 / 阈值诊断是否进设置面板**（M865）：`in_settings_scope` 只放行 `harness.subagents.enabled`，整节形状 / 夹取、权限规则、`loop_max` / `warn_ctx_pct` 的 warning 只进 console；扩不扩「设置面范围」是产品语义，扩则同批补诊断文案（当前登记为 log-only 豁免）。
+- **DSH 下窗口拖拽类断言是否按「环境受限」记为 INVALID**（2026-12-07）：本机当前环境下套件的合成鼠标拖拽不触发原生窗口拖拽（不连任何 DSH 驱动同样复现、Safari 原生标题栏同样拖不动，根因未定，见 `#probe` 条与 `fix-dsh-driver-drag-fidelity-dec07` 的诊断记录）；若按环境受限处理，会改变「验收全绿」在 DSH 下的含义。
 ## 待修 findings（`#fix` / `#probe` / `#check` / `#hygiene`；★ = 首批六项，无需 Alex 即可立项，按行序执行）
 - `#fix` **验收套件 AX 选窗判据与 KimiCU 窗口目录格式脱节**（2026-11-20，high）→ 下一动作：`scripts/acceptance/lib/ax.mjs` 的窗口目录解析 / 选窗改用 `list_windows` 的结构化 window_id（或接受无 role 的 `[primary]/[other]` 并用非零 bbox 排除 0×0 phantom），同步核两处 Swift 选窗前置并补新格式单测；本机所有 AX 场景（含 268）因此 INVALID，finding `20261120-worker-grapheme-backspace-bug-kimicu-ax-invalid`。
 - ★ `#fix` **harness 默认 `wire_api` 切 `chat_completions`**（Alex 2026-10-25 裁）→ 下一动作：`src-tauri/src/config.rs` 的 provider 缺省 `wire_api` 改 `ChatCompletions`；实施项注明支持矩阵（v1 仅 kimi 实现 chat 档，DeepSeek 回落 `responses`，回落告警口径随默认值调整），同步 `openspec/specs/harness/spec.md` / `docs/specs/config-reference.md` 与 `session_open.wire_api` 用例。
@@ -48,6 +49,8 @@
 - `#fix` **lightbox 不随文档代际退出**（M280 残余）→ 下一动作：给 `ImageLightbox` 加关闭口子并接入 `closeDocumentOverlays` 的代际信号（`src/main.ts:1408` 已登记），顺手收编它的重复状态机。
 - `#probe` **长 chain 注入（8–19 chord）可靠性** → 下一动作：跑一轮量落地率与「可点节点」判定边界，结论落 `scripts/acceptance/README.md`「已知边界」。
 - `#fix` **会话浮层快速关→再开重复历史行**（M392）→ 下一动作：复现并定位重复行来源后修，补一条真机判据。
+- `#probe` **窗口拖拽在本机当前环境不生效**（2026-12-07，change `fix-dsh-driver-drag-fidelity-dec07` 诊断；四条候选假设与「DSH CUA helper 拦截」假设均已证伪，根因未定）→ 下一动作：在窗口拖拽可用的环境复跑场景 39 确认断言仍有效（KimiCU 2026-12-06 PASS），并查本机环境差异（注入进程的辅助功能 / 输入监控授权、Stage Manager、HID 卡键）；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`。
+- `#fix` **shim 对 159 的瞬时 `WINDOW_CHANGED` 无有界重试**（2026-12-07；主批 67/99 中断、单跑 99/99 PASS）→ 下一动作：与 AX 读 `-25201` 同档加有界重试（4 次 × 400ms）+ 反向必红单测。
 ## 承接残项（长期口径 + 未闭合尾巴）
 - **多标签会话恢复观测缺口**：启动日志 `session_restored{count}` 未实现（`src-tauri/src/logging.rs` 白名单没有、`src/vault-switcher.ts` 不发）；下一动作：恢复结束时发 `log_event` 并扩白名单。
 - **图片行显露口径**：Alex 裁 A = 维持现状；「图片行是否与链接 / 分隔线同口径」将来单独立项，落点 `src/preview/livePreview.ts` Image 分支 + `editor-live-preview` spec 覆盖集。
