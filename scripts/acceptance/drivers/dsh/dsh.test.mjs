@@ -759,14 +759,25 @@ test("落地自验行为：子树指纹不被**无关节点**的 value 变化污
 const WINDOW_CHANGED_MESSAGE = "WINDOW_CHANGED: Window moved or resized during capture; observe again";
 
 /**
- * 把生成的程序放进 vm 里跑，cua 用假货：记录调用序列，并按需在前 N 次截图 / 点击上抛
- * WINDOW_CHANGED。setTimeout 换成 setImmediate——重试的 400ms 等待不拖慢单测；
- * 400ms 这个数字由上面的纯函数用例钉住。
+ * 把生成的程序放进 vm 里跑，cua 用假货：记录调用序列，并按需让指定的输入方法抛 WINDOW_CHANGED。
+ *
+ * `inputFailures` 是「调用名 → 前 N 次抛错」的计数表，调用名与 `calls` 里记录的一致：
+ *   invoke / setValue / performAction / typeText / scroll / click:element / click:point / pressKey:<key>
+ * 每个输入点单独计数，才能为「输入不重放」逐点加行为用例（评审 P2-1：此前只有坐标 click 被钉住）。
+ * setTimeout 换成 setImmediate——重试的 400ms 等待不拖慢单测；400ms 这个数字由纯函数用例钉住。
  */
-function runProgramWithFakeCua(code, { screenshotFailures = 0, clickFailures = 0 } = {}) {
+function runProgramWithFakeCua(code, { screenshotFailures = 0, inputFailures = {} } = {}) {
   const calls = [];
+  const remaining = { ...inputFailures };
+  const windowChanged = () => new Error(WINDOW_CHANGED_MESSAGE);
+  /** 按调用名消耗一次失败配额；同一调用点被调用两次时只有前 N 次抛错。 */
+  const takeFailure = (name) => {
+    const left = remaining[name] ?? 0;
+    if (left <= 0) return false;
+    remaining[name] = left - 1;
+    return true;
+  };
   let shots = 0;
-  let clicks = 0;
   const win = {
     getAccessibilityTree: async () => {
       calls.push("getAccessibilityTree");
@@ -775,27 +786,38 @@ function runProgramWithFakeCua(code, { screenshotFailures = 0, clickFailures = 0
     getScreenshot: async () => {
       calls.push("getScreenshot");
       shots += 1;
-      if (shots <= screenshotFailures) throw new Error(WINDOW_CHANGED_MESSAGE);
+      if (shots <= screenshotFailures) throw windowChanged();
       return { width: SHOT.width, height: SHOT.height, data: "BASE64", mimeType: "image/webp" };
     },
-    click: async () => {
-      calls.push("click");
-      clicks += 1;
-      if (clicks <= clickFailures) throw new Error(WINDOW_CHANGED_MESSAGE);
+    click: async (target) => {
+      // 坐标路径与元素路径分开计数：同一方法、两种调用点，重放风险要分别钉住。
+      const name = Array.isArray(target) ? "click:point" : "click:element";
+      calls.push(name);
+      if (takeFailure(name)) throw windowChanged();
       return { dispatched: true };
     },
     invoke: async () => {
       calls.push("invoke");
+      if (takeFailure("invoke")) throw windowChanged();
       return { dispatched: true };
     },
     listActions: async () => {
       calls.push("listActions");
       return ["AXRaise"];
     },
-    performAction: async () => ({ dispatched: true }),
-    setValue: async () => ({ dispatched: true }),
+    performAction: async () => {
+      calls.push("performAction");
+      if (takeFailure("performAction")) throw windowChanged();
+      return { dispatched: true };
+    },
+    setValue: async () => {
+      calls.push("setValue");
+      if (takeFailure("setValue")) throw windowChanged();
+      return { dispatched: true };
+    },
     scroll: async () => {
       calls.push("scroll");
+      if (takeFailure("scroll")) throw windowChanged();
       return { dispatched: true };
     },
   };
@@ -821,10 +843,14 @@ function runProgramWithFakeCua(code, { screenshotFailures = 0, clickFailures = 0
     },
     typeText: async () => {
       calls.push("typeText");
+      if (takeFailure("typeText")) throw windowChanged();
       return { dispatched: true };
     },
-    pressKey: async () => {
-      calls.push("pressKey");
+    pressKey: async (key) => {
+      // 同一个 pressKey 方法上有 ⌘A / Backspace / Return 三个输入点，按主键分别计数。
+      const name = "pressKey:" + key;
+      calls.push(name);
+      if (takeFailure(name)) throw windowChanged();
       return { dispatched: true };
     },
   };
@@ -917,6 +943,45 @@ test("非 WINDOW_CHANGED 错误不重试：一次即原样上抛（-25201 / SESS
   }
 });
 
+test("WINDOW_CHANGED 匹配宽度：只认完整 token（code 或 message），WINDOW / CHANGED 片段不重试", async () => {
+  // 片段不放宽：只有 "WINDOW" 或 "CHANGED" 的错误一次都不重试（放宽只会多几次重新观察，
+  // 但「只重试 WINDOW_CHANGED」的宽度必须被钉住——评审 P3-1 的变异体就是放宽这两个片段）。
+  for (const message of ["WINDOW: moved by 3 points", "CHANGED: window resized while capturing"]) {
+    const original = new Error(message);
+    let calls = 0;
+    let thrown;
+    try {
+      await retryWindowChanged(
+        async () => {
+          calls += 1;
+          throw original;
+        },
+        { sleep: async () => { throw new Error("片段不构成 WINDOW_CHANGED，不得重试"); } },
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    assert.equal(calls, 1, message + "：一次都不重试");
+    assert.equal(thrown, original, message + "：必须原样上抛");
+  }
+  // host 侧 transportError 只在 .code 上给 WINDOW_CHANGED（message 不带 code 前缀）——必须照样重试。
+  const coded = new Error("window moved or resized during capture; observe again");
+  coded.code = "WINDOW_CHANGED";
+  const delays = [];
+  let calls = 0;
+  const result = await retryWindowChanged(
+    async () => {
+      calls += 1;
+      if (calls < 3) throw coded;
+      return "observed";
+    },
+    { sleep: async (ms) => delays.push(ms) },
+  );
+  assert.equal(result, "observed", "code 命中时必须重试到成功");
+  assert.equal(calls, 3, "code 命中：前两次瞬时失败后成功");
+  assert.deepEqual(delays, [400, 400], "code 命中的间隔同样是 400ms");
+});
+
 test("get_app_state 的瞬时 WINDOW_CHANGED：整次观察（窗口枚举 / 树 / 截图）重试后成功", async () => {
   const run = runProgramWithFakeCua(programs.stateProgram({ pid: 4321, mode: "full" }).code, {
     screenshotFailures: 1,
@@ -939,20 +1004,87 @@ test("坐标点击：截图瞬时 WINDOW_CHANGED 重试，输入 click 只投递
   await run.pending;
   assert.equal(run.count("getScreenshot"), 3, "两次瞬时失败 + 一次成功");
   assert.equal(run.count("getWindows"), 3, "每次重试都用最新的窗口矩形重新换算落点");
-  assert.equal(run.count("click"), 1, "截图重试不得重放输入 click（重放就是第二次点击）");
+  assert.equal(run.count("click:point"), 1, "截图重试不得重放输入 click（重放就是第二次点击）");
   const payload = JSON.parse(run.outputs[0][0]);
   assert.equal(payload.ok, true);
   assert.equal(payload.path, "pointer");
 });
 
-test("输入动作的 WINDOW_CHANGED 不重试、不重放：click 抛错时原样失败且只调用一次", async () => {
-  const run = runProgramWithFakeCua(
-    programs.clickProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 1024, y: 683 } }).code,
-    { clickFailures: 1 },
-  );
-  await assert.rejects(run.pending, /WINDOW_CHANGED/);
-  assert.equal(run.count("click"), 1, "输入调用只允许出现一次——重试会让它变成两次点击");
-});
+// 每个输入调用点各一条行为用例：该输入抛 WINDOW_CHANGED 时，驱动必须原样失败、且只调用一次。
+// 逐点覆盖的原因见评审 P2-1：此前只有坐标 win.click 一条；把其余任一调用点包进 retryWindowChanged
+// 后套件仍全绿，这条「输入绝不重放」的硬约束在 10 个点上没有机器防线。
+const INPUT_NO_REPLAY_CASES = [
+  {
+    label: "press_key 的 app.pressKey",
+    call: "pressKey:escape",
+    program: () => programs.pressKeyProgram({ pid: 4321, key: "escape", modifiers: [] }),
+  },
+  {
+    label: "click 索引路径的 win.invoke",
+    call: "invoke",
+    program: () => programs.clickProgram({ pid: 4321, windowId: WINDOW.windowId, elementId: "10" }),
+  },
+  {
+    label: "click 索引路径的 win.click(elementId)（count: 2）",
+    call: "click:element",
+    program: () => programs.clickProgram({ pid: 4321, windowId: WINDOW.windowId, elementId: "10", count: 2 }),
+  },
+  {
+    label: "click 坐标路径的 win.click([px,py])",
+    call: "click:point",
+    program: () => programs.clickProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 100, y: 200 } }),
+  },
+  {
+    label: "type_text 索引路径的聚焦点击",
+    call: "click:element",
+    program: () => programs.typeTextProgram({ pid: 4321, windowId: WINDOW.windowId, elementId: "7", text: "hi" }),
+  },
+  {
+    label: "type_text 坐标路径的聚焦点击",
+    call: "click:point",
+    program: () => programs.typeTextProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 100, y: 200 }, text: "hi" }),
+  },
+  {
+    label: "type_text clear 的 ⌘A",
+    call: "pressKey:a",
+    program: () => programs.typeTextProgram({ pid: 4321, windowId: WINDOW.windowId, text: "hi", clear: true }),
+  },
+  {
+    label: "type_text submit 的 Return",
+    call: "pressKey:return",
+    program: () => programs.typeTextProgram({ pid: 4321, windowId: WINDOW.windowId, text: "hi", submit: true }),
+  },
+  {
+    label: "type_text 的 app.typeText",
+    call: "typeText",
+    program: () => programs.typeTextProgram({ pid: 4321, windowId: WINDOW.windowId, text: "hi" }),
+  },
+  {
+    label: "set_value 的 win.setValue",
+    call: "setValue",
+    program: () => programs.setValueProgram({ pid: 4321, windowId: WINDOW.windowId, elementId: "9", value: "x" }),
+  },
+  {
+    label: "scroll 的 win.scroll",
+    call: "scroll",
+    program: () => programs.scrollProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 100, y: 200 }, dy: -1 }),
+  },
+  {
+    label: "perform_secondary_action 的 win.performAction",
+    call: "performAction",
+    program: () => programs.performActionProgram({ pid: 4321, windowId: WINDOW.windowId, elementId: "0", action: "AXRaise" }),
+  },
+];
+
+for (const testCase of INPUT_NO_REPLAY_CASES) {
+  test("输入不重放：" + testCase.label + " 抛 WINDOW_CHANGED 时原样失败且只调用一次", async () => {
+    const run = runProgramWithFakeCua(testCase.program().code, {
+      inputFailures: { [testCase.call]: 1 },
+    });
+    await assert.rejects(run.pending, /WINDOW_CHANGED/, testCase.label + " 必须把 WINDOW_CHANGED 原样抛出");
+    assert.equal(run.count(testCase.call), 1, testCase.label + " 只允许调用一次——重试会变成第二次输入");
+  });
+}
 
 test("scroll / type_text 的坐标形态：投递前截图重试，输入各只投递一次", async () => {
   const scroll = runProgramWithFakeCua(
@@ -968,5 +1100,5 @@ test("scroll / type_text 的坐标形态：投递前截图重试，输入各只�
   );
   await typed.pending;
   assert.equal(typed.count("getScreenshot"), 2);
-  assert.equal(typed.count("click"), 1, "type_text 的聚焦点击只投一次");
+  assert.equal(typed.count("click:point"), 1, "type_text 的聚焦点击只投一次");
 });

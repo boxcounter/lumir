@@ -155,10 +155,16 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 ## WINDOW_CHANGED 有界重试（2026-12-07）
 
 `WINDOW_CHANGED`（`Window moved or resized during capture; observe again`）表示这一次观察作废、要求重新观察。
-驱动对它加一档有界重试，**与 AX 读 `-25201` 同档：4 次 × 400ms**（第 4 次失败即原样抛出，不包装）。
+驱动对它加一档有界重试，**与 AX 读 `-25201` 同档：外层 4 次 × 400ms**（第 4 次失败即原样抛出，不包装）。
 判据本体是 `retry.mjs` 的 `retryWindowChanged`（纯函数；程序里用 `toString()` 嵌同一份源码，单测直接跑行为，
 不另写文本形状的判据）。来历：2026-12-07 core 批场景 159 在 67/99 处被 `get_app_state` 截图阶段的瞬时
 `WINDOW_CHANGED` 打断，单跑复验 99/99 PASS（`.local/acceptance/2026-12-07-stale-oracles/report.md` §4.2）。
+
+**重试上限要说准（不是字面上的 4 次读树）**：`RETRY_READ` 读树自身还有内层 4 次 × 400ms（任何错误都重试），
+而 `get_app_state` / `type_text` / `scroll` 又把读树包在外层重试的观察单元里。当 **AX 读阶段**抛
+`WINDOW_CHANGED` 时，最坏是外层 4 × 内层 4 = **16 次读树、19 次 400ms 等待（约 7.6s）**；截图 / 窗口解析
+阶段的 `WINDOW_CHANGED` 只走外层 4 次。两者都远低于程序超时（`driver.mjs:43`：state / type_text 50s、
+其余 25s），因此上限有界、可接受；本 fix 不重构读树的既有重试档（那会把 `-25201` 的现有防线一起动到）。
 
 **只重试「投递前」的观察步骤，绝不重放输入**。逐项：
 
@@ -176,12 +182,17 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 
 补充口径：
 
-- **输入调用抛 `WINDOW_CHANGED` 时原样上抛**，不映射成套件可重试的「no action was sent」族：
+- **驱动层：输入调用抛 `WINDOW_CHANGED` 时原样上抛**，不映射成套件可重试的「no action was sent」族：
   cua 文档说该错误在输入前返回，但驱动侧没法证明「一次都没发出去」；误判会把重试变成两次点击。
-  宁可让场景判 FAIL，也不重放。
+  宁可让场景判 FAIL，驱动自己绝不重放。
+- **这条「不重放」保证只到驱动层，不是端到端保证**：trunk 套件 `scripts/acceptance/lib/execute.mjs` 的
+  `clickWithRetry`（约 1984–1996 行）对**任何**错误都会重读一次 `get_app_state` 后重放坐标点击
+  （最多 3 次尝试），没有「动作未发出」判据。因此驱动按本口径拒发的坐标点击 `WINDOW_CHANGED`，仍可能在
+  套件层被重放成第 2 / 第 3 次点击。这是**既有套件行为**、本 fix 未改 `scripts/acceptance/lib/**`；
+  该缺口由编排方另行立项收窄（不归本驱动，也不在本 PR 的声明范围内）。
 - `type_text` 落地自验 / `scroll` 位移自验在输入**之后**读树，沿用读树那档 4 次重试——只读，不重放输入。
 - 重试次数与间隔写死在 `retry.mjs`；改口径时同步改本节与 `dsh.test.mjs` 的「WINDOW_CHANGED 有界重试」用例组
-  （含「输入不重放」的行为用例）。
+  （含逐输入点的「输入不重放」行为用例与匹配宽度用例）。
 
 ## 自测
 

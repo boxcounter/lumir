@@ -10,9 +10,10 @@
 //   - AX 读偶发 NATIVE_ERROR: Accessibility read node attributes failed with error -25201
 //     （实测：同一窗口连续读，失败后重试即成功）⇒ 读树一律带重试。
 //   - 截图 / 窗口解析偶发 WINDOW_CHANGED（"Window moved or resized during capture; observe again"）
-//     ⇒ 同样 4 次 × 400ms，但只包**投递前的观察步骤**（get_app_state 的整次观察、坐标动作
+//     ⇒ 外层 4 次 × 400ms，但只包**投递前的观察步骤**（get_app_state 的整次观察、坐标动作
 //     投递前的窗口解析 + 新截图、索引动作投递前的窗口解析）；输入调用不重试、不重放。
-//     口径与逐项清单见 README「WINDOW_CHANGED 有界重试」节。
+//     读树另有内层 4 次，AX 读阶段抛 WINDOW_CHANGED 时最坏 16 次读树 / 约 7.6s（有界；见 README
+//     「WINDOW_CHANGED 有界重试」节的「重试上限要说准」段与逐项清单）。
 //   - 动作类程序不读 AX 树：能力侧「每次显式读树都会作废上一次快照」，动作前重读会让
 //     套件刚拿到的 index 全部失效。动作只用上一次 get_app_state 留下的 windowId。
 

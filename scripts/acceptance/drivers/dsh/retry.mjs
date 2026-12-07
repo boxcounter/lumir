@@ -22,10 +22,15 @@ export async function retryWindowChanged(fn, options = {}) {
       return await fn();
     } catch (error) {
       last = error;
+      // 判据是完整 token 的 `code` 或 `message`：host 侧 transportError 的 message 不带 code 前缀
+      // （code 只在 `.code`），native 侧 NativeError 的 message 带 `WINDOW_CHANGED: …` 前缀——两路都要接。
+      // 只认完整 `WINDOW_CHANGED`，不做 `WINDOW` / `CHANGED` 子串放宽（放宽只会多几次重新观察，
+      // 但这正是「只重试 WINDOW_CHANGED」这条口径要钉的宽度）。
+      const code = error && error.code !== undefined ? String(error.code) : "";
       const message = error && error.message !== undefined ? String(error.message) : String(error);
       // 只重试 WINDOW_CHANGED；其余错误（-25201 已由读树那档处理、SESSION_LOCKED 等环境项）
       // 一次都不重试。最后第 4 次也照样抛**原始**错误对象，不包装。
-      if (!message.includes("WINDOW_CHANGED") || attempt === attempts - 1) break;
+      if ((code !== "WINDOW_CHANGED" && !message.includes("WINDOW_CHANGED")) || attempt === attempts - 1) break;
       await sleep(delayMs);
     }
   }
