@@ -90,19 +90,22 @@ DSH 没有 tower 模式：编排靠 subagent + agent 间消息 + 共享 Timeline
 
 ### 档位映射
 
-主干「子代理模型调度」的三档在 DSH 上落到这三个具体路由：
+主干「子代理模型调度」的三档在 DSH 上各有一个候选池，池内按表中顺序取用：先用 `anthropic` 路由，它不可用（配额耗尽、`MODEL_ROUTE_NOT_ALLOWED`）时才换同档的下一个路由，不降档。
 
-| 档位 | 路由 | 用途 | 推理档 |
+| 档位 | 候选路由（按优先级） | 用途 | 推理档 |
 |---|---|---|---|
 | 低成本档 | `deepseek-official` / `deepseek-flash` | 执行层默认：有机器验收的开发、机械批量、探索定位、文档与文案 | `high`（琐碎任务 `low` 或 `off`） |
-| 中档 | `deepseek-official` / `deepseek-v4-pro` | 复杂实现、需要更强推理但仍由机器验收兜底的活 | `high`，硬任务 `max` |
-| 强档 | `minimax-cn` / `MiniMax-M4` | review 判断层、无机器验收的复杂任务、像素表现本身的改动 | `high` 起，必要时 `xhigh` / `max` |
+| 中档 | 1. `anthropic` / `claude-sonnet-5-5`<br>2. `deepseek-official` / `deepseek-v4-pro` | 复杂实现、需要更强推理但仍由机器验收兜底的活 | `high`，硬任务 `max` |
+| 强档 | 1. `anthropic` / `claude-opus-5-5`<br>2. `minimax-cn` / `MiniMax-M4` | review 判断层、无机器验收的复杂任务、像素表现本身的改动 | `high` 起，必要时 `xhigh` / `max` |
+
+推理档一栏是档位口径；某个路由实际支持哪些推理档，以 `list_subagent_models` 给 `provider` + `model` 的读数为准，不支持的就近取支持的档。
+候选池增删路由、调整某路由所属档位或池内顺序由 Alex 裁决，agent 只提议。
 
 ### 派发纪律
 
 - 每次 `subagent` 都显式写 `provider` + `model`；拿不准就写低成本档，不要省略。
-- 强档花的是 MiniMax 配额：只在判断层用，用完即收，不留作默认。
-- `MiniMax-M4` 要在 Plugins → Subagent 里保持勾选才能被显式选中；不勾选时显式选它报 `MODEL_ROUTE_NOT_ALLOWED`，继承路径不受影响。
+- 强档花的是 Anthropic（首选）或 MiniMax 配额：只在判断层用，用完即收，不留作默认。
+- 候选池里的每个路由都要在 Plugins → Subagent 里保持勾选才能被显式选中；不勾选时显式选它报 `MODEL_ROUTE_NOT_ALLOWED`，继承路径不受影响。表里列出的路由没勾选，等于该档少一个候选，不等于可以降档。
 - `subagent_fork` 在随包 `ptc` preset 里没有开放路由字段，只能用主会话模型；需要换模型的判断走 `subagent`，不要用 fork。
 
 ### 路由守卫（本机插件）

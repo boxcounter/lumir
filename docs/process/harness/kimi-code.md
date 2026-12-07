@@ -42,7 +42,7 @@ worker 实施期命中「影响面升级线」时走 `TowerSend` 把问题升级
 
 ## 模型 alias
 
-| 档位 | alias |
+| 档位 | 候选 alias（按优先级） |
 |---|---|
 | 低成本档（执行层默认） | `deepseek/deepseek-flash` |
 | 强档（判断层 / 像素表现本身的改动） | `k3.1-pro`（provider 无关的稳定 alias；Agent 工具里也可用 alias `primary`） |
