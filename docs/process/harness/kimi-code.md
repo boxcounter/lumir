@@ -39,6 +39,9 @@ worker 实施期命中「影响面升级线」时走 `TowerSend` 把问题升级
 - **服务老化与重注册**：`ps -Ao pid,etime,time,command | grep -i kimi-cu` 看龄期与 CPU；龄期 >1 天或 CPU 十几小时
   先重注册 `/Applications/KimiCU.app/Contents/MacOS/kimi-cu install`。
 - 依赖、预检与已知边界见 [scripts/acceptance/README.md](../../../scripts/acceptance/README.md)。
+- **坐标越界 → no-action-sent 族**：KimiCU 对「坐标落在最近截图之外」拒发（错误原文
+  `screenshot coordinate is outside the last get_app_state image`，可证未投递）；若将来为 KimiCU 写适配层，
+  须把该错误映射成套件 `isStaleIndexError` 认的 no-action-sent 族，坐标点击重试才敢重读再点。
 
 ## 模型 alias
 

@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
@@ -3674,6 +3674,64 @@ test("do: clickNotification（动作级）：非「未发送动作」的错误�
   });
   assert.equal(bad.status, "FAIL", "无法证明「动作未发送」时必须判 FAIL，不得重试掩盖");
   assert.equal(clicks, 1, "这类错误只允许点一次（可能已生效）");
+});
+
+// ── clickWithRetry：坐标点击只重试「动作未发送」族（M135 盲重试收窄）─────────────────
+
+test("clickWithRetry：no-action-sent 族重读再点，其余错误只点一次并原样重抛", async () => {
+  // ① no-action-sent 族（isStaleIndexError）：重读再点一次。
+  let retried = 0;
+  await clickWithRetry(
+    {
+      state: async () => ({}),
+      click: async () => {
+        retried += 1;
+        if (retried === 1) throw new Error(STALE_INDEX_ERROR);
+        return { json: { ok: true } };
+      },
+    },
+    1, 10, 20,
+  );
+  assert.equal(retried, 2, "no-action-sent 族应重读再点一次");
+
+  // ② WINDOW_CHANGED：不重试、原样重抛同一个错误对象。
+  let wc = 0;
+  const wcErr = new Error("WINDOW_CHANGED: Window moved or resized during capture; observe again");
+  await assert.rejects(
+    clickWithRetry(
+      { state: async () => ({}), click: async () => { wc += 1; throw wcErr; } },
+      1, 10, 20,
+    ),
+    (e) => e === wcErr,
+    "WINDOW_CHANGED 必须原样重抛同一个错误对象",
+  );
+  assert.equal(wc, 1, "WINDOW_CHANGED 只允许点一次（可能已投递）");
+
+  // ③ 通用错误：不重试、原样重抛同一个错误对象。
+  let generic = 0;
+  const genericErr = new Error("click 失败：error: position out of bounds");
+  await assert.rejects(
+    clickWithRetry(
+      { state: async () => ({}), click: async () => { generic += 1; throw genericErr; } },
+      1, 10, 20,
+    ),
+    (e) => e === genericErr,
+    "通用错误必须原样重抛同一个错误对象",
+  );
+  assert.equal(generic, 1, "通用错误只允许点一次");
+});
+
+test("clickWithRetry：no-action-sent 族重试到上限后抛出最后一次错误", async () => {
+  let clicks = 0;
+  await assert.rejects(
+    clickWithRetry(
+      { state: async () => ({}), click: async () => { clicks += 1; throw new Error(STALE_INDEX_ERROR); } },
+      1, 10, 20, { retries: 3 },
+    ),
+    (e) => /no action was sent/.test(e.message),
+    "重试耗尽后必须抛出最后一次错误",
+  );
+  assert.equal(clicks, 3, "上限 3 次尝试耗尽");
 });
 
 // ── 台账会话快照的结构化比对（change add-cron-notification-relaunch r1 P2-2）─────────
