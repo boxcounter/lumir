@@ -1306,8 +1306,29 @@ export function checkScenario(scenario) {
         }
         if (spec.tol !== undefined && (!Number.isInteger(spec.tol) || spec.tol <= 0))
           push(`${at} expect[${j}] window.tol 需要正整数（容差，缺省 8pt），实际 ${JSON.stringify(spec.tol)}`);
+        // 窗口拖拽类断言（change classify-window-drag-env-invalid-dec07）：`moved: true` 判红时靠同窗
+        // 控制拖拽区分「环境不能拖」与「目标点被阻断」，故 `moved: true` MUST 带 `control`
+        // （控制点 + 拖拽向量）；`moved: false` 带 `control` 无意义（不分类），直接挡。
+        if (spec.moved === true) {
+          const c = spec.control;
+          if (!isPlainTable(c)) {
+            push(`${at} expect[${j}] window.moved=true 需要 control { x, y, dx, dy }（控制拖拽点与向量），实际 ${JSON.stringify(c)}`);
+          } else {
+            for (const key of ["x", "y", "dx", "dy"]) {
+              if (!Number.isFinite(c[key]))
+                push(`${at} expect[${j}] window.control.${key} 需要有限数值，实际 ${JSON.stringify(c[key])}`);
+            }
+            if (Number.isFinite(c.dx) && Number.isFinite(c.dy) && c.dx === 0 && c.dy === 0)
+              push(`${at} expect[${j}] window.control 的 dx/dy 不能同时为 0（控制拖拽没有位移，判不出任何东西）`);
+            const t = step.target;
+            if (t && Number.isFinite(t.x) && Number.isFinite(t.y) && c.x === t.x && c.y === t.y)
+              push(`${at} expect[${j}] window.control 与步骤 target 同点（${JSON.stringify({ x: t.x, y: t.y })}）——控制退化成「再拖一次同一点」，判不出环境 vs 产品`);
+          }
+        } else if (spec.control !== undefined) {
+          push(`${at} expect[${j}] window.control 只在 moved=true 时有效（moved 当前为 ${JSON.stringify(spec.moved)}）`);
+        }
         for (const k of Object.keys(spec)) {
-          if (!["moved", "width", "height", "tol"].includes(k))
+          if (!["moved", "width", "height", "tol", "control"].includes(k))
             push(`${at} expect[${j}] window 未知键 ${k}（拼错即静默不判）`);
         }
       }
@@ -2584,6 +2605,21 @@ export function geomBaselineProblem(baseline, current, compare = ["x", "y", "w",
 }
 
 /**
+ * 窗口拖拽类断言判红后的分类（change classify-window-drag-env-invalid-dec07，Alex 2026-12-07 裁「可以。」）。
+ *
+ * 只在 `window.moved === true` 判红（目标拖拽没让窗口移动）时调用；targetDelta 此时恒 < threshold。
+ * 控制拖拽点**同窗**（场景声明）补拖一次，按控制点是否移动分两类：
+ *   - `controlDelta >= threshold` → `"FAIL"`：环境能把原生窗口拖起来，目标点被阻断 = 产品回归；
+ *   - `controlDelta < threshold`  → `"INVALID"`：环境不能做原生窗口拖拽（合成拖拽整体失效），非产品缺陷。
+ *
+ * 判据本体是纯函数（判据与编排分离：单测直接跑行为，不跑「生成代码的文本形状」，REVIEW.md「断言等价于子串」条）。
+ * 阈值 8pt 与 `window.moved` 断言的既有判据同源（`Math.abs(dx) >= 8 || Math.abs(dy) >= 8`）。
+ */
+export function classifyWindowDragFailure({ targetDelta, controlDelta, threshold = 8 }) {
+  return controlDelta >= threshold ? "FAIL" : "INVALID";
+}
+
+/**
  * 跑一个场景。ctx: { cu, app, evidence, resultsRoot, restartApp() }
  * 返回 { status, fails, records }
  */
@@ -2621,6 +2657,73 @@ export async function runScenario(ctx, scenario) {
       `${scenario.id} 场景零断言`,
       "steps 为空（步骤表必须写在 front-matter 内；写在闭合 `---` 之外会被 loadScenario 丢弃）" +
         "——零断言的场景一律判 FAIL，不记 PASS",
+    );
+  }
+
+  /** 窗口拖拽类断言（`window.moved === true`）判红后的控制拖拽分类（change classify-window-drag-env-invalid-dec07）。
+   *  控制点与目标点同窗、同一条 CGEvent 通道（`injectDrag`）：控制点动了 → 目标点被阻断（产品回归，FAIL）；
+   *  控制点也没动 → 环境不能做原生窗口拖拽（本次运行无效，抛 InfraError 记 INVALID）。
+   *  `ctx.injectDrag` 是可注入替身（与 `ctx.injectModifierCGEvent` 同口径），自测用假拖拽模拟「控制点动/不动」。 */
+  async function classifyDragFailureInRun({ spec, label, detail, before, bounds, ax }) {
+    const c = spec.control;
+    const inject = ctx.injectDrag ?? injectDrag;
+    const controlFrom = { x: bounds.x + c.x, y: bounds.y + c.y };
+    // 控制点几何校验（P2-2a）：控制点落在窗口外 = 场景 oracle 失效（布局漂移 / 把断言挪进窄窗阶段），
+    // 不是环境问题——按 FAIL 报（不按 INVALID），别让「控制点落在窗外」静默变成「环境不能拖拽」。
+    if (
+      controlFrom.x < bounds.x ||
+      controlFrom.x > bounds.x + bounds.w ||
+      controlFrom.y < bounds.y ||
+      controlFrom.y > bounds.y + bounds.h
+    ) {
+      return await fail(
+        `${label}（控制点 (${c.x},${c.y}) 折到屏幕 ${JSON.stringify(controlFrom)} 落在窗口 ${JSON.stringify(bounds)} 之外——场景 oracle 失效，按 FAIL 不按 INVALID）`,
+        "控制点越界不是环境问题",
+        ax,
+      );
+    }
+    // 前台守卫（design §4.2，P3-1）：目标拖拽拿到前台后、控制拖拽注入前前台可能被抢走；拿不到前台
+    // 按环境项抛 InfraError（理由写「前台丢失」），不把「拖到别的 app」记成「环境不能做原生窗口拖拽」。
+    const fg = await (ctx.tryForeground ?? tryForeground)(cu, ctx.pid, { retries: 2 });
+    if (!fg.frontmost) {
+      throw new InfraError(
+        `窗口拖拽类断言判红，控制拖拽前拿不到前台（环境项，前台丢失）：${detail}；当前前台 pid=${fg.frontPid ?? "未知"}；` +
+          `激活尝试：${foregroundWhy(fg)}；控制拖拽未投递，不按「环境不能做原生窗口拖拽」判`,
+      );
+    }
+    const controlTo = { x: controlFrom.x + c.dx, y: controlFrom.y + c.dy };
+    let out;
+    try {
+      out = await inject(controlFrom, controlTo);
+    } catch (e) {
+      // 控制拖拽注入失败 = 环境不能做原生窗口拖拽（与目标拖拽同一条 CGEvent 通道）。
+      throw new InfraError(
+        `窗口拖拽类断言判红，控制拖拽注入失败（环境项）：${detail}；控制点 (${c.x},${c.y}) 向量 (+${c.dx},+${c.dy})；注入报错 ${e.message}`,
+      );
+    }
+    await sleep(500); // 与 drag case 松手后的 settle 同一拍
+    const axAfter = await readAx(cu, ctx.pid);
+    const boundsAfter = windowBounds(axAfter.text);
+    if (!boundsAfter) {
+      throw new InfraError(
+        `窗口拖拽类断言判红，控制拖拽后读不到窗口矩形（AX 快照退化，环境项）：${detail}；控制点 (${c.x},${c.y}) 向量 (+${c.dx},+${c.dy})`,
+      );
+    }
+    const controlDelta = Math.max(Math.abs(boundsAfter.x - bounds.x), Math.abs(boundsAfter.y - bounds.y));
+    const targetDelta = Math.max(Math.abs(bounds.x - before.x), Math.abs(bounds.y - before.y));
+    const verdict = classifyWindowDragFailure({ targetDelta, controlDelta });
+    const reading =
+      `${detail}；控制拖拽点 (${c.x},${c.y}) 向量 (+${c.dx},+${c.dy})，` +
+      `控制后窗口 ${JSON.stringify(bounds)} → ${JSON.stringify(boundsAfter)}，控制 Δ=(${boundsAfter.x - bounds.x},${boundsAfter.y - bounds.y})；` +
+      `控制拖拽自报 ${out}`;
+    if (verdict === "FAIL") {
+      // 控制点动了、目标点没动：环境能拖，目标点被阻断 = 产品回归（不记 INVALID，保留产品判红）。
+      return await fail(`${label}（期望 moved=true，实际 ${detail}；控制拖拽动了，判定为目标点被阻断）`, reading, ax);
+    }
+    // 控制点也没动：环境不能做原生窗口拖拽，本次运行无效（INVALID），不是产品缺陷。
+    throw new InfraError(
+      `窗口拖拽类断言判红，控制拖拽同未移动 → 环境不能做原生窗口拖拽（INVALID）。${reading}；` +
+        "复跑于拖拽可用的环境以取得产品判决。",
     );
   }
 
@@ -3343,10 +3446,14 @@ export async function runScenario(ctx, scenario) {
         const dx = bounds.x - before.x;
         const dy = bounds.y - before.y;
         const moved = Math.abs(dx) >= 8 || Math.abs(dy) >= 8;
-        const detail = `(${before.x},${before.y}) → (${bounds.x},${bounds.y})，Δ=(${dx},${dy})`;
-        return moved === Boolean(spec.moved)
-          ? pass(label, detail)
-          : fail(`${label}（期望 moved=${spec.moved}，实际 ${detail}）`, "", ax);
+        const detail = `(${before.x},${before.y}) → (${bounds.x},${bounds.y})，目标 Δ=(${dx},${dy})`;
+        if (moved === Boolean(spec.moved)) return pass(label, detail);
+        // 判红。`moved: true` 判红（拖拽没让窗口移动）用同窗控制拖拽区分「环境不能拖」与
+        // 「目标点被阻断」（change classify-window-drag-env-invalid-dec07，Alex 2026-12-07 裁「可以。」）。
+        // `moved: false` 判红（窗口动了但期望没动）是产品回归，直接 FAIL——环境不能拖会让
+        // `moved: false` 假绿，那是另一个问题，不在此分类。
+        if (spec.moved === true) return await classifyDragFailureInRun({ spec, label, detail, before, bounds, ax });
+        return fail(`${label}（期望 moved=false，实际 ${detail}）`, "", ax);
       }
       // 一维一条读数，两维都给时并成一条记录（任一维超容差即判红）。
       const tol = spec.tol ?? 8;

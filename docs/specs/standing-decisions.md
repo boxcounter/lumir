@@ -53,5 +53,5 @@
 ## 五、流程与工具链长期口径
 
 - **agent 侧流程与工具链 harness 无关**（Alex 2026-12-06 采纳，change `harness-agnostic-docs-dec06`）：仓库 agent 侧流程与工具链的主干（判定、断言、契约）不依赖某一个 harness 特有的能力；harness 特有能力隔离在适配层（实现手段不限），harness 专有细节落在 `docs/process/harness/<name>.md` 附录里，主干只留中性口径与指针。硬规则正文见 `AGENTS.md` 的「harness 无关」条。复核：新增 harness 接入时需要改主干、或新增 / 修订的主干文档再次出现 harness 专有名词时。另：真机验收套件的驱动层解耦（当前仓内驱动实现只对接一个 harness 的 computer use 能力）是独立 change，本条不覆盖它。
-- **DSH 下窗口拖拽类断言按「环境受限」记为 INVALID**（Alex 2026-12-07 裁「可以。」）：本机当前环境下套件的合成鼠标拖拽不触发原生窗口拖拽（不连任何 DSH 驱动同样复现；Safari 对照读数未落盘、产品侧未排除；根因未定，见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）。该类断言的失败在 DSH 下 SHALL 记为 INVALID（环境无效）而非 FAIL。**实现尚未落地**（判定层 `lib/**` 未改，见 `docs/backlog.md` 的 `#fix` 条）。复核：窗口拖拽在本环境恢复可用（根因定位并修掉），或注入通道换实现后本条口径作废。
+- **DSH 下窗口拖拽类断言按「环境受限」记为 INVALID**（Alex 2026-12-07 裁「可以。」）：本机当前环境下套件的合成鼠标拖拽不触发原生窗口拖拽（不连任何 DSH 驱动同样复现；Safari 对照读数未落盘、产品侧未排除；根因未定，见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）。该类断言的失败在 DSH 下 SHALL 记为 INVALID（环境无效）而非 FAIL。**已落地**（change `classify-window-drag-env-invalid-dec07`：判定层在运行内做同窗控制拖拽——控制点也没动 ⇒ INVALID、控制点动了 ⇒ FAIL；该机制本身与 harness 无关）。复核：窗口拖拽在本环境恢复可用（根因定位并修掉），或注入通道换实现后本条口径作废。
 

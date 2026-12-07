@@ -53,6 +53,14 @@ async function tokenValue(page: Page, property: "color" | "font-weight" | "font-
   );
 }
 
+// Tauri v2 注入脚本 drag.js 的拖拽阻断名单（tauri 2.11.5 的
+// src/window/scripts/drag.js：CLICKABLE_TAGS / INTERACTIVE_ROLES——`isClickableElement`）。
+// 脚本只注入 WKWebView（chromium 侧跑不到它），但「盒内有没有 drag 阻断元素」是纯几何事实、
+// 两个引擎同判，故不变量钉在这一层；真机的「窗口真的动了」由验收场景 39 守。
+// Tauri 改动这两张表时，本常量要跟着改——这是本测试唯一的外部依赖。
+const CLICKABLE_TAGS = ["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"];
+const INTERACTIVE_ROLES = ["button", "link", "menuitem", "tab", "checkbox", "radio", "switch", "option"];
+
 test("空态主界面：标识块在场、三段文案、在 traffic 灯区内（系统按钮旁）", async ({ page }) => {
   // 「未打开 vault 的空态」是**非首启**（last_vault 失效）：真首启（last_vault === null）会停在
   // 启动态首启模式，#startup 不撤下，本场景拍的就不是空态主界面。
@@ -131,14 +139,6 @@ test("标识块盒内任意采样点都是标题栏拖拽区（specs/ui-design-s
   expect(DRAG_POINT.y).toBeGreaterThanOrEqual(box.y);
   expect(DRAG_POINT.y).toBeLessThanOrEqual(box.y + box.height);
 
-  // Tauri v2 注入脚本 drag.js 的拖拽阻断名单（tauri 2.11.5 的
-  // src/window/scripts/drag.js：CLICKABLE_TAGS / INTERACTIVE_ROLES——`isClickableElement`）。
-  // 脚本只注入 WKWebView（chromium 侧跑不到它），但「盒内有没有 drag 阻断元素」是纯几何事实、
-  // 两个引擎同判，故不变量钉在这一层；真机的「窗口真的动了」由验收场景 39 守。
-  // Tauri 改动这两张表时，本常量要跟着改——这是本测试唯一的外部依赖。
-  const CLICKABLE_TAGS = ["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"];
-  const INTERACTIVE_ROLES = ["button", "link", "menuitem", "tab", "checkbox", "radio", "switch", "option"];
-
   // 不变量：盒内**任意**点都是拖拽区，不是「我这个点是好的」——5×3 内点采样（避开边界半格，
   // 覆盖三段文字与两处 gap），每点的命中链按 drag.js 的 isDragRegion 复刻判一遍。
   const blockers = await page.evaluate(
@@ -189,6 +189,42 @@ test("标识块盒内任意采样点都是标题栏拖拽区（specs/ui-design-s
     ],
   );
   expect(blockers).toEqual([]);
+});
+
+test("场景 39 控制拖拽点 (600,21) 是标题栏拖拽区、无阻断元素（change classify-window-drag-env-invalid-dec07）", async ({ page }) => {
+  await open(page);
+  await page.locator('.ft-row[title="README.md"]').click();
+  await expect(page.locator(".titlebar-identity")).toBeVisible();
+
+  // change classify-window-drag-env-invalid-dec07：`window.moved: true` 判红时在同一标题栏的
+  // (600,21) 上补控制拖拽。它 MUST 是拖拽区、且不落在任何 clickable / drag-region="false" 元素上，
+  // 否则控制拖拽「没动」会被误读成「环境不能做原生窗口拖拽」、把产品 FAIL 洗成 INVALID（M354 同族）。
+  // 判据与标识块采样同一套 CLICKABLE_TAGS / INTERACTIVE_ROLES 复刻逻辑。
+  const verdict = await page.evaluate(
+    ([x, y, tags, roles]: [number, number, string[], string[]]) => {
+      const clickableTags = new Set(tags);
+      const interactiveRoles = new Set(roles);
+      const isClickable = (el: Element): boolean =>
+        clickableTags.has(el.tagName) ||
+        (el.hasAttribute("contenteditable") && el.getAttribute("contenteditable") !== "false") ||
+        (el.hasAttribute("tabindex") && el.getAttribute("tabindex") !== "-1") ||
+        interactiveRoles.has(el.getAttribute("role") ?? "");
+      const describe = (el: Element): string => `${el.tagName.toLowerCase()}.${el.className}`;
+      const hit = document.elementFromPoint(x, y);
+      if (!hit) return "点不到任何元素";
+      for (let el: Element | null = hit; el !== null; el = el.parentElement) {
+        const region = el.getAttribute("data-tauri-drag-region");
+        if (isClickable(el) && region === null) return `被 ${describe(el)} 阻断（clickable 且自身无 drag-region）`;
+        if (region === null) continue;
+        if (region === "false") return `被 ${describe(el)} 显式禁用（data-tauri-drag-region="false"）`;
+        if (region === "deep") return "";
+        return el === hit ? "" : `被 ${describe(el)} 拦下（bare drag-region 只对直击生效）`;
+      }
+      return "不在任何拖拽区内";
+    },
+    [600, 21, CLICKABLE_TAGS, INTERACTIVE_ROLES] as [number, number, string[], string[]],
+  );
+  expect(verdict).toBe("");
 });
 
 for (const theme of ["light", "dark", "eink"] as const) {
