@@ -1978,17 +1978,16 @@ function setClipboardText(text) {
 /**
  * 坐标点击 + 有界重试——**只重试「动作未发送」那一族**。
  *
- * 判据是套件既有的 harness-agnostic「未发送动作」族（[`isStaleIndexError`]）：只有能证明
- * 动作**没发出去**的错误才重读再点；其余错误（含 WINDOW_CHANGED、通用错误）原样上抛——
- * 已投递的点击重放一次就是双击，会伪装成产品缺陷。驱动若在「坐标落在最近截图之外」时拒发，
- * 须在适配层把该错误映射成 no-action-sent 族（`AX target index …` + `no action was sent` 的措辞），
- * 套件这里才敢重试；本函数不硬编码任何 harness 的名字或原文。
+ * 判据是套件既有的 harness-agnostic 族 [`isStaleIndexError`]（要求错误文本同时给出「AX target
+ * index」与 `no action was sent` 两段）：只有能证明动作**没发出去**的错误才重读再点；其余错误
+ * （含驱动侧的瞬时观察错误、通用错误）原样上抛——已投递的点击重放一次就是双击，会伪装成产品缺陷。
  *
- * 三个调用点（focusWindow 右键/中键、clickEditor 非 real、clickInNode）都是坐标点击，而
- * isStaleIndexError 只认索引失效，因此这些调用点实际不会命中重试；重试逻辑保留为「未投递」
- * 族的单一出口，而非继续盲重试（M135 曾对任何错误盲重试）。
+ * 该族只对**索引点击**成立；本函数的三个调用点（focusWindow 右键/中键、clickEditor 非 real、
+ * clickInNode）都是坐标点击，产不出这一族，因此实际不会命中重试。重试循环保留为「未投递」族的
+ * 单一出口（M135 曾对任何错误盲重试）。坐标越界这类坐标点击错误现在原样判 FAIL（收窄前是静默
+ * 自愈），不应靠伪造索引措辞去蹭这一族。
  */
-export async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button } = {}) {
+export async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button, sleepFn = sleep } = {}) {
   let lastErr;
   for (let i = 0; i < retries; i++) {
     try {
@@ -1997,7 +1996,7 @@ export async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button
       if (!isStaleIndexError(e)) throw e;
       lastErr = e;
       await cu.state(pid, { mode: "full" });
-      await sleep(400);
+      await sleepFn(400);
     }
   }
   throw lastErr;
