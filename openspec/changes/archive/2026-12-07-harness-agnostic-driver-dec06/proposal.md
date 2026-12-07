@@ -199,3 +199,13 @@
 
 **未坐实的归因**：本会话常驻的 DSH Computer Use 原生 helper（`dsh-cua-native --serve`）可能在 window server 层拦截 / 改写合成鼠标事件（输入监控 / event tap）；
 这是与 2026-12-06 KimiCU 侧 PASS 最主要的环境差异。探针**没有**停它验证（它是本会话的 CUA 基础设施，停了会断本会话），验证留给编排方在无 DSH CUA 的环境复跑。
+
+### 归档后补记（2026-12-07）：helper 假设被证伪；CUA helper 已恢复
+
+上一条补记把 39 拖拽不动的未坐实归因指向「本会话常驻的 DSH Computer Use 原生 helper 可能在 window server 层拦截 / 改写合成鼠标事件」。**该假设已被证伪。**
+
+- 编排方临时停掉 helper（SIGTERM，pid 34270；当时 40 小时仅 13 分钟 CPU、无客户端连接）后，跑「**不连任何 DSH 驱动**的 Phase A 拖拽探针」，结果仍 `delta=(0,0) moved=false`。
+- 因此窗口拖拽不生效与 DSH CUA helper 无关，也与 shim 无关（Phase A 不连驱动）。结合「同一 CGEvent 通道对 Safari 原生标题栏也拖不动」，
+  当前结论是：**这台机器当前环境下，套件的合成鼠标拖拽不触发原生窗口拖拽**（全局现象；指针位移真实发生）。**根因未定**，已作为 finding 登记（证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`）。
+- 现场处置如实登记：helper 被停后，`open <app>` 与直接执行二进制（报 `Shared helper requires SHA-256 runtime key, absolute runtime directory and positive startup timeout`）都未能拉起；
+  最终由**宿主按需拉起**恢复——本会话随后一次 CUA 调用触发（pid 40498，launchd 作业重新注册，`getCapabilities` 读数正常）。即「DSH 会按需拉起 helper」在本次得到实证。
