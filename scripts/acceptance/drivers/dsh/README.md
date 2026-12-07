@@ -185,11 +185,11 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 - **驱动层：输入调用抛 `WINDOW_CHANGED` 时原样上抛**，不映射成套件可重试的「no action was sent」族：
   cua 文档说该错误在输入前返回，但驱动侧没法证明「一次都没发出去」；误判会把重试变成两次点击。
   宁可让场景判 FAIL，驱动自己绝不重放。
-- **这条「不重放」保证只到驱动层，不是端到端保证**：trunk 套件 `scripts/acceptance/lib/execute.mjs` 的
-  `clickWithRetry`（约 1984–1996 行）对**任何**错误都会重读一次 `get_app_state` 后重放坐标点击
-  （最多 3 次尝试），没有「动作未发出」判据。因此驱动按本口径拒发的坐标点击 `WINDOW_CHANGED`，仍可能在
-  套件层被重放成第 2 / 第 3 次点击。这是**既有套件行为**、本 fix 未改 `scripts/acceptance/lib/**`；
-  该缺口由编排方另行立项收窄（不归本驱动，也不在本 PR 的声明范围内）。
+- **端到端不重放成立**：trunk 套件 `scripts/acceptance/lib/execute.mjs` 的 `clickWithRetry` 已收窄为只对
+  harness-agnostic 的「动作未发送」族（`isStaleIndexError`：`AX target index` + `no action was sent`）重读再点，
+  其余错误（含 `WINDOW_CHANGED`、通用错误）原样上抛；而 `clickWithRetry` 只服务坐标点击，坐标点击从不产出
+  「no action was sent」族，因此驱动按本口径拒发的坐标点击 `WINDOW_CHANGED` 会原样判 FAIL，不会被重放成
+  第 2 / 第 3 次点击。
 - `type_text` 落地自验 / `scroll` 位移自验在输入**之后**读树，沿用读树那档 4 次重试——只读，不重放输入。
 - 重试次数与间隔写死在 `retry.mjs`；改口径时同步改本节与 `dsh.test.mjs` 的「WINDOW_CHANGED 有界重试」用例组
   （含逐输入点的「输入不重放」行为用例与匹配宽度用例）。
