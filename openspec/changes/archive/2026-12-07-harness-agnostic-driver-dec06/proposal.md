@@ -163,3 +163,17 @@
   核实整组退出且 1430 释放后复跑；未触碰其它实例，未用 SIGKILL / pkill。
 - **native PASS 的最终读数**：DSH 驱动一侧 `--batch core` **26 PASS + 7 FAIL + 0 INVALID**（P1-1 与第二轮修复之后）。
   KimiCU 一侧本机仍跑不了（无 `kimi-cu`），是本 change 的已知验证缺口。
+
+### 归档后补记（2026-12-07）：39 窗口拖拽项的归因更新
+
+归档记录把 39 的「窗口位置随拖拽移动（Δ ≥ 8pt）」记为「间歇、未归因」，依据是 KimiCU 同日 PASS、DSH r6 通过、r8 出现 Δ=(0,0)。
+2026-12-07 在 `fix-stale-acceptance-oracles-dec06` 的 core 批（证据 `.local/acceptance/2026-12-07-stale-oracles/`）里，
+**DSH 驱动下该条 4 次全部 Δ=(0,0)**（主批 + 单跑复验 + 另两次），KimiCU 同日同代码仍 PASS；
+拖拽自报 `mode=5 target=128,61 cursor_before=386,198 cursor_after=248,101 frontmost=lumir`，而 `window_bounds` 保持 `(8,40) → (8,40)`。
+
+⇒ 归因从「间歇未归因」更新为「**疑似 DSH 驱动拖拽通道保真缺陷，待查**」。它不是 `fix-stale-acceptance-oracles-dec06` 的断言问题
+（该 change 只改 39 的 3 条静态文本判据，均 PASS），也不是产品回归（KimiCU 侧同代码 PASS）。
+后续处理待 Alex 裁决是否另立 change 查驱动拖拽保真；本补记只更新归因，不改归档时的基线读数。
+
+同批另记一条驱动侧瞬时项：159 的 `WINDOW_CHANGED: Window moved or resized during capture`（主批 67/99 中断，单跑复验 99/99 PASS）——
+作者建议给 shim 的该错误加一档有界重试（与 AX 读 `-25201` 同档），未实施。
