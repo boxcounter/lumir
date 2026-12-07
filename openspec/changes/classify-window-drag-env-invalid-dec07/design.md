@@ -159,4 +159,3 @@ export function classifyWindowDragFailure({ targetDelta, controlDelta, threshold
 - **抖动**：本机现况是确定性 4/4 Δ=(0,0)，不为此加控制拖拽的有界重试；若将来出现「控制拖拽偶发不动」，
   再按套件既有「有界重试」（4×400ms 族）补档，不预设。
 - **`moved: false` 假绿**（环境不能拖时窗口本就不动）明确不在本 change，登记在 Non-goals，防实现期扩 scope。
-

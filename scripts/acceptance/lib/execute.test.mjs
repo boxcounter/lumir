@@ -48,6 +48,7 @@ function stubCtx(root, opts = {}) {
     cu: opts.cu ?? {},
     injectModifierCGEvent: opts.injectModifierCGEvent,
     injectDrag: opts.injectDrag,
+    tryForeground: opts.tryForeground,
     readFrontmostPid: opts.readFrontmostPid,
     pid: opts.pid ?? 0,
     repoRoot: repoRoot(),
@@ -4183,26 +4184,34 @@ function axWithBounds(b) {
 
 /** 跑一个 `window.moved: true` 判红的场景：目标点拖拽不动，控制拖拽按 controlMoves 决定动/不动。
  *  返回 { status, records, rejected, injects }——INVALID 分支抛 InfraError，落在 rejected。 */
-async function runDragClassify(root, { controlMoves }) {
+async function runDragClassify(root, { controlMoves, targetMoves = false, control, frontmost = true } = {}) {
   useTmpEnv(root);
-  let current = { x: 8, y: 40, w: 1200, h: 800 };
+  const before = { x: 8, y: 40, w: 1200, h: 800 };
+  let current = targetMoves ? { x: 88, y: 40, w: 1200, h: 800 } : { ...before };
+  let reads = 0;
   const injects = [];
   const cu = {
-    state: async () => ({ text: axWithBounds(current), image: null }),
+    state: async () => {
+      reads += 1;
+      // 读 #1 是 boundsBefore（动作前）；此后返回 current（targetMoves 时已挪 80，控制拖拽还会再挪）。
+      return { text: axWithBounds(reads === 1 ? before : current), image: null };
+    },
   };
   const injectDrag = async (from, to) => {
     injects.push({ from, to });
     if (controlMoves) current = { ...current, x: current.x + 80 };
     return "mode=5 target=600,21 cursor_before=680,61 cursor_after=760,61 frontmost=lumir";
   };
-  const ctx = stubCtx(root, { cu, injectDrag });
+  const tryForeground = async () => ({ frontmost, frontPid: frontmost ? 0 : 999, method: "test-stub", attempts: [] });
+  const ctx = stubCtx(root, { cu, injectDrag, tryForeground });
+  const ctrl = control ?? { x: 600, y: 21, dx: 80, dy: 0 };
   const scenario = {
     steps: [
       {
         name: "断言窗口拖拽移动",
         do: "note",
         text: "noop",
-        expect: [{ label: "窗口移动", window: { moved: true, control: { x: 600, y: 21, dx: 80, dy: 0 } } }],
+        expect: [{ label: "窗口移动", window: { moved: true, control: ctrl } }],
       },
     ],
   };
@@ -4234,7 +4243,29 @@ test("window.moved:true 判红 → 控制拖拽也没动 → INVALID（环境不
   assert.match(res.rejected.message, /环境不能做原生窗口拖拽/);
   assert.match(res.rejected.message, /控制拖拽点 \(600,21\)/, "INVALID 理由必须带控制点");
   assert.match(res.rejected.message, /控制拖拽自报/, "INVALID 理由必须带控制拖拽自报");
-  assert.match(res.rejected.message, /Δ=\(0,0\)/, "INVALID 理由必须带控制 Δ");
+  assert.match(res.rejected.message, /目标 Δ=\(0,0\)/, "INVALID 理由必须带目标 Δ");
+  assert.match(res.rejected.message, /控制 Δ=\(0,0\)/, "INVALID 理由必须带控制 Δ（专有标签，不与目标 Δ 混）");
+});
+
+test("window.moved:true 判绿 → PASS 且零次控制拖拽（P3-2：控制拖拽只在判红时发生）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-pass"), { targetMoves: true });
+  assert.equal(res.status, "PASS", "目标拖拽动了必须 PASS");
+  assert.equal(res.rejected, undefined, "PASS 路径不得抛错");
+  assert.equal(res.injects.length, 0, "判绿时不得发生控制拖拽");
+});
+
+test("window.moved:true 判红 → 控制点落在窗口外 → FAIL（场景 oracle 失效，不是 INVALID）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-oob"), { control: { x: 2000, y: 21, dx: 80, dy: 0 } });
+  assert.equal(res.status, "FAIL", "控制点越界必须 FAIL（不是 INVALID）");
+  assert.equal(res.injects.length, 0, "越界时不得注入控制拖拽");
+  assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok && /之外/.test(r.label ?? "")), "FAIL 理由要点名控制点越界");
+});
+
+test("window.moved:true 判红 → 控制拖拽前前台丢失 → INVALID（前台丢失，不是「环境不能拖拽」）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-fg-lost"), { frontmost: false });
+  assert.ok(res.rejected instanceof InfraError, "前台丢失必须抛 InfraError");
+  assert.match(res.rejected.message, /前台丢失/, "理由要写「前台丢失」");
+  assert.equal(res.injects.length, 0, "前台丢失时不得注入控制拖拽");
 });
 
 test("classifyWindowDragFailure 纯函数：控制 Δ 达标 → FAIL，未达标 → INVALID", () => {
@@ -4272,4 +4303,3 @@ test("window.moved 静态校验：moved:true 必带 control、control 与 target
   });
   assert.ok(movedFalse.some((p) => p.includes("只在 moved=true 时有效")), `moved:false 带 control 必须判红：${JSON.stringify(movedFalse)}`);
 });
-

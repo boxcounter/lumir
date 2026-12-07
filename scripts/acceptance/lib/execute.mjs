@@ -2668,6 +2668,28 @@ export async function runScenario(ctx, scenario) {
     const c = spec.control;
     const inject = ctx.injectDrag ?? injectDrag;
     const controlFrom = { x: bounds.x + c.x, y: bounds.y + c.y };
+    // 控制点几何校验（P2-2a）：控制点落在窗口外 = 场景 oracle 失效（布局漂移 / 把断言挪进窄窗阶段），
+    // 不是环境问题——按 FAIL 报（不按 INVALID），别让「控制点落在窗外」静默变成「环境不能拖拽」。
+    if (
+      controlFrom.x < bounds.x ||
+      controlFrom.x > bounds.x + bounds.w ||
+      controlFrom.y < bounds.y ||
+      controlFrom.y > bounds.y + bounds.h
+    ) {
+      return await fail(
+        `${label}（控制点 (${c.x},${c.y}) 折到屏幕 ${JSON.stringify(controlFrom)} 落在窗口 ${JSON.stringify(bounds)} 之外——场景 oracle 失效，按 FAIL 不按 INVALID）`,
+        "控制点越界不是环境问题",
+        ax,
+      );
+    }
+    // 前台守卫（design §4.2，P3-1）：目标拖拽拿到前台后、控制拖拽注入前前台可能被抢走；拿不到前台
+    // 按环境项抛 InfraError（理由写「前台丢失」），不把「拖到别的 app」记成「环境不能做原生窗口拖拽」。
+    const fg = await (ctx.tryForeground ?? tryForeground)(cu, ctx.pid, { retries: 2 });
+    if (!fg.frontmost) {
+      throw new InfraError(
+        `窗口拖拽类断言判红，控制拖拽前拿不到前台（环境项，前台丢失）：${detail}；控制拖拽未投递，不按「环境不能做原生窗口拖拽」判`,
+      );
+    }
     const controlTo = { x: controlFrom.x + c.dx, y: controlFrom.y + c.dy };
     let out;
     try {
@@ -2691,7 +2713,7 @@ export async function runScenario(ctx, scenario) {
     const verdict = classifyWindowDragFailure({ targetDelta, controlDelta });
     const reading =
       `${detail}；控制拖拽点 (${c.x},${c.y}) 向量 (+${c.dx},+${c.dy})，` +
-      `控制后窗口 ${JSON.stringify(bounds)} → ${JSON.stringify(boundsAfter)}（Δ=(${boundsAfter.x - bounds.x},${boundsAfter.y - bounds.y})）；` +
+      `控制后窗口 ${JSON.stringify(bounds)} → ${JSON.stringify(boundsAfter)}，控制 Δ=(${boundsAfter.x - bounds.x},${boundsAfter.y - bounds.y})；` +
       `控制拖拽自报 ${out}`;
     if (verdict === "FAIL") {
       // 控制点动了、目标点没动：环境能拖，目标点被阻断 = 产品回归（不记 INVALID，保留产品判红）。
@@ -3423,7 +3445,7 @@ export async function runScenario(ctx, scenario) {
         const dx = bounds.x - before.x;
         const dy = bounds.y - before.y;
         const moved = Math.abs(dx) >= 8 || Math.abs(dy) >= 8;
-        const detail = `(${before.x},${before.y}) → (${bounds.x},${bounds.y})，Δ=(${dx},${dy})`;
+        const detail = `(${before.x},${before.y}) → (${bounds.x},${bounds.y})，目标 Δ=(${dx},${dy})`;
         if (moved === Boolean(spec.moved)) return pass(label, detail);
         // 判红。`moved: true` 判红（拖拽没让窗口移动）用同窗控制拖拽区分「环境不能拖」与
         // 「目标点被阻断」（change classify-window-drag-env-invalid-dec07，Alex 2026-12-07 裁「可以。」）。

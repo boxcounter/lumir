@@ -44,4 +44,3 @@
 - [ ] 5.1 独立 reviewer clean / merge，绑定分支 tip（实现合并前）。
 - [ ] 5.2 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；五要件齐后归档（零行为变更，
       包装器 `node scripts/openspec-archive.mjs classify-window-drag-env-invalid-dec07`，随后 `--archived` 审计 PASS）。
-
