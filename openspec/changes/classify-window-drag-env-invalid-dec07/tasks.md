@@ -34,13 +34,16 @@
 
 ## 4. 门禁与真机（lead 复跑）
 
-- [ ] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [ ] 4.2 `bash scripts/docs-check.sh` 通过（含 archive-check 门禁模式与 backlog-check）。
-- [ ] 4.3 **lead 复跑** `--batch core`：场景 39 必须是 INVALID（带控制读数）或 PASS，**不得是 FAIL**；
+- [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（合并后 master `c449b4bf` 复跑，含在 quick 的 `GATE PASS openspec-validate`）。
+- [x] 4.2 `bash scripts/docs-check.sh` 通过（含 archive-check 门禁模式与 backlog-check；合并后 quick 的 `GATE PASS docs-check`）。
+- [x] 4.3 **lead 复跑** `--batch core`：场景 39 必须是 INVALID（带控制读数）或 PASS，**不得是 FAIL**；
       证据落 `.local/acceptance/`（git 外），读数列入节点 2 的 native PASS 状态。
+      —— 2026-12-07 合并后 master `c449b4bf` 的 core 批：36 PASS + 0 FAIL + 1 INVALID，39 = INVALID（18 PASS 后控制拖拽
+      同未移动，记录带目标 Δ / 控制点 / 向量 / 控制 Δ / 自报），`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-core-merged/39-titlebar-identity/status.txt`。
 
 ## 5. 评审与归档
 
-- [ ] 5.1 独立 reviewer clean / merge，绑定分支 tip（实现合并前）。
-- [ ] 5.2 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；五要件齐后归档（零行为变更，
+- [x] 5.1 独立 reviewer clean / merge，绑定分支 tip（实现合并前）：r3 clean / merge 绑 `d8653910`
+      （`.tower/comms/reviews/review-test-classify-window-drag-env-invalid-dec07-r3.md`；r1 / r2 各 p2-2items 已返修）。
+- [x] 5.2 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；五要件齐后归档（零行为变更，
       包装器 `node scripts/openspec-archive.mjs classify-window-drag-env-invalid-dec07`，随后 `--archived` 审计 PASS）。

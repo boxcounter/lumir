@@ -90,13 +90,27 @@ INVALID 是「本次运行环境受限、读数不用于判产品缺陷」的显
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待实现 | 〔commit hash；已合并写 merge hash〕 |
-| released | 不适用 | 本批不打包 |
-| machine PASS | 否：待实现 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否：待实现 | 〔场景 39 + .local/acceptance/... 的 status.txt = INVALID（带控制读数）或 PASS〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
+| implemented | 是 | 分支 tip `d8653910`，合并 `c449b4bf` |
+| released | 否：本批不打包 | 验收套件改动，不进安装包 |
+| machine PASS | 是 | 合并后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-drag-d8653910/gate-quick-merged.log`）；visual 见下文归档前第 4 条；lib 单测 357/357 |
+| native PASS | 是（39 为 INVALID，按本 change 口径非 FAIL） | 合并后 core 批 36 PASS + 0 FAIL + 1 INVALID（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-core-merged/summary.md`）；39 `status.txt` = INVALID（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-core-merged/39-titlebar-identity/`） |
+| archived | 否：待归档 | 归档后回填 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+
+**归档前（五要件）** — 2026-12-07：
+
+1. **方案已批准**：节点 1 Alex 2026-12-07「按推荐。」（选项 B，接受残余盲区，不做 C）；实现期唯一的范围调整是场景 39
+   把拖拽步骤移到末步（真机复跑发现 INVALID 会中止后续主题步骤），属 oracle 编排，不改判定语义。
+2. **独立 reviewer clean / merge**：r3 clean / merge 绑 `d8653910`（`.tower/comms/reviews/review-test-classify-window-drag-env-invalid-dec07-r3.md`）；
+   r1（`81a04c86`）p2-2items：控制 Δ 证据测试无区分度、控制点无机器判据；r2（`b9394e85`）p2-2items：裁决原话被改写、
+   前台丢失证据不全——均已返修并经 r3 逐条变异复核。
+3. **tasks**：全部勾选。
+4. **门禁与真机**：quick 见上表；visual〔visual 门禁结果待回填〕；真机：worktree tip `d8653910` 单跑 39 = INVALID（18 PASS，
+   `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-drag-d8653910/`），合并后 core 批同口径（上表）；159 PASS 99/99（同批）。
+   归类：39 的 INVALID 属「环境 INVALID」（同窗控制拖拽也不动），不计产品 FAIL。
+5. **规格对账**：零 delta（`skip_specs: true`）；`validate --all --strict` 与 docs-check（含 archive-check、归档队列唯一条目）随 quick PASS。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
