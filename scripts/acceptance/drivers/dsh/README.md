@@ -108,6 +108,7 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
    `metaLineReading` 那类「角色节点 + 紧邻同级时间节点」的结构判据——所以不合并是保真，不是取舍。
 8. **AX 读偶发失败**：实测 `NATIVE_ERROR: Accessibility read node attributes failed with error -25201`
    （同一窗口连续读，失败后重试即成功）。驱动读树一律重试 4 次、间隔 400ms，仍失败则如实报错。
+   `WINDOW_CHANGED` 是另一档（同次数 / 间隔，但只重试观察步骤），见下节「WINDOW_CHANGED 有界重试」。
 9. **坐标点击先 `app.activate()` 再点**（2026-12-06 实测修的 shim 缺陷）：套件 `clickEditor` 的非 `real`
    分支与 `do: click {x,y}` 都靠坐标点击建立 WKWebView 的 DOM 焦点；能力侧缺省是**进程定向**投递，
    会自报 `dispatched: true` 而焦点仍停在文件树按钮上——场景 42 因此连续 4 次判红
@@ -150,6 +151,37 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     core 批对 `count: 2` 与非左键**零覆盖**，这两条路径的焦点落地行为没有真机证据；`type_text {index}`
     已随 P1-1 统一 activate，但 `count: 2` / 非左键的 element-id 指针路径**没有**加 activate（改了会动到
     既有 PASS 场景的语义），登记为已知边界。
+
+## WINDOW_CHANGED 有界重试（2026-12-07）
+
+`WINDOW_CHANGED`（`Window moved or resized during capture; observe again`）表示这一次观察作废、要求重新观察。
+驱动对它加一档有界重试，**与 AX 读 `-25201` 同档：4 次 × 400ms**（第 4 次失败即原样抛出，不包装）。
+判据本体是 `retry.mjs` 的 `retryWindowChanged`（纯函数；程序里用 `toString()` 嵌同一份源码，单测直接跑行为，
+不另写文本形状的判据）。来历：2026-12-07 core 批场景 159 在 67/99 处被 `get_app_state` 截图阶段的瞬时
+`WINDOW_CHANGED` 打断，单跑复验 99/99 PASS（`.local/acceptance/2026-12-07-stale-oracles/report.md` §4.2）。
+
+**只重试「投递前」的观察步骤，绝不重放输入**。逐项：
+
+| 工具 | 重试的操作（观察） | 不重试的操作（输入） | 为什么 |
+|---|---|---|---|
+| `get_app_state` | 整个观察单元：`getApp` / `getWindows` / `getAccessibilityTree` / `getScreenshot` | —（无输入） | 整单元重试保证窗口矩形 / 树 / 截图来自同一次观察，不拿旧 bounds 配新截图 |
+| `click`（坐标） | 窗口重新解析 + 新截图 + 像素换算 | `win.click([px,py])` | 截图在投递前；重试点击等于点两次 |
+| `click`（索引） | 窗口重新解析 | `win.invoke` / `win.click(elementId)` | 同上；索引路径不需要截图 |
+| `type_text`（坐标） | 窗口重新解析 + 新截图 + 像素换算 | `app.activate` / 聚焦点击 / `pressKey` / `typeText` | 同上 |
+| `type_text`（索引 / 无 index） | 窗口重新解析 | 聚焦点击 / `pressKey` / `typeText` | 同上；无 index 形态不需要截图 |
+| `scroll` | before 指纹读树 + 窗口重新解析 + 新截图 | `win.scroll(...)` | 投递前的观察；滚两次不是滚一次 |
+| `set_value` | 窗口重新解析 | `win.setValue` | 输入不重试 |
+| `perform_secondary_action` | 窗口重新解析 + `win.listActions` | `win.performAction` | 前者是观察，后者是输入 |
+| `press_key` / `list_apps` | 不涉及窗口观察 | 全部 | 键盘在应用级；没有可重试的观察步骤 |
+
+补充口径：
+
+- **输入调用抛 `WINDOW_CHANGED` 时原样上抛**，不映射成套件可重试的「no action was sent」族：
+  cua 文档说该错误在输入前返回，但驱动侧没法证明「一次都没发出去」；误判会把重试变成两次点击。
+  宁可让场景判 FAIL，也不重放。
+- `type_text` 落地自验 / `scroll` 位移自验在输入**之后**读树，沿用读树那档 4 次重试——只读，不重放输入。
+- 重试次数与间隔写死在 `retry.mjs`；改口径时同步改本节与 `dsh.test.mjs` 的「WINDOW_CHANGED 有界重试」用例组
+  （含「输入不重放」的行为用例）。
 
 ## 自测
 

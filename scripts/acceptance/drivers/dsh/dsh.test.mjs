@@ -11,6 +11,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 
 import { parseNodes, coordsSpace, windowBounds, nodeName, findNode } from "../../lib/ax.mjs";
 import { snapshotBody } from "../../lib/drive.mjs";
@@ -20,6 +21,7 @@ import { TOOL_NAMES, convertImageToJpeg, createDriver } from "./driver.mjs";
 import { pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import * as programs from "./programs.mjs";
+import { retryWindowChanged } from "./retry.mjs";
 
 // --------------------------------------------------------------------------
 // 夹具：一份能力侧（details: true）的 AX 文本，覆盖各字段形态。
@@ -744,4 +746,227 @@ test("落地自验行为：子树指纹不被**无关节点**的 value 变化污
     true,
     "整树指纹在这种输入上会误判 landed——所以兜底只能当 best-effort",
   );
+});
+
+// --------------------------------------------------------------------------
+// WINDOW_CHANGED 有界重试（2026-12-07，backlog #fix：场景 159 在 core 批 67/99 处被截图阶段的
+// 瞬时错误打断，单跑 99/99 PASS）。判据分两层：
+//   ① retry.mjs 的纯函数行为：次数 / 间隔 / 只重试 WINDOW_CHANGED；
+//   ② 生成的程序放进 vm 里跑假 cua：直接观测「观察重试了几次、输入投递了几次」，
+//      而不是只断言生成代码的文本形状（REVIEW.md「断言等价于子串」条）。
+// --------------------------------------------------------------------------
+
+const WINDOW_CHANGED_MESSAGE = "WINDOW_CHANGED: Window moved or resized during capture; observe again";
+
+/**
+ * 把生成的程序放进 vm 里跑，cua 用假货：记录调用序列，并按需在前 N 次截图 / 点击上抛
+ * WINDOW_CHANGED。setTimeout 换成 setImmediate——重试的 400ms 等待不拖慢单测；
+ * 400ms 这个数字由上面的纯函数用例钉住。
+ */
+function runProgramWithFakeCua(code, { screenshotFailures = 0, clickFailures = 0 } = {}) {
+  const calls = [];
+  let shots = 0;
+  let clicks = 0;
+  const win = {
+    getAccessibilityTree: async () => {
+      calls.push("getAccessibilityTree");
+      return DSH_TREE;
+    },
+    getScreenshot: async () => {
+      calls.push("getScreenshot");
+      shots += 1;
+      if (shots <= screenshotFailures) throw new Error(WINDOW_CHANGED_MESSAGE);
+      return { width: SHOT.width, height: SHOT.height, data: "BASE64", mimeType: "image/webp" };
+    },
+    click: async () => {
+      calls.push("click");
+      clicks += 1;
+      if (clicks <= clickFailures) throw new Error(WINDOW_CHANGED_MESSAGE);
+      return { dispatched: true };
+    },
+    invoke: async () => {
+      calls.push("invoke");
+      return { dispatched: true };
+    },
+    listActions: async () => {
+      calls.push("listActions");
+      return ["AXRaise"];
+    },
+    performAction: async () => ({ dispatched: true }),
+    setValue: async () => ({ dispatched: true }),
+    scroll: async () => {
+      calls.push("scroll");
+      return { dispatched: true };
+    },
+  };
+  const windowInfo = {
+    windowId: WINDOW.windowId,
+    appName: "Lumir",
+    title: WINDOW.title,
+    bounds: WINDOW.bounds,
+    isOnScreen: true,
+  };
+  const app = {
+    activate: async () => {
+      calls.push("activate");
+      return {};
+    },
+    getWindows: async () => {
+      calls.push("getWindows");
+      return [windowInfo];
+    },
+    getWindow: async () => {
+      calls.push("getWindow");
+      return win;
+    },
+    typeText: async () => {
+      calls.push("typeText");
+      return { dispatched: true };
+    },
+    pressKey: async () => {
+      calls.push("pressKey");
+      return { dispatched: true };
+    },
+  };
+  const cua = { getApp: async () => app, listApps: async () => [] };
+  const outputs = [];
+  const pending = vm.runInNewContext("(async () => {\n" + code + "\n})()", {
+    cua,
+    inspect: (...args) => outputs.push(args),
+    // 重试等待换成 setImmediate：单测不等 400ms（间隔与次数由纯函数用例钉住）。
+    setTimeout: (fn) => setImmediate(fn),
+  });
+  const count = (name) => calls.filter((c) => c === name).length;
+  return { pending, outputs, count };
+}
+
+test("WINDOW_CHANGED 有界重试：瞬时错误后成功，间隔 400ms（判据本体行为）", async () => {
+  const delays = [];
+  let calls = 0;
+  const result = await retryWindowChanged(
+    async () => {
+      calls += 1;
+      if (calls < 3) throw new Error(WINDOW_CHANGED_MESSAGE);
+      return "observed";
+    },
+    { sleep: async (ms) => delays.push(ms) },
+  );
+  assert.equal(result, "observed", "第 3 次成功必须把结果带出");
+  assert.equal(calls, 3, "前两次瞬时失败、第三次成功");
+  assert.deepEqual(delays, [400, 400], "重试间隔必须是 400ms（与 AX 读 -25201 同档）");
+  // 反向必红：attempts=1 等于不重试——同一条输入上判据必须红（否则「成功了」证明不了重试存在）。
+  let noRetryCalls = 0;
+  await assert.rejects(
+    () =>
+      retryWindowChanged(
+        async () => {
+          noRetryCalls += 1;
+          throw new Error(WINDOW_CHANGED_MESSAGE);
+        },
+        { attempts: 1, sleep: async () => {} },
+      ),
+    /WINDOW_CHANGED/,
+  );
+  assert.equal(noRetryCalls, 1, "不重试时只调用一次");
+});
+
+test("WINDOW_CHANGED 有界重试：4 次用尽后抛原始错误（不包装、不再多试）", async () => {
+  const errors = [1, 2, 3, 4].map((n) => new Error(WINDOW_CHANGED_MESSAGE + "（第 " + n + " 次）"));
+  const delays = [];
+  let calls = 0;
+  let thrown;
+  try {
+    await retryWindowChanged(
+      async () => {
+        const error = errors[calls];
+        calls += 1;
+        throw error;
+      },
+      { sleep: async (ms) => delays.push(ms) },
+    );
+  } catch (error) {
+    thrown = error;
+  }
+  assert.equal(calls, 4, "4 次尝试后放弃");
+  assert.deepEqual(delays, [400, 400, 400], "3 次间隔、每次 400ms");
+  assert.equal(thrown, errors[3], "抛的必须是最后一次的原始错误对象（不包装成新 Error）");
+  assert.match(thrown.message, /第 4 次/, "错误内容原样保留");
+});
+
+test("非 WINDOW_CHANGED 错误不重试：一次即原样上抛（-25201 / SESSION_LOCKED）", async () => {
+  for (const message of [
+    "NATIVE_ERROR: Accessibility read node attributes failed with error -25201",
+    "SESSION_LOCKED: macOS is locked",
+  ]) {
+    const original = new Error(message);
+    let calls = 0;
+    let thrown;
+    try {
+      await retryWindowChanged(
+        async () => {
+          calls += 1;
+          throw original;
+        },
+        { sleep: async () => { throw new Error("非 WINDOW_CHANGED 不得等待重试"); } },
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    assert.equal(calls, 1, message + "：只能尝试一次");
+    assert.equal(thrown, original, message + "：必须原样上抛同一个错误对象");
+  }
+});
+
+test("get_app_state 的瞬时 WINDOW_CHANGED：整次观察（窗口枚举 / 树 / 截图）重试后成功", async () => {
+  const run = runProgramWithFakeCua(programs.stateProgram({ pid: 4321, mode: "full" }).code, {
+    screenshotFailures: 1,
+  });
+  await run.pending;
+  assert.equal(run.count("getScreenshot"), 2, "第一次截图瞬时失败、第二次成功");
+  assert.equal(run.count("getWindows"), 2, "重试是整次重新观察：窗口矩形 / 树 / 截图必须来自同一次观察");
+  assert.equal(run.count("getAccessibilityTree"), 2, "树也要跟着重读，不能拿旧树配新截图");
+  assert.equal(run.outputs.length, 1, "只有成功的那次观察产出快照");
+  const payload = JSON.parse(run.outputs[0][0]);
+  assert.equal(payload.ok, true);
+  assert.match(payload.tree, /AXStandardWindow/);
+});
+
+test("坐标点击：截图瞬时 WINDOW_CHANGED 重试，输入 click 只投递一次（不重放）", async () => {
+  const run = runProgramWithFakeCua(
+    programs.clickProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 1024, y: 683 } }).code,
+    { screenshotFailures: 2 },
+  );
+  await run.pending;
+  assert.equal(run.count("getScreenshot"), 3, "两次瞬时失败 + 一次成功");
+  assert.equal(run.count("getWindows"), 3, "每次重试都用最新的窗口矩形重新换算落点");
+  assert.equal(run.count("click"), 1, "截图重试不得重放输入 click（重放就是第二次点击）");
+  const payload = JSON.parse(run.outputs[0][0]);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.path, "pointer");
+});
+
+test("输入动作的 WINDOW_CHANGED 不重试、不重放：click 抛错时原样失败且只调用一次", async () => {
+  const run = runProgramWithFakeCua(
+    programs.clickProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 1024, y: 683 } }).code,
+    { clickFailures: 1 },
+  );
+  await assert.rejects(run.pending, /WINDOW_CHANGED/);
+  assert.equal(run.count("click"), 1, "输入调用只允许出现一次——重试会让它变成两次点击");
+});
+
+test("scroll / type_text 的坐标形态：投递前截图重试，输入各只投递一次", async () => {
+  const scroll = runProgramWithFakeCua(
+    programs.scrollProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 100, y: 200 }, dy: -2 }).code,
+    { screenshotFailures: 1 },
+  );
+  await scroll.pending;
+  assert.equal(scroll.count("getScreenshot"), 2);
+  assert.equal(scroll.count("scroll"), 1, "scroll 是输入，不得重放");
+  const typed = runProgramWithFakeCua(
+    programs.typeTextProgram({ pid: 4321, windowId: WINDOW.windowId, globalPoint: { x: 100, y: 200 }, text: "hi" }).code,
+    { screenshotFailures: 1 },
+  );
+  await typed.pending;
+  assert.equal(typed.count("getScreenshot"), 2);
+  assert.equal(typed.count("click"), 1, "type_text 的聚焦点击只投一次");
 });

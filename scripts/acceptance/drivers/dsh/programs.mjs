@@ -9,10 +9,15 @@
 //     cua.getApp(String(pid))——套件会 do: restart 换 pid，缓存句柄会指向死进程。
 //   - AX 读偶发 NATIVE_ERROR: Accessibility read node attributes failed with error -25201
 //     （实测：同一窗口连续读，失败后重试即成功）⇒ 读树一律带重试。
+//   - 截图 / 窗口解析偶发 WINDOW_CHANGED（"Window moved or resized during capture; observe again"）
+//     ⇒ 同样 4 次 × 400ms，但只包**投递前的观察步骤**（get_app_state 的整次观察、坐标动作
+//     投递前的窗口解析 + 新截图、索引动作投递前的窗口解析）；输入调用不重试、不重放。
+//     口径与逐项清单见 README「WINDOW_CHANGED 有界重试」节。
 //   - 动作类程序不读 AX 树：能力侧「每次显式读树都会作废上一次快照」，动作前重读会让
 //     套件刚拿到的 index 全部失效。动作只用上一次 get_app_state 留下的 windowId。
 
 import { pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
+import { retryWindowChanged } from "./retry.mjs";
 
 const RETRY_READ = [
   "const readTree = async (win) => {",
@@ -33,24 +38,46 @@ const ROOT_OF = [
   "};",
 ].join("\n");
 
-/** 动作类程序共用的「按上次读的 windowId 取窗口」——不读树（见文件头）。 */
-function windowByIdSnippet(pid, windowId) {
+/** WINDOW_CHANGED 有界重试的判据本体（retry.mjs）；程序里嵌同一份源码，不另写一份。 */
+const RETRY_WINDOW_CHANGED = "const retryWindowChanged = " + retryWindowChanged.toString() + ";";
+
+/**
+ * 动作类程序共用的「按上次读的 windowId 取窗口」——不读树（见文件头）。
+ *
+ * 返回的 `resolveWindow` 是**纯观察**（getApp / getWindows / getWindow）：可以安全地被
+ * retryWindowChanged 包住重试；窗口清单 / 矩形随重试刷新，不拿旧 bounds 配新动作。
+ */
+function windowResolverLines(pid, windowId) {
   const id = JSON.stringify(String(windowId));
   return [
+    "const resolveWindow = async () => {",
     "const app = await cua.getApp(String(" + pid + "));",
     "const wins = await app.getWindows();",
     "const w = wins.find((x) => x.windowId === " + id + ");",
     'if (!w) throw new Error("window_id=" + ' + id + ' + " 不在该 pid 的窗口清单里（现有：" + wins.map((x) => x.windowId).join(",") + "）");',
     "const win = await app.getWindow(w.windowId);",
+    "return { app, w, win };",
+    "};",
   ].join("\n");
 }
 
-/** 全局点 → 当前截图像素（能力侧的坐标动作只吃「最近一次返回的截图」的像素）。 */
-function globalToShotSnippet(gx, gy) {
+/**
+ * 坐标动作投递前的**观察单元**：重新解析窗口 + 取一张新截图，再按最新窗口矩形把全局点折回
+ * 当前截图像素。整个单元可被 retryWindowChanged 包住——里面没有输入调用，重试只是重新观察。
+ *
+ * 为什么不是只重试 getScreenshot：窗口移动 / 缩放时旧 `w.bounds` 已过期，拿它换算落点会点偏；
+ * 重试整个单元保证「窗口矩形 / 截图 / 像素换算」来自同一次观察。
+ */
+function observeShotLines(gx, gy) {
   return [
+    "const observeShot = async () => {",
+    "const { app, w, win } = await resolveWindow();",
     "const shot = await win.getScreenshot();",
     "const px = Math.round(((" + gx + ") - w.bounds.x) * shot.width / w.bounds.width);",
     "const py = Math.round(((" + gy + ") - w.bounds.y) * shot.height / w.bounds.height);",
+    "return { app, win, px, py };",
+    "};",
+    "const { app, win, px, py } = await retryWindowChanged(observeShot);",
   ].join("\n");
 }
 
@@ -64,47 +91,53 @@ export function stateProgram({ pid, mode, windowId = null }) {
   const code = [
     "await (async () => {",
     RETRY_READ,
+    RETRY_WINDOW_CHANGED,
     ROOT_OF,
     "const pid = " + pid + ";",
     "const mode = " + JSON.stringify(mode) + ";",
     "const wantWindowId = " + (windowId === null ? "null" : JSON.stringify(String(windowId))) + ";",
-    "const app = await cua.getApp(String(pid));",
-    "const wins = await app.getWindows();",
-    'if (wins.length === 0) throw new Error("pid=" + pid + " 没有可枚举的窗口");',
-    "let chosen = null;",
-    "if (wantWindowId !== null) {",
-    "  const w = wins.find((x) => x.windowId === wantWindowId);",
-    '  if (!w) throw new Error("window_id=" + wantWindowId + " 不在该 pid 的窗口清单里");',
-    "  const win = await app.getWindow(w.windowId);",
-    "  const tree = await readTree(win);",
-    "  chosen = { w, win, tree };",
-    "} else {",
-    "  let candidates = wins.filter((x) => x.isOnScreen);",
-    "  if (candidates.length === 0) candidates = wins;",
-    "  const reads = [];",
-    "  for (const w of candidates) {",
+    // 整个观察（窗口枚举 + AX 读 + 截图）包进 WINDOW_CHANGED 有界重试：无输入调用，重试是
+    // 重新观察；三者同一次观察也保证窗口矩形 / 树 / 截图配套（不拿旧 bounds 配新截图）。
+    "const observe = async () => {",
+    "  const app = await cua.getApp(String(pid));",
+    "  const wins = await app.getWindows();",
+    '  if (wins.length === 0) throw new Error("pid=" + pid + " 没有可枚举的窗口");',
+    "  let chosen = null;",
+    "  if (wantWindowId !== null) {",
+    "    const w = wins.find((x) => x.windowId === wantWindowId);",
+    '    if (!w) throw new Error("window_id=" + wantWindowId + " 不在该 pid 的窗口清单里");',
     "    const win = await app.getWindow(w.windowId);",
     "    const tree = await readTree(win);",
-    "    reads.push({ w, win, tree, root: rootOf(tree) });",
+    "    chosen = { w, win, tree };",
+    "  } else {",
+    "    let candidates = wins.filter((x) => x.isOnScreen);",
+    "    if (candidates.length === 0) candidates = wins;",
+    "    const reads = [];",
+    "    for (const w of candidates) {",
+    "      const win = await app.getWindow(w.windowId);",
+    "      const tree = await readTree(win);",
+    "      reads.push({ w, win, tree, root: rootOf(tree) });",
+    "    }",
+    '    const standards = reads.filter((r) => r.root.role === "AXWindow" && r.root.subrole === "AXStandardWindow");',
+    '    const listing = reads.map((r) => r.w.windowId + ":" + r.root.role + "/" + (r.root.subrole ?? "-")).join(" / ");',
+    '    if (standards.length === 0) throw new Error("没有 AXStandardWindow 主窗——窗口清单：" + listing);',
+    '    if (standards.length > 1) throw new Error("有 " + standards.length + " 扇 AXStandardWindow，主窗不可判定（不按面积猜）——窗口清单：" + listing);',
+    "    chosen = standards[0];",
+    "    // 能力侧「最后一次显式读树」才是当前快照：选中的窗不是最后读的那扇时补读一次。",
+    "    if (reads.at(-1) !== chosen) chosen = { ...chosen, tree: await readTree(chosen.win) };",
     "  }",
-    '  const standards = reads.filter((r) => r.root.role === "AXWindow" && r.root.subrole === "AXStandardWindow");',
-    '  const listing = reads.map((r) => r.w.windowId + ":" + r.root.role + "/" + (r.root.subrole ?? "-")).join(" / ");',
-    '  if (standards.length === 0) throw new Error("没有 AXStandardWindow 主窗——窗口清单：" + listing);',
-    '  if (standards.length > 1) throw new Error("有 " + standards.length + " 扇 AXStandardWindow，主窗不可判定（不按面积猜）——窗口清单：" + listing);',
-    "  chosen = standards[0];",
-    "  // 能力侧「最后一次显式读树」才是当前快照：选中的窗不是最后读的那扇时补读一次。",
-    "  if (reads.at(-1) !== chosen) chosen = { ...chosen, tree: await readTree(chosen.win) };",
-    "}",
-    'const shot = mode === "full" ? await chosen.win.getScreenshot() : null;',
-    "const payload = {",
-    "  ok: true,",
-    "  appName: chosen.w.appName,",
-    "  pid,",
-    "  window: { windowId: chosen.w.windowId, title: chosen.w.title, bounds: chosen.w.bounds },",
-    "  tree: chosen.tree,",
-    "  shot: shot ? { width: shot.width, height: shot.height } : null,",
+    '  const shot = mode === "full" ? await chosen.win.getScreenshot() : null;',
+    "  return {",
+    "    appName: chosen.w.appName,",
+    "    window: { windowId: chosen.w.windowId, title: chosen.w.title, bounds: chosen.w.bounds },",
+    "    tree: chosen.tree,",
+    "    shotImage: shot,",
+    "    shot: shot ? { width: shot.width, height: shot.height } : null,",
+    "  };",
     "};",
-    "if (shot) inspect(JSON.stringify(payload), shot);",
+    "const observed = await retryWindowChanged(observe);",
+    "const payload = { ok: true, appName: observed.appName, pid, window: observed.window, tree: observed.tree, shot: observed.shot };",
+    "if (observed.shotImage) inspect(JSON.stringify(payload), observed.shotImage);",
     "else inspect(JSON.stringify(payload));",
     "})();",
   ].join("\n");
@@ -148,10 +181,16 @@ export function pressKeyProgram({ pid, key, modifiers }) {
  *     `focused=AXButton「notes.txt」`）。**系统指针这条路走不通**：能力侧要求目标进程是它自己判定的
  *     前台，实测报 `FOREGROUND_REQUIRED: Pointer input requires foreground PID 1`（本机环境）。
  *     所以改为投递前显式激活目标 app。
+ *
+ * **WINDOW_CHANGED 只重试投递前的观察**：索引路径只重试 `resolveWindow`（getWindows / getWindow）；
+ * 坐标路径把「重新解析窗口 + 新截图 + 像素换算」作为一个观察单元重试。`invoke` / `click` 是输入，
+ * 不重试、不重放（重试点击等于点两次）。
  */
 export function clickProgram({ pid, windowId, elementId = null, globalPoint = null, button = "left", count = 1 }) {
-  const lines = ["await (async () => {", windowByIdSnippet(pid, windowId)];
+  const lines = ["await (async () => {", RETRY_WINDOW_CHANGED, windowResolverLines(pid, windowId)];
   if (elementId !== null) {
+    // 只重试投递前的窗口解析；下面的 invoke / click 是输入调用，不在重试范围内。
+    lines.push("const { win } = await retryWindowChanged(resolveWindow);");
     if (count === 1 && button === "left") {
       lines.push(
         "const invoked = await win.invoke(" + JSON.stringify(elementId) + ");",
@@ -170,8 +209,9 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
       );
     }
   } else {
+    // 坐标路径：观察单元（窗口解析 + 新截图）整体重试；随后的 click 只投递一次。
     lines.push(
-      globalToShotSnippet(globalPoint.x, globalPoint.y),
+      observeShotLines(globalPoint.x, globalPoint.y),
       "await app.activate();",
       "const res = await win.click([px, py], { mouseButton: " + JSON.stringify(button) + ", clickCount: " + count + " });",
       'inspect(JSON.stringify({ ok: res.dispatched !== false, path: "pointer", point: [px, py], result: res }));',
@@ -203,17 +243,20 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
  * 会假红——composer 的 `before` 是 `""`、submit 后 `after` 又是 `""`）。
  */
 export function typeTextProgram({ pid, windowId, elementId = null, globalPoint = null, text, clear = false, submit = false }) {
-  const lines = ["await (async () => {", RETRY_READ, windowByIdSnippet(pid, windowId)];
+  const lines = ["await (async () => {", RETRY_READ, RETRY_WINDOW_CHANGED, windowResolverLines(pid, windowId)];
   if (elementId !== null) {
+    // 只重试投递前的窗口解析；下面的 click / pressKey / typeText 是输入调用。
     lines.push(
+      "const { app, win } = await retryWindowChanged(resolveWindow);",
       "await app.activate();",
       "await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });',
     );
   } else if (globalPoint !== null) {
-    lines.push(globalToShotSnippet(globalPoint.x, globalPoint.y), "await app.activate();", 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
+    // 坐标形态：观察单元（窗口解析 + 新截图）整体重试；聚焦点击只投递一次。
+    lines.push(observeShotLines(globalPoint.x, globalPoint.y), "await app.activate();", 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
   } else {
     // 最常用形态（无 index / 无坐标）：原先既不点击也不激活，直接键入——焦点没落到目标时就是假绿。
-    lines.push("await app.activate();");
+    lines.push("const { app, win } = await retryWindowChanged(resolveWindow);", "await app.activate();");
   }
   if (clear) {
     lines.push('await app.pressKey("a", ["cmd"]);', 'await app.pressKey("backspace");');
@@ -244,11 +287,13 @@ export function typeTextProgram({ pid, windowId, elementId = null, globalPoint =
   return { code: lines.join("\n"), description: "Type text at the current focus and verify it landed" };
 }
 
-/** set_value：写控件值（能力侧 setValue(elementId, value)）。 */
+/** set_value：写控件值（能力侧 setValue(elementId, value)）。WINDOW_CHANGED 只重试窗口解析。 */
 export function setValueProgram({ pid, windowId, elementId, value }) {
   const code = [
     "await (async () => {",
-    windowByIdSnippet(pid, windowId),
+    RETRY_WINDOW_CHANGED,
+    windowResolverLines(pid, windowId),
+    "const { win } = await retryWindowChanged(resolveWindow);",
     "const res = await win.setValue(" + JSON.stringify(elementId) + ", " + JSON.stringify(value) + ");",
     "inspect(JSON.stringify({ ok: res.dispatched !== false, elementId: " + JSON.stringify(elementId) + ", result: res }));",
     "})();",
@@ -262,12 +307,16 @@ export function setValueProgram({ pid, windowId, elementId, value }) {
  * 指纹不变即判 ok:false（套件会因此抛错并退到滚轮兜底，不静默假绿）。
  *
  * 增量超过 ±10 时分多次投递（不静默截断）。
+ *
+ * **WINDOW_CHANGED 只重试投递前的观察**：before 指纹 + 窗口解析 + 新截图是一个观察单元；
+ * `win.scroll(...)` 是输入调用，不重试、不重放（滚两次不是滚一次）。
  */
 export function scrollProgram({ pid, windowId, globalPoint, dx = 0, dy = 0 }) {
   const code = [
     "await (async () => {",
     RETRY_READ,
-    windowByIdSnippet(pid, windowId),
+    RETRY_WINDOW_CHANGED,
+    windowResolverLines(pid, windowId),
     "const fingerprint = (tree) => tree",
     '  .split("\\n")',
     '  .filter((l) => /- \\[\\d+\\]/.test(l))',
@@ -277,8 +326,15 @@ export function scrollProgram({ pid, windowId, globalPoint, dx = 0, dy = 0 }) {
     '    return (role ? role[1] : "?") + "|" + (bounds ? bounds[1] : "-");',
     "  })",
     '  .join(";");',
+    "const observe = async () => {",
+    "const { w, win } = await resolveWindow();",
     "const before = fingerprint(await readTree(win));",
-    globalToShotSnippet(globalPoint.x, globalPoint.y),
+    "const shot = await win.getScreenshot();",
+    "const px = Math.round(((" + globalPoint.x + ") - w.bounds.x) * shot.width / w.bounds.width);",
+    "const py = Math.round(((" + globalPoint.y + ") - w.bounds.y) * shot.height / w.bounds.height);",
+    "return { win, before, px, py };",
+    "};",
+    "const { win, before, px, py } = await retryWindowChanged(observe);",
     "let remainingX = " + dx + ";",
     "let remainingY = " + dy + ";",
     "const steps = [];",
@@ -297,13 +353,18 @@ export function scrollProgram({ pid, windowId, globalPoint, dx = 0, dy = 0 }) {
   return { code, description: "Scroll at a point and verify displacement" };
 }
 
-/** perform_secondary_action：套件给的动作名先与元素实际广告的动作对一遍，再投递。 */
+/**
+ * perform_secondary_action：套件给的动作名先与元素实际广告的动作对一遍，再投递。
+ * WINDOW_CHANGED 只重试投递前的观察（窗口解析 + listActions）；performAction 是输入，不重试。
+ */
 export function performActionProgram({ pid, windowId, elementId, action }) {
   const id = JSON.stringify(elementId);
   const code = [
     "await (async () => {",
-    windowByIdSnippet(pid, windowId),
-    "const actions = await win.listActions(" + id + ");",
+    RETRY_WINDOW_CHANGED,
+    windowResolverLines(pid, windowId),
+    "const { win } = await retryWindowChanged(resolveWindow);",
+    "const actions = await retryWindowChanged(() => win.listActions(" + id + "));",
     "const wanted = " + JSON.stringify(action) + ";",
     "const resolved = actions.find((a) => a === wanted) ?? actions.find((a) => a.toLowerCase() === wanted.toLowerCase()) ?? null;",
     'if (resolved === null) throw new Error("元素 " + ' + id + ' + " 没有动作 " + wanted + "（可用：" + actions.join(", ") + "）");',
