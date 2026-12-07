@@ -33,7 +33,12 @@
 >    PASS（原证据 `.local/acceptance/2026-10-24-m715/` 已清理，当前不可复核）**。237 于 2026-10-27
 >    由提交 `c050979f`（M750）退役：键盘全程判据已在低层逐条命中——`tests/visual/scenes/m133-describe-bindings.spec.ts`
 >    的「键盘全程」测试覆盖 Tab 四停 / PageDown / End / Esc 分层 / 焦点交还，单测覆盖其余；235 / 236
->    保留并待复跑。
+>    保留并待复跑。**2026-12-07 lead 在 master `f867d007` 复跑**：235 = 21 PASS / 5 FAIL、236 = 51 PASS /
+>    3 FAIL，8 条 FAIL 全部是同一个计数断言写死「72 条命令 · 11 组 / 命中 1 / 72」（面板当前 76）。
+>    按 `docs/process/openspec-workflow.md` 的「失败与 finding 归类」记为**测试 oracle 缺陷**，不计产品
+>    FAIL；oracle 已改——计数标签用正则 `/\d+ 条命令 · 11 组/`，235 的命中分母改为
+>    `/命中 1 \/ 76\b/` 并注明 76 = `src/keys.ts` 的 `COMMAND_IDS.length`（新增命令后按总数更新）。
+>    待 lead 复跑。
 > 5. **规格对账**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（1 份 delta / 1 条 MODIFIED /
 >    对比 17 段）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS（37 passed /
 >    0 failed，2026-12-07 复跑）；归档队列条目唯一（`docs/backlog.md`）。**存量对账**：当前 master 为

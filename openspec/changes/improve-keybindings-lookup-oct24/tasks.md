@@ -83,7 +83,11 @@
       ① 菜单栏在 AX 通道点不到，菜单点击 → toggle 由 Rust 单测 + 视觉 `fireMenuCommand` 覆盖；
       ② `Home` 在块级横滚容器持焦时对 `scrollLeft` 的效果不可机读（AX 不暴露滚动偏移），场景 21
       只覆盖 End / Home 被容器消费；③ 已捕获态重捕获、⌃G/⌘/ 关闭例外、PageDown/PageUp 的视口行集
-      变化与 ⌃D 焦点交还可执行判据已补进 236（237 退役后由 m133 视觉场景承接）
+      变化与 ⌃D 焦点交还可执行判据已补进 236（237 退役后由 m133 视觉场景承接）。
+      **2026-12-07 lead 复跑 master `f867d007`**：235 = 21 PASS / 5 FAIL、236 = 51 PASS / 3 FAIL，FAIL 全是
+      写死「72 条命令 · 11 组 / 命中 1 / 72」的计数断言（面板当前 76）；归 **测试 oracle 缺陷**（不计产品
+      FAIL）。已改：计数标签用正则 `/\d+ 条命令 · 11 组/`，235 分母用 `/命中 1 \/ 76\b/`
+      （76 = `src/keys.ts` 的 `COMMAND_IDS.length`，新增命令时按总数更新），待复跑后勾选
 - [x] 4.5 `bash scripts/gate.sh quick` 全绿：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（日志
       `/tmp/m715-gate-quick-baseline.log`；13 项含 cargo fmt/clippy/test、tsc/unit、perf fixture、
       acceptance 语法、docs-check、openspec validate）
