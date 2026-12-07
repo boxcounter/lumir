@@ -217,7 +217,7 @@ change `global-line-numbers-toggle-nov23` 起 md 与只读 code 共用这一个�
   chromium 层覆盖（那里能改配置起两轮），真机侧由场景 722 覆盖 `⌘⇧N` 与指示钮。
 - **输入条的读屏名（deck D152）在真机 AX 里读不到**（实测 `AXTextField = "1"`，没有 label/help）：
   真机侧判「框在场 + 值正确 + 焦点在它身上」，`aria-label` 的断言在 chromium 层（同一常量）。
-- **README 那句「长文档只有视口内的行在 AX 里」在本 fixture 上看似不成立，实为短文档全渲染**：
+- **初版 README（M281 起已改准）那句「长文档只有视口内的行在 AX 里」在本 fixture 上看似不成立，实为短文档全渲染**：
   `scripts/acceptance/README.md` 的 `editor` 行已定口径——`AXTextArea.value` 是 **CM 渲染窗口**，
   长文档只含渲染到的行（2026-11-27 场景 881 r4：160 行文档只到第 53 行）。本 fixture 是 48 行
   正文，整篇都落在渲染窗口里（视口外的第 39 / 48 行也读得到），所以「某行在窗口里」在本 fixture
