@@ -13,8 +13,8 @@ steps:
     expect:
       - label: 分隔条出现（分栏成立）
         ax: { has: "分隔条" }
-      - label: 空 pane 引导水印上屏（右 pane 是空 pane——它的右下角因此是纯底色，负向取样的前提）
-        ax: { has: "它就会在这里打开" }
+      - label: 右 pane 是空工作区——共享 tips 的 h2「开始使用」在场（空 pane 的右下角因此是纯底色，负向取样的前提）
+        node: { role: AXHeading, name: "^开始使用$", present: true }
 
   - name: 点左 pane 的编辑器建立焦点（clickEditor 取 AX 里第一个 AXTextArea = 左 pane）
     do: clickEditor
@@ -78,6 +78,12 @@ Alex 2026-10-10 原话：「提示信息，比如（Saved!），改为在 pane �
   `src/save-controller.ts` 的 `saveDocument`：`!isDirty` 直接 return）。
 - **浮条只停 3.5s**（无动作钮的 transient toast，`src/main.ts`）：所以触发后紧跟 `waitFor`
   出现即断言，MUST NOT 先 `settle` 再断言（settle 的 ~1.4s 会吃掉停留窗口）。
+- **右 pane 空态判据（2026-12-08 改）**：空 pane 的引导语已随 change
+  `make-no-tab-empty-workspace-nov28` 换成共享 `workspace-tips`（living spec
+  [`openspec/specs/pane-layout`](../../../openspec/specs/pane-layout/spec.md) 的「无标签文档 pane
+  的空工作区」条）：旧水印「它就会在这里打开」已不存在。断言改判 tips 的 h2 **`开始使用`**
+  （`src/copy-data.ts` D1035，region 的命名标题，不是任何一条可能改写的提示句）在场；
+  用 `node` 而非 `ax.has`，避免子串在界面上别处出现时失去区分度。
 - **`pixel` 判位置与「画出来了」（两步合一的相对判据）**：
   - 左 pane 右下角样本（窗口局部点 694,755）落在浮条壳的**右内边距**上（浮条 right:16、
     右 padding 14 ⇒ 该点总在壳的纯底色带里，与文案长短无关）。它与右 pane 空白底色
@@ -112,6 +118,11 @@ Alex 2026-10-10 原话：「提示信息，比如（Saved!），改为在 pane �
 - **样本点按布局 token 算得**：左栏 236、编辑器列 964、doc/doc 比例 0.5、分隔条净占 1px、
   浮条 `right:16` / 右 padding 14。任一 token 或分栏默认比例变了，本场景要按实测重标（坐标
   写死是它的已知脆点；换机分辨率不同也会偏——套件把窗口钉在 1200×800，故本场景依赖该尺寸）。
+- **tips 块与采样点的位置关系（2026-12-08 复核）**：空 pane 的 tips 块只占 pane 上半部——同次 dump
+  里 `AXList` 的 bbox 是 `@742,224 434×416`（窗口局部点），下缘 y=640；两个右 pane 采样点
+  y=755（右下角）与 y=200（空白参照）都落在它之外，右下角仍是纯纸面底色（同次 `pixel` 读数两个点
+  都是 `#fdfdfd`，`same` 判过）。若将来 tips 内容增长到覆盖 y≈755，右下角样本会取到字形，
+  本场景的 `same` / `differ` 读数随之失真——改 tips 布局或分栏比例时把采样点与这条前提一起重标。
 
 ## 环境与副作用
 
