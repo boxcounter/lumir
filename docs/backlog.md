@@ -3,7 +3,6 @@
 ## 待 Alex 裁决（`#decide`，一行一题）
 - **「末尾之后」空段落 / 卡片两子档的呈现**（M457/M473）：末尾空段落是否渲染成可键入的空行、卡片两子档的模型语义——口径草案见 `docs/specs/harness-composer.md` 的 HC3，需 Alex 定表现。
 - **`harness.subagents` 整节 / 权限 / 阈值诊断是否进设置面板**（M865）：`in_settings_scope` 只放行 `harness.subagents.enabled`，整节形状 / 夹取、权限规则、`loop_max` / `warn_ctx_pct` 的 warning 只进 console；扩不扩「设置面范围」是产品语义，扩则同批补诊断文案（当前登记为 log-only 豁免）。
-- **DSH 下窗口拖拽类断言是否按「环境受限」记为 INVALID**（2026-12-07）：本机当前环境下套件的合成鼠标拖拽不触发原生窗口拖拽（不连任何 DSH 驱动同样复现；Safari 对照读数未落盘、产品侧未排除，见 `#probe` 条与 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）；若按环境受限处理，会改变「验收全绿」在 DSH 下的含义。
 ## 待修 findings（`#fix` / `#probe` / `#check` / `#hygiene`；★ = 首批六项，无需 Alex 即可立项，按行序执行）
 - `#fix` **验收套件 AX 选窗判据与 KimiCU 窗口目录格式脱节**（2026-11-20，high）→ 下一动作：`scripts/acceptance/lib/ax.mjs` 的窗口目录解析 / 选窗改用 `list_windows` 的结构化 window_id（或接受无 role 的 `[primary]/[other]` 并用非零 bbox 排除 0×0 phantom），同步核两处 Swift 选窗前置并补新格式单测；本机所有 AX 场景（含 268）因此 INVALID，finding `20261120-worker-grapheme-backspace-bug-kimicu-ax-invalid`。
 - ★ `#fix` **harness 默认 `wire_api` 切 `chat_completions`**（Alex 2026-10-25 裁）→ 下一动作：`src-tauri/src/config.rs` 的 provider 缺省 `wire_api` 改 `ChatCompletions`；实施项注明支持矩阵（v1 仅 kimi 实现 chat 档，DeepSeek 回落 `responses`，回落告警口径随默认值调整），同步 `openspec/specs/harness/spec.md` / `docs/specs/config-reference.md` 与 `session_open.wire_api` 用例。
@@ -58,6 +57,7 @@
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
 - **dogfood 性能专项（攒批）**：内存合同存量超标（218–222MB vs <200MB，门禁 250MB）、`open-1mb-file` 端点仍是占位口径、vault 打开 / 切换仍同步；下一动作：专项立项时拍板。
+- `#fix` **把 DSH 下窗口拖拽类断言的失败按「环境受限」记为 INVALID**（Alex 2026-12-07 裁「可以。」，口径见 `docs/specs/standing-decisions.md`；判定层 `lib/**` 尚未改）→ 下一动作：起一个 OpenSpec change——设计「如何识别窗口拖拽类断言」与「如何判定环境不支持原生窗口拖拽」（候选：场景步骤打标 + 驱动能力声明，或 preflight 能力探测），改完补反向必红并复跑 core 批确认 39 不再记 FAIL。
 ## 待真机验收（未收口；场景清单与 item 编号见 COVERAGE.md）
 - `02-math-click`（item 2）→ 下一动作：真机判定「公式后 ⌃B 是否 1–2 次」（AX 不暴露光标 / 选区）。
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。
