@@ -177,3 +177,25 @@
 
 同批另记一条驱动侧瞬时项：159 的 `WINDOW_CHANGED: Window moved or resized during capture`（主批 67/99 中断，单跑复验 99/99 PASS）——
 作者建议给 shim 的该错误加一档有界重试（与 AX 读 `-25201` 同档），未实施。
+
+### 归档后补记（2026-12-07 11:56）：39 窗口拖拽项——「疑似驱动缺陷」的归因已被探针证伪
+
+上一条补记（`de8bb94c`）把 39 的「窗口拖拽 Δ≥8pt」实测 Δ=(0,0) 归因为「疑似 DSH 驱动拖拽通道保真缺陷，待查」。
+**该归因作废，由本条取代。**
+
+探针（change `fix-dsh-driver-drag-fidelity-dec07` 的 tasks §1，只诊断不改行为；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`）逐条证伪了四条候选假设：
+
+- **H1 落点不在 drag region**：不成立——AX hit-test 显示 `(128,61)` 与 `(608,61)` 都命中 42pt 高的标题栏 `AXSectionHeader @8,40 1200×42`，无阻断元素。
+- **H2 窗口非 key / main**：不成立——拖拽全程 150ms 采样 `focusedWindow=true main=true mainFrame=@8,40 1200×800 frontmost=lumir`。
+- **H3 shim 前序状态不同**：不成立——场景 39 拖拽前没有任何 click / hover；`cgevent-click.swift` 的 mode 5 在按下前显式 `moveCursor` 到目标点、每个事件带显式 `mouseCursorPosition`；
+  三次不同指针起点（386,198 / 962,701 / 248,101）全部 Δ=(0,0)。
+- **H4 CGEvent 相位（shim 级）**：不成立——A/B 探针的 Phase A **不连任何 DSH 驱动**（纯 launchApp + injectDrag）照样 Δ=(0,0)。
+
+决定性事实：① 无 shim 也复现；② 同一 CGEvent 通道对 **Safari 原生标题栏**也拖不动（指针确实在动，但没有任何窗口响应）；
+③ 产品拖拽相关代码 0.22.0 → 0.23.0 逐字节未变（`src/` 只动 harness-panel / ipc / bindings，`src-tauri/` 只动 harness steer，均无 drag / window / performWindowDrag）。
+
+**结论**：不是 shim 缺陷（shim 的 8 个工具里没有 drag；拖拽走 `lib/execute.mjs` → `lib/drive.mjs` 的 `injectDrag` → `lib/cgevent-click.swift`，与驱动无关），
+也不是 `lib/**` 的判定语义问题——是**合成鼠标拖拽在当前 DSH 会话环境不触发原生窗口拖拽**，属全局现象，非 Lumir / Tauri 特有。
+
+**未坐实的归因**：本会话常驻的 DSH Computer Use 原生 helper（`dsh-cua-native --serve`）可能在 window server 层拦截 / 改写合成鼠标事件（输入监控 / event tap）；
+这是与 2026-12-06 KimiCU 侧 PASS 最主要的环境差异。探针**没有**停它验证（它是本会话的 CUA 基础设施，停了会断本会话），验证留给编排方在无 DSH CUA 的环境复跑。
