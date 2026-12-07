@@ -17,6 +17,6 @@
 ## 3. 验证
 
 - [ ] 3.1 39 与 159 各复跑 3 次——**放弃理由**：本环境 39 恒 Δ=(0,0)，复跑不能作为验收读数；159 的重试方案未实施，无可验对象。
-- [ ] 3.2 core 批复跑——**放弃理由**：本 change 无代码改动，core 批读数与 `fix-stale-acceptance-oracles-dec06` 的 35 PASS + 2 FAIL 相同，不因本 change 变化。
+- [ ] 3.2 core 批复跑——**放弃理由**：本 change 无代码改动，core 批读数与 `fix-stale-acceptance-oracles-dec06` 的 35 PASS + 2 FAIL 相同，不因本 change 变化。证据 `.local/acceptance/2026-12-07-stale-oracles/run2/core-batch/summary.md`。
 - [x] 3.3 轻量校验全绿（见 `proposal.md` 五态表的 machine PASS 行）。
 - [x] 3.4 节点 2 记录按 `proposal.md` 五态表填写。
