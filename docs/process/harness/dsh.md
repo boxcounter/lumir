@@ -121,6 +121,15 @@ desktop profile 装了一个 Host 级插件 `~/.dsh/profiles/desktop/plugins/sub
 
 主干「子代理模型调度」按这里读到的可用模型映射，不照抄别的 harness 的 alias。
 
+### 会话上下文预算
+
+- `minimax-cn` 声明 `defaultContextWindow: 262144` + `defaultMaxTokens: 32768`；自动压缩阈值 =
+  `min(0.8W, W−O−65536)` = **163,840**，压缩后保留约 36.7k（`0.16 × (W−O)`）。
+- 据此：worker 会话 < 55k（预算三分之一）视为小上下文，可原地换模型；接近或超过 164k 不再续用。
+- 配置位置：`~/.dsh/profiles/desktop/cordis.patch.yml` → `llm-pi-ai.providers.minimax-cn`。
+  删掉这两行即回到默认 1M 窗口 / 800k 阈值。
+- 观测：会话规模看 `totalTokens`；`request/context` 事件记录当前生效的 `contextWindow`（新 M4 会话实测 262144）。
+
 ## 沙箱档位与提权
 
 本节只记**观察到的结果**与 DSH 自述口径，**不写机制**。
