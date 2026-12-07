@@ -3,8 +3,9 @@
 # 点击以**新标签**打开（已打开时不重复开）、工具卡片的结构化路径可点、不存在的路径 / 越界路径
 # 保持纯文本。目录引用自 change harness-dir-link 起**也可点**（落点是左栏定位，行为判据在场景 162）——
 # 本场景只验「它在列」，不再断言目录是纯文本。
-# 正文里的 `:行号` 落点由截图人工判读（AXTextArea.value 是整个文档文本，
-# 套件没有 scrollTop 读数——与 CL-1 / CL-2 的同一已知边界，见正文「覆盖边界」）。
+# 正文里的 `:行号` 落点由截图人工判读（AXTextArea.value 是 CM 渲染窗口，
+# 本场景的短 fixture 整篇渲染；套件没有 scrollTop 读数——与 CL-1 / CL-2 的同一已知边界，
+# 见正文「覆盖边界」）。
 id: "161-harness-path-link"
 item: 552
 tier: full
@@ -139,7 +140,8 @@ provider 把四种形态一次铺开：
 
 ## 覆盖边界（如实登记）
 
-- **行落点的位置没有机器判据**：`AXTextArea.value` 是整个文档文本（`lib/drive.mjs` 文件头），
+- **行落点的位置没有机器判据**：`AXTextArea.value` 是 CM **渲染窗口**的文档文本（口径见 README
+  的 `editor` 行；本场景的 harness-note.md / path-link-target.md 都是短文档、整篇落在窗口里），
   套件没有 `scrollTop` 读数（CL-1 / CL-2 的同一已知边界）。机器判据只覆盖「文件打开了」与
   「行号传给了 revealLine」（后者在 `tests/unit/harness-path-link.test.ts` 的跳转编排用例里），
   实际滚动位置由 `02-新标签与行落点` 截图人工判读。

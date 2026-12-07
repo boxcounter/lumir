@@ -4,8 +4,9 @@
 # ——行号后缀必须成立：可点元素的名字是**整段含后缀**（不是退化成裸路径），点击落到目标行。
 # 反证：小数形态 `{path}:{line}.{digit}`（`decimal-note.md:3.5`）仍是畸形后缀，只链接路径本身。
 #
-# 落点位置（是否居中、是否高亮）由截图人工判读：AXTextArea.value 是整个文档文本，套件没有
-# scrollTop 读数，也读不到装饰类名（与场景 161 / 221 同一已知边界，见「覆盖边界」一节）。
+# 落点位置（是否居中、是否高亮）由截图人工判读：AXTextArea.value 是 CM 渲染窗口，本场景的
+# 短 fixture 整篇渲染，套件没有 scrollTop 读数，也读不到装饰类名（与场景 161 / 221 同一已知
+# 边界，见「覆盖边界」一节）。
 id: "269-harness-path-line-sentence-period"
 item: 705
 tier: full
