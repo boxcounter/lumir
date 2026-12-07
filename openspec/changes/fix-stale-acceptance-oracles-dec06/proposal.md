@@ -60,8 +60,7 @@
 
 - 影响的 specs：无（零产品行为变更，`skip_specs: true`）。
 - 影响的文件：`scripts/acceptance/scenarios/{34,39,96,117,224,64,726}-*.md`。
-- 依赖：跑批验证需要 DSH 驱动，而驱动在 `feat/harness-agnostic-driver-dec06` 上、尚未合并进 master——先做改写与静态校验，
-  跑批验证等解耦合并后 `git merge master` 再做。
+- 依赖：跑批验证需要 DSH 驱动——驱动已随 `harness-agnostic-driver-dec06` 合并进 master，本分支已 `git merge origin/master`（`2e1901f0`）并完成跑批验证（见节点 2 五态表）。
 - 关联约束：验收场景的维护权（AGENTS.md「新功能 mission 必须附带新增/更新验收场景」）；oracle 缺陷按
   `docs/process/openspec-workflow.md` 的四类归因**不计产品 FAIL**。
 
@@ -72,10 +71,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是 | 分支 `test/stale-acceptance-oracles-dec06`，tip `2e1901f0`（未合并）：断言改写提交 `851e90c6` + `merge origin/master` `2e1901f0`；改动面 = 7 个场景文件 + 本 change 的 3 个 openspec 制品（评审核过无越界） |
 | released | 不适用 | 本批不打包 |
-| machine PASS | 否 | 〔待跑门禁〕 |
-| native PASS | 否 | 〔待跑批验证：依赖解耦 change 合并〕 |
+| machine PASS | 是 | `scripts/gate.sh quick` → `GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0（tip `2e1901f0`；SKIP 为 `tsc-visual`——该 worktree 未装 `tests/visual` 依赖，本 change 不碰视觉代码）；`node scripts/acceptance/run.mjs --check` 退出码 0（335 场景，含 `COVERAGE.md` 生成一致性）；`bash scripts/acceptance/check-suite.sh` 408 tests / 0 fail；`openspec validate --all --strict`（钉 `@1.12.0`）全绿；`docs-check.sh` PASS。日志 `.local/missions/steer-dec06/gate-quick-stale-oracles.log` |
+| native PASS | 是（本 change 范围内） | DSH 驱动 `--batch core` 37 场景 **35 PASS + 2 FAIL + 0 INVALID**（证据 `.local/acceptance/2026-12-07-stale-oracles/run2/core-batch/`）。本 change 的 7 个场景：**34 / 96 / 117 / 224 / 64 / 726 整场 PASS；39 的 3 条改写断言全 PASS**。两条 FAIL 均在范围外、未改断言：① 39 的「窗口拖拽 Δ≥8pt」实测 Δ=(0,0)（DSH 今日 4 次全失败、KimiCU 同日 PASS；已由归档补记 `de8bb94c` 归因为「疑似 DSH 驱动拖拽通道保真缺陷，待查」）；② 159 的瞬时 `WINDOW_CHANGED`（主批 67/99 中断，单跑复验 99/99 PASS）。第 1 轮因锁屏作废（16 条 INVALID，`core-batch/`），第 2 轮 `caffeinate` 包裹后 0 INVALID。反向必红证据 `.local/acceptance/2026-12-06-stale-oracles/`（git 外） |
 | archived | 否：待归档 | 〔待归档〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。

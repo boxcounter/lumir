@@ -21,6 +21,7 @@
 
 - [x] 3.1 `node scripts/acceptance/run.mjs --check` 退出码 0（静态校验；若 front-matter 变了就重新生成 `COVERAGE.md`）。
 - [x] 3.2 `bash scripts/acceptance/check-suite.sh` 通过。
-- [ ] 3.3 跑批验证（依赖解耦 change 合并进 master 后 `git merge master`）：这 7 个场景在 DSH 驱动下复跑，逐条确认由红转绿。
-- [ ] 3.4 `scripts/gate.sh quick` 绿（编排方跑）。
-- [ ] 3.5 节点 2 记录按 `proposal.md` 五态表填写。
+- [x] 3.3 跑批验证（已 `git merge origin/master` 拿到 DSH 驱动）：`--batch core` 37 场景 35 PASS + 2 FAIL + 0 INVALID；
+      34 / 96 / 117 / 224 / 64 / 726 整场 PASS，39 的 3 条改写断言 PASS（两条范围外 FAIL 见 `proposal.md` 五态表）。
+- [x] 3.4 `scripts/gate.sh quick` 绿（编排方跑）：`GATE RESULT: 12/12 PASS（SKIP 1）`，退出码 0（tip `2e1901f0`；SKIP 为 `tsc-visual`，该 worktree 未装依赖）。
+- [x] 3.5 节点 2 记录按 `proposal.md` 五态表填写。
