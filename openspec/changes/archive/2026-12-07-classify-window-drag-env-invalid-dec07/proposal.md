@@ -94,7 +94,7 @@ INVALID 是「本次运行环境受限、读数不用于判产品缺陷」的显
 | released | 否：本批不打包 | 验收套件改动，不进安装包 |
 | machine PASS | 是 | 合并后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-drag-d8653910/gate-quick-merged.log`）；visual 见下文归档前第 4 条；lib 单测 357/357 |
 | native PASS | 是（39 为 INVALID，按本 change 口径非 FAIL） | 合并后 core 批 36 PASS + 0 FAIL + 1 INVALID（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-core-merged/summary.md`）；39 `status.txt` = INVALID（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-core-merged/39-titlebar-identity/`） |
-| archived | 否：待归档 | 归档后回填 |
+| archived | 是 | 归档提交 `0ba0e22a`；`--archived` 2026-12-07 21:56 PASS（没有 specs/ 增量，无需对账） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -111,6 +111,10 @@ INVALID 是「本次运行环境受限、读数不用于判产品缺陷」的显
    `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-07-drag-d8653910/`），合并后 core 批同口径（上表）；159 PASS 99/99（同批）。
    归类：39 的 INVALID 属「环境 INVALID」（同窗控制拖拽也不动），不计产品 FAIL。
 5. **规格对账**：零 delta（`skip_specs: true`）；`validate --all --strict` 与 docs-check（含 archive-check、归档队列唯一条目）随 quick PASS。
+
+**归档后**：归档提交 `0ba0e22a`（2026-12-07）；包装器输出 `Task status: ✓ Complete` / `archived as '2026-12-07-classify-window-drag-env-invalid-dec07'`；
+归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接），`openspec-links: PASS（校验 733 条相对链接，全部可达）`；
+`--archived classify-window-drag-env-invalid-dec07` 21:56 输出 PASS（没有 specs/ 增量，无需对账）。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
