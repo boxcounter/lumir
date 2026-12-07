@@ -1931,12 +1931,6 @@ async function globFiles(full) {
 }
 
 /**
- * 坐标点击 + 重试：KimiCU 用「最近一次 get_app_state 的截图」校验坐标是否在图内，
- * 两次读之间窗口尺寸/位置变了就会被判越界（实测偶发）。重试时重新取一张图即可。
- * `count` 原样透传给 KimiCU（实测：即使 count=2，WKWebView 里也不产生 DOM 的 `dblclick`，
- * 见 cu.click 与 README「已知边界」）。
- */
-/**
  * 读系统剪贴板（M244）：**只有这一条固定命令**——套件刻意不引入通用 shell 通道
  *（套件刻意不引入通用 shell 通道），这里要的只是一个可断言的读数出口。
  * 返回值区分「读到空串」与「读失败」：后者由调用方一律判 FAIL，不许当成空。
@@ -1981,15 +1975,28 @@ function setClipboardText(text) {
   execFileSync("/usr/bin/osascript", ["-e", `set the clipboard to ${literal}`]);
 }
 
-async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button } = {}) {
+/**
+ * 坐标点击 + 有界重试——**只重试「动作未发送」那一族**。
+ *
+ * 判据是套件既有的 harness-agnostic 族 [`isStaleIndexError`]（要求错误文本同时给出「AX target
+ * index」与 `no action was sent` 两段）：只有能证明动作**没发出去**的错误才重读再点；其余错误
+ * （含驱动侧的瞬时观察错误、通用错误）原样上抛——已投递的点击重放一次就是双击，会伪装成产品缺陷。
+ *
+ * 该族只对**索引点击**成立；本函数的三个调用点（`click` 非左键、clickEditor 非 real、
+ * clickInNode）都是坐标点击，产不出这一族，因此实际不会命中重试。重试循环保留为「未投递」族的
+ * 单一出口（M135 曾对任何错误盲重试）。坐标越界这类坐标点击错误现在原样判 FAIL（收窄前是静默
+ * 自愈），不应靠伪造索引措辞去蹭这一族。
+ */
+export async function clickWithRetry(cu, pid, x, y, { retries = 3, count, button, sleepFn = sleep } = {}) {
   let lastErr;
   for (let i = 0; i < retries; i++) {
     try {
       return await cu.click(pid, { x, y, count, ...(button ? { button } : {}) });
     } catch (e) {
+      if (!isStaleIndexError(e)) throw e;
       lastErr = e;
       await cu.state(pid, { mode: "full" });
-      await sleep(400);
+      await sleepFn(400);
     }
   }
   throw lastErr;
@@ -4503,11 +4510,11 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         const py = y + h * (t.dy ?? 0.5);
         // 坐标必须落在窗口可视区内：树里的条目可能远在视口之外（AX 报的是内容坐标，
         // 例如 40 个 fixture 时靠后的行 y≈1300 而窗口高 800），此时注入坐标只会得到
-        // KimiCU 的 `screenshot coordinate is outside the last get_app_state image`
-        // ——那句错误看不出真实成因。这里提前给一句能指出下一步的话（M244 实测）。
+        // 驱动的一句「坐标落在最近截图之外」——看不出真实成因。这里提前给一句能指出下一步
+        // 的话（M244 实测）。
         // 可视区上界取**截图像素**（与 px/py 同空间）：带图的 dump 里 `screenshot: 2048×1365 px`
         // 才是坐标通道的边界，而窗口矩形（captured_bounds / window_bounds）是屏幕点（1200×800）
-        // ——两者混用会把 2048–1200 之外那一条带算成「在视口内」，KimiCU 仍会拒绝该坐标。
+        // ——两者混用会把 2048–1200 之外那一条带算成「在视口内」，驱动仍会拒绝该坐标。
         const shot = screenshotSize(ax.text);
         const bounds = windowBounds(ax.text);
         const vw = shot?.w ?? bounds?.w;

@@ -39,6 +39,11 @@ worker 实施期命中「影响面升级线」时走 `TowerSend` 把问题升级
 - **服务老化与重注册**：`ps -Ao pid,etime,time,command | grep -i kimi-cu` 看龄期与 CPU；龄期 >1 天或 CPU 十几小时
   先重注册 `/Applications/KimiCU.app/Contents/MacOS/kimi-cu install`。
 - 依赖、预检与已知边界见 [scripts/acceptance/README.md](../../../scripts/acceptance/README.md)。
+- **坐标越界现在原样判 FAIL（收窄前是静默自愈）**：KimiCU 对「坐标落在最近截图之外」拒发（错误原文
+  `screenshot coordinate is outside the last get_app_state image`，可证未投递）。套件 `clickWithRetry` 收窄后
+  只重试「动作未发送」族（`isStaleIndexError`，要求 `AX target index` + `no action was sent` 两段同时出现），
+  该族只对索引点击成立；坐标点击没有 index、产不出这一族，因此坐标越界不再重读再点、直接判 FAIL。
+  不要把坐标越界伪造索引措辞去蹭这一族（那会把 triage 引向不存在的「索引失效」问题）。
 
 ## 模型 alias
 
