@@ -27,8 +27,9 @@
 
 ## 现场处置（如实登记）
 
-- 停 helper 后，`open <app>` 与直接执行二进制（报 `Shared helper requires SHA-256 runtime key, absolute runtime directory and positive startup timeout`）都未能拉起；  最终由**宿主按需拉起**恢复：本会话随后一次 CUA 调用触发（pid 40498，launchd 作业重新注册，`getCapabilities` 读数正常）。（这一段是编排方补做对照时的现场；证据索引的更正见 `.local/acceptance/2026-12-07-dsh-drag-probe/README.md` 的「补做实验与更正」。）
+- 停 helper 后，`open <app>` 与直接执行二进制（报 `Shared helper requires SHA-256 runtime key, absolute runtime directory and positive startup timeout`）都未能拉起；
   最终由**宿主按需拉起**恢复：本会话随后一次 CUA 调用触发（pid 40498，launchd 作业重新注册，`getCapabilities` 读数正常）。
+  这一段是编排方补做对照时的现场；证据索引的更正见 `.local/acceptance/2026-12-07-dsh-drag-probe/README.md` 的「补做实验与更正」。
 - 探针只读 + 观察：未改产品代码、未改断言 / 场景 / fixture、未改 `lib/**`、未改 shim 行为；未引入 `useSystemInput`。
 
 ## 后续（不在本 change 内）
@@ -40,6 +41,7 @@
 
 ## 证据（git 外）
 
-`.local/acceptance/2026-12-07-dsh-drag-probe/`：`README.md`（含 2026-12-07 13:10 的更正横幅与「补做实验与更正」段）、`ab-probe.{mjs,log}`、**`ab-probe-after-helper-stop.log`**、
-`suite-run/39-titlebar-identity/`、`H1/`–`H4/` 子目录。
+`.local/acceptance/2026-12-07-dsh-drag-probe/`：`README.md`（含 2026-12-07 13:10 的更正横幅与「补做实验与更正」段）、`ab-probe.{mjs,log}`、
+**`ab-probe-after-helper-stop.log`**、`drag-map.{mjs,log}`、`sampler.{swift,log}`、`hit-test.swift`、
+`suite-run/39-titlebar-identity/`、`H1/`–`H4/` 子目录（**`H4-cgevent-phase/README.md` 已加更正横幅：其中 Safari 读数与 helper 归因作废**）。
 注：`ab-probe.mjs` 等脚本的 import 指向本 change 的 worktree 路径；worktree 合并清理后需把 import 改指主 checkout（`scripts/acceptance/lib` 与 master 逐字节相同）才能复跑。

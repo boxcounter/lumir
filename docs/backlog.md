@@ -75,4 +75,4 @@
 
 - **`fix-block-math-partial-tree-dec05`**（2026-12-06 实现批）：K3 clean/merge 绑 `50697d34`（`.local/reviews/fix-block-math-partial-tree-dec05/k3-verdict.md`）；quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit0、完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit0；合并 `8c706dba` 后 master quick 13/13、native 990/991/02 为 3/3 PASS（19/6/8 断言，`.local/acceptance/2026-12-06-block-math-partial-tree-master-8c706dba/`）；delta = editor-live-preview 3 条 ADDED；released 否；已归档 `0c34d60d`，`--archived` PASS（0 条 MODIFIED / 0 段 / 人工恢复 0 / 声明认领 0；3 条 ADDED 已并入）。
 
-- **`fix-dsh-driver-drag-fidelity-dec07`**（2026-12-07 诊断型 change，零代码改动）：节点 1 已过（Alex 2026-12-07「批准。」）；结论：39 的窗口拖拽 Δ=(0,0) 不是 shim 缺陷、不是 DSH CUA helper、不是产品缺陷、不是 `lib/**` 语义——本机当前环境下合成鼠标拖拽不触发原生窗口拖拽，**根因未定**；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`（git 外）；`skip_specs: true` 无 delta，归档顺序无依赖。
+- **`fix-dsh-driver-drag-fidelity-dec07`**（2026-12-07 诊断型 change，零代码改动）：节点 1 已过（Alex 2026-12-07「批准。」）；结论：39 的窗口拖拽 Δ=(0,0) 不是 shim 缺陷、不是 DSH CUA helper（两条均已证伪且读数落盘）；**Safari 对照未落盘、产品侧未排除**——本机当前环境下合成鼠标拖拽不触发原生窗口拖拽，**根因未定**（详见该 change 的 `design.md`）；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`（git 外）；`skip_specs: true` 无 delta，归档顺序无依赖。

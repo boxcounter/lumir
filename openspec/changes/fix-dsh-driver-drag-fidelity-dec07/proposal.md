@@ -19,7 +19,7 @@ DSH 驱动（`scripts/acceptance/drivers/dsh/`，已随 `harness-agnostic-driver
    窗口没动。已由归档补记 `de8bb94c` 把归因从「间歇未归因」更新为「疑似 DSH 驱动拖拽通道保真缺陷，待查」。
    注意：DSH 侧曾有一轮（r6）通过，所以「疑似 / 待查」是恰当措辞，**不要**当成已坐实。
    另：REVIEW.md 记过一条产品侧成因（「标题栏内元素上的 mousedown preventDefault 会静默打断窗口拖拽」），
-   但今天 KimiCU 绿 ⇒ 该产品侧成因今天不成立。
+   但今天 KimiCU 绿 ⇒ **无证据指向该产品侧成因，但未排除**（见 `design.md`）。
 2. **瞬时 `WINDOW_CHANGED`**：场景 159 在 core 批里 67/99 处中断（`ToolCallError: WINDOW_CHANGED: Window moved or resized during capture; observe again`），
    单跑复验 99/99 PASS。shim 已对 AX 读 `-25201` 做 4 次 × 400ms 重试，但 `WINDOW_CHANGED` 没有同档处理。
 
