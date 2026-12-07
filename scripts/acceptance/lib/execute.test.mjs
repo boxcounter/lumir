@@ -4202,7 +4202,12 @@ async function runDragClassify(root, { controlMoves, targetMoves = false, contro
     if (controlMoves) current = { ...current, x: current.x + 80 };
     return "mode=5 target=600,21 cursor_before=680,61 cursor_after=760,61 frontmost=lumir";
   };
-  const tryForeground = async () => ({ frontmost, frontPid: frontmost ? 0 : 999, method: "test-stub", attempts: [] });
+  const tryForeground = async () => ({
+    frontmost,
+    frontPid: frontmost ? 0 : 999,
+    method: frontmost ? "already-frontmost" : "AXRaise",
+    attempts: frontmost ? [] : [{ method: "AXRaise", ok: false, detail: "测试桩：前台被别的 app 占用" }],
+  });
   const ctx = stubCtx(root, { cu, injectDrag, tryForeground });
   const ctrl = control ?? { x: 600, y: 21, dx: 80, dy: 0 };
   const scenario = {
@@ -4233,6 +4238,8 @@ test("window.moved:true 判红 → 控制拖拽动了 → FAIL（产品回归不
   const res = await runDragClassify(tmpRoot("drag-classify-fail"), { controlMoves: true });
   assert.equal(res.status, "FAIL", "控制点动了、目标点没动必须判 FAIL（不是 INVALID）");
   assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok), "FAIL 分支要落一条断言失败记录");
+  assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok && /目标 Δ=\(0,0\)/.test(r.detail ?? "")), "FAIL 记录要带目标 Δ");
+  assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok && /控制 Δ=\(80,0\)/.test(r.detail ?? "")), "FAIL 记录要带控制 Δ");
   assert.equal(res.injects.length, 1, "只应发生一次控制拖拽（do: note 不发拖拽）");
   assert.deepEqual(res.injects[0].from, { x: 608, y: 61 }, "控制点 (600,21) 折到屏幕点 = 窗口 (8,40) + 局部点");
 });
@@ -4254,17 +4261,26 @@ test("window.moved:true 判绿 → PASS 且零次控制拖拽（P3-2：控制拖
   assert.equal(res.injects.length, 0, "判绿时不得发生控制拖拽");
 });
 
-test("window.moved:true 判红 → 控制点落在窗口外 → FAIL（场景 oracle 失效，不是 INVALID）", async () => {
-  const res = await runDragClassify(tmpRoot("drag-classify-oob"), { control: { x: 2000, y: 21, dx: 80, dy: 0 } });
+test("window.moved:true 判红 → 控制点 x 落在窗口外 → FAIL（场景 oracle 失效，不是 INVALID）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-oob-x"), { control: { x: 2000, y: 21, dx: 80, dy: 0 } });
   assert.equal(res.status, "FAIL", "控制点越界必须 FAIL（不是 INVALID）");
   assert.equal(res.injects.length, 0, "越界时不得注入控制拖拽");
   assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok && /之外/.test(r.label ?? "")), "FAIL 理由要点名控制点越界");
+});
+
+test("window.moved:true 判红 → 控制点 y 落在窗口外 → FAIL（四条边都有判据）", async () => {
+  const res = await runDragClassify(tmpRoot("drag-classify-oob-y"), { control: { x: 600, y: 2000, dx: 80, dy: 0 } });
+  assert.equal(res.status, "FAIL", "控制点 y 越界必须 FAIL（不是 INVALID）");
+  assert.equal(res.injects.length, 0, "y 越界时不得注入控制拖拽");
+  assert.ok(res.records.some((r) => r.kind === "assert" && !r.ok && /之外/.test(r.label ?? "")), "y 越界 FAIL 理由要点名越界");
 });
 
 test("window.moved:true 判红 → 控制拖拽前前台丢失 → INVALID（前台丢失，不是「环境不能拖拽」）", async () => {
   const res = await runDragClassify(tmpRoot("drag-classify-fg-lost"), { frontmost: false });
   assert.ok(res.rejected instanceof InfraError, "前台丢失必须抛 InfraError");
   assert.match(res.rejected.message, /前台丢失/, "理由要写「前台丢失」");
+  assert.match(res.rejected.message, /当前前台 pid=999/, "理由要带当前前台 pid");
+  assert.match(res.rejected.message, /激活尝试：/, "理由要带激活尝试（与 hover 同口径）");
   assert.equal(res.injects.length, 0, "前台丢失时不得注入控制拖拽");
 });
 

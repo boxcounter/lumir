@@ -2687,7 +2687,8 @@ export async function runScenario(ctx, scenario) {
     const fg = await (ctx.tryForeground ?? tryForeground)(cu, ctx.pid, { retries: 2 });
     if (!fg.frontmost) {
       throw new InfraError(
-        `窗口拖拽类断言判红，控制拖拽前拿不到前台（环境项，前台丢失）：${detail}；控制拖拽未投递，不按「环境不能做原生窗口拖拽」判`,
+        `窗口拖拽类断言判红，控制拖拽前拿不到前台（环境项，前台丢失）：${detail}；当前前台 pid=${fg.frontPid ?? "未知"}；` +
+          `激活尝试：${foregroundWhy(fg)}；控制拖拽未投递，不按「环境不能做原生窗口拖拽」判`,
       );
     }
     const controlTo = { x: controlFrom.x + c.dx, y: controlFrom.y + c.dy };
