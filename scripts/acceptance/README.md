@@ -1491,7 +1491,7 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   `lib/ax.mjs` 的 `findNode` 把 `name` 直接当**裸正则源**（`new RegExp(name)`），只有 `help` 走
   `findByHelp` 的 `matcher()`（`/.../` 才解成正则）。写 `target: { role: AXButton, name: "/第一部分/" }`
   会让它去找字面量「/第一部分/」，永远找不到。两处口径统一之前，`target.name` 一律写裸正则源，
-  需要精确匹配就 `^…$` 锚定——锚定顺带解决另一个陷阱：`AXTextArea.value` 是整个文档文本，不加锚点
+  需要精确匹配就 `^…$` 锚定——锚定顺带解决另一个陷阱：`AXTextArea.value` 含编辑器渲染窗口内的全部正文，不加锚点
   的模式会把它也命中，`nth: 0` 取到的可能不是目标控件。
 - **`clickInNode` 的 `dx`/`dy` 是节点宽高的比例（0–1），不是像素**（`lib/execute.mjs` 的 `x + w*dx`）。
   要点「容器里的第 n 个孩子」得自己算比例，或改用 `{x, y}` 绝对坐标（截图像素空间）。
@@ -1543,7 +1543,7 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
 - **`target.name` 匹配的是 title / label / value 三个字段的「任一命中」**，其中 label 允许**一层
   嵌套括号**（M379 修，M184 finding：图片节点的 AX label 是整条 Markdown 引用原文 `![alt](path)`，
   旧正则截在第一个 `)` 上，`target.name` 照原文写永远匹配不上）。要精确匹配仍请用 `^…$` 锚定
-  ——`AXTextArea.value` 是整个文档文本，不加锚点的模式会把它也命中。
+  ——`AXTextArea.value` 含编辑器渲染窗口内的全部正文，不加锚点的模式会把它也命中。
 - **真机 AX 读不到非空值输入框的读屏名；密码框连值都是遮罩**（2026-10-25 场景 250 实测）：WKWebView
   把 `<input>` 的读屏名从 label / aria-label 切到**值**之后，节点上只剩 `= "值"` 可命中，因此
   `typeInNode` 的 `target.name` 必须写「注入前后都能命中」的交替正则（`provider id|kimi-work`、
