@@ -2,7 +2,23 @@
 
 - Change ID: add-wiki-ingest-lint-workflows
 - 日期: 2026-10-18
+- **状态: 撤回（2026-12-08）** —— 见下方「撤回记录」
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+> **撤回记录（2026-12-08）**
+>
+> **为什么不再推进**：Alex 2026-12-08 原话「这个取消不做了。」本 change 自 2026-10-28 起停在提案制品，
+> 从未进入实现（tasks 0/69）；节点 1 只裁了设计取舍 5 / 13 / 15 / 16，其余条目未通读放行。
+> 仓内没有任何实现落地：`src-tauri/src/wiki/` 不存在，`docs/specs/wiki-workflows.md` 未建，
+> `openspec/specs/` 没有 `wiki-workflows` capability（2026-12-08 核对）。
+>
+> **问题由谁承接**：无承接方。本 change 要降低的「LLM Wiki 维护靠个人纪律」门槛暂不由产品解决；
+> 它依赖的通用原语（cron、subagent、harness 写入闸）各自已有独立 change 与 living spec，不受本撤回影响。
+>
+> **遗留了什么**：① 本目录的 proposal / design / tasks / `specs/wiki-workflows/spec.md` 全文留档，作将来重启的输入；
+> ② 其中 2026-10-18 / 10-19 的四条节点 1 裁决（vault 配置用 JSON、不做原型、v1 图片只标注、零判断检查可 auto-fix）
+> 只对本 change 有效，重启时须重新确认；③ 没有验收场景、没有 living spec 增量、没有代码需要清理；
+> ④ git 外设计图景 `.local/design/harness-vision.md` 的「个人知识循环」场景不随本撤回改写。
 - 真源: `.local/design/harness-vision.md`（git 外设计图景，下称「真源」）的「场景：个人知识循环」与「调度策略」两节
 
 > **裁决留痕（2026-10-18，逐字）**
