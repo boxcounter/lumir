@@ -54,8 +54,10 @@
 > 本 change；该版本 release index 本机未留存、安装包未复核）；machine PASS：quick / visual 见上文第 4 条（`GATE RESULT: 13/13 PASS（SKIP 0）` / `GATE RESULT: 15/15 PASS（SKIP 0）`，均 exit 0）；
 > native PASS：235 / 236（指针见上文第 4 条；237 已退役）；archived：否（待归档）。
 >
-> **归档后**：〔待 lead 填：归档提交 hash、包装器输出、修链 N 处与逐条 from → to、`--archived` PASS
-> 读数与时间〕
+> **归档后**：归档提交 `f95cd1e3`（2026-12-07）；包装器输出 `keymap-commands: update` / `+ 3 added` / `~ 1 modified` /
+> `Totals: + 3, ~ 1, - 0, → 0` / `Specs updated successfully.`；归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接），
+> `openspec-links: PASS（校验 733 条相对链接，全部可达）`；`--archived improve-keybindings-lookup-oct24` 于 2026-12-07 20:16 输出
+> `PASS（…：1 条 MODIFIED，对比 17 段；人工恢复 0 段，声明认领 0 段）`。archived：是。
 
 ## Why
 

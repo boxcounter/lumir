@@ -104,7 +104,7 @@
       `tests/unit/copy.test.ts` 漂移门禁全绿
 - [x] 5.2 `docs/specs/config-reference.md`：本 change 不改 `[keys]` schema，未改该文件（不适用）
 - [x] 5.3 `docs/backlog.md`：实现批落一条归档跟踪记录（`improve-keybindings-lookup-oct24`）
-- [ ] 5.4 归档时 delta 相对 living spec 有新增内容，按 2026-10-25 裁决走节点 2 五要件（机器 +
+- [x] 5.4 归档时 delta 相对 living spec 有新增内容，按 2026-10-25 裁决走节点 2 五要件（机器 +
       独立评审，不送 Alex 人肉节点）；归档后跑
       `node scripts/openspec-archive-check.mjs --archived improve-keybindings-lookup-oct24` 并回填读数
       —— archive 由编排方执行，本分支不执行；本项留待归档后勾选
@@ -118,5 +118,5 @@
 - [x] 6.3 `bash scripts/gate.sh quick` 通过：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0
 - [x] 6.4 节点 2 前逐条对账：tasks 勾选状态 / spec 增量 / 实现三者一致；未勾项就地标注放弃原因
       —— 2026-12-07 本分支对账完成：delta / 当前实现一致（76 条命令取动态值、3 条 `when`、11 组、
-      菜单无 accelerator 且接同一 toggle）；未勾的 4.4 / 5.4 已就地写明退役 / 待复跑 / 待归档原因。
+      菜单无 accelerator 且接同一 toggle）；4.4 的 237 退役理由已就地写明，235 / 236 于 2026-12-07 复跑 PASS；5.4 于归档后勾选。
       存量核对明细见 proposal 的「节点 2 记录」第 5 条

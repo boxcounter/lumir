@@ -92,6 +92,6 @@
 
 ## 9. 归档（节点 2）
 
-- [ ] 9.1 五要件齐后由编排方执行 `node scripts/openspec-archive.mjs overlay-width-contract-oct24`，
+- [x] 9.1 五要件齐后由编排方执行 `node scripts/openspec-archive.mjs overlay-width-contract-oct24`，
       归档提交后跑 `--archived` 审计并回填；`docs/backlog.md` 的归档跟踪条目已由本分支改准。
       —— 本分支只备归档记录，不执行 archive；本项留待编排方归档后勾选
