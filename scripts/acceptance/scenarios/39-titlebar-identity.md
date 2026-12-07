@@ -45,16 +45,6 @@ steps:
         ax: { has: '/^([ \t]*)- \[\d+\] AXStaticText = "$appName"[^\n]*\n\1- \[\d+\] AXStaticText = "$appVersion"/' }
       - shot: 标识块-恢复宽窗
 
-  - name: 标识块上按下拖拽窗口成立（drag region 不被标识块阻断）
-    do: drag
-    target: { x: 120, y: 21 }
-    dx: 120
-    dy: 40
-    allowOutOfBounds: true
-    expect:
-      - label: 窗口位置随拖拽移动（Δ ≥ 8pt，动作前后 window_bounds 对比）
-        window: { moved: true, control: { x: 600, y: 21, dx: 80, dy: 0 } }
-
   - name: 主题 dark 下标识块同构（吃 token，零组件级覆盖）
     do: configWrite
     theme: dark
@@ -78,6 +68,16 @@ steps:
       - label: light 下标识块在
         ax: { has: "$appVersion" }
       - shot: 标识块-light-恢复
+
+  - name: 标识块上按下拖拽窗口成立（drag region 不被标识块阻断）
+    do: drag
+    target: { x: 120, y: 21 }
+    dx: 120
+    dy: 40
+    allowOutOfBounds: true
+    expect:
+      - label: 窗口位置随拖拽移动（Δ ≥ 8pt，动作前后 window_bounds 对比）
+        window: { moved: true, control: { x: 600, y: 21, dx: 80, dy: 0 } }
 ---
 
 ## 判据说明
@@ -104,6 +104,12 @@ steps:
   harness toggle（button）任一阻断元素上——与视觉层「盒内采样点都是拖拽区」同一套
   CLICKABLE_TAGS / INTERACTIVE_ROLES 判据。向量 (80,0) 只做水平最小位移，终点 (680,21) 仍在 1200pt 窗口内。
   **改标识块 / 标签栏 / toggle 的布局时，核对本点仍落在空拖拽区。**
+- **拖拽步骤在场景末尾（INVALID 会中止场景，2026-12-07 lead 判定）**：`window.moved: true` 判红后套件可能记
+  INVALID（环境不能做原生窗口拖拽），而 INVALID 会中止本场景后续步骤；因此把拖拽步骤移到三主题步骤之后——
+  dark / eink / 恢复 light 的 6 条断言先判完，环境判定只影响最后一步、不再吞掉主题同构断言。三主题步骤各自
+  `configWrite` 会重启 app，重启后套件按 `tauri.conf.json` 重新钉窗到 1200×800（`run.mjs` 的
+  `pinWindowSize(suiteWindowSize())`，39 不在 `NO_PIN_WINDOW_SCENARIOS`），故拖拽仍在 1200 宽布局下跑，
+  控制点 (600,21) 与视觉层结构断言的 1200 视口假设成立。
 - **主题截图三张**是 Alex 的过目证据（三主题同构的结构断言在 chromium 侧
   `tests/visual/scenes/titlebar-identity.spec.ts`，真机这里留观感证据）。
 
