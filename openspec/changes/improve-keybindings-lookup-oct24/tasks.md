@@ -22,6 +22,7 @@
       「键位速查（生效中）」（D656 起草期占位退为空号，见 deck「不复用编号」）
 - [x] 1.3 `src/keys.ts`：5 条带 `when` 的绑定各补 `whenKey`（详情全文）+ `whenShortKey`（行内短徽标），
       两份文案住文案表、面板不截断；`editor.focus-block-scroll` 保持无 `when`；零新命令 / 零新绑定
+      —— 2026-12-07 对账：当前带 `when` 的绑定为 3 条（Home / End / Escape），不变量与单测仍逐条成立
 - [x] 1.4 新增 `src/key-glyphs.ts`：`glyphOfToken`（`normalizeKey` 同源；Apple 顺序 `⌃⌥⇧⌘`；SHIFT_IMPLIED
       反解物理键；具名键表）
 - [x] 1.5 单测 `tests/unit/command-meta.test.ts`：键集 = `COMMAND_IDS`、无幻影、`labelKey` 在 `COPY`、
@@ -62,7 +63,8 @@
 
 - [x] 4.1 单测：语料不含来由（`M447` / 「已删除」零命中）；别名允许自然短语；行聚合（多键一行 / 未绑定
       一行 / scope 来源）；捕获归一化（含 Alt physical code）；空态三成因；计数分母 = 作用域筛选后的命令数
-- [x] 4.2 视觉场景 `m133-*`：空查询行数 = `COMMAND_IDS` 数（71）、每命令一行、多键合并、scope / 条件徽标、
+- [x] 4.2 视觉场景 `m133-*`：空查询行数 = `COMMAND_IDS` 数（实现时为 71，当前 master 76；断言取
+      `COMMAND_IDS.length` 动态值）、每命令一行、多键合并、scope / 条件徽标、
       未绑定行、查询 / 捕获 / 空态 / 详情、三主题结构断言；另含已捕获态重捕获、详情 `labelParams`
       插值与 `aria-expanded` false→true→false；结构化模式 15/15 PASS
 - [x] 4.3 像素基线：面板行模型变化让整页基线失效；before / after / diff 已备
@@ -71,13 +73,17 @@
       `scripts/visual/run.sh --update scenes/m133-describe-bindings.spec.ts` 仅重截
       `describe-bindings-panel-chromium-darwin.png`，其 sha256（c32d1aa4…）与批准材料的 after
       **逐字节相同**；其余 76 张基线的 sha256 与 mtime 均未变化
-- [ ] 4.4 真机验收场景（`scripts/acceptance/`）：新增 235（查询）/ 236（捕获）/ 237（键盘），同步
-      `COVERAGE.md`；r1 返修后真机 **3/3 PASS**，断言数按 `steps.md` 实际口径 **26 / 54 / 40**
-      （235 / 236 / 237），证据 `.local/acceptance/2026-10-24-m715/`。**未勾满，明确未验范围**：
+- [ ] 4.4 真机验收场景（`scripts/acceptance/`）：新增 235（查询）/ 236（捕获）/ 237（键盘）并同步
+      `COVERAGE.md`；2026-10-24 r1 返修后真机 **3/3 PASS**（26 / 54 / 40 断言）——**归档记录报告 PASS
+      （原证据 `.local/acceptance/2026-10-24-m715/` 已清理，当前不可复核）**。
+      **未勾原因与退役说明**：237 于 2026-10-27 由提交 `c050979f`（M750）退役——其键盘全程判据已在
+      低层逐条命中（`tests/visual/scenes/m133-describe-bindings.spec.ts` 的「键盘全程」测试覆盖 Tab 四停 /
+      PageDown / End / Esc 分层 / 焦点交还，单测覆盖其余），不再是真机判据；235 / 236 仍在，待编排方在
+      当前 master 复跑并回填 `.local/acceptance/.../status.txt` 指针后勾选。**既有的未验范围**：
       ① 菜单栏在 AX 通道点不到，菜单点击 → toggle 由 Rust 单测 + 视觉 `fireMenuCommand` 覆盖；
       ② `Home` 在块级横滚容器持焦时对 `scrollLeft` 的效果不可机读（AX 不暴露滚动偏移），场景 21
       只覆盖 End / Home 被容器消费；③ 已捕获态重捕获、⌃G/⌘/ 关闭例外、PageDown/PageUp 的视口行集
-      变化与 ⌃D 焦点交还可执行判据已补进 236/237
+      变化与 ⌃D 焦点交还可执行判据已补进 236（237 退役后由 m133 视觉场景承接）
 - [x] 4.5 `bash scripts/gate.sh quick` 全绿：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（日志
       `/tmp/m715-gate-quick-baseline.log`；13 项含 cargo fmt/clippy/test、tsc/unit、perf fixture、
       acceptance 语法、docs-check、openspec validate）
@@ -86,6 +92,7 @@
       `/var/folders/z5/r89bpbqn13v64t09ngnk03200000gn/T/lumir-gate-visual-regression.aNikpNG2HO`）；
       m133 基线 update 后全量复跑，未再出现任何像素红
 - [x] 4.7 性能 / 手感：真机 235 / 237 打开 71 行、连续输入查询与键盘导航无运行失败；手感 / 密度归 Alex
+      —— 2026-12-07 对账：237 已于 2026-10-27 退役（见 4.4），当前面板为 76 行；性能 / 手感结论不变
 
 ## 5. 文档与登记
 
@@ -93,8 +100,10 @@
       `tests/unit/copy.test.ts` 漂移门禁全绿
 - [x] 5.2 `docs/specs/config-reference.md`：本 change 不改 `[keys]` schema，未改该文件（不适用）
 - [x] 5.3 `docs/backlog.md`：实现批落一条归档跟踪记录（`improve-keybindings-lookup-oct24`）
-- [ ] 5.4 归档时 delta 相对 living spec 有新增内容，走人肉节点 2；归档后跑
-      `node scripts/openspec-archive-check.mjs --archived improve-keybindings-lookup-oct24`
+- [ ] 5.4 归档时 delta 相对 living spec 有新增内容，按 2026-10-25 裁决走节点 2 五要件（机器 +
+      独立评审，不送 Alex 人肉节点）；归档后跑
+      `node scripts/openspec-archive-check.mjs --archived improve-keybindings-lookup-oct24` 并回填读数
+      —— archive 由编排方执行，本分支不执行；本项留待归档后勾选
 - [x] 5.5 信息卫生：新增文案 / 场景 / 截图全为合成数据，无真实 vault 内容；改动面 text 级清扫通过
 
 ## 6. 验证
@@ -103,4 +112,7 @@
       `GATE PASS openspec-validate` 一行）
 - [x] 6.2 `bash scripts/docs-check.sh` 通过（含在 gate quick 的 `GATE PASS docs-check` 一行）
 - [x] 6.3 `bash scripts/gate.sh quick` 通过：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0
-- [ ] 6.4 节点 2 前逐条对账：tasks 勾选状态 / spec 增量 / 实现三者一致；未勾项就地标注放弃原因
+- [x] 6.4 节点 2 前逐条对账：tasks 勾选状态 / spec 增量 / 实现三者一致；未勾项就地标注放弃原因
+      —— 2026-12-07 本分支对账完成：delta / 当前实现一致（76 条命令取动态值、3 条 `when`、11 组、
+      菜单无 accelerator 且接同一 toggle）；未勾的 4.4 / 5.4 已就地写明退役 / 待复跑 / 待归档原因。
+      存量核对明细见 proposal 的「节点 2 记录」第 5 条

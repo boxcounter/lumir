@@ -34,6 +34,9 @@
 
 - `em` 的基准是**元素自身的 font-size**（含 `--lumir-hp-scale`）：`34em` 在 12px 基线下
   408px，在 2.13 档 12×2.13×34 ≈ 869px。
+- **存量更新（2026-11-25）**：⌘P 已由 `add-quick-open-directory-stable-nov25` 改为独立
+  `clamp(26em,50vw,56em)` + `max-width: calc(100vw − 28px)`（living `quick-open` 条）；本表 L 档的
+  26em 上限仍适用于 TOC / vault / 会话 / 选择器。
 - 「可用」= 宿主宽 − 2×inset（inset 8px）。harness 浮层的宿主是 **pane**（`.lumir-harness`），
   不是视口——pane 是 `overflow: hidden`，越界即被裁（O1）；`position: fixed` 的会话浮层
   宿主是视口（其包含块不落在裁切祖先里，O3）。
@@ -91,7 +94,7 @@ DOM 侧的三个适配函数（同模块，单测只覆盖纯函数）：
 
 | 组件 | 现在 | 目标 | 机制 |
 |---|---|---|---|
-| `.lumir-qo` / `.lumir-toc` | 定值 300px | `min(26em, 100vw − 28px)` ≈ 325px | 纯 CSS；容器 `font-size: --fs-ui-s` 作 em 基准 |
+| `.lumir-qo` / `.lumir-toc` | 定值 300px | `min(26em, 100vw − 28px)` ≈ 325px（⌘P 2026-11-25 起改 `clamp(26em,50vw,56em)`，见 §2 存量更新） | 纯 CSS；容器 `font-size: --fs-ui-s` 作 em 基准 |
 | `.lumir-qo` 行 | 全文 + 尾省略、无 title | 目录前缀（可中段省略）+ 文件名（不收缩）+ `title` | DOM 两段 + flex 收缩比，textContent 仍是完整路径 |
 | `.vault-pop` | 定值 320px | `min(320px, 100vw − 16px)` | 纯 CSS |
 | `.lumir-hp-ctxpop` | 定值 224 / 只缩 | 内容驱动 + 34em + 下限 224 | CSS `max-content` + JS helper |
@@ -145,7 +148,7 @@ DOM 侧的三个适配函数（同模块，单测只覆盖纯函数）：
 | unit（纯函数） | 宽度 ∈ `[floor, min(cap, avail)]`、不拉伸、两侧位移最小、换边生效、幂等 | host 240/320/420/700 × natural 140/240/490 × fontSize 12/25.56 网格；两侧都不够宽的负例 |
 | unit（注册表） | 浮层壳（`position: absolute/fixed` + `box-shadow: var(--shadow-raise)`）全部登记；登记条目全部存在；L/P 档无裸 px `width`；随字号缩放的条目必须有 `em` 上限 | 新增未登记浮层 / ctxpop 改回 `width:224px` / 删 em 上限 / 僵尸条目，逐条造红 |
 | visual（chromium 结构层） | 浮层包围盒 ⊂ pane（±0.5）；`scrollWidth ≤ clientWidth`；行内文件名节点可见；宽度 ≈ `min(cap, avail)`；2.13 档不越界；resize 后重夹 | fixture 含 ≥60 字符深路径、长模型名、长会话名；2.13 档走真实 `font_size: 32` 配置 |
-| acceptance（真机） | ⌘P 长路径浮层宽度 ≥ 320 且 `painted`；ctxpop 长读数宽度 ≥ 240、不折行、`painted` | 读数 fixture 用长读数（112.7k/131k）；对照现有「1k/131k 只剩 5px 余量」的最小内容锚 |
+| acceptance（真机） | ⌘P 长路径输入面宽度 ≥ 450（现行 231）且 `painted`；ctxpop 只判翻出 / 内容 / 绘制 / 收起（宽度与行数在 WKWebView AX 里不可量，归 chromium 矩阵） | 读数 fixture 用长读数（112.7k/131k）；对照现有「1k/131k 只剩 5px 余量」的最小内容锚 |
 
 ## 7. 备选方案（未采纳）
 

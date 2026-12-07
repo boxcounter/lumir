@@ -14,7 +14,8 @@
       —— 2026-10-24 Alex 原话「现在就认可。」：D1–D5 全部按提案「倾向」侧落地，无否决项
 - [x] 0.4 裁决结果回填 proposal 的「评审记录」块（逐字），按裁决修正 design 与 delta
       —— 原话已回填 proposal 开头评审记录块与「节点 1 追认材料」；无否决项 ⇒ design / delta 零改动。
-      节点 2（归档评审）仍未开始，不在本次回填范围内
+      节点 2（归档放行）按 2026-10-25 裁决走机器 + 独立评审（五要件记录见 proposal「节点 2 记录」），
+      不在本次回填范围内
 
 ## 1. 几何 helper（`src/overlay-placement.ts`）
 
@@ -28,6 +29,8 @@
 ## 2. CSS 档位
 
 - [x] 2.1 `src/style.css`：`.lumir-qo` / `.lumir-toc` 宽度 `min(26em, 100vw − 28px)`，容器字体基准 12.5px
+      —— 2026-12-07 存量对账：⌘P 的宽度已由 2026-11-25 归档的 `add-quick-open-directory-stable-nov25`
+      改为 `clamp(26em,50vw,56em)`（TOC 仍 26em），delta 已按现行 `quick-open` 条改准
 - [x] 2.2 `src/style.css`：`.vault-pop` 宽度 `min(320px, 100vw − 16px)`
 - [x] 2.3 `src/style.css`：⌘P 行的两段结构（`.lumir-qo-dirs` 可中段省略 / `.lumir-qo-name` 不先收缩）
 - [x] 2.4 `src/harness-panel.css`：ctxpop / permpop / effhint / selpop / sesspop 改内容驱动
@@ -80,12 +83,15 @@
 - [x] 8.3 `scripts/gate.sh visual`（同上；像素层只看本地）
 - [x] 8.4 `bash scripts/docs-check.sh` / `npx openspec validate --all --strict`
 - [x] 8.5 真机跑 231 / 232，证据落 `.local/acceptance/`
-      —— **2026-10-24 两条场景真机 PASS（0 FAIL）**：231（⌘P 长路径，5 断言；输入面几何
-      ≥280 截图 px 的判据成立）、232（ctxpop 长读数，11 断言；绘制段亮度跨度 97 ≥ 60）；
-      证据 `.local/acceptance/2026-10-24-m711/{231-quick-open-long-path-width,232-harness-ctxpop-width}/`
+      —— **2026-10-24 两条场景真机 PASS（0 FAIL）**：231（⌘P 长路径，5 断言；输入面几何判据成立）、
+      232（ctxpop 长读数，11 断言；绘制段亮度跨度 97 ≥ 60）。**归档记录报告 PASS（原证据
+      `.local/acceptance/2026-10-24-m711/` 已清理，当前不可复核）**；231 的 `minWidth` 已随
+      2026-11-25 的 `add-quick-open-directory-stable-nov25` 改为 450（50vw 档），归档前由编排方在当前
+      master 复跑并回填新指针
 - [x] 8.6 证据与完工报告对账后提交（source only），TowerComplete
 
 ## 9. 归档（节点 2）
 
-- [ ] 9.1 节点 2 归档评审通过后 `openspec archive overlay-width-contract-oct24`，并在 `docs/backlog.md`
-      落一条归档跟踪条目（批次收尾执行；本 change 活跃期不动 backlog）
+- [ ] 9.1 五要件齐后由编排方执行 `node scripts/openspec-archive.mjs overlay-width-contract-oct24`，
+      归档提交后跑 `--archived` 审计并回填；`docs/backlog.md` 的归档跟踪条目已由本分支改准。
+      —— 本分支只备归档记录，不执行 archive；本项留待编排方归档后勾选

@@ -12,7 +12,8 @@ C 紧凑档（单行定长内容）、L 单行列表档（逐行单行、放不�
 宽度上限 SHALL 用 `em`（相对浮层自身 font-size）表达的前提是**该浮层的文字随字号缩放**（本仓即
 `--lumir-hp-scale`，由编辑器字号驱动）：这类浮层 MUST NOT 用写死的 px 同时承载「短内容不空旷」与
 「放大档不折行」两个目标。不随字号缩放的浮层（编辑器 chrome 的输入面 / 菜单）SHALL 用
-`min(<约定宽>, <视口或宿主相对宽>)` 这类相对形式，MUST NOT 只写一个裸 px 宽。
+`min(<约定宽>, <视口或宿主相对宽>)` 或 `clamp(<em 下限>, <视口比例>, <em 上限>)` +
+`max-width: <视口相对宽>` 这类相对形式，MUST NOT 只写一个裸 px 宽。
 
 「可用区」SHALL 是浮层**所属 pane** 的矩形（harness 浮层）或视口（`position: fixed` 且包含块不落在裁切
 祖先里的浮层），统一扣两侧 inset（8px）。浮层需要横向移位时，SHALL 在「左缘对锚点左缘」与「右缘对锚点
@@ -45,7 +46,10 @@ absolute|fixed` 与浮层 elevation 配方（`box-shadow: var(--shadow-raise)`�
 - **WHEN** vault 里存在一条 60 字符以上的深层路径（`areas/work/clients/acme/2026/q4/meetings/…-final-v2.md`），
   用户在快速打开浮层里输入能命中它的查询串
 - **THEN** 行的目录前缀在放不下时中段省略，**文件名整段可见**（不被尾部省略号吃掉），行元素带
-  `title` 全路径；浮层宽度不超过 `min(26em, 视口 − 28px)` 且不随输入抖动
+  `title` 全路径；⌘P 浮层宽度按 `quick-open` 的现行合同 `clamp(26em,50vw,56em)` +
+  `max-width: calc(100vw − 28px)` 取值且不随输入抖动（2026-11-25 起；本 change 原定的 26em 约定宽
+  已由 `add-quick-open-directory-stable-nov25` 取代）；同一 `.lumir-toc` 元素（大纲）仍不超过
+  `min(26em, 视口 − 28px)`
 
 #### Scenario: 说明浮层按内容长到可读上限
 
