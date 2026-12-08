@@ -105,5 +105,5 @@
 - [x] 7.5 P3-2（制品口径）：design §1/§2 旧表述改准（改 live 一处 + 新增种子记录）、proposal
       「不影响的既有行为」去掉「不改 JSONL 记录格式」、harness.rs 的 design §9→§6 与
       `resume_session` 文档补种子
-- [ ] 7.6 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests` + `withdraw_tests`（新 tip）
+- [x] 7.6 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests`（28 passed）+ `withdraw_tests`（35 passed）（新 tip `5f614a46`；读数见 mission 证据目录）
 
