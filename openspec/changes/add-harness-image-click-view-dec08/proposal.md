@@ -1,0 +1,83 @@
+# Proposal: harness 面板里的图片卡可点击放大查看
+
+- Change ID: add-harness-image-click-view-dec08
+- 日期: 2026-12-08
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+> **裁决留痕（2026-12-08）**：Alex 要求「harness pane transcript 与 composer 里的图片可以点击看大图」。
+> 本 change 只做查看入口，不改图片的落盘、投递、编号、卡片布局与遮罩视觉。
+
+## Why
+
+harness 里现在有两类图片卡：transcript 的用户消息图片卡与 composer 输入区图片卡（`src/harness-panel.ts` 的
+`createImageCardEl`，约 L5391–L5467）。两者都只渲染一个 96px 宽的缩略图 + 元信息行：composer 卡带 `@`（插入引用）与
+`×`（移除），transcript 卡无按钮；**没有任何打开大图的路径**。用户贴了一张截图后，只能看缩略图，想确认细节（例如报错文字、
+表格某个数字）没有入口。
+
+现有素材已经具备：缩略图字节是 `harness_read_image` 读回的**原图**（内容寻址文件），以 blob URL 挂到 `<img>` 上，
+CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话框语义、三条关闭路径、焦点归还、Esc 层栈、三主题），
+编辑器内图片与独立图片标签都在用它。因此这是一个**纯呈现接线**的 change：把缩略图接到既有遮罩上，新增零后端命令、
+零字节读取路径、零新视觉语言。
+
+## What Changes
+
+1. **新增查看入口**（ADDED `harness` 能力「harness 图片卡的放大查看」）：transcript 与 composer 图片卡的**已加载缩略图**
+   单击打开既有 lightbox；加载中 / 读回失败（`?` 占位）没有打开路径（没有可用 src 就没有监听）。
+2. **触发与既有手势的边界**：composer 的 `@` / `×` 各自消费点击、不触发放大；transcript 卡缩略图即唯一入口；
+   单击不改 composer 选区 / caret / 草稿，不触发卡片的其它动作。
+3. **图像源**：放大图取该缩略图 `<img>` 的**同一 blob URL**（原分辨率、已解码）；不重读字节、不读发送期派生图。
+4. **焦点与关闭**：复用既有遮罩的模态语义与三条关闭路径；关闭后焦点回到触发缩略图（卡已重建 / 移除时回到 composer 或面板的
+   焦点回落点，不丢给 `<body>`、不回编辑器正文）。
+5. **键盘**：缩略图可 Tab 到达，`Enter` / `Space` 打开；读屏名含 `Image N` 与文件名；聚焦态复用既有 focus-visible 口径。
+6. **主题与视觉**：不新增颜色 / 尺寸 / 组件；遮罩用既有 `--scrim`，图片本体无滤镜 / 反色；eink 与既有编辑器 lightbox 同形
+   （design.md 的「视觉保真」节给出可对账口径）。
+7. **本版不做多图导航**：每次只打开被点的那一张；不引入跨消息的图像集合（裁决点 D2）。
+
+## Non-goals
+
+- 不做上一张 / 下一张、缩放控件、手势缩放、拖拽平移、旋转、「另存为」。
+- 不加载 assistant 消息里 Markdown 图片节点的远程 URL（既有隐私 / CSP 口径：`Image` 节点按转义文本呈现），
+  因此它们没有可放大的 `<img>`。
+- 不改图片卡布局 / 缩略图尺寸 / 编号徽标 / 元信息行 / `@` / `×` 的位置与热区；不改落盘、投递、JSONL、草稿。
+- 不改编辑器内图片与独立图片标签的既有**双击**手势；harness 卡用单击（裁决点 D1）。
+- 不把 lightbox 改成可复用的通用组件库，不重写它的状态机；只增加「每次打开可指定焦点归还目标」这一条能力。
+
+## Impact
+
+- 影响的 specs：`harness`（1 条 ADDED）；`attachment-display` 的既有 lightbox 合同被复用但不改语义（无 delta）。
+- 影响的代码 / 系统：`src/harness-panel.ts`（缩略图点击 / 键盘 / 焦点归还）、`src/lightbox.ts`（`open` 增加可选的
+  每次打开焦点归还目标，默认仍是编辑器）、`src/main.ts`（把遮罩实例注入面板）、`src/harness-panel.css`（缩略图 cursor /
+  focus-visible 与既有主题口径）、`src/bindings/**` 无变化、`tests/unit/{lightbox,harness-*,image-viewer}.test.ts`、
+  `tests/visual/scenes/m440-harness-image-card.spec.ts` 或新增场景。
+- 关联约束：ADR 0002 第 6 条（遮罩惰性建立，打开 / 关闭不进文档打开路径）、ADR 0003 第 3 条（不改写文档 / 草稿）、
+  `docs/process/openspec-workflow.md`「有原型时的设计合同：视觉保真必填」——本 change 没有 HTML 原型，但 design.md 仍按该节
+  逐表面写视觉口径（布局 / 状态 / 字层级 / 三主题）。
+- 视觉门禁：动过 `src/harness-panel.css` 与交互，必须本地跑 `scripts/gate.sh visual`；若新增视觉场景或基线变化，
+  基线更新是**人肉裁决点**，停手交 Alex 过目。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
+| released | 否 | 〔本批不打包 / 版本号 + release index〕 |
+| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
+| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
+| archived | 否 | 否：待归档 |
+
+未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
+workflow「归档记录要求」的两段仍须写进本节。
+
+## 裁决点（按推荐优先）
+
+1. **触发手势**：推荐**单击缩略图**——harness 图片卡上没有任何单击动作，单击更可发现，且 `@` / `×` 是显式按钮、各自消费事件；
+   备选是**双击**，与编辑器内图片的既有手势一致，但可发现性差，且 composer 卡已有 `mousedown preventDefault` 的选区保护，
+   双击要额外处理首击不丢焦点。
+2. **多图导航**：推荐**本版不做**，每次只开被点的那一张（复用既有单图遮罩，零新状态）；备选是在同一消息的图片间用 ←/→ 导航，
+   需要把「消息内图序」注入遮罩并新增键盘绑定，超出「接线」范围。
+3. **键盘入口**：推荐**做**（缩略图可 Tab、Enter / Space 打开）——这与可访问性口径一致，且成本仅一个 `tabIndex` 与一个按钮语义；
+   备选是像编辑器内图片一样只支持鼠标打开（现状），但 harness 是长时间键盘操作的界面。
+4. **assistant Markdown 图片**：推荐**排除**（既有隐私口径不加载模型给出的图片 URL，保持 `Image` 节点文本化）；备选是加载并放大，
+   但这会打开远程图片请求面，属另一项安全裁决，不在本 change。
