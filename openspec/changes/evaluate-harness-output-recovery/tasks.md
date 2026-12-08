@@ -76,6 +76,12 @@
 - [ ] 7.1 Tier 1 筛查：三候选 × DeepSeek × 主任务族 × 每臂 8 对；只做停滞 / 继续判断，不采纳
 - [ ] 7.2 Tier 2 确认：达到继续条件的候选跑主族 20 对 + 守门族 10 对
 - [ ] 7.3 确认 provider（`claude-opus-5-5`）：只对 DeepSeek 达标的候选跑 12 对，方向一致才采纳
+      —— **候选 B（2026-12-08，deepseek-flash）**：Tier 1 8 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier1/b/deepseek-tier1-20261208T034428/TIER1-SUMMARY.md`）
+      两臂 8/8、G=0、token 比值 0.913（区间 0.673–1.153），按 §6.5 继续；Tier 2 主族 20 对 + 守门族 10 对
+      （`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier2/b/TIER2-SUMMARY.md`）两臂全部成功、G=0 < 3、G_mid=0、token 比值 0.981 ⇒ **`reject`**；确认 provider 不适用、未跑。
+      独立结果审计逐数复算确认（`.tower/comms/reviews/audit-exp-harness-output-recovery-b-results-r1.md`，四处轻微差异已修）。
+      可重启条件：对照臂无法低成本补读尾部的任务设定，或以成本为主判据重新预注册（新实验，不得合并）。
+      运行器评审 r1–r4（`.tower/comms/reviews/review-exp-harness-output-recovery-b-runner-r*.md`）；协议偏离清单 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/b-deviations.md`（1–22 条）。
 - [ ] 7.4 三项独立结论记录：`adopt` / `reject` / `undecided` + 依据 + 可重启条件；报告附每臂
       成功率区间、配对不一致表、成本中位数与区间
 - [ ] 7.5 协议偏离清单：任何改判据 / 补跑 / 换模型 / 换 fixture 均逐条记录
