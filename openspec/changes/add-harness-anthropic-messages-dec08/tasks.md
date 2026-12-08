@@ -36,7 +36,7 @@
 
 - [ ] 4.1 `llm_response` 增记可选键 `stop_reason`；`session_open.wire_api` 记 `anthropic_messages`
 - [ ] 4.2 `wire_diagnostic` 新 code（`foreign_reasoning_dropped` / `thinking_prefix_mismatch_dropped` / `dangling_tool_use` / `invalid_tool_arguments`）经既有 sidecar 路径落盘
-- [ ] 4.3 `Session` 增「思考下限」内存字段；`Request` 携带它；`turn.rs` 在收到 `thinking_prefix_mismatch_dropped` 诊断后回写；翻译层对下限之前的项不带思考块
+- [ ] 4.3 `Session` 增「思考下限」内存字段；`turn.rs` 每次请求前经 `LlmClient::set_thinking_floor` 写给 client（**实现偏离**：design / 本条原文写「`Request` 携带它」，改用 trait 方法以免改动 20 余处 `Request` 构造点，语义不变），收到 `thinking_prefix_mismatch_dropped` 诊断后回写会话；翻译层对下限之前的项不带思考块
 - [ ] 4.4 其余 `turn.rs` 流程（入队顺序、steer 收口、压缩、撤回）一行不改；单测证明 canonical 序列与改动前逐字节相同
 
 ## 5. 前端与设置面
@@ -48,7 +48,7 @@
 
 ## 6. 单测（cargo / vitest，合成 fixture）
 
-- [ ] 6.1 解析 fixture（design §4.1 清单）：每个 SSE 字节流断言 text / reasoning 分片、calls、reasoning 项（含 `at`）、usage、error kind、终态
+- [ ] 6.1 解析 fixture（design §4.1 清单；fixture 放 `src-tauri/tests/harness-fixtures/anthropic/`，沿用该目录既有惯例而非原文的 `tests/fixtures/anthropic/`）：每个 SSE 字节流断言 text / reasoning 分片、calls、reasoning 项（含 `at`）、usage、error kind、终态
 - [ ] 6.2 翻译黄金测试：D5 表每一行至少一条，含 `at` 插回的多种位置、foreign reasoning 丢弃、悬空 / 孤立调用、图片、末条 user 不变量
 - [ ] 6.3 usage 映射：带 / 不带 cache 字段、`message_delta` 累计覆盖、ctx% 与 cache% 的端到端算例（`UsageSnapshot` 同键同值不变量不动）
 - [ ] 6.4 steer 抢占 canonical 序列（取自 `steer_tests.rs` 同形）翻译后：tool_result 在前、并入 user 文本

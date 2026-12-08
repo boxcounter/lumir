@@ -44,7 +44,12 @@ export function providerEntry(preset: ProviderPreset, fields: ProviderFields = {
     model,
     base_url: fields.base_url ?? null,
     models,
-    wire_api: fields.wire_api ?? (preset === "generic" ? "chat_completions" : "responses"),
+    wire_api:
+      fields.wire_api ??
+      (preset === "generic" ? "chat_completions" : preset === "anthropic" ? "anthropic_messages" : "responses"),
+    // anthropic_messages 方言的两个可选键（缺省值与 Rust `HarnessProviderConfig::empty` 同态）。
+    prompt_cache: "auto",
+    max_tokens: 32000,
     fixture: fields.fixture ?? null,
     configured: false,
   };

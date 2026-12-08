@@ -214,7 +214,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
 }
 
 /** 草稿层的预设能力（camelCase；视图从快照的 snake_case 映射一次，测试直接用草稿形状）。 */
-function metaOf(_id: string, preset: "kimi" | "deepseek" | "generic" | "mock") {
+function metaOf(_id: string, preset: "kimi" | "deepseek" | "anthropic" | "generic" | "mock") {
   const found = PRESETS.find((item) => item.preset === preset)!;
   return {
     officialBaseUrl: found.official_base_url,
