@@ -1875,7 +1875,7 @@ Enter + ⌘S 保存），期望值来自 `tests/unit/editing-oracle-model.ts` �
 `scripts/acceptance/stubs/anthropic-stub.mjs` 是合成的 Anthropic Messages 兼容桩（不需要 Key、只监听 127.0.0.1）：按官方文档规则
 **校验请求**（tool_result 在前、思考块逐字节回带、末条为 user、无本地字段泄漏、必带 `x-api-key` 与 `anthropic-version`），
 违规回 400，所以场景里「终答出现」就是客户端发送体合法的正观测。套件**不托管**它——跑场景 915 前先起：
-`node scripts/acceptance/stubs/anthropic-stub.mjs --port 4519`（可加 `--log <jsonl>` 记录收到的请求体、`--no-key`）；
+`node scripts/acceptance/stubs/anthropic-stub.mjs`（缺省端口 4631，避开 `LUMIR_ACCEPTANCE_PORT`；`--port` / 环境变量 `LUMIR_ANTHROPIC_STUB_PORT` 可改，但场景 915 的 `base_url` 写死端口、改端口须同步改场景；可加 `--log <jsonl>` 记录收到的请求体、`--no-key`）；
 重复运行前重启它（STUB-OVERLOAD 计数与缓存写状态是进程级的）。桩自身的规则由
 `node --test scripts/acceptance/stubs/anthropic-stub.test.mjs` 钉死（挂在 `check-suite.sh` 里，每条违规 ⇒ 400 即反向必红）。
 桩只证明「客户端按文档规则发请求」，**不证明**真实端点接受——那归真实端点冒烟（需要 Alex 提供 Key，见该 change 的 tasks §8）。

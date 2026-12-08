@@ -3282,6 +3282,12 @@ const COPY_TABLE = {
     zh: "anthropic_messages 方言的 Base URL 不含 /v1（端点已是 Base URL 加 /v1/messages），当前会请求 /v1/v1/messages；请去掉末尾的 /v1",
     en: "The anthropic_messages Base URL has no /v1 (the endpoint is the Base URL plus /v1/messages), so this would request /v1/v1/messages; remove the trailing /v1",
   },
+  // D1144：anthropic_messages 方言下端点拒绝缓存字段的兜底文案（design D7；事件载荷没有 params 通道，
+  // 因此不含具体 provider id——完整人话含 id 与端点原文，随 message 进日志与留存）。
+  D1144: {
+    zh: "端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把该 provider 的 harness.providers.<provider id>.prompt_cache 设为 \"off\" 后重试（缺省为 auto）；端点的原始错误见会话留存。",
+    en: "The endpoint rejected the cache field (cache_control). In config.json, set harness.providers.<provider id>.prompt_cache to \"off\" for this provider and retry (the default is auto). The endpoint's original error is kept in the session record.",
+  },
   // D1137–D1138：anthropic_messages 方言的两个终态错误（ERROR_COPY，经 `errorText` 取值，无占位）。
   D1137: { zh: "模型拒绝了这次请求", en: "The model declined this request" },
   D1138: {
@@ -3329,6 +3335,7 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_withdraw_tail_notice: "D1067",
   harness_withdraw_copy_exists: "D1088",
   harness_refusal: "D1137",
+  harness_cache_control_rejected: "D1144",
   harness_prompt_cache_invalid: "D1139",
   harness_prompt_cache_unsupported: "D1140",
   harness_max_tokens_invalid: "D1141",

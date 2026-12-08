@@ -5,7 +5,8 @@ tier: full
 title: anthropic_messages 方言端到端（本地桩端点）：思考块 + 并行工具往返、stop_reason 与 cache usage 留存、cache_control 被拒时的用户文案点名 prompt_cache
 open: harness-note.md
 marker: "HNL-ALPHA"
-# 前置：先起桩端点（不需要任何 Key）：node scripts/acceptance/stubs/anthropic-stub.mjs --port 4519
+# 前置：先起桩端点（不需要任何 Key）：node scripts/acceptance/stubs/anthropic-stub.mjs（缺省端口 4631，避开 LUMIR_ACCEPTANCE_PORT；
+# 改端口须同步改下面 rawProviders.base_url——front-matter 没有端口占位符）
 # 桩按 Anthropic 官方文档规则校验请求（tool_result 在前 / 思考块逐字节回带 / 末条为 user / 无本地字段泄漏），违规即回 400，
 # 因此「STUB-FINAL 出现」本身就是客户端发送体合法的正观测。
 config:
@@ -14,7 +15,7 @@ config:
     rawProviders:
       stub:
         preset: generic
-        base_url: "http://127.0.0.1:4519"
+        base_url: "http://127.0.0.1:4631"
         wire_api: anthropic_messages
         api_key: "synthetic-acceptance-key"
         model: claude-synthetic
@@ -64,7 +65,31 @@ steps:
       not: ["/AXButton \\(停止\\)/"]
     timeoutMs: 15000
 
-  - name: 第二轮：桩拒绝缓存字段（STUB-CACHE-REJECT：带顶层 cache_control 即 400）
+  - name: 第二轮：历史里已有思考块时遇前缀校验失败（STUB-MISMATCH：桩见思考块即回官方文案的 400）
+    do: typeInNode
+    target: { role: AXTextArea, name: "问点什么|STUB-MISMATCH" }
+    text: "STUB-MISMATCH"
+  - name: 发送
+    do: key
+    key: enter
+  - name: 等兜底重发后的回答（客户端丢弃全部思考块重发一次，design D10）
+    do: waitFor
+    waitFor:
+      has: ["STUB-ANSWER STUB-MISMATCH"]
+    timeoutMs: 30000
+    expect:
+      - label: 重发成功：回答渲染，面板没有错误行
+        ax: { has: "STUB-ANSWER STUB-MISMATCH" }
+      - label: 兜底诊断 thinking_prefix_mismatch_dropped 落 sidecar 留存
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '"code":"thinking_prefix_mismatch_dropped"' }
+
+  - name: 等回合收口
+    do: waitFor
+    waitFor:
+      not: ["/AXButton \\(停止\\)/"]
+    timeoutMs: 15000
+
+  - name: 第三轮：桩拒绝缓存字段（STUB-CACHE-REJECT：带顶层 cache_control 即 400）
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|STUB-CACHE" }
     text: "STUB-CACHE-REJECT"
@@ -74,11 +99,11 @@ steps:
   - name: 等错误行出现
     do: waitFor
     waitFor:
-      has: ["harness.providers.stub.prompt_cache"]
+      has: ["prompt_cache"]
     timeoutMs: 30000
     expect:
-      - label: 用户可见错误点名配置键 harness.providers.stub.prompt_cache（拒绝兜底，design D7）
-        ax: { has: "harness.providers.stub.prompt_cache" }
+      - label: 用户可见错误点名配置键 prompt_cache（拒绝兜底 D1144，design D7；固定文案写 <provider id> 而非具体 id）
+        ax: { has: "harness.providers.<provider id>.prompt_cache" }
       - label: 并说明设为 off 即可关闭
         ax: { has: "off" }
       - label: 本轮被拒的请求只发了一次、没有自动重试：留存里 STUB-CACHE-REJECT 的 llm_request 只有一条
@@ -99,10 +124,12 @@ steps:
 
 ## 运行方式与已知边界
 
-- 先起桩：`node scripts/acceptance/stubs/anthropic-stub.mjs --port 4519`（套件不托管它；场景用的端口写死在 `rawProviders` 里）。
+- **覆盖范围（如实）**：本场景覆盖 design §4.2 的 ① 思考 + 并行工具往返、④ 前缀校验兜底、⑤ 的留存一半（`cache_write_tokens` 非零，未断言上屏 cache%）、⑦ 的前一半（被拒文案点名配置键且只发一次）。② 并行配对由 ① 一并覆盖；**③ 529 显式重试、⑥ steer 抢占、⑦ 的「改 off 后桩不再见到字段」未入本场景**，由 `src-tauri/tests/anthropic_stub.rs` 的 `client_satisfies_the_node_acceptance_stub_rules`（真实 Rust 客户端 ↔ 本桩，`-- --ignored`）与单测 `steer_text_merges_after_tool_results_and_last_message_is_user` 承担。
+
+- 先起桩：`node scripts/acceptance/stubs/anthropic-stub.mjs`（缺省端口 4631，可用 `--port` 或环境变量 `LUMIR_ANTHROPIC_STUB_PORT` 改；套件不托管它；场景用的端口写死在 `rawProviders.base_url` 里——front-matter 没有端口占位符，改端口须同步改场景）。
   桩的规则本身由 `node --test scripts/acceptance/stubs/anthropic-stub.test.mjs` 钉死，每条「违规 ⇒ 400」都是反向必红。
 - 桩按文档规则判请求，**不证明**真实端点（Anthropic 官方 / MiniMax）接受同样的请求——那归 tasks §8 的真实端点冒烟（需要 Alex 提供 Key）。
-- 错误文案里的 `harness.providers.stub.prompt_cache` 是后端中文 message 的一部分（该 code 不在 ERROR_COPY，未知 code 回落 message）。
+- 缓存拒绝的错误文案取 ERROR_COPY 的 D1144（zh / en 都有；事件载荷没有 params 通道，所以写 `<provider id>`，含具体 id 与端点原文的完整 message 只进日志与留存）。
 - 重复运行场景前重启桩（它的 STUB-OVERLOAD 计数与缓存写状态是进程级的）。
 
 ## 环境与副作用

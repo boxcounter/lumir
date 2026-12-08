@@ -6,7 +6,8 @@
 // 的规则**校验请求**（出处见该 change 的 design.md §1），违规即回 400，因此客户端违规时场景会红：
 //   F9  assistant 的 tool_use 之后必须紧跟 user 消息，其内容以全部对应的 tool_result 开头（tool_result 之前不得有 text）；
 //   F10 最后一条消息必须是 user（不得预填）；
-//   F11 回带的 thinking / redacted_thinking 块必须与本桩此前发出的**逐字节相同**（签名、文本、顺序），否则回 400，文案取官方的
+//   F11 回带的 thinking / redacted_thinking 块必须与本桩此前发出的**逐字节相同**（签名、文本），且**整条 assistant 消息里
+//       块的顺序与类型序列必须等于桩当时发出的那一响应**（思考块与 text / tool_use 的相对位置不得改动；整体丢弃思考块合法），否则回 400，文案取官方的
 //       「The block is bound to a different conversation」片段（F12）。
 //   F1  必须带 x-api-key（或本桩以 --no-key 启动）与 anthropic-version 头，且不得带 Authorization。
 //
@@ -18,12 +19,17 @@
 //   其它            一句普通回答
 // usage：请求带顶层 cache_control 时，首次回 cache_creation_input_tokens，其后同前缀回 cache_read_input_tokens。
 //
-// 用法：node scripts/acceptance/stubs/anthropic-stub.mjs [--port 4519] [--log <jsonl 路径>] [--no-key]
+// 用法：node scripts/acceptance/stubs/anthropic-stub.mjs [--port 4631 | env LUMIR_ANTHROPIC_STUB_PORT] [--log <jsonl 路径>] [--no-key]
 // 场景侧：config.harness.rawProviders 里一条 preset=generic、wire_api=anthropic_messages、base_url=http://127.0.0.1:<port> 的条目。
 
 import http from "node:http";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+// 缺省端口刻意避开套件的 LUMIR_ACCEPTANCE_PORT（缺省 1430；各 worktree 批次另给 45xx 段）与 dev 端口；
+// 可由 --port 或环境变量 LUMIR_ANTHROPIC_STUB_PORT 覆盖——但场景 915 的 rawProviders.base_url 是写死的
+// （front-matter 没有端口占位符），覆盖端口时必须同步改场景里的 base_url。
+export const DEFAULT_PORT = 4631;
 
 export const PREFIX_MISMATCH_MESSAGE =
   "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\".";
@@ -44,8 +50,19 @@ function hasToolResult(messages) {
   return !!last && Array.isArray(last.content) && last.content.some((b) => b.type === "tool_result");
 }
 
-/** 按文档规则校验请求；返回 null = 合法，否则 { status, type, message }。issued = 本桩已发出的思考块（JSON 串集合）。 */
-export function validateRequest(body, headers, issued, options = {}) {
+/** 一条 assistant 内容块序列的键序列：thinking 取其规范 JSON、text 取 "text"、tool_use 取 id——顺序校验用。 */
+function blockKey(block) {
+  if (block.type === "thinking") return JSON.stringify({ type: "thinking", thinking: block.thinking, signature: block.signature });
+  if (block.type === "redacted_thinking") return JSON.stringify({ type: "redacted_thinking", data: block.data });
+  if (block.type === "tool_use") return `tool_use:${block.id}`;
+  return block.type;
+}
+
+/**
+ * 按文档规则校验请求；返回 null = 合法，否则 { status, type, message }。
+ * issued = 本桩已发出的思考块（JSON 串集合）；issuedSequences = 每个已发响应的块键序列（顺序校验）。
+ */
+export function validateRequest(body, headers, issued, options = {}, issuedSequences = []) {
   const bad = (message, type = "invalid_request_error", status = 400) => ({ status, type, message });
   if (!options.noKey && !headers["x-api-key"]) return bad("x-api-key header is required", "authentication_error", 401);
   if (!headers["anthropic-version"]) return bad("anthropic-version: header is required");
@@ -70,6 +87,13 @@ export function validateRequest(body, headers, issued, options = {}) {
         if (!issued.has(canonical) || Object.keys(block).length !== Object.keys(JSON.parse(canonical)).length) {
           return bad(PREFIX_MISMATCH_MESSAGE);
         }
+      }
+    }
+    if (message.role === "assistant" && Array.isArray(message.content) && message.content.some((b) => b.type === "thinking" || b.type === "redacted_thinking")) {
+      // 带思考块的 assistant 消息：块序列必须逐项等于桩发出过的某一响应（位置 / 类型 / 顺序都不得变）。
+      const keys = message.content.map(blockKey);
+      if (!issuedSequences.some((sequence) => sequence.length === keys.length && sequence.every((key, n) => key === keys[n]))) {
+        return bad(`messages.${i}.content: ${PREFIX_MISMATCH_MESSAGE}`);
       }
     }
     if (message.role === "assistant") {
@@ -132,7 +156,7 @@ function textTurn(body, state, text, thinking) {
   return sse(events);
 }
 
-function toolTurn(body, state, issued) {
+function toolTurn(body, state, issued, sequences) {
   const first = thinkingBlock(issued, "STUB-THINK-A 需要读两个文件。");
   const second = thinkingBlock(issued, "STUB-THINK-B 第二个文件。");
   const events = [["message_start", { message: { id: "msg_stub", type: "message", role: "assistant", content: [], model: body.model, stop_reason: null, usage: { ...usageFor(body, state), output_tokens: 1 } } }]];
@@ -148,6 +172,7 @@ function toolTurn(body, state, issued) {
     events.push(["content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify({ path }) } }]);
     events.push(["content_block_stop", { index }]);
   };
+  sequences.push([blockKey(first), "text", "tool_use:toolu_stub_01", blockKey(second), "tool_use:toolu_stub_02"]);
   think(0, first);
   events.push(["content_block_start", { index: 1, content_block: { type: "text", text: "" } }]);
   events.push(["content_block_delta", { index: 1, delta: { type: "text_delta", text: "STUB-TOOL-INTRO 我先看看目录。" } }]);
@@ -166,6 +191,7 @@ function toolTurn(body, state, issued) {
  */
 export async function startStub({ port = 0, log = null, noKey = false } = {}) {
   const issued = new Set();
+  const sequences = [];
   const seenTexts = new Map();
   const state = { cacheWritten: 0 };
   const requests = [];
@@ -183,7 +209,7 @@ export async function startStub({ port = 0, log = null, noKey = false } = {}) {
         res.end(JSON.stringify({ type: "error", error: { type, message }, request_id: "req_stub_" + requests.length }));
       };
       if (req.method !== "POST" || req.url !== "/v1/messages") return fail(404, "not_found_error", "no route " + req.url);
-      const invalid = validateRequest(body, req.headers, issued, { noKey });
+      const invalid = validateRequest(body, req.headers, issued, { noKey }, sequences);
       if (invalid) return fail(invalid.status, invalid.type, invalid.message);
       const text = lastUserText(body.messages);
       const key = text.match(/STUB-[A-Z-]+/)?.[0] ?? "";
@@ -196,8 +222,12 @@ export async function startStub({ port = 0, log = null, noKey = false } = {}) {
       const hasThinking = body.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "thinking" || b.type === "redacted_thinking"));
       if (key === "STUB-MISMATCH" && hasThinking) return fail(400, "invalid_request_error", PREFIX_MISMATCH_MESSAGE);
       res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req_stub_" + requests.length });
-      if (key === "STUB-TOOLS" && !hasToolResult(body.messages)) return res.end(toolTurn(body, state, issued));
-      if (hasToolResult(body.messages)) return res.end(textTurn(body, state, "STUB-FINAL 两个目录都看过了。", thinkingBlock(issued, "STUB-THINK-C 汇总。")));
+      if (key === "STUB-TOOLS" && !hasToolResult(body.messages)) return res.end(toolTurn(body, state, issued, sequences));
+      if (hasToolResult(body.messages)) {
+        const closing = thinkingBlock(issued, "STUB-THINK-C 汇总。");
+        sequences.push([blockKey(closing), "text"]);
+        return res.end(textTurn(body, state, "STUB-FINAL 两个目录都看过了。", closing));
+      }
       return res.end(textTurn(body, state, `STUB-ANSWER ${key || "普通回答"}`, null));
     });
   });
@@ -213,7 +243,7 @@ export async function startStub({ port = 0, log = null, noKey = false } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const value = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : null; };
-  const stub = await startStub({ port: Number(value("--port") ?? 4519), log: value("--log"), noKey: args.includes("--no-key") });
+  const stub = await startStub({ port: Number(value("--port") ?? process.env.LUMIR_ANTHROPIC_STUB_PORT ?? DEFAULT_PORT), log: value("--log"), noKey: args.includes("--no-key") });
   console.log(`anthropic-stub listening on http://127.0.0.1:${stub.port}`);
   process.on("SIGTERM", () => stub.close().then(() => process.exit(0)));
 }

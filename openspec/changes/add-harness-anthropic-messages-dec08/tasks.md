@@ -59,7 +59,7 @@
 
 ## 7. 验收套件
 
-- [x] 7.1 本地桩端点 `scripts/acceptance/stubs/anthropic-stub.mjs` + 场景（design §4.2 的 ①–⑥，另加 ⑦：桩对带顶层 `cache_control` 的请求回 400 且文案提到 `cache_control`，断言面板错误含 `prompt_cache` 与 `"off"` 及 provider id，且请求只发了一次；把 `prompt_cache` 设为 `off` 后桩不再见到该字段），断言对象与反向必红见 §10。**落地形态**：桩 `scripts/acceptance/stubs/anthropic-stub.mjs` + 自测 `anthropic-stub.test.mjs`（挂 `check-suite.sh`）+ 场景 915（写成并过 `run.mjs --check`）；**真机 native 运行未做**（本 worker 为 subagent，无 computer use 授权 / 无法拉起 app），native PASS 记「否」。端到端交叉验证改由 `src-tauri/tests/anthropic_stub.rs` 的 `client_satisfies_the_node_acceptance_stub_rules`（真实 Rust 客户端 ↔ node 桩，`-- --ignored`）承担，读数见证据目录
+- [x] 7.1 本地桩端点 `scripts/acceptance/stubs/anthropic-stub.mjs` + 场景（**覆盖范围如实**：场景 915 覆盖 design §4.2 的 ① 思考 + 并行工具往返、④ 前缀校验兜底、⑤ 的留存一半、⑦ 的前一半（桩对带顶层 `cache_control` 的请求回 400，断言面板错误点名 `prompt_cache`、请求只发一次）；③ 529 重试、⑥ steer 抢占、⑦ 的「改 off 后桩不再见字段」由 `src-tauri/tests/anthropic_stub.rs` 交叉验证与单测承担，不在场景内），断言对象与反向必红见 §10。**落地形态**：桩 `scripts/acceptance/stubs/anthropic-stub.mjs` + 自测 `anthropic-stub.test.mjs`（挂 `check-suite.sh`）+ 场景 915（写成并过 `run.mjs --check`）；**真机 native 运行未做**（本 worker 为 subagent，无 computer use 授权 / 无法拉起 app），native PASS 记「否」。端到端交叉验证改由 `src-tauri/tests/anthropic_stub.rs` 的 `client_satisfies_the_node_acceptance_stub_rules`（真实 Rust 客户端 ↔ node 桩，`-- --ignored`）承担，读数见证据目录
 - [x] 7.2 mock 预设场景：`anthropic.blocks` 经 `llm_response` → `llm_request` → 压缩 / 撤回 / 恢复的往返（design §4.3）。场景 914 同上：写成并过 `--check`，真机 native 运行未做
 - [x] 7.3 设置面板场景（真机）：添加 `anthropic` 预设 provider；Wire 下拉对 kimi / deepseek 置灰 `anthropic_messages`。**落地形态**：以 Playwright 结构测试（`tests/visual/scenes/m734-settings-panel.spec.ts`，chromium）落地；真机 WKWebView 版未跑。反向必红：把 wire 下拉源码改回两档后该用例红、恢复后绿（读数见证据目录）
 - [x] 7.4 回扫既有验收场景里对 wire 形状、预设枚举、`wire_api` 取值的断言；发现泄漏随本 PR 改准，结论写进本条（先例：已归档 change 的 tasks 6.3）。**结论**：既有场景里没有对预设枚举 / wire 选项集 / `wire_api` 取值的断言（仅 264 提到 generic 预设落盘字面量，不受影响），mock 层零改动；`COVERAGE.md` 已重新生成
@@ -86,7 +86,7 @@
 
 - [x] 9.1 `docs/specs/config-reference.md`：`[harness]` 表补 `anthropic` 预设、第三档 wire、`prompt_cache`、`max_tokens`，说明 `base_url` 不含 `/v1`、两键只在 `config.json` 手写
 - [x] 9.2 `docs/process/harness/dsh.md` 不改（本 change 与 harness 编排无关）；`docs/backlog.md` 归档跟踪队列在任务全勾时按 openspec-workflow 落条目
-- [x] 9.3 命名调用选便宜快速型号的提示写进设置说明文案（zh / en）
+- [x] 9.3 命名调用选便宜快速型号的提示写进 `docs/specs/config-reference.md`（§1.7，中文文档）；**不进设置面板 zh / en 文案**（评审 r1 P3-3：该提示只对 `anthropic_messages` 方言有意义，进面板要条件显隐，属 UI 改动，v1 不做）；同一文档另补「4.5 系旧型号不要声明 `effort: true`」
 
 ## 10. 验证
 

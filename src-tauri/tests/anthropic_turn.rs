@@ -229,3 +229,67 @@ fn prefix_mismatch_diagnostic_raises_session_floor_for_following_requests() {
         "诊断落 sidecar"
     );
 }
+
+/// 评审 r1 P2-1：前缀校验兜底把「思考下限」抬高之后，会话压缩（`replace_input` 整体替换历史）必须把它
+/// 清零——压缩后新历史的下标与旧下限无关，不清零则压缩后工具回合里的思考块被静默丢弃。
+#[test]
+fn compaction_resets_thinking_floor_so_new_history_keeps_its_thinking_blocks() {
+    use lumir_lib::harness::anthropic::anthropic_messages;
+    let fx = Fixture::new("compaction-floor");
+    let runtime = Runtime::isolated();
+    let mismatch = WireDiagnostic {
+        code: "thinking_prefix_mismatch_dropped",
+        call_id: String::new(),
+        message: "synthetic".to_string(),
+    };
+    let mut client = Scripted {
+        outputs: vec![(answer("甲"), vec![]), (answer("乙"), vec![mismatch])].into(),
+        inputs: vec![],
+        floors: vec![],
+        pending_diag: vec![],
+    };
+    drive(&fx, &runtime, &mut client, "问题一");
+    drive(&fx, &runtime, &mut client, "问题二");
+    let scope = fx.scope();
+    let floor = runtime
+        .with_session(&scope, |s| s.thinking_floor())
+        .unwrap();
+    assert!(
+        floor >= 4,
+        "前提：第二轮兜底把下限抬到该次请求的 input 长度（>= 4）：{floor}"
+    );
+    // 压缩：同一个 Session 实例原地换成摘要 + 一轮新的工具回合（reasoning 项的下标 < 旧下限）。
+    let compacted = vec![
+        json!({"role": "user", "content": [{"type": "input_text", "text": "摘要"}]}),
+        reasoning_item(),
+        json!({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "继续"}]}),
+        json!({"role": "user", "content": [{"type": "input_text", "text": "好"}]}),
+    ];
+    assert!(1 < floor, "前提：新 reasoning 项（下标 1）落在旧下限之内");
+    runtime
+        .with_session(&scope, |s| s.replace_input(compacted.clone()))
+        .unwrap();
+    assert_eq!(
+        runtime
+            .with_session(&scope, |s| s.thinking_floor())
+            .unwrap(),
+        0,
+        "压缩清零下限"
+    );
+    // 清零后，压缩后新历史里的思考块照常进发送体。
+    let floor_now = runtime
+        .with_session(&scope, |s| s.thinking_floor())
+        .unwrap();
+    let (messages, _) = anthropic_messages(&compacted, floor_now).unwrap();
+    let serialized = serde_json::to_string(&messages).unwrap();
+    assert!(
+        serialized.contains("SIG-TURN-0001=="),
+        "压缩后思考块仍回放：{serialized}"
+    );
+    assert!(serialized.contains("RED-TURN-0002=="));
+    // 对照：若沿用旧下限，同一段新历史会丢掉思考块（这正是缺陷的现象）。
+    let (stale, _) = anthropic_messages(&compacted, floor).unwrap();
+    assert!(!serde_json::to_string(&stale)
+        .unwrap()
+        .contains("SIG-TURN-0001=="));
+}

@@ -188,6 +188,7 @@ warning，显式 `null` 与键缺席同义、不告警（AGENTS.md「变更默�
 | `.wire_api` | string 枚举 | 随预设（见下表） | `responses` \| `chat_completions` \| `anthropic_messages`；该预设不支持的档位回落缺省 + warning | `WireApi`、`supports_wire_api` |
 | `.prompt_cache` | string 枚举 | `auto`（**可选键，不写即缺省**；只在 `config.json` 手写，设置面板不提供控件，保存时原样保留） | `auto` \| `off`；仅 `anthropic_messages` 方言消费。`auto` = 请求带顶层 `cache_control:{"type":"ephemeral"}`，`off` = 不带。`anthropic` 预设恒 `auto`（写 `off` 回落 + warning）；非该方言写它 ⇒ 忽略 + warning；非法值 ⇒ 缺省 + warning。端点拒绝该字段时，错误文案会点名本键并说明设为 `"off"` | `PromptCache`、`validate_prompt_cache` |
 | `.max_tokens` | 整数 | `32000`（**可选键**，同上只手写） | `1..=128000`；仅 `anthropic_messages` 方言消费（该协议每个请求必带 `max_tokens`，思考 tokens 计入它）。越界 / 非整数 ⇒ 缺省 + warning；非该方言写它 ⇒ 忽略 + warning | `DEFAULT_ANTHROPIC_MAX_TOKENS`、`validate_max_tokens` |
+| `.models[].effort` 在 `anthropic_messages` 方言下的含义 | — | — | 声明 `effort: true` ⇒ 请求带 `thinking:{type:"adaptive"}` + `output_config.effort`。**Claude Opus 4.5 / Sonnet 4.5 / Haiku 4.5 这类只支持手动扩展思考的 4.5 系旧型号不要声明 `effort: true`**：它们对 `adaptive` 返回 400，声明即每个请求都失败（官方 Thinking 页的型号 × thinking 值表）；不声明则不发这两个字段，旧型号按无思考使用（Alex 2026-12-08「可以。」）。Opus 5.5 / MiniMax-M4 这类思考不可关闭的型号则应声明 | `thinking::apply_effort`、`AnthropicMessagesClient::build_wire_body` |
 | `.fixture` | string | 无 | 仅 `mock` 预设消费（fixture 脚本路径）；其余预设该键无效 | `HarnessProviderConfig` |
 | 未知子键 | — | — | 装载期忽略；经设置面板保存时**原样保留**（模型项按 `id` 匹配保留），MUST NOT 被静默删除 | `settings.rs` |
 

@@ -716,7 +716,7 @@ pub(super) fn anthropic_http_error(
             .unwrap_or("未知错误");
         Some((code.to_string(), message.to_string()))
     });
-    let (mut code, mut message) = parsed.unwrap_or_else(|| {
+    let (code, message) = parsed.unwrap_or_else(|| {
         let ellipsis = if body_truncated { "…" } else { "" };
         (
             "harness_http_error".to_string(),
@@ -724,19 +724,30 @@ pub(super) fn anthropic_http_error(
         )
     });
     let context_overflow = is_overflow(preset, &code, &message);
-    if let Some(provider) = cache_rewrite {
-        let points_at_cache = (400..500).contains(&status)
+    // 缓存拒绝兜底（design D7）：用 `TurnError::new` 的**字面量 code** 构造——error-text 门禁据此
+    // 识别构造点，ERROR_COPY（D1144）才有对应条目（en 界面不回落中文）。message 保留含 provider id
+    // 与端点原文的完整人话（日志 / 留存读它）；面板上屏取 ERROR_COPY 的固定文案（事件载荷没有
+    // params 通道，因此固定文案写 <provider id> 占位说明而不是具体 id）。
+    let rewritten = cache_rewrite.filter(|_| {
+        (400..500).contains(&status)
             && (message.to_lowercase().contains("cache_control")
-                || raw_body.to_lowercase().contains("cache_control"));
-        if points_at_cache {
-            message = format!(
-                "端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把 harness.providers.{provider}.prompt_cache 设为 \"off\" 后重试（缺省为 auto）。端点原始错误：{message}"
+                || raw_body.to_lowercase().contains("cache_control"))
+    });
+    let (code, message, context_overflow) = match rewritten {
+        Some(provider) => {
+            let error = TurnError::new(
+                "harness_cache_control_rejected",
+                format!(
+                    "端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把 harness.providers.{provider}.prompt_cache 设为 \"off\" 后重试（缺省为 auto）。端点原始错误：{message}"
+                ),
+                false,
             );
-            code = "harness_cache_control_rejected".to_string();
+            (error.code, error.message, false)
         }
-    }
+        None => (code, message, context_overflow),
+    };
     TurnError {
-        context_overflow: context_overflow && code != "harness_cache_control_rejected",
+        context_overflow,
         code,
         message,
         kind: FailureKind::HttpNon2xx(status),

@@ -1469,6 +1469,10 @@ impl Session {
         // 历史被整体替换（压缩 / 恢复）：旧下标不再指向原项，撤回目标随之失效。
         self.withdraw_target = None;
         self.restored_withdraw_target = None;
+        // Anthropic 思考下限同理（评审 r1 P2-1）：它记的是旧历史里的下标，压缩后新历史的下标
+        // 指向无关项——不清零，会把压缩后正在进行的工具回合里的思考块静默丢掉（官方要求工具
+        // 回合内必须原样回放思考块，违反时静默降质）。
+        self.thinking_floor = 0;
     }
 
     /// 面板消息入队（`ts` 由构造点用 [`super::jsonl::unix_secs_now`] 打戳——入会话时刻即构造时刻）。

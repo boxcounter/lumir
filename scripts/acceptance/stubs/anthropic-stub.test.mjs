@@ -92,6 +92,24 @@ test("思考块 + 并行 tool_use：原样回带 ⇒ 200；改一字节 / 多一
   } finally { await stub.close(); }
 });
 
+test("思考块顺序：交换两个思考块 / 把思考块挪到 text 之前 / 漏中间一个思考块 ⇒ 400；整体丢弃思考块合法", async () => {
+  const stub = await startStub();
+  try {
+    const first = await post(stub, base([user("STUB-TOOLS 列目录")]));
+    const content = contentOf(first.text);
+    const [t0, t1] = content.filter((b) => b.type === "thinking").map(({ type, thinking, signature }) => ({ type, thinking, signature }));
+    const [u0, u1] = content.filter((b) => b.type === "tool_use");
+    const text = { type: "text", text: "STUB-TOOL-INTRO 我先看看目录。" };
+    const results = { role: "user", content: [u0, u1].map((u) => ({ type: "tool_result", tool_use_id: u.id, content: "ok" })) };
+    const withOrder = (blocks) => base([user("STUB-TOOLS 列目录"), { role: "assistant", content: blocks }, results]);
+    assert.equal((await post(stub, withOrder([t0, text, u0, t1, u1]))).status, 200, "原顺序合法");
+    assert.equal((await post(stub, withOrder([t1, text, u0, t0, u1]))).status, 400, "交换两个思考块");
+    assert.equal((await post(stub, withOrder([text, t0, u0, t1, u1]))).status, 400, "思考块挪到 text 之后");
+    assert.equal((await post(stub, withOrder([t0, text, u0, u1]))).status, 400, "漏掉中间的思考块");
+    assert.equal((await post(stub, withOrder([text, u0, u1]))).status, 200, "整体丢弃思考块合法");
+  } finally { await stub.close(); }
+});
+
 test("STUB-OVERLOAD 第一次 529 第二次正常；STUB-CACHE-REJECT 仅在带顶层 cache_control 时 400；STUB-MISMATCH 见思考块即 400", async () => {
   const stub = await startStub();
   try {
