@@ -102,7 +102,6 @@ loop:
 | `cli_run_truncation_is_unchanged` | 单侧 10,000 字符、`…[截断]`、恰好上限不截；200 KB 输出读全不死锁 |
 | `cli_run_leaves_descendant_that_released_the_pipes_alone` | 已释放管道的后台进程：调用秒回、进程仍活着 |
 | `cli_run_keeps_exited_child_as_zombie_until_group_is_killed` | 截止时间前，已退出的直接子进程保持僵尸（`ps` 读到 Z）；调用返回后它已被回收、孙进程已死 |
-
 | `cli_run_timeout_covers_direct_child_that_closed_its_pipes_and_keeps_running` | 直接子进程自己关掉 stdout / stderr 后继续运行：仍在截止时间返回 `cli_timeout`（「超时（」文案），子进程已回收。钉住 `waitid` 的 `si_pid` 判别（`WNOHANG` 返回 0 不等于已退出） |
 | `cli_run_timeout_also_kills_redirected_background_process_in_the_group` | 超时清理时，已重定向 stdio 的后台进程与握管道的后台进程都被终止 |
 
