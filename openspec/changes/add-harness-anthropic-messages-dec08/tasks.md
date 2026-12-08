@@ -1,0 +1,96 @@
+# Tasks: add-harness-anthropic-messages-dec08
+
+> 本 change 处于节点 1（提案评审）。以下任务在节点 1 通过后才开工；§8 的真实端点探针需要 Alex 提供 Key（见 design §4.4），拿不到 Key 时 §8 整节标「证据缺口」并停手上报，不得用合成数据冒充。
+
+## 1. 配置 schema
+
+- [ ] 1.1 `WireApi` 增加第三档 `AnthropicMessages`（`anthropic_messages`）；`WireApi::parse` / `as_str` 同步；ts-rs 重导出 `src/bindings/**`，先 `git add` 再跑门禁（bindings-drift 纪律）
+- [ ] 1.2 `ProviderPreset` 增加 `Anthropic`（位置在 `Deepseek` 与 `Generic` 之间，变体顺序即规范顺序，同步 `as_str` / `parse` / `official_base_url`（`https://api.anthropic.com`）/ `default_wire_api` / `supports_wire_api` / `requires_api_key` / `store_false`）
+- [ ] 1.3 `supports_wire_api` 矩阵：`anthropic` 只支持 `anthropic_messages`；`generic` 支持三档；`kimi` / `deepseek` / `mock` 不支持 `anthropic_messages`；不支持档位装载期回落缺省 + 人话 warning（沿用 `validate_wire_api` 模板）
+- [ ] 1.4 provider 条目新增两个可选键：`prompt_cache`（`auto` / `off`；`anthropic` 预设写 `off` 回落 `auto` + warning；非 `anthropic_messages` 方言写它给 warning 并忽略）与 `max_tokens`（`1..=128000`，缺省 32000，越界 / 非整数回落缺省 + warning）；`prompt_cache` 对 `generic` 的缺省为 `auto`（Alex 2026-12-08「默认开。」），常量 `DEFAULT_GENERIC_PROMPT_CACHE = auto` 单一写值处；两键均可选、不写即缺省
+- [ ] 1.5 核对预设顺序变化对 `settings` 快照 revision、provider 列表顺序、active 回退（`kimi → deepseek → anthropic → generic`）的影响；既有配置（无 anthropic 条目）revision 与回退结果逐字节不变，单测钉死
+- [ ] 1.6 装载期对 `anthropic_messages` 方言的 `base_url` 以 `/v1` 结尾给人话 warning（不自动改写）
+- [ ] 1.7 设置面能力矩阵下发新预设与新 wire 档（官方 Base URL / 支持档 / 要求 Key / 缺省档）；前端不复制常量
+
+## 2. AnthropicMessagesClient（`src-tauri/src/harness/llm.rs`）
+
+- [ ] 2.1 `network_client` 增加 `AnthropicMessages` 分支：端点 `{base}/v1/messages`；头 `x-api-key`（空 Key 不发）/ `anthropic-version`（代码常量 `2026-10-21`）/ `content-type`
+- [ ] 2.2 `build_wire_body` 单一构造点（`wire_body_bytes` 与发送共用）：design D4 的字段集；空 `system` / 空 `tools` 省略；不发 `tool_choice` / 采样参数 / `stop_sequences`；`thinking` + `output_config.effort` 仅 `effort_supported` 时发（`anthropic` 预设带 `display:"summarized"`，`generic` 不带）；顶层 `cache_control` 按 design D7 表
+- [ ] 2.3 items → messages 翻译按 design D5 表全覆盖（响应段合并、tool_result 在前、相邻 user 并入、悬空 / 孤立 / foreign reasoning 丢弃 + 诊断、空文本块丢弃、图片 data URL → base64 源、`arguments` 解析规则、末条为 user 的不变量）
+- [ ] 2.4 SSE 解析（design F3 / F4）：按事件名分流；text / thinking 增量即时 `sink` 转发；`input_json_delta` 累加、`content_block_stop` 定稿（空 → `{}`）；`ping` 与未知事件忽略；`message_stop` 置终态；在途停止保留已产出且丢弃无签名思考块
+- [ ] 2.5 思考块捕获：`thinking` / `redacted_thinking` 成块带 `at`，组装 canonical reasoning 项（design D6）；`summary` 为各块文本拼接
+- [ ] 2.6 usage 映射（design D8）：`message_start` 初值 + `message_delta` 累计覆盖；`input_tokens` 加回两项缓存读数；缺键按 0
+- [ ] 2.7 `stop_reason` / 错误映射（design D9）：Anthropic 形状错误体解析、`request-id` 头、流内 `error` 事件归一、`refusal` / `pause_turn` 处置、预设超限特征串（`prompt is too long` / `request_too_large`；`generic` 并集表同步）
+- [ ] 2.8 前缀校验兜底（design D10）：识别 400 + `bound to a different conversation`，同次 `complete` 内丢思考块重发一次，`take_wire_diagnostics` 带出 `thinking_prefix_mismatch_dropped`
+- [ ] 2.9 核对全部注册工具名（含子代理 / 定时 / Web 工具）匹配 `^[a-zA-Z0-9_-]{1,128}$`；不匹配者在注册期暴露
+- [ ] 2.11 缓存拒绝兜底（design D7）：`generic` + `prompt_cache = auto` 且 4xx 错误 message / raw body（小写）含 `cache_control` 时，把用户可见错误改写为点名 `harness.providers.<provider id>.prompt_cache = "off"` 的人话文案（保留端点原文与全部诊断字段）；不自动重试、不自动关闭；`anthropic` 预设不改写
+- [ ] 2.10 `title_client` / `naming_client` / 压缩调用经 `network_client` 自然获得该方言，无另起装配路径（REVIEW.md「同一语义两处真源」）
+
+## 3. 思考回放项（additive 扩展）
+
+- [ ] 3.1 `normalize_reasoning_item` 白名单放行 `anthropic` 键（原样保留）；`session.rs` 的 `assistant_item` 与恢复归一都经它，单测：带 `signature` 的块经入队 / 恢复 / 再入请求后逐字节不变
+- [ ] 3.2 Responses 方言发送边界新增纯函数过滤：reasoning 项剥 `anthropic` 键，剥后无 summary / content / encrypted_content 的项不发；chat 方言断言同一行为；既有 fixture 做恒等断言（无该键的项逐字节不变）
+- [ ] 3.3 `thinking::reasoning_text` 对带 `anthropic` 载荷的项仍只读 `summary` / `content`，密文 / 签名永不进展示通道（单测）
+
+## 4. turn / 会话集成（最小触碰）
+
+- [ ] 4.1 `llm_response` 增记可选键 `stop_reason`；`session_open.wire_api` 记 `anthropic_messages`
+- [ ] 4.2 `wire_diagnostic` 新 code（`foreign_reasoning_dropped` / `thinking_prefix_mismatch_dropped` / `dangling_tool_use` / `invalid_tool_arguments`）经既有 sidecar 路径落盘
+- [ ] 4.3 `Session` 增「思考下限」内存字段；`Request` 携带它；`turn.rs` 在收到 `thinking_prefix_mismatch_dropped` 诊断后回写；翻译层对下限之前的项不带思考块
+- [ ] 4.4 其余 `turn.rs` 流程（入队顺序、steer 收口、压缩、撤回）一行不改；单测证明 canonical 序列与改动前逐字节相同
+
+## 5. 前端与设置面
+
+- [ ] 5.1 `src/settings-panel.ts`：添加表单预设选项含 `anthropic`；Wire 方言下拉含 `anthropic_messages`，不支持的档位按能力矩阵置灰并给原因；provider 列表预设标签与排序
+- [ ] 5.2 `src/copy-data.ts`：zh / en 文案（预设说明、Wire 说明含 `{base}/v1/messages`、`wire_api` 非法值提示的可选集合同步）
+- [ ] 5.3 `tests/unit/settings-panel.test.ts` 与 `tests/unit/first-run-error-copy.test.ts` 同步；`tests/visual/scenes/provider-config.ts` 等 fixture 如需新增预设样例，用合成数据
+- [ ] 5.4 若设置面板截图基线因新增选项变化：**停下并向 Alex 报告，不自行 `--update`**（基线更新是人肉裁决点）；视觉门禁动过相关代码须本地 `scripts/gate.sh visual` 跑一次
+
+## 6. 单测（cargo / vitest，合成 fixture）
+
+- [ ] 6.1 解析 fixture（design §4.1 清单）：每个 SSE 字节流断言 text / reasoning 分片、calls、reasoning 项（含 `at`）、usage、error kind、终态
+- [ ] 6.2 翻译黄金测试：D5 表每一行至少一条，含 `at` 插回的多种位置、foreign reasoning 丢弃、悬空 / 孤立调用、图片、末条 user 不变量
+- [ ] 6.3 usage 映射：带 / 不带 cache 字段、`message_delta` 累计覆盖、ctx% 与 cache% 的端到端算例（`UsageSnapshot` 同键同值不变量不动）
+- [ ] 6.4 steer 抢占 canonical 序列（取自 `steer_tests.rs` 同形）翻译后：tool_result 在前、并入 user 文本
+- [ ] 6.5 配置校验：新键缺省 / 合法 / 非法 / 预设不支持、`anthropic` 预设写 `prompt_cache: "off"` 回落、`/v1` 结尾 warning、`wire_api` 三档 × 五预设矩阵
+- [ ] 6.6 缓存字段：`anthropic` 预设恒带；`generic` 未写 `prompt_cache` 时带（缺省 `auto`），写 `off` 时不带；块级断点一律不出现在请求体
+- [ ] 6.8 缓存拒绝兜底：构造 400 响应体（含 `cache_control` 字样 / 不含该字样 / `anthropic` 预设）→ 前者改写且文案含 `prompt_cache` 与 `"off"` 与 provider id，后两者原样；断言发送次数为 1（无自动重试）
+- [ ] 6.7 前缀校验兜底：构造 400 响应体 → 重发体不含任何 `anthropic` 思考块、正文与调用完整；仍 400 则按通用错误上屏
+
+## 7. 验收套件
+
+- [ ] 7.1 本地桩端点 `scripts/acceptance/stubs/anthropic-stub.mjs` + 场景（design §4.2 的 ①–⑥，另加 ⑦：桩对带顶层 `cache_control` 的请求回 400 且文案提到 `cache_control`，断言面板错误含 `prompt_cache` 与 `"off"` 及 provider id，且请求只发了一次；把 `prompt_cache` 设为 `off` 后桩不再见到该字段），断言对象与反向必红见 §10
+- [ ] 7.2 mock 预设场景：`anthropic.blocks` 经 `llm_response` → `llm_request` → 压缩 / 撤回 / 恢复的往返（design §4.3）
+- [ ] 7.3 设置面板场景（真机）：添加 `anthropic` 预设 provider；Wire 下拉对 kimi / deepseek 置灰 `anthropic_messages`
+- [ ] 7.4 回扫既有验收场景里对 wire 形状、预设枚举、`wire_api` 取值的断言；发现泄漏随本 PR 改准，结论写进本条（先例：已归档 change 的 tasks 6.3）
+- [ ] 7.5 新增 / 更新场景登记覆盖表（`scripts/acceptance/scenarios/COVERAGE.md` 口径）
+
+## 8. 真实端点冒烟探针（需要 Alex 的 Key，合成内容）
+
+前置：design §4.4 列出的环境变量就位。脚本放 `.local/probes/anthropic-wire-dec08/scripts/`，证据落 `.local/probes/anthropic-wire-dec08/P<n>/`（请求体 / 原始 SSE / 响应头；密钥脱敏）。每项探针先写「预期」再跑，结果与预期不符按 finding 归类处理。
+
+- [ ] 8.1 P1：官方端点最小流式请求（`claude-opus-5-5`，`anthropic-version: 2026-10-21`，`x-api-key`）。验 U1；录 SSE 与 usage 字段形态；带 `thinking:{adaptive, display:"summarized"}` + `output_config.effort`
+- [ ] 8.2 P2：官方端点工具往返：并行两个 `tool_use` + 思考块（期望出现穿插 / 进度更新块）；第二轮原样回带，断言 200；变体：空 `tool_result.content`、丢弃悬空调用后仅剩思考块的 assistant 消息。验 U12、U13、`at` 模型
+- [ ] 8.3 P3：官方端点缓存：同一 ≥ 512 tokens 的合成前缀连发两次，各一组带 / 不带顶层 `cache_control`；预期带字段者第二次 `cache_read_input_tokens > 0`、不带者为 0。证实 Alex 裁决第 1 条的字段形态
+- [ ] 8.4 P4：官方端点前缀校验：两轮工具往返后改动 `tools`（改一个描述词）再发第三轮；记录 400 / 200、文案、`usage`。验 U9，结果**只作证据留档**（Alex 2026-12-08「采纳你的推荐。」：v1 不冻结工具列表）；若显示静默放行明显伤推理质量，上报 Alex 另议
+- [ ] 8.5 P5：MiniMax 最小流式请求，分别用 `x-api-key` / `Authorization: Bearer` 两种头、带 / 不带 `anthropic-version`；`thinking:{type:"adaptive"}` + `output_config.effort`；录原始 SSE 的 usage 帧。验 U2、U7
+- [ ] 8.6 P6：MiniMax 工具 + 思考往返（多轮回带 `signature`）。验 U8；录是否出现多个思考块
+- [ ] 8.7 P7：MiniMax 缓存（**仅作证据，不再决定缺省值**——缺省已由 Alex 2026-12-08「默认开。」裁定为 `auto`）：合成前缀 ≥ 2K tokens；A 组两次相同请求不带字段、B 组两次相同请求带顶层 `cache_control`；记录四次的 `cache_read_input_tokens` / `cache_creation_input_tokens` 与该字段被接受 / 忽略 / 拒绝。验 U4、U5。**若 B 组被拒（4xx），停下上报 Alex**：缺省开会让 MiniMax 全部请求失败，与裁决冲突，不得自行把缺省改回 `off`
+- [ ] 8.8 P8：MiniMax 补充：`max_tokens` 32000 是否被接受（U6）；base64 图片；故意错 Key / 错请求体的错误形状（两家各一次，验 `error.type` 与 `request-id`）；`stop_reason: max_tokens` 的形态
+- [ ] 8.9 P9：命名调用耗时：同一标题类请求（单条 user、无工具）在 `claude-opus-5-5` 与 `claude-haiku-5-5` 上各测若干次，记录首字节与总耗时对比 20 秒超时。验 U11
+- [ ] 8.10 探针汇总 `.local/probes/anthropic-wire-dec08/SUMMARY.md`（逐项：预期 / 实测 / 是否改动 design），并回填 §1 事实表的「未验证」状态；若 P2 / P4 否定 design D6 / D10 的假设，停下按「影响面升级」上报，不自行扩 scope
+
+## 9. 文档
+
+- [ ] 9.1 `docs/specs/config-reference.md`：`[harness]` 表补 `anthropic` 预设、第三档 wire、`prompt_cache`、`max_tokens`，说明 `base_url` 不含 `/v1`、两键只在 `config.json` 手写
+- [ ] 9.2 `docs/process/harness/dsh.md` 不改（本 change 与 harness 编排无关）；`docs/backlog.md` 归档跟踪队列在任务全勾时按 openspec-workflow 落条目
+- [ ] 9.3 命名调用选便宜快速型号的提示写进设置说明文案（zh / en）
+
+## 10. 验证
+
+- [ ] 10.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 10.2 `scripts/docs-check.sh` 通过（含 MODIFIED 对账门禁）
+- [ ] 10.3 `cargo test`、`pnpm test` 全绿；`scripts/gate.sh quick` 全绿，照抄 `GATE RESULT` 原文行并附退出码；动过视觉相关代码者另跑 `scripts/gate.sh visual`
+- [ ] 10.4 新增 / 修改的断言逐条做**反向必红**实测：桩端点的校验规则（把 tool_result 挪到 text 之后、改一字节 signature、末条改为 assistant）必须判红；翻译黄金测试（改 `at`、删 tool_result）必须判红；剥键过滤（让它漏剥）必须判红。红 / 绿两次读数记进证据
+- [ ] 10.5 信息卫生：提交前对改动面做 text 级 grep 清扫，fixture 与文档只含合成内容，不含真实 vault 内容或真实密钥
+- [ ] 10.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；真实端点探针证据与桩端点场景证据分列，不互相替代；失败项按四类归因，不混算
