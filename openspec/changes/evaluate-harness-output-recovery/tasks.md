@@ -82,6 +82,12 @@
       独立结果审计逐数复算确认（`.tower/comms/reviews/audit-exp-harness-output-recovery-b-results-r1.md`，四处轻微差异已修）。
       可重启条件：对照臂无法低成本补读尾部的任务设定，或以成本为主判据重新预注册（新实验，不得合并）。
       运行器评审 r1–r4（`.tower/comms/reviews/review-exp-harness-output-recovery-b-runner-r*.md`）；协议偏离清单 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/b-deviations.md`（1–22 条）。
+      —— **候选 A（2026-12-08，deepseek-flash）**：Tier 1 8 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier1/a/deepseek-tier1-20261208T043601/TIER1-SUMMARY.md`）
+      median(d)=0（2 负 / 6 零 / 0 正，区间 [−1, 0]），按 §6.5 继续；Tier 2 主族 20 对 + 守门族 10 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier2/a/TIER2-SUMMARY.md`）
+      median(d)=0、bootstrap [0, 0]（4 负 / 15 零 / 1 正），守门全过（成功 20/20、枚举 token 比值 1.032、context 使用率 95%、机会检查通过）⇒ **`reject`**；
+      确认 provider 不适用、未跑。事后描述：结果块已含全部答案的 22 次里 19 次仍回读。独立结果审计确认（`.tower/comms/reviews/audit-exp-harness-output-recovery-a-results-r1.md`）。
+      reject 与 undecided 的口径：按 design §6.6 结尾「任一项未达阈值：按原因记 reject 或 undecided」，undecided 成因均不成立 ⇒ reject（B 同口径）。
+      可重启条件：有新证据表明模型拿到上下文块后不再回读，或另立改描述 / 结果形状的新候选（新实验）。
 - [ ] 7.4 三项独立结论记录：`adopt` / `reject` / `undecided` + 依据 + 可重启条件；报告附每臂
       成功率区间、配对不一致表、成本中位数与区间
 - [ ] 7.5 协议偏离清单：任何改判据 / 补跑 / 换模型 / 换 fixture 均逐条记录
