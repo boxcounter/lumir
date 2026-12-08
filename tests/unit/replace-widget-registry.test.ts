@@ -715,7 +715,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "行高仍由 block-geometry 统一；横向平移由行装饰的 --lp-quote-margin 承担"),
     ime: NATIVE_IME,
     tests: ["tests/visual/scenes/quote-list-geometry.spec.ts"],
-    note: "列表项内引用每个 `>` 之前的源码缩进隐藏（change fix-quote-nesting-layout-dec08）",
+    note: "列表项内引用每个 `>` 之前的源码缩进与段落 lazy 续行的前缀缩进隐藏（change fix-quote-nesting-layout-dec08）；显露与键入字节的判据是 quote-list-geometry.spec.ts 的「列表项内引用的 > 前缩进：光标 / 选区驻留时显露…」用例",
   },
   {
     id: "heading-marks",

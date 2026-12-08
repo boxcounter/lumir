@@ -9,6 +9,8 @@
 - **最内层**：仍是行盒自己——竖线 = `border-left`，内距 = `padding-left: var(--lp-quote-inset)`。单层、且不在列表项里的引用不带新类、没有 inline style，DOM 与修订前逐字节相同。
 - **外层**：行带 `cm-lp-quote-nest`，`margin-left = --lp-quote-margin`（= 最内层竖线的 x）。外层每条竖线与外层 callout 底色是 `::before` 的背景层，画在 margin 让出的区域里（`::before` 的 left 再退一条竖线宽：绝对定位的包含块是 padding 盒）。
 - **x 的合成**（livePreview 的 `quoteLineDecoration`，只引用变量名）：第 k 层竖线 x = Σ_{j≤k} `--lp-ctx<j>`（列表项正文列）+ Σ_{j<k}（`--lp-quote-bar` + 第 j 层内距）。`--lp-ctx<j>` 的像素值由 ListLayout 写（该项所在组 `body × unit`，与该项真续行的内容列同一份写值）。
+- **项首行起引用**（评审 r1 P2-1，`- > 引文`）：行盒不能整体平移过 marker。「自层」退到该项所在容器（项在顶层时没有自层竖线），项内各层的竖线 / 底色由 `::before` 画在行盒里（`isolation: isolate` + `z-index: -1`：在行底色之上、正文之下）；列表行内距 + `--lp-quote-after-marker` 合成首行正文起点，`text-indent` 与 marker 右侧让出同样宽度，marker 留在兄弟项的 marker 列，软折行续行与下一行引用正文同列。callout 类型标签是 inline-flex、会继承负 text-indent，标签 text-indent 归零。
+- **段落 lazy 续行**（评审 r1 P3-1）：本行 `>` 个数少于所在引用层数时，前缀之后的缩进也隐藏。
 - **单一写值**：`theme.ts` 的 `.cm-content` 上写 `--lp-quote-bar`、`--lp-inset-quote`、`--lp-inset-callout`、`--lp-outer-bar-quote` 与五族 `--lp-callout-{bar,tint}-<族>`（eink 档另写一份）；最内层行盒的 fam 类与外层竖线都读它们。
 - **列表嵌套边界**：`lists.ts` 的 `parentList` 遇到 Blockquote 截断——引用里的列表从深度 1 起算。
 - **缩进隐藏**：列表项内的引用行，每个 `>` 之前的空白用 `hideQuoteIndent` 隐藏（与 QuoteMark 同一条 touchesSelection 显露判据），登记为 replace 站点 `quote-indent`。

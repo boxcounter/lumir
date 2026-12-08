@@ -25,6 +25,13 @@
 - 实现（`src/preview/**`）：行所在的容器链由新模块 `containers.ts` 单一判定，livePreview（竖线 / 内距 / 外层竖线）与 ListLayout（项正文列像素）读同一份；最内层仍是行盒的 `border-left` + `padding-left`，外层竖线与外层 callout 底色画在行盒 `margin-left` 让出的区域（`::before` 背景层）。lazy 判据改为「容器前缀之后无缩进」。
 - 属性测试：`tests/visual/scenes/quote-list-geometry.spec.ts` 加容器链用例（链长 1–3 × Q / C / L，24 条链 × 段落 / lazy / 4 种列表形态，竖线条数与位置用像素采样判），单层容器矩阵加「列表项内的引用 / callout」两种容器；`tests/unit/list-lazy-continuation.test.ts` 加容器内 L1 / L2 归属用例。
 
+### 评审 r1 的返修（同一 change 内）
+
+- P2-1：引用起于列表项首行（`- > 引文` / `1. > 引文` / `- > [!tip]`）时，行盒整体平移把 marker 推进了竖线之后。改为「自层」退到该项所在容器、项内各层的竖线与底色画在行盒里 marker 之后，marker 留在兄弟项的 marker 列（条款 (h)）。
+- P3-1：列表项内引用段落的 lazy 续行（`- a` / `  > b` / `  c`）行首缩进可见、比上一行右偏 7.97px。改为隐藏前缀之后的缩进（条款 (i)）。
+- P3-2：`>` 后的 tab 按 4 列制表位展开计算缩进（`>\tb` 是真续行），单测改正。
+- P3-3：补列表项内引用缩进「驻留显露 / 离开隐藏 / 缩进里键入只插入该字符」的自动化用例，登记表指针指向它。
+
 ## Non-goals
 
 - 不改单层顶层引用 / callout 的观感：竖线宽、内距值（`--sp-7` / `--sp-6`）、配色、callout 标题行都逐值不变（既有像素基线在门禁里照绿）。
@@ -41,6 +48,7 @@
 ## 待裁（Alex）
 
 - **嵌套竖线的观感**（审美，Alex 定）：候选 A（推荐）每层同一条 2px `--border` 竖线，与 HTML 嵌套 blockquote、harness pane 同口径；候选 B 外层竖线减淡为 `--border-soft`、只有最内层是 `--border`。两者几何完全相同，只差 `theme.ts` 里 `--lp-outer-bar-quote` 一个值。当前实现 = A。前后对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png` / `sbs-looks-dark.png`（左 修复前 / 中 A / 右 B）。
+- **引用内列表的 glyph**（评审 r1 提出、编排方要求一并送裁）：条款 (g) 让引用里的列表从第 1 层起算，嵌在列表项内的引用里的列表因此显示第 1 层的「–」（修复前是第 2 层的「◦」）。另一种做法是缩进照样从引用内容左缘起算、只让 glyph 沿用外层列表的层级（HTML UA 样式表的后代选择器就是这样）。当前实现 = 重置为「–」。对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-glyph-in-quote-in-list.png`（上 light / 下 dark，左 当前 / 右 沿用第 2 层 glyph；右侧只换 glyph，marker 字号档仍是第 1 层）。
 - **像素基线**：无预期变化。现有整页 / 元素基线里没有嵌套引用、列表项内引用或容器内 lazy 行的输入（全仓 fixture 与场景内联源码检索），单层顶层引用 / callout 的 DOM 与计算样式逐值不变；`scripts/gate.sh visual` 在默认容差下全绿（见节点 2 记录）。不需要 `--update`。若 Alex 选候选 B，同样不影响任何既有基线。
 
 ## 节点 2：归档记录（实现完成后填写）
