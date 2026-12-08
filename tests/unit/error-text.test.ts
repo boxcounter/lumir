@@ -511,6 +511,15 @@ function placeholderProblems(entries: Readonly<Record<string, CopyKey>>): string
   return problems;
 }
 
+/**
+ * error 事件**附 params** 的 code → 占位名全集（change add-harness-anthropic-messages-dec08，评审 r2
+ * P2-2）。事件缺省没有 params 通道，所以别的事件 code 的模板 MUST NOT 带占位；这里是显式白名单：
+ * 模板占位必须恰好等于这里的名字集合，且后端构造点必须真的给出同名参数（见专项判据）。
+ */
+const EVENT_PARAM_CODES: Record<string, string[]> = {
+  harness_cache_control_rejected: ["detail", "provider"],
+};
+
 test("完整性门禁：字段错误 / 事件字面量 / 装载期诊断的模板不带占位（按信封分列检查）", () => {
   // 带占位的模板会被 errorText 的缺参兜底打回中文 message——与「没迁移」等价，却看起来像迁了。
   // **必须按信封分列**：12 个 RejectOnWrite code 同时出现在两条信封上，若只用
@@ -540,9 +549,11 @@ test("完整性门禁：字段错误 / 事件字面量 / 装载期诊断的模�
     const key = ERROR_COPY[code];
     if (key !== undefined) diagnosticEntries[code] = key;
   }
-  // ③ 事件字面量档：事件没有 params，模板不带占位。
+  // ③ 事件字面量档：事件缺省没有 params，模板不带占位。**唯一例外**：`EVENT_PARAM_CODES` 里的 code
+  // 由后端对该 code 的 error 事件附可选 `params`（评审 r2 P2-2），它们的占位另由下面的专项判据盯。
   const eventEntries: Record<string, CopyKey> = {};
   for (const code of eventCodes) {
+    if (code in EVENT_PARAM_CODES) continue;
     const key = ERROR_COPY[code];
     if (key !== undefined) eventEntries[code] = key;
   }
@@ -603,6 +614,38 @@ test("诊断 / 配置文件状态通道：设置面可达的 code 都有双语�
   assert.deepEqual(problems, [], `这些诊断 / 配置文件状态条目不是双语两档`);
   // 反向判据：设置面可达的诊断 code 确实是两位数（不是扫空了导致上面恒真）。
   assert.ok(surface.length >= 32, `设置面诊断 / 配置文件状态 code 数量异常（${surface.length}）`);
+});
+
+test("事件附 params 的 code：模板占位 = 白名单名字集合；后端构造点给出同名参数；面板把 params 交给 errorText（评审 r2 P2-2）", async () => {
+  for (const [code, names] of Object.entries(EVENT_PARAM_CODES)) {
+    const key = ERROR_COPY[code];
+    assert.ok(key !== undefined, `${code} 不在 ERROR_COPY 里`);
+    assert.deepEqual([...placeholders(COPY[key].zh)].sort(), names, `${code} 的 zh 模板占位`);
+    assert.deepEqual([...placeholders(COPY[key].en)].sort(), names, `${code} 的 en 模板占位`);
+  }
+  // 后端：该 code 的构造点用 `.with_params([...])` 给出恰好这两个键。
+  const backend = readFileSync(path.join(root, "src-tauri/src/harness/anthropic.rs"), "utf8");
+  const site = backend.slice(backend.indexOf('"harness_cache_control_rejected",'));
+  const withParams = /\.with_params\(\s*\[\s*\(\s*"provider"[\s\S]*?\(\s*"detail"/.exec(site);
+  assert.ok(withParams !== null, "anthropic.rs 的 harness_cache_control_rejected 构造点必须 with_params(provider, detail)");
+  // 前端：error 事件的 params 经 errorParamsOf 交给 errorText（缺这一步，面板就只会回落 message）。
+  const panel = readFileSync(path.join(root, "src/harness-panel.ts"), "utf8");
+  assert.match(panel, /params:\s*errorParamsOf\(event\.params\)/, "error 事件分支必须把 params 交给 errorText");
+  // 渲染：zh / en 都插进具体 provider id 与端点原文，不出现未替换的占位符；缺 params 时回落 message。
+  const { errorText } = await import("../../src/copy.ts");
+  const envelope = {
+    code: "harness_cache_control_rejected",
+    message: "后端完整人话（回落用）",
+    params: { provider: "stub", detail: "cache_control: Extra inputs are not permitted" },
+  };
+  for (const lang of ["zh", "en"] as const) {
+    const text = errorText(envelope, lang);
+    assert.ok(text.includes("harness.providers.stub.prompt_cache"), `${lang}: 具体键`);
+    assert.ok(text.includes("cache_control: Extra inputs are not permitted"), `${lang}: 端点原文`);
+    assert.ok(!/[{}]/.test(text), `${lang}: 无未替换占位`);
+  }
+  assert.match(errorText(envelope, "en"), /^The endpoint rejected the cache field/);
+  assert.equal(errorText({ ...envelope, params: undefined }, "en"), "后端完整人话（回落用）", "缺 params 回落 message");
 });
 
 test("完整性门禁：每处构造点都提供该 code 文案的全部占位名（缺一个即回落中文）", () => {  // 字段错误 / 事件字面量 / 诊断没有 params 通道（`{path, code, message}` / `{code, message}`），

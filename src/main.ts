@@ -3822,6 +3822,12 @@ const harnessPanel = createHarnessPanel({  shell,
   activity: vaultActivity,
   // 块级全屏（M634）：面板里的代码块 / 表格走既有两个单实例遮罩，来源记「面板」。
   blocks: harnessBlocks,
+  // 图片卡放大（change add-harness-image-click-view-dec08）：复用同一个编辑器遮罩实例
+  //（MUST NOT 建第二份——`escapeLayerId: "lightbox"` 重复登记会让层栈打架）。每次打开指定
+  // 焦点归还目标与关闭释放点；`closeImage` 只服务面板的内容换代（清渲染面 / 摘 pane）——
+  // 编辑器侧的关闭口子（`closeDocumentOverlays`）与遮罩状态机不动，见 docs/backlog.md。
+  openImage: (src, alt, restoreFocus, onClose) => lightbox.open(src, alt, { restoreFocus, onClose }),
+  closeImage: () => lightbox.close("document"),
   togglePane: toggleHarnessPane,
   // 面板发起的瞬态提示（消息摘录失锚 D443）走装配层的 showToast，锚 harness pane 右下角
   //（M420 合同 O4：提示锚定**发起它的 pane**）——toast 产出点单一来源，面板不自建。

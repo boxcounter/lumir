@@ -18,7 +18,7 @@ provider 的 `wire_api = "anthropic_messages"`（`anthropic` 预设的唯一档�
 
 终态与错误：`stop_reason` SHALL 落 `llm_response`（可选键）；`end_turn` / `tool_use` / `max_tokens` / `model_context_window_exceeded` / `stop_sequence` 按正常完成处理（后者使 ctx% 逼近 100%，由既有自动压缩接续），`refusal` SHALL 产生不可重试错误，`pause_turn` SHALL 产生协议错误。HTTP 错误 SHALL 复用既有诊断落盘（`http_status` / `raw_body` / `request_id`，`request_id` 取响应头 `request-id`、体内顶层 `request_id` 兜底），错误体按 Anthropic 形状解析（`error.type` 作 code）；可重试性沿用既有分类（408 / 425 / 429 / 5xx 含 529 可重试）；流内 `error` 事件按 `error.type` 归一（`overloaded_error` / `api_error` / `timeout_error` 为 transient，带 `details.error_code` 的 `rate_limit_error` 与其余类型为 permanent）；无 `message_stop` 的 EOF 沿用既有 `StreamMissingTerminal` 归一。超限判定 SHALL 命中 `prompt is too long` 与 `request_too_large`，触发与其它方言同一套「自动压缩 + 重试一次」兜底。
 
-思考块前缀校验兜底：当 provider 以 400 且 message 含 `bound to a different conversation` 拒绝请求时，客户端 SHALL 丢弃全部 `anthropic` 思考块重发一次并落诊断 `thinking_prefix_mismatch_dropped`，会话 SHALL 记住「思考下限」使后续请求不再带下限之前的思考块；重发仍失败才向面板报错。
+思考块前缀校验兜底：当 provider 以 400 且 message 含 `bound to a different conversation` 拒绝请求时，客户端 SHALL 丢弃全部 `anthropic` 思考块重发一次并落诊断 `thinking_prefix_mismatch_dropped`，会话 SHALL 记住「思考下限」使后续请求不再带下限之前的思考块；会话历史被整体替换（自动压缩、从历史恢复）时 SHALL 把下限清零，MUST NOT 让旧下标作用于新历史；重发仍失败才向面板报错。
 
 #### Scenario: 官方端点的发送形状
 
@@ -94,6 +94,11 @@ provider 的 `wire_api = "anthropic_messages"`（`anthropic` 预设的唯一档�
 
 - **WHEN** provider 返回 400，message 含 `bound to a different conversation`
 - **THEN** 客户端丢弃全部思考块重发一次并落 `thinking_prefix_mismatch_dropped`；其后请求不再带下限之前的思考块；重发成功则该轮正常完成
+
+#### Scenario: 压缩后思考下限清零
+
+- **WHEN** 前缀校验兜底已把思考下限抬高，随后自动压缩把会话历史替换为摘要加新一轮
+- **THEN** 压缩后新历史里的思考块照常进入发送体（下限为 0），不被旧下限静默丢弃
 
 #### Scenario: 缺省行为不变
 

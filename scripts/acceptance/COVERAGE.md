@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：339
-- 验收项（不同 item 编号）：305
-- 分档：core 39 / full 290 / bundle 5 / evidence 5（full 批 = 全部 339 个，含其余各档）
+- 场景：342
+- 验收项（不同 item 编号）：308
+- 分档：core 39 / full 293 / bundle 5 / evidence 5（full 批 = 全部 342 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -319,7 +319,10 @@
 | 908 | `908-harness-steer-preempt-with-tool-calls` | 带 tool call 的流式抢占：流式中止、调用项保留并合成配对输出、无悬空对、同轮继续 | core |
 | 909 | `909-harness-steer-preempt-thinking-only` | 思考中被抢占但无正文：不挂「已按你的消息转向」标注、同轮继续 | core |
 | 910 | `910-harness-restart-marks` | 重启恢复中断标注：steer 抢占的「已按你的消息转向」与停止的「已停止」在恢复面板上按留存 sidecar 还原到对应 assistant 行 | core |
+| 911 | `911-harness-image-click-view` | harness 图片卡放大查看：transcript 缩略图单击开既有遮罩、Esc 后焦点回缩略图、@/× 不误触 | full |
 | 912 | `912-harness-web-tavily-backend` | Web 后端 Tavily：设置面就地 Key、无 DeepSeek 条目、Ask 预览按后端呈现、拒绝零外发 | full |
+| 914 | `914-harness-anthropic-reasoning-roundtrip` | anthropic 思考块载荷（signature / redacted_thinking）经 mock 回合入队、留存、下一轮请求原样回放；cache 读写 usage 照既有口径留存 | full |
+| 915 | `915-harness-anthropic-wire-stub` | anthropic_messages 方言端到端（本地桩端点）：思考块 + 并行工具往返、stop_reason 与 cache usage 留存、cache_control 被拒时的用户文案点名 prompt_cache | full |
 | 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |

@@ -10,11 +10,11 @@ harness 面板里**已加载出可见缩略图**的图片卡 SHALL 支持打开�
 
 打开手势 SHALL 为单击缩略图（不是整卡）：composer 卡上的 `@`（插入引用）与 `×`（移除）两个钮各自消费点击、MUST NOT 触发放大；transcript 卡无按钮，缩略图即唯一入口。单击 MUST NOT 改变 composer 的文本选区 / caret / 草稿，MUST NOT 触发卡片的任何既有动作。本版 MUST NOT 用双击：双击在编辑器图片上是既有放大手势，但 harness 图片卡上没有任何单击动作，单击更可发现且不与按钮冲突（裁决点见 proposal）。
 
-放大图 SHALL 取该缩略图 `<img>` 的**同一 blob URL**（同一字节、已解码）；MUST NOT 为放大重新读取附件字节（`harness_read_image` 调用计数不变），MUST NOT 使用磁盘原件或发送期派生图的第二条读取路径。查看永远是原分辨率（降采样只作用于发送期，见 `harness` 能力「图片投递前的长边降采样」条）。
+放大图 SHALL 取该缩略图 `<img>` 的**同一 blob URL**（同一字节、已解码）；MUST NOT 为放大重新读取附件字节（`harness_read_image` 调用计数不变），MUST NOT 使用磁盘原件或发送期派生图的第二条读取路径。查看永远是附件原图的字节（同一 blob URL）。
 
 遮罩 SHALL 保持既有模态语义：`role="dialog"` + `aria-modal="true"`、`Esc` / 点击遮罩 / 遮罩内再次双击图片三条关闭路径、关闭时交还焦点；`Tab` MUST NOT 把焦点送出遮罩。关闭后焦点 SHALL 回到触发它的缩略图；缩略图已被重建 / 移除（渲染整面重跑、消息被撤回、卡被删除）时 SHALL 回到 composer 输入区或面板的既有焦点回落点，MUST NOT 把焦点丢给 `<body>`、MUST NOT 回到编辑器正文。
 
-缩略图 SHALL 可被键盘到达：`Enter` / `Space` 打开遮罩；composer 内 `Tab` 顺序可预期（缩略图之后是既有卡片动作区，`@` / `×` 的既有 `tabIndex=-1` 不变）。读屏名 SHALL 含 `Image N` 与文件名，与卡内既有可访问名同源；聚焦态 SHALL 用既有 focus-visible 口径（2px `--accent`，eink 按既有覆盖），MUST NOT 新增视觉 token。
+缩略图 SHALL 可被键盘到达：已加载缩略图 SHALL 显式进入正向 `Tab` 序（`tabIndex=0`；加载中 / 读回失败不可聚焦）；`Enter` / `Space` 打开遮罩；composer 内 `Tab` 顺序可预期（缩略图之后是既有卡片动作区，`@` / `×` 的既有 `tabIndex=-1` 不变）。按键事件目标落在缩略图或 `@` / `×` 按钮上时 MUST NOT 触发 composer 的发送 / 编辑逻辑——按钮的原生激活先于 composer 的键盘处理。读屏名 SHALL 含 `Image N` 与文件名，与卡内既有可访问名同源；聚焦态 SHALL 用既有 focus-visible 口径（2px `--accent`，eink 按既有覆盖），MUST NOT 新增视觉 token。
 
 本版 SHALL 每次只打开被点的那一张；MUST NOT 提供上一张 / 下一张导航、MUST NOT 引入跨消息的图像集合概念。assistant 消息里的 Markdown 图片 MUST NOT 进入本条：harness transcript 的 Markdown 渲染按既有隐私口径不加载模型给出的图片 URL（`Image` 节点按转义文本呈现），因此没有可放大的 `<img>`。
 

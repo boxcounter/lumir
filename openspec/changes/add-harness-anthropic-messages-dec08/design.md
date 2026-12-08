@@ -167,7 +167,7 @@ F11 / F12 对 Lumir 的含义（proposal「影响面升级判断」B）：`syste
 v1 兜底（不用 beta 的 `prefix_mismatch_behavior`，理由：它要 beta 头且 MiniMax 无对应物，客户端兜底两家通用）：
 
 1. 客户端收到 HTTP 400 且 message 含 `bound to a different conversation`（F12 的稳定片段）时，**同一次 `complete` 内**重建请求体——丢弃全部 reasoning 项的 `anthropic` 载荷（仅丢思考块，正文与工具调用照发）——重发一次；
-2. 重发成功则 `take_wire_diagnostics` 带出 `thinking_prefix_mismatch_dropped`；`turn.rs` 据此在 `Session` 上记「思考下限」`anthropic_thinking_floor = 当前 input 长度`，其后请求对下限之前的项一律不带思考块（于是不会每次请求都先 400 一次）；下限不入 JSONL 的新记录形态——恢复后丢失它，首个请求会再触发一次兜底，成本一次重发；
+2. 重发成功则 `take_wire_diagnostics` 带出 `thinking_prefix_mismatch_dropped`；`turn.rs` 据此在 `Session` 上记「思考下限」`anthropic_thinking_floor = 当前 input 长度`，其后请求对下限之前的项一律不带思考块（于是不会每次请求都先 400 一次）；下限不入 JSONL 的新记录形态——恢复后丢失它，首个请求会再触发一次兜底，成本一次重发；**压缩 / 恢复（`Session::replace_input` 整体替换历史）时下限清零**，因为旧下标不再指向原项（见 §7）；
 3. 重发仍 400 ⇒ 按通用错误上屏。
 
 代价：丢掉旧推理上下文并使缓存前缀变化一次。文档允许的合法操作是「去掉最旧 / 全部 / 最新的思考块，但不能去掉中间的」（[Prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)「The thinking you send must be an unbroken run」）——全部丢弃合法；下限之后新产出的块与当时的 `tools` 一致，保持有效。
@@ -256,3 +256,9 @@ mock 在 client 之上，不走翻译层，只能验 canonical 形态：fixture 
 ## 6. 回退路径
 
 删除 provider 条目即回到原有方言；既有两个方言一行不动（发送边界剥键对无 `anthropic` 键的项恒等）。思考下限只在内存里。
+
+## 7. 已知边界（实现期补记）
+
+- **429 额度上限在 HTTP 路径与流内路径的可重试判定不一致**（评审 r1 P3-5）：流内 `error` 事件里带 `details.error_code` 的 `rate_limit_error`（额度上限，官方文档称「keeps failing until access resumes」）判 permanent（D9）；HTTP 非 2xx 的 429 沿用既有 `retryable()`，一律可重试——与 spec「429 可重试」一致。重试是用户手动点「重试」，危害小；后续可把 HTTP 路径也读 `details.error_code` 收口为同一判据（同一语义两处真源，REVIEW.md），本 change 不动。
+- **压缩 / 恢复清零思考下限**（评审 r1 P2-1）：`Session::replace_input` 整体替换历史时同时把 `thinking_floor` 清零（旧下标不再指向原项）；不清零会在压缩后静默丢掉新历史里工具回合内的思考块。
+- **缓存拒绝文案经事件 params 带具体 provider id 与端点原文**（评审 r2 P2-2，取代 r1 时「固定文案写 `<provider id>`」的做法）：`TurnError` 增可选 `params`，`events::error_for_turn` 只在其非空时给 error 事件附 `params` 键（目前仅 `harness_cache_control_rejected` 的 `provider` / `detail`，`detail` 限长 300 字符、抹掉 API Key 原文）；前端 `errorText` 以 D1144 模板（`{provider}` / `{detail}`）插值。其它 code 的事件形态逐字节不变（单测 `error_for_turn` 对照 `error`）。

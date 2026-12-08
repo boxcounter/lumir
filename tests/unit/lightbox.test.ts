@@ -128,3 +128,91 @@ test("打开态再打开即换源（同一层只显示一张图，不叠加）",
   ]);
   assert.equal(state.isOpen(), true);
 });
+
+// ── 每次打开可指定的焦点归还目标 / 关闭通知（change add-harness-image-click-view-dec08） ──
+// 遮罩本体仍是同一份状态机：这里只验「本次打开的 options 被记录、在关闭那一刻恰好用一次」，
+// DOM 行为（真遮罩开合、blur 时序）归视觉场景与真机场景。
+
+test("每次打开的 restoreFocus：三条用户路径与内容换代各调用一次，blur 不抢焦点", () => {
+  for (const reason of ["escape", "overlay", "image", "document"] as const) {
+    const { calls, surface } = fakeSurface();
+    const state = createLightboxState(surface);
+    let restored = 0;
+    state.open(SRC, REF, { restoreFocus: () => void (restored += 1) });
+    state.close(reason);
+    assert.equal(restored, 1, `${reason} 路径应交还本次打开的焦点一次`);
+    // 交还的是**本次打开的**目标，不是装配层默认的编辑器口径。
+    assert.equal(calls.includes("restoreFocus"), false, "surface 的默认归还不参与");
+  }
+
+  const { calls, surface } = fakeSurface();
+  const state = createLightboxState(surface);
+  let restored = 0;
+  state.open(SRC, REF, { restoreFocus: () => void (restored += 1) });
+  calls.length = 0;
+  state.close("blur");
+  assert.equal(restored, 0, "焦点兜底不抢焦点：不能把焦点从用户刚去的地方拽回来");
+  assert.deepEqual(calls, ["hide"]);
+});
+
+test("未提供 options 时行为与今天一致：交还装配层注入的默认目标", () => {
+  const { calls, surface } = fakeSurface();
+  const state = createLightboxState(surface);
+  state.open(SRC, REF);
+  state.close("escape");
+  assert.deepEqual(calls, [`load:${SRC}:${REF}`, "show", "focus", "hide", "restoreFocus"]);
+});
+
+test("onClose：四条关闭路径（含 blur）各恰好一次；未打开时关闭不触发", () => {
+  for (const reason of ["escape", "overlay", "image", "blur", "document"] as const) {
+    const { surface } = fakeSurface();
+    const state = createLightboxState(surface);
+    let closed = 0;
+    state.open(SRC, REF, { onClose: () => void (closed += 1) });
+    state.close(reason);
+    assert.equal(closed, 1, `${reason} 路径应通知一次`);
+    // 迟到的关闭（hide 后的 blur / 用户路径）不得再通知一次。
+    state.close("blur");
+    state.close("escape");
+    assert.equal(closed, 1, `${reason} 之后的迟到关闭不得重复通知`);
+  }
+
+  const { surface } = fakeSurface();
+  const state = createLightboxState(surface);
+  state.close("escape"); // 未打开
+  assert.equal(state.isOpen(), false);
+});
+
+test("onClose 先于焦点归还：释放点看到的是已关闭的遮罩", () => {
+  const order: string[] = [];
+  const surface: LightboxSurface = {
+    load: () => {},
+    show: () => {},
+    hide: () => void order.push("hide"),
+    focus: () => {},
+    restoreFocus: () => void order.push("surface-restore"),
+  };
+  const state = createLightboxState(surface);
+  state.open(SRC, REF, {
+    onClose: () => void order.push("onClose"),
+    restoreFocus: () => void order.push("restore"),
+  });
+  state.close("escape");
+  assert.deepEqual(order, ["hide", "onClose", "restore"]);
+});
+
+test("重复打开：本次打开的 options 替换上一次；上一次的 onClose / restoreFocus 不再被调用", () => {
+  const { surface } = fakeSurface();
+  const state = createLightboxState(surface);
+  const calls: string[] = [];
+  state.open(SRC, REF, {
+    restoreFocus: () => void calls.push("first-restore"),
+    onClose: () => void calls.push("first-close"),
+  });
+  state.open("data:image/png;base64,BBBB", "![b](assets/b.png)", {
+    restoreFocus: () => void calls.push("second-restore"),
+    onClose: () => void calls.push("second-close"),
+  });
+  state.close("image");
+  assert.deepEqual(calls, ["second-close", "second-restore"], "只结算最后一次打开的 options");
+});

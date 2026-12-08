@@ -2513,6 +2513,17 @@
   /* 加载中占位：轻脉冲由 is-loading 承担（零高度空白不接受）。 */
   color: var(--text-3);
   font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  /* 缩略图容器是原生 button（change add-harness-image-click-view-dec08 §2.3）：UA 样式会带上
+     边框 / 背景 / padding / 系统字体，逐项压平。box-sizing 保持全局 `* { box-sizing: border-box }`
+     的既有取值——MUST NOT 改成 content-box：那会把 96px 缩略图撑成 98px 并移动已有的像素基线。
+     `font: inherit` 把 UA 系统字体 / 行高换回继承值；font-size 显式声明（放在 font 之后）保住
+     加载中 / 失败占位 glyph 的既有字号。 */
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0;
+  font: inherit;
+  font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  cursor: default;
 }
 .lumir-hp-qc-thumb.is-loading {
   border-color: var(--border-soft);
@@ -2525,6 +2536,19 @@
 }
 .lumir-hp-qc-thumb.is-broken::after {
   content: "?";
+}
+/* 放大入口的指针 / 键盘反馈（change add-harness-image-click-view-dec08 §5.2）：只有**已加载**的
+   缩略图暗示可点（成功的缩略图才写 data-thumb-url）；加载中 / 读回失败保持 default。
+   聚焦态复用既有口径 2px --accent 描边，eink 按既有覆盖取 --text——零新 token / 零新色值。 */
+.lumir-hp-qc-thumb[data-thumb-url] {
+  cursor: zoom-in;
+}
+.lumir-hp-qc-thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:root[data-theme="eink"] .lumir-hp-qc-thumb:focus-visible {
+  outline-color: var(--text);
 }
 .lumir-hp-msg-user .lumir-hp-qc-ord::before {
   content: attr(data-glyph);

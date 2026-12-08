@@ -183,8 +183,9 @@ test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽�
   await openPanel(page);
   const card = page.locator(".lumir-hp-msg-user .lumir-hp-imgcard");
   await expect(card).toHaveCount(1);
-  await expect(card).toHaveAttribute("role", "img");
-  await expect(card).toHaveAttribute("aria-label", `图片 1：${WRITTEN.name}`);
+  // change add-harness-image-click-view-dec08：整卡 role=group，可访问名（D447）由缩略图按钮承担。
+  await expect(card).toHaveAttribute("role", "group");
+  await expect(card.locator(".lumir-hp-qc-thumb")).toHaveAccessibleName(`图片 1：${WRITTEN.name}`);
   await expect(card.locator(".lumir-hp-qc-ord")).toHaveText("1");
   const badge = card.locator(".lumir-hp-qc-ord");
   const metrics = await card.evaluate((el) => {
