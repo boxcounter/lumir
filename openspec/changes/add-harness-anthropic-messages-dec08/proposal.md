@@ -19,12 +19,22 @@ Alex 的目标（编排方转述）：让 harness 能接 Anthropic 兼容端点�
 
 ## 已裁决事项
 
-**Prompt 缓存（Alex 2026-12-08，原话「采纳你的建议。请你安排。」，针对编排方提出的缓存方案）**，裁决内容如下，本 change 按已裁决处理，不再列为待裁点：
+以下均为 Alex 2026-12-08 的裁决（经编排方转述），本 change 按已裁决处理，不再列为待裁点。
+
+**一、Prompt 缓存方案（原话「采纳你的建议。请你安排。」）**：
 
 1. `anthropic` 预设（官方端点）：请求**恒带**顶层自动缓存字段 `cache_control: {"type":"ephemeral"}`。
-2. 自定义 Base URL 的 Anthropic 兼容端点（`generic` + `anthropic_messages`，如 MiniMax）：缓存字段由 **provider 级配置开关**控制；开关的缺省值由**真实端点探针**（两次完全相同的请求，比较 `cache_read_input_tokens`）的结果决定。探针是 tasks.md 的实现任务（§8，P7），证据落 `.local/probes/anthropic-wire-dec08/`。
+2. 自定义 Base URL 的 Anthropic 兼容端点（`generic` + `anthropic_messages`，如 MiniMax）：缓存字段由 **provider 级配置开关 `prompt_cache`** 控制。该开关的缺省值见下面「二」。
 3. 显式的内容块级缓存断点（`cache_control` 挂在具体块上）**不在 v1 范围**。
 4. 缓存读 / 写 tokens 仍要上屏统计：`cache_read_input_tokens` 进既有 cache% 读数，`cache_creation_input_tokens` 进既有 `cache_write_tokens` 留存字段（见 design D8）。
+
+**二、`generic` 端点的 `prompt_cache` 缺省值：开（`auto`）（原话「默认开。」）**。这条取代编排方此前「缺省值由探针结果决定」的口径，也取代我在草稿里加的「只有探针证明接受且有收益才缺省开」的收紧——缺省就是开。MiniMax 探针 P7（两次完全相同的请求，比较 `cache_read_input_tokens`）保留为**证据任务**（tasks 8.7），只记录事实，不再决定缺省值。
+
+配套兜底（与「不做自动重试」一致）：端点拒绝请求且错误指向 `cache_control` 时，面向用户的错误文案**必须点名配置键并给出关闭方法**——`harness.providers.<id>.prompt_cache = "off"`；不自动重试、不自动关闭（design D7，spec 有对应 Scenario）。
+
+**三、v1 不冻结会话内的工具列表（原话「采纳你的推荐。」）**：沿用 design D10 的丢弃重发兜底；探针 P4 保留，作为 Opus 5.5 真实表现的证据留档。
+
+**四、`prompt_cache` 与 `max_tokens` 只在 `config.json` 里手写，且都是可选键、都有缺省值**：缺省分别是 `auto` 与 32000。**从不打开 `config.json` 的用户，在设置面板里添加 provider 就能得到可用的缺省行为**——`anthropic` 预设缓存恒开，`generic` 端点缓存缺省开，`max_tokens` 缺省 32000；只有碰到端点拒绝缓存字段或拒绝 32000 这类个别情形，才需要手写这两个键，错误文案会直接告诉用户写什么。
 
 ## What Changes
 
@@ -33,7 +43,7 @@ Alex 的目标（编排方转述）：让 harness 能接 Anthropic 兼容端点�
 1. **新增 wire 档位 `anthropic_messages`**（`harness` 增量，ADDED「Anthropic Messages 方言」）：`POST {base_url}/v1/messages`，流式 SSE，tool_use / tool_result 配对（含并行调用）、图片、自适应思考（adaptive thinking）与 `output_config.effort`、思考块 `signature` 与 `redacted_thinking` 的跨轮原样回放、`stop_reason` 与错误 / 过载 / 限流映射、usage 映射、steer 抢占兼容、压缩与命名调用兼容。
 2. **新增预设 `anthropic`**（`harness` 增量，MODIFIED「provider 条目与预设」「配置节 [harness]」；`settings` 增量，MODIFIED「provider 的增删改与稳定 id」）：官方 Base URL `https://api.anthropic.com`、要求 API Key、唯一支持 `anthropic_messages`、缓存字段恒发。预设顺序变为 `kimi` → `deepseek` → `anthropic` → `generic`。
 3. **`generic` 预设可选 `anthropic_messages`**（同上 MODIFIED）：自定义 Base URL，缺省 wire 仍是 `chat_completions`，不变。
-4. **两个 provider 级可选配置键**（同上 MODIFIED）：`prompt_cache`（`auto` / `off`，缺省见上「已裁决事项」第 2 条）与 `max_tokens`（Anthropic Messages 要求每个请求必带 `max_tokens`，没有跨厂商通用的合理值，缺省 32000）。两键 v1 只在 `config.json` 手写，设置面板不新增控件（设置面板保存时按既有「未知子键原样保留」口径保留它们）。
+4. **两个 provider 级可选配置键**（同上 MODIFIED）：`prompt_cache`（`auto` / `off`，缺省 `auto`；已裁决，见「已裁决事项」二）与 `max_tokens`（Anthropic Messages 要求每个请求必带 `max_tokens`，没有跨厂商通用的合理值，缺省 32000）。**两键都是可选的、都有缺省值**：不写它们，行为就是缺省，用户从设置面板添加 provider 即可使用，不需要碰 `config.json`。需要改时才在 `config.json` 手写；设置面板不新增控件（保存时按既有「未知子键原样保留」口径保留它们）。
 5. **思考回放项的 additive 扩展**（design D6）：canonical reasoning 项增加一个不透明的 `anthropic` 载荷字段，承载有序的 thinking / redacted_thinking 块；`normalize_reasoning_item` 白名单随之放行该键；Responses 与 chat 两个方言在发送边界剥掉该键。这是对内部 item 模型的**加法**，不是重构，判断过程见下「影响面升级判断」。
 6. **留存**：`session_open.wire_api` 可取 `anthropic_messages`；`llm_response` 增记 `stop_reason`；新增 `wire_diagnostic` code（`foreign_reasoning_dropped` / `thinking_prefix_mismatch_dropped` / `dangling_tool_use`）。`llm_request` / `llm_response` 的既有字段形态不变。
 
@@ -53,7 +63,7 @@ Alex 的目标（编排方转述）：让 harness 能接 Anthropic 兼容端点�
 
 Lumir 现状：`system` 在会话建立时装配、之后固定（`Session::system()`），满足；但 `tools` 每轮由 `RunContext::tool_definitions()` 现算，输入包括实时配置（`subagents.enabled`、`web_access`）与子代理定义目录（`src-tauri/src/harness/run.rs:571-585`），会话中途改设置或增删子代理定义，工具列表就变了。恢复旧会话时若工具描述随版本升级变过，同样会触发。
 
-v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a different conversation` 时，客户端丢弃该会话已有的全部 Anthropic 思考块重发一次，并在会话上记一个「思考下限」让后续请求同样不再带旧思考块；落 `wire_diagnostic`。代价是丢失旧推理上下文并使缓存前缀变化一次。**待 Alex 裁决（决策点 1）：是否改为「会话内冻结工具列表」**——那会改变「设置改动即刻对当前会话生效」这一既有行为，属于影响既有设定，因此不由我自行采用。
+v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a different conversation` 时，客户端丢弃该会话已有的全部 Anthropic 思考块重发一次，并在会话上记一个「思考下限」让后续请求同样不再带旧思考块；落 `wire_diagnostic`。代价是丢失旧推理上下文并使缓存前缀变化一次。**Alex 已裁决「采纳你的推荐。」（2026-12-08）：v1 不冻结工具列表**——冻结会改变「设置改动即刻对当前会话生效」这一既有行为，属于影响既有设定，故不采用；探针 P4 保留，把 Opus 5.5 的真实表现留档，若 P4 显示失效块静默喂给模型且明显伤推理质量，再另立 change 重议。
 
 **C. 隐含假设二：Opus 5.5 一类模型的思考不可关闭。** [Thinking](https://platform.claude.com/docs/en/build-with-claude/thinking) 的配置表显示 Opus 5.5 对 `thinking: {type:"disabled"}` 与手动 `enabled` 都返回 400，且不写 `thinking` 字段时默认就是自适应思考；MiniMax M4 同样强制开启（[MiniMax Anthropic SDK](https://platform.minimax.cn/docs/api-reference/text-anthropic-api.md) 兼容性说明）。Lumir 现有「思考程度」chip 只有 Low / High / Max 三档，不含「关」，与之相容；但命名调用（`session_naming`、图片命名，各有 20 秒超时）若配在 Opus 5.5 上，每次调用都会带思考，耗时未验证。处置：文档提示命名目标应配便宜快速型号，并在探针 P9 里实测耗时。
 
@@ -65,14 +75,14 @@ v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a
 - 不用 `thinking-binding-controls-2026-08-01` beta（`prefix_mismatch_behavior`）；v1 用客户端侧的丢弃重发兜底，原因与取舍见 design D10。
 - 不引入外部 LLM SDK，沿用既有 D2 论证与 revisit 条件。
 - 不动其它两个方言的行为（仅发送边界新增「剥 `anthropic` 键」，无该键的既有项逐字节不变）；不动压缩语义、权限模型、UI 视觉。
-- 设置面板不新增 `prompt_cache` / `max_tokens` 控件；不做自动重试 / `retry-after` 退避（沿用既有「失败轮次显式重试」）。
+- 设置面板不新增 `prompt_cache` / `max_tokens` 控件；不做自动重试 / `retry-after` 退避（沿用既有「失败轮次显式重试」）；端点拒绝缓存字段时不自动关闭缓存，只在错误文案里告诉用户怎么关。
 - 不对 MiniMax 之外的第三方 Anthropic 兼容端点做兼容承诺：除 MiniMax 外，没有指名的消费者，其余端点行为一律未验证。
 
 ## 待裁决点（给 Alex）
 
-1. **会话内是否冻结工具列表**（上文 B）。建议：v1 不冻结，用丢弃重发兜底，探针 P4 实测 Opus 5.5 在工具变化时的真实表现后再定。若 P4 显示失效块「静默喂给模型」且影响推理质量，则升级为冻结方案并另立 change。
-2. **`prompt_cache` 与 `max_tokens` 是否进设置面板**。建议：v1 不进（两键只对 `anthropic_messages` 方言有意义，面板已有的高级区需要为此增加条件显隐，属于 UI 改动，会牵动视觉基线）；先手写 `config.json`，有真实使用再补。
-3. **旧型号（Opus 4.5 / Haiku 4.5 等仅支持手动扩展思考的型号）v1 只能无思考使用**。建议接受；它们不是本次目标型号（Claude Opus 5.5 与 MiniMax M4）。
+仅剩一条，编排方正与 Alex 澄清中：
+
+1. **旧型号（Opus 4.5 / Haiku 4.5 等仅支持手动扩展思考的型号）v1 只能无思考使用**。建议接受；它们不是本次目标型号（Claude Opus 5.5 与 MiniMax M4）。若 Alex 要求旧型号也要有思考，需增加手动扩展思考（`thinking.type="enabled"` + `budget_tokens`）一档，范围会扩大，须另行裁决。
 
 ## Impact
 

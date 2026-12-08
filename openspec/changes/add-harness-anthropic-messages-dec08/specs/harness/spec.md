@@ -14,7 +14,7 @@ provider 的 `wire_api = "anthropic_messages"`（`anthropic` 预设的唯一档�
 
 思考：模型在 `models` 清单声明 `effort: true` 时，请求 SHALL 带 `thinking:{type:"adaptive"}` 与 `output_config:{effort}`（档位沿用既有 Low / High / Max 三档的原名，MUST NOT 新增档位）；`anthropic` 预设另带 `display:"summarized"`，`generic` MUST NOT 带 `display`；未声明时 MUST NOT 发这两个字段。响应里的 `thinking` 与 `redacted_thinking` 块 SHALL 连同 `signature` / `data` 原样进入会话的 reasoning 回放项（载荷字段 `anthropic.blocks`，每块带 `at`＝其前非思考块个数），并 SHALL 在其后的每次请求里按原位置、原内容回放；没有 `signature` 的思考块（在途停止切断）MUST NOT 进入回放项。其它方言的 reasoning 项 MUST NOT 发往本方言（丢弃并落诊断 `foreign_reasoning_dropped`），本方言的 `anthropic` 载荷 MUST NOT 发往 Responses 与 chat 方言（发送边界剥除）；上述丢弃与剥除只作用于发送体，留存项 MUST NOT 被改写。
 
-缓存（Alex 2026-12-08 裁决，原话「采纳你的建议。请你安排。」）：`anthropic` 预设的请求 SHALL 恒带顶层 `cache_control:{"type":"ephemeral"}`；`generic` 预设 SHALL 按 provider 级 `prompt_cache` 键决定（`auto` 发同一顶层字段，`off` 不发），其缺省值由真实端点探针结果决定；请求体 MUST NOT 含任何内容块级 `cache_control`。usage SHALL 映射到既有读数结构：`input_tokens` ＝ 响应 `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`，`cached_tokens` ＝ `cache_read_input_tokens`，`cache_write_tokens` ＝ `cache_creation_input_tokens`，`output_tokens` ＝ `output_tokens`；流内 `message_delta` 的计数是累计值，SHALL 以最新非空值覆盖 `message_start` 的初值；ctx% / cache% 读数口径与其它方言一致。
+缓存（Alex 2026-12-08 裁决，原话「采纳你的建议。请你安排。」与「默认开。」）：`anthropic` 预设的请求 SHALL 恒带顶层 `cache_control:{"type":"ephemeral"}`；`generic` 预设 SHALL 按 provider 级可选键 `prompt_cache` 决定（`auto` 发同一顶层字段，`off` 不发），**缺省为 `auto`**；请求体 MUST NOT 含任何内容块级 `cache_control`。`generic` 端点在 `prompt_cache = auto` 时若以 4xx 拒绝请求且错误（message 或 body）指向 `cache_control`，面向用户的错误 SHALL 点名配置键 `harness.providers.<id>.prompt_cache` 并说明设为 `"off"` 即可关闭，MUST NOT 自动重试或自动关闭缓存。usage SHALL 映射到既有读数结构：`input_tokens` ＝ 响应 `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`，`cached_tokens` ＝ `cache_read_input_tokens`，`cache_write_tokens` ＝ `cache_creation_input_tokens`，`output_tokens` ＝ `output_tokens`；流内 `message_delta` 的计数是累计值，SHALL 以最新非空值覆盖 `message_start` 的初值；ctx% / cache% 读数口径与其它方言一致。
 
 终态与错误：`stop_reason` SHALL 落 `llm_response`（可选键）；`end_turn` / `tool_use` / `max_tokens` / `model_context_window_exceeded` / `stop_sequence` 按正常完成处理（后者使 ctx% 逼近 100%，由既有自动压缩接续），`refusal` SHALL 产生不可重试错误，`pause_turn` SHALL 产生协议错误。HTTP 错误 SHALL 复用既有诊断落盘（`http_status` / `raw_body` / `request_id`，`request_id` 取响应头 `request-id`、体内顶层 `request_id` 兜底），错误体按 Anthropic 形状解析（`error.type` 作 code）；可重试性沿用既有分类（408 / 425 / 429 / 5xx 含 529 可重试）；流内 `error` 事件按 `error.type` 归一（`overloaded_error` / `api_error` / `timeout_error` 为 transient，带 `details.error_code` 的 `rate_limit_error` 与其余类型为 permanent）；无 `message_stop` 的 EOF 沿用既有 `StreamMissingTerminal` 归一。超限判定 SHALL 命中 `prompt is too long` 与 `request_too_large`，触发与其它方言同一套「自动压缩 + 重试一次」兜底。
 
@@ -27,8 +27,13 @@ provider 的 `wire_api = "anthropic_messages"`（`anthropic` 预设的唯一档�
 
 #### Scenario: generic 端点的缓存与思考字段
 
-- **WHEN** `generic` + `anthropic_messages` 的 provider 声明 `effort: true`，`prompt_cache` 为 `off`
-- **THEN** body 含 `thinking:{type:"adaptive"}` 与 `output_config.effort`，不含 `display`，不含顶层 `cache_control`；`prompt_cache` 改为 `auto` 后下一轮请求带顶层 `cache_control`
+- **WHEN** `generic` + `anthropic_messages` 的 provider 声明 `effort: true`，未写 `prompt_cache`
+- **THEN** body 含 `thinking:{type:"adaptive"}` 与 `output_config.effort`，不含 `display`，且带顶层 `cache_control`（缺省 `auto`）；把 `prompt_cache` 写成 `off` 后下一轮请求不再带该字段
+
+#### Scenario: 端点拒绝缓存字段时的用户文案
+
+- **WHEN** `generic` + `anthropic_messages` 的 provider 未写 `prompt_cache`，端点对该请求返回 HTTP 400，错误 message 提到 `cache_control`
+- **THEN** 面板错误文案点名 `harness.providers.<该 provider id>.prompt_cache` 并说明设为 `"off"` 可关闭，附端点原始错误；请求只发送一次，缓存开关不被自动改动；同样的 400 若发生在 `anthropic` 预设上，错误原样上屏
 
 #### Scenario: 压缩与命名调用不带 tools
 
@@ -285,7 +290,7 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 并在校验期产生一条人话 warning。`generic` 的 `api_key` 为空 SHALL 表示「不发送
 Authorization 头」，MUST NOT 因此把条目判为未配置（本地 OpenAI 兼容端点通常不需要 Key）。
 
-`anthropic` 预设的 `prompt_cache` SHALL 恒为 `auto`（请求恒带顶层自动缓存字段），写成 `off` SHALL 回落 `auto` 并给人话 warning；`generic` 预设选用 `anthropic_messages` 时的 `prompt_cache` 缺省值由真实端点探针决定（change `add-harness-anthropic-messages-dec08` 的 tasks 8.7），详见「Anthropic Messages 方言」条。
+`anthropic` 预设的 `prompt_cache` SHALL 恒为 `auto`（请求恒带顶层自动缓存字段），写成 `off` SHALL 回落 `auto` 并给人话 warning；`generic` 预设选用 `anthropic_messages` 时 `prompt_cache` 是可选键，缺省 `auto`（Alex 2026-12-08「默认开。」），详见「Anthropic Messages 方言」条。
 
 `mock` 是保留 id：`preset = "mock"` SHALL 只允许 id 恰好为 `mock`；其它 id 声明 mock 预设时
 条目 SHALL 被忽略并给一条人话 warning。设置面板 MUST NOT 呈现或允许新增 / 删除 `mock`。

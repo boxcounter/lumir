@@ -115,23 +115,21 @@
 
 **为什么不是重构**：①不改 `TurnOutput` 结构与 `turn.rs` 入队顺序；②「工具调用回合内思考块必须回放」靠同一 reasoning 项随 canonical 历史自然带回；③多块 / 穿插位置靠 `at` 承载；④最坏情形（API 对位置校验比 `at` 能表达的更严）由探针 P2 暴露，那时才需要把 canonical 升级为有序块列表，届时作为升级项另行上报（见 proposal「影响面升级判断」A）。
 
-### D7 Prompt 缓存（Alex 2026-12-08 已裁决，「采纳你的建议。请你安排。」）
+### D7 Prompt 缓存（Alex 2026-12-08 已裁决）
 
-裁决内容与落点：
+裁决原话：缓存方案「采纳你的建议。请你安排。」；`generic` 端点的缺省值「默认开。」。落点：
 
 | 端点 | 请求字段 | 依据 |
 |---|---|---|
-| `anthropic` 预设 | **恒**带顶层 `"cache_control":{"type":"ephemeral"}`（自动缓存，默认 5 分钟 TTL） | Alex 裁决第 1 条；[Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) 称不带该字段就不缓存（F17）。预设不支持 `prompt_cache = "off"`：写了回落 `auto` + 人话 warning（同「预设不支持的 wire 档」模板） |
-| `generic` + `anthropic_messages` | 由 provider 级键 `prompt_cache`（`auto` / `off`）决定；`auto` = 发同一顶层字段，`off` = 不发 | Alex 裁决第 2 条 |
-| 任意端点的块级断点 | 不发 | Alex 裁决第 3 条：不在 v1 |
+| `anthropic` 预设 | **恒**带顶层 `"cache_control":{"type":"ephemeral"}`（自动缓存，默认 5 分钟 TTL） | 缓存方案第 1 条；[Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) 称不带该字段就不缓存（F17）。预设不支持 `prompt_cache = "off"`：写了回落 `auto` + 人话 warning（同「预设不支持的 wire 档」模板） |
+| `generic` + `anthropic_messages` | 由 provider 级可选键 `prompt_cache`（`auto` / `off`）决定，**缺省 `auto`**；`auto` = 发同一顶层字段，`off` = 不发 | 缓存方案第 2 条 + 「默认开。」 |
+| 任意端点的块级断点 | 不发 | 缓存方案第 3 条：不在 v1 |
 
-`generic` 的**缺省值**由真实端点探针 P7 决定（tasks 8.7）。判定规则（实现时照此落一个常量 `DEFAULT_GENERIC_PROMPT_CACHE`，并把探针读数写进常量旁注释）：对 MiniMax-M4 做四次请求——A 组两次完全相同、**不带**字段；B 组两次完全相同、**带**顶层字段——比较 `cache_read_input_tokens`：
+`prompt_cache` 是**可选键、有缺省值**：不写它，`generic` 端点就是 `auto`，用户不需要编辑 `config.json`。
 
-- 带字段被拒（HTTP 4xx）⇒ 缺省 `off`；
-- 带字段被接受，但 B 组相对 A 组没有可测的额外命中（即 M4 靠被动缓存已命中，F22 ②）⇒ 缺省 `off`（不为没有收益的字段冒被其它端点拒绝的风险）；
-- 带字段被接受且 B 组命中显著高于 A 组 ⇒ 缺省 `auto`。
+**探针 P7 的角色（已变）**：它不再决定缺省值。tasks 8.7 保留它作证据任务：对 MiniMax-M4 做四次请求（A 组两次完全相同、不带字段；B 组两次完全相同、带顶层字段），记录是否接受 / 忽略 / 拒绝该字段、以及 `cache_read_input_tokens` / `cache_creation_input_tokens`，写入 `.local/probes/anthropic-wire-dec08/P7/` 与 SUMMARY。若 P7 显示 MiniMax **拒绝**该字段，则缺省开会让该端点的所有请求失败——这与「默认开」的裁决直接冲突，实现者 MUST 停下上报 Alex，不得自行把缺省改回 `off`。
 
-这条规则相对编排方原话「缺省值由探针结果决定」多收紧了一步：缺省值是**全体 generic Anthropic 兼容端点共用的一个常量**，MiniMax 一家的探针只能证明「这一家接受」，不能证明「别家不拒绝」，所以只有「接受且有收益」才把缺省翻成 `auto`。这是对裁决第 2 条的实现细则，不是新决策；如你不同意，直接改 tasks 8.7 的判定行即可。
+**拒绝兜底（与「不做自动重试」一致）**：`generic` 端点（`prompt_cache = auto`，即请求体确实带了顶层 `cache_control`）返回 4xx 且错误指向 `cache_control`（错误 message 或 raw body 的小写形态含 `cache_control` 子串）时，客户端 SHALL 把该错误改写为面向用户的人话文案，**点名配置键并说明关闭方法**，例如：「端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把 `harness.providers.<provider id>.prompt_cache` 设为 `"off"` 后重试（缺省为 `auto`）。端点原始错误：…」。要点：①不自动重试、不自动改成 `off`（缓存开关的变更必须由用户做，且会使缓存前缀变化）；②仅 `generic` 适用——`anthropic` 预设没有 `off` 可选，原错误原样上屏；③错误类别沿用 HTTP 非 2xx（4xx 不可重试），`raw_body` / `request_id` 等诊断字段照落；④provider id 取自 `network_client` 已持有的 `provider` 参数，不另查。该判据是文本子串匹配，端点若用别的措辞拒绝（例如只报「unknown field」而不提 `cache_control`）识别不到，此时用户看到的是端点原文；这一局限接受，不为它扩大匹配面。
 
 缓存读 / 写 tokens 的上屏口径见 D8。已知缓存失效因子（文档，F8 / F17）：改思考档位（effort）与改 `tools` 都使消息级缓存失效；不足 512 tokens（Opus 5.5）不缓存且不报错。思考档位 chip 会话内切换因此会造成一次缓存重建，属预期。
 
@@ -159,6 +157,7 @@
 | 流内 `event: error` | `error.type` ∈ {`overloaded_error`, `api_error`, `timeout_error`} ⇒ transient；`rate_limit_error` ⇒ transient，但带 `details.error_code`（额度上限，F14）⇒ permanent；其余 ⇒ permanent |
 | 无 `message_stop` 的 EOF / 读错误 | 既有 `StreamMissingTerminal` / `StreamTransport` 归一，已收内容保留 |
 | 上下文超限 | 预设特征串（小写子串）：`prompt is too long`（F15）、`request_too_large`（F14，体量过大——压缩把历史压成文本后可解）；`generic` 预设并集表同步增补这两条。MiniMax 超窗文案**未验证**（U10，探针成本过高不做，沿用并集表 + 通用 HTTP 错误诊断落盘，首次真实遇到时补特征串） |
+| 4xx 且指向 `cache_control`（`generic` + `prompt_cache = auto`） | 改写为点名 `harness.providers.<id>.prompt_cache` 与关闭方法的人话错误，不自动重试（D7） |
 | 前缀校验 400 | 见 D10 |
 
 ### D10 思考块前缀校验与 append-only
@@ -173,7 +172,7 @@ v1 兜底（不用 beta 的 `prefix_mismatch_behavior`，理由：它要 beta �
 
 代价：丢掉旧推理上下文并使缓存前缀变化一次。文档允许的合法操作是「去掉最旧 / 全部 / 最新的思考块，但不能去掉中间的」（[Prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)「The thinking you send must be an unbroken run」）——全部丢弃合法；下限之后新产出的块与当时的 `tools` 一致，保持有效。
 
-Opus 5.5 属「可能 400、可能不报错而把失效块喂给模型」（F11），后一种情形客户端**无从察觉**——这正是探针 P4 要量化的东西（tasks 8.4），并决定 proposal 决策点 1（是否冻结工具列表）。
+Opus 5.5 属「可能 400、可能不报错而把失效块喂给模型」（F11），后一种情形客户端**无从察觉**——这正是探针 P4 要量化的东西（tasks 8.4），结果只作证据留档（Alex 2026-12-08「采纳你的推荐。」：v1 不冻结工具列表）；若它显示静默放行明显伤推理质量，再另立 change 重议冻结。
 
 ### D11 与既有机制的兼容面
 
@@ -190,8 +189,8 @@ Anthropic Messages 的 `max_tokens` 是必填项（Messages API 参考），思�
 
 ### D13 配置与设置面
 
-- 新键只有两个，均为 provider 条目级、可省：`prompt_cache`（`auto` / `off`，非法值回落缺省 + warning，非 `anthropic_messages` 方言写它给 warning 并忽略）、`max_tokens`（越界 / 非整数回落缺省 + warning）。同时消费者在 client 构造点（REVIEW.md「值或开关声明了却没有消费者」条：声明与消费同 PR）。
-- 设置面板 v1 只做：添加表单的预设选项加 `anthropic`、Wire 方言下拉加 `anthropic_messages`（可选项仍由后端能力矩阵下发，前端不复制常量）、zh / en 文案、`anthropic` 预设的缺省说明。两个新键不进面板（proposal 待裁决点 2）；面板保存时按既有口径原样保留它们。
+- 新键只有两个，均为 provider 条目级、可省：`prompt_cache`（`auto` / `off`，非法值回落缺省 + warning，非 `anthropic_messages` 方言写它给 warning 并忽略）、`max_tokens`（越界 / 非整数回落缺省 + warning）。两键缺省值：`prompt_cache` 对 `generic` 为 `auto`、对 `anthropic` 恒 `auto`；`max_tokens` 为 32000。同时消费者在 client 构造点（REVIEW.md「值或开关声明了却没有消费者」条：声明与消费同 PR）。
+- 设置面板 v1 只做：添加表单的预设选项加 `anthropic`、Wire 方言下拉加 `anthropic_messages`（可选项仍由后端能力矩阵下发，前端不复制常量）、zh / en 文案、`anthropic` 预设的缺省说明。两个新键不进面板（Alex 2026-12-08 裁决：只在 `config.json` 手写、可选、有缺省值——`prompt_cache` 缺省 `auto`、`max_tokens` 缺省 32000，不碰 `config.json` 的用户开箱可用）；面板保存时按既有口径原样保留它们。
 - `docs/specs/config-reference.md` 的 `[harness]` 表补两键与第三档 wire，注明「`base_url` 不含 `/v1`」。
 
 ### D14 留存形态
@@ -205,12 +204,12 @@ Anthropic Messages 的 `max_tokens` 是必填项（Messages API 参考），思�
 | U1 | `anthropic-version: 2026-10-21` 在官方端点被接受 | D3 版本常量 | P1 |
 | U2 | MiniMax 接受 `x-api-key` 与 `anthropic-version` 头 | D3 | P5 |
 | U3 | （合并入 U2）MiniMax 对 `thinking.display` 的态度——本 change 对 generic 不发该字段，无需验证 | — | — |
-| U4 | MiniMax-M4 对顶层 `cache_control` 是接受 / 忽略 / 拒绝 | D7 缺省值 | P7 |
-| U5 | MiniMax-M4 在 Anthropic 兼容端点上是否被动缓存（F22 文档冲突） | D7 缺省值、cache% 读数 | P7 |
+| U4 | MiniMax-M4 对顶层 `cache_control` 是接受 / 忽略 / 拒绝 | D7（缺省已裁决为开；若被拒须停下上报） | P7 |
+| U5 | MiniMax-M4 在 Anthropic 兼容端点上是否被动缓存（F22 文档冲突） | cache% 读数的预期 | P7 |
 | U6 | MiniMax-M4 接受的 `max_tokens` 上限，32000 是否被拒 | D12 缺省值 | P8 |
 | U7 | MiniMax 流式 `message_start` / `message_delta` 的 usage 字段形态 | D8 | P5（录原始 SSE） |
 | U8 | MiniMax 多轮 thinking 签名回放被接受、`display` 之外的穿插形态 | D6 | P6 |
-| U9 | Opus 5.5 前缀校验失败时是 400 还是静默放行 | D10、决策点 1 | P4 |
+| U9 | Opus 5.5 前缀校验失败时是 400 还是静默放行 | D10（证据留档） | P4 |
 | U10 | MiniMax 超窗错误文案 | D9 特征串 | 不探（成本），首次遇到补 |
 | U11 | 命名调用在 Opus 5.5 上的耗时（20 秒超时是否够） | D11 | P9 |
 | U12 | 空 `tools` 数组 / 空 `tool_result.content` / 仅含思考块的 assistant 消息被接受与否 | D4、D5（本方案已规避：省略 / 省略 / 整条省略） | P2（变体） |
@@ -246,9 +245,9 @@ mock 在 client 之上，不走翻译层，只能验 canonical 形态：fixture 
 
 | 风险 | 等级 | 对冲 |
 |---|---|---|
-| Opus 5.5 前缀校验静默放行失效块，推理质量悄悄下降而不报错 | 中 | P4 量化；决策点 1；诊断落盘只覆盖能察觉的 400 |
+| Opus 5.5 前缀校验静默放行失效块，推理质量悄悄下降而不报错 | 中 | P4 量化留档；v1 不冻结（Alex 已裁）；诊断落盘只覆盖能察觉的 400 |
 | `at` 位置模型不足以通过顺序校验 | 低中 | P2 暴露；失败即升级 canonical 为有序块列表（升级项，另上报） |
-| MiniMax 缓存文档冲突，缺省值选错 | 低 | D7 规则只在「接受且有收益」时翻 `auto`；P7 读数落证据 |
+| `generic` 缺省开而某端点拒绝 `cache_control` | 低中 | D7 拒绝兜底：错误文案点名 `prompt_cache = "off"`；P7 先在 MiniMax 上取证，被拒则停下上报 |
 | 流式 usage 字段在 MiniMax 上缺失，cache% 恒 0 | 低 | U7 / P5；缺键按 0，不报错（既有「无 usage 不更新 meter」纪律） |
 | 命名调用在 Opus 5.5 上超时 | 低 | P9；文档提示；失败静默（既有 `harness_title_failed` 口径） |
 | 对既有 Responses 方言的发送边界新增过滤引入回归 | 低 | 恒等断言复用既有 fixture；无该键的项逐字节不变 |
