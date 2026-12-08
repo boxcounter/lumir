@@ -152,18 +152,19 @@
 1. **方案已批准**：节点 1 Alex 2026-12-08「可以做，请你安排这件事的时候始终只用 claude-opus-5-5 这个模型。」（见文首评审记录）；被测模型补充
    「deepseek-flash 和 claude-opus-5-5 是我在 Lumir 里常用的模型」⇒ design §6.2 修订；结论口径补句见上节（Alex「补那句」）。
 2. **独立 reviewer**：实验分支离线判据评审 A r2 / B r1 / C r2、运行器评审 B r1–r4 / A r1 / C r1、结果审计 B / A（`.tower/comms/reviews/`）；
-   本 change 制品的归档评审〔待回填〕。
+   本 change 制品的归档评审 r1 hold（p2-3）已返修，r2 clean / archive-ready 绑 `6b7d37fa`（`.tower/comms/reviews/review-archive-evaluate-harness-output-recovery-r2.md`）。
+   凭据条款与 10 月提案期原文的差异：2026-12-08 已告知 Alex 运行期读取 + `0600` 临时配置的做法（「要换别的方式的话告诉我」），Alex 未提异议。
 3. **tasks**：除第 8 组（不执行，原因就地写明）外全部勾选；9.3 为归档后步骤，于归档提交后回填。
    实验分支只在本地、不进归档：tip 为 A `cdb5ddd0` / B `53cf4163` / C `7b56827c`（`exp/harness-output-recovery-{a,b,c}-dec08`），
    保留策略：分支保留、worktree 归档后移除；如需清理分支，须先另存 `git bundle` 到 `.local/experiments/harness-output-recovery-oct29/`。
 4. **门禁与证据**：本 change 零产品代码（实验代码只在不合入的 `exp/harness-output-recovery-{a,b,c}-dec08` 分支）；结论与证据见 tasks 7.4，
    证据根 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/`（retro、offline、smoke、tier1、tier2、{a,b,c}-deviations.md）。
-5. **规格对账**：新增 capability `harness-tool-evaluation`（4 条 ADDED，无 MODIFIED）；`validate --all --strict` 与 docs-check〔待回填〕。
+5. **规格对账**：新增 capability `harness-tool-evaluation`（4 条 ADDED，无 MODIFIED）；`validate --all --strict` `Totals: 32 passed, 0 failed (32 items)`、docs-check PASS、`openspec-archive-check --change` PASS（2026-12-08）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
 | implemented | 不适用（方法学 change，零产品代码） | 实验分支见 tasks 第 5 组 |
 | released | 不适用 | — |
-| machine PASS | 〔待回填〕 | — |
+| machine PASS | 是（制品层） | validate / docs-check / archive-check 读数见上文第 5 条；实验分支各自的离线判据见 tasks 第 5–6 组 |
 | native PASS | 不适用（第 8 组不执行） | tasks 8.1 |
 | archived | 否：待归档 | 归档后回填 |
