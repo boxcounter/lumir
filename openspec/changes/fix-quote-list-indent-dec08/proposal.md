@@ -35,7 +35,11 @@ living spec 现有条款（「Markdown 渲染保真」第 3 项）只写了「�
 
 ## 待裁（Alex）
 
-- 像素基线：本 change 的预期变化基线（清单与前后对照见 `.local/reviews/fix-quote-list-indent-dec08/`）未执行 `--update`，等 Alex 过目。
+- 像素基线：本 change 的预期变化基线未执行 `--update`，等 Alex 过目（前后对照在 git 外的本地评审目录 `.local/reviews/fix-quote-list-indent-dec08/`）：
+  - `render-quote-list.png`（`scenes/render-quote-list.spec.ts`）：默认容差下判红，是唯一被门禁拦下的一张。
+  - `callout-rendering.png`、`callout-theme.png`（`scenes/callout.spec.ts`）：callout 内两行列表右移 12px，同机前后两次截图逐像素比对有 1112 个像素不同（bbox 79×35），但落在默认容差（threshold 0.2 + ratio 0.001）内、门禁照绿。不更新的话基线会一直记着修复前的版式，后续漂移从容差里扣。
+- 观感：引用内 marker 现在与引用段落首字符左对齐（与顶层列表 marker 和顶层段落的关系一致）。harness pane 的 HTML 引用把 bullet 缩在 ul 内边距里（marker 比段落再右移一档），两处约定不同；本 change 按编辑器顶层约定平移，是否改成 HTML 那种缩进由 Alex 定。
+- 嵌套引用 `> >` 现在与单层引用共用一条竖线、同一内距（修复前后都是这样），是否逐层缩进另行裁决。
 
 ## 节点 2：归档记录（实现完成后填写）
 
