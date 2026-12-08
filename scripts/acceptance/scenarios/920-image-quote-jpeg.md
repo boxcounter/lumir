@@ -63,7 +63,7 @@ steps:
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
       - label: harness 侧落盘恰一份写死哈希名的 .jpg（同一写原语，粘贴入口共用）
         glob: { dir: "env:harness/attachments/acc-img-jpeg", pattern: "pasted-efc56c60dab4e0af\\.jpg$", exact: 1 }
-      - label: 落盘名 = fixture 字节 sha256 前 16 位（efc56c60dab4e0af）且字节是 JPEG 容器（SOI FFD8）——实现若二次编码，写死名与 magic 必有一项判红
+      - label: 落盘名 = fixture 字节 sha256 前 16 位（efc56c60dab4e0af）且字节是 JPEG 容器（SOI FFD8）——实现若二次编码，写死名判据必红（magic 仍是 ffd8，判不出二次编码）
         bytes: { path: "env:harness/attachments/acc-img-jpeg/pasted-efc56c60dab4e0af.jpg", magic: "ffd8", nameHash: true }
       - label: vault 根目录零改动（前后 mtime 对比：引用只读 vault）
         file: { path: ".", mtimeUnchangedSince: vault-root }
@@ -117,8 +117,9 @@ living spec「图片摘录到对话」的「格式与失败」段把 `jpeg` 列�
 
 1. **落盘形态**：落盘名写死为 fixture 字节 sha256 前 16 位（`pasted-efc56c60dab4e0af.jpg`）、
    字节是 JPEG 容器（SOI `FFD8`）。写死名来自**输入**字节的哈希，实现若把 JPEG 二次编码一遍，
-   落盘字节变、哈希随之变，写死名与 magic 判据都会判红——「原样、MUST NOT 二次编码」因此在
-   真机层有区分度（`nameHash` 只校验文件名与落盘字节自洽，单靠它判不出二次编码）；
+   落盘字节变、哈希随之变，写死名判据必红（magic 仍是 `ffd8`，判不出二次编码）——「原样、
+   MUST NOT 二次编码」因此在真机层有区分度（`nameHash` 只校验文件名与落盘字节自洽，单靠它
+   判不出二次编码）；
 2. **卡片**：composer 图片卡显示真实宽高（`pasted-efc56c60dab4e0af.jpg · 96×64`，尺寸来自后端解码结果，
    正是修前失败的那个解码点）与 @ 引用钮；
 3. **引用只读 vault**：vault 根目录 mtime 前后对比不变；

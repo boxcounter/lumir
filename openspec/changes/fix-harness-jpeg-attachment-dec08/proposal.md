@@ -37,15 +37,24 @@ harness 侧这一个解码点，不是格式表本身不一致；修复也只需
 2. **先红后绿的测试**：`src-tauri/src/harness/attachments.rs` 新增
    `write_image_accepts_jpeg_and_reports_dimensions` —— 用提交的合成 JPEG（7×3）走
    `write_image_to`：要求成功、`.jpg` 内容寻址名、宽高 7×3、落盘字节与输入逐字节相同（原样，
-   不二次编码）、读回侧 MIME 推回 `image/jpeg`。修复前该测试预计红在
-   `attachment_decode_failed`。
+   不二次编码）、读回侧 MIME 推回 `image/jpeg`。修复前实测红在 `attachment_decode_failed`
+   （`The image format Jpeg is not supported`，EXIT=101；日志
+   `.local/missions/fix-harness-jpeg-attachment-dec08/rust-red-jpeg.log`）。
 3. **vault 路径同族覆盖**：`src-tauri/src/fs_io.rs` 补 JPEG passthrough 测试（`.jpg` 命名 +
    字节原样）。该路径本来就能过，用它把「写入口不因未来改动而静默改口径」钉住。
-4. **验收场景 920**（真机待跑）：引用一张 JPEG 进 composer → 卡片显示 `pasted-<hash16>.jpg ·
-   W×H`、harness 侧出现原样 JPEG 字节 → 发送后留存是 `lumir-attachment://…jpg` 引用且无
+4. **验收场景 920**（真机待跑）：引用一张 JPEG 进 composer → 卡片显示
+   `pasted-efc56c60dab4e0af.jpg · W×H`（fixture 输入字节的 sha256 前 16 位写死，二次编码必然
+   不匹配）、harness 侧出现原样 JPEG 字节 → 发送后留存是 `lumir-attachment://…jpg` 引用且无
    base64。粘贴入口与本场景共用同一个写原语，由第 2 条 Rust 测试覆盖。
 5. **spec**：只给「图片摘录到对话」补一条 JPEG 成功 Scenario（该 requirement 的正文已写明
    `jpeg` 原样入库，缺的是可直接对账的场景）；**不新增 SHALL**，不改既有条款文字。
+6. **评审 r1 追加（P3-3）**：表驱动守卫
+   `every_attachment_target_decodes_through_the_write_path` 遍历 `fs_io::ATTACHMENT_TARGETS`
+   全表——每个表项都必须有一份合成样例，并经生产写路径（`convert_attachment` +
+   `image_dimensions`）成功出图；表里新增格式而没有样例、或解码 feature 缺失时该测试判红。
+   反向必红：去掉 `jpeg` feature 该测试红（日志
+   `.local/missions/fix-harness-jpeg-attachment-dec08/rust-red-format-table-no-jpeg-feature.log`），
+   恢复后判绿。
 
 ## Non-goals
 
@@ -75,9 +84,9 @@ harness 侧这一个解码点，不是格式表本身不一致；修复也只需
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `fix-harness-jpeg-attachment-dec08`：实现 `41d56ceb`（基线 master `d588b4ba`） |
+| implemented | 是 | 分支 `fix-harness-jpeg-attachment-dec08`：实现 `41d56ceb` + 评审 r1 处置 `e3a6d3f5`（基线 master `d588b4ba`） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（r1 日志 `.local/missions/fix-harness-jpeg-attachment-dec08/gate-quick-r1.log`；最终 tip 复跑 `gate-quick-final.log`）；红 / 绿读数 `rust-red-jpeg.log` / `rust-green-jpeg.log` / `rust-red-vault-jpeg-mutation.log` / `rust-green-jpeg-restored.log` |
+| machine PASS | 是 | 评审 r1 处置后复跑 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`gate-quick-r2b.log`）；r2 一次 12/13 是 `link-suggest` 单测在高系统负载下的既有偶发（同 tip 单跑 `node tests/unit/run.mjs` = 2453 passed / 0 failed；现场 `gate-quick-r2.log`）。红 / 绿读数 `rust-red-jpeg.log` / `rust-green-jpeg.log` / `rust-red-vault-jpeg-mutation.log` / `rust-green-jpeg-restored.log` / `rust-red-format-table-no-jpeg-feature.log` / `rust-green-format-table-restored.log` |
 | native PASS | 否：待真机 | 场景 920 已随本 change 新增；本 worker 不跑真机套件，待编排方排批 |
 | archived | 否：待归档 | — |
 
@@ -86,6 +95,24 @@ harness 侧这一个解码点，不是格式表本身不一致；修复也只需
 1. 方案已批准：节点 1 见文件头（lead 在 Alex `/delegate` 授权下裁定）。
 2. 独立 reviewer：未派（待编排方）。
 3. tasks：实现与门禁项已勾；真机项未勾并就地写明原因。
-4. 门禁与真机：quick 待本文件同批填写；native 未跑（场景已加）。
-5. 规格对账：delta 为 MODIFIED 整条复制 + 新增 Scenario，待 `validate --all --strict` 与
-   `openspec-archive-check.mjs` 门禁读数。
+4. 门禁与真机：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（r1 / 最终 tip 日志
+   `gate-quick-r1.log` / `gate-quick-final.log`）；native 未跑（场景 920 已加，待真机批跑）。
+5. 规格对账：`validate --all --strict` = 38 passed / 0 failed；`openspec-archive-check.mjs` 门禁
+   PASS（9 份 delta / 16 条 MODIFIED / 331 段 / 无静默丢段）；读数
+   `openspec-validate.log` / `openspec-archive-check.log`。
+
+**评审 r1 处置（2026-12-08）**：独立评审 r1（clean / merge @ `f27f2003`，
+`.local/reviews/fix-harness-jpeg-attachment-dec08/review-r1.md`）的三条 P3 全部处置，处置提交
+`e3a6d3f5`（代码与场景）+ 本 docs 提交（口径）：
+
+- **P3-1**：场景 920 的「原样、不二次编码」判据改为写死 fixture 输入字节的 sha256 前 16 位
+  （`pasted-efc56c60dab4e0af.jpg`；glob / 卡片 AX / 附件字节路径 / JSONL 引用同钉），并删掉
+  「二次编码会改哈希」的错误说法——`nameHash` 只校验文件名与落盘字节自洽，写死输入哈希才有
+  区分度。真机层反向必红（把期望哈希改掉一位）待真机批跑。
+- **P3-2**：tasks / proposal 的 lock diff、vault 测试口径、红读数与五要件读数改成实测口径；
+  spec delta 在 requirement 标题后与新增 Scenario 前补齐空行（与 living 排版一致）。
+- **P3-3**：新增表驱动守卫 `every_attachment_target_decodes_through_the_write_path`——遍历
+  `fs_io::ATTACHMENT_TARGETS` 全项，每个表项用合成样例走生产写路径（`convert_attachment` +
+  `image_dimensions`）。反向必红：去掉 `jpeg` feature 该测试判红（
+  `rust-red-format-table-no-jpeg-feature.log`，EXIT=101），恢复后判绿
+  （`rust-green-format-table-restored.log`，EXIT=0）。

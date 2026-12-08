@@ -8,6 +8,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: 图片摘录到对话
+
 图片 SHALL 与文本一样能作为摘录来源进入对话输入区，且**一个来源、同一协议**：由本能力插入的图片附件与
 粘贴进来的图片卡片 SHALL 走完全相同的附件数据模型与投递协议（参与 `Image N` 编号、可 `@` 引用、可经移除钮删除、
 投递时携带结构化标签、transcript 同构沉淀、快照恢复同一 round-trip）——MUST NOT 为摘录来源另立附件类型、编号
@@ -74,6 +75,7 @@ SHALL 产出「文本引用卡片 + 按文档序的图片附件」：卡片在�
 - **WHEN** 引用一张 vault 内图片并发送
 - **THEN** vault 内文件逐字节不变、无新增条目；harness 侧存储出现该图的内容寻址文件；发送的
   content parts 里该图只带 `Image N` 标签与图片内容，MUST NOT 出现 vault 路径文本
+
 #### Scenario: 引用 JPEG 图片按格式表原样入库
 
 - **WHEN** 用户引用一张 `jpeg` 图片（可引用格式表内的子类型）
