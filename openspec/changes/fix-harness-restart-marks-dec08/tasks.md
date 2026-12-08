@@ -124,5 +124,5 @@
 - [x] 7.11 proposal 节点 2 的门禁重跑说明改准：withdraw 偶发 = **测试 oracle 缺陷（既有夹具析构
       顺序：`_lock` 先于 `_env` 释放，XDG 被复原成旧值；lead 另立修复，本分支不改夹具）**；
       docs-check 偶发 = **待归因，无日志**（当时只在终端）
-- [ ] 7.12 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests` + `withdraw_tests` + `steer_tests`（新 tip）
+- [x] 7.12 复审前复跑：`scripts/gate.sh quick`（`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）+ `lazy_restore_tests`（31 passed）+ `withdraw_tests`（35 passed）+ `steer_tests`（25 passed）（新 tip `65f18719`；读数与红日志见 mission 证据目录）
 

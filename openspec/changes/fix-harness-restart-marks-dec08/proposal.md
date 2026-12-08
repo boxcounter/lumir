@@ -110,9 +110,9 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 方案 A（跨链种子）`bce060c6` + r1 处置 `5f614a46` + r2 处置 `ef7299d0`（基线 master `80914f7c`；单跳初版 `63c76bc4` 已被取代） |
+| implemented | 是 | 方案 A（跨链种子）`bce060c6` + r1 `5f614a46` + r2 `ef7299d0` + r3 `65f18719`（基线 master `80914f7c`；单跳初版 `63c76bc4` 已被取代） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `ef7299d0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-r2-fix-retry.log`；cargo test `1374 passed; 0 failed; 1 ignored`）；`lazy_restore_tests` `30 passed`、`withdraw_tests` `35 passed`、`steer_tests` `24 passed`（同目录 `rust-*-r2.log`）；反向必红日志 `rust-red-*.log`（含 P2-1 / P2-3 各现场与种子三个校验子条件） |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `65f18719`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-r3-fix.log`；cargo test `1376 passed; 0 failed; 1 ignored`）；`lazy_restore_tests` `31 passed`、`withdraw_tests` `35 passed`、`steer_tests` `25 passed`（同目录 `rust-*-r3.log`）；反向必红日志 `rust-red-*.log`（含 P2-1 / P2-3 / P2-4 各现场与种子三个校验子条件） |
 | native PASS | 否：待真机 | 场景 910 已扩展到 2 跳并按「恢复后 mock 游标归 0」重写（r1 P2-2）、「已停止」落位加负向前瞻（r2 P3-3），静态校验 PASS；真机跑批待编排方排期，证据落 `.local/acceptance/` |
 | archived | 否：待归档 | — |
 
