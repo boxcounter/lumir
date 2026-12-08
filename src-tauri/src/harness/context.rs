@@ -551,29 +551,6 @@ fn parse_skill_metadata(text: &str) -> (String, SkillInvocation) {
 mod tests {
     use super::*;
 
-    /// HOME 是进程全局，两个用例串行（cargo test 默认并行，不设锁会互相踩）。
-    pub(super) static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// 隔离 HOME 与配置环境的临时夹具（多测串行：env 是进程全局）。
-    pub(super) struct EnvGuard {
-        previous_home: Option<std::ffi::OsString>,
-    }
-    impl EnvGuard {
-        pub(super) fn new(home: &Path) -> Self {
-            let previous_home = std::env::var_os("HOME");
-            std::env::set_var("HOME", home);
-            Self { previous_home }
-        }
-    }
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.previous_home {
-                Some(v) => std::env::set_var("HOME", v),
-                None => std::env::remove_var("HOME"),
-            }
-        }
-    }
-
     pub(super) fn tmpdir(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("lumir-harness-ctx-{}-{}", name, std::process::id()));
@@ -584,10 +561,10 @@ mod tests {
 
     #[test]
     fn skills_vault_wide_overrides_user_wide() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home");
         let vault = tmpdir("vault");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
         fs::create_dir_all(home.join(".agents/skills/demo-skill")).unwrap();
         fs::write(
             home.join(".agents/skills/demo-skill/SKILL.md"),
@@ -693,10 +670,10 @@ mod tests {
     /// 交互装配逐字节包含该段（trim 后）；子运行装配**不含**它（子运行没有调度工具）。
     #[test]
     fn cron_reference_is_injected_for_interactive_only() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home-cron");
         let vault = tmpdir("vault-cron");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
 
         let interactive = assemble_system(&vault);
         let section = CRON_REFERENCE.trim_end();
@@ -761,10 +738,10 @@ mod tests {
 
     #[test]
     fn assemble_system_skips_missing_agents_and_includes_index() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home2");
         let vault = tmpdir("vault2");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
         fs::create_dir_all(home.join(".agents")).unwrap();
         fs::write(home.join(".agents/AGENTS.md"), "user rules").unwrap();
         fs::write(vault.join("AGENTS.md"), "vault rules").unwrap();
@@ -894,7 +871,7 @@ mod tests {
         // 换到「空 HOME」+ 无 AGENTS.md / 无 skills 的 vault：三层与索引静默跳过，
         // 只剩 identity + 工作区 + 摘录回指纪律 + 路径引用纪律几个固定段；清单如实记 exists:false。
         let home3 = tmpdir("home3");
-        std::env::set_var("HOME", &home3);
+        _lock.set_home(&home3);
         let vault3 = tmpdir("vault3");
         let assembled = assemble_system(&vault3);
         let system = assembled.text;
@@ -924,10 +901,10 @@ mod tests {
     /// 本地层内容下标晚于 vault 根 AGENTS.md 内容（顺序不变量）、清单第六项 path/exists/bytes 正确。
     #[test]
     fn assemble_system_injects_agents_local_after_vault_root() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home-local");
         let vault = tmpdir("vault-local");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
         fs::create_dir_all(home.join(".agents")).unwrap();
         fs::write(home.join(".agents/AGENTS.md"), "user rules").unwrap();
         fs::write(vault.join("AGENTS.md"), "vault rules").unwrap();
@@ -967,10 +944,10 @@ mod tests {
     /// 文本不含本地层内容；清单条目仍在场且记 exists:false / bytes 0。
     #[test]
     fn assemble_system_skips_missing_agents_local_silently() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home-no-local");
         let vault = tmpdir("vault-no-local");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
         fs::create_dir_all(home.join(".agents")).unwrap();
         fs::write(home.join(".agents/AGENTS.md"), "user rules").unwrap();
         fs::write(vault.join("AGENTS.md"), "vault rules").unwrap();
@@ -1075,10 +1052,10 @@ mod tests {
     /// 且文件尾换行不进入注入文本（输出不以换行结尾）。
     #[test]
     fn assemble_system_fixed_prefix_is_identity_then_quote_reference() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home-fixed-prefix");
         let vault = tmpdir("vault-fixed-prefix");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
         let assembled = assemble_system(&vault);
         let expected = format!(
             "{}\n\n===== 工作区 =====\n{}\n\n===== 引用摘录的回指纪律 =====\n{}\n\n===== 路径引用的纪律 =====\n{}\n\n===== 定时任务 =====\n{}",
@@ -1096,10 +1073,10 @@ mod tests {
     /// 交互与子代理**都**注入绝对根——子代理的定义正文替换身份段，但不替换环境事实。
     #[test]
     fn workspace_section_reaches_interactive_and_subagent_assembly() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home-ws");
         let vault_a = tmpdir("vault-ws-a");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
 
         let interactive = assemble_system(&vault_a);
         let expected_root = format!("Vault 绝对根路径：{}", vault_a.display());
@@ -1137,11 +1114,11 @@ mod tests {
     /// 多 vault 互不串根：同一进程内两次装配各自只含自己的绝对根。
     #[test]
     fn workspace_section_is_per_vault() {
-        let _lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tmpdir("home-ws-ab");
         let vault_a = tmpdir("vault-ws-ab-a");
         let vault_b = tmpdir("vault-ws-ab-b");
-        let _guard = EnvGuard::new(&home);
+        _lock.set_home(&home);
 
         let a = assemble_system(&vault_a).text;
         let b = assemble_system(&vault_b).text;
@@ -1231,10 +1208,10 @@ mod tests {
 
     #[test]
     fn vault_override_replaces_source_body_and_invocation_as_one_entry() {
-        let _lock = tests::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tests::tmpdir("skill-policy-home");
         let vault = tests::tmpdir("skill-policy-vault");
-        let _guard = tests::EnvGuard::new(&home);
+        _lock.set_home(&home);
         std::fs::create_dir_all(home.join(".agents/skills/demo")).unwrap();
         std::fs::write(
             home.join(".agents/skills/demo/SKILL.md"),
@@ -1258,10 +1235,10 @@ mod tests {
 
     #[test]
     fn summaries_filter_only_explicit_grammar_without_narrowing_discovery() {
-        let _lock = tests::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tests::tmpdir("skill-summary-home");
         let vault = tests::tmpdir("skill-summary-vault");
-        let _guard = tests::EnvGuard::new(&home);
+        _lock.set_home(&home);
         for name in ["default", "has.dot", "中文", ".hidden"] {
             std::fs::create_dir_all(vault.join(".agents/skills").join(name)).unwrap();
             std::fs::write(
@@ -1291,10 +1268,10 @@ mod tests {
         assert!(IDENTITY.contains("其他可自动调用的技能仍按索引使用 skill_load"));
         assert!(IDENTITY.contains("标记为仅用户调用的技能不得由模型自行加载"));
 
-        let _lock = tests::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_support::xdg_test_lock();
         let home = tests::tmpdir("skill-index-home");
         let vault = tests::tmpdir("skill-index-vault");
-        let _guard = tests::EnvGuard::new(&home);
+        _lock.set_home(&home);
         for (name, extra) in [
             ("default", ""),
             ("user-only", "disable-model-invocation: true\n"),

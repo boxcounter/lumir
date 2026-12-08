@@ -2456,18 +2456,6 @@ mod tests {
         }
     }
 
-    /// 复原进程级配置环境；断言失败 panic 时也经 Drop 执行。
-    struct XdgGuard(Option<std::ffi::OsString>);
-
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     /// 测试用策略：默认忽略地图（`config::VaultConfig::default()`）+ 给定用户规则清单。
     fn policy_with_rules(root: &Path, rule_files: &[String]) -> fs_io::IgnorePolicy {
         let defaults = config::VaultConfig::default();
@@ -2929,10 +2917,9 @@ mod tests {
     /// 都是本地临时设施，不读用户配置、不连接外网。
     #[test]
     fn attachment_semantic_name_settles_inside_async_runtime() {
-        let _xdg = crate::harness::xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let vault = TempVault::new("attachment-async-vault");
         let config_root = TempVault::new("attachment-async-config");
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
 
         let bytes = b"attachment-async-regression";
         let hash16 = fs_io::short_hash(bytes);
@@ -2975,7 +2962,7 @@ mod tests {
             .to_string(),
         )
         .expect("config");
-        std::env::set_var("XDG_CONFIG_HOME", config_root.path().join("xdg"));
+        _xdg.set_config_home(config_root.path().join("xdg"));
 
         let app = tauri::test::mock_app();
         app.manage(committed_state(&vault.path(), &[]));

@@ -25,6 +25,9 @@ pub mod reading_position;
 pub mod ready;
 pub mod recovery;
 pub mod settings;
+// 只在测试构建里存在：进程级 XDG / HOME 锁 + 复原 + config_dir 出口校验（见模块头）。
+#[cfg(test)]
+mod test_support;
 pub mod url_title;
 pub mod vault_registry;
 pub mod vault_session;

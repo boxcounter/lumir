@@ -4,6 +4,7 @@ use super::turn;
 use super::{Runtime, VaultScope};
 use crate::config;
 use crate::fs_io::IgnorePolicy;
+use crate::test_support::{xdg_test_lock, XdgLock};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,26 +14,18 @@ impl EventSink for NullSink {
     fn emit(&self, _payload: serde_json::Value) {}
 }
 
-struct XdgGuard(Option<std::ffi::OsString>);
-impl Drop for XdgGuard {
-    fn drop(&mut self) {
-        match &self.0 {
-            Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-            None => std::env::remove_var("XDG_CONFIG_HOME"),
-        }
-    }
-}
-
 struct Fixture {
     root: PathBuf,
     scope: VaultScope,
     config: config::HarnessConfig,
     runtime: Runtime,
-    _env: XdgGuard,
+    /// 持锁 + 复原 XDG（drop 时先复原再放锁，见 `crate::test_support`）；夹具自己取锁，用例体不要再取。
+    _xdg: XdgLock,
 }
 
 impl Fixture {
     fn new(name: &str) -> Self {
+        let xdg = xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-lazy-restore-{name}-{}-{:016x}",
             std::process::id(),
@@ -40,8 +33,7 @@ impl Fixture {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let previous_env = std::env::var_os("XDG_CONFIG_HOME");
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        xdg.set_config_home(root.join("xdg"));
         let scope = VaultScope {
             root: vault.clone(),
             policy: {
@@ -55,7 +47,7 @@ impl Fixture {
             scope,
             config: config::test_mock(None),
             runtime: Runtime::default(),
-            _env: XdgGuard(previous_env),
+            _xdg: xdg,
         }
     }
 
@@ -164,7 +156,6 @@ fn append_title_and_notice(path: &Path, suffix: &str) {
 
 #[test]
 fn viewing_restore_is_read_only_and_reuses_pending_identity() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("view");
     let (a, a_path) = fixture.seed("A");
     append_title_and_notice(&a_path, "a");
@@ -232,7 +223,6 @@ fn viewing_restore_is_read_only_and_reuses_pending_identity() {
 
 #[test]
 fn current_materialized_session_switches_while_busy_without_forking() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("current-busy");
     let (source, path) = fixture.seed("当前");
     let before = entries(path.parent().unwrap());
@@ -253,7 +243,6 @@ fn current_materialized_session_switches_while_busy_without_forking() {
 
 #[test]
 fn unpublished_batch_blocks_new_session_then_publishes_before_reset() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("guard");
     let (source, source_path) = fixture.seed("保留这批");
     fixture.finish_seed();
@@ -323,7 +312,6 @@ fn kinds(file: &jsonl::SessionFile) -> Vec<&str> {
 
 #[test]
 fn first_real_turn_publishes_exact_initial_batch_after_title_and_notices() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("initial-batch");
     let (source, source_path) = fixture.seed("源问题");
     append_title_and_notice(&source_path, "source");
@@ -371,7 +359,6 @@ fn first_real_turn_publishes_exact_initial_batch_after_title_and_notices() {
 
 #[test]
 fn empty_source_stays_empty_until_first_real_turn() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("empty-source");
     fixture
         .runtime
@@ -412,7 +399,6 @@ fn empty_source_stays_empty_until_first_real_turn() {
 
 #[test]
 fn collision_preserves_existing_file_and_same_identity_publishes_once_after_retry() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("collision");
     let (source, source_path) = fixture.seed("撞名");
     fixture.finish_seed();
@@ -472,7 +458,6 @@ fn collision_preserves_existing_file_and_same_identity_publishes_once_after_retr
 
 #[test]
 fn failed_provider_turn_and_explicit_retry_keep_one_file_and_exact_counts() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("provider-retry");
     let (source, source_path) = fixture.seed("失败重试");
     fixture.finish_seed();
@@ -560,7 +545,6 @@ fn failed_provider_turn_and_explicit_retry_keep_one_file_and_exact_counts() {
 
 #[test]
 fn threshold_compact_skip_keeps_uncompressed_session_and_complete_batch() {
-    let _xdg = super::xdg_test_lock();
     let mut fixture = Fixture::new("compact-threshold");
     let (source, source_path) = fixture.seed("阈值压缩");
     fixture.finish_seed();
@@ -628,7 +612,6 @@ impl EventSink for CollectSink {
 
 #[test]
 fn overflow_compact_skip_falls_back_to_original_error_without_retry() {
-    let _xdg = super::xdg_test_lock();
     let mut fixture = Fixture::new("compact-overflow");
     let (source, source_path) = fixture.seed("超限压缩");
     fixture.finish_seed();
@@ -716,7 +699,6 @@ fn overflow_compact_skip_falls_back_to_original_error_without_retry() {
 fn unpublished_batch_blocks_resume_then_publishes_before_switch() {
     use std::os::unix::fs::PermissionsExt;
 
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("resume-guard");
     let (a, a_path) = fixture.seed("A");
     fixture.finish_seed();
@@ -784,7 +766,6 @@ fn unpublished_batch_blocks_resume_then_publishes_before_switch() {
 
 #[test]
 fn duplicate_send_intent_accepts_only_one_turn_and_one_request() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("double-send");
     let (source, source_path) = fixture.seed("双击");
     fixture.finish_seed();

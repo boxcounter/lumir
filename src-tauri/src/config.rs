@@ -2003,12 +2003,17 @@ pub fn config_dir() -> Result<PathBuf, CommandError> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-    base.map(|b| b.join("lumir")).ok_or_else(|| {
+    let dir = base.map(|b| b.join("lumir")).ok_or_else(|| {
         CommandError::new(
             "config_home_unknown",
             "无法确定配置目录：XDG_CONFIG_HOME 与 HOME 环境变量均未设置",
         )
-    })
+    })?;
+    // 仅测试构建：解析结果不在系统临时目录内就 panic（fail-closed，防测试读写用户真实的
+    // `~/.config/lumir`；生产构建无此分支，行为不变）。
+    #[cfg(test)]
+    crate::test_support::assert_config_dir_isolated(&dir);
+    Ok(dir)
 }
 
 /// 加载配置（默认路径）。供 command 与 CLI 共用。

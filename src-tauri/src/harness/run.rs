@@ -985,18 +985,6 @@ mod tests {
         fn emit(&self, _payload: serde_json::Value) {}
     }
 
-    /// 恢复 `XDG_CONFIG_HOME`（断言失败 panic 也要复原，别污染同进程的别的用例）。
-    struct XdgGuard(Option<std::ffi::OsString>);
-
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     /// 压缩携带逐 run 终态汇总（M822）：种子写进新文件后，再恢复（文件没有旧 sidecar）
     /// 必须得到同一份汇总——否则后台失败/部分结果会在压缩后恢复时变回「运行中」。
     #[test]
@@ -1048,10 +1036,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         // JSONL 落点走 XDG_CONFIG_HOME（REVIEW.md「测试污染真实环境」条：不写真实 ~/.config/lumir）。
-        // 先取进程级 XDG 锁、再改环境（drop 逆序：XDG 复原时仍持锁）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -1108,9 +1095,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("lumir-run-task-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         let agents = vault.join(".lumir").join("agents");
@@ -1169,9 +1155,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("lumir-run-policy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(vault.join(".lumir").join("agents")).unwrap();
@@ -1262,9 +1247,8 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -1388,9 +1372,8 @@ mod tests {
             rand::random::<u64>()
         ));
         std::fs::create_dir_all(&root).unwrap();
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
         let scope = VaultScope {

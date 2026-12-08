@@ -3143,18 +3143,6 @@ mod tests {
         }
     }
 
-    /// XDG 复原（断言失败 panic 也要复原，别污染同进程的别的用例）。
-    struct XdgGuard(Option<std::ffi::OsString>);
-
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     struct Fixture {
         root: PathBuf,
         scope: VaultScope,
@@ -3164,20 +3152,18 @@ mod tests {
         /// 每个夹具**一个**中枢（与生产「一个父会话一个中枢」同构）：resume / 保留表
         /// 跨多次 `run_task` 才有意义；同时挂进 Session（停止广播经会话拿 hub）。
         hub: Arc<SubagentHub>,
-        _xdg: XdgGuard,
-        _lock: std::sync::MutexGuard<'static, ()>,
+        /// 持锁 + 复原 XDG 合一（drop 时先复原再放锁，见 `crate::test_support`）。
+        _xdg: crate::test_support::XdgLock,
     }
 
     impl Fixture {
         fn new(tag: &str, script: &str, tweak: impl FnOnce(&mut HarnessConfig)) -> Self {
-            // 先取进程级 XDG 锁、再改环境（drop 逆序：XDG 复原时仍持锁）。
-            let lock = crate::harness::xdg_test_lock();
-            let xdg_guard = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
+            let lock = crate::test_support::xdg_test_lock();
             let root =
                 std::env::temp_dir().join(format!("lumir-subagents-{}-{tag}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(&root).unwrap();
-            std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+            lock.set_config_home(root.join("xdg"));
 
             let vault = root.join("vault");
             std::fs::create_dir_all(&vault).unwrap();
@@ -3220,8 +3206,7 @@ mod tests {
                 runtime,
                 sink,
                 hub,
-                _xdg: xdg_guard,
-                _lock: lock,
+                _xdg: lock,
             }
         }
 

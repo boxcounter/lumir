@@ -3816,18 +3816,6 @@ pub fn harness_withdraw(
     runtime.inner().withdraw_last_turn(&scope, &config, confirm)
 }
 
-/// 单测的进程级 XDG 互斥（`XDG_CONFIG_HOME` 是**进程全局**，cargo test 并行跑）。
-///
-/// 为什么需要：多个测试各自把 XDG 指到自己的临时目录；不串行时，A 测试的目录会被 B 测试的
-/// `config_dir()` 读到，甚至 A 结束删目录、B 正写到一半 —— 症状是「No such file or directory」
-/// 这类与产品无关的红（2026-10-18 实测：`compact_inherits_title` 与 `result_is_dropped_while_busy`
-/// 并发跑时踩到）。所有改 XDG 的测试在 `set_var` **之前**取这把锁并持有到测试结束。
-#[cfg(test)]
-pub(crate) fn xdg_test_lock() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[cfg(test)]
 mod lazy_restore_tests;
 #[cfg(test)]
@@ -4403,17 +4391,6 @@ mod tests {
         assert!(image_gate_error(&with_image, &mock_config).is_none());
     }
 
-    /// 进程级 XDG 复原（与 turn.rs 的测试助手同形）：drop 时把 `XDG_CONFIG_HOME` 放回原值。
-    struct XdgGuard(Option<std::ffi::OsString>);
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     /// `new_session` 的状态机合同（验收场景 92 的低层判据）：
     ///
     /// **普通空闲会话状态下调用均成功，结果恒为新空会话**；未发布批次的例外由 lazy_restore_tests 另行覆盖。
@@ -4421,7 +4398,7 @@ mod tests {
     /// 再点仍报错」的根因。这条用例把三态一次钉死，防它被 `with_session` 的严格语义带回来。
     #[test]
     fn new_session_is_idempotent_in_any_idle_state() {
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-new-session-{}-{:016x}",
             std::process::id(),
@@ -4429,8 +4406,7 @@ mod tests {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
 
         let scope = VaultScope {
             root: vault.clone(),
@@ -4494,7 +4470,7 @@ mod tests {
     /// 不变**；后台运行自己的会话 id 不同、留存照常落 per-vault 目录。
     #[test]
     fn run_slot_does_not_touch_the_interactive_session() {
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-cron-slot-{}-{:016x}",
             std::process::id(),
@@ -4502,8 +4478,7 @@ mod tests {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
 
         let scope = VaultScope {
             root: vault.clone(),
@@ -4586,7 +4561,7 @@ mod tests {
                 self.0.lock().unwrap().push(payload);
             }
         }
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-subagent-region-{}-{:016x}",
             std::process::id(),
@@ -4599,8 +4574,7 @@ mod tests {
             "---\nname: research\ndescription: 调研\n---\n你是调研子代理。\n",
         )
         .unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
 
         let scope = VaultScope {
             root: vault.clone(),
@@ -4809,6 +4783,10 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
+        // `SessionContext::new` 会经 `AgentCatalog::load` 解析配置目录：取 XDG 锁并指到临时目录
+        // （否则读用户真实的 `~/.config/lumir/agents`，串行跑时 guard 必红）。
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
         let scope = VaultScope {
             root: root.clone(),
             policy: {
@@ -4868,7 +4846,7 @@ mod tests {
     /// 要防的形态——窗口里放行第二个 `send` 会让同一会话上跑两轮。
     #[test]
     fn finishing_window_still_rejects_protocol_calls() {
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-finishing-{}-{:016x}",
             std::process::id(),
@@ -4876,8 +4854,7 @@ mod tests {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
 
         let scope = VaultScope {
             root: vault.clone(),
@@ -4946,7 +4923,7 @@ mod tests {
                 })
             }
         }
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-persistence-r4-{}-{:016x}",
             std::process::id(),
@@ -4956,8 +4933,7 @@ mod tests {
         let vault_b = root.join("vault-b");
         std::fs::create_dir_all(&vault_a).unwrap();
         std::fs::create_dir_all(&vault_b).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
         let scope = |path: &PathBuf, id: &str| VaultScope {
             root: path.clone(),
             policy: {
@@ -5039,7 +5015,7 @@ mod tests {
                 })
             }
         }
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-persistence-r9-{}-{:016x}",
             std::process::id(),
@@ -5047,8 +5023,7 @@ mod tests {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
         let scope = VaultScope {
             root: vault.clone(),
             policy: {
@@ -5129,7 +5104,7 @@ mod tests {
                 })
             }
         }
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-persistence-lock-{}-{:016x}",
             std::process::id(),
@@ -5137,8 +5112,7 @@ mod tests {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
         let scope = VaultScope {
             root: vault.clone(),
             policy: {
@@ -5192,7 +5166,7 @@ mod tests {
     /// 构造任何 client）。
     #[test]
     fn begin_retry_guards_and_vision_preflight() {
-        let _xdg = xdg_test_lock();
+        let _xdg = crate::test_support::xdg_test_lock();
         let root = std::env::temp_dir().join(format!(
             "lumir-retry-guards-{}-{:016x}",
             std::process::id(),
@@ -5200,8 +5174,7 @@ mod tests {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        _xdg.set_config_home(root.join("xdg"));
 
         let scope = VaultScope {
             root: vault.clone(),
