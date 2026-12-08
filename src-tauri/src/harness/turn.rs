@@ -1074,9 +1074,9 @@ fn enqueue_user_message<C: RunContext>(
 ///
 /// `preempted` 原样进 `steer_consumed` 事件的判别键（design §2.4）：`false` = 普通轮首消费，
 /// `true` = 这一轮抢占了流式输出（半截回答标「已按你的消息转向」）。`has_text` 是**同一个
-/// 判据的另一半**（change fix-steer-mark-dec08）：抢占轮是否产出了可见正文——与
-/// [`steer_interrupt_turn`] 落面板行 / 快照恢复的判据同一事实，前端据此决定是否挂标注。
-/// MUST NOT 由正文或时序推断。
+/// 判据的另一半**（change fix-steer-mark-dec08）：抢占轮是否产出了**可见**正文
+///（[`has_visible_text`]，与 [`steer_interrupt_turn`] 落面板行、前端恢复渲染的 trim 判据
+/// 同源），前端据此决定是否挂标注。MUST NOT 由正文或时序推断。
 fn drain_pending_steer<C: RunContext>(
     ctx: &mut C,
     skills: &[super::context::SkillEntry],
@@ -1404,8 +1404,10 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                 ctx.on_budget_exhausted(reason);
                 break;
             }
-            // `has_text` 与 [`steer_interrupt_turn`] 落面板行的判据同源（`output.text` 是否为空）。
-            if let Err(e) = drain_pending_steer(ctx, &skills, true, !output.text.is_empty()) {
+            // `has_text` 与 [`steer_interrupt_turn`] 落面板行共用 [`has_visible_text`]（trim 后非空），
+            // 也就是恢复渲染「可见正文」的同一判据。
+            if let Err(e) = drain_pending_steer(ctx, &skills, true, has_visible_text(&output.text))
+            {
                 emit_terminal(ctx, events::error(&e.code, &e.message));
                 return None;
             }
@@ -1798,14 +1800,26 @@ pub(crate) fn steer_not_run_output() -> String {
         .to_string()
 }
 
+/// 面板**可见正文**的判据（change fix-steer-mark-dec08 评审 r1 P2-1）：`trim` 后非空才算
+/// 「产出了可见正文」。
+///
+/// 这是后端两处判据的**唯一来源**：[`steer_interrupt_turn`] 是否落 `steer_interrupted`
+/// 面板行、`steer_consumed.has_text` 是否让前端挂标注。它同时对齐前端恢复渲染的判据
+///（`restoredAssistantText` 对空白串返回 `null`、不渲染 assistant 行）——只有空白字符的
+/// 被抢占正文因此不会出现「live 标了、恢复后消失」。
+fn has_visible_text(text: &str) -> bool {
+    !text.trim().is_empty()
+}
+
 /// 被 steer 抢占的半截回答收口（change add-harness-steer-message-dec06，design §2.4）：
 ///
 /// - **已产出保留**：`output` 里本轮拿到的文本 / 思考回放项照常入 `input` 与面板，面板消息标
 ///   [`PANEL_STATUS_STEER_INTERRUPTED`]（「已按你的消息转向」）——MUST NOT 标 `stopped`，那是用户
 ///   主动停止的语义；
-/// - **标注只随正文走**（change fix-steer-mark-dec08）：只有 `output.text` 非空时才落这条面板
-///   消息（也才让 live 的 `steer_consumed.has_text` 为真）；只有思考 / 只有未执行调用时
-///   面板不落该行，live 与快照恢复因此都不出现标注；
+/// - **标注只随可见正文走**（change fix-steer-mark-dec08）：只有 `output.text` **trim 后非空**
+///   （[`has_visible_text`]）时才落这条面板消息（也才让 live 的 `steer_consumed.has_text`
+///   为真）；只有思考 / 只有未执行调用 / 只有空白字符时面板不落该行，live 与快照恢复因此
+///   都不出现标注；
 /// - **不发 `aborted` 终态、不 `finish_turn`**：本轮继续，调用侧 drain 收件箱后 `continue`；
 /// - **未执行的 tool call 保留调用项 + 合成配对输出**（Alex 2026-12-06 裁决 (b)）：该响应里
 ///   已完整解析但尚未执行的调用**不丢弃**——压调用项并为每个合成一条配对的
@@ -1838,20 +1852,25 @@ fn steer_interrupt_turn<C: RunContext>(ctx: &mut C, output: &llm::TurnOutput) {
         .collect();
     let _ = ctx.with_session(|s| {
         if !assistant_text.is_empty() {
+            // wire 留痕：非空正文（**含只有空白字符**）照旧入 input——provider 回放不丢模型产出。
             for item in session::assistant_item(&assistant_text, output.reasoning.as_ref()) {
                 s.push_input(item);
             }
-            s.push_panel(PanelMessage {
-                role: "assistant".into(),
-                text: Some(assistant_text.clone()),
-                summary: None,
-                name: None,
-                web_input: None,
-                status: Some(PANEL_STATUS_STEER_INTERRUPTED.into()),
-                reasoning: None,
-                decision: None,
-                ts: jsonl::unix_secs_now(),
-            });
+            // 面板行只在**可见**正文时落（[`has_visible_text`]）：恢复渲染按 trim 丢弃空白
+            // 正文，live 必须同判据，否则会标出一个重载后消失的「已按你的消息转向」。
+            if has_visible_text(&assistant_text) {
+                s.push_panel(PanelMessage {
+                    role: "assistant".into(),
+                    text: Some(assistant_text.clone()),
+                    summary: None,
+                    name: None,
+                    web_input: None,
+                    status: Some(PANEL_STATUS_STEER_INTERRUPTED.into()),
+                    reasoning: None,
+                    decision: None,
+                    ts: jsonl::unix_secs_now(),
+                });
+            }
         } else if let Some(reasoning) = output.reasoning.as_ref() {
             // 只有思考、还没正文就被抢占：回放项照常入 input（M306 纪律），面板不落空正文行。
             for item in session::assistant_item("", Some(reasoning)) {

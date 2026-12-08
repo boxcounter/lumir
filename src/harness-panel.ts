@@ -3787,6 +3787,16 @@ import {
 } from "./harness-session-tokens";
 export { persistenceEventAdmitted, persistenceSessionTokenOf, persistenceSnapshotAdmitted };
 
+/**
+ * 半截回答转向标注的落点（change fix-steer-mark-dec08）：**最后一个正文段**；无正文段时返回
+ * `null`（调用方退回消息尾）。纯 DOM 读取、不建节点——单测可用最小替身驱动真实结构形态
+ *（REVIEW.md「断言要跑在真实数据形态上」条；评审 r1 P3-1：落位不能只有源码文本形状判据）。
+ */
+export function steerMarkAnchor(el: HTMLElement): HTMLElement | null {
+  const bodies = el.querySelectorAll<HTMLElement>(":scope > .lumir-hp-body");
+  return bodies.length === 0 ? null : (bodies[bodies.length - 1] ?? null);
+}
+
 export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const { shell, editor } = deps;
 
@@ -7710,8 +7720,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const mark = document.createElement("span");
     mark.className = "lumir-hp-stopped lumir-hp-steer-interrupted";
     mark.textContent = t("D1131");
-    const lastBody = [...el.querySelectorAll(":scope > .lumir-hp-body")].pop();
-    if (lastBody !== undefined) lastBody.after(mark);
+    const anchor = steerMarkAnchor(el);
+    if (anchor !== null) anchor.after(mark);
     else el.append(mark);
   }
 

@@ -520,10 +520,11 @@ pub fn steer_queued(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_j
 /// - `true` = 最后一轮抢占式消费——上一轮的流式输出被收掉、半截回答标「已按你的消息转向」；
 /// - `false` = 普通轮首消费 / 收口转新一轮的批次入队——上一轮正常完成，没有半截回答。
 ///
-/// `has_text` = 被抢占的响应是否产出了可见助手正文（change fix-steer-mark-dec08）：
-/// 与快照恢复落面板行的判据**同一个事实**（`turn::steer_interrupt_turn` 的
-/// `assistant_text` 非空）。前端据此决定是否挂标注——只有思考 / 只有未执行调用的抢占轮
-/// MUST NOT 挂（否则 live 会在已完成工具行下多出一个重载后消失的标注）。非抢占消费恒 false。
+/// `has_text` = 被抢占的响应是否产出了**可见**助手正文（change fix-steer-mark-dec08）：
+/// `trim` 后非空才算（与 `turn::steer_interrupt_turn` 落面板行、前端恢复渲染的
+/// `restoredAssistantText` 同一判据，唯一来源是 `turn::has_visible_text`）。前端据此决定
+/// 是否挂标注——只有思考 / 只有未执行调用 / 只有空白字符的抢占轮 MUST NOT 挂（否则 live
+/// 会在已完成工具行下多出一个重载后消失的标注）。非抢占消费恒 false。
 ///
 /// 前端据此决定「是否即时在当前 assistant 消息尾部挂标注、是否需要终态全量对账」，
 /// MUST NOT 由正文或时序推断。

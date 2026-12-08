@@ -26,12 +26,18 @@
 - [x] 4.1 Rust 单测：抢占轮有正文 → `steer_consumed.has_text = true`（既有用例补断言）
 - [x] 4.2 Rust 单测：只有思考的抢占轮 → `has_text = false`、面板不落 `steer_interrupted` 行
       （`preempted_thinking_only_response_leaves_no_steer_mark`）
+- [x] 4.2a 评审 r1 P2-1：只有**空白字符**的被抢占正文（`"\n\n"`）不算可见正文 —— `has_text = false`、
+      `steer_interrupt_turn` 不落面板行；后端两处判据收敛到 `has_visible_text`（`trim` 后非空，
+      与恢复渲染 `restoredAssistantText` 同口径）
+      （`preempted_whitespace_only_text_is_not_visible_and_gets_no_steer_mark`）
 - [x] 4.3 Rust 单测：抢占前已完成 tool call、抢占轮零正文 → 同样不落标注行
       （`preempted_response_after_completed_tools_leaves_no_steer_mark`，同时断言已完成工具行 /
       第一轮正文在场，避免空过）
-- [x] 4.4 前端结构单测（`tests/unit/harness-steer-wiring.test.ts`）：新判据、D1131 新文案、
-      正文段落位、IPC `has_text` 字段；每条新断言做反向必红（去掉 `has_text` 合取项 / 退回
-      `el.append(mark)` / 去掉联合字段，判据必须判红）
+- [x] 4.4 前端单测（`tests/unit/harness-steer-wiring.test.ts`）：新判据、D1131 新文案、
+      IPC `has_text` 字段；每条新断言做反向必红（去掉 `has_text` 合取项 / 去掉联合字段，判据必须判红）
+- [x] 4.7 评审 r1 P3-1：落位加行为判据 —— `steerMarkAnchor` 抽成模块级纯函数，用最小 DOM 替身
+      构建「第 1 轮正文 → 已完成工具块 → 被抢占轮正文 → 未执行工具块」真实结构形态，断言标注插在
+      最后一个正文段之后、其后的工具块之前；反向必红（把落点改成消息尾 / 工具块，判据必须判红）
 - [x] 4.5 `cargo fmt --check`、`cargo clippy -- -D warnings`、`cargo test --lib harness::steer` 通过；
       新 Rust 断言做反向必红（把 `has_text` 改成恒真，无正文用例必须判红）
 - [x] 4.6 `tests/unit/copy.test.ts` 的 deck ↔ 表漂移门禁通过

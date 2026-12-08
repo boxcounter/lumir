@@ -1646,14 +1646,16 @@ fn preempted_call_with_incomplete_arguments_is_not_recorded() {
 
 /// 抢占 + **被抢占响应没有可见正文**的驱动 client（change fix-steer-mark-dec08）：
 /// `prior_tool_round` 为真时第 1 轮正常收尾（正文 + 一个已执行的 `vault_read`），第 2 轮只产
-/// 思考、随后被 steer 抢占——对应真机现场「已完成工具行下 live 多挂一个重载后消失的标注」；
-/// 为假时第 1 轮就只有思考。被抢占的响应 `text` 为空、只有 reasoning 回放项与分片。
+/// 思考（`preempt_text` 可再让出若干**空白**正文）、随后被 steer 抢占——对应真机现场
+/// 「已完成工具行下 live 多挂一个重载后消失的标注」；为假时第 1 轮就只有思考。
 struct PreemptWithoutTextClient {
     runtime: Runtime,
     scope: VaultScope,
     rounds: usize,
     requests: Vec<Vec<serde_json::Value>>,
     prior_tool_round: bool,
+    /// 被抢占轮额外流出的正文（评审 r1 P2-1 的空白字符形态用；正常形态传空串）。
+    preempt_text: &'static str,
 }
 
 impl super::llm::LlmClient for PreemptWithoutTextClient {
@@ -1677,10 +1679,14 @@ impl super::llm::LlmClient for PreemptWithoutTextClient {
         }
         let preempt_round = if self.prior_tool_round { 2 } else { 1 };
         if self.rounds == preempt_round {
-            // 只有思考、没有正文；回放项与展示分片都如实留在返回值里（已产出内容不回滚）。
+            // 只有思考、没有可见正文；回放项与展示分片都如实留在返回值里（已产出内容不回滚）。
             output.reasoning = Some(serde_json::json!({"type": "reasoning", "id": "rs-no-text"}));
             output.reasoning_deltas.push("先想一想。".to_string());
             sink.reasoning_delta("先想一想。");
+            if !self.preempt_text.is_empty() {
+                output.text.push_str(self.preempt_text);
+                sink.text_delta(self.preempt_text);
+            }
             self.runtime
                 .with_session(&self.scope, |session| {
                     session.enqueue_steer(
@@ -1723,6 +1729,7 @@ fn preempted_thinking_only_response_leaves_no_steer_mark() {
         rounds: 0,
         requests: Vec::new(),
         prior_tool_round: false,
+        preempt_text: "",
     };
     turn::run_turn_for(
         &sink,
@@ -1784,6 +1791,7 @@ fn preempted_response_after_completed_tools_leaves_no_steer_mark() {
         rounds: 0,
         requests: Vec::new(),
         prior_tool_round: true,
+        preempt_text: "",
     };
     turn::run_turn_for(
         &sink,
@@ -1827,6 +1835,66 @@ fn preempted_response_after_completed_tools_leaves_no_steer_mark() {
             .iter()
             .any(|message| message.status.as_deref() == Some(turn::PANEL_STATUS_STEER_INTERRUPTED)),
         "MUST NOT 在已完成工具行所在的轮次上落 steer_interrupted 标注：{panel:?}"
+    );
+}
+
+/// 抢占轮只流出了**空白字符**正文（评审 r1 P2-1）：恢复渲染按 trim 丢弃这种正文行，live 的
+/// `has_text` 因此也必须是 false——否则会出现「live 标在已完成工具行下、重载后消失」的同一缺陷。
+#[test]
+fn preempted_whitespace_only_text_is_not_visible_and_gets_no_steer_mark() {
+    let fx = Fixture::new("preempt-whitespace-text");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = PreemptWithoutTextClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        requests: Vec::new(),
+        prior_tool_round: true,
+        preempt_text: "\n\n",
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "写一段长回答".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    // 区分度自证：被抢占轮**确实流出了**两行空白正文（不是走了「只有思考」的分支）。
+    let input = fx.input();
+    assert!(
+        input.iter().any(|item| item_text(item) == "\n\n"),
+        "被抢占轮的空白正文必须留在 input（wire 留痕）：{input:?}"
+    );
+    // 面板：第 1 轮正文 + 已完成工具行都在，但 MUST NOT 出现 steer_interrupted 行。
+    let panel = fx.panel();
+    assert!(
+        panel.iter().any(|message| {
+            message.role == "assistant" && message.text.as_deref() == Some("第一轮正文")
+        }),
+        "第 1 轮正文必须在面板上：{panel:?}"
+    );
+    assert!(
+        !panel
+            .iter()
+            .any(|message| message.status.as_deref() == Some(turn::PANEL_STATUS_STEER_INTERRUPTED)),
+        "只有空白正文的抢占轮 MUST NOT 落 steer_interrupted 面板行：{panel:?}"
+    );
+    let events = seen.lock().unwrap().clone();
+    let consumed = events
+        .iter()
+        .find(|event| event["type"].as_str() == Some("steer_consumed"))
+        .expect("抢占后 drain 收件箱并发出消费事件");
+    assert_eq!(consumed["preempted"], serde_json::json!(true), "{consumed}");
+    assert_eq!(
+        consumed["has_text"],
+        serde_json::json!(false),
+        "只有空白字符不算可见正文 ⇒ has_text=false：{consumed}"
     );
 }
 

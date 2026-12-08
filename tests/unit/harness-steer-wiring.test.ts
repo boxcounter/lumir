@@ -1,8 +1,10 @@
 // 运行中消息注入（steer）的**前端接线层**结构对账（change add-harness-steer-message-dec06，
 // tasks §2.1–2.4）。
 //
-// 这一层判的是「面板有没有按合同接上后端」，不是 DOM 行为——零 DOM 单测跑不起
-// `createHarnessPanel`（见 tests/unit/README.md），因此对源码做结构对账。
+// 这一层判的是「面板有没有按合同接上后端」——零 DOM 单测跑不起 `createHarnessPanel`
+//（见 tests/unit/README.md），因此**绝大多数**对源码做结构对账；少数纯函数 / 纯 DOM 读取
+//（change fix-steer-mark-dec08 的 `steerMarkAnchor`）用最小 DOM 替身驱动真实结构形态
+//（评审 r1 P3-1：落位不能只有源码文本形状判据）。
 //
 // 反向纪律（REVIEW.md「断言等价于子串」条）：每条断言都要能对「实现退回旧形态」判红——
 // 注释里点名的那种旧写法就是它的反例输入。
@@ -11,6 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { COPY } from "../../src/copy.ts";
+import { steerMarkAnchor } from "../../src/harness-panel.ts";
 
 const PANEL_SOURCE = readFileSync(new URL("../../src/harness-panel.ts", import.meta.url), "utf8");
 const PANEL_CSS = readFileSync(new URL("../../src/harness-panel.css", import.meta.url), "utf8");
@@ -278,9 +281,9 @@ test("标注判据：被抢占响应没有可见正文时不挂（thinking-only 
   assert.equal(COPY.D1131.en, "Steered by your message");
   assertNoMatch(COPY.D1131.zh, /打断/, "zh 文案 MUST NOT 再说「打断」");
   assertNoMatch(COPY.D1131.en, /interrupted/i, "en 文案 MUST NOT 再说 interrupted");
-  // ② 判别键：后端唯一真源 event.has_text（= 被抢占响应 output.text 非空，与快照恢复只标
-  //    带正文面板行的判据同一事实）。前端 MUST NOT 改看 DOM——sealed 里可能挂着**上一轮**
-  //    已完成工具的正文 / 工具行（真机现场：标注出现在已完成调用之下、重载后消失）。
+  // ② 判别键：后端唯一真源 event.has_text（= 被抢占响应 output.text **trim 后非空**，与
+  //    快照恢复只标可见正文面板行的判据同一事实）。前端 MUST NOT 改看 DOM——sealed 里可能
+  //    挂着**上一轮**已完成工具的正文 / 工具行（真机现场：标注出现在已完成调用之下、重载后消失）。
   const consumed = stripComments(switchCaseOf(HANDLE, "steer_consumed"));
   assert.match(
     consumed,
@@ -299,25 +302,92 @@ test("标注判据：被抢占响应没有可见正文时不挂（thinking-only 
     ),
     "去掉 has_text 判定后本判据必须如实判红",
   );
-  // ③ 落位：标注插在最后一个正文段之后（其后的工具块之前）——恢复路径的面板序是
-  //    「assistant 行（正文 + 标注）→ 工具行」，live 一律 append 会落到工具行下方。
-  const mark = stripComments(functionBodyOf(PANEL_SOURCE, "attachSteerInterruptedMark"));
-  assert.match(mark, /querySelectorAll\(":scope > \.lumir-hp-body"\)/, "定位最后一个正文段");
-  assert.match(mark, /lastBody\.after\(mark\)/, "有正文段时插在正文之后，不是消息尾 / 工具行之后");
-  // 反向必红：把落位退回 el.append(mark)，判据必须判红。
-  const withoutBodyAnchor = PANEL_SOURCE.replace("lastBody.after(mark);", "el.append(mark);");
-  assert.notEqual(withoutBodyAnchor, PANEL_SOURCE, "反向输入必须真的改写了源码");
-  assert.ok(
-    !/lastBody\.after\(mark\)/.test(
-      stripComments(functionBodyOf(withoutBodyAnchor, "attachSteerInterruptedMark")),
-    ),
-    "退回消息尾落位后本判据必须如实判红",
-  );
+  // ③ 落位的行为判据在同文件下一条（`steerMarkAnchor` + 最小 DOM 替身），这里不再用源码
+  //    正则冒充行为判据（评审 r1 P3-1）。
   // ④ IPC 联合必须带 has_text（漏字段 ⇒ handler 收不到真值 ⇒ 标注永不出现）。
   assert.match(IPC_SOURCE, /has_text: boolean/, "steer_consumed 联合必须带 has_text");
   const withoutField = IPC_SOURCE.replace("; has_text: boolean", "");
   assert.notEqual(withoutField, IPC_SOURCE, "反向输入必须真的改写了源码");
   assert.ok(!/has_text: boolean/.test(withoutField), "去掉 has_text 字段后本判据必须判红");
+});
+
+test("标注落位（行为）：插在最后一个正文段之后、其后的工具块之前", () => {
+  /** 只覆盖本用例用到的 DOM 面：children / append / after / 兄弟访问 / `:scope > .class` 查询。 */
+  class PlacementEl {
+    readonly children: PlacementEl[] = [];
+    parent: PlacementEl | null = null;
+    readonly classNames = new Set<string>();
+    get className(): string {
+      return [...this.classNames].join(" ");
+    }
+    set className(value: string) {
+      this.classNames.clear();
+      for (const name of value.split(/\s+/)) if (name !== "") this.classNames.add(name);
+    }
+    append(...nodes: PlacementEl[]): void {
+      for (const node of nodes) {
+        node.parent = this;
+        this.children.push(node);
+      }
+    }
+    after(node: PlacementEl): void {
+      const parent = this.parent;
+      if (parent === null) throw new Error("after() 需要已挂载的节点");
+      node.parent = parent;
+      parent.children.splice(parent.children.indexOf(this) + 1, 0, node);
+    }
+    get previousElementSibling(): PlacementEl | null {
+      const parent = this.parent;
+      if (parent === null) return null;
+      const at = parent.children.indexOf(this);
+      return at > 0 ? (parent.children[at - 1] ?? null) : null;
+    }
+    get nextElementSibling(): PlacementEl | null {
+      const parent = this.parent;
+      if (parent === null) return null;
+      const at = parent.children.indexOf(this);
+      return at >= 0 ? (parent.children[at + 1] ?? null) : null;
+    }
+    querySelectorAll(selector: string): PlacementEl[] {
+      const match = /^:scope > \.([A-Za-z0-9_-]+)$/.exec(selector);
+      if (match === null) throw new Error(`替身只服务 :scope > .class，收到 ${selector}`);
+      const name = match[1] ?? "";
+      return this.children.filter((child) => child.classNames.has(name));
+    }
+  }
+  const body = (): PlacementEl => {
+    const el = new PlacementEl();
+    el.className = "lumir-hp-body";
+    return el;
+  };
+  const tools = (): PlacementEl => {
+    const el = new PlacementEl();
+    el.className = "lumir-hp-tools";
+    return el;
+  };
+
+  // 真实结构形态：第 1 轮正文 → 已完成工具块 → 被抢占轮正文 → 未执行工具块。
+  const root = new PlacementEl();
+  root.append(body(), tools());
+  const preemptBody = body();
+  const notRunTools = tools();
+  root.append(preemptBody, notRunTools);
+
+  const anchorEl = steerMarkAnchor(root as unknown as HTMLElement);
+  assert.equal(anchorEl, preemptBody, "落点是最后一个正文段（不是消息尾、不是工具块）");
+  const mark = new PlacementEl();
+  anchorEl!.after(mark as unknown as HTMLElement);
+  assert.equal(mark.previousElementSibling, preemptBody, "标注紧跟在最后一个正文段之后");
+  assert.equal(
+    mark.nextElementSibling,
+    notRunTools,
+    "标注在其后的工具块之前（MUST NOT 落在其后的工具行之下）",
+  );
+
+  // 无正文段的残形（旧快照 / 理论形态）：返回 null，调用方退回消息尾。
+  const noBody = new PlacementEl();
+  noBody.append(tools());
+  assert.equal(steerMarkAnchor(noBody as unknown as HTMLElement), null);
 });
 
 // ── 判别键 withdraw_target（评审 F2）─────────────────────────────────────────
