@@ -4830,25 +4830,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// HOME 复原（XDG 由 `Fixture::_xdg` 管：drop 次序 = 先本 guard 复原 HOME，再 `XdgLock` 复原 XDG 并放锁）。
-    struct EnvGuard {
-        home: Option<std::ffi::OsString>,
-    }
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.home {
-                Some(value) => std::env::set_var("HOME", value),
-                None => std::env::remove_var("HOME"),
-            }
-        }
-    }
-
     struct Fixture {
         root: std::path::PathBuf,
         scope: VaultScope,
         config: HarnessConfig,
-        _env: EnvGuard,
-        /// 夹具自己取 XDG 锁（用例体不要再取）；必须是最后一个字段，HOME 先于它复原。
+        /// 夹具自己取 XDG/HOME 共用锁（用例体不要再取）：HOME 与 XDG 都由它复原。
         _xdg: crate::test_support::XdgLock,
     }
 
@@ -4857,10 +4843,7 @@ mod tests {
             std::env::temp_dir().join(format!("lumir-turn-skill-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let xdg = crate::test_support::xdg_test_lock();
-        let env = EnvGuard {
-            home: std::env::var_os("HOME"),
-        };
-        std::env::set_var("HOME", root.join("home"));
+        xdg.set_home(root.join("home"));
         xdg.set_config_home(root.join("xdg"));
         for (skill, policy) in [
             ("default", ""),
@@ -4907,7 +4890,6 @@ mod tests {
             },
             config: crate::config::test_mock(Some("/tmp/skill-hybrid.json")),
             root,
-            _env: env,
             _xdg: xdg,
         }
     }

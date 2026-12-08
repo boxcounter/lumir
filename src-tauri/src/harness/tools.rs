@@ -3960,22 +3960,20 @@ mod tests {
         );
     }
 
-    struct HomeGuard(Option<std::ffi::OsString>);
-    impl Drop for HomeGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var("HOME", value),
-                None => std::env::remove_var("HOME"),
-            }
-        }
-    }
-
-    fn fixture(name: &str) -> (std::path::PathBuf, IgnorePolicy, Vec<SkillEntry>, HomeGuard) {
+    /// 夹具自己取 XDG/HOME 共用锁并随返回值（最后一个元素）持有到用例结束；用例体不要再取。
+    fn fixture(
+        name: &str,
+    ) -> (
+        std::path::PathBuf,
+        IgnorePolicy,
+        Vec<SkillEntry>,
+        crate::test_support::XdgLock,
+    ) {
         let root =
             std::env::temp_dir().join(format!("lumir-skill-policy-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let home = HomeGuard(std::env::var_os("HOME"));
-        std::env::set_var("HOME", root.join("home"));
+        let home = crate::test_support::xdg_test_lock();
+        home.set_home(root.join("home"));
         for (skill, frontmatter) in [
             ("default", ""),
             ("user-only", "disable-model-invocation: true\n"),
@@ -4000,7 +3998,6 @@ mod tests {
 
     #[test]
     fn automatic_policy_has_positive_control_and_no_body_on_rejection() {
-        let _env_lock = crate::test_support::xdg_test_lock();
         let (root, policy, skills, _home) = fixture("matrix");
         let ctx = ToolContext {
             root: &root,

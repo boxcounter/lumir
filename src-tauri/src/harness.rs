@@ -4407,6 +4407,10 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
+        // `SessionContext::new` 会经 `AgentCatalog::load` 解析配置目录：取 XDG 锁并指到临时目录
+        // （否则读用户真实的 `~/.config/lumir/agents`，串行跑时 guard 必红）。
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
         let scope = VaultScope {
             root: root.clone(),
             policy: {

@@ -11,6 +11,8 @@
 //! 绝不打印、绝不写入任何日志 / 断言消息 / JSONL；断言失败时只输出事件 code。
 //! 模型 id 可用 `LUMIR_DEEPSEEK_MODEL` 临时覆盖（不改 Alex 的 config 文件）。
 
+mod common;
+
 use lumir_lib::config;
 use lumir_lib::fs_io::IgnorePolicy;
 use lumir_lib::harness::events::EventSink;
@@ -91,8 +93,10 @@ fn real_deepseek_two_turns_tool_call_and_reasoning_replay() {
     std::fs::create_dir_all(root.join("xdg")).unwrap();
     std::fs::create_dir_all(root.join("vault")).unwrap();
     std::fs::write(root.join("vault/smoke.md"), " Lumir 冒烟\n第二行\n").unwrap();
-    let previous_xdg = std::env::var_os("XDG_CONFIG_HOME");
-    std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+    // 共享环境锁 + 复原（两条 #[ignore] 用例并行时也串行）；进入沙箱后断言配置目录在临时目录内。
+    let sandbox = common::EnvSandbox::enter();
+    sandbox.set_config_home(root.join("xdg"));
+    sandbox.assert_config_dir_isolated();
 
     let run = || -> Result<(), String> {
         let Some((api_key, configured_model, base_url)) = deepseek_config_from_disk() else {
@@ -202,10 +206,7 @@ fn real_deepseek_two_turns_tool_call_and_reasoning_replay() {
     };
 
     let result = run();
-    match &previous_xdg {
-        Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-        None => std::env::remove_var("XDG_CONFIG_HOME"),
-    }
+    drop(sandbox);
     std::fs::remove_dir_all(&root).ok();
     result.unwrap();
 }
@@ -235,12 +236,12 @@ fn real_deepseek_multi_call_round_replays_grouped() {
     std::fs::create_dir_all(root.join("vault")).unwrap();
     std::fs::write(root.join("vault/smoke.md"), " 冒烟甲\n第二行\n").unwrap();
     std::fs::write(root.join("vault/notes.md"), " 冒烟乙\n").unwrap();
-    let previous_xdg = std::env::var_os("XDG_CONFIG_HOME");
-    let previous_home = std::env::var_os("HOME");
-    // 连接信息必须在改 HOME 之前读（改后 ~/.config/lumir 就指向临时目录了）。
+    let sandbox = common::EnvSandbox::enter();
+    // 连接信息必须在改 HOME 之前读（改后 ~/.config/lumir 就指向临时目录了；只读，key 不落输出）。
     let connection = deepseek_config_from_disk();
-    std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
-    std::env::set_var("HOME", root.join("home"));
+    sandbox.set_config_home(root.join("xdg"));
+    sandbox.set_home(root.join("home"));
+    sandbox.assert_config_dir_isolated();
 
     let run = || -> Result<(), String> {
         let Some((api_key, configured_model, base_url)) = connection.clone() else {
@@ -344,14 +345,33 @@ fn real_deepseek_multi_call_round_replays_grouped() {
     };
 
     let result = run();
-    match &previous_xdg {
-        Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-        None => std::env::remove_var("XDG_CONFIG_HOME"),
-    }
-    match &previous_home {
-        Some(v) => std::env::set_var("HOME", v),
-        None => std::env::remove_var("HOME"),
-    }
+    drop(sandbox);
     std::fs::remove_dir_all(&root).ok();
     result.unwrap();
+}
+
+/// 共享沙箱自身的合同（离线、不烧 token）：进入后配置目录在临时目录内；指到临时目录之外被拒；
+/// 离开作用域后 XDG / HOME 复原为进入前的值。
+#[test]
+fn env_sandbox_isolates_refuses_outside_temp_and_restores() {
+    let sandbox = common::EnvSandbox::enter();
+    let before_xdg = std::env::var_os("XDG_CONFIG_HOME");
+    let before_home = std::env::var_os("HOME");
+    let root = std::env::temp_dir().join(format!("lumir-envsandbox-{}", std::process::id()));
+    sandbox.set_config_home(root.join("xdg"));
+    sandbox.set_home(root.join("home"));
+    sandbox.assert_config_dir_isolated();
+
+    let refused_xdg = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sandbox.set_config_home("/nonexistent-lumir-review/.config");
+    }));
+    assert!(refused_xdg.is_err(), "临时目录之外的 XDG 必须被拒");
+    let refused_home = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sandbox.set_home("/nonexistent-lumir-review");
+    }));
+    assert!(refused_home.is_err(), "临时目录之外的 HOME 必须被拒");
+
+    drop(sandbox);
+    assert_eq!(std::env::var_os("XDG_CONFIG_HOME"), before_xdg);
+    assert_eq!(std::env::var_os("HOME"), before_home);
 }

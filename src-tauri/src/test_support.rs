@@ -7,7 +7,8 @@
 //! 释放、env 后复原：别的测试在这个缝里取到锁并设好自己的 XDG，随后被前一个测试的复原改回
 //! 「未设置」，整条用例的 `config_dir()` 落回 `~/.config/lumir`，合成会话写进了用户真实目录。
 //!
-//! 现在锁与复原合成**一个** guard（[`XdgLock`]）：`Drop::drop` 先复原 env、字段随后才释放互斥
+//! 现在锁与复原合成**一个** guard（[`XdgLock`]，同时管 `XDG_CONFIG_HOME` 与 `HOME`——两者都会
+//! 决定 `config_dir()` 的落点，也都是进程全局，必须由同一把锁串行、同一个 `Drop` 复原）：`Drop::drop` 先复原 env、字段随后才释放互斥
 //! 锁，次序与调用方怎么摆字段无关。取锁时快照的原值在持锁期间读取，因此不会读到别的测试的残值。
 //! 同时：
 //! - `config::config_dir()` 在 `cfg(test)` 下经 [`assert_config_dir_isolated`] 校验，解析结果不在
@@ -29,6 +30,7 @@ thread_local! {
 /// `XDG_CONFIG_HOME` 放回取锁时的原值，然后才释放互斥锁。
 pub(crate) struct XdgLock {
     original: Option<OsString>,
+    original_home: Option<OsString>,
     // 字段在 `Drop::drop` 之后才释放：复原 env 一定发生在仍持锁时。
     _guard: MutexGuard<'static, ()>,
 }
@@ -43,6 +45,7 @@ pub(crate) fn xdg_test_lock() -> XdgLock {
     HOLDING.with(|h| h.set(true));
     XdgLock {
         original: std::env::var_os("XDG_CONFIG_HOME"),
+        original_home: std::env::var_os("HOME"),
         _guard: guard,
     }
 }
@@ -58,6 +61,18 @@ impl XdgLock {
         );
         std::env::set_var("XDG_CONFIG_HOME", dir);
     }
+
+    /// 把 `HOME` 指向 `dir`（必须在系统临时目录内）。HOME 与 XDG 同属这一个 guard：
+    /// 同一把锁串行、同一个 `Drop` 复原，不再有「两组测试各持各的锁改 HOME」的缝。
+    pub(crate) fn set_home(&self, dir: impl AsRef<Path>) {
+        let dir = dir.as_ref();
+        assert!(
+            is_under_temp_dir(dir),
+            "拒绝把 HOME 指到系统临时目录之外：{}",
+            dir.display()
+        );
+        std::env::set_var("HOME", dir);
+    }
 }
 
 impl Drop for XdgLock {
@@ -65,6 +80,10 @@ impl Drop for XdgLock {
         match &self.original {
             Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
             None => std::env::remove_var("XDG_CONFIG_HOME"),
+        }
+        match &self.original_home {
+            Some(value) => std::env::set_var("HOME", value),
+            None => std::env::remove_var("HOME"),
         }
         HOLDING.with(|h| h.set(false));
     }
@@ -127,8 +146,8 @@ mod tests {
 
     #[test]
     fn config_dir_outside_temp_is_refused() {
-        let real =
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/lumir");
+        // 固定的非临时绝对路径：不能取 $HOME/.config/lumir（HOME 在临时目录时样本本身就在临时目录内）。
+        let real = PathBuf::from("/nonexistent-lumir-review/.config/lumir");
         let verdict = std::panic::catch_unwind(|| assert_config_dir_isolated(&real));
         assert!(verdict.is_err(), "真实配置目录必须被拒绝");
         let escaped = std::env::temp_dir().join("a/../../etc");
@@ -151,28 +170,27 @@ mod tests {
         );
 
         // XDG 未设置时 config_dir() 会落回 HOME/.config/lumir：HOME 非临时目录就必须 panic，
-        // 而不是返回真实路径。
+        // 而不是返回真实路径。HOME 在锁内显式设成固定的非临时路径（`XdgLock::drop` 会复原），
+        // 因此不依赖运行环境的 HOME（HOME 本身在临时目录时也照样被覆盖）。
         std::env::remove_var("XDG_CONFIG_HOME");
-        if !std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .is_some_and(|h| is_under_temp_dir(&h))
-        {
-            let verdict = std::panic::catch_unwind(crate::config::config_dir);
-            assert!(verdict.is_err(), "XDG 未设置 + 真实 HOME 必须 panic");
-        }
+        std::env::set_var("HOME", "/nonexistent-lumir-review");
+        let verdict = std::panic::catch_unwind(crate::config::config_dir);
+        assert!(verdict.is_err(), "XDG 未设置 + 非临时 HOME 必须 panic");
     }
 
     #[test]
     fn lock_restores_env_before_releasing() {
-        let original = {
+        let (original, original_home) = {
             let lock = xdg_test_lock();
-            let original = lock.original.clone();
+            let original = (lock.original.clone(), lock.original_home.clone());
             lock.set_config_home(std::env::temp_dir().join("lumir-restore-probe"));
+            lock.set_home(std::env::temp_dir().join("lumir-restore-probe-home"));
             original
         };
-        // 锁已释放：重新取锁快照到的原值必须等于第一次取锁时的原值。
+        // 锁已释放：重新取锁快照到的原值必须等于第一次取锁时的原值（XDG 与 HOME 都复原了）。
         let lock = xdg_test_lock();
         assert_eq!(lock.original, original);
+        assert_eq!(lock.original_home, original_home);
     }
 
     #[test]
