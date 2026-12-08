@@ -274,14 +274,15 @@ Non-goals 已否决的手段（不是 `position: fixed`、不是 `overflow: hidd
 | implemented | 是：本分支实现已就绪；具体 tip 以 git 历史为准 | `src/style.css` 新增 `html, body { overscroll-behavior: none; }`，保留 `.pane, .editor-pane .cm-scroller { overscroll-behavior: contain; }`；旧内层实现 `a780bb6c` 已被 0.21.1 真机复测判为不足（superseded），不作本行指针 |
 | released | 是：0.21.2 | 版本提交 `1412459479231d947ff674aefd66f898c0d998bc`；release index `.local/releases/release-0.21.2/index.md`；`PACK RESULT: PASS`、`VERIFY RESULT: PASS`，sha256 `2d9a37e87b31ad4b220603156eb5f391fdc64c8f481cd42957085e30f6b6af29` |
 | machine PASS | **是（实现合并机器判据；不等于归档放行）** | 完整视觉门禁 **`GATE RESULT: 15/15 PASS（SKIP 0）`**，exit 0，visual-regression 1455s，日志 `.local/probes/overscroll-root/gate-visual.log`；未更新基线。该门禁启动早于评审后的探针改动，视觉产品 / 场景未再改。评审后最新工作区 quick **`GATE RESULT: 13/13 PASS（SKIP 0）`**，exit 0，日志 `.local/probes/overscroll-root/gate-quick-final.log`；验收自测 359/359 PASS（`check-suite-review-fixes.log`）。K3 clean/merge 绑定 `6eea453e`，合并 `af7a3d4e`；功能与版本提交 CI 均 SUCCESS |
-| native PASS | **是（编排方定的有限矩阵，全部行成立）** | **2026-12-08 dec08 矩阵**（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/overscroll-root/dec08/README.md`，像素判据 v2：单边界锁定 modeline 上边缘）：16 行 `deltaPx=0` / exit 0——eink / dark 零范围上下；light 520 / 900 / 1440 零范围与 1440 长文到底；dark 双 doc 左右到底；dark doc+harness transcript（range 0）；文件树真到底 / 到顶（范围 1771）；大纲 / 查找条 / vault 切换浮层；对照根 `auto` `deltaPx=-90` / exit 1。**3.4 回扫**：224 / 26 / 06 / 218 / 14 / 891 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/`），119 / 28 首跑为测试 oracle 缺陷，修正后复跑 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/r2-119-28/`）。**11-30 历史读数**：light 零范围、单 pane 长文、长 transcript 范围 1263、Quick Open 1776、宽表横滚、标题栏（旧判据；`final-guard-short-down` 作废） |
+| native PASS | **是（编排方定的有限矩阵，全部行成立）** | **2026-12-08 dec08 矩阵**（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/overscroll-root/dec08/README.md`，像素判据 v2：单边界锁定 modeline 上边缘）：16 行 `deltaPx=0` / exit 0——eink / dark 零范围上下；light 520 / 900 / 1440 零范围与 1440 长文到底；dark 双 doc 左右到底；light doc+harness transcript（空态、range 0）；文件树真到底 / 到顶（范围 1771）；大纲（列表到自身底后继续）/ 查找条 / vault 切换浮层（补跑 4 行为 light 主题）；对照根 `auto` `deltaPx=-90` / exit 1。**3.4 回扫**：224 / 26 / 06 / 218 / 14 / 891 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/`），119 / 28 首跑为测试 oracle 缺陷，修正后复跑 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/r2-119-28/`）。**11-30 历史读数**：light 零范围、单 pane 长文、长 transcript 范围 1263、Quick Open 1776、宽表横滚、标题栏（旧判据；`final-guard-short-down` 作废） |
 | archived | 否：待归档 | 归档后回填 |
 
 **归档前（五要件）** — 2026-12-08：
 
 1. **方案已批准**：节点 1 Alex 2026-11-30「四项都按推荐」；根层追加在第 3 项方向内（见上节），未用 Non-goals 否决的手段。
 2. **独立 reviewer clean / merge**：实现（含根层）K3 clean / merge 绑 `6eea453e`，合并 `af7a3d4e`；本批只补证据与记录、
-   不改产品代码，记录与证据由独立评审复核（见下文〔评审结果待回填〕）。
+   不改产品代码；记录与证据归档评审 r1 hold（`.tower/comms/reviews/review-archive-fix-editor-overscroll-shell-nov30-r1.md`）
+   返修后 r2 clean / archive-ready 绑 `63809bdc`（同目录 `-r2.md`），r2 的 P3 标签口径已随归档前一并改准。
 3. **tasks**：全部勾选；1.7 未触发，2.4 的补跑与判据 v2、3.4 的 oracle 缺陷均就地写明。
 4. **门禁与真机**：master `e2d049d1` quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/gate-quick.log`）；
    本批未改视觉相关文件，像素层沿用 11-30 完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`；真机见上表 native 行。

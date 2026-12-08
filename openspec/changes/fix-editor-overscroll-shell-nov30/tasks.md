@@ -80,8 +80,8 @@
       零范围向下与 1440 长文到底继续向下（B1–B4）、dark 双 doc 左 / 右长文到底（C1–C2）、文件树真正到底继续向下与
       到顶继续向上（D1–D2，范围 1771，前置 bottom / top 均成立）；对照行把根改回 `auto` 得 `deltaPx=-90` / exit 1，
       判据有区分度。首轮另有 4 行 exit 2，是探针目标选错（不是前置不可建），按评审 r1 改正目标后补跑全部
-      exit 0、`deltaPx=0`：C3 dark doc+harness transcript（一行、range 0，target `lumir-hp-transcript`）、E1 大纲浮层
-      （target `modeline`）、E2 查找条（手势落在查找条输入框本体，target `app-shell`）、E3 vault 切换浮层（target `app-shell`）。
+      exit 0、`deltaPx=0`：C3 light doc+harness transcript（空态、range 0，target `lumir-hp-transcript`）、E1 大纲浮层
+      （target `modeline`；手势先把大纲列表滚到它自己的底 996 / 996 再继续向下）、E2 查找条（手势落在查找条输入框本体，target `app-shell`）、E3 vault 切换浮层（target `app-shell`）；补跑 4 行均为 light 主题，「dark + 浮层」这格没有 exit 0 行。
       **最终 17 行：16 行 exit 0 + 对照 1 行 exit 1，0 行 exit 2。** **判据 v2**：原像素判据因 modeline 下边缘贴图像底边、
       上下边界对永远配不上，实际锁的是随整页移动的模板；按评审 r1 改为单边界锁定 modeline 上边缘，合成位移 ±20 / +40 / +107px
       精确测出、只动顶部元素时判 0；13 行旧读数离线重判后结论不变（12 行 0，对照仍 -90），旧判读文件保留。
