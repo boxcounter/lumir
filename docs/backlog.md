@@ -16,7 +16,7 @@
 - `#fix` **两卡相邻间 IME 组合**（M457，medium）→ 下一动作：设计可编辑行内宿主；边界位只派 `beforeinput`、`Range(composer,N)` 量不出 caret。
 - `#fix` **M457 的 WebKit 探针未入 git**（medium）→ 下一动作：把 `.local/probes/m462-probe/m462-probe.spec.ts` 入库（选 `tests/unit` 或 `tests/visual` 落点并跑通）。
 - `#fix` **click / drag 坐标语义不同**（M490，low）→ 下一动作：README「已知边界」加坐标空间表（哪个动作收截图像素 / 窗口局部点、换算系数）并给 `target: {x,y}` 两种语义改名（`point` / `shotPixel`）；统一换算需先全量统计 `click {x,y}` 用法。
-- `#fix` **lazy continuation 引用块 / 1–3 空格两档未覆盖**（M421，low）→ 下一动作：补这两档覆盖（几何 + 归属两侧）；`docs/specs/lists.md` 已登记为 v1 已知边界。
+- `#fix` **lazy continuation 1–3 空格一档未覆盖**（M421，low）→ 下一动作：补这一档覆盖（几何 + 归属两侧）；`docs/specs/lists.md` 已登记为 v1 已知边界。
 - `#fix` **living spec 与实现矛盾无机器防线**（M418，low）→ 下一动作：提议 `docs-check` 增加「现状断言」检查（先例：harness ctx ⓘ 已是 hover 浮层）。
 - `#fix` **decision 回填次序启发式**（M413，low）→ 下一动作：恢复路径改用面板记录的 `decision`（或按 call_id 配对），删 `src-tauri/src/harness.rs` 的 `restored_panel_messages` 里「同工具第 N 次」消费 approval sidecar 的启发式。
 - `#fix` **权限档位表前后端两份手抄**（M414，low）→ 下一动作：单一来源（Rust 生成或前端共享类型）；现值 `src/harness-panel.ts` 的 `PERMISSION_MODES` 与 Rust 校验表各一份。

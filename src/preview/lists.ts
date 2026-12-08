@@ -28,10 +28,11 @@ export interface ListLineInfo {
   readonly first: boolean;
   /** 本行是否按列表项行渲染（加 `cm-lp-list-line` / 吞掉行首源码空白）。
    *
-   *  非首行 + 行首无源码空白（文档第 1 列即非空白，`offset === 0`）+ 解析进项内段落
-   *  = CommonMark 的 **lazy continuation**：按顶层段落渲染在行首（MUST NOT 继承
-   *  `--lp-list-body`），与 Obsidian live preview 编辑层一致（合同 L1）；带源码缩进的
-   *  真续行与项首行渲染不变（L2）。 */
+   *  非首行 + 容器前缀之后无源码缩进 + 解析进项内段落 = CommonMark 的 **lazy continuation**：
+   *  按所在容器的段落渲染在容器内容左缘（MUST NOT 继承 `--lp-list-body`），与 Obsidian live
+   *  preview 编辑层一致（合同 L1）；带源码缩进的真续行与项首行渲染不变（L2）。顶层的「容器
+   *  前缀」为空，判据即「文档第 1 列非空白」；引用里是「每层 `>` 加至多一个分隔空白之后没有
+   *  缩进」（`> - a\n> b` 的第二行，change fix-quote-nesting-layout-dec08：L1 平移进容器）。 */
   readonly rendered: boolean;
 }
 
@@ -67,7 +68,25 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   }
   const mark = node.getChild("ListMark");
   const first = mark !== null && doc.lineAt(mark.from).from === line.from;
-  return { offset, item: node, first, rendered: first || (body && offset > 0) };
+  return { offset, item: node, first, rendered: first || (body && indentAfterQuotePrefix(line.text) > 0) };
+}
+
+/** 行首容器前缀之后的源码缩进宽（字符数）：跳过行首空白与每一层 `>`（每层 `>` 之后至多一个
+ *  空格 / tab 是标记自己的分隔符，与 `BARE_MARKER_RE` 的 `>[ \t]?` 同字符面），返回最后一层之后
+ *  剩下的空白宽。不在引用里时 = 行首空白宽（顶层 lazy 判据逐值不变）。 */
+function indentAfterQuotePrefix(text: string): number {
+  let pos = 0;
+  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
+  if (text[pos] !== ">") return pos;
+  let indent = 0;
+  while (text[pos] === ">") {
+    pos++;
+    if (text[pos] === " " || text[pos] === "\t") pos++;
+    const start = pos;
+    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
+    indent = pos - start;
+  }
+  return indent;
 }
 
 /** 行首列表 marker 的文本级解析结果。
