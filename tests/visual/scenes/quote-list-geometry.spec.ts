@@ -13,7 +13,10 @@ import { readDocument } from "./parity-checks";
 //   G4 折行续行（软折行第二视觉行）左缘 == 本项正文首字符 x。
 // 输入分布由生成器扫两维：容器（顶层对照 / 引用 / 嵌套引用 `> >` / callout / 引用内 callout）
 // × 列表形态（无序 / 有序 / 两位编号有序 / 嵌套 ul→ol / 任务项），每组首项都是会折行的长项。
-// 判据只读几何，不读具体像素常量：内距 token、字号（⌘= 档）改变时不变量照样成立。
+// 判据只读几何，不读具体像素常量：容器内距是固定像素 token（`--sp-7` / `--sp-6`），⌘= 只缩放
+// marker 单位与正文字号，平移关系在每个字号档都成立。
+// 输入面只有从文档第 1 列起头的容器；嵌在列表项内的引用、容器内的 lazy continuation 是 spec
+// 条款里登记的已知边界（既有缺陷），不在本场景。
 // 已知缺陷形态（修复前）：列表行的 `padding-inline-start` 整条覆盖引用行的内距，容器内
 // marker 贴着竖线、与顶层 marker 同 x ⇒ G2 判红（差值 = 容器内距）。
 
@@ -222,7 +225,7 @@ test("引用 / callout / 嵌套引用内的列表几何 = 顶层列表几何平�
   assertInvariant(await readAll(page), "默认字号");
   expect(await readDocument(page), "渲染不改写文档字节").toBe(FIXTURE);
 
-  // 字号 +1 档：内距与 marker 单位一起缩放，平移不变量照旧成立。
+  // 字号 +1 档：marker 单位随档缩放、容器内距仍是固定像素，平移不变量照旧成立。
   const before = (await readAll(page)).Q.items.ul1 as ItemRead;
   await page.locator(".cm-content").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Meta+=");
