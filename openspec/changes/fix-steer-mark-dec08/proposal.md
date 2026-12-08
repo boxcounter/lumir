@@ -39,15 +39,17 @@ steer 的语义是用户中途改向、本轮在同一轮内继续——不是�
    （`文案-Copy.md`）与 `src/copy-data.ts` 同改，注释不再把 steer 描述成对用户动作的中断。
    `stopped`（D383）仍 MUST NOT 用于 steer。
 2. **标注判据（单一真源）**：`steer_consumed` 事件新增布尔判别键 `has_text`，取值就是
-   恢复路径落面板行的同一个事实（被抢占响应的 `output.text` 是否非空）。live 只在
-   `preempted === true && has_text === true` 时挂标注；恢复路径行为不变（只为带正文的抢占
-   面板行挂）。两处因此由同一事实驱动，不再各判一次。
+   恢复渲染的「可见正文」判据（被抢占响应的 `output.text` **`trim` 后非空**；只有空白字符
+   不算）。后端两处（`has_text` 与 `steer_interrupt_turn` 落面板行）共用 `has_visible_text`
+   一个 helper。live 只在 `preempted === true && has_text === true` 时挂标注；恢复路径行为
+   不变（只为可见正文的抢占面板行挂）。两处因此由同一事实驱动，不再各判一次。
 3. **落位**：live 的标注插在最后一个正文段之后、其后的工具块之前——与恢复面板序
    「assistant 行（正文 + 标注）→ 工具行」一致；修前一律 append 到消息尾，带 tool block
    的现场会落到已完成工具行下方。
-4. **测试与证据**：Rust 单测覆盖「有正文 → has_text=true」与两种无正文形态
-   （只有思考 / 之前有已完成工具调用）→ has_text=false 且面板不落标注行；前端结构单测
-   钉判据与文案（含反向必红）；验收场景 904 / 908 的文案与判据随改，新增 909
+4. **测试与证据**：Rust 单测覆盖「有正文 → has_text=true」与三种无可见正文形态
+   （只有思考 / 之前有已完成工具调用 / 只有空白字符）→ has_text=false 且面板不落标注行；
+   前端单测钉判据与文案，并用最小 DOM 替身对标注落位做**行为**断言（最后一个正文段之后、
+   其后的工具块之前；评审 r1 P3-1）；验收场景 904 / 908 的文案与判据随改，新增 909
    （thinking-only 抢占不挂标注）。
 
 ## Non-goals
@@ -71,7 +73,7 @@ steer 的语义是用户中途改向、本轮在同一轮内继续——不是�
   - `src/ipc.ts`（`steer_consumed` 联合新增 `has_text: boolean`）。
   - `src-tauri/src/harness/events.rs`（事件字段）、`src-tauri/src/harness/turn.rs`
     （`drain_pending_steer` 传 `has_text`；注释）。
-  - `src-tauri/src/harness/steer_tests.rs`（新增 2 个用例 + 1 处断言）。
+  - `src-tauri/src/harness/steer_tests.rs`（新增 3 个用例 + 2 处断言）。
 - **不影响的既有行为**：steer 的入队 / 消费 / 抢占 / 配对输出 / 轮次与预算，`stopped` 标注，
   未执行工具行（D1134）。
 - **关联约束**：REVIEW.md「同一语义两处真源」条（事件携带终态字段，两端不各判一次）、
@@ -84,11 +86,15 @@ steer 的语义是用户中途改向、本轮在同一轮内继续——不是�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `fix-steer-mark-dec08` 提交 `0cd6fb15`（基线 master `0f3c138b`） |
+| implemented | 是 | 分支 `fix-steer-mark-dec08`：实现 `dbcb56f8`、评审 r1 返修 `8034ea86`（基线 master `0f3c138b`） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-steer-mark-dec08/gate-quick.log`）；反向必红读数同目录 `rust-red-has_text-always-true.log` / `ui-red-remove-has_text.log` / `copy-red-old-string.log` |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（返修树 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-steer-mark-dec08/gate-quick-r1-fix.log`；最终 tip 复跑 `gate-quick-final.log`）；反向必红读数同目录 `rust-red-whitespace-visible-empty.log` / `ui-red-placement-message-tail.log` / `rust-red-has_text-always-true.log` / `ui-red-remove-has_text.log` / `copy-red-old-string.log` |
 | native PASS | **待真机**：验收场景 904 / 908 已随改、909 为新增；本 worker 未执行真机套件 | 待编排方排真机批跑，证据落 `.local/acceptance/` |
 | archived | 否：待归档 | — |
 
-**归档前缺口（五要件未齐）**：独立 reviewer 未派（要件 2）；native 未跑（要件 4 的行为证据待补）。
+**评审 r1 处置**：独立评审 r1（changes-requested，tip `dbcb56f8`）的 P2-1（空白字符正文仍挂
+标注）、P3-1（落位只有源码文本形状判据）、P3-2（实现提交指针已被 amend 失效）已由
+`8034ea86` 处置；返修后须在新 tip 上重审。
+
+**归档前缺口（五要件未齐）**：独立 reviewer 重审（要件 2）；native 未跑（要件 4 的行为证据待补）。
 本 worker 只负责实现、单测/门禁与场景更新，不自行宣称归档就绪。
