@@ -1,0 +1,91 @@
+# Proposal: 图片发送期按固定长边上限降采样
+
+- Change ID: add-harness-image-send-downscale-dec08
+- 日期: 2026-12-08
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+> **裁决留痕（2026-12-08）**：Alex 决定把图片降采样拆成**独立 change**——**原图继续留在盘上**，只在构造请求时降采样，
+> 降到固定长边上限；**上限值本身是待 Alex 裁决点**（本 proposal 末尾 D1）。
+
+## Why
+
+harness 现在把原图按原始分辨率展开成 base64 data URL 发给模型：`src-tauri/src/harness/attachments.rs` 的 `write_image`
+落盘时 png → 无损 WebP、jpeg / webp 原样，`expand_image_refs` 发送时把整份字节内联。retina 截图（例如 2880×1800）
+因此每张要上传数 MB 的 base64，而三家后端都会在服务端先缩小：
+
+- Claude：标准分辨率档长边上限 **1568 px**、视觉 token 上限 **1568**；Claude 4.7+ 的高清档是 **2576 px** / **4784 tokens**。
+  超过任一上限的图会被服务端按纵横比缩小（1920×1080 实测被缩到 1456×819，不是 1568×882）；一次请求超过 20 张图时
+  还有更严的单图尺寸限制（官方建议任一边 ≤ 3000 px）。单图 base64 上限 10 MB
+  （[Vision: Resolution and token cost](https://platform.claude.com/docs/en/build-with-claude/vision#resolution-and-token-cost)、
+  [Vision: Request limits](https://platform.claude.com/docs/en/build-with-claude/vision#request-limits)）。
+- DeepSeek：推理前自动缩放，使总像素约等于 **1300×1300**，每图 token 上限 **1024**；单图 32 MiB、请求体 48 MiB，
+  请求含 15 张及以上图片时单边上限从 8192 降到 4096
+  （[DeepSeek Vision: Token Usage / Limits](https://api-docs.deepseek.com/guides/vision/)）。
+- Kimi / Moonshot：官方建议图片分辨率不超过 4K（4096×2160），更高分辨率只增加处理时间、不提升理解；请求体不超过 100M
+  （[Kimi Vision: Keep image and video resolution within limits](https://platform.kimi.ai/docs/guide/use-kimi-vision-model)）。
+
+也就是说，超过 1568 长边的部分对**标准档 Claude** 与 **DeepSeek** 的模型实际输入没有增益，却要付出 base64 体积、
+上传时间与本地编码/内存成本；Kimi 也只建议到 4K。把降采样放在发送期，原图与「引用 / 查看 / 缩略图」的既有语义都不变。
+
+另一个必须满足的约束是 **prompt cache 稳定性**：同一张图重复发送必须产生逐字节相同的 data URL，否则每次请求的
+图片前缀都不同，缓存前缀失效、成本与延迟都上去。因此派生图必须确定性生成并按内容寻址缓存（见 design）。
+
+## What Changes
+
+逐条对应 `specs/harness/spec.md` 的增量：
+
+1. **长边上限与降采样规则**（ADDED「图片投递前的长边降采样」）：固定常量 **1568 px**（长边）；仅当长边 > 上限时缩放；
+   短边按同一比例取整、至少 1 px；不放大、不裁切、不改纵横比。落盘原图与 mtime 不变。
+2. **输出格式**：派生图用无损 WebP（与落盘 PNG→WebP 同一编码器与参数），不做有损重编码；小字截图的可读性优先。
+3. **确定性与缓存**：同一源字节 + 同一上限 → 逐字节相同的派生图；派生图按内容寻址缓存到
+   `<config_dir>/harness/attachments/<vault 稳定 id>/derived/<源名>-l1568.webp`，原图不动、缓存不进 vault / JSONL / wire。
+4. **单一展开点**（MODIFIED「附件前置图片投递协议」「区外图片附件粘贴」）：降采样只发生在 `expand_image_refs`，
+   Responses / Chat Completions / mock 收到同一份字节；引用形态、part 类型、`Image N` 标签不变。
+5. **模型可见信息不变**：标签仍是 `Image N`，不追加尺寸文本；人侧卡片仍显示原图宽高（见裁决点 D3）。
+6. **失败语义**：解码 / 缩放 / 编码失败以既有人话错误收口、零请求，不静默退回原图、不缺图。
+
+## Non-goals
+
+- 不改落盘编码 / 分辨率 / 内容寻址命名；不做迁移，不删原图，不在 vault 内写任何东西。
+- 不按 provider / model 分别设上限，不做「智能」选边（固定上限是本 change 的简化前提）。
+- 不做裁切、分块（tiling）、超分、放大、旋转、EXIF 方向重写或元数据清洗。
+- 不新增发送前预览 / 尺寸提示 / 「已压缩」标识等 UI；不改卡片、缩略图、lightbox。
+- 不改 `50MB` 上限、模型 vision 闸、发送 / 重试 / 取消语义。
+- 不承诺派生图在跨机器上逐字节一致（编码库版本相同才一致；同一安装内确定，见 design `4）。
+
+## Impact
+
+- 影响的 specs：`harness`（2 条 MODIFIED + 1 条 ADDED）。
+- 影响的代码 / 系统：`src-tauri/src/harness/attachments.rs`（展开前降采样）、`src-tauri/src/fs_io.rs`（复用转码原语或新增无损 WebP 编码入口）、
+  `src-tauri/src/harness/llm.rs`（三条 wire 共用同一展开点，预期不改调用形状）、`src-tauri/src/harness/attachments.rs` 的单测与
+  `src-tauri/tests/web_acceptance.rs`（如涉及 wire 断言）。
+- 关联约束：ADR 0002 第 6 条性能合同（派生只发生在含图请求、不进文档打开路径）、ADR 0003 第 3 条（不改写源文件——原图与 vault 都不动）。
+- 视觉门禁：无 UI 改动，预期不产生视觉基线变化；若实现期出现 DOM 变化，按常规重跑 visual 并交 Alex 过目基线。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
+| released | 否 | 〔本批不打包 / 版本号 + release index〕 |
+| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
+| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
+| archived | 否 | 否：待归档 |
+
+未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
+workflow「归档记录要求」的两段仍须写进本节。
+
+## 裁决点（按推荐优先）
+
+1. **长边上限**：推荐 **1568 px**——它是 Claude 标准档的原生长边上限，也是三家里最严的一档；超过它在标准档 Claude 上
+   仍会被服务端缩小，而 DeepSeek 会把总像素缩到约 1300×1300、Kimi 只建议到 4K，更大的长边不增加模型实际看到的细节，
+   只增加上传与编码成本。备选 **2576 px**（Claude 高清档 / 4.7+ 模型；retina 小字更清楚，但 token 约 3 倍、DeepSeek 仍会再缩），
+   折中是 **2048 px**。**这是本 change 唯一必须 Alex 拍板的数值。**
+2. **派生格式 / 质量**：推荐**无损 WebP**（不引入代际损失，小字截图可读性最好；1568 长边下体积可控）；备选是**有损 WebP q90**
+   （照片更小，但文字截图有压缩伪影，Claude 官方也提示重压缩会损害文字可读性）。
+3. **模型是否被告知尺寸**：推荐**不告知**、标签仍是 `Image N`（保持既有 wire 前缀合同与 prompt cache 稳定；尺寸对模型的行动
+   没有价值）；备选是在降采样时追加一行 `2880×1800 → 1568×980`（模型知道被缩过，但改变了标签合同与 wire 字节）。
+4. **派生缓存位置**：推荐 `derived/` 同目录、按源名 + 上限命名（随原图同生命周期，删除无副作用）；备选是每次重算（实现最简单，
+   但每次发送都要重新解码 / 缩放 / 编码，大图上是可感知延迟）或系统临时目录（跨 vault 清理语义不清楚）。
