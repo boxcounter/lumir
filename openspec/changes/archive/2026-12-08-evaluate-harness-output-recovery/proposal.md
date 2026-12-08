@@ -156,7 +156,7 @@
    凭据条款与 10 月提案期原文的差异：2026-12-08 已告知 Alex 运行期读取 + `0600` 临时配置的做法（「要换别的方式的话告诉我」），Alex 未提异议。
 3. **tasks**：除第 8 组（不执行，原因就地写明）外全部勾选；9.3 为归档后步骤，于归档提交后回填。
    实验分支只在本地、不进归档：tip 为 A `cdb5ddd0` / B `53cf4163` / C `7b56827c`（`exp/harness-output-recovery-{a,b,c}-dec08`），
-   保留策略：分支保留、worktree 归档后移除；如需清理分支，须先另存 `git bundle` 到 `.local/experiments/harness-output-recovery-oct29/`。
+   归档后处置：2026-12-08 按 Alex「清理了吧。无需存档。」三条实验分支与 worktree 已删除，不另存 bundle；结论与证据以本 change 与 git 外证据目录为准。
 4. **门禁与证据**：本 change 零产品代码（实验代码只在不合入的 `exp/harness-output-recovery-{a,b,c}-dec08` 分支）；结论与证据见 tasks 7.4，
    证据根 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/`（retro、offline、smoke、tier1、tier2、{a,b,c}-deviations.md）。
 5. **规格对账**：新增 capability `harness-tool-evaluation`（4 条 ADDED，无 MODIFIED）；`validate --all --strict` `Totals: 32 passed, 0 failed (32 items)`、docs-check PASS、`openspec-archive-check --change` PASS（2026-12-08）。

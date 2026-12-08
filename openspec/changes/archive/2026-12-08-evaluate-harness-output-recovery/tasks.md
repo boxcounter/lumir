@@ -114,7 +114,7 @@
       —— 归档评审 r1 hold（p2-3）已返修，r2 clean / archive-ready 绑 `6b7d37fa`（`.tower/comms/reviews/review-archive-evaluate-harness-output-recovery-r{1,2}.md`）
 - [x] 9.2 按实验结果决定：采纳项另立实现 change；拒绝项记录不排期；`undecided` 保留矩阵待窗口
       —— 2026-12-08：无采纳项；A / B `reject`，不排期（可重启条件见 7.4）；C `undecided`，Alex 原话「C 收尾」——不按故障注入重新预注册，
-      矩阵与判据随本 change 归档留档；实验分支只在本地保留（tip 见 proposal 节点 2 记录），离线 fixture 在实验分支与 git 外证据目录；重启须新 change 与新预注册。另由实验现场发现的 `cli_run` 后台进程卡死问题已按 Alex
+      矩阵与判据随本 change 归档留档；实验分支归档后已删除（Alex 2026-12-08「清理了吧。无需存档。」），离线 fixture 在实验分支与 git 外证据目录；重启须新 change 与新预注册。另由实验现场发现的 `cli_run` 后台进程卡死问题已按 Alex
       「cli_run 修」另立 change `fix-cli-run-timeout-whole-call-dec08`（在分支 `fix/cli-run-timeout-whole-call-dec08`，评审中）；SHELL_META 对 `rg 'a|b'` 的保守归写 Alex「rg 不修」
 - [x] 9.3 若归档本 change：手写新 capability 的 Purpose（归档会写 `TBD - created by archiving change` 占位），
       再跑 `validate --all --strict` 与归档后审计 `--archived` 至 PASS
