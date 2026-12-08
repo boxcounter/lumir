@@ -3594,6 +3594,88 @@ mod tests {
         );
     }
 
+    /// anthropic 预设（change add-harness-anthropic-messages-dec08）：能力矩阵、规范顺序、添加后的
+    /// 条目形态；prompt_cache / max_tokens 是设置面不拥有的键，更新 patch 不碰它们。
+    #[test]
+    fn anthropic_preset_in_capabilities_and_optional_keys_survive_updates() {
+        let dir = TempDir::new("anthropic");
+        dir.write(
+            r#"{"harness":{"providers":{"claude-main":{
+                "preset":"anthropic","api_key":"test-key-1111",
+                "models":[{"id":"claude-opus-5-5","effort":true,"vision":true,"window":1000000}]
+            },"minimax":{
+                "preset":"generic","base_url":"https://x.invalid/anthropic","wire_api":"anthropic_messages",
+                "prompt_cache":"off","max_tokens":16000,
+                "models":[{"id":"MiniMax-M4","effort":true,"vision":true,"window":1000000}]
+            }}}}"#,
+        );
+        let snapshot = snapshot(&dir);
+        let caps = &snapshot.capabilities;
+        let anthropic = caps
+            .presets
+            .iter()
+            .find(|preset| preset.preset == ProviderPreset::Anthropic)
+            .expect("anthropic 预设");
+        assert_eq!(
+            anthropic.official_base_url.as_deref(),
+            Some("https://api.anthropic.com")
+        );
+        assert_eq!(
+            anthropic.supported_wire_apis,
+            vec![WireApi::AnthropicMessages]
+        );
+        assert_eq!(anthropic.default_wire_api, WireApi::AnthropicMessages);
+        assert!(anthropic.requires_api_key);
+        let generic = caps
+            .presets
+            .iter()
+            .find(|p| p.preset == ProviderPreset::Generic)
+            .unwrap();
+        assert_eq!(
+            generic.supported_wire_apis,
+            vec![
+                WireApi::Responses,
+                WireApi::ChatCompletions,
+                WireApi::AnthropicMessages
+            ]
+        );
+        for preset in [ProviderPreset::Kimi, ProviderPreset::Deepseek] {
+            let row = caps.presets.iter().find(|p| p.preset == preset).unwrap();
+            assert!(
+                !row.supported_wire_apis
+                    .contains(&WireApi::AnthropicMessages),
+                "{preset:?}"
+            );
+        }
+        assert_eq!(
+            caps.provider_order,
+            vec![
+                ProviderPreset::Kimi,
+                ProviderPreset::Deepseek,
+                ProviderPreset::Anthropic,
+                ProviderPreset::Generic,
+                ProviderPreset::Mock
+            ]
+        );
+        // 更新 patch 只动提交的字段，prompt_cache / max_tokens 原样保留。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"providers": [{"action": "update", "id": "minimax",
+                    "base_url": {"kind": "set", "value": "https://y.invalid/anthropic"}}]}),
+            ),
+        );
+        assert_eq!(outcome.status, SettingsApplyStatus::Applied);
+        let entry = &file_json(&dir)["harness"]["providers"]["minimax"];
+        assert_eq!(entry["prompt_cache"], Value::String("off".into()));
+        assert_eq!(entry["max_tokens"], serde_json::json!(16000));
+        assert_eq!(
+            entry["wire_api"],
+            Value::String("anthropic_messages".into())
+        );
+    }
+
     #[test]
     fn update_clear_and_reset_delete_keys() {
         let dir = TempDir::new("clear");

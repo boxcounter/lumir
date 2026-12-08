@@ -6725,6 +6725,191 @@ mod tests {
             .any(|diagnostic| diagnostic.code == "harness_wire_api_invalid"));
     }
 
+    /// anthropic 预设与 anthropic_messages 档（change add-harness-anthropic-messages-dec08 design D1）。
+    #[test]
+    fn harness_anthropic_preset_and_wire_matrix() {
+        let harness = |json: &str| {
+            let mut providers = serde_json::Map::new();
+            providers.insert(
+                "probe".to_string(),
+                serde_json::from_str::<serde_json::Value>(json).unwrap(),
+            );
+            validate_harness(RawHarnessConfig {
+                providers: Some(providers),
+                ..Default::default()
+            })
+        };
+        // 官方地址不含 /v1；缺省 wire = anthropic_messages；要求 Key；Key + 模型齐全即 configured。
+        assert_eq!(
+            ProviderPreset::Anthropic.official_base_url(),
+            Some("https://api.anthropic.com")
+        );
+        assert_eq!(
+            ProviderPreset::Anthropic.default_wire_api(),
+            WireApi::AnthropicMessages
+        );
+        assert!(ProviderPreset::Anthropic.requires_api_key());
+        assert!(!ProviderPreset::Anthropic.store_false());
+        let (h, d) = harness(
+            r#"{"preset":"anthropic","api_key":"sk","models":[{"id":"claude-opus-5-5","effort":true,"vision":true,"window":1000000}]}"#,
+        );
+        assert!(d.is_empty(), "{d:?}");
+        let entry = &h.providers["probe"];
+        assert_eq!(entry.wire_api, WireApi::AnthropicMessages);
+        assert!(entry.configured);
+        assert_eq!(
+            (entry.prompt_cache, entry.max_tokens),
+            (PromptCache::Auto, 32_000)
+        );
+        // 支持矩阵：anthropic 只认 anthropic_messages；generic 三档都认；其余预设不认第三档。
+        for wire in [WireApi::Responses, WireApi::ChatCompletions] {
+            assert!(!ProviderPreset::Anthropic.supports_wire_api(wire));
+            assert!(ProviderPreset::Generic.supports_wire_api(wire));
+        }
+        assert!(ProviderPreset::Generic.supports_wire_api(WireApi::AnthropicMessages));
+        for preset in [
+            ProviderPreset::Kimi,
+            ProviderPreset::Deepseek,
+            ProviderPreset::Mock,
+        ] {
+            assert!(
+                !preset.supports_wire_api(WireApi::AnthropicMessages),
+                "{preset:?}"
+            );
+        }
+        // kimi 配 anthropic_messages / anthropic 配 responses ⇒ 回落缺省 + 阻断级 warning。
+        let (kimi, d) =
+            harness(r#"{"preset":"kimi","api_key":"sk","wire_api":"anthropic_messages"}"#);
+        assert_eq!(kimi.providers["probe"].wire_api, WireApi::Responses);
+        assert!(d.iter().any(|x| x.code == "harness_wire_api_unsupported"));
+        let (claude, d) =
+            harness(r#"{"preset":"anthropic","api_key":"sk","wire_api":"responses"}"#);
+        assert_eq!(
+            claude.providers["probe"].wire_api,
+            WireApi::AnthropicMessages
+        );
+        assert!(d.iter().any(|x| x.code == "harness_wire_api_unsupported"));
+        // generic 显式选 anthropic_messages。
+        let (generic, _) = harness(
+            r#"{"preset":"generic","base_url":"https://x.invalid/anthropic","wire_api":"anthropic_messages"}"#,
+        );
+        assert_eq!(
+            generic.providers["probe"].wire_api,
+            WireApi::AnthropicMessages
+        );
+    }
+
+    /// prompt_cache / max_tokens：可选键、有缺省、非法回落 + warning、非该方言写了忽略 + warning（design D7 / D12）。
+    #[test]
+    fn harness_prompt_cache_and_max_tokens_keys() {
+        let harness = |json: &str| {
+            let mut providers = serde_json::Map::new();
+            providers.insert(
+                "probe".to_string(),
+                serde_json::from_str::<serde_json::Value>(json).unwrap(),
+            );
+            validate_harness(RawHarnessConfig {
+                providers: Some(providers),
+                ..Default::default()
+            })
+        };
+        let generic = |extra: &str| {
+            harness(&format!(
+                r#"{{"preset":"generic","base_url":"https://x.invalid/anthropic","wire_api":"anthropic_messages"{extra}}}"#
+            ))
+        };
+        // 不写两键：generic 缺省开（Alex 2026-12-08「默认开。」）、max_tokens 缺省 32000，且零 warning。
+        let (h, d) = generic("");
+        assert_eq!(DEFAULT_PROMPT_CACHE, PromptCache::Auto);
+        assert_eq!(
+            (
+                h.providers["probe"].prompt_cache,
+                h.providers["probe"].max_tokens
+            ),
+            (PromptCache::Auto, 32_000)
+        );
+        assert!(d.is_empty(), "{d:?}");
+        // 合法值生效。
+        let (h, d) = generic(r#","prompt_cache":"off","max_tokens":16000"#);
+        assert_eq!(
+            (
+                h.providers["probe"].prompt_cache,
+                h.providers["probe"].max_tokens
+            ),
+            (PromptCache::Off, 16_000)
+        );
+        assert!(d.is_empty(), "{d:?}");
+        // 非法值：回落缺省 + 点名 warning，条目不丢。
+        for (extra, code) in [
+            (r#","prompt_cache":"maybe""#, "harness_prompt_cache_invalid"),
+            (r#","prompt_cache":true"#, "harness_prompt_cache_invalid"),
+            (r#","max_tokens":0"#, "harness_max_tokens_invalid"),
+            (r#","max_tokens":128001"#, "harness_max_tokens_invalid"),
+            (r#","max_tokens":"big""#, "harness_max_tokens_invalid"),
+            (r#","max_tokens":1.5"#, "harness_max_tokens_invalid"),
+        ] {
+            let (h, d) = generic(extra);
+            assert!(d.iter().any(|x| x.code == code), "{extra}: {d:?}");
+            assert!(h.providers.contains_key("probe"));
+            assert_eq!(
+                (
+                    h.providers["probe"].prompt_cache,
+                    h.providers["probe"].max_tokens
+                ),
+                (PromptCache::Auto, 32_000),
+                "{extra}"
+            );
+        }
+        // anthropic 预设恒 auto：写 off 回落 + warning。
+        let (h, d) = harness(r#"{"preset":"anthropic","api_key":"sk","prompt_cache":"off"}"#);
+        assert_eq!(h.providers["probe"].prompt_cache, PromptCache::Auto);
+        assert!(d
+            .iter()
+            .any(|x| x.code == "harness_prompt_cache_unsupported"));
+        // 非 anthropic_messages 方言写了：忽略 + warning（不让它静默冒充生效）。
+        let (h, d) =
+            harness(r#"{"preset":"kimi","api_key":"sk","prompt_cache":"off","max_tokens":10}"#);
+        assert_eq!(
+            (
+                h.providers["probe"].prompt_cache,
+                h.providers["probe"].max_tokens
+            ),
+            (PromptCache::Auto, 32_000)
+        );
+        assert!(d
+            .iter()
+            .any(|x| x.code == "harness_prompt_cache_unsupported"));
+        assert!(d.iter().any(|x| x.code == "harness_max_tokens_unsupported"));
+        // 两键都是 Warning 级，不阻断设置面保存（设置面不拥有这两键）。
+        assert!(d
+            .iter()
+            .filter(|x| x.code.starts_with("harness_prompt_cache")
+                || x.code.starts_with("harness_max_tokens"))
+            .all(|x| x.severity == DiagnosticSeverity::Warning));
+    }
+
+    /// anthropic_messages 的 base_url 以 /v1 结尾 ⇒ warning（会拼成 /v1/v1/messages），不自动改写。
+    #[test]
+    fn harness_anthropic_base_url_v1_suffix_warns_without_rewriting() {
+        let mut providers = serde_json::Map::new();
+        providers.insert(
+            "probe".to_string(),
+            serde_json::from_str::<serde_json::Value>(
+                r#"{"preset":"generic","base_url":"https://x.invalid/anthropic/v1/","wire_api":"anthropic_messages"}"#,
+            )
+            .unwrap(),
+        );
+        let (h, d) = validate_harness(RawHarnessConfig {
+            providers: Some(providers),
+            ..Default::default()
+        });
+        assert!(d.iter().any(|x| x.code == "harness_base_url_v1_suffix"));
+        assert_eq!(
+            h.providers["probe"].base_url.as_deref(),
+            Some("https://x.invalid/anthropic/v1/")
+        );
+    }
+
     /// base_url：空串视为缺省 + warning（可保存的显式输入非法值，阻断级）。
     #[test]
     fn harness_blank_base_url_falls_back_with_reject_on_write() {
