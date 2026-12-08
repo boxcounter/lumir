@@ -1095,14 +1095,21 @@ function lineRanges(
 /**
  * 引用 / callout 行的行装饰（change fix-quote-nesting-layout-dec08，容器平移不变量）。
  *
- * 一行的全部引用层合成一条装饰：**最内层**是行盒自己——竖线 = 行盒 `border-left`、内距 =
- * `padding-left`（`--lp-quote-inset`），与单层引用逐值相同；**外层**各画一条竖线，落在行盒左侧
- * 的 `margin-left` 区里（`::before` 的背景层，样式在 theme.ts 的 `.cm-lp-quote-nest`）。
- * 第 k 层竖线的 x = Σ_{j<k}（竖线宽 + 第 j 层内距）+ Σ_{j≤k} 列表项正文列（`--lp-ctx<j>`，
- * ListLayout 按同一份 `containerChainAt` 写像素值）；行盒的 margin = 最内层竖线的 x。
- * 内距与色值只引用 theme.ts 的变量名（`--lp-inset-*` / `--lp-callout-bar-*` / …），本函数
- * 不写任何像素或颜色字面值。单层、且不在列表项里的引用不带 `cm-lp-quote-nest`，装饰与修复前
- * 逐字节相同。
+ * 一行的全部引用层合成一条装饰。第 k 层竖线的 x（从本行所在文档 / 容器的左缘量起）=
+ * Σ_{j≤k} 列表项正文列（`--lp-ctx<j>`，ListLayout 按同一份 `containerChainAt` 写像素值）+
+ * Σ_{j<k}（竖线宽 + 第 j 层内距）。行盒自己的 `border-left` 画「自层」o 的竖线、`padding-left`
+ * 是自层内距（`--lp-quote-inset`），行盒的 `margin-left` = x_o；其余各层竖线与 callout 底色是
+ * `::before` 的背景层（样式在 theme.ts 的 `.cm-lp-quote-nest` / `.cm-lp-quote-markerline`）。
+ *
+ * - 普通行：自层 = 最内层（o = n−1），外层竖线都在 margin 区里。单层、且不在列表项里的引用
+ *   不带 `cm-lp-quote-nest`，装饰与修复前逐字节相同。
+ * - **项首行**（评审 r1 P2-1）：链里某一段的列表项 marker 就在本行（`- > 引文`、`1. > 引文`），
+ *   行盒不能整体平移过那个 marker——自层退到该项所在的容器（o = s*−1，可为 −1 = 不画自层竖线），
+ *   项内各层（k ≥ s*）的竖线 / 底色画在行盒里、marker 之后；正文起点由 ListLayout 的列表行内距加
+ *   `--lp-quote-after-marker`（= 项内各层「竖线 + 内距」之和）合成，marker 留在兄弟项的 marker 列。
+ *
+ * 内距与色值只引用 theme.ts 的变量名（`--lp-inset-*` / `--lp-callout-bar-*` / …），本函数不写任何
+ * 像素或颜色字面值。
  */
 function quoteLineDecoration(
   chain: ContainerChain,
@@ -1123,23 +1130,33 @@ function quoteLineDecoration(
   // 时，该 callout 的首 / 末行就是这条引用行——补白照样落在它上面，外层底色随 ::before 一起延伸）。
   if (infos.some((info) => info !== null && line.from === info.firstLineFrom)) classes.push("cm-lp-callout-first");
   if (infos.some((info) => info !== null && line.to === info.lastLineTo)) classes.push("cm-lp-callout-last");
+  // 最外层那个 marker 落在本行的列表项所在的段（-1 = 没有）。
+  const markerSegment = items.findIndex((item) => {
+    const mark = item?.getChild("ListMark");
+    return mark !== null && mark !== undefined && mark.from >= line.from && mark.from <= line.to;
+  });
   if (n === 1 && items[0] === null) return Decoration.line({ class: classes.join(" ") });
   classes.push("cm-lp-quote-nest");
+  const own = markerSegment >= 0 ? markerSegment - 1 : n - 1;
   const inset = (k: number) => (infos[k] ? "var(--lp-inset-callout)" : "var(--lp-inset-quote)");
-  const terms: string[] = [];
+  const step = (k: number) => `var(--lp-quote-bar) + ${inset(k)}`;
+  const ctx = (k: number) => (items[k] !== null ? `var(--lp-ctx${k}, 0px)` : null);
+  // x_k：第 k 层竖线左缘（从 margin 区起点量）。
   const barX: string[] = [];
+  const terms: string[] = [];
   for (let k = 0; k < n; k++) {
-    if (items[k] !== null) terms.push(`var(--lp-ctx${k}, 0px)`);
-    if (k < n - 1) {
-      barX.push(terms.length > 0 ? terms.join(" + ") : "0px");
-      terms.push(`var(--lp-quote-bar) + ${inset(k)}`);
-    }
+    const c = ctx(k);
+    if (c) terms.push(c);
+    barX.push(terms.length > 0 ? terms.join(" + ") : "0px");
+    terms.push(step(k));
   }
+  const margin = own >= 0 ? barX[own] : "0px";
   const images: string[] = [];
   const positions: string[] = [];
   const sizes: string[] = [];
-  // 背景层先写的在上：先全部外层竖线，再由内向外的 callout 底色（内层底色盖住外层）。
-  for (let k = 0; k < n - 1; k++) {
+  // 背景层先写的在上：先全部非自层竖线，再由内向外的 callout 底色（内层底色盖住外层）。
+  for (let k = 0; k < n; k++) {
+    if (k === own) continue;
     const info = infos[k];
     const color = info ? `var(--lp-callout-bar-${info.family})` : "var(--lp-outer-bar-quote)";
     images.push(`linear-gradient(${color}, ${color})`);
@@ -1147,39 +1164,76 @@ function quoteLineDecoration(
     sizes.push("var(--lp-quote-bar) 100%");
   }
   let outerTint: string | null = null;
-  for (let k = n - 2; k >= 0; k--) {
+  for (let k = n - 1; k >= 0; k--) {
     const info = infos[k];
-    if (!info) continue;
+    if (!info || k === own) continue;
     const tint = `var(--lp-callout-tint-${info.family})`;
-    outerTint ??= tint;
     images.push(`linear-gradient(${tint}, ${tint})`);
     positions.push(`calc(${barX[k]}) 0`);
-    sizes.push(`calc(100% - (${barX[k]})) 100%`);
+    // 自层之外的底色：外层（k < o）只铺到行盒左缘为止，行盒里由自层底色接手；项首行上项内的
+    // 层（k > o）铺到行尾。
+    sizes.push(k < own ? `calc((${margin}) - (${barX[k]})) 100%` : `calc(100% - (${barX[k]})) 100%`);
+    if (k < own) outerTint ??= tint;
   }
-  const style = [`--lp-quote-margin:calc(${terms.join(" + ")})`];
+  const style = [`--lp-quote-margin:calc(${margin})`];
   if (images.length > 0) {
     style.push(`--lp-quote-layers:${images.join(", ")}`, `--lp-quote-layer-pos:${positions.join(", ")}`, `--lp-quote-layer-size:${sizes.join(", ")}`);
   }
-  // 最内层是普通引用、外面套着 callout：行盒本身仍在那个 callout 的底色里。
-  if (!inner && outerTint) style.push(`--lp-quote-bg:${outerTint}`);
+  if (markerSegment < 0) {
+    // 最内层是普通引用、外面套着 callout：行盒本身仍在那个 callout 的底色里。
+    if (!inner && outerTint) style.push(`--lp-quote-bg:${outerTint}`);
+    return Decoration.line({ class: classes.join(" "), attributes: { style: style.join(";") } });
+  }
+  classes.push("cm-lp-quote-markerline");
+  const ownInfo = own >= 0 ? infos[own] : null;
+  const ownBg = ownInfo ? `var(--lp-callout-tint-${ownInfo.family})` : outerTint;
+  const after: string[] = [];
+  for (let k = markerSegment; k < n; k++) {
+    if (k > markerSegment) {
+      const c = ctx(k);
+      if (c) after.push(c);
+    }
+    after.push(step(k));
+  }
+  style.push(
+    `--lp-quote-inset:${own >= 0 ? inset(own) : "0px"}`,
+    `--lp-own-bar-w:${own >= 0 ? "var(--lp-quote-bar)" : "0px"}`,
+    `--lp-own-bar-c:${ownInfo ? `var(--lp-callout-bar-${ownInfo.family})` : own >= 0 ? "var(--border)" : "transparent"}`,
+    `--lp-own-bg:${ownBg ?? "transparent"}`,
+    `--lp-quote-after-marker:calc(${after.join(" + ")})`,
+  );
   return Decoration.line({ class: classes.join(" "), attributes: { style: style.join(";") } });
 }
 
 /** 引用前缀里、位于某个 `>` 之前的空白段（行首缩进，以及两层 `>` 之间多出的缩进）。紧跟在 `>`
  *  之后的那一个空白是该 `>` 的分隔符，由 QuoteMark 的隐藏装饰吃掉（hideMark 的 eatSpaceAfter），
  *  这里跳过它，两条 replace 不重叠。只扫前缀：遇到第一个既非空白也非 `>` 的字符即停。 */
-function hideQuoteIndent(line: Line, decos: Range<Decoration>[]): void {
-  for (const run of quotePrefixIndent(line.text)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
+function hideQuoteIndent(line: Line, decos: Range<Decoration>[], lazy: boolean): void {
+  for (const run of quotePrefixIndent(line.text, lazy)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
 }
 
-function quotePrefixIndent(text: string): { from: number; to: number }[] {
+/** 行首引用前缀里的 `>` 个数（只数前缀：遇到第一个既非空白也非 `>` 的字符即停）。 */
+function quoteMarkCount(text: string): number {
+  let count = 0;
+  for (const ch of text) {
+    if (ch === ">") count++;
+    else if (ch !== " " && ch !== "\t") break;
+  }
+  return count;
+}
+
+/** `trailing`：最后一个 `>`（或行首）之后、正文之前的空白也算前缀缩进（段落 lazy 续行）。 */
+function quotePrefixIndent(text: string, trailing = false): { from: number; to: number }[] {
   const runs: { from: number; to: number }[] = [];
   let pos = 0;
   while (pos < text.length) {
     let start = pos;
     if (pos > 0 && text[pos - 1] === ">" && text[pos] === " ") start = ++pos;
     while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
-    if (text[pos] !== ">") break;
+    if (text[pos] !== ">") {
+      if (trailing && pos > start && pos < text.length) runs.push({ from: start, to: pos });
+      break;
+    }
     if (pos > start) runs.push({ from: start, to: pos });
     pos++;
   }
@@ -1412,9 +1466,12 @@ function collectSyntaxDecorations(
             const chain = containerChainAt(tree, line);
             decos.push(quoteLineDecoration(chain, calloutOf, ref.node, line).range(l.from));
             // 列表项内的引用：每个 `>` 之前的源码缩进（列表项的内容缩进）不是内容，与 `>` 一起隐藏；
-            // 光标驻留时与 QuoteMark 同口径显露（同一条 touchesSelection 判据）。
-            if (chain.items.some((item) => item !== null) && !touchesSelection(line.from, line.to)) {
-              hideQuoteIndent(line, decos);
+            // 本行的 `>` 比所在引用层数少（段落 lazy 续行，CommonMark §5.1 Laziness）时，前缀之后的
+            // 缩进同样只是被省掉的容器前缀（评审 r1 P3-1：`- a` / `  > b` / `  c`）。光标驻留时与
+            // QuoteMark 同口径显露（同一条 touchesSelection 判据）。
+            const lazy = quoteMarkCount(line.text) < chain.quotes.length;
+            if ((lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
+              hideQuoteIndent(line, decos, lazy);
             }
           }
         }

@@ -278,6 +278,27 @@ export const livePreviewTheme = EditorView.theme({
     backgroundRepeat: "no-repeat",
   },
   ".cm-line.cm-lp-quote-line.cm-lp-quote-nest": { backgroundColor: "var(--lp-quote-bg, transparent)" },
+  // 引用起于列表项首行（`- > 引文` / `1. > 引文`，评审 r1 P2-1）：marker 必须留在兄弟项的 marker 列，
+  // 行盒不整体平移过 marker。自层（该项所在容器）的竖线 / 底色由 `--lp-own-*` 给出（项在顶层时为空），
+  // 项内各层的竖线与底色画在 `::before` 里、覆盖整个行盒（`isolation` + `z-index: -1`：画在行盒
+  // 自己的底色之上、正文之下）；正文起点 = 列表行内距 + `--lp-quote-after-marker`（项内各层
+  // 「竖线 + 内距」），marker 盒右侧让出同样的宽度，软折行的续行因此与下一行的引用正文同列。
+  // 这一行保持列表行的字号（callout 正文的 13px 档不施加在 marker 行上）。
+  ".cm-line.cm-lp-list-line.cm-lp-quote-markerline": {
+    paddingInlineStart: "calc(var(--lp-quote-inset, 0px) + var(--lp-list-body) + var(--lp-quote-after-marker, 0px))",
+    borderLeft: "var(--lp-own-bar-w, 0px) solid var(--lp-own-bar-c, transparent)",
+    backgroundColor: "var(--lp-own-bg, transparent)",
+    fontSize: "1em",
+    isolation: "isolate",
+  },
+  ".cm-line.cm-lp-list-first.cm-lp-quote-markerline": { textIndent: "calc(-1 * (var(--lp-list-marker) + var(--lp-quote-after-marker, 0px)))" },
+  ".cm-lp-quote-markerline .cm-lp-list-marker": { marginInlineEnd: "var(--lp-quote-after-marker, 0px)" },
+  ".cm-line.cm-lp-quote-markerline::before": {
+    left: "calc(-1 * (var(--lp-quote-margin) + var(--lp-own-bar-w, 0px)))",
+    width: "auto",
+    right: "0",
+    zIndex: "-1",
+  },
 
   // callout（Obsidian [!type]，M109；13 类 → 五族语义色，restyle R2b 的 D2 收敛）：
   // 族归属的单一来源是 callout.ts 的 CALLOUT_TYPES，行装饰按族带 `cm-lp-callout-fam-<族>`
@@ -335,6 +356,9 @@ export const livePreviewTheme = EditorView.theme({
   // 类型区分手段。父行是 13px 档，两段按父级折算。
   ".cm-lp-callout-type": {
     display: "inline-flex",
+    // inline-flex 自成格式化上下文、继承 text-indent：callout 起于列表项首行时行上的负悬挂缩进
+    // 会把标签内容拉回 marker 上（评审 r1 P2-1 的 callout 形态）。与 .cm-lp-list-marker 同法归零。
+    textIndent: "0",
     alignItems: "baseline",
     gap: "var(--sp-4)",
     marginRight: "var(--sp-4)",
