@@ -41,6 +41,9 @@ import {
   setActiveDraft,
   setNamingModelDraft,
   setNamingProviderDraft,
+  setWebBackendDraft,
+  setWebTavilyKeyDraft,
+  clearWebTavilyKeyDraft,
 } from "../../src/settings-panel.ts";
 import type { Draft, DraftPresetCapability } from "../../src/settings-panel.ts";
 import type { FileInvalidState } from "../../src/settings-panel.ts";
@@ -142,7 +145,9 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
     web_access: {
       enabled: { kind: "absent" },
       approval: { kind: "absent" },
-      effective: { enabled: true, approval: "allow_all", status: "valid" },
+      backend: { kind: "absent" },
+      tavily_key: { state: "unset" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "missing" },
       origins: [],
@@ -191,6 +196,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       model_window_min: 1n,
       model_window_max: 10_000_000n,
       web_approval_options: ["allow_all", "ask"],
+      web_backend_options: ["deepseek", "tavily"],
     },
     defaults: {
       auto_compact: true,
@@ -200,6 +206,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       model_window: 131072n,
       web_access_enabled: true,
       web_access_approval: "allow_all",
+      web_access_backend: "deepseek",
     },
     diagnostics: [],
     ...overrides,
@@ -1508,4 +1515,74 @@ test("keyEditForInput：盘上没有 Key 时输入后清空 = 什么都不改（
   entry.keyEdit = keyEditForInput(entry, "");
   assert.equal(entry.keyEdit, null);
   assert.equal(buildPatch(draft, base, base.revision!).providers[0], undefined, "没有改动就不发 update");
+});
+
+test("Web 后端切换：patch 只带 backend set，不写 providers 表", () => {
+  const base = snapshot();
+  const draft = createDraft(base);
+  setWebBackendDraft(draft, "tavily");
+  assert.equal(draft.web.backend.explicit, true);
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.web_access?.backend, { kind: "set", value: "tavily" });
+  assert.equal(patch.web_access?.tavily_api_key, undefined);
+  assert.equal(patch.providers.length, 0, "后端选择不产生 provider 编辑");
+});
+
+test("Web 后端恢复默认：patch 发 reset（删键），不写默认值", () => {
+  const base = snapshot({
+    web_access: {
+      ...snapshot().web_access,
+      backend: { kind: "present", value: { kind: "string", text: "tavily" } },
+      effective: { enabled: true, approval: "allow_all", backend: "tavily", status: "valid" },
+    },
+  });
+  const draft = createDraft(base);
+  draft.web.backend = { value: "deepseek", explicit: false };
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.web_access?.backend, { kind: "reset" });
+});
+
+test("Tavily Key 草稿意图：替换 / 盘上有 Key 时清空 = clear / 盘上无 Key 清空 = 不改", () => {
+  const unset = snapshot();
+  const draftUnset = createDraft(unset);
+  setWebTavilyKeyDraft(draftUnset, "tvly-1");
+  assert.deepEqual(draftUnset.web.tavilyKey.edited, { kind: "replace", value: "tvly-1" });
+  assert.deepEqual(buildPatch(draftUnset, unset, unset.revision!).web_access?.tavily_api_key, {
+    kind: "replace",
+    value: "tvly-1",
+  });
+  setWebTavilyKeyDraft(draftUnset, "");
+  assert.equal(draftUnset.web.tavilyKey.edited, null, "盘上无 Key：清空输入 = 什么都不改");
+
+  const set = snapshot({
+    web_access: {
+      ...snapshot().web_access,
+      tavily_key: { state: "set", hint: "9f2a" },
+    },
+  });
+  const draftSet = createDraft(set);
+  assert.equal(draftSet.web.tavilyKey.wasSet, true);
+  setWebTavilyKeyDraft(draftSet, "");
+  assert.deepEqual(draftSet.web.tavilyKey.edited, { kind: "clear", value: "" });
+  assert.deepEqual(buildPatch(draftSet, set, set.revision!).web_access?.tavily_api_key, {
+    kind: "clear",
+  });
+  clearWebTavilyKeyDraft(draftSet);
+  assert.deepEqual(draftSet.web.tavilyKey.edited, { kind: "clear", value: "" });
+});
+
+test("页级还原：backend 与 Tavily Key 同笔发出 reset / clear（删键）", () => {
+  const base = snapshot({
+    web_access: {
+      ...snapshot().web_access,
+      backend: { kind: "present", value: { kind: "string", text: "tavily" } },
+      tavily_key: { state: "set", hint: "9f2a" },
+      effective: { enabled: true, approval: "ask", backend: "tavily", status: "valid" },
+    },
+  });
+  const draft = createDraft(base);
+  pageResetDraft(draft, base);
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.web_access?.backend, { kind: "reset" });
+  assert.deepEqual(patch.web_access?.tavily_api_key, { kind: "clear" });
 });

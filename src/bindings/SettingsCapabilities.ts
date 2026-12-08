@@ -2,6 +2,7 @@
 import type { PresetCapability } from "./PresetCapability";
 import type { ProviderPreset } from "./ProviderPreset";
 import type { WebApproval } from "./WebApproval";
+import type { WebBackend } from "./WebBackend";
 
 /**
  * 设置面的能力矩阵：预设表、id 正则、保留 id、规范顺序、窗口区间。
@@ -10,4 +11,4 @@ export type SettingsCapabilities = { presets: Array<PresetCapability>, provider_
 /**
  * 列表展示与 revision 遍历共用的规范顺序（`mock` 在末位，但列表不呈现它）。
  */
-provider_order: Array<ProviderPreset>, model_window_min: bigint, model_window_max: bigint, web_approval_options: Array<WebApproval>, };
+provider_order: Array<ProviderPreset>, model_window_min: bigint, model_window_max: bigint, web_approval_options: Array<WebApproval>, web_backend_options: Array<WebBackend>, };

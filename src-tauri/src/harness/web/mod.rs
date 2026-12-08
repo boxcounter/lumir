@@ -6,6 +6,7 @@ pub mod executor;
 pub mod output;
 pub mod preflight;
 pub mod provider;
+pub mod tavily;
 pub mod url;
 
 #[cfg(test)]
@@ -18,13 +19,14 @@ use std::sync::Arc;
 
 use crate::config::HarnessConfig;
 
-use self::config::{resolve_web_provider, WebAccessConfig, WebAccessConfigStatus};
+use self::config::{resolve_web_provider, WebAccessConfig, WebAccessConfigStatus, WebBackend};
 use self::executor::WebExecutor;
 use self::output::{
     WebApprovalPayload, WebEnvelope, WebErrorCode, WebFetchMode, WebOperation, WebProviderIdentity,
     WebTrust,
 };
-use self::provider::{DeepSeekWebProvider, WebProviderRequest};
+use self::provider::{DeepSeekWebProvider, ProviderPlan, WebProviderRequest};
+use self::tavily::{TavilyWebProvider, TAVILY_FETCH_MODES};
 use super::tools::ToolOutput;
 
 pub const WEB_TOOL_NAMES: [&str; 2] = ["web_search", "web_fetch"];
@@ -119,7 +121,7 @@ impl ConfiguredWebToolPort {
         resolve_web_provider(&self.config)
             .ok()
             .map(|resolved| WebProviderIdentity {
-                provider: "deepseek".to_string(),
+                provider: resolved.provider().to_string(),
                 provider_id: resolved.provider_id,
             })
     }
@@ -130,7 +132,10 @@ impl ConfiguredWebToolPort {
         if let Some(executor) = &self.executor {
             return executor.fetch_modes();
         }
-        provider::DEEPSEEK_FETCH_MODES
+        match self.config.web_access.backend {
+            WebBackend::Deepseek => provider::DEEPSEEK_FETCH_MODES,
+            WebBackend::Tavily => TAVILY_FETCH_MODES,
+        }
     }
 
     /// 批准预览的 provider 三字段：验收装配按注入 executor 报 Ready。
@@ -148,7 +153,7 @@ impl ConfiguredWebToolPort {
         }
         match resolve_web_provider(&self.config) {
             Ok(resolved) => (
-                Some("deepseek".to_string()),
+                Some(resolved.provider().to_string()),
                 Some(resolved.provider_id),
                 config::WebProviderStatus::Ready,
             ),
@@ -186,11 +191,17 @@ fn unsupported_mode(
     ))
 }
 
-fn unconfigured_envelope(operation: WebOperation) -> WebEnvelope {
+fn unconfigured_envelope(operation: WebOperation, backend: WebBackend) -> WebEnvelope {
+    // DeepSeek 的文案保持不变（既有验收场景与单测按它判定）；Tavily 缺 Key 不得冒用
+    // DeepSeek 的归因，也不得回落另一后端。
+    let message = match backend {
+        WebBackend::Deepseek => "没有唯一可用的官方 DeepSeek Web provider",
+        WebBackend::Tavily => "Tavily Web provider 未配置：请在设置中填写 Tavily API Key",
+    };
     WebEnvelope::failure(
         operation,
         WebErrorCode::WebProviderUnconfigured,
-        "没有唯一可用的官方 DeepSeek Web provider",
+        message,
         None,
         0,
     )
@@ -200,7 +211,7 @@ impl WebToolPort for ConfiguredWebToolPort {
     fn configuration_error(&self, operation: WebOperation) -> Option<WebEnvelope> {
         resolve_web_provider(&self.config)
             .err()
-            .map(|_| unconfigured_envelope(operation))
+            .map(|_| unconfigured_envelope(operation, self.config.web_access.backend))
     }
 
     fn approval_preview(
@@ -317,14 +328,19 @@ impl WebToolPort for ConfiguredWebToolPort {
         }
         match resolve_web_provider(&self.config) {
             Ok(resolved) => {
-                let provider = Arc::new(DeepSeekWebProvider::official(
-                    resolved.provider_id,
-                    resolved.api_key,
-                ));
+                // 后端分路：两条生产构造路径都只接受官方常量；缺 Key / 未配置已在
+                // configuration_error 拦截，这里只处理已解析的成功路径。
+                let provider: Arc<dyn ProviderPlan> = match resolved.backend {
+                    WebBackend::Deepseek => Arc::new(DeepSeekWebProvider::official(
+                        resolved.provider_id,
+                        resolved.api_key,
+                    )),
+                    WebBackend::Tavily => Arc::new(TavilyWebProvider::official(resolved.api_key)),
+                };
                 WebExecutor::new(provider, self.config.permissions.clone())
                     .execute(request, aborted)
             }
-            Err(_) => unconfigured_envelope(operation),
+            Err(_) => unconfigured_envelope(operation, self.config.web_access.backend),
         }
     }
 }

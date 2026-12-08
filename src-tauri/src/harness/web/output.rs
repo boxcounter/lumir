@@ -66,7 +66,8 @@ pub enum WebBinding {
 
 /// 一次 Fetch 的证据形态与抓取归属（change web-evidence-provenance-nov26）。
 ///
-/// 只有 `provider_full()`（生产成功）、`provider_attempted()`（`attempts>0` 的失败，含取消覆盖）
+/// 只有 `provider_full()`（生产文档提取成功）、`provider_selected_chunks()`（生产 Tavily
+/// `mode=selected_chunks` 成功）、`provider_attempted()`（`attempts>0` 的失败，含取消覆盖）
 /// 与验收装配的 `scripted(...)` 能构造它；`local` / `address_pinned` / 非空 `final_url` 在阶段 1
 /// 没有构造入口。五字段的写入只经 `WebEnvelope::apply_provenance`。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,18 @@ impl FetchProvenance {
     pub fn provider_full() -> Self {
         Self {
             content_scope: Some(WebContentScope::Full),
+            coverage: Some(WebCoverage::Unknown),
+            fetched_by: Some(WebFetchedBy::Provider),
+            binding: Some(WebBinding::UrlSubmitted),
+            final_url: None,
+        }
+    }
+
+    /// 生产 Tavily `mode=selected_chunks` 的成功形态：按查询选出的相关段落，完整性无声明。
+    /// 这是 `selected_chunks` 的第一个生产构造入口（此前只有验收装配的 scripted）。
+    pub fn provider_selected_chunks() -> Self {
+        Self {
+            content_scope: Some(WebContentScope::SelectedChunks),
             coverage: Some(WebCoverage::Unknown),
             fetched_by: Some(WebFetchedBy::Provider),
             binding: Some(WebBinding::UrlSubmitted),

@@ -7,6 +7,13 @@
 > **裁决留痕（2026-12-08）**：Alex 选定**选项 A**——Tavily 成为可选的 Web 后端，用户在设置里选 DeepSeek 或 Tavily；
 > 选中 Tavily 时 `web_search` **与** `web_fetch` 都走 Tavily（抓取走 Tavily Extract）；Web 访问不再要求 DeepSeek Key。
 > 本条按派发记录转述，非逐字原话。
+## 节点 1：提案评审记录
+
+- 日期：2026-12-08
+- 裁决：**通过**。Alex 原话「采纳你的推荐。」（同批三份提案的裁决点一并采纳；本 change 对应其中的 Tavily / Web 后端一项）。
+- 提案提交：已合并到 master `7463c081`（merge: propose-web-image-dec08）。
+- 落点：按本 proposal 实现，裁决点 1–5 全部取推荐项——独立 `web_access` 小表、缺省 `deepseek` 且不自动回落、Tavily 声明 `[full, selected_chunks]`、只做静态计费口径、`search_depth` 固定 `basic`。
+- 本记录按派发记录转述，非逐字原话以外的内容不追加承诺。
 
 ## Why
 

@@ -551,9 +551,13 @@ pub fn execute_with_revision(
         "cron_task_create" => cron_task_create(args, ctx),
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
-        "web_search" | "web_fetch" => {
-            super::web::execute(name, args, ctx.web_access, ctx.web, ctx.web_abort.clone())
-        }
+        "web_search" | "web_fetch" => super::web::execute(
+            name,
+            args,
+            ctx.web_access.clone(),
+            ctx.web,
+            ctx.web_abort.clone(),
+        ),
         _ => ToolOutput::err("tool_unknown", format!("未知工具：{name}")),
     }
 }

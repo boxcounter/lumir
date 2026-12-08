@@ -49,6 +49,7 @@ import type { ApiKeyEdit } from "./bindings/ApiKeyEdit";
 import type { AutomationPatch } from "./bindings/AutomationPatch";
 import type { WebAccessPatch } from "./bindings/WebAccessPatch";
 import type { WebApproval } from "./bindings/WebApproval";
+import type { WebBackend } from "./bindings/WebBackend";
 import type { WebProviderStatus } from "./bindings/WebProviderStatus";
 import { CONTENT_WIDTH_MAX, CONTENT_WIDTH_MIN } from "./content-width";
 import type { ContentWidthControls } from "./content-width";
@@ -239,6 +240,16 @@ const C = {
   webProviderCustom: "D1003",
   webProviderNotEvaluated: "D1004",
   webProviderJump: "D1005",
+  webBackend: "D1135",
+  webBackendDeepseek: "D1136",
+  webBackendTavily: "D1137",
+  webTavilyKey: "D1138",
+  webTavilyReady: "D1139",
+  webTavilyMissingKey: "D1140",
+  webTavilyNote: "D1141",
+  webTavilySearchEgress: "D1142",
+  webTavilyFetchEgress: "D1143",
+  webTavilyChunkEgress: "D1144",
   webOriginsTitle: "D1006",
   webOriginsEmpty: "D1007",
   webOriginPlaceholder: "D1008",
@@ -370,9 +381,19 @@ export type DraftWebOriginEdit =
   | { kind: "remove"; value: string }
   | { kind: "clear" };
 
+export interface DraftWebTavilyKey {
+  /** 草稿里的编辑意图；null = 本笔不改 Key。语义与 provider Key 同口径（空串 = 清除）。 */
+  edited: DraftKeyEdit | null;
+  /** 快照事实：盘上是否已有 Key（决定空输入是「清除」还是「什么都不改」）。 */
+  wasSet: boolean;
+  hint: string | null;
+}
+
 export interface DraftWebAccess {
   enabled: DraftAutomationFlag;
   approval: { value: WebApproval; explicit: boolean };
+  backend: { value: WebBackend; explicit: boolean };
+  tavilyKey: DraftWebTavilyKey;
   origins: string[];
   originEdit: DraftWebOriginEdit | null;
 }
@@ -407,6 +428,7 @@ export interface Draft {
     web: {
       enabled: DraftAutomationFlag;
       approval: { value: WebApproval; explicit: boolean };
+      backend: { value: WebBackend; explicit: boolean };
     };
   };
 }
@@ -557,6 +579,15 @@ export function createDraft(snapshot: SettingsSnapshot): Draft {
         value: snapshot.web_access.effective.approval,
         explicit: snapshot.web_access.approval.kind === "present",
       },
+      backend: {
+        value: snapshot.web_access.effective.backend,
+        explicit: snapshot.web_access.backend.kind === "present",
+      },
+      tavilyKey: {
+        edited: null,
+        wasSet: snapshot.web_access.tavily_key.state === "set",
+        hint: snapshot.web_access.tavily_key.state === "set" ? snapshot.web_access.tavily_key.hint : null,
+      },
       origins: [...snapshot.web_access.origins],
       originEdit: null,
     },
@@ -591,6 +622,10 @@ export function createDraft(snapshot: SettingsSnapshot): Draft {
         approval: {
           value: snapshot.web_access.effective.approval,
           explicit: snapshot.web_access.approval.kind === "present",
+        },
+        backend: {
+          value: snapshot.web_access.effective.backend,
+          explicit: snapshot.web_access.backend.kind === "present",
         },
       },
     },
@@ -709,6 +744,8 @@ function webAccessTouched(draft: Draft): boolean {
   return (
     webFieldTouched(draft.web.enabled.value, draft.web.enabled.explicit, draft.baseline.web.enabled) ||
     webFieldTouched(draft.web.approval.value, draft.web.approval.explicit, draft.baseline.web.approval) ||
+    webFieldTouched(draft.web.backend.value, draft.web.backend.explicit, draft.baseline.web.backend) ||
+    draft.web.tavilyKey.edited !== null ||
     draft.web.originEdit !== null
   );
 }
@@ -719,6 +756,26 @@ export function setWebEnabledDraft(draft: Draft, value: boolean): void {
 
 export function setWebApprovalDraft(draft: Draft, value: WebApproval): void {
   draft.web.approval = { value, explicit: true };
+}
+
+export function setWebBackendDraft(draft: Draft, value: WebBackend): void {
+  draft.web.backend = { value, explicit: true };
+}
+
+/** 输入框内容 → Tavily Key 的草稿编辑意图。空串的含义取决于**盘上**是否有 Key：
+ *  有 ⇒ 清除（删键），没有 ⇒ 什么都不改（与 provider Key 的 keyEditForInput 同口径）。 */
+export function setWebTavilyKeyDraft(draft: Draft, value: string): void {
+  if (value !== "") {
+    draft.web.tavilyKey.edited = { kind: "replace", value };
+  } else if (draft.web.tavilyKey.wasSet) {
+    draft.web.tavilyKey.edited = { kind: "clear", value: "" };
+  } else {
+    draft.web.tavilyKey.edited = null;
+  }
+}
+
+export function clearWebTavilyKeyDraft(draft: Draft): void {
+  draft.web.tavilyKey.edited = { kind: "clear", value: "" };
 }
 
 export function addWebOriginDraft(draft: Draft, value: string): void {
@@ -758,6 +815,11 @@ function buildWebAccess(draft: Draft): WebAccessPatch | undefined {
     draft.web.approval.explicit,
     draft.baseline.web.approval,
   );
+  const backendTouched = webFieldTouched(
+    draft.web.backend.value,
+    draft.web.backend.explicit,
+    draft.baseline.web.backend,
+  );
   if (draft.pageReset || enabledTouched) {
     patch.enabled = draft.web.enabled.explicit
       ? { kind: "set", value: draft.web.enabled.value }
@@ -768,6 +830,20 @@ function buildWebAccess(draft: Draft): WebAccessPatch | undefined {
       ? { kind: "set", value: draft.web.approval.value }
       : { kind: "reset" };
   }
+  if (draft.pageReset || backendTouched) {
+    patch.backend = draft.web.backend.explicit
+      ? { kind: "set", value: draft.web.backend.value }
+      : { kind: "reset" };
+  }
+  // 页级还原删键（含 Tavily Key）；否则只带本笔真实编辑意图。
+  const tavilyKey = draft.pageReset
+    ? { kind: "clear" as const }
+    : draft.web.tavilyKey.edited === null
+      ? null
+      : draft.web.tavilyKey.edited.kind === "clear"
+        ? { kind: "clear" as const }
+        : { kind: "replace" as const, value: draft.web.tavilyKey.edited.value };
+  if (tavilyKey !== null) patch.tavily_api_key = tavilyKey;
   const origin = draft.web.originEdit;
   if (origin?.kind === "add") patch.add_origin = origin.value;
   if (origin?.kind === "remove") patch.remove_origin = origin.value;
@@ -1180,6 +1256,9 @@ export function pageResetDraft(draft: Draft, snapshot: SettingsSnapshot): void {
   }
   draft.web.enabled = { value: snapshot.defaults.web_access_enabled, explicit: false };
   draft.web.approval = { value: snapshot.defaults.web_access_approval, explicit: false };
+  draft.web.backend = { value: snapshot.defaults.web_access_backend, explicit: false };
+  // 页级还原删键：Tavily Key 与 provider Key 同口径（clear = 删键）。
+  draft.web.tavilyKey = { edited: { kind: "clear", value: "" }, wasSet: false, hint: null };
   draft.web.originEdit = null;
   for (const kind of NAMING_KINDS) {
     draft.naming[kind] = { provider: null, model: null };
@@ -2968,6 +3047,22 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     }
   }
 
+  /** 设置面状态行：按**已保存**的后端读数取文案（draft 切换在下一回合生效，状态仍描述当前配置）。
+   *  Tavily 只有 Ready / MissingKey / NotEvaluated 三态，不伪造 DeepSeek 的 id / base URL 读数。 */
+  function webStatusText(web: SettingsSnapshot["web_access"]): string {
+    if (web.effective.backend === "tavily") {
+      switch (web.provider.status) {
+        case "ready":
+          return t(C.webTavilyReady);
+        case "missing_key":
+          return t(C.webTavilyMissingKey);
+        default:
+          return t(C.webProviderNotEvaluated);
+      }
+    }
+    return webProviderStatusText(web.provider.status, web.provider.provider_id);
+  }
+
   function renderWebAccess(): void {
     if (draft === null || snapshot === null) return;
     const web = snapshot.web_access;
@@ -3049,28 +3144,144 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     approvalRow.append(approvalCopy, approvalActions);
     webAccess.append(approvalRow);
 
-    const providerRow = element("div", "lumir-set-web-provider");
-    const providerLabel = element("span", "lumir-set-label", t(C.webProviderLabel));
-    const providerStatus = element("span", "lumir-set-auto-effective", webProviderStatusText(web.provider.status, web.provider.provider_id));
-    providerStatus.dataset.webProviderStatus = "";
-    const providerJump = button("lumir-set-btn-link", t(C.webProviderJump));
-    providerJump.dataset.webProviderJump = "";
-    providerJump.disabled = locked();
-    providerJump.addEventListener("click", () => {
-      if (draft === null || snapshot === null || locked()) return;
-      const destination = webProviderDestination(draft, snapshot);
-      if (destination.kind === "add_deepseek") {
-        draft.add = { id: "", preset: "deepseek", error: null };
-        draft.remove = null;
-        renderModelPane();
-        focusAfterRender("#lumir-set-add-id");
-        return;
-      }
-      const index = draft.providers.findIndex((provider) => provider.id === destination.id);
-      if (index >= 0) selectProvider(index);
+    // 后端单选（change add-harness-web-tavily-dec08）：只写 harness.web_access.backend，
+    // 不进 providers 表；缺省徽标与恢复默认同既有行形态。
+    const backendRow = element("div", "lumir-set-auto-row");
+    backendRow.dataset.webBackendRow = "";
+    const backendCopy = element("div", "lumir-set-auto-copy");
+    const backendTitle = element("div", "lumir-set-auto-title", t(C.webBackend));
+    const backendBadge = element("span", "lumir-set-badge", t(C.defaultBadge));
+    backendBadge.hidden = draft.web.backend.explicit;
+    backendTitle.append(backendBadge);
+    backendCopy.append(backendTitle);
+    const backendActions = element("div", "lumir-set-auto-actions");
+    const backendRestore = button("lumir-set-btn-link", t(C.restoreDefault));
+    backendRestore.dataset.webBackendRestore = "";
+    backendRestore.hidden = !draft.web.backend.explicit;
+    backendRestore.disabled = locked();
+    backendRestore.addEventListener("click", () => {
+      if (draft === null || snapshot === null) return;
+      draft.web.backend = { value: snapshot.defaults.web_access_backend, explicit: false };
+      markDirty();
+      render();
     });
-    providerRow.append(providerLabel, providerStatus, providerJump);
-    webAccess.append(providerRow);
+    const backendChoices = element("div", "lumir-set-web-backends");
+    backendChoices.setAttribute("role", "radiogroup");
+    backendChoices.setAttribute("aria-label", t(C.webBackend));
+    for (const backend of snapshot.capabilities.web_backend_options) {
+      const choice = element("label", "lumir-set-web-backend");
+      const radio = element("input", "lumir-set-cb");
+      radio.type = "radio";
+      radio.name = "lumir-web-backend";
+      radio.value = backend;
+      radio.dataset.webBackend = backend;
+      radio.checked = draft.web.backend.value === backend;
+      radio.disabled = locked();
+      radio.addEventListener("change", () => {
+        if (draft === null || locked()) return;
+        setWebBackendDraft(draft, backend);
+        markDirty();
+        render();
+      });
+      choice.append(
+        radio,
+        document.createTextNode(backend === "tavily" ? t(C.webBackendTavily) : t(C.webBackendDeepseek)),
+      );
+      backendChoices.append(choice);
+    }
+    backendActions.append(backendRestore, backendChoices);
+    backendRow.append(backendCopy, backendActions);
+    webAccess.append(backendRow);
+
+    if (draft.web.backend.value === "tavily") {
+      // Tavily 后端：就地编辑 Key，不出现「前往模型接入」；状态按**已保存**的后端读数。
+      const keyField = element("div", "lumir-set-field lumir-set-web-tavily-key");
+      keyField.dataset.webTavilyKey = "";
+      const keyHead = element("div", "lumir-set-field-head");
+      const keyLabel = element("label", "lumir-set-label", t(C.webTavilyKey));
+      keyLabel.htmlFor = "lumir-set-web-tavily-key";
+      keyHead.append(keyLabel);
+      const keyState = element(
+        "span",
+        "lumir-set-field-state",
+        draft.web.tavilyKey.edited?.kind === "replace"
+          ? t(C.keyStatePending)
+          : draft.web.tavilyKey.wasSet
+            ? t(C.keyStateSet)
+            : t(C.keyStateUnset),
+      );
+      keyState.dataset.webTavilyKeyState = "";
+      keyHead.append(keyState);
+      const keyRow = element("div", "lumir-set-key-row");
+      const keyInput = element("input", "lumir-set-input");
+      keyInput.id = "lumir-set-web-tavily-key";
+      keyInput.type = "password";
+      keyInput.autocomplete = "off";
+      keyInput.spellcheck = false;
+      keyInput.dataset.webTavilyKeyInput = "";
+      keyInput.value = draft.web.tavilyKey.edited?.kind === "replace" ? draft.web.tavilyKey.edited.value : "";
+      keyInput.placeholder = draft.web.tavilyKey.wasSet
+        ? t(C.keyPlaceholderSet, { hint: draft.web.tavilyKey.hint ?? "…" })
+        : t(C.keyPlaceholderUnset);
+      keyInput.readOnly = locked();
+      keyInput.addEventListener("input", () => {
+        if (draft === null || locked()) return;
+        setWebTavilyKeyDraft(draft, keyInput.value);
+        keyState.textContent =
+          draft.web.tavilyKey.edited?.kind === "replace"
+            ? t(C.keyStatePending)
+            : draft.web.tavilyKey.wasSet
+              ? t(C.keyStateSet)
+              : t(C.keyStateUnset);
+        markDirty();
+        renderFooter();
+      });
+      const keyClear = button("lumir-set-btn lumir-set-btn-ghost", t(C.keyClear));
+      keyClear.dataset.webTavilyKeyClear = "";
+      keyClear.disabled = locked() || (!draft.web.tavilyKey.wasSet && draft.web.tavilyKey.edited === null);
+      keyClear.addEventListener("click", () => {
+        if (draft === null || locked()) return;
+        clearWebTavilyKeyDraft(draft);
+        markDirty();
+        render();
+      });
+      keyRow.append(keyInput, keyClear);
+      keyField.append(keyHead, keyRow);
+      webAccess.append(
+        keyField,
+        element(
+          "p",
+          "lumir-set-auto-meta",
+          web.effective.backend === "tavily"
+            ? webStatusText(web)
+            : t(C.webProviderNotEvaluated),
+        ),
+        element("p", "lumir-set-auto-meta", t(C.webTavilyNote)),
+      );
+    } else {
+      const providerRow = element("div", "lumir-set-web-provider");
+      const providerLabel = element("span", "lumir-set-label", t(C.webProviderLabel));
+      const providerStatus = element("span", "lumir-set-auto-effective", webStatusText(web));
+      providerStatus.dataset.webProviderStatus = "";
+      const providerJump = button("lumir-set-btn-link", t(C.webProviderJump));
+      providerJump.dataset.webProviderJump = "";
+      providerJump.disabled = locked();
+      providerJump.addEventListener("click", () => {
+        if (draft === null || snapshot === null || locked()) return;
+        const destination = webProviderDestination(draft, snapshot);
+        if (destination.kind === "add_deepseek") {
+          draft.add = { id: "", preset: "deepseek", error: null };
+          draft.remove = null;
+          renderModelPane();
+          focusAfterRender("#lumir-set-add-id");
+          return;
+        }
+        const index = draft.providers.findIndex((provider) => provider.id === destination.id);
+        if (index >= 0) selectProvider(index);
+      });
+      providerRow.append(providerLabel, providerStatus, providerJump);
+      webAccess.append(providerRow);
+    }
 
     if (web.invalid !== null) {
       webAccess.append(element("p", "lumir-set-field-error", errorText(web.invalid)));

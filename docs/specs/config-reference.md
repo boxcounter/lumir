@@ -454,14 +454,18 @@ change 的 [design §9](../../openspec/changes/add-harness-subagents/design.md)�
 
 ### 1.10 `harness.web_access` 表（网页访问）
 
-网页访问的开关与批准策略（change `add-harness-web-fetch-search-nov24`；行为语义真源是该 change
-的 harness / settings delta）。**位置在 `[harness]` 表内**，与会话 / 附件 / 子代理同域；provider
-与 Key 仍归 `harness.providers`，origin deny 仍归 `harness.permissions.deny`，本表不复制它们。
+网页访问的开关、批准策略与后端选择（change `add-harness-web-fetch-search-nov24` /
+`add-harness-web-tavily-dec08`；行为语义真源是这两个 change 的 harness / settings delta）。
+**位置在 `[harness]` 表内**，与会话 / 附件 / 子代理同域；DeepSeek Key 仍归 `harness.providers`，
+Tavily Key 归本表的 `tavily.api_key`（Tavily 不是 LLM provider），origin deny 仍归
+`harness.permissions.deny`，本表不复制它们。
 
 | 键 | 类型 | 默认 | 取值范围 | 生效时机 | 真源 |
 |---|---|---|---|---|---|
 | `harness.web_access.enabled` | boolean | `true` | `true` / `false` | 每次发送时由命令入口重读配置 ⇒ 改动**下一个回合**生效；`false` 时 `web_search` / `web_fetch` 不注册（模型幻觉调用回送 `tool_unknown`），不删除 provider、origin deny 或会话历史 | `harness/web/config.rs` 的 `WebAccessConfig` / `validate_web_access` |
 | `harness.web_access.approval` | string 枚举 | `"allow_all"` | `"allow_all"` \| `"ask"` | 同上；`allow_all` 默认直接执行，`ask` 才进入批准闸。判定顺序恒为 deny > 既有硬层 > 本键，deny 永远优先；本键不参与 allow 规则或会话缓存授权 | 同上 |
+| `harness.web_access.backend` | string 枚举 | `"deepseek"` | `"deepseek"` \| `"tavily"` | 同上；键缺席 = `deepseek`（现行为，不告警）。`deepseek` 只从 `providers` 的 DeepSeek 条目解析，Tavily Key 不参与；`tavily` 只要求非空 `tavily.api_key`，不读取任何 DeepSeek 条目，缺 Key 时 `web_provider_unconfigured` 且零请求，**不回落**另一后端 | 同上 |
+| `harness.web_access.tavily.api_key` | string | 空串 = 未配置 | 任意字符串 | 同上；明文存储（配置即数据）。只进入 `Authorization: Bearer`，不进 URL / body / 日志 / panel / JSONL / wire / 错误；设置面只回 `set\|unset + hint` | 同上 |
 
 口径：
 
@@ -472,9 +476,13 @@ change 的 [design §9](../../openspec/changes/add-harness-subagents/design.md)�
   `web_access_config_invalid`；工具不注册，直接调用也返回该错误，且**零网络请求**、不解析
   provider。**MUST NOT** 触发整文件回落：`providers`、`permissions.allow` / `deny` 与其它
   `[harness]` 键原样保留；设置修复写不得顺手清空 origin deny。
-- **写通道与 revision**：设置快照 / patch / revision 覆盖两键，写入走既有 `settings_apply` 原子
-  通道；同一 revision 的并发 patch 只有一笔成功，另一笔得到 `settings_revision_conflict`，文件
-  逐字节不变。改 provider / 切换当前项不重置这两键。
+- **写通道与 revision**：设置快照 / patch / revision 覆盖本表四键（`enabled` / `approval` /
+  `backend` / `tavily.api_key`），写入走既有 `settings_apply` 原子通道；同一 revision 的并发 patch
+  只有一笔成功，另一笔得到 `settings_revision_conflict`，文件逐字节不变。改 provider / 切换当前项
+  不重置这些键；切换后端不删另一侧 Key。
+- **Tavily 计费口径**（change `add-harness-web-tavily-dec08`）：搜索 1 credit / 次，Extract 每 5 个
+  成功 URL 1 credit，每月免费 1,000 credits，超出 $0.008 / credit。本版只做静态说明，不回读响应
+  `usage`；`search_depth` 固定 `basic`。
 - **origin deny 的生效时机**：`web_fetch(origin)` 规则仍在 `permissions.deny`，按权限规则的
   revision 写入；每次 Fetch 的权限判定与预检现场读取，改动**下一次判定**生效。本表只提供
   「查看 / 新增 / 移除 / 清空」的只读投影与写入口，MUST NOT 建立第二份 origin 状态。

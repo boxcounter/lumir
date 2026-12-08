@@ -1182,6 +1182,23 @@
   justify-content: space-between;
 }
 
+/* 网页访问后端单选（change add-harness-web-tavily-dec08）：沿用既有自动化行形态与复选框样式，
+   不新增卡片语言、不新增 overflow 容器。 */
+.lumir-set-web-backends {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lumir-set-web-backend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .lumir-set-origin-list {
   display: flex;
   flex-direction: column;

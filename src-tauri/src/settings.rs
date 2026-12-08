@@ -33,7 +33,7 @@ use crate::config::{
     MODEL_WINDOW_MAX, MODEL_WINDOW_MIN, RESERVED_PROVIDER_ID,
 };
 use crate::harness::web::config::{
-    resolve_web_provider, WebAccessConfig, WebApproval, WebProviderStatus,
+    resolve_web_provider, WebAccessConfig, WebApproval, WebBackend, WebProviderStatus,
 };
 use crate::harness::web::url::{canonical_web_fetch_origins, Origin};
 
@@ -283,6 +283,7 @@ pub struct SettingsCapabilities {
     pub model_window_min: u64,
     pub model_window_max: u64,
     pub web_approval_options: Vec<WebApproval>,
+    pub web_backend_options: Vec<WebBackend>,
 }
 
 /// 设置面的默认值（键缺席时的生效值；前端显示「默认」与「生效模型（默认：…）」用它）。
@@ -297,6 +298,7 @@ pub struct SettingsDefaults {
     pub model_window: u64,
     pub web_access_enabled: bool,
     pub web_access_approval: WebApproval,
+    pub web_access_backend: WebBackend,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -312,6 +314,9 @@ pub struct WebProviderSettings {
 pub struct WebAccessSettings {
     pub enabled: FieldState<RawJsonValue>,
     pub approval: FieldState<RawJsonValue>,
+    pub backend: FieldState<RawJsonValue>,
+    /// Tavily Key 只回 set|unset + hint（与 provider Key 同口径，MUST NOT 回完整值）。
+    pub tavily_key: ApiKeyState,
     pub effective: WebAccessConfig,
     pub invalid: Option<ConfigDiagnostic>,
     pub provider: WebProviderSettings,
@@ -466,6 +471,10 @@ pub struct WebAccessPatch {
     #[ts(optional)]
     pub approval: Option<FieldEdit<WebApproval>>,
     #[ts(optional)]
+    pub backend: Option<FieldEdit<WebBackend>>,
+    #[ts(optional)]
+    pub tavily_api_key: Option<ApiKeyEdit>,
+    #[ts(optional)]
     pub add_origin: Option<String>,
     #[ts(optional)]
     pub remove_origin: Option<String>,
@@ -479,8 +488,8 @@ pub struct WebAccessPatch {
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct SettingsPatch {
     /// 设置面 revision（覆盖 provider 条目、active、四个开关、两个命名目标的 provider/model、
-    /// `web_access.enabled` / `.approval` 与 `permissions.allow` / `.deny`；
-    /// **不含** `providers.<id>.model`）。
+    /// `web_access.enabled` / `.approval` / `.backend` / `.tavily` 与
+    /// `permissions.allow` / `.deny`；**不含** `providers.<id>.model`）。
     pub base_revision: String,
     #[ts(optional)]
     pub active_provider: Option<FieldEdit<String>>,
@@ -1075,14 +1084,14 @@ fn build_web_access(
     let raw_web = raw.and_then(|object| object.get("web_access"));
     let raw_table = raw_web.and_then(Value::as_object);
     let effective = harness
-        .map(|config| config.web_access)
+        .map(|config| config.web_access.clone())
         .unwrap_or_else(|| crate::harness::web::config::validate_web_access(raw_web).0);
     let provider = match harness
         .filter(|_| effective.status == crate::harness::web::config::WebAccessConfigStatus::Valid)
     {
         Some(config) => match resolve_web_provider(config) {
             Ok(resolved) => WebProviderSettings {
-                provider: Some("deepseek".to_string()),
+                provider: Some(resolved.provider().to_string()),
                 provider_id: Some(resolved.provider_id),
                 status: WebProviderStatus::Ready,
             },
@@ -1098,6 +1107,29 @@ fn build_web_access(
             status: WebProviderStatus::NotEvaluated,
         },
     };
+    // Tavily Key 与 provider Key 同口径：只回 set|unset + hint。raw 面优先（非法配置时
+    // 也要能显示「已设置」），raw 缺键才回落到装载后的生效值。
+    let raw_tavily_key = raw_table
+        .and_then(|table| table.get("tavily"))
+        .and_then(Value::as_object)
+        .and_then(|table| table.get("api_key"))
+        .and_then(Value::as_str);
+    let tavily_key_text = raw_tavily_key
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            harness
+                .map(|config| config.web_access.tavily_api_key.clone())
+                .unwrap_or_default()
+        })
+        .trim()
+        .to_string();
+    let tavily_key = if tavily_key_text.is_empty() {
+        ApiKeyState::Unset
+    } else {
+        ApiKeyState::Set {
+            hint: api_key_hint(&tavily_key_text),
+        }
+    };
     let origins = raw
         .and_then(|object| object.get("permissions"))
         .and_then(Value::as_object)
@@ -1108,6 +1140,8 @@ fn build_web_access(
     WebAccessSettings {
         enabled: raw_web_field(raw_table, "enabled"),
         approval: raw_web_field(raw_table, "approval"),
+        backend: raw_web_field(raw_table, "backend"),
+        tavily_key,
         effective,
         invalid: diagnostics
             .iter()
@@ -1332,6 +1366,7 @@ fn capabilities() -> SettingsCapabilities {
         model_window_min: MODEL_WINDOW_MIN,
         model_window_max: MODEL_WINDOW_MAX,
         web_approval_options: vec![WebApproval::AllowAll, WebApproval::Ask],
+        web_backend_options: vec![WebBackend::Deepseek, WebBackend::Tavily],
     }
 }
 
@@ -1345,6 +1380,7 @@ fn settings_defaults() -> SettingsDefaults {
         model_window: FALLBACK_CONTEXT_WINDOW,
         web_access_enabled: true,
         web_access_approval: WebApproval::AllowAll,
+        web_access_backend: WebBackend::Deepseek,
     }
 }
 
@@ -1450,7 +1486,7 @@ fn revision_web_access_section(harness: Option<&Map<String, Value>>) -> Value {
         .and_then(|object| object.get("web_access"))
         .and_then(Value::as_object);
     let mut section = Map::new();
-    for key in ["enabled", "approval"] {
+    for key in ["enabled", "approval", "backend", "tavily"] {
         section.insert(
             key.to_string(),
             raw.and_then(|object| object.get(key))
@@ -1886,6 +1922,8 @@ fn check_web_access(value: &Value, errors: &mut Vec<SettingsFieldError>) {
         &[
             "enabled",
             "approval",
+            "backend",
+            "tavily_api_key",
             "add_origin",
             "remove_origin",
             "clear_origins",
@@ -1898,6 +1936,12 @@ fn check_web_access(value: &Value, errors: &mut Vec<SettingsFieldError>) {
     }
     if let Some(edit) = object.get("approval") {
         check_field_edit(edit, "web_access.approval", EditShape::Text, errors);
+    }
+    if let Some(edit) = object.get("backend") {
+        check_field_edit(edit, "web_access.backend", EditShape::Text, errors);
+    }
+    if let Some(edit) = object.get("tavily_api_key") {
+        check_api_key_edit(edit, "web_access.tavily_api_key", errors);
     }
     for key in ["add_origin", "remove_origin"] {
         if object.get(key).is_some_and(|value| !value.is_string()) {
@@ -2700,6 +2744,47 @@ fn apply_web_access(
             }
         }
         changes.field("harness.web_access.approval");
+    }
+    if let Some(edit) = &patch.backend {
+        match edit {
+            FieldEdit::Set(backend) => {
+                web_table_for_set(value).insert(
+                    "backend".to_string(),
+                    Value::String(backend.as_str().to_string()),
+                );
+            }
+            FieldEdit::Reset => {
+                if let Some(table) = existing_table_mut(value, Some("web_access")) {
+                    table.remove("backend");
+                }
+            }
+        }
+        changes.field("harness.web_access.backend");
+    }
+    if let Some(edit) = &patch.tavily_api_key {
+        match edit {
+            ApiKeyEdit::Replace(api_key) => {
+                let table = web_table_for_set(value);
+                if !table.get("tavily").is_some_and(Value::is_object) {
+                    table.insert("tavily".to_string(), Value::Object(Map::new()));
+                }
+                table
+                    .get_mut("tavily")
+                    .and_then(Value::as_object_mut)
+                    .expect("上面刚填过 tavily 对象")
+                    .insert("api_key".to_string(), Value::String(api_key.clone()));
+            }
+            ApiKeyEdit::Clear => {
+                if let Some(tavily) = existing_table_mut(value, Some("web_access"))
+                    .and_then(|table| table.get_mut("tavily"))
+                    .and_then(Value::as_object_mut)
+                {
+                    tavily.remove("api_key");
+                }
+            }
+        }
+        // 明文存储（配置即数据）；写通道只动这一个键，不改另一后端与其它配置。
+        changes.field("harness.web_access.tavily.api_key");
     }
     Ok(())
 }
@@ -5136,5 +5221,222 @@ mod tests {
             value["harness"]["permissions"]["allow"],
             serde_json::json!(["cli(ls *)"])
         );
+    }
+
+    #[test]
+    fn web_backend_and_tavily_key_are_snapshot_and_patch_covered() {
+        let dir = TempDir::new("web-tavily-backend");
+        dir.write(WEB_BASE);
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"web_access": {
+                    "backend": {"kind": "set", "value": "tavily"},
+                    "tavily_api_key": {"kind": "replace", "value": "tvly-canary-9999"}
+                }}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["web_access"]["backend"],
+            serde_json::json!("tavily")
+        );
+        assert_eq!(
+            value["harness"]["web_access"]["tavily"]["api_key"],
+            serde_json::json!("tvly-canary-9999")
+        );
+        // 另一后端与权限表逐字保留。
+        assert_eq!(
+            value["harness"]["providers"]["deepseek-work"]["api_key"],
+            serde_json::json!("stage1-secret")
+        );
+        assert_eq!(
+            value["harness"]["permissions"]["allow"],
+            serde_json::json!(["cli(ls *)"])
+        );
+        let snapshot = &outcome.snapshot;
+        assert_eq!(snapshot.web_access.effective.backend, WebBackend::Tavily);
+        assert!(matches!(
+            snapshot.web_access.tavily_key,
+            ApiKeyState::Set { .. }
+        ));
+        assert_eq!(
+            snapshot.web_access.provider.status,
+            WebProviderStatus::Ready
+        );
+        assert_eq!(
+            snapshot.web_access.provider.provider.as_deref(),
+            Some("tavily")
+        );
+        assert_eq!(
+            snapshot.web_access.provider.provider_id.as_deref(),
+            Some("tavily")
+        );
+        assert_eq!(
+            snapshot.web_access.backend,
+            FieldState::Present(RawJsonValue {
+                kind: RawJsonKind::String,
+                text: "tavily".to_string()
+            })
+        );
+        let serialized = serde_json::to_string(snapshot).unwrap();
+        assert!(
+            !serialized.contains("tvly-canary-9999"),
+            "snapshot 不得回完整 Tavily Key"
+        );
+
+        // 清除 Key：只删 api_key，backend 不回落其他后端；状态变 MissingKey。
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"web_access": {"tavily_api_key": {"kind": "clear"}}}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert_eq!(
+            value["harness"]["web_access"]["backend"],
+            serde_json::json!("tavily")
+        );
+        assert!(value["harness"]["web_access"]["tavily"]
+            .get("api_key")
+            .is_none());
+        assert_eq!(
+            outcome.snapshot.web_access.provider.status,
+            WebProviderStatus::MissingKey
+        );
+        assert!(matches!(
+            outcome.snapshot.web_access.tavily_key,
+            ApiKeyState::Unset
+        ));
+    }
+
+    #[test]
+    fn web_page_restore_deletes_backend_key_and_tavily_key_together() {
+        let dir = TempDir::new("web-tavily-restore");
+        dir.write(
+            r#"{"harness": {"web_access": {
+            "enabled": true,
+            "approval": "ask",
+            "backend": "tavily",
+            "tavily": {"api_key": "tvly-canary-8888"}
+        }}}"#,
+        );
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"web_access": {
+                    "backend": {"kind": "reset"},
+                    "tavily_api_key": {"kind": "clear"}
+                }}),
+            ),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let value = file_json(&dir);
+        assert!(value["harness"]["web_access"].get("backend").is_none());
+        assert!(value["harness"]["web_access"]["tavily"]
+            .get("api_key")
+            .is_none());
+        assert_eq!(
+            outcome.snapshot.web_access.effective.backend,
+            WebBackend::Deepseek
+        );
+    }
+
+    #[test]
+    fn web_backend_patch_rejects_unknown_enum_without_mutation() {
+        let dir = TempDir::new("web-backend-invalid-patch");
+        dir.write(WEB_BASE);
+        let before = dir.read();
+        let outcome = apply(
+            &dir,
+            patch_with(
+                &dir,
+                serde_json::json!({"web_access": {"backend": {"kind": "set", "value": "browser"}}}),
+            ),
+        );
+        assert_eq!(outcome.status, SettingsApplyStatus::Blocked);
+        assert_eq!(dir.read(), before);
+        assert!(outcome
+            .errors
+            .iter()
+            .any(|error| error.path.starts_with("web_access.backend")
+                || error.code == "settings_patch_invalid"));
+    }
+
+    #[test]
+    fn web_backend_invalid_in_file_fails_closed_and_keeps_snapshot_readable() {
+        let dir = TempDir::new("web-backend-invalid-file");
+        dir.write(&WEB_BASE.replace(
+            r#""future_web_key": "keep"}"#,
+            r#""future_web_key": "keep", "backend": "browser"}"#,
+        ));
+        let snapshot = snapshot(&dir);
+        assert_eq!(
+            snapshot
+                .web_access
+                .invalid
+                .as_ref()
+                .map(|item| item.code.as_str()),
+            Some("web_access_config_invalid")
+        );
+        assert!(!snapshot.web_access.effective.enabled);
+        assert_eq!(
+            snapshot.web_access.provider.status,
+            WebProviderStatus::NotEvaluated
+        );
+    }
+
+    #[test]
+    fn web_revision_covers_backend_and_tavily_key_changes() {
+        for (name, mutate) in [
+            (
+                "backend",
+                (|value: &mut Value| {
+                    value["harness"]["web_access"]["backend"] = serde_json::json!("tavily");
+                }) as fn(&mut Value),
+            ),
+            ("tavily_key", |value: &mut Value| {
+                value["harness"]["web_access"]["tavily"] =
+                    serde_json::json!({"api_key": "tvly-external-0000"});
+            }),
+        ] {
+            let dir = TempDir::new("web-revision-tavily");
+            dir.write(WEB_BASE);
+            let base_revision = revision(&dir);
+            let mut changed = file_json(&dir);
+            mutate(&mut changed);
+            dir.write(&serde_json::to_string(&changed).unwrap());
+            assert_ne!(revision(&dir), base_revision, "{name}");
+            let before = dir.read();
+            let outcome = apply(
+                &dir,
+                serde_json::json!({
+                    "base_revision": base_revision,
+                    "web_access": {"approval": {"kind": "set", "value": "allow_all"}}
+                }),
+            );
+            assert_eq!(outcome.status, SettingsApplyStatus::Conflict, "{name}");
+            assert_eq!(dir.read(), before, "{name}");
+        }
     }
 }

@@ -1270,7 +1270,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         skills: &skills,
         cron: cron_port.as_deref(),
         web: web_port.as_deref(),
-        web_access: config.web_access,
+        web_access: config.web_access.clone(),
         web_abort: ctx.web_abort(),
     };
 
