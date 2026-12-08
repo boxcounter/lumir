@@ -572,6 +572,49 @@ mod tests {
         assert_eq!(mime_of_name("pasted-0123456789abcdef"), None);
     }
 
+    /// 合成 JPEG（7×3 确定性渐变）的落盘字节。生成口径：Pillow 12.3.0 以 quality=85、
+    /// optimize=True 从 (x*30, y*80, (x+y)*20) 的像素图编码（源图由测试夹具本身固定，
+    /// 逐字节可复核）。
+    ///
+    /// **为什么是提交的 fixture 而不是测试内现场编码**：修复前 `image` 只开了 png/webp
+    /// feature，现场编码 JPEG 会在编码那一步就失败，红读数归因不到被测的写路径。固定字节让
+    /// 「修前红 / 修后绿」判的是同一个输入。
+    fn tiny_jpeg() -> Vec<u8> {
+        include_bytes!("testdata/tiny-synthetic.jpg").to_vec()
+    }
+
+    /// change fix-harness-jpeg-attachment-dec08：harness 贴图写路径必须收 JPEG（spec
+    /// 「图片摘录到对话」的格式表：`image/jpeg` 原样入库）。修前 `image` 的 feature 只有
+    /// png/webp，`image_dimensions` 的 `load_from_memory` 对 JPEG 返回
+    /// 「The image format Jpeg is not supported」，整条写路径在落盘前报
+    /// `attachment_decode_failed`。
+    #[test]
+    fn write_image_accepts_jpeg_and_reports_dimensions() {
+        let dir = tmpdir("jpeg");
+        let jpeg = tiny_jpeg();
+        let written = write_image_to(&dir, &fs_io::base64_encode(&jpeg), "image/jpeg")
+            .expect("JPEG 必须可经 harness 写路径落盘");
+        assert!(
+            written.name.starts_with("pasted-") && written.name.ends_with(".jpg"),
+            "JPEG 原样落盘名：{}",
+            written.name
+        );
+        assert_eq!(
+            (written.width, written.height),
+            (7, 3),
+            "尺寸取 JPEG 真实像素"
+        );
+        assert_eq!(
+            mime_of_name(&written.name),
+            Some("jpeg"),
+            "读回侧按 jpg → image/jpeg 推 MIME"
+        );
+        let bytes = read_image_bytes_from(&dir, &written.name).unwrap();
+        assert_eq!(bytes, jpeg, "jpeg 原样落盘：MUST NOT 二次编码");
+        assert_eq!(&bytes[..2], &[0xFF, 0xD8], "落盘字节是 JPEG 容器（SOI）");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn write_read_roundtrip_and_dedupe() {
         let dir = tmpdir("write-read");
