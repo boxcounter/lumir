@@ -55,4 +55,6 @@ IME 组合期间 CodeMirror 可用非空 `selection.main` 跟踪 marked text。�
 | released | 是：0.15.0 起 | `git merge-base --is-ancestor 83b812b6 bb4f5ffb` 为真（`bb4f5ffb` = `chore(release): 0.15.0`）；release 记录 `.local/releases/release-0.15.0/index.md` 未逐条列 change |
 | machine PASS | 是 | visual `GATE RESULT: 15/15 PASS（SKIP 0）`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/ux-improvements/progress-tail-candidates/gate-visual-approved.log`）；quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/ime-archive-dec08-gate-quick-r2.log`） |
 | native PASS | 不适用自动化；Alex 日常使用陈述 | tasks 3.3 |
-| archived | 否：待归档 | 归档后回填 |
+| archived | 是 | 归档提交 `443febf3`；`--archived` 2026-12-08 09:45 PASS（1 条 MODIFIED，对比 27 段） |
+
+**归档后**：包装器输出 `+ 1 added` / `~ 1 modified` / `Totals: + 1, ~ 1, - 0, → 0` / `Specs updated successfully.`；修链 0 处，`openspec-links: PASS（校验 733 条相对链接，全部可达）`；归档后 `validate --all --strict` `Totals: 32 passed, 0 failed (32 items)`。
