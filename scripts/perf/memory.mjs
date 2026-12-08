@@ -43,14 +43,18 @@ import { createAppFixture } from "./lib/app-isolation.mjs";
 
 const execFileP = promisify(execFile);
 const READY_PREFIX = "LUMIR_READY ";
-const READY_TIMEOUT_MS = 15_000;
+// 以下时间常量导出给 scripts/perf/isolation.test.mjs 推导「最坏重测路径」的超时预算，
+// 避免测试另抄一份数值（改这里必须同步测试预算，导出即唯一真源）。数值本身是测量规则，不因导出而变。
+export const READY_TIMEOUT_MS = 15_000;
 const SETTLE_MS = Number(process.env.PERF_MEM_SETTLE_MS ?? 10_000);
 const SAMPLES = Number(process.env.PERF_MEM_SAMPLES ?? 5);
-const INTERVAL_MS = 2_000;
+export const INTERVAL_MS = 2_000;
+// kill 后等 app 主进程真正退出的观察窗；不能把「已发 SIGKILL」当成「已退出」。
+export const APP_KILL_WAIT_MS = 5_000;
 // 重测前的固定间隔：给上一轮 helper 退出的余量，也让触发重测的外部动作（诊断注入）收手。
-const RETRY_BACKOFF_MS = 1_000;
+export const RETRY_BACKOFF_MS = 1_000;
 // 上一轮本 app 的 helper 必须在新一轮基线快照之前退出；超时仍未退出即判该轮污染（残留在基线里会让读数假低）。
-const HELPER_EXIT_TIMEOUT_MS = 15_000;
+export const HELPER_EXIT_TIMEOUT_MS = 15_000;
 /**
  * 外来 helper 的「早到」窗口下界（相对 app 启动）。本 app 的 webview 在 setup 内创建、ready 之前，
  * 所以 helper 的正常 lstart 是 app 启动后 0–2s；3s 留足秒级 lstart 的粒度余量。
@@ -432,7 +436,7 @@ async function measureRound({ attempt, bin, spawnEnv, previousAppHelperIdentitie
       const done = () => resolve();
       child.once("exit", done);
       child.once("error", done);
-      setTimeout(done, 5_000);
+      setTimeout(done, APP_KILL_WAIT_MS);
     });
   }
   // 全轮并集：末样本之前退出的 helper 只存在于中间样本，必须从并集里保留其 pid/ppid/lstart/comm。
