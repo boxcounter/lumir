@@ -89,7 +89,7 @@
       median(d)=0（2 负 / 6 零 / 0 正，区间 [−1, 0]），按 §6.5 继续；Tier 2 主族 20 对 + 守门族 10 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier2/a/TIER2-SUMMARY.md`）
       median(d)=0、bootstrap [0, 0]（4 负 / 15 零 / 1 正），守门全过（成功 20/20、枚举 token 比值 1.032、context 使用率 95%、机会检查通过）⇒ **`reject`**；
       确认 provider 不适用、未跑。事后描述：结果块已含全部答案的 22 次里 19 次仍回读。独立结果审计确认（`.tower/comms/reviews/audit-exp-harness-output-recovery-a-results-r1.md`）。
-      reject 与 undecided 的口径：按 design §6.6 结尾「任一项未达阈值：按原因记 reject 或 undecided」，undecided 成因均不成立 ⇒ reject（B 同口径）。
+      reject 与 undecided 的口径：按 design §6.6 结尾「任一项未达阈值：记 reject 或 undecided（按原因）」，undecided 成因均不成立 ⇒ reject（B 同口径）。
       可重启条件：有新证据表明模型拿到上下文块后不再回读，或另立改描述 / 结果形状的新候选（新实验）。
       —— **候选 C（2026-12-08，deepseek-flash）**：Tier 1 C-S1 / C-S2 各 8 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier1/c/TIER1-SUMMARY.md`）：32 次运行里五类目标错误码
       **一次都没出现**（每次都先 `vault_read` 再按读到的原文 patch；lead 复核 32 份主会话 0 处目标错误码、0 次失败回执），两族有效配对均为空
@@ -97,6 +97,8 @@
       可重启条件：两臂都能可靠触发目标错误的任务族（如故障注入），这会改变 C-S1 预注册的「自然」族，须新预注册与 Alex 裁决，本次数据不得合并（§6.9）。
 - [x] 7.4 三项独立结论记录：`adopt` / `reject` / `undecided` + 依据 + 可重启条件；报告附每臂
       成功率区间、配对不一致表、成本中位数与区间
+      —— 三项结论正文见本组上方（挂在 7.3 之后的三段）。A / B 的报告附成功率区间、四格与成本区间；C 两族有效配对为空，
+      不产出成功率与成本区间，只报告配对分类计数与守门比值
 - [x] 7.5 协议偏离清单：任何改判据 / 补跑 / 换模型 / 换 fixture 均逐条记录
       —— 三份清单（git 外）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/{b,a,c}-deviations.md`；每条预注册变更都写在首个真实请求之前或注明发生时点
 
@@ -118,7 +120,7 @@
 
 ## 10. 归档前最终验收（届时重跑；提案批次的自验见第 2 组）
 
-- [ ] 10.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 10.2 `bash scripts/docs-check.sh` 通过
-- [ ] 10.3 审阅包在主仓 `.local/reviews/harness-output-recovery-oct29/` 可开，`README.md` 的
-      `open` 命令可整段运行
+- [x] 10.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（2026-12-08：`Totals: 32 passed, 0 failed (32 items)`）
+- [x] 10.2 `bash scripts/docs-check.sh` 通过（2026-12-08 `docs-check: PASS`）
+- [x] 10.3 审阅包在主仓 `.local/reviews/harness-output-recovery-oct29/` 可开，`README.md` 的
+      `open` 命令可整段运行（2026-12-08 核对：README 在，`open` 命令可用）

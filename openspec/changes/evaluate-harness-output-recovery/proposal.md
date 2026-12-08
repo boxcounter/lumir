@@ -10,7 +10,7 @@
 > 落法：本 change 全程的 agent（实现、评审、实验执行）只用 `claude-opus-5-5`。被测模型：Alex 补充「deepseek-flash 和 claude-opus-5-5
 > 是我在 Lumir 里常用的模型」⇒ 主 provider DeepSeek（`deepseek-flash`），确认 provider `claude-opus-5-5`（design §6.2 修订注）。
 
-> **性质声明**：本 change 只产出实验提案、离线判据与预注册矩阵。它 MUST NOT 改产品代码、
+> **性质声明（提案期，2026-10-29；节点 1 之后实验已按 design 执行，见文末节点 2 记录）**：本 change 只产出实验提案、离线判据与预注册矩阵。它 MUST NOT 改产品代码、
 > MUST NOT 发起真实 provider 请求、MUST NOT 做真机验证。三项候选各自独立裁决，本提案
 > **不预设任何一项应上线**；三项全部被拒绝是一个合法且可接受的结果。
 
@@ -90,7 +90,7 @@
 ## Non-goals
 
 - 不实现任何候选：不改 `src-tauri/`、不改工具 schema、不改权限、不改截断预算。
-- 不发起真实 provider 请求，不做真机验证，不读取或复制真实凭据。
+- 不发起真实 provider 请求，不做真机验证，不读取或复制真实凭据（提案期口径；节点 1 后真实实验按 design §6.2 修订注与 spec「证据边界与隐私」的凭据处理执行）。
 - 不把 `vault_search` 改成正则、不改 50 条命中上限、不改 200 字符片段上限。
 - 不为 `cli_run` 增加分页、会话续读、PTY 或结构化输出解析。
 - 不改 `task` 摘要的任何字节（预算、头尾比例、标记文案都不动）；统一 `task` 文案属另一个候选，
@@ -132,10 +132,9 @@
 ## 结论口径（写给后续所有读者）
 
 - 本提案成功与否，不看三项是否上线，而看**判据是否足以让「采纳 / 拒绝」都不靠事后解释**。
-- 任一项的结论只有三种：`adopt`（达到预注册采纳阈值）、`reject`（达到拒绝阈值或方向相反）、
-  `undecided`（样本不足 / 证据缺口）。第三种 MUST NOT 被写成前两种。
-- **未达采纳阈值且 `undecided` 的成因均不成立时，记 `reject`**（与 design §6.6 结尾「任一项未达阈值：按原因记 `reject` 或
-  `undecided`」对齐；2026-12-08 Alex「补那句」批准，补于三项结论之后，B / A 的结论按此口径不变）。
+- 任一项的结论只有三种：`adopt`（达到预注册采纳阈值）、`reject`（达到拒绝阈值或方向相反；另见下一条）、
+  `undecided`（预注册列明的成因：样本不足 / 证据缺口 / 有效配对少于计划 / 机会不足）。第三种 MUST NOT 被写成前两种。
+- **未达采纳阈值且 `undecided` 的成因均不成立时，记 `reject`**（与 design §6.6 结尾「任一项未达阈值：记 `reject` 或 `undecided`（按原因）」对齐，已同步写入 spec「真实 provider 实验预注册」；2026-12-08 Alex「补那句」批准，补于三项结论之后，B / A 的结论按此口径不变）。
 - 离线判据全绿只写「形状合同成立」；收益类断言一律等真实 provider 数据，未跑之前写「未验证」。
 
 ## 关联材料
@@ -154,7 +153,9 @@
    「deepseek-flash 和 claude-opus-5-5 是我在 Lumir 里常用的模型」⇒ design §6.2 修订；结论口径补句见上节（Alex「补那句」）。
 2. **独立 reviewer**：实验分支离线判据评审 A r2 / B r1 / C r2、运行器评审 B r1–r4 / A r1 / C r1、结果审计 B / A（`.tower/comms/reviews/`）；
    本 change 制品的归档评审〔待回填〕。
-3. **tasks**：除第 8 组（不执行，原因就地写明）与第 9.1 / 9.3 / 10 组（归档动作）外全部勾选。
+3. **tasks**：除第 8 组（不执行，原因就地写明）外全部勾选；9.3 为归档后步骤，于归档提交后回填。
+   实验分支只在本地、不进归档：tip 为 A `cdb5ddd0` / B `53cf4163` / C `7b56827c`（`exp/harness-output-recovery-{a,b,c}-dec08`），
+   保留策略：分支保留、worktree 归档后移除；如需清理分支，须先另存 `git bundle` 到 `.local/experiments/harness-output-recovery-oct29/`。
 4. **门禁与证据**：本 change 零产品代码（实验代码只在不合入的 `exp/harness-output-recovery-{a,b,c}-dec08` 分支）；结论与证据见 tasks 7.4，
    证据根 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/`（retro、offline、smoke、tier1、tier2、{a,b,c}-deviations.md）。
 5. **规格对账**：新增 capability `harness-tool-evaluation`（4 条 ADDED，无 MODIFIED）；`validate --all --strict` 与 docs-check〔待回填〕。
