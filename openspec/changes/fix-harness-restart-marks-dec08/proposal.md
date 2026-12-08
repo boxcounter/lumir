@@ -1,0 +1,103 @@
+# Proposal: 全应用重启后恢复「已停止」与「已按你的消息转向」两种中断标注
+
+- Change ID: fix-harness-restart-marks-dec08
+- 日期: 2026-12-08
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+> 评审记录：
+> 节点 1（提案评审）：**Alex 2026-12-08 已裁决**，原话：「好，采纳你的建议。」——
+> 另立一个小的 change，让两种 assistant meta 标注（「已停止 / Stopped」D383、
+> 「已按你的消息转向 / Steered by your message」D1131）在**全应用重启**后都存活。
+> 范围恰为本 proposal 的 What Changes；范围之外见 Non-goals。
+> 节点 2（归档评审）：见文末「节点 2：归档记录」（由编排方在归档前填写）。
+
+> **有序 change 链**：`fix-steer-mark-dec08` 仍是活跃 change，同样 MODIFIED「运行中消息注入
+> （steer）」requirement。本 change 是它之后的**下一环**：本 delta 的 steer 块以前者的活跃
+> delta 文本为基线（含「已按你的消息转向」新文案与「只在可见正文时出现」判据），归档时
+> **必须先归档 `fix-steer-mark-dec08`、再归档本 change**（乱序归档会用更早的基线整块覆盖
+> living，静默抹掉前一环的增量——见 `docs/process/openspec-workflow.md`「有序 change 链」）。
+
+## Why
+
+两种中断标注的**事实已经在留存里**，缺的只是恢复时的投影：
+
+- 用户停止：`src-tauri/src/harness/turn.rs` 的 `abort_turn`（约 L1742-1772）在响应落盘之后写
+  `turn_aborted` sidecar（可选 reason code），面板消息标 `status = "stopped"`；
+- steer 抢占：同文件 `steer_interrupt_turn`（约 L1881）写 `turn_steer_interrupted` sidecar，
+  面板消息标 `status = "steer_interrupted"`（`fix-steer-mark-dec08` 起只在被抢占响应有可见
+  正文时落这条面板行）。
+
+同一次 app run 内，标注随内存面板快照存活；**全应用重启后**面板由 JSONL 重建
+（`harness.rs::resume_session` → `restored_panel_messages`），重建出的 assistant 行 `status`
+恒为 `None`，两种标注因此消失。这与「标注是已发生事实的呈现」矛盾：同一份留存，重启前看得见、
+重启后看不见。Alex 2026-12-08 采纳「单独立项修掉」的建议（原话「好，采纳你的建议。」）。
+
+## What Changes
+
+逐条对应 `specs/harness/spec.md` 的两条 MODIFIED requirement（均整块替换）：
+
+1. **停止标注跨重启（「发送与停止」）**：恢复路径从 `turn_aborted` sidecar 投影 `stopped`——
+   标注落在**产出该被停止响应**的 assistant 行；该响应无正文（中断落在工具执行段）时落在
+   **被中断轮**最后一条 assistant 行（D383 live 口径的逐字复刻），MUST NOT 越过轮次边界误标
+   此前轮次。
+2. **转向标注跨重启（「运行中消息注入（steer）」）**：从 `turn_steer_interrupted` sidecar 投影
+   `steer_interrupted`，可见性判据与 live 同源——只在该被抢占响应产出了可见正文
+   （`turn::has_visible_text`，`trim` 后非空）时出现；只有思考 / 只有空白字符的抢占轮不出现。
+3. **行定位不新增持久化格式**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
+   `llm_response` 定位它描述的那条响应；恢复面板重建同一次遍历里已经知道每个 wire 项的产出
+   响应（既有 ts 归属机制扩展为 `restored_item_origins`），据此把标注贴到正确的行——
+   多响应轮不会贴到「整轮最后一行」。
+4. **旧留存兼容**：没有这些 sidecar 的旧 JSONL 恢复时无标注、无错误（不推断、不迁移）。
+5. **测试与验收**：Rust 单测用真实 JSONL 夹具覆盖停止 / steer 有正文 / steer 只有思考 /
+   steer 只有空白 / 多响应轮落位与轮次边界 / 旧留存无 sidecar 六类，并逐条做反向必红；
+   新增验收场景 910 覆盖「两种现场 → 重启 → 恢复」的真机链路（本批不跑，native 待真机批）。
+
+## Non-goals
+
+- **不改 live 路径**：两种标注的 live 判据、文案、DOM 落位与样式逐字不变；本 change 只补
+  恢复路径（`status` 在恢复面板上的投影）。
+- **不改 D1134**「未执行：被你的消息打断」（被抢占轮里未执行的工具调用），也不改其它 sidecar
+  （approval / llm_error / loop_max_reached / subrun 等）的恢复语义。
+- **不引入新的持久化格式**：现有 sidecar 记录已能定位到「哪一条响应」（响应落盘后紧跟写），
+  不需要给记录补行身份 / call id。
+- **不为恢复派生文件做跨链持久化**：恢复会写一份新 JSONL（`opened_from=restore`）但不复制
+  旧文件的 sidecar；因此「恢复派生文件再被重启 / 恢复」时，那份文件没有 sidecar，标注不出现
+  ——这正是本 proposal 的「旧留存无 sidecar 不标」口径。要让标注沿恢复链无限传递，需要给记录
+  增加可跨文件的行身份（新持久化格式），属另一次立项。
+- **不修「只有空白字符的停止轮在恢复后被前端 trim 掉」这一既有边界**：live 与恢复的 D383
+  在空白正文上的呈现差异不是本 change 引入的，也不在 Alex 的裁决面内。
+
+## Impact
+
+- **影响的 specs**：`harness`（MODIFIED ×2：「发送与停止」+「运行中消息注入（steer）」）。
+- **影响的代码/系统**：
+  - `src-tauri/src/harness.rs`：`resume_session` 的恢复面板重建；`restored_item_origins`（原
+    `restored_messages_ts` 的时间归属扩展为「ts + 产出响应」）、`restored_panel_marks`（sidecar → 行）。
+  - `src-tauri/src/harness/turn.rs`：`has_visible_text` 提升为 `pub(crate)` 并更新文档（新增
+    第三个消费者：恢复投影），判据本身不变。
+  - `src-tauri/src/harness/lazy_restore_tests.rs`：真实 JSONL 夹具的恢复断言。
+  - `scripts/acceptance/scenarios/910-harness-restart-marks.md` + 对应 fixture + `COVERAGE.md`。
+- **不影响的既有行为**：live 面板、快照（webview 重载 / 中途接管）恢复、JSONL 记录格式与
+  记录时机、会话列举 / 撤回 / 压缩 / 子运行。
+- **关联约束**：REVIEW.md「同一语义两处真源」条（可见性判据只有 `has_visible_text` 一个来源）、
+  「断言等价于子串，没有区分度」条（新断言逐条反向必红）；openspec-workflow 的 MODIFIED
+  整块替换 / 有序 change 链 / 反向必红；AGENTS.md 真机验收套件节（新行为附带验收场景）。
+
+## 节点 2：归档记录（实现完成后由编排方填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 否：待实现提交 | 分支 `fix-harness-restart-marks-dec08`（基线 master `80914f7c`）；实现提交 hash 由编排方在合并时补 |
+| released | 否：本批不打包 | — |
+| machine PASS | 否：待本机门禁 | `scripts/gate.sh quick` 结果与退出码写进 mission 报告，不在此复述 |
+| native PASS | 否：待真机 | 场景 910 已新增、未跑；证据落 `.local/acceptance/` |
+| archived | 否：待归档 | — |
+
+**归档前缺口（五要件未齐）**：独立 reviewer 评审（要件 2）；场景 910 真机跑批（要件 4 的
+native 证据）；归档队列条目（见 `docs/backlog.md`「归档跟踪队列」）。本 worker 只负责实现、
+单测 / 门禁与场景更新，不自行宣称归档就绪。
+
+**归档顺序**：本 change 是有序链 `fix-steer-mark-dec08` → `fix-harness-restart-marks-dec08`
+的第二环，归档 MUST 在前一环归档并取得 `--archived` PASS 之后进行。

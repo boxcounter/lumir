@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STEER910-PARTIAL 这段半截回答应当保留。后面还有。",
+      "chunks": [
+        "STEER910-PARTIAL 这段半截回答",
+        "应当保留。",
+        "后面还有。"
+      ],
+      "chunk_delay_ms": 10000
+    },
+    {
+      "text": "STEER910-CONTINUE 收到你的消息后继续。"
+    },
+    {
+      "text": "STOP910-PARTIAL 这段将被停止。后面还有。",
+      "chunks": [
+        "STOP910-PARTIAL 这段将被停止。",
+        "后面还有。"
+      ],
+      "chunk_delay_ms": 10000
+    }
+  ]
+}

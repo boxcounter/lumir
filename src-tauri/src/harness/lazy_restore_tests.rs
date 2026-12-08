@@ -830,6 +830,7 @@ fn duplicate_send_intent_accepts_only_one_turn_and_one_request() {
             .count(),
         1
     );
+
     assert_eq!(
         file.records
             .iter()
@@ -837,4 +838,398 @@ fn duplicate_send_intent_accepts_only_one_turn_and_one_request() {
             .count(),
         1
     );
+}
+
+// ---------------------------------------------------------------------------
+// 全应用重启后的中断标注恢复（change fix-harness-restart-marks-dec08）
+//
+// 判据口径：session JSONL 里的 `turn_aborted` / `turn_steer_interrupted` sidecar 在恢复时
+// 投影到「产出该响应的」恢复 assistant 行；这里用**真实留存文件**做夹具（seed 会走一遍真实
+// turn 循环，合成轮次用与线上同形的 `llm_request` / `llm_response` 记录追加），断言
+// `harness_resume_session` 回放给前端的 `messages` 的 status——不是内部中间量。
+// ---------------------------------------------------------------------------
+
+/// 追加一条合成会话轮次：`llm_request`（messages 与真实留存同形）→ `llm_response` →
+/// 可选 sidecar。恢复只读留存，因此夹具不需要走 provider / turn 循环。
+fn append_synthetic_turn(
+    path: &Path,
+    system: &str,
+    messages: &[serde_json::Value],
+    response: serde_json::Value,
+    sidecar: Option<serde_json::Value>,
+) {
+    let mut records = vec![
+        serde_json::json!({
+            "kind": "llm_request",
+            "request": {"system": system, "messages": messages}
+        }),
+        response,
+    ];
+    if let Some(sidecar) = sidecar {
+        records.push(sidecar);
+    }
+    append_records(path, &records);
+}
+
+fn live_system(fixture: &Fixture) -> String {
+    fixture
+        .runtime
+        .with_session(&fixture.scope, |session| session.system().to_string())
+        .unwrap()
+}
+
+fn live_input(fixture: &Fixture) -> Vec<serde_json::Value> {
+    fixture
+        .runtime
+        .with_session(&fixture.scope, |session| session.input().to_vec())
+        .unwrap()
+}
+
+fn resume_messages(fixture: &Fixture, source: &str) -> Vec<super::session::PanelMessage> {
+    fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, source)
+        .unwrap()
+        .messages
+}
+
+/// steer 用户项的真实 wire 形状（机器字段来自 `turn` 的入队口径）。
+fn steer_user_item(text: &str) -> serde_json::Value {
+    let mut item = super::session::user_item(text);
+    item[turn::USER_ORIGIN_FIELD] = serde_json::json!(turn::USER_ORIGIN_INTERACTIVE);
+    item[turn::STEER_INJECTED_FIELD] = serde_json::json!(true);
+    item
+}
+
+fn assistant_rows(messages: &[super::session::PanelMessage]) -> Vec<(String, Option<String>)> {
+    messages
+        .iter()
+        .filter(|message| message.role == "assistant")
+        .map(|message| {
+            (
+                message.text.clone().unwrap_or_default(),
+                message.status.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 停止轮：末条 `llm_response` 之后紧贴 `turn_aborted`，恢复后该响应的 assistant 行带
+/// `stopped`（D383 的恢复面）。
+#[test]
+fn stopped_mark_is_restored_from_turn_aborted_sidecar() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-stopped");
+    let (source, path) = fixture.seed("停止前的提问");
+    fixture.finish_seed();
+    append_records(&path, &[serde_json::json!({"kind": "turn_aborted"})]);
+
+    let messages = resume_messages(&fixture, &source);
+    assert_eq!(
+        assistant_rows(&messages),
+        vec![("答：停止前的提问".to_string(), Some("stopped".to_string()))],
+        "停止 sidecar 必须投影到被停止响应自己的 assistant 行"
+    );
+}
+
+/// steer 抢占轮：被抢占响应有可见正文 ⇒ 恢复后该行带 `steer_interrupted`，而同轮的续跑行
+/// 与其他轮次的行不受影响（多响应轮不贴错行）。
+#[test]
+fn steer_mark_is_restored_on_the_preempted_row_not_the_turn_tail() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-steer-visible");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let partial = "STEER910-PARTIAL 半截正文";
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item(partial, None)[0].clone());
+    second_request.push(steer_user_item("q910-STEER"));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({"kind": "llm_response", "text": partial}),
+        Some(serde_json::json!({"kind": "turn_steer_interrupted"})),
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({"kind": "llm_response", "text": "STEER910-CONTINUE 继续"}),
+        None,
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(rows.len(), 3, "基础轮 + 被抢占轮 + 续跑轮：{rows:?}");
+    assert_eq!(rows[0].1, None, "基础轮的正常回答不得被误标：{rows:?}");
+    assert_eq!(
+        rows[1].1.as_deref(),
+        Some(turn::PANEL_STATUS_STEER_INTERRUPTED),
+        "标注必须落在被抢占的那一行：{rows:?}"
+    );
+    assert_eq!(rows[2].1, None, "续跑行是正常完成，不得带标注：{rows:?}");
+}
+
+/// steer 抢占轮只有**空白字符**：live 的可见正文判据（trim 后非空）为假 ⇒ 恢复同样不挂标注。
+#[test]
+fn whitespace_only_steer_response_gets_no_restored_mark() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-steer-whitespace");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item("\n\n", None)[0].clone());
+    second_request.push(steer_user_item("q910-WS-STEER"));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({"kind": "llm_response", "text": "\n\n"}),
+        Some(serde_json::json!({"kind": "turn_steer_interrupted"})),
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({"kind": "llm_response", "text": "WS910-CONTINUE 继续"}),
+        None,
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert!(
+        rows.iter().any(|(text, _)| text == "\n\n"),
+        "空白正文行仍在恢复面板里（前端 trim 后不上屏）：{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .all(|(_, status)| status.as_deref() != Some(turn::PANEL_STATUS_STEER_INTERRUPTED)),
+        "只有空白字符的被抢占正文 MUST NOT 挂转向标注：{rows:?}"
+    );
+}
+
+/// steer 抢占轮只有思考、没有任何 assistant 正文项：恢复面板没有可标行，不得伪造标注。
+#[test]
+fn thinking_only_steer_response_gets_no_restored_mark() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-steer-thinking");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let reasoning = serde_json::json!({
+        "type": "reasoning",
+        "summary": [{"type": "summary_text", "text": "THINK910 只想不说"}],
+        "encrypted_content": "opaque"
+    });
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item("", Some(&reasoning))[0].clone());
+    second_request.push(steer_user_item("q910-THINK-STEER"));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "",
+            "reasoning": reasoning
+        }),
+        Some(serde_json::json!({"kind": "turn_steer_interrupted"})),
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({"kind": "llm_response", "text": "THINK910-CONTINUE 继续"}),
+        None,
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(rows.len(), 2, "只有基础轮与续跑轮有正文：{rows:?}");
+    assert!(
+        rows.iter()
+            .all(|(_, status)| status.as_deref() != Some(turn::PANEL_STATUS_STEER_INTERRUPTED)),
+        "只有思考的被抢占轮 MUST NOT 挂转向标注：{rows:?}"
+    );
+}
+
+/// 多响应轮 + 被停止响应**有正文**：标注落在被停止响应自己的行上，不落在同轮前一段正文上。
+#[test]
+fn stopped_mark_attaches_to_the_aborted_response_row_in_multi_response_turn() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-stopped-multi");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let first = "MULTI910-A 第一段正文";
+    let second = "MULTI910-B 被停止的第二段";
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item(first, None)[0].clone());
+    second_request.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    second_request.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": first,
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({"kind": "llm_response", "text": second}),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(rows.len(), 3, "基础轮 + 第一段 + 被停止段：{rows:?}");
+    assert_eq!(rows[1].1, None, "同轮前一段正文不得被误标：{rows:?}");
+    assert_eq!(
+        rows[2].1.as_deref(),
+        Some("stopped"),
+        "「已停止」必须落在被停止响应自己的行上：{rows:?}"
+    );
+}
+
+/// 多响应轮 + 被停止响应**无正文**（中断落在工具执行段）：live 的 D383 口径是「本轮最后
+/// 一条 assistant 行」——恢复必须标同轮前一段正文，且**不得**越过轮次边界误标上一轮。
+#[test]
+fn stopped_mark_falls_back_to_last_assistant_of_the_aborted_turn_only() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-stopped-fallback");
+    let (source, path) = fixture.seed("FALLBACK910 基础轮");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let first = "FALLBACK910-PART-A 本轮已有正文";
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item(first, None)[0].clone());
+    second_request.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    second_request.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": first,
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "",
+            "tool_calls": [{"id": "c2", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(rows.len(), 2, "基础轮 + 本轮前一段正文：{rows:?}");
+    assert_eq!(
+        rows[0].1, None,
+        "轮次边界之外的基础轮回答 MUST NOT 被误标：{rows:?}"
+    );
+    assert_eq!(
+        rows[1].1.as_deref(),
+        Some("stopped"),
+        "无正文的停止轮标本轮最后一条 assistant 行：{rows:?}"
+    );
+}
+
+/// 被停止轮**从未产出过任何 assistant 正文**（工具调用段就停了）：live 的
+/// `mark_last_assistant_stopped` 找不到本轮的 assistant 行 ⇒ 不标；恢复 MUST NOT 越过轮次
+/// 边界回头误标上一轮的正文。
+#[test]
+fn stop_with_no_assistant_row_in_turn_gets_no_mark() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-stopped-boundary");
+    let (source, path) = fixture.seed("BOUNDARY910 基础轮");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let mut second_request = base.clone();
+    second_request.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    second_request.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "",
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "",
+            "tool_calls": [{"id": "c2", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(
+        rows.len(),
+        1,
+        "本轮没有 assistant 正文，只有基础轮一行：{rows:?}"
+    );
+    assert_eq!(
+        rows[0].1, None,
+        "本轮没有 assistant 行 ⇒ 不标，MUST NOT 回头误标上一轮：{rows:?}"
+    );
+}
+
+/// 旧留存没有 sidecar：恢复照常完成、不挂任何中断标注、不报错。
+#[test]
+fn legacy_file_without_sidecar_restores_without_marks_or_error() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-legacy");
+    let (source, _path) = fixture.seed("旧会话");
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(rows.len(), 1, "旧留存照常恢复出 assistant 行：{rows:?}");
+    assert_eq!(rows[0].1, None, "没有 sidecar ⇒ 不挂标注：{rows:?}");
 }

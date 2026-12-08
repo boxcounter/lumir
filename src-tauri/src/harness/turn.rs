@@ -1803,11 +1803,12 @@ pub(crate) fn steer_not_run_output() -> String {
 /// 面板**可见正文**的判据（change fix-steer-mark-dec08 评审 r1 P2-1）：`trim` 后非空才算
 /// 「产出了可见正文」。
 ///
-/// 这是后端两处判据的**唯一来源**：[`steer_interrupt_turn`] 是否落 `steer_interrupted`
-/// 面板行、`steer_consumed.has_text` 是否让前端挂标注。它同时对齐前端恢复渲染的判据
-///（`restoredAssistantText` 对空白串返回 `null`、不渲染 assistant 行）——只有空白字符的
-/// 被抢占正文因此不会出现「live 标了、恢复后消失」。
-fn has_visible_text(text: &str) -> bool {
+/// 这是后端判据的**唯一来源**：[`steer_interrupt_turn`] 是否落 `steer_interrupted`
+/// 面板行、`steer_consumed.has_text` 是否让前端挂标注，以及全应用重启后面板重建时
+/// （`harness.rs::restored_panel_marks`）是否把 `turn_steer_interrupted` sidecar 投影成标注。
+/// 它同时对齐前端恢复渲染的判据（`restoredAssistantText` 对空白串返回 `null`、不渲染
+/// assistant 行）——只有空白字符的被抢占正文因此不会出现「live 标了、恢复后消失」。
+pub(crate) fn has_visible_text(text: &str) -> bool {
     !text.trim().is_empty()
 }
 
