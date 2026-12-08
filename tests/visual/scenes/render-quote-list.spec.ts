@@ -80,10 +80,24 @@ test("引用内的有序/无序/嵌套列表按常规列表渲染", async ({ pag
   const nested = [(await bodyX(page, "嵌套一"))!, (await bodyX(page, "嵌套二"))!];
   expect(Math.abs(nested[1] - nested[0])).toBeLessThanOrEqual(1);
   expect(nested[0]).toBeGreaterThan(bullet);
-  // 引用内的列表相对引用正文起点右移（留出标记列），不是贴着引用左边条
-  expect(bullet).toBeGreaterThan((await bodyX(page, "引用里的列表：", ".cm-lp-quote-line"))!);
-  // 引用块整体比正文列表右移（引用左边条 + 内距），不把列表拉平到页边
-  expect(await bodyX(page, "丙项")).toBeLessThan(bullet);
+  // 引用内的列表 = 顶层列表平移引用内容内距（change fix-quote-list-indent-dec08；不变量的矩阵
+  // 属性测试在 quote-list-geometry.spec.ts，这里是 Alex 报告形态的单案回归）：引用内 marker /
+  // 正文相对引用段落首字符的偏移，与顶层 marker / 正文相对顶层段落首字符的偏移逐项相等。
+  // 旧判据只要求「引用内正文 > 顶层正文」，2px 竖线就能让它在缺陷形态下照绿。
+  const quoteEdge = (await bodyX(page, "引用里的列表：", ".cm-lp-quote-line"))!;
+  const topEdge = (await bodyX(page, "普通列表对照：", ".cm-line"))!;
+  const top = (await bodyX(page, "丙项"))!;
+  expect(Math.abs((bullet - quoteEdge) - (top - topEdge)), "引用内正文相对引用内容左缘 == 顶层正文相对顶层内容左缘").toBeLessThanOrEqual(0.5);
+  const markerShift = await page.evaluate(() => {
+    const left = (needle: string) => {
+      const line = [...document.querySelectorAll<HTMLElement>(".cm-lp-list-line")].find((el) => (el.textContent ?? "").includes(needle));
+      const marker = line?.querySelector<HTMLElement>(".cm-lp-list-marker");
+      if (!marker) throw new Error(`读不到 marker：${needle}`);
+      return marker.getBoundingClientRect().left;
+    };
+    return { quote: left("甲项"), top: left("丙项") };
+  });
+  expect(Math.abs((markerShift.quote - quoteEdge) - (markerShift.top - topEdge)), "引用内 marker 相对引用内容左缘 == 顶层 marker 相对顶层内容左缘").toBeLessThanOrEqual(0.5);
 
   // 渲染不写文档（源码保护）
   expect(await readDocument(page)).toBe(source);

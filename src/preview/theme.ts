@@ -210,9 +210,15 @@ export const livePreviewTheme = EditorView.theme({
   // `.cm-line { padding: 0 }` 与单类选择器同特异性且注入更晚，会把 paddingLeft
   // 压回 0（backlog:385 登记的实踩；定稿出处 index.html:293-296 的
   // `padding: 2px 0 2px 14px`）。
+  // 内距经 `--lp-quote-inset` 写出（change fix-quote-list-indent-dec08）：它是「容器内容内距」
+  // 的单一写值，本行的 paddingLeft 与容器内列表行的 `padding-inline-start`（下方
+  // `.cm-lp-list-line`）都读它——容器内的列表几何 = 顶层列表几何平移这一内距。callout
+  // 行写自己的值（同名变量、同特异性、规则在后 ⇒ 引用内 callout 取 callout 的内距，与
+  // paddingLeft 的胜出方一致）。顶层行不带这个变量（fallback 0）。
   ".cm-line.cm-lp-quote-line": {
     borderLeft: "2px solid var(--border)",
-    paddingLeft: "var(--sp-7)",
+    "--lp-quote-inset": "var(--sp-7)",
+    paddingLeft: "var(--lp-quote-inset)",
     color: "var(--text-2)",
   },
 
@@ -228,7 +234,9 @@ export const livePreviewTheme = EditorView.theme({
   ".cm-line.cm-lp-callout-line": {
     borderLeft: "2px solid var(--text-3)",
     // 定稿 co padding `6px 12px 7px`（index.html:652）：左右各 12，上下由首/末行补。
-    paddingLeft: "var(--sp-6)",
+    // 左内距经 `--lp-quote-inset` 写出（见上方引用块注释）：callout 内的列表行同读这一值。
+    "--lp-quote-inset": "var(--sp-6)",
+    paddingLeft: "var(--lp-quote-inset)",
     paddingRight: "var(--sp-6)",
     // co-body 13px（index.html:656）：callout 正文比正文面小一档，行内子元素的字号
     // 按父级 13px 折算（见下方 .cm-lp-inline-code 的补偿与本文件的折算约定）。
@@ -385,7 +393,11 @@ export const livePreviewTheme = EditorView.theme({
   // 标记族 sans（原型 ::before 继承 .doc-body 的正文族）、
   // 字号逐级递减 13.5 / 13 / 12.5（深度 >3 同第三档）。族与三档字号比值与 lists.ts 的
   // canvas 测量是同一组写值的两个落点：改一处必须改另一处（那边注释里互相指向）。
-  ".cm-line.cm-lp-list-line": { paddingInlineStart: "var(--lp-list-body)", textIndent: "0" },
+  // 内容列 = 容器内距 + 本组 `--lp-list-body`（change fix-quote-list-indent-dec08）：本规则与
+  // 引用 / callout 行的 paddingLeft 同特异性、注入在后，整条覆盖它们的内距——此前容器内的
+  // 列表行因此丢掉内距，marker 贴着竖线、与顶层 marker 同 x（Alex 2026-12-08 报告）。顶层行
+  // 没有 `--lp-quote-inset`，fallback 0，几何逐值不变。
+  ".cm-line.cm-lp-list-line": { paddingInlineStart: "calc(var(--lp-quote-inset, 0px) + var(--lp-list-body))", textIndent: "0" },
   ".cm-line.cm-lp-list-first": { textIndent: "calc(-1 * var(--lp-list-marker))" },
   ".cm-lp-list-marker": { display: "inline-flex", inlineSize: "var(--lp-list-marker)", boxSizing: "border-box", paddingInlineEnd: "1ch", justifyContent: "flex-end", gap: ".5ch", textIndent: "0", whiteSpace: "pre", color: "var(--text-3)", fontFamily: "var(--editor-font-family)", fontVariantNumeric: "tabular-nums" },
   ".cm-lp-list-marker-d1": { fontSize: "calc(13.5em / 15)" },

@@ -217,10 +217,9 @@ test("引用块：2px 结构档竖线 + 次级正文色", async ({ page }) => {
   expect(quote.borderLeftWidth).toBe("2px");
   expect(quote.borderLeftColor).toBe(tokens.border);
   expect(quote.color).toBe(tokens.text2);
-  // 已知缺口（如实登记，见 docs/backlog.md）：`.cm-lp-quote-line` 的 `padding-left` 当前**不生效**
-  // ——CM baseTheme 的 `.cm-line { padding: 0 }` 与它同等特异性、注入更晚，实测计算值为 0px。
-  // 这不是本 change 引入的（两份规则在 restyle 前就已同形），因此判据不把它写成合同；
-  // 是否补一条更高特异性的内边距由视觉裁决（R4 逐张重建基线时看 render-quote-list 就能判断）。
+  // 引用内距（`--lp-quote-inset`）早已因双类选择器生效；「容器内距 = 段落首字符 x − 竖线」与
+  // 「容器内列表 = 顶层列表平移该内距」的判据在 quote-list-geometry.spec.ts（change
+  // fix-quote-list-indent-dec08 的 G1–G4），本用例只钉竖线与文字色。
 });
 
 test("列表：标记走 sans 正文族、一级 13.5px 档，悬挂缩进把首行标记推到行外", async ({ page }) => {

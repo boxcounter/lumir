@@ -1375,7 +1375,10 @@ class ListLayout {
             const unit = this.units[0];
             const label = bare.ordered ? bare.marker : bulletGlyph(1);
             const width = label.length + 1;
-            const body = (bare.markerFrom - line.from) + width;
+            // 前缀列只数引用前缀之后的行首缩进：引用 / callout 的内容内距由行样式的
+            // `--lp-quote-inset` 承担（theme.ts 的 `.cm-lp-list-line`），再把 `> ` 折成单位数
+            // 会重复计入（change fix-quote-list-indent-dec08）。
+            const body = bare.indent.length + width;
             decorations.push(Decoration.line({
               class: "cm-lp-list-line cm-lp-list-first cm-lp-bare",
               attributes: { style: `--lp-list-body:${body * unit}px;--lp-list-marker:${width * unit}px` },
