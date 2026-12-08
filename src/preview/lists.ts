@@ -7,6 +7,7 @@ import { EDITOR_FONT_FAMILY_TOKEN } from "../typography";
 import { pointerPressFrame, revealSelection } from "./reveal-gate";
 import { t } from "../copy";
 import { scheduleCompositionSettle } from "../composition-settle";
+import { containerChainAt } from "./containers";
 
 type Node = ReturnType<typeof syntaxTree>["topNode"];
 type Tree = ReturnType<typeof syntaxTree>;
@@ -638,9 +639,16 @@ interface GroupContext {
   readonly depth: number;
 }
 
+/** 同一容器内的父列表。引用 / callout（Blockquote）是**容器边界**：引用里的列表从顶层起算
+ *  （深度 1、内容列从引用内容左缘起），即使引用本身嵌在列表项里——容器内容按顶层文档排版再平移
+ *  （change fix-quote-nesting-layout-dec08，容器平移不变量）。此前跨过 Blockquote 认外层列表为
+ *  父组，`- a\n  > - b` 的 b 按第 2 层算缩进与 glyph，比引用段落右缩一档。 */
 function parentList(list: Node): Node | null {
   let parent = list.parent;
-  while (parent && !isList(parent)) parent = parent.parent;
+  while (parent && !isList(parent)) {
+    if (parent.name === "Blockquote") return null;
+    parent = parent.parent;
+  }
   return parent;
 }
 
@@ -1332,6 +1340,24 @@ class ListLayout {
     return true;
   }
 
+  /** 列表项里的引用 / callout 行：写出每段的项正文列像素值 `--lp-ctx<k>`（第 k 层竖线之前那一段
+   *  最内的列表项），livePreview 的 quoteLineDecoration 按同一份 `containerChainAt` 引用这些变量
+   *  合成竖线位置与行盒 margin（change fix-quote-nesting-layout-dec08）。像素值 = 该项所在组的
+   *  `body × unit`，与该项真续行的内容列同一份写值；组未就绪时不写（变量 fallback 0，就绪后
+   *  下一次 build 收敛）。 */
+  private containerOffsets(view: EditorView, line: Line, decorations: Range<Decoration>[]): void {
+    if (!this.units) return;
+    const chain = containerChainAt(this.tree, line);
+    const style: string[] = [];
+    chain.items.forEach((item, k) => {
+      if (!item?.parent) return;
+      const group = this.group(item.parent, view.state, item);
+      if (!group) return;
+      style.push(`--lp-ctx${k}:${group.body * this.units![Math.min(group.depth, 3) - 1]}px`);
+    });
+    if (style.length > 0) decorations.push(Decoration.line({ attributes: { style: style.join(";") } }).range(line.from));
+  }
+
   private build(view: EditorView) {
     this.pending = false;
     const decorations: Range<Decoration>[] = [];
@@ -1349,6 +1375,7 @@ class ListLayout {
       while (line.from <= range.to) {
         if (!seen.has(line.from)) {
           seen.add(line.from);
+          this.containerOffsets(view, line, decorations);
           const render = listLineRender(this.tree, doc, line, this.units !== null && cursorOnLine(line));
           const info = render.info;
           // 活动无空格真空项（change require-list-marker-separator-dec05）：与 lazy

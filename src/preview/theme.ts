@@ -216,11 +216,68 @@ export const livePreviewTheme = EditorView.theme({
   // 行写自己的值（同名变量、同特异性、规则在后 ⇒ 引用内 callout 取 callout 的内距，与
   // paddingLeft 的胜出方一致）。顶层行不带这个变量（fallback 0）。
   ".cm-line.cm-lp-quote-line": {
-    borderLeft: "2px solid var(--border)",
-    "--lp-quote-inset": "var(--sp-7)",
+    borderLeft: "var(--lp-quote-bar) solid var(--border)",
+    "--lp-quote-inset": "var(--lp-inset-quote)",
     paddingLeft: "var(--lp-quote-inset)",
     color: "var(--text-2)",
   },
+
+  // 引用 / callout 的几何与色值单一写值（change fix-quote-nesting-layout-dec08）：竖线宽、每类容器的
+  // 内距、callout 五族的色条 / 底色都只在这里写一次——最内层行盒（上方 quote-line / 下方 callout-line
+  // 与 fam 类）与嵌套时的外层竖线（下方 `.cm-lp-quote-nest`，livePreview.ts 的 quoteLineDecoration
+  // 只引用这些变量名）读同一份。挂在 `.cm-content`：变量在这里代换，`:root` 上覆写 token
+  // （m293 的归属探针）照样跟随。
+  ".cm-content": {
+    "--lp-quote-bar": "2px",
+    "--lp-inset-quote": "var(--sp-7)",
+    "--lp-inset-callout": "var(--sp-6)",
+    // 外层（非最内层）普通引用的竖线色。候选 A（推荐，HTML 嵌套 blockquote / harness pane 同口径）：
+    // 每层同一条 `--border` 竖线；候选 B：外层退到 `--border-soft`、只有最内层是 `--border`。
+    // 两个候选只差这一个值（前后对照见 change 的 design.md）。
+    "--lp-outer-bar-quote": "var(--border)",
+    "--lp-callout-bar-info": "var(--accent)",
+    "--lp-callout-bar-ok": "var(--ok)",
+    "--lp-callout-bar-pending": "var(--pending)",
+    "--lp-callout-bar-danger": "var(--danger)",
+    "--lp-callout-bar-neutral": "var(--text-3)",
+    "--lp-callout-tint-info": "var(--accent-tint)",
+    "--lp-callout-tint-ok": "var(--ok-tint)",
+    "--lp-callout-tint-pending": "var(--pending-tint)",
+    "--lp-callout-tint-danger": "var(--danger-tint)",
+    "--lp-callout-tint-neutral": "var(--agent-bg)",
+  },
+  // eink：色条全黑、底色落回正文面（规则①⑤；归位口径见下方 callout 段的 M293 / M294 注释）。
+  [`:root[data-theme="eink"] & .cm-content`]: {
+    "--lp-callout-bar-info": "var(--border)",
+    "--lp-callout-bar-ok": "var(--border)",
+    "--lp-callout-bar-pending": "var(--border)",
+    "--lp-callout-bar-danger": "var(--border)",
+    "--lp-callout-bar-neutral": "var(--border)",
+    "--lp-callout-tint-info": "var(--content-bg)",
+    "--lp-callout-tint-ok": "var(--content-bg)",
+    "--lp-callout-tint-pending": "var(--content-bg)",
+    "--lp-callout-tint-danger": "var(--content-bg)",
+    "--lp-callout-tint-neutral": "var(--content-bg)",
+  },
+  // 嵌套 / 列表项内的引用行（container chain 有外层）：行盒整体右移到最内层竖线的 x
+  // （`--lp-quote-margin`，由 livePreview 按链合成），外层竖线与外层 callout 底色画在行盒左侧
+  // 让出的 margin 区里（`::before` 的背景层；定位祖先是行自身，left 再退一条竖线宽——绝对
+  // 定位的包含块是 padding 盒，不含行盒自己的 border-left）。单层顶层引用不带这个类，几何与
+  // 像素逐值不变。最内层是普通引用、外层有 callout 时行盒取该 callout 的底色（`--lp-quote-bg`）。
+  ".cm-line.cm-lp-quote-nest": { marginLeft: "var(--lp-quote-margin)", position: "relative" },
+  ".cm-line.cm-lp-quote-nest::before": {
+    content: '""',
+    position: "absolute",
+    top: "0",
+    bottom: "0",
+    left: "calc(-1 * (var(--lp-quote-margin) + var(--lp-quote-bar)))",
+    width: "var(--lp-quote-margin)",
+    backgroundImage: "var(--lp-quote-layers, none)",
+    backgroundPosition: "var(--lp-quote-layer-pos, 0 0)",
+    backgroundSize: "var(--lp-quote-layer-size, auto)",
+    backgroundRepeat: "no-repeat",
+  },
+  ".cm-line.cm-lp-quote-line.cm-lp-quote-nest": { backgroundColor: "var(--lp-quote-bg, transparent)" },
 
   // callout（Obsidian [!type]，M109；13 类 → 五族语义色，restyle R2b 的 D2 收敛）：
   // 族归属的单一来源是 callout.ts 的 CALLOUT_TYPES，行装饰按族带 `cm-lp-callout-fam-<族>`
@@ -230,37 +287,39 @@ export const livePreviewTheme = EditorView.theme({
   // 标题行（类型标签 12.5px/650 族色 + 自定义标题 13px/550 正文色），右侧圆角 r6，
   // 首/末行各补一侧内边距。**不引入图标**（v1.2）：同族类型只靠标题行文字区分。
   // eink：语义色全 #000、tint 全 transparent（规则①）——底色自然落回 `--content-bg` = 白；
-  // 灰族的色条取的是 `--text-3`（eink 下是灰），按「色条全黑」的口径在 eink 覆盖块里改黑。
+  // 灰族的色条取的是 `--text-3`（eink 下是灰），按「色条全黑」的口径在 `.cm-content` 的 eink 变量块里改黑。
   ".cm-line.cm-lp-callout-line": {
-    borderLeft: "2px solid var(--text-3)",
+    borderLeft: "var(--lp-quote-bar) solid var(--lp-callout-bar-neutral)",
     // 定稿 co padding `6px 12px 7px`（index.html:652）：左右各 12，上下由首/末行补。
     // 左内距经 `--lp-quote-inset` 写出（见上方引用块注释）：callout 内的列表行同读这一值。
-    "--lp-quote-inset": "var(--sp-6)",
+    "--lp-quote-inset": "var(--lp-inset-callout)",
     paddingLeft: "var(--lp-quote-inset)",
     paddingRight: "var(--sp-6)",
     // co-body 13px（index.html:656）：callout 正文比正文面小一档，行内子元素的字号
     // 按父级 13px 折算（见下方 .cm-lp-inline-code 的补偿与本文件的折算约定）。
     fontSize: "calc(13em / 15)",
-    // 嵌套 callout（引用内嵌 callout）的行同时带外层 quote-line 的
-    // color:var(--text-2)；callout 正文必须是正文色（M110，M109 review 边角 2）。
+    // callout 正文必须是正文色（M110，M109 review 边角 2）：引用内嵌 callout 的行只带最内层
+    // 的 callout 类（fix-quote-nesting-layout-dec08 起外层不再叠 quote-line），这里仍显式写正文色。
     color: "var(--text)",
   },
-  ".cm-line.cm-lp-callout-fam-info": { borderLeftColor: "var(--accent)", backgroundColor: "var(--accent-tint)" },
-  ".cm-line.cm-lp-callout-fam-ok": { borderLeftColor: "var(--ok)", backgroundColor: "var(--ok-tint)" },
-  ".cm-line.cm-lp-callout-fam-pending": { borderLeftColor: "var(--pending)", backgroundColor: "var(--pending-tint)" },
-  ".cm-line.cm-lp-callout-fam-danger": { borderLeftColor: "var(--danger)", backgroundColor: "var(--danger-tint)" },
-  ".cm-line.cm-lp-callout-fam-neutral": { borderLeftColor: "var(--text-3)", backgroundColor: "var(--agent-bg)" },
+  // 族 → 色条 / 底色的取值在上方 `.cm-content` 的 `--lp-callout-{bar,tint}-<族>`（含 eink 档），
+  // 这里只按族类名选用（嵌套时外层 callout 的竖线与底色读同一组变量）。
+  ".cm-line.cm-lp-callout-fam-info": { borderLeftColor: "var(--lp-callout-bar-info)", backgroundColor: "var(--lp-callout-tint-info)" },
+  ".cm-line.cm-lp-callout-fam-ok": { borderLeftColor: "var(--lp-callout-bar-ok)", backgroundColor: "var(--lp-callout-tint-ok)" },
+  ".cm-line.cm-lp-callout-fam-pending": { borderLeftColor: "var(--lp-callout-bar-pending)", backgroundColor: "var(--lp-callout-tint-pending)" },
+  ".cm-line.cm-lp-callout-fam-danger": { borderLeftColor: "var(--lp-callout-bar-danger)", backgroundColor: "var(--lp-callout-tint-danger)" },
+  ".cm-line.cm-lp-callout-fam-neutral": { borderLeftColor: "var(--lp-callout-bar-neutral)", backgroundColor: "var(--lp-callout-tint-neutral)" },
   ".cm-lp-callout-fam-info .cm-lp-callout-type": { color: "var(--accent)" },
   ".cm-lp-callout-fam-ok .cm-lp-callout-type": { color: "var(--ok)" },
   ".cm-lp-callout-fam-pending .cm-lp-callout-type": { color: "var(--pending)" },
   ".cm-lp-callout-fam-danger .cm-lp-callout-type": { color: "var(--danger)" },
   ".cm-lp-callout-fam-neutral .cm-lp-callout-type": { color: "var(--text-3)" },
-  // eink：色条全黑（规则①——五族语义色在该档同值 `#000`，灰族否则会留在 `--text-3` 的灰上）。
+  // eink：色条全黑（规则①——五族语义色在该档同值 `#000`，灰族否则会留在 `--text-3` 的灰上）；
+  // 落点是上方 `.cm-content` 的 eink 变量块（fix-quote-nesting-layout-dec08 起由行级覆盖改为变量）。
   // 色条色按 M293 归位到 `--border`（角色归位：它是这一行的**边框**；与字面值 `#000` 逐值相同，
   // M291 r3 对触发钮的「框 → --border」是同一口径）。底色（规则⑤ 的**白底**半边）按 M294 归位到
   // `--content-bg`：tint 在本档全退场 ⇒ 底色 = 正文面（tokens 文档 §callout 语义收敛 规则 3 的
   // 既有口径，不是新取的值）；归位前的字面值 `#fff` 与它在本档同值，**逐值不变**。
-  [`:root[data-theme="eink"] & .cm-line.cm-lp-callout-line`]: { borderLeftColor: "var(--border)", backgroundColor: "var(--content-bg)" },
   // 类型标签在 eink 取**正文色**（M294 归位）：角色是「五族合一后的统一前景」，不是族色——
   // 五族的族色分散在 `--accent` / `--ok` / `--pending` / `--danger` / `--text-3` 上，没有一个
   // token 能代表五族；且规则② 之后 eink 的颜色不承担信息，标签靠文案区分。归位前的字面值

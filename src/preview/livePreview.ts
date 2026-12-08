@@ -8,7 +8,7 @@
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
-import type { Extension, Range, Text } from "@codemirror/state";
+import type { Extension, Line, Range, Text } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { livePreviewTheme } from "./theme";
 import { listDecorations } from "./lists";
@@ -34,6 +34,9 @@ import { collectInlineMath, mathBlockSet } from "./math";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
+import type { CalloutInfo } from "./callout";
+import { containerChainAt, hasQuoteAncestor } from "./containers";
+import type { ContainerChain } from "./containers";
 import {
   beginPointerPress,
   detachPointerPress,
@@ -1089,6 +1092,100 @@ function lineRanges(
 }
 
 /** 隐藏标记符（replace 为空）；extendAfter/Before 吃掉相邻一个空格。 */
+/**
+ * 引用 / callout 行的行装饰（change fix-quote-nesting-layout-dec08，容器平移不变量）。
+ *
+ * 一行的全部引用层合成一条装饰：**最内层**是行盒自己——竖线 = 行盒 `border-left`、内距 =
+ * `padding-left`（`--lp-quote-inset`），与单层引用逐值相同；**外层**各画一条竖线，落在行盒左侧
+ * 的 `margin-left` 区里（`::before` 的背景层，样式在 theme.ts 的 `.cm-lp-quote-nest`）。
+ * 第 k 层竖线的 x = Σ_{j<k}（竖线宽 + 第 j 层内距）+ Σ_{j≤k} 列表项正文列（`--lp-ctx<j>`，
+ * ListLayout 按同一份 `containerChainAt` 写像素值）；行盒的 margin = 最内层竖线的 x。
+ * 内距与色值只引用 theme.ts 的变量名（`--lp-inset-*` / `--lp-callout-bar-*` / …），本函数
+ * 不写任何像素或颜色字面值。单层、且不在列表项里的引用不带 `cm-lp-quote-nest`，装饰与修复前
+ * 逐字节相同。
+ */
+function quoteLineDecoration(
+  chain: ContainerChain,
+  calloutOf: (node: SyntaxNode) => CalloutInfo | null,
+  fallback: SyntaxNode,
+  line: Line,
+): Decoration {
+  // 链为空只在解析树未覆盖本行时出现：退回「本节点单层」，下一次构建收敛。
+  const quotes = chain.quotes.length > 0 ? chain.quotes : [fallback];
+  const items = chain.quotes.length > 0 ? chain.items : [null];
+  const infos = quotes.map(calloutOf);
+  const n = quotes.length;
+  const inner = infos[n - 1];
+  const classes: string[] = [];
+  if (inner) classes.push("cm-lp-callout-line", `cm-lp-callout-fam-${inner.family}`);
+  else classes.push("cm-lp-quote-line");
+  // callout 的首 / 末行补白与圆角：取包住本行的任一层 callout（最内层是普通引用、外层是 callout
+  // 时，该 callout 的首 / 末行就是这条引用行——补白照样落在它上面，外层底色随 ::before 一起延伸）。
+  if (infos.some((info) => info !== null && line.from === info.firstLineFrom)) classes.push("cm-lp-callout-first");
+  if (infos.some((info) => info !== null && line.to === info.lastLineTo)) classes.push("cm-lp-callout-last");
+  if (n === 1 && items[0] === null) return Decoration.line({ class: classes.join(" ") });
+  classes.push("cm-lp-quote-nest");
+  const inset = (k: number) => (infos[k] ? "var(--lp-inset-callout)" : "var(--lp-inset-quote)");
+  const terms: string[] = [];
+  const barX: string[] = [];
+  for (let k = 0; k < n; k++) {
+    if (items[k] !== null) terms.push(`var(--lp-ctx${k}, 0px)`);
+    if (k < n - 1) {
+      barX.push(terms.length > 0 ? terms.join(" + ") : "0px");
+      terms.push(`var(--lp-quote-bar) + ${inset(k)}`);
+    }
+  }
+  const images: string[] = [];
+  const positions: string[] = [];
+  const sizes: string[] = [];
+  // 背景层先写的在上：先全部外层竖线，再由内向外的 callout 底色（内层底色盖住外层）。
+  for (let k = 0; k < n - 1; k++) {
+    const info = infos[k];
+    const color = info ? `var(--lp-callout-bar-${info.family})` : "var(--lp-outer-bar-quote)";
+    images.push(`linear-gradient(${color}, ${color})`);
+    positions.push(`calc(${barX[k]}) 0`);
+    sizes.push("var(--lp-quote-bar) 100%");
+  }
+  let outerTint: string | null = null;
+  for (let k = n - 2; k >= 0; k--) {
+    const info = infos[k];
+    if (!info) continue;
+    const tint = `var(--lp-callout-tint-${info.family})`;
+    outerTint ??= tint;
+    images.push(`linear-gradient(${tint}, ${tint})`);
+    positions.push(`calc(${barX[k]}) 0`);
+    sizes.push(`calc(100% - (${barX[k]})) 100%`);
+  }
+  const style = [`--lp-quote-margin:calc(${terms.join(" + ")})`];
+  if (images.length > 0) {
+    style.push(`--lp-quote-layers:${images.join(", ")}`, `--lp-quote-layer-pos:${positions.join(", ")}`, `--lp-quote-layer-size:${sizes.join(", ")}`);
+  }
+  // 最内层是普通引用、外面套着 callout：行盒本身仍在那个 callout 的底色里。
+  if (!inner && outerTint) style.push(`--lp-quote-bg:${outerTint}`);
+  return Decoration.line({ class: classes.join(" "), attributes: { style: style.join(";") } });
+}
+
+/** 引用前缀里、位于某个 `>` 之前的空白段（行首缩进，以及两层 `>` 之间多出的缩进）。紧跟在 `>`
+ *  之后的那一个空白是该 `>` 的分隔符，由 QuoteMark 的隐藏装饰吃掉（hideMark 的 eatSpaceAfter），
+ *  这里跳过它，两条 replace 不重叠。只扫前缀：遇到第一个既非空白也非 `>` 的字符即停。 */
+function hideQuoteIndent(line: Line, decos: Range<Decoration>[]): void {
+  for (const run of quotePrefixIndent(line.text)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
+}
+
+function quotePrefixIndent(text: string): { from: number; to: number }[] {
+  const runs: { from: number; to: number }[] = [];
+  let pos = 0;
+  while (pos < text.length) {
+    let start = pos;
+    if (pos > 0 && text[pos - 1] === ">" && text[pos] === " ") start = ++pos;
+    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
+    if (text[pos] !== ">") break;
+    if (pos > start) runs.push({ from: start, to: pos });
+    pos++;
+  }
+  return runs;
+}
+
 function hideMark(
   view: EditorView,
   from: number,
@@ -1200,16 +1297,18 @@ function collectSyntaxDecorations(
   // 行时该行「加粗」仍是渲染态而非编辑态）。口径同 M110 的行级显露：选区触及
   // 节点所跨行即跳过样式与标记隐藏装饰，源码原样可见。仅 detectCallout 命中的
   // blockquote 内的节点适用——普通引用与普通段落不受影响（保持渲染态）。
-  const calloutCache = new Map<number, boolean>();
+  const calloutCache = new Map<number, CalloutInfo | null>();
+  const calloutOf = (node: SyntaxNode): CalloutInfo | null => {
+    let hit = calloutCache.get(node.from);
+    if (hit === undefined) {
+      hit = detectCallout(doc, node);
+      calloutCache.set(node.from, hit);
+    }
+    return hit;
+  };
   const insideCallout = (node: SyntaxNode): boolean => {
     for (let p = node.parent; p; p = p.parent) {
-      if (p.name !== "Blockquote") continue;
-      let hit = calloutCache.get(p.from);
-      if (hit === undefined) {
-        hit = detectCallout(doc, p) !== null;
-        calloutCache.set(p.from, hit);
-      }
-      if (hit) return true;
+      if (p.name === "Blockquote" && calloutOf(p) !== null) return true;
     }
     return false;
   };
@@ -1300,16 +1399,24 @@ function collectSyntaxDecorations(
         // 族归属的单一来源是 callout.ts 的 CALLOUT_TYPES，色值在 theme.ts 的
         // `.cm-lp-callout-fam-*`），标记替换为类型标签 widget；未命中保持普通引用样式。
         // 标记/标题装饰只在首行落入视口时添加（视口重建时补齐）。
-        const callout = detectCallout(doc, ref.node);
-        for (const l of lineRanges(view, Math.max(ref.from, vrFrom), Math.min(ref.to, vrTo))) {
-          if (!callout) {
-            decos.push(Decoration.line({ class: "cm-lp-quote-line" }).range(l.from));
-            continue;
+        //
+        // 行级装饰（竖线 / 内距 / 外层竖线 / 列表项内的平移）只由**最外层**引用统一写：一行的
+        // 全部引用层要合成一条装饰才画得出「每层一条竖线」（change fix-quote-nesting-layout-dec08；
+        // 此前每层各推一条同名 class，CM 合并成一条竖线、一份内距）。内层引用只补自己的
+        // callout 首行标记（下方），不再写行装饰。
+        const callout = calloutOf(ref.node);
+        if (!hasQuoteAncestor(ref.node)) {
+          const tree = syntaxTree(view.state);
+          for (const l of lineRanges(view, Math.max(ref.from, vrFrom), Math.min(ref.to, vrTo))) {
+            const line = doc.lineAt(l.from);
+            const chain = containerChainAt(tree, line);
+            decos.push(quoteLineDecoration(chain, calloutOf, ref.node, line).range(l.from));
+            // 列表项内的引用：每个 `>` 之前的源码缩进（列表项的内容缩进）不是内容，与 `>` 一起隐藏；
+            // 光标驻留时与 QuoteMark 同口径显露（同一条 touchesSelection 判据）。
+            if (chain.items.some((item) => item !== null) && !touchesSelection(line.from, line.to)) {
+              hideQuoteIndent(line, decos);
+            }
           }
-          const classes = ["cm-lp-callout-line", `cm-lp-callout-fam-${callout.family}`];
-          if (l.from === callout.firstLineFrom) classes.push("cm-lp-callout-first");
-          if (doc.lineAt(l.from).to === callout.lastLineTo) classes.push("cm-lp-callout-last");
-          decos.push(Decoration.line({ class: classes.join(" ") }).range(l.from));
         }
         if (callout && callout.firstLineTo >= vrFrom && callout.firstLineFrom <= vrTo) {
           // 首行有光标/选区时显露 [!type] 源码（类型与标题可编辑），否则替换为类型标签。
