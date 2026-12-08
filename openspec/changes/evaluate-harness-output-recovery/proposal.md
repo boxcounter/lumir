@@ -7,8 +7,8 @@
 > **节点 1 评审记录（2026-12-08）**：编排方送裁 9 项推荐——第 1–7、9 项全部取提案值；第 8 项样本量与阈值取
 > design §6.5 / §6.6 原值，但第二 provider 由 Kimi 改为当前可用的 provider（Kimi 已不在可用路由里）；执行顺序建议
 > 先做候选 B，A / C 等 B 的结论再定。Alex 原话：「可以做，请你安排这件事的时候始终只用 claude-opus-5-5 这个模型。」
-> 落法：本 change 全程的 agent（实现、评审、实验执行）只用 `claude-opus-5-5`；「被测模型」是否也改为它，
-> 待 Alex 澄清后写入 design §6（tasks 3.2）。
+> 落法：本 change 全程的 agent（实现、评审、实验执行）只用 `claude-opus-5-5`。被测模型：Alex 补充「deepseek-flash 和 claude-opus-5-5
+> 是我在 Lumir 里常用的模型」⇒ 主 provider DeepSeek（`deepseek-flash`），确认 provider `claude-opus-5-5`（design §6.2 修订注）。
 
 > **性质声明**：本 change 只产出实验提案、离线判据与预注册矩阵。它 MUST NOT 改产品代码、
 > MUST NOT 发起真实 provider 请求、MUST NOT 做真机验证。三项候选各自独立裁决，本提案
@@ -72,7 +72,7 @@
 4. **候选 C —— 错误回执带可行动的下一步**：`vault_patch` / `vault_read` / `vault_list` 中
    当前「只描述现状」的 5 类错误码，回执补下一步与可执行数据（命中行号、总行数、目标路径）。
    `code` 与结果信封不变，不新增必填字段。
-5. **预注册实验矩阵与判据**：合成任务 + 留出真实任务；DeepSeek 为主、Kimi 作确认；全新会话
+5. **预注册实验矩阵与判据**：合成任务 + 留出真实任务；DeepSeek 为主、`claude-opus-5-5` 作确认（2026-12-08 由 Kimi 改）；全新会话
    （fresh session）；A/B 交错（同一任务分别跑现状与改动，顺序随机）；任务表述不点名被测参数；
    指标含成功率、总调用数、总 token、截断后追加调用、人工介入次数。判据用「成本类主指标 +
    成功率守门」，不以工具序列或统计显著性单独判定。
