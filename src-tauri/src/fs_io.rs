@@ -6436,6 +6436,25 @@ mod tests {
         assert_eq!(written.name, format!("pasted-{}.webp", short_hash(&webp)));
     }
 
+    /// change fix-harness-jpeg-attachment-dec08：vault 写路径本来就不解像素尺寸（它不经过
+    /// `harness::attachments::image_dimensions`），同一张 JPEG 走它必须原样落盘、`.jpg` 命名。
+    /// 这条把「格式表的 `image/jpeg` → `Passthrough` / `jpg` 在 vault 侧确实成立」钉住：将来若给
+    /// 写入口加尺寸解码，缺 jpeg 解码能力时这里会先红（而不是只在 harness 侧红）。
+    #[test]
+    fn write_attachment_passes_jpeg_through_unchanged() {
+        let v = TempVault::new();
+        let jpeg = include_bytes!("harness/testdata/tiny-synthetic.jpg");
+        let written = write_attachment(&v.0, &v.policy(), "", &base64_encode(jpeg), "image/jpeg")
+            .expect("JPEG 原样落盘");
+        assert!(written.name.ends_with(".jpg"), "{}", written.name);
+        assert_eq!(written.name, format!("pasted-{}.jpg", short_hash(jpeg)));
+        assert_eq!(
+            std::fs::read(v.0.join(&written.path)).unwrap(),
+            jpeg.as_slice(),
+            "jpeg 原样落盘，MUST NOT 二次编码"
+        );
+    }
+
     #[test]
     fn write_attachment_rejects_unsupported_mime() {
         let v = TempVault::new();
