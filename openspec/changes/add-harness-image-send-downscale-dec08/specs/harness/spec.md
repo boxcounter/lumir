@@ -31,7 +31,7 @@ harness composer SHALL 支持粘贴剪贴板图片：含 `image/*` 时拦截粘�
 #### Scenario: 落盘保原分辨率、发送期才降采样
 
 - **WHEN** 用户粘贴一张 3840×2160 的 png 截图并发送
-- **THEN** harness 附件目录里的 `pasted-<hash16>.webp` 仍是 3840×2160 的无损 WebP（字节与 mtime 在发送前后不变）；provider wire 收到的是长边 1568 的派生图，JSONL 仍只存引用
+- **THEN** harness 附件目录里的 `pasted-<hash16>.webp` 仍是 3840×2160 的无损 WebP（字节与 mtime 在发送前后不变）；provider wire 收到的是长边 2576 的派生图，JSONL 仍只存引用
 
 ### Requirement: 附件前置图片投递协议
 
@@ -64,11 +64,11 @@ harness composer SHALL 支持粘贴剪贴板图片：含 `image/*` 时拦截粘�
 
 ### Requirement: 图片投递前的长边降采样
 
-原图 SHALL 保持现状落盘（内容寻址、原始分辨率、既有转码口径），降采样只发生在**构造 provider 请求**时：`attachments::expand_image_refs` 把 `lumir-attachment://` 引用展开为 data URL 之前 SHALL 先按本条的长边上限处理。上限 SHALL 为固定常量 `1568` px（长边），不随 provider / model / wire 变化；`1568` 是 Claude 标准分辨率档的原生长边上限（[Vision: Resolution and token cost](https://platform.claude.com/docs/en/build-with-claude/vision#resolution-and-token-cost)），高于它在标准档模型上也会被服务端缩小；Kimi 官方建议图片分辨率不超过 4K（4096×2160）（[Kimi Vision](https://platform.kimi.ai/docs/guide/use-kimi-vision-model)），DeepSeek 会把图片自动缩到总像素约 1300×1300、每图消耗上限 1024 tokens（[DeepSeek Vision](https://api-docs.deepseek.com/guides/vision/)）。因此更大的长边对三者都不增加模型实际看到的细节，只增加请求体与编码成本。
+原图 SHALL 保持现状落盘（内容寻址、原始分辨率、既有转码口径），降采样只发生在**构造 provider 请求**时：`attachments::expand_image_refs` 把 `lumir-attachment://` 引用展开为 data URL 之前 SHALL 先按本条的长边上限处理。上限 SHALL 为固定常量 `2576` px（长边），不随 provider / model / wire 变化；`2576` 是 Claude 高清档（Claude 4.7 and later models，含 Alex 目标模型 claude-opus-5-5 / claude-sonnet-5-5）的原生长边上限，高清档自动生效、无需 beta 头或客户端 opt-in；标准档（其余模型）长边 1568 px、视觉 token 1,568，视觉 token = ⌈w/28⌉×⌈h/28⌉，且**长边上限单独不保证标准档不缩**——即使长边 ≤2576，标准档仍会按自己的 token 预算在服务端二次缩小（官方例：2000×1500 → 1269×952）（[Vision: Resolution and token cost](https://platform.claude.com/docs/en/build-with-claude/vision#resolution-and-token-cost)）。Kimi 官方建议图片分辨率不超过 4K（4096×2160）（[Kimi Vision](https://platform.kimi.ai/docs/guide/use-kimi-vision-model)），DeepSeek 会把图片自动缩到总像素约 1300×1300、每图消耗上限 1024 tokens（[DeepSeek Vision](https://api-docs.deepseek.com/guides/vision/)）。因此 2576 不浪费高清档 Claude 能利用的细节，同时对 DeepSeek / Kimi 仍落在它们各自的服务端缩放之下。
 
 降采样规则 SHALL 为：仅当长边 > 上限时缩放；长边 = 上限，短边 = `round(原短边 × 上限 / 原长边)` 且至少 1 px；MUST NOT 放大（长边 ≤ 上限的图原字节发送）；MUST NOT 改变纵横比、裁切、旋转或补边。派生图 SHALL 为无损 WebP（与落盘 PNG→WebP 同一编码器与参数），MUST NOT 有损重编码——小字截图的可读性优先于体积，Claude 官方也提示重压缩会损害文字可读性（[Image quality guidance](https://platform.claude.com/docs/en/build-with-claude/vision#image-quality-guidance)）。
 
-同一份源字节 + 同一上限 SHALL 产出逐字节相同的派生图（同一解码器、同一缩放算法、同一编码参数、不写时间戳 / EXIF / 随机元数据）；重复发送同一张图 MUST NOT 产生不同的 data URL 字节，以便 provider 的 prompt cache 前缀稳定。派生图 SHALL 以内容寻址缓存：键 = 源附件名（已是内容哈希）+ 上限，落 `<config_dir>/harness/attachments/<vault 稳定 id>/derived/<源名去扩展名>-l1568.webp`，原子写、已存在即复用；缓存损坏 / 缺失时 SHALL 重新生成。缓存 MUST NOT 进 vault、MUST NOT 进 JSONL / wire / 草稿 / 快照；删除缓存只导致重算，MUST NOT 影响原图。
+同一份源字节 + 同一上限 SHALL 产出逐字节相同的派生图（同一解码器、同一缩放算法、同一编码参数、不写时间戳 / EXIF / 随机元数据）；重复发送同一张图 MUST NOT 产生不同的 data URL 字节，以便 provider 的 prompt cache 前缀稳定。派生图 SHALL 以内容寻址缓存：键 = 源附件名（已是内容哈希）+ 上限，落 `<config_dir>/harness/attachments/<vault 稳定 id>/derived/<源名去扩展名>-l2576.webp`，原子写、已存在即复用；缓存损坏 / 缺失时 SHALL 重新生成。缓存 MUST NOT 进 vault、MUST NOT 进 JSONL / wire / 草稿 / 快照；删除缓存只导致重算，MUST NOT 影响原图。
 
 降采样 SHALL 只发生在 `expand_image_refs` 这一条展开路径上：真 client（Responses / Chat Completions）与 mock SHALL 收到同一份降采样字节，MUST NOT 在 provider 适配器、前端或 mock 各写一份。
 
@@ -76,10 +76,10 @@ harness composer SHALL 支持粘贴剪贴板图片：含 `image/*` 时拦截粘�
 
 解码 / 缩放 / 编码失败 SHALL 以既有人话错误收口并终止本轮发送，MUST NOT 静默退回原图发送、MUST NOT 静默缺图。派生只发生在含图片引用的请求上；纯文本请求 MUST NOT 读取附件目录或创建缓存目录。派生图生成 MUST NOT 进入文档打开路径（ADR 0002 §6 性能合同）；缓存命中时发送路径只做一次文件读取与 base64 编码。
 
-#### Scenario: 大图按长边降到 1568
+#### Scenario: 大图按长边降到 2576
 
 - **WHEN** 发送一张 3840×2160 的图片附件
-- **THEN** wire 上的 data URL 解码后长边为 1568、短边为 882（保持纵横比），格式为无损 WebP；原图文件字节与 mtime 不变
+- **THEN** wire 上的 data URL 解码后长边为 2576、短边为 1449（保持纵横比），格式为无损 WebP；原图文件字节与 mtime 不变
 
 #### Scenario: 小图不放大、原字节发送
 
@@ -93,8 +93,8 @@ harness composer SHALL 支持粘贴剪贴板图片：含 `image/*` 时拦截粘�
 
 #### Scenario: 纵横比与取整
 
-- **WHEN** 发送一张 1170×2532 的竖屏截图
-- **THEN** 长边为 2532→1568，短边为 725（round(1170×1568/2532)），宽高比与取整公式一致；不裁切、不补边
+- **WHEN** 发送一张 1440×3200 的竖屏截图
+- **THEN** 长边为 3200→2576，短边为 1159（round(1440×2576/3200)），宽高比与取整公式一致；不裁切、不补边
 
 #### Scenario: 所有 wire 收到同一份派生字节
 
@@ -105,6 +105,11 @@ harness composer SHALL 支持粘贴剪贴板图片：含 `image/*` 时拦截粘�
 
 - **WHEN** 附件字节在解码 / 缩放 / 编码阶段失败
 - **THEN** 本轮以既有人话错误收口、零 provider 请求；MUST NOT 把原图直接发出，MUST NOT 缺图继续
+
+#### Scenario: 长边上限不等于 token 上限
+
+- **WHEN** 发送一张 2000×1500 的图片附件，当前模型属 Claude 标准档
+- **THEN** Lumir 不降采样（长边 2000 ≤2576，原字节发送）；provider 端仍会按标准档视觉 token 预算缩到约 1269×952；系统 MUST NOT 声称模型看到了 2000×1500
 
 #### Scenario: 模型标签与卡内读数不变
 

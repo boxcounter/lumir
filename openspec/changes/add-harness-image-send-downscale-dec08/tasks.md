@@ -2,12 +2,12 @@
 
 ## 1. 派生算法与缓存
 
-- [ ] 1.1 在 `src-tauri/src/harness/attachments.rs`（或同层小模块）定义唯一常量 `ATTACHMENT_LONG_EDGE_CAP = 1568` 与纯函数
+- [ ] 1.1 在 `src-tauri/src/harness/attachments.rs`（或同层小模块）定义唯一常量 `ATTACHMENT_LONG_EDGE_CAP = 2576` 与纯函数
       `downscaled_dimensions(width, height) -> Option<(u32, u32)>`：长边 ≤ 上限返回 `None`；否则长边 = 上限、短边 = `round(短边 × 上限 / 长边)`
       且 ≥ 1；不放大、不裁切、不改纵横比。
 - [ ] 1.2 派生图编码：解码源字节 → 按目标尺寸缩放（确定性算法，如 Lanczos3）→ 无损 WebP（复用 `fs_io::transcode_png_to_webp` 的编码口径，
       必要时抽共用函数）；不写时间戳 / EXIF / 随机元数据。
-- [ ] 1.3 缓存落点：`<config_dir>/harness/attachments/<vault 稳定 id>/derived/<源名去扩展名>-l1568.webp`；原子写（tmp + rename），
+- [ ] 1.3 缓存落点：`<config_dir>/harness/attachments/<vault 稳定 id>/derived/<源名去扩展名>-l2576.webp`；原子写（tmp + rename），
       已存在且可解码即复用；损坏 / 缺失时重新生成；目录只在首次生成时创建。
 - [ ] 1.4 失败路径：解码 / 缩放 / 编码失败返回既有人话 `CommandError`（`attachment_decode_failed` / `attachment_encode_failed` 一类），
       `expand_image_refs` 原样向上传播；MUST NOT 退回原图字节。
@@ -23,8 +23,8 @@
 
 ## 3. 单测与反向必红
 
-- [ ] 3.1 尺寸矩阵：3840×2160 → 1568×882、1170×2532 → 725×1568、2000×2000 → 1568×1568、800×600 → 原字节、
-      1×5000 → 1×1568、长宽相等 / 奇数边各一例；逐例断言输出尺寸与纵横比。
+- [ ] 3.1 尺寸矩阵：3840×2160 → 2576×1449、1440×3200 → 2576×1159、3000×3000 → 2576×2576、2000×1500 → 原字节、
+      800×600 → 原字节、1×5000 → 1×2576、长宽相等 / 奇数边各一例；逐例断言输出尺寸与纵横比。
 - [ ] 3.2 确定性：同一源字节连续编码两次、模拟缓存删除后重新生成，产物 SHA-256 相同；不同源字节产物不同。
 - [ ] 3.3 缓存：第二次发送不重新编码（可用编码调用计数 / 文件 mtime 断言）；手工损坏缓存后重新生成；删除缓存只重算。
 - [ ] 3.4 wire 一致性：同一张需要降采样的图分别经 Responses、Chat Completions 与 mock 展开，data URL 哈希相同。
@@ -34,7 +34,7 @@
 ## 4. 验收与真机
 
 - [ ] 4.1 新增真机验收场景 910（`scripts/acceptance/scenarios/910-harness-image-send-downscale.md`）：在合成 vault 粘贴 / 引用一张
-      3840×2160 合成图，经 mock provider 发送；断言 mock 收到的 data URL 解码后长边 1568、原图文件字节与 mtime 不变、
+      3840×2160 合成图，经 mock provider 发送；断言 mock 收到的 data URL 解码后长边 2576、原图文件字节与 mtime 不变、
       JSONL 只含引用、transcript 卡片宽高仍是 3840×2160。
 - [ ] 4.2 场景 910 的反向必红：把上限改回不降采样或把 mock 记录改错时判红。
 - [ ] 4.3 视觉：无 UI / CSS 改动，预期无基线变化；若 DOM / 样式意外变化，本地跑 `scripts/gate.sh visual`，需要新基线时停手交 Alex 过目。
