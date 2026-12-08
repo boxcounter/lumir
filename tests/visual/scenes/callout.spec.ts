@@ -2,10 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { syntaxTree } from "@codemirror/language";
 import { GFM } from "@lezer/markdown";
 import { detectCallout } from "../../../src/preview/callout";
 import type { CalloutInfo } from "../../../src/preview/callout";
+import { completeTree } from "../../unit/syntax-tree";
 import { stubTauri } from "./tauri-stub";
 
 // Callout 渲染（foundation-markdown P1，M109）：Obsidian [!type] 语法。
@@ -17,11 +18,14 @@ import { stubTauri } from "./tauri-stub";
 // ---------------------------------------------------------------------------
 
 function calloutsIn(docText: string): CalloutInfo[] {
-  const state = EditorState.create({
+  // 与 tests/unit 同一坑（tests/unit/syntax-tree.ts 文件头）：`ensureSyntaxTree` 只推进
+  // ParseContext，不刷新 `Language.state` 的 field 快照；这里后续读 `syntaxTree(state)`，
+  // 不刷新就会读到旧快照。本 spec 是 Playwright 的 Node 侧执行，可直接共享 unit 层 helper：
+  // completeTree 分片重试到整篇 + 空事务刷新快照 + 断言快照身份 === context 树。
+  const state = completeTree(EditorState.create({
     doc: docText,
     extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })],
-  });
-  ensureSyntaxTree(state, state.doc.length, 1000);
+  }));
   const infos: CalloutInfo[] = [];
   syntaxTree(state).iterate({
     enter(ref) {
