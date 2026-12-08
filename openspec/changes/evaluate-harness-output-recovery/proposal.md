@@ -134,6 +134,8 @@
 - 本提案成功与否，不看三项是否上线，而看**判据是否足以让「采纳 / 拒绝」都不靠事后解释**。
 - 任一项的结论只有三种：`adopt`（达到预注册采纳阈值）、`reject`（达到拒绝阈值或方向相反）、
   `undecided`（样本不足 / 证据缺口）。第三种 MUST NOT 被写成前两种。
+- **未达采纳阈值且 `undecided` 的成因均不成立时，记 `reject`**（与 design §6.6 结尾「任一项未达阈值：按原因记 `reject` 或
+  `undecided`」对齐；2026-12-08 Alex「补那句」批准，补于三项结论之后，B / A 的结论按此口径不变）。
 - 离线判据全绿只写「形状合同成立」；收益类断言一律等真实 provider 数据，未跑之前写「未验证」。
 
 ## 关联材料
@@ -143,3 +145,24 @@
 - 工具集边界原则：`docs/adr/0007-ai-positioning-probe.md` Decision 7
 - 流程与制品约定：`docs/process/openspec-workflow.md`；反复踩坑清单：`REVIEW.md`
 - 本提案的详细设计（候选定义、fixture、矩阵、判据）：同目录 `design.md`
+
+## 节点 2：归档记录
+
+**归档前（五要件）** — 2026-12-08：
+
+1. **方案已批准**：节点 1 Alex 2026-12-08「可以做，请你安排这件事的时候始终只用 claude-opus-5-5 这个模型。」（见文首评审记录）；被测模型补充
+   「deepseek-flash 和 claude-opus-5-5 是我在 Lumir 里常用的模型」⇒ design §6.2 修订；结论口径补句见上节（Alex「补那句」）。
+2. **独立 reviewer**：实验分支离线判据评审 A r2 / B r1 / C r2、运行器评审 B r1–r4 / A r1 / C r1、结果审计 B / A（`.tower/comms/reviews/`）；
+   本 change 制品的归档评审〔待回填〕。
+3. **tasks**：除第 8 组（不执行，原因就地写明）与第 9.1 / 9.3 / 10 组（归档动作）外全部勾选。
+4. **门禁与证据**：本 change 零产品代码（实验代码只在不合入的 `exp/harness-output-recovery-{a,b,c}-dec08` 分支）；结论与证据见 tasks 7.4，
+   证据根 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/`（retro、offline、smoke、tier1、tier2、{a,b,c}-deviations.md）。
+5. **规格对账**：新增 capability `harness-tool-evaluation`（4 条 ADDED，无 MODIFIED）；`validate --all --strict` 与 docs-check〔待回填〕。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 不适用（方法学 change，零产品代码） | 实验分支见 tasks 第 5 组 |
+| released | 不适用 | — |
+| machine PASS | 〔待回填〕 | — |
+| native PASS | 不适用（第 8 组不执行） | tasks 8.1 |
+| archived | 否：待归档 | 归档后回填 |

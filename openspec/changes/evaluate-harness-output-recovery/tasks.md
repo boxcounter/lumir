@@ -109,7 +109,10 @@
 ## 9. 收尾
 
 - [ ] 9.1 独立评审（clean / merge，绑定当前 tip）
-- [ ] 9.2 按实验结果决定：采纳项另立实现 change；拒绝项记录不排期；`undecided` 保留矩阵待窗口
+- [x] 9.2 按实验结果决定：采纳项另立实现 change；拒绝项记录不排期；`undecided` 保留矩阵待窗口
+      —— 2026-12-08：无采纳项；A / B `reject`，不排期（可重启条件见 7.4）；C `undecided`，Alex 原话「C 收尾」——不按故障注入重新预注册，
+      实验分支、离线 fixture 与矩阵随本 change 归档留档，重启须新 change 与新预注册。另由实验现场发现的 `cli_run` 后台进程卡死问题已按 Alex
+      「cli_run 修」另立 change `fix-cli-run-timeout-whole-call-dec08`；SHELL_META 对 `rg 'a|b'` 的保守归写 Alex「rg 不修」
 - [ ] 9.3 若归档本 change：手写新 capability 的 Purpose（归档会写 `TBD - created by archiving change` 占位），
       再跑 `validate --all --strict` 与归档后审计 `--archived` 至 PASS
 
