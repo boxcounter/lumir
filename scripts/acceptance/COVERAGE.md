@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：336
-- 验收项（不同 item 编号）：302
-- 分档：core 38 / full 288 / bundle 5 / evidence 5（full 批 = 全部 336 个，含其余各档）
+- 场景：337
+- 验收项（不同 item 编号）：303
+- 分档：core 38 / full 289 / bundle 5 / evidence 5（full 批 = 全部 337 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -318,5 +318,6 @@
 | 907 | `907-harness-steer-cancel` | 收件箱撤回：气泡消失、原文回填 composer、留存文件逐字节不变 | core |
 | 908 | `908-harness-steer-preempt-with-tool-calls` | 带 tool call 的流式抢占：流式中止、调用项保留并合成配对输出、无悬空对、同轮继续 | core |
 | 909 | `909-harness-steer-preempt-thinking-only` | 思考中被抢占但无正文：不挂「已按你的消息转向」标注、同轮继续 | core |
+| 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
