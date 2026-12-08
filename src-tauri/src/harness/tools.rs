@@ -3391,6 +3391,75 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// 直接子进程自己关掉 stdout / stderr 后继续运行：管道早已没有写端，EOF 立刻到，调用只剩「等直接子进程
+    /// 退出」这一件事——它必须同样卡在截止时间返回 `cli_timeout`（不是阻塞到子进程退出后返回成功信封）。
+    /// 钉住 `poll_cli_child_exited` 的判别：`WNOHANG` 下 `waitid` 返回 0 只表示「调用成功」，
+    /// 子进程真的退出了才看 `si_pid`；把 0 当成「已退出」会让正常完成路径上没有截止时间的 `child.wait()`
+    /// 一直阻塞（评审 r2 的 m5 变异体）。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_timeout_covers_direct_child_that_closed_its_pipes_and_keeps_running() {
+        let (root, policy) = fixture_vault("cli-closed-pipes");
+        // exec 换成 sleep 后它就是直接子进程本身（pid 不变），child.pid 因此就是被杀、被回收的那个。
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "echo $$ > child.pid; exec >&- 2>&-; sleep 9",
+            TEST_TIMEOUT_MS,
+        );
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        let message = out.value["message"].as_str().unwrap();
+        assert!(
+            message.contains("超时（") && !message.contains("主进程已退出"),
+            "直接子进程仍在运行，应走「超时」文案：{out:?}"
+        );
+        assert!(
+            elapsed.as_millis() >= TEST_TIMEOUT_MS
+                && elapsed < std::time::Duration::from_millis(TEST_TIMEOUT_MS as u64) + TEST_MARGIN,
+            "调用必须在截止时间附近返回，实际 {elapsed:?}"
+        );
+        assert_reaped(read_pid_file(&root, "child.pid"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 同一次调用里既有已重定向 stdio 的后台进程，也有握管道的后台进程：走超时清理时整组被杀，两个都不再
+    /// 存活（spec「超时清理连同已重定向 stdio 的后台进程一并终止」）。与「正常返回时不清理已重定向进程」
+    /// （`cli_run_leaves_descendant_that_released_the_pipes_alone`）合起来，钉住「超时才清理」的边界。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_timeout_also_kills_redirected_background_process_in_the_group() {
+        let (root, policy) = fixture_vault("cli-mixed-bg");
+        let (out, _) = run_sh(
+            &root,
+            &policy,
+            "sleep 9 >/dev/null 2>&1 & echo $! > r.pid; sleep 9 & echo $! > h.pid; echo out",
+            TEST_TIMEOUT_MS,
+        );
+        let mut redirected = KillOnDrop {
+            pid: read_pid_file(&root, "r.pid"),
+            armed: true,
+        };
+        let mut holder = KillOnDrop {
+            pid: read_pid_file(&root, "h.pid"),
+            armed: true,
+        };
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        assert!(
+            !still_alive_after_grace(holder.pid),
+            "握管道的后台进程 {} 必须被清理",
+            holder.pid
+        );
+        assert!(
+            !still_alive_after_grace(redirected.pid),
+            "已重定向 stdio 的后台进程 {} 仍在进程组内，超时时必须一并终止",
+            redirected.pid
+        );
+        redirected.disarm();
+        holder.disarm();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// 没有后代的普通超时：行为照旧（`cli_timeout`、截止时间附近返回）。
     #[cfg(unix)]
     #[test]

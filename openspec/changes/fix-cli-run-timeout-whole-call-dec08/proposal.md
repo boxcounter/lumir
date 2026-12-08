@@ -69,7 +69,7 @@
   只有工具描述里的「默认 60 秒超时，输出截断会标注」，所以是 ADDED 而非 MODIFIED。
 - **影响的代码**：
   - `src-tauri/src/harness/tools.rs`：`cli_run` 的等待循环、读线程回传、超时清理；新增 `kill_cli_process_group`；
-    测试 7 项。
+    测试 9 项。
   - `src-tauri/Cargo.toml` / `Cargo.lock`：`libc` 作为 unix 直接依赖（锁文件里已有，零新增版本）。
 - **关联约束**：ADR 0007 工具集边界（不新增工具）；REVIEW.md「断言等价于子串，没有区分度」条（测试逐条反向必红）。
 - **不影响的既有行为**：正常调用的退出码、stdout / stderr、截断标注、argv 直传、工作目录与 PATH 注入、

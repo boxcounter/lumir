@@ -66,7 +66,7 @@ loop:
 这与 `resolve_path_via_shell` 已用的「线程读 + 通道回传 + 只等到截止时间」是同一形态。
 
 完成判据是「直接子进程已退出（只探测、未回收）**且** 两条管道 EOF」，截止时间同时约束这两件事，所以现场 (a)（子进程已退出）
-与现场 (b)（子进程超时被杀）走的是同一个超时分支，message 按 `exit_status` 有无区分文案。
+与现场 (b)（子进程超时被杀）走的是同一个超时分支，message 按 `child_exited`（直接子进程是否已退出）区分文案。
 
 `timeout_ms` 参数化为 `cli_run_within`：生产恒为 `CLI_TIMEOUT_MS`，参数只服务测试用短超时，不对模型暴露。
 
@@ -87,7 +87,7 @@ loop:
 | pgid 复用 | 直接子进程退出后保持僵尸（`WNOWAIT`），直到 `killpg` 之后才回收；僵尸占着 pid，组号在 `killpg` 之前不可能被复用 | 已加固，测试固化（`cli_run_keeps_exited_child_as_zombie_until_group_is_killed`） |
 | 终端 Ctrl-C（仅 dev） | 子进程不再属于终端的前台进程组：从终端起的 `pnpm tauri dev` 里 Ctrl-C 结束 dev app 时，正在运行的 cli_run 进程组不会随之结束；app 一起没了，没有超时来清理，该进程组会跑到自己退出为止（写管道时可能收到 SIGPIPE，不写输出的进程如 `sleep 300` 会一直活着）。改前子进程与 app 同在前台组，一起收到 SIGINT | 接受：只影响从终端起的 dev 实例，GUI 启动的 app 无控制终端不受影响；不为它引入额外清理机制 |
 | 读控制终端（仅 dev） | 从终端起的 dev 实例里，读 tty stdin 的子进程在后台进程组里会收到 SIGTTIN 被挂起；改前它在前台组里能直接读到终端输入 | 接受：dev 专有；挂起的进程到截止时间仍被 `SIGKILL` 清理，不影响超时合同 |
-| 已重定向 stdio 的后台进程 | 不握管道、不拖调用：**正常返回路径上**调用秒回、不清理它。若同一次调用另有握管道的后代拖到超时，`killpg` 会把仍在组内的它一并杀掉（评审 r1 混合探针实证） | 测试固化正常返回一侧（`cli_run_leaves_descendant_that_released_the_pipes_alone`）；超时一侧在 spec 里写明；这是「超时清理整个进程组」裁决的直接后果 |
+| 已重定向 stdio 的后台进程 | 不握管道、不拖调用：**正常返回路径上**调用秒回、不清理它。若同一次调用另有握管道的后代拖到超时，`killpg` 会把仍在组内的它一并杀掉（评审 r1 混合探针实证） | 测试固化两侧：正常返回不清理（`cli_run_leaves_descendant_that_released_the_pipes_alone`）、超时一并清理（`cli_run_timeout_also_kills_redirected_background_process_in_the_group`）；这是「超时清理整个进程组」裁决的直接后果 |
 
 ## 5. 测试策略
 
@@ -103,6 +103,9 @@ loop:
 | `cli_run_leaves_descendant_that_released_the_pipes_alone` | 已释放管道的后台进程：调用秒回、进程仍活着 |
 | `cli_run_keeps_exited_child_as_zombie_until_group_is_killed` | 截止时间前，已退出的直接子进程保持僵尸（`ps` 读到 Z）；调用返回后它已被回收、孙进程已死 |
 
+| `cli_run_timeout_covers_direct_child_that_closed_its_pipes_and_keeps_running` | 直接子进程自己关掉 stdout / stderr 后继续运行：仍在截止时间返回 `cli_timeout`（「超时（」文案），子进程已回收。钉住 `waitid` 的 `si_pid` 判别（`WNOHANG` 返回 0 不等于已退出） |
+| `cli_run_timeout_also_kills_redirected_background_process_in_the_group` | 超时清理时，已重定向 stdio 的后台进程与握管道的后台进程都被终止 |
+
 超时路径的两条测试（现场 a、b）另断言直接子进程在返回后**不是僵尸**（回收未漏）。
 
 **防挂住**：孙进程是 `sleep 9`，远长于测试超时（1.5 秒）+ 余量；回退到旧实现时调用在 ~9 秒后返回，
@@ -112,7 +115,7 @@ loop:
 **反向必红**（逐条，读数见 tasks 2.3 与 `.local/probes/cli-timeout-dec08/`）：
 旧实现整体回放（红：现场 a、b 两条）；仅去掉 `killpg`（红：a、b 与僵尸窗口测试）；丢弃 stderr、退出码强置 0、
 截断少一字符、截断边界 `>` 改 `>=`、正常返回路径也 `killpg`（各自红对应那一条）；超时后不 `wait`（评审 m3，
-红：a、b 与僵尸窗口测试的「未回收」）；探测时提前 `try_wait` 回收（红：僵尸窗口测试）。
+红：a、b 与僵尸窗口测试的「未回收」）；探测时提前 `try_wait` 回收（红：僵尸窗口测试）；评审 r2 补：把 `waitid` 在 `WNOHANG` 下的返回 0 当成已退出（m5，红：「子进程关掉管道后继续运行」测试）；去掉 `killpg` 对混合后台进程测试同样判红。
 
 ## 6. 真机场景
 
