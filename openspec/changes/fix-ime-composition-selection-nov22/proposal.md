@@ -36,3 +36,23 @@ IME 组合期间 CodeMirror 可用非空 `selection.main` 跟踪 marked text。�
 - 影响的 specs：editor-live-preview。
 - 影响的代码：共享编辑器选区呈现、Quote to chat 浏览器回归。
 - 关联合同：选区可见范围、列表 L6 组合输入一致性、真实 vault 只读。
+
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「节点 2 五要件」「状态分列」。
+
+**归档前（五要件）** — 2026-12-08：
+
+1. **方案已批准**：节点 1 见文首评审记录（Alex 认可「保留摘录手势组合期闸门，并在共享编辑器层分离组合范围与作者选区」）；实现期未扩 scope。
+2. **独立 reviewer clean / merge**：〔待回填〕
+3. **tasks**：全部勾选；3.3 以 Alex 2026-12-08 原话「没有见过了。」作证，未另做隔离实例复验（就地写明）。
+4. **门禁与真机证据**：master quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（2026-12-08，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/ime-archive-dec08-gate-quick.log`）；本 change 无视觉文件改动、不更新基线；native：不适用自动化（原生 TSM 无自动化通道），以 Alex 日常使用陈述作证。
+5. **规格对账**：`openspec-archive-check --change fix-ime-composition-selection-nov22` PASS（1 条 MODIFIED，对比 27 段，无静默丢段；队列条目唯一）；`validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 提交 `83b812b6`（2026-11-22） |
+| released | 是：0.15.0 起 | `.local/releases/release-0.15.0/index.md` |
+| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/ime-archive-dec08-gate-quick.log`） |
+| native PASS | 不适用自动化；Alex 日常使用陈述 | tasks 3.3 |
+| archived | 否：待归档 | 归档后回填 |
