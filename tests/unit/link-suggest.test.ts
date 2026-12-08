@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { EditorState, type Extension } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
-import { ensureSyntaxTree, syntaxTreeAvailable } from "@codemirror/language";
+import { syntaxTreeAvailable } from "@codemirror/language";
 import {
   acceptTargetForPath,
   buildLinkSuggestions,
   findLinkSuggestTrigger,
 } from "../../src/link-suggest.ts";
+import { completeTree } from "./syntax-tree.ts";
 
 function stateAt(doc: string, head = doc.length, options: { anchor?: number; readOnly?: boolean } = {}): EditorState {
   const extensions: Extension[] = [markdown({ base: markdownLanguage, extensions: [GFM] })];
@@ -199,9 +200,12 @@ test("已有候选时语法树暂不可用仍重算 query，且不绕过关闭�
     query: "si",
   });
 
-  ensureSyntaxTree(opened, opened.doc.length, 1000);
-  assert.equal(syntaxTreeAvailable(opened, head), true);
-  assert.equal(findLinkSuggestTrigger(opened, { focused: true })?.query, "si");
+  // 迭代到解析完成的判据：单次墙钟预算在机器忙时落空（2026-12-08 现场）就会让
+  // `syntaxTreeAvailable` 假 false、或快照仍残缺让被测函数返回 null。completeTree 分片重试
+  // 到整篇、刷新 field 快照并断言覆盖整篇（见 tests/unit/syntax-tree.ts 文件头）。
+  const parsed = completeTree(opened);
+  assert.equal(syntaxTreeAvailable(parsed, head), true);
+  assert.equal(findLinkSuggestTrigger(parsed, { focused: true })?.query, "si");
 
   for (const suffix of ["[", "![[si", "[[s|i"]) {
     const closed = stateAt(`${prefix}${suffix}`);
@@ -242,10 +246,13 @@ test("大库与 1MB 文档：万文件过滤保持在 100ms 内、当前行触�
 
   const prefix = "ordinary text\n".repeat(76_000);
   const doc = `${prefix}[[note`;
-  const state = stateAt(doc);
-  ensureSyntaxTree(state, doc.length, 1000);
+  // 解析完成必须先于计时且与负载解耦：单次 `ensureSyntaxTree(..., 1000)` 在机器忙时预算落空，
+  // 快照 / `syntaxTreeAvailable` 随之不可用，被测函数返回 null，断言就在 `trigger?.query` 上
+  // 读 undefined（2026-12-08 观察到 2291ms 的那次）。completeTree 分片重试到整篇、刷新快照并
+  // 断言覆盖整篇；计时仍只量 `findLinkSuggestTrigger` 本身，不含解析。
+  const parsed = completeTree(stateAt(doc));
   const triggerStarted = performance.now();
-  const trigger = findLinkSuggestTrigger(state, { focused: true });
+  const trigger = findLinkSuggestTrigger(parsed, { focused: true });
   const triggerMs = performance.now() - triggerStarted;
   assert.equal(trigger?.query, "note");
   assert.ok(triggerMs < TRIGGER_BUDGET_MS, `1MB 文档当前行触发 ${triggerMs.toFixed(2)}ms 超过预算 ${TRIGGER_BUDGET_MS}ms`);
