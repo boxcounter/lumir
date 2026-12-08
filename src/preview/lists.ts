@@ -7,6 +7,7 @@ import { EDITOR_FONT_FAMILY_TOKEN } from "../typography";
 import { pointerPressFrame, revealSelection } from "./reveal-gate";
 import { t } from "../copy";
 import { scheduleCompositionSettle } from "../composition-settle";
+import { containerChainAt } from "./containers";
 
 type Node = ReturnType<typeof syntaxTree>["topNode"];
 type Tree = ReturnType<typeof syntaxTree>;
@@ -28,10 +29,11 @@ export interface ListLineInfo {
   readonly first: boolean;
   /** 本行是否按列表项行渲染（加 `cm-lp-list-line` / 吞掉行首源码空白）。
    *
-   *  非首行 + 行首无源码空白（文档第 1 列即非空白，`offset === 0`）+ 解析进项内段落
-   *  = CommonMark 的 **lazy continuation**：按顶层段落渲染在行首（MUST NOT 继承
-   *  `--lp-list-body`），与 Obsidian live preview 编辑层一致（合同 L1）；带源码缩进的
-   *  真续行与项首行渲染不变（L2）。 */
+   *  非首行 + 容器前缀之后无源码缩进 + 解析进项内段落 = CommonMark 的 **lazy continuation**：
+   *  按所在容器的段落渲染在容器内容左缘（MUST NOT 继承 `--lp-list-body`），与 Obsidian live
+   *  preview 编辑层一致（合同 L1）；带源码缩进的真续行与项首行渲染不变（L2）。顶层的「容器
+   *  前缀」为空，判据即「文档第 1 列非空白」；引用里是「每层 `>` 加至多一个分隔空白之后没有
+   *  缩进」（`> - a\n> b` 的第二行，change fix-quote-nesting-layout-dec08：L1 平移进容器）。 */
   readonly rendered: boolean;
 }
 
@@ -67,7 +69,38 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   }
   const mark = node.getChild("ListMark");
   const first = mark !== null && doc.lineAt(mark.from).from === line.from;
-  return { offset, item: node, first, rendered: first || (body && offset > 0) };
+  return { offset, item: node, first, rendered: first || (body && indentAfterQuotePrefix(line.text) > 0) };
+}
+
+/** 行首容器前缀之后的源码缩进宽（**列数**）：跳过行首空白与每一层 `>`，每层 `>` 之后的第一列是
+ *  标记自己的分隔符，返回最后一层之后剩下的缩进列数。tab 按 CommonMark §2.2 展开到 4 列制表位：
+ *  `>` 后紧跟 tab 时 tab 占 3 列、其中 1 列是分隔符，剩 2 列算缩进（`> - a` / `>\tb` 的第二行
+ *  因此是真续行，评审 r1 P3-2）。不在引用里时 = 行首空白的列数（顶层判据的真假逐值不变）。 */
+function indentAfterQuotePrefix(text: string): number {
+  let pos = 0;
+  let col = 0;
+  const advance = () => {
+    col += text[pos] === "\t" ? 4 - (col % 4) : 1;
+    pos++;
+  };
+  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) advance();
+  if (text[pos] !== ">") return col;
+  let indent = 0;
+  while (text[pos] === ">") {
+    advance();
+    // 分隔符只吃一列：空格整个吃掉；tab 吃掉其中一列，余下的列算缩进。
+    let carry = 0;
+    if (text[pos] === " ") advance();
+    else if (text[pos] === "\t") {
+      const before = col;
+      advance();
+      carry = col - before - 1;
+    }
+    const start = col;
+    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) advance();
+    indent = carry + (col - start);
+  }
+  return indent;
 }
 
 /** 行首列表 marker 的文本级解析结果。
@@ -619,9 +652,16 @@ interface GroupContext {
   readonly depth: number;
 }
 
+/** 同一容器内的父列表。引用 / callout（Blockquote）是**容器边界**：引用里的列表从顶层起算
+ *  （深度 1、内容列从引用内容左缘起），即使引用本身嵌在列表项里——容器内容按顶层文档排版再平移
+ *  （change fix-quote-nesting-layout-dec08，容器平移不变量）。此前跨过 Blockquote 认外层列表为
+ *  父组，`- a\n  > - b` 的 b 按第 2 层算缩进与 glyph，比引用段落右缩一档。 */
 function parentList(list: Node): Node | null {
   let parent = list.parent;
-  while (parent && !isList(parent)) parent = parent.parent;
+  while (parent && !isList(parent)) {
+    if (parent.name === "Blockquote") return null;
+    parent = parent.parent;
+  }
   return parent;
 }
 
@@ -1313,6 +1353,24 @@ class ListLayout {
     return true;
   }
 
+  /** 列表项里的引用 / callout 行：写出每段的项正文列像素值 `--lp-ctx<k>`（第 k 层竖线之前那一段
+   *  最内的列表项），livePreview 的 quoteLineDecoration 按同一份 `containerChainAt` 引用这些变量
+   *  合成竖线位置与行盒 margin（change fix-quote-nesting-layout-dec08）。像素值 = 该项所在组的
+   *  `body × unit`，与该项真续行的内容列同一份写值；组未就绪时不写（变量 fallback 0，就绪后
+   *  下一次 build 收敛）。 */
+  private containerOffsets(view: EditorView, line: Line, decorations: Range<Decoration>[]): void {
+    if (!this.units) return;
+    const chain = containerChainAt(this.tree, line);
+    const style: string[] = [];
+    chain.items.forEach((item, k) => {
+      if (!item?.parent) return;
+      const group = this.group(item.parent, view.state, item);
+      if (!group) return;
+      style.push(`--lp-ctx${k}:${group.body * this.units![Math.min(group.depth, 3) - 1]}px`);
+    });
+    if (style.length > 0) decorations.push(Decoration.line({ attributes: { style: style.join(";") } }).range(line.from));
+  }
+
   private build(view: EditorView) {
     this.pending = false;
     const decorations: Range<Decoration>[] = [];
@@ -1330,6 +1388,7 @@ class ListLayout {
       while (line.from <= range.to) {
         if (!seen.has(line.from)) {
           seen.add(line.from);
+          this.containerOffsets(view, line, decorations);
           const render = listLineRender(this.tree, doc, line, this.units !== null && cursorOnLine(line));
           const info = render.info;
           // 活动无空格真空项（change require-list-marker-separator-dec05）：与 lazy

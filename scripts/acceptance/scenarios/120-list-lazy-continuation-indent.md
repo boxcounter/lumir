@@ -170,5 +170,7 @@ Alex 报告原话：「当我在列表删掉空 item（也就是在原有的 lis
 - **键盘注入会整批丢键**（REVIEW.md 「键盘注入丢键」条）。⌃N / ⌃E / Enter / ⌘S 都是 chord 或单键盲发，
   红了先按丢键复跑一次再判产品缺陷：`^- $/` 那条红 ⇒ 定位键或 Enter 丢了（产品没被碰到）；
   `^x$` 那条红而文件里**任何一行都没变** ⇒ `x` 丢了；文件里变了但不在期望行 ⇒ 先查落点。
-- **不覆盖**：① 引用块内的 lazy continuation（`> - a` 后紧邻 `> b`，合同 `docs/specs/lists.md`
-  已知边界一）；② lazy 行带 1–3 个空格缩进的形态（合同已知边界二）；③ 光标/选区的像素位置。
+- **不覆盖**：① 引用块内的 lazy continuation（`> - a` 后紧邻 `> b`；合同已并入 `docs/specs/lists.md`
+  L1 的「容器内」段，判据在 chromium 属性测试 `tests/visual/scenes/quote-list-geometry.spec.ts` 的 N4，
+  本场景不判）；② lazy 行带 1–3 个空格缩进的形态（合同已知边界「lazy 行带 1–3 个空格缩进」）；
+  ③ 光标/选区的像素位置。
