@@ -275,7 +275,7 @@ Non-goals 已否决的手段（不是 `position: fixed`、不是 `overflow: hidd
 | released | 是：0.21.2 | 版本提交 `1412459479231d947ff674aefd66f898c0d998bc`；release index `.local/releases/release-0.21.2/index.md`；`PACK RESULT: PASS`、`VERIFY RESULT: PASS`，sha256 `2d9a37e87b31ad4b220603156eb5f391fdc64c8f481cd42957085e30f6b6af29` |
 | machine PASS | **是（实现合并机器判据；不等于归档放行）** | 完整视觉门禁 **`GATE RESULT: 15/15 PASS（SKIP 0）`**，exit 0，visual-regression 1455s，日志 `.local/probes/overscroll-root/gate-visual.log`；未更新基线。该门禁启动早于评审后的探针改动，视觉产品 / 场景未再改。评审后最新工作区 quick **`GATE RESULT: 13/13 PASS（SKIP 0）`**，exit 0，日志 `.local/probes/overscroll-root/gate-quick-final.log`；验收自测 359/359 PASS（`check-suite-review-fixes.log`）。K3 clean/merge 绑定 `6eea453e`，合并 `af7a3d4e`；功能与版本提交 CI 均 SUCCESS |
 | native PASS | **是（编排方定的有限矩阵，全部行成立）** | **2026-12-08 dec08 矩阵**（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/overscroll-root/dec08/README.md`，像素判据 v2：单边界锁定 modeline 上边缘）：16 行 `deltaPx=0` / exit 0——eink / dark 零范围上下；light 520 / 900 / 1440 零范围与 1440 长文到底；dark 双 doc 左右到底；light doc+harness transcript（空态、range 0）；文件树真到底 / 到顶（范围 1771）；大纲（列表到自身底后继续）/ 查找条 / vault 切换浮层（补跑 4 行为 light 主题）；对照根 `auto` `deltaPx=-90` / exit 1。**3.4 回扫**：224 / 26 / 06 / 218 / 14 / 891 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/`），119 / 28 首跑为测试 oracle 缺陷，修正后复跑 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/r2-119-28/`）。**11-30 历史读数**：light 零范围、单 pane 长文、长 transcript 范围 1263、Quick Open 1776、宽表横滚、标题栏（旧判据；`final-guard-short-down` 作废） |
-| archived | 否：待归档 | 归档后回填 |
+| archived | 是 | 归档提交 `0313018f`；`--archived` 2026-12-08 09:02 PASS（0 条 MODIFIED） |
 
 **归档前（五要件）** — 2026-12-08：
 
@@ -288,6 +288,10 @@ Non-goals 已否决的手段（不是 `position: fixed`、不是 `overflow: hidd
    本批未改视觉相关文件，像素层沿用 11-30 完整 visual `GATE RESULT: 15/15 PASS（SKIP 0）`；真机见上表 native 行。
 5. **规格对账**：`node scripts/openspec-archive-check.mjs --change fix-editor-overscroll-shell-nov30` PASS（1 份 delta、0 条 MODIFIED）；
    `validate fix-editor-overscroll-shell-nov30 --strict` PASS；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)` exit 0（2026-12-08）；归档队列条目唯一（`docs/backlog.md`）。
+
+**归档后**：归档提交 `0313018f`（2026-12-08）；包装器输出 `ui-design-system: update` / `+ 1 added` / `Totals: + 1, ~ 0, - 0, → 0` / `Specs updated successfully.`；
+归档后修链 1 处（`proposal.md:125`：`../../../tests/visual/README.md → ../../../../tests/visual/README.md`），`openspec-links: PASS（校验 733 条相对链接，全部可达）`；
+`--archived fix-editor-overscroll-shell-nov30` 09:02 输出 PASS（0 条 MODIFIED，对比 0 段）；归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`。
 
 旧实现的评审（K3 clean/merge、集成 verdict 绑定 `b44a55f0`，`.local/reviews/integration-overscroll-nov30/`）
 只覆盖内层 `contain`，**不覆盖**根层修正；根层追加需要新的独立评审与门禁读数后才能归档。
