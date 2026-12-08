@@ -52,19 +52,19 @@ steps:
   - name: 等卡片出现（落盘 + 插卡 + 缩略图 load 后元信息行补出宽高）
     do: waitFor
     waitFor:
-      has: [" · 96×64"]
+      has: ["/pasted-efc56c60dab4e0af\\.jpg · 96×64/"]
     timeoutMs: 30000
     expect:
       - label: harness pane 自动分栏打开（D368 分隔条在位）
         ax: { has: "分隔条" }
-      - label: composer 出现 JPEG 图片卡片（.jpg 内容寻址名 + 真实宽高——修前这一步是失败态）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.jpg · 96×64/" }
+      - label: composer 出现 JPEG 图片卡片（写死的 fixture 哈希名 + 真实宽高——修前这一步是失败态）
+        ax: { has: "/pasted-efc56c60dab4e0af\\.jpg · 96×64/" }
       - label: 图片卡片带 @ 插入引用钮（与粘贴图片同一形态 D457）
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
-      - label: harness 侧落盘恰一份 .jpg（同一写原语，粘贴入口共用）
-        glob: { dir: "env:harness/attachments/acc-img-jpeg", pattern: "pasted-[0-9a-f]{16}\\.jpg$", exact: 1 }
-      - label: 落盘字节是 JPEG 容器（SOI FFD8）且文件名哈希 = 落盘字节 sha256 前 16 位（原样、不二次编码）
-        bytes: { path: "env:harness/attachments/acc-img-jpeg/pasted-*.jpg", magic: "ffd8", nameHash: true }
+      - label: harness 侧落盘恰一份写死哈希名的 .jpg（同一写原语，粘贴入口共用）
+        glob: { dir: "env:harness/attachments/acc-img-jpeg", pattern: "pasted-efc56c60dab4e0af\\.jpg$", exact: 1 }
+      - label: 落盘名 = fixture 字节 sha256 前 16 位（efc56c60dab4e0af）且字节是 JPEG 容器（SOI FFD8）——实现若二次编码，写死名与 magic 必有一项判红
+        bytes: { path: "env:harness/attachments/acc-img-jpeg/pasted-efc56c60dab4e0af.jpg", magic: "ffd8", nameHash: true }
       - label: vault 根目录零改动（前后 mtime 对比：引用只读 vault）
         file: { path: ".", mtimeUnchangedSince: vault-root }
       - label: 成功路径不产失败留痕（D586 状态行不出现——它是持久的，缺席是稳态读数）
@@ -91,10 +91,10 @@ steps:
       has: ["验收回答：图片已收到。"]
     timeoutMs: 30000
     expect:
-      - label: transcript 图片卡的可访问名含编号 1（卡片徽标与投递标签同源）
-        ax: { has: "/图片 1：pasted-[0-9a-f]{16}\\.jpg/" }
-      - label: 留存图片 part 是 harness 附件引用（.jpg，不是 data URL）
-        file: { path: "env:harness/sessions/acc-img-jpeg/*.jsonl", has: '/"image_url":"lumir-attachment:\/\/pasted-[0-9a-f]{16}\.jpg"/' }
+      - label: transcript 图片卡的可访问名含编号 1 与写死哈希名（卡片徽标与投递标签同源）
+        ax: { has: "/图片 1：pasted-efc56c60dab4e0af\\.jpg/" }
+      - label: 留存图片 part 是写死哈希名的 harness 附件引用（不是 data URL）
+        file: { path: "env:harness/sessions/acc-img-jpeg/*.jsonl", has: '/"image_url":"lumir-attachment:\/\/pasted-efc56c60dab4e0af\.jpg"/' }
       - label: 留存无 base64（引用进留存、展开只在 wire）
         file: { path: "env:harness/sessions/acc-img-jpeg/*.jsonl", not: "data:image" }
       - label: 消息正文不含 vault 源路径（来源只在人侧 hover title）
@@ -115,10 +115,11 @@ living spec「图片摘录到对话」的「格式与失败」段把 `jpeg` 列�
 
 修复只给 `image` 加 `jpeg` feature，不改任何转换 / 命名 / 投递逻辑。本场景因此断言：
 
-1. **落盘形态**：`.jpg` 内容寻址名（`pasted-<hash16>.jpg`）、字节是 JPEG 容器（SOI `FFD8`）、
-   文件名哈希 = 落盘字节 sha256 前 16 位（原样落盘，MUST NOT 二次编码——二次 JPEG 编码会改字节、
-   也就改哈希）；
-2. **卡片**：composer 图片卡显示真实宽高（`pasted-<hash16>.jpg · 96×64`，尺寸来自后端解码结果，
+1. **落盘形态**：落盘名写死为 fixture 字节 sha256 前 16 位（`pasted-efc56c60dab4e0af.jpg`）、
+   字节是 JPEG 容器（SOI `FFD8`）。写死名来自**输入**字节的哈希，实现若把 JPEG 二次编码一遍，
+   落盘字节变、哈希随之变，写死名与 magic 判据都会判红——「原样、MUST NOT 二次编码」因此在
+   真机层有区分度（`nameHash` 只校验文件名与落盘字节自洽，单靠它判不出二次编码）；
+2. **卡片**：composer 图片卡显示真实宽高（`pasted-efc56c60dab4e0af.jpg · 96×64`，尺寸来自后端解码结果，
    正是修前失败的那个解码点）与 @ 引用钮；
 3. **引用只读 vault**：vault 根目录 mtime 前后对比不变；
 4. **留存与投递**：发送后 JSONL 里是 `lumir-attachment://…jpg` 引用、无 `data:image`、正文不含
@@ -130,9 +131,11 @@ living spec「图片摘录到对话」的「格式与失败」段把 `jpeg` 列�
   `HarnessWrittenImage` 的宽高（缩略图 load 后的 `naturalWidth/Height` 对 96×64 的 JPEG 也是
   同一对读数），因此它同时证明「解码成功」与「尺寸正确」。waitFor 用 ` · 96×64`（带前导空格）
   避免命中正文里的其它数字。
-- **原样落盘的判据用 `bytes.nameHash`**：内容寻址哈希按落盘字节算，若实现把 JPEG 再编码一遍，
-  哈希仍等于落盘字节（自洽），所以单靠 nameHash 判不出「二次编码」；配合 `magic: ffd8` 与
-  Rust 单测的逐字节相等（`bytes == jpeg` 输入）才把「原样」判死。
+- **原样落盘靠「写死输入字节的哈希名」判**：fixture 字节固定，sha256 前 16 位是
+  `efc56c60dab4e0af`；glob / 卡片 AX / 附件字节路径 / JSONL 引用全部写死这个名。二次编码会改
+  落盘字节与哈希，写死名必然不匹配（`nameHash` 单独使用只校验文件名的自洽性，判不出二次编码，
+  因此它在这里只是第二道自洽校验，不是主判据）。真机批跑时对这条断言做一次反向必红（把期望
+  哈希改掉一位），读数落证据目录。
 - **vault 零新增用前后 mtime 对比**（同 127 / 222 已踩过的坑）：绝对 0 会被上一场景残留假红。
 - **粘贴入口的覆盖边界（如实登记）**：套件的 `clipboardImage` 只合成 PNG（README「`clipboardImage`」
   条），本场景不新扩 JPEG 剪贴板通道；粘贴入口与引用入口共用 `harness_write_image` 同一个写原语，

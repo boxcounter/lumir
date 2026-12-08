@@ -615,6 +615,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 合成样本表：格式表里声明的每个源 MIME 都必须有一份能解码的样例。表里新增条目而这里
+    /// 没补样例时，下面的表驱动测试会判红（panic 文案直接给补样例的指引）。
+    fn synthetic_sample_for(source_mime: &str) -> Option<Vec<u8>> {
+        match source_mime {
+            "image/png" => Some(tiny_png()),
+            "image/jpeg" => Some(tiny_jpeg()),
+            "image/webp" => {
+                Some(fs_io::transcode_png_to_webp(&tiny_png()).expect("先造一份 webp"))
+            }
+            "image/svg+xml" => Some(
+                br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4" viewBox="0 0 8 4">
+  <rect width="8" height="4" fill="#336699"/>
+</svg>"##
+                    .to_vec(),
+            ),
+            _ => None,
+        }
+    }
+
+    /// 评审 r1 P3-3（change fix-harness-jpeg-attachment-dec08）：格式表与解码能力之间的结构性
+    /// 守卫。`fs_io::ATTACHMENT_TARGETS` 声明「哪些源格式可入库」与「怎么转换」，但解码能力由
+    /// `Cargo.toml` 的 `image` feature 另行声明——本缺陷（表里有 `image/jpeg`，却没开 `jpeg`
+    /// feature，尺寸解码在落盘前失败）正是这两处脱节。本测试遍历**整张表**，每个表项都必须用
+    /// 合成样例走生产写路径 `write_image_to`（`convert_attachment` + `image_dimensions`
+    /// 同一条链）成功出图；表里新增格式而没有样例 → 判红并给出补样例指引。
+    ///
+    /// 反向必红：删掉 `Cargo.toml` 的 `jpeg` feature ⇒ jpeg 表项在这里红。
+    #[test]
+    fn every_attachment_target_decodes_through_the_write_path() {
+        let dir = tmpdir("format-table");
+        for &(source_mime, _conversion, stored_ext) in fs_io::ATTACHMENT_TARGETS {
+            let sample = synthetic_sample_for(source_mime).unwrap_or_else(|| {
+                panic!(
+                    "格式表声明了 {source_mime}，但合成样本表没有它——补一份样例，并确认 \
+                     Cargo.toml 的 image feature 覆盖该格式的解码能力"
+                )
+            });
+            let written = write_image_to(&dir, &fs_io::base64_encode(&sample), source_mime)
+                .unwrap_or_else(|e| {
+                    panic!("{source_mime} 在格式表里声明可入库，但生产写路径失败：{e:?}")
+                });
+            assert!(
+                written.name.ends_with(&format!(".{stored_ext}")),
+                "{source_mime} 的落盘扩展名应为 {stored_ext}，实际 {}",
+                written.name
+            );
+            assert!(
+                written.width > 0 && written.height > 0,
+                "{source_mime} 的尺寸必须可解码"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn write_read_roundtrip_and_dedupe() {
         let dir = tmpdir("write-read");
