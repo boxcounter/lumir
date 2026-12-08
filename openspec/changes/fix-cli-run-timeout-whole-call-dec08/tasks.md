@@ -32,7 +32,7 @@
 
 ## 4. 节点 2 记录
 
-- [ ] 4.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS /
+- [x] 4.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS /
       native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算
-- [ ] 4.2 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾后；判据见 openspec-workflow「归档队列的机器判据」）。
+- [x] 4.2 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾后；判据见 openspec-workflow「归档队列的机器判据」）。
       本 change 无对应的 backlog 待修条目需要同批删除（已 `rg` 核对）

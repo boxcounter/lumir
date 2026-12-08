@@ -8,7 +8,7 @@
 > 节点 1（提案评审）：**Alex 2026-12-08 已裁决**，原话：「采纳你的建议，cli_run 修，rg 不修。」
 > 裁决范围恰为：**超时管整次调用；超时时清理整个进程组**。本 change 只实现这一范围；
 > 范围之外的行为（见下「Non-goals」与 design「被否决的方案」）不在该裁决内。
-> 节点 2（归档评审）：留白（实现完成后填写）。
+> 节点 2（归档评审）：见文末「节点 2：归档记录」。
 
 ## Why
 
@@ -82,8 +82,16 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支，未合并） | 分支 `fix/cli-run-timeout-whole-call-dec08`；commit hash 见完工报告 |
+| implemented | 是 | 快进合并入 master：`c269a6e8`（修复）、`24bf70d7`（评审 r1）、`0da3ceaa`（评审 r2）、`6c90ab6f`（文档） |
 | released | 否：本批不打包 | — |
-| machine PASS | 待编排方跑 `scripts/gate.sh` | 单测读数与反向必红读数：`.local/probes/cli-timeout-dec08/` |
-| native PASS | 不适用：未做真机场景（编排方 2026-12-08 裁决不需要） | 理由见 tasks 3.1 |
+| machine PASS | 是 | master `6c90ab6f` 上 `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/cli-timeout-dec08-gate-quick-master.log`）；单测与反向必红读数 `.local/probes/cli-timeout-dec08/` |
+| native PASS | 不适用：放弃真机场景（编排方 2026-12-08 裁决） | 理由见 tasks 3.1 |
 | archived | 否：待归档 | — |
+
+**归档前（五要件）** — 2026-12-08：
+
+1. **方案已批准**：节点 1 Alex 原话见文首；实现选方案 A（截止时间到即清理整组、返回 `cli_timeout`），评审 r1 确认在批准范围内；方案 B（短宽限期提前返回）列 Non-goals。
+2. **独立 reviewer**：r1 hold（P2：spec「不发信号」措辞过宽）→ r2 merge-ready（4 条 P3 已修）→ r3 clean / merge-ready 绑 `0da3ceaa`（`.tower/comms/reviews/review-fix-cli-run-timeout-whole-call-dec08-r{1,2,3}.md`）；`6c90ab6f` 只删 design 表格中一处空行。
+3. **tasks**：全部勾选；3.1 放弃理由就地写明。
+4. **门禁与真机证据**：见上表 machine PASS；native 不适用（tasks 3.1）。非 unix 分支只做静态核对、Linux `si_pid` 分支只做类型检查（评审 r2），Lumir 只发 macOS。
+5. **规格对账**：harness 1 条 ADDED；`validate --all --strict` 与 archive-check 读数见归档提交。
