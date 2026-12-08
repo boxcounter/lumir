@@ -55,18 +55,6 @@ impl Drop for TempDir {
     }
 }
 
-/// 复原进程级 `XDG_CONFIG_HOME`（断言失败 panic 时也经 Drop 执行）。
-struct XdgGuard(Option<std::ffi::OsString>);
-
-impl Drop for XdgGuard {
-    fn drop(&mut self) {
-        match &self.0 {
-            Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-            None => std::env::remove_var("XDG_CONFIG_HOME"),
-        }
-    }
-}
-
 /// 一次可提交的打开结果（真目录 + 真 watcher；命令只消费 vault 稳定 id）。
 fn prepared_vault(root: &Path, vault_id: &str) -> PreparedVaultOpen {
     let policy =
@@ -224,10 +212,9 @@ fn mock_backend(
 #[test]
 fn harness_write_image_keeps_ipc_dispatcher_responsive() {
     let _serial = crate::command_test_gate::serial();
-    let _xdg_lock = crate::harness::xdg_test_lock();
+    let _xdg_lock = crate::test_support::xdg_test_lock();
     let config_root = TempDir::new("write-config");
-    let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-    std::env::set_var("XDG_CONFIG_HOME", config_root.path().join("xdg"));
+    _xdg_lock.set_config_home(config_root.path().join("xdg"));
     let vault_root = TempDir::new("write-vault");
 
     let (app, webview) = mock_backend(&vault_root.path(), VAULT_ID);
@@ -306,10 +293,9 @@ fn harness_write_image_keeps_ipc_dispatcher_responsive() {
 #[test]
 fn harness_read_image_keeps_ipc_dispatcher_responsive() {
     let _serial = crate::command_test_gate::serial();
-    let _xdg_lock = crate::harness::xdg_test_lock();
+    let _xdg_lock = crate::test_support::xdg_test_lock();
     let config_root = TempDir::new("read-config");
-    let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-    std::env::set_var("XDG_CONFIG_HOME", config_root.path().join("xdg"));
+    _xdg_lock.set_config_home(config_root.path().join("xdg"));
     let vault_root = TempDir::new("read-vault");
 
     // 先经生产写原语落一张附件（闸门未装填，不阻塞）。
@@ -385,10 +371,9 @@ fn harness_read_image_keeps_ipc_dispatcher_responsive() {
 #[test]
 fn harness_write_image_lands_in_the_vault_that_started_it() {
     let _serial = crate::command_test_gate::serial();
-    let _xdg_lock = crate::harness::xdg_test_lock();
+    let _xdg_lock = crate::test_support::xdg_test_lock();
     let config_root = TempDir::new("switch-config");
-    let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-    std::env::set_var("XDG_CONFIG_HOME", config_root.path().join("xdg"));
+    _xdg_lock.set_config_home(config_root.path().join("xdg"));
     let vault_a = TempDir::new("switch-vault-a");
     let vault_b = TempDir::new("switch-vault-b");
     let id_a = "vault-ipc-switch-a";
@@ -445,10 +430,9 @@ fn harness_write_image_lands_in_the_vault_that_started_it() {
 #[test]
 fn harness_send_rejects_invalid_skill_json_without_changing_session() {
     let _serial = crate::command_test_gate::serial();
-    let _xdg_lock = crate::harness::xdg_test_lock();
+    let _xdg_lock = crate::test_support::xdg_test_lock();
     let config_root = TempDir::new("invalid-skill-json-config");
-    let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-    std::env::set_var("XDG_CONFIG_HOME", config_root.path().join("xdg"));
+    _xdg_lock.set_config_home(config_root.path().join("xdg"));
     let vault_root = TempDir::new("invalid-skill-json-vault");
     let fixture = config_root.path().join("fixture.json");
     std::fs::write(

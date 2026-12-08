@@ -3003,18 +3003,6 @@ mod tests {
         }
     }
 
-    /// 恢复 `XDG_CONFIG_HOME`（断言失败 panic 也要复原，别把临时目录留给同进程的别的用例）。
-    struct XdgGuard(Option<std::ffi::OsString>);
-
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     /// M353：一轮对话（含工具调用）之后，`harness_state` 快照的每条消息都带 `ts`
     /// （UNIX 秒，与 JSONL 留存同口径），随消息顺序单调不减，取值落在本轮的真实时窗内。
     ///
@@ -3034,10 +3022,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         // JSONL 落点走 XDG_CONFIG_HOME（REVIEW.md 「测试污染真实环境」条：测试绝不写真实的 ~/.config/lumir）。
-        // 先取进程级 XDG 锁、再改环境（drop 逆序：XDG 复原时仍持锁，见 `xdg_test_lock`）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -3120,10 +3107,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         // JSONL 落点走 XDG_CONFIG_HOME（REVIEW.md 「测试污染真实环境」条：测试绝不写真实的 ~/.config/lumir）。
-        // 先取进程级 XDG 锁、再改环境（drop 逆序：XDG 复原时仍持锁，见 `xdg_test_lock`）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -3317,10 +3303,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         // JSONL 落点走 XDG_CONFIG_HOME（REVIEW.md 「测试污染真实环境」条：不写真实 ~/.config/lumir）。
-        // 先取进程级 XDG 锁、再改环境（drop 逆序：XDG 复原时仍持锁，见 `xdg_test_lock`）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -3666,10 +3651,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         // JSONL 落点走 XDG_CONFIG_HOME（REVIEW.md「测试污染真实环境」条：不写真实 ~/.config/lumir）。
-        // 先取进程级 XDG 锁、再改环境（drop 逆序：XDG 复原时仍持锁）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
 
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -3845,14 +3829,14 @@ mod tests {
         scope: VaultScope,
         config: crate::config::HarnessConfig,
         runtime: Runtime,
-        prev_xdg: Option<std::ffi::OsString>,
-        _lock: std::sync::MutexGuard<'static, ()>,
+        /// 持锁 + 复原 XDG 合一（字段在 `Drop::drop` 之后释放：先删目录，再复原 env、放锁）。
+        _xdg: crate::test_support::XdgLock,
     }
 
     impl TurnBench {
         /// `fixture` 写进临时目录；`None` = 不给 mock 指 fixture（配置级失败路径）。
         fn new(tag: &str, fixture: Option<&str>) -> Self {
-            let lock = crate::harness::xdg_test_lock();
+            let lock = crate::test_support::xdg_test_lock();
             let root = std::env::temp_dir().join(format!(
                 "lumir-activity-{tag}-{}-{:016x}",
                 std::process::id(),
@@ -3861,8 +3845,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             let vault = root.join("vault");
             std::fs::create_dir_all(&vault).unwrap();
-            let prev_xdg = std::env::var_os("XDG_CONFIG_HOME");
-            std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+            lock.set_config_home(root.join("xdg"));
             let scope = VaultScope {
                 root: vault.clone(),
                 policy: {
@@ -3884,18 +3867,13 @@ mod tests {
                 scope,
                 config,
                 runtime: Runtime::default(),
-                prev_xdg,
-                _lock: lock,
+                _xdg: lock,
             }
         }
     }
 
     impl Drop for TurnBench {
         fn drop(&mut self) {
-            match &self.prev_xdg {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
             let _ = std::fs::remove_dir_all(&self.root);
         }
     }
@@ -4794,9 +4772,8 @@ mod tests {
             std::env::temp_dir().join(format!("lumir-harness-autoturn-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
         let fixture = root.join("auto.json");
@@ -4853,19 +4830,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// HOME 复原（XDG 由 `Fixture::_xdg` 管：drop 次序 = 先本 guard 复原 HOME，再 `XdgLock` 复原 XDG 并放锁）。
     struct EnvGuard {
         home: Option<std::ffi::OsString>,
-        xdg: Option<std::ffi::OsString>,
     }
     impl Drop for EnvGuard {
         fn drop(&mut self) {
             match &self.home {
                 Some(value) => std::env::set_var("HOME", value),
                 None => std::env::remove_var("HOME"),
-            }
-            match &self.xdg {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
             }
         }
     }
@@ -4875,18 +4848,20 @@ mod tests {
         scope: VaultScope,
         config: HarnessConfig,
         _env: EnvGuard,
+        /// 夹具自己取 XDG 锁（用例体不要再取）；必须是最后一个字段，HOME 先于它复原。
+        _xdg: crate::test_support::XdgLock,
     }
 
     fn fixture(name: &str) -> Fixture {
         let root =
             std::env::temp_dir().join(format!("lumir-turn-skill-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        let xdg = crate::test_support::xdg_test_lock();
         let env = EnvGuard {
             home: std::env::var_os("HOME"),
-            xdg: std::env::var_os("XDG_CONFIG_HOME"),
         };
         std::env::set_var("HOME", root.join("home"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        xdg.set_config_home(root.join("xdg"));
         for (skill, policy) in [
             ("default", ""),
             ("user-only", "disable-model-invocation: true\n"),
@@ -4933,12 +4908,12 @@ mod tests {
             config: crate::config::test_mock(Some("/tmp/skill-hybrid.json")),
             root,
             _env: env,
+            _xdg: xdg,
         }
     }
 
     #[test]
     fn explicit_and_automatic_paths_keep_their_positive_controls() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("mixed");
         let discovered = super::super::context::discover_skills(&fixture.root);
         assert!(discovered
@@ -5069,7 +5044,6 @@ mod tests {
 
     #[test]
     fn auto_compact_does_not_reinject_explicit_skill() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("compact");
         let mut config = fixture.config.clone();
         config.auto_compact = true;
@@ -5109,7 +5083,6 @@ mod tests {
 
     #[test]
     fn restore_replays_history_without_reinjection_and_new_policy_applies() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("restore-policy");
         let runtime = Runtime::default();
         runtime
@@ -5231,7 +5204,6 @@ mod tests {
 
     #[test]
     fn explicit_skill_trace_covers_success_and_every_failure_class() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-classes");
         let mut config = fixture.config.clone();
         config.permissions.deny = vec!["skill_load(denied-skill)".to_string()];
@@ -5421,7 +5393,6 @@ mod tests {
 
     #[test]
     fn explicit_skill_trace_restores_live_rows_without_reload_or_duplicates() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-restore");
         let runtime = Runtime::default();
         runtime
@@ -5483,7 +5454,6 @@ mod tests {
 
     #[test]
     fn explicit_skill_trace_retry_does_not_reload_or_duplicate() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-retry");
         let runtime = Runtime::default();
         runtime
@@ -5553,7 +5523,6 @@ mod tests {
 
     #[test]
     fn explicit_skill_trace_leaves_automatic_skill_load_alone() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-auto");
         let runtime = Runtime::default();
         runtime
@@ -5653,7 +5622,6 @@ mod tests {
     /// 前者稳定报 `skill_file_missing`，后者 `skill_not_found`；两者都留痕迹、都不静默。
     #[test]
     fn explicit_skill_trace_distinguishes_missing_manifest_from_unknown_name() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-missing-manifest");
         let runtime = Runtime::default();
         runtime
@@ -5705,7 +5673,6 @@ mod tests {
     /// 必须是完整原名，注入行为与基线逐字一致。
     #[test]
     fn explicit_skill_long_name_keeps_full_name_in_body_and_marker() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-long-name");
         let long_name = format!("long-skill-{}", "a".repeat(80));
         assert!(long_name.chars().count() > 80);
@@ -5774,7 +5741,6 @@ mod tests {
 
     #[test]
     fn plain_turn_without_explicit_skills_has_no_trace_field() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("trace-plain");
         let runtime = Runtime::default();
         runtime
@@ -5810,7 +5776,6 @@ mod tests {
 
     #[test]
     fn deny_matrix_blocks_both_loaders_after_discovery() {
-        let _env_lock = crate::harness::xdg_test_lock();
         for mode in [
             crate::config::PermissionMode::ReadOnly,
             crate::config::PermissionMode::VaultWrite,
@@ -5865,7 +5830,6 @@ mod tests {
 
     #[test]
     fn web_hallucination_distinguishes_disabled_from_invalid() {
-        let _env_lock = crate::harness::xdg_test_lock();
         for (name, web_access, cron_contract, expected_code) in [
             (
                 "disabled",
@@ -5970,7 +5934,6 @@ mod tests {
 
     #[test]
     fn web_permission_matrix_uses_web_policy_in_every_mode() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("web-permission-matrix");
         for mode in [
             crate::config::PermissionMode::ReadOnly,
@@ -6017,7 +5980,6 @@ mod tests {
 
     #[test]
     fn web_ask_ignores_allow_rules_and_session_approval_cache() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("web-ask-ignores-allow-and-cache");
         let mut config = fixture.config.clone();
         config.permission_mode = crate::config::PermissionMode::FullAccess;
@@ -6059,7 +6021,6 @@ mod tests {
 
     #[test]
     fn web_ask_preview_is_structured_identical_in_event_and_snapshot() {
-        let _env_lock = crate::harness::xdg_test_lock();
         for operation in ["search", "fetch"] {
             let fixture = fixture(&format!("web-ask-preview-{operation}"));
             let mut config = if operation == "fetch" {
@@ -6159,7 +6120,6 @@ mod tests {
 
     #[test]
     fn web_userinfo_url_fails_before_ask_without_card() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("web-userinfo-precheck");
         let mut config = fixture.config.clone();
         config.permission_mode = crate::config::PermissionMode::FullAccess;
@@ -6229,7 +6189,6 @@ mod tests {
 
     #[test]
     fn web_fetch_localhost_fails_before_provider_in_both_configuration_states() {
-        let _env_lock = crate::harness::xdg_test_lock();
         // 876 的反向合同在交互路径上的等价物：provider 已配置与未配置两种状态都必须先报
         // URL 安全拒绝，而不是 web_provider_unconfigured，且 ask 档不得为它生成批准卡。
         for (name, keep_provider) in [
@@ -6305,7 +6264,6 @@ mod tests {
 
     #[test]
     fn web_allow_all_finishes_without_approval_card() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("web-allow-all-no-card");
         let mut config = fixture.config.clone();
         config.permission_mode = crate::config::PermissionMode::FullAccess;
@@ -6396,7 +6354,6 @@ mod tests {
 
     #[test]
     fn web_done_audit_local_precheck_and_provider_fetch_follow_actual_facts() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let cases = [
             ("web-audit-allow-unconfigured", false, None),
             ("web-audit-ask-unconfigured", true, None),
@@ -6492,7 +6449,6 @@ mod tests {
 
     #[test]
     fn web_deny_finishes_without_approval_card() {
-        let _env_lock = crate::harness::xdg_test_lock();
         let fixture = fixture("web-deny-no-card");
         let mut config = fixture.config.clone();
         config.permission_mode = crate::config::PermissionMode::FullAccess;

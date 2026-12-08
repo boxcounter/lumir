@@ -6,30 +6,20 @@
 use super::jsonl;
 use super::session;
 use super::turn::TurnOrigin;
-use super::xdg_test_lock;
 use super::{first_user_text, Runtime, VaultScope};
 use crate::config;
 use crate::fs_io::IgnorePolicy;
+use crate::test_support::{xdg_test_lock, XdgLock};
 use std::path::PathBuf;
-
-struct XdgGuard(Option<std::ffi::OsString>);
-impl Drop for XdgGuard {
-    fn drop(&mut self) {
-        match &self.0 {
-            Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-            None => std::env::remove_var("XDG_CONFIG_HOME"),
-        }
-    }
-}
 
 struct Fixture {
     root: PathBuf,
     scope: VaultScope,
     config: config::HarnessConfig,
     runtime: Runtime,
-    /// `XDG_CONFIG_HOME` 是**进程全局**：本模块的用例必须与其它改 XDG 的用例串行。
-    _lock: std::sync::MutexGuard<'static, ()>,
-    _env: XdgGuard,
+    /// `XDG_CONFIG_HOME` 是**进程全局**：持锁 + 复原都在这一个 guard 里（drop 时先复原 env、再放锁），
+    /// 与字段位置无关；见 `crate::test_support`。
+    _xdg: XdgLock,
 }
 
 fn panel(role: &str, text: &str) -> session::PanelMessage {
@@ -56,8 +46,7 @@ impl Fixture {
         ));
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let previous_env = std::env::var_os("XDG_CONFIG_HOME");
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        lock.set_config_home(root.join("xdg"));
         let scope = VaultScope {
             root: vault.clone(),
             policy: {
@@ -71,8 +60,7 @@ impl Fixture {
             scope,
             config: config::test_mock(None),
             runtime: Runtime::default(),
-            _lock: lock,
-            _env: XdgGuard(previous_env),
+            _xdg: lock,
         }
     }
 

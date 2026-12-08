@@ -866,18 +866,6 @@ mod tests {
         dir
     }
 
-    /// 复原 `XDG_CONFIG_HOME`（断言失败 panic 也要复原——与 turn.rs 测试同一守卫）。
-    struct XdgGuard(Option<std::ffi::OsString>);
-
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     fn test_scope(root: &Path) -> VaultScope {
         let vault = root.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
@@ -1436,11 +1424,9 @@ mod tests {
     #[test]
     fn call_shape_is_tool_free_and_low_effort() {
         let root = tmpdir("call-shape");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1568,11 +1554,9 @@ mod tests {
     #[test]
     fn call_usage_does_not_reach_session_readings() {
         let root = tmpdir("usage");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1613,11 +1597,9 @@ mod tests {
     #[test]
     fn result_is_dropped_while_busy() {
         let root = tmpdir("busy");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1658,11 +1640,9 @@ mod tests {
     #[test]
     fn title_record_is_written_only_when_idle() {
         let root = tmpdir("idle");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1693,11 +1673,9 @@ mod tests {
     #[test]
     fn stale_result_is_dropped_after_rotate() {
         let root = tmpdir("stale");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1732,9 +1710,8 @@ mod tests {
     #[test]
     fn rotated_job_does_not_touch_new_session_title_cursor() {
         let root = tmpdir("cursor-stale");
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1776,10 +1753,9 @@ mod tests {
     #[test]
     fn session_naming_off_at_landing_discards_result() {
         let root = tmpdir("landing-off");
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
+        let _xdg = crate::test_support::xdg_test_lock();
         let xdg = root.join("xdg");
-        std::env::set_var("XDG_CONFIG_HOME", &xdg);
+        _xdg.set_config_home(&xdg);
         let config_dir = xdg.join("lumir");
         std::fs::create_dir_all(&config_dir).unwrap();
         std::fs::write(
@@ -1837,11 +1813,9 @@ mod tests {
     #[test]
     fn compact_inherits_title() {
         let root = tmpdir("compact-inherit");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let mut config = mock_config(None);
         config.auto_compact = true;
@@ -1898,11 +1872,9 @@ mod tests {
     #[test]
     fn resume_inherits_title() {
         let root = tmpdir("resume-inherit");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();
@@ -1988,11 +1960,9 @@ mod tests {
     #[test]
     fn new_session_does_not_inherit_title() {
         let root = tmpdir("new-no-inherit");
-        // 先取进程级 XDG 锁、再改环境：drop 逆序释放 ⇒ XDG 复原发生在**仍持锁**时，
-        // 不会与别的测试的 set_var 互相覆盖（见 `xdg_test_lock` 的说明）。
-        let _xdg = crate::harness::xdg_test_lock();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg"));
+        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
+        let _xdg = crate::test_support::xdg_test_lock();
+        _xdg.set_config_home(root.join("xdg"));
         let scope = test_scope(&root);
         let config = mock_config(None);
         let runtime = Runtime::default();

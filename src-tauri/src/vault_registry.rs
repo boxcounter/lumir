@@ -662,19 +662,6 @@ mod tests {
         }
     }
 
-    /// `XDG_CONFIG_HOME` 的进程级复原（与 harness 测试的同形助手）：断言失败 panic 也要
-    /// 把环境变量放回原值，别把临时目录留给同进程的别的用例。
-    struct XdgGuard(Option<std::ffi::OsString>);
-
-    impl Drop for XdgGuard {
-        fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
-    }
-
     /// 预置一条旧名目录下的注册项（存量机器上的形态：只有 id / path）。
     fn seed_legacy_entry(dir: &TempDir, id: &str, vault_path: &str) {
         fs::create_dir_all(dir.legacy()).expect("create legacy dir");
@@ -774,10 +761,9 @@ mod tests {
     /// `~/.config/lumir`。
     #[test]
     fn concurrent_vault_remaps_never_leave_partial_config() {
-        let _serial = crate::harness::xdg_test_lock();
+        let _serial = crate::test_support::xdg_test_lock();
         let dir = TempDir::new();
-        let _env = XdgGuard(std::env::var_os("XDG_CONFIG_HOME"));
-        std::env::set_var("XDG_CONFIG_HOME", dir.path());
+        _serial.set_config_home(dir.path());
 
         let vault_a = dir.path().join("vault-a");
         let vault_b = dir.path().join("vault-b");
