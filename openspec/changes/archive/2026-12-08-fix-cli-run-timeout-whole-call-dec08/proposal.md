@@ -86,7 +86,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | master `6c90ab6f` 上 `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/cli-timeout-dec08-gate-quick-master.log`）；单测与反向必红读数 `.local/probes/cli-timeout-dec08/` |
 | native PASS | 不适用：放弃真机场景（编排方 2026-12-08 裁决） | 理由见 tasks 3.1 |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `4f33908d`；`--archived` PASS（2026-12-08）；归档后 `validate --all --strict` `Totals: 32 passed, 0 failed (32 items)` |
 
 **归档前（五要件）** — 2026-12-08：
 
