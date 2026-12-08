@@ -367,3 +367,90 @@ fn stream_without_message_stop_is_reported_as_incomplete() {
         .unwrap();
     assert_eq!(error.code, "harness_stream_incomplete");
 }
+
+/// 与 scripts/acceptance/stubs/anthropic-stub.mjs（验收桩，按官方文档规则校验请求）的交叉验证：真实 Rust
+/// 客户端 ↔ node 桩。默认忽略（需要先起桩）：`node scripts/acceptance/stubs/anthropic-stub.mjs --port 4519`，
+/// 再 `LUMIR_ANTHROPIC_STUB=http://127.0.0.1:4519 cargo test --test anthropic_stub -- --ignored`。
+#[test]
+#[ignore = "需要先起 node 桩（见注释）"]
+fn client_satisfies_the_node_acceptance_stub_rules() {
+    let base = std::env::var("LUMIR_ANTHROPIC_STUB").expect("LUMIR_ANTHROPIC_STUB");
+    // 1) 思考块 + 并行工具往返：桩校验 tool_result 在前、思考块逐字节回带、无本地字段泄漏。
+    let mut client = make_client(&base, "k", ProviderPreset::Anthropic, PromptCache::Auto);
+    let first = client.complete(
+        &request(vec![user("STUB-TOOLS 列目录")]),
+        &DiscardStreamSink,
+    );
+    assert!(first.error.is_none(), "{:?}", first.error);
+    assert_eq!(first.calls.len(), 2);
+    let reasoning = llm::normalize_reasoning_item(first.reasoning.as_ref().unwrap());
+    let history = |tail: &str| {
+        vec![
+            user("STUB-TOOLS 列目录"),
+            reasoning.clone(),
+            json!({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": first.text}]}),
+            json!({"type": "function_call", "call_id": first.calls[0].call_id, "name": "vault_list", "arguments": first.calls[0].arguments}),
+            json!({"type": "function_call", "call_id": first.calls[1].call_id, "name": "vault_list", "arguments": first.calls[1].arguments}),
+            json!({"type": "function_call_output", "call_id": first.calls[0].call_id, "output": "a.md"}),
+            json!({"type": "function_call_output", "call_id": first.calls[1].call_id, "output": "b.md"}),
+            user(tail),
+        ]
+    };
+    let second = client.complete(&request(history("改做别的")), &DiscardStreamSink);
+    assert!(
+        second.error.is_none(),
+        "桩判定客户端请求违规：{:?}",
+        second.error
+    );
+    assert!(second.text.contains("STUB-FINAL"));
+    // 2) 前缀校验兜底：桩见思考块就回 F12 的 400，客户端丢弃思考块重发一次后成功。
+    let third = client.complete(&request(history("STUB-MISMATCH")), &DiscardStreamSink);
+    assert!(third.error.is_none(), "{:?}", third.error);
+    assert!(client
+        .take_wire_diagnostics()
+        .iter()
+        .any(|d| d.code == "thinking_prefix_mismatch_dropped"));
+    // 3) 过载：第一次 529，显式重试（同文本再来一次）成功。
+    let mut c2 = make_client(&base, "k", ProviderPreset::Anthropic, PromptCache::Auto);
+    let overloaded = c2.complete(&request(vec![user("STUB-OVERLOAD")]), &DiscardStreamSink);
+    assert_eq!(
+        overloaded.error.as_ref().and_then(|e| e.http_status),
+        Some(529)
+    );
+    assert!(c2
+        .complete(&request(vec![user("STUB-OVERLOAD")]), &DiscardStreamSink)
+        .error
+        .is_none());
+    // 4) generic 缓存拒绝：桩对带顶层 cache_control 的请求回 400 ⇒ 点名配置键；prompt_cache=off 后正常。
+    let mut c3 = make_client(&base, "k", ProviderPreset::Generic, PromptCache::Auto);
+    let rejected = c3.complete(
+        &request(vec![user("STUB-CACHE-REJECT")]),
+        &DiscardStreamSink,
+    );
+    assert_eq!(
+        rejected.error.unwrap().code,
+        "harness_cache_control_rejected"
+    );
+    let mut c4 = make_client(&base, "k", ProviderPreset::Generic, PromptCache::Off);
+    assert!(c4
+        .complete(
+            &request(vec![user("STUB-CACHE-REJECT")]),
+            &DiscardStreamSink
+        )
+        .error
+        .is_none());
+    // 5) 缓存 usage 映射：带顶层字段，同前缀第二次读缓存；input 把缓存读 / 写加回。
+    let mut c5 = make_client(&base, "k", ProviderPreset::Anthropic, PromptCache::Auto);
+    let a = c5
+        .complete(&request(vec![user("缓存探测")]), &DiscardStreamSink)
+        .usage
+        .unwrap();
+    let b = c5
+        .complete(&request(vec![user("缓存探测")]), &DiscardStreamSink)
+        .usage
+        .unwrap();
+    // 桩的缓存状态是进程级的（前面的请求已写过），所以只断言映射口径：input = 普通 + 读 + 写。
+    assert!(a.input_tokens >= a.cached_tokens + a.cache_write_tokens);
+    assert!(b.cached_tokens > 0, "同前缀第二次读缓存");
+    assert!(b.input_tokens >= b.cached_tokens + b.cache_write_tokens);
+}

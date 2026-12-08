@@ -161,12 +161,13 @@ function settingsSnapshot(overrides: Json = {}): Json {
       presets: [
         { preset: "kimi", official_base_url: "https://api.moonshot.cn/v1", supported_wire_apis: ["responses", "chat_completions"], default_wire_api: "responses", requires_api_key: true },
         { preset: "deepseek", official_base_url: "https://api.deepseek.com", supported_wire_apis: ["responses"], default_wire_api: "responses", requires_api_key: true },
-        { preset: "generic", official_base_url: null, supported_wire_apis: ["chat_completions", "responses"], default_wire_api: "chat_completions", requires_api_key: false },
+        { preset: "anthropic", official_base_url: "https://api.anthropic.com", supported_wire_apis: ["anthropic_messages"], default_wire_api: "anthropic_messages", requires_api_key: true },
+        { preset: "generic", official_base_url: null, supported_wire_apis: ["chat_completions", "responses", "anthropic_messages"], default_wire_api: "chat_completions", requires_api_key: false },
         { preset: "mock", official_base_url: null, supported_wire_apis: [], default_wire_api: "responses", requires_api_key: false },
       ],
       provider_id_pattern: "^[a-z0-9][a-z0-9_-]{0,31}$",
       reserved_provider_ids: ["mock"],
-      provider_order: ["kimi", "deepseek", "generic", "mock"],
+      provider_order: ["kimi", "deepseek", "anthropic", "generic", "mock"],
       model_window_min: 1,
       model_window_max: 10_000_000,
       web_approval_options: ["allow_all", "ask"],
@@ -457,6 +458,49 @@ test("设置面板：空清单只给空态卡（不渲染空表单骨架）+「�
   await expect(page.locator(".lumir-set-provider-row")).toHaveCount(0);
   await expect(page.locator(".lumir-set-api-key")).toHaveCount(0);
   await panelScreenshot(page, "04-empty");
+});
+
+test("设置面板：添加表单有 Anthropic 预设；Wire 下拉的 anthropic_messages 只对 anthropic / generic 可选（add-harness-anthropic-messages-dec08）", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, {
+    snapshot: settingsSnapshot({
+      providers: [
+        provider("kimi-work", "kimi"),
+        provider("claude-main", "anthropic", {
+          model: "claude-opus-5-5",
+          models: [modelDraft("claude-opus-5-5", true, true, 1_000_000)],
+        }),
+        provider("local-lab", "generic", {
+          model: "local-chat",
+          models: [modelDraft("local-chat", false, false, 131072)],
+        }),
+      ],
+    }),
+  });
+  // 添加表单：预设按钮按规范顺序 kimi → deepseek → anthropic → generic，Anthropic 可点。
+  await page.locator(".lumir-set-add").click();
+  const presets = page.locator(".lumir-set-preset");
+  await expect(presets).toHaveCount(4);
+  await expect(presets.nth(2)).toHaveAttribute("data-preset", "anthropic");
+  await expect(presets.nth(2).locator(".lumir-set-preset-name")).toHaveText("Anthropic");
+  await expect(presets.nth(2).locator(".lumir-set-preset-desc")).toHaveText("官方地址 + anthropic_messages");
+  await expect(presets.nth(2)).toBeEnabled();
+  await presets.nth(2).click();
+  await expect(presets.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".lumir-set-add-card").getByRole("button", { name: "取消" }).click();
+  // Wire 下拉：每个预设的可选档由后端能力矩阵决定（前端不复制常量）。
+  const wireState = async (providerId: string) => {
+    await page.locator(".lumir-set-provider-row", { hasText: providerId }).click();
+    if (!(await page.locator("#lumir-set-wire").isVisible())) {
+      await page.locator(".lumir-set-adv-toggle").click();
+    }
+    return page.locator("#lumir-set-wire option").evaluateAll((nodes) =>
+      Object.fromEntries(nodes.map((node) => [(node as HTMLOptionElement).value, (node as HTMLOptionElement).disabled])),
+    );
+  };
+  expect(await wireState("kimi-work")).toEqual({ responses: false, chat_completions: false, anthropic_messages: true });
+  expect(await wireState("claude-main")).toEqual({ responses: true, chat_completions: true, anthropic_messages: false });
+  expect(await wireState("local-lab")).toEqual({ responses: false, chat_completions: false, anthropic_messages: false });
 });
 
 test("设置面板：新增 id 被拒 → 条目与其字段保留、id 就地可改，改对后可保存（r1 P1-1）", async ({ page }) => {
