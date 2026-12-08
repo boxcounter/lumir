@@ -37,7 +37,7 @@ living spec 现有条款（「Markdown 渲染保真」第 3 项）只写了「�
 
 ## 待裁（Alex）
 
-- 像素基线：本 change 的预期变化基线未执行 `--update`，等 Alex 过目（前后对照在 git 外的本地评审目录 `.local/reviews/fix-quote-list-indent-dec08/`）：
+- 像素基线（**已裁**：Alex 2026-12-08 原话「更新。」，三张已按下方清单更新，见节点 2 记录）：前后对照在 git 外的本地评审目录 `.local/reviews/fix-quote-list-indent-dec08/`：
   - `render-quote-list.png`（`scenes/render-quote-list.spec.ts`）：默认容差下判红，是唯一被门禁拦下的一张。
   - `callout-rendering.png`、`callout-theme.png`（`scenes/callout.spec.ts`）：callout 内两行列表右移 12px，同机前后两次截图逐像素比对有 1112 个像素不同（bbox 79×35），但落在默认容差（threshold 0.2 + ratio 0.001）内、门禁照绿。不更新的话基线会一直记着修复前的版式，后续漂移从容差里扣。
 - 观感：引用内 marker 现在与引用段落首字符左对齐（与顶层列表 marker 和顶层段落的关系一致）。harness pane 的 HTML 引用把 bullet 缩在 ul 内边距里（marker 比段落再右移一档），两处约定不同；本 change 按编辑器顶层约定平移，是否改成 HTML 那种缩进由 Alex 定。
@@ -57,3 +57,10 @@ living spec 现有条款（「Markdown 渲染保真」第 3 项）只写了「�
 | archived | 否：待归档 | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档前记录（进行中）
+
+- 节点 1：Alex 2026-12-08 批准修复（编排方转述）。
+- 基线裁决：Alex 2026-12-08 原话「更新。」。执行口径：只对 `scenes/render-quote-list.spec.ts` 与 `scenes/callout.spec.ts` 两份 spec 跑 `playwright test --project chromium --update-snapshots=all`（`all` 而非 `changed`：两张 callout 基线的变化落在默认容差内，`changed` 不会重写它们）。`git status` 只出现三张 PNG：`render-quote-list-chromium-darwin.png`、`callout-rendering-chromium-darwin.png`、`callout-theme-chromium-darwin.png`；三张新基线与送 Alex 过目的修复后截图逐像素相同（差异像素 0）。日志：`.local/reviews/fix-quote-list-indent-dec08/r3/update-baselines.log`。
+- 评审：r1（tip `7267607b`）changes-requested，P2-1 / P3-1 / P3-2 已在 `80249c78` 处置；复审待绑定新 tip。
+- machine PASS：基线更新提交之后的 `gate.sh visual` / `gate.sh quick` 读数见 `.local/reviews/fix-quote-list-indent-dec08/r3/`。
