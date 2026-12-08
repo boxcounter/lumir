@@ -74,15 +74,30 @@ provider MUST 并入同一工具合同）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔本批不打包 / 版本号 + release index〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否 | 否：待归档 |
+| implemented | 是 | 分支 `impl-web-tavily-dec08`：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results 修复） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是（quick 全绿）；visual 14/15（唯一失败归环境） | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（`gate-quick.log`）；`gate.sh visual` → `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1，唯一失败为 `editing-oracle.spec.ts:1099` 的 < 60ms 性能断言（60.1 / 61ms，环境 INVALID：同机并行视觉批，load ≈ 9；本 change 未改编辑器代码）；`cargo test --features acceptance-web --test web_acceptance` 22 passed；`web-production-check.sh` EXIT:0；`openspec validate` 36 passed；`docs-check` PASS |
+| native PASS | 否：待 lead 真机批 | 场景文件 `scripts/acceptance/scenarios/912-harness-web-tavily-backend.md` 已写入（909 已占用，顺延 912）；原生 WKWebView 执行项 tasks 5.5 / 5.6 保持未勾 |
+| archived | 否：待归档 | 否：待归档 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，归档后列归档提交 hash、包装器输出、
 修链读数与 `--archived` 读数。
+**归档前列五要件事实与指针（2026-12-08）**：
+
+1. **实现已提交**：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results / 脱敏修复），分支 `impl-web-tavily-dec08`。
+2. **tasks 对账**：tasks 1.x–4.x、6.x 全部完成；5.5 / 5.6 是原生 WKWebView 项，保持未勾（场景文件已写入，等 lead 真机批）。
+   因此本 change **不满足**「tasks 全勾」，节点 2 归档放行不适用（留待真机批完成后另办）。
+3. **spec delta 与实现一致**：`harness` 6 MODIFIED + 1 ADDED、`settings` 1 MODIFIED 逐条落在 `harness/web/{config,provider,tavily,output,mod,acceptance}.rs`、
+   `settings.rs`、`src/settings-panel.ts`、`src/harness-panel.ts`、`src/copy-data.ts`；`docs/specs/config-reference.md` §1.10 同步。
+4. **机器门禁**：见上表 machine PASS 行；证据目录 `.local/reviews/add-harness-web-tavily-dec08/`（`ls` 可列）。
+5. **独立评审**：未开始（本 change 未进入节点 2，缺评审 verdict）。
+
+**失败归因**（四类口径）：首轮 `gate.sh quick` 的 `harness::subagents` 单条失败 = 环境 INVALID（单独复跑与整批复跑均通过）；
+首轮 `gate.sh visual` 的 3 条 IME 场景 = 测试 oracle 缺陷（夹具缺新字段，已修后 15/15 通过）；
+第二轮 visual 的 `editing-oracle` 断言 = 环境 INVALID（机器负载，非产品缺陷、非本 change 面）。
+
+**归档后**：否：待归档（未执行 `node scripts/openspec-archive.mjs`；无归档提交 hash / `--archived` 读数）。
 
 ## 裁决点（按推荐优先）
 
