@@ -99,7 +99,6 @@ test("嵌套：子项内的 lazy 行按顶层段落渲染，子项内的真续�
 const CONTAINER_PREFIXES: ReadonlyArray<{ head: string; prefix: string }> = [
   { head: "", prefix: "> " },
   { head: "", prefix: ">" },
-  { head: "", prefix: ">\t" },
   { head: "", prefix: "> > " },
   // callout 标题行是段落：非 1 起号的有序 marker 不能打断段落，隔一个空引用行再起列表。
   { head: "> [!note] head\n>\n", prefix: "> " },
@@ -130,6 +129,20 @@ test("L2（容器内）：引用前缀之后带缩进的真续行仍按项内渲
       assert.equal(info.rendered, true, `${JSON.stringify(doc)}：L2——容器内带缩进的续行 MUST 保持项内渲染`);
     }
   }
+});
+
+test("`>` 后的 tab：按 4 列制表位展开，1 列是分隔符、余 2 列是缩进 ⇒ 真续行（L2，CommonMark §2.2）", () => {
+  // 评审 r1 P3-2：曾把 `>\t` 当「分隔符 + 零缩进」判成 lazy（L1），tab 也不再隐藏。
+  for (const marker of ["-", "*", "+"]) {
+    const doc = `> ${marker} alpha\n>\tx`;
+    const info = atLine(doc, 2);
+    assert.ok(info.item !== null, `${JSON.stringify(doc)} 的第二行应被解析进 ListItem`);
+    assert.equal(info.rendered, true, `${JSON.stringify(doc)}：tab 展开后余 2 列缩进 ⇒ 真续行，MUST 按项内渲染`);
+  }
+  // 对照：`>` 后一个空格再接正文仍是 lazy（零缩进）；tab 出现在第 2 列时只占 2 列（1 列分隔 + 1 列缩进）。
+  assert.equal(atLine("> - alpha\n> x", 2).rendered, false, "空格分隔、零缩进 ⇒ lazy（L1）");
+  assert.equal(atLine(" > - alpha\n >\tx", 2).rendered, true, "`>` 在第 1 列时 tab 只占 2 列，余 1 列缩进 ⇒ 与「lazy 行带 1–3 个空格缩进」同一档，按 L2 渲染（与空格写法同真值）");
+  assert.equal(atLine("- alpha\n\tx", 2).rendered, true, "顶层行首 tab（4 列）⇒ 真续行，判据与修订前同真值");
 });
 
 test("判定与光标位置无关（L3）：同一 doc 在不同选区下归属判定逐字段相同", () => {

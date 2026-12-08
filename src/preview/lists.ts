@@ -72,20 +72,33 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   return { offset, item: node, first, rendered: first || (body && indentAfterQuotePrefix(line.text) > 0) };
 }
 
-/** 行首容器前缀之后的源码缩进宽（字符数）：跳过行首空白与每一层 `>`（每层 `>` 之后至多一个
- *  空格 / tab 是标记自己的分隔符，与 `BARE_MARKER_RE` 的 `>[ \t]?` 同字符面），返回最后一层之后
- *  剩下的空白宽。不在引用里时 = 行首空白宽（顶层 lazy 判据逐值不变）。 */
+/** 行首容器前缀之后的源码缩进宽（**列数**）：跳过行首空白与每一层 `>`，每层 `>` 之后的第一列是
+ *  标记自己的分隔符，返回最后一层之后剩下的缩进列数。tab 按 CommonMark §2.2 展开到 4 列制表位：
+ *  `>` 后紧跟 tab 时 tab 占 3 列、其中 1 列是分隔符，剩 2 列算缩进（`> - a` / `>\tb` 的第二行
+ *  因此是真续行，评审 r1 P3-2）。不在引用里时 = 行首空白的列数（顶层判据的真假逐值不变）。 */
 function indentAfterQuotePrefix(text: string): number {
   let pos = 0;
-  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
-  if (text[pos] !== ">") return pos;
+  let col = 0;
+  const advance = () => {
+    col += text[pos] === "\t" ? 4 - (col % 4) : 1;
+    pos++;
+  };
+  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) advance();
+  if (text[pos] !== ">") return col;
   let indent = 0;
   while (text[pos] === ">") {
-    pos++;
-    if (text[pos] === " " || text[pos] === "\t") pos++;
-    const start = pos;
-    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
-    indent = pos - start;
+    advance();
+    // 分隔符只吃一列：空格整个吃掉；tab 吃掉其中一列，余下的列算缩进。
+    let carry = 0;
+    if (text[pos] === " ") advance();
+    else if (text[pos] === "\t") {
+      const before = col;
+      advance();
+      carry = col - before - 1;
+    }
+    const start = col;
+    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) advance();
+    indent = carry + (col - start);
   }
   return indent;
 }
