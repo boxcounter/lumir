@@ -61,6 +61,13 @@ const PRESETS = [
     requires_api_key: true,
   },
   {
+    preset: "anthropic",
+    official_base_url: "https://api.anthropic.com",
+    supported_wire_apis: ["anthropic_messages"],
+    default_wire_api: "anthropic_messages",
+    requires_api_key: true,
+  },
+  {
     preset: "deepseek",
     official_base_url: "https://api.deepseek.com",
     supported_wire_apis: ["responses"],
@@ -70,7 +77,7 @@ const PRESETS = [
   {
     preset: "generic",
     official_base_url: null,
-    supported_wire_apis: ["chat_completions", "responses"],
+    supported_wire_apis: ["chat_completions", "responses", "anthropic_messages"],
     default_wire_api: "chat_completions",
     requires_api_key: false,
   },
@@ -286,6 +293,23 @@ test("buildPatch：添加 provider 只带 id + preset；第一个 provider 同�
   assert.deepEqual(patch.providers, [{ action: "add", id: "kimi-work", preset: "kimi" }]);
   assert.deepEqual(patch.active_provider, { kind: "set", value: "kimi-work" });
   assert.equal(draftIsDirty(draft), true);
+});
+
+test("buildPatch：添加 anthropic 预设只带 id + preset；能力矩阵缺省 wire 与官方地址随预设下发（前端不复制常量）", () => {
+  const base = snapshot({ providers: [], active: null });
+  const draft = createDraft(base);
+  draft.active = null;
+  addProviderDraft(draft, "claude-main", "anthropic", metaOf("claude-main", "anthropic"));
+  const patch = buildPatch(draft, base, base.revision!);
+  assert.deepEqual(patch.providers, [{ action: "add", id: "claude-main", preset: "anthropic" }]);
+  const capability = base.capabilities.presets.find((entry) => entry.preset === "anthropic");
+  assert.deepEqual(capability?.supported_wire_apis, ["anthropic_messages"]);
+  assert.equal(capability?.default_wire_api, "anthropic_messages");
+  assert.equal(capability?.official_base_url, "https://api.anthropic.com");
+  // 面板源码里的预设按钮序与 wire 下拉都含新档（DOM 渲染不在 node 单测里，按源码口径钉住）。
+  const source = readFileSync(path.join(root, "src/settings-panel.ts"), "utf8");
+  assert.match(source, /\["kimi", "deepseek", "anthropic", "generic"\]/);
+  assert.match(source, /\["responses", "chat_completions", "anthropic_messages"\] as const/);
 });
 
 test("buildPatch：编辑只带脏字段（Key 替换 / 清空、模型整表、Base URL 删键、Wire 写入）", () => {

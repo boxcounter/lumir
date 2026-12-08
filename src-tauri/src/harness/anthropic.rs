@@ -172,9 +172,10 @@ fn user_blocks(content: &Value) -> Result<Vec<Value>, CommandError> {
                     let url = part.get("image_url").and_then(|v| v.as_str()).unwrap_or("");
                     let Some((media_type, data)) = parse_data_url(url) else {
                         return Err(CommandError::new(
-                            "harness_attachment_invalid",
+                            "harness_image_read_failed",
                             "图片附件不是可发送的 base64 data URL，已停止发送（不会静默丢图）",
-                        ));
+                        )
+                        .param("reason", "not a base64 data URL"));
                     };
                     blocks.push(json!({
                         "type": "image",
@@ -519,7 +520,7 @@ impl AnthropicMessagesClient {
             != Some("user")
         {
             return Err(CommandError::new(
-                "harness_anthropic_history_invalid",
+                "harness_internal_error",
                 "翻译后的请求历史不是以 user 消息收尾，已停止发送（Anthropic 拒绝预填的 assistant 末条）",
             ));
         }
@@ -1526,7 +1527,7 @@ mod tests {
         );
         let bad = json!({"role": "user", "content": [{"type": "input_image", "image_url": "https://example.invalid/x.png"}]});
         let err = anthropic_messages(&[bad], 0).unwrap_err();
-        assert_eq!(err.code, "harness_attachment_invalid");
+        assert_eq!(err.code, "harness_image_read_failed");
     }
 
     // ---- 跨方言剥除 ----
@@ -1659,7 +1660,7 @@ mod tests {
         let mut r = request(vec![]);
         r.input = vec![user("q"), assistant("a")];
         let err = c.build_wire_body(&r, 0).unwrap_err();
-        assert_eq!(err.code, "harness_anthropic_history_invalid");
+        assert_eq!(err.code, "harness_internal_error");
     }
 
     // ---- 错误映射 ----

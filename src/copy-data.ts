@@ -2114,8 +2114,8 @@ const COPY_TABLE = {
     en: "The deepseek chat dialect is not implemented in v1, so the option is disabled; forcing it falls back to responses at load time with a warning.",
   },
   D770: {
-    zh: "缺省是 {wire}。responses = POST {base}/responses；chat_completions = POST {base}/chat/completions。",
-    en: "The default is {wire}. responses = POST {base}/responses; chat_completions = POST {base}/chat/completions.",
+    zh: "缺省是 {wire}。responses = POST {base}/responses；chat_completions = POST {base}/chat/completions；anthropic_messages = POST {base}/v1/messages（Base URL 不含 /v1）。",
+    en: "The default is {wire}. responses = POST {base}/responses; chat_completions = POST {base}/chat/completions; anthropic_messages = POST {base}/v1/messages (the Base URL has no /v1).",
   },
   D771: {
     zh: "文件中的值是「{raw}」，不是合法方言；装载期已回落为 {effective}，保存后写为 {effective}。",
@@ -3258,6 +3258,36 @@ const COPY_TABLE = {
   // D1134：抢占时「已完整解析、尚未执行」的 tool call 的工具行尾注（Alex 2026-12-06 裁决 (b)）。
   // live（`tool_call` 事件 status=not_run）与快照恢复（面板行 status=not_run）同一口径。
   D1134: { zh: "未执行：被你的消息打断", en: "Not run: interrupted by your message" },
+  // D1135–D1136：Anthropic 预设的添加表单标签与说明（change add-harness-anthropic-messages-dec08）。
+  D1135: { zh: "Anthropic", en: "Anthropic" },
+  D1136: { zh: "官方地址 + anthropic_messages", en: "Official URL + anthropic_messages" },
+  // D1139–D1143：anthropic_messages 方言新增的装载期诊断（ERROR_COPY，无占位）。
+  D1139: {
+    zh: "prompt_cache 取值非法（可选 auto、off），已回退为缺省 auto",
+    en: "prompt_cache has an invalid value (choices: auto, off); falling back to the default auto",
+  },
+  D1140: {
+    zh: "prompt_cache 只对 anthropic_messages 方言生效（anthropic 预设恒为 auto、不可关闭），该值已忽略",
+    en: "prompt_cache only applies to the anthropic_messages dialect (the anthropic preset always uses auto and cannot turn it off); the value is ignored",
+  },
+  D1141: {
+    zh: "max_tokens 应为 1 到 128000 的整数，已回退为缺省 32000",
+    en: "max_tokens must be an integer from 1 to 128000; falling back to the default 32000",
+  },
+  D1142: {
+    zh: "max_tokens 只对 anthropic_messages 方言生效，该值已忽略",
+    en: "max_tokens only applies to the anthropic_messages dialect; the value is ignored",
+  },
+  D1143: {
+    zh: "anthropic_messages 方言的 Base URL 不含 /v1（端点已是 Base URL 加 /v1/messages），当前会请求 /v1/v1/messages；请去掉末尾的 /v1",
+    en: "The anthropic_messages Base URL has no /v1 (the endpoint is the Base URL plus /v1/messages), so this would request /v1/v1/messages; remove the trailing /v1",
+  },
+  // D1137–D1138：anthropic_messages 方言的两个终态错误（ERROR_COPY，经 `errorText` 取值，无占位）。
+  D1137: { zh: "模型拒绝了这次请求", en: "The model declined this request" },
+  D1138: {
+    zh: "端点返回了 pause_turn（服务端工具的暂停信号），本版本不启用服务端工具",
+    en: "The endpoint returned pause_turn (a server-tool pause signal); server tools are not enabled in this version",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
@@ -3298,6 +3328,13 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_withdraw_read_failed: "D1066",
   harness_withdraw_tail_notice: "D1067",
   harness_withdraw_copy_exists: "D1088",
+  harness_refusal: "D1137",
+  harness_prompt_cache_invalid: "D1139",
+  harness_prompt_cache_unsupported: "D1140",
+  harness_max_tokens_invalid: "D1141",
+  harness_max_tokens_unsupported: "D1142",
+  harness_base_url_v1_suffix: "D1143",
+  harness_pause_turn_unsupported: "D1138",
   vault_not_open: "D159",
   vault_list_failed: "D160",
   config_home_unknown: "D161",

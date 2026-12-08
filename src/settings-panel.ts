@@ -89,6 +89,8 @@ const C = {
   presetKimiDesc: "D726",
   presetDeepseekDesc: "D727",
   presetGenericDesc: "D728",
+  presetAnthropic: "D1135",
+  presetAnthropicDesc: "D1136",
   addConfirm: "D729",
   apiKey: "D730",
   keyStateSet: "D731",
@@ -2044,6 +2046,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         return t(C.presetKimi);
       case "deepseek":
         return t(C.presetDeepseek);
+      case "anthropic":
+        return t(C.presetAnthropic);
       case "generic":
         return t(C.presetGeneric);
       default:
@@ -2160,7 +2164,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     const row = element("div", "lumir-set-preset-row");
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", t(C.presetGroupAria));
-    const addPresets: ProviderPreset[] = ["kimi", "deepseek", "generic"];
+    const addPresets: ProviderPreset[] = ["kimi", "deepseek", "anthropic", "generic"];
     for (const preset of addPresets) {
       const optionEl = element("button", "lumir-set-preset");
       optionEl.type = "button";
@@ -2173,7 +2177,13 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         element(
           "span",
           "lumir-set-preset-desc",
-          preset === "kimi" ? t(C.presetKimiDesc) : preset === "deepseek" ? t(C.presetDeepseekDesc) : t(C.presetGenericDesc),
+          preset === "kimi"
+            ? t(C.presetKimiDesc)
+            : preset === "deepseek"
+              ? t(C.presetDeepseekDesc)
+              : preset === "anthropic"
+                ? t(C.presetAnthropicDesc)
+                : t(C.presetGenericDesc),
         ),
       );
       optionEl.addEventListener("click", () => {
@@ -2662,7 +2672,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     const wireSelect = element("select", "lumir-set-select");
     wireSelect.id = "lumir-set-wire";
     wireSelect.disabled = locked();
-    for (const wire of ["responses", "chat_completions"] as const) {
+    for (const wire of ["responses", "chat_completions", "anthropic_messages"] as const) {
       const node = option(wire, wire, provider.wireValue === wire);
       node.disabled = !(provider.presetCapability?.supportedWires.includes(wire) ?? false);
       wireSelect.append(node);
