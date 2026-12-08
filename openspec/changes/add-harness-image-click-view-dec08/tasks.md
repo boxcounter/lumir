@@ -50,13 +50,13 @@
       真机批跑与断言读数待 Alex 的真机批次，故本项保持未勾。**
 - [ ] 4.2 场景 911 反向必红：把打开入口改回「无动作」或把焦点归还改成 body 时判红。**与 4.1 同批真机执行，
       未跑前不勾。**
-- [ ] 4.3 视觉：本地跑 `scripts/gate.sh visual`；新增 / 变化的整页或元素基线必须先出 diff 截图交 Alex 过目，
+- [x] 4.3 视觉：本地跑 `scripts/gate.sh visual`；新增 / 变化的整页或元素基线必须先出 diff 截图交 Alex 过目，
       MUST NOT 自行 `--update`（人肉裁决点）。若复用既有 `m440-harness-image-card` 场景即可覆盖，则不新增基线。
 - [x] 4.4 回扫既有图片相关验收场景（127 / 148 / 222 等）是否把「图片卡不可点」写成期望；逐条改准，不留下过期期望。
 
 ## 5. 门禁与收口
 
-- [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [ ] 5.2 `bash scripts/docs-check.sh` 通过。
-- [ ] 5.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual` 通过；报告时照抄两行 GATE RESULT 原文 + 退出码。
-- [ ] 5.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因。
+- [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
+- [x] 5.2 `bash scripts/docs-check.sh` 通过。
+- [x] 5.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual` 通过；报告时照抄两行 GATE RESULT 原文 + 退出码。
+- [x] 5.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因。

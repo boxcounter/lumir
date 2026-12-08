@@ -78,14 +78,32 @@ CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔本批不打包 / 版本号 + release index〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
+| implemented | 是 | 实现提交 `01c31387`（分支 `impl-image-click-view-dec08`；merge hash 由编排方合并后回填） |
+| released | 否 | 否：本批不打包 |
+| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（2169 passed / 0 failed）。日志：`.local/reviews/add-harness-image-click-view-dec08/gate-quick-final.log` / `gate-visual-final.log` |
+| native PASS | 否 | 场景 911 已随实现提交（`scripts/acceptance/scenarios/911-harness-image-click-view.md`，静态校验 PASS），真机批跑待 Alex 批次；tasks 4.1 / 4.2 未勾 |
 | archived | 否 | 否：待归档 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节。
+
+### 归档前（五要件事实与指针）
+
+- **方案已批准**：节点 1 记录见上节（Alex 2026-12-08「采纳你的推荐。」；提案并入 master `7463c081`）。
+- **独立 reviewer**：待 assigned reviewer 出 verdict（本实现批尚未评审；verdict 与评审 tip 由评审方回填）。
+- **tasks**：除 4.1 / 4.2（真机场景 911 的批跑与反向必红，理由就地写明）外全部勾选；其余项见 `tasks.md`。
+- **门禁与真机证据**：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；visual `GATE RESULT: 15/15 PASS（SKIP 0）`
+  exit 0（2169 passed / 0 failed；既有像素基线零变化）。证据目录（绝对路径，可 `ls`）：
+  `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-image-click-view-dec08/`
+  （三主题 × 两表面截图、反向必红红/绿读数 `redgreen-*.txt`、门禁日志）。native：场景 911 文件已提交、待真机批跑。
+- **要件 5（归档前读数）**：`scripts/docs-check.sh` PASS（含 archive-check 门禁模式与覆盖表一致性）；
+  `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；
+  归档跟踪队列条目：本 change tasks 未全勾（真机待跑），按 `scripts/openspec-archive-check.mjs` 的判据尚不要求条目，
+  真机齐后由编排方落一条。
+
+### 归档后（归档提交后填写）
+
+〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived <change-id>` 的 PASS 读数与时间〕
 
 ## 裁决点（按推荐优先）
 
