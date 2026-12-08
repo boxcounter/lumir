@@ -82,7 +82,7 @@
 ## 6. 门禁与记录
 
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 6.2 `scripts/gate.sh quick` 通过（结果与退出码写进 mission 报告，不在此勾选里复述）
+- [x] 6.2 `scripts/gate.sh quick` 通过（结果与退出码写进 mission 报告，不在此勾选里复述）
 - [ ] 6.3 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾的 change 的机器判据；本 change 的
       native 项未勾，故 machine 判据不要求；归档前由编排方在 backlog 卫生腾行后补条目并复跑 docs-check）
 - [ ] 6.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /

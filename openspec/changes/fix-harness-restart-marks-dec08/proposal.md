@@ -101,10 +101,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待本批实现提交 | 方案 A（跨链种子）实现完成后由编排方填写；上一版单跳实现 `63c76bc4` 已被本批取代 |
+| implemented | 是 | 方案 A（跨链种子）：`bce060c6`（基线 master `80914f7c`；上一版单跳实现 `63c76bc4` 已被本提交取代） |
 | released | 否：本批不打包 | — |
-| machine PASS | 否：待本机门禁 | 方案 A 落地后复跑 `scripts/gate.sh quick`，结果与退出码写进 mission 报告，不在此复述 |
-| native PASS | 否：待真机 | 场景 910 已扩展到 2 跳并随本批修改；真机跑批待编排方排期，证据落 `.local/acceptance/` |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `bce060c6`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-chain.log`）；cargo test `1362 passed; 0 failed; 1 ignored`；反向必红 9 组 + 绿基线同目录 `rust-red-*.log` / `rust-lazy-restore-green.log` |
+| native PASS | 否：待真机 | 场景 910 已扩展到 2 跳（二次重启 → 恢复派生文件），静态校验 PASS；真机跑批待编排方排期，证据落 `.local/acceptance/` |
 | archived | 否：待归档 | — |
 
 **归档前缺口（五要件未齐）**：独立 reviewer 评审（要件 2）；场景 910 真机跑批（要件 4 的
