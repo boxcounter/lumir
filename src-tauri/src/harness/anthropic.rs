@@ -1574,6 +1574,36 @@ mod tests {
         assert_eq!(own[ANTHROPIC_KEY]["blocks"][1]["signature"], "SIG-B-0005==");
     }
 
+    // ---- 工具名与 schema（tasks 2.9）----
+
+    /// 全部注册工具（读写 / 定时 / Web / task）的名字匹配 Anthropic 的 ^[a-zA-Z0-9_-]{1,128}$（F9），
+    /// 且都能译成 {name, input_schema}。不匹配者在这里（注册期）暴露，而不是发送期 400。
+    #[test]
+    fn every_registered_tool_name_is_valid_for_anthropic() {
+        let valid = |name: &str| {
+            (1..=128).contains(&name.len())
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        };
+        let mut all = crate::harness::tools::definitions();
+        all.extend(crate::harness::tools::cron_definitions());
+        all.extend(crate::harness::web::definitions());
+        assert!(all.len() >= 10, "注册表应非空：{}", all.len());
+        for tool in &all {
+            let name = tool["name"].as_str().expect("工具必有名字");
+            assert!(
+                valid(name),
+                "工具名 {name} 不符合 Anthropic 的 ^[a-zA-Z0-9_-]{{1,128}}$"
+            );
+            let converted = anthropic_tool_definition(tool);
+            assert_eq!(converted["name"], tool["name"]);
+            assert!(converted["input_schema"].is_object(), "{name}");
+            assert!(converted.get("parameters").is_none() && converted.get("type").is_none());
+        }
+        assert!(valid("task"), "子代理委派工具 task");
+    }
+
     // ---- 请求体 ----
 
     fn client(preset: ProviderPreset, effort: bool, cache: PromptCache) -> AnthropicMessagesClient {

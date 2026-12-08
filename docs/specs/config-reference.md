@@ -180,12 +180,14 @@ warning，显式 `null` 与键缺席同义、不告警（AGENTS.md「变更默�
 | 键 | 类型 | 默认 | 取值范围 / 非法处置 | 真源 |
 |---|---|---|---|---|
 | `providers.<id>` | 对象 | 无（映射项本身可选） | `<id>` 须匹配 `^[a-z0-9][a-z0-9_-]{0,31}$`；`mock` 是验收专用**保留 id** | `config.rs` 的 `provider_id_valid` / `RESERVED_PROVIDER_ID` |
-| `.preset` | string 枚举 | 缺键按 `generic` 处理 + warning | `kimi` \| `deepseek` \| `generic` \| `mock`；闭集合外 / 非字符串 ⇒ **丢该条目** + warning；`mock` 预设只允许 id 为 `mock` | `ProviderPreset`、`validate_provider_entry` |
-| `.api_key` | string | `""` | `kimi` / `deepseek` 空白 = 未配置；`generic` 可空（不发 `Authorization` 头）；mock 不经过 HTTP | `derive_configured` |
+| `.preset` | string 枚举 | 缺键按 `generic` 处理 + warning | `kimi` \| `deepseek` \| `anthropic` \| `generic` \| `mock`；闭集合外 / 非字符串 ⇒ **丢该条目** + warning；`mock` 预设只允许 id 为 `mock` | `ProviderPreset`、`validate_provider_entry` |
+| `.api_key` | string | `""` | `kimi` / `deepseek` / `anthropic` 空白 = 未配置；`generic` 可空（不发 `Authorization` / `x-api-key` 头）；mock 不经过 HTTP | `derive_configured` |
 | `.models` | 数组 | `[]` | 逐项模型声明，元素 schema 见 harness spec 的「模型清单声明」条；坏项只丢自己，非数组 ⇒ 丢该条目 + warning | `validate_harness_model_specs` |
 | `.model` | string | 缺省 = 清单首项 | 生效模型。不在 `.models` 内时**保留该值**、窗口按 131072 保守估算、effort / vision 按不支持 + warning；空串按缺省处理 | `model_specs` / `context_window` |
 | `.base_url` | string | 预设官方地址 | 覆盖预设地址；`generic` 没有官方地址，填了 Key 或模型却没写它 ⇒ 装载 warning、`configured = false` | `official_base_url` |
-| `.wire_api` | string 枚举 | 随预设（见下表） | `responses` \| `chat_completions`；该预设不支持的档位回落缺省 + warning | `WireApi`、`supports_wire_api` |
+| `.wire_api` | string 枚举 | 随预设（见下表） | `responses` \| `chat_completions` \| `anthropic_messages`；该预设不支持的档位回落缺省 + warning | `WireApi`、`supports_wire_api` |
+| `.prompt_cache` | string 枚举 | `auto`（**可选键，不写即缺省**；只在 `config.json` 手写，设置面板不提供控件，保存时原样保留） | `auto` \| `off`；仅 `anthropic_messages` 方言消费。`auto` = 请求带顶层 `cache_control:{"type":"ephemeral"}`，`off` = 不带。`anthropic` 预设恒 `auto`（写 `off` 回落 + warning）；非该方言写它 ⇒ 忽略 + warning；非法值 ⇒ 缺省 + warning。端点拒绝该字段时，错误文案会点名本键并说明设为 `"off"` | `PromptCache`、`validate_prompt_cache` |
+| `.max_tokens` | 整数 | `32000`（**可选键**，同上只手写） | `1..=128000`；仅 `anthropic_messages` 方言消费（该协议每个请求必带 `max_tokens`，思考 tokens 计入它）。越界 / 非整数 ⇒ 缺省 + warning；非该方言写它 ⇒ 忽略 + warning | `DEFAULT_ANTHROPIC_MAX_TOKENS`、`validate_max_tokens` |
 | `.fixture` | string | 无 | 仅 `mock` 预设消费（fixture 脚本路径）；其余预设该键无效 | `HarnessProviderConfig` |
 | 未知子键 | — | — | 装载期忽略；经设置面板保存时**原样保留**（模型项按 `id` 匹配保留），MUST NOT 被静默删除 | `settings.rs` |
 
@@ -195,21 +197,22 @@ MUST NOT 按 id 字面量推断——id 叫 `kimi` 不构成任何协议保证�
 
 | 预设 | 官方 Base URL | 要求 Key | 缺省 wire | 支持 wire | `store:false` | `configured` 判据（派生、不落盘） |
 |---|---|---|---|---|---|---|
-| `kimi` | `https://api.moonshot.cn/v1` | 是 | `responses` | 两档 | 发 | Key 去空白非空 且 清单非空 |
+| `kimi` | `https://api.moonshot.cn/v1` | 是 | `responses` | 两档（`responses` / `chat_completions`） | 发 | Key 去空白非空 且 清单非空 |
 | `deepseek` | `https://api.deepseek.com` | 是 | `responses` | 仅 `responses`（chat 档 v1 未实现） | 不发 | 同上 |
-| `generic` | 无（须自填 `base_url`） | 否 | `chat_completions` | 两档 | 不发 | 清单非空 且 `base_url` 非空 |
+| `anthropic` | `https://api.anthropic.com`（端点 `{base_url}/v1/messages`，Base URL **不含** `/v1`） | 是 | `anthropic_messages` | 仅 `anthropic_messages` | 不适用 | 同上 |
+| `generic` | 无（须自填 `base_url`） | 否 | `chat_completions` | 三档（含 `anthropic_messages`，如 MiniMax 的 Anthropic 兼容端点） | 不发 | 清单非空 且 `base_url` 非空 |
 | `mock` | 无 | 否 | `responses`（不消费 wire） | 仅 `responses` | 不发 | `fixture` 非空 |
 
 `wire_api` 选择该 provider 的 wire 方言：`responses` = `POST {base_url}/responses`；
-`chat_completions` = `POST {base_url}/chat/completions`。缺省随预设（上表），未写该键不告警；
-闭集合外取值或该预设不支持的档位（deepseek / mock 配 `chat_completions`）回落预设缺省 + 一条人话
+`chat_completions` = `POST {base_url}/chat/completions`；`anthropic_messages` = `POST {base_url}/v1/messages`（请求头 `x-api-key` + `anthropic-version`，Anthropic Messages 形态，change `add-harness-anthropic-messages-dec08`；`base_url` 以 `/v1` 结尾给 warning、不自动改写）。缺省随预设（上表），未写该键不告警；
+闭集合外取值或该预设不支持的档位（deepseek / mock 配 `chat_completions`，kimi / deepseek / mock 配 `anthropic_messages`，anthropic 配 `responses` / `chat_completions`）回落预设缺省 + 一条人话
 warning；类型不符 ⇒ 丢该条目 + warning。会话留存的首行 `session_open.wire_api` 记录当次实际方言
 （缺省值同样在场）；恢复旧会话（无该键）按 `responses` 解释。历史项不随方言改写——items → chat
 messages 的翻译发生在发送边界，因此改配置后恢复续聊即可切到 chat 方言（回退 = 删掉该键，见 change
 `add-harness-chat-completions-dialect`）。
 
 **当前使用项**（`harness.provider`，provider id 字符串，键可省）：显式值合法且在映射内 ⇒ 用它
-（即使 `configured = false`，不替用户改选）；缺省 ⇒ 按预设顺序 `kimi` → `deepseek` → `generic`
+（即使 `configured = false`，不替用户改选）；缺省 ⇒ 按预设顺序 `kimi` → `deepseek` → `anthropic` → `generic`
 （同组内按 id 字典序）取第一个 `configured` 的**非 mock** 条目，没有则取第一个合法非 mock 条目；
 映射为空（或只剩 mock）⇒ 无当前使用项；悬空值 ⇒ 按缺省规则回退 + 一条点名 warning。`mock` MUST
 NOT 被缺省回退自动选中。`configured` 决定模型 chip 的可选 provider 列表（只列 configured 的条目
@@ -292,6 +295,7 @@ warning，其余条目与整份配置照常生效（与 `vault.ignore` 地图、
 - **mock provider**：fixture 驱动档，没有模型清单 ⇒ `model` 只能是 `null`（非空值装载期归一为
   `null` + warning）；命名调用走 fixture 的 `titles` 队列，留存 `model` 字段记录为空串（不伪造
   模型 id）。
+- **命名目标选便宜、快的型号**（`anthropic_messages` 方言，change `add-harness-anthropic-messages-dec08`）：命名调用有 20 秒独立超时，而 Claude Opus 5.5 / MiniMax M4 这类型号的思考**不可关闭**（文档：`thinking:{type:"disabled"}` 返回 400），若命名目标指向它们，每次命名调用都会带思考，耗时可能逼近超时（实测见该 change 的探针 P9）。建议把 `session_naming.model`（或 `provider`）指到同一厂商的小型号（如 Haiku 级）。失败静默，不影响会话。
 - **隐私面**：默认（`provider: null`）素材发往会话当前 provider，不引入新的数据接收方；显式指向
   另一个 provider 时素材会发给该服务方——这是配置者的显式选择，素材仍只是会话内容的受限子集
   （首轮 + 最近两轮问答、剔除工具参数与结果 / 图片 / 思考文本 / 注入上下文，整份上限 3000 码点）。
