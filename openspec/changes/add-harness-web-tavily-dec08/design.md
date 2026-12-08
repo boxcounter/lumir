@@ -67,15 +67,16 @@ Tavily 没有用户自定义 provider id，`provider_id` 取固定常量 `"tavil
 
 ~~~json
 // mode=full
-{ "urls": ["<url>"], "format": "markdown", "extract_depth": "basic", "timeout": 45 }
+{ "urls": ["<url>"], "format": "markdown", "extract_depth": "basic", "timeout": 40 }
 
 // mode=selected_chunks
-{ "urls": ["<url>"], "format": "markdown", "extract_depth": "basic", "timeout": 45,
+{ "urls": ["<url>"], "format": "markdown", "extract_depth": "basic", "timeout": 40,
   "query": "<query>", "chunks_per_source": 3 }
 ~~~
 
 - `timeout` 官方范围 1.0–60.0 秒（[Extract API](https://docs.tavily.com/documentation/api-reference/endpoint/extract)）；
-  取 45 与既有 Fetch attempt 预算一致。
+  取 **40**：比本地 attempt 超时 45s 小 5 秒，让慢页面先由 Tavily 自己超时并回 `failed_results`
+  （映射为 `web_empty_content` + provider message），而不是撞本地不可重试的 `web_timeout`（评审 r1 P3-3）。
 - `chunks_per_source` 官方范围 1–5，且「仅在提供 `query` 时可用」；固定 3（官方默认值）。
 - `extract_depth=basic`：每 5 个成功 URL 提取 1 credit，失败不计费；`advanced` 2 credits（同定价页）。
 - 响应 `results[0]`：`raw_content→source.content`（`content_format=markdown`）、`url→source.url`；**Extract 响应没有 title 字段**
@@ -119,8 +120,9 @@ Tavily 没有用户自定义 provider id，`provider_id` 取固定常量 `"tavil
 
 ## 8. 验收装配
 
-- `LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 扩展为可含 `deepseek` / `tavily` 两个合成 endpoint 与 `backend` 选择；缺所需端点时**响亮失败**，
-  不回落另一后端。
+- `LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 可同时给出 `deepseek` / `tavily` 两个合成 endpoint；**后端只由
+  `config.web_access.backend` 选择**（env 若显式写 `backend` 必须与配置一致，否则响亮失败，评审 r1 P2-1）；
+  缺所选后端的端点时**响亮失败**，不回落另一后端。
 - 测试 provider 复用生产参数校验、DNS 全集、地址固定、redirect、预算、重试与错误分类；生产构造器仍只接受官方常量。
 - 真实 socket 记录断言：method / path / body（尤其 `full` 与 `selected_chunks` 的差异）、请求次数、`Authorization` 位置；
   切后端时另一后端请求数为 0。
@@ -141,6 +143,8 @@ Tavily 没有用户自定义 provider id，`provider_id` 取固定常量 `"tavil
   不是本 change 引入的分叉。修复路径是点 Tavily 或「恢复默认」；`tests/unit/settings-panel.test.ts` 的
   「非法 backend 在文件里」用例钉住同值不写 / 选 Tavily 写 / 恢复默认删键三态。若未来要允许同值修复，
   应同时改 enabled / approval 三处，不在本 change 单独开特例。
+- **Tavily 434（Flex tier capacity exceeded）**：官方错误页把它与 432 / 433 并列；本实现按「其它 4xx」
+  处理（`web_http_error`、保留 status + 脱敏 provider message、不重试），不单列重试/文案（评审 r1 文档核对项）。
 - **页级还原删除 Tavily Key，但不删除 DeepSeek provider 的 Key**：Tavily Key 属于 `web_access` 页内键，
   provider Key 属于「模型接入」页；本实现与 settings delta「页级还原同样删键」一致。产品语义上是否要对齐
   留给 Alex 裁决，本 change 不改。

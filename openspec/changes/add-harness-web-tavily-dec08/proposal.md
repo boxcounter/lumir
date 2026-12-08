@@ -47,8 +47,8 @@ provider MUST 并入同一工具合同）。
    Tavily 后端就地填 Key、不新建 LLM provider 条目；快照 / patch / revision 覆盖新键，关闭 Web 不删 Key / deny / 历史。
 6. **权限 / 批准 parity**（MODIFIED「Web 访问策略与 origin 例外」）：工具名、subject、判定顺序（deny > 硬层 > approval）、
    持久 allow 语义全部不变；Ask 预览显示所选后端名与对应计费口径，不新增第二套权限规则。
-7. **验收装配**：`acceptance-web` 增加 Tavily 合成 endpoint，真实 socket 断言两种后端的 method / path / body / 次数 / Key 位置，
-   并证明后端切换不会串发到另一后端。
+7. **验收装配**：`acceptance-web` 增加 Tavily 合成 endpoint，**后端由 `config.web_access.backend` 选择**（env 同时给
+   两端点；评审 r1 P2-1），真实 socket 断言两种后端的 method / path / body / 次数 / Key 位置，并双向证明后端切换不会串发到另一后端。
 
 ## Non-goals
 
@@ -74,9 +74,9 @@ provider MUST 并入同一工具合同）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `impl-web-tavily-dec08`：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results 修复） |
+| implemented | 是 | 分支 `impl-web-tavily-dec08`：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results 修复）+ `674affc5`（评审 r1 返修：配置驱动验收装配、DeepSeek 设置区费用、文案号段 D1145+、Tavily 生产门禁与测试覆盖） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是（quick 全绿）；visual 14/15（唯一失败归环境） | `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（`gate-quick.log`）；`gate.sh visual` → `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1，唯一失败为 `editing-oracle.spec.ts:1099` 的 < 60ms 性能断言（60.1 / 61ms，环境 INVALID：同机并行视觉批，load ≈ 9；本 change 未改编辑器代码）；`cargo test --features acceptance-web --test web_acceptance` 22 passed；`web-production-check.sh` EXIT:0；`openspec validate` 36 passed；`docs-check` PASS |
+| machine PASS | 是（quick 全绿）；visual 14/15（唯一失败归环境） | r1 后复跑：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（`gate-quick.log`）；`cargo test --features acceptance-web --test web_acceptance` **25 passed / 0 failed**；`web-production-check.sh` **EXIT:0，含 Tavily official 装配与「合成 Key 不在 debug / release rlib」两条新检查**；`openspec validate` 36 passed；`docs-check` PASS；`gate.sh visual` → `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1，唯一失败为 `editing-oracle.spec.ts:1099` 的 < 60ms 性能断言（60.1 / 61ms，环境 INVALID：同机并行视觉批，load ≈ 9；本 change 未改编辑器代码）；设置面场景 `m734-settings-panel` 单独复跑 43 passed |
 | native PASS | 否：待 lead 真机批 | 场景文件 `scripts/acceptance/scenarios/912-harness-web-tavily-backend.md` 已写入（909 已占用，顺延 912）；原生 WKWebView 执行项 tasks 5.5 / 5.6 保持未勾 |
 | archived | 否：待归档 | 否：待归档 |
 
@@ -85,7 +85,8 @@ workflow「归档记录要求」的两段仍须写进本节：归档前列五要
 修链读数与 `--archived` 读数。
 **归档前列五要件事实与指针（2026-12-08）**：
 
-1. **实现已提交**：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results / 脱敏修复），分支 `impl-web-tavily-dec08`。
+1. **实现已提交**：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results / 脱敏修复）+ `674affc5`
+   （评审 r1 返修），分支 `impl-web-tavily-dec08`。
 2. **tasks 对账**：tasks 1.x–4.x、6.x 全部完成；5.5 / 5.6 是原生 WKWebView 项，保持未勾（场景文件已写入，等 lead 真机批）。
    因此本 change **不满足**「tasks 全勾」，节点 2 归档放行不适用（留待真机批完成后另办）。
 3. **spec delta 与实现一致**：`harness` 6 MODIFIED + 1 ADDED、`settings` 1 MODIFIED 逐条落在 `harness/web/{config,provider,tavily,output,mod,acceptance}.rs`、
@@ -95,10 +96,29 @@ workflow「归档记录要求」的两段仍须写进本节：归档前列五要
 
 **失败归因**（四类口径）：首轮 `gate.sh quick` 的 `harness::subagents` 单条失败 = 环境 INVALID（单独复跑与整批复跑均通过）；
 首轮 `gate.sh visual` 的 3 条 IME 场景 = 测试 oracle 缺陷（夹具缺新字段，已修后 15/15 通过）；
-第二轮 visual 的 `editing-oracle` 断言 = 环境 INVALID（机器负载，非产品缺陷、非本 change 面）。
+第二轮 visual 的 `editing-oracle` 断言 = 环境 INVALID（机器负载，非产品缺陷、非本 change 面）；
+r1 返修期间 `web_acceptance` 的 `full_chain_bypasses_system_proxy_with_positive_baseline` 一次红 = 环境 INVALID
+（测试服务器记录时序，单独复跑与整批复跑均 25 passed）。评审 r1 的 2 条 P2 + 7 条 P3 已逐条处置（P3-5 / P3-6 按裁决只记
+design 已知边界）。
 
 **归档后**：否：待归档（未执行 `node scripts/openspec-archive.mjs`；无归档提交 hash / `--archived` 读数）。
 
+
+## 评审 r1 处置（2026-12-08，reviewer r-tavily）
+
+| finding | 处置 | 证据 |
+|---|---|---|
+| P2-1 验收装配不按配置选后端 / 「零串发」断言空转 | `acceptance::from_env` 改为只按 `config.web_access.backend` 选 provider；env 同时给两个合成端点（若写 `backend` 必须与配置一致，否则 panic）。新增 `acceptance_assembly_follows_config_backend_in_both_directions`：两个 TestServer 都接进装配，Tavily→0 DeepSeek、切回 DeepSeek→0 新增 Tavily。原空转 DeepSeek server 改为接入装配的真实端点。 | `674affc5`；`web_acceptance` 25 passed；反向必红 `reverse-red-backend-selection.log` |
+| P2-2 DeepSeek 后端设置区丢失价格 | D993 恢复「每次成功请求 5 元 / 1000 次」原文（DeepSeek 分支）；Tavily 分支的说明行改渲染 D1151 credits 口径。m734 场景新增双向断言（DeepSeek 价格在场 / credits 不在；切 Tavily 反向）。 | `674affc5`；m734 43 passed |
+| P3-1 production-check 未覆盖 Tavily | 源码层增 `TavilyWebProvider::official` 在位检查；debug / release rlib 各增「`acceptance-only-tavily-key` 不得出现」检查。 | `web-production-check.log` 三条 PASS + EXIT:0 |
+| P3-2 Tavily 缺 Key / Ask 预览 / 面板文案无自动化覆盖 | 新增 `tavily_missing_key_fails_closed_without_any_request`、`tavily_ask_preview_reports_tavily_without_sending_a_request`；`harness-web-audit-visibility.test.ts` 增 Ask 与审计两条 Tavily 文案分流用例。 | `web_acceptance` 25 passed；unit 2460 passed |
+| P3-3 Extract 服务端 timeout 与本地相等 | `EXTRACT_TIMEOUT_SECONDS = 40`（本地 attempt 45s）：慢页面先由 Tavily 超时回 `failed_results`，不撞本地不可重试的 `web_timeout`。 | `674affc5`；body 断言同步为 40 |
+| P3-4 共享驱动两处文案差异 | 恢复 DeepSeek「tools API 返回 3xx」原文（`redirect_message` 适配器钩子）；「工作单元」→「请求异常结束」规则下沉到默认实现，Tavily 同口径。 | `674affc5` |
+| P3-5 非法 backend 同值点选不构成修复 | 与 enabled / approval 既有模式一致，按裁决不改实现；新增 TS 用例钉住「同值不写 / 选 Tavily 写 / 恢复默认删键」并写入 design §10 已知边界。 | `674affc5`；settings-panel.test 76 passed |
+| P3-6 页级还原删 Tavily Key 与 provider Key 不对称 | 与 settings delta 一致，按裁决不改；写入 design §10 已知边界，留 Alex 裁决。 | `674affc5` |
+| P3-7 场景 912 / tasks 5.2、5.4–5.6 覆盖表述 | 场景头注、尾注、计费断言与 tasks 5.1 / 5.2 / 5.4 / 5.5 / 5.6 全部改准，写明 env 必须同时给两端点、成功路径由配置驱动双向测试覆盖。 | `674affc5` |
+
+**文案号段**：按 lead 裁决整体后移到 **D1145–D1154**（impl-anthropic-messages-dec08 保留 D1135–D1144）；`copy-data.ts`、`文案-Copy.md`（末位 + 沿革）、`settings-panel.ts` C 表、`harness-panel.ts` 引用全部同步，全仓 `D1135–D1144` 引用为 0。
 ## 裁决点（按推荐优先）
 
 1. **配置形状**：推荐 `harness.web_access.backend` + `harness.web_access.tavily.api_key`（独立小表，语义只对 Web 生效，

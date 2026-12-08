@@ -81,13 +81,15 @@
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。**读数：Totals: 36 passed, 0 failed（36 items）。**
 - [x] 6.2 `bash scripts/docs-check.sh` 通过（含 MODIFIED 无静默丢段、归档队列、backlog 80 行）。**读数：`docs-check: PASS（…验收套件语法与自测通过）`，退出码 0。**
 - [x] 6.3 `scripts/gate.sh quick` 通过；动过 `src/**` / `src/**/*.css` 时另跑 `scripts/gate.sh visual`。报告时照抄 GATE RESULT 原文行 + 退出码。
-      **读数**：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（`.local/reviews/add-harness-web-tavily-dec08/gate-quick.log`）。
-      `scripts/gate.sh visual` 跑了两轮：第一轮 14/15（3 条 IME 场景因测试夹具缺新字段，**oracle 缺陷，已修**）；
+      **读数**：r1 返修后复跑 `GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0
+      （`.local/reviews/add-harness-web-tavily-dec08/gate-quick.log`）。
+      `scripts/gate.sh visual` 在 r1 前跑了两轮：第一轮 14/15（3 条 IME 场景因测试夹具缺新字段，**oracle 缺陷，已修**）；
       第二轮 `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1，唯一失败是 `editing-oracle.spec.ts:1099` 的
       settle 分片 < 60ms 性能断言（实测 60.1 / 61ms）——本 change 未改编辑器 / 解析代码，且同机并行跑着
       其他 agent 的视觉批（load ≈ 9），归「环境 INVALID」，不是产品缺陷；该断言单独复跑 chromium 通过、
-      webkit-realua 仍 61ms（见 `visual-editing-oracle-*.log`）。其余 14 个门禁全 PASS（含 visual tier 的 quick 层）。
+      webkit-realua 仍 61ms（见 `visual-editing-oracle-*.log`）。r1 返修按 lead 指定只复跑 quick / web_acceptance /
+      production-check；设置面改动的受影响视觉场景 `m734-settings-panel` 单独复跑 **43 passed**（含新增的后端计费分流用例）。
 - [x] 6.4 视觉基线未新增 / 未改动；若实现期需要新基线，停手并交 Alex 过目（人肉裁决点，不自行 `--update`）。
       **读数**：`git status` 与 `git diff --stat` 均无 `tests/visual/baselines/**` 改动；m734 设置面板场景本就不做像素断言
-      （见该 spec 头部「像素基线待批」注释），新增后端行因此不改变任何入库基线；未执行 `--update`。
+      （见该 spec 头部「像素基线待批」注释），新增后端行与说明行分流因此不改变任何入库基线；未执行 `--update`。
 - [x] 6.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因。
