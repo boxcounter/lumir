@@ -47,8 +47,11 @@ const PARSE_DEADLINE_MS = 30_000;
  * 「完成」按分片重试判，不押在某一次墙钟预算上：每次 `ensureSyntaxTree` 至少推进一步，机器忙时
  * 只是多花几片，不会因为某一窗口被抢占就判解析失败（2026-12-08 的 1MB 用例现场见文件头）。
  *
- * 第二条断言（快照长度 === 文档长度）是「快照真的完整」的显式判据——缺了它，第一条
- * `ensureSyntaxTree(...) !== null` 只是错觉：快照与 context 是两棵树，这正是本 helper 要堵的坑。
+ * 「快照真的刷新了」用**身份判据**（`syntaxTree(refreshed) === tree`，`tree` 是 context 树），
+ * 不是只比长度：对「整篇一个段落」的 Markdown 文档，未刷新的初始残缺快照长度也等于文档长度，
+ * 只比长度在无负载时恒真、什么都不判（2026-12-08 评审 r1 P3-1 的变异实测）。`ensureSyntaxTree`
+ * 返回非 null 只说明 context 解析到整篇；漏掉空事务刷新时，快照仍是旧树——这正是本 helper 要堵
+ * 的「快照 ≠ context」坑。
  */
 export function completeTree(state: EditorState): EditorState {
   // 无语言扩展的 state（如纯文本 code 模式的用例：extensions 里没有 language）没有
@@ -69,9 +72,10 @@ export function completeTree(state: EditorState): EditorState {
   }
   const refreshed = state.update({}).state;
   assert.equal(
-    syntaxTree(refreshed).length,
-    full,
-    "语法树快照未覆盖整篇（快照 ≠ context，field 未刷新）——被测代码读到的会是残缺快照",
+    syntaxTree(refreshed),
+    tree,
+    "field 快照未刷新到解析结果（快照 ≠ context）——快照长度相等证明不了刷新",
   );
+  assert.equal(tree.length, full, "解析结果未覆盖整篇（context 树长度 ≠ 文档长度）");
   return refreshed;
 }

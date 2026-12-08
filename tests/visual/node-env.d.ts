@@ -3,6 +3,14 @@
 // 起 vite dev server、读环境变量）。本文件补齐用到的那一小撮 Node API 的环境声明，让
 // tests/visual/tsconfig.json 的 tsc --noEmit 在零新增依赖下通过。若将来允许改
 // tests/visual/package.json，应换正装 @types/node 并删除本文件。
+declare module "node:assert/strict" {
+  interface Assert {
+    ok(value: unknown, message?: string): asserts value;
+    equal(actual: unknown, expected: unknown, message?: string): void;
+  }
+  const assert: Assert;
+  export default assert;
+}
 declare module "node:fs" {
   export function readFileSync(path: string | URL, encoding: string): string;
   export function writeFileSync(path: string | URL, data: string): void;
