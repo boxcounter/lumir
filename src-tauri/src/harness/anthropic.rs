@@ -627,7 +627,14 @@ impl AnthropicMessagesClient {
         } else {
             None
         };
-        anthropic_http_error(self.p.preset, status, header_request_id, text, rewrite)
+        anthropic_http_error(
+            self.p.preset,
+            status,
+            header_request_id,
+            text,
+            rewrite,
+            &self.p.api_key,
+        )
     }
 }
 
@@ -702,6 +709,7 @@ pub(super) fn anthropic_http_error(
     header_request_id: Option<String>,
     text: &str,
     cache_rewrite: Option<&str>,
+    api_key: &str,
 ) -> TurnError {
     let (raw_body, body_truncated) = truncate_error_body(text);
     let parsed = serde_json::from_str::<Value>(text).ok().and_then(|value| {
@@ -733,18 +741,22 @@ pub(super) fn anthropic_http_error(
             && (message.to_lowercase().contains("cache_control")
                 || raw_body.to_lowercase().contains("cache_control"))
     });
-    let (code, message, context_overflow) = match rewritten {
+    let (code, message, context_overflow, params) = match rewritten {
         Some(provider) => {
+            // 端点原文：限长 + 抹掉 Key 原文（端点回显请求内容时可能带出它）。
+            let detail = cap_and_redact(&message, api_key, CACHE_DETAIL_MAX_CHARS);
             let error = TurnError::new(
                 "harness_cache_control_rejected",
                 format!(
-                    "端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把 harness.providers.{provider}.prompt_cache 设为 \"off\" 后重试（缺省为 auto）。端点原始错误：{message}"
+                    "端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把 harness.providers.{provider}.prompt_cache 设为 \"off\" 后重试（缺省为 auto）。端点原始错误：{detail}"
                 ),
                 false,
-            );
-            (error.code, error.message, false)
+            )
+            // 上屏文案（ERROR_COPY D1144）的两个占位：具体 provider id 与端点原文（评审 r2 P2-2）。
+            .with_params([("provider", provider.to_string()), ("detail", detail)]);
+            (error.code, error.message, false, error.params)
         }
-        None => (code, message, context_overflow),
+        None => (code, message, context_overflow, Default::default()),
     };
     TurnError {
         context_overflow,
@@ -755,6 +767,31 @@ pub(super) fn anthropic_http_error(
         raw_body: Some(raw_body),
         body_truncated,
         request_id: header_request_id.or_else(|| parse_request_id(text)),
+        params,
+    }
+}
+
+/// 缓存拒绝文案里端点原文的长度上限（字符；超出截断并加省略号）。
+const CACHE_DETAIL_MAX_CHARS: usize = 300;
+
+/// 把端点原文压成可上屏的一行：抹掉 API Key 原文（≥8 字符才抹，避免误伤短串）、折叠空白与
+/// 控制字符、按字符数截断。纯函数，单测钉死。
+fn cap_and_redact(text: &str, api_key: &str, max_chars: usize) -> String {
+    let mut out = text.to_string();
+    let key = api_key.trim();
+    if key.len() >= 8 {
+        out = out.replace(key, "<redacted-key>");
+    }
+    let flat: String = out
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > max_chars {
+        let head: String = flat.chars().take(max_chars).collect();
+        format!("{head}…")
+    } else {
+        flat
     }
 }
 
@@ -1710,20 +1747,20 @@ mod tests {
     fn http_errors_follow_anthropic_shape() {
         let preset = protocol_preset(ProviderPreset::Anthropic);
         let overflow = r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1000001 tokens > 1000000 maximum"},"request_id":"req_body_1"}"#;
-        let e = anthropic_http_error(preset, 400, Some("req_header_1".into()), overflow, None);
+        let e = anthropic_http_error(preset, 400, Some("req_header_1".into()), overflow, None, "");
         assert!(e.context_overflow);
         assert_eq!(e.code, "invalid_request_error");
         assert_eq!(e.request_id.as_deref(), Some("req_header_1"), "头优先");
-        let e = anthropic_http_error(preset, 400, None, overflow, None);
+        let e = anthropic_http_error(preset, 400, None, overflow, None, "");
         assert_eq!(e.request_id.as_deref(), Some("req_body_1"), "体内兜底");
         let overloaded =
             r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
-        let e = anthropic_http_error(preset, 529, None, overloaded, None);
+        let e = anthropic_http_error(preset, 529, None, overloaded, None, "");
         assert_eq!(e.kind, FailureKind::HttpNon2xx(529));
         assert!(crate::harness::llm::error_retryable(&e));
         let too_large = r#"{"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum allowed number of bytes."}}"#;
-        assert!(anthropic_http_error(preset, 413, None, too_large, None).context_overflow);
-        let e = anthropic_http_error(preset, 502, None, "<html>bad gateway</html>", None);
+        assert!(anthropic_http_error(preset, 413, None, too_large, None, "").context_overflow);
+        let e = anthropic_http_error(preset, 502, None, "<html>bad gateway</html>", None, "");
         assert_eq!(e.code, "harness_http_error");
     }
 
@@ -1731,7 +1768,7 @@ mod tests {
     fn cache_control_rejection_names_the_config_key_without_retry_semantics() {
         let preset = protocol_preset(ProviderPreset::Generic);
         let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unknown field: cache_control"}}"#;
-        let e = anthropic_http_error(preset, 400, None, body, Some("minimax-m4"));
+        let e = anthropic_http_error(preset, 400, None, body, Some("minimax-m4"), "");
         assert_eq!(e.code, "harness_cache_control_rejected");
         assert!(e
             .message
@@ -1745,22 +1782,90 @@ mod tests {
         // body 里提到而 message 没提到也算；与 cache_control 无关的 400 不改写；预设（None）不改写。
         let only_body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"bad request"},"detail":"cache_control not allowed"}"#;
         assert_eq!(
-            anthropic_http_error(preset, 400, None, only_body, Some("p")).code,
+            anthropic_http_error(preset, 400, None, only_body, Some("p"), "").code,
             "harness_cache_control_rejected"
         );
         let unrelated = r#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens too big"}}"#;
         assert_eq!(
-            anthropic_http_error(preset, 400, None, unrelated, Some("p")).code,
+            anthropic_http_error(preset, 400, None, unrelated, Some("p"), "").code,
             "invalid_request_error"
         );
         assert_eq!(
-            anthropic_http_error(preset, 400, None, body, None).code,
+            anthropic_http_error(preset, 400, None, body, None, "").code,
             "invalid_request_error"
         );
         assert_eq!(
-            anthropic_http_error(preset, 500, None, body, Some("p")).code,
+            anthropic_http_error(preset, 500, None, body, Some("p"), "").code,
             "invalid_request_error",
             "5xx 不改写"
+        );
+    }
+
+    /// 评审 r2 P2-2：缓存拒绝错误带 {provider, detail} 两个文案参数（前端 D1144 的占位），
+    /// detail 是端点原文——限长、抹掉 Key；其它 code 恒无 params（事件形态不变）。
+    #[test]
+    fn cache_control_rejection_carries_provider_and_detail_params() {
+        let preset = protocol_preset(ProviderPreset::Generic);
+        let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"cache_control: Extra inputs are not permitted"}}"#;
+        let e = anthropic_http_error(preset, 400, None, body, Some("minimax-m4"), "");
+        assert_eq!(
+            e.params.get("provider").map(String::as_str),
+            Some("minimax-m4")
+        );
+        assert_eq!(
+            e.params.get("detail").map(String::as_str),
+            Some("cache_control: Extra inputs are not permitted"),
+            "detail = 端点原文"
+        );
+        assert_eq!(e.params.len(), 2, "只有这两个参数");
+        // Key 原文被抹掉（端点回显请求内容时可能带出它），长度被截断。
+        let echo = r#"{"type":"error","error":{"type":"invalid_request_error","message":"bad cache_control near synthetic-secret-key-12345 end"}}"#;
+        let e = anthropic_http_error(
+            preset,
+            400,
+            None,
+            echo,
+            Some("p"),
+            "synthetic-secret-key-12345",
+        );
+        assert!(!e.params["detail"].contains("synthetic-secret-key-12345"));
+        assert!(e.params["detail"].contains("<redacted-key>"));
+        assert!(!e.message.contains("synthetic-secret-key-12345"));
+        let long = format!(
+            r#"{{"type":"error","error":{{"type":"invalid_request_error","message":"cache_control {}"}}}}"#,
+            "x".repeat(2000)
+        );
+        let e = anthropic_http_error(preset, 400, None, &long, Some("p"), "");
+        assert_eq!(
+            e.params["detail"].chars().count(),
+            CACHE_DETAIL_MAX_CHARS + 1,
+            "截断到上限加省略号"
+        );
+        assert!(e.params["detail"].ends_with('…'));
+        // 换行 / 控制字符折成一行。
+        assert_eq!(cap_and_redact("a\nb\t c", "", 50), "a b c");
+        // 非改写路径：params 恒空；预设（rewrite = None）亦然。
+        let plain = anthropic_http_error(preset, 400, None, body, None, "");
+        assert!(plain.params.is_empty());
+        let other = anthropic_http_error(
+            preset,
+            529,
+            None,
+            r#"{"error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+            Some("p"),
+            "",
+        );
+        assert!(other.params.is_empty());
+        // 事件形态：带 params 的错误在 error 事件里多一个 params 键；不带的逐字节不变。
+        let event = crate::harness::events::error_for_turn(&e, Some(3));
+        assert_eq!(event["params"]["provider"], "p");
+        assert_eq!(event["code"], "harness_cache_control_rejected");
+        let plain_event = crate::harness::events::error_for_turn(&plain, None);
+        assert!(plain_event.get("params").is_none());
+        assert_eq!(
+            plain_event,
+            crate::harness::events::error(&plain.code, &plain.message),
+            "无参数的 code 事件形态与改动前逐字节相同"
         );
     }
 
@@ -1768,9 +1873,9 @@ mod tests {
     fn prefix_mismatch_is_recognized_by_stable_fragment() {
         let preset = protocol_preset(ProviderPreset::Anthropic);
         let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"."}}"#;
-        let e = anthropic_http_error(preset, 400, None, body, None);
+        let e = anthropic_http_error(preset, 400, None, body, None, "");
         assert!(is_prefix_mismatch(&e));
-        let other = anthropic_http_error(preset, 400, None, overflow_text(), None);
+        let other = anthropic_http_error(preset, 400, None, overflow_text(), None, "");
         assert!(!is_prefix_mismatch(&other));
     }
 

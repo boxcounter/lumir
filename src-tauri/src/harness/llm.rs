@@ -324,6 +324,10 @@ pub struct TurnError {
     pub body_truncated: bool,
     /// 服务端 request id（响应头优先，body 兜底；都没有则 None）。
     pub request_id: Option<String>,
+    /// 上屏文案的插值参数（change add-harness-anthropic-messages-dec08，评审 r2 P2-2）：**只有**
+    /// 文案模板带占位的 code 才填（目前仅 `harness_cache_control_rejected`：`provider` / `detail`）；
+    /// 随 error 事件的可选 `params` 键下发，前端交给 `errorText`。其余 code 恒空 ⇒ 事件形态不变。
+    pub params: std::collections::BTreeMap<String, String>,
 }
 
 impl TurnError {
@@ -345,6 +349,18 @@ impl TurnError {
     /// 显式声明稳定类别（构造点的唯一设置方式）。
     pub fn with_kind(mut self, kind: FailureKind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    /// 附上屏文案参数（见 [`TurnError::params`]）。
+    pub fn with_params<K: Into<String>, V: Into<String>>(
+        mut self,
+        params: impl IntoIterator<Item = (K, V)>,
+    ) -> Self {
+        self.params = params
+            .into_iter()
+            .map(|(key, value)| (key.into(), value.into()))
+            .collect();
         self
     }
 }
@@ -436,6 +452,7 @@ fn http_error_turn_error(
         raw_body: Some(raw_body),
         body_truncated,
         request_id: header_request_id.or_else(|| parse_request_id(text)),
+        params: Default::default(),
     }
 }
 

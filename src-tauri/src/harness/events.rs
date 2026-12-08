@@ -499,6 +499,19 @@ pub fn error_with_retry(code: &str, message: &str, retry_turn: Option<u64>) -> s
     }
 }
 
+/// LLM 回合错误的事件形态（[`error_with_retry`] + 可选 `params`）。
+///
+/// `params` 键**只在** [`TurnError::params`](super::llm::TurnError::params) 非空时在场（目前仅
+/// `harness_cache_control_rejected`，change add-harness-anthropic-messages-dec08 评审 r2 P2-2：
+/// 文案模板需要 provider id 与端点原文）；其余 code 的事件逐字节不变。
+pub fn error_for_turn(error: &super::llm::TurnError, retry_turn: Option<u64>) -> serde_json::Value {
+    let mut payload = error_with_retry(&error.code, &error.message, retry_turn);
+    if !error.params.is_empty() {
+        payload["params"] = serde_json::json!(error.params);
+    }
+    payload
+}
+
 /// `{"type":"steer_queued","steer_id":N,"request_id":"…","arrived_ts":N}`——运行中注入的
 /// 消息进了收件箱（change add-harness-steer-message-dec06，design §2.6）。
 ///

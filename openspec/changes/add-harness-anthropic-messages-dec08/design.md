@@ -261,4 +261,4 @@ mock 在 client 之上，不走翻译层，只能验 canonical 形态：fixture 
 
 - **429 额度上限在 HTTP 路径与流内路径的可重试判定不一致**（评审 r1 P3-5）：流内 `error` 事件里带 `details.error_code` 的 `rate_limit_error`（额度上限，官方文档称「keeps failing until access resumes」）判 permanent（D9）；HTTP 非 2xx 的 429 沿用既有 `retryable()`，一律可重试——与 spec「429 可重试」一致。重试是用户手动点「重试」，危害小；后续可把 HTTP 路径也读 `details.error_code` 收口为同一判据（同一语义两处真源，REVIEW.md），本 change 不动。
 - **压缩 / 恢复清零思考下限**（评审 r1 P2-1）：`Session::replace_input` 整体替换历史时同时把 `thinking_floor` 清零（旧下标不再指向原项）；不清零会在压缩后静默丢掉新历史里工具回合内的思考块。
-- **缓存拒绝文案不含具体 provider id**：事件载荷没有 params 通道，面板文案（ERROR_COPY D1144）写 `<provider id>`；含具体 id 与端点原文的完整 message 进日志与留存。
+- **缓存拒绝文案经事件 params 带具体 provider id 与端点原文**（评审 r2 P2-2，取代 r1 时「固定文案写 `<provider id>`」的做法）：`TurnError` 增可选 `params`，`events::error_for_turn` 只在其非空时给 error 事件附 `params` 键（目前仅 `harness_cache_control_rejected` 的 `provider` / `detail`，`detail` 限长 300 字符、抹掉 API Key 原文）；前端 `errorText` 以 D1144 模板（`{provider}` / `{detail}`）插值。其它 code 的事件形态逐字节不变（单测 `error_for_turn` 对照 `error`）。

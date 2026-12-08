@@ -8695,6 +8695,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // assistant / error 消息（纯 DOM 装饰，快照重放后重建）。
 
   /** 宽容解析 `retry` 载荷：`{turn:number}` 之外一律 null（缺键 = 不提供动作）。 */
+  /** error 事件的可选文案参数（只收「字符串 → 字符串」的对象；其余形态当缺键，回落 message）。 */
+  function errorParamsOf(payload: unknown): Record<string, string> | undefined {
+    if (typeof payload !== "object" || payload === null) return undefined;
+    const entries = Object.entries(payload as Record<string, unknown>);
+    if (entries.length === 0 || entries.some(([, value]) => typeof value !== "string")) return undefined;
+    return Object.fromEntries(entries) as Record<string, string>;
+  }
+
   function retryTurnOf(payload: unknown): number | null {
     if (typeof payload !== "object" || payload === null) return null;
     const turn = (payload as Record<string, unknown>).turn;
@@ -10826,6 +10834,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 错误的 message 是 Rust 侧的中文原文（网络失败还带内部 URL 与 reqwest 原始串）。
         // 事件只有 `{code, message}`、没有 params，因此这里的判据是「code 有文案表条目且模板
         // 无占位」；带占位的 code（如 harness_http_failed）仍由 errorText 的缺参兜底回落 message。
+        // **例外**：后端对个别 code 附可选 `params`（目前仅 harness_cache_control_rejected 的
+        // provider / detail，评审 r2 P2-2），这里原样交给 errorText 插值。
         //
         // 可重试性只读事件里的 `retry` 键（后端唯一分类的产物，design §6.1）；缺键 = 不渲染
         // 动作，前端 MUST NOT 按 code / 文案自行推断。
@@ -10834,6 +10844,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             message: errorText({
               code: event.code,
               message: typeof event.message === "string" ? event.message : event.code,
+              params: errorParamsOf(event.params),
             }),
           }),
           retryTurnOf(event.retry),

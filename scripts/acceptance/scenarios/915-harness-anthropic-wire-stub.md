@@ -99,11 +99,13 @@ steps:
   - name: 等错误行出现
     do: waitFor
     waitFor:
-      has: ["prompt_cache"]
+      has: ["harness.providers.stub.prompt_cache"]
     timeoutMs: 30000
     expect:
-      - label: 用户可见错误点名配置键 prompt_cache（拒绝兜底 D1144，design D7；固定文案写 <provider id> 而非具体 id）
-        ax: { has: "harness.providers.<provider id>.prompt_cache" }
+      - label: 用户可见错误点名**具体**配置键 harness.providers.stub.prompt_cache（拒绝兜底 D1144，design D7；error 事件对该 code 附 params {provider, detail}）
+        ax: { has: "harness.providers.stub.prompt_cache" }
+      - label: 并附端点原始错误（桩回的原文含 Extra inputs are not permitted；与只看到字面 provider id 占位的实现区分）
+        ax: { has: "cache_control: Extra inputs are not permitted" }
       - label: 并说明设为 off 即可关闭
         ax: { has: "off" }
       - label: 本轮被拒的请求只发了一次、没有自动重试：留存里 STUB-CACHE-REJECT 的 llm_request 只有一条
@@ -129,7 +131,7 @@ steps:
 - 先起桩：`node scripts/acceptance/stubs/anthropic-stub.mjs`（缺省端口 4631，可用 `--port` 或环境变量 `LUMIR_ANTHROPIC_STUB_PORT` 改；套件不托管它；场景用的端口写死在 `rawProviders.base_url` 里——front-matter 没有端口占位符，改端口须同步改场景）。
   桩的规则本身由 `node --test scripts/acceptance/stubs/anthropic-stub.test.mjs` 钉死，每条「违规 ⇒ 400」都是反向必红。
 - 桩按文档规则判请求，**不证明**真实端点（Anthropic 官方 / MiniMax）接受同样的请求——那归 tasks §8 的真实端点冒烟（需要 Alex 提供 Key）。
-- 缓存拒绝的错误文案取 ERROR_COPY 的 D1144（zh / en 都有；事件载荷没有 params 通道，所以写 `<provider id>`，含具体 id 与端点原文的完整 message 只进日志与留存）。
+- 缓存拒绝的错误文案取 ERROR_COPY 的 D1144（zh / en 都有）。error 事件对这一个 code 附可选 `params`（`provider` = 实际 id、`detail` = 端点原文，后端限长 300 字符并抹掉 Key），面板经 `errorText` 插值，所以能点名具体键并附原文（评审 r2 P2-2；事件形态对其它 code 不变）。
 - 重复运行场景前重启桩（它的 STUB-OVERLOAD 计数与缓存写状态是进程级的）。
 
 ## 环境与副作用

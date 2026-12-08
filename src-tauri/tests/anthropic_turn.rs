@@ -293,3 +293,70 @@ fn compaction_resets_thinking_floor_so_new_history_keeps_its_thinking_blocks() {
         .unwrap()
         .contains("SIG-TURN-0001=="));
 }
+
+/// 评审 r2 P2-2：缓存拒绝错误经真实 turn 路径上屏时，error 事件带 params {provider, detail}（前端 D1144
+/// 的占位）；不带 params 的错误（如超限）事件形态不变。
+#[test]
+fn cache_rejection_error_event_carries_params_through_the_turn() {
+    use lumir_lib::harness::llm::{FailureKind, TurnError};
+    let fx = Fixture::new("event-params");
+    let runtime = Runtime::isolated();
+    let rejected = TurnError::new("harness_cache_control_rejected", "完整人话", false)
+        .with_kind(FailureKind::HttpNon2xx(400))
+        .with_params([
+            ("provider", "stub".to_string()),
+            (
+                "detail",
+                "cache_control: Extra inputs are not permitted".to_string(),
+            ),
+        ]);
+    let mut client = Scripted {
+        outputs: vec![(
+            TurnOutput {
+                error: Some(rejected),
+                ..Default::default()
+            },
+            vec![],
+        )]
+        .into(),
+        inputs: vec![],
+        floors: vec![],
+        pending_diag: vec![],
+    };
+    let sink = drive(&fx, &runtime, &mut client, "问题");
+    let events = sink.0.lock().unwrap().clone();
+    let error = events
+        .iter()
+        .find(|e| e["type"] == "error")
+        .expect("应有 error 事件");
+    assert_eq!(error["code"], "harness_cache_control_rejected");
+    assert_eq!(error["params"]["provider"], "stub");
+    assert_eq!(
+        error["params"]["detail"],
+        "cache_control: Extra inputs are not permitted"
+    );
+    // 对照：同一路径上不带 params 的错误，事件里没有 params 键。
+    let plain =
+        TurnError::new("harness_network_failed", "断", false).with_kind(FailureKind::NetworkSend);
+    let mut client = Scripted {
+        outputs: vec![(
+            TurnOutput {
+                error: Some(plain),
+                ..Default::default()
+            },
+            vec![],
+        )]
+        .into(),
+        inputs: vec![],
+        floors: vec![],
+        pending_diag: vec![],
+    };
+    let sink = drive(&fx, &runtime, &mut client, "再来一轮");
+    let events = sink.0.lock().unwrap().clone();
+    let error = events
+        .iter()
+        .rev()
+        .find(|e| e["type"] == "error")
+        .expect("应有 error 事件");
+    assert!(error.get("params").is_none(), "{error}");
+}

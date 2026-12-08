@@ -1442,10 +1442,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                             &turn_user_text,
                             llm::error_retryable(&error),
                         );
-                        emit_terminal(
-                            ctx,
-                            events::error_with_retry(&error.code, &error.message, retry_turn),
-                        );
+                        emit_terminal(ctx, events::error_for_turn(&error, retry_turn));
                         return None;
                     }
                     Ok(super::run::CompactOutcome::Rotated) => {
@@ -1481,10 +1478,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
             );
             // 事件形态在不可重试时**逐字节不变**（前端只读 code/message）；可重试时多一个
             // `retry:{turn}` 键。wire 面诊断字段只进留存。
-            emit_terminal(
-                ctx,
-                events::error_with_retry(&error.code, &error.message, retry_turn),
-            );
+            emit_terminal(ctx, events::error_for_turn(&error, retry_turn));
             return None;
         }
 
@@ -3628,6 +3622,7 @@ mod tests {
             raw_body: Some(r#"{"error":{"message":"…"}}"#.into()),
             body_truncated: false,
             request_id: Some("req-9".into()),
+            params: Default::default(),
         };
         let payload = llm_error_payload(&http);
         assert_eq!(payload["http_status"], serde_json::json!(400));
