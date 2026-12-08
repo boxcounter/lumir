@@ -89,15 +89,16 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待实现提交 | 分支 `fix-harness-restart-marks-dec08`（基线 master `80914f7c`）；实现提交 hash 由编排方在合并时补 |
+| implemented | 是 | 分支 `fix-harness-restart-marks-dec08`：实现 `63c76bc4`（基线 master `80914f7c`）；本记录提交紧随其后（docs-only） |
 | released | 否：本批不打包 | — |
-| machine PASS | 否：待本机门禁 | `scripts/gate.sh quick` 结果与退出码写进 mission 报告，不在此复述 |
-| native PASS | 否：待真机 | 场景 910 已新增、未跑；证据落 `.local/acceptance/` |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `63c76bc4`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-final.log`；首跑同读数 `gate-quick.log`）；反向必红 4 组 + 绿基线同目录 `rust-red-*.log` / `rust-lazy-restore-green.log` |
+| native PASS | 否：待真机 | 场景 910 `910-harness-restart-marks` 已新增并通过静态校验；真机跑批待编排方排期，证据落 `.local/acceptance/` |
 | archived | 否：待归档 | — |
 
 **归档前缺口（五要件未齐）**：独立 reviewer 评审（要件 2）；场景 910 真机跑批（要件 4 的
-native 证据）；归档队列条目（见 `docs/backlog.md`「归档跟踪队列」）。本 worker 只负责实现、
-单测 / 门禁与场景更新，不自行宣称归档就绪。
+native 证据）；归档队列条目（见 `docs/backlog.md`「归档跟踪队列」——本 change 的 native 项
+未勾，machine 判据不强制；四要件齐、backlog 卫生腾行后由编排方补条目并复跑 docs-check）。
+本 worker 只负责实现、单测 / 门禁与场景更新，不自行宣称归档就绪。
 
 **归档顺序**：本 change 是有序链 `fix-steer-mark-dec08` → `fix-harness-restart-marks-dec08`
 的第二环，归档 MUST 在前一环归档并取得 `--archived` PASS 之后进行。
