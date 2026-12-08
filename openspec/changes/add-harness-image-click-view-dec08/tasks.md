@@ -69,6 +69,9 @@
 - [x] 4.3 视觉：本地跑 `scripts/gate.sh visual`；新增 / 变化的整页或元素基线必须先出 diff 截图交 Alex 过目，
       MUST NOT 自行 `--update`（人肉裁决点）。若复用既有 `m440-harness-image-card` 场景即可覆盖，则不新增基线。
 - [x] 4.4 回扫既有图片相关验收场景（127 / 148 / 222 等）是否把「图片卡不可点」写成期望；逐条改准，不留下过期期望。
+- [x] 4.5 评审 r2 P3-5：911 键盘段的草稿存活判据作用域化（composer 的 `AXTextArea` 节点正断言 +
+  transcript 的 `AXStaticText` 负断言），composer 贴两张图让键盘 / 遮罩判据落在「图片 2」；
+  `node scripts/acceptance/run.mjs --check` 与 `node scripts/acceptance/coverage.mjs --check` 均 PASS。
 
 ## 5. 门禁与收口
 

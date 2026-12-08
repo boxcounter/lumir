@@ -78,7 +78,7 @@ CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | `01c31387`（首轮实现）+ `1fdd73cb`（评审 r1 返修）；分支 `impl-image-click-view-dec08`；merge hash 由编排方合并后回填 |
+| implemented | 是 | `01c31387`（首轮实现）+ `1fdd73cb`（评审 r1 返修）+ `684f4d93`（评审 r2 P3-5，场景判据作用域化）；分支 `impl-image-click-view-dec08`；merge hash 由编排方合并后回填 |
 | released | 否 | 否：本批不打包 |
 | machine PASS | 是（full visual 按 load 条件暂缓） | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed（m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；full `gate.sh visual` 在 r1 返修后未跑（机器 load ≈5.2 > 4，另有并行 visual 跑批；按 lead 指令暂缓）。日志：`.local/reviews/add-harness-image-click-view-dec08/r1-fix/` |
 | native PASS | 否 | 场景 911（含 r1 补的 Tab / Enter / Space / Esc 键盘段）已随实现提交、静态校验 PASS；真机批跑待 Alex 批次，tasks 4.1 / 4.2 未勾 |
@@ -98,6 +98,9 @@ workflow「归档记录要求」的两段仍须写进本节。
 - **P2-2（已撤回 requirement 死引用）**：删掉 spec delta 里「图片投递前的长边降采样」引用。
 - **P3**：已加载缩略图显式 `tabIndex=0`（P3-1）；三主题打开态改用 1600×1000 合成图重截并补聚焦态截图（P3-2）；
   design §2.3 的 button 重置措辞按实现校正（P3-4）；P3-3 的两引擎键入差异登记为本 change 的「手感项」（上方）。
+- **r2 P3-5（场景判据作用域化）**：911 键盘段不再用全树子串判草稿存活，改为 `node` 断言
+  `AXTextArea(composer) 含 DRAFT-KB` + `AXStaticText(transcript) 不含 DRAFT-KB`；composer 贴两张图，
+  键盘 / 遮罩 / `@` / `×` 判据落在「图片 2」（transcript 只有图片 1，断言唯一可指）。
 - 证据：`.local/reviews/add-harness-image-click-view-dec08/r1-fix/`（`redgreen-P1-keyboard-enter-red.log`、
   `redgreen-P2-ownership-red.log`、`visual-green-final.log`、`visual-webkit-realua-structural-m440-m454.log`、
   `gate-quick-r1fix.log`）。
@@ -106,7 +109,8 @@ workflow「归档记录要求」的两段仍须写进本节。
 
 - **方案已批准**：节点 1 记录见上节（Alex 2026-12-08「采纳你的推荐。」；提案并入 master `7463c081`）。
 - **独立 reviewer**：r1 = `changes-requested`（tip `e6fd9c44`，`review-r1.md`：P1-1 键盘 Enter 发送、P2-1 误关编辑器遮罩、
-  P2-2 死引用；P3 决定见 lead）。返修提交 `1fdd73cb`；本记录写作时待 r2 verdict。
+  P2-2 死引用；P3 决定见 lead）→ 返修 `1fdd73cb`；**r2 = `clean/merge` @ `e7955aea`**。r2 的唯一 P3-5
+  （911 键盘段的草稿判据作用域化 + composer 卡用「图片 2」区分）已在 `684f4d93` 处理（scenario-only）。
 - **tasks**：除 4.1 / 4.2（真机场景 911 的批跑与反向必红，理由就地写明）外全部勾选；r1 新增项 1.8 / 1.9 / 2.5 / 3.5 / 5.5 已勾。
 - **门禁与真机证据**：r1 返修后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed
   （m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；
