@@ -113,5 +113,5 @@
       `rust-red-restore-whitespace-primary.log`；design §4/§7/§8 与 delta 同步
 - [x] 7.8 P3-3（测试 oracle）：场景 910 的「已停止」落位加负向前瞻（两串之间不得出现
       `q910-CHAIN`），错贴到第二跳末尾回答必红；body 记录反向必红理由
-- [ ] 7.9 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests` + `withdraw_tests` + `steer_tests`（新 tip）
+- [x] 7.9 复审前复跑：`scripts/gate.sh quick`（`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）+ `lazy_restore_tests`（30 passed）+ `withdraw_tests`（35 passed）+ `steer_tests`（24 passed）（新 tip `ef7299d0`；首跑 cargo-test 的 withdraw 隔离偶发红与复跑读数见 proposal 节点 2 的门禁重跑说明）
 
