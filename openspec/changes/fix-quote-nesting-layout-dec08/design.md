@@ -25,7 +25,7 @@
 | A（推荐，已实现） | 2px `--border` | 2px `--border` | 每层同一条线，与 HTML 嵌套 blockquote、harness pane 的 `blockquote` 样式同口径 |
 | B | 2px `--border-soft` | 2px `--border` | 外层退后，最内层突出；浅色主题下外层线对比度偏低 |
 
-切换：`src/preview/theme.ts` 的 `"--lp-outer-bar-quote"` 一个值（A = `var(--border)`，B = `var(--border-soft)`）。普通引用竖线取色的唯一取值点是 `livePreview.ts` quoteLineDecoration 的 `barColor`（最内层 → `--lp-inner-bar-quote`，其余 → `--lp-outer-bar-quote`），行盒边框（普通行恒为最内层）读 `--lp-inner-bar-quote`；项首行模式下竖线画在边框还是 `::before` 层都走同一取值，同一条竖线逐行同色（属性测试 N7，测试里把 `--lp-outer-bar-quote` 覆盖成探针红以获得区分度）。外层 callout 的竖线与底色两候选相同（族色）。
+切换：`src/preview/theme.ts` 的 `"--lp-outer-bar-quote"` 一个值（A = `var(--border)`，B = `var(--border-soft)`）。普通引用竖线取色的唯一取值点是 `livePreview.ts` quoteLineDecoration 的 `barColor`（最内层 → `--lp-inner-bar-quote`，其余 → `--lp-outer-bar-quote`），行盒边框（普通行恒为最内层）读 `--lp-inner-bar-quote`；项首行模式下竖线画在边框还是 `::before` 层都走同一取值，容器链相同的各行上同一条竖线同色、项首行与其后续行同色（属性测试 N7；颜色按「是否为本行最内层」逐行取，故 B 下 `> 甲` / `> > 乙` 的第 1 层在两行上颜色不同，这是 B 的设计，测试里把 `--lp-outer-bar-quote` 覆盖成探针红以获得区分度）。外层 callout 的竖线与底色两候选相同（族色）。
 
 前后对照（合成 fixture，git 外）：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png`、`sbs-looks-dark.png`（左修复前 / 中 A / 右 B），原图 `looks-*.png`。
 
