@@ -691,6 +691,10 @@ impl Runtime {
     /// 灌回的 wire 条目经 [`restored_panel_messages`] 映射成面板消息（user / assistant /
     /// tool，reasoning 明文挂其后的 assistant），既存进新会话的 `panel`（会话两份视角不漂，
     /// 快照重载后照旧渲染历史），也随 [`session::SessionResumeInfo`] 返回给前端一次重放。
+    /// 中断标注（「已停止」/「已按你的消息转向」）同批从 `turn_aborted` /
+    /// `turn_steer_interrupted` sidecar 投影到对应 assistant 行（[`restored_panel_marks`]），
+    /// 并与恢复派生文件继承的 `panel_marks_seed` 种子合并（[`merged_panel_marks`]）——
+    /// 全应用重启后与 live 同口径呈现，且跨任意跳数的恢复链存活（design §6）。
     pub fn resume_session(
         &self,
         scope: &VaultScope,
@@ -792,11 +796,12 @@ impl Runtime {
         // tool_calls 的 function_call 项成组压尾（M360 项序）。带悬空调用的形态按原样
         // 灌回（响应未带、wire 里也无处可取输出项）——design 登记的边界口径。
         let mut restored = messages;
-        // 灌回项的逐项时间戳（M460）：与 `restored` 同步增长、逐位对齐（先按锚点请求的
-        // messages 归位，随后折叠进来的响应项各归该响应的信封 ts）。
-        let mut restored_ts = match conversation_requests.last() {
+        // 灌回项的逐项归属（M460）：与 `restored` 同步增长、逐位对齐（先按锚点请求的
+        // messages 归位，随后折叠进来的响应项各归该响应）。时间读数与「产出它的 response」
+        // 同一次遍历派生；后者是全应用重启后的中断标注投影（change fix-harness-restart-marks-dec08）。
+        let mut restored_origins = match conversation_requests.last() {
             Some((index, _)) => {
-                restored_messages_ts(&file.records, &file.record_ts, *index, &system)
+                restored_item_origins(&file.records, &file.record_ts, *index, &system)
             }
             None => Vec::new(),
         };
@@ -813,14 +818,19 @@ impl Runtime {
                 let failed_response = response.get("error").is_some_and(|error| !error.is_null());
                 if !failed_response {
                     // 折叠项的戳 = 这条响应的信封 ts（响应落盘时刻）；记录缺 ts 时记 None
-                    //（前端不显示时间，不伪造读数）。
+                    //（前端不显示时间，不伪造读数）。产出响应 = `index + 1` 本身（折叠前提就是
+                    // 锚点请求之后紧贴一条 `llm_response`），中断标注投影据此认出这一行。
                     let at = file.record_ts.get(index + 1).copied().flatten();
+                    let folded = ItemOrigin {
+                        response: Some(index + 1),
+                        ts: at,
+                    };
                     for item in session::assistant_item(
                         response["text"].as_str().unwrap_or(""),
                         response.get("reasoning"),
                     ) {
                         restored.push(item);
-                        restored_ts.push(at);
+                        restored_origins.push(folded);
                     }
                     if let Some(calls) = response["tool_calls"].as_array() {
                         for call in calls {
@@ -829,7 +839,7 @@ impl Runtime {
                                 call["name"].as_str().unwrap_or(""),
                                 call["arguments"].as_str().unwrap_or(""),
                             ));
-                            restored_ts.push(at);
+                            restored_origins.push(folded);
                         }
                     }
                 }
@@ -912,14 +922,19 @@ impl Runtime {
         // 后再次退出」仍可恢复。
         let restored_notices = subagents::restored_notices(&file.records);
         let restored_items = restored.len();
-        let (mut messages, user_panel_index) =
-            restored_panel_messages_with_users(&restored, &restored_ts, &approvals);
+        // 全应用重启后的中断标注（change fix-harness-restart-marks-dec08）：继承种子（恢复派生
+        // 文件的已恢复历史）∪ 本文件 sidecar 投影（本文件发生的轮次）——live 的「已停止」/
+        // 「已按你的消息转向」因此跨任意次数重启存活；两者都没有时为空（不报错、不推断）。
+        let marks = merged_panel_marks(&file.records, &system, &restored, &restored_origins);
+        let (mut messages, user_panel_index, _) =
+            restored_panel_messages_with_users(&restored, &restored_origins, &approvals, &marks);
         // 恢复期重建撤回目标（change withdraw-restored-user-message-nov27）：在追加恢复通知
         // **之前**算——通知是系统注入的 user 项，不是用户发出去的那一句，永远不参与目标。
         let restored_target = restored_withdraw_target(&restored, &user_panel_index);
         for notice in &restored_notices {
             restored.push(session::user_item(&notice.text));
-            restored_ts.push(None);
+            // 通知是恢复期追加的 user 项：没有产出响应、也没有留存 ts（与 restored 保持逐位对齐）。
+            restored_origins.push(ItemOrigin::default());
             messages.push(session::PanelMessage {
                 role: "notice".into(),
                 text: Some(subagents::notice_display_text(&notice.text)),
@@ -944,6 +959,12 @@ impl Runtime {
                 "shown_at": jsonl::unix_secs_now(),
             })
         }));
+        // 跨链标注种子（change fix-harness-restart-marks-dec08）：把本恢复面合并后的标注
+        // 写成新文件的一条记录，位置键 = 恢复项在「派生文件首条真实请求 messages 前缀」里的
+        // 位置——派生文件再次被恢复时据此把标注接回同一行；逐跳重写即并集接力。
+        if !marks.is_empty() {
+            initial_records.push(jsonl::panel_marks_seed_payload(&marks));
+        }
         let writer = jsonl::JsonlWriter::create_restore(
             &new_id,
             session_id,
@@ -1192,6 +1213,9 @@ impl Runtime {
             Some(message) if message.role == "user" => session.panel()[..target.panel].to_vec(),
             _ => return Err(stale()),
         };
+        // 撤回派生文件的标注种子（change fix-harness-restart-marks-dec08）：前缀 `input[..i]`
+        // 原样进 B，标注按前缀项位置接力；面板行与重建面对不齐时 fail closed（见 helper）。
+        let panel_marks = withdraw_seed_marks(&prefix, &kept_panel);
         let system = session.system().to_string();
         let effort = session.thinking_effort();
         let usage = session.usage();
@@ -1283,6 +1307,9 @@ impl Runtime {
         // （`resume_session` / `first_user_text` 的回落读点）。原样搬运内存 `input[..i]`，
         // 不从请求 / 响应重新拼装。
         initial_records.push(jsonl::withdraw_seed_payload(&prefix));
+        if !panel_marks.is_empty() {
+            initial_records.push(jsonl::panel_marks_seed_payload(&panel_marks));
+        }
         let writer = jsonl::JsonlWriter::create_restore(
             &new_id,
             &delete_id,
@@ -2103,32 +2130,45 @@ fn panel_status_of(output: &serde_json::Value) -> Option<&'static str> {
     }
 }
 
-/// 灌回项的时间读数归属（M460 缺陷二的数据源）：给会话轮次某一条 `llm_request` 的 messages
-/// 逐项配一个**留存信封 ts**（UNIX 秒），返回表与那批 messages 等长、逐位对齐。
+/// 一条灌回 wire 项的留存归属：时间读数（M460）+ 产出它的那条 `llm_response` 记录下标
+/// （全应用重启后的中断标注投影，change fix-harness-restart-marks-dec08 的数据源）。
+#[derive(Clone, Copy, Default)]
+struct ItemOrigin {
+    /// 产出该项的 `llm_response` 在 `records` 里的下标；user 项 / 归属不到时为 `None`。
+    response: Option<usize>,
+    /// 该归属记录的信封 ts（UNIX 秒）；无读数时 `None`（前端不显示时间，不伪造）。
+    ts: Option<u64>,
+}
+
+/// 灌回项的归属表（时间 + 产出响应）：给会话轮次某一条 `llm_request` 的 messages 逐项配
+/// 一个 `ItemOrigin`，返回表与那批 messages 等长、逐位对齐。
 ///
-/// 归属沿**记录的写入点**推——不猜时间：
+/// 归属沿**记录的写入点**推——不猜时间、不猜来源：
 /// - `llm_request` 的信封 ts = 该请求的发送时刻，其 messages 里**本轮新增的 user 项**就是
 ///   这一刻入队的 ⇒ 归这条请求的 ts（[`turn::record_llm_request`] 是写入点）。
 /// - assistant / function_call / function_call_output 项由更早一次 `llm_response` 产出 ⇒
-///   归**产出它的那条响应**的信封 ts（工具循环内同轮多项共享同一次响应的时刻）。
-/// - messages 数组按轮**累积追加**：同一项在后续请求里原样重复出现，逐位比对后
-///   **沿用上次归属**（不因再次出现而改戳）；压缩把数组换掉时前缀比对失配，新项按自己的
-///   角色重新归位，旧戳不串到新项上。
+///   归**产出它的那条响应**的信封 ts 与记录下标（工具循环内同轮多项共享同一次响应）。
+/// - messages 数组按轮**累积追加**：同一项在后续请求里原样重复出现，逐位比对后**沿用上次
+///   归属**（不因再次出现而改戳/改产出响应）；压缩把数组换掉时前缀比对失配，新项按自己的
+///   角色重新归位，旧归属不串到新项上。
 /// - 压缩调用自己的 `llm_request`（system 是压缩指令）**不参与**：它的 messages 不是会话
 ///   数组，纳入比对会把前缀错位。
 /// - 归属不到（记录缺 ts / 该位置之前没有响应记录）记 `None` —— 前端不显示时间，不伪造读数。
-fn restored_messages_ts(
+fn restored_item_origins(
     records: &[serde_json::Value],
     record_ts: &[Option<u64>],
     request_index: usize,
     system: &str,
-) -> Vec<Option<u64>> {
-    let mut ts_of: Vec<Option<u64>> = Vec::new();
+) -> Vec<ItemOrigin> {
+    let mut origins: Vec<ItemOrigin> = Vec::new();
     let mut prev_msgs: &[serde_json::Value] = &[];
-    let mut last_response_ts: Option<u64> = None;
+    let mut last_response: Option<ItemOrigin> = None;
     for (index, record) in records.iter().enumerate().take(request_index + 1) {
         if record["kind"] == "llm_response" {
-            last_response_ts = record_ts.get(index).copied().flatten();
+            last_response = Some(ItemOrigin {
+                response: Some(index),
+                ts: record_ts.get(index).copied().flatten(),
+            });
             continue;
         }
         if record["kind"] != "llm_request" || record["request"]["system"].as_str() != Some(system) {
@@ -2138,24 +2178,298 @@ fn restored_messages_ts(
             continue;
         };
         let at = record_ts.get(index).copied().flatten();
-        let next: Vec<Option<u64>> = messages
+        let next: Vec<ItemOrigin> = messages
             .iter()
             .enumerate()
             .map(|(position, item)| {
                 if position < prev_msgs.len() && prev_msgs[position] == *item {
-                    return ts_of.get(position).copied().flatten();
+                    return origins.get(position).copied().unwrap_or_default();
                 }
                 if item["role"].as_str() == Some("user") {
-                    at
+                    ItemOrigin {
+                        response: None,
+                        ts: at,
+                    }
                 } else {
-                    last_response_ts
+                    last_response.unwrap_or_default()
                 }
             })
             .collect();
-        ts_of = next;
+        origins = next;
         prev_msgs = messages;
     }
-    ts_of
+    origins
+}
+
+/// 只取时间读数的旧视图（M460 的既有测试沿用）：与 [`restored_item_origins`] 同一次遍历
+/// 派生，MUST NOT 另写一份归属逻辑。
+#[cfg(test)]
+fn restored_messages_ts(
+    records: &[serde_json::Value],
+    record_ts: &[Option<u64>],
+    request_index: usize,
+    system: &str,
+) -> Vec<Option<u64>> {
+    restored_item_origins(records, record_ts, request_index, system)
+        .into_iter()
+        .map(|origin| origin.ts)
+        .collect()
+}
+
+/// 最近一条在 `before` 之前的 `llm_response` 记录下标（sidecar 的响应定位）。
+fn preceding_response_index(records: &[serde_json::Value], before: usize) -> Option<usize> {
+    (0..before)
+        .rev()
+        .find(|index| records[*index]["kind"] == "llm_response")
+}
+
+/// 最近一条在 `before` 之前的会话轮次 `llm_request` 记录下标（压缩调用按 system 排除）。
+fn preceding_conversation_request_index(
+    records: &[serde_json::Value],
+    system: &str,
+    before: usize,
+) -> Option<usize> {
+    (0..before).rev().find(|index| {
+        records[*index]["kind"] == "llm_request"
+            && records[*index]["request"]["system"].as_str() == Some(system)
+    })
+}
+
+/// 一条 `llm_response` 是否结束了它所属的轮次（`next_request` 是紧随其后的会话请求）。
+///
+/// 轮次在新一轮的首条用户消息处开始，所以「下一个请求是否属于同一轮」只能由上一个响应的
+/// 收口形态判定：
+/// - 响应带错误 / 之后记了 `turn_aborted` / `loop_max_reached` ⇒ 轮次已收口；
+/// - 响应带 tool call ⇒ 循环本来就会继续同一轮；
+/// - 响应不带 tool call 却还有下一个请求 ⇒ 唯一形态是 steer 抢占（`turn_steer_interrupted`
+///   之后 `continue`）——没有这条 sidecar 就是新一轮。
+fn response_ends_turn(
+    records: &[serde_json::Value],
+    response_index: usize,
+    next_request_index: usize,
+) -> bool {
+    let response = &records[response_index];
+    if response.get("error").is_some_and(|error| !error.is_null()) {
+        return true;
+    }
+    let mut turn_ended = false;
+    let mut steer_continued = false;
+    for record in &records[response_index + 1..next_request_index] {
+        match record["kind"].as_str() {
+            Some("turn_aborted") | Some("loop_max_reached") => turn_ended = true,
+            // sidecar kind（不是面板 status 值）：抢占后同轮 continue 的留存痕迹。
+            Some("turn_steer_interrupted") => steer_continued = true,
+            _ => {}
+        }
+    }
+    if turn_ended {
+        return true;
+    }
+    let has_calls = response["tool_calls"]
+        .as_array()
+        .is_some_and(|calls| !calls.is_empty());
+    // 带 tool call 的响应本来就会让循环继续同一轮（只可能是同轮）；无 tool call 却有下一个
+    // 请求，才需要 `turn_steer_interrupted` 解释成「抢占后 continue」。
+    if has_calls {
+        return false;
+    }
+    !steer_continued
+}
+
+/// `response_index` 所属轮次的起始会话请求记录下标（D383 回落标注的轮次边界）。
+fn turn_start_request_index(
+    records: &[serde_json::Value],
+    system: &str,
+    response_index: usize,
+) -> Option<usize> {
+    let request_index = preceding_conversation_request_index(records, system, response_index)?;
+    let mut start: Option<usize> = None;
+    let mut last_response: Option<usize> = None;
+    for (index, record) in records.iter().enumerate().take(request_index + 1) {
+        if record["kind"] == "llm_response" {
+            last_response = Some(index);
+            continue;
+        }
+        if record["kind"] != "llm_request" || record["request"]["system"].as_str() != Some(system) {
+            continue;
+        }
+        let starts = match (start, last_response) {
+            (None, _) => true,
+            (Some(_), Some(response)) => response_ends_turn(records, response, index),
+            (Some(_), None) => true,
+        };
+        if starts {
+            start = Some(index);
+        }
+    }
+    start
+}
+
+/// 产出 `response_index` 这条响应的 assistant 面板行的恢复项下标（没有该行时为 `None`）。
+fn restored_assistant_item_of_response(
+    restored: &[serde_json::Value],
+    origins: &[ItemOrigin],
+    response_index: usize,
+) -> Option<usize> {
+    restored.iter().enumerate().find_map(|(index, item)| {
+        let produced = origins.get(index).and_then(|origin| origin.response);
+        (item["role"].as_str() == Some("assistant") && produced == Some(response_index))
+            .then_some(index)
+    })
+}
+
+/// 中断轮里**最后一条有可见正文、且未被 steer 标注**的 assistant 行——只收产出响应落在
+/// `(turn_start, response]` 同一轮内的项。live 的 `mark_last_assistant_stopped(panel_base)`
+/// 是这条口径的唯一来源（change fix-harness-restart-marks-dec08 评审 r1 P2-1 起）：
+///
+/// - 此前轮次的 assistant 行 MUST NOT 被误标（轮次边界）；
+/// - 只有空白字符 / 前端不渲染的行 MUST NOT 承接停止标注——live 面板里没有「只有空白字符的
+///   steer 抢占行」（`turn.rs::steer_interrupt_turn` 只落可见正文的面板行），恢复面必须跳过
+///   这类 input 项，否则标注会落在用户看不见的行上；
+/// - 已被 steer 转向的行 MUST NOT 被覆写成「已停止」（live 同规则：停止段没有可见正文时，
+///   本轮最后一条 assistant 行仍是那条被抢占行——没有切断任何可见正文）。
+fn last_turn_assistant_item(
+    restored: &[serde_json::Value],
+    origins: &[ItemOrigin],
+    turn_start_request: usize,
+    response_index: usize,
+    steer_marked: &std::collections::BTreeMap<usize, String>,
+) -> Option<usize> {
+    // 先取 live 眼里「本轮最后一条可见 assistant 行」——live 面板里没有空白 steer 行，
+    // 所以非可见项在这里就被跳过。
+    let candidate = restored
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, item)| {
+            let produced = origins.get(index).and_then(|origin| origin.response)?;
+            if item["role"].as_str() != Some("assistant")
+                || produced <= turn_start_request
+                || produced > response_index
+            {
+                return None;
+            }
+            let text = message_content_text(item)?;
+            turn::has_visible_text(&text).then_some(index)
+        })?;
+    // live 的 `mark_last_assistant_stopped` 只动最后一行：若它已被 steer 转向，停止**不再
+    // 往更早的行回退**（返回 false）。恢复必须同口径——MUST NOT 跳过这一行去标更早的正文。
+    if steer_marked.contains_key(&candidate) {
+        return None;
+    }
+    Some(candidate)
+}
+
+/// 从留存 sidecar 投影出恢复面板的中断标注：返回「恢复项下标 → `PanelMessage.status`」。
+///
+/// 只认 `turn_aborted`（D383「已停止」）与 `turn_steer_interrupted`（「已按你的消息转向」）
+/// 两类 sidecar——它们都是**响应落盘之后立刻写**的（[`turn::abort_turn`] /
+/// [`turn::steer_interrupt_turn`]），因此由文件序里最近的一条 `llm_response` 定位它描述的
+/// 那条响应。标注落位 / 可见性逐字对齐 live：
+/// - steer：只在该响应产出了**可见正文**（[`turn::has_visible_text`]，trim 后非空）时标——
+///   与 live 的 `steer_interrupt_turn` 落面板行、`steer_consumed.has_text` 同一判据；
+/// - 已停止：该响应正文**可见**（`has_visible_text`，与 live `abort_turn` 落停止行同一判据）
+///   时标它自己的行；正文为空或只有空白字符（中断落在工具执行段 / 没有可见正文被切断）时
+///   标 live 的「本轮最后一条可见、未被转向的 assistant 行」（[`last_turn_assistant_item`]），
+///   绝不以「整个会话最后一行」代替；
+/// - 同一行两类标注争用：先收集全部 steer 标注（第一遍），停止回落跳过这些行（第二遍）——
+///   与 live 的 `mark_last_assistant_stopped` 的「不覆写 steer 行」同规则（评审 r1 P2-1）；
+/// - 旧留存没有 sidecar ⇒ 不产出任何标注（不报错、不推断）。
+fn restored_panel_marks(
+    records: &[serde_json::Value],
+    system: &str,
+    restored: &[serde_json::Value],
+    origins: &[ItemOrigin],
+) -> Vec<(usize, String)> {
+    let mut marks: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+    // 第一遍：steer 标注——先确定「哪些行已被转向」，停止回落必须跳过它们。
+    for (record_index, record) in records.iter().enumerate() {
+        if record["kind"].as_str() != Some("turn_steer_interrupted") {
+            continue;
+        }
+        let Some(response_index) = preceding_response_index(records, record_index) else {
+            continue;
+        };
+        let response_text = records[response_index]["text"].as_str().unwrap_or("");
+        if !turn::has_visible_text(response_text) {
+            continue;
+        }
+        if let Some(item) = restored_assistant_item_of_response(restored, origins, response_index) {
+            marks
+                .entry(item)
+                .or_insert_with(|| turn::PANEL_STATUS_STEER_INTERRUPTED.to_string());
+        }
+    }
+    // 第二遍：停止标注（本行已有 steer 标注时不覆写——与 live 的裁决乙同规则）。
+    for (record_index, record) in records.iter().enumerate() {
+        if record["kind"].as_str() != Some("turn_aborted") {
+            continue;
+        }
+        let Some(response_index) = preceding_response_index(records, record_index) else {
+            continue;
+        };
+        let response_text = records[response_index]["text"].as_str().unwrap_or("");
+        let target = if turn::has_visible_text(response_text) {
+            restored_assistant_item_of_response(restored, origins, response_index).or_else(|| {
+                turn_start_request_index(records, system, response_index).and_then(|turn_start| {
+                    last_turn_assistant_item(restored, origins, turn_start, response_index, &marks)
+                })
+            })
+        } else {
+            turn_start_request_index(records, system, response_index).and_then(|turn_start| {
+                last_turn_assistant_item(restored, origins, turn_start, response_index, &marks)
+            })
+        };
+        if let Some(item) = target {
+            // 停止走「写入」而非「保留已有」：正确性由 target 的选择保证（最后一条可见行若
+            // 已被 steer 转向则 target=None，绝不回退）。若去掉该选择规则而这里仍用 insert，
+            // 反向必红会立刻把转向标注覆写成「已停止」。
+            marks.insert(item, "stopped".to_string());
+        }
+    }
+    marks.into_iter().collect()
+}
+
+/// 恢复派生文件种子里的标注（继承历史）——按「恢复项位置」落位（change
+/// fix-harness-restart-marks-dec08 的跨链持久化，design §6）。
+///
+/// 位置键是**恢复派生文件重建面上的项位置**：派生文件首条真实请求的 messages 前缀就是父文件
+/// 的恢复项序列，逐位相同，因此种子可以跨任意次重启 / 恢复接力。落地前 fail closed 校验：
+/// 位置必须在恢复项范围内、该项必须是 assistant 行、status 必须是已知的两值之一——链上格式
+/// 漂移（位置错位）宁可丢标注也不误标到别的行；旧文件没有种子时为空。
+fn seeded_panel_marks(
+    records: &[serde_json::Value],
+    restored: &[serde_json::Value],
+) -> Vec<(usize, String)> {
+    jsonl::panel_marks_seed(records)
+        .into_iter()
+        .filter(|(position, status)| {
+            (status == "stopped" || status == turn::PANEL_STATUS_STEER_INTERRUPTED)
+                && restored
+                    .get(*position)
+                    .is_some_and(|item| item["role"].as_str() == Some("assistant"))
+        })
+        .collect()
+}
+
+/// 恢复面板标注的合并口径：**继承种子 ∪ 本文件 sidecar 投影**。
+///
+/// - 种子来自恢复派生文件的 `panel_marks_seed`（继承历史；链式恢复逐跳重写种子，标注因此
+///   跨任意次数重启存活）；
+/// - sidecar 投影只描述**本文件里发生的**响应（`turn_aborted` / `turn_steer_interrupted`）；
+/// - 同一位置两边都有时以 sidecar 为准（本文件的事实更新），结果按位置升序（渲染顺序）。
+fn merged_panel_marks(
+    records: &[serde_json::Value],
+    system: &str,
+    restored: &[serde_json::Value],
+    origins: &[ItemOrigin],
+) -> Vec<(usize, String)> {
+    let mut merged: std::collections::BTreeMap<usize, String> =
+        seeded_panel_marks(records, restored).into_iter().collect();
+    for (position, status) in restored_panel_marks(records, system, restored, origins) {
+        merged.insert(position, status);
+    }
+    merged.into_iter().collect()
 }
 
 /// 把灌回 LLM 的 input 项按序映射成面板渲染消息（M398 恢复路径，design §6.2「面板
@@ -2167,7 +2481,7 @@ fn restored_messages_ts(
 ///   明文时挂在**紧随其后的** assistant 消息上（kimi 的 `encrypted_content` 项取不到 → 缺席，
 ///   不伪造块）；工具轮只发调用、无正文 assistant 记录承载时该 reasoning 丢弃（面板无宿主）。
 /// - **ts 来自留存信封**（M460）：wire 项自身不带时间戳，逐项戳由
-///   [`restored_messages_ts`] 沿记录序归位（user 项 = 所属请求的发送时刻，assistant /
+///   [`restored_item_origins`] 沿记录序归位（user 项 = 所属请求的发送时刻，assistant /
 ///   function_call 项 = 产出它的那次响应时刻）；归属不到的项记 0 = 无读数
 ///   （前端不显示相对时间，不伪造）。
 /// - **tool 行细分终态回填**（M406）：function_call 配对得到的 function_call_output
@@ -2187,17 +2501,29 @@ fn restored_panel_messages(
     restored_ts: &[Option<u64>],
     approvals: &[(String, String)],
 ) -> Vec<session::PanelMessage> {
-    restored_panel_messages_with_users(restored, restored_ts, approvals).0
+    // 只带时间读数、不带产出响应的测试视图（M460 的既有断言用）；归属仍走同一实现。
+    let origins: Vec<ItemOrigin> = restored_ts
+        .iter()
+        .map(|ts| ItemOrigin {
+            response: None,
+            ts: *ts,
+        })
+        .collect();
+    restored_panel_messages_with_users(restored, &origins, approvals, &[]).0
 }
 
 /// [`restored_panel_messages`] 的唯一实现：另返回「input 下标 → 该 user 项在面板里的行下标」
 /// 的映射（change withdraw-restored-user-message-nov27 用它重建恢复件的撤回目标）。
 /// 只有真正产出面板行的 user 项进映射——没有行的项不能当目标（撤回会取空截断点）。
+///
+/// `marks` 是 [`restored_panel_marks`] 投影出的「恢复项下标 → 中断标注」：只在 assistant
+/// 行上消费（user / tool / notice 行不带），与 live 面板的 status 取值同一集合。
 fn restored_panel_messages_with_users(
     restored: &[serde_json::Value],
-    restored_ts: &[Option<u64>],
+    origins: &[ItemOrigin],
     approvals: &[(String, String)],
-) -> (Vec<session::PanelMessage>, Vec<(usize, usize)>) {
+    marks: &[(usize, String)],
+) -> (Vec<session::PanelMessage>, Vec<(usize, usize)>, Vec<usize>) {
     // 工具结果按 call_id 先成图：调用项与输出项在 wire 里成组分离（同轮全部调用在前、
     // 输出在后，同序配对——provider 合同，M360），function_call 项落面板消息时按此回填。
     let mut outputs: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
@@ -2221,11 +2547,13 @@ fn restored_panel_messages_with_users(
             .push_back(decision.as_str());
     }
     let mut messages = Vec::new();
+    // 面板行下标 → 产出该行的恢复项下标（撤回派生文件的标注种子靠它把面板 status 反查回位置）。
+    let mut row_input: Vec<usize> = Vec::new();
     // input 下标 → 面板行下标（只收真正产出面板行的 user 项；恢复件撤回目标的唯一来源）。
     let mut user_panel_index: Vec<(usize, usize)> = Vec::new();
     let mut pending_reasoning: Option<String> = None;
     for (index, item) in restored.iter().enumerate() {
-        let at = restored_ts.get(index).copied().flatten().unwrap_or(0);
+        let at = origins.get(index).and_then(|origin| origin.ts).unwrap_or(0);
         match item["type"].as_str() {
             Some("reasoning") => {
                 pending_reasoning = thinking::reasoning_text(item);
@@ -2265,6 +2593,7 @@ fn restored_panel_messages_with_users(
                     decision,
                     ts: at,
                 });
+                row_input.push(index);
             }
             // 工具结果项不单独落面板消息——它的信息已回填给配对的 function_call 消息
             //（status / text，见上）；live 面板同样只显「调用了什么、带了什么参数」。
@@ -2292,6 +2621,7 @@ fn restored_panel_messages_with_users(
                             decision: None,
                             ts: at,
                         });
+                        row_input.push(index);
                         user_panel_index.push((index, messages.len() - 1));
                     }
                     // 显式 Skill 痕迹（change add-explicit-skill-trace-nov26）：用户消息项的本地字段
@@ -2311,6 +2641,7 @@ fn restored_panel_messages_with_users(
                             trace.ts = at;
                         }
                         messages.push(turn::explicit_skill_panel_message(&trace));
+                        row_input.push(index);
                     }
                 }
                 Some("assistant") => {
@@ -2320,6 +2651,12 @@ fn restored_panel_messages_with_users(
                         // reasoning 无宿主，一并丢弃。
                         pending_reasoning = None;
                     } else {
+                        // 全应用重启后的中断标注：sidecar 经 [`restored_panel_marks`] 投影成
+                        // 这一行的 status（与 live 同一组取值 / 同一可见性判据）。
+                        let status = marks
+                            .iter()
+                            .find(|(marked, _)| *marked == index)
+                            .map(|(_, status)| status.clone());
                         messages.push(session::PanelMessage {
                             role: "assistant".into(),
                             text: Some(text),
@@ -2327,17 +2664,18 @@ fn restored_panel_messages_with_users(
                             summary: None,
                             name: None,
                             web_input: None,
-                            status: None,
+                            status,
                             decision: None,
                             ts: at,
                         });
+                        row_input.push(index);
                     }
                 }
                 _ => {}
             },
         }
     }
-    (messages, user_panel_index)
+    (messages, user_panel_index, row_input)
 }
 
 /// 恢复期重建撤回目标（change withdraw-restored-user-message-nov27）：灌回 input 里**最后一条
@@ -2357,6 +2695,44 @@ fn restored_withdraw_target(
         .find(|(index, _)| *index == input)
         .map(|(_, panel)| *panel)?;
     Some(session::WithdrawTarget { input, panel })
+}
+
+/// 撤回派生文件的标注种子（change fix-harness-restart-marks-dec08）：把撤回点之前保留的
+/// 面板 status 反查回**前缀项位置**（前缀 `input[..i]` 原样进 B，位置因此可跨链接力）。
+///
+/// 对齐判据 = 「前缀的重建面与 live 面板逐行同 role」：正常会话两者一致；live 侧存在恢复面
+/// 不重建的行（error / compact / retry 行等）或 role 对不上时 **fail closed 返回空**——
+/// 宁可丢标注，也绝不按错位下标把标注贴到别的行。
+fn withdraw_seed_marks(
+    prefix: &[serde_json::Value],
+    kept_panel: &[session::PanelMessage],
+) -> Vec<(usize, String)> {
+    let origins = vec![ItemOrigin::default(); prefix.len()];
+    let (reconstructed, _, row_input) =
+        restored_panel_messages_with_users(prefix, &origins, &[], &[]);
+    if reconstructed.len() != kept_panel.len() {
+        return Vec::new();
+    }
+    let mut marks = Vec::new();
+    for (row, built) in reconstructed.iter().enumerate() {
+        let Some(kept) = kept_panel.get(row) else {
+            return Vec::new();
+        };
+        if built.role != kept.role {
+            return Vec::new();
+        }
+        let Some(status) = kept.status.as_deref() else {
+            continue;
+        };
+        if kept.role == "assistant"
+            && (status == "stopped" || status == turn::PANEL_STATUS_STEER_INTERRUPTED)
+        {
+            if let Some(index) = row_input.get(row) {
+                marks.push((*index, status.to_string()));
+            }
+        }
+    }
+    marks
 }
 
 /// 取得（必要时建立）该 vault 的会话：会话不存在时装配系统上下文、开新留存文件

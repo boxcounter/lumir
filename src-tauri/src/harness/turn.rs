@@ -1742,8 +1742,9 @@ fn join_in_call_order(
 
 /// 中断收口（M348，design §5「不再继续」语义）：
 /// - 已产出内容保留：`output` 里本轮拿到的文本照常入队（LLM 侧 + 面板侧 + JSONL），
-///   面板消息标 `status = "stopped"`（标注「已停止」）；`output` 为空（中断落在工具执行段）时
-///   标注落在既有的本轮 assistant 消息上；
+///   **可见**正文落面板消息并标 `status = "stopped"`（标注「已停止」）；`output` 为空或只有
+///   空白字符（中断落在工具执行段 / 没有可见正文被切断）时不落停止行，回落标注交给
+///   `Session::mark_last_assistant_stopped`（只认本轮最后一条可见行）；
 /// - **分片不在这里补发**（M369）：正文与思考分片都在流式期间由 [`TurnStreamSink`] 即时转发过，
 ///   这里再发一遍就是双发；思考兜底（未流式产出时的整段分片）也已在本轮返回后、检查点之前发完；
 /// - 不再继续：调用 / 用量 / 自动压缩一律不处理；
@@ -1759,17 +1760,22 @@ fn abort_turn<C: RunContext>(ctx: &mut C, panel_base: usize, output: &llm::TurnO
             for item in session::assistant_item(&assistant_text, output.reasoning.as_ref()) {
                 s.push_input(item);
             }
-            s.push_panel(PanelMessage {
-                role: "assistant".into(),
-                text: Some(assistant_text.clone()),
-                summary: None,
-                name: None,
-                web_input: None,
-                status: Some("stopped".into()),
-                reasoning: None,
-                decision: None,
-                ts: jsonl::unix_secs_now(),
-            });
+            // 面板行只在**可见**正文时落（评审 r2 P2-3）：只有空白字符的停止段没有可见内容
+            // 被切断，不落行、也不在这里造第二条「已停止」；回落统一交给
+            // `mark_last_assistant_stopped`（只认可见行、不覆写 steer 行）。
+            if has_visible_text(&assistant_text) {
+                s.push_panel(PanelMessage {
+                    role: "assistant".into(),
+                    text: Some(assistant_text.clone()),
+                    summary: None,
+                    name: None,
+                    web_input: None,
+                    status: Some("stopped".into()),
+                    reasoning: None,
+                    decision: None,
+                    ts: jsonl::unix_secs_now(),
+                });
+            }
             // 半截正文已在响应点随 llm_response 落盘（wire 口径），这里不再记 sidecar。
         }
         s.mark_last_assistant_stopped(panel_base);
@@ -1803,11 +1809,12 @@ pub(crate) fn steer_not_run_output() -> String {
 /// 面板**可见正文**的判据（change fix-steer-mark-dec08 评审 r1 P2-1）：`trim` 后非空才算
 /// 「产出了可见正文」。
 ///
-/// 这是后端两处判据的**唯一来源**：[`steer_interrupt_turn`] 是否落 `steer_interrupted`
-/// 面板行、`steer_consumed.has_text` 是否让前端挂标注。它同时对齐前端恢复渲染的判据
-///（`restoredAssistantText` 对空白串返回 `null`、不渲染 assistant 行）——只有空白字符的
-/// 被抢占正文因此不会出现「live 标了、恢复后消失」。
-fn has_visible_text(text: &str) -> bool {
+/// 这是后端判据的**唯一来源**：[`steer_interrupt_turn`] 是否落 `steer_interrupted`
+/// 面板行、`steer_consumed.has_text` 是否让前端挂标注，以及全应用重启后面板重建时
+/// （`harness.rs::restored_panel_marks`）是否把 `turn_steer_interrupted` sidecar 投影成标注。
+/// 它同时对齐前端恢复渲染的判据（`restoredAssistantText` 对空白串返回 `null`、不渲染
+/// assistant 行）——只有空白字符的被抢占正文因此不会出现「live 标了、恢复后消失」。
+pub(crate) fn has_visible_text(text: &str) -> bool {
     !text.trim().is_empty()
 }
 
