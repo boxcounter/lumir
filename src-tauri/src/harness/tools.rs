@@ -1566,8 +1566,9 @@ fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128)
     }
     // 独立进程组（change fix-cli-run-timeout-whole-call-dec08）：子进程自成一组（pgid = 它的 pid），
     // 它启动的后台进程默认留在同一组里，超时时才能 `killpg` 整组清理，而不是只杀直接子进程。
-    // 代价：子进程不再属于 app 终端的前台进程组（GUI 启动的 app 没有控制终端，无影响；终端里
-    // `pnpm tauri dev` 时 Ctrl-C 不再顺手带走它，由超时兜底）。
+    // 代价（仅限从终端起的 dev 实例）：子进程不再属于终端的前台进程组，Ctrl-C 结束 dev app 时
+    // 不会随之结束它；app 一起没了，也就没有超时来清理——正在运行的进程组会跑到自己退出为止。
+    // GUI 启动的 app 没有控制终端，不受影响。
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -1596,12 +1597,14 @@ fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128)
     let mut stdout_buf: Vec<u8> = Vec::new();
     let mut stderr_buf: Vec<u8> = Vec::new();
     let mut open_streams = 2;
-    let mut exit_status: Option<std::process::ExitStatus> = None;
+    // 直接子进程是否已退出：只探测、**不回收**（见 [`poll_cli_child_exited`]）——僵尸占着 pid，
+    // 进程组的组号在 killpg 之前不会被复用；回收推迟到 killpg 之后 / 正常完成时。
+    let mut child_exited = false;
     // 整次调用的完成条件 = 直接子进程已退出 **且** 两条管道都读到 EOF；截止时间同时管这两件事。
     loop {
-        if exit_status.is_none() {
-            match child.try_wait() {
-                Ok(status) => exit_status = status,
+        if !child_exited {
+            match poll_cli_child_exited(&mut child) {
+                Ok(exited) => child_exited = exited,
                 Err(e) => {
                     kill_cli_process_group(&mut child);
                     return ToolOutput::err("cli_wait_failed", format!("等待子进程失败：{e}"));
@@ -1628,13 +1631,13 @@ fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128)
             // 两个读线程都已收尾（正常路径下 EOF 标记先到，走不到这里；线程 panic 才会）。
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => open_streams = 0,
         }
-        if exit_status.is_some() && open_streams == 0 {
+        if child_exited && open_streams == 0 {
             break;
         }
         if started.elapsed().as_millis() > timeout_ms {
-            kill_cli_process_group(&mut child);
+            let status = kill_cli_process_group(&mut child);
             let seconds = timeout_ms / 1000;
-            return match exit_status {
+            return match child_exited.then_some(status) {
                 None => ToolOutput::err(
                     "cli_timeout",
                     format!("{} 超时（{seconds} 秒），已终止（含它启动的整个进程组）", input.command),
@@ -1647,13 +1650,16 @@ fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128)
                         "{} 的主进程已退出（退出码 {}），但它启动的后台进程仍握着输出管道，等满 {seconds} 秒仍未结束，\
                          已终止整个进程组；本次输出未返回。需要后台运行时，请先把后台进程的 stdout / stderr 重定向到文件或 /dev/null。",
                         input.command,
-                        status.code().map_or("无".to_string(), |code| code.to_string()),
+                        status
+                            .and_then(|status| status.code())
+                            .map_or("无".to_string(), |code| code.to_string()),
                     ),
                 ),
             };
         }
     }
-    let exit_code = exit_status.and_then(|status| status.code());
+    // 正常完成：此刻才回收直接子进程（僵尸在整个等待期间一直占着 pid）。
+    let exit_code = child.wait().ok().and_then(|status| status.code());
     let (stdout_text, stdout_truncated) = truncate_cli_output(&stdout_buf);
     let (stderr_text, stderr_truncated) = truncate_cli_output(&stderr_buf);
     ToolOutput::ok(serde_json::json!({
@@ -1698,11 +1704,50 @@ fn spawn_cli_reader<R: Read + Send + 'static>(
     });
 }
 
-/// 清理一次 cli_run 的整棵进程树并回收直接子进程。unix 上先对子进程自成的进程组 `killpg(SIGKILL)`
-/// （直接子进程与留在同组的后台进程一并带走；组已空时返回 ESRCH，忽略），再补一次 `child.kill`
-/// 兜底并 `wait` 回收。已 `setsid` / 改过进程组的后代逃出了这个组，不在清理范围内（已知边界，
-/// 见 change 的 design）；非 unix 只能杀直接子进程。
-fn kill_cli_process_group(child: &mut std::process::Child) {
+/// 探测直接子进程是否已退出，**不回收它**（change fix-cli-run-timeout-whole-call-dec08 的加固）。
+/// unix 上用 `waitid(P_PID, WEXITED | WNOHANG | WNOWAIT)`：子进程退出后保持僵尸，直到主路径显式
+/// `wait`。这样子进程的 pid（同时是进程组号）在 `killpg` 之前始终被占着，不会因为「组里只剩逃出管道的
+/// 后代、pid 回绕」而让 `killpg` 打到无关进程组。非 unix 没有 `WNOWAIT`，退化为 `try_wait`。
+#[cfg(unix)]
+fn poll_cli_child_exited(child: &mut std::process::Child) -> std::io::Result<bool> {
+    // SAFETY：`siginfo_t` 是 C 结构体，全零是合法初值；waitid 只写 `info`，pid 取自本进程的子进程。
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            child.id() as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if rc != 0 {
+        let error = std::io::Error::last_os_error();
+        // 被信号打断：当作「还没退出」，下一个 20ms 轮询再问。
+        return if error.kind() == std::io::ErrorKind::Interrupted {
+            Ok(false)
+        } else {
+            Err(error)
+        };
+    }
+    // WNOHANG 下没有状态变化时 waitid 返回 0 且 si_pid 保持 0；有子进程退出才会填上它的 pid。
+    #[cfg(target_vendor = "apple")]
+    let exited_pid = info.si_pid;
+    #[cfg(not(target_vendor = "apple"))]
+    let exited_pid = unsafe { info.si_pid() };
+    Ok(exited_pid != 0)
+}
+
+#[cfg(not(unix))]
+fn poll_cli_child_exited(child: &mut std::process::Child) -> std::io::Result<bool> {
+    child.try_wait().map(|status| status.is_some())
+}
+
+/// 清理一次 cli_run 的整棵进程树并回收直接子进程，返回它的退出状态（回收失败为 None）。unix 上先对
+/// 子进程自成的进程组 `killpg(SIGKILL)`（直接子进程与留在同组的后台进程一并带走；组已空时返回
+/// ESRCH，忽略），再补一次 `child.kill` 兜底并 `wait` 回收——回收必在 killpg **之后**（直接子进程
+/// 若已退出，它的僵尸一直留到这里，见 [`poll_cli_child_exited`]）。已 `setsid` / 改过进程组的后代
+/// 逃出了这个组，不在清理范围内（已知边界，见 change 的 design）；非 unix 只能杀直接子进程。
+fn kill_cli_process_group(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
     #[cfg(unix)]
     {
         // SAFETY：killpg 只读两个整数参数；pgid 取自本函数所属 spawn 出的子进程 pid
@@ -1712,7 +1757,7 @@ fn kill_cli_process_group(child: &mut std::process::Child) {
         }
     }
     let _ = child.kill();
-    let _ = child.wait();
+    child.wait().ok()
 }
 
 /// CLI 输出转文本 + 截断标记。非 UTF-8 用 lossy（外部工具输出我们不定编码，
@@ -3133,21 +3178,70 @@ mod tests {
     const TEST_MARGIN: std::time::Duration = std::time::Duration::from_millis(3_000);
 
     /// 兜底清理：断言失败（或回退实现）时孙进程还活着，drop 时补一刀，避免残留 `sleep`。
+    /// 「孙进程已死」的断言通过后必须 `disarm`——此后这个 pid 可能已被别的进程复用，不能再杀。
     #[cfg(unix)]
-    struct KillOnDrop(i32);
+    struct KillOnDrop {
+        pid: i32,
+        armed: bool,
+    }
+    #[cfg(unix)]
+    impl KillOnDrop {
+        fn disarm(&mut self) {
+            self.armed = false;
+        }
+    }
     #[cfg(unix)]
     impl Drop for KillOnDrop {
         fn drop(&mut self) {
-            unsafe {
-                libc::kill(self.0, libc::SIGKILL);
+            if self.armed {
+                unsafe {
+                    libc::kill(self.pid, libc::SIGKILL);
+                }
             }
         }
     }
 
+    /// 读 shell 写进 vault 根下的 pid 文件（文件刚创建时可能还是空的，调用方在需要时自行重试）。
+    #[cfg(unix)]
+    fn try_read_pid_file(root: &Path, name: &str) -> Option<i32> {
+        std::fs::read_to_string(root.join(name))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    #[cfg(unix)]
+    fn read_pid_file(root: &Path, name: &str) -> i32 {
+        try_read_pid_file(root, name).unwrap_or_else(|| panic!("shell 应已写下 {name}"))
+    }
+
     #[cfg(unix)]
     fn read_grandchild_pid(root: &Path) -> KillOnDrop {
-        let text = std::fs::read_to_string(root.join("gc.pid")).expect("shell 应已写下 gc.pid");
-        KillOnDrop(text.trim().parse().expect("gc.pid 应是数字"))
+        KillOnDrop {
+            pid: read_pid_file(root, "gc.pid"),
+            armed: true,
+        }
+    }
+
+    /// `ps` 读到的进程状态；进程已不存在（包括已被回收）时为空串。
+    #[cfg(unix)]
+    fn process_stat(pid: i32) -> String {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .expect("ps");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// 直接子进程必须已被回收（不是僵尸）：超时路径上漏掉 `child.wait()` 会让它一直留着。
+    #[cfg(unix)]
+    fn assert_reaped(pid: i32) {
+        let stat = process_stat(pid);
+        assert!(
+            !stat.starts_with('Z'),
+            "直接子进程 {pid} 仍是僵尸（状态 {stat}）：超时后未回收"
+        );
     }
 
     #[cfg(unix)]
@@ -3192,10 +3286,10 @@ mod tests {
         let (out, elapsed) = run_sh(
             &root,
             &policy,
-            "sleep 9 & echo $! > gc.pid; echo out",
+            "sleep 9 & echo $! > gc.pid; echo $$ > child.pid; echo out",
             TEST_TIMEOUT_MS,
         );
-        let grandchild = read_grandchild_pid(&root);
+        let mut grandchild = read_grandchild_pid(&root);
         assert!(!out.succeeded(), "{out:?}");
         assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
         assert!(
@@ -3211,10 +3305,13 @@ mod tests {
             "调用必须在截止时间附近返回，实际 {elapsed:?}"
         );
         assert!(
-            !still_alive_after_grace(grandchild.0),
+            !still_alive_after_grace(grandchild.pid),
             "孙进程 {} 必须随进程组被清理",
-            grandchild.0
+            grandchild.pid
         );
+        // 孙进程已死：此后 pid 可能被复用，守卫解除（只在断言失败提前 panic 时才补杀）。
+        grandchild.disarm();
+        assert_reaped(read_pid_file(&root, "child.pid"));
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -3227,10 +3324,10 @@ mod tests {
         let (out, elapsed) = run_sh(
             &root,
             &policy,
-            "sleep 9 & echo $! > gc.pid; sleep 9",
+            "sleep 9 & echo $! > gc.pid; echo $$ > child.pid; sleep 9",
             TEST_TIMEOUT_MS,
         );
-        let grandchild = read_grandchild_pid(&root);
+        let mut grandchild = read_grandchild_pid(&root);
         assert!(!out.succeeded(), "{out:?}");
         assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
         assert!(
@@ -3239,10 +3336,58 @@ mod tests {
             "调用必须在截止时间附近返回，实际 {elapsed:?}"
         );
         assert!(
-            !still_alive_after_grace(grandchild.0),
+            !still_alive_after_grace(grandchild.pid),
             "孙进程 {} 必须随进程组被清理",
-            grandchild.0
+            grandchild.pid
         );
+        // 孙进程已死：此后 pid 可能被复用，守卫解除（只在断言失败提前 panic 时才补杀）。
+        grandchild.disarm();
+        assert_reaped(read_pid_file(&root, "child.pid"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 直接子进程退出后**不被回收**，僵尸一直占着 pid（= 进程组号）直到 killpg 之后：采样窗口取在
+    /// 子进程已退出、截止时间未到的中段，此刻 `ps` 必须读到 Z；调用返回后它必须已被回收，孙进程已死。
+    /// 对应加固 P3-1：组号在 killpg 之前不可能被复用。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_keeps_exited_child_as_zombie_until_group_is_killed() {
+        let (root, policy) = fixture_vault("cli-hold-zombie");
+        let (out, child_pid, mut grandchild) = std::thread::scope(|scope| {
+            let call = scope.spawn(|| {
+                run_sh(
+                    &root,
+                    &policy,
+                    "sleep 9 & echo $! > gc.pid; echo $$ > child.pid; echo out",
+                    2_500,
+                )
+            });
+            // 等 shell 写好两个 pid 文件（先 gc.pid 后 child.pid），再等它退出，落在窗口中段采样。
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let child_pid = loop {
+                if let Some(pid) = try_read_pid_file(&root, "child.pid") {
+                    break pid;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "shell 未写下 child.pid"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            };
+            let grandchild = read_grandchild_pid(&root);
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            let stat = process_stat(child_pid);
+            assert!(
+                stat.starts_with('Z'),
+                "截止时间之前，已退出的直接子进程必须保持僵尸（未回收），实际状态 {stat:?}"
+            );
+            let (out, _) = call.join().unwrap();
+            (out, child_pid, grandchild)
+        });
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        assert_reaped(child_pid);
+        assert!(!still_alive_after_grace(grandchild.pid));
+        grandchild.disarm();
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -3364,7 +3509,7 @@ mod tests {
             "实际 {elapsed:?}"
         );
         assert!(
-            pid_alive(grandchild.0),
+            pid_alive(grandchild.pid),
             "已释放管道的后台进程不在清理范围内（KillOnDrop 收尾）"
         );
         std::fs::remove_dir_all(&root).ok();

@@ -45,7 +45,9 @@
      后台进程占着输出管道」与出路）。
    - **结果信封向后兼容**：成功结果的字段集合与截断口径不变；超时仍是 `{ok:false, code:"cli_timeout", message}`，
      只改 message 文案。
-   - 已把 stdout / stderr 重定向走的后台进程不握管道、不拖调用，**调用照常返回、不清理它**。
+   - 已把 stdout / stderr 重定向走的后台进程不握管道、不拖调用，**正常返回时照常返回、不清理它**；若同一次调用
+     因别的后代握管道而走到超时，整组被杀，它也在其中。
+   - 直接子进程退出后保持僵尸、不提前回收，直到 `killpg` 之后（组号在清理前不可能被复用）。
 
 一句话：**超时从「只管直接子进程」改成「管整次调用」，超时时清理的对象从「直接子进程」改成「它的整个进程组」。**
 
@@ -67,7 +69,7 @@
   只有工具描述里的「默认 60 秒超时，输出截断会标注」，所以是 ADDED 而非 MODIFIED。
 - **影响的代码**：
   - `src-tauri/src/harness/tools.rs`：`cli_run` 的等待循环、读线程回传、超时清理；新增 `kill_cli_process_group`；
-    测试 6 项。
+    测试 7 项。
   - `src-tauri/Cargo.toml` / `Cargo.lock`：`libc` 作为 unix 直接依赖（锁文件里已有，零新增版本）。
 - **关联约束**：ADR 0007 工具集边界（不新增工具）；REVIEW.md「断言等价于子串，没有区分度」条（测试逐条反向必红）。
 - **不影响的既有行为**：正常调用的退出码、stdout / stderr、截断标注、argv 直传、工作目录与 PATH 注入、
@@ -83,5 +85,5 @@
 | implemented | 是（分支，未合并） | 分支 `fix/cli-run-timeout-whole-call-dec08`；commit hash 见完工报告 |
 | released | 否：本批不打包 | — |
 | machine PASS | 待编排方跑 `scripts/gate.sh` | 单测读数与反向必红读数：`.local/probes/cli-timeout-dec08/` |
-| native PASS | 不适用（待定）：未做真机场景 | 见 tasks 3.1 的理由 |
+| native PASS | 不适用：未做真机场景（编排方 2026-12-08 裁决不需要） | 理由见 tasks 3.1 |
 | archived | 否：待归档 | — |
