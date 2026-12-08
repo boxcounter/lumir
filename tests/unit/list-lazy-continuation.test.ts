@@ -94,6 +94,44 @@ test("嵌套：子项内的 lazy 行按顶层段落渲染，子项内的真续�
   assert.equal(real.rendered, true, "带缩进的续行保持项内渲染");
 });
 
+/** 容器前缀（引用 / 嵌套引用 / callout / 列表项内的引用）：L1 / L2 平移进容器（change
+ *  fix-quote-nesting-layout-dec08）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
+const CONTAINER_PREFIXES: ReadonlyArray<{ head: string; prefix: string }> = [
+  { head: "", prefix: "> " },
+  { head: "", prefix: ">" },
+  { head: "", prefix: ">\t" },
+  { head: "", prefix: "> > " },
+  // callout 标题行是段落：非 1 起号的有序 marker 不能打断段落，隔一个空引用行再起列表。
+  { head: "> [!note] head\n>\n", prefix: "> " },
+  { head: "- outer\n", prefix: "  > " },
+  { head: "> - outer\n", prefix: ">   > " },
+];
+
+test("L1（容器内）：引用前缀之后无缩进的 lazy 行按容器段落渲染", () => {
+  for (const { head, prefix } of CONTAINER_PREFIXES) {
+    for (const marker of MARKERS) {
+      const doc = `${head}${prefix}${marker} alpha\n${prefix}x`;
+      const line = doc.split("\n").length;
+      const info = atLine(doc, line);
+      assert.ok(info.item !== null, `${JSON.stringify(doc)} 的末行应被解析进 ListItem（否则本用例是空转）`);
+      assert.equal(info.first, false, `${JSON.stringify(doc)}：末行不是项首行`);
+      assert.equal(info.rendered, false, `${JSON.stringify(doc)}：L1 平移——容器内 lazy 行 MUST NOT 按列表项行渲染`);
+    }
+  }
+});
+
+test("L2（容器内）：引用前缀之后带缩进的真续行仍按项内渲染（反向用例）", () => {
+  for (const { head, prefix } of CONTAINER_PREFIXES) {
+    for (const marker of MARKERS) {
+      const indent = " ".repeat(marker.replace(/ \[ \]$/, "").length + 1);
+      const doc = `${head}${prefix}${marker} alpha\n${prefix}${indent}x`;
+      const info = atLine(doc, doc.split("\n").length);
+      assert.ok(info.item !== null, `${JSON.stringify(doc)} 的末行应被解析进 ListItem`);
+      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：L2——容器内带缩进的续行 MUST 保持项内渲染`);
+    }
+  }
+});
+
 test("判定与光标位置无关（L3）：同一 doc 在不同选区下归属判定逐字段相同", () => {
   const doc = "- alpha\nx\n- bravo\n";
   const baseline = atLine(doc, 2);
