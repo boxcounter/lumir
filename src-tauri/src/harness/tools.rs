@@ -30,6 +30,10 @@
 //!
 //! cli_run 子进程的工作目录（change add-harness-vault-workspace-list）：每次 spawn 单独设
 //! `current_dir` 为当前 vault 并同步 `PWD`，不改主进程 cwd、不提供模型可填的 `cwd` 参数。
+//!
+//! cli_run 的超时（change fix-cli-run-timeout-whole-call-dec08）：60 秒是**整次调用**的截止时间，
+//! 同时约束「直接子进程退出」与「两条输出管道读到 EOF」；子进程自成进程组（unix），超时对整组
+//! `killpg`，读线程只经通道回传、主路径从不 join——握着管道的后台孙进程拖不住调用。
 
 use std::io::Read;
 use std::path::{Component, Path};
@@ -1387,8 +1391,12 @@ struct CliArgs {
 
 /// CLI 输出单侧截断上限（超出标 truncated）。
 const CLI_MAX_CHARS: usize = 10_000;
-/// CLI 超时（毫秒）：阻塞 wait 的轮询上限，超时即 kill（无 tokio 的条件变量替代）。
+/// CLI 超时（毫秒）：**整次调用**的截止时间（change fix-cli-run-timeout-whole-call-dec08）——
+/// 从 spawn 起算，覆盖「直接子进程退出」与「输出管道读到 EOF」两件事；到点仍未双双完成就清理
+/// 整个进程组并回送 `cli_timeout`（无 tokio 的条件变量替代：主路径按 20ms 轮询）。
 const CLI_TIMEOUT_MS: u128 = 60_000;
+/// 主路径单次等待读线程回传的上限，也是 `try_wait` 的轮询间隔。
+const CLI_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// 登录 shell PATH 解析超时（change harness-cli-login-shell-path）：解析在独立子进程里跑，
 /// 用户的 zsh / bash 启动文件可能挂住（交互式读 stdin、慢插件），超时即放弃、回退继承 PATH。
@@ -1515,6 +1523,12 @@ fn merge_paths(resolved: Option<&str>, inherited: Option<&str>) -> Option<String
 }
 
 fn cli_run(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
+    cli_run_within(args, ctx, CLI_TIMEOUT_MS)
+}
+
+/// `cli_run` 的实现体；`timeout_ms` 是整次调用的截止时间（生产恒为 [`CLI_TIMEOUT_MS`]，参数化只为
+/// 让测试用短超时覆盖「孙进程握管道」路径，不对模型暴露）。
+fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128) -> ToolOutput {
     let input = match parse_args::<CliArgs>(args) {
         Ok(input) => input,
         Err(output) => return output,
@@ -1550,6 +1564,15 @@ fn cli_run(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     if let Some(path) = cli_path() {
         command.env("PATH", path);
     }
+    // 独立进程组（change fix-cli-run-timeout-whole-call-dec08）：子进程自成一组（pgid = 它的 pid），
+    // 它启动的后台进程默认留在同一组里，超时时才能 `killpg` 整组清理，而不是只杀直接子进程。
+    // 代价：子进程不再属于 app 终端的前台进程组（GUI 启动的 app 没有控制终端，无影响；终端里
+    // `pnpm tauri dev` 时 Ctrl-C 不再顺手带走它，由超时兜底）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -1560,48 +1583,77 @@ fn cli_run(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         }
     };
     let started = std::time::Instant::now();
-    // 管道 draining 必须在独立线程：阻塞 read 等 EOF，主路径只做超时轮询。
-    let mut stdout = child.stdout.take().expect("piped");
-    let mut stderr = child.stderr.take().expect("piped");
-    let stdout_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let stderr_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr.read_to_end(&mut buf);
-        buf
-    });
+    // 管道 draining 必须在独立线程（阻塞 read 等 EOF），但读线程只经通道回传——主路径从不 join 它们：
+    // 孙进程若握着管道，线程会一直阻塞到孙进程退出，join 就会把整次调用拖过超时。超时后主路径
+    // 直接丢下通道返回；整组被 killpg 后管道随之关闭，线程自行读到 EOF 退出。
+    let (tx, rx) = std::sync::mpsc::channel::<(CliStream, Vec<u8>)>();
+    spawn_cli_reader(
+        child.stdout.take().expect("piped"),
+        CliStream::Stdout,
+        tx.clone(),
+    );
+    spawn_cli_reader(child.stderr.take().expect("piped"), CliStream::Stderr, tx);
+    let mut stdout_buf: Vec<u8> = Vec::new();
+    let mut stderr_buf: Vec<u8> = Vec::new();
+    let mut open_streams = 2;
+    let mut exit_status: Option<std::process::ExitStatus> = None;
+    // 整次调用的完成条件 = 直接子进程已退出 **且** 两条管道都读到 EOF；截止时间同时管这两件事。
     loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if started.elapsed().as_millis() > CLI_TIMEOUT_MS {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = stdout_thread.join();
-                    let _ = stderr_thread.join();
-                    return ToolOutput::err(
-                        "cli_timeout",
-                        format!(
-                            "{} 超时（{} 秒），已终止",
-                            input.command,
-                            CLI_TIMEOUT_MS / 1000
-                        ),
-                    );
+        if exit_status.is_none() {
+            match child.try_wait() {
+                Ok(status) => exit_status = status,
+                Err(e) => {
+                    kill_cli_process_group(&mut child);
+                    return ToolOutput::err("cli_wait_failed", format!("等待子进程失败：{e}"));
                 }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                return ToolOutput::err("cli_wait_failed", format!("等待子进程失败：{e}"));
             }
         }
+        let mut absorb = |(stream, chunk): (CliStream, Vec<u8>)| {
+            if chunk.is_empty() {
+                open_streams -= 1;
+            } else if matches!(stream, CliStream::Stdout) {
+                stdout_buf.extend_from_slice(&chunk);
+            } else {
+                stderr_buf.extend_from_slice(&chunk);
+            }
+        };
+        match rx.recv_timeout(CLI_POLL_INTERVAL) {
+            Ok(message) => {
+                absorb(message);
+                while let Ok(message) = rx.try_recv() {
+                    absorb(message);
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            // 两个读线程都已收尾（正常路径下 EOF 标记先到，走不到这里；线程 panic 才会）。
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => open_streams = 0,
+        }
+        if exit_status.is_some() && open_streams == 0 {
+            break;
+        }
+        if started.elapsed().as_millis() > timeout_ms {
+            kill_cli_process_group(&mut child);
+            let seconds = timeout_ms / 1000;
+            return match exit_status {
+                None => ToolOutput::err(
+                    "cli_timeout",
+                    format!("{} 超时（{seconds} 秒），已终止（含它启动的整个进程组）", input.command),
+                ),
+                // 直接子进程已退出、后台进程还握着输出管道：调用拖到了截止时间，信封形态不变
+                // （同一错误码），message 点明原因与出路，模型可据此重发（把后台进程的输出重定向走）。
+                Some(status) => ToolOutput::err(
+                    "cli_timeout",
+                    format!(
+                        "{} 的主进程已退出（退出码 {}），但它启动的后台进程仍握着输出管道，等满 {seconds} 秒仍未结束，\
+                         已终止整个进程组；本次输出未返回。需要后台运行时，请先把后台进程的 stdout / stderr 重定向到文件或 /dev/null。",
+                        input.command,
+                        status.code().map_or("无".to_string(), |code| code.to_string()),
+                    ),
+                ),
+            };
+        }
     }
-    let exit_code = child.wait().ok().and_then(|status| status.code());
-    let stdout_buf = stdout_thread.join().unwrap_or_default();
-    let stderr_buf = stderr_thread.join().unwrap_or_default();
+    let exit_code = exit_status.and_then(|status| status.code());
     let (stdout_text, stdout_truncated) = truncate_cli_output(&stdout_buf);
     let (stderr_text, stderr_truncated) = truncate_cli_output(&stderr_buf);
     ToolOutput::ok(serde_json::json!({
@@ -1612,6 +1664,55 @@ fn cli_run(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         "stderr": stderr_text,
         "truncated": stdout_truncated || stderr_truncated,
     }))
+}
+
+/// 读线程回传的数据属于哪条流。
+#[derive(Clone, Copy)]
+enum CliStream {
+    Stdout,
+    Stderr,
+}
+
+/// 起一个读线程把管道读到 EOF：每块数据经通道回传，EOF（或读错误）回传一块空数据作结束标记。
+/// 主路径丢弃通道接收端后 `send` 失败，线程随即退出。
+fn spawn_cli_reader<R: Read + Send + 'static>(
+    mut pipe: R,
+    stream: CliStream,
+    tx: std::sync::mpsc::Sender<(CliStream, Vec<u8>)>,
+) {
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send((stream, buf[..n].to_vec())).is_err() {
+                        return;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        let _ = tx.send((stream, Vec::new()));
+    });
+}
+
+/// 清理一次 cli_run 的整棵进程树并回收直接子进程。unix 上先对子进程自成的进程组 `killpg(SIGKILL)`
+/// （直接子进程与留在同组的后台进程一并带走；组已空时返回 ESRCH，忽略），再补一次 `child.kill`
+/// 兜底并 `wait` 回收。已 `setsid` / 改过进程组的后代逃出了这个组，不在清理范围内（已知边界，
+/// 见 change 的 design）；非 unix 只能杀直接子进程。
+fn kill_cli_process_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        // SAFETY：killpg 只读两个整数参数；pgid 取自本函数所属 spawn 出的子进程 pid
+        //（`process_group(0)` 使它等于组号）。
+        unsafe {
+            libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// CLI 输出转文本 + 截断标记。非 UTF-8 用 lossy（外部工具输出我们不定编码，
@@ -3016,6 +3117,256 @@ mod tests {
         );
         assert!(!out.succeeded());
         assert_eq!(out.value["code"], "cli_spawn_failed");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ---- cli_run 超时管整次调用（change fix-cli-run-timeout-whole-call-dec08）----
+    //
+    // 夹具约定：孙进程是 `sleep 9`（远长于测试超时 + 余量）。回退到「只杀直接子进程 + join 读线程」
+    // 时，调用要等孙进程睡完才返回，耗时断言（< 超时 + 余量）因此在 ~9 秒后红——不会挂住整个套件；
+    // 孙进程的 pid 由 shell 写进 vault 根下的 `gc.pid`，用来断言「整组已被清理」。
+
+    /// 测试用短超时与余量：返回耗时必须落在 [超时, 超时 + 余量) 内。
+    #[cfg(unix)]
+    const TEST_TIMEOUT_MS: u128 = 1_500;
+    #[cfg(unix)]
+    const TEST_MARGIN: std::time::Duration = std::time::Duration::from_millis(3_000);
+
+    /// 兜底清理：断言失败（或回退实现）时孙进程还活着，drop 时补一刀，避免残留 `sleep`。
+    #[cfg(unix)]
+    struct KillOnDrop(i32);
+    #[cfg(unix)]
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            unsafe {
+                libc::kill(self.0, libc::SIGKILL);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn read_grandchild_pid(root: &Path) -> KillOnDrop {
+        let text = std::fs::read_to_string(root.join("gc.pid")).expect("shell 应已写下 gc.pid");
+        KillOnDrop(text.trim().parse().expect("gc.pid 应是数字"))
+    }
+
+    #[cfg(unix)]
+    fn pid_alive(pid: i32) -> bool {
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    /// 等进程消失（被杀进程要由 init 回收，最长等 3 秒）；返回最终是否仍活着。
+    #[cfg(unix)]
+    fn still_alive_after_grace(pid: i32) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while pid_alive(pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        pid_alive(pid)
+    }
+
+    /// 以 `sh -c <script>` 跑一次 cli_run_within，返回结果与耗时。
+    #[cfg(unix)]
+    fn run_sh(
+        root: &Path,
+        policy: &IgnorePolicy,
+        script: &str,
+        timeout_ms: u128,
+    ) -> (ToolOutput, std::time::Duration) {
+        let ctx = ctx(root, policy, &[]);
+        let started = std::time::Instant::now();
+        let out = cli_run_within(
+            &serde_json::json!({"command": "sh", "args": ["-c", script]}),
+            &ctx,
+            timeout_ms,
+        );
+        (out, started.elapsed())
+    }
+
+    /// 孙进程握着管道，直接子进程**已正常退出**：调用必须卡在截止时间返回 `cli_timeout`（不是
+    /// 等孙进程睡完），孙进程随整组被清理。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_timeout_covers_pipe_holding_descendant_after_direct_child_exit() {
+        let (root, policy) = fixture_vault("cli-timeout-exited");
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "sleep 9 & echo $! > gc.pid; echo out",
+            TEST_TIMEOUT_MS,
+        );
+        let grandchild = read_grandchild_pid(&root);
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        assert!(
+            out.value["message"]
+                .as_str()
+                .unwrap()
+                .contains("主进程已退出"),
+            "message 应点明主进程已退出、后台进程占着管道：{out:?}"
+        );
+        assert!(
+            elapsed.as_millis() >= TEST_TIMEOUT_MS
+                && elapsed < std::time::Duration::from_millis(TEST_TIMEOUT_MS as u64) + TEST_MARGIN,
+            "调用必须在截止时间附近返回，实际 {elapsed:?}"
+        );
+        assert!(
+            !still_alive_after_grace(grandchild.0),
+            "孙进程 {} 必须随进程组被清理",
+            grandchild.0
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 直接子进程自己也还在跑（超时杀的就是它），孙进程握着管道：同样不得拖过截止时间，
+    /// 孙进程也必须被清理（只 `child.kill()` 杀不到它）。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_timeout_kills_whole_process_group_while_direct_child_still_running() {
+        let (root, policy) = fixture_vault("cli-timeout-running");
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "sleep 9 & echo $! > gc.pid; sleep 9",
+            TEST_TIMEOUT_MS,
+        );
+        let grandchild = read_grandchild_pid(&root);
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        assert!(
+            elapsed.as_millis() >= TEST_TIMEOUT_MS
+                && elapsed < std::time::Duration::from_millis(TEST_TIMEOUT_MS as u64) + TEST_MARGIN,
+            "调用必须在截止时间附近返回，实际 {elapsed:?}"
+        );
+        assert!(
+            !still_alive_after_grace(grandchild.0),
+            "孙进程 {} 必须随进程组被清理",
+            grandchild.0
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 没有后代的普通超时：行为照旧（`cli_timeout`、截止时间附近返回）。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_timeout_without_descendants_still_times_out() {
+        let (root, policy) = fixture_vault("cli-timeout-plain");
+        let (out, elapsed) = run_sh(&root, &policy, "sleep 9", TEST_TIMEOUT_MS);
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        assert!(
+            elapsed.as_millis() >= TEST_TIMEOUT_MS
+                && elapsed < std::time::Duration::from_millis(TEST_TIMEOUT_MS as u64) + TEST_MARGIN,
+            "实际 {elapsed:?}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 正常调用的结果信封不变：退出码、两条流、字段集合；也不被新的读通道拖慢。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_normal_result_envelope_is_unchanged() {
+        let (root, policy) = fixture_vault("cli-envelope");
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "echo out; echo err >&2; exit 3",
+            CLI_TIMEOUT_MS,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["exit_code"], 3);
+        assert_eq!(out.value["stdout"], "out\n");
+        assert_eq!(out.value["stderr"], "err\n");
+        assert_eq!(out.value["truncated"], false);
+        assert_eq!(out.value["command"], "sh");
+        let mut keys: Vec<&str> = out
+            .value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec![
+                "args",
+                "command",
+                "exit_code",
+                "ok",
+                "stderr",
+                "stdout",
+                "truncated"
+            ]
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "实际 {elapsed:?}"
+        );
+        // 被信号杀死的子进程没有退出码：仍是 null，不是 0。
+        let (out, _) = run_sh(&root, &policy, "kill -9 $$", CLI_TIMEOUT_MS);
+        assert!(out.succeeded(), "{out:?}");
+        assert!(out.value["exit_code"].is_null(), "{out:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 截断口径不变：单侧 10,000 字符、超出标 `…[截断]` 与 `truncated: true`、恰好上限不截；
+    /// 输出远大于管道缓冲（64 KiB）也能读全、不死锁。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_truncation_is_unchanged() {
+        let (root, policy) = fixture_vault("cli-truncate");
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "head -c 200000 /dev/zero | tr '\\0' a; head -c 12000 /dev/zero | tr '\\0' b >&2",
+            CLI_TIMEOUT_MS,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        let expected_stdout = format!("{}…[截断]", "a".repeat(CLI_MAX_CHARS));
+        let expected_stderr = format!("{}…[截断]", "b".repeat(CLI_MAX_CHARS));
+        assert_eq!(out.value["stdout"], expected_stdout.as_str());
+        assert_eq!(out.value["stderr"], expected_stderr.as_str());
+        assert_eq!(out.value["truncated"], true);
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "实际 {elapsed:?}"
+        );
+        // 恰好 10,000 字符：不截断。
+        let (out, _) = run_sh(
+            &root,
+            &policy,
+            "head -c 10000 /dev/zero | tr '\\0' a",
+            CLI_TIMEOUT_MS,
+        );
+        assert_eq!(out.value["stdout"].as_str().unwrap().len(), CLI_MAX_CHARS);
+        assert_eq!(out.value["truncated"], false);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 边界声明：后台进程已把 stdout / stderr 重定向走（不握管道）时，调用照常秒回、**不**清理它——
+    /// 超时只管「握着输出管道、拖住调用」的后代，不改变「有意后台运行」的既有行为。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_leaves_descendant_that_released_the_pipes_alone() {
+        let (root, policy) = fixture_vault("cli-detached-bg");
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "sleep 9 >/dev/null 2>&1 & echo $! > gc.pid; echo out",
+            CLI_TIMEOUT_MS,
+        );
+        let grandchild = read_grandchild_pid(&root);
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["stdout"], "out\n");
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "实际 {elapsed:?}"
+        );
+        assert!(
+            pid_alive(grandchild.0),
+            "已释放管道的后台进程不在清理范围内（KillOnDrop 收尾）"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 

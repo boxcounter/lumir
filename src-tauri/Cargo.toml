@@ -137,6 +137,12 @@ ignore = "0.4"
 # 单个顺序 SSE 流没有 async 组合需求，与 lib.rs:410 的既有判断同路。
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
 
+[target.'cfg(unix)'.dependencies]
+# cli_run 超时整组清理（change fix-cli-run-timeout-whole-call-dec08）：子进程放进独立进程组，
+# 超时时对整组 `killpg(SIGKILL)`，后台孙进程（`nohup x &`、dev server）因此不会占着输出管道把整次调用
+# 拖过超时。std 没有 killpg；libc 已在锁文件里（transitive），升为直接依赖零新增版本、零新增编译重量。
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # macOS 打包实例的通知平台层（change add-cron-notification-relaunch §2 方案 A）：delegate 安装与
 # 保活、投递、投递后自查、授权查询 / 申请全部由 `src-tauri/src/notify/macos.rs` 自持。

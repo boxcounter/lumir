@@ -2473,6 +2473,7 @@ dependencies = [
  "chrono",
  "ignore",
  "image",
+ "libc",
  "log",
  "mac-notification-sys",
  "notify",
