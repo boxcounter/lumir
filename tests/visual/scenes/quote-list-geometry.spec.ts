@@ -523,7 +523,10 @@ for (const [index, batch] of BATCHES.entries()) {
       const r = reads[tag];
       const where = `链 ${chain.join(" > ")}`;
       const expectedX = ref.T + chain.reduce((sum, k) => sum + d[k], 0);
-      expect.soft(Math.abs(r.paraX - expectedX), `${where}：N1 段落首字符 x == 顶层 + Σd（实测 ${(r.paraX - ref.T).toFixed(2)}，期望 ${(expectedX - ref.T).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      // N1 容差 1px（不是 G2 的 0.5px）：d(L) 取自顶层真续行的首字符 x，WebKit 把隐藏缩进之后的
+      // 首字形按整像素绘制（实测项正文列 16.78px 读成 16.00），链内的段落不吸附——两种读数口径差
+      // 不到 1px；缺陷形态的偏差 ≥ 7px（变异体 M3）/ 16px（竖线不随项缩进），1px 仍有区分度。
+      expect.soft(Math.abs(r.paraX - expectedX), `${where}：N1 段落首字符 x == 顶层 + Σd（实测 ${(r.paraX - ref.T).toFixed(2)}，期望 ${(expectedX - ref.T).toFixed(2)}）`).toBeLessThanOrEqual(1);
       const expectedBars: number[] = [];
       let acc = ref.T;
       for (const k of chain) {
