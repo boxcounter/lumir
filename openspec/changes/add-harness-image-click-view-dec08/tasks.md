@@ -20,6 +20,10 @@
 - [x] 1.7 内容换代退出：`clearTranscriptSurface()` 在清完 transcript 之后、缓存 prune 之前调 `closeImage()`；
       `attachTo(null)`（pane 收起）在 `panel.remove()` 之后调；切 vault 的 `imageThumbCache.clear()` 排在其后
       （先关遮罩、后 revoke）。关闭口 MUST NOT 接线 `closeDocumentOverlays`、MUST NOT 合并遮罩状态机。
+- [x] 1.8 composer 的 capture 阶段 keydown 在事件目标落在卡片按钮（缩略图 / `@` / `×`）内时直接让路
+      （不 `preventDefault`）：按钮的 Enter / Space 原生激活必须先于发送 / 编辑分支（评审 r1 P1-1）。
+- [x] 1.9 内容换代关闭只关**本面板打开中**的共享遮罩（`imageViewOwned` 守门，与 `harnessBlocks.close`
+      按来源守门同口径）；编辑器里打开的 lightbox 不因 harness 换代而退出（评审 r1 P2-1）。
 
 ## 2. 视觉与可访问性
 
@@ -28,7 +32,12 @@
 - [x] 2.2 读屏名：transcript 卡沿用 `D447`（含 `Image N` + 文件名）；composer 可聚焦缩略图的 `aria-label` 与卡内既有可访问名同源，
       不出现第二套编号文案。
 - [x] 2.3 遮罩本体零视觉改动：沿用 `.lumir-lightbox-overlay` / `.lumir-lightbox-img` 与 `--scrim`；图片无滤镜 / 反色 / 新边框。
-- [x] 2.4 三主题（light / dark / eink）各截一张打开态与关闭态；eink 下与编辑器 lightbox 并排对照（观感一致，非逐像素）。
+- [x] 2.4 三主题（light / dark / eink）各截一张打开态与关闭态 + 每主题一张键盘聚焦态（focus-visible 描边）；
+      打开态用合成的 1600×1000 图（不用 1×1 占位，否则「居中 / 无滤镜 / 与编辑器 lightbox 同形」不可判）；
+      eink 下与编辑器 lightbox 并排对照（观感一致，非逐像素）。证据在
+      `.local/reviews/add-harness-image-click-view-dec08/`（评审 r1 P3-2）。
+- [x] 2.5 已加载缩略图显式 `tabIndex = 0`（加载中 / 失败 `-1` 且 disabled）：macOS WebKit 在系统键盘
+      导航关闭时不保证未声明 tabindex 的按钮进正向 Tab 序（评审 r1 P3-1）。
 
 ## 3. 测试
 
@@ -41,12 +50,19 @@
       `lightbox.test.ts` 覆盖 per-open restore / onClose 每条路径恰好一次 / 默认行为不变。
 - [x] 3.4 反向必红：把「无 URL 也能打开」「`@` 点击也打开」「关闭后焦点去 body」任一变异出来后，对应断言必须判红；
       恢复后判绿，两次读数进证据。
+- [x] 3.5 键盘路径视觉用例（新文件 `tests/visual/scenes/harness-image-click-view-keyboard-dec08.spec.ts`，
+      列入 webkit-realua 的 testMatch）：composer 缩略图聚焦时 Enter / Space 打开遮罩、`harness_send` 计数不增、
+      草稿保留；Esc 后焦点回缩略图，再按 Enter 仍打开；正向 Tab 可达；`@` / `×` 的 Enter 只做各自动作。
+      chromium 与 webkit-realua 各 4 条全绿；反向必红：去掉 1.8 的让路后两个引擎的 Enter 用例判红
+      （证据 `.local/reviews/add-harness-image-click-view-dec08/r1-fix/`）。
 
 ## 4. 验收与视觉门禁
 
 - [ ] 4.1 新增真机验收场景 911（`scripts/acceptance/scenarios/911-harness-image-click-view.md`）：合成 vault 里贴一张图并发送，
       单击 transcript 缩略图 → 遮罩可见、图片可见；Esc 关闭后焦点回缩略图；composer 卡上单击 `@` / `×` 不打开遮罩；
-      用 AX 断言「关闭后焦点在缩略图」与「遮罩打开时 tab 不穿透」。**场景文件已随实现提交（静态校验 PASS）；
+      用 AX 断言「关闭后焦点在缩略图」与「遮罩打开时 tab 不穿透」；键盘段（评审 r1）：Tab 到 composer
+      缩略图 → Enter / Space 打开且草稿哨兵不丢 → Esc 回焦点 → 再 Enter 仍打开（MUST NOT 发送）。
+      **场景文件已随实现提交（静态校验 PASS）；
       真机批跑与断言读数待 Alex 的真机批次，故本项保持未勾。**
 - [ ] 4.2 场景 911 反向必红：把打开入口改回「无动作」或把焦点归还改成 body 时判红。**与 4.1 同批真机执行，
       未跑前不勾。**
@@ -60,3 +76,5 @@
 - [x] 5.2 `bash scripts/docs-check.sh` 通过。
 - [x] 5.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual` 通过；报告时照抄两行 GATE RESULT 原文 + 退出码。
 - [x] 5.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因。
+- [x] 5.5 评审 r1 P2-2：删除 spec 增量里对已撤回 change `add-harness-image-send-downscale-dec08` 的
+      「图片投递前的长边降采样」引用（living spec 无该 requirement；删除后 validate / docs-check 仍 PASS）。

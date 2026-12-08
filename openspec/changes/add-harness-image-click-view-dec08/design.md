@@ -65,8 +65,14 @@ closeImage: () => lightbox.close("document"),
 - composer 卡：同样把缩略图容器改为 `button`；`@` / `×` 仍是卡内兄弟按钮，各自 `stopPropagation`。
   卡级 `mousedown preventDefault` 保留（选区保护），缩略图按钮另加 `mousedown preventDefault`（不抢 composer 焦点）。
 - 两态共用同一 `createImageCardEl` 分支，只按 `mode` 决定是否挂 `@` / `×` 与可访问名来源（既有结构）。
-- `button` 重置样式：`appearance:none`、`padding:0`、`border:0`、`background:transparent`、`font:inherit`；加载中 / 失败的
-  虚线边框与 `…` / `?` 占位仍由既有 `.is-loading` / `.is-broken` 样式提供（不改变现有视觉）。
+- 已加载缩略图显式 `tabIndex = 0`（加载中 / 失败 `-1` 且 disabled）：macOS WebKit 在系统「键盘导航」
+  关闭时不保证未声明 tabindex 的按钮进正向 Tab 序（评审 r1 P3-1）。
+- composer 的 capture 阶段 keydown 只服务**文本面**：事件目标落在卡片按钮（缩略图 / `@` / `×`）内时
+  直接让路、不 `preventDefault`，按钮的 Enter / Space 原生激活先于发送 / 编辑分支（评审 r1 P1-1）。
+- `button` 重置样式：`appearance:none`、`padding:0`、`font:inherit`（`font-size` 显式回到既有
+  `--fs-micro` 档）；**既有视觉保留不动**——1px dashed 边框、`--hover` 底色与全局
+  `* { box-sizing: border-box }` 都不覆盖，像素基线因此零变化。加载中 / 失败的 `…` / `?` 占位仍由
+  既有 `.is-loading` / `.is-broken` 样式提供。
 
 ### 2.4 「已加载」的判据
 
@@ -85,10 +91,14 @@ revoke 掉它正显示的 blob URL）。
 
 - 关闭点与 `blocks.close` 同族：`clearTranscriptSurface()` 在清完 transcript 之后、`imageThumbCache.prune()`
   之前调 `closeImage()`；`attachTo(null)`（pane 收起）在 `panel.remove()` 之后调它；切 vault 的
-  `imageThumbCache.clear()` 排在这些之后——**先关、后 revoke**。
+  `imageThumbCache.clear()` 排在这些之后——**先关、后 revoke**。`clearTranscriptSurface` 同时服务
+  **终态对账**（同一批消息重放，`fetchSnapshot("content")`）：对账也会关掉本面板打开中的放大图——
+  与 `blocks.close` 的既有口径一致（不另设「只有会话换代才关」的第二套判据）。
 - 关在清面之后 / 摘面板之后：焦点归还据此重查，旧缩略图已离场 → 回 composer 回落点；面板已摘出文档
   时两者都不可聚焦，本函数不调 `focus`（最终落点由装配层的 pane 收起流程决定）。
-- 关闭是空操作安全的：没打开时 `close` 直接返回，MUST NOT 建遮罩 DOM。
+- **只关本面板打开的那一份**（评审 r1 P2-1）：面板按 `imageViewOwned`（打开置位、`onClose` 清零）守门；
+  共享遮罩同时服务编辑器，编辑器里打开的 lightbox 不因 harness 内容换代而退出（与 `harnessBlocks.close`
+  按来源守门同口径）。关闭是空操作安全的：没打开时不调端口，MUST NOT 建遮罩 DOM。
 - 编辑器侧的 `closeDocumentOverlays` **不接线**：那是 `docs/backlog.md` 的独立条目，本 change 不动它。
 ## 3. 焦点与键盘
 
@@ -153,18 +163,27 @@ revoke 掉它正显示的 blob URL）。
 
 ### 5.5 验收对照
 
-- 每个表面 × 三主题各取「关闭态」「打开态」并排截图（原型不存在，对照对象是**编辑器内既有 lightbox** 与**改动前的卡片**）。
+- 每个表面 × 三主题各取「关闭态」「打开态」并排截图（原型不存在，对照对象是**编辑器内既有 lightbox** 与**改动前的卡片**）；
+  打开态 MUST 用**有实际尺寸的合成图**（本批用 1600×1000；1×1 占位图会让「居中 / 无滤镜 / 同形」不可判），
+  并每主题补一张键盘聚焦态截图（focus-visible 描边）。
 - 观感项（cursor 出现时机、focus 描边粗细、遮罩压暗程度）在实现截图里逐项对照；**手感 / 审美仍归 Alex**，
   例如「单击打开是否太敏感」「关闭后回缩略图是否打断输入」由 Alex 在真机上手后裁决，不进机器判据。
+  P3-3 的两引擎差异（chromium 关闭后键入丢失 / WebKit 进入草稿）登记在 proposal 的「手感项」。
 
 ## 6. 验证
 
 - 单测：`lightbox.test.ts`（per-open restore / onClose 在每条路径恰好一次、blur 不抢焦点、默认行为不变、重复打开只结算最后一次）；
   `harness-thumb-cache.test.ts`（打开 / 不打开矩阵、按钮不误触、焦点归还（含缩略图已离场 / 面板已摘除）、
   打开期间钉住缓存、会话切换与 pane 收起经端口关闭、切 vault 先关后 revoke）。
-- 反向必红：去掉「无 URL 不打开」、让 `@` 触发放大、把焦点归还改成 `body`，三条断言各自判红后恢复判绿。
+- 键盘用例（新文件 `tests/visual/scenes/harness-image-click-view-keyboard-dec08.spec.ts`，列入 webkit-realua）：
+  composer 缩略图聚焦 → Enter / Space 打开、`harness_send` 不增、草稿保留；Esc 回缩略图后 Enter 再开；
+  正向 Tab 可达；`@` / `×` 的 Enter 各自动作。chromium 与 webkit-realua 各判一次。
+- 反向必红：去掉「无 URL 不打开」、让 `@` 触发放大、把焦点归还改成 `body`，三条断言各自判红后恢复判绿；
+  另做两条 r1 修复的反向必红：去掉 composer keydown 的按钮让路（两个引擎键盘用例判红）、去掉
+  `imageViewOwned` 守门（未打开时内容换代也调 closeImage 的断言判红）。
 - 真机场景 911：合成 vault + 合成图片，AX 断言遮罩打开（遮罩里的 AXImage）、Esc 后唯一 focused 节点是缩略图按钮、
-  Tab 不穿透、`@` / `×` 不误触、文档逐字节不变。**场景文件随实现提交；真机批跑与反向必红待 Alex 的真机批次**。
+  Tab 不穿透、`@` / `×` 不误触、文档逐字节不变；键盘段 Tab → Enter / Space 打开且草稿哨兵不丢 →
+  Esc 回焦点 → 再 Enter 仍打开（评审 r1 补齐）。**场景文件随实现提交；真机批跑与反向必红待 Alex 的真机批次**。
 - 视觉：`scripts/gate.sh visual`；新基线或基线变化必须交 Alex 过目（人肉裁决点）。
 
 ## 7. 风险
@@ -174,6 +193,10 @@ revoke 掉它正显示的 blob URL）。
   不在打开路径重读字节。
 - **遮罩跨代残留**：内容换代（清渲染面 / 摘 pane / 切 vault）经 `closeImage` 先关、后 revoke；不接线
   `closeDocumentOverlays`，编辑器侧的既有残余（backlog「lightbox 不随文档代际退出」）不在本 change 射程内。
+- **误关编辑器里的遮罩**：共享遮罩必须按来源守门（`imageViewOwned`）；否则 harness 内容换代会把用户
+  在编辑器里打开的 lightbox 关掉并把焦点拽回编辑器（评审 r1 P2-1）。
+- **键盘 Enter 落进发送分支**：composer 的 capture keydown 必须先判事件目标，按钮控件让路给原生激活；
+  否则焦点回缩略图后按 Enter 会直接发送草稿（评审 r1 P1-1，两个引擎都复现）。
 - **按钮化改变布局**：`button` 的 UA 样式会带入 padding / font / border，CSS 重置必须显式；视觉场景守住 96px / 2–3 lh / 徽标位次。
 - **可访问名重复**：卡从 `role=img` 改为 `group` 后，读屏名只由缩略图按钮承担；避免「卡名 + 按钮名」双读。
 - **与卡片既有手势冲突**：composer 的 `@` / `×` 各自 stopPropagation；卡级 mousedown preventDefault 保留，缩略图按钮另加一份。

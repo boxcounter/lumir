@@ -78,24 +78,41 @@ CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `01c31387`（分支 `impl-image-click-view-dec08`；merge hash 由编排方合并后回填） |
+| implemented | 是 | `01c31387`（首轮实现）+ `1fdd73cb`（评审 r1 返修）；分支 `impl-image-click-view-dec08`；merge hash 由编排方合并后回填 |
 | released | 否 | 否：本批不打包 |
-| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（2169 passed / 0 failed）。日志：`.local/reviews/add-harness-image-click-view-dec08/gate-quick-final.log` / `gate-visual-final.log` |
-| native PASS | 否 | 场景 911 已随实现提交（`scripts/acceptance/scenarios/911-harness-image-click-view.md`，静态校验 PASS），真机批跑待 Alex 批次；tasks 4.1 / 4.2 未勾 |
+| machine PASS | 是（full visual 按 load 条件暂缓） | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed（m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；full `gate.sh visual` 在 r1 返修后未跑（机器 load ≈5.2 > 4，另有并行 visual 跑批；按 lead 指令暂缓）。日志：`.local/reviews/add-harness-image-click-view-dec08/r1-fix/` |
+| native PASS | 否 | 场景 911（含 r1 补的 Tab / Enter / Space / Esc 键盘段）已随实现提交、静态校验 PASS；真机批跑待 Alex 批次，tasks 4.1 / 4.2 未勾 |
 | archived | 否 | 否：待归档 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节。
 
+### 评审 r1 返修（返回 tip `1fdd73cb`）
+
+- **P1-1（composer 缩略图 Enter 发送草稿）**：composer 的 capture keydown 在事件目标落在卡片按钮
+  （缩略图 / `@` / `×`）内时直接让路、不 `preventDefault`；新增 keyboard 视觉用例
+  （chromium + webkit-realua 各 4 条：Enter / Space 打开、`harness_send` 不增、草稿保留、Esc 回焦点后再
+  Enter 仍打开、正向 Tab、`@` / `×` 的 Enter 各自生效），反向必红（去掉让路 → 两引擎 Enter 用例判红）。
+- **P2-1（误关编辑器打开的遮罩）**：面板按 `imageViewOwned` 守门，内容换代只关本面板打开中的共享遮罩；
+  单测「面板从未打开遮罩 → 内容换代 / 摘 pane 零调用 closeImage」，反向必红（去掉守门 → 判红）。
+- **P2-2（已撤回 requirement 死引用）**：删掉 spec delta 里「图片投递前的长边降采样」引用。
+- **P3**：已加载缩略图显式 `tabIndex=0`（P3-1）；三主题打开态改用 1600×1000 合成图重截并补聚焦态截图（P3-2）；
+  design §2.3 的 button 重置措辞按实现校正（P3-4）；P3-3 的两引擎键入差异登记为本 change 的「手感项」（上方）。
+- 证据：`.local/reviews/add-harness-image-click-view-dec08/r1-fix/`（`redgreen-P1-keyboard-enter-red.log`、
+  `redgreen-P2-ownership-red.log`、`visual-green-final.log`、`visual-webkit-realua-structural-m440-m454.log`、
+  `gate-quick-r1fix.log`）。
+
 ### 归档前（五要件事实与指针）
 
 - **方案已批准**：节点 1 记录见上节（Alex 2026-12-08「采纳你的推荐。」；提案并入 master `7463c081`）。
-- **独立 reviewer**：待 assigned reviewer 出 verdict（本实现批尚未评审；verdict 与评审 tip 由评审方回填）。
-- **tasks**：除 4.1 / 4.2（真机场景 911 的批跑与反向必红，理由就地写明）外全部勾选；其余项见 `tasks.md`。
-- **门禁与真机证据**：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；visual `GATE RESULT: 15/15 PASS（SKIP 0）`
-  exit 0（2169 passed / 0 failed；既有像素基线零变化）。证据目录（绝对路径，可 `ls`）：
-  `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-image-click-view-dec08/`
-  （三主题 × 两表面截图、反向必红红/绿读数 `redgreen-*.txt`、门禁日志）。native：场景 911 文件已提交、待真机批跑。
+- **独立 reviewer**：r1 = `changes-requested`（tip `e6fd9c44`，`review-r1.md`：P1-1 键盘 Enter 发送、P2-1 误关编辑器遮罩、
+  P2-2 死引用；P3 决定见 lead）。返修提交 `1fdd73cb`；本记录写作时待 r2 verdict。
+- **tasks**：除 4.1 / 4.2（真机场景 911 的批跑与反向必红，理由就地写明）外全部勾选；r1 新增项 1.8 / 1.9 / 2.5 / 3.5 / 5.5 已勾。
+- **门禁与真机证据**：r1 返修后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed
+  （m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；
+  full `gate.sh visual` 在返修后未跑（load ≈5.2 > 4，按 lead 指令暂缓；首轮实现 tip 的 full visual 为 15/15 PASS / exit 0）。
+  证据目录（绝对路径，可 `ls`）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-image-click-view-dec08/`
+  （三主题 × 两表面 + 聚焦态截图、`r1-fix/` 的反向必红与门禁日志、首轮 `redgreen-*.txt`）。native：场景 911 文件已提交、待真机批跑。
 - **要件 5（归档前读数）**：`scripts/docs-check.sh` PASS（含 archive-check 门禁模式与覆盖表一致性）；
   `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；
   归档跟踪队列条目：本 change tasks 未全勾（真机待跑），按 `scripts/openspec-archive-check.mjs` 的判据尚不要求条目，
@@ -116,3 +133,8 @@ workflow「归档记录要求」的两段仍须写进本节。
    备选是像编辑器内图片一样只支持鼠标打开（现状），但 harness 是长时间键盘操作的界面。
 4. **assistant Markdown 图片**：推荐**排除**（既有隐私口径不加载模型给出的图片 URL，保持 `Image` 节点文本化）；备选是加载并放大，
    但这会打开远程图片请求面，属另一项安全裁决，不在本 change。
+
+## 手感项（Alex 真机裁决，不进机器判据）
+
+- **关闭遮罩后焦点落在缩略图上，随后直接键入的字符**：chromium 实测不会进入 composer 草稿（WebKit 会）。
+  是否要把「关闭后焦点回 composer」作为手感取舍，留 Alex 真机上手裁决（design §5.5 同口径）。
