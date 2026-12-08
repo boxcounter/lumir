@@ -1319,6 +1319,8 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         }
 
         let request = build_request(ctx);
+        // Anthropic 思考下限（design D10）：会话值写给 client（其它方言 no-op）。
+        client.set_thinking_floor(ctx.with_session(|s| s.thinking_floor()).unwrap_or(0));
         // 发送量（M463）：实际会发的 body 字节数，与发送共用 client 的同一份 body 构造
         //（wire 展开只此一份），紧贴发送点取。
         let request_bytes = client.wire_body_bytes(&request);
@@ -1349,7 +1351,17 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         let steer_preempted = preempted.load(std::sync::atomic::Ordering::SeqCst);
         // 翻译层诊断（chat 方言的悬空 function_call 丢弃等）：翻译期事件 wire 不可推导，
         // 按 sidecar 记录入留存（与本轮请求-响应同文件、紧贴发送点）。
-        record_wire_diagnostics(ctx, client.take_wire_diagnostics());
+        let wire_diagnostics = client.take_wire_diagnostics();
+        // 前缀校验兜底发生过（anthropic_messages 方言丢弃了全部思考块重发）：把下限记到会话上，
+        // 后续请求对下限之前的项不再带思考块（design D10）。
+        if wire_diagnostics
+            .iter()
+            .any(|d| d.code == super::anthropic::DIAG_PREFIX_MISMATCH)
+        {
+            let floor = request.input.len();
+            let _ = ctx.with_session(|s| s.raise_thinking_floor(floor));
+        }
+        record_wire_diagnostics(ctx, wire_diagnostics);
         // 响应同样即刻落盘（与上面的 llm_request 严格成对，含失败与在途停止的半截响应——
         // 「模型当时回的是什么」是留存事实的一部分）。放在停止检查点之前：
         // 中断轮产出的半截文本同样如实记录。
@@ -2126,6 +2138,10 @@ fn record_llm_response<C: RunContext>(
     });
     if let Some(reasoning) = &output.reasoning {
         payload["reasoning"] = reasoning.clone();
+    }
+    // stop_reason（可选键；目前只有 anthropic_messages 方言给出，design D14）。
+    if let Some(stop_reason) = &output.stop_reason {
+        payload["stop_reason"] = serde_json::Value::String(stop_reason.clone());
     }
     if encrypted_reasoning_requested {
         payload["reasoning_encrypted"] = serde_json::json!({

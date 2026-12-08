@@ -39,6 +39,7 @@
 //! - [`thinking`]：思考程度档位／provider 能力与请求映射、reasoning 展示文本提取（M362）
 
 pub mod agents;
+pub mod anthropic;
 pub mod approval;
 pub mod attachments;
 pub mod context;

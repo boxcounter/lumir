@@ -1271,9 +1271,10 @@ fn preset_rank(preset: Option<ProviderPreset>) -> u8 {
     match preset {
         Some(ProviderPreset::Kimi) => 0,
         Some(ProviderPreset::Deepseek) => 1,
-        Some(ProviderPreset::Generic) => 2,
-        Some(ProviderPreset::Mock) => 3,
-        None => 4,
+        Some(ProviderPreset::Anthropic) => 2,
+        Some(ProviderPreset::Generic) => 3,
+        Some(ProviderPreset::Mock) => 4,
+        None => 5,
     }
 }
 
@@ -1304,6 +1305,7 @@ fn capabilities() -> SettingsCapabilities {
     let presets = [
         ProviderPreset::Kimi,
         ProviderPreset::Deepseek,
+        ProviderPreset::Anthropic,
         ProviderPreset::Generic,
         ProviderPreset::Mock,
     ]
@@ -1311,10 +1313,14 @@ fn capabilities() -> SettingsCapabilities {
     .map(|preset| PresetCapability {
         preset,
         official_base_url: preset.official_base_url().map(str::to_string),
-        supported_wire_apis: [WireApi::Responses, WireApi::ChatCompletions]
-            .into_iter()
-            .filter(|wire| preset.supports_wire_api(*wire))
-            .collect(),
+        supported_wire_apis: [
+            WireApi::Responses,
+            WireApi::ChatCompletions,
+            WireApi::AnthropicMessages,
+        ]
+        .into_iter()
+        .filter(|wire| preset.supports_wire_api(*wire))
+        .collect(),
         default_wire_api: preset.default_wire_api(),
         requires_api_key: preset.requires_api_key(),
     })
@@ -1326,6 +1332,7 @@ fn capabilities() -> SettingsCapabilities {
         provider_order: vec![
             ProviderPreset::Kimi,
             ProviderPreset::Deepseek,
+            ProviderPreset::Anthropic,
             ProviderPreset::Generic,
             ProviderPreset::Mock,
         ],
