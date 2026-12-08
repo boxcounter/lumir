@@ -298,8 +298,9 @@ export interface HarnessPanelDeps {
   /**
    * 内容换代关闭（清渲染面 / 摘面板）：遮罩里的图属于上一代内容，且随后的缓存 prune / clear
    *  会 revoke 它的 blob URL——必须**先关、再 revoke**。与 `blocks.close` 同一条代际口径；
-   *  未注入时是空操作。只关图片遮罩，不碰编辑器侧打开的同一遮罩（编辑器那侧没有换代关闭口，
-   *  见 docs/backlog.md「lightbox 不随文档代际退出」，本 change 不动它）。
+   *  未注入时是空操作。**只有本面板打开中的遮罩才会调用它**（面板按 `imageViewOwned` 守门）：
+   *  共享遮罩也服务编辑器，编辑器里打开的 lightbox 不因 harness 换代而退出。编辑器那侧仍没有
+   *  自己的换代关闭口，见 docs/backlog.md「lightbox 不随文档代际退出」，本 change 不动它。
    */
   closeImage?(): void;
   /** 开/合 harness pane 的装配层入口（账本 split/close + DOM 槽 + 焦点移交）：toggle 钮、
@@ -5263,6 +5264,16 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** 放大遮罩打开期间钉住的缩略图名（activeNames 的并集来源；只由打开 / 关闭两处写）。 */
   const pinnedImageNames = new Set<string>();
 
+  /** 当前打开的遮罩是否**由本面板**打开（P2-1）：共享遮罩同时服务编辑器与 harness，内容换代
+   *  只能关自己打开的那一份；编辑器里打开的 lightbox 在面板换代时必须原样留着。 */
+  let imageViewOwned = false;
+
+  /** 内容换代时关遮罩：只关本面板打开中的那一份（未打开 / 已关闭时是零调用）。 */
+  function closeOwnedImageOnTurnover(): void {
+    if (!imageViewOwned) return;
+    deps.closeImage?.();
+  }
+
   /** 按名重查当前面板里的缩略图入口：卡片在关闭前可能已被整面重渲替换（design §3）。 */
   function imageThumbByName(name: string): HTMLButtonElement | null {
     for (const thumb of panel.querySelectorAll<HTMLButtonElement>(".lumir-hp-qc-thumb[data-thumb-name]")) {
@@ -5296,8 +5307,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const src = thumb.dataset.thumbUrl;
     if (src === undefined) return;
     pinnedImageNames.add(name);
+    imageViewOwned = true;
     deps.openImage(src, alt, () => restoreAfterImageClose(name, thumb), () => {
       pinnedImageNames.delete(name);
+      imageViewOwned = false;
     });
   }
 
@@ -5407,11 +5420,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       //（加载中 / 失败不可聚焦、没有点击路径；change add-harness-image-click-view-dec08 §2.4）。
       thumb.dataset.thumbUrl = url;
       thumb.disabled = false;
+      thumb.tabIndex = 0;
     } else {
       // 读回失败占位：CSS 画虚线框 + 「?」（零高度空白不接受，design §8）。
       thumb.classList.add("is-broken");
       delete thumb.dataset.thumbUrl;
       thumb.disabled = true;
+      thumb.tabIndex = -1;
     }
   }
 
@@ -5487,6 +5502,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     thumb.className = "lumir-hp-qc-thumb";
     thumb.dataset.thumbName = card.name;
     thumb.disabled = true;
+    // 显式 tabindex：macOS WebKit 在系统「键盘导航」关闭时未必把未显式声明 tabindex 的 button
+    // 放进 Tab 序（P3-1）；加载中 / 失败 disabled 仍跳过，成功挂出图像源时置 0。
+    thumb.tabIndex = -1;
     // 来源标注（change add-image-quote-to-chat design §4.2）：只有引用进来的图才有来源；
     // 文案取 deck 的裸路径模板 D91（deck 没有「来自 …」模板，而裸路径已满足 spec 的
     // 「悬停提示含来源的 vault 相对路径」）。该文本不进序列化 / 投递 / 草稿。
@@ -11459,8 +11477,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 同上一条代际口径（change add-harness-image-click-view-dec08）：放大遮罩里的图属于上一代
     // 渲染面。**清面之后**关（焦点归还据此重查：旧缩略图已离场 → 回落 composer，而不是把焦点
     // 打到一个已摘除的节点上），且 MUST 早于下面的 `imageThumbCache.prune()` / 切 vault 的
-    // clear()——遮罩先隐藏，随后的 revoke 不会让一张仍可见的图变成破图。
-    deps.closeImage?.();
+    // clear()——遮罩先隐藏，随后的 revoke 不会让一张仍可见的图变成破图。只关**本面板打开的**
+    // 那一份（P2-1：编辑器里打开的共享遮罩不因 harness 换代而退出）。
+    closeOwnedImageOnTurnover();
     // 撤回钮 / 确认条都挂在 transcript 里的消息上：清面即失效，引用一并置空（避免对已摘除的
     // 节点继续操作）。可撤回性随视图换代归零，等快照 / 发送重新给值。
     lastUserMessageEl = null;
@@ -11917,6 +11936,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     send();
   });
   composer.addEventListener("keydown", (event: KeyboardEvent) => {
+    // 卡片上的可聚焦控件（缩略图 / `@` / `×`）自己处理按键：原生 button 的 Enter / Space 激活
+    // MUST 先于 composer 的发送 / 编辑分支到达（P1-1：Enter 曾把草稿直接发出去）。composer 的
+    // capture 监听只服务**文本面**——目标落在按钮内即让路，不 preventDefault（否则原生激活被吞）。
+    const target = event.target as HTMLElement | null;
+    if (target !== null && typeof target.closest === "function" && target.closest("button") !== null) return;
     if (event.isComposing) {
       if (event.key === "Enter") {
         imeGateState = imeGateKeydown(imeGateState, "Enter", Date.now()).gate;
@@ -12500,8 +12524,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       panel.remove();
       // pane 收起 = 内容换代（同上条）：遮罩不能停在已收起的 pane 之上。放在 panel.remove()
       // 之后——焦点归还对已脱离文档的节点一律不调 focus（不把焦点丢给 <body>），最终落点由
-      // 装配层的 pane 收起流程决定。
-      deps.closeImage?.();
+      // 装配层的 pane 收起流程决定。同样只关本面板打开的那一份。
+      closeOwnedImageOnTurnover();
       // 注销先于各浮层的 setXxx(false)：栈序无关紧要（remove 幂等），但面板本体必须离开
       // 栈顶之后，下一次 Escape 才不会去调一个已收起的 pane。
       unregisterEscapeLayer("harness-panel");

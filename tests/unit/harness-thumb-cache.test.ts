@@ -999,6 +999,7 @@ test("已加载缩略图：单击打开既有遮罩（同一 blob URL、读屏�
     const thumb = thumbOf(card);
     assert.equal(thumb.tagName.toLowerCase(), "button", "缩略图容器是原生 button");
     assert.equal(thumb.disabled, false, "已加载：可聚焦、可点");
+    assert.equal(thumb.tabIndex, 0, "已加载显式进正向 Tab 序（P3-1）");
     assert.equal(thumb.getAttribute("aria-label"), "图片 1：pasted-view.webp", "读屏名含编号（D447）");
     const img = thumb.querySelector("img");
     assert.ok(img !== null, "已加载缩略图挂出 <img>");
@@ -1017,6 +1018,30 @@ test("已加载缩略图：单击打开既有遮罩（同一 blob URL、读屏�
   }
 });
 
+
+
+test("面板从未打开遮罩：内容换代 / 摘 pane 不调 closeImage（不误关编辑器打开的共享遮罩）", async () => {
+  const probe = installUrlProbe();
+  const { backend, handle, lightbox } = await mountPanel(
+    { maxBytes: 10_000, maxEntries: 16 },
+    { withLightbox: true },
+  );
+  try {
+    useTranscriptImage(backend, "pasted-unopened.webp");
+    handle.reloadSession({ targetVault: VAULT, viewToken: handle.viewToken() });
+    await flush();
+    // 不点任何缩略图：面板没有打开过共享遮罩（编辑器里那一份不归它管）。
+    lightbox.closeImageCalls = 0;
+    assert.notEqual(handle.beginCronRun("换代提问"), null, "空闲态可切屏");
+    await flush();
+    assert.equal(lightbox.closeImageCalls, 0, "内容换代：面板没打开遮罩 → 零调用");
+    handle.attachTo(null);
+    assert.equal(lightbox.closeImageCalls, 0, "摘 pane：仍为零调用（不误关编辑器打开的 lightbox）");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
 
 test("同一张图同时出现在 transcript 与 composer：焦点归还**触发它的那一张**，不按名字误命中", async () => {
   const probe = installUrlProbe();
@@ -1060,6 +1085,7 @@ test("加载中 / 读回失败不可聚焦、没有打开路径；@ 与 × 不�
     const loadingThumb = thumbOf(trayImageCards(mount)[0]);
     assert.equal(loadingThumb.classes.has("is-loading"), true, "加载中占位形态");
     assert.equal(loadingThumb.disabled, true, "加载中不可聚焦");
+    assert.equal(loadingThumb.tabIndex, -1, "加载中不在 Tab 序里");
     loadingThumb.fire("click");
     assert.deepEqual(lightbox.calls, [], "加载中没有打开路径");
 
@@ -1069,6 +1095,7 @@ test("加载中 / 读回失败不可聚焦、没有打开路径；@ 与 × 不�
     const failedThumb = thumbOf(trayImageCards(mount)[0]);
     assert.equal(failedThumb.classes.has("is-broken"), true, "失败占位形态");
     assert.equal(failedThumb.disabled, true, "失败不可聚焦");
+    assert.equal(failedThumb.tabIndex, -1, "失败不在 Tab 序里");
     failedThumb.fire("click");
     assert.deepEqual(lightbox.calls, [], "失败没有打开路径");
 

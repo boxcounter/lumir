@@ -155,6 +155,74 @@ steps:
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
       - shot: 05-composer第二张图
 
+  # P1-1（评审 r1）：composer 缩略图聚焦后 Enter 曾直接发送草稿。键盘路径必须走按钮自己的
+  # 原生激活（Enter / Space 打开遮罩），不得落进 composer 的发送分支。
+  - name: 键入草稿哨兵（Enter 若误发会被它判出：发送会清空 composer）
+    do: typeInNode
+    target: { role: AXTextArea, name: "问点什么|点击放大验收|pasted-" }
+    text: "DRAFT-KB"
+    expect:
+      - label: 草稿哨兵落在 composer
+        ax: { has: "DRAFT-KB" }
+
+  - name: Tab 把焦点送到 composer 缩略图（已加载显式 tabindex=0；P3-1）
+    do: key
+    key: tab
+    expect:
+      - label: Tab 后唯一 focused 节点是缩略图按钮（图片 1：…）
+        ax: { focused: { role: "AXButton", name: "图片 1：pasted-" } }
+      - shot: 06-键盘焦点在缩略图
+
+  - name: Enter 在缩略图上打开遮罩（MUST NOT 发送）
+    do: key
+    key: enter
+    expect:
+      - label: 遮罩打开（遮罩里的 AXImage 带 D447 alt）
+        ax: { has: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: P1-1：Enter 只打开遮罩、不发送——草稿哨兵仍在 composer
+        ax: { has: "DRAFT-KB" }
+      - shot: 07-键盘Enter打开
+
+  - name: Esc 关闭，焦点回缩略图
+    do: key
+    key: escape
+    expect:
+      - label: 遮罩关闭
+        ax: { not: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: 焦点回到触发它的缩略图
+        ax: { focused: { role: "AXButton", name: "图片 1：pasted-" } }
+
+  - name: Space 在缩略图上打开遮罩（MUST NOT 发送）
+    do: key
+    key: space
+    expect:
+      - label: Space 打开遮罩
+        ax: { has: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: Space 后草稿仍在 composer
+        ax: { has: "DRAFT-KB" }
+
+  - name: Esc 关闭后再次 Enter：仍是打开遮罩（不是发送）
+    do: key
+    key: escape
+    expect:
+      - label: 遮罩关闭、焦点回缩略图
+        ax: { focused: { role: "AXButton", name: "图片 1：pasted-" } }
+  - name: 第二次 Enter
+    do: key
+    key: enter
+    expect:
+      - label: P1-1 回归点：焦点回缩略图后再按 Enter 仍打开遮罩
+        ax: { has: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: 草稿哨兵第二次仍未被发送
+        ax: { has: "DRAFT-KB" }
+      - shot: 08-键盘Space与重复Enter
+
+  - name: Esc 关闭（回到 `@` / `×` 的鼠标判据）
+    do: key
+    key: escape
+    expect:
+      - label: 遮罩关闭
+        ax: { not: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
   - name: ④ 单击 `@`（插入引用）
     do: click
     target: { role: AXButton, name: "插入图片引用" }
@@ -193,6 +261,10 @@ steps:
 4. **④ 按钮不误触**：composer 卡的 `@`（插入 `Image N` 引用）与 `×`（移除卡片）各自 `stopPropagation`，
    点它们不出现遮罩。
 5. **⑤ 不写文档**：打开、关闭、按 `@` / `×` 全程编辑器逐字节不变（recordEditor / unchangedSince）。
+6. **⑥ 键盘路径（评审 r1 P1-1）**：composer 缩略图聚焦后按 Enter 只能打开遮罩、MUST NOT 发送草稿
+   （修复前 Enter 会命中 composer 的 capture 发送分支）；Space 同样只打开；Esc 关闭后焦点回缩略图，
+   再按 Enter 仍打开（不是发送）。焦点用 Tab 从 composer 文本面送到缩略图（已加载显式 `tabindex=0`，
+   评审 r1 P3-1）——草稿哨兵 `DRAFT-KB` 全程留在 composer 是「没有发送」的可判读数。
 
 ## 判据为什么这样写
 
@@ -207,6 +279,11 @@ steps:
   真机首跑若 dump 给出不同角色，按实际值收窄，不改「焦点不得离开遮罩」的判据方向。
 - **放大图与缩略图同源**（同一 blob URL、`harness_read_image` 计数不变）在 chromium 视觉场景
   `m440-harness-image-card.spec.ts` 与单测判；真机 AX 无法读 blob URL 字符串。
+- **键盘判据为什么用草稿哨兵**：真机 AX 读不到「有没有发出去」这个事实，但发送成功会清空 composer。
+  先键入 `DRAFT-KB`、再在缩略图上按 Enter / Space / 重复 Enter，草稿哨兵始终在 = 没有发送；若 Enter
+  落进发送分支，哨兵会被清空且 transcript 多一条消息（首次发送前已有一条 mock 回答，不能拿回答在场
+  当发送读数）。同一条机器判据在 chromium 与 webkit-realua 由
+  `tests/visual/scenes/harness-image-click-view-keyboard-dec08.spec.ts` 逐条判。
 - **未做的多图导航**：本版每次只开被点的那一张（proposal 裁决点 2），场景不判上一张 / 下一张——
   这两者在设计上就不存在。
 
