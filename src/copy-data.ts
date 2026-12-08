@@ -2946,16 +2946,16 @@ const COPY_TABLE = {
   D1024: { zh: "尝试次数", en: "Attempts" },
   D1025: { zh: "截断字段", en: "Truncated fields" },
   D1026: {
-    zh: "网页访问配置显式非法，已按关闭并逐个询问的安全状态处理；请显式修复 enabled 与 approval",
-    en: "The web access config is explicitly invalid, so web access is disabled with conservative ask handling; fix enabled and approval explicitly",
+    zh: "网页访问配置显式非法，已按关闭并逐个询问的安全状态处理；请显式修复 enabled / approval / backend",
+    en: "The web access config is explicitly invalid, so web access is disabled with conservative ask handling; fix enabled, approval and backend explicitly",
   },
   D1027: {
     zh: "origin 非法：请输入 HTTP 或 HTTPS URL，且不得包含用户凭据",
     en: "Invalid origin: enter an HTTP or HTTPS URL without user credentials",
   },
   D1028: {
-    zh: "enabled 或 approval 非法：请选择有效值后再保存",
-    en: "enabled or approval is invalid: choose valid values before saving",
+    zh: "enabled / approval / backend 非法：请选择有效值后再保存",
+    en: "enabled, approval or backend is invalid: choose valid values before saving",
   },
   // 显式 Skill 痕迹的成功终态（change add-explicit-skill-trace-nov26 评审 P1-1）：痕迹行必须
   // 有可见且 AX 可读的终态词——勾图标 aria-hidden，不承担语义；失败侧沿用失败尾注。
@@ -3258,6 +3258,27 @@ const COPY_TABLE = {
   // D1134：抢占时「已完整解析、尚未执行」的 tool call 的工具行尾注（Alex 2026-12-06 裁决 (b)）。
   // live（`tool_call` 事件 status=not_run）与快照恢复（面板行 status=not_run）同一口径。
   D1134: { zh: "未执行：被你的消息打断", en: "Not run: interrupted by your message" },
+  // D1145–D1154：change add-harness-web-tavily-dec08 的 Web 后端选择、Tavily Key 状态 /
+  // 计费说明与按后端分流的 Ask / 审计外发文案（接 D1134 末位）。
+  D1145: { zh: "Web 后端", en: "Web backend" },
+  D1146: { zh: "DeepSeek", en: "DeepSeek" },
+  D1147: { zh: "Tavily", en: "Tavily" },
+  D1148: { zh: "Tavily API Key", en: "Tavily API key" },
+  D1149: { zh: "Tavily Key 已配置", en: "Tavily key configured" },
+  D1150: { zh: "Tavily Key 未配置", en: "Tavily key not configured" },
+  D1151: {
+    zh: "搜索与抓取都走 Tavily，Web 访问不依赖 DeepSeek Key。搜索 1 credit / 次，Extract 每 5 个成功 URL 1 credit；每月免费 1,000 credits，超出按 $0.008 / credit 计费。",
+    en: "Both search and fetch use Tavily, so web access does not depend on a DeepSeek key. Searches cost 1 credit each and Extract costs 1 credit per 5 successful URLs; the first 1,000 credits each month are free, then $0.008 per credit.",
+  },
+  D1152: {
+    zh: "查询将发往 Tavily；搜索 1 credit / 次，每月免费 1,000 credits，超出 $0.008 / credit。",
+    en: "The query is sent to Tavily. Searches cost 1 credit each; the first 1,000 credits each month are free, then $0.008 per credit.",
+  },
+  D1153: {
+    zh: "Lumir 先做本地 HEAD / Range GET 预检，再把 URL 发往 Tavily 提取；每 5 个成功 URL 1 credit，每月免费 1,000 credits，超出 $0.008 / credit。",
+    en: "Lumir first performs a local HEAD / Range GET preflight, then sends the URL to Tavily for extraction. Extraction costs 1 credit per 5 successful URLs; the first 1,000 credits each month are free, then $0.008 per credit.",
+  },
+  D1154: { zh: "选取查询会与 URL 一起发往 Tavily。", en: "The selection query is sent to Tavily together with the URL." },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

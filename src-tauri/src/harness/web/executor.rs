@@ -9,14 +9,16 @@ use super::preflight::{
     run_preflight, PreflightLimits, ReqwestWebTransport, SystemDnsResolver, WebDnsResolver,
     WebTransport,
 };
-use super::provider::{DeepSeekWebProvider, SystemWebBackoff, WebBackoff, WebProviderRequest};
+use super::provider::{
+    execute_plan, ProviderPlan, SystemWebBackoff, WebBackoff, WebProviderRequest,
+};
 
 /// 预检单跳上限；实际取它与整次 deadline 剩余时间的较小者。
 const PREFLIGHT_HOP_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct WebExecutor {
-    provider: Arc<DeepSeekWebProvider>,
+    provider: Arc<dyn ProviderPlan>,
     permissions: HarnessPermissions,
     resolver: Arc<dyn WebDnsResolver>,
     preflight_transport: Arc<dyn WebTransport>,
@@ -24,7 +26,7 @@ pub struct WebExecutor {
 }
 
 impl WebExecutor {
-    pub fn new(provider: Arc<DeepSeekWebProvider>, permissions: HarnessPermissions) -> Self {
+    pub fn new(provider: Arc<dyn ProviderPlan>, permissions: HarnessPermissions) -> Self {
         Self {
             provider,
             permissions,
@@ -36,7 +38,7 @@ impl WebExecutor {
 
     #[cfg(any(test, feature = "acceptance-web"))]
     pub fn with_dependencies_for_test(
-        provider: Arc<DeepSeekWebProvider>,
+        provider: Arc<dyn ProviderPlan>,
         permissions: HarnessPermissions,
         resolver: Arc<dyn WebDnsResolver>,
         preflight_transport: Arc<dyn WebTransport>,
@@ -57,7 +59,7 @@ impl WebExecutor {
     }
 
     pub fn identity(&self) -> WebProviderIdentity {
-        self.provider.identity()
+        self.provider.core().identity.clone()
     }
 
     pub fn execute(
@@ -67,11 +69,17 @@ impl WebExecutor {
     ) -> WebEnvelope {
         match request {
             WebProviderRequest::Search { .. } => {
-                self.provider
-                    .execute(request, aborted, self.backoff.clone())
+                let deadline = Instant::now() + self.provider.total_timeout(WebOperation::Search);
+                execute_plan(
+                    self.provider.clone(),
+                    request,
+                    aborted,
+                    self.backoff.clone(),
+                    deadline,
+                )
             }
             WebProviderRequest::Fetch { url, mode, query } => {
-                // 整次工具调用一个 deadline：预检与 DeepSeek 阶段共享截止时刻，不是
+                // 整次工具调用一个 deadline：预检与 provider 阶段共享截止时刻，不是
                 // 「预检 30s + provider 150s」。预检用剩余时间；耗尽后不再发 provider 请求。
                 let deadline = Instant::now() + self.provider.total_timeout(WebOperation::Fetch);
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -102,7 +110,8 @@ impl WebExecutor {
                 );
                 match preflight {
                     Ok(success) => {
-                        let mut envelope = self.provider.execute_until(
+                        let mut envelope = execute_plan(
+                            self.provider.clone(),
                             WebProviderRequest::Fetch {
                                 url: success.submitted_url,
                                 mode,

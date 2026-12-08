@@ -1727,3 +1727,43 @@ test("selected_chunks 记录：详情显示模式与选取查询；旧成功记�
     "旧记录缺字段时不得渲染证据行",
   );
 });
+
+test("Ask 预览按后端分流：Tavily 显示 credits 外发句，不冒充 DeepSeek", async () => {
+  const { mount, emit } = await mountPanel(() => EMPTY_SNAPSHOT);
+  emit({ type: "auto_turn_started", chain_index: 1, vault: VAULT });
+  emit({
+    type: "tool_call",
+    name: "web_fetch",
+    status: "started",
+    summary: "https://example.com/a",
+    call_id: "call-ask-tavily",
+    vault: VAULT,
+  });
+  emit({
+    type: "approval_request",
+    id: "ap-tavily",
+    tool: "web_fetch",
+    web: { ...APPROVAL_PREVIEW, provider: "tavily", provider_id: "tavily" },
+    vault: VAULT,
+  });
+  const card = mount.querySelector(".lumir-hp-approval-web");
+  assert.ok(card !== null, "Ask 待决卡应在场");
+  assert.match(card.textContent, /tavily/);
+  assert.match(card.textContent, /发往 Tavily 提取/);
+  assert.match(card.textContent, /1,000 credits/);
+  assert.equal(/发往 DeepSeek/.test(card.textContent), false, "不得出现 DeepSeek 外发句");
+  assert.equal(/5 元 \/ 1000 次/.test(card.textContent), false, "不得出现 DeepSeek 计价");
+});
+
+test("Fetch 审计的外发说明按后端分流：Tavily 不冒充 DeepSeek", async () => {
+  const mount = await mountDone(
+    "web_fetch",
+    "https://example.com/a",
+    fetchAudit({ provider: "tavily", provider_id: "tavily" }),
+  );
+  const audit = mount.querySelector(".lumir-hp-web-audit");
+  assert.ok(audit !== null, "审计块应在场");
+  assert.match(audit.textContent, /发往 Tavily 提取/);
+  assert.match(audit.textContent, /credits/);
+  assert.equal(/发往 DeepSeek/.test(audit.textContent), false, "不得出现 DeepSeek 外发句");
+});

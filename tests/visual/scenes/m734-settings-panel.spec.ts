@@ -170,6 +170,7 @@ function settingsSnapshot(overrides: Json = {}): Json {
       model_window_min: 1,
       model_window_max: 10_000_000,
       web_approval_options: ["allow_all", "ask"],
+      web_backend_options: ["deepseek", "tavily"],
     },
     defaults: {
       auto_compact: true,
@@ -179,12 +180,15 @@ function settingsSnapshot(overrides: Json = {}): Json {
       model_window: 131072,
       web_access_enabled: true,
       web_access_approval: "allow_all",
+      web_access_backend: "deepseek",
     },
     diagnostics: [],
     web_access: {
       enabled: { kind: "absent" },
       approval: { kind: "absent" },
-      effective: { enabled: true, approval: "allow_all", status: "valid" },
+      backend: { kind: "absent" },
+      tavily_key: { state: "unset" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "missing" },
       origins: [],
@@ -1439,7 +1443,9 @@ test("网页访问：独立两键、真实 provider、origin 新增/单删/全�
       web_access: {
         enabled: { kind: "absent" },
         approval: { kind: "absent" },
-        effective: { enabled: true, approval: "allow_all", status: "valid" },
+        backend: { kind: "absent" },
+        tavily_key: { state: "unset" },
+        effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
         invalid: null,
         provider: { provider: "deepseek", provider_id: "deepseek-work", status: "ready" },
         origins: ["https://example.com", "https://example.org:8443"],
@@ -1508,7 +1514,9 @@ test("网页访问：页级还原取消旧 origin 意图，后续 Web 字段编�
       web_access: {
         enabled: { kind: "present", value: { kind: "bool", text: "false" } },
         approval: { kind: "present", value: { kind: "string", text: "ask" } },
-        effective: { enabled: false, approval: "ask", status: "valid" },
+        backend: { kind: "absent" },
+        tavily_key: { state: "unset" },
+        effective: { enabled: false, approval: "ask", backend: "deepseek", status: "valid" },
         invalid: null,
         provider: { provider: null, provider_id: null, status: "not_evaluated" },
         origins: ["https://example.com"],
@@ -1571,7 +1579,9 @@ test("网页访问：provider 异常状态显示并跳转，无条目时落到 D
         web_access: {
           enabled: { kind: "absent" },
           approval: { kind: "absent" },
-          effective: { enabled: true, approval: "allow_all", status: "valid" },
+          backend: { kind: "absent" },
+          tavily_key: { state: "unset" },
+          effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
           invalid: null,
           provider: { provider: null, provider_id: null, status: item.status },
           origins: [],
@@ -1620,4 +1630,25 @@ test("设置阅读节候选：三主题与窄窗，range 完整可见且不溢�
     }
     await page.keyboard.press("Escape");
   }
+});
+
+test("网页访问：说明行按后端分流——DeepSeek 保留 5 元 / 1000 次，Tavily 显示 credits", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await openSettings(page, { snapshot: settingsSnapshot() });
+  const desc = page.locator("[data-web-access] .lumir-set-auto-desc").first();
+  await expect(desc).toContainText("每次成功请求 5 元 / 1000 次");
+  await expect(desc).not.toContainText("credits");
+
+  // 切到 Tavily（草稿态）：说明行换成 Tavily credits，DeepSeek 价格不再出现（P2-2 双向判据）。
+  await page.locator('[data-web-backend="tavily"]').check();
+  await expect(desc).toContainText("1,000 credits");
+  await expect(desc).toContainText("搜索与抓取都走 Tavily");
+  await expect(desc).not.toContainText("5 元 / 1000 次");
+  await expect(page.locator("[data-web-tavily-key]")).toBeVisible();
+
+  // 切回 DeepSeek：价格恢复，credits 说明退场。
+  await page.locator('[data-web-backend="deepseek"]').check();
+  await expect(desc).toContainText("每次成功请求 5 元 / 1000 次");
+  await expect(desc).not.toContainText("credits");
+  await expect(page.locator("[data-web-tavily-key]")).toHaveCount(0);
 });

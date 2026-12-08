@@ -1068,14 +1068,17 @@ function renderWebApprovalBlock(el: HTMLElement, preview: WebApprovalPayload): v
     pre.textContent = preview.url;
     el.append(pre);
   }
+  // 外发与计费按**实际解析的后端**取文案（change add-harness-web-tavily-dec08）：
+  // provider 为 null 时沿用 DeepSeek 文案（既有 870 场景的「未解析」读数）。
+  const tavily = preview.provider === "tavily";
   const egress = document.createElement("p");
   egress.className = "lumir-hp-approval-note";
   egress.textContent =
     preview.operation === "search"
-      ? t("D1021")
+      ? t(tavily ? "D1152" : "D1021")
       : preview.mode === "selected_chunks"
-        ? `${t("D1022")} ${t("D1087")}`
-        : t("D1022");
+        ? `${t(tavily ? "D1153" : "D1022")} ${t(tavily ? "D1154" : "D1087")}`
+        : t(tavily ? "D1153" : "D1022");
   const trust = document.createElement("p");
   trust.className = "lumir-hp-approval-note";
   trust.textContent = t("D1023");
@@ -1129,13 +1132,20 @@ function createWebAuditBlock(metadata: WebAuditMetadata): HTMLElement {
   // 只陈述**实际发生**的外发路径：未配置 / 权限拒绝 / 参数非法时 query 与 URL 都没有离开
   // 本机；预检失败时 URL 到了本地预检但没有发往 DeepSeek。两种情形都不渲染外发说明，
   // 避免把「将要」写成「已经」（预览卡仍按路线描述，见 renderWebApprovalBlock）。
-  const egressKey =
+  // 后端名按实际解析值取文案（change add-harness-web-tavily-dec08）：null / deepseek 沿用
+  // DeepSeek 文案，Tavily 用同义句，不出现「DeepSeek 专用」措辞。
+  const tavily = metadata.provider === "tavily";
+  const egressKey: CopyKey | null =
     metadata.operation === "search"
       ? metadata.provider_fetch
-        ? ("D1021" as const)
+        ? tavily
+          ? "D1152"
+          : "D1021"
         : null
       : metadata.fetched_by === "provider"
-        ? ("D1022" as const)
+        ? tavily
+          ? "D1153"
+          : "D1022"
         : null;
   const trust = document.createElement("p");
   trust.className = "lumir-hp-approval-note";

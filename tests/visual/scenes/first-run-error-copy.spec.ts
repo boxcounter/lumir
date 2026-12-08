@@ -312,6 +312,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
       model_window_min: 1,
       model_window_max: 10000000,
       web_approval_options: ["allow_all", "ask"],
+      web_backend_options: ["deepseek", "tavily"],
     },
     defaults: {
       auto_compact: true,
@@ -321,6 +322,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
       model_window: 131072,
       web_access_enabled: true,
       web_access_approval: "allow_all",
+      web_access_backend: "deepseek",
     },
     diagnostics: [
       {
@@ -341,7 +343,9 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
     web_access: {
       enabled: { kind: "absent" },
       approval: { kind: "absent" },
-      effective: { enabled: true, approval: "allow_all", status: "valid" },
+      backend: { kind: "absent" },
+      tavily_key: { state: "unset" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "missing" },
       origins: [],

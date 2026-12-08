@@ -741,7 +741,7 @@ export async function stubTauri(
                 max_subruns_per_turn: 8,
                 max_concurrent: 4,
               },
-              web_access: { enabled: true, approval: "allow_all", status: "valid" },
+              web_access: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
             },
             cron: { tasks: [] },
           },

@@ -84,6 +84,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       model_window_min: 1n,
       model_window_max: 10_000_000n,
       web_approval_options: ["allow_all", "ask"],
+      web_backend_options: ["deepseek", "tavily"],
     },
     defaults: {
       auto_compact: true,
@@ -93,12 +94,15 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       model_window: 131072n,
       web_access_enabled: true,
       web_access_approval: "allow_all",
+      web_access_backend: "deepseek",
     },
     diagnostics: [],
     web_access: {
       enabled: { kind: "absent" },
       approval: { kind: "absent" },
-      effective: { enabled: true, approval: "allow_all", status: "valid" },
+      backend: { kind: "absent" },
+      tavily_key: { state: "unset" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
       invalid: null,
       provider: { provider: "deepseek", provider_id: "deepseek-work", status: "ready" },
       origins: ["https://example.com"],
@@ -144,7 +148,9 @@ test("页级还原后再改 Web enabled/approval 优先于 reset，再恢复默�
     web_access: {
       enabled: { kind: "present", value: { kind: "bool", text: "false" } },
       approval: { kind: "present", value: { kind: "string", text: "ask" } },
-      effective: { enabled: false, approval: "ask", status: "valid" },
+      backend: { kind: "absent" },
+      tavily_key: { state: "unset" },
+      effective: { enabled: false, approval: "ask", backend: "deepseek", status: "valid" },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "not_evaluated" },
       origins: ["https://example.com"],
@@ -157,6 +163,8 @@ test("页级还原后再改 Web enabled/approval 优先于 reset，再恢复默�
   assert.deepEqual(buildPatch(draft, base, base.revision!).web_access, {
     enabled: { kind: "set", value: false },
     approval: { kind: "set", value: "ask" },
+    backend: { kind: "reset" },
+    tavily_api_key: { kind: "clear" },
   });
 
   draft.web.enabled = { value: base.defaults.web_access_enabled, explicit: false };
@@ -164,6 +172,8 @@ test("页级还原后再改 Web enabled/approval 优先于 reset，再恢复默�
   assert.deepEqual(buildPatch(draft, base, base.revision!).web_access, {
     enabled: { kind: "reset" },
     approval: { kind: "reset" },
+    backend: { kind: "reset" },
+    tavily_api_key: { kind: "clear" },
   });
 });
 
@@ -176,6 +186,8 @@ test("字段级编辑与页级还原组合时只保留最新意图", () => {
   assert.deepEqual(buildPatch(draft, base, base.revision!).web_access, {
     enabled: { kind: "reset" },
     approval: { kind: "set", value: "ask" },
+    backend: { kind: "reset" },
+    tavily_api_key: { kind: "clear" },
   });
 });
 
@@ -192,6 +204,8 @@ test("页级还原取消此前 clear/add/remove，保留已保存 deny 且允许
     assert.deepEqual(buildPatch(draft, base, base.revision!).web_access, {
       enabled: { kind: "reset" },
       approval: { kind: "reset" },
+      backend: { kind: "reset" },
+      tavily_api_key: { kind: "clear" },
     }, kind);
   }
 
@@ -202,6 +216,8 @@ test("页级还原取消此前 clear/add/remove，保留已保存 deny 且允许
   assert.deepEqual(buildPatch(draft, base, base.revision!).web_access, {
     enabled: { kind: "reset" },
     approval: { kind: "reset" },
+    backend: { kind: "reset" },
+    tavily_api_key: { kind: "clear" },
     add_origin: "https://example.net",
   });
 });
@@ -210,7 +226,7 @@ test("页级还原的 Web 显示值与字段级还原同取 snapshot defaults", 
   const base = snapshot();
   base.defaults.web_access_enabled = false;
   base.defaults.web_access_approval = "ask";
-  base.web_access.effective = { enabled: false, approval: "ask", status: "valid" };
+  base.web_access.effective = { enabled: false, approval: "ask", backend: "deepseek", status: "valid" };
   const draft = createDraft(base);
   pageResetDraft(draft, base);
   assert.deepEqual(draft.web.enabled, { value: false, explicit: false });
@@ -218,6 +234,8 @@ test("页级还原的 Web 显示值与字段级还原同取 snapshot defaults", 
   assert.deepEqual(buildPatch(draft, base, base.revision!).web_access, {
     enabled: { kind: "reset" },
     approval: { kind: "reset" },
+    backend: { kind: "reset" },
+    tavily_api_key: { kind: "clear" },
   });
 });
 

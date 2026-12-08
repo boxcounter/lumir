@@ -1,9 +1,12 @@
 //! 独立验收装配（阶段5）：只在 `--features acceptance-web` 的构建里编译。
 //!
-//! 生产装配（`ConfiguredWebToolPort::new`）在没有本 feature 时只会走 `DeepSeekWebProvider::official`；
+//! 生产装配（`ConfiguredWebToolPort::new`）在没有本 feature 时只会走 official 构造器；
 //! 本模块把测试 provider / transport / resolver 的注入面收在一个显式 feature 后面。激活还需要
 //! `LUMIR_ACCEPTANCE_WEB_ENDPOINTS`（JSON），普通 config / env / dev / release 构建即使设了这个
 //! 环境变量也没有读取代码。
+//!
+//! change add-harness-web-tavily-dec08：端点清单可同时给 DeepSeek / Tavily 两个合成 endpoint 与
+//! `backend` 选择；缺所选后端的端点时**响亮失败**，不回落另一后端。
 //!
 //! 注入**不放宽**任何真实校验：目标 URL 仍走 `run_preflight` 的 scheme / host / DNS / 重定向 /
 //! 内容类型检查；这里只把 `target.test` 的 DNS 答案换成合成公网 IP，再由测试 transport 映射到
@@ -15,16 +18,25 @@ use std::sync::Arc;
 
 use crate::config::HarnessConfig;
 
+use super::config::WebBackend;
 use super::executor::WebExecutor;
 use super::output::{WebContentScope, WebCoverage, WebFetchMode};
 use super::preflight::{ReqwestWebTransport, WebDnsResolver};
-use super::provider::{DeepSeekWebProvider, SystemWebBackoff};
+use super::provider::{DeepSeekWebProvider, ProviderPlan, SystemWebBackoff};
+use super::tavily::TavilyWebProvider;
 use super::ConfiguredWebToolPort;
 
 /// 验收装配的端点清单。`targets` 的键是合成主机名（如 `target.test`），值是本机监听端口。
 #[derive(Debug, serde::Deserialize)]
 struct Endpoints {
-    deepseek: String,
+    #[serde(default)]
+    deepseek: Option<String>,
+    #[serde(default)]
+    tavily: Option<String>,
+    /// 兼容旧 env：若显式写了 backend，必须与 config.web_access.backend 一致（不一致即响亮失败）。
+    /// 真正的后端选择**只由配置决定**（change add-harness-web-tavily-dec08 评审 P2-1）。
+    #[serde(default)]
+    backend: Option<WebBackend>,
     #[serde(default = "default_provider_id")]
     provider_id: String,
     #[serde(default = "default_api_key")]
@@ -69,9 +81,6 @@ pub fn from_env(config: &HarnessConfig) -> Option<ConfiguredWebToolPort> {
     let raw = std::env::var("LUMIR_ACCEPTANCE_WEB_ENDPOINTS").ok()?;
     let endpoints: Endpoints = serde_json::from_str(&raw)
         .unwrap_or_else(|e| panic!("LUMIR_ACCEPTANCE_WEB_ENDPOINTS 非法：{e}"));
-    if endpoints.deepseek.trim().is_empty() {
-        panic!("LUMIR_ACCEPTANCE_WEB_ENDPOINTS.deepseek 不能为空");
-    }
     let answers = endpoints
         .targets
         .iter()
@@ -90,18 +99,51 @@ pub fn from_env(config: &HarnessConfig) -> Option<ConfiguredWebToolPort> {
         (None, None) => None,
         _ => panic!("验收装配的 scripted_scope 与 scripted_coverage 必须同时给出"),
     };
-    let mut provider = DeepSeekWebProvider::with_endpoint_for_test(
-        &endpoints.deepseek,
-        &endpoints.provider_id,
-        &endpoints.api_key,
-    );
-    if endpoints.fetch_modes.is_some() || scripted.is_some() {
-        let modes = endpoints
-            .fetch_modes
-            .unwrap_or_else(|| vec![WebFetchMode::Full]);
-        provider = provider.with_modes_and_scripted_for_test(modes, scripted);
+    // 后端选择只认配置：设置里切后端，验收装配跟着走；env 只提供合成端点。
+    let backend = config.web_access.backend;
+    if let Some(requested) = endpoints.backend {
+        assert_eq!(
+            requested, backend,
+            "LUMIR_ACCEPTANCE_WEB_ENDPOINTS.backend 与 config.web_access.backend 不一致：验收装配按配置选后端"
+        );
     }
-    let provider = Arc::new(provider);
+    let provider: Arc<dyn ProviderPlan> = match backend {
+        WebBackend::Deepseek => {
+            let endpoint = endpoints.deepseek.as_deref().unwrap_or_else(|| {
+                panic!("验收装配要求 backend=deepseek，但 LUMIR_ACCEPTANCE_WEB_ENDPOINTS.deepseek 缺失")
+            });
+            if endpoint.trim().is_empty() {
+                panic!("LUMIR_ACCEPTANCE_WEB_ENDPOINTS.deepseek 不能为空");
+            }
+            let mut provider = DeepSeekWebProvider::with_endpoint_for_test(
+                endpoint,
+                &endpoints.provider_id,
+                &endpoints.api_key,
+            );
+            if endpoints.fetch_modes.is_some() || scripted.is_some() {
+                let modes = endpoints
+                    .fetch_modes
+                    .clone()
+                    .unwrap_or_else(|| vec![WebFetchMode::Full]);
+                provider = provider.with_modes_and_scripted_for_test(modes, scripted);
+            }
+            Arc::new(provider)
+        }
+        WebBackend::Tavily => {
+            let endpoint = endpoints.tavily.as_deref().unwrap_or_else(|| {
+                panic!("验收装配要求 backend=tavily，但 LUMIR_ACCEPTANCE_WEB_ENDPOINTS.tavily 缺失")
+            });
+            if endpoint.trim().is_empty() {
+                panic!("LUMIR_ACCEPTANCE_WEB_ENDPOINTS.tavily 不能为空");
+            }
+            if endpoints.fetch_modes.is_some() || scripted.is_some() {
+                panic!(
+                    "Tavily 验收装配的能力声明由生产适配器给出，不接受 fetch_modes / scripted 覆盖"
+                );
+            }
+            Arc::new(TavilyWebProvider::with_endpoint_for_test(endpoint))
+        }
+    };
     let transport = match endpoints.ca_pem {
         Some(path) => {
             let pem =
