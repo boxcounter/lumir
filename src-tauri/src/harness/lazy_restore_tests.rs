@@ -899,7 +899,6 @@ fn assistant_rows(messages: &[super::session::PanelMessage]) -> Vec<(String, Opt
 /// `stopped`（D383 的恢复面）。
 #[test]
 fn stopped_mark_is_restored_from_turn_aborted_sidecar() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-stopped");
     let (source, path) = fixture.seed("停止前的提问");
     fixture.finish_seed();
@@ -917,7 +916,6 @@ fn stopped_mark_is_restored_from_turn_aborted_sidecar() {
 /// 与其他轮次的行不受影响（多响应轮不贴错行）。
 #[test]
 fn steer_mark_is_restored_on_the_preempted_row_not_the_turn_tail() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-steer-visible");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -956,7 +954,6 @@ fn steer_mark_is_restored_on_the_preempted_row_not_the_turn_tail() {
 /// steer 抢占轮只有**空白字符**：live 的可见正文判据（trim 后非空）为假 ⇒ 恢复同样不挂标注。
 #[test]
 fn whitespace_only_steer_response_gets_no_restored_mark() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-steer-whitespace");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -995,7 +992,6 @@ fn whitespace_only_steer_response_gets_no_restored_mark() {
 /// steer 抢占轮只有思考、没有任何 assistant 正文项：恢复面板没有可标行，不得伪造标注。
 #[test]
 fn thinking_only_steer_response_gets_no_restored_mark() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-steer-thinking");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1040,7 +1036,6 @@ fn thinking_only_steer_response_gets_no_restored_mark() {
 /// 多响应轮 + 被停止响应**有正文**：标注落在被停止响应自己的行上，不落在同轮前一段正文上。
 #[test]
 fn stopped_mark_attaches_to_the_aborted_response_row_in_multi_response_turn() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-stopped-multi");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1092,7 +1087,6 @@ fn stopped_mark_attaches_to_the_aborted_response_row_in_multi_response_turn() {
 /// 一条 assistant 行」——恢复必须标同轮前一段正文，且**不得**越过轮次边界误标上一轮。
 #[test]
 fn stopped_mark_falls_back_to_last_assistant_of_the_aborted_turn_only() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-stopped-fallback");
     let (source, path) = fixture.seed("FALLBACK910 基础轮");
     let system = live_system(&fixture);
@@ -1151,7 +1145,6 @@ fn stopped_mark_falls_back_to_last_assistant_of_the_aborted_turn_only() {
 /// 边界回头误标上一轮的正文。
 #[test]
 fn stop_with_no_assistant_row_in_turn_gets_no_mark() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-stopped-boundary");
     let (source, path) = fixture.seed("BOUNDARY910 基础轮");
     let system = live_system(&fixture);
@@ -1205,7 +1198,6 @@ fn stop_with_no_assistant_row_in_turn_gets_no_mark() {
 /// 旧留存没有 sidecar：恢复照常完成、不挂任何中断标注、不报错。
 #[test]
 fn legacy_file_without_sidecar_restores_without_marks_or_error() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-legacy");
     let (source, _path) = fixture.seed("旧会话");
     fixture.finish_seed();
@@ -1219,7 +1211,6 @@ fn legacy_file_without_sidecar_restores_without_marks_or_error() {
 /// `panel_marks_seed`，再次恢复该派生文件时标注接回同一行。
 #[test]
 fn interrupted_marks_survive_a_second_restore_hop() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-chain-2");
     let (source, source_path) = fixture.seed("CHAIN910 源提问");
     fixture.finish_seed();
@@ -1269,7 +1260,6 @@ fn interrupted_marks_survive_a_second_restore_hop() {
 /// 标注跨链式恢复**连续 3 跳**存活（所有 hop 逐跳断言）；每跳都把种子并集重写进新派生文件。
 #[test]
 fn interrupted_marks_survive_three_restore_hops() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-chain-3");
     let (source, source_path) = fixture.seed("CHAIN910 三跳源提问");
     fixture.finish_seed();
@@ -1299,7 +1289,6 @@ fn interrupted_marks_survive_three_restore_hops() {
 /// 继承种子（历史轮次）与本文件 sidecar（本文件发生的轮次）在恢复时取并集，各落自己的行。
 #[test]
 fn inherited_seed_marks_merge_with_file_local_sidecar_marks() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-chain-merge");
     let (source, source_path) = fixture.seed("MERGE910 源提问");
     fixture.finish_seed();
@@ -1341,7 +1330,6 @@ fn inherited_seed_marks_merge_with_file_local_sidecar_marks() {
 /// 也不把标注贴到别的行。
 #[test]
 fn malformed_seed_marks_are_ignored_fail_closed() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-seed-invalid");
     let (source, path) = fixture.seed("SEED910 源提问");
     fixture.finish_seed();
@@ -1365,7 +1353,6 @@ fn malformed_seed_marks_are_ignored_fail_closed() {
 fn withdraw_derived_seed_marks_are_restored() {
     use std::io::Write as _;
 
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-withdraw-resume");
     let (_source, source_path) = fixture.seed("WITHDRAW910 源提问");
     let open = jsonl::read_session_file(&source_path).unwrap().session_open;
@@ -1412,7 +1399,6 @@ fn withdraw_derived_seed_marks_are_restored() {
 /// live 保持被抢占行的「已按你的消息转向」（裁决乙），恢复必须产出同一结果、不出现停止标注。
 #[test]
 fn stop_after_steer_keeps_steer_mark_on_restore() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-stop-after-steer");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1459,7 +1445,6 @@ fn stop_after_steer_keeps_steer_mark_on_restore() {
 /// 随后无正文续跑段被停止——恢复回落必须跳过不渲染的空白行，标在本轮最后一条可见行上。
 #[test]
 fn stop_fallback_skips_invisible_steer_rows_on_restore() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-stop-fallback-whitespace");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1522,7 +1507,6 @@ fn stop_fallback_skips_invisible_steer_rows_on_restore() {
 /// 更早的可见行（live 的 `mark_last_assistant_stopped` 只看最后一行，steer 行命中即不标）。
 #[test]
 fn stop_does_not_reach_back_past_a_steer_marked_tail() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("marks-no-backoff");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1589,7 +1573,6 @@ fn stop_does_not_reach_back_past_a_steer_marked_tail() {
 /// 回落标在本轮最后一条可见行上——与 live 的 `mark_last_assistant_stopped` 同口径。
 #[test]
 fn restore_stop_skips_whitespace_only_tool_round_rows() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("r2-restore-whitespace-tool");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1664,7 +1647,6 @@ fn restore_stop_skips_whitespace_only_tool_round_rows() {
 /// 空白正文被停止）⇒ 不落停止标注；被停止响应自身的空白行也不标。
 #[test]
 fn restore_whitespace_only_stop_turn_has_no_mark() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("r2-restore-whitespace-stop");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
@@ -1738,7 +1720,6 @@ fn restore_whitespace_only_stop_turn_has_no_mark() {
 /// 无正文」回落到最后一条可见行（与 live 同口径），空白段自身不承接标注。
 #[test]
 fn restore_whitespace_stop_segment_falls_back_to_visible_row() {
-    let _xdg = super::xdg_test_lock();
     let fixture = Fixture::new("r3-restore-whitespace-stop-segment");
     let (source, path) = fixture.seed("源提问");
     let system = live_system(&fixture);
