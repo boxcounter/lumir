@@ -31,12 +31,12 @@
 
 ## 4. 离线回顾聚合（不依赖实现，本地只读）
 
-- [ ] 4.1 搜索后的追加读：统计 `vault_search` 之后同一路径 `vault_read` 的比例与 offset 距
+- [x] 4.1 搜索后的追加读：统计 `vault_search` 之后同一路径 `vault_read` 的比例与 offset 距
       命中行的分布（只出计数与行号差，不复制正文）
-- [ ] 4.2 截断结果形状：37 份截断结果里 stdout / stderr 各自触顶、`exit_code` 非零、结构化
+- [x] 4.2 截断结果形状：37 份截断结果里 stdout / stderr 各自触顶、`exit_code` 非零、结构化
       输出（以 `{` / `[` 开头）的计数
-- [ ] 4.3 patch 失败案例序列：3 次失败之后 3 次调用的去向与是否重试成功（案例序列，不做统计）
-- [ ] 4.4 三项读数落 `.local/experiments/harness-output-recovery-oct29/retro/`，报告只写
+- [x] 4.3 patch 失败案例序列：3 次失败之后 3 次调用的去向与是否重试成功（案例序列，不做统计）
+- [x] 4.4 三项读数落 `.local/experiments/harness-output-recovery-oct29/retro/`，报告只写
       「机会规模」不写「收益」
 
 ## 5. 实验用 control / treatment（独立实验分支，不合入 master）

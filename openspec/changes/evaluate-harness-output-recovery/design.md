@@ -63,6 +63,13 @@
 | `vault_list` 调用 | 2 次，0 失败 | 候选 C 的边界场景基线 |
 | 输出截断（按 235 次调用） | 37 次（15.7%） | 候选 B 的触发面 |
 
+**2026-12-08 复核（第 4 组，`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/retro/README.md`）**：在当日会话留存上重算，10-29 前子集与上表逐项一致（含 573 次工具调用）。
+补两条上表没写明的口径：「中位 648」量的是 stdout + stderr 字符数；235 次 `cli_run` 调用 = 230 份成功结果 + 4 份失败 +
+1 次无回送。**更正**：`vault_patch` 的 3 次失败里 1 次是 `approval_rejected`（用户在批准卡上拒绝），不是候选 C 的对象；
+候选 C 可处理的真实失败 10-29 前是 2 次 `patch_not_found`，截至 12-08 全量 7 次失败中 6 次 `patch_not_found`，
+另外 4 类码在主会话与子代理里均为 0 次。10-29 之后的读数（`cli_run` 222 份、截断 32 份且全部 stdout 触顶、退出码 0）
+与之前不能当作前后对比：模型构成与工具面（web 工具、`vault_list`、`task`）都变了。
+
 ### 1.3 外部机制证据（可迁移与不可迁移）
 
 外部调研报告（`.local/reports/harness-tool-principles-oct29/external-research.md`，2026-10-29
@@ -85,7 +92,7 @@
    什么」。任何关于尾部收益的结论只能来自合成 fixture 与前瞻性实验。
 2. **采纳后的新行为样本很小**：`vault_list` 采纳后只有 5 个会话、7 条用户消息；本提案不依赖
    这段样本，但它提醒我们：任何「模型会怎么用新参数」的判断都缺基线。
-3. **真实 patch 失败太少**：63 次里只有 3 次失败，无法支撑候选 C 的真实任务统计；候选 C 的
+3. **真实 patch 失败太少**：63 次里只有 3 次失败（其中 1 次是 `approval_rejected`，见 §1.2 的 12-08 更正），无法支撑候选 C 的真实任务统计；候选 C 的
    主证据只能是合成注入 + 少量案例序列。
 4. **`document_conflict` 在自动放行档基本不可达**：只有走批准闸（`read_only` 档）时才会把
    预览时刻的 revision 带到执行时刻；自动放行档在执行时取当前 revision。候选 C 的这一支
