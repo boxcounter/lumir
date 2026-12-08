@@ -517,10 +517,15 @@ pub fn steer_queued(steer_id: u64, request_id: &str, arrived_ts: u64) -> serde_j
 /// 进会话（design §2.6）。正文同样不在事件里；消费后正文在会话项 / 面板里。
 ///
 /// `preempted` = 这次消费是否**抢占了流式输出**（design §2.4）：
-/// - `true` = 最后一轮抢占式消费——上一轮的流式输出被收掉、半截回答标「被你的消息打断」；
+/// - `true` = 最后一轮抢占式消费——上一轮的流式输出被收掉、半截回答标「已按你的消息转向」；
 /// - `false` = 普通轮首消费 / 收口转新一轮的批次入队——上一轮正常完成，没有半截回答。
 ///
-/// 前端据此决定「是否即时在当前 assistant 消息尾部挂打断标注、是否需要终态全量对账」，
+/// `has_text` = 被抢占的响应是否产出了可见助手正文（change fix-steer-mark-dec08）：
+/// 与快照恢复落面板行的判据**同一个事实**（`turn::steer_interrupt_turn` 的
+/// `assistant_text` 非空）。前端据此决定是否挂标注——只有思考 / 只有未执行调用的抢占轮
+/// MUST NOT 挂（否则 live 会在已完成工具行下多出一个重载后消失的标注）。非抢占消费恒 false。
+///
+/// 前端据此决定「是否即时在当前 assistant 消息尾部挂标注、是否需要终态全量对账」，
 /// MUST NOT 由正文或时序推断。
 ///
 /// `withdraw_target` = 这一条是否是**本轮的撤回目标**（评审 F2）：仅「收口转新一轮的批次
@@ -533,6 +538,7 @@ pub fn steer_consumed(
     request_id: &str,
     arrived_ts: u64,
     preempted: bool,
+    has_text: bool,
     withdraw_target: bool,
 ) -> serde_json::Value {
     serde_json::json!({
@@ -541,6 +547,7 @@ pub fn steer_consumed(
         "request_id": request_id,
         "arrived_ts": arrived_ts,
         "preempted": preempted,
+        "has_text": has_text,
         "withdraw_target": withdraw_target,
     })
 }

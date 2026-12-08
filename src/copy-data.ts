@@ -3247,9 +3247,10 @@ const COPY_TABLE = {
   D1129: { zh: "后退到上一个文档", en: "go back to the previous document" },
   D1130: { zh: "前进到下一个文档", en: "go forward to the next document" },
   // ── 运行中消息注入（steer，change add-harness-steer-message-dec06）───────────────
-  // D1131：被 steer 抢占的半截回答的 meta 标注。复用 D383「已停止」的同一处 meta 行位与样式，
-  // 只换文案——「已停止」是用户主动停止的语义，MUST NOT 用在 steer 打断上。
-  D1131: { zh: "被你的消息打断", en: "Interrupted by your message" },
+  // D1131：被 steer 抢占的半截回答的 meta 标注。steer 是用户中途改向、本轮在同一轮内继续——
+  // 它不中断用户动作，也不是「已停止」（D383 是用户主动停止的语义，MUST NOT 用在这里）。
+  // 复用 D383 的同一处 meta 行位与样式，只换文案。
+  D1131: { zh: "已按你的消息转向", en: "Steered by your message" },
   // D1132：待注入气泡下方的 meta 行（消息还没被模型读到，区别于已被消费的用户气泡）。
   D1132: { zh: "待注入 · 下一轮开始前送达", en: "Pending · arrives before the next round starts" },
   // D1133：待注入气泡上撤回钮的读屏名（可见文字退场，只剩图标）。

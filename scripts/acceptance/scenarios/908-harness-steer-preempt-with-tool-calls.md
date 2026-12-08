@@ -10,7 +10,7 @@
 # 1. 抢占真的发生在流式期间（fixture 用可中断的 chunk_delay_ms；JSONL 记 turn_steer_interrupted）；
 # 2. 该响应的 tool call 不执行（留存里没有任何 ok 为 true 的 function_call_output）；
 # 3. 调用项保留 + 配对输出（结构化 jsonlOutput 判，键序无关）+ 项序（值锚定单行正则）；
-# 4. 已产出正文保留并标「被你的消息打断」，MUST NOT 标「已停止」；
+# 4. 已产出正文保留并标「已按你的消息转向」，MUST NOT 标「已停止」；
 # 5. 收件箱项在同一轮内消费（注入项进第二条 llm_request），无 turn_aborted。
 id: "908-harness-steer-preempt-with-tool-calls"
 item: 908
@@ -79,11 +79,11 @@ steps:
   - name: 等抢占收口（半截回答就地标注，消息送回模型）
     do: waitFor
     waitFor:
-      has: ["被你的消息打断"]
+      has: ["已按你的消息转向"]
     timeoutMs: 30000
     expect:
-      - label: 半截回答标「被你的消息打断」（D1131）
-        ax: { has: "被你的消息打断" }
+      - label: 半截回答标「已按你的消息转向」（D1131）
+        ax: { has: "已按你的消息转向" }
       - label: 已产出正文保留
         ax: { has: "STEER908-PARTIAL" }
       - label: MUST NOT 标「已停止」（那是用户主动停止的语义）
@@ -124,7 +124,7 @@ steps:
       - label: 项序——调用项在输出项之前、steer 项在其后（值锚定，不假设键序）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"name":"vault_read".*steer_interrupted.*q908-STEER/' }
       - label: 半截回答的标注仍在（终态对账后以留存为准）
-        ax: { has: "被你的消息打断" }
+        ax: { has: "已按你的消息转向" }
       - shot: 04-同轮继续
 ---
 
@@ -147,7 +147,7 @@ steps:
    `function_call_output`（`steer_interrupted` / 「未执行：被你的消息打断」）。
 4. **项序合同**：调用项成组在输出项之前，steer 用户项在其后（值锚定单行正则，见「断言口径」）。
 5. **可见性**：面板上这些调用带「未执行」标记行（D1134）。
-6. **已产出保留 + 标注**：半截正文在 transcript 里，标「被你的消息打断」（D1131），
+6. **已产出保留 + 标注**：半截正文在 transcript 里，标「已按你的消息转向」（D1131），
    MUST NOT 标「已停止」。
 7. **同轮继续**：注入项进第二条 `llm_request`，第二轮产出上屏；无 `turn_aborted`。
 
@@ -183,9 +183,10 @@ steps:
   最后一个键）与「正文在 type 之后」，而不是「跨 items 先后不可表达」。
   r2 留存实测：基线命中 **1** 行（items 顺序 `user | assistant | function_call | function_call_output | user`）；
   反向必红两条——call 与 output 换序 ⇒ 命中 **0**；steer 前移到 call 之前 ⇒ 命中 **0**。
-- **`preempted: true` 的可观测后果**：「被你的消息打断」标注只在 `steer_consumed` 的
-  `preempted === true`（或快照 `status = "steer_interrupted"`）时挂上，因此它就是判别键的
-  机器读数。
+- **`preempted: true` + `has_text: true` 的可观测后果**：「已按你的消息转向」标注只在
+  `steer_consumed` 的 `preempted === true && has_text === true`（或快照
+  `status = "steer_interrupted"` 的带正文面板行）时挂上，因此它就是判别键的机器读数。
+  `has_text` = 被抢占响应产出了可见正文；本场景的抢占轮有正文，所以为真。
 
 ## 已知边界（如实登记）
 

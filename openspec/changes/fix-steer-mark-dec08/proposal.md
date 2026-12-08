@@ -1,0 +1,94 @@
+# Proposal: steer 标注改为「已按你的消息转向」，且只在产出可见正文时出现
+
+- Change ID: fix-steer-mark-dec08
+- 日期: 2026-12-08
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+
+> 评审记录：
+> 节点 1（提案评审）：**Alex 2026-12-08 已裁决**，原话：「1、2、5，都采纳你的推进选项。」
+> 本条对应的 5A：标注文案统一改成「已按你的消息转向 / Steered by your message」，并修掉
+> live 与恢复路径的不一致（标注只在被抢占响应产出了可见正文时出现）。
+> 裁决范围恰为本 proposal 的 What Changes；范围之外的行为见 Non-goals。
+> 节点 2（归档评审）：见文末「节点 2：归档记录」（由编排方在归档前填写）。
+
+## Why
+
+两件互相关联的事，都发生在 harness 的「运行中消息注入（steer）」标注上。
+
+**① 文案把 steer 说成了「中断」。** D1131 现值 `被你的消息打断 / Interrupted by your message`。
+steer 的语义是用户中途改向、本轮在同一轮内继续——不是中断用户动作，也不是「已停止」
+（D383，用户主动停止）。Alex 2026-12-08 裁决 5A：统一改成 `已按你的消息转向 / Steered by your message`。
+
+**② live 与恢复路径的标注判据不一致。** 修前：
+
+- live（`src/harness-panel.ts` 的 `steer_consumed` 分支）只看 `event.preempted === true`，
+  只要这一轮流式被抢占就挂标注——即使被抢占的响应**没有任何可见正文**（只有思考，或该轮
+  之前已完成 tool call、抢占轮本身零正文）。
+- 恢复（`src-tauri/src/harness/turn.rs` 的 `steer_interrupt_turn`）只在
+  `assistant_text` 非空时才落面板 assistant 行（status = `steer_interrupted`），恢复渲染
+  （`harness-panel.ts` 的 `appendSnapshotMessage`）也只为这一行挂标注。
+
+结果：同一现场在 live 上标注出现在已完成工具行下方，快照恢复（webview 重载 / 中途接管）
+后标注消失。两处各判一次同一语义，且 live 侧没有「这一轮到底产出了正文没有」的输入。
+
+## What Changes
+
+逐条对应 `specs/harness/spec.md` 的 MODIFIED requirement（1 条，整块替换）：
+
+1. **文案（D1131）**：`已按你的消息转向 / Steered by your message`；deck
+   （`文案-Copy.md`）与 `src/copy-data.ts` 同改，注释不再把 steer 描述成对用户动作的中断。
+   `stopped`（D383）仍 MUST NOT 用于 steer。
+2. **标注判据（单一真源）**：`steer_consumed` 事件新增布尔判别键 `has_text`，取值就是
+   恢复路径落面板行的同一个事实（被抢占响应的 `output.text` 是否非空）。live 只在
+   `preempted === true && has_text === true` 时挂标注；恢复路径行为不变（只为带正文的抢占
+   面板行挂）。两处因此由同一事实驱动，不再各判一次。
+3. **落位**：live 的标注插在最后一个正文段之后、其后的工具块之前——与恢复面板序
+   「assistant 行（正文 + 标注）→ 工具行」一致；修前一律 append 到消息尾，带 tool block
+   的现场会落到已完成工具行下方。
+4. **测试与证据**：Rust 单测覆盖「有正文 → has_text=true」与两种无正文形态
+   （只有思考 / 之前有已完成工具调用）→ has_text=false 且面板不落标注行；前端结构单测
+   钉判据与文案（含反向必红）；验收场景 904 / 908 的文案与判据随改，新增 909
+   （thinking-only 抢占不挂标注）。
+
+## Non-goals
+
+- **不改 D1134**（`未执行：被你的消息打断`）：它描述的是被抢占轮里**未执行的工具调用**
+  （「这一条为什么没跑」），语义与半截回答的转向标注不同，不在 5A 的范围里。
+- **不改 steer 的抢占机制、收件箱语义、轮次计数、tool call 保留/配对口径**。
+- **不改「已停止」（D383）的语义与样式**；两类标注仍共用同一处 meta 行位与样式，只换文案。
+- **不改全应用重启后的状态重建**：面板 `status` 本来就不落 JSONL（`restored_panel_messages`
+  重建的 assistant 行 `status` 恒 `None`），重启后「已停止」/steer 标注同样缺席——这是既有
+  行为，不是本 change 引入的差异；若要让标注跨重启保留，需另立 change 设计状态持久化。
+- **不改「打断式注入」这个机制名**：文档里描述抢占机制时仍用「抢占 / 流式中止」，只有**标注
+  文案**改成「已按你的消息转向」——裁决针对的是用户可见的标注文字与判据一致性。
+
+## Impact
+
+- **影响的 specs**：`harness`（MODIFIED ×1：运行中消息注入（steer））。
+- **影响的代码**：
+  - `src/copy-data.ts`（D1131）、`文案-Copy.md`（deck 同改）。
+  - `src/harness-panel.ts`（live 判据、标注落位、恢复路径注释）、`src/harness-panel.css`（注释）。
+  - `src/ipc.ts`（`steer_consumed` 联合新增 `has_text: boolean`）。
+  - `src-tauri/src/harness/events.rs`（事件字段）、`src-tauri/src/harness/turn.rs`
+    （`drain_pending_steer` 传 `has_text`；注释）。
+  - `src-tauri/src/harness/steer_tests.rs`（新增 2 个用例 + 1 处断言）。
+- **不影响的既有行为**：steer 的入队 / 消费 / 抢占 / 配对输出 / 轮次与预算，`stopped` 标注，
+  未执行工具行（D1134）。
+- **关联约束**：REVIEW.md「同一语义两处真源」条（事件携带终态字段，两端不各判一次）、
+  「断言等价于子串，没有区分度」条（新断言做反向必红）；AGENTS.md 真机验收套件节
+  （新行为附带验收场景）；openspec-workflow 的 MODIFIED 整块替换与归档队列判据。
+
+## 节点 2：归档记录（实现完成后由编排方填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 分支 `fix-steer-mark-dec08` 提交 `0cd6fb15`（基线 master `0f3c138b`） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-steer-mark-dec08/gate-quick.log`）；反向必红读数同目录 `rust-red-has_text-always-true.log` / `ui-red-remove-has_text.log` / `copy-red-old-string.log` |
+| native PASS | **待真机**：验收场景 904 / 908 已随改、909 为新增；本 worker 未执行真机套件 | 待编排方排真机批跑，证据落 `.local/acceptance/` |
+| archived | 否：待归档 | — |
+
+**归档前缺口（五要件未齐）**：独立 reviewer 未派（要件 2）；native 未跑（要件 4 的行为证据待补）。
+本 worker 只负责实现、单测/门禁与场景更新，不自行宣称归档就绪。

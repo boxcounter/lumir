@@ -10,6 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { COPY } from "../../src/copy.ts";
 
 const PANEL_SOURCE = readFileSync(new URL("../../src/harness-panel.ts", import.meta.url), "utf8");
 const PANEL_CSS = readFileSync(new URL("../../src/harness-panel.css", import.meta.url), "utf8");
@@ -224,11 +225,11 @@ test("steer_consumed：转普通用户气泡；steer_queued 绑定 steer_id；�
   const consumed = switchCaseOf(HANDLE, "steer_consumed");
   assert.match(stripComments(consumed), /settlePendingSteerBubble\(/, "转普通用户气泡（去掉 meta 行与撤回钮）");
   assert.match(stripComments(consumed), /finalizeStreamingMessage\(\)/, "上一轮流式泡就地收口（下一轮另起一条）");
-  // 判别键：preempted === true 才即时挂打断标注；只有「本视图没有这条气泡」才置对账标志。
+  // 判别键：preempted 且 has_text 才即时挂标注；只有「本视图没有这条气泡」才置对账标志。
   assert.match(
     stripComments(consumed),
-    /event\.preempted === true && sealed !== null\) attachSteerInterruptedMark\(sealed\)/,
-    "preempted === true 时即时在当前 assistant 消息尾部标「被你的消息打断」",
+    /event\.preempted === true && event\.has_text === true && sealed !== null\) \{\s*\n\s*attachSteerInterruptedMark\(sealed\);/,
+    "preempted === true 且 has_text === true 时才即时挂「已按你的消息转向」",
   );
   assert.match(
     stripComments(consumed),
@@ -251,7 +252,7 @@ test("steer_consumed：转普通用户气泡；steer_queued 绑定 steer_id；�
 
 // ── §2.4 被打断的半截回答 ────────────────────────────────────────────────────
 
-test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换文案（D1131）", () => {
+test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换文案（D1131 / 已按你的消息转向）", () => {
   assert.match(
     stripComments(APPEND_SNAPSHOT),
     /record\.status === "steer_interrupted"\) attachSteerInterruptedMark\(el\)/,
@@ -269,14 +270,64 @@ test("steer_interrupted：复用「已停止」的 meta 行位与样式，只换
   );
 });
 
+// ── 标注只在被抢占响应产出可见正文时出现（change fix-steer-mark-dec08）──────────
+
+test("标注判据：被抢占响应没有可见正文时不挂（thinking-only / 只有未执行调用），文案为「已按你的消息转向」", () => {
+  // ① 文案：D1131 新文案（Alex 2026-12-08 裁决 5A），不再把 steer 说成「打断」。
+  assert.equal(COPY.D1131.zh, "已按你的消息转向");
+  assert.equal(COPY.D1131.en, "Steered by your message");
+  assertNoMatch(COPY.D1131.zh, /打断/, "zh 文案 MUST NOT 再说「打断」");
+  assertNoMatch(COPY.D1131.en, /interrupted/i, "en 文案 MUST NOT 再说 interrupted");
+  // ② 判别键：后端唯一真源 event.has_text（= 被抢占响应 output.text 非空，与快照恢复只标
+  //    带正文面板行的判据同一事实）。前端 MUST NOT 改看 DOM——sealed 里可能挂着**上一轮**
+  //    已完成工具的正文 / 工具行（真机现场：标注出现在已完成调用之下、重载后消失）。
+  const consumed = stripComments(switchCaseOf(HANDLE, "steer_consumed"));
+  assert.match(
+    consumed,
+    /event\.preempted === true && event\.has_text === true/,
+    "标注必须同时要求 preempted 与 has_text（后端判据，不由正文或时序推断）",
+  );
+  // 反向必红：去掉 has_text 合取项（回到「只按 preempted」的旧实现），本判据必须判红。
+  const withoutHasText = PANEL_SOURCE.replace(
+    "event.preempted === true && event.has_text === true && sealed !== null",
+    "event.preempted === true && sealed !== null",
+  );
+  assert.notEqual(withoutHasText, PANEL_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
+  assert.ok(
+    !/event\.preempted === true && event\.has_text === true/.test(
+      stripComments(switchCaseOf(withoutHasText, "steer_consumed")),
+    ),
+    "去掉 has_text 判定后本判据必须如实判红",
+  );
+  // ③ 落位：标注插在最后一个正文段之后（其后的工具块之前）——恢复路径的面板序是
+  //    「assistant 行（正文 + 标注）→ 工具行」，live 一律 append 会落到工具行下方。
+  const mark = stripComments(functionBodyOf(PANEL_SOURCE, "attachSteerInterruptedMark"));
+  assert.match(mark, /querySelectorAll\(":scope > \.lumir-hp-body"\)/, "定位最后一个正文段");
+  assert.match(mark, /lastBody\.after\(mark\)/, "有正文段时插在正文之后，不是消息尾 / 工具行之后");
+  // 反向必红：把落位退回 el.append(mark)，判据必须判红。
+  const withoutBodyAnchor = PANEL_SOURCE.replace("lastBody.after(mark);", "el.append(mark);");
+  assert.notEqual(withoutBodyAnchor, PANEL_SOURCE, "反向输入必须真的改写了源码");
+  assert.ok(
+    !/lastBody\.after\(mark\)/.test(
+      stripComments(functionBodyOf(withoutBodyAnchor, "attachSteerInterruptedMark")),
+    ),
+    "退回消息尾落位后本判据必须如实判红",
+  );
+  // ④ IPC 联合必须带 has_text（漏字段 ⇒ handler 收不到真值 ⇒ 标注永不出现）。
+  assert.match(IPC_SOURCE, /has_text: boolean/, "steer_consumed 联合必须带 has_text");
+  const withoutField = IPC_SOURCE.replace("; has_text: boolean", "");
+  assert.notEqual(withoutField, IPC_SOURCE, "反向输入必须真的改写了源码");
+  assert.ok(!/has_text: boolean/.test(withoutField), "去掉 has_text 字段后本判据必须判红");
+});
+
 // ── 判别键 withdraw_target（评审 F2）─────────────────────────────────────────
 
 test("steer_consumed 的 withdraw_target：仅收口转新一轮的批次第一条为 true，前端据此搬撤回钮宿主", () => {
   // 联合成员必须带判别键（前端 MUST NOT 由时序推断）。
   assert.match(
     IPC_SOURCE,
-    /\| \{ type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; withdraw_target: boolean \}/,
-    "steer_consumed 联合成员必须带 withdraw_target: boolean",
+    /\| \{ type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; has_text: boolean; withdraw_target: boolean \}/,
+    "steer_consumed 联合成员必须带 has_text / withdraw_target: boolean",
   );
   const consumed = stripComments(switchCaseOf(HANDLE, "steer_consumed"));
   // true ⇒ 撤回钮宿主搬到这一条（批次第一条就是本轮的用户消息）。
@@ -287,9 +338,8 @@ test("steer_consumed 的 withdraw_target：仅收口转新一轮的批次第一�
   );
   // 批次其余条目 / 轮首 / 抢占消费恒 false ⇒ MUST NOT 搬宿主（否则钮会挂到批次最后一条，
   // 预览范围与实际删除范围不一致）。
-  // 判据用**计数 + 守卫归属**，不用「preempted 分支里没有搬宿主」那种形态——源码里
-  // `if (event.preempted === true && sealed !== null) attachSteerInterruptedMark(sealed);`
-  // 没有花括号，那类正则永远匹配不上 ⇒ 恒真、无区分度（评审 G2）。
+  // 判据用**计数 + 守卫归属**，不用「preempted 分支里没有搬宿主」那种形态——标注分支与
+  // 搬宿主分支是两段独立逻辑，那类正则无区分度（评审 G2）。
   const moves = [...consumed.matchAll(/lastUserMessageEl = el;/g)];
   assert.equal(moves.length, 1, "`lastUserMessageEl = el;` 在该 case 体内只出现一次（唯一搬宿主点）");
   const guard = consumed.lastIndexOf("if (event.withdraw_target === true)");
@@ -301,7 +351,8 @@ test("steer_consumed 的 withdraw_target：仅收口转新一轮的批次第一�
   // 事件只带元数据（正文不进事件）：withdraw_target 是判别键，不是正文。
   const line = IPC_SOURCE.split("\n").find((l) => l.includes('| { type: "steer_consumed"'));
   assert.ok(line !== undefined);
-  assertNoMatch(line, /text:|content:/, "steer_consumed 的载荷 MUST NOT 带正文");
+  // `has_text` 是布尔判别键，不是正文——正则用 \b 避开 `has_text:` 里的子串。
+  assertNoMatch(line, /\btext:|\bcontent:/, "steer_consumed 的载荷 MUST NOT 带正文");
 });
 
 test("反向：把 withdraw_target 判别键从联合里去掉，本层必须判红", () => {
@@ -540,7 +591,7 @@ test("反向：把 live 分派钉回两值，本层必须判红", () => {
 
 test("反向：把 preempted 判别键从事件联合里去掉，本层必须判红", () => {
   const withoutKey = IPC_SOURCE.replace(
-    "; arrived_ts: number; preempted: boolean; withdraw_target: boolean }",
+    "; arrived_ts: number; preempted: boolean; has_text: boolean; withdraw_target: boolean }",
     "; arrived_ts: number; withdraw_target: boolean }",
   );
   assert.notEqual(withoutKey, IPC_SOURCE, "反向输入必须真的改写了源码（否则本用例恒真）");
@@ -569,7 +620,8 @@ test("steer_queued / steer_consumed 只带元数据（正文不在事件里）",
   for (const type of ["steer_queued", "steer_consumed"]) {
     const line = IPC_SOURCE.split("\n").find((l) => l.includes(`| { type: "${type}"`));
     assert.ok(line !== undefined, `ipc.ts 联合里找不到 ${type}`);
-    assertNoMatch(line, /text:|content:/, `${type} 的事件载荷 MUST NOT 带正文`);
+    // `has_text` 是布尔判别键，不是正文——正则用 \b 避开 `has_text:` 里的子串。
+    assertNoMatch(line, /\btext:|\bcontent:/, `${type} 的事件载荷 MUST NOT 带正文`);
     assert.match(line, /steer_id: number; request_id: string; arrived_ts: number/, `${type} 只带元数据`);
   }
 });
