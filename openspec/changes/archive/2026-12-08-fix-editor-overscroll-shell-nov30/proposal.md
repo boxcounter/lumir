@@ -122,7 +122,7 @@
   - 滚动条注册表（`tests/unit/scrollbar-registry.test.ts`）不是本 change 的判据面，但改 `overflow`
     邻近声明后必须重跑，确认三档声明未被误改。
   - 动过 `src/style.css` 后按 `AGENTS.md` 门禁节本地跑 `scripts/gate.sh visual`；整页像素基线若变化
-    属人肉裁决点（[tests/visual/README.md](../../../tests/visual/README.md)），先给 Alex 过目。
+    属人肉裁决点（[tests/visual/README.md](../../../../tests/visual/README.md)），先给 Alex 过目。
   - `REVIEW.md`『新增 / 修改 overflow 容器没先定档』条：本 change 不新增容器，但改动 `overflow`
     邻近语义，实现时须逐容器核对右缘 12px 内是否有常驻可交互件，并按核对结果决定是否需要配套留白。
   - 真机测量与验收窗口：旧记录 **2026-11-30 11:32–13:25**（本地）已 superseded；根层 A/B 的截图与
