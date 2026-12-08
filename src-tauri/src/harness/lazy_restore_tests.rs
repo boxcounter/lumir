@@ -1426,3 +1426,209 @@ fn withdraw_derived_seed_marks_are_restored() {
         "撤回派生文件的前缀历史标注必须接回：{rows:?}"
     );
 }
+
+/// 评审 r1 P2-1 现场 1（恢复面）：同一轮先 steer 抢占、随后无可见正文的续跑段被停止——
+/// live 保持被抢占行的「已按你的消息转向」（裁决乙），恢复必须产出同一结果、不出现停止标注。
+#[test]
+fn stop_after_steer_keeps_steer_mark_on_restore() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-stop-after-steer");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let partial = "R1-PARTIAL 半截正文";
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item(partial, None)[0].clone());
+    second_request.push(steer_user_item("r1-STEER"));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({"kind": "llm_response", "text": partial}),
+        Some(serde_json::json!({"kind": "turn_steer_interrupted"})),
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "",
+            "tool_calls": [{"id": "c9", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(
+        rows,
+        vec![
+            ("答：源提问".to_string(), None),
+            (
+                "R1-PARTIAL 半截正文".to_string(),
+                Some(turn::PANEL_STATUS_STEER_INTERRUPTED.to_string())
+            ),
+        ],
+        "停止段无可见正文：恢复必须保持转向标注、且不出现停止标注：{rows:?}"
+    );
+}
+
+/// 评审 r1 P2-1 现场 2（恢复面）：本轮先有一次只有空白字符的 steer 抢占（live 不落行），
+/// 随后无正文续跑段被停止——恢复回落必须跳过不渲染的空白行，标在本轮最后一条可见行上。
+#[test]
+fn stop_fallback_skips_invisible_steer_rows_on_restore() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-stop-fallback-whitespace");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let first = "R2-A 本轮已有正文";
+    let mut second_request = base.clone();
+    second_request.push(super::session::assistant_item(first, None)[0].clone());
+    second_request.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    second_request.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": first,
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    let mut third_request = second_request.clone();
+    third_request.push(super::session::assistant_item("  ", None)[0].clone());
+    third_request.push(steer_user_item("r2-STEER"));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &second_request,
+        serde_json::json!({"kind": "llm_response", "text": "  "}),
+        Some(serde_json::json!({"kind": "turn_steer_interrupted"})),
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &third_request,
+        serde_json::json!({"kind": "llm_response", "text": ""}),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(
+        rows,
+        vec![
+            ("答：源提问".to_string(), None),
+            ("R2-A 本轮已有正文".to_string(), Some("stopped".to_string())),
+            ("  ".to_string(), None),
+        ],
+        "停止标注必须落在最后一条可见行、空白行不承接标记：{rows:?}"
+    );
+}
+
+/// 评审 r1 P2-1 的边界：本轮最后一条可见 assistant 行已被 steer 转向时，停止**不得回退**到
+/// 更早的可见行（live 的 `mark_last_assistant_stopped` 只看最后一行，steer 行命中即不标）。
+#[test]
+fn stop_does_not_reach_back_past_a_steer_marked_tail() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-no-backoff");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let first = "R3-A 前一段可见正文";
+    let partial = "R3-B 被抢占的半截正文";
+    let mut request_b = base.clone();
+    request_b.push(super::session::assistant_item(first, None)[0].clone());
+    request_b.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    request_b.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    let mut request_c = request_b.clone();
+    request_c.push(super::session::assistant_item(partial, None)[0].clone());
+    request_c.push(steer_user_item("r3-STEER"));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": first,
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_b,
+        serde_json::json!({"kind": "llm_response", "text": partial}),
+        Some(serde_json::json!({"kind": "turn_steer_interrupted"})),
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_c,
+        serde_json::json!({"kind": "llm_response", "text": ""}),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(
+        rows,
+        vec![
+            ("答：源提问".to_string(), None),
+            ("R3-A 前一段可见正文".to_string(), None),
+            (
+                "R3-B 被抢占的半截正文".to_string(),
+                Some(turn::PANEL_STATUS_STEER_INTERRUPTED.to_string())
+            ),
+        ],
+        "停止必须停在最后一行（转向行），MUST NOT 回退标更早的正文：{rows:?}"
+    );
+}
+
+/// 评审 r1 P3-1：种子校验的三个子条件各自有区分度（越界 / 非 assistant 位置 / 未知 status
+/// 分别由不同条件挡下）——任一校验被删都会让对应子用例红。
+#[test]
+fn seeded_marks_validate_position_role_and_status() {
+    let restored = vec![
+        super::session::user_item("问"),
+        super::session::assistant_item("答一", None)[0].clone(),
+        super::session::assistant_item("答二", None)[0].clone(),
+    ];
+    let seed = |marks: &[(usize, String)]| vec![jsonl::panel_marks_seed_payload(marks)];
+    assert!(
+        super::seeded_panel_marks(&seed(&[(9, "stopped".to_string())]), &restored).is_empty(),
+        "越界位置必须被挡下"
+    );
+    assert!(
+        super::seeded_panel_marks(&seed(&[(0, "stopped".to_string())]), &restored).is_empty(),
+        "非 assistant 位置必须被挡下"
+    );
+    assert!(
+        super::seeded_panel_marks(&seed(&[(1, "not_a_status".to_string())]), &restored).is_empty(),
+        "未知 status 必须被挡下"
+    );
+    assert_eq!(
+        super::seeded_panel_marks(&seed(&[(2, "steer_interrupted".to_string())]), &restored),
+        vec![(2, turn::PANEL_STATUS_STEER_INTERRUPTED.to_string())],
+        "合法种子保留（位置 2 = 第二条 assistant 行）"
+    );
+}

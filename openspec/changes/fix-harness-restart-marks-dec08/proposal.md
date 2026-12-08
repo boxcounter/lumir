@@ -45,19 +45,24 @@
 2. **转向标注跨重启（「运行中消息注入（steer）」）**：从 `turn_steer_interrupted` sidecar 投影
    `steer_interrupted`，可见性判据与 live 同源——只在该被抢占响应产出了可见正文
    （`turn::has_visible_text`，`trim` 后非空）时出现；只有思考 / 只有空白字符的抢占轮不出现。
-3. **本文件内的行定位**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
+3. **停止与 steer 标注争用（评审 r1 P2-1，Alex 裁决乙）**：live 的
+   `Session::mark_last_assistant_stopped` 不再把已标 `steer_interrupted` 的行覆写成
+   `stopped`（停止段没有可见正文时没有切断任何可见正文；steer requirement 明令被抢占的半截
+   回答 MUST NOT 标注「已停止」）；恢复路径同规则——回落只认**可见**行，最后一条可见行已被
+   steer 转向时不回退到更早的行。
+4. **本文件内的行定位**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
    `llm_response` 定位它描述的那条响应；恢复面板重建同一次遍历里已经知道每个 wire 项的产出
    响应（既有 ts 归属机制扩展为 `restored_item_origins`），据此把标注贴到正确的行——
    多响应轮不会贴到「整轮最后一行」。
-4. **跨任意跳数的恢复链（Alex 方案 A）**：恢复派生文件发布时，把已恢复历史的标注写成一条
+5. **跨任意跳数的恢复链（Alex 方案 A）**：恢复派生文件发布时，把已恢复历史的标注写成一条
    `panel_marks_seed` 记录，位置键 = **恢复项在派生文件重建面上的位置**（首条真实请求
    messages 的前缀），不是旧文件的 `llm_response` 下标；下次恢复把种子与本文件 sidecar 投影
    合并，逐跳重写种子 → 标注跨任意次重启 / 恢复存活。撤回派生文件在前缀历史原样保留时沿用
    同一种子（面板与前缀重建面对不齐时 fail closed，不携带标注）。
-5. **旧留存兼容**：没有这些 sidecar / 种子的旧 JSONL 恢复时无标注、无错误（不推断、不迁移）；
+6. **旧留存兼容**：没有这些 sidecar / 种子的旧 JSONL 恢复时无标注、无错误（不推断、不迁移）；
    格式漂移的种子位置在落地前校验（越界 / 非 assistant 行 / 未知 status 一律忽略）。
-6. **压缩边界**：压缩把历史并入摘要后，被压缩历史的标注可随压缩丢弃（Alex 方案 A 的既有边界）。
-7. **测试与验收**：Rust 单测用真实 JSONL 夹具覆盖停止 / steer 有正文 / steer 只有思考 /
+7. **压缩边界**：压缩把历史并入摘要后，被压缩历史的标注可随压缩丢弃（Alex 方案 A 的既有边界）。
+8. **测试与验收**：Rust 单测用真实 JSONL 夹具覆盖停止 / steer 有正文 / steer 只有思考 /
    steer 只有空白 / 多响应轮落位与轮次边界 / 旧留存无 sidecar / 2 跳与 3 跳恢复链 / 种子与
    文件内 sidecar 合并 / 非法种子 / 撤回派生文件种子，并逐条做反向必红；验收场景 910 覆盖
    「两种现场 → 重启 → 恢复 → 再重启 → 再恢复」的真机链路（本批不跑，native 待真机批）。
@@ -89,8 +94,10 @@
   - `src-tauri/src/harness/lazy_restore_tests.rs` / `withdraw_tests.rs`：真实 JSONL 夹具的恢复 /
     链式恢复 / 撤回种子断言。
   - `scripts/acceptance/scenarios/910-harness-restart-marks.md` + 对应 fixture + `COVERAGE.md`。
-- **不影响的既有行为**：live 面板、快照（webview 重载 / 中途接管）恢复、JSONL 记录格式与
-  记录时机、会话列举 / 撤回 / 压缩 / 子运行。
+- **不影响的既有行为**：live 面板的其余行为（除 P2-1 修复的「停止覆写转向标注」争用外）、
+  快照（webview 重载 / 中途接管）恢复、既有 `llm_request` / `llm_response` 的记录格式与记录
+  时机、会话列举 / 撤回 / 压缩 / 子运行。**新增一条 `panel_marks_seed` 记录 kind**（恢复派生
+  文件的继承标注种子，见 What Changes 5）；旧代码不认识该 kind，读路径按未知记录忽略。
 - **关联约束**：REVIEW.md「同一语义两处真源」条（可见性判据只有 `has_visible_text` 一个来源）、
   「断言等价于子串，没有区分度」条（新断言逐条反向必红）；openspec-workflow 的 MODIFIED
   整块替换 / 有序 change 链 / 反向必红；AGENTS.md 真机验收套件节（新行为附带验收场景）。

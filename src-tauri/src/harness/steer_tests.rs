@@ -1947,3 +1947,180 @@ impl super::llm::LlmClient for PreemptWithCallsClient {
         output
     }
 }
+
+// ---------------------------------------------------------------------------
+// 7. 停止与 steer 标注争用（change fix-harness-restart-marks-dec08 评审 r1 P2-1）
+//
+// Alex 裁决乙：被 steer 转向的半截回答 MUST NOT 被后续停止覆写成「已停止」（steer
+// requirement 明令）。停止段没有可见正文时，本轮最后一条 assistant 行仍是那条被抢占行——
+// 停止没有切断任何可见正文，不落停止标注。恢复路径必须产出同一结果（Rust 测试在
+// lazy_restore_tests.rs）。
+// ---------------------------------------------------------------------------
+
+fn enqueue_steer_text(runtime: &Runtime, scope: &VaultScope, text: &str) {
+    runtime
+        .with_session(scope, |session| {
+            session.enqueue_steer(
+                "req-stop-after-steer",
+                vec![DeliveryPart {
+                    kind: "text".to_string(),
+                    text: Some(text.to_string()),
+                    name: None,
+                    label: None,
+                }],
+                None,
+                Vec::new(),
+                jsonl::unix_secs_now(),
+            )
+        })
+        .unwrap();
+}
+
+/// 先 steer 抢占（半截回答标转向）、随后无可见正文的续跑段被停止的 client。
+/// `whitespace_preempt = true` 的现场 2：先跑一轮有正文的工具轮，再让只有空白字符的抢占轮
+/// 被 steer 收掉（live 不落该空白行）。
+struct StopAfterSteerClient {
+    runtime: Runtime,
+    scope: VaultScope,
+    rounds: usize,
+    whitespace_preempt: bool,
+}
+
+impl super::llm::LlmClient for StopAfterSteerClient {
+    fn complete(
+        &mut self,
+        _request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.rounds += 1;
+        let mut output = super::llm::TurnOutput::default();
+        if self.whitespace_preempt {
+            match self.rounds {
+                1 => {
+                    output.text.push_str("LIVE-BEFORE-WS");
+                    sink.text_delta("LIVE-BEFORE-WS");
+                    output.calls.push(super::llm::ToolCall {
+                        call_id: "c1".to_string(),
+                        name: "vault_read".to_string(),
+                        arguments: r#"{"path":"a.md"}"#.to_string(),
+                    });
+                    return output;
+                }
+                2 => {
+                    output.text.push_str("  ");
+                    sink.text_delta("  ");
+                    enqueue_steer_text(&self.runtime, &self.scope, "LIVE-WS-STEER");
+                    if sink.aborted() {
+                        return output;
+                    }
+                }
+                _ => {}
+            }
+        } else if self.rounds == 1 {
+            output.text.push_str("LIVE-PARTIAL-VISIBLE");
+            sink.text_delta("LIVE-PARTIAL-VISIBLE");
+            enqueue_steer_text(&self.runtime, &self.scope, "LIVE-STEER");
+            if sink.aborted() {
+                return output;
+            }
+        }
+        // 续跑段：请求停止并返回空 output（中断落在没有可见正文的段）。
+        self.runtime.request_abort(&self.scope).unwrap();
+        output
+    }
+}
+
+/// 现场 1：被抢占行已标「已按你的消息转向」；随后的停止段无可见正文 ⇒ 停止 MUST NOT 覆写。
+#[test]
+fn stop_without_visible_text_does_not_overwrite_steer_mark() {
+    let fx = Fixture::new("stop-after-steer");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let seen = sink.0.clone();
+    let mut client = StopAfterSteerClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        whitespace_preempt: false,
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "先 steer 再停止".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    assert_eq!(client.rounds, 2, "抢占后同一轮继续到被停止的续跑段");
+    let events = seen.lock().unwrap().clone();
+    assert!(
+        has_event(&events, "aborted"),
+        "停止本身照常收口：{events:?}"
+    );
+    let panel = fx.panel();
+    let partial = panel
+        .iter()
+        .find(|message| message.text.as_deref() == Some("LIVE-PARTIAL-VISIBLE"))
+        .expect("被抢占的半截回答必须在面板上");
+    assert_eq!(
+        partial.status.as_deref(),
+        Some(turn::PANEL_STATUS_STEER_INTERRUPTED),
+        "已被转向的行 MUST NOT 被停止覆写成「已停止」：{panel:?}"
+    );
+    assert!(
+        !panel
+            .iter()
+            .any(|message| message.status.as_deref() == Some("stopped")),
+        "本次停止没有切断可见正文 ⇒ 不出现停止标注：{panel:?}"
+    );
+}
+
+/// 现场 2（空白抢占）：live 不为只有空白字符的抢占落面板行，停止标注落在本轮最后一条
+/// **可见** assistant 行上，MUST NOT 落在空白行（恢复面必须跳过不渲染的行）。
+#[test]
+fn stop_after_whitespace_steer_marks_last_visible_row() {
+    let fx = Fixture::new("stop-after-whitespace-steer");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut client = StopAfterSteerClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        whitespace_preempt: true,
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "空白抢占后停止".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    assert_eq!(client.rounds, 3, "工具轮 → 空白抢占轮 → 被停止的续跑段");
+    let panel = fx.panel();
+    let assistant: Vec<(Option<String>, Option<String>)> = panel
+        .iter()
+        .filter(|message| message.role == "assistant")
+        .map(|message| (message.text.clone(), message.status.clone()))
+        .collect();
+    assert_eq!(
+        assistant,
+        vec![(
+            Some("LIVE-BEFORE-WS".to_string()),
+            Some("stopped".to_string())
+        )],
+        "停止标注必须落在本轮最后一条可见 assistant 行、空白行不落面板：{panel:?}"
+    );
+    assert!(
+        !panel
+            .iter()
+            .any(|message| message.text.as_deref() == Some("  ")),
+        "只有空白字符的抢占不落面板行：{panel:?}"
+    );
+}

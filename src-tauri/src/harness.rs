@@ -692,8 +692,9 @@ impl Runtime {
     /// tool，reasoning 明文挂其后的 assistant），既存进新会话的 `panel`（会话两份视角不漂，
     /// 快照重载后照旧渲染历史），也随 [`session::SessionResumeInfo`] 返回给前端一次重放。
     /// 中断标注（「已停止」/「已按你的消息转向」）同批从 `turn_aborted` /
-    /// `turn_steer_interrupted` sidecar 投影到对应 assistant 行（[`restored_panel_marks`]）——
-    /// 全应用重启后与 live 同口径呈现。
+    /// `turn_steer_interrupted` sidecar 投影到对应 assistant 行（[`restored_panel_marks`]），
+    /// 并与恢复派生文件继承的 `panel_marks_seed` 种子合并（[`merged_panel_marks`]）——
+    /// 全应用重启后与 live 同口径呈现，且跨任意跳数的恢复链存活（design §6）。
     pub fn resume_session(
         &self,
         scope: &VaultScope,
@@ -2317,22 +2318,46 @@ fn restored_assistant_item_of_response(
     })
 }
 
-/// 中断轮里**最后一条** assistant 行的恢复项下标——只收产出响应落在 `(turn_start, response]`
-/// 同一轮内的项。live 的 `mark_last_assistant_stopped(panel_base)` 是这条口径的唯一来源：
-/// 此前轮次的 assistant 行 MUST NOT 被误标。
+/// 中断轮里**最后一条有可见正文、且未被 steer 标注**的 assistant 行——只收产出响应落在
+/// `(turn_start, response]` 同一轮内的项。live 的 `mark_last_assistant_stopped(panel_base)`
+/// 是这条口径的唯一来源（change fix-harness-restart-marks-dec08 评审 r1 P2-1 起）：
+///
+/// - 此前轮次的 assistant 行 MUST NOT 被误标（轮次边界）；
+/// - 只有空白字符 / 前端不渲染的行 MUST NOT 承接停止标注——live 面板里没有「只有空白字符的
+///   steer 抢占行」（`turn.rs::steer_interrupt_turn` 只落可见正文的面板行），恢复面必须跳过
+///   这类 input 项，否则标注会落在用户看不见的行上；
+/// - 已被 steer 转向的行 MUST NOT 被覆写成「已停止」（live 同规则：停止段没有可见正文时，
+///   本轮最后一条 assistant 行仍是那条被抢占行——没有切断任何可见正文）。
 fn last_turn_assistant_item(
     restored: &[serde_json::Value],
     origins: &[ItemOrigin],
     turn_start_request: usize,
     response_index: usize,
+    steer_marked: &std::collections::BTreeMap<usize, String>,
 ) -> Option<usize> {
-    restored.iter().enumerate().rev().find_map(|(index, item)| {
-        let produced = origins.get(index).and_then(|origin| origin.response)?;
-        (item["role"].as_str() == Some("assistant")
-            && produced > turn_start_request
-            && produced <= response_index)
-            .then_some(index)
-    })
+    // 先取 live 眼里「本轮最后一条可见 assistant 行」——live 面板里没有空白 steer 行，
+    // 所以非可见项在这里就被跳过。
+    let candidate = restored
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, item)| {
+            let produced = origins.get(index).and_then(|origin| origin.response)?;
+            if item["role"].as_str() != Some("assistant")
+                || produced <= turn_start_request
+                || produced > response_index
+            {
+                return None;
+            }
+            let text = message_content_text(item)?;
+            turn::has_visible_text(&text).then_some(index)
+        })?;
+    // live 的 `mark_last_assistant_stopped` 只动最后一行：若它已被 steer 转向，停止**不再
+    // 往更早的行回退**（返回 false）。恢复必须同口径——MUST NOT 跳过这一行去标更早的正文。
+    if steer_marked.contains_key(&candidate) {
+        return None;
+    }
+    Some(candidate)
 }
 
 /// 从留存 sidecar 投影出恢复面板的中断标注：返回「恢复项下标 → `PanelMessage.status`」。
@@ -2340,12 +2365,14 @@ fn last_turn_assistant_item(
 /// 只认 `turn_aborted`（D383「已停止」）与 `turn_steer_interrupted`（「已按你的消息转向」）
 /// 两类 sidecar——它们都是**响应落盘之后立刻写**的（[`turn::abort_turn`] /
 /// [`turn::steer_interrupt_turn`]），因此由文件序里最近的一条 `llm_response` 定位它描述的
-/// 那条响应，**不引入新的留存格式**。标注落位 / 可见性逐字对齐 live：
+/// 那条响应。标注落位 / 可见性逐字对齐 live：
 /// - steer：只在该响应产出了**可见正文**（[`turn::has_visible_text`]，trim 后非空）时标——
 ///   与 live 的 `steer_interrupt_turn` 落面板行、`steer_consumed.has_text` 同一判据；
 /// - 已停止：该响应正文**非空**（不 trim，live 的 `abort_turn` 口径）时标它自己的行；
-///   正文为空（中断落在工具执行段）时标的仍是 live 的「本轮最后一条 assistant 行」，绝不以
-///   「整个会话最后一行」代替——多响应轮因此落在正确的那一行上；
+///   正文为空（中断落在工具执行段）时标 live 的「本轮最后一条可见、未被转向的 assistant 行」
+///   （[`last_turn_assistant_item`]），绝不以「整个会话最后一行」代替；
+/// - 同一行两类标注争用：先收集全部 steer 标注（第一遍），停止回落跳过这些行（第二遍）——
+///   与 live 的 `mark_last_assistant_stopped` 的「不覆写 steer 行」同规则（评审 r1 P2-1）；
 /// - 旧留存没有 sidecar ⇒ 不产出任何标注（不报错、不推断）。
 fn restored_panel_marks(
     records: &[serde_json::Value],
@@ -2353,47 +2380,57 @@ fn restored_panel_marks(
     restored: &[serde_json::Value],
     origins: &[ItemOrigin],
 ) -> Vec<(usize, String)> {
-    let mut marks: Vec<(usize, String)> = Vec::new();
+    let mut marks: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+    // 第一遍：steer 标注——先确定「哪些行已被转向」，停止回落必须跳过它们。
     for (record_index, record) in records.iter().enumerate() {
-        let status = match record["kind"].as_str() {
-            Some("turn_aborted") => "stopped",
-            Some("turn_steer_interrupted") => turn::PANEL_STATUS_STEER_INTERRUPTED,
-            _ => continue,
-        };
+        if record["kind"].as_str() != Some("turn_steer_interrupted") {
+            continue;
+        }
         let Some(response_index) = preceding_response_index(records, record_index) else {
             continue;
         };
         let response_text = records[response_index]["text"].as_str().unwrap_or("");
-        let target = if status == turn::PANEL_STATUS_STEER_INTERRUPTED {
-            if !turn::has_visible_text(response_text) {
-                continue;
-            }
-            restored_assistant_item_of_response(restored, origins, response_index)
-        } else if !response_text.is_empty() {
-            match restored_assistant_item_of_response(restored, origins, response_index) {
-                Some(item) => Some(item),
-                None => turn_start_request_index(records, system, response_index).and_then(
-                    |turn_start| {
-                        last_turn_assistant_item(restored, origins, turn_start, response_index)
-                    },
-                ),
-            }
+        if !turn::has_visible_text(response_text) {
+            continue;
+        }
+        if let Some(item) = restored_assistant_item_of_response(restored, origins, response_index) {
+            marks
+                .entry(item)
+                .or_insert_with(|| turn::PANEL_STATUS_STEER_INTERRUPTED.to_string());
+        }
+    }
+    // 第二遍：停止标注（本行已有 steer 标注时不覆写——与 live 的裁决乙同规则）。
+    for (record_index, record) in records.iter().enumerate() {
+        if record["kind"].as_str() != Some("turn_aborted") {
+            continue;
+        }
+        let Some(response_index) = preceding_response_index(records, record_index) else {
+            continue;
+        };
+        let response_text = records[response_index]["text"].as_str().unwrap_or("");
+        let target = if !response_text.is_empty() {
+            restored_assistant_item_of_response(restored, origins, response_index).or_else(|| {
+                turn_start_request_index(records, system, response_index).and_then(|turn_start| {
+                    last_turn_assistant_item(restored, origins, turn_start, response_index, &marks)
+                })
+            })
         } else {
             turn_start_request_index(records, system, response_index).and_then(|turn_start| {
-                last_turn_assistant_item(restored, origins, turn_start, response_index)
+                last_turn_assistant_item(restored, origins, turn_start, response_index, &marks)
             })
         };
         if let Some(item) = target {
-            if !marks.iter().any(|(existing, _)| *existing == item) {
-                marks.push((item, status.to_string()));
-            }
+            // 停止走「写入」而非「保留已有」：正确性由 target 的选择保证（最后一条可见行若
+            // 已被 steer 转向则 target=None，绝不回退）。若去掉该选择规则而这里仍用 insert，
+            // 反向必红会立刻把转向标注覆写成「已停止」。
+            marks.insert(item, "stopped".to_string());
         }
     }
-    marks
+    marks.into_iter().collect()
 }
 
 /// 恢复派生文件种子里的标注（继承历史）——按「恢复项位置」落位（change
-/// fix-harness-restart-marks-dec08 的跨链持久化，design §9）。
+/// fix-harness-restart-marks-dec08 的跨链持久化，design §6）。
 ///
 /// 位置键是**恢复派生文件重建面上的项位置**：派生文件首条真实请求的 messages 前缀就是父文件
 /// 的恢复项序列，逐位相同，因此种子可以跨任意次重启 / 恢复接力。落地前 fail closed 校验：

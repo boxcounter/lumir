@@ -1711,6 +1711,13 @@ impl Session {
     /// 条数（`run_turn_for` 在 user 消息入队后记录）——只在 base 之后的消息里找，
     /// 此前轮次的历史消息绝不误标。返回是否标到了消息——中断发生在任何文本产出之前时
     /// 没有 assistant 消息可标，如实返回 false。
+    ///
+    /// **已被 steer 转向的行不覆写**（change fix-harness-restart-marks-dec08 评审 r1 P2-1，
+    /// Alex 裁决乙）：同一轮里先发生抢占（半截回答标 `steer_interrupted`）、随后续跑段没有
+    /// 可见正文就被停止时，本轮最后一条 assistant 行仍是那条被抢占行——停止在这里**没有切断
+    /// 任何可见正文**，SHALL 保持「已按你的消息转向」，MUST NOT 改标「已停止」（steer requirement
+    /// 明令被抢占的半截回答 MUST NOT 标注「已停止」）。返回 false 表示没有落下停止标注；
+    /// 恢复路径（`restored_panel_marks`）以同一规则产出同一结果。
     pub fn mark_last_assistant_stopped(&mut self, base: usize) -> bool {
         let Some(message) = self
             .panel
@@ -1722,6 +1729,9 @@ impl Session {
         else {
             return false;
         };
+        if message.status.as_deref() == Some(super::turn::PANEL_STATUS_STEER_INTERRUPTED) {
+            return false;
+        }
         message.status = Some("stopped".to_string());
         true
     }
@@ -2000,6 +2010,67 @@ mod tests {
 
     /// 测试用会话：留存句柄指向一个不会写盘的临时路径（`JsonlWriter::at_path` 惰性建文件，
     /// 本组用例只碰读数内存态，零磁盘副作用、零环境变量扰动——REVIEW.md 「测试污染真实环境」条）。
+    fn panel_message(role: &str, text: &str, status: Option<&str>) -> PanelMessage {
+        PanelMessage {
+            role: role.into(),
+            text: Some(text.into()),
+            reasoning: None,
+            summary: None,
+            name: None,
+            web_input: None,
+            status: status.map(str::to_string),
+            decision: None,
+            ts: 0,
+        }
+    }
+
+    /// 评审 r1 P2-1（Alex 裁决乙）：停止**不覆写**已被 steer 转向的行——同一轮里先抢占、
+    /// 随后无可见正文续跑段被停止时，本轮最后一条 assistant 行仍是那条被抢占行，停止没有
+    /// 切断任何可见正文，MUST NOT 改标「已停止」。
+    #[test]
+    fn stopped_mark_does_not_overwrite_steer_mark() {
+        let mut session = test_session();
+        session.push_panel(panel_message("user", "问", None));
+        let base = session.panel_len();
+        session.push_panel(panel_message(
+            "assistant",
+            "半截回答",
+            Some(crate::harness::turn::PANEL_STATUS_STEER_INTERRUPTED),
+        ));
+        assert!(
+            !session.mark_last_assistant_stopped(base),
+            "已被转向的行 MUST NOT 再落停止标注"
+        );
+        assert_eq!(
+            session.panel()[1].status.as_deref(),
+            Some(crate::harness::turn::PANEL_STATUS_STEER_INTERRUPTED),
+            "被抢占行的标注必须保持「已按你的消息转向」"
+        );
+        // 对照：未标记的后续 assistant 行照常承接停止标注（避免判据空过）。
+        session.push_panel(panel_message("assistant", "新的可见正文", None));
+        assert!(session.mark_last_assistant_stopped(base));
+        assert_eq!(session.panel()[2].status.as_deref(), Some("stopped"));
+        assert_eq!(
+            session.panel()[1].status.as_deref(),
+            Some(crate::harness::turn::PANEL_STATUS_STEER_INTERRUPTED),
+            "早先的转向标注不得被后续停止改动"
+        );
+    }
+
+    /// 评审 r1 P2-1 的白空档对照（live 侧）：只有空白字符的 steer 抢占**不落面板行**
+    /// （`steer_interrupt_turn` 只在可见正文时落行），因此本轮最后一条 assistant 行是有正文
+    /// 的那条，停止标注照常落在它上面。
+    #[test]
+    fn stopped_mark_lands_on_last_visible_assistant_row() {
+        let mut session = test_session();
+        session.push_panel(panel_message("user", "问", None));
+        let base = session.panel_len();
+        session.push_panel(panel_message("assistant", "本轮已有正文", None));
+        session.push_panel(panel_message("tool", "{\"ok\":true}", Some("done")));
+        assert!(session.mark_last_assistant_stopped(base));
+        assert_eq!(session.panel()[1].status.as_deref(), Some("stopped"));
+    }
+
     fn test_session() -> Session {
         Session::new(
             std::path::PathBuf::from("/tmp/lumir-m443-session-test"),

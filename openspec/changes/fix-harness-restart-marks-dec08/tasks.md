@@ -87,3 +87,23 @@
       native 项未勾，故 machine 判据不要求；归档前由编排方在 backlog 卫生腾行后补条目并复跑 docs-check）
 - [ ] 6.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /
       machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算
+
+## 7. 评审 r1 处置（changes-requested，tip a8a672ea）
+
+- [x] 7.1 P2-1（产品缺陷，Alex 裁决乙）：live `Session::mark_last_assistant_stopped` 不再覆写
+      已标 `steer_interrupted` 的行；恢复回落只认可见行、最后可见行被转向时不回退。live 单测
+      （session 两条 + steer_tests 两条真 turn 循环）与恢复单测（现场 1 / 现场 2 / 不回退）覆盖，
+      反向必红见 `rust-red-live-stop-overwrite.log` / `rust-red-restore-{stop-overwrite,invisible-target}.log`
+- [x] 7.2 P2-1 规格与设计：`发送与停止` + steer 两条 delta 各补「停止不覆写转向标注」「空白
+      抢占不承接停止标注」scenario 与正文；design §4 补 live 两处对齐规则
+- [x] 7.3 P2-2（测试 oracle）：场景 910 第二跳按「恢复后 mock 游标归 0」重写——第二跳发送后等
+      `responses[0]` 的三片收口（末片「后面还有。」），派生会话用该末片识别；fixture 去掉未消费
+      的第 4 条响应；场景头写明游标规则（不改产品行为）
+- [x] 7.4 P3-1（测试 oracle）：新增 `seeded_marks_validate_position_role_and_status`，越界 /
+      非 assistant / 未知 status 三个子条件各自可判红；补齐缺失红读数（thinking-only、legacy、
+      malformed、撤回派生、用例 11 合并）——红日志见 `.local/missions/fix-harness-restart-marks-dec08/rust-red-*.log`
+- [x] 7.5 P3-2（制品口径）：design §1/§2 旧表述改准（改 live 一处 + 新增种子记录）、proposal
+      「不影响的既有行为」去掉「不改 JSONL 记录格式」、harness.rs 的 design §9→§6 与
+      `resume_session` 文档补种子
+- [ ] 7.6 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests` + `withdraw_tests`（新 tip）
+

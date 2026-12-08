@@ -8,6 +8,9 @@
 #   ② 停止（turn_aborted，已产出内容标「已停止」）。重启后恢复该会话，两条标注都必须在场，
 #   且各落自己的半截回答行（不是「整个 transcript 只有一条」）。
 # - 恢复后仍须是「恢复视图」：会话名落回源会话首条用户消息（场景 106 的正观测），不是活着的前端状态。
+# - **第二跳的 mock 游标规则**（评审 r1 P2-2）：恢复会新建 Session，mock 脚本游标从 0 起
+#   （session.rs::new），因此第一次恢复后再发一轮弹的是 fixture 的 responses[0]（三片、
+#   片间隔 10 秒），不是「下一轮专用」的响应。步骤按这个规则写，不改产品游标行为。
 id: "910-harness-restart-marks"
 item: 910
 tier: core
@@ -175,7 +178,7 @@ steps:
       - label: 断言 ② 重启后「已停止」标注仍在（D383 的恢复面）
         ax: { has: "已停止" }
       - label: 两条标注各落自己的半截回答旁（steer 半截 → 转向标注，停止轮半截 → 已停止），不是整段只出一条
-        ax: { has: '/STEER910-PARTIAL[\\s\\S]*已按你的消息转向[\\s\\S]*STEER910-CONTINUE[\\s\\S]*STOP910-PARTIAL[\\s\\S]*已停止/' }
+        ax: { has: '/STEER910-PARTIAL[\s\S]*已按你的消息转向[\s\S]*STEER910-CONTINUE[\s\S]*STOP910-PARTIAL[\s\S]*已停止/' }
       - label: 两条未产出末片仍不在 transcript（恢复不伪造未产出内容）
         ax: { not: "后面还有。" }
       - shot: 03-重启恢复后-两条标注
@@ -192,16 +195,21 @@ steps:
     do: key
     key: enter
 
-  - name: 等这一轮回答到达
+  # 恢复会新建 Session（session.rs::new 的 mock 游标从 0 起），因此这一轮弹的是 fixture 的
+  # responses[0]（三片、片间隔 10 秒），不是「下一轮专用」的响应——步骤与断言按这个规则写，
+  # 不改产品游标行为（场景 106 的单响应 fixture 不能当先例：wrap 与重置无法区分）。
+  - name: 等这一轮按 responses[0] 分片全部到达（两段 10 秒片间隔，上界给 60 秒）
     do: waitFor
     waitFor:
-      has: ["CHAIN910 二次重启前的再一轮回答。"]
+      has: ["后面还有。"]
     timeoutMs: 60000
     expect:
       - label: 恢复派生文件已发布且带位置键控的标注种子（跨链持久化的落盘判据）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"kind":"panel_marks_seed"' }
-      - label: 派生文件首条请求含继承历史（q910-ORIG）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q910-ORIG/' }
+      - label: 派生文件首条请求含继承历史（q910-ORIG）与第二跳新消息（q910-CHAIN）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q910-ORIG.*q910-CHAIN/' }
+      - label: 第二跳这一轮是 responses[0] 的收口（只有它才产出末片「后面还有。」）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_response".*后面还有。/' }
 
   - name: 等回合收口
     do: waitFor
@@ -241,20 +249,20 @@ steps:
     do: clickInNode
     target: { name: "q910-ORIG" }
 
-  - name: 等第二次恢复完成（派生会话里应有二次重启前那一轮的回答）
+  - name: 等第二次恢复完成（派生会话里应有第二跳按 responses[0] 收口的那一轮）
     do: waitFor
     waitFor:
-      has: ["/AXPopUpButton \\(q910-ORIG/", "CHAIN910 二次重启前的再一轮回答。"]
+      has: ["/AXPopUpButton \\(q910-ORIG/", "后面还有。"]
     timeoutMs: 30000
     expect:
-      - label: 命中的是恢复派生会话（只有它带第三轮回答）
-        ax: { has: "CHAIN910 二次重启前的再一轮回答。" }
+      - label: 命中的是恢复派生会话（只有它带第二跳按 responses[0] 收口的末片「后面还有。」）
+        ax: { has: "后面还有。" }
       - label: 断言 ① 2 跳恢复链后 steer 标注仍在（种子 ∪ 本文件 sidecar 的合并结果）
         ax: { has: "已按你的消息转向" }
       - label: 断言 ② 2 跳恢复链后「已停止」标注仍在
         ax: { has: "已停止" }
       - label: 两条标注仍各落自己的半截回答旁（不是整段只出一条）
-        ax: { has: '/STEER910-PARTIAL[\\s\\S]*已按你的消息转向[\\s\\S]*STEER910-CONTINUE[\\s\\S]*STOP910-PARTIAL[\\s\\S]*已停止/' }
+        ax: { has: '/STEER910-PARTIAL[\s\S]*已按你的消息转向[\s\S]*STEER910-CONTINUE[\s\S]*STOP910-PARTIAL[\s\S]*已停止/' }
       - shot: 04-二次重启后-标注仍在
 ---
 
@@ -289,7 +297,8 @@ assistant 行 `status` 恒为空，「已停止」（D383）与「已按你的�
   恢复伪造了未产出内容（或停止 / 抢占没有真的收流）。
 - **第二跳的判据是「派生文件被真正恢复」**：恢复后发一轮才会发布派生文件（惰性发布），因此第二跳
   前必须先发送并断言 `"kind":"panel_marks_seed"` 已落盘；二次重启后点会话浮层**首行**（同名两行里
-  派生会话活动更新、排在首位），并用只有派生会话才有的第三轮回答确认点对了行。
+  派生会话活动更新、排在首位），并用只有派生会话才有的末片「后面还有。」确认点对了行（该串只由
+  第二跳那轮 responses[0] 的完整收口产出）。
 
 ## 已知边界（如实登记）
 

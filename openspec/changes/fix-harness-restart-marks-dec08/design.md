@@ -7,9 +7,11 @@
 `restored_panel_messages` 产出 assistant 行时 `status` 恒为 `None`，因此 live 面两种中断标注
 （`stopped` / `steer_interrupted`）在重启后消失。
 
-本 change 只改恢复投影，不改 live、不改留存格式、不改记录时机。
+本 change 改恢复投影，另改**一处 live 收口规则**（停止不覆写已被 steer 转向的行，评审 r1
+P2-1 / Alex 裁决乙），并新增一条 `panel_marks_seed` 记录承载恢复派生文件的继承标注
+（§6）。既有 `llm_request` / `llm_response` 的记录格式与记录时机不变。
 
-## 2. 为什么现有 sidecar 已经够用（不需要新持久化格式）
+## 2. 为什么本文件内的 sidecar 已经够用（跨链另加种子，见 §6）
 
 `turn_aborted` 由 `turn::abort_turn` 写、`turn_steer_interrupted` 由 `turn::steer_interrupt_turn`
 写，二者都在**本轮响应已经 `record_llm_response` 落盘之后**立刻写（`turn.rs` 的响应落盘点在
@@ -18,6 +20,8 @@
 request id 或 call id。
 
 旧留存没有这两类 sidecar ⇒ 不产出标注（与「旧快照空正文轮不渲染」同口径），不需要迁移。
+跨文件（恢复派生文件）无法复用这个「最近前序响应」键——派生文件不复制旧响应记录，故另加一条
+位置键控的种子记录（§6），sidecar 本身不补行身份。
 
 ## 3. 行定位：从「产出该响应的 wire 项」出发
 
@@ -39,7 +43,7 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 |---|---|---|
 | `turn_steer_interrupted` | 产出该响应的 assistant 项 | 该响应 `text` 经 `turn::has_visible_text`（`trim` 后非空）为真；否则不标 |
 | `turn_aborted`，响应有非空 `text` | 产出该响应的 assistant 项 | 非空即标（**不 trim**，与 live `abort_turn` 的 `!assistant_text.is_empty()` 同口径） |
-| `turn_aborted`，响应 `text` 为空 | 被中断轮**最后一条** assistant 项 | 无候选则不标（live `mark_last_assistant_stopped` 的 `base` 语义） |
+| `turn_aborted`，响应 `text` 为空 | 被中断轮**最后一条可见、且未被 steer 标注**的 assistant 项 | 无候选则不标；若最后一条可见行已被 steer 转向，**不回退**到更早的行（与 live 同规则） |
 
 「被中断轮」的边界由一个纯函数 `turn_start_request_index` 推出：轮次在新一轮首条用户消息处
 开始，而「下一个请求是否同一轮」只能由上一响应的收口形态判定——
@@ -52,6 +56,17 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 这条规则让「中断落在工具执行段」的回落标注**不会**回到上一轮的 assistant 行（REVIEW.md
 「多响应轮必须落对行」的直接判据；用例 `stopped_mark_falls_back_to_last_assistant_of_the_aborted_turn_only`
 用前一基础轮 + 同轮前一段正文构造，前置轮的行必须保持 `None`）。
+
+**与 live 的两处对齐（评审 r1 P2-1 / Alex 裁决乙）**：
+
+1. **停止不覆写 steer 标注**：live 的 `Session::mark_last_assistant_stopped` 找到本轮最后一条
+   assistant 行后，若它已是 `steer_interrupted`，直接返回 false、不写 `stopped`（停止段没有
+   可见正文时没有切断任何可见正文；steer requirement 明令被抢占的半截回答 MUST NOT 标注
+   「已停止」）。恢复面同规则：被抢占行保持转向标注，且**不回退**到更早的可见行。
+2. **回落只认可见行**：live 面板里没有「只有空白字符的 steer 抢占行」（`steer_interrupt_turn`
+   只在可见正文时落行），恢复面的 input 里却有这个项；因此回落选择 MUST 跳过
+   `has_visible_text` 为假的项，否则标注会落在前端不渲染的空白行上（用户看到的「已停止」
+   消失）。
 
 ## 5. 单一真源
 
@@ -122,17 +137,29 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
   10. 3 跳恢复链逐跳断言 → 标注每跳都在（种子逐跳重写）；
   11. 继承种子 + 派生文件新停止 sidecar → 两条标注按各自行合并；
   12. 非法种子（越界 / 非 assistant 位置 / 未知 status）→ 忽略、恢复不报错、不误标；
+       三个子条件各自有区分度（`seeded_marks_validate_position_role_and_status`）；
   13. 撤回派生文件（`withdraw_seed` + `panel_marks_seed`，无 llm_request）→ 标注接回；
-  14. 撤回写侧：前缀面板与重建面逐行对齐时按位置接回；对不齐时 fail closed（`withdraw_tests`）。
+  14. 撤回写侧：前缀面板与重建面逐行对齐时按位置接回；对不齐时 fail closed（`withdraw_tests`）；
+  15. **停止不覆写转向（评审 r1 P2-1）**：live（session 单测 + 真 turn 循环）与恢复两条通道：
+      现场 1 被抢占行为本轮最后一条可见行 → 停止保持转向、不落停止标注；现场 2 只有空白字符的
+      抢占行不落 live 面板 / 恢复回落跳过它 → 停止标最后一条可见行；另有「不得回退到更早可见行」
+      的恢复用例（`stop_does_not_reach_back_past_a_steer_marked_tail`）。
 - **反向必红**（逐条实测，读数落 `.local/missions/fix-harness-restart-marks-dec08/`）：
   - 去掉「sidecar → 响应」的投影（直接返回空 marks）⇒ 用例 1/2/5/6 必红；
   - 把 steer 的可见性判据从 `has_visible_text` 改成恒真 ⇒ 用例 3 必红；
   - 把「产出该响应的行」换成「整轮最后一条 assistant 行」⇒ 用例 2（多响应）必红；
   - 把轮次边界检查去掉 ⇒ 用例 7 的前置轮行被误标、必红；
-  - 发布恢复派生文件时不写种子 ⇒ 用例 9/10 第 2 跳起必红；
-  - 恢复时忽略种子 ⇒ 用例 9/10/11 必红；
-  - 合并时丢掉本文件 sidecar 投影 ⇒ 用例 11 必红；
-  - 撤回时不写种子 ⇒ 用例 13 必红；撤回对齐检查去掉 ⇒ 用例 14 的对不齐分支必红。
+  - 发布恢复派生文件时不写种子 ⇒ 用例 9/10 第 2 跳起必红（`rust-red-chain-seed-not-written.log`）；
+  - 恢复时忽略种子 ⇒ 用例 9/10/11/13 与种子校验必红（`rust-red-chain-seed-not-read.log`）；
+  - 合并时丢掉本文件 sidecar 投影 ⇒ 用例 11 必红（`rust-red-merge-drops-sidecar.log`）；
+  - 撤回时不写种子 ⇒ 撤回种子用例必红；撤回对齐检查去掉 ⇒ 用例 14 的对不齐分支必红；
+  - 种子校验三个子条件分别删掉 ⇒ 对应用例 12 子用例必红（`rust-red-seed-{role,range,status}-check.log`）；
+  - 去掉 live 的「停止不覆写转向」守卫 ⇒ live 两用例必红（`rust-red-live-stop-overwrite.log`）；
+  - 去掉恢复的「转向行不回退」规则 ⇒ 现场 1 与不回退用例必红
+    （`rust-red-restore-stop-overwrite.log`）；
+  - 去掉恢复回落的可见行过滤 ⇒ 空白现场 2 必红（`rust-red-restore-invisible-target.log`）；
+  - 让只有思考的被抢占轮回退到可见行 ⇒ 用例 4 必红（`rust-red-thinking-only-fallback.log`）；
+  - 无 sidecar 时凭空造一个停止标注 ⇒ 用例 8 必红（`rust-red-legacy-fabricated-mark.log`）。
 - **验收场景 910**：同一会话先制造 steer 抢占（`turn_steer_interrupted`）再制造停止
   （`turn_aborted`），重启 app 后从会话浮层恢复、断言两条标注都在且按序落各自的半截回答；
   再发一轮 → 二次重启 → 恢复**派生文件**，断言两条标注仍在（≥2 跳）。本批**未跑真机**，
