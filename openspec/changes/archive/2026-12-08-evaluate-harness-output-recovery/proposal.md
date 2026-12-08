@@ -167,4 +167,4 @@
 | released | 不适用 | — |
 | machine PASS | 是（制品层） | validate / docs-check / archive-check 读数见上文第 5 条；实验分支各自的离线判据见 tasks 第 5–6 组 |
 | native PASS | 不适用（第 8 组不执行） | tasks 8.1 |
-| archived | 否：待归档 | 归档后回填 |
+| archived | 是 | 归档提交 `44e8bbeb`；`--archived` 2026-12-08 13:51 PASS（0 条 MODIFIED；新建 capability `harness-tool-evaluation`，Purpose 已手写） |
