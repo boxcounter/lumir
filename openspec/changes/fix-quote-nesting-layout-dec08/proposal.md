@@ -41,7 +41,7 @@
 ## 待裁（Alex）
 
 - **嵌套竖线的观感**（审美，Alex 定）：候选 A（推荐）每层同一条 2px `--border` 竖线，与 HTML 嵌套 blockquote、harness pane 同口径；候选 B 外层竖线减淡为 `--border-soft`、只有最内层是 `--border`。两者几何完全相同，只差 `theme.ts` 里 `--lp-outer-bar-quote` 一个值。当前实现 = A。前后对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png` / `sbs-looks-dark.png`（左 修复前 / 中 A / 右 B）。
-- **像素基线**：见节点 2 记录的预期变化清单（门禁拦下的与容差内变化的分列）；`--update` 等 Alex 过目。
+- **像素基线**：无预期变化。现有整页 / 元素基线里没有嵌套引用、列表项内引用或容器内 lazy 行的输入（全仓 fixture 与场景内联源码检索），单层顶层引用 / callout 的 DOM 与计算样式逐值不变；`scripts/gate.sh visual` 在默认容差下全绿（见节点 2 记录）。不需要 `--update`。若 Alex 选候选 B，同样不影响任何既有基线。
 
 ## 节点 2：归档记录（实现完成后填写）
 
@@ -52,8 +52,8 @@
 |---|---|---|
 | implemented | 否：分支待评审合并 | 〔待填〕 |
 | released | 否 | 本批不打包 |
-| machine PASS | 否：待像素基线裁决 | 〔待填〕 |
-| native PASS | 否：未跑 | 〔待填〕 |
+| machine PASS | 是（分支 tip，合并前） | `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（visual-regression 2175 passed / 13 skipped）；日志 `.local/reviews/fix-quote-nesting-layout-dec08/gate-visual.log`、`gate-visual-regression-full.log` |
+| native PASS | 不适用 | 纯渲染几何，判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`property-fix-final-webkit.log`）；未跑真机 WKWebView 场景 |
 | archived | 否：待归档（链序在 `fix-quote-list-indent-dec08` 之后） | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
