@@ -342,6 +342,7 @@ function innerContent(tag: string): string[] {
     `${tag}-para paragraph inside the container.`,
     `${LAZY_INNER}${tag}-plzi lazy paragraph line without the inner marker`,
     `${LAZY_ALL}${tag}-plza lazy paragraph line without any prefix`,
+    "", `${tag}-par2 second paragraph inside the container.`,
     "", `- ${tag}-lzi lazy owner item`, `${tag}-lazy lazy continuation line`,
   ];
   for (const shape of NEST_SHAPES) {
@@ -408,6 +409,9 @@ for (let i = 0; i < CHAINS.length; i += BATCH) BATCHES.push(CHAINS.slice(i, i + 
 
 interface ChainRead {
   readonly paraX: number;
+  /** 第二段的首字符 x：N3–N5 的「链内容左缘」对照。第一段可能就在 M / O 的项首行上，WebKit 把
+   *  widget 之后的首字形按整像素绘制（0.78px），拿它当对照会把这份吸附差摊到所有相对判据上。 */
+  readonly par2X: number;
   readonly lazyX: number;
   /** 段落 lazy 续行（N5）：省掉最内层 `>` / 整行无前缀。 */
   readonly plziX: number;
@@ -507,6 +511,7 @@ async function readChains(page: Page, tags: readonly string[], markerLines: Reco
       }
       out[tag] = {
         paraX: paraRects[0].left,
+        par2X: glyphRects(lineOf(`${tag}-par2`))[0].left,
         lazyX: glyphRects(lineOf(`${tag}-lazy`))[0].left,
         plziX: glyphRects(lineOf(`${tag}-plzi`))[0].left,
         plzaX: glyphRects(lineOf(`${tag}-plza`))[0].left,
@@ -598,7 +603,7 @@ for (const [index, batch] of BATCHES.entries()) {
     }
     const reads = await readChains(page, ["rT", ...tags], markerLines);
     const top = reads.rT;
-    expect(Math.abs(top.lazyX - top.paraX), "顶层 lazy 行首字符 == 顶层段落 x（L1 对照，修复前后逐值不变）").toBeLessThanOrEqual(TOL);
+    expect(Math.abs(top.lazyX - top.par2X), "顶层 lazy 行首字符 == 顶层段落 x（L1 对照，修复前后逐值不变）").toBeLessThanOrEqual(TOL);
     for (const chain of batch) {
       const tag = chainTag(chain);
       const r = reads[tag];
@@ -623,9 +628,10 @@ for (const [index, batch] of BATCHES.entries()) {
         const got = bars[i];
         expect.soft(got !== undefined && Math.abs(got - want) <= 1.5, `${where}：N2 第 ${i + 1} 条竖线左缘 == 顶层 + 外层 Σd（实测 ${got === undefined ? "无" : (got - ref.T).toFixed(1)}，期望 ${(want - ref.T).toFixed(1)}）`).toBe(true);
       }
-      expect.soft(Math.abs(r.lazyX - r.paraX), `${where}：N4 lazy 行首字符 == 链内段落 x（实测差 ${(r.lazyX - r.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
-      expect.soft(Math.abs(r.plziX - r.paraX), `${where}：N5 段落 lazy 续行（省最内层 >）首字符 == 链内段落 x（实测差 ${(r.plziX - r.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
-      expect.soft(Math.abs(r.plzaX - r.paraX), `${where}：N5 段落 lazy 续行（无前缀）首字符 == 链内段落 x（实测差 ${(r.plzaX - r.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      expect.soft(Math.abs(r.par2X - expectedX), `${where}：N1 第二段首字符 x == 顶层 + Σd（实测 ${(r.par2X - ref.T).toFixed(2)}，期望 ${(expectedX - ref.T).toFixed(2)}）`).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(r.lazyX - r.par2X), `${where}：N4 lazy 行首字符 == 链内容左缘（实测差 ${(r.lazyX - r.par2X).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      expect.soft(Math.abs(r.plziX - r.par2X), `${where}：N5 段落 lazy 续行（省最内层 >）首字符 == 链内容左缘（实测差 ${(r.plziX - r.par2X).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      expect.soft(Math.abs(r.plzaX - r.par2X), `${where}：N5 段落 lazy 续行（无前缀）首字符 == 链内容左缘（实测差 ${(r.plzaX - r.par2X).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
       for (const [i, k] of chain.entries()) {
         if (k !== "M" && k !== "O") continue;
         const m = r.markers[`${tag}-sib${i}`];
@@ -640,7 +646,7 @@ for (const [index, batch] of BATCHES.entries()) {
         const got = r.items[item];
         const base = top.items[item];
         const label = `${where} · ${item}`;
-        expect.soft(Math.abs((got.markerLeft - r.paraX) - (base.markerLeft - top.paraX)), `${label}：N3/G2 (marker − 链内段落 x) == 顶层同项（实测 ${(got.markerLeft - r.paraX).toFixed(2)}，顶层 ${(base.markerLeft - top.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+        expect.soft(Math.abs((got.markerLeft - r.par2X) - (base.markerLeft - top.par2X)), `${label}：N3/G2 (marker − 链内容左缘) == 顶层同项（实测 ${(got.markerLeft - r.par2X).toFixed(2)}，顶层 ${(base.markerLeft - top.par2X).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
         expect.soft(Math.abs((got.bodyX - got.markerLeft) - (base.bodyX - base.markerLeft)), `${label}：N3/G3 (正文 − marker) == 顶层同项`).toBeLessThanOrEqual(TOL);
         if (long) {
           expect.soft(got.wrapX, `${label}：N3/G4 长项应折到第二视觉行`).not.toBeNull();
