@@ -611,7 +611,11 @@ export type HarnessEvent = HarnessEventEnvelope &
     // error 的可选 `retry`（change add-harness-turn-retry-nov23 design §6.1）：后端唯一分类
     // 判可重试时在场（`{turn:N}`），不可重试时**缺键**。前端 MUST NOT 按 code / 文案自行
     // 判断可重试性——缺键即不渲染动作。
-    | { type: "error"; code: string; message: string; retry?: { turn: number } }
+    //
+    // error 的可选 `params`（change add-harness-anthropic-messages-dec08，评审 r2 P2-2）：**只有**文案
+    // 模板带占位的 code 才在场（目前仅 `harness_cache_control_rejected`：`provider` / `detail`），
+    // 交给 `errorText` 插值；其余 code 缺键，事件形态不变。
+    | { type: "error"; code: string; message: string; retry?: { turn: number }; params?: Record<string, string> }
     | { type: "aborted" }
   );
 

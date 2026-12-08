@@ -204,6 +204,8 @@ pub struct TurnOutput {
     pub calls: Vec<ToolCall>,
     pub usage: Option<Usage>,
     pub error: Option<TurnError>,
+    /// 响应的 stop_reason（可选；目前只有 anthropic_messages 方言给出，随 `llm_response` 留存）。
+    pub stop_reason: Option<String>,
 }
 
 impl TurnOutput {
@@ -322,6 +324,10 @@ pub struct TurnError {
     pub body_truncated: bool,
     /// 服务端 request id（响应头优先，body 兜底；都没有则 None）。
     pub request_id: Option<String>,
+    /// 上屏文案的插值参数（change add-harness-anthropic-messages-dec08，评审 r2 P2-2）：**只有**
+    /// 文案模板带占位的 code 才填（目前仅 `harness_cache_control_rejected`：`provider` / `detail`）；
+    /// 随 error 事件的可选 `params` 键下发，前端交给 `errorText`。其余 code 恒空 ⇒ 事件形态不变。
+    pub params: std::collections::BTreeMap<String, String>,
 }
 
 impl TurnError {
@@ -343,6 +349,18 @@ impl TurnError {
     /// 显式声明稳定类别（构造点的唯一设置方式）。
     pub fn with_kind(mut self, kind: FailureKind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    /// 附上屏文案参数（见 [`TurnError::params`]）。
+    pub fn with_params<K: Into<String>, V: Into<String>>(
+        mut self,
+        params: impl IntoIterator<Item = (K, V)>,
+    ) -> Self {
+        self.params = params
+            .into_iter()
+            .map(|(key, value)| (key.into(), value.into()))
+            .collect();
         self
     }
 }
@@ -378,7 +396,7 @@ const REQUEST_ID_HEADERS: &[&str] = &[
 ];
 
 /// 按 [`ERROR_BODY_MAX_CHARS`] 截断错误 body，返回 (截断后的文本, 是否截断过)。
-fn truncate_error_body(text: &str) -> (String, bool) {
+pub(super) fn truncate_error_body(text: &str) -> (String, bool) {
     if text.chars().count() <= ERROR_BODY_MAX_CHARS {
         return (text.to_string(), false);
     }
@@ -386,7 +404,7 @@ fn truncate_error_body(text: &str) -> (String, bool) {
 }
 
 /// 从响应头取 request id（候选名见 [`REQUEST_ID_HEADERS`]）。
-fn request_id_from_headers(headers: &reqwest::header::HeaderMap) -> Option<String> {
+pub(super) fn request_id_from_headers(headers: &reqwest::header::HeaderMap) -> Option<String> {
     REQUEST_ID_HEADERS.iter().find_map(|name| {
         headers
             .get(*name)
@@ -396,7 +414,7 @@ fn request_id_from_headers(headers: &reqwest::header::HeaderMap) -> Option<Strin
 }
 
 /// 从错误 body 的 JSON 里取 request id（顶层 `request_id` 或 `error.request_id`，两家常见形态）。
-fn parse_request_id(text: &str) -> Option<String> {
+pub(super) fn parse_request_id(text: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     ["request_id", "request-id"].iter().find_map(|key| {
         value
@@ -434,6 +452,7 @@ fn http_error_turn_error(
         raw_body: Some(raw_body),
         body_truncated,
         request_id: header_request_id.or_else(|| parse_request_id(text)),
+        params: Default::default(),
     }
 }
 
@@ -442,7 +461,7 @@ fn http_error_turn_error(
 /// provider 原始 code 在这里出现一次即止（边界归一）：此后分类器与前端都只读类别。发送失败
 /// （连接 / DNS / 超时）归一为 `NetworkSend`；附件展开失败归一为 `Attachment`；其余留
 /// `Internal`（不可重试）。
-fn client_error_kind(error: &CommandError) -> FailureKind {
+pub(super) fn client_error_kind(error: &CommandError) -> FailureKind {
     match error.code.as_str() {
         "harness_network_failed" => FailureKind::NetworkSend,
         "harness_image_read_failed" | "harness_image_name_invalid" => FailureKind::Attachment,
@@ -510,7 +529,17 @@ const GENERIC_PRESET: ProtocolPreset = ProtocolPreset {
         "supports only 256k context",
         "context length",
         "too many tokens",
+        // anthropic_messages 方言（design D9）：见 ANTHROPIC_PRESET。
+        "prompt is too long",
+        "request_too_large",
     ],
+};
+
+/// anthropic 预设（[Context windows](https://platform.claude.com/docs/en/build-with-claude/context-windows)：
+/// 输入本身超窗 ⇒ 400 invalid_request_error「prompt is too long」；
+/// [Errors](https://platform.claude.com/docs/en/api/errors)：413 request_too_large）。
+const ANTHROPIC_PRESET: ProtocolPreset = ProtocolPreset {
+    overflow_indicators: &["prompt is too long", "request_too_large"],
 };
 
 /// 按预设取协议表（**唯一**入口）：行为由 preset 决定，不由 id 猜。mock 不经过 HTTP，
@@ -521,12 +550,13 @@ pub fn protocol_preset(preset: crate::config::ProviderPreset) -> &'static Protoc
     match preset {
         ProviderPreset::Kimi => &KIMI_PRESET,
         ProviderPreset::Deepseek => &DEEPSEEK_PRESET,
+        ProviderPreset::Anthropic => &ANTHROPIC_PRESET,
         ProviderPreset::Generic | ProviderPreset::Mock => &GENERIC_PRESET,
     }
 }
 
 /// 判定错误是否上下文超限（按 provider 特征串）。
-fn is_overflow(preset: &ProtocolPreset, code: &str, message: &str) -> bool {
+pub(super) fn is_overflow(preset: &ProtocolPreset, code: &str, message: &str) -> bool {
     let haystack = format!("{code} {message}").to_lowercase();
     preset
         .overflow_indicators
@@ -539,9 +569,14 @@ fn is_overflow(preset: &ProtocolPreset, code: &str, message: &str) -> bool {
 /// 两串列表（第二事实源，REVIEW.md 「同一语义两处真源」条），且漏掉了 M463 给 kimi 补的 coding 端点话术
 /// 「model token limit」——那条形态在 mock 驱动下因此永远判不出 overflow。
 fn is_overflow_any(code: &str, message: &str) -> bool {
-    [&KIMI_PRESET, &DEEPSEEK_PRESET, &GENERIC_PRESET]
-        .iter()
-        .any(|preset| is_overflow(preset, code, message))
+    [
+        &KIMI_PRESET,
+        &DEEPSEEK_PRESET,
+        &ANTHROPIC_PRESET,
+        &GENERIC_PRESET,
+    ]
+    .iter()
+    .any(|preset| is_overflow(preset, code, message))
 }
 
 /// LLM 调用入参（owned：会话历史每轮本就整体序列化，克隆成本已在关键路径上）。
@@ -624,6 +659,11 @@ pub trait LlmClient: Send {
     fn take_wire_diagnostics(&mut self) -> Vec<WireDiagnostic> {
         Vec::new()
     }
+
+    /// 会话的「思考下限」（change add-harness-anthropic-messages-dec08 design D10）：下标小于它的
+    /// reasoning 项不再带 Anthropic 思考块。turn 在每次请求前把会话值写进来；缺省 no-op
+    ///（只有 anthropic_messages 方言消费）。
+    fn set_thinking_floor(&mut self, _floor: usize) {}
 
     /// mock：一次子运行在脚本里预分配的连续区间长度（design §18「并行时按 run 预分配区段」）。
     /// 父回合在启动 `task` 时按它前进游标，子运行只在自己的区间内弹。真 provider 无此概念，
@@ -848,6 +888,31 @@ fn network_client(
     // config-only——M381 起缺省不回落内置表）——client 构建时冻结进 client。
     let effort_supported = config.effort_supported(provider, model);
     match wire_api {
+        WireApi::AnthropicMessages => {
+            // 缓存开关与 max_tokens 是 provider 条目级可选键（design D7 / D12），缺省值由 config 常量
+            // 给出；命名调用等其它装配口经本函数共用同一份读取（单一真源）。
+            let entry = config.provider_entry(provider);
+            Box::new(super::anthropic::AnthropicMessagesClient::new(
+                super::anthropic::AnthropicParams {
+                    http,
+                    endpoint: format!("{base}/v1/messages"),
+                    api_key: api_key.to_string(),
+                    model: model.to_string(),
+                    effort_supported,
+                    display_summarized: provider_preset == crate::config::ProviderPreset::Anthropic,
+                    prompt_cache: entry
+                        .map(|e| e.prompt_cache)
+                        .unwrap_or(crate::config::DEFAULT_PROMPT_CACHE),
+                    max_tokens: entry
+                        .map(|e| e.max_tokens)
+                        .unwrap_or(crate::config::DEFAULT_ANTHROPIC_MAX_TOKENS),
+                    vault_id: vault_id.to_string(),
+                    preset,
+                    provider: provider.to_string(),
+                    cache_switchable: provider_preset != crate::config::ProviderPreset::Anthropic,
+                },
+            ))
+        }
         WireApi::ChatCompletions => Box::new(ChatCompletionsClient {
             http,
             endpoint: format!("{base}/chat/completions"),
@@ -1111,7 +1176,9 @@ impl ResponsesClient {
     /// ——发送前唯一的展开点，展开失败（附件缺失等）即 Err（调用侧以人话错误收口，
     /// MUST NOT 发出静默缺图的请求）。
     fn wire_body(&self, request: &Request) -> Result<serde_json::Value, CommandError> {
-        let input = super::attachments::expand_image_refs(&request.input, &self.vault_id)?;
+        let mut input = super::attachments::expand_image_refs(&request.input, &self.vault_id)?;
+        // 发送边界剥除 anthropic 思考载荷（design D6）：无该键的项恒等。
+        super::anthropic::strip_anthropic_payload(&mut input);
         let mut body = serde_json::json!({
             "model": self.model,
             "instructions": request.system,
@@ -1212,7 +1279,7 @@ fn parse_sse(
 /// 协议终态 / 在途停止 / 正常 EOF / 读错误——四类**必须可区分**。旧实现把读错误与断开都
 /// 静默 `break`、无终态 EOF 按正常完成收尾，截断回答因此静默通过。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StreamEnd {
+pub(super) enum StreamEnd {
     /// 收到协议终态（Responses 的 `response.*` 终态事件 / Chat 的 `[DONE]` 或 usage 末帧）
     /// 或 provider 报错帧（`response.failed` / 流内 `error`）。
     Terminal,
@@ -1246,7 +1313,7 @@ enum SseItem {
 ///（[`parse_sse_reader`]），chat 的帧没有事件名、只有裸 `data:`（[`parse_chat_sse_reader`]）。
 ///
 /// 结束原因可区分（change add-harness-turn-retry-nov23）：见 [`StreamEnd`]。
-fn pump_sse<R: BufRead + Send + 'static>(
+pub(super) fn pump_sse<R: BufRead + Send + 'static>(
     reader: R,
     sink: &dyn StreamSink,
     mut handle: impl FnMut(&str, &str) -> bool,
@@ -1336,7 +1403,7 @@ fn pump_sse<R: BufRead + Send + 'static>(
 /// `ReadError` → `StreamTransport`；`Eof` 且无协议终态 → `StreamMissingTerminal`。
 /// 两者都保留已收正文 / 思考 / 调用，但设置 `output.error`（可见错误）。
 /// `Terminal` / `Aborted` 不动（终止帧自己已带 error / 正常完成；在途停止不是错误）。
-fn apply_stream_end(output: &mut TurnOutput, end: StreamEnd, terminal_seen: bool) {
+pub(super) fn apply_stream_end(output: &mut TurnOutput, end: StreamEnd, terminal_seen: bool) {
     match end {
         StreamEnd::Terminal | StreamEnd::Aborted => {}
         StreamEnd::Eof if !terminal_seen => {
@@ -1515,6 +1582,11 @@ pub fn normalize_reasoning_item(item: &serde_json::Value) -> serde_json::Value {
     }
     if let Some(blob) = item.get("encrypted_content").and_then(|v| v.as_str()) {
         out["encrypted_content"] = serde_json::Value::String(blob.to_string());
+    }
+    // anthropic_messages 方言的思考块载荷（signature 等，design D6）：不透明、原样保留——白名单
+    // 不放行它，签名会在入队 / 恢复归一时被静默剥掉，下一轮回放必 400。
+    if let Some(payload) = item.get(super::anthropic::ANTHROPIC_KEY) {
+        out[super::anthropic::ANTHROPIC_KEY] = payload.clone();
     }
     out
 }
@@ -2268,6 +2340,7 @@ impl ChatStreamState {
                 .collect(),
             usage: self.usage,
             error: self.error,
+            stop_reason: None,
         }
     }
 }
@@ -2763,6 +2836,7 @@ impl LlmClient for MockClient {
                 cache_write_tokens: u.cache_write_tokens,
             }),
             error: None,
+            stop_reason: None,
         };
         // 分片产出：思考分片先于正文（与真 provider 的事件序一致，design §3），逐片即时转发
         // （M369 真流式）。`chunk_delay_ms` 给每段间隔加上可中断的节拍——停止请求在间隔里被

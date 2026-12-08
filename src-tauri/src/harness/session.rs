@@ -1059,6 +1059,10 @@ pub struct Session {
     restored_withdraw_target: Option<WithdrawTarget>,
     /// 本会话是从哪一份源恢复出来的占用（`None` = 不是恢复出来的）。随会话丢弃释放。
     resume_claim: Option<ResumeClaim>,
+    /// Anthropic 思考块的「思考下限」（change add-harness-anthropic-messages-dec08 design D10）：
+    /// 下标小于它的 reasoning 项发送时不带思考块。**只在内存里**——恢复后丢失，首个请求若再触发
+    /// 前缀校验失败就再兜底一次（成本一次重发）。0 = 无下限。
+    thinking_floor: usize,
     /// 运行中注入的**收件箱**（change add-harness-steer-message-dec06，design §2.1）：按到达顺序
     /// 排列，消费之前 MUST NOT 写 `input` / 面板 / JSONL。轮首 drain、收口时转新一轮。
     pending_steer: Vec<PendingSteer>,
@@ -1131,6 +1135,7 @@ impl Session {
             withdraw_target: None,
             restored_withdraw_target: None,
             resume_claim: None,
+            thinking_floor: 0,
             pending_steer: Vec::new(),
             steer_seq: 0,
             steer_requests: HashMap::new(),
@@ -1297,6 +1302,16 @@ impl Session {
         &self.system
     }
 
+    /// Anthropic 思考下限（见字段注释）；turn 每次请求前写给 client。
+    pub fn thinking_floor(&self) -> usize {
+        self.thinking_floor
+    }
+
+    /// 前缀校验兜底发生后记下新的下限（只增不减：旧项的思考块一旦失效就一直失效）。
+    pub fn raise_thinking_floor(&mut self, floor: usize) {
+        self.thinking_floor = self.thinking_floor.max(floor);
+    }
+
     /// 当前思考程度档位（请求构造读它，见 [`super::turn`] 的 `build_request`）。
     pub fn thinking_effort(&self) -> ThinkingEffort {
         self.thinking_effort
@@ -1454,6 +1469,10 @@ impl Session {
         // 历史被整体替换（压缩 / 恢复）：旧下标不再指向原项，撤回目标随之失效。
         self.withdraw_target = None;
         self.restored_withdraw_target = None;
+        // Anthropic 思考下限同理（评审 r1 P2-1）：它记的是旧历史里的下标，压缩后新历史的下标
+        // 指向无关项——不清零，会把压缩后正在进行的工具回合里的思考块静默丢掉（官方要求工具
+        // 回合内必须原样回放思考块，违反时静默降质）。
+        self.thinking_floor = 0;
     }
 
     /// 面板消息入队（`ts` 由构造点用 [`super::jsonl::unix_secs_now`] 打戳——入会话时刻即构造时刻）。
