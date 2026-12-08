@@ -216,7 +216,7 @@ export const livePreviewTheme = EditorView.theme({
   // 行写自己的值（同名变量、同特异性、规则在后 ⇒ 引用内 callout 取 callout 的内距，与
   // paddingLeft 的胜出方一致）。顶层行不带这个变量（fallback 0）。
   ".cm-line.cm-lp-quote-line": {
-    borderLeft: "var(--lp-quote-bar) solid var(--border)",
+    borderLeft: "var(--lp-quote-bar) solid var(--lp-inner-bar-quote)",
     "--lp-quote-inset": "var(--lp-inset-quote)",
     paddingLeft: "var(--lp-quote-inset)",
     color: "var(--text-2)",
@@ -231,9 +231,11 @@ export const livePreviewTheme = EditorView.theme({
     "--lp-quote-bar": "2px",
     "--lp-inset-quote": "var(--sp-7)",
     "--lp-inset-callout": "var(--sp-6)",
-    // 外层（非最内层）普通引用的竖线色。候选 A（推荐，HTML 嵌套 blockquote / harness pane 同口径）：
-    // 每层同一条 `--border` 竖线；候选 B：外层退到 `--border-soft`、只有最内层是 `--border`。
-    // 两个候选只差这一个值（前后对照见 change 的 design.md）。
+    // 普通引用的竖线色，按「是否最内层」分两档（取用点只有 livePreview.ts 的 quoteLineDecoration
+    // 里的 barColor 与上方 quote-line 的边框，后者恒是最内层）。候选 A（推荐，HTML 嵌套 blockquote /
+    // harness pane 同口径）：两档同为 `--border`；候选 B：外层退到 `--border-soft`。两个候选只差
+    // `--lp-outer-bar-quote` 一个值（前后对照见 change 的 design.md）。
+    "--lp-inner-bar-quote": "var(--border)",
     "--lp-outer-bar-quote": "var(--border)",
     "--lp-callout-bar-info": "var(--accent)",
     "--lp-callout-bar-ok": "var(--ok)",

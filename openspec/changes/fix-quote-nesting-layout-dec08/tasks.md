@@ -28,10 +28,14 @@
 - [x] 4.4 P3-3：`quote-indent` 显露 / 键入字节用例，变异体（去掉 touchesSelection 门控）判红；登记表指针更新
 - [x] 4.5 送裁材料：引用内列表 glyph 重置 vs 沿用第 2 层的并排图
 
-## 5. 验证
+## 5. 评审 r2 返修
 
-- [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [x] 5.2 新增 / 修改的断言反向必红：master 构建（或源码）上判红、修复后判绿；另做变异体（见完工报告的证据目录）
-- [x] 5.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual`，`GATE RESULT` 原文与退出码记入完工报告（评审 r1 返修后 914e5d85：visual 15/15 PASS、退出码 0）；无预期变化的基线（既有基线没有嵌套 / 列表项内引用输入），候选观感对照落 `.local/reviews/fix-quote-nesting-layout-dec08/`
-- [ ] 5.4 Alex 裁决候选观感（A / B）；选 B 时改 `theme.ts` 的 `--lp-outer-bar-quote` 一个值（不涉及任何既有基线 `--update`）
-- [ ] 5.5 节点 2 记录按 `proposal.md` 的五态表填写
+- [x] 5.0 P3-1：普通引用竖线颜色统一由 `barColor` 按「是否最内层」取（项首行模式的最内层与自层不再各自写色），theme 加 `--lp-inner-bar-quote`；属性测试加 N7（外层色覆盖为探针红，逐条竖线比段落行与第二段行同色、探针色条数 == 非最内层普通引用层数），ccf69070 构建上判红
+
+## 6. 验证
+
+- [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 6.2 新增 / 修改的断言反向必红：master 构建（或源码）上判红、修复后判绿；另做变异体（见完工报告的证据目录）
+- [x] 6.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual`，`GATE RESULT` 原文与退出码记入完工报告（评审 r1 返修后 914e5d85：visual 15/15 PASS、退出码 0）；无预期变化的基线（既有基线没有嵌套 / 列表项内引用输入），候选观感对照落 `.local/reviews/fix-quote-nesting-layout-dec08/`
+- [ ] 6.4 Alex 裁决候选观感（A / B）；选 B 时只改 `theme.ts` 的 `--lp-outer-bar-quote` 一个值（取色只按「是否最内层」，项首行与后续行同色由 N7 钉住；不涉及任何既有基线 `--update`）
+- [ ] 6.5 节点 2 记录按 `proposal.md` 的五态表填写

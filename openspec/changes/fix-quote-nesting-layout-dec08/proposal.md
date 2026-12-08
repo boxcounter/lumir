@@ -47,7 +47,7 @@
 
 ## 待裁（Alex）
 
-- **嵌套竖线的观感**（审美，Alex 定）：候选 A（推荐）每层同一条 2px `--border` 竖线，与 HTML 嵌套 blockquote、harness pane 同口径；候选 B 外层竖线减淡为 `--border-soft`、只有最内层是 `--border`。两者几何完全相同，只差 `theme.ts` 里 `--lp-outer-bar-quote` 一个值。当前实现 = A。前后对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png` / `sbs-looks-dark.png`（左 修复前 / 中 A / 右 B）。
+- **嵌套竖线的观感**（审美，Alex 定）：候选 A（推荐）每层同一条 2px `--border` 竖线，与 HTML 嵌套 blockquote、harness pane 同口径；候选 B 外层竖线减淡为 `--border-soft`、只有最内层是 `--border`。两者几何完全相同，只差 `theme.ts` 里 `--lp-outer-bar-quote` 一个值：普通引用竖线的颜色只在一处按「是否最内层」取值（评审 r2 P3-1 修正后），引用起于列表项首行时同一条竖线也与后续行同色，由属性测试 N7 钉住。当前实现 = A。前后对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png` / `sbs-looks-dark.png`（左 修复前 / 中 A / 右 B）。
 - **引用内列表的 glyph**（评审 r1 提出、编排方要求一并送裁）：条款 (g) 让引用里的列表从第 1 层起算，嵌在列表项内的引用里的列表因此显示第 1 层的「–」（修复前是第 2 层的「◦」）。另一种做法是缩进照样从引用内容左缘起算、只让 glyph 沿用外层列表的层级（HTML UA 样式表的后代选择器就是这样）。当前实现 = 重置为「–」。对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-glyph-in-quote-in-list.png`（上 light / 下 dark，左 当前 / 右 沿用第 2 层 glyph；右侧只换 glyph，marker 字号档仍是第 1 层）。
 - **像素基线**：无预期变化。现有整页 / 元素基线里没有嵌套引用、列表项内引用或容器内 lazy 行的输入（全仓 fixture 与场景内联源码检索），单层顶层引用 / callout 的 DOM 与计算样式逐值不变；`scripts/gate.sh visual` 在默认容差下全绿（见节点 2 记录）。不需要 `--update`。若 Alex 选候选 B，同样不影响任何既有基线。
 

@@ -1141,6 +1141,14 @@ function quoteLineDecoration(
   const inset = (k: number) => (infos[k] ? "var(--lp-inset-callout)" : "var(--lp-inset-quote)");
   const step = (k: number) => `var(--lp-quote-bar) + ${inset(k)}`;
   const ctx = (k: number) => (items[k] !== null ? `var(--lp-ctx${k}, 0px)` : null);
+  // 第 k 层竖线的颜色：本行唯一的「层级 → 颜色」取值点（评审 r2 P3-1）。callout 取族色；普通引用
+  // 按**是否最内层**取 `--lp-inner-bar-quote` / `--lp-outer-bar-quote`——与竖线画在行盒边框还是
+  // ::before 层无关，项首行上同一条竖线因此与后续行同色。
+  const barColor = (k: number) => {
+    const info = infos[k];
+    if (info) return `var(--lp-callout-bar-${info.family})`;
+    return k === n - 1 ? "var(--lp-inner-bar-quote)" : "var(--lp-outer-bar-quote)";
+  };
   // x_k：第 k 层竖线左缘（从 margin 区起点量）。
   const barX: string[] = [];
   const terms: string[] = [];
@@ -1157,8 +1165,7 @@ function quoteLineDecoration(
   // 背景层先写的在上：先全部非自层竖线，再由内向外的 callout 底色（内层底色盖住外层）。
   for (let k = 0; k < n; k++) {
     if (k === own) continue;
-    const info = infos[k];
-    const color = info ? `var(--lp-callout-bar-${info.family})` : "var(--lp-outer-bar-quote)";
+    const color = barColor(k);
     images.push(`linear-gradient(${color}, ${color})`);
     positions.push(`calc(${barX[k]}) 0`);
     sizes.push("var(--lp-quote-bar) 100%");
@@ -1198,7 +1205,7 @@ function quoteLineDecoration(
   style.push(
     `--lp-quote-inset:${own >= 0 ? inset(own) : "0px"}`,
     `--lp-own-bar-w:${own >= 0 ? "var(--lp-quote-bar)" : "0px"}`,
-    `--lp-own-bar-c:${ownInfo ? `var(--lp-callout-bar-${ownInfo.family})` : own >= 0 ? "var(--border)" : "transparent"}`,
+    `--lp-own-bar-c:${own >= 0 ? barColor(own) : "transparent"}`,
     `--lp-own-bg:${ownBg ?? "transparent"}`,
     `--lp-quote-after-marker:calc(${after.join(" + ")})`,
   );
