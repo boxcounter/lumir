@@ -294,23 +294,29 @@ test("容器内的裸 marker 候选行同样平移容器内距（与顶层裸行
 //      左缘 == 顶层段落 x + Σ_{j<i} d(j)（像素采样：竖线是 2px 窄条，判「前后两侧颜色都不同」）；
 //   N3 链最内层容器里的列表照 G2–G4（相对 N1 的段落首字符）；
 //   N4 最内层容器里的 lazy continuation 行（`> - a` 下一行 `> b`，引用前缀之后无缩进）首字符 x
-//      == 链内段落首字符 x（docs/specs/lists.md 的 L1 平移进容器；顶层同形行 == 顶层段落 x）。
-// 输入分布：链长 1–3，层种 Q / C / L，最内层必须是 Q / C（L 套 L 是嵌套列表，走「嵌套列表悬挂
-// 缩进的内容列递推」requirement，不是平移）、不出现相邻的 L L。已知缺陷形态（修复前）：
+//      == 链内段落首字符 x（docs/specs/lists.md 的 L1 平移进容器；顶层同形行 == 顶层段落 x）；
+//   N5 最内层段落的 lazy 续行（省掉最内层 `>`、保留外层前缀与项缩进，如 `- a` / `  > b` / `  c`；
+//      或整行不带任何前缀）首字符 x == 链内段落首字符 x（行首空白不可见）；
+//   N6 引用从列表项**首行**起（M = `- > …`，O = `1. > …`）：该项 marker 与兄弟项 marker 同 x，
+//      首行正文按 N1 落在链内容左缘（与后续行对齐），竖线按 N2 落在项正文列（评审 r1 P2-1）。
+// 输入分布：链长 1–3，层种 Q / C / L / M / O，最内层必须是 Q / C；列表层（L / M / O）不相邻
+//（列表套列表是嵌套列表，走「嵌套列表悬挂缩进的内容列递推」requirement，不是平移），M / O 后面
+// 必须紧跟 Q / C（引用起于项首行）。已知缺陷形态（修复前）：
 //   - 嵌在列表项内的引用竖线贴在行盒左缘、行首空白可见（N1 / N2 判红）；
 //   - `> >` 共用一条竖线一份内距（N2 条数 1 ≠ 2，N1 少一档）；
 //   - 引用内 lazy 行落在列表正文列（N4 判红）。
 
-type Kind = "Q" | "C" | "L";
+type Kind = "Q" | "C" | "L" | "M" | "O";
+const isListKind = (k: Kind | undefined) => k === "L" || k === "M" || k === "O";
 
-/** 链（外 → 内）。最内层是 Q / C，且没有相邻的 L L。 */
+/** 链（外 → 内）。最内层是 Q / C，列表层不相邻（M / O 因此必然紧跟 Q / C）。 */
 function chains(maxDepth: number): Kind[][] {
   const out: Kind[][] = [];
   const grow = (prefix: Kind[]) => {
-    if (prefix.length > 0 && prefix[prefix.length - 1] !== "L") out.push(prefix);
+    if (prefix.length > 0 && !isListKind(prefix[prefix.length - 1])) out.push(prefix);
     if (prefix.length === maxDepth) return;
-    for (const k of ["Q", "C", "L"] as const) {
-      if (k === "L" && prefix[prefix.length - 1] === "L") continue;
+    for (const k of ["Q", "C", "L", "M", "O"] as const) {
+      if (isListKind(k) && isListKind(prefix[prefix.length - 1])) continue;
       grow([...prefix, k]);
     }
   };
@@ -326,8 +332,18 @@ const CALLOUT_TYPES = ["note", "tip", "warning"] as const;
 const NEST_SHAPES = SHAPES.filter((shape) => shape.key !== "ol");
 const NEST_ITEMS = NEST_SHAPES.flatMap((shape) => shape.items.map(([, item, long]) => ({ item, long })));
 
+/** 段落 lazy 续行的包装记号：LAZY_INNER = 省掉最内层引用的 `>`（外层前缀与项缩进照写），
+ *  LAZY_ALL = 整行不带任何前缀。CommonMark 都把它归进最内层引用的段落（§5.1 Laziness）。 */
+const LAZY_INNER = "\u0001";
+const LAZY_ALL = "\u0002";
+
 function innerContent(tag: string): string[] {
-  const out = [`${tag}-para paragraph inside the container.`, "", `- ${tag}-lzi lazy owner item`, `${tag}-lazy lazy continuation line`];
+  const out = [
+    `${tag}-para paragraph inside the container.`,
+    `${LAZY_INNER}${tag}-plzi lazy paragraph line without the inner marker`,
+    `${LAZY_ALL}${tag}-plza lazy paragraph line without any prefix`,
+    "", `- ${tag}-lzi lazy owner item`, `${tag}-lazy lazy continuation line`,
+  ];
   for (const shape of NEST_SHAPES) {
     out.push("");
     for (const [marker, item, long] of shape.items) out.push(`${marker}${tag}-${item} ${long ? LONG : "short item"}`);
@@ -335,40 +351,71 @@ function innerContent(tag: string): string[] {
   return out;
 }
 
-/** 按链从内向外包装：Q 加 `> `，C 加 `[!type]` 标题行再加 `> `，L 加 `- ` 项首行、内容缩 2 列。 */
+/** 按链从内向外包装：Q 加 `> `，C 加 `[!type]` 标题行再加 `> `，L 加 `- ` 项首行、内容缩 2 列；
+ *  M / O 把内容的第一行写在项首行上（`- ` / `1. `），其余行缩进到项内容列，项后跟一个兄弟项。 */
 function wrapChain(chain: readonly Kind[], tag: string, lines: string[]): string[] {
+  const innermostQuote = chain.length - 1;
+  const prefixed = (l: string, add: (l: string) => string, level: number) => {
+    if (l === "") return l;
+    if (l.startsWith(LAZY_ALL)) return l;
+    if (l.startsWith(LAZY_INNER) && level === innermostQuote) return l;
+    if (l.startsWith(LAZY_INNER)) return LAZY_INNER + add(l.slice(1));
+    return add(l);
+  };
   let out = lines;
   for (let i = chain.length - 1; i >= 0; i--) {
     const kind = chain[i];
     if (kind === "L") {
-      out = [`- ${tag}-li${i} outer list item`, ...out.map((l) => (l === "" ? "" : `  ${l}`))];
+      out = [`- ${tag}-li${i} outer list item`, ...out.map((l) => prefixed(l, (x) => `  ${x}`, i))];
       continue;
     }
-    const body = kind === "C" ? [`[!${CALLOUT_TYPES[i % CALLOUT_TYPES.length]}] Head ${tag}-h${i}`, ...out] : out;
-    out = body.map((l) => (l === "" ? ">" : `> ${l}`));
+    if (kind === "M" || kind === "O") {
+      const [marker, sibling, indent] = kind === "M" ? ["- ", "- ", "  "] : ["1. ", "2. ", "   "];
+      const [first, ...rest] = out;
+      out = [`${marker}${first}`, ...rest.map((l) => prefixed(l, (x) => `${indent}${x}`, i)), "", `${sibling}${tag}-sib${i} sibling item`];
+      continue;
+    }
+    const body = kind === "C" ? [`[!${CALLOUT_TYPES[i % CALLOUT_TYPES.length]}] Head ${tag}-h${i} title`, ...out] : out;
+    out = body.map((l) => (l === "" ? ">" : prefixed(l, (x) => `> ${x}`, i)));
   }
-  return out;
+  return out.map((l) => (l.startsWith(LAZY_INNER) || l.startsWith(LAZY_ALL) ? l.slice(1) : l));
+}
+
+/** 链里第 i 层内容区的首行标识（M / O 层的项首行上写的就是它）。 */
+function firstNeedle(chain: readonly Kind[], tag: string, i: number): string {
+  const kind = chain[i];
+  if (kind === "C") return `${tag}-h${i}`;
+  if (kind === "L") return `${tag}-li${i}`;
+  return i === chain.length - 1 ? `${tag}-para` : firstNeedle(chain, tag, i + 1);
 }
 
 const chainTag = (chain: readonly Kind[]) => `z${chain.join("")}`;
 
 /** 一批链一份文档：顶层对照（rT 全套内容 + 单层 Q / C / L 的段落）在前，链在后。 */
 function chainFixture(batch: readonly Kind[][]): string {
-  const out: string[] = ["# Container chains", "", ...innerContent("rT"), ""];
+  const out: string[] = ["# Container chains", "", ...wrapChain([], "rT", innerContent("rT")), ""];
   out.push("> rQ-para paragraph inside a reference quote.", "");
   out.push("> [!note] Head rC-h", "> rC-para paragraph inside a reference callout.", "");
   out.push("- rL-li reference list item", "  rL-para continuation paragraph of the reference item.", "");
+  out.push("1. rO-li reference ordered item", "   rO-para continuation paragraph of the reference ordered item.", "");
   for (const chain of batch) out.push(...wrapChain(chain, chainTag(chain), innerContent(chainTag(chain))), "");
   return out.join("\n");
 }
 
-const BATCH = 6;
+const BATCH = 7;
 const BATCHES: Kind[][][] = [];
 for (let i = 0; i < CHAINS.length; i += BATCH) BATCHES.push(CHAINS.slice(i, i + BATCH));
 
 interface ChainRead {
   readonly paraX: number;
   readonly lazyX: number;
+  /** 段落 lazy 续行（N5）：省掉最内层 `>` / 整行无前缀。 */
+  readonly plziX: number;
+  readonly plzaX: number;
+  /** 段落行若是 M / O 的项首行，竖线采样从 marker 盒右缘前 3px 起（marker 字形不进采样窗）。 */
+  readonly scanFrom: number | null;
+  /** M / O 层：项首行 marker 左缘与兄弟项 marker 左缘（N6）。 */
+  readonly markers: Record<string, { line: number; sibling: number; label: number | null }>;
   /** 段落行的垂直中线（页面坐标），像素采样用。 */
   readonly midY: number;
   readonly items: Record<string, ItemRead>;
@@ -395,9 +442,9 @@ async function openChains(page: Page, name: string, doc: string, tags: readonly 
   await page.waitForTimeout(150);
 }
 
-async function readChains(page: Page, tags: readonly string[]): Promise<Record<string, ChainRead>> {
+async function readChains(page: Page, tags: readonly string[], markerLines: Record<string, Array<[string, string]>> = {}): Promise<Record<string, ChainRead>> {
   const items = NEST_ITEMS.map(({ item }) => item);
-  return page.evaluate(([tags, items]) => {
+  return page.evaluate(([tags, items, markerLines]) => {
     const all = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")];
     const lineOf = (needle: string) => {
       const found = all.filter((el) => (el.textContent ?? "").includes(`${needle} `));
@@ -439,14 +486,42 @@ async function readChains(page: Page, tags: readonly string[]): Promise<Record<s
         const second = rects.filter((r) => r.top > rects[0].top + rects[0].height / 2);
         read[item] = { markerLeft: m.left, markerRight: m.right, bodyX: rects[0].left, wrapX: second.length ? Math.min(...second.map((r) => r.left)) : null };
       }
-      out[tag] = { paraX: paraRects[0].left, lazyX: glyphRects(lineOf(`${tag}-lazy`))[0].left, midY: box.top + box.height / 2, items: read };
+      const paraMarker = para.querySelector<HTMLElement>(".cm-lp-list-marker");
+      const markerLeft = (needle: string) => {
+        const m = lineOf(needle).querySelector<HTMLElement>(".cm-lp-list-marker");
+        if (!m) throw new Error(`${needle} 所在行没有 marker widget`);
+        return m.getBoundingClientRect().left;
+      };
+      const markers: Record<string, { line: number; sibling: number; label: number | null }> = {};
+      for (const [needle, sibling] of markerLines[tag] ?? []) {
+        // 量标签的**首字形**而不是标签盒：继承来的负 text-indent 只挪盒内的字，盒本身不动。
+        const labelText = lineOf(needle).querySelector<HTMLElement>(".cm-lp-callout-type-zh")?.firstChild ?? null;
+        let label: number | null = null;
+        if (labelText) {
+          const range = document.createRange();
+          range.setStart(labelText, 0);
+          range.setEnd(labelText, 1);
+          label = range.getBoundingClientRect().left;
+        }
+        markers[sibling] = { line: markerLeft(needle), sibling: markerLeft(sibling), label };
+      }
+      out[tag] = {
+        paraX: paraRects[0].left,
+        lazyX: glyphRects(lineOf(`${tag}-lazy`))[0].left,
+        plziX: glyphRects(lineOf(`${tag}-plzi`))[0].left,
+        plzaX: glyphRects(lineOf(`${tag}-plza`))[0].left,
+        scanFrom: paraMarker ? paraMarker.getBoundingClientRect().right - 3 : null,
+        markers,
+        midY: box.top + box.height / 2,
+        items: read,
+      };
     }
     return out;
-  }, [tags, items] as const) as Promise<Record<string, ChainRead>>;
+  }, [tags, items, markerLines] as const) as Promise<Record<string, ChainRead>>;
 }
 
 /** 顶层单层容器的段落首字符 x（对照：d(Q) / d(C) / d(L) 的来源）。 */
-async function readRefs(page: Page): Promise<{ T: number; Q: number; C: number; L: number }> {
+async function readRefs(page: Page): Promise<{ T: number; Q: number; C: number; L: number; O: number }> {
   return page.evaluate(() => {
     const all = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")];
     const first = (needle: string) => {
@@ -467,7 +542,7 @@ async function readRefs(page: Page): Promise<{ T: number; Q: number; C: number; 
       }
       throw new Error(`量不到 ${needle}`);
     };
-    return { T: first("rT-para"), Q: first("rQ-para"), C: first("rC-para"), L: first("rL-para") };
+    return { T: first("rT-para"), Q: first("rQ-para"), C: first("rC-para"), L: first("rL-para"), O: first("rO-para") };
   });
 }
 
@@ -505,17 +580,23 @@ for (const [index, batch] of BATCHES.entries()) {
   test(`容器链（Q / C / L 任意嵌套 ≤3 层）逐层平移：N1–N4 · 第 ${index + 1} 批（${batch.map((c) => c.join("")).join(" ")}）`, async ({ page }) => {
     test.slow();
     const doc = chainFixture(batch);
-    await page.setViewportSize({ width: 1200, height: 5600 });
+    await page.setViewportSize({ width: 1200, height: 7200 });
     await openChains(page, `chains-${index + 1}.md`, doc, ["rT", ...tags]);
     if (process.env.LUMIR_QUOTE_LIST_CAPTURE) {
       mkdirSync(process.env.LUMIR_QUOTE_LIST_CAPTURE, { recursive: true });
       await page.locator(".editor-pane").first().screenshot({ path: path.join(process.env.LUMIR_QUOTE_LIST_CAPTURE, `container-chains-${index + 1}.png`) });
     }
     const ref = await readRefs(page);
-    const d: Record<Kind, number> = { Q: ref.Q - ref.T, C: ref.C - ref.T, L: ref.L - ref.T };
-    // 对照自检：三种单层偏移都是正数（量错位置时 0 / 负数会让 N1 空转）。
-    for (const k of ["Q", "C", "L"] as const) expect(d[k], `单层偏移 d(${k}) 应 > 0`).toBeGreaterThan(4);
-    const reads = await readChains(page, ["rT", ...tags]);
+    // M 与 L 同为 `- ` 项（项正文列相同）；O 取顶层 `1. ` 项真续行的偏移。
+    const d: Record<Kind, number> = { Q: ref.Q - ref.T, C: ref.C - ref.T, L: ref.L - ref.T, M: ref.L - ref.T, O: ref.O - ref.T };
+    // 对照自检：单层偏移都是正数（量错位置时 0 / 负数会让 N1 空转）。
+    for (const k of ["Q", "C", "L", "O"] as const) expect(d[k], `单层偏移 d(${k}) 应 > 0`).toBeGreaterThan(4);
+    const markerLines: Record<string, Array<[string, string]>> = {};
+    for (const chain of batch) {
+      const tag = chainTag(chain);
+      markerLines[tag] = chain.flatMap((k, i) => (k === "M" || k === "O" ? [[firstNeedle(chain, tag, i + 1), `${tag}-sib${i}`] as [string, string]] : []));
+    }
+    const reads = await readChains(page, ["rT", ...tags], markerLines);
     const top = reads.rT;
     expect(Math.abs(top.lazyX - top.paraX), "顶层 lazy 行首字符 == 顶层段落 x（L1 对照，修复前后逐值不变）").toBeLessThanOrEqual(TOL);
     for (const chain of batch) {
@@ -530,16 +611,31 @@ for (const [index, batch] of BATCHES.entries()) {
       const expectedBars: number[] = [];
       let acc = ref.T;
       for (const k of chain) {
-        if (k !== "L") expectedBars.push(acc);
+        if (!isListKind(k)) expectedBars.push(acc);
         acc += d[k];
       }
-      const bars = await barsAt(page, ref.T - 6, r.paraX - 2, r.midY);
+      const bars = await barsAt(page, r.scanFrom ?? ref.T - 6, r.paraX - 2, r.midY);
+      // 采样窗从 marker 盒右缘起时，窗口左侧的竖线不在窗里：只比窗内应有的那几条。
+      const inWindow = expectedBars.filter((x) => x >= (r.scanFrom ?? -Infinity) + 1);
+      expectedBars.splice(0, expectedBars.length, ...inWindow);
       expect.soft(bars.length, `${where}：N2 竖线条数 == Q/C 层数（实测左缘 ${bars.map((b) => (b - ref.T).toFixed(1)).join(", ")}，期望 ${expectedBars.map((b) => (b - ref.T).toFixed(1)).join(", ")}）`).toBe(expectedBars.length);
       for (const [i, want] of expectedBars.entries()) {
         const got = bars[i];
         expect.soft(got !== undefined && Math.abs(got - want) <= 1.5, `${where}：N2 第 ${i + 1} 条竖线左缘 == 顶层 + 外层 Σd（实测 ${got === undefined ? "无" : (got - ref.T).toFixed(1)}，期望 ${(want - ref.T).toFixed(1)}）`).toBe(true);
       }
       expect.soft(Math.abs(r.lazyX - r.paraX), `${where}：N4 lazy 行首字符 == 链内段落 x（实测差 ${(r.lazyX - r.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      expect.soft(Math.abs(r.plziX - r.paraX), `${where}：N5 段落 lazy 续行（省最内层 >）首字符 == 链内段落 x（实测差 ${(r.plziX - r.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      expect.soft(Math.abs(r.plzaX - r.paraX), `${where}：N5 段落 lazy 续行（无前缀）首字符 == 链内段落 x（实测差 ${(r.plzaX - r.paraX).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+      for (const [i, k] of chain.entries()) {
+        if (k !== "M" && k !== "O") continue;
+        const m = r.markers[`${tag}-sib${i}`];
+        expect.soft(Math.abs(m.line - m.sibling), `${where}：N6 引用起于项首行时该项 marker == 兄弟项 marker x（实测差 ${(m.line - m.sibling).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+        // callout 起于项首行：类型标签落在该 callout 的内容左缘（不回到 marker 上）。
+        if (chain[i + 1] === "C") {
+          const want = ref.T + chain.slice(0, i + 2).reduce((sum, kk) => sum + d[kk], 0);
+          expect.soft(m.label !== null && Math.abs(m.label - want) <= 1, `${where}：N6 项首行上的 callout 标签左缘 == callout 内容左缘（实测 ${m.label === null ? "无" : (m.label - ref.T).toFixed(2)}，期望 ${(want - ref.T).toFixed(2)}）`).toBe(true);
+        }
+      }
       for (const { item, long } of NEST_ITEMS) {
         const got = r.items[item];
         const base = top.items[item];
@@ -555,3 +651,71 @@ for (const [index, batch] of BATCHES.entries()) {
     expect(await readDocument(page), "渲染不改写文档字节").toBe(doc);
   });
 }
+// ---------------------------------------------------------------------------
+// quote-indent 的显露（评审 r1 P3-3；replace 站点登记 `quote-indent` 的判据）：列表项内引用行的
+// `>` 前缩进在渲染态隐藏，光标 / 选区驻留该行时与 `>` 一起显露（QuoteMark 同一条 touchesSelection
+// 判据）；在显露的缩进里键入，文档字节与没有这层隐藏时（master）逐字节相同。
+const REVEAL_DOC = [
+  "- outer list item",
+  "  > rq quote paragraph inside the item.",
+  "  > > nq nested quote inside the item.",
+  "  > - rqi inner list item",
+  "",
+  "Tail paragraph far from the quote.",
+  "",
+].join("\n");
+
+type ViewHandle = { state: { doc: { toString(): string; line(n: number): { from: number; to: number } } }; dispatch(spec: unknown): void; focus(): void };
+
+async function select(page: Page, anchor: number, head = anchor): Promise<void> {
+  await page.locator(".cm-content").evaluate((el, [a, h]) => {
+    const view = (el as unknown as { cmTile: { root: { view: ViewHandle } } }).cmTile.root.view;
+    view.focus();
+    view.dispatch({ selection: { anchor: a, head: h } });
+  }, [anchor, head] as const);
+  await page.waitForTimeout(120);
+}
+
+const lineText = (page: Page, needle: string) =>
+  page.evaluate((needle) => {
+    const el = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")].find((line) => (line.textContent ?? "").includes(needle));
+    if (!el) throw new Error(`读不到 ${needle}`);
+    return el.textContent ?? "";
+  }, needle);
+
+test("列表项内引用的 > 前缩进：光标 / 选区驻留时显露、离开后隐藏，缩进里键入的字节与无隐藏时相同", async ({ page }) => {
+  await stubTauri(page, {
+    entries: [{ path: "reveal.md", kind: "file", size: REVEAL_DOC.length, mtime_ms: 0 }],
+    files: { "reveal.md": REVEAL_DOC },
+    config: { theme: "light" },
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="reveal.md"]').click();
+  await configApplied(page);
+  await expect(page.locator(".cm-lp-list-line")).toHaveCount(2, { timeout: 10_000 });
+  const lineFrom = (n: number) => REVEAL_DOC.split("\n").slice(0, n - 1).reduce((sum, l) => sum + l.length + 1, 0);
+  const tail = REVEAL_DOC.indexOf("Tail paragraph");
+
+  // 光标在别处：缩进与 `>` 都不在行内文本里。
+  await select(page, tail);
+  expect(await lineText(page, "rq quote"), "离开时缩进与 > 隐藏").toMatch(/^rq quote/);
+  expect(await lineText(page, "nq nested"), "嵌套引用行离开时同样隐藏").toMatch(/^nq nested/);
+
+  // 光标落在行中部：整条前缀（缩进 + `>` + 分隔空格）显露。
+  await select(page, lineFrom(2) + 10);
+  expect(await lineText(page, "rq quote"), "驻留时显露缩进与 >").toMatch(/^ {2}> rq quote/);
+  await select(page, lineFrom(3) + 12);
+  expect(await lineText(page, "nq nested"), "嵌套引用行驻留时显露").toMatch(/^ {2}> > nq nested/);
+
+  // 选区跨过该行（不只是空光标）：同样显露；离开后恢复隐藏。
+  await select(page, lineFrom(2) + 3, lineFrom(3) + 3);
+  expect(await lineText(page, "rq quote")).toMatch(/^ {2}> rq quote/);
+  await select(page, tail);
+  expect(await lineText(page, "rq quote")).toMatch(/^rq quote/);
+
+  // 在缩进内部键入：字节与「不隐藏缩进」时的插入结果相同（插入点就是源码里的第 1 列）。
+  await select(page, lineFrom(2) + 1);
+  await page.keyboard.type("Z");
+  const at = lineFrom(2) + 1;
+  expect(await readDocument(page), "缩进里键入只插入这一个字符").toBe(REVEAL_DOC.slice(0, at) + "Z" + REVEAL_DOC.slice(at));
+});
