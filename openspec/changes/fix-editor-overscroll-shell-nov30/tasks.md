@@ -35,9 +35,11 @@
 - [x] 1.6 真机判据通道：modeline 栏宽入口钮的 AX bbox **可读**（`@1693,1324 90×41`），但它对回弹
       是盲的（未修版本 891 也 PASS）⇒ 回弹判据改走手势保持期像素；891 继续守 AX 可见几何与内层滚动，
       场景头已写明「不能单凭本场景宣称回弹已修」。
-- [ ] 1.7 若测量结论要求采用 Non-goals 已否决的手段（例如只有 `position: fixed` 能达到合同），
+- [x] 1.7 若测量结论要求采用 Non-goals 已否决的手段（例如只有 `position: fixed` 能达到合同），
       或发现根因是另一处布局缺陷、修法会扩到本 change 之外：**停下**，带读数与选项上报 Alex，
       不自行扩 scope。
+      —— **未触发**（2026-12-08 核对）：根层 `overscroll-behavior: none` + 内层 `contain` 即达合同，未用任何
+      Non-goals 已否决的手段，也未发现需扩 scope 的其他布局缺陷（见 2.4 的 dec08 矩阵）。
 
 ## 2. 实现
 
@@ -51,7 +53,7 @@
       根层只加 `overscroll-behavior: none`，不是 `overflow: hidden`，不裁切、不改变可滚动范围。
 - [x] 2.3 自检通过：`git diff` 无 `position: fixed` 承载 modeline、无根 / `.app-shell` 的
       `overflow: hidden`、无 `transition` / `animation` 掩盖位移；新增声明只有 `overscroll-behavior`。
-- [ ] 2.4 覆盖性核对（**部分完成，未勾；K3 复审后仍有缺口**）：
+- [x] 2.4 覆盖性核对（2026-12-08 补齐，见本项末尾「dec08 矩阵」；下文是 11-30 的部分覆盖原记录）：
       **新探针 light 零范围（已验，2026-11-30）**——`review-zero-short-down`（1200×800 双 doc
       左 pane foo 短文，`--expect-target cm-scroller --expect-boundary zero`）：`run.json`
       observedRange=0 / scrollTop=0、40 条本次 wheel，holding 后 6ms 开始截图、98ms 完成、
@@ -72,7 +74,18 @@
       520 / 900 / 1440 窗口档、三主题下的其他 pane 组合仍未验**；文件树向下越界（未到底）与向上
       越界未验；浮层只有 Quick Open，**大纲 / 查找 / vault 切换未验**。结构视觉 = 单 pane、
       doc+harness、代码块横滚、根 `none` 计算值（A3 / A4）。891 的 AX 几何只守可见几何，不计入
-      回弹覆盖。不追全笛卡尔矩阵；本条保持未勾。
+      回弹覆盖。不追全笛卡尔矩阵。
+      **dec08 矩阵（编排方定的有限矩阵，2026-12-08，master `4ce0684d` 起的验收 dev 实例，证据
+      `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/overscroll-root/dec08/README.md`）**：12 行 exit 0、`deltaPx=0`——eink / dark 零范围上下（A1–A4）、light 520 / 900 / 1440
+      零范围向下与 1440 长文到底继续向下（B1–B4）、dark 双 doc 左 / 右长文到底（C1–C2）、文件树真正到底继续向下与
+      到顶继续向上（D1–D2，范围 1771，前置 bottom / top 均成立）；对照行把根改回 `auto` 得 `deltaPx=-90` / exit 1，
+      判据有区分度。**4 行 exit 2（前置不可建，不记 PASS）**：C3 dark doc+harness 长 transcript（隔离配置无 provider，
+      transcript 恒空）；E1–E3 大纲 / 查找 / vault 切换浮层（列表 class 不在 `scroll-probe-driver.mjs` 的
+      STRUCTURAL_CLASSES 白名单，探针定位不到）。**编排方裁定按残余接受、不再补跑**：这 4 处与已验行走同一条
+      根层阻断链（零范围或到边界后事件冒泡到根，根 `none` 阻断，A / B / control 已证），长 transcript（light，
+      范围 1263）与 Quick Open（范围 1776）的越界在 11-30 已验 delta0。**方法学偏差**：委派会话没有屏幕录制权限，
+      截图改走 computer use 能力的窗口截图（≤2048 宽缩放），像素判据另写缩放自适应版本并用合成 107px 偏移反向验证，
+      细节见证据 README「方法学偏差」节。
 - [x] 2.5 滚动条分档不受影响：`scrollbar-registry.test.ts` 通过；新增单测断言两个消费者不持有
       `scrollbar-width` / `::-webkit-scrollbar`，新增声明只有 `overscroll-behavior`。
 
@@ -105,12 +118,16 @@
       **未执行**：双 pane 向上、双 pane 短文、双 pane 左侧、单 pane 900 宽，以及完整笛卡尔矩阵——
       其中双 pane 左右 / 上下已由 2.4 的手势像素判据覆盖（不是本场景的 AX 子集）；891 的 AX 子集
       仍不构成矩阵覆盖，本项不得读成全矩阵已验。
-- [ ] 3.4 回扫既有滚动类场景，确认期望未被本 change 改坏：至少 `224-harness-scroll-lock`、
+- [x] 3.4 回扫既有滚动类场景，确认期望未被本 change 改坏：至少 `224-harness-scroll-lock`、
       `26-svg-scroll-stability`、`28-remember-reading-position`、`06-callout-and-width`、
       `218-harness-bubble-and-scrollbar`；改动涉及 pane 滚动时一并跑 `14-tabs` / `119-toast-anchor-pane`。
       **未执行**：runner 起跑自检检测到用户已有安装版 Lumir 实例而拒绝（退出码 2）；未关闭该实例、
-      未注入安装版。手工覆盖的像素组合不能冒充这些指定场景的全量 PASS。待安装版让出或 Alex 授权
-      后再跑。
+      未注入安装版。手工覆盖的像素组合不能冒充这些指定场景的全量 PASS。
+      —— **2026-12-08 已执行**（`--pause-installed` 通道，DSH 驱动）：master `4ce0684d` 上 224 / 26 / 06 / 218 / 14 / 891
+      PASS；119 与 28 FAIL，均为**测试 oracle 缺陷**（119 断言旧空 pane 水印，空 pane 自 `make-no-tab-empty-workspace-nov28`
+      起显示 tips；28 断言标题与正文同节点，AX 实为分节点），与本 change 无关；oracle 修正合并 `540f20f5`（评审 r2
+      clean / merge）后在 master `e2d049d1` 复跑 119 PASS 8 / 28 PASS 18。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/`（首跑）与
+      `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-08-overscroll-sweep/r2-119-28/`（复跑）。
 - [x] 3.5 本 change 的 OpenSpec 校验通过（退出 0）：`npx --yes @fission-ai/openspec@1.12.0 validate fix-editor-overscroll-shell-nov30 --strict`。旧记录「`validate --all --strict` 39/39」是改文档前的读数，本轮未复跑 `--all`，不得当作当前全量结论。
 - [x] 3.6 聚焦档读数（由并行任务执行；本任务只改文档，未复跑）：聚焦单测 **5/5 PASS**
       （`tests/unit/shell-scroll-boundary.test.ts`，证据 `.local/probes/overscroll-root/reverse-red/unit-green.log`）；
