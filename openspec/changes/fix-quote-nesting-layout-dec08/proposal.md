@@ -60,7 +60,7 @@
 |---|---|---|
 | implemented | 否：分支待评审合并 | 〔待填〕 |
 | released | 否 | 本批不打包 |
-| machine PASS | 是（分支 tip，合并前） | `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（visual-regression 2175 passed / 13 skipped）；日志 `.local/reviews/fix-quote-nesting-layout-dec08/gate-visual.log`、`gate-visual-regression-full.log` |
+| machine PASS | 是（分支 tip，合并前） | 评审 r1 返修后 `914e5d85` 上 `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（visual-regression 2179 passed / 13 skipped）；日志 `.local/reviews/fix-quote-nesting-layout-dec08/r2-gate-visual-final.log`、`r2-gate-visual-regression-full-final.log` |
 | native PASS | 不适用 | 纯渲染几何，判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`property-fix-final-webkit.log`）；未跑真机 WKWebView 场景 |
 | archived | 否：待归档（链序在 `fix-quote-list-indent-dec08` 之后） | — |
 
