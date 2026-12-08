@@ -1034,8 +1034,9 @@
 /* 失败轮半截正文的「未完成」标记（change add-harness-turn-retry-nov23 design §9.2）：
    复用「已停止」的几何与字级，只换文案；不新增颜色 / 图标 / 动效。 */
 .lumir-hp-incomplete,
-/* 被 steer 打断的半截回答（change add-harness-steer-message-dec06，D1131）：同一处 meta 行位
-   与样式，只换文案——「已停止」是用户主动停止的语义，MUST NOT 用在 steer 打断上。 */
+/* 被 steer 转向的半截回答（change add-harness-steer-message-dec06，D1131；文案按
+   fix-steer-mark-dec08 更新）：同一处 meta 行位与样式，只换文案——「已停止」是用户主动
+   停止的语义，MUST NOT 用在这里。 */
 .lumir-hp-steer-interrupted,
 /* 待注入气泡下方的 meta 行（change add-harness-steer-message-dec06，D1132）：同一处 meta 行位。 */
 .lumir-hp-pending-meta {

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "reasoning": {
+        "type": "reasoning",
+        "summary": [
+          {
+            "type": "summary_text",
+            "text": "STEER909-THINK 先想一遍。"
+          }
+        ]
+      },
+      "reasoning_chunks": ["STEER909-THINK ", "先想一遍。", "还没想完。"],
+      "chunk_delay_ms": 10000,
+      "usage": {
+        "input_tokens": 1200,
+        "cached_tokens": 300,
+        "output_tokens": 20
+      }
+    },
+    {
+      "text": "STEER909 收到你的消息后继续。"
+    }
+  ]
+}

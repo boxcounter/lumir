@@ -1,12 +1,12 @@
 ---
 # change add-harness-steer-message-dec06（tasks §3.1 第 5 条）：最后一轮打断式注入（裁决点 6 取 B）。
 #
-# 判据：流式输出中止、已产出正文保留并标「被你的消息打断」（D1131）、MUST NOT 标「已停止」
+# 判据：流式输出中止、已产出正文保留并标「已按你的消息转向」（D1131）、MUST NOT 标「已停止」
 # （那是用户主动停止的语义）、MUST NOT 产生 aborted 终态；消息在同一轮内送回模型，模型据此继续。
 id: "904-harness-steer-preempt"
 item: 904
 tier: core
-title: 最后一轮打断式注入：流式中止、已产出保留并标「被你的消息打断」、无 aborted 终态、同轮继续
+title: 最后一轮打断式注入：流式中止、已产出保留并标「已按你的消息转向」、无 aborted 终态、同轮继续
 open: harness-note.md
 marker: "HNL-ALPHA"
 config:
@@ -66,11 +66,11 @@ steps:
   - name: 等抢占收口（半截回答就地标注，消息送回模型）
     do: waitFor
     waitFor:
-      has: ["被你的消息打断"]
+      has: ["已按你的消息转向"]
     timeoutMs: 30000
     expect:
-      - label: 半截回答标「被你的消息打断」（D1131）
-        ax: { has: "被你的消息打断" }
+      - label: 半截回答标「已按你的消息转向」（D1131）
+        ax: { has: "已按你的消息转向" }
       - label: 已产出正文保留
         ax: { has: "STEER904-PARTIAL" }
       - label: MUST NOT 标「已停止」（那是用户主动停止的语义）
@@ -94,7 +94,7 @@ steps:
       - label: 注入项进第二条 llm_request（抢占后 continue 进下一轮）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q904-STEER/' }
       - label: 半截回答的标注仍在（终态对账后以留存为准）
-        ax: { has: "被你的消息打断" }
+        ax: { has: "已按你的消息转向" }
       - shot: 04-同轮继续
 ---
 
@@ -106,7 +106,7 @@ steps:
 
 1. **流式中止 + 已产出保留**：首个分片上屏后到达的 steer 让读流提前收口，已产出的分片留在
    `TurnOutput` 里并按既有口径入 `input` / 面板。
-2. **标注口径**：半截回答标「被你的消息打断」（D1131），MUST NOT 标「已停止」（D383）。
+2. **标注口径**：半截回答标「已按你的消息转向」（D1131），MUST NOT 标「已停止」（D383）。
 3. **无 aborted 终态**：抢占不 `finish_turn`、不发 `aborted`；JSONL 记 `turn_steer_interrupted`。
 4. **同轮继续**：抢占后 `continue` 进下一轮，注入项进第二条 `llm_request`。
 
@@ -119,8 +119,10 @@ steps:
 
 ## 断言口径
 
-- **「被你的消息打断」**：D1131，与 D383 同一处 meta 行位、只换文案。它在抢占收口时由
-  `steer_consumed` 事件的 `preempted: true` 判别键即时挂上（终态对账后以留存为准）。
+- **「已按你的消息转向」**：D1131，与 D383 同一处 meta 行位、只换文案。它在抢占收口时由
+  `steer_consumed` 的 `preempted: true` + `has_text: true` 两个判别键即时挂上
+  （`has_text` = 被抢占响应产出了可见正文，与快照恢复落面板行的判据同一事实；
+  终态对账后以留存为准）。本场景 fixture 的抢占轮有正文，因此 `has_text` 为真。
 - **MUST NOT「已停止」**：`ax.not "已停止"`——本场景没有任何用户停止动作，出现即判红。
 - **同轮继续**：fixture 的第二条响应只可能由「抢占后 continue 进下一轮」触发。
 

@@ -596,13 +596,17 @@ export type HarnessEvent = HarnessEventEnvelope &
     // 窗口到达。
     | { type: "steer_queued"; steer_id: number; request_id: string; arrived_ts: number }
     // `preempted` = 这次消费是否抢占了流式输出（后端唯一判据）：true = 最后一轮抢占式消费
-    //（上一轮半截回答标「被你的消息打断」）；false = 普通轮首消费 / 收口转新一轮。前端
+    //（上一轮半截回答标「已按你的消息转向」）；false = 普通轮首消费 / 收口转新一轮。前端
     // MUST NOT 由正文或时序推断。
+    // `has_text` = 被抢占的响应是否产出了**可见**助手正文（后端唯一判据，change
+    // fix-steer-mark-dec08；`trim` 后非空才算，与恢复渲染 `restoredAssistantText` 同判据）：
+    // 标注只在 true 时挂——只有思考 / 只有未执行调用 / 只有空白字符时不挂，与快照恢复只标带
+    // 正文面板行的口径一致。非抢占消费恒 false。
     // `withdraw_target` = 这一条是否是**本轮的撤回目标**：仅「收口转新一轮的批次第一条」为 true
     // （它就是这一轮的用户消息）；轮首消费 / 抢占消费 / 批次其余条目恒 false。前端据此把撤回钮的
     // 宿主搬到这一条——MUST NOT 由时序推断（否则 live 路径钮会挂在上一轮消息上、重载路径会指向
     // 批次最后一条，预览范围与实际删除范围都不一致）。
-    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; withdraw_target: boolean }
+    | { type: "steer_consumed"; steer_id: number; request_id: string; arrived_ts: number; preempted: boolean; has_text: boolean; withdraw_target: boolean }
     | { type: "done" }
     // error 的可选 `retry`（change add-harness-turn-retry-nov23 design §6.1）：后端唯一分类
     // 判可重试时在场（`{turn:N}`），不可重试时**缺键**。前端 MUST NOT 按 code / 文案自行

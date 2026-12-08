@@ -3787,6 +3787,16 @@ import {
 } from "./harness-session-tokens";
 export { persistenceEventAdmitted, persistenceSessionTokenOf, persistenceSnapshotAdmitted };
 
+/**
+ * 半截回答转向标注的落点（change fix-steer-mark-dec08）：**最后一个正文段**；无正文段时返回
+ * `null`（调用方退回消息尾）。纯 DOM 读取、不建节点——单测可用最小替身驱动真实结构形态
+ *（REVIEW.md「断言要跑在真实数据形态上」条；评审 r1 P3-1：落位不能只有源码文本形状判据）。
+ */
+export function steerMarkAnchor(el: HTMLElement): HTMLElement | null {
+  const bodies = el.querySelectorAll<HTMLElement>(":scope > .lumir-hp-body");
+  return bodies.length === 0 ? null : (bodies[bodies.length - 1] ?? null);
+}
+
 export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const { shell, editor } = deps;
 
@@ -7699,14 +7709,20 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
   }
 
-  /** 被 steer 打断的半截回答的标注（design §2.4 / §5）：复用「已停止」的同一处 meta 行位与
-   *  样式，只换文案——`stopped` 是用户主动停止的语义，MUST NOT 用在 steer 打断上。
-   *  与 [`attachStoppedMark`] 同口径：已发生事实的记录，不进 onRelabel。 */
+  /** 被 steer 转向的半截回答的标注（design §2.4 / §5）：复用「已停止」的同一处 meta 行位与
+   *  样式，只换文案——steer 是用户中途改向、本轮在同一轮内继续，不是中断用户动作；`stopped`
+   *  是用户主动停止的语义，MUST NOT 用在这里（change fix-steer-mark-dec08，Alex 2026-12-08 裁决 5A）。
+   *  与 [`attachStoppedMark`] 同口径：已发生事实的记录，不进 onRelabel。
+   *  落位跟**正文**走：插在最后一个正文段之后、其后的工具块之前——恢复路径的面板序是
+   *  「assistant 行（正文 + 标注）→ 工具行」，live 一律 append 时该响应带 tool block 的现场
+   *  会把标注落到已完成工具行下方（与恢复不一致）。无正文段时退回消息尾。 */
   function attachSteerInterruptedMark(el: HTMLElement): void {
     const mark = document.createElement("span");
     mark.className = "lumir-hp-stopped lumir-hp-steer-interrupted";
     mark.textContent = t("D1131");
-    el.append(mark);
+    const anchor = steerMarkAnchor(el);
+    if (anchor !== null) anchor.after(mark);
+    else el.append(mark);
   }
 
   // ── 工具调用清单（M351 还原原型屏 4 形态，design §2.4/§3.3；Alex 2026-10-06 裁决）──
@@ -10687,14 +10703,18 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // ① 上一轮的流式泡就地收口——注入点就在轮首，下一轮的正文必须另起一条 assistant
         //    消息（`ensureStreamingMessage` 复用 `streamingEl`，不收口会让下一轮正文落回
         //    用户气泡**之前**，顺序错）；
-        // ② `preempted === true`（后端唯一判据）：被抢占的半截回答即时挂「被你的消息打断」；
+        // ② `preempted === true` 且 `has_text === true`（后端唯一判据）：被抢占且产出了可见正文的
+        //    半截回答即时挂「已按你的消息转向」。`has_text` = 该响应正文非空——只有思考 / 只有
+        //    未执行调用时不挂（与快照恢复只标带正文面板行的口径一致，change fix-steer-mark-dec08）；
         // ③ 本视图的待注入气泡转普通用户气泡（去掉 meta 行与撤回钮）；
         // ④ 只有「本视图没有这条气泡」（webview 重载 / 中途接管，正文不在事件里）时才置
         //    `steerReconcileNeeded`，让终态按后端快照对账一次渲染面。
         const el =
           typeof event.steer_id === "number" ? pendingSteerById.get(event.steer_id) : undefined;
         const sealed = finalizeStreamingMessage();
-        if (event.preempted === true && sealed !== null) attachSteerInterruptedMark(sealed);
+        if (event.preempted === true && event.has_text === true && sealed !== null) {
+          attachSteerInterruptedMark(sealed);
+        }
         if (el === undefined || !transcript.contains(el)) {
           steerReconcileNeeded = true;
           return;
@@ -10907,8 +10927,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           attachCopyButton(el, text); // 复制源 = 模型原始输出（留存原文）
         }
         // 中断轮留存的产出：标注「已停止」（M348，D383；status 缺省 = 正常完成不标）。
-        // 被 steer 抢占的半截回答（change add-harness-steer-message-dec06）：同一处 meta 行位，
-        // 只换文案（D1131）——`stopped` 是用户主动停止的语义，MUST NOT 用在 steer 打断上。
+        // 被 steer 转向的半截回答（change add-harness-steer-message-dec06，文案按
+        // fix-steer-mark-dec08 更新）：同一处 meta 行位，只换文案（D1131）——`stopped` 是用户
+        // 主动停止的语义，MUST NOT 用在这里。后端只为产出了正文的抢占轮落这条面板行，
+        // 因此恢复路径天然不会在「只有思考 / 只有未执行调用」的轮次上挂标注。
         if (record.status === "stopped") attachStoppedMark(el);
         else if (record.status === "steer_interrupted") attachSteerInterruptedMark(el);
         appendTranscriptNode(el);
