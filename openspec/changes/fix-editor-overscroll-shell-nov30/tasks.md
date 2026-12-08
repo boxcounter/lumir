@@ -79,13 +79,13 @@
       `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/overscroll-root/dec08/README.md`）**：12 行 exit 0、`deltaPx=0`——eink / dark 零范围上下（A1–A4）、light 520 / 900 / 1440
       零范围向下与 1440 长文到底继续向下（B1–B4）、dark 双 doc 左 / 右长文到底（C1–C2）、文件树真正到底继续向下与
       到顶继续向上（D1–D2，范围 1771，前置 bottom / top 均成立）；对照行把根改回 `auto` 得 `deltaPx=-90` / exit 1，
-      判据有区分度。**4 行 exit 2（前置不可建，不记 PASS）**：C3 dark doc+harness 长 transcript（隔离配置无 provider，
-      transcript 恒空）；E1–E3 大纲 / 查找 / vault 切换浮层（列表 class 不在 `scroll-probe-driver.mjs` 的
-      STRUCTURAL_CLASSES 白名单，探针定位不到）。**编排方裁定按残余接受、不再补跑**：这 4 处与已验行走同一条
-      根层阻断链（零范围或到边界后事件冒泡到根，根 `none` 阻断，A / B / control 已证），长 transcript（light，
-      范围 1263）与 Quick Open（范围 1776）的越界在 11-30 已验 delta0。**方法学偏差**：委派会话没有屏幕录制权限，
-      截图改走 computer use 能力的窗口截图（≤2048 宽缩放），像素判据另写缩放自适应版本并用合成 107px 偏移反向验证，
-      细节见证据 README「方法学偏差」节。
+      判据有区分度。首轮另有 4 行 exit 2，是探针目标选错（不是前置不可建），按评审 r1 改正目标后补跑全部
+      exit 0、`deltaPx=0`：C3 dark doc+harness transcript（一行、range 0，target `lumir-hp-transcript`）、E1 大纲浮层
+      （target `modeline`）、E2 查找条（手势落在查找条输入框本体，target `app-shell`）、E3 vault 切换浮层（target `app-shell`）。
+      **最终 17 行：16 行 exit 0 + 对照 1 行 exit 1，0 行 exit 2。** **判据 v2**：原像素判据因 modeline 下边缘贴图像底边、
+      上下边界对永远配不上，实际锁的是随整页移动的模板；按评审 r1 改为单边界锁定 modeline 上边缘，合成位移 ±20 / +40 / +107px
+      精确测出、只动顶部元素时判 0；13 行旧读数离线重判后结论不变（12 行 0，对照仍 -90），旧判读文件保留。
+      **方法学偏差**：委派会话没有屏幕录制权限，截图改走 computer use 能力的窗口截图（≤2048 宽缩放），细节见证据 README。
 - [x] 2.5 滚动条分档不受影响：`scrollbar-registry.test.ts` 通过；新增单测断言两个消费者不持有
       `scrollbar-width` / `::-webkit-scrollbar`，新增声明只有 `overscroll-behavior`。
 
@@ -147,7 +147,7 @@
 - [x] 3.9 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /
       machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算；
       **不沿用旧 commit `a780bb6c`，不把部分覆盖写成全量 PASS**。
-- [x] 3.10 归档跟踪条目已更新（`docs/backlog.md:79`）：根 `none` 实现 `6eea453e`、合并
+- [x] 3.10 归档跟踪条目已更新（`docs/backlog.md` 归档跟踪队列的 `fix-editor-overscroll-shell-nov30` 条）：根 `none` 实现 `6eea453e`、合并
       `af7a3d4e`、K3 clean/merge、功能 CI 全 SUCCESS；0.21.2 版本提交 `14124594` 的 rust / perf / visual
       CI 全 SUCCESS，`PACK RESULT: PASS` / `VERIFY RESULT: PASS`，release index 与 sha256 已落
-      `.local/releases/release-0.21.2/`。原生证据仍为部分、tasks 3.4 未执行，归档暂缓；本项完成不代表归档放行。
+      `.local/releases/release-0.21.2/`。（以上为 11-30 读数。2026-12-08：2.4 dec08 矩阵与 3.4 回扫已补齐，条目已同步改写；本项完成不代表归档放行。）
