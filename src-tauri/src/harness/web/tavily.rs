@@ -316,7 +316,15 @@ fn parse_search(value: &serde_json::Value, need_content: bool) -> Result<Vec<Web
 
 fn parse_fetch(value: &serde_json::Value) -> Result<String, ParseFetchError> {
     let results = value.get("results").and_then(serde_json::Value::as_array);
+    let failed_results = value
+        .get("failed_results")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|items| !items.is_empty());
     let Some(results) = results else {
+        // 只有 failed_results 也是「空正文」而不是协议错误（design §4.2）。
+        if failed_results {
+            return Err(ParseFetchError::Empty);
+        }
         return Err(ParseFetchError::Protocol(
             "Tavily Extract 缺少 results 数组".to_string(),
         ));
@@ -483,6 +491,13 @@ mod tests {
         });
         assert_eq!(parse_fetch(&ok).expect("正文"), "# Body");
 
+        // 只有 failed_results（没有 results 数组）：空正文，不是协议错误。
+        assert!(matches!(
+            parse_fetch(&serde_json::json!({
+                "failed_results": [{"url": "https://example.com/a", "error": "blocked"}],
+            })),
+            Err(ParseFetchError::Empty)
+        ));
         assert!(matches!(
             parse_fetch(&serde_json::json!({"failed_results": []})),
             Err(ParseFetchError::Protocol(_))

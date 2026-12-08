@@ -1953,8 +1953,15 @@ fn tavily_empty_content_and_failed_results_are_empty_content() {
             })
             .to_string(),
         ),
+        // 只有 failed_results、没有 results 数组：同样是空正文，不是协议错误。
+        TestResponse::json(
+            200,
+            serde_json::json!({"failed_results": [{"url": TARGET, "error": "only failed"}]})
+                .to_string(),
+        ),
     ]);
     let target = TestServer::start(vec![
+        TestResponse::html(200, ""),
         TestResponse::html(200, ""),
         TestResponse::html(200, ""),
     ]);
@@ -1962,6 +1969,7 @@ fn tavily_empty_content_and_failed_results_are_empty_content() {
     fixture.set_tavily(&tavily.endpoint());
     let port = fixture.port_tavily(&[("target.test", target.port)], None);
     let script = script_json(&[
+        fetch(TARGET),
         fetch(TARGET),
         fetch(TARGET),
         serde_json::json!({"text": "EMPTY-DONE"}).to_string(),
@@ -1978,7 +1986,7 @@ fn tavily_empty_content_and_failed_results_are_empty_content() {
             .map(|item| serde_json::from_str(item["output"].as_str().unwrap()).unwrap())
             .collect()
     };
-    assert_eq!(outputs.len(), 2);
+    assert_eq!(outputs.len(), 3);
     for output in &outputs {
         assert_eq!(output["ok"], false);
         assert_eq!(output["code"], serde_json::json!("web_empty_content"));
@@ -1989,6 +1997,10 @@ fn tavily_empty_content_and_failed_results_are_empty_content() {
     assert_eq!(
         outputs[1]["provider_message"],
         serde_json::json!("target blocked")
+    );
+    assert_eq!(
+        outputs[2]["provider_message"],
+        serde_json::json!("only failed")
     );
 }
 

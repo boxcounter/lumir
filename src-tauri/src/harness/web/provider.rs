@@ -650,7 +650,9 @@ fn execute_inner(
                 if let Some(status) = failure.status {
                     envelope.http_status = Some(status.as_u16());
                 }
-                envelope.provider_message = failure.provider_message;
+                envelope.provider_message = failure
+                    .provider_message
+                    .map(|value| plan.core().redact(&value));
                 envelope
             }
         };
