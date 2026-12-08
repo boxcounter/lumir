@@ -131,7 +131,10 @@ steps:
       - shot: 04-关闭后-焦点回缩略图
 
   # ④ composer 卡的 `@` / `×` 各自消费点击，不触发放大。
-  - name: 回到 composer 贴第二张图（composer 态图片卡）
+  # 键盘段/composer 判据要在**两张 composer 卡**上做：第一张卡是 composer 的「图片 1」
+  #（与 transcript 里的「图片 1」同名），第二张是 composer 的「图片 2」——后者与 transcript 卡
+  # 可区分，焦点 / 遮罩 / 草稿作用域判据都落在它身上（评审 r2 P3-5）。
+  - name: 回到 composer 贴第二张图（composer 态图片卡 1）
     do: clickInNode
     target: { role: AXTextArea, name: "问点什么|点击放大验收|pasted-" }
 
@@ -139,21 +142,39 @@ steps:
     do: clipboardImage
     synth: { width: 300, height: 300, seed: 8 }
 
-  - name: ⌘V 贴入第二张图
+  - name: ⌘V 贴入第二张图（composer 卡 1 = 图片 1）
     do: key
     key: "cmd+v"
     channel: cgevent
     gapMs: 500
 
-  - name: 等 composer 图片卡出现
+  - name: 等 composer 第一张卡出现
     do: waitFor
     waitFor:
       has: ["/pasted-[0-9a-f]{16}\\.webp · 300×300/"]
     timeoutMs: 30000
+
+  - name: 剪贴板置第三张合成 png（seed 9）
+    do: clipboardImage
+    synth: { width: 260, height: 260, seed: 9 }
+
+  - name: ⌘V 贴入第三张图（composer 卡 2 = 图片 2）
+    do: key
+    key: "cmd+v"
+    channel: cgevent
+    gapMs: 500
+
+  - name: 等 composer 两张图片卡出现
+    do: waitFor
+    waitFor:
+      has: ["/pasted-[0-9a-f]{16}\\.webp · 260×260/"]
+    timeoutMs: 30000
     expect:
-      - label: composer 图片卡带 `@` 引用钮与 `×` 移除钮
-        ax: { has: "/AXButton \\(插入图片引用\\)/" }
-      - shot: 05-composer第二张图
+      - label: composer 有两张图片卡，第二张的读屏名是「图片 2：…」（可与 transcript 的图片 1 区分）
+        ax: { has: "/AXButton \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: 两张 composer 卡各带一个 `@` 引用钮
+        ax: { count: { pattern: "/AXButton \\(插入图片引用\\)/", exact: 2 } }
+      - shot: 05-composer两张图
 
   # P1-1（评审 r1）：composer 缩略图聚焦后 Enter 曾直接发送草稿。键盘路径必须走按钮自己的
   # 原生激活（Enter / Space 打开遮罩），不得落进 composer 的发送分支。
@@ -162,59 +183,74 @@ steps:
     target: { role: AXTextArea, name: "问点什么|点击放大验收|pasted-" }
     text: "DRAFT-KB"
     expect:
-      - label: 草稿哨兵落在 composer
-        ax: { has: "DRAFT-KB" }
+      - label: 草稿哨兵落在 composer 编辑器节点（P3-5：作用域判据，不用全树子串）
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: transcript 里没有 DRAFT-KB（发送才会把它带进消息气泡）
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
 
-  - name: Tab 把焦点送到 composer 缩略图（已加载显式 tabindex=0；P3-1）
+  - name: Tab #1 把焦点送到 composer 图片 1 的缩略图（显式 tabindex=0；P3-1）
     do: key
     key: tab
     expect:
-      - label: Tab 后唯一 focused 节点是缩略图按钮（图片 1：…）
+      - label: Tab #1 后唯一 focused 节点是图片 1 的缩略图按钮
         ax: { focused: { role: "AXButton", name: "图片 1：pasted-" } }
-      - shot: 06-键盘焦点在缩略图
 
-  - name: Enter 在缩略图上打开遮罩（MUST NOT 发送）
+  - name: Tab #2 把焦点送到 composer 图片 2 的缩略图（P3-5：与 transcript 卡可区分）
+    do: key
+    key: tab
+    expect:
+      - label: Tab #2 后唯一 focused 节点是「图片 2」的缩略图按钮（transcript 只有图片 1）
+        ax: { focused: { role: "AXButton", name: "图片 2：pasted-" } }
+      - shot: 06-键盘焦点在图片2缩略图
+
+  - name: Enter 在图片 2 缩略图上打开遮罩（MUST NOT 发送）
     do: key
     key: enter
     expect:
-      - label: 遮罩打开（遮罩里的 AXImage 带 D447 alt）
-        ax: { has: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: P1-1：Enter 只打开遮罩、不发送——草稿哨兵仍在 composer
-        ax: { has: "DRAFT-KB" }
+      - label: 遮罩打开，放大图是 composer 图片 2（AXImage 名 图片 2：…）
+        ax: { has: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: P1-1：Enter 只打开遮罩、不发送——草稿哨兵仍在 composer 编辑器节点
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: DRAFT-KB 没有进 transcript（发送会把它带进消息气泡）
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
       - shot: 07-键盘Enter打开
 
-  - name: Esc 关闭，焦点回缩略图
+  - name: Esc 关闭，焦点回图片 2 缩略图
     do: key
     key: escape
     expect:
-      - label: 遮罩关闭
-        ax: { not: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: 焦点回到触发它的缩略图
-        ax: { focused: { role: "AXButton", name: "图片 1：pasted-" } }
+      - label: 遮罩关闭（图片 2 的 AXImage 退场）
+        ax: { not: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: 焦点回到触发它的图片 2 缩略图
+        ax: { focused: { role: "AXButton", name: "图片 2：pasted-" } }
 
-  - name: Space 在缩略图上打开遮罩（MUST NOT 发送）
+  - name: Space 在图片 2 缩略图上打开遮罩（MUST NOT 发送）
     do: key
     key: space
     expect:
-      - label: Space 打开遮罩
-        ax: { has: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: Space 后草稿仍在 composer
-        ax: { has: "DRAFT-KB" }
+      - label: Space 打开遮罩（图片 2 的 AXImage）
+        ax: { has: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: Space 后草稿哨兵仍在 composer 编辑器节点
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: Space 后 DRAFT-KB 仍未进 transcript
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
 
   - name: Esc 关闭后再次 Enter：仍是打开遮罩（不是发送）
     do: key
     key: escape
     expect:
-      - label: 遮罩关闭、焦点回缩略图
-        ax: { focused: { role: "AXButton", name: "图片 1：pasted-" } }
+      - label: 遮罩关闭、焦点回图片 2 缩略图
+        ax: { focused: { role: "AXButton", name: "图片 2：pasted-" } }
   - name: 第二次 Enter
     do: key
     key: enter
     expect:
-      - label: P1-1 回归点：焦点回缩略图后再按 Enter 仍打开遮罩
-        ax: { has: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: P1-1 回归点：焦点回图片 2 缩略图后再按 Enter 仍打开遮罩
+        ax: { has: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
       - label: 草稿哨兵第二次仍未被发送
-        ax: { has: "DRAFT-KB" }
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: 第二次 Enter 后 DRAFT-KB 仍未进 transcript
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
       - shot: 08-键盘Space与重复Enter
 
   - name: Esc 关闭（回到 `@` / `×` 的鼠标判据）
@@ -222,27 +258,34 @@ steps:
     key: escape
     expect:
       - label: 遮罩关闭
-        ax: { not: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
-  - name: ④ 单击 `@`（插入引用）
+        ax: { not: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+  - name: ④ 单击图片 2 的 `@`（composer 第二张卡；编号 2）
     do: click
-    target: { role: AXButton, name: "插入图片引用" }
+    target: { role: AXButton, name: "插入图片引用", nth: 1 }
     expect:
       - label: ④ `@` 只插入引用文本，不打开遮罩
-        ax: { not: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: ④ 引用文本落进 composer（Image 1）
-        ax: { has: "Image 1" }
+        ax: { not: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: ④ 引用文本落进 composer，编号来自该卡（Image 2）
+        ax: { has: "Image 2" }
       - label: 遮罩未打开时文档仍逐字节不变
         editor: { unchangedSince: doc-before-view }
 
-  - name: ④ 单击 `×`（移除卡片）
+  - name: ④ 单击图片 2 的 `×`（移除第二张卡）
+    do: click
+    target: { role: AXButton, name: "移除摘录", nth: 1 }
+    expect:
+      - label: ④ `×` 只移除该卡，不打开遮罩
+        ax: { not: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: ④ 移除生效：composer 还剩图片 1 的「插入引用」钮
+        ax: { count: { pattern: "/AXButton \\(插入图片引用\\)/", exact: 1 } }
+
+  - name: ④ 单击剩余图片 1 的 `×`（移除第一张卡）
     do: click
     target: { role: AXButton, name: "移除摘录", nth: 0 }
     expect:
-      - label: ④ `×` 只移除该卡，不打开遮罩
-        ax: { not: "/AXImage \\(图片 1：pasted-[0-9a-f]{16}\\.webp\\)/" }
       - label: ④ 移除生效：composer 不再有「插入引用」钮
         ax: { count: { pattern: "/AXButton \\(插入图片引用\\)/", exact: 0 } }
-      - shot: 06-@与×不触发放大
+      - shot: 09-@与×不触发放大
 ---
 
 # 911-harness-image-click-view —— harness 图片卡的放大查看（change add-harness-image-click-view-dec08）
@@ -261,10 +304,12 @@ steps:
 4. **④ 按钮不误触**：composer 卡的 `@`（插入 `Image N` 引用）与 `×`（移除卡片）各自 `stopPropagation`，
    点它们不出现遮罩。
 5. **⑤ 不写文档**：打开、关闭、按 `@` / `×` 全程编辑器逐字节不变（recordEditor / unchangedSince）。
-6. **⑥ 键盘路径（评审 r1 P1-1）**：composer 缩略图聚焦后按 Enter 只能打开遮罩、MUST NOT 发送草稿
-   （修复前 Enter 会命中 composer 的 capture 发送分支）；Space 同样只打开；Esc 关闭后焦点回缩略图，
-   再按 Enter 仍打开（不是发送）。焦点用 Tab 从 composer 文本面送到缩略图（已加载显式 `tabindex=0`，
-   评审 r1 P3-1）——草稿哨兵 `DRAFT-KB` 全程留在 composer 是「没有发送」的可判读数。
+6. **⑥ 键盘路径（评审 r1 P1-1 / r2 P3-5）**：composer 缩略图聚焦后按 Enter 只能打开遮罩、MUST NOT
+   发送草稿（修复前 Enter 会命中 composer 的 capture 发送分支）；Space 同样只打开；Esc 关闭后焦点回
+   缩略图，再按 Enter 仍打开（不是发送）。焦点用两次 Tab 从 composer 文本面送到**第二张** composer 卡
+   （「图片 2」）——它只存在于 composer，与 transcript 的「图片 1」可区分。草稿哨兵 `DRAFT-KB` 的存活
+   判据是**作用域化**的：`node: { role: AXTextArea, name: "DRAFT-KB", present: true }`（在 composer 编辑器
+   节点里）+ `node: { role: AXStaticText, name: "DRAFT-KB", present: false }`（transcript 里没有）。
 
 ## 判据为什么这样写
 
@@ -279,10 +324,16 @@ steps:
   真机首跑若 dump 给出不同角色，按实际值收窄，不改「焦点不得离开遮罩」的判据方向。
 - **放大图与缩略图同源**（同一 blob URL、`harness_read_image` 计数不变）在 chromium 视觉场景
   `m440-harness-image-card.spec.ts` 与单测判；真机 AX 无法读 blob URL 字符串。
-- **键盘判据为什么用草稿哨兵**：真机 AX 读不到「有没有发出去」这个事实，但发送成功会清空 composer。
-  先键入 `DRAFT-KB`、再在缩略图上按 Enter / Space / 重复 Enter，草稿哨兵始终在 = 没有发送；若 Enter
-  落进发送分支，哨兵会被清空且 transcript 多一条消息（首次发送前已有一条 mock 回答，不能拿回答在场
-  当发送读数）。同一条机器判据在 chromium 与 webkit-realua 由
+- **键盘判据为什么用作用域化的草稿哨兵**（评审 r2 P3-5）：真机 AX 读不到「有没有发出去」这个事实，
+  但发送成功会清空 composer。先键入 `DRAFT-KB`、再在缩略图上按 Enter / Space / 重复 Enter：
+  `node` 断言要求它**在 composer 的 AXTextArea 节点里**、且 transcript 的 `AXStaticText` 里没有它。
+  旧写法 `ax.has: "DRAFT-KB"` 是在整棵 AX 文本上做子串匹配，发送后草稿复制进消息气泡时也会命中
+  （恒真的假绿形态）；`node` 走解析结果，且按「编辑器内部文本不算节点」的既有口径排除 composer 的
+  后代静态文本，因此两向都有区分度。发送若真发生，`AXTextArea` 里的哨兵会被清空、transcript 会多出
+  一条含哨兵的消息，两条断言都判红。
+- **为什么 composer 侧要两张图**（评审 r2 P3-5）：composer 的编号按本区卡片重排，单张时也是「图片 1」，
+  与 transcript 的「图片 1」同名；贴两张后第二张是「图片 2」，focused / AXImage / 遮罩关闭的断言因此
+  能唯一指向 composer 卡。同一条机器判据在 chromium 与 webkit-realua 由
   `tests/visual/scenes/harness-image-click-view-keyboard-dec08.spec.ts` 逐条判。
 - **未做的多图导航**：本版每次只开被点的那一张（proposal 裁决点 2），场景不判上一张 / 下一张——
   这两者在设计上就不存在。
