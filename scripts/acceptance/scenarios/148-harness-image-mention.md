@@ -5,9 +5,11 @@
 #   ③ 恢复会话后各图片卡片编号与发送时一致、正文不出现多余标签行；
 #   ④ 移除一张图后余图徽标即时位序重编。
 # ⑤（引用卡片 / 消息摘录卡片零编号回归）另立场景 149（要摘录卡片手势，配置与流程不同）。
-# 编号面（卡片徽标 = lumir_label）的可断读数：**transcript** 图片卡是 role=img，可访问名
-# `图片 {n}：{name}`（D447 含编号形态）——真机 AX 直接读到；composer 态的序号徽标是图上的裸读数、
-# AX 无稳定形态，故 composer 侧只断言 `@` 钮在场（读屏名 D457）与 `@` 插入的引用文本。
+# 编号面（卡片徽标 = lumir_label）的可断读数：**transcript** 图片卡整卡是 role=group，
+# 可访问名 `图片 {n}：{name}`（D447 含编号形态）由缩略图按钮承担（change
+# add-harness-image-click-view-dec08：真机读到的形态从 AXImage 叶子变成 AXButton）——真机 AX 直接读到；
+# composer 态的序号徽标是图上的裸读数、AX 无稳定形态，故 composer 侧只断言 `@` 钮在场（读屏名 D457）
+# 与 `@` 插入的引用文本。
 # **wire 展开后**的 `input_text "Image N"`（图片前标签行）不在磁盘上（只活在 mock 的 in-memory
 # received_inputs），由 Rust 单测 `expand_image_refs_from` 钉（mock 与真 client 同一条函数）；
 # 留存的**引用形态**逐字节落 JSONL，本场景断言它（`lumir_label` 在场、文本面无标签行、无 base64）。
@@ -380,9 +382,10 @@ design §10 的真机验收面 ①②③④（⑤ 引用卡片 / 消息摘录卡
   素材串刻意无 'e'（M864 起不再处于 post-menu 态，见该步注释；是否转绿以真机复跑为准）。
   全程配 `recordEditor` + `editor.unchangedSince` 守卫，把「素材落在 composer、编辑器逐字节未变」
   钉成断言。
-- **编号读数的两面（如实登记）**：transcript 图片卡 `role="img"` 的可访问名 `图片 {n}：{name}`
-  是 AX 稳定形态，用来钉「卡片编号」；composer 态的序号徽标（缩略图角上的裸数字）是图上的视觉读数、
-  AX 无稳定形态，**不进机器判据**（归视觉场景 `tests/visual/scenes/m454-...` 与 Alex 手感）。
+- **编号读数的两面（如实登记）**：transcript 图片卡 `role="group"` 的缩略图按钮可访问名
+  `图片 {n}：{name}` 是 AX 稳定形态（change add-harness-image-click-view-dec08 前是卡自身的
+  `role="img"` 名，文本断言口径不变），用来钉「卡片编号」；composer 态的序号徽标（缩略图角上的裸数字）
+  是图上的视觉读数、AX 无稳定形态，**不进机器判据**（归视觉场景 `tests/visual/scenes/m454-...` 与 Alex 手感）。
 - **② 的文本面无标签行判据（M523 收紧）**：断言留存里不存在**恰为 `Image N` 的 text part**
   （`not: /"text":"Image \d+"/`）。旧口径是子串 `not: '"text":"Image '`——它把用户自己那条以
   `Image ` 开头的段落（本轮真实值 = `Image 2Image 1tag-`）一起否掉，于是恒红（假红，非产品偏差），

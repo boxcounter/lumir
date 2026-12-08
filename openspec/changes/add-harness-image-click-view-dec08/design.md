@@ -3,7 +3,8 @@
 ## 1. 目标
 
 把 harness 图片卡的**已加载缩略图**接到既有 lightbox 上：零新后端命令、零新字节读取、零新视觉语言。
-唯一需要改动的共享组件是「每次打开可指定焦点归还目标」，因为编辑器 lightbox 的归还目标是编辑器，而 harness 卡要回到缩略图。
+唯一需要改动的共享组件是 lightbox 的「每次打开可指定焦点归还目标 / 关闭通知」与「内容换代关闭口」：
+编辑器 lightbox 的归还目标是编辑器，而 harness 卡要回到缩略图；面板还要在内容换代时把遮罩关掉并释放钉住的缓存。
 
 ## 2. 架构与接线
 
@@ -12,32 +13,45 @@
 现状：`src/lightbox.ts` 的 `ImageLightbox.open(src, rawRef)` 只有一个入口，`createImageLightbox({ mount, restoreFocus })`
 在装配层注入「回编辑器」。harness 面板不能复用这条归还路径（会把焦点送进编辑器正文）。
 
-改法：
+改法（实现期经编排方批准的最小增量；用户可见行为零变化）：
 
 ~~~ts
+interface ImageLightboxOpenOptions {
+  restoreFocus?: () => void;  // 本次打开结束后把焦点交还谁（缺省 = 装配层的编辑器口径）
+  onClose?: () => void;       // 本次打开恰好一次的关闭通知（四条路径都触发，含 blur）
+}
 interface ImageLightbox {
-  open(src: string, rawRef: string, options?: { restoreFocus?: () => void }): void;
+  open(src: string, rawRef: string, options?: ImageLightboxOpenOptions): void;
+  close(reason: LightboxCloseReason): void;  // 内容换代关闭口（复用同一状态机 close）
 }
 ~~~
 
-- `createLightboxState` 在 `open` 时把 `options.restoreFocus ?? surface.restoreFocus` 存进本次状态；`close(reason !== "blur")` 调它，
-  `close("blur")` 仍不抢焦点；关闭后清空，下一次打开重新取。四条关闭路径仍只经 `close` 一处。
-- 缺省（编辑器图片、独立图片标签）不传 `options`，行为逐字不变。
+- `createLightboxState` 在 `open` 时记录本次 `options`；`close(reason !== "blur")` 调
+  `options.restoreFocus ?? surface.restoreFocus`，`close("blur")` 仍不抢焦点；关闭后清空，下一次打开重新取。
+- `close()` 里先 `hide()`、再 `options.onClose?.()`、最后交还焦点：释放点看到的是已关闭的遮罩，且每次打开
+  的通知恰好一次（取用后清空 + `open` 守卫）。四条关闭路径仍只经 `close` 一处；新增 `document` 理由是
+  内容换代（与表格 / 代码块全屏同名口径），非 blur 路径一样交还焦点。
+- **关闭口只给内容换代用**：面板在清渲染面 / 摘 pane / 切 vault（先于缓存 revoke）时调用。
+  MUST NOT 接线 `closeDocumentOverlays`、MUST NOT 合并遮罩状态机——`docs/backlog.md` 的
+  「lightbox 不随文档代际退出」保持开放。
+- 缺省（编辑器图片、独立图片标签）不传 `options`、不调 `close`，行为逐字不变。
 - 单实例不变：`main.ts` 仍只建一个遮罩，挂在一个 mount 上；harness 面板通过依赖注入拿窄端口，不建第二个遮罩
   （避免 `escapeLayerId: "lightbox"` 两个实例重复注册层栈）。
 
 ### 2.2 面板依赖
 
-`HarnessPanelDeps` 新增一个窄端口（命名实现期定，语义如下）：
+`HarnessPanelDeps` 新增两个窄端口（命名实现期定，语义如下）：
 
 ~~~ts
-openImage?(src: string, alt: string, restoreFocus: () => void): void;
+openImage?(src: string, alt: string, restoreFocus: () => void, onClose: () => void): void;
+closeImage?(): void;  // 内容换代关闭（清渲染面 / 摘 pane / 切 vault 前）
 ~~~
 
-`src/main.ts` 装配：
+`src/main.ts` 装配（同一个遮罩实例；`closeImage` 走 `document` 径）：
 
 ~~~ts
-openImage: (src, alt, restoreFocus) => lightbox.open(src, alt, { restoreFocus }),
+openImage: (src, alt, restoreFocus, onClose) => lightbox.open(src, alt, { restoreFocus, onClose }),
+closeImage: () => lightbox.close("document"),
 ~~~
 
 未注入时缩略图照常渲染、点击无动作——与 `blocks` 的「opener 未接线」同口径，不在面板里造第二套遮罩。
@@ -59,16 +73,32 @@ openImage: (src, alt, restoreFocus) => lightbox.open(src, alt, { restoreFocus })
 打开入口只挂在成功 `applyImageThumb` 之后：该函数拿到非 `null` 的 blob URL、创建 `<img>` 并 `append` 后，
 给缩略图按钮写 `data-thumb-url`（或维护 `Map<name, url>`）。点击时读当前 URL：
 
-- `data-thumb-url` 不存在（加载中 / 失败 / 已 revoke）→ 不调用端口（按钮仍可聚焦，但 Enter / 点击无动作）。
-- 不在 `applyImageThumb` 之前挂监听：没有可用 src 就没有打开路径，这是结构性保证，不靠开关。
+- `data-thumb-url` 不存在（加载中 / 失败 / 已 revoke）→ 不调用端口；此时按钮 `disabled`（不可聚焦、不可点），
+  入口只随「成功挂出可用图像源」出现——没有可用 src 就没有打开路径，这是结构性保证，不靠开关。
+- 不在 `applyImageThumb` 成功分支之前挂「可打开」状态：`data-thumb-url` 与 `disabled=false` 只在同一处写入。
 
+### 2.5 内容换代时的退出
+
+遮罩的图属于打开它的那一代渲染面：会话切换 / 新建 / cron 切屏 / 切 vault / pane 收起之后继续挂着，
+既是「展示一份已不存在的内容」，也会与随后的缓存释放打架（切 vault 的 `imageThumbCache.clear()` 会
+revoke 掉它正显示的 blob URL）。
+
+- 关闭点与 `blocks.close` 同族：`clearTranscriptSurface()` 在清完 transcript 之后、`imageThumbCache.prune()`
+  之前调 `closeImage()`；`attachTo(null)`（pane 收起）在 `panel.remove()` 之后调它；切 vault 的
+  `imageThumbCache.clear()` 排在这些之后——**先关、后 revoke**。
+- 关在清面之后 / 摘面板之后：焦点归还据此重查，旧缩略图已离场 → 回 composer 回落点；面板已摘出文档
+  时两者都不可聚焦，本函数不调 `focus`（最终落点由装配层的 pane 收起流程决定）。
+- 关闭是空操作安全的：没打开时 `close` 直接返回，MUST NOT 建遮罩 DOM。
+- 编辑器侧的 `closeDocumentOverlays` **不接线**：那是 `docs/backlog.md` 的独立条目，本 change 不动它。
 ## 3. 焦点与键盘
 
-- 打开：点击 / `Enter` / `Space` → 调 `openImage(url, alt, restoreFocus)`；遮罩 `focus()` 接手焦点。
-- 归还：`restoreFocus` 是闭包，按 `card.name` 在关闭时重新查找 `[data-thumb-name="<name>"]`：
-  - 找到且仍有 `data-thumb-url` → `focus()` 该缩略图；
-  - 卡已被重建 / 移除（流式重渲、撤回、删除）→ composer 卡回 `composerView.focus()`，transcript 卡回面板的既有焦点回落点
-    （`panel` 容器或 composer，取实现期既有惯例），MUST NOT 落 `<body>`、MUST NOT 调编辑器 `view.focus()`。
+- 打开：点击 / `Enter` / `Space` → 调 `openImage(url, alt, restoreFocus, onClose)`；遮罩 `focus()` 接手焦点。
+- 归还：`restoreFocus` 是闭包，先认**触发它的那个**缩略图元素（同一张图可能同时出现在 transcript
+  与 composer 两张卡上，按名字重查会命中另一张）；它已脱离文档（卡被整面重渲替换）时再按
+  `card.name` 重查 `[data-thumb-name="<name>"]`：
+  - 找到且在文档里（`isConnected`）→ `focus()` 该缩略图；
+  - 卡已被重建 / 移除（流式重渲、撤回、删除）或面板已摘出文档 → 回 composer 回落点（`composerView`，仍在文档里才调
+    `focus()`）；对已脱离文档的节点一律不调 `focus`。MUST NOT 落 `<body>`、MUST NOT 调编辑器 `view.focus()`。
 - `Escape` 仍由既有 `escapeRouter` 在遮罩层栈顶消费；harness 不另注册键位，不改统一键位表。
 - `Tab` 在遮罩内被既有 `keydown` 拦住（没有可聚焦子元素）；关闭后焦点回缩略图，下一次 `Tab` 从卡片位置继续。
 
@@ -76,8 +106,9 @@ openImage: (src, alt, restoreFocus) => lightbox.open(src, alt, { restoreFocus })
 
 - 放大图 = 缩略图 `<img>` 的同一 blob URL（`harness_read_image` 读回的原图字节）。不重读、不使用发送期派生图。
 - **打开期间钉住缓存**：缩略图 LRU 的 `activeNames` 只扫面板子树 `[data-thumb-name]`；遮罩里的 `<img>` 不在面板子树内，
-  而流式重渲可能把卡片暂时移出。打开时把 `name` 加入面板的 `pinnedNames` 集合（`activeNames` 返回并集），关闭时移除；
-  这样打开期间不会 `revokeObjectURL` 掉正在显示的图。
+  而流式重渲可能把卡片暂时移出。打开时把 `name` 加入面板的 `pinnedImageNames` 集合（`activeNames` 返回并集），
+  关闭时由每次打开的 `onClose` 移除（含 blur 兜底路径）；这样打开期间不会 `revokeObjectURL` 掉正在显示的图，
+  关闭后恢复既有淘汰口径。
 - 若 URL 已被 revoke（打开前缓存已淘汰但卡片仍显示旧 URL——正常路径不会发生，防御面）：`<img>` 会触发 error，
   按既有破图占位处理，不崩溃；不在打开路径上再读字节。
 
@@ -128,16 +159,21 @@ openImage: (src, alt, restoreFocus) => lightbox.open(src, alt, { restoreFocus })
 
 ## 6. 验证
 
-- 单测：`lightbox.test.ts`（per-open restore、blur 不抢焦点、默认行为不变）；`harness-*.test.ts`（打开 / 不打开矩阵、按钮不误触、
-  焦点归还、读回计数不变）。
+- 单测：`lightbox.test.ts`（per-open restore / onClose 在每条路径恰好一次、blur 不抢焦点、默认行为不变、重复打开只结算最后一次）；
+  `harness-thumb-cache.test.ts`（打开 / 不打开矩阵、按钮不误触、焦点归还（含缩略图已离场 / 面板已摘除）、
+  打开期间钉住缓存、会话切换与 pane 收起经端口关闭、切 vault 先关后 revoke）。
 - 反向必红：去掉「无 URL 不打开」、让 `@` 触发放大、把焦点归还改成 `body`，三条断言各自判红后恢复判绿。
-- 真机场景 911：合成 vault + 合成图片，AX 断言遮罩可见、焦点归还、按钮不误触。
+- 真机场景 911：合成 vault + 合成图片，AX 断言遮罩打开（遮罩里的 AXImage）、Esc 后唯一 focused 节点是缩略图按钮、
+  Tab 不穿透、`@` / `×` 不误触、文档逐字节不变。**场景文件随实现提交；真机批跑与反向必红待 Alex 的真机批次**。
 - 视觉：`scripts/gate.sh visual`；新基线或基线变化必须交 Alex 过目（人肉裁决点）。
 
 ## 7. 风险
 
 - **卡重建导致焦点目标失效**：用 `card.name` 关闭时重查，而不是持有旧元素；找不到时回落到既有焦点回落点。
-- **缓存淘汰与遮罩显示竞争**：打开期间 pin 住 name（`pinnedNames`），关闭释放；不在打开路径重读字节。
+- **缓存淘汰与遮罩显示竞争**：打开期间 pin 住 name（`pinnedImageNames`），关闭（含 blur）经 `onClose` 释放；
+  不在打开路径重读字节。
+- **遮罩跨代残留**：内容换代（清渲染面 / 摘 pane / 切 vault）经 `closeImage` 先关、后 revoke；不接线
+  `closeDocumentOverlays`，编辑器侧的既有残余（backlog「lightbox 不随文档代际退出」）不在本 change 射程内。
 - **按钮化改变布局**：`button` 的 UA 样式会带入 padding / font / border，CSS 重置必须显式；视觉场景守住 96px / 2–3 lh / 徽标位次。
 - **可访问名重复**：卡从 `role=img` 改为 `group` 后，读屏名只由缩略图按钮承担；避免「卡名 + 按钮名」双读。
 - **与卡片既有手势冲突**：composer 的 `@` / `×` 各自 stopPropagation；卡级 mousedown preventDefault 保留，缩略图按钮另加一份。

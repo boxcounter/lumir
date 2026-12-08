@@ -6,6 +6,21 @@
 
 > **裁决留痕（2026-12-08）**：Alex 要求「harness pane transcript 与 composer 里的图片可以点击看大图」。
 > 本 change 只做查看入口，不改图片的落盘、投递、编号、卡片布局与遮罩视觉。
+## 节点 1：提案批准记录（2026-12-08）
+
+Alex 2026-12-08 对三份图片提案的裁决原话「采纳你的推荐。」覆盖本 change 的四个裁决点
+（proposal 末节）：单击缩略图打开（D1）、本版不做多图导航（D2）、做键盘入口（D3）、排除
+assistant Markdown 图片（D4）。提案已并入 master（`7463c081`），实现按本提案逐条落地，
+实现期未新增用户可见行为。
+
+实现期的两处**技术细节**经编排方 2026-12-08 批准（为满足 design §4 的「关闭时解除钉住」与
+内容换代的干净退出，不改变用户可见行为，不构成新裁决点）：
+1. `ImageLightbox.open` 的每次打开参数除 `restoreFocus` 外增加 `onClose`（每次打开恰好一次的
+   关闭通知，含焦点兜底 blur）；新增 `ImageLightbox.close(reason)` 供面板在内容换代时关闭。
+2. 面板在清渲染面 / 摘 pane / 切 vault（先于缓存 revoke）时调用该关闭口。
+
+同时**不**接线 `closeDocumentOverlays`、不合并遮罩状态机——`docs/backlog.md` 的
+「lightbox 不随文档代际退出」条目保持开放。
 
 ## Why
 
@@ -45,10 +60,12 @@ CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话�
 ## Impact
 
 - 影响的 specs：`harness`（1 条 ADDED）；`attachment-display` 的既有 lightbox 合同被复用但不改语义（无 delta）。
-- 影响的代码 / 系统：`src/harness-panel.ts`（缩略图点击 / 键盘 / 焦点归还）、`src/lightbox.ts`（`open` 增加可选的
-  每次打开焦点归还目标，默认仍是编辑器）、`src/main.ts`（把遮罩实例注入面板）、`src/harness-panel.css`（缩略图 cursor /
-  focus-visible 与既有主题口径）、`src/bindings/**` 无变化、`tests/unit/{lightbox,harness-*,image-viewer}.test.ts`、
-  `tests/visual/scenes/m440-harness-image-card.spec.ts` 或新增场景。
+- 影响的代码 / 系统：`src/harness-panel.ts`（缩略图 button 化 / 键盘 / 焦点归还 / 打开期间钉住缓存 /
+  内容换代关闭）、`src/lightbox.ts`（`open` 增加可选的每次打开焦点归还目标与关闭通知，默认行为不变；
+  新增 `close(reason)` 内容换代关闭口，复用同一状态机）、`src/main.ts`（把同一个遮罩实例经窄端口注入面板，
+  MUST NOT 建第二份）、`src/harness-panel.css`（缩略图 cursor / focus-visible 与既有主题口径）、
+  `src/bindings/**` 无变化、`tests/unit/{lightbox,harness-thumb-cache}.test.ts`、
+  `tests/visual/scenes/m440-harness-image-card.spec.ts`、`scripts/acceptance/scenarios/911-harness-image-click-view.md`。
 - 关联约束：ADR 0002 第 6 条（遮罩惰性建立，打开 / 关闭不进文档打开路径）、ADR 0003 第 3 条（不改写文档 / 草稿）、
   `docs/process/openspec-workflow.md`「有原型时的设计合同：视觉保真必填」——本 change 没有 HTML 原型，但 design.md 仍按该节
   逐表面写视觉口径（布局 / 状态 / 字层级 / 三主题）。

@@ -41,6 +41,9 @@ interface FakeEvent {
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
 
+/** 本文件的 focus 记录（FakeEl.focus 写入）。每条用例自己清空。 */
+const focusLog: FakeEl[] = [];
+
 function kebabCase(value: string): string {
   return value.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
 }
@@ -86,7 +89,13 @@ class FakeEl {
         attrs.set(`data-${kebabCase(key)}`, String(value));
         return true;
       },
-      deleteProperty: (_target, key: string): boolean => attrs.delete(`data-${kebabCase(key)}`),
+      // DOMStringMap 的 `delete` 对不存在的键也是允许的（返回 true），而 Proxy 的 deleteProperty
+      // 陷阱必须返回 true 否则抛 TypeError——生产代码用 `delete dataset.x` 清「无可用 URL」，
+      // 替身必须与 DOM 同语义。
+      deleteProperty: (_target, key: string): boolean => {
+        attrs.delete(`data-${kebabCase(key)}`);
+        return true;
+      },
       has: (_target, key: string): boolean => attrs.has(`data-${kebabCase(key)}`),
     });
   }
@@ -212,6 +221,12 @@ class FakeEl {
 
   setAttribute(name: string, value: string): void {
     this.attrs.set(name, value);
+    // 与 DOM 同步：`setAttribute("class", …)` 也反映到 classList（CodeMirror 的 dom 构造器
+    // 就是用 setAttribute 写 class 的，不同步会让 `.cm-content` 这类选择器查不到）。
+    if (name === "class") {
+      this.classes.clear();
+      for (const cls of value.split(/\s+/).filter(Boolean)) this.classes.add(cls);
+    }
   }
 
   getAttribute(name: string): string | null {
@@ -224,6 +239,7 @@ class FakeEl {
 
   removeAttribute(name: string): void {
     this.attrs.delete(name);
+    if (name === "class") this.classes.clear();
   }
 
   toggleAttribute(name: string, force?: boolean): boolean {
@@ -259,8 +275,23 @@ class FakeEl {
     for (const listener of this.listeners.get(type) ?? []) listener(full);
   }
 
-  focus(): void {}
+  /** 焦点记录（change add-harness-image-click-view-dec08 的归还判据）：真 DOM 的
+   *  `document.activeElement` 由这里同步，测试断言「焦点落在哪个元素上」。 */
+  focus(): void {
+    focusLog.push(this);
+  }
   blur(): void {}
+
+  /** 与 DOM 同口径的连通性：根一路走到 `document.body` / `documentElement` 才算在文档里。
+   *  面板挂在 mount 上、mount 挂到 body（见 mountPanel），摘除后这条从 true 翻 false。 */
+  get isConnected(): boolean {
+    let node: FakeEl = this;
+    while (node.parent !== null) node = node.parent;
+    const doc = (globalThis as unknown as {
+      document?: { body?: unknown; documentElement?: unknown };
+    }).document;
+    return doc?.body === node || doc?.documentElement === node;
+  }
 
   closest(selector: string): FakeEl | null {
     let node: FakeEl | null = this;
@@ -400,10 +431,12 @@ function editorDouble(): HarnessPanelEditor {
 interface UrlProbe {
   created: string[];
   revoked: string[];
+  /** 与 LightboxProbe.events 共用的时序记录（断言「先关遮罩、后 revoke」）。 */
+  events?: string[];
   restore(): void;
 }
 
-function installUrlProbe(): UrlProbe {
+function installUrlProbe(events?: string[]): UrlProbe {
   const created: string[] = [];
   const revoked: string[] = [];
   const originalCreate = URL.createObjectURL;
@@ -416,10 +449,12 @@ function installUrlProbe(): UrlProbe {
   };
   URL.revokeObjectURL = (url: string): void => {
     revoked.push(url);
+    events?.push(`revoke:${url}`);
   };
   return {
     created,
     revoked,
+    events,
     restore: () => {
       URL.createObjectURL = originalCreate;
       URL.revokeObjectURL = originalRevoke;
@@ -452,16 +487,57 @@ function imageOutcome(name: string): QuoteImageOutcome {
   };
 }
 
+interface LightboxCall {
+  src: string;
+  alt: string;
+}
+
+/** 面板注入的图片遮罩端口替身（change add-harness-image-click-view-dec08）：记录每次打开，
+ *  并允许用例显式「关闭」（模拟用户 Esc 或焦点兜底 blur），或让面板的 closeImage 触发关闭。
+ *  `close` 的调用顺序与 src/lightbox.ts 一致：onClose → restoreFocus（blur 只有 onClose）。 */
+interface LightboxProbe {
+  calls: LightboxCall[];
+  /** 面板调 `closeImage` 的次数（内容换代）。 */
+  closeImageCalls: number;
+  /** 当前打开的会话（null = 没有打开的遮罩）。 */
+  current: { restoreFocus: () => void; onClose: () => void } | null;
+  /** 与 UrlProbe 的 revoke 共用的时序记录（closeImage 与 revoke 的先后）。 */
+  events: string[];
+  close(reason: "user" | "blur"): void;
+}
+
 interface PanelFixture {
   mount: FakeEl;
   backend: FakeBackend;
   handle: ReturnType<typeof createHarnessPanel>;
   reads: string[];
   toasts: string[];
+  lightbox: LightboxProbe;
 }
 
-async function mountPanel(limits: { maxBytes: number; maxEntries: number }): Promise<PanelFixture> {
+function lightboxProbe(events: string[] = []): LightboxProbe {
+  const probe: LightboxProbe = {
+    calls: [],
+    closeImageCalls: 0,
+    current: null,
+    events,
+    close(reason) {
+      const session = probe.current;
+      if (session === null) return;
+      probe.current = null;
+      session.onClose();
+      if (reason === "user") session.restoreFocus();
+    },
+  };
+  return probe;
+}
+
+async function mountPanel(
+  limits: { maxBytes: number; maxEntries: number },
+  options: { withLightbox?: boolean; events?: string[] } = {},
+): Promise<PanelFixture> {
   installFakeDom();
+  focusLog.length = 0;
   const backend = installBackend();
   const reads: string[] = [];
   const toasts: string[] = [];
@@ -478,6 +554,10 @@ async function mountPanel(limits: { maxBytes: number; maxEntries: number }): Pro
 
   const titlebar = new FakeEl("header");
   const mount = new FakeEl("div");
+  // 挂到 document.body：FakeEl.isConnected 按真实口径判「在文档里」，焦点归还 / 面板摘除
+  // 两类断言都依赖它（摘除路径必须是「对脱离文档的节点不调 focus」）。
+  ((globalThis as unknown as { document: { body: FakeEl } }).document).body.append(mount);
+  const probe = lightboxProbe(options.events);
   const deps = {
     shell: { titlebar } as unknown as AppShell,
     editor: editorDouble(),
@@ -489,12 +569,25 @@ async function mountPanel(limits: { maxBytes: number; maxEntries: number }): Pro
     revealVaultDir: () => {},
     openSettings: () => {},
     imageThumbCacheLimits: limits,
+    ...(options.withLightbox === true
+      ? {
+          openImage: (src: string, alt: string, restoreFocus: () => void, onClose: () => void) => {
+            probe.calls.push({ src, alt });
+            probe.current = { restoreFocus, onClose };
+          },
+          closeImage: () => {
+            probe.closeImageCalls += 1;
+            probe.events.push("closeImage");
+            probe.close("user");
+          },
+        }
+      : {}),
   } as unknown as HarnessPanelDeps;
   const handle = createHarnessPanel(deps);
   handle.attachTo(mount as unknown as HTMLElement);
   handle.vaultChanged(VAULT, VAULT_ID);
   await flush();
-  return { mount, backend, handle, reads, toasts };
+  return { mount, backend, handle, reads, toasts, lightbox: probe };
 }
 
 /** composer tray 里当前在场的图片卡（按 DOM 序）。 */
@@ -508,6 +601,29 @@ function transcriptImageCards(mount: FakeEl): FakeEl[] {
   return mount
     .querySelectorAll(".lumir-hp-imgcard")
     .filter((card) => card.closest(".lumir-hp-cwidget") === null);
+}
+
+/** 把会话快照换成「一条带图用户消息」（transcript 出现一张图片卡）。 */
+function useTranscriptImage(backend: FakeBackend, name: string): void {
+  backend.handle("harness_state", () =>
+    JSON.stringify({
+      ...EMPTY_SNAPSHOT,
+      messages: [
+        {
+          role: "user",
+          text: `会话里的图\n<image ref="${name}" type="image/webp"/>`,
+          ts: 1_759_000_000,
+        },
+      ],
+    }),
+  );
+}
+
+/** 图片卡里的缩略图入口（原生 button；change add-harness-image-click-view-dec08）。 */
+function thumbOf(card: FakeEl): FakeEl {
+  const thumb = card.querySelector(".lumir-hp-qc-thumb");
+  assert.ok(thumb !== null, "图片卡应带缩略图入口");
+  return thumb;
 }
 
 /** 图片卡上的缩略图 URL（成功路径经 `img.src` 写属性；失败卡没有 `<img>`，返回空串）。 */
@@ -857,6 +973,239 @@ test("失败条目：null 不占字节，但条目数有界——非活跃的旧
     );
     assert.equal(probe.created.length, 0, "失败路径始终不建 URL");
     assert.equal(probe.revoked.length, 0, "null 条目淘汰不调用 revoke");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
+// ---------------------------------------------------------------------------
+// 图片卡的放大查看（change add-harness-image-click-view-dec08）：入口 / 焦点归还 /
+// 内容换代关闭 / 打开期间钉住缓存。遮罩本体（真 DOM、真实开合）归 lightbox.test.ts 的
+// 状态机用例、视觉场景与真机场景 911；这里挂一个端口替身，验面板侧的接线与生命周期。
+// ---------------------------------------------------------------------------
+
+test("已加载缩略图：单击打开既有遮罩（同一 blob URL、读屏名含编号），关闭后焦点回该缩略图", async () => {
+  const probe = installUrlProbe();
+  const { mount, backend, handle, reads, lightbox } = await mountPanel(
+    { maxBytes: 10_000, maxEntries: 16 },
+    { withLightbox: true },
+  );
+  try {
+    useTranscriptImage(backend, "pasted-view.webp");
+    handle.reloadSession({ targetVault: VAULT, viewToken: handle.viewToken() });
+    await flush();
+    const card = transcriptImageCards(mount)[0];
+    assert.ok(card !== undefined, "transcript 出现图片卡");
+    const thumb = thumbOf(card);
+    assert.equal(thumb.tagName.toLowerCase(), "button", "缩略图容器是原生 button");
+    assert.equal(thumb.disabled, false, "已加载：可聚焦、可点");
+    assert.equal(thumb.getAttribute("aria-label"), "图片 1：pasted-view.webp", "读屏名含编号（D447）");
+    const img = thumb.querySelector("img");
+    assert.ok(img !== null, "已加载缩略图挂出 <img>");
+    assert.equal(thumb.dataset.thumbUrl, (img as unknown as { src: string }).src, "入口 URL 与 <img> 同一串");
+
+    focusLog.length = 0;
+    thumb.fire("click");
+    assert.deepEqual(lightbox.calls, [{ src: (img as unknown as { src: string }).src, alt: "图片 1：pasted-view.webp" }]);
+    assert.equal(reads.length, 1, "打开不重读附件字节（同一 blob URL）");
+
+    lightbox.close("user");
+    assert.equal(focusLog.at(-1), thumb, "关闭后焦点回到触发它的缩略图");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
+
+
+test("同一张图同时出现在 transcript 与 composer：焦点归还**触发它的那一张**，不按名字误命中", async () => {
+  const probe = installUrlProbe();
+  const { mount, backend, handle, lightbox } = await mountPanel(
+    { maxBytes: 10_000, maxEntries: 16 },
+    { withLightbox: true },
+  );
+  try {
+    useTranscriptImage(backend, "pasted-both.webp");
+    handle.reloadSession({ targetVault: VAULT, viewToken: handle.viewToken() });
+    await flush();
+    handle.insertQuoteWithImages(null, [imageOutcome("pasted-both.webp")], handle.viewToken());
+    await flush();
+    const transcriptThumb = thumbOf(transcriptImageCards(mount)[0]);
+    const composerThumb = thumbOf(trayImageCards(mount)[0]);
+    assert.notEqual(transcriptThumb, composerThumb, "两张卡是两个入口元素");
+    assert.equal(transcriptThumb.getAttribute("aria-label"), composerThumb.getAttribute("aria-label"));
+
+    composerThumb.fire("click");
+    assert.equal(lightbox.calls.length, 1);
+    focusLog.length = 0;
+    lightbox.close("user");
+    assert.equal(focusLog.at(-1), composerThumb, "焦点回触发它的 composer 缩略图，不按名字命中 transcript 那张");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
+
+test("加载中 / 读回失败不可聚焦、没有打开路径；@ 与 × 不触发放大", async () => {
+  const probe = installUrlProbe();
+  const { mount, backend, handle, lightbox } = await mountPanel(
+    { maxBytes: 10_000, maxEntries: 16 },
+    { withLightbox: true },
+  );
+  try {
+    // 加载中：读回在途 → disabled、点不开。
+    const pending = deferImageReads(backend, []);
+    handle.insertQuoteWithImages(null, [imageOutcome("pasted-loading.webp")], handle.viewToken());
+    await flush();
+    const loadingThumb = thumbOf(trayImageCards(mount)[0]);
+    assert.equal(loadingThumb.classes.has("is-loading"), true, "加载中占位形态");
+    assert.equal(loadingThumb.disabled, true, "加载中不可聚焦");
+    loadingThumb.fire("click");
+    assert.deepEqual(lightbox.calls, [], "加载中没有打开路径");
+
+    // 读回失败 → is-broken、仍然点不开。
+    pending[0].reject({ code: "fs_read_failed", message: "读不到" });
+    await flush();
+    const failedThumb = thumbOf(trayImageCards(mount)[0]);
+    assert.equal(failedThumb.classes.has("is-broken"), true, "失败占位形态");
+    assert.equal(failedThumb.disabled, true, "失败不可聚焦");
+    failedThumb.fire("click");
+    assert.deepEqual(lightbox.calls, [], "失败没有打开路径");
+
+    // 已加载：可开；`@` / `×` 各自消费点击、不触发放大。
+    backend.handle("harness_read_image", () => IMAGE_B64);
+    handle.insertQuoteWithImages(null, [imageOutcome("pasted-loaded.webp")], handle.viewToken());
+    await flush();
+    const cards = trayImageCards(mount);
+    const loaded = cards[cards.length - 1];
+    const loadedThumb = thumbOf(loaded);
+    assert.equal(loadedThumb.disabled, false, "已加载可点");
+    loadedThumb.fire("click");
+    assert.equal(lightbox.calls.length, 1, "已加载单击打开遮罩");
+    lightbox.close("user");
+
+    const at = loaded.querySelector(".lumir-hp-qc-at");
+    assert.ok(at !== null, "composer 卡带 @ 引用钮");
+    at.fire("click");
+    assert.equal(lightbox.calls.length, 1, "@ 只插入引用、不触发放大");
+
+    const x = loaded.querySelector(".lumir-hp-qc-x");
+    assert.ok(x !== null, "composer 卡带 × 移除钮");
+    x.fire("click");
+    assert.equal(lightbox.calls.length, 1, "× 只移除卡片、不触发放大");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
+
+test("会话切换（遮罩打开）：先关遮罩再清缓存；焦点回 composer，不回已摘除的缩略图", async () => {
+  const events: string[] = [];
+  const probe = installUrlProbe(events);
+  const { mount, backend, handle, lightbox } = await mountPanel(
+    { maxBytes: 100, maxEntries: 16 },
+    { withLightbox: true, events },
+  );
+  try {
+    useTranscriptImage(backend, "pasted-switch.webp");
+    handle.reloadSession({ targetVault: VAULT, viewToken: handle.viewToken() });
+    await flush();
+    const url = cardUrls(transcriptImageCards(mount))[0];
+    const thumb = thumbOf(transcriptImageCards(mount)[0]);
+    thumb.fire("click");
+    assert.equal(lightbox.calls.length, 1, "遮罩已打开");
+
+    focusLog.length = 0;
+    lightbox.closeImageCalls = 0;
+    lightbox.events.length = 0;
+    assert.notEqual(handle.beginCronRun("切换后的提问"), null, "空闲态可切屏");
+    await flush();
+    assert.equal(lightbox.closeImageCalls, 1, "内容换代经端口关闭遮罩");
+    assert.equal(lightbox.current, null, "遮罩已关（onClose 已释放钉住的名）");
+    const composerContent = mount.querySelector(".cm-content");
+    const lastFocused = focusLog.at(-1);
+    assert.ok(lastFocused !== undefined, "有关注落点");
+    assert.equal(
+      lastFocused.classes.has("cm-content"),
+      true,
+      `焦点落点应为 composer 内容面（类：${[...lastFocused.classes].join(",")}；query 同元素：${lastFocused === composerContent}）`,
+    );
+    assert.ok(
+      focusLog.every((el) => el.isConnected),
+      "MUST NOT 对脱离文档的节点调 focus（那等于把焦点丢给 <body>）",
+    );
+    // 关闭（释放 pin）先于缓存 revoke：遮罩里的图不会变成一张可见的破图。
+    assert.ok(events.includes("closeImage"), "内容换代调了 closeImage");
+    assert.ok(
+      events.indexOf("closeImage") < events.findIndex((event) => event.startsWith("revoke:")),
+      "先关遮罩、后 revoke",
+    );
+    assert.ok(probe.revoked.includes(url), "离场的 transcript 图随后被缓存释放（钉住已解除）");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
+
+test("pane 收起（遮罩打开）：先摘面板再关，且不对脱离文档的节点调 focus", async () => {
+  const probe = installUrlProbe();
+  const { mount, backend, handle, lightbox } = await mountPanel(
+    { maxBytes: 10_000, maxEntries: 16 },
+    { withLightbox: true },
+  );
+  try {
+    useTranscriptImage(backend, "pasted-collapse.webp");
+    handle.reloadSession({ targetVault: VAULT, viewToken: handle.viewToken() });
+    await flush();
+    const thumb = thumbOf(transcriptImageCards(mount)[0]);
+    thumb.fire("click");
+    assert.equal(lightbox.calls.length, 1, "遮罩已打开");
+
+    focusLog.length = 0;
+    lightbox.closeImageCalls = 0;
+    handle.attachTo(null);
+    assert.equal(lightbox.closeImageCalls, 1, "面板摘除经端口关闭遮罩");
+    assert.equal(lightbox.current, null);
+    assert.deepEqual(focusLog, [], "缩略图 / composer 都已脱离文档：不得对它们调 focus");
+  } finally {
+    handle.attachTo(null);
+    probe.restore();
+  }
+});
+
+test("打开期间按名钉住缩略图：LRU 不 revoke 正在显示的图；关闭后释放并恢复淘汰", async () => {
+  const probe = installUrlProbe();
+  const { mount, backend, handle, lightbox } = await mountPanel(
+    { maxBytes: 1_000, maxEntries: 16 },
+    { withLightbox: true },
+  );
+  try {
+    useTranscriptImage(backend, "pasted-pin.webp");
+    handle.reloadSession({ targetVault: VAULT, viewToken: handle.viewToken() });
+    await flush();
+    const transcriptCard = transcriptImageCards(mount)[0];
+    const urlA = cardUrls([transcriptCard])[0];
+    const thumb = thumbOf(transcriptCard);
+    thumb.fire("click");
+    assert.equal(lightbox.calls[0].src, urlA, "遮罩打开的是同一 URL");
+
+    // 流式重渲把打开中的卡片暂时移出 DOM：A 已非活跃，但打开期间被钉住。
+    transcriptCard.remove();
+    handle.insertQuoteWithImages(null, [imageOutcome("pasted-second.webp")], handle.viewToken());
+    await flush();
+    handle.insertQuoteWithImages(null, [imageOutcome("pasted-third.webp")], handle.viewToken());
+    await flush();
+    assert.deepEqual(probe.revoked, [], "打开期间不淘汰正在显示的图（活跃总字节可超预算）");
+
+    // 关闭 = 解除钉住：下一张的 put / prune 才把已离场的 A 淘汰并 revoke（恰好一次）。
+    lightbox.close("user");
+    handle.insertQuoteWithImages(null, [imageOutcome("pasted-fourth.webp")], handle.viewToken());
+    await flush();
+    assert.deepEqual(probe.revoked, [urlA], "关闭后恢复既有淘汰口径：只释放已离场的那张");
+    assert.ok(
+      trayImageCards(mount).every((card) => cardUrls([card])[0] !== ""),
+      "在场面板上的图都保留可用 URL",
+    );
   } finally {
     handle.attachTo(null);
     probe.restore();

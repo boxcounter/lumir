@@ -32,12 +32,27 @@
 import { keyToken } from "./keys";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 
-/** 遮罩对外的唯一入口（放大图的打开）。关闭的四条路径都在遮罩内部自治：调用方没有任何
- *  「关掉它」的场景要表达——焦点离开遮罩时它会自己退场（design §4.2）。 */
+/** 每次打开的可选面（change add-harness-image-click-view-dec08）：
+ *  - `restoreFocus`：本次打开结束后焦点归还谁（缺省 = surface.restoreFocus 的编辑器口径）；
+ *  - `onClose`：本次打开**恰好一次**的关闭通知（四条关闭路径都触发，含焦点兜底 blur）。
+ *    给「打开期间钉住的资源」一个释放点，MUST NOT 在这里抢焦点 / 改遮罩状态。 */
+export interface ImageLightboxOpenOptions {
+  restoreFocus?: () => void;
+  onClose?: () => void;
+}
+
+/** 遮罩对外的入口（打开 / 内容换代关闭）。关闭的四条用户路径都在遮罩内部自治：调用方没有
+ *  任何「用户要求关掉它」的场景要表达——焦点离开遮罩时它会自己退场（design §4.2）。
+ *  `close` 只给**内容换代**（打开它的那一代内容已不存在）用，与表格 / 代码块全屏的
+ *  `close("document")` 同一条语义（change add-harness-image-click-view-dec08）。 */
 export interface ImageLightbox {
   /** 打开遮罩显示这张图。`src` MUST 取内联 `<img>` 的 src（同一图像源，不重读字节）；
-   *  `rawRef` 是引用原文，作放大图的 `alt`（与内联图同一口径，也是真机验收的 AX 锚点）。 */
-  open(src: string, rawRef: string): void;
+   *  `rawRef` 是引用原文，作放大图的 `alt`（与内联图同一口径，也是真机验收的 AX 锚点）。
+   *  `options` 缺省时行为与 M184 逐字一致。 */
+  open(src: string, rawRef: string, options?: ImageLightboxOpenOptions): void;
+  /** 内容换代关闭（已关闭时是空操作，不建 DOM）。走同一条状态机 close；`document` 与其他
+   *  非 blur 路径一样交还焦点（调用方的归还目标见 open 的 options）。 */
+  close(reason: LightboxCloseReason): void;
 }
 
 /** 遮罩的五个 DOM 动作（状态机的驱动面）。真实现见 createImageLightbox；单测注入假实现——
@@ -57,11 +72,12 @@ export interface LightboxSurface {
   escapeLayerId?: string;
 }
 
-/** 四条关闭路径。前三条是用户路径（关闭后交还焦点），`blur` 是焦点兜底（不抢焦点）。 */
-export type LightboxCloseReason = "escape" | "overlay" | "image" | "blur";
+/** 关闭路径。前三条是用户路径（关闭后交还焦点），`blur` 是焦点兜底（不抢焦点）；
+ *  `document` 是内容换代（调用方那一代内容已不存在，交还焦点，与表格 / 代码块全屏同名理由一致）。 */
+export type LightboxCloseReason = "escape" | "overlay" | "image" | "blur" | "document";
 
 export interface LightboxState {
-  open(src: string, rawRef: string): void;
+  open(src: string, rawRef: string, options?: ImageLightboxOpenOptions): void;
   close(reason: LightboxCloseReason): void;
   /** 就地键：`Escape` 消费并关闭（返回 true），其余 token 一律不消费。 */
   handleKeyToken(token: string | null): boolean;
@@ -78,15 +94,20 @@ export interface LightboxState {
  */
 export function createLightboxState(surface: LightboxSurface): LightboxState {
   let open = false;
+  /** 本次打开的可选面（焦点归还目标 / 关闭通知）。关闭后清空：下一次打开重新取，迟到的
+   *  close 不会用到上一代的回调。 */
+  let openOptions: ImageLightboxOpenOptions = {};
   const state: LightboxState = {
     isOpen: () => open,
-    open(src, rawRef) {
+    open(src, rawRef, options) {
       surface.load(src, rawRef);
       surface.show();
       surface.focus();
       open = true;
+      openOptions = options ?? {};
       if (surface.escapeLayerId !== undefined) {
-        // 层栈登记与开合同源：注销在 close()——四条关闭路径（Esc / 点遮罩 / 点图 / blur）都经过它。
+        // 层栈登记与开合同源：注销在 close()——四条关闭路径（Esc / 点遮罩 / 点图 / blur）
+        // 与内容换代的 document 径都经过它。
         registerEscapeLayer(surface.escapeLayerId, () => state.close("escape"));
       }
     },
@@ -95,7 +116,13 @@ export function createLightboxState(surface: LightboxSurface): LightboxState {
       open = false;
       if (surface.escapeLayerId !== undefined) unregisterEscapeLayer(surface.escapeLayerId);
       surface.hide();
-      if (reason !== "blur") surface.restoreFocus();
+      // 关闭通知先于焦点归还：调用方在这里释放「打开期间钉住」的资源时，遮罩已经不可见
+      //（hide 已跑），不会出现「焦点已回去、图还挂在遮罩上」的中间态。每次打开恰好一次：
+      // 取用后当场清空，迟到的 close 进不来（上面的 open 守卫）。
+      const options = openOptions;
+      openOptions = {};
+      options.onClose?.();
+      if (reason !== "blur") (options.restoreFocus ?? surface.restoreFocus)();
     },
     handleKeyToken(token) {
       if (token !== "Escape") return false;
@@ -112,7 +139,7 @@ export interface ImageLightboxOptions {
   restoreFocus(): void;
 }
 
-/** 装配遮罩（DOM、焦点、四条关闭路径）。DOM 惰性建立：首次打开时才建。 */
+/** 装配遮罩（DOM、焦点、四条用户关闭路径 + 内容换代的 document 径）。DOM 惰性建立：首次打开时才建。 */
 export function createImageLightbox(options: ImageLightboxOptions): ImageLightbox {
   let state: LightboxState | null = null;
 
@@ -190,8 +217,12 @@ export function createImageLightbox(options: ImageLightboxOptions): ImageLightbo
   }
 
   return {
-    open(src, rawRef) {
-      ensureState().open(src, rawRef);
+    open(src, rawRef, options) {
+      ensureState().open(src, rawRef, options);
+    },
+    close(reason) {
+      // 未打开过就关闭是空操作，且 MUST NOT 建 DOM（ADR 0002 §6：遮罩 DOM 只在首次打开时建立）。
+      state?.close(reason);
     },
   };
 }
