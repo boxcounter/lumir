@@ -4,7 +4,7 @@
 >
 > - **为什么不再推进**：独立评审 r1（`.local/reviews/add-harness-image-send-downscale-dec08/review-r1.md`，tip `c39c0092`）实测推翻了「派生图恒更小」的前提——合成样本里，文字截图与 UI 截图缩到 2576 后的无损 WebP 是现存原图的 **1.13×**，只有照片（0.19×）与噪声图（0.45×）变小；编排方加测 JPEG 质量 90 / 85，截图也只有 0.85×–1.17×。Claude 高清档与 DeepSeek 会在服务端缩到同样或更小尺寸，客户端先缩对 token 基本无收益（Kimi 的计费口径未验证）。对主场景截图，本 change 的净效果是多传约 13% 字节、首发多 0.1–0.3 s CPU。
 > - **问题由谁承接**：无。现状（原图原样发送）保留；已接受的代价是超大照片可能触及厂商单图大小上限（例：Claude 单图 base64 10 MB），届时由 provider 报错。若将来需要，可按评审给的方案「仅当派生图更小才发送」重启本提案。
-> - **遗留了什么**：① 实现分支 `impl-image-downscale-dec08`（tip `c39c0092`，实现 `99d1ad86`）未合并、保留分支引用作重启输入；本目录的四份制品取自该分支 tip（含更正后的事实与评审读数），其中的节点 2 记录与 tasks 勾选描述的是未合并的实现，不代表 master 现状。② spec 增量（「区外图片附件粘贴」「附件前置图片投递协议」MODIFIED、「图片投递前的长边降采样」ADDED）未进 living spec。③ 验收场景 913 只在实现分支，未进 master。④ 评审顺带发现的既有缺陷「`image` 未开 `jpeg` feature、harness JPEG 附件解码失败」已由 `fix-harness-jpeg-attachment-dec08` 承接；EXIF 方向（`load_from_memory` 不应用 EXIF）只与本 change 的派生图相关，随撤回失效。
+> - **遗留了什么**：① 实现分支 `impl-image-downscale-dec08`（评审 tip `c39c0092`，实现 `99d1ad86`；其后 `deebaba6` 是撤回时停在工作区的 r1 返修半成品，未完成、未评审）未合并、保留分支引用作重启输入；本目录的四份制品取自该分支 tip（含更正后的事实与评审读数），其中的节点 2 记录与 tasks 勾选描述的是未合并的实现，不代表 master 现状。② spec 增量（「区外图片附件粘贴」「附件前置图片投递协议」MODIFIED、「图片投递前的长边降采样」ADDED）未进 living spec。③ 验收场景 913 只在实现分支，未进 master。④ 评审顺带发现的既有缺陷「`image` 未开 `jpeg` feature、harness JPEG 附件解码失败」已由 `fix-harness-jpeg-attachment-dec08` 承接；EXIF 方向（`load_from_memory` 不应用 EXIF）只与本 change 的派生图相关，随撤回失效。
 
 
 - Change ID: add-harness-image-send-downscale-dec08
