@@ -404,6 +404,9 @@ function chainFixture(batch: readonly Kind[][]): string {
 }
 
 const BATCH = 7;
+const OUTER_PROBE = "rgb(230, 0, 0)";
+const isProbe = (c: readonly number[]) => c[0] > 180 && c[1] < 90 && c[2] < 90;
+const sameColor = (a: readonly number[], b: readonly number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 12);
 const BATCHES: Kind[][][] = [];
 for (let i = 0; i < CHAINS.length; i += BATCH) BATCHES.push(CHAINS.slice(i, i + BATCH));
 
@@ -412,12 +415,15 @@ interface ChainRead {
   /** 第二段的首字符 x：N3–N5 的「链内容左缘」对照。第一段可能就在 M / O 的项首行上，WebKit 把
    *  widget 之后的首字形按整像素绘制（0.78px），拿它当对照会把这份吸附差摊到所有相对判据上。 */
   readonly par2X: number;
+  readonly par2MidY: number;
   readonly lazyX: number;
   /** 段落 lazy 续行（N5）：省掉最内层 `>` / 整行无前缀。 */
   readonly plziX: number;
   readonly plzaX: number;
   /** 段落行若是 M / O 的项首行，竖线采样从 marker 盒右缘前 3px 起（marker 字形不进采样窗）。 */
   readonly scanFrom: number | null;
+  /** 同一项首行上 marker 盒左缘：N7 另采 marker 左侧那一段（自层 / 外层竖线在那里）。 */
+  readonly markerBoxLeft: number | null;
   /** M / O 层：项首行 marker 左缘与兄弟项 marker 左缘（N6）。 */
   readonly markers: Record<string, { line: number; sibling: number; label: number | null }>;
   /** 段落行的垂直中线（页面坐标），像素采样用。 */
@@ -512,10 +518,12 @@ async function readChains(page: Page, tags: readonly string[], markerLines: Reco
       out[tag] = {
         paraX: paraRects[0].left,
         par2X: glyphRects(lineOf(`${tag}-par2`))[0].left,
+        par2MidY: (() => { const b = lineOf(`${tag}-par2`).getBoundingClientRect(); return b.top + b.height / 2; })(),
         lazyX: glyphRects(lineOf(`${tag}-lazy`))[0].left,
         plziX: glyphRects(lineOf(`${tag}-plzi`))[0].left,
         plzaX: glyphRects(lineOf(`${tag}-plza`))[0].left,
         scanFrom: paraMarker ? paraMarker.getBoundingClientRect().right - 3 : null,
+        markerBoxLeft: paraMarker ? paraMarker.getBoundingClientRect().left : null,
         markers,
         midY: box.top + box.height / 2,
         items: read,
@@ -551,8 +559,14 @@ async function readRefs(page: Page): Promise<{ T: number; Q: number; C: number; 
   });
 }
 
-/** 段落行垂直中线上、正文左侧的竖线左缘（像素采样；窄条 = 宽 ≤ 4px 且两侧颜色都与它不同）。 */
-async function barsAt(page: Page, fromX: number, toX: number, midY: number): Promise<number[]> {
+interface Bar {
+  readonly x: number;
+  /** 竖线实心列的颜色（亚像素位置时取窄条的第二列：两列宽时是实心列，三列宽时是中间那列）。 */
+  readonly color: readonly number[];
+}
+
+/** 段落行垂直中线上、正文左侧的竖线（像素采样；窄条 = 宽 ≤ 4px 且两侧颜色都与它不同）。 */
+async function barsAt(page: Page, fromX: number, toX: number, midY: number): Promise<Bar[]> {
   const x0 = Math.max(0, Math.floor(fromX));
   const width = Math.max(1, Math.floor(toX) - x0);
   const image = decodePng(await page.screenshot({ clip: { x: x0, y: Math.floor(midY), width, height: 1 } }));
@@ -567,13 +581,13 @@ async function barsAt(page: Page, fromX: number, toX: number, midY: number): Pro
     else runs.push({ from: x, to: x, color });
   }
   // 抗锯齿：亚像素位置的竖线两侧各有一列过渡色，并进窄条。
-  const bars: number[] = [];
+  const bars: Bar[] = [];
   for (let i = 1; i < runs.length - 1; i++) {
     let j = i;
     while (j + 1 < runs.length - 1 && runs[j + 1].to - runs[i].from < 4 && runs[j + 1].to - runs[j + 1].from < 2) j++;
     const w = runs[j].to - runs[i].from + 1;
     if (w <= 4 && runs[i - 1].to - runs[i - 1].from >= 2 && runs[j + 1].to - runs[j + 1].from >= 2) {
-      bars.push(x0 + runs[i].from);
+      bars.push({ x: x0 + runs[i].from, color: px(Math.min(runs[i].from + 1, runs[j].to)) });
       i = j;
     }
   }
@@ -587,6 +601,10 @@ for (const [index, batch] of BATCHES.entries()) {
     const doc = chainFixture(batch);
     await page.setViewportSize({ width: 1200, height: 7200 });
     await openChains(page, `chains-${index + 1}.md`, doc, ["rT", ...tags]);
+    // N7 的区分度：把「外层普通引用竖线色」覆盖成与 --border / 各族色都不同的红色——候选 A 下
+    // 外层与最内层同为 --border，颜色判据在那里没有输入（评审 r2 P3-1）。
+    await page.addStyleTag({ content: `.cm-editor .cm-content { --lp-outer-bar-quote: ${OUTER_PROBE} !important; }` });
+    await page.waitForTimeout(100);
     if (process.env.LUMIR_QUOTE_LIST_CAPTURE) {
       mkdirSync(process.env.LUMIR_QUOTE_LIST_CAPTURE, { recursive: true });
       await page.locator(".editor-pane").first().screenshot({ path: path.join(process.env.LUMIR_QUOTE_LIST_CAPTURE, `container-chains-${index + 1}.png`) });
@@ -619,7 +637,8 @@ for (const [index, batch] of BATCHES.entries()) {
         if (!isListKind(k)) expectedBars.push(acc);
         acc += d[k];
       }
-      const bars = await barsAt(page, r.scanFrom ?? ref.T - 6, r.paraX - 2, r.midY);
+      const barsFull = await barsAt(page, r.scanFrom ?? ref.T - 6, r.paraX - 2, r.midY);
+      const bars = barsFull.map((b) => b.x);
       // 采样窗从 marker 盒右缘起时，窗口左侧的竖线不在窗里：只比窗内应有的那几条。
       const inWindow = expectedBars.filter((x) => x >= (r.scanFrom ?? -Infinity) + 1);
       expectedBars.splice(0, expectedBars.length, ...inWindow);
@@ -628,6 +647,18 @@ for (const [index, batch] of BATCHES.entries()) {
         const got = bars[i];
         expect.soft(got !== undefined && Math.abs(got - want) <= 1.5, `${where}：N2 第 ${i + 1} 条竖线左缘 == 顶层 + 外层 Σd（实测 ${got === undefined ? "无" : (got - ref.T).toFixed(1)}，期望 ${(want - ref.T).toFixed(1)}）`).toBe(true);
       }
+      // N7 竖线颜色按「是否最内层」取（评审 r2 P3-1）：段落行（可能是项首行）上的每条竖线，在
+      // 第二段那一行的同一 x 上颜色相同；且第二段行上「外层普通引用」竖线（探针红）的条数 ==
+      // 链里非最内层的普通引用层数。
+      const par2Bars = await barsAt(page, ref.T - 6, r.par2X - 2, r.par2MidY);
+      // 项首行：marker 左侧那一段也要比（自层 / 外层竖线在 marker 之前）；marker 字形不进任何采样窗。
+      const leftBars = r.markerBoxLeft !== null && r.markerBoxLeft - (ref.T - 6) > 6 ? await barsAt(page, ref.T - 6, r.markerBoxLeft - 1, r.midY) : [];
+      for (const b of [...leftBars, ...barsFull]) {
+        const twin = par2Bars.find((c) => Math.abs(c.x - b.x) <= 1.5);
+        expect.soft(twin !== undefined && sameColor(twin.color, b.color), `${where}：N7 x=${(b.x - ref.T).toFixed(1)} 的竖线在段落行与第二段行同色（段落行 rgb(${b.color.join(",")})，第二段行 ${twin ? `rgb(${twin.color.join(",")})` : "无"}）`).toBe(true);
+      }
+      const outerQuotes = chain.filter((k, i) => k === "Q" && i < chain.length - 1).length;
+      expect.soft(par2Bars.filter((b) => isProbe(b.color)).length, `${where}：N7 外层普通引用竖线取 --lp-outer-bar-quote（探针色条数 == 非最内层普通引用层数）`).toBe(outerQuotes);
       expect.soft(Math.abs(r.par2X - expectedX), `${where}：N1 第二段首字符 x == 顶层 + Σd（实测 ${(r.par2X - ref.T).toFixed(2)}，期望 ${(expectedX - ref.T).toFixed(2)}）`).toBeLessThanOrEqual(1);
       expect.soft(Math.abs(r.lazyX - r.par2X), `${where}：N4 lazy 行首字符 == 链内容左缘（实测差 ${(r.lazyX - r.par2X).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
       expect.soft(Math.abs(r.plziX - r.par2X), `${where}：N5 段落 lazy 续行（省最内层 >）首字符 == 链内容左缘（实测差 ${(r.plziX - r.par2X).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
