@@ -1604,6 +1604,155 @@ fn stop_does_not_reach_back_past_a_steer_marked_tail() {
     );
 }
 
+/// 评审 r2 P2-3（恢复面）：普通工具轮的空白行（正文 "\n\n" + tool）不承接停止标注；
+/// 回落标在本轮最后一条可见行上——与 live 的 `mark_last_assistant_stopped` 同口径。
+#[test]
+fn restore_stop_skips_whitespace_only_tool_round_rows() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("r2-restore-whitespace-tool");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let visible = "R2-A 可见正文";
+    let mut request_b = base.clone();
+    request_b.push(super::session::assistant_item(visible, None)[0].clone());
+    request_b.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    request_b.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    let mut request_c = request_b.clone();
+    request_c.push(super::session::assistant_item("\n\n", None)[0].clone());
+    request_c.push(super::session::function_call_item(
+        "c2",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    request_c.push(super::session::function_call_output_item(
+        "c2",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": visible,
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_b,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "\n\n",
+            "tool_calls": [{"id": "c2", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_c,
+        serde_json::json!({"kind": "llm_response", "text": ""}),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(
+        rows,
+        vec![
+            ("答：源提问".to_string(), None),
+            ("R2-A 可见正文".to_string(), Some("stopped".to_string())),
+            ("\n\n".to_string(), None),
+        ],
+        "停止标注必须落在最后一条可见行，空白工具行不承接：{rows:?}"
+    );
+}
+
+/// 评审 r2 P2-3（恢复面，无可见正文）：本轮没有任何可见 assistant 行（两轮空白工具轮 +
+/// 空白正文被停止）⇒ 不落停止标注；被停止响应自身的空白行也不标。
+#[test]
+fn restore_whitespace_only_stop_turn_has_no_mark() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("r2-restore-whitespace-stop");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let mut request_b = base.clone();
+    request_b.push(super::session::assistant_item("\n\n", None)[0].clone());
+    request_b.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    request_b.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    let mut request_c = request_b.clone();
+    request_c.push(super::session::assistant_item("\n\n", None)[0].clone());
+    request_c.push(super::session::function_call_item(
+        "c2",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    request_c.push(super::session::function_call_output_item(
+        "c2",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "\n\n",
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_b,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": "\n\n",
+            "tool_calls": [{"id": "c2", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_c,
+        serde_json::json!({"kind": "llm_response", "text": "\n\n"}),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert!(
+        rows.iter().all(|(_, status)| status.is_none()),
+        "没有可见正文被切断 ⇒ 全部 assistant 行都不带标注：{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .all(|(_, status)| status.as_deref() != Some("stopped")),
+        "MUST NOT 落「已停止」：{rows:?}"
+    );
+}
+
 /// 评审 r1 P3-1：种子校验的三个子条件各自有区分度（越界 / 非 assistant 位置 / 未知 status
 /// 分别由不同条件挡下）——任一校验被删都会让对应子用例红。
 #[test]

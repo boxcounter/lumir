@@ -1706,11 +1706,11 @@ impl Session {
         self.stop_reason = None;
     }
 
-    /// 中断收口（M348）：把**本轮**最后一条 assistant 面板消息标注为「已停止」
+    /// 中断收口（M348）：把**本轮最后一条可见** assistant 面板消息标注为「已停止」
     /// （status = "stopped"，面板 D383 徽标的数据源）。`base` 是一轮开始时面板消息的
     /// 条数（`run_turn_for` 在 user 消息入队后记录）——只在 base 之后的消息里找，
-    /// 此前轮次的历史消息绝不误标。返回是否标到了消息——中断发生在任何文本产出之前时
-    /// 没有 assistant 消息可标，如实返回 false。
+    /// 此前轮次的历史消息绝不误标。返回是否标到了消息——本轮没有可见 assistant 行时
+    /// （中断发生在任何可见文本产出之前 / 只有空白字符）如实返回 false。
     ///
     /// **已被 steer 转向的行不覆写**（change fix-harness-restart-marks-dec08 评审 r1 P2-1，
     /// Alex 裁决乙）：同一轮里先发生抢占（半截回答标 `steer_interrupted`）、随后续跑段没有
@@ -1719,12 +1719,20 @@ impl Session {
     /// 明令被抢占的半截回答 MUST NOT 标注「已停止」）。返回 false 表示没有落下停止标注；
     /// 恢复路径（`restored_panel_marks`）以同一规则产出同一结果。
     pub fn mark_last_assistant_stopped(&mut self, base: usize) -> bool {
+        // 只认**可见**的 assistant 行（评审 r2 P2-3）：普通工具轮也会落只有空白字符的行
+        // （正文只有空白字符 + tool call），它在前端不渲染，MUST NOT 承接停止标注；
+        // 恢复路径用同一判据（`turn::has_visible_text`）。候选是空 ⇒ 本轮没有可见正文
+        // 被切断，不标。
         let Some(message) = self
             .panel
             .iter_mut()
             .enumerate()
             .rev()
-            .find(|(index, m)| *index >= base && m.role == "assistant")
+            .find(|(index, m)| {
+                *index >= base
+                    && m.role == "assistant"
+                    && m.text.as_deref().is_some_and(super::turn::has_visible_text)
+            })
             .map(|(_, m)| m)
         else {
             return false;

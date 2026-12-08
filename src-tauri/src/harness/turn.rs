@@ -1742,8 +1742,9 @@ fn join_in_call_order(
 
 /// 中断收口（M348，design §5「不再继续」语义）：
 /// - 已产出内容保留：`output` 里本轮拿到的文本照常入队（LLM 侧 + 面板侧 + JSONL），
-///   面板消息标 `status = "stopped"`（标注「已停止」）；`output` 为空（中断落在工具执行段）时
-///   标注落在既有的本轮 assistant 消息上；
+///   **可见**正文落面板消息并标 `status = "stopped"`（标注「已停止」）；`output` 为空或只有
+///   空白字符（中断落在工具执行段 / 没有可见正文被切断）时不落停止行，回落标注交给
+///   `Session::mark_last_assistant_stopped`（只认本轮最后一条可见行）；
 /// - **分片不在这里补发**（M369）：正文与思考分片都在流式期间由 [`TurnStreamSink`] 即时转发过，
 ///   这里再发一遍就是双发；思考兜底（未流式产出时的整段分片）也已在本轮返回后、检查点之前发完；
 /// - 不再继续：调用 / 用量 / 自动压缩一律不处理；
@@ -1759,17 +1760,22 @@ fn abort_turn<C: RunContext>(ctx: &mut C, panel_base: usize, output: &llm::TurnO
             for item in session::assistant_item(&assistant_text, output.reasoning.as_ref()) {
                 s.push_input(item);
             }
-            s.push_panel(PanelMessage {
-                role: "assistant".into(),
-                text: Some(assistant_text.clone()),
-                summary: None,
-                name: None,
-                web_input: None,
-                status: Some("stopped".into()),
-                reasoning: None,
-                decision: None,
-                ts: jsonl::unix_secs_now(),
-            });
+            // 面板行只在**可见**正文时落（评审 r2 P2-3）：只有空白字符的停止段没有可见内容
+            // 被切断，不落行、也不在这里造第二条「已停止」；回落统一交给
+            // `mark_last_assistant_stopped`（只认可见行、不覆写 steer 行）。
+            if has_visible_text(&assistant_text) {
+                s.push_panel(PanelMessage {
+                    role: "assistant".into(),
+                    text: Some(assistant_text.clone()),
+                    summary: None,
+                    name: None,
+                    web_input: None,
+                    status: Some("stopped".into()),
+                    reasoning: None,
+                    decision: None,
+                    ts: jsonl::unix_secs_now(),
+                });
+            }
             // 半截正文已在响应点随 llm_response 落盘（wire 口径），这里不再记 sidecar。
         }
         s.mark_last_assistant_stopped(panel_base);

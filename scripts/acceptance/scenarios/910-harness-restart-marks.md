@@ -178,7 +178,7 @@ steps:
       - label: 断言 ② 重启后「已停止」标注仍在（D383 的恢复面）
         ax: { has: "已停止" }
       - label: 两条标注各落自己的半截回答旁（steer 半截 → 转向标注，停止轮半截 → 已停止），不是整段只出一条
-        ax: { has: '/STEER910-PARTIAL[\s\S]*已按你的消息转向[\s\S]*STEER910-CONTINUE[\s\S]*STOP910-PARTIAL[\s\S]*已停止/' }
+        ax: { has: '/STEER910-PARTIAL[\s\S]*已按你的消息转向[\s\S]*STEER910-CONTINUE[\s\S]*STOP910-PARTIAL(?:(?!q910-CHAIN)[\s\S])*已停止/' }
       - label: 两条未产出末片仍不在 transcript（恢复不伪造未产出内容）
         ax: { not: "后面还有。" }
       - shot: 03-重启恢复后-两条标注
@@ -262,7 +262,7 @@ steps:
       - label: 断言 ② 2 跳恢复链后「已停止」标注仍在
         ax: { has: "已停止" }
       - label: 两条标注仍各落自己的半截回答旁（不是整段只出一条）
-        ax: { has: '/STEER910-PARTIAL[\s\S]*已按你的消息转向[\s\S]*STEER910-CONTINUE[\s\S]*STOP910-PARTIAL[\s\S]*已停止/' }
+        ax: { has: '/STEER910-PARTIAL[\s\S]*已按你的消息转向[\s\S]*STEER910-CONTINUE[\s\S]*STOP910-PARTIAL(?:(?!q910-CHAIN)[\s\S])*已停止/' }
       - shot: 04-二次重启后-标注仍在
 ---
 
@@ -293,6 +293,10 @@ assistant 行 `status` 恒为空，「已停止」（D383）与「已按你的�
 - **落位用有序正则**：`STEER910-PARTIAL → 已按你的消息转向 → STEER910-CONTINUE → STOP910-PARTIAL →
   已停止`。若实现把标注贴到整轮最后一条 assistant 行，或只投影两类 sidecar 中的一类，这条必红。
   四个标记串两两不互为子串，正则是「顺序 + 在场」的联合判据。
+  **第二跳收紧（评审 r2 P3-3）**：第二跳 transcript 末尾多了一条 responses[0] 的完整回答，
+  `已停止` 若被错贴到这条回答上，原正则仍会命中（它只在 STOP910-PARTIAL 之后）。现在用
+  `STOP910-PARTIAL(?:(?!q910-CHAIN)[\s\S])*已停止` 约束「两串之间不得出现下一条消息的用户行
+  `q910-CHAIN`」——错贴到末尾回答必然跨过 q910-CHAIN，判红；反向必红理由即此。
 - **负向断言 `not 后面还有。`**：该串只存在于两条被抢占 / 被停止响应的未产出末片里——在场即证明
   恢复伪造了未产出内容（或停止 / 抢占没有真的收流）。
 - **第二跳的判据是「派生文件被真正恢复」**：恢复后发一轮才会发布派生文件（惰性发布），因此第二跳

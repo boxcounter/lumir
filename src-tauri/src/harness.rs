@@ -2368,9 +2368,10 @@ fn last_turn_assistant_item(
 /// 那条响应。标注落位 / 可见性逐字对齐 live：
 /// - steer：只在该响应产出了**可见正文**（[`turn::has_visible_text`]，trim 后非空）时标——
 ///   与 live 的 `steer_interrupt_turn` 落面板行、`steer_consumed.has_text` 同一判据；
-/// - 已停止：该响应正文**非空**（不 trim，live 的 `abort_turn` 口径）时标它自己的行；
-///   正文为空（中断落在工具执行段）时标 live 的「本轮最后一条可见、未被转向的 assistant 行」
-///   （[`last_turn_assistant_item`]），绝不以「整个会话最后一行」代替；
+/// - 已停止：该响应正文**可见**（`has_visible_text`，与 live `abort_turn` 落停止行同一判据）
+///   时标它自己的行；正文为空或只有空白字符（中断落在工具执行段 / 没有可见正文被切断）时
+///   标 live 的「本轮最后一条可见、未被转向的 assistant 行」（[`last_turn_assistant_item`]），
+///   绝不以「整个会话最后一行」代替；
 /// - 同一行两类标注争用：先收集全部 steer 标注（第一遍），停止回落跳过这些行（第二遍）——
 ///   与 live 的 `mark_last_assistant_stopped` 的「不覆写 steer 行」同规则（评审 r1 P2-1）；
 /// - 旧留存没有 sidecar ⇒ 不产出任何标注（不报错、不推断）。
@@ -2408,7 +2409,7 @@ fn restored_panel_marks(
             continue;
         };
         let response_text = records[response_index]["text"].as_str().unwrap_or("");
-        let target = if !response_text.is_empty() {
+        let target = if turn::has_visible_text(response_text) {
             restored_assistant_item_of_response(restored, origins, response_index).or_else(|| {
                 turn_start_request_index(records, system, response_index).and_then(|turn_start| {
                     last_turn_assistant_item(restored, origins, turn_start, response_index, &marks)

@@ -106,4 +106,12 @@
       「不影响的既有行为」去掉「不改 JSONL 记录格式」、harness.rs 的 design §9→§6 与
       `resume_session` 文档补种子
 - [x] 7.6 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests`（28 passed）+ `withdraw_tests`（35 passed）（新 tip `5f614a46`；读数见 mission 证据目录）
+- [x] 7.7 P2-3（产品缺陷）：live `abort_turn` 只为可见正文落停止行、`mark_last_assistant_stopped`
+      只取本轮最后一条可见行；恢复的「响应自己那行」分支改用 `has_visible_text`；本轮无可见行
+      时恰好零条停止标注。live（真 turn 循环 2 条）+ 恢复（2 条）用例，红日志
+      `rust-red-live-whitespace-stop-row.log` / `rust-red-abort-whitespace-panel-row.log` /
+      `rust-red-restore-whitespace-primary.log`；design §4/§7/§8 与 delta 同步
+- [x] 7.8 P3-3（测试 oracle）：场景 910 的「已停止」落位加负向前瞻（两串之间不得出现
+      `q910-CHAIN`），错贴到第二跳末尾回答必红；body 记录反向必红理由
+- [ ] 7.9 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests` + `withdraw_tests` + `steer_tests`（新 tip）
 

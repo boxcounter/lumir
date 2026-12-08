@@ -45,11 +45,12 @@
 2. **转向标注跨重启（「运行中消息注入（steer）」）**：从 `turn_steer_interrupted` sidecar 投影
    `steer_interrupted`，可见性判据与 live 同源——只在该被抢占响应产出了可见正文
    （`turn::has_visible_text`，`trim` 后非空）时出现；只有思考 / 只有空白字符的抢占轮不出现。
-3. **停止与 steer 标注争用（评审 r1 P2-1，Alex 裁决乙）**：live 的
-   `Session::mark_last_assistant_stopped` 不再把已标 `steer_interrupted` 的行覆写成
-   `stopped`（停止段没有可见正文时没有切断任何可见正文；steer requirement 明令被抢占的半截
-   回答 MUST NOT 标注「已停止」）；恢复路径同规则——回落只认**可见**行，最后一条可见行已被
-   steer 转向时不回退到更早的行。
+3. **停止标注的可见行规则（评审 r1 P2-1 + r2 P2-3，Alex 裁决乙）**：只有**可见**正文被
+   停止切断时才落「已停止」——live 的 `abort_turn` 只为可见正文落停止行，
+   `Session::mark_last_assistant_stopped` 只取本轮最后一条可见行（普通工具轮的空白正文行
+   不承接），且不覆写已标 `steer_interrupted` 的行、最后一条可见行被转向时不回退到更早行；
+   恢复路径用同一 `has_visible_text` 判据（自己那行与回落都只认可见行）。本轮没有可见行时
+   恰好零条停止标注。
 4. **本文件内的行定位**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
    `llm_response` 定位它描述的那条响应；恢复面板重建同一次遍历里已经知道每个 wire 项的产出
    响应（既有 ts 归属机制扩展为 `restored_item_origins`），据此把标注贴到正确的行——

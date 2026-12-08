@@ -42,7 +42,7 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 | sidecar | 目标行 | 可见性 |
 |---|---|---|
 | `turn_steer_interrupted` | 产出该响应的 assistant 项 | 该响应 `text` 经 `turn::has_visible_text`（`trim` 后非空）为真；否则不标 |
-| `turn_aborted`，响应有非空 `text` | 产出该响应的 assistant 项 | 非空即标（**不 trim**，与 live `abort_turn` 的 `!assistant_text.is_empty()` 同口径） |
+| `turn_aborted`，响应有**可见** `text` | 产出该响应的 assistant 项 | `has_visible_text` 为真（与 live `abort_turn` 落停止行同一判据）；只有空白字符视为没有可见正文被切断 |
 | `turn_aborted`，响应 `text` 为空 | 被中断轮**最后一条可见、且未被 steer 标注**的 assistant 项 | 无候选则不标；若最后一条可见行已被 steer 转向，**不回退**到更早的行（与 live 同规则） |
 
 「被中断轮」的边界由一个纯函数 `turn_start_request_index` 推出：轮次在新一轮首条用户消息处
@@ -63,10 +63,12 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
    assistant 行后，若它已是 `steer_interrupted`，直接返回 false、不写 `stopped`（停止段没有
    可见正文时没有切断任何可见正文；steer requirement 明令被抢占的半截回答 MUST NOT 标注
    「已停止」）。恢复面同规则：被抢占行保持转向标注，且**不回退**到更早的可见行。
-2. **回落只认可见行**：live 面板里没有「只有空白字符的 steer 抢占行」（`steer_interrupt_turn`
-   只在可见正文时落行），恢复面的 input 里却有这个项；因此回落选择 MUST 跳过
-   `has_visible_text` 为假的项，否则标注会落在前端不渲染的空白行上（用户看到的「已停止」
-   消失）。
+2. **停止只认可见行（live + 恢复，评审 r2 P2-3）**：live 面板里除了 steer 抢占，普通工具轮
+   也会落只有空白字符的 assistant 行（正文非空即落行，不 trim），它在前端不渲染。三处因此
+   统一到 `has_visible_text`：`abort_turn` 只为可见正文落停止行；`mark_last_assistant_stopped`
+   只取本轮最后一条可见行；恢复的「响应自己那行」分支同样只在响应正文可见时标自己的行、
+   否则走回落。本轮没有任何可见行时**不落停止标注**（恰好零条）；已被 steer 转向的最后一条
+   可见行仍按「不覆写、不回退」处理。
 
 ## 5. 单一真源
 
@@ -117,9 +119,9 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 - **压缩轮之后的停止**：sidecar 最近的前序响应可能是压缩调用的内部响应（system 不同、不进
   恢复面板）。此时「有非空正文」分支找不到对应行，自动回落到轮次边界内的最后一条 assistant
   行——与 live 的 `abort_turn(default output)` 口径一致。
-- **只有空白字符的停止轮**：live 会落一条空白正文 assistant 行并带「已停止」；恢复重建同样
-  带该 status，但前端 `restoredAssistantText` 对空白串返回 `null`、不渲染该行（既有边界，
-  本 change 不改）。
+- **只有空白字符的停止**：本轮没有任何可见正文被切断 ⇒ 不落停止标注（评审 r2 P2-3 的既有
+  裁决：只有空白字符的行不承接停止标注）。live 与恢复一致；普通工具轮仍可能留下空白
+  assistant 行（body 为空），它既不渲染也不承接标注——这是既有渲染边界，不是标注分叉。
 - **`turn_aborted` 的 reason code**（程序性中止）仍只用于留存 / 诊断，不参与标注文案。
 
 ## 8. 测试与证据
@@ -143,7 +145,13 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
   15. **停止不覆写转向（评审 r1 P2-1）**：live（session 单测 + 真 turn 循环）与恢复两条通道：
       现场 1 被抢占行为本轮最后一条可见行 → 停止保持转向、不落停止标注；现场 2 只有空白字符的
       抢占行不落 live 面板 / 恢复回落跳过它 → 停止标最后一条可见行；另有「不得回退到更早可见行」
-      的恢复用例（`stop_does_not_reach_back_past_a_steer_marked_tail`）。
+      的恢复用例（`stop_does_not_reach_back_past_a_steer_marked_tail`）；
+  16. **空白工具行不承接停止（评审 r2 P2-3）**：live 与恢复各两条——(a) R1 可见正文 + tool、
+      R2 只有空白字符 + tool、R3 被停止 ⇒ 标 R1、空白行不标、恰好一条；(b) 全空白轮被停止
+      ⇒ 恰好零条。用例：`live_stop_skips_whitespace_only_tool_round_rows` /
+      `live_whitespace_only_stop_turn_has_no_stop_mark` /
+      `restore_stop_skips_whitespace_only_tool_round_rows` /
+      `restore_whitespace_only_stop_turn_has_no_mark`。
 - **反向必红**（逐条实测，读数落 `.local/missions/fix-harness-restart-marks-dec08/`）：
   - 去掉「sidecar → 响应」的投影（直接返回空 marks）⇒ 用例 1/2/5/6 必红；
   - 把 steer 的可见性判据从 `has_visible_text` 改成恒真 ⇒ 用例 3 必红；
@@ -159,7 +167,12 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
     （`rust-red-restore-stop-overwrite.log`）；
   - 去掉恢复回落的可见行过滤 ⇒ 空白现场 2 必红（`rust-red-restore-invisible-target.log`）；
   - 让只有思考的被抢占轮回退到可见行 ⇒ 用例 4 必红（`rust-red-thinking-only-fallback.log`）；
-  - 无 sidecar 时凭空造一个停止标注 ⇒ 用例 8 必红（`rust-red-legacy-fabricated-mark.log`）。
+  - 无 sidecar 时凭空造一个停止标注 ⇒ 用例 8 必红（`rust-red-legacy-fabricated-mark.log`）；
+  - 去掉 live 的可见行过滤 ⇒ 用例 16(a) 必红（`rust-red-live-whitespace-stop-row.log`）；
+  - `abort_turn` 恢复「正文非空即落停止行」⇒ 用例 16(b) 必红
+    （`rust-red-abort-whitespace-panel-row.log`）；
+  - 恢复的「自己那行」分支改回「正文非空即标」⇒ 用例 16(b) 恢复侧必红
+    （`rust-red-restore-whitespace-primary.log`）。
 - **验收场景 910**：同一会话先制造 steer 抢占（`turn_steer_interrupted`）再制造停止
   （`turn_aborted`），重启 app 后从会话浮层恢复、断言两条标注都在且按序落各自的半截回答；
   再发一轮 → 二次重启 → 恢复**派生文件**，断言两条标注仍在（≥2 跳）。本批**未跑真机**，

@@ -2124,3 +2124,161 @@ fn stop_after_whitespace_steer_marks_last_visible_row() {
         "只有空白字符的抢占不落面板行：{panel:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 8. 空白工具轮与停止回落（change fix-harness-restart-marks-dec08 评审 r2 P2-3）
+//
+// 普通工具轮也会落只有空白字符的 assistant 行（正文非空即落行，不 trim）；这类行前端不渲染，
+// MUST NOT 承接「已停止」。live 与恢复都只认 `has_visible_text` 为真的行；若本轮没有任何
+// 可见正文被切断，则不落停止标注（恰好零条）。
+// ---------------------------------------------------------------------------
+
+/// 两轮工具轮 + 停止的 client：第 1/2 轮正文与调用由字段给定，第 3 轮请求停止。
+struct WhitespaceToolStopClient {
+    runtime: Runtime,
+    scope: VaultScope,
+    rounds: usize,
+    first_text: &'static str,
+    stop_text: &'static str,
+}
+
+impl super::llm::LlmClient for WhitespaceToolStopClient {
+    fn complete(
+        &mut self,
+        _request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.rounds += 1;
+        let mut output = super::llm::TurnOutput::default();
+        match self.rounds {
+            1 => {
+                output.text.push_str(self.first_text);
+                sink.text_delta(self.first_text);
+                output.calls.push(super::llm::ToolCall {
+                    call_id: "c1".to_string(),
+                    name: "vault_read".to_string(),
+                    arguments: r#"{"path":"a.md"}"#.to_string(),
+                });
+            }
+            2 => {
+                output.text.push_str("\n\n");
+                sink.text_delta("\n\n");
+                output.calls.push(super::llm::ToolCall {
+                    call_id: "c2".to_string(),
+                    name: "vault_read".to_string(),
+                    arguments: r#"{"path":"a.md"}"#.to_string(),
+                });
+            }
+            _ => {
+                output.text.push_str(self.stop_text);
+                if !self.stop_text.is_empty() {
+                    sink.text_delta(self.stop_text);
+                }
+                self.runtime.request_abort(&self.scope).unwrap();
+            }
+        }
+        output
+    }
+}
+
+/// 评审 r2 P2-3 探针现场（live）：R1 可见正文 + tool、R2 只有空白字符 + tool、R3 无正文被停止。
+/// 停止标注必须落在 R1（最后一条可见行），空白行 MUST NOT 承接标注，且整轮恰好一条「已停止」。
+#[test]
+fn live_stop_skips_whitespace_only_tool_round_rows() {
+    let fx = Fixture::new("r2-live-whitespace-tool");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut client = WhitespaceToolStopClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        first_text: "R2-LIVE-A",
+        stop_text: "",
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "R2 空白工具轮后停止".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    assert_eq!(client.rounds, 3, "两轮工具轮 + 停止段");
+    let panel = fx.panel();
+    let assistant: Vec<(String, Option<String>)> = panel
+        .iter()
+        .filter(|message| message.role == "assistant")
+        .map(|message| {
+            (
+                message.text.clone().unwrap_or_default(),
+                message.status.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        assistant,
+        vec![
+            ("R2-LIVE-A".to_string(), Some("stopped".to_string())),
+            ("\n\n".to_string(), None),
+        ],
+        "停止标注必须落在最后一条可见行，空白行不承接：{assistant:?}"
+    );
+    assert_eq!(
+        panel
+            .iter()
+            .filter(|message| message.status.as_deref() == Some("stopped"))
+            .count(),
+        1,
+        "一轮恰好一条「已停止」：{panel:?}"
+    );
+}
+
+/// 本轮完全没有可见正文（两轮都是空白工具轮、停止段也只有空白字符）：不落任何停止标注。
+#[test]
+fn live_whitespace_only_stop_turn_has_no_stop_mark() {
+    let fx = Fixture::new("r2-live-whitespace-stop");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut client = WhitespaceToolStopClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+        first_text: "\n\n",
+        stop_text: "\n\n",
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "R2 全空白轮停止".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let panel = fx.panel();
+    let assistant: Vec<(String, Option<String>)> = panel
+        .iter()
+        .filter(|message| message.role == "assistant")
+        .map(|message| {
+            (
+                message.text.clone().unwrap_or_default(),
+                message.status.clone(),
+            )
+        })
+        .collect();
+    assert!(
+        assistant.iter().all(|(_, status)| status.is_none()),
+        "没有可见正文被切断 ⇒ 全部 assistant 行都不带标注：{assistant:?}"
+    );
+    assert!(
+        panel
+            .iter()
+            .all(|message| message.status.as_deref() != Some("stopped")),
+        "MUST NOT 落「已停止」：{panel:?}"
+    );
+}
