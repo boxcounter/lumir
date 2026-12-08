@@ -1,11 +1,27 @@
 # Proposal: 图片发送期按固定长边上限降采样
 
+> **撤回记录（2026-12-08）**：Alex 选择撤回本 change，原话「我选C。」。
+>
+> - **为什么不再推进**：独立评审 r1（`.local/reviews/add-harness-image-send-downscale-dec08/review-r1.md`，tip `c39c0092`）实测推翻了「派生图恒更小」的前提——合成样本里，文字截图与 UI 截图缩到 2576 后的无损 WebP 是现存原图的 **1.13×**，只有照片（0.19×）与噪声图（0.45×）变小；编排方加测 JPEG 质量 90 / 85，截图也只有 0.85×–1.17×。Claude 高清档与 DeepSeek 会在服务端缩到同样或更小尺寸，客户端先缩对 token 基本无收益（Kimi 的计费口径未验证）。对主场景截图，本 change 的净效果是多传约 13% 字节、首发多 0.1–0.3 s CPU。
+> - **问题由谁承接**：无。现状（原图原样发送）保留；已接受的代价是超大照片可能触及厂商单图大小上限（例：Claude 单图 base64 10 MB），届时由 provider 报错。若将来需要，可按评审给的方案「仅当派生图更小才发送」重启本提案。
+> - **遗留了什么**：① 实现分支 `impl-image-downscale-dec08`（tip `c39c0092`，实现 `99d1ad86`）未合并、保留分支引用作重启输入；本目录的四份制品取自该分支 tip（含更正后的事实与评审读数），其中的节点 2 记录与 tasks 勾选描述的是未合并的实现，不代表 master 现状。② spec 增量（「区外图片附件粘贴」「附件前置图片投递协议」MODIFIED、「图片投递前的长边降采样」ADDED）未进 living spec。③ 验收场景 913 只在实现分支，未进 master。④ 评审顺带发现的既有缺陷「`image` 未开 `jpeg` feature、harness JPEG 附件解码失败」已由 `fix-harness-jpeg-attachment-dec08` 承接；EXIF 方向（`load_from_memory` 不应用 EXIF）只与本 change 的派生图相关，随撤回失效。
+
+
 - Change ID: add-harness-image-send-downscale-dec08
 - 日期: 2026-12-08
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 
 > **裁决留痕（2026-12-08）**：Alex 决定把图片降采样拆成**独立 change**——**原图继续留在盘上**，只在构造请求时降采样，
-> 降到固定长边上限；**上限值本身是待 Alex 裁决点**（本 proposal 末尾 D1）。
+> 降到固定长边上限；同批裁决取推荐值：上限 **2576 px**、派生格式**无损 WebP**、模型**不被告知尺寸**
+> （D1–D3 均已定，见下文裁决点与节点 1 记录）。
+>
+> 评审记录：
+> 节点 1（提案评审）：**Alex 2026-12-08 已裁决**，原话：「采纳你的推荐。」
+> 该回话一次覆盖同批三个决策点（Tavily Web 后端 / 图片发送降采样 / harness 图片点击放大），本条只承载降采样：
+> 固定长边上限取 **2576 px**（Claude 高清档原生长边；目标模型 claude-opus-5-5 / claude-sonnet-5-5 属高清档），
+> 派生格式取**无损 WebP**，模型侧不追加尺寸文本；声明范围恰为本 proposal 的 What Changes，范围外行为见 Non-goals。
+> 提案合并：master `7463c081`（merge: propose-web-image-dec08）。
+> 节点 2（归档评审）：见文末「节点 2：归档记录」（由编排方在归档前填写）。
 
 ## Why
 
@@ -65,25 +81,42 @@ harness 现在把原图按原始分辨率展开成 base64 data URL 发给模型�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔本批不打包 / 版本号 + release index〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否 | 否：待归档 |
+| implemented | 是（分支 `impl-image-downscale-dec08`） | `99d1ad86`（feat(harness): 图片发送期按长边 2576 降采样） |
+| released | 否 | 本批不打包（待合并与版本排期） |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0（`.local/reviews/add-harness-image-send-downscale-dec08/gate-quick-913.log`）；新断言反向必红读数在同目录 `reverse-red/`（`red-no-downscale.log` exit 101、`red-nondeterministic.log` exit 101；恢复后 `restored-*.log` 21 + 63 passed / 0 failed） |
+| native PASS | 否 | 场景 913 文件已写入并通过静态校验；真机执行待编排方批跑（tasks 4.1 / 4.2 未勾），无 `.local/acceptance/.../status.txt` |
+| archived | 否 | 否：待归档（独立评审与真机批跑后由编排方归档） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节。
 
+### 实现记录（2026-12-08，分支 `impl-image-downscale-dec08`）
+
+- **节点 1**：Alex 2026-12-08「采纳你的推荐。」一次覆盖同批三个决策点（Tavily Web 后端 / 图片发送降采样 /
+  harness 图片点击放大）；本条降采样按推荐取 2576 px 长边、无损 WebP、模型侧不追加尺寸。提案合并 `7463c081`。
+- **实现面**：`src-tauri/src/harness/attachments.rs`（常量 / 纯尺寸函数 / 派生生成 / 缓存 / `expand_image_refs_from` 接入）、
+  `src-tauri/src/fs_io.rs`（抽出 `encode_webp_lossless` 唯一编码入口 + `replace_attachment_atomic` 替换写），三条 wire 的调用形状未改。
+- **实现期新增的测试基础设施**（如实登记，供 reviewer 核对是否越界）：真机场景要断言派生图尺寸，但 mock 的
+  `received_inputs` 不落盘；为此给验收套件 `bytes` 断言加了 `webpSize`（只读 WebP 头部，VP8L / VP8X / VP8），
+  附 `execute.test.mjs` 的正反用例。这是**测试能力**，不是产品行为；产品面仍只有 spec 增量描述的那一条降采样。
+- **场景 id**：起草时用 910，与在途 `fix-harness-restart-marks-dec08` 的 `910-harness-restart-marks.md` 冲突；
+  按编排方 2026-12-08 指示改为 **913**（文件 / scenario id / item / COVERAGE / proposal / tasks / backlog 一并改准）。
+- **范围核对**：未新增配置键（tasks 5.1）、无 UI / CSS / DOM 改动（tasks 4.3 不适用）、未改落盘编码 / 上限 /
+  权限闸 / 发送重试语义；派生图不进 vault、JSONL、草稿或 wire。
+
 ## 裁决点（按推荐优先）
 
-1. **长边上限**：推荐 **2576 px**——它正好是 Alex 目标模型（claude-opus-5-5 / claude-sonnet-5-5）所属高清档的原生长边上限；
+> 本批裁决（2026-12-08）：Alex「采纳你的推荐。」——D1 取 2576 px、D2 取无损 WebP、D3 模型不被告知尺寸、
+> D4 取 `derived/` 同目录缓存。下列推荐理由保留为决策依据。
+
+1. **长边上限**：**已裁决 2576 px**（2026-12-08；原推荐理由如下）——它正好是 Alex 目标模型（claude-opus-5-5 / claude-sonnet-5-5）所属高清档的原生长边上限；
    选它时高清档 Claude 不再被服务端缩边，retina 截图的小字保留最多，而 DeepSeek 仍会在服务端缩到约 1300×1300、Kimi 也远在
    4K 建议范围内，因此不会浪费。代价是高清档每图最多 4,784 visual tokens（标准档约 1,568，约 3 倍）。备选 **1568 px**：
    与标准档 Claude 的原生长边一致、token 最省，但会让高清档模型提前丢掉 1568–2576 之间的细节；折中 **2048 px**：
    低于高清档上限、高于标准档，仍会被标准档 / DeepSeek 服务端缩小。**进一步备选：按当前模型声明解析度档的 per-model 配置值**
    （模型清单自 M381 起是 config-only，可在 `models[]` 里加一个档位 / 上限字段），代价是把 cap 从常量变成随模型变化的函数：
    需要模型元数据、跨档测试矩阵与「换模型后同一张图的派生缓存键不同」的清理语义，实现与验证成本明显高于固定值。
-   **这是本 change 唯一必须 Alex 拍板的数值。**
+   **该数值已于 2026-12-08 裁决为 2576。**
 2. **派生格式 / 质量**：推荐**无损 WebP**（不引入代际损失，小字截图可读性最好；体积换可读性）；备选是**有损 WebP q90**
    （照片更小，但文字截图有压缩伪影，Claude 官方也提示重压缩会损害文字可读性）。
 3. **模型是否被告知尺寸**：推荐**不告知**、标签仍是 `Image N`（保持既有 wire 前缀合同与 prompt cache 稳定；尺寸对模型的行动
