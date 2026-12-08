@@ -13,7 +13,8 @@ const PROVIDERS = standardProviders();
 //      **从文件名开始、无 `image ·` 前缀**（Alex 2026-10-10 裁决），缩略图经
 //      harness_read_image 字节可见，× 移除钮在场。
 //   2. **transcript 态**：快照里带 `<image …/>` 占位行的用户消息按原交错还原——无 ×、
-//      role=img 读屏名（D447）、缩略图可见。
+//      role=group 整卡（可访问名由缩略图按钮承担，D447；change add-harness-image-click-view-dec08）、
+//      缩略图可见、单击打开既有遮罩。
 //   3. **错误态**：发送被能力闸挡下（harness_image_unsupported）→ 卡片 is-error、
 //      composer 内容原样保留、transcript 不推进。
 //   4. **加载失败态**：读回失败 → 可见占位（.is-broken，零高度空白不接受）。
@@ -80,6 +81,7 @@ async function stubHarness(
       const internals = w.__TAURI_INTERNALS__;
       const origInvoke = internals.invoke;
       w.__sentMessages = [];
+      w.__imageReads = 0;
       w.__pendingImageWrites = [] as Array<{
         resolve: (value: unknown) => void;
         reject: (error: unknown) => void;
@@ -95,6 +97,7 @@ async function stubHarness(
           return written;
         }
         if (cmd === "harness_read_image") {
+          w.__imageReads += 1;
           if (args.name !== written.name) {
             throw { code: "harness_image_read_failed", message: "无法读取图片附件（桩）", params: { name: args.name, reason: "not found" } };
           }
@@ -145,6 +148,11 @@ async function stubNewSession(page: Page): Promise<void> {
     w.__TAURI_INTERNALS__.invoke = (cmd: string, args: unknown) =>
       cmd === "harness_new_session" ? null : invoke(cmd, args);
   });
+}
+
+/** 本场景里 `harness_read_image` 的累计调用数（放大不重读字节的判据）。 */
+async function imageReads(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __imageReads?: number }).__imageReads ?? 0);
 }
 
 /** 挂起的写盘回包数（deferWrite 桩）。 */
@@ -238,10 +246,12 @@ test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名
   const card = page.locator(".lumir-hp-msg-user .lumir-hp-imgcard");
   await expect(card).toHaveCount(1);
   await expect(card.locator(".lumir-hp-qc-x")).toHaveCount(0);
-  await expect(card).toHaveAttribute("role", "img");
-  // M454（change composer-image-mention）：D447 改形为含编号的形态 `图片 {n}：{name}`
-  //（编号是人的指代把手，读屏也要能听到）。
-  await expect(card).toHaveAttribute("aria-label", `图片 1：${WRITTEN.name}`);
+  // change add-harness-image-click-view-dec08：整卡从 role=img 改为 group（图是叶子角色，
+  // 内部要放可聚焦的缩略图按钮）；可访问名（含编号的 D447）改由缩略图按钮承担，卡级不再挂。
+  await expect(card).toHaveAttribute("role", "group");
+  const thumb = card.locator(".lumir-hp-qc-thumb");
+  await expect(thumb).toHaveAttribute("type", "button");
+  await expect(thumb).toHaveAccessibleName(`图片 1：${WRITTEN.name}`);
   await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`${WRITTEN.name} · ${WRITTEN.width}×${WRITTEN.height}`);
   await expect(card.locator(".lumir-hp-qc-img")).toBeVisible();
   // 交错顺序：图片卡片在问题段落之间。
@@ -270,7 +280,59 @@ test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名
   // 24px 减少量全部来自 transcript 外侧与气泡 padding；卡片自身配方不变，不设固定宽。
   expect(geometry.bubbleWidth - geometry.cardWidth).toBeCloseTo(26, 1);
 
+
   await expectScreenshot(card, "m440-image-card-transcript.png");
+});
+
+// change add-harness-image-click-view-dec08：放大查看的浏览器层接线。像素 / 结构基线仍由上面的
+// 用例守；这里只判「打开入口 → 既有遮罩（同一 blob URL）→ Esc 关闭 → 焦点归还」这条行为链，
+// 以及 `@` / `×` 各自消费点击。真 WKWebView 的同类判据在场景 911。
+test("放大查看：已加载缩略图单击开遮罩（同一 URL），Esc 后焦点回缩略图；@ / × 不触发放大", async ({
+  page,
+}) => {
+  await openPanel(page);
+  const overlay = page.locator(".lumir-lightbox-overlay");
+  await expect(overlay).toBeHidden();
+
+  // transcript 卡：缩略图是唯一入口（单击，不是双击）。
+  const card = page.locator(".lumir-hp-msg-user .lumir-hp-imgcard");
+  const thumb = card.locator(".lumir-hp-qc-thumb");
+  await expect(thumb.locator(".lumir-hp-qc-img")).toBeVisible();
+  // 已加载才暗示可点（cursor: zoom-in 只在成功的缩略图上出现）。
+  await expect(thumb).toHaveCSS("cursor", "zoom-in");
+  const thumbSrc = await thumb.locator("img").getAttribute("src");
+  expect(thumbSrc).toMatch(/^blob:/);
+  // 读回计数是**相对**判据：初始快照里已有一条带图消息（渲染面可能在并发重渲里读两次，
+  // 见 harness-thumb-cache.test.ts 的并发用例），这里只要求「打开遮罩不新增读回」。
+  const readsBeforeOpen = await imageReads(page);
+  expect(readsBeforeOpen).toBeGreaterThan(0);
+
+  await thumb.click();
+  await expect(overlay).toBeVisible();
+  await expect(overlay.locator(".lumir-lightbox-img")).toHaveAttribute("src", thumbSrc as string);
+  expect(await imageReads(page)).toBe(readsBeforeOpen);
+  await page.keyboard.press("Escape");
+  await expect(overlay).toBeHidden();
+  await expect(thumb).toBeFocused();
+
+  // composer 卡：同样可开；@ / × 各自消费点击。
+  await pasteImage(page);
+  const composerCard = page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard");
+  const composerThumb = composerCard.locator(".lumir-hp-qc-thumb");
+  await expect(composerThumb.locator(".lumir-hp-qc-img")).toBeVisible();
+  await expect(composerThumb).toHaveAccessibleName(`图片 1：${WRITTEN.name}`);
+  await composerThumb.click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(overlay).toBeHidden();
+  await expect(composerThumb).toBeFocused();
+
+  await composerCard.locator(".lumir-hp-qc-at").click();
+  await expect(overlay).toBeHidden();
+  await expect(page.locator(".lumir-hp-composer")).toContainText("Image 1");
+  await composerCard.locator(".lumir-hp-qc-x").click();
+  await expect(overlay).toBeHidden();
+  await expect(composerCard).toHaveCount(0);
 });
 
 test("错误态：能力闸拒绝 → 卡片 is-error、composer 内容保留、transcript 不推进", async ({

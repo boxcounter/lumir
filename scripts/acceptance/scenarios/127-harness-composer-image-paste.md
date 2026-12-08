@@ -88,8 +88,9 @@ steps:
       - label: composer 出现图片卡片（元信息行从文件名开始、无 image · 前缀）
         ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
       - label: ⑥ 元信息行补出宽高「文件名 · W×H」（M449 口径；合成图 = 480×320。判据搬到了
-          **composer 卡面**——恢复路径的 transcript 卡是 `role=img` AX 叶子，维度文本不进 AX，
-          见本场景末「判据为什么这样写」）
+          **composer 卡面**——恢复路径的 transcript 卡改由缩略图按钮承担可访问名（change
+          add-harness-image-click-view-dec08），元信息行的 AX 可读性未在本批重验，见本场景末
+          「判据为什么这样写」）
         ax: { has: "/pasted-[0-9a-f]{16}\\.webp · 480×320/" }
       - label: 纯文本段落未被图片粘贴冲掉（② 两不串台）
         ax: { has: "txtprobe-plain" }
@@ -202,7 +203,7 @@ steps:
 
   - name: 恢复路径的宽高补记（M449）在真机 AX 面**不可观测**——如实登记，不做断言
     do: note
-    text: "恢复后 transcript 图片卡是 role=img（AX 叶子），元信息行的 W×H 文本不进 AX（实测：AXImage 只暴露可访问名「图片 N：name」）。该补记的机器判据 = ① composer 卡面的 W×H（本场景贴图步已断言）② 单测 tests/unit/harness-composer.test.ts 的恢复路径补记用例。"
+    text: "恢复后 transcript 图片卡的缩略图是原生 button（change add-harness-image-click-view-dec08）：可访问名「图片 N：name」由该按钮承担，元信息行 W×H 是否进 AX 未在改版后重跑确认。该补记的机器判据 = ① composer 卡面的 W×H（本场景贴图步已断言）② 单测 tests/unit/harness-composer.test.ts 的恢复路径补记用例。"
 ---
 
 # 127-harness-composer-image-paste —— composer 贴图全链路（change harness-composer-image-paste）
@@ -247,11 +248,11 @@ design §9 验收面的 ①②③④⑥ 四条（⑤ 能力闸在场景 128，�
   `pasted-*.webp` 更强，且对「基线之前就存在的残留」免疫。
 - **⑥ 恢复后宽高补记的判据搬到 composer 卡面（M489 修正的 oracle 换面）**：M449 的补记发生在
   恢复路径的卡片上（元信息行首帧只显文件名，缩略图 `<img>` load 后由 `naturalWidth/Height`
-  补出 `· W×H`）。但恢复后的卡片在 **transcript**、被渲染成 `role=img` 的 **AX 叶子**——其
-  可访问名只有「图片 N：name」，元信息行的 W×H 文本**不进 AX**（实测 dump 只有 `AXImage (图片 1：…)`）。
-  该补记因此在真机 AX 面**原理性不可观测**，本场景改在 **composer 卡面**断言「元信息行带宽高」
-  （合成图 480×320，贴图步 `waitFor` + `ax.has`），恢复路径的补记语义留在单测
-  `tests/unit/harness-composer.test.ts`。恢复面本身仍由「前后文本 + 引用名 + 发送时块序」三条覆盖。
+  补出 `· W×H`）。M489 定判据时 transcript 卡是 `role=img` 的 AX 叶子（可访问名只有
+  「图片 N：name」，W×H 文本不进 AX）；change add-harness-image-click-view-dec08 把整卡改成
+  `role=group`、可访问名改由缩略图按钮承担，元信息行是否重新进 AX **未在改版后真机重跑确认**。
+  该补记的机器判据因此仍取 **composer 卡面**（合成图 480×320，贴图步 `waitFor` + `ax.has`）与单测
+  `tests/unit/harness-composer.test.ts`，恢复面本身仍由「前后文本 + 引用名 + 发送时块序」三条覆盖。
 - **覆盖边界（如实登记）**：⑤（能力闸的 toast / 卡片错误态 / 会话不推进）在场景 128；
   ⑦（两 vault 分置与互不可见）在场景 129；wire 展开后的 data URL 形态由 Rust 单测钉
   （mock 与真 client 同一条 `expand_image_refs`），真机 JSONL 只承载引用侧。
