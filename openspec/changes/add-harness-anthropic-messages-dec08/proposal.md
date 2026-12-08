@@ -101,11 +101,11 @@ v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待节点 1 通过后实现 |
-| released | 否 | 本 change 尚未实现，不打包 |
-| machine PASS | 否 | 待实现；届时照抄 `GATE RESULT` 原文行与退出码 |
-| native PASS | 否 | 待实现；本地桩端点场景与真实端点冒烟的指针见 tasks §7、§8 |
-| archived | 否 | 否：待归档 |
+| implemented | 是 | 实现提交 `d129d15f`（主体）…`48e64301`（分支 impl-anthropic-messages-dec08；本记录随其后的收尾提交），**但 tasks §8 真实端点探针 P1–P9 未做（待 Alex 提供 Key），change 不能归档** |
+| released | 否 | 本批不打包 |
+| machine PASS | 是（quick）/ 部分（visual） | `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；`scripts/gate.sh visual`：`GATE RESULT: 14/15 PASS（SKIP 0）`，exit 1——唯一 FAIL `visual-regression` 内 2 条与本 change 无关的既有 flake（基线提交的 git archive 副本上同一组合命令同样失败）；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-anthropic-messages-dec08/`（`gate/`、`reverse-red-*.txt`、`crosscheck-*`） |
+| native PASS | 否 | 场景 914 / 915 已写并通过静态校验（`run.mjs --check`），**真机 WKWebView 运行未做**（subagent 无 computer use 授权）；真实端点冒烟 P1–P9 待 Key（脚本与对桩 dry-run 证据见 `.local/probes/anthropic-wire-dec08/`） |
+| archived | 否 | 否：待归档（先补齐 §8 与真机场景） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
