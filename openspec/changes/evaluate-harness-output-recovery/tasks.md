@@ -43,39 +43,42 @@
 
 ## 5. 实验用 control / treatment（独立实验分支，不合入 master）
 
-- [ ] 5.1 从当时 master 切独立实验分支 `exp/harness-output-recovery-*`；该分支只服务测量与
+- [x] 5.1 从当时 master 切独立实验分支 `exp/harness-output-recovery-*`；该分支只服务测量与
       证据，不合入 master、不进入本 change 的合并面；本 change 的 diff 始终只有 OpenSpec 制品
-- [ ] 5.2 `cli_run` 中间截断 helper + treatment：头尾各 5,000、标记 `…[省略 N 字符]…`、短输出
+- [x] 5.2 `cli_run` 中间截断 helper + treatment：头尾各 5,000、标记 `…[省略 N 字符]…`、短输出
       逐字节不变；**`task` 摘要不改任何字节**（预算、头尾比例、标记文案都不动；由 B9 守门）
-- [ ] 5.3 `vault_search` 的 `context` 参数：缺省 0、夹取 0–5、窗口裁剪、相邻 / 重叠合并、
+- [x] 5.3 `vault_search` 的 `context` 参数：缺省 0、夹取 0–5、窗口裁剪、相邻 / 重叠合并、
       `blocks` 形状、每行 `text` ≤200（超长行为前 199 字符 + `…`）、12,000 字符 / 400 行预算、
       两种截断文案、`context=0` 与 control 逐字段同形且不出现 `hint`
-- [ ] 5.4 错误回执模板：`patch_not_found` / `patch_not_unique`（含命中行号，前 20）/
+- [x] 5.4 错误回执模板：`patch_not_found` / `patch_not_unique`（含命中行号，前 20）/
       `document_conflict`（含路径）/ `read_out_of_range`（含 1–N）/ `list_not_a_directory`
       （含上级目录指引）；`code` 与信封不变；单条 ≤ 400 字符
-- [ ] 5.5 单测：design §3.4 / §4.4 / §5.4 的全部 fixture，按三类口径记录证据：
+- [x] 5.5 单测：design §3.4 / §4.4 / §5.4 的全部 fixture，按三类口径记录证据：
       **候选行为断言**红侧有读数、treatment 绿（收益侧 A1–A3、A5–A11，B3–B7、B10b，
       C1–C6；代价侧 B10c）；**identity / 守门**两版均绿（A4、A12，B1、B2、B8、B9、B10a、
       B11，C8、C9）；**静态对账元判据**两版同跑，记录「模板表 ↔ 声明清单」双向比对与
       「清单内 code 有产出点」的输出（C7）
-- [ ] 5.6 mock provider 端到端：搜索 context 的块状结果、头尾截断的标记、错误回执文案各一条
+- [x] 5.6 mock provider 端到端：搜索 context 的块状结果、头尾截断的标记、错误回执文案各一条
       脚本化会话（不依赖真实 provider）
-- [ ] 5.7 工具描述按 design §3.2 / §4.2 更新；描述改动与 treatment 同批（只在实验分支）
+- [x] 5.7 工具描述按 design §3.2 / §4.2 更新；描述改动与 treatment 同批（只在实验分支）
 
 ## 6. 离线判据执行
 
-- [ ] 6.1 三条候选的离线断言按各自口径通过；红 / 绿两侧输出落
+- [x] 6.1 三条候选的离线断言按各自口径通过；红 / 绿两侧输出落
       `.local/experiments/harness-output-recovery-oct29/offline/`
-- [ ] 6.2 证据按三类分别记录：候选行为断言（含代价侧 B10c）必须有 control 红侧读数；
+- [x] 6.2 证据按三类分别记录：候选行为断言（含代价侧 B10c）必须有 control 红侧读数；
       identity / 守门断言记录两版均绿、不要求红侧；静态对账元判据（C7）记录两版同跑的比对
       输出。缺红侧读数的候选行为断言不得进入判据
-- [ ] 6.3 报告的「离线结论」只写形状合同与 fixture 事实，不写收益
+- [x] 6.3 报告的「离线结论」只写形状合同与 fixture 事实，不写收益
+      —— 第 5–6 组 2026-12-08 完成：实验分支 `exp/harness-output-recovery-{a,b,c}-dec08`（不合入 master）；离线证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/offline/{a,b,c}/README.md`；
+      独立评审 A r2、B r1、C r2 均 clean 或 p2 已修、tier1-ready（`.tower/comms/reviews/review-exp-harness-output-recovery-{a,b,c}-dec08-r*.md`）；运行器评审 B r1–r4、A r1、C r1（`.tower/comms/reviews/review-exp-harness-output-recovery-{b,a,c}-runner-r*.md`）
 
 ## 7. 真实 provider 实验（需 provider 与真机窗口）
 
-- [ ] 7.1 Tier 1 筛查：三候选 × DeepSeek × 主任务族 × 每臂 8 对；只做停滞 / 继续判断，不采纳
-- [ ] 7.2 Tier 2 确认：达到继续条件的候选跑主族 20 对 + 守门族 10 对
-- [ ] 7.3 确认 provider（`claude-opus-5-5`）：只对 DeepSeek 达标的候选跑 12 对，方向一致才采纳
+- [x] 7.1 Tier 1 筛查：三候选 × DeepSeek × 主任务族 × 每臂 8 对；只做停滞 / 继续判断，不采纳
+- [x] 7.2 Tier 2 确认：达到继续条件的候选跑主族 20 对 + 守门族 10 对
+- [x] 7.3 确认 provider（`claude-opus-5-5`）：只对 DeepSeek 达标的候选跑 12 对，方向一致才采纳
+      —— 不适用：三项都没有在 DeepSeek 上达到采纳阈值，按规则不跑（2026-12-08）
       —— **候选 B（2026-12-08，deepseek-flash）**：Tier 1 8 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier1/b/deepseek-tier1-20261208T034428/TIER1-SUMMARY.md`）
       两臂 8/8、G=0、token 比值 0.913（区间 0.673–1.153），按 §6.5 继续；Tier 2 主族 20 对 + 守门族 10 对
       （`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier2/b/TIER2-SUMMARY.md`）两臂全部成功、G=0 < 3、G_mid=0、token 比值 0.981 ⇒ **`reject`**；确认 provider 不适用、未跑。
@@ -88,15 +91,20 @@
       确认 provider 不适用、未跑。事后描述：结果块已含全部答案的 22 次里 19 次仍回读。独立结果审计确认（`.tower/comms/reviews/audit-exp-harness-output-recovery-a-results-r1.md`）。
       reject 与 undecided 的口径：按 design §6.6 结尾「任一项未达阈值：按原因记 reject 或 undecided」，undecided 成因均不成立 ⇒ reject（B 同口径）。
       可重启条件：有新证据表明模型拿到上下文块后不再回读，或另立改描述 / 结果形状的新候选（新实验）。
-- [ ] 7.4 三项独立结论记录：`adopt` / `reject` / `undecided` + 依据 + 可重启条件；报告附每臂
+      —— **候选 C（2026-12-08，deepseek-flash）**：Tier 1 C-S1 / C-S2 各 8 对（`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/tier1/c/TIER1-SUMMARY.md`）：32 次运行里五类目标错误码
+      **一次都没出现**（每次都先 `vault_read` 再按读到的原文 patch；lead 复核 32 份主会话 0 处目标错误码、0 次失败回执），两族有效配对均为空
+      ⇒ 按 §5.5 阈值 2 两族 **`undecided`**；改动组代码路径从未被执行，守门比值差异是抽样噪声；按 §6.5 停在 Tier 1，未跑 Tier 2 与确认 provider。
+      可重启条件：两臂都能可靠触发目标错误的任务族（如故障注入），这会改变 C-S1 预注册的「自然」族，须新预注册与 Alex 裁决，本次数据不得合并（§6.9）。
+- [x] 7.4 三项独立结论记录：`adopt` / `reject` / `undecided` + 依据 + 可重启条件；报告附每臂
       成功率区间、配对不一致表、成本中位数与区间
-- [ ] 7.5 协议偏离清单：任何改判据 / 补跑 / 换模型 / 换 fixture 均逐条记录
+- [x] 7.5 协议偏离清单：任何改判据 / 补跑 / 换模型 / 换 fixture 均逐条记录
+      —— 三份清单（git 外）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/experiments/harness-output-recovery-oct29/{b,a,c}-deviations.md`；每条预注册变更都写在首个真实请求之前或注明发生时点
 
 ## 8. 真机（`document_conflict` 批准窗，另行排期）
 
-- [ ] 8.1 `read_only` 档下让 `vault_patch` 进入批准闸，在挂起期间由脚本改写目标文件，再批准；
+- [ ] 8.1（**不执行**，2026-12-08：候选 C 停在 Tier 1 判 `undecided`，本组只用于验证 C 的 `document_conflict` 回执分支，C 不重启就没有消费者；C 若按新预注册重启，本组随之重排）`read_only` 档下让 `vault_patch` 进入批准闸，在挂起期间由脚本改写目标文件，再批准；
       断言回执为 `document_conflict` 且含路径与下一步
-- [ ] 8.2 证据落 `.local/acceptance/`，不进 git
+- [ ] 8.2（同 8.1，不执行）证据落 `.local/acceptance/`，不进 git
 
 ## 9. 收尾
 
