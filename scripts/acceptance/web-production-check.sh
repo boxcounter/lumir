@@ -61,7 +61,12 @@ if rg -q "LUMIR_ACCEPTANCE_WEB_ENDPOINTS" src-tauri/src --glob '!**/acceptance.r
   exit 1
 fi
 if ! rg -q "DeepSeekWebProvider::official" src-tauri/src/harness/web/mod.rs; then
-  echo "FAIL 生产 Web 装配点没有 official constructor" >&2
+  echo "FAIL 生产 Web 装配点没有 DeepSeek official constructor" >&2
+  exit 1
+fi
+# change add-harness-web-tavily-dec08（评审 P3-1）：Tavily 的生产装配点同样只能走 official 常量。
+if ! rg -q "TavilyWebProvider::official" src-tauri/src/harness/web/mod.rs; then
+  echo "FAIL 生产 Web 装配点没有 Tavily official constructor" >&2
   exit 1
 fi
 if ! rg -q 'eq_ignore_ascii_case\("localhost"\)' src-tauri/src/harness/web/url.rs \
@@ -103,7 +108,7 @@ if [ -n "$stray_literal" ]; then
   printf '%s\n' "$stray_literal" >&2
   exit 1
 fi
-echo "PASS 源码：注入面只在 acceptance.rs；official 装配与 URL / DNS 拒绝规则在位（解析前 + 每跳双层）；抓取五字段只经 output.rs / provider.rs 漏斗（含 FetchProvenance 字面量）"
+echo "PASS 源码：注入面只在 acceptance.rs；DeepSeek / Tavily official 装配与 URL / DNS 拒绝规则在位（解析前 + 每跳双层）；抓取五字段只经 output.rs / provider.rs 漏斗（含 FetchProvenance 字面量）"
 
 echo "== 产物层（debug） =="
 rlib=$(artifact_rlib "")
@@ -115,7 +120,11 @@ if grep -a -q "X-Lumir-Test-Fetch" "$rlib"; then
   echo "FAIL 生产 debug rlib 含验收测试专用请求头：$rlib" >&2
   exit 1
 fi
-echo "PASS 生产 debug rlib 不含验收注入面：$rlib"
+if grep -a -q "acceptance-only-tavily-key" "$rlib"; then
+  echo "FAIL 生产 debug rlib 含 Tavily 验收合成 Key：$rlib" >&2
+  exit 1
+fi
+echo "PASS 生产 debug rlib 不含验收注入面（含 Tavily 合成 Key）：$rlib"
 
 echo "== 产物层（release） =="
 release_rlib=$(artifact_rlib "--release")
@@ -127,7 +136,11 @@ if grep -a -q "X-Lumir-Test-Fetch" "$release_rlib"; then
   echo "FAIL 生产 release rlib 含验收测试专用请求头：$release_rlib" >&2
   exit 1
 fi
-echo "PASS 生产 release rlib 不含验收注入面：$release_rlib"
+if grep -a -q "acceptance-only-tavily-key" "$release_rlib"; then
+  echo "FAIL 生产 release rlib 含 Tavily 验收合成 Key：$release_rlib" >&2
+  exit 1
+fi
+echo "PASS 生产 release rlib 不含验收注入面（含 Tavily 合成 Key）：$release_rlib"
 
 if [ "$runtime" = "1" ]; then
   echo "== 运行态（真实 pnpm tauri dev + 哨兵端点） =="

@@ -3,10 +3,13 @@
 #
 # **本场景不调用真实 Tavily API**：配置里只有合成占位 Key，走 approval=ask 后**拒绝**，
 # 请求一次都不外发（能力检查 → 批准卡 → 拒绝，零 provider 请求）。
-# Search / Fetch 的成功路径与「切回 DeepSeek 后请求改走 DeepSeek」由本地合成 endpoint 的
-# `cargo test --features acceptance-web --test web_acceptance` 覆盖；真机成功路径需要
-# `acceptance-web` 构建 + `LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 同时给出 deepseek / tavily 两个
-# 合成端点，归 lead 的真机批（本 change 的 5.5 / 5.6 保持未勾）。
+# 设置面 / Ask 预览 / 拒绝零外发在 dev 构建即可验。Search / Fetch 的成功路径与「把
+# config.web_access.backend 切到 Tavily / DeepSeek 后请求改走对应后端」由
+# `cargo test --features acceptance-web --test web_acceptance` 的
+# `acceptance_assembly_follows_config_backend_in_both_directions` 覆盖（经 ConfiguredWebToolPort::new）。
+# 真机成功路径归 lead 真机批：需要 `acceptance-web` 构建 + LUMIR_ACCEPTANCE_WEB_ENDPOINTS
+# **同时给出 deepseek 与 tavily 两个合成端点**（验收装配按配置选后端；env.backend 若写了必须与
+# 配置一致，否则响亮失败）。tasks 5.5 / 5.6 因此保持未勾。
 #
 # 原提案把场景号写成 909，但 909 已由 harness-steer-preempt-thinking-only 占用；本 change
 # 顺延取 912（910 / 911 由同批图片 change 占用），行为不变。
@@ -102,8 +105,10 @@ steps:
         ax: { has: "Tavily Key 已配置" }
       - label: Tavily 后端不出现「前往模型接入」
         ax: { not: "前往模型接入" }
-      - label: Web 访问说明不再把费用写成 DeepSeek 的 5 元 / 1000 次
-        ax: { has: "计费按所选 Web 后端" }
+      - label: 说明行显示 Tavily credits 计费（不是 DeepSeek 的 5 元 / 1000 次）
+        ax: { has: "1,000 credits" }
+      - label: Tavily 后端下不出现 DeepSeek 计价
+        ax: { not: "每次成功请求 5 元 / 1000 次" }
       - shot: 02-Tavily设置面
   - name: 关闭设置面板
     do: key
@@ -113,5 +118,7 @@ steps:
 # 912 —— Web 后端 Tavily 的设置面与 Ask 预览
 
 判据边界：本场景只证明「无 DeepSeek 条目也能解析 Tavily」「预览按后端名与计费口径呈现」
-「拒绝路径零外发」「设置面就地 Key 与状态」。成功路径（Search / Fetch 各一次、切回 DeepSeek
-后请求改走 DeepSeek）需要 acceptance-web 构建下的合成端点，归 lead 的真机批。
+「拒绝路径零外发」「设置面就地 Key 与状态」。成功路径（Search / Fetch 各一次、把 backend 切回
+DeepSeek 后请求改走 DeepSeek）由 `web_acceptance` 的配置驱动双向测试在本地合成端点上覆盖；
+真机复跑需要 acceptance-web 构建 + `LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 同时给出两个合成端点，
+归 lead 的真机批。

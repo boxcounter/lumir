@@ -35,7 +35,7 @@ use lumir_lib::harness::web::preflight::{
 };
 use lumir_lib::harness::web::provider::{DeepSeekWebProvider, ProviderPlan};
 use lumir_lib::harness::web::tavily::{TavilyWebProvider, TAVILY_ACCEPTANCE_API_KEY};
-use lumir_lib::harness::web::ConfiguredWebToolPort;
+use lumir_lib::harness::web::{ConfiguredWebToolPort, WebToolPort};
 use lumir_lib::harness::{Runtime, VaultScope};
 
 /// XDG / HOME 是进程级环境变量：本文件的用例必须串行（即使测试运行器开了并行）。
@@ -1750,15 +1750,27 @@ fn tavily_backend_search_and_both_fetch_modes_hit_tavily_only() {
                 .to_string(),
         ),
     ]);
-    // 同一轮里绝不能有 DeepSeek 请求：给它一个空队列，任何一次请求都记进 records。
-    let deepseek = TestServer::start(vec![]);
+    // DeepSeek 端点也真的接进验收装配（不是空转 server）：若后端选择被写反，请求会打到它，
+    // 下面的 path / body / 次数断言都会失败（评审 P2-1）。
+    let deepseek = TestServer::start(vec![TestResponse::json(
+        200,
+        serde_json::json!({"results": [{"title": "WRONG-BACKEND", "url": TARGET}]}).to_string(),
+    )]);
     let target = TestServer::start(vec![
         TestResponse::html(200, ""),
         TestResponse::html(200, ""),
     ]);
     let mut fixture = Fixture::new("tavily-shapes", WebApproval::AllowAll);
     fixture.set_tavily(&tavily.endpoint());
-    let port = fixture.port_tavily(&[("target.test", target.port)], None);
+    // 验收装配按 config.web_access.backend 选 provider；env 同时给出两个合成端点。
+    let endpoints = serde_json::json!({
+        "deepseek": deepseek.endpoint(),
+        "tavily": tavily.endpoint(),
+        "targets": {"target.test": target.port},
+    })
+    .to_string();
+    let _env = AcceptanceEnvGuard::set(&endpoints);
+    let port = ConfiguredWebToolPort::new(&fixture.config);
     let script = script_json(&[
         serde_json::json!({"tool_calls": [{
             "id": "call_tavily_search",
@@ -1824,7 +1836,7 @@ fn tavily_backend_search_and_both_fetch_modes_hit_tavily_only() {
             "urls": [TARGET],
             "format": "markdown",
             "extract_depth": "basic",
-            "timeout": 45,
+            "timeout": 40,
         }),
         "mode=full 的 body 不含 query / chunks_per_source"
     );
@@ -1834,7 +1846,7 @@ fn tavily_backend_search_and_both_fetch_modes_hit_tavily_only() {
             "urls": [TARGET],
             "format": "markdown",
             "extract_depth": "basic",
-            "timeout": 45,
+            "timeout": 40,
             "query": "chunk selection",
             "chunks_per_source": 3,
         })
@@ -2091,4 +2103,126 @@ fn tavily_key_canary_never_leaks_into_error_envelope_or_wire() {
     assert!(!events.contains(TAVILY_ACCEPTANCE_API_KEY));
     let text = jsonl_text(&fixture.root.join("xdg"));
     assert!(!text.contains(TAVILY_ACCEPTANCE_API_KEY));
+}
+
+#[test]
+fn acceptance_assembly_follows_config_backend_in_both_directions() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tavily = TestServer::start(vec![TestResponse::json(
+        200,
+        serde_json::json!({"results": [{"title": "TAV", "url": TARGET}]}).to_string(),
+    )]);
+    let deepseek = TestServer::start(vec![TestResponse::json(
+        200,
+        serde_json::json!({"results": [{"title": "DS", "url": TARGET}]}).to_string(),
+    )]);
+    let mut fixture = Fixture::new("backend-switch", WebApproval::AllowAll);
+    fixture.set_tavily(&tavily.endpoint());
+    let endpoints = serde_json::json!({
+        "deepseek": deepseek.endpoint(),
+        "tavily": tavily.endpoint(),
+        "targets": {"target.test": 9_u16},
+    })
+    .to_string();
+    let _env = AcceptanceEnvGuard::set(&endpoints);
+
+    // 方向 1：config 选 Tavily → 只打 Tavily，DeepSeek 端点一次都不碰。
+    let port = ConfiguredWebToolPort::new(&fixture.config);
+    let script = script_json(&[
+        search("switch to tavily"),
+        serde_json::json!({"text": "SWITCH-TAVILY-DONE"}).to_string(),
+    ]);
+    let turn = run_turn(&mut fixture, port, &script);
+    assert_eq!(tavily.records().len(), 1, "Tavily 收到 1 次搜索");
+    assert_eq!(deepseek.records().len(), 0, "Tavily 后端零 DeepSeek 请求");
+    assert_eq!(
+        tool_done(&turn.sink.events(), "web_search")["web"]["provider"],
+        serde_json::json!("tavily")
+    );
+
+    // 方向 2：config 切回 DeepSeek → 只打 DeepSeek，Tavily 计数不再增长。
+    fixture.config.web_access.backend = WebBackend::Deepseek;
+    let port = ConfiguredWebToolPort::new(&fixture.config);
+    let script = script_json(&[
+        search("switch to deepseek"),
+        serde_json::json!({"text": "SWITCH-DEEPSEEK-DONE"}).to_string(),
+    ]);
+    let turn = run_turn(&mut fixture, port, &script);
+    assert_eq!(deepseek.records().len(), 1, "DeepSeek 收到 1 次搜索");
+    assert_eq!(tavily.records().len(), 1, "DeepSeek 后端零新增 Tavily 请求");
+    assert_eq!(
+        tool_done(&turn.sink.events(), "web_search")["web"]["provider"],
+        serde_json::json!("deepseek")
+    );
+}
+
+#[test]
+fn tavily_missing_key_fails_closed_without_any_request() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tavily = TestServer::start(vec![]);
+    let deepseek = TestServer::start(vec![]);
+    let mut fixture = Fixture::new("tavily-missing-key", WebApproval::AllowAll);
+    fixture.set_tavily(&tavily.endpoint());
+    // 端点都在场，但 Tavily Key 为空：解析必须失败，且不得回落 DeepSeek。
+    fixture.config.web_access.tavily_api_key.clear();
+    let endpoints = serde_json::json!({
+        "deepseek": deepseek.endpoint(),
+        "tavily": tavily.endpoint(),
+        "targets": {"target.test": 9_u16},
+    })
+    .to_string();
+    let _env = AcceptanceEnvGuard::set(&endpoints);
+    let port = ConfiguredWebToolPort::new(&fixture.config);
+    let script = script_json(&[
+        search("tavily missing key"),
+        serde_json::json!({"text": "TAVILY-MISSING-KEY-DONE"}).to_string(),
+    ]);
+    let turn = run_turn(&mut fixture, port, &script);
+    let envelope = output_of(&turn.runtime, &fixture.scope, "call_search");
+    assert_eq!(envelope["ok"], false);
+    assert_eq!(
+        envelope["code"],
+        serde_json::json!("web_provider_unconfigured")
+    );
+    assert_eq!(envelope["attempts"], 0);
+    assert_eq!(envelope["provider"], serde_json::Value::Null);
+    assert_eq!(tavily.records().len(), 0, "缺 Key 零 Tavily 请求");
+    assert_eq!(deepseek.records().len(), 0, "缺 Key 不回落 DeepSeek");
+}
+
+#[test]
+fn tavily_ask_preview_reports_tavily_without_sending_a_request() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tavily = TestServer::start(vec![]);
+    let deepseek = TestServer::start(vec![]);
+    let mut fixture = Fixture::new("tavily-ask-preview", WebApproval::Ask);
+    fixture.set_tavily(&tavily.endpoint());
+    let endpoints = serde_json::json!({
+        "deepseek": deepseek.endpoint(),
+        "tavily": tavily.endpoint(),
+        "targets": {"target.test": 9_u16},
+    })
+    .to_string();
+    let _env = AcceptanceEnvGuard::set(&endpoints);
+    let port = ConfiguredWebToolPort::new(&fixture.config);
+    let preview = port
+        .approval_preview(
+            WebOperation::Fetch,
+            &serde_json::json!({
+                "url": TARGET,
+                "mode": "selected_chunks",
+                "query": "tavily selection",
+            }),
+        )
+        .expect("Tavily Ask 预览应成功");
+    assert_eq!(preview.provider.as_deref(), Some("tavily"));
+    assert_eq!(preview.provider_id.as_deref(), Some("tavily"));
+    assert_eq!(
+        preview.provider_status,
+        lumir_lib::harness::web::config::WebProviderStatus::Ready
+    );
+    assert_eq!(preview.mode, Some(WebFetchMode::SelectedChunks));
+    assert_eq!(preview.query.as_deref(), Some("tavily selection"));
+    assert_eq!(tavily.records().len(), 0, "预览不触达 Tavily");
+    assert_eq!(deepseek.records().len(), 0, "预览不触达 DeepSeek");
 }

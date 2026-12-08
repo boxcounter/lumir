@@ -1631,3 +1631,24 @@ test("设置阅读节候选：三主题与窄窗，range 完整可见且不溢�
     await page.keyboard.press("Escape");
   }
 });
+
+test("网页访问：说明行按后端分流——DeepSeek 保留 5 元 / 1000 次，Tavily 显示 credits", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await openSettings(page, { snapshot: settingsSnapshot() });
+  const desc = page.locator("[data-web-access] .lumir-set-auto-desc").first();
+  await expect(desc).toContainText("每次成功请求 5 元 / 1000 次");
+  await expect(desc).not.toContainText("credits");
+
+  // 切到 Tavily（草稿态）：说明行换成 Tavily credits，DeepSeek 价格不再出现（P2-2 双向判据）。
+  await page.locator('[data-web-backend="tavily"]').check();
+  await expect(desc).toContainText("1,000 credits");
+  await expect(desc).toContainText("搜索与抓取都走 Tavily");
+  await expect(desc).not.toContainText("5 元 / 1000 次");
+  await expect(page.locator("[data-web-tavily-key]")).toBeVisible();
+
+  // 切回 DeepSeek：价格恢复，credits 说明退场。
+  await page.locator('[data-web-backend="deepseek"]').check();
+  await expect(desc).toContainText("每次成功请求 5 元 / 1000 次");
+  await expect(desc).not.toContainText("credits");
+  await expect(page.locator("[data-web-tavily-key]")).toHaveCount(0);
+});

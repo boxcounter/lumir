@@ -51,22 +51,30 @@
 
 ## 5. 验收装配与测试
 
-- [x] 5.1 `acceptance-web` 端点 JSON 增加 `tavily` 合成 endpoint 与 `backend` 选择；测试 provider / transport 复用生产校验，
-      生产构造器 MUST NOT 接受 endpoint。缺 `tavily` 端点而场景要求 Tavily 时响亮失败。
+- [x] 5.1 `acceptance-web` 端点 JSON 增加 `tavily` 合成 endpoint；**后端只由 `config.web_access.backend` 选择**
+      （评审 r1 P2-1：env 不再决定后端；env 若显式写 `backend` 必须与配置一致，否则响亮失败）。测试 provider / transport
+      复用生产校验，生产构造器 MUST NOT 接受 endpoint。缺所选后端的端点时响亮失败，不回落另一后端。
 - [x] 5.2 真实 socket 断言：Search / Extract 的 method、path、body（`full` 与 `selected_chunks` 两种 body）、请求次数、
-      `Authorization` 位置；切到 Tavily 时零 DeepSeek 请求，切回 DeepSeek 时零 Tavily 请求。
+      `Authorization` 位置；**经 `ConfiguredWebToolPort::new` 的配置驱动双向零串发**：两个合成端点都接进装配，
+      `backend=tavily` 时只打 Tavily（DeepSeek 记录 0），把配置切回 `deepseek` 后只打 DeepSeek（Tavily 计数不增长），
+      测试 `acceptance_assembly_follows_config_backend_in_both_directions`；缺 Key / Ask 预览另有独立用例。
+      反向必红：把 `acceptance.rs` 的后端选择写反后该测试判红（`reverse-red-backend-selection.log`）。
 - [x] 5.3 单测：映射矩阵（含空 results、空 raw_content、failed_results、形状非法、日期字段）、432 / 433、超时 / 取消、fetch_modes 能力检查。
-- [x] 5.4 `cargo test --features acceptance-web --test web_acceptance` 通过；扩展的断言逐条做反向必红（把 body 字段改错 / 把后端指错后必须判红）。
+- [x] 5.4 `cargo test --features acceptance-web --test web_acceptance` 通过（**25 passed**）；扩展的断言逐条做反向必红：
+      把 Search body 的 `max_results` 期望改错、把 432/433 的 attempts 期望改错、把后端选择写反，三种都实测判红后恢复
+      （`reverse-red-body-max-results.log` / `reverse-red-no-retry-attempts.log` / `reverse-red-backend-selection.log`）。
 - [ ] 5.5 新增真机验收场景 909（`scripts/acceptance/scenarios/909-harness-web-tavily-backend.md`）：切到 Tavily、无 DeepSeek provider
       时 Search / Fetch 各成功一次；`approval=ask` 下预览显示 Tavily 与 query；切回 DeepSeek 后请求改走 DeepSeek；场景附带合成 vault 与隔离端口。
-      **状态（2026-12-08）**：场景文件已写入，但 **909 已被 `909-harness-steer-preempt-thinking-only` 占用**，
+      **状态（2026-12-08，评审 r1 P3-7 已对齐）**：场景文件已写入，但 **909 已被 `909-harness-steer-preempt-thinking-only` 占用**，
       本 change 顺延取 `912-harness-web-tavily-backend`（910 / 911 由同批图片 change 占用）。场景在 dev 构建下
       安全覆盖「设置面就地 Key / 无 DeepSeek 条目 / Ask 预览按后端呈现 / 拒绝零外发」；Search / Fetch 成功一次与
-      「切回 DeepSeek 后请求改走 DeepSeek」需要 `acceptance-web` 构建 + 两个合成端点，归 lead 的真机批，
+      「把 `config.web_access.backend` 切回 DeepSeek 后请求改走 DeepSeek」已由 `web_acceptance` 的配置驱动双向测试
+      在本地合成端点上覆盖，但**真机 UI 复跑**仍需 `acceptance-web` 构建 + `LUMIR_ACCEPTANCE_WEB_ENDPOINTS`
+      **同时给出 deepseek 与 tavily 两个合成端点**（装配按配置选后端，env.backend 若写须与配置一致），归 lead 真机批，
       因此本项保持未勾（原生 WKWebView 项）。
 - [ ] 5.6 场景 909 的断言逐条反向必红：把后端指错 / 把 Key 从 header 挪到 body / 把 `selected_chunks` 退化为 `full` 时应判红。
-      **状态（2026-12-08）**：同上，归 lead 真机批；本地已对等价的 socket 断言做反向必红（见 5.4 与
-      `.local/reviews/add-harness-web-tavily-dec08/reverse-red-*.log`）。
+      **状态（2026-12-08）**：同上，归 lead 真机批；本地已对等价的 socket / 装配断言做反向必红（见 5.4 与
+      `.local/reviews/add-harness-web-tavily-dec08/reverse-red-*.log`，含后端选择写反的判红）。
 
 ## 6. 门禁与收口
 

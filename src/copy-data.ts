@@ -2892,8 +2892,8 @@ const COPY_TABLE = {
   },
   D992: { zh: "网页访问", en: "Web access" },
   D993: {
-    zh: "Search / Fetch 默认允许；网页内容始终是不可信数据。计费按所选 Web 后端。",
-    en: "Search and Fetch are allowed by default. Web content is always untrusted data. Billing depends on the selected web backend.",
+    zh: "Search / Fetch 默认允许；网页内容始终是不可信数据。每次成功请求 5 元 / 1000 次。",
+    en: "Search and Fetch are allowed by default. Web content is always untrusted data. Each successful request costs CNY 5 per 1,000 requests.",
   },
   D994: { zh: "启用网页工具", en: "Enable web tools" },
   D995: { zh: "批准策略", en: "Approval policy" },
@@ -3258,27 +3258,27 @@ const COPY_TABLE = {
   // D1134：抢占时「已完整解析、尚未执行」的 tool call 的工具行尾注（Alex 2026-12-06 裁决 (b)）。
   // live（`tool_call` 事件 status=not_run）与快照恢复（面板行 status=not_run）同一口径。
   D1134: { zh: "未执行：被你的消息打断", en: "Not run: interrupted by your message" },
-  // D1135–D1144：change add-harness-web-tavily-dec08 的 Web 后端选择、Tavily Key 状态 /
+  // D1145–D1154：change add-harness-web-tavily-dec08 的 Web 后端选择、Tavily Key 状态 /
   // 计费说明与按后端分流的 Ask / 审计外发文案（接 D1134 末位）。
-  D1135: { zh: "Web 后端", en: "Web backend" },
-  D1136: { zh: "DeepSeek", en: "DeepSeek" },
-  D1137: { zh: "Tavily", en: "Tavily" },
-  D1138: { zh: "Tavily API Key", en: "Tavily API key" },
-  D1139: { zh: "Tavily Key 已配置", en: "Tavily key configured" },
-  D1140: { zh: "Tavily Key 未配置", en: "Tavily key not configured" },
-  D1141: {
+  D1145: { zh: "Web 后端", en: "Web backend" },
+  D1146: { zh: "DeepSeek", en: "DeepSeek" },
+  D1147: { zh: "Tavily", en: "Tavily" },
+  D1148: { zh: "Tavily API Key", en: "Tavily API key" },
+  D1149: { zh: "Tavily Key 已配置", en: "Tavily key configured" },
+  D1150: { zh: "Tavily Key 未配置", en: "Tavily key not configured" },
+  D1151: {
     zh: "搜索与抓取都走 Tavily，Web 访问不依赖 DeepSeek Key。搜索 1 credit / 次，Extract 每 5 个成功 URL 1 credit；每月免费 1,000 credits，超出按 $0.008 / credit 计费。",
     en: "Both search and fetch use Tavily, so web access does not depend on a DeepSeek key. Searches cost 1 credit each and Extract costs 1 credit per 5 successful URLs; the first 1,000 credits each month are free, then $0.008 per credit.",
   },
-  D1142: {
+  D1152: {
     zh: "查询将发往 Tavily；搜索 1 credit / 次，每月免费 1,000 credits，超出 $0.008 / credit。",
     en: "The query is sent to Tavily. Searches cost 1 credit each; the first 1,000 credits each month are free, then $0.008 per credit.",
   },
-  D1143: {
+  D1153: {
     zh: "Lumir 先做本地 HEAD / Range GET 预检，再把 URL 发往 Tavily 提取；每 5 个成功 URL 1 credit，每月免费 1,000 credits，超出 $0.008 / credit。",
     en: "Lumir first performs a local HEAD / Range GET preflight, then sends the URL to Tavily for extraction. Extraction costs 1 credit per 5 successful URLs; the first 1,000 credits each month are free, then $0.008 per credit.",
   },
-  D1144: { zh: "选取查询会与 URL 一起发往 Tavily。", en: "The selection query is sent to Tavily together with the URL." },
+  D1154: { zh: "选取查询会与 URL 一起发往 Tavily。", en: "The selection query is sent to Tavily together with the URL." },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

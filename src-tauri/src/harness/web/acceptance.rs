@@ -33,7 +33,8 @@ struct Endpoints {
     deepseek: Option<String>,
     #[serde(default)]
     tavily: Option<String>,
-    /// 本次装配走哪个后端；缺省 deepseek（兼容既有场景）。
+    /// 兼容旧 env：若显式写了 backend，必须与 config.web_access.backend 一致（不一致即响亮失败）。
+    /// 真正的后端选择**只由配置决定**（change add-harness-web-tavily-dec08 评审 P2-1）。
     #[serde(default)]
     backend: Option<WebBackend>,
     #[serde(default = "default_provider_id")]
@@ -98,7 +99,14 @@ pub fn from_env(config: &HarnessConfig) -> Option<ConfiguredWebToolPort> {
         (None, None) => None,
         _ => panic!("验收装配的 scripted_scope 与 scripted_coverage 必须同时给出"),
     };
-    let backend = endpoints.backend.unwrap_or(WebBackend::Deepseek);
+    // 后端选择只认配置：设置里切后端，验收装配跟着走；env 只提供合成端点。
+    let backend = config.web_access.backend;
+    if let Some(requested) = endpoints.backend {
+        assert_eq!(
+            requested, backend,
+            "LUMIR_ACCEPTANCE_WEB_ENDPOINTS.backend 与 config.web_access.backend 不一致：验收装配按配置选后端"
+        );
+    }
     let provider: Arc<dyn ProviderPlan> = match backend {
         WebBackend::Deepseek => {
             let endpoint = endpoints.deepseek.as_deref().unwrap_or_else(|| {

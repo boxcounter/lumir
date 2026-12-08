@@ -146,7 +146,18 @@ pub trait ProviderPlan: Send + Sync {
     /// 失败响应体里的 (provider code, provider message)；两个字段都会脱敏后限长。
     fn extract_error(&self, value: &serde_json::Value) -> (Option<String>, Option<String>);
     fn attempt_error_message(&self, error: &PreflightError) -> String {
+        if error.code == WebErrorCode::WebTimeout {
+            return format!("{} 请求超时", self.core().display_name);
+        }
+        // 内部错误里的「工作单元」是执行器术语，不上屏；两种后端同一口径。
+        if error.code == WebErrorCode::WebNetworkFailed && error.message.contains("工作单元") {
+            return format!("{} 请求异常结束", self.core().display_name);
+        }
         error.message.clone()
+    }
+    /// 3xx 文案里的 API 名称：DeepSeek 的契约是「DeepSeek tools API」，Tavily 只有「Tavily API」。
+    fn redirect_message(&self) -> String {
+        format!("{} API 返回 3xx；未跟随重定向", self.core().display_name)
     }
     fn resolved_addr(&self) -> Option<(String, std::net::SocketAddr)> {
         None
@@ -417,14 +428,9 @@ impl ProviderPlan for DeepSeekWebProvider {
         (code, message)
     }
 
-    fn attempt_error_message(&self, error: &PreflightError) -> String {
-        if error.code == WebErrorCode::WebTimeout {
-            return "DeepSeek 请求超时".to_string();
-        }
-        if error.code == WebErrorCode::WebNetworkFailed && error.message.contains("工作单元") {
-            return "DeepSeek 请求异常结束".to_string();
-        }
-        error.message.clone()
+    fn redirect_message(&self) -> String {
+        // DeepSeek 的可见文案逐字保持（既有契约「DeepSeek tools API 返回 3xx」）。
+        "DeepSeek tools API 返回 3xx；未跟随重定向".to_string()
     }
 
     fn resolved_addr(&self) -> Option<(String, std::net::SocketAddr)> {
@@ -562,7 +568,7 @@ fn execute_inner(
                 &*plan,
                 operation,
                 WebErrorCode::WebProviderProtocolError,
-                format!("{name} API 返回 3xx；未跟随重定向"),
+                plan.redirect_message(),
                 attempts,
                 response,
             );

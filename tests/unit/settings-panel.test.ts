@@ -1586,3 +1586,27 @@ test("页级还原：backend 与 Tavily Key 同笔发出 reset / clear（删键�
   assert.deepEqual(patch.web_access?.backend, { kind: "reset" });
   assert.deepEqual(patch.web_access?.tavily_api_key, { kind: "clear" });
 });
+
+test("非法 backend 在文件里：点同名单选不发 patch（沿用 enabled/approval 既有语义），选 Tavily / 恢复默认才修复", () => {
+  // 文件里 backend="browser" → effective 回落 deepseek 且 explicit=true（装载期 fail-closed）。
+  const base = snapshot({
+    web_access: {
+      ...snapshot().web_access,
+      backend: { kind: "present", value: { kind: "string", text: "browser" } },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+    },
+  });
+  const draft = createDraft(base);
+  assert.deepEqual(draft.web.backend, { value: "deepseek", explicit: true });
+  // 点「DeepSeek」与草稿现值相同 → 不发 patch（非法值仍在文件里；这是既有 enabled/approval 的同款边界）。
+  const untouched = buildPatch(draft, base, base.revision!);
+  assert.equal(untouched.web_access?.backend, undefined, "同值点选不构成修改");
+  // 选 Tavily 是一次真实修改，能把非法值修掉；恢复默认则删键。
+  setWebBackendDraft(draft, "tavily");
+  assert.deepEqual(buildPatch(draft, base, base.revision!).web_access?.backend, {
+    kind: "set",
+    value: "tavily",
+  });
+  draft.web.backend = { value: base.defaults.web_access_backend, explicit: false };
+  assert.deepEqual(buildPatch(draft, base, base.revision!).web_access?.backend, { kind: "reset" });
+});

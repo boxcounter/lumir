@@ -133,3 +133,14 @@ Tavily 没有用户自定义 provider id，`provider_id` 取固定常量 `"tavil
 - **Key 泄漏面**：只加 `Authorization` 头；复用既有 redact + 1,000 字符限长；单测用 canary。
 - **后端切换的隐性行为差**：Extract 没有 title / 只返回正文，UI 的标题为空串而非伪造；计费口径不同在设置区明示。
 - **工具合同漂移**：所有映射都落在同一信封与同一 `WebSource`；不新增工具名、字段或第二套错误码。
+
+## 10. 已知边界（评审 r1 P3-5 / P3-6，不阻塞）
+
+- **非法 backend 的「同值点选」不构成修复**：文件里 backend 非法时装载期回落 deepseek 且 explicit=true；
+  点 DeepSeek 单选与草稿现值相同，webFieldTouched 判未改、不发 patch——这与既有 enabled / approval 是**同一模式**，
+  不是本 change 引入的分叉。修复路径是点 Tavily 或「恢复默认」；`tests/unit/settings-panel.test.ts` 的
+  「非法 backend 在文件里」用例钉住同值不写 / 选 Tavily 写 / 恢复默认删键三态。若未来要允许同值修复，
+  应同时改 enabled / approval 三处，不在本 change 单独开特例。
+- **页级还原删除 Tavily Key，但不删除 DeepSeek provider 的 Key**：Tavily Key 属于 `web_access` 页内键，
+  provider Key 属于「模型接入」页；本实现与 settings delta「页级还原同样删键」一致。产品语义上是否要对齐
+  留给 Alex 裁决，本 change 不改。

@@ -1075,10 +1075,10 @@ function renderWebApprovalBlock(el: HTMLElement, preview: WebApprovalPayload): v
   egress.className = "lumir-hp-approval-note";
   egress.textContent =
     preview.operation === "search"
-      ? t(tavily ? "D1142" : "D1021")
+      ? t(tavily ? "D1152" : "D1021")
       : preview.mode === "selected_chunks"
-        ? `${t(tavily ? "D1143" : "D1022")} ${t(tavily ? "D1144" : "D1087")}`
-        : t(tavily ? "D1143" : "D1022");
+        ? `${t(tavily ? "D1153" : "D1022")} ${t(tavily ? "D1154" : "D1087")}`
+        : t(tavily ? "D1153" : "D1022");
   const trust = document.createElement("p");
   trust.className = "lumir-hp-approval-note";
   trust.textContent = t("D1023");
@@ -1139,12 +1139,12 @@ function createWebAuditBlock(metadata: WebAuditMetadata): HTMLElement {
     metadata.operation === "search"
       ? metadata.provider_fetch
         ? tavily
-          ? "D1142"
+          ? "D1152"
           : "D1021"
         : null
       : metadata.fetched_by === "provider"
         ? tavily
-          ? "D1143"
+          ? "D1153"
           : "D1022"
         : null;
   const trust = document.createElement("p");

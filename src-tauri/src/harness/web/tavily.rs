@@ -33,7 +33,10 @@ const SEARCH_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(30);
 const FETCH_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(45);
 const SEARCH_TOTAL_TIMEOUT: Duration = Duration::from_secs(100);
 const FETCH_TOTAL_TIMEOUT: Duration = Duration::from_secs(150);
-const EXTRACT_TIMEOUT_SECONDS: u8 = 45;
+/// Extract 的**服务端**超时（Tavily 的 timeout 字段）。比本地 attempt 超时（45s）小 5 秒：
+/// 慢页面先由 Tavily 自己超时并回 failed_results（映射为 web_empty_content + provider message），
+/// 而不是撞本地 deadline 得到不可重试的 web_timeout（P3-3）。
+const EXTRACT_TIMEOUT_SECONDS: u8 = 40;
 const CHUNKS_PER_SOURCE: u8 = 3;
 
 pub struct TavilyWebProvider {
@@ -417,7 +420,7 @@ mod tests {
                 "urls": ["https://target.test/page"],
                 "format": "markdown",
                 "extract_depth": "basic",
-                "timeout": 45,
+                "timeout": 40,
             })
         );
         let chunks = provider.attempt_spec(&WebProviderRequest::Fetch {

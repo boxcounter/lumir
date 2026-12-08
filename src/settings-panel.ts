@@ -240,16 +240,13 @@ const C = {
   webProviderCustom: "D1003",
   webProviderNotEvaluated: "D1004",
   webProviderJump: "D1005",
-  webBackend: "D1135",
-  webBackendDeepseek: "D1136",
-  webBackendTavily: "D1137",
-  webTavilyKey: "D1138",
-  webTavilyReady: "D1139",
-  webTavilyMissingKey: "D1140",
-  webTavilyNote: "D1141",
-  webTavilySearchEgress: "D1142",
-  webTavilyFetchEgress: "D1143",
-  webTavilyChunkEgress: "D1144",
+  webBackend: "D1145",
+  webBackendDeepseek: "D1146",
+  webBackendTavily: "D1147",
+  webTavilyKey: "D1148",
+  webTavilyReady: "D1149",
+  webTavilyMissingKey: "D1150",
+  webTavilyNote: "D1151",
   webOriginsTitle: "D1006",
   webOriginsEmpty: "D1007",
   webOriginPlaceholder: "D1008",
@@ -3068,7 +3065,13 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     const web = snapshot.web_access;
     webAccess.replaceChildren();
     const title = element("h3", "lumir-set-web-title", t(C.webTitle));
-    const description = element("p", "lumir-set-auto-desc", t(C.webDesc));
+    // 说明行按**草稿选中的后端**分流（P2-2）：DeepSeek 保留「5 元 / 1000 次」，
+    // Tavily 换成 credits 口径；两者都只陈述代价，不暗示网页可改授权。
+    const description = element(
+      "p",
+      "lumir-set-auto-desc",
+      draft.web.backend.value === "tavily" ? t(C.webTavilyNote) : t(C.webDesc),
+    );
     const timing = element("p", "lumir-set-auto-meta", t(C.webNextTurn));
     webAccess.append(title, description, timing);
 
@@ -3249,6 +3252,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       keyField.append(keyHead, keyRow);
       webAccess.append(
         keyField,
+        // 计费 / 后端说明已在说明行按草稿后端渲染（D1151），这里只留已保存配置的状态读数。
         element(
           "p",
           "lumir-set-auto-meta",
@@ -3256,7 +3260,6 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
             ? webStatusText(web)
             : t(C.webProviderNotEvaluated),
         ),
-        element("p", "lumir-set-auto-meta", t(C.webTavilyNote)),
       );
     } else {
       const providerRow = element("div", "lumir-set-web-provider");
