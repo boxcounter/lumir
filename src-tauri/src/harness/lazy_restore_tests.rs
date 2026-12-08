@@ -1233,3 +1233,196 @@ fn legacy_file_without_sidecar_restores_without_marks_or_error() {
     assert_eq!(rows.len(), 1, "旧留存照常恢复出 assistant 行：{rows:?}");
     assert_eq!(rows[0].1, None, "没有 sidecar ⇒ 不挂标注：{rows:?}");
 }
+
+/// 标注跨**链式恢复**存活（第 2 跳）：恢复派生文件发布时把已恢复历史的标注写成
+/// `panel_marks_seed`，再次恢复该派生文件时标注接回同一行。
+#[test]
+fn interrupted_marks_survive_a_second_restore_hop() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-chain-2");
+    let (source, source_path) = fixture.seed("CHAIN910 源提问");
+    fixture.finish_seed();
+    append_records(&source_path, &[serde_json::json!({"kind": "turn_aborted"})]);
+
+    let first = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &source)
+        .unwrap();
+    assert_eq!(
+        assistant_rows(&first.messages),
+        vec![("答：CHAIN910 源提问".into(), Some("stopped".into()))],
+        "第 1 跳：sidecar 投影出标注"
+    );
+
+    // 让恢复派生文件真正发布（惰性发布：首条真实请求落 session_open + initial_records）。
+    fixture.send("CHAIN910 续聊", "CHAIN910 继续回答");
+    let first_id = first.session_id.clone();
+    let first_path = source_path
+        .parent()
+        .unwrap()
+        .join(format!("{first_id}.jsonl"));
+    let file = jsonl::read_session_file(&first_path).unwrap();
+    assert!(
+        file.records
+            .iter()
+            .any(|record| record["kind"] == "panel_marks_seed"),
+        "恢复派生文件必须在发布时写下标注种子"
+    );
+    fixture.finish_seed();
+
+    let second = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &first_id)
+        .unwrap();
+    let rows = assistant_rows(&second.messages);
+    assert_eq!(
+        rows,
+        vec![
+            ("答：CHAIN910 源提问".into(), Some("stopped".into())),
+            ("CHAIN910 继续回答".into(), None),
+        ],
+        "第 2 跳：种子标注仍接回原 assistant 行，新轮不误标：{rows:?}"
+    );
+}
+
+/// 标注跨链式恢复**连续 3 跳**存活（所有 hop 逐跳断言）；每跳都把种子并集重写进新派生文件。
+#[test]
+fn interrupted_marks_survive_three_restore_hops() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-chain-3");
+    let (source, source_path) = fixture.seed("CHAIN910 三跳源提问");
+    fixture.finish_seed();
+    append_records(&source_path, &[serde_json::json!({"kind": "turn_aborted"})]);
+
+    let mut current = source;
+    for hop in 1..=3 {
+        let info = fixture
+            .runtime
+            .resume_session(&fixture.scope, &fixture.config, &current)
+            .unwrap();
+        let rows = assistant_rows(&info.messages);
+        assert_eq!(
+            rows[0],
+            ("答：CHAIN910 三跳源提问".into(), Some("stopped".into())),
+            "第 {hop} 跳：源停止标注必须仍在首行：{rows:?}"
+        );
+        fixture.send(
+            &format!("CHAIN910 三跳续聊{hop}"),
+            &format!("CHAIN910 三跳回答{hop}"),
+        );
+        current = info.session_id;
+        fixture.finish_seed();
+    }
+}
+
+/// 继承种子（历史轮次）与本文件 sidecar（本文件发生的轮次）在恢复时取并集，各落自己的行。
+#[test]
+fn inherited_seed_marks_merge_with_file_local_sidecar_marks() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-chain-merge");
+    let (source, source_path) = fixture.seed("MERGE910 源提问");
+    fixture.finish_seed();
+    append_records(&source_path, &[serde_json::json!({"kind": "turn_aborted"})]);
+
+    let first = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &source)
+        .unwrap();
+    fixture.send("MERGE910 续聊", "MERGE910 本文件回答");
+    let derived_id = first.session_id.clone();
+    let derived_path = source_path
+        .parent()
+        .unwrap()
+        .join(format!("{derived_id}.jsonl"));
+    // 派生文件里的这一轮也被停止：sidecar 描述它自己的末条响应。
+    append_records(
+        &derived_path,
+        &[serde_json::json!({"kind": "turn_aborted"})],
+    );
+    fixture.finish_seed();
+
+    let second = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &derived_id)
+        .unwrap();
+    let rows = assistant_rows(&second.messages);
+    assert_eq!(
+        rows,
+        vec![
+            ("答：MERGE910 源提问".into(), Some("stopped".into())),
+            ("MERGE910 本文件回答".into(), Some("stopped".into())),
+        ],
+        "继承种子与本文件 sidecar 应合并成两条标注：{rows:?}"
+    );
+}
+
+/// 种子是 fail closed 的：位置越界 / 指向非 assistant 行 / 未知 status 一律忽略，恢复不报错、
+/// 也不把标注贴到别的行。
+#[test]
+fn malformed_seed_marks_are_ignored_fail_closed() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-seed-invalid");
+    let (source, path) = fixture.seed("SEED910 源提问");
+    fixture.finish_seed();
+    append_records(
+        &path,
+        &[jsonl::panel_marks_seed_payload(&[
+            (0, "stopped".to_string()),
+            (99, "stopped".to_string()),
+            (1, "not_a_status".to_string()),
+        ])],
+    );
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(rows.len(), 1, "恢复照常完成：{rows:?}");
+    assert_eq!(rows[0].1, None, "非法种子不得产出标注：{rows:?}");
+}
+
+/// 撤回派生文件（只有 `withdraw_seed`、没有 llm_request）恢复时同样从 `panel_marks_seed`
+/// 接回标注——撤回点之前的前缀历史与标注一起接力。
+#[test]
+fn withdraw_derived_seed_marks_are_restored() {
+    use std::io::Write as _;
+
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("marks-withdraw-resume");
+    let (_source, source_path) = fixture.seed("WITHDRAW910 源提问");
+    let open = jsonl::read_session_file(&source_path).unwrap().session_open;
+    fixture.finish_seed();
+
+    let new_id = jsonl::new_session_id();
+    let new_path = source_path
+        .parent()
+        .unwrap()
+        .join(format!("{new_id}.jsonl"));
+    let mut file = std::fs::File::create(&new_path).unwrap();
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({"ts": jsonl::unix_secs_now(), "payload": open})
+    )
+    .unwrap();
+    drop(file);
+    let prefix = vec![
+        super::session::user_item("WITHDRAW910 前缀提问"),
+        super::session::assistant_item("WITHDRAW910 前缀回答", None)[0].clone(),
+    ];
+    append_records(
+        &new_path,
+        &[
+            jsonl::withdraw_seed_payload(&prefix),
+            jsonl::panel_marks_seed_payload(&[(1, "stopped".to_string())]),
+        ],
+    );
+
+    let info = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &new_id)
+        .unwrap();
+    let rows = assistant_rows(&info.messages);
+    assert_eq!(
+        rows,
+        vec![("WITHDRAW910 前缀回答".into(), Some("stopped".into()))],
+        "撤回派生文件的前缀历史标注必须接回：{rows:?}"
+    );
+}

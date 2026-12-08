@@ -8,6 +8,8 @@
 > 节点 1（提案评审）：**Alex 2026-12-08 已裁决**，原话：「好，采纳你的建议。」——
 > 另立一个小的 change，让两种 assistant meta 标注（「已停止 / Stopped」D383、
 > 「已按你的消息转向 / Steered by your message」D1131）在**全应用重启**后都存活。
+> **追加裁决（同日，原话「采纳你的推荐方案 A。」）**：标注必须跨**任意次数的重启 / 恢复跳数**
+> 存活——恢复派生文件以位置键控的标注种子把并集接力下去（方案 A）。
 > 范围恰为本 proposal 的 What Changes；范围之外见 Non-goals。
 > 节点 2（归档评审）：见文末「节点 2：归档记录」（由编排方在归档前填写）。
 
@@ -43,14 +45,22 @@
 2. **转向标注跨重启（「运行中消息注入（steer）」）**：从 `turn_steer_interrupted` sidecar 投影
    `steer_interrupted`，可见性判据与 live 同源——只在该被抢占响应产出了可见正文
    （`turn::has_visible_text`，`trim` 后非空）时出现；只有思考 / 只有空白字符的抢占轮不出现。
-3. **行定位不新增持久化格式**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
+3. **本文件内的行定位**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
    `llm_response` 定位它描述的那条响应；恢复面板重建同一次遍历里已经知道每个 wire 项的产出
    响应（既有 ts 归属机制扩展为 `restored_item_origins`），据此把标注贴到正确的行——
    多响应轮不会贴到「整轮最后一行」。
-4. **旧留存兼容**：没有这些 sidecar 的旧 JSONL 恢复时无标注、无错误（不推断、不迁移）。
-5. **测试与验收**：Rust 单测用真实 JSONL 夹具覆盖停止 / steer 有正文 / steer 只有思考 /
-   steer 只有空白 / 多响应轮落位与轮次边界 / 旧留存无 sidecar 六类，并逐条做反向必红；
-   新增验收场景 910 覆盖「两种现场 → 重启 → 恢复」的真机链路（本批不跑，native 待真机批）。
+4. **跨任意跳数的恢复链（Alex 方案 A）**：恢复派生文件发布时，把已恢复历史的标注写成一条
+   `panel_marks_seed` 记录，位置键 = **恢复项在派生文件重建面上的位置**（首条真实请求
+   messages 的前缀），不是旧文件的 `llm_response` 下标；下次恢复把种子与本文件 sidecar 投影
+   合并，逐跳重写种子 → 标注跨任意次重启 / 恢复存活。撤回派生文件在前缀历史原样保留时沿用
+   同一种子（面板与前缀重建面对不齐时 fail closed，不携带标注）。
+5. **旧留存兼容**：没有这些 sidecar / 种子的旧 JSONL 恢复时无标注、无错误（不推断、不迁移）；
+   格式漂移的种子位置在落地前校验（越界 / 非 assistant 行 / 未知 status 一律忽略）。
+6. **压缩边界**：压缩把历史并入摘要后，被压缩历史的标注可随压缩丢弃（Alex 方案 A 的既有边界）。
+7. **测试与验收**：Rust 单测用真实 JSONL 夹具覆盖停止 / steer 有正文 / steer 只有思考 /
+   steer 只有空白 / 多响应轮落位与轮次边界 / 旧留存无 sidecar / 2 跳与 3 跳恢复链 / 种子与
+   文件内 sidecar 合并 / 非法种子 / 撤回派生文件种子，并逐条做反向必红；验收场景 910 覆盖
+   「两种现场 → 重启 → 恢复 → 再重启 → 再恢复」的真机链路（本批不跑，native 待真机批）。
 
 ## Non-goals
 
@@ -58,12 +68,9 @@
   恢复路径（`status` 在恢复面板上的投影）。
 - **不改 D1134**「未执行：被你的消息打断」（被抢占轮里未执行的工具调用），也不改其它 sidecar
   （approval / llm_error / loop_max_reached / subrun 等）的恢复语义。
-- **不引入新的持久化格式**：现有 sidecar 记录已能定位到「哪一条响应」（响应落盘后紧跟写），
-  不需要给记录补行身份 / call id。
-- **不为恢复派生文件做跨链持久化**：恢复会写一份新 JSONL（`opened_from=restore`）但不复制
-  旧文件的 sidecar；因此「恢复派生文件再被重启 / 恢复」时，那份文件没有 sidecar，标注不出现
-  ——这正是本 proposal 的「旧留存无 sidecar 不标」口径。要让标注沿恢复链无限传递，需要给记录
-  增加可跨文件的行身份（新持久化格式），属另一次立项。
+- **不复制旧文件的 sidecar**：跨链只用一条位置键控的 `panel_marks_seed` 种子（方案 A 已由
+  Alex 裁决）；不给 `llm_response` / 中断 sidecar 补行身份或 call id，也不改写旧文件。
+- **压缩后历史标注不保留**：压缩把历史并入摘要后，被压缩历史的标注可丢弃（已裁决边界）。
 - **不修「只有空白字符的停止轮在恢复后被前端 trim 掉」这一既有边界**：live 与恢复的 D383
   在空白正文上的呈现差异不是本 change 引入的，也不在 Alex 的裁决面内。
 
@@ -72,10 +79,15 @@
 - **影响的 specs**：`harness`（MODIFIED ×2：「发送与停止」+「运行中消息注入（steer）」）。
 - **影响的代码/系统**：
   - `src-tauri/src/harness.rs`：`resume_session` 的恢复面板重建；`restored_item_origins`（原
-    `restored_messages_ts` 的时间归属扩展为「ts + 产出响应」）、`restored_panel_marks`（sidecar → 行）。
+    `restored_messages_ts` 的时间归属扩展为「ts + 产出响应」）、`restored_panel_marks`（本文件
+    sidecar → 行）、`seeded_panel_marks` / `merged_panel_marks`（跨链种子 ∪ 本文件投影）、
+    `withdraw_seed_marks`（撤回派生文件的种子，面板对不齐时 fail closed）。
+  - `src-tauri/src/harness/jsonl.rs`：`panel_marks_seed` 记录 kind 的写 / 读（`panel_marks_seed_payload` /
+    `panel_marks_seed`），随 `create_restore` 的 initial_records 落盘。
   - `src-tauri/src/harness/turn.rs`：`has_visible_text` 提升为 `pub(crate)` 并更新文档（新增
     第三个消费者：恢复投影），判据本身不变。
-  - `src-tauri/src/harness/lazy_restore_tests.rs`：真实 JSONL 夹具的恢复断言。
+  - `src-tauri/src/harness/lazy_restore_tests.rs` / `withdraw_tests.rs`：真实 JSONL 夹具的恢复 /
+    链式恢复 / 撤回种子断言。
   - `scripts/acceptance/scenarios/910-harness-restart-marks.md` + 对应 fixture + `COVERAGE.md`。
 - **不影响的既有行为**：live 面板、快照（webview 重载 / 中途接管）恢复、JSONL 记录格式与
   记录时机、会话列举 / 撤回 / 压缩 / 子运行。
@@ -89,10 +101,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `fix-harness-restart-marks-dec08`：实现 `63c76bc4`（基线 master `80914f7c`）；本记录提交紧随其后（docs-only） |
+| implemented | 否：待本批实现提交 | 方案 A（跨链种子）实现完成后由编排方填写；上一版单跳实现 `63c76bc4` 已被本批取代 |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `63c76bc4`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-final.log`；首跑同读数 `gate-quick.log`）；反向必红 4 组 + 绿基线同目录 `rust-red-*.log` / `rust-lazy-restore-green.log` |
-| native PASS | 否：待真机 | 场景 910 `910-harness-restart-marks` 已新增并通过静态校验；真机跑批待编排方排期，证据落 `.local/acceptance/` |
+| machine PASS | 否：待本机门禁 | 方案 A 落地后复跑 `scripts/gate.sh quick`，结果与退出码写进 mission 报告，不在此复述 |
+| native PASS | 否：待真机 | 场景 910 已扩展到 2 跳并随本批修改；真机跑批待编排方排期，证据落 `.local/acceptance/` |
 | archived | 否：待归档 | — |
 
 **归档前缺口（五要件未齐）**：独立 reviewer 评审（要件 2）；场景 910 真机跑批（要件 4 的

@@ -12,7 +12,8 @@
 //! （完整装配记录：system prompt 全文 + 每来源的路径与存在与否 + provider / 模型 /
 //! 思考档位）；其后 `llm_request` / `llm_response` 严格交替成对（工具循环每次迭代与
 //! 压缩调用自身都各算一次 LLM 调用）；批准 / 拒绝 / 中断 / 错误等 wire 不可推导的
-//! 决策落 sidecar 记录（`approval` / `turn_aborted` / `llm_error` / `loop_max_reached`）。
+//! 决策落 sidecar 记录（`approval` / `turn_aborted` / `llm_error` / `loop_max_reached` /
+//! `panel_marks_seed`——恢复派生文件继承的中断标注种子，见 `panel_marks_seed_payload`）。
 //!
 //! **旧形态孤儿（M309 先例）**：本布局替换了旧的 `<config_dir>/harness/<vault 消毒名>.jsonl`
 //! 聚合文件——旧文件不再续写、不做迁移（探针期可接受；留存是审计侧记录，丢弃续写不阻断
@@ -1292,6 +1293,52 @@ pub fn withdraw_seed_messages(records: &[serde_json::Value]) -> Option<Vec<serde
         .rev()
         .find(|record| record["kind"] == WITHDRAW_SEED_KIND)
         .and_then(|record| record["messages"].as_array().cloned())
+}
+
+/// 恢复派生文件里承载**已恢复历史的中断标注**的记录 kind（change fix-harness-restart-marks-dec08）。
+///
+/// 恢复发布新文件时把当时恢复面板上的标注写成一条种子：位置键 = **恢复项在该文件重建面上的
+/// 位置**（恢复派生文件首条真实请求的 messages 前缀），不是旧文件的 `llm_response` 下标——
+/// 后者在派生文件里不存在。链式恢复逐跳把「种子 ∪ 本文件 sidecar 投影」重写成新种子，
+/// 标注因此跨任意次重启 / 恢复存活。
+pub const PANEL_MARKS_SEED_KIND: &str = "panel_marks_seed";
+
+/// 构造 `panel_marks_seed` 载荷：`marks` 是 `(恢复项位置, 面板 status)` 列表。
+pub fn panel_marks_seed_payload(marks: &[(usize, String)]) -> serde_json::Value {
+    serde_json::json!({
+        "kind": PANEL_MARKS_SEED_KIND,
+        "marks": marks
+            .iter()
+            .map(|(position, status)| serde_json::json!({
+                "position": position,
+                "status": status,
+            }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// 文件里全部 `panel_marks_seed` 的并集（按位置去重，后写的种子覆盖先写的；无种子返回空）。
+/// 同一文件理论上只有一条种子（创建恢复件时写一次）；多条的容错口径与「恢复取最后一条请求」
+/// 同向，且旧文件没有该 kind 时安静返回空。
+pub fn panel_marks_seed(records: &[serde_json::Value]) -> Vec<(usize, String)> {
+    let mut merged: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+    for record in records {
+        if record["kind"] != PANEL_MARKS_SEED_KIND {
+            continue;
+        }
+        let Some(marks) = record["marks"].as_array() else {
+            continue;
+        };
+        for mark in marks {
+            let (Some(position), Some(status)) =
+                (mark["position"].as_u64(), mark["status"].as_str())
+            else {
+                continue;
+            };
+            merged.insert(position as usize, status.to_string());
+        }
+    }
+    merged.into_iter().collect()
 }
 
 /// **有效标题的唯一读取口径**（change add-session-auto-naming，design D6 / D7）：文件内最后一条

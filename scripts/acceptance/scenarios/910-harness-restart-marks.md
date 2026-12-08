@@ -179,6 +179,83 @@ steps:
       - label: 两条未产出末片仍不在 transcript（恢复不伪造未产出内容）
         ax: { not: "后面还有。" }
       - shot: 03-重启恢复后-两条标注
+
+  - name: 点 composer 建立输入焦点（恢复视图的点击把焦点移走）
+    do: clickInNode
+    target: { role: AXTextArea, name: "问点什么" }
+
+  - name: 恢复后再发一轮（发布恢复派生文件：标注种子随首条真实请求落盘）
+    do: typeInNode
+    target: { role: AXTextArea, name: "问点什么|q910-CHAIN" }
+    text: "q910-CHAIN"
+  - name: 发送
+    do: key
+    key: enter
+
+  - name: 等这一轮回答到达
+    do: waitFor
+    waitFor:
+      has: ["CHAIN910 二次重启前的再一轮回答。"]
+    timeoutMs: 60000
+    expect:
+      - label: 恢复派生文件已发布且带位置键控的标注种子（跨链持久化的落盘判据）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '"kind":"panel_marks_seed"' }
+      - label: 派生文件首条请求含继承历史（q910-ORIG）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"kind":"llm_request".*q910-ORIG/' }
+
+  - name: 等回合收口
+    do: waitFor
+    waitFor:
+      not: ["/AXButton \\(停止\\)/"]
+    timeoutMs: 15000
+
+  - name: 二次重启（验证标注跨 2 跳恢复链存活）
+    do: restart
+
+  - name: 等重启后 pane 重新装配（空态 = 标注只可能来自留存）
+    do: waitFor
+    waitFor:
+      has: ["分隔条", "/AXButton \\(发送\\)/", "展开或收起"]
+    timeoutMs: 60000
+    expect:
+      - label: 二次重启后 transcript 仍是空态
+        ax: { has: "展开或收起" }
+      - label: 二次重启后标注不在新面板上（区分内存遗留与种子恢复）
+        ax: { not: "已按你的消息转向" }
+
+  - name: 抢前台
+    do: focusWindow
+    retries: 4
+
+  - name: 打开会话浮层
+    do: click
+    target: { role: AXPopUpButton, name: "新会话" }
+
+  - name: 等历史会话行出现（原会话与恢复派生会话同名；派生会话活动更新、排在首位）
+    do: waitFor
+    waitFor:
+      has: ["q910-ORIG"]
+    timeoutMs: 15000
+
+  - name: 点首行（最新 = 恢复派生会话）恢复——派生文件的标注种子在这里被消费
+    do: clickInNode
+    target: { name: "q910-ORIG" }
+
+  - name: 等第二次恢复完成（派生会话里应有二次重启前那一轮的回答）
+    do: waitFor
+    waitFor:
+      has: ["/AXPopUpButton \\(q910-ORIG/", "CHAIN910 二次重启前的再一轮回答。"]
+    timeoutMs: 30000
+    expect:
+      - label: 命中的是恢复派生会话（只有它带第三轮回答）
+        ax: { has: "CHAIN910 二次重启前的再一轮回答。" }
+      - label: 断言 ① 2 跳恢复链后 steer 标注仍在（种子 ∪ 本文件 sidecar 的合并结果）
+        ax: { has: "已按你的消息转向" }
+      - label: 断言 ② 2 跳恢复链后「已停止」标注仍在
+        ax: { has: "已停止" }
+      - label: 两条标注仍各落自己的半截回答旁（不是整段只出一条）
+        ax: { has: '/STEER910-PARTIAL[\\s\\S]*已按你的消息转向[\\s\\S]*STEER910-CONTINUE[\\s\\S]*STOP910-PARTIAL[\\s\\S]*已停止/' }
+      - shot: 04-二次重启后-标注仍在
 ---
 
 # 910-harness-restart-marks —— 中断标注的重启恢复（change fix-harness-restart-marks-dec08）
@@ -196,6 +273,8 @@ assistant 行 `status` 恒为空，「已停止」（D383）与「已按你的�
 3. **可见性同 live**：steer 标注只在被抢占响应产出可见正文时出现；本场景的抢占轮有正文，
    因此恢复后标注与 live 一致。
 4. **不伪造**：未产出的末片不在恢复面板里；重启后空态先成立（证明标注不是内存遗留）。
+5. **跨 ≥2 跳恢复链**（Alex 2026-12-08 方案 A）：第一次恢复后再发一轮 → 二次重启 → 恢复**恢复派生
+   文件**，两条标注仍在——派生文件发布时写入的位置键控标注种子在第二跳被消费。
 
 ## 断言口径
 
@@ -208,12 +287,16 @@ assistant 行 `status` 恒为空，「已停止」（D383）与「已按你的�
   四个标记串两两不互为子串，正则是「顺序 + 在场」的联合判据。
 - **负向断言 `not 后面还有。`**：该串只存在于两条被抢占 / 被停止响应的未产出末片里——在场即证明
   恢复伪造了未产出内容（或停止 / 抢占没有真的收流）。
+- **第二跳的判据是「派生文件被真正恢复」**：恢复后发一轮才会发布派生文件（惰性发布），因此第二跳
+  前必须先发送并断言 `"kind":"panel_marks_seed"` 已落盘；二次重启后点会话浮层**首行**（同名两行里
+  派生会话活动更新、排在首位），并用只有派生会话才有的第三轮回答确认点对了行。
 
 ## 已知边界（如实登记）
 
-- **本场景只判「重启后恢复」这一条链路**：sidecar 在**同一份留存文件**里。恢复产生的新文件不会再
-  复制 sidecar（恢复记录格式不含行身份，复制会引入新持久化格式）——对恢复派生文件再次重启不在本
-  change 的范围内，见 proposal 的 Non-goals。
+- **跳数上界**：本场景判 2 跳（重启 → 恢复 → 发一轮 → 重启 → 恢复派生文件）；3 跳及以上的
+  逐跳断言由 Rust 单测 `interrupted_marks_survive_three_restore_hops` 钉住（真机多跑一跳成本高，
+  机制相同）。
+- **压缩边界**：压缩把历史并入摘要后，被压缩历史的标注丢弃（Alex 方案 A 已裁决），本场景不覆盖。
 - **只有空白字符 / 只有思考的抢占轮不挂标注**：真机判据在场景 909（live 面）；恢复面的同口径由
   Rust 单测（`lazy_restore_tests.rs`）钉住，真机夹具暂不覆盖（需要同时造两类 sidecar + 空正文，
   mock 流式停止无法稳定落在「只有空白」形态）。

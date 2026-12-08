@@ -61,12 +61,44 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 - 侧车 kind 只在这一处映射成 status（`restored_panel_marks`），前端 `appendSnapshotMessage`
   继续按 `record.status` 渲染，两侧不各判一次。
 
-## 6. 已知边界（如实登记）
+## 6. 跨链持久化：恢复派生文件的标注种子（Alex 2026-12-08 方案 A）
 
-- **恢复派生文件不复制 sidecar**：`session_open` 只带谱系与读数种子；sidecar 是「本文件里的
-  决策记录」，复制到新文件会失去「前序 llm_response」这一行身份。因此对恢复派生文件再次
-  重启 / 恢复时，标注不出现——与本 proposal 的「旧留存无 sidecar 不标」同口径；跨链持久化
-  需要新格式，另立项（已写进 Non-goals）。
+**要求**：标注必须跨任意次数的重启 / 恢复跳数存活（Alex 原话「采纳你的推荐方案 A。」）。
+
+**为什么不用旧文件的 `llm_response` 下标做键**：恢复派生文件（`opened_from=restore`）**不复制**
+旧文件的 `llm_response` 记录——它的历史是首条真实请求 messages 里的前缀。旧文件的下标在派生
+文件里没有对应记录，直接搬过来无法定位任何行。
+
+**键 = 恢复项位置**：派生文件发布时（`jsonl::JsonlWriter::create_restore` 的 initial_records）
+写一条 `{"kind":"panel_marks_seed","marks":[{"position":N,"status":"..."}]}`。位置 N 是恢复项
+在这次恢复重建面（`restored` 数组）里的下标；派生文件首条真实请求的 messages 与这份
+`restored` 逐位相同（通知项追加在末尾、不移动已有下标），因此下一跳恢复读到的 `restored`
+前缀位置不变——2 跳、3 跳乃至任意跳都可逐位接力。
+
+**读取与合并**：
+- 恢复时先用 `jsonl::panel_marks_seed(records)` 读出种子里继承历史的标注；
+- 再叠加本文件 `turn_aborted` / `turn_steer_interrupted` sidecar 的投影（本文件发生的轮次）；
+- 同一位置两边都有时以 sidecar 为准，结果按位置升序；
+- 落地前 fail closed 校验：位置在 `restored` 范围内、该项是 assistant 行、status 属于
+  {`stopped`, `steer_interrupted`}——链上格式漂移宁可丢标注，不误标；
+- 新派生文件重写种子 = 本次合并结果，逐跳形成并集（幂等、可重复）。
+
+**撤回派生文件**：撤回保留 `input[..i]` 原样前缀（`withdraw_seed` 是同一段），位置因此沿用。
+写侧 `withdraw_seed_marks` 把撤回点之前的面板 status 反查回前缀位置：用同一个重建函数产出
+前缀面板并返回「面板行 → 输入项」映射，与 live 面板**逐行同 role** 才接回；行数 / 角色对不上
+（live 侧 error / compact / notice 行等恢复面不重建的行）时 fail closed，不携带标注。
+
+**压缩**：压缩把历史并入摘要后，被压缩历史不在重建面上，其标注可丢弃（Alex 方案 A 的既有
+边界）。
+
+## 7. 已知边界（如实登记）
+
+- **压缩后历史的标注不保留**：压缩轮换文件后，被压缩进摘要的轮次没有行可挂，标注随压缩
+  丢弃（已裁决边界）。压缩才发生的那条停止仍按本文件 sidecar 投影。
+- **撤回种子依赖面板与前缀重建面逐行对齐**：对不齐时 fail closed（不携带标注）——宁可丢，
+  MUST NOT 按错位下标误标。
+- **种子键是位置不是内容**：若将来恢复重建的项序发生格式变更（新消息形态 / 项序调整），
+  旧种子可能对不上；落地前的位置 + role 校验保证「对不上就不标」，不会误标到别的行。
 - **压缩轮之后的停止**：sidecar 最近的前序响应可能是压缩调用的内部响应（system 不同、不进
   恢复面板）。此时「有非空正文」分支找不到对应行，自动回落到轮次边界内的最后一条 assistant
   行——与 live 的 `abort_turn(default output)` 口径一致。
@@ -75,7 +107,7 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
   本 change 不改）。
 - **`turn_aborted` 的 reason code**（程序性中止）仍只用于留存 / 诊断，不参与标注文案。
 
-## 7. 测试与证据
+## 8. 测试与证据
 
 - **Rust 单测**（`harness/lazy_restore_tests.rs`，真实 JSONL 夹具 + `harness_resume_session`）：
   1. 停止轮 → 该 assistant 行 `stopped`；
@@ -85,16 +117,29 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
   5. 多响应轮 + 被停止响应有正文 → 只标被停止响应自己的行；
   6. 多响应轮 + 被停止响应无正文 → 标本轮前一段正文，基础轮不被误标（轮次边界）；
   7. 被停止轮**从未产出 assistant 正文** → 不标、也不回头误标上一轮（轮次边界的负向判据）；
-  8. 旧留存无 sidecar → 无标注、恢复不报错。
+  8. 旧留存无 sidecar → 无标注、恢复不报错；
+  9. 2 跳恢复链（恢复 → 发一轮 → 重启 → 恢复派生文件）→ 标注仍在、新轮不误标；
+  10. 3 跳恢复链逐跳断言 → 标注每跳都在（种子逐跳重写）；
+  11. 继承种子 + 派生文件新停止 sidecar → 两条标注按各自行合并；
+  12. 非法种子（越界 / 非 assistant 位置 / 未知 status）→ 忽略、恢复不报错、不误标；
+  13. 撤回派生文件（`withdraw_seed` + `panel_marks_seed`，无 llm_request）→ 标注接回；
+  14. 撤回写侧：前缀面板与重建面逐行对齐时按位置接回；对不齐时 fail closed（`withdraw_tests`）。
 - **反向必红**（逐条实测，读数落 `.local/missions/fix-harness-restart-marks-dec08/`）：
   - 去掉「sidecar → 响应」的投影（直接返回空 marks）⇒ 用例 1/2/5/6 必红；
   - 把 steer 的可见性判据从 `has_visible_text` 改成恒真 ⇒ 用例 3 必红；
   - 把「产出该响应的行」换成「整轮最后一条 assistant 行」⇒ 用例 2（多响应）必红；
-  - 把轮次边界检查去掉 ⇒ 用例 6 的前置轮行被误标、必红。
+  - 把轮次边界检查去掉 ⇒ 用例 7 的前置轮行被误标、必红；
+  - 发布恢复派生文件时不写种子 ⇒ 用例 9/10 第 2 跳起必红；
+  - 恢复时忽略种子 ⇒ 用例 9/10/11 必红；
+  - 合并时丢掉本文件 sidecar 投影 ⇒ 用例 11 必红；
+  - 撤回时不写种子 ⇒ 用例 13 必红；撤回对齐检查去掉 ⇒ 用例 14 的对不齐分支必红。
 - **验收场景 910**：同一会话先制造 steer 抢占（`turn_steer_interrupted`）再制造停止
-  （`turn_aborted`），重启 app 后从会话浮层恢复，断言两条标注都在、且按序落各自的半截回答；
-  本批**未跑真机**，native PASS 待真机批（tasks 5.1）。
+  （`turn_aborted`），重启 app 后从会话浮层恢复、断言两条标注都在且按序落各自的半截回答；
+  再发一轮 → 二次重启 → 恢复**派生文件**，断言两条标注仍在（≥2 跳）。本批**未跑真机**，
+  native PASS 待真机批（tasks 4.3）。
 
-## 8. 回滚
+## 9. 回滚
 
-回滚 = 还原 `harness.rs` / `turn.rs` 的改动；留存格式与既有文件零变化，不需要任何数据迁移。
+回滚 = 还原 `harness.rs` / `jsonl.rs` / `turn.rs` 的改动，不需要数据迁移：旧代码不认识
+`panel_marks_seed` 记录，`read_session_file` 与恢复选择只按 `llm_request` / `llm_response`
+取历史，未知 kind 自然被忽略；已含种子的文件在旧代码下只是「标注不显示」，不会损坏或报错。

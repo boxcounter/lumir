@@ -1399,3 +1399,85 @@ fn ancestor_depth_limit_fails_closed() {
     );
     assert!(a_path.exists(), "拒绝时来源留存不动");
 }
+
+/// 撤回派生文件携带中断标注（change fix-harness-restart-marks-dec08）：撤回点之前的
+/// 已停止 assistant 行写进 B 的 `panel_marks_seed`，恢复 B 时标注接回同一行。
+#[test]
+fn withdraw_carries_interrupted_marks_into_the_restored_seed() {
+    let fixture = Fixture::new("withdraw-marks");
+    fixture.seed_turn("q1-CARRY");
+    fixture
+        .runtime
+        .with_session(&fixture.scope, |session| {
+            // 与 live 收口同形：已停止的 assistant 项（input + 面板行）都在前缀里。
+            for item in session::assistant_item("撤回前已停止的半截回答", None) {
+                session.push_input(item);
+            }
+            let mut message = panel("assistant", "撤回前已停止的半截回答");
+            message.status = Some("stopped".into());
+            session.push_panel(message);
+        })
+        .unwrap();
+    fixture.seed_turn("q2-WITHDRAWN-CARRY");
+
+    let outcome = fixture
+        .runtime
+        .withdraw_last_turn(&fixture.scope, &fixture.config, true)
+        .expect("空闲交互轮可以撤回");
+    let b_id = outcome.info.expect("成功回执必须带 info").session_id;
+    let content = std::fs::read_to_string(fixture.session_file(&b_id)).unwrap();
+    assert!(
+        content.contains("\"kind\":\"panel_marks_seed\""),
+        "B 必须带标注种子：{content}"
+    );
+    assert!(
+        content.contains("\"position\":2"),
+        "标注必须按前缀项位置键控（撤回前已停止的 assistant 行 = 2）：{content}"
+    );
+
+    let resumed = fixture.restore(&b_id);
+    let assistant: Vec<(String, Option<String>)> = resumed
+        .messages
+        .iter()
+        .filter(|message| message.role == "assistant")
+        .map(|message| {
+            (
+                message.text.clone().unwrap_or_default(),
+                message.status.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        assistant,
+        vec![
+            ("答复".to_string(), None),
+            (
+                "撤回前已停止的半截回答".to_string(),
+                Some("stopped".to_string())
+            ),
+        ],
+        "恢复 B 时标注必须接回撤回点之前那一行"
+    );
+}
+
+/// 面板行与重建面对不齐（live 侧 error / compact 等恢复面不重建的行）时，撤回标注种子
+/// fail closed 返回空——不携带标注，绝不按错位下标误标。
+#[test]
+fn withdraw_seed_marks_fail_closed_when_the_panel_does_not_align() {
+    let prefix = vec![
+        session::user_item("q"),
+        session::assistant_item("a", None)[0].clone(),
+    ];
+    let mut kept = vec![panel("user", "q"), panel("assistant", "a")];
+    kept[1].status = Some("steer_interrupted".into());
+    assert_eq!(
+        super::withdraw_seed_marks(&prefix, &kept),
+        vec![(1, "steer_interrupted".to_string())],
+        "角色逐行对齐时按前缀项位置接回"
+    );
+    kept.push(panel("error", "boom"));
+    assert!(
+        super::withdraw_seed_marks(&prefix, &kept).is_empty(),
+        "行数 / 角色对不齐必须 fail closed"
+    );
+}

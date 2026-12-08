@@ -921,11 +921,11 @@ impl Runtime {
         // 后再次退出」仍可恢复。
         let restored_notices = subagents::restored_notices(&file.records);
         let restored_items = restored.len();
-        // 全应用重启后的中断标注（change fix-harness-restart-marks-dec08）：把留存 sidecar
-        // 投影到「产出该响应的」恢复行上——live 的「已停止」/「已按你的消息转向」因此跨重启
-        // 存活；旧留存没有 sidecar 时为空（不报错、不推断）。
-        let marks = restored_panel_marks(&file.records, &system, &restored, &restored_origins);
-        let (mut messages, user_panel_index) =
+        // 全应用重启后的中断标注（change fix-harness-restart-marks-dec08）：继承种子（恢复派生
+        // 文件的已恢复历史）∪ 本文件 sidecar 投影（本文件发生的轮次）——live 的「已停止」/
+        // 「已按你的消息转向」因此跨任意次数重启存活；两者都没有时为空（不报错、不推断）。
+        let marks = merged_panel_marks(&file.records, &system, &restored, &restored_origins);
+        let (mut messages, user_panel_index, _) =
             restored_panel_messages_with_users(&restored, &restored_origins, &approvals, &marks);
         // 恢复期重建撤回目标（change withdraw-restored-user-message-nov27）：在追加恢复通知
         // **之前**算——通知是系统注入的 user 项，不是用户发出去的那一句，永远不参与目标。
@@ -958,6 +958,12 @@ impl Runtime {
                 "shown_at": jsonl::unix_secs_now(),
             })
         }));
+        // 跨链标注种子（change fix-harness-restart-marks-dec08）：把本恢复面合并后的标注
+        // 写成新文件的一条记录，位置键 = 恢复项在「派生文件首条真实请求 messages 前缀」里的
+        // 位置——派生文件再次被恢复时据此把标注接回同一行；逐跳重写即并集接力。
+        if !marks.is_empty() {
+            initial_records.push(jsonl::panel_marks_seed_payload(&marks));
+        }
         let writer = jsonl::JsonlWriter::create_restore(
             &new_id,
             session_id,
@@ -1206,6 +1212,9 @@ impl Runtime {
             Some(message) if message.role == "user" => session.panel()[..target.panel].to_vec(),
             _ => return Err(stale()),
         };
+        // 撤回派生文件的标注种子（change fix-harness-restart-marks-dec08）：前缀 `input[..i]`
+        // 原样进 B，标注按前缀项位置接力；面板行与重建面对不齐时 fail closed（见 helper）。
+        let panel_marks = withdraw_seed_marks(&prefix, &kept_panel);
         let system = session.system().to_string();
         let effort = session.thinking_effort();
         let usage = session.usage();
@@ -1297,6 +1306,9 @@ impl Runtime {
         // （`resume_session` / `first_user_text` 的回落读点）。原样搬运内存 `input[..i]`，
         // 不从请求 / 响应重新拼装。
         initial_records.push(jsonl::withdraw_seed_payload(&prefix));
+        if !panel_marks.is_empty() {
+            initial_records.push(jsonl::panel_marks_seed_payload(&panel_marks));
+        }
         let writer = jsonl::JsonlWriter::create_restore(
             &new_id,
             &delete_id,
@@ -2340,8 +2352,8 @@ fn restored_panel_marks(
     system: &str,
     restored: &[serde_json::Value],
     origins: &[ItemOrigin],
-) -> Vec<(usize, &'static str)> {
-    let mut marks: Vec<(usize, &'static str)> = Vec::new();
+) -> Vec<(usize, String)> {
+    let mut marks: Vec<(usize, String)> = Vec::new();
     for (record_index, record) in records.iter().enumerate() {
         let status = match record["kind"].as_str() {
             Some("turn_aborted") => "stopped",
@@ -2373,11 +2385,53 @@ fn restored_panel_marks(
         };
         if let Some(item) = target {
             if !marks.iter().any(|(existing, _)| *existing == item) {
-                marks.push((item, status));
+                marks.push((item, status.to_string()));
             }
         }
     }
     marks
+}
+
+/// 恢复派生文件种子里的标注（继承历史）——按「恢复项位置」落位（change
+/// fix-harness-restart-marks-dec08 的跨链持久化，design §9）。
+///
+/// 位置键是**恢复派生文件重建面上的项位置**：派生文件首条真实请求的 messages 前缀就是父文件
+/// 的恢复项序列，逐位相同，因此种子可以跨任意次重启 / 恢复接力。落地前 fail closed 校验：
+/// 位置必须在恢复项范围内、该项必须是 assistant 行、status 必须是已知的两值之一——链上格式
+/// 漂移（位置错位）宁可丢标注也不误标到别的行；旧文件没有种子时为空。
+fn seeded_panel_marks(
+    records: &[serde_json::Value],
+    restored: &[serde_json::Value],
+) -> Vec<(usize, String)> {
+    jsonl::panel_marks_seed(records)
+        .into_iter()
+        .filter(|(position, status)| {
+            (status == "stopped" || status == turn::PANEL_STATUS_STEER_INTERRUPTED)
+                && restored
+                    .get(*position)
+                    .is_some_and(|item| item["role"].as_str() == Some("assistant"))
+        })
+        .collect()
+}
+
+/// 恢复面板标注的合并口径：**继承种子 ∪ 本文件 sidecar 投影**。
+///
+/// - 种子来自恢复派生文件的 `panel_marks_seed`（继承历史；链式恢复逐跳重写种子，标注因此
+///   跨任意次数重启存活）；
+/// - sidecar 投影只描述**本文件里发生的**响应（`turn_aborted` / `turn_steer_interrupted`）；
+/// - 同一位置两边都有时以 sidecar 为准（本文件的事实更新），结果按位置升序（渲染顺序）。
+fn merged_panel_marks(
+    records: &[serde_json::Value],
+    system: &str,
+    restored: &[serde_json::Value],
+    origins: &[ItemOrigin],
+) -> Vec<(usize, String)> {
+    let mut merged: std::collections::BTreeMap<usize, String> =
+        seeded_panel_marks(records, restored).into_iter().collect();
+    for (position, status) in restored_panel_marks(records, system, restored, origins) {
+        merged.insert(position, status);
+    }
+    merged.into_iter().collect()
 }
 
 /// 把灌回 LLM 的 input 项按序映射成面板渲染消息（M398 恢复路径，design §6.2「面板
@@ -2430,8 +2484,8 @@ fn restored_panel_messages_with_users(
     restored: &[serde_json::Value],
     origins: &[ItemOrigin],
     approvals: &[(String, String)],
-    marks: &[(usize, &'static str)],
-) -> (Vec<session::PanelMessage>, Vec<(usize, usize)>) {
+    marks: &[(usize, String)],
+) -> (Vec<session::PanelMessage>, Vec<(usize, usize)>, Vec<usize>) {
     // 工具结果按 call_id 先成图：调用项与输出项在 wire 里成组分离（同轮全部调用在前、
     // 输出在后，同序配对——provider 合同，M360），function_call 项落面板消息时按此回填。
     let mut outputs: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
@@ -2455,6 +2509,8 @@ fn restored_panel_messages_with_users(
             .push_back(decision.as_str());
     }
     let mut messages = Vec::new();
+    // 面板行下标 → 产出该行的恢复项下标（撤回派生文件的标注种子靠它把面板 status 反查回位置）。
+    let mut row_input: Vec<usize> = Vec::new();
     // input 下标 → 面板行下标（只收真正产出面板行的 user 项；恢复件撤回目标的唯一来源）。
     let mut user_panel_index: Vec<(usize, usize)> = Vec::new();
     let mut pending_reasoning: Option<String> = None;
@@ -2499,6 +2555,7 @@ fn restored_panel_messages_with_users(
                     decision,
                     ts: at,
                 });
+                row_input.push(index);
             }
             // 工具结果项不单独落面板消息——它的信息已回填给配对的 function_call 消息
             //（status / text，见上）；live 面板同样只显「调用了什么、带了什么参数」。
@@ -2526,6 +2583,7 @@ fn restored_panel_messages_with_users(
                             decision: None,
                             ts: at,
                         });
+                        row_input.push(index);
                         user_panel_index.push((index, messages.len() - 1));
                     }
                     // 显式 Skill 痕迹（change add-explicit-skill-trace-nov26）：用户消息项的本地字段
@@ -2545,6 +2603,7 @@ fn restored_panel_messages_with_users(
                             trace.ts = at;
                         }
                         messages.push(turn::explicit_skill_panel_message(&trace));
+                        row_input.push(index);
                     }
                 }
                 Some("assistant") => {
@@ -2559,7 +2618,7 @@ fn restored_panel_messages_with_users(
                         let status = marks
                             .iter()
                             .find(|(marked, _)| *marked == index)
-                            .map(|(_, status)| (*status).to_string());
+                            .map(|(_, status)| status.clone());
                         messages.push(session::PanelMessage {
                             role: "assistant".into(),
                             text: Some(text),
@@ -2571,13 +2630,14 @@ fn restored_panel_messages_with_users(
                             decision: None,
                             ts: at,
                         });
+                        row_input.push(index);
                     }
                 }
                 _ => {}
             },
         }
     }
-    (messages, user_panel_index)
+    (messages, user_panel_index, row_input)
 }
 
 /// 恢复期重建撤回目标（change withdraw-restored-user-message-nov27）：灌回 input 里**最后一条
@@ -2597,6 +2657,44 @@ fn restored_withdraw_target(
         .find(|(index, _)| *index == input)
         .map(|(_, panel)| *panel)?;
     Some(session::WithdrawTarget { input, panel })
+}
+
+/// 撤回派生文件的标注种子（change fix-harness-restart-marks-dec08）：把撤回点之前保留的
+/// 面板 status 反查回**前缀项位置**（前缀 `input[..i]` 原样进 B，位置因此可跨链接力）。
+///
+/// 对齐判据 = 「前缀的重建面与 live 面板逐行同 role」：正常会话两者一致；live 侧存在恢复面
+/// 不重建的行（error / compact / retry 行等）或 role 对不上时 **fail closed 返回空**——
+/// 宁可丢标注，也绝不按错位下标把标注贴到别的行。
+fn withdraw_seed_marks(
+    prefix: &[serde_json::Value],
+    kept_panel: &[session::PanelMessage],
+) -> Vec<(usize, String)> {
+    let origins = vec![ItemOrigin::default(); prefix.len()];
+    let (reconstructed, _, row_input) =
+        restored_panel_messages_with_users(prefix, &origins, &[], &[]);
+    if reconstructed.len() != kept_panel.len() {
+        return Vec::new();
+    }
+    let mut marks = Vec::new();
+    for (row, built) in reconstructed.iter().enumerate() {
+        let Some(kept) = kept_panel.get(row) else {
+            return Vec::new();
+        };
+        if built.role != kept.role {
+            return Vec::new();
+        }
+        let Some(status) = kept.status.as_deref() else {
+            continue;
+        };
+        if kept.role == "assistant"
+            && (status == "stopped" || status == turn::PANEL_STATUS_STEER_INTERRUPTED)
+        {
+            if let Some(index) = row_input.get(row) {
+                marks.push((*index, status.to_string()));
+            }
+        }
+    }
+    marks
 }
 
 /// 取得（必要时建立）该 vault 的会话：会话不存在时装配系统上下文、开新留存文件
