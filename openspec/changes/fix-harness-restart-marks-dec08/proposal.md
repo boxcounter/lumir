@@ -45,12 +45,13 @@
 2. **转向标注跨重启（「运行中消息注入（steer）」）**：从 `turn_steer_interrupted` sidecar 投影
    `steer_interrupted`，可见性判据与 live 同源——只在该被抢占响应产出了可见正文
    （`turn::has_visible_text`，`trim` 后非空）时出现；只有思考 / 只有空白字符的抢占轮不出现。
-3. **停止标注的可见行规则（评审 r1 P2-1 + r2 P2-3，Alex 裁决乙）**：只有**可见**正文被
-   停止切断时才落「已停止」——live 的 `abort_turn` 只为可见正文落停止行，
+3. **停止标注的可见行规则（评审 r1 P2-1 + r2 P2-3 + r3 P2-4，Alex 裁决乙）**：被停止段
+   有**可见**正文时标注它自己的行；只有空白字符时按「该响应无正文」处理、回落到本轮最后
+   一条可见 assistant 行——live 的 `abort_turn` 只为可见正文落停止行，
    `Session::mark_last_assistant_stopped` 只取本轮最后一条可见行（普通工具轮的空白正文行
    不承接），且不覆写已标 `steer_interrupted` 的行、最后一条可见行被转向时不回退到更早行；
-   恢复路径用同一 `has_visible_text` 判据（自己那行与回落都只认可见行）。本轮没有可见行时
-   恰好零条停止标注。
+   恢复路径用同一 `has_visible_text` 判据（自己那行与回落都只认可见行）。本轮没有可见行、
+   或最后一条可见行已被 steer 转向时，恰好零条停止标注。
 4. **本文件内的行定位**：sidecar 都是**响应落盘后立刻写**的，恢复时用文件顺序里最近一条
    `llm_response` 定位它描述的那条响应；恢复面板重建同一次遍历里已经知道每个 wire 项的产出
    响应（既有 ts 归属机制扩展为 `restored_item_origins`），据此把标注贴到正确的行——
@@ -77,8 +78,8 @@
 - **不复制旧文件的 sidecar**：跨链只用一条位置键控的 `panel_marks_seed` 种子（方案 A 已由
   Alex 裁决）；不给 `llm_response` / 中断 sidecar 补行身份或 call id，也不改写旧文件。
 - **压缩后历史标注不保留**：压缩把历史并入摘要后，被压缩历史的标注可丢弃（已裁决边界）。
-- **不修「只有空白字符的停止轮在恢复后被前端 trim 掉」这一既有边界**：live 与恢复的 D383
-  在空白正文上的呈现差异不是本 change 引入的，也不在 Alex 的裁决面内。
+- **不改空白 assistant 行的渲染**：普通工具轮仍可能留下 body 为空的 assistant 行；本 change
+  只保证它不承接停止标注，行本身的渲染边界（前端 trim）不变。
 
 ## Impact
 
@@ -115,11 +116,17 @@
 | native PASS | 否：待真机 | 场景 910 已扩展到 2 跳并按「恢复后 mock 游标归 0」重写（r1 P2-2）、「已停止」落位加负向前瞻（r2 P3-3），静态校验 PASS；真机跑批待编排方排期，证据落 `.local/acceptance/` |
 | archived | 否：待归档 | — |
 
-**门禁重跑说明（失败归因）**：r2 实现 tip 的首次 `gate.sh quick` 在 cargo-test 一项红
-（`withdraw_tests::withdraw_with_tools_requires_confirmation_without_side_effects`「预览不得删除 A」，`GATE RESULT: 12/13`；
-`gate-quick-r2-fix.log`）。该用例单独跑、模块跑、全量 cargo test 复跑与整个 gate 复跑均 PASS
-（`cargo-test-r2-retry.log` / `gate-quick-r2-fix-retry.log`），且本 change 未改 withdraw 的删除
-/ 预览路径——按「环境 INVALID（测试隔离偶发）」归类，不计产品缺陷。
+**门禁重跑说明（失败归因）**：
+- r2 实现 tip 的首次 `gate.sh quick` 在 cargo-test 一项红
+  （`withdraw_tests::withdraw_with_tools_requires_confirmation_without_side_effects`「预览不得删除 A」，
+  `GATE RESULT: 12/13`，`gate-quick-r2-fix.log`）。归类 = **测试 oracle 缺陷（既有夹具析构顺序）**：
+  `withdraw_tests.rs:25-33` / `steer_tests.rs:31-38` 的 `Fixture` 字段顺序是 `_lock` 在 `_env` 之前，
+  Rust 按声明序析构 ⇒ 先放 XDG 锁、后由 `XdgGuard` 复原 `XDG_CONFIG_HOME`，并发用例可落进真实
+  `~/.config/lumir`。缺陷早于本 change 存在；**由 lead 另立 change 修复，本分支不改夹具**。复跑
+  （单独 / 模块 / 全量 cargo test / 整个 gate）均 PASS：`cargo-test-r2-retry.log` /
+  `gate-quick-r2-fix-retry.log`。不计本 change 的产品缺陷。
+- 一次 `docs-check.sh` 的「验收场景契约」检查偶发红：**待归因，无日志**（当时只留在终端输出，
+  未落盘；同 tip 复跑 `docs-check-r2-tip.log` 与最终 gate 的 docs-check 均 PASS）。
 
 **归档前缺口（五要件未齐）**：独立 reviewer 评审（要件 2）；场景 910 真机跑批（要件 4 的
 native 证据）；归档队列条目（见 `docs/backlog.md`「归档跟踪队列」——本 change 的 native 项

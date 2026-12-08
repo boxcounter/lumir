@@ -1753,6 +1753,59 @@ fn restore_whitespace_only_stop_turn_has_no_mark() {
     );
 }
 
+/// 评审 r3 P2-4（恢复面）：被停止段本身只有空白字符、本轮前面有可见正文 ⇒ 按「该响应
+/// 无正文」回落到最后一条可见行（与 live 同口径），空白段自身不承接标注。
+#[test]
+fn restore_whitespace_stop_segment_falls_back_to_visible_row() {
+    let _xdg = super::xdg_test_lock();
+    let fixture = Fixture::new("r3-restore-whitespace-stop-segment");
+    let (source, path) = fixture.seed("源提问");
+    let system = live_system(&fixture);
+    let base = live_input(&fixture);
+    let visible = "R3-A 可见正文";
+    let mut request_b = base.clone();
+    request_b.push(super::session::assistant_item(visible, None)[0].clone());
+    request_b.push(super::session::function_call_item(
+        "c1",
+        "vault_read",
+        r#"{"path":"a.md"}"#,
+    ));
+    request_b.push(super::session::function_call_output_item(
+        "c1",
+        r#"{"ok":true}"#,
+    ));
+    append_synthetic_turn(
+        &path,
+        &system,
+        &base,
+        serde_json::json!({
+            "kind": "llm_response",
+            "text": visible,
+            "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]
+        }),
+        None,
+    );
+    append_synthetic_turn(
+        &path,
+        &system,
+        &request_b,
+        serde_json::json!({"kind": "llm_response", "text": "  "}),
+        Some(serde_json::json!({"kind": "turn_aborted"})),
+    );
+    fixture.finish_seed();
+
+    let rows = assistant_rows(&resume_messages(&fixture, &source));
+    assert_eq!(
+        rows,
+        vec![
+            ("答：源提问".to_string(), None),
+            ("R3-A 可见正文".to_string(), Some("stopped".to_string())),
+            ("  ".to_string(), None),
+        ],
+        "空白停止段按无正文回落，标在最后一条可见行：{rows:?}"
+    );
+}
+
 /// 评审 r1 P3-1：种子校验的三个子条件各自有区分度（越界 / 非 assistant 位置 / 未知 status
 /// 分别由不同条件挡下）——任一校验被删都会让对应子用例红。
 #[test]

@@ -114,4 +114,15 @@
 - [x] 7.8 P3-3（测试 oracle）：场景 910 的「已停止」落位加负向前瞻（两串之间不得出现
       `q910-CHAIN`），错贴到第二跳末尾回答必红；body 记录反向必红理由
 - [x] 7.9 复审前复跑：`scripts/gate.sh quick`（`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）+ `lazy_restore_tests`（30 passed）+ `withdraw_tests`（35 passed）+ `steer_tests`（24 passed）（新 tip `ef7299d0`；首跑 cargo-test 的 withdraw 隔离偶发红与复跑读数见 proposal 节点 2 的门禁重跑说明）
+- [x] 7.10 P2-4（规格条文与实现矛盾，wordonly）：把「被停止段只有空白字符 ⇒ MUST NOT 落
+      停止标注」改成与实现一致的口径——按「该响应无正文」回落到本轮最后一条可见行；仅当本轮
+      无可见行 / 最后一条可见行已被 steer 转向时不落。同步 spec 正文 + scenario、design §4/§7、
+      proposal What Changes 3；新增 live + 恢复探针现场用例
+      `live_whitespace_stop_segment_falls_back_to_visible_row` /
+      `restore_whitespace_stop_segment_falls_back_to_visible_row`；红日志
+      `rust-red-{live,restore}-whitespace-stop-no-fallback.log`
+- [x] 7.11 proposal 节点 2 的门禁重跑说明改准：withdraw 偶发 = **测试 oracle 缺陷（既有夹具析构
+      顺序：`_lock` 先于 `_env` 释放，XDG 被复原成旧值；lead 另立修复，本分支不改夹具）**；
+      docs-check 偶发 = **待归因，无日志**（当时只在终端）
+- [ ] 7.12 复审前复跑：`scripts/gate.sh quick` + `lazy_restore_tests` + `withdraw_tests` + `steer_tests`（新 tip）
 

@@ -43,7 +43,7 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 |---|---|---|
 | `turn_steer_interrupted` | 产出该响应的 assistant 项 | 该响应 `text` 经 `turn::has_visible_text`（`trim` 后非空）为真；否则不标 |
 | `turn_aborted`，响应有**可见** `text` | 产出该响应的 assistant 项 | `has_visible_text` 为真（与 live `abort_turn` 落停止行同一判据）；只有空白字符视为没有可见正文被切断 |
-| `turn_aborted`，响应 `text` 为空 | 被中断轮**最后一条可见、且未被 steer 标注**的 assistant 项 | 无候选则不标；若最后一条可见行已被 steer 转向，**不回退**到更早的行（与 live 同规则） |
+| `turn_aborted`，响应**没有可见** `text`（空或只有空白字符） | 被中断轮**最后一条可见、且未被 steer 标注**的 assistant 项 | 按「该响应无正文」回落；无候选则不标；若最后一条可见行已被 steer 转向，**不回退**到更早的行（与 live 同规则） |
 
 「被中断轮」的边界由一个纯函数 `turn_start_request_index` 推出：轮次在新一轮首条用户消息处
 开始，而「下一个请求是否同一轮」只能由上一响应的收口形态判定——
@@ -119,8 +119,9 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
 - **压缩轮之后的停止**：sidecar 最近的前序响应可能是压缩调用的内部响应（system 不同、不进
   恢复面板）。此时「有非空正文」分支找不到对应行，自动回落到轮次边界内的最后一条 assistant
   行——与 live 的 `abort_turn(default output)` 口径一致。
-- **只有空白字符的停止**：本轮没有任何可见正文被切断 ⇒ 不落停止标注（评审 r2 P2-3 的既有
-  裁决：只有空白字符的行不承接停止标注）。live 与恢复一致；普通工具轮仍可能留下空白
+- **只有空白字符的停止**：按「该响应无正文」处理——回落到被中断轮最后一条可见 assistant
+  行；本轮没有可见行、或最后一条可见行已被 steer 转向时才不落停止标注（评审 r2 P2-3 的
+  既有裁决：只有空白字符的行不承接停止标注）。live 与恢复一致；普通工具轮仍可能留下空白
   assistant 行（body 为空），它既不渲染也不承接标注——这是既有渲染边界，不是标注分叉。
 - **`turn_aborted` 的 reason code**（程序性中止）仍只用于留存 / 诊断，不参与标注文案。
 
@@ -148,10 +149,13 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
       的恢复用例（`stop_does_not_reach_back_past_a_steer_marked_tail`）；
   16. **空白工具行不承接停止（评审 r2 P2-3）**：live 与恢复各两条——(a) R1 可见正文 + tool、
       R2 只有空白字符 + tool、R3 被停止 ⇒ 标 R1、空白行不标、恰好一条；(b) 全空白轮被停止
-      ⇒ 恰好零条。用例：`live_stop_skips_whitespace_only_tool_round_rows` /
+      ⇒ 恰好零条；(c) **被停止段本身只有空白字符、前面有可见正文** ⇒ 按无正文回落、标在前
+      面那条可见行（评审 r3 P2-4）。用例：`live_stop_skips_whitespace_only_tool_round_rows` /
       `live_whitespace_only_stop_turn_has_no_stop_mark` /
+      `live_whitespace_stop_segment_falls_back_to_visible_row` /
       `restore_stop_skips_whitespace_only_tool_round_rows` /
-      `restore_whitespace_only_stop_turn_has_no_mark`。
+      `restore_whitespace_only_stop_turn_has_no_mark` /
+      `restore_whitespace_stop_segment_falls_back_to_visible_row`。
 - **反向必红**（逐条实测，读数落 `.local/missions/fix-harness-restart-marks-dec08/`）：
   - 去掉「sidecar → 响应」的投影（直接返回空 marks）⇒ 用例 1/2/5/6 必红；
   - 把 steer 的可见性判据从 `has_visible_text` 改成恒真 ⇒ 用例 3 必红；
@@ -172,7 +176,10 @@ system 排除）；唯一新增的是对「新出现的非 user 项」同时记�
   - `abort_turn` 恢复「正文非空即落停止行」⇒ 用例 16(b) 必红
     （`rust-red-abort-whitespace-panel-row.log`）；
   - 恢复的「自己那行」分支改回「正文非空即标」⇒ 用例 16(b) 恢复侧必红
-    （`rust-red-restore-whitespace-primary.log`）。
+    （`rust-red-restore-whitespace-primary.log`）；
+  - 让空白停止段恒不回落（live / 恢复各一处）⇒ 用例 16(c) 两侧必红
+    （`rust-red-live-whitespace-stop-no-fallback.log` /
+    `rust-red-restore-whitespace-stop-no-fallback.log`）。
 - **验收场景 910**：同一会话先制造 steer 抢占（`turn_steer_interrupted`）再制造停止
   （`turn_aborted`），重启 app 后从会话浮层恢复、断言两条标注都在且按序落各自的半截回答；
   再发一轮 → 二次重启 → 恢复**派生文件**，断言两条标注仍在（≥2 跳）。本批**未跑真机**，

@@ -2282,3 +2282,88 @@ fn live_whitespace_only_stop_turn_has_no_stop_mark() {
         "MUST NOT 落「已停止」：{panel:?}"
     );
 }
+
+/// 评审 r3 P2-4 探针现场（live）：R1 有可见正文「R3-LIVE-A」并调用工具，R2 只有空白字符
+/// 就被停止 ⇒ 按「该响应无正文」回落到最后一条可见行（R1），空白段不落行。
+struct VisibleThenWhitespaceStopClient {
+    runtime: Runtime,
+    scope: VaultScope,
+    rounds: usize,
+}
+
+impl super::llm::LlmClient for VisibleThenWhitespaceStopClient {
+    fn complete(
+        &mut self,
+        _request: &super::llm::Request,
+        sink: &dyn StreamSink,
+    ) -> super::llm::TurnOutput {
+        self.rounds += 1;
+        let mut output = super::llm::TurnOutput::default();
+        match self.rounds {
+            1 => {
+                output.text.push_str("R3-LIVE-A");
+                sink.text_delta("R3-LIVE-A");
+                output.calls.push(super::llm::ToolCall {
+                    call_id: "c1".to_string(),
+                    name: "vault_read".to_string(),
+                    arguments: r#"{"path":"a.md"}"#.to_string(),
+                });
+            }
+            _ => {
+                output.text.push_str("  ");
+                sink.text_delta("  ");
+                self.runtime.request_abort(&self.scope).unwrap();
+            }
+        }
+        output
+    }
+}
+
+/// 评审 r3 P2-4（live）：被停止段本身只有空白字符、本轮前面有可见正文 ⇒ 按无正文回落，
+/// 标在最后一条可见行上（不是零条）。
+#[test]
+fn live_whitespace_stop_segment_falls_back_to_visible_row() {
+    let fx = Fixture::new("r3-live-whitespace-stop-segment");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let sink = Collect::default();
+    let mut client = VisibleThenWhitespaceStopClient {
+        runtime: fx.runtime.clone(),
+        scope: fx.scope.clone(),
+        rounds: 0,
+    };
+    turn::run_turn_for(
+        &sink,
+        &fx.runtime,
+        &fx.scope,
+        &fx.config,
+        "可见行后空白停止段".to_string(),
+        None,
+        &mut client,
+    );
+    fx.runtime.release_turn(&fx.scope);
+
+    let panel = fx.panel();
+    let assistant: Vec<(String, Option<String>)> = panel
+        .iter()
+        .filter(|message| message.role == "assistant")
+        .map(|message| {
+            (
+                message.text.clone().unwrap_or_default(),
+                message.status.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        assistant,
+        vec![("R3-LIVE-A".to_string(), Some("stopped".to_string()))],
+        "空白停止段按无正文回落，标在最后一条可见行：{assistant:?}"
+    );
+    assert_eq!(
+        panel
+            .iter()
+            .filter(|message| message.status.as_deref() == Some("stopped"))
+            .count(),
+        1,
+        "恰好一条「已停止」：{panel:?}"
+    );
+}
