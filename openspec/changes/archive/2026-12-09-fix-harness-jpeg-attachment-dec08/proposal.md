@@ -88,7 +88,7 @@ harness 侧这一个解码点，不是格式表本身不一致；修复也只需
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 评审 r1 处置后复跑 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`gate-quick-r2b.log`）；r2 一次 12/13 是 `link-suggest` 单测在高系统负载下的既有偶发（同 tip 单跑 `node tests/unit/run.mjs` = 2453 passed / 0 failed；现场 `gate-quick-r2.log`）。红 / 绿读数 `rust-red-jpeg.log` / `rust-green-jpeg.log` / `rust-red-vault-jpeg-mutation.log` / `rust-green-jpeg-restored.log` / `rust-red-format-table-no-jpeg-feature.log` / `rust-green-format-table-restored.log` |
 | native PASS | 是 | 场景 920 真机 PASS（lead 2026-12-09 11:40，DSH driver，dev flavour；`.local/acceptance/2026-12-09/920-image-quote-jpeg/status.txt` = PASS，19 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `96de83c1`；`--archived` PASS（1 条 MODIFIED / 18 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 36 passed, 0 failed (36 items)` |
 
 **归档前（五要件）** — 2026-12-09：
 
@@ -98,7 +98,13 @@ harness 侧这一个解码点，不是格式表本身不一致；修复也只需
 4. **门禁与真机证据**：machine PASS 见上表；native 920 真机 PASS（指针见上表 native PASS 行）。
 5. **规格对账**：harness 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
 
-**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+**归档后** — 2026-12-09：
+
+- 归档提交：`96de83c1`。
+- 包装器输出：`node scripts/openspec-archive.mjs fix-harness-jpeg-attachment-dec08` → `Task status: ✓ Complete`；`harness: update`，`~ 1 modified`（`Totals: + 0, ~ 1, - 0, → 0`）；`Change 'fix-harness-jpeg-attachment-dec08' archived as '2026-12-09-fix-harness-jpeg-attachment-dec08'`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 1 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived fix-harness-jpeg-attachment-dec08` → `PASS（1 条 MODIFIED，对比 18 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`。
 
 **评审 r1 处置（2026-12-08）**：独立评审 r1（clean / merge @ `f27f2003`，
 `.local/reviews/fix-harness-jpeg-attachment-dec08/review-r1.md`）的三条 P3 全部处置，处置提交
