@@ -65,14 +65,16 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
 
-  - name: 等写盘窗口过去后核对磁盘事实
+  # no-op 保存没有可等待的正向事实：给保存落盘留 1500ms 缺席窗口（266p 实测 ~400ms 写盘 + IPC
+  # 裕量，且不短于旧写法的 1200ms），再用 unchangedSince + mtimeUnchangedSince 判「真的没写」——
+  # 错误路径的迟到写盘会在这段窗口内落地并被判红。
+  - name: 核对 ⌘S 无写入（1500ms 缺席窗口）
     do: sleep
-    ms: 800
+    ms: 1500
     expect:
-      - label: 图片文件 mtime 与基线相同（⌘S 在图片标签上没有落点）
-        file: { path: image-tab-preview.png, mtimeUnchangedSince: png }
-      - label: 图片文件 sha256 与基线相同（逐字节未变）
-        file: { path: image-tab-preview.png, unchangedSince: png }
+      - label: 图片文件 sha256 与 mtime 均与基线相同（⌘S 在图片标签上没有落点；写了同一份内容时 sha256 相同而 mtime 会推进，两半一起判）
+        file:
+          { path: image-tab-preview.png, unchangedSince: png, mtimeUnchangedSince: png }
       - label: 图片标签仍在（⌘S 没有把标签关掉或改判成文档）
         ax: { has: "关闭 image-tab-preview.png" }
       - label: 没有出现未保存标记

@@ -131,8 +131,14 @@ steps:
         ax: { has: "已存在" }
       - label: 状态行显示需要修正
         ax: { has: /需要修正/ }
-      - label: config.json 逐字节不变（拒绝发生在写盘之前）
-        file: { path: "env:config.json", unchangedSince: after-save }
+  # 设置面保存以 `void save(false)` 触发，DOM 事件不等待 IPC 往返；拒绝路径也没有可等待的正向
+  # 落盘事实，给 1500ms 缺席窗口再判盘，兜住迟到的错误写盘（README「保存后的磁盘断言」第 4 条）。
+  - name: 拒绝后核对磁盘（1500ms 缺席窗口）
+    do: sleep
+    ms: 1500
+    expect:
+      - label: config.json 字节与 mtime 均不变（拒绝发生在写盘之前；sha256 + mtime 双判）
+        file: { path: "env:config.json", unchangedSince: after-save, mtimeUnchangedSince: after-save }
       - shot: 03-重复-id-被拒
 
   - name: 收拾被拒的那条草稿新增（它还留在列表里，危险区可以删）

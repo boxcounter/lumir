@@ -124,11 +124,15 @@ steps:
   - name: ⌘S 在只读会话上无落点（MUST NOT 写盘、MUST NOT 出保存失败提示）
     do: keys
     keys: ["cmd+s"]
-  - name: 保存后现场
-    do: settle
+  # 只读会话的 ⌘S 是 no-op：没有可等待的正向事实，给保存落盘留 1500ms 缺席窗口（266p 实测 ~400ms
+  # 写盘 + IPC 裕量，且不短于旧写法的 1200ms），再用 unchangedSince + mtimeUnchangedSince 判
+  # 「真的没写」——错误路径的迟到写盘会在这段窗口内落地并被判红。
+  - name: 保存后现场（1500ms 缺席窗口）
+    do: sleep
+    ms: 1500
     expect:
-      - label: /etc/hosts 的字节与 mtime 逐项未变（没有写盘调用落到它身上）
-        file: { path: /etc/hosts, unchangedSince: hosts-before }
+      - label: /etc/hosts 的字节与 mtime 逐项未变（没有写盘调用落到它身上；sha256 + mtime 双判）
+        file: { path: /etc/hosts, unchangedSince: hosts-before, mtimeUnchangedSince: hosts-before }
       - label: 没有保存失败提示（「尚未可保存」一类红字）上屏
         ax: { not: "尚未可保存" }
       - label: 文档仍是打开那一刻的快照

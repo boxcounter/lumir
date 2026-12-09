@@ -1384,6 +1384,65 @@ test("保存等待要有区分度：条件在保存前字节上已成立即报�
   );
 });
 
+test("no-op 保存的缺席窗口 lint：unchangedSince / mtimeUnchangedSince 必须有 ≥1500ms sleep 或正向屏障", () => {
+  const scenario = (steps) => ({ id: "no-write-window", item: 0, steps });
+  const save = { name: "⌘S 保存", do: "key", key: "cmd+s" };
+  const noWrite = (spec = {}) => ({
+    name: "读盘",
+    expect: [
+      { label: "没写", file: { path: "notes.md", unchangedSince: "基线", mtimeUnchangedSince: "基线", ...spec } },
+    ],
+  });
+  // 反向必红：没有窗口、窗口太短、或拿 settle 冒充窗口，都必须报（r1-delta P3-a 的三个现存形态）。
+  for (const [label, steps] of [
+    ["零窗口", [save, noWrite()]],
+    ["settle 不是缺席窗口", [save, { name: "settle", do: "settle" }, noWrite()]],
+    ["窗口短于 1500ms", [save, { name: "800ms", do: "sleep", ms: 800 }, noWrite()]],
+  ]) {
+    const problems = checkScenario(scenario(steps));
+    assert.ok(
+      problems.some((p) => p.includes("缺席窗口")),
+      `${label} 必须判红（否则迟到的写盘会让负向断言空过）：${JSON.stringify(problems)}`,
+    );
+  }
+  // 正向对照：1500ms 缺席窗口 + 成对判据放行。
+  assert.deepEqual(
+    checkScenario(scenario([save, { name: "1500ms", do: "sleep", ms: 1500 }, noWrite()])),
+    [],
+    "1500ms 缺席窗口 + unchangedSince/mtimeUnchangedSince 成对应通过",
+  );
+  // 只写一半：窗口成立，「写了同一份内容」仍会从 mtime 漏掉。
+  const half = scenario([
+    save,
+    { name: "1500ms", do: "sleep", ms: 1500 },
+    { name: "读盘", expect: [{ label: "没写", file: { path: "notes.md", unchangedSince: "基线" } }] },
+  ]);
+  assert.ok(
+    checkScenario(half).some((p) => p.includes("成对")),
+    "缺席窗口里只写 unchangedSince 必须判红",
+  );
+  // 等价屏障：正向 waitForFile 证明这次保存的写入已落地，随后同文件的「没写」判据不必再等窗口。
+  const barrier = scenario([
+    { name: "造旧字节", do: "vaultWrite", file: "notes.md", content: "OLD\n" },
+    { name: "记基线", do: "record", file: "notes.md", as: "基线" },
+    save,
+    {
+      name: "等写入落地",
+      do: "waitForFile",
+      waitForFile: { path: "notes.md", changedSince: "基线" },
+      timeoutMs: 15000,
+    },
+    noWrite(),
+  ]);
+  assert.deepEqual(checkScenario(barrier), [], "正向 waitForFile 屏障应豁免缺席窗口");
+  // 窗口必须落在触发保存之后：保存之前的 sleep 不算。
+  const before = scenario([{ name: "先等", do: "sleep", ms: 1500 }, save, noWrite()]);
+  assert.ok(
+    checkScenario(before).some((p) => p.includes("缺席窗口")),
+    "保存之前的 sleep 不能当缺席窗口",
+  );
+});
+
 test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / 未知键都报 problem", () => {
   const errs = (waitForFile) => checkScenario({ id: "wff", item: 0, steps: [{ name: "校验", do: "waitForFile", waitForFile }] });
   assert.ok(
