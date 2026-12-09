@@ -62,7 +62,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 评审 r3 tip `24857d7c` 上 quick `GATE RESULT: 13/13 PASS（SKIP 0）`、visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/reviews/fix-quote-nesting-layout-dec08/r3/gate-{quick,visual}.out`）；集成 visual 15/15（`.local/missions/batch-dec08/integ2-gate-visual.log`） |
 | native PASS | 不适用 | 纯渲染几何，判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`r3/tip-qlg-{chromium,webkit}.log`，各 10 passed）；未跑真机 WKWebView 场景 |
-| archived | 否：待归档（链序在 `fix-quote-list-indent-dec08` 之后） | — |
+| archived | 是 | 归档提交 `3b6bd7ed`；`--archived` PASS（1 条 MODIFIED / 19 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 37 passed, 0 failed (37 items)` |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -76,6 +76,10 @@
 
 **归档顺序**：本 change 是有序链 `fix-quote-list-indent-dec08` → `fix-quote-nesting-layout-dec08` 的第二环；前一环已归档（提交 `8cae8ecd`、`--archived` PASS）。
 
-### 归档后
+### 归档后 — 2026-12-09
 
-〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+- 归档提交：`3b6bd7ed`。
+- 包装器输出：`node scripts/openspec-archive.mjs fix-quote-nesting-layout-dec08` → `Task status: ✓ Complete`（Proposal 有非阻塞 warning：Why 段超 1000 字符）；`editor-live-preview: update`，`~ 1 modified`（`Totals: + 0, ~ 1, - 0, → 0`）；`Change 'fix-quote-nesting-layout-dec08' archived as '2026-12-09-fix-quote-nesting-layout-dec08'`。
+- 修链读数：`归档后修链 1 处（扫过 4 篇 Markdown / 1 条相对链接）`——`proposal.md:7：../../../docs/process/rendering-defect-contract-first.md → ../../../../docs/process/rendering-defect-contract-first.md`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived fix-quote-nesting-layout-dec08` → `PASS（1 条 MODIFIED，对比 19 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 37 passed, 0 failed (37 items)`。
