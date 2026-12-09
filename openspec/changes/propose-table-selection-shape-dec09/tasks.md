@@ -12,9 +12,9 @@
 - [x] 0.4 一手资料对照（prosemirror-tables / prosemirror-view 源码、Typora、Google Docs API、Emacs 手册、Obsidian 发布说明），读过的原文与未验证项见 design.md §8
 - [x] 0.4a 无首尾管道表的结构探针（r1 P1-1）：6 种表形态 × 6 种清空方式 = 36 个样本，直接清空 20 个失效、补竖线后 36 个通过；
       脚本与读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/structure-probe.ts` / `structure-probe-out.json`
+- [ ] 0.5 Alex 节点 1 裁决：方案本身 + 十个裁决点（design.md §11；第 9 点即 ADR 0009 是否 accepted，第 10 点是 r1 评审新增的无首尾竖线表）
 - [ ] 0.6 若 Alex 在裁决点 10 选推荐项（补竖线）：给 ADR 0003 §3「永不改写源文件格式」加一句指向 ADR 0009 Decision 4 的例外注记，
       随裁决点 10 一起送 Alex 过目（ADR 修订须 Alex 过目）；选其他选项则本条写明放弃理由
-- [ ] 0.5 Alex 节点 1 裁决：方案本身 + 十个裁决点（design.md §11；第 9 点即 ADR 0009 是否 accepted，第 10 点是 r1 评审新增的无首尾竖线表）
 
 0.3 读数（2026-12-09，提案期最后一次修订后）：`validate --all --strict` 输出 `Totals: 34 passed, 0 failed (34 items)`，退出码 0；
 `scripts/docs-check.sh` 输出 `docs-check: PASS`，退出码 0，其中 `openspec-archive-check: PASS（扫过 5 份 delta，15 条 MODIFIED，对比 276 段，无静默丢段…）`。
