@@ -1176,6 +1176,21 @@ test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / �
   );
 });
 
+test("do: editorWitness 静态校验：tag 安全字符集 + 场景内唯一 + declaredRoute 闭集合", () => {
+  const errs = (steps) => checkScenario({ id: "ew-check", item: 0, steps });
+  const witness = (tag, declaredRoute = "press_key") => ({ name: `w ${tag}`, do: "editorWitness", witness: { tag, declaredRoute } });
+  assert.deepEqual(errs([witness("w1-delete-r1")]), [], "合法 tag + declaredRoute 不报问题");
+  // tag 安全字符集：路径分隔符 / .. / 点开头都要挡（tag 直接拼进报告文件名）。
+  for (const tag of ["../escape", "a/b", "a\\b", ".hidden", "带空格"]) {
+    assert.ok(errs([witness(tag)]).some((p) => p.includes("字符集")), `tag ${JSON.stringify(tag)} 应报字符集问题`);
+  }
+  // 场景内 tag 唯一：同 tag 复用会静默拿到陈旧报告。
+  const dup = errs([witness("same", "press_key"), witness("same", "cgevent")]);
+  assert.ok(dup.some((p) => p.includes("重复")), `同 tag 应报重复：${JSON.stringify(dup)}`);
+  // declaredRoute 闭集合。
+  assert.ok(errs([witness("x1", "nope")]).some((p) => p.includes("declaredRoute")), "declaredRoute 非闭集合应报问题");
+});
+
 test("do: expectAppGone 静态校验：只判 runner 当前 pid，拒绝 pid / shell / 未知键与非正 timeout", () => {
   const scenario = (extra) => ({
     id: "gone",

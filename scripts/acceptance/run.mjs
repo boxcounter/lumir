@@ -838,6 +838,13 @@ async function main() {
       // `probe: partial-tree` 时才注入 driver / 端点；其它场景完全无感。
       if (scenario.probe === "partial-tree") process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE;
+      // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：只有含 `editorWitness` 动作的
+      // 场景才让 Vite 注入驱动 / 开 `/__lumir-acceptance-editor-witness`；其它场景完全无感。
+      const needsEditorWitness = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "editorWitness",
+      );
+      if (needsEditorWitness) process.env.LUMIR_ACCEPTANCE_EDITOR_WITNESS = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_EDITOR_WITNESS;
       // 合成 Web 验收 opt-in（change add-acceptance-web-build-dec09）：`web: synthetic` 的场景用
       // --features acceptance-web 起实例，并注入 LUMIR_ACCEPTANCE_WEB_ENDPOINTS 指向合成桩。
       // deepseek / tavily / targets 都指向同一桩端口（桩按路径分派）；后端选择仍只由 config 决定。
