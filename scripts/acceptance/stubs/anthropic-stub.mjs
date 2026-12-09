@@ -31,6 +31,17 @@ import { fileURLToPath } from "node:url";
 // （front-matter 没有端口占位符），覆盖端口时必须同步改场景里的 base_url。
 export const DEFAULT_PORT = 4631;
 
+/** 桩的身份 / 状态复位路由（2026-12-10）。
+ *
+ *  套件**不托管**本桩，桩进程会跨场景 / 跨 run 复用；它的**进程级状态**（缓存写读数、
+ *  STUB-OVERLOAD 计数）会把上一次 run 的读数带进本场——2026-12-10 全量 sweep 的 915 现场：
+ *  「cache_write_tokens 非零」的断言读到的其实是上一场留下的缓存前缀。runner 在场景起 app 之前
+ *  先 GET IDENTITY_PATH 确认「这是个自报身份的合成桩」，再 POST RESET_PATH 复位一次；不是桩的
+ *  端口不会被写状态。两条路由都是桩自己的诊断面，不参与 Messages 协议。 */
+export const STUB_ID = "anthropic-stub";
+export const IDENTITY_PATH = "/__stub";
+export const RESET_PATH = "/__reset";
+
 export const PREFIX_MISMATCH_MESSAGE =
   "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\".";
 
@@ -117,11 +128,14 @@ export function validateRequest(body, headers, issued, options = {}, issuedSeque
   return null;
 }
 
-let blockSeq = 0;
-
-function thinkingBlock(issued, text) {
-  blockSeq += 1;
-  const block = { type: "thinking", thinking: text, signature: `SIG-STUB-${String(blockSeq).padStart(4, "0")}==` };
+/** 思考块签名：按**块身份**取固定值，不按进程内序号。
+ *
+ *  签名会被验收场景逐字断言（915 的两条留存判据），而本桩的进程跨场景 / 跨 run 复用（套件不托管它）：
+ *  序号计数会让同一句话的签名随「这个桩进程服务过几次」漂成 0002+（2026-12-10 全量 sweep 的 915 现场——
+ *  断言写死 0001，桩却已发到 0002）。固定值让「场景断言的签名」=「本次 run 实际发出的签名」，
+ *  且不需要重置端点。签名仍是桩自己的不透明串，F11 的逐字节回带校验只看 issued 集合，不受影响。 */
+function thinkingBlock(issued, text, signature) {
+  const block = { type: "thinking", thinking: text, signature };
   issued.add(JSON.stringify(block));
   return block;
 }
@@ -157,8 +171,8 @@ function textTurn(body, state, text, thinking) {
 }
 
 function toolTurn(body, state, issued, sequences) {
-  const first = thinkingBlock(issued, "STUB-THINK-A 需要读两个文件。");
-  const second = thinkingBlock(issued, "STUB-THINK-B 第二个文件。");
+  const first = thinkingBlock(issued, "STUB-THINK-A 需要读两个文件。", "SIG-STUB-A==");
+  const second = thinkingBlock(issued, "STUB-THINK-B 第二个文件。", "SIG-STUB-B==");
   const events = [["message_start", { message: { id: "msg_stub", type: "message", role: "assistant", content: [], model: body.model, stop_reason: null, usage: { ...usageFor(body, state), output_tokens: 1 } } }]];
   const think = (index, block) => {
     events.push(["content_block_start", { index, content_block: { type: "thinking", thinking: "", signature: "" } }]);
@@ -208,6 +222,19 @@ export async function startStub({ port = 0, log = null, noKey = false } = {}) {
         res.writeHead(status, { "content-type": "application/json", "request-id": "req_stub_" + requests.length });
         res.end(JSON.stringify({ type: "error", error: { type, message }, request_id: "req_stub_" + requests.length }));
       };
+      // 诊断面（不参与 Messages 协议）：身份探针与进程级状态复位。只收 GET / POST，避免别的写法误触发。
+      if (req.method === "GET" && req.url === IDENTITY_PATH) {
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ stub: STUB_ID }));
+      }
+      if (req.method === "POST" && req.url === RESET_PATH) {
+        issued.clear();
+        sequences.length = 0;
+        seenTexts.clear();
+        state.cacheWritten = 0;
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ ok: true }));
+      }
       if (req.method !== "POST" || req.url !== "/v1/messages") return fail(404, "not_found_error", "no route " + req.url);
       const invalid = validateRequest(body, req.headers, issued, { noKey }, sequences);
       if (invalid) return fail(invalid.status, invalid.type, invalid.message);
@@ -224,7 +251,7 @@ export async function startStub({ port = 0, log = null, noKey = false } = {}) {
       res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req_stub_" + requests.length });
       if (key === "STUB-TOOLS" && !hasToolResult(body.messages)) return res.end(toolTurn(body, state, issued, sequences));
       if (hasToolResult(body.messages)) {
-        const closing = thinkingBlock(issued, "STUB-THINK-C 汇总。");
+        const closing = thinkingBlock(issued, "STUB-THINK-C 汇总。", "SIG-STUB-C==");
         sequences.push([blockKey(closing), "text"]);
         return res.end(textTurn(body, state, "STUB-FINAL 两个目录都看过了。", closing));
       }

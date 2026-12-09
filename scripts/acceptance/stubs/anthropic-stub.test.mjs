@@ -145,3 +145,26 @@ test("缓存 usage：带顶层 cache_control 时首次回 creation、其后回 r
     assert.equal(none.cache_read_input_tokens + none.cache_creation_input_tokens, 0);
   } finally { await stub.close(); }
 });
+
+// 跨场景复用的前提（change 2026-12-10 的 915 修复）：runner 靠 GET /__stub 认身份、POST /__reset 复位。
+// 身份探针不能随便给「像桩」的答案；复位必须把进程级状态清回「本场首次请求」形态——915 的
+// cache_write_tokens 非零断言依赖这一点（不清就读到上一场留下的缓存前缀）。
+test("诊断面：GET /__stub 自报身份；POST /__reset 清回首次请求形态（缓存写读数重新从 0 起算）", async () => {
+  const stub = await startStub();
+  try {
+    const who = await fetch(`http://127.0.0.1:${stub.port}/__stub`);
+    assert.equal(who.status, 200);
+    assert.equal((await who.json()).stub, "anthropic-stub");
+    const usageOf = (sse) => events(sse).find((e) => e.type === "message_start").message.usage;
+    const first = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
+    assert.ok(first.cache_creation_input_tokens > 0 && first.cache_read_input_tokens === 0);
+    const second = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
+    assert.ok(second.cache_read_input_tokens > 0);
+    const reset = await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "POST" });
+    assert.equal(reset.status, 200);
+    const third = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
+    assert.ok(third.cache_creation_input_tokens > 0 && third.cache_read_input_tokens === 0, "复位后回到首次请求形态");
+    // 反向对照：复位也清掉已发思考块的签发表——上一场的块不得再被当作「本桩发出过」。
+    assert.equal((await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "GET" })).status, 404, "GET 不触发复位");
+  } finally { await stub.close(); }
+});

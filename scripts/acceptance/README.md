@@ -1988,7 +1988,12 @@ Enter + ⌘S 保存），期望值来自 `tests/unit/editing-oracle-model.ts` �
 违规回 400，所以场景里「终答出现」就是客户端发送体合法的正观测。套件**不托管**它——跑场景 915 前先起：
 `node scripts/acceptance/stubs/anthropic-stub.mjs`（缺省端口 4631，避开 `LUMIR_ACCEPTANCE_PORT`；`--port` / 环境变量 `LUMIR_ANTHROPIC_STUB_PORT` 可改，但场景 915 的 `base_url` 写死端口、改端口须同步改场景；可加 `--log <jsonl>` 记录收到的请求体、`--no-key`）。
 **前置不成立会被 runner 挡住**：`config.harness.rawProviders.<id>.base_url` 指向 loopback 而端口未监听时，该场在起 app 之前判 INVALID（退出码 2，不落到 40s 超时的假 FAIL），提示给端点并指向本节；runner 的提示不写死任何桩的启动命令（换 provider 时那句话就会错）。
-重复运行前重启它（STUB-OVERLOAD 计数与缓存写状态是进程级的）。桩自身的规则由
+**跨场景状态由 runner 复位（2026-12-10）**：桩进程被场景 / 跑批复用，它的进程级状态（缓存写读数、
+STUB-OVERLOAD 计数）会串到下一场——915 的「缓存写读数非零」曾因此读到上一场留下的前缀。runner 在
+场景起 app 之前先 `GET /__stub` 确认身份（回 `{ "stub": "anthropic-stub" }`）再 `POST /__reset` 复位；
+不是桩的端口不做任何写入，两次请求都有 500ms 超时、失败静默。手动重启仍然可以，但不再是判据前提。
+思考块签名按**块身份**取固定值（STUB-THINK-A → `SIG-STUB-A==`），不随桩进程服务过几次 run 漂移，
+场景因此可以逐字断言它。桩自身的规则由
 `node --test scripts/acceptance/stubs/anthropic-stub.test.mjs` 钉死（挂在 `check-suite.sh` 里，每条违规 ⇒ 400 即反向必红）。
 桩只证明「客户端按文档规则发请求」，**不证明**真实端点接受——那归真实端点冒烟（需要 Alex 提供 Key，见该 change 的 tasks §8）。
 
