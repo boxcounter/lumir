@@ -12,6 +12,8 @@
 - [x] 0.4 一手资料对照（prosemirror-tables / prosemirror-view 源码、Typora、Google Docs API、Emacs 手册、Obsidian 发布说明），读过的原文与未验证项见 design.md §8
 - [x] 0.4a 无首尾管道表的结构探针（r1 P1-1）：6 种表形态 × 6 种清空方式 = 36 个样本，直接清空 20 个失效、补竖线后 36 个通过；
       脚本与读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/structure-probe.ts` / `structure-probe-out.json`
+- [ ] 0.6 若 Alex 在裁决点 10 选推荐项（补竖线）：给 ADR 0003 §3「永不改写源文件格式」加一句指向 ADR 0009 Decision 4 的例外注记，
+      随裁决点 10 一起送 Alex 过目（ADR 修订须 Alex 过目）；选其他选项则本条写明放弃理由
 - [ ] 0.5 Alex 节点 1 裁决：方案本身 + 十个裁决点（design.md §11；第 9 点即 ADR 0009 是否 accepted，第 10 点是 r1 评审新增的无首尾竖线表）
 
 0.3 读数（2026-12-09，提案期最后一次修订后）：`validate --all --strict` 输出 `Totals: 34 passed, 0 failed (34 items)`，退出码 0；
@@ -23,7 +25,8 @@
       dispatch「清空 + 收拢光标」，输入法是否在收拢后的位置组合、收拢与提交能否合成一个撤销步、取消能否撤回）；低风险备选（只 dispatch
       选区到左上格内容、不改文档）；拒绝退路（能否在输入法接手前拦下组合）。挂点在编辑器自己的 `domEventHandlers.keydown` /
       `compositionstart`（分发器对 IME keydown 整体放行）。探针用真机（当前 harness 的 computer use 能力）+ webkit-realua 两层；
-      主路径不可行时带三条路径的读数回节点 1
+      每条路径另测：WebKit 若在 `compositionstart` 之前已改 DOM、而组合回读事务被事务层兜底拒收，DOM 是否重新同步回 state
+      （不同步即视图 / 源码发散）；主路径不可行时带三条路径的读数回节点 1
 - [ ] 1.2 命令级命中条件（`commandGate`）不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）；命中时
       分发器 `preventDefault` 后 WebKit 不再改原生选区（真机 + webkit-realua）
 - [ ] 1.3 绘制路径选型实测：cell 整格着色用 cell 装饰 class（推荐）还是自定义 `layer()`；表格行上关掉
@@ -39,6 +42,8 @@
 - [ ] 2.2 单测：生成器覆盖 列数 × 对齐空白 × 首尾管道 × 短行补列 × 转义管道 × 容器前缀 × 端点位置（含管道符两侧
       零宽位、分隔行、行首尾管道之外、表格前后空行）× 方向；断言形状分类、cell 集合（含被包住的表）、线性部分边界（表格前后空行
       不进线性部分、表外端点在空行上时线性部分为空）与 P7（端点在表内的线性区间不含管道符 / 换行 / 分隔行 / 容器前缀字节）
+- [ ] 2.2b 单测：行首 / 行尾管道之外与容器前缀上的端点先钳进 cell 再判形状——同一格内为钳后区间的线性（`⌘⇧→` 从格内到行尾管道之后
+      得到「到这一格文字末尾」），`state.selection` 不被改写；分隔行上的端点成矩形
 - [ ] 2.2a 单测：空 cell 落点在 replace 区间内部，按 DOM 回读归一到 widget 边缘的两个位置时形状不变
 - [ ] 2.3 性能：只为选区两端所在的表建模型；1MB 文档 `⌘A` 下形状判定耗时读数进证据
 
@@ -67,10 +72,15 @@
 ## 6. 编辑入口
 
 - [ ] 6.0 `rg` 全部读 `state.selection` 的生产代码，逐处判定是否需要问形状，清单记进本条（design.md §5.3）
+- [ ] 6.0a 线性编辑改按形状区间执行（端点在表格行边缘时为钳后区间），不再直接用 `state.selection`
 - [ ] 6.1 原生输入闸门（`absorbNativeEdit`）按形状分派：键入、删除、Enter；矩形形状下未列出的 inputType 一律
       `preventDefault` 且不改文档（DOM 入口）
-- [ ] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合时拒收一切改文档、且不带矩形编辑 annotation 的事务
-      并提示；豁免撤销 / 重做与装载 / 外部同步；单测覆盖「直接 dispatch 未标记事务被拒收」「撤销放行」
+- [ ] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合、且改动区间与所涉表（第一张 `from` 到最后一张 `to`）相交时，
+      拒收不带矩形编辑 annotation 的事务并提示；表外写入照常落地、不提示；豁免按判据点名：`trustedLoad`、`backupRestore`；撤销 / 重做以
+      `filter: false` 天然绕过、不另写豁免。单测覆盖「直接 dispatch 碰表的未标记事务被拒收」「只改表外段落的未标记事务落地（模拟 URL 标题升级）」
+      「`trustedLoad` 重载与 `backupRestore` 恢复落地」「撤销放行」
+- [ ] 6.1d `src/editor-annotations.ts` 新增 `backupRestore` annotation，`src/save-controller.ts` 的崩溃备份恢复整篇替换带上它；
+      图片粘贴的「先落盘、后插入」在插入被拒时给出说明（竞态，design.md §4）
 - [ ] 6.1b 拖放：矩形 / 组合形状上阻止 `dragstart`；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径处置
 - [ ] 6.1c 结构后置校验：dispatch 前用同一 lezer GFM 解析器重新解析结果源码里该表所在的块并逐格比对；无首尾管道的行首格 / 末格被清空
       时按裁决点 10 的结论处置（推荐项：只给该行补对应一侧的竖线，再校验）；仍不通过则整次拒绝并提示
@@ -91,7 +101,7 @@
       断言 → 新期望（逐条见 design.md §9）
 - [ ] 7.2 `tests/unit/editor-transition-matrix.ts:145` 与 `:261`（撤销「paste × table-cell」的高风险族排除）、`tests/unit/editing-oracle-model.ts:425-436`：独立对照模型加入矩形
       语义与一份只覆盖 fixture 形态的最小表格切分（模型不 import 生产代码；同时删去「本模型 MUST NOT 复制第二份表格解析」注释，
-      理由见 design.md §7），选区维与第 ⑦ 高风险族
+      理由见 design.md §7），选区维与第 ⑦ 高风险族；线性期望按同一钳规则算（模型自带，不 import 生产判定）
 - [ ] 7.3 `tests/visual/scenes/logical-line-selection-nov30.spec.ts:305` 起的表格扩选：落点断言保留，补形状断言
 - [ ] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
 - [ ] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望，逐条改准。检索串按文件的真实写法（r1 P2-2：
