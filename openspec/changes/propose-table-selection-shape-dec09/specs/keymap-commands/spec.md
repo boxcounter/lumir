@@ -117,9 +117,9 @@ grid 表格行与跨块级 replace widget 是两条显式例外：表格行不�
 
 从逻辑行**行首**起按 k 次（方向任意，文档首 / 末行无相邻行时除外），选区 SHALL 恰好覆盖 k 个完整逻辑行；列表行缩进的操作行集从 state 选区按既有 `touchedLines` 规则导出，SHALL 恰好等于这 k 行——其中可写的列表行按既有行模型各缩进一次（代码块 / 表格 / 非列表行不写），软折行只计一行，MUST NOT 多取或少取一行；一次撤销 SHALL 还原。从行尾 / 行中起点起，anchor 所在行仍按既有 `touchedLines` 规则计入行集，其 band 只覆盖 anchor 到 head 的一段——这是既有选区与行模型口径，本 change MUST NOT 通过扩 band 或改行集来「对齐」。
 
-**grid 表格里的水平扩选**（change propose-table-selection-shape-dec09）：head 在 grid 表格 cell 内时，`⌃⇧F` / `⌃⇧B` SHALL 在本 cell 内容区内逐字素推进；head 已在本 cell 内容边缘、再按一次时 SHALL 一步越过对齐空白与隐藏管道符，落到相邻 cell 内容的近端（前进 → 下一 cell 内容起点，后退 → 上一 cell 内容末端），选区形状随之成为 cell 矩形；矩形形状下每按一次 head 移一个 cell，行首 / 行末 cell 再按不动，MUST NOT 折到相邻行。`⌃⇧A` / `⌃⇧E` 在矩形形状下把 head 移到所在行的首 / 末 cell；`⌥⇧F` / `⌥⇧B` 在 cell 内按词推进（不跨管道符），在矩形形状下与 `⌃⇧F` / `⌃⇧B` 同步长。扩选的 head MUST NOT 停在隐藏管道符两侧的零宽位（那里没有可测坐标，是 2026-12-09 整窗涂色现场的端点）。
+**grid 表格里的水平扩选**（change propose-table-selection-shape-dec09）：head 在 grid 表格 cell 内时，`⌃⇧F` / `⌃⇧B` SHALL 在本 cell 内容区内逐字素推进；head 已在本 cell 内容边缘、再按一次时 SHALL 一步越过对齐空白与隐藏管道符，落到相邻 cell 内容的近端（前进 → 下一 cell 内容起点，后退 → 上一 cell 内容末端），选区形状随之成为 cell 矩形；矩形形状下每按一次 head 移一个 cell，行首 / 行末 cell 再按不动，MUST NOT 折到相邻行。`⌃⇧A` / `⌃⇧E` 在矩形形状下把 head 移到所在行的首 / 末 cell；`⌥⇧F` / `⌥⇧B` 在 cell 内按词推进（不跨管道符），在矩形形状下与 `⌃⇧F` / `⌃⇧B` 同步长。线性形状下 head 的落点 SHALL 是可停靠位（「表格 cell 内的行尾落点与「可停靠」判据」）；矩形形状下 head 只标识所在 cell（紧贴管道符的表里相邻 cell 的内容起点本身就是管道符旁的零宽位），选中呈现与揭示滚动 MUST 取被覆盖 cell 的盒子、MUST NOT 取 head 的坐标——零宽位的坐标测量退化，是 2026-12-09 整窗涂色现场的机理。
 
-**`⇧` 方向键进统一键位表**：`Shift-ArrowLeft` / `Shift-ArrowRight` / `Shift-ArrowUp` / `Shift-ArrowDown` SHALL 各有一条绑定，分别归 `editor.extend-char-backward` / `editor.extend-char-forward` / `editor.extend-line-up` / `editor.extend-line-down`，并带命中条件：md 模式、且 head 在 grid 表格内或当前选区形状含 cell 矩形时命中；条件不满足时 MUST NOT 消费，交回原生——段落、列表、引用、callout 与 code 模式里的 `⇧` 方向键行为逐字节不变（这是本 change 对线性内容「不改判」的承诺面）。命中时 `⇧↑` / `⇧↓` 与 `⌃⇧P` / `⌃⇧N` 同一表格行路由；从表格末行 / 首行离开的那一步按逻辑行落点，与软折行无关（表格行本身不软折）。
+**`⇧` 方向键进统一键位表**：`Shift-ArrowLeft` / `Shift-ArrowRight` / `Shift-ArrowUp` / `Shift-ArrowDown` SHALL 各有一条绑定，分别归四条**新命令** `editor.table-extend-backward` / `editor.table-extend-forward` / `editor.table-extend-up` / `editor.table-extend-down`；它们在表格里的落点与 `⌃⇧B` / `⌃⇧F` / `⌃⇧P` / `⌃⇧N` 逐值相同（同一份实现）。为什么是新命令而不是给既有扩选命令多绑一个键：命中条件需要编辑器状态，只能走命令级命中条件（`KeymapContext.commandGate`，M240 先例，`[keys]` 重绑后的绑定没有 `when`），而命令级条件按命令生效——挂在 `editor.extend-char-forward` 上会让 `⌃⇧F` 在段落里一并失效。命中条件 SHALL 是：md 模式、可编辑或只读会话均可、且 head 所在的逻辑行是矩形且未降级的 grid 表格行（判据复用 `src/cell-geometry.ts` 的表格模型，与 grid Enter 同一份行相交规则）；条件不满足时 MUST NOT 消费，交回原生——段落、列表、引用、callout 与 code 模式里的 `⇧` 方向键行为逐字节不变，从表格外按 `⇧` 方向键进入表格的那一步同样走原生（落点可能是管道符旁的零宽位，形状仍按 `cellClamp` 的归属判定，绘制不依赖该落点的坐标）。这是本 change 对线性内容「不改判」的承诺面。命中时 `⇧↑` / `⇧↓` 与 `⌃⇧P` / `⌃⇧N` 同一表格行路由；从表格末行 / 首行离开的那一步按逻辑行落点（表格行本身不软折）。四条命令 SHALL 进键位查看面板与 `[keys]` 覆盖面，命中条件在面板详情里以一句人话说明（文案进 `文案-Copy.md`）。
 
 本 requirement 的编辑器逻辑行口径 MUST NOT 施加到 harness composer：composer 的 `⇧⌃N` / `⇧⌃P` 与 `⌃N` / `⌃P` 仍按 `harness` 的「composer 竖直移动的同列位口径」在渲染行之间移动 / 扩选（含软折行逐屏行），本 change MUST NOT 改变它。
 
@@ -183,10 +183,11 @@ grid 表格行与跨块级 replace widget 是两条显式例外：表格行不�
 #### Scenario: cell 内容边缘的下一次扩选升级为 cell 矩形
 
 - **WHEN** 在 `| cx | d | 甲 |` 所在的 grid 表格里，光标停在 `c` 之前，依次按 `⇧→` 五次（另一组输入用 `⌃⇧F`）
-- **THEN** 前两次 head 依次落在 `c` 之后、`x` 之后（线性范围 `cx`）；第三次 head 越过对齐空白与隐藏管道符落到 `d` 的内容起点，形状为 `cx`、`d` 两格的 cell 矩形；第四次扩到 `甲` 所在 cell；第五次不动（已是行末 cell）。全程 head 不落在隐藏管道符两侧的零宽位，`EditorState.doc` 逐字节不变
+- **THEN** 前两次 head 依次落在 `c` 之后、`x` 之后（线性范围 `cx`）；第三次 head 越过对齐空白与隐藏管道符落到 `d` 的内容起点，形状为 `cx`、`d` 两格的 cell 矩形；第四次扩到 `甲` 所在 cell；第五次不动（已是行末 cell）。每一步的选中呈现都落在被覆盖字形 / cell 的盒子并集之内（不出现整窗选中带），`EditorState.doc` 逐字节不变
 - **AND** 两组输入的每一步落点逐值相同；随后按 `⇧←` 逐格收缩，回到 `cx` 所在 cell 后按字素收缩
 
 #### Scenario: 表格外的 ⇧ 方向键仍走原生
 
 - **WHEN** 光标在段落、列表项、引用或 callout 里（不在 grid 表格内、当前选区形状不含 cell 矩形），按 `⇧→` / `⇧←` / `⇧↑` / `⇧↓`
-- **THEN** 统一键位表不消费这些按键（`defaultPrevented` 为假），选区由原生路径给出，结果与本 change 之前逐值相同
+- **THEN** 统一键位表不消费这些按键（`defaultPrevented` 为假），选区由原生路径给出，结果与本 change 之前逐值相同；`⌃⇧F` / `⌃⇧B` / `⌃⇧N` / `⌃⇧P` 在这些位置照旧由扩选命令接管（命中条件只挂在四条新命令上）
+- **AND** 光标在表格上方段落行尾按 `⇧↓` 进入表格的那一步同样不被消费；随后 head 已在表格行内，再按 `⇧↓` 由 `editor.table-extend-down` 接管
