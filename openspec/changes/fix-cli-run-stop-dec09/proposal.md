@@ -59,10 +59,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 〔commit hash；已合并写 merge hash〕 |
+| implemented | 是 | 实现提交 `e6fe5cee`（工作分支 `fix-cli-run-stop-dec09`） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | 〔GATE RESULT 原文行 + 退出码 + 日志〕 |
-| native PASS | 是 | 〔场景 916 + .local/acceptance/.../status.txt〕 |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（工作分支 `e6fe5cee`，`CARGO_TARGET_DIR` 复用主仓 target） |
+| native PASS | 否：待真机 | 场景 916 已写并 `--check` 静态校验通过；真机由 lead 跑，`.local/acceptance/.../916-harness-cli-run-stop/status.txt` 待落 |
 | archived | 否：待归档 | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
