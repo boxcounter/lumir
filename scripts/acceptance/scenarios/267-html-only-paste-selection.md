@@ -189,6 +189,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "notes/t.md", exact: "alpOMEGAbeta\n" }
     expect:
       - label: 盘上全文 = 粘贴后的精确结果
         file: { path: notes/t.md, exact: "alpOMEGAbeta\n" }

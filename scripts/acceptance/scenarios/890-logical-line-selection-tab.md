@@ -75,8 +75,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对逐行缩进
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "logical-line-tab.md", has: "/^  - ALPHA 这一条列表项/" }
     expect:
       - label: ALPHA 缩进一层（折行的逻辑行只动一次行首）
         file: { path: logical-line-tab.md, has: "/^  - ALPHA 这一条列表项/" }
@@ -105,8 +105,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对撤销还原
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "logical-line-tab.md", has: "/^- ALPHA 这一条列表项/" }
     expect:
       - label: 一次撤销把 ALPHA、BRAVO 两行一起还原（与原始基线逐字节相同）
         file: { path: logical-line-tab.md, unchangedSince: 原始基线 }

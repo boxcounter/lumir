@@ -32,8 +32,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对空项已创建
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-list.md", has: "/^- $/" }
     expect:
       - label: marker-only 行在场（`- `）——定位键（⌃N / ⌃E）与 Enter 都真的落了地
         file: { path: empty-line-list.md, has: '/^- $/' }
@@ -51,8 +51,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对退出形态
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-list.md", has: "/^- alpha$/" }
     expect:
       - label: marker-only 行已消失（标记被删去）
         file: { path: empty-line-list.md, not: '/^- $/' }
@@ -73,8 +73,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对（源码层判据）
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-list.md", has: "/^x$/" }
     expect:
       - label: 字符独占一行、位于**第 1 列**（`^x$`——源码里没有前导空白，命令层与渲染层都没有把该行改成列表项续行）
         file: { path: empty-line-list.md, has: '/^x$/' }

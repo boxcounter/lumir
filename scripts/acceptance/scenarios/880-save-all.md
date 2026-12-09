@@ -67,8 +67,13 @@ steps:
       - label: 本次操作不得被 busy 拒绝
         node: { role: AXStaticText, name: "^save-all-log .*g1:busy", present: false }
 
+  - name: 等 tabs-a.md 落盘
+    do: waitForFile
+    waitForFile: { path: "tabs-a.md", has: "SAVEALL-A" }
+  - name: 等 tabs-b.md 落盘
+    do: waitForFile
+    waitForFile: { path: "tabs-b.md", has: "SAVEALL-B" }
   - name: 两个标签的内容都真的落进了 vault（磁盘判据，不是「dirty 点消失」）
-    do: settle
     expect:
       - label: tabs-a 的修改已写盘
         file: { path: tabs-a.md, has: "SAVEALL-A" }

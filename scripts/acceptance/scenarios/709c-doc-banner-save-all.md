@@ -30,8 +30,8 @@ steps:
     do: click
     target: { role: AXButton, name: "全部保存" }
   - name: 等保存落地
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "plain.md", has: "PERSIST-SAVE-ALL" }
     expect:
       - shot: 全部保存之后
       - label: 内容已进 vault（横幅没有把保存说成失败）

@@ -58,6 +58,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（唯一写盘键）（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-indent-ordered.md", changedSince: "列表基线" }
     expect:
       - label: 盘上全文 = 精确合并（file.exact 是这条链唯一有区分度的全文判据）
         file: { path: list-indent-ordered.md, exact: "1. uno2. dos\n", changedSince: 列表基线 }
@@ -163,6 +166,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "links-wiki.md", changedSince: "wikilink 基线" }
     expect:
       - label: 盘上全文保留 wikilink 源码（`[[plain]]` 不得被 label 取代）
         file: { path: links-wiki.md, exact: "alpha[[plain]]\n\n第二段内容。\n", changedSince: wikilink 基线 }
@@ -271,6 +277,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "links-wiki.md", changedSince: "公式基线" }
     expect:
       - label: 盘上全文保留公式源码（不得写入渲染文本）
         file: { path: links-wiki.md, exact: "alpha$x$", changedSince: 公式基线 }

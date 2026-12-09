@@ -39,6 +39,9 @@ steps:
         ax: { has: "强制覆盖" }
       - label: 内存改动未丢失
         editor: { has: "MEM-EDIT" }
+  - name: 等 plain.md 落盘
+    do: waitForFile
+    waitForFile: { path: "plain.md", has: "磁盘被外部改写" }
   - name: 磁盘未被静默覆盖
     expect:
       - label: 冲突期间磁盘仍是外部内容（未被自动覆盖）

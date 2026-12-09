@@ -104,8 +104,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "notes.txt", has: "GUARD241" }
     expect:
       - label: 文本类照常落盘（护栏只挡二进制与非 UTF-8）
         file: { path: notes.txt, has: "GUARD241" }

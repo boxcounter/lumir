@@ -39,8 +39,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent-bare.md", changedSince: "裸空项基线" }
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条先红，负向断言不会空过
         file: { path: enter-indent-bare.md, changedSince: 裸空项基线 }
@@ -76,8 +76,8 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent-setext.md", changedSince: "setext基线" }
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）
         file: { path: enter-indent-setext.md, changedSince: setext基线 }

@@ -403,6 +403,76 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
   return out;
 }
 
+/** 保存动作的判据（静态 lint 用，2026-12-09）：⌘S、File → Save All、保存类对话框按钮。 */
+const SAVE_CHORD = /^(?:cmd|meta)\+s$/i;
+
+function isSaveStep(step) {
+  if (!step) return false;
+  const chords = [];
+  if (typeof step.key === "string") chords.push(step.key);
+  if (Array.isArray(step.keys)) chords.push(...step.keys.filter((k) => typeof k === "string"));
+  if (chords.some((c) => SAVE_CHORD.test(c.trim()))) return true;
+  if (step.do === "clickMenuItem" && typeof step.item === "string" && /^save(?:\s+all)?$/i.test(step.item.trim()))
+    return true;
+  if (step.do !== "click") return false;
+  const target = step.target?.name ?? step.target?.any;
+  return typeof target === "string" && /保存全部|全部保存|保存并|覆盖保存|另存为/.test(target);
+}
+
+const FILE_POSITIVE_KEYS = ["has", "exact", "changedSince"];
+
+/**
+ * 保存后的**正向** `file` 断言必须先 `do: waitForFile` 等同一个磁盘事实（2026-12-09）。
+ *
+ * 为什么：`⌘S` 的写盘是异步链路，断言读盘会抢跑。真机 266p 的现场（2026-12-09 20:58，
+ * `.local/acceptance/2026-12-09/266p-editor-witness-divergence/steps.md`）：编辑后文档与 dirty 都对，
+ * `⌘S` 后约 400ms 读盘仍是旧字节，下一条基线才看到写入落地——261/265/266/272 的间歇性失败是
+ * 判据时序，不是数据丢失。负向判据（`not` / `unchangedSince` / `mtimeUnchangedSince`）是「没写」
+ * 的缺席检查，不在此列。
+ *
+ * 窗口：保存动作之后到下一个非等待动作（含 record / 再次编辑 / 打开 / 点击）之前。窗口内每个
+ * 正向断言都要有一条同 path、同判据键的 `waitForFile`（窗口内同一 path 的 `changedSince` 可覆盖
+ * 随后的 `exact` / `has`，见下）；判据键取 `has` / `exact` / `changedSince` 三者，宁可多等一次
+ * 也不许直接读。
+ */
+function checkSaveResultWaits(steps, push) {
+  const idle = new Set(["sleep", "settle", "waitFor", "waitForFile"]);
+  let save = null;
+  for (const [i, step] of steps.entries()) {
+    const saveStep = isSaveStep(step);
+    // 先结算窗口：一个**改变状态**的动作（vaultWrite / 编辑 / 打开 / record…）之后，先前那次保存的
+    // 判定面已经结束；它自己的 expect 是这次动作的前置 / 结果，不应算到上一次保存头上。
+    if (!saveStep && step.do && !idle.has(step.do)) save = null;
+    if (saveStep) save = { index: i, waited: new Map() };
+    if (step.do === "waitForFile" && save) {
+      const spec = step.waitForFile ?? {};
+      if (typeof spec.path === "string") {
+        const keys = save.waited.get(spec.path) ?? new Set();
+        for (const k of FILE_POSITIVE_KEYS) if (spec[k] !== undefined) keys.add(k);
+        save.waited.set(spec.path, keys);
+      }
+    }
+    for (const [j, exp] of (Array.isArray(step.expect) ? step.expect : []).entries()) {
+      const spec = exp?.file;
+      if (!save || !spec || typeof spec.path !== "string") continue;
+      const positive = FILE_POSITIVE_KEYS.filter((k) => spec[k] !== undefined);
+      if (positive.length === 0) continue;
+      const waited = save.waited.get(spec.path) ?? new Set();
+      // `changedSince` 是「这次写盘已落地」的强见证：等到它成立后，exact / has 的内容由断言本身
+      // 负责——因此它覆盖同一 path 上的其余正向键（否则场景得把整篇 exact 的期望再抄进等待条件）。
+      const missing = positive.filter((k) => !waited.has(k) && !waited.has("changedSince"));
+      if (missing.length === 0) continue;
+      const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
+      const savedAt = `steps[${save.index}]${steps[save.index]?.name ? `(${steps[save.index].name})` : ""}`;
+      push(
+        `${at} expect[${j}] 的 file 正向断言（path=${spec.path}，判据 ${missing.join("/")}）在保存动作 ${savedAt} ` +
+          "之后没有先 do: waitForFile 等同一个磁盘事实——保存写入与断言读盘会抢跑；负向判据" +
+          "（not / unchangedSince / mtimeUnchangedSince）不受这条限制",
+      );
+    }
+  }
+}
+
 /** 静态校验一个场景，返回问题列表（空 = 通过）。 */
 export function checkScenario(scenario) {
   const problems = [];
@@ -980,16 +1050,29 @@ export function checkScenario(scenario) {
     }
     // `do: waitForFile`（M616）：轮询磁盘事实。形状写错会静默等到超时（或恒真）——按本套件
     // 「拼错即静默」的同一口径在这里挡：path 必填、至少一个判据、jsonl 值为标量、count 形状。
+    // 2026-12-09 补 `exact` / `changedSince`：保存后的正向磁盘断言必须先等同一个事实成立
+    // （`⌘S` 后立刻读盘会读到旧字节；同一条纪律的静态检查见 `checkSaveResultWaits`）。
     if (step.do === "waitForFile") {
       const spec = step.waitForFile;
-      if (!isPlainTable(spec)) push(`${at} do=waitForFile 需要对象 { path, has|jsonl|count, timeoutMs? }`);
+      if (!isPlainTable(spec))
+        push(`${at} do=waitForFile 需要对象 { path, has|jsonl|count|exact|changedSince, timeoutMs? }`);
       else {
         if (typeof spec.path !== "string" || spec.path === "")
           push(`${at} do=waitForFile 需要非空 path（与 file 断言同一路径口径）`);
-        if (spec.has === undefined && spec.jsonl === undefined && spec.count === undefined)
-          push(`${at} do=waitForFile 需要 has / jsonl / count 至少一项（判据不明确即无法判成立）`);
+        if (
+          spec.has === undefined &&
+          spec.jsonl === undefined &&
+          spec.count === undefined &&
+          spec.exact === undefined &&
+          spec.changedSince === undefined
+        )
+          push(`${at} do=waitForFile 需要 has / jsonl / count / exact / changedSince 至少一项（判据不明确即无法判成立）`);
         if (spec.has !== undefined && typeof spec.has !== "string")
           push(`${at} do=waitForFile 的 has 需要字符串（子串或 /…/ 正则，与 ax.has 同口径）`);
+        if (spec.exact !== undefined && typeof spec.exact !== "string")
+          push(`${at} do=waitForFile 的 exact 需要字符串（整篇逐字内容，允许空串），实际 ${JSON.stringify(spec.exact)}`);
+        if (spec.changedSince !== undefined && (typeof spec.changedSince !== "string" || spec.changedSince === ""))
+          push(`${at} do=waitForFile 的 changedSince 需要非空基线名（record 的 as），实际 ${JSON.stringify(spec.changedSince)}`);
         if (spec.count !== undefined) {
           const c = spec.count;
           if (!isPlainTable(c) || typeof c.pattern !== "string" || !Number.isInteger(c.exact) || c.exact < 0)
@@ -1004,8 +1087,8 @@ export function checkScenario(scenario) {
                 push(`${at} do=waitForFile 的 jsonl.${k} 需要标量，实际 ${JSON.stringify(v)}`);
         }
         for (const k of Object.keys(spec)) {
-          if (!["path", "has", "jsonl", "count"].includes(k))
-            push(`${at} do=waitForFile 的 waitForFile.${k} 未知键（拼错即静默不判，允许：path / has / jsonl / count）`);
+          if (!["path", "has", "jsonl", "count", "exact", "changedSince"].includes(k))
+            push(`${at} do=waitForFile 的 waitForFile.${k} 未知键（拼错即静默不判，允许：path / has / jsonl / count / exact / changedSince）`);
         }
       }
       pushBare(`${at} 的 waitForFile.has`, spec?.has);
@@ -1434,6 +1517,8 @@ export function checkScenario(scenario) {
     }
   }
   if (heldModifier !== null) push(`steps 末尾仍按住 Meta ${heldModifier}：必须有同侧 phase=up，finally 只作异常兜底`);
+  // 保存后的正向磁盘断言必须先用 waitForFile 等同一个事实（2026-12-09；现场见 checkSaveResultWaits）。
+  checkSaveResultWaits(scenario.steps ?? [], push);
   return problems;
 }
 
@@ -4036,14 +4121,30 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 某个日志事件」仍应直接读那份日志：等待与判定同源。
       //
       // 判据：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / glob 取 mtime 最新一份）；
-      // `has` / `jsonl` / `count` 可写多个，**同时成立**才返回；文件不存在 = 未成立（继续轮询）。
-      // 超时抛错（如实判 FAIL，不静默放过），成立时把次数与耗时记进证据。
+      // `has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回；文件不存在
+      // = 未成立（继续轮询）。`exact` / `changedSince`（2026-12-09）：保存后的正向磁盘断言必须先
+      // 等**同一个事实**成立——`⌘S` 的写盘与断言读盘会抢跑（真机 266p 实测：⌘S 后约 400ms 读到的
+      // 还是旧字节，下一条基线才看到写入落地）。
       const spec = step.waitForFile ?? {};
       if (typeof spec.path !== "string" || spec.path === "")
         throw new Error("do=waitForFile 需要非空 path（与 file 断言同一路径口径）");
-      if (spec.has === undefined && spec.jsonl === undefined && spec.count === undefined)
-        throw new Error("do=waitForFile 需要 has / jsonl / count 至少一项（否则等价于「等文件出现」，判据不明确）");
+      if (
+        spec.has === undefined &&
+        spec.jsonl === undefined &&
+        spec.count === undefined &&
+        spec.exact === undefined &&
+        spec.changedSince === undefined
+      )
+        throw new Error("do=waitForFile 需要 has / jsonl / count / exact / changedSince 至少一项（否则等价于「等文件出现」，判据不明确）");
       const has = spec.has === undefined ? null : matcher(spec.has);
+      const exact = spec.exact === undefined ? null : String(spec.exact);
+      const changedSince = spec.changedSince === undefined ? null : spec.changedSince;
+      if (changedSince !== null) {
+        const base = vars[changedSince];
+        if (!base) throw new Error(`do=waitForFile 的 changedSince 基线 ${changedSince} 未记录（先 do: record）`);
+        if (base.isDir)
+          throw new Error(`do=waitForFile 的 changedSince 基线 ${changedSince} 是目录：sha256 类判据对目录没有可观测量`);
+      }
       const count =
         spec.count === undefined
           ? null
@@ -4055,13 +4156,23 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       let last = `（${spec.path} 不存在）`;
       for (let attempt = 1; ; attempt += 1) {
         const file = await resolveSpecFile(spec.path);
-        const content = await readText(file).catch(() => null);
+        const info = await fileInfo(file);
+        const content = info && !info.isDir ? await readText(file).catch(() => null) : null;
         if (content !== null) {
           const detail = [];
           let ok = true;
           if (has !== null) {
             ok = has.test(content);
             detail.push(`has ${has.show}=${ok}`);
+          }
+          if (ok && exact !== null) {
+            ok = content === exact;
+            detail.push(`exact=${ok}（期望 ${exact.length} 字符，实际 ${content.length} 字符）`);
+          }
+          if (ok && changedSince !== null) {
+            const base = vars[changedSince];
+            ok = info.sha256 !== base.sha256;
+            detail.push(`changedSince ${base.sha256} -> ${info.sha256}=${ok}`);
           }
           if (ok && count !== null) {
             const n = content.split("\n").filter((line) => count.m.test(line)).length;

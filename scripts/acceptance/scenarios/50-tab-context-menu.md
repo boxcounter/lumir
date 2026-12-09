@@ -285,6 +285,13 @@ steps:
   - name: 选「保存并关闭」——落盘后关掉最后一个标签
     do: click
     target: { any: "保存并关闭" }
+  - name: 等 tabs-b.md 落盘
+    do: waitForFile
+    waitForFile: { path: "tabs-b.md", has: "DISK-VERSION" }
+  - name: 等 tabs-long.md 落盘
+    do: waitForFile
+    waitForFile: { path: "tabs-long.md", has: "ALL-GGG" }
+  - name: 选「保存并关闭」——落盘后关掉最后一个标签（落盘后）
     expect:
       - shot: 关闭全部标签之后
       - label: 标签栏清空

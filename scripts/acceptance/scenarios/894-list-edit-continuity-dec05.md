@@ -79,8 +79,8 @@ steps:
     keys: ["cmd+s", "cmd+s"]
 
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-split.md", changedSince: "顶层拆分前" }
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条先红
         file: { path: list-edit-split.md, changedSince: 顶层拆分前 }
@@ -112,8 +112,8 @@ steps:
     gapMs: 150
 
   - name: 还原后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-split.md", exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
     expect:
       - label: 一次 undo 逐字恢复按键前（空行消失、空首项消失）
         file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
@@ -169,8 +169,8 @@ steps:
     keys: ["cmd+s", "cmd+s"]
 
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-split-quote.md", changedSince: "组合拆分前" }
     expect:
       - label: 正观测：Enter 确实落地
         file: { path: list-edit-split-quote.md, changedSince: 组合拆分前 }
@@ -185,8 +185,8 @@ steps:
     keys: ["cmd+z", "cmd+s", "cmd+s"]
 
   - name: 还原后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-split-quote.md", exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
     expect:
       - label: 一次 undo 逐字恢复组合容器原文
         file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
@@ -239,8 +239,8 @@ steps:
     gapMs: 150
 
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-candidate.md", exact: "aaaa\n1.s" }
     expect:
       - label: 精确落盘：段落后无空格 `1.s` 逐字保存，未自动补空格
         file: { path: list-edit-candidate.md, exact: "aaaa\n1.s" }
@@ -300,6 +300,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-edit-candidate.md", exact: "aaaa\n1. s" }
     expect:
       - label: 精确落盘：`1. s`（首个分隔空白逐字保留，不吞不补）
         file: { path: list-edit-candidate.md, exact: "aaaa\n1. s" }
@@ -371,8 +374,8 @@ steps:
     keys: ["cmd+s", "cmd+s"]
 
   - name: 落盘后核对连续拆分
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-candidate.md", changedSince: "连续拆分前" }
     expect:
       - label: 正观测：三次 Enter 确实落地（文件被写过）——丢键时这条先红
         file: { path: list-edit-candidate.md, changedSince: 连续拆分前 }
@@ -394,8 +397,8 @@ steps:
     gapMs: 150
 
   - name: 还原后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-edit-candidate.md", exact: "1. \n2. \n3. alpha" }
     expect:
       - label: 一次 undo 只撤回最后一次拆分，前两个旧空项与正文逐字保留
         file: { path: list-edit-candidate.md, exact: "1. \n2. \n3. alpha" }

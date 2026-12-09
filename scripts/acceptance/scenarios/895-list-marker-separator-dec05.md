@@ -58,8 +58,8 @@ steps:
     gapMs: 150
 
   - name: 核对门控不改写字节
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1.\n\nz" }
     expect:
       - label: 活动 / 离开两态文档逐字不变
         file: { path: list-marker-separator.md, exact: "1.\n\nz" }
@@ -77,8 +77,8 @@ steps:
     gapMs: 150
 
   - name: 核对第 1 行逐字不变
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1.\n\nzx" }
     expect:
       - label: x 只落在第 3 行，`1.` 行未改写 / 未补空格
         file: { path: list-marker-separator.md, exact: "1.\n\nzx" }
@@ -118,6 +118,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1.s\n\nz" }
     expect:
       - label: 精确落盘：未自动补空格、未创建列表
         file: { path: list-marker-separator.md, exact: "1.s\n\nz" }
@@ -163,6 +166,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1. s\n\nz" }
     expect:
       - label: 精确落盘：`1. s`（首个分隔空白逐字保留）
         file: { path: list-marker-separator.md, exact: "1. s\n\nz" }
@@ -201,6 +207,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "2.s\n\nz" }
     expect:
       - label: 精确落盘：`2.s`（非 1 起号同样只认首个分隔空白）
         file: { path: list-marker-separator.md, exact: "2.s\n\nz" }
@@ -238,6 +247,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "9)s\n\nz" }
     expect:
       - label: 精确落盘：`9)s`（`)` 分隔符同构）
         file: { path: list-marker-separator.md, exact: "9)s\n\nz" }

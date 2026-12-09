@@ -131,6 +131,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 保存（唯一写盘键）（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-indent-ordered.md", changedSince: "文档基线" }
     expect:
       # 整篇逐字比较：保存链不做文本规范化（前端原样传 doc、Rust 原子写），
       # 因此 `file.exact` 是这条链唯一有区分度的全文判据（M832 新增的 `file.exact`）。

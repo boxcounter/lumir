@@ -129,6 +129,9 @@ steps:
   - name: 保存刚才的编辑，避免 dirty 状态污染后续老用户回归
     do: key
     key: "cmd+s"
+  - name: 保存刚才的编辑，避免 dirty 状态污染后续老用户回归（落盘后）
+    do: waitForFile
+    waitForFile: { path: "$vault-b/beta.md", has: "TIP-EDIT-877" }
     expect:
       - label: 编辑落盘（保存而非撤销，老用户空态仍无标签）
         file: { path: "$vault-b/beta.md", has: "TIP-EDIT-877" }

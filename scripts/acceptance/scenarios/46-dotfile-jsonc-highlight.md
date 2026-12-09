@@ -122,9 +122,9 @@ steps:
   - name: ⌘S 保存（chord 盲发不重试——丢键时下面的磁盘断言会红，按 README 复跑一次再判）
     do: key
     key: "cmd+s"
-  - name: 等 600ms（留一拍给 IPC 落盘；写盘只由 ⌘S 触发）后核对落盘
-    do: sleep
-    ms: 600
+  - name: 等 ⌘S 落盘后核对
+    do: waitForFile
+    waitForFile: { path: ".gitignore", has: "M233DOT" }
     expect:
       - label: 探针已落盘
         file: { path: .gitignore, has: "M233DOT" }
@@ -152,9 +152,9 @@ steps:
   - name: ⌘S 保存
     do: key
     key: "cmd+s"
-  - name: 等 600ms 后核对落盘
-    do: sleep
-    ms: 600
+  - name: 等 ⌘S 落盘后核对
+    do: waitForFile
+    waitForFile: { path: ".gitattributes", has: "M233ATTR" }
     expect:
       - label: 探针已落盘
         file: { path: .gitattributes, has: "M233ATTR" }
@@ -182,9 +182,9 @@ steps:
   - name: ⌘S 保存
     do: key
     key: "cmd+s"
-  - name: 等 600ms 后核对落盘
-    do: sleep
-    ms: 600
+  - name: 等 ⌘S 落盘后核对
+    do: waitForFile
+    waitForFile: { path: "x.jsonc", has: "M233JSON" }
     expect:
       - label: 探针已落盘
         file: { path: x.jsonc, has: "M233JSON" }

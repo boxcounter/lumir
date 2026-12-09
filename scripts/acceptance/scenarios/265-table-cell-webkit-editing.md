@@ -64,6 +64,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "table.md", changedSince: "表格基线" }
     expect:
       - label: 盘上全文 = 单个源字节插入（尾随对齐空白与管道原样保留）
         file:
@@ -133,6 +136,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "table.md", changedSince: "保存基线A" }
     expect:
       - label: 盘上全文 = 只删了首缘那一个空格（管道与其余行原样）
         file:
@@ -198,6 +204,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "table.md", changedSince: "保存基线B" }
     expect:
       - label: 盘上全文 = 只删了尾缘那一个空格（管道与其余行原样）
         file:
@@ -269,6 +278,9 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "table.md", changedSince: "保存基线C" }
     expect:
       - label: 盘上全文 = 表头单个源字节插入（对照数据 cell 同合同）
         file:

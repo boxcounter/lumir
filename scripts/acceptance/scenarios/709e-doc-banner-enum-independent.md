@@ -45,8 +45,8 @@ steps:
     do: click
     target: { role: AXButton, name: "全部保存" }
   - name: 等保存落地
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "plain.md", has: "PERSIST-ENUM-INDEPENDENT" }
     expect:
       - shot: 全部保存之后
       - label: 内容已进 vault

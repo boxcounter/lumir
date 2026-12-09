@@ -136,6 +136,9 @@ steps:
   - name: 保存
     do: key
     key: "cmd+s"
+  - name: 保存（落盘后）
+    do: waitForFile
+    waitForFile: { path: "$vault-b/note.md", exact: "M851-FIRST-RUN-NOTE" }
     expect:
       - label: 盘上字节逐字等于编辑模型终态
         file: { path: "$vault-b/note.md", exact: "M851-FIRST-RUN-NOTE" }
