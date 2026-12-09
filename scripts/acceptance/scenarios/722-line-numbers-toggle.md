@@ -7,8 +7,9 @@
 # 剪贴板拿到 `{path}:{line}` ⇒ gutter 在场；拿不到 ⇒ 不在场。它是本场景里唯一的在场判据，
 # MUST NOT 用截图人工目测代替（截图只作形态证据）。
 #
-# 坐标口径与场景 707 相同（md：AXTextArea bbox 的 dx:-0.015 / dy:0.01；code：dx:-0.112 /
-# dy:0.058），不在此重复解释——两处必须同步，改一处前先读 707 的文件头。
+# 坐标口径与场景 707 相同（md：AXTextArea bbox 的 dx:-0.015 / dy:0.01；code：**窗口根节点**
+# AXScrollArea 的 dx:0.205 / dy:0.108——code 模式的 AXTextArea bbox 口径随驱动而变，bbox 比例
+# 只能命中一边，理由与实测数字见 707 的文件头）。两处必须同步，改一处前先读 707 的文件头。
 #
 # 覆盖边界（如实登记）：
 #   - 双 pane 的同步在 chromium 层判（tests/visual/scenes/m281-goto-line.spec.ts）；本场景用
@@ -137,7 +138,7 @@ steps:
         ax: { has: "纯文本文件" }
   - name: 右键 code gutter 首行（code 系数）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（on 档 code gutter 常驻）
         clipboard: { exact: "block-copy.txt:1" }
@@ -159,7 +160,7 @@ steps:
     text: "LINENUMS-SENTINEL-OFF2"
   - name: off 档在 code 的原 gutter 位置右键
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板仍是哨兵（没有复制动作）
         clipboard: { has: "LINENUMS-SENTINEL-OFF2" }
@@ -187,7 +188,7 @@ steps:
         file: { path: env:config.json, has: "\"line_numbers\": \"on\"" }
   - name: 右键 code gutter 首行（钮点击的 oracle 复核）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（钮与命令同源 ⇒ gutter 已常驻）
         clipboard: { exact: "block-copy.txt:1" }
@@ -293,7 +294,7 @@ steps:
         ax: { has: "纯文本文件" }
   - name: 右键 code gutter 首行（后台标签切回已是新态）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（后台会话经 state 重配，不是切回时才补）
         clipboard: { exact: "block-copy.txt:1" }
