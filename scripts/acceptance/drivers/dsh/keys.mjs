@@ -21,7 +21,10 @@ const KEY_ALIASES = new Map([
   ["minus", "-"],
   ["equals", "="],
   ["plus", "+"],
+  // forward Delete（⌦）在套件场景里的两种写法：能力侧键码表叫 `del`，场景里出现过
+  // `forward_delete` 与 `forwarddelete`（无下划线）。别名收在驱动侧，不改场景语义。
   ["forward_delete", "del"],
+  ["forwarddelete", "del"],
 ]);
 
 /**

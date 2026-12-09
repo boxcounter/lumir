@@ -92,6 +92,9 @@ test("键名映射：chord 串 → 能力侧主键 + 修饰键数组（别名 mi
   assert.deepEqual(mapChord("space"), { key: "space", modifiers: [] });
   assert.deepEqual(mapChord("-"), { key: "-", modifiers: [] });
   assert.deepEqual(mapChord("Down"), { key: "Down", modifiers: [] });
+  // forward Delete 的两种场景写法都映射到能力侧 `del`（场景 265 写 `forwarddelete`）。
+  assert.deepEqual(mapChord("forwarddelete"), { key: "del", modifiers: [] });
+  assert.deepEqual(mapChord("forward_delete"), { key: "del", modifiers: [] });
 });
 
 test("键名映射反向必红：认不出的键名 / 修饰键必须抛错（不猜键码）", () => {
