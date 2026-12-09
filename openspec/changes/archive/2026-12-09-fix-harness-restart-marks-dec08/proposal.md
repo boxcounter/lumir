@@ -113,7 +113,7 @@
 | implemented | 是 | 方案 A（跨链种子）`bce060c6` + r1 `5f614a46` + r2 `ef7299d0` + r3 `65f18719`（基线 master `80914f7c`；单跳初版 `63c76bc4` 已被取代） |
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `65f18719`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-r3-fix.log`；cargo test `1376 passed; 0 failed; 1 ignored`）；`lazy_restore_tests` `31 passed`、`withdraw_tests` `35 passed`、`steer_tests` `25 passed`（同目录 `rust-*-r3.log`）；反向必红日志 `rust-red-*.log`（含 P2-1 / P2-3 / P2-4 各现场与种子三个校验子条件） |
-| native PASS | 否：待真机 | 场景 910 已扩展到 2 跳并按「恢复后 mock 游标归 0」重写（r1 P2-2）、「已停止」落位加负向前瞻（r2 P3-3），静态校验 PASS；真机跑批待编排方排期，证据落 `.local/acceptance/` |
+| native PASS | 是 | 场景 910 真机 PASS（lead 2026-12-09 11:39，DSH driver，dev flavour；`.local/acceptance/2026-12-09/910-harness-restart-marks/status.txt` = PASS，28 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`） |
 | archived | 否：待归档 | — |
 
 **门禁重跑说明（失败归因）**：
@@ -128,10 +128,14 @@
 - 一次 `docs-check.sh` 的「验收场景契约」检查偶发红：**待归因，无日志**（当时只留在终端输出，
   未落盘；同 tip 复跑 `docs-check-r2-tip.log` 与最终 gate 的 docs-check 均 PASS）。
 
-**归档前缺口（五要件未齐）**：独立 reviewer 评审（要件 2）；场景 910 真机跑批（要件 4 的
-native 证据）；归档队列条目（见 `docs/backlog.md`「归档跟踪队列」——本 change 的 native 项
-未勾，machine 判据不强制；四要件齐、backlog 卫生腾行后由编排方补条目并复跑 docs-check）。
-本 worker 只负责实现、单测 / 门禁与场景更新，不自行宣称归档就绪。
+**归档前（五要件）** — 2026-12-09：
 
-**归档顺序**：本 change 是有序链 `fix-steer-mark-dec08` → `fix-harness-restart-marks-dec08`
-的第二环，归档 MUST 在前一环归档并取得 `--archived` PASS 之后进行。
+1. **方案已批准**：节点 1 Alex 2026-12-08 原话见文首（「好，采纳你的建议。」+ 同日追加「采纳你的推荐方案 A。」）；实现 `bce060c6` + r1–r3 返修 `5f614a46`/`ef7299d0`/`65f18719` 均在批准范围内，实现期未扩 scope。
+2. **独立 reviewer**：r1–r3 changes-requested（P2-1/P2-2/P2-3/P2-4、P3 若干）→ r4 clean 绑 tip `eb2616b0`（merge hold 仅因 `scripts/acceptance/COVERAGE.md` 生成文件与 master 冲突，合并时重生成；`.local/reviews/fix-harness-restart-marks-dec08/review-r{1..4}.md`）；合并 `ad4b9226`。
+3. **tasks**：全部勾选（5.3 真机、6.3 队列条目、6.4 节点 2 记录本批勾选）。
+4. **门禁与真机证据**：machine PASS 见上表（`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）；native 910 真机 PASS（指针见上表 native PASS 行）。
+5. **规格对账**：harness 2 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档顺序**：本 change 是有序链 `fix-steer-mark-dec08` → `fix-harness-restart-marks-dec08` 的第二环；前一环已归档（提交 `0ee7f95e`、`--archived` PASS），本环据此归档。
+
+**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕

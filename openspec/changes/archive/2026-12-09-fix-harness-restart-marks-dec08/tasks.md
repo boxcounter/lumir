@@ -76,17 +76,17 @@
       从会话浮层恢复、断言两条标注按序落各自半截回答；再发一轮 → 二次重启 → 恢复派生文件，断言
       标注仍在（≥2 跳）
 - [x] 5.2 `node scripts/acceptance/coverage.mjs` 重生成 `COVERAGE.md`，`--check` 通过
-- [ ] 5.3 **待真机执行**：场景 910 在真实 WKWebView 下跑一遍（本 worker 不跑真机套件；编排方排真机
-      批跑，证据落 `.local/acceptance/`、native PASS 待补）
+- [x] 5.3 场景 910 真机 PASS（lead 2026-12-09 11:39，DSH driver，dev flavour；安装版未运行、无需暂停）：
+      证据 `.local/acceptance/2026-12-09/910-harness-restart-marks/status.txt` = PASS（28 断言，0 FAIL；
+      日志 `.local/missions/batch-dec08/native-run-1.log`）
 
 ## 6. 门禁与记录
 
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 6.2 `scripts/gate.sh quick` 通过（结果与退出码写进 mission 报告，不在此勾选里复述）
-- [ ] 6.3 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾的 change 的机器判据；本 change 的
-      native 项未勾，故 machine 判据不要求；归档前由编排方在 backlog 卫生腾行后补条目并复跑 docs-check）
-- [ ] 6.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released /
-      machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算
+- [x] 6.3 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾后 machine 判据要求；本批补条目）
+- [x] 6.4 节点 2 记录已按「节点 2：归档记录」五态表填写（见 proposal.md；native 910 真机 PASS、
+      reviewer r4 clean 绑 `eb2616b0`）
 
 ## 7. 评审 r1 处置（changes-requested，tip a8a672ea）
 
