@@ -64,13 +64,19 @@ steps:
         file: { path: var-highlight.js, unchangedSince: 磁盘基线 }
       - shot: 触发后（面板已关，底纹仍在）
 
-  - name: 切到不支持档的语言（.lua）：先确认编辑器换了文档
-    do: open
-    file: var-highlight.lua
-    marker: "local LIMIT = 1"
+  # 左栏**普通单击**在 multi-tabs 规格里是「就地换文件」：当前标签跟随换文档，搜索 StateField
+  # 刻意保留（src/editor.ts:3057-3060 的 loadedState 注释写明这是 M139 以来的既有行为）。隔离
+  # 每文件搜索态的是「新标签 = 新 EditorView」，所以这里用 ⌘-点击新开标签（与 14 / 883 / 722
+  # 同一真实指针 + 修饰键通道）；被测面回到 M254 的「按标签隔离」，不是「换文件清空查询」。
+  - name: 拿前台（⌘-点击走真实指针 + 修饰键通道，要求 Lumir 是 key window）
+    do: focusWindow
+    retries: 4
+  - name: ⌘-点击 var-highlight.lua（新标签，不是就地换文件）
+    do: click
+    target: { role: AXButton, name: "^var-highlight\\.lua$", modifiers: ["cmd"] }
     expect:
-      - label: 编辑器已装载
-        ax: { has: "local LIMIT = 1" }
+      - label: 编辑器已装载（新标签）
+        editor: { has: "local LIMIT = 1" }
 
   - name: 记下 lua 的编辑器基线
     do: recordEditor
@@ -114,13 +120,15 @@ steps:
       - label: 没有意外展开大纲浮层
         ax: { not: "⌃N⌃P 选择" }
 
-  - name: 切到 md 模式（同一段文本在 md 里是正文，不是代码）
-    do: open
-    file: var-highlight.md
-    marker: "变量高亮（md 对照）"
+  - name: 拿前台（⌘-点击前的前台纪律）
+    do: focusWindow
+    retries: 4
+  - name: ⌘-点击 var-highlight.md（新标签：同一段文本在 md 里是正文，不是代码）
+    do: click
+    target: { role: AXButton, name: "^var-highlight\\.md$", modifiers: ["cmd"] }
     expect:
-      - label: 编辑器已装载
-        ax: { has: "变量高亮（md 对照）" }
+      - label: 编辑器已装载（新标签）
+        editor: { has: "变量高亮（md 对照）" }
 
   - name: 建立编辑器焦点并把光标停在标题行（heading 的「# 」显露态随光标行变，基线与复验必须同一光标行）
     do: clickEditor
@@ -212,12 +220,14 @@ steps:
 同时覆盖注入前（空框 = 读屏名「查找」）与注入后（`= "limit"`）两个 AX 形态，与 `typeInNode` 的回读
 口径一致。
 
-**查询词按标签重敲，不跨标签沿用（M266 对齐 M254）**：旧写法假设「搜索状态跨文件保留」，那建立在
-M254 之前「单击树文件 = 预览意图、就地替换同一个标签（同一个 `EditorView`）」之上；预览机制退场后
-每个文件都是**新标签 = 新 `EditorView`**，CM 的 search state 因此是空的——M256 现场里 lua / md
-两段的 `AXTextField (查找)` 没有 Value（对照 js 段的 `= "limit"`）就是这个。旧断言把产品的正常语义判红，
-现按事实改正：每个文件段先断言「查询为空（`0/0`）」这一**正观测**，再重敲一遍查询词。三段落的通道
-因此完全同形，落点证据（查询词 + 计数）也都还在。
+**查询词按标签重敲，不跨标签沿用（M266 对齐 M254；2026-12-10 修正切换通道）**：M254 之后每个
+**新标签**各自持搜索状态。但 improve-file-open-harness-affordance-nov26 起，左栏**普通单击**按
+`openspec/specs/multi-tabs/spec.md` 的「打开语义」改为浏览器式「就地换文件」：当前标签跟随换文档，
+搜索查询是 StateField，因此**刻意保留**（`src/editor.ts:3057-3060` 的 `loadedState` 注释写明这是
+M139 以来的既有行为）。旧写法用 `open`（= 普通单击）却断言「换文件后查询为空」，那是与当前规格
+脱节的 oracle，不是产品缺陷。现改为 **⌘-点击新开标签**（与场景 14 / 883 / 722 同一条真实指针 +
+修饰键通道），把被测面收回到「每标签独立搜索态」：每个文件段先断言「查询为空（`0/0`）」这一
+**正观测**，再重敲一遍查询词。三段落的通道因此完全同形，落点证据（查询词 + 计数）也都还在。
 
 **为什么不走「⌥⇧F 扩选 → ⌘F 带查询词」那条既有写法**：M198 实测（两轮真机）该组合在本机注入链路
 上**不落地**——`⌃E/⌃A/⌃N` 这类 ⌃ 组合正常生效（光标确实移到了末行，截图为证），而 `⌥⇧F` 之后 ⌘F
