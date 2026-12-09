@@ -269,7 +269,10 @@ steps:
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 逐字键入完整 Skill 名 acc-skill-05
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/acc-skill-05" }
+    # 定位正则必须同时命中**注入前**（保留值 "/acc-skill-10"）与**注入后**（"/acc-skill-05"）
+    # 两种形态：typeInNode 在注入前就按同一 target 找节点（drive.mjs 的 resolve），
+    # 只写目标值会在保留值形态上「找不到目标节点」。
+    target: { role: AXTextArea, name: "问点什么|/acc-skill-(05|10)" }
     text: "/acc-skill-05"
     replace: true
     expect:
@@ -307,6 +310,7 @@ steps:
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 打开 Shift+Arrow 对照候选
     do: typeInNode
+    # 注入前保留值 "/acc-skill-05 x" 与注入后 "/acc-skill" 都命中这一条（子串）。
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
     text: "/acc-skill"
     replace: true
@@ -339,7 +343,8 @@ steps:
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 打开 Ctrl+Shift 对照候选
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
+    # 同上：注入前保留值 "z"，注入后 "/acc-skill"。
+    target: { role: AXTextArea, name: "问点什么|/acc-skill|^z$" }
     text: "/acc-skill"
     replace: true
   - name: Ctrl+Shift+P 关闭候选但保留原生扩选
@@ -369,7 +374,8 @@ steps:
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 打开 Meta 对照候选
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
+    # 注入前是 Ctrl+Shift 段留下的 "z"，注入后是 "/acc-skill"——两态都要能解析。
+    target: { role: AXTextArea, name: "问点什么|/acc-skill|^z$" }
     text: "/acc-skill"
     replace: true
   - name: Meta+N 不关闭候选，截图保留真实高亮状态
@@ -458,7 +464,8 @@ steps:
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 键入 /tmp，唯一候选高亮即可接受
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/tmp" }
+    # 注入前是 20% 窄 pane 留下的 "/acc-skill"，注入后是 "/tmp"——两态都要能解析。
+    target: { role: AXTextArea, name: "问点什么|/tmp|/acc-skill" }
     text: "/tmp"
     replace: true
     expect:
@@ -597,8 +604,10 @@ change `preserve-composer-across-sessions-nov26`（Alex 2026-11-26「采纳」�
 「新建会话保留输入区」）。本场景写于该 change 之前，多个段落假设「新建会话后是空 composer」——
 2026-12-09 全量 sweep 因此在第一个「再次聚焦空 composer」上判红（按占位句找 AXTextArea，而此刻值还在）。
 
-修法只动**前置**、不动判据：聚焦步的定位改成「占位句或上一步的保留值」双形态；随后的 `typeInNode`
-加 `replace: true`（先全选再注入），把保留值清掉再打字。这等价于旧假设的初始态，场景判据（候选、
-导航、ref、编辑器未变）一条未改；「新建会话保留输入区」这一行为本身由场景 878 判定，本场景不重复。
+修法只动**前置**、不动判据：聚焦步**与** `typeInNode` 的定位都改成「占位句或上一步的保留值」双
+形态（`typeInNode` 在注入前就按同一 target 找节点，只写注入后的目标值会在保留值形态上「找不到
+目标节点」）；随后 `typeInNode` 加 `replace: true`（先全选再注入），把保留值清掉再打字。
+这等价于旧假设的初始态，场景判据（候选、导航、ref、编辑器未变）一条未改；「新建会话保留输入区」
+这一行为本身由场景 878 判定，本场景不重复。
 
 所有 Skill 与描述均为合成 fixture，不读取真实配置或真实 vault。

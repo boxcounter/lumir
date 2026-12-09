@@ -4256,6 +4256,7 @@ test("keysTarget：combobox 注入后候选行抢走 focused，回读仍按注�
     name: "按路径快速打开文件",
     nth: 0,
     roleNth: 0,
+    bbox: { x: 27, w: 299 },
   });
 
   // 对照：注入后的快照里 focused 已经挪到候选行——旧口径选中的正是它（缺陷形态本身），
@@ -4328,6 +4329,26 @@ test("resolveKeysTarget：同位的节点名字还在（换了人）时容错分
     "- [249] AXTextArea (另一块输入区) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
   ]);
   assert.equal(resolveKeysTarget(replaced, target.identity), null);
+});
+
+test("resolveKeysTarget：容错分支要求同位的控件盒 x / w 一致（P3-3 的位置约束）", () => {
+  const before = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  const target = keysTarget(before);
+  // 同位换成一个**无名**但盒子明显不同的文本区（x 差 200pt）：不是同一次「占位名消失」的转换。
+  const shifted = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    '- [249] AXTextArea = "qqmark" @1477,1106 722×128 actions=[AXPress]',
+  ]);
+  assert.equal(resolveKeysTarget(shifted, target.identity), null);
+  // 对照：盒子一致时（高度可以变）仍回退成功。
+  const same = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    '- [249] AXTextArea = "qqmark" @1277,1106 722×180 actions=[AXPress]',
+  ]);
+  assert.equal(resolveKeysTarget(same, target.identity)?.value, "qqmark");
 });
 
 test("resolveKeysTarget：非文本宿主的身份消失时不走容错分支", () => {

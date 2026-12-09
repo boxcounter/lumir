@@ -49,11 +49,13 @@ steps:
   # DSH 驱动不给 AXStaticText bbox（ax-render 的 bbox 口径：静态文本 / group / row / cell 一律
   # 不给），代码块的两行文本又聚合成**单个** AXStaticText ⇒ 按文本节点 hover 找不到落点
   # （2026-12-09 sweep 的 223 现场）。改用 anchor 形态：锚在同一消息里**有 bbox** 的表格上，
-  # 按窗口点偏移进代码块（读数额：表格 @735,255 185×66，代码块竖带 ≈181–231，锚点右缘中点
-  # x=920 / y=288）。判据不变——hover 后全屏钮进 AX 树。
+  # 按窗口点偏移进代码块（读数额：表格 @735,255 185×66；代码块框竖向 ≈188.7–246.7pt、横向
+  # ≈735–1184pt；锚点右缘中点 x=920 / y=288，偏移 (-20,-70) ⇒ (900,218)，接近框竖向中线）。
+  # 判据不变——hover 后全屏钮进 AX 树。落点偏了只会**假红**（悬停到表格只会唤出「放大查看
+  # 表格」，悬停到空白什么都不出现），不会假绿。
   - name: 悬停代码块（hover 是钮浮现的唯一通道；锚在表格上向上偏移进代码块）
     do: hover
-    target: { anchor: { role: AXTable, nth: 0 }, offsetX: -20, offsetY: -88 }
+    target: { anchor: { role: AXTable, nth: 0 }, offsetX: -20, offsetY: -70 }
     retries: 4
     expect:
       - label: 悬停后全屏钮进 AX 树（钮已浮现——入口是被 hover 唤出来的）

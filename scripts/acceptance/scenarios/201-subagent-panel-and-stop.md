@@ -100,21 +100,25 @@ steps:
         ax: { not: "/任务.*个运行中/" }
       - shot: 03-停止后
 
+  # 日志断言必须钉住 **agent**（file.jsonl 判据，字段序无关）：只断「有一条 aborted、有一条
+  # completed」时，若停止钮点错行停了 beta，两条照样 PASS——那是假绿。alpha 先出、停止钮
+  # 命中的是第一行，aborted 必须落在 alpha 上；completed 钉 beta。
   - name: 等两条终态落日志（被停的 run 在下一个检查点收敛）
     do: sleep
     ms: 2000
     expect:
-      - label: 被停止的 run 收敛为 aborted（不触发唤醒）
-        file: { path: "env:logs/*.jsonl", has: '/"event":"subagent_finished".*"status":"aborted"/' }
-      - label: 另一个 run 照常完成（只停它，不影响兄弟 run）
-        file: { path: "env:logs/*.jsonl", has: '/"event":"subagent_finished".*"status":"completed"/' }
+      - label: 被停止的 run 收敛为 aborted（不触发唤醒；被停的必须是 alpha）
+        file: { path: "env:logs/*.jsonl", jsonl: { event: subagent_finished, agent: alpha, status: aborted } }
+      - label: 另一个 run 照常完成（只停它，不影响兄弟 run；完成的是 beta）
+        file: { path: "env:logs/*.jsonl", jsonl: { event: subagent_finished, agent: beta, status: completed } }
 ---
 
 # 201 —— 8.19 任务面板可见 + 停止单个 run
 
-两个前台 run 并行（各自先做一次 `vault_read`，首响应 `delay_ms: 8000` 撑出可见窗口——这个
-窗口里要完成「等两行出现 → 展开行详情 → 截图 → 点停止」，2.5s 时展开 + settle + 截图就已把点击
-推到 run 结束之后，停止路径因此判不出 aborted）。判据：
-控制区标题与两行读数（AX）、子运行工具行不进主 transcript、展开行给出详情与「停止」、
-停止一个只让它自己 `aborted` 而兄弟 run 照常 `completed`。M822 起行读数为「状态词 + 用时」，
-轮次不再当进度读数。
+两个前台 run 并行（各自先做一次 `vault_read`：首响应 `delay_ms: 8000` 撑出可见窗口；**最终
+回复也 `delay_ms: 8000`**——「用时」只在第 2 轮开头的进度事件之后才渲染，没有这段延迟时第 2 轮
+毫秒级完成、等到达「用时」已无 run 可停（2026-12-09 sweep 的 201 现场 + 评审 r1 P1-2 的推导））。
+判据：控制区标题与两行读数（AX）、子运行工具行不进主 transcript、展开行给出详情与「停止」、
+停止**alpha**只让它自己 `aborted` 而**beta** 照常 `completed`（日志断言钉住 agent，字段序无关——
+只断「有一条 aborted、有一条 completed」会让「点错行停了 beta」也 PASS）。M822 起行读数为
+「状态词 + 用时」，轮次不再当进度读数。

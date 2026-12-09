@@ -116,9 +116,12 @@ steps:
         ax: { not: "/AXCheckBox \\(对话面板\\)/" }
   # hover 通道对标题栏无解：toggle 的 bbox @1158,6 30×29 落在窗口顶部「可点击安全带」外，
   # 套件 hover 会先拒绝标题栏、再滚 6 次也滚不动（2026-12-09 sweep 的 883 现场）。而「hover
-  # 提示」在 AX 里就是 toggle 的 help（能力侧对同值字段去重后由驱动按同值补回），不真 hover
-  # 也读得到；判据改成钉住这条 help 的**逐字段形态**（Value + bbox + help 三段），与只匹配
-  # 可访问名区分——旧写法 `ax.has "Harness 面板"` 被可访问名恒满足，本来就没有区分度。
+  # 提示」在 AX 里就是 toggle 的 help，不真 hover 也读得到。判据钉住 help 的**逐字段形态**：
+  # ① `Value: 0` 钉住收起态；② help 必须逐字等于可访问名「Harness 面板」——状态后缀
+  # （「Harness 面板 · 处理中」）或旧措辞与名字**不同值**，驱动会如实渲染，照样判红。
+  # **已知边界**：DSH 驱动在能力侧不给 help 时按可访问名补一条同值 help（HELP_FROM_LABEL_ROLES
+  # 含 AXCheckBox），它分不清「同值被去重」与「根本没有 title」——因此「title 被删掉」这一种
+  # 回归在 DSH 下不可判；原生 tooltip 是否真的弹出来也不在任何机器判据里（旧写法同样没判）。
   - name: hover 提示（AX help）逐字是 Harness 面板（不真 hover：标题栏不在安全带内）
     do: settle
     expect:
@@ -156,3 +159,8 @@ painted，见 `scripts/acceptance/README.md` 的断言表）。坐标点击是�
 - 普通点击替换一个 **dirty** 标签会丢未保存内容（既有 `openFile("current")` 没有 dirty
   守卫）。本场景刻意先切到一个干净标签再收尾，不把那条风险固化成期望；风险本身交
   tower / Alex 裁决是否另立项。
+- **toggle 的 hover 提示在 DSH 驱动下只能判「等于可访问名」**：能力侧对同值字段去重、驱动
+  对 `AXCheckBox` 按可访问名补一条同值 help，因此「产品把 `toggleButton.title` 删掉」这一种
+  回归不可判（补出来的 help 仍等于名字）。本场景的 help 断言只对「提示与名字不同值」的漂移
+  （状态后缀 / 旧措辞）有区分度；原生 tooltip 是否真的弹出、显示位置手感不在机器判据里
+  （旧写法 `ax.has "Harness 面板"` 被可访问名恒满足，同样没判过这一层）。

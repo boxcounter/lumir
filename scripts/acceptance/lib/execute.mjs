@@ -2694,7 +2694,13 @@ export function keysTarget(ax) {
   // role 内的文档序序号（跨「稳定名」数）：占位名 → 值 的转换会让可访问名消失（见
   // resolveKeysTarget 的容错分支），那一刻只有它在同 role 节点里的位置还是稳定的。
   const roleNth = ax.nodes.filter((n) => n.role === node.role).indexOf(node);
-  return { kind, value: keysTargetValue(node, kind), identity: { kind, role: node.role, name, nth, roleNth } };
+  // 控件盒的 x / w（有 bbox 时）：容错回退拿它当**位置约束**（高度随内容长，不记）。
+  const bbox = node.bbox ? { x: node.bbox.x, w: node.bbox.w } : null;
+  return {
+    kind,
+    value: keysTargetValue(node, kind),
+    identity: { kind, role: node.role, name, nth, roleNth, bbox },
+  };
 }
 
 /**
@@ -2715,7 +2721,14 @@ export function resolveKeysTarget(ax, identity) {
     // （模态替换 / 面板重建）不是同一次转换，仍判 FAIL；非文本宿主一律不回退。
     const sameRole = ax.nodes.filter((n) => n.role === identity.role);
     const candidate = sameRole[identity.roleNth] ?? null;
-    if (candidate && keysTargetName(candidate) === null) node = candidate;
+    // 位置约束（评审 r1 P3-3）：同 role 序列里若在原节点之前插进另一个无名文本区，单看序号
+    // 会落到别人身上。占位名 → 值 的转换不动控件盒的 x / w（高度会随内容长），两边都有
+    // bbox 时要求一致（容差 2pt）；一侧没有 bbox 时退回名字判据——读不到不冒充成约束。
+    const sameBox =
+      !identity.bbox || !candidate?.bbox
+        ? true
+        : Math.abs(identity.bbox.x - candidate.bbox.x) <= 2 && Math.abs(identity.bbox.w - candidate.bbox.w) <= 2;
+    if (candidate && keysTargetName(candidate) === null && sameBox) node = candidate;
   }
   if (!node) return null;
   const kind = keysTargetKind(node);

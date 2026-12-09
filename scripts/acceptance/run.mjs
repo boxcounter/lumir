@@ -883,13 +883,15 @@ async function main() {
       }
       // 场景声明的**本机** rawProvider 端点（如 915 的 anthropic 桩）必须已在监听：套件不托管
       // 这些桩，缺了只会在场景的 waitFor 上超时，读起来像产品缺陷。起跑前如实报前置不成立
-      // （整场 INVALID），并把起桩命令写进提示（2026-12-09 全量 sweep 的 915 现场）。
+      // （整场 INVALID），提示只给端点、指向 README「本地桩端点」节（2026-12-09 sweep 的 915）。
       for (const ep of localProviderEndpoints(scenario.config)) {
         if (await probeTcpPort(ep.port, { host: ep.host })) continue;
+        // 提示只给**场景声明的端点**，不写死任何桩的启动命令：换一个 loopback provider 时，
+        // 写死的那条命令就是错的（评审 r1 P3-4）。各桩的启动方式在 README「本地桩端点」节。
         throw new InfraError(
           `场景 ${scenario.id} 依赖本地端点 ${ep.url}（config.harness.rawProviders.${ep.id}），` +
-            `但 ${ep.host}:${ep.port} 没有在监听。套件不托管这个桩：先起它再复跑——` +
-            "node scripts/acceptance/stubs/anthropic-stub.mjs（缺省端口 4631；改端口须同步改场景的 base_url）。" +
+            `但 ${ep.host}:${ep.port} 没有在监听。套件不托管本地桩：先起该端点对应的桩再复跑` +
+            "（启动方式见 scripts/acceptance/README.md 的「本地桩端点」一节）。" +
             "本次读数不用于判产品缺陷",
         );
       }
