@@ -240,6 +240,13 @@ Tavily 与 DeepSeek 之间切后请求改走所选后端）此前只由 Rust `we
 或误路由会让计数变 2 而判红。切后端用 `configWrite` 的 `harness` 整表透传（与 front-matter
 `config.harness` 同形状），见场景 913。
 
+**合成 Key 是必需的**（验收 executor 只在 `resolve_web_provider` 通过后才被用）：Tavily 阶段 config
+给非空 `web_access.tavily.api_key`，DeepSeek 阶段给一条 `preset=deepseek` + 非空 `api_key` + official
+`base_url` 的 `rawProviders` 条目，否则在触达合成桩之前就 `web_provider_unconfigured`。`approval`
+缺省 `allow_all`，不产 Ask 卡。`web: synthetic` 场景的 feature 与合成端点会在 `run.log` 落一条
+`WEB-ACCEPTANCE features=acceptance-web endpoint=…`，供「feature 是否真生效」复盘；场景 913 另在
+第一阶段末尾断言桩日志已含 `tavily-search` 作正观测（漏传 feature 时桩日志为空、该断言判红）。
+
 ### 实例 flavour：dev（缺省）/ bundle（通知点击链路）
 
 缺省起 `pnpm tauri dev`（dev flavour）。**通知点击回调在 dev flavour 下验不到**：dev 档按

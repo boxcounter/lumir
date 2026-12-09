@@ -40,20 +40,34 @@ startStub({ port = 0, log }) 返回 { server, port, requests, reset, close }；r
 
 关键点：桩日志在场景开始前重置一次，场景内部的 configWrite 重启不重置——「切 DeepSeek 后零新增 Tavily」靠同一份累计日志的 count 精确 =1 钉住（若有任何一次误回落 / 误路由，计数会变 2 而判红）。
 
-## 5. 后端切换：configWrite 的 harness 整表透传
+## 5. 合成 Key 与后端切换（configuration_error 先于验收 executor）
 
-切后端需要把 config.harness.web_access.backend 从 tavily 改成 deepseek 并重启。configWrite 现有具名键不含 web_access，故新增 harness 整表透传（与 front-matter config.harness 同形状、走同一个 writeConfig 装配）：
+验收装配的 executor 只在 `execute()` 里被使用；而在它之前，`configuration_error()` 先跑
+`resolve_web_provider`——backend 选中的后端在 config 里解析不出来时，直接 `web_provider_unconfigured`，
+合成桩连一个请求都收不到（2026-12-09 首跑现场）。因此场景 config MUST 让所选后端可解析：
+
+- Tavily：`web_access.tavily.api_key` 非空（合成占位，如 tvly-acceptance-dummy；验收 executor 内部
+  用自己的 TAVILY_ACCEPTANCE_API_KEY，config 的 key 只用于通过 resolve_tavily 的非空检查）。
+- DeepSeek：`providers` 里恰好一条 preset=deepseek + 非空 api_key + official base_url
+  （对应 web_acceptance.rs 的 test_provider(Deepseek)）。approval 缺省 allow_all，不产 Ask 卡。
+
+切后端用 configWrite 的 harness 整表透传（与 front-matter config.harness 同形状、同一个 writeConfig 装配）：
 
 ```yaml
 - do: configWrite
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-web-synthetic-deepseek.json"
+    rawProviders:
+      deepseek:
+        preset: deepseek
+        api_key: "acceptance-dummy"
+        base_url: "https://api.deepseek.com"
     web_access:
       backend: deepseek
 ```
 
-$fixtures 在 loadScenario 已替换为绝对路径；writeConfig 的 harness 装配把 provider: mock + fixture 落成 providers.mock、web_access 整表直落。缺省不写 harness = 本步不动 harness（既有 configWrite 行为一字不变）。
+$fixtures 在 loadScenario 已替换为绝对路径；writeConfig 的 harness 装配把 provider: mock + fixture 落成 providers.mock、rawProviders.deepseek 并进 providers、web_access 整表直落。缺省不写 harness = 本步不动 harness（既有 configWrite 行为一字不变）。
 
 ## 6. 场景 913 的判据
 
@@ -64,3 +78,7 @@ mock LLM 分两段脚本（两个 fixture）驱动：
 - 桩日志（场景末统一断言）：tavily-search 恰 1、tavily-extract 恰 1、deepseek-search 恰 1、deepseek-fetch 恰 0。前两条计数在阶段二结束后仍 =1，即「零新增 Tavily」的机器判据。
 
 成功与否由 JSONL 的 ok:true + provider 判（不被「mock 剧本收尾 marker」冒充）；后端路由由桩日志的 kind 计数判（不靠 mock fixture 声明）。两层互补：前者证成功，后者证「打到了哪个后端、且切后端后没打错」。
+
+「feature 确实生效」的正观测：第一阶段末尾断言桩日志已含 tavily-search（漏传 --features 或漏注入 env 时 Web 走 production official、桩日志为空、该断言判红），runner 同时在 run.log 落一条 WEB-ACCEPTANCE features=acceptance-web endpoint=… 供复盘。
+
+harness pane 用 seed.sessions 的 harnessPane: true 预置为「启动即开、重启即开」（场景 910 同款），不用 ⌘⇧A 切换——重启后 pane 若已恢复为开，⌘⇧A 会把它切关、composer 从 AX 树消失。重启后先 waitFor 分隔条，再 clickInNode composer 建立焦点（恢复把焦点移回编辑器）。

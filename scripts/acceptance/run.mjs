@@ -854,6 +854,11 @@ async function main() {
           tavily: `http://127.0.0.1:${webStub.port}`,
           targets: { "target.test": webStub.port },
         });
+        // 运行期正观测（lead 复盘「feature 是否真生效」的唯一落点）：feature 与合成端点写进 run.log。
+        await appendRunLog(
+          root,
+          `${new Date().toISOString()} WEB-ACCEPTANCE features=acceptance-web endpoint=http://127.0.0.1:${webStub.port}`,
+        );
       } else {
         delete process.env.LUMIR_ACCEPTANCE_WEB_ENDPOINTS;
       }
