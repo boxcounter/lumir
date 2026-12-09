@@ -16,7 +16,12 @@ const MODIFIERS = new Map([
   ["fn", "fn"],
 ]);
 
-/** 套件侧键名 → 能力侧键名。能力侧键码表里没有 `minus` / `equals` / `plus` 这类别名。 */
+/**
+ * 套件侧键名 → 能力侧键名（字符串），或 `{ key, modifiers }`（别名自身要按 chord 表达时用）。
+ * 能力侧键码表只有物理键的**字面量 / 少数命名键 / 小键盘名**（见 `KeyboardInput.keyCode`），
+ * 没有 `minus` / `equals` / `plus` / `semicolon` / `leftbracket` / `rightbracket` 这类英文别名，
+ * 也没有 `$`（它只认 US 布局的物理键名）；这些都在这里显式映射，场景文件保持驱动无关。
+ */
 const KEY_ALIASES = new Map([
   ["minus", "-"],
   ["equals", "="],
@@ -25,6 +30,14 @@ const KEY_ALIASES = new Map([
   // `forward_delete` 与 `forwarddelete`（无下划线）。别名收在驱动侧，不改场景语义。
   ["forward_delete", "del"],
   ["forwarddelete", "del"],
+  // KimiCU 时代场景用英文键名写分号 / 方括号（45 / 230a / 230c / 865 / 899）；能力侧只认字面量。
+  ["semicolon", ";"],
+  ["leftbracket", "["],
+  ["rightbracket", "]"],
+  // 字面空格（153 / 260 / 272 写成 `key: " "`）与命名键 `space` 等价；能力侧只认 `space`。
+  [" ", "space"],
+  // `$` 不在能力侧键码表里，按物理键 + Shift 表达：`$` = shift+4（本机输入源 ABC，shift+4 产出 `$`）。
+  ["$", { key: "4", modifiers: ["shift"] }],
 ]);
 
 /**
@@ -88,12 +101,17 @@ export function mapChord(keys) {
     return mapped;
   });
   const lowered = key.toLowerCase();
-  const mappedKey = KEY_ALIASES.get(lowered) ?? (KNOWN_KEYS.has(lowered) ? key : null);
-  if (mappedKey === null) {
+  const alias = KEY_ALIASES.get(lowered);
+  if (alias !== undefined) {
+    // 别名自带修饰键时（如 `$` ⇒ shift+4）并进 chord；去重保证 `shift+$` 不会得到两个 shift。
+    if (typeof alias === "string") return { key: alias, modifiers };
+    return { key: alias.key, modifiers: [...new Set([...modifiers, ...alias.modifiers])] };
+  }
+  if (!KNOWN_KEYS.has(lowered)) {
     throw new Error(
       `press_key 的键名 ${JSON.stringify(key)} 不在能力侧的键码表里——不猜键码，如实报错` +
-        "（套件侧别名 minus / equals / plus 会先映射成 - / = / +）",
+        "（套件侧别名 minus / equals / plus / semicolon / leftbracket / rightbracket / 空格 / $ 会先映射）",
     );
   }
-  return { key: mappedKey, modifiers };
+  return { key, modifiers };
 }
