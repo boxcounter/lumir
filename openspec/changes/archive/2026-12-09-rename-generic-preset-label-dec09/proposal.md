@@ -85,7 +85,8 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 合并后 `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/missions/batch-dec08/gate-quick-after-rename-merge.log`，master `1097adc6`）；视觉（9 张 m734 基线按 Alex「更新」刷新后复跑）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，全量模式含像素对比、2231 ✓ / 0 ✘ / 0 pixel-skip（`.local/reviews/rename-generic-preset-label-dec09/gate-visual-post-update.log`）；单测 2485/2485、acceptance `--check` 344、`validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`；CI（master `1097adc6`）：docs-check 48308661248 / perf 48308661230 / rust 48308661262 success（visual 48308661219 见归档前记录第 4 条） |
 | native PASS | 是 | 场景 250 + 264 真机 PASS（master `63d1c76f`，2026-12-09 21:30；`.local/acceptance/2026-12-09/{250-settings-panel-provider-crud,264-first-run-provider-config}/status.txt` = PASS；日志 `.local/reviews/rename-generic-preset-label-dec09/native-250-264-master-63d1c76f.log` 结论 2/2 PASS）；264 首跑失败系既有测试 oracle 缺陷（陈旧副标题串），修复合并 `8b575463` 后 PASS，不计产品 FAIL |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `99f3d5b2`；`--archived` PASS（2 条 MODIFIED / 47 段 / 人工恢复 0 / 声明认领 0） |
+
 **归档前（五要件）** — 2026-12-09：
 
 1. **方案已批准**：节点 1 Alex 2026-12-09「改。」（`generic` 预设标签改「兼容端点（OpenAI / Anthropic）」/「Compatible endpoint (OpenAI / Anthropic)」并同步改引用旧标签的文案）；实现期追加裁定 Alex 2026-12-09「1」（provider 列表行用短标签 D1155「兼容端点」/「Compatible」，添加 / 编辑 / 只读面与行的 `aria-label` 保留完整标签 D725，见 design.md D1）。范围即本 proposal 的 What Changes 1–7，实现期未再扩 scope。
@@ -98,3 +99,11 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+
+**归档后** — 2026-12-09：
+
+- 归档提交：`99f3d5b2`。
+- 包装器输出：`Task status: ✓ Complete`；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'rename-generic-preset-label-dec09' archived as '2026-12-09-rename-generic-preset-label-dec09'.`
+- 修链读数：`归档后修链 0 处（扫过 5 篇 Markdown / 3 条相对链接）`；`openspec-links: PASS（校验 748 条相对链接，全部可达）`。
+- `--archived`：`PASS（openspec/changes/archive/2026-12-09-rename-generic-preset-label-dec09：2 条 MODIFIED，对比 47 段；人工恢复 0 段，声明认领 0 段）`（2026-12-09 21:33）。
+- 归档后 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 32 passed, 0 failed (32 items)`。
