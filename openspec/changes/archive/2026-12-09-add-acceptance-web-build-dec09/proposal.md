@@ -52,7 +52,7 @@ Web Search / Fetch 的**成功**链路目前在真机验收层只验到「dev �
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 作者 tip `224aa418`：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；评审 r1 当场复跑同读数，另 `check-suite.sh` 451/451、`run.mjs --check` 343 场景、`web-production-check.sh` exit 0 |
 | native PASS | 是 | 场景 913 真机 PASS（lead 2026-12-09 13:20；`.local/acceptance/2026-12-09-913/913-harness-web-synthetic-backend-switch/status.txt` 副本；桩 kind 计数见 tasks 5.6） |
-| archived | 见归档后 | — |
+| archived | 是 | 归档提交 `010cda83`；`--archived` PASS（1 条 MODIFIED / 19 段 / 人工恢复 0 / 声明认领 0） |
 
 **归档前（五要件）** — 2026-12-09：
 
@@ -63,3 +63,10 @@ Web Search / Fetch 的**成功**链路目前在真机验收层只验到「dev �
 5. **规格对账**：harness 1 条 MODIFIED；`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
 
 **关联**：已归档 change `add-harness-web-tavily-dec08` 的 tasks 5.5 / 5.6 当时以 Alex「waive and archive」豁免真机成功路径；本 change 的场景 913 真机 PASS 补上了该证据（归档件不追溯改写，关联只记在此处与 backlog）。
+**归档后** — 2026-12-09：
+
+- 归档提交：`010cda83`。
+- 包装器输出：`Task status: ✓ Complete`；`~ 1 modified`；`Change 'add-acceptance-web-build-dec09' archived as '2026-12-09-add-acceptance-web-build-dec09'`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`PASS（openspec/changes/archive/2026-12-09-add-acceptance-web-build-dec09：1 条 MODIFIED，对比 19 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 32 passed, 0 failed (32 items)`。
