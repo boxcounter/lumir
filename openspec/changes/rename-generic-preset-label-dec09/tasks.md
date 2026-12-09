@@ -23,7 +23,7 @@
 - [x] 3.4 `node tests/unit/run.mjs` 全绿（含 deck ↔ 文案表漂移门禁、`tests/unit/first-run-error-copy.test.ts`）+ `node scripts/acceptance/run.mjs --check` 通过
 - [x] 3.5 `scripts/gate.sh quick` 通过（GATE RESULT 原文行 + 退出码进 proposal 节点 2 记录）
 - [x] 3.6 `scripts/gate.sh visual`（`LUMIR_VISUAL_PORT=4530`）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（全量模式含像素对比、1643s），但属**容差内通过**——m734 的 9 张元素基线仍是旧标签画面（评审 r1 P1-1 阈值 0 实测 483–1881 像素差）；未 `--update`；决策对照与完整日志落 `.local/reviews/rename-generic-preset-label-dec09/`（README 列清单）
-- [x] 3.7 Alex 2026-12-09 过目后原话「更新」：已刷新 9 张 m734 基线（01-configured / 02-narrow×2 / 03-eink / 05-add-duplicate / 06-delete-confirm / 07-naming-closed / 08-image-no-vision / 10-saving），`git status` 恰为这 9 张 PNG，04-empty / 09-validation-error 未变；`playwright test --update-snapshots=all scenes/m734-settings-panel.spec.ts --project=chromium` 45 passed（`run.sh --update` 的 `changed` 模式不会重写容差内通过的快照，实测 0 变化，故用 `all` 强制刷这 9 张）
+- [x] 3.7 Alex 2026-12-09 过目后原话「更新」：已刷新 9 张 m734 基线（01-configured / 02-narrow×2 / 03-eink / 05-add-duplicate / 06-delete-confirm / 07-naming-closed / 08-image-no-vision / 10-saving），`git status` 恰为这 9 张 PNG，04-empty / 09-validation-error 未变；`playwright test --update-snapshots=all scenes/m734-settings-panel.spec.ts --project=chromium` 45 passed（`run.sh --update` 的 `changed` 模式不会重写容差内通过的快照，实测 0 变化，故用 `all` 强制刷这 9 张）；刷新后 `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（全量模式，2231 ✓ / 0 ✘ / 0 pixel-skip，1662s）
 
 ## 4. 节点 2 与归档跟踪
 

@@ -83,7 +83,7 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 |---|---|---|
 | implemented | 是 | `ba06fc8a`（change 制品 + 实现 + 断言） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是（视觉基线待刷新，见备注） | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 通过。视觉门禁 `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，但属**容差内通过**：m734 的 9 张元素基线仍是旧标签画面（评审 r1 P1-1 阈值 0 实测 483–1881 像素差），Alex 过目后 `--update` 并重跑 visual 才算 machine 面收口；证据见 `.local/reviews/rename-generic-preset-label-dec09/` |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，tip `85b70a14`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 通过。视觉门禁（9 张 m734 基线按 Alex「更新」刷新后复跑）`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，全量模式含像素对比、2231 ✓ / 0 ✘ / 0 pixel-skip；证据见 `.local/reviews/rename-generic-preset-label-dec09/` |
 | native PASS | 否：本 change 是文案 / 规格修正，无新增行为；验收场景 264 的断言已同步，真机由 lead 按批次安排 | — |
 | archived | 否：待归档 | — |
 
