@@ -1,0 +1,432 @@
+# Design: 表格选区按形状编辑
+
+> 本文是 change `propose-table-selection-shape-dec09` 的设计说明，配套 [proposal.md](proposal.md)、[tasks.md](tasks.md)、
+> 两份 spec delta 与 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)。行号指本文写作时的 living spec
+> （`openspec/specs/**`，基线 `1097adc6`）与本 change 的 delta（`specs/**`）。外部资料只引用本轮实际用 curl 读过的原文；
+> 没读到原文的写「未验证」。
+
+## 1. 现场与复现读数
+
+Alex 的现场（2026-12-09，安装版，真实键盘）：表格行 `| cx | d |`，光标在 `c` 前按三次 `⇧→`，整个编辑区被涂成选中色；
+再键入 `Q`，文件里写成 `| Q d |`，一根隐藏管道符被删，这一行少了一列。
+
+合成 fixture 的 Playwright 复现（基线 `1097adc6` 的构建，chromium 与真机同款 UA 的 WebKit；fixture 行为
+`| cx | d | 甲 |`，起点是 `c` 之前的位置 67）。证据目录：`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/`（`probe.spec.ts`、`trace-*.json`、`before-*.json/png`）。
+
+| 引擎 | 按键 | 每步 head（1→6） | 第一次越过管道符的那一步 | 该步选中带最大高度 | 按三次后键入 `Q` 的该行 |
+|---|---|---|---|---|---|
+| chromium | `⇧→` | 68 69 70 71 72 73 | 第 4 步，选区 `cx \|` | 33,554,428 px | `\| Q\| d \| 甲 \|` |
+| chromium | `⌃⇧F` | 68 69 70 71 72 73 | 第 4 步 | 33,554,428 px | `\| Q\| d \| 甲 \|` |
+| WebKit（真机 UA） | `⇧→` | 68 69 71 72 73 74 | 第 3 步，选区 `cx \|` | 33,554,428 px（716 px 宽） | `\| Q d \| 甲 \|` |
+| WebKit（真机 UA） | `⌃⇧F` | 68 69 70 71 72 73 | 第 4 步 | 33,554,428 px | `\| Q\| d \| 甲 \|` |
+
+读法：
+
+- 整窗涂色只在选区越过隐藏管道符的那一步出现，越过之后（第 5、6 步）带高回到 16 px。chromium 第 3 步 head = 70（管道符左侧位）时
+  `coordsAtPos(70)` 是全零矩形（`before-chromium-*.json` 的 `coords`）。WebKit 原生 `⇧→` 在第 3 步一次跳过两位（69 → 71），
+  所以 Alex 在第 3 次就看到了涂色，chromium 要到第 4 次。
+- Lumir 自己的 `⌃⇧F` 在两个引擎上都会走到同一位置。缺陷不在某个引擎，也不只在原生 `⇧→`。
+- 键入结果的差别来自选区停在哪：停在管道符左侧（`cx `，同一 cell 内）时按源码精确替换得 `| Q| d |`（结构无损，只吃了一个对齐空格）；
+  停在管道符右侧（`cx |`，跨 cell）时按源码精确替换得 `| Q d |`（管道符被删，少一列）——后者正是现行合同
+  「跨渲染隐藏区的非空选区编辑」的期望值（living `openspec/specs/editor-live-preview/spec.md:1973` 的场景要求 `| Qd |`）。
+- 从段落按 `⇧↓` 选进表格（`trace-*-outside-inside.json`）：两个引擎都没有整窗涂色（最大带高 38–39 px），选区是
+  `用来对照段落里的选区。\n\n| 名称 | 数量 `。这类选区今天按源码精确编辑；本轮没有实测键入结果，按合同推算键入会删掉表头行的
+  首管道与前两格，表头 cell 数随之少于分隔行，整张表不再被识别（推断，未实测）。
+- `after-mock-1-cell-rectangle.png` 是提案效果的示意（只改 CSS 与 class，不是实现）：两格整格着色，段落、列表、引用不着色。
+
+根因是三条合同互相打架，不是某处实现写错（逐条引用见 proposal.md「Why」）：折叠光标在 cell 里时保护管道符；非空选区一律按源码
+字节编辑，它的两条表格场景明文要求删管道符；选中呈现按文本行测量，grid 表格行是二维的。
+
+## 2. Alex 的两个问题
+
+### 2.1 这个原则是统一，还是又多了一套碎片规则
+
+判据不复用提案自己的说法，而是从「规则集合是否良构」独立检验：任何一个（选区 × 动作）输入，是否恰好落进一条规则。
+
+- **今天**：cell 边界上的输入同时落进两条规则且答案相反。光标在 `d` 前按 Backspace，按「表格 cell 内的原生键入与单字符删除」
+  不许删管道符；先 `⇧←` 选中这根管道符再按 Backspace，按「跨渲染隐藏区的非空选区编辑」必须删。两条规则都是「对的」，
+  但它们的作用域在 cell 边界重叠。选中呈现那一条又默认选区是一维的，与两者都不对齐。
+- **改后**：一个纯函数把所有选区分成两类形状（线性范围、cell 矩形）及二者的组合，分类是全的（每个选区都有形状）也是互斥的
+  （没有选区同时属于两类）。每个动作对每类形状恰有一条规则；跨 cell 的选区不再归源码精确规则管，重叠消失。
+- **代价如实写**：表格确实成为一类单独的形状，选区的每个消费者（编辑入口、剪贴板、绘制、显露、Enter、Emacs 删除命令、
+  将来新增的命令）都要先问形状。漏接一个，它就会按跨管道符的源码区间执行。防线是两条：矩形形状上未接管的原生输入一律拒绝
+  （default-deny），以及迁移矩阵新增第 ⑦ 高风险族逐个展开。
+- **反证检验**：更「统一」的方案是全文一条源码精确规则，删掉 cell 保护。它只有一条规则，但用户看见的格子与被改动的字节
+  永远对不上，cell 保护当初就是为此加的（M842 现场）。二分是让「看见什么、改什么」成立所需的最小拆分。
+- **外部印证**：本轮读到的三个独立实现都做了同一种二分——prosemirror-tables 的 `TextSelection` / `CellSelection`，
+  Emacs 的 region / region-rectangle，Google Docs 文档模型里「cell 内容可删、cell 本身不可删」（§8）。
+
+结论：统一。统一的是「规则的来源」与「规则之间没有重叠」，不是「所有内容一种编辑语义」。
+
+### 2.2 会不会破坏段落、列表、引用
+
+不会，边界如下。
+
+- **不变（逐字节）**：选区两端都不在 grid 表格里、也没有只包住半张表时，形状恒为线性范围，编辑走现行源码精确口径，
+  选中呈现走现行逐字符口径。delta 新增场景「线性内容的选区编辑不随形状原则改变」与属性测试 P6（§6）钉住这一条。
+- **不变（键位）**：`⇧` 方向键只在 head 所在行是 grid 表格行时由 Lumir 接管，表格外不消费（delta 场景「表格外的 ⇧ 方向键仍走原生」）。
+  `⌃⇧F` 等既有扩选命令在表格外的落点逐值不变。
+- **不变（整表）**：选区把整张表完整包进来时仍是线性范围，删除照旧删掉整张表的源码。
+- **会变的只有这几处**，都与表格相交：
+  - 从段落 / 列表 / 引用选进表格（只包住半张表）：表里被选到的行整行清空、表格保留（裁决点 3）；线性部分照旧按源码删，
+    但不会吃掉段落与表格之间的空行。
+  - 引用 / 列表里的表：与顶层表同一口径，`>` 与项缩进逐字节保留。
+  - 在 cell 里粘贴多行文字：换行写成空格（今天的合同没有规定这一条）；在 cell 里键入 `|` 自动写成 `\|`（裁决点 8）。
+
+## 3. 审计表：每条被触及的 requirement 与 scenario
+
+去向的取值：**新增**；**替换**（期望值被推翻，旧期望删去）；**改写**（措辞或适用范围收窄，原期望仍成立）；**并入**（同一结果改由另一条承载）；
+**不变**（整块复制、逐字相同）。L 列是 living 行号，D 列是 delta 行号。`ELP` = `openspec/specs/editor-live-preview/spec.md`，
+`KC` = `openspec/specs/keymap-commands/spec.md`；delta 文件同名放在本 change 的 `specs/` 下。
+
+### 3.1 editor-live-preview
+
+| requirement / scenario | L | D | 去向 | 说明 |
+|---|---|---|---|---|
+| **选区形状：线性范围与 cell 矩形**（新增 requirement） | — | 11 | 新增 | 形状定义、完整包住、跨边界组合、部件无关、性能、绘制合同、键盘与指针、容器链、只读 |
+| ↳ 同一 cell 内的选区是线性范围 | — | 32 | 新增 | |
+| ↳ 越过 cell 内容边缘即成为 cell 矩形（2026-12-09 现场） | — | 38 | 新增 | Alex 现场的合同化：`\| Q \|  \| 甲 \|`，MUST NOT `\| Q d \| 甲 \|` |
+| ↳ 选中呈现恒不超出形状（属性判据） | — | 45 | 新增 | §6 的 P1–P4，含反向必红 |
+| ↳ 从段落选进表格吸附整行 | — | 50 | 新增 | 裁决点 3 |
+| ↳ 完整包住整张表的选区是线性范围（含 `⌘A`） | — | 56 | 新增 | 包住按区间判定，先于端点归属 |
+| ↳ 容器里的表同一口径 | — | 62 | 新增 | |
+| ↳ 只读会话可选可复制、不可改 | — | 68 | 新增 | |
+| **cell 矩形选区上的编辑**（新增 requirement） | — | 74 | 新增 | 键入 / 删除 / Enter / 粘贴 / 复制剪切 / IME / default-deny / 撤销；短行补列唯一新增字节；空 cell 落点 |
+| ↳ 键入进左上格、其余格清空 | — | 88 | 新增 | 裁决点 1 |
+| ↳ Delete 清空内容、保留结构 | — | 95 | 新增 | 裁决点 6 |
+| ↳ 粘贴一段文字与粘贴格子块 | — | 101 | 新增 | 裁决点 2、5 |
+| ↳ 向短行补出的空列写入 | — | 108 | 新增 | |
+| ↳ 复制得到 TSV 与同形 HTML 表格 | — | 115 | 新增 | 裁决点 4 |
+| ↳ 从段落选进表格后键入 | — | 121 | 新增 | 裁决点 3 |
+| ↳ 矩形上开始 IME 组合 | — | 127 | 新增 | 实现前先过探针 1.1 |
+| ↳ 未列出的原生输入被拒绝 | — | 133 | 新增 | default-deny |
+| **live preview 装饰层**（正文第 1 段） | 11 | 143 | 改写 | 「选区触及」按形状判；矩形覆盖的 cell 不显露 cell 内源码 |
+| live preview 装饰层（「作者选区可见范围 MUST 等于编辑器选区范围」段） | 28 | 160 | 改写 | 「选区覆盖的范围」= 形状覆盖的范围；线性部分逐字符、矩形部分整格；几何包含判据 |
+| live preview 装饰层：其余 8 段（判定单位两级、M259、M539 等） | 13–26 | — | 不变 | |
+| ↳ 标记符隐藏 / 大文件视口增量 / 光标触及即显露源码 / 同一行内只显露被触及的强调范围 / 强调范围的端点相接同样显露 / callout 的行级显露 / 按压期间的落点判定不跨布局 / 点击末字之后落在隐藏尾标之后 / 选区可见范围等于编辑器选区范围 | 30 / 35 / 40 / 45 / 50 / 55 / 60 / 65 / 70 | 162–206 | 不变 | 9 条逐字相同 |
+| ↳ 跨 cell 选区按整格绘制、不铺满整窗 | — | 207 | 新增 | |
+| **Enter 换行与自动缩进**（grid 条第 8–9 行「与 grid 表块相交的非空选区…只消费」） | 1128–1129 | 260–262 | 改写 | 行为不变：非空选区（含矩形与跨边界）只消费，补「形状与整格高亮不变」 |
+| Enter 换行与自动缩进：其余正文 | 1082–1166 | — | 不变 | |
+| ↳ 15 条场景（裸 marker 行空项 / 有内容、code 模式、语言无缩进规则、围栏、列表引用续行、重排、空列表项、段落平换行、段首 marker、行首空白归一、关闭自动缩进、grid 同列下移、grid 边界与降级表、缺字段默认） | 1168–1260、1275 | 301–399、409 | 不变 | |
+| ↳ grid 表格选区、配置与只读边界 | 1268 | 401 | 改写 | WHEN 补「从段落选进表格」；THEN 补「整格高亮保持」 |
+| **指针选区的语法包裹外扩**（「三击…空操作」段） | 1782–1787 | 445–452 | 改写 | cell 内三击只选该 cell 内容（裁决点 7）；跨 cell 指针选区不进外扩 |
+| 指针选区的语法包裹外扩：其余正文 | 1756–1780 | — | 不变 | |
+| ↳ 拖选整个标题 / 拖选粗体斜体删除线 / 嵌套外扩 / 部分覆盖 / 拖拽中不外扩 / 封闭集合之外 / wikilink 两次手势 / widget 首次 drag / 键盘与程序化不外扩 | 1789–1817、1830–1848 | 454–486、497–520 | 不变 | 9 条 |
+| ↳ 双击与三击的口径 | 1824 | 489 | 改写 | 原 THEN 保留，补一条 AND：cell 内三击选 cell 内容 |
+| **跨渲染隐藏区的非空选区编辑**（第 1 段） | 1953 | 524–526 | 改写 | 新增首段把本条限定为线性形状；原正文整段保留在「线性形状下」之后 |
+| 跨渲染隐藏区的非空选区编辑（接管判据段） | 1955 | 528 | 改写 | 部件无关条款改写，见 §7 |
+| 跨渲染隐藏区的非空选区编辑（撤销段） | 1957 | — | 不变 | |
+| ↳ 表格跨行选区删除 | 1959 | 532 | 替换 | 旧期望 `\| \|\n`（删管道符）→ 新期望四格清空、结构保留；结果并入「cell 矩形选区上的编辑」 |
+| ↳ 混合列表与 marker 内部端点 | 1966 | 539 | 不变 | 线性内容零改判的锚点 |
+| ↳ 表格跨 cell 选区键入替换（M855 finding） | 1973 | 546 | 替换 | 旧期望 `\| Qd \|`（少一列）→ 新期望 `\| Q \|  \|`；保留「不得吃掉对齐空白」的旧负向判据 |
+| ↳ 普通选区、只读与 IME 不受影响 | 1980 | 553 | 不变 | |
+| ↳ 线性内容的选区编辑不随形状原则改变 | — | 559 | 新增 | 回答 Alex 的第二个问题 |
+| **表格 cell 内的原生键入与单字符删除**（正文第 1、2 段） | 1988、1990 | — | 不变 | 折叠光标的 cell 保护原样保留 |
+| 表格 cell 内的原生键入与单字符删除（撤销段末句「非空选区归…」） | 1992 | 571 | 改写 | 归属改指线性规则与矩形规则两条 |
+| ↳ （新段）管道符转义 | — | 573 | 新增 | 裁决点 8 |
+| ↳ （新段）cell 内粘贴 | — | 575 | 新增 | 一个格的值压平换行；格子块从本 cell 起整格覆盖；超出拒绝 |
+| ↳ 数据 cell 内容尾缘键入 / 首缘 Backspace / 尾缘 Delete / 表头与数据同合同 / 保存与撤销 | 1994–2022 | 577–610 | 不变 | 5 条，真机场景 265 的合同 |
+| ↳ cell 内粘贴多行文字与格子块 | — | 612 | 新增 | |
+| ↳ cell 内键入管道符被转义 | — | 618 | 新增 | |
+| **编辑状态迁移矩阵与独立对照模型**（选区维） | 2231 | 631 | 改写 | 选区维加 cell 矩形与跨边界选区 |
+| 迁移矩阵（不变量 2「选区」） | 2238 | 638 | 改写 | 加「形状与覆盖 cell 集合」 |
+| 迁移矩阵（高风险族） | 2252 | 652–653 | 改写 | 加第 ⑦ 族 |
+| 迁移矩阵（接管判据段） | 2257–2259 | 658–663 | 改写 | 部件无关条款改写；模型自带最小表格切分、不 import 生产判定，见 §7 |
+| 迁移矩阵：其余正文 | 2227–2250 | — | 不变 | |
+| ↳ 只读会话空转 / 组合中的删除 / 组合结算窗口 / 矩阵规模机器可判 | 2261、2272、2286、2292 | 666、677、692、698 | 不变 | |
+| ↳ 非空选区跨渲染隐藏区 | 2279 | 684 | 改写 | THEN 分线性与矩形两种期望 |
+
+### 3.2 keymap-commands
+
+| requirement / scenario | L | D | 去向 | 说明 |
+|---|---|---|---|---|
+| **编辑器光标命令的硬化底座**（行首行尾段） | 136 | 19 | 改写 | 末尾追加：cell 是编辑原子的口径同样约束扩选 |
+| ↳ 既有 6 键行为不变 / ⌃A 落点在隐藏内容邻接位 | 138、143 | 21、26 | 不变 | |
+| **Emacs 编辑键**（命令语义段） | 236 | 39 | 改写 | `⌃D/⌃H/⌥D/⌥⌫` 有选区时按形状；`⌃G` 折叠矩形 |
+| ↳ 字符删除与转置 / 词删除 / 转置 / 翻屏与 recenter / 只读模式下的编辑键 | 238–258 | 41–61 | 不变 | |
+| **kill 与 yank（单槽）** | 265 | 68 | 改写 | `⌃Y` 在矩形上按粘贴口径（槽内容按 TSV 解析） |
+| ↳ 3 条场景 | 267–277 | 70–80 | 不变 | |
+| **表格 cell 的删除边界** | 284–286 | 87–89 | 不变 | 折叠光标的钳制原样 |
+| ↳ （新段）cell 矩形上的删除命令 | — | 91 | 新增 | 五个删除命令与 Backspace 同一结果（并入矩形编辑规则）；`⌃T` 不动 |
+| ↳ cell 内 kill 到 cell 尾 / cell 边界不删管道符 | 288、293 | 93、98 | 不变 | |
+| ↳ cell 矩形上的删除命令只清空内容 | — | 103 | 新增 | |
+| **shift-extend 扩选**（表格行例外段） | 304 | 114 | 改写 | 两端分属不同 cell 即为矩形 |
+| shift-extend 扩选（「选区呈现 SHALL 只由 drawSelection() 绘制」段） | 306 | 116 | 改写 | 限定为线性形状；矩形按形状绘制合同 |
+| ↳ （新段）grid 表格里的水平扩选 | — | 120 | 新增 | 内容边缘一步越过管道符；矩形态每步一格；词扩选同一越界规则 |
+| ↳ （新段）`⇧` 方向键进统一键位表 | — | 122 | 新增 | 四条新命令 `editor.table-extend-*`，命令级命中条件，见 §5.1 |
+| shift-extend 扩选：其余 5 段 | 300、302、308、310、312 | — | 不变 | |
+| ↳ 各方向扩选端点 / 竖向按逻辑行 / 行边界起点 / 软折行中间行 / 末行折行 / 行中起点 / 跨块级 widget / band 逐字符等于 state / TAB 端到端 / 普通移动与 composer | 314–339、349–364 | 128–153、163–178 | 不变 | 10 条 |
+| ↳ 扩选跨表格行 | 344 | 158 | 改写 | THEN 补形状（一列两行的矩形） |
+| ↳ cell 内容边缘的下一次扩选升级为 cell 矩形 | — | 183 | 新增 | |
+| ↳ 表格外的 ⇧ 方向键仍走原生 | — | 189 | 新增 | 含「进入表格那一步也走原生」 |
+
+### 3.3 核对过、不改的相邻合同
+
+| 位置 | 为什么不改 |
+|---|---|
+| ELP「GFM 短行表格尾部补空列与多列整块降级」L118 | 形状把补出的空列当作列；向补列写入时追加 cell，追加后 cell 数不超过表头，不触发多列降级 |
+| ELP「表格放大全屏查看」L976、「全屏遮罩内的文本可选中可复制」L1695 | 遮罩是只读快照上的原生选区（Non-goal） |
+| ELP「块级复制触发钮」L1311、「块级复制的内容与反馈」L1361；KC「块级复制命令」L982 | 块级复制整张表源码，与选区无关（Non-goal） |
+| ELP「光标可见位置与替换块指针入口」L1552 | 管折叠光标几何；矩形形状不画独立光标 |
+| ELP「跨 replace 装饰的跨行删除」L1922、「折叠光标的字素步长前删」L2056 | 只管折叠光标 |
+| ELP「IME 组合范围与作者选区分离」L2599 | 矩形在组合**开始前**收拢，组合期内部范围照旧不当作者选区；该条「MUST NOT 仅为视觉目的强制折叠」不受影响（收拢是编辑语义，不是视觉修补） |
+| KC「统一键位分发表」L8 | 四条新命令各有绑定，满足「每条命令有绑定或在默认不绑键清单」 |
+| KC「表格 cell 内的行尾落点与「可停靠」判据」L148 | 线性形状下 head 落点沿用本条的可停靠判据 |
+| KC「撤销与重做」L183 | 撤销恢复 `state.selection`，形状由同一函数重新派生，不需要额外存形状 |
+| KC「⌘A 归文本面」L672 | `⌘A` 恒为线性（完整包住规则保证文档以表格开头 / 结尾时也成立） |
+| KC「列表行缩进键与有序编号重排」L1587 | TAB 行集本来就不写表格行；矩形上 TAB 不改文档 |
+| harness「摘录失锚降级」`openspec/specs/harness/spec.md:1073` | 摘录原文仍取选区源码切片（Non-goal）；已知缺口：列矩形的源码切片会带上矩形外的格，见 §12 |
+| url-paste「粘贴 URL 取标题的接管边界」`openspec/specs/url-paste/spec.md:79` | 只接管空选区；非空选区本来交给 CodeMirror 默认，矩形形状上默认的 `pasteURLAsLink` 被本 change 的粘贴口径先行接管 |
+| clipboard-image-paste「非图片剪贴板降级」`openspec/specs/clipboard-image-paste/spec.md:137` | 严格空操作口径被引用；矩形上的图片粘贴由本 change 拒绝 |
+| `docs/specs/table-reading.md:78` | 那是历史 change 的范围声明（「专用可视 cell 编辑…不在本 change」），不是不变量；本 change 不改 cell 呈现与结构命令 |
+
+## 4. 形状函数
+
+新模块与 `src/cell-geometry.ts` 同层（strip-only 语法，单测层可直接加载），复用 `verifiedGridTables` / `cellClamp` /
+`cellContentRange`，不读 DOM。输出三种之一：
+
+```text
+linear { from, to }                                   // 含空选区
+rect   { table, rowTop, rowBottom, colLeft, colRight, anchorCell, headCell }
+combo  { linear: [{from,to}], rowBlocks: [{table, rowTop, rowBottom}] }   // 吸附行取全部列
+```
+
+判定顺序（只看两端所在行的表，不扫全文档，ADR 0002 §6）：
+
+1. 空选区 → linear。`allowMultipleSelections` 保持关闭，只看 `selection.main`。
+2. 取两端所在行上的矩形且未降级 grid 表（与 grid Enter 同一份行相交规则，引用前缀行不漏）。
+3. **完整包住先判**：`from ≤ T.from && to ≥ T.to` 的表从「端点所在的表」里剔除。`⌘A` 在文档以表格开头时起点 0 恰是
+   `T.from`，先判包住才不会被 `cellClamp` 归进首 cell。
+4. 两端在同一张表：同一 slot → linear；否则 rect。端点归属：`cellClamp` 的闭区间归属；分隔行归表头行；容器前缀（`> `、项缩进）
+   上的端点归该行首 cell（`cellClamp` 对行起点之前的位置不给归属，这是形状函数唯一补的一处）。
+5. 其余情形（一端在表内、或两端在两张表内）→ combo。吸附行：从端点所在行到朝向另一端的表格边缘。线性部分的边界收进相邻
+   非空行：从上方选入时止于表格前最后一个非空行的行尾，从下方选入时起于表格后第一个非空行的行首；表格前后的空行与引用里的
+   `>` 空行不进线性部分。
+
+**为什么形状不存进 state**：形状是 `selection + doc + tree` 的纯函数，撤销 / 重做恢复选区就等于恢复形状；另存一份会出现
+「选区和形状不一致」这一类新缺陷（REVIEW.md「同一语义两处真源」条）。prosemirror-tables 需要 `CellSelection` 类与
+`CellBookmark`（[cellselection.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/cellselection.ts#L363-L387)）来跨撤销保存形状，Lumir 不需要。
+
+**矩形对应的 `state.selection`**：仍是 anchor → head 的单区间，它的源码切片跨着管道符，也可能跨着矩形之外的格（列矩形）。
+所以每个读 `state.selection` 的消费者都必须先问形状——这是 §2.1 写的代价，§5.3 列出全部消费者。
+
+## 5. 逐输入行为
+
+### 5.1 产生选区的输入
+
+| 输入 | 线性（含 cell 内） | 跨 cell 后 | 备注 |
+|---|---|---|---|
+| `⇧→` / `⇧←`（head 在表格行内） | cell 内逐字素；head 在内容边缘再按一次，一步越过对齐空白与管道符到相邻 cell 内容近端，形状变矩形 | 每按一次 head 移一格；行首 / 行末格再按不动，不折到相邻行 | 新命令 `editor.table-extend-forward/backward`，落点与 `⌃⇧F/B` 同一实现 |
+| `⇧↓` / `⇧↑`（head 在表格行内） | 与 `⌃⇧N/P` 同一表格行路由，列不变 | 每步一行；离开表格那一步按逻辑行落点，形状变 combo | 新命令 `editor.table-extend-down/up` |
+| `⇧` 方向键（head 不在表格行） | 不消费，原生 | — | 从表外进入表格的那一步也走原生，落点可能在管道符旁；形状照常按归属判，绘制不读该落点坐标 |
+| `⌃⇧F` / `⌃⇧B` | 表格外不变；表格内同 `⇧→/⇧←` | 同上 | |
+| `⌃⇧N` / `⌃⇧P` | 不变 | 形状随两端所在 cell | |
+| `⌃⇧E` / `⌃⇧A` | cell 内：`⌃⇧E` 到本 cell 内容右缘（沿用 `⌃E` 的 cell 单位）；`⌃⇧A` 到行的可见行首（首 cell 内容起点，anchor 在别的格时即成矩形） | head 到所在行的末 / 首格 | |
+| `⌥⇧F` / `⌥⇧B` | cell 内按词，不跨管道符；在内容边缘时与 `⌃⇧F/B` 同一越界规则 | 每步一格 | |
+| `⌘A` | 整篇线性 | — | 完整包住规则保证 |
+| `⌥⇧→`、`⌘⇧→` 等 macOS 原生扩选 | 不接管 | 落点可能在管道符旁 | 形状与编辑都由形状函数决定，不依赖落点；只在 §12 列为「可能的视觉小瑕疵」 |
+| 鼠标拖选 | 原生 / CM 鼠标选区 | 跨过 cell 即整格着色、实时跟随；拖出表格即 combo | prosemirror-tables 拖出表格时把选区留在表内最后一格（[input.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L208-L214)），这是裁决点 3 的第三个选项 |
+| `⇧` 点击 | CM 默认扩选 | 同上 | |
+| 双击 | cell 内原生选词，不变 | — | |
+| 三击 | cell 内只选该 cell 的内容区间（裁决点 7） | — | prosemirror-tables 三击选中整格（[input.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L118-L124)），编辑效果等价 |
+| `⌃G` | 折叠为光标 | 折叠到 head 处 | 不改文档 |
+
+按压窗口（M259）：拖拽进行中形状随活选区实时重算、整格着色实时跟随；显露判据仍取按下瞬间的快照；矩形覆盖的 cell 不显露 cell 内源码，
+所以按压期间 cell 宽度不会跳变（P5）。
+
+### 5.2 消费选区的输入
+
+| 输入 | cell 矩形 | 跨表格边界（combo） | 线性 |
+|---|---|---|---|
+| 键入 | 左上格内容换成键入文本，其余格清空，光标在键入文本后（裁决点 1） | 键入文本替换线性部分，吸附行清空 | 源码精确（不变） |
+| Backspace / Delete 及词、行变体（`⌥⌫`、`⌘⌫`） | 被覆盖格清空，形状保持（裁决点 6） | 线性部分源码精确删除，吸附行清空 | 不变 |
+| `⌃D` `⌃H` `⌃K` `⌥D` `⌥⌫` | 同 Delete；写入 kill 槽时槽内容取 TSV | 同左 | 不变 |
+| `⌃T` | 不动 | 不动 | 不变 |
+| `⌃Y` | 槽内容按粘贴口径解析写入（TSV 槽还原成格子块） | 同粘贴 | 不变 |
+| Enter / Shift-Enter | 只消费 | 只消费 | 表格外不变；与 grid 表相交的线性非空选区也只消费（现行） |
+| TAB / Shift-TAB | 不改文档（TAB 行集本不写表格行，现行） | 只缩进线性部分里的列表行 | 不变 |
+| IME | 组合开始前收拢为「全部清空、光标在左上格内容起点」，再交回输入法；收拢 + 提交一个撤销步；取消则撤回收拢 | 同理收拢为「线性部分删除、吸附行清空、光标在线性部分起点」 | 不变 |
+| 粘贴：一个格的值 | 写进每个被覆盖的格（裁决点 2） | 按键入口径 | 不变 |
+| 粘贴：格子块（TSV / HTML 表格） | 从左上角写；块比矩形小则其余格清空；块比矩形大则整次拒绝（裁决点 5） | 整次拒绝 | cell 内（光标或 cell 内选区）从该 cell 起整格覆盖，超出表格拒绝；表格外不变 |
+| 粘贴：图片 | 拒绝，不落盘文件 | 拒绝 | 既有通道 |
+| 粘贴：URL | 当作一个格的值；CodeMirror 的 `pasteURLAsLink` 不作用于矩形 | 按键入口径 | 不变 |
+| 复制 | `text/plain` = TSV（格值取 cell 内容源码，源码里「反斜杠 + 管道符」的转义还原为单个管道符）；`text/html` = 同形 `<table>`（裁决点 4） | `text/plain` = 形状覆盖的源码按文档顺序拼接（线性部分 + 吸附行整行源码，含表头时连分隔行一起） | 不变 |
+| 剪切 | 复制 + 清空，一个撤销步 | 复制 + 删除，一个撤销步 | 不变 |
+| 拖放、拼写替换、格式化类 inputType | 一律拒绝（default-deny） | 同左 | 不变 |
+| 撤销 / 重做 | 每个动作一步；撤销恢复选区即恢复形状 | 同左 | 不变 |
+| 只读会话 | 可选、可复制、整格着色；一切编辑不改文档 | 同左 | 不变 |
+| 摘录到对话（harness） | 仍取源码切片（Non-goal，缺口见 §12） | 同左 | 不变 |
+
+cell 值的写入细节：只改内容区间（去掉两侧对齐空白的那一段），对齐空白与管道符逐字节保留；写入空 cell 时插入点是 slot 起点之后一位，
+所以 `|  |` 写入 `Q` 得 `| Q |`；向短行补出的空列写入非空值时在行尾按列序追加缺失的 cell，这是唯一新增字节的情形；写入的值里
+未转义的 `|` 写成 `\|`，换行与 Tab 换成空格（GFM：「Block-level elements cannot be inserted in a table」，Example 200 的转义写法，
+[GFM spec](https://github.github.com/gfm/)）。写入后 cell 内容变宽，源码列不再对齐——这只是源码观感，GFM 不要求对齐，ADR 0003 §3
+禁止改写对齐空白，因此不补齐。
+
+**表格里的嵌套构造**：矩形以整格为单位，cell 里的 wikilink、行内代码、强调随整格清空或整格替换，不存在「选到半个构造」。
+
+### 5.3 消费者清单（实现期逐个接管，漏一个即按跨管道符的源码区间执行）
+
+`src/editor.ts` 的原生输入闸门（`beforeinput`：`insertText`、删除类、`insertParagraph`、`insertFromPaste`、`insertFromDrop`、
+`deleteByDrag`、`insertReplacementText`、格式化类）、`paste` / `copy` / `cut` 事件处理、Emacs 删除 / kill / yank 命令、grid Enter、
+组合开始处理、显露判据、选区绘制层、键位查看面板对新命令的说明。实现第一步是 `rg` 全部读 `state.selection` 的生产代码，
+逐处判定「是否需要问形状」并在 tasks 里登记（tasks 6.0）。
+
+## 6. 绘制合同与属性测试
+
+合同先行（[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)）：整窗涂色违反的是
+「live preview 装饰层」的「作者选区可见范围 MUST 等于编辑器选区范围」——那条只按逐字符写，没有覆盖二维表格行，因此先补条款
+（delta「选区形状」的绘制合同段与装饰层段的改写），再配属性测试。
+
+不变量（任意满足条件的输入恒成立）：
+
+- **P1 包含**：全部选中呈现的矩形 ⊆ 被覆盖字符盒 ∪ 被覆盖 cell 盒（容差 1px）。
+- **P2 高度**：选中呈现的总高度 ≤ 被触及行的行盒高度之和。
+- **P3 集合相等**：被整格着色的 cell 集合 = 形状函数给出的 cell 集合（按 cell 的行列序号对账，不按文本）。
+- **P4 无洞**：被覆盖的每个可见字符 / 每个 cell 都有选中底色；形状之外没有。
+- **P5 几何不变**：同一张表的全部 cell 盒在「无选区 / 矩形选中 / 按压期间 / 松开后 / 撤销后」五个时刻逐值相同。
+- **P6 线性零改判**：不含 grid 表格的样本上，逐字符着色结果与 M285 合同的现行判据逐值相同（`tests/visual/scenes/m285-selection-layer.spec.ts` 原样全绿）。
+
+生成器维度：容器（顶层 / 引用 / callout / 列表项 / 列表项里的引用）× 列数 1–6 × 有无对齐空白（含 `|cx|d|` 紧贴形态）× 有无首尾管道 ×
+短行补空列 × 转义管道 × CJK 与组合字素 × 端点位置（cell 内容内、内容边缘、管道符左侧位、管道符右侧位、分隔行、行首尾、容器前缀、
+表格外的段落 / 列表 / 引用）× 方向 × 三主题。chromium 与真机 UA 的 WebKit 跑结构层（读 DOM 盒子），真机 WKWebView 用验收场景截图取色做终审
+（M285 已证明 chromium 像素层对选区呈现是假绿）。
+
+反向必红：把绘制层回退为「按 `state.selection` 画线性带」，P1 / P2 必须在「端点在管道符右侧位」的样本上判红（本轮复现读数即这一形态：
+33,554,428 px），恢复后判绿，两次读数进证据。P3 的反例：少画一格；P5 的反例：整格着色改用改边框宽度的样式。
+
+实现路线（探针 1.3 定）：线性部分用 `layer()` + `RectangleMarker.forRange` 按形状给出的线性区间画（两个 API 在仓内
+`@codemirror/view` 6.43.15 的类型声明里在场：`dist/index.d.ts:1773`、`:1813`），cell 部分用 cell 装饰 class 整格着色；表格行上不让
+`drawSelection()` 画线性带。底色取 `--sel-band`（三主题同一 token 族，`docs/specs/design-tokens-v1.md` §选区族），描边只用内阴影，
+不改边框、内边距与字形（P5）。视觉口径：着色效果见示意截图 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/after-mock-1-cell-rectangle.png`；最终观感归 Alex 手感裁决，
+基线更新前截图先给 Alex 过目。
+
+## 7. 部件无关条款的改写
+
+现行两处写法：
+
+- 「跨渲染隐藏区的非空选区编辑」L1955：接管判据「MUST NOT 检测 widget 类型…也 MUST NOT 按渲染形状猜删除粒度」。
+- 「编辑状态迁移矩阵与独立对照模型」L2257–2258：「MUST NOT 按 widget 类型、DOM 或 AX 的文本形状分支；因此上下文不改变期望值」。
+
+本 change 之后，表格里的删除粒度确实随上下文变了（按格），按字面读，两句都会被误读成「矩形语义违规」。问题出在两句把两件事揉在一起：
+「不读渲染层」（应当保留）与「所有上下文同一结果」（从来不成立，只是此前恰好只有线性形状）。改写后的口径（D528、D658–D663）：
+
+- 删除粒度只由**选区形状**决定，形状只读源码结构（表格模型的行、slot、内容区间），不读 widget、DOM、AX。
+- **准确含义**：同一份源码、同一 `state.selection`，replace 装饰在不在场、DOM 长什么样，结果都逐字节相同；它不等于「表格与段落
+  给出同一结果」。
+- 对照模型按同一形状口径**独立**算期望值，自带一份只覆盖矩阵 fixture 形态的最小表格切分，不 import 生产的表格解析。今天的模型
+  注释写着「本模型 MUST NOT 复制第二份表格解析」（`tests/unit/editing-oracle-model.ts:425-426`），这条随本 change 反转：
+  独立对照模型的价值正在于它与生产判定不同源，矩形语义的期望值必须由模型自己算。
+
+## 8. 一手资料对照
+
+本轮用 curl 读过的原文：prosemirror-tables master `eb522f2`（2025-12-24，release 1.8.5）的 `src/input.ts`、`src/cellselection.ts`、
+`src/commands.ts`、`src/copypaste.ts`、`src/index.ts`；prosemirror-view master `ca4c78e`（2026-04-01）的 `src/clipboard.ts`；
+Typora 文档 [Copy and Paste](https://docs.typora.io/guide/copy-and-paste) 与 [Tables](https://docs.typora.io/guide/tables)（站点标注 Typora 2.0 beta）；
+[Google Docs API 的 `DeleteContentRangeRequest`](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request)；
+[Emacs 手册 Rectangles](https://www.gnu.org/software/emacs/manual/html_node/emacs/Rectangles.html)；Obsidian 帮助仓库的
+[v1.5.0](https://github.com/obsidianmd/obsidian-help/blob/master/Release%20notes/v1.5.0.md) / [v1.7.0](https://github.com/obsidianmd/obsidian-help/blob/master/Release%20notes/v1.7.0.md) 发布说明与
+[Advanced formatting syntax](https://github.com/obsidianmd/obsidian-help/blob/master/en/Editing%20and%20formatting/Advanced%20formatting%20syntax.md)。
+Notion 帮助中心只找到数据库表格视图的多行选择说明，没有找到 simple table 多格编辑语义的官方说明，整列标「未验证」。
+
+| 行为 | Lumir 提案 | prosemirror-tables | Typora | Google Docs | Emacs | Obsidian / Notion |
+|---|---|---|---|---|---|---|
+| 选区分两类 | 线性 / cell 矩形（纯函数派生） | `TextSelection` / `CellSelection`，后者 `visible = false` 关掉文本选区绘制、用 `selectedCell` 节点装饰整格绘制（[cellselection.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/cellselection.ts#L357) 、[#L389-L398](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/cellselection.ts#L389-L398)） | 「Drag across cells to select rows and columns」 | 文档模型里 cell 内容可删、cell 本身不可删（见下） | region 与 region-rectangle，后者在 `rectangle-mark-mode` 下高亮 | Obsidian 1.5.0「select, copy, and paste」、1.7.0 修过「table cell selections」，语义未验证；Notion 未验证 |
+| `⇧` 方向键在 cell 边缘 | 下一次按键升级为矩形 | 光标在 cell 末端（`atEndOfCell` + `endOfTextblock`）时 `Shift-Arrow` 升级为 `CellSelection`（[input.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L95-L116)、[#L253-L272](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L253-L272)） | 未验证 | 未验证 | — | 未验证 |
+| 键入落在哪一格 | 左上格（裁决点 1） | `CellSelection.replace` 把内容写进第一个区间、其余区间清空（[#L183-L200](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/cellselection.ts#L183-L200)），而第一个区间是 **head 格**（构造函数把 head 放在首位，[#L64-L68](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/cellselection.ts#L64-L68)）；键入是否走这条路径本轮没读 prosemirror-view 的输入代码，未验证 | 未验证 | 未验证 | `string-rectangle` 把同一串写进矩形的每一行 | 未验证 |
+| 删除 | 清空内容、保留结构、仍选中（裁决点 6） | `deleteCellSelection` 把每格换成空内容，不设新选区（[commands.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/commands.ts#L867-L888)） | 选中整行 / 整列后 Delete 删掉该行 / 列 | API 明列「Deleting individual rows or cells of a table」为非法删除，「Deleting the content within a table cell is allowed」 | `clear-rectangle` 用空格替换矩形内容 | 未验证 |
+| 粘贴一个值到多格 | 每格都填（裁决点 2） | 非表格内容先做成 1×1，再 `clipCells` 平铺到矩形大小（[input.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L129-L171)、[copypaste.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/copypaste.ts#L116-L122)） | 「A single cell fills every selected cell」 | 未验证 | — | 未验证 |
+| 粘贴的格子块大于选区 | 整次拒绝（裁决点 5） | 有 `CellSelection` 时裁到矩形大小（多出的丢掉）；光标在 cell 里时 `insertCells` 调 `growTable` 加行加列（[copypaste.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/copypaste.ts#L324-L384)） | 「Overwrites cells starting at the top-left; the table grows if needed」「Data is never clipped or repeated to fit」 | 未验证 | — | 未验证 |
+| 复制的纯文本 | TSV + HTML 表格（裁决点 4） | 插件没有设 `clipboardTextSerializer`，prosemirror-view 默认用 `textBetween(…, "\n\n")`，各格之间是空行（[clipboard.ts](https://github.com/ProseMirror/prosemirror-view/blob/ca4c78e9b56f1b164c0b3758b59d8748f11b7534/src/clipboard.ts#L36-L37)）；HTML 是表格行 | 「Table selections become tab-separated values」 | 未验证 | — | 未验证 |
+| 三击 | 选该 cell 内容 | 选中整格的 `CellSelection`（[input.ts](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L118-L124)） | 未验证 | 未验证 | — | 未验证 |
+| 从表外选进表格 | 吸附整行（裁决点 3） | 进行中的格选区拖出表格时保持在表内（[#L208-L214](https://github.com/ProseMirror/prosemirror-tables/blob/eb522f25959a1e4515a4ff5ce7e3a939f19c55e9/src/input.ts#L208-L214)）；文本选区跨出表格的删除语义本轮未读到 | 未验证 | 删除范围不得只删表格的开头或结尾、不得只删表格前的换行（同一 API 文档的非法删除列表） | — | 未验证 |
+| cell 里的管道符 | 自动转义（裁决点 8） | 不适用（富文本模型） | 未验证 | 不适用 | — | Obsidian 帮助要求用户手写 `\|` |
+
+读法：
+
+- 一致的部分：二分本身、`⇧` 方向键在 cell 边缘升级、删除只清内容、复制成 TSV（Typora）、粘贴一个值填满多格（prosemirror-tables 与 Typora）。
+  裁决点 2 的推荐项据此从草稿的「只进第一格」改为「每格都填」；另一个理由是能力不对称：「每格都填」做不到的效果（只填一格）可以先删除再
+  粘贴到单格得到，反过来不行。
+- 不一致的部分与理由：
+  - 键入进哪一格：prosemirror-tables 是 head 格。Lumir 的矩形不画光标，head 在屏幕上不可见，按 head 走等于按看不见的信息决定写到哪；
+    左上格只由形状本身决定。
+  - 块大于选区：参照里一个裁剪、一个加行加列。Lumir 选「拒绝」，因为写到矩形之外违背「编辑只作用于形状覆盖的内容」，加行加列又是
+    本 change 的 Non-goal（结构命令）。代价：用户要先选够大的范围再粘贴。
+  - 删除整行整列：Typora 会删掉行列结构；Lumir 不提供结构命令，选区编辑永不改行列数。
+
+## 9. 既有测试与验收场景的迁移
+
+它们写的正是本 change 推翻的期望，必须逐条改准，不得只新增场景（openspec-workflow「回扫既有验收场景」同一纪律）。
+
+| 位置 | 现期望 | 新期望 |
+|---|---|---|
+| `tests/visual/scenes/markdown-editing-stability.spec.ts:727`、`:728`、`:729`、`:748`、`:749`（`[2,32)` 跨行 Backspace / Delete / 反向 / undo / ⌘S） | `\| \|\n` | `\|  \|  \|\n\| --- \| --- \|\n\|  \|  \|\n`，选区仍覆盖两行两列，anchor / head 落在两角 cell 的空 cell 落点 |
+| 同文件 `:730`（`[26,30)` Backspace） | `\| a \| b \|\n\| --- \| --- \|\n\| d \|\n` | `\| a \| b \|\n\| --- \| --- \|\n\|  \|  \|\n` |
+| 同文件 `:740`、`:741`、`:745`、`:746`（跨 cell 键入正反向 / undo / ⌘S） | `\| Qd \|`，caret 27 | `\| Q \|  \|`，caret 27 |
+| 同文件 `:800–826`（WebKit 原生键入对照，`\| Qd \|`） | `\| Qd \|`，anchor / head 27 | `\| Q \|  \|`，anchor / head 27 |
+| `tests/unit/editor-transition-matrix.ts:145`（`range` = `c` 到 `d`） | 源码精确 | 期望改由模型按矩形算出 |
+| `tests/unit/editing-oracle-model.ts:425-436`（非空选区 Enter 与「不复制第二份表格解析」注释） | 非空选区 Enter 用换行替换选区 | 与 grid 表相交的非空选区只消费；模型加最小表格切分（§7） |
+| `tests/visual/scenes/logical-line-selection-nov30.spec.ts:305` 起（表格行扩选） | 落点 | 落点保留，补形状断言 |
+| `tests/visual/scenes/m285-selection-layer.spec.ts` | 线性逐字符合同 | 原样保留（P6），补「表格行上没有线性带」 |
+| 真机场景 265 `scripts/acceptance/scenarios/265-table-cell-webkit-editing.md` | 折叠光标的 cell 内编辑 | 不变，复跑一次确认未回归 |
+| 真机场景 266 `scripts/acceptance/scenarios/266-selection-delete-widgets.md` W1（`:91`） | `\|  \| d \|\n` | 不变（单格选区是 cell 内线性范围） |
+| 场景 266 W2（`:150`，双击 `c` + `⇧→` ×3 + `Q`） | `\| a \| b \|\n\| --- \| --- \|\n\| Q \|\n` | `\| a \| b \|\n\| --- \| --- \|\n\| Q \|  \|\n`；三次 `⇧→` 的第一次就从 `c` 越到 `d`，后两次在行末格不动，比原来更不依赖真机落点 |
+| 场景 266 头注释与正文（`:1-16`、`:170-188` 的「非空选区编辑 = 源码精确编辑」） | 源码精确口径 | 改写为按形状 |
+| 场景 266p `266p-editor-witness-divergence`（在分支 `fix-acceptance-save-waits-dec09` 上，tip `a9dc3c1b` 尚未进 master） | W2 ×3 轮 `\| Q \|\n` 与 CM doc 见证 | 同 266 W2 的新期望；两边谁后合并谁改 |
+| 新增 W3（Alex 现场） | — | `\| cx \| d \| 甲 \|`：`⇧→` ×3 → 截图取色判段落 / 列表 / 引用无选中色、两格有 → 键入 `Q` → `file.exact` 该行 `\| Q \|  \| 甲 \|` |
+
+## 10. 是否需要 ADR
+
+需要。AGENTS.md 的分工是「只影响一个 capability 走 OpenSpec；影响多个 capability 的结构关系走 ADR」。本 change 的原则同时约束：
+
+- 选区的**产生者**分在两个 capability：keymap-commands（扩选命令、新增的四条 `⇧` 方向键命令）与 editor-live-preview（指针、双击三击）。
+- 选区的**消费者**分在四个 capability：editor-live-preview（键入、删除、Enter、显露、绘制）、keymap-commands（Emacs 删除 / kill / yank）、
+  url-paste 与 clipboard-image-paste（粘贴通道）、harness（摘录）。
+- 它改变了一个跨切面不变量的含义（「部件无关」，§7），并给将来的二维渲染结构定了进入方式（提供行、格、内容区间的源码结构模型）。
+
+这些都不是单条 requirement 能承载的「为什么」。反向检验：如果不写 ADR，下一个二维结构（例如可编辑的属性表）的起草者只能从两份 spec
+的散句里拼出这条原则，REVIEW.md「设定类现状断言只读了一句话」条的坑会重演。ADR 状态为 proposed，随本提案一起送 Alex。
+
+## 11. 待 Alex 裁决的点
+
+每点给推荐项；delta 按推荐项起草，Alex 选别的选项时只改对应句子与场景。
+
+1. **选中多格后打字，字进哪一格**。选项：左上角那一格（推荐）/ 开始选的那一格 / 最后选到的那一格。理由：矩形里不画光标，
+   「开始」和「最后」在屏幕上看不出来；左上角只看形状就知道。参照：prosemirror-tables 写进最后选到的那一格。
+2. **选中多格后粘贴一段文字**。选项：每格都填同一段（推荐）/ 只进第一格、其余清空。理由：prosemirror-tables、Typora 都是每格都填，
+   Emacs 也有「把同一串写进矩形每一行」的命令；而且「只填一格」可以先删再粘贴到一格得到，反过来做不到。草稿原推荐「只进第一格」，
+   本轮读到参照后改了推荐。
+3. **从表格外选进表格（只包住半张表）后编辑**。选项：被选到的表格行整行清空、表格保留（推荐）/ 整张表一起删 / 选区停在表格边上
+   （prosemirror-tables 拖选时的做法）。理由：Google Docs 的文档模型同样禁止只删表格的一部分；整表删除会让一次小范围选择删掉大片内容；
+   停在表格边上则无法一次复制「段落 + 半张表」。
+4. **复制多格得到什么文字**。选项：Tab 分格、换行分行（推荐，可直接贴进表格软件；Typora 同此）/ Markdown 表格源码。同时附 HTML 表格。
+5. **粘贴的格子比选中的范围（或光标所在格往右下的剩余部分）大**。选项：整次拒绝并说明尺寸（推荐）/ 截掉多出的部分并提示 / 自动加行加列
+   （Typora 与 prosemirror-tables 光标在单格时的做法）。理由：写到选中范围外违背「只改看得见的那块」，加行加列不在本次范围。
+6. **删除多格内容之后**。选项：几个空格子仍然选中（推荐，prosemirror-tables 同此，可以接着粘贴）/ 光标回到第一格。
+7. **在格子里三击**。选项：选中这一格的文字（推荐；prosemirror-tables 选中整格，效果相同）/ 选中整行源码（现状，随后打字会删掉管道符）。
+8. **在格子里打 `|`**。选项：自动写成 `\|`（推荐；GFM 规定格内管道符要转义，原样写入会让这一行多一列、整张表退回源码显示）/ 原样写入（现状）。
+9. **ADR 0009 是否接受**（选区形状原则成为长期约束）。推荐接受，理由见 §10。
+
+## 12. 风险、探针与已知缺口
+
+- **IME（最高风险）**：矩形上开始组合时要先收拢再交回输入法。WKWebView 上能否在 `keydown`（keyCode 229）/ `compositionstart` 时
+  同步改文档并让输入法在新位置组合，未验证。探针 1.1 先做；不可行的退路是「矩形上的组合整次拒绝并提示先删除或点进某一格」，
+  这会改变裁决面，届时带读数回节点 1。
+- **绘制路线**：表格行上关掉 `drawSelection()` 的线性带、同时不影响线性内容的逐字符着色，具体做法未验证（探针 1.3）。
+- **分发器与原生扩选**：`⇧` 方向键在 window keydown 分发器里 `preventDefault` 后，WebKit 是否仍改原生选区，需探针 1.2 确认。
+- **清空表头**：`|  |  |\n| --- | --- |` 在 lezer GFM 下是否仍是矩形且未降级的表，探针 1.4 确认；不成立时表头清空要保留一个占位，回节点 1。
+- **原生扩选落点**：不接管的原生扩选（`⌥⇧→`、`⌘⇧→`、从表外进入表格的那一步）可能把 head 停在管道符旁。形状与编辑不受影响；
+  若出现视觉瑕疵（例如揭示滚动跳动），按发现即提议修复处理，不在本 change 预先扩 scope。
+- **摘录缺口**：「摘录到对话」仍取 `state.selection` 的源码切片。列矩形（例如只选第一列的两格）的切片会带上矩形外的格。改摘录口径
+  会牵动「摘录失锚降级」的全文搜索层，提议另立 change 处理。
+- **性能**：形状只为两端所在的表建模型；`⌘A` 在 1MB 文档上的判定耗时进证据（tasks 2.3），不得引入全文档扫描。
+
+## 13. 考虑过并排除的方案
+
+- **只修绘制，保留源码精确编辑**：整窗涂色会消失，但用户看见两个格子、删掉的是一根看不见的管道符，「看见的 ≠ 改动的」不变。
+- **把跨 cell 选区钳回 anchor 所在 cell**：安全，但多格复制、清空、粘贴全被堵死。
+- **用 CodeMirror 多区间选区表示矩形**：`EditorState.replaceSelection` 会把键入文本写进每一个区间（仓内 `@codemirror/state` 6.7.6
+  类型声明：「replaces every selection range with the given content」），与「键入只进一格」冲突，还要全局打开多光标。
+- **事后归一原生选区**（transaction filter 把落在管道符旁的 head 挪开）：需要猜按键意图，且两个引擎的原生步长不同（§1 的读数：
+  WebKit 一步跳两位），结果仍随引擎漂移。键位层接管是确定性的。
+- **给既有扩选命令多绑 `⇧` 方向键**：命中条件只能挂在命令上，会让 `⌃⇧F` 在段落里一并失效；因此新增四条命令（delta「shift-extend 扩选」）。
