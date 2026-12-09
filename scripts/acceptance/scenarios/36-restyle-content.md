@@ -10,8 +10,17 @@ steps:
   - name: doc-title 块在场（fm 文档）：标题 + meta 行（行数 · 修改于）
     do: settle
     expect:
-      - label: meta 行的「N 行 · 修改于 M月D日」段暴露进 AX（doc-title 块在真机 WKWebView 下渲染）
-        ax: { has: "/行 · 修改于 /" }
+      # meta 三要素（N 行 / · / 修改于 M月D日）在 AX 里的**节点粒度**随驱动而变：DSH 驱动与
+      # 旧驱动的 dump 都把三段拆成独立 AXStaticText（旧驱动同形态读数见
+      # .local/acceptance/2026-12-06-ux-navigation-final-r2/03-table-ctrl-np/ax/ 的 132–134 行），
+      # 连续文本正则跨不过节点边界。这里也不走 node：doc-title 挂在编辑器内容里，node 断言按设计
+      # 排除 AXTextArea 的后代（README 的 node 行）。判据落在编辑器内容通道（AXTextArea.value，
+      # 与场景 28 同一口径），\s* 连接三段——合并 / 拆分两种渲染都命中；meta 缺失时三段不齐，
+      # 断言如实判红（「只有标题」「只有正文」都不会在空输入上假绿）。
+      # 反向必红（2026-12-09 离线复算，.local/missions/native-preexisting-fails-dec09/reverse-red.log）：
+      # 拆分 / 合并两种 dump 都命中；「删掉三段只剩标题」「只留 N 行」两种变异体都判红。
+      - label: meta 行的「N 行 · 修改于 M月D日」三段都在（doc-title 块在真机 WKWebView 下渲染）
+        editor: { has: '/\d+ 行\s*·\s*修改于 /' }
       - label: 编辑器装载正常（doc-title 是纯插入 widget，不动文档文本）
         editor: { has: "Callout 正文第一行" }
       - shot: doc-title-块

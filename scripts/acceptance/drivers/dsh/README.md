@@ -151,6 +151,12 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     core 批对 `count: 2` 与非左键**零覆盖**，这两条路径的焦点落地行为没有真机证据；`type_text {index}`
     已随 P1-1 统一 activate，但 `count: 2` / 非左键的 element-id 指针路径**没有**加 activate（改了会动到
     既有 PASS 场景的语义），登记为已知边界。
+15. **`press_key` 按 US 物理键码投递（含 `$` = shift+4），运行时输入源须为 ABC / US 且不在中文输入态**：
+    能力侧键码表（`KeyboardInput.keyCode`）只有 US 布局物理键的字面量，没有 `$` 这类需要 Shift 的字符；
+    驱动在 `keys.mjs` 把 `$` 映射成 `key: "4", modifiers: ["shift"]`（场景文件保持 `$`，不写 `shift+4`）。
+    布局不符时 shift+4 可能产出别的字符（中文输入法处于中文态时字母键本就进预编辑，这条只是多了一个
+    依赖布局的字符）。兜底：`do: keys` 的可打印字面做回读（布局不符如实判红）；`do: key` 单发没有回读，
+    靠后续行为断言兜（261 的「盲键 `$`」由紧随的 widget 断言兜住，真机 PASS）。
 
 ## WINDOW_CHANGED 有界重试（2026-12-07）
 

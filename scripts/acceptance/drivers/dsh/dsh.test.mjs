@@ -83,7 +83,7 @@ const jsonOf = (result) => JSON.parse(result.content[0].text);
 // ① 纯函数层
 // --------------------------------------------------------------------------
 
-test("键名映射：chord 串 → 能力侧主键 + 修饰键数组（别名 minus / equals / plus 显式映射）", () => {
+test("键名映射：chord 串 → 能力侧主键 + 修饰键数组（别名 minus / equals / plus / 英文键名 / 空格 / $ 显式映射）", () => {
   assert.deepEqual(mapChord("cmd+minus"), { key: "-", modifiers: ["cmd"] });
   assert.deepEqual(mapChord("cmd+equals"), { key: "=", modifiers: ["cmd"] });
   assert.deepEqual(mapChord("ctrl+shift+n"), { key: "n", modifiers: ["ctrl", "shift"] });
@@ -92,6 +92,20 @@ test("键名映射：chord 串 → 能力侧主键 + 修饰键数组（别名 mi
   assert.deepEqual(mapChord("space"), { key: "space", modifiers: [] });
   assert.deepEqual(mapChord("-"), { key: "-", modifiers: [] });
   assert.deepEqual(mapChord("Down"), { key: "Down", modifiers: [] });
+  // forward Delete 的两种场景写法都映射到能力侧 `del`（场景 265 写 `forwarddelete`）。
+  assert.deepEqual(mapChord("forwarddelete"), { key: "del", modifiers: [] });
+  assert.deepEqual(mapChord("forward_delete"), { key: "del", modifiers: [] });
+  // KimiCU 时代的英文键名（45 / 230a / 230c / 865 / 899）：能力侧只认字面量。
+  assert.deepEqual(mapChord("semicolon"), { key: ";", modifiers: [] });
+  assert.deepEqual(mapChord("shift+semicolon"), { key: ";", modifiers: ["shift"] });
+  assert.deepEqual(mapChord("leftbracket"), { key: "[", modifiers: [] });
+  assert.deepEqual(mapChord("cmd+leftbracket"), { key: "[", modifiers: ["cmd"] });
+  assert.deepEqual(mapChord("cmd+shift+rightbracket"), { key: "]", modifiers: ["cmd", "shift"] });
+  // `$` 不在能力侧键码表里 ⇒ 驱动侧按物理键 + Shift 表达（场景文件保持 `$`，不写 shift+4）。
+  assert.deepEqual(mapChord("$"), { key: "4", modifiers: ["shift"] });
+  assert.deepEqual(mapChord("cmd+$"), { key: "4", modifiers: ["cmd", "shift"] });
+  // 别名自带 shift 时不叠加成两个 shift。
+  assert.deepEqual(mapChord("shift+$"), { key: "4", modifiers: ["shift"] });
 });
 
 test("键名映射反向必红：认不出的键名 / 修饰键必须抛错（不猜键码）", () => {

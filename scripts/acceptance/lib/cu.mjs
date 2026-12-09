@@ -96,8 +96,11 @@ export function resolveDriverBin({ explicit, env = process.env, exists = existsS
  * 位置放在这一层（而不是场景层）：`do: key` 与 `do: keys` 都经 `drive.pressKey` 落到这里，
  * 单一入口；同时**不改场景侧的键名字面量**，`keys` 动作的可打印字符判定与回读期望值仍按
  * 场景写的 `-` / ` ` 走（注入 `minus` / `space` 键产出的就是 `-` / 空格）。
+ *
+ * 导出给驱动层的静态对账复用：场景键名能不能被某个驱动映射，必须在**归一之后**判，
+ * 否则整串空格这类在运行期早已归一的名字会被误报成缺口（评审 r1 P3-1）。
  */
-function keyDsl(keys) {
+export function keyDsl(keys) {
   if (keys === "-") return "minus";
   if (keys === " ") return "space";
   if (typeof keys !== "string" || !keys.includes("+")) return keys;
