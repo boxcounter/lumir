@@ -26,7 +26,8 @@
       选区到左上格内容、不改文档）；拒绝退路（能否在输入法接手前拦下组合）。挂点在编辑器自己的 `domEventHandlers.keydown` /
       `compositionstart`（分发器对 IME keydown 整体放行）。探针用真机（当前 harness 的 computer use 能力）+ webkit-realua 两层；
       每条路径另测：WebKit 若在 `compositionstart` 之前已改 DOM、而组合回读事务被事务层兜底拒收，DOM 是否重新同步回 state
-      （不同步即视图 / 源码发散）；主路径不可行时带三条路径的读数回节点 1
+      （不同步即视图 / 源码发散）；另测组合期间（含折叠光标停在行尾管道之外后开始组合）选区事务是否被归一过滤器改写——合同要求一次都不改写；
+      主路径不可行时带三条路径的读数回节点 1
 - [ ] 1.2 命令级命中条件（`commandGate`）不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）；命中时
       分发器 `preventDefault` 后 WebKit 不再改原生选区（真机 + webkit-realua）
 - [ ] 1.3 绘制路径选型实测：cell 整格着色用 cell 装饰 class（推荐）还是自定义 `layer()`；表格行上关掉
@@ -45,9 +46,14 @@
 - [ ] 2.2b 单测：形状函数按行取表（复用 `gridTableOnLine` 的行相交规则）；`row.from` 之前的一切位置（容器前缀、列表缩进、顶层 0–3 空格缩进）
       与行尾管道之外的位置先钳进 cell 再判形状——同一格内为钳后区间的线性（`⌘⇧→` 从格内到行尾管道之后得到「到这一格文字末尾」）；
       分隔行上的端点成矩形
-- [ ] 2.2c 归一：钳后线性范围归一进 `state.selection`——键盘 / 原生扩选 / 程序化变化在同一事务里归一（`transactionFilter` 追加 `sequential`
-      选区规格），按压窗口内不归一、窗口关闭时以只改选区的事务归一；归一事务不带 `scrollIntoView`、不进撤销历史；幂等（对归一结果再跑
-      形状函数不再触发归一，单测断言不成环）
+- [ ] 2.2c 归一（只对非空选区的 main 区间）：
+      - 同事务路径：`transactionFilter` 只追加 `sequential` 选区规格，不增删 annotation / `userEvent` / `scrollIntoView`；带文档改动的事务按
+        `tr.state`（或映射后重解析）算形状；单测「同事务归一过的编辑仍可一次撤销」
+      - 单独的归一事务（只改选区、不带 `scrollIntoView`、带 `addToHistory: false`、排在更新之后）：按压窗口关闭时、组合结算后、绕过过滤器的
+        事务（undo / redo 等 `filter: false`）落地后形状与选区仍不等时；单测「撤销到一个记录了未归一选区的历史点后，形状与 `state.selection` 仍相等」
+      - 不归一：按压窗口内（窗口内的编辑先关窗归一再执行，单测覆盖）；IME 组合期（组合标志由 `compositionstart` / `compositionend` 与结算回调
+        写进 StateField，不只看 `userEvent`；单测「组合期纯选区事务不被改写」）
+      - 幂等：对归一结果再跑形状函数不再触发归一（单测断言不成环）
 - [ ] 2.2a 单测：空 cell 落点在 replace 区间内部，按 DOM 回读归一到 widget 边缘的两个位置时形状不变
 - [ ] 2.3 性能：只为选区两端所在的表建模型；1MB 文档 `⌘A` 下形状判定耗时读数进证据
 
