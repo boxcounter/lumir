@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "STOP-CLI 开始执行长命令。",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"sleep\",\"args\":[\"30\"],\"purpose\":\"合成：等待以观测停止\"}"
+        }
+      ]
+    }
+  ]
+}
