@@ -60,8 +60,8 @@ steps:
         ax: { has: '/AXButton \(path-link-target\.md:12\)/' }
       - label: 嵌套目录里的文件路径可点（watch 增量已进索引）
         ax: { has: '/AXButton \(path-link-dir/keep\.md\)/' }
-      - label: 工具卡片上的结构化路径可点（Read 只显示 path，行号来自 offset，不在名字里）
-        ax: { has: '/AXButton \(path-link-target\.md\)/' }
+      - label: 工具卡片上的结构化路径可点（Read 只显示 path，行号来自 offset，不在名字里）——同名 AXButton 恰好两个：左栏文件树行 + 卡片路径（文件树行单独就能满足 has，所以按个数判；也钉住后面点击用 nth:1 的前提）
+        ax: { count: { pattern: '/AXButton \(path-link-target\.md\)/', exact: 2 } }
       - label: 不存在的路径不产出可点元素（反向判据：名字里没有可点形态）
         ax: { not: '/AXButton \(path-link-missing\.md\)/' }
       - label: 真实目录现在也是可点元素（change harness-dir-link 翻转了 v1 的「目录不链接化」；

@@ -120,6 +120,8 @@ export default defineConfig({
     // 揭示只写 `scrollTop`，而两引擎的滚动钳制 / 子像素取整不同，chromium 绿不能替代真实 UA 的
     // WebKit 分支。该 project 只覆写 `browserName` 与 `userAgent`，**不覆写 `deviceScaleFactor`**，
     // 实际 DPR 1（没有 2× 缩放覆写，证据里别再写高分辨率分支）。
+    // fix-path-link-tab-and-fullscreen-focus-dec10 起 m634（harness 块全屏）同行：关闭后焦点回触发钮
+    // 依赖 CSS visibility 过渡与 focus() 的时序，缺陷现场是真机 WKWebView（场景 223），两引擎各判一次。
     ...(webkitRealuaPresent
       ? [
           {
