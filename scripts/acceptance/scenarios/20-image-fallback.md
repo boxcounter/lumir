@@ -26,14 +26,16 @@ steps:
       # svg **内部文本**的可见性在两个驱动上不可共用（2026-12-09 sweep 的 20 现场）：旧驱动把
       # `<img>` 里的 svg 当不透明图像、内部 <text> 以纯文本进树（`normal fixture`）；DSH 驱动只给
       # `AXImage (…) URL: data:image/svg+xml;base64,…`，内部文本只以 base64 形式存在（2026-12-09/
-      # 20-image-fallback/ax/03-*.txt:250）。因此「该位置终态可见」改落到两条驱动无关的判据上：
-      #   ① 该引用仍是一个**图片节点**（旧驱动 AXGroup / DSH AXImage，两种形态各认一种）；
+      # 20-image-fallback/ax/03-*.txt:250）。「该位置终态可见」因此落到两条判据上：
+      #   ① 该引用渲染成**图片节点且几何非零**——DSH 分支判 `AXImage (…).*? @x,y 非零×非零`
+      #      （与 219 同一口径；「渲染成 0×0 / 错误尺寸」这类形态在这一步判红），旧驱动分支判
+      #      `AXGroup`（旧驱动对这个带 <text> 的 svg 不给 bbox，只能判节点在场）；
       #   ② 该位置没有落成回退占位（渲染失败时产品把引用换成「图片无法显示 / 读取失败」文本，
-      #      两句文案都带这条引用的原文）。
+      #      两句文案都带这条引用的原文）——它只挡「回退生效」，不单独承担可见性。
       # 反向必红（离线复算见 .local/missions/native-full-sweep-dec09/reverse-red-sweep-b.log）：
-      # 把该引用换成占位 ⇒ ②命中、判红；把图片节点摘掉 ⇒ ①判红。
-      - label: 带 width/height 的 svg 落成图片节点（旧驱动 AXGroup / DSH AXImage 各认一种）
-        ax: { has: "/AXImage \\(!\\[normal svg\\]\\(image-fallback-normal\\.svg\\)\\)|AXGroup \\(!\\[normal svg\\]\\(image-fallback-normal\\.svg\\)\\)/" }
+      # 0×0 几何 / 换成占位 / 摘掉节点三种变异体分别判红。
+      - label: 带 width/height 的 svg 渲染成图片节点且几何非零（DSH 分支判 bbox；旧驱动是 AXGroup 无 bbox）
+        ax: { has: "/AXImage \\(!\\[normal svg\\]\\(image-fallback-normal\\.svg\\)\\).*? @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*|AXGroup \\(!\\[normal svg\\]\\(image-fallback-normal\\.svg\\)\\)/" }
       - label: 该位置没有落成回退占位（渲染失败时这里会出现「图片无法显示 / 读取失败」）
         editor: { not: "/图片(?:无法显示|读取失败)：!\\[normal svg\\]\\(image-fallback-normal\\.svg\\)/" }
       - label: 固有宽度不定的 svg（width=100% + 仅 viewBox）按栏宽填充（M182 起；修复前靠尺寸兜底成 300×100）
@@ -56,8 +58,8 @@ steps:
       # 与上一条同一口径：含脚本的 svg 在 DSH 驱动下同样只以 `AXImage (…) URL: data:…base64`
       # 出现，内部 <text>（`script fixture`）不进树。判据仍取「图片节点在场 + 没有落成占位」，
       # 并与同一步的两条脚本副作用负向断言配对——「终态可见」那一半由这两条承担，不再是空转。
-      - label: 含脚本的 svg 落成图片节点（旧驱动 AXGroup / DSH AXImage 各认一种）
-        ax: { has: "/AXImage \\(!\\[script svg\\]\\(image-fallback-script\\.svg\\)\\)|AXGroup \\(!\\[script svg\\]\\(image-fallback-script\\.svg\\)\\)/" }
+      - label: 含脚本的 svg 渲染成图片节点且几何非零（DSH 分支判 bbox；旧驱动是 AXGroup 无 bbox）
+        ax: { has: "/AXImage \\(!\\[script svg\\]\\(image-fallback-script\\.svg\\)\\).*? @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*|AXGroup \\(!\\[script svg\\]\\(image-fallback-script\\.svg\\)\\)/" }
       - label: 该位置没有落成回退占位（渲染失败时脚本腿就没有被测对象）
         editor: { not: "/图片(?:无法显示|读取失败)：!\\[script svg\\]\\(image-fallback-script\\.svg\\)/" }
       - label: 该位置的原始引用串仍在（配对的正观测）
@@ -89,15 +91,17 @@ steps:
   这类 svg 按包含块填充，不再靠尺寸兜底写成 300px 的固定宽度；条款见 docs/specs/image-reading.md
   §2），渲染不可见时
   该行要么不存在、要么是 `0×0`，断言如实 FAIL（反向验证现场见 PR 说明）。
-- **带 `<text>` 的两张 svg 判「节点在场 + 没落成占位」，不判内部文本**（2026-12-09 驱动批次）：
+- **带 `<text>` 的两张 svg 判「非零几何 + 没落成占位」，不判内部文本**（2026-12-09 驱动批次）：
   svg 内部 `<text>` 的可见性在两个驱动上形态不同——旧驱动把 `<img>` 当不透明图像、内部文本以
   纯文本进树（`normal fixture` / `script fixture`），而 DSH 驱动只给
   `AXImage (…) URL: data:image/svg+xml;base64,…`，内部文本只以 base64 存在（现场 2026-12-09/
-  20-image-fallback/ax/03-*.txt:250）。因此这两张图的可观测判据取「引用仍是一个图片节点（旧驱动
-  `AXGroup` / DSH `AXImage` 各认一种）」+「该位置没有落成『图片无法显示 / 读取失败』占位」——
-  后者与「AX 文本不能当可见性判据」并不矛盾：占位文案是产品**回退生效**才写的原文，它缺席是
-  「回退未发生」的必要条件，不是「像素已画出」的充分条件。真正的像素可见性仍只由上文那条
-  `AXImage … @x,y W×H` 几何断言（不带 `<text>` 的百分比 svg）与 chromium 层承担。
+  20-image-fallback/ax/03-*.txt:250）。判据因此取**几何**：DSH 分支判
+  `AXImage (…).*? @x,y 非零×非零`（fixture 声明 240×80，实测 @382,279 240×81；与场景 219 的
+  `[1-9]\d*×[1-9]\d*` 同一口径）——「渲染成 0×0 / 错误尺寸」的形态会判红，这正是 M182 修过的
+  那一类形状；旧驱动分支判 `AXGroup` 在场（旧驱动对带 `<text>` 的 svg 不给 bbox，几何不可读，
+  如实登记为形态差异）。第二条「该位置没有落成『图片无法显示 / 读取失败』占位」只挡「产品回退
+  生效」，不单独承担可见性——占位文案缺席是「回退未发生」的必要条件，不是「像素已画出」的
+  充分条件。
   **几何断言的 `.*?` 是驱动容差**：DSH 驱动在 `AXImage (…)` 与 `@x,y` 之间多渲染 `URL: data:…`，
   钉死 `\\) @` 相邻在 DSH 上命中 0 次；`.*?` 在 JS 正则里不跨行，判据仍只在**同一节点行内**成立。
 - **脚本腿的判据是 `document.title`**：fixture 里的脚本与 onload 都试图把标题改成
