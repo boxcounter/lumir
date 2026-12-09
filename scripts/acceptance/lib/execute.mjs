@@ -412,6 +412,9 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
  *  返回 null = 不是保存动作；`settings` 单独标出，供 264 的跟进期豁免使用。 */
 const SAVE_CHORD = /^(?:cmd|command|meta|super)\+s$/i;
 const SAVE_WAIT_TIMEOUT_MS = 15_000;
+/** no-op 保存的缺席窗口下限（README「保存后的磁盘断言」第 4 条）：266p 实测 ~400ms 写盘 + IPC 裕量，
+ *  且不短于旧写法的 1200ms。窗口更短时不得把「读了旧字节」当成「没有写」。 */
+const NO_WRITE_ABSENCE_WINDOW_MS = 1500;
 function saveStepKind(step) {
   if (!step) return null;
   const chords = [];
@@ -593,9 +596,24 @@ function checkSaveResultWaits(scenario, steps, push) {
     }
 
     if (saveStep) {
-      save = { index: i, pre: new Map(), facts: new Map(), waited: new Map() };
+      save = {
+        index: i,
+        pre: new Map(),
+        facts: new Map(),
+        waited: new Map(),
+        // no-op 保存的「没写」判据需要缺席窗口或正向屏障（README 第 4 条）。
+        absenceWindowMs: 0,
+        diskBarrier: false,
+      };
       for (const [pathName, st] of state)
         save.pre.set(pathName, { bytes: st.bytes, stale: st.stale, facts: st.facts.slice() });
+    }
+
+    // 缺席窗口：保存窗口里的 `sleep` 取最长的一次。窗口不因读盘 / 键盘 / record 重置；
+    // 下一次保存或改变文档 / 磁盘 / 上下文的动作会关窗。
+    if (step.do === "sleep" && save) {
+      const ms = Number(step.ms);
+      if (Number.isFinite(ms) && ms > save.absenceWindowMs) save.absenceWindowMs = ms;
     }
 
     if (step.do === "waitForFile" && save) {
@@ -617,6 +635,10 @@ function checkSaveResultWaits(scenario, steps, push) {
             `${at} 的保存等待（path=${spec.path}，判据 ${checks.map(([k]) => k).join("/")}）在保存前的已知字节上已经成立——` +
               "保存没落地时它会立即放行，等于没有等；改成保存前 record + changedSince，或等一个保存后才会出现的 exact",
           );
+        // 正向 waitForFile 是「保存的写盘已经落地」的等价屏障：条件不是在保存前字节上已经成立
+        // （全部已成立的是伪等待，上面会单独报）就说明它是保存之后才出现的事实。此后同一
+        // 保存窗口里的「没写」判据不必再等缺席窗口。
+        if (checks.length > 0 && !checks.every(([, v]) => v === true)) save.diskBarrier = true;
         const keys = save.waited.get(spec.path) ?? new Set();
         for (const key of FILE_POSITIVE_KEYS) if (spec[key] !== undefined) keys.add(key);
         save.waited.set(spec.path, keys);
@@ -636,6 +658,34 @@ function checkSaveResultWaits(scenario, steps, push) {
       const positive = FILE_POSITIVE_KEYS.filter((key) => spec[key] !== undefined);
       // 无写配对是缺席检查：字节等于基线已经蕴含随后的 has / exact。
       const noWrite = spec.unchangedSince !== undefined && spec.mtimeUnchangedSince !== undefined;
+      // 负向「没写」判据（unchangedSince / mtimeUnchangedSince）在保存窗口里同样要有时序屏障：
+      // 没有 ≥1500ms 的缺席窗口、也没有正向 waitForFile 证明写盘已落地时，读到的是保存前旧字节，
+      // 错误路径的迟到写盘会整条空过（r1-delta P3-a：219 / 230b / 874）。
+      if (save && (spec.unchangedSince !== undefined || spec.mtimeUnchangedSince !== undefined)) {
+        const absenceWindow = save.absenceWindowMs >= NO_WRITE_ABSENCE_WINDOW_MS;
+        const written = [
+          spec.unchangedSince !== undefined ? "unchangedSince" : "",
+          spec.mtimeUnchangedSince !== undefined ? "mtimeUnchangedSince" : "",
+        ]
+          .filter(Boolean)
+          .join(" + ");
+        if (!absenceWindow && !save.diskBarrier)
+          push(
+            `${at} expect[${j}] 的「没写」判据（path=${spec.path}，${written}）在保存动作 ` +
+              `steps[${save.index}] 之后既没有 ≥${NO_WRITE_ABSENCE_WINDOW_MS}ms 的缺席窗口（do: sleep），也没有正向的 waitForFile 屏障——` +
+              "读到的是保存前的旧字节，迟到的写盘会让这条判据空过；" +
+              `补 do: sleep {ms: ${NO_WRITE_ABSENCE_WINDOW_MS}} 并把 unchangedSince 与 mtimeUnchangedSince 成对写（见 README「保存后的磁盘断言」第 4 条）`,
+          );
+        else if (
+          absenceWindow &&
+          !save.diskBarrier &&
+          (spec.unchangedSince === undefined || spec.mtimeUnchangedSince === undefined)
+        )
+          push(
+            `${at} expect[${j}] 的 no-op 保存缺席检查只写了 ${written}——` +
+              "写了同一份内容时 sha256 相同而 mtime 会推进，两半必须成对写才能判「真的没写」（见 README「保存后的磁盘断言」第 4 条）",
+          );
+      }
       if (save && positive.length > 0 && !noWrite) {
         const waited = save.waited.get(spec.path) ?? new Set();
         const missing = positive.filter((key) => !waited.has(key) && !waited.has("changedSince"));

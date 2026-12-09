@@ -921,7 +921,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `envChmod` | `file`、`mode` | 修改 `<隔离配置>/lumir/<file>` 的真实 OS mode，用于制造目录权限故障。`file` 与 `envWrite` 共用 `envRelPath` 闸门：只接受相对路径，拒绝绝对路径与 `..`；`mode` 须在 `0..0o777` 内。每个目标首次修改前的 mode 由注册表保存，场景成功 / 失败 / 异常的 `finally` 与进程 `exit`（含 runner 的 SIGINT / SIGTERM 退出）都会恢复；恢复失败判 `INVALID`，不静默继续 |
 | `settle` | — | **真 settle**（M249）：连续两次 AX **快照正文逐字节一致**才返回（快照产物 id 行除外，见下节），用于纯断言步骤前的稳定。编辑器在位时直接复用 `lib/drive.mjs` 的 `settle()`；「还没打开文件」的两类引导态走同口径的无编辑器门版本。15s 未收敛则退回单次读取并在证据里落一条 note，**不**因此判 FAIL。语义与「外部写入后先留一拍」的口径见下节。**它判的是「界面此刻静止」，不是「异步的活儿干完了」**——要等装载 / 等按键生效请用 `waitFor`（见下条与「已知边界」） |
 | `waitFor` | `waitFor: { has: [...], not: [...] }`（至少一项，非空字符串数组）、`timeoutMs`（缺省 60000） | **轮询一个可观测终态直到成立**（M296）：每轮读一次 AX，全部 `has` 命中且全部 `not` 不命中即返回（成立时把「第几次读取成立 / 耗时」记进证据）；超时**抛错判 FAIL**（不静默放过）。判据形态与 `ax` 断言同源（`matcher()`）。**为什么必须有它**：change `vault-open-ignore-set` 把打开段移出 IPC 主线程之后，装载期间界面保持响应、AX 快照逐字节不变 ⇒ `settle` 会在装载**途中**返回（M296 首跑实测：返回时 AX 里还是旧 vault 的标签栏 + 装载指示在场，于是后面所有断言都对着旧状态判红）。场景里凡是「等某件事发生」的地方都用它，**不要**用 `sleep` 猜时长、也不要用 `settle` 冒充 |
-| `waitForFile` | `waitForFile: { path, has?, jsonl?, count?, exact?, changedSince? }`（至少一项判据）、`timeoutMs`（缺省 120000） | **轮询磁盘事实直到成立**（M616）：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / `*` 取 mtime 最新一份），`has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回（`exact` 是整篇逐字、`changedSince` 引用 `record` 基线比 sha256，语义与 `file` 断言同源）；文件不存在 = 未成立（继续轮询，每 500ms 一次）。超时**抛错判 FAIL**，成立时把「第几次读取成立 / 耗时」记进证据。**为什么需要它**：等日志事件（`cron_notified` 这类投递成功后才写的事件）此前只能靠 `sleep` 猜时长，或借 `waitForNotification`——而那时的通知等待还没有新鲜度判据，横幅会被**更早一次 run 的同标题通知**满足（2026-10-20 M616 实测：到点前 56s 就命中了上一批的横幅），拿它当「本次事件已发生」的等待条件会让随后的日志断言抢跑（场景 207/210 的假红现场）。M617 已给通知等待补上新鲜度基线（见 `waitForNotification` 条），但**等日志事件仍应直接读那份日志**：等待与判定同源，判据就是最终要断言的文件内容。**保存后的正向 `file` 断言也必须先用它等同一个事实**（`⌘S` / save-all 的写盘是异步的，直接读盘会抢跑；口径见「保存后的磁盘断言」节）；**保存类等待 MUST 显式写 `timeoutMs`（统一 15000）**，等待条件还必须在保存前字节上有区分度（`--check` 强制） |
+| `waitForFile` | `waitForFile: { path, has?, jsonl?, count?, exact?, changedSince? }`（至少一项判据）、`timeoutMs`（缺省 120000） | **轮询磁盘事实直到成立**（M616）：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / `*` 取 mtime 最新一份），`has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回（`exact` 是整篇逐字、`changedSince` 引用 `record` 基线比 sha256，语义与 `file` 断言同源）；文件不存在 = 未成立（继续轮询，每 500ms 一次）。超时**抛错判 FAIL**，成立时把「第几次读取成立 / 耗时」记进证据。**为什么需要它**：等日志事件（`cron_notified` 这类投递成功后才写的事件）此前只能靠 `sleep` 猜时长，或借 `waitForNotification`——而那时的通知等待还没有新鲜度判据，横幅会被**更早一次 run 的同标题通知**满足（2026-10-20 M616 实测：到点前 56s 就命中了上一批的横幅），拿它当「本次事件已发生」的等待条件会让随后的日志断言抢跑（场景 207/210 的假红现场）。M617 已给通知等待补上新鲜度基线（见 `waitForNotification` 条），但**等日志事件仍应直接读那份日志**：等待与判定同源，判据就是最终要断言的文件内容。**保存后的正向 `file` 断言也必须先用它等同一个事实**（`⌘S` / save-all 的写盘是异步的，直接读盘会抢跑；口径见「保存后的磁盘断言」节）；**保存类等待 MUST 显式写 `timeoutMs`（统一 15000）**，等待条件还必须在保存前字节上有区分度（`--check` 强制）；保存窗口里的 no-op 判据（`unchangedSince` / `mtimeUnchangedSince`）另需 ≥1500ms 缺席窗口或有区分度的正向等待屏障（见「保存后的磁盘断言」第 4 条，`--check` 强制） |
 | `expectAppGone` | `timeoutMs`（缺省 15000） | **断言 runner 当前实例的 app 进程已退出**（change quit-discard-all-dec06）：pid 只取 `ctx.pid`（`launchApp` 的当前实例，`restart` 成功后更新），场景 YAML **不能**传 pid / shell / command（`--check` 拒绝这些键）；动作用 `kill(pid, 0)` 每 100ms 轮询，进程消失即返回并把 pid / 等待时长写进证据，仍存活则超时抛错判 FAIL。**为什么需要它**：`do: restart` 会先 `stopApp`，重启后的读数区分不了「受控命令真的退出」与「命令没退出、随后被 stopApp 收掉」；本动作必须在 `restart` 之前调用。只发信号 0（探测），不杀任何进程 |
 | `imeDrive` | `ime: { case, line?, selector?, sequence?, timeoutMs? }`（编辑器 case ∈ `compose` / `delete-empty` / `commit`，line 正整数；原生 case = `native-input`，需 `selector` + `sequence` ∈ `composing-229` / `resolved-229` / `end-first` / `plain-enter` / `composing-escape` / `plain-escape`） | **WKWebView 合成 IME 序列**（change `fix-ime-list-composition-nov20` 收尾）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/ime-driver.mjs` 并开 `/__lumir-ime/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_IME=1`，`apply:"serve"`）；驱动按真实 WKWebView 日志的 `deleteCompositionText` → `insertFromComposition` → compositionend 序列派发 `isTrusted:false` 的 CompositionEvent/InputEvent，DOM 默认动作用 Range/文本节点执行，报告写 `<envHome>/lumir/acceptance/ime/<case>.jsonl`。**是合成事件，不是原生 IME**：不证明 TSM / 候选窗 / marked text；原生终判仍归 156 / 262。bundle 实例直接 `InfraError`。报告判据（`doc_final` / `marker_*` / `prev_*` / `settle_timeout`）全部来自驱动。`native-input`（change `fix-input-face-ime-keys-dec02`）按选择器在原生 input / textarea 上派发同一组合成序列，报告读 DOM 事实（`element_present_after` / `value_after` / `focused_after` / `search_count` / `status_text` / `editor_head`），落 `native-input-<sequence>.jsonl`，消费者 = 场景 892 |
 | `layoutProbe` | `layout: { line, minRows? }`（line 正整数；minRows 正整数，缺省 1） | **只读编辑器屏行几何探针**（change fix-logical-line-selection-nov30）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/layout-probe-driver.mjs` 并开 `/__lumir-acceptance-layout/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_LAYOUT=1`，`apply:"serve"`）；驱动只读 `EditorView.moveToLineBoundary(includeWrap)` 与行元素高度，报告 `row_starts` / `row_count` / `wrapped` / `line_height` / `line_element_height`，写 `<envHome>/lumir/acceptance/layout/<id>.jsonl`。**不改选区 / 不 dispatch / 不改文档**；`minRows` 不满足即 StepError（场景排版前提失败，不是产品缺陷）。bundle 实例直接 `InfraError`。源文件里的长文本 / 无硬换行 MUST NOT 被当成折行证据 |
@@ -948,7 +948,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `typeInNode` | `target: {role, name\|any, nth}`（与 `clickInNode` 同一解析）、`text`（非空字符串）、`retries`、`replace`、`allowNoLanding`（布尔，缺省 false；只读宿主的负向注入用：`unchanged` 接受，partial / duplicated / target-lost 仍判败）、`channel: cgevent`（显式真实 Unicode 注入；静态 region 也可用，缺省保持既有 type_text 路径） | **素材注入：composer（M498）/ 原生输入框（M507）**：composer 用 KimiCU `type_text` 不带 index（当前焦点注入）整串**追加到目标末尾**；`AXTextField` / `AXComboBox` 用 `lib/cgevent-key.swift` 的真实 Unicode keyDown/keyUp，避免 `type_text` 触发失焦取消。回读重试保持 M143 口径（目标串出现 N→N+1；目标字节完全未变才重试 ≤3 次；partial/duplicated 直接判败给诊断，不在残段后重注）。**原生输入框适用面（M507）**：target 解析与回读（`node.value`）对 AXTextField（搜索框 / 树内联重命名框 / 新建文件·子目录名框）、AXComboBox（两处列表筛选框）、AXTextArea（拒绝原因等多行 textarea）一视同仁——M504 归因的「逐字符 `press_key` 对输入框丢键」（'e' 本机确定性丢失）在这些目标上改走本动作（场景 31/32/47/52/73）。`target.name` 要写**注入前与注入后两个状态都能命中**的交替正则（空框 = 读屏名如 `查找` / `新建文件的名称`，**非空 = 只剩 `= "值"`**，见「真机 AX 读不到非空值输入框的读屏名」条），如 `查找\|limit`。**通道是 M498 探针 1–7 毙掉其余三条后的唯一幸存者**：press_key 逐键对 composer 丢键（'e' 确定性丢失，M497）、press_key `cmd+v` 本机 8/9 不落地、`type_text` 带 index 点节点 bbox 中心不保留 caret（长单行落正文中段）；不带 index 的 `type_text` 4/4 落地、无点击。**语义 = 追加到末尾，不是在 caret 处键入**：caret 由键盘导航定位、落点即判据的步骤（140/154 的 ⌃B/⌃F 后落字）不适用、留在 `do: keys`（该形态现无可靠通道，finding 已报）；其余注入时 caret 本就在末尾的场景（空 composer 首问、发送后复问）与旧 `do: keys` 逐字等价。**软断行之后的注入不适用（M518 真机实测，2026-10-14）**：`text` 里含软断行块（`composerObserver` 从 DOM 回灌的模型与 DOM 已分叉）时，type_text 的 AX 注入落点错位、文本被折进上一块（117/118/154 十行折成五块、第二行与第一行同行拼接），三场景已改走 `do: keys`——「追加到末尾」只在目标内容**没有**软断行块时才与逐键键入等价。**何时不迁——AXPress 插卡语境（M502 回退）**：卡片钮是 AXPress，插卡后 `type_text` 无 index 的真实投递与 AX `(focused)` 标记可背离（标记在 composer、盲注却落进编辑器，82/83/85 三场景实证），而带 index 的注入又不进 composer 模型（后续读模型状态的步骤穿帮）；该语境的素材注入若**素材串无 'e'**（press_key 确定性丢 'e'，M497）即可保留 `do: keys`（82/83/85 的三个素材步即此，各自附 `editor.unchangedSince` 守卫）。前置：注入时 composer 须持 DOM 焦点（各自的 clickInNode / 发送后焦点 retained 建立），焦点在别处会漏进焦点元素——回读判未落地 + 场景侧 `editor.unchangedSince` 守卫。**attempt-1 焦点守卫（M501，M500 归因的落地）**：注入前解析目标节点，无 `(focused)` 标记时先点目标（AX 索引点击）再注——AXPress 插卡等动作后 AX 的 focused 标记与 type_text 无 index 走的「当前焦点」投递可能背离。焦点已在目标时零开销零行为变化（只读标记，不多点一下）；守卫动作与重试均落证据。**该守卫的适用边界（M502 改口）**：它只在本就迁到 `typeInNode` 的步骤里兜底，防不住 AXPress 插卡语境这一族（真机复跑实证仍漏注入编辑器——故 82/83/85 已回退 `do: keys`，见上「何时不迁」）；该语境的终防线是场景侧 `editor.unchangedSince` 守卫，不是这条焦点校验。**AX 注入改 DOM 但 composer 模型不可见**：composer 模型的内容输入走 keydown 路径，type_text 的 AX 注入不进模型——后续读**模型状态**的步骤（`@` 钮插入、按模型组装的留存）会穿帮（M498 三跑实证：模型把段落当空、引用插到段落首成「Image 1note-」）。**post-menu（原生菜单交互后）且后续读模型状态的步骤没有可靠套件通道**（M498 在 148 note- 步三通道全试：键盘注入 post-menu 死亡（M456）、type_text 模型不可见、剪贴板+原生菜单 Paste 文本在产品 paste 管线本可插入（模型一致）但两张卡片时 composer 达 max-height 滚动、右键 dy 落点命中卡片元信息行链接区开出 Look Up/Copy Link 菜单）——此类步骤留在 `do: keys` 并在场景内注释登记。**M864 把粘贴场景迁到 cgevent ⌘V 后，套件里没有在役的 post-menu 消费者**；将来若有场景必须走原生菜单，这条边界仍然成立。**`target.name` MUST 并联本轮注入文本**（硬规则，M779）：动作注入后要按同一 target 复读，而 composer 有内容时 AX 里只剩值（`AXTextArea = "fail"`，`aria-label` 的占位句读不到）——名字串里没有本轮文本就解析不到目标，回读判「目标消失」。因此正则写成两个分支（空态占位名或本轮注入的文本），如 `问点什么\|fail`。失败形态就是 `typeInNode 回读目标在注入过程中从 AX 里消失`：多半是这条口径不命中（文本其实已落进 composer），不是产品缺陷。解析在每次回读时重做（AX index 是快照域的）。**注意 name 是裸正则源码、不带 `/…/` 包裹**（与 `clickInNode` 的 `target.name` 同口径；`/…/` 是 `ax.has` 断言的 matcher 约定，两套别混）。`gapMs` / `keys` 与本动作互斥（迁移残留，`--check` 挡）。**`replace: true`（Quick Open 874）**：缺省 `false` 的追加语义不变；改查询时先在焦点守卫之后发真实 `cmd+a`，再注入文本，成功判据是整个 `node.value` 精确等于 `text`，不是追加口径的 N→N+1。全选必须发生在焦点守卫之后，否则候选行持有 AX focused 时全选可能不落进输入框，后续点击又会折叠选区。`replace` 只接受布尔值，写错由 `--check` 报 problem |
 | `type` | `text`（非空字符串）、`clear`、`retries` | 输入到编辑器（内部先真实点击聚焦，避免落陈旧选区）；回读 + 有限重试与 `keys` **同一口径**：只在编辑器字节完全未变时重试（≤3），partial landing 直接报错不重试（判定边界见「已知边界」）。`text` 漏写在 `--check` 阶段即报（M379；此前会注入 `undefined`、连报 3 次未落地才暴露） |
 | `clipboardRead` | — | 读**系统剪贴板**（M244）：固定 `osascript -e 'the clipboard'`，不接受命令与参数——套件刻意不引入通用 shell 通道（套件刻意不引入通用 shell 通道），只开这一个可断言的读数出口。返回命令 stdout 并做**行尾归一**（`\r\n` / `\r` → `\n`，再去掉一个尾换行）——AppleScript 把粘贴板文本按经典 Mac 行尾（CR）返回，不归一的话多行内容的 `exact` 断言必然假红（app 侧写的是 LF；M277 实测）；命令失败即**报错**（不把「读不到」当空）。日常断言用 `clipboard` 断言形态，本动作用于把读数写进证据 |
-| `sleep` | `ms` | 等待。只用于两类口径：①外部写入后留一拍（≥1s，见「`do: settle` 的真实语义」节）；②负向判据的**有界观察窗**（定时任务类场景见「cron 场景的等待口径」节）。不要拿它猜异步事件的时长 |
+| `sleep` | `ms` | 等待。只用于三类口径：①外部写入后留一拍（≥1s，见「`do: settle` 的真实语义」节）；②负向判据的**有界观察窗**（定时任务类场景见「cron 场景的等待口径」节）；③no-op 保存的**缺席窗口**（≥1500ms，见「保存后的磁盘断言」第 4 条，`--check` 强制）。不要拿它猜异步事件的时长 |
 | `record` | `as`、`file` | 记下文件 sha256/mtime，供 `changedSince`/`unchangedSince`/`mtimeNewerThan` 比较。`file` **支持 glob**（与 file 断言同源：取匹配文件里 mtime 最新那一份——诊断日志这类「文件名由 app 决定」的产物要用它）；**目标不存在即报错**，不把基线记成 null（null 基线在 `mtimeNewerThan` 那边会退化成「0 基线」的假绿，M272 补） |
 | `recordEditor` | `as` | 记下编辑器文本，供 `editor.unchangedSince` 做**逐字节**比较。M864 起读数走**稳定读**：连续两次逐字节一致**且不含 U+FFFD** 才记基线；重读上限（默认 6 次 × 200ms）内仍不稳定 ⇒ **InfraError、整场 INVALID，拒记基线**（fail-closed，不拿最后一次残读/抖动值当基线）。KimiCU 的 AX 长值偶发在 UTF-8 边界截断（148 真机 run3/run6 现场） |
 | `vaultWrite` / `vaultAppend` | `file`、`content`；`vaultWrite` 另接受 `vault: "second"` | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录 |
@@ -1031,11 +1031,16 @@ not: ["AXProgressIndicator"] }`）；`settle` 只在「判据明确不依赖任�
    （`fixtures/` 下的 .md 与场景声明的 fixture）、场景内 `vaultWrite` / `vaultAppend`、上一条
    `exact`、上一次保存窗口建立的 `has` / `exact` 事实。`--check` 会静态重演这些字节并在条件
    已成立时报 problem——首选「动作前 `record` → `changedSince`」。
-3. 负向判据（`not` / `unchangedSince` / `mtimeUnchangedSince`）是「没写」的缺席检查，不在此列。
-4. **no-op 保存**（「保存 MUST NOT 改写字节」）没有可等待的正向事实：等待一个本来成立的条件
-   等于没等。口径是显式**缺席窗口** `do: sleep {ms: 1500}`（覆盖 266p 实测 ~400ms 写盘 + IPC
-   裕量，不短于旧写法的 1200ms），随后用 `unchangedSince` + `mtimeUnchangedSince` 成对判——
-   整条 `file` 断言同时带这两个键时 `--check` 豁免正向要求（字节等于基线已蕴含 has / exact）。
+3. 负向判据（`not` / `unchangedSince` / `mtimeUnchangedSince`）是「没写」的缺席检查，走第 4 条；
+   `not` 本身不证明「没写」（它只判某个子串不在场），不在此列。
+4. **no-op 保存 / 「没写」判据**没有可等待的正向事实：等待一个本来成立的条件等于没等。口径是
+   显式**缺席窗口** `do: sleep {ms: 1500}`（覆盖 266p 实测 ~400ms 写盘 + IPC 裕量，不短于旧写法
+   的 1200ms），随后用 `unchangedSince` + `mtimeUnchangedSince` 成对判。**等价屏障**：同一保存
+   窗口里已经有一条**有区分度**的正向 `do: waitForFile`（条件不是在保存前字节上已经成立）时，
+   它证明这次保存的写入已落地，其后的「没写」判据不必再等窗口。`--check` 对保存窗口内的
+   `unchangedSince` / `mtimeUnchangedSince` 强制这两条之一；走缺席窗口且没有正向屏障时两半必须
+   成对写（写了同一份内容时 sha256 相同而 mtime 会推进）。整条 `file` 断言同时带这两个键时
+   `--check` 豁免正向要求（字节等于基线已蕴含 has / exact）。
 5. 保存窗口到下一个**改变文档 / 磁盘 / 打开上下文**的动作才关闭；`sleep` / `settle` /
    `waitFor` / `waitForFile` / 键盘（含 Escape 取消）/ `record` / `focusWindow` / `hover` /
    `scroll` 不关闭（`⌘S → Escape → file.has` 因此仍会被检查）。
@@ -1050,8 +1055,26 @@ not: ["AXProgressIndicator"] }`）；`settle` 只在「判据明确不依赖任�
 自动保存已在 M278 移除，不在范围内。
 
 `07 / 41` 的「冲突后磁盘仍是外部版本」与 `50 / 59` 的「对照文件没被本次保存改写」是**缺席检查**：
-不再用伪等待，改成保存前 `record` + `unchangedSince` + `mtimeUnchangedSince`（真正的屏障是
-AX 里出现「保存冲突」/ 另一条有区分度的保存等待）。
+不再用伪等待，改成保存前 `record` + `unchangedSince` + `mtimeUnchangedSince`。`07 / 41` 的冲突
+屏障是 AX 里的「保存冲突」——它不在 lint 可识别的屏障集合里，所以另补了 1500ms 缺席窗口；
+`50 / 59` 的屏障是同一保存窗口里另一条**有区分度**的 `waitForFile`（`50` 等 tabs-long 落盘、
+`59` 等被编辑文件 `changedSince`），走等价屏障路径；`250` 的设置面拒绝路径同样补了 1500ms 窗口。
+
+**`--check` 的已知边界**：保存窗口的静态重演有四处结构性盲区——① 上一次保存窗口只建立了
+`has` 事实（没有 `exact`）时，只有字面相同的 `has` 会被认成「保存前已成立」，语义上被蕴含但
+字面不同的正则会漏过；② 保存窗口里某个文件被写了却没有任何断言时，磁盘模型仍是 fixture 字节；
+③ 保存窗口里的 `record` 基线记成 null（没有可信的保存后字节）时，对应的 `changedSince` 不做
+区分度检查；④ `$vault-b/`、`env:`、绝对路径一律按未知处理（`--check` 不读隔离配置与第二合成
+vault）。①③④只会**少报**；②与「上一窗口建立的 `has` / `exact` 事实在后续一次没有断言的保存
+之后过期」会**多报**——陈旧 fixture 字节恰好满足等待条件而真实保存前字节不满足时，一条合法等待
+会被误判成「保存前已成立」。多报的后果只是 `--check` 显式报红，不会在运行时假绿；改用「动作前
+`record` → `changedSince`」即可避开。
+
+**屏障语义（窗口级，不按 path 配对）**：正向 `waitForFile` 屏障在整个保存窗口内全局生效，不要求
+与被判「没写」的文件同 path。`50` 用 tabs-long 的写盘落地推断 tabs-b 没被写、`59` 用 off.js 落地
+推断 enter-indent.js 没被写，依赖「同一次保存的其他写入不会更晚落地」这个假设。判定为未知（null）
+的等待也算有区分度、因而算作屏障（如 `env:` 路径，或基线记在窗口内而成 null 的 `changedSince`）；
+这一类只会让 lint 少报。
 
 **就绪门与 `requireVault`**（M159 起）：每次起/重启实例后套件等「左栏文件树 + 编辑器节点就位」
 （`lib/drive.mjs` 的 `waitAppReady`）。严格门的判据是「树头部的 vault 入口按钮（形态 A，
