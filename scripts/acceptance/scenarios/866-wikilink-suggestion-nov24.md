@@ -60,9 +60,14 @@ steps:
   - name: 等候选行完成本拍渲染
     do: settle
 
+  # 落点取**候选行自己的 bbox 中心**（MUST NOT 写窗口坐标）：候选浮层的位置随光标所在的
+  # 行 / 窗口高度浮动，而 2026-12-09 的驱动切换又改过编辑器 bbox 的口径——窗口局部坐标
+  # `{x, y}` 那种写法两驱动都只能各标一次（旧的 `y: 190` 在 DSH 上仍落在 Alpha 行，但它是
+  # 按旧现场量的，浮层一挪就静默落到 alphabet 行上）。改用节点形态后落点跟着行 bbox 走，
+  # 且「点的是哪一行」由 name 锚定，不再依赖浮层的绝对位置。
   - name: 主键按下并抬起 Alpha 行，编辑器接受而不打开目标
     do: drag
-    target: { x: 500, y: 190 }
+    target: { role: AXStaticText, name: "^notes/Alpha\\.md$" }
     dx: 0
     dy: 0
   - name: 左移进入鼠标所接受链接的源码
@@ -121,9 +126,11 @@ steps:
     text: "[[foo.md."
   - name: 等重复扩展名候选行完成本拍渲染
     do: settle
+  # 同上：落点锚候选行 bbox，name 锚定「接受的是哪一行」（`foo.md` / `foo.md.md` 两个
+  # 目标行的可访问名分别是这两串，行文本在 AX 里来自 help，见 2026-12-09/866-*/ax/01-*.txt:250）。
   - name: 主键按下并抬起 foo.md.md 行，接受重复扩展名目标
     do: drag
-    target: { x: 500, y: 190 }
+    target: { role: AXStaticText, name: "^foo\\.md\\.md$" }
     dx: 0
     dy: 0
   - name: 左移进入重复扩展名链接的源码
@@ -140,6 +147,18 @@ steps:
 
 # 866 — 行内 wikilink 候选的真机流程
 
-本场景只覆盖真实 WKWebView 的打开 / 过滤 / 方向键 / Enter / Escape / 鼠标接受、空态、完整路径插入与磁盘字节。候选列表 DOM 的精确 active 项、caret 位于 `]]` 外、Link/Image/代码/frontmatter 排除、IME pending MutationRecord 时序、万文件性能与三主题几何分别由 `tests/unit/link-suggest.test.ts`、`tests/visual/scenes/wikilink-suggestion.spec.ts` 和 Rust `wikilink_suggestion_full_path_round_trip_matrix` 覆盖。
+本场景只覆盖真实 WKWebView 的打开 / 过滤 / 方向键 / Enter / Escape / 鼠标接受、空态、完整路径插入与磁盘字节。
+
+**鼠标接受的落点口径（2026-12-09 驱动批次）**：两处「主键按下并抬起某一行」用 `drag` 的**节点形态**
+（`target: {role: AXStaticText, name: …}` = 该候选行 bbox 的中心，动作内部按 mode=ax 的窗口局部点
+换算），不再写死窗口坐标 `{x: 500, y: 190}`。理由：候选浮层的位置随光标所在行浮动，写死的点
+一旦浮层挪位就会静默落到相邻行（alphabet / foo.md）上，而「落到了哪一行」本该由行身份决定；
+节点形态还把「点的是 Alpha 而不是 alphabet」变成 name 锚定的断言，而不是靠坐标碰巧对上。
+
+**已知边界（驱动侧，未在本场景绕开）**：第 5 步起的「重置为键盘查询」是 `⌘A`（`channel: cgevent`）+
+`do: type "[[al"`。当前 DSH 驱动的 `type_text` 带 index 时会先点目标元素中心，那一下会把 ⌘A 的选区
+点没——实测编辑器内容变成 `notes/alphabet.md\n[[al`（追加而非替换），后续三条鼠标接受断言因此
+连带判红。这是**驱动缺口**（换输入通道 = 用 `clear: true` 或纯 cgevent 注入会把「注入通道破坏
+选区」这一真实风险藏起来），修在驱动侧；本场景的判定与断言口径不因此放宽。候选列表 DOM 的精确 active 项、caret 位于 `]]` 外、Link/Image/代码/frontmatter 排除、IME pending MutationRecord 时序、万文件性能与三主题几何分别由 `tests/unit/link-suggest.test.ts`、`tests/visual/scenes/wikilink-suggestion.spec.ts` 和 Rust `wikilink_suggestion_full_path_round_trip_matrix` 覆盖。
 
 截图 `00-keyboard-candidates` 用于 Alex 抽审浮层是否被裁切；不声称 AX 能读出浮层几何。场景会修改合成 vault 中文档的内存态但不保存，磁盘 `wikilink-suggestion-source.md` 必须始终保持基线；`no-such-note-xyz.md` 不得出现。目标文件只读，创建仍归既有显式 ⌘⏎ 动作，不由候选触发。
