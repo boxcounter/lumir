@@ -114,7 +114,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0 @ `65f18719`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-harness-restart-marks-dec08/gate-quick-r3-fix.log`；cargo test `1376 passed; 0 failed; 1 ignored`）；`lazy_restore_tests` `31 passed`、`withdraw_tests` `35 passed`、`steer_tests` `25 passed`（同目录 `rust-*-r3.log`）；反向必红日志 `rust-red-*.log`（含 P2-1 / P2-3 / P2-4 各现场与种子三个校验子条件） |
 | native PASS | 是 | 场景 910 真机 PASS（lead 2026-12-09 11:39，DSH driver，dev flavour；`.local/acceptance/2026-12-09/910-harness-restart-marks/status.txt` = PASS，28 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `55ebd94b`；`--archived` PASS（2 条 MODIFIED / 50 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 39 passed, 0 failed (39 items)` |
 
 **门禁重跑说明（失败归因）**：
 - r2 实现 tip 的首次 `gate.sh quick` 在 cargo-test 一项红
@@ -138,4 +138,10 @@
 
 **归档顺序**：本 change 是有序链 `fix-steer-mark-dec08` → `fix-harness-restart-marks-dec08` 的第二环；前一环已归档（提交 `0ee7f95e`、`--archived` PASS），本环据此归档。
 
-**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+**归档后** — 2026-12-09：
+
+- 归档提交：`55ebd94b`。
+- 包装器输出：`node scripts/openspec-archive.mjs fix-harness-restart-marks-dec08` → `Task status: ✓ Complete`；`harness: update`，`~ 2 modified`（`Totals: + 0, ~ 2, - 0, → 0`）；`Change 'fix-harness-restart-marks-dec08' archived as '2026-12-09-fix-harness-restart-marks-dec08'`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived fix-harness-restart-marks-dec08` → `PASS（2 条 MODIFIED，对比 50 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 39 passed, 0 failed (39 items)`。
