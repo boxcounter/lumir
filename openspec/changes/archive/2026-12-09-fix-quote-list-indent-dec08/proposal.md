@@ -54,7 +54,7 @@ living spec 现有条款（「Markdown 渲染保真」第 3 项）只写了「�
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 合并后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/missions/batch-dec08/gate-quick-after-quote2-merge.log`）；视觉 `render-quote-list.spec.ts` + `callout.spec.ts` 像素模式 11 passed（`.local/reviews/fix-quote-list-indent-dec08/r1-gate/r3-two-specs.log`）；集成视觉 2170 passed / 1 failed（editing-oracle:1099 IME 计时 65ms>60，环境 INVALID，单跑 5×4 全绿） |
 | native PASS | 不适用：纯渲染几何，无真机 WKWebView 场景 | 判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`quote-list-geometry.spec.ts`） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `8cae8ecd`；`--archived` PASS（1 条 MODIFIED / 15 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 38 passed, 0 failed (38 items)` |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -66,6 +66,10 @@ living spec 现有条款（「Markdown 渲染保真」第 3 项）只写了「�
 4. **门禁与真机证据**：machine PASS 见上表；native 不适用（纯渲染几何）。像素基线更新经 Alex 2026-12-08「更新。」（人肉裁决点）——只对 `render-quote-list.spec.ts` / `callout.spec.ts` 跑 chromium `--update-snapshots=all`，`git status` 仅三张 PNG 变化，逐像素等于送审截图（差异 0）。
 5. **规格对账**：editor-live-preview 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
 
-### 归档后
+### 归档后 — 2026-12-09
 
-〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+- 归档提交：`8cae8ecd`。
+- 包装器输出：`node scripts/openspec-archive.mjs fix-quote-list-indent-dec08` → `Task status: ✓ Complete`；`editor-live-preview: update`，`~ 1 modified`（`Totals: + 0, ~ 1, - 0, → 0`）；`Change 'fix-quote-list-indent-dec08' archived as '2026-12-09-fix-quote-list-indent-dec08'`。
+- 修链读数：`归档后修链 1 处（扫过 3 篇 Markdown / 1 条相对链接）`——`proposal.md:7：../../../docs/process/rendering-defect-contract-first.md → ../../../../docs/process/rendering-defect-contract-first.md`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived fix-quote-list-indent-dec08` → `PASS（1 条 MODIFIED，对比 15 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 38 passed, 0 failed (38 items)`。
