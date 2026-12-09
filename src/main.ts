@@ -1430,6 +1430,12 @@ function codeBlockThemeScopeSource(): HTMLElement {
  *  让钮浮现，这里只补上「先能聚焦」这一步；内联样式因此不会留下常显的钮。 */
 function focusHarnessTrigger(trigger: HTMLElement): boolean {
   if (!trigger.isConnected) return false;
+  // 露出时顺带内联 transition:none：共享形态类的 visibility 0s linear var(--dur-hover)
+  // 会把 hidden→visible 这一拍延迟到 --dur-hover 之后（内联改值不匹配 :hover / :focus-visible
+  // 那条 transition-delay:0s 规则），focus() 因此在延迟期内仍看到 visibility:hidden 而落空、
+  // 焦点退回 composer。关掉过渡让这一拍立即生效，失焦即还原（hover 的浮现节奏走共享类自己的
+  // 规则，不经过这里的临时内联，不受影响）。
+  trigger.style.transition = "none";
   trigger.style.visibility = "visible";
   trigger.style.opacity = "1";
   trigger.focus();
@@ -1439,6 +1445,7 @@ function focusHarnessTrigger(trigger: HTMLElement): boolean {
       () => {
         trigger.style.visibility = "";
         trigger.style.opacity = "";
+        trigger.style.transition = "";
       },
       { once: true },
     );
@@ -1446,6 +1453,7 @@ function focusHarnessTrigger(trigger: HTMLElement): boolean {
   }
   trigger.style.visibility = "";
   trigger.style.opacity = "";
+  trigger.style.transition = "";
   return false;
 }
 

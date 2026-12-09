@@ -60,8 +60,8 @@ steps:
         ax: { has: '/AXButton \(path-link-target\.md:12\)/' }
       - label: 嵌套目录里的文件路径可点（watch 增量已进索引）
         ax: { has: '/AXButton \(path-link-dir/keep\.md\)/' }
-      - label: 工具卡片上的结构化路径可点（Read 只显示 path，行号来自 offset，不在名字里）
-        ax: { has: '/AXButton \(path-link-target\.md\)/' }
+      - label: 工具卡片上的结构化路径可点（Read 只显示 path，行号来自 offset，不在名字里）——同名 AXButton 恰好两个：左栏文件树行 + 卡片路径（文件树行单独就能满足 has，所以按个数判；也钉住后面点击用 nth:1 的前提）
+        ax: { count: { pattern: '/AXButton \(path-link-target\.md\)/', exact: 2 } }
       - label: 不存在的路径不产出可点元素（反向判据：名字里没有可点形态）
         ax: { not: '/AXButton \(path-link-missing\.md\)/' }
       - label: 真实目录现在也是可点元素（change harness-dir-link 翻转了 v1 的「目录不链接化」；
@@ -72,8 +72,11 @@ steps:
       - shot: 01-路径可点性
 
   - name: 点工具卡片上的 Read 路径（结构化 path + offset 行）
+    # 名字 "path-link-target.md" 同时命中左栏文件树行（文档序在前）与面板工具卡片路径。
+    # 缺省 nth: 0 会点到文件树行 = 普通点击 = 就地替换当前标签（improve-file-open-harness-
+    # affordance-nov26 起），于是「原标签仍在」必红。nth: 1 取面板里的那张卡片。
     do: click
-    target: { role: AXButton, name: "^path-link-target\\.md$" }
+    target: { role: AXButton, name: "^path-link-target\\.md$", nth: 1 }
 
   - name: 等目标文件装载（编辑器出现目标行原文）
     do: waitFor
@@ -129,6 +132,10 @@ provider 把四种形态一次铺开：
   不引入 webview 默认导航），所以 AX 里是名字 = 原文的 AXButton；行号后缀逐字留在名字里。
 - **新标签用 AXRadioButton 的 `Value: true`**：标签栏项在 AX 里是 AXRadioButton，激活项带
   `Value: true`（场景 28/38/45 同口径）。「原标签仍在」一条把「新标签」与「替换当前标签」分开。
+- **卡片路径的点击用 `nth: 1`**：`path-link-target.md` 这个名字同时命中左栏文件树行（文档序
+  在前）与面板工具卡片路径。缺省 `nth: 0` 会点到文件树行——普通点击 = 就地替换当前标签
+  （improve-file-open-harness-affordance-nov26 起），于是「原标签仍在」必红。`nth: 1` 取面板里
+  的那张卡片，才是本步要验的「卡片路径开新标签」。
 - **单标签不变量用 `ax.count`**：同一文件点两次（先卡片、再正文）后 radio 必须恰好 1 个。计数
   的 `pattern` 必须写成 `/…/` 正则形态（裸串按**子串**计，`\(path-link-target\.md\)` 这种带转义
   的裸串永远命中 0 次——M553 真机跑批实测的假 FAIL，改正后 161 复跑 PASS）。
