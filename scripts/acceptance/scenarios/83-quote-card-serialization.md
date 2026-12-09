@@ -21,9 +21,14 @@ steps:
   - name: 抢前台
     do: focusWindow
     retries: 4
-  - name: 光标下移到 QESC 那一行
+  # clickEditor 的 real 单击落点是**正文首行**（不是旧写法假设的第 2 行）；fixture 的第 2 行是
+  # 空行（行首 == 行尾）。只按一次 ⌃N 会停在空行行首，⌃⇧N 的 logicalLineHead 在「head 已在行尾」
+  # 分支再纳入下一行，选区因此变成空行 + QESC 行（lines=2-4、正文前导 \n）——2026-12-10 native
+  # 抓到的 wire 正是这个形态（escaping 正确，错的只是 caret 落点）。按 81/85/878 的同一配方下移
+  # **两行**（第 2 行空行 → 第 3 行 QESC 行首），⌃⇧N 才是 QESC 行 + 行尾换行（lines=3-4）。
+  - name: 光标下移到 QESC 那一行（第 2 行空行 → 第 3 行 QESC 行首）
     do: keys
-    keys: ["ctrl+n"]
+    keys: ["ctrl+n", "ctrl+n"]
   - name: ⌃⇧N 扩选（选中含 XML 保留字符的摘录）
     do: keys
     keys: ["ctrl+shift+n"]

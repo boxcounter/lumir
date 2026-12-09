@@ -1349,6 +1349,13 @@ PASS——合成序列里 state 语法树在组合期未跟上 list），冻结�
   会如实不成立；③ 场景断言不因驱动边界放宽，边界归边界、断言归断言。
   本仓提供的驱动实现见 [scripts/acceptance/drivers/](../../scripts/acceptance/drivers/)。
 
+- **隔离 env 里的 harness 会话 JSONL 只在本场景存续**：每场开始前 runner 的 `resetHarness()` 会清掉
+  `env:harness/sessions/**`，同一 run 的下一场又在同一目录写自己的会话文件。因此「wire 留存」类断言
+  只能在**本场运行期**读；场景结束后要复盘 wire，MUST 在下一场 reset 之前把该场
+  `sessions/<vault>/*.jsonl` 复制到该场证据目录（或另起一次单场景复跑并当场抓取）。2026-12-10 的 83
+  现场即此：失败 detail 只截了会话文件前 300 字节，后一场复用 env 后 83 的会话文件已不存在，wire
+  只能靠一次单场景 native 复跑补抓。
+
 - **点击重试只认「动作未发送」族，坐标点击不重放**：套件的点击重试有两处，判据相同：坐标点击走 `clickWithRetry`，通知横幅的索引点击走
   `clickNotification`（每次重试落一条证据 note）。两处都只在
   错误文本同时给出「AX target index」与 `no action was sent` 两段（`isStaleIndexError`，即「动作未发送」族，
