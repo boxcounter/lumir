@@ -1991,7 +1991,7 @@ Enter + ⌘S 保存），期望值来自 `tests/unit/editing-oracle-model.ts` �
 **跨场景状态由 runner 复位（2026-12-10）**：桩进程被场景 / 跑批复用，它的进程级状态（缓存写读数、
 STUB-OVERLOAD 计数）会串到下一场——915 的「缓存写读数非零」曾因此读到上一场留下的前缀。runner 在
 场景起 app 之前先 `GET /__stub` 确认身份（回 `{ "stub": "anthropic-stub" }`）再 `POST /__reset` 复位；
-不是桩的端口不做任何写入，两次请求都有 500ms 超时、失败静默。手动重启仍然可以，但不再是判据前提。
+不是桩的端口不做任何写入；身份必须与桩导出的 `STUB_ID`（`anthropic-stub`）逐字相等，不是任意自报 `stub` 字段都放行。两次请求**各带一个** 500ms 超时（不是合计 500ms）。失败 / 跳过不判红，但 runner 会把一行 `STUB-RESET 跳过：… / 失败：…` 写进 run.log（证据可当场区分「复位没跑」与产品回归）。手动重启仍然可以，但不再是判据前提。
 思考块签名按**块身份**取固定值（STUB-THINK-A → `SIG-STUB-A==`），不随桩进程服务过几次 run 漂移，
 场景因此可以逐字断言它。桩自身的规则由
 `node --test scripts/acceptance/stubs/anthropic-stub.test.mjs` 钉死（挂在 `check-suite.sh` 里，每条违规 ⇒ 400 即反向必红）。

@@ -93,6 +93,9 @@ import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeT
 import { checkCoverage } from "./coverage.mjs";
 import { envHome, InfraError, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
+// 本地桩的身份判据（P3-2）：只认桩自己导出的 id，不在 runner 里另抄一份字面量（REVIEW.md
+// 「同一语义两处真源」条）。将来新增本地桩时在这里补一条 import。
+import { STUB_ID as ANTHROPIC_STUB_ID } from "./stubs/anthropic-stub.mjs";
 
 const args = process.argv.slice(2);
 const keepApp = args.includes("--keep-app");
@@ -670,19 +673,35 @@ async function placeForSecondary(displayState, pid, pinWindow, scenarioId) {
  *  （缓存写读数、STUB-OVERLOAD 计数）会把上一次 run 的读数带进本场——2026-12-10 sweep 的 915 现场：
  *  「cache_write_tokens 非零」读到的其实是上一场留下的缓存前缀。场景开始前复位一次，判据才只反映本场。
  *
- *  身份先行（`GET /__stub` 回 `{ stub: … }` 才 POST），不向一个恰好占着该端口的服务盲目写状态；
- *  两次请求都带超时、失败一律吞掉——老桩 / 非桩端点没有这两条路由，行为与加这个洞之前逐字相同。
+ *  身份先行（`GET /__stub` 回 `{ stub: <STUB_ID> }` 才 POST），不向一个恰好占着该端口的服务盲目
+ *  写状态；身份必须与桩导出的 `STUB_ID` 逐字相等（P3-2，`typeof stub === "string"` 会放行任何
+ *  自报 stub 字段的服务）。两次请求**各带一个** 500ms 超时（P3-1：共用一个 signal 实际是合计
+ *  500ms）。失败 / 跳过**不判红、不改行为**，但返回一行原因由调用点写进 run.log（P3-2：915 的
+ *  缓存写断言判红时能当场看出「复位没跑」）；老桩 / 非桩端点没有这两条路由，行为与加这个洞之前
+ *  逐字相同。
  *  桩侧实现与路由常量见 `scripts/acceptance/stubs/anthropic-stub.mjs`（canonical 居所在其文件头）。 */
 async function resetLocalStub(baseUrl) {
-  const timeout = { signal: AbortSignal.timeout(500) };
+  // 每个请求各建一个 signal（P3-1）：共用一个 `AbortSignal.timeout(500)` 时实际是「两次请求
+  // 合计 500ms」，与 README / 915 正文写的「两次请求都有 500ms 超时」不符。
+  let who;
   try {
-    const who = await fetch(new URL("/__stub", baseUrl), timeout);
-    if (!who.ok) return;
-    const json = await who.json().catch(() => null);
-    if (typeof json?.stub !== "string") return;
-    await fetch(new URL("/__reset", baseUrl), { ...timeout, method: "POST" });
-  } catch {
-    // 不监听 / 不支持 / 超时：不是本套件认识的桩，按「无状态可复位」处理（不判红、不改行为）。
+    who = await fetch(new URL("/__stub", baseUrl), { signal: AbortSignal.timeout(500) });
+  } catch (e) {
+    return `跳过：身份探测失败（${e?.name ?? e}）`;
+  }
+  if (!who.ok) return `跳过：/__stub 返回 HTTP ${who.status}`;
+  const json = await who.json().catch(() => null);
+  if (json?.stub !== ANTHROPIC_STUB_ID) {
+    return `跳过：端点自报身份 ${JSON.stringify(json?.stub ?? null)} ≠ ${ANTHROPIC_STUB_ID}`;
+  }
+  try {
+    const reset = await fetch(new URL("/__reset", baseUrl), {
+      method: "POST",
+      signal: AbortSignal.timeout(500),
+    });
+    return reset.ok ? `已执行：${baseUrl}（${ANTHROPIC_STUB_ID}）` : `失败：/__reset 返回 HTTP ${reset.status}`;
+  } catch (e) {
+    return `失败：/__reset 请求异常（${e?.name ?? e}）`;
   }
 }
 
@@ -910,8 +929,11 @@ async function main() {
         if (await probeTcpPort(ep.port, { host: ep.host })) {
           // 本地桩的跨场景状态复位（2026-12-10）：套件不托管这些桩，桩进程跨场景 / 跨 run 复用，
           // 进程级状态（缓存写读数 / STUB-OVERLOAD 计数）会把上一次 run 带进本场——915 的
-          // cache_write_tokens 断言读到的就是上一场的前缀。身份先行、失败吞掉（老桩没有这两条路由）。
-          await resetLocalStub(ep.url);
+          // cache_write_tokens 断言读到的就是上一场的前缀。身份先行；失败 / 跳过不判红，但把原因
+          // 写进 run.log（P3-2）——915 的缓存断言判红时能当场区分「复位没跑」与产品回归。
+          const resetNote = `STUB-RESET ${await resetLocalStub(ep.url)}`;
+          log(`  ${resetNote}`);
+          await appendRunLog(root, `${new Date().toISOString()} ${scenario.id} ${resetNote}`);
           continue;
         }
         // 提示只给**场景声明的端点**，不写死任何桩的启动命令：换一个 loopback provider 时，

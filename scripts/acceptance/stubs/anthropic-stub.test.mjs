@@ -164,7 +164,28 @@ test("诊断面：GET /__stub 自报身份；POST /__reset 清回首次请求形
     assert.equal(reset.status, 200);
     const third = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
     assert.ok(third.cache_creation_input_tokens > 0 && third.cache_read_input_tokens === 0, "复位后回到首次请求形态");
-    // 反向对照：复位也清掉已发思考块的签发表——上一场的块不得再被当作「本桩发出过」。
+    // 复位路由只认 POST：GET 不得改状态（清签发表本身由下一条用例单独判）。
     assert.equal((await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "GET" })).status, 404, "GET 不触发复位");
+  } finally { await stub.close(); }
+});
+
+test("POST /__reset 清空签发表：复位前合法的思考块回带，复位后必须判 400", async () => {
+  const stub = await startStub();
+  try {
+    const first = await post(stub, base([user("STUB-TOOLS 列目录")]));
+    assert.equal(first.status, 200);
+    const content = contentOf(first.text);
+    const thinking = content.filter((b) => b.type === "thinking").map(({ type, thinking, signature }) => ({ type, thinking, signature }));
+    const uses = content.filter((b) => b.type === "tool_use");
+    const history = [
+      user("STUB-TOOLS 列目录"),
+      { role: "assistant", content: [thinking[0], { type: "text", text: "STUB-TOOL-INTRO 我先看看目录。" }, uses[0], thinking[1], uses[1]] },
+      { role: "user", content: uses.map((u) => ({ type: "tool_result", tool_use_id: u.id, content: "ok" })) },
+    ];
+    assert.equal((await post(stub, base(history))).status, 200, "复位前回带本桩签发的思考块合法");
+    assert.equal((await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "POST" })).status, 200);
+    const replay = await post(stub, base(history));
+    assert.equal(replay.status, 400, "复位后上一场的思考块不得再被认作本桩签发");
+    assert.ok(replay.json.error.message.includes(PREFIX_MISMATCH_MESSAGE.slice(0, 60)));
   } finally { await stub.close(); }
 });
