@@ -149,6 +149,10 @@ test("--stale-check：不接受 --update-snapshots / -u 覆盖（否则缺失基
     ["--update-snapshots=all", SMALL_SPEC],
     ["--update-snapshots", "changed", SMALL_SPEC],
     ["-u", "all", SMALL_SPEC],
+    // 短选项粘连写法：Playwright 实测接受 -uall / -umissing。
+    ["-uall", SMALL_SPEC],
+    ["-umissing", SMALL_SPEC],
+    ["-u=all", SMALL_SPEC],
   ]) {
     const result = plan(["--stale-check", ...args]);
     assert.equal(result.status, 1, JSON.stringify(args));

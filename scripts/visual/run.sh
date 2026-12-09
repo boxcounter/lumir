@@ -170,7 +170,8 @@ fi
 if [[ "$mode" == "stale-check" ]]; then
   for arg in "${all_args[@]}"; do
     case "$arg" in
-      -u | --update-snapshots | --update-snapshots=*)
+      # 短选项的粘连写法（Playwright 实测接受 `-uall` / `-umissing`）也必须拦。
+      -u* | --update-snapshots | --update-snapshots=*)
         echo "错误：--stale-check 是只读检查，不接受 ${arg}；请去掉它（缺失基线不会被写出）。" >&2
         exit 1
         ;;
