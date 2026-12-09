@@ -6,7 +6,7 @@
 //   (b) 编辑进了 CM 但未标 dirty / 保存写旧内容（save/dirty 缺陷）；
 //   (c) 输入没被投递成真键盘事件（driver/environment）。
 // 判据是 ⌘S 保存链路读的同一份 source of truth——`view.state.doc.toString()` 全文——
-// 加上主选区、FNV-1a 哈希与输入通道（route：cgevent / press_key / type_text）。
+// 加上主选区、FNV-1a 哈希与 declaredRoute（场景声明的输入通道标签，cgevent / press_key / type_text）。
 // **严格只读**：只读 EditorState / EditorView，不 dispatch、不改选区、不改文档、不改焦点。
 // 报告写回 dev-server，由 runner 落到隔离 env，场景用 file.jsonl 断言。
 
@@ -44,7 +44,7 @@ if (!globalThis.__lumirAcceptanceEditorWitness) {
     const sel = view.state.selection.main;
     return {
       id: cmd.id,
-      route: cmd.route,
+      declaredRoute: cmd.declaredRoute,
       doc,
       doc_len: doc.length,
       lines: view.state.doc.lines,
@@ -81,7 +81,7 @@ if (!globalThis.__lumirAcceptanceEditorWitness) {
       try {
         report = runProbe(cmd);
       } catch (error) {
-        report = { id: cmd.id, route: cmd.route, fatal: true, error: String(error?.message ?? error) };
+        report = { id: cmd.id, declaredRoute: cmd.declaredRoute, fatal: true, error: String(error?.message ?? error) };
       }
       await postReport(report);
     } catch {

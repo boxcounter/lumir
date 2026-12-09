@@ -11,9 +11,15 @@ import { envHome, InfraError, sleep } from "./util.mjs";
 export const EDITOR_WITNESS_ENDPOINT = () =>
   `http://127.0.0.1:${process.env.LUMIR_ACCEPTANCE_PORT ?? 1430}/__lumir-acceptance-editor-witness`;
 
-/** 输入通道的闭集合：真键盘事件 / 驱动 press_key / type_text。route 由场景在每个见证步骤里
- *  照实登记（与上一步编辑动作的 channel 同源），写进报告供 FAIL 形态自分类。 */
+/** 输入通道的闭集合（真键盘事件 / 驱动 press_key / type_text）。`declaredRoute` 是**场景作者
+ *  声明的标签**（照实登记上一步编辑动作的通道），不经过运行期与上一步 channel 的对账——
+ *  命名里的 `declared` 就是这个意思，别把它读成已核验事实。写进报告仅供 FAIL 形态分诊。 */
 export const EDITOR_WITNESS_ROUTES = new Set(["cgevent", "press_key", "type_text"]);
+
+/** tag 安全字符集：tag 直接拼进报告文件名（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），
+ *  字母数字开头、只含字母数字 / 下划线 / 连字符；排除路径分隔符与 `..`（路径逃逸）。
+ *  --check 与运行期 `validateEditorWitnessCommand` 共用这一份（REVIEW.md「同一语义两处真源」条）。 */
+export const EDITOR_WITNESS_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 async function request(method, pathname, body) {
   return fetch(`${EDITOR_WITNESS_ENDPOINT()}${pathname}`, {
@@ -28,8 +34,10 @@ async function request(method, pathname, body) {
 export function validateEditorWitnessCommand(command) {
   if (!command || typeof command !== "object") return "命令需要对象";
   if (typeof command.id !== "string" || command.id === "") return "命令需要非空 id";
-  if (!EDITOR_WITNESS_ROUTES.has(command.route))
-    return `route 需要是 ${[...EDITOR_WITNESS_ROUTES].map((r) => JSON.stringify(r)).join(" / ")}`;
+  if (!EDITOR_WITNESS_TAG_RE.test(command.id))
+    return "id 需要匹配安全字符集（字母数字开头，仅字母数字 / 下划线 / 连字符，禁止 / \\ . ..）";
+  if (!EDITOR_WITNESS_ROUTES.has(command.declaredRoute))
+    return `declaredRoute 需要是 ${[...EDITOR_WITNESS_ROUTES].map((r) => JSON.stringify(r)).join(" / ")}`;
   return null;
 }
 

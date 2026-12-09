@@ -517,12 +517,12 @@ function acceptanceEditorWitnessProbe() {
         if (req.method === "POST" && pathname === "/command") {
           void readJson(req).then(
             (payload) => {
-              const body = payload as { id?: unknown; route?: unknown } | null;
+              const body = payload as { id?: unknown; declaredRoute?: unknown } | null;
               const routes = ["cgevent", "press_key", "type_text"];
-              if (!body || typeof body.id !== "string" || body.id === "" || !routes.includes(body.route as string)) {
-                return json(res, 400, { error: "命令需要 id（非空字符串）与 route（cgevent / press_key / type_text）" });
+              if (!body || typeof body.id !== "string" || body.id === "" || !routes.includes(body.declaredRoute as string)) {
+                return json(res, 400, { error: "命令需要 id（非空字符串）与 declaredRoute（cgevent / press_key / type_text）" });
               }
-              command = { id: body.id, route: body.route };
+              command = { id: body.id, declaredRoute: body.declaredRoute };
               return json(res, 202, { accepted: true });
             },
             (error) => json(res, 400, { error: String(error?.message ?? error) }),

@@ -63,7 +63,7 @@ import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
 import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
-import { EDITOR_WITNESS_ROUTES, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
+import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
@@ -772,6 +772,9 @@ export function checkScenario(scenario) {
       `config.harness.attachment_naming 需要对象（{ enabled, provider, model }），实际 ${JSON.stringify(scenario.config.harness.attachment_naming)}`,
     );
   let heldModifier = null;
+  // editorWitness 的 tag 直接拼进报告文件名（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），
+  // 同一 tag 复用会在运行期静默拿到陈旧报告（driver 按 lastId 跳过重读），故场景内 tag 必须唯一。
+  const witnessTags = new Set();
   for (const [i, step] of (scenario.steps ?? []).entries()) {
     const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
     if (!step.name) push(`${at} 缺少 name`);
@@ -866,17 +869,28 @@ export function checkScenario(scenario) {
       const spec = step.witness;
       const validShape = isPlainTable(spec) && typeof spec.tag === "string" && spec.tag !== "";
       if (!validShape) {
-        push(`${at} do=editorWitness 需要 witness 对象 { tag, route }（tag 非空字符串，报告文件名 = <tag>.jsonl）`);
+        push(`${at} do=editorWitness 需要 witness 对象 { tag, declaredRoute }（tag 非空字符串，报告文件名 = <tag>.jsonl）`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["tag", "route"].includes(key)) {
-            push(`${at} do=editorWitness 的 witness.${key} 未知键（拼错即静默不生效，允许：tag / route）`);
+          if (!["tag", "declaredRoute"].includes(key)) {
+            push(`${at} do=editorWitness 的 witness.${key} 未知键（拼错即静默不生效，允许：tag / declaredRoute）`);
           }
         }
-        if (!EDITOR_WITNESS_ROUTES.has(spec.route)) {
+        if (!EDITOR_WITNESS_TAG_RE.test(spec.tag)) {
           push(
-            `${at} do=editorWitness 的 witness.route 需要 ${[...EDITOR_WITNESS_ROUTES].map((r) => JSON.stringify(r)).join(" / ")}` +
-              "（照实登记上一步编辑的输入通道）",
+            `${at} do=editorWitness 的 witness.tag 需要匹配安全字符集` +
+              "（字母数字开头，仅字母数字 / 下划线 / 连字符，禁止 / \\ . ..）——tag 直接拼进报告文件名",
+          );
+        }
+        if (witnessTags.has(spec.tag)) {
+          push(`${at} do=editorWitness 的 witness.tag 与场景内另一处重复：同 tag 复用会静默拿到陈旧报告（driver 按 lastId 跳过重读）`);
+        } else {
+          witnessTags.add(spec.tag);
+        }
+        if (!EDITOR_WITNESS_ROUTES.has(spec.declaredRoute)) {
+          push(
+            `${at} do=editorWitness 的 witness.declaredRoute 需要 ${[...EDITOR_WITNESS_ROUTES].map((r) => JSON.stringify(r)).join(" / ")}` +
+              "（declaredRoute 是场景作者声明的输入通道标签，未经运行期与上一步 channel 对账）",
           );
         }
       }
@@ -4961,7 +4975,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       }
       const spec = step.witness ?? {};
       await waitEditorWitnessReady(10_000);
-      await sendEditorWitnessCommand({ id: spec.tag, route: spec.route });
+      await sendEditorWitnessCommand({ id: spec.tag, declaredRoute: spec.declaredRoute });
       const report = await waitEditorWitnessReport(spec.tag, 20_000);
       if (report.fatal) {
         throw new InfraError(`editorWitness fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
@@ -4970,7 +4984,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       evidence.record({
         kind: "note",
         text:
-          `editorWitness ${spec.tag}（route=${report.route}）：doc ${report.doc_len} 字符 / ${report.lines} 行，` +
+          `editorWitness ${spec.tag}（declaredRoute=${report.declaredRoute}）：doc ${report.doc_len} 字符 / ${report.lines} 行，` +
           `selection [${report.from},${report.to}] head=${report.head}，报告 ${path.relative(ctx.repoRoot, file)}`,
       });
       return;

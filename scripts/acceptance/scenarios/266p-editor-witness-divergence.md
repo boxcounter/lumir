@@ -8,11 +8,13 @@
 # 判据 = 每步编辑后分别断言 AX 值（editor.has/not）、CM doc（editorWitness 只读桥）、
 # dirty 标记（ax.has/not（未保存））、⌘S 磁盘（file.exact）——FAIL 形态即自分类：
 #   [AX] 红 ⇒ (c)；[AX] 绿 + [CM doc] 红 ⇒ (a)；[AX][CM doc] 绿 + [dirty] 红 ⇒ (b1)；
-#   [AX][CM doc][dirty] 绿 + [磁盘] 红 ⇒ (b2)。
+#   [磁盘] 判据先 waitForFile 轮询等新内容落盘、等到之后才逐字 + changedSince 比——
+#   「写入只是晚于读盘」不再被误判为 (b2)；waitForFile 超时或等到了却不匹配，才是
+#   (b2)「保存写旧内容」。[AX][CM doc][dirty] 绿 + [磁盘] 红 ⇒ (b2)。
 #
 # editorWitness 是 dev-only 只读探针（LUMIR_ACCEPTANCE_PORT + LUMIR_ACCEPTANCE_EDITOR_WITNESS=1
-# + apply:serve；release dist 零标识），只读 CM view.state.doc 全文 + 选区 + 输入 route，
-# 不 dispatch、不改选区、不改文档、不改焦点。route 照实登记上一步编辑的输入通道。
+# + apply:serve；release dist 零标识），只读 CM view.state.doc 全文 + 选区 + declaredRoute
+#（场景声明的输入通道标签，未经运行期对账）；不 dispatch、不改选区、不改文档、不改焦点。
 id: "266p-editor-witness-divergence"
 item: 266
 tier: full
@@ -77,9 +79,9 @@ steps:
       - label: "[dirty] 未保存标记上屏（dirty 已被置位）"
         ax: { has: "（未保存）" }
 
-  - name: 迭代1 W1 见证 CM doc（只读桥，route=press_key）
+  - name: 迭代1 W1 见证 CM doc（只读桥，declaredRoute=press_key）
     do: editorWitness
-    witness: { tag: "w1-delete-r1", route: "press_key" }
+    witness: { tag: "w1-delete-r1", declaredRoute: "press_key" }
     expect:
       - label: "[CM doc] 删除已进 CM 状态（33 字符；红 = (a) DOM-only 残留）"
         file: { path: "env:acceptance/editor-witness/w1-delete-r1.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n|  | d |\n" } }
@@ -91,10 +93,18 @@ steps:
     key: "cmd+s"
     gapMs: 400
     expect:
-      - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线1 }
-      - label: "[dirty] dirty 已收窄"
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
+
+  - name: 迭代1 W1 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+    do: waitForFile
+    waitForFile:
+      path: table-fullscreen.md
+      has: "|  | d |"
+    timeoutMs: 8000
+    expect:
+      - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符；waitForFile 已确认新内容落盘）"
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线1 }
 
   - name: 迭代1 W1 记录保存后基线
     do: record
@@ -140,9 +150,9 @@ steps:
       - label: "[dirty] 未保存标记上屏"
         ax: { has: "（未保存）" }
 
-  - name: 迭代1 W2 见证 CM doc（只读桥，route=cgevent）
+  - name: 迭代1 W2 见证 CM doc（只读桥，declaredRoute=cgevent）
     do: editorWitness
-    witness: { tag: "w2-type-r1", route: "cgevent" }
+    witness: { tag: "w2-type-r1", declaredRoute: "cgevent" }
     expect:
       - label: "[CM doc] 替换已进 CM 状态（30 字符；红 = (a) DOM-only 残留）"
         file: { path: "env:acceptance/editor-witness/w2-type-r1.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |\n" } }
@@ -154,10 +164,18 @@ steps:
     key: "cmd+s"
     gapMs: 400
     expect:
-      - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线1 }
-      - label: "[dirty] dirty 已收窄"
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
+
+  - name: 迭代1 W2 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+    do: waitForFile
+    waitForFile:
+      path: table-fullscreen.md
+      has: "| Q |"
+    timeoutMs: 8000
+    expect:
+      - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线1 }
 
   - name: 迭代1 W2 记录替换后基线
     do: record
@@ -225,9 +243,9 @@ steps:
       - label: "[dirty] 未保存标记上屏（dirty 已被置位）"
         ax: { has: "（未保存）" }
 
-  - name: 迭代2 W1 见证 CM doc（只读桥，route=press_key）
+  - name: 迭代2 W1 见证 CM doc（只读桥，declaredRoute=press_key）
     do: editorWitness
-    witness: { tag: "w1-delete-r2", route: "press_key" }
+    witness: { tag: "w1-delete-r2", declaredRoute: "press_key" }
     expect:
       - label: "[CM doc] 删除已进 CM 状态（33 字符；红 = (a) DOM-only 残留）"
         file: { path: "env:acceptance/editor-witness/w1-delete-r2.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n|  | d |\n" } }
@@ -239,10 +257,18 @@ steps:
     key: "cmd+s"
     gapMs: 400
     expect:
-      - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线2 }
-      - label: "[dirty] dirty 已收窄"
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
+
+  - name: 迭代2 W1 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+    do: waitForFile
+    waitForFile:
+      path: table-fullscreen.md
+      has: "|  | d |"
+    timeoutMs: 8000
+    expect:
+      - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符；waitForFile 已确认新内容落盘）"
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线2 }
 
   - name: 迭代2 W1 记录保存后基线
     do: record
@@ -288,9 +314,9 @@ steps:
       - label: "[dirty] 未保存标记上屏"
         ax: { has: "（未保存）" }
 
-  - name: 迭代2 W2 见证 CM doc（只读桥，route=cgevent）
+  - name: 迭代2 W2 见证 CM doc（只读桥，declaredRoute=cgevent）
     do: editorWitness
-    witness: { tag: "w2-type-r2", route: "cgevent" }
+    witness: { tag: "w2-type-r2", declaredRoute: "cgevent" }
     expect:
       - label: "[CM doc] 替换已进 CM 状态（30 字符；红 = (a) DOM-only 残留）"
         file: { path: "env:acceptance/editor-witness/w2-type-r2.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |\n" } }
@@ -302,10 +328,18 @@ steps:
     key: "cmd+s"
     gapMs: 400
     expect:
-      - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线2 }
-      - label: "[dirty] dirty 已收窄"
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
+
+  - name: 迭代2 W2 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+    do: waitForFile
+    waitForFile:
+      path: table-fullscreen.md
+      has: "| Q |"
+    timeoutMs: 8000
+    expect:
+      - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线2 }
 
   - name: 迭代2 W2 记录替换后基线
     do: record
@@ -373,9 +407,9 @@ steps:
       - label: "[dirty] 未保存标记上屏（dirty 已被置位）"
         ax: { has: "（未保存）" }
 
-  - name: 迭代3 W1 见证 CM doc（只读桥，route=press_key）
+  - name: 迭代3 W1 见证 CM doc（只读桥，declaredRoute=press_key）
     do: editorWitness
-    witness: { tag: "w1-delete-r3", route: "press_key" }
+    witness: { tag: "w1-delete-r3", declaredRoute: "press_key" }
     expect:
       - label: "[CM doc] 删除已进 CM 状态（33 字符；红 = (a) DOM-only 残留）"
         file: { path: "env:acceptance/editor-witness/w1-delete-r3.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n|  | d |\n" } }
@@ -387,10 +421,18 @@ steps:
     key: "cmd+s"
     gapMs: 400
     expect:
-      - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线3 }
-      - label: "[dirty] dirty 已收窄"
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
+
+  - name: 迭代3 W1 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+    do: waitForFile
+    waitForFile:
+      path: table-fullscreen.md
+      has: "|  | d |"
+    timeoutMs: 8000
+    expect:
+      - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符；waitForFile 已确认新内容落盘）"
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线3 }
 
   - name: 迭代3 W1 记录保存后基线
     do: record
@@ -436,9 +478,9 @@ steps:
       - label: "[dirty] 未保存标记上屏"
         ax: { has: "（未保存）" }
 
-  - name: 迭代3 W2 见证 CM doc（只读桥，route=cgevent）
+  - name: 迭代3 W2 见证 CM doc（只读桥，declaredRoute=cgevent）
     do: editorWitness
-    witness: { tag: "w2-type-r3", route: "cgevent" }
+    witness: { tag: "w2-type-r3", declaredRoute: "cgevent" }
     expect:
       - label: "[CM doc] 替换已进 CM 状态（30 字符；红 = (a) DOM-only 残留）"
         file: { path: "env:acceptance/editor-witness/w2-type-r3.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |\n" } }
@@ -450,10 +492,18 @@ steps:
     key: "cmd+s"
     gapMs: 400
     expect:
-      - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线3 }
-      - label: "[dirty] dirty 已收窄"
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
+
+  - name: 迭代3 W2 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+    do: waitForFile
+    waitForFile:
+      path: table-fullscreen.md
+      has: "| Q |"
+    timeoutMs: 8000
+    expect:
+      - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线3 }
 
   - name: 迭代3 W2 记录替换后基线
     do: record
@@ -479,11 +529,20 @@ steps:
 在同一 run 内暴露；每路的 label 前缀（`[AX]` / `[CM doc]` / `[dirty]` / `[磁盘]`）让 FAIL 形态
 自己分类（见头注释的分类表）。
 
-## 输入通道登记
+## 输入通道登记（declaredRoute 是声明标签，非运行期对账）
 
-- W1 Backspace：`do: key` 不写 `channel` ⇒ driver `press_key`（named control key）；witness route=`press_key`。
-- W2 ⇧→×3 与 `shift+q`：`channel: cgevent` ⇒ 真键盘事件（keycode+flags）；witness route=`cgevent`。
-  `type_text`（`do: type`）本场景不用，但 editorWitness 的 route 闭集合含它，供其它复现登记。
+- W1 Backspace：`do: key` 不写 `channel` ⇒ driver `press_key`（named control key）；witness declaredRoute=`press_key`。
+- W2 ⇧→×3 与 `shift+q`：`channel: cgevent` ⇒ 真键盘事件（keycode+flags）；witness declaredRoute=`cgevent`。
+  `type_text`（`do: type`）本场景不用，但 editorWitness 的 declaredRoute 闭集合含它，供其它复现登记。
+  declaredRoute 是**场景作者声明**的标签，`--check` 只校验闭集合、不跟上一编辑步的 channel 对账。
+
+## 为什么 [磁盘] 判据先 waitForFile 轮询
+
+⌘S 保存链是异步 IPC（`documentSave`），写入落盘时刻不受场景控制；`file` 断言是单次读数、无轮询。
+r1 真机里 12 次 ⌘S 读盘有 4 次「盘上仍是上一版内容」，而紧接的 `record` 基线哈希证明写入字节正确——
+只是写入晚于那一次读盘。故每处 ⌘S 步只判 `[dirty] dirty 已收窄`（`markCleanOf` 在 `await documentSave`
+返回后调用），随后 `waitForFile` 轮询新内容独有子串（W1 `|  | d |`、W2 `| Q |`），等到之后再逐字 +
+changedSince。这样超时红才是真 (b2)「保存写旧内容」，写入晚到不再被误判。
 
 ## 为什么用只读桥而不是 DOM 猜测
 
