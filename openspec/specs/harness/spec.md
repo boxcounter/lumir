@@ -508,10 +508,10 @@ composer 控制行 SHALL 常驻显示上下文用量读数（位于模型 chip �
 
 `config.json` SHALL 支持 `[harness]` 节：`provider`（当前使用项的 provider id 字符串；键可省，
 缺省 / 空串 / 悬空时按本条的回退规则解析，空串额外给一条 warning）、`providers` 表（**以 provider id 为键的对象映射**，每个值
-是 provider 条目：`preset`（`kimi` / `deepseek` / `generic` / `mock`；缺键按 `generic` 处理
+是 provider 条目：`preset`（`kimi` / `deepseek` / `anthropic` / `generic` / `mock`；缺键按 `generic` 处理
 并给一条 warning，旧三档由迁移补齐，见「provider 配置迁移」条）、`api_key`、`model`、可选
 `base_url`、`models` 模型清单（元素 schema 见本文件「模型清单声明」条）、可选 `wire_api`——
-闭集合 `responses` / `chat_completions`，缺省随预设；`mock` 预设为 `fixture` 路径）、
+闭集合 `responses` / `chat_completions` / `anthropic_messages`，缺省随预设；可选 `prompt_cache`（闭集合 `auto` / `off`）与可选 `max_tokens`（正整数），这两键只被 `anthropic_messages` 方言消费，口径见「Anthropic Messages 方言」条；`mock` 预设为 `fixture` 路径）、
 `permissions`（`allow` / `deny` 规则表）、`permission_mode`（闭集合 `read_only` /
 `vault_write` / `full_access`，默认 `vault_write`）、`loop_max`、`warn_ctx_pct`、
 `auto_compact`（默认 `true`）、`session_naming` 表（会话自动命名，三键都可省：`enabled`——
@@ -543,13 +543,13 @@ SHALL 可被多个条目复用（例如工作 / 个人两把 Key 各建一条）
 
 provider 当前使用项的解析 SHALL 按以下顺序：① `provider` 是合法 id、在映射内且该条目未被装载期忽略 → 用它（即使
 其 `configured` 为 `false`，MUST NOT 自动替换用户显式选择；显式 `"mock"` 同样生效）；②
-`provider` 缺省 → 按预设顺序 `kimi` → `deepseek` → `generic`（同组内按 id 字典序）取第一个
+`provider` 缺省 → 按预设顺序 `kimi` → `deepseek` → `anthropic` → `generic`（同组内按 id 字典序）取第一个
 `configured` 为 `true` 的**非 `mock`** 条目；③ 没有 `configured` 条目 → 按同一顺序取第一个
 合法**非 `mock`** 条目；④ 映射为空（或只剩 `mock`）→ 无当前使用项；⑤ `provider` 非空但不在
 映射内 → 按 ②/③ 回退并给一条人话 warning，点名原值与落点。`mock` 是验收专用保留档，MUST NOT
 被缺省回退自动选中——否则一份只剩 mock 的配置会让应用在用户不知情时进入 fixture 驱动模式。
 `configured` SHALL 由后端派生（不落盘）：`mock` 预设为 `fixture` 非空；`generic` 预设为模型
-清单非空且 Base URL 非空；`kimi` / `deepseek` 预设为 `api_key` 去空白后非空且模型清单非空。
+清单非空且 Base URL 非空；`kimi` / `deepseek` / `anthropic` 预设为 `api_key` 去空白后非空且模型清单非空。
 `provider` 写成非字符串时 SHALL 整文件回落（ADR 0002 §5 既有模板）。
 
 单个 provider 条目的校验 SHALL 逐条进行：条目不是对象、`preset` 非法、字段类型不符时 SHALL
@@ -583,8 +583,13 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 #### Scenario: 非法 wire_api 回落
 
 - **WHEN** 某 provider 的 `wire_api` 为闭集合外的值，或是该预设不支持的档位（`deepseek` 配
-  `chat_completions`）
+  `chat_completions`、`kimi` 配 `anthropic_messages`、`anthropic` 配 `responses`）
 - **THEN** 启动不失败，该 provider 的方言回落该预设的缺省值并产生一条人话 warning
+
+#### Scenario: 非法 prompt_cache 与 max_tokens 回落
+
+- **WHEN** 某 provider 的 `prompt_cache` 为闭集合外的值，或 `max_tokens` 不是 `1..=128000` 内的整数
+- **THEN** 启动不失败，该键回落缺省值并产生一条点名的人话 warning；该条目其它字段与其它 provider 不受影响
 
 #### Scenario: session_naming.model 未声明回落
 
@@ -2886,12 +2891,15 @@ MUST NOT 提供沉淀入口（见「批准闸呈现与决策后收敛」）。
 |---|---|---|---|---|---|---|
 | `kimi` | `https://api.moonshot.cn/v1` | 发送 | kimi 预设表 | `responses` / `chat_completions` | `responses` | 是 |
 | `deepseek` | `https://api.deepseek.com` | 不发送 | deepseek 预设表 | `responses`（v1；chat 档未实现） | `responses` | 是 |
-| `generic` | 无 | 不发送 | 已知话术并集（保守识别） | `chat_completions` / `responses` | `chat_completions` | 否 |
+| `anthropic` | `https://api.anthropic.com`（端点 `{base_url}/v1/messages`，Base URL 不含 `/v1`） | 不适用 | anthropic 预设表 | `anthropic_messages`（唯一） | `anthropic_messages` | 是 |
+| `generic` | 无 | 不发送 | 已知话术并集（保守识别） | `chat_completions` / `responses` / `anthropic_messages` | `chat_completions` | 否 |
 | `mock` | 无 | 不经过 HTTP | 并集 | 不消费 | `responses` | 否 |
 
 `generic` 预设的条目 SHALL 要求非空 `base_url`；缺失时该条目不可用（`configured = false`）
 并在校验期产生一条人话 warning。`generic` 的 `api_key` 为空 SHALL 表示「不发送
 Authorization 头」，MUST NOT 因此把条目判为未配置（本地 OpenAI 兼容端点通常不需要 Key）。
+
+`anthropic` 预设的 `prompt_cache` SHALL 恒为 `auto`（请求恒带顶层自动缓存字段），写成 `off` SHALL 回落 `auto` 并给人话 warning；`generic` 预设选用 `anthropic_messages` 时 `prompt_cache` 是可选键，缺省 `auto`（Alex 2026-12-08「默认开。」），详见「Anthropic Messages 方言」条。
 
 `mock` 是保留 id：`preset = "mock"` SHALL 只允许 id 恰好为 `mock`；其它 id 声明 mock 预设时
 条目 SHALL 被忽略并给一条人话 warning。设置面板 MUST NOT 呈现或允许新增 / 删除 `mock`。
@@ -2919,6 +2927,16 @@ generic 视为未填；「使用官方地址」的规范写法是删除该键（
 - **WHEN** 一个 `preset: "generic"` 的条目 `api_key` 为空、Base URL 与模型清单齐全
 - **THEN** 该条目 `configured = true`；请求不携带 Authorization 头；MUST NOT 报
   「api_key 未配置」
+
+#### Scenario: anthropic 预设的缺省
+
+- **WHEN** 配置里有一个 `preset: "anthropic"` 的条目，未写 `base_url` 与 `wire_api`，Key 与模型清单齐全
+- **THEN** 该条目 `configured = true`；请求发往 `https://api.anthropic.com/v1/messages`；方言为 `anthropic_messages`；MUST NOT 要求或接受 `responses` / `chat_completions` 档（写了回落缺省 + warning）
+
+#### Scenario: generic 选用 anthropic_messages
+
+- **WHEN** 一个 `preset: "generic"` 的条目写 `wire_api: "anthropic_messages"` 与自定义 `base_url`
+- **THEN** 请求发往 `{base_url}/v1/messages`，不带 Authorization 头（Key 非空时带 `x-api-key`）；`kimi` / `deepseek` 条目写同一取值则回落各自缺省并给 warning
 
 #### Scenario: mock 是保留 id
 
@@ -6571,3 +6589,102 @@ harness 面板里**已加载出可见缩略图**的图片卡 SHALL 支持打开�
 
 - **WHEN** 分别在 light / dark / eink 主题打开同一张图片
 - **THEN** 遮罩底色取该主题 `--scrim`，图片本体无滤镜 / 反色 / 新边框；eink 下与既有编辑器 lightbox 的形态同形（结构断言 + 像素场景各判一次）
+
+### Requirement: Anthropic Messages 方言
+
+provider 的 `wire_api = "anthropic_messages"`（`anthropic` 预设的唯一档；`generic` 预设可选）SHALL 走 Anthropic Messages 形态：`POST {base_url}/v1/messages`，流式（`stream:true`），请求头 SHALL 为 `x-api-key`（Key 为空时 MUST NOT 发送）、`anthropic-version`（单一代码常量）与 `content-type: application/json`，MUST NOT 发 `Authorization`。请求体 SHALL 为 `{model, max_tokens, stream:true, system?, messages, tools?, thinking?, output_config?, cache_control?}`：`system` 为空串、`tools` 为空（压缩与命名调用）时 SHALL 省略对应字段；MUST NOT 发 `tool_choice`、`temperature`、`top_p`、`top_k`、`stop_sequences`、`metadata` 与任何 beta 头。`max_tokens` SHALL 取 provider 级 `max_tokens` 键（缺省 32000）。会话内部历史（`Session.input`）SHALL 保持既有 Responses item 形态不变，items → messages 的翻译 SHALL 发生在发送边界的单一构造点（`wire_body_bytes` 与发送共用），MUST NOT 改写留存项。
+
+翻译规则：canonical 里连续的「reasoning 项、assistant 消息、function_call 组」SHALL 合成**一条** assistant 消息，内容依次含思考块（按其 `at` 插回）、至多一个 `text` 块、N 个 `tool_use`（`id` 取 `call_id`，`input` 为 `arguments` 解析出的对象，空串视为 `{}`）；紧随的 function_call_output 组 SHALL 合成**一条** user 消息，以 N 个 `tool_result`（按调用顺序）开头，输出组之后的连续 user 项 SHALL 并入同一条 user 消息、排在全部 `tool_result` 之后；`tool_result` MUST 排在该消息所有 text / image 块之前。空文本块 MUST NOT 发送；`input_image` 附件 SHALL 译为 base64 图片源块。悬空 function_call（无配对输出）与孤立 function_call_output SHALL 在翻译时丢弃并落诊断记录；发往 provider 的最后一条消息 MUST 是 user。
+
+思考：模型在 `models` 清单声明 `effort: true` 时，请求 SHALL 带 `thinking:{type:"adaptive"}` 与 `output_config:{effort}`（档位沿用既有 Low / High / Max 三档的原名，MUST NOT 新增档位）；`anthropic` 预设另带 `display:"summarized"`，`generic` MUST NOT 带 `display`；未声明时 MUST NOT 发这两个字段。响应里的 `thinking` 与 `redacted_thinking` 块 SHALL 连同 `signature` / `data` 原样进入会话的 reasoning 回放项（载荷字段 `anthropic.blocks`，每块带 `at`＝其前非思考块个数），并 SHALL 在其后的每次请求里按原位置、原内容回放；没有 `signature` 的思考块（在途停止切断）MUST NOT 进入回放项。其它方言的 reasoning 项 MUST NOT 发往本方言（丢弃并落诊断 `foreign_reasoning_dropped`），本方言的 `anthropic` 载荷 MUST NOT 发往 Responses 与 chat 方言（发送边界剥除）；上述丢弃与剥除只作用于发送体，留存项 MUST NOT 被改写。
+
+缓存（Alex 2026-12-08 裁决，原话「采纳你的建议。请你安排。」与「默认开。」）：`anthropic` 预设的请求 SHALL 恒带顶层 `cache_control:{"type":"ephemeral"}`；`generic` 预设 SHALL 按 provider 级可选键 `prompt_cache` 决定（`auto` 发同一顶层字段，`off` 不发），**缺省为 `auto`**；请求体 MUST NOT 含任何内容块级 `cache_control`。`generic` 端点在 `prompt_cache = auto` 时若以 4xx 拒绝请求且错误（message 或 body）指向 `cache_control`，面向用户的错误 SHALL 点名配置键 `harness.providers.<id>.prompt_cache` 并说明设为 `"off"` 即可关闭，MUST NOT 自动重试或自动关闭缓存。usage SHALL 映射到既有读数结构：`input_tokens` ＝ 响应 `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`，`cached_tokens` ＝ `cache_read_input_tokens`，`cache_write_tokens` ＝ `cache_creation_input_tokens`，`output_tokens` ＝ `output_tokens`；流内 `message_delta` 的计数是累计值，SHALL 以最新非空值覆盖 `message_start` 的初值；ctx% / cache% 读数口径与其它方言一致。
+
+终态与错误：`stop_reason` SHALL 落 `llm_response`（可选键）；`end_turn` / `tool_use` / `max_tokens` / `model_context_window_exceeded` / `stop_sequence` 按正常完成处理（后者使 ctx% 逼近 100%，由既有自动压缩接续），`refusal` SHALL 产生不可重试错误，`pause_turn` SHALL 产生协议错误。HTTP 错误 SHALL 复用既有诊断落盘（`http_status` / `raw_body` / `request_id`，`request_id` 取响应头 `request-id`、体内顶层 `request_id` 兜底），错误体按 Anthropic 形状解析（`error.type` 作 code）；可重试性沿用既有分类（408 / 425 / 429 / 5xx 含 529 可重试）；流内 `error` 事件按 `error.type` 归一（`overloaded_error` / `api_error` / `timeout_error` 为 transient，带 `details.error_code` 的 `rate_limit_error` 与其余类型为 permanent）；无 `message_stop` 的 EOF 沿用既有 `StreamMissingTerminal` 归一。超限判定 SHALL 命中 `prompt is too long` 与 `request_too_large`，触发与其它方言同一套「自动压缩 + 重试一次」兜底。
+
+思考块前缀校验兜底：当 provider 以 400 且 message 含 `bound to a different conversation` 拒绝请求时，客户端 SHALL 丢弃全部 `anthropic` 思考块重发一次并落诊断 `thinking_prefix_mismatch_dropped`，会话 SHALL 记住「思考下限」使后续请求不再带下限之前的思考块；会话历史被整体替换（自动压缩、从历史恢复）时 SHALL 把下限清零，MUST NOT 让旧下标作用于新历史；重发仍失败才向面板报错。
+
+#### Scenario: 官方端点的发送形状
+
+- **WHEN** `anthropic` 预设的 provider 声明 `effort: true`，完成一轮对话
+- **THEN** 请求发往 `https://api.anthropic.com/v1/messages`，头含 `x-api-key` 与 `anthropic-version`、不含 `Authorization`；body 含 `max_tokens`、`thinking:{type:"adaptive",display:"summarized"}`、`output_config.effort`、顶层 `cache_control:{"type":"ephemeral"}`，不含 `tool_choice` / `temperature` / 块级 `cache_control`
+
+#### Scenario: generic 端点的缓存与思考字段
+
+- **WHEN** `generic` + `anthropic_messages` 的 provider 声明 `effort: true`，未写 `prompt_cache`
+- **THEN** body 含 `thinking:{type:"adaptive"}` 与 `output_config.effort`，不含 `display`，且带顶层 `cache_control`（缺省 `auto`）；把 `prompt_cache` 写成 `off` 后下一轮请求不再带该字段
+
+#### Scenario: 端点拒绝缓存字段时的用户文案
+
+- **WHEN** `generic` + `anthropic_messages` 的 provider 未写 `prompt_cache`，端点对该请求返回 HTTP 400，错误 message 提到 `cache_control`
+- **THEN** 面板错误文案点名 `harness.providers.<该 provider id>.prompt_cache` 并说明设为 `"off"` 可关闭，附端点原始错误；请求只发送一次，缓存开关不被自动改动；同样的 400 若发生在 `anthropic` 预设上，错误原样上屏
+
+#### Scenario: 压缩与命名调用不带 tools
+
+- **WHEN** 触发自动压缩或会话自动命名（工具集为空）
+- **THEN** 请求体不含 `tools` 字段，`messages` 以单条 user 消息收尾
+
+#### Scenario: 思考块签名跨轮原样回放
+
+- **WHEN** 一轮响应含带 `signature` 的 `thinking` 块与一个 `tool_use`，工具执行后发起下一轮请求
+- **THEN** 下一轮的 assistant 消息以同一 `thinking` 块（`thinking` 与 `signature` 逐字节相同）开头，随后是 `tool_use`；`redacted_thinking` 块同样原样回放；`thinking` 为空串（`display:"omitted"`）的块也不被丢弃
+
+#### Scenario: 思考块位置还原
+
+- **WHEN** 一轮响应依次含 `thinking`、`tool_use`、`thinking`、`tool_use`
+- **THEN** 会话 reasoning 项的两块分别记 `at` 为 0 与 1，回放时 assistant 消息的块顺序与原响应一致
+
+#### Scenario: 无签名思考块不回放
+
+- **WHEN** 用户在思考块流到一半（尚未收到 `signature_delta`）时点停止
+- **THEN** 已收的正文照既有中断收口保留，该半截思考块不进入 reasoning 回放项
+
+#### Scenario: 并行工具调用的配对顺序
+
+- **WHEN** 一轮响应含 N 个 `tool_use`，执行后发起下一轮
+- **THEN** 请求历史里是一条含 N 个 `tool_use` 的 assistant 消息，紧随一条 user 消息，其内容以 N 个 `tool_result`（`tool_use_id` 一一对应）开头；`tool_result` 之前没有任何 text 块
+
+#### Scenario: steer 抢占后的请求合法
+
+- **WHEN** 工具批次被 steer 抢占（调用被标「未执行」），随后注入用户消息并起新一轮
+- **THEN** 请求里 `tool_result`（含「未执行」文案）仍在 user 消息最前，注入的用户文本排在它们之后；最后一条消息是 user
+
+#### Scenario: 悬空调用与外来 reasoning 的丢弃
+
+- **WHEN** 恢复一份会话，其历史含无配对输出的 function_call，以及 Responses 方言产生的 reasoning 项，随后以 `anthropic_messages` 续聊
+- **THEN** 发送体里没有悬空的 `tool_use`、没有外来 reasoning 项，诊断各落一条；留存 JSONL 字节不变
+
+#### Scenario: 跨方言发送边界剥除
+
+- **WHEN** 含 `anthropic` 载荷的会话换用 Responses 或 chat 方言续聊
+- **THEN** 发送体里 reasoning 项不含 `anthropic` 键（chat 方言只折叠 `summary` 文本）；不含该键的既有 reasoning 项发送体与改动前逐字节相同
+
+#### Scenario: usage 读数映射
+
+- **WHEN** 一轮响应 `message_start` 报 `input_tokens:100, cache_read_input_tokens:900, cache_creation_input_tokens:50`，`message_delta` 报累计 `output_tokens:40`
+- **THEN** 该轮读数 `input_tokens=1050`、`cached_tokens=900`、`cache_write_tokens=50`、`output_tokens=40`；控制行 cache% 取会话累计 `Σcached ÷ Σinput`
+
+#### Scenario: 过载与限流映射
+
+- **WHEN** 请求返回 HTTP 529（`overloaded_error`）或 429，或流内收到 `overloaded_error` 事件
+- **THEN** 轮次以可重试错误终态，面板提供既有「失败轮次显式重试」；`request_id` 取自响应头 `request-id`
+
+#### Scenario: 超限兜底
+
+- **WHEN** 请求返回 HTTP 400 `invalid_request_error`，message 含 `prompt is too long`
+- **THEN** 系统自动压缩并重试该轮一次；仍失败才向面板报错
+
+#### Scenario: 前缀校验失败兜底
+
+- **WHEN** provider 返回 400，message 含 `bound to a different conversation`
+- **THEN** 客户端丢弃全部思考块重发一次并落 `thinking_prefix_mismatch_dropped`；其后请求不再带下限之前的思考块；重发成功则该轮正常完成
+
+#### Scenario: 压缩后思考下限清零
+
+- **WHEN** 前缀校验兜底已把思考下限抬高，随后自动压缩把会话历史替换为摘要加新一轮
+- **THEN** 压缩后新历史里的思考块照常进入发送体（下限为 0），不被旧下限静默丢弃
+
+#### Scenario: 缺省行为不变
+
+- **WHEN** 配置里没有任何 `anthropic` 预设或 `anthropic_messages` 方言的 provider
+- **THEN** 既有 Responses 与 chat 方言的请求形状、字段集与行为与改动前逐字节一致

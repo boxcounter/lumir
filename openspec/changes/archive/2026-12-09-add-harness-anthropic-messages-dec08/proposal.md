@@ -101,12 +101,20 @@ v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `d129d15f`（主体）…`48e64301`（分支 impl-anthropic-messages-dec08；本记录随其后的收尾提交），**但 tasks §8 真实端点探针 P1–P9 未做（待 Alex 提供 Key），change 不能归档** |
+| implemented | 是 | 实现提交 `d129d15f`（主体）…`48e64301`（分支 impl-anthropic-messages-dec08），合并 `625688ca`（集成第二轮）；tasks §8 真实端点探针 P1–P10 已由 Alex 本人执行并回填 |
 | released | 否 | 本批不打包 |
 | machine PASS | 是（quick）/ 部分（visual） | `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；`scripts/gate.sh visual`：`GATE RESULT: 14/15 PASS（SKIP 0）`，exit 1——唯一 FAIL `visual-regression` 内 2 条与本 change 无关的既有 flake（基线提交的 git archive 副本上同一组合命令同样失败）；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-anthropic-messages-dec08/`（`gate/`、`reverse-red-*.txt`、`crosscheck-*`） |
-| native PASS | 否（部分） | 场景 914 / 915 已写并通过静态校验，**真机 WKWebView 运行未做**（待有 computer use 授权的会话）。**真实端点探针 P1–P9 已于 2026-12-09 由 Alex 本人执行**，读数与证据见 design §3 / §4.5、tasks §8、`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/anthropic-wire-dec08/`（P1–P4 / P8 / P9 的 Anthropic 侧经 Alex 的中转网关，非直连官方端点；P2 / P4 / P6 未走到思考块回放，U8 / U9 / U13 未验证，补跑见 tasks 8.11） |
-| archived | 否 | 否：待归档（还差：真机场景 914 / 915 的 native 运行；tasks 8.11 的思考块回放补跑（证据缺口，是否阻塞归档由 Alex / 编排方裁定）） |
+| native PASS | 是（部分） | 914 / 915 真机 PASS（lead 2026-12-09 11:39 / 11:43，DSH driver，dev flavour；`.local/acceptance/2026-12-09/{914-harness-anthropic-reasoning-roundtrip,915-harness-anthropic-wire-stub}/status.txt` = PASS，9 / 15 断言、0 FAIL）；设置面板场景（7.3）真机 WKWebView 版未跑（无对应 native 场景，以 Playwright 结构测试 m734 为准）。真实端点探针 P1–P10 由 Alex 本人执行并回填 tasks §8（P10 硬判据两端 200、U8/U13 成立；U9 前缀校验与直连 api.anthropic.com 行为仍未验证） |
+| archived | 否：待归档 | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
-本表只覆盖五态；workflow「归档记录要求」的两段（归档前五要件事实与指针、归档后提交 hash / 包装器输出 / 修链读数 / `--archived` 读数）届时补写进本节。
+**归档前（五要件）** — 2026-12-09：
+
+1. **方案已批准**：节点 1 Alex 2026-12-08 四项裁决（缓存「采纳你的建议」、generic 缓存「默认开。」、不冻结工具列表「采纳你的推荐。」、旧型号无思考「可以。」）；实现期未静默扩 scope（一处实现偏离见 tasks 4.3）。
+2. **独立 reviewer**：r1/r2 changes-requested → r3 clean / merge 绑 tip `be2196c4`（`.local/reviews/add-harness-anthropic-messages-dec08/review-r{1,2,3}.md`）；合并 `625688ca`。
+3. **tasks**：全部勾选（§8 P1–P10 已回填；7.1/7.2 的 914/915 真机 PASS 本批改准）。
+4. **门禁与真机证据**：machine PASS 见上表；native 914 / 915 真机 PASS（指针见上表 native PASS 行）；设置面板 7.3 以 Playwright 结构测试 m734 为准（WKWebView 未跑）。
+5. **规格对账**：harness 1 ADDED + 2 MODIFIED、settings 1 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕

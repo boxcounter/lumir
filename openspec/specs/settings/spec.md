@@ -18,7 +18,7 @@ MUST NOT 含点、空格、大写或非 ASCII 字符）。新增时 id 与既有
 重复、或为保留 id `mock` 时，保存 SHALL 被拒绝，错误 SHALL 回填到 id 输入框；后端 MUST 在
 配置写锁内重新核对唯一性，MUST NOT 只信前端草稿。
 
-每个 provider SHALL 有一个预设（`kimi` / `deepseek` / `generic`；`mock` 保留），预设由添加时
+每个 provider SHALL 有一个预设（`kimi` / `deepseek` / `anthropic` / `generic`；`mock` 保留），预设由添加时
 选定、创建后不可修改。添加表单 SHALL 让用户选择预设并说明每个预设的官方 Base URL、缺省 wire
 与是否要求 API Key；编辑表单 SHALL 把预设显示为只读并说明「换协议请新增 provider」。
 
@@ -28,7 +28,7 @@ MUST NOT 含点、空格、大写或非 ASCII 字符）。新增时 id 与既有
 
 删除 provider SHALL 是草稿动作，点「保存」才落盘；删除保护与替代目标的规则见下一条。
 
-provider 列表 SHALL 按稳定顺序展示：预设顺序 `kimi` → `deepseek` → `generic`（同组内按 id
+provider 列表 SHALL 按稳定顺序展示：预设顺序 `kimi` → `deepseek` → `anthropic` → `generic`（同组内按 id
 字典序），`mock` 不出现。每行 SHALL 显示 id、预设标签、可用状态（已配置 / 缺 Key / 缺模型 /
 缺 Base URL / 装载期已忽略）与「当前」徽标（当它是 `harness.provider` 时）。
 
@@ -41,6 +41,11 @@ provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
   Kimi 预设并确认，填入合成 Key 与一个合法模型后保存
 - **THEN** 保存成功；`config.json` 的 `harness.providers.kimi-work` 出现 `preset: "kimi"`、
   Key 与模型清单；`harness.provider` 被写为 `kimi-work`；列表出现该行并带「当前」徽标
+
+#### Scenario: 添加 Anthropic 预设的 provider
+
+- **WHEN** 配置里没有任何 provider，点击「添加第一个 provider」，输入 id `claude-main`、选择 Anthropic 预设并确认，填入合成 Key 与一个合法模型后保存
+- **THEN** 保存成功；`config.json` 的 `harness.providers.claude-main` 出现 `preset: "anthropic"`、Key 与模型清单，不写 `wire_api` 与 `base_url`（跟随预设缺省）；添加表单对该预设说明的官方 Base URL 为 `https://api.anthropic.com`、缺省 wire 为 `anthropic_messages`、要求 API Key
 
 #### Scenario: 添加第二个 provider 不改当前使用
 
