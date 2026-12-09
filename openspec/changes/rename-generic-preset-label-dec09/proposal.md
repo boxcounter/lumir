@@ -37,13 +37,22 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
      仍拼完整标签 D725（两个展示面见 design.md D1）。
 2. **引用旧标签的文案同步改写**（copy D696 / D907 / D937）：把「OpenAI 兼容预设」改为「兼容端点预设」、
    「OpenAI-compatible」改为「compatible-endpoint」，句子其余信息（缺 `base_url` 的后果 / 该预设没有官方地址）逐字保留。
+   D937 的英文列另把 provider 改为 preset（`A compatible-endpoint preset needs…`），与中文列「预设」对齐——
+   这是本 change 唯一超出「逐字保留」的一处措辞修正，在此明账（评审 r1 P3-4）。
 3. **后端诊断 message 同步措辞**（`src-tauri/src/config.rs` / `src-tauri/src/harness/llm.rs` 的 4 条）：
    这些 message 按 `ui-language` 规格是诊断日志内容与未知 code 的兜底、不直接上屏；同步只为不留旧标签字样。
-4. **验收场景断言同步**：场景 264 的「选 OpenAI 兼容预设」点击目标与「列表出现预设名」断言改用新标签；
-   场景 250 的预设组描述把「三档」改准为四档（Kimi / DeepSeek / Anthropic / 兼容端点）。
+4. **验收场景断言同步**：场景 264 的「选 OpenAI 兼容预设」点击目标改用新 English 完整标签；
+   列表行断言改为锚定行的读屏名（`id, 完整标签, 状态` 一次命中，不再用会被编辑表单头满足的裸子串）；
+   场景 250 / 264 的预设组描述统一为四档（Kimi / DeepSeek / Anthropic / 兼容端点）。
 5. **living spec 表述修正**（harness，MODIFIED「provider 条目与预设」整块复制）：
    - 「本地 OpenAI 兼容端点」→「本地兼容端点（OpenAI / Anthropic）」；
    - 「kimi / deepseek 落到官方地址」→「kimi / deepseek / anthropic 落到官方地址」。
+6. **settings 规格增量**（MODIFIED「provider 的增删改与稳定 id」整块复制）：把两个展示面的合同写进 living spec——
+   列表行可见预设标签用短标签 D1155，行的 `aria-label` 与添加表单预设选择 / 编辑表单头 / 只读预设字段用完整标签 D725；
+   短标签 MUST NOT 把预设支持的能力说得更少。新增一条 Scenario（评审 r1 P2-1）。
+7. **视觉基线刷新（待 Alex 过目）**：列表行与编辑表单头的标签文字变化使 m734 的 9 张元素基线成为旧画面
+   （评审 r1 阈值 0 实测 483–1881 像素差，默认容差内通过）。基线更新是人肉裁决点：Alex 过目后执行 `--update`
+   并重跑视觉门禁；「容差内通过」不等于基线无需更新。
 
 ## Non-goals
 
@@ -53,11 +62,10 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 - **不改设置面板布局与截断策略**：provider 列表的 ellipsis / 栏宽是既有设计，不在本 change 内调。
 - **不改历史制品**：`design/prototypes/model-automation-settings-oct24.html` 与 `openspec/changes/archive/**` 里的
   旧标签是当时现场，不回写。
-- **不更新视觉基线**：设置面板截图因标签文字变化需要 Alex 过目；基线更新是人肉裁决点，本 change 不执行。
 
 ## Impact
 
-- 影响的 specs：`harness`（MODIFIED ×1：「provider 条目与预设」）。
+- 影响的 specs：`harness`（MODIFIED ×1：「provider 条目与预设」）、`settings`（MODIFIED ×1：「provider 的增删改与稳定 id」）。
 - 影响的代码 / 制品：`src/copy-data.ts`、`文案-Copy.md`（D696 / D725 / D907 / D937 + 新增 D1155）、`src/settings-panel.ts`（列表行短标签 / 其余面完整标签）、
   `src-tauri/src/config.rs` / `src-tauri/src/harness/llm.rs`（诊断 message 措辞）、
   `scripts/acceptance/scenarios/250-settings-panel-provider-crud.md` 与 `264-first-run-provider-config.md`、
@@ -75,7 +83,7 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 |---|---|---|
 | implemented | 是 | `ba06fc8a`（change 制品 + 实现 + 断言） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 35 passed / 0 failed。视觉门禁：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（全量模式含像素对比，0 个 changed baseline；未 `--update`；证据见 `.local/reviews/rename-generic-preset-label-dec09/`） |
+| machine PASS | 是（视觉基线待刷新，见备注） | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 通过。视觉门禁 `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，但属**容差内通过**：m734 的 9 张元素基线仍是旧标签画面（评审 r1 P1-1 阈值 0 实测 483–1881 像素差），Alex 过目后 `--update` 并重跑 visual 才算 machine 面收口；证据见 `.local/reviews/rename-generic-preset-label-dec09/` |
 | native PASS | 否：本 change 是文案 / 规格修正，无新增行为；验收场景 264 的断言已同步，真机由 lead 按批次安排 | — |
 | archived | 否：待归档 | — |
 

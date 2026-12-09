@@ -520,6 +520,13 @@ test("设置面板：provider 列表行用短标签、id 不截断；完整标�
   const pname = row.locator(".lumir-set-pname");
   await expect(pname).toHaveText("local-lab");
   expect(await pname.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  // 选中该条目：编辑表单头与只读预设字段是 design D1 表里的另外两个完整标签面（P3-1）。
+  await row.click();
+  await expect(page.locator(".lumir-set-provider-sub")).toHaveText("兼容端点（OpenAI / Anthropic）");
+  await page.locator(".lumir-set-adv-toggle").click();
+  await expect(page.locator("#lumir-set-advanced-body input[readonly]")).toHaveValue(
+    "generic (兼容端点（OpenAI / Anthropic）)",
+  );
   // 完整标签仍在添加表单（与列表行是两个展示面，不互相顶替）。
   await page.locator(".lumir-set-add").click();
   await expect(page.locator('[data-preset="generic"] .lumir-set-preset-name')).toHaveText("兼容端点（OpenAI / Anthropic）");
@@ -1714,4 +1721,3 @@ test("网页访问：说明行按后端分流——DeepSeek 保留 5 元 / 1000 
   await expect(desc).not.toContainText("credits");
   await expect(page.locator("[data-web-tavily-key]")).toHaveCount(0);
 });
-

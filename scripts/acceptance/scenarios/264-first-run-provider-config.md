@@ -79,7 +79,7 @@ steps:
     expect:
       - label: id 输入在位
         ax: { has: "AXTextField (Provider id)" }
-      - label: 三档预设组在位
+      - label: 四档预设组在位
         ax: { has: "Provider presets" }
 
   - name: 填 id
@@ -99,8 +99,8 @@ steps:
         ax: { has: "API key" }
       - label: 列表出现该行（id）
         ax: { has: "local-lab" }
-      - label: 列表出现该行（预设名，en 档）
-        ax: { has: "Compatible endpoint (OpenAI / Anthropic)" }
+      - label: 列表出现该行（行读屏名 = id + 完整标签 + 状态；锚定行，编辑表单头单独在场不满足）
+        ax: { has: '/local-lab, Compatible endpoint \(OpenAI / Anthropic\), Missing base URL/' }
       - label: 尚缺 Base URL（generic 预设的前置条件，状态行给出缺口）
         ax: { has: "Missing base URL" }
 
