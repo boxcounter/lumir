@@ -38,7 +38,7 @@ steps:
       - label: 内容已进 vault（横幅没有把保存说成失败）
         file: { path: plain.md, has: "PERSIST-SAVE-ALL" }
       - label: 路径转 clean ⇒ 写失败子条件清除
-        ax: { not: "无法为 1 份未保存的文档写入崩溃备份" }
+        ax: { not: "未保存的修改暂时没有备份" }
       - label: 没有枚举失败子条件 ⇒ 横幅整体撤下（动作钮一并离场）
         ax: { not: "全部保存" }
 ---
