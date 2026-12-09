@@ -722,6 +722,33 @@ function checkSaveResultWaits(scenario, steps, push) {
   closeSaveWindow(save, state);
 }
 /** 静态校验一个场景，返回问题列表（空 = 通过）。 */
+/** `node.bbox` 支持的相对几何关系（P3：868 的候选列表揭示几何）。
+ *
+ *  参照物是同一次 AX 读数里的另一个 UI 节点；两个 bbox 因此天然在同一坐标空间（mode=ax 是窗口
+ *  局部点，mode=full 是截图像素），不在这里做单位换算。关系都取**整盒**语义：
+ *  - `above`：节点盒整体在参照盒上沿之上（`node.y + node.h <= ref.y`）；
+ *  - `below`：节点盒整体在参照盒下沿之下（`node.y >= ref.y + ref.h`）；
+ *  - `inside`：节点盒整体落在参照盒内。
+ *  只给整盒关系、不做「部分重叠」：候选行被滚出列表视口时是整行在视口外，部分可见的行
+ *  （贴边的上下文行）不该被这两条判据误判。 */
+export const NODE_BBOX_RELATIONS = ["above", "below", "inside"];
+
+/** 节点盒与参照盒的整盒关系（纯函数；`node.bbox` 运行时与单测共用这一份）。 */
+export function nodeBboxRelationOk(relation, nodeBox, refBox) {
+  if (nodeBox === null || refBox === null) return false;
+  if (relation === "above") return nodeBox.y + nodeBox.h <= refBox.y;
+  if (relation === "below") return nodeBox.y >= refBox.y + refBox.h;
+  if (relation === "inside") {
+    return (
+      nodeBox.x >= refBox.x &&
+      nodeBox.y >= refBox.y &&
+      nodeBox.x + nodeBox.w <= refBox.x + refBox.w &&
+      nodeBox.y + nodeBox.h <= refBox.y + refBox.h
+    );
+  }
+  return false;
+}
+
 export function checkScenario(scenario) {
   const problems = [];
   const push = (m) => problems.push(`${scenario.id}: ${m}`);
@@ -1650,8 +1677,47 @@ export function checkScenario(scenario) {
           } catch (e) {
             push(`${at} expect[${j}] node.name 不是合法正则（${e.message}）`);
           }
+          // `bbox`（2026-12-10，868 的候选揭示几何）：与另一个 UI 节点做整盒关系判定。形状错
+          // 会静默变成恒真/恒假断言，因此静态层逐字段挡：只收一个关系键、参照物必须有 name、
+          // 角色名走 AX 形态、未知键报 problem。`present:false` 上挂 bbox 没有语义（节点必须先
+          // 在场才谈几何），同挡。
+          if (spec.bbox !== undefined) {
+            const bbox = spec.bbox;
+            if (spec.present !== true) {
+              push(`${at} expect[${j}] node.bbox 只能与 present: true 同写（几何判定需要节点在场）`);
+            } else if (!isPlainTable(bbox)) {
+              push(`${at} expect[${j}] node.bbox 需要 { above | below | inside: { name, role?, nth? } }`);
+            } else {
+              const relations = Object.keys(bbox);
+              if (relations.length !== 1 || !NODE_BBOX_RELATIONS.includes(relations[0])) {
+                push(
+                  `${at} expect[${j}] node.bbox 只收一个关系键（${NODE_BBOX_RELATIONS.join(" / ")}），实际 ${JSON.stringify(relations)}`,
+                );
+              } else {
+                const ref = bbox[relations[0]];
+                if (!isPlainTable(ref) || typeof ref.name !== "string" || ref.name === "") {
+                  push(`${at} expect[${j}] node.bbox.${relations[0]} 需要 { name: 裸正则源, role?, nth? }`);
+                } else {
+                  if (ref.role !== undefined && (typeof ref.role !== "string" || !/^AX[A-Za-z]+$/.test(ref.role)))
+                    push(`${at} expect[${j}] node.bbox.${relations[0]}.role 需要 AX 角色名（如 AXList）`);
+                  if (ref.nth !== undefined && (!Number.isInteger(ref.nth) || ref.nth < 0))
+                    push(`${at} expect[${j}] node.bbox.${relations[0]}.nth 需要非负整数`);
+                  try {
+                    new RegExp(ref.name);
+                  } catch (e) {
+                    push(`${at} expect[${j}] node.bbox.${relations[0]}.name 不是合法正则（${e.message}）`);
+                  }
+                  for (const k of Object.keys(ref)) {
+                    if (!["role", "name", "nth"].includes(k))
+                      push(`${at} expect[${j}] node.bbox.${relations[0]} 未知键 ${k}（拼错即静默不判）`);
+                  }
+                }
+              }
+            }
+          }
           for (const k of Object.keys(spec)) {
-            if (!["role", "name", "present", "nth"].includes(k)) push(`${at} expect[${j}] node 未知键 ${k}（拼错即静默不判）`);
+            if (!["role", "name", "present", "nth", "bbox"].includes(k))
+              push(`${at} expect[${j}] node 未知键 ${k}（拼错即静默不判）`);
           }
         }
       }
@@ -3237,8 +3303,35 @@ export async function runScenario(ctx, scenario) {
       const candidates = uiNodes(ax.nodes);
       const hit = findNode(candidates, { role: spec.role, name: spec.name, nth: spec.nth ?? 0 });
       const what = `${spec.role ?? "任意角色"}${spec.name ? ` name≈${spec.name}` : ""}`;
+      // `node.bbox`（2026-12-10）：节点在场 + 与另一个 UI 节点的整盒几何关系。给 868 的候选
+      // 列表用——该驱动的 AX 不裁离屏行，所以「行在不在 AX 里」不再等价于「行在不在可视带里」；
+      // 判据改读 bbox（离屏行会滚到列表视口上/下沿之外）。参照物必须在场且有 bbox，否则如实
+      // 判 FAIL（读不到不当「在带外」，REVIEW.md「读不到当成空」条）。
+      if (spec.bbox !== undefined && spec.present !== true) {
+        return fail(`${label}（node.bbox 只能与 present:true 同写）`, tailAround(ax.text), ax);
+      }
       if (hit) {
         const seen = `${hit.role} ${nodeName(hit)}`.trim();
+        if (spec.present === true && spec.bbox !== undefined) {
+          const relation = Object.keys(spec.bbox)[0];
+          const refSpec = spec.bbox[relation];
+          const ref = findNode(candidates, { role: refSpec?.role, name: refSpec?.name, nth: refSpec?.nth ?? 0 });
+          const boxText = (box) => (box === null ? "无 bbox" : `@${box.x},${box.y} ${box.w}×${box.h}`);
+          const refWhat = `${refSpec?.role ?? "任意角色"} name≈${refSpec?.name ?? ""}`;
+          if (!ref) {
+            return fail(`${label}（bbox 参照节点不在场：${refWhat}）`, tailAround(ax.text), ax);
+          }
+          if (hit.bbox === null) return fail(`${label}（${seen} 没有 bbox，几何关系无法判定）`, tailAround(ax.text), ax);
+          if (ref.bbox === null) return fail(`${label}（参照节点 ${refWhat} 没有 bbox，几何关系无法判定）`, tailAround(ax.text), ax);
+          if (!nodeBboxRelationOk(relation, hit.bbox, ref.bbox)) {
+            return fail(
+              `${label}（期望 ${seen} bbox ${boxText(hit.bbox)} ${relation} 参照 ${refWhat} bbox ${boxText(ref.bbox)}）`,
+              tailAround(ax.text),
+              ax,
+            );
+          }
+          return pass(label, `${seen} bbox ${boxText(hit.bbox)} ${relation} 参照 ${refWhat} bbox ${boxText(ref.bbox)}`);
+        }
         if (spec.present === true) return pass(label, `节点在场：${seen}`);
         return fail(`${label}（期望 ${what} 节点不在场，实际在场：${seen}）`, tailAround(ax.text), ax);
       }

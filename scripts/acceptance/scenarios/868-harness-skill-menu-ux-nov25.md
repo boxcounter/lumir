@@ -186,10 +186,21 @@ steps:
     expect:
       - label: 导航后候选仍在且正文未变
         editor: { unchangedSince: doc-before-skill-nav }
-      - label: 首屏首行在 AX 曝光窗口内（正向对照：同一判据在末项处必须翻面）
-        node: { role: AXStaticText, name: "^acc-skill-00 ", present: true }
-      - label: 末项行不在 AX 里＝它必然在真实可见带外（反向对照：曝光窗口外的行不暴露；窗口比像素多一行，故不出现是充分条件）
-        node: { role: AXStaticText, name: "^acc-skill-11 ", present: false }
+      # 判几何，不判「行在不在 AX 里」：当前驱动**不裁离屏行**（同 867 的驱动差异），候选行一直
+      # 在树里、bbox 是未裁切的内容坐标。可见带用候选列表自己的 AXList 盒作参照（元素相对，
+      # 不写窗口绝对坐标）：行盒整体落在列表盒内 = 可见；整体在列表下沿之下 = 在带外。
+      - label: 首屏首行在候选列表可见带内（几何：行盒整体落在 AXList 盒内）
+        node:
+          role: AXStaticText
+          name: "^acc-skill-00 "
+          present: true
+          bbox: { inside: { role: AXList, name: "Select a Skill" } }
+      - label: 末项行整体在候选列表下沿之下（几何：与首段同一判据在末项处翻面）
+        node:
+          role: AXStaticText
+          name: "^acc-skill-11 "
+          present: true
+          bbox: { below: { role: AXList, name: "Select a Skill" } }
       - shot: 02-Ctrl-N-第三项
   - name: Ctrl+P 回第二项
     do: key
@@ -233,12 +244,24 @@ steps:
     expect:
       - label: 逐项导航仍未改编辑器
         editor: { unchangedSince: doc-before-skill-nav }
-      - label: 末项行（游标所在项）出现在 AX 曝光窗口内（不出现即判红；完整几何由浏览器矩阵判）
-        node: { role: AXStaticText, name: "^acc-skill-11 ", present: true }
-      - label: 倒数第二项行同样在曝光窗口内（缺陷现场最先消失的就是这一行）
-        node: { role: AXStaticText, name: "^acc-skill-10 ", present: true }
-      - label: 首屏首行离开 AX＝曝光窗口真的滚到末段（与首段同一判据翻面，防恒绿）
-        node: { role: AXStaticText, name: "^acc-skill-00 ", present: false }
+      - label: 末项行（游标所在项）在候选列表可见带内（几何：行盒整体落在 AXList 盒内）
+        node:
+          role: AXStaticText
+          name: "^acc-skill-11 "
+          present: true
+          bbox: { inside: { role: AXList, name: "Select a Skill" } }
+      - label: 倒数第二项行同样在候选列表可见带内（缺陷现场最先消失的就是这一行）
+        node:
+          role: AXStaticText
+          name: "^acc-skill-10 "
+          present: true
+          bbox: { inside: { role: AXList, name: "Select a Skill" } }
+      - label: 首屏首行被推到候选列表上沿之上＝揭示真的滚到末段（与首段同一判据翻面，防恒绿）
+        node:
+          role: AXStaticText
+          name: "^acc-skill-00 "
+          present: true
+          bbox: { above: { role: AXList, name: "Select a Skill" } }
       - shot: 04-滚动到末项-末项应完整可见
   - name: Ctrl+P 回到倒数第二项
     do: key
@@ -246,10 +269,18 @@ steps:
     expect:
       - label: 末段回退仍未改编辑器
         editor: { unchangedSince: doc-before-skill-nav }
-      - label: 倒数第二项行（游标所在项）在 AX 曝光窗口内
-        node: { role: AXStaticText, name: "^acc-skill-10 ", present: true }
-      - label: 首屏首行仍在曝光窗口外（窗口没有回弹到顶部）
-        node: { role: AXStaticText, name: "^acc-skill-00 ", present: false }
+      - label: 倒数第二项行（游标所在项）在候选列表可见带内
+        node:
+          role: AXStaticText
+          name: "^acc-skill-10 "
+          present: true
+          bbox: { inside: { role: AXList, name: "Select a Skill" } }
+      - label: 首屏首行仍在候选列表上沿之上（揭示没有回弹到顶部）
+        node:
+          role: AXStaticText
+          name: "^acc-skill-00 "
+          present: true
+          bbox: { above: { role: AXList, name: "Select a Skill" } }
       - shot: 04b-末段导航-倒数第二项应完整可见
   - name: Enter 接受倒数第二项
     do: key
@@ -378,9 +409,12 @@ steps:
     target: { role: AXTextArea, nth: 0 }
   - name: 打开 Meta 对照候选
     do: typeInNode
-    # 注入前是 Ctrl+Shift 段留下的 "z"，注入后是 "/acc-skill"——两态都要能解析。
+    # 注入前是 Ctrl+Shift 段留下的 "z"，注入后是 "/acc-skill-0"——两态都要能解析。
+    # 这里刻意用**与 Alt 段不同的 query**（"-0"）：Alt 段要注入的 "/acc-skill" 必须与保留值不同，
+    # 否则 type_text 的落地自验（before/after 值必须变化）会判「未落地」——2026-12-10 sweep 的
+    # 868 就停在这一步（focus=current-focus、landed:false，而文本其实已注入）。
     target: { role: AXTextArea, name: "问点什么|/acc-skill|^z$" }
-    text: "/acc-skill"
+    text: "/acc-skill-0"
     replace: true
   - name: Meta+N 不关闭候选，截图保留真实高亮状态
     do: key
@@ -399,7 +433,7 @@ steps:
   - name: 新建会话，准备 Alt 对照
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦 Alt 对照 composer（保留的 "/acc-skill" 由下一步 replace 清掉）
+  - name: 聚焦 Alt 对照 composer（上一步 Meta 段保留的 "/acc-skill-0" 由下一步 replace 清掉）
     do: clickInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
@@ -579,28 +613,24 @@ steps:
 `tests/visual/scenes/skill-hybrid.spec.ts` 与 `skill-visible-selection-nov25.spec.ts` 的逐拍判据钉住；
 修饰键 `defaultPrevented`、候选高亮与 20% 窄 pane 不越界的机器判据同在那里。
 
-真机侧从此**不再只用截图**判「选中行可见」（change `fix-skill-visible-selection-nov25`）：WKWebView 的 AX
-快照按离屏过滤只暴露**曝光窗口**内的行（`truncated: true [offscreen_filter]`，与本套件 867 同一手法）。
-但曝光窗口**比像素可见区多一行**（本场景 r4 实测：`04` 快照暴露 `acc-skill-05`–`09`，像素只显示
-`06`–`09`），所以它是**必要不充分**判据，不能替代完整几何：
+真机侧判「行在不在可见带里」用**几何**，不判「行在不在 AX 里」（2026-12-10 驱动批次）：
 
-- 游标行文本**不在** AX 里 ⇒ 它一定在真实可见带之外——这一向足以判红（本次缺陷正是这种形态），是充分条件；
-- 游标行文本**在** AX 里 ⇒ 它只进入了曝光窗口，仍可能是被裁掉的那一行——不构成「整行完整可见」的证明。
-
-判据按**正反两向成对**写，并在同一次运行里翻面，所以不可能是恒真：
-
-- 首段（窗口在顶部）：`acc-skill-00` 行在场（正向对照）+ `acc-skill-11` 行不在场（它必然在带外）；
-- 末段（12 拍 ⌃N 到底）：`acc-skill-11` 与 `acc-skill-10` 行在场（游标行与上下文行都进入了曝光窗口）
-  + `acc-skill-00` 行不在场（曝光窗口真的滚走了）；
-- 回退到倒数第二项：`acc-skill-10` 行在场 + `acc-skill-00` 行不在场（曝光窗口没有回弹到顶部）。
-
-整行 ⊆ 真实可见带、带内不动、留一行上下文这些**完整几何**仍由浏览器矩阵（`skill-hybrid.spec.ts`、
-`skill-visible-selection-nov25.spec.ts`，chromium 与 `webkit-realua` 两支）判定，MUST NOT 用 AX 暴露冒充。
-AX 读不到 `aria-selected` / 左条样式，也读不到 `scrollTop`：**「哪一行是游标」由 Enter 的实际 ref 判定**
-（`/acc-skill-01`、`/acc-skill-10`），标记样式与几何由视觉套件判定——三者分工，截图只留现场。这条判据的
-必要性有现场证据：r4 那次 PASS 的 `04` 截图里，AX 列表只暴露 `acc-skill-05`–`09`、游标行 `10` 根本不在
-AX 里，缺陷已在证据中，只是当时没有任何断言读它。Shift/Ctrl+Shift 的原生路径仍用选区替换结果验证，
-Meta 用候选存续、Alt 用精确组字结果验证，不用截图冒充已通过的断言。
+- 当前 DSH 驱动**不裁离屏行**（`truncated: true [closed_menu]`，与 867 的驱动差异同源）——候选集
+  （含首屏行 `acc-skill-00`）一直留在树里，离屏行的 bbox 是**未裁切**的内容坐标；旧写法
+  `node present: false` 因此恒红，红的不是产品。
+- 判据改成 `node.bbox`：以候选列表自己的 `AXList (Select a Skill)` 盒为参照（元素相对，不写窗口
+  绝对坐标），行盒**整体**落在列表盒内 = 可见；整体在列表盒上沿之上 / 下沿之下 = 在带外。
+- 三段现场因此写成同一组整盒关系的翻面：首段（窗口在顶部）`acc-skill-00 inside` +
+  `acc-skill-11 below`；末段（⌃N 到底）`acc-skill-11 inside`、`acc-skill-10 inside` +
+  `acc-skill-00 above`；回退到倒数第二项 `acc-skill-10 inside` + `acc-skill-00 above`。同一判据在
+  两种现场必然翻面，不可能恒真；产品没滚动时首屏行仍 inside ⇒ 命中即判红。
+- **边界**：这是「行盒相对列表盒」的整盒判据，不判「活动行完整落在像素可见带」的精确几何，也不判
+  带内不动 / 留一行上下文——那些由浏览器矩阵（`skill-hybrid.spec.ts`、
+  `skill-visible-selection-nov25.spec.ts`，chromium 与 `webkit-realua` 两支）判定，MUST NOT 用 AX
+  几何冒充。AX 读不到 `aria-selected` / 左条样式，也读不到 `scrollTop`：「哪一行是游标」由 Enter 的
+  实际 ref 判定（`/acc-skill-01`、`/acc-skill-10`），标记样式与完整几何由视觉套件判定——三者分工，
+  截图只留现场。Shift/Ctrl+Shift 的原生路径仍用选区替换结果验证，Meta 用候选存续、Alt 用精确组字
+  结果验证，不用截图冒充已通过的断言。
 ## 输入区跨「新建会话」保留（2026-12-09 更新，preserve-composer）
 
 change `preserve-composer-across-sessions-nov26`（Alex 2026-11-26「采纳」）之后，「新建会话」只切换消息
