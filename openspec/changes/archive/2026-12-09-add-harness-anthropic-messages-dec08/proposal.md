@@ -105,7 +105,7 @@ v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a
 | released | 否 | 本批不打包 |
 | machine PASS | 是（quick）/ 部分（visual） | `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；`scripts/gate.sh visual`：`GATE RESULT: 14/15 PASS（SKIP 0）`，exit 1——唯一 FAIL `visual-regression` 内 2 条与本 change 无关的既有 flake（基线提交的 git archive 副本上同一组合命令同样失败）；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-anthropic-messages-dec08/`（`gate/`、`reverse-red-*.txt`、`crosscheck-*`） |
 | native PASS | 是（部分） | 914 / 915 真机 PASS（lead 2026-12-09 11:39 / 11:43，DSH driver，dev flavour；`.local/acceptance/2026-12-09/{914-harness-anthropic-reasoning-roundtrip,915-harness-anthropic-wire-stub}/status.txt` = PASS，9 / 15 断言、0 FAIL）；设置面板场景（7.3）真机 WKWebView 版未跑（无对应 native 场景，以 Playwright 结构测试 m734 为准）。真实端点探针 P1–P10 由 Alex 本人执行并回填 tasks §8（P10 硬判据两端 200、U8/U13 成立；U9 前缀校验与直连 api.anthropic.com 行为仍未验证） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `c49c911f`；`--archived` PASS（3 条 MODIFIED / 77 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 34 passed, 0 failed (34 items)` |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -117,4 +117,10 @@ v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a
 4. **门禁与真机证据**：machine PASS 见上表；native 914 / 915 真机 PASS（指针见上表 native PASS 行）；设置面板 7.3 以 Playwright 结构测试 m734 为准（WKWebView 未跑）。
 5. **规格对账**：harness 1 ADDED + 2 MODIFIED、settings 1 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
 
-**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+**归档后** — 2026-12-09：
+
+- 归档提交：`c49c911f`。
+- 包装器输出：`node scripts/openspec-archive.mjs add-harness-anthropic-messages-dec08` → `Task status: ✓ Complete`（Proposal 有非阻塞 warning：Why 段超 1000 字符）；`harness: update`（`+ 1 added` / `~ 2 modified`）、`settings: update`（`~ 1 modified`），`Totals: + 1, ~ 3, - 0, → 0`；`Change 'add-harness-anthropic-messages-dec08' archived as '2026-12-09-add-harness-anthropic-messages-dec08'`。
+- 修链读数：`归档后修链 0 处（扫过 5 篇 Markdown / 2 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived add-harness-anthropic-messages-dec08` → `PASS（3 条 MODIFIED，对比 77 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 34 passed, 0 failed (34 items)`。
