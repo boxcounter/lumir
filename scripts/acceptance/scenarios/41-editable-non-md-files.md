@@ -82,6 +82,7 @@ steps:
   - name: 等探针真的落进磁盘（⌘S 盲发不重试；等到即证明保存链路走了）
     do: waitForFile
     waitForFile: { path: "notes.txt", has: "NONMD241" }
+    timeoutMs: 15000
     expect:
       - label: 磁盘字节已含探针（⇔ ⌘S 真的走了保存链路，不是自动保存兜的底）
         file: { path: notes.txt, has: "NONMD241" }
@@ -129,12 +130,15 @@ steps:
       - label: 外部版本已落盘（本步的前提是它确实写进去了）
         file: { path: nonmd-config.yaml, has: "count: 99" }
 
+  - name: 记下外部版本基线（冲突路径「没被静默覆盖」= 与这份基线逐字节相同）
+    do: record
+    as: yaml 外部版本基线
+    file: nonmd-config.yaml
+
   - name: ⌘S 触发冲突
     do: key
     key: "cmd+s"
-  - name: ⌘S 触发冲突（落盘后）
-    do: waitForFile
-    waitForFile: { path: "nonmd-config.yaml", has: "count: 99" }
+  - name: 磁盘仍是外部版本（冲突屏障 = 本步 AX 里出现「保存冲突」；这是缺席检查，不是保存等待）
     expect:
       - shot: yaml-冲突提示
       - label: 冲突提示说明内存修改未丢失（M124 文案）
@@ -143,8 +147,14 @@ steps:
         ax: { has: "重新载入" }
       - label: 冲突提示给出强制覆盖动作
         ax: { has: "强制覆盖" }
-      - label: 磁盘仍是外部版本（MUST NOT 静默覆盖）
-        file: { path: nonmd-config.yaml, has: "count: 99" }
+      - label: 磁盘仍是外部版本（MUST NOT 静默覆盖；sha256 + mtime 与外部版本基线逐值相同）
+        file:
+          {
+            path: nonmd-config.yaml,
+            has: "count: 99",
+            unchangedSince: yaml 外部版本基线,
+            mtimeUnchangedSince: yaml 外部版本基线,
+          }
 
   - name: 点「强制覆盖保存」
     do: click
@@ -207,6 +217,7 @@ steps:
   - name: 等副本创建 + 写入 + 切标签
     do: waitForFile
     waitForFile: { path: "nonmd-config-恢复.yaml", has: "NONMD-GONE" }
+    timeoutMs: 15000
     expect:
       - label: 副本保留了原扩展名（`.yaml`，不是 `.md`）且含内存内容
         file: { path: nonmd-config-恢复.yaml, has: "NONMD-GONE" }
@@ -247,6 +258,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "LICENSE", has: "NONMD-LICENSE" }
+    timeoutMs: 15000
     expect:
       - label: 无扩展名文件同样落盘（保存链路不看扩展名）
         file: { path: LICENSE, has: "NONMD-LICENSE" }

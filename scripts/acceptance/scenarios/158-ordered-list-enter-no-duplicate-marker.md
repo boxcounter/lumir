@@ -30,6 +30,7 @@ steps:
   - name: 落盘后核对单项续行
     do: waitForFile
     waitForFile: { path: "ordered-list-first-item-enter-probe.md", has: "/1\\. 甲项\\n2\\. \\n/" }
+    timeoutMs: 15000
     expect:
       - label: 续行成立：首项之后只续出「2. 」一个新 item
         file: { path: ordered-list-first-item-enter-probe.md, has: '/1\. 甲项\n2\. \n/' }
@@ -63,6 +64,7 @@ steps:
   - name: 落盘后核对末项续行
     do: waitForFile
     waitForFile: { path: "ordered-list-enter-probe.md", has: "/2\\. 乙项\\n3\\. /" }
+    timeoutMs: 15000
     expect:
       - label: 续行成立：末项后只续出「3. 」一个新 item
         file: { path: ordered-list-enter-probe.md, has: '/2\. 乙项\n3\. /' }

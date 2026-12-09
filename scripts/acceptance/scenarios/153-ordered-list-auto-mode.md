@@ -58,6 +58,7 @@ steps:
   - name: 落盘后核对续行
     do: waitForFile
     waitForFile: { path: "ordered-list-auto.md", has: "/1\\. alpha\\n2\\. /" }
+    timeoutMs: 15000
     expect:
       - label: 续行成立：「2. 」被自动写出（旧行为下 Enter 只是裸换行，「2. 」必不出现）
         file: { path: ordered-list-auto.md, has: '/1\. alpha\n2\. /' }
@@ -75,6 +76,7 @@ steps:
   - name: 落盘后核对退出
     do: waitForFile
     waitForFile: { path: "ordered-list-auto.md", has: "/1\\. alpha\\n$/" }
+    timeoutMs: 15000
     expect:
       - label: 空项 marker 被删去（「2. 」不再出现；列表变松 / 保留 marker 的旧分支都会红）
         file: { path: ordered-list-auto.md, not: '/\n2\. /' }
@@ -92,6 +94,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "ordered-list-auto.md", has: "/1\\. alpha\\n2\\. /" }
+    timeoutMs: 15000
     expect:
       - label: 「2. 」回来（一次 Enter 退出 = 一次撤销步；若退出是两步事务，一次撤销回不到带 marker 的形态）
         file: { path: ordered-list-auto.md, has: '/1\. alpha\n2\. /' }
@@ -125,6 +128,7 @@ steps:
   - name: 落盘后核对第一次退格即生效
     do: waitForFile
     waitForFile: { path: "ordered-list-bare-backspace-probe.md", has: "/普通段落\\n\\n$/" }
+    timeoutMs: 15000
     expect:
       - label: 裸 marker 被删去（第一次 Backspace 被空吞时「1. 」仍在，必红）
         file: { path: ordered-list-bare-backspace-probe.md, not: '/\n1\. /' }
@@ -161,6 +165,7 @@ steps:
   - name: 精确核对输入后的完整文件字节
     do: waitForFile
     waitForFile: { path: "ordered-list-content-start-probe.md", has: "/(?<![\\s\\S])1\\. \\n2\\. \\n3\\. \\n4\\. \\n5\\. \\n6\\. \\n7\\. a\\n$(?![\\s\\S])/" }
+    timeoutMs: 15000
     expect:
       # (?<![\s\S]) 只允许多行模式下的绝对文档起点；结尾 \n$(?![\s\S]) 只允许多行模式的绝对文档终点。
       # 因而这不是 has 子串判据：任何前缀、后缀、marker 空格丢失或其他项变化都会红。
@@ -175,6 +180,7 @@ steps:
   - name: 精确核对一次撤销恢复完整原文
     do: waitForFile
     waitForFile: { path: "ordered-list-content-start-probe.md", has: "/(?<![\\s\\S])1\\. \\n2\\. \\n3\\. \\n4\\. \\n5\\. \\n6\\. \\n7\\. \\n$(?![\\s\\S])/" }
+    timeoutMs: 15000
     expect:
       - label: 一次撤销恢复七个空项原文（含每个 marker 尾随空格与最终换行）
         file: { path: ordered-list-content-start-probe.md, has: '/(?<![\s\S])1\. \n2\. \n3\. \n4\. \n5\. \n6\. \n7\. \n$(?![\s\S])/' }

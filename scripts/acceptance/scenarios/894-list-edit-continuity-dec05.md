@@ -81,6 +81,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "list-edit-split.md", changedSince: "顶层拆分前" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条先红
         file: { path: list-edit-split.md, changedSince: 顶层拆分前 }
@@ -114,6 +115,7 @@ steps:
   - name: 还原后核对
     do: waitForFile
     waitForFile: { path: "list-edit-split.md", exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
+    timeoutMs: 15000
     expect:
       - label: 一次 undo 逐字恢复按键前（空行消失、空首项消失）
         file: { path: list-edit-split.md, exact: "aaaa\n1. bbbbbbb\n2. ccccccc" }
@@ -171,6 +173,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "list-edit-split-quote.md", changedSince: "组合拆分前" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地
         file: { path: list-edit-split-quote.md, changedSince: 组合拆分前 }
@@ -187,6 +190,7 @@ steps:
   - name: 还原后核对
     do: waitForFile
     waitForFile: { path: "list-edit-split-quote.md", exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
+    timeoutMs: 15000
     expect:
       - label: 一次 undo 逐字恢复组合容器原文
         file: { path: list-edit-split-quote.md, exact: "- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc" }
@@ -241,6 +245,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "list-edit-candidate.md", exact: "aaaa\n1.s" }
+    timeoutMs: 15000
     expect:
       - label: 精确落盘：段落后无空格 `1.s` 逐字保存，未自动补空格
         file: { path: list-edit-candidate.md, exact: "aaaa\n1.s" }
@@ -303,6 +308,7 @@ steps:
   - name: 落盘并核对（落盘后）
     do: waitForFile
     waitForFile: { path: "list-edit-candidate.md", exact: "aaaa\n1. s" }
+    timeoutMs: 15000
     expect:
       - label: 精确落盘：`1. s`（首个分隔空白逐字保留，不吞不补）
         file: { path: list-edit-candidate.md, exact: "aaaa\n1. s" }
@@ -376,6 +382,7 @@ steps:
   - name: 落盘后核对连续拆分
     do: waitForFile
     waitForFile: { path: "list-edit-candidate.md", changedSince: "连续拆分前" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：三次 Enter 确实落地（文件被写过）——丢键时这条先红
         file: { path: list-edit-candidate.md, changedSince: 连续拆分前 }
@@ -399,6 +406,7 @@ steps:
   - name: 还原后核对
     do: waitForFile
     waitForFile: { path: "list-edit-candidate.md", exact: "1. \n2. \n3. alpha" }
+    timeoutMs: 15000
     expect:
       - label: 一次 undo 只撤回最后一次拆分，前两个旧空项与正文逐字保留
         file: { path: list-edit-candidate.md, exact: "1. \n2. \n3. alpha" }

@@ -104,6 +104,10 @@ steps:
   - name: 保存（同一笔把删除与替代目标落盘）
     do: click
     target: { role: "AXButton", name: "^保存$" }
+  - name: 保存落盘后核对（changedSince 屏障 = 删除确认前的基线）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: before-delete }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（M811 的回归判据：旧实现这里被删保护挡下、状态是「需要修正」）
         ax: { has: /已保存/ }

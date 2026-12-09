@@ -921,7 +921,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `envChmod` | `file`、`mode` | 修改 `<隔离配置>/lumir/<file>` 的真实 OS mode，用于制造目录权限故障。`file` 与 `envWrite` 共用 `envRelPath` 闸门：只接受相对路径，拒绝绝对路径与 `..`；`mode` 须在 `0..0o777` 内。每个目标首次修改前的 mode 由注册表保存，场景成功 / 失败 / 异常的 `finally` 与进程 `exit`（含 runner 的 SIGINT / SIGTERM 退出）都会恢复；恢复失败判 `INVALID`，不静默继续 |
 | `settle` | — | **真 settle**（M249）：连续两次 AX **快照正文逐字节一致**才返回（快照产物 id 行除外，见下节），用于纯断言步骤前的稳定。编辑器在位时直接复用 `lib/drive.mjs` 的 `settle()`；「还没打开文件」的两类引导态走同口径的无编辑器门版本。15s 未收敛则退回单次读取并在证据里落一条 note，**不**因此判 FAIL。语义与「外部写入后先留一拍」的口径见下节。**它判的是「界面此刻静止」，不是「异步的活儿干完了」**——要等装载 / 等按键生效请用 `waitFor`（见下条与「已知边界」） |
 | `waitFor` | `waitFor: { has: [...], not: [...] }`（至少一项，非空字符串数组）、`timeoutMs`（缺省 60000） | **轮询一个可观测终态直到成立**（M296）：每轮读一次 AX，全部 `has` 命中且全部 `not` 不命中即返回（成立时把「第几次读取成立 / 耗时」记进证据）；超时**抛错判 FAIL**（不静默放过）。判据形态与 `ax` 断言同源（`matcher()`）。**为什么必须有它**：change `vault-open-ignore-set` 把打开段移出 IPC 主线程之后，装载期间界面保持响应、AX 快照逐字节不变 ⇒ `settle` 会在装载**途中**返回（M296 首跑实测：返回时 AX 里还是旧 vault 的标签栏 + 装载指示在场，于是后面所有断言都对着旧状态判红）。场景里凡是「等某件事发生」的地方都用它，**不要**用 `sleep` 猜时长、也不要用 `settle` 冒充 |
-| `waitForFile` | `waitForFile: { path, has?, jsonl?, count?, exact?, changedSince? }`（至少一项判据）、`timeoutMs`（缺省 120000） | **轮询磁盘事实直到成立**（M616）：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / `*` 取 mtime 最新一份），`has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回（`exact` 是整篇逐字、`changedSince` 引用 `record` 基线比 sha256，语义与 `file` 断言同源）；文件不存在 = 未成立（继续轮询，每 500ms 一次）。超时**抛错判 FAIL**，成立时把「第几次读取成立 / 耗时」记进证据。**为什么需要它**：等日志事件（`cron_notified` 这类投递成功后才写的事件）此前只能靠 `sleep` 猜时长，或借 `waitForNotification`——而那时的通知等待还没有新鲜度判据，横幅会被**更早一次 run 的同标题通知**满足（2026-10-20 M616 实测：到点前 56s 就命中了上一批的横幅），拿它当「本次事件已发生」的等待条件会让随后的日志断言抢跑（场景 207/210 的假红现场）。M617 已给通知等待补上新鲜度基线（见 `waitForNotification` 条），但**等日志事件仍应直接读那份日志**：等待与判定同源，判据就是最终要断言的文件内容。**保存后的正向 `file` 断言也必须先用它等同一个事实**（`⌘S` / save-all 的写盘是异步的，直接读盘会抢跑；口径见「保存后的磁盘断言」节） |
+| `waitForFile` | `waitForFile: { path, has?, jsonl?, count?, exact?, changedSince? }`（至少一项判据）、`timeoutMs`（缺省 120000） | **轮询磁盘事实直到成立**（M616）：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / `*` 取 mtime 最新一份），`has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回（`exact` 是整篇逐字、`changedSince` 引用 `record` 基线比 sha256，语义与 `file` 断言同源）；文件不存在 = 未成立（继续轮询，每 500ms 一次）。超时**抛错判 FAIL**，成立时把「第几次读取成立 / 耗时」记进证据。**为什么需要它**：等日志事件（`cron_notified` 这类投递成功后才写的事件）此前只能靠 `sleep` 猜时长，或借 `waitForNotification`——而那时的通知等待还没有新鲜度判据，横幅会被**更早一次 run 的同标题通知**满足（2026-10-20 M616 实测：到点前 56s 就命中了上一批的横幅），拿它当「本次事件已发生」的等待条件会让随后的日志断言抢跑（场景 207/210 的假红现场）。M617 已给通知等待补上新鲜度基线（见 `waitForNotification` 条），但**等日志事件仍应直接读那份日志**：等待与判定同源，判据就是最终要断言的文件内容。**保存后的正向 `file` 断言也必须先用它等同一个事实**（`⌘S` / save-all 的写盘是异步的，直接读盘会抢跑；口径见「保存后的磁盘断言」节）；**保存类等待 MUST 显式写 `timeoutMs`（统一 15000）**，等待条件还必须在保存前字节上有区分度（`--check` 强制） |
 | `expectAppGone` | `timeoutMs`（缺省 15000） | **断言 runner 当前实例的 app 进程已退出**（change quit-discard-all-dec06）：pid 只取 `ctx.pid`（`launchApp` 的当前实例，`restart` 成功后更新），场景 YAML **不能**传 pid / shell / command（`--check` 拒绝这些键）；动作用 `kill(pid, 0)` 每 100ms 轮询，进程消失即返回并把 pid / 等待时长写进证据，仍存活则超时抛错判 FAIL。**为什么需要它**：`do: restart` 会先 `stopApp`，重启后的读数区分不了「受控命令真的退出」与「命令没退出、随后被 stopApp 收掉」；本动作必须在 `restart` 之前调用。只发信号 0（探测），不杀任何进程 |
 | `imeDrive` | `ime: { case, line?, selector?, sequence?, timeoutMs? }`（编辑器 case ∈ `compose` / `delete-empty` / `commit`，line 正整数；原生 case = `native-input`，需 `selector` + `sequence` ∈ `composing-229` / `resolved-229` / `end-first` / `plain-enter` / `composing-escape` / `plain-escape`） | **WKWebView 合成 IME 序列**（change `fix-ime-list-composition-nov20` 收尾）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/ime-driver.mjs` 并开 `/__lumir-ime/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_IME=1`，`apply:"serve"`）；驱动按真实 WKWebView 日志的 `deleteCompositionText` → `insertFromComposition` → compositionend 序列派发 `isTrusted:false` 的 CompositionEvent/InputEvent，DOM 默认动作用 Range/文本节点执行，报告写 `<envHome>/lumir/acceptance/ime/<case>.jsonl`。**是合成事件，不是原生 IME**：不证明 TSM / 候选窗 / marked text；原生终判仍归 156 / 262。bundle 实例直接 `InfraError`。报告判据（`doc_final` / `marker_*` / `prev_*` / `settle_timeout`）全部来自驱动。`native-input`（change `fix-input-face-ime-keys-dec02`）按选择器在原生 input / textarea 上派发同一组合成序列，报告读 DOM 事实（`element_present_after` / `value_after` / `focused_after` / `search_count` / `status_text` / `editor_head`），落 `native-input-<sequence>.jsonl`，消费者 = 场景 892 |
 | `layoutProbe` | `layout: { line, minRows? }`（line 正整数；minRows 正整数，缺省 1） | **只读编辑器屏行几何探针**（change fix-logical-line-selection-nov30）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/layout-probe-driver.mjs` 并开 `/__lumir-acceptance-layout/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_LAYOUT=1`，`apply:"serve"`）；驱动只读 `EditorView.moveToLineBoundary(includeWrap)` 与行元素高度，报告 `row_starts` / `row_count` / `wrapped` / `line_height` / `line_element_height`，写 `<envHome>/lumir/acceptance/layout/<id>.jsonl`。**不改选区 / 不 dispatch / 不改文档**；`minRows` 不满足即 StepError（场景排版前提失败，不是产品缺陷）。bundle 实例直接 `InfraError`。源文件里的长文本 / 无硬换行 MUST NOT 被当成折行证据 |
@@ -1021,13 +1021,37 @@ not: ["AXProgressIndicator"] }`）；`settle` 只在「判据明确不依赖任�
 261 / 265 / 266 / 272 的间歇性「编辑可见但没保存」FAIL 即此，是判据时序而不是数据丢失
 （证据 `.local/acceptance/2026-12-09/266p-editor-witness-divergence/steps.md`）。
 
-口径：保存动作之后的**正向** `file` 断言（`has` / `exact` / `changedSince`）MUST 先有一条
-`do: waitForFile` 等**同一个 path、同一个判据**成立，再落原断言；等待与判定同源，不是 `sleep`。
-负向判据（`not` / `unchangedSince` / `mtimeUnchangedSince`）是「没写」的缺席检查，不在此列；
-但若它要证明的是「保存后没有别的写」，仍需先等正向事实（`changedSince`）成立再读。
-`--check` 按保存动作窗口（到下一个非等待动作之前）静态拦住漏掉的等待；窗口内同一 path 上的
-`changedSince` 视为「写盘已落地」的强见证，覆盖随后的 `exact` / `has` 断言（等待条件不必把
-整篇 `exact` 再抄一遍）。
+口径（r1 评审后收紧）：
+
+1. 保存动作之后的**正向** `file` 断言（`has` / `exact` / `changedSince`）MUST 先有一条
+   `do: waitForFile` 等**同一个 path、同一个判据**成立，再落原断言；等待与判定同源，不用 `sleep`。
+   保存类等待 MUST 显式写 `timeoutMs`（统一 `15000`；默认 120s 会让坏链路逐个耗满两分钟）。
+2. 等待条件 MUST 有区分度：不许在**保存前已知字节**上已经成立。已知源 = fixture
+   （`fixtures/` 下的 .md 与场景声明的 fixture）、场景内 `vaultWrite` / `vaultAppend`、上一条
+   `exact`、上一次保存窗口建立的 `has` / `exact` 事实。`--check` 会静态重演这些字节并在条件
+   已成立时报 problem——首选「动作前 `record` → `changedSince`」。
+3. 负向判据（`not` / `unchangedSince` / `mtimeUnchangedSince`）是「没写」的缺席检查，不在此列。
+4. **no-op 保存**（「保存 MUST NOT 改写字节」）没有可等待的正向事实：等待一个本来成立的条件
+   等于没等。口径是显式**缺席窗口** `do: sleep {ms: 1500}`（覆盖 266p 实测 ~400ms 写盘 + IPC
+   裕量，不短于旧写法的 1200ms），随后用 `unchangedSince` + `mtimeUnchangedSince` 成对判——
+   整条 `file` 断言同时带这两个键时 `--check` 豁免正向要求（字节等于基线已蕴含 has / exact）。
+5. 保存窗口到下一个**改变文档 / 磁盘 / 打开上下文**的动作才关闭；`sleep` / `settle` /
+   `waitFor` / `waitForFile` / 键盘（含 Escape 取消）/ `record` / `focusWindow` / `hover` /
+   `scroll` 不关闭（`⌘S → Escape → file.has` 因此仍会被检查）。
+
+**触发器**（`saveStepKind`）：`⌘S` 的 `cmd` / `command` / `meta` / `super` 别名、File → Save All、
+中文 `保存全部 / 全部保存 / 保存并… / 覆盖保存 / 另存为`、英文 `Save All` / `Save and …`，以及
+设置面板的 `保存` / `Save`。**设置面保存是异步可见的**：Rust `settings_apply` 是同步 command，
+`apply_at` 返回前已完成原子写（`src-tauri/src/commands.rs:132`）；但前端 click handler 以
+`void save(false)` 触发（`src/settings-panel.ts:3711`），DOM 事件不等待 IPC 往返，场景同一步读
+`env:config.json` 仍会抢跑——因此 250 / 258 用「保存前 `record` → `waitForFile changedSince`」。
+**264 留跟进**：另一分支 b48b05ee 已修 264，本分支不碰它；`SETTINGS_SAVE_FOLLOWUPS` 按 id 豁免，
+合并 / rebase 后删掉该豁免与本节这句。09b 把保存重绑到 `⌃S`，目前没有 file 断言，未纳入自动识别。
+自动保存已在 M278 移除，不在范围内。
+
+`07 / 41` 的「冲突后磁盘仍是外部版本」与 `50 / 59` 的「对照文件没被本次保存改写」是**缺席检查**：
+不再用伪等待，改成保存前 `record` + `unchangedSince` + `mtimeUnchangedSince`（真正的屏障是
+AX 里出现「保存冲突」/ 另一条有区分度的保存等待）。
 
 **就绪门与 `requireVault`**（M159 起）：每次起/重启实例后套件等「左栏文件树 + 编辑器节点就位」
 （`lib/drive.mjs` 的 `waitAppReady`）。严格门的判据是「树头部的 vault 入口按钮（形态 A，

@@ -62,6 +62,7 @@ steps:
   - name: 落盘后核对落点
     do: waitForFile
     waitForFile: { path: "bold-click.md", has: "/^\\*\\*abcde0/" }
+    timeoutMs: 15000
     expect:
       - label: 见证字符落在**点击坐标对应的位置上**（e 与 f 之间：插入成 `abcde0f…` 或替换掉 f 成 `abcde0…`，两种都算落点正确）
         file: { path: bold-click.md, has: "/^\\*\\*abcde0/" }
@@ -102,6 +103,7 @@ steps:
   - name: 落盘后核对字符位
     do: waitForFile
     waitForFile: { path: "bold-click.md", has: "/^\\*\\*[a-z0-9]{21,22}\\*\\*$/" }
+    timeoutMs: 15000
     expect:
       - label: 无位移的点击 + 一次键入 = 纯插入：字符位比上一步多 1（21 或 22）
         file: { path: bold-click.md, has: "/^\\*\\*[a-z0-9]{21,22}\\*\\*$/" }

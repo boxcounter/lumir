@@ -38,6 +38,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "list-marker-renumber.md", changedSince: "重排前基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条先红
         file: { path: list-marker-renumber.md, changedSince: 重排前基线 }
@@ -61,6 +62,7 @@ steps:
   - name: 撤销后核对
     do: waitForFile
     waitForFile: { path: "list-marker-renumber.md", has: "/^9\\. nine$/" }
+    timeoutMs: 15000
     expect:
       - label: 一次 undo 回到按键前：9. nine 回来
         file: { path: list-marker-renumber.md, has: '/^9\. nine$/' }

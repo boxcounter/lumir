@@ -1236,6 +1236,7 @@ test("保存后的正向 file 断言必须先用 waitForFile（反向必红：�
       name: "等落盘",
       do: "waitForFile",
       waitForFile: { path: "notes.txt", has: "NONMD241" },
+      timeoutMs: 15000,
       expect: [{ label: "磁盘字节已含探针", file: { path: "notes.txt", has: "NONMD241" } }],
     },
   ]);
@@ -1262,6 +1263,139 @@ test("保存后的正向 file 断言必须先用 waitForFile（反向必红：�
   assert.ok(
     checkScenario(changed).some((p) => p.includes("changedSince")),
     "changedSince / exact 也是正向判据，必须被 lint 挡住",
+  );
+});
+
+test("保存等待要有区分度：条件在保存前字节上已成立即报错；无写配对与 264 跟进期豁免", () => {
+  const scenario = (steps, id = "save-wait") => ({ id, item: 0, steps });
+  const saveAndWait = (file, waitSpec, extraExpect) =>
+    scenario([
+      { name: "造保存前字节", do: "vaultWrite", file, content: "OLD\n" },
+      { name: "⌘S 保存", do: "key", key: "cmd+s" },
+      {
+        name: "等落盘",
+        do: "waitForFile",
+        waitForFile: { path: file, ...waitSpec },
+        timeoutMs: 15000,
+        expect: [{ label: "落盘", file: { path: file, ...waitSpec } }, ...(extraExpect ?? [])],
+      },
+    ]);
+
+  // P2-2 反向必红①：等待的 has 在保存前的 vaultWrite 字节上已经成立。
+  assert.ok(
+    checkScenario(saveAndWait("x.md", { has: "OLD" })).some((p) => p.includes("已经成立")),
+    "等待条件在保存前字节上已经成立时必须判红（等价于没等）",
+  );
+  // 失败方向：保存后才会出现的内容不报问题（反向必红的对照）。
+  assert.deepEqual(checkScenario(saveAndWait("x.md", { has: "NEW" })), []);
+
+  // P2-2 反向必红②：record 之后外部又改过盘，changedSince 在保存前已经成立。
+  const changedAlready = scenario([
+    { name: "造旧内容", do: "vaultWrite", file: "y.md", content: "A\n" },
+    { name: "记基线", do: "record", file: "y.md", as: "保存前基线" },
+    { name: "外部再写", do: "vaultWrite", file: "y.md", content: "B\n" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等变化",
+      do: "waitForFile",
+      waitForFile: { path: "y.md", changedSince: "保存前基线" },
+      timeoutMs: 15000,
+      expect: [{ label: "变化", file: { path: "y.md", changedSince: "保存前基线" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(changedAlready).some((p) => p.includes("已经成立")),
+    "changedSince 在保存前已成立时也必须判红",
+  );
+
+  // no-op 保存的缺席检查：显式 sleep 窗口 + unchangedSince + mtimeUnchangedSince 成对出现，豁免。
+  const noop = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "1500ms 缺席窗口",
+      do: "sleep",
+      ms: 1500,
+      expect: [
+        { label: "没写", file: { path: "z.md", unchangedSince: "无写基线", mtimeUnchangedSince: "无写基线" } },
+      ],
+    },
+  ]);
+  assert.deepEqual(checkScenario(noop), [], "no-op 保存的缺席窗口不应被当成「保存后直接读盘」");
+
+  // 保存类等待必须写 timeoutMs（默认 120s 会让坏链路逐个耗满两分钟）。
+  const noTimeout = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等落盘",
+      do: "waitForFile",
+      waitForFile: { path: "n.md", has: "NEW" },
+      expect: [{ label: "落盘", file: { path: "n.md", has: "NEW" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(noTimeout).some((p) => p.includes("timeoutMs")),
+    "保存等待漏写 timeoutMs 必须判红",
+  );
+
+  // P2-3 触发器：设置面「保存」、英文 Save and switch、command/super 别名都要被识别。
+  const settingsSave = scenario([
+    {
+      name: "保存",
+      do: "click",
+      target: { name: "^保存$" },
+      expect: [{ label: "落盘", file: { path: "env:config.json", has: "x" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(settingsSave).some((p) => p.includes("waitForFile")),
+    "设置面板「保存」之后的 config.json 正向断言必须要求等待",
+  );
+  const englishSave = scenario([
+    {
+      name: "关闭",
+      do: "click",
+      target: { any: "Save and switch" },
+      expect: [{ label: "落盘", file: { path: "a.md", has: "x" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(englishSave).some((p) => p.includes("waitForFile")),
+    "英文「Save and switch」也要算保存触发器",
+  );
+  for (const chord of ["command+s", "super+s"]) {
+    const alias = scenario([
+      { name: "保存", do: "key", key: chord },
+      { name: "落盘", expect: [{ label: "落盘", file: { path: "a.md", has: "x" } }] },
+    ]);
+    assert.ok(
+      checkScenario(alias).some((p) => p.includes("waitForFile")),
+      `chord 别名 ${chord} 也要算保存触发器`,
+    );
+  }
+  // 264 的设置面保存由另一分支 b48b05ee 修；合并前按 id 豁免（README 同一条口径）。
+  const followup = checkScenario({
+    id: "264-first-run-provider-config",
+    item: 264,
+    steps: [
+      {
+        name: "保存",
+        do: "click",
+        target: { name: "^Save$" },
+        expect: [{ label: "落盘", file: { path: "env:config.json", has: "x" } }],
+      },
+    ],
+  });
+  assert.ok(!followup.some((p) => p.includes("waitForFile")), "264 跟进期豁免应生效");
+
+  // P3-3 窗口 gap：Escape 这类非变更键盘动作不关闭窗口，⌘S → Escape → 读盘仍要被拦。
+  const escapeGap = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    { name: "Escape 取消提示", do: "key", key: "escape" },
+    { name: "读盘", expect: [{ label: "落盘", file: { path: "e.md", has: "x" } }] },
+  ]);
+  assert.ok(
+    checkScenario(escapeGap).some((p) => p.includes("waitForFile")),
+    "Escape 不应把保存窗口关掉（⌘S → Escape → file.has 仍要报）",
   );
 });
 

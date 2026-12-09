@@ -107,6 +107,7 @@ steps:
   - name: ⌘S 保存并核对最终文档逐字节（落盘后）
     do: waitForFile
     waitForFile: { path: "block-boundary-geometry.md", changedSince: "块边界基线" }
+    timeoutMs: 15000
     expect:
       - label: 保存确实改写了本轮文件
         file: { path: block-boundary-geometry.md, changedSince: 块边界基线 }
@@ -219,6 +220,7 @@ steps:
   - name: 保存有序前缀反向删除终态（落盘后）
     do: waitForFile
     waitForFile: { path: "ordered-prefix-geometry.md", changedSince: "有序前缀基线" }
+    timeoutMs: 15000
     expect:
       - label: 有序前缀保存确实改写了本轮文件
         file: { path: ordered-prefix-geometry.md, changedSince: 有序前缀基线 }

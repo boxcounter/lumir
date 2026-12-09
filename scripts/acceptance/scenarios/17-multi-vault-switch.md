@@ -38,6 +38,7 @@ steps:
   - name: ⌘S 保存（把标签留在固定态且回到 clean）（落盘后）
     do: waitForFile
     waitForFile: { path: "tabs-a.md", has: "APIN" }
+    timeoutMs: 15000
     expect:
       - shot: 保存之后
       - label: 未保存标记撤下（写盘只由用户的显式动作触发；本步只判「不再 dirty」，不判是哪条路径写的）
@@ -71,6 +72,7 @@ steps:
   - name: 保存第二个标签（落盘后）
     do: waitForFile
     waitForFile: { path: "tabs-b.md", has: "BPIN" }
+    timeoutMs: 15000
     expect:
       - shot: 两个固定标签
       - label: 两个标签都是固定标签（标签栏仍有两个）

@@ -106,6 +106,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "notes.txt", has: "GUARD241" }
+    timeoutMs: 15000
     expect:
       - label: 文本类照常落盘（护栏只挡二进制与非 UTF-8）
         file: { path: notes.txt, has: "GUARD241" }

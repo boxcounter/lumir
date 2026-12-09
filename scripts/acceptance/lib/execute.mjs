@@ -5,7 +5,7 @@
 // 一条断言失败不阻断后续步骤，好让一次运行把该场景的问题一次暴露齐。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { appendFile, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import path from "node:path";
@@ -403,76 +403,272 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
   return out;
 }
 
-/** 保存动作的判据（静态 lint 用，2026-12-09）：⌘S、File → Save All、保存类对话框按钮。 */
-const SAVE_CHORD = /^(?:cmd|meta)\+s$/i;
+/** 保存动作分类（静态 lint 用，2026-12-09）：⌘S / Save All / 保存类对话框按钮 / 设置面板「保存」。
+ *  返回 null = 不是保存动作；`settings` 单独标出，供 264 的跟进期豁免使用。 */
+const SAVE_CHORD = /^(?:cmd|command|meta|super)\+s$/i;
+const SAVE_WAIT_TIMEOUT_MS = 15_000;
+/** 264 的设置面保存：另一分支 b48b05ee 已修；合并/rebase 后删掉本豁免（README 有同一条口径）。 */
+const SETTINGS_SAVE_FOLLOWUPS = new Set(["264-first-run-provider-config"]);
 
-function isSaveStep(step) {
-  if (!step) return false;
+function saveStepKind(step) {
+  if (!step) return null;
   const chords = [];
   if (typeof step.key === "string") chords.push(step.key);
   if (Array.isArray(step.keys)) chords.push(...step.keys.filter((k) => typeof k === "string"));
-  if (chords.some((c) => SAVE_CHORD.test(c.trim()))) return true;
+  if (chords.some((c) => SAVE_CHORD.test(c.trim()))) return "key";
   if (step.do === "clickMenuItem" && typeof step.item === "string" && /^save(?:\s+all)?$/i.test(step.item.trim()))
-    return true;
-  if (step.do !== "click") return false;
+    return "menu";
+  if (step.do !== "click") return null;
   const target = step.target?.name ?? step.target?.any;
-  return typeof target === "string" && /保存全部|全部保存|保存并|覆盖保存|另存为/.test(target);
+  if (typeof target !== "string") return null;
+  // target.name 是**裸正则源**（`^保存$` 形态）；去掉首尾锚点后按字面判，避免把 `保存并…` 误当设置面保存。
+  const bare = target.replace(/^\^/, "").replace(/\$$/, "");
+  if (bare === "保存" || bare === "Save") return "settings";
+  if (/保存全部|全部保存|保存并|覆盖保存|另存为/.test(bare)) return "dialog";
+  if (/^Save All$|^Save and /i.test(bare)) return "dialog";
+  return null;
 }
 
 const FILE_POSITIVE_KEYS = ["has", "exact", "changedSince"];
 
-/**
- * 保存后的**正向** `file` 断言必须先 `do: waitForFile` 等同一个磁盘事实（2026-12-09）。
- *
- * 为什么：`⌘S` 的写盘是异步链路，断言读盘会抢跑。真机 266p 的现场（2026-12-09 20:58，
- * `.local/acceptance/2026-12-09/266p-editor-witness-divergence/steps.md`）：编辑后文档与 dirty 都对，
- * `⌘S` 后约 400ms 读盘仍是旧字节，下一条基线才看到写入落地——261/265/266/272 的间歇性失败是
- * 判据时序，不是数据丢失。负向判据（`not` / `unchangedSince` / `mtimeUnchangedSince`）是「没写」
- * 的缺席检查，不在此列。
- *
- * 窗口：保存动作之后到下一个非等待动作（含 record / 再次编辑 / 打开 / 点击）之前。窗口内每个
- * 正向断言都要有一条同 path、同判据键的 `waitForFile`（窗口内同一 path 的 `changedSince` 可覆盖
- * 随后的 `exact` / `has`，见下）；判据键取 `has` / `exact` / `changedSince` 三者，宁可多等一次
- * 也不许直接读。
- */
-function checkSaveResultWaits(steps, push) {
-  const idle = new Set(["sleep", "settle", "waitFor", "waitForFile"]);
-  let save = null;
-  for (const [i, step] of steps.entries()) {
-    const saveStep = isSaveStep(step);
-    // 先结算窗口：一个**改变状态**的动作（vaultWrite / 编辑 / 打开 / record…）之后，先前那次保存的
-    // 判定面已经结束；它自己的 expect 是这次动作的前置 / 结果，不应算到上一次保存头上。
-    if (!saveStep && step.do && !idle.has(step.do)) save = null;
-    if (saveStep) save = { index: i, waited: new Map() };
-    if (step.do === "waitForFile" && save) {
-      const spec = step.waitForFile ?? {};
-      if (typeof spec.path === "string") {
-        const keys = save.waited.get(spec.path) ?? new Set();
-        for (const k of FILE_POSITIVE_KEYS) if (spec[k] !== undefined) keys.add(k);
-        save.waited.set(spec.path, keys);
+/** 保存窗口里**不关闭窗口**的动作：读盘 / 等状态 / 键盘（含 Escape 取消） / 记录基线。
+ *  P3-3 的窗口边界：只有真正改变文档 / 磁盘 / 打开上下文的动作才结束窗口；
+ *  `⌘S → Escape → file.has` 这类写法因此仍会被检查（不会靠一个取消键把窗口关掉）。 */
+const SAVE_WINDOW_KEEP = new Set([
+  "sleep",
+  "settle",
+  "waitFor",
+  "waitForFile",
+  "key",
+  "keys",
+  "record",
+  "recordEditor",
+  "note",
+  "focusWindow",
+  "hover",
+  "scroll",
+]);
+
+/** fixture 的已知字节（与 `resetVault` 同源：fixtures/ 下的全部 .md 都会拷进验收 vault）。 */
+let fixtureBytesCache = null;
+function fixtureBytes() {
+  if (fixtureBytesCache) return fixtureBytesCache;
+  const out = new Map();
+  try {
+    for (const name of readdirSync(fixturesDir())) {
+      if (!name.endsWith(".md")) continue;
+      try {
+        out.set(name, readFileSync(path.join(fixturesDir(), name), "utf8"));
+      } catch {
+        // 读不到的 fixture 留未知：宁可不报，也不猜字节。
       }
     }
-    for (const [j, exp] of (Array.isArray(step.expect) ? step.expect : []).entries()) {
-      const spec = exp?.file;
-      if (!save || !spec || typeof spec.path !== "string") continue;
-      const positive = FILE_POSITIVE_KEYS.filter((k) => spec[k] !== undefined);
-      if (positive.length === 0) continue;
-      const waited = save.waited.get(spec.path) ?? new Set();
-      // `changedSince` 是「这次写盘已落地」的强见证：等到它成立后，exact / has 的内容由断言本身
-      // 负责——因此它覆盖同一 path 上的其余正向键（否则场景得把整篇 exact 的期望再抄进等待条件）。
-      const missing = positive.filter((k) => !waited.has(k) && !waited.has("changedSince"));
-      if (missing.length === 0) continue;
-      const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
-      const savedAt = `steps[${save.index}]${steps[save.index]?.name ? `(${steps[save.index].name})` : ""}`;
-      push(
-        `${at} expect[${j}] 的 file 正向断言（path=${spec.path}，判据 ${missing.join("/")}）在保存动作 ${savedAt} ` +
-          "之后没有先 do: waitForFile 等同一个磁盘事实——保存写入与断言读盘会抢跑；负向判据" +
-          "（not / unchangedSince / mtimeUnchangedSince）不受这条限制",
-      );
+  } catch {
+    // fixtures 目录不可读（单测里的合成场景）：全部留未知。
+  }
+  fixtureBytesCache = out;
+  return out;
+}
+
+function diskState(scenario) {
+  const state = new Map();
+  for (const [name, bytes] of fixtureBytes()) state.set(name, { bytes, stale: false, facts: [] });
+  for (const name of scenario.fixtures ?? []) {
+    if (typeof name !== "string" || state.has(name)) continue;
+    try {
+      state.set(name, { bytes: readFileSync(path.join(fixturesDir(), name), "utf8"), stale: false, facts: [] });
+    } catch {
+      // 非 .md fixture / 生成式文件：留未知。
     }
+  }
+  return state;
+}
+
+/** 把等待判据在「保存前已知字节 / 上一次保存窗口建立的事实」上求值：true / false / null（不可判定）。 */
+function evalSavePredicate(kind, want, st, baselines) {
+  const bytes = st && !st.stale && typeof st.bytes === "string" ? st.bytes : null;
+  const facts = st?.facts ?? [];
+  if (kind === "exact") {
+    if (bytes !== null) return bytes === want;
+    if (facts.some((f) => f.exact === want)) return true;
+    return null;
+  }
+  if (kind === "has") {
+    const m = matcher(want);
+    if (bytes !== null) return m.test(bytes);
+    if (
+      facts.some(
+        (f) =>
+          (f.has !== undefined && String(f.has) === String(want)) ||
+          (f.exact !== undefined && m.test(f.exact)),
+      )
+    )
+      return true;
+    return null;
+  }
+  if (kind === "changedSince") {
+    const baseBytes = baselines.get(want);
+    if (typeof baseBytes !== "string") return null;
+    if (bytes !== null) return bytes !== baseBytes;
+    // 上一次保存窗口建立的事实若在基线字节上不成立，说明盘上已经不是基线了。
+    if (
+      facts.some(
+        (f) =>
+          (f.exact !== undefined && f.exact !== baseBytes) ||
+          (f.has !== undefined && !matcher(f.has).test(baseBytes)),
+      )
+    )
+      return true;
+    return null;
+  }
+  if (kind === "count") {
+    if (bytes === null) return null;
+    const m = matcher(want.pattern);
+    return bytes.split("\n").filter((line) => m.test(line)).length === want.exact;
+  }
+  return null;
+}
+
+function addSaveFact(facts, path, fact) {
+  if (!facts.has(path)) facts.set(path, []);
+  facts.get(path).push(fact);
+}
+
+/** 窗口结束：把窗口内建立的事实写成下一次保存的「已知前置字节」。 */
+function closeSaveWindow(save, state) {
+  if (!save) return;
+  for (const [pathName, facts] of save.facts) {
+    const exact = [...facts].reverse().find((f) => f.exact !== undefined);
+    state.set(pathName, { bytes: exact ? exact.exact : null, stale: exact === undefined, facts });
   }
 }
 
+/**
+ * 保存后的**正向** `file` 断言必须先 `do: waitForFile` 等同一个磁盘事实，且等待条件本身要有区分度
+ * （2026-12-09；P1 / P2 评审后重写）。
+ *
+ * 真机 266p 现场（2026-12-09 20:58，`.local/acceptance/2026-12-09/266p-editor-witness-divergence/steps.md`）：
+ * 编辑后文档与 dirty 都对，`⌘S` 后约 400ms 读盘仍是旧字节，下一条基线才看到写入落地。所以：
+ * - 正向断言必须先用 `waitForFile` 等同一 path 同一判据（`changedSince` 可覆盖 exact / has）；
+ * - 等待条件不许在**保存前字节**上已经成立——fixture / `vaultWrite` / 上一条 exact 都是已知源；
+ * - 负向 `not` / `unchangedSince` / `mtimeUnchangedSince` 是「没写」的缺席检查；`unchangedSince`
+ *   与 `mtimeUnchangedSince` 成对出现时整条断言豁免（字节等于基线已蕴含正键）；
+ * - 保存类等待 MUST 显式写 `timeoutMs`（默认 120s 会让坏链路逐个耗满两分钟）。
+ */
+function checkSaveResultWaits(scenario, steps, push) {
+  const state = diskState(scenario);
+  const baselines = new Map();
+  let save = null;
+
+  for (const [i, step] of steps.entries()) {
+    const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
+    const kind = saveStepKind(step);
+    const saveStep = kind !== null && !(kind === "settings" && SETTINGS_SAVE_FOLLOWUPS.has(scenario.id));
+
+    // 窗口结束：非等待动作，或另一次保存开始。纯 expect 步（无 do）保持窗口。
+    const keepsWindow = !step.do || step.do === "none" || SAVE_WINDOW_KEEP.has(step.do);
+    if (save && (saveStep || !keepsWindow)) closeSaveWindow(save, state);
+    if (save && (saveStep || !keepsWindow)) save = null;
+
+    // 外部写先落进磁盘模型（它们本身就是窗口边界）。
+    if (step.do === "vaultWrite" && step.vault === undefined && typeof step.file === "string" && typeof step.content === "string") {
+      state.set(step.file, { bytes: step.content, stale: false, facts: [] });
+    } else if (
+      step.do === "vaultAppend" &&
+      step.vault === undefined &&
+      typeof step.file === "string" &&
+      typeof step.content === "string"
+    ) {
+      const st = state.get(step.file);
+      state.set(
+        step.file,
+        st && !st.stale && typeof st.bytes === "string"
+          ? { bytes: st.bytes + step.content, stale: false, facts: [] }
+          : { bytes: null, stale: true, facts: [] },
+      );
+    } else if (step.do === "vaultRm" && typeof step.file === "string") {
+      state.set(step.file, { bytes: null, stale: true, facts: [] });
+    }
+
+    if (saveStep) {
+      save = { index: i, pre: new Map(), facts: new Map(), waited: new Map() };
+      for (const [pathName, st] of state)
+        save.pre.set(pathName, { bytes: st.bytes, stale: st.stale, facts: st.facts.slice() });
+    }
+
+    if (step.do === "waitForFile" && save) {
+      const spec = step.waitForFile ?? {};
+      if (typeof spec.path === "string") {
+        if (step.timeoutMs === undefined)
+          push(
+            `${at} 的保存等待没有写 timeoutMs：保存链路整体坏掉时会耗满默认 120s；保存类等待统一写 ${SAVE_WAIT_TIMEOUT_MS}` ,
+          );
+        const st = save.pre.get(spec.path) ?? null;
+        const checks = [];
+        if (spec.exact !== undefined) checks.push(["exact", evalSavePredicate("exact", spec.exact, st, baselines)]);
+        if (spec.has !== undefined) checks.push(["has", evalSavePredicate("has", spec.has, st, baselines)]);
+        if (spec.changedSince !== undefined)
+          checks.push(["changedSince", evalSavePredicate("changedSince", spec.changedSince, st, baselines)]);
+        if (spec.count !== undefined) checks.push(["count", evalSavePredicate("count", spec.count, st, baselines)]);
+        if (checks.length > 0 && checks.every(([, v]) => v === true))
+          push(
+            `${at} 的保存等待（path=${spec.path}，判据 ${checks.map(([k]) => k).join("/")}）在保存前的已知字节上已经成立——` +
+              "保存没落地时它会立即放行，等于没有等；改成保存前 record + changedSince，或等一个保存后才会出现的 exact",
+          );
+        const keys = save.waited.get(spec.path) ?? new Set();
+        for (const key of FILE_POSITIVE_KEYS) if (spec[key] !== undefined) keys.add(key);
+        save.waited.set(spec.path, keys);
+        if (spec.exact !== undefined) addSaveFact(save.facts, spec.path, { exact: String(spec.exact) });
+        if (spec.has !== undefined) addSaveFact(save.facts, spec.path, { has: spec.has });
+      }
+    } else if (step.do === "waitForFile") {
+      // 窗口外的 exact 等待同样给出可信字节（后续保存的前置字节来源之一）。
+      const spec = step.waitForFile ?? {};
+      if (typeof spec.path === "string" && spec.exact !== undefined)
+        state.set(spec.path, { bytes: String(spec.exact), stale: false, facts: [{ exact: String(spec.exact) }] });
+    }
+
+    for (const [j, exp] of (Array.isArray(step.expect) ? step.expect : []).entries()) {
+      const spec = exp?.file;
+      if (!spec || typeof spec.path !== "string") continue;
+      const positive = FILE_POSITIVE_KEYS.filter((key) => spec[key] !== undefined);
+      // 无写配对是缺席检查：字节等于基线已经蕴含随后的 has / exact。
+      const noWrite = spec.unchangedSince !== undefined && spec.mtimeUnchangedSince !== undefined;
+      if (save && positive.length > 0 && !noWrite) {
+        const waited = save.waited.get(spec.path) ?? new Set();
+        const missing = positive.filter((key) => !waited.has(key) && !waited.has("changedSince"));
+        if (missing.length > 0)
+          push(
+            `${at} expect[${j}] 的 file 正向断言（path=${spec.path}，判据 ${missing.join("/")}）在保存动作 ` +
+              `steps[${save.index}] 之后没有先 do: waitForFile 等同一个磁盘事实——保存写入与断言读盘会抢跑；` +
+              "负向判据（not / unchangedSince / mtimeUnchangedSince）不受这条限制",
+          );
+      }
+      if (save) {
+        if (spec.exact !== undefined) addSaveFact(save.facts, spec.path, { exact: String(spec.exact) });
+        if (spec.has !== undefined) addSaveFact(save.facts, spec.path, { has: spec.has });
+      } else if (spec.exact !== undefined) {
+        state.set(spec.path, { bytes: String(spec.exact), stale: false, facts: [{ exact: String(spec.exact) }] });
+      }
+    }
+
+    if (step.do === "record" && typeof step.file === "string") {
+      let bytes = null;
+      if (save) {
+        // 保存窗口还开着：盘上可能已经是窗口里那次保存的新字节（只有 exact 事实能给出可信值；
+        // 没有 exact 就记 null——宁可跳过区分度检查，也不拿保存前字节冒充保存后基线）。
+        const pending = save.facts.get(step.file);
+        const pendingExact = pending ? [...pending].reverse().find((f) => f.exact !== undefined) : undefined;
+        if (pendingExact) bytes = pendingExact.exact;
+      } else {
+        const st = state.get(step.file);
+        if (st && !st.stale && typeof st.bytes === "string") bytes = st.bytes;
+      }
+      baselines.set(step.as ?? step.name, bytes);
+    }
+  }
+  closeSaveWindow(save, state);
+}
 /** 静态校验一个场景，返回问题列表（空 = 通过）。 */
 export function checkScenario(scenario) {
   const problems = [];
@@ -1518,7 +1714,7 @@ export function checkScenario(scenario) {
   }
   if (heldModifier !== null) push(`steps 末尾仍按住 Meta ${heldModifier}：必须有同侧 phase=up，finally 只作异常兜底`);
   // 保存后的正向磁盘断言必须先用 waitForFile 等同一个事实（2026-12-09；现场见 checkSaveResultWaits）。
-  checkSaveResultWaits(scenario.steps ?? [], push);
+  checkSaveResultWaits(scenario, scenario.steps ?? [], push);
   return problems;
 }
 

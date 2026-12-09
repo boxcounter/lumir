@@ -192,6 +192,7 @@ steps:
   - name: ⌘S 落盘（落盘后）
     do: waitForFile
     waitForFile: { path: "notes/t.md", exact: "alpOMEGAbeta\n" }
+    timeoutMs: 15000
     expect:
       - label: 盘上全文 = 粘贴后的精确结果
         file: { path: notes/t.md, exact: "alpOMEGAbeta\n" }

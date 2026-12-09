@@ -337,6 +337,7 @@ steps:
   - name: 等失败状态（模态打开期间只判弹框内可见的错误）（落盘后）
     do: waitForFile
     waitForFile: { path: "harness-note.md", changedSince: "docBeforeFail" }
+    timeoutMs: 15000
     expect:
       - label: 错误在弹框内可见（不是 toast，也不是静默）
         ax: { has: "未能保存全部更改，退出已取消" }

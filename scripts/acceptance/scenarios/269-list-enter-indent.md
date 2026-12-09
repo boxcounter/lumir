@@ -41,6 +41,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "enter-indent-bare.md", changedSince: "裸空项基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条先红，负向断言不会空过
         file: { path: enter-indent-bare.md, changedSince: 裸空项基线 }
@@ -78,6 +79,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "enter-indent-setext.md", changedSince: "setext基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）
         file: { path: enter-indent-setext.md, changedSince: setext基线 }

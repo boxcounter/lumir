@@ -125,6 +125,7 @@ steps:
   - name: 等 ⌘S 落盘后核对
     do: waitForFile
     waitForFile: { path: ".gitignore", has: "M233DOT" }
+    timeoutMs: 15000
     expect:
       - label: 探针已落盘
         file: { path: .gitignore, has: "M233DOT" }
@@ -155,6 +156,7 @@ steps:
   - name: 等 ⌘S 落盘后核对
     do: waitForFile
     waitForFile: { path: ".gitattributes", has: "M233ATTR" }
+    timeoutMs: 15000
     expect:
       - label: 探针已落盘
         file: { path: .gitattributes, has: "M233ATTR" }
@@ -185,6 +187,7 @@ steps:
   - name: 等 ⌘S 落盘后核对
     do: waitForFile
     waitForFile: { path: "x.jsonc", has: "M233JSON" }
+    timeoutMs: 15000
     expect:
       - label: 探针已落盘
         file: { path: x.jsonc, has: "M233JSON" }

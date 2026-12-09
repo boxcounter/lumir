@@ -26,6 +26,10 @@ steps:
     expect:
       - label: 磁盘已按外部内容改写
         file: { path: plain.md, has: "磁盘被外部改写" }
+  - name: 记下外部版本基线（冲突路径「没被静默覆盖」= 与这份基线逐字节相同）
+    do: record
+    as: 外部版本基线
+    file: plain.md
   - name: 保存（应触发冲突双动作）
     do: key
     key: "cmd+s"
@@ -39,13 +43,11 @@ steps:
         ax: { has: "强制覆盖" }
       - label: 内存改动未丢失
         editor: { has: "MEM-EDIT" }
-  - name: 等 plain.md 落盘
-    do: waitForFile
-    waitForFile: { path: "plain.md", has: "磁盘被外部改写" }
-  - name: 磁盘未被静默覆盖
+  - name: 磁盘仍是外部版本（冲突屏障 = 上一步 AX 里出现「保存冲突」之后读盘；这是缺席检查，不是保存等待）
     expect:
-      - label: 冲突期间磁盘仍是外部内容（未被自动覆盖）
-        file: { path: plain.md, has: "磁盘被外部改写" }
+      - label: 冲突期间磁盘仍是外部内容（未被自动覆盖；sha256 + mtime 与外部版本基线逐值相同）
+        file:
+          { path: plain.md, has: "磁盘被外部改写", unchangedSince: 外部版本基线, mtimeUnchangedSince: 外部版本基线 }
 ---
 
 说明：toast 文案取自 `文案-Copy.md`/openspec fs-io spec 的单一来源，断言用其中的稳定子串

@@ -32,6 +32,7 @@ steps:
   - name: 等保存落地
     do: waitForFile
     waitForFile: { path: "plain.md", has: "PERSIST-SAVE-ALL" }
+    timeoutMs: 15000
     expect:
       - shot: 全部保存之后
       - label: 内容已进 vault（横幅没有把保存说成失败）

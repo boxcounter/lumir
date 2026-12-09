@@ -77,6 +77,7 @@ steps:
   - name: 落盘后核对 q 的落点
     do: waitForFile
     waitForFile: { path: "grid-table-enter.md", changedSince: "gridEnter磁盘基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：q 确实落地（文件被写过）
         file: { path: grid-table-enter.md, changedSince: gridEnter磁盘基线 }
@@ -125,6 +126,7 @@ steps:
   - name: 落盘后核对
     do: waitForFile
     waitForFile: { path: "grid-table-enter-degraded.md", changedSince: "降级表基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地
         file: { path: grid-table-enter-degraded.md, changedSince: 降级表基线 }

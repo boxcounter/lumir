@@ -46,6 +46,7 @@ steps:
   - name: 等本次代次的失败标记（会话 flush 真实失败 → 不得出现 ok）（落盘后）
     do: waitForFile
     waitForFile: { path: "tabs-a.md", has: "SAVEALL-FAIL" }
+    timeoutMs: 15000
     expect:
       - shot: 会话 flush 失败之后
       - label: 日志是本次操作的 running → failed（没有 ok）
