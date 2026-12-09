@@ -17,4 +17,4 @@
 - [x] 3.2 新增 / 修改的断言反向必红：修复前构建（CSS + 裸行公式都未改）矩阵用例判红、修复后判绿；只回退裸行公式时裸行用例判红、矩阵用例仍绿（读数见 `.local/reviews/fix-quote-list-indent-dec08/`）
 - [x] 3.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual` 跑过，`GATE RESULT` 原文与退出码记入完工报告；像素层的预期变化基线逐张列出、前后对照落 `.local/reviews/fix-quote-list-indent-dec08/`
 - [x] 3.4 Alex 过目预期变化基线（2026-12-08 原话「更新。」）后只对 `render-quote-list.spec.ts` / `callout.spec.ts` 执行 chromium `--update-snapshots=all`，`git status` 仅三张 PNG 变化；之后复跑 `scripts/gate.sh visual` / `quick`（读数见 `.local/reviews/fix-quote-list-indent-dec08/r3/`）
-- [ ] 3.5 节点 2 记录按 `proposal.md` 的五态表填写
+- [x] 3.5 节点 2 记录已按 `proposal.md` 五态表填写（见 proposal.md；reviewer r3 clean / merge 绑 `144ceeec`，native 不适用：纯渲染几何）

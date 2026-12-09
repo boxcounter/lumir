@@ -4,7 +4,7 @@
 - 日期: 2026-12-08
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 
-节点 1：Alex 2026-12-08 批准修复（编排方转述的派发口径：「Alex approved fixing it on 2026-12-08」）。渲染缺陷按 [rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md) 合同先行：条款写进本 change 的 `editor-live-preview` delta，属性测试与修复同批。
+节点 1：Alex 2026-12-08 批准修复（编排方转述的派发口径：「Alex approved fixing it on 2026-12-08」）。渲染缺陷按 [rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md) 合同先行：条款写进本 change 的 `editor-live-preview` delta，属性测试与修复同批。
 
 ## Why
 
@@ -50,17 +50,22 @@ living spec 现有条款（「Markdown 渲染保真」第 3 项）只写了「�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：分支待评审合并 | 〔待填〕 |
-| released | 否 | 本批不打包 |
-| machine PASS | 否：待像素基线裁决 | 〔待填〕 |
-| native PASS | 否：未跑 | 〔待填〕 |
+| implemented | 是 | 实现 `9ad4cb28` + 基线更新 `144ceeec`，合并 `238cb191` |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | 合并后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/missions/batch-dec08/gate-quick-after-quote2-merge.log`）；视觉 `render-quote-list.spec.ts` + `callout.spec.ts` 像素模式 11 passed（`.local/reviews/fix-quote-list-indent-dec08/r1-gate/r3-two-specs.log`）；集成视觉 2170 passed / 1 failed（editing-oracle:1099 IME 计时 65ms>60，环境 INVALID，单跑 5×4 全绿） |
+| native PASS | 不适用：纯渲染几何，无真机 WKWebView 场景 | 判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`quote-list-geometry.spec.ts`） |
 | archived | 否：待归档 | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
-### 归档前记录（进行中）
+### 归档前（五要件）— 2026-12-09
 
-- 节点 1：Alex 2026-12-08 批准修复（编排方转述）。
-- 基线裁决：Alex 2026-12-08 原话「更新。」。执行口径：只对 `scenes/render-quote-list.spec.ts` 与 `scenes/callout.spec.ts` 两份 spec 跑 `playwright test --project chromium --update-snapshots=all`（`all` 而非 `changed`：两张 callout 基线的变化落在默认容差内，`changed` 不会重写它们）。`git status` 只出现三张 PNG：`render-quote-list-chromium-darwin.png`、`callout-rendering-chromium-darwin.png`、`callout-theme-chromium-darwin.png`；三张新基线与送 Alex 过目的修复后截图逐像素相同（差异像素 0）。日志：`.local/reviews/fix-quote-list-indent-dec08/r3/update-baselines.log`。
-- 评审：r1（tip `7267607b`）changes-requested，P2-1 / P3-1 / P3-2 已在 `80249c78` 处置；复审待绑定新 tip。
-- machine PASS：基线更新提交之后的 `gate.sh visual` / `gate.sh quick` 读数见 `.local/reviews/fix-quote-list-indent-dec08/r3/`。
+1. **方案已批准**：节点 1 Alex 2026-12-08 批准修复（编排方转述）；实现期未扩 scope。
+2. **独立 reviewer**：r1 changes-requested（tip `7267607b`，P2-1/P3-1/P3-2）→ r2 clean（`80249c78`）→ r3 clean / merge 绑 tip `144ceeec`（基线增量：逐像素核对三张基线 = Alex 过目截图）；合并 `238cb191`。`.local/reviews/fix-quote-list-indent-dec08/review-r{1,2,3}.md`。
+3. **tasks**：全部勾选（3.5 节点 2 记录本批勾选）。
+4. **门禁与真机证据**：machine PASS 见上表；native 不适用（纯渲染几何）。像素基线更新经 Alex 2026-12-08「更新。」（人肉裁决点）——只对 `render-quote-list.spec.ts` / `callout.spec.ts` 跑 chromium `--update-snapshots=all`，`git status` 仅三张 PNG 变化，逐像素等于送审截图（差异 0）。
+5. **规格对账**：editor-live-preview 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+### 归档后
+
+〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
