@@ -6,7 +6,7 @@
 
 | # | 事实 | 出处 | 状态 |
 |---|---|---|---|
-| F1 | 官方端点 `POST https://api.anthropic.com/v1/messages`，头 `x-api-key`、`anthropic-version: 2026-10-21`、`content-type: application/json`；`anthropic-version` 必须发送 | [Migrating to API version 2026-10-21](https://platform.claude.com/docs/en/api/migration-2026-10-21)（cURL 示例）、[API versions](https://platform.claude.com/docs/en/api/versioning) | 文档已证；对 MiniMax 是否同样接受：**未验证**（U2） |
+| F1 | 官方端点 `POST https://api.anthropic.com/v1/messages`，头 `x-api-key`、`anthropic-version: 2026-10-21`、`content-type: application/json`；`anthropic-version` 必须发送 | [Migrating to API version 2026-10-21](https://platform.claude.com/docs/en/api/migration-2026-10-21)（cURL 示例）、[API versions](https://platform.claude.com/docs/en/api/versioning) | 文档已证；**实测（2026-12-09，经 Alex 的中转网关，不是直连 api.anthropic.com）**：`anthropic-version: 2026-10-21` + `x-api-key` ⇒ 200（P1）；对 MiniMax：`x-api-key` 与 `Authorization: Bearer` 都 200，`anthropic-version` 可省（P5，U2 已解决） |
 | F2 | 版本 `2026-10-21` 起请求带 `temperature` / `top_p` / `top_k` 任一即 400；`2023-06-01` 是上一版 | [API versions](https://platform.claude.com/docs/en/api/versioning) | 文档已证；本 change 一概不发这三个参数 |
 | F3 | 流事件顺序：`message_start` → 若干（`content_block_start` / `content_block_delta`* / `content_block_stop`）→ `message_delta`+ → `message_stop`；可夹 `ping`；未知事件类型应容忍；流内错误是 `event: error`，如 `overloaded_error` | [Streaming messages](https://platform.claude.com/docs/en/build-with-claude/streaming) | 文档已证 |
 | F4 | delta 类型：`text_delta`、`input_json_delta`（`partial_json` 累加后在 `content_block_stop` 解析，最终 `tool_use.input` 恒为对象）、`thinking_delta`、`signature_delta`（在 `content_block_stop` 之前）；`redacted_thinking` 整块到达、无 delta；`display:"omitted"` 时 `thinking_delta` 的文本为空串但 `signature_delta` 仍到 | 同上；[Thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)「Streaming thinking」 | 文档已证 |
@@ -24,12 +24,16 @@
 | F16 | 图片：base64 源 `{type:"image", source:{type:"base64", media_type, data}}`；格式 JPEG / PNG / GIF / WebP；单张最大 10 MB（base64 后，Claude API）、请求最大 128 MB；200K 窗口型号每请求最多 100 张、其余 600 张 | [Vision](https://platform.claude.com/docs/en/build-with-claude/vision)「Image limits and costs」 | 文档已证 |
 | F17 | 自动缓存：顶层 `cache_control:{"type":"ephemeral"}`，断点自动落在最后一个可缓存块并随对话前移；不带该字段不缓存；Opus 5.5 最小可缓存长度 512 tokens，不足不报错只是不缓存；回看窗口 20 块；思考块不能直接挂 `cache_control` 但随历史一起被缓存 | [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)「Automatic caching」「Cache limitations」「What cannot be cached」 | 文档已证 |
 | F18 | 型号：`claude-opus-5-5`，窗口 1M tokens，最大输出 128K tokens | [Models overview](https://platform.claude.com/docs/en/models/overview) | 文档已证 |
-| F19 | MiniMax：Anthropic 兼容 base_url `https://api.minimax.cn/anthropic`，端点 `/anthropic/v1/messages`；支持模型 `MiniMax-M4`（1M 窗口）、`MiniMax-M3.1-Flash`、`MiniMax-M3` | [Anthropic SDK](https://platform.minimax.cn/docs/api-reference/text-anthropic-api.md)、[模型调用](https://platform.minimax.cn/docs/guides/text-generation.md) | 文档已证 |
-| F20 | MiniMax 鉴权：`Authorization: Bearer` 与 `x-api-key` 都受支持，同时出现时优先 Bearer，文档「推荐 Bearer」 | [消息生成（OpenAPI）](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic.md) 的 securitySchemes | 文档已证 |
-| F21 | MiniMax 参数：`tool_choice` 只支持 `auto`；`temperature` / `top_p` / `top_k` / `stop_sequences` 被忽略；M4 与 M3.1-Flash 强制开启思考，`thinking:{type:"disabled"}` 返回 400（错误码 2013）；`thinking:{type:"adaptive"}` 合法；`output_config.effort` 取 `low`…`max`，省略默认 `max`；响应内容块类型只有 `text` / `tool_use` / `thinking`，思考块带 `signature`，多轮必须原样回带；简单工具调用时可以没有 `thinking` 块 | [Anthropic SDK](https://platform.minimax.cn/docs/api-reference/text-anthropic-api.md)、[消息生成](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic.md)、[工具使用 & 交错思维链](https://platform.minimax.cn/docs/guides/text-m3-function-call.md) | 文档已证 |
-| F22 | MiniMax 缓存（**文档彼此不一致**）：①OpenAPI 的 `cache_control` 字段说明写「MiniMax-M3、MiniMax-M3.1-Flash 和 MiniMax-M4 不支持」；②[Prompt 缓存](https://platform.minimax.cn/docs/api-reference/text-prompt-caching.md) 页以 `MiniMax-M4` + Anthropic SDK 为例，**不写任何缓存参数**，第二次相同请求返回 `cache_read_input_tokens:14813`，称「自动缓存……无需更改接口调用方式」；③同一主题的另一份拷贝只列 M3.1-Flash 与 M3 为支持模型；④[Anthropic 主动缓存](https://platform.minimax.cn/docs/api-reference/anthropic-api-compatible-cache) 页的显式 `cache_control` 用法只列 M2.x 型号 | 上述各页 | M4 在 Anthropic 兼容端点上是否被动缓存、是否接受 / 忽略 / 拒绝顶层 `cache_control`：**未验证**（U4、U5） |
-| F23 | MiniMax 错误体沿用 Anthropic 形状（`{type:"error", request_id, error:{type,message}}`；429 `rate_limit_error`、529 `overloaded_error`、413 `request_too_large`），另有 MiniMax 自有错误码表（如 1002 请求频率超限、1008 余额不足、1039 Token 限制「请调整 max_tokens」、2013 参数错误） | [消息生成](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic.md)、[错误码查询](https://platform.minimax.cn/docs/api-reference/errorcode.md) | 文档已证；超窗文案**未验证**（U10） |
+| F19 | MiniMax：Anthropic 兼容 base_url **因账号所在站点而异**——文档给 `https://api.minimax.cn/anthropic`；2026-12-09 实测 Alex 的中国站账号用 `https://api.minimaxi.com/anthropic` 得 200，同一把 Key 打 `api.minimax.cn/anthropic` 得 401、`api.minimax.com` 不解析（后两条为 Alex 回报，未落证据文件；国际站域名如 `api.minimax.io` 未验证）；端点 `{base}/v1/messages`；支持模型 `MiniMax-M4`（1M 窗口）、`MiniMax-M3.1-Flash`、`MiniMax-M3` | [Anthropic SDK](https://platform.minimax.cn/docs/api-reference/text-anthropic-api.md)、[模型调用](https://platform.minimax.cn/docs/guides/text-generation.md) | 文档已证；base 以账号站点为准，见左（探针 P5 / P7 / P8，`.local/probes/anthropic-wire-dec08/`） |
+| F20 | MiniMax 鉴权：`Authorization: Bearer` 与 `x-api-key` 都受支持，同时出现时优先 Bearer，文档「推荐 Bearer」 | [消息生成（OpenAPI）](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic.md) 的 securitySchemes | 文档已证；**实测 P5**：四种组合（x-api-key / Bearer × 带 / 不带 `anthropic-version`）全部 200，本 change 选 `x-api-key` + `anthropic-version` 的组合已验证可用 |
+| F21 | MiniMax 参数：`tool_choice` 只支持 `auto`；`temperature` / `top_p` / `top_k` / `stop_sequences` 被忽略；M4 与 M3.1-Flash 强制开启思考，`thinking:{type:"disabled"}` 返回 400（错误码 2013）；`thinking:{type:"adaptive"}` 合法；`output_config.effort` 取 `low`…`max`，省略默认 `max`；响应内容块类型只有 `text` / `tool_use` / `thinking`，思考块带 `signature`，多轮必须原样回带；简单工具调用时可以没有 `thinking` 块 | [Anthropic SDK](https://platform.minimax.cn/docs/api-reference/text-anthropic-api.md)、[消息生成](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic.md)、[工具使用 & 交错思维链](https://platform.minimax.cn/docs/guides/text-m3-function-call.md) | 文档已证；**实测**：`max_tokens: 32000` 被接受（P8）；`thinking:{type:"adaptive"}` + `output_config.effort` 被接受，M4 **按需思考**——P5 的 4 次请求只有 1 次带思考块（P5）、P6 工具回合无思考块，与文档「简单工具调用时可以没有 thinking 块」一致 |
+| F22 | MiniMax 缓存（**文档彼此不一致**）：①OpenAPI 的 `cache_control` 字段说明写「MiniMax-M3、MiniMax-M3.1-Flash 和 MiniMax-M4 不支持」；②[Prompt 缓存](https://platform.minimax.cn/docs/api-reference/text-prompt-caching.md) 页以 `MiniMax-M4` + Anthropic SDK 为例，**不写任何缓存参数**，第二次相同请求返回 `cache_read_input_tokens:14813`，称「自动缓存……无需更改接口调用方式」；③同一主题的另一份拷贝只列 M3.1-Flash 与 M3 为支持模型；④[Anthropic 主动缓存](https://platform.minimax.cn/docs/api-reference/anthropic-api-compatible-cache) 页的显式 `cache_control` 用法只列 M2.x 型号 | 上述各页 | **实测（P7，2026-12-09，`api.minimaxi.com/anthropic`）已解决 U4 / U5**：①顶层 `cache_control:{"type":"ephemeral"}` 被接受（200，无报错）；②被动缓存在不带字段时已生效（A1 `cache_read_input_tokens` 180，A2 2624）；③带字段的 B1 / B2 读数同为 2624，**字段没有额外效果**；④MiniMax **从不报告 `cache_creation_input_tokens`**（所有响应恒 0）。结论：generic 缺省开（Alex「默认开。」）对 MiniMax 无害，cache% 读数靠 `cache_read_input_tokens` 即可 |
+| F23 | MiniMax 错误体沿用 Anthropic 形状（`{type:"error", request_id, error:{type,message}}`；429 `rate_limit_error`、529 `overloaded_error`、413 `request_too_large`），另有 MiniMax 自有错误码表（如 1002 请求频率超限、1008 余额不足、1039 Token 限制「请调整 max_tokens」、2013 参数错误） | [消息生成](https://platform.minimax.cn/docs/api-reference/text-chat-anthropic.md)、[错误码查询](https://platform.minimax.cn/docs/api-reference/errorcode.md) | 文档已证；**实测 P8**：401 `{"type":"error","error":{"type":"authentication_error","message":"login fail: …"},"request_id":"…"}`，响应头 request id 是 `trace-id`（不是 `request-id`）；400 `invalid_request_error`，message 含 MiniMax 码 `(2013)`；超窗文案**未验证**（U10，未探） |
 | F24 | MiniMax 图片：base64 或 URL，JPEG / PNG / GIF / WEBP，单张最大 10 MB，每请求最多 200 张图；请求体最大 128 MB | [Anthropic SDK](https://platform.minimax.cn/docs/api-reference/text-anthropic-api.md)「输入限制」 | 文档已证 |
+| F25 | **Anthropic 侧读数经 Alex 的 one-api 风格中转网关**（host 记录在 `.local/probes/anthropic-wire-dec08/P*/*.request.json`，不入库），**不是直连 api.anthropic.com**：响应头 `x-oneapi-request-id`、`message_start.message.model` 被规整成 `claude-opus-5.5`、`usage` 多出 `credit_unit` / `credit_unit_plural` / `credit_usage`（以及带缓存写入时的 `cache_creation:{ephemeral_5m_input_tokens}`）；SSE 事件名与块形态（`thinking_delta` / `signature_delta` / `tool_use` 的 `input_json_delta`）与官方文档一致，`signature` 在 `content_block_stop` 之前以 `signature_delta` 到达，`content_block_start` 的 thinking 块不带 `signature` 键 | 探针 P1–P4、P8（Anthropic 部分）、P9 的原始响应 | **实测**；直连官方端点的行为仍**未验证**——网关可能放过官方会拒的请求，也可能改写响应 |
+| F26 | **网关的 `message_start.usage` 只是估算**：P3 里带 / 不带 `cache_control` 的两个请求 `message_start` 都报 `input_tokens: 2539`，而终态 `message_delta.usage` 才是真值（不带字段 `input_tokens: 5750`；带字段 `cache_creation_input_tokens: 5732` + `input_tokens: 18`）；P1 同理（25 → 1949） | P1 / P3 原始 SSE | **实测**；印证 design D8「`message_delta` 累计值以最新非空覆盖 `message_start` 初值」是必须的，不是可选优化 |
+| F27 | **网关的错误体不是 Anthropic 形状**：`{"error":{"code":"","message":"Invalid token (request id: …)","type":"new_api_error"}}`——没有顶层 `type:"error"`、没有 `request_id` 键，request id 只出现在 `message` 文本里与响应头 `x-oneapi-request-id`（P8 `anthropic-bad-key`，401） | P8 | **实测**；Lumir 的映射结论见 §4.5 |
+| F28 | MiniMax 流式 usage 形态：`message_start.usage = {input_tokens, output_tokens:0, cache_creation_input_tokens:0, cache_read_input_tokens:N}`，`message_delta.usage = {input_tokens, output_tokens, cache_read_input_tokens, [output_tokens_details:{thinking_tokens}]}`（**没有** `cache_creation_input_tokens` 键）；`input_tokens` 是未命中缓存的新增部分（如 P7 B1：`input_tokens:1` + `cache_read 2624`）；`max_tokens` 把思考截断时的 thinking 块**没有 signature**，`stop_reason:"max_tokens"`（P8） | P5 / P7 / P8 原始 SSE | **实测**；与 D6「无 signature 的思考块不回放」、D8「input 把 cache_read 加回」一致 |
 
 来源可信度：全部是一手官方文档（Anthropic 与 MiniMax 各自平台文档）。MiniMax 文档对缓存的说法互相矛盾（F22），按「官方文档内部冲突、以真实探针为准」处理，不在文档层面采信任何一边。
 
@@ -129,6 +133,8 @@
 
 **探针 P7 的角色（已变）**：它不再决定缺省值。tasks 8.7 保留它作证据任务：对 MiniMax-M4 做四次请求（A 组两次完全相同、不带字段；B 组两次完全相同、带顶层字段），记录是否接受 / 忽略 / 拒绝该字段、以及 `cache_read_input_tokens` / `cache_creation_input_tokens`，写入 `.local/probes/anthropic-wire-dec08/P7/` 与 SUMMARY。若 P7 显示 MiniMax **拒绝**该字段，则缺省开会让该端点的所有请求失败——这与「默认开」的裁决直接冲突，实现者 MUST 停下上报 Alex，不得自行把缺省改回 `off`。
 
+**P7 实测（2026-12-09，MiniMax-M4，`api.minimaxi.com/anthropic`）**：顶层 `cache_control` 被接受（200），停手规则未触发；M4 的被动缓存本就生效，字段无额外效果但无害；MiniMax 从不报告 `cache_creation_input_tokens`。Opus 5.5（经 Alex 的网关）上该字段有效：首次 `cache_creation 5732`、第二次 `cache_read 5732`（P3）。详见 §3 / §4.5。
+
 **拒绝兜底（与「不做自动重试」一致）**：`generic` 端点（`prompt_cache = auto`，即请求体确实带了顶层 `cache_control`）返回 4xx 且错误指向 `cache_control`（错误 message 或 raw body 的小写形态含 `cache_control` 子串）时，客户端 SHALL 把该错误改写为面向用户的人话文案，**点名配置键并说明关闭方法**，例如：「端点拒绝了请求里的缓存字段（cache_control）。请在 config.json 里把 `harness.providers.<provider id>.prompt_cache` 设为 `"off"` 后重试（缺省为 `auto`）。端点原始错误：…」。要点：①不自动重试、不自动改成 `off`（缓存开关的变更必须由用户做，且会使缓存前缀变化）；②仅 `generic` 适用——`anthropic` 预设没有 `off` 可选，原错误原样上屏；③错误类别沿用 HTTP 非 2xx（4xx 不可重试），`raw_body` / `request_id` 等诊断字段照落；④provider id 取自 `network_client` 已持有的 `provider` 参数，不另查。该判据是文本子串匹配，端点若用别的措辞拒绝（例如只报「unknown field」而不提 `cache_control`）识别不到，此时用户看到的是端点原文；这一局限接受，不为它扩大匹配面。
 
 缓存读 / 写 tokens 的上屏口径见 D8。已知缓存失效因子（文档，F8 / F17）：改思考档位（effort）与改 `tools` 都使消息级缓存失效；不足 512 tokens（Opus 5.5）不缓存且不报错。思考档位 chip 会话内切换因此会造成一次缓存重建，属预期。
@@ -197,23 +203,27 @@ Anthropic Messages 的 `max_tokens` 是必填项（Messages API 参考），思�
 
 `session_open.wire_api` 取值扩展；`llm_response` 增记 `stop_reason`（可选键，缺席 = 非 Anthropic 方言或流未给出）；新增 `wire_diagnostic` code：`foreign_reasoning_dropped`、`thinking_prefix_mismatch_dropped`、`dangling_tool_use`、`invalid_tool_arguments`。其余记录形态不变；「恢复充分性」判据（仅凭 JSONL 重建请求）在本方言下成立——canonical input 是唯一事实源，翻译确定。
 
-## 3. 未验证清单（每项对应探针）
+## 3. 未验证清单（每项对应探针；2026-12-09 探针结果回填）
 
-| # | 未验证事项 | 影响 | 探针 |
+> 探针由 Alex 本人用自己的 Key 跑（agent 未接触 Key），读数已脱敏，证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/anthropic-wire-dec08/P1…P9/`（`result.json` + 每次请求的 `*.request.json` / `*.response.txt` / `*.meta.json`）；汇总 `SUMMARY.md` 同目录。**Anthropic 侧读数全部经 Alex 的中转网关（F25），不是直连官方端点。**
+
+| # | 事项 | 状态 | 观测（探针） |
 |---|---|---|---|
-| U1 | `anthropic-version: 2026-10-21` 在官方端点被接受 | D3 版本常量 | P1 |
-| U2 | MiniMax 接受 `x-api-key` 与 `anthropic-version` 头 | D3 | P5 |
-| U3 | （合并入 U2）MiniMax 对 `thinking.display` 的态度——本 change 对 generic 不发该字段，无需验证 | — | — |
-| U4 | MiniMax-M4 对顶层 `cache_control` 是接受 / 忽略 / 拒绝 | D7（缺省已裁决为开；若被拒须停下上报） | P7 |
-| U5 | MiniMax-M4 在 Anthropic 兼容端点上是否被动缓存（F22 文档冲突） | cache% 读数的预期 | P7 |
-| U6 | MiniMax-M4 接受的 `max_tokens` 上限，32000 是否被拒 | D12 缺省值 | P8 |
-| U7 | MiniMax 流式 `message_start` / `message_delta` 的 usage 字段形态 | D8 | P5（录原始 SSE） |
-| U8 | MiniMax 多轮 thinking 签名回放被接受、`display` 之外的穿插形态 | D6 | P6 |
-| U9 | Opus 5.5 前缀校验失败时是 400 还是静默放行 | D10（证据留档） | P4 |
-| U10 | MiniMax 超窗错误文案 | D9 特征串 | 不探（成本），首次遇到补 |
-| U11 | 命名调用在 Opus 5.5 上的耗时（20 秒超时是否够） | D11 | P9 |
-| U12 | 空 `tools` 数组 / 空 `tool_result.content` / 仅含思考块的 assistant 消息被接受与否 | D4、D5（本方案已规避：省略 / 省略 / 整条省略） | P2（变体） |
-| U13 | `at` 位置模型是否足以通过 Opus 5.5 的顺序校验（并行调用 + 进度更新块） | D6、升级项 A | P2 |
+| U1 | `anthropic-version: 2026-10-21` 被接受 | **已解决（经网关）** | P1 / P3 等全部 200；直连 api.anthropic.com 未验证（网关可能不校验该头） |
+| U2 | MiniMax 接受 `x-api-key` 与 `anthropic-version` 头 | **已解决** | P5：x-api-key / Bearer × 带 / 不带版本头，四种组合全 200，`anthropic-version` 可省 |
+| U3 | MiniMax 对 `thinking.display` 的态度 | 不需要 | 本 change 对 generic 不发该字段 |
+| U4 | MiniMax-M4 对顶层 `cache_control` 接受 / 忽略 / 拒绝 | **已解决：接受（200）** | P7：B1 / B2 均 200；读数与 A2 相同 ⇒ 字段无额外效果但无害，**缺省开不冲突**（停手规则未触发） |
+| U5 | MiniMax-M4 是否被动缓存 | **已解决：是** | P7：A1 `cache_read` 180、A2 2624（不带字段）；B1 / B2 2624；P5 / P8 短前缀也有 128 / 192。MiniMax **从不报告** `cache_creation_input_tokens` |
+| U6 | M4 的 `max_tokens` 上限，32000 是否被拒 | **已解决：32000 被接受** | P8 `max32000` 200；D12 缺省 32000 保持 |
+| U7 | MiniMax 流式 usage 字段形态 | **已解决** | F28；P5 / P7 / P8 原始 SSE |
+| U8 | MiniMax 多轮 thinking 签名回放被接受 | **未验证（探针没有走到）** | P6 turn1 无思考块（M4 按需思考，只发了两个并行 `tool_use`），turn2 / turn3 回带的是无思考块的历史 ⇒ 200 只证明「并行工具往返 + 无思考块」可用。M4 的思考块**带 signature**（P5 的 Bearer 无版本头那次有 `signature_delta`），回放是否被接受仍待一个能诱发思考的补跑（tasks 8.11） |
+| U9 | Opus 5.5 前缀校验失败是 400 还是静默放行 | **未验证（探针没有走到）** | P4 turn1 无思考块（只有一个 `tool_use`），前缀校验只作用于思考块 ⇒ 「改 tools 后 200」**不回答 U9**；且结果来自网关。只能当作「无思考块的历史上改 tools 不被拒」的证据 |
+| U10 | MiniMax 超窗错误文案 | 未验证（未探） | 沿用并集表 + 诊断落盘，首次真实遇到时补特征串 |
+| U11 | 命名调用耗时（20 秒超时是否够） | **已解决：远低于 20 秒** | P9（各 3 次，带 adaptive thinking + effort）：Opus 5.5 1.66–2.43 s（首字节 1.50–2.23 s）、Haiku 5.5 1.31–1.48 s（1.10–1.28 s）、M4 0.70–0.98 s（0.49–0.83 s）；Opus 5.5 的数据经网关 |
+| U12 | 空 `tools` / 空 `tool_result.content` / 仅含思考块的 assistant 消息 | **部分解决** | P2：空 `tool_result.content` ⇒ 200（经网关）；空 `tools` 本方案省略；仅思考块的 assistant 消息 n/a（turn1 无思考块），本方案整条省略，不依赖 |
+| U13 | `at` 位置模型能否通过 Opus 5.5 的顺序校验 | **未验证（探针没有走到）** | P2 turn1 只有两个并行 `tool_use`、没有思考块 ⇒ turn2 回带等于无思考块往返 ⇒ 200 不构成证据；P1 有思考块但只做了单轮 |
+
+**其余已确认的事实**（不在原 U 清单）：官方 SSE 形态经网关一致（F25）；`message_start.usage` 在网关上只是估算、终态 `message_delta` 才是真值（F26，印证 D8）；网关错误体非 Anthropic 形状（F27，映射核对见 §4.5）；顶层 `cache_control` 在 Opus 5.5（网关）上有效——P3：不带 ⇒ `cache_creation 0 / cache_read 0`，带 ⇒ 首次 `cache_creation 5732`、第二次 `cache_read 5732`（Alex 缓存裁决第 1 条的字段形态得到验证）；`stop_reason: "max_tokens"` 形态（P8，M4）：流里 `message_delta.delta.stop_reason` 为 `max_tokens`，被截断的 thinking 块无 signature。
 
 ## 4. 测试与证据计划
 
@@ -238,8 +248,29 @@ mock 在 client 之上，不走翻译层，只能验 canonical 形态：fixture 
 **Alex 必须提供**（脚本只读环境变量，不写盘、不进仓库、不进日志）：
 
 1. `LUMIR_PROBE_ANTHROPIC_KEY`：Anthropic Console 的 API Key，所属工作区能调用 `claude-opus-5-5`；P9 另需 `claude-haiku-5-5`（对照命名调用耗时）。按模型总览的单价（Opus 5.5 输入 $4 / 输出 $20 每 MTok，[Models overview](https://platform.claude.com/docs/en/models/overview)）估算，P1–P4、P8、P9 合计在数万 tokens 量级，成本上界 **未验证**，建议给该 Key 设 ≤ 5 美元的额度上限。
-2. `LUMIR_PROBE_MINIMAX_KEY` 与 `LUMIR_PROBE_MINIMAX_BASE`：MiniMax 的 API Key（能调用 `MiniMax-M4`）与它所属平台的 Anthropic 兼容 Base URL（文档给的是 `https://api.minimax.cn/anthropic`；国际站是否另有域名**未验证**，请按你的账号实际填）。P5–P8 合计成本未验证（M4 单价本轮未抓到），同样建议设额度上限。
+2. `LUMIR_PROBE_MINIMAX_KEY` 与 `LUMIR_PROBE_MINIMAX_BASE`：MiniMax 的 API Key（能调用 `MiniMax-M4`）与它所属平台的 Anthropic 兼容 Base URL（文档给的是 `https://api.minimax.cn/anthropic`；**2026-12-09 实测** Alex 的中国站账号可用 `https://api.minimaxi.com/anthropic`，同一把 Key 打 `api.minimax.cn/anthropic` 返回 401，故以账号所在站点为准；国际站域名如 `api.minimax.io` 未验证）。P5–P8 合计成本未验证（M4 单价本轮未抓到），同样建议设额度上限。
 3. 真机 dogfood 阶段（实现之后，不属于探针）：在设置面板添加两条 provider——`anthropic` 预设（Key + 模型清单 `claude-opus-5-5`，声明 `effort: true`、`vision: true`、`window: 1000000`）与 `generic` 预设（Base URL = 上面的 MiniMax 地址、Wire 方言 = `anthropic_messages`、模型 `MiniMax-M4` 同样声明）。改 `~/.config/lumir` 前按惯例先备份；探针本身不碰该目录。
+
+### 4.5 2026-12-09 真实端点探针读数（Alex 本人执行；Anthropic 侧经中转网关）
+
+证据：`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/anthropic-wire-dec08/`（`P1`…`P9` 各含 `result.json`、`*.request.json`（密钥已脱敏）、`*.response.txt`、`*.meta.json`；`SUMMARY.md` 为逐项汇总）。执行者：Alex（agent 全程没有接触 Key）。
+
+| 探针 | 目标端点 | 读数 |
+|---|---|---|
+| P1 | Opus 5.5（**网关**） | 200；SSE 事件 `message_start` / `ping` / `content_block_*` / `message_delta` / `message_stop`；thinking 块带 `signature`（`signature_delta`）；终态 usage `input_tokens 1949 / output_tokens 19`（`message_start` 估算为 25）；`stop_reason: end_turn` |
+| P2 | Opus 5.5（网关） | turn1 两个并行 `tool_use`（**无思考块**）；turn2 原样回带 200；空 `tool_result.content` 200；仅思考块的 assistant 消息 n/a |
+| P3 | Opus 5.5（网关） | 不带 `cache_control`：两次 `cache_creation 0 / cache_read 0`（`input_tokens 5750`）；带顶层 `cache_control`：首次 `cache_creation 5732 + input 18`，第二次 `cache_read 5732 + input 18`（`cache_creation:{ephemeral_5m_input_tokens}` 子对象在场） |
+| P4 | Opus 5.5（网关） | turn1 单个 `tool_use`（**无思考块**）；tools 不变 200；改一个 tool 描述词后仍 200，无报错。**不回答 U9**（历史里没有思考块，前缀校验没有对象） |
+| P5 | MiniMax-M4（`api.minimaxi.com/anthropic`） | `x-api-key` / Bearer × 带 / 不带 `anthropic-version` 四种组合全 200；四次里只有一次带 thinking 块（带 signature） |
+| P6 | M4 | turn1 两个并行 `tool_use`（无思考块）；turn2 / turn3 回带 200 |
+| P7 | M4 | 顶层 `cache_control` 被接受（200）；被动缓存已生效；`cache_creation` 恒 0。首次运行脚本退出码 4 是**探针脚本的误报**（当时两组都 401，前提不成立）；lead 已修 `P7.mjs`（加前提检查：不带字段的 A1 失败即退出 1，不判停手），修后重跑结果见上，**停手规则未真正触发** |
+| P8 | M4 + 网关 | `max_tokens 32000` 200；base64 图片 200；`max_tokens 16` ⇒ `stop_reason: max_tokens`、被截断的 thinking 块无 signature；MiniMax 401 / 400 错误体形状见 F23 行；网关 401 错误体见 F27 |
+| P9 | Opus 5.5（网关）/ Haiku 5.5（网关）/ M4 | 3 次总耗时：Opus 1.66–2.43 s、Haiku 1.31–1.48 s、M4 0.70–0.98 s，全部远低于命名调用 20 秒超时 |
+
+**网关错误体与 Lumir 映射的核对**（读 `anthropic.rs::anthropic_http_error` + 临时单测实跑，临时测试已撤回，代码未改）：
+- 网关 401 `{"error":{"code":"","message":"Invalid token (request id: …)","type":"new_api_error"}}`：解析出 `code = new_api_error`、`message = "Invalid token (request id: …)"`，`HttpNon2xx(401)`、不可重试、非超限。`new_api_error` 不在 ERROR_COPY ⇒ 面板按既有口径回落显示后端 message，**文案可读、不破**（英文原文，zh 界面也是英文，且不含「检查 API Key」类提示——与官方 `authentication_error` 同样没有专门文案，属既有行为）。
+- 小缺口（P3）：网关的请求 id 在响应头 `x-oneapi-request-id`，不在 `REQUEST_ID_HEADERS` 里（该表目前有 `x-request-id` / `request-id` / `x-msh-request-id` / `x-trace-id` / `trace-id`），体内也没有 `request_id` 键 ⇒ `TurnError.request_id = None`。id 仍在 `message` 文本与 `raw_body` 里，用户看得到、留存也有，只是结构化字段为空。一行即可补（把 `x-oneapi-request-id` 加进表），本次任务按约定不改代码，已上报 lead。
+- MiniMax 401 / 400：`code = authentication_error / invalid_request_error`，message 原文，`request_id` 取头 `trace-id`（在候选表里）或体内 `request_id`，映射正常。
 
 ## 5. 风险
 
@@ -262,3 +293,5 @@ mock 在 client 之上，不走翻译层，只能验 canonical 形态：fixture 
 - **429 额度上限在 HTTP 路径与流内路径的可重试判定不一致**（评审 r1 P3-5）：流内 `error` 事件里带 `details.error_code` 的 `rate_limit_error`（额度上限，官方文档称「keeps failing until access resumes」）判 permanent（D9）；HTTP 非 2xx 的 429 沿用既有 `retryable()`，一律可重试——与 spec「429 可重试」一致。重试是用户手动点「重试」，危害小；后续可把 HTTP 路径也读 `details.error_code` 收口为同一判据（同一语义两处真源，REVIEW.md），本 change 不动。
 - **压缩 / 恢复清零思考下限**（评审 r1 P2-1）：`Session::replace_input` 整体替换历史时同时把 `thinking_floor` 清零（旧下标不再指向原项）；不清零会在压缩后静默丢掉新历史里工具回合内的思考块。
 - **缓存拒绝文案经事件 params 带具体 provider id 与端点原文**（评审 r2 P2-2，取代 r1 时「固定文案写 `<provider id>`」的做法）：`TurnError` 增可选 `params`，`events::error_for_turn` 只在其非空时给 error 事件附 `params` 键（目前仅 `harness_cache_control_rejected` 的 `provider` / `detail`，`detail` 限长 300 字符、抹掉 API Key 原文）；前端 `errorText` 以 D1144 模板（`{provider}` / `{detail}`）插值。其它 code 的事件形态逐字节不变（单测 `error_for_turn` 对照 `error`）。
+- **探针覆盖面的缺口（2026-12-09）**：Opus 5.5 与 MiniMax-M4 在 P2 / P4 / P6 的 turn1 都**没有产出思考块**（模型按需思考，简单的工具调用直接发 `tool_use`），所以「带 signature 的思考块原样回放」「`at` 位置模型」「前缀校验」三件事在真实端点上**都没有被探针走到**（U8 / U9 / U13）。已通过的是：单轮思考块 + signature 的流式形态（P1）、无思考块的并行工具往返（P2 / P6）、空 `tool_result`。补跑需要一个能诱发思考的提示（先要求推理再调用工具），见 tasks 8.11。
+- **经网关的 Anthropic 读数不等于官方端点读数**：网关可能不校验 `anthropic-version`、不执行官方的前缀校验，也改写了 `model` 与 `usage`（F25）。因此 U1 / U12 对官方端点仍是「经网关已通过」。

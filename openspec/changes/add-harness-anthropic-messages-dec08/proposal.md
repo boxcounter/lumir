@@ -12,7 +12,7 @@ Alex 的目标（编排方转述）：让 harness 能接 Anthropic 兼容端点�
 
 事实依据（本轮抓取并存档于 `.local/reviews/propose-anthropic-wire-dec08/sources/`，逐条出处见 design.md §1）：
 - Anthropic 的模型总览把 `claude-opus-5-5` 列为当前主力型号，上下文窗口 1M tokens、最大输出 128K tokens（[Models overview](https://platform.claude.com/docs/en/models/overview)）。
-- MiniMax 的文本生成指南把「Anthropic 兼容」标为「推荐」接口，并说明它「支持 thinking 块、interleaved thinking 等高级特性，是默认推荐路径」；M4 的 Anthropic 兼容 base_url 是 `https://api.minimax.cn/anthropic`（[MiniMax 文本生成指南](https://platform.minimax.cn/docs/guides/text-generation.md)）。
+- MiniMax 的文本生成指南把「Anthropic 兼容」标为「推荐」接口，并说明它「支持 thinking 块、interleaved thinking 等高级特性，是默认推荐路径」；MiniMax 文档给出的 M4 Anthropic 兼容 base_url 是 `https://api.minimax.cn/anthropic`（[MiniMax 文本生成指南](https://platform.minimax.cn/docs/guides/text-generation.md)）；**2026-12-09 真实探针实测**：Alex 的中国站账号可用的是 `https://api.minimaxi.com/anthropic`（200），同一把 Key 打 `https://api.minimax.cn/anthropic` 返回 401，`api.minimax.com` 不解析（后两条是 Alex 的回报，未落证据文件）；国际站域名（如 `api.minimax.io`）本轮未验证。结论：MiniMax 的 base 因账号所在站点而异，必须由用户按自己账号填，不能内置。
 - Anthropic Messages 与既有两档在四处结构性不同：①鉴权用 `x-api-key` + `anthropic-version` 头，不是 `Authorization: Bearer`；②assistant 回合是**有序的内容块列表**（thinking / text / tool_use），不是 Responses 的平铺 item，也不是 chat 的 `reasoning_content` 字符串；③思考块带不可解析的 `signature`，回放时必须原样带回；④缓存要靠请求字段显式开启。这四点决定了它不能靠给 `chat_completions` 加方言字段糊过去，必须是第三档 wire。
 
 先例：已归档的 `add-harness-chat-completions-dialect` 走的是同一条路——会话内部仍存 Responses 形态 item，翻译只发生在发送边界的单一构造点，恢复路径零改动。本 change 沿用该架构，并吸取它的一条教训：归档时 MODIFIED 块漏抄既有正文会静默丢段（`docs/process/openspec-workflow.md`「MODIFIED 是整块替换」一节），本 change 的 MODIFIED 块均由脚本从 living spec 逐字复制再做定点替换，并以 `scripts/docs-check.sh` 的对账门禁兜底。
@@ -104,8 +104,8 @@ v1 处置（design D10）：不改工具注册表语义；遇到 400 `bound to a
 | implemented | 是 | 实现提交 `d129d15f`（主体）…`48e64301`（分支 impl-anthropic-messages-dec08；本记录随其后的收尾提交），**但 tasks §8 真实端点探针 P1–P9 未做（待 Alex 提供 Key），change 不能归档** |
 | released | 否 | 本批不打包 |
 | machine PASS | 是（quick）/ 部分（visual） | `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）`，exit 0；`scripts/gate.sh visual`：`GATE RESULT: 14/15 PASS（SKIP 0）`，exit 1——唯一 FAIL `visual-regression` 内 2 条与本 change 无关的既有 flake（基线提交的 git archive 副本上同一组合命令同样失败）；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-anthropic-messages-dec08/`（`gate/`、`reverse-red-*.txt`、`crosscheck-*`） |
-| native PASS | 否 | 场景 914 / 915 已写并通过静态校验（`run.mjs --check`），**真机 WKWebView 运行未做**（subagent 无 computer use 授权）；真实端点冒烟 P1–P9 待 Key（脚本与对桩 dry-run 证据见 `.local/probes/anthropic-wire-dec08/`） |
-| archived | 否 | 否：待归档（先补齐 §8 与真机场景） |
+| native PASS | 否（部分） | 场景 914 / 915 已写并通过静态校验，**真机 WKWebView 运行未做**（待有 computer use 授权的会话）。**真实端点探针 P1–P9 已于 2026-12-09 由 Alex 本人执行**，读数与证据见 design §3 / §4.5、tasks §8、`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/anthropic-wire-dec08/`（P1–P4 / P8 / P9 的 Anthropic 侧经 Alex 的中转网关，非直连官方端点；P2 / P4 / P6 未走到思考块回放，U8 / U9 / U13 未验证，补跑见 tasks 8.11） |
+| archived | 否 | 否：待归档（还差：真机场景 914 / 915 的 native 运行；tasks 8.11 的思考块回放补跑（证据缺口，是否阻塞归档由 Alex / 编排方裁定）） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
