@@ -57,6 +57,10 @@ const acceptanceQuoteProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_QUOTE
 // 部分语法树 / 块公式的永久真机探针（change fix-block-math-partial-tree-dec05）：只有场景
 // 显式声明 `probe: partial-tree` 时 run.mjs 设该变量；普通 dev 与生产构建看不到端点 / driver。
 const acceptancePartialTree = acceptanceRun && process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE === "1";
+// 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：只有含 `editorWitness` 动作的场景
+// 由 run.mjs 设 `LUMIR_ACCEPTANCE_EDITOR_WITNESS=1` 时才装。生产构建不跑 `configureServer`，
+// 普通 1420 dev 不带该变量，端点与驱动都不存在（与 layout / quote 探针同一注入纪律）。
+const acceptanceEditorWitness = acceptanceRun && process.env.LUMIR_ACCEPTANCE_EDITOR_WITNESS === "1";
 
 function acceptanceImeDriver() {
   let driverReady = false;
@@ -453,6 +457,102 @@ function acceptanceLayoutProbe() {
 }
 
 /**
+ * 编辑器文档见证探针（dev-only，只读）：只读 CM `EditorView.state.doc` 全文 + 主选区 + 输入 route，
+ * 不 dispatch、不改选区、不改文档、不改焦点。端点只在 `LUMIR_ACCEPTANCE_PORT` +
+ * `LUMIR_ACCEPTANCE_EDITOR_WITNESS=1` 时存在（与 layout / quote 探针同一注入纪律）；生产构建不跑
+ * `configureServer`、`apply:"serve"` 保证 `dist/` 零驱动标识。
+ */
+function acceptanceEditorWitnessProbe() {
+  let driverReady = false;
+  let command: unknown = null;
+  let report: { id?: string } | null = null;
+  const json = (res: import("node:http").ServerResponse, status: number, payload: unknown) => {
+    res.statusCode = status;
+    res.setHeader("content-type", "application/json; charset=utf-8");
+    res.setHeader("cache-control", "no-store");
+    res.end(payload === undefined ? "" : JSON.stringify(payload));
+  };
+  const readJson = (req: import("node:http").IncomingMessage) =>
+    new Promise<unknown>((resolve, reject) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 1_000_000) reject(new Error("请求体过大"));
+      });
+      req.on("end", () => {
+        try {
+          resolve(body ? JSON.parse(body) : null);
+        } catch (error) {
+          reject(error);
+        }
+      });
+      req.on("error", reject);
+    });
+
+  return {
+    name: "lumir-acceptance-editor-witness",
+    apply: "serve" as const,
+    transformIndexHtml() {
+      return [
+        {
+          tag: "script",
+          attrs: { type: "module", src: "/scripts/acceptance/driver/editor-witness-driver.mjs" },
+          injectTo: "body" as const,
+        },
+      ];
+    },
+    configureServer(server: { middlewares: { use: (path: string, handler: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void) => void } }) {
+      server.middlewares.use("/__lumir-acceptance-editor-witness", (req, res) => {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        const pathname = url.pathname;
+        if (req.method === "GET" && pathname === "/ready") return json(res, 200, { ready: driverReady });
+        if (req.method === "POST" && pathname === "/ready") {
+          driverReady = true;
+          return json(res, 204, undefined);
+        }
+        if (req.method === "GET" && pathname === "/command") {
+          return command === null ? (res.statusCode = 204, res.end()) : json(res, 200, command);
+        }
+        if (req.method === "POST" && pathname === "/command") {
+          void readJson(req).then(
+            (payload) => {
+              const body = payload as { id?: unknown; route?: unknown } | null;
+              const routes = ["cgevent", "press_key", "type_text"];
+              if (!body || typeof body.id !== "string" || body.id === "" || !routes.includes(body.route as string)) {
+                return json(res, 400, { error: "命令需要 id（非空字符串）与 route（cgevent / press_key / type_text）" });
+              }
+              command = { id: body.id, route: body.route };
+              return json(res, 202, { accepted: true });
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        if (req.method === "POST" && pathname === "/report") {
+          void readJson(req).then(
+            (payload) => {
+              const body = payload as { id?: unknown } | null;
+              if (!body || typeof body.id !== "string") return json(res, 400, { error: "报告需要 id" });
+              report = body as { id?: string };
+              return json(res, 204, undefined);
+            },
+            (error) => json(res, 400, { error: String(error?.message ?? error) }),
+          );
+          return;
+        }
+        if (req.method === "GET" && pathname === "/report") {
+          const id = url.searchParams.get("id");
+          if (report && report.id === id) return json(res, 200, report);
+          return json(res, 404, { error: "report not found" });
+        }
+        return json(res, 404, { error: "not found" });
+      });
+      console.log("[vite] 验收编辑器文档见证探针已装入（/__lumir-acceptance-editor-witness）");
+    },
+  };
+}
+/**
  * 部分语法树 / 块公式的只读真机探针（change fix-block-math-partial-tree-dec05）。
  * driver 在 head-prepend 注入（先于 boot），记录首次 load 事务、树覆盖事务与选择事务；
  * 报告固定写 `<XDG_CONFIG_HOME>/lumir/acceptance/partial-tree/partial-tree.jsonl`，由场景用
@@ -581,6 +681,7 @@ export default defineConfig({
     ...(acceptanceScrollProbe ? [acceptanceScrollProbeDriver()] : []),
     ...(acceptanceQuoteProbe ? [acceptanceQuoteProbeDriver()] : []),
     ...(acceptancePartialTree ? [acceptancePartialTreeProbe()] : []),
+    ...(acceptanceEditorWitness ? [acceptanceEditorWitnessProbe()] : []),
   ],
   server: {
     port: 1420,

@@ -79,6 +79,33 @@ test("layoutProbe 命令非法时不下发（InfraError 前置）", async () => 
   });
 });
 
+test("生产反向断言：layout / editor-witness 探针只在 serve + env 双开时注入（release dist 零标识）", async () => {
+  const src = await readFile(new URL("../../../vite.config.ts", import.meta.url), "utf8");
+  const gates = [
+    { name: "Layout", env: "LAYOUT", fn: "LayoutProbe", plugin: "lumir-acceptance-layout", driver: "/scripts/acceptance/driver/layout-probe-driver.mjs" },
+    { name: "EditorWitness", env: "EDITOR_WITNESS", fn: "EditorWitnessProbe", plugin: "lumir-acceptance-editor-witness", driver: "/scripts/acceptance/driver/editor-witness-driver.mjs" },
+  ];
+  for (const { name, env, fn, plugin, driver } of gates) {
+    // 门：acceptanceRun（= LUMIR_ACCEPTANCE_PORT 在场）与显式 env=1 双开，普通 1420 dev 不可见。
+    assert.ok(
+      src.includes(`const acceptance${name} = acceptanceRun && process.env.LUMIR_ACCEPTANCE_${env} === "1";`),
+      `acceptance${name} 门必须写成 acceptanceRun && env===1（漏掉 env 会让普通 dev 看到端点）`,
+    );
+    // 注册：条件表达式，只有门开才装插件。
+    assert.ok(
+      src.includes(`...(acceptance${name} ? [acceptance${fn}()] : []),`),
+      `acceptance${fn}() 必须按 ...(acceptance${name} ? [...] : []) 注册（条件关闭时零插件）`,
+    );
+    // 插件体：apply:"serve"（生产构建不跑 configureServer）+ 注入驱动脚本 + 挂端点。
+    const start = src.indexOf(`function acceptance${fn}()`);
+    assert.ok(start >= 0, `找不到 function acceptance${fn}()`);
+    const next = src.indexOf("function ", start + 1);
+    const body = src.slice(start, next < 0 ? undefined : next);
+    assert.ok(body.includes('apply: "serve" as const'), `${plugin} 必须 apply:"serve"（release dist 零驱动标识的结构保证）`);
+    assert.ok(body.includes(driver), `${plugin} 必须注入 ${driver}`);
+  }
+});
+
 test("layoutProbe 报告落隔离 env：<envHome>/lumir/acceptance/layout/<id>.jsonl", async () => {
   await withEnv(async (dir) => {
     const report = { id: "run-layout-1", line: 2, row_count: 3, wrapped: true };

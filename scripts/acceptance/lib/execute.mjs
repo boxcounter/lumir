@@ -63,6 +63,7 @@ import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
 import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
+import { EDITOR_WITNESS_ROUTES, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
@@ -182,6 +183,10 @@ export const ACTIONS = new Set([
   // 消息摘录片段跳回的真实 WKWebView Range 几何（change fix-message-quote-fragment-dec02）：
   // 只读卡片摘录对应的 Range 与 transcript 客户盒的相对几何；报告写隔离 env。
   "quoteProbe",
+  // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：读当次 WKWebView 的
+  // `view.state.doc`（⌘S 保存链路读的同一份 source of truth）；报告写隔离 env，场景用
+  // file.jsonl 断言，用于区分视图 / 源码发散的三类根因。
+  "editorWitness",
   // 首启验收的首个 vault 打开（change add-first-run-onboarding-nov25）：只在验收实例的
   // Vite 注入桥里跑，内部走 switchToVault 完整链路；不重启、不 reload。
   "vaultOpenPath",
@@ -854,6 +859,25 @@ export function checkScenario(scenario) {
           if (spec.fullyVisible !== undefined && typeof spec.fullyVisible !== "boolean") {
             push(`${at} do=quoteProbe 的 quote.fullyVisible 需要布尔`);
           }
+        }
+      }
+    }
+    if (step.do === "editorWitness") {
+      const spec = step.witness;
+      const validShape = isPlainTable(spec) && typeof spec.tag === "string" && spec.tag !== "";
+      if (!validShape) {
+        push(`${at} do=editorWitness 需要 witness 对象 { tag, route }（tag 非空字符串，报告文件名 = <tag>.jsonl）`);
+      } else {
+        for (const key of Object.keys(spec)) {
+          if (!["tag", "route"].includes(key)) {
+            push(`${at} do=editorWitness 的 witness.${key} 未知键（拼错即静默不生效，允许：tag / route）`);
+          }
+        }
+        if (!EDITOR_WITNESS_ROUTES.has(spec.route)) {
+          push(
+            `${at} do=editorWitness 的 witness.route 需要 ${[...EDITOR_WITNESS_ROUTES].map((r) => JSON.stringify(r)).join(" / ")}` +
+              "（照实登记上一步编辑的输入通道）",
+          );
         }
       }
     }
@@ -4923,6 +4947,32 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
             `（引文 ${report.quote_top}..${report.quote_bottom}，transcript 高 ${report.transcript_height}）。`,
         );
       }
+      return;
+    }
+    // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：给「视图 / 源码发散」缺陷
+    // 一个机器读数。动作内只写报告（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），判据全部
+    // 由场景用 file.jsonl 断言——每个编辑步后分别断 AX 值 / CM doc / dirty 标记 / ⌘S 磁盘，FAIL 形态自分类。
+    case "editorWitness": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=editorWitness 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const spec = step.witness ?? {};
+      await waitEditorWitnessReady(10_000);
+      await sendEditorWitnessCommand({ id: spec.tag, route: spec.route });
+      const report = await waitEditorWitnessReport(spec.tag, 20_000);
+      if (report.fatal) {
+        throw new InfraError(`editorWitness fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
+      }
+      const file = await writeEditorWitnessReport(spec.tag, report);
+      evidence.record({
+        kind: "note",
+        text:
+          `editorWitness ${spec.tag}（route=${report.route}）：doc ${report.doc_len} 字符 / ${report.lines} 行，` +
+          `selection [${report.from},${report.to}] head=${report.head}，报告 ${path.relative(ctx.repoRoot, file)}`,
+      });
       return;
     }
     case "quitApp": {
