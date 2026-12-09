@@ -34,6 +34,10 @@
 //! cli_run 的超时（change fix-cli-run-timeout-whole-call-dec08）：60 秒是**整次调用**的截止时间，
 //! 同时约束「直接子进程退出」与「两条输出管道读到 EOF」；子进程自成进程组（unix），超时对整组
 //! `killpg`，读线程只经通道回传、主路径从不 join——握着管道的后台孙进程拖不住调用。
+//!
+//! cli_run 的停止（change fix-cli-run-stop-dec09）：`aborted()` 翻真时与超时共用同一条清理路径——
+//! 立即对整组 `killpg` 并回收，回送 `turn_aborted`，而不是等满 60 秒超时。轮询节奏与超时循环同
+//! 一个 20ms 主循环。
 
 use std::io::Read;
 use std::path::{Component, Path};
@@ -534,7 +538,7 @@ pub fn execute_with_revision(
     args: &serde_json::Value,
     ctx: &ToolContext,
     revision: Option<&str>,
-    _aborted: &dyn Fn() -> bool,
+    aborted: &dyn Fn() -> bool,
 ) -> ToolOutput {
     match name {
         "vault_read" => vault_read(args, ctx),
@@ -545,7 +549,7 @@ pub fn execute_with_revision(
         "vault_move" => vault_move(args, ctx),
         "vault_delete" => vault_delete(args, ctx),
         "skill_load" => skill_load(args, ctx),
-        "cli_run" => cli_run(args, ctx),
+        "cli_run" => cli_run(args, ctx, aborted),
         // 调度工具（change add-cron-conversational-registration）：执行侧只做参数 → 草稿的
         // 映射与回执整形，校验 / 落盘 / 重载都在端口实现里（`cron.rs` + `lib.rs`）。
         "cron_task_create" => cron_task_create(args, ctx),
@@ -1526,13 +1530,19 @@ fn merge_paths(resolved: Option<&str>, inherited: Option<&str>) -> Option<String
     Some(segments.join(":"))
 }
 
-fn cli_run(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
-    cli_run_within(args, ctx, CLI_TIMEOUT_MS)
+fn cli_run(args: &serde_json::Value, ctx: &ToolContext, aborted: &dyn Fn() -> bool) -> ToolOutput {
+    cli_run_within(args, ctx, CLI_TIMEOUT_MS, aborted)
 }
 
 /// `cli_run` 的实现体；`timeout_ms` 是整次调用的截止时间（生产恒为 [`CLI_TIMEOUT_MS`]，参数化只为
-/// 让测试用短超时覆盖「孙进程握管道」路径，不对模型暴露）。
-fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128) -> ToolOutput {
+/// 让测试用短超时覆盖「孙进程握管道」路径，不对模型暴露）。`aborted` 是「本轮已停止」的判据——
+/// 翻真即与超时共用同一条清理路径（[`kill_cli_process_group`]），立即回送 `turn_aborted`。
+fn cli_run_within(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+    timeout_ms: u128,
+    aborted: &dyn Fn() -> bool,
+) -> ToolOutput {
     let input = match parse_args::<CliArgs>(args) {
         Ok(input) => input,
         Err(output) => return output,
@@ -1637,6 +1647,19 @@ fn cli_run_within(args: &serde_json::Value, ctx: &ToolContext, timeout_ms: u128)
         }
         if child_exited && open_streams == 0 {
             break;
+        }
+        // 停止检查点（change fix-cli-run-stop-dec09）：`aborted()` 翻真即与超时共用同一条清理
+        // 路径（killpg 整组 + 回收），立即回送 `turn_aborted`——不必等满 60 秒超时。轮询节奏与
+        // 超时循环同源（同一个 20ms 主循环，`rx.recv_timeout` 每圈只等一个 [`CLI_POLL_INTERVAL`]）。
+        if aborted() {
+            kill_cli_process_group(&mut child);
+            return ToolOutput::err(
+                "turn_aborted",
+                format!(
+                    "本轮已停止，已终止 {}（含它启动的整个进程组）",
+                    input.command
+                ),
+            );
         }
         if started.elapsed().as_millis() > timeout_ms {
             let status = kill_cli_process_group(&mut child);
@@ -2358,7 +2381,7 @@ mod tests {
         let (root, policy) = fixture_vault("cli-cwd");
         let ctx = ctx(&root, &policy, &[]);
         let before = std::env::current_dir().unwrap();
-        let out = cli_run(&serde_json::json!({"command": "pwd"}), &ctx);
+        let out = cli_run(&serde_json::json!({"command": "pwd"}), &ctx, &|| false);
         assert!(out.succeeded(), "{out:?}");
         let printed = out.value["stdout"].as_str().unwrap().trim().to_string();
         assert_eq!(
@@ -2370,6 +2393,7 @@ mod tests {
         let out = cli_run(
             &serde_json::json!({"command": "printenv", "args": ["PWD"]}),
             &ctx,
+            &|| false,
         );
         assert!(out.succeeded(), "{out:?}");
         assert_eq!(
@@ -2392,7 +2416,7 @@ mod tests {
         let before = std::env::current_dir().unwrap();
         for (root, policy) in [(&root_a, &policy_a), (&root_b, &policy_b)] {
             let ctx = ctx(root, policy, &[]);
-            let out = cli_run(&serde_json::json!({"command": "pwd"}), &ctx);
+            let out = cli_run(&serde_json::json!({"command": "pwd"}), &ctx, &|| false);
             assert!(out.succeeded(), "{out:?}");
             let printed = out.value["stdout"].as_str().unwrap().trim().to_string();
             assert_eq!(
@@ -3147,12 +3171,14 @@ mod tests {
         let out = cli_run(
             &serde_json::json!({"command": "echo", "args": ["hi"]}),
             &ctx,
+            &|| false,
         );
         assert!(out.succeeded(), "{out:?}");
         assert_eq!(out.value["stdout"].as_str().unwrap().trim(), "hi");
         let out = cli_run(
             &serde_json::json!({"command": "definitely-not-a-real-cmd-xyz"}),
             &ctx,
+            &|| false,
         );
         assert!(!out.succeeded());
         assert_eq!(out.value["code"], "cli_spawn_failed");
@@ -3253,7 +3279,7 @@ mod tests {
         pid_alive(pid)
     }
 
-    /// 以 `sh -c <script>` 跑一次 cli_run_within，返回结果与耗时。
+    /// 以 `sh -c <script>` 跑一次 cli_run_within（aborted 恒假），返回结果与耗时。
     #[cfg(unix)]
     fn run_sh(
         root: &Path,
@@ -3261,12 +3287,25 @@ mod tests {
         script: &str,
         timeout_ms: u128,
     ) -> (ToolOutput, std::time::Duration) {
+        run_sh_with_aborted(root, policy, script, timeout_ms, &|| false)
+    }
+
+    /// 同 [`run_sh`]，但带可翻转的 `aborted` 判据（停止路径的测试用）。
+    #[cfg(unix)]
+    fn run_sh_with_aborted(
+        root: &Path,
+        policy: &IgnorePolicy,
+        script: &str,
+        timeout_ms: u128,
+        aborted: &dyn Fn() -> bool,
+    ) -> (ToolOutput, std::time::Duration) {
         let ctx = ctx(root, policy, &[]);
         let started = std::time::Instant::now();
         let out = cli_run_within(
             &serde_json::json!({"command": "sh", "args": ["-c", script]}),
             &ctx,
             timeout_ms,
+            aborted,
         );
         (out, started.elapsed())
     }
@@ -3574,6 +3613,103 @@ mod tests {
         assert!(
             pid_alive(grandchild.pid),
             "已释放管道的后台进程不在清理范围内（KillOnDrop 收尾）"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ---- cli_run 停止（change fix-cli-run-stop-dec09）----
+    //
+    // `aborted()` 翻真即与超时共用同一条清理路径（killpg 整组 + 回收），回送 `turn_aborted`。
+    // 夹具沿用超时测试的约定：`child.pid` = 直接子进程 pid（也是进程组号），`gc.pid` = 后台孙进程 pid。
+
+    /// 延迟 `delay` 后把停止标志翻真的判据（`Fn`，可喂 `&dyn Fn() -> bool`）。
+    #[cfg(unix)]
+    fn abort_after(delay: std::time::Duration) -> impl Fn() -> bool {
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let setter = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(delay);
+            setter.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        move || flag.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 长命令 + 停止：`aborted()` 在 ~200ms 翻真 ⇒ 立即杀整组、回送 `turn_aborted`，不等到 60 秒超时。
+    /// 直接子进程用 `exec sleep 30`（pid 不变），`child.pid` 因此就是被杀、被回收的那个。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_stop_kills_long_running_command_promptly() {
+        let (root, policy) = fixture_vault("cli-stop-running");
+        let aborted = abort_after(std::time::Duration::from_millis(200));
+        let (out, elapsed) = run_sh_with_aborted(
+            &root,
+            &policy,
+            "echo $$ > child.pid; exec sleep 30",
+            CLI_TIMEOUT_MS,
+            &aborted,
+        );
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "turn_aborted", "{out:?}");
+        assert!(
+            out.value["message"].as_str().unwrap().contains("已停止"),
+            "message 应点明本轮已停止：{out:?}"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "停止必须立即生效，实际 {elapsed:?}"
+        );
+        assert_reaped(read_pid_file(&root, "child.pid"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 握管道的后台孙进程 + 停止：`aborted()` 翻真 ⇒ 整组（直接子进程 + 孙进程）都被清理，
+    /// 不是只杀直接子进程。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_stop_kills_whole_group_with_pipe_holding_descendant() {
+        let (root, policy) = fixture_vault("cli-stop-descendant");
+        let aborted = abort_after(std::time::Duration::from_millis(200));
+        let (out, elapsed) = run_sh_with_aborted(
+            &root,
+            &policy,
+            "sleep 30 & echo $! > gc.pid; echo $$ > child.pid; sleep 30",
+            CLI_TIMEOUT_MS,
+            &aborted,
+        );
+        let mut grandchild = read_grandchild_pid(&root);
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "turn_aborted", "{out:?}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "停止必须立即生效，实际 {elapsed:?}"
+        );
+        assert!(
+            !still_alive_after_grace(grandchild.pid),
+            "孙进程 {} 必须随进程组被清理",
+            grandchild.pid
+        );
+        grandchild.disarm();
+        assert_reaped(read_pid_file(&root, "child.pid"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 反向必红：同一命令但 `aborted` 恒假 ⇒ 停止路径不触发，命令照旧跑到超时才返回 `cli_timeout`。
+    /// 证明「立即返回」确实由 aborted 判据驱动，不是实现里别的副作用。
+    #[cfg(unix)]
+    #[test]
+    fn cli_run_ignored_abort_still_times_out() {
+        let (root, policy) = fixture_vault("cli-stop-ignored");
+        let (out, elapsed) = run_sh(
+            &root,
+            &policy,
+            "echo $$ > child.pid; exec sleep 30",
+            TEST_TIMEOUT_MS,
+        );
+        assert!(!out.succeeded(), "{out:?}");
+        assert_eq!(out.value["code"], "cli_timeout", "{out:?}");
+        assert!(
+            elapsed.as_millis() >= TEST_TIMEOUT_MS,
+            "忽略 aborted 时不得提前返回，实际 {elapsed:?}"
         );
         std::fs::remove_dir_all(&root).ok();
     }
