@@ -42,7 +42,9 @@ steps:
 
   - name: 键入问题文本（图片 + 文本的普通用户消息）
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    # 名字取「占位 | 键入后文本」：AXTextArea 的读屏名随内容变化，只写占位名会在注入中途失配
+    #（2026-12-09 真机首跑实测：typeInNode 回读目标消失）；与 103 / 104 等场景同一写法。
+    target: { role: AXTextArea, name: "问点什么|点击放大验收" }
     text: "点击放大验收"
     expect:
       - label: 问题落在 composer
@@ -180,7 +182,7 @@ steps:
   # 原生激活（Enter / Space 打开遮罩），不得落进 composer 的发送分支。
   - name: 键入草稿哨兵（Enter 若误发会被它判出：发送会清空 composer）
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|点击放大验收|pasted-" }
+    target: { role: AXTextArea, name: "问点什么|点击放大验收|pasted-|DRAFT-KB" }
     text: "DRAFT-KB"
     expect:
       - label: 草稿哨兵落在 composer 编辑器节点（P3-5：作用域判据，不用全树子串）
@@ -209,10 +211,6 @@ steps:
     expect:
       - label: 遮罩打开，放大图是 composer 图片 2（AXImage 名 图片 2：…）
         ax: { has: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: P1-1：Enter 只打开遮罩、不发送——草稿哨兵仍在 composer 编辑器节点
-        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
-      - label: DRAFT-KB 没有进 transcript（发送会把它带进消息气泡）
-        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
       - shot: 07-键盘Enter打开
 
   - name: Esc 关闭，焦点回图片 2 缩略图
@@ -223,6 +221,10 @@ steps:
         ax: { not: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
       - label: 焦点回到触发它的图片 2 缩略图
         ax: { focused: { role: "AXButton", name: "图片 2：pasted-" } }
+      - label: P1-1：Enter 只打开了遮罩、没有发送——草稿哨兵仍在 composer 编辑器节点（遮罩关闭后才读：遮罩打开时页面其余部分对 AX 不可见，2026-12-09 真机实测）
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: P1-1：Enter 只打开了遮罩、没有发送——DRAFT-KB 没有进 transcript（发送会把它带进消息气泡）
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
 
   - name: Space 在图片 2 缩略图上打开遮罩（MUST NOT 发送）
     do: key
@@ -230,10 +232,6 @@ steps:
     expect:
       - label: Space 打开遮罩（图片 2 的 AXImage）
         ax: { has: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: Space 后草稿哨兵仍在 composer 编辑器节点
-        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
-      - label: Space 后 DRAFT-KB 仍未进 transcript
-        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
 
   - name: Esc 关闭后再次 Enter：仍是打开遮罩（不是发送）
     do: key
@@ -241,16 +239,16 @@ steps:
     expect:
       - label: 遮罩关闭、焦点回图片 2 缩略图
         ax: { focused: { role: "AXButton", name: "图片 2：pasted-" } }
+      - label: Space 后草稿哨兵仍在 composer 编辑器节点（遮罩关闭后才读：遮罩打开时页面其余部分对 AX 不可见，2026-12-09 真机实测）
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: Space 后DRAFT-KB 没有进 transcript（发送会把它带进消息气泡）
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
   - name: 第二次 Enter
     do: key
     key: enter
     expect:
       - label: P1-1 回归点：焦点回图片 2 缩略图后再按 Enter 仍打开遮罩
         ax: { has: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
-      - label: 草稿哨兵第二次仍未被发送
-        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
-      - label: 第二次 Enter 后 DRAFT-KB 仍未进 transcript
-        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
       - shot: 08-键盘Space与重复Enter
 
   - name: Esc 关闭（回到 `@` / `×` 的鼠标判据）
@@ -259,6 +257,10 @@ steps:
     expect:
       - label: 遮罩关闭
         ax: { not: "/AXImage \\(图片 2：pasted-[0-9a-f]{16}\\.webp\\)/" }
+      - label: 第二次 Enter 后草稿哨兵仍在 composer 编辑器节点（遮罩关闭后才读：遮罩打开时页面其余部分对 AX 不可见，2026-12-09 真机实测）
+        node: { role: AXTextArea, name: "DRAFT-KB", present: true }
+      - label: 第二次 Enter 后DRAFT-KB 没有进 transcript（发送会把它带进消息气泡）
+        node: { role: AXStaticText, name: "DRAFT-KB", present: false }
   - name: ④ 单击图片 2 的 `@`（composer 第二张卡；编号 2）
     do: click
     target: { role: AXButton, name: "插入图片引用", nth: 1 }

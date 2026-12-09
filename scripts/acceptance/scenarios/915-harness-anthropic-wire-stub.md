@@ -55,7 +55,7 @@ steps:
       - label: 思考块签名原样进入留存（桩发出的第一个签名）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"signature":"SIG-STUB-0001==".*$/' }
       - label: 第二次 llm_request 的 input 带回该思考块（canonical 形态，载荷在 reasoning 项里）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_request".*"anthropic":\\{"blocks":.*"signature":"SIG-STUB-0001==".*$/' }
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_request".*"anthropic":\{"blocks":.*"signature":"SIG-STUB-0001==".*$/' }
       - label: generic 缺省缓存开（Alex 2026-12-08「默认开。」）：桩因此回非零缓存写读数，usage 留存 cache_write_tokens 非零
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"cache_write_tokens":[1-9][0-9]*.*$/' }
 
