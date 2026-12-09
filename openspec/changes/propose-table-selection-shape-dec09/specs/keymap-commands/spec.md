@@ -113,7 +113,7 @@ MUST 钳到移动方向一侧的可见边界（前进 → 区间右端 = 正文�
 
 grid 表格行与跨块级 replace widget 是两条显式例外：表格行不采用行边界落点，仍按 `⌃N` 的表格行路由与 cell 吸附逐行推进（表格行不参与列表缩进行集），两端分属同表不同 cell 时选区形状即为 cell 矩形（每步一行、列不变；离开表格那一步起按跨表格边界选区处置）；跨块级 replace widget 时仍钳到行进方向上最近的可见源码行、揭示该块、MUST NOT 停在渲染态块边界、MUST NOT 一次跨过整块。隐藏 replace 邻接位的展示侧 assoc、坐标退化回退与 `scrollIntoView` 传 SelectionRange 的口径不变；列表项的隐藏 marker / 续行缩进位于行首时，落点仍是该逻辑行行首，展示侧 assoc 按可见侧判定，MUST NOT 为规避坐标退化把落点推进目标行内——普通行一旦推进目标行内，该行就会进入 TAB 行集。
 
-选区呈现 SHALL 只由 `drawSelection()` 按 `EditorState.selection` 绘制：band SHALL 逐字符等于 state 选区，MUST NOT 扩到整行、MUST NOT 在选区外出现底色、MUST NOT 由扩选命令补画。被选区完整覆盖的逻辑行（含其全部软折行）SHALL 整行上色，MUST NOT 只覆盖首屏行；anchor 所在行按 anchor 到 head 的普通字符区间只覆盖这一段，MUST NOT 为「对齐 TAB」而越过 anchor 补齐整行。
+线性形状的选区呈现 SHALL 只由 `drawSelection()` 按 `EditorState.selection` 绘制：band SHALL 逐字符等于 state 选区，MUST NOT 扩到整行、MUST NOT 在选区外出现底色、MUST NOT 由扩选命令补画。含 cell 矩形或整行吸附的形状按 editor-live-preview「选区形状：线性范围与 cell 矩形」的绘制合同呈现（表格行上整格着色、不画线性 band），着色同样只由形状驱动的绘制层产出，MUST NOT 由扩选命令补画（change propose-table-selection-shape-dec09）。被选区完整覆盖的逻辑行（含其全部软折行）SHALL 整行上色，MUST NOT 只覆盖首屏行；anchor 所在行按 anchor 到 head 的普通字符区间只覆盖这一段，MUST NOT 为「对齐 TAB」而越过 anchor 补齐整行。
 
 从逻辑行**行首**起按 k 次（方向任意，文档首 / 末行无相邻行时除外），选区 SHALL 恰好覆盖 k 个完整逻辑行；列表行缩进的操作行集从 state 选区按既有 `touchedLines` 规则导出，SHALL 恰好等于这 k 行——其中可写的列表行按既有行模型各缩进一次（代码块 / 表格 / 非列表行不写），软折行只计一行，MUST NOT 多取或少取一行；一次撤销 SHALL 还原。从行尾 / 行中起点起，anchor 所在行仍按既有 `touchedLines` 规则计入行集，其 band 只覆盖 anchor 到 head 的一段——这是既有选区与行模型口径，本 change MUST NOT 通过扩 band 或改行集来「对齐」。
 
