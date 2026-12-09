@@ -27,6 +27,20 @@ steps:
   - name: ⌃⇧N 扩选（选中含 XML 保留字符的摘录）
     do: keys
     keys: ["ctrl+shift+n"]
+
+  # 浮现是**延迟**的（M541 时机门：键盘选区静默 GESTURE_SETTLE_MS=350ms 后才出钮），`keys` 注入
+  # 返回时（每键后只 sleep 250ms）计时器通常还没到点——紧接着的 `click` 会报「找不到可点节点」，
+  # 而失败证据里那颗钮其实已经在场（2026-12-09 sweep 的 83/85/878 同形；场景 163b 的同一课）。
+  # 等到可观测终态再点，判据不变。
+  - name: 等键盘选区落定、浮动「摘录到对话」钮浮现
+    do: waitFor
+    waitFor:
+      has: ["/AXButton \\(摘录到对话\\)/"]
+    timeoutMs: 10000
+    expect:
+      - label: 浮动「摘录到对话」钮在场（选区建立的正观测）
+        ax: { has: "/AXButton \\(摘录到对话\\)/" }
+
   - name: 点浮动钮把摘录做成卡片
     do: click
     target: { role: AXButton, name: "摘录到对话" }
