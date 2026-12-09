@@ -851,11 +851,11 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 
 > **provider 选项表与 model 选项表的口径（change add-model-automation-settings-oct24 起）**：
 > provider 段是**动态列表**——`harness.providers` 映射里 `configured = true` 的条目 + 当前项，
-> 按预设顺序（`kimi` → `deepseek` → `generic`）再按 id 字典序；mock 按 Alex 裁决「界面上隐藏」
+> 按预设顺序（`kimi` → `deepseek` → `anthropic` → `generic`）再按 id 字典序；mock 按 Alex 裁决「界面上隐藏」
 > 在可选列表层过滤（条目仍在 config 里）。**不再恒列三档**：配置里没声明 / 没配置的 id 不出现，
 > 因此「deepseek 恒在场」这类旧断言会红——写「未声明的 id 不在列表」的负向断言才有区分度。
 > 没有任何可用条目时浮层给空态（一行说明 + 「去设置」动作，D861/D862），不是空列表。
-> `configured` 判据：kimi / deepseek = Key 非空 且 清单非空；generic = 清单非空 且 Base URL
+> `configured` 判据：kimi / deepseek / anthropic = Key 非空 且 清单非空；generic = 清单非空 且 Base URL
 > 非空；mock = fixture 非空（派生读数，MUST NOT 写进 config.json）。
 > model 段**就是声明清单**（M381 config-only）：`kimiModels` 写什么列什么，不写 = 空清单
 > 提示态（D402）——内置 preset 已彻底删除，场景 102 的负向断言钉「不伪造条目」语义。

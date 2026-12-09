@@ -783,7 +783,7 @@ test("设置面板：外部冲突 → 横幅给「重新载入 / 仍然保存」
 
 test("设置面板：装载期被忽略的条目仍可见、只读、诊断挂在该条目上", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
-  const rawMessage = '配置项 harness.providers.legacy.preset 取值 "openai" 非法（可选：kimi、deepseek、generic、mock），已忽略该 provider';
+  const rawMessage = '配置项 harness.providers.legacy.preset 取值 "openai" 非法（可选：kimi、deepseek、anthropic、generic、mock），已忽略该 provider';
   await openSettings(page, {
     snapshot: settingsSnapshot({
       providers: [

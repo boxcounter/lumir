@@ -2592,12 +2592,12 @@ const COPY_TABLE = {
     en: "The provider id is invalid (lowercase letters, digits, - and _ only; no dots; length-limited), so the entry was ignored: rename it and reload",
   },
   D903: {
-    zh: "该 provider 没写 preset，已按 generic 处理：请显式声明 kimi、deepseek、generic 或 mock",
-    en: "This provider has no preset and was treated as generic: declare kimi, deepseek, generic or mock explicitly",
+    zh: "该 provider 没写 preset，已按 generic 处理：请显式声明 kimi、deepseek、anthropic、generic 或 mock",
+    en: "This provider has no preset and was treated as generic: declare kimi, deepseek, anthropic, generic or mock explicitly",
   },
   D904: {
-    zh: "preset 不是字符串或不是合法取值，或 mock 预设被用在非 mock 的 id 上，该 provider 已忽略：可选 kimi、deepseek、generic、mock",
-    en: "The preset isn't a string or isn't a valid value, or the mock preset is used with a non-mock id, so this provider was ignored: choose kimi, deepseek, generic or mock",
+    zh: "preset 不是字符串或不是合法取值，或 mock 预设被用在非 mock 的 id 上，该 provider 已忽略：可选 kimi、deepseek、anthropic、generic、mock",
+    en: "The preset isn't a string or isn't a valid value, or the mock preset is used with a non-mock id, so this provider was ignored: choose kimi, deepseek, anthropic, generic or mock",
   },
   D905: {
     zh: "旧 provider 条目缺少 preset：id 为 kimi、deepseek、mock 的条目已自动补上同名预设，请核对这些条目的协议是否符合预期",
@@ -2612,8 +2612,8 @@ const COPY_TABLE = {
     en: "This OpenAI-compatible provider has an API key or models but no base_url: fill in base_url (this preset has no official URL)",
   },
   D908: {
-    zh: "wire_api 不是字符串时整个 provider 会被忽略；取值非法（可选 responses、chat_completions）时回退为预设的默认协议",
-    en: "A non-string wire_api makes the whole provider ignored; an invalid value (choices: responses, chat_completions) falls back to the preset's default",
+    zh: "wire_api 不是字符串时整个 provider 会被忽略；取值非法（可选 responses、chat_completions、anthropic_messages）时回退为预设的默认协议",
+    en: "A non-string wire_api makes the whole provider ignored; an invalid value (choices: responses, chat_completions, anthropic_messages) falls back to the preset's default",
   },
   D909: {
     zh: "该预设不支持所选的 wire_api，已回退为预设支持的协议",
@@ -2722,8 +2722,8 @@ const COPY_TABLE = {
     en: "An API key is set but no model is declared: declare at least one model or clear the API key before saving",
   },
   D934: {
-    zh: "wire_api 不是字符串或取值非法（可选 responses、chat_completions）：请改正后再保存",
-    en: "wire_api isn't a string or isn't a valid value (choices: responses, chat_completions): fix it before saving",
+    zh: "wire_api 不是字符串或取值非法（可选 responses、chat_completions、anthropic_messages）：请改正后再保存",
+    en: "wire_api isn't a string or isn't a valid value (choices: responses, chat_completions, anthropic_messages): fix it before saving",
   },
   D935: {
     zh: "所选 wire_api 不受该预设支持：请换一个受支持的协议后再保存",
