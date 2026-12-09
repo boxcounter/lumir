@@ -64,8 +64,11 @@ steps:
     target: { role: AXTextArea, name: "问点什么|preserve878" }
     text: "preserve878 keep this question"
 
-  - name: 光标进编辑器（引用卡从正文摘录）
+  # 真实鼠标单击（M669/163b 的通过配方）：坐标点击是进程定向投递，不建立 contenteditable 的
+  # DOM 焦点（2026-12-09 sweep 的 81/83/85/878 同形失败）；real: true 走 CGEvent 真实单击。
+  - name: 光标进编辑器（引用卡从正文摘录；真实鼠标单击建立 DOM 焦点）
     do: clickEditor
+    real: true
   - name: 抢前台
     do: focusWindow
     retries: 4

@@ -10,8 +10,13 @@ config:
     provider: mock
     fixture: "$fixtures/harness-mock-basic.json"
 steps:
-  - name: 把光标放进编辑器第 1 行（键盘注入的前置）
+  # 真实鼠标单击（M669/163b 的通过配方）：DSH 驱动的坐标点击是**进程定向**投递，不产生
+  # WKWebView contenteditable 的真实 DOM mousedown 焦点——AX 会报 focused=AXTextArea，但随后的
+  # ⌃⇧N 键盘扩选落空、浮动钮不浮现（2026-12-09 全量 sweep 的 81/83/85/878 四条同形）。
+  # real: true 走 swift + CGEvent 真实左键单击，同时建立 DOM 焦点 / key window / webview 焦点。
+  - name: 把光标放进编辑器第 1 行（键盘注入的前置；真实鼠标单击建立 DOM 焦点）
     do: clickEditor
+    real: true
     expect:
       - label: 焦点落在编辑器正文里
         ax: { focused: "AXTextArea" }

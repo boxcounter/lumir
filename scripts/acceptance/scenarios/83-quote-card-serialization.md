@@ -10,8 +10,11 @@ config:
     provider: mock
     fixture: "$fixtures/harness-mock-basic.json"
 steps:
-  - name: 把光标放进编辑器第 1 行
+  # 真实鼠标单击（M669/163b 的通过配方）：坐标点击是进程定向投递，不建立 contenteditable 的
+  # DOM 焦点（2026-12-09 sweep 的 81/83/85/878 同形失败）；real: true 走 CGEvent 真实单击。
+  - name: 把光标放进编辑器第 1 行（真实鼠标单击建立 DOM 焦点）
     do: clickEditor
+    real: true
     expect:
       - label: 焦点落在编辑器正文里
         ax: { focused: "AXTextArea" }
@@ -37,7 +40,10 @@ steps:
   - name: 点 composer 确立焦点（AXPress 插卡后渲染层焦点可能仍在编辑器——M501/M500 归因；
       点底部空段落把焦点与 caret 都交给 composer，供随后的素材注入与 Enter 发送）
     do: clickInNode
-    target: { role: AXTextArea, name: "A & B 标题" }
+    # 目标是 **composer 的空输入态**（占位读屏名），不是卡片标题：卡片标题（"A & B 标题"）只出现在
+    # 卡片节点与编辑器正文里，而编辑器自己也是 AXTextArea——按标题找会先命中编辑器、把 caret 点进
+    # 正文（2026-12-09 复核）。composer 此刻无值时 AX 形态是 `AXTextArea (问点什么…)`。
+    target: { role: AXTextArea, name: "问点什么" }
     dy: 0.9
     expect:
       - label: 焦点落在 composer（focused 标记在 AXTextArea 上）

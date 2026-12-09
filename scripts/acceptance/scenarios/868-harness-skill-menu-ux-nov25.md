@@ -150,12 +150,16 @@ steps:
       - label: 候选已关闭
         ax: { not: "AXList (Select a Skill)" }
       - shot: 00b-多候选默认接受首项
+  # preserve-composer（change preserve-composer-across-sessions-nov26）之后，「新建会话」**保留**
+  # 输入区文字：此刻 composer 里还是上一步接受的 "/acc-skill-00"，占位句不在场。定位改成
+  # 「占位句或保留值」双形态；下一步 typeInNode 用 replace: true（先全选再注入）清掉它，
+  # 与「新建会话后是空 composer」的旧假设等价——判据仍只看候选与 ref，不判输入区内容。
   - name: 新建会话，回到长列表导航流程
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 再次聚焦空 composer
+  - name: 再次聚焦 composer（保留的文本由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill-00" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
@@ -163,6 +167,7 @@ steps:
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
     text: "/acc-skill"
+    replace: true
     expect:
       - label: 候选列表与长描述已出现
         ax: { has: "合成 Skill 00 的长描述" }
@@ -203,9 +208,9 @@ steps:
   - name: 新建会话，准备从末项反向导航
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 再次聚焦空 composer
+  - name: 再次聚焦 composer（保留的 "/acc-skill-01" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill-01" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
@@ -213,6 +218,7 @@ steps:
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
     text: "/acc-skill"
+    replace: true
     expect:
       - label: 第二份候选已出现
         ax: { has: "合成 Skill 00 的长描述" }
@@ -255,16 +261,20 @@ steps:
   - name: 新建会话，准备全名接受
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦空 composer
+  - name: 聚焦 composer（保留的 "/acc-skill-10" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill-10" }
   - name: 移开指针，避免指针悬停改变高亮
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 逐字键入完整 Skill 名 acc-skill-05
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/acc-skill-05" }
+    # 定位正则必须同时命中**注入前**（保留值 "/acc-skill-10"）与**注入后**（"/acc-skill-05"）
+    # 两种形态：typeInNode 在注入前就按同一 target 找节点（drive.mjs 的 resolve），
+    # 只写目标值会在保留值形态上「找不到目标节点」。
+    target: { role: AXTextArea, name: "问点什么|/acc-skill-(05|10)" }
     text: "/acc-skill-05"
+    replace: true
     expect:
       - label: 候选仍显示（全名命中不关闭候选）
         ax: { has: "AXList (Select a Skill)" }
@@ -292,16 +302,18 @@ steps:
   - name: 新建会话，准备 Shift+Arrow 原生选区对照
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦 Shift+Arrow 对照 composer
+  - name: 聚焦 Shift+Arrow 对照 composer（保留的 "/acc-skill-05 x" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill-05 x" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 打开 Shift+Arrow 对照候选
     do: typeInNode
+    # 注入前保留值 "/acc-skill-05 x" 与注入后 "/acc-skill" 都命中这一条（子串）。
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
     text: "/acc-skill"
+    replace: true
   - name: Shift+ArrowUp 关闭候选并保留原生扩选
     do: key
     key: "shift+up"
@@ -323,16 +335,18 @@ steps:
   - name: 新建会话，准备 Ctrl+Shift 原生选区对照
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦 Ctrl+Shift 对照 composer
+  - name: 聚焦 Ctrl+Shift 对照 composer（保留的 "z" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|^z$" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 打开 Ctrl+Shift 对照候选
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
+    # 同上：注入前保留值 "z"，注入后 "/acc-skill"。
+    target: { role: AXTextArea, name: "问点什么|/acc-skill|^z$" }
     text: "/acc-skill"
+    replace: true
   - name: Ctrl+Shift+P 关闭候选但保留原生扩选
     do: key
     key: "ctrl+shift+p"
@@ -352,16 +366,18 @@ steps:
   - name: 新建会话，准备 Meta 对照
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦 Meta 对照 composer
+  - name: 聚焦 Meta 对照 composer（保留的 "z" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|^z$" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 打开 Meta 对照候选
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
+    # 注入前是 Ctrl+Shift 段留下的 "z"，注入后是 "/acc-skill"——两态都要能解析。
+    target: { role: AXTextArea, name: "问点什么|/acc-skill|^z$" }
     text: "/acc-skill"
+    replace: true
   - name: Meta+N 不关闭候选，截图保留真实高亮状态
     do: key
     key: "cmd+n"
@@ -379,9 +395,9 @@ steps:
   - name: 新建会话，准备 Alt 对照
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦 Alt 对照 composer
+  - name: 聚焦 Alt 对照 composer（保留的 "/acc-skill" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
@@ -389,6 +405,7 @@ steps:
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
     text: "/acc-skill"
+    replace: true
   - name: Alt+N 走 macOS 原生组字，不被候选导航消费
     do: key
     key: "alt+n"
@@ -420,9 +437,9 @@ steps:
       - label: 会话文件确认文档侧 80%（AX 读不到栏宽，盘上是比例事实源）
         file: { path: "env:vault-sessions/acc-skill-ux.json", has: '"pane_split_ratio": 0.8' }
       - shot: 09-harness-20pct-窄-pane
-  - name: 聚焦 20% 窄 pane composer
+  - name: 聚焦 20% 窄 pane composer（保留的 "/acc-skill˜" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
@@ -430,6 +447,7 @@ steps:
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
     text: "/acc-skill"
+    replace: true
     expect:
       - label: 窄 pane 候选真实出现
         ax: { has: "合成 Skill 00 的长描述" }
@@ -438,16 +456,18 @@ steps:
   - name: 新建会话，准备 /tmp 路径前缀对照
     do: click
     target: { role: AXButton, name: "新会话" }
-  - name: 聚焦空 composer
+  - name: 聚焦 composer（保留的 "/acc-skill" 由下一步 replace 清掉）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么" }
+    target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，避免指针悬停改变高亮
     do: hover
     target: { role: AXRadioButton, name: "^harness-note.md$" }
   - name: 键入 /tmp，唯一候选高亮即可接受
     do: typeInNode
-    target: { role: AXTextArea, name: "问点什么|/tmp" }
+    # 注入前是 20% 窄 pane 留下的 "/acc-skill"，注入后是 "/tmp"——两态都要能解析。
+    target: { role: AXTextArea, name: "问点什么|/tmp|/acc-skill" }
     text: "/tmp"
+    replace: true
     expect:
       - label: 路径前缀命中 tmp-acc，候选已出现
         ax: { has: "AXList (Select a Skill)" }
@@ -577,4 +597,17 @@ AX 读不到 `aria-selected` / 左条样式，也读不到 `scrollTop`：**「�
 必要性有现场证据：r4 那次 PASS 的 `04` 截图里，AX 列表只暴露 `acc-skill-05`–`09`、游标行 `10` 根本不在
 AX 里，缺陷已在证据中，只是当时没有任何断言读它。Shift/Ctrl+Shift 的原生路径仍用选区替换结果验证，
 Meta 用候选存续、Alt 用精确组字结果验证，不用截图冒充已通过的断言。
+## 输入区跨「新建会话」保留（2026-12-09 更新，preserve-composer）
+
+change `preserve-composer-across-sessions-nov26`（Alex 2026-11-26「采纳」）之后，「新建会话」只切换消息
+列表：composer 的文字、卡片、光标与撤销历史原样保留（living spec `openspec/specs/harness/spec.md` 的
+「新建会话保留输入区」）。本场景写于该 change 之前，多个段落假设「新建会话后是空 composer」——
+2026-12-09 全量 sweep 因此在第一个「再次聚焦空 composer」上判红（按占位句找 AXTextArea，而此刻值还在）。
+
+修法只动**前置**、不动判据：聚焦步**与** `typeInNode` 的定位都改成「占位句或上一步的保留值」双
+形态（`typeInNode` 在注入前就按同一 target 找节点，只写注入后的目标值会在保留值形态上「找不到
+目标节点」）；随后 `typeInNode` 加 `replace: true`（先全选再注入），把保留值清掉再打字。
+这等价于旧假设的初始态，场景判据（候选、导航、ref、编辑器未变）一条未改；「新建会话保留输入区」
+这一行为本身由场景 878 判定，本场景不重复。
+
 所有 Skill 与描述均为合成 fixture，不读取真实配置或真实 vault。

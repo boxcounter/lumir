@@ -1410,9 +1410,16 @@ export function checkScenario(scenario) {
       // 与节点形态的 dx/dy（0..1 比例）不同名不通用——写错键就是静默用 0 偏移，落点跑到
       // 节点边缘（gap 里）而 hover 不到目标，症状与产品缺陷无法区分（M443 的 ctx 读数即此：
       // 它在 AX 里没有 bbox，只能锚左邻 chip）。
+      //
+      // role-only 锚点是合法形态（2026-12-09，场景 223）：需要锚的只是「某个有 bbox 的角色」
+      // 时（如整棵树唯一的 AXTable），按 role + nth 定位比造一个文本条件更诚实；空锚点仍挡。
       const a = step.target.anchor;
-      if (typeof a !== "object" || a === null || (a.any === undefined && a.name === undefined && a.text === undefined))
-        push(`${at} do=hover 的 target.anchor 需要 {role?,any|name,text,nth?}（有 bbox 的邻居节点）`);
+      if (
+        typeof a !== "object" ||
+        a === null ||
+        (a.any === undefined && a.name === undefined && a.text === undefined && a.role === undefined)
+      )
+        push(`${at} do=hover 的 target.anchor 需要 {role|any|name|text, nth?}（有 bbox 的邻居节点）`);
       if (typeof step.target.offsetX !== "number")
         push(`${at} do=hover 的 target.anchor 需要数值 offsetX（像素，自锚点右缘起算）`);
       for (const k of ["dx", "dy"])
@@ -2734,7 +2741,16 @@ export function keysTarget(ax) {
   // 可读名，序号是唯一能分开它们的信息（与旧口径一样取树里的先后顺序）。
   const peers = ax.nodes.filter((n) => n.role === node.role && keysTargetName(n) === name);
   const nth = Math.max(peers.indexOf(node), 0);
-  return { kind, value: keysTargetValue(node, kind), identity: { kind, role: node.role, name, nth } };
+  // role 内的文档序序号（跨「稳定名」数）：占位名 → 值 的转换会让可访问名消失（见
+  // resolveKeysTarget 的容错分支），那一刻只有它在同 role 节点里的位置还是稳定的。
+  const roleNth = ax.nodes.filter((n) => n.role === node.role).indexOf(node);
+  // 控件盒的 x / w（有 bbox 时）：容错回退拿它当**位置约束**（高度随内容长，不记）。
+  const bbox = node.bbox ? { x: node.bbox.x, w: node.bbox.w } : null;
+  return {
+    kind,
+    value: keysTargetValue(node, kind),
+    identity: { kind, role: node.role, name, nth, roleNth, bbox },
+  };
 }
 
 /**
@@ -2746,10 +2762,32 @@ export function keysTarget(ax) {
  */
 export function resolveKeysTarget(ax, identity) {
   const peers = ax.nodes.filter((n) => n.role === identity.role && keysTargetName(n) === identity.name);
-  const node = peers[identity.nth] ?? null;
+  let node = peers[identity.nth] ?? null;
+  if (!node && identity.name !== null && typeof identity.roleNth === "number" && isTextHostKind(identity.kind)) {
+    // 占位名 → 值 的转换（2026-12-09，场景 163b / 83 / 85）：空 composer 在 AX 里是
+    // `AXTextArea (问点什么…)`（占位句是可访问名），第一次键落后变成 `AXTextArea = "q"`——
+    // 值把可访问名顶掉了（字段形态见驱动 README「文本控件有值时不带可访问名」），严格身份
+    // 因此落空。回退只接受「同 role 同位、且名字确实已消失」的文本宿主：名字还在却换了人
+    // （模态替换 / 面板重建）不是同一次转换，仍判 FAIL；非文本宿主一律不回退。
+    const sameRole = ax.nodes.filter((n) => n.role === identity.role);
+    const candidate = sameRole[identity.roleNth] ?? null;
+    // 位置约束（评审 r1 P3-3）：同 role 序列里若在原节点之前插进另一个无名文本区，单看序号
+    // 会落到别人身上。占位名 → 值 的转换不动控件盒的 x / w（高度会随内容长），两边都有
+    // bbox 时要求一致（容差 2pt）；一侧没有 bbox 时退回名字判据——读不到不冒充成约束。
+    const sameBox =
+      !identity.bbox || !candidate?.bbox
+        ? true
+        : Math.abs(identity.bbox.x - candidate.bbox.x) <= 2 && Math.abs(identity.bbox.w - candidate.bbox.w) <= 2;
+    if (candidate && keysTargetName(candidate) === null && sameBox) node = candidate;
+  }
   if (!node) return null;
   const kind = keysTargetKind(node);
   return { kind, value: keysTargetValue(node, kind) };
+}
+
+/** 回读目标是否为「键盘会落字的文本宿主」（容错分支只对它们开）。 */
+function isTextHostKind(kind) {
+  return kind === "editor" || kind === "input";
 }
 
 /**
