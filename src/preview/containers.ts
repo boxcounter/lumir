@@ -18,9 +18,13 @@ export interface ContainerChain {
   /** 与 `quotes` 等长：`items[k]` 是第 k 层引用外侧、同一段（第 k−1 层内容区 / 文档顶层）里
    *  最内的 ListItem；null = 该层引用直接起于上一层内容左缘。 */
   readonly items: readonly (Node | null)[];
+  /** 最内层引用之内（没有引用时 = 文档顶层段里）最内的 ListItem：本行在这个列表项的内容区里。
+   *  行装饰不读它（列表行的几何归 ListLayout）；容器里的块级结构读它——块左缘还要再加这一项的
+   *  项正文列（change fix-container-block-geometry-dec09 评审 r1 P2-1：只在列表项里的块）。 */
+  readonly tail: Node | null;
 }
 
-const EMPTY: ContainerChain = { quotes: [], items: [] };
+const EMPTY: ContainerChain = { quotes: [], items: [], tail: null };
 
 /** 本行的容器链。取行尾位置向上走祖先：行尾一定落在本行所属的最内层块里（含 lazy 行与
  *  只有 `>` 的空引用行），不会落到下一行的结构上。 */
@@ -30,7 +34,6 @@ export function containerChainAt(tree: Tree, line: Line): ContainerChain {
   for (let node: Node | null = tree.resolveInner(line.to, -1); node; node = node.parent) {
     if (node.name === "Blockquote" || node.name === "ListItem") path.push(node);
   }
-  if (!path.some((node) => node.name === "Blockquote")) return EMPTY;
   const quotes: Node[] = [];
   const items: (Node | null)[] = [];
   let item: Node | null = null;
@@ -44,7 +47,7 @@ export function containerChainAt(tree: Tree, line: Line): ContainerChain {
     items.push(item);
     item = null;
   }
-  return { quotes, items };
+  return quotes.length === 0 && item === null ? EMPTY : { quotes, items, tail: item };
 }
 
 /** 节点是否嵌在另一个 Blockquote 里（行级装饰只由最外层引用统一写，内层不重复写）。 */
@@ -62,7 +65,7 @@ export function hasQuoteAncestor(node: Node): boolean {
  *  - 列别按 4 列制表位展开（与 lists.ts 的 lazy 判据同口径）；tab 横跨边界时整个吃掉（字符
  *    不可拆，余下的列数在源码切片里不可表达）。
  *  - 某一层的 `>` 缺席（lazy 续行）时停在该处：余下的是段落续行文本，不是前缀。 */
-export function containerPrefixLength(doc: Text, line: Line, chain: ContainerChain): number {
+export function containerPrefixLength(doc: Text, line: Line, chain: ContainerChain, withTail = true): number {
   const text = line.text;
   let pos = 0;
   let col = 0;
@@ -86,6 +89,11 @@ export function containerPrefixLength(doc: Text, line: Line, chain: ContainerCha
     advance();
     if (ws()) advance();
   }
+  // 最内层引用之内的列表项：再剥到该项的内容列（`withTail` 为假时只剥到最后一个 `>` 之后）。
+  if (withTail && chain.tail) {
+    const target = itemContentColumn(doc, chain.tail);
+    while (pos < text.length && ws() && col < target) advance();
+  }
   return pos;
 }
 
@@ -108,12 +116,13 @@ function itemContentColumn(doc: Text, item: Node): number {
   return col;
 }
 
-/** 容器（引用 / callout / 列表项内的引用）里的块级公式（math.ts 的 mathBlockSet 是消费者；放在本模块
- *  是因为 math.ts 的参数属性构造器挡着零 DOM 单测，见 tests/unit/container-prefix.test.ts）（change fix-container-block-geometry-dec09）：
- *  每行先剥掉容器前缀（`containerPrefixLength`，与渲染层同一份容器链），再交 KaTeX——此前
- *  `> $` / `> x = y` / `> $` 把 `>` 当成公式源码，渲染成比较运算符。块级 replace 从首行
- *  **行首**起（首行 `$` 之前只有容器前缀时），不留只剩前缀的残行，块级容器包装因此按整行包住它。
- *  首行 `$` 前还有正文、或不在容器里时返回 null（走原路径）。 */
+/** 容器（引用 / callout / 列表项）里的块级公式（change fix-container-block-geometry-dec09；消费者是 math.ts
+ *  的 mathBlockSet，放在本模块是因为 math.ts 的参数属性构造器挡着零 DOM 单测，见
+ *  tests/unit/container-prefix.test.ts）：每行先剥掉容器前缀（`containerPrefixLength`，与渲染层同一份
+ *  容器链），再交 KaTeX——此前 `> $$` / `> x = y` / `> $$` 把 `>` 当成公式源码，渲染成比较运算符。
+ *  首行 `$$` 之前只有容器前缀时，块级 replace 从首行**行首**起（不留只剩前缀的残行，块级容器包装
+ *  按整行包住它）；首行 `$$` 前还有正文时 replace 起点不变，但第 2 行起照样逐行剥前缀（评审 r1
+ *  P3-2：剥离与 replace 起点是两件事）。不在任何容器里时返回 null（走原路径）。 */
 export function containerMathSource(
   doc: Text,
   tree: Tree,
@@ -121,24 +130,21 @@ export function containerMathSource(
 ): { from: number; source: string; raw: string } | null {
   const first = doc.lineAt(span.from);
   const chain = containerChainAt(tree, first);
-  if (chain.quotes.length === 0) return null;
-  if (containerPrefixLength(doc, first, chain) !== span.from - first.from) return null;
+  if (chain.quotes.length === 0 && chain.tail === null) return null;
+  const prefixOnly = containerPrefixLength(doc, first, chain) === span.from - first.from;
   const last = doc.lineAt(span.to);
   const parts: string[] = [];
-  let openAt = -1;
   let closeAt = -1;
   let offset = 0;
   for (let n = first.number; n <= last.number; n++) {
     const line = doc.line(n);
-    const cut = Math.min(containerPrefixLength(doc, line, containerChainAt(tree, line)), line.length);
-    const body = line.text.slice(cut);
-    if (n === first.number) openAt = offset + (span.from - line.from - cut);
-    if (n === last.number) closeAt = offset + (span.to - line.from - cut);
+    // 首行从 `$$` 起切（前面不论是前缀还是正文都不属于公式）；其余行剥掉各自的容器前缀。
+    const cut = n === first.number ? span.from - line.from : Math.min(containerPrefixLength(doc, line, containerChainAt(tree, line)), line.length);
+    const body = line.text.slice(cut, n === last.number ? span.to - line.from : line.length);
+    if (n === last.number) closeAt = offset + body.length;
     parts.push(body);
     offset += body.length + 1;
   }
-  const stripped = parts.join("\n");
-  const raw = stripped.slice(openAt, closeAt);
-  return { from: first.from, source: raw.slice(2, -2), raw };
+  const raw = parts.join("\n").slice(0, closeAt);
+  return { from: prefixOnly ? first.from : span.from, source: raw.slice(2, -2), raw };
 }
-

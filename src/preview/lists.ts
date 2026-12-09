@@ -1366,16 +1366,19 @@ class ListLayout {
   /** 同一份 `--lp-ctx<k>` 写值给块级容器包装用（change fix-container-block-geometry-dec09）：容器里的
    *  代码块 / 表格 / 块级公式由 livePreview 的 BlockWrapper 平移，包装元素不是行、拿不到行装饰上的
    *  变量，因此按块首行向本插件取同一份像素值（`body × unit`），MUST NOT 另算一份。 */
-  containerCtxStyle(view: EditorView, line: Line): string {
+  containerCtxStyle(view: EditorView, line: Line, includeTail = false): string {
     if (!this.units) return "";
     const chain = containerChainAt(this.tree, line);
     const style: string[] = [];
-    chain.items.forEach((item, k) => {
+    const px = (item: Node | null, k: number) => {
       if (!item?.parent) return;
       const group = this.group(item.parent, view.state, item);
       if (!group) return;
       style.push(`--lp-ctx${k}:${group.body * this.units![Math.min(group.depth, 3) - 1]}px`);
-    });
+    };
+    chain.items.forEach(px);
+    // 块级包装另要最内层引用之内那一个列表项的项正文列（层号 = 引用层数，紧接在各层之后）。
+    if (includeTail) px(chain.tail, chain.quotes.length);
     return style.join(";");
   }
 

@@ -1009,6 +1009,22 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
   const tables = tableModels(view.state, from, to).models;
   // 容器里的块级结构：与 containerBlockWrappers 同一份清单（块盒由包装平移，块内的行不再自带竖线）。
   const blocks = containerBlocks(view);
+  // 只在列表项里的代码块（评审 r1 P2-1）：没有引用层，引用的行装饰路径不会经过它们，项缩进在这里
+  // 逐行隐藏（与引用里的代码行同一条 hideCodeLinePrefix、同一条 touchesSource 显露判据）。
+  for (const block of blocks) {
+    if (block.kind !== "code" || block.chain.quotes.length > 0) continue;
+    for (const vr of view.visibleRanges) {
+      const from = Math.max(block.from, vr.from);
+      const to = Math.min(block.to, vr.to);
+      if (from > to) continue;
+      for (let line = view.state.doc.lineAt(from); ; line = view.state.doc.line(line.number + 1)) {
+        if (!touchesSource(view.state, line.from, line.to)) {
+          hideCodeLinePrefix(line, 0, containerPrefixLength(view.state.doc, line, block.chain), decos);
+        }
+        if (line.to >= to || line.number >= view.state.doc.lines) break;
+      }
+    }
+  }
 
   // 表格动作钮群（M240 的放大 + M277 的复制，D3 的双入口）：每张**渲染为 grid** 的表一组
   // （判据与 tableWrappers 的 BlockWrapper 完全一致——同一份 models、同一个矩形性 + 非降级
@@ -1164,7 +1180,8 @@ function containerBlocks(view: EditorView): ContainerBlock[] {
   const push = (start: number, end: number, kind: ContainerBlock["kind"]) => {
     const line = doc.lineAt(start);
     const chain = containerChainAt(tree, line);
-    if (chain.quotes.length > 0) out.push({ from: line.from, to: end, kind, chain });
+    // 引用链里的块，或只在列表项里的块（评审 r1 P2-1：列表项也是容器，块左缘落在项正文列）。
+    if (chain.quotes.length > 0 || chain.tail !== null) out.push({ from: line.from, to: end, kind, chain });
   };
   for (const block of codeBlocksIn(view)) push(block.from, block.to, "code");
   for (const table of tableModels(view.state, from, to).models) {
@@ -1181,15 +1198,20 @@ function containerBlocks(view: EditorView): ContainerBlock[] {
 function containerBlockStyle(block: ContainerBlock, calloutOf: (node: SyntaxNode) => CalloutInfo | null, ctxStyle: string): string {
   const infos = block.chain.quotes.map(calloutOf);
   const { n, barColor, barX, contentLeft } = chainColumns(block.chain.items, infos);
+  // 竖线与底色分两层（评审 r1 P3-1）：竖线在 ::after（选区层之上，选中时与段落行的边框竖线一样
+  // 可见），callout 底色留在 ::before（低于代码块底板）。
+  const bars: string[] = [];
+  const barPos: string[] = [];
+  const barSize: string[] = [];
+  for (let k = 0; k < n; k++) {
+    const color = barColor(k);
+    bars.push(`linear-gradient(${color}, ${color})`);
+    barPos.push(`calc(${barX[k]}) 0`);
+    barSize.push("var(--lp-quote-bar) 100%");
+  }
   const images: string[] = [];
   const positions: string[] = [];
   const sizes: string[] = [];
-  for (let k = 0; k < n; k++) {
-    const color = barColor(k);
-    images.push(`linear-gradient(${color}, ${color})`);
-    positions.push(`calc(${barX[k]}) 0`);
-    sizes.push("var(--lp-quote-bar) 100%");
-  }
   for (let k = n - 1; k >= 0; k--) {
     const info = infos[k];
     if (!info) continue;
@@ -1198,12 +1220,12 @@ function containerBlockStyle(block: ContainerBlock, calloutOf: (node: SyntaxNode
     positions.push(`calc(${barX[k]}) 0`);
     sizes.push(`calc(100% - (${barX[k]})) 100%`);
   }
-  const style = [
-    `--lp-block-left:calc(${contentLeft})`,
-    `--lp-quote-layers:${images.join(", ")}`,
-    `--lp-quote-layer-pos:${positions.join(", ")}`,
-    `--lp-quote-layer-size:${sizes.join(", ")}`,
-  ];
+  // 块左缘 = 最内层引用的内容左缘 + 引用之内那一个列表项的项正文列（只在列表项里时只有后者）。
+  const tail = block.chain.tail !== null ? `var(--lp-ctx${n}, 0px)` : "";
+  const left = [contentLeft, tail].filter((term) => term !== "").join(" + ") || "0px";
+  const style = [`--lp-block-left:calc(${left})`];
+  if (bars.length > 0) style.push(`--lp-block-bars:${bars.join(", ")}`, `--lp-block-bar-pos:${barPos.join(", ")}`, `--lp-block-bar-size:${barSize.join(", ")}`);
+  if (images.length > 0) style.push(`--lp-quote-layers:${images.join(", ")}`, `--lp-quote-layer-pos:${positions.join(", ")}`, `--lp-quote-layer-size:${sizes.join(", ")}`);
   return ctxStyle === "" ? style.join(";") : `${ctxStyle};${style.join(";")}`;
 }
 
@@ -1226,7 +1248,7 @@ function containerBlockWrappers(view: EditorView) {
       rank: 30,
       attributes: {
         class: "cm-lp-container-block",
-        style: containerBlockStyle(block, calloutOf, layout?.containerCtxStyle(view, view.state.doc.lineAt(block.from)) ?? ""),
+        style: containerBlockStyle(block, calloutOf, layout?.containerCtxStyle(view, view.state.doc.lineAt(block.from), true) ?? ""),
       },
     }).range(block.from, block.to),
   );
@@ -1331,8 +1353,8 @@ function quoteLineDecoration(
  *  之后的那一个空白是该 `>` 的分隔符，由 QuoteMark 的隐藏装饰吃掉（hideMark 的 eatSpaceAfter），
  *  这里跳过它，两条 replace 不重叠。只扫前缀：遇到第一个既非空白也非 `>` 的字符即停。 */
 /** 容器里代码块首行之后的行：整段容器前缀（`>` 与项缩进）在渲染态隐藏（change fix-container-block-geometry-dec09）。 */
-function hideCodeLinePrefix(line: Line, prefix: number, decos: Range<Decoration>[]): void {
-  if (prefix > 0) decos.push(Decoration.replace({}).range(line.from, line.from + prefix));
+function hideCodeLinePrefix(line: Line, from: number, to: number, decos: Range<Decoration>[]): void {
+  if (to > from) decos.push(Decoration.replace({}).range(line.from + from, line.from + to));
 }
 
 function hideQuoteIndent(line: Line, decos: Range<Decoration>[], lazy: boolean): void {
@@ -1600,9 +1622,12 @@ function collectSyntaxDecorations(
               // 代码块首行之后的行：其 `>` 是代码块节点的子节点（装饰遍历不进代码块），整段容器前缀
               // 在这里一次隐藏；首行的前缀由 QuoteMark 与下方的缩进隐藏承担。表格行的前缀由行首
               // 间隙的隐藏承担（collectTableDecorations）。光标驻留时与 QuoteMark 同口径显露。
-              if (block.kind === "code" && line.from !== block.from && !touchesSelection(line.from, line.to)) {
-                hideCodeLinePrefix(line, containerPrefixLength(doc, line, chain), decos);
-                continue;
+              if (block.kind === "code" && !touchesSelection(line.from, line.to)) {
+                // 首行：`>`（及其前的缩进）由 QuoteMark / 下方的缩进隐藏承担，这里只补最后一个 `>`
+                // 之后、引用里那个列表项的项缩进（块在引用内的列表项里时）。
+                const start = line.from === block.from ? containerPrefixLength(doc, line, block.chain, false) : 0;
+                hideCodeLinePrefix(line, start, containerPrefixLength(doc, line, block.chain), decos);
+                if (line.from !== block.from) continue;
               }
               if (block.kind !== "code") continue;
             } else {
