@@ -5,8 +5,9 @@
 //      窗口，见 README 断言表 `editor` 行）——内容断言的主要来源；
 //      它的 value 是多行字符串，解析时必须按引号是否闭合来吞行（见 lib/ax.mjs）。
 //   2. LUMIR_READY 只说明进程起来了，前端的文件树/编辑器可能还没就绪；一切动作前先 settle。
-//   3. KimiCU 的 type_text 传 index 时会先在后台做一次真实点击建立渲染层焦点——编辑器失焦时
-//      直接注入会落到陈旧选区，所以输入一律带 index。
+//   3. type_text 传 index 时的焦点语义由驱动决定：KimiCU 一律点节点 bbox 中心建立渲染层焦点；
+//      DSH 驱动在目标已 AX (focused) 时不点、未聚焦才点「元素 × 窗口可见交集」中心
+//      （drivers/dsh/README.md「已知边界」16/17）。本层仍统一带 index，注入是否点击取决于驱动。
 import { execFileSync } from "node:child_process";
 import { findNode, mainWindowPlan, parseNodes, windowDirectory, windowTitle } from "./ax.mjs";
 import { InfraError, sleep } from "./util.mjs";
@@ -562,13 +563,14 @@ export async function typeInEditor(cu, pid, text, { clear = false } = {}) {
  *   2. `press_key("cmd+v")`（剪贴板粘贴 chord）本机 8/9 确定性不落地（P4/P5/P6 探针）——
  *      chord 族里 cmd+shift+a 能落地、cmd+v 不能，又一个键码级丢弃；
  *   3. `type_text` 带 index 会点节点 bbox 中心再键入：不保留 caret，长单行下落在正文中段
- *      （P3 探针：60 字符单行注入 Z 落第 31 位），还会污染后续依赖 caret 的步骤；
+ *      （P3 探针：60 字符单行注入 Z 落第 31 位），还会污染后续依赖 caret 的步骤（KimiCU 语义；
+ *      DSH 驱动已改为「目标已 AX focused 时不点」，见 drivers/dsh/README.md「已知边界」16）；
  *   4. `type_text` **不带 index** 落在当前焦点元素、整串追加到内容末尾（P7 探针 4/4 落地）——
  *      无点击、无键码合成，是四条候选里唯一既可靠又不引入额外副作用的；
  *   5. 但 ④在**原生菜单 Paste 之后**不落地（148 note- 步真机 3/3 未落地：M456 的 window 级
  *      键盘焦点丢失杀的是焦点投递路径）；带 index 的 ③在 post-menu 照落（探针 1 stage 7）。
- *      因此本原语**第 1 次不带 index，重试起带当次重解析的节点 index**（代价 = 一次 bbox 中心
- *      点击，语义本就是追加，可接受）。
+ *      因此本原语**第 1 次不带 index，重试起带当次重解析的节点 index**（KimiCU 下代价 = 一次
+ *      bbox 中心点击；DSH 下目标已 focused 时不点。语义本就是追加，可接受）。
  *
  * 因此本原语的缺省语义 = **「把 text 追加到 composer 末尾」**，不是「在 caret 处键入」。
  * `replace: true` 是原生输入框改查询的例外：焦点守卫之后先全选，再注入，回读要求整个值等于 text。
@@ -809,6 +811,9 @@ export async function typeInNode(cu, pid, { resolve, text, retries = 3, label = 
     } else if (attempt === 1 || !targetNow) {
       await cu.typeText(pid, text);
     } else {
+      // 带 index 的重试是否点击取决于驱动：KimiCU 点 bbox 中心；DSH 在目标已 AX (focused) 时
+      // 只 activate、不点（drivers/dsh/README.md「已知边界」16）。两条路径都不会假绿——下面的
+      // 回读判未落地即重试 / 判败。
       await cu.typeText(pid, text, { index: targetNow.index });
     }
     await sleep(800);

@@ -228,6 +228,14 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
  *   - clear：⌘A + Backspace（能力侧没有「清空」原语）；
  *   - submit：键入后补一个 Return。
  *
+ * **index 分支的聚焦点击不点元素整框中心**（2026-12-09 全量扫掠，驱动缺口）：
+ *   - 目标在快照里已 `(focused)` ⇒ **完全不点**（只 activate）。点一次会把 ⌘A 选区点没，
+ *     场景 866 的「⌘A + type 重置查询」因此变成追加；长文场景 50 / 100 也免掉越窗中心。
+ *   - 未聚焦 ⇒ 点「元素 bbox × 窗口可见交集」的中心（驱动 precompute 成 globalPoint 传进来）。
+ *     长文 AXTextArea 的框高 = 文档内容总高，整框中心会落到窗口外：场景 50 中心 y≈1362、
+ *     场景 100 顶边 -1503 中心 y≈-158，能力侧报 `Point is outside the selected window`。
+ *   - 没有 bbox ⇒ 退回元素中心点击（旧行为；套件快照里可寻址节点通常都有 bbox）。
+ *
  * **三条分支一律先 `app.activate()`**（2026-12-07 返修，独立评审 P1-1）：能力侧缺省是进程定向投递，
  * 不激活时自报 `dispatched: true` 而焦点没落到目标——`2026-12-06-r6-22pass` 的 07 / 08c 就是这个形状
  * （目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。
@@ -243,21 +251,40 @@ export function clickProgram({ pid, windowId, elementId = null, globalPoint = nu
  * 「有变化」）；`after` 在 `typeText` 之后、**`submit` 的 Return 之前**（否则「提交即清空」的目标上
  * 会假红——composer 的 `before` 是 `""`、submit 后 `after` 又是 `""`）。
  */
-export function typeTextProgram({ pid, windowId, elementId = null, globalPoint = null, text, clear = false, submit = false }) {
+export function typeTextProgram({ pid, windowId, elementId = null, globalPoint = null, skipClick = false, text, clear = false, submit = false }) {
   const lines = ["await (async () => {", RETRY_READ, RETRY_WINDOW_CHANGED, windowResolverLines(pid, windowId)];
+  let focusMode;
   if (elementId !== null) {
-    // 只重试投递前的窗口解析；下面的 click / pressKey / typeText 是输入调用。
-    lines.push(
-      "const { app, win } = await retryWindowChanged(resolveWindow);",
-      "await app.activate();",
-      "await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });',
-    );
+    if (skipClick) {
+      // 已聚焦：只 activate，不点。点一次会清掉 ⌘A 选区（866），也是长文中心越窗的成因（50 / 100）。
+      lines.push("const { app, win } = await retryWindowChanged(resolveWindow);", "await app.activate();");
+      focusMode = "already-focused";
+    } else if (globalPoint !== null) {
+      // 未聚焦但有 bbox：点「元素 × 窗口可见交集」的中心。观察单元（窗口解析 + 新截图）整体重试；
+      // 聚焦点击只投递一次（与坐标分支同一套，不重放输入）。
+      lines.push(
+        observeShotLines(globalPoint.x, globalPoint.y),
+        "await app.activate();",
+        'await win.click([px, py], { mouseButton: "left", clickCount: 1 });',
+      );
+      focusMode = "clamped-point";
+    } else {
+      // 没有 bbox：退回元素中心点击（旧行为）；只重试投递前的窗口解析。
+      lines.push(
+        "const { app, win } = await retryWindowChanged(resolveWindow);",
+        "await app.activate();",
+        "await win.click(" + JSON.stringify(elementId) + ', { mouseButton: "left", clickCount: 1 });',
+      );
+      focusMode = "element-center";
+    }
   } else if (globalPoint !== null) {
     // 坐标形态：观察单元（窗口解析 + 新截图）整体重试；聚焦点击只投递一次。
     lines.push(observeShotLines(globalPoint.x, globalPoint.y), "await app.activate();", 'await win.click([px, py], { mouseButton: "left", clickCount: 1 });');
+    focusMode = "point";
   } else {
     // 最常用形态（无 index / 无坐标）：原先既不点击也不激活，直接键入——焦点没落到目标时就是假绿。
     lines.push("const { app, win } = await retryWindowChanged(resolveWindow);", "await app.activate();");
+    focusMode = "current-focus";
   }
   if (clear) {
     lines.push('await app.pressKey("a", ["cmd"]);', 'await app.pressKey("backspace");');
@@ -282,7 +309,7 @@ export function typeTextProgram({ pid, windowId, elementId = null, globalPoint =
   // submit 的 Return 在**取完 after 之后**才按（P2-2）：否则「提交即清空」的目标上 before/after 都是空串 ⇒ 假红。
   if (submit) lines.push('await app.pressKey("return");');
   lines.push(
-    "inspect(JSON.stringify({ ok: landed, landed, target: " + (elementId === null ? '"focused-leaf-or-subtree"' : JSON.stringify(elementId)) + ", clear: " + clear + ", submit: " + submit + ", dispatched: res.dispatched !== false, result: res }));",
+    "inspect(JSON.stringify({ ok: landed, landed, target: " + (elementId === null ? '"focused-leaf-or-subtree"' : JSON.stringify(elementId)) + ", focus: " + JSON.stringify(focusMode) + ", clear: " + clear + ", submit: " + submit + ", dispatched: res.dispatched !== false, result: res }));",
     "})();",
   );
   return { code: lines.join("\n"), description: "Type text at the current focus and verify it landed" };

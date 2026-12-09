@@ -34,7 +34,7 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
 | `get_app_state` | `app.getWindows()` + `win.getAccessibilityTree({details:true})`（+ `win.getScreenshot()`） | 主窗只认 `AXStandardWindow`；多扇 / 一扇都没有都如实报错（不按面积猜） |
 | `press_key` | `app.pressKey(key, modifiers)` | 键名映射见 `keys.mjs`；认不出的名字如实报错 |
 | `click` | `win.invoke(id)`（左键单次）/ `win.click(id 或 [px,py], {mouseButton, clickCount})` | `count` 只支持 1–2；坐标先折成全局点再按新截图折回像素 |
-| `type_text` | `win.click(id)`（建立焦点）+ `app.typeText(text)` | `clear` 合成 ⌘A + Backspace；`submit` 合成 Return |
+| `type_text` | 目标已 `(focused)` ⇒ 只 `app.activate()`、**不点**；未聚焦 ⇒ 点元素 bbox × 窗口可见交集中心（无 bbox 才退回 `win.click(id)`）+ `app.typeText(text)` | `clear` 合成 ⌘A + Backspace；`submit` 合成 Return。不点已聚焦目标是保 `⌘A` 选区、也避免长文整框中心越窗（见「已知边界」13 / 14） |
 | `set_value` | `win.setValue(id, value)` | |
 | `scroll` | `win.scroll({x, y, deltaLinesX, deltaLinesY})` | `page` 形态**未实现**（要猜视口高度）；位移由驱动自验 |
 | `perform_secondary_action` | `win.listActions(id)` + `win.performAction(id, action)` | 动作名先与元素实际广告的动作对一遍 |
@@ -137,7 +137,16 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     能力侧的 `dispatched !== false`——焦点没落到目标时就是**假绿**（`2026-12-06-r6-22pass` 的 07 / 08c：
     目标串出现 0 次、编辑器内容前后逐字节一致，工具却回 `ok: true`）。现在三条分支一律先 `app.activate()`，
     并按纪律 ③ 加**落地自验**：注入前后各读一次树，比对目标控件的 value（给了 index 就比那个元素，否则比
-    当前 focused 节点；都定位不到时退回整树 `role|value` 指纹），纹丝不动回 `ok: false`。取 `before` 的时机
+    当前 focused 节点；都定位不到时退回整树 `role|value` 指纹），纹丝不动回 `ok: false`。
+    **index 分支的聚焦点击按快照的 focused / bbox 分流**（2026-12-10，扫掠 50 / 100 / 866）：目标在
+    最近一次快照里已 `(focused)` ⇒ 只 activate、**完全不点**（点一下会清掉 `⌘A` 选区，866 的
+    查询重置因此变成追加；长文 50 / 100 也免掉越窗中心）；未聚焦 ⇒ 点「元素 bbox × 窗口可见交集」
+    中心，落点由驱动按快照的 `globalBounds` + 窗口矩形夹算（纯函数 `landing.mjs:clampPointToWindow`）
+    后交给坐标分支，**不再点元素整框中心**——长文 AXTextArea 的框高 = 文档内容总高，整框中心可落到
+    窗口外（场景 50 中心 y≈1362、场景 100 顶边 -1503 中心 y≈-158），能力侧报
+    `Point is outside the selected window`。没有 bbox 时才退回 `win.click(elementId)`（旧行为）。
+    结果行带 `focus` 字段（`already-focused` / `clamped-point` / `element-center` / `point` /
+    `current-focus`）供证据复盘。取 `before` 的时机
     在点击与 `clear` 之后、`typeText` 之前（否则 `clear` 会把「没注入」伪装成「有变化」）；`after` 在
     `typeText` 之后、**`submit` 的 Return 之前**（否则「提交即清空」的目标上 before/after 都是空串 ⇒ 假红）。
     判据本体在 `landing.mjs`（纯函数），程序用 `toString()` 嵌同一份源码；**focused 链取叶子**（能力侧把
@@ -149,14 +158,30 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     snapshot` → 驱动映射成套件 `isStaleIndexError` 认的措辞 → 套件**重读重试**（上限 3），即退化成重试而非静默失败。
 14. **`type_text {index}` / `count: 2` / 非左键的指针路径与坐标路径共享同一进程定向投递机制**（评审 INFO-2）：
     core 批对 `count: 2` 与非左键**零覆盖**，这两条路径的焦点落地行为没有真机证据；`type_text {index}`
-    已随 P1-1 统一 activate，但 `count: 2` / 非左键的 element-id 指针路径**没有**加 activate（改了会动到
-    既有 PASS 场景的语义），登记为已知边界。
+    已随 P1-1 统一 activate，并自 2026-12-10 起按 focused 跳过点击、否则点可见交集（见上条），但
+    `count: 2` / 非左键的 element-id 指针路径**没有**加 activate（改了会动到既有 PASS 场景的语义），
+    登记为已知边界。
 15. **`press_key` 按 US 物理键码投递（含 `$` = shift+4），运行时输入源须为 ABC / US 且不在中文输入态**：
     能力侧键码表（`KeyboardInput.keyCode`）只有 US 布局物理键的字面量，没有 `$` 这类需要 Shift 的字符；
     驱动在 `keys.mjs` 把 `$` 映射成 `key: "4", modifiers: ["shift"]`（场景文件保持 `$`，不写 `shift+4`）。
     布局不符时 shift+4 可能产出别的字符（中文输入法处于中文态时字母键本就进预编辑，这条只是多了一个
     依赖布局的字符）。兜底：`do: keys` 的可打印字面做回读（布局不符如实判红）；`do: key` 单发没有回读，
     靠后续行为断言兜（261 的「盲键 `$`」由紧随的 widget 断言兜住，真机 PASS）。
+
+16. **index 语义 = 信任 AX focused 叶子：已聚焦目标不再点击**（2026-12-10，评审 P3-4）：`type_text {index}`
+    在最近一次快照里目标带 `(focused)` 时只 `app.activate()`、**不点**；未聚焦时才点「元素 bbox ×
+    窗口可见交集」中心。与 KimiCU（一律点 bbox 中心）的语义差异：AX `(focused)` 与实际键盘投递
+    可能背离（M500 的 82/83/85；13-toc 里 focused 跟 `aria-activedescendant` 走），背离时重试注入会
+    落进实际焦点所在的元素——落地自验 / 场景回读仍会判红，不会假绿；但原先靠「重试带 index 再点
+    一次」救 post-menu 窗口级焦点丢失（M456）的兜底退化成只 activate。当前没有在役 post-menu
+    消费者（README 的 `typeInNode` 条），影响面暂时为零；将来若有，需要驱动层显式重试点击或另开
+    通道。
+17. **「可见交集」按窗口矩形算，不是编辑器滚动视口**（2026-12-10，评审 P2-1 / P3-4）：`clampPointToWindow`
+    取元素 bbox 与窗口矩形的交集中心；元素部分可见且交集的中心理论上可能落在标题栏 / 标签栏 /
+    modeline 那一条（本 app 的 chrome 约上 42pt / 下 25pt）。需要精确落点时仍用 `clickEditor`
+    的 `dx/dy` 标定，不要把这条当成「一定点进编辑器」。**完全无交集时回 null**：驱动退回
+    `win.click(elementId)`，由能力侧如实报 `Point is outside the selected window`、不投递任何
+    输入，**不盲点窗口边缘**。
 
 ## WINDOW_CHANGED 有界重试（2026-12-07）
 

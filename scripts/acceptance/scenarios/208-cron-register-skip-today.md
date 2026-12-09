@@ -75,10 +75,6 @@ steps:
     waitFor:
       has: ["任务已注册，今天不再触发。"]
     expect:
-      - label: 注册诊断事件：cron_task_registered(skip_today=true)
-        file:
-          path: "env:logs/*.jsonl"
-          jsonl: { event: cron_task_registered, task: acc-cron-skip, skip_today: "true" }
       - label: 注册即写当日种子（cron-state.json 里该任务今日 last_fired）
         file:
           path: "env:cron-state.json"
@@ -88,6 +84,20 @@ steps:
       - label: 对照组仍在配置里
         file: { path: "env:config.json", has: '"id": "acc-cron-control"' }
       - shot: 02-注册后
+
+  # 诊断日志是**异步批量落盘**（logging.rs 的 200ms 静默期）：UI 回执到了不等于这一行已在盘上。
+  # 与 210 同款（M746 真机实测：到回执那一步日志只有 9 行，目标行还在下一批）——等它落盘再断言。
+  - name: 等注册诊断事件落盘（cron_task_registered）
+    do: waitForFile
+    waitForFile:
+      path: "env:logs/*.jsonl"
+      jsonl: { event: cron_task_registered, task: acc-cron-skip, skip_today: "true" }
+    timeoutMs: 20000
+    expect:
+      - label: 注册诊断事件：cron_task_registered(skip_today=true)
+        file:
+          path: "env:logs/*.jsonl"
+          jsonl: { event: cron_task_registered, task: acc-cron-skip, skip_today: "true" }
 
   - name: 切前台（焦点拉取触发，评估一次）
     do: focusWindow
