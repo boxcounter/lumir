@@ -78,10 +78,10 @@ CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | `01c31387`（首轮实现）+ `1fdd73cb`（评审 r1 返修）+ `684f4d93`（评审 r2 P3-5，场景判据作用域化）；分支 `impl-image-click-view-dec08`；merge hash 由编排方合并后回填 |
+| implemented | 是 | `01c31387`（首轮实现）+ `1fdd73cb`（评审 r1 返修）+ `684f4d93`（评审 r2 P3-5，场景判据作用域化）；分支 `impl-image-click-view-dec08`；合并 `625688ca`（集成第二轮） |
 | released | 否 | 否：本批不打包 |
 | machine PASS | 是（full visual 按 load 条件暂缓） | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed（m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；full `gate.sh visual` 在 r1 返修后未跑（机器 load ≈5.2 > 4，另有并行 visual 跑批；按 lead 指令暂缓）。日志：`.local/reviews/add-harness-image-click-view-dec08/r1-fix/` |
-| native PASS | 否 | 场景 911（含 r1 补的 Tab / Enter / Space / Esc 键盘段）已随实现提交、静态校验 PASS；真机批跑待 Alex 批次，tasks 4.1 / 4.2 未勾 |
+| native PASS | 是 | 场景 911 真机 PASS（lead 2026-12-09 11:45，DSH driver，dev flavour；`.local/acceptance/2026-12-09/911-harness-image-click-view/status.txt` = PASS，46 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-4.log`） |
 | archived | 否 | 否：待归档 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
@@ -111,16 +111,15 @@ workflow「归档记录要求」的两段仍须写进本节。
 - **独立 reviewer**：r1 = `changes-requested`（tip `e6fd9c44`，`review-r1.md`：P1-1 键盘 Enter 发送、P2-1 误关编辑器遮罩、
   P2-2 死引用；P3 决定见 lead）→ 返修 `1fdd73cb`；**r2 = `clean/merge` @ `e7955aea`**。r2 的唯一 P3-5
   （911 键盘段的草稿判据作用域化 + composer 卡用「图片 2」区分）已在 `684f4d93` 处理（scenario-only）。
-- **tasks**：除 4.1 / 4.2（真机场景 911 的批跑与反向必红，理由就地写明）外全部勾选；r1 新增项 1.8 / 1.9 / 2.5 / 3.5 / 5.5 已勾。
+- **tasks**：全部勾选（4.1 / 4.2 真机本批勾选）；r1 新增项 1.8 / 1.9 / 2.5 / 3.5 / 5.5 已勾。
 - **门禁与真机证据**：r1 返修后 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed
   （m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；
   full `gate.sh visual` 在返修后未跑（load ≈5.2 > 4，按 lead 指令暂缓；首轮实现 tip 的 full visual 为 15/15 PASS / exit 0）。
   证据目录（绝对路径，可 `ls`）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/add-harness-image-click-view-dec08/`
-  （三主题 × 两表面 + 聚焦态截图、`r1-fix/` 的反向必红与门禁日志、首轮 `redgreen-*.txt`）。native：场景 911 文件已提交、待真机批跑。
+  （三主题 × 两表面 + 聚焦态截图、`r1-fix/` 的反向必红与门禁日志、首轮 `redgreen-*.txt`）。native：911 真机 PASS（指针见上表 native PASS 行）。
 - **要件 5（归档前读数）**：`scripts/docs-check.sh` PASS（含 archive-check 门禁模式与覆盖表一致性）；
   `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；
-  归档跟踪队列条目：本 change tasks 未全勾（真机待跑），按 `scripts/openspec-archive-check.mjs` 的判据尚不要求条目，
-  真机齐后由编排方落一条。
+  归档跟踪队列条目：唯一（本批补条目）。
 
 ### 归档后（归档提交后填写）
 

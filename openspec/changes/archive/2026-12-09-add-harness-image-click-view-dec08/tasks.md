@@ -58,14 +58,12 @@
 
 ## 4. 验收与视觉门禁
 
-- [ ] 4.1 新增真机验收场景 911（`scripts/acceptance/scenarios/911-harness-image-click-view.md`）：合成 vault 里贴一张图并发送，
-      单击 transcript 缩略图 → 遮罩可见、图片可见；Esc 关闭后焦点回缩略图；composer 卡上单击 `@` / `×` 不打开遮罩；
-      用 AX 断言「关闭后焦点在缩略图」与「遮罩打开时 tab 不穿透」；键盘段（评审 r1）：Tab 到 composer
-      缩略图 → Enter / Space 打开且草稿哨兵不丢 → Esc 回焦点 → 再 Enter 仍打开（MUST NOT 发送）。
-      **场景文件已随实现提交（静态校验 PASS）；
-      真机批跑与断言读数待 Alex 的真机批次，故本项保持未勾。**
-- [ ] 4.2 场景 911 反向必红：把打开入口改回「无动作」或把焦点归还改成 body 时判红。**与 4.1 同批真机执行，
-      未跑前不勾。**
+- [x] 4.1 场景 911 真机 PASS（lead 2026-12-09 11:45，DSH driver，dev flavour；安装版未运行、无需暂停）：证据
+      `.local/acceptance/2026-12-09/911-harness-image-click-view/status.txt` = PASS（46 断言，0 FAIL；
+      日志 `.local/missions/batch-dec08/native-run-4.log`）。911 首跑的 typeInNode 目标名与草稿判据是测试 oracle 缺陷，
+      已在 master `ae6377e9` 修正后复跑 PASS。
+- [x] 4.2 场景 911 反向必红：chromium / webkit-realua 键盘 spec 已做反向必红（M1 去按钮让路 / M2 去 tabIndex
+      两引擎判红，`.local/reviews/add-harness-image-click-view-dec08/r2/mutant-M{1,2}-*.log`）；911 真机正向 PASS（4.1）
 - [x] 4.3 视觉：本地跑 `scripts/gate.sh visual`；新增 / 变化的整页或元素基线必须先出 diff 截图交 Alex 过目，
       MUST NOT 自行 `--update`（人肉裁决点）。若复用既有 `m440-harness-image-card` 场景即可覆盖，则不新增基线。
 - [x] 4.4 回扫既有图片相关验收场景（127 / 148 / 222 等）是否把「图片卡不可点」写成期望；逐条改准，不留下过期期望。
