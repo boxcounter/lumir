@@ -353,21 +353,30 @@ steps:
   - name: 按 ⌘S 落盘（发两次换一次丢键的容错）
     do: keys
     keys: ["cmd+s", "cmd+s"]
+  # 编号口径（change renumber-list-on-indent-dec03，4e6beda6 起）：TAB / SHIFT+TAB 改变项首行的
+  # 组归属后，命令 SHALL 按**最终结构**重排受影响的有序列表组，且「本次 indent 新建的子列表首项
+  # SHALL 为 1」（openspec/specs/keymap-commands/spec.md 的「列表行缩进键与有序编号重排（TAB /
+  # SHIFT+TAB）」requirement，start 条）。本 fixture 里 `10. golf` 缩进后成为 `9. foxtrot` 下的
+  # **新子列表首项** ⇒ 编号重排为 `1.`（marker 宽 3 → 2）。同一 requirement 的「父项联动」条：
+  # 父项 marker 行在行集内时，子项目标列 = 父项**移动后**的内容列 = 3 + 2 + 1 = 6，所以 hotel
+  # 4 → 6 空格（旧断言写 7 是「父项仍占 10. 宽度」的旧口径）。产品与本条 spec 一致：2026-12-09
+  # 真机落盘内容为 `9. foxtrot\n   1. golf\n      - hotel\n`（888 的 steps.md:219）。旧断言钉死
+  # `   10. golf` / 7 格，因此恒红——是 oracle 陈旧，不是产品缺陷。
   - name: 落盘后核对宽父项与子项的落列
     do: waitForFile
-    waitForFile: { path: "list-line-indent-family-wide.md", has: "/^   10[.] golf$/" }
+    waitForFile: { path: "list-line-indent-family-wide.md", has: "/^   1[.] golf$/" }
     timeoutMs: 15000
     expect:
-      - label: 父项 `10. golf` 右移 3 格（按 `9. ` 的内容列）
-        file: { path: list-line-indent-family-wide.md, has: "/^   10[.] golf$/" }
-      - label: 子项 hotel 落到父项移动后的内容列 7（4 → 7 空格）
-        file: { path: list-line-indent-family-wide.md, has: "/^       - hotel$/" }
+      - label: 父项 `10. golf` 右移 3 格（按 `9. ` 的内容列）且编号按新归属重排为 `1.`
+        file: { path: list-line-indent-family-wide.md, has: "/^   1[.] golf$/" }
+      - label: 反向：编号没有被原地保留（「只挪位、不重排」的回归判红）
+        file: { path: list-line-indent-family-wide.md, not: "/^   10[.] golf$/" }
+      - label: 子项 hotel 落到父项移动后的内容列 6（4 → 6 空格，按重排后的 `1. ` 宽度）
+        file: { path: list-line-indent-family-wide.md, has: "/^      - hotel$/" }
       - label: 反向：hotel 没有留在旧列 4 格（跟随父项而非旧树坐标的直接判据）
         file: { path: list-line-indent-family-wide.md, not: "/^    - hotel$/" }
       - label: 未选中的首行 `9. foxtrot` 逐字节不动
         file: { path: list-line-indent-family-wide.md, has: "/^9[.] foxtrot$/" }
-      - label: 源码编号 `10.` 未被按新归属重排
-        file: { path: list-line-indent-family-wide.md, has: "/^   10[.] golf$/" }
       - shot: 宽父项整族缩进
 
   - name: ⌘⇧J（凸排）+ ⌘S——宽父项整族回到原样
@@ -380,8 +389,8 @@ steps:
     expect:
       - label: 子项 hotel 回到 4 格（跟随父项实际位移 −3）
         file: { path: list-line-indent-family-wide.md, has: "/^    - hotel$/" }
-      - label: 反向：7 格形态不再存在
-        file: { path: list-line-indent-family-wide.md, not: "/^       - hotel$/" }
+      - label: 反向：缩进态的 6 格形态不再存在
+        file: { path: list-line-indent-family-wide.md, not: "/^      - hotel$/" }
       - label: 宽父项整族「缩进 → 凸排」与宽家族基线逐字节相同
         file: { path: list-line-indent-family-wide.md, unchangedSince: 宽家族基线 }
       - shot: 宽父项整族凸排回到原样
@@ -475,9 +484,18 @@ WKWebView 的 Tab keydown，M240 三路归因），所以本场景与场景 43 �
    没写盘」的空过。
 5. **父子同选整族缩进 / 凸排**（change `fix-parent-child-list-indent-nov30`）：父项 marker 行在
    选区行集内时，子项目标列取**父项移动后的内容列**——bullet 家族 2 → 4 空格，`10.` 宽父项
-   下的 `- ` 子项 4 → 7 空格。反向断言「子项没有留在旧列」（`not: /^  - charlie$/`、
-   `not: /^    - hotel$/`）是「层级没有被压平」的直接判据：只判父项动了会漏掉子项变成父项同级
-   项的回归。整族再 ⌘⇧J 后与基线逐字节相同，钉住「先缩进再凸排」互逆。
+   下的 `- ` 子项 4 → 6 空格（缩进后父项编号重排成 `1.`，内容列 = 3 + 2 + 1 = 6，见下条）。
+   反向断言「子项没有留在旧列」（`not: /^  - charlie$/`、`not: /^    - hotel$/`）是「层级没有
+   被压平」的直接判据：只判父项动了会漏掉子项变成父项同级项的回归。整族再 ⌘⇧J 后与基线逐字节
+   相同，钉住「先缩进再凸排」互逆。
+6. **有序编号随缩进重排**（change `renumber-list-on-indent-dec03`，2026-12-03 起，推翻 2026-11-27
+   的切断）：TAB / SHIFT+TAB 改变项首行的组归属后，命令 SHALL 按**最终结构**重排受影响的有序列表
+   组，且「本次 indent 新建的子列表首项 SHALL 为 1」（`openspec/specs/keymap-commands/spec.md` 的
+   「列表行缩进键与有序编号重排（TAB / SHIFT+TAB）」requirement 的 start 条）。本场景的 `10. golf`
+   缩进后成为 `9. foxtrot` 下的新子列表首项 ⇒ 磁盘上的编号是 `   1. golf`。旧断言钉 `   10. golf`
+   （= 2026-11-27 那版「缩进不改编号」的口径）因此恒红，属 oracle 陈旧；本场景按**当前 spec**
+   判 `   1. golf`，并用 `not: /^   10[.] golf$/` 挡住「只挪位、不重排」的回归。凸排方向仍与
+   基线逐字节相同（`9.` 组复原 ⇒ `10. golf`），互逆断言因此照旧。
 6. **父项无可动位移时子项不单独凸排**：顶层父项 + 子项整族 ⌘⇧J 是 no-op（父项 0 位移 ⇒ 子项
    目标列就是它当前所在的列），文件与基线逐字节相同、子项没有被单独捋到 0 列。
 
@@ -494,7 +512,8 @@ WKWebView 的 Tab keydown，M240 三路归因），所以本场景与场景 43 �
 | 命令真的被注入落实 | 每个操作步后的**配对的磁盘正向断言**（`^  - charlie$` 等） | 文件变了且变成期望形态，说明扩选与 ⌘⇧J 都落了地；⌘S 丢键会让正向断言直接红 |
 | [keys] 覆盖本身生效 | 隔离 `config.json` 的内容 | 覆盖没写进去时所有按键空转，文件断言会「恰好保持原样」伪装成 PASS——先读回配置再开跑 |
 | 未选行不动 | 行锚点 `has`（alpha / bravo / india）+ 撤销后的 `unchangedSince` 基线 | 只看被改行会漏掉「顺手带走未选行」的回归；这三行的 `has` 是边界判据——「不带子树」的旧模型区分度由单测 / chromium 的 bravo + child 用例承担，本场景不独自承担 |
-| 父子层级是否保持 | 父项 / 子项各自的**行锚点**（2 vs 4 空格、3 vs 7 空格）+ `not` 旧列 | 只判「父项动了」会漏掉子项被压平成父项同级项；旧树坐标与父项新内容列在 `10.` 宽度下相差 1 格，`not: /^    - hotel$/` 是那条差的判据 |
+| 父子层级是否保持 | 父项 / 子项各自的**行锚点**（2 vs 4 空格、3 vs 6 空格）+ `not` 旧列 | 只判「父项动了」会漏掉子项被压平成父项同级项；旧树坐标与父项移动后的内容列在 `10.` → `1.` 重排下相差 2 格，`not: /^    - hotel$/` 是那条差的判据 |
+| 有序编号随缩进重排 | 磁盘行锚点 `/^   1[.] golf$/` + 反向 `not: /^   10[.] golf$/` | 当前口径见 change renumber-list-on-indent-dec03（新建子列表首项 = 1）；`not` 挡住「只挪位、不重排」的回归。旧口径（保留 `10.`）是 2026-11-27 的切断，已被推翻 |
 | 父项无位移时子项不单独动 | no-op 后 `unchangedSince` 基线 + `not: /^- juliet$/` | 子项单独凸排会让文件变化并被 `unchangedSince` 判红；正向 `has` 单独不断言「没动过」（内容本来就对） |
 | 一次撤销 | `changedSince: 凸排后基线` + 还原形态 | 只判形态会在「从未落盘」时空过（M256 现场）；先记凸排后基线再比 |
 | 焦点是否仍在编辑器 | `ax: { focused: "AXTextArea" }` | 命令命中即消费的直接后果；焦点跑了说明按键落到别处 |
