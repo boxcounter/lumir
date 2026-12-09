@@ -118,10 +118,23 @@ steps:
       - label: label 仍可读
         editor: { has: "plain" }
 
-  - name: 焦点回到编辑器正文
+  # 焦点点击必须避开正文首行的 `[[plain]]`：unify-document-navigation-dec06 起，wikilink 上的
+  # **无修饰单击**在 mouseup 跟进链接（src/link-follow.ts 的 mouseup 路径），而 focusWindow 的
+  # 真实正文单击落点是编辑器顶部 + (40,6)，对 links-wiki.md 恰好命中首行 wikilink——会把本文件
+  # 就地顶成 plain.md，后续按键全落到别的文档（2026-12-09 sweep 的 261 现场）。改点**同一行右侧**
+  # （dx=200）：caret 仍落在首行（后面的 ⌃A→Enter 依赖它把新行开在 wikilink 之前），但落点已过
+  # 链接 widget，没有可跟进的链接。
+  - name: 拿前台（真实正文单击前的前台纪律）
     do: focusWindow
     retries: 4
-    click: true
+  - name: 焦点回到编辑器正文（点在首行右侧，避开 wikilink widget）
+    do: clickEditor
+    real: true
+    dx: 200
+    dy: 6
+    expect:
+      - label: 焦点在编辑器正文
+        ax: { focused: "AXTextArea" }
 
   - name: ⌃A 到首行行首
     do: key

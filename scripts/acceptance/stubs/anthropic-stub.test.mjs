@@ -145,3 +145,47 @@ test("缓存 usage：带顶层 cache_control 时首次回 creation、其后回 r
     assert.equal(none.cache_read_input_tokens + none.cache_creation_input_tokens, 0);
   } finally { await stub.close(); }
 });
+
+// 跨场景复用的前提（change 2026-12-10 的 915 修复）：runner 靠 GET /__stub 认身份、POST /__reset 复位。
+// 身份探针不能随便给「像桩」的答案；复位必须把进程级状态清回「本场首次请求」形态——915 的
+// cache_write_tokens 非零断言依赖这一点（不清就读到上一场留下的缓存前缀）。
+test("诊断面：GET /__stub 自报身份；POST /__reset 清回首次请求形态（缓存写读数重新从 0 起算）", async () => {
+  const stub = await startStub();
+  try {
+    const who = await fetch(`http://127.0.0.1:${stub.port}/__stub`);
+    assert.equal(who.status, 200);
+    assert.equal((await who.json()).stub, "anthropic-stub");
+    const usageOf = (sse) => events(sse).find((e) => e.type === "message_start").message.usage;
+    const first = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
+    assert.ok(first.cache_creation_input_tokens > 0 && first.cache_read_input_tokens === 0);
+    const second = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
+    assert.ok(second.cache_read_input_tokens > 0);
+    const reset = await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "POST" });
+    assert.equal(reset.status, 200);
+    const third = usageOf((await post(stub, base([user("a")], { cache_control: { type: "ephemeral" } }))).text);
+    assert.ok(third.cache_creation_input_tokens > 0 && third.cache_read_input_tokens === 0, "复位后回到首次请求形态");
+    // 复位路由只认 POST：GET 不得改状态（清签发表本身由下一条用例单独判）。
+    assert.equal((await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "GET" })).status, 404, "GET 不触发复位");
+  } finally { await stub.close(); }
+});
+
+test("POST /__reset 清空签发表：复位前合法的思考块回带，复位后必须判 400", async () => {
+  const stub = await startStub();
+  try {
+    const first = await post(stub, base([user("STUB-TOOLS 列目录")]));
+    assert.equal(first.status, 200);
+    const content = contentOf(first.text);
+    const thinking = content.filter((b) => b.type === "thinking").map(({ type, thinking, signature }) => ({ type, thinking, signature }));
+    const uses = content.filter((b) => b.type === "tool_use");
+    const history = [
+      user("STUB-TOOLS 列目录"),
+      { role: "assistant", content: [thinking[0], { type: "text", text: "STUB-TOOL-INTRO 我先看看目录。" }, uses[0], thinking[1], uses[1]] },
+      { role: "user", content: uses.map((u) => ({ type: "tool_result", tool_use_id: u.id, content: "ok" })) },
+    ];
+    assert.equal((await post(stub, base(history))).status, 200, "复位前回带本桩签发的思考块合法");
+    assert.equal((await fetch(`http://127.0.0.1:${stub.port}/__reset`, { method: "POST" })).status, 200);
+    const replay = await post(stub, base(history));
+    assert.equal(replay.status, 400, "复位后上一场的思考块不得再被认作本桩签发");
+    assert.ok(replay.json.error.message.includes(PREFIX_MISMATCH_MESSAGE.slice(0, 60)));
+  } finally { await stub.close(); }
+});
