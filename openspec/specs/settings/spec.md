@@ -32,6 +32,12 @@ provider 列表 SHALL 按稳定顺序展示：预设顺序 `kimi` → `deepseek`
 字典序），`mock` 不出现。每行 SHALL 显示 id、预设标签、可用状态（已配置 / 缺 Key / 缺模型 /
 缺 Base URL / 装载期已忽略）与「当前」徽标（当它是 `harness.provider` 时）。
 
+provider 列表每行可见的预设标签 SHALL 使用短标签（当前只有 `generic` 需要：「兼容端点」/「Compatible」，
+文案 D1155）；该行的读屏名（由 id / 预设 / 状态拼成的 `aria-label`）与添加表单的预设选择、编辑表单头的
+预设说明、只读预设字段 SHALL 使用完整标签（`generic`：「兼容端点（OpenAI / Anthropic）」/
+「Compatible endpoint (OpenAI / Anthropic)」，文案 D725）。短标签 MUST NOT 把预设支持的能力说得更少：
+它只压短措辞，能力的权威表述由完整标签与预设说明承担。
+
 provider 集合 MAY 为空。空清单时面板 SHALL 显示「还没有 provider」空态与「添加第一个
 provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
 
@@ -92,6 +98,13 @@ provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
 - **WHEN** `config.json` 里有一个 id 合法但 `preset` 非法的 provider 条目
 - **THEN** 列表里出现该行并标「装载期已忽略」+ 原因；该行不可编辑为合法条目（预设不可改），
   用户只能删除它或去配置文件修正；未知字段不因其他 provider 的保存而丢失
+
+#### Scenario: 列表行短标签与完整标签分工
+
+- **WHEN** 配置里有一个 `preset: "generic"` 的 provider `local-lab`，打开设置面板并选中它
+- **THEN** 列表行可见的预设标签是短标签（zh「兼容端点」/ en「Compatible」）；该行的读屏名含完整标签
+  （zh「兼容端点（OpenAI / Anthropic）」/ en「Compatible endpoint (OpenAI / Anthropic)」）；添加表单的
+  preset 按钮、编辑表单头与只读预设字段都显示完整标签，短标签 MUST NOT 把预设支持的能力说得更少
 
 ### Requirement: provider 删除的保护与替代目标
 
