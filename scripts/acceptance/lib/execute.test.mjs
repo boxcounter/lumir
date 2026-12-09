@@ -1372,21 +1372,6 @@ test("保存等待要有区分度：条件在保存前字节上已成立即报�
       `chord 别名 ${chord} 也要算保存触发器`,
     );
   }
-  // 264 的设置面保存由另一分支 b48b05ee 修；合并前按 id 豁免（README 同一条口径）。
-  const followup = checkScenario({
-    id: "264-first-run-provider-config",
-    item: 264,
-    steps: [
-      {
-        name: "保存",
-        do: "click",
-        target: { name: "^Save$" },
-        expect: [{ label: "落盘", file: { path: "env:config.json", has: "x" } }],
-      },
-    ],
-  });
-  assert.ok(!followup.some((p) => p.includes("waitForFile")), "264 跟进期豁免应生效");
-
   // P3-3 窗口 gap：Escape 这类非变更键盘动作不关闭窗口，⌘S → Escape → 读盘仍要被拦。
   const escapeGap = scenario([
     { name: "⌘S 保存", do: "key", key: "cmd+s" },

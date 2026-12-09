@@ -1045,9 +1045,8 @@ not: ["AXProgressIndicator"] }`）；`settle` 只在「判据明确不依赖任�
 设置面板的 `保存` / `Save`。**设置面保存是异步可见的**：Rust `settings_apply` 是同步 command，
 `apply_at` 返回前已完成原子写（`src-tauri/src/commands.rs:132`）；但前端 click handler 以
 `void save(false)` 触发（`src/settings-panel.ts:3711`），DOM 事件不等待 IPC 往返，场景同一步读
-`env:config.json` 仍会抢跑——因此 250 / 258 用「保存前 `record` → `waitForFile changedSince`」。
-**264 留跟进**：另一分支 b48b05ee 已修 264，本分支不碰它；`SETTINGS_SAVE_FOLLOWUPS` 按 id 豁免，
-合并 / rebase 后删掉该豁免与本节这句。09b 把保存重绑到 `⌃S`，目前没有 file 断言，未纳入自动识别。
+`env:config.json` 仍会抢跑——250 / 258 / 264 均用「保存前 `record` → `waitForFile changedSince`」。
+09b 把保存重绑到 `⌃S`，目前没有 file 断言，未纳入自动识别。
 自动保存已在 M278 移除，不在范围内。
 
 `07 / 41` 的「冲突后磁盘仍是外部版本」与 `50 / 59` 的「对照文件没被本次保存改写」是**缺席检查**：
@@ -1292,9 +1291,10 @@ restart 与显式等待）。旧结果没有该字段时仍可合并；`summary.
 源码发散」缺陷（AX 显示新文本、⌘S 写旧内容、dirty 标记缺席）的三类根因判别用：每步编辑后分别断
 AX 值 / CM doc / dirty 标记 / ⌘S 磁盘，FAIL 形态自分类——`[AX]` 红 = 输入未投递；`[AX]` 绿 +
 `[CM doc]` 红 = DOM-only 变更；`[AX][CM doc]` 绿 + `[dirty]` 红 = CM 已变但未标 dirty；
-`[磁盘]` 判据**先 `waitForFile` 轮询等新内容落盘、等到之后才逐字 + changedSince 比较**，因此
-`[AX][CM doc][dirty]` 绿 + `[磁盘]` 红（waitForFile 超时或等到了却不匹配）= 真「保存写旧内容」——
-「写入只是晚于读盘」不再被误判为 (b2)。
+`[磁盘]` 判据**先 `waitForFile` 用保存前 `record` 的基线等 changedSince（写入真的离开旧版），
+等到之后才逐字 + `exact` 比较**；`[dirty]` 收窄是单次 AX 读，已移进同一个等待步的 expect（磁盘断言
+之后），避免它在高负载下抢在写入前判出假红。因此 `[AX][CM doc][dirty]` 绿 + `[磁盘]` 红（waitForFile
+超时或等到了却不匹配）= 真「保存写旧内容」，「写入只是晚于读盘」不再被误判为 (b2)。
 bundle 实例没有该端点，动作抛 `InfraError`，本次读数记 INVALID、不用于判产品缺陷。消费者 = 场景 266p。
 
 ### WKWebView IME 序列驱动（dev-only）

@@ -412,9 +412,6 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
  *  返回 null = 不是保存动作；`settings` 单独标出，供 264 的跟进期豁免使用。 */
 const SAVE_CHORD = /^(?:cmd|command|meta|super)\+s$/i;
 const SAVE_WAIT_TIMEOUT_MS = 15_000;
-/** 264 的设置面保存：另一分支 b48b05ee 已修；合并/rebase 后删掉本豁免（README 有同一条口径）。 */
-const SETTINGS_SAVE_FOLLOWUPS = new Set(["264-first-run-provider-config"]);
-
 function saveStepKind(step) {
   if (!step) return null;
   const chords = [];
@@ -568,7 +565,7 @@ function checkSaveResultWaits(scenario, steps, push) {
   for (const [i, step] of steps.entries()) {
     const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
     const kind = saveStepKind(step);
-    const saveStep = kind !== null && !(kind === "settings" && SETTINGS_SAVE_FOLLOWUPS.has(scenario.id));
+    const saveStep = kind !== null;
 
     // 窗口结束：非等待动作，或另一次保存开始。纯 expect 步（无 do）保持窗口。
     const keepsWindow = !step.do || step.do === "none" || SAVE_WINDOW_KEEP.has(step.do);
