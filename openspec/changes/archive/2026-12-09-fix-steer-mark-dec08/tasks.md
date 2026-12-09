@@ -51,8 +51,8 @@
       `turn_steer_interrupted` / `text:""` / `thinking` 三条区分度自证
 - [x] 5.3 `node scripts/acceptance/coverage.mjs` 重生成 `COVERAGE.md`（904 标题随改、909 新增），
       `--check` 通过
-- [ ] 5.4 **待真机执行**：904 / 908 / 909 在真实 WKWebView 下跑一遍（本 worker 不跑真机套件；
-      编排方排真机批跑，证据落 `.local/acceptance/`、native PASS 待补）
+- [x] 5.4 904 / 908 / 909 真机 PASS（lead 2026-12-09 11:37–11:38，DSH driver，dev flavour；安装版未运行、无需暂停）：
+      证据 `.local/acceptance/2026-12-09/{904-harness-steer-preempt,908-harness-steer-preempt-with-tool-calls,909-harness-steer-preempt-thinking-only}/status.txt` 均 PASS（14 / 22 / 11 断言，0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`）
 
 ## 6. 规格与门禁
 
@@ -64,5 +64,4 @@
 
 ## 7. 节点 2 记录
 
-- [ ] 7.1 编排方按「节点 2 五要件」补 proposal 的「节点 2：归档记录」五态表（本 worker 只到
-      实现 + 本机门禁；native 待真机、reviewer 待派）
+- [x] 7.1 节点 2 记录已按「节点 2 五要件」补全（见 proposal.md「节点 2：归档记录」；native 904 / 908 / 909 真机 PASS、reviewer r2 clean / merge 绑 `66706268`）

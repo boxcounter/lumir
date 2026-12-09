@@ -89,12 +89,15 @@ steer 的语义是用户中途改向、本轮在同一轮内继续——不是�
 | implemented | 是 | 分支 `fix-steer-mark-dec08`：实现 `dbcb56f8`、评审 r1 返修 `8034ea86`（基线 master `0f3c138b`） |
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（返修树 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-steer-mark-dec08/gate-quick-r1-fix.log`；最终 tip 复跑 `gate-quick-final.log`）；反向必红读数同目录 `rust-red-whitespace-visible-empty.log` / `ui-red-placement-message-tail.log` / `rust-red-has_text-always-true.log` / `ui-red-remove-has_text.log` / `copy-red-old-string.log` |
-| native PASS | **待真机**：验收场景 904 / 908 已随改、909 为新增；本 worker 未执行真机套件 | 待编排方排真机批跑，证据落 `.local/acceptance/` |
+| native PASS | 是 | 904 / 908 / 909 真机 PASS（lead 2026-12-09 11:37–11:38，DSH driver，dev flavour；`.local/acceptance/2026-12-09/{904-harness-steer-preempt,908-harness-steer-preempt-with-tool-calls,909-harness-steer-preempt-thinking-only}/status.txt` 均 PASS = 14 / 22 / 11 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`） |
 | archived | 否：待归档 | — |
 
-**评审 r1 处置**：独立评审 r1（changes-requested，tip `dbcb56f8`）的 P2-1（空白字符正文仍挂
-标注）、P3-1（落位只有源码文本形状判据）、P3-2（实现提交指针已被 amend 失效）已由
-`8034ea86` 处置；返修后须在新 tip 上重审。
+**归档前（五要件）** — 2026-12-09：
 
-**归档前缺口（五要件未齐）**：独立 reviewer 重审（要件 2）；native 未跑（要件 4 的行为证据待补）。
-本 worker 只负责实现、单测/门禁与场景更新，不自行宣称归档就绪。
+1. **方案已批准**：节点 1 Alex 2026-12-08 原话见文首（「1、2、5，都采纳你的推进选项。」，本条对应 5A）；实现 `dbcb56f8` + 返修 `8034ea86` + 文档 `66706268` 均在批准范围内，实现期未扩 scope。
+2. **独立 reviewer**：r1 changes-requested（tip `dbcb56f8`；P2-1 / P3-1 / P3-2）→ r2 clean / merge 绑 tip `66706268`（`.local/reviews/fix-steer-mark-dec08/review-r{1,2}.md`）；合并 `6ade44e9`。
+3. **tasks**：全部勾选（5.4 真机、7.1 节点 2 记录本批勾选）。
+4. **门禁与真机证据**：machine PASS 见上表（`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）；native 904 / 908 / 909 真机 PASS（指针见上表 native PASS 行）。
+5. **规格对账**：harness 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
