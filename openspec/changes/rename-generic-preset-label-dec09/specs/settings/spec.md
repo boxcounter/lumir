@@ -101,5 +101,5 @@ provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
 
 - **WHEN** 配置里有一个 `preset: "generic"` 的 provider `local-lab`，打开设置面板并选中它
 - **THEN** 列表行可见的预设标签是短标签（zh「兼容端点」/ en「Compatible」）；该行的读屏名含完整标签
-  （zh「兼容端点（OpenAI / Anthropic）」/ en「Compatible endpoint (OpenAI / Anthropic）」）；添加表单的
+  （zh「兼容端点（OpenAI / Anthropic）」/ en「Compatible endpoint (OpenAI / Anthropic)」）；添加表单的
   preset 按钮、编辑表单头与只读预设字段都显示完整标签，短标签 MUST NOT 把预设支持的能力说得更少
