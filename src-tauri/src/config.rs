@@ -3835,7 +3835,7 @@ fn validate_provider_entry(
             "harness_base_url_required",
             Some(format!("{path}.base_url")),
             format!(
-                "配置项 {path} 是 OpenAI 兼容预设且已填写 api_key 或模型：请填写 base_url（该预设没有官方地址）"
+                "配置项 {path} 是兼容端点预设且已填写 api_key 或模型：请填写 base_url（该预设没有官方地址）"
             ),
         );
     }

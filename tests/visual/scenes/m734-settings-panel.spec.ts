@@ -507,6 +507,31 @@ test("设置面板：添加表单有 Anthropic 预设；Wire 下拉的 anthropic
   expect(await wireState("local-lab")).toEqual({ responses: false, chat_completions: false, anthropic_messages: false });
 });
 
+test("设置面板：provider 列表行用短标签、id 不截断；完整标签留在 aria-label 与添加表单（rename-generic-preset-label-dec09）", async ({ page }) => {
+  // Alex 2026-12-09「1」：列表栏 rail 固定 176px，完整标签（D725）会把 id 与标签一起挤成省略号
+  // （实测 id 45/70、标签 96/150）；视觉面改用短标签 D1155，完整标签只留在有空间的面。
+  await page.setViewportSize({ width: 900, height: 700 });
+  await openSettings(page, { snapshot: settingsSnapshot() });
+  const row = page.locator('.lumir-set-provider-row[data-provider-id="local-lab"]');
+  // 读屏名仍说完整标签（短标签只是视觉降级，不能把能力说少）。
+  await expect(row).toHaveAttribute("aria-label", "local-lab，兼容端点（OpenAI / Anthropic），已配置");
+  await expect(row.locator(".lumir-set-ppreset")).toHaveText("· 兼容端点");
+  // id 是行的主身份：典型 id（local-lab）必须完整显示，不能被预设标签挤成省略号。
+  const pname = row.locator(".lumir-set-pname");
+  await expect(pname).toHaveText("local-lab");
+  expect(await pname.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  // 选中该条目：编辑表单头与只读预设字段是 design D1 表里的另外两个完整标签面（P3-1）。
+  await row.click();
+  await expect(page.locator(".lumir-set-provider-sub")).toHaveText("兼容端点（OpenAI / Anthropic）");
+  await page.locator(".lumir-set-adv-toggle").click();
+  await expect(page.locator("#lumir-set-advanced-body input[readonly]")).toHaveValue(
+    "generic (兼容端点（OpenAI / Anthropic）)",
+  );
+  // 完整标签仍在添加表单（与列表行是两个展示面，不互相顶替）。
+  await page.locator(".lumir-set-add").click();
+  await expect(page.locator('[data-preset="generic"] .lumir-set-preset-name')).toHaveText("兼容端点（OpenAI / Anthropic）");
+});
+
 test("设置面板：新增 id 被拒 → 条目与其字段保留、id 就地可改，改对后可保存（r1 P1-1）", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await openSettings(page, {

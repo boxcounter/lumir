@@ -64,13 +64,22 @@ steps:
   - name: 等设置面板落到空态
     do: waitFor
     waitFor:
-      has: ["Model access and automation · Config file", "No providers yet"]
+      # 空态判据不依赖副标题整串。副标题是 D699「Reading, model access and automation · Config file
+      # {path}」——长句 + 动态路径，换驱动 / 折行时可能被拆成多个静态文本节点，含「·」的整串会跨
+      # 节点恒不命中（场景 36 的 meta 行同族）。旧串「Model access and automation · Config file」还
+      # 少了 change add-settings-modeline-content-width-nov28（1d96ca90）加上的「Reading, 」前缀，
+      # 且 en 列是小写「model」——那条 waitFor 自改文案起就恒不命中（2026-12-09 真机读数里副标题
+      # 只有「Reading, model access and automation · Config file …」这一个节点）。
+      # 现在只等两条**与节点粒度无关、且只属于空态**的标记：空态标题 D706 + 首次添加入口 D708。
+      has: ["No providers yet", "Add the first provider"]
     timeoutMs: 20000
     expect:
-      - label: 首次安装的空态标题
-        ax: { has: "No providers yet" }
-      - label: 空态主按钮 = 首次添加入口
-        ax: { has: "Add the first provider" }
+      # 节点级判据（role + 读屏名逐字）：面板不是空态（已有 provider 行）时这里没有空态 AXHeading，
+      # 两条都判红。不用 ax.has：整树子串无法区分「空态标题」与「别处出现的同串」。
+      - label: 首次安装的空态标题（节点级：AXHeading）
+        node: { role: AXHeading, name: "^No providers yet$", present: true }
+      - label: 空态主按钮 = 首次添加入口（节点级：AXButton）
+        node: { role: AXButton, name: "^Add the first provider$", present: true }
       - shot: 03-设置空态-en
 
   - name: 展开添加表单
@@ -79,7 +88,7 @@ steps:
     expect:
       - label: id 输入在位
         ax: { has: "AXTextField (Provider id)" }
-      - label: 三档预设组在位
+      - label: 四档预设组在位
         ax: { has: "Provider presets" }
 
   - name: 填 id
@@ -87,9 +96,9 @@ steps:
     target: { role: AXTextField, name: "Provider id|local-lab" }
     text: "local-lab"
 
-  - name: 选 OpenAI 兼容预设（本场景要一个能指向 localhost 的 provider）
+  - name: 选兼容端点预设（本场景要一个能指向 localhost 的 provider）
     do: click
-    target: { name: "^OpenAI-compatible" }
+    target: { name: "^Compatible endpoint \\(OpenAI / Anthropic\\)" }
 
   - name: 确认添加（草稿动作）
     do: click
@@ -99,8 +108,8 @@ steps:
         ax: { has: "API key" }
       - label: 列表出现该行（id）
         ax: { has: "local-lab" }
-      - label: 列表出现该行（预设名，两档语言同一技术名）
-        ax: { has: "OpenAI-compatible" }
+      - label: 列表出现该行（行读屏名 = id + 完整标签 + 状态；锚定行，编辑表单头单独在场不满足）
+        ax: { has: '/local-lab, Compatible endpoint \(OpenAI / Anthropic\), Missing base URL/' }
       - label: 尚缺 Base URL（generic 预设的前置条件，状态行给出缺口）
         ax: { has: "Missing base URL" }
 
@@ -236,6 +245,11 @@ M852 的修法是把三处错误上屏统一到 `errorText`（`ERROR_COPY` 单�
   在「什么都读不到」时同样成立。
 - **负向判据用 AX 全文子串**：`ax.not` 匹配整棵 AX 文本树，正文/标签里出现同串即判红——本场景
   fixture 正文（`HNL-ALPHA`）不含这些串，判据有区分度。
+- **空态等待不按副标题整串判**（2026-12-09）：设置面板副标题（D699）是「Reading, model access and
+  automation · Config file {path}」——长句 + 动态路径，节点粒度随驱动 / 折行变，含「·」的整串会
+  跨节点恒不命中（场景 36 的 meta 行同族）。门等的是**空态专属**的 D706 标题与 D708 首次添加入口，
+  再用 `node` 断言把 role（`AXHeading` / `AXButton`）与读屏名逐字钉住：面板已有 provider 行时
+  两条都判红，不会在「非空态」上假绿。
 - `typeInNode` 的 `target.name` 一律写成「注入前占位名 | 注入后值」的交替正则（README
   「真机 AX 读不到非空值输入框的读屏名」条）——非空输入框在 AX 里只剩 `= "值"`。
 - 重启前先 ⌘⇧A 收起面板：会话按 `harness_pane: false` 落盘，重启后 ⌘⇧A 的语义才是确定的
