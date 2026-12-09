@@ -789,9 +789,18 @@ function blockBody(prefix: string, tag: string, kind: BlockKind): string[] {
   }
 }
 
+/** 块级用例的容器：上方 7 种 + 只有列表项的容器（评审 r1 P2-1：列表项也是容器，块左缘落在项正文列）。
+ *  列表容器不进上方的列表几何矩阵——列表套列表走嵌套列表的递推，不是平移。 */
+const BLOCK_CONTAINERS: readonly Container[] = [
+  ...CONTAINERS,
+  { tag: "U", name: "无序列表项", prefix: "  ", head: "- U-head outer list item" },
+  { tag: "O", name: "有序列表项", prefix: "   ", head: "1. O-head outer ordered item" },
+  { tag: "V", name: "嵌套列表项", prefix: "    ", head: "- V-outer outer list item\n  - V-head nested list item" },
+];
+
 function buildBlockFixture(): string {
   const out: string[] = ["# Container block geometry", ""];
-  for (const c of CONTAINERS) {
+  for (const c of BLOCK_CONTAINERS) {
     const blank = c.prefix.trimEnd();
     if (c.head) out.push(c.head);
     out.push(c.prefix + c.tag + "-para paragraph inside the container.");
@@ -841,9 +850,9 @@ async function openBlocks(page: Page, theme: "light" | "dark" | "eink"): Promise
   await page.evaluate(() => document.fonts.ready);
   await page.addStyleTag({ content: ".cm-cursor, .cm-dropCursor { visibility: hidden !important; }" });
   await page.addStyleTag({ content: PROBE_STYLE });
-  await expect(page.locator(".cm-lp-codeblock-scroll")).toHaveCount(CONTAINERS.length, { timeout: 10_000 });
-  await expect(page.locator(".cm-lp-table")).toHaveCount(CONTAINERS.length, { timeout: 10_000 });
-  await expect(page.locator(".cm-lp-math-block")).toHaveCount(CONTAINERS.length, { timeout: 10_000 });
+  await expect(page.locator(".cm-lp-codeblock-scroll")).toHaveCount(BLOCK_CONTAINERS.length, { timeout: 10_000 });
+  await expect(page.locator(".cm-lp-table")).toHaveCount(BLOCK_CONTAINERS.length, { timeout: 10_000 });
+  await expect(page.locator(".cm-lp-math-block")).toHaveCount(BLOCK_CONTAINERS.length, { timeout: 10_000 });
   await page.waitForTimeout(150);
 }
 
@@ -950,13 +959,13 @@ async function assertBlockInvariant(
   expect.soft(scroller.scrollWidth, phase + "：B3 块内溢出 MUST NOT 变成整窗横滚").toBe(scroller.clientWidth);
 }
 
-const BLOCK_CONTAINER_NAMES: Record<string, string> = Object.fromEntries(CONTAINERS.map((c) => [c.tag, c.name]));
+const BLOCK_CONTAINER_NAMES: Record<string, string> = Object.fromEntries(BLOCK_CONTAINERS.map((c) => [c.tag, c.name]));
 
 for (const theme of ["light", "dark", "eink"] as const) {
   test("容器内的围栏代码块 / 表格 / 块级公式随容器平移（B1–B4 · " + theme + "）", async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 7200 });
     await openBlocks(page, theme);
-    const tags = CONTAINERS.map((c) => c.tag);
+    const tags = BLOCK_CONTAINERS.map((c) => c.tag);
     const first = await readBlocks(page, tags);
     await assertBlockInvariant(page, first, tags, BLOCK_CONTAINER_NAMES, theme + " · 默认字号", first.T.paraX);
     expect(await readDocument(page), "渲染不改写文档字节").toBe(BLOCK_FIXTURE);
@@ -980,6 +989,26 @@ for (const theme of ["light", "dark", "eink"] as const) {
 
 const chainBlockTag = (chain: readonly Kind[]): string => "b" + chain.join("");
 
+/** 块级链：最内层可以是 Q / C，也可以是列表项 L（块只在列表项里，评审 r1 P2-1）；列表层仍不相邻。 */
+function blockChains(maxDepth: number): Kind[][] {
+  const out: Kind[][] = [];
+  const grow = (prefix: Kind[]) => {
+    const last = prefix[prefix.length - 1];
+    if (prefix.length > 0 && (last === "Q" || last === "C" || last === "L")) out.push(prefix);
+    if (prefix.length === maxDepth) return;
+    for (const k of ["Q", "C", "L", "M", "O"] as const) {
+      if (isListKind(k) && isListKind(last)) continue;
+      grow([...prefix, k]);
+    }
+  };
+  grow([]);
+  return out;
+}
+
+const BLOCK_CHAINS = blockChains(3);
+const BLOCK_BATCHES: Kind[][][] = [];
+for (let i = 0; i < BLOCK_CHAINS.length; i += BATCH) BLOCK_BATCHES.push(BLOCK_CHAINS.slice(i, i + BATCH));
+
 function chainBlockContent(tag: string): string[] {
   const out: string[] = [tag + "-para paragraph inside the container."];
   for (const kind of BLOCK_KINDS) {
@@ -996,7 +1025,7 @@ function chainBlockFixture(batch: readonly Kind[][]): string {
   return out.join("\n");
 }
 
-for (const [index, batch] of BATCHES.entries()) {
+for (const [index, batch] of BLOCK_BATCHES.entries()) {
   const tags = batch.map(chainBlockTag);
   test("容器链内块级结构随链平移（B1–B4 · B 链第 " + (index + 1) + " 批）", async ({ page }) => {
     test.slow();
@@ -1046,6 +1075,12 @@ const BLOCK_REVEAL_DOC = [
   "  > rmath x = y",
   "  > $$",
   "",
+  "- list item holding a code block",
+  "",
+  "  ```js",
+  "  lcode const listed = 1;",
+  "  ```",
+  "",
   "Tail paragraph far from the blocks.",
   "",
 ].join("\n");
@@ -1068,6 +1103,11 @@ test("容器里的块源码随光标显露（B5：代码行前缀、块级公式
   await select(page, lineFrom(5) + 10);
   expect(await lineText(page, "rcode const"), "驻留时代码行显露容器前缀").toMatch(/^ {2}> rcode const/);
 
+  // 只在列表项里的代码行：项缩进同样离开隐藏、驻留显露，缩进里键入只插入该字符。
+  expect(await lineText(page, "lcode const"), "离开时列表项内代码行的项缩进隐藏").toMatch(/^lcode const/);
+  await select(page, lineFrom(15) + 8);
+  expect(await lineText(page, "lcode const"), "驻留时列表项内代码行显露项缩进").toMatch(/^ {2}lcode const/);
+
   await select(page, lineFrom(9) + 4);
   await expect(page.locator(".cm-lp-math-block"), "选区进入公式时退回源码").toHaveCount(0);
   const reveal = await page.evaluate(() => {
@@ -1082,4 +1122,68 @@ test("容器里的块源码随光标显露（B5：代码行前缀、块级公式
   await select(page, tail);
   await expect(page.locator(".cm-lp-math-block"), "离开后公式恢复渲染").toHaveCount(1);
   expect(await readDocument(page), "显露 / 隐藏不改写文档字节").toBe(BLOCK_REVEAL_DOC);
+
+  // 缩进里键入：只插入这一个字符（与没有隐藏时的插入结果逐字节相同）。
+  await select(page, lineFrom(15) + 1);
+  await page.keyboard.type("Z");
+  const at = lineFrom(15) + 1;
+  expect(await readDocument(page), "列表项内代码行的缩进里键入只插入这一个字符").toBe(BLOCK_REVEAL_DOC.slice(0, at) + "Z" + BLOCK_REVEAL_DOC.slice(at));
+});
+
+// ---------------------------------------------------------------------------
+// B6 选中态（评审 r1 P3-1）：选区跨过整个文档时，代码块 / 表格旁的竖线照样可见——与同一容器
+// 第二段那一行（竖线是行盒边框，画在选区层之上）同 x、同色。缺陷形态：块旁竖线画在选区层之下，
+// 被选区带盖住。块级公式在选区内退回源码，不在本条。
+test("选区跨过容器里的块时块旁竖线仍可见（B6）", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 7200 });
+  await openBlocks(page, "light");
+  const tags = BLOCK_CONTAINERS.map((c) => c.tag);
+  await select(page, 0, BLOCK_FIXTURE.length);
+  await page.waitForTimeout(200);
+  const reads = await page.evaluate((tags) => {
+    const lines = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")];
+    const out: Record<string, { par2X: number; par2MidY: number; fence: { left: number; midY: number }; table: { left: number; midY: number } }> = {};
+    const firstGlyph = (el: HTMLElement) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const text = node.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          if (text[i].trim() === "" || text[i] === ">") continue;
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0) return rect.left;
+        }
+      }
+      throw new Error("量不到字符");
+    };
+    for (const tag of tags) {
+      const par2 = lines.find((el) => (el.textContent ?? "").includes(tag + "-par2 "));
+      const fence = [...document.querySelectorAll<HTMLElement>(".cm-lp-codeblock-scroll")].find((el) => (el.textContent ?? "").includes(tag + "-code"));
+      const table = [...document.querySelectorAll<HTMLElement>(".cm-lp-table")].find((el) => (el.textContent ?? "").includes(tag + "-h1"));
+      if (!par2 || !fence || !table) throw new Error("读不到 " + tag);
+      const pb = par2.getBoundingClientRect();
+      const box = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return { left: r.left, midY: r.top + r.height / 2 }; };
+      out[tag] = { par2X: firstGlyph(par2), par2MidY: pb.top + pb.height / 2, fence: box(fence), table: box(table) };
+    }
+    return out;
+  }, tags);
+  const refX = reads.T.par2X;
+  for (const tag of tags) {
+    const r = reads[tag];
+    const par2Bars = await barsAt(page, refX - 6, r.par2X - 2, r.par2MidY);
+    for (const kind of ["fence", "table"] as const) {
+      const b = r[kind];
+      const want = par2Bars.filter((c) => c.x < b.left - 1);
+      const bars = b.left - (refX - 6) > 6 ? await barsAt(page, refX - 6, b.left - 1, b.midY) : [];
+      const where = "选中态 · " + (BLOCK_CONTAINER_NAMES[tag] ?? tag) + " · " + kind;
+      expect.soft(bars.length, where + "：B6 块旁竖线条数 == 段落行（块旁 " + bars.length + "，段落行 " + want.length + "）").toBe(want.length);
+      for (const c of want) {
+        const twin = bars.find((x) => Math.abs(x.x - c.x) <= 1.5);
+        expect.soft(twin !== undefined && sameColor(twin.color, c.color), where + "：B6 x=" + (c.x - refX).toFixed(1) + " 的竖线选中时仍同色（段落行 rgb(" + c.color.join(",") + ")，块旁 " + (twin ? "rgb(" + twin.color.join(",") + ")" : "无") + "）").toBe(true);
+      }
+    }
+  }
 });

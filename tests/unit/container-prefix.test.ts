@@ -45,6 +45,10 @@ test("容器前缀：引用 / 嵌套引用 / callout / 列表项内引用 / 引�
   assert.deepEqual(prefixes("> ```\n>     indented code\n> ```").slice(1, 2), ["> "]);
   // 顶层行没有容器：前缀为空（顶层渲染逐值不变）。
   assert.deepEqual(prefixes("plain\n- item"), ["", ""]);
+  // 只在列表项里：剥到项内容列（无序 2 列、有序 3 列、嵌套 4 列）。
+  assert.deepEqual(prefixes("- a\n\n  ```\n  code\n  ```").slice(3, 4), ["  "]);
+  assert.deepEqual(prefixes("1. a\n\n   ```\n   code\n   ```").slice(3, 4), ["   "]);
+  assert.deepEqual(prefixes("- a\n  - b\n\n    ```\n    code\n    ```").slice(4, 5), ["    "]);
 });
 
 test("块级公式在容器里：交 KaTeX 的源码不含 `>`，块级 replace 从首行行首起", () => {
@@ -61,7 +65,23 @@ test("块级公式在容器里：交 KaTeX 的源码不含 `>`，块级 replace 
   assert.equal(callout?.source, "\ne = mc^2\n");
 });
 
-test("反向用例：顶层公式、或首行 `$$` 前还有正文时不走容器路径", () => {
+test("首行 `$$` 前有正文：replace 起点不变，但第 2 行起照样剥前缀（评审 r1 P3-2）", () => {
+  const doc = "> text $$\n> x = y\n> $$";
+  const { result } = mathOf(doc);
+  assert.ok(result, "容器里的公式都走容器路径");
+  assert.equal(result!.from, doc.indexOf("$$"), "replace 起点仍在 $$（前面是正文）");
+  assert.equal(result!.source, "\nx = y\n", "源码不含容器前缀");
+  assert.ok(!/(^|\n)\s*>/.test(result!.raw), "raw 里没有以 > 起首的行");
+});
+
+test("只在列表项里的公式：剥掉项缩进（评审 r1 P2-1）", () => {
+  const doc = "- item\n\n  $$\n  x = y\n  $$";
+  const { text, result } = mathOf(doc);
+  assert.ok(result, "列表项也是容器");
+  assert.equal(result!.source, "\nx = y\n");
+  assert.equal(result!.from, text.line(3).from, "replace 起点是首行行首");
+});
+
+test("反向用例：顶层公式不走容器路径", () => {
   assert.equal(mathOf("$$\nx = y\n$$").result, null, "顶层公式保持原路径");
-  assert.equal(mathOf("> text $$\n> x\n> $$").result, null, "首行 $$ 前有正文：不改 replace 起点");
 });
