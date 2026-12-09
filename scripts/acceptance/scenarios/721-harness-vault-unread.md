@@ -255,7 +255,12 @@ steps:
     timeoutMs: 30000
   - name: 点停止（发送钮的停止态）
     do: click
-    target: { role: AXButton, name: "停止" }
+    # 名字必须**锚定整串**（^停止$）：同帧还有一颗禁用钮「撤回这一轮」，它的 help 是
+    # 「先停止本轮，再撤回」——驱动把与可访问名同值的 help 补回后，parseNodes 的宽松
+    # value 口径会把 help 当 title，于是 name: "停止"（子串）先命中那颗**不可寻址**的
+    # 合成索引节点（AX 索引 #1000000），点击被驱动拒绝（2026-12-09 sweep 的 721 现场）。
+    # 停止态本身仍由前一步 waitFor /AXButton \(停止\)/ 作正观测。
+    target: { role: AXButton, name: "^停止$" }
   - name: 收起面板并切到 B
     do: keys
     keys: ["cmd+shift+a"]

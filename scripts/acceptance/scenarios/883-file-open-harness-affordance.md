@@ -114,13 +114,17 @@ steps:
         ax: { has: "/AXCheckBox \\(Harness 面板\\)/" }
       - label: 旧措辞不再出现在可读身份里
         ax: { not: "/AXCheckBox \\(对话面板\\)/" }
-  - name: 悬停提示同为 Harness 面板（空闲态逐字 D327）
-    do: hover
-    target: { role: AXCheckBox, name: "^Harness 面板$" }
+  # hover 通道对标题栏无解：toggle 的 bbox @1158,6 30×29 落在窗口顶部「可点击安全带」外，
+  # 套件 hover 会先拒绝标题栏、再滚 6 次也滚不动（2026-12-09 sweep 的 883 现场）。而「hover
+  # 提示」在 AX 里就是 toggle 的 help（能力侧对同值字段去重后由驱动按同值补回），不真 hover
+  # 也读得到；判据改成钉住这条 help 的**逐字段形态**（Value + bbox + help 三段），与只匹配
+  # 可访问名区分——旧写法 `ax.has "Harness 面板"` 被可访问名恒满足，本来就没有区分度。
+  - name: hover 提示（AX help）逐字是 Harness 面板（不真 hover：标题栏不在安全带内）
+    do: settle
     expect:
       - shot: 右端图标（无标签）
-      - label: hover 提示（AX help）逐字是 Harness 面板
-        ax: { has: "Harness 面板" }
+      - label: toggle 的 help 逐字是 Harness 面板（D327 空闲态）
+        ax: { has: '/AXCheckBox \(Harness 面板\) Value: 0 @[^\n]*help="Harness 面板"/' }
 ---
 # 883-file-open-harness-affordance —— 文件树打开意图 + 无标签 Harness 图标
 

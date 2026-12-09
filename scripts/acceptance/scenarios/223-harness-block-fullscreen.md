@@ -46,9 +46,14 @@ steps:
         ax: { not: "放大查看代码块" }
       - shot: 01-块已上屏
 
-  - name: 悬停代码块的第一行（hover 是钮浮现的唯一通道）
+  # DSH 驱动不给 AXStaticText bbox（ax-render 的 bbox 口径：静态文本 / group / row / cell 一律
+  # 不给），代码块的两行文本又聚合成**单个** AXStaticText ⇒ 按文本节点 hover 找不到落点
+  # （2026-12-09 sweep 的 223 现场）。改用 anchor 形态：锚在同一消息里**有 bbox** 的表格上，
+  # 按窗口点偏移进代码块（读数额：表格 @735,255 185×66，代码块竖带 ≈181–231，锚点右缘中点
+  # x=920 / y=288）。判据不变——hover 后全屏钮进 AX 树。
+  - name: 悬停代码块（hover 是钮浮现的唯一通道；锚在表格上向上偏移进代码块）
     do: hover
-    target: { role: AXStaticText, name: "BLOCK-FS-CODE-01", dy: 0.5 }
+    target: { anchor: { role: AXTable, nth: 0 }, offsetX: -20, offsetY: -88 }
     retries: 4
     expect:
       - label: 悬停后全屏钮进 AX 树（钮已浮现——入口是被 hover 唤出来的）
@@ -80,9 +85,11 @@ steps:
         ax: { focused: "AXButton" }
       - shot: 03-退出后
 
-  - name: 悬停表格 cell（同一通道打开表格全屏）
+  # 表格自身有 bbox（AXTable @735,255 185×66）⇒ 直接 hover 它的中心；cell 文本节点没有 bbox，
+  # 不能按 cell 文本定位（同上一条的驱动 bbox 口径）。
+  - name: 悬停表格（同一通道打开表格全屏）
     do: hover
-    target: { role: AXStaticText, name: "BLOCK-FS-CELL-甲", dy: 0.5 }
+    target: { role: AXTable, nth: 0 }
     retries: 4
     expect:
       - label: 悬停后表格的全屏钮进 AX 树
@@ -150,10 +157,11 @@ Alex 的需求原话：「harness pane 中的 code 和 table 也支持全屏查�
 
 ## 已知边界（如实登记）
 
-- **hover 目标是静态文本节点**：`do: hover` 按节点 bbox 取点，代码行 / 表格 cell 在 WKWebView 的
-  AX 树里是 `AXStaticText`。若某次 AX 快照里这些文本节点没有 bbox（WebKit 版本差异），hover 会
-  报「找不到带 bbox 的节点」——那是通道退化，不是产品缺陷；届时改用 `anchor` 形态（锚在同块内
-  另一个有 bbox 的节点上并按 `offsetX/offsetY` 取点）即可，判据本身不变。
+- **hover 目标是静态文本节点（2026-12-09 起已改 anchor 形态）**：`do: hover` 按节点 bbox 取点，
+  而 DSH 驱动**不给** `AXStaticText` / cell 等静态文本 bbox（ax-render 的 bbox 口径），代码块的
+  两行又聚合成单个节点。因此代码块 hover 锚在**同一消息里**有 bbox 的 `AXTable` 上、
+  按 `offsetX/offsetY`（窗口点）向上偏移进代码块；表格 hover 直接用 `AXTable` 自身的 bbox 中心。
+  判据本身不变（hover 后全屏钮进 AX 树）。换 fixture / 改布局时这两个偏移要按新读数重取。
 - **钮的浮现手感、遮罩观感**（壳、间距、滚动节奏）归 Alex 手感裁决，不进机器判据；本场景只判
   在场 / 内容 / 关闭 / 焦点。
 - **流式期间打开的快照口径**（D4）不在本场景：需要 mock 分片 + 片间隔窗口，已由视觉场景
