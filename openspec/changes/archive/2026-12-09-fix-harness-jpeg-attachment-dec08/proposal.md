@@ -87,19 +87,18 @@ harness 侧这一个解码点，不是格式表本身不一致；修复也只需
 | implemented | 是 | 分支 `fix-harness-jpeg-attachment-dec08`：实现 `41d56ceb` + 评审 r1 处置 `e3a6d3f5`（基线 master `d588b4ba`） |
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 评审 r1 处置后复跑 quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`gate-quick-r2b.log`）；r2 一次 12/13 是 `link-suggest` 单测在高系统负载下的既有偶发（同 tip 单跑 `node tests/unit/run.mjs` = 2453 passed / 0 failed；现场 `gate-quick-r2.log`）。红 / 绿读数 `rust-red-jpeg.log` / `rust-green-jpeg.log` / `rust-red-vault-jpeg-mutation.log` / `rust-green-jpeg-restored.log` / `rust-red-format-table-no-jpeg-feature.log` / `rust-green-format-table-restored.log` |
-| native PASS | 否：待真机 | 场景 920 已随本 change 新增；本 worker 不跑真机套件，待编排方排批 |
+| native PASS | 是 | 场景 920 真机 PASS（lead 2026-12-09 11:40，DSH driver，dev flavour；`.local/acceptance/2026-12-09/920-image-quote-jpeg/status.txt` = PASS，19 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`） |
 | archived | 否：待归档 | — |
 
-**五要件现状（归档前读数，本 worker 只到实现 + 本机门禁）**：
+**归档前（五要件）** — 2026-12-09：
 
-1. 方案已批准：节点 1 见文件头（lead 在 Alex `/delegate` 授权下裁定）。
-2. 独立 reviewer：未派（待编排方）。
-3. tasks：实现与门禁项已勾；真机项未勾并就地写明原因。
-4. 门禁与真机：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（r1 / 最终 tip 日志
-   `gate-quick-r1.log` / `gate-quick-final.log`）；native 未跑（场景 920 已加，待真机批跑）。
-5. 规格对账：`validate --all --strict` = 38 passed / 0 failed；`openspec-archive-check.mjs` 门禁
-   PASS（9 份 delta / 16 条 MODIFIED / 331 段 / 无静默丢段）；读数
-   `openspec-validate.log` / `openspec-archive-check.log`。
+1. **方案已批准**：节点 1 见文件头（lead 在 Alex `/delegate` 授权下裁定为规格一致性缺陷修复）；实现期未扩 scope。
+2. **独立 reviewer**：r1 clean / merge（`f27f2003`，P3 ×3）→ r2 clean / merge 绑 tip `b8d11c9c`（`.local/reviews/fix-harness-jpeg-attachment-dec08/review-r{1,2}.md`）；合并 `29b284f8`。r2 的 N1（场景说明文字过时）/ N2（本五要件第 2 条旧口径）/ N3（backlog 旧口径）已随本记录一并改准。
+3. **tasks**：全部勾选（3.3 真机本批勾选）。
+4. **门禁与真机证据**：machine PASS 见上表；native 920 真机 PASS（指针见上表 native PASS 行）。
+5. **规格对账**：harness 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
 
 **评审 r1 处置（2026-12-08）**：独立评审 r1（clean / merge @ `f27f2003`，
 `.local/reviews/fix-harness-jpeg-attachment-dec08/review-r1.md`）的三条 P3 全部处置，处置提交

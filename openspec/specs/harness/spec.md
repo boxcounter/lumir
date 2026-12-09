@@ -2421,6 +2421,13 @@ SHALL 产出「文本引用卡片 + 按文档序的图片附件」：卡片在�
 - **THEN** vault 内文件逐字节不变、无新增条目；harness 侧存储出现该图的内容寻址文件；发送的
   content parts 里该图只带 `Image N` 标签与图片内容，MUST NOT 出现 vault 路径文本
 
+#### Scenario: 引用 JPEG 图片按格式表原样入库
+
+- **WHEN** 用户引用一张 `jpeg` 图片（可引用格式表内的子类型）
+- **THEN** 内容寻址文件按 `.jpg` 落盘（`pasted-<hash16>.jpg`，字节原样、MUST NOT 二次有损编码），
+  composer 图片卡片显示该图的真实宽高（`pasted-<hash16>.jpg · W×H`）；发送后留存里是
+  `lumir-attachment://pasted-<hash16>.jpg` 引用、JSONL 无 base64，transcript 按 `图片 N` 还原
+
 ### Requirement: 引用失败的留痕与引用语境反馈
 
 图片引用失败的处置 SHALL **持久可见**，MUST NOT 只有一次瞬态 toast：一次引用里失败了几张，

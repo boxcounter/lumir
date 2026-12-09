@@ -31,8 +31,9 @@
       `lumir-attachment://…jpg` 引用、无 base64；harness 附件字节是 JPEG（SOI magic + nameHash）
 - [x] 3.2 `node scripts/acceptance/coverage.mjs` 重生成 `COVERAGE.md`，`coverage.mjs --check` 与
       `node scripts/acceptance/run.mjs --check` 通过
-- [ ] 3.3 **待真机执行**：920 在真实 WKWebView 下跑一遍（本 worker 不跑真机套件；编排方排真机
-      批跑，证据落 `.local/acceptance/`、native PASS 待补）
+- [x] 3.3 场景 920 真机 PASS（lead 2026-12-09 11:40，DSH driver，dev flavour；安装版未运行、无需暂停）：
+      证据 `.local/acceptance/2026-12-09/920-image-quote-jpeg/status.txt` = PASS（19 断言，0 FAIL；
+      日志 `.local/missions/batch-dec08/native-run-1.log`）
 
 ## 4. 门禁与记账
 
