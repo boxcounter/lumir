@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   assertAcceptanceBundleIdentity,
@@ -68,8 +69,9 @@ test("assertVaultPathAllowed：白名单只收 OS 临时根 / .local/acceptance 
 
 test("resetVault / resetSecondVault：入口护栏在删除前拒绝临时根外目录 / 同一 vault（P2-2）", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "lumir-reset-guard-"));
-  // 临时根的**兄弟**目录：可写、安全（本测试自建自删），但不在临时根之下 ⇒ 必须被拒。
-  const outside = path.join(path.dirname(tmpdir()), "lumir-reset-guard-refuse-" + process.pid);
+  // 临时根之外、但一定可写的目录：放在本测试文件旁（本测试自建自删）。不用 dirname(tmpdir())——
+  // Linux CI 上 tmpdir() 是 /tmp，其父目录是 / 不可写（2026-12-10 docs-check EACCES）。
+  const outside = path.join(path.dirname(fileURLToPath(import.meta.url)), ".reset-guard-refuse-" + process.pid);
   const saved = [process.env.LUMIR_ACCEPTANCE_VAULT, process.env.LUMIR_ACCEPTANCE_VAULT2];
   try {
     mkdirSync(outside, { recursive: true });
