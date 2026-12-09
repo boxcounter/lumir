@@ -55,9 +55,10 @@ steps:
   - name: 等真实文件候选出现（索引收编后按完整路径列出）
     do: waitFor
     waitFor:
-      # DSH 驱动把候选行的 `title` 落在 AXStaticText 的**可访问名**里、对 AXStaticText 不补 help
-      # （drivers/dsh/README.md「同值 help 补回」），因此按括号名判；目录与文件名之间的段边界
-      # 仍允许 AX 插空格。旧形态 `help="…"` 在 DSH 下恒不命中（2026-12-09 全量扫掠现场）。
+      # DSH 的 dump 里候选行只有括号可访问名、没有 help 字段（drivers/dsh/README.md「同值 help
+      # 补回」只对按钮类角色补），旧形态 `help="…"` 在 DSH 下恒不命中（2026-12-09 扫掠现场）。
+      # 完整路径由可访问名证明；`title` 是否与可访问名同值、还是被同值去重吞掉，**未验证**，
+      # 因此不再单独断言 help。目录与文件名之间的段边界仍允许 AX 插空格。
       has: ['/AXStaticText \(notes\/deep\/\s*plan\.md\)/']
     timeoutMs: 15000
   - name: Enter 前的结果区
@@ -65,8 +66,6 @@ steps:
     expect:
       - label: 唯一结果行是真实文件候选（目录与文件名之间的段边界允许 AX 插空格）
         node: { role: AXStaticText, name: "^notes/deep/\\s*plan\\.md$", present: true }
-      - label: 候选行的可访问名就是完整路径（DSH 驱动不补 help，路径在 AXStaticText 的括号名里）
-        ax: { has: '/AXStaticText \(notes\/deep\/\s*plan\.md\)/' }
       - label: 提示行给出真实候选计数
         ax: { has: "命中 1 条" }
       - label: direct action 伪候选已删除
@@ -117,8 +116,8 @@ steps:
     expect:
       - label: 根层精确路径是真实候选之一（整行节点）
         node: { role: AXStaticText, name: "^plan\\.md$", present: true }
-      - label: 深层同名单仍是真实候选（列表只有真实候选）
-        ax: { has: '/AXStaticText \(notes\/deep\/\s*plan\.md\)/' }
+      - label: 深层同名单仍是真实候选（整行节点在场，列表只有真实候选）
+        node: { role: AXStaticText, name: "^notes/deep/\\s*plan\\.md$", present: true }
       - label: 提示行按真实候选计数（2 条）
         ax: { has: "命中 2 条" }
       - label: direct action 伪候选仍不存在
@@ -223,8 +222,6 @@ steps:
     expect:
       - label: 唯一结果行是剥掉 `:39` 后的真实文件候选
         node: { role: AXStaticText, name: "^goto-line-long\\.md$", present: true }
-      - label: 真实候选的可访问名不含行号后缀（DSH 驱动把 title 落在 AXStaticText 的括号名里）
-        ax: { has: '/AXStaticText \(goto-line-long\.md\)/' }
       - label: 提示行给出真实候选计数
         ax: { has: "命中 1 条" }
       - label: direct action 伪候选已删除
@@ -303,12 +300,12 @@ Enter 后结果断言不放宽；每组自带启动状态与 fixture，独立诊
   ——带 `role="combobox"` 的原生 `<input>` 在 WKWebView 里是 **AXComboBox**（13 处 target /
   断言因此首次真机执行时全部找不到节点；截图证明浮层当时是好的）。空值时读屏名是 aria-label
   （D570）；非空值时值在 `Value:` 字段（读屏名不随之改变）。
-- **真实候选用「整行 + 全路径可访问名 + 计数」三条正观测**：direct action 删除后，结果区只允许
-  真实文件或目录候选。`fillPathText` 仍会把目录与文件名拆段，WKWebView 可在段边界插空格，因此整行
-  `node` 只在该边界用 `\s*`，路径字符本身零容差；DSH 驱动把候选行的 `title` 落在 `AXStaticText`
-  的**可访问名**（括号名）里、对 AXStaticText 不补 `help`（见 `drivers/dsh/README.md`「同值 help
-  补回」——不在名单里的角色不补），因此全路径判据按 `AXStaticText \(…\)` 形态写；「命中 1 条」
-  证明提示来自真实候选集合。`按 Enter 打开` / `按 Enter 只读打开` 只作负向断言，通用帮助与
+- **真实候选用「整行可访问名 + 计数」两条正观测**：direct action 删除后，结果区只允许真实文件或
+  目录候选。`fillPathText` 仍会把目录与文件名拆段，WKWebView 可在段边界插空格，因此整行 `node`
+  只在该边界用 `\s*`，路径字符本身零容差。DSH 的 dump 里候选行只有括号可访问名、没有 `help`
+  字段（`drivers/dsh/README.md`「同值 help 补回」只对按钮类角色补）；旧驱动另有 `help="…"`
+  通道，但 `title` 是否仍与可访问名同值、还是被同值去重吞掉，**未验证**，因此不再单独断言 help，
+  完整路径只由整行可访问名判。「命中 1 条」证明提示来自真实候选集合。`按 Enter 打开` / `按 Enter 只读打开` 只作负向断言，通用帮助与
   折叠多命中的正当 Enter 提示不删。
 - **`path:行` 不再期待「第 N 行」伪落点标记**：真实候选的可访问名是剥掉合法后缀后的文件路径；
   独立 `第 39 行` 整行节点必须不存在。Enter 后的行号结果不靠这个已删除标记，也不只靠正文 marker，
