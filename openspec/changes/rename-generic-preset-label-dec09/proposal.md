@@ -75,7 +75,7 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 |---|---|---|
 | implemented | 是 | `ba06fc8a`（change 制品 + 实现 + 断言） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 35 passed / 0 failed。视觉门禁：设置面板基线的像素差待 Alex 过目（未 `--update`，见 `.local/reviews/rename-generic-preset-label-dec09/`） |
+| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 35 passed / 0 failed。视觉门禁：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（全量模式含像素对比，0 个 changed baseline；未 `--update`；证据见 `.local/reviews/rename-generic-preset-label-dec09/`） |
 | native PASS | 否：本 change 是文案 / 规格修正，无新增行为；验收场景 264 的断言已同步，真机由 lead 按批次安排 | — |
 | archived | 否：待归档 | — |
 

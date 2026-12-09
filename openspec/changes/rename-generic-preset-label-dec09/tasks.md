@@ -22,7 +22,7 @@
 - [x] 3.3 新增 / 修改的断言逐条做**反向必红**实测：① 列表行换回完整标签 ⇒ 短标签断言与 id 不截断断言判红；② `aria-label` 换用短标签 ⇒ aria 断言判红；③ 添加表单换用短标签 ⇒ 完整标签断言判红；④ copy 单测把 D725 改回旧值 / D1155 改值 ⇒ 判红。恢复后逐条判绿，两次读数记进证据
 - [x] 3.4 `node tests/unit/run.mjs` 全绿（含 deck ↔ 文案表漂移门禁、`tests/unit/first-run-error-copy.test.ts`）+ `node scripts/acceptance/run.mjs --check` 通过
 - [x] 3.5 `scripts/gate.sh quick` 通过（GATE RESULT 原文行 + 退出码进 proposal 节点 2 记录）
-- [ ] 3.6 `scripts/gate.sh visual`（load < 4 时）：设置面板截图的像素差若出现，**停止、不 `--update`**；每张变化的基线出 before / after 并排图，落 `.local/reviews/rename-generic-preset-label-dec09/` 并在该目录 README 列清单，报 lead / Alex
+- [x] 3.6 `scripts/gate.sh visual`（`LUMIR_VISUAL_PORT=4530`）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（全量模式含像素对比、1643s、0 个 changed baseline，未 `--update`）；三张决策对照与完整日志落 `.local/reviews/rename-generic-preset-label-dec09/`（README 列清单）
 
 ## 4. 节点 2 与归档跟踪
 
