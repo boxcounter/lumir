@@ -756,3 +756,208 @@ test("列表项内引用的 > 前缩进：光标 / 选区驻留时显露、离�
   const at = lineFrom(2) + 1;
   expect(await readDocument(page), "缩进里键入只插入这一个字符").toBe(REVEAL_DOC.slice(0, at) + "Z" + REVEAL_DOC.slice(at));
 });
+
+// ---------------------------------------------------------------------------
+// 容器内的块级结构几何（change fix-container-block-geometry-dec09）：围栏代码块 / 表格 /
+// 块级公式的左缘 == 容器内容左缘（与 N1 同一参照 = 容器内段落首字符 x）。容器平移不变量把
+// 「引用 / callout / 列表项是容器」推广到块级内容：块的 wrapper / widget 不随容器平移时，块
+// 左缘落在文档内容列（顶层左缘），与容器内容左缘差一份「竖线 + 内距」。逐块判据：
+//   B1 块元素左缘 == 容器内段落首字符 x（围栏代码块取 .cm-lp-codeblock-scroll、表格取
+//      .cm-lp-table、块级公式取 .cm-lp-math-block）。
+// 输入分布：7 种容器 × 3 种块级结构，三个主题 × 默认与 +1 字号档；容器链用例见下方 B 链测试。
+
+type BlockKind = "fence" | "table" | "math";
+
+const BLOCK_KINDS: readonly BlockKind[] = ["fence", "table", "math"];
+
+/** 一块级结构的源码行（前缀由调用方给：顶层空串，容器是 CONTAINERS 的 prefix）。 */
+function blockBody(prefix: string, tag: string, kind: BlockKind): string[] {
+  const p = (line: string): string => prefix + line;
+  switch (kind) {
+    case "fence":
+      return [p("```js"), p(tag + "-code const value = 1;"), p("```")];
+    case "table":
+      return [p("| " + tag + "-h1 | " + tag + "-h2 |"), p("| --- | --- |"), p("| " + tag + "-c1 | " + tag + "-c2 |")];
+    case "math":
+      return [p("$$"), p(tag + "-math e = mc^2"), p("$$")];
+  }
+}
+
+function buildBlockFixture(): string {
+  const out: string[] = ["# Container block geometry", ""];
+  for (const c of CONTAINERS) {
+    const blank = c.prefix.trimEnd();
+    if (c.head) out.push(c.head);
+    out.push(c.prefix + c.tag + "-para paragraph inside the container.");
+    for (const kind of BLOCK_KINDS) {
+      out.push(blank);
+      out.push(...blockBody(c.prefix, c.tag, kind));
+    }
+    out.push("");
+  }
+  return out.join("\n");
+}
+
+const BLOCK_FIXTURE = buildBlockFixture();
+
+interface BlockRead {
+  readonly paraX: number;
+  readonly fence: number;
+  readonly table: number;
+  readonly math: number;
+}
+
+async function openBlocks(page: Page, theme: "light" | "dark" | "eink"): Promise<void> {
+  await stubTauri(page, {
+    entries: [{ path: "block-geometry.md", kind: "file", size: BLOCK_FIXTURE.length, mtime_ms: 0 }],
+    files: { "block-geometry.md": BLOCK_FIXTURE },
+    config: { theme },
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="block-geometry.md"]').click();
+  await configApplied(page);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator(".cm-lp-codeblock-scroll")).toHaveCount(CONTAINERS.length, { timeout: 10_000 });
+  await expect(page.locator(".cm-lp-table")).toHaveCount(CONTAINERS.length, { timeout: 10_000 });
+  await expect(page.locator(".cm-lp-math-block")).toHaveCount(CONTAINERS.length, { timeout: 10_000 });
+  await page.waitForTimeout(150);
+}
+
+/** 一次 evaluate 读完块级矩阵（同一帧读数）；读不到的量 throw（判 FAIL，不当成零）。 */
+async function readBlocks(page: Page, tags: readonly string[]): Promise<Record<string, BlockRead>> {
+  return page.evaluate((tags) => {
+    const all = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")];
+    const firstGlyph = (el: HTMLElement): number => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node.parentElement?.closest(".cm-lp-list-marker, .cm-lp-callout-type")) continue;
+        const text = node.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          if (text[i].trim() === "") continue;
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0) return rect.left;
+        }
+      }
+      throw new Error("行内量不到正文字符");
+    };
+    const lineOf = (needle: string): HTMLElement => {
+      const found = all.filter((el) => (el.textContent ?? "").includes(needle + " "));
+      if (found.length !== 1) throw new Error("行 " + needle + " 命中 " + found.length + " 处");
+      return found[0];
+    };
+    const blockLeft = (selector: string, needle: string): number => {
+      for (const el of [...document.querySelectorAll<HTMLElement>(selector)]) {
+        if ((el.textContent ?? "").includes(needle) || (el.getAttribute("title") ?? "").includes(needle)) {
+          return el.getBoundingClientRect().left;
+        }
+      }
+      throw new Error(selector + " 里找不到 " + needle);
+    };
+    const out: Record<string, BlockRead> = {};
+    for (const tag of tags) {
+      out[tag] = {
+        paraX: firstGlyph(lineOf(tag + "-para")),
+        fence: blockLeft(".cm-lp-codeblock-scroll", tag + "-code"),
+        table: blockLeft(".cm-lp-table", tag + "-h1"),
+        math: blockLeft(".cm-lp-math-block", tag + "-math"),
+      };
+    }
+    return out;
+  }, tags) as Promise<Record<string, BlockRead>>;
+}
+
+function assertBlockInvariant(
+  reads: Record<string, BlockRead>,
+  tags: readonly string[],
+  names: Record<string, string>,
+  phase: string,
+): void {
+  for (const tag of tags) {
+    const r = reads[tag];
+    const where = phase + " · " + (names[tag] ?? tag);
+    for (const kind of BLOCK_KINDS) {
+      expect.soft(
+        Math.abs(r[kind] - r.paraX),
+        where + " · " + kind + "：块左缘 == 容器内容左缘（块 " + r[kind].toFixed(2) + "，段落 " + r.paraX.toFixed(2) + "，差 " + (r[kind] - r.paraX).toFixed(2) + "）",
+      ).toBeLessThanOrEqual(1);
+    }
+  }
+}
+
+const BLOCK_CONTAINER_NAMES: Record<string, string> = Object.fromEntries(CONTAINERS.map((c) => [c.tag, c.name]));
+
+for (const theme of ["light", "dark", "eink"] as const) {
+  test("容器内的围栏代码块 / 表格 / 块级公式左缘 == 容器内容左缘（B1 · " + theme + "）", async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 7200 });
+    await openBlocks(page, theme);
+    const tags = CONTAINERS.map((c) => c.tag);
+    assertBlockInvariant(await readBlocks(page, tags), tags, BLOCK_CONTAINER_NAMES, theme + " · 默认字号");
+    expect(await readDocument(page), "渲染不改写文档字节").toBe(BLOCK_FIXTURE);
+
+    const before = (await readBlocks(page, tags)).Q.paraX;
+    await page.locator(".cm-content").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("Meta+=");
+    await expect.poll(async () => (await readBlocks(page, tags)).Q.paraX, { timeout: 5000 }).not.toBe(before);
+    assertBlockInvariant(await readBlocks(page, tags), tags, BLOCK_CONTAINER_NAMES, theme + " · 字号 +1 档");
+    expect(await readDocument(page), "字号变化不改写文档字节").toBe(BLOCK_FIXTURE);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 容器链内的块级结构（B 链）：链最内层放一段落 + 三种块，块的左缘 == 链内段落首字符 x。
+// 复用上方 chains() / wrapChain()（同一条容器链判定），块内容没有 lazy 记号，wrapChain 只按层加前缀。
+
+const chainBlockTag = (chain: readonly Kind[]): string => "b" + chain.join("");
+
+function chainBlockContent(tag: string): string[] {
+  const out: string[] = [tag + "-para paragraph inside the container."];
+  for (const kind of BLOCK_KINDS) {
+    out.push("");
+    out.push(...blockBody("", tag, kind));
+  }
+  return out;
+}
+
+function chainBlockFixture(batch: readonly Kind[][]): string {
+  const out: string[] = ["# Container chain blocks", "", ...wrapChain([], "bT", chainBlockContent("bT")), ""];
+  for (const chain of batch) out.push(...wrapChain(chain, chainBlockTag(chain), chainBlockContent(chainBlockTag(chain))), "");
+  return out.join("\n");
+}
+
+for (const [index, batch] of BATCHES.entries()) {
+  const tags = batch.map(chainBlockTag);
+  test("容器链内块级结构左缘 == 链内容左缘（B 链 · 第 " + (index + 1) + " 批）", async ({ page }) => {
+    test.slow();
+    const doc = chainBlockFixture(batch);
+    await page.setViewportSize({ width: 1200, height: 9000 });
+    await stubTauri(page, {
+      entries: [{ path: "chain-blocks-" + (index + 1) + ".md", kind: "file", size: doc.length, mtime_ms: 0 }],
+      files: { ["chain-blocks-" + (index + 1) + ".md"]: doc },
+      config: { theme: "light" },
+    });
+    await page.goto("/");
+    await page.locator('.ft-row[title="chain-blocks-' + (index + 1) + '.md"]').click();
+    await configApplied(page);
+    await page.evaluate(() => document.fonts.ready);
+    await page.addStyleTag({ content: ".cm-cursor, .cm-dropCursor { visibility: hidden !important; }" });
+    const allTags = ["bT", ...tags];
+    await expect.poll(() => page.evaluate((allTags) => {
+      return allTags.every((tag) => {
+        const hasFence = [...document.querySelectorAll(".cm-lp-codeblock-scroll")].some((el) => (el.textContent ?? "").includes(tag + "-code"));
+        const hasTable = [...document.querySelectorAll(".cm-lp-table")].some((el) => (el.textContent ?? "").includes(tag + "-h1"));
+        const hasMath = [...document.querySelectorAll(".cm-lp-math-block")].some((el) => (el.getAttribute("title") ?? "").includes(tag + "-math"));
+        return hasFence && hasTable && hasMath;
+      });
+    }, allTags), { timeout: 15_000 }).toBe(true);
+    const reads = await readBlocks(page, allTags);
+    const names: Record<string, string> = { bT: "顶层（对照）" };
+    for (const [i, chain] of batch.entries()) names[tags[i]] = "链 " + chain.join(" > ");
+    assertBlockInvariant(reads, allTags, names, "第 " + (index + 1) + " 批");
+    expect(await readDocument(page), "渲染不改写文档字节").toBe(doc);
+  });
+}
+
