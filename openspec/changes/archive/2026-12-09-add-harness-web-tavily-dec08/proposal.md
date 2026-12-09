@@ -78,7 +78,7 @@ provider MUST 并入同一工具合同）。
 | released | 否 | 本批不打包 |
 | machine PASS | 是（quick 全绿）；visual 14/15（唯一失败归环境） | r1 后复跑：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（`gate-quick.log`）；`cargo test --features acceptance-web --test web_acceptance` **25 passed / 0 failed**；`web-production-check.sh` **EXIT:0，含 Tavily official 装配与「合成 Key 不在 debug / release rlib」两条新检查**；`openspec validate` 36 passed；`docs-check` PASS；`gate.sh visual` → `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1，唯一失败为 `editing-oracle.spec.ts:1099` 的 < 60ms 性能断言（60.1 / 61ms，环境 INVALID：同机并行视觉批，load ≈ 9；本 change 未改编辑器代码）；设置面场景 `m734-settings-panel` 单独复跑 43 passed |
 | native PASS | 是（UI 部分 + 豁免） | 912 真机 UI 部分 PASS（lead 2026-12-09 11:39，DSH driver，dev flavour；`.local/acceptance/2026-12-09/912-harness-web-tavily-backend/status.txt` = PASS，17 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`）。**成功路径（Search / Fetch 成功一次 + 双向切后端）与 5.6 反向必红按 Alex 2026-12-09「waive and archive」豁免**（由 `web_acceptance` 的 `acceptance_assembly_follows_config_backend_in_both_directions` 在本地合成端点上覆盖；先例：DeepSeek Web change 场景 869 只覆盖 UI） |
-| archived | 否：待归档 | 否：待归档 |
+| archived | 是 | 归档提交 `14e0ac25`；`--archived` PASS（7 条 MODIFIED / 146 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)` |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，归档后列归档提交 hash、包装器输出、
@@ -100,7 +100,13 @@ r1 返修期间 `web_acceptance` 的 `full_chain_bypasses_system_proxy_with_posi
 （测试服务器记录时序，单独复跑与整批复跑均 25 passed）。评审 r1 的 2 条 P2 + 7 条 P3 已逐条处置（P3-5 / P3-6 按裁决只记
 design 已知边界）。
 
-**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+**归档后** — 2026-12-09：
+
+- 归档提交：`14e0ac25`。
+- 包装器输出：`node scripts/openspec-archive.mjs add-harness-web-tavily-dec08` → `Task status: ✓ Complete`；`harness: update`（`+ 1 added` / `~ 6 modified`）、`settings: update`（`~ 1 modified`），`Totals: + 1, ~ 7, - 0, → 0`；`Change 'add-harness-web-tavily-dec08' archived as '2026-12-09-add-harness-web-tavily-dec08'`。
+- 修链读数：`归档后修链 0 处（扫过 5 篇 Markdown / 1 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived add-harness-web-tavily-dec08` → `PASS（7 条 MODIFIED，对比 146 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 33 passed, 0 failed (33 items)`。
 
 
 ## 评审 r1 处置（2026-12-08，reviewer r-tavily）
