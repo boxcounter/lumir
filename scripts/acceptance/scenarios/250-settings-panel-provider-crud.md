@@ -85,9 +85,17 @@ steps:
     target: { role: "AXTextField", name: "第 1 行模型 id|k3-256k" }
     text: "k3-256k"
 
+  - name: 记下保存前的 config.json 基线（设置面保存走异步 IPC，同一步读盘会抢跑）
+    do: record
+    as: 保存前配置基线
+    file: "env:config.json"
   - name: 保存
     do: click
     target: { name: "^保存$" }
+  - name: 保存落盘后核对（changedSince 屏障）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: 保存前配置基线 }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（状态行给出「已保存」；MUST NOT 声称已生效）
         ax: { has: /已保存/ }
@@ -176,6 +184,10 @@ steps:
   - name: 保存删除
     do: click
     target: { name: "^保存$" }
+  - name: 保存删除后核对（changedSince 屏障 = 上一笔成功保存的基线）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: after-save }
+    timeoutMs: 15000
     expect:
       - label: 删到零后回到空态（不渲染空表单骨架）
         ax: { has: "还没有 provider" }

@@ -121,6 +121,10 @@ steps:
     key: "cmd+s"
     channel: cgevent
     gapMs: 500
+  - name: ⌘S 保存（失败路径的终态写盘）（落盘后）
+    do: waitForFile
+    waitForFile: { path: "notes/url-paste-fail.md", exact: "粘贴失败 URL 粘贴目标：https://url-paste-check.invalid/fail" }
+    timeoutMs: 15000
     expect:
       - label: 磁盘源码逐字等于「前缀 + 原始 URL」
         file: { path: notes/url-paste-fail.md, exact: "粘贴失败 URL 粘贴目标：https://url-paste-check.invalid/fail" }
@@ -188,6 +192,10 @@ steps:
     key: "cmd+s"
     channel: cgevent
     gapMs: 500
+  - name: ⌘S 保存（成功路径的终态写盘）（落盘后）
+    do: waitForFile
+    waitForFile: { path: "notes/url-paste-ok.md", exact: "粘贴成功 URL 粘贴目标：[Lumir](http://127.0.0.1:1430/)" }
+    timeoutMs: 15000
     expect:
       - label: 磁盘源码逐字等于「前缀 + [标题](URL)」
         file: { path: notes/url-paste-ok.md, exact: "粘贴成功 URL 粘贴目标：[Lumir](http://127.0.0.1:1430/)" }

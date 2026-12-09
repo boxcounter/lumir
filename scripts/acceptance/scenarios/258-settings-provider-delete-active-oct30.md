@@ -104,6 +104,10 @@ steps:
   - name: 保存（同一笔把删除与替代目标落盘）
     do: click
     target: { role: "AXButton", name: "^保存$" }
+  - name: 保存落盘后核对（changedSince 屏障 = 删除确认前的基线）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: before-delete }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（M811 的回归判据：旧实现这里被删保护挡下、状态是「需要修正」）
         ax: { has: /已保存/ }
@@ -139,9 +143,17 @@ steps:
   - name: 确认删除并保存
     do: click
     target: { role: "AXButton", name: "^删除$" }
+  - name: 记下保存删除前的 config.json 基线（第二次设置面保存；负向断言不能读旧字节）
+    do: record
+    as: 保存删除前基线
+    file: "env:config.json"
   - name: 保存删除到空清单
     do: click
     target: { role: "AXButton", name: "^保存$" }
+  - name: 保存删除落盘后核对（changedSince 屏障）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: 保存删除前基线 }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（删到空清单不需要替代目标）
         ax: { has: /已保存/ }

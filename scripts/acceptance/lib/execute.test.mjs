@@ -1156,6 +1156,234 @@ test("do: waitForFile：已落盘的事件立即成立，等不到的事件如�
   assert.match(actionFail.detail ?? "", /超时/, "失败理由应点明超时");
 });
 
+test("do: waitForFile 的 exact / changedSince：保存后的同一个磁盘事实成立才放行，等不到 / 基线缺失如实判红", async () => {
+  const root = tmpRoot("wait-for-file-save");
+  useTmpEnv(root);
+  // 现场口径（2026-12-09 真机 266p）：⌘S 后立刻读盘会读到旧字节；等待与判定必须同源——
+  // 等的就是随后要断言的那份内容（exact / changedSince），不是 sleep 猜时长。
+  const ok = await drive(root, {
+    steps: [
+      { name: "写旧内容", do: "vaultWrite", file: "save.md", content: "旧字节\n" },
+      { name: "记基线", do: "record", file: "save.md", as: "保存基线" },
+      { name: "写新内容", do: "vaultWrite", file: "save.md", content: "新字节\n" },
+      {
+        name: "等保存后的磁盘事实",
+        do: "waitForFile",
+        waitForFile: { path: "save.md", exact: "新字节\n", changedSince: "保存基线" },
+        timeoutMs: 2000,
+      },
+    ],
+  });
+  assert.equal(ok.status, "PASS", `已成立的 exact / changedSince 应立即放行，实际：${JSON.stringify(ok.records)}`);
+
+  const stale = await drive(root, {
+    steps: [
+      { name: "写旧内容", do: "vaultWrite", file: "stale.md", content: "旧字节\n" },
+      { name: "记基线", do: "record", file: "stale.md", as: "stale基线" },
+      { name: "只改别的文件", do: "vaultWrite", file: "other.md", content: "x" },
+      {
+        name: "等不会来的写入",
+        do: "waitForFile",
+        waitForFile: { path: "stale.md", exact: "新字节\n", changedSince: "stale基线" },
+        timeoutMs: 300,
+      },
+    ],
+  });
+  assert.equal(stale.status, "FAIL", "没写过的文件不能靠 exact / changedSince 空过");
+  const staleFail = stale.records.find((r) => !r.ok && r.label.includes("等不会来的写入"));
+  assert.ok(staleFail, `应落一条动作 FAIL，实际：${JSON.stringify(stale.records)}`);
+  assert.match(staleFail.detail ?? "", /超时/);
+
+  const noBase = await drive(root, {
+    steps: [
+      {
+        name: "等无基线",
+        do: "waitForFile",
+        waitForFile: { path: "stale.md", changedSince: "未记录" },
+        timeoutMs: 300,
+      },
+    ],
+  });
+  assert.equal(noBase.status, "FAIL", "基线缺失是不可判定，必须立即报错而不是等满超时");
+  assert.match(noBase.records.find((r) => !r.ok)?.detail ?? "", /未记录（先 do: record）/);
+});
+
+test("保存后的正向 file 断言必须先用 waitForFile（反向必红：真实场景 41 的修复前形态）", () => {
+  const scenario = (steps) => ({ id: "save-wait", item: 0, steps });
+  // 摘自 41-editable-non-md-files.md 的修复前形态（2026-12-09）：⌘S → sleep 600 → file.has，
+  // 中间没有 waitForFile；真机上这条就是「编辑可见但没保存」的假 FAIL 来源。
+  const before = scenario([
+    { name: "键入", do: "type", text: "NONMD241" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等 600ms 后核对落盘",
+      do: "sleep",
+      ms: 600,
+      expect: [{ label: "磁盘字节已含探针", file: { path: "notes.txt", has: "NONMD241" } }],
+    },
+  ]);
+  const problems = checkScenario(before);
+  assert.ok(
+    problems.some((p) => p.includes("waitForFile")),
+    `修复前形态必须判红（反向必红），实际 problems：${JSON.stringify(problems)}`,
+  );
+
+  // 修复后：同一个磁盘事实先 waitForFile，再落原断言。
+  const after = scenario([
+    { name: "键入", do: "type", text: "NONMD241" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等落盘",
+      do: "waitForFile",
+      waitForFile: { path: "notes.txt", has: "NONMD241" },
+      timeoutMs: 15000,
+      expect: [{ label: "磁盘字节已含探针", file: { path: "notes.txt", has: "NONMD241" } }],
+    },
+  ]);
+  assert.deepEqual(checkScenario(after), []);
+
+  // 负向判据是「没写」的缺席检查，不要求等待。
+  const negative = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    { name: "没写盘", expect: [{ label: "未写", file: { path: "notes.txt", not: "X" } }] },
+  ]);
+  assert.deepEqual(checkScenario(negative), []);
+
+  // changedSince / exact 与 has 同级；changedSince 是「写盘已落地」的强见证。
+  const changed = scenario([
+    { name: "记基线", do: "record", file: "notes.txt", as: "保存基线" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "落盘后核对",
+      do: "sleep",
+      ms: 600,
+      expect: [{ label: "变了", file: { path: "notes.txt", changedSince: "保存基线", exact: "X" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(changed).some((p) => p.includes("changedSince")),
+    "changedSince / exact 也是正向判据，必须被 lint 挡住",
+  );
+});
+
+test("保存等待要有区分度：条件在保存前字节上已成立即报错；无写配对与 264 跟进期豁免", () => {
+  const scenario = (steps, id = "save-wait") => ({ id, item: 0, steps });
+  const saveAndWait = (file, waitSpec, extraExpect) =>
+    scenario([
+      { name: "造保存前字节", do: "vaultWrite", file, content: "OLD\n" },
+      { name: "⌘S 保存", do: "key", key: "cmd+s" },
+      {
+        name: "等落盘",
+        do: "waitForFile",
+        waitForFile: { path: file, ...waitSpec },
+        timeoutMs: 15000,
+        expect: [{ label: "落盘", file: { path: file, ...waitSpec } }, ...(extraExpect ?? [])],
+      },
+    ]);
+
+  // P2-2 反向必红①：等待的 has 在保存前的 vaultWrite 字节上已经成立。
+  assert.ok(
+    checkScenario(saveAndWait("x.md", { has: "OLD" })).some((p) => p.includes("已经成立")),
+    "等待条件在保存前字节上已经成立时必须判红（等价于没等）",
+  );
+  // 失败方向：保存后才会出现的内容不报问题（反向必红的对照）。
+  assert.deepEqual(checkScenario(saveAndWait("x.md", { has: "NEW" })), []);
+
+  // P2-2 反向必红②：record 之后外部又改过盘，changedSince 在保存前已经成立。
+  const changedAlready = scenario([
+    { name: "造旧内容", do: "vaultWrite", file: "y.md", content: "A\n" },
+    { name: "记基线", do: "record", file: "y.md", as: "保存前基线" },
+    { name: "外部再写", do: "vaultWrite", file: "y.md", content: "B\n" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等变化",
+      do: "waitForFile",
+      waitForFile: { path: "y.md", changedSince: "保存前基线" },
+      timeoutMs: 15000,
+      expect: [{ label: "变化", file: { path: "y.md", changedSince: "保存前基线" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(changedAlready).some((p) => p.includes("已经成立")),
+    "changedSince 在保存前已成立时也必须判红",
+  );
+
+  // no-op 保存的缺席检查：显式 sleep 窗口 + unchangedSince + mtimeUnchangedSince 成对出现，豁免。
+  const noop = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "1500ms 缺席窗口",
+      do: "sleep",
+      ms: 1500,
+      expect: [
+        { label: "没写", file: { path: "z.md", unchangedSince: "无写基线", mtimeUnchangedSince: "无写基线" } },
+      ],
+    },
+  ]);
+  assert.deepEqual(checkScenario(noop), [], "no-op 保存的缺席窗口不应被当成「保存后直接读盘」");
+
+  // 保存类等待必须写 timeoutMs（默认 120s 会让坏链路逐个耗满两分钟）。
+  const noTimeout = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等落盘",
+      do: "waitForFile",
+      waitForFile: { path: "n.md", has: "NEW" },
+      expect: [{ label: "落盘", file: { path: "n.md", has: "NEW" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(noTimeout).some((p) => p.includes("timeoutMs")),
+    "保存等待漏写 timeoutMs 必须判红",
+  );
+
+  // P2-3 触发器：设置面「保存」、英文 Save and switch、command/super 别名都要被识别。
+  const settingsSave = scenario([
+    {
+      name: "保存",
+      do: "click",
+      target: { name: "^保存$" },
+      expect: [{ label: "落盘", file: { path: "env:config.json", has: "x" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(settingsSave).some((p) => p.includes("waitForFile")),
+    "设置面板「保存」之后的 config.json 正向断言必须要求等待",
+  );
+  const englishSave = scenario([
+    {
+      name: "关闭",
+      do: "click",
+      target: { any: "Save and switch" },
+      expect: [{ label: "落盘", file: { path: "a.md", has: "x" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(englishSave).some((p) => p.includes("waitForFile")),
+    "英文「Save and switch」也要算保存触发器",
+  );
+  for (const chord of ["command+s", "super+s"]) {
+    const alias = scenario([
+      { name: "保存", do: "key", key: chord },
+      { name: "落盘", expect: [{ label: "落盘", file: { path: "a.md", has: "x" } }] },
+    ]);
+    assert.ok(
+      checkScenario(alias).some((p) => p.includes("waitForFile")),
+      `chord 别名 ${chord} 也要算保存触发器`,
+    );
+  }
+  // P3-3 窗口 gap：Escape 这类非变更键盘动作不关闭窗口，⌘S → Escape → 读盘仍要被拦。
+  const escapeGap = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    { name: "Escape 取消提示", do: "key", key: "escape" },
+    { name: "读盘", expect: [{ label: "落盘", file: { path: "e.md", has: "x" } }] },
+  ]);
+  assert.ok(
+    checkScenario(escapeGap).some((p) => p.includes("waitForFile")),
+    "Escape 不应把保存窗口关掉（⌘S → Escape → file.has 仍要报）",
+  );
+});
+
 test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / 未知键都报 problem", () => {
   const errs = (waitForFile) => checkScenario({ id: "wff", item: 0, steps: [{ name: "校验", do: "waitForFile", waitForFile }] });
   assert.ok(
@@ -1173,6 +1401,21 @@ test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / �
   assert.ok(
     errs({ path: "x.jsonl", has: "x", bogus: 1 }).some((p) => p.includes("bogus")),
     "未知键应报 problem（拼错即静默不判）",
+  );
+  // 2026-12-09 补的 exact / changedSince：保存后的正向磁盘断言要能等这两个判据。
+  assert.ok(
+    errs({ path: "x.md", exact: 42 }).some((p) => p.includes("exact")),
+    "exact 非字符串应报 problem（否则断言形态静默不生效）",
+  );
+  assert.ok(
+    errs({ path: "x.md", changedSince: "" }).some((p) => p.includes("changedSince")),
+    "changedSince 空基线名应报 problem",
+  );
+  assert.deepEqual(errs({ path: "x.md", exact: "" }), [], "exact 允许空串（空文件的逐字判据）");
+  assert.deepEqual(
+    errs({ path: "x.md", exact: "a", changedSince: "保存基线" }),
+    [],
+    "exact + changedSince 同时成立是合法形态（多个判据逐项判）",
   );
 });
 

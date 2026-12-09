@@ -30,8 +30,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-start.md", has: "/^\\n/" }
+    timeoutMs: 15000
     expect:
       - label: 文档以空行开头（行首 Enter 真的在行前插入了空行；用 /^\n/ 而非 /^$/ —— 后者会被落盘尾随换行假绿）
         file: { path: empty-line-start.md, has: '/^\n/' }
@@ -56,8 +57,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 等待落盘
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-list.md", has: "/^- $/" }
+    timeoutMs: 15000
     expect:
       - label: 空第三项已创建（列表续行回归：既有行为不变）
         file: { path: empty-line-list.md, has: '/^- $/' }
@@ -69,8 +71,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-list.md", has: "/- bravo\\n$/" }
+    timeoutMs: 15000
     expect:
       - label: marker-only 行已消失（标记被删去）
         file: { path: empty-line-list.md, not: '/^- $/' }
@@ -95,8 +98,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-tight-two.md", has: "/- alpha\\n$/" }
+    timeoutMs: 15000
     expect:
       - label: 空第二项的标记被删去（上游默认的「插空行变松」分支 '- alpha\\n\\n- ' 会保留 '- '，必红）
         file: { path: empty-line-tight-two.md, not: '/- $/' }
@@ -114,6 +118,10 @@ steps:
     expect:
       - label: 焦点落在编辑器正文里
         ax: { focused: "AXTextArea" }
+  - name: 记下删 marker 前的磁盘基线（旧字节里已经有 `- alpha\n`，下一次保存的等待必须靠 changedSince 才有区分度）
+    do: record
+    as: 删 marker 前基线
+    file: empty-line-delete-marker.md
   - name: 删空 item 的 marker（裸 "-" 行尾一次 backspace：上游 deleteMarkupBackward 把标记换成两个空格——真机实证终态 '- alpha\n  '，行保留即修复形态）
     do: keys
     keys: ["ctrl+n", "ctrl+e", "backspace"]
@@ -121,8 +129,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "empty-line-delete-marker.md", changedSince: "删 marker 前基线" }
+    timeoutMs: 15000
     expect:
       - label: 行保留：换行符在场（行被合并掉会变成 '- alpha' 无尾换行，必红；行内是空格还是空串不苛求——那是上游缩进保留语义）
         file: { path: empty-line-delete-marker.md, has: '/- alpha\n/' }

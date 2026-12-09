@@ -139,9 +139,17 @@ steps:
     target: { role: AXTextField, name: "Model id in row 1|local-model" }
     text: "local-model"
 
+  - name: 记下保存前的 config.json 基线（设置面保存走异步 IPC，同一步读盘会抢跑）
+    do: record
+    as: 保存前配置基线
+    file: "env:config.json"
   - name: 保存
     do: click
     target: { name: "^Save$" }
+  - name: 保存落盘后核对（changedSince 屏障）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: 保存前配置基线 }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（状态行）
         ax: { has: /Saved/ }

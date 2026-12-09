@@ -8,7 +8,7 @@
 # 判据 = 每步编辑后分别断言 AX 值（editor.has/not）、CM doc（editorWitness 只读桥）、
 # dirty 标记（ax.has/not（未保存））、⌘S 磁盘（file.exact）——FAIL 形态即自分类：
 #   [AX] 红 ⇒ (c)；[AX] 绿 + [CM doc] 红 ⇒ (a)；[AX][CM doc] 绿 + [dirty] 红 ⇒ (b1)；
-#   [磁盘] 判据先 waitForFile 轮询等新内容落盘、等到之后才逐字 + changedSince 比——
+#   [磁盘] 判据先 waitForFile 等 changedSince（保存前 record 的基线）落盘、等到之后才逐字比——
 #   「写入只是晚于读盘」不再被误判为 (b2)；waitForFile 超时或等到了却不匹配，才是
 #   (b2)「保存写旧内容」。[AX][CM doc][dirty] 绿 + [磁盘] 红 ⇒ (b2)。
 #
@@ -92,19 +92,18 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
-    expect:
-      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
-        ax: { not: "（未保存）" }
 
-  - name: 迭代1 W1 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+  - name: 迭代1 W1 等待新内容落盘并逐字核对（changedSince 轮询，超时红 = (b2) 保存写旧内容）
     do: waitForFile
     waitForFile:
       path: table-fullscreen.md
-      has: "|  | d |"
+      changedSince: 文档基线1
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符；waitForFile 已确认新内容落盘）"
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线1 }
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
+        ax: { not: "（未保存）" }
 
   - name: 迭代1 W1 记录保存后基线
     do: record
@@ -163,19 +162,18 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
-    expect:
-      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
-        ax: { not: "（未保存）" }
 
-  - name: 迭代1 W2 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+  - name: 迭代1 W2 等待新内容落盘并逐字核对（changedSince 轮询，超时红 = (b2) 保存写旧内容）
     do: waitForFile
     waitForFile:
       path: table-fullscreen.md
-      has: "| Q |"
+      changedSince: 保存基线1
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线1 }
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
+        ax: { not: "（未保存）" }
 
   - name: 迭代1 W2 记录替换后基线
     do: record
@@ -256,19 +254,18 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
-    expect:
-      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
-        ax: { not: "（未保存）" }
 
-  - name: 迭代2 W1 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+  - name: 迭代2 W1 等待新内容落盘并逐字核对（changedSince 轮询，超时红 = (b2) 保存写旧内容）
     do: waitForFile
     waitForFile:
       path: table-fullscreen.md
-      has: "|  | d |"
+      changedSince: 文档基线2
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符；waitForFile 已确认新内容落盘）"
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线2 }
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
+        ax: { not: "（未保存）" }
 
   - name: 迭代2 W1 记录保存后基线
     do: record
@@ -327,19 +324,18 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
-    expect:
-      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
-        ax: { not: "（未保存）" }
 
-  - name: 迭代2 W2 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+  - name: 迭代2 W2 等待新内容落盘并逐字核对（changedSince 轮询，超时红 = (b2) 保存写旧内容）
     do: waitForFile
     waitForFile:
       path: table-fullscreen.md
-      has: "| Q |"
+      changedSince: 保存基线2
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线2 }
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
+        ax: { not: "（未保存）" }
 
   - name: 迭代2 W2 记录替换后基线
     do: record
@@ -420,19 +416,18 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
-    expect:
-      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
-        ax: { not: "（未保存）" }
 
-  - name: 迭代3 W1 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+  - name: 迭代3 W1 等待新内容落盘并逐字核对（changedSince 轮询，超时红 = (b2) 保存写旧内容）
     do: waitForFile
     waitForFile:
       path: table-fullscreen.md
-      has: "|  | d |"
+      changedSince: 文档基线3
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 删掉 c 之后的精确结果（33 字符；waitForFile 已确认新内容落盘）"
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线3 }
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
+        ax: { not: "（未保存）" }
 
   - name: 迭代3 W1 记录保存后基线
     do: record
@@ -491,19 +486,18 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
-    expect:
-      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
-        ax: { not: "（未保存）" }
 
-  - name: 迭代3 W2 等待新内容落盘并逐字核对（waitForFile 轮询，超时红 = (b2) 保存写旧内容）
+  - name: 迭代3 W2 等待新内容落盘并逐字核对（changedSince 轮询，超时红 = (b2) 保存写旧内容）
     do: waitForFile
     waitForFile:
       path: table-fullscreen.md
-      has: "| Q |"
+      changedSince: 保存基线3
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线3 }
+      - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
+        ax: { not: "（未保存）" }
 
   - name: 迭代3 W2 记录替换后基线
     do: record
@@ -536,13 +530,14 @@ steps:
   `type_text`（`do: type`）本场景不用，但 editorWitness 的 declaredRoute 闭集合含它，供其它复现登记。
   declaredRoute 是**场景作者声明**的标签，`--check` 只校验闭集合、不跟上一编辑步的 channel 对账。
 
-## 为什么 [磁盘] 判据先 waitForFile 轮询
+## 为什么 [磁盘] 判据先 waitForFile 等 changedSince
 
 ⌘S 保存链是异步 IPC（`documentSave`），写入落盘时刻不受场景控制；`file` 断言是单次读数、无轮询。
 r1 真机里 12 次 ⌘S 读盘有 4 次「盘上仍是上一版内容」，而紧接的 `record` 基线哈希证明写入字节正确——
-只是写入晚于那一次读盘。故每处 ⌘S 步只判 `[dirty] dirty 已收窄`（`markCleanOf` 在 `await documentSave`
-返回后调用），随后 `waitForFile` 轮询新内容独有子串（W1 `|  | d |`、W2 `| Q |`），等到之后再逐字 +
-changedSince。这样超时红才是真 (b2)「保存写旧内容」，写入晚到不再被误判。
+只是写入晚于那一次读盘。故每处 ⌘S 步不直接读盘；`[dirty] dirty 已收窄`（`markCleanOf` 在
+`await documentSave` 返回后调用）与磁盘断言一起放进随后 `waitForFile` 步的 expect（磁盘断言在前），
+等待本身用保存前 `record` 的基线判 **changedSince**（W1 `文档基线N`、W2 `保存基线N`），等到盘上
+字节真的离开旧版后再逐字 + `exact`。这样超时红才是真 (b2)「保存写旧内容」，写入晚到不再被误判。
 
 ## 为什么用只读桥而不是 DOM 猜测
 

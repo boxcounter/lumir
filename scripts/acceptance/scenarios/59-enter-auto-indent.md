@@ -26,8 +26,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent.js", has: "/^  $/" }
+    timeoutMs: 15000
     expect:
       - label: 源文件出现「只有两个空格」的新行 —— 语法缩进落地的唯一正判据
         file: { path: enter-indent.js, has: '/^  $/' }
@@ -55,8 +56,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent.toml", has: "/^  $/" }
+    timeoutMs: 15000
     expect:
       - label: 新行沿用该行的两个空格（不是行首、也不是凭空一层）
         file: { path: enter-indent.toml, has: '/^  $/' }
@@ -90,8 +92,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent.md", changedSince: "md基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——「不缩进」这类负向断言必须配它，否则丢键会假绿
         file: { path: enter-indent.md, changedSince: md基线 }
@@ -116,8 +119,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent-list.md", has: "/^- $/" }
+    timeoutMs: 15000
     expect:
       - label: 续写同级标记（`- ` 行出现）—— 上游续行未被本 change 打断的唯一判据
         file: { path: enter-indent-list.md, has: '/^- $/' }
@@ -142,8 +146,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent-fence.md", has: "/^  $/" }
+    timeoutMs: 15000
     expect:
       - label: 新行沿用块内该行的两个空格
         file: { path: enter-indent-fence.md, has: '/^  $/' }
@@ -175,8 +180,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "enter-indent-list.md", changedSince: "列表基线" }
+    timeoutMs: 15000
     expect:
       - label: 正观测：文件又变了（Enter 落地）
         file: { path: enter-indent-list.md, changedSince: 列表基线 }
@@ -208,19 +214,31 @@ steps:
   - name: 光标到行尾后按 Enter
     do: keys
     keys: ["ctrl+e", "return"]
+  - name: 记下对照 fixture 的基线（本用例不编辑它，保存 MUST NOT 改动它）
+    do: record
+    as: 对照文件基线
+    file: enter-indent.js
   - name: 按 ⌘S 落盘（⌘S 发两次换一次丢键的容错）
     do: keys
     keys: ["cmd+s", "cmd+s"]
+  - name: 等 enter-indent-off.js 落盘
+    do: waitForFile
+    waitForFile: { path: "enter-indent-off.js", changedSince: "关配置基线" }
+    timeoutMs: 15000
   - name: 落盘后核对
-    do: sleep
-    ms: 1200
     expect:
       - label: 正观测：Enter 确实落地（文件被写过）——丢键时这条会红，而不是让下面那条负向断言空过
         file: { path: enter-indent-off.js, changedSince: 关配置基线 }
       - label: 没有缩进行 ⇒ code 模式回到本 change 之前的行为
         file: { path: enter-indent-off.js, not: '/^  $/' }
-      - label: 配对对照：同一个能力**开着**配置时是会缩进的（用例 1 的 fixture 里有那一行）
-        file: { path: enter-indent.js, has: '/^  $/' }
+      - label: 配对对照：同一个能力**开着**配置时是会缩进的，且这份对照文件没被本次保存改写（sha256 + mtime 与对照文件基线逐值相同）
+        file:
+          {
+            path: enter-indent.js,
+            has: '/^  $/',
+            unchangedSince: 对照文件基线,
+            mtimeUnchangedSince: 对照文件基线,
+          }
       - shot: 关闭配置-回退
 teardown:
   - label: 收尾：js fixture 里那两行 `const alpha = () => {` 与 `  return alpha;` 仍在

@@ -128,6 +128,10 @@ steps:
     waitFor:
       not: ["（未保存）"]
     timeoutMs: 15000
+  - name: 等落盘与 dirty 清除（落盘后）
+    do: waitForFile
+    waitForFile: { path: "harness-note.md", changedSince: "docDirty" }
+    timeoutMs: 15000
     expect:
       - label: dirty 标记消失（保存已闭环）
         ax: { not: "（未保存）" }

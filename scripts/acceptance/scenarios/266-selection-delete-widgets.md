@@ -86,6 +86,10 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "table-fullscreen.md", changedSince: "文档基线" }
+    timeoutMs: 15000
     expect:
       - label: 盘上全文 = 删掉源码 [26,27) 之后的精确结果（WebKit 修复前会写成 `|| d |`）
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n|  | d |\n", changedSince: 文档基线 }
@@ -145,6 +149,10 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘（落盘后）
+    do: waitForFile
+    waitForFile: { path: "table-fullscreen.md", changedSince: "保存基线" }
+    timeoutMs: 15000
     expect:
       - label: 盘上全文 = 选区源码被 Q 精确替换（WebKit 修复前会按 DOM 形状回写）
         file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线 }

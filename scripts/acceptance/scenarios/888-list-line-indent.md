@@ -67,8 +67,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对逐行凸排与未选行不动
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-block.md", has: "/^  - charlie$/" }
+    timeoutMs: 15000
     expect:
       - label: charlie 凸一层（4 → 2 空格）
         file: { path: list-line-indent-block.md, has: "/^  - charlie$/" }
@@ -106,8 +107,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对撤销还原
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-block.md", changedSince: "凸排后基线" }
+    timeoutMs: 15000
     expect:
       - label: 一次撤销把 6 行全部还原（charlie 回到 4 空格）
         file: { path: list-line-indent-block.md, has: "/^    - charlie$/" }
@@ -188,8 +190,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对反向选区结果
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-block-reverse.md", has: "/^  - charlie$/" }
+    timeoutMs: 15000
     expect:
       - label: charlie 凸一层（与正向相同）
         file: { path: list-line-indent-block-reverse.md, has: "/^  - charlie$/" }
@@ -215,8 +218,9 @@ steps:
     do: keys
     keys: ["cmd+z", "cmd+s", "cmd+s"]
   - name: 核对收尾
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-block-reverse.md", has: "/^    - charlie$/" }
+    timeoutMs: 15000
     expect:
       - label: charlie 回到 4 空格
         file: { path: list-line-indent-block-reverse.md, has: "/^    - charlie$/" }
@@ -264,8 +268,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对整族缩进与未选行不动
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-family.md", has: "/^  - bravo$/" }
+    timeoutMs: 15000
     expect:
       - label: 父项 bravo 右移一层（0 → 2 空格）
         file: { path: list-line-indent-family.md, has: "/^  - bravo$/" }
@@ -294,8 +299,9 @@ steps:
     do: keys
     keys: ["cmd+shift+j", "cmd+s", "cmd+s"]
   - name: 落盘后核对整族凸排与互逆
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-family.md", changedSince: "整族缩进后基线" }
+    timeoutMs: 15000
     expect:
       - label: 父项 bravo 回到 0 格
         file: { path: list-line-indent-family.md, has: "/^- bravo$/" }
@@ -348,8 +354,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对宽父项与子项的落列
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-family-wide.md", has: "/^   10[.] golf$/" }
+    timeoutMs: 15000
     expect:
       - label: 父项 `10. golf` 右移 3 格（按 `9. ` 的内容列）
         file: { path: list-line-indent-family-wide.md, has: "/^   10[.] golf$/" }
@@ -367,8 +374,9 @@ steps:
     do: keys
     keys: ["cmd+shift+j", "cmd+s", "cmd+s"]
   - name: 落盘后核对宽父项的逐字节互逆
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-line-indent-family-wide.md", has: "/^    - hotel$/" }
+    timeoutMs: 15000
     expect:
       - label: 子项 hotel 回到 4 格（跟随父项实际位移 −3）
         file: { path: list-line-indent-family-wide.md, has: "/^    - hotel$/" }
@@ -407,16 +415,23 @@ steps:
   - name: ⌘⇧J（凸排）+ ⌘S——父项已在顶层，子项 MUST NOT 单独凸排
     do: keys
     keys: ["cmd+shift+j", "cmd+s", "cmd+s"]
-  - name: 核对 no-op 与「子项没有单独凸排」
+  # no-op 保存没有可等待的**正向**事实：等待一个本来就会成立的条件等于没等。改用显式缺席窗口
+  # （1500ms，覆盖 266p 实测 ~400ms 写盘 + IPC 裕量，且不短于旧写法的 1200ms），再判
+  # unchangedSince + mtimeUnchangedSince——错误路径（子项被单独凸排）会在这段窗口内落盘并被判红。
+  - name: 核对 no-op 与「子项没有单独凸排」（1500ms 缺席窗口）
     do: sleep
-    ms: 1200
+    ms: 1500
     expect:
       - label: 焦点仍在编辑器里（no-op 也命中即消费）
         ax: { focused: "AXTextArea" }
-      - label: 文档与基线逐字节相同（父项 0 位移 ⇒ 子项不动）
-        file: { path: list-line-indent-family-nomove.md, unchangedSince: 无位移基线 }
-      - label: 正向：子项仍在父项之下（2 格）
-        file: { path: list-line-indent-family-nomove.md, has: "/^  - juliet$/" }
+      - label: 文档与基线逐字节相同，且子项仍在父项之下（2 格；sha256 + mtime 双判，字节相等已蕴含 has）
+        file:
+          {
+            path: list-line-indent-family-nomove.md,
+            has: "/^  - juliet$/",
+            unchangedSince: 无位移基线,
+            mtimeUnchangedSince: 无位移基线,
+          }
       - label: 反向：子项没有被单独凸到 0 列
         file: { path: list-line-indent-family-nomove.md, not: "/^- juliet$/" }
       - shot: 无位移对照

@@ -61,8 +61,9 @@ steps:
     key: "cmd+s"
 
   - name: 等保存落盘
-    do: sleep
-    ms: 1000
+    do: waitForFile
+    waitForFile: { path: "toc-outline.md", has: "乙小节乙小节正文。" }
+    timeoutMs: 15000
     expect:
       - label: 跳转落点（行尾）与 ⌃K 的合并已落盘（磁盘事实）
         file: { path: toc-outline.md, has: "乙小节乙小节正文。" }
