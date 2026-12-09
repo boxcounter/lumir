@@ -847,7 +847,7 @@ pub fn send_preflight(config: &HarnessConfig) -> Result<(), CommandError> {
         return Err(CommandError::new(
             "harness_base_url_missing",
             format!(
-                "provider（{name}）是 OpenAI 兼容预设，必须先填写 Base URL 才能发送：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
+                "provider（{name}）是兼容端点预设，必须先填写 Base URL 才能发送：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
             ),
         )
         .param("provider", name));
@@ -1014,7 +1014,7 @@ pub fn title_client(
         return Err(CommandError::new(
             "harness_base_url_missing",
             format!(
-                "命名调用所用 provider（{name}）是 OpenAI 兼容预设，必须先填写 Base URL：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
+                "命名调用所用 provider（{name}）是兼容端点预设，必须先填写 Base URL：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
             ),
         )
         .param("provider", name));
@@ -1082,7 +1082,7 @@ pub fn naming_client(
         return Err(CommandError::new(
             "harness_base_url_missing",
             format!(
-                "语义命名所用 provider（{name}）是 OpenAI 兼容预设，必须先填写 Base URL：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
+                "语义命名所用 provider（{name}）是兼容端点预设，必须先填写 Base URL：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
             ),
         )
         .param("provider", name));

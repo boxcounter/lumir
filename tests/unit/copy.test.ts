@@ -181,6 +181,25 @@ test("两列同形条目（D77 / D80 / D114）不分语言", () => {
   }
 });
 
+test("generic 预设标签与引用它的文案用新标签（rename-generic-preset-label-dec09）", () => {
+  // 标签换名的依据：Alex 2026-12-09「改。」——generic 预设同时支持 OpenAI 系与 Anthropic Messages
+  // 两类 wire，旧标签「OpenAI 兼容」只覆盖一半能力。D725 是标签的唯一真源，D696 / D907 / D937
+  // 按同一措辞引用它；漂移门禁只能保证 deck 与表一致，保证不了标签本身是对的，故在这里钉值。
+  assert.equal(COPY.D725.zh, "兼容端点（OpenAI / Anthropic）");
+  assert.equal(COPY.D725.en, "Compatible endpoint (OpenAI / Anthropic)");
+  // 列表行短标签 D1155（Alex 2026-12-09「1」选择的两面口径）：类别词只上列表行，
+  // 完整标签仍是添加表单 / 编辑表单头 / 只读预设字段与行 aria-label 的取值。
+  assert.equal(COPY.D1155.zh, "兼容端点");
+  assert.equal(COPY.D1155.en, "Compatible");
+  for (const key of ["D696", "D907", "D937"] as const) {
+    const entry = COPY[key];
+    assert.ok(entry.zh.includes("兼容端点"), `${key} 的中文列没有引用新预设标签`);
+    assert.ok(!entry.zh.includes("OpenAI 兼容"), `${key} 的中文列仍含已退役的「OpenAI 兼容」`);
+    assert.ok(entry.en.includes("compatible-endpoint"), `${key} 的 English 列没有引用新预设标签`);
+    assert.ok(!entry.en.includes("OpenAI-compatible"), `${key} 的 English 列仍含已退役的 OpenAI-compatible`);
+  }
+});
+
 test("模型声明指引：D402 / D404 的两列都按 id / effort / vision / window 四字段点名", () => {
   // 与 `HarnessModelSpec` 的 schema 对齐（config.rs：id / effort / vision / window）。
   // deck 漂移门禁只能保证两边一致，不能保证这份「怎么写」的指引本身没漏字段——
