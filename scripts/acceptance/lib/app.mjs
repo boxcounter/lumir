@@ -1208,7 +1208,7 @@ function spawnSyncText(cmd, args) {
  * （REVIEW.md 「同一语义两处真源」条），新增窗口级键不会再漏。读不到就抛错，**不回落手抄一份**（静默降级回来
  * 就是同一个坑）。运行期自检见 `drive.mjs` 的 assertOverlayChrome（waitAppReady 内）。
  */
-export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logFile } = {}) {
+export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logFile, features = [] } = {}) {
   const root = repoRoot();
   const bundle = bundleBinary();
   const conf = JSON.parse(await readText(path.join(root, "src-tauri", "tauri.conf.json")));
@@ -1301,16 +1301,18 @@ export async function launchApp({ port = acceptPort(), timeoutMs = 300_000, logF
       },
     );
   } else {
-    child = spawn(
-      "pnpm",
-      ["tauri", "dev", "--config", JSON.stringify(config)],
-      {
-        cwd: root,
-        detached: true, // 自成进程组：vite/cargo/app 一并收尸
-        env: { ...process.env, XDG_CONFIG_HOME: envHome() },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    // web: synthetic 场景（change add-acceptance-web-build-dec09）：features 非空时把
+    // --features <…> 传给 tauri dev（tauri CLI 原样转给 cargo）。缺省空数组 ⇒ 命令与之前逐字节
+    // 相同，普通 dev 构建不编译 acceptance-web 注入面（生产反向断言见 web-production-check.sh）。
+    const devArgs = ["tauri", "dev"];
+    for (const feature of features) devArgs.push("--features", feature);
+    devArgs.push("--config", JSON.stringify(config));
+    child = spawn("pnpm", devArgs, {
+      cwd: root,
+      detached: true, // 自成进程组：vite/cargo/app 一并收尸
+      env: { ...process.env, XDG_CONFIG_HOME: envHome() },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   }
 
   let out = "";

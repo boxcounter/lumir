@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "先搜一下网页。",
+      "chunks": ["先搜一下网页。"],
+      "tool_calls": [
+        {
+          "id": "call_tavily_search",
+          "name": "web_search",
+          "arguments": "{\"query\":\"synthetic tavily search\"}"
+        }
+      ]
+    },
+    {
+      "text": "再抓一下这个网页。",
+      "chunks": ["再抓一下这个网页。"],
+      "tool_calls": [
+        {
+          "id": "call_tavily_fetch",
+          "name": "web_fetch",
+          "arguments": "{\"url\":\"http://target.test/page\"}"
+        }
+      ]
+    },
+    {
+      "text": "WEB-TAVILY-DONE"
+    }
+  ]
+}

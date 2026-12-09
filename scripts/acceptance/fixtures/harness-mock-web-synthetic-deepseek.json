@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "切到 DeepSeek 后再搜。",
+      "chunks": ["切到 DeepSeek 后再搜。"],
+      "tool_calls": [
+        {
+          "id": "call_deepseek_search",
+          "name": "web_search",
+          "arguments": "{\"query\":\"synthetic deepseek search\"}"
+        }
+      ]
+    },
+    {
+      "text": "WEB-DEEPSEEK-DONE"
+    }
+  ]
+}

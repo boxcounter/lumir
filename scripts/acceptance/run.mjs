@@ -90,6 +90,7 @@ import {
 import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { checkCoverage } from "./coverage.mjs";
 import { envHome, InfraError, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
+import { startStub } from "./stubs/web-stub.mjs";
 
 const args = process.argv.slice(2);
 const keepApp = args.includes("--keep-app");
@@ -288,6 +289,9 @@ const root = resultsRoot();
 const evidence = new Evidence(root);
 let handle = null;
 let cu = null;
+// 合成 Web 桩（change add-acceptance-web-build-dec09）：只有选中场景含 web: synthetic 时才起；
+// 与 app 实例同生命周期，收尾在 finally 里 close。缺省 null ⇒ 普通 dev 跑批一行都不执行。
+let webStub = null;
 
 /**
  * 跑批独占锁（M357）：把「同机同一时刻只跑一个 runner」从人工约定升级成套件自 enforce。
@@ -771,6 +775,15 @@ async function main() {
     log("驱动 MCP 已连接\n");
   }
 
+  // 合成 Web 桩（change add-acceptance-web-build-dec09）：只有本批选中场景含 web: synthetic 才起。
+  // 桩是「整批一份」，web 场景之间共享端口；日志按场景重置（reset），场景断言只看到自己那次 run
+  // 的请求。普通跑批（无 web: synthetic）不走这一行，行为与之前逐字节相同。
+  if (selected.some((scenario) => scenario.web === "synthetic")) {
+    const stubLog = path.join(envHome(), "lumir", "web-stub.log.jsonl");
+    webStub = await startStub({ log: stubLog });
+    log(`合成 Web 桩：http://127.0.0.1:${webStub.port}（web: synthetic 场景专用；日志 ${stubLog}）\n`);
+  }
+
   const results = [];
   let invalidCount = 0;
   for (const scenario of selected) {
@@ -825,6 +838,25 @@ async function main() {
       // `probe: partial-tree` 时才注入 driver / 端点；其它场景完全无感。
       if (scenario.probe === "partial-tree") process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE;
+      // 合成 Web 验收 opt-in（change add-acceptance-web-build-dec09）：`web: synthetic` 的场景用
+      // --features acceptance-web 起实例，并注入 LUMIR_ACCEPTANCE_WEB_ENDPOINTS 指向合成桩。
+      // deepseek / tavily / targets 都指向同一桩端口（桩按路径分派）；后端选择仍只由 config 决定。
+      // 桩日志在场景开始前重置一次，场景内部的 configWrite 重启不重置——「切 DeepSeek 后零新增
+      // Tavily」靠同一份累计日志计数。非 web 场景删除该变量（普通 dev 构建没有读取代码）。
+      const webSynthetic = scenario.web === "synthetic";
+      if (webSynthetic) {
+        if (!webStub) {
+          throw new InfraError("场景声明 web: synthetic，但合成 Web 桩未启动（本批无该桩？）");
+        }
+        webStub.reset();
+        process.env.LUMIR_ACCEPTANCE_WEB_ENDPOINTS = JSON.stringify({
+          deepseek: `http://127.0.0.1:${webStub.port}`,
+          tavily: `http://127.0.0.1:${webStub.port}`,
+          targets: { "target.test": webStub.port },
+        });
+      } else {
+        delete process.env.LUMIR_ACCEPTANCE_WEB_ENDPOINTS;
+      }
       // 场景声明的实例 flavour（M605）：`requires: bundle` 的通知点击类场景在 dev flavour 下
       // 物理上验不到（点击响应按 `com.apple.Terminal` 路由，本进程收不到）——直接判 INVALID，
       // 不让它跑成一串「cron_click 零条」的产品 FAIL。复跑条件写进证据与提示。
@@ -888,7 +920,7 @@ async function main() {
       if (handle) await stopApp(handle);
       markPhase();
       phaseName = "launch";
-      handle = await launchApp({ logFile: appLogFile });
+      handle = await launchApp({ logFile: appLogFile, features: webSynthetic ? ["acceptance-web"] : [] });
       markPhase();
       phaseName = "ready";
       await waitAppReady(cu, handle.pid); // 前端就绪门：左栏文件树 + 编辑器节点就位再开跑
@@ -938,7 +970,7 @@ async function main() {
           // 开始时在场的」现场必须落在这里——app 退出时会 flush 窗口尺寸存档，在它还活着时
           // 预置会被那次 flush 覆盖（`do: restart` 的 `windowState:` 参数走这条钩子）。
           if (beforeLaunch) await beforeLaunch();
-          handle = await launchApp({ logFile: appLogFile });
+          handle = await launchApp({ logFile: appLogFile, features: webSynthetic ? ["acceptance-web"] : [] });
           // requireVault: false = 本步期待「未打开空态」（如 last_vault 失效）或首启模式，
           // 就绪门放宽为「树 pane 任一形态 / 首启唯一按钮 + 编辑器在位（首启以按钮为正观测）」。
           // 默认仍是严格门（树里有 .md 行；首启终态不认——落到那里说明 last_vault 意外丢失）。
@@ -1144,6 +1176,8 @@ try {
   if (!keepApp && handle) await stopApp(handle);
   if (keepApp && handle) log(`app 保留运行中：pid ${handle.pid}（vault ${vaultDir()}，配置 ${envHome()}）`);
   if (handle) await reportStrayBundleInstances({ keepPid: keepApp ? handle.pid : null });
+  // 合成 Web 桩与 app 实例同生命周期：跑批结束（含异常）即关，不残留监听端口。
+  if (webStub) await webStub.close();
   await cu?.stop();
   // 安装版结局（成功 / FAIL / INVALID / 异常都走这里）：只声明状态，**不恢复、不重开**。
   // 结果里必须能读到「安装版按请求保持关闭，需时由用户自行启动」这一句。
