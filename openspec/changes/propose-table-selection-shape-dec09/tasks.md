@@ -1,0 +1,84 @@
+# Tasks: propose-table-selection-shape-dec09
+
+> 本 change 当前处于提案阶段（节点 1 待 Alex 裁决）。第 0 组是提案期已完成的制品与自验；第 1 组起是
+> Alex 批准后的实现任务，先做第 1 组探针，探针结论改变方案时先回到节点 1，不静默扩 scope。
+
+## 0. 提案制品（提案期）
+
+- [x] 0.1 复现与读数：合成 fixture 的 Playwright 探针（chromium + 真机 UA 的 WebKit），读数与截图落
+      `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/`（design.md §1）
+- [x] 0.2 proposal.md / design.md / 两份 spec delta / ADR 0009（proposed）+ ADR 索引
+- [x] 0.3 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 与 `scripts/docs-check.sh` 通过（读数见本节末）
+- [ ] 0.4 Alex 节点 1 裁决：方案本身 + 八个裁决点（design.md §11）+ ADR 0009 是否 accepted
+
+## 1. 探针（实现前，结论不明不进第 2 组）
+
+- [ ] 1.1 WKWebView 上矩形形状开始 IME 组合：在 `keydown`（keyCode 229）/ `compositionstart` 时 dispatch
+      「清空 + 收拢光标」后，输入法是否在收拢后的位置组合；收拢与提交能否合成一个撤销步；取消时能否撤回。
+      探针用真机（DSH computer use 通道）+ webkit-realua 两层；不可行时带读数回节点 1
+- [ ] 1.2 统一键位表 `when` 条件不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）
+- [ ] 1.3 绘制路径选型实测：cell 整格着色用 cell 装饰 class（推荐）还是自定义 `layer()`；表格行上关掉
+      CodeMirror 线性选中带的方式（不得影响线性内容的 M285 逐字符着色）；按压期间 cell 盒逐值不变
+- [ ] 1.4 清空表头行后的表（`|  |  |\n| --- | --- |`）在 lezer GFM 下仍是 `rectangular && !degraded`
+
+## 2. 形状函数（单一来源）
+
+- [ ] 2.1 新模块（与 `src/cell-geometry.ts` 同层、strip-only 语法）：`selectionShape(state)` 返回线性 / 矩形 /
+      组合，复用 `verifiedGridTables` / `cellClamp` / `cellContentRange`，不读 DOM
+- [ ] 2.2 单测：生成器覆盖 列数 × 对齐空白 × 首尾管道 × 短行补列 × 转义管道 × 容器前缀 × 端点位置（含管道符两侧
+      零宽位、分隔行、行首尾）× 方向；断言形状分类、cell 集合、线性部分边界（表格前后空行不进线性部分）
+- [ ] 2.3 性能：只为选区两端所在的表建模型；1MB 文档 `⌘A` 下形状判定耗时读数进证据
+
+## 3. 绘制
+
+- [ ] 3.1 按形状绘制：线性部分沿用 `drawSelection`；表格行上不画线性带；被覆盖 cell（含空 cell widget 与补空列）
+      整格着色，取 `--sel-band`，三主题
+- [ ] 3.2 矩形形状下不显露被覆盖 cell 的源码、不画独立光标
+- [ ] 3.3 属性测试（chromium + webkit-realua）：design.md §6 的 P1–P4；反向必红：把绘制回退为线性带的变体在含零宽位端点
+      的样本上判红，恢复后判绿，两次读数进证据
+
+## 4. 键盘
+
+- [ ] 4.1 `⌃⇧F/B` 在 cell 边缘一步越过管道符、矩形态每步一格；`⌃⇧A/E`、`⌥⇧F/B`、`⌃⇧N/P` 的矩形态口径
+- [ ] 4.2 `src/keys.ts` 新增 `Shift-ArrowLeft/Right/Up/Down` 四条绑定（带命中条件），`文案-Copy.md` 补四条 docKey；
+      键位面板与 `[keys]` 覆盖面随表生长（既有单测对账）
+- [ ] 4.3 `⌃D/⌃H/⌃K/⌥D/⌥⌫` 在矩形上清空、`⌃T` 不动、`⌃G` 折叠、`⌃Y` 按粘贴口径
+
+## 5. 指针
+
+- [ ] 5.1 拖选 / `⇧` 点击跨 cell 实时整格着色；cell 内三击选该 cell 内容；矩形不进语法包裹外扩
+
+## 6. 编辑入口
+
+- [ ] 6.1 原生输入闸门（`absorbNativeEdit`）按形状分派：键入、删除、Enter；矩形形状下未列出的 inputType 一律
+      `preventDefault` 且不改文档（default-deny）
+- [ ] 6.2 cell 内键入 / 粘贴的 `|` 转义
+- [ ] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析，超出整次拒绝并提示（提示文案进 `文案-Copy.md`）
+- [ ] 6.4 复制 / 剪切：TSV + `<table>`；跨边界组合按源码顺序拼接
+- [ ] 6.5 IME 收拢（按 1.1 的探针结论落地）
+- [ ] 6.6 每个动作一个撤销步；只读会话全部不改文档
+
+## 7. 既有测试迁移（期望写的是被推翻的行为，逐条改准）
+
+- [ ] 7.1 `tests/visual/scenes/markdown-editing-stability.spec.ts`：L730「表格同一行跨 cell：管道符随源码删除」、
+      L740 / L741 / L745 / L746 跨 cell 键入替换四条、L800–L826 的 `| Qd |` 断言 → cell 矩形期望
+- [ ] 7.2 `tests/unit/editor-transition-matrix.ts:145`、`tests/unit/editing-oracle-model.ts:432`：独立对照模型加入矩形
+      语义（模型不 import 生产代码），选区维与第 ⑦ 高风险族
+- [ ] 7.3 `tests/visual/scenes/logical-line-selection-nov30.spec.ts:305` 起的表格扩选：落点断言保留，补形状断言
+- [ ] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
+- [ ] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望（`rg` 管道符期望串 `| Qd |`、`| |\\n`、`[26,30)`、`[2,32)`），逐条改准
+
+## 8. 真机验收场景
+
+- [ ] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`（design.md §9）；新增 W3（Alex 现场：`| cx | d | 甲 |`
+      `⇧→` ×3 → 截图取色判段落 / 列表处无选中色、两格有选中色 → 键入 `Q` → `file.exact`）
+- [ ] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
+- [ ] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
+- [ ] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
+
+## 9. 验证
+
+- [ ] 9.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 9.2 `scripts/gate.sh all`（含本地像素层；动过 `src/style.css` / `src/preview/**`）——如需更新基线，截图先给 Alex 过目
+- [ ] 9.3 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。两次读数记进证据
+- [ ] 9.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因
