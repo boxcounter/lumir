@@ -12,6 +12,7 @@ import test from "node:test";
 import {
   assertAcceptanceBundleIdentity,
   assertBundleIsolation,
+  assertVaultPathAllowed,
   BUNDLE_EXEC_NAMES,
   bundleAppPath,
   bundleEntryPath,
@@ -21,12 +22,75 @@ import {
   pidAlive,
   readBundleId,
   resetSecondVault,
+  resetVault,
   stopApp,
   straysInClickWindow,
   waitForAppExit,
   waitForProcessExit,
 } from "./app.mjs";
-import { InfraError } from "./util.mjs";
+import { InfraError, repoRoot } from "./util.mjs";
+
+test("assertVaultPathAllowed：白名单只收 OS 临时根 / .local/acceptance 之下至少一层（P2-2）", () => {
+  const allowedTemp = path.join(tmpdir(), "lumir-guard-allowed");
+  assert.ok(
+    assertVaultPathAllowed(allowedTemp).endsWith(path.sep + "lumir-guard-allowed"),
+    "临时根之下至少一层要放行，并回 canonical 路径",
+  );
+  const allowedAcceptance = path.join(repoRoot(), ".local/acceptance/guard-allowed");
+  assert.ok(
+    assertVaultPathAllowed(allowedAcceptance).endsWith(
+      path.sep + ".local" + path.sep + "acceptance" + path.sep + "guard-allowed",
+    ),
+    "套件自己的 .local/acceptance 之下至少一层要放行",
+  );
+  // 每个「根本身 / 用户目录 / 相对路径」都必须拒绝——旧黑名单只拦 /Users/ 前缀，这些都能绕过。
+  for (const bad of [tmpdir(), "/private/tmp", "/tmp", "/Users", "/Volumes", "/", ".", "~"]) {
+    assert.throws(() => assertVaultPathAllowed(bad), /拒绝/, "应拒绝：" + bad);
+  }
+  assert.throws(
+    () => assertVaultPathAllowed(allowedTemp, { label: "第二个验收 vault", peer: allowedTemp }),
+    /同一目录/,
+    "两个 vault 指向同一目录必须拒绝",
+  );
+  assert.doesNotThrow(() => assertVaultPathAllowed(allowedTemp, { peer: path.join(tmpdir(), "lumir-guard-other") }));
+});
+
+test("resetVault / resetSecondVault：入口护栏在删除前拒绝临时根外目录 / 同一 vault（P2-2）", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "lumir-reset-guard-"));
+  // 临时根的**兄弟**目录：可写、安全（本测试自建自删），但不在临时根之下 ⇒ 必须被拒。
+  const outside = path.join(path.dirname(tmpdir()), "lumir-reset-guard-refuse-" + process.pid);
+  const saved = [process.env.LUMIR_ACCEPTANCE_VAULT, process.env.LUMIR_ACCEPTANCE_VAULT2];
+  try {
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(path.join(outside, "sentinel.txt"), "keep\n");
+
+    process.env.LUMIR_ACCEPTANCE_VAULT = outside;
+    process.env.LUMIR_ACCEPTANCE_VAULT2 = path.join(root, "second");
+    await assert.rejects(resetVault, /拒绝/, "resetVault 必须拒绝临时根外目录");
+    assert.equal(existsSync(path.join(outside, "sentinel.txt")), true, "护栏必须在删除前拒绝");
+    assert.equal(existsSync(path.join(root, "second")), false, "拒绝时不得先 mkdirp");
+
+    process.env.LUMIR_ACCEPTANCE_VAULT = path.join(root, "first");
+    process.env.LUMIR_ACCEPTANCE_VAULT2 = outside;
+    await assert.rejects(resetSecondVault, /拒绝/, "resetSecondVault 必须拒绝临时根外目录");
+    assert.equal(existsSync(path.join(outside, "sentinel.txt")), true);
+    assert.equal(existsSync(path.join(root, "first")), false);
+
+    const same = path.join(root, "same");
+    process.env.LUMIR_ACCEPTANCE_VAULT = same;
+    process.env.LUMIR_ACCEPTANCE_VAULT2 = same;
+    await assert.rejects(resetSecondVault, /同一目录/, "第二个 vault 与第一个同路径必须拒绝");
+    await assert.rejects(resetVault, /同一目录/, "第一个 vault 的 peer 检查同样生效");
+    assert.equal(existsSync(same), false, "拒绝时不得先 mkdirp");
+  } finally {
+    if (saved[0] === undefined) delete process.env.LUMIR_ACCEPTANCE_VAULT;
+    else process.env.LUMIR_ACCEPTANCE_VAULT = saved[0];
+    if (saved[1] === undefined) delete process.env.LUMIR_ACCEPTANCE_VAULT2;
+    else process.env.LUMIR_ACCEPTANCE_VAULT2 = saved[1];
+    rmSync(outside, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("resetSecondVault：整目录清空（159 留下的 shortbox/ 不得污染 874 的直接子项计数）", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "lumir-second-vault-"));
