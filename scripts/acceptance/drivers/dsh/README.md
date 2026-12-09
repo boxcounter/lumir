@@ -168,6 +168,21 @@ LUMIR_CU_BIN="$PWD/scripts/acceptance/drivers/dsh/bin.mjs" \
     依赖布局的字符）。兜底：`do: keys` 的可打印字面做回读（布局不符如实判红）；`do: key` 单发没有回读，
     靠后续行为断言兜（261 的「盲键 `$`」由紧随的 widget 断言兜住，真机 PASS）。
 
+16. **index 语义 = 信任 AX focused 叶子：已聚焦目标不再点击**（2026-12-10，评审 P3-4）：`type_text {index}`
+    在最近一次快照里目标带 `(focused)` 时只 `app.activate()`、**不点**；未聚焦时才点「元素 bbox ×
+    窗口可见交集」中心。与 KimiCU（一律点 bbox 中心）的语义差异：AX `(focused)` 与实际键盘投递
+    可能背离（M500 的 82/83/85；13-toc 里 focused 跟 `aria-activedescendant` 走），背离时重试注入会
+    落进实际焦点所在的元素——落地自验 / 场景回读仍会判红，不会假绿；但原先靠「重试带 index 再点
+    一次」救 post-menu 窗口级焦点丢失（M456）的兜底退化成只 activate。当前没有在役 post-menu
+    消费者（README 的 `typeInNode` 条），影响面暂时为零；将来若有，需要驱动层显式重试点击或另开
+    通道。
+17. **「可见交集」按窗口矩形算，不是编辑器滚动视口**（2026-12-10，评审 P2-1 / P3-4）：`clampPointToWindow`
+    取元素 bbox 与窗口矩形的交集中心；元素部分可见且交集的中心理论上可能落在标题栏 / 标签栏 /
+    modeline 那一条（本 app 的 chrome 约上 42pt / 下 25pt）。需要精确落点时仍用 `clickEditor`
+    的 `dx/dy` 标定，不要把这条当成「一定点进编辑器」。**完全无交集时回 null**：驱动退回
+    `win.click(elementId)`，由能力侧如实报 `Point is outside the selected window`、不投递任何
+    输入，**不盲点窗口边缘**。
+
 ## WINDOW_CHANGED 有界重试（2026-12-07）
 
 `WINDOW_CHANGED`（`Window moved or resized during capture; observe again`）表示这一次观察作废、要求重新观察。
