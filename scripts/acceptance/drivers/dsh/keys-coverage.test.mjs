@@ -9,14 +9,17 @@
 // MUST NOT 依赖某一家 harness 的键名表（AGENTS.md「harness 无关」）；run.mjs --check 保持
 // harness 中立，本文件由 check-suite.sh 在 quick / docs CI 拉起，等价于「静态门禁时判红」。
 //
-// 判定与运行期共用同一份实现：cgevent 旁路的键不查驱动键码表（真键盘通道在套件侧），
-// 其余一律过 mapChord —— 与 drivers/dsh/driver.mjs 的 press_key 分支同源。
+// 判定与运行期共用同一份实现与同一顺序：`keyDsl`（整串空格 / `-` 归一）→ `keyChannel`
+// （cgevent 旁路的键不查驱动键码表）→ `mapChord`（驱动键码表 / 别名表）——就是
+// `lib/drive.pressKey` → `cu.pressKey` → 驱动 `press_key` 的实际链路。**跳过 keyDsl 直接
+// 拿场景原文调 mapChord 会多报**：整串 `" "` 运行期早已归一成 `space`（评审 r1 P3-1）。
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import { readdir } from "node:fs/promises";
 
 import { mapChord } from "./keys.mjs";
+import { keyDsl } from "../../lib/cu.mjs";
 import { keyChannel, loadScenario } from "../../lib/execute.mjs";
 import { repoRoot } from "../../lib/util.mjs";
 
@@ -53,15 +56,17 @@ function keyUses(scenario) {
   return { uses, errors };
 }
 
-/** 判据本体：driver 通道的键名必须能被 keys.mjs 映射；cgevent 旁路不查驱动键码表。 */
+/** 判据本体：driver 通道的键名（先过运行期的 keyDsl 归一）必须能被 keys.mjs 映射；
+ *  cgevent 旁路不查驱动键码表。 */
 function findGaps(uses) {
   const gaps = [];
   for (const use of uses) {
     if (keyChannel(use.step, use.spec, "dsh") === "cgevent") continue;
+    const normalised = keyDsl(use.spec);
     try {
-      mapChord(use.spec);
+      mapChord(normalised);
     } catch (e) {
-      gaps.push(`${use.at} key=${JSON.stringify(use.spec)} :: ${e.message}`);
+      gaps.push(`${use.at} key=${JSON.stringify(use.spec)}${normalised === use.spec ? "" : ` (keyDsl→${JSON.stringify(normalised)})`} :: ${e.message}`);
     }
   }
   return gaps;
@@ -76,6 +81,18 @@ test("反向必红：driver 通道的坏键名必须被判出来，cgevent 旁�
     0,
     "channel: cgevent 的 chord 走套件侧真键盘通道，不归驱动键码表管",
   );
+});
+
+test("与运行期同源：keyDsl 归一之后的键名才进 mapChord（整串空格 / `-` 不是缺口）", () => {
+  assert.equal(
+    findGaps([{ at: "synthetic", step: { do: "key" }, spec: " " }]).length,
+    0,
+    "运行期 keyDsl 先把整串空格归一成 space，静态对账不能跳过它（r1 P3-1 的假阳性）",
+  );
+  assert.equal(findGaps([{ at: "synthetic", step: { do: "key" }, spec: "-" }]).length, 0);
+  assert.throws(() => mapChord(" "), /键码表/, "跳过 keyDsl 时才报错——这正是那 4 处假阳性的来源");
+  assert.deepEqual(mapChord(keyDsl(" ")), { key: "space", modifiers: [] });
+  assert.deepEqual(mapChord(keyDsl("-")), { key: "-", modifiers: [] });
 });
 
 test("真仓库对账：全部场景 driver 通道的键名都能被 keys.mjs 映射（新缺口在 check-suite 判红）", async () => {

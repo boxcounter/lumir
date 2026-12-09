@@ -13,18 +13,18 @@ steps:
         ax: { has: "AXTable (Markdown 表格 1)" }
       - label: 源码管道行不在渲染态正文里
         editor: { not: "| 名称 | 状态 |" }
-      # 单元格文本按渲染态可见。驱动对表格行的渲染粒度不同：旧驱动把一行折叠成一个带组合名的
-      # AXRow（`AXRow "名称 / 状态"`），DSH 驱动如实展开成 AXRow → AXCell → AXStaticText
-      # （`名称` / `状态` 各一个节点）。下面两条各接受其中一种驱动形态，但都要求节点文本是
-      # **单元格名本身**：表退化成源码时节点是整行 `AXStaticText = "| 名称 | 状态 |"`，两种
-      # 形态都不命中（不会在「表显示了源码」上假绿）；节点断言排除 editor-ancestor 文本，故不走 node。
+      # 表 1 的表头 cell 文本按渲染态可见：scope 只取 `AXTable (Markdown 表格 1)` 的子树，
+      # 宽表（表格 3）的表头因此不能替表 1 满足判据（评审 r1 P3-2）。两种驱动形态都命中：
+      # 旧驱动把一行折叠成 `AXRow "名称 / 状态"`，DSH 展开成 AXRow → AXCell → AXStaticText。
+      # 表 1 单独退化成源码时 scope 命中 0 个（或命中的表没有这两个 marker）⇒ 如实判红；
+      # 宽表退化由前面那条 `editor: { not: "| 名称 | 状态 |" }` 兜（宽表源码行含该子串）。
       # 反向必红（2026-12-09 离线复算，.local/missions/native-preexisting-fails-dec09/reverse-red.log）：
-      # DSH 初始 / hover 展开两份 dump 与旧驱动折叠 / 展开两份 dump 都命中；render-table-degrade 的
-      # 源码态 dump 判红。
-      - label: 表头首 cell「名称」按渲染态可见（旧驱动折叠名 / DSH 展开 cell 文本都认）
-        ax: { has: '/AXRow "名称 / 状态"|AXStaticText = "名称"/' }
-      - label: 表头第二 cell「状态」按渲染态可见（同上）
-        ax: { has: '/AXRow "名称 / 状态"|AXStaticText = "状态"/' }
+      # DSH 初始 / hover 展开与旧驱动折叠 / 展开四份 dump 都命中；源码态 dump 与「表 1 单独退化」
+      # 合成变异体都判红（旧交替判据在后者上会命中表 3，证明 scoping 是必要的）。
+      - label: 表 1 表头首 cell「名称」按渲染态可见（scope 限定表 1）
+        ax: { scope: { role: "AXTable", name: "Markdown 表格 1" }, order: ["名称"] }
+      - label: 表 1 表头第二 cell「状态」按渲染态可见（scope 限定表 1）
+        ax: { scope: { role: "AXTable", name: "Markdown 表格 1" }, order: ["状态"] }
       - shot: 表格渲染态
 
   - name: 点进第一张表的数据行（caret 落在表内；列位置无关——下面用 ⌃A / ⌃E 归一到首 cell）

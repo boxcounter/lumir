@@ -101,9 +101,6 @@ test("键名映射：chord 串 → 能力侧主键 + 修饰键数组（别名 mi
   assert.deepEqual(mapChord("leftbracket"), { key: "[", modifiers: [] });
   assert.deepEqual(mapChord("cmd+leftbracket"), { key: "[", modifiers: ["cmd"] });
   assert.deepEqual(mapChord("cmd+shift+rightbracket"), { key: "]", modifiers: ["cmd", "shift"] });
-  // 字面空格（153 / 260 / 272 的 `key: " "`）等价于命名键 space。
-  assert.deepEqual(mapChord(" "), { key: "space", modifiers: [] });
-  assert.deepEqual(mapChord("cmd+ "), { key: "space", modifiers: ["cmd"] });
   // `$` 不在能力侧键码表里 ⇒ 驱动侧按物理键 + Shift 表达（场景文件保持 `$`，不写 shift+4）。
   assert.deepEqual(mapChord("$"), { key: "4", modifiers: ["shift"] });
   assert.deepEqual(mapChord("cmd+$"), { key: "4", modifiers: ["cmd", "shift"] });

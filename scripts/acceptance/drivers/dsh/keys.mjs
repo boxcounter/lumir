@@ -34,9 +34,8 @@ const KEY_ALIASES = new Map([
   ["semicolon", ";"],
   ["leftbracket", "["],
   ["rightbracket", "]"],
-  // 字面空格（153 / 260 / 272 写成 `key: " "`）与命名键 `space` 等价；能力侧只认 `space`。
-  [" ", "space"],
-  // `$` 不在能力侧键码表里，按物理键 + Shift 表达：`$` = shift+4（本机输入源 ABC，shift+4 产出 `$`）。
+  // `$` 不在能力侧键码表里，按物理键 + Shift 表达：`$` = shift+4（依赖运行输入源为 US/ABC，
+  // 见 README 的已知边界；`$` 是场景里唯一需要 Shift 的字符键）。
   ["$", { key: "4", modifiers: ["shift"] }],
 ]);
 
