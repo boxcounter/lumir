@@ -74,25 +74,24 @@ provider MUST 并入同一工具合同）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `impl-web-tavily-dec08`：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results 修复）+ `674affc5`（评审 r1 返修：配置驱动验收装配、DeepSeek 设置区费用、文案号段 D1145+、Tavily 生产门禁与测试覆盖） |
+| implemented | 是 | 分支 `impl-web-tavily-dec08`：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results 修复）+ `674affc5`（评审 r1 返修）；合并 `e2527d8e` |
 | released | 否 | 本批不打包 |
 | machine PASS | 是（quick 全绿）；visual 14/15（唯一失败归环境） | r1 后复跑：`GATE RESULT: 13/13 PASS（SKIP 0）`，退出码 0（`gate-quick.log`）；`cargo test --features acceptance-web --test web_acceptance` **25 passed / 0 failed**；`web-production-check.sh` **EXIT:0，含 Tavily official 装配与「合成 Key 不在 debug / release rlib」两条新检查**；`openspec validate` 36 passed；`docs-check` PASS；`gate.sh visual` → `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1，唯一失败为 `editing-oracle.spec.ts:1099` 的 < 60ms 性能断言（60.1 / 61ms，环境 INVALID：同机并行视觉批，load ≈ 9；本 change 未改编辑器代码）；设置面场景 `m734-settings-panel` 单独复跑 43 passed |
-| native PASS | 否：待 lead 真机批 | 场景文件 `scripts/acceptance/scenarios/912-harness-web-tavily-backend.md` 已写入（909 已占用，顺延 912）；原生 WKWebView 执行项 tasks 5.5 / 5.6 保持未勾 |
+| native PASS | 是（UI 部分 + 豁免） | 912 真机 UI 部分 PASS（lead 2026-12-09 11:39，DSH driver，dev flavour；`.local/acceptance/2026-12-09/912-harness-web-tavily-backend/status.txt` = PASS，17 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`）。**成功路径（Search / Fetch 成功一次 + 双向切后端）与 5.6 反向必红按 Alex 2026-12-09「waive and archive」豁免**（由 `web_acceptance` 的 `acceptance_assembly_follows_config_backend_in_both_directions` 在本地合成端点上覆盖；先例：DeepSeek Web change 场景 869 只覆盖 UI） |
 | archived | 否：待归档 | 否：待归档 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，归档后列归档提交 hash、包装器输出、
 修链读数与 `--archived` 读数。
-**归档前列五要件事实与指针（2026-12-08）**：
+**归档前（五要件）** — 2026-12-09：
 
-1. **实现已提交**：`64526e8d`（实现）+ `a48b73ac`（夹具与 failed_results / 脱敏修复）+ `674affc5`
-   （评审 r1 返修），分支 `impl-web-tavily-dec08`。
-2. **tasks 对账**：tasks 1.x–4.x、6.x 全部完成；5.5 / 5.6 是原生 WKWebView 项，保持未勾（场景文件已写入，等 lead 真机批）。
-   因此本 change **不满足**「tasks 全勾」，节点 2 归档放行不适用（留待真机批完成后另办）。
-3. **spec delta 与实现一致**：`harness` 6 MODIFIED + 1 ADDED、`settings` 1 MODIFIED 逐条落在 `harness/web/{config,provider,tavily,output,mod,acceptance}.rs`、
-   `settings.rs`、`src/settings-panel.ts`、`src/harness-panel.ts`、`src/copy-data.ts`；`docs/specs/config-reference.md` §1.10 同步。
-4. **机器门禁**：见上表 machine PASS 行；证据目录 `.local/reviews/add-harness-web-tavily-dec08/`（`ls` 可列）。
-5. **独立评审**：未开始（本 change 未进入节点 2，缺评审 verdict）。
+1. **方案已批准**：节点 1 Alex 2026-12-08「采纳你的推荐。」（Tavily / Web 后端一项，提案并入 master `7463c081`）；实现期未扩 scope。
+2. **独立 reviewer**：r1 changes-requested（2 条 P2 + 7 条 P3）→ r2 clean / merge 绑 tip `e4154b38`（`.local/reviews/add-harness-web-tavily-dec08/review-r{1,2}.md`）；合并 `e2527d8e`。
+3. **tasks**：全部勾选（5.5 的 912 UI 部分真机 PASS + 成功路径豁免、5.6 反向必红豁免，均按 Alex 2026-12-09「waive and archive」）。
+4. **门禁与真机证据**：machine PASS 见上表；native 912 UI 部分真机 PASS（指针见上表 native PASS 行）；成功路径与双向切后端由 `web_acceptance` 合成端点覆盖（`acceptance_assembly_follows_config_backend_in_both_directions`）。
+5. **规格对账**：harness 6 MODIFIED + 1 ADDED、settings 1 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**例外裁决（Alex，命中「证据缺口」类例外）**：Alex 2026-12-09 原话「waive and archive」——豁免真机层的成功路径（Search / Fetch 成功一次 + 切回 DeepSeek 后请求改走 DeepSeek）与 5.6 反向必红。理由：① 912 真机覆盖了 UI 部分（设置面就地 Key / 无 DeepSeek 条目 / Ask 预览按后端呈现 / 拒绝零外发）；② 成功路径与双向切换由 `web_acceptance` 的 `acceptance_assembly_follows_config_backend_in_both_directions` 在本地合成端点上覆盖（两个 TestServer 都接进装配，双向零串发）；③ 反向必红在本地等价 socket / 装配断言已完成（`.local/reviews/add-harness-web-tavily-dec08/reverse-red-*.log`，含后端选择写反、`max_results` 改错、432/433 attempts 改错）；④ 先例：DeepSeek Web change 场景 869 只覆盖 UI 部分。
 
 **失败归因**（四类口径）：首轮 `gate.sh quick` 的 `harness::subagents` 单条失败 = 环境 INVALID（单独复跑与整批复跑均通过）；
 首轮 `gate.sh visual` 的 3 条 IME 场景 = 测试 oracle 缺陷（夹具缺新字段，已修后 15/15 通过）；
@@ -101,7 +100,7 @@ r1 返修期间 `web_acceptance` 的 `full_chain_bypasses_system_proxy_with_posi
 （测试服务器记录时序，单独复跑与整批复跑均 25 passed）。评审 r1 的 2 条 P2 + 7 条 P3 已逐条处置（P3-5 / P3-6 按裁决只记
 design 已知边界）。
 
-**归档后**：否：待归档（未执行 `node scripts/openspec-archive.mjs`；无归档提交 hash / `--archived` 读数）。
+**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
 
 
 ## 评审 r1 处置（2026-12-08，reviewer r-tavily）

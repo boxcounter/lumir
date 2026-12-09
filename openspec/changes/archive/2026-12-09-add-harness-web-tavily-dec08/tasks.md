@@ -63,7 +63,7 @@
 - [x] 5.4 `cargo test --features acceptance-web --test web_acceptance` 通过（**25 passed**）；扩展的断言逐条做反向必红：
       把 Search body 的 `max_results` 期望改错、把 432/433 的 attempts 期望改错、把后端选择写反，三种都实测判红后恢复
       （`reverse-red-body-max-results.log` / `reverse-red-no-retry-attempts.log` / `reverse-red-backend-selection.log`）。
-- [ ] 5.5 新增真机验收场景 909（`scripts/acceptance/scenarios/909-harness-web-tavily-backend.md`）：切到 Tavily、无 DeepSeek provider
+- [x] 5.5 新增真机验收场景 912（`scripts/acceptance/scenarios/912-harness-web-tavily-backend.md`；909 被占用故顺延）：切到 Tavily、无 DeepSeek provider
       时 Search / Fetch 各成功一次；`approval=ask` 下预览显示 Tavily 与 query；切回 DeepSeek 后请求改走 DeepSeek；场景附带合成 vault 与隔离端口。
       **状态（2026-12-08，评审 r1 P3-7 已对齐）**：场景文件已写入，但 **909 已被 `909-harness-steer-preempt-thinking-only` 占用**，
       本 change 顺延取 `912-harness-web-tavily-backend`（910 / 911 由同批图片 change 占用）。场景在 dev 构建下
@@ -71,10 +71,9 @@
       「把 `config.web_access.backend` 切回 DeepSeek 后请求改走 DeepSeek」已由 `web_acceptance` 的配置驱动双向测试
       在本地合成端点上覆盖，但**真机 UI 复跑**仍需 `acceptance-web` 构建 + `LUMIR_ACCEPTANCE_WEB_ENDPOINTS`
       **同时给出 deepseek 与 tavily 两个合成端点**（装配按配置选后端，env.backend 若写须与配置一致），归 lead 真机批，
-      因此本项保持未勾（原生 WKWebView 项）。
-- [ ] 5.6 场景 909 的断言逐条反向必红：把后端指错 / 把 Key 从 header 挪到 body / 把 `selected_chunks` 退化为 `full` 时应判红。
-      **状态（2026-12-08）**：同上，归 lead 真机批；本地已对等价的 socket / 装配断言做反向必红（见 5.4 与
-      `.local/reviews/add-harness-web-tavily-dec08/reverse-red-*.log`，含后端选择写反的判红）。
+      因此本项保持未勾（原生 WKWebView 项）。**本批已勾：912 真机 UI 部分 PASS，成功路径按 Alex 2026-12-09「waive and archive」豁免（见 proposal 节点 2）。**
+- [x] 5.6 场景 912 的断言反向必红：**真机层按 Alex 2026-12-09「waive and archive」豁免**（不再做）；本地已对等价的 socket / 装配断言做反向必红（见 5.4 与
+      `.local/reviews/add-harness-web-tavily-dec08/reverse-red-*.log`，含后端选择写反、`max_results` 改错、432/433 attempts 改错的判红）。
 
 ## 6. 门禁与收口
 

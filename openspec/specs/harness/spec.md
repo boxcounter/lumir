@@ -4638,9 +4638,7 @@ MUST NOT 暴露 API Key、provider、base URL、超时、重试、响应上限�
 本地预检：未配置、配置非法、参数非法、权限拒绝等未进入 executor 的路径为 `false`；进入 executor
 后无论预检成功、失败还是取消均为 `true`。审计 MUST NOT 仅按 `operation=fetch` 推断该值。`local_precheck`
 只回答「预检是否实际执行过」，MUST NOT 被用作「抓取被交给了谁」或「远端已被验证」的判据——这两件事
-分别由 `fetched_by` 与 `binding` 承担（见「Web 抓取证据形态与归属」）。`provider` / `provider_id` SHALL 为 `string | null`：只有 provider
-解析成功才填 `"deepseek"` 与实际配置映射键；未配置、配置歧义、自定义 base URL 及解析前的参数 /
-权限 / URL 拒绝均填 null 且 `attempts=0`，MUST NOT 伪造 `"deepseek"` 为配置 id 或在多候选时暗选。
+分别由 `fetched_by` 与 `binding` 承担（见「Web 抓取证据形态与归属」）。`provider` / `provider_id` SHALL 为 `string | null`：只有 provider 解析成功才填所选后端的稳定标识——`backend=deepseek` 时为 `"deepseek"` 与实际配置映射键，`backend=tavily` 时为 `"tavily"` / 固定 `"tavily"`；未配置、缺 Key、backend 配置非法及解析前的参数 / 权限 / URL 拒绝均填 null 且 `attempts=0`，MUST NOT 伪造 `"deepseek"` 为配置 id、MUST NOT 在多候选时暗选、MUST NOT 在 `backend=tavily` 时填 `"deepseek"`。
 统一信封 SHALL 另含五个可空读数 `content_scope` / `coverage` / `fetched_by` / `binding` /
 `final_url`，键恒在场、无信息时为 null；取值与置空规则、真值表见「Web 抓取证据形态与归属」。
 Search 侧五者恒为 null，MUST NOT 用 Search 结果冒充抓取证据。
@@ -4662,7 +4660,7 @@ Search SHALL 原样保留 date 与 -1–4 的 authority（含 -1 = 未知）；F
 
 Search 的 `need_content=false` SHALL 作为默认工作流：先返回来源与摘要，再由模型按需调用 Fetch 获取
 Markdown。Search 空数组 SHALL 是成功的空结果；Fetch 空 Markdown SHALL 返回 `web_empty_content`，
-不得冒充有正文的成功。Fetch 的 `source.url` SHALL 是本地预检后实际提交给 DeepSeek 的 URL，
+不得冒充有正文的成功。Fetch 的 `source.url` SHALL 是本地预检后实际提交给所选后端的 URL，
 MUST NOT 伪造 provider 未返回的 final URL。
 
 系统 SHALL 同时限制 API 响应字节与进入模型上下文的字符：Search title / snippet / summary 每项上限
@@ -4744,6 +4742,11 @@ URL / date / authority / provider MUST NOT 被裁剪。任何字段或数组被�
   `local_precheck=false`、五个抓取读数全为 null，零目标连接、零 provider 请求、无批准卡；
   MUST NOT 改用另一模式或另一 provider 重试，`message` 写明当前 provider 支持的模式
 
+#### Scenario: Tavily 后端下的身份与请求形状
+
+- **WHEN** `backend=tavily` 且 Tavily Key 非空，模型执行 Search 与 Fetch
+- **THEN** 信封 `provider="tavily"`、`provider_id="tavily"`；Search 请求体含 `max_results` / `include_raw_content`，Fetch 请求体含 `urls`（`selected_chunks` 时另含 `query` / `chunks_per_source`）；不出现任何 DeepSeek 请求
+
 ### Requirement: Web 访问策略与 origin 例外
 
 `harness.web_access.approval` 缺省为 `allow_all`，`web_search` / `web_fetch` SHALL 在所有权限模式中
@@ -4789,7 +4792,7 @@ URL，`selected_chunks` 时另含 `mode` 与选取 `query`）恢复，MUST NOT �
 
 跨 origin 重定向不是新工具调用，MUST NOT 另开批准。预检 SHALL 先校验 Location 的 scheme / 凭据 /
 host，再检查目标 origin deny；未封禁才继续 DNS / 连接 / 内容类型校验，全部通过后可执行。
-被封禁目标在任何 approval 值下都 SHALL 返回 `permission_denied`，且不连接该 origin、不调用 DeepSeek。
+被封禁目标在任何 approval 值下都 SHALL 返回 `permission_denied`，且不连接该 origin、不调用所选后端。
 基础参数形状与 URL scheme / userinfo 校验 SHALL 在可选批准预览之前完成，非法调用不得产生携带凭据
 或无效目标的批准卡。provider 能力检查 SHALL 同样早于可选批准预览：不支持的模式 MUST NOT 产生
 批准卡、MUST NOT 进入本地预检。任何 approval 值都不得跳过 DNS、重定向、内容类型、预算或密钥检查。
@@ -4810,8 +4813,8 @@ host，再检查目标 origin deny；未封禁才继续 DNS / 连接 / 内容类
 
 - **WHEN** Fetch 收到指向另一 origin 的 Location，目标未封禁；另一序列的目标命中 origin deny
 - **THEN** 未封禁目标经 scheme / 凭据 / DNS / no_proxy / 内容类型校验后可继续，不另开批准；
-  封禁目标返回 `permission_denied`，未连接新 origin、未请求 DeepSeek
-- **AND** A → B 全部通过后，提交给 DeepSeek 的 url 与 `source.url` 都是最后一个通过校验的 B URL，
+  封禁目标返回 `permission_denied`，未连接新 origin、未请求所选后端
+- **AND** A → B 全部通过后，提交给所选后端的 url 与 `source.url` 都是最后一个通过校验的 B URL，
   不得拒绝跨源或继续提交 A URL
 
 #### Scenario: 默认紧凑与详情默认关闭
@@ -4866,9 +4869,14 @@ host，再检查目标 origin deny；未封禁才继续 DNS / 连接 / 内容类
 - **THEN** 不显示证据徽标与对应详情行，MUST NOT 补默认值，也 MUST NOT 由 `local_precheck` /
   `attempts` 反推 `fetched_by` / `binding`
 
+#### Scenario: 后端切换不改变批准语义
+
+- **WHEN** 同一 query / origin 分别在 `backend=deepseek` 与 `backend=tavily`、`approval=ask` 下调用
+- **THEN** 两次的 subject、判定顺序（deny > 硬层 > approval）与批准卡结构一致；预览里的后端名分别为 DeepSeek / Tavily，双路外发事实与计费口径按各自后端呈现，不产生第二套权限规则或持久 allow
+
 ### Requirement: DeepSeek Web provider 与隐私
 
-Web provider SHALL 只从既有 `HarnessConfig` 快照中的 DeepSeek 条目解析。active 条目为 DeepSeek 时，
+当 `harness.web_access.backend=deepseek`（缺省）时，Web provider SHALL 只从既有 `HarnessConfig` 快照中的 DeepSeek 条目解析。active 条目为 DeepSeek 时，
 系统 SHALL 只考察该条目；active 不是 DeepSeek 时，仅在全部条目中**恰好一条**满足「DeepSeek +
 非空 Key + 官方 base URL」时复用该完整条目，零条或多条均返回 `web_provider_unconfigured`。
 Key 与 base URL MUST 同出一条目，MUST NOT 混用。Web tools 不需要模型清单，因此 MUST NOT 复用要求
@@ -4891,6 +4899,8 @@ Search query 会发给 DeepSeek；Fetch URL 会发给 DeepSeek，并会由 Lumir
 tools API 的 3xx MUST NOT 跟随并统一归 `web_provider_protocol_error`；目标预检 MUST NOT 携带
 DeepSeek Key、Cookie、vault 内容或浏览器登录态。
 
+当 `harness.web_access.backend=tavily` 时，上述 DeepSeek 条目解析 MUST NOT 参与：provider 解析只要求非空 `harness.web_access.tavily.api_key`，MUST NOT 要求或读取 DeepSeek provider / Key；缺 Key 时 SHALL 返回 `web_provider_unconfigured` 且零请求，MUST NOT 回落到 DeepSeek。Tavily 的请求形状、隐私与计费见「Web 后端选择与 Tavily 适配」条。
+
 #### Scenario: active 非 DeepSeek 时唯一候选可用
 
 - **WHEN** active 为其它 provider，且现有条目中恰好一条 DeepSeek 具有非空 Key 与官方 base URL
@@ -4907,6 +4917,16 @@ DeepSeek Key、Cookie、vault 内容或浏览器登录态。
 - **WHEN** mock provider 或目标站在错误 body / URL 中回显 canary API Key
 - **THEN** 日志、批准卡、panel、JSONL、wire、错误事件与测试输出均无 canary；query / URL 与 provider
   等审计字段仍按合同可见
+
+#### Scenario: Tavily 后端不依赖 DeepSeek 条目
+
+- **WHEN** `backend=tavily`、Tavily Key 非空，且 `providers` 表为空或 active 为 Kimi
+- **THEN** Web 请求正常解析为 `provider="tavily"` / `provider_id="tavily"` 并只向 Tavily 官方端点发起；不读取、不要求任何 DeepSeek 条目
+
+#### Scenario: DeepSeek 后端不读取 Tavily Key
+
+- **WHEN** `backend=deepseek`（键缺席）且配置里同时存在 Tavily Key
+- **THEN** 解析与请求形状与今天完全一致，Tavily Key 不参与解析、不进入日志 / panel / JSONL / wire
 
 ### Requirement: Web 目标网络安全
 
@@ -4977,21 +4997,21 @@ DNS / redirect，也不得把预检 URL 当作远端 final URL。若不能维持
 
 ### Requirement: Web 请求可靠性与计费边界
 
-DeepSeek 每次 attempt SHALL 连接超时 5 秒；Search / Fetch attempt 总超时分别 30 / 45 秒，含退避与
-本地预检的整次工具调用分别不超过 100 / 150 秒。Fetch 的本地预检与 DeepSeek 阶段 SHALL 共享同一
+所选后端每次 attempt SHALL 连接超时 5 秒；Search / Fetch attempt 总超时分别 30 / 45 秒，含退避与
+本地预检的整次工具调用分别不超过 100 / 150 秒。Fetch 的本地预检与后端阶段 SHALL 共享同一
 deadline：预检只使用剩余时间，整次 deadline 用尽后 MUST NOT 再发 provider 请求，返回 `web_timeout`
 且 `attempts=0`。响应头与 body 读取 SHALL 计入 deadline。取消 SHALL 复用
 `ctx.aborted()` 的同一事实源，在发起前、退避、响应等待与 body 分块读取时检查，且 MUST NOT 持会话锁。
 取消后 SHALL 关闭响应、不再发新 attempt、返回 `web_cancelled`，部分 JSON 不得当成功解析；
 已在 OS / provider 处理的请求无法撤销，系统 MUST NOT 承诺取消可撤销潜在费用。
 
-自动重试 SHALL 只针对 DeepSeek tools API 的 HTTP 408 / 429 / 5xx，最多初次 + 2 次重试；退避优先使用
+自动重试 SHALL 只针对所选后端 API 的 HTTP 408 / 429 / 5xx（Tavily 的 432 / 433 是套餐与 Pay-As-You-Go 上限，不在此列），最多初次 + 2 次重试；退避优先使用
 上限 2 秒的 `Retry-After`（delta-seconds 或 RFC 2822 / IMF-fixdate 的 HTTP-date；obsolete RFC 850 /
 asctime 形态按缺失处理），缺失时使用 250ms、1s。重试耗尽后的 `message` SHALL 如实写明「已尝试
 初次 + 重试」；单次不可重试的失败才使用「未自动重试」。其它 4xx（含 425）、本地 DNS / connect / TLS /
 timeout、取消、200 后响应过大 / 非 JSON / 坏 JSON / 形状不符 / 空正文 MUST NOT 自动重试。
 本地预检 MUST NOT 自动重试。Search 空 results 不视为错误，Fetch 空 Markdown 即使官方不计费也不重试。
-200 已到达后的本地解析失败 MUST NOT 为追求成功而重复请求。
+200 已到达后的本地解析失败 MUST NOT 为追求成功而重复请求。Tavily 的 432（套餐上限）/ 433（Pay-As-You-Go 上限）SHALL 归 `web_http_error` 并保留真实 status 与脱敏后的 provider message，MUST NOT 自动重试；Tavily 429 的 `Retry-After` 响应头 SHALL 复用同一上限 2 秒的退避口径（官方 OpenAPI 的 `Retry-After` header）。
 
 错误 SHALL 使用稳定内部分类：`web_args_invalid` / `web_access_config_invalid` /
 `web_provider_unconfigured` / `web_mode_unsupported` / `web_url_blocked` / `web_dns_failed` / `web_dns_blocked` /
@@ -4999,7 +5019,7 @@ timeout、取消、200 后响应过大 / 非 JSON / 坏 JSON / 形状不符 / �
 `web_timeout` / `web_cancelled` / `web_response_too_large` / `web_provider_protocol_error` /
 `web_http_error` / `web_empty_content`。4xx / 5xx SHALL 归 `web_http_error` 并保留真实 status、
 attempts 与可得的 provider code / request id；3xx SHALL 不跟随并统一归
-`web_provider_protocol_error`，不得双重映射。DeepSeek 404 MUST NOT 被伪造为更精确的目标原因。
+`web_provider_protocol_error`，不得双重映射。后端 404 MUST NOT 被伪造为更精确的目标原因。
 `web_access_config_invalid` 的结果 SHALL 为 `provider:null, provider_id:null, attempts:0`，不注册、
 零请求，MUST NOT 映射为 `tool_unknown` 或 `web_provider_unconfigured`。
 `web_mode_unsupported` SHALL 只由 provider 能力检查产生：`provider` / `provider_id` 为已解析值、
@@ -5042,6 +5062,16 @@ Web 自动重试。工具内部重试只重发当前 HTTP 请求，MUST NOT 重�
 - **THEN** 直接以 `web_mode_unsupported` 收尾：`attempts=0`、零目标连接、零 provider 请求、
   无退避等待、无批准卡；不进入重试循环，也不改试另一模式或另一 provider
 
+#### Scenario: Tavily 可重试状态有界退避
+
+- **WHEN** mock Tavily 依次返回 429 / 503 后成功；另一序列持续 500；再一序列返回 432 或 433
+- **THEN** 前两者沿用 250ms / 1s 退避与初次 + 2 次上限，成功时 attempts=3、耗尽时 `web_http_error`；432 / 433 一次即收尾、保留 status 与 provider message，无第二次请求
+
+#### Scenario: Tavily 400 / 401 不自动重试
+
+- **WHEN** mock Tavily 返回 400（参数非法）或 401（Key 缺失 / 失效）
+- **THEN** 分别以 `web_http_error` 收尾并保留 status 与脱敏后的 provider message；没有第二次 Tavily 请求，Key 不出现在 message 中
+
 ### Requirement: Untrusted Web 内容与审计留存
 
 Search / Fetch 的 title、snippet、summary、content 与 provider_message SHALL 全部视为
@@ -5081,26 +5111,16 @@ truncated 标记，不依赖新 sidecar，不改写旧文件。
 
 ### Requirement: Web 真实 HTTP 验收装配边界
 
-生产 Web provider SHALL 只有 official 装配：DeepSeek endpoint 来自官方常量，生产配置 MUST NOT 提供
-endpoint 参数、loopback 白名单、代理开关或跳过 URL / DNS 校验的路径。生产 transport / resolver
-SHALL 执行真实 HTTP 与系统 DNS，目标预检与 DeepSeek client 均显式 `no_proxy`。
+生产 Web provider SHALL 只有 official 装配：DeepSeek endpoint 与 Tavily endpoint 均来自各自官方常量（`https://api.deepseek.com`、`https://api.tavily.com`），生产配置 MUST NOT 提供 endpoint 参数、loopback 白名单、代理开关或跳过 URL / DNS 校验的路径。生产 transport / resolver SHALL 执行真实 HTTP 与系统 DNS，目标预检与所选后端的 client 均显式 `no_proxy`。
 
-隔离测试与真机验收 SHALL 使用独立测试 provider / transport 装配，同时复用生产同款参数校验、DNS
-全集检查、地址固定、redirect、预算、重试与错误分类。只有测试 provider 构造器可接收合成 DeepSeek
-endpoint；生产构造器 MUST NOT 接收该参数。合成 resolver SHALL 给 `target.test` 返回脚本化公网身份，
-测试 connector SHALL 再把已验证公网 IP + 原 host 映射到本地监听地址，不得为验收全局放行 loopback。
-HTTPS SHALL 使用只含 `target.test` 的测试 CA / 证书与隔离 trust store，不得关闭证书校验或挂载真实
-浏览器凭据。
+隔离测试与真机验收 SHALL 使用独立测试 provider / transport 装配，同时复用生产同款参数校验、DNS 全集检查、地址固定、redirect、预算、重试与错误分类。只有测试 provider 构造器可接收合成 DeepSeek / Tavily endpoint；生产构造器 MUST NOT 接收该参数。同一注入面 SHALL 能装配两种后端；`LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 缺 `tavily` 端点而场景要求 `backend=tavily` 时 SHALL 显式失败，MUST NOT 回落 DeepSeek。合成 resolver SHALL 给 `target.test` 返回脚本化公网身份，测试 connector SHALL 再把已验证公网 IP + 原 host 映射到本地监听地址，不得为验收全局放行 loopback。HTTPS SHALL 使用只含 `target.test` 的测试 CA / 证书与隔离 trust store，不得关闭证书校验或挂载真实浏览器凭据。
 
 注入 SHALL 只能由隔离验收专用 build / 装配显式激活；普通 `config.json`、环境变量、真实 vault、
 生产 `pnpm tauri dev` 与发布构建 MUST NOT 有激活入口。验收 SHALL 记录真实 HTTP method / path / body /
 状态序列 / 请求次数 / 读取字节数；LLM mock 只驱动确定的工具调用，MUST NOT 用 fixture 声明的错误
 替代这些 Web HTTP 证据。
 
-验收装配 SHALL 能覆盖**当前活跃适配器**的 `fetch_modes`：生产 DeepSeek 恒声明 `[full]`，测试 provider
-SHALL 声明 `[full, selected_chunks]`，覆盖只存在于隔离验收装配，生产构造器 MUST NOT 接受能力参数。
-测试 provider SHALL 能按脚本返回 `content_scope` / `coverage`，至少覆盖 `full` + `unknown` 与
-`selected_chunks` + `bounded` 两种形态。
+验收装配 SHALL 能覆盖**当前活跃适配器**的 `fetch_modes`：生产 DeepSeek 恒声明 `[full]`、生产 Tavily 声明 `[full, selected_chunks]`，测试 provider SHALL 声明 `[full, selected_chunks]`，覆盖只存在于隔离验收装配，生产构造器 MUST NOT 接受能力参数。测试 provider SHALL 能按脚本返回 `content_scope` / `coverage`，至少覆盖 `full` + `unknown` 与 `selected_chunks` + `bounded` 两种形态。
 
 隔离验收装配 SHALL 以**测试专用请求头**（仅 `acceptance-web` 构建编译，如
 `X-Lumir-Test-Fetch-Mode` / `X-Lumir-Test-Fetch-Query`）把 `mode` 与选取 `query` 交给测试 provider；
@@ -5125,7 +5145,7 @@ MUST NOT 出现任何测试头或新的 body 字段。新增注入面与
 #### Scenario: 生产不能激活测试旁路
 
 - **WHEN** 普通配置 / 环境变量 / 真实 vault / 生产构建尝试提供合成 endpoint 或 loopback 映射
-- **THEN** 没有激活入口，生产仍只使用官方 DeepSeek endpoint，URL / DNS 拒绝规则不变；
+- **THEN** 没有激活入口，生产仍只使用官方 DeepSeek / Tavily endpoint，URL / DNS 拒绝规则不变；
   测试装配不出现在发布构建里
 
 #### Scenario: 多模式测试 provider 的请求与结果记录
@@ -5141,6 +5161,16 @@ MUST NOT 出现任何测试头或新的 body 字段。新增注入面与
 - **WHEN** 生产装配对 DeepSeek 执行 `mode=full` 的 Fetch
 - **THEN** 请求体仍只有 `{"url": …}`；`mode` / `query` 只存在于本地参数与能力检查，MUST NOT 进入
   DeepSeek 请求 JSON
+
+#### Scenario: Tavily 生产装配只有 official endpoint
+
+- **WHEN** 生产装配在 `backend=tavily` 执行 Search / Extract
+- **THEN** 请求只发往 `https://api.tavily.com/search` 与 `/extract`；`config.json` / 环境变量 / 真实 vault / `pnpm tauri dev` / 发布构建都不存在改写该常量的入口
+
+#### Scenario: Tavily 请求体按模式携带 query
+
+- **WHEN** 生产 Tavily 装配分别执行 `mode=full` 与 `mode=selected_chunks`（后者带 query）的 Fetch
+- **THEN** 前者 body 为 `{"urls":[url],"format":"markdown","extract_depth":"basic","timeout":45}` 且不含 `query` / `chunks_per_source`；后者追加 `query` 与 `chunks_per_source:3`；两者都没有测试头
 
 ### Requirement: Skill 候选可见性的机器判据
 
@@ -5948,15 +5978,7 @@ provider wire 前整体剥除），旧记录缺完整原名时 SHALL 回落展�
 `selected_chunks` 的批准 subject 仍是 origin，query 与 URL 一起发往 provider 的事实 SHALL 在批准
 预览与「查看详情」可见。
 
-每个 provider 适配器 SHALL 静态声明 `fetch_modes`（该 API 结构上能保证什么），MUST NOT 从响应内容
-反推。能力检查 SHALL 读取**当前活跃适配器**的声明（生产 DeepSeek `[full]`；隔离验收装配的测试
-provider `[full, selected_chunks]`，见「Web 真实 HTTP 验收装配边界」），MUST NOT 硬编码成一张与
-活跃适配器无关的表。Fetch 的解析顺序 SHALL 为：参数形状与
-`mode` / `query` 一致性 → URL 静态安全校验 → origin deny（deny 永远优先，先于能力检查）→
-provider 解析 → 能力检查 → 可选批准 → 本地预检 → provider 请求。能力检查不通过 SHALL 返回
-`web_mode_unsupported`：`provider` / `provider_id` 为已解析值，`attempts=0`、`local_precheck=false`、
-五个抓取读数全为 null，零目标连接、零 provider 请求、不产生批准卡；`message` SHALL 写明当前
-provider 支持的模式。系统 MUST NOT 暗换模式、MUST NOT 暗换 provider、MUST NOT 跨 provider 重试。
+每个 provider 适配器 SHALL 静态声明 `fetch_modes`（该 API 结构上能保证什么），MUST NOT 从响应内容反推。能力检查 SHALL 读取**当前活跃适配器**的声明（生产 DeepSeek `[full]`；生产 Tavily `[full, selected_chunks]`；隔离验收装配的测试 provider `[full, selected_chunks]`，见「Web 真实 HTTP 验收装配边界」），MUST NOT 硬编码成一张与活跃适配器无关的表。Fetch 的解析顺序 SHALL 为：参数形状与 `mode` / `query` 一致性 → URL 静态安全校验 → origin deny（deny 永远优先，先于能力检查）→ provider 解析 → 能力检查 → 可选批准 → 本地预检 → provider 请求。能力检查不通过 SHALL 返回 `web_mode_unsupported`：`provider` / `provider_id` 为已解析值，`attempts=0`、`local_precheck=false`、五个抓取读数全为 null，零目标连接、零 provider 请求、不产生批准卡；`message` SHALL 写明当前 provider 支持的模式。系统 MUST NOT 暗换模式、MUST NOT 暗换 provider、MUST NOT 跨 provider 重试。
 
 错误优先级 SHALL 为：参数形状与 URL 静态校验 > origin deny > provider 解析 > 能力检查。
 `web_mode_unsupported` MUST NOT 掩盖前三类错误——被 deny 的调用仍是 `permission_denied`，静态非法
@@ -5983,26 +6005,14 @@ URL 仍是 `web_url_blocked` / `web_args_invalid`，无可用 provider 的调用
 
 Search 的五个字段 SHALL 恒为 null：搜索结果不是抓取证据，MUST NOT 被标注为 `full` / `provider`。
 
-本阶段（阶段 1）**生产路径**允许的**生产者** SHALL 只有四个值：`content_scope=full`（provider 文档
-提取成功）、`coverage=unknown`（provider 无完整性信号）、`fetched_by=provider`、
-`binding=url_submitted`；`selected_chunks` / `coverage=bounded` 只由「Web 真实 HTTP 验收装配边界」
-一节的测试 provider 与构造信封的单测产出，不构成生产能力。`fetched_by=local` /
-`binding=address_pinned` / 非空 `final_url` 在阶段 1
-**无生产生产者**，MUST NOT 被任何生产路径产出——它们的第一个真实生产者是后续的本地受控 JSON 读取
-change。枚举值先行声明是为了让阶段 2 / 3 复用同一词汇、不再改一次工具 schema；实现 MUST NOT 为
-这些无生产者的值提供配置开关、UI 开关或能力声明，它们只能被类型层与呈现层当作可处理取值。
+本阶段（阶段 1）**生产路径**允许的**生产者** SHALL 为：`content_scope=full`（provider 文档提取成功：DeepSeek Fetch 或 Tavily Extract `mode=full`）、`content_scope=selected_chunks`（仅 `backend=tavily` 的 `mode=selected_chunks` Extract 成功）、`coverage=unknown`（provider 无完整性信号）、`fetched_by=provider`、`binding=url_submitted`。`coverage=bounded` 仍只由「Web 真实 HTTP 验收装配边界」一节的测试 provider 与构造信封的单测产出，不构成任何生产后端的能力。`fetched_by=local` / `binding=address_pinned` / 非空 `final_url` 在阶段 1 **无生产生产者**，MUST NOT 被任何生产路径产出——它们的第一个真实生产者是后续的本地受控 JSON 读取 change。枚举值先行声明是为了让阶段 2 / 3 复用同一词汇、不再改一次工具 schema；实现 MUST NOT 为这些无生产者的值提供配置开关、UI 开关或能力声明，它们只能被类型层与呈现层当作可处理取值。
 
 无生产者的取值 MUST 有**测试生产者 + 消费者功效断言**，仅声明枚举或只做序列化断言不满足：测试
 SHALL 断言 `fetched_by=local` 不渲染 provider 外发文案、`binding=address_pinned` 与非空
 `final_url` 在「查看详情」可见、闭集合外的取值归 null 且不渲染、`coverage=bounded` 的
 「完整性受限」后缀真实出现。
 
-五个抓取字段的赋值 SHALL 收敛到单一收口点（`FetchProvenance`）：失败由收口写
-`provider_attempted()`（`attempts>0`，含 `execute_until` 的取消覆盖分支，此时 `content_scope` /
-`coverage` / `final_url` 为 null）；成功 SHALL 保留当前活跃适配器已产出的成功 provenance——生产
-DeepSeek 不自行产出、由收口补 `provider_full()`（`full` / `unknown`）；隔离验收装配的测试 provider
-产出 `scripted(...)`，收口 MUST NOT 用 `provider_full()` 覆盖它。`local` / `address_pinned` /
-非空 `final_url` MUST NOT 存在可达的生产赋值路径。
+五个抓取字段的赋值 SHALL 收敛到单一收口点（`FetchProvenance`）：失败由收口写 `provider_attempted()`（`attempts>0`，含 `execute_until` 的取消覆盖分支，此时 `content_scope` / `coverage` / `final_url` 为 null）；成功 SHALL 保留当前活跃适配器已产出的成功 provenance——生产 DeepSeek 不自行产出、由收口补 `provider_full()`（`full` / `unknown`）；生产 Tavily 适配器 SHALL 按 `mode` 产出 `full` 或 `selected_chunks` + `unknown` 的成功 provenance；隔离验收装配的测试 provider 产出 `scripted(...)`，收口 MUST NOT 用 `provider_full()` 覆盖它。`local` / `address_pinned` / 非空 `final_url` MUST NOT 存在可达的生产赋值路径。
 
 真值表 SHALL 为：
 
@@ -6091,6 +6101,11 @@ MUST NOT 伪造 provider，MUST NOT 声称验证了 provider 内部 DNS / redire
 - **THEN** `fetched_by` 只会是 `provider` 或 null，`binding` 只会是 `url_submitted` 或 null，
   `final_url` 恒为 null；生产路径 MUST NOT 存在 `local` / `address_pinned` / 非空 `final_url`
   的赋值入口。
+
+#### Scenario: Tavily 两种抓取形态的生产证据
+
+- **WHEN** `backend=tavily` 分别执行 `mode=full` 与 `mode=selected_chunks` 的成功 Fetch
+- **THEN** 前者 `content_scope=full`、后者 `content_scope=selected_chunks`；两者 `coverage=unknown`、`fetched_by=provider`、`binding=url_submitted`、`final_url=null`；`selected_chunks` 不再只由测试 provider 产出
 
 ### Requirement: Harness 次级动作的视觉与指针命中区
 
@@ -6688,3 +6703,58 @@ provider 的 `wire_api = "anthropic_messages"`（`anthropic` 预设的唯一档�
 
 - **WHEN** 配置里没有任何 `anthropic` 预设或 `anthropic_messages` 方言的 provider
 - **THEN** 既有 Responses 与 chat 方言的请求形状、字段集与行为与改动前逐字节一致
+
+### Requirement: Web 后端选择与 Tavily 适配
+
+`harness.web_access.backend` SHALL 为闭集合 `deepseek` | `tavily`，缺省 `deepseek`（键缺席 = 现行为，不告警）。`harness.web_access.tavily.api_key` SHALL 为字符串，沿用既有 provider `api_key` 的明文存储约定（配置即数据，ADR 0002 §5）：空串 = 未配置。设置面 SHALL 以「已设置 / 未设置 + 提示串」回显，MUST NOT 把完整 Key 回送页面。后端选择、Key 与既有 `enabled` / `approval` 同属 `harness.web_access` 表，改动下一回合生效，provider 增删 / 切换 MUST NOT 重置它们。
+
+解析 SHALL 按选中后端分路：`backend=deepseek` 时沿用「DeepSeek Web provider 与隐私」条的解析，Tavily 配置不参与；`backend=tavily` 时 SHALL 只要求非空 Tavily Key，MUST NOT 要求任何 DeepSeek provider / Key，MUST NOT 在缺 Key 时静默回落到 DeepSeek，零可用配置 SHALL 返回 `web_provider_unconfigured` 且零请求。解析成功时 `provider` / `provider_id` SHALL 为 `"tavily"` / `"tavily"`（Tavily 没有用户自定义 id；该常量是后端标识，不是配置映射键）。
+
+Tavily 请求 SHALL 只使用官方常量 `https://api.tavily.com` 的 `POST /search` 与 `POST /extract`（[Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Extract API](https://docs.tavily.com/documentation/api-reference/endpoint/extract)）。API Key SHALL 只进入 `Authorization: Bearer <key>`（官方 OpenAPI 的 bearerAuth：[openapi.json](https://docs.tavily.com/documentation/api-reference/openapi.json)），MUST NOT 进入 URL、请求 JSON、批准卡、日志、panel、会话 JSONL、wire、错误或测试输出；来自 provider / 目标站的错误文本 SHALL 先脱敏再限长，恶意回显 Key 时只能留下 `[REDACTED]`。3xx MUST NOT 跟随并归 `web_provider_protocol_error`。
+
+Search 映射 SHALL 为：`query` → `query`；`count` → `max_results`（本地仍只允许 1–10，MUST NOT 借用 Tavily 的更大上限放宽合同）；`need_content=true` → `include_raw_content:"markdown"`、false → `false`；`search_depth` 固定 `basic`（每次 1 credit，advanced 2 credits：[Credits & Pricing](https://docs.tavily.com/documentation/api-credits)）；`include_answer` / `include_images` 固定 false；`include_published_date` 固定 true 以保留 date。响应 `results[]` 的 `title` → `title`、`url` → `url`、`content` → `snippet`、`raw_content` → `content`（仅 `need_content=true`，`content_format=markdown`）、`published_date` → `date`；`summary` / `authority` 为 null；`site` 取 URL host。`score` / `favicon` / `images` / `id` MUST NOT 进入 `WebSource`。空 `results` SHALL 是成功的空结果。
+
+Fetch 映射 SHALL 为：`POST /extract`，`urls:[url]`、`format:"markdown"`、`extract_depth:"basic"`（每 5 个成功 URL 提取 1 credit，失败不计费；advanced 2 credits：[Credits & Pricing](https://docs.tavily.com/documentation/api-credits)）、`timeout:45`（秒，官方范围 1–60，见 [Extract API](https://docs.tavily.com/documentation/api-reference/endpoint/extract) 的 `timeout`）。`mode=full` MUST NOT 发送 `query` / `chunks_per_source`，结果 `content_scope=full`；`mode=selected_chunks` SHALL 发送 `query` 与固定 `chunks_per_source:3`（官方范围 1–5，且仅在提供 `query` 时可用），结果 `content_scope=selected_chunks`。两种模式的 `coverage` 恒为 `unknown`（Tavily 不声明自身截断；其文档说明页面分块数不超过 `chunks_per_source` 时返回全文，但该事实不改变 `content_scope` 意图）。`raw_content` → `source.content`、`url` → `source.url`、`published_date` → `date`（请求 `include_published_date:true`）；Extract 响应没有标题字段，`source.title` SHALL 为 `""`；`site` 取 URL host；`authority` 为 null。HTTP 200 但 `results` 为空 / `raw_content` 为空 SHALL 返回 `web_empty_content`（`failed_results[].error` 可作脱敏后的 `provider_message`）；响应形状不合法 SHALL 返回 `web_provider_protocol_error`。Tavily 的 `fetch_modes` SHALL 声明 `[full, selected_chunks]`。
+
+本地预检 SHALL 保持在 provider 阶段之前：目标 URL 仍走同一套 URL / DNS / redirect / 内容类型校验，通过后才交给 Tavily Extract；`fetched_by=provider`、`binding=url_submitted`、`final_url=null`（Lumir 无法验证 Tavily 内部的 DNS / redirect / final URL，MUST NOT 声称验证）。
+
+错误与重试 SHALL 映射到既有 `WebErrorCode`：408 / 429 / 5xx 可重试、其余 4xx 不可重试（Tavily 400 / 401 / 432 套餐上限 / 433 Pay-As-You-Go 上限见官方错误说明：[Errors Code](https://help.tavily.com/articles/8645538886-understanding-http-errors)）；432 / 433 SHALL 归 `web_http_error`、保留真实 status 与脱敏后的 provider message，MUST NOT 自动重试。`Retry-After` 解析、250ms / 1s 退避、初次 + 2 次上限、attempt / 整次超时、取消与 `web_timeout` 语义沿用「Web 请求可靠性与计费边界」条。Tavily 计费口径 SHALL 在设置区与「查看详情」呈现：搜索 `basic` 每次 1 credit（`advanced` 2）、Extract `basic` 每 5 个成功 URL 1 credit（`advanced` 2）、每月免费 1,000 credits、Pay-As-You-Go $0.008 / credit；MUST NOT 声称某一次调用的精确 credit 数（取整与失败计费由 Tavily 侧决定，响应 `usage` 不在本版回读）。
+
+权限 / 批准语义 MUST NOT 因后端切换改变：`web_search` subject 为 query、`web_fetch` subject 为 origin，判定顺序仍为 deny > 既有硬层 > `web_access.approval`；不新增 allow 规则、会话缓存授权、批准类型或工具名。`approval=ask` 时预览 SHALL 显示所选后端名（`DeepSeek` / `Tavily`）、完整 query / URL、双路外发事实与该后端计费口径；既有「批准闸呈现与决策后收敛」条中「DeepSeek 抓取的双路外发与计费说明」在 `backend=tavily` 时 SHALL 读作「Tavily 抓取的双路外发与计费说明」，其余判据（完整预览、无 Web 专用持久 allow）不变。
+
+配置形状错误 SHALL fail closed 且局部：`backend` 非字符串 / 未知枚举、`tavily` 非对象、`api_key` 非字符串 SHALL 产生稳定 `web_access_config_invalid`，安全读数为 `enabled=false, approval=ask`，不注册工具、零请求、不解析后端；`providers` / permissions / origin deny 与其它配置 SHALL 原样保留。修复写不得顺手清空 origin deny 或删除另一后端的 Key。
+
+#### Scenario: 默认后端与切换
+
+- **WHEN** `backend` 键缺席、DeepSeek provider 可用，模型执行一次 Search；随后用户切到 `backend=tavily` 并填 Tavily Key
+- **THEN** 前者只向 DeepSeek 发请求；后者只向 Tavily 发请求并成功返回统一信封；切换不重置 `enabled` / `approval` / origin deny / 历史
+
+#### Scenario: 缺 Tavily Key fail closed 且不回落
+
+- **WHEN** `backend=tavily`、Tavily Key 为空，配置里同时有可用 DeepSeek provider
+- **THEN** 返回 `web_provider_unconfigured`、`provider=null`、`attempts=0`，零 Tavily 请求、零 DeepSeek 请求；MUST NOT 自动改选 DeepSeek
+
+#### Scenario: Search 的字段映射与空结果
+
+- **WHEN** `backend=tavily`、`need_content=false` 与 `need_content=true` 各执行一次 Search；另一次 Tavily 返回空 `results`
+- **THEN** 前者 body 的 `include_raw_content=false`、后者为 `"markdown"`；结果的 title / url / snippet / date 来自对应字段，`raw_content` 只在后者进入 content；空 results 为 `ok:true, results:[]` 且不重试
+
+#### Scenario: Fetch 两种模式与失败形态
+
+- **WHEN** `backend=tavily` 分别执行 `mode=full`、`mode=selected_chunks`（带 query），以及 Tavily 返回空 `raw_content` / 只有 `failed_results`
+- **THEN** 前两者 body 分别不含 / 含 `query` 与 `chunks_per_source:3`，证据形态分别为 `full` / `selected_chunks` 且 `coverage=unknown`、标题为 `""`；后两者返回 `web_empty_content`，错误信息不含 Key
+
+#### Scenario: Key 只进 Authorization
+
+- **WHEN** `backend=tavily` 执行 Search / Extract，并以 canary Key 构造 provider 与目标站的错误回显
+- **THEN** 真实 socket 只在 `Authorization: Bearer …` 看到 Key；URL / body / 批准卡 / 日志 / panel / JSONL / wire / 错误 / 测试输出均无 canary，只可能出现 `[REDACTED]`
+
+#### Scenario: 计费口径可见且不伪造精确数
+
+- **WHEN** 用户在设置区查看 Tavily 后端，或展开一次 Tavily 调用的「查看详情」
+- **THEN** 可见「搜索 basic 1 credit / advanced 2；Extract 每 5 个成功 URL 1 credit；每月免费 1,000；Pay-As-You-Go $0.008 / credit」的口径；不显示某次调用一个精确 credit 数
+
+#### Scenario: 非法后端配置 fail closed 且局部
+
+- **WHEN** `web_access` 依次出现 `backend:"tavily-plus"`、`tavily: "on"`、`tavily.api_key: 42`
+- **THEN** 每种都产生 `web_access_config_invalid`，安全读数为 enabled=false / ask，不注册、零请求；providers / permissions / origin deny 与另一后端 Key 原样保留
