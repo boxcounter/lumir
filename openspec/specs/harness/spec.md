@@ -5120,6 +5120,8 @@ truncated 标记，不依赖新 sidecar，不改写旧文件。
 状态序列 / 请求次数 / 读取字节数；LLM mock 只驱动确定的工具调用，MUST NOT 用 fixture 声明的错误
 替代这些 Web HTTP 证据。
 
+真机验收 runner SHALL 只对 front-matter 声明 `web: synthetic` 的场景用 `--features acceptance-web` 构建并启动 dev 实例，并把 `LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 注入为指向套件内合成 Web 桩（`scripts/acceptance/stubs/web-stub.mjs`）的 JSON：`deepseek` 与 `tavily` 为同一桩端点的 URL，`targets` 把合成主机 `target.test` 映射到同一桩端口。缺省 dev 构建（无 `web: synthetic` 场景、以及同一跑批里所有非 `web: synthetic` 的场景）SHALL 逐字节不传该 feature、不设该变量——普通 dev 构建 MUST NOT 编译 acceptance-web 注入面。验收装配的 executor 只在 config 能解析出所选后端（`resolve_web_provider` 通过）之后才被使用；`web: synthetic` 场景的 config MUST 给所选后端配置合成 Key（Tavily 非空 `web_access.tavily.api_key`；DeepSeek 一条 `preset=deepseek` + 非空 `api_key` + official `base_url` 的 provider 条目），否则在触达合成桩之前即 `web_provider_unconfigured`。桩 SHALL 按 method + path 分派：DeepSeek 的 `/v1/tools/search` 与 `/v1/tools/fetch`、Tavily 的 `/search` 与 `/extract`、其余为 fetch 预检目标（HEAD / GET 回 `text/html`）；桩 SHALL 以逐行 JSONL 日志记录每次请求的稳定路由判别字段与请求形状，供场景按次数断言——Tavily 的 `/search` 与 DeepSeek 的 `/v1/tools/search` 都含子串 `/search`，计数 MUST 按稳定路由判别字段而非 path 子串。
+
 验收装配 SHALL 能覆盖**当前活跃适配器**的 `fetch_modes`：生产 DeepSeek 恒声明 `[full]`、生产 Tavily 声明 `[full, selected_chunks]`，测试 provider SHALL 声明 `[full, selected_chunks]`，覆盖只存在于隔离验收装配，生产构造器 MUST NOT 接受能力参数。测试 provider SHALL 能按脚本返回 `content_scope` / `coverage`，至少覆盖 `full` + `unknown` 与 `selected_chunks` + `bounded` 两种形态。
 
 隔离验收装配 SHALL 以**测试专用请求头**（仅 `acceptance-web` 构建编译，如
@@ -5171,6 +5173,16 @@ MUST NOT 出现任何测试头或新的 body 字段。新增注入面与
 
 - **WHEN** 生产 Tavily 装配分别执行 `mode=full` 与 `mode=selected_chunks`（后者带 query）的 Fetch
 - **THEN** 前者 body 为 `{"urls":[url],"format":"markdown","extract_depth":"basic","timeout":45}` 且不含 `query` / `chunks_per_source`；后者追加 `query` 与 `chunks_per_source:3`；两者都没有测试头
+
+#### Scenario: 合成桩成功链路与后端切换
+
+- **WHEN** 真机场景以 `web: synthetic` 起实例，`backend=tavily` 下 mock LLM 依次驱动 `web_search` 与 `web_fetch`，随后 `configWrite` 把 `backend` 切到 `deepseek` 并重启、再驱动一次 `web_search`
+- **THEN** 桩日志里 Tavily Search 与 Extract 各恰一次、DeepSeek Search 恰一次；切到 DeepSeek 后 Tavily 请求计数不增长（MUST NOT 误回落或误路由）；成功结果 `ok:true` 且 `provider` 分别为 `tavily` / `deepseek`
+
+#### Scenario: 缺省 dev 构建不注入合成装配
+
+- **WHEN** 没有 `web: synthetic` 场景、或同一跑批里的普通场景起 dev 实例
+- **THEN** runner 不传 `--features acceptance-web`、不设 `LUMIR_ACCEPTANCE_WEB_ENDPOINTS`，普通 dev 构建仍只走生产 official 装配，行为与分层前逐字相同
 
 ### Requirement: Skill 候选可见性的机器判据
 
