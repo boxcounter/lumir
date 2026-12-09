@@ -510,13 +510,19 @@ export async function resetVault() {
 }
 
 /** 第二个合成 vault 的重置：内容取自 `fixtures/second-vault/`（与验收 vault 的文件名不重叠，
- *  切换前后的正文断言因此能互相区分）。同样只清根下的 .md。 */
+ *  切换前后的正文断言因此能互相区分）。
+ *
+ *  **整目录清空（M869 扫掠，2026-12-10）**：此前只清根下的 `.md`，而 159（filetree-drag-move）
+ *  会把 `shortbox/keep.md` 拖到根下、留下空的 `shortbox/` 目录；下一个用第二 vault 的场景
+ *  874（外部根目录一层扫描）据此数出「直接子项 4 条」而不是 3 条——产品扫描如实报告了残留目录，
+ *  红的是套件环境。清空**全部**条目（文件与子目录递归）与 `resetVault` 同口径，一处根治同类
+ *  跨场景污染；场景自己的 teardown 不再承担清理责任，也不依赖执行顺序。 */
 export async function resetSecondVault() {
   const vault = secondVaultDir();
   const src = path.join(fixturesDir(), "second-vault");
   await mkdirp(vault);
   for (const name of await readdir(vault)) {
-    if (name.endsWith(".md")) await rm(path.join(vault, name), { force: true });
+    await rm(path.join(vault, name), { recursive: true, force: true });
   }
   for (const name of await readdir(src)) {
     if (!name.endsWith(".md")) continue;

@@ -4,7 +4,7 @@
 // 跑法（与 execute.test.mjs 同例，经 scripts/acceptance/check-suite.sh 接入 quick 与 docs CI）：
 //   node --test scripts/acceptance/lib/app.test.mjs
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -20,12 +20,43 @@ import {
   parseElapsedSeconds,
   pidAlive,
   readBundleId,
+  resetSecondVault,
   stopApp,
   straysInClickWindow,
   waitForAppExit,
   waitForProcessExit,
 } from "./app.mjs";
 import { InfraError } from "./util.mjs";
+
+test("resetSecondVault：整目录清空（159 留下的 shortbox/ 不得污染 874 的直接子项计数）", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "lumir-second-vault-"));
+  const vault2 = path.join(root, "second");
+  const previous = process.env.LUMIR_ACCEPTANCE_VAULT2;
+  process.env.LUMIR_ACCEPTANCE_VAULT2 = vault2;
+  try {
+    await resetSecondVault();
+    assert.equal(existsSync(path.join(vault2, "beta.md")), true, "fixtures/second-vault 的 .md 要照常铺回");
+
+    // 159（filetree-drag-move）的同形残留：根下多一个目录（含 .md），外加一个非 .md 文件。
+    mkdirSync(path.join(vault2, "shortbox"), { recursive: true });
+    writeFileSync(path.join(vault2, "shortbox", "keep.md"), "# 残留\n");
+    writeFileSync(path.join(vault2, "notes.txt"), "残留\n");
+
+    await resetSecondVault();
+    // 旧实现只删根下 .md ⇒ shortbox/ 与 notes.txt 都会留下；874 的「直接子项 3 条」因此数成 4。
+    assert.equal(
+      existsSync(path.join(vault2, "shortbox")),
+      false,
+      "整目录清空必须连 159 的 shortbox/ 一起删掉——874 的「直接子项 3 条」才不会被污染",
+    );
+    assert.equal(existsSync(path.join(vault2, "notes.txt")), false, "非 .md 残留也必须清掉");
+    assert.equal(existsSync(path.join(vault2, "beta.md")), true, "fixtures 的 .md 仍要重新铺回");
+  } finally {
+    if (previous === undefined) delete process.env.LUMIR_ACCEPTANCE_VAULT2;
+    else process.env.LUMIR_ACCEPTANCE_VAULT2 = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("parseElapsedSeconds：[[dd-]hh:]mm:ss → 秒；解析不出给 null", () => {
   assert.equal(parseElapsedSeconds("09:42"), 9 * 60 + 42);
