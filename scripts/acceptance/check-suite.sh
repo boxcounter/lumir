@@ -23,5 +23,6 @@ node --test \
   scripts/acceptance/lib/scroll-probe-server.test.mjs \
   scripts/acceptance/lib/evidence.test.mjs \
   scripts/acceptance/stubs/anthropic-stub.test.mjs \
+  scripts/acceptance/stubs/web-stub.test.mjs \
   scripts/acceptance/build-bundle.test.mjs \
   scripts/acceptance/coverage.test.mjs

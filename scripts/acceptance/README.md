@@ -218,6 +218,35 @@ bash scripts/acceptance/web-production-check.sh
 constructor。Web 合成 HTTP 全链路的开发侧测试入口：
 `cargo test --features acceptance-web --test web_acceptance`。
 
+### 合成 Web 桩（`web: synthetic`，change add-acceptance-web-build-dec09）
+
+Search / Fetch 的**成功**链路（真实 WKWebView 里各成功一次、把 `config.web_access.backend` 在
+Tavily 与 DeepSeek 之间切后请求改走所选后端）此前只由 Rust `web_acceptance` 的本地 socket 装配
+覆盖。本 change 让 runner 按场景 opt-in：front-matter 写 `web: synthetic` 的场景，runner 只用
+`--features acceptance-web` 起 dev 实例，并把 `LUMIR_ACCEPTANCE_WEB_ENDPOINTS` 注入为指向套件内
+合成桩（`scripts/acceptance/stubs/web-stub.mjs`）的 JSON。**缺省 dev 构建逐字节不变**：其余全部
+场景不传 feature、不设变量，普通 dev 仍走 production official 装配（`web-production-check.sh` 的
+反向断言继续守这一层）。
+
+桩按 method + path 分派 DeepSeek `/v1/tools/search` / `/v1/tools/fetch`、Tavily `/search` /
+`/extract` 与 fetch 预检目标站（HEAD 无正文、GET 回 `text/html`），不需要任何真实 Key。请求日志是
+逐行 JSONL（`<隔离配置>/lumir/web-stub.log.jsonl`，场景断言写 `env:web-stub.log.jsonl`），每行带
+稳定路由判别字段 `kind`（`deepseek-search` / `deepseek-fetch` / `tavily-search` / `tavily-extract` /
+`target`）——Tavily 的 `/search` 与 DeepSeek 的 `/v1/tools/search` 都含子串 `/search`，计数 MUST 按
+`kind`（如 `count: { pattern: '"kind":"tavily-search"', exact: 1 }`）而非 path 子串。
+
+「切 DeepSeek 后零新增 Tavily」的机器判据：桩日志在场景开始前重置一次、场景内部的 `configWrite`
+重启不重置，故第二阶段结束后 `tavily-search` / `tavily-extract` 的 count 仍精确 =1——任何一次误回落
+或误路由会让计数变 2 而判红。切后端用 `configWrite` 的 `harness` 整表透传（与 front-matter
+`config.harness` 同形状），见场景 913。
+
+**合成 Key 是必需的**（验收 executor 只在 `resolve_web_provider` 通过后才被用）：Tavily 阶段 config
+给非空 `web_access.tavily.api_key`，DeepSeek 阶段给一条 `preset=deepseek` + 非空 `api_key` + official
+`base_url` 的 `rawProviders` 条目，否则在触达合成桩之前就 `web_provider_unconfigured`。`approval`
+缺省 `allow_all`，不产 Ask 卡。`web: synthetic` 场景的 feature 与合成端点会在 `run.log` 落一条
+`WEB-ACCEPTANCE features=acceptance-web endpoint=…`，供「feature 是否真生效」复盘；场景 913 另在
+第一阶段末尾断言桩日志已含 `tavily-search` 作正观测（漏传 feature 时桩日志为空、该断言判红）。
+
 ### 实例 flavour：dev（缺省）/ bundle（通知点击链路）
 
 缺省起 `pnpm tauri dev`（dev flavour）。**通知点击回调在 dev flavour 下验不到**：dev 档按

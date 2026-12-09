@@ -548,6 +548,13 @@ export function checkScenario(scenario) {
   if (probe !== undefined && probe !== "partial-tree") {
     push(`probe 只支持 partial-tree（实际 ${JSON.stringify(probe)}）`);
   }
+  // 合成 Web 验收 opt-in（change add-acceptance-web-build-dec09）：`web: synthetic` 让 runner 只用
+  // `--features acceptance-web` 起该场景、并注入 LUMIR_ACCEPTANCE_WEB_ENDPOINTS。写错值会让 runner
+  // 静默忽略声明、场景照普通 dev 起（Web 走 production official 装配）而跑出一串与产品缺陷无法
+  // 区分的失败，故静态校验按闭集合挡拼错。
+  if (scenario.web !== undefined && scenario.web !== "synthetic") {
+    push(`web 只支持 synthetic（实际 ${JSON.stringify(scenario.web)}）`);
+  }
   // mock fixture 的可达性（M745）：`config.harness.fixture` 在 `launchApp()` 之前就被读一遍
   // （`materializeMockFixture` 的时刻记号展开），文件不在场就在启动处 ENOENT、整场 INVALID。
   // 「谁在什么时候把它写进去」从 front-matter 上看不出来——189/190/191/206 就是靠共享 env 里
@@ -1084,6 +1091,8 @@ export function checkScenario(scenario) {
       push(`${at} do=configWrite 的 editor 需要对象（[editor] 表，snake_case 键），实际 ${JSON.stringify(step.editor)}`);
     if (step.do === "configWrite" && step.mode !== undefined && typeof step.mode !== "string")
       push(`${at} do=configWrite 的 mode 需要字符串（editor.mode），实际 ${JSON.stringify(step.mode)}`);
+    if (step.do === "configWrite" && step.harness !== undefined && !isPlainTable(step.harness))
+      push(`${at} do=configWrite 的 harness 需要对象（[harness] 表，与 config.harness 同形状），实际 ${JSON.stringify(step.harness)}`);
     if (step.do === "drag" && (!step.target || (step.dx === undefined && step.dy === undefined)))
       push(`${at} do=drag 需要 target（带 bbox 的节点或 {x,y} 窗口局部坐标）与 dx/dy 位移（窗口局部点）`);
     // 选区正观测（M501）：与 ax.has 同一 matcher 口径（子串或 /正则/），写错类型会在真机
@@ -5187,6 +5196,12 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         // 「启动口径来自 config.json」那一类。整表透传之后新增键不必再动套件（并且顺带保证
         // 「一次 configWrite 不抹掉当前表里任何键」——这正是本文件反复踩过的假红形态）。
         editor: { ...(cur.editor ?? {}), ...(step.editor ?? {}) },
+        // [harness] 表整表透传（change add-acceptance-web-build-dec09）：与 front-matter 的
+        // config.harness 同一形状、同一 writeConfig 装配。给「运行期切 Web 后端」这类场景用：
+        // web: synthetic 场景切 backend 靠 configWrite 写一张完整的 [harness] 表（provider: mock
+        // + fixture + web_access.backend），缺省不写 = 本步不动 harness（既有 configWrite 行为
+        // 一字不变）。$fixtures / $vault 记号在 loadScenario 已替换为绝对路径。
+        harness: step.harness !== undefined ? step.harness : undefined,
       };
       await writeConfig(next);
       // requireVault: false 只对本步的重启生效（该步期待「未打开空态」或首启模式，就绪门里
