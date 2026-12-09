@@ -13,10 +13,12 @@ import { structuralOnly } from "../playwright.config";
 // 供「这次 run 到底跳过了哪些像素断言」逐条核对——静默跳过与「断言通过」在报告里长得一样，
 // 是本仓反复踩过的假绿形态（REVIEW.md 「断言等价于子串」条）。
 //
-// 零容差模式（LUMIR_VISUAL_EXACT=1，`scripts/visual/run.sh --stale-check` 专用）：把阈值压到 0，
-// 任何像素差都判红。`run.sh --update` 的 changed 语义只重写按容差判定失败的快照，容差内的
-// 过期基线它永远刷不到；该模式就是只读盘点这类基线的手段。MUST NOT 在常规门禁里置位——
-// 机器间抗锯齿抖动会被报成过期，故 stale-check 强制要求 spec 过滤器（见 tests/visual/README.md）。
+// 零容差模式（LUMIR_VISUAL_EXACT=1，`scripts/visual/run.sh --stale-check` 专用）：把阈值压到 0。
+// pixelmatch 的 includeAA 默认 false，抗锯齿像素仍会被忽略，所以这是「比默认容差严得多」而不是
+// 严格逐像素；文字 / 色块类变化能抓到。`run.sh --update` 的 changed 语义只重写按容差判定失败
+// 的快照，容差内的过期基线它永远刷不到；该模式就是只读盘点这类基线的手段。MUST NOT 在常规
+// 门禁里置位——机器间渲染抖动会被报成过期（m734 的 05 实测 4px），故 stale-check 强制要求
+// spec 过滤器（见 tests/visual/README.md）。
 const exactComparison = process.env.LUMIR_VISUAL_EXACT === "1";
 
 /** 零容差模式下的断言覆盖；其余模式原样返回调用方给的 options。 */

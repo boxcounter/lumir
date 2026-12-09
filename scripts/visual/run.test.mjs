@@ -5,9 +5,10 @@
 // 判据是门禁脚本自己的行为，测试与实现放一起、跑法与它们一致 `node --test <file>`。
 //
 // 纪律（REVIEW.md「断言等价于子串，没有区分度」条）：每条「接受」断言都配一条同型的
-// 「必须拒绝」输入——--update-all / --stale-check 无过滤器必须红，--project 这类开关不算
-// 过滤器（否则整库 all 刷新照样发生）。参数层用 LUMIR_VISUAL_PLAN_ONLY=1 只打印将执行的
-// 命令：不构建、不起浏览器、不动基线。
+// 「必须拒绝」输入——--update-all / --stale-check 的每个位置过滤器都必须是真实 spec 文件；
+// 目录 / scenes / . / glob 会选中整库，空格写法的开关值（--project chromium、-g foo）必须按
+// Playwright 的解析规则排除。参数层用 LUMIR_VISUAL_PLAN_ONLY=1 只打印将执行的命令：
+// 不构建、不起浏览器、不动基线。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -20,6 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const RUN_SH = path.join(ROOT, "scripts/visual/run.sh");
 const STALE_REPORT = path.join(ROOT, "scripts/visual/stale-report.mjs");
 const SPEC = "scenes/m734-settings-panel.spec.ts";
+const SMALL_SPEC = "scenes/modeline.spec.ts";
 
 /** 以 plan-only 模式跑 run.sh：只走参数层，不构建、不起服务、不动基线。 */
 function plan(args, env = {}) {
@@ -62,18 +64,54 @@ test("--update-all：无位置过滤器 ⇒ 拒绝（防整库 all 刷新）", (
   assert.ok(result.stderr.includes("--update-all 必须带至少一个 spec 过滤器"), result.stderr);
 });
 
-test("--update-all：只有 --project 这类开关 ⇒ 拒绝，开关不算 spec 过滤器", () => {
+test("--update-all：只有 = 写法的开关值 ⇒ 拒绝，开关不算 spec 过滤器", () => {
   const result = plan(["--update-all", "--project=chromium"]);
   assert.equal(result.status, 1);
   assert.ok(result.stderr.includes("必须带至少一个 spec 过滤器"), result.stderr);
 });
 
-test("--update-all <spec>：钉死 all 语义并透传过滤器", () => {
-  const result = plan(["--update-all", SPEC, "--project=chromium"]);
-  assert.equal(result.status, 0);
+test("--update-all：空格写法的开关值不算过滤器（--project chromium / -g foo / --grep foo / --workers 1）", () => {
+  for (const args of [
+    ["--project", "chromium"],
+    ["-g", "foo"],
+    ["--grep", "foo"],
+    ["--workers", "1"],
+  ]) {
+    const result = plan(["--update-all", ...args]);
+    assert.equal(result.status, 1, JSON.stringify(args));
+    assert.ok(result.stderr.includes("必须带至少一个 spec 过滤器"), `${args.join(" ")}: ${result.stderr}`);
+  }
+});
+
+test("--update-all：目录 / scenes / scenes/ / . / glob 作过滤器 ⇒ 拒绝", () => {
+  for (const filter of ["scenes", "scenes/", ".", "scenes/*.spec.ts", "tests/visual/scenes", "**/*.spec.ts"]) {
+    const result = plan(["--update-all", filter]);
+    assert.equal(result.status, 1, filter);
+    assert.ok(result.stderr.includes(filter), `${filter}: ${result.stderr}`);
+  }
+});
+
+test("--update-all：真实存在的 spec（含 :行号 / 仓库根相对 / 绝对路径）⇒ 放行", () => {
+  const filters = [SPEC, SMALL_SPEC, `${SMALL_SPEC}:19`, `tests/visual/${SMALL_SPEC}`, `./${SMALL_SPEC}`, path.join(ROOT, "tests/visual", SMALL_SPEC)];
+  for (const filter of filters) {
+    const result = plan(["--update-all", filter]);
+    assert.equal(result.status, 0, filter);
+    assert.ok(result.stdout.includes("--update-snapshots=all"), filter);
+    assert.ok(result.stdout.includes(filter), `${filter}: ${result.stdout}`);
+  }
+});
+
+test("--update-all：带取值的开关与 spec 混排（--grep modeline <spec>）⇒ 放行", () => {
+  const result = plan(["--update-all", "--project=chromium", "--grep", "modeline", SMALL_SPEC]);
+  assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes("--update-snapshots=all"), result.stdout);
-  assert.ok(result.stdout.includes(SPEC), result.stdout);
-  assert.ok(result.stdout.includes("--project=chromium"), result.stdout);
+  assert.ok(result.stdout.includes(SMALL_SPEC), result.stdout);
+});
+
+test("--update-all：--project 变参会吞掉后面的 spec（Playwright 同口径）⇒ 拒绝", () => {
+  const result = plan(["--update-all", "--project", "chromium", SMALL_SPEC]);
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("必须带至少一个 spec 过滤器"), result.stderr);
 });
 
 test("--update-all 在结构模式下拒绝（像素断言不执行，会静默空跑）", () => {
@@ -83,19 +121,39 @@ test("--update-all 在结构模式下拒绝（像素断言不执行，会静默�
   assert.ok(result.stderr.includes("--update-all"), result.stderr);
 });
 
-test("--stale-check：无位置过滤器 ⇒ 拒绝（防整库零容差误报）", () => {
-  const result = plan(["--stale-check"]);
-  assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes("--stale-check 必须带至少一个 spec 过滤器"), result.stderr);
+test("--stale-check：无位置过滤器 / 空格开关值 ⇒ 拒绝；目录同样拒绝", () => {
+  for (const args of [[], ["--project", "chromium"]]) {
+    const result = plan(["--stale-check", ...args]);
+    assert.equal(result.status, 1, JSON.stringify(args));
+    assert.ok(result.stderr.includes("必须带至少一个 spec 过滤器"), result.stderr);
+  }
+  const directory = plan(["--stale-check", "scenes"]);
+  assert.equal(directory.status, 1);
+  assert.ok(directory.stderr.includes("  scenes"), directory.stderr);
 });
 
-test("--stale-check <spec>：零容差环境变量 + JSON 报告，且不带 update 开关（只读）", () => {
-  const result = plan(["--stale-check", SPEC]);
+test("--stale-check <spec>：零容差 + --update-snapshots=none + JSON 报告（只读）", () => {
+  const result = plan(["--stale-check", SMALL_SPEC]);
   assert.equal(result.status, 0);
   assert.ok(result.stdout.includes("LUMIR_VISUAL_EXACT=1"), result.stdout);
+  assert.ok(result.stdout.includes("--update-snapshots=none"), result.stdout);
   assert.ok(result.stdout.includes("--reporter=list,json"), result.stdout);
-  assert.ok(result.stdout.includes(SPEC), result.stdout);
-  assert.ok(!result.stdout.includes("--update-snapshots"), result.stdout);
+  assert.ok(result.stdout.includes(SMALL_SPEC), result.stdout);
+  for (const mode of ["=all", "=changed", "=missing"]) {
+    assert.ok(!result.stdout.includes(`--update-snapshots${mode}`), result.stdout);
+  }
+});
+
+test("--stale-check：不接受 --update-snapshots / -u 覆盖（否则缺失基线会被写出）", () => {
+  for (const args of [
+    ["--update-snapshots=all", SMALL_SPEC],
+    ["--update-snapshots", "changed", SMALL_SPEC],
+    ["-u", "all", SMALL_SPEC],
+  ]) {
+    const result = plan(["--stale-check", ...args]);
+    assert.equal(result.status, 1, JSON.stringify(args));
+    assert.ok(result.stderr.includes("只读检查"), result.stderr);
+  }
 });
 
 test("--stale-check 在结构模式下拒绝（像素断言没执行 = 什么都没比对）", () => {
@@ -109,6 +167,14 @@ test("--update 在结构模式下拒绝（既有防线不变）", () => {
   const result = plan(["--update"], { LUMIR_VISUAL_STRUCTURAL: "1" });
   assert.equal(result.status, 1);
   assert.ok(result.stderr.includes("LUMIR_VISUAL_STRUCTURAL=1"), result.stderr);
+});
+
+test("非 stale-check 模式清掉外部残留的 LUMIR_VISUAL_EXACT（防意外的全库零容差）", () => {
+  for (const args of [[], ["--update"], ["--update-all"]]) {
+    const result = plan([...args, SMALL_SPEC], { LUMIR_VISUAL_EXACT: "1" });
+    assert.equal(result.status, 0, JSON.stringify(args));
+    assert.ok(result.stdout.includes("[plan] LUMIR_VISUAL_EXACT=0"), `${args.join(" ")}: ${result.stdout}`);
+  }
 });
 
 // --- stale-report 输出整理 ---
@@ -125,7 +191,7 @@ function runStaleReport(report) {
 
 const expectedPath = (name) => path.join(ROOT, "tests/visual/baselines/m734-settings-panel.spec.ts-snapshots", name);
 
-test("stale-report：只列失败用例的 expected 附件（入库基线），不列 actual / diff / 通过项", () => {
+test("stale-report：过期 / 缺失 / 非像素失败分三组列出，不列 actual / diff / 通过项", () => {
   const result = runStaleReport({
     suites: [
       {
@@ -147,6 +213,30 @@ test("stale-report：只列失败用例的 expected 附件（入库基线），�
                 ],
               },
             ],
+          },
+          {
+            // --update-snapshots=none 下缺失基线不出 expected 附件，只有错误文本。
+            title: "missing shot",
+            ok: false,
+            file: "scenes/missing.spec.ts",
+            line: 42,
+            tests: [
+              {
+                results: [
+                  {
+                    error: { message: `Error: expect(page).toHaveScreenshot(expected) failed\n\nA snapshot doesn't exist at ${expectedPath("99-new-chromium-darwin.png")}.` },
+                    attachments: [{ name: "99-new-chromium-darwin-actual.png", path: "/tmp/lumir-x/99-new-chromium-darwin-actual.png" }],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            title: "structural shot",
+            ok: false,
+            file: "scenes/structural.spec.ts",
+            line: 7,
+            tests: [{ results: [{ error: { message: "expect(locator).toHaveCount failed" } }] }],
           },
           {
             title: "passing shot",
@@ -192,15 +282,19 @@ test("stale-report：只列失败用例的 expected 附件（入库基线），�
   assert.equal(result.status, 0);
   assert.ok(result.stdout.includes("tests/visual/baselines/m734-settings-panel.spec.ts-snapshots/01-configured-chromium-darwin.png"), result.stdout);
   assert.ok(result.stdout.includes("tests/visual/baselines/m734-settings-panel.spec.ts-snapshots/03-eink-chromium-darwin.png"), result.stdout);
+  assert.ok(result.stdout.includes("入库基线缺失"), result.stdout);
+  assert.ok(result.stdout.includes("tests/visual/baselines/m734-settings-panel.spec.ts-snapshots/99-new-chromium-darwin.png"), result.stdout);
+  assert.ok(result.stdout.includes("不是像素基线差异"), result.stdout);
+  assert.ok(result.stdout.includes("scenes/structural.spec.ts:7 › structural shot"), result.stdout);
   assert.ok(!result.stdout.includes("04-empty-chromium-darwin.png"), result.stdout);
   assert.ok(!result.stdout.includes("-actual.png"), result.stdout);
   assert.ok(!result.stdout.includes("-diff.png"), result.stdout);
 });
 
-test("stale-report：报告里没有像素差异时明说不冒充「无过期」的空清单", () => {
+test("stale-report：报告里没有任何命中时明说，不冒充「无过期」的空清单", () => {
   const result = runStaleReport({ suites: [{ title: "chromium", specs: [{ title: "x", ok: true, tests: [] }] }] });
   assert.equal(result.status, 0);
-  assert.ok(result.stdout.includes("没有像素基线差异"), result.stdout);
+  assert.ok(result.stdout.includes("未命中任何过期或缺失基线"), result.stdout);
 });
 
 test("stale-report：报告缺失 / 非法 ⇒ 打说明但不改 run.sh 的退出码", () => {

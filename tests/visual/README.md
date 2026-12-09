@@ -433,9 +433,12 @@ scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
 ```
 
 - 内部钉死 Playwright 的 `--update-snapshots=all`，连容差内的差异也重写；
-- **必须带至少一个位置过滤器**（spec 文件 / 目录），否则拒绝执行——`--project=chromium`
-  这类开关不算过滤器。整库 `all` 会把本就有渲染抖动的基线（如
-  `harness-typography-nov23.spec.ts` 的 10 张）一起改写成噪声；
+- **每个位置过滤器都必须是 `tests/visual` 下真实存在的 `*.spec.ts` 文件**（如
+  `scenes/…`、`tests/visual/scenes/…`，可带 `:行号`），否则拒绝执行。目录 / `scenes` / `.` /
+  `scenes/*.spec.ts` 都会被 Playwright 当正则匹配出整库；`--project=chromium`、`--project chromium`、
+  `-g foo` 这类开关及其值也不算过滤器（按 Playwright 的 CLI 解析规则跳过，`--project` 还是变参）。
+  整库 `all` 会把本就有渲染抖动的基线（如 `harness-typography-nov23.spec.ts` 的 10 张）
+  一起改写成噪声；
 - 保留 `--update` 的三道防线：端口占用拒绝、更新前 `pnpm build`、
   `LUMIR_VISUAL_STRUCTURAL=1` 时拒绝；
 - 结束后打印 `git status --short -- tests/visual/baselines`，逐张核对只有预期的那几张 PNG 变化。
@@ -451,9 +454,15 @@ scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
 scripts/visual/run.sh --stale-check scenes/m734-settings-panel.spec.ts
 ```
 
-按阈值 0 把当前渲染与入库基线逐像素比较，列出「容差内通过但已过期」的基线，**不写任何基线**
-（actual / diff 制品落临时目录，退出时清理）。退出码 1 表示有像素差（过期或真回归）。
-同样必须带位置过滤器：整库零容差会把所有机器抖动都报成过期。
+按阈值 0 把当前渲染与入库基线比较，列出「容差内通过但已过期」的基线，**不写任何基线**：
+跑时钉 `--update-snapshots=none`（Playwright 默认 `missing` 会把缺失基线写进
+`tests/visual/baselines`，这里明确关掉），并拒绝 `-u` / `--update-snapshots` 覆盖；
+actual / diff 制品落临时目录，退出时清理。退出码 1 表示有像素差、基线缺失或真回归。
+同样要求每个位置过滤器都是真实 spec 文件：整库零容差会把所有机器抖动都报成过期。
+
+**盲区**：阈值 0 不等于严格逐像素——Playwright 调 pixelmatch 时不传 `includeAA`，其默认
+`false` 会把判为抗锯齿的像素差忽略掉。文字 / 色块类变化能抓到，纯抗锯齿级别的差异仍可能
+被吞；所以它是「比默认容差严得多」的只读盘点，不是数学意义上的逐像素相等。
 
 ### 删除 / 移动 UI 元素后的核对（卫生步骤，强制）
 
