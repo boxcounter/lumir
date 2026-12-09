@@ -90,7 +90,7 @@ steer 的语义是用户中途改向、本轮在同一轮内继续——不是�
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（返修树 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-steer-mark-dec08/gate-quick-r1-fix.log`；最终 tip 复跑 `gate-quick-final.log`）；反向必红读数同目录 `rust-red-whitespace-visible-empty.log` / `ui-red-placement-message-tail.log` / `rust-red-has_text-always-true.log` / `ui-red-remove-has_text.log` / `copy-red-old-string.log` |
 | native PASS | 是 | 904 / 908 / 909 真机 PASS（lead 2026-12-09 11:37–11:38，DSH driver，dev flavour；`.local/acceptance/2026-12-09/{904-harness-steer-preempt,908-harness-steer-preempt-with-tool-calls,909-harness-steer-preempt-thinking-only}/status.txt` 均 PASS = 14 / 22 / 11 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-1.log`） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `0ee7f95e`；`--archived` PASS（1 条 MODIFIED / 36 段 / 人工恢复 0 / 声明认领 0）；归档后 `validate --all --strict` `Totals: 40 passed, 0 failed (40 items)` |
 
 **归档前（五要件）** — 2026-12-09：
 
@@ -100,4 +100,10 @@ steer 的语义是用户中途改向、本轮在同一轮内继续——不是�
 4. **门禁与真机证据**：machine PASS 见上表（`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）；native 904 / 908 / 909 真机 PASS（指针见上表 native PASS 行）。
 5. **规格对账**：harness 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
 
-**归档后**：〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
+**归档后** — 2026-12-09：
+
+- 归档提交：`0ee7f95e`。
+- 包装器输出：`node scripts/openspec-archive.mjs fix-steer-mark-dec08` → `Task status: ✓ Complete`；`harness: update`，`~ 1 modified`（`Totals: + 0, ~ 1, - 0, → 0`）；`Change 'fix-steer-mark-dec08' archived as '2026-12-09-fix-steer-mark-dec08'`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 1 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived fix-steer-mark-dec08` → `PASS（1 条 MODIFIED，对比 36 段；人工恢复 0 段，声明认领 0 段）`。
+- 归档后 `validate --all --strict` → `Totals: 40 passed, 0 failed (40 items)`。
