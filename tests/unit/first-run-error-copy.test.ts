@@ -13,6 +13,7 @@
 // 原始 message / params 喂给同一组谓词，必须命中；否则「不含中文 / 不含 URL」恒真，等于没判。
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { COPY, FIELD_ERROR_COPY } from "../../src/copy-data.ts";
 import { errorText, t } from "../../src/copy.ts";
@@ -352,6 +353,81 @@ test("流式事件字面量码：内部错误 / 空响应在 en / zh 两档都�
 });
 
 // ---------------------------------------------------------------------------
+// change fix-preset-copy-anthropic-dec09：诊断文案里的预设 / 方言枚举必须覆盖各自的闭集合。
+// 期望集合从 ts-rs 生成的绑定派生（`bindings-drift` 门禁保证绑定与 Rust 枚举同步），
+// 因此新增预设 / 方言后漏改文案会在这里判红，而不是等用户读到一句缺档的提示。
+// ---------------------------------------------------------------------------
+
+/** 从 `export type X = "a" | "b";` 取出联合成员：测试里不另抄一份闭集合清单。 */
+function bindingUnion(file: string, typeName: string): string[] {
+  const text = readFileSync(new URL(`../../src/bindings/${file}`, import.meta.url), "utf8");
+  const declaration = text.split("\n").find((line) => line.startsWith(`export type ${typeName} = `));
+  assert.ok(declaration, `bindings 里找不到 ${typeName} 的联合声明`);
+  const members = declaration
+    .slice(`export type ${typeName} = `.length)
+    .replace(/;$/, "")
+    .split("|")
+    .map((member) => member.trim().replaceAll('"', ""));
+  assert.ok(members.length >= 2, `${typeName} 的联合成员解析异常：${members.join(",")}`);
+  return members;
+}
+
+/** 从文案里抽出「枚举片段」并解析成集合：只判列表本身，不判成员名在句子别处出现
+ *  （REVIEW.md『断言等价于子串』条；r1 P3-2 的变异体正是「列表删 generic 仍绿」——
+ *  「已按 generic 处理」这类正文用词会让子串判据失去区分度）。 */
+function enumerationOf(text: string, head: string, tail: string | null): Set<string> {
+  const start = text.indexOf(head);
+  assert.ok(start >= 0, `文案里找不到枚举引导语「${head}」：${text}`);
+  const from = start + head.length;
+  const end = tail === null ? text.length : text.indexOf(tail, from);
+  assert.ok(end >= 0, `文案里找不到枚举收尾「${tail}」：${text}`);
+  const fragment = text.slice(from, end);
+  assert.ok(fragment.length > 0, `枚举片段为空：${text}`);
+  return new Set(
+    fragment
+      .split(/、|或|,\s*|\s+or\s+/)
+      .map((member) => member.trim())
+      .filter((member) => member.length > 0),
+  );
+}
+
+test("配置诊断的预设 / 方言枚举片段等于对应闭集合（防漏档 / 防多档）", () => {
+  const presets = bindingUnion("ProviderPreset.ts", "ProviderPreset");
+  const wires = bindingUnion("WireApi.ts", "WireApi");
+  // 缺 preset 的提示只该给出能声明到非保留 id 上的预设：mock 是保留 id（迁移会给它和
+  // kimi / deepseek 自动补 preset；其它 id 声明 mock 会在下一次装载被 D904 整条拒绝）。
+  const declarablePresets = presets.filter((preset) => preset !== "mock");
+  const cases = [
+    { key: "D903", expected: declarablePresets, zhHead: "请显式声明 ", zhTail: null, enHead: "declare ", enTail: " explicitly" },
+    { key: "D904", expected: presets, zhHead: "可选 ", zhTail: null, enHead: "choose ", enTail: null },
+    { key: "D908", expected: wires, zhHead: "（可选 ", zhTail: "）", enHead: "(choices: ", enTail: ")" },
+    { key: "D934", expected: wires, zhHead: "（可选 ", zhTail: "）", enHead: "(choices: ", enTail: ")" },
+  ] as const;
+  for (const item of cases) {
+    const expected = [...item.expected].sort();
+    assert.deepEqual(
+      [...enumerationOf(COPY[item.key].zh, item.zhHead, item.zhTail)].sort(),
+      expected,
+      `${item.key}/zh 的枚举片段与闭集合不符`,
+    );
+    assert.deepEqual(
+      [...enumerationOf(COPY[item.key].en, item.enHead, item.enTail)].sort(),
+      expected,
+      `${item.key}/en 的枚举片段与闭集合不符`,
+    );
+  }
+});
+
+test("添加表单的预设选项覆盖预设闭集合（mock 是保留 id，不进添加表单）", () => {
+  const presets = bindingUnion("ProviderPreset.ts", "ProviderPreset");
+  const source = readFileSync(new URL("../../src/settings-panel.ts", import.meta.url), "utf8");
+  const declaration = /const addPresets: ProviderPreset\[\] = \[([^\]]*)\]/.exec(source);
+  assert.ok(declaration, "settings-panel.ts 里找不到 addPresets 声明");
+  const listed = [...declaration[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(listed, presets.filter((preset) => preset !== "mock"));
+});
+
+// ---------------------------------------------------------------------------
 // M865：设置面板的**装载期配置诊断**（`ConfigDiagnostic{code, path, message}`）——
 // `fillDiagnostics` / 被忽略 provider 的条目诊断 / 模型行 notes 三处此前直出 Rust 中文
 // message，en 界面露中文且不在任何扫描门禁里。
@@ -363,10 +439,10 @@ const DIAGNOSTIC_CASES = [
   {
     code: "harness_provider_preset_invalid",
     path: "harness.providers.legacy.preset",
-    message: '配置项 harness.providers.legacy.preset 取值 "openai" 非法（可选：kimi、deepseek、generic、mock），已忽略该 provider',
+    message: '配置项 harness.providers.legacy.preset 取值 "openai" 非法（可选：kimi、deepseek、anthropic、generic、mock），已忽略该 provider',
     value: "openai",
     expect: /preset/i,
-    actionable: /kimi|deepseek|generic|mock/i,
+    actionable: /kimi|deepseek|anthropic|generic|mock/i,
     zhExpect: /预设|kimi/,
     key: "D904",
   },
@@ -543,9 +619,9 @@ test("命名模型不可用：会话命名回退、图片命名原样保留并�
 
 /** wire_api 的两条构造点：字符串但取值非法（回退默认）与非字符串（整条 provider 忽略）。 */
 const WIRE_API_INVALID_VALUE =
-  '配置项 harness.providers.kimi-work.wire_api 取值 "chat" 非法（可选：responses、chat_completions），已回退为 responses';
+  '配置项 harness.providers.kimi-work.wire_api 取值 "chat" 非法（可选：responses、chat_completions、anthropic_messages），已回退为 responses';
 const WIRE_API_NON_STRING =
-  "配置项 harness.providers.kimi-work.wire_api 应为字符串（可选：responses、chat_completions），已忽略该 provider";
+  "配置项 harness.providers.kimi-work.wire_api 应为字符串（可选：responses、chat_completions、anthropic_messages），已忽略该 provider";
 
 test("wire_api 非法：字符串取值回退默认协议、非字符串整条 provider 忽略——两分支都点名（M865 r1）", () => {
   for (const message of [WIRE_API_INVALID_VALUE, WIRE_API_NON_STRING]) {

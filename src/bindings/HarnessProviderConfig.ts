@@ -16,13 +16,13 @@ import type { WireApi } from "./WireApi";
  */
 export type HarnessProviderConfig = { 
 /**
- * 协议预设（`kimi` / `deepseek` / `generic` / `mock`）：官方地址、是否发 `store:false`、
+ * 协议预设（`kimi` / `deepseek` / `anthropic` / `generic` / `mock`）：官方地址、是否发 `store:false`、
  * 超限特征串、支持的 wire 与是否要求 Key 全由它决定。**创建后不可改**（换协议请新增
  * provider 再删旧的，design §2.2）。
  */
 preset: ProviderPreset, 
 /**
- * API key 明文（裁决点 2）。空串 = 未配置：kimi / deepseek 发送时给 `harness_api_key_missing`，
+ * API key 明文（裁决点 2）。空串 = 未配置：kimi / deepseek / anthropic 发送时给 `harness_api_key_missing`，
  * generic 允许空（= 不发 `Authorization` 头，design Q9）。
  */
 api_key: string, 
@@ -44,8 +44,10 @@ base_url: string | null,
 models: Array<HarnessModelSpec>, 
 /**
  * wire 方言（change add-harness-chat-completions-dialect，design D1）：缺省随 preset
- * （kimi / deepseek / mock = `responses`，generic = `chat_completions`）；该预设不支持的
- * 档位（deepseek 的 chat / mock 的 chat）在校验期回落缺省 + warning。
+ * （kimi / deepseek / mock = `responses`，anthropic = `anthropic_messages`，
+ * generic = `chat_completions`）；该预设不支持的档位（deepseek / mock 的 chat、
+ * kimi / deepseek / mock 的 anthropic_messages、anthropic 的 responses / chat）在校验期
+ * 回落缺省 + warning。
  */
 wire_api: WireApi, 
 /**
@@ -64,7 +66,7 @@ fixture: string | null,
  * 派生读数（不落盘）：该条目是否已配置完整（design §2.4）。快照与模型 chip 都消费它，
  * 前端 MUST NOT 自己拼这个判据（REVIEW.md『同一语义两处真源』条）。
  *
- * `mock` = fixture 非空；`generic` = 模型清单非空且 Base URL 非空；`kimi` / `deepseek` =
- * Key 非空且模型清单非空。
+ * `mock` = fixture 非空；`generic` = 模型清单非空且 Base URL 非空；`kimi` / `deepseek` /
+ * `anthropic` = Key 非空且模型清单非空。
  */
 configured: boolean, };

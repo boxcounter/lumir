@@ -72,7 +72,7 @@
 //!
 //! `provider` 是 **active provider id**，`providers` 是**以稳定 id 为键的映射**（change
 //! add-model-automation-settings-oct24 §2.1）：条目的协议行为由自己的 `preset`
-//! （`kimi` / `deepseek` / `generic` / `mock`）决定，**不由 id 猜**；id 创建后不可改。
+//! （`kimi` / `deepseek` / `anthropic` / `generic` / `mock`）决定，**不由 id 猜**；id 创建后不可改。
 //! 条目级宽容：单个条目形状非法只丢该条 + 点名 warning，MUST NOT 拖垮整份配置（`providers`
 //! 整键不是对象才走整文件回落）。active 解析 / 默认回退见 [`resolve_active_provider`]：
 //! 显式优先（未配置也不换）→ 第一个 configured → 预设顺序 → 空；`mock` 不参与缺省回退。
@@ -632,8 +632,9 @@ pub enum ProviderPreset {
     /// 只支持 `anthropic_messages`（`{base}/v1/messages`，Base URL 不含 `/v1`）；请求恒带顶层
     /// 自动缓存字段（design D7）。
     Anthropic,
-    /// 任意 OpenAI 兼容端点（本地 Ollama / LM Studio、公司网关）：Base URL 必填才可用；
-    /// 允许空 Key（空 = 不发 `Authorization` 头）；缺省 wire 是 `chat_completions`。
+    /// 任意兼容端点（OpenAI 兼容的本地 Ollama / LM Studio、公司网关，或 Anthropic Messages
+    /// 兼容端点）：Base URL 必填才可用；允许空 Key（空 = 不发 `Authorization` / `x-api-key` 头）；
+    /// 缺省 wire 是 `chat_completions`。
     Generic,
     /// 验收专用的 fixture 驱动档（保留 id `mock`）：不经过 HTTP，wire 不消费。
     Mock,
@@ -720,10 +721,10 @@ impl ProviderPreset {
 /// harness 的 wire 方言三档（change add-harness-chat-completions-dialect，design D1；第三档
 /// `anthropic_messages` 由 change add-harness-anthropic-messages-dec08 增补）。
 /// **闭集合**：取值校验在 Rust 侧完成（与 [`ProviderPreset`] / [`PermissionMode`] 同一形态），
-/// 运行时拿到的必是两档之一。`Responses` 是缺省档——未写该键的既有配置行为逐字节不变。
+/// 运行时拿到的必是三档之一。`Responses` 是缺省档——未写该键的既有配置行为逐字节不变。
 ///
-/// v1 仅 kimi 实现 `ChatCompletions`；deepseek 配该档在配置校验期回落 `Responses` 并告警
-/// （design D1 的 v1 范围），因此运行时装配点可以只按 kimi 建 chat 客户端。
+/// `ChatCompletions` 由 kimi 与 generic 消费（generic 的缺省档就是它）；deepseek 配该档
+/// 在配置校验期回落 `Responses` 并告警（design D1 的 v1 范围）。
 ///
 /// `Deserialize` 只服务设置 patch 的强类型契约（`settings::FieldEdit<WireApi>`）；装载期仍走
 /// [`WireApi::parse`] + preset 支持面判定，那条路径要产出点名 warning。
@@ -1197,11 +1198,11 @@ pub const FALLBACK_CONTEXT_WINDOW: u64 = 131_072;
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct HarnessProviderConfig {
-    /// 协议预设（`kimi` / `deepseek` / `generic` / `mock`）：官方地址、是否发 `store:false`、
+    /// 协议预设（`kimi` / `deepseek` / `anthropic` / `generic` / `mock`）：官方地址、是否发 `store:false`、
     /// 超限特征串、支持的 wire 与是否要求 Key 全由它决定。**创建后不可改**（换协议请新增
     /// provider 再删旧的，design §2.2）。
     pub preset: ProviderPreset,
-    /// API key 明文（裁决点 2）。空串 = 未配置：kimi / deepseek 发送时给 `harness_api_key_missing`，
+    /// API key 明文（裁决点 2）。空串 = 未配置：kimi / deepseek / anthropic 发送时给 `harness_api_key_missing`，
     /// generic 允许空（= 不发 `Authorization` 头，design Q9）。
     pub api_key: String,
     /// 模型 id（配置值即读数）。缺省 / 空串 → 声明清单首项 id；清单为空 → 空串（不伪造）。
@@ -1215,8 +1216,10 @@ pub struct HarnessProviderConfig {
     /// 共同数据源。
     pub models: Vec<HarnessModelSpec>,
     /// wire 方言（change add-harness-chat-completions-dialect，design D1）：缺省随 preset
-    /// （kimi / deepseek / mock = `responses`，generic = `chat_completions`）；该预设不支持的
-    /// 档位（deepseek 的 chat / mock 的 chat）在校验期回落缺省 + warning。
+    /// （kimi / deepseek / mock = `responses`，anthropic = `anthropic_messages`，
+    /// generic = `chat_completions`）；该预设不支持的档位（deepseek / mock 的 chat、
+    /// kimi / deepseek / mock 的 anthropic_messages、anthropic 的 responses / chat）在校验期
+    /// 回落缺省 + warning。
     pub wire_api: WireApi,
     /// `anthropic_messages` 方言的缓存开关（可选键，缺省 `auto`；其它方言不消费）。
     pub prompt_cache: PromptCache,
@@ -1227,8 +1230,8 @@ pub struct HarnessProviderConfig {
     /// 派生读数（不落盘）：该条目是否已配置完整（design §2.4）。快照与模型 chip 都消费它，
     /// 前端 MUST NOT 自己拼这个判据（REVIEW.md『同一语义两处真源』条）。
     ///
-    /// `mock` = fixture 非空；`generic` = 模型清单非空且 Base URL 非空；`kimi` / `deepseek` =
-    /// Key 非空且模型清单非空。
+    /// `mock` = fixture 非空；`generic` = 模型清单非空且 Base URL 非空；`kimi` / `deepseek` /
+    /// `anthropic` = Key 非空且模型清单非空。
     pub configured: bool,
 }
 
@@ -3609,7 +3612,7 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
 /// 生效 provider 的解析（design §2.5，**唯一**实现）：
 ///
 /// 1. 显式 id 是有效条目 → 用它（**不因未配置而换**——那是用户的选择）；
-/// 2. 缺省 → 按 `kimi → deepseek → generic`（组内 id 字典序）取第一个 **configured** 的条目；
+/// 2. 缺省 → 按 `kimi → deepseek → anthropic → generic`（组内 id 字典序）取第一个 **configured** 的条目；
 /// 3. 没有 configured 条目 → 按同一顺序取第一个合法非 mock 条目；
 /// 4. 映射为空（或只剩 mock）→ 空串（= 没有可用 provider）；
 /// 5. 显式 id 悬空（不在有效映射内）→ 按 2/3 回退 + warning（点名原值与落点）。
@@ -3659,8 +3662,8 @@ fn default_active_provider(providers: &BTreeMap<String, HarnessProviderConfig>) 
         .iter()
         .filter(|(_, entry)| entry.preset != ProviderPreset::Mock)
         .collect();
-    // BTreeMap 已按 id 升序；再按 (preset, id) 稳定排序即规范顺序（kimi → deepseek → generic，
-    // 组内 id 字典序）。
+    // BTreeMap 已按 id 升序；再按 (preset, id) 稳定排序即规范顺序（kimi → deepseek → anthropic →
+    // generic，组内 id 字典序）。
     let mut ordered = ordered;
     ordered.sort_by(|a, b| (a.1.preset, a.0.as_str()).cmp(&(b.1.preset, b.0.as_str())));
     ordered
@@ -3704,7 +3707,7 @@ fn validate_provider_entry(
                 "harness_provider_preset_missing",
                 Some(format!("{path}.preset")),
                 format!(
-                    "配置项 {path}.preset 缺失，按 generic 处理；请显式声明 kimi、deepseek、generic 或 mock"
+                    "配置项 {path}.preset 缺失，按 generic 处理；请显式声明 kimi、deepseek、anthropic 或 generic"
                 ),
             );
             ProviderPreset::Generic
@@ -6253,6 +6256,138 @@ mod tests {
             "{:?}",
             snap.warnings
         );
+    }
+
+    /// 预设 / 方言的诊断文案必须枚举各自闭集合的**每一档**（change fix-preset-copy-anthropic-dec09
+    /// 的漏档回归）：期望集合从 ts-rs 生成的绑定派生（`bindings-drift` 门禁保证绑定与 Rust 枚举
+    /// 同步），因此新增预设 / 方言后漏改 warning 文案会在这里判红，而不是等用户读到缺档提示。
+    #[test]
+    fn preset_and_wire_diagnostic_enumerations_cover_the_closed_sets() {
+        /// 从 `export type X = "a" | "b";` 取出联合成员：测试里不另抄一份闭集合清单。
+        fn union_members(binding: &str, type_name: &str) -> Vec<String> {
+            let prefix = format!("export type {type_name} = ");
+            let declaration = binding
+                .lines()
+                .find(|line| line.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("bindings 里找不到 {type_name} 的联合声明"));
+            let members: Vec<String> = declaration[prefix.len()..]
+                .trim_end_matches(';')
+                .split('|')
+                .map(|member| member.trim().trim_matches('"').to_string())
+                .collect();
+            assert!(
+                members.len() >= 2,
+                "{type_name} 的联合成员解析异常：{members:?}"
+            );
+            members
+        }
+
+        let presets = union_members(
+            include_str!("../../src/bindings/ProviderPreset.ts"),
+            "ProviderPreset",
+        );
+        let wires = union_members(include_str!("../../src/bindings/WireApi.ts"), "WireApi");
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"providers":{
+                    "no-preset":{"api_key":"sk-x","models":[{"id":"m","effort":false,"vision":false,"window":1024}]},
+                    "bad-preset":{"preset":"ollama"},
+                    "bad-preset-type":{"preset":42},
+                    "bad-wire":{"preset":"generic","base_url":"http://127.0.0.1:9","wire_api":"websocket"},
+                    "bad-wire-type":{"preset":"generic","base_url":"http://127.0.0.1:9","wire_api":42}
+                }}}"#,
+            )
+            .0,
+        );
+        let warning_for = |needle: &str| -> String {
+            snap.warnings
+                .iter()
+                .find(|warning| warning.contains(needle))
+                .unwrap_or_else(|| panic!("缺少含「{needle}」的 warning：{:?}", snap.warnings))
+                .clone()
+        };
+        // 两个 code 各有两条构造点（缺键 / 取值非法 / 非字符串），每条 message 都是用户可见枚举。
+        /// 从诊断 message 里抽出枚举片段并解析成集合：只判列表本身，成员名在句子别处
+        /// 出现不构成覆盖（REVIEW.md『断言等价于子串』条；r1 P3-2）。
+        fn enumeration(
+            message: &str,
+            head: &str,
+            tail: Option<&str>,
+        ) -> std::collections::BTreeSet<String> {
+            let start = message
+                .find(head)
+                .unwrap_or_else(|| panic!("诊断里找不到枚举引导语「{head}」：{message}"));
+            let from = start + head.len();
+            let end = match tail {
+                Some(tail) => {
+                    from + message[from..]
+                        .find(tail)
+                        .unwrap_or_else(|| panic!("诊断里找不到枚举收尾「{tail}」：{message}"))
+                }
+                None => message.len(),
+            };
+            message[from..end]
+                .split('、')
+                .flat_map(|part| part.split('或'))
+                .map(|member| member.trim().to_string())
+                .filter(|member| !member.is_empty())
+                .collect()
+        }
+
+        let all_presets: std::collections::BTreeSet<String> = presets.iter().cloned().collect();
+        // 缺 preset 的提示只该给出能声明到非保留 id 上的预设：mock 是保留 id（D904 会整条拒绝）。
+        let declarable_presets: std::collections::BTreeSet<String> = all_presets
+            .iter()
+            .filter(|preset| preset.as_str() != "mock")
+            .cloned()
+            .collect();
+        let preset_cases = [
+            (
+                warning_for("no-preset.preset 缺失"),
+                "请显式声明 ",
+                None,
+                declarable_presets,
+            ),
+            (
+                warning_for("bad-preset.preset 取值 \"ollama\" 非法"),
+                "（可选：",
+                Some("）"),
+                all_presets.clone(),
+            ),
+            (
+                warning_for("bad-preset-type.preset 应为字符串"),
+                "（可选：",
+                Some("）"),
+                all_presets.clone(),
+            ),
+        ];
+        for (message, head, tail, expected) in &preset_cases {
+            assert_eq!(
+                &enumeration(message, head, *tail),
+                expected,
+                "preset 诊断的枚举片段与闭集合不符：{message}"
+            );
+        }
+        let wire_cases = [
+            (
+                warning_for("bad-wire.wire_api 取值 \"websocket\" 非法"),
+                "（可选：",
+                Some("）"),
+            ),
+            (
+                warning_for("bad-wire-type.wire_api 应为字符串"),
+                "（可选：",
+                Some("）"),
+            ),
+        ];
+        let expected_wires: std::collections::BTreeSet<String> = wires.iter().cloned().collect();
+        for (message, head, tail) in &wire_cases {
+            assert_eq!(
+                &enumeration(message, head, *tail),
+                &expected_wires,
+                "wire_api 诊断的枚举片段与闭集合不符：{message}"
+            );
+        }
     }
 
     /// mock 是保留 id：`preset = mock` 只允许 id 恰好是 `mock`，其它 id 声明 mock 整条忽略。
