@@ -30,10 +30,20 @@ steps:
     do: keys
     keys: ["ctrl+shift+n"]
     expect:
-      - label: 浮动「摘录到对话」钮在场（此刻 harness pane 还没打开）
-        ax: { has: "摘录到对话" }
       - label: harness pane 此刻是收起的（正观测：本步确实是「未开先开」的前置）
         ax: { not: "/AXButton \\(发送\\)/" }
+
+  # 键盘选区的浮现有 350ms 落定门（GESTURE_SETTLE_MS）：`keys` 返回时钮通常还没出，单拍
+  # `ax.has` 会随负载漂（2026-12-09 sweep 的 83/85/878 就是这么红的；同 163b 的既有课）。
+  # 等到可观测终态再往下走，判据不变。
+  - name: 等键盘选区落定、浮动「摘录到对话」钮浮现（此刻 harness pane 还没打开）
+    do: waitFor
+    waitFor:
+      has: ["/AXButton \\(摘录到对话\\)/"]
+    timeoutMs: 10000
+    expect:
+      - label: 浮动「摘录到对话」钮在场（此刻 harness pane 还没打开）
+        ax: { has: "/AXButton \\(摘录到对话\\)/" }
       - shot: 01-浮动钮
 
   - name: 点浮动钮 → harness pane 自动分栏、卡片入 composer

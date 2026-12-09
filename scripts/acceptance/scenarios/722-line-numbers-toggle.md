@@ -264,10 +264,21 @@ steps:
   # 后台标签的覆盖口径（评审 P2-1）：**先创建后台标签、再在它处于后台时切换开关**。
   # 若先切 on 再开 code，code 会话创建时就读到 on——即使 `reconfigureGutter()` 漏掉后台会话，
   # 这段也会 PASS（假覆盖，REVIEW.md「覆盖声明超出真实验证」条）。
-  - name: 先打开 code 文件作为第二个标签（此时开关仍是 off）
-    do: open
-    file: block-copy.txt
-    marker: "纯文本文件"
+  # change improve-file-open-harness-affordance-nov26 起，文件树**普通点击 = 当前标签就地打开**，
+  # ⌘-点击才新开标签并保留当前标签（场景 14 / 883 的口径）。本场景要的「md 前台 + code 后台」
+  # 双标签现场必须走 ⌘-点击：普通点击会把 md 标签替换掉，后面的 ⌘1 就切不回 md
+  # （2026-12-09 sweep 的 722 现场：⌘1 后编辑器仍是 block-copy.txt）。
+  - name: 先拿前台（⌘-点击走真实指针通道，要求 Lumir 是 key window）
+    do: focusWindow
+    retries: 4
+  - name: ⌘-点击 block-copy.txt，新开第二个标签（此时开关仍是 off）
+    do: click
+    target: { role: AXButton, name: "^block-copy\\.txt$", modifiers: ["cmd"] }
+    expect:
+      - label: code 文件上屏
+        editor: { has: "纯文本文件" }
+      - label: 现在有两个标签（md 标签仍在——不是就地替换）
+        ax: { count: { pattern: "关闭 ", exact: 2 } }
   - name: ⌘1 切回 md 标签（code 留在后台）
     do: key
     key: "cmd+1"

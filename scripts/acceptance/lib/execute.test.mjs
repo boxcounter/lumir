@@ -1675,6 +1675,124 @@ test("node 断言忽略编辑器内部文本（真机 882：composer 里的原�
   );
 });
 
+test("node.bbox 走整盒几何：above / below / inside 在同一批 dump 上双向翻面", async () => {
+  const dump = (rows) =>
+    [
+      "# Lumir App State",
+      "",
+      "- app: Lumir",
+      "- pid: 123",
+      "- window_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+      "- screenshot: none — no image attached",
+      "- coords: bbox `@x,y w×h` are WINDOW-LOCAL POINTS (origin = window top-left, 1:1 points — NOT screenshot pixels)",
+      "",
+      "```text",
+      '- [0] AXApplication "Lumir"',
+      '  - [1] AXWindow "Lumir" @0,0 1200×800',
+      "    - [2] AXWebArea (Lumir)",
+      "      - [257] AXList (Select a Skill) @1016,488 176×200 actions=[AXPress]",
+      ...rows,
+      "```",
+    ].join("\n");
+  // 顶部现场：首项在列表内、末项在列表下方（候选列表尚未揭示到末段）。
+  const top = dump([
+    '        - [258] AXStaticText (acc-skill-00 合成 Skill 00) @1019,491 170×32 actions=[AXPress]',
+    '        - [269] AXStaticText (acc-skill-11 合成 Skill 11) @1019,843 170×32 actions=[AXPress]',
+  ]);
+  // 末段现场：列表真的滚了——首项被推到列表上沿之上、末项进入列表。
+  const bottom = dump([
+    '        - [258] AXStaticText (acc-skill-00 合成 Skill 00) @1019,301 170×32 actions=[AXPress]',
+    '        - [269] AXStaticText (acc-skill-11 合成 Skill 11) @1019,653 170×32 actions=[AXPress]',
+  ]);
+  const list = { role: "AXList", name: "Select a Skill" };
+  const row = (name, bbox) => ({ role: "AXStaticText", name: `^${name} `, present: true, bbox: { [bbox]: list } });
+  const scenario = {
+    steps: [
+      {
+        name: "候选列表几何",
+        expect: [
+          { label: "顶部现场：首项在列表内（应绿）", node: row("acc-skill-00", "inside") },
+          { label: "顶部现场：末项在列表下方（应绿）", node: row("acc-skill-11", "below") },
+          { label: "顶部现场：首项在列表上方（应红）", node: row("acc-skill-00", "above") },
+          { label: "顶部现场：末项在列表内（应红——反向必红的另一半）", node: row("acc-skill-11", "inside") },
+        ],
+      },
+    ],
+  };
+  const root = tmpRoot("node-bbox");
+  useTmpEnv(root);
+  const atTop = await drive(root, scenario, { cu: { state: async () => ({ text: top, image: null }) } });
+  assert.deepEqual(
+    atTop.records.map((r) => r.ok),
+    [true, true, false, false],
+    `顶部现场应判绿绿红红；实际 ${JSON.stringify(atTop.records)}`,
+  );
+  // 末段现场把同四条判据全部翻面——证明 bbox 读的是几何，不是文本在场性（离屏行在本驱动里
+  // 也照样在 AX 树里，旧的 present:false 判据在两种现场都恒红）。
+  const atBottom = await drive(root, scenario, { cu: { state: async () => ({ text: bottom, image: null }) } });
+  assert.deepEqual(
+    atBottom.records.map((r) => r.ok),
+    [false, false, true, true],
+    `末段现场应判红红绿绿；实际 ${JSON.stringify(atBottom.records)}`,
+  );
+});
+
+test("node.bbox 的退化面：参照节点不在场 / 任一方无 bbox 一律判 FAIL（读不到不当结论）", async () => {
+  const noBboxRow =
+    '      - [269] AXStaticText (acc-skill-11 合成 Skill 11) actions=[AXPress]';
+  const noBboxRef =
+    '      - [257] AXGroup (Select a Skill)';
+  const makeDump = (refLine, rowLine) =>
+    [
+      "# Lumir App State",
+      "",
+      "- app: Lumir",
+      "- pid: 123",
+      "- window_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+      "- screenshot: none — no image attached",
+      "- coords: bbox `@x,y w×h` are WINDOW-LOCAL POINTS (origin = window top-left, 1:1 points — NOT screenshot pixels)",
+      "",
+      "```text",
+      '  - [1] AXWindow "Lumir" @0,0 1200×800',
+      refLine,
+      rowLine,
+      "```",
+    ].join("\n");
+  const listLine = "      - [257] AXList (Select a Skill) @1016,488 176×200 actions=[AXPress]";
+  const rowWithBox = '      - [269] AXStaticText (acc-skill-11 合成 Skill 11) @1019,843 170×32 actions=[AXPress]';
+  const rowNoBox = '      - [269] AXStaticText (acc-skill-11 合成 Skill 11) actions=[AXPress]';
+  const root = tmpRoot("node-bbox-missing");
+  useTmpEnv(root);
+  // ① 参照节点完全不在场。
+  const missingRefExpect = {
+    label: "参照节点不在场（应红）",
+    node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXList", name: "No Such List" } } },
+  };
+  const missingRef = await drive(
+    root,
+    { steps: [{ name: "退化面", expect: [missingRefExpect] }] },
+    { cu: { state: async () => ({ text: makeDump(listLine, rowWithBox), image: null }) } },
+  );
+  assert.deepEqual(missingRef.records.map((r) => r.ok), [false], `参照不在场必须红；实际 ${JSON.stringify(missingRef.records)}`);
+  assert.match(missingRef.records[0].label ?? "", /bbox 参照节点不在场/);
+  // ② 被判定节点自己没有 bbox（本驱动对静态文本的离屏行仍给 bbox；去掉即为不可判形态）。
+  const rowNoBoxRun = await drive(
+    root,
+    { steps: [{ name: "行无 bbox", expect: [{ label: "行无 bbox（应红）", node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXList", name: "Select a Skill" } } } }] }] },
+    { cu: { state: async () => ({ text: makeDump(listLine, rowNoBox), image: null }) } },
+  );
+  assert.deepEqual(rowNoBoxRun.records.map((r) => r.ok), [false], `行无 bbox 必须红；实际 ${JSON.stringify(rowNoBoxRun.records)}`);
+  assert.match(rowNoBoxRun.records[0].label ?? "", /没有 bbox/);
+  // ③ 参照节点没有 bbox：AXGroup 是本驱动不给 bbox 的角色之一。
+  const refNoBoxRun = await drive(
+    root,
+    { steps: [{ name: "参照无 bbox", expect: [{ label: "参照无 bbox（应红）", node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXGroup", name: "Select a Skill" } } } }] }] },
+    { cu: { state: async () => ({ text: makeDump(noBboxRef, rowWithBox), image: null }) } },
+  );
+  assert.deepEqual(refNoBoxRun.records.map((r) => r.ok), [false], `参照无 bbox 必须红；实际 ${JSON.stringify(refNoBoxRun.records)}`);
+  assert.match(refNoBoxRun.records[0].label ?? "", /参照节点 .* 没有 bbox/);
+});
+
 test("node 断言静态校验：present 必填、角色名 / 未知键 / 坏正则都报 problem", () => {
   const errs = (expect) => checkScenario({ id: "node-check", item: 0, steps: [{ name: "n", expect: [expect] }] });
   assert.ok(
@@ -1696,6 +1814,33 @@ test("node 断言静态校验：present 必填、角色名 / 未知键 / 坏正�
   assert.deepEqual(errs({ node: { role: "AXButton", name: "回到底部", present: false } }), []);
   // `node.name` 是裸正则源（与 target.name 同口径）：`\.` 在它里面是对的，不走「写成 /…/」那条检查。
   assert.deepEqual(errs({ node: { role: "AXButton", name: "^回到底部\\.md$", present: true } }), []);
+  // node.bbox：形状 / 关系键 / 参照物 / 与 present 的搭配都在静态层挡。
+  assert.ok(
+    errs({ node: { name: "x", present: false, bbox: { above: { name: "List" } } } }).some((p) => p.includes("只能与 present: true 同写")),
+    "bbox 挂在 present:false 上应报 problem（节点不在场时几何无意义）",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "L" }, below: { name: "L" } } } }).some((p) =>
+      p.includes("node.bbox 只收一个关系键"),
+    ),
+    "多个关系键应报 problem",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "" } } } }).some((p) => p.includes("node.bbox.above 需要")),
+    "参照物缺 name 应报 problem",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "L", bogus: 1 } } } }).some((p) => p.includes("未知键 bogus")),
+    "参照物未知键应报 problem",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "(" } } } }).some((p) => p.includes("不是合法正则")),
+    "参照物 name 编译不过应报 problem",
+  );
+  assert.deepEqual(
+    errs({ node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXList", name: "Select a Skill" } } } }),
+    [],
+  );
 });
 
 /** 152 的现场（2026-11-23 真机 dump 的裁剪形态）：who 行是两个**相邻**的 AXStaticText——

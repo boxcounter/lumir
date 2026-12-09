@@ -27,6 +27,19 @@ steps:
   - name: ⌃⇧N 扩选
     do: keys
     keys: ["ctrl+shift+n"]
+
+  # 键盘选区的浮现有 350ms 落定门（GESTURE_SETTLE_MS）：`keys` 返回时钮通常还没出，紧接着的
+  # `click` 会报「找不到可点节点」，而失败证据里钮已在场（2026-12-09 sweep 的 83/85/878；
+  # 同 163b 的既有课）。等可观测终态再点，判据不变。
+  - name: 等键盘选区落定、浮动「摘录到对话」钮浮现
+    do: waitFor
+    waitFor:
+      has: ["/AXButton \\(摘录到对话\\)/"]
+    timeoutMs: 10000
+    expect:
+      - label: 浮动「摘录到对话」钮在场（选区建立的正观测）
+        ax: { has: "/AXButton \\(摘录到对话\\)/" }
+
   - name: 点浮动钮把摘录做成卡片
     do: click
     target: { role: AXButton, name: "摘录到对话" }
