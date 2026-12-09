@@ -12,6 +12,9 @@
 - [x] 0.4 一手资料对照（prosemirror-tables / prosemirror-view 源码、Typora、Google Docs API、Emacs 手册、Obsidian 发布说明），读过的原文与未验证项见 design.md §8
 - [ ] 0.5 Alex 节点 1 裁决：方案本身 + 九个裁决点（design.md §11，第 9 点即 ADR 0009 是否 accepted）
 
+0.3 读数（2026-12-09，提案期最后一次修订后）：`validate --all --strict` 输出 `Totals: 34 passed, 0 failed (34 items)`，退出码 0；
+`scripts/docs-check.sh` 输出 `docs-check: PASS`，退出码 0，其中 `openspec-archive-check: PASS（扫过 5 份 delta，15 条 MODIFIED，对比 276 段，无静默丢段…）`。
+
 ## 1. 探针（实现前，结论不明不进第 2 组）
 
 - [ ] 1.1 WKWebView 上矩形形状开始 IME 组合：在 `keydown`（keyCode 229）/ `compositionstart` 时 dispatch
