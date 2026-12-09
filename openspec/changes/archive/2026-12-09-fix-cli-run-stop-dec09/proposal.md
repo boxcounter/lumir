@@ -63,7 +63,7 @@
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 评审 r1 reviewer 用 worktree 自有 target 复跑：`cargo test --lib cli_run` 17/17、`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/reviews/fix-cli-run-stop-dec09/review-r1.md`）；作者首跑用主仓共享 `CARGO_TARGET_DIR`（reviewer P3-1），仅作旁证。CI（master `487a996d`）：docs-check 48242948211 / rust 48242948213 / perf 48242948204 success |
 | native PASS | 是 | 场景 916 真机 PASS（lead 2026-12-09 19:01，master `487a996d`；`.local/acceptance/2026-12-09/916-harness-cli-run-stop/status.txt` = PASS；`.local/missions/fix-cli-run-stop-dec09/native-916-run3.log` 结论 1/1 PASS）；此前 run1/run2 被 Alex 自己的 dev 实例挡道，归环境 INVALID，不计产品 FAIL |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `a3c25b13`；`--archived` PASS（1 条 MODIFIED / 16 段 / 0 丢段） |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
@@ -77,3 +77,10 @@
 3. **tasks**：全部勾选（`openspec list` 读 `✓ Complete`）。
 4. **门禁与真机证据**：machine PASS 以 reviewer 自有 target 复跑为准（`cargo test --lib cli_run` 17/17、`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）；native PASS 以 lead 在 master `487a996d` 的 916 真机 PASS 为准（2026-12-09 19:01，`status.txt` = PASS，`native-916-run3.log` 结论 1/1 PASS）；两者分列、不互替。此前两次 native 尝试被 Alex 自己的 dev 实例挡道，归环境 INVALID，不计产品 FAIL。CI 三 workflow 全绿（master `487a996d`：docs-check 48242948211 / rust 48242948213 / perf 48242948204 success）。
 5. **规格对账（归档前读数）**：harness 1 条 MODIFIED；`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档后** — 2026-12-09：
+
+- 归档提交：`a3c25b13`。
+- 包装器输出：`Task status: ✓ Complete`；`~ 1 modified`；`Change 'fix-cli-run-stop-dec09' archived as '2026-12-09-fix-cli-run-stop-dec09'`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 1 条相对链接）`；`openspec-links: PASS（校验 745 条相对链接，全部可达）`。
+- `--archived`：`PASS（openspec/changes/archive/2026-12-09-fix-cli-run-stop-dec09：1 条 MODIFIED，对比 16 段；人工恢复 0 段，声明认领 0 段）`。
