@@ -22,6 +22,7 @@ import type { TableModel } from "./table";
 import { t } from "../copy";
 import { codeContextAt } from "./code-context";
 import { mathLexFacts, type MathLexFacts } from "./math-lex-cache";
+import { containerMathSource } from "./containers";
 
 export interface MathSpan {
   /** 整条公式的范围 `[from, to)`，含定界 `$` / `$$`。 */
@@ -331,12 +332,14 @@ export function mathBlockSet(state: EditorState): DecorationSet {
     // 首个 display span 才做一次表格扫描（findTables 走语法树 Table 节点）。
     tables ??= findTables((s, e) => doc.sliceString(s, e), doc.length, tree, 0, doc.length);
     if (tableAt(tables, span.from, span.to)) continue;
+    // 容器里的公式先逐行剥掉容器前缀（containerMathSource），顶层公式取原文。
     const raw = text.slice(span.from, span.to);
+    const block = containerMathSource(doc, tree, span) ?? { from: span.from, source: raw.slice(2, -2), raw };
     decos.push(
       Decoration.replace({
-        widget: new BlockMathWidget(raw.slice(2, -2), raw),
+        widget: new BlockMathWidget(block.source, block.raw),
         block: true,
-      }).range(span.from, span.to),
+      }).range(block.from, span.to),
     );
   }
   return Decoration.set(decos, true);

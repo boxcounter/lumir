@@ -7,11 +7,11 @@
 
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { Extension, Line, Range, Text } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { livePreviewTheme } from "./theme";
-import { listDecorations } from "./lists";
+import { listDecorations, listLayoutPlugin } from "./lists";
 import { blockGeometry } from "./block-geometry";
 import {
   frontmatterBlockField,
@@ -35,7 +35,7 @@ import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
 import type { CalloutInfo } from "./callout";
-import { containerChainAt, hasQuoteAncestor } from "./containers";
+import { containerChainAt, containerPrefixLength, hasQuoteAncestor } from "./containers";
 import type { ContainerChain } from "./containers";
 import {
   beginPointerPress,
@@ -779,6 +779,10 @@ export function livePreview(ctx: PreviewContext) {
     blockGeometry,
     listDecorations,
     EditorView.blockWrappers.of(tableWrappers),
+    // 嵌套次序：同一来源内按 rank，跨来源按 facet 次序（@codemirror/view 的 OpenWrapper：
+    // `源序 × 102 + rank`，序号越大越在外）。代码块的 slot / 横滚容器由 editor.ts 另行装配、
+    // 排在本扩展之后，故本包装取 Prec.lowest 落到 facet 末尾，保证包在所有块级包装之外。
+    Prec.lowest(EditorView.blockWrappers.of(containerBlockWrappers)),
     EditorView.domEventHandlers({
       // 表格 cell 内双击落在对齐填充空白上（M113 真实桌面缺陷）：cell slot 含
       // 对齐 padding 空白，CM 双击的按类选词会把整段 padding 当「词」选中
@@ -1003,6 +1007,24 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
   const fm = view.state.field(frontmatterBlockField, false) ?? null;
   const { from, to } = tableDiscoveryRange(view);
   const tables = tableModels(view.state, from, to).models;
+  // 容器里的块级结构：与 containerBlockWrappers 同一份清单（块盒由包装平移，块内的行不再自带竖线）。
+  const blocks = containerBlocks(view);
+  // 只在列表项里的代码块（评审 r1 P2-1）：没有引用层，引用的行装饰路径不会经过它们，项缩进在这里
+  // 逐行隐藏（与引用里的代码行同一条 hideCodeLinePrefix、同一条 touchesSource 显露判据）。
+  for (const block of blocks) {
+    if (block.kind !== "code" || block.chain.quotes.length > 0) continue;
+    for (const vr of view.visibleRanges) {
+      const from = Math.max(block.from, vr.from);
+      const to = Math.min(block.to, vr.to);
+      if (from > to) continue;
+      for (let line = view.state.doc.lineAt(from); ; line = view.state.doc.line(line.number + 1)) {
+        if (!touchesSource(view.state, line.from, line.to)) {
+          hideCodeLinePrefix(line, 0, containerPrefixLength(view.state.doc, line, block.chain), decos);
+        }
+        if (line.to >= to || line.number >= view.state.doc.lines) break;
+      }
+    }
+  }
 
   // 表格动作钮群（M240 的放大 + M277 的复制，D3 的双入口）：每张**渲染为 grid** 的表一组
   // （判据与 tableWrappers 的 BlockWrapper 完全一致——同一份 models、同一个矩形性 + 非降级
@@ -1040,7 +1062,7 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
       }).range(line.from));
     }
     collectTableDecorations(view, tables, vr.from, vr.to, decos);
-    collectSyntaxDecorations(view, vr.from, vr.to, fm, ctx, decos, tables);
+    collectSyntaxDecorations(view, vr.from, vr.to, fm, ctx, decos, tables, blocks);
     collectWikilinks(view, vr.from, vr.to, fm, ctx, decos);
     // 跨 slot 边界的词法配对 span（`| $a | b$ |`）跳过：pipe 被 replace 隐藏，
     // 横跨它的 replace 装饰会吞并相邻 cell（M113 r1 review P2-1）；降级表保留
@@ -1111,6 +1133,140 @@ function lineRanges(
  * 内距与色值只引用 theme.ts 的变量名（`--lp-inset-*` / `--lp-callout-bar-*` / …），本函数不写任何
  * 像素或颜色字面值。
  */
+/** 容器链的横向几何（单一取值点，change fix-quote-nesting-layout-dec08 / fix-container-block-geometry-dec09）：
+ *  行装饰（quoteLineDecoration）与块级容器包装（containerBlockStyle）都从这里取每层的内距、
+ *  竖线 x 与竖线颜色，MUST NOT 各算一份。x_k = Σ_{j≤k} 列表项正文列（`--lp-ctx<j>`）+
+ *  Σ_{j<k}（竖线宽 + 第 j 层内距）；contentLeft = 最内层内容左缘（x_{n−1} + 竖线 + 内距）。 */
+function chainColumns(items: readonly (SyntaxNode | null)[], infos: readonly (CalloutInfo | null)[]) {
+  const n = infos.length;
+  const inset = (k: number) => (infos[k] ? "var(--lp-inset-callout)" : "var(--lp-inset-quote)");
+  const step = (k: number) => `var(--lp-quote-bar) + ${inset(k)}`;
+  const ctx = (k: number) => (items[k] !== null ? `var(--lp-ctx${k}, 0px)` : null);
+  // 第 k 层竖线的颜色：唯一的「层级 → 颜色」取值点（评审 r2 P3-1）。callout 取族色；普通引用
+  // 按**是否最内层**取 `--lp-inner-bar-quote` / `--lp-outer-bar-quote`——与竖线画在行盒边框、
+  // ::before 层还是块级包装上无关，同一条竖线因此逐行同色。
+  const barColor = (k: number) => {
+    const info = infos[k];
+    if (info) return `var(--lp-callout-bar-${info.family})`;
+    return k === n - 1 ? "var(--lp-inner-bar-quote)" : "var(--lp-outer-bar-quote)";
+  };
+  const barX: string[] = [];
+  const terms: string[] = [];
+  for (let k = 0; k < n; k++) {
+    const c = ctx(k);
+    if (c) terms.push(c);
+    barX.push(terms.length > 0 ? terms.join(" + ") : "0px");
+    terms.push(step(k));
+  }
+  return { n, inset, step, ctx, barColor, barX, contentLeft: terms.join(" + ") };
+}
+
+/** 容器里的块级结构（代码块 / 渲染为 grid 的表格 / 块级公式）：块级容器包装与行装饰共用这一份
+ *  清单（change fix-container-block-geometry-dec09）。范围按整行（块首行行首 → 块尾），与各自
+ *  既有的 BlockWrapper 同范围；只收首行容器链里有引用层的块，顶层块不包、逐字节不变。视口有界：
+ *  代码块与表格沿用 `tableDiscoveryRange` 的发现范围，公式只读该范围内的块级公式装饰。 */
+interface ContainerBlock {
+  readonly from: number;
+  readonly to: number;
+  readonly kind: "code" | "table" | "math";
+  readonly chain: ContainerChain;
+}
+
+function containerBlocks(view: EditorView): ContainerBlock[] {
+  const { from, to } = tableDiscoveryRange(view);
+  const doc = view.state.doc;
+  const tree = parseCoveredTree(view.state, to);
+  const out: ContainerBlock[] = [];
+  const push = (start: number, end: number, kind: ContainerBlock["kind"]) => {
+    const line = doc.lineAt(start);
+    const chain = containerChainAt(tree, line);
+    // 引用链里的块，或只在列表项里的块（评审 r1 P2-1：列表项也是容器，块左缘落在项正文列）。
+    if (chain.quotes.length > 0 || chain.tail !== null) out.push({ from: line.from, to: end, kind, chain });
+  };
+  for (const block of codeBlocksIn(view)) push(block.from, block.to, "code");
+  for (const table of tableModels(view.state, from, to).models) {
+    if (table.rectangular && !table.degraded) push(table.from, table.to, "table");
+  }
+  view.state.field(mathBlockDecorations, false)?.between(from, to, (start, end) => {
+    push(start, end, "math");
+  });
+  return out.sort((a, b) => a.from - b.from);
+}
+
+/** 块级容器包装的内联样式：块盒左缘 = 最内层内容左缘（padding-left），每层竖线与 callout 底色
+ *  画在包装的 ::before 里（与行装饰同一份 chainColumns），`--lp-ctx<k>` 取 ListLayout 的同一份写值。 */
+function containerBlockStyle(block: ContainerBlock, calloutOf: (node: SyntaxNode) => CalloutInfo | null, ctxStyle: string): string {
+  const infos = block.chain.quotes.map(calloutOf);
+  const { n, barColor, barX, contentLeft } = chainColumns(block.chain.items, infos);
+  // 竖线与底色分两层（评审 r1 P3-1）：竖线在 ::after（选区层之上，选中时与段落行的边框竖线一样
+  // 可见），callout 底色留在 ::before（低于代码块底板）。
+  const bars: string[] = [];
+  const barPos: string[] = [];
+  const barSize: string[] = [];
+  for (let k = 0; k < n; k++) {
+    const color = barColor(k);
+    bars.push(`linear-gradient(${color}, ${color})`);
+    barPos.push(`calc(${barX[k]}) 0`);
+    barSize.push("var(--lp-quote-bar) 100%");
+  }
+  const images: string[] = [];
+  const positions: string[] = [];
+  const sizes: string[] = [];
+  for (let k = n - 1; k >= 0; k--) {
+    const info = infos[k];
+    if (!info) continue;
+    const tint = `var(--lp-callout-tint-${info.family})`;
+    images.push(`linear-gradient(${tint}, ${tint})`);
+    positions.push(`calc(${barX[k]}) 0`);
+    sizes.push(`calc(100% - (${barX[k]})) 100%`);
+  }
+  // 块左缘 = 最内层引用的内容左缘 + 引用之内那一个列表项的项正文列（只在列表项里时只有后者）。
+  const tail = block.chain.tail !== null ? `var(--lp-ctx${n}, 0px)` : "";
+  const left = [contentLeft, tail].filter((term) => term !== "").join(" + ") || "0px";
+  const style = [`--lp-block-left:calc(${left})`];
+  if (bars.length > 0) style.push(`--lp-block-bars:${bars.join(", ")}`, `--lp-block-bar-pos:${barPos.join(", ")}`, `--lp-block-bar-size:${barSize.join(", ")}`);
+  if (images.length > 0) style.push(`--lp-quote-layers:${images.join(", ")}`, `--lp-quote-layer-pos:${positions.join(", ")}`, `--lp-quote-layer-size:${sizes.join(", ")}`);
+  return ctxStyle === "" ? style.join(";") : `${ctxStyle};${style.join(";")}`;
+}
+
+/** 容器里块级结构的包装（rank 30 = 最外，包在代码块 / 表格各自的 slot 之外）：块盒随容器平移，
+ *  横滚容器宽度随之收窄（max-inline-size 取包装的内容盒），竖线沿块的行连续。 */
+function containerBlockWrappers(view: EditorView) {
+  const layout = view.plugin(listLayoutPlugin);
+  const cache = new Map<number, CalloutInfo | null>();
+  const calloutOf = (node: SyntaxNode): CalloutInfo | null => {
+    let hit = cache.get(node.from);
+    if (hit === undefined) {
+      hit = detectCallout(view.state.doc, node);
+      cache.set(node.from, hit);
+    }
+    return hit;
+  };
+  const wrappers = containerBlocks(view).map((block) =>
+    BlockWrapper.create({
+      tagName: "div",
+      rank: 30,
+      attributes: {
+        class: "cm-lp-container-block",
+        style: containerBlockStyle(block, calloutOf, layout?.containerCtxStyle(view, view.state.doc.lineAt(block.from), true) ?? ""),
+      },
+    }).range(block.from, block.to),
+  );
+  return BlockWrapper.set(wrappers, true);
+}
+
+/** 容器块内行的装饰：只保留最内层的文字色 / 字号档（引用 / callout 类），几何交给块级包装。 */
+function inBlockLineDecoration(
+  chain: ContainerChain,
+  calloutOf: (node: SyntaxNode) => CalloutInfo | null,
+  fallback: SyntaxNode,
+): Decoration {
+  const quotes = chain.quotes.length > 0 ? chain.quotes : [fallback];
+  const inner = calloutOf(quotes[quotes.length - 1]);
+  const cls = inner ? `cm-lp-callout-line cm-lp-callout-fam-${inner.family}` : "cm-lp-quote-line";
+  return Decoration.line({ class: `${cls} cm-lp-quote-inblock` });
+}
+
 function quoteLineDecoration(
   chain: ContainerChain,
   calloutOf: (node: SyntaxNode) => CalloutInfo | null,
@@ -1138,26 +1294,7 @@ function quoteLineDecoration(
   if (n === 1 && items[0] === null) return Decoration.line({ class: classes.join(" ") });
   classes.push("cm-lp-quote-nest");
   const own = markerSegment >= 0 ? markerSegment - 1 : n - 1;
-  const inset = (k: number) => (infos[k] ? "var(--lp-inset-callout)" : "var(--lp-inset-quote)");
-  const step = (k: number) => `var(--lp-quote-bar) + ${inset(k)}`;
-  const ctx = (k: number) => (items[k] !== null ? `var(--lp-ctx${k}, 0px)` : null);
-  // 第 k 层竖线的颜色：本行唯一的「层级 → 颜色」取值点（评审 r2 P3-1）。callout 取族色；普通引用
-  // 按**是否最内层**取 `--lp-inner-bar-quote` / `--lp-outer-bar-quote`——与竖线画在行盒边框还是
-  // ::before 层无关，项首行上同一条竖线因此与后续行同色。
-  const barColor = (k: number) => {
-    const info = infos[k];
-    if (info) return `var(--lp-callout-bar-${info.family})`;
-    return k === n - 1 ? "var(--lp-inner-bar-quote)" : "var(--lp-outer-bar-quote)";
-  };
-  // x_k：第 k 层竖线左缘（从 margin 区起点量）。
-  const barX: string[] = [];
-  const terms: string[] = [];
-  for (let k = 0; k < n; k++) {
-    const c = ctx(k);
-    if (c) terms.push(c);
-    barX.push(terms.length > 0 ? terms.join(" + ") : "0px");
-    terms.push(step(k));
-  }
+  const { inset, step, ctx, barColor, barX } = chainColumns(items, infos);
   const margin = own >= 0 ? barX[own] : "0px";
   const images: string[] = [];
   const positions: string[] = [];
@@ -1215,6 +1352,11 @@ function quoteLineDecoration(
 /** 引用前缀里、位于某个 `>` 之前的空白段（行首缩进，以及两层 `>` 之间多出的缩进）。紧跟在 `>`
  *  之后的那一个空白是该 `>` 的分隔符，由 QuoteMark 的隐藏装饰吃掉（hideMark 的 eatSpaceAfter），
  *  这里跳过它，两条 replace 不重叠。只扫前缀：遇到第一个既非空白也非 `>` 的字符即停。 */
+/** 容器里代码块首行之后的行：整段容器前缀（`>` 与项缩进）在渲染态隐藏（change fix-container-block-geometry-dec09）。 */
+function hideCodeLinePrefix(line: Line, from: number, to: number, decos: Range<Decoration>[]): void {
+  if (to > from) decos.push(Decoration.replace({}).range(line.from + from, line.from + to));
+}
+
 function hideQuoteIndent(line: Line, decos: Range<Decoration>[], lazy: boolean): void {
   for (const run of quotePrefixIndent(line.text, lazy)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
 }
@@ -1347,6 +1489,7 @@ function collectSyntaxDecorations(
   ctx: PreviewContext,
   decos: Range<Decoration>[],
   tables: readonly TableModel[] = [],
+  blocks: readonly ContainerBlock[] = [],
 ): void {
   const { doc } = view.state;
   // 光标/选区严格落入某范围时该处显露源码（M110：callout/引用行的编辑进入
@@ -1471,7 +1614,25 @@ function collectSyntaxDecorations(
           for (const l of lineRanges(view, Math.max(ref.from, vrFrom), Math.min(ref.to, vrTo))) {
             const line = doc.lineAt(l.from);
             const chain = containerChainAt(tree, line);
-            decos.push(quoteLineDecoration(chain, calloutOf, ref.node, line).range(l.from));
+            const block = blocks.find((b) => line.from >= b.from && line.from <= b.to);
+            if (block) {
+              // 块内的行（change fix-container-block-geometry-dec09）：竖线 / 内距 / 平移都由块级
+              // 容器包装承担，行保留引用的文字色与字号档，但去掉自己的竖线与内距（cm-lp-quote-inblock）。
+              decos.push(inBlockLineDecoration(chain, calloutOf, ref.node).range(l.from));
+              // 代码块首行之后的行：其 `>` 是代码块节点的子节点（装饰遍历不进代码块），整段容器前缀
+              // 在这里一次隐藏；首行的前缀由 QuoteMark 与下方的缩进隐藏承担。表格行的前缀由行首
+              // 间隙的隐藏承担（collectTableDecorations）。光标驻留时与 QuoteMark 同口径显露。
+              if (block.kind === "code" && !touchesSelection(line.from, line.to)) {
+                // 首行：`>`（及其前的缩进）由 QuoteMark / 下方的缩进隐藏承担，这里只补最后一个 `>`
+                // 之后、引用里那个列表项的项缩进（块在引用内的列表项里时）。
+                const start = line.from === block.from ? containerPrefixLength(doc, line, block.chain, false) : 0;
+                hideCodeLinePrefix(line, start, containerPrefixLength(doc, line, block.chain), decos);
+                if (line.from !== block.from) continue;
+              }
+              if (block.kind !== "code") continue;
+            } else {
+              decos.push(quoteLineDecoration(chain, calloutOf, ref.node, line).range(l.from));
+            }
             // 列表项内的引用：每个 `>` 之前的源码缩进（列表项的内容缩进）不是内容，与 `>` 一起隐藏；
             // 本行的 `>` 比所在引用层数少（段落 lazy 续行，CommonMark §5.1 Laziness）时，前缀之后的
             // 缩进同样只是被省掉的容器前缀（评审 r1 P3-1：`- a` / `  > b` / `  c`）。光标驻留时与

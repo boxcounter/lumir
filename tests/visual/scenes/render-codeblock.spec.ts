@@ -881,9 +881,10 @@ test("四种组合逐格可判：两个轴正交，代码块折行时不装容�
 // 而不是只对着一张 after 截图说「看着对」——
 //   ① 块盒不内缩：`.cm-lp-codeblock-slot` 的左缘 == 正文测度左缘、右缘 == 测度右缘；
 //   ② 块内左侧留白：代码行文字左缘 − 块背景左缘 == `--sp-7`（横滚 / 折行两档同口径）。
-// 引用块内的嵌套代码块只守「两档同口径」那一半：它的行自带 2px 竖线 + 14px 内边距，
-// ② 的绝对值在引用语境里天然更大（实测 30 = 14 + 16，差值由引用行的样式给出），拿 14 去卡
-// 它得到的是一条永远判红的假判据。
+// 引用块内的嵌套代码块（change fix-container-block-geometry-dec09 起）：块随容器平移——① 的基准
+// 换成该引用的内容左缘（引用段落首字符 x），右缘仍是测度右缘（可用宽度随容器内距收窄）；块内
+// 的行不再自带竖线与内距，② 与顶层同口径（== --sp-7）。此前嵌套块停在测度左缘、行自带 2px 竖线
+// + 14px 内边距（② 实测 30），本条曾只守「两档同口径」的下界。
 // ---------------------------------------------------------------------------
 
 /** 折行 fixture + 指定主题 / 折行档（M477 的几何用例要四态：两档 × light / eink）。
@@ -926,6 +927,18 @@ async function blockGeometry(page: Page, needle: string) {
     const prose = [...document.querySelectorAll<HTMLElement>(".cm-line")].find((el) =>
       (el.textContent ?? "").includes("正文段落"),
     );
+    // 嵌套语境的容器内容左缘：引用段落行的首字符 x（与 quote-list-geometry 的 N1 / B1 同一参照）。
+    const quote = [...document.querySelectorAll<HTMLElement>(".cm-line")].find((el) =>
+      (el.textContent ?? "").includes("嵌套语境"),
+    );
+    let quoteLeft: number | null = null;
+    if (quote) {
+      const qr = document.createRange();
+      const node = quote.lastChild?.nodeType === Node.TEXT_NODE ? quote.lastChild : quote;
+      qr.selectNodeContents(node);
+      const rects = [...qr.getClientRects()].filter((r) => r.width > 0);
+      quoteLeft = rects.length ? Math.min(...rects.map((r) => r.left)) : null;
+    }
     const slot = [...document.querySelectorAll<HTMLElement>(".cm-lp-codeblock-slot")].find((el) =>
       (el.textContent ?? "").includes(text),
     );
@@ -950,6 +963,7 @@ async function blockGeometry(page: Page, needle: string) {
       measureLeft,
       measureRight,
       proseLeft: prose ? prose.getBoundingClientRect().left : null,
+      quoteLeft,
       slotLeft: slotRect.left,
       slotRight: slotRect.right,
       slotBorderLeft: parseFloat(slotStyle.borderLeftWidth),
@@ -976,18 +990,19 @@ async function expectBlockGeometry(
   // 0.5 的余量足够吸收亚像素抖动而不放进任何真实偏移。
   // 正观测：块外正文行确实落在测度左缘（否则下面的测度基准是空的，REVIEW.md 「读不到当成空」条）。
   expect(g.proseLeft, `${label}·正观测：块外正文行必须落在正文测度左缘`).toBeCloseTo(g.measureLeft, 0);
-  // ① 块盒不内缩（M474 的形态是这里差一档 `--sp-7`）。
-  expect(g.slotLeft, `${label}·① 块盒左缘 == 正文测度左缘（不得内缩）`).toBeCloseTo(g.measureLeft, 0);
-  expect(g.slotRight, `${label}·① 块盒右缘 == 正文测度右缘`).toBeCloseTo(g.measureRight, 0);
-  // ② 块内左侧留白。
+  // ① 块盒不内缩（M474 的形态是这里差一档 `--sp-7`）；嵌套块的左缘基准是引用的内容左缘。
   if (options.nested) {
-    expect(g.inset, `${label}·② 嵌套块：文字不得贴住块背景左缘（同一口径的下界）`).toBeGreaterThanOrEqual(g.sp7);
+    expect(g.quoteLeft, `${label}·正观测：读到引用段落首字符`).not.toBeNull();
+    expect(g.slotLeft, `${label}·① 嵌套块盒左缘 == 引用内容左缘（随容器平移）`).toBeCloseTo(g.quoteLeft!, 0);
   } else {
-    expect(
-      Math.abs(g.inset - g.sp7),
-      `${label}·② 代码文字左缘 − 块背景左缘 == --sp-7（实测差 ${g.inset}、token ${g.sp7}）`,
-    ).toBeLessThanOrEqual(0.5);
+    expect(g.slotLeft, `${label}·① 块盒左缘 == 正文测度左缘（不得内缩）`).toBeCloseTo(g.measureLeft, 0);
   }
+  expect(g.slotRight, `${label}·① 块盒右缘 == 正文测度右缘`).toBeCloseTo(g.measureRight, 0);
+  // ② 块内左侧留白：顶层与嵌套同口径。
+  expect(
+    Math.abs(g.inset - g.sp7),
+    `${label}·② 代码文字左缘 − 块背景左缘 == --sp-7（实测差 ${g.inset}、token ${g.sp7}）`,
+  ).toBeLessThanOrEqual(0.5);
   // 容器盒 = slot 盒（M477 的折行档内边距 MUST NOT 漏进横滚档；eink 的 1px 黑框挂容器）。
   if (options.blockWrap === true) {
     expect(g.containerLeft, `${label}·折行档 MUST NOT 装横滚容器`).toBeNull();

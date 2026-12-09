@@ -280,6 +280,46 @@ export const livePreviewTheme = EditorView.theme({
     backgroundRepeat: "no-repeat",
   },
   ".cm-line.cm-lp-quote-line.cm-lp-quote-nest": { backgroundColor: "var(--lp-quote-bg, transparent)" },
+  // 容器里的块级结构（change fix-container-block-geometry-dec09）：代码块 / 表格 / 块级公式外面包一层
+  // BlockWrapper（livePreview.ts 的 containerBlockWrappers，rank 30 = 最外）。块盒左缘 = 最内层
+  // 内容左缘（padding-left = `--lp-block-left`，与行装饰同一份 chainColumns），横滚容器与表格
+  // grid 的可用宽度随之收窄；每层竖线 / callout 底色画在包装的 ::before 里，与上下文的引用行同 x、
+  // 同色。::before（callout 底色）取 z-index -5：低于代码块底板（-4 / -3）与选区层（-2）；::after
+  // （竖线）取 -1，在选区层之上。包装本身只定位、不建层叠上下文（MUST NOT isolation：代码块底板要
+  // 留在选区层之下，见 style.css 的 M288 说明）。
+  ".cm-lp-container-block": { position: "relative", paddingInlineStart: "var(--lp-block-left)" },
+  ".cm-lp-container-block::before": {
+    content: '""',
+    position: "absolute",
+    inset: "0",
+    zIndex: "-5",
+    pointerEvents: "none",
+    backgroundImage: "var(--lp-quote-layers, none)",
+    backgroundPosition: "var(--lp-quote-layer-pos, 0 0)",
+    backgroundSize: "var(--lp-quote-layer-size, auto)",
+    backgroundRepeat: "no-repeat",
+  },
+  // 竖线另起一层（评审 r1 P3-1）：z-index -1 在选区层（-2）之上、正文之下——选区跨过块时块旁竖线与
+  // 段落行的边框竖线一样可见。只画竖线（窄条），不画底色，因此不会盖住选区带的块内部分。
+  ".cm-lp-container-block::after": {
+    content: '""',
+    position: "absolute",
+    inset: "0",
+    zIndex: "-1",
+    pointerEvents: "none",
+    backgroundImage: "var(--lp-block-bars, none)",
+    backgroundPosition: "var(--lp-block-bar-pos, 0 0)",
+    backgroundSize: "var(--lp-block-bar-size, auto)",
+    backgroundRepeat: "no-repeat",
+  },
+  // 块内的行：竖线与内距交给块级包装，行只保留引用 / callout 的文字色与字号档（与顶层同一块的
+  // 行几何逐值相同）。(0,3,0) 压过 quote-line / callout-line / fam 类的竖线、内距与底色。
+  ".cm-content .cm-line.cm-lp-quote-inblock": {
+    borderLeftWidth: "0",
+    paddingLeft: "0",
+    paddingRight: "0",
+    backgroundColor: "transparent",
+  },
   // 引用起于列表项首行（`- > 引文` / `1. > 引文`，评审 r1 P2-1）：marker 必须留在兄弟项的 marker 列，
   // 行盒不整体平移过 marker。自层（该项所在容器）的竖线 / 底色由 `--lp-own-*` 给出（项在顶层时为空），
   // 项内各层的竖线与底色画在 `::before` 里、覆盖整个行盒（`isolation` + `z-index: -1`：画在行盒
