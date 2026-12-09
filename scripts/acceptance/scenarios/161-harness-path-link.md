@@ -72,8 +72,11 @@ steps:
       - shot: 01-路径可点性
 
   - name: 点工具卡片上的 Read 路径（结构化 path + offset 行）
+    # 名字 "path-link-target.md" 同时命中左栏文件树行（文档序在前）与面板工具卡片路径。
+    # 缺省 nth: 0 会点到文件树行 = 普通点击 = 就地替换当前标签（improve-file-open-harness-
+    # affordance-nov26 起），于是「原标签仍在」必红。nth: 1 取面板里的那张卡片。
     do: click
-    target: { role: AXButton, name: "^path-link-target\\.md$" }
+    target: { role: AXButton, name: "^path-link-target\\.md$", nth: 1 }
 
   - name: 等目标文件装载（编辑器出现目标行原文）
     do: waitFor
@@ -129,6 +132,10 @@ provider 把四种形态一次铺开：
   不引入 webview 默认导航），所以 AX 里是名字 = 原文的 AXButton；行号后缀逐字留在名字里。
 - **新标签用 AXRadioButton 的 `Value: true`**：标签栏项在 AX 里是 AXRadioButton，激活项带
   `Value: true`（场景 28/38/45 同口径）。「原标签仍在」一条把「新标签」与「替换当前标签」分开。
+- **卡片路径的点击用 `nth: 1`**：`path-link-target.md` 这个名字同时命中左栏文件树行（文档序
+  在前）与面板工具卡片路径。缺省 `nth: 0` 会点到文件树行——普通点击 = 就地替换当前标签
+  （improve-file-open-harness-affordance-nov26 起），于是「原标签仍在」必红。`nth: 1` 取面板里
+  的那张卡片，才是本步要验的「卡片路径开新标签」。
 - **单标签不变量用 `ax.count`**：同一文件点两次（先卡片、再正文）后 radio 必须恰好 1 个。计数
   的 `pattern` 必须写成 `/…/` 正则形态（裸串按**子串**计，`\(path-link-target\.md\)` 这种带转义
   的裸串永远命中 0 次——M553 真机跑批实测的假 FAIL，改正后 161 复跑 PASS）。
