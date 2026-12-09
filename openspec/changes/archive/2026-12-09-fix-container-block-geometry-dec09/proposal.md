@@ -49,7 +49,7 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 |---|---|---|
 | implemented | 是 | 工作分支 `test-container-block-geometry-dec09`：合并 `d84592d7`（master `cc4b2aad`）；基线更新 commit `2af7c461` |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（评审 r2 tip `401de58c`）；基线「更新。」后 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/reviews/fix-container-block-geometry-dec09/gate-visual-after-update.log`），合并 master `cc4b2aad` 后复跑 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/batch-dec08/master-visual-cc4b2aad.log`）；属性测试 chromium + webkit-realua 双项目（评审 r2 读 48 passed）。CI（master `cc4b2aad`）：待 lead 补 run ids |
+| machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（评审 r2 tip `401de58c`）；基线「更新。」后 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/reviews/fix-container-block-geometry-dec09/gate-visual-after-update.log`），合并 master `cc4b2aad` 后复跑 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/batch-dec08/master-visual-cc4b2aad.log`）；属性测试 chromium + webkit-realua 双项目（评审 r2 读 48 passed）。CI（master `cc4b2aad`）：CI（`cc4b2aad`）：docs-check [48292383546](https://github.com/boxcounter/lumir/actions/runs/48292383546) / perf [48292383701](https://github.com/boxcounter/lumir/actions/runs/48292383701) / visual [48292383517](https://github.com/boxcounter/lumir/actions/runs/48292383517) success；rust [48292383591](https://github.com/boxcounter/lumir/actions/runs/48292383591) 首次因 macOS arm64 runner 未分配被取消（基础设施），attempt 2 success
 | native PASS | 不适用：纯渲染几何、无专属场景 | lead 在 master `cc4b2aad` 跑 native 回归集佐证无本 change 引入的回归：02 06 21 61 66 120 PASS；03 36 62 265 266 FAIL，与 pre-merge master `487a996d` 逐字相同，归 pre-existing（环境），另案调查，不归因本 change（`.local/missions/fix-container-block-geometry-dec09/native-regression.log` / `native-base-487a996d.log`） |
 | archived | 是 | 归档提交 `1b4e3d99`；`--archived` PASS（1 条 MODIFIED / 29 段 / 0 丢段） |
 
@@ -58,7 +58,7 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 1. **方案已批准**：节点 1 Alex 2026-12-09「采纳你的建议。」（编排方转述），范围即本 proposal 的 What Changes（把容器平移不变量推广到容器里的围栏代码块 / 表格 / 块级公式，收窄「已知边界」其二）；两项 /delegate 追加（块级公式剥容器前缀、只有列表项的链纳入范围）由编排方在 Alex 授权下记录。实现期未扩 scope 之外的面。
 2. **独立 reviewer**：r1 changes-requested（P2-1 只有列表项的容器链）→ r2 clean / merge 绑 tip `401de58c`（`.local/reviews/fix-container-block-geometry-dec09/review-r2.md`）；r1 的 P2-1 与三条 P3 均在 r2 关闭，无新 finding。
 3. **tasks**：全部勾选（6 门禁、7 节点 2 随本次归档勾选）。
-4. **门禁与真机证据**：machine PASS 见上表（quick 13/13 + visual 15/15，基线经 Alex「更新。」裁决）；native 无专属场景，回归集佐证 5 个 FAIL 为 pre-existing、不归因本 change（详见上表 native PASS 行）。CI（master `cc4b2aad`）run ids 待 lead 补填。
+4. **门禁与真机证据**：machine PASS 见上表（quick 13/13 + visual 15/15，基线经 Alex「更新。」裁决）；native 无专属场景，回归集佐证 5 个 FAIL 为 pre-existing、不归因本 change（详见上表 native PASS 行）。CI（master `cc4b2aad`）run ids CI（`cc4b2aad`）：docs-check [48292383546](https://github.com/boxcounter/lumir/actions/runs/48292383546) / perf [48292383701](https://github.com/boxcounter/lumir/actions/runs/48292383701) / visual [48292383517](https://github.com/boxcounter/lumir/actions/runs/48292383517) success；rust [48292383591](https://github.com/boxcounter/lumir/actions/runs/48292383591) 首次因 macOS arm64 runner 未分配被取消（基础设施），attempt 2 success
 5. **规格对账（归档前读数）**：editor-live-preview 1 条 MODIFIED；`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
 
 **归档后** — 2026-12-09：
