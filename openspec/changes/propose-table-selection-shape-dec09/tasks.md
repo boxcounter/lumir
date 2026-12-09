@@ -9,14 +9,16 @@
       `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/`（design.md §1）
 - [x] 0.2 proposal.md / design.md / 两份 spec delta / ADR 0009（proposed）+ ADR 索引
 - [x] 0.3 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 与 `scripts/docs-check.sh` 通过（读数见本节末）
-- [ ] 0.4 Alex 节点 1 裁决：方案本身 + 八个裁决点（design.md §11）+ ADR 0009 是否 accepted
+- [x] 0.4 一手资料对照（prosemirror-tables / prosemirror-view 源码、Typora、Google Docs API、Emacs 手册、Obsidian 发布说明），读过的原文与未验证项见 design.md §8
+- [ ] 0.5 Alex 节点 1 裁决：方案本身 + 九个裁决点（design.md §11，第 9 点即 ADR 0009 是否 accepted）
 
 ## 1. 探针（实现前，结论不明不进第 2 组）
 
 - [ ] 1.1 WKWebView 上矩形形状开始 IME 组合：在 `keydown`（keyCode 229）/ `compositionstart` 时 dispatch
       「清空 + 收拢光标」后，输入法是否在收拢后的位置组合；收拢与提交能否合成一个撤销步；取消时能否撤回。
-      探针用真机（DSH computer use 通道）+ webkit-realua 两层；不可行时带读数回节点 1
-- [ ] 1.2 统一键位表 `when` 条件不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）
+      探针用真机（当前 harness 的 computer use 能力）+ webkit-realua 两层；不可行时带读数回节点 1（退路见 design.md §12）
+- [ ] 1.2 命令级命中条件（`commandGate`）不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）；命中时
+      分发器 `preventDefault` 后 WebKit 不再改原生选区（真机 + webkit-realua）
 - [ ] 1.3 绘制路径选型实测：cell 整格着色用 cell 装饰 class（推荐）还是自定义 `layer()`；表格行上关掉
       CodeMirror 线性选中带的方式（不得影响线性内容的 M285 逐字符着色）；按压期间 cell 盒逐值不变
 - [ ] 1.4 清空表头行后的表（`|  |  |\n| --- | --- |`）在 lezer GFM 下仍是 `rectangular && !degraded`
@@ -40,8 +42,9 @@
 ## 4. 键盘
 
 - [ ] 4.1 `⌃⇧F/B` 在 cell 边缘一步越过管道符、矩形态每步一格；`⌃⇧A/E`、`⌥⇧F/B`、`⌃⇧N/P` 的矩形态口径
-- [ ] 4.2 `src/keys.ts` 新增 `Shift-ArrowLeft/Right/Up/Down` 四条绑定（带命中条件），`文案-Copy.md` 补四条 docKey；
-      键位面板与 `[keys]` 覆盖面随表生长（既有单测对账）
+- [ ] 4.2 `src/keys.ts` 新增四条命令 `editor.table-extend-forward/backward/up/down`（实现委托 `⌃⇧F/B/N/P` 的同一落点）与
+      `Shift-ArrowRight/Left/Down/Up` 四条绑定；命中条件写进 `src/main.ts` 的 `commandGate`（head 所在行是矩形且未降级的 grid 表格行），
+      MUST NOT 挂在既有扩选命令上；`文案-Copy.md` 补四条 docKey 与命中条件说明；键位面板与 `[keys]` 覆盖面随表生长（既有单测对账）
 - [ ] 4.3 `⌃D/⌃H/⌃K/⌥D/⌥⌫` 在矩形上清空、`⌃T` 不动、`⌃G` 折叠、`⌃Y` 按粘贴口径
 
 ## 5. 指针
@@ -50,28 +53,35 @@
 
 ## 6. 编辑入口
 
+- [ ] 6.0 `rg` 全部读 `state.selection` 的生产代码，逐处判定是否需要问形状，清单记进本条（design.md §5.3）
 - [ ] 6.1 原生输入闸门（`absorbNativeEdit`）按形状分派：键入、删除、Enter；矩形形状下未列出的 inputType 一律
       `preventDefault` 且不改文档（default-deny）
 - [ ] 6.2 cell 内键入 / 粘贴的 `|` 转义
-- [ ] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析，超出整次拒绝并提示（提示文案进 `文案-Copy.md`）
+- [ ] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析；单值写进每个被覆盖的格；块比矩形大（或 cell 内粘贴时超出表格）整次拒绝并提示
+      （提示文案写明块与选区的行列数，进 `文案-Copy.md`）；图片粘贴在矩形上拒绝、不落盘；URL 当作格值、`pasteURLAsLink` 不作用于矩形；
+      cell 内粘贴多行文字压平换行
+- [ ] 6.3a 向短行补出的空列写入时在行尾追加缺失的 cell；空 cell 落点为 slot 起点之后一位
 - [ ] 6.4 复制 / 剪切：TSV + `<table>`；跨边界组合按源码顺序拼接
 - [ ] 6.5 IME 收拢（按 1.1 的探针结论落地）
 - [ ] 6.6 每个动作一个撤销步；只读会话全部不改文档
 
 ## 7. 既有测试迁移（期望写的是被推翻的行为，逐条改准）
 
-- [ ] 7.1 `tests/visual/scenes/markdown-editing-stability.spec.ts`：L730「表格同一行跨 cell：管道符随源码删除」、
-      L740 / L741 / L745 / L746 跨 cell 键入替换四条、L800–L826 的 `| Qd |` 断言 → cell 矩形期望
-- [ ] 7.2 `tests/unit/editor-transition-matrix.ts:145`、`tests/unit/editing-oracle-model.ts:432`：独立对照模型加入矩形
-      语义（模型不 import 生产代码），选区维与第 ⑦ 高风险族
+- [ ] 7.1 `tests/visual/scenes/markdown-editing-stability.spec.ts`：L727 / L728 / L729 / L748 / L749 的 `[2,32)` 跨行删除（期望 `| |\n`）、
+      L730「表格同一行跨 cell：管道符随源码删除」、L740 / L741 / L745 / L746 跨 cell 键入替换四条、L800–L826 的 `| Qd |` 断言
+      → cell 矩形期望（新期望逐条见 design.md §9）
+- [ ] 7.2 `tests/unit/editor-transition-matrix.ts:145`、`tests/unit/editing-oracle-model.ts:425-436`：独立对照模型加入矩形
+      语义与一份只覆盖 fixture 形态的最小表格切分（模型不 import 生产代码；同时删去「本模型 MUST NOT 复制第二份表格解析」注释，
+      理由见 design.md §7），选区维与第 ⑦ 高风险族
 - [ ] 7.3 `tests/visual/scenes/logical-line-selection-nov30.spec.ts:305` 起的表格扩选：落点断言保留，补形状断言
 - [ ] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
 - [ ] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望（`rg` 管道符期望串 `| Qd |`、`| |\\n`、`[26,30)`、`[2,32)`），逐条改准
 
 ## 8. 真机验收场景
 
-- [ ] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`（design.md §9）；新增 W3（Alex 现场：`| cx | d | 甲 |`
-      `⇧→` ×3 → 截图取色判段落 / 列表处无选中色、两格有选中色 → 键入 `Q` → `file.exact`）
+- [ ] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`，头注释与正文的「源码精确」口径改写（design.md §9）；新增 W3
+      （Alex 现场：`| cx | d | 甲 |` `⇧→` ×3 → 截图取色判段落 / 列表 / 引用无选中色、两格有选中色 → 键入 `Q` → `file.exact`）
+- [ ] 8.1a 场景 266p（分支 `fix-acceptance-save-waits-dec09` 上，合并顺序以实际为准）：三轮 W2 的 `file.exact` 与 CM doc 见证改为同一新期望
 - [ ] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
 - [ ] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
 - [ ] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
