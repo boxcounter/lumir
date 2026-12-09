@@ -1044,7 +1044,7 @@ not: ["AXProgressIndicator"] }`）；`settle` 只在「判据明确不依赖任�
 中文 `保存全部 / 全部保存 / 保存并… / 覆盖保存 / 另存为`、英文 `Save All` / `Save and …`，以及
 设置面板的 `保存` / `Save`。**设置面保存是异步可见的**：Rust `settings_apply` 是同步 command，
 `apply_at` 返回前已完成原子写（`src-tauri/src/commands.rs:132`）；但前端 click handler 以
-`void save(false)` 触发（`src/settings-panel.ts:3711`），DOM 事件不等待 IPC 往返，场景同一步读
+`void save(false)` 触发（`src/settings-panel.ts:3718`），DOM 事件不等待 IPC 往返，场景同一步读
 `env:config.json` 仍会抢跑——250 / 258 / 264 均用「保存前 `record` → `waitForFile changedSince`」。
 09b 把保存重绑到 `⌃S`，目前没有 file 断言，未纳入自动识别。
 自动保存已在 M278 移除，不在范围内。

@@ -534,10 +534,10 @@ steps:
 
 ⌘S 保存链是异步 IPC（`documentSave`），写入落盘时刻不受场景控制；`file` 断言是单次读数、无轮询。
 r1 真机里 12 次 ⌘S 读盘有 4 次「盘上仍是上一版内容」，而紧接的 `record` 基线哈希证明写入字节正确——
-只是写入晚于那一次读盘。故每处 ⌘S 步只判 `[dirty] dirty 已收窄`（`markCleanOf` 在 `await documentSave`
-返回后调用），随后 `waitForFile` 用保存前 `record` 的基线判 **changedSince**（W1 `文档基线N`、W2
-`保存基线N`），等到盘上字节真的离开旧版后再逐字 + `exact`。这样超时红才是真 (b2)「保存写旧内容」，
-写入晚到不再被误判。
+只是写入晚于那一次读盘。故每处 ⌘S 步不直接读盘；`[dirty] dirty 已收窄`（`markCleanOf` 在
+`await documentSave` 返回后调用）与磁盘断言一起放进随后 `waitForFile` 步的 expect（磁盘断言在前），
+等待本身用保存前 `record` 的基线判 **changedSince**（W1 `文档基线N`、W2 `保存基线N`），等到盘上
+字节真的离开旧版后再逐字 + `exact`。这样超时红才是真 (b2)「保存写旧内容」，写入晚到不再被误判。
 
 ## 为什么用只读桥而不是 DOM 猜测
 

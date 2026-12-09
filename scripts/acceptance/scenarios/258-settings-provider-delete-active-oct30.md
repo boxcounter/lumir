@@ -143,9 +143,17 @@ steps:
   - name: 确认删除并保存
     do: click
     target: { role: "AXButton", name: "^删除$" }
+  - name: 记下保存删除前的 config.json 基线（第二次设置面保存；负向断言不能读旧字节）
+    do: record
+    as: 保存删除前基线
+    file: "env:config.json"
   - name: 保存删除到空清单
     do: click
     target: { role: "AXButton", name: "^保存$" }
+  - name: 保存删除落盘后核对（changedSince 屏障）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: 保存删除前基线 }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（删到空清单不需要替代目标）
         ax: { has: /已保存/ }
