@@ -37,5 +37,5 @@
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 6.2 新增 / 修改的断言反向必红：master 构建（或源码）上判红、修复后判绿；另做变异体（见完工报告的证据目录）
 - [x] 6.3 `scripts/gate.sh quick` 与 `scripts/gate.sh visual`，`GATE RESULT` 原文与退出码记入完工报告（评审 r1 返修后 914e5d85：visual 15/15 PASS、退出码 0）；无预期变化的基线（既有基线没有嵌套 / 列表项内引用输入），候选观感对照落 `.local/reviews/fix-quote-nesting-layout-dec08/`
-- [ ] 6.4 Alex 裁决候选观感（A / B）；选 B 时只改 `theme.ts` 的 `--lp-outer-bar-quote` 一个值（取色只按「是否最内层」，项首行与后续行同色由 N7 钉住；不涉及任何既有基线 `--update`）
-- [ ] 6.5 节点 2 记录按 `proposal.md` 的五态表填写
+- [x] 6.4 Alex 裁决候选观感：Alex 2026-12-09 看不出 A / B 差异，lead 保留 A（推荐项），Alex「其他的我没有异议。」——故不改 `--lp-outer-bar-quote`、无需基线 `--update`
+- [x] 6.5 节点 2 记录已按 `proposal.md` 五态表填写（见 proposal.md；reviewer r3 clean / merge 绑 `24857d7c`，观感 A/B 已裁保留 A）

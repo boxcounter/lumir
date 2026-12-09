@@ -4,7 +4,7 @@
 - 日期: 2026-12-08
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 
-节点 1：Alex 2026-12-08 批准另开 change 修复（原话「好，另开一个 change 来修复。」，编排方转述）。第 2 项（容器内 lazy 行）的归属判断由编排方在 Alex /delegate 授权下裁决「按编辑器自身合同 L1 修」（见 Why 第 2 条）。渲染缺陷按 [rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md) 合同先行：条款写进本 change 的 `editor-live-preview` delta，属性测试先在 master 上判红，再与修复同批。
+节点 1：Alex 2026-12-08 批准另开 change 修复（原话「好，另开一个 change 来修复。」，编排方转述）。第 2 项（容器内 lazy 行）的归属判断由编排方在 Alex /delegate 授权下裁决「按编辑器自身合同 L1 修」（见 Why 第 2 条）。渲染缺陷按 [rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md) 合同先行：条款写进本 change 的 `editor-live-preview` delta，属性测试先在 master 上判红，再与修复同批。
 
 **有序链**：本 change 与 change `fix-quote-list-indent-dec08`（已合并、未归档）MODIFIED 同一条 requirement「Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）」。本 delta 以**前一环归档后的 living** 为基线：整块复制前一环 delta 的同名 requirement 再改（它新增的「容器平移不变量」段与已知边界段在本 delta 里被改写）。归档 MUST 串行：先归档 `fix-quote-list-indent-dec08` 并取得 `--archived` PASS，再归档本 change；乱序会让前一环用更早的基线整块覆盖本环的增量（`docs/process/openspec-workflow.md`「有序 change 链一次批量裁决」）。
 
@@ -47,7 +47,7 @@
 
 ## 待裁（Alex）
 
-- **嵌套竖线的观感**（审美，Alex 定）：候选 A（推荐）每层同一条 2px `--border` 竖线，与 HTML 嵌套 blockquote、harness pane 同口径；候选 B 外层竖线减淡为 `--border-soft`、只有最内层是 `--border`。两者几何完全相同，只差 `theme.ts` 里 `--lp-outer-bar-quote` 一个值：普通引用竖线的颜色只在一处按「是否最内层」取值（评审 r2 P3-1 修正后），引用起于列表项首行时同一条竖线也与后续行同色，由属性测试 N7 钉住。当前实现 = A。前后对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png` / `sbs-looks-dark.png`（左 修复前 / 中 A / 右 B）。
+- **嵌套竖线的观感**（审美，Alex 定）：候选 A（推荐）每层同一条 2px `--border` 竖线，与 HTML 嵌套 blockquote、harness pane 同口径；候选 B 外层竖线减淡为 `--border-soft`、只有最内层是 `--border`。两者几何完全相同，只差 `theme.ts` 里 `--lp-outer-bar-quote` 一个值：普通引用竖线的颜色只在一处按「是否最内层」取值（评审 r2 P3-1 修正后），引用起于列表项首行时同一条竖线也与后续行同色，由属性测试 N7 钉住。当前实现 = A。前后对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-looks-light.png` / `sbs-looks-dark.png`（左 修复前 / 中 A / 右 B）。**已裁（2026-12-09）：Alex 看不出 A / B 差异，lead 保留 A，Alex「其他的我没有异议。」**
 - **引用内列表的 glyph**（评审 r1 提出、编排方要求一并送裁）：条款 (g) 让引用里的列表从第 1 层起算，嵌在列表项内的引用里的列表因此显示第 1 层的「–」（修复前是第 2 层的「◦」）。另一种做法是缩进照样从引用内容左缘起算、只让 glyph 沿用外层列表的层级（HTML UA 样式表的后代选择器就是这样）。当前实现 = 重置为「–」。对照：`.local/reviews/fix-quote-nesting-layout-dec08/sbs-glyph-in-quote-in-list.png`（上 light / 下 dark，左 当前 / 右 沿用第 2 层 glyph；右侧只换 glyph，marker 字号档仍是第 1 层）。
 - **像素基线**：无预期变化。现有整页 / 元素基线里没有嵌套引用、列表项内引用或容器内 lazy 行的输入（全仓 fixture 与场景内联源码检索），单层顶层引用 / callout 的 DOM 与计算样式逐值不变；`scripts/gate.sh visual` 在默认容差下全绿（见节点 2 记录）。不需要 `--update`。若 Alex 选候选 B，同样不影响任何既有基线。
 
@@ -58,10 +58,24 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：分支待评审合并 | 〔待填〕 |
-| released | 否 | 本批不打包 |
-| machine PASS | 是（分支 tip，合并前） | 评审 r1 返修后 `914e5d85` 上 `scripts/gate.sh visual`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（visual-regression 2179 passed / 13 skipped）；日志 `.local/reviews/fix-quote-nesting-layout-dec08/r2-gate-visual-final.log`、`r2-gate-visual-regression-full-final.log` |
-| native PASS | 不适用 | 纯渲染几何，判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`property-fix-final-webkit.log`）；未跑真机 WKWebView 场景 |
+| implemented | 是 | 实现 `25ab1af7`/`a5234864`/`e9ec9361`/`24857d7c` + 措辞 `a2a9a42e`，合并 `e79d77e7` |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | 评审 r3 tip `24857d7c` 上 quick `GATE RESULT: 13/13 PASS（SKIP 0）`、visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/reviews/fix-quote-nesting-layout-dec08/r3/gate-{quick,visual}.out`）；集成 visual 15/15（`.local/missions/batch-dec08/integ2-gate-visual.log`） |
+| native PASS | 不适用 | 纯渲染几何，判据在 chromium 属性测试 + 真机同款 UA 的 WebKit 复跑（`r3/tip-qlg-{chromium,webkit}.log`，各 10 passed）；未跑真机 WKWebView 场景 |
 | archived | 否：待归档（链序在 `fix-quote-list-indent-dec08` 之后） | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+### 归档前（五要件）— 2026-12-09
+
+1. **方案已批准**：节点 1 Alex 2026-12-08「好，另开一个 change 来修复。」（编排方转述）；观感 A / B 已裁——Alex 2026-12-09 看不出 A / B 差异，lead 保留 A（推荐），Alex「其他的我没有异议。」；实现期未扩 scope。
+2. **独立 reviewer**：r1 changes-requested（P2-1/P3-1/P3-2/P3-3）→ r2 clean（`ccf69070`）→ r3 clean / merge 绑 tip `24857d7c`（P3-2 同色条款收窄措辞，随 `a2a9a42e` 落地）；合并 `e79d77e7`。`.local/reviews/fix-quote-nesting-layout-dec08/review-r{1,2,3}.md`。
+3. **tasks**：全部勾选（6.4 观感裁决、6.5 节点 2 记录本批勾选）。
+4. **门禁与真机证据**：machine PASS 见上表；native 不适用（纯渲染几何，WebKit 同 UA 复跑 10 passed）。
+5. **规格对账**：editor-live-preview 1 条 MODIFIED；`validate --all --strict` PASS；`openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档顺序**：本 change 是有序链 `fix-quote-list-indent-dec08` → `fix-quote-nesting-layout-dec08` 的第二环；前一环已归档（提交 `8cae8ecd`、`--archived` PASS）。
+
+### 归档后
+
+〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived` PASS 读数与时间〕
