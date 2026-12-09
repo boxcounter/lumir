@@ -155,10 +155,23 @@ steps:
 一旦浮层挪位就会静默落到相邻行（alphabet / foo.md）上，而「落到了哪一行」本该由行身份决定；
 节点形态还把「点的是 Alpha 而不是 alphabet」变成 name 锚定的断言，而不是靠坐标碰巧对上。
 
-**已知边界（驱动侧，未在本场景绕开）**：第 5 步起的「重置为键盘查询」是 `⌘A`（`channel: cgevent`）+
-`do: type "[[al"`。当前 DSH 驱动的 `type_text` 带 index 时会先点目标元素中心，那一下会把 ⌘A 的选区
-点没——实测编辑器内容变成 `notes/alphabet.md\n[[al`（追加而非替换），后续三条鼠标接受断言因此
-连带判红。这是**驱动缺口**（换输入通道 = 用 `clear: true` 或纯 cgevent 注入会把「注入通道破坏
-选区」这一真实风险藏起来），修在驱动侧；本场景的判定与断言口径不因此放宽。候选列表 DOM 的精确 active 项、caret 位于 `]]` 外、Link/Image/代码/frontmatter 排除、IME pending MutationRecord 时序、万文件性能与三主题几何分别由 `tests/unit/link-suggest.test.ts`、`tests/visual/scenes/wikilink-suggestion.spec.ts` 和 Rust `wikilink_suggestion_full_path_round_trip_matrix` 覆盖。
+**输入通道的前提（「重置为键盘查询」那几步）**：第 5 步起的重置是 `⌘A`（`channel: cgevent`）+
+`do: type "[[al"`。这条链要求注入通道**不破坏已有选区**：驱动若在注入前对目标点一下（哪怕只是
+为了聚焦），⌘A 的选区会被点没，编辑器内容变成 `notes/alphabet.md\n[[al`（追加而非替换），后续三条
+鼠标接受断言就连带判红。该缺口在 `fix-acceptance-sweep-c-dec10`（`b66501ad`）修掉：「目标已
+focused 就不点，未聚焦才点元素与视口的可见交集」——本场景因此按**已修复的注入语义**写，不再把
+它当已知失败；2026-12-09 sweep 上那条 FAIL 的归因见
+`.local/missions/native-full-sweep-dec09/classify-r-sweep-b.md`。
+
+**鼠标接受的落点排除编辑器内部同串文本**：`drag` 的节点形态走 `uiNodes` 过滤（与 `node` 断言
+同一份），编辑器 `AXTextArea` 的后代 `AXStaticText` 不参与解析——否则正文里恰好有一行与目标同名
+的文本时，落点会被拖到正文上（2026-12-09 的 866 现场：`^notes/alphabet\.md$` 的第 0 个命中是编辑器
+内的 index 223 `@387,156`，不是候选行 238）。自测钉住这条行为：
+`scripts/acceptance/lib/execute.test.mjs` 的「drag 的节点形态排除编辑器内部同名文本」用例。
+
+**覆盖分工**：候选列表 DOM 的精确 active 项、caret 位于 `]]` 外、Link/Image/代码/frontmatter 排除、
+IME pending MutationRecord 时序、万文件性能与三主题几何分别由 `tests/unit/link-suggest.test.ts`、
+`tests/visual/scenes/wikilink-suggestion.spec.ts` 和 Rust
+`wikilink_suggestion_full_path_round_trip_matrix` 覆盖。
 
 截图 `00-keyboard-candidates` 用于 Alex 抽审浮层是否被裁切；不声称 AX 能读出浮层几何。场景会修改合成 vault 中文档的内存态但不保存，磁盘 `wikilink-suggestion-source.md` 必须始终保持基线；`no-such-note-xyz.md` 不得出现。目标文件只读，创建仍归既有显式 ⌘⏎ 动作，不由候选触发。
