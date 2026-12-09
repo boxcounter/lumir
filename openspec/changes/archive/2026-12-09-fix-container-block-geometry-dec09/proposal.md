@@ -51,7 +51,7 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（评审 r2 tip `401de58c`）；基线「更新。」后 visual `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`.local/reviews/fix-container-block-geometry-dec09/gate-visual-after-update.log`），合并 master `cc4b2aad` 后复跑 `GATE RESULT: 15/15 PASS（SKIP 0）`（`.local/missions/batch-dec08/master-visual-cc4b2aad.log`）；属性测试 chromium + webkit-realua 双项目（评审 r2 读 48 passed）。CI（master `cc4b2aad`）：待 lead 补 run ids |
 | native PASS | 不适用：纯渲染几何、无专属场景 | lead 在 master `cc4b2aad` 跑 native 回归集佐证无本 change 引入的回归：02 06 21 61 66 120 PASS；03 36 62 265 266 FAIL，与 pre-merge master `487a996d` 逐字相同，归 pre-existing（环境），另案调查，不归因本 change（`.local/missions/fix-container-block-geometry-dec09/native-regression.log` / `native-base-487a996d.log`） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `1b4e3d99`；`--archived` PASS（1 条 MODIFIED / 29 段 / 0 丢段） |
 
 **归档前（五要件）** — 2026-12-09：
 
@@ -60,3 +60,10 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 3. **tasks**：全部勾选（6 门禁、7 节点 2 随本次归档勾选）。
 4. **门禁与真机证据**：machine PASS 见上表（quick 13/13 + visual 15/15，基线经 Alex「更新。」裁决）；native 无专属场景，回归集佐证 5 个 FAIL 为 pre-existing、不归因本 change（详见上表 native PASS 行）。CI（master `cc4b2aad`）run ids 待 lead 补填。
 5. **规格对账（归档前读数）**：editor-live-preview 1 条 MODIFIED；`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**归档后** — 2026-12-09：
+
+- 归档提交：`1b4e3d99`。
+- 包装器输出：`Task status: ✓ Complete`；`~ 1 modified`；`Change 'fix-container-block-geometry-dec09' archived as '2026-12-09-fix-container-block-geometry-dec09'`。
+- 修链读数：`归档后修链 1 处（扫过 3 篇 Markdown / 1 条相对链接）`——`proposal.md:9：../../../docs/process/rendering-defect-contract-first.md → ../../../../docs/process/rendering-defect-contract-first.md`；`openspec-links: PASS（校验 745 条相对链接，全部可达）`。
+- `--archived`：`PASS（openspec/changes/archive/2026-12-09-fix-container-block-geometry-dec09：1 条 MODIFIED，对比 29 段；人工恢复 0 段，声明认领 0 段）`。
