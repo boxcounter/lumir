@@ -30,7 +30,9 @@ import {
   copyFixture,
   launchApp,
   listLumirInstances,
+  localProviderEndpoints,
   prepareSeed,
+  probeTcpPort,
   productBundleId,
   readBundleId,
   reclaimPort,
@@ -876,6 +878,18 @@ async function main() {
         throw new InfraError(
           `场景 ${scenario.id} 声明 requires: bundle（通知点击链路），但本次是 dev flavour——` +
             "按 README「实例 flavour」一节用 LUMIR_ACCEPTANCE_BUNDLE 指向打包实例后复跑；" +
+            "本次读数不用于判产品缺陷",
+        );
+      }
+      // 场景声明的**本机** rawProvider 端点（如 915 的 anthropic 桩）必须已在监听：套件不托管
+      // 这些桩，缺了只会在场景的 waitFor 上超时，读起来像产品缺陷。起跑前如实报前置不成立
+      // （整场 INVALID），并把起桩命令写进提示（2026-12-09 全量 sweep 的 915 现场）。
+      for (const ep of localProviderEndpoints(scenario.config)) {
+        if (await probeTcpPort(ep.port, { host: ep.host })) continue;
+        throw new InfraError(
+          `场景 ${scenario.id} 依赖本地端点 ${ep.url}（config.harness.rawProviders.${ep.id}），` +
+            `但 ${ep.host}:${ep.port} 没有在监听。套件不托管这个桩：先起它再复跑——` +
+            "node scripts/acceptance/stubs/anthropic-stub.mjs（缺省端口 4631；改端口须同步改场景的 base_url）。" +
             "本次读数不用于判产品缺陷",
         );
       }

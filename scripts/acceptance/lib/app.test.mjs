@@ -17,6 +17,7 @@ import {
   bundleEntryPath,
   findBundleAppPid,
   listLumirInstances,
+  localProviderEndpoints,
   parseElapsedSeconds,
   pidAlive,
   readBundleId,
@@ -597,4 +598,34 @@ test("waitForAppExit：按轮询等到进程消失；超时如实 gone=false；�
   assert.deepEqual(timeout, { pid: 4242, gone: false, waitedMs: 15 }, "超时不得伪装成已退出");
 
   await assert.rejects(() => waitForAppExit(0, { alive: () => true }), InfraError);
+});
+
+// ── 本地桩端点前置（915）：只收 loopback、只认 base_url，外部端点不去拨号 ──
+
+test("localProviderEndpoints：只收本机 base_url（915 的 anthropic 桩），外部端点与无 base_url 一概跳过", () => {
+  const endpoints = localProviderEndpoints({
+    harness: {
+      provider: "stub",
+      rawProviders: {
+        stub: { preset: "generic", base_url: "http://127.0.0.1:4631", wire_api: "anthropic_messages" },
+        localhost: { base_url: "http://localhost:4999/v1" },
+        v6: { base_url: "http://[::1]:4632" },
+        remote: { preset: "deepseek", base_url: "https://api.deepseek.com" },
+        noUrl: { preset: "kimi", api_key: "acceptance-dummy" },
+        broken: { base_url: "not a url" },
+      },
+    },
+  });
+  assert.deepEqual(endpoints, [
+    { id: "stub", url: "http://127.0.0.1:4631", host: "127.0.0.1", port: 4631 },
+    { id: "localhost", url: "http://localhost:4999/v1", host: "localhost", port: 4999 },
+    { id: "v6", url: "http://[::1]:4632", host: "::1", port: 4632 },
+  ]);
+});
+
+test("localProviderEndpoints：缺 config / 缺 harness / 缺 rawProviders 都回空数组（不抛）", () => {
+  assert.deepEqual(localProviderEndpoints(undefined), []);
+  assert.deepEqual(localProviderEndpoints({}), []);
+  assert.deepEqual(localProviderEndpoints({ harness: {} }), []);
+  assert.deepEqual(localProviderEndpoints({ harness: { rawProviders: null } }), []);
 });

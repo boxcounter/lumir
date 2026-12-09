@@ -1839,6 +1839,23 @@ test("不误伤：/…/ 形态、裸正则源字段、字面反斜杠都不判�
   assert.deepEqual(checkScenario(scenario(steps, { marker: "第 15 章 概览\\s*正文" })), []);
 });
 
+test("do=hover 的 anchor 允许 role-only（223 的 AXTable 锚点），空锚点仍判 problem", () => {
+  const ok = checkScenario({
+    id: "anchor-role",
+    item: 0,
+    steps: [
+      { name: "role-only 锚点", do: "hover", target: { anchor: { role: "AXTable", nth: 0 }, offsetX: -20, offsetY: -88 } },
+    ],
+  });
+  assert.deepEqual(ok, []);
+  const bad = checkScenario({
+    id: "anchor-empty",
+    item: 0,
+    steps: [{ name: "空锚点", do: "hover", target: { anchor: {}, offsetX: 0, offsetY: 0 } }],
+  });
+  assert.ok(bad.some((p) => p.includes("target.anchor 需要")), `空锚点应判 problem，实际：${JSON.stringify(bad)}`);
+});
+
 test("通知动作与 requires: bundle：写错键在静态校验期就报（M605）", () => {
   const errs = (steps, extra = {}) => checkScenario({ id: "notif", item: 0, steps, ...extra });
   assert.ok(
@@ -2233,6 +2250,20 @@ test("正文单击落点的密度无关性（M762）：同一份标定 + 同一�
   assert.ok(Math.abs(a.shotPoint.x - (340 + 115 * (1152 / 1200))) < 1e-9, `1152 证据行错：${a.shotPoint.x}`);
   assert.ok(Math.abs(b.shotPoint.x - ((2048 / 1152) * 340 + 115 * (2048 / 1200))) < 1e-9, `2048 证据行错：${b.shotPoint.x}`);
   assert.ok(b.shotPoint.x - a.shotPoint.x > 150, "两代密度的像素坐标必须明显不同（证明换算真的按密度算）");
+});
+
+test("118 的 DSH 截图换算：captured_bounds(1200×800) × screenshot(2048×1365) ⇒ 窗口点 (762,690) 落到截图 (1300,1177)", () => {
+  // 2026-12-09 全量 sweep 的 118 判红是**采样点陈旧**，不是换算错：对同一次 run 的失败截图做
+  // sips→BMP 复算，断言读到的 (748,702)→(1277,1198) 落在 l10 与新生空行之间的空隙（旧标定），
+  // 换算本身正确（本用例把 header 形态与折算值一起钉住）。重标后的点必须命中 l10 字形带。
+  const bounds = { x: 8, y: 40, w: 1200, h: 800 };
+  const shot = { w: 2048, h: 1365 };
+  assert.deepEqual(pointToShotPx({ pt: { x: 762, y: 690 }, bounds, shot }), { x: 1300, y: 1177 });
+  assert.deepEqual(sampleWindowPx({ pt: { x: 762, y: 690 }, patch: 7, bounds, shot }), {
+    px: 1300,
+    py: 1177,
+    patchPx: 12,
+  });
 });
 
 test("scroll 落点（M762）：`target {x,y}` 是窗口点——同一份标定在两代截图密度下折成同一个物理点", () => {
@@ -4224,6 +4255,7 @@ test("keysTarget：combobox 注入后候选行抢走 focused，回读仍按注�
     role: "AXComboBox",
     name: "按路径快速打开文件",
     nth: 0,
+    roleNth: 0,
   });
 
   // 对照：注入后的快照里 focused 已经挪到候选行——旧口径选中的正是它（缺陷形态本身），
@@ -4261,6 +4293,50 @@ test("resolveKeysTarget：编辑器与 composer 同为 AXTextArea 且都没有�
   ]);
   const pinned = resolveKeysTarget(after, target.identity);
   assert.equal(pinned.value, "composer draft ✓", "回读仍是 composer，不是第一个 AXTextArea");
+});
+
+test("resolveKeysTarget：占位名 → 值 的转换（163b/83/85）后仍钉住同一个文本框", () => {
+  // 真机形态（2026-12-09 全量 sweep 的 163b）：空 composer 是 `AXTextArea (问点什么…)`，
+  // 第一键落地后变成 `AXTextArea = "qqmark"`（值顶掉可访问名）——严格身份落空，旧实现直接
+  // 报「回读目标消失」，把已完整落地的键入判成动作失败。
+  const before = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  const target = keysTarget(before);
+  assert.equal(target.identity.name, "问点什么…（Enter 发送，⇧Enter 换行）");
+  assert.equal(target.identity.roleNth, 1, "composer 是第二个 AXTextArea（编辑器在前）");
+
+  const after = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    '- [249] AXTextArea = "qqmark" @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)',
+  ]);
+  const pinned = resolveKeysTarget(after, target.identity);
+  assert.equal(pinned?.value, "qqmark", "回读必须仍是 composer 的值（不是编辑器）");
+  assert.equal(pinned?.kind, "editor");
+});
+
+test("resolveKeysTarget：同位的节点名字还在（换了人）时容错分支拒绝回退", () => {
+  const before = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  const target = keysTarget(before);
+  // 同位换成另一个**有稳定名**的输入面：不是占位名消失的同一次转换，MUST NOT 回退。
+  const replaced = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (另一块输入区) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  assert.equal(resolveKeysTarget(replaced, target.identity), null);
+});
+
+test("resolveKeysTarget：非文本宿主的身份消失时不走容错分支", () => {
+  const target = keysTarget(KEYS_AX_BUTTON_ONLY);
+  const gone = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…) @1277,1106 722×128 actions=[AXPress]",
+  ]);
+  assert.equal(resolveKeysTarget(gone, target.identity), null);
 });
 
 test("resolveKeysTarget：键盘落在按钮上时身份钉住按钮，不因同帧出现输入框而假绿", () => {

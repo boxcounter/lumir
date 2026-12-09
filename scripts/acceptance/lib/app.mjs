@@ -9,6 +9,7 @@
 //   3. 端口隔离：dev server 走独立端口，绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420。
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { createConnection } from "node:net";
 import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CuError } from "./cu.mjs";
@@ -182,6 +183,53 @@ export function bundleAppPath() {
     `LUMIR_ACCEPTANCE_BUNDLE 必须是 …/Lumir.app 或 …/Lumir.app/Contents/MacOS/lumir（打包实例模式经 ` +
       `LaunchServices 启动 .app，不再直接 exec 二进制——见 app.mjs 的 bundleBinary 注释）：${bin}`,
   );
+}
+
+/**
+ * 场景 front-matter 的 `config.harness.rawProviders` 里**指向本机**的端点（如 915 的 anthropic 桩
+ * 127.0.0.1:4631）。套件**不托管**这些桩：缺了只会在场景的 waitFor 上超时，读起来像产品缺陷。
+ * 只收 loopback（127.0.0.1 / localhost / ::1）——外部 base_url（如 deepseek 官方端点）不去拨号。
+ * 返回 `[{ id, url, host, port }]`；配置形态不认识的一律跳过（宁可不判，不误报）。
+ */
+export function localProviderEndpoints(config) {
+  const raw = config?.harness?.rawProviders;
+  if (!raw || typeof raw !== "object") return [];
+  const out = [];
+  for (const [id, entry] of Object.entries(raw)) {
+    const url = entry?.base_url;
+    if (typeof url !== "string") continue;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    // URL.hostname 对 IPv6 带方括号（"[::1]"）；探针要裸地址。
+    const host = parsed.hostname.replace(/^\[|\]$/g, "");
+    if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") continue;
+    const port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+    if (!Number.isInteger(port) || port <= 0) continue;
+    out.push({ id, url, host, port });
+  }
+  return out;
+}
+
+/** 本地端口是否在监听（桩前置）。连不上 / 超时 / 出错都回 false，不抛。 */
+export function probeTcpPort(port, { host = "127.0.0.1", timeoutMs = 500 } = {}) {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host, port });
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
 }
 
 export function fixturesDir() {
