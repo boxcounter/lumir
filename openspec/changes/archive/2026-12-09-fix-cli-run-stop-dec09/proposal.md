@@ -59,13 +59,21 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `e6fe5cee`（工作分支 `fix-cli-run-stop-dec09`） |
+| implemented | 是 | 工作分支 `fix-cli-run-stop-dec09`：实现提交 `e6fe5cee`；合并 `487a996d`（master） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（工作分支 `e6fe5cee`，`CARGO_TARGET_DIR` 复用主仓 target） |
-| native PASS | 否：待真机 | 场景 916 已写并 `--check` 静态校验通过；真机由 lead 跑，`.local/acceptance/.../916-harness-cli-run-stop/status.txt` 待落 |
+| machine PASS | 是 | 评审 r1 reviewer 用 worktree 自有 target 复跑：`cargo test --lib cli_run` 17/17、`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/reviews/fix-cli-run-stop-dec09/review-r1.md`）；作者首跑用主仓共享 `CARGO_TARGET_DIR`（reviewer P3-1），仅作旁证。CI（master `487a996d`）：docs-check 48242948211 / rust 48242948213 / perf 48242948204 success |
+| native PASS | 是 | 场景 916 真机 PASS（lead 2026-12-09 19:01，master `487a996d`；`.local/acceptance/2026-12-09/916-harness-cli-run-stop/status.txt` = PASS；`.local/missions/fix-cli-run-stop-dec09/native-916-run3.log` 结论 1/1 PASS）；此前 run1/run2 被 Alex 自己的 dev 实例挡道，归环境 INVALID，不计产品 FAIL |
 | archived | 否：待归档 | — |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+
+**归档前（五要件）** — 2026-12-09：
+
+1. **方案已批准**：节点 1 Alex 2026-12-09「采纳你的建议。」，范围即本 proposal 的 What Changes（harness 回合进行中点停止时，在跑的 `cli_run` 立即终止整个进程组并回送 `turn_aborted`，超时行为逐字不变；方案 B 不在范围）。实现期未扩 scope，只动 `src-tauri/src/harness/tools.rs` 与验收场景。
+2. **独立 reviewer**：r1 clean / merge 绑 tip `428530e7`（`.local/reviews/fix-cli-run-stop-dec09/review-r1.md`）；P1 / P2 无；P3-1（证据卫生：作者 machine PASS 用共享 `CARGO_TARGET_DIR`，reviewer 已用 worktree 自有 target fresh-build 复跑排除假绿）与 P3-2（native 916 待真机，现已由 lead 跑通）均非缺陷、已收口。
+3. **tasks**：全部勾选（`openspec list` 读 `✓ Complete`）。
+4. **门禁与真机证据**：machine PASS 以 reviewer 自有 target 复跑为准（`cargo test --lib cli_run` 17/17、`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0）；native PASS 以 lead 在 master `487a996d` 的 916 真机 PASS 为准（2026-12-09 19:01，`status.txt` = PASS，`native-916-run3.log` 结论 1/1 PASS）；两者分列、不互替。此前两次 native 尝试被 Alex 自己的 dev 实例挡道，归环境 INVALID，不计产品 FAIL。CI 三 workflow 全绿（master `487a996d`：docs-check 48242948211 / rust 48242948213 / perf 48242948204 success）。
+5. **规格对账（归档前读数）**：harness 1 条 MODIFIED；`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
