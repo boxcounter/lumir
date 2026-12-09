@@ -212,7 +212,9 @@ tests/visual/
   baselines/                   # 入库的基线截图（Playwright snapshot 目录）
   isolation.test.mjs           # 套件隔离断言（2 用例 / 7 条：run 目录隔离、证据脱敏与 fail-closed、symlink 拒绝；纯 node:test，CI 与 gate.sh visual 层都会跑）
   package.json                 # 自包含子项目：独立于根 workspace（--ignore-workspace）
-scripts/visual/run.sh          # 本地一键：构建 → 装依赖 → 对比（--update 更新基线）
+scripts/visual/run.sh          # 本地一键：构建 → 装依赖 → 对比（--update / --update-all / --stale-check）
+scripts/visual/run.test.mjs    # run.sh 参数处理与 stale-report 自测（node --test，gate.sh quick 挂载）
+scripts/visual/stale-report.mjs # --stale-check 的 JSON 报告整理器（列出命中的入库基线）
 scripts/visual/browser-build.sh # 浏览器构建自证（本地与 CI 共用同一份）
 ```
 
@@ -321,7 +323,8 @@ macOS 上真正拦住 Safe Storage 弹窗的是 `--use-mock-keychain`（Apple-on
    `scenes/expect-screenshot.ts`）——**不要直接调 `expect(...).toHaveScreenshot(...)`**：
    开关只在入口函数上生效，直接调会在 CI 里照跑并撞上环境不等价的红；唯一的例外是
    `expectStartupScreenshot`（启动态在场时截图，只有 `m645-startup-surface` 用它）；
-3. 跑 `pnpm --dir tests/visual run update-baselines` 生成基线；
+3. 跑 `scripts/visual/run.sh --update scenes/<该 spec>` 生成基线（自带构建与端口防线；
+   `pnpm --dir tests/visual run update-baselines` 是绕过构建的等价旧路径，手动迭代时才用）；
 4. 截图人工过目后连同代码一起提交；
 5. 新增低于整页容差预算（1200×800 × 0.001 ≈ 960 像素）的 UI 元素时，「在场」守卫必须落在结构断言
    （存在性 / 文案 / 可见性），不能指望整页像素——新增元素整体被吞的现场见
@@ -415,6 +418,52 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 `LUMIR_VISUAL_STRUCTURAL=1` 时本脚本会拒绝 `--update`：那种模式下像素断言整个不执行，
 `--update` 会「成功」却什么都不刷新——静默空跑比报错更难发现。
 
+### 容差内的过期基线：`--update-all <spec...>`（仍是 Alex 过目后的动作）
+
+`--update` 用的是 Playwright 的 `changed` 语义：只重写**按容差判定失败**的快照。变化落在
+容差以内时（`playwright.config.ts` 的 `threshold` 0.2 / `maxDiffPixelRatio` 0.001），
+`--update` 会「0 变化」——门禁依旧绿，但入库基线已经是旧画面。本仓踩过这个形态：9 张设置
+面板基线在容差内通过，靠评审用阈值 0 复渲染才发现（现场见
+`.local/reviews/rename-generic-preset-label-dec09/`，git 外）。
+
+需要刷新这类基线时用：
+
+```bash
+scripts/visual/run.sh --update-all scenes/m734-settings-panel.spec.ts
+```
+
+- 内部钉死 Playwright 的 `--update-snapshots=all`，连容差内的差异也重写；
+- **每个位置过滤器都必须是 `tests/visual` 下真实存在的 `*.spec.ts` 文件**（如
+  `scenes/…`、`tests/visual/scenes/…`，可带 `:行号`），否则拒绝执行。目录 / `scenes` / `.` /
+  `scenes/*.spec.ts` 都会被 Playwright 当正则匹配出整库；`--project=chromium`、`--project chromium`、
+  `-g foo` 这类开关及其值也不算过滤器（按 Playwright 的 CLI 解析规则跳过，`--project` 还是变参）。
+  整库 `all` 会把本就有渲染抖动的基线（如 `harness-typography-nov23.spec.ts` 的 10 张）
+  一起改写成噪声；
+- 保留 `--update` 的三道防线：端口占用拒绝、更新前 `pnpm build`、
+  `LUMIR_VISUAL_STRUCTURAL=1` 时拒绝；
+- 结束后打印 `git status --short -- tests/visual/baselines`，逐张核对只有预期的那几张 PNG 变化。
+- Playwright 的 all 语义按截图**字节**比较：像素相同但 PNG 编码不同的基线也可能出现在清单里
+  （写回的仍是当前渲染）。清单是给人核对的，不是「变了 = 视觉回归」的自动判据。
+
+`--update-all` 只是给「Alex 过目后刷新」一条带防线的标准路径；**主干不变：基线更新仍是人肉
+裁决点**（AGENTS.md 硬规则），不要因为命令能跑就机械执行。
+
+### 只读零容差检查：`--stale-check <spec...>`
+
+```bash
+scripts/visual/run.sh --stale-check scenes/m734-settings-panel.spec.ts
+```
+
+按阈值 0 把当前渲染与入库基线比较，列出「容差内通过但已过期」的基线，**不写任何基线**：
+跑时钉 `--update-snapshots=none`（Playwright 默认 `missing` 会把缺失基线写进
+`tests/visual/baselines`，这里明确关掉），并拒绝 `-u` / `--update-snapshots` 覆盖；
+actual / diff 制品落临时目录，退出时清理。退出码 1 表示有像素差、基线缺失或真回归。
+同样要求每个位置过滤器都是真实 spec 文件：整库零容差会把所有机器抖动都报成过期。
+
+**盲区**：阈值 0 不等于严格逐像素——Playwright 调 pixelmatch 时不传 `includeAA`，其默认
+`false` 会把判为抗锯齿的像素差忽略掉。文字 / 色块类变化能抓到，纯抗锯齿级别的差异仍可能
+被吞；所以它是「比默认容差严得多」的只读盘点，不是数学意义上的逐像素相等。
+
 ### 删除 / 移动 UI 元素后的核对（卫生步骤，强制）
 
 `maxDiffPixelRatio` 是**比例**容差：1200×800 下 0.001 仍允许约 960 像素不同
@@ -423,16 +472,18 @@ change `app-splash-screen` 把入口换成启动层（`src/boot.ts`）：先读�
 （提交 `c9a3c20`）就这样溜过两张整页基线，直到另一次超容差失配（提交 `736b3f7`）才暴露
 （根因与防线见 [REVIEW.md](../../REVIEW.md) 「容差吞掉真实变化」条）。
 
-删除或移动 UI 元素后，必须逐张核对该元素出现过的**所有**整页基线的时间戳是否随本次更新：
+删除或移动 UI 元素后，必须逐张核对该元素出现过的**所有**整页基线是否随本次更新：
 
 ```bash
 rg -n '<该元素的文案或选择器>' tests/visual/scenes     # 哪些场景引用它
-ls -l tests/visual/baselines/*-snapshots/              # 相关基线的时间戳是否都刷新到本次
+git log -1 --format='%h %cs' -- tests/visual/baselines/<spec>-snapshots/<name>.png
 ```
 
-时间戳没刷新的那张就是漏网：它不会失败，只会继续拿旧画面比对。只有显式重建（`--update`）
-才会动时间戳，所以「断言容差过了」不等于核对完成。规则本体见 AGENTS.md 硬规则
-「视觉门禁卫生」，本节是它的可执行口径。
+最后一条给出入库基线的最后一次提交（hash + 提交日期）。**不要用 `ls -l` 看 mtime**：worktree
+检出会把所有文件的 mtime 重置为检出时刻，时间戳判据形同虚设（评审 r1 实测 m734 的 11 张全是
+检出时间）。这张基线的最后一次提交没随本次前进就是漏网——它不会失败，只会继续拿旧画面比对。
+「断言容差过了」不等于核对完成；容差内的变化用 `--stale-check <spec...>` 逐张复核。规则本体见
+AGENTS.md 硬规则「视觉门禁卫生」，本节是它的可执行口径。
 
 ## 容差调整
 

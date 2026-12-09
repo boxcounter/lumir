@@ -4,7 +4,8 @@
 #
 # 用法：
 #   scripts/gate.sh          # quick：fmt + clippy + cargo test + bindings 漂移 + gen/schemas 漂移
-#                            #        + tsc（根/视觉/单测）+ 单测 + perf 夹具测试 + acceptance 契约/自测
+#                            #        + tsc（根/视觉/单测）+ 单测 + 视觉入口参数自测
+#                            #        + perf 夹具测试 + acceptance 契约/自测
 #                            #        + docs-check + openspec validate
 #   scripts/gate.sh visual   # quick + 视觉套件隔离断言 + 视觉回归（默认 LUMIR_VISUAL_PORT=4273 隔离端口）
 #   scripts/gate.sh all      # visual + 性能合同（release 构建，首次分钟级；本地无滚动基线时
@@ -129,6 +130,10 @@ fi
 # include 里，根 tsc 覆盖不到它）。
 run_gate tsc-unit pnpm exec tsc -p tests/unit/tsconfig.json
 run_gate unit-tests node tests/unit/run.mjs
+# 视觉入口脚本的参数处理自测：--update-all / --stale-check 的「必须带 spec 过滤器」与结构模式
+# 拒绝，是「带防线刷新基线」的前提（容差内过期基线只有 all 语义刷得到）。纯 bash 参数层，
+# 不构建、不起浏览器、不动基线；入口与 CI visual.yml 的同名步骤一致（node --test 同一文件）。
+run_gate visual-cli-tests node --test scripts/visual/run.test.mjs
 # perf 脚本的机器夹具层，一条 gate 跑三个文件：
 #   - memory.test.mjs：常驻内存归因污染判定（resident-memory 门禁读数可信度的前提）；
 #   - keypress-startup.test.mjs：keypress-to-paint 的注入起点门禁时序（readyState complete 但产品
