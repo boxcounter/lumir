@@ -1,5 +1,5 @@
 import type { syntaxTree } from "@codemirror/language";
-import type { Line } from "@codemirror/state";
+import type { Line, Text } from "@codemirror/state";
 
 // @lezer/common 不是直接依赖（见 lists.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
 type Node = ReturnType<typeof syntaxTree>["topNode"];
@@ -52,3 +52,93 @@ export function hasQuoteAncestor(node: Node): boolean {
   for (let p = node.parent; p; p = p.parent) if (p.name === "Blockquote") return true;
   return false;
 }
+
+/** 一行的**容器前缀**长度（字符数）：按容器链由外向内剥掉每一段的列表项内容缩进与每一层引用
+ *  标记（CommonMark §5.1 / §5.2：引用标记 = 至多 3 个空格 + `>` + 一列分隔符；列表项的续行要
+ *  缩进到项内容列），返回容器内容在本行的起点（change fix-container-block-geometry-dec09）。
+ *  消费者：容器里块级结构的源码切片——代码块行的前缀隐藏、块级公式交 KaTeX 前剥前缀——与
+ *  渲染层的竖线 / 内距共用 `containerChainAt` 同一份链。
+ *
+ *  - 列别按 4 列制表位展开（与 lists.ts 的 lazy 判据同口径）；tab 横跨边界时整个吃掉（字符
+ *    不可拆，余下的列数在源码切片里不可表达）。
+ *  - 某一层的 `>` 缺席（lazy 续行）时停在该处：余下的是段落续行文本，不是前缀。 */
+export function containerPrefixLength(doc: Text, line: Line, chain: ContainerChain): number {
+  const text = line.text;
+  let pos = 0;
+  let col = 0;
+  const ws = () => text[pos] === " " || text[pos] === "\t";
+  const advance = () => {
+    col += text[pos] === "\t" ? 4 - (col % 4) : 1;
+    pos++;
+  };
+  for (let k = 0; k < chain.quotes.length; k++) {
+    const item = chain.items[k];
+    if (item) {
+      const target = itemContentColumn(doc, item);
+      while (pos < text.length && ws() && col < target) advance();
+    }
+    let spaces = 0;
+    while (pos < text.length && text[pos] === " " && spaces < 3) {
+      advance();
+      spaces++;
+    }
+    if (text[pos] !== ">") return pos;
+    advance();
+    if (ws()) advance();
+  }
+  return pos;
+}
+
+/** 列表项内容列（绝对列，制表位展开）：项首行 marker 之后 1–4 个空白之后的那一列；marker 后
+ *  没有内容或空白超过 4 列时取 marker 之后一列（CommonMark §5.2 的规则 2 / 3）。 */
+function itemContentColumn(doc: Text, item: Node): number {
+  const mark = item.getChild("ListMark");
+  if (!mark) return 0;
+  const line = doc.lineAt(mark.from);
+  const text = line.text;
+  let col = 0;
+  for (let i = 0; i < mark.to - line.from; i++) col += text[i] === "\t" ? 4 - (col % 4) : 1;
+  const markEnd = col;
+  let i = mark.to - line.from;
+  while (i < text.length && (text[i] === " " || text[i] === "\t")) {
+    col += text[i] === "\t" ? 4 - (col % 4) : 1;
+    i++;
+  }
+  if (i >= text.length || col - markEnd > 4) return markEnd + 1;
+  return col;
+}
+
+/** 容器（引用 / callout / 列表项内的引用）里的块级公式（math.ts 的 mathBlockSet 是消费者；放在本模块
+ *  是因为 math.ts 的参数属性构造器挡着零 DOM 单测，见 tests/unit/container-prefix.test.ts）（change fix-container-block-geometry-dec09）：
+ *  每行先剥掉容器前缀（`containerPrefixLength`，与渲染层同一份容器链），再交 KaTeX——此前
+ *  `> $` / `> x = y` / `> $` 把 `>` 当成公式源码，渲染成比较运算符。块级 replace 从首行
+ *  **行首**起（首行 `$` 之前只有容器前缀时），不留只剩前缀的残行，块级容器包装因此按整行包住它。
+ *  首行 `$` 前还有正文、或不在容器里时返回 null（走原路径）。 */
+export function containerMathSource(
+  doc: Text,
+  tree: Tree,
+  span: { readonly from: number; readonly to: number },
+): { from: number; source: string; raw: string } | null {
+  const first = doc.lineAt(span.from);
+  const chain = containerChainAt(tree, first);
+  if (chain.quotes.length === 0) return null;
+  if (containerPrefixLength(doc, first, chain) !== span.from - first.from) return null;
+  const last = doc.lineAt(span.to);
+  const parts: string[] = [];
+  let openAt = -1;
+  let closeAt = -1;
+  let offset = 0;
+  for (let n = first.number; n <= last.number; n++) {
+    const line = doc.line(n);
+    const cut = Math.min(containerPrefixLength(doc, line, containerChainAt(tree, line)), line.length);
+    const body = line.text.slice(cut);
+    if (n === first.number) openAt = offset + (span.from - line.from - cut);
+    if (n === last.number) closeAt = offset + (span.to - line.from - cut);
+    parts.push(body);
+    offset += body.length + 1;
+  }
+  const stripped = parts.join("\n");
+  const raw = stripped.slice(openAt, closeAt);
+  return { from: first.from, source: raw.slice(2, -2), raw };
+}
+

@@ -1359,7 +1359,15 @@ class ListLayout {
    *  `body × unit`，与该项真续行的内容列同一份写值；组未就绪时不写（变量 fallback 0，就绪后
    *  下一次 build 收敛）。 */
   private containerOffsets(view: EditorView, line: Line, decorations: Range<Decoration>[]): void {
-    if (!this.units) return;
+    const style = this.containerCtxStyle(view, line);
+    if (style !== "") decorations.push(Decoration.line({ attributes: { style } }).range(line.from));
+  }
+
+  /** 同一份 `--lp-ctx<k>` 写值给块级容器包装用（change fix-container-block-geometry-dec09）：容器里的
+   *  代码块 / 表格 / 块级公式由 livePreview 的 BlockWrapper 平移，包装元素不是行、拿不到行装饰上的
+   *  变量，因此按块首行向本插件取同一份像素值（`body × unit`），MUST NOT 另算一份。 */
+  containerCtxStyle(view: EditorView, line: Line): string {
+    if (!this.units) return "";
     const chain = containerChainAt(this.tree, line);
     const style: string[] = [];
     chain.items.forEach((item, k) => {
@@ -1368,7 +1376,7 @@ class ListLayout {
       if (!group) return;
       style.push(`--lp-ctx${k}:${group.body * this.units![Math.min(group.depth, 3) - 1]}px`);
     });
-    if (style.length > 0) decorations.push(Decoration.line({ attributes: { style: style.join(";") } }).range(line.from));
+    return style.join(";");
   }
 
   private build(view: EditorView) {
@@ -1461,8 +1469,11 @@ class ListLayout {
   }
 }
 
+/** 列表布局插件本体：livePreview 的块级容器包装经 `view.plugin(listLayoutPlugin)` 取 `--lp-ctx<k>`。 */
+export const listLayoutPlugin = ViewPlugin.fromClass(ListLayout, { decorations: plugin => plugin.decorations });
+
 export const listDecorations: Extension = [
-  ViewPlugin.fromClass(ListLayout, { decorations: plugin => plugin.decorations }),
+  listLayoutPlugin,
   EditorView.domEventHandlers({
     input(event, view) {
       // WKWebView 候选提交可能走 insertText（isComposing:false）且不发 compositionend。

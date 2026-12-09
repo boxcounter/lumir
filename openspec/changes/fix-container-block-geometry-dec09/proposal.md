@@ -17,8 +17,8 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 ## What Changes
 
 - MODIFIED `editor-live-preview`「Markdown 渲染保真」第 3 项：容器平移不变量补 (j) —— 容器里的围栏代码块、表格与块级公式 SHALL 以容器内容左缘为块左缘；「已知边界」其二收窄到只剩 mermaid；新增一条 Scenario。
-- 实现（`src/preview/**`，触像素语义）：块级 wrapper / widget（代码块横滚容器、表格 grid、块级公式 widget）按所在容器链的内容左缘偏移——复用 `containers.ts` 的 `containerChainAt` 与 `livePreview.ts` 的 `quoteLineDecoration` 同一份链 / 同一份「竖线 + 内距」变量（`--lp-quote-bar` / `--lp-inset-*`），MUST NOT 另写一份偏移；块级公式的词法 span 在容器内剥掉 `>` 前缀后再交 KaTeX。
-- 属性测试：`tests/visual/scenes/quote-list-geometry.spec.ts` 新增 B1（7 容器 × 3 块级结构 × 三主题 × 默认 / +1 字号档）与 B 链（复用 `chains()` / `wrapChain()`，链最内层放块级结构）；`playwright.config.ts` 把本 spec 列入 `webkit-realua` 的 testMatch。
+- 实现（`src/preview/**`，触像素语义）：容器里的代码块 / 表格 / 块级公式外面包一层 BlockWrapper（`livePreview.ts` 的 `containerBlockWrappers`，`Prec.lowest` 保证包在代码块 / 表格既有 slot 之外）：`padding-left` = 最内层内容左缘，每层竖线与 callout 底色画在包装的 `::before`（z-index -5，低于代码块底板与选区层，不建层叠上下文）。几何与颜色和行装饰共用 `chainColumns`（同一份 `containerChainAt` 链、`--lp-quote-bar` / `--lp-inset-*` / `barColor`），列表项正文列的像素值经 `listLayoutPlugin.containerCtxStyle` 取 ListLayout 的同一份写值。块内的行加 `cm-lp-quote-inblock`，只保留文字色 / 字号档、去掉自己的竖线与内距；代码块首行之后的行整段隐藏容器前缀（光标驻留时显露）。块级公式：`containers.ts` 的 `containerPrefixLength` / `containerMathSource` 逐行剥掉容器前缀再交 KaTeX，块级 replace 从首行行首起。
+- 属性测试：`tests/visual/scenes/quote-list-geometry.spec.ts` 新增 B1–B4（7 容器 × 3 块级结构 × 三主题 × 默认 / +1 字号档：块左缘、块旁竖线同 x 同色、块盒不越过阅读栏且块内横滚、块内源码不带前缀）、B 链（复用 `chains()` / `wrapChain()`）与 B5（块源码显露）；`playwright.config.ts` 把本 spec 列入 `webkit-realua` 的 testMatch；单测 `tests/unit/container-prefix.test.ts`（容器前缀剥离、公式源码）。
 
 ## Non-goals
 
@@ -35,7 +35,7 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 
 ## 待裁（Alex / lead）
 
-- **修复实现触 `src/preview/**` 像素语义**：本任务 worker 为中档；按派发口径，修复前先报 lead 定 reviewer 档位再实现（本 change 当前只含合同 + 红测试，无实现）。
+- **修复实现触 `src/preview/**` 像素语义**：已由强档 worker 实现（编排方派发），reviewer 档位由编排方定。
 - 像素基线：实现后核「容器内块级结构」是否出现在既有整页 / 元素基线里；有预期变化时先侧拍送 Alex（`.local/reviews/test-container-block-geometry-dec09/`），再 `--update`。
 
 ## 节点 2：归档记录（实现完成后填写）
