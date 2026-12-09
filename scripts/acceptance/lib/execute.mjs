@@ -10,7 +10,7 @@ import { appendFile, open, readdir, readFile, rm, stat, writeFile } from "node:f
 import os, { tmpdir } from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
-import { coordsSpace, findNode, hasEditorAncestor, nextSiblingNode, nodeName, parseNodes, windowBounds } from "./ax.mjs";
+import { coordsSpace, findNode, nextSiblingNode, nodeName, parseNodes, uiNodes, windowBounds } from "./ax.mjs";
 import { clickNativeMenuItem } from "./native-menu.mjs";
 import {
   attachRelaunchedBundle,
@@ -3233,10 +3233,8 @@ export async function runScenario(ctx, scenario) {
       // 子节点，同一串文字既在正文里也在编辑器 value 里——真机 882 的现场（撤回后 composer
       // 里的原文被当成 transcript 里的消息，`present:false` 恒红）。同理，节点在场性一旦
       // 被编辑器内容命中，`present:true` 也会恒绿。判据收窄到「UI 节点」，编辑器内容经
-      // `AXTextArea` 的 value 判。
-      const candidates = ax.nodes.filter(
-        (n) => !(n.role === "AXStaticText" && hasEditorAncestor(ax.nodes, n)),
-      );
+      // `AXTextArea` 的 value 判。过滤本体在 `ax.mjs` 的 `uiNodes`（drag 共用同一份）。
+      const candidates = uiNodes(ax.nodes);
       const hit = findNode(candidates, { role: spec.role, name: spec.name, nth: spec.nth ?? 0 });
       const what = `${spec.role ?? "任意角色"}${spec.name ? ` name≈${spec.name}` : ""}`;
       if (hit) {
@@ -5716,7 +5714,10 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // target 两种形态（窗口局部点空间，mode=ax 的 bbox）：
       //   1. `{role,name|any,nth}`：节点 bbox 中心（target.dx0/dy0 给 0..1 偏移）；
       //   2. `{x,y}`：窗口局部坐标。
-      const fg = await tryForeground(cu, p, { retries: step.retries ?? 4 });
+      // `ctx.tryForeground` / `ctx.injectDrag` 是可注入替身（与 `window.moved` 的判红分类同一口径，
+      // 见 `classifyWindowDragFailure` 的注释）：自测用假拖拽验「节点形态落到哪个点」，真实跑批不设这两个
+      // 字段，取下面两个实现。MUST NOT 把注入面扩到其它动作——它们没有「注入点是否对」这类判据。
+      const fg = await (ctx.tryForeground ?? tryForeground)(cu, p, { retries: step.retries ?? 4 });
       if (!fg.frontmost) {
         throw new Error(
           `drag 需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）：真鼠标拖拽会落到最上层那扇窗上，` +
@@ -5733,10 +5734,16 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           // 窗口局部坐标直给（M236：标题栏标识块这类不一定有 AX bbox 的展示元素）
           local = { x: t.x, y: t.y };
         } else {
+          // 节点形态的解析排除**编辑器内部文本**（`uiNodes`，与 `node` 断言同一份过滤）：
+          // CodeMirror 把正文拆成 `AXStaticText` 子节点，正文里恰好有一行与目标同名时，按名字
+          // 取「文档序第一个」会拿到编辑器内的那个——落点被拖到正文上，而断言还以为拖的是
+          // 候选行 / 列表行（2026-12-09 的 866 现场：`^notes/alphabet\.md$` 第 0 个命中是编辑器
+          // 内的 index 223）。消费方：866（wikilink 候选行）。
+          const nodes = uiNodes(ax.nodes);
           const node =
             t.any !== undefined
-              ? findByAny(ax.nodes, { role: t.role, any: t.any, nth: t.nth ?? 0 })
-              : findNode(ax.nodes, { role: t.role, name: t.name, nth: t.nth ?? 0 });
+              ? findByAny(nodes, { role: t.role, any: t.any, nth: t.nth ?? 0 })
+              : findNode(nodes, { role: t.role, name: t.name, nth: t.nth ?? 0 });
           if (!node?.bbox) throw new Error(`drag：找不到带 bbox 的节点 ${JSON.stringify(t)}`);
           local = { x: node.bbox.x + node.bbox.w * (t.dx0 ?? 0.5), y: node.bbox.y + node.bbox.h * (t.dy0 ?? 0.5) };
         }
@@ -5750,7 +5757,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
             throw new Error(`drag：算出的屏幕点 ${JSON.stringify(pt)} 落在窗口 (${bounds.x},${bounds.y} ${bounds.w}×${bounds.h}) 之外`);
           }
         }
-        const out = await injectDrag(from, to);
+        const out = await (ctx.injectDrag ?? injectDrag)(from, to);
         // 通道自报落盘（REVIEW.md 「证据没落盘」条：证据要落成可 ls 的文件，别只在终端跑过）——
         // 这三个 swift 通道的动作只回一行文本，落进 steps.md 才能复盘「frontmost 是谁 / 点在哪」。
         evidence.record({ kind: "note", text: `drag 自报：${out}` });

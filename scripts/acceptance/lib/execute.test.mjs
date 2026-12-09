@@ -22,7 +22,7 @@ import test from "node:test";
 
 import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
-import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, windowBounds, windowDirectory } from "./ax.mjs";
+import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
 import { InfraError, repoRoot, secondVaultDir } from "./util.mjs";
 
@@ -4702,6 +4702,65 @@ test("classifyWindowDragFailure 纯函数：控制 Δ 达标 → FAIL，未达�
   assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 80 }), "FAIL");
   assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 7 }), "INVALID");
   assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 8 }), "FAIL", "阈值 8pt 含界");
+});
+
+/** 编辑器内部文本与 UI 节点同名时的快照（866 P3-2 的形态）：候选行在 AXList 下，正文里也有一行
+ *  同名文本挂在 AXTextArea 下。位置都写成窗口局部点，`readAxForScreenPoint` 因此一次就收。 */
+const AX_SAME_NAME_DUMP = [
+  "- app: Lumir",
+  "- pid: 0",
+  "- element_count: 5",
+  "- captured_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+  "- coords: bbox `@x,y w×h` are WINDOW-LOCAL POINTS (origin = window top-left, 1:1 points)",
+  "- [219] AXTextArea = \"notes/alphabet.md\" @100,100 400×300 actions=[AXPress]",
+  "  - [223] AXStaticText = \"notes/alphabet.md\" @110,120 129×18 actions=[AXPress]",
+  "- [233] AXList (筛选) @393,184 226×265 actions=[AXPress]",
+  "  - [234] AXStaticText (notes/ alphabet.md) @397,60 218×27 actions=[AXPress] help=\"notes/alphabet.md\"",
+].join("\n");
+
+test("uiNodes：编辑器内部的 AXStaticText 不算 UI 节点，AXTextArea 本身与列表行保留", () => {
+  const nodes = parseNodes(AX_SAME_NAME_DUMP);
+  const ui = uiNodes(nodes);
+  assert.equal(nodes.length, 4, "快照应解析出 4 个节点（窗口/编辑器/正文/列表/行）");
+  assert.ok(
+    !ui.some((n) => n.role === "AXStaticText" && n.index === 223),
+    "AXTextArea 的后代 AXStaticText 必须被排除（正文里同名的文本不是 UI 节点）",
+  );
+  assert.ok(ui.some((n) => n.index === 234), "列表行是 UI 节点，必须保留");
+  assert.ok(ui.some((n) => n.role === "AXTextArea"), "AXTextArea 本身不是「编辑器内部文本」，必须保留（场景 53 的 drag 目标就是它）");
+});
+
+test("drag 的节点形态排除编辑器内部同名文本（866 P3-2）：落点取候选行中心，不取正文里的同串", async () => {
+  const root = tmpRoot("drag-node-editor-internal");
+  useTmpEnv(root);
+  const injects = [];
+  const cu = { state: async () => ({ text: AX_SAME_NAME_DUMP, image: null }) };
+  const ctx = stubCtx(root, {
+    cu,
+    injectDrag: async (from, to) => {
+      injects.push({ from, to });
+      return "mode=5 target=514,113 frontmost=lumir";
+    },
+    tryForeground: async () => ({ frontmost: true, frontPid: 0, method: "already-frontmost", attempts: [] }),
+  });
+  const { status } = await runScenario(ctx, {
+    id: "drag-node-editor-internal",
+    item: 0,
+    title: "拖候选行",
+    file: path.join(root, "drag-node-editor-internal.md"),
+    steps: [{ name: "拖行", do: "drag", target: { role: "AXStaticText", name: "^notes/alphabet\\.md$" }, dx: 0, dy: 0 }],
+  });
+  assert.equal(status, "PASS", "拖拽步骤本身不该判红");
+  assert.equal(injects.length, 1, "只应注入一次拖拽");
+  // 反向必红：不过滤时按名字命中的正是编辑器内的同串（落点会变成窗口 (110+64.5, 120+9) = (174.5,129)
+  // → 屏幕 (182.5,169)）——把 uiNodes 从 drag 解析里去掉，下面那条 deepEqual 立刻判红。
+  assert.equal(
+    findNode(parseNodes(AX_SAME_NAME_DUMP), { role: "AXStaticText", name: "^notes/alphabet\\.md$" })?.index,
+    223,
+    "未过滤时首个命中必须是编辑器内部节点（这条是上面断言的变异体对照）",
+  );
+  // 候选行 234 的中心：窗口局部 @397,60 218×27 → (506, 73.5) → 加窗口原点 (8,40) = (514, 113.5)
+  assert.deepEqual(injects[0].from, { x: 514, y: 113.5 }, "落点必须是候选行中心；编辑器内 index 223 的中心是 (182.5,169)，命中它即为回归");
 });
 
 test("window.moved 静态校验：moved:true 必带 control、control 与 target 同点判红、moved:false 带 control 判红", () => {

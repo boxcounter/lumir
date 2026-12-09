@@ -6,18 +6,29 @@
 # 指针事件序与剪贴板权限面只有真机能证。
 #
 # 坐标口径（MUST 保持）：md / code 的行号数字**不在 AX 树里**（场景 56 的已登记边界），因此
-# 右键落点取 `AXTextArea` bbox 的比例偏移（execute.mjs 的 click：px = bbox.x + w*dx）。两模式
-# 的 gutter 落点不同，**不能共用一份系数**：
-#   · md：gutter 贴在正文列左缘。`dx: -0.015` 落在正文列左缘之外约 1.5% 宽处（gutter 宽约
-#     16–24px）；`dy: 0.01` 落在正文顶部留白，对应第 1 行。
+# 右键落点只能按**比例**给（execute.mjs 的 click：px = bbox.x + w*dx，dx/dy 是节点 bbox 的比例）。
+# 两模式的 gutter 落点不同，**不能共用一份系数**，而且两模式的锚节点也不同：
+#   · md：gutter 贴在正文列左缘。落点锚 `AXTextArea`，`dx: -0.015` 落在正文列左缘之外约 1.5%
+#     宽处（gutter 宽约 16–24px）；`dy: 0.01` 落在正文顶部留白，对应第 1 行。md 的
+#     `AXTextArea` bbox 在两个驱动上一致（2026-12-06 旧驱动与 2026-12-09 DSH 驱动实测都是
+#     @577,259 1297×1065），这条系数因此保持不动。
 #   · code：gutter 钉在编辑器面板左缘（`src/editor.ts` 的 code grid 里 `.cm-gutters` 是
-#     `justifySelf: start`，md 的 gutter 则在 col 1 里 `justifySelf: end` 贴正文列）。两者之间
-#     隔着整个 col 1 的剩余空白——md 的 -0.015 在 code 模式落进空白，弹 WKWebView 原生菜单
-#     （Look Up / Translate），后续键入被菜单吃掉。1200×800 定窗的实测快照：AXTextArea
-#     @577,72 1297×1251（截图 2048×1365），code gutter 首个行号中心约 (432,145) ⇒
-#     `dx: (432-577)/1297 ≈ -0.112`、`dy: (145-72)/1251 ≈ 0.058`。
-# 两轴都是比例而不是像素，不随字号 / 行高 / 窗口缩放漂（系数依赖定窗的栏宽；套件每场都把窗口
-# 钉回 1200×800，见 README 的「窗口几何的确定性」）。
+#     `justifySelf: start`，md 的 gutter 则在 col 1 里 `justifySelf: end` 贴正文列）。**code 模式的
+#     `AXTextArea` bbox 口径随驱动而变**：旧驱动给正文列（@577,72 1297×1251），DSH 驱动给整个右
+#     pane（@437,72 1611×1251，见 2026-12-09/707-gutter-copy/ax/03-*.txt:231）。任何 bbox 比例都
+#     只能命中其中一边——旧系数 -0.112 在 DSH 上落到 437-180≈257px 的空白里（连正文都不在，
+#     更别说 gutter），而正比例在旧驱动上又落进正文。因此 code 的落点改锚**窗口根节点**
+#     `AXScrollArea`：两个驱动都把它报成整窗 bbox（mode=full：2026-12-09 与 2026-12-06 的 dump
+#     都是 @0,0 2048×1365；mode=ax 是 @0,0 1200×800），比例因此等价于**窗口比例**，与 bbox 口径
+#     无关。
+#     `dx: 0.205` / `dy: 0.108` = 定窗 1200×800 下实测的 gutter 首行落点 (420,148) 截图 px
+#     （= 窗口 246,87 点）：首行行号字形在 x 419–430 / y 138–158（2026-12-09 的
+#     `shots/03-code-起点-gutter-常驻.jpeg` 逐像素量取），gutter 单元格约 x 404–437——420 取在
+#     单元格中部、离左右两缘各约 17px；码行正文从 x≈513 起，落点没有碰到正文。
+# 两轴都是比例而不是像素，不随截图密度 / 窗口缩放漂（系数依赖定窗的窗口布局：侧栏宽度与
+# 「code 模式 gutter 在面板左缘」这条样式合同；套件每场都把窗口钉回 1200×800，见 README 的
+# 「窗口几何的确定性」）。**侧栏宽度或 code 模式 gutter 位置变了要按新截图重标**——判红形态是
+# 剪贴板没被改写（右键落进正文 / 空白）或弹出原生菜单（落进正文外空白）。
 #
 # 覆盖边界（如实登记）：剪贴板**权限拒绝**无法在真机稳定造出（系统授权框不可脚本化），那一面由
 # chromium 场景以 `Clipboard.writeText` 拒绝注入覆盖。`⌥G` 是 **editor 作用域**命令：`do: open`
@@ -85,7 +96,7 @@ steps:
 
   - name: 右键 code gutter 首行（code 的 gutter 钉在面板左缘，系数与 md 不同——见文件头）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板是 vault 相对路径 + 第 1 行（与 md 同一口径）
         clipboard: { exact: "block-copy.txt:1" }
@@ -144,7 +155,7 @@ steps:
 
   - name: 右键外部只读文档的 gutter 首行（外部文件同样是 code 模式，系数同上）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板是**绝对路径** + 第 1 行（MUST NOT 改写成 vault 相对路径）
         clipboard: { exact: "/etc/hosts:1" }
@@ -234,7 +245,7 @@ steps:
 
   - name: 右键 code 的临时 gutter 首行（code 系数与 md 不同——见文件头）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板逐字 = 路径 + 第 1 行
         clipboard: { exact: "block-copy.txt:1" }

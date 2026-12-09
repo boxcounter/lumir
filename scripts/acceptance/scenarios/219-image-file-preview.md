@@ -33,7 +33,7 @@ steps:
     expect:
       - shot: 图片标签
       - label: 查看面里那张图带非零几何读数（不可见的图在 AX 里也有节点行，所以判几何不判文本）
-        ax: { has: "/AXImage \\(image-tab-preview\\.png\\) @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
+        ax: { has: "/AXImage \\(image-tab-preview\\.png\\).*? @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
       - label: 标签出现且标题是文件名（「关闭 …」是标签关闭钮的读屏名）
         ax: { has: "关闭 image-tab-preview.png" }
       - label: 不再出现「暂不支持预览」（上一拍的 PDF 覆盖层已被撤下）
@@ -58,7 +58,7 @@ steps:
       - label: 遮罩已退场（标签栏回到 AX 树里）
         ax: { has: "关闭 image-tab-preview.png" }
       - label: 图片仍在查看面里
-        ax: { has: "/AXImage \\(image-tab-preview\\.png\\) @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
+        ax: { has: "/AXImage \\(image-tab-preview\\.png\\).*? @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
       - shot: 关闭遮罩后
 
   - name: 在图片标签上按 ⌘S（连按两次，换一次丢键的容错）
@@ -91,7 +91,7 @@ steps:
     target: { role: AXButton, name: "^image-tab-preview\\.png$" }
     expect:
       - label: 回到图片标签（查看面重新装载后仍有非零几何读数）
-        ax: { has: "/AXImage \\(image-tab-preview\\.png\\) @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
+        ax: { has: "/AXImage \\(image-tab-preview\\.png\\).*? @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
       - label: 标签数没有增长成两条同名标签（点已打开的图 = 切换到既有标签）
         ax: { count: { pattern: "关闭 image-tab-preview.png", exact: 1 } }
 
@@ -106,7 +106,7 @@ steps:
       - label: 图片标签恢复（回到原 pane 的原位置）
         ax: { has: "关闭 image-tab-preview.png" }
       - label: 恢复后成为前台时自动装载并显示图片（MUST NOT 恢复成空标签）
-        ax: { has: "/AXImage \\(image-tab-preview\\.png\\) @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
+        ax: { has: "/AXImage \\(image-tab-preview\\.png\\).*? @\\d+,\\d+ [1-9]\\d*×[1-9]\\d*/" }
       - label: 同一会话里的文档标签也回到标签栏
         ax: { has: "关闭 image-tab-note.md" }
 
@@ -135,6 +135,10 @@ teardown:
 - **几何读数而不是文本存在性**：不可见的图在 AX 文本里照样有节点行（M178 的 finding），
   所以「图已显示」判的是节点行里的 `@x,y w×h` 非零。图片的 AX 名取 `alt`，而查看面的 `alt`
   就是 vault 相对路径（与内联图取引用原文同一条口径）——因此正则锚在 `AXImage (文件名)` 上。
+- **`AXImage (…)` 与 `@x,y` 之间的 `.*?` 是驱动容差（2026-12-09 驱动批次）**：DSH 驱动在
+  两者之间多渲染 `URL: data:image/png;base64,…`（旧驱动没有），钉死 `) @` 相邻会让四条几何断言
+  命中 0 次（现场 2026-12-09/219-image-file-preview/ax/03-*.txt:238）。`.*?` 不跨行，判据仍只在
+  **同一节点行**内成立；`[1-9]\d*×[1-9]\d*`（非零几何）逐字未变。
 - **遮罩打开判「标签栏消失」**：遮罩是 `aria-modal` 的 dialog，打开时 AX 作用域收到模态子树；
   比「放大图几何读数」更稳（后者要写死窗口尺寸推导出的坐标，窗口尺寸一变就假红）。
 - **⌘S 判磁盘事实**：图片会话没有落盘基准（结构保证），但真机上唯一可信的判据是「文件没变」——
