@@ -48,8 +48,18 @@ Web Search / Fetch 的**成功**链路目前在真机验收层只验到「dev �
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待实现 | 〔commit hash〕 |
-| released | 否：本批不打包 | 〔—〕 |
-| machine PASS | 否：待门禁 | 〔GATE RESULT 原文行 + 退出码〕 |
-| native PASS | 否：待 lead 真机批 | 〔场景 913 + .local/acceptance/... 的 status.txt〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
+| implemented | 是 | 分支 `add-acceptance-web-build-dec09`：`2f49a808` + 真机首跑修正 `224aa418`（基线 master `d794e495`）；合并 `987127b6` |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | 作者 tip `224aa418`：quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；评审 r1 当场复跑同读数，另 `check-suite.sh` 451/451、`run.mjs --check` 343 场景、`web-production-check.sh` exit 0 |
+| native PASS | 是 | 场景 913 真机 PASS（lead 2026-12-09 13:20；`.local/acceptance/2026-12-09-913/913-harness-web-synthetic-backend-switch/status.txt` 副本；桩 kind 计数见 tasks 5.6） |
+| archived | 见归档后 | — |
+
+**归档前（五要件）** — 2026-12-09：
+
+1. **方案已批准**：Alex 2026-12-09 在批次收尾清单上答复「请你安排扩展。」，所批范围即本 proposal 的 What Changes（套件按场景构建 acceptance-web 并接合成 Web 桩，验证 Tavily / DeepSeek 成功路径与切后端）；实现期未扩 scope，未碰 `src-tauri/`。
+2. **独立 reviewer**：r1 clean / merge 绑 tip `224aa418`（`.local/reviews/add-acceptance-web-build-dec09/review-r1.md`），P1 / P2 无；P3-1 为协调提示（913 号仅在已撤回 change 的未合并分支 `impl-image-downscale-dec08` 上另有同号场景，该分支不会合入，master 无冲突）。
+3. **tasks**：全部勾选。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 行；首跑 FAIL 归测试 oracle 缺陷，不计产品 FAIL。
+5. **规格对账**：harness 1 条 MODIFIED；`validate --all --strict` 与 `openspec-archive-check` 门禁模式 PASS；归档队列条目唯一。
+
+**关联**：已归档 change `add-harness-web-tavily-dec08` 的 tasks 5.5 / 5.6 当时以 Alex「waive and archive」豁免真机成功路径；本 change 的场景 913 真机 PASS 补上了该证据（归档件不追溯改写，关联只记在此处与 backlog）。
