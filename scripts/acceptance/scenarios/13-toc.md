@@ -321,14 +321,15 @@ steps:
     expect:
       - label: 浮层已展开、焦点落在筛选框上
         ax: { has: "⌃N⌃P 选择" }
-      # 2026-11-25 真机轮订正：WKWebView 把 `aria-activedescendant` 指向的**游标行**报成 focused
-      # （实测 focused = `AXStaticText (第 3 节 标题) actions=[AXPress]`，筛选框本身不带该标记），
-      # 所以「focused 是 AXComboBox」这条在此态下恒不可达——它与 ARIA combobox 的焦点语义也相反：
-      # DOM 焦点在输入框上，AX 的 focused 标记落在被 activedescendant 指的那一行。判据改判
-      # 「focused 落在浮层条目（AXStaticText）上而不是编辑器」，「打开即可打字」由下一步的注入
-      # 回读（AXValue 逐字等于查询串，焦点不在输入框时字符会漏进别处）直接证明。
-      - label: 焦点在浮层的游标行上（AX 的 focused 跟 `aria-activedescendant` 走，不是筛选框）
-        ax: { focused: "AXStaticText" }
+      # 焦点判据（2026-12-09 驱动批次，按驱动侧的结论订正）：`aria-activedescendant` 指向的游标行
+      # **不**由驱动标记——驱动只保留焦点链的叶子，且 `selected` / `aria-selected` 属「不搬的字段」，
+      # 因此这里唯一可观测的 focused 节点是持焦的筛选框 `AXComboBox (筛选)`（2026-12-09/13-toc/ax/11-*.txt:419）。
+      # 「游标行是哪一条」改由**行为**判：下一步 `typeInNode` 的回读（Value 逐字等于查询串）证明
+      # 按键真的落在筛选框里，`Enter` 之后的标题链证明游标行就是被接受的那一条（结果集只剩一条时
+      # 游标即它；落错会给出别的链）。旧判据（「唯一 focused 是 AXStaticText」）钉的是 WKWebView 把
+      # activedescendant 记在被指行上的实现细节，驱动不保证、也不该由场景钉。
+      - label: 焦点在筛选框上（浮层持焦，打开即可打字）
+        ax: { focused: { role: "AXComboBox", name: "筛选" } }
 
   - name: 用筛选框把远端条目收成唯一一条（M507 通道：原生输入原子注入，不逐字符丢键）
     do: typeInNode
@@ -359,6 +360,9 @@ steps:
       # 现在钉「字段里有没有内容」：`Value:` 之后**跳过空白**再要求一个既不是 `@`（bbox 起点）
       # 也不是 `(`（focused 标记）的字符——空值两种形态（`Value:  @…` / `Value: (focused)`）
       # 都不命中，有值（如「第 2 节 标」）命中。产品没清空时这条如实判红（区分度不变）。
+      # 与场景 17 的同类修法同族（那里写 `not: /AXComboBox \(筛选\) Value: accept/`，判「值里不再
+      # 有查询串前缀」）；这里是它的强形式——不赌残留串恰好等于「查询串去掉最后一个字符」，而是要求
+      # 字段里**不留任何内容**，所以「只删掉一部分」也会判红。
       - label: 输入框已空（Value 字段里没有内容）；全选未生效时这里会是「第 2 节 标」的 Value
         ax: { not: "/AXComboBox \\(筛选\\) Value: +[^\\s@(]/" }
       - label: 结果集回到全量（大纲条目里重新出现第 2 节标题）
@@ -408,12 +412,14 @@ modeline 显示当前标题路径（兼作位置指示），点击它或按 ⌘�
   `(focused)`」（`/AXStaticText \(乙小节细节\).*\(focused\)/`）。
   **M199 实测推翻这条通道**：筛选输入框接管焦点后，`(focused)` 跟着 `aria-activedescendant` 跑，
   不再出现在「所有条目都没有标记」的旧形态里（AX dump：`.local/acceptance/2026-09-24/32-list-filter/ax/`）。
-  2026-11-25 真机轮补齐了这条映射的另一半：`aria-activedescendant` 挂在**持焦的输入框**上，但
-  WKWebView 把标记记在**被它指向的那一行**（实测 `focused` = `AXStaticText (第 3 节 标题)
-  actions=[AXPress]`，筛选框 `AXComboBox (筛选)` 自己不带该标记；现场
-  `.local/acceptance/2026-11-25-selector-accessibility-final/13-toc/ax/`）。因此「focused 是
-  AXComboBox」不是可达态，游标落点也不该靠 focused 标记判——它改用**派生证据**：modeline
-  指示段的标题链（见下一条）；「浮层还开着」这种恒真断言仍不足以承担它，链条串里的 `›` 分隔符才是判据。
+  2026-11-25 真机轮曾在 WKWebView 上读到「标记记在 `aria-activedescendant` 指向的那一行」这一形态
+  （`focused` = `AXStaticText (第 3 节 标题)`）。**2026-12-09 驱动批次订正**：那不是可依赖的
+  约定——驱动侧只保留焦点链的叶子，`selected` / `aria-selected` 归「不搬的字段」，于是唯一可观测的
+  focused 节点是持焦的 `AXComboBox (筛选)`（2026-12-09/13-toc/ax/11-*.txt:419），游标行本身没有
+  任何可读标记。因此「浮层刚打开」这一步只钉**焦点在筛选框**（`focused: {role: AXComboBox,
+  name: 筛选}`），游标落点一律走**派生证据**：`typeInNode` 的回读 Value（按键真的进了筛选框）
+  加 modeline 指示段的标题链（见下一条）；「浮层还开着」这种恒真断言不足以承担它，链条串里的
+  `›` 分隔符才是判据。
 - **⌃N / ⌃P 与 ↑↓ 等价，关闭后归还编辑器（M157；判据 M199 改写）**：浮层里这两条键与箭头共用同一份
   `move()`（`src/toc.ts` 的 onKeydown）。落点判据取**指示段的链条**：按完 ⌃N / ⌃P 后再按一次 `↓`
   （或直接）用 `Enter` 跳过去，断言链条落在目标那一条上——链条是光标的函数，且带 `›` 的链条串只可能
