@@ -632,8 +632,9 @@ pub enum ProviderPreset {
     /// 只支持 `anthropic_messages`（`{base}/v1/messages`，Base URL 不含 `/v1`）；请求恒带顶层
     /// 自动缓存字段（design D7）。
     Anthropic,
-    /// 任意 OpenAI 兼容端点（本地 Ollama / LM Studio、公司网关）：Base URL 必填才可用；
-    /// 允许空 Key（空 = 不发 `Authorization` 头）；缺省 wire 是 `chat_completions`。
+    /// 任意兼容端点（OpenAI 兼容的本地 Ollama / LM Studio、公司网关，或 Anthropic Messages
+    /// 兼容端点）：Base URL 必填才可用；允许空 Key（空 = 不发 `Authorization` / `x-api-key` 头）；
+    /// 缺省 wire 是 `chat_completions`。
     Generic,
     /// 验收专用的 fixture 驱动档（保留 id `mock`）：不经过 HTTP，wire 不消费。
     Mock,
@@ -722,8 +723,8 @@ impl ProviderPreset {
 /// **闭集合**：取值校验在 Rust 侧完成（与 [`ProviderPreset`] / [`PermissionMode`] 同一形态），
 /// 运行时拿到的必是三档之一。`Responses` 是缺省档——未写该键的既有配置行为逐字节不变。
 ///
-/// v1 仅 kimi 实现 `ChatCompletions`；deepseek 配该档在配置校验期回落 `Responses` 并告警
-/// （design D1 的 v1 范围），因此运行时装配点可以只按 kimi 建 chat 客户端。
+/// `ChatCompletions` 由 kimi 与 generic 消费（generic 的缺省档就是它）；deepseek 配该档
+/// 在配置校验期回落 `Responses` 并告警（design D1 的 v1 范围）。
 ///
 /// `Deserialize` 只服务设置 patch 的强类型契约（`settings::FieldEdit<WireApi>`）；装载期仍走
 /// [`WireApi::parse`] + preset 支持面判定，那条路径要产出点名 warning。
@@ -1216,8 +1217,9 @@ pub struct HarnessProviderConfig {
     pub models: Vec<HarnessModelSpec>,
     /// wire 方言（change add-harness-chat-completions-dialect，design D1）：缺省随 preset
     /// （kimi / deepseek / mock = `responses`，anthropic = `anthropic_messages`，
-    /// generic = `chat_completions`）；该预设不支持的档位（deepseek 的 chat、mock 的 chat、
-    /// anthropic 的 responses / chat）在校验期回落缺省 + warning。
+    /// generic = `chat_completions`）；该预设不支持的档位（deepseek / mock 的 chat、
+    /// kimi / deepseek / mock 的 anthropic_messages、anthropic 的 responses / chat）在校验期
+    /// 回落缺省 + warning。
     pub wire_api: WireApi,
     /// `anthropic_messages` 方言的缓存开关（可选键，缺省 `auto`；其它方言不消费）。
     pub prompt_cache: PromptCache,
@@ -3705,7 +3707,7 @@ fn validate_provider_entry(
                 "harness_provider_preset_missing",
                 Some(format!("{path}.preset")),
                 format!(
-                    "配置项 {path}.preset 缺失，按 generic 处理；请显式声明 kimi、deepseek、anthropic、generic 或 mock"
+                    "配置项 {path}.preset 缺失，按 generic 处理；请显式声明 kimi、deepseek、anthropic 或 generic"
                 ),
             );
             ProviderPreset::Generic
@@ -6305,27 +6307,86 @@ mod tests {
                 .clone()
         };
         // 两个 code 各有两条构造点（缺键 / 取值非法 / 非字符串），每条 message 都是用户可见枚举。
-        let preset_messages = [
-            warning_for("no-preset.preset 缺失"),
-            warning_for("bad-preset.preset 取值 \"ollama\" 非法"),
-            warning_for("bad-preset-type.preset 应为字符串"),
-        ];
-        for message in &preset_messages {
-            for preset in &presets {
-                assert!(
-                    message.contains(preset),
-                    "preset 诊断漏了 {preset}：{message}"
-                );
-            }
+        /// 从诊断 message 里抽出枚举片段并解析成集合：只判列表本身，成员名在句子别处
+        /// 出现不构成覆盖（REVIEW.md『断言等价于子串』条；r1 P3-2）。
+        fn enumeration(
+            message: &str,
+            head: &str,
+            tail: Option<&str>,
+        ) -> std::collections::BTreeSet<String> {
+            let start = message
+                .find(head)
+                .unwrap_or_else(|| panic!("诊断里找不到枚举引导语「{head}」：{message}"));
+            let from = start + head.len();
+            let end = match tail {
+                Some(tail) => {
+                    from + message[from..]
+                        .find(tail)
+                        .unwrap_or_else(|| panic!("诊断里找不到枚举收尾「{tail}」：{message}"))
+                }
+                None => message.len(),
+            };
+            message[from..end]
+                .split('、')
+                .flat_map(|part| part.split('或'))
+                .map(|member| member.trim().to_string())
+                .filter(|member| !member.is_empty())
+                .collect()
         }
-        let wire_messages = [
-            warning_for("bad-wire.wire_api 取值 \"websocket\" 非法"),
-            warning_for("bad-wire-type.wire_api 应为字符串"),
+
+        let all_presets: std::collections::BTreeSet<String> = presets.iter().cloned().collect();
+        // 缺 preset 的提示只该给出能声明到非保留 id 上的预设：mock 是保留 id（D904 会整条拒绝）。
+        let declarable_presets: std::collections::BTreeSet<String> = all_presets
+            .iter()
+            .filter(|preset| preset.as_str() != "mock")
+            .cloned()
+            .collect();
+        let preset_cases = [
+            (
+                warning_for("no-preset.preset 缺失"),
+                "请显式声明 ",
+                None,
+                declarable_presets,
+            ),
+            (
+                warning_for("bad-preset.preset 取值 \"ollama\" 非法"),
+                "（可选：",
+                Some("）"),
+                all_presets.clone(),
+            ),
+            (
+                warning_for("bad-preset-type.preset 应为字符串"),
+                "（可选：",
+                Some("）"),
+                all_presets.clone(),
+            ),
         ];
-        for message in &wire_messages {
-            for api in &wires {
-                assert!(message.contains(api), "wire_api 诊断漏了 {api}：{message}");
-            }
+        for (message, head, tail, expected) in &preset_cases {
+            assert_eq!(
+                &enumeration(message, head, *tail),
+                expected,
+                "preset 诊断的枚举片段与闭集合不符：{message}"
+            );
+        }
+        let wire_cases = [
+            (
+                warning_for("bad-wire.wire_api 取值 \"websocket\" 非法"),
+                "（可选：",
+                Some("）"),
+            ),
+            (
+                warning_for("bad-wire-type.wire_api 应为字符串"),
+                "（可选：",
+                Some("）"),
+            ),
+        ];
+        let expected_wires: std::collections::BTreeSet<String> = wires.iter().cloned().collect();
+        for (message, head, tail) in &wire_cases {
+            assert_eq!(
+                &enumeration(message, head, *tail),
+                &expected_wires,
+                "wire_api 诊断的枚举片段与闭集合不符：{message}"
+            );
         }
     }
 

@@ -45,8 +45,9 @@ models: Array<HarnessModelSpec>,
 /**
  * wire 方言（change add-harness-chat-completions-dialect，design D1）：缺省随 preset
  * （kimi / deepseek / mock = `responses`，anthropic = `anthropic_messages`，
- * generic = `chat_completions`）；该预设不支持的档位（deepseek 的 chat、mock 的 chat、
- * anthropic 的 responses / chat）在校验期回落缺省 + warning。
+ * generic = `chat_completions`）；该预设不支持的档位（deepseek / mock 的 chat、
+ * kimi / deepseek / mock 的 anthropic_messages、anthropic 的 responses / chat）在校验期
+ * 回落缺省 + warning。
  */
 wire_api: WireApi, 
 /**

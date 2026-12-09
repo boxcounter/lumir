@@ -372,22 +372,49 @@ function bindingUnion(file: string, typeName: string): string[] {
   return members;
 }
 
-test("配置诊断的预设 / 方言枚举覆盖闭集合的每一档（防再次漏档）", () => {
+/** 从文案里抽出「枚举片段」并解析成集合：只判列表本身，不判成员名在句子别处出现
+ *  （REVIEW.md『断言等价于子串』条；r1 P3-2 的变异体正是「列表删 generic 仍绿」——
+ *  「已按 generic 处理」这类正文用词会让子串判据失去区分度）。 */
+function enumerationOf(text: string, head: string, tail: string | null): Set<string> {
+  const start = text.indexOf(head);
+  assert.ok(start >= 0, `文案里找不到枚举引导语「${head}」：${text}`);
+  const from = start + head.length;
+  const end = tail === null ? text.length : text.indexOf(tail, from);
+  assert.ok(end >= 0, `文案里找不到枚举收尾「${tail}」：${text}`);
+  const fragment = text.slice(from, end);
+  assert.ok(fragment.length > 0, `枚举片段为空：${text}`);
+  return new Set(
+    fragment
+      .split(/、|或|,\s*|\s+or\s+/)
+      .map((member) => member.trim())
+      .filter((member) => member.length > 0),
+  );
+}
+
+test("配置诊断的预设 / 方言枚举片段等于对应闭集合（防漏档 / 防多档）", () => {
   const presets = bindingUnion("ProviderPreset.ts", "ProviderPreset");
   const wires = bindingUnion("WireApi.ts", "WireApi");
-  const enumerations = [
-    { key: "D903", members: presets, label: "缺 preset 诊断" },
-    { key: "D904", members: presets, label: "非法 preset 诊断" },
-    { key: "D908", members: wires, label: "装载期非法 wire_api 诊断" },
-    { key: "D934", members: wires, label: "保存被拒非法 wire_api 诊断" },
+  // 缺 preset 的提示只该给出能声明到非保留 id 上的预设：mock 是保留 id（迁移会给它和
+  // kimi / deepseek 自动补 preset；其它 id 声明 mock 会在下一次装载被 D904 整条拒绝）。
+  const declarablePresets = presets.filter((preset) => preset !== "mock");
+  const cases = [
+    { key: "D903", expected: declarablePresets, zhHead: "请显式声明 ", zhTail: null, enHead: "declare ", enTail: " explicitly" },
+    { key: "D904", expected: presets, zhHead: "可选 ", zhTail: null, enHead: "choose ", enTail: null },
+    { key: "D908", expected: wires, zhHead: "（可选 ", zhTail: "）", enHead: "(choices: ", enTail: ")" },
+    { key: "D934", expected: wires, zhHead: "（可选 ", zhTail: "）", enHead: "(choices: ", enTail: ")" },
   ] as const;
-  for (const { key, members, label } of enumerations) {
-    for (const lang of ["zh", "en"] as const) {
-      const text = COPY[key][lang];
-      for (const member of members) {
-        assert.ok(text.includes(member), `${label}（${key}/${lang}）漏了 ${member}：${text}`);
-      }
-    }
+  for (const item of cases) {
+    const expected = [...item.expected].sort();
+    assert.deepEqual(
+      [...enumerationOf(COPY[item.key].zh, item.zhHead, item.zhTail)].sort(),
+      expected,
+      `${item.key}/zh 的枚举片段与闭集合不符`,
+    );
+    assert.deepEqual(
+      [...enumerationOf(COPY[item.key].en, item.enHead, item.enTail)].sort(),
+      expected,
+      `${item.key}/en 的枚举片段与闭集合不符`,
+    );
   }
 });
 

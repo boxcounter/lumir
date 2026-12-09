@@ -2592,8 +2592,8 @@ const COPY_TABLE = {
     en: "The provider id is invalid (lowercase letters, digits, - and _ only; no dots; length-limited), so the entry was ignored: rename it and reload",
   },
   D903: {
-    zh: "该 provider 没写 preset，已按 generic 处理：请显式声明 kimi、deepseek、anthropic、generic 或 mock",
-    en: "This provider has no preset and was treated as generic: declare kimi, deepseek, anthropic, generic or mock explicitly",
+    zh: "该 provider 没写 preset，已按 generic 处理：请显式声明 kimi、deepseek、anthropic 或 generic",
+    en: "This provider has no preset and was treated as generic: declare kimi, deepseek, anthropic or generic explicitly",
   },
   D904: {
     zh: "preset 不是字符串或不是合法取值，或 mock 预设被用在非 mock 的 id 上，该 provider 已忽略：可选 kimi、deepseek、anthropic、generic、mock",

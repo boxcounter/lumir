@@ -824,7 +824,8 @@ pub fn send_preflight(config: &HarnessConfig) -> Result<(), CommandError> {
         return Ok(());
     }
     let name = config.provider.as_str();
-    // generic 允许空 Key（本地模型不发 Authorization 头，design Q9）；kimi / deepseek 要求 Key。
+    // generic 允许空 Key（本地模型不发 Authorization / x-api-key 头，design Q9）；
+    // kimi / deepseek / anthropic 要求 Key。
     if entry.preset.requires_api_key() && entry.api_key.trim().is_empty() {
         return Err(CommandError::new(
             "harness_api_key_missing",
