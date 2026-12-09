@@ -160,9 +160,13 @@ steps:
   - name: 再次聚焦 composer（保留的文本由下一步 replace 清掉）
     do: clickInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill-00" }
+  # 停指针的落点取**内容区里的编辑器**（AXTextArea nth 0）：此前停标题条上的标签
+  # （AXRadioButton 「harness-note.md」，bbox @255,13），落在套件「可点击安全带」上界 42pt
+  # 之外，hover 被拒、滚轮也救不回来（2026-12-10 sweep 的 868 现场）；编辑器中心是中性落点，
+  # 只把指针挪出 composer，语义不变。
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 输入共同前缀，打开十二项长列表
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
@@ -213,7 +217,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|/acc-skill-01" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 再次打开同一长列表
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
@@ -266,7 +270,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|/acc-skill-10" }
   - name: 移开指针，避免指针悬停改变高亮
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 逐字键入完整 Skill 名 acc-skill-05
     do: typeInNode
     # 定位正则必须同时命中**注入前**（保留值 "/acc-skill-10"）与**注入后**（"/acc-skill-05"）
@@ -307,7 +311,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|/acc-skill-05 x" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 打开 Shift+Arrow 对照候选
     do: typeInNode
     # 注入前保留值 "/acc-skill-05 x" 与注入后 "/acc-skill" 都命中这一条（子串）。
@@ -340,7 +344,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|^z$" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 打开 Ctrl+Shift 对照候选
     do: typeInNode
     # 同上：注入前保留值 "z"，注入后 "/acc-skill"。
@@ -371,7 +375,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|^z$" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 打开 Meta 对照候选
     do: typeInNode
     # 注入前是 Ctrl+Shift 段留下的 "z"，注入后是 "/acc-skill"——两态都要能解析。
@@ -400,7 +404,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 打开 Alt 对照候选
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
@@ -442,7 +446,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，确保候选从无 hover 的自动高亮状态打开
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 20% 窄 pane 打开长描述候选并保留几何现场截图
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
@@ -461,7 +465,7 @@ steps:
     target: { role: AXTextArea, name: "问点什么|/acc-skill" }
   - name: 移开指针，避免指针悬停改变高亮
     do: hover
-    target: { role: AXRadioButton, name: "^harness-note.md$" }
+    target: { role: AXTextArea, nth: 0 }
   - name: 键入 /tmp，唯一候选高亮即可接受
     do: typeInNode
     # 注入前是 20% 窄 pane 留下的 "/acc-skill"，注入后是 "/tmp"——两态都要能解析。
@@ -609,5 +613,12 @@ change `preserve-composer-across-sessions-nov26`（Alex 2026-11-26「采纳」�
 目标节点」）；随后 `typeInNode` 加 `replace: true`（先全选再注入），把保留值清掉再打字。
 这等价于旧假设的初始态，场景判据（候选、导航、ref、编辑器未变）一条未改；「新建会话保留输入区」
 这一行为本身由场景 878 判定，本场景不重复。
+
+## 停指针的落点（2026-12-10 更新，标题条 hover 被安全带拒绝）
+
+「移开指针」这类前置步此前停在标题条上的文档标签（AXRadioButton 「harness-note.md」），而该标签的
+bbox 在 y≈13——套件的「可点击安全带」上界是标题栏 42pt，真鼠标通道拒绝这个落点，滚轮也救不回来
+（2026-12-10 全量 sweep 的 868 第一个 hover 步就是这么红的）。改成停在内容区的编辑器
+（AXTextArea，节点序 0）：只把指针挪出 composer，不产生 hover UI，语义与判据都不变。
 
 所有 Skill 与描述均为合成 fixture，不读取真实配置或真实 vault。
