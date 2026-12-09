@@ -18,7 +18,7 @@ import { snapshotBody } from "../../lib/drive.mjs";
 import { screenshotSize } from "../../lib/execute.mjs";
 import { SYNTHETIC_INDEX_BASE, parseDshTree, renderSnapshot } from "./ax-render.mjs";
 import { TOOL_NAMES, convertImageToJpeg, createDriver } from "./driver.mjs";
-import { pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
+import { clampPointToWindow, pickTargetLine, pickTargetValue, subtreeFingerprint, treeFingerprint } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import * as programs from "./programs.mjs";
 import { retryWindowChanged } from "./retry.mjs";
@@ -167,6 +167,12 @@ test("快照重排：能力侧行 → 套件可解析的节点行（逐字段对
   assert.equal(synthetic.length, 1);
   assert.ok(synthetic[0][0] >= SYNTHETIC_INDEX_BASE);
   assert.equal(synthetic[0][1].elementId, null, "合成 index MUST NOT 冒充 elementId");
+
+  // nodeMap 带焦点叶子标记与全局 bbox：type_text 的 index 分支据此决定「已聚焦不点 /
+  // 未聚焦点可见交集」（2026-12-09 扫掠：50 / 100 的中心越窗、866 的选区被点没）。
+  assert.equal(nodes.get(7).focused, false, "AXTextArea 在夹具里未聚焦");
+  assert.equal(nodes.get(10).focused, true, "AXButton「发送」是焦点叶子");
+  assert.deepEqual(nodes.get(7).globalBounds, { x: 220, y: 300, w: 900, h: 600 }, "globalBounds 必须是全局点");
 });
 
 test("快照重排：header 与坐标口径（mode=ax 窗口局部点 / mode=full 截图像素）", () => {
@@ -327,24 +333,100 @@ test("click 反向必红：count=3 / 合成 index / 失效 index / 没读过快�
   assert.match(stale.content[0].text, /no action was sent/i, "失效索引必须带「动作没发出去」，套件才敢重读重试");
 });
 
-test("type_text：index 先点焦点，clear 合成 ⌘A+Backspace，submit 合成 Return", async () => {
+test("clampPointToWindow：元素整框中心越窗时夹到「元素 × 窗口可见交集」内", () => {
+  // 普通元素：整框中心本来就是交集中心（不改变旧语义）。
+  assert.deepEqual(
+    clampPointToWindow({ x: 220, y: 300, w: 900, h: 600 }, { x: 8, y: 40, w: 1200, h: 800 }),
+    { x: 670, y: 569.5 },
+  );
+  // 场景 100 的现场：长文翻到底后 AXTextArea 顶边 -1503、高 2689，整框中心 y ≈ -158.5 在窗口上方。
+  const tall = { x: 577, y: -1503, w: 1297, h: 2689 };
+  const win = { x: 8, y: 40, w: 1200, h: 800 };
+  const clamped = clampPointToWindow(tall, win);
+  assert.ok(-1503 + 2689 / 2 < win.y, "前提：整框中心确实越窗（旧行为的落点必被能力侧拒收）");
+  assert.ok(clamped.x > win.x && clamped.x < win.x + win.w, "x 必须在窗口内");
+  assert.ok(clamped.y > win.y && clamped.y < win.y + win.h, "y 必须在窗口内");
+  assert.deepEqual(clamped, { x: 892, y: 440 }, "落点 = 可见交集中心（x 577..1207 / y 41..839）");
+  // 完全在窗口外的元素：把中心夹进窗口（1pt 内缩），不返回越窗点。
+  const outside = clampPointToWindow({ x: 5000, y: 5000, w: 10, h: 10 }, win);
+  assert.ok(outside.x <= win.x + win.w - 1 && outside.y <= win.y + win.h - 1);
+  assert.ok(outside.x >= win.x + 1 && outside.y >= win.y + 1);
+  // 反向必红：参数不可用必须回 null（调用方退回元素中心点击），不猜一个点。
+  assert.equal(clampPointToWindow(null, win), null);
+  assert.equal(clampPointToWindow({ x: 0, y: 0, w: 0, h: 0 }, win), null);
+});
+
+test("type_text：index 未聚焦点可见交集、已聚焦完全不点；clear/submit 照旧合成", async () => {
   const { driver, calls } = driverWith(async (program, opts, n) => {
     if (n === 1) return { texts: [JSON.stringify(statePayload("ax"))], images: [] };
     return { texts: [JSON.stringify({ ok: true, clear: true, submit: true, result: { dispatched: true } })], images: [] };
   });
   await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  // index 7 = AXTextArea（未聚焦，bbox 220,300 900×600）：点 bbox × 窗口交集中心（670,569.5），
+  // 不再走 win.click("7") 的元素整框中心（长文会越窗——50 / 100）。
   const result = await driver.callTool("type_text", { pid: 4321, text: "hi", index: 7, clear: true, submit: true });
   const code = calls[1].program.code;
-  assert.match(code, /win\.click\("7"/, "带 index 时先做一次真实点击建立焦点");
+  assert.match(code, /win\.click\(\[px, py\]/, "未聚焦时用夹到可见交集的坐标点击");
+  assert.ok(!/win\.click\("7"/.test(code), "不得再点元素整框中心");
+  const gx = Number(/Math\.round\(\(\(([-\d.]+)\) - w\.bounds\.x\)/.exec(code)?.[1]);
+  const gy = Number(/Math\.round\(\(\(([-\d.]+)\) - w\.bounds\.y\)/.exec(code)?.[1]);
+  assert.deepEqual([gx, gy], [670, 569.5], "落点 = 元素与窗口可见交集中心（y 见 839 的下界）");
+  assert.match(code, /focus: "clamped-point"/);
   assert.match(code, /app\.pressKey\("a", \["cmd"\]\)/);
   assert.match(code, /app\.pressKey\("backspace"\)/);
   assert.match(code, /app\.typeText\("hi"\)/);
   assert.match(code, /app\.pressKey\("return"\)/);
   assert.equal(jsonOf(result).ok, true);
+
+  // index 10 = AXButton「发送」（focused）：已聚焦 ⇒ 完全不点、不截图（866 的 ⌘A 选区不得被点没）。
+  await driver.callTool("type_text", { pid: 4321, text: "hi", index: 10 });
+  const focusedCode = calls[2].program.code;
+  assert.ok(!/win\.click\(/.test(focusedCode), "已聚焦的目标不得点一下");
+  assert.ok(!/getScreenshot/.test(focusedCode), "已聚焦时连截图都不需要");
+  assert.match(focusedCode, /focus: "already-focused"/);
+
   // 反向必红：不写 clear 就不该出现 ⌘A（判据钉的是「按参数合成」，不是恒真）。
   const plain = programs.typeTextProgram({ pid: 1, windowId: "9", text: "hi" });
   assert.ok(!/pressKey\("a"/.test(plain.code), "没写 clear 的程序里不得出现 ⌘A");
   assert.ok(!/pressKey\("return"\)/.test(plain.code), "没写 submit 的程序里不得出现 Return");
+});
+
+test("type_text index：长文 / 负 y 的 AXTextArea 也夹到窗口可见交集（场景 50 / 100 的中心越窗反向必红）", async () => {
+  const tall = statePayload("ax");
+  tall.tree = DSH_TREE.replace(
+    "bounds=[220.0,300.0,900.0,600.0]",
+    "bounds=[577.0,-1503.0,1297.0,2689.0]",
+  );
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(tall)], images: [] };
+    return { texts: [JSON.stringify({ ok: true, result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  await driver.callTool("type_text", { pid: 4321, text: "ELH5", index: 7 });
+  const code = calls[1].program.code;
+  assert.ok(!/win\.click\("7"/.test(code), "不得点元素整框中心（y ≈ -158.5 在窗口外）");
+  const gx = Number(/Math\.round\(\(\(([-\d.]+)\) - w\.bounds\.x\)/.exec(code)?.[1]);
+  const gy = Number(/Math\.round\(\(\(([-\d.]+)\) - w\.bounds\.y\)/.exec(code)?.[1]);
+  assert.deepEqual([gx, gy], [892, 440], "落点 = 元素 × 窗口可见交集中心");
+  assert.ok(gy > 40 && gy < 840, "落点必须在窗口内——能力侧只收窗口内的点");
+});
+
+test("type_text index：目标 AXTextArea 已聚焦时完全不点（866：⌘A 选区不得被中心点击清掉）", async () => {
+  const focused = statePayload("ax");
+  focused.tree = DSH_TREE
+    .replace("- [7] AXTextArea ", "- [7] AXTextArea focused ")
+    .replace("- [10] AXButton focused ", "- [10] AXButton ");
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(focused)], images: [] };
+    return { texts: [JSON.stringify({ ok: true, result: { dispatched: true } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  await driver.callTool("type_text", { pid: 4321, text: "[[al", index: 7 });
+  const code = calls[1].program.code;
+  assert.ok(!/win\.click\(/.test(code), "已聚焦时 MUST NOT 点击——点击会清掉 ⌘A 选区，866 的现场");
+  assert.ok(!/getScreenshot/.test(code), "已聚焦时不需要截图换算落点");
+  assert.match(code, /focus: "already-focused"/);
+  assert.match(code, /app\.typeText\("\[\[al"\)/);
 });
 
 test("set_value：程序调 win.setValue(elementId, value)；合成 index 必须 isError", async () => {
