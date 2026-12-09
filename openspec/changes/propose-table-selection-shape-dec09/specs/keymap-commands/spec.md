@@ -36,7 +36,7 @@ MUST 钳到移动方向一侧的可见边界（前进 → 区间右端 = 正文�
 
 编辑命令在只读模式（非 md 打开的文件为只读 code，M130 方向 A）SHALL 一律不动文档，MUST NOT 因新增编辑能力而放宽只读保证。
 
-删除 / 转置命令 SHALL 以字素簇为步长（不拆开代理对与组合序列）。`⌃K` SHALL 遵循 Emacs C-k 的两段语义：光标在行内时 kill 到行尾；光标已在行尾时 kill 掉换行（两行合并）。`⌃D` / `⌃H` / `⌥D` / `⌥⌫` SHALL 在有选区时删除整个选区；选区按形状计（editor-live-preview「选区形状：线性范围与 cell 矩形」）——形状含 cell 矩形时清空被覆盖 cell 的内容、不删管道符（见「表格 cell 的删除边界」），线性形状照旧按源码删除。`⌃T` SHALL 转置光标两侧字素并把光标移到两者之后；光标在行尾时 SHALL 转置前两个字素且光标原地。`⌃G` SHALL 撤下进行中的选择（折叠为光标，点不回退；cell 矩形同样折叠为 head 处的光标），MUST NOT 改动文档。`⌃V` / `⌥V` SHALL 只滚动视口（翻一屏减去两行）且不移动光标。`⌃L` SHALL 把光标行滚到视口居中（本版不做 Emacs 的居中 / 页首 / 页尾三段循环）。
+删除 / 转置命令 SHALL 以字素簇为步长（不拆开代理对与组合序列）。`⌃K` SHALL 遵循 Emacs C-k 的两段语义：光标在行内时 kill 到行尾；光标已在行尾时 kill 掉换行（两行合并）。`⌃D` / `⌃H` / `⌥D` / `⌥⌫` SHALL 在有选区时删除整个选区；选区按形状计（editor-live-preview「选区形状：线性范围与 cell 矩形」）——形状含 cell 矩形时清空被覆盖 cell 的内容、不删管道符（见「表格 cell 的删除边界」），线性形状按（归一后的）线性选区源码删除（端点在表格行边缘时 `state.selection` 已归一为钳进 cell 的区间，见同一 requirement）。`⌃T` SHALL 转置光标两侧字素并把光标移到两者之后；光标在行尾时 SHALL 转置前两个字素且光标原地。`⌃G` SHALL 撤下进行中的选择（折叠为光标，点不回退；cell 矩形同样折叠为 head 处的光标），MUST NOT 改动文档。`⌃V` / `⌥V` SHALL 只滚动视口（翻一屏减去两行）且不移动光标。`⌃L` SHALL 把光标行滚到视口居中（本版不做 Emacs 的居中 / 页首 / 页尾三段循环）。
 
 #### Scenario: 字符删除与转置
 
@@ -65,7 +65,7 @@ MUST 钳到移动方向一侧的可见边界（前进 → 区间右端 = 正文�
 
 ### Requirement: kill 与 yank（单槽）
 
-编辑器 SHALL 维护**单一** kill 槽：连续同向 kill 相接（上一次 kill 结束后的光标位置就是本次 kill 的起点）时 SHALL 合并进同一槽（Emacs 的连续 kill 合并口径，`⌃K ⌃K` 先杀行内容再杀换行即一次合并），否则 SHALL 覆盖该槽。`⌃Y` SHALL 把槽内容插入光标处（有选区时替换选区；选区形状含 cell 矩形时按粘贴口径写入，见 editor-live-preview「cell 矩形选区上的编辑」）并把光标落在插入内容之后；槽为空时 SHALL 什么都不做。本版 MUST NOT 提供多槽 kill ring。
+编辑器 SHALL 维护**单一** kill 槽：连续同向 kill 相接（上一次 kill 结束后的光标位置就是本次 kill 的起点）时 SHALL 合并进同一槽（Emacs 的连续 kill 合并口径，`⌃K ⌃K` 先杀行内容再杀换行即一次合并），否则 SHALL 覆盖该槽。`⌃Y` SHALL 把槽内容插入光标处（有选区时替换（归一后的）线性选区；选区形状含 cell 矩形时按粘贴口径写入，见 editor-live-preview「cell 矩形选区上的编辑」）并把光标落在插入内容之后；槽为空时 SHALL 什么都不做。本版 MUST NOT 提供多槽 kill ring。
 
 #### Scenario: 连续 kill 合并后 yank 还原
 
