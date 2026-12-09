@@ -7,8 +7,9 @@
 # 剪贴板拿到 `{path}:{line}` ⇒ gutter 在场；拿不到 ⇒ 不在场。它是本场景里唯一的在场判据，
 # MUST NOT 用截图人工目测代替（截图只作形态证据）。
 #
-# 坐标口径与场景 707 相同（md：AXTextArea bbox 的 dx:-0.015 / dy:0.01；code：dx:-0.112 /
-# dy:0.058），不在此重复解释——两处必须同步，改一处前先读 707 的文件头。
+# 坐标口径与场景 707 相同（md：AXTextArea bbox 的 dx:-0.015 / dy:0.01；code：**窗口根节点**
+# AXScrollArea 的 dx:0.205 / dy:0.108——code 模式的 AXTextArea bbox 口径随驱动而变，bbox 比例
+# 只能命中一边，理由与实测数字见 707 的文件头）。两处必须同步，改一处前先读 707 的文件头。
 #
 # 覆盖边界（如实登记）：
 #   - 双 pane 的同步在 chromium 层判（tests/visual/scenes/m281-goto-line.spec.ts）；本场景用
@@ -137,7 +138,7 @@ steps:
         ax: { has: "纯文本文件" }
   - name: 右键 code gutter 首行（code 系数）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（on 档 code gutter 常驻）
         clipboard: { exact: "block-copy.txt:1" }
@@ -159,7 +160,7 @@ steps:
     text: "LINENUMS-SENTINEL-OFF2"
   - name: off 档在 code 的原 gutter 位置右键
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板仍是哨兵（没有复制动作）
         clipboard: { has: "LINENUMS-SENTINEL-OFF2" }
@@ -187,7 +188,7 @@ steps:
         file: { path: env:config.json, has: "\"line_numbers\": \"on\"" }
   - name: 右键 code gutter 首行（钮点击的 oracle 复核）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（钮与命令同源 ⇒ gutter 已常驻）
         clipboard: { exact: "block-copy.txt:1" }
@@ -263,10 +264,21 @@ steps:
   # 后台标签的覆盖口径（评审 P2-1）：**先创建后台标签、再在它处于后台时切换开关**。
   # 若先切 on 再开 code，code 会话创建时就读到 on——即使 `reconfigureGutter()` 漏掉后台会话，
   # 这段也会 PASS（假覆盖，REVIEW.md「覆盖声明超出真实验证」条）。
-  - name: 先打开 code 文件作为第二个标签（此时开关仍是 off）
-    do: open
-    file: block-copy.txt
-    marker: "纯文本文件"
+  # change improve-file-open-harness-affordance-nov26 起，文件树**普通点击 = 当前标签就地打开**，
+  # ⌘-点击才新开标签并保留当前标签（场景 14 / 883 的口径）。本场景要的「md 前台 + code 后台」
+  # 双标签现场必须走 ⌘-点击：普通点击会把 md 标签替换掉，后面的 ⌘1 就切不回 md
+  # （2026-12-09 sweep 的 722 现场：⌘1 后编辑器仍是 block-copy.txt）。
+  - name: 先拿前台（⌘-点击走真实指针通道，要求 Lumir 是 key window）
+    do: focusWindow
+    retries: 4
+  - name: ⌘-点击 block-copy.txt，新开第二个标签（此时开关仍是 off）
+    do: click
+    target: { role: AXButton, name: "^block-copy\\.txt$", modifiers: ["cmd"] }
+    expect:
+      - label: code 文件上屏
+        editor: { has: "纯文本文件" }
+      - label: 现在有两个标签（md 标签仍在——不是就地替换）
+        ax: { count: { pattern: "关闭 ", exact: 2 } }
   - name: ⌘1 切回 md 标签（code 留在后台）
     do: key
     key: "cmd+1"
@@ -293,7 +305,7 @@ steps:
         ax: { has: "纯文本文件" }
   - name: 右键 code gutter 首行（后台标签切回已是新态）
     do: click
-    target: { role: AXTextArea, button: right, dx: -0.112, dy: 0.058 }
+    target: { role: AXScrollArea, button: right, dx: 0.205, dy: 0.108 }
     expect:
       - label: 剪贴板 = 路径 + 第 1 行（后台会话经 state 重配，不是切回时才补）
         clipboard: { exact: "block-copy.txt:1" }

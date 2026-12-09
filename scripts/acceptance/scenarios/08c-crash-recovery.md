@@ -50,8 +50,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对「恢复 → 保存」闭环（本场景是崩溃链路唯一的端到端场景）
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "plain.md", has: "CRASH-RECOVER-ME" }
+    timeoutMs: 15000
     expect:
       - label: 磁盘文件含恢复出来的内容（编辑器缓冲与磁盘一致）
         file: { path: plain.md, has: "CRASH-RECOVER-ME" }

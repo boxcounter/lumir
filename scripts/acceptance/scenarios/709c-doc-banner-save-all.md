@@ -24,20 +24,25 @@ steps:
     do: sleep
     ms: 4000
     expect:
-      - label: 前提：写失败子条件在场
+      # 负向断言（「全部保存之后写失败子条件清除」）必须配同文案的正向前提：文案再改一次时，
+      # 这里先判红，而不是让后面那条负向恒绿（2026-12-10 评审 P3-3）。
+      - label: 前提：写失败子条件在场（D956 主句）
+        ax: { has: "未保存的修改暂时没有备份" }
+      - label: 前提：「全部保存」动作在场
         ax: { has: "全部保存" }
   - name: 点「全部保存」
     do: click
     target: { role: AXButton, name: "全部保存" }
   - name: 等保存落地
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "plain.md", has: "PERSIST-SAVE-ALL" }
+    timeoutMs: 15000
     expect:
       - shot: 全部保存之后
       - label: 内容已进 vault（横幅没有把保存说成失败）
         file: { path: plain.md, has: "PERSIST-SAVE-ALL" }
       - label: 路径转 clean ⇒ 写失败子条件清除
-        ax: { not: "无法为 1 份未保存的文档写入崩溃备份" }
+        ax: { not: "未保存的修改暂时没有备份" }
       - label: 没有枚举失败子条件 ⇒ 横幅整体撤下（动作钮一并离场）
         ax: { not: "全部保存" }
 ---

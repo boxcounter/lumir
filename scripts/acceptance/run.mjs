@@ -30,7 +30,9 @@ import {
   copyFixture,
   launchApp,
   listLumirInstances,
+  localProviderEndpoints,
   prepareSeed,
+  probeTcpPort,
   productBundleId,
   readBundleId,
   reclaimPort,
@@ -91,6 +93,9 @@ import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeT
 import { checkCoverage } from "./coverage.mjs";
 import { envHome, InfraError, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
+// 本地桩的身份判据（P3-2）：只认桩自己导出的 id，不在 runner 里另抄一份字面量（REVIEW.md
+// 「同一语义两处真源」条）。将来新增本地桩时在这里补一条 import。
+import { STUB_ID as ANTHROPIC_STUB_ID } from "./stubs/anthropic-stub.mjs";
 
 const args = process.argv.slice(2);
 const keepApp = args.includes("--keep-app");
@@ -662,6 +667,44 @@ async function placeForSecondary(displayState, pid, pinWindow, scenarioId) {
   return placed.note;
 }
 
+/** 对「自报是合成桩」的本机端点发一次状态复位（`POST /__reset`）。
+ *
+ *  套件**不托管**本地桩（915 的 anthropic 桩），桩进程因此跨场景 / 跨 run 复用；它的进程级状态
+ *  （缓存写读数、STUB-OVERLOAD 计数）会把上一次 run 的读数带进本场——2026-12-10 sweep 的 915 现场：
+ *  「cache_write_tokens 非零」读到的其实是上一场留下的缓存前缀。场景开始前复位一次，判据才只反映本场。
+ *
+ *  身份先行（`GET /__stub` 回 `{ stub: <STUB_ID> }` 才 POST），不向一个恰好占着该端口的服务盲目
+ *  写状态；身份必须与桩导出的 `STUB_ID` 逐字相等（P3-2，`typeof stub === "string"` 会放行任何
+ *  自报 stub 字段的服务）。两次请求**各带一个** 500ms 超时（P3-1：共用一个 signal 实际是合计
+ *  500ms）。失败 / 跳过**不判红、不改行为**，但返回一行原因由调用点写进 run.log（P3-2：915 的
+ *  缓存写断言判红时能当场看出「复位没跑」）；老桩 / 非桩端点没有这两条路由，行为与加这个洞之前
+ *  逐字相同。
+ *  桩侧实现与路由常量见 `scripts/acceptance/stubs/anthropic-stub.mjs`（canonical 居所在其文件头）。 */
+async function resetLocalStub(baseUrl) {
+  // 每个请求各建一个 signal（P3-1）：共用一个 `AbortSignal.timeout(500)` 时实际是「两次请求
+  // 合计 500ms」，与 README / 915 正文写的「两次请求都有 500ms 超时」不符。
+  let who;
+  try {
+    who = await fetch(new URL("/__stub", baseUrl), { signal: AbortSignal.timeout(500) });
+  } catch (e) {
+    return `跳过：身份探测失败（${e?.name ?? e}）`;
+  }
+  if (!who.ok) return `跳过：/__stub 返回 HTTP ${who.status}`;
+  const json = await who.json().catch(() => null);
+  if (json?.stub !== ANTHROPIC_STUB_ID) {
+    return `跳过：端点自报身份 ${JSON.stringify(json?.stub ?? null)} ≠ ${ANTHROPIC_STUB_ID}`;
+  }
+  try {
+    const reset = await fetch(new URL("/__reset", baseUrl), {
+      method: "POST",
+      signal: AbortSignal.timeout(500),
+    });
+    return reset.ok ? `已执行：${baseUrl}（${ANTHROPIC_STUB_ID}）` : `失败：/__reset 返回 HTTP ${reset.status}`;
+  } catch (e) {
+    return `失败：/__reset 请求异常（${e?.name ?? e}）`;
+  }
+}
+
 async function main() {
   const targets = assertSafeTargets();
   // 副屏放置（opt-in）：在任何拉起 / 抢锁之前先读一次显示器清单——单屏直接退出（不浪费一次
@@ -838,6 +881,13 @@ async function main() {
       // `probe: partial-tree` 时才注入 driver / 端点；其它场景完全无感。
       if (scenario.probe === "partial-tree") process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE;
+      // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：只有含 `editorWitness` 动作的
+      // 场景才让 Vite 注入驱动 / 开 `/__lumir-acceptance-editor-witness`；其它场景完全无感。
+      const needsEditorWitness = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "editorWitness",
+      );
+      if (needsEditorWitness) process.env.LUMIR_ACCEPTANCE_EDITOR_WITNESS = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_EDITOR_WITNESS;
       // 合成 Web 验收 opt-in（change add-acceptance-web-build-dec09）：`web: synthetic` 的场景用
       // --features acceptance-web 起实例，并注入 LUMIR_ACCEPTANCE_WEB_ENDPOINTS 指向合成桩。
       // deepseek / tavily / targets 都指向同一桩端口（桩按路径分派）；后端选择仍只由 config 决定。
@@ -869,6 +919,29 @@ async function main() {
         throw new InfraError(
           `场景 ${scenario.id} 声明 requires: bundle（通知点击链路），但本次是 dev flavour——` +
             "按 README「实例 flavour」一节用 LUMIR_ACCEPTANCE_BUNDLE 指向打包实例后复跑；" +
+            "本次读数不用于判产品缺陷",
+        );
+      }
+      // 场景声明的**本机** rawProvider 端点（如 915 的 anthropic 桩）必须已在监听：套件不托管
+      // 这些桩，缺了只会在场景的 waitFor 上超时，读起来像产品缺陷。起跑前如实报前置不成立
+      // （整场 INVALID），提示只给端点、指向 README「本地桩端点」节（2026-12-09 sweep 的 915）。
+      for (const ep of localProviderEndpoints(scenario.config)) {
+        if (await probeTcpPort(ep.port, { host: ep.host })) {
+          // 本地桩的跨场景状态复位（2026-12-10）：套件不托管这些桩，桩进程跨场景 / 跨 run 复用，
+          // 进程级状态（缓存写读数 / STUB-OVERLOAD 计数）会把上一次 run 带进本场——915 的
+          // cache_write_tokens 断言读到的就是上一场的前缀。身份先行；失败 / 跳过不判红，但把原因
+          // 写进 run.log（P3-2）——915 的缓存断言判红时能当场区分「复位没跑」与产品回归。
+          const resetNote = `STUB-RESET ${await resetLocalStub(ep.url)}`;
+          log(`  ${resetNote}`);
+          await appendRunLog(root, `${new Date().toISOString()} ${scenario.id} ${resetNote}`);
+          continue;
+        }
+        // 提示只给**场景声明的端点**，不写死任何桩的启动命令：换一个 loopback provider 时，
+        // 写死的那条命令就是错的（评审 r1 P3-4）。各桩的启动方式在 README「本地桩端点」节。
+        throw new InfraError(
+          `场景 ${scenario.id} 依赖本地端点 ${ep.url}（config.harness.rawProviders.${ep.id}），` +
+            `但 ${ep.host}:${ep.port} 没有在监听。套件不托管本地桩：先起该端点对应的桩再复跑` +
+            "（启动方式见 scripts/acceptance/README.md 的「本地桩端点」一节）。" +
             "本次读数不用于判产品缺陷",
         );
       }

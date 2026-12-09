@@ -375,6 +375,9 @@ export function renderSnapshot({ appName, pid, window: win, tree, shot, snapshot
       label: trimText(node.title ?? node.description ?? null),
       // 全局点：点击 / 滚动的落点换算只认这一份，不受渲染口径影响
       globalBounds: node.bounds ? { ...node.bounds } : null,
+      // 焦点叶子（与 dump 里的 `(focused)` 同一判据）：type_text 的 index 分支据此决定
+      // 「目标已聚焦就跳过点击」——点一次会把 ⌘A 选区点没（2026-12-09 扫掠场景 866）。
+      focused,
     });
   }
   const truncated = notices.some((n) => /truncated/i.test(n));

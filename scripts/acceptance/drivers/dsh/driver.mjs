@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { SYNTHETIC_INDEX_BASE, renderSnapshot } from "./ax-render.mjs";
+import { clampPointToWindow } from "./landing.mjs";
 import { mapChord } from "./keys.mjs";
 import {
   clickProgram,
@@ -108,7 +109,7 @@ function parsePayload(texts, tool) {
  */
 export function createDriver({ runProgram, convertImage = convertImageToJpeg }) {
   /** 上一次 get_app_state 的读数：动作类工具靠它定位窗口与 index。 */
-  const state = { windowId: null, nodes: new Map(), lastFull: null };
+  const state = { windowId: null, nodes: new Map(), lastFull: null, windowBounds: null };
 
   function requireWindow(tool) {
     if (state.windowId === null) {
@@ -204,6 +205,12 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
       });
       state.windowId = payload.window.windowId;
       state.nodes = rendered.nodes;
+      state.windowBounds = {
+        x: payload.window.bounds.x,
+        y: payload.window.bounds.y,
+        w: payload.window.bounds.width,
+        h: payload.window.bounds.height,
+      };
       if (payload.shot) {
         state.lastFull = {
           bounds: {
@@ -264,12 +271,26 @@ export function createDriver({ runProgram, convertImage = convertImageToJpeg }) 
     async type_text(args) {
       if (typeof args.text !== "string") throw new ToolError("type_text：text 必须是字符串");
       const windowId = requireWindow("type_text");
+      // index 分支的聚焦落点（2026-12-09 扫掠，场景 50 / 100 / 866）：套件在**同一步**刚读的
+      // 快照里已带 focused 与元素全局 bbox，因此这里不需要再读树。
+      //   - 目标已聚焦 ⇒ 不点击（点击会清掉 ⌘A 选区，866 的现场；也省掉长文中心越窗）。
+      //   - 未聚焦 ⇒ 点「元素 × 窗口可见交集」的中心（长文 AXTextArea 框高 = 文档总高，整框中
+      //     心会越窗，50 / 100 的 INVALID_ARGUMENT 即此），换算与坐标分支同一套（截图 + 窗口矩形）。
+      //   - 没有 bbox ⇒ 退回元素中心点击（能力侧旧行为，至少不静默丢输入）。
+      const node = args.index !== undefined ? state.nodes.get(args.index) : null;
+      const skipClick = node?.focused === true;
+      const clamped =
+        !skipClick && node?.globalBounds && state.windowBounds
+          ? clampPointToWindow(node.globalBounds, state.windowBounds)
+          : null;
       const program =
         args.index !== undefined
           ? typeTextProgram({
               pid: args.pid,
               windowId,
               elementId: elementIdFor("type_text", args.index),
+              globalPoint: clamped,
+              skipClick,
               text: args.text,
               clear: args.clear === true,
               submit: args.submit === true,

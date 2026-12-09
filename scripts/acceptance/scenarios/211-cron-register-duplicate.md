@@ -80,6 +80,17 @@ steps:
           count: { pattern: '"id": "acc-cron-dup"', exact: 1 }
       - label: 既有任务的 prompt 原样保留（没被新参数覆盖）
         file: { path: "env:config.json", has: "CRON-DUP-SEED 既有任务，重名者不得覆盖。" }
+      - shot: 02-重名被拒
+
+  # 诊断日志是**异步批量落盘**（logging.rs 的 200ms 静默期）：UI 回执到了不等于这一行已在盘上。
+  # 与 210 同款（M746 真机实测：到回执那一步日志只有 9 行，目标行还在下一批）——等它落盘再断言。
+  - name: 等重名拒绝诊断事件落盘（cron_task_rejected）
+    do: waitForFile
+    waitForFile:
+      path: "env:logs/*.jsonl"
+      jsonl: { event: cron_task_rejected, task: acc-cron-dup, code: cron_task_exists }
+    timeoutMs: 20000
+    expect:
       - label: 诊断事件：cron_task_rejected(code=cron_task_exists)
         file:
           path: "env:logs/*.jsonl"
@@ -88,7 +99,6 @@ steps:
         file:
           path: "env:logs/*.jsonl"
           count: { pattern: '/cron_task_registered[^}]*acc-cron-dup/', exact: 0 }
-      - shot: 02-重名被拒
 ---
 
 # 211-cron-register-duplicate —— 重名拒绝（tasks §8.5）

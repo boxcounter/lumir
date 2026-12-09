@@ -10,20 +10,42 @@ config:
     provider: mock
     fixture: "$fixtures/harness-mock-basic.json"
 steps:
-  - name: 把光标放进编辑器第 1 行
+  # 真实鼠标单击（M669/163b 的通过配方）：坐标点击是进程定向投递，不建立 contenteditable 的
+  # DOM 焦点（2026-12-09 sweep 的 81/83/85/878 同形失败）；real: true 走 CGEvent 真实单击。
+  - name: 把光标放进编辑器第 1 行（真实鼠标单击建立 DOM 焦点）
     do: clickEditor
+    real: true
     expect:
       - label: 焦点落在编辑器正文里
         ax: { focused: "AXTextArea" }
   - name: 抢前台
     do: focusWindow
     retries: 4
-  - name: 光标下移到 QESC 那一行
+  # clickEditor 的 real 单击落点是**正文首行**（不是旧写法假设的第 2 行）；fixture 的第 2 行是
+  # 空行（行首 == 行尾）。只按一次 ⌃N 会停在空行行首，⌃⇧N 的 logicalLineHead 在「head 已在行尾」
+  # 分支再纳入下一行，选区因此变成空行 + QESC 行（lines=2-4、正文前导 \n）——2026-12-10 native
+  # 抓到的 wire 正是这个形态（escaping 正确，错的只是 caret 落点）。按 81/85/878 的同一配方下移
+  # **两行**（第 2 行空行 → 第 3 行 QESC 行首），⌃⇧N 才是 QESC 行 + 行尾换行（lines=3-4）。
+  - name: 光标下移到 QESC 那一行（第 2 行空行 → 第 3 行 QESC 行首）
     do: keys
-    keys: ["ctrl+n"]
+    keys: ["ctrl+n", "ctrl+n"]
   - name: ⌃⇧N 扩选（选中含 XML 保留字符的摘录）
     do: keys
     keys: ["ctrl+shift+n"]
+
+  # 浮现是**延迟**的（M541 时机门：键盘选区静默 GESTURE_SETTLE_MS=350ms 后才出钮），`keys` 注入
+  # 返回时（每键后只 sleep 250ms）计时器通常还没到点——紧接着的 `click` 会报「找不到可点节点」，
+  # 而失败证据里那颗钮其实已经在场（2026-12-09 sweep 的 83/85/878 同形；场景 163b 的同一课）。
+  # 等到可观测终态再点，判据不变。
+  - name: 等键盘选区落定、浮动「摘录到对话」钮浮现
+    do: waitFor
+    waitFor:
+      has: ["/AXButton \\(摘录到对话\\)/"]
+    timeoutMs: 10000
+    expect:
+      - label: 浮动「摘录到对话」钮在场（选区建立的正观测）
+        ax: { has: "/AXButton \\(摘录到对话\\)/" }
+
   - name: 点浮动钮把摘录做成卡片
     do: click
     target: { role: AXButton, name: "摘录到对话" }
@@ -37,7 +59,10 @@ steps:
   - name: 点 composer 确立焦点（AXPress 插卡后渲染层焦点可能仍在编辑器——M501/M500 归因；
       点底部空段落把焦点与 caret 都交给 composer，供随后的素材注入与 Enter 发送）
     do: clickInNode
-    target: { role: AXTextArea, name: "A & B 标题" }
+    # 目标是 **composer 的空输入态**（占位读屏名），不是卡片标题：卡片标题（"A & B 标题"）只出现在
+    # 卡片节点与编辑器正文里，而编辑器自己也是 AXTextArea——按标题找会先命中编辑器、把 caret 点进
+    # 正文（2026-12-09 复核）。composer 此刻无值时 AX 形态是 `AXTextArea (问点什么…)`。
+    target: { role: AXTextArea, name: "问点什么" }
     dy: 0.9
     expect:
       - label: 焦点落在 composer（focused 标记在 AXTextArea 上）

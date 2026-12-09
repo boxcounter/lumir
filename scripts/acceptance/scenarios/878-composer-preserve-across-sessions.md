@@ -64,8 +64,11 @@ steps:
     target: { role: AXTextArea, name: "问点什么|preserve878" }
     text: "preserve878 keep this question"
 
-  - name: 光标进编辑器（引用卡从正文摘录）
+  # 真实鼠标单击（M669/163b 的通过配方）：坐标点击是进程定向投递，不建立 contenteditable 的
+  # DOM 焦点（2026-12-09 sweep 的 81/83/85/878 同形失败）；real: true 走 CGEvent 真实单击。
+  - name: 光标进编辑器（引用卡从正文摘录；真实鼠标单击建立 DOM 焦点）
     do: clickEditor
+    real: true
   - name: 抢前台
     do: focusWindow
     retries: 4
@@ -75,6 +78,19 @@ steps:
   - name: 扩选该行
     do: keys
     keys: ["ctrl+shift+n"]
+
+  # 键盘选区的浮现有 350ms 落定门（GESTURE_SETTLE_MS）：`keys` 返回时钮通常还没出，紧接着的
+  # `click` 会报「找不到可点节点」，而失败证据里钮已在场（2026-12-09 sweep 的 83/85/878；
+  # 同 163b 的既有课）。等可观测终态再点，判据不变。
+  - name: 等键盘选区落定、浮动「摘录到对话」钮浮现
+    do: waitFor
+    waitFor:
+      has: ["/AXButton \\(摘录到对话\\)/"]
+    timeoutMs: 10000
+    expect:
+      - label: 浮动「摘录到对话」钮在场（选区建立的正观测）
+        ax: { has: "/AXButton \\(摘录到对话\\)/" }
+
   - name: 点浮动钮把摘录做成卡片
     do: click
     target: { role: AXButton, name: "摘录到对话" }

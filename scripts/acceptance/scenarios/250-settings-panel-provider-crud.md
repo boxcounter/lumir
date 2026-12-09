@@ -85,9 +85,17 @@ steps:
     target: { role: "AXTextField", name: "第 1 行模型 id|k3-256k" }
     text: "k3-256k"
 
+  - name: 记下保存前的 config.json 基线（设置面保存走异步 IPC，同一步读盘会抢跑）
+    do: record
+    as: 保存前配置基线
+    file: "env:config.json"
   - name: 保存
     do: click
     target: { name: "^保存$" }
+  - name: 保存落盘后核对（changedSince 屏障）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: 保存前配置基线 }
+    timeoutMs: 15000
     expect:
       - label: 保存成功（状态行给出「已保存」；MUST NOT 声称已生效）
         ax: { has: /已保存/ }
@@ -123,8 +131,14 @@ steps:
         ax: { has: "已存在" }
       - label: 状态行显示需要修正
         ax: { has: /需要修正/ }
-      - label: config.json 逐字节不变（拒绝发生在写盘之前）
-        file: { path: "env:config.json", unchangedSince: after-save }
+  # 设置面保存以 `void save(false)` 触发，DOM 事件不等待 IPC 往返；拒绝路径也没有可等待的正向
+  # 落盘事实，给 1500ms 缺席窗口再判盘，兜住迟到的错误写盘（README「保存后的磁盘断言」第 4 条）。
+  - name: 拒绝后核对磁盘（1500ms 缺席窗口）
+    do: sleep
+    ms: 1500
+    expect:
+      - label: config.json 字节与 mtime 均不变（拒绝发生在写盘之前；sha256 + mtime 双判）
+        file: { path: "env:config.json", unchangedSince: after-save, mtimeUnchangedSince: after-save }
       - shot: 03-重复-id-被拒
 
   - name: 收拾被拒的那条草稿新增（它还留在列表里，危险区可以删）
@@ -176,6 +190,10 @@ steps:
   - name: 保存删除
     do: click
     target: { name: "^保存$" }
+  - name: 保存删除后核对（changedSince 屏障 = 上一笔成功保存的基线）
+    do: waitForFile
+    waitForFile: { path: "env:config.json", changedSince: after-save }
+    timeoutMs: 15000
     expect:
       - label: 删到零后回到空态（不渲染空表单骨架）
         ax: { has: "还没有 provider" }

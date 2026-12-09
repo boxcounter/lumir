@@ -185,6 +185,21 @@ export function hasEditorAncestor(nodes, node) {
 }
 
 /**
+ * **UI 节点**（排除编辑器内部文本）：`AXTextArea` 的后代 `AXStaticText` 不算独立 UI 节点。
+ *
+ * CodeMirror / textarea 把正文拆成 `AXStaticText` 子节点，同一串文字既在正文里也在编辑器 value
+ * 里（真机 882 现场）。节点在场性断言与 `drag` 的节点形态都靠这条排除：不然「文档正文里恰好
+ * 有一行与目标同名的文本」时，负向断言恒红、正向断言恒绿，`drag` 还会把落点点到编辑器里的
+ * 同名文本上（2026-12-09 的 866 现场：`^notes/alphabet\.md$` 的第 0 个命中是编辑器内的
+ * index 223 `@387,156`，不是候选行 238）。
+ *
+ * 判据本体在 `hasEditorAncestor`；这里是它唯一的消费者入口（MUST NOT 各自再写一遍过滤）。
+ */
+export function uiNodes(nodes) {
+  return nodes.filter((n) => !(n.role === "AXStaticText" && hasEditorAncestor(nodes, n)));
+}
+
+/**
  * 按 role / name 正则 / 索引找节点。
  * name 依次匹配 title、label、value；任一命中即算。nth 用于取第 n 个（0 起）。
  */

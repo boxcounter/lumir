@@ -282,9 +282,18 @@ steps:
         ax: { has: "「tabs-long.md」有未保存修改，关闭后修改将丢失" }
       - label: 只有一条确认
         ax: { count: { pattern: "有未保存修改", exact: 1 } }
+  - name: 记下 tabs-b 的外部版本基线（「保存并关闭」只写 tabs-long，tabs-b 必须不被写）
+    do: record
+    as: tabs-b 外部版本基线
+    file: tabs-b.md
   - name: 选「保存并关闭」——落盘后关掉最后一个标签
     do: click
     target: { any: "保存并关闭" }
+  - name: 等 tabs-long.md 落盘（保存并关闭的正向屏障）
+    do: waitForFile
+    waitForFile: { path: "tabs-long.md", has: "ALL-GGG" }
+    timeoutMs: 15000
+  - name: 保存并关闭后：标签清空 + 磁盘事实
     expect:
       - shot: 关闭全部标签之后
       - label: 标签栏清空
@@ -295,8 +304,9 @@ steps:
         ax: { has: "无当前文件" }
       - label: 焦点交给空工作区静态 region（不掉回 body / 正文）
         ax: { focused: { role: "AXGroup", name: "开始使用" } }
-      - label: 放弃 ≠ 写盘：tabs-b 仍是冲突时写下的那一版
-        file: { path: tabs-b.md, has: "DISK-VERSION" }
+      - label: 放弃 ≠ 写盘：tabs-b 仍是冲突时写下的那一版（sha256 + mtime 与外部版本基线逐值相同）
+        file:
+          { path: tabs-b.md, has: "DISK-VERSION", unchangedSince: tabs-b 外部版本基线, mtimeUnchangedSince: tabs-b 外部版本基线 }
       - label: 保存的那一份落盘了
         file: { path: tabs-long.md, has: "ALL-GGG" }
 ---

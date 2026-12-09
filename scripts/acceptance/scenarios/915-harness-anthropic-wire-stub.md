@@ -52,10 +52,12 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"stop_reason":"tool_use"' }
       - label: 终答的 llm_response 落 stop_reason=end_turn
         file: { path: "env:harness/sessions/*/*.jsonl", has: '"stop_reason":"end_turn"' }
-      - label: 思考块签名原样进入留存（桩发出的第一个签名）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"signature":"SIG-STUB-0001==".*$/' }
+      # 签名按**块身份**固定（桩的 thinkingBlock：STUB-THINK-A → SIG-STUB-A==），不随桩进程服务过的
+      # run 数漂移；此前写死 SIG-STUB-0001==，桩进程跨 run 复用时会变成 0002+（2026-12-10 sweep 的 915）。
+      - label: 思考块签名原样进入留存（桩为 STUB-THINK-A 发出的固定签名）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"signature":"SIG-STUB-A==".*$/' }
       - label: 第二次 llm_request 的 input 带回该思考块（canonical 形态，载荷在 reasoning 项里）
-        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_request".*"anthropic":\{"blocks":.*"signature":"SIG-STUB-0001==".*$/' }
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_request".*"anthropic":\{"blocks":.*"signature":"SIG-STUB-A==".*$/' }
       - label: generic 缺省缓存开（Alex 2026-12-08「默认开。」）：桩因此回非零缓存写读数，usage 留存 cache_write_tokens 非零
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"cache_write_tokens":[1-9][0-9]*.*$/' }
 
@@ -132,7 +134,10 @@ steps:
   桩的规则本身由 `node --test scripts/acceptance/stubs/anthropic-stub.test.mjs` 钉死，每条「违规 ⇒ 400」都是反向必红。
 - 桩按文档规则判请求，**不证明**真实端点（Anthropic 官方 / MiniMax）接受同样的请求——那归 tasks §8 的真实端点冒烟（需要 Alex 提供 Key）。
 - 缓存拒绝的错误文案取 ERROR_COPY 的 D1144（zh / en 都有）。error 事件对这一个 code 附可选 `params`（`provider` = 实际 id、`detail` = 端点原文，后端限长 300 字符并抹掉 Key），面板经 `errorText` 插值，所以能点名具体键并附原文（评审 r2 P2-2；事件形态对其它 code 不变）。
-- 重复运行场景前重启桩（它的 STUB-OVERLOAD 计数与缓存写状态是进程级的）。
+- **跨 run / 跨场景的桩状态**（2026-12-10）：思考块签名按块身份固定（STUB-THINK-A → `SIG-STUB-A==`），
+  不随桩进程服务过几次 run 漂移；缓存写读数与 STUB-OVERLOAD 计数仍是进程级的，由 runner 在场景起 app
+  之前经 `GET /__stub` 认身份后 `POST /__reset` 复位（不是桩的端口不写）。手动重启桩仍可，但不是前提。
+  现场：2026-12-10 全量 sweep 里桩已服务过上一轮，签名变成 0002+、缓存写读数为 0，三条断言同形判红。
 
 ## 环境与副作用
 

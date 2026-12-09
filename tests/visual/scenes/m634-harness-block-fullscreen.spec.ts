@@ -207,6 +207,12 @@ test("表格全屏：快照逐 cell 相同、无钮副本、读屏名 1/2、Esc 
     borderLeftWidth: "0px",
   });
 
+  // 等 --dur-hover（0.1s）的 visibility 隐藏延迟到期：触发钮真正回到 visibility:hidden 之后，
+  // focus() 仍须把它露出并聚焦（合同先行：不先修 focusHarnessTrigger 时，这一拍会把焦点落到
+  // composer 而判红）。不等这拍会落在「隐藏延迟未到期、钮仍可见」的窗口里恒绿。
+  await page.waitForTimeout(300);
+  // 钉住前提：此刻触发钮确实已隐藏（--dur-hover 将来调长时，单靠固定等待会落回「仍可见」窗口而恒绿）。
+  await expect(trigger).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -299,6 +305,9 @@ test("代码块全屏：整块源码逐行呈现、主题 scope 镜像成立、E
   // 快照里不出现面板的悬停钮（内容是重建的，不是克隆）。
   await expect(content.locator(".lumir-block-trigger")).toHaveCount(0);
 
+  // 与表格全屏同一判据：等隐藏延迟到期后 Esc，焦点仍须回到触发钮（不是 composer）。
+  await page.waitForTimeout(300);
+  await expect(trigger).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
   await expect(trigger).toBeFocused();

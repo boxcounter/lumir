@@ -81,13 +81,29 @@ Anthropic 兼容端点这一半能力在标签上不可见，与其支持的 wir
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | `ba06fc8a`（change 制品 + 实现 + 断言） |
+| implemented | 是 | 工作分支 `rename-generic-preset-label-dec09`：实现 + 制品 `ba06fc8a`，基线刷新 `85b70a14`，r1 返修 `52127bc5`，返修记录 `df634e2a`，P3-6 修正 `04bcacd2`；合并 `1097adc6`（master） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`scripts/gate.sh quick`，tip `85b70a14`，2026-12-09）；单测 2485/2485 PASS；acceptance `--check` 344 PASS；`openspec validate --all --strict` 通过。视觉门禁（9 张 m734 基线按 Alex「更新」刷新后复跑）`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，全量模式含像素对比、2231 ✓ / 0 ✘ / 0 pixel-skip；证据见 `.local/reviews/rename-generic-preset-label-dec09/` |
-| native PASS | 否：本 change 是文案 / 规格修正，无新增行为；验收场景 264 的断言已同步，真机由 lead 按批次安排 | — |
-| archived | 否：待归档 | — |
+| machine PASS | 是 | 合并后 `scripts/gate.sh quick`：`GATE RESULT: 13/13 PASS（SKIP 0）` exit 0（`.local/missions/batch-dec08/gate-quick-after-rename-merge.log`，master `1097adc6`）；视觉（9 张 m734 基线按 Alex「更新」刷新后复跑）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，全量模式含像素对比、2231 ✓ / 0 ✘ / 0 pixel-skip（`.local/reviews/rename-generic-preset-label-dec09/gate-visual-post-update.log`）；单测 2485/2485、acceptance `--check` 344、`validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`；CI（master `1097adc6`）：docs-check 48308661248 / visual 48308661219 / perf 48308661230 / rust 48308661262 均 success（visual 于 2026-12-09 21:42 出终态，见归档前记录第 4 条） |
+| native PASS | 是 | 场景 250 + 264 真机 PASS（master `63d1c76f`，2026-12-09 21:30；`.local/acceptance/2026-12-09/{250-settings-panel-provider-crud,264-first-run-provider-config}/status.txt` = PASS；日志 `.local/reviews/rename-generic-preset-label-dec09/native-250-264-master-63d1c76f.log` 结论 2/2 PASS）；264 首跑失败系既有测试 oracle 缺陷（陈旧副标题串），修复合并 `8b575463` 后 PASS，不计产品 FAIL |
+| archived | 是 | 归档提交 `99f3d5b2`；`--archived` PASS（2 条 MODIFIED / 47 段 / 人工恢复 0 / 声明认领 0） |
+
+**归档前（五要件）** — 2026-12-09：
+
+1. **方案已批准**：节点 1 Alex 2026-12-09「改。」（`generic` 预设标签改「兼容端点（OpenAI / Anthropic）」/「Compatible endpoint (OpenAI / Anthropic)」并同步改引用旧标签的文案）；实现期追加裁定 Alex 2026-12-09「1」（provider 列表行用短标签 D1155「兼容端点」/「Compatible」，添加 / 编辑 / 只读面与行的 `aria-label` 保留完整标签 D725，见 design.md D1）。范围即本 proposal 的 What Changes 1–7，实现期未再扩 scope。
+2. **独立 reviewer**：r1 changes-requested 绑 tip `b1ba34d9`（P1-1 = 9 张 m734 基线仍是旧标签画面、靠容差通过；P2-1 = settings 缺两个展示面的增量），`.local/reviews/rename-generic-preset-label-dec09/review-r1.md`；返修后 r1-delta **clean / merge** 绑 tip `df634e2a`（同文件；P1-1 / P2-1 / P3-1…5 全部关闭）。r1-delta 的 P3-6 / P3-7 为不阻塞观感项：P3-6（英文列混全角右括号）由 `04bcacd2` 修正；P3-7（新 Scenario 前缺空行）`04bcacd2` 的 diff 实际只含 P3-6，本归档分支补上该空行（纯空白改动，重跑 `validate` / `archive-check` 后读数不变红）。
+3. **tasks**：全部勾选（`openspec list` 读 `✓ Complete`）。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行，两者分列、不互替。264 首跑 FAIL 归**测试 oracle 缺陷**（设置空态等待串自 2026-11-28 起过期，非产品缺陷），修复合并 `8b575463` 后 PASS，不计产品 FAIL。CI（master `1097adc6`）：docs-check `48308661248` / visual `48308661219` / perf `48308661230` / rust `48308661262` 结论均 `success`（visual 于 2026-12-09 21:42 完成；本条落笔时它仍在 `in_progress`，终态为后补读数）。
+5. **规格对账（归档前读数）**：delta = harness 1 + settings 1 条 MODIFIED（settings 为 r1 P2-1 新增，整块复制现行 living spec 加一段两面合同 + 一条 Scenario）；`node scripts/openspec-archive-check.mjs` 门禁模式 PASS：`openspec-archive-check: PASS（扫过 3 份 delta，4 条 MODIFIED，对比 83 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 33 passed, 0 failed (33 items)`；`docs/backlog.md` 归档跟踪队列本条有且仅有一条。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+
+**归档后** — 2026-12-09：
+
+- 归档提交：`99f3d5b2`。
+- 包装器输出：`Task status: ✓ Complete`；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'rename-generic-preset-label-dec09' archived as '2026-12-09-rename-generic-preset-label-dec09'.`
+- 修链读数：`归档后修链 0 处（扫过 5 篇 Markdown / 3 条相对链接）`；`openspec-links: PASS（校验 748 条相对链接，全部可达）`。
+- `--archived`：`PASS（openspec/changes/archive/2026-12-09-rename-generic-preset-label-dec09：2 条 MODIFIED，对比 47 段；人工恢复 0 段，声明认领 0 段）`（2026-12-09 21:33）。
+- 归档后 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 32 passed, 0 failed (32 items)`。

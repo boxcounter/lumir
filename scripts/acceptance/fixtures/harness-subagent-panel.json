@@ -29,7 +29,8 @@
       "delay_ms": 8000
     },
     {
-      "text": "SGP-A-CHILD 慢任务甲完成。"
+      "text": "SGP-A-CHILD 慢任务甲完成。",
+      "delay_ms": 8000
     },
     {
       "text": "我先读文件。",
@@ -43,7 +44,8 @@
       "delay_ms": 8000
     },
     {
-      "text": "SGP-B-CHILD 慢任务乙完成。"
+      "text": "SGP-B-CHILD 慢任务乙完成。",
+      "delay_ms": 8000
     },
     {
       "text": "SGP-PANEL-PARENT 父会话：本轮结束。"

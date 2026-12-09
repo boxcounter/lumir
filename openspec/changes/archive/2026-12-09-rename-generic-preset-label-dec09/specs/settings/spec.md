@@ -97,6 +97,7 @@ provider」动作，MUST NOT 渲染空表单骨架或伪造条目。
 - **WHEN** `config.json` 里有一个 id 合法但 `preset` 非法的 provider 条目
 - **THEN** 列表里出现该行并标「装载期已忽略」+ 原因；该行不可编辑为合法条目（预设不可改），
   用户只能删除它或去配置文件修正；未知字段不因其他 provider 的保存而丢失
+
 #### Scenario: 列表行短标签与完整标签分工
 
 - **WHEN** 配置里有一个 `preset: "generic"` 的 provider `local-lab`，打开设置面板并选中它

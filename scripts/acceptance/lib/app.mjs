@@ -9,7 +9,9 @@
 //   3. 端口隔离：dev server 走独立端口，绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420。
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { createConnection } from "node:net";
 import { cp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { CuError } from "./cu.mjs";
 import { envHome, envRelPath, exists, InfraError, log, mkdirp, readText, repoRoot, secondVaultDir, sleep, stripAnsi, vaultDir } from "./util.mjs";
@@ -182,6 +184,53 @@ export function bundleAppPath() {
     `LUMIR_ACCEPTANCE_BUNDLE 必须是 …/Lumir.app 或 …/Lumir.app/Contents/MacOS/lumir（打包实例模式经 ` +
       `LaunchServices 启动 .app，不再直接 exec 二进制——见 app.mjs 的 bundleBinary 注释）：${bin}`,
   );
+}
+
+/**
+ * 场景 front-matter 的 `config.harness.rawProviders` 里**指向本机**的端点（如 915 的 anthropic 桩
+ * 127.0.0.1:4631）。套件**不托管**这些桩：缺了只会在场景的 waitFor 上超时，读起来像产品缺陷。
+ * 只收 loopback（127.0.0.1 / localhost / ::1）——外部 base_url（如 deepseek 官方端点）不去拨号。
+ * 返回 `[{ id, url, host, port }]`；配置形态不认识的一律跳过（宁可不判，不误报）。
+ */
+export function localProviderEndpoints(config) {
+  const raw = config?.harness?.rawProviders;
+  if (!raw || typeof raw !== "object") return [];
+  const out = [];
+  for (const [id, entry] of Object.entries(raw)) {
+    const url = entry?.base_url;
+    if (typeof url !== "string") continue;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    // URL.hostname 对 IPv6 带方括号（"[::1]"）；探针要裸地址。
+    const host = parsed.hostname.replace(/^\[|\]$/g, "");
+    if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") continue;
+    const port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+    if (!Number.isInteger(port) || port <= 0) continue;
+    out.push({ id, url, host, port });
+  }
+  return out;
+}
+
+/** 本地端口是否在监听（桩前置）。连不上 / 超时 / 出错都回 false，不抛。 */
+export function probeTcpPort(port, { host = "127.0.0.1", timeoutMs = 500 } = {}) {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host, port });
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
 }
 
 export function fixturesDir() {
@@ -498,6 +547,9 @@ export async function resetAgentDefinitions() {
  *  只动**合成验收 vault**（`vaultDir()`），不碰真实 vault 与用户的 `~/.config/lumir`。 */
 export async function resetVault() {
   const vault = vaultDir();
+  // 入口就地过白名单（P2-2）：不依赖 main() 开头那一次 assertSafeTargets——单测 / 别的调用方
+  // 会直接调本函数，而这里会递归删掉 vault 根下全部条目。
+  assertVaultPathAllowed(vault, { label: "验收 vault", peer: secondVaultDir(), peerLabel: "第二个验收 vault" });
   await mkdirp(vault);
   for (const name of await readdir(vault)) {
     await rm(path.join(vault, name), { recursive: true, force: true });
@@ -510,13 +562,22 @@ export async function resetVault() {
 }
 
 /** 第二个合成 vault 的重置：内容取自 `fixtures/second-vault/`（与验收 vault 的文件名不重叠，
- *  切换前后的正文断言因此能互相区分）。同样只清根下的 .md。 */
+ *  切换前后的正文断言因此能互相区分）。
+ *
+ *  **整目录清空（M869 扫掠，2026-12-10）**：此前只清根下的 `.md`，而 159（filetree-drag-move）
+ *  会把 `shortbox/keep.md` 拖到根下、留下空的 `shortbox/` 目录；下一个用第二 vault 的场景
+ *  874（外部根目录一层扫描）据此数出「直接子项 4 条」而不是 3 条——产品扫描如实报告了残留目录，
+ *  红的是套件环境。清空**全部**条目（文件与子目录递归）与 `resetVault` 同口径，一处根治同类
+ *  跨场景污染；场景自己的 teardown 不再承担清理责任，也不依赖执行顺序。 */
 export async function resetSecondVault() {
   const vault = secondVaultDir();
+  // 与 resetVault 同一道白名单入口护栏（P2-2）：递归删除面扩大到整目录后，路径配错就是
+  // 一次大范围删除，不能只靠 main() 的开头预检。
+  assertVaultPathAllowed(vault, { label: "第二个验收 vault", peer: vaultDir(), peerLabel: "验收 vault" });
   const src = path.join(fixturesDir(), "second-vault");
   await mkdirp(vault);
   for (const name of await readdir(vault)) {
-    if (name.endsWith(".md")) await rm(path.join(vault, name), { force: true });
+    await rm(path.join(vault, name), { recursive: true, force: true });
   }
   for (const name of await readdir(src)) {
     if (!name.endsWith(".md")) continue;
@@ -2024,16 +2085,96 @@ export async function attachRelaunchedBundle({
   }
 }
 
-/** 护栏：验收 vault（含第二个）与配置目录都不得指向用户真实资产。 */
+/**
+ * **vault 路径白名单护栏**（2026-12-10 评审 P2-2）：`resetVault` / `resetSecondVault` 会
+ * 递归清空整个 vault 根目录，环境变量配错就是一次大范围删除。旧护栏只拒 `/Users/` 前缀的
+ * 黑名单——`/tmp`、`/Users`（无尾斜杠）、`/Volumes/…`、`~`、`.` 都能绕过；这里换成白名单，
+ * 并在**两个 reset 的入口**各调一次（不依赖 `main()` 开头那一次 `assertSafeTargets`）。
+ *
+ * 判据：`realpath` 后的目标必须**严格位于**下列基根之一（至少深一层，不等于基根本身）：
+ *   - OS 临时根 `os.tmpdir()`；
+ *   - `/private/tmp`（macOS 上 `/tmp` 的 canonical 形态，缺省 vault 就在它下面）；
+ *   - 套件自己的验收目录 `repoRoot()/.local/acceptance`（给在仓内跑结果的布局留口）。
+ * 另：给了 `peer` 时两个 vault 的 canonical 路径必须不同（两个 reset 都传对方的路径）。
+ *
+ * 不存在的尾段按「最深的已存在祖先 realpath + 剩余相对段」规范化，因此可以**在 `mkdirp` 之前**
+ * 判：护栏拒绝时不会先创建目录。
+ */
+function canonicalGuardPath(p) {
+  let current = path.resolve(p);
+  const tail = [];
+  for (;;) {
+    try {
+      return path.join(realpathSync(current), ...tail);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) throw new CuError(`拒绝：无法解析 vault 路径（${p}）`);
+      tail.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function allowedVaultRoots() {
+  const roots = [
+    // 临时根必须**真实存在**才算白名单：不存在的基根若也被收进来，会凭空放行它下面的路径。
+    { dir: tmpdir(), allowMissing: false },
+    { dir: "/private/tmp", allowMissing: false },
+    // 套件自己的验收目录允许尚不存在（干净 worktree 里没有 .local/），按「已存在祖先 + 相对段」
+    // 规范化；「至少深一层」的判据仍在下面对 canonical 做。
+    { dir: path.join(repoRoot(), ".local/acceptance"), allowMissing: true },
+  ];
+  const out = [];
+  for (const { dir, allowMissing } of roots) {
+    try {
+      const real = allowMissing ? canonicalGuardPath(dir) : realpathSync(dir);
+      if (!out.includes(real)) out.push(real);
+    } catch {
+      /* 基根不存在（非 macOS / 改布局）时跳过；其余基根仍生效 */
+    }
+  }
+  return out;
+}
+
+export function assertVaultPathAllowed(dir, { label = "验收 vault", peer = null, peerLabel = "另一个验收 vault" } = {}) {
+  // 相对路径（含 `.`、字面 `~`）一律拒绝：否则按当前目录解析，cwd 恰在临时根下时会放行，
+  // 例如 `LUMIR_ACCEPTANCE_VAULT=.` 会把整个 checkout 递归清空（评审 r1-delta P2-4）。
+  if (typeof dir !== "string" || !path.isAbsolute(dir)) {
+    throw new CuError(`拒绝：${label} 必须是绝对路径（收到 ${JSON.stringify(dir)}）`);
+  }
+  const canonical = canonicalGuardPath(dir);
+  const roots = allowedVaultRoots();
+  const inside = roots.some((root) => canonical !== root && canonical.startsWith(root + path.sep));
+  if (!inside) {
+    throw new CuError(
+      `拒绝：${label} 必须严格位于 OS 临时根或 ${path.join(repoRoot(), ".local/acceptance")} 之下至少一层` +
+        `（realpath=${canonical}；不接受 /tmp、/Users、/Volumes 等根本身或用户目录）`,
+    );
+  }
+  if (peer !== null && peer !== undefined) {
+    let peerCanonical;
+    try {
+      peerCanonical = canonicalGuardPath(peer);
+    } catch {
+      peerCanonical = path.resolve(peer);
+    }
+    if (peerCanonical === canonical) {
+      throw new CuError(`拒绝：${label} 与${peerLabel}指向同一目录（${canonical}）；两个 vault 必须不同`);
+    }
+  }
+  return canonical;
+}
+
+/** 护栏：验收 vault（含第二个）与配置目录都不得指向用户真实资产。
+ *
+ *  2026-12-10 起 vault 走白名单（`assertVaultPathAllowed`）：旧实现只拒 `/Users/` 前缀，
+ *  `/tmp`、`/Users`、`/Volumes/…` 等根本身都能绕过，而 reset 现在会递归清空整目录。
+ */
 export function assertSafeTargets() {
   const v = vaultDir();
-  if (v.startsWith("/Users/")) {
-    throw new CuError(`拒绝：验收 vault 指向用户目录（${v}）；只允许 /tmp 下的合成 vault`);
-  }
   const v2 = secondVaultDir();
-  if (v2.startsWith("/Users/")) {
-    throw new CuError(`拒绝：第二个验收 vault 指向用户目录（${v2}）；只允许 /tmp 下的合成 vault`);
-  }
+  assertVaultPathAllowed(v, { label: "验收 vault", peer: v2, peerLabel: "第二个验收 vault" });
+  assertVaultPathAllowed(v2, { label: "第二个验收 vault", peer: v, peerLabel: "验收 vault" });
   const home = envHome();
   if (!home.includes(".local/acceptance/")) {
     throw new CuError(`拒绝：隔离配置目录不在 .local/acceptance 下（${home}）`);

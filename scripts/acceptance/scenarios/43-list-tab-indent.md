@@ -82,8 +82,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对见证字符与 dirty
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-bullet.md", has: "/^- bravoq$/" }
+    timeoutMs: 15000
     expect:
       - label: 见证字符 q 已落盘
         file: { path: list-indent-bullet.md, has: "/^- bravoq$/" }
@@ -104,8 +105,9 @@ steps:
     # M266 在这条链路上定位过一次真红：自身写盘的回声被误判成「外部修改」（相隔 177ms），
     # 当时表现为「自动保存被暂停、改动永不落盘」。自动保存已移除（M278），判据改为 revision
     # 对账（D2），这条 `not` 护栏因此是常规判据，而不是绕窗口的权宜——保留不动。
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-bullet.md", has: "/^  - bravoq$/" }
+    timeoutMs: 15000
     expect:
       - label: 没有引出「检测到外部修改」提示（自身写盘的回声不许被当成外部修改）
         ax: { not: "检测到外部修改" }
@@ -131,8 +133,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对撤销写回
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-bullet.md", changedSince: "缩进后基线" }
+    timeoutMs: 15000
     expect:
       - label: 一次撤销把整次平移还原（源文件回到 `- bravoq`）
         file: { path: list-indent-bullet.md, has: "/^- bravoq$/" }
@@ -170,8 +173,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对缩进与新子列表编号
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-ordered.md", has: "/^   1\\. dosq$/" }
+    timeoutMs: 15000
     expect:
       - label: dos 成为 uno 的子项且新子列表首项为 `1.`（`   1. dosq`，3 空格 = `1. ` 的内容列宽）
         file: { path: list-indent-ordered.md, has: "/^   1\\. dosq$/" }
@@ -209,8 +213,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对顶层兄弟重排
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-ordered-siblings.md", has: "/^   1\\. dosq$/" }
+    timeoutMs: 15000
     expect:
       - label: dos 成为 uno 的子项，新子列表首项 `1.`
         file: { path: list-indent-ordered-siblings.md, has: "/^   1\\. dosq$/" }
@@ -254,8 +259,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对引用内列表的缩进写回
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-quote.md", has: "/^>   - foxtrotq$/" }
+    timeoutMs: 15000
     expect:
       - label: 源文件里 `> - foxtrotq` 变成 `>   - foxtrotq`（2 空格加在 `> ` 之后）
         file: { path: list-indent-quote.md, has: "/^>   - foxtrotq$/" }
@@ -333,8 +339,9 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
   - name: 落盘后核对嵌套项再缩一层
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-indent-nested.md", has: "/^    - charlieq$/" }
+    timeoutMs: 15000
     expect:
       - label: 源文件里 charlie 变成 4 空格缩进（`    - charlieq`）
         file: { path: list-indent-nested.md, has: "/^    - charlieq$/" }

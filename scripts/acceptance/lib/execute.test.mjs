@@ -22,7 +22,7 @@ import test from "node:test";
 
 import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
-import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, windowBounds, windowDirectory } from "./ax.mjs";
+import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
 import { InfraError, repoRoot, secondVaultDir } from "./util.mjs";
 
@@ -1156,6 +1156,293 @@ test("do: waitForFile：已落盘的事件立即成立，等不到的事件如�
   assert.match(actionFail.detail ?? "", /超时/, "失败理由应点明超时");
 });
 
+test("do: waitForFile 的 exact / changedSince：保存后的同一个磁盘事实成立才放行，等不到 / 基线缺失如实判红", async () => {
+  const root = tmpRoot("wait-for-file-save");
+  useTmpEnv(root);
+  // 现场口径（2026-12-09 真机 266p）：⌘S 后立刻读盘会读到旧字节；等待与判定必须同源——
+  // 等的就是随后要断言的那份内容（exact / changedSince），不是 sleep 猜时长。
+  const ok = await drive(root, {
+    steps: [
+      { name: "写旧内容", do: "vaultWrite", file: "save.md", content: "旧字节\n" },
+      { name: "记基线", do: "record", file: "save.md", as: "保存基线" },
+      { name: "写新内容", do: "vaultWrite", file: "save.md", content: "新字节\n" },
+      {
+        name: "等保存后的磁盘事实",
+        do: "waitForFile",
+        waitForFile: { path: "save.md", exact: "新字节\n", changedSince: "保存基线" },
+        timeoutMs: 2000,
+      },
+    ],
+  });
+  assert.equal(ok.status, "PASS", `已成立的 exact / changedSince 应立即放行，实际：${JSON.stringify(ok.records)}`);
+
+  const stale = await drive(root, {
+    steps: [
+      { name: "写旧内容", do: "vaultWrite", file: "stale.md", content: "旧字节\n" },
+      { name: "记基线", do: "record", file: "stale.md", as: "stale基线" },
+      { name: "只改别的文件", do: "vaultWrite", file: "other.md", content: "x" },
+      {
+        name: "等不会来的写入",
+        do: "waitForFile",
+        waitForFile: { path: "stale.md", exact: "新字节\n", changedSince: "stale基线" },
+        timeoutMs: 300,
+      },
+    ],
+  });
+  assert.equal(stale.status, "FAIL", "没写过的文件不能靠 exact / changedSince 空过");
+  const staleFail = stale.records.find((r) => !r.ok && r.label.includes("等不会来的写入"));
+  assert.ok(staleFail, `应落一条动作 FAIL，实际：${JSON.stringify(stale.records)}`);
+  assert.match(staleFail.detail ?? "", /超时/);
+
+  const noBase = await drive(root, {
+    steps: [
+      {
+        name: "等无基线",
+        do: "waitForFile",
+        waitForFile: { path: "stale.md", changedSince: "未记录" },
+        timeoutMs: 300,
+      },
+    ],
+  });
+  assert.equal(noBase.status, "FAIL", "基线缺失是不可判定，必须立即报错而不是等满超时");
+  assert.match(noBase.records.find((r) => !r.ok)?.detail ?? "", /未记录（先 do: record）/);
+});
+
+test("保存后的正向 file 断言必须先用 waitForFile（反向必红：真实场景 41 的修复前形态）", () => {
+  const scenario = (steps) => ({ id: "save-wait", item: 0, steps });
+  // 摘自 41-editable-non-md-files.md 的修复前形态（2026-12-09）：⌘S → sleep 600 → file.has，
+  // 中间没有 waitForFile；真机上这条就是「编辑可见但没保存」的假 FAIL 来源。
+  const before = scenario([
+    { name: "键入", do: "type", text: "NONMD241" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等 600ms 后核对落盘",
+      do: "sleep",
+      ms: 600,
+      expect: [{ label: "磁盘字节已含探针", file: { path: "notes.txt", has: "NONMD241" } }],
+    },
+  ]);
+  const problems = checkScenario(before);
+  assert.ok(
+    problems.some((p) => p.includes("waitForFile")),
+    `修复前形态必须判红（反向必红），实际 problems：${JSON.stringify(problems)}`,
+  );
+
+  // 修复后：同一个磁盘事实先 waitForFile，再落原断言。
+  const after = scenario([
+    { name: "键入", do: "type", text: "NONMD241" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等落盘",
+      do: "waitForFile",
+      waitForFile: { path: "notes.txt", has: "NONMD241" },
+      timeoutMs: 15000,
+      expect: [{ label: "磁盘字节已含探针", file: { path: "notes.txt", has: "NONMD241" } }],
+    },
+  ]);
+  assert.deepEqual(checkScenario(after), []);
+
+  // 负向判据是「没写」的缺席检查，不要求等待。
+  const negative = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    { name: "没写盘", expect: [{ label: "未写", file: { path: "notes.txt", not: "X" } }] },
+  ]);
+  assert.deepEqual(checkScenario(negative), []);
+
+  // changedSince / exact 与 has 同级；changedSince 是「写盘已落地」的强见证。
+  const changed = scenario([
+    { name: "记基线", do: "record", file: "notes.txt", as: "保存基线" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "落盘后核对",
+      do: "sleep",
+      ms: 600,
+      expect: [{ label: "变了", file: { path: "notes.txt", changedSince: "保存基线", exact: "X" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(changed).some((p) => p.includes("changedSince")),
+    "changedSince / exact 也是正向判据，必须被 lint 挡住",
+  );
+});
+
+test("保存等待要有区分度：条件在保存前字节上已成立即报错；无写配对与 264 跟进期豁免", () => {
+  const scenario = (steps, id = "save-wait") => ({ id, item: 0, steps });
+  const saveAndWait = (file, waitSpec, extraExpect) =>
+    scenario([
+      { name: "造保存前字节", do: "vaultWrite", file, content: "OLD\n" },
+      { name: "⌘S 保存", do: "key", key: "cmd+s" },
+      {
+        name: "等落盘",
+        do: "waitForFile",
+        waitForFile: { path: file, ...waitSpec },
+        timeoutMs: 15000,
+        expect: [{ label: "落盘", file: { path: file, ...waitSpec } }, ...(extraExpect ?? [])],
+      },
+    ]);
+
+  // P2-2 反向必红①：等待的 has 在保存前的 vaultWrite 字节上已经成立。
+  assert.ok(
+    checkScenario(saveAndWait("x.md", { has: "OLD" })).some((p) => p.includes("已经成立")),
+    "等待条件在保存前字节上已经成立时必须判红（等价于没等）",
+  );
+  // 失败方向：保存后才会出现的内容不报问题（反向必红的对照）。
+  assert.deepEqual(checkScenario(saveAndWait("x.md", { has: "NEW" })), []);
+
+  // P2-2 反向必红②：record 之后外部又改过盘，changedSince 在保存前已经成立。
+  const changedAlready = scenario([
+    { name: "造旧内容", do: "vaultWrite", file: "y.md", content: "A\n" },
+    { name: "记基线", do: "record", file: "y.md", as: "保存前基线" },
+    { name: "外部再写", do: "vaultWrite", file: "y.md", content: "B\n" },
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等变化",
+      do: "waitForFile",
+      waitForFile: { path: "y.md", changedSince: "保存前基线" },
+      timeoutMs: 15000,
+      expect: [{ label: "变化", file: { path: "y.md", changedSince: "保存前基线" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(changedAlready).some((p) => p.includes("已经成立")),
+    "changedSince 在保存前已成立时也必须判红",
+  );
+
+  // no-op 保存的缺席检查：显式 sleep 窗口 + unchangedSince + mtimeUnchangedSince 成对出现，豁免。
+  const noop = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "1500ms 缺席窗口",
+      do: "sleep",
+      ms: 1500,
+      expect: [
+        { label: "没写", file: { path: "z.md", unchangedSince: "无写基线", mtimeUnchangedSince: "无写基线" } },
+      ],
+    },
+  ]);
+  assert.deepEqual(checkScenario(noop), [], "no-op 保存的缺席窗口不应被当成「保存后直接读盘」");
+
+  // 保存类等待必须写 timeoutMs（默认 120s 会让坏链路逐个耗满两分钟）。
+  const noTimeout = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    {
+      name: "等落盘",
+      do: "waitForFile",
+      waitForFile: { path: "n.md", has: "NEW" },
+      expect: [{ label: "落盘", file: { path: "n.md", has: "NEW" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(noTimeout).some((p) => p.includes("timeoutMs")),
+    "保存等待漏写 timeoutMs 必须判红",
+  );
+
+  // P2-3 触发器：设置面「保存」、英文 Save and switch、command/super 别名都要被识别。
+  const settingsSave = scenario([
+    {
+      name: "保存",
+      do: "click",
+      target: { name: "^保存$" },
+      expect: [{ label: "落盘", file: { path: "env:config.json", has: "x" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(settingsSave).some((p) => p.includes("waitForFile")),
+    "设置面板「保存」之后的 config.json 正向断言必须要求等待",
+  );
+  const englishSave = scenario([
+    {
+      name: "关闭",
+      do: "click",
+      target: { any: "Save and switch" },
+      expect: [{ label: "落盘", file: { path: "a.md", has: "x" } }],
+    },
+  ]);
+  assert.ok(
+    checkScenario(englishSave).some((p) => p.includes("waitForFile")),
+    "英文「Save and switch」也要算保存触发器",
+  );
+  for (const chord of ["command+s", "super+s"]) {
+    const alias = scenario([
+      { name: "保存", do: "key", key: chord },
+      { name: "落盘", expect: [{ label: "落盘", file: { path: "a.md", has: "x" } }] },
+    ]);
+    assert.ok(
+      checkScenario(alias).some((p) => p.includes("waitForFile")),
+      `chord 别名 ${chord} 也要算保存触发器`,
+    );
+  }
+  // P3-3 窗口 gap：Escape 这类非变更键盘动作不关闭窗口，⌘S → Escape → 读盘仍要被拦。
+  const escapeGap = scenario([
+    { name: "⌘S 保存", do: "key", key: "cmd+s" },
+    { name: "Escape 取消提示", do: "key", key: "escape" },
+    { name: "读盘", expect: [{ label: "落盘", file: { path: "e.md", has: "x" } }] },
+  ]);
+  assert.ok(
+    checkScenario(escapeGap).some((p) => p.includes("waitForFile")),
+    "Escape 不应把保存窗口关掉（⌘S → Escape → file.has 仍要报）",
+  );
+});
+
+test("no-op 保存的缺席窗口 lint：unchangedSince / mtimeUnchangedSince 必须有 ≥1500ms sleep 或正向屏障", () => {
+  const scenario = (steps) => ({ id: "no-write-window", item: 0, steps });
+  const save = { name: "⌘S 保存", do: "key", key: "cmd+s" };
+  const noWrite = (spec = {}) => ({
+    name: "读盘",
+    expect: [
+      { label: "没写", file: { path: "notes.md", unchangedSince: "基线", mtimeUnchangedSince: "基线", ...spec } },
+    ],
+  });
+  // 反向必红：没有窗口、窗口太短、或拿 settle 冒充窗口，都必须报（r1-delta P3-a 的三个现存形态）。
+  for (const [label, steps] of [
+    ["零窗口", [save, noWrite()]],
+    ["settle 不是缺席窗口", [save, { name: "settle", do: "settle" }, noWrite()]],
+    ["窗口短于 1500ms", [save, { name: "800ms", do: "sleep", ms: 800 }, noWrite()]],
+  ]) {
+    const problems = checkScenario(scenario(steps));
+    assert.ok(
+      problems.some((p) => p.includes("缺席窗口")),
+      `${label} 必须判红（否则迟到的写盘会让负向断言空过）：${JSON.stringify(problems)}`,
+    );
+  }
+  // 正向对照：1500ms 缺席窗口 + 成对判据放行。
+  assert.deepEqual(
+    checkScenario(scenario([save, { name: "1500ms", do: "sleep", ms: 1500 }, noWrite()])),
+    [],
+    "1500ms 缺席窗口 + unchangedSince/mtimeUnchangedSince 成对应通过",
+  );
+  // 只写一半：窗口成立，「写了同一份内容」仍会从 mtime 漏掉。
+  const half = scenario([
+    save,
+    { name: "1500ms", do: "sleep", ms: 1500 },
+    { name: "读盘", expect: [{ label: "没写", file: { path: "notes.md", unchangedSince: "基线" } }] },
+  ]);
+  assert.ok(
+    checkScenario(half).some((p) => p.includes("成对")),
+    "缺席窗口里只写 unchangedSince 必须判红",
+  );
+  // 等价屏障：正向 waitForFile 证明这次保存的写入已落地，随后同文件的「没写」判据不必再等窗口。
+  const barrier = scenario([
+    { name: "造旧字节", do: "vaultWrite", file: "notes.md", content: "OLD\n" },
+    { name: "记基线", do: "record", file: "notes.md", as: "基线" },
+    save,
+    {
+      name: "等写入落地",
+      do: "waitForFile",
+      waitForFile: { path: "notes.md", changedSince: "基线" },
+      timeoutMs: 15000,
+    },
+    noWrite(),
+  ]);
+  assert.deepEqual(checkScenario(barrier), [], "正向 waitForFile 屏障应豁免缺席窗口");
+  // 窗口必须落在触发保存之后：保存之前的 sleep 不算。
+  const before = scenario([{ name: "先等", do: "sleep", ms: 1500 }, save, noWrite()]);
+  assert.ok(
+    checkScenario(before).some((p) => p.includes("缺席窗口")),
+    "保存之前的 sleep 不能当缺席窗口",
+  );
+});
+
 test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / 未知键都报 problem", () => {
   const errs = (waitForFile) => checkScenario({ id: "wff", item: 0, steps: [{ name: "校验", do: "waitForFile", waitForFile }] });
   assert.ok(
@@ -1174,6 +1461,36 @@ test("do: waitForFile 静态校验：缺 path / 无判据 / 非标量 jsonl / �
     errs({ path: "x.jsonl", has: "x", bogus: 1 }).some((p) => p.includes("bogus")),
     "未知键应报 problem（拼错即静默不判）",
   );
+  // 2026-12-09 补的 exact / changedSince：保存后的正向磁盘断言要能等这两个判据。
+  assert.ok(
+    errs({ path: "x.md", exact: 42 }).some((p) => p.includes("exact")),
+    "exact 非字符串应报 problem（否则断言形态静默不生效）",
+  );
+  assert.ok(
+    errs({ path: "x.md", changedSince: "" }).some((p) => p.includes("changedSince")),
+    "changedSince 空基线名应报 problem",
+  );
+  assert.deepEqual(errs({ path: "x.md", exact: "" }), [], "exact 允许空串（空文件的逐字判据）");
+  assert.deepEqual(
+    errs({ path: "x.md", exact: "a", changedSince: "保存基线" }),
+    [],
+    "exact + changedSince 同时成立是合法形态（多个判据逐项判）",
+  );
+});
+
+test("do: editorWitness 静态校验：tag 安全字符集 + 场景内唯一 + declaredRoute 闭集合", () => {
+  const errs = (steps) => checkScenario({ id: "ew-check", item: 0, steps });
+  const witness = (tag, declaredRoute = "press_key") => ({ name: `w ${tag}`, do: "editorWitness", witness: { tag, declaredRoute } });
+  assert.deepEqual(errs([witness("w1-delete-r1")]), [], "合法 tag + declaredRoute 不报问题");
+  // tag 安全字符集：路径分隔符 / .. / 点开头都要挡（tag 直接拼进报告文件名）。
+  for (const tag of ["../escape", "a/b", "a\\b", ".hidden", "带空格"]) {
+    assert.ok(errs([witness(tag)]).some((p) => p.includes("字符集")), `tag ${JSON.stringify(tag)} 应报字符集问题`);
+  }
+  // 场景内 tag 唯一：同 tag 复用会静默拿到陈旧报告。
+  const dup = errs([witness("same", "press_key"), witness("same", "cgevent")]);
+  assert.ok(dup.some((p) => p.includes("重复")), `同 tag 应报重复：${JSON.stringify(dup)}`);
+  // declaredRoute 闭集合。
+  assert.ok(errs([witness("x1", "nope")]).some((p) => p.includes("declaredRoute")), "declaredRoute 非闭集合应报问题");
 });
 
 test("do: expectAppGone 静态校验：只判 runner 当前 pid，拒绝 pid / shell / 未知键与非正 timeout", () => {
@@ -1358,6 +1675,124 @@ test("node 断言忽略编辑器内部文本（真机 882：composer 里的原�
   );
 });
 
+test("node.bbox 走整盒几何：above / below / inside 在同一批 dump 上双向翻面", async () => {
+  const dump = (rows) =>
+    [
+      "# Lumir App State",
+      "",
+      "- app: Lumir",
+      "- pid: 123",
+      "- window_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+      "- screenshot: none — no image attached",
+      "- coords: bbox `@x,y w×h` are WINDOW-LOCAL POINTS (origin = window top-left, 1:1 points — NOT screenshot pixels)",
+      "",
+      "```text",
+      '- [0] AXApplication "Lumir"',
+      '  - [1] AXWindow "Lumir" @0,0 1200×800',
+      "    - [2] AXWebArea (Lumir)",
+      "      - [257] AXList (Select a Skill) @1016,488 176×200 actions=[AXPress]",
+      ...rows,
+      "```",
+    ].join("\n");
+  // 顶部现场：首项在列表内、末项在列表下方（候选列表尚未揭示到末段）。
+  const top = dump([
+    '        - [258] AXStaticText (acc-skill-00 合成 Skill 00) @1019,491 170×32 actions=[AXPress]',
+    '        - [269] AXStaticText (acc-skill-11 合成 Skill 11) @1019,843 170×32 actions=[AXPress]',
+  ]);
+  // 末段现场：列表真的滚了——首项被推到列表上沿之上、末项进入列表。
+  const bottom = dump([
+    '        - [258] AXStaticText (acc-skill-00 合成 Skill 00) @1019,301 170×32 actions=[AXPress]',
+    '        - [269] AXStaticText (acc-skill-11 合成 Skill 11) @1019,653 170×32 actions=[AXPress]',
+  ]);
+  const list = { role: "AXList", name: "Select a Skill" };
+  const row = (name, bbox) => ({ role: "AXStaticText", name: `^${name} `, present: true, bbox: { [bbox]: list } });
+  const scenario = {
+    steps: [
+      {
+        name: "候选列表几何",
+        expect: [
+          { label: "顶部现场：首项在列表内（应绿）", node: row("acc-skill-00", "inside") },
+          { label: "顶部现场：末项在列表下方（应绿）", node: row("acc-skill-11", "below") },
+          { label: "顶部现场：首项在列表上方（应红）", node: row("acc-skill-00", "above") },
+          { label: "顶部现场：末项在列表内（应红——反向必红的另一半）", node: row("acc-skill-11", "inside") },
+        ],
+      },
+    ],
+  };
+  const root = tmpRoot("node-bbox");
+  useTmpEnv(root);
+  const atTop = await drive(root, scenario, { cu: { state: async () => ({ text: top, image: null }) } });
+  assert.deepEqual(
+    atTop.records.map((r) => r.ok),
+    [true, true, false, false],
+    `顶部现场应判绿绿红红；实际 ${JSON.stringify(atTop.records)}`,
+  );
+  // 末段现场把同四条判据全部翻面——证明 bbox 读的是几何，不是文本在场性（离屏行在本驱动里
+  // 也照样在 AX 树里，旧的 present:false 判据在两种现场都恒红）。
+  const atBottom = await drive(root, scenario, { cu: { state: async () => ({ text: bottom, image: null }) } });
+  assert.deepEqual(
+    atBottom.records.map((r) => r.ok),
+    [false, false, true, true],
+    `末段现场应判红红绿绿；实际 ${JSON.stringify(atBottom.records)}`,
+  );
+});
+
+test("node.bbox 的退化面：参照节点不在场 / 任一方无 bbox 一律判 FAIL（读不到不当结论）", async () => {
+  const noBboxRow =
+    '      - [269] AXStaticText (acc-skill-11 合成 Skill 11) actions=[AXPress]';
+  const noBboxRef =
+    '      - [257] AXGroup (Select a Skill)';
+  const makeDump = (refLine, rowLine) =>
+    [
+      "# Lumir App State",
+      "",
+      "- app: Lumir",
+      "- pid: 123",
+      "- window_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+      "- screenshot: none — no image attached",
+      "- coords: bbox `@x,y w×h` are WINDOW-LOCAL POINTS (origin = window top-left, 1:1 points — NOT screenshot pixels)",
+      "",
+      "```text",
+      '  - [1] AXWindow "Lumir" @0,0 1200×800',
+      refLine,
+      rowLine,
+      "```",
+    ].join("\n");
+  const listLine = "      - [257] AXList (Select a Skill) @1016,488 176×200 actions=[AXPress]";
+  const rowWithBox = '      - [269] AXStaticText (acc-skill-11 合成 Skill 11) @1019,843 170×32 actions=[AXPress]';
+  const rowNoBox = '      - [269] AXStaticText (acc-skill-11 合成 Skill 11) actions=[AXPress]';
+  const root = tmpRoot("node-bbox-missing");
+  useTmpEnv(root);
+  // ① 参照节点完全不在场。
+  const missingRefExpect = {
+    label: "参照节点不在场（应红）",
+    node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXList", name: "No Such List" } } },
+  };
+  const missingRef = await drive(
+    root,
+    { steps: [{ name: "退化面", expect: [missingRefExpect] }] },
+    { cu: { state: async () => ({ text: makeDump(listLine, rowWithBox), image: null }) } },
+  );
+  assert.deepEqual(missingRef.records.map((r) => r.ok), [false], `参照不在场必须红；实际 ${JSON.stringify(missingRef.records)}`);
+  assert.match(missingRef.records[0].label ?? "", /bbox 参照节点不在场/);
+  // ② 被判定节点自己没有 bbox（本驱动对静态文本的离屏行仍给 bbox；去掉即为不可判形态）。
+  const rowNoBoxRun = await drive(
+    root,
+    { steps: [{ name: "行无 bbox", expect: [{ label: "行无 bbox（应红）", node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXList", name: "Select a Skill" } } } }] }] },
+    { cu: { state: async () => ({ text: makeDump(listLine, rowNoBox), image: null }) } },
+  );
+  assert.deepEqual(rowNoBoxRun.records.map((r) => r.ok), [false], `行无 bbox 必须红；实际 ${JSON.stringify(rowNoBoxRun.records)}`);
+  assert.match(rowNoBoxRun.records[0].label ?? "", /没有 bbox/);
+  // ③ 参照节点没有 bbox：AXGroup 是本驱动不给 bbox 的角色之一。
+  const refNoBoxRun = await drive(
+    root,
+    { steps: [{ name: "参照无 bbox", expect: [{ label: "参照无 bbox（应红）", node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXGroup", name: "Select a Skill" } } } }] }] },
+    { cu: { state: async () => ({ text: makeDump(noBboxRef, rowWithBox), image: null }) } },
+  );
+  assert.deepEqual(refNoBoxRun.records.map((r) => r.ok), [false], `参照无 bbox 必须红；实际 ${JSON.stringify(refNoBoxRun.records)}`);
+  assert.match(refNoBoxRun.records[0].label ?? "", /参照节点 .* 没有 bbox/);
+});
+
 test("node 断言静态校验：present 必填、角色名 / 未知键 / 坏正则都报 problem", () => {
   const errs = (expect) => checkScenario({ id: "node-check", item: 0, steps: [{ name: "n", expect: [expect] }] });
   assert.ok(
@@ -1379,6 +1814,33 @@ test("node 断言静态校验：present 必填、角色名 / 未知键 / 坏正�
   assert.deepEqual(errs({ node: { role: "AXButton", name: "回到底部", present: false } }), []);
   // `node.name` 是裸正则源（与 target.name 同口径）：`\.` 在它里面是对的，不走「写成 /…/」那条检查。
   assert.deepEqual(errs({ node: { role: "AXButton", name: "^回到底部\\.md$", present: true } }), []);
+  // node.bbox：形状 / 关系键 / 参照物 / 与 present 的搭配都在静态层挡。
+  assert.ok(
+    errs({ node: { name: "x", present: false, bbox: { above: { name: "List" } } } }).some((p) => p.includes("只能与 present: true 同写")),
+    "bbox 挂在 present:false 上应报 problem（节点不在场时几何无意义）",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "L" }, below: { name: "L" } } } }).some((p) =>
+      p.includes("node.bbox 只收一个关系键"),
+    ),
+    "多个关系键应报 problem",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "" } } } }).some((p) => p.includes("node.bbox.above 需要")),
+    "参照物缺 name 应报 problem",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "L", bogus: 1 } } } }).some((p) => p.includes("未知键 bogus")),
+    "参照物未知键应报 problem",
+  );
+  assert.ok(
+    errs({ node: { name: "x", present: true, bbox: { above: { name: "(" } } } }).some((p) => p.includes("不是合法正则")),
+    "参照物 name 编译不过应报 problem",
+  );
+  assert.deepEqual(
+    errs({ node: { role: "AXStaticText", name: "^acc-skill-11 ", present: true, bbox: { below: { role: "AXList", name: "Select a Skill" } } } }),
+    [],
+  );
 });
 
 /** 152 的现场（2026-11-23 真机 dump 的裁剪形态）：who 行是两个**相邻**的 AXStaticText——
@@ -1579,6 +2041,23 @@ test("不误伤：/…/ 形态、裸正则源字段、字面反斜杠都不判�
     { name: "普通子串", expect: [{ ax: { has: "AXButton (发送)" } }] },
   ];
   assert.deepEqual(checkScenario(scenario(steps, { marker: "第 15 章 概览\\s*正文" })), []);
+});
+
+test("do=hover 的 anchor 允许 role-only（223 的 AXTable 锚点），空锚点仍判 problem", () => {
+  const ok = checkScenario({
+    id: "anchor-role",
+    item: 0,
+    steps: [
+      { name: "role-only 锚点", do: "hover", target: { anchor: { role: "AXTable", nth: 0 }, offsetX: -20, offsetY: -88 } },
+    ],
+  });
+  assert.deepEqual(ok, []);
+  const bad = checkScenario({
+    id: "anchor-empty",
+    item: 0,
+    steps: [{ name: "空锚点", do: "hover", target: { anchor: {}, offsetX: 0, offsetY: 0 } }],
+  });
+  assert.ok(bad.some((p) => p.includes("target.anchor 需要")), `空锚点应判 problem，实际：${JSON.stringify(bad)}`);
 });
 
 test("通知动作与 requires: bundle：写错键在静态校验期就报（M605）", () => {
@@ -1975,6 +2454,20 @@ test("正文单击落点的密度无关性（M762）：同一份标定 + 同一�
   assert.ok(Math.abs(a.shotPoint.x - (340 + 115 * (1152 / 1200))) < 1e-9, `1152 证据行错：${a.shotPoint.x}`);
   assert.ok(Math.abs(b.shotPoint.x - ((2048 / 1152) * 340 + 115 * (2048 / 1200))) < 1e-9, `2048 证据行错：${b.shotPoint.x}`);
   assert.ok(b.shotPoint.x - a.shotPoint.x > 150, "两代密度的像素坐标必须明显不同（证明换算真的按密度算）");
+});
+
+test("118 的 DSH 截图换算：captured_bounds(1200×800) × screenshot(2048×1365) ⇒ 窗口点 (762,690) 落到截图 (1300,1177)", () => {
+  // 2026-12-09 全量 sweep 的 118 判红是**采样点陈旧**，不是换算错：对同一次 run 的失败截图做
+  // sips→BMP 复算，断言读到的 (748,702)→(1277,1198) 落在 l10 与新生空行之间的空隙（旧标定），
+  // 换算本身正确（本用例把 header 形态与折算值一起钉住）。重标后的点必须命中 l10 字形带。
+  const bounds = { x: 8, y: 40, w: 1200, h: 800 };
+  const shot = { w: 2048, h: 1365 };
+  assert.deepEqual(pointToShotPx({ pt: { x: 762, y: 690 }, bounds, shot }), { x: 1300, y: 1177 });
+  assert.deepEqual(sampleWindowPx({ pt: { x: 762, y: 690 }, patch: 7, bounds, shot }), {
+    px: 1300,
+    py: 1177,
+    patchPx: 12,
+  });
 });
 
 test("scroll 落点（M762）：`target {x,y}` 是窗口点——同一份标定在两代截图密度下折成同一个物理点", () => {
@@ -3966,6 +4459,8 @@ test("keysTarget：combobox 注入后候选行抢走 focused，回读仍按注�
     role: "AXComboBox",
     name: "按路径快速打开文件",
     nth: 0,
+    roleNth: 0,
+    bbox: { x: 27, w: 299 },
   });
 
   // 对照：注入后的快照里 focused 已经挪到候选行——旧口径选中的正是它（缺陷形态本身），
@@ -4003,6 +4498,70 @@ test("resolveKeysTarget：编辑器与 composer 同为 AXTextArea 且都没有�
   ]);
   const pinned = resolveKeysTarget(after, target.identity);
   assert.equal(pinned.value, "composer draft ✓", "回读仍是 composer，不是第一个 AXTextArea");
+});
+
+test("resolveKeysTarget：占位名 → 值 的转换（163b/83/85）后仍钉住同一个文本框", () => {
+  // 真机形态（2026-12-09 全量 sweep 的 163b）：空 composer 是 `AXTextArea (问点什么…)`，
+  // 第一键落地后变成 `AXTextArea = "qqmark"`（值顶掉可访问名）——严格身份落空，旧实现直接
+  // 报「回读目标消失」，把已完整落地的键入判成动作失败。
+  const before = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  const target = keysTarget(before);
+  assert.equal(target.identity.name, "问点什么…（Enter 发送，⇧Enter 换行）");
+  assert.equal(target.identity.roleNth, 1, "composer 是第二个 AXTextArea（编辑器在前）");
+
+  const after = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    '- [249] AXTextArea = "qqmark" @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)',
+  ]);
+  const pinned = resolveKeysTarget(after, target.identity);
+  assert.equal(pinned?.value, "qqmark", "回读必须仍是 composer 的值（不是编辑器）");
+  assert.equal(pinned?.kind, "editor");
+});
+
+test("resolveKeysTarget：同位的节点名字还在（换了人）时容错分支拒绝回退", () => {
+  const before = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  const target = keysTarget(before);
+  // 同位换成另一个**有稳定名**的输入面：不是占位名消失的同一次转换，MUST NOT 回退。
+  const replaced = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (另一块输入区) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  assert.equal(resolveKeysTarget(replaced, target.identity), null);
+});
+
+test("resolveKeysTarget：容错分支要求同位的控件盒 x / w 一致（P3-3 的位置约束）", () => {
+  const before = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…（Enter 发送，⇧Enter 换行）) @1277,1106 722×128 actions=[AXPress,AXShowWritingTools] (focused)",
+  ]);
+  const target = keysTarget(before);
+  // 同位换成一个**无名**但盒子明显不同的文本区（x 差 200pt）：不是同一次「占位名消失」的转换。
+  const shifted = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    '- [249] AXTextArea = "qqmark" @1477,1106 722×128 actions=[AXPress]',
+  ]);
+  assert.equal(resolveKeysTarget(shifted, target.identity), null);
+  // 对照：盒子一致时（高度可以变）仍回退成功。
+  const same = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    '- [249] AXTextArea = "qqmark" @1277,1106 722×180 actions=[AXPress]',
+  ]);
+  assert.equal(resolveKeysTarget(same, target.identity)?.value, "qqmark");
+});
+
+test("resolveKeysTarget：非文本宿主的身份消失时不走容错分支", () => {
+  const target = keysTarget(KEYS_AX_BUTTON_ONLY);
+  const gone = keysAx([
+    '- [166] AXTextArea = "EDITOR-BODY" @577,258 1297×1065 actions=[AXPress]',
+    "- [249] AXTextArea (问点什么…) @1277,1106 722×128 actions=[AXPress]",
+  ]);
+  assert.equal(resolveKeysTarget(gone, target.identity), null);
 });
 
 test("resolveKeysTarget：键盘落在按钮上时身份钉住按钮，不因同帧出现输入框而假绿", () => {
@@ -4288,6 +4847,65 @@ test("classifyWindowDragFailure 纯函数：控制 Δ 达标 → FAIL，未达�
   assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 80 }), "FAIL");
   assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 7 }), "INVALID");
   assert.equal(classifyWindowDragFailure({ targetDelta: 0, controlDelta: 8 }), "FAIL", "阈值 8pt 含界");
+});
+
+/** 编辑器内部文本与 UI 节点同名时的快照（866 P3-2 的形态）：候选行在 AXList 下，正文里也有一行
+ *  同名文本挂在 AXTextArea 下。位置都写成窗口局部点，`readAxForScreenPoint` 因此一次就收。 */
+const AX_SAME_NAME_DUMP = [
+  "- app: Lumir",
+  "- pid: 0",
+  "- element_count: 5",
+  "- captured_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+  "- coords: bbox `@x,y w×h` are WINDOW-LOCAL POINTS (origin = window top-left, 1:1 points)",
+  "- [219] AXTextArea = \"notes/alphabet.md\" @100,100 400×300 actions=[AXPress]",
+  "  - [223] AXStaticText = \"notes/alphabet.md\" @110,120 129×18 actions=[AXPress]",
+  "- [233] AXList (筛选) @393,184 226×265 actions=[AXPress]",
+  "  - [234] AXStaticText (notes/ alphabet.md) @397,60 218×27 actions=[AXPress] help=\"notes/alphabet.md\"",
+].join("\n");
+
+test("uiNodes：编辑器内部的 AXStaticText 不算 UI 节点，AXTextArea 本身与列表行保留", () => {
+  const nodes = parseNodes(AX_SAME_NAME_DUMP);
+  const ui = uiNodes(nodes);
+  assert.equal(nodes.length, 4, "快照应解析出 4 个节点（窗口/编辑器/正文/列表/行）");
+  assert.ok(
+    !ui.some((n) => n.role === "AXStaticText" && n.index === 223),
+    "AXTextArea 的后代 AXStaticText 必须被排除（正文里同名的文本不是 UI 节点）",
+  );
+  assert.ok(ui.some((n) => n.index === 234), "列表行是 UI 节点，必须保留");
+  assert.ok(ui.some((n) => n.role === "AXTextArea"), "AXTextArea 本身不是「编辑器内部文本」，必须保留（场景 53 的 drag 目标就是它）");
+});
+
+test("drag 的节点形态排除编辑器内部同名文本（866 P3-2）：落点取候选行中心，不取正文里的同串", async () => {
+  const root = tmpRoot("drag-node-editor-internal");
+  useTmpEnv(root);
+  const injects = [];
+  const cu = { state: async () => ({ text: AX_SAME_NAME_DUMP, image: null }) };
+  const ctx = stubCtx(root, {
+    cu,
+    injectDrag: async (from, to) => {
+      injects.push({ from, to });
+      return "mode=5 target=514,113 frontmost=lumir";
+    },
+    tryForeground: async () => ({ frontmost: true, frontPid: 0, method: "already-frontmost", attempts: [] }),
+  });
+  const { status } = await runScenario(ctx, {
+    id: "drag-node-editor-internal",
+    item: 0,
+    title: "拖候选行",
+    file: path.join(root, "drag-node-editor-internal.md"),
+    steps: [{ name: "拖行", do: "drag", target: { role: "AXStaticText", name: "^notes/alphabet\\.md$" }, dx: 0, dy: 0 }],
+  });
+  assert.equal(status, "PASS", "拖拽步骤本身不该判红");
+  assert.equal(injects.length, 1, "只应注入一次拖拽");
+  // 反向必红：不过滤时按名字命中的正是编辑器内的同串（落点会变成窗口 (110+64.5, 120+9) = (174.5,129)
+  // → 屏幕 (182.5,169)）——把 uiNodes 从 drag 解析里去掉，下面那条 deepEqual 立刻判红。
+  assert.equal(
+    findNode(parseNodes(AX_SAME_NAME_DUMP), { role: "AXStaticText", name: "^notes/alphabet\\.md$" })?.index,
+    223,
+    "未过滤时首个命中必须是编辑器内部节点（这条是上面断言的变异体对照）",
+  );
+  // 候选行 234 的中心：窗口局部 @397,60 218×27 → (506, 73.5) → 加窗口原点 (8,40) = (514, 113.5)
+  assert.deepEqual(injects[0].from, { x: 514, y: 113.5 }, "落点必须是候选行中心；编辑器内 index 223 的中心是 (182.5,169)，命中它即为回归");
 });
 
 test("window.moved 静态校验：moved:true 必带 control、control 与 target 同点判红、moved:false 带 control 判红", () => {

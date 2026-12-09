@@ -5,12 +5,12 @@
 // 一条断言失败不阻断后续步骤，好让一次运行把该场景的问题一次暴露齐。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { appendFile, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
-import { coordsSpace, findNode, hasEditorAncestor, nextSiblingNode, nodeName, parseNodes, windowBounds } from "./ax.mjs";
+import { coordsSpace, findNode, nextSiblingNode, nodeName, parseNodes, uiNodes, windowBounds } from "./ax.mjs";
 import { clickNativeMenuItem } from "./native-menu.mjs";
 import {
   attachRelaunchedBundle,
@@ -63,6 +63,7 @@ import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
 import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
+import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
@@ -182,6 +183,10 @@ export const ACTIONS = new Set([
   // 消息摘录片段跳回的真实 WKWebView Range 几何（change fix-message-quote-fragment-dec02）：
   // 只读卡片摘录对应的 Range 与 transcript 客户盒的相对几何；报告写隔离 env。
   "quoteProbe",
+  // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：读当次 WKWebView 的
+  // `view.state.doc`（⌘S 保存链路读的同一份 source of truth）；报告写隔离 env，场景用
+  // file.jsonl 断言，用于区分视图 / 源码发散的三类根因。
+  "editorWitness",
   // 首启验收的首个 vault 打开（change add-first-run-onboarding-nov25）：只在验收实例的
   // Vite 注入桥里跑，内部走 switchToVault 完整链路；不重启、不 reload。
   "vaultOpenPath",
@@ -403,7 +408,347 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
   return out;
 }
 
+/** 保存动作分类（静态 lint 用，2026-12-09）：⌘S / Save All / 保存类对话框按钮 / 设置面板「保存」。
+ *  返回 null = 不是保存动作；`settings` 单独标出，供 264 的跟进期豁免使用。 */
+const SAVE_CHORD = /^(?:cmd|command|meta|super)\+s$/i;
+const SAVE_WAIT_TIMEOUT_MS = 15_000;
+/** no-op 保存的缺席窗口下限（README「保存后的磁盘断言」第 4 条）：266p 实测 ~400ms 写盘 + IPC 裕量，
+ *  且不短于旧写法的 1200ms。窗口更短时不得把「读了旧字节」当成「没有写」。 */
+const NO_WRITE_ABSENCE_WINDOW_MS = 1500;
+function saveStepKind(step) {
+  if (!step) return null;
+  const chords = [];
+  if (typeof step.key === "string") chords.push(step.key);
+  if (Array.isArray(step.keys)) chords.push(...step.keys.filter((k) => typeof k === "string"));
+  if (chords.some((c) => SAVE_CHORD.test(c.trim()))) return "key";
+  if (step.do === "clickMenuItem" && typeof step.item === "string" && /^save(?:\s+all)?$/i.test(step.item.trim()))
+    return "menu";
+  if (step.do !== "click") return null;
+  const target = step.target?.name ?? step.target?.any;
+  if (typeof target !== "string") return null;
+  // target.name 是**裸正则源**（`^保存$` 形态）；去掉首尾锚点后按字面判，避免把 `保存并…` 误当设置面保存。
+  const bare = target.replace(/^\^/, "").replace(/\$$/, "");
+  if (bare === "保存" || bare === "Save") return "settings";
+  if (/保存全部|全部保存|保存并|覆盖保存|另存为/.test(bare)) return "dialog";
+  if (/^Save All$|^Save and /i.test(bare)) return "dialog";
+  return null;
+}
+
+const FILE_POSITIVE_KEYS = ["has", "exact", "changedSince"];
+
+/** 保存窗口里**不关闭窗口**的动作：读盘 / 等状态 / 键盘（含 Escape 取消） / 记录基线。
+ *  P3-3 的窗口边界：只有真正改变文档 / 磁盘 / 打开上下文的动作才结束窗口；
+ *  `⌘S → Escape → file.has` 这类写法因此仍会被检查（不会靠一个取消键把窗口关掉）。 */
+const SAVE_WINDOW_KEEP = new Set([
+  "sleep",
+  "settle",
+  "waitFor",
+  "waitForFile",
+  "key",
+  "keys",
+  "record",
+  "recordEditor",
+  "note",
+  "focusWindow",
+  "hover",
+  "scroll",
+]);
+
+/** fixture 的已知字节（与 `resetVault` 同源：fixtures/ 下的全部 .md 都会拷进验收 vault）。 */
+let fixtureBytesCache = null;
+function fixtureBytes() {
+  if (fixtureBytesCache) return fixtureBytesCache;
+  const out = new Map();
+  try {
+    for (const name of readdirSync(fixturesDir())) {
+      if (!name.endsWith(".md")) continue;
+      try {
+        out.set(name, readFileSync(path.join(fixturesDir(), name), "utf8"));
+      } catch {
+        // 读不到的 fixture 留未知：宁可不报，也不猜字节。
+      }
+    }
+  } catch {
+    // fixtures 目录不可读（单测里的合成场景）：全部留未知。
+  }
+  fixtureBytesCache = out;
+  return out;
+}
+
+function diskState(scenario) {
+  const state = new Map();
+  for (const [name, bytes] of fixtureBytes()) state.set(name, { bytes, stale: false, facts: [] });
+  for (const name of scenario.fixtures ?? []) {
+    if (typeof name !== "string" || state.has(name)) continue;
+    try {
+      state.set(name, { bytes: readFileSync(path.join(fixturesDir(), name), "utf8"), stale: false, facts: [] });
+    } catch {
+      // 非 .md fixture / 生成式文件：留未知。
+    }
+  }
+  return state;
+}
+
+/** 把等待判据在「保存前已知字节 / 上一次保存窗口建立的事实」上求值：true / false / null（不可判定）。 */
+function evalSavePredicate(kind, want, st, baselines) {
+  const bytes = st && !st.stale && typeof st.bytes === "string" ? st.bytes : null;
+  const facts = st?.facts ?? [];
+  if (kind === "exact") {
+    if (bytes !== null) return bytes === want;
+    if (facts.some((f) => f.exact === want)) return true;
+    return null;
+  }
+  if (kind === "has") {
+    const m = matcher(want);
+    if (bytes !== null) return m.test(bytes);
+    if (
+      facts.some(
+        (f) =>
+          (f.has !== undefined && String(f.has) === String(want)) ||
+          (f.exact !== undefined && m.test(f.exact)),
+      )
+    )
+      return true;
+    return null;
+  }
+  if (kind === "changedSince") {
+    const baseBytes = baselines.get(want);
+    if (typeof baseBytes !== "string") return null;
+    if (bytes !== null) return bytes !== baseBytes;
+    // 上一次保存窗口建立的事实若在基线字节上不成立，说明盘上已经不是基线了。
+    if (
+      facts.some(
+        (f) =>
+          (f.exact !== undefined && f.exact !== baseBytes) ||
+          (f.has !== undefined && !matcher(f.has).test(baseBytes)),
+      )
+    )
+      return true;
+    return null;
+  }
+  if (kind === "count") {
+    if (bytes === null) return null;
+    const m = matcher(want.pattern);
+    return bytes.split("\n").filter((line) => m.test(line)).length === want.exact;
+  }
+  return null;
+}
+
+function addSaveFact(facts, path, fact) {
+  if (!facts.has(path)) facts.set(path, []);
+  facts.get(path).push(fact);
+}
+
+/** 窗口结束：把窗口内建立的事实写成下一次保存的「已知前置字节」。 */
+function closeSaveWindow(save, state) {
+  if (!save) return;
+  for (const [pathName, facts] of save.facts) {
+    const exact = [...facts].reverse().find((f) => f.exact !== undefined);
+    state.set(pathName, { bytes: exact ? exact.exact : null, stale: exact === undefined, facts });
+  }
+}
+
+/**
+ * 保存后的**正向** `file` 断言必须先 `do: waitForFile` 等同一个磁盘事实，且等待条件本身要有区分度
+ * （2026-12-09；P1 / P2 评审后重写）。
+ *
+ * 真机 266p 现场（2026-12-09 20:58，`.local/acceptance/2026-12-09/266p-editor-witness-divergence/steps.md`）：
+ * 编辑后文档与 dirty 都对，`⌘S` 后约 400ms 读盘仍是旧字节，下一条基线才看到写入落地。所以：
+ * - 正向断言必须先用 `waitForFile` 等同一 path 同一判据（`changedSince` 可覆盖 exact / has）；
+ * - 等待条件不许在**保存前字节**上已经成立——fixture / `vaultWrite` / 上一条 exact 都是已知源；
+ * - 负向 `not` / `unchangedSince` / `mtimeUnchangedSince` 是「没写」的缺席检查；`unchangedSince`
+ *   与 `mtimeUnchangedSince` 成对出现时整条断言豁免（字节等于基线已蕴含正键）；
+ * - 保存类等待 MUST 显式写 `timeoutMs`（默认 120s 会让坏链路逐个耗满两分钟）。
+ */
+function checkSaveResultWaits(scenario, steps, push) {
+  const state = diskState(scenario);
+  const baselines = new Map();
+  let save = null;
+
+  for (const [i, step] of steps.entries()) {
+    const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
+    const kind = saveStepKind(step);
+    const saveStep = kind !== null;
+
+    // 窗口结束：非等待动作，或另一次保存开始。纯 expect 步（无 do）保持窗口。
+    const keepsWindow = !step.do || step.do === "none" || SAVE_WINDOW_KEEP.has(step.do);
+    if (save && (saveStep || !keepsWindow)) closeSaveWindow(save, state);
+    if (save && (saveStep || !keepsWindow)) save = null;
+
+    // 外部写先落进磁盘模型（它们本身就是窗口边界）。
+    if (step.do === "vaultWrite" && step.vault === undefined && typeof step.file === "string" && typeof step.content === "string") {
+      state.set(step.file, { bytes: step.content, stale: false, facts: [] });
+    } else if (
+      step.do === "vaultAppend" &&
+      step.vault === undefined &&
+      typeof step.file === "string" &&
+      typeof step.content === "string"
+    ) {
+      const st = state.get(step.file);
+      state.set(
+        step.file,
+        st && !st.stale && typeof st.bytes === "string"
+          ? { bytes: st.bytes + step.content, stale: false, facts: [] }
+          : { bytes: null, stale: true, facts: [] },
+      );
+    } else if (step.do === "vaultRm" && typeof step.file === "string") {
+      state.set(step.file, { bytes: null, stale: true, facts: [] });
+    }
+
+    if (saveStep) {
+      save = {
+        index: i,
+        pre: new Map(),
+        facts: new Map(),
+        waited: new Map(),
+        // no-op 保存的「没写」判据需要缺席窗口或正向屏障（README 第 4 条）。
+        absenceWindowMs: 0,
+        diskBarrier: false,
+      };
+      for (const [pathName, st] of state)
+        save.pre.set(pathName, { bytes: st.bytes, stale: st.stale, facts: st.facts.slice() });
+    }
+
+    // 缺席窗口：保存窗口里的 `sleep` 取最长的一次。窗口不因读盘 / 键盘 / record 重置；
+    // 下一次保存或改变文档 / 磁盘 / 上下文的动作会关窗。
+    if (step.do === "sleep" && save) {
+      const ms = Number(step.ms);
+      if (Number.isFinite(ms) && ms > save.absenceWindowMs) save.absenceWindowMs = ms;
+    }
+
+    if (step.do === "waitForFile" && save) {
+      const spec = step.waitForFile ?? {};
+      if (typeof spec.path === "string") {
+        if (step.timeoutMs === undefined)
+          push(
+            `${at} 的保存等待没有写 timeoutMs：保存链路整体坏掉时会耗满默认 120s；保存类等待统一写 ${SAVE_WAIT_TIMEOUT_MS}` ,
+          );
+        const st = save.pre.get(spec.path) ?? null;
+        const checks = [];
+        if (spec.exact !== undefined) checks.push(["exact", evalSavePredicate("exact", spec.exact, st, baselines)]);
+        if (spec.has !== undefined) checks.push(["has", evalSavePredicate("has", spec.has, st, baselines)]);
+        if (spec.changedSince !== undefined)
+          checks.push(["changedSince", evalSavePredicate("changedSince", spec.changedSince, st, baselines)]);
+        if (spec.count !== undefined) checks.push(["count", evalSavePredicate("count", spec.count, st, baselines)]);
+        if (checks.length > 0 && checks.every(([, v]) => v === true))
+          push(
+            `${at} 的保存等待（path=${spec.path}，判据 ${checks.map(([k]) => k).join("/")}）在保存前的已知字节上已经成立——` +
+              "保存没落地时它会立即放行，等于没有等；改成保存前 record + changedSince，或等一个保存后才会出现的 exact",
+          );
+        // 正向 waitForFile 是「保存的写盘已经落地」的等价屏障：条件不是在保存前字节上已经成立
+        // （全部已成立的是伪等待，上面会单独报）就说明它是保存之后才出现的事实。此后同一
+        // 保存窗口里的「没写」判据不必再等缺席窗口。
+        if (checks.length > 0 && !checks.every(([, v]) => v === true)) save.diskBarrier = true;
+        const keys = save.waited.get(spec.path) ?? new Set();
+        for (const key of FILE_POSITIVE_KEYS) if (spec[key] !== undefined) keys.add(key);
+        save.waited.set(spec.path, keys);
+        if (spec.exact !== undefined) addSaveFact(save.facts, spec.path, { exact: String(spec.exact) });
+        if (spec.has !== undefined) addSaveFact(save.facts, spec.path, { has: spec.has });
+      }
+    } else if (step.do === "waitForFile") {
+      // 窗口外的 exact 等待同样给出可信字节（后续保存的前置字节来源之一）。
+      const spec = step.waitForFile ?? {};
+      if (typeof spec.path === "string" && spec.exact !== undefined)
+        state.set(spec.path, { bytes: String(spec.exact), stale: false, facts: [{ exact: String(spec.exact) }] });
+    }
+
+    for (const [j, exp] of (Array.isArray(step.expect) ? step.expect : []).entries()) {
+      const spec = exp?.file;
+      if (!spec || typeof spec.path !== "string") continue;
+      const positive = FILE_POSITIVE_KEYS.filter((key) => spec[key] !== undefined);
+      // 无写配对是缺席检查：字节等于基线已经蕴含随后的 has / exact。
+      const noWrite = spec.unchangedSince !== undefined && spec.mtimeUnchangedSince !== undefined;
+      // 负向「没写」判据（unchangedSince / mtimeUnchangedSince）在保存窗口里同样要有时序屏障：
+      // 没有 ≥1500ms 的缺席窗口、也没有正向 waitForFile 证明写盘已落地时，读到的是保存前旧字节，
+      // 错误路径的迟到写盘会整条空过（r1-delta P3-a：219 / 230b / 874）。
+      if (save && (spec.unchangedSince !== undefined || spec.mtimeUnchangedSince !== undefined)) {
+        const absenceWindow = save.absenceWindowMs >= NO_WRITE_ABSENCE_WINDOW_MS;
+        const written = [
+          spec.unchangedSince !== undefined ? "unchangedSince" : "",
+          spec.mtimeUnchangedSince !== undefined ? "mtimeUnchangedSince" : "",
+        ]
+          .filter(Boolean)
+          .join(" + ");
+        if (!absenceWindow && !save.diskBarrier)
+          push(
+            `${at} expect[${j}] 的「没写」判据（path=${spec.path}，${written}）在保存动作 ` +
+              `steps[${save.index}] 之后既没有 ≥${NO_WRITE_ABSENCE_WINDOW_MS}ms 的缺席窗口（do: sleep），也没有正向的 waitForFile 屏障——` +
+              "读到的是保存前的旧字节，迟到的写盘会让这条判据空过；" +
+              `补 do: sleep {ms: ${NO_WRITE_ABSENCE_WINDOW_MS}} 并把 unchangedSince 与 mtimeUnchangedSince 成对写（见 README「保存后的磁盘断言」第 4 条）`,
+          );
+        else if (
+          absenceWindow &&
+          !save.diskBarrier &&
+          (spec.unchangedSince === undefined || spec.mtimeUnchangedSince === undefined)
+        )
+          push(
+            `${at} expect[${j}] 的 no-op 保存缺席检查只写了 ${written}——` +
+              "写了同一份内容时 sha256 相同而 mtime 会推进，两半必须成对写才能判「真的没写」（见 README「保存后的磁盘断言」第 4 条）",
+          );
+      }
+      if (save && positive.length > 0 && !noWrite) {
+        const waited = save.waited.get(spec.path) ?? new Set();
+        const missing = positive.filter((key) => !waited.has(key) && !waited.has("changedSince"));
+        if (missing.length > 0)
+          push(
+            `${at} expect[${j}] 的 file 正向断言（path=${spec.path}，判据 ${missing.join("/")}）在保存动作 ` +
+              `steps[${save.index}] 之后没有先 do: waitForFile 等同一个磁盘事实——保存写入与断言读盘会抢跑；` +
+              "负向判据（not / unchangedSince / mtimeUnchangedSince）不受这条限制",
+          );
+      }
+      if (save) {
+        if (spec.exact !== undefined) addSaveFact(save.facts, spec.path, { exact: String(spec.exact) });
+        if (spec.has !== undefined) addSaveFact(save.facts, spec.path, { has: spec.has });
+      } else if (spec.exact !== undefined) {
+        state.set(spec.path, { bytes: String(spec.exact), stale: false, facts: [{ exact: String(spec.exact) }] });
+      }
+    }
+
+    if (step.do === "record" && typeof step.file === "string") {
+      let bytes = null;
+      if (save) {
+        // 保存窗口还开着：盘上可能已经是窗口里那次保存的新字节（只有 exact 事实能给出可信值；
+        // 没有 exact 就记 null——宁可跳过区分度检查，也不拿保存前字节冒充保存后基线）。
+        const pending = save.facts.get(step.file);
+        const pendingExact = pending ? [...pending].reverse().find((f) => f.exact !== undefined) : undefined;
+        if (pendingExact) bytes = pendingExact.exact;
+      } else {
+        const st = state.get(step.file);
+        if (st && !st.stale && typeof st.bytes === "string") bytes = st.bytes;
+      }
+      baselines.set(step.as ?? step.name, bytes);
+    }
+  }
+  closeSaveWindow(save, state);
+}
 /** 静态校验一个场景，返回问题列表（空 = 通过）。 */
+/** `node.bbox` 支持的相对几何关系（P3：868 的候选列表揭示几何）。
+ *
+ *  参照物是同一次 AX 读数里的另一个 UI 节点；两个 bbox 因此天然在同一坐标空间（mode=ax 是窗口
+ *  局部点，mode=full 是截图像素），不在这里做单位换算。关系都取**整盒**语义：
+ *  - `above`：节点盒整体在参照盒上沿之上（`node.y + node.h <= ref.y`）；
+ *  - `below`：节点盒整体在参照盒下沿之下（`node.y >= ref.y + ref.h`）；
+ *  - `inside`：节点盒整体落在参照盒内。
+ *  只给整盒关系、不做「部分重叠」：候选行被滚出列表视口时是整行在视口外，部分可见的行
+ *  （贴边的上下文行）不该被这两条判据误判。 */
+export const NODE_BBOX_RELATIONS = ["above", "below", "inside"];
+
+/** 节点盒与参照盒的整盒关系（纯函数；`node.bbox` 运行时与单测共用这一份）。 */
+export function nodeBboxRelationOk(relation, nodeBox, refBox) {
+  if (nodeBox === null || refBox === null) return false;
+  if (relation === "above") return nodeBox.y + nodeBox.h <= refBox.y;
+  if (relation === "below") return nodeBox.y >= refBox.y + refBox.h;
+  if (relation === "inside") {
+    return (
+      nodeBox.x >= refBox.x &&
+      nodeBox.y >= refBox.y &&
+      nodeBox.x + nodeBox.w <= refBox.x + refBox.w &&
+      nodeBox.y + nodeBox.h <= refBox.y + refBox.h
+    );
+  }
+  return false;
+}
+
 export function checkScenario(scenario) {
   const problems = [];
   const push = (m) => problems.push(`${scenario.id}: ${m}`);
@@ -767,6 +1112,9 @@ export function checkScenario(scenario) {
       `config.harness.attachment_naming 需要对象（{ enabled, provider, model }），实际 ${JSON.stringify(scenario.config.harness.attachment_naming)}`,
     );
   let heldModifier = null;
+  // editorWitness 的 tag 直接拼进报告文件名（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），
+  // 同一 tag 复用会在运行期静默拿到陈旧报告（driver 按 lastId 跳过重读），故场景内 tag 必须唯一。
+  const witnessTags = new Set();
   for (const [i, step] of (scenario.steps ?? []).entries()) {
     const at = `steps[${i}]${step.name ? `(${step.name})` : ""}`;
     if (!step.name) push(`${at} 缺少 name`);
@@ -854,6 +1202,36 @@ export function checkScenario(scenario) {
           if (spec.fullyVisible !== undefined && typeof spec.fullyVisible !== "boolean") {
             push(`${at} do=quoteProbe 的 quote.fullyVisible 需要布尔`);
           }
+        }
+      }
+    }
+    if (step.do === "editorWitness") {
+      const spec = step.witness;
+      const validShape = isPlainTable(spec) && typeof spec.tag === "string" && spec.tag !== "";
+      if (!validShape) {
+        push(`${at} do=editorWitness 需要 witness 对象 { tag, declaredRoute }（tag 非空字符串，报告文件名 = <tag>.jsonl）`);
+      } else {
+        for (const key of Object.keys(spec)) {
+          if (!["tag", "declaredRoute"].includes(key)) {
+            push(`${at} do=editorWitness 的 witness.${key} 未知键（拼错即静默不生效，允许：tag / declaredRoute）`);
+          }
+        }
+        if (!EDITOR_WITNESS_TAG_RE.test(spec.tag)) {
+          push(
+            `${at} do=editorWitness 的 witness.tag 需要匹配安全字符集` +
+              "（字母数字开头，仅字母数字 / 下划线 / 连字符，禁止 / \\ . ..）——tag 直接拼进报告文件名",
+          );
+        }
+        if (witnessTags.has(spec.tag)) {
+          push(`${at} do=editorWitness 的 witness.tag 与场景内另一处重复：同 tag 复用会静默拿到陈旧报告（driver 按 lastId 跳过重读）`);
+        } else {
+          witnessTags.add(spec.tag);
+        }
+        if (!EDITOR_WITNESS_ROUTES.has(spec.declaredRoute)) {
+          push(
+            `${at} do=editorWitness 的 witness.declaredRoute 需要 ${[...EDITOR_WITNESS_ROUTES].map((r) => JSON.stringify(r)).join(" / ")}` +
+              "（declaredRoute 是场景作者声明的输入通道标签，未经运行期与上一步 channel 对账）",
+          );
         }
       }
     }
@@ -980,16 +1358,29 @@ export function checkScenario(scenario) {
     }
     // `do: waitForFile`（M616）：轮询磁盘事实。形状写错会静默等到超时（或恒真）——按本套件
     // 「拼错即静默」的同一口径在这里挡：path 必填、至少一个判据、jsonl 值为标量、count 形状。
+    // 2026-12-09 补 `exact` / `changedSince`：保存后的正向磁盘断言必须先等同一个事实成立
+    // （`⌘S` 后立刻读盘会读到旧字节；同一条纪律的静态检查见 `checkSaveResultWaits`）。
     if (step.do === "waitForFile") {
       const spec = step.waitForFile;
-      if (!isPlainTable(spec)) push(`${at} do=waitForFile 需要对象 { path, has|jsonl|count, timeoutMs? }`);
+      if (!isPlainTable(spec))
+        push(`${at} do=waitForFile 需要对象 { path, has|jsonl|count|exact|changedSince, timeoutMs? }`);
       else {
         if (typeof spec.path !== "string" || spec.path === "")
           push(`${at} do=waitForFile 需要非空 path（与 file 断言同一路径口径）`);
-        if (spec.has === undefined && spec.jsonl === undefined && spec.count === undefined)
-          push(`${at} do=waitForFile 需要 has / jsonl / count 至少一项（判据不明确即无法判成立）`);
+        if (
+          spec.has === undefined &&
+          spec.jsonl === undefined &&
+          spec.count === undefined &&
+          spec.exact === undefined &&
+          spec.changedSince === undefined
+        )
+          push(`${at} do=waitForFile 需要 has / jsonl / count / exact / changedSince 至少一项（判据不明确即无法判成立）`);
         if (spec.has !== undefined && typeof spec.has !== "string")
           push(`${at} do=waitForFile 的 has 需要字符串（子串或 /…/ 正则，与 ax.has 同口径）`);
+        if (spec.exact !== undefined && typeof spec.exact !== "string")
+          push(`${at} do=waitForFile 的 exact 需要字符串（整篇逐字内容，允许空串），实际 ${JSON.stringify(spec.exact)}`);
+        if (spec.changedSince !== undefined && (typeof spec.changedSince !== "string" || spec.changedSince === ""))
+          push(`${at} do=waitForFile 的 changedSince 需要非空基线名（record 的 as），实际 ${JSON.stringify(spec.changedSince)}`);
         if (spec.count !== undefined) {
           const c = spec.count;
           if (!isPlainTable(c) || typeof c.pattern !== "string" || !Number.isInteger(c.exact) || c.exact < 0)
@@ -1004,8 +1395,8 @@ export function checkScenario(scenario) {
                 push(`${at} do=waitForFile 的 jsonl.${k} 需要标量，实际 ${JSON.stringify(v)}`);
         }
         for (const k of Object.keys(spec)) {
-          if (!["path", "has", "jsonl", "count"].includes(k))
-            push(`${at} do=waitForFile 的 waitForFile.${k} 未知键（拼错即静默不判，允许：path / has / jsonl / count）`);
+          if (!["path", "has", "jsonl", "count", "exact", "changedSince"].includes(k))
+            push(`${at} do=waitForFile 的 waitForFile.${k} 未知键（拼错即静默不判，允许：path / has / jsonl / count / exact / changedSince）`);
         }
       }
       pushBare(`${at} 的 waitForFile.has`, spec?.has);
@@ -1046,9 +1437,16 @@ export function checkScenario(scenario) {
       // 与节点形态的 dx/dy（0..1 比例）不同名不通用——写错键就是静默用 0 偏移，落点跑到
       // 节点边缘（gap 里）而 hover 不到目标，症状与产品缺陷无法区分（M443 的 ctx 读数即此：
       // 它在 AX 里没有 bbox，只能锚左邻 chip）。
+      //
+      // role-only 锚点是合法形态（2026-12-09，场景 223）：需要锚的只是「某个有 bbox 的角色」
+      // 时（如整棵树唯一的 AXTable），按 role + nth 定位比造一个文本条件更诚实；空锚点仍挡。
       const a = step.target.anchor;
-      if (typeof a !== "object" || a === null || (a.any === undefined && a.name === undefined && a.text === undefined))
-        push(`${at} do=hover 的 target.anchor 需要 {role?,any|name,text,nth?}（有 bbox 的邻居节点）`);
+      if (
+        typeof a !== "object" ||
+        a === null ||
+        (a.any === undefined && a.name === undefined && a.text === undefined && a.role === undefined)
+      )
+        push(`${at} do=hover 的 target.anchor 需要 {role|any|name|text, nth?}（有 bbox 的邻居节点）`);
       if (typeof step.target.offsetX !== "number")
         push(`${at} do=hover 的 target.anchor 需要数值 offsetX（像素，自锚点右缘起算）`);
       for (const k of ["dx", "dy"])
@@ -1279,8 +1677,47 @@ export function checkScenario(scenario) {
           } catch (e) {
             push(`${at} expect[${j}] node.name 不是合法正则（${e.message}）`);
           }
+          // `bbox`（2026-12-10，868 的候选揭示几何）：与另一个 UI 节点做整盒关系判定。形状错
+          // 会静默变成恒真/恒假断言，因此静态层逐字段挡：只收一个关系键、参照物必须有 name、
+          // 角色名走 AX 形态、未知键报 problem。`present:false` 上挂 bbox 没有语义（节点必须先
+          // 在场才谈几何），同挡。
+          if (spec.bbox !== undefined) {
+            const bbox = spec.bbox;
+            if (spec.present !== true) {
+              push(`${at} expect[${j}] node.bbox 只能与 present: true 同写（几何判定需要节点在场）`);
+            } else if (!isPlainTable(bbox)) {
+              push(`${at} expect[${j}] node.bbox 需要 { above | below | inside: { name, role?, nth? } }`);
+            } else {
+              const relations = Object.keys(bbox);
+              if (relations.length !== 1 || !NODE_BBOX_RELATIONS.includes(relations[0])) {
+                push(
+                  `${at} expect[${j}] node.bbox 只收一个关系键（${NODE_BBOX_RELATIONS.join(" / ")}），实际 ${JSON.stringify(relations)}`,
+                );
+              } else {
+                const ref = bbox[relations[0]];
+                if (!isPlainTable(ref) || typeof ref.name !== "string" || ref.name === "") {
+                  push(`${at} expect[${j}] node.bbox.${relations[0]} 需要 { name: 裸正则源, role?, nth? }`);
+                } else {
+                  if (ref.role !== undefined && (typeof ref.role !== "string" || !/^AX[A-Za-z]+$/.test(ref.role)))
+                    push(`${at} expect[${j}] node.bbox.${relations[0]}.role 需要 AX 角色名（如 AXList）`);
+                  if (ref.nth !== undefined && (!Number.isInteger(ref.nth) || ref.nth < 0))
+                    push(`${at} expect[${j}] node.bbox.${relations[0]}.nth 需要非负整数`);
+                  try {
+                    new RegExp(ref.name);
+                  } catch (e) {
+                    push(`${at} expect[${j}] node.bbox.${relations[0]}.name 不是合法正则（${e.message}）`);
+                  }
+                  for (const k of Object.keys(ref)) {
+                    if (!["role", "name", "nth"].includes(k))
+                      push(`${at} expect[${j}] node.bbox.${relations[0]} 未知键 ${k}（拼错即静默不判）`);
+                  }
+                }
+              }
+            }
+          }
           for (const k of Object.keys(spec)) {
-            if (!["role", "name", "present", "nth"].includes(k)) push(`${at} expect[${j}] node 未知键 ${k}（拼错即静默不判）`);
+            if (!["role", "name", "present", "nth", "bbox"].includes(k))
+              push(`${at} expect[${j}] node 未知键 ${k}（拼错即静默不判）`);
           }
         }
       }
@@ -1434,6 +1871,8 @@ export function checkScenario(scenario) {
     }
   }
   if (heldModifier !== null) push(`steps 末尾仍按住 Meta ${heldModifier}：必须有同侧 phase=up，finally 只作异常兜底`);
+  // 保存后的正向磁盘断言必须先用 waitForFile 等同一个事实（2026-12-09；现场见 checkSaveResultWaits）。
+  checkSaveResultWaits(scenario, scenario.steps ?? [], push);
   return problems;
 }
 
@@ -2368,7 +2807,16 @@ export function keysTarget(ax) {
   // 可读名，序号是唯一能分开它们的信息（与旧口径一样取树里的先后顺序）。
   const peers = ax.nodes.filter((n) => n.role === node.role && keysTargetName(n) === name);
   const nth = Math.max(peers.indexOf(node), 0);
-  return { kind, value: keysTargetValue(node, kind), identity: { kind, role: node.role, name, nth } };
+  // role 内的文档序序号（跨「稳定名」数）：占位名 → 值 的转换会让可访问名消失（见
+  // resolveKeysTarget 的容错分支），那一刻只有它在同 role 节点里的位置还是稳定的。
+  const roleNth = ax.nodes.filter((n) => n.role === node.role).indexOf(node);
+  // 控件盒的 x / w（有 bbox 时）：容错回退拿它当**位置约束**（高度随内容长，不记）。
+  const bbox = node.bbox ? { x: node.bbox.x, w: node.bbox.w } : null;
+  return {
+    kind,
+    value: keysTargetValue(node, kind),
+    identity: { kind, role: node.role, name, nth, roleNth, bbox },
+  };
 }
 
 /**
@@ -2380,10 +2828,32 @@ export function keysTarget(ax) {
  */
 export function resolveKeysTarget(ax, identity) {
   const peers = ax.nodes.filter((n) => n.role === identity.role && keysTargetName(n) === identity.name);
-  const node = peers[identity.nth] ?? null;
+  let node = peers[identity.nth] ?? null;
+  if (!node && identity.name !== null && typeof identity.roleNth === "number" && isTextHostKind(identity.kind)) {
+    // 占位名 → 值 的转换（2026-12-09，场景 163b / 83 / 85）：空 composer 在 AX 里是
+    // `AXTextArea (问点什么…)`（占位句是可访问名），第一次键落后变成 `AXTextArea = "q"`——
+    // 值把可访问名顶掉了（字段形态见驱动 README「文本控件有值时不带可访问名」），严格身份
+    // 因此落空。回退只接受「同 role 同位、且名字确实已消失」的文本宿主：名字还在却换了人
+    // （模态替换 / 面板重建）不是同一次转换，仍判 FAIL；非文本宿主一律不回退。
+    const sameRole = ax.nodes.filter((n) => n.role === identity.role);
+    const candidate = sameRole[identity.roleNth] ?? null;
+    // 位置约束（评审 r1 P3-3）：同 role 序列里若在原节点之前插进另一个无名文本区，单看序号
+    // 会落到别人身上。占位名 → 值 的转换不动控件盒的 x / w（高度会随内容长），两边都有
+    // bbox 时要求一致（容差 2pt）；一侧没有 bbox 时退回名字判据——读不到不冒充成约束。
+    const sameBox =
+      !identity.bbox || !candidate?.bbox
+        ? true
+        : Math.abs(identity.bbox.x - candidate.bbox.x) <= 2 && Math.abs(identity.bbox.w - candidate.bbox.w) <= 2;
+    if (candidate && keysTargetName(candidate) === null && sameBox) node = candidate;
+  }
   if (!node) return null;
   const kind = keysTargetKind(node);
   return { kind, value: keysTargetValue(node, kind) };
+}
+
+/** 回读目标是否为「键盘会落字的文本宿主」（容错分支只对它们开）。 */
+function isTextHostKind(kind) {
+  return kind === "editor" || kind === "input";
 }
 
 /**
@@ -2829,14 +3299,39 @@ export async function runScenario(ctx, scenario) {
       // 子节点，同一串文字既在正文里也在编辑器 value 里——真机 882 的现场（撤回后 composer
       // 里的原文被当成 transcript 里的消息，`present:false` 恒红）。同理，节点在场性一旦
       // 被编辑器内容命中，`present:true` 也会恒绿。判据收窄到「UI 节点」，编辑器内容经
-      // `AXTextArea` 的 value 判。
-      const candidates = ax.nodes.filter(
-        (n) => !(n.role === "AXStaticText" && hasEditorAncestor(ax.nodes, n)),
-      );
+      // `AXTextArea` 的 value 判。过滤本体在 `ax.mjs` 的 `uiNodes`（drag 共用同一份）。
+      const candidates = uiNodes(ax.nodes);
       const hit = findNode(candidates, { role: spec.role, name: spec.name, nth: spec.nth ?? 0 });
       const what = `${spec.role ?? "任意角色"}${spec.name ? ` name≈${spec.name}` : ""}`;
+      // `node.bbox`（2026-12-10）：节点在场 + 与另一个 UI 节点的整盒几何关系。给 868 的候选
+      // 列表用——该驱动的 AX 不裁离屏行，所以「行在不在 AX 里」不再等价于「行在不在可视带里」；
+      // 判据改读 bbox（离屏行会滚到列表视口上/下沿之外）。参照物必须在场且有 bbox，否则如实
+      // 判 FAIL（读不到不当「在带外」，REVIEW.md「读不到当成空」条）。
+      if (spec.bbox !== undefined && spec.present !== true) {
+        return fail(`${label}（node.bbox 只能与 present:true 同写）`, tailAround(ax.text), ax);
+      }
       if (hit) {
         const seen = `${hit.role} ${nodeName(hit)}`.trim();
+        if (spec.present === true && spec.bbox !== undefined) {
+          const relation = Object.keys(spec.bbox)[0];
+          const refSpec = spec.bbox[relation];
+          const ref = findNode(candidates, { role: refSpec?.role, name: refSpec?.name, nth: refSpec?.nth ?? 0 });
+          const boxText = (box) => (box === null ? "无 bbox" : `@${box.x},${box.y} ${box.w}×${box.h}`);
+          const refWhat = `${refSpec?.role ?? "任意角色"} name≈${refSpec?.name ?? ""}`;
+          if (!ref) {
+            return fail(`${label}（bbox 参照节点不在场：${refWhat}）`, tailAround(ax.text), ax);
+          }
+          if (hit.bbox === null) return fail(`${label}（${seen} 没有 bbox，几何关系无法判定）`, tailAround(ax.text), ax);
+          if (ref.bbox === null) return fail(`${label}（参照节点 ${refWhat} 没有 bbox，几何关系无法判定）`, tailAround(ax.text), ax);
+          if (!nodeBboxRelationOk(relation, hit.bbox, ref.bbox)) {
+            return fail(
+              `${label}（期望 ${seen} bbox ${boxText(hit.bbox)} ${relation} 参照 ${refWhat} bbox ${boxText(ref.bbox)}）`,
+              tailAround(ax.text),
+              ax,
+            );
+          }
+          return pass(label, `${seen} bbox ${boxText(hit.bbox)} ${relation} 参照 ${refWhat} bbox ${boxText(ref.bbox)}`);
+        }
         if (spec.present === true) return pass(label, `节点在场：${seen}`);
         return fail(`${label}（期望 ${what} 节点不在场，实际在场：${seen}）`, tailAround(ax.text), ax);
       }
@@ -4036,14 +4531,30 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 某个日志事件」仍应直接读那份日志：等待与判定同源。
       //
       // 判据：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / glob 取 mtime 最新一份）；
-      // `has` / `jsonl` / `count` 可写多个，**同时成立**才返回；文件不存在 = 未成立（继续轮询）。
-      // 超时抛错（如实判 FAIL，不静默放过），成立时把次数与耗时记进证据。
+      // `has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回；文件不存在
+      // = 未成立（继续轮询）。`exact` / `changedSince`（2026-12-09）：保存后的正向磁盘断言必须先
+      // 等**同一个事实**成立——`⌘S` 的写盘与断言读盘会抢跑（真机 266p 实测：⌘S 后约 400ms 读到的
+      // 还是旧字节，下一条基线才看到写入落地）。
       const spec = step.waitForFile ?? {};
       if (typeof spec.path !== "string" || spec.path === "")
         throw new Error("do=waitForFile 需要非空 path（与 file 断言同一路径口径）");
-      if (spec.has === undefined && spec.jsonl === undefined && spec.count === undefined)
-        throw new Error("do=waitForFile 需要 has / jsonl / count 至少一项（否则等价于「等文件出现」，判据不明确）");
+      if (
+        spec.has === undefined &&
+        spec.jsonl === undefined &&
+        spec.count === undefined &&
+        spec.exact === undefined &&
+        spec.changedSince === undefined
+      )
+        throw new Error("do=waitForFile 需要 has / jsonl / count / exact / changedSince 至少一项（否则等价于「等文件出现」，判据不明确）");
       const has = spec.has === undefined ? null : matcher(spec.has);
+      const exact = spec.exact === undefined ? null : String(spec.exact);
+      const changedSince = spec.changedSince === undefined ? null : spec.changedSince;
+      if (changedSince !== null) {
+        const base = vars[changedSince];
+        if (!base) throw new Error(`do=waitForFile 的 changedSince 基线 ${changedSince} 未记录（先 do: record）`);
+        if (base.isDir)
+          throw new Error(`do=waitForFile 的 changedSince 基线 ${changedSince} 是目录：sha256 类判据对目录没有可观测量`);
+      }
       const count =
         spec.count === undefined
           ? null
@@ -4055,13 +4566,23 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       let last = `（${spec.path} 不存在）`;
       for (let attempt = 1; ; attempt += 1) {
         const file = await resolveSpecFile(spec.path);
-        const content = await readText(file).catch(() => null);
+        const info = await fileInfo(file);
+        const content = info && !info.isDir ? await readText(file).catch(() => null) : null;
         if (content !== null) {
           const detail = [];
           let ok = true;
           if (has !== null) {
             ok = has.test(content);
             detail.push(`has ${has.show}=${ok}`);
+          }
+          if (ok && exact !== null) {
+            ok = content === exact;
+            detail.push(`exact=${ok}（期望 ${exact.length} 字符，实际 ${content.length} 字符）`);
+          }
+          if (ok && changedSince !== null) {
+            const base = vars[changedSince];
+            ok = info.sha256 !== base.sha256;
+            detail.push(`changedSince ${base.sha256} -> ${info.sha256}=${ok}`);
           }
           if (ok && count !== null) {
             const n = content.split("\n").filter((line) => count.m.test(line)).length;
@@ -4925,6 +5446,32 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       }
       return;
     }
+    // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：给「视图 / 源码发散」缺陷
+    // 一个机器读数。动作内只写报告（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），判据全部
+    // 由场景用 file.jsonl 断言——每个编辑步后分别断 AX 值 / CM doc / dirty 标记 / ⌘S 磁盘，FAIL 形态自分类。
+    case "editorWitness": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=editorWitness 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const spec = step.witness ?? {};
+      await waitEditorWitnessReady(10_000);
+      await sendEditorWitnessCommand({ id: spec.tag, declaredRoute: spec.declaredRoute });
+      const report = await waitEditorWitnessReport(spec.tag, 20_000);
+      if (report.fatal) {
+        throw new InfraError(`editorWitness fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
+      }
+      const file = await writeEditorWitnessReport(spec.tag, report);
+      evidence.record({
+        kind: "note",
+        text:
+          `editorWitness ${spec.tag}（declaredRoute=${report.declaredRoute}）：doc ${report.doc_len} 字符 / ${report.lines} 行，` +
+          `selection [${report.from},${report.to}] head=${report.head}，报告 ${path.relative(ctx.repoRoot, file)}`,
+      });
+      return;
+    }
     case "quitApp": {
       if (!bundleBinary()) {
         throw new InfraError("quitApp 只适用于打包实例（先设 LUMIR_ACCEPTANCE_BUNDLE 构建 bundle）。");
@@ -5260,7 +5807,10 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // target 两种形态（窗口局部点空间，mode=ax 的 bbox）：
       //   1. `{role,name|any,nth}`：节点 bbox 中心（target.dx0/dy0 给 0..1 偏移）；
       //   2. `{x,y}`：窗口局部坐标。
-      const fg = await tryForeground(cu, p, { retries: step.retries ?? 4 });
+      // `ctx.tryForeground` / `ctx.injectDrag` 是可注入替身（与 `window.moved` 的判红分类同一口径，
+      // 见 `classifyWindowDragFailure` 的注释）：自测用假拖拽验「节点形态落到哪个点」，真实跑批不设这两个
+      // 字段，取下面两个实现。MUST NOT 把注入面扩到其它动作——它们没有「注入点是否对」这类判据。
+      const fg = await (ctx.tryForeground ?? tryForeground)(cu, p, { retries: step.retries ?? 4 });
       if (!fg.frontmost) {
         throw new Error(
           `drag 需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）：真鼠标拖拽会落到最上层那扇窗上，` +
@@ -5277,10 +5827,16 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
           // 窗口局部坐标直给（M236：标题栏标识块这类不一定有 AX bbox 的展示元素）
           local = { x: t.x, y: t.y };
         } else {
+          // 节点形态的解析排除**编辑器内部文本**（`uiNodes`，与 `node` 断言同一份过滤）：
+          // CodeMirror 把正文拆成 `AXStaticText` 子节点，正文里恰好有一行与目标同名时，按名字
+          // 取「文档序第一个」会拿到编辑器内的那个——落点被拖到正文上，而断言还以为拖的是
+          // 候选行 / 列表行（2026-12-09 的 866 现场：`^notes/alphabet\.md$` 第 0 个命中是编辑器
+          // 内的 index 223）。消费方：866（wikilink 候选行）。
+          const nodes = uiNodes(ax.nodes);
           const node =
             t.any !== undefined
-              ? findByAny(ax.nodes, { role: t.role, any: t.any, nth: t.nth ?? 0 })
-              : findNode(ax.nodes, { role: t.role, name: t.name, nth: t.nth ?? 0 });
+              ? findByAny(nodes, { role: t.role, any: t.any, nth: t.nth ?? 0 })
+              : findNode(nodes, { role: t.role, name: t.name, nth: t.nth ?? 0 });
           if (!node?.bbox) throw new Error(`drag：找不到带 bbox 的节点 ${JSON.stringify(t)}`);
           local = { x: node.bbox.x + node.bbox.w * (t.dx0 ?? 0.5), y: node.bbox.y + node.bbox.h * (t.dy0 ?? 0.5) };
         }
@@ -5294,7 +5850,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
             throw new Error(`drag：算出的屏幕点 ${JSON.stringify(pt)} 落在窗口 (${bounds.x},${bounds.y} ${bounds.w}×${bounds.h}) 之外`);
           }
         }
-        const out = await injectDrag(from, to);
+        const out = await (ctx.injectDrag ?? injectDrag)(from, to);
         // 通道自报落盘（REVIEW.md 「证据没落盘」条：证据要落成可 ls 的文件，别只在终端跑过）——
         // 这三个 swift 通道的动作只回一行文本，落进 steps.md 才能复盘「frontmost 是谁 / 点在哪」。
         evidence.record({ kind: "note", text: `drag 自报：${out}` });

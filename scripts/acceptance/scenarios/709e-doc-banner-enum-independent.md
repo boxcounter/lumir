@@ -20,8 +20,10 @@ steps:
         ax: { has: "无法检查残留备份" }
       - label: 枚举失败段给出「重新检查」动作
         ax: { has: "重新检查" }
+      # 写失败子条件的文案真源：src/copy-data.ts D956（zh 列）。负向断言必须钉当前主句——
+      # 钉已退场的旧句会让断言恒绿（2026-12-09 扫掠：旧句「无法为 」已不再出现）。
       - label: 前提：尚未有写失败子条件
-        ax: { not: "无法为 " }
+        ax: { not: "未保存的修改暂时没有备份" }
 
   - name: 制造 dirty 内容并等备份失败（两个子条件并存）
     do: clickEditor
@@ -36,8 +38,8 @@ steps:
     do: sleep
     ms: 4000
     expect:
-      - label: 前提：写失败子条件也出现（同一横幅两段）
-        ax: { has: "无法为 1 份未保存的文档写入崩溃备份" }
+      - label: 前提：写失败子条件也出现（同一横幅两段，D956 主句）
+        ax: { has: "未保存的修改暂时没有备份" }
       - label: 枚举失败仍在
         ax: { has: "无法检查残留备份" }
 
@@ -45,14 +47,15 @@ steps:
     do: click
     target: { role: AXButton, name: "全部保存" }
   - name: 等保存落地
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "plain.md", has: "PERSIST-ENUM-INDEPENDENT" }
+    timeoutMs: 15000
     expect:
       - shot: 全部保存之后
       - label: 内容已进 vault
         file: { path: plain.md, has: "PERSIST-ENUM-INDEPENDENT" }
-      - label: 写失败子条件清空
-        ax: { not: "无法为 1 份未保存的文档写入崩溃备份" }
+      - label: 写失败子条件清空（当前主句不再出现）
+        ax: { not: "未保存的修改暂时没有备份" }
       - label: 枚举失败子条件独立保留（横幅不撤下）
         ax: { has: "无法检查残留备份" }
       - label: 枚举段动作仍在（重新检查）

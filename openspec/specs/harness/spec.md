@@ -2897,14 +2897,14 @@ MUST NOT 提供沉淀入口（见「批准闸呈现与决策后收敛」）。
 
 `generic` 预设的条目 SHALL 要求非空 `base_url`；缺失时该条目不可用（`configured = false`）
 并在校验期产生一条人话 warning。`generic` 的 `api_key` 为空 SHALL 表示「不发送
-Authorization 头」，MUST NOT 因此把条目判为未配置（本地 OpenAI 兼容端点通常不需要 Key）。
+Authorization 头」，MUST NOT 因此把条目判为未配置（本地兼容端点（OpenAI / Anthropic）通常不需要 Key）。
 
 `anthropic` 预设的 `prompt_cache` SHALL 恒为 `auto`（请求恒带顶层自动缓存字段），写成 `off` SHALL 回落 `auto` 并给人话 warning；`generic` 预设选用 `anthropic_messages` 时 `prompt_cache` 是可选键，缺省 `auto`（Alex 2026-12-08「默认开。」），详见「Anthropic Messages 方言」条。
 
 `mock` 是保留 id：`preset = "mock"` SHALL 只允许 id 恰好为 `mock`；其它 id 声明 mock 预设时
 条目 SHALL 被忽略并给一条人话 warning。设置面板 MUST NOT 呈现或允许新增 / 删除 `mock`。
 
-条目里的 `base_url` 为空串 SHALL 视同缺省 + warning：kimi / deepseek 落到官方地址，
+条目里的 `base_url` 为空串 SHALL 视同缺省 + warning：kimi / deepseek / anthropic 落到官方地址，
 generic 视为未填；「使用官方地址」的规范写法是删除该键（见 `settings` 的「模型接入的编辑面」
 条），MUST NOT 写空串。`wire_api` 的非法值 /
 该预设不支持的档位 SHALL 回落该预设的缺省值 + 人话 warning，MUST NOT 静默忽略。

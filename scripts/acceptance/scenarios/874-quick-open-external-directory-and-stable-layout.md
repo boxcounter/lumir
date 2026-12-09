@@ -189,15 +189,18 @@ steps:
   - name: 只读编辑与保存均不得写盘
     do: keys
     keys: ["x", "cmd+s"]
-  - name: 零写入终态
-    do: settle
+  # 只读会话的 ⌘S 是 no-op：没有可等待的正向事实，给保存落盘留 1500ms 缺席窗口（266p 实测 ~400ms
+  # 写盘 + IPC 裕量，且不短于旧写法的 1200ms），再用 unchangedSince + mtimeUnchangedSince 判
+  # 「真的没写」——错误路径的迟到写盘会在这段窗口内落地并被判红。
+  - name: 零写入终态（1500ms 缺席窗口）
+    do: sleep
+    ms: 1500
     expect:
       - label: 编辑器文档逐字节不变
         editor: { unchangedSince: qo-874-editor-before }
-      - label: 外部文件字节不变
-        file: { path: "$vault2/sub/child.md", unchangedSince: qo-874-child-before }
-      - label: 外部文件 mtime 不变
-        file: { path: "$vault2/sub/child.md", mtimeUnchangedSince: qo-874-child-before }
+      - label: 外部文件字节与 mtime 均不变（sha256 + mtime 双判）
+        file:
+          { path: "$vault2/sub/child.md", unchangedSince: qo-874-child-before, mtimeUnchangedSince: qo-874-child-before }
       - label: 没有保存失败提示
         ax: { not: "尚未可保存" }
 ---

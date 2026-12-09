@@ -52,17 +52,25 @@ steps:
     expect:
       - shot: 离开后-列表渲染
 
+  - name: 记下无编辑保存前的磁盘基线（保存 MUST NOT 改写字节；no-op 没有正向事实可等）
+    do: record
+    as: 无编辑基线
+    file: list-marker-separator.md
+
   - name: 无编辑保存
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
 
-  - name: 核对门控不改写字节
+  # no-op 保存没有可等待的正向事实：给保存落盘留 1500ms 缺席窗口（266p 实测 ~400ms + IPC 裕量，
+  # 不短于旧写法的 1200ms），再用 unchangedSince + mtimeUnchangedSince 判「真的没写」。
+  - name: 核对门控不改写字节（1500ms 缺席窗口）
     do: sleep
-    ms: 1200
+    ms: 1500
     expect:
-      - label: 活动 / 离开两态文档逐字不变
-        file: { path: list-marker-separator.md, exact: "1.\n\nz" }
+      - label: 活动 / 离开两态文档逐字节不变（sha256 + mtime 双判）
+        file:
+          { path: list-marker-separator.md, unchangedSince: 无编辑基线, mtimeUnchangedSince: 无编辑基线 }
       - shot: 离开后-落盘
 
   - name: 显式到第 3 行行尾（两次 ⌃N 后 caret 在 z 之前；不补 ⌃E 会得到 xz）
@@ -77,8 +85,9 @@ steps:
     gapMs: 150
 
   - name: 核对第 1 行逐字不变
-    do: sleep
-    ms: 1200
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1.\n\nzx" }
+    timeoutMs: 15000
     expect:
       - label: x 只落在第 3 行，`1.` 行未改写 / 未补空格
         file: { path: list-marker-separator.md, exact: "1.\n\nzx" }
@@ -118,6 +127,10 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1.s\n\nz" }
+    timeoutMs: 15000
     expect:
       - label: 精确落盘：未自动补空格、未创建列表
         file: { path: list-marker-separator.md, exact: "1.s\n\nz" }
@@ -163,6 +176,10 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "1. s\n\nz" }
+    timeoutMs: 15000
     expect:
       - label: 精确落盘：`1. s`（首个分隔空白逐字保留）
         file: { path: list-marker-separator.md, exact: "1. s\n\nz" }
@@ -201,6 +218,10 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "2.s\n\nz" }
+    timeoutMs: 15000
     expect:
       - label: 精确落盘：`2.s`（非 1 起号同样只认首个分隔空白）
         file: { path: list-marker-separator.md, exact: "2.s\n\nz" }
@@ -238,6 +259,10 @@ steps:
     do: keys
     keys: ["cmd+s", "cmd+s"]
     gapMs: 150
+  - name: 落盘并核对（落盘后）
+    do: waitForFile
+    waitForFile: { path: "list-marker-separator.md", exact: "9)s\n\nz" }
+    timeoutMs: 15000
     expect:
       - label: 精确落盘：`9)s`（`)` 分隔符同构）
         file: { path: list-marker-separator.md, exact: "9)s\n\nz" }

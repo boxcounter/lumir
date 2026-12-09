@@ -527,11 +527,12 @@ teardown:
 - **夹具装在自建盒子里（跨 run 残留）**：`resetVault` 只重置 vault 根下的 `.md`，本场景的夹具在
   `dragbox/` 子目录里、跨 run 会留着。这就是「落盘判据成对写」的由来（见上）；`unchangedSince`
   那几条不受残留影响（基线在本 run 内先记）。
-- **⑧ 的第二个 vault 侧残留按「根下 .md 由 `resetSecondVault` 清掉」处理**：⑧ 的源
+- **⑧ 的第二个 vault 侧残留按「整目录清空」处理（2026-12-10 起）**：⑧ 的源
   `shortbox/keep.md` 由 `vaultSparse` 每次重建（mkdirp + 截断，幂等），移动结果落在**第二个 vault
-  根下**的 `keep.md`——按 `resetSecondVault` 的口径（清根下全部 `.md` 后从 `fixtures/second-vault/`
-  重铺），它跨 run 不会留下来。**文件名不能换成非 `.md`**：那样残留的清理由就没有了，下一轮 ⑧ 会
-  撞名（`fs_already_exists`）而假红。
+  根下**的 `keep.md`。`resetSecondVault` 现在清根下**全部条目（含子目录递归）**后再从
+  `fixtures/second-vault/` 重铺，所以 `keep.md` 与空的 `shortbox/` 都不会跨 run 残留。文件名换成
+  非 `.md` 同样会被清；⑧ 仍用 `keep.md` 只是因为 `vaultSparse` 只造零字节文件、不判内容，与清理
+  口径无关。
 - **⑧ 的源只能是最小内容文件**：套件里**唯一**能写第二个 vault 的动作是 `vaultSparse`（`vault:
   second`），它只造「大小 = size 字节、全零」的文件，写不了正文——所以 ⑧ 只判「新路径在 + 旧路径不
   在 + 树行迁移」，不判内容逐字节不变。**内容保真那一层由同一条后端命令的 ⑥（验收 vault，真文本

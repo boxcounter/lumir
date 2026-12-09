@@ -35,6 +35,10 @@ steps:
   - name: ⌘S 保存（把标签留在固定态且回到 clean）
     do: key
     key: "cmd+s"
+  - name: ⌘S 保存（把标签留在固定态且回到 clean）（落盘后）
+    do: waitForFile
+    waitForFile: { path: "tabs-a.md", has: "APIN" }
+    timeoutMs: 15000
     expect:
       - shot: 保存之后
       - label: 未保存标记撤下（写盘只由用户的显式动作触发；本步只判「不再 dirty」，不判是哪条路径写的）
@@ -65,6 +69,10 @@ steps:
   - name: 保存第二个标签
     do: key
     key: "cmd+s"
+  - name: 保存第二个标签（落盘后）
+    do: waitForFile
+    waitForFile: { path: "tabs-b.md", has: "BPIN" }
+    timeoutMs: 15000
     expect:
       - shot: 两个固定标签
       - label: 两个标签都是固定标签（标签栏仍有两个）
@@ -108,8 +116,11 @@ steps:
   - name: 判输入串是否被整串清空
     do: settle
     expect:
-      - label: 输入框已空（没有 Value 字段）；全选未生效时这里会是「acceptanc」的 Value
-        ax: { not: "/AXComboBox \\(筛选\\) Value:/" }
+      # DSH 驱动对 AXComboBox（「其余有值的控件」）空值也渲染 `Value: `（ax-render.mjs 的
+      # QUOTED_VALUE_ROLES 只覆盖 AXTextField / AXTextArea / AXStaticText），因此「空」不能按
+      # 「没有 Value 字段」判；改判**值里不再有查询串前缀**：全选失效时残留的是 "acceptanc"。
+      - label: 值里不再有查询串前缀（全选未生效时这里会是「acceptanc」）
+        ax: { not: "/AXComboBox \\(筛选\\) Value: accept/" }
       - label: 结果集回到全量（B 行重新出现在列表里，浮层没有因按键收起）
         ax: { has: "lumir-m102-acceptance-b" }
 
@@ -362,7 +373,8 @@ steps:
 矩阵（`tests/visual/scenes/selector-aria-ime-nov25.spec.ts`），AX 读不到这些属性。
 **筛选框的 ⌘A 全选**同一 change：本场景用 `channel: cgevent` 发真实 ⌘A（KimiCU 的 `cmd+a` 在原生
 输入框上走 AX 全选兼容路径，会掩盖产品分支），再按一次 Backspace（盲发）——全选生效才会把整串清空；
-判据是输入框不再有 `Value` 字段，AX 读不到 selectionStart / End。
+判据是输入框的值里不再有 `accept` 前缀（DSH 驱动的 dump 对空 combo 仍渲染 `Value: `，所以
+不能按「没有 Value 字段」判），AX 读不到 selectionStart / End。
 
 **纯键盘删除**（同一 change）：文末用「`↓` 到 B → `Delete` 进入确认句 → 再按一次 → 撤销提示点名
 B」判这条键真的走通；B 删掉后再对**失效行**走同一套三步（它同样在游标空间里，`available=false`

@@ -74,7 +74,10 @@ steps:
   - name: 等图片卡片落定（现场 = [marker 段落, 图片卡, 空段落]，光标在空段落段首）
     do: waitFor
     waitFor:
-      has: ["/hnl[\\s\\S]{0,80}?360×200/"]
+      # 等卡片**实际呈现的那段文本**：DSH 驱动把 marker 段落、图片卡与空段落渲染成三个
+      # 独立节点（不合并相邻静态文本），marker 与尺寸串隔了多行——旧判据 hnl→360×200 的
+      # 80 字符窗口跨不过节点边界，卡片明明已落也恒超时（2026-12-09 sweep 的 150 现场）。
+      has: ["360×200"]
     timeoutMs: 30000
     expect:
       - shot: 01-现场-marker段落在图片卡之上-光标在末尾空行
@@ -83,7 +86,10 @@ steps:
   # 不再承担「菜单粘贴后 window 失焦」的焦点重建职责——M864 起贴图走 cgevent，没有菜单交互）。
   - name: 点末尾空行（把光标钉在承接空段落段首）
     do: clickInNode
-    target: { role: AXTextArea, name: "360×200" }
+    # 目标必须是 **composer 的 AXTextArea**：图片卡是它下面的 AXGroup，AXTextArea 的 value 只有
+    # 文本 "hnl"（卡片不进 value）。旧判据按 "360×200" 找 AXTextArea 是错形态（卡片尺寸只在
+    # AXGroup / AXStaticText 上）——按 marker 值定位 composer，再按 dy 0.97 落到承接空段落。
+    target: { role: AXTextArea, name: "hnl" }
     dy: 0.97
     expect:
       - label: composer 拿到键盘焦点（AX 里恰一个 focused 的 AXTextArea）

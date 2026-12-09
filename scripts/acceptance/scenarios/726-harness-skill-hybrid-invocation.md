@@ -327,6 +327,14 @@ steps:
         ax: { has: "/explicit_skill default · permission_denied: /" }
       - label: 恢复后的痕迹行不含正文
         ax: { not: "ACC-TMP-BODY" }
+  # 恢复会话的首次真实请求才**发布**新文件（spec「会话本地留存」条）；在此之前目录里最新的一份
+  # 还是旧会话文件。先记它的 sha256 当基线，下面的等待要求「最新一份变了」——否则
+  # waitForFile 会被旧文件里既有的 llm_response 立即满足（2026-12-09 全量 sweep：1ms 就返回，
+  # 随后 count 读到旧文件的 7 条请求）。glob 仍按 mtime 取最新一份（record / file 同一口径）。
+  - name: 记录恢复前目录里最新的会话文件（等待新文件的基线）
+    do: record
+    file: "env:harness/sessions/acc-hybrid/*.jsonl"
+    as: restore-session-baseline
   - name: 恢复后真实点击 composer，准备产生恢复后的首个新请求
     do: clickInNode
     target: { role: AXTextArea, name: "问点什么" }
@@ -341,6 +349,9 @@ steps:
     do: waitForFile
     waitForFile:
       path: "env:harness/sessions/acc-hybrid/*.jsonl"
+      # 只等 has（llm_response）不够：旧会话文件里早就有 llm_response，等待会立即成立。
+      # changedSince 要求「最新一份」已换人（恢复发布的新文件），与下面的 count 同源。
+      changedSince: restore-session-baseline
       has: '"kind":"llm_response"'
     timeoutMs: 20000
     expect:

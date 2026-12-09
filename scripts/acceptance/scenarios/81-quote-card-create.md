@@ -10,8 +10,13 @@ config:
     provider: mock
     fixture: "$fixtures/harness-mock-basic.json"
 steps:
-  - name: 把光标放进编辑器第 1 行（键盘注入的前置）
+  # 真实鼠标单击（M669/163b 的通过配方）：DSH 驱动的坐标点击是**进程定向**投递，不产生
+  # WKWebView contenteditable 的真实 DOM mousedown 焦点——AX 会报 focused=AXTextArea，但随后的
+  # ⌃⇧N 键盘扩选落空、浮动钮不浮现（2026-12-09 全量 sweep 的 81/83/85/878 四条同形）。
+  # real: true 走 swift + CGEvent 真实左键单击，同时建立 DOM 焦点 / key window / webview 焦点。
+  - name: 把光标放进编辑器第 1 行（键盘注入的前置；真实鼠标单击建立 DOM 焦点）
     do: clickEditor
+    real: true
     expect:
       - label: 焦点落在编辑器正文里
         ax: { focused: "AXTextArea" }
@@ -25,10 +30,20 @@ steps:
     do: keys
     keys: ["ctrl+shift+n"]
     expect:
-      - label: 浮动「摘录到对话」钮在场（此刻 harness pane 还没打开）
-        ax: { has: "摘录到对话" }
       - label: harness pane 此刻是收起的（正观测：本步确实是「未开先开」的前置）
         ax: { not: "/AXButton \\(发送\\)/" }
+
+  # 键盘选区的浮现有 350ms 落定门（GESTURE_SETTLE_MS）：`keys` 返回时钮通常还没出，单拍
+  # `ax.has` 会随负载漂（2026-12-09 sweep 的 83/85/878 就是这么红的；同 163b 的既有课）。
+  # 等到可观测终态再往下走，判据不变。
+  - name: 等键盘选区落定、浮动「摘录到对话」钮浮现（此刻 harness pane 还没打开）
+    do: waitFor
+    waitFor:
+      has: ["/AXButton \\(摘录到对话\\)/"]
+    timeoutMs: 10000
+    expect:
+      - label: 浮动「摘录到对话」钮在场（此刻 harness pane 还没打开）
+        ax: { has: "/AXButton \\(摘录到对话\\)/" }
       - shot: 01-浮动钮
 
   - name: 点浮动钮 → harness pane 自动分栏、卡片入 composer

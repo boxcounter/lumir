@@ -69,6 +69,10 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: ⌘S 落盘精确等于 EditorState 中的源码（落盘后）
+    do: waitForFile
+    waitForFile: { path: "links-wiki.md", changedSince: "wikilink 基线" }
+    timeoutMs: 15000
     expect:
       - label: 盘上全文是显式源码编辑结果
         file: { path: links-wiki.md, exact: "[[zplain]]\n\n第二段内容。\n", changedSince: wikilink 基线 }
@@ -84,6 +88,10 @@ steps:
     do: key
     key: "cmd+s"
     gapMs: 400
+  - name: 保存撤销后的原文（落盘后）
+    do: waitForFile
+    waitForFile: { path: "links-wiki.md", exact: "[[plain]]\n\n第二段内容。\n" }
+    timeoutMs: 15000
     expect:
       - label: 盘上恢复原始字节
         file: { path: links-wiki.md, exact: "[[plain]]\n\n第二段内容。\n" }
