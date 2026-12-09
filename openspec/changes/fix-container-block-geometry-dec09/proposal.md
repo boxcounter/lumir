@@ -36,7 +36,7 @@ living spec「Markdown 渲染保真」第 3 项的「容器平移不变量」（
 ## 待裁（Alex / lead）
 
 - **修复实现触 `src/preview/**` 像素语义**：已由强档 worker 实现（编排方派发），reviewer 档位由编排方定。
-- 像素基线：实现后核「容器内块级结构」是否出现在既有整页 / 元素基线里；有预期变化时先侧拍送 Alex（`.local/reviews/test-container-block-geometry-dec09/`），再 `--update`。
+- 像素基线（**待 Alex 过目，未 `--update`**）：`tests/visual/baselines/render-codeblock.spec.ts-snapshots/` 的 `wrap-combo-{1-file-fold-block-nowrap,2-file-nowrap-block-nowrap,3-file-nowrap-block-wrap,4-both-wrap}-chromium-darwin.png` 四张整页基线判红——fixture `wrap.md` 的引用内嵌套代码块按条款 (j) 平移到引用内容左缘、行首 `>` 隐藏、竖线画在块旁。前后对照：`.local/reviews/fix-container-block-geometry-dec09/baseline-diff/sbs-crop-*.png`（嵌套块局部）与 `sbs-*.png`（整页）。四张图另各有 782 个像素落在 modeline 右侧（阅读栏宽入口 `⇔ 栏宽`），修复前构建上同样存在、在默认容差内照绿，属基线陈旧，若更新会一并刷新。
 
 ## 节点 2：归档记录（实现完成后填写）
 
