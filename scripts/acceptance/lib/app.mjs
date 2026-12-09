@@ -2089,6 +2089,11 @@ function allowedVaultRoots() {
 }
 
 export function assertVaultPathAllowed(dir, { label = "验收 vault", peer = null, peerLabel = "另一个验收 vault" } = {}) {
+  // 相对路径（含 `.`、字面 `~`）一律拒绝：否则按当前目录解析，cwd 恰在临时根下时会放行，
+  // 例如 `LUMIR_ACCEPTANCE_VAULT=.` 会把整个 checkout 递归清空（评审 r1-delta P2-4）。
+  if (typeof dir !== "string" || !path.isAbsolute(dir)) {
+    throw new CuError(`拒绝：${label} 必须是绝对路径（收到 ${JSON.stringify(dir)}）`);
+  }
   const canonical = canonicalGuardPath(dir);
   const roots = allowedVaultRoots();
   const inside = roots.some((root) => canonical !== root && canonical.startsWith(root + path.sep));

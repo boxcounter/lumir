@@ -47,6 +47,16 @@ test("assertVaultPathAllowed：白名单只收 OS 临时根 / .local/acceptance 
   for (const bad of [tmpdir(), "/private/tmp", "/tmp", "/Users", "/Volumes", "/", ".", "~"]) {
     assert.throws(() => assertVaultPathAllowed(bad), /拒绝/, "应拒绝：" + bad);
   }
+  // 相对路径不得依赖 cwd 判定：cwd 在临时根下时，旧实现会放行 `.` / `relative-dir`（评审 r1-delta P2-4）。
+  const prevCwd = process.cwd();
+  try {
+    process.chdir(tmpdir());
+    for (const rel of [".", "relative-dir", "~", "./x", "../x"]) {
+      assert.throws(() => assertVaultPathAllowed(rel), /绝对路径/, "cwd 在临时根下也应拒绝相对路径：" + rel);
+    }
+  } finally {
+    process.chdir(prevCwd);
+  }
   assert.throws(
     () => assertVaultPathAllowed(allowedTemp, { label: "第二个验收 vault", peer: allowedTemp }),
     /同一目录/,
