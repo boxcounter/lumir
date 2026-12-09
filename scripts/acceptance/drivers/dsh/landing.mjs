@@ -78,7 +78,10 @@ export function subtreeFingerprint(tree, wanted) {
  * 夹进窗口（1pt 内缩），至少保证落点合法。
  *
  * 输入 / 输出都是**全局点**；窗口矩形与元素 bbox 必须来自同一坐标系（能力侧 details:true 的
- * bounds 是全局点）。返回 null 表示参数不可用（调用方退回元素中心点击）。
+ * bounds 是全局点）。返回 null 表示**落点不可用**：参数缺失，或元素与窗口**完全无交集**
+ * （2026-12-10 评审 P2-1）——调用方必须退回 `win.click(elementId)`，由能力侧如实报
+ * `INVALID_ARGUMENT: Point is outside the selected window`、不投递任何输入；**不得**把元素中心
+ * 夹到窗口边缘盲点，那会点到标题栏 / 标签栏 / modeline 并触发后续注入（本函数的旧行为）。
  * 自包含（不引用模块级标识符）——它可能被 `toString()` 嵌进程序，单测直接跑行为。
  */
 export function clampPointToWindow(bounds, windowBounds) {
@@ -99,12 +102,8 @@ export function clampPointToWindow(bounds, windowBounds) {
   const x1 = Math.min(bx + bw, wx + ww - 1);
   const y1 = Math.min(by + bh, wy + wh - 1);
   if (x1 > x0 && y1 > y0) return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
-  const cx = bx + bw / 2;
-  const cy = by + bh / 2;
-  return {
-    x: Math.min(Math.max(cx, wx + 1), wx + ww - 1),
-    y: Math.min(Math.max(cy, wy + 1), wy + wh - 1),
-  };
+  // 完全无交集：回 null（调用方退回元素中心点击 / 如实报错），绝不盲点窗口边缘。
+  return null;
 }
 
 /**

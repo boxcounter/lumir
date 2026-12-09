@@ -347,11 +347,14 @@ test("clampPointToWindow：元素整框中心越窗时夹到「元素 × 窗口�
   assert.ok(clamped.x > win.x && clamped.x < win.x + win.w, "x 必须在窗口内");
   assert.ok(clamped.y > win.y && clamped.y < win.y + win.h, "y 必须在窗口内");
   assert.deepEqual(clamped, { x: 892, y: 440 }, "落点 = 可见交集中心（x 577..1207 / y 41..839）");
-  // 完全在窗口外的元素：把中心夹进窗口（1pt 内缩），不返回越窗点。
-  const outside = clampPointToWindow({ x: 5000, y: 5000, w: 10, h: 10 }, win);
-  assert.ok(outside.x <= win.x + win.w - 1 && outside.y <= win.y + win.h - 1);
-  assert.ok(outside.x >= win.x + 1 && outside.y >= win.y + 1);
-  // 反向必红：参数不可用必须回 null（调用方退回元素中心点击），不猜一个点。
+  // 完全在窗口外的元素：必须回 null（P2-1）——调用方退回元素中心点击，由能力侧如实报错；
+  // 旧行为「夹到窗口边缘盲点」会点到标题栏 / 标签栏并触发后续注入，评审已否决。
+  assert.equal(
+    clampPointToWindow({ x: 5000, y: 5000, w: 10, h: 10 }, win),
+    null,
+    "无交集必须回 null，不得盲点窗口边缘",
+  );
+  // 反向必红：参数不可用同样回 null，不猜一个点。
   assert.equal(clampPointToWindow(null, win), null);
   assert.equal(clampPointToWindow({ x: 0, y: 0, w: 0, h: 0 }, win), null);
 });
@@ -409,6 +412,23 @@ test("type_text index：长文 / 负 y 的 AXTextArea 也夹到窗口可见交�
   const gy = Number(/Math\.round\(\(\(([-\d.]+)\) - w\.bounds\.y\)/.exec(code)?.[1]);
   assert.deepEqual([gx, gy], [892, 440], "落点 = 元素 × 窗口可见交集中心");
   assert.ok(gy > 40 && gy < 840, "落点必须在窗口内——能力侧只收窗口内的点");
+});
+
+test("type_text index：元素完全在窗口外时不盲点边缘，退回元素中心点击让能力侧如实报错（P2-1）", async () => {
+  const outside = statePayload("ax");
+  outside.tree = DSH_TREE.replace(
+    "bounds=[220.0,300.0,900.0,600.0]",
+    "bounds=[5000.0,5000.0,10.0,10.0]",
+  );
+  const { driver, calls } = driverWith(async (program, opts, n) => {
+    if (n === 1) return { texts: [JSON.stringify(outside)], images: [] };
+    return { texts: [JSON.stringify({ ok: false, result: { dispatched: false } })], images: [] };
+  });
+  await driver.callTool("get_app_state", { pid: 4321, mode: "ax" });
+  await driver.callTool("type_text", { pid: 4321, text: "x", index: 7 });
+  const code = calls[1].program.code;
+  assert.match(code, /win\.click\("7"/, "无交集时退回元素中心点击——由能力侧如实报 INVALID_ARGUMENT");
+  assert.ok(!/win\.click\(\[px, py\]/.test(code), "不得点夹到窗口边缘的坐标（那是盲操作）");
 });
 
 test("type_text index：目标 AXTextArea 已聚焦时完全不点（866：⌘A 选区不得被中心点击清掉）", async () => {
