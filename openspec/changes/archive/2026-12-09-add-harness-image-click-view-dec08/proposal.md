@@ -82,7 +82,7 @@ CSS 只把它显示小；`src/lightbox.ts` 已有成熟的图片遮罩（对话�
 | released | 否 | 否：本批不打包 |
 | machine PASS | 是（full visual 按 load 条件暂缓） | quick `GATE RESULT: 13/13 PASS（SKIP 0）` exit 0；受影响 visual specs 21 passed（m440 / m454 chromium + keyboard chromium 4 / webkit-realua 4），m440 / m454 另在 webkit-realua 结构模式 13 passed；full `gate.sh visual` 在 r1 返修后未跑（机器 load ≈5.2 > 4，另有并行 visual 跑批；按 lead 指令暂缓）。日志：`.local/reviews/add-harness-image-click-view-dec08/r1-fix/` |
 | native PASS | 是 | 场景 911 真机 PASS（lead 2026-12-09 11:45，DSH driver，dev flavour；`.local/acceptance/2026-12-09/911-harness-image-click-view/status.txt` = PASS，46 断言、0 FAIL；日志 `.local/missions/batch-dec08/native-run-4.log`） |
-| archived | 否 | 否：待归档 |
+| archived | 是 | 归档提交 `4bb116b2`；`--archived` PASS（0 条 MODIFIED / 对比 0 段，1 条 ADDED 已并入）；归档后 `validate --all --strict` `Totals: 35 passed, 0 failed (35 items)` |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。本表只覆盖五态；
 workflow「归档记录要求」的两段仍须写进本节。
@@ -121,9 +121,13 @@ workflow「归档记录要求」的两段仍须写进本节。
   `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`；
   归档跟踪队列条目：唯一（本批补条目）。
 
-### 归档后（归档提交后填写）
+### 归档后（归档提交后填写）— 2026-12-09
 
-〔归档提交 hash + 包装器实际输出 + 修链读数 + `--archived <change-id>` 的 PASS 读数与时间〕
+- 归档提交：`4bb116b2`。
+- 包装器输出：`node scripts/openspec-archive.mjs add-harness-image-click-view-dec08` → `Task status: ✓ Complete`；`harness: update`，`+ 1 added`（`Totals: + 1, ~ 0, - 0, → 0`）；`Change 'add-harness-image-click-view-dec08' archived as '2026-12-09-add-harness-image-click-view-dec08'`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 1 条相对链接）`；`openspec-links: PASS（校验 743 条相对链接，全部可达）`。
+- `--archived`：`node scripts/openspec-archive-check.mjs --archived add-harness-image-click-view-dec08` → `PASS（0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段；1 条 ADDED 已并入）`。
+- 归档后 `validate --all --strict` → `Totals: 35 passed, 0 failed (35 items)`。
 
 ## 裁决点（按推荐优先）
 
