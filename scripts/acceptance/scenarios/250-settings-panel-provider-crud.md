@@ -48,7 +48,7 @@ steps:
     expect:
       - label: 添加表单就地展开（不弹二级 modal）
         ax: { has: "AXTextField (provider id)" }
-      - label: 预设组在位（Kimi / DeepSeek / OpenAI 兼容三档）
+      - label: 预设组在位（Kimi / DeepSeek / Anthropic / 兼容端点四档）
         ax: { has: "provider 预设" }
 
   - name: 填 id

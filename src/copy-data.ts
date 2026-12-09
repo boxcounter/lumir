@@ -1976,8 +1976,8 @@ const COPY_TABLE = {
   },
   // D696：generic 预设没有官方地址，缺 Base URL 时无法构造任何请求。
   D696: {
-    zh: "provider（{provider}）是 OpenAI 兼容预设，必须先填写 Base URL 才能发送",
-    en: "Provider ({provider}) is an OpenAI-compatible preset and needs a Base URL before it can send",
+    zh: "provider（{provider}）是兼容端点预设，必须先填写 Base URL 才能发送",
+    en: "Provider ({provider}) is a compatible-endpoint preset and needs a Base URL before it can send",
   },
   // D697：严格读失败——配置文件不是合法 JSON / 顶层不是对象（设置面的只读态来源）。
   // `CommandError` 构造点带 `{path}`；设置写通道的 `field_error` 构造点没有 params，字段错误
@@ -2035,7 +2035,7 @@ const COPY_TABLE = {
   D722: { zh: "预设", en: "Preset" },
   D723: { zh: "Kimi", en: "Kimi" },
   D724: { zh: "DeepSeek", en: "DeepSeek" },
-  D725: { zh: "OpenAI 兼容", en: "OpenAI-compatible" },
+  D725: { zh: "兼容端点（OpenAI / Anthropic）", en: "Compatible endpoint (OpenAI / Anthropic)" },
   D726: { zh: "官方地址 + responses 缺省", en: "Official URL + responses by default" },
   D727: { zh: "官方地址 + responses", en: "Official URL + responses" },
   D728: {
@@ -2608,8 +2608,8 @@ const COPY_TABLE = {
     en: "base_url is empty and fell back to the preset's official URL; when the preset has none, it counts as unset",
   },
   D907: {
-    zh: "该条目是 OpenAI 兼容预设且已填写 API Key 或模型：请填写 base_url（该预设没有官方地址）",
-    en: "This OpenAI-compatible provider has an API key or models but no base_url: fill in base_url (this preset has no official URL)",
+    zh: "该条目是兼容端点预设且已填写 API Key 或模型：请填写 base_url（该预设没有官方地址）",
+    en: "This compatible-endpoint provider has an API key or models but no base_url: fill in base_url (this preset has no official URL)",
   },
   D908: {
     zh: "wire_api 不是字符串时整个 provider 会被忽略；取值非法（可选 responses、chat_completions、anthropic_messages）时回退为预设的默认协议",
@@ -2734,8 +2734,8 @@ const COPY_TABLE = {
     en: "base_url is an empty string: enter a URL. Removing the key only helps when the preset has an official URL (generic has none).",
   },
   D937: {
-    zh: "OpenAI 兼容预设需要 base_url：请填写后再保存",
-    en: "An OpenAI-compatible provider needs a base_url: fill it in before saving",
+    zh: "兼容端点预设需要 base_url：请填写后再保存",
+    en: "A compatible-endpoint preset needs a base_url: fill it in before saving",
   },
   D938: {
     zh: "preset 不合法，或 mock 预设配在了非 mock 的 id 上（mock 只能用于 id=mock）：请改正 preset 或 id 后再保存",
@@ -3316,6 +3316,10 @@ const COPY_TABLE = {
     en: "Lumir first performs a local HEAD / Range GET preflight, then sends the URL to Tavily for extraction. Extraction costs 1 credit per 5 successful URLs; the first 1,000 credits each month are free, then $0.008 per credit.",
   },
   D1154: { zh: "选取查询会与 URL 一起发往 Tavily。", en: "The selection query is sent to Tavily together with the URL." },
+  // D1155：provider 列表行的短标签（change rename-generic-preset-label-dec09）。同一预设的完整标签
+  // D725 供添加表单 / 编辑表单头 / 只读预设字段使用；列表 rail 只有 176px，完整标签会把 provider id
+  // 也挤成省略号（实测 local-lab 45/70）。行的 aria-label 仍用完整标签。
+  D1155: { zh: "兼容端点", en: "Compatible" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

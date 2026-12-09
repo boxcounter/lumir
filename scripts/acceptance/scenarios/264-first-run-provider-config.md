@@ -87,9 +87,9 @@ steps:
     target: { role: AXTextField, name: "Provider id|local-lab" }
     text: "local-lab"
 
-  - name: 选 OpenAI 兼容预设（本场景要一个能指向 localhost 的 provider）
+  - name: 选兼容端点预设（本场景要一个能指向 localhost 的 provider）
     do: click
-    target: { name: "^OpenAI-compatible" }
+    target: { name: "^Compatible endpoint \\(OpenAI / Anthropic\\)" }
 
   - name: 确认添加（草稿动作）
     do: click
@@ -99,8 +99,8 @@ steps:
         ax: { has: "API key" }
       - label: 列表出现该行（id）
         ax: { has: "local-lab" }
-      - label: 列表出现该行（预设名，两档语言同一技术名）
-        ax: { has: "OpenAI-compatible" }
+      - label: 列表出现该行（预设名，en 档）
+        ax: { has: "Compatible endpoint (OpenAI / Anthropic)" }
       - label: 尚缺 Base URL（generic 预设的前置条件，状态行给出缺口）
         ax: { has: "Missing base URL" }
 

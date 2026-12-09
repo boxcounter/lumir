@@ -87,6 +87,7 @@ const C = {
   presetKimi: "D723",
   presetDeepseek: "D724",
   presetGeneric: "D725",
+  presetGenericList: "D1155",
   presetKimiDesc: "D726",
   presetDeepseekDesc: "D727",
   presetGenericDesc: "D728",
@@ -2130,6 +2131,12 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         return t(C.unknownPreset);
     }
   }
+  /** provider 列表行的短标签（D1155）。列表 rail 固定 176px：完整标签（D725）会把 provider id
+   *  与标签本身一起挤成省略号（实测 id 45/70、标签 96/150），因此视觉面只保留预设的类别词；
+   *  完整标签仍用于添加表单 / 编辑表单头 / 只读预设字段与列表行的 aria-label（D725 是唯一真源）。 */
+  function presetListLabel(preset: ProviderPreset | null): string {
+    return preset === "generic" ? t(C.presetGenericList) : presetLabel(preset);
+  }
 
   function renderModelPane(): void {
     if (draft === null) return;
@@ -2161,7 +2168,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       dot.classList.add(provider.status === "ok" ? "is-ok" : "is-warn");
       dot.setAttribute("aria-hidden", "true");
       row.append(dot, element("span", "lumir-set-pname", provider.id));
-      row.append(element("span", "lumir-set-ppreset", `· ${presetLabel(provider.preset)}`));
+      row.append(element("span", "lumir-set-ppreset", `· ${presetListLabel(provider.preset)}`));
       if (currentDraft.active === provider.id) row.append(element("span", "lumir-set-current", t(C.currentBadge)));
       row.addEventListener("click", () => selectProvider(providerIndex));
       providerList.append(row);
