@@ -213,9 +213,14 @@
       组合期用例按 6.5 主路径反转：`compositionstart` 即收拢（两格清空、光标 26），以空串结束撤回收拢，之后键入得 `| Q |  |`；redo 只判文档（选区是 CM history 的映射细节，用例内注明）。
       读数：迁移前同一批 12 条 × 两引擎 = 24 条判红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group7/targets-before.log`，即旧期望在新行为下恰好全红、无其他用例受影响），
       迁移后 `group7/targets-after.log`（markdown-editing-stability + logical-line-selection + m285 两引擎）167 passed
-- [ ] 7.2 `tests/unit/editor-transition-matrix.ts:145` 与 `:261`（撤销「paste × table-cell」的高风险族排除）、`tests/unit/editing-oracle-model.ts:425-436`：独立对照模型加入矩形
+- [x] 7.2 `tests/unit/editor-transition-matrix.ts:145` 与 `:261`（撤销「paste × table-cell」的高风险族排除）、`tests/unit/editing-oracle-model.ts:425-436`：独立对照模型加入矩形
       语义与一份只覆盖 fixture 形态的最小表格切分（模型不 import 生产代码；同时删去「本模型 MUST NOT 复制第二份表格解析」注释，
       理由见 design.md §7），选区维与第 ⑦ 高风险族；线性期望按同一钳规则算（模型自带，不 import 生产判定）
+      `tests/unit/editing-oracle-model.ts`：自带最小表格切分（`modelTables` / `modelRect`，只覆盖首尾带管道、顶格的 fixture 形态，不 import 生产解析），矩形上键入进左上格、删除清空、
+      粘贴一个格的值写每格、与表相交的非空选区 Enter 只消费；删去「本模型 MUST NOT 复制第二份表格解析」注释。`tests/unit/editor-transition-matrix.ts`：撤销 paste × table-cell 排除与折叠粘贴的 N/A，
+      新增第 ⑦ 族 `ADR0009-table-rect`（idle × 键入 / 删两向 / 粘贴 / Enter + settling × 删两向 / 粘贴 / Enter；settling × 键入留在 settling-window 族），M854 族去掉 table-cell。
+      读数：改模型前 `editor-transition-matrix.spec.ts` 的 table-cell 三态判红（`group7/full-before-migration.log`），改后 `group7/targets-before.log` 中 matrix 与 editing-oracle 两引擎全绿；单测覆盖契约 12 条全绿。
+      拖放、未标记的直接 dispatch、无首尾管道的表不在本矩阵动作维 / fixture 里，由 `table-selection-keys-dec10.spec.ts`、`rect-guard.test.ts`、`rect-edit.test.ts` 覆盖（族注释写明）
 - [ ] 7.3 `tests/visual/scenes/logical-line-selection-nov30.spec.ts:305` 起的表格扩选：落点断言保留，补形状断言
 - [ ] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
 - [ ] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望，逐条改准。检索串按文件的真实写法（r1 P2-2：
