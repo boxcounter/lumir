@@ -284,3 +284,57 @@ test.describe("空 cell 的编辑位置（「空 cell 的编辑位置」不变�
     expect(await docText(page)).toBe(doc.slice(0, t.landing) + "是" + doc.slice(t.landing));
   });
 });
+
+test.describe("IME 收拢（tasks 6.5）在新呈现下的复核", () => {
+  test("两格矩形上开始组合：收拢后光标在左上格的空 cell 落点，DOM 选区焦点在该格文本节点里、光标在格盒内；marked text 留在左上格，提交后 | 是 |  |，一次撤销回到原文", async ({ page }) => {
+    const doc = "| a | b |\n| --- | --- |\n| cx | d |\n| e | f |\n";
+    await openDoc(page, doc);
+    await page.evaluate(([a, h]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.focus();
+      view.dispatch({ selection: { anchor: a, head: h }, userEvent: "select" });
+    }, [doc.indexOf("cx"), doc.indexOf("d |") + 1] as const);
+    await page.waitForTimeout(40);
+    const collapsed = "| a | b |\n| --- | --- |\n|  |  |\n| e | f |\n";
+    const st = nodeState(collapsed);
+    const row = gridTablesInRange(st, 0, collapsed.length)[0].rows[1];
+    const t: Located = { id: "收拢", landing: emptyCellLanding(row.slots[0]), rowFrom: row.from, col: 0, slotFrom: row.slots[0].from, slotTo: row.slots[0].to };
+    // compositionstart → 收拢（tableInputHandlers）；收拢后读 (a)(b)，再在同一个组合里写 marked text 并提交
+    const marked = await page.evaluate(async (t) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const doc = view.state.doc.toString();
+      const main = view.state.selection.main;
+      const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
+      const lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="1"]') ?? null;
+      const sel = document.getSelection()!;
+      const focusInCell = sel.focusNode instanceof Text && !!cell && cell.contains(sel.focusNode);
+      const c = document.querySelector<HTMLElement>(".cm-cursorLayer .cm-cursor")?.getBoundingClientRect() ?? null;
+      const box = cell?.getBoundingClientRect() ?? null;
+      const lh = cell ? parseFloat(getComputedStyle(cell).lineHeight) : 0;
+      const cursorInCell = !!c && !!box && c.left >= box.left - 1 && c.right <= box.right + 1 && c.top >= box.top - 1 && c.bottom <= box.bottom + 1 && c.height <= lh + 1 && c.height >= 1;
+      document.execCommand("insertText", false, "shi");
+      const holder = sel.focusNode;
+      const markedInCell = holder instanceof Text && holder.data.includes("shi") && !!cell && cell.contains(holder);
+      const range = document.createRange();
+      range.setStart(holder!, Math.max(0, sel.focusOffset - 3));
+      range.setEnd(holder!, sel.focusOffset);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("insertText", false, "是");
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
+      await new Promise((r) => setTimeout(r, 120));
+      return { doc, anchor: main.anchor, head: main.head, focusInCell, cursorInCell, markedInCell, after: view.state.doc.toString() };
+    }, t);
+    expect(marked.doc).toBe(collapsed);
+    expect([marked.anchor, marked.head]).toEqual([t.landing, t.landing]);
+    expect({ focusInCell: marked.focusInCell, cursorInCell: marked.cursorInCell, markedInCell: marked.markedInCell }).toEqual({ focusInCell: true, cursorInCell: true, markedInCell: true });
+    expect(marked.after).toBe("| a | b |\n| --- | --- |\n| 是 |  |\n| e | f |\n");
+    await page.keyboard.press("Meta+z");
+    await page.waitForTimeout(60);
+    expect(await docText(page)).toBe(doc);
+  });
+});
+
