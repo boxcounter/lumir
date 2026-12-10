@@ -1,23 +1,22 @@
 # Tasks: propose-table-selection-shape-dec09
 
-> 本 change 当前处于提案阶段（节点 1 待 Alex 裁决）。第 0 组是提案期已完成的制品与自验；第 1 组起是
+> 本 change 当前处于提案阶段（节点 1 已裁决，2026-12-10）。第 0 组是提案期已完成的制品与自验；第 1 组起是
 > Alex 批准后的实现任务，先做第 1 组探针，探针结论改变方案时先回到节点 1，不静默扩 scope。
 
 ## 0. 提案制品（提案期）
 
 - [x] 0.1 复现与读数：合成 fixture 的 Playwright 探针（chromium + 真机 UA 的 WebKit），读数与截图落
       `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/`（design.md §1）
-- [x] 0.2 proposal.md / design.md / 两份 spec delta / ADR 0009（proposed）+ ADR 索引
+- [x] 0.2 proposal.md / design.md / 两份 spec delta / ADR 0009（accepted）+ ADR 索引
 - [x] 0.3 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 与 `scripts/docs-check.sh` 通过（读数见本节末）
 - [x] 0.4 一手资料对照（prosemirror-tables / prosemirror-view 源码、Typora、Google Docs API、Emacs 手册、Obsidian 发布说明），读过的原文与未验证项见 design.md §8
 - [x] 0.4a 无首尾管道表的结构探针（r1 P1-1）：6 种表形态 × 6 种清空方式 = 36 个样本，直接清空 20 个失效、补竖线后 36 个通过；
       脚本与读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/structure-probe.ts` / `structure-probe-out.json`
-- [ ] 0.5 Alex 节点 1 裁决：方案本身 + 十个裁决点（design.md §11；第 9 点即 ADR 0009 是否 accepted，第 10 点是 r1 评审新增的无首尾竖线表）
-- [ ] 0.6 若 Alex 在裁决点 10 选推荐项（补竖线）：给 ADR 0003 §3「永不改写源文件格式」加一句指向 ADR 0009 Decision 4 的例外注记，
-      随裁决点 10 一起送 Alex 过目（ADR 修订须 Alex 过目）；选其他选项则本条写明放弃理由
+- [x] 0.5 Alex 节点 1 裁决：方案本身 + 十个裁决点（design.md §11；第 9 点即 ADR 0009 是否 accepted，第 10 点是 r1 评审新增的无首尾竖线表）。Alex 2026-12-10 07:34 原话「全按推荐。」——十个裁决点均取推荐项；另就存量缺陷（无首尾竖线表里折叠光标逐字删空首格会错列）原话「修。」，并入本 change
+- [ ] 0.6 ADR 0003 §3 例外注记草案（裁决点 10 已按推荐「补竖线」定稿；ADR 修订须 Alex 过目）：「「永不改写源文件格式」有一个显式例外：ADR 0009 Decision 4 授权，在首尾无竖线的 GFM 表中，仅当结构后置校验判出清空被编辑那一行的首格或末格会错列或整表降级时，只给这一行补缺失的行首或行尾竖线，同表其余行逐字节不变。」草案同文落 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/propose-table-selection-shape-dec09/adr-0003-pointer-draft.md`；不改 ADR 0003 本体，待 Alex 过目后由编排方落实
 
-0.3 读数（2026-12-09，提案期最后一次修订后）：`validate --all --strict` 输出 `Totals: 34 passed, 0 failed (34 items)`，退出码 0；
-`scripts/docs-check.sh` 输出 `docs-check: PASS`，退出码 0，其中 `openspec-archive-check: PASS（扫过 5 份 delta，15 条 MODIFIED，对比 276 段，无静默丢段…）`。
+0.3 读数（2026-12-10，节点 1 已裁决、合并 master 后）：`validate --all --strict` 输出 `Totals: 33 passed, 0 failed (33 items)`，退出码 0；
+`scripts/docs-check.sh` 输出 `docs-check: PASS`，退出码 0，其中 `openspec-archive-check: PASS（扫过 3 份 delta，13 条 MODIFIED，对比 229 段，无静默丢段；归档队列 0 项已完成 change 均有唯一条目）`。
 
 ## 1. 探针（实现前，结论不明不进第 2 组）
 
@@ -97,6 +96,9 @@
 - [ ] 6.1b 拖放：矩形 / 组合形状上阻止 `dragstart`；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径处置
 - [ ] 6.1c 结构后置校验：dispatch 前用同一 lezer GFM 解析器重新解析结果源码里该表所在的块并逐格比对；无首尾管道的行首格 / 末格被清空
       时按裁决点 10 的结论处置（推荐项：只给该行补对应一侧的竖线，再校验）；仍不通过则整次拒绝并提示
+- [ ] 6.1e 折叠光标单字符删除并入结构后置校验（Alex「修。」）：无首尾竖线表 cell 内的 Backspace / Delete / ⌃H / ⌃D 路径在 dispatch 前过
+      6.1c 的同一 lezer 结构后置校验与同一逐行补竖线（首格清空且无行首管道时补行首竖线、末格清空且无行尾管道时补行尾竖线）；补后仍不成立
+      则整次拒绝；单测覆盖正反向（反向必红，红绿读数进证据）
 - [ ] 6.2 cell 内键入 / 粘贴的 `|` 转义
 - [ ] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析；单值写进每个被覆盖的格；块比矩形大（或 cell 内粘贴时超出表格）整次拒绝并提示
       （提示文案写明块与选区的行列数，进 `文案-Copy.md`）；图片粘贴在矩形上拒绝、不落盘；URL 当作格值、`pasteURLAsLink` 不作用于矩形；
@@ -125,8 +127,10 @@
 
 - [ ] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`，头注释与正文的「源码精确」口径改写（design.md §9）；新增 W3
       （Alex 现场：`| cx | d | 甲 |` `⇧→` ×3 → 截图取色判段落 / 列表 / 引用无选中色、两格有选中色 → 键入 `Q` → `file.exact`）
-- [ ] 8.1a 场景 266p（分支 `fix-acceptance-save-waits-dec09` 上，合并顺序以实际为准）：三轮 W2 的 `file.exact` 与 CM doc 见证改为同一新期望
+- [ ] 8.1a 场景 266p `266p-editor-witness-divergence`（已随 `fix-acceptance-save-waits-dec09` 进 master）：三轮 W2 的 `file.exact` 与 CM doc 见证改为同一新期望
 - [ ] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
+- [ ] 8.2a 新场景：无首尾竖线表（`a | b` / `--- | ---` / `c | d`）里折叠光标逐字删除首格字符（Backspace / Delete / ⌃H / ⌃D）→
+      `file.exact` 数据行 `|  | d`、表头与分隔行逐字节不变；结构后置校验与逐行补竖线的真机见证（存量缺陷「修。」）
 - [ ] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
 - [ ] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
 
