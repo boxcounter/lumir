@@ -119,3 +119,18 @@ test("4.1 ⌃⇧F 与 ⇧→ 同一份步长：越界一步不停在管道符旁
   assert.deepEqual(heads, [c + 1, c + 2, doc.indexOf("d|"), doc.indexOf("甲"), doc.indexOf("甲")]);
   assert.equal(selectionShape(s0(c, heads[2])).kind, "rect");
 });
+
+// 2026-12-10 真机现场（266c T4）：⌃A 落在首格内容起点之前的对齐空白，⇧→ 第一步不得只选中这个空格。
+test("从对齐空白起步：折叠光标在首格内容之前 → snap 到内容起点再推进；在末尾对齐空白向后 → snap 到内容末端", () => {
+  const doc = "> | qa | qb |\n> | --- | --- |\n> | qc | qd |\n";
+  const s = (a: number, h = a) => completeTree(EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })], selection: EditorSelection.single(a, h) }));
+  const qc = doc.indexOf("qc");
+  assert.deepEqual(tableHorizontalStep(s(qc - 1), true), { kind: "snap", anchor: qc });
+  assert.deepEqual(tableHorizontalStep(s(qc + 3), false), { kind: "snap", anchor: qc + 2 });
+  // 已在内容边缘 / 内容内部 / 非空选区：不 snap（既有步长）
+  assert.equal(tableHorizontalStep(s(qc), true).kind, "delegate");
+  assert.equal(tableHorizontalStep(s(qc - 1, qc), true).kind, "delegate");
+  // 前向时末尾对齐空白 = 已过内容边缘：照旧越界；后向时首部对齐空白同理
+  assert.equal(tableHorizontalStep(s(qc + 3), true).kind, "move");
+  assert.equal(tableHorizontalStep(s(qc - 1), false).kind, "stay");
+});

@@ -15,7 +15,12 @@ export function tableExtendGate(state: EditorState): boolean {
   return gridTableOnLine(state, state.selection.main.head) !== null;
 }
 
-export type TableStep = { kind: "delegate" } | { kind: "stay" } | { kind: "move"; head: number };
+export type TableStep =
+  | { kind: "delegate" }
+  | { kind: "stay" }
+  | { kind: "move"; head: number }
+  /** 折叠光标在 cell 的对齐空白里：先把光标归到这一格内容的近端（anchor），再由既有步长推进（2026-12-10 真机 266c T4）。 */
+  | { kind: "snap"; anchor: number };
 
 const DELEGATE: TableStep = { kind: "delegate" };
 const STAY: TableStep = { kind: "stay" };
@@ -34,6 +39,11 @@ export function tableHorizontalStep(state: EditorState, forward: boolean): Table
   const content = cellContentRange(state, slot);
   const empty = content.from >= content.to;
   const cellular = selectionShape(state).kind !== "linear";
+  // 从对齐空白起步（keymap-commands「从对齐空白起步的扩选」）：折叠光标在内容之前向前扩、或在内容之后向后扩时，
+  // 对齐空白不是看得见的内容，不得单独成为一步、也不得被选进选区——先归到内容近端再推进。
+  if (main.empty && !empty && (forward ? at.pos < content.from : at.pos > content.to)) {
+    return { kind: "snap", anchor: forward ? content.from : content.to };
+  }
   const atEdge = empty || (forward ? at.pos >= content.to : at.pos <= content.from);
   if (!cellular && !atEdge) return DELEGATE;
   const next = row.slots[at.col + (forward ? 1 : -1)];

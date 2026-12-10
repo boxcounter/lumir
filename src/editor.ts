@@ -1468,8 +1468,13 @@ function extendSelection(view: EditorView, head: number, preferred: -1 | 1, goal
 /** grid 表格里的水平扩选（⌃⇧F/B、⌥⇧F/B、⇧→/⇧←；keymap-commands「grid 表格里的水平扩选」）：越过 cell 内容
  *  边缘一步到相邻 cell、矩形态每步一格（判定在 src/table-extend.ts）；cell 内部仍走既有逐字素 / 按词落点。 */
 function extendInTableAware(view: EditorView, forward: boolean, unit: "char" | "word"): void {
-  const step = tableHorizontalStep(view.state, forward);
-  if (step.kind === "stay") return;
+  let step = tableHorizontalStep(view.state, forward);
+  if (step.kind === "snap") {
+    // 先把折叠光标归到内容近端（只改选区），再按既有步长推进；两条都是 select 事务，history 按选区事件合并。
+    view.dispatch({ selection: EditorSelection.cursor(step.anchor, forward ? 1 : -1), userEvent: "select" });
+    step = tableHorizontalStep(view.state, forward);
+  }
+  if (step.kind === "stay" || step.kind === "snap") return;
   if (step.kind === "move") {
     extendSelection(view, step.head, forward ? 1 : -1, undefined);
     return;

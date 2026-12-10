@@ -720,3 +720,33 @@ test.describe("评审 r1 回补", () => {
   });
 });
 
+
+test.describe("从对齐空白起步的扩选（2026-12-10 真机 266c T4 现场）", () => {
+  test("引用里的表：点进数据行 → ⌃A → ⇧→ ×3 → 键入 Q 得 > | Q |  |（不吃对齐空格）；顶层表 ⌃A → ⇧→ ×1 → Q 得 | Q | d |", async ({ page }) => {
+    const DOC3 = "前文甲乙\n\n| a | b |\n| --- | --- |\n| c | d |\n\n> | qa | qb |\n> | --- | --- |\n> | qc | qd |\n";
+    await openDoc(page, DOC3);
+    const clickRow = async (nth: number) => {
+      const b = await page.locator(".cm-lp-table").nth(nth).boundingBox();
+      await page.mouse.click(b!.x + b!.width * 0.3, b!.y + b!.height * 0.75);
+      await page.waitForTimeout(80);
+    };
+    await clickRow(1);
+    await page.keyboard.press("Control+a");
+    const heads: number[] = [];
+    for (let i = 0; i < 3; i++) { await page.keyboard.press("Shift+ArrowRight"); heads.push((await snap(page)).head); }
+    const qc = DOC3.indexOf("qc");
+    expect(heads).toEqual([qc + 1, qc + 2, DOC3.indexOf("qd")]);
+    expect((await snap(page)).anchor).toBe(qc);
+    await page.keyboard.type("Q");
+    expect((await snap(page)).doc.split("\n")[8]).toBe("> | Q |  |");
+    await page.keyboard.press("Meta+z");
+    expect((await snap(page)).doc).toBe(DOC3);
+    await clickRow(0);
+    await page.keyboard.press("Control+a");
+    // c 只有一个字：第一次 ⇧→ 选中 c 本身（不是 c 前面的对齐空格）
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.type("Q");
+    expect((await snap(page)).doc.split("\n")[4]).toBe("| Q | d |");
+  });
+});
+
