@@ -107,7 +107,7 @@ md 模式下，作者选区 SHALL 有一个**形状**，编辑 SHALL 只作用�
 - **IME**：在矩形形状上开始组合时，系统 SHALL 在输入法取得插入点之前把形状收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」，随后的组合按 cell 内组合的既有路径进行（交回原生 IME）；收拢与组合提交 MUST 合成一个撤销步；组合以空串结束（取消）时 SHALL 撤回这次收拢，文档与形状回到组合前。
 - **其余原生输入一律拒绝（DOM 入口）**：矩形形状下，上面没有列出、会改文档的原生输入（拼写替换 `insertReplacementText`、格式化类 inputType 等）SHALL 在 `beforeinput` 被消费且不改文档，MUST NOT 落到浏览器原生路径——矩形对应的 `state.selection` 仍是一段跨隐藏管道符的源码区间，任何未接管的原生编辑都会按这段区间执行。
 - **拖放**：CodeMirror 自己处理 `dragstart` / `drop` 并直接 dispatch（`@codemirror/view` 6.43.15 的 `handlers.dragstart` 把选区源码切片写进 dataTransfer，同编辑器内拖放以 `move.drop` 删除原区间），不经过 `beforeinput`。形状含 cell 矩形或组合时 `dragstart` SHALL 被阻止（不能拖走一块格子）；落点在 grid 表格 cell 内的 `drop` SHALL 按「表格 cell 内的原生键入与单字符删除」的 cell 内粘贴口径处置（压平换行、转义管道符）。
-- **事务层兜底**：照只读会话「DOM 入口拒收 + 事务层兜底，两层同判据」的先例（`src/editor.ts` 的可编辑性 Compartment 注释），系统 SHALL 装一个 `EditorState.transactionFilter`：起点状态的形状含 cell 矩形或组合，且事务的某个改动区间（按起点文档计）与「当前形状涉及的表」的源码区间相交时——判据取第一张涉及的表的 `from` 到最后一张的 `to`；涉及的表 = 矩形所在的表与组合里被吸附行的表——不带矩形编辑模块 annotation 的这次事务 SHALL 整次拒收（文档与选区不变），并给出一次说明。改动区间全部落在该范围之外的写入 MUST 照常落地、MUST NOT 给说明（例如粘贴 URL 后异步返回的标题升级只改那段 URL，与表格无关）。豁免点名如下，MUST NOT 用「装载类事务」之类的描述代替判据：带 `trustedLoad` annotation 的事务（打开文件与外部重载，`src/editor.ts` 的 `dispatchTrusted`）；带新增的 `backupRestore` annotation 的崩溃备份恢复（`src/save-controller.ts` 的恢复路径今天以一条不带 annotation 的整篇替换写入备份，随后无条件提示「已恢复」——不加 annotation 它会被本闸拦下而提示照弹）；撤销 / 重做由 `@codemirror/commands` 以 `filter: false` dispatch，本就不经过 `transactionFilter`，无需也不得另写豁免。带矩形编辑 annotation 的事务在 dispatch 前已过结构后置校验。这一层兜住 DOM 入口之外、会碰到表格的写入路径——CodeMirror 内部的 cut / paste / drop、Lumir 自己 dispatch 的命令、将来新增而忘了问形状的命令。
+- **事务层兜底**：照只读会话「DOM 入口拒收 + 事务层兜底，两层同判据」的先例（`src/editor.ts` 的可编辑性 Compartment 注释），系统 SHALL 装一个 `EditorState.transactionFilter`：起点状态的形状含 cell 矩形或组合，且事务的某个改动区间（按起点文档计）与「当前形状涉及的表」的源码区间相交时——判据取第一张涉及的表的 `from` 到最后一张的 `to`；涉及的表 = 矩形所在的表与组合里被吸附行的表——不带矩形编辑模块 annotation 的这次事务 SHALL 整次拒收（文档与选区不变）。本闸只管**用户直接输入**的写入——事务的 userEvent 属于键入 / 删除 / 粘贴 / 拖放 / 剪切族（`input.type`、`input.delete`、`delete`、`input.paste`、`input.drop`、`move.drop`、`input.cut`，按 CodeMirror `isUserEvent` 的前缀口径），这些入口按跨隐藏管道符的源码区间执行才会伤表；被拒的是用户这一刻的操作、而它没有执行，SHALL 给一句说明（ADR 0009 Decision 8）。不属于直接输入族的写入（应用自己发起的改写、不带 userEvent 的程序化写入）MUST NOT 被本闸拦下——「带 userEvent」不等于「用户这一刻发起」：改名对账以 `input.rewrite` 写入，拦下它会静默丢掉磁盘上已改过的引用（评审 r1 P1-1）。改动区间全部落在该范围之外的写入 MUST 照常落地、MUST NOT 给说明。豁免点名如下，MUST NOT 用「装载类事务」之类的描述代替判据：带 `appRewrite` annotation 的应用改写（改名对账 `applySessionChanges`，经 `src/main.ts` 的 `retargetSession`；粘贴 URL 后异步返回的标题升级——它带 `input.paste`，不点名会在用户取标题等待期间框选了表格多格时被拦下）；带 `trustedLoad` annotation 的事务（打开文件与外部重载，`src/editor.ts` 的 `dispatchTrusted`）；带新增的 `backupRestore` annotation 的崩溃备份恢复（`src/save-controller.ts` 的恢复路径今天以一条不带 annotation 的整篇替换写入备份，随后无条件提示「已恢复」——不加 annotation 它会被本闸拦下而提示照弹）；撤销 / 重做由 `@codemirror/commands` 以 `filter: false` dispatch，本就不经过 `transactionFilter`，无需也不得另写豁免。带矩形编辑 annotation 的事务在 dispatch 前已过结构后置校验。这一层兜住 DOM 入口之外、会碰到表格的写入路径——CodeMirror 内部的 cut / paste / drop、Lumir 自己 dispatch 的命令、将来新增而忘了问形状的命令。
 
 每个动作 MUST 是一个撤销步：一次 undo 恢复动作前的文档与选区（形状随之恢复），一次 redo 恢复动作后状态。dirty MUST 按当前文档与 `cleanDoc` 逐字比较；显式保存载荷 MUST 逐字等于当前 `EditorState.doc`。只读会话里所有编辑动作 MUST NOT 改文档，复制照常。接管判据 SHALL 只读 `EditorState`（形状函数）与输入事件类型，MUST NOT 读 DOM / AX 的文本形状。
 
@@ -148,8 +148,9 @@ md 模式下，作者选区 SHALL 有一个**形状**，编辑 SHALL 只作用�
 #### Scenario: 绕过 DOM 入口的写入被事务层拦下
 
 - **GIVEN** 选区覆盖 `c`、`d` 两格（`| a | b |\n| --- | --- |\n| c | d |\n`）
-- **WHEN** 尝试拖动这块选区；另一组输入里由测试直接 dispatch 一个不带矩形编辑 annotation、删除 `[26,31)` 的事务；第三组在矩形形状上执行一次撤销
-- **THEN** 拖动不开始；未标记的事务被整次拒收，文档逐字节不变并给出一次说明；撤销照常执行（`filter: false`）
+- **WHEN** 尝试拖动这块选区；另一组输入里由测试直接 dispatch 一个不带矩形编辑 annotation、带用户删除事件（`delete.selection`）、删除 `[26,31)` 的事务；第三组在矩形形状上执行一次撤销
+- **THEN** 拖动不开始；未标记的用户删除被整次拒收，文档逐字节不变并给出一次说明；撤销照常执行（`filter: false`）
+- **AND** 同一矩形选区下，改名对账（`input.rewrite` + `appRewrite`）改写段落与 cell 里的两处 `[[old]]` 照常落地、不给说明；不带 userEvent 的程序化写入照常落地、不给说明
 - **AND** 同一矩形选区下，一个只改表格之外段落的未标记事务（模拟粘贴 URL 后的标题升级）照常落地、不给说明；带 `trustedLoad` 的整篇重载与带 `backupRestore` 的备份恢复照常落地
 
 #### Scenario: 复制得到 TSV 与同形 HTML 表格
@@ -612,6 +613,8 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 
 **管道符转义**（change propose-table-selection-shape-dec09，⚠ 裁决点 8，推荐项）：键入（含 IME 组合提交与粘贴进 cell）的文本里每个未转义的 `|` SHALL 写成 `\|`（GFM §4.10：cell 内容里的管道符须转义）。原样写入的 `|` 会把该 cell 切成两格、该行多出一列，整表随即降级为原始 Markdown；转义后渲染照常显示为 `|`。「已转义」按**结果源码**判定：插入后紧挨在这个 `|` 前面的连续反斜杠个数为奇数时视为已转义、不再加——先键入 `\` 再键入 `|` 得到 `\|`，不会变成 `\\|`。已是 `\|` 的序列、行内代码里的 `|`（GFM 同样要求转义）一律按同一规则处理，MUST NOT 另立例外。
 
+**转义管道符的呈现与 caret**（评审 r1 P2-2，裁决点 8「显示仍是竖线、表格不变形」）：grid cell 里未转义判定下的 `\|` 序列 SHALL 渲染为**一个**可见的 `|`（反斜杠不显示），且这一序列是一个 caret 步长——水平移动 MUST NOT 停在反斜杠与管道符之间。折叠光标在它后面按 Backspace（或 `⌃H`）、在它前面按 Delete（或 `⌃D`）SHALL 删掉整个 `\|`，MUST NOT 只删掉反斜杠（管道符失去转义、cell 被切开）或只删掉管道符（留下孤立的反斜杠）。复制 / 剪切的格值按「cell 矩形选区上的编辑」的复制口径还原为 `|`；源码里仍是 `\|`。
+
 **cell 内粘贴**（change propose-table-selection-shape-dec09）：折叠光标或同一 cell 内的线性选区上粘贴时，剪贴板 SHALL 按「cell 矩形选区上的编辑」的同一解析得到格子块。一个格的值 SHALL 按键入口径插入光标处或替换（归一后的）线性选区（`|` 转义、换行与 Tab 换成空格），MUST NOT 把换行写进表格行——换行会把该行拆成两段源码、表格随即降级。多于一格的块 SHALL 以光标所在 cell 为左上角逐格**整格**覆盖（该 cell 原内容一并被替换）；块超出表格现有的行或列时 SHALL 整次拒绝、文档不变并给出说明（⚠ 裁决点 5，推荐项），MUST NOT 自动加行加列。一次粘贴 = 一个撤销步。
 
 #### Scenario: 数据 cell 内容尾缘键入
@@ -655,12 +658,20 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 - **WHEN** 按 Backspace（或 `⌃H`）删掉 `c`——首格内容清空；另一组输入把光标移到 `c` 之前按 Delete（或 `⌃D`）删掉 `c`
 - **THEN** 数据行变为 `|  | d`：只给这一行补行首竖线（容器前缀之后），`d` 留在第二列，表头行与分隔行逐字节不变；表格仍是两列 grid，未被触及的格留在原列
 - **AND** 补竖线后结构后置校验判出仍不成立的输入时（由测试注入的变异体），整次拒绝、文档与撤销栈不变并给出说明；`⌘S` 的落盘全文等于当前 `EditorState.doc`
+- **AND** 同一现场的其他入口同样过这道校验与逐行补竖线（评审 r1 P3-2）：在 `c` 上建立 cell 内线性选区后 `⌘X`、粘贴纯空白替换 `c`、把 `c` 拖到表外段落——数据行都成为行首带竖线、`d` 留在第二列的形态
 
 #### Scenario: cell 内粘贴多行文字与格子块
 
 - **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n`，光标在数据 cell `c` 的内容右缘
 - **WHEN** 剪贴板为 `x\ny` 时粘贴；另一组输入里剪贴板为 `1\t2`；第三组为 `1\t2\t3`
 - **THEN** 第一组数据行为 `| cx y | d |`（换行换成空格，表格仍是两列 grid）；第二组为 `| 1 | 2 |`（从光标所在 cell 起整格覆盖）；第三组整次拒绝，文档与撤销栈不变并给出说明
+
+#### Scenario: cell 里的 \| 渲染为一个可见的 | 并按一个字删除
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| x\|y | d |\n`，表格渲染为 grid
+- **WHEN** 读取该 cell 的呈现；把光标放在反斜杠之前按一次 `→`；把光标放在管道符之后按 Backspace；另一组输入把光标放在反斜杠之前按 Delete
+- **THEN** 该 cell 呈现为 `x|y`（不显示反斜杠）；`→` 一次就落到管道符之后；Backspace 与 Delete 都得到 `| xy | d |`，表格仍是两列 grid、不给说明
+- **AND** 一次 undo 恢复原文
 
 #### Scenario: cell 内键入管道符被转义
 

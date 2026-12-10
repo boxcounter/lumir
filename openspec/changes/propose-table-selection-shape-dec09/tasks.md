@@ -159,7 +159,7 @@
       其余会改文档的 inputType（拼写替换、格式化、拖入等）`preventDefault` 且不改文档、给 D1167 一句说明；`history*` 交回既有路径。
       判据：视觉 `tasks 6.1 / 6.1a / 6.6` 段（真键入 Q / Backspace / Delete / Enter、合成 `insertReplacementText` / `formatBold`）两引擎；改动前判红（`group6/6.x-red-before.log`，17 条），改后 `6.x-green-both.log` 34 passed
 - [x] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合、且改动区间与所涉表（第一张 `from` 到最后一张 `to`）相交时，
-      拒收不带矩形编辑 annotation 的事务并提示；表外写入照常落地、不提示；豁免按判据点名：`trustedLoad`、`backupRestore`；撤销 / 重做以
+      拒收用户直接输入族（键入 / 删除 / 粘贴 / 拖放 / 剪切）中不带矩形编辑 annotation 的事务并给一句说明（Decision 8：用户的操作没执行）；表外写入照常落地、不提示；应用改写与程序化写入不经此闸；豁免按判据点名：`appRewrite`、`trustedLoad`、`backupRestore`；撤销 / 重做以
       `filter: false` 天然绕过、不另写豁免。单测覆盖「直接 dispatch 碰表的未标记事务被拒收」「只改表外段落的未标记事务落地（模拟 URL 标题升级）」
       「`trustedLoad` 重载与 `backupRestore` 恢复落地」「撤销放行」
       `src/rect-guard.ts`（strip-only，`guardRejects` 纯判定 + `rectEditGuard`，md 模式装配于 `src/editor.ts`）；用户发起（带 userEvent）的被拒给 D1167，程序化静默。
