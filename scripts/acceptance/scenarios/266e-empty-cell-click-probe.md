@@ -4,6 +4,8 @@
 # 目的：在真实 WKWebView 上判别「单击空 cell 是否把折叠光标放进该 cell」（Alex 2026-12-10 现场：
 # 单击空 cell 选中整张表、随后无法键入）。空 cell 由 vaultWrite 直接写成（不经过编辑路径，
 # 这样 master 与本分支的 fixture 逐字节相同，探针只测「空 cell 单击落点」这一件事）。
+# 自包含：借既有 fixture table-fullscreen.md（master 与本分支都有）作 open 锚点，随后 vaultWrite 覆写全文；
+# 判据内容不依赖该 fixture 的表格结构。
 # 判据 = editorWitness 只读桥的 CM 选区（head/anchor/empty）+ AX 焦点 + 键入后 CM doc + ⌘S 磁盘。
 # 期望（本分支修复后）：单击后 head=anchor=35（空 cell 落点）、empty=true；键入 Q 后数据行为 | Q | d |。
 # master 上（未修复）：单击被空 cell widget 的 ignoreEvent 忽略，CM 选区停在初始位置、head≠35。
@@ -15,13 +17,13 @@ id: "266e-empty-cell-click-probe"
 item: 266
 tier: evidence
 title: 探针——空 cell 单击落折叠光标到空 cell 落点：editorWitness 选区 + AX 焦点 + 键入 Q 落格（dev-only，master 对照）
-fixtures: [table-rect-ime.md]
-open: table-rect-ime.md
-marker: "表格矩形 IME 探针"
+fixtures: [table-fullscreen.md]
+open: table-fullscreen.md
+marker: "表格全屏场景"
 steps:
   - name: 写成带空 cell 的最小表格现场（vaultWrite 从外部写，随后 restart 重载）
     do: vaultWrite
-    file: table-rect-ime.md
+    file: table-fullscreen.md
     content: "# probe\n\n| a | b |\n| --- | --- |\n|  | d |\n"
   - name: 重启并等文档重载
     do: restart
@@ -41,11 +43,13 @@ steps:
         ax: { focused: "AXTextArea" }
   - name: 记录磁盘基线（键入前的原始态）
     do: record
-    file: table-rect-ime.md
+    file: table-fullscreen.md
     as: 基线
-  - name: 点进空 cell（数据行首格，AX 名=空单元格）
+  - name: 点进空 cell（数据行首格；空 cell 无 AX bbox，按 AXTable 节点相对位置点左下格）
     do: clickInNode
-    target: { role: "AXCell", any: "空单元格" }
+    target: { role: "AXTable", any: "Markdown 表格 1" }
+    dx: 0.3
+    dy: 0.75
     expect:
       - label: 点击后表格仍是 grid（未选整表破坏）
         ax: { has: "AXTable (Markdown 表格 1)" }
@@ -81,11 +85,11 @@ steps:
     gapMs: 400
   - name: 等新内容落盘并逐字核对
     do: waitForFile
-    waitForFile: { path: table-rect-ime.md, changedSince: 基线 }
+    waitForFile: { path: table-fullscreen.md, changedSince: 基线 }
     timeoutMs: 8000
     expect:
       - label: 盘上全文 = Q 落进该空 cell
-        file: { path: table-rect-ime.md, exact: "# probe\n\n| a | b |\n| --- | --- |\n| Q | d |\n", changedSince: 基线 }
+        file: { path: table-fullscreen.md, exact: "# probe\n\n| a | b |\n| --- | --- |\n| Q | d |\n", changedSince: 基线 }
 ---
 
 # 266e — 空 cell 单击落点探针（dev-only，master 对照）
@@ -107,6 +111,6 @@ head/anchor ≠ 35（单击被 ignoreEvent 忽略、CM 选区停在初始位置�
 
 - AX 不暴露光标/选区（KimiCU AX 输出），选区读数只靠 editorWitness；AX 焦点断言 `focused: AXTextArea`
   只证明正文持有焦点，不证明光标进了该 cell。
-- 空 cell 的 AX 名来自 EmptyTableCellWidget 的 aria-label（D210=空单元格），role 是 AXCell（数据行）。
-  若真机上该节点 role 不同（如折叠成别的形态），先核对 AX dump 再改 target。
-- 坐标无关：clickInNode 按 AX 节点 bbox 相对位置点击，不写死像素坐标。
+- 空 cell 在 AX 里是 `AXCell (空单元格)`（EmptyTableCellWidget 的 aria-label D210），但 DSH 驱动不给它 bbox；
+  故用 AXTable 节点（有 bbox）按相对位置点数据行首格（dx=0.3 dy=0.75，与 266c 点数据行同一落点）。
+- 自包含：fixture 用 table-fullscreen.md（master 与本分支都有）作 open 锚点，判据内容由 vaultWrite 全量覆写。
