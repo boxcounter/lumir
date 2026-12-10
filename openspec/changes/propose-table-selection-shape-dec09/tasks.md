@@ -241,6 +241,7 @@
       `file.exact` 数据行 `|  | d`、表头与分隔行逐字节不变；结构后置校验与逐行补竖线的真机见证（存量缺陷「修。」）
       起草完成（未跑真机）：新场景 `scripts/acceptance/scenarios/266b-bare-table-caret-delete.md`——clickInNode 点进数据行 + ⌃A 到行首，Delete / ⌃D / Backspace（先 ⌃F）/ ⌃H 四个 witness 各自 ⌘S 后 file.exact `|  | d`、表头与分隔行逐字节不变、⌘Z 后存回原文；头注释写明反向必红变异体（关逐行补竖线）；静态校验通过
 - [ ] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
+      起草完成（未跑真机）：新场景 `scripts/acceptance/scenarios/266c-table-rect-editing-native.md`——T1 TSV 粘贴（clipboardText `1\t2` → `| 1 | 2 |`）、T2 复制得 TSV（clipboard exact `c\td`）再贴进段落、T3 从段落 ⌃⇧N 选进表头行后 Delete（`前文甲` + 表头清空、空行保留）、T4 引用里的表键入 Q（`> | Q |  |`）；只读会话因套件无「写到 vault 外已知路径」的动作而不在本场景，如实登记由视觉场景两引擎覆盖；静态校验通过
 - [ ] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
 
 ## 9. 验证
