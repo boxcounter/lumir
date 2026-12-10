@@ -2,7 +2,7 @@
 
 > 起草注记（非规格正文）：扩选命令与 `⇧` 方向键在 grid 表格里的步长、删除 / kill / yank 命令在
 > cell 矩形上的口径，随 editor-live-preview 的「选区形状：线性范围与 cell 矩形」一并修订（ADR 0009，
-> proposed）。五条既有 requirement 整块复制现行正文后改写；逐条对账见 design.md §3 审计表。
+> accepted）。五条既有 requirement 整块复制现行正文后改写；逐条对账见 design.md §3 审计表。
 
 ## MODIFIED Requirements
 
