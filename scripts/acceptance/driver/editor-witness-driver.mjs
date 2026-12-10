@@ -67,13 +67,79 @@ if (!globalThis.__lumirAcceptanceEditorWitness) {
     };
   };
 
+  // 事务序探针（change propose-table-selection-shape-dec09 tasks 6.5b；Alex 2026-12-11 真机：矩形上拼音提交后要 ⌘Z 三次、
+  // Esc 取消后两格停在清空态）：记录真实组合期间编辑器收到的每个事务（userEvent / addToHistory / 是否改文档 / 改动 / 选区 /
+  // 组合状态 / 事务后的撤销栈深度）与输入相关的 DOM 事件（keydown keyCode、composition*、beforeinput / input 的 inputType /
+  // data / isComposing）。**只读**：包一层 view.update 记账后原样转交（不改事务、不 dispatch）；监听只用 capture 观察、不拦截。
+  // 每次报告带出上次报告以来的记录并清空（上限 400 条，超出只留最新）。文本只取合成 fixture 的改动片段（≤ 40 字符）。
+  const TRACE_MAX = 400;
+  let trace = [];
+  let traceStart = performance.now();
+  const historyDepth = (state) => {
+    const hist = (state.values ?? []).find((v) => v && typeof v === "object" && Array.isArray(v.done) && Array.isArray(v.undone));
+    return hist ? { undo: hist.done.length, redo: hist.undone.length } : { undo: null, redo: null };
+  };
+  const pushTrace = (entry) => {
+    trace.push({ t: Math.round(performance.now() - traceStart), ...entry });
+    if (trace.length > TRACE_MAX) trace = trace.slice(trace.length - TRACE_MAX);
+  };
+  const tapView = (view) => {
+    if (view.__lumirWitnessTap) return;
+    view.__lumirWitnessTap = true;
+    const original = view.update.bind(view);
+    view.update = (transactions) => {
+      for (const tr of transactions) {
+        const Tr = tr.constructor;
+        const changes = [];
+        tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => changes.push([fromA, toA, inserted.toString().slice(0, 40)]));
+        const main = tr.state.selection.main;
+        const depth = historyDepth(tr.state);
+        pushTrace({
+          kind: "tx",
+          user: tr.annotation(Tr.userEvent) ?? null,
+          hist: tr.annotation(Tr.addToHistory) ?? null,
+          doc: tr.docChanged,
+          changes,
+          sel: [main.anchor, main.head, main.assoc],
+          selSet: tr.selection !== undefined,
+          composing: view.composing,
+          compStarted: view.compositionStarted,
+          undo: depth.undo,
+          redo: depth.redo,
+        });
+      }
+      return original(transactions);
+    };
+    for (const type of ["keydown", "compositionstart", "compositionupdate", "compositionend", "beforeinput", "input"]) {
+      view.contentDOM.addEventListener(type, (event) => {
+        pushTrace({
+          kind: "ev",
+          type,
+          keyCode: type === "keydown" ? event.keyCode : undefined,
+          key: type === "keydown" ? event.key : undefined,
+          inputType: event.inputType,
+          data: typeof event.data === "string" ? event.data.slice(0, 40) : event.data ?? null,
+          isComposing: event.isComposing,
+          trusted: event.isTrusted,
+        });
+      }, { capture: true });
+    }
+  };
+
   const runProbe = (cmd) => {
     const view = findView();
     if (!view) fatal("找不到编辑器 EditorView（.editor-pane .cm-content 无 cmTile）");
     const doc = view.state.doc.toString();
     const sel = view.state.selection.main;
+    const depth = historyDepth(view.state);
+    const traced = trace;
+    trace = [];
+    traceStart = performance.now();
     return {
       ...caretProbe(view),
+      undo_depth: depth.undo,
+      redo_depth: depth.redo,
+      trace: traced,
       id: cmd.id,
       declaredRoute: cmd.declaredRoute,
       doc,
@@ -103,6 +169,8 @@ if (!globalThis.__lumirAcceptanceEditorWitness) {
     if (running) return;
     running = true;
     try {
+      const tapped = findView();
+      if (tapped) tapView(tapped);
       const response = await fetch(`${ENDPOINT}/command`, { cache: "no-store" });
       if (response.status !== 200) return;
       const cmd = await response.json();
