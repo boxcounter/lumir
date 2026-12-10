@@ -98,10 +98,10 @@ keymap-commands：
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 提案阶段，未进入实现 |
+| implemented | 是（分支 impl-table-selection-shape-dec10，tip 见 tasks 9.2） | tasks.md 第 2–7 组全部勾选；第 8 组场景已起草 |
 | released | 否 | 提案阶段 |
-| machine PASS | 否 | 提案阶段；本提案自身的 `openspec validate --all --strict` 与 docs-check 读数见 tasks.md 0.x |
-| native PASS | 否 | 提案阶段 |
+| machine PASS | 部分：gate all `23/23 PASS（SKIP 0）`，视觉全量含像素层 2410 passed；perf-memory 本轮读数无效（0.00MB），有效读数 master 同样超阈 | tasks.md 9.2 |
+| native PASS | 否：待真机窗口（266 / 266p / 266b / 266c / 265 与反向必红） | `.local/probes/impl-table-selection-shape-dec10/group8/run-native.sh` |
 | archived | 否：待归档 | — |
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，

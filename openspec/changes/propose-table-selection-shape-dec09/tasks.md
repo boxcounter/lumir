@@ -254,5 +254,8 @@
 - [x] 9.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
       读数（2026-12-10，tip c77799d6）：`Totals: 33 passed, 0 failed (33 items)`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate.log`
 - [ ] 9.2 `scripts/gate.sh all`（含本地像素层；动过 `src/style.css` / `src/preview/**`）——如需更新基线，截图先给 Alex 过目
-- [ ] 9.3 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。两次读数记进证据
+      读数（2026-12-10 15:05，tip c3545585）：`GATE RESULT: 23/23 PASS（SKIP 0）`，退出码 0；视觉全量含像素层 `2410 passed / 13 skipped`（`group9/visual-regression-full-2.log`、`group9/gate-all-2.log`）。**不勾选的原因**：本轮 perf-memory 读到 `max=0.00MB`（进程归属失败）却被判「通过」——「读不到当成空」的假绿（REVIEW.md「读不到当成空」条），这一项不算数。有效读数：第一轮 gate all 的 273.89MB（超 <250MB 阈值）与本分支复跑 268.23 / 264.19MB，同机 master b66c0da5 为 265.00 / 262.95MB（交替配对 +1.2MB），即超阈是 master 存量、不是本 change 带来的（`group9/perf-memory-master.log`、`perf-memory-alternating.txt`）。第一轮 gate all 的另两项红（m133 面板基线、wikilink compositionend）已处置：基线经 Alex「更新。」只改那一张 png（cc2051fe），wikilink 由 b8cb03b8 修复。待编排方裁定 perf 内存口径后勾选
+- [x] 9.3 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。两次读数记进证据
+      反向必红读数索引（全部在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/`）：group2/（形状、归一）、group3/（绘制 A / B）、group4/4.1–4.4（步长、命中条件、编辑核三变异体、接线、折叠）、group5/5.1-red-before.log、group6/6.0-red-before.log、6.x-red-before.log（17 条）、6.1a-reverse-red.txt（6 个变异体）、6.1e-reverse-red-unit.txt、group7/targets-before.log（旧期望在新行为下恰好全红）、review-r1/（P1-1 改前红、P2-1 / P2-2 / P3-1 单测变异体、P2-4 两条视觉变异体、裁定 B 改前红）、group9/redo-red.log。已知无区分度、如实登记：3.5「指针拖到行尾之外」、rect-guard「试算不被误拦」（新口径下兜底本就不判试算）、selectionShape 缓存（性能项，正确性单测不分辨，由浏览器读数承担）。第 8 组真机断言的反向必红由 `group8/run-native.sh red <变异体>` 在真机窗口执行
 - [ ] 9.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因
+      节点 2 表已按当前事实填写（proposal.md「节点 2：归档记录」）；真机 PASS 与归档待第 8 组真机窗口与 9.2 的 perf 口径裁定
