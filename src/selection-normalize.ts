@@ -88,6 +88,9 @@ export function normalizeSelectionNow(view: EditorView): boolean {
  *  组合期什么都不做。 */
 export function settleSelectionBeforeEdit(view: EditorView): void {
   if (view.state.field(composingField, false) === true) return;
+  // 折叠光标起步的组合在 compositionstart 时不写组合标志；keydown 229 / beforeinput(insertCompositionText) 走到这里时，
+  // 编辑器自己的组合状态已在场——此时 MUST NOT 改写选区（含关联方向，评审 r1-delta4 R5-P3-1）。
+  if (view.composing || view.compositionStarted) return;
   if ((view.state.field(pointerPressField, false) ?? null) !== null) endPointerPress(view);
   normalizeSelectionNow(view);
 }

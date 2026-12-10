@@ -122,11 +122,17 @@ async function readCaret(page: Page, t: Located): Promise<CaretReading> {
 }
 
 async function placeAt(page: Page, pos: number): Promise<void> {
-  await page.evaluate((p) => {
+  await page.evaluate(async (p) => {
     const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
     view.focus();
     view.dispatch({ selection: { anchor: p }, userEvent: "select" });
-    view.scrollDOM.scrollTop = Math.max(0, view.lineBlockAt(p).top - view.scrollDOM.clientHeight / 2);
+    // 行高估算会随测量更正：反复把目标行滚到视口中部，直到该行渲染进 DOM（WebKit 上一次滚动常落在估算位置之外）
+    const lineFrom = view.state.doc.lineAt(p).from;
+    for (let i = 0; i < 40; i++) {
+      view.scrollDOM.scrollTop = Math.max(0, view.lineBlockAt(p).top - view.scrollDOM.clientHeight / 2);
+      await new Promise((r) => requestAnimationFrame(r));
+      if ([...(view.contentDOM as HTMLElement).querySelectorAll(".cm-line")].some((el) => view.posAtDOM(el, 0) === lineFrom)) break;
+    }
   }, pos);
   await page.waitForTimeout(40);
 }
@@ -221,9 +227,17 @@ test.describe("空 cell 的编辑位置（「空 cell 的编辑位置」不变�
   });
 
   test("生成器矩阵：在空 cell 落点开始的合成组合，marked text 的 DOM 留在该 cell，提交后文字落进该 cell 的 slot", async ({ page }) => {
+    test.setTimeout(120_000);
     const problems: string[] = [];
+    // 只装载一次：同一页里反复 goto 在 WebKit 上会让编辑器量出 30 万 px 的估算高度、视口错位（与产品无关的现场问题）；
+    // 样本之间用一个程序化整篇替换把文档还原。
+    await openDoc(page, DOC);
     for (const t of LOCATED) {
-      await openDoc(page, DOC);
+      await page.evaluate(async (doc) => {
+        const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+        if (view.state.doc.toString() !== doc) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: 0 } });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }, DOC);
       await placeAt(page, t.landing);
       problems.push(...(await readCaret(page, t)).problems);
       problems.push(...(await composeSynthetic(page, t, "shi", "是")));
@@ -402,7 +416,7 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
     expect((await histSnap(page)).doc).toBe(RCOMMIT);
   });
 
-  test("提交（原生 DOM 路径）：execCommand 写 marked text 再替换为提交文字——结算后撤销栈只多一步，一次 ⌘Z 回原文与两格矩形", async ({ page }) => {
+  test("提交（原生 DOM 路径）：DOM 里写 marked text，再以 insertText 替换为提交文字（WKWebView 的候选提交路径）——结算后撤销栈只多一步，一次 ⌘Z 回原文与两格矩形", async ({ page }) => {
     await openDoc(page, RDOC);
     await selectRect(page);
     const before = await histSnap(page);
@@ -410,15 +424,19 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
       const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
       view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      document.execCommand("insertText", false, "shi");
-      await new Promise((r) => setTimeout(r, 30));
+      // marked text：原生输入法走 insertCompositionText，这里直接写进 DOM 选区所在文本节点（见取消用例的注释）
       const sel = document.getSelection()!;
-      const node = sel.focusNode!;
+      const node = sel.focusNode as Text;
+      node.insertData(sel.focusOffset, "shi");
+      sel.collapse(node, sel.focusOffset + 3);
+      await new Promise((r) => setTimeout(r, 30));
       const range = document.createRange();
       range.setStart(node, Math.max(0, sel.focusOffset - 3));
       range.setEnd(node, sel.focusOffset);
       sel.removeAllRanges();
       sel.addRange(range);
+      // 等编辑器回读这次 DOM 选区（WebKit 的 selectionchange 晚一拍），再以「候选以 insertText 提交」替换 marked text
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       document.execCommand("insertText", false, "是");
       view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
       await new Promise((r) => setTimeout(r, 200));
@@ -445,11 +463,14 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
         const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
         view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        document.execCommand("insertText", false, "shi");
-        await new Promise((r) => setTimeout(r, 30));
+        // marked text 直接写进 DOM 选区所在文本节点（原生输入法走 insertCompositionText；execCommand("insertText") 会被当成
+        // 「候选以 insertText 提交」——lists 会为它补一次 compositionend，那是提交路径，不是 marked text）
         const sel = document.getSelection()!;
         const node = sel.focusNode as Text;
-        const end = sel.focusOffset;
+        node.insertData(sel.focusOffset, "shi");
+        const end = sel.focusOffset + 3;
+        sel.collapse(node, end);
+        await new Promise((r) => setTimeout(r, 30));
         if (variant.del === "native") {
           const range = document.createRange();
           range.setStart(node, Math.max(0, end - 3));

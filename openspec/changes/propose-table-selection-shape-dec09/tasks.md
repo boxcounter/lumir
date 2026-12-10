@@ -202,6 +202,9 @@
 - [x] 6.5a 空 cell 的编辑位置（Alex 2026-12-10 真机现场：清空一格 / 单击空 cell 后光标整行高、停在格与下一格的分界；空 cell 里拼音组合的 marked text 进了相邻 cell）
       合同先行：delta「选区形状」新增「空 cell 的编辑位置」段 + 场景「空 cell 里的光标与 IME 组合留在该格」。实现：`src/preview/livePreview.ts` 的非零宽空 cell 改为 cell 自己的 mark（slot 空白留作格内文本，空态 = class `cm-lp-table-cell-empty` + 读屏名 D210），只有零宽 slot 保留插入点 `EmptyTableCellWidget`；`src/selection-shape.ts` 的 `cellEdgeCaretAssoc` / `caretAssocFix` + `src/selection-normalize.ts` 同事务与单独路径把停在 slot 两端的折叠光标朝格内关联（位置不变，组合期不动）；`src/style.css` 空 cell `white-space: pre`（WebKit 首列 nowrap 合并空白）。replace 注册表删去 `table-empty-cell`（该站点已不是 replace）。
       判据：`tests/visual/scenes/table-empty-cell-caret-dec10.spec.ts` 两引擎（生成器 24 个空 cell 样本：单击落点 + DOM 选区焦点在格内文本节点 + 光标矩形在格盒内且高 ≤ 行高；slot 闭区间逐位；合成组合 marked text 留格、提交落格；清空后续打；chromium CDP 真组合），实现前判红读数 `.local/reviews/impl-table-selection-shape-dec10/evidence/red-before-impl.txt`（marked text 落进第 2 列、光标高 29.25 / 33.25 px）；单测 `tests/unit/selection-normalize.test.ts` 的关联方向三条（含反向必红）。真机：场景 266f
+- [x] 6.5b IME 收拢会话按结算结果收尾（Alex 2026-12-11 真机现场：提交正确但要 ⌘Z 三次；Esc 取消后两格停在清空态）
+      `src/editor.ts` 的 `settleImeCollapse`：收拢时记下收拢前文档与撤销栈深度；`compositionend` 后经共享组合生命周期 `scheduleCompositionSettle`（新消费者 `rect-ime`）结算——文档仍是收拢态即逐步撤销回收拢前深度（取消，任何事件序）；有提交且会话内改动被拆成多个撤销事件时撤销回收拢前、核对文档逐字节相等后以一个 `isolateHistory full` 事务重放。不再看 `compositionend.data`。`settleSelectionBeforeEdit` 在 `view.composing || view.compositionStarted` 时早退（评审 r1-delta4 R5-P3-1）。
+      判据：`tests/visual/scenes/table-empty-cell-caret-dec10.spec.ts`「IME 收拢会话」5 条 × 两引擎（实现前全红：撤销栈 +3 / +2、取消后两格清空），读数 `.local/reviews/impl-table-selection-shape-dec10/evidence/r2-red-history.txt` / `r2-green-file.txt`；真机：场景 266g 的事务序探针
 - [x] 6.6 每个动作一个撤销步；只读会话全部不改文档
       每个动作一个事务：视觉用例逐条在动作后一次撤销还原（键入另验一次重做）；只读会话（vault 外，`externalFiles` 桩）上键入 / Delete / 粘贴不改文档、复制得 TSV，两引擎
 

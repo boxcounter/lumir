@@ -6,7 +6,7 @@ import type { ViewUpdate } from "@codemirror/view";
 /** 滚动位置快照的类型（`view.scrollSnapshot()` 的产物）。CM 不导出 ScrollTarget 类型，
  *  所以取方法的返回类型而不是手写泛型参数——类型随 CM 版本走，不会漂。 */
 export type ScrollSnapshot = ReturnType<EditorView["scrollSnapshot"]>;
-import { history, isolateHistory, redo, undo } from "@codemirror/commands";
+import { history, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { backspaceBareMarkerLine, DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
 // M447：词 / 字素簇扫描与 kill 槽的**共用**实现（两侧只有一份）住在叶子模块 src/quote-card.ts
@@ -49,6 +49,7 @@ import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
+import { scheduleCompositionSettle } from "./composition-settle";
 import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
 import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
 import { cellOfChange, escapeCellValue, escapedPipeSpanAt, expandEscapedPipe, parseCellBlock, planCellBlockPaste, planInCellChange, planShapeEdit, rectEdit, shapeClipboard } from "./rect-edit";
@@ -1120,8 +1121,60 @@ function clipboardBlock(data: DataTransfer): string[][] | null {
 
 /** 正在从本编辑器拖出的线性源码区间（同编辑器内拖进 cell 时按移动处置）。 */
 const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
-/** IME 收拢的现场：收拢后的文档（组合以空串结束时据此判「什么都没提交」并撤回收拢）。 */
-const imeCollapses = new WeakMap<EditorView, Text>();
+/** IME 收拢会话（editor-live-preview「cell 矩形选区上的编辑」IME 段）：收拢前的文档与撤销栈深度、收拢后的文档。
+ *  结算时按**结果**判提交 / 取消，不看输入法给的 userEvent 标签、事件间隔或 compositionend.data（Alex 2026-12-11 真机现场：
+ *  提交后要 ⌘Z 三次——原生回读把收拢、marked text 与提交拆成了多个撤销事件；Esc 取消后两格停在清空态——旧判据要求
+ *  compositionend.data 为空且在 setTimeout 0 时文档已回到收拢态）。 */
+interface ImeCollapseSession {
+  preDoc: Text;
+  collapsedDoc: Text;
+  depthBefore: number;
+}
+const imeCollapses = new WeakMap<EditorView, ImeCollapseSession>();
+
+/** a → b 的最小单段替换（公共前后缀之外）。 */
+function singleReplace(a: string, b: string): { from: number; to: number; insert: string } {
+  let p = 0;
+  const max = Math.min(a.length, b.length);
+  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < max - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  return { from: p, to: a.length - s, insert: b.slice(p, b.length - s) };
+}
+
+/** 组合结算完成（共享组合生命周期）后收尾一次 IME 收拢会话：
+ *  - 取消（文档仍是收拢后的样子，无论输入法以何种次序删掉 marked text）：逐步撤销到收拢前的撤销栈深度——文档与矩形选区回到组合前；
+ *  - 提交且会话内的改动被原生回读拆成了多个撤销事件：撤销回收拢前、确认文档逐字节等于收拢前，再把「收拢前 → 结算时」作为
+ *    **一个**事务重放（isolateHistory full，起点选区即撤销后恢复的矩形），于是一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交。
+ *    撤销后文档与收拢前不等（会话期间有别的写入混进来）时按原样重做回去、不合并。 */
+function settleImeCollapse(view: EditorView, session: ImeCollapseSession): void {
+  if (imeCollapses.get(view) !== session) return;
+  imeCollapses.delete(view);
+  if (view.compositionStarted) return;
+  const unwind = (): number => {
+    let n = 0;
+    while (undoDepth(view.state) > session.depthBefore && undo(view)) n++;
+    return n;
+  };
+  if (view.state.doc.eq(session.collapsedDoc)) {
+    unwind();
+    return;
+  }
+  if (undoDepth(view.state) - session.depthBefore <= 1) return;
+  const finalDoc = view.state.doc;
+  const finalSelection = view.state.selection;
+  const n = unwind();
+  if (!view.state.doc.eq(session.preDoc)) {
+    for (let i = 0; i < n; i++) redo(view);
+    return;
+  }
+  view.dispatch({
+    changes: singleReplace(session.preDoc.toString(), finalDoc.toString()),
+    selection: finalSelection,
+    annotations: [rectEdit.of(true), isolateHistory.of("full")],
+    userEvent: "input.type",
+  });
+}
 
 /** 矩形 / 组合形状上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（组合：线性部分删除、
  *  吸附行清空、光标在线性部分起点），随后交回原生 IME（tasks 6.5，探针 1.1 的主路径；待原生终判）。收拢带 isolateHistory，
@@ -1131,13 +1184,15 @@ function collapseShapeForComposition(view: EditorView): void {
   if (state.readOnly || state.selection.main.empty || selectionShape(state).kind === "linear") return;
   const plan = planShapeEdit(state, selectionShape(state), { kind: "type", text: "" });
   if (plan === null || !plan.ok) return;
+  const preDoc = state.doc;
+  const depthBefore = undoDepth(state);
   view.dispatch({
     changes: plan.changes,
     selection: plan.selection,
     annotations: [rectEdit.of(true), isolateHistory.of("before")],
     userEvent: "input.type.compose.start",
   });
-  imeCollapses.set(view, view.state.doc);
+  imeCollapses.set(view, { preDoc, collapsedDoc: view.state.doc, depthBefore });
 }
 
 /** cell 矩形 / 组合形状与 cell 内的输入入口（ADR 0009；tasks 6.1b / 6.3 / 6.4 / 6.5）。Prec.highest：先于 CM 自己的
@@ -1151,15 +1206,11 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
     collapseShapeForComposition(view);
     return false;
   },
-  compositionend: (event, view) => {
-    const collapsed = imeCollapses.get(view);
-    imeCollapses.delete(view);
-    // 组合以空串结束（取消）且什么都没提交：撤回这次收拢，文档与形状回到组合前。
-    if (collapsed !== undefined && event.data === "") {
-      setTimeout(() => {
-        if (view.state.doc.eq(collapsed)) undo(view);
-      }, 0);
-    }
+  compositionend: (_event, view) => {
+    // 收拢会话在组合结算完成后收尾（判提交 / 取消只看结算时的文档，见 settleImeCollapse）；结算等 CM 回读完最终文本，
+    // 原生输入法删 marked text 的回读晚于 compositionend 到达时同样覆盖。
+    const session = imeCollapses.get(view);
+    if (session !== undefined) scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view, session));
     return false;
   },
   copy: (event, view) => {
