@@ -388,12 +388,16 @@ Emacs 删除 / kill / yank 命令、grid Enter、组合开始处理（挂在编�
 反向必红：把绘制层回退为「按 `state.selection` 画线性带」，P1 / P2 必须在「端点在管道符右侧位」的样本上判红（本轮复现读数即这一形态：
 33,554,428 px），恢复后判绿，两次读数进证据。P3 的反例：少画一格；P5 的反例：整格着色改用改边框宽度的样式。
 
-**未验证项**：被包住的表在 `⌘A` 下今天怎么画、整格着色后起点 0（隐藏行首管道左缘）会不会再触发坐标退化，本轮没有实测，
-列进探针 1.3。
+**探针 1.3 读数（2026-12-10，chromium + webkit-realua 一致；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/out/1.3*-*.json`）**：
+原未验证项已实测。今天文档以表格开头 / 结尾时 `⌘A` 只画 1 条带、高 33,554,428 px，`coordsAtPos(0, +1)` 是全零矩形——整窗涂色在 `⌘A` 上是**存量现象**，
+不只出现在跨 cell 扩选；本节的绘制合同（线性部分剔除表格行、被包住的表整格着色）一并消除它：原型层剔除表格行后最大带高 33 px、与表格行 0 重叠。
 
 实现路线（探针 1.3 定）：线性部分用 `layer()` + `RectangleMarker.forRange` 按形状给出的线性区间画（两个 API 在仓内
 `@codemirror/view` 6.43.15 的类型声明里在场：`dist/index.d.ts:1773`、`:1813`），cell 部分用 cell 装饰 class 整格着色；表格行上不让
-`drawSelection()` 画线性带。底色取 `--sel-band`（三主题同一 token 族，`docs/specs/design-tokens-v1.md` §选区族），描边只用内阴影，
+`drawSelection()` 画线性带（探针 1.3：原型层在段落选区上与 `drawSelection` 逐值相同）。**cell 着色的落点（探针 1.3 收窄）**：选中 class MUST 并进
+`src/preview/livePreview.ts` 里 cell 自己的 mark attrs，空 cell 由 `EmptyTableCellWidget` 自带选中态；MUST NOT 另挂一层独立 mark 装饰——实测另挂一层时
+class 落在 `.cm-lp-table-cell` 的内层 span，只涂到字形框，空 cell（replace widget）完全不渲染；加在 cell 元素自身时两格整格着色、cell 盒逐值不变。
+底色取 `--sel-band`（三主题同一 token 族，`docs/specs/design-tokens-v1.md` §选区族），描边只用内阴影，
 不改边框、内边距与字形（P5）。视觉口径：着色效果见示意截图 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/after-mock-1-cell-rectangle.png`；最终观感归 Alex 手感裁决，
 基线更新前截图先给 Alex 过目。
 
@@ -534,6 +538,17 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
   每条路径都要额外观测一项（r1-delta D-P3-3）：如果 WebKit 在 `compositionstart` 之前就改了 DOM，而随后的组合回读事务被事务层兜底拒收
   （state 未变、DOM 已被输入法改动），CodeMirror 是否把 DOM 重新同步回 state——不同步就会出现「屏幕上有字、文档里没有」的视图 / 源码发散。
   主路径不可行时，带三条路径的读数回节点 1，由 Alex 在 2 与 3 之间选。
+  **探针 1.1 读数（2026-12-10）**：原型 `scripts/acceptance/driver/ime-rect-probe.mjs` 经 dev-only 场景 `266r-table-rect-ime-probe` 在 chromium、真机 UA 的 WebKit 与
+  真机 WKWebView（266r PASS 65.2s）三层跑同一组合成序列，逐字段一致（证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/`
+  的 `out/1.1-*.json` 与 `native-1.1/`）：
+  - 挂点：`compositionstart` 与 keydown 229 都在 marked text 回读之前完成收拢 dispatch，组合标志不受影响；
+  - 先改 DOM 再被兜底拒收的四种形态 DOM 都重新同步回 state（`dom_state_divergent=false`），r1-delta D-P3-3 担心的视图 / 源码发散未出现；
+  - 组合期选区事务被归一过滤器改写 0 次（组合标志写进 StateField 的门控成立）；
+  - 判不了：对照组（今天的 cell 内折叠光标组合，无矩形）在合成层同样保不住 marked text 节点，提交位置、取消撤回、「收拢 + 提交一个撤销步」只能由真实输入法判；
+    合成的 `preventDefault` 不阻止组合开始，拒绝路径能否拦下原生输入法也未判。
+  编排方 2026-12-10 裁定：没有读数推翻主路径，按主路径实现（tasks 6.5 标「待原生终判」），266r 人工段 N1–N4 在实现完成后与 Alex 用真实输入法做一次验收。
+- **存量现象（本 change 不处理）**：折叠光标停在行尾管道之外时开始组合（或直接键入），文字写到行尾管道之后（探针读数 `| cx | d | 甲 |是`，三层一致）。
+  本 change 已规定折叠光标不钳（§5.1「不归一的时段」），该形态不在 scope 内；作为新 finding 交编排方提议处理。
 - **结构校验的覆盖面**：探针只覆盖两列表格的 36 个样本；补竖线规则在更多列、短行补列、转义管道与引用 / 列表嵌套上的表现，实现期按 §6
   的生成器维度扩成属性测试（tasks 1.4）。今天折叠光标在无首尾竖线的表里逐字删空首格同样会错列，这是存量缺陷；Alex 2026-12-10 裁决「修。」，
   把它并入本 change——折叠光标 Backspace / Delete / ⌃H / ⌃D 路径在 dispatch 前过同一结构后置校验与同一逐行补竖线（tasks 6.1e、8.2a；delta「表格 cell 内的原生键入与单字符删除」新增场景）。

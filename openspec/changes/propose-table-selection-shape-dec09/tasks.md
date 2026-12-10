@@ -20,20 +20,40 @@
 
 ## 1. 探针（实现前，结论不明不进第 2 组）
 
-- [ ] 1.1 WKWebView 上矩形形状开始 IME 组合，三条路径都测（design.md §12）：主路径（`keydown` keyCode 229 / `compositionstart` 时
+- [x] 1.1 WKWebView 上矩形形状开始 IME 组合，三条路径都测（design.md §12）：主路径（`keydown` keyCode 229 / `compositionstart` 时
       dispatch「清空 + 收拢光标」，输入法是否在收拢后的位置组合、收拢与提交能否合成一个撤销步、取消能否撤回）；低风险备选（只 dispatch
       选区到左上格内容、不改文档）；拒绝退路（能否在输入法接手前拦下组合）。挂点在编辑器自己的 `domEventHandlers.keydown` /
       `compositionstart`（分发器对 IME keydown 整体放行）。探针用真机（当前 harness 的 computer use 能力）+ webkit-realua 两层；
       每条路径另测：WebKit 若在 `compositionstart` 之前已改 DOM、而组合回读事务被事务层兜底拒收，DOM 是否重新同步回 state
       （不同步即视图 / 源码发散）；另测组合期间（含折叠光标停在行尾管道之外后开始组合）选区事务是否被归一过滤器改写——合同要求一次都不改写；
       主路径不可行时带三条路径的读数回节点 1
-- [ ] 1.2 命令级命中条件（`commandGate`）不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）；命中时
+      读数（2026-12-10，探针原型 `scripts/acceptance/driver/ime-rect-probe.mjs` + dev-only 场景 `266r-table-rect-ime-probe`；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/`
+      `out/1.1-*.json`（chromium / webkit-realua）与 `native-1.1/`（真机 WKWebView，266r PASS 65.2s）；三层逐字段一致）：
+      - 挂点时序：`compositionstart` 与 keydown 229 两个挂点都在 marked text 回读之前完成收拢 dispatch，`view.compositionStarted` 保持为真；
+        收拢后首个组合回读落在空 cell widget 边缘（`|  s|  | 甲 |`，不在收拢光标 70），与 2.2a 的 widget 边缘归一一致、结构无损
+      - 拒收后 DOM 重新同步：refuse / refuse-early / main-early / select-early 四种形态 `dom_state_divergent=false`，兜底拒收后 DOM 回到 state
+      - 组合期归一：组合标志由 `compositionstart` / `compositionend` 写进 StateField，组合期 4 个事务改写 0 次（不门控时同样 0 次：组合期选区一直是折叠光标）
+      - 合成层判不了：对照组 `rect-control-cell`（今天的 cell 内折叠光标组合，无矩形）在三层都保不住 marked text 节点（提交文本未落地，doc 成 `| csx |`），
+        所以「提交位置 / 取消撤回 / 收拢 + 提交一个撤销步」只能由真实输入法判；`preventDefault` 不阻止合成组合开始，拒绝路径能否拦下原生输入法同样未判
+      - 结论（编排方 2026-12-10 裁定）：按主路径实现 6.5；266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收（测真实现比测原型信息量大）
+- [x] 1.2 命令级命中条件（`commandGate`）不命中时 `⇧` 方向键确实不被消费（`defaultPrevented` 为假、原生扩选照常）；命中时
       分发器 `preventDefault` 后 WebKit 不再改原生选区（真机 + webkit-realua）
-- [ ] 1.3 绘制路径选型实测：cell 整格着色用 cell 装饰 class（推荐）还是自定义 `layer()`；表格行上关掉
+      读数（chromium + webkit-realua 一致，`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/` `out/1.2-*.json`）：未命中时 ⇧→ / ⇧↓ 在 cell 与段落里 `defaultPrevented=false`、原生扩选照常（67→68、67→71）；
+      window keydown 冒泡监听 `preventDefault`（与 `KeymapRegistry.attach` 同一挂点）后五次 ⇧ 方向键 CM 与 DOM 选区都不动，同一监听里 dispatch 的落点 3/3 逐值等于目标。
+      真机层未单测：266 / 266p 的 cgevent ⇧→ 随第 8 组改写后承担该见证
+- [x] 1.3 绘制路径选型实测：cell 整格着色用 cell 装饰 class（推荐）还是自定义 `layer()`；表格行上关掉
       CodeMirror 线性选中带的方式（不得影响线性内容的 M285 逐字符着色）；按压期间 cell 盒逐值不变；`⌘A` 与跨整表选区（含文档以表格
       开头 / 结尾）今天怎么画、改为整格着色后起点 0 是否仍有坐标退化（r1 P2-1，未验证项）
-- [ ] 1.4 结构后置校验与补竖线在 0.4a 之外的形态上成立：多列、短行补列、转义管道、紧贴形态、首尾管道混用、引用 / callout / 列表
+      读数（chromium + webkit-realua 一致，`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/` `out/1.3*-*.json`）：
+      - 今天的 ⌘A（文档以表格开头 / 结尾）已有整窗涂色：1 条带高 33,554,428 px，`coordsAtPos(0, +1)` 全零矩形（存量现象，本 change 的绘制合同一并覆盖）
+      - 线性部分用 `layer()` + `RectangleMarker.forRange`：段落内选区与 `drawSelection` 逐值相同（P6）；⌘A 时剔除表格行后最大带高 33 px、与表格行 0 重叠
+      - cell 着色：另挂一层独立 mark 装饰时 class 落在 `.cm-lp-table-cell` 内层 span，只涂到字形框、空 cell（replace widget）完全不渲染；选中 class
+        直接加在 cell 元素自身时两格（含空 cell widget）整格着色、cell 盒逐值不变。实现取后者：选中 class 并进 `src/preview/livePreview.ts` 的 cell mark
+        attrs，`EmptyTableCellWidget` 自带选中态（design.md §6）
+- [x] 1.4 结构后置校验与补竖线在 0.4a 之外的形态上成立：多列、短行补列、转义管道、紧贴形态、首尾管道混用、引用 / callout / 列表
       （含列表里的引用）容器；每种形态 × 清空首格 / 末格 / 整行 / 表头首格 / 表头整行 / 全部；全部用与渲染同一份 lezer GFM 解析器判
+      读数（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/` `1.4-structure-probe.ts` / `1.4-structure-probe-out.json`）：21 种形态 × 7 种清空 = 147 个样本，直接清空 57 个失效；「首格 / 末格被清空且该行缺对应竖线才补」
+      后 147/147 通过，非编辑行 147/147 逐字节不变；竖线插在 `TableRow` 节点的 from / to，容器前缀天然不碰；短行「末格」按最后一列或最后一个源码 slot 判结果相同
 
 ## 2. 形状函数（单一来源）
 
@@ -105,7 +125,7 @@
       cell 内粘贴多行文字压平换行
 - [ ] 6.3a 向短行补出的空列写入时在行尾追加缺失的 cell；空 cell 落点为 slot 起点之后一位
 - [ ] 6.4 复制 / 剪切：TSV（格值里的字面 Tab 换成空格）+ `<table>`（格内为 HTML 转义后的源码纯文本）；跨边界组合按源码顺序拼接
-- [ ] 6.5 IME 收拢（按 1.1 的探针结论落地）
+- [ ] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——**待原生终判**：266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收
 - [ ] 6.6 每个动作一个撤销步；只读会话全部不改文档
 
 ## 7. 既有测试迁移（期望写的是被推翻的行为，逐条改准）
