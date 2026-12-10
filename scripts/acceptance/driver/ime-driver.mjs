@@ -324,6 +324,12 @@ if (!globalThis.__lumirImeDriver) {
 
   const runCase = async (cmd) => {
     if (cmd.case === "native-input") return await runNativeCase(cmd);
+    // 探针 1.1（change propose-table-selection-shape-dec09）：矩形选区上的组合，原型与读数全在
+    // ime-rect-probe.mjs（动态 import，只有 rect-* case 才加载，既有 case 零影响）。
+    if (cmd.case.startsWith("rect-")) {
+      const probe = await import("./ime-rect-probe.mjs");
+      return cmd.case === "rect-read" ? await probe.readArmed(cmd, findView) : await probe.runRectCase(cmd, findView);
+    }
     const view = findView();
     if (!view) fatal("找不到编辑器 EditorView（.editor-pane .cm-content 无 cmTile）");
     const { line, pos } = lineAt(view, cmd.line);
