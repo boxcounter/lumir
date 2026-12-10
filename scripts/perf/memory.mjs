@@ -25,6 +25,11 @@
 // （不进 max），整轮最多重测 1 次（合计 ≤ MAX_ATTEMPTS 轮）；两轮都污染则以 reason=contaminated
 // 非零退出，且**不写**门禁结果文件——check-thresholds 因此报「结果缺失」而不是「超阈」。
 //
+// 不可测读数护栏（2026-12-10，假绿现场：归因不到进程时 max=0.00MB，0 < 250 直接通过）：
+// 样本 RSS 合计 ≤ 0 / 非有限，或样本里没有 app 主进程（采样前已退出 / ps 表漏项）都不可当读数——
+// 与污染轮同路径整轮丢弃（重测 1 次；连续不可测则非零退出且不写结果文件）。attribute() 也只在
+// 主进程真实存在于进程表时才把它计入 appPids，日志不再把缺失进程数报成 1。
+//
 // 残余风险：① 本 app 的 helper 若在 app 退出后仍存活 >5s（罕见）会被误排除，读数偏低；
 // ② 外来 helper 若在 earlyWindow 内出现（早到），计数/集合判据仍会把它当成本 app 的——存活检查
 // 判它「无法判别」⇒ 整轮污染（保守，不洗绿）；③ **baseline 差集仍是 pid-only**：启动前已存在的
@@ -71,6 +76,14 @@ export const MAX_HELPERS = 3;
 export const MAX_ATTEMPTS = 2;
 /** 连续污染时的退出原因；与 check-thresholds 的 over-threshold 区分（见 spec §4/§5）。 */
 export const CONTAMINATION_REASON = "contaminated";
+/** 连续两轮都「不可测」（0 读数 / 主进程未归因 / 空样本）时的退出原因：报告层与污染分开。 */
+export const UNMEASURABLE_REASON = "unmeasurable";
+/** 判据种类 → 归属：这些是「测量没拿到有效读数」，其余是「拿到读数但被污染」。 */
+export const UNMEASURABLE_REASON_KINDS = new Set(["zero-reading", "app-unattributed", "no-samples"]);
+/** 一组轮级理由是否全部属于不可测（空数组不算——clean 轮不是失败原因）。 */
+export function isUnmeasurableReasons(reasons) {
+  return reasons.length > 0 && reasons.every((r) => UNMEASURABLE_REASON_KINDS.has(r.kind));
+}
 
 const RESIDUAL_RISK =
   "外来 helper 的排除依赖两条证据（lstart 晚于 earlyWindow、app 退出后仍存活），用户态无更强归属信号：" +
@@ -235,8 +248,10 @@ export function attribute(table, rootPid, webkitBaseline) {
     if (!children.has(p.ppid)) children.set(p.ppid, []);
     children.get(p.ppid).push(p.pid);
   }
+  // 主进程必须真实存在于进程表才算被归因：spawn 后进程已退出 / ps 漏项时，仅凭 rootPid 起 BFS
+  // 会得到「1 个进程、RSS 0」的假归因（2026-12-10 假绿现场），日志与读数都会跟着撒谎。
   const appPids = new Set();
-  const stack = rootPid === undefined ? [] : [rootPid];
+  const stack = rootPid === undefined || !byId.has(rootPid) ? [] : [rootPid];
   while (stack.length) {
     const pid = stack.pop();
     if (appPids.has(pid)) continue;
@@ -257,6 +272,26 @@ export function attribute(table, rootPid, webkitBaseline) {
     helperRssKB,
     processes: toProcessDetails(pids.map((pid) => byId.get(pid)).filter(Boolean)),
   };
+}
+
+/**
+ * 单样本可测性判据（纯函数）：不可测的读数不得进入阈值比较。
+ * - zero-reading：mb 非有限或 ≤ 0——活着的 app 与 helper 的 RSS 合计不可能为 0，而 0 在
+ *   `value < threshold` 的绝对门禁里恒过（2026-12-10 的假绿形态：归因不到进程 → 0.00MB → PASS）；
+ * - app-unattributed：样本 processes 里没有 app 主进程（采样前已退出 / ps 表漏项）。attribute()
+ *   只在主进程真实存在时才把它计入 pids，这种样本的读数同样不可信。
+ * 返回违规列表（空 = 可测）。生产接线必须传 appPid；夹具测试不传时只查 zero-reading。
+ */
+export function sampleInvalidReasons(sample, appPid) {
+  const reasons = [];
+  const mb = sample?.mb;
+  if (!Number.isFinite(mb) || mb <= 0) {
+    reasons.push({ kind: "zero-reading", detail: { mb: Number.isFinite(mb) ? mb : null } });
+  }
+  if (appPid !== undefined && !(sample?.processes ?? []).some((p) => p.pid === appPid)) {
+    reasons.push({ kind: "app-unattributed", detail: { appPid } });
+  }
+  return reasons;
 }
 
 /**
@@ -334,7 +369,14 @@ export function resolveRun(attempts, opts) {
     };
   }
   if (step.action === "fail") {
-    return { status: "contaminated", acceptedAttempt: null, reason: step.reason, samples: [] };
+    // 两轮都只有不可测理由 ⇒ 报告「不可测」；只要有一轮含污染理由，仍按污染报告。
+    const unmeasurable = attempts.every((a) => isUnmeasurableReasons(a.reasons ?? []));
+    return {
+      status: unmeasurable ? UNMEASURABLE_REASON : CONTAMINATION_REASON,
+      acceptedAttempt: null,
+      reason: unmeasurable ? UNMEASURABLE_REASON : step.reason,
+      samples: [],
+    };
   }
   return { status: "pending", acceptedAttempt: null, samples: [] };
 }
@@ -452,6 +494,7 @@ async function measureRound({ attempt, bin, spawnEnv, previousAppHelperIdentitie
     readyElapsedMs,
     survivors,
     staleHelperPids: leftoverHelperPids,
+    appPid,
   });
   for (let i = 0; i < round.samples.length; i++) {
     if (round.samples[i] === samples[i]) continue;
@@ -497,11 +540,21 @@ export function assessRound({
   readyElapsedMs = 0,
   survivors = [],
   staleHelperPids = [],
+  appPid,
 }) {
   const earlyWindowMs = Math.max(EARLY_WINDOW_MS, readyElapsedMs + READY_MARGIN_MS);
   const classified = classifyForeignHelpers({ helpers: unionHelpers, appStartMs, earlyWindowMs, survivors });
   const adjusted = samples.map((sample) => excludeForeignHelpers(sample, classified.foreign));
   const roundReasons = [];
+  // 采样一个都没拿到 / 单个样本不可测 —— 都是测量问题，与污染轮同路径整轮丢弃（不写结果文件）。
+  if (samples.length === 0) {
+    roundReasons.push({ sample: null, kind: "no-samples", detail: {} });
+  }
+  samples.forEach((sample, i) => {
+    for (const reason of sampleInvalidReasons(sample, appPid)) {
+      roundReasons.push({ sample: i + 1, ...reason });
+    }
+  });
   if (classified.unexplainedSurvivors.length > 0) {
     roundReasons.push({
       sample: null,
@@ -516,7 +569,11 @@ export function assessRound({
       detail: { helperPids: classified.unparsableHelpers.map((p) => p.pid).sort((a, b) => a - b) },
     });
   }
-  const evaluation = evaluateRound(adjusted, { staleHelperPids, extraReasons: roundReasons });
+  // evaluateRound 对空样本会抛错；不可测本身已经是拒绝理由，这里直接构造同等形状的判定。
+  const evaluation =
+    adjusted.length === 0
+      ? { contaminated: true, reasons: roundReasons }
+      : evaluateRound(adjusted, { staleHelperPids, extraReasons: roundReasons });
   const last = samples.at(-1);
   const lastLstartByPid = new Map((last?.processes ?? []).map((p) => [p.pid, p.lstart]));
   const foreignKeys = new Set(classified.foreign.map(identityKey));
@@ -628,7 +685,8 @@ export function buildMeta({ attempts, acceptedAttempt, panes, xdgConfigHome, hom
 export function buildContaminatedPayload({ metric, attempts, panes, xdgConfigHome, home, reason, now = new Date() }) {
   return {
     metric,
-    status: "contaminated",
+    // 诊断件与 ::error:: 标题同口径：不可测不进「污染」命名，读 CI 日志第一眼即可分流。
+    status: reason === UNMEASURABLE_REASON ? UNMEASURABLE_REASON : "contaminated",
     reason,
     gateEligible: false,
     attemptsUsed: attempts.length,
@@ -650,10 +708,11 @@ export function buildContaminatedPayload({ metric, attempts, panes, xdgConfigHom
   };
 }
 
-async function writeContaminatedDiagnostic(args) {
+async function writeFailureDiagnostic(args) {
   const outDir = resultsDir();
   await mkdir(outDir, { recursive: true });
-  const file = path.join(outDir, `${args.metric}-contaminated.json`);
+  const kind = args.reason === UNMEASURABLE_REASON ? UNMEASURABLE_REASON : "contaminated";
+  const file = path.join(outDir, `${args.metric}-${kind}.json`);
   await writeFile(file, JSON.stringify(buildContaminatedPayload(args), null, 2) + "\n");
   return file;
 }
@@ -699,7 +758,9 @@ async function main() {
         : "";
       console.log(
         `[perf] memory attempt ${round.attempt}: ` +
-          (round.contaminated ? `${CONTAMINATION_REASON}（${formatReasons(round.reasons)}）` : `clean${foreignNote}`)
+          (round.contaminated
+            ? `${isUnmeasurableReasons(round.reasons) ? UNMEASURABLE_REASON : CONTAMINATION_REASON}（${formatReasons(round.reasons)}）`
+            : `clean${foreignNote}`)
       );
       step = nextStep(attempts);
       if (step.action === "measure") await sleep(RETRY_BACKOFF_MS);
@@ -729,7 +790,7 @@ async function main() {
       return;
     }
 
-    const diagnostic = await writeContaminatedDiagnostic({
+    const diagnostic = await writeFailureDiagnostic({
       metric,
       attempts,
       panes,
@@ -738,7 +799,8 @@ async function main() {
       reason: resolved.reason,
     });
     console.error(
-      `::error::[perf] ${metric}: ${resolved.reason}——连续 ${attempts.length} 轮污染，已达 ${MAX_ATTEMPTS} 轮上限，不再重试；` +
+      `::error::[perf] ${metric}: ${resolved.reason}——连续 ${attempts.length} 轮` +
+        `${resolved.reason === UNMEASURABLE_REASON ? "不可测（没拿到有效读数）" : "污染"}，已达 ${MAX_ATTEMPTS} 轮上限，不再重试；` +
         `本轮读数全部丢弃，不写 ${metric}.json（check-thresholds 将报「结果缺失」而非「超阈」）。诊断：${diagnostic}`
     );
     for (const a of attempts) {

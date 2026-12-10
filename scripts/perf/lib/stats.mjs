@@ -2,6 +2,15 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+/**
+ * 门禁读数有效性：所有门禁指标都是严格为正的耗时 / 内存量（见 tests/perf/thresholds.json），
+ * ≤0 / 非有限 / 缺失都不是「好成绩」而是没测到。该判据只在 stats.mjs 定义一次，
+ * check-thresholds（拒合）与 update-baseline（不进基线）共用，避免两处口径分叉。
+ */
+export function isValidReading(value) {
+  return Number.isFinite(value) && value > 0;
+}
+
 export function summarize(samples) {
   if (samples.length === 0) throw new Error("no samples");
   const sorted = [...samples].sort((a, b) => a - b);
