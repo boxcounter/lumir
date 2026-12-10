@@ -239,6 +239,7 @@
 - [ ] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
 - [ ] 8.2a 新场景：无首尾竖线表（`a | b` / `--- | ---` / `c | d`）里折叠光标逐字删除首格字符（Backspace / Delete / ⌃H / ⌃D）→
       `file.exact` 数据行 `|  | d`、表头与分隔行逐字节不变；结构后置校验与逐行补竖线的真机见证（存量缺陷「修。」）
+      起草完成（未跑真机）：新场景 `scripts/acceptance/scenarios/266b-bare-table-caret-delete.md`——clickInNode 点进数据行 + ⌃A 到行首，Delete / ⌃D / Backspace（先 ⌃F）/ ⌃H 四个 witness 各自 ⌘S 后 file.exact `|  | d`、表头与分隔行逐字节不变、⌘Z 后存回原文；头注释写明反向必红变异体（关逐行补竖线）；静态校验通过
 - [ ] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
 - [ ] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
 
