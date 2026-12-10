@@ -398,7 +398,7 @@ Emacs 删除 / kill / yank 命令、grid Enter、组合开始处理（挂在编�
 实现路线（探针 1.3 定）：线性部分用 `layer()` + `RectangleMarker.forRange` 按形状给出的线性区间画（两个 API 在仓内
 `@codemirror/view` 6.43.15 的类型声明里在场：`dist/index.d.ts:1773`、`:1813`），cell 部分用 cell 装饰 class 整格着色；表格行上不让
 `drawSelection()` 画线性带（探针 1.3：原型层在段落选区上与 `drawSelection` 逐值相同）。**cell 着色的落点（探针 1.3 收窄）**：选中 class MUST 并进
-`src/preview/livePreview.ts` 里 cell 自己的 mark attrs，空 cell 由 `EmptyTableCellWidget` 自带选中态；MUST NOT 另挂一层独立 mark 装饰——实测另挂一层时
+`src/preview/livePreview.ts` 里 cell 自己的 mark attrs，非零宽空 cell 自 2026-12-10 起同样是 cell 自己的 mark（slot 空白作为可编辑文本留在格内，见 delta「空 cell 的编辑位置」），只有零宽 slot 的插入点 `EmptyTableCellWidget` 自带选中态；MUST NOT 另挂一层独立 mark 装饰——实测另挂一层时
 class 落在 `.cm-lp-table-cell` 的内层 span，只涂到字形框，空 cell（replace widget）完全不渲染；加在 cell 元素自身时两格整格着色、cell 盒逐值不变。
 底色取 `--sel-band`（三主题同一 token 族，`docs/specs/design-tokens-v1.md` §选区族），描边只用内阴影，
 不改边框、内边距与字形（P5）。视觉口径：着色效果见示意截图 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/after-mock-1-cell-rectangle.png`；最终观感归 Alex 手感裁决，

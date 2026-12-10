@@ -94,7 +94,11 @@ async function readCaret(page: Page, t: Located): Promise<CaretReading> {
     await new Promise((r) => requestAnimationFrame(r));
     const problems: string[] = [];
     const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
-    const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement | undefined;
+    let lineEl: HTMLElement | undefined;
+    for (let i = 0; i < 40 && !lineEl; i++) {
+      lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
+    }
     const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]') ?? null;
     if (!cell) return { problems: [t.id + "：找不到目标 cell 元素"], anchor: -1, head: -1 };
     const sel = document.getSelection();
@@ -121,7 +125,8 @@ async function placeAt(page: Page, pos: number): Promise<void> {
   await page.evaluate((p) => {
     const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
     view.focus();
-    view.dispatch({ selection: { anchor: p }, effects: view.constructor.scrollIntoView(p, { y: "center" }), userEvent: "select" });
+    view.dispatch({ selection: { anchor: p }, userEvent: "select" });
+    view.scrollDOM.scrollTop = Math.max(0, view.lineBlockAt(p).top - view.scrollDOM.clientHeight / 2);
   }, pos);
   await page.waitForTimeout(40);
 }
@@ -130,11 +135,16 @@ async function placeAt(page: Page, pos: number): Promise<void> {
 async function cellCenter(page: Page, t: Located): Promise<{ x: number; y: number }> {
   return page.evaluate(async (t) => {
     const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
-    view.dispatch({ effects: view.constructor.scrollIntoView(t.rowFrom, { y: "center" }) });
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // 直接滚 scrollDOM（不带选区的 scrollIntoView 效果在本应用里不保证生效）：把该行放到视口中部。
+    view.scrollDOM.scrollTop = Math.max(0, view.lineBlockAt(t.rowFrom).top - view.scrollDOM.clientHeight / 2);
+    for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
     const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
-    const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement;
-    const r = lineEl.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]')!.getBoundingClientRect();
+    let lineEl: HTMLElement | undefined;
+    for (let i = 0; i < 40 && !lineEl; i++) {
+      lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
+    }
+    const r = lineEl!.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]')!.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, t);
 }
@@ -146,7 +156,11 @@ async function composeSynthetic(page: Page, t: Located, marked: string, commit: 
     const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
     const problems: string[] = [];
     const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
-    const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement | undefined;
+    let lineEl: HTMLElement | undefined;
+    for (let i = 0; i < 40 && !lineEl; i++) {
+      lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
+    }
     const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]') ?? null;
     view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
     document.execCommand("insertText", false, marked);
@@ -253,12 +267,16 @@ test.describe("空 cell 的编辑位置（「空 cell 的编辑位置」不变�
     expect((await readCaret(page, t)).problems).toEqual([]);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Input.imeSetComposition", { text: "shi", selectionStart: 3, selectionEnd: 3 });
-    const where = await page.evaluate((t) => {
+    const where = await page.evaluate(async (t) => {
       const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
       const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
-      const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement;
-      const cells = [...lineEl.querySelectorAll<HTMLElement>(".cm-lp-table-cell")];
-      return cells.map((el) => el.getAttribute("aria-colindex") + ":" + (el.textContent ?? ""));
+      let lineEl: HTMLElement | undefined;
+      for (let i = 0; i < 40 && !lineEl; i++) {
+        lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+        if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
+      }
+      const cells2 = [...lineEl!.querySelectorAll<HTMLElement>(".cm-lp-table-cell")];
+      return cells2.map((el) => el.getAttribute("aria-colindex") + ":" + (el.textContent ?? ""));
     }, t);
     expect(where.filter((w) => w.includes("shi"))).toEqual(["2:" + doc.slice(slot.from, t.landing) + "shi" + doc.slice(t.landing, slot.to)]);
     await cdp.send("Input.insertText", { text: "是" });

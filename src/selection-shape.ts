@@ -273,3 +273,34 @@ export function normalizedMainSelection(state: EditorState): { anchor: number; h
   if (shape.anchor === main.anchor && shape.head === main.head) return null;
   return { anchor: shape.anchor, head: shape.head };
 }
+
+/** 折叠光标在 grid cell 两端时应取的关联方向（editor-live-preview「空 cell 的编辑位置」）：落在非零宽 slot 的末端时
+ *  朝前（-1，关联 cell 内的最后一个字符），落在 slot 起点时朝后（1）；其余位置（cell 内部、零宽 slot、表外）null。
+ *  理由：slot 两侧紧挨着被隐藏的管道符（`Decoration.replace({})`），CodeMirror 按关联方向挑 DOM 落点——朝向隐藏管道符的
+ *  一侧会把原生 DOM 选区放到行元素层级（不在该格的文本节点里），光标按 grid 行盒测量（整行高或零高），输入法的 marked text
+ *  也写在那里（2026-12-10 真机现场；合成探针：`| x | | z |` 空 cell 末端 assoc 0 / 1 时 DOM 焦点 = 表格容器 DIV、光标高 0，
+ *  assoc -1 时 = cell 文本节点、光标高 16）。纯函数，只读源码结构。 */
+export function cellEdgeCaretAssoc(state: EditorState, pos: number): -1 | 1 | null {
+  const line = state.doc.lineAt(pos);
+  if (!line.text.includes("|")) return null;
+  const table = tableOnParsedLine(state, pos);
+  if (table === null) return null;
+  const row = table.rows[rowOnLine(table, line.from, line.to)];
+  if (row === undefined) return null;
+  for (const slot of row.slots) {
+    if (slot.to <= slot.from) continue;
+    if (pos === slot.to) return -1;
+    if (pos === slot.from) return 1;
+  }
+  return null;
+}
+
+/** 折叠 main 光标的关联方向需要改写时返回目标 assoc；否则 null（幂等）。 */
+export function caretAssocFix(state: EditorState): -1 | 1 | null {
+  const main = state.selection.main;
+  if (!main.empty) return null;
+  const want = cellEdgeCaretAssoc(state, main.head);
+  if (want === null) return null;
+  if (want === -1 ? main.assoc === -1 : main.assoc !== -1) return null;
+  return want;
+}

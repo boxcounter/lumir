@@ -204,7 +204,8 @@ test("空选区恒为线性（折叠光标不钳，含行尾管道之外）", ()
   assert.equal(normalizedMainSelection(stateOf(doc, 9, 9)), null);
 });
 
-test("2.2a 空 cell 落点在 replace 区间内部：回读归一到 widget 两侧边缘时形状不变", () => {
+// 空 cell 的 slot 空白自 2026-12-10 起是格内的可编辑文本（「空 cell 的编辑位置」）；DOM 回读仍可能把光标落在 slot 两端，形状须不变。
+test("2.2a 空 cell 落点在 slot 内部：DOM 回读落在 slot 两端时形状不变", () => {
   const doc = "| a | b |\n| --- | --- |\n|  |  |\n";
   const row = at(doc, "|  |  |");
   const slot0 = { from: row + 1, to: row + 3 };

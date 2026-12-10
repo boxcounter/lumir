@@ -11,12 +11,12 @@
 //   不等时，排在本次更新之后 dispatch；只改选区、不滚动、addToHistory:false。
 // - 不归一：按压窗口内（只在形状上钳，不和鼠标抢落点）；IME 组合期（标志由 compositionstart / compositionend + 结算
 //   回调写进 composingField，过滤器读它，不只看 userEvent——那会漏掉组合期的纯选区事务）。
-import { Annotation, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { Annotation, EditorSelection, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { ViewUpdate } from "@codemirror/view";
 import { endPointerPress, pointerPressField, pointerPressFrame } from "./preview/reveal-gate";
-import { normalizedMainSelection } from "./selection-shape";
+import { caretAssocFix, normalizedMainSelection } from "./selection-shape";
 import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
 
 /** 组合标志：compositionstart 置真，compositionend 之后等 CM 回读完最终文本（结算）再置假。 */
@@ -37,10 +37,17 @@ function suspended(state: EditorState): boolean {
   return state.field(composingField, false) === true || (state.field(pointerPressField, false) ?? null) !== null;
 }
 
-/** 单独归一的目标：不在暂停时段、且形状与选区不等时返回钳后端点；否则 null（幂等判据）。 */
-export function pendingNormalization(state: EditorState): { anchor: number; head: number } | null {
+/** 单独归一的目标：不在暂停时段、且形状与选区不等时返回钳后端点；折叠光标停在 grid cell 两端而关联方向朝着隐藏管道符时，
+ *  返回同一位置、朝 cell 内侧关联的光标（`assoc`；editor-live-preview「空 cell 的编辑位置」）；否则 null（幂等判据）。 */
+export function pendingNormalization(state: EditorState): { anchor: number; head: number; assoc?: -1 | 1 } | null {
   if (suspended(state)) return null;
+  const assoc = caretAssocFix(state);
+  if (assoc !== null) return { anchor: state.selection.main.head, head: state.selection.main.head, assoc };
   return normalizedMainSelection(state);
+}
+
+function caretSelection(state: EditorState, assoc: -1 | 1): EditorSelection {
+  return state.selection.replaceRange(EditorSelection.cursor(state.selection.main.head, assoc));
 }
 
 const sameTransactionNormalize = EditorState.transactionFilter.of((tr) => {
@@ -49,9 +56,16 @@ const sameTransactionNormalize = EditorState.transactionFilter.of((tr) => {
   // 组合起点若是折叠光标，compositionstart 不写标志（避免多一次 dispatch 撞上 wikilink 零 dispatch 合同），但日文输入法的分节选中
   // 会在组合中把非空选区经 input.type.compose 回读进 state.selection——这里补写，防止下面把它当作者选区归一改写（评审 r1-delta R3-P2-1）。
   if (tr.isUserEvent("input.type.compose")) return [tr, { effects: setComposing.of(true) }];
-  if (tr.newSelection.main.empty) return tr;
   // 带文档改动的事务按新文档算形状（tr.state）；组合标志或按压窗口在新状态里仍在时不归一。
   const next = tr.state;
+  if (tr.newSelection.main.empty) {
+    // 折叠光标只改关联方向（位置不变，不钳）：停在 grid cell 两端时朝 cell 内侧关联，原生 DOM 选区与绘制光标才落在该格的
+    // 文本位置上（「空 cell 的编辑位置」）。组合标志在场时不动（IME 组合期 MUST NOT 改写选区）；按压窗口内照做——位置不变，
+    // 不和鼠标抢落点。
+    if (next.field(composingField, false) === true) return tr;
+    const assoc = caretAssocFix(next);
+    return assoc === null ? tr : [tr, { selection: caretSelection(next, assoc), sequential: true }];
+  }
   if (suspended(next)) return tr;
   const target = normalizedMainSelection(next);
   if (target === null) return tr;
@@ -65,7 +79,8 @@ export const selectionNormalizationState: Extension = [composingField, sameTrans
 export function normalizeSelectionNow(view: EditorView): boolean {
   const target = pendingNormalization(view.state);
   if (target === null) return false;
-  view.dispatch({ selection: target, annotations: [Transaction.addToHistory.of(false), selectionNormalized.of(true)] });
+  const selection = target.assoc !== undefined ? caretSelection(view.state, target.assoc) : { anchor: target.anchor, head: target.head };
+  view.dispatch({ selection, annotations: [Transaction.addToHistory.of(false), selectionNormalized.of(true)] });
   return true;
 }
 

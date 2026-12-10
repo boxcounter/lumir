@@ -199,6 +199,9 @@
 - [x] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——**待原生终判**：266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收
       `collapseShapeForComposition`（keydown 229 与 `compositionstart` 两个挂点，先于输入法取得插入点）：编辑核 `type ""` 收拢、`isolateHistory` 起新事件、`input.type.compose.start`，随后的 `input.type.compose`
       按 CM history 口径并进同一撤销步；组合以空串结束且文档仍是收拢后的样子时 `undo` 撤回收拢。合成序列视觉两引擎（收拢落点、取消撤回）；**提交位置、收拢 + 提交一个撤销步、真实取消仍待 266r 人工段 N1–N4 与 Alex 的真实输入法终判**
+- [x] 6.5a 空 cell 的编辑位置（Alex 2026-12-10 真机现场：清空一格 / 单击空 cell 后光标整行高、停在格与下一格的分界；空 cell 里拼音组合的 marked text 进了相邻 cell）
+      合同先行：delta「选区形状」新增「空 cell 的编辑位置」段 + 场景「空 cell 里的光标与 IME 组合留在该格」。实现：`src/preview/livePreview.ts` 的非零宽空 cell 改为 cell 自己的 mark（slot 空白留作格内文本，空态 = class `cm-lp-table-cell-empty` + 读屏名 D210），只有零宽 slot 保留插入点 `EmptyTableCellWidget`；`src/selection-shape.ts` 的 `cellEdgeCaretAssoc` / `caretAssocFix` + `src/selection-normalize.ts` 同事务与单独路径把停在 slot 两端的折叠光标朝格内关联（位置不变，组合期不动）；`src/style.css` 空 cell `white-space: pre`（WebKit 首列 nowrap 合并空白）。replace 注册表删去 `table-empty-cell`（该站点已不是 replace）。
+      判据：`tests/visual/scenes/table-empty-cell-caret-dec10.spec.ts` 两引擎（生成器 24 个空 cell 样本：单击落点 + DOM 选区焦点在格内文本节点 + 光标矩形在格盒内且高 ≤ 行高；slot 闭区间逐位；合成组合 marked text 留格、提交落格；清空后续打；chromium CDP 真组合），实现前判红读数 `.local/reviews/impl-table-selection-shape-dec10/evidence/red-before-impl.txt`（marked text 落进第 2 列、光标高 29.25 / 33.25 px）；单测 `tests/unit/selection-normalize.test.ts` 的关联方向三条（含反向必红）。真机：场景 266f
 - [x] 6.6 每个动作一个撤销步；只读会话全部不改文档
       每个动作一个事务：视觉用例逐条在动作后一次撤销还原（键入另验一次重做）；只读会话（vault 外，`externalFiles` 桩）上键入 / Delete / 粘贴不改文档、复制得 TSV，两引擎
 

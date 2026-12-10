@@ -72,8 +72,9 @@ test("表格可见行、短行补空列、多列降级、AX、滚动和源码复
   });
   expect(emptyCell.width).toBeGreaterThan(0);
   expect(emptyCell.height).toBeGreaterThan(0);
-  // 补出的空 cell 与空格空槽同形：无占位符、无缺列标记，就是空格子
-  expect(emptyCell.text).toBe("");
+  // 补出的空 cell 与空格空槽同形：无占位符、无缺列标记，就是空格子（空格空槽的源码空白作为可编辑文本留在格内，
+  // editor-live-preview「空 cell 的编辑位置」——可见文字仍为空）
+  expect((emptyCell.text ?? "").trim()).toBe("");
 
   // 逐表几何：每张表内各行 cell 数一致（矩形），行序不重叠，行高与**本行最高的 cell**同高。
   // 行高回归：行不得被隐藏管道符留下的 widgetBuffer 占位撑高——修复前行高约

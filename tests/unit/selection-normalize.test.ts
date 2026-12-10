@@ -117,3 +117,70 @@ test("只读会话同样归一（只改选区）", () => {
   }));
   assert.deepEqual(sel(st.update({ selection: { anchor: HE, head: EOL } }).state), TARGET);
 });
+
+// ---------------------------------------------------------------------------
+// 空 cell 的编辑位置（editor-live-preview「空 cell 的编辑位置」，Alex 2026-12-10 真机现场）：折叠光标停在 grid cell 的 slot 两端时
+// 朝 cell 内侧关联（slot 末端 assoc -1、slot 起点 assoc 1），位置不变；组合期不动；表外与 cell 内部不动。期望由本测试从合成源码
+// 的字节位置自算（生成器知道每格写在哪），不读生产的表格模型。
+// ---------------------------------------------------------------------------
+
+const EDOC = "| a | b | c |\n| --- | --- | --- |\n| x | | z |\n|  | cx |w|\n\n段落 | 不是表。\n";
+const caret = (s: EditorState) => ({ head: s.selection.main.head, empty: s.selection.main.empty, assoc: s.selection.main.assoc });
+
+/** 生成器：每个非零宽 slot 的 [from, to]（自算：两根管道符之间）。 */
+function slotsOf(doc: string, lineStart: number): { from: number; to: number }[] {
+  const end = doc.indexOf("\n", lineStart);
+  const line = doc.slice(lineStart, end);
+  const pipes = [...line].map((ch, i) => (ch === "|" ? i : -1)).filter((i) => i >= 0);
+  const out: { from: number; to: number }[] = [];
+  for (let k = 0; k + 1 < pipes.length; k++) if (pipes[k + 1] > pipes[k] + 1) out.push({ from: lineStart + pipes[k] + 1, to: lineStart + pipes[k + 1] });
+  return out;
+}
+
+test("空 cell 的编辑位置：slot 末端的折叠光标在同一事务里改为 assoc -1、slot 起点改为 assoc 1，位置不变；cell 内部不动", () => {
+  const st = fresh(EDOC);
+  const rows = [0, EDOC.indexOf("| x |"), EDOC.indexOf("|  | cx")];
+  let checked = 0;
+  for (const rowStart of rows) {
+    for (const slot of slotsOf(EDOC, rowStart)) {
+      for (const a of [0, -1, 1] as const) {
+        const atEnd = caret(st.update({ selection: EditorSelection.create([EditorSelection.cursor(slot.to, a)]) }).state);
+        assert.deepEqual(atEnd, { head: slot.to, empty: true, assoc: -1 }, "slot 末端 " + slot.to + " assoc " + a);
+        const atStart = caret(st.update({ selection: EditorSelection.create([EditorSelection.cursor(slot.from, a)]) }).state);
+        assert.equal(atStart.head, slot.from);
+        assert.notEqual(atStart.assoc, -1, "slot 起点 " + slot.from + " assoc " + a);
+        checked++;
+      }
+      for (let p = slot.from + 1; p < slot.to; p++) {
+        const inner = caret(st.update({ selection: EditorSelection.create([EditorSelection.cursor(p, -1)]) }).state);
+        assert.deepEqual(inner, { head: p, empty: true, assoc: -1 }, "cell 内部不改写 " + p);
+      }
+    }
+  }
+  assert.equal(checked, 27, "样本数（3 行 × 3 个非零宽 slot × 3 个起始 assoc）");
+  // 改写后判据为假（幂等）
+  const fixed = st.update({ selection: { anchor: slotsOf(EDOC, rows[1])[1].to } }).state;
+  assert.equal(pendingNormalization(fixed), null);
+});
+
+test("空 cell 的编辑位置：表外（无表格的含管道符段落）与组合期不改写关联方向；undo 后由单独路径补做", () => {
+  const st = fresh(EDOC);
+  const para = EDOC.indexOf("段落 |") + 3;
+  assert.equal(caret(st.update({ selection: EditorSelection.create([EditorSelection.cursor(para, 1)]) }).state).assoc, 1);
+  const end = slotsOf(EDOC, EDOC.indexOf("| x |"))[1].to;
+  const composing = st.update({ effects: setComposing.of(true) }).state;
+  assert.equal(caret(composing.update({ selection: EditorSelection.create([EditorSelection.cursor(end, 1)]) }).state).assoc, 1);
+  // 组合回读事务本身也不改写
+  assert.equal(caret(st.update({ selection: EditorSelection.create([EditorSelection.cursor(end, 1)]), userEvent: "input.type.compose" }).state).assoc, 1);
+  // filter:false（撤销 / 重做同款）绕过过滤器：pendingNormalization 给出单独路径的目标
+  const bypass = st.update({ selection: EditorSelection.create([EditorSelection.cursor(end, 1)]), filter: false }).state;
+  assert.deepEqual(pendingNormalization(bypass), { anchor: end, head: end, assoc: -1 });
+});
+
+test("空 cell 的编辑位置（反向必红）：去掉关联改写后，slot 末端的光标保持 assoc 1——同一判据在变异体上判假", () => {
+  const plain = completeTree(EditorState.create({ doc: EDOC, extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })] }));
+  const end = slotsOf(EDOC, EDOC.indexOf("| x |"))[1].to;
+  const got = caret(plain.update({ selection: EditorSelection.create([EditorSelection.cursor(end, 1)]) }).state);
+  assert.notDeepEqual(got, { head: end, empty: true, assoc: -1 });
+});
+

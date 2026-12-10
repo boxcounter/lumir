@@ -312,9 +312,11 @@ class EscapedPipeWidget extends WidgetType {
   }
 }
 
+/** 零宽空槽（短行补出的空列、紧贴的 `||`）的插入点 widget。非零宽的空 cell 不用它——那里 slot 的空白作为文本留在 cell 的
+ *  mark 里（editor-live-preview「空 cell 的编辑位置」）。 */
 class EmptyTableCellWidget extends WidgetType {
   // selected：选区形状覆盖本格时整格着色（ADR 0009；探针 1.3——选中态必须落在 cell 元素自身，
-  // 另挂一层 mark 在空 cell 的 replace widget 上完全不渲染）。
+  // 另挂一层 mark 在 widget 上完全不渲染）。
   constructor(readonly column: number, readonly header: boolean, readonly align: string, readonly selected = false) {
     super();
   }
@@ -837,8 +839,8 @@ export function livePreview(ctx: PreviewContext) {
           });
           return true;
         }
-        // 单击 / 双击（M113 双击选词 + 空 cell 落点修复）：空 cell 由 replace widget 覆盖整个 slot，指针落在 widget 上时
-        // 浏览器原生行为会选中整张表（WKWebView 现场，Alex 2026-12-10 复现）；这里落折叠光标到空 cell 落点，随后键入进这一格。
+        // 单击 / 双击（M113 双击选词 + 空 cell 落点修复）：空 cell 上没有词可选，原生单击 / 双击曾把选区扩成整张表
+        //（WKWebView 现场，Alex 2026-12-10 复现）；这里落折叠光标到空 cell 落点，随后键入进这一格（零宽空槽的插入点 widget 同样走这里）。
         // 非空 cell 单击照旧交 CM 原生落点，非空 cell 双击落在对齐填充空白上时改选裁剪后离点击处最近的实际词。
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
         if (pos === null) return false;
@@ -1052,20 +1054,21 @@ function collectTableDecorations(view: EditorView, tables: readonly TableModel[]
           style: `grid-column:${column + 1};text-align:${table.align[column] ?? "left"}`,
         };
         const selected = wholeTable || paint.cells.has(cellKey(table, rowIndex, column));
-        const empty = view.state.doc.sliceString(slot.from, slot.to).trim() === "";
-        if (empty) {
-          const widget = new EmptyTableCellWidget(column + 1, row.header, table.align[column] ?? "left", selected);
-          // 零宽空槽（短行尾部补出的空 cell，M142，见 table.ts 的 padShortRow）不能用
-          // replace：CM6 对零宽 replace 要求起点或终点 inclusive，两侧都非 inclusive 时
-          // 抛 RangeError（@codemirror/view 的 PointDecoration.range）。插入语义用 point
-          // widget 表达；非零宽空槽（`|  |` 这类空格空槽）走原路径，行为不变。
-          decos.push(slot.to > slot.from
-            ? Decoration.replace({ widget }).range(slot.from, slot.to)
-            : Decoration.widget({ widget }).range(slot.from));
+        const slotText = view.state.doc.sliceString(slot.from, slot.to);
+        const empty = slotText.trim() === "";
+        if (empty && slot.to === slot.from) {
+          // 零宽空槽（短行尾部补出的空 cell，M142，见 table.ts 的 padShortRow；紧贴的 `||`）没有源码字节可承载文本位置，
+          // 以插入点 widget 呈现（合同里写明的已知边界：「空 cell 的编辑位置」不变量只覆盖非零宽空 cell）。
+          decos.push(Decoration.widget({ widget: new EmptyTableCellWidget(column + 1, row.header, table.align[column] ?? "left", selected) }).range(slot.from));
         } else {
-          decos.push(Decoration.mark({ class: selected ? "cm-lp-table-cell " + CELL_SELECTED_CLASS : "cm-lp-table-cell", attributes: attrs }).range(slot.from, slot.to));
-          const slotText = view.state.doc.sliceString(slot.from, slot.to);
-          if (slotText.includes("\\|")) {
+          // 非零宽 slot（含只有对齐空白的空 cell）一律是 cell 自己的 mark：slot 的源码空白作为可编辑文本留在 cell 元素之内，
+          // 折叠光标与原生 DOM 选区因此落在这一格的文本位置上，光标按文本行高绘制、IME 的 marked text 写进这一格
+          //（editor-live-preview「空 cell 的编辑位置」，Alex 2026-12-10 真机现场）。MUST NOT 换回原子 replace widget：
+          // widget 里没有文本位置，CM 只能把光标放在 widget 外缘——光标按 grid 行盒画成整行高、输入法把字写进相邻 cell。
+          // 空态只由 cell 元素自身的 class 与属性表达（读屏名 D210「空单元格」、style.css 的最小高度）。
+          const cls = "cm-lp-table-cell" + (empty ? " cm-lp-table-cell-empty" : "") + (selected ? " " + CELL_SELECTED_CLASS : "");
+          decos.push(Decoration.mark({ class: cls, attributes: empty ? { ...attrs, "aria-label": t("D210") } : attrs }).range(slot.from, slot.to));
+          if (!empty && slotText.includes("\\|")) {
             for (const at of escapedPipesIn(slotText)) decos.push(Decoration.replace({ widget: new EscapedPipeWidget() }).range(slot.from + at, slot.from + at + 2));
           }
         }

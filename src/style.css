@@ -2037,6 +2037,13 @@ body {
 .cm-lp-table-cell-empty {
   min-block-size: 2em;
 }
+/* 空 cell 的 slot 空白是该格里可编辑的文本位置（editor-live-preview「空 cell 的编辑位置」）：MUST 保留空白、不折行。
+   首列数据格的 `white-space: nowrap`（上文 aria-colindex="1" 规则，特异度 0,4,0）会合并空白——WebKit 对可编辑子树不强制
+   preserve（Chromium 会，见上文 M217 读数注意），空白合并成零宽后光标无矩形可画（webkit-realua 实测：首列数据空 cell 不绘制
+   光标）。本规则特异度同为 0,4,0、排在其后，覆盖之；空 cell 没有可折的内容，pre 与 nowrap 的视觉相同。 */
+.cm-lp-table .cm-lp-table-row .cm-lp-table-cell.cm-lp-table-cell-empty {
+  white-space: pre;
+}
 /* 选区形状的整格着色（ADR 0009，change propose-table-selection-shape-dec09）：cell 矩形 / 整行吸附 /
    被线性完整包住的表，选中态落在 cell 元素自身（含空 cell widget）。只用底色与内描边，MUST NOT 改
    边框宽度、内边距与字形——按压 / 松开 / 撤销前后 cell 盒逐值不变（P5）。底色取编辑器选区带真源。 */
