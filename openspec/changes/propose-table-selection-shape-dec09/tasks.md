@@ -153,8 +153,11 @@
       拖动、`⌃D/⌃H/⌥D/⌥⌫/⌃Y`、默认粘贴与 `pasteURLAsLink`）不逐个改写
       无新增代码：线性路径的安全由 2.2c 的归一保证（`tests/unit/selection-normalize.test.ts` 7 条）与 3.5 的端到端判据（`⌘X` / 拖动 / IME 起始 / `⌃D` 后管道符逐字节保留，两引擎）承担；
       4.3 的 `applyShapeEdit` 只在形状非线性时接管，线性形状照旧落到这些既有路径
-- [ ] 6.1 原生输入闸门（`absorbNativeEdit`）按形状分派：键入、删除、Enter；矩形形状下未列出的 inputType 一律
+- [x] 6.1 原生输入闸门（`absorbNativeEdit`）按形状分派：键入、删除、Enter；矩形形状下未列出的 inputType 一律
       `preventDefault` 且不改文档（DOM 入口）
+      `src/editor.ts` 的 `absorbNativeEdit` 在非空选区上先问形状：非线性交 `absorbShapeInput`——`insertText` 进左上格、`delete*` 清空、`insertParagraph` / `insertLineBreak` 只消费，
+      其余会改文档的 inputType（拼写替换、格式化、拖入等）`preventDefault` 且不改文档、给 D1167 一句说明；`history*` 交回既有路径。
+      判据：视觉 `tasks 6.1 / 6.1a / 6.6` 段（真键入 Q / Backspace / Delete / Enter、合成 `insertReplacementText` / `formatBold`）两引擎；改动前判红（`group6/6.x-red-before.log`，17 条），改后 `6.x-green-both.log` 34 passed
 - [ ] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合、且改动区间与所涉表（第一张 `from` 到最后一张 `to`）相交时，
       拒收不带矩形编辑 annotation 的事务并提示；表外写入照常落地、不提示；豁免按判据点名：`trustedLoad`、`backupRestore`；撤销 / 重做以
       `filter: false` 天然绕过、不另写豁免。单测覆盖「直接 dispatch 碰表的未标记事务被拒收」「只改表外段落的未标记事务落地（模拟 URL 标题升级）」
