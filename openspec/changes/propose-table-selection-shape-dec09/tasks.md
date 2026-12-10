@@ -223,7 +223,8 @@
       拖放、未标记的直接 dispatch、无首尾管道的表不在本矩阵动作维 / fixture 里，由 `table-selection-keys-dec10.spec.ts`、`rect-guard.test.ts`、`rect-edit.test.ts` 覆盖（族注释写明）
 - [x] 7.3 `tests/visual/scenes/logical-line-selection-nov30.spec.ts:305` 起的表格扩选：落点断言保留，补形状断言
       `logical-line-selection-nov30.spec.ts` 的「表格行沿用 ⌃N 的表格路由」用例：落点断言保留，补形状断言（两格整格着色、同一列、表格行上无线性选中带），两引擎绿（`group7/targets-after.log`）
-- [ ] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
+- [x] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
+      `m285-selection-layer.spec.ts` 新增一条：跨整表的线性选区段落部分仍由选区层逐字着色、表格行上 0 条线性带、四格整格着色；线性逐字符的既有用例原样全绿（`group7/targets-after.log`）
 - [ ] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望，逐条改准。检索串按文件的真实写法（r1 P2-2：
       旧串匹配不到 `anchor: 2, head: 32` 这种写法）：`rg -n 'Qd \||\| Q\|\\n|"\| \|\\n"|anchor: (2|26|30|32), head: (2|26|30|32)|\[(2|26|30|32), ?(2|26|30|32)\)' tests scripts/acceptance`，
       外加 `rg -n 'compositionstart' tests/visual/scenes` 里落在表格 fixture 上的用例；命中清单记进本条。该检索串在 tip 上实测命中 30 处（含 composer 单测与非表格用例等噪声），逐条判定后才改，不按命中批量替换
