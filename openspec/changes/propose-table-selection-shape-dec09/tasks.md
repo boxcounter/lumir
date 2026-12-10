@@ -185,9 +185,11 @@
 - [x] 6.2 cell 内键入 / 粘贴的 `|` 转义
       `escapeCellValue`（`src/rect-edit.ts`，按结果源码判奇偶反斜杠）接进 cell 内折叠光标键入、cell 内线性选区替换、矩形键入 / 粘贴、cell 内粘贴与拖入。单测转义口径 + 视觉「键入 | 得 \|、先 \ 再 | 只得 \|」两引擎。
       已知未覆盖：IME 组合提交的 `|`（组合期不改写事务，留待真机 N1–N4 一并观察）
-- [ ] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析；单值写进每个被覆盖的格；块比矩形大（或 cell 内粘贴时超出表格）整次拒绝并提示
+- [x] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析；单值写进每个被覆盖的格；块比矩形大（或 cell 内粘贴时超出表格）整次拒绝并提示
       （提示文案写明块与选区的行列数，进 `文案-Copy.md`）；图片粘贴在矩形上拒绝、不落盘；URL 当作格值、`pasteURLAsLink` 不作用于矩形；
       cell 内粘贴多行文字压平换行
+      `tableInputHandlers.paste`：矩形 / 组合上图片整次拒绝（D1168，不落盘）、HTML 表格 / TSV / 单值解析（`clipboardBlock` + `parseCellBlock`）、块大于矩形整次拒绝（D1164 写两边行列数）、URL 当作格值（Prec.highest 先于 `pasteURLAsLink`）；
+      cell 内多行压平、格子块从本格起整格覆盖、超出表格拒绝（`planCellBlockPaste`）；单行无管道符的纯文本交回既有路径（默认粘贴 / URL 取标题）。单测 delta 场景 + 视觉三条两引擎
 - [ ] 6.3a 向短行补出的空列写入时在行尾追加缺失的 cell；空 cell 落点为 slot 起点之后一位
 - [ ] 6.4 复制 / 剪切：TSV（格值里的字面 Tab 换成空格）+ `<table>`（格内为 HTML 转义后的源码纯文本）；跨边界组合按源码顺序拼接
 - [ ] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——**待原生终判**：266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收
