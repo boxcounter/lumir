@@ -96,7 +96,7 @@ async function readCaret(page: Page, t: Located): Promise<CaretReading> {
     const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
     let lineEl: HTMLElement | undefined;
     for (let i = 0; i < 40 && !lineEl; i++) {
-      lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      lineEl = [...(view.contentDOM as HTMLElement).querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
       if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
     }
     const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]') ?? null;
@@ -141,7 +141,7 @@ async function cellCenter(page: Page, t: Located): Promise<{ x: number; y: numbe
     const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
     let lineEl: HTMLElement | undefined;
     for (let i = 0; i < 40 && !lineEl; i++) {
-      lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      lineEl = [...(view.contentDOM as HTMLElement).querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
       if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
     }
     const r = lineEl!.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]')!.getBoundingClientRect();
@@ -158,7 +158,7 @@ async function composeSynthetic(page: Page, t: Located, marked: string, commit: 
     const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
     let lineEl: HTMLElement | undefined;
     for (let i = 0; i < 40 && !lineEl; i++) {
-      lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      lineEl = [...(view.contentDOM as HTMLElement).querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
       if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
     }
     const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]') ?? null;
@@ -272,7 +272,7 @@ test.describe("空 cell 的编辑位置（「空 cell 的编辑位置」不变�
       const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
       let lineEl: HTMLElement | undefined;
       for (let i = 0; i < 40 && !lineEl; i++) {
-        lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+        lineEl = [...(view.contentDOM as HTMLElement).querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
         if (!lineEl) await new Promise((r) => requestAnimationFrame(r));
       }
       const cells2 = [...lineEl!.querySelectorAll<HTMLElement>(".cm-lp-table-cell")];
@@ -307,7 +307,7 @@ test.describe("IME 收拢（tasks 6.5）在新呈现下的复核", () => {
       const doc = view.state.doc.toString();
       const main = view.state.selection.main;
       const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
-      const lineEl = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
+      const lineEl = [...(view.contentDOM as HTMLElement).querySelectorAll<HTMLElement>(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom);
       const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="1"]') ?? null;
       const sel = document.getSelection()!;
       const focusInCell = sel.focusNode instanceof Text && !!cell && cell.contains(sel.focusNode);
