@@ -180,8 +180,9 @@ steps:
   # 两格有、甲没有；键入 Q 得 `| Q |  | 甲 |`。
   # 坐标（窗口局部点）由 webkit-realua 在 1200×800 视口上的同一文档实测，再按 W1 的已知真机标定（`c` 实测 386,199 ↔ 真机 384,202）
   # 平移 (−2, +3) 得到；首跑请按 shots/W3-* 复核，偏差大于半格时重标（与 W1 同一纪律）。
-  # 反向必红（8.4，编排方真机执行）：把 src/selection-paint.ts 的绘制退回「按 state.selection 画线性带」重建，「段落 / 列表 / 引用无选中色」
-  # 三条 differ 必须判红（整窗带下 cell 与段落空白同色）；把 tableHorizontalStep 恒 delegate 重建，file.exact 判红（`| Q d | 甲 |` 或 `| Q| d | 甲 |`）。
+  # 反向必红（8.4，编排方真机执行）：B-paint 变异体把绘制退回「按 state.selection 画线性带」（须连同 markers 里的 selectionPaint 一并换成
+  # state.selection 的线性带，只改 linearSegments 是空转——见 group8/run-native.sh），「选中格与未选中的甲格异色」differ 判红（线性带退化覆盖整条
+  # 表格行，甲格空白被涂成 --sel-band、与 cx 格同色）；把 tableHorizontalStep 恒 delegate 重建（A-step），file.exact 判红（`| Q d | 甲 |` 或 `| Q| d | 甲 |`）。
   # ---------------------------------------------------------------------------
   - name: W3 前先 ⌘S（W2 撤销后的文档是 dirty，restart 前存盘，避免崩溃备份与未保存守卫干扰）
     do: key
