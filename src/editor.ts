@@ -49,7 +49,8 @@ import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
-import { selectionPaintExtensions } from "./selection-paint";
+import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
+import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
 
 /** drawSelection() 的组成（@codemirror/view 6.43.15 dist：[selectionConfig, cursorLayer, selectionLayer,
  *  hideNativeSelection, nativeSelectionHidden]）。md 模式要用按形状绘制的选区层替换 CM 的选区层，而
@@ -1113,15 +1114,54 @@ function keyboardQuit(view: EditorView): void {
   });
 }
 
-/** 扩选落点：保持 anchor，只把 head 移到目标位置（goalColumn 一并保留，列位不漂）。 */
+/** 扩选落点：保持 anchor，只把 head 移到目标位置（goalColumn 一并保留，列位不漂）。
+ *  揭示：形状含 cell 矩形 / 整行吸附时取 head 格的内容区间（selection-paint 的 shapeRevealEffect，仍是公开的
+ *  EditorView.scrollIntoView 路径），不取 head 位置——端点在隐藏管道符两侧时坐标退化（ADR 0009，tasks 3.4）。 */
 function extendSelection(view: EditorView, head: number, preferred: -1 | 1, goalColumn: number | undefined): void {
   const anchor = view.state.selection.main.anchor;
   const target = EditorSelection.cursor(head, caretAssoc(view, head, preferred), undefined, goalColumn);
+  const selection = EditorSelection.create([EditorSelection.range(anchor, head, target.goalColumn)]);
+  const cellReveal = shapeRevealEffect(view.state.update({ selection }).state);
   view.dispatch({
-    selection: EditorSelection.create([EditorSelection.range(anchor, head, target.goalColumn)]),
-    effects: EditorView.scrollIntoView(target, { y: "nearest" }),
+    selection,
+    effects: cellReveal ?? EditorView.scrollIntoView(target, { y: "nearest" }),
     userEvent: "select",
   });
+}
+
+/** grid 表格里的水平扩选（⌃⇧F/B、⌥⇧F/B、⇧→/⇧←；keymap-commands「grid 表格里的水平扩选」）：越过 cell 内容
+ *  边缘一步到相邻 cell、矩形态每步一格（判定在 src/table-extend.ts）；cell 内部仍走既有逐字素 / 按词落点。 */
+function extendInTableAware(view: EditorView, forward: boolean, unit: "char" | "word"): void {
+  const step = tableHorizontalStep(view.state, forward);
+  if (step.kind === "stay") return;
+  if (step.kind === "move") {
+    extendSelection(view, step.head, forward ? 1 : -1, undefined);
+    return;
+  }
+  if (unit === "char") extendHorizontally(view, forward);
+  else extendByWord(view, forward);
+}
+
+/** ⌃⇧E / ⌃⇧A：形状含 cell 时到所在行的末格 / 首格，其余沿用既有行首 / 行尾落点。 */
+function extendToLineBoundaryTableAware(view: EditorView, forward: boolean): void {
+  const step = tableLineBoundaryStep(view.state, forward);
+  if (step.kind === "stay") return;
+  if (step.kind === "move") {
+    extendSelection(view, step.head, forward ? 1 : -1, undefined);
+    return;
+  }
+  extendToLineBoundary(view, forward);
+}
+
+/** 形状含 cell 时普通移动键先折叠到 head 格（keymap-commands「编辑器光标命令的硬化底座」，tasks 4.4）：
+ *  返回 true = 已折叠且本键到此为止（→ / ⌃F、← / ⌃B）；other 折叠到内容起点后返回 false，由调用方按
+ *  既有语义从那里移动。线性 / 折叠光标不处理。 */
+function collapseCellShapeForMove(view: EditorView, kind: "forward" | "backward" | "other"): boolean {
+  const target = tableCollapseTarget(view.state, kind);
+  if (target === null) return false;
+  const cursor = EditorSelection.cursor(target, caretAssoc(view, target, kind === "forward" ? -1 : 1));
+  view.dispatch({ selection: cursor, effects: EditorView.scrollIntoView(cursor, { y: "nearest" }), userEvent: "select" });
+  return kind !== "other";
 }
 
 /** ⌃⇧F / ⌃⇧B：逐字符扩选（落点口径同 ⌃F / ⌃B，含数学公式原子跨入钳制）。 */
@@ -2910,10 +2950,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     },
     "editor.cursor-up": (event) => {
       if (moveLinkSuggestion(view, -1, event)) return;
+      collapseCellShapeForMove(view, "other");
       moveCaretVertically(view, false);
     },
     "editor.cursor-down": (event) => {
       if (moveLinkSuggestion(view, 1, event)) return;
+      collapseCellShapeForMove(view, "other");
       moveCaretVertically(view, true);
     },
     "editor.cursor-forward": (event) => {
@@ -2924,6 +2966,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         widget["editor.widget-scroll-right"](event);
         return;
       }
+      if (collapseCellShapeForMove(view, "forward")) return;
       moveCaretHorizontally(view, true);
     },
     "editor.cursor-backward": (event) => {
@@ -2931,12 +2974,15 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         widget["editor.widget-scroll-left"](event);
         return;
       }
+      if (collapseCellShapeForMove(view, "backward")) return;
       moveCaretHorizontally(view, false);
     },
     "editor.line-start": () => {
+      collapseCellShapeForMove(view, "other");
       moveCaretToLineStart(view);
     },
     "editor.line-end": () => {
+      collapseCellShapeForMove(view, "other");
       moveCaretToLineEnd(view);
     },
     "editor.select-all": () => {
@@ -2984,10 +3030,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     },
     // M132：shift-extend 扩选
     "editor.extend-char-forward": () => {
-      extendHorizontally(view, true);
+      extendInTableAware(view, true, "char");
     },
     "editor.extend-char-backward": () => {
-      extendHorizontally(view, false);
+      extendInTableAware(view, false, "char");
     },
     "editor.extend-line-down": () => {
       extendVertically(view, true);
@@ -2996,16 +3042,31 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       extendVertically(view, false);
     },
     "editor.extend-line-start": () => {
-      extendToLineBoundary(view, false);
+      extendToLineBoundaryTableAware(view, false);
     },
     "editor.extend-line-end": () => {
-      extendToLineBoundary(view, true);
+      extendToLineBoundaryTableAware(view, true);
     },
     "editor.extend-word-forward": () => {
-      extendByWord(view, true);
+      extendInTableAware(view, true, "word");
     },
     "editor.extend-word-backward": () => {
-      extendByWord(view, false);
+      extendInTableAware(view, false, "word");
+    },
+    // change propose-table-selection-shape-dec09：⇧ 方向键在 grid 表格行里的四条命令（命中条件在 main.ts 的
+    // commandGate：head 所在行是矩形且未降级的 grid 表格行；不命中时分发器不消费、交回原生）。落点与
+    // ⌃⇧F / ⌃⇧B / ⌃⇧N / ⌃⇧P 同一份实现。
+    "editor.table-extend-forward": () => {
+      extendInTableAware(view, true, "char");
+    },
+    "editor.table-extend-backward": () => {
+      extendInTableAware(view, false, "char");
+    },
+    "editor.table-extend-down": () => {
+      extendVertically(view, true);
+    },
+    "editor.table-extend-up": () => {
+      extendVertically(view, false);
     },
     // M239：列表行缩进 / 凸排（change list-tab-indent；行模型见 change
     // rework-list-tab-line-model-nov27）。判定与 changes 由纯函数

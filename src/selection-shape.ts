@@ -119,6 +119,13 @@ function resolveEndpoint(state: EditorState, pos: number, from: number, to: numb
   return { table, row: ri, col: last, pos: cellContentEnd(state, row.slots[last]), inside: true };
 }
 
+/** 单点的表内归属（不判完整包住）：行首 / 行尾管道之外与容器前缀上的位置已钳进首 / 末格；
+ *  分隔行上 row = -1；表外 null。扩选与折叠命令用它找 head 所在的格。 */
+export function tableCellAt(state: EditorState, pos: number): { table: TableModel; row: number; col: number; pos: number } | null {
+  const e = resolveEndpoint(state, pos, pos, pos);
+  return e.table === null ? null : { table: e.table, row: e.row, col: e.col, pos: e.pos };
+}
+
 function isBlankLine(text: string): boolean {
   return /^[ \t>]*$/.test(text);
 }

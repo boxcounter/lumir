@@ -1,4 +1,5 @@
 import { createShell } from "./shell";
+import { gridTableOnLine } from "./cell-geometry";
 import { createEditor } from "./editor";
 import { isDocSession, textModeOf } from "./editor";
 import type { EditorHandle, EditorSession } from "./editor";
@@ -4489,6 +4490,14 @@ const keymapContext = {
     ) return false;
     if (command === "table.toggle-fullscreen") {
       return tableFullscreen.isOpen() || tableFullscreenTarget(editor.view) !== null;
+    }
+    // change propose-table-selection-shape-dec09：四条 ⇧ 方向键表格扩选只在 head 所在行是矩形且未降级的
+    // grid 表格行时命中（与 grid Enter 同一份行相交规则，src/cell-geometry.ts）；不命中时不消费——段落 /
+    // 列表 / 引用 / code 模式的 ⇧ 方向键逐值交回原生，从表外进入表格的那一步同样走原生。
+    if (command === "editor.table-extend-forward" || command === "editor.table-extend-backward" ||
+      command === "editor.table-extend-down" || command === "editor.table-extend-up") {
+      const state = editor.view.state;
+      return gridTableOnLine(state, state.selection.main.head) !== null;
     }
     if (command === "code-block.toggle-fullscreen") {
       return codeBlockFullscreen.isOpen() || codeBlockCommandTarget() !== null;

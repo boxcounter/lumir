@@ -45,6 +45,10 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
   "editor.extend-line-end": { labelKey: "D619", aliases: ["extend to end"] },
   "editor.extend-word-forward": { labelKey: "D620", aliases: ["extend word"] },
   "editor.extend-word-backward": { labelKey: "D621", aliases: ["extend word back"] },
+  "editor.table-extend-forward": { labelKey: "D1160", aliases: ["table extend", "extend cell"] },
+  "editor.table-extend-backward": { labelKey: "D1161", aliases: ["table extend back", "extend cell back"] },
+  "editor.table-extend-down": { labelKey: "D1162", aliases: ["table extend down"] },
+  "editor.table-extend-up": { labelKey: "D1163", aliases: ["table extend up"] },
 
   // ── 编辑器：删除 / kill-yank ─────────────────────────────────────────────
   "editor.delete-char-forward": { labelKey: "D602", aliases: ["delete forward"] },
