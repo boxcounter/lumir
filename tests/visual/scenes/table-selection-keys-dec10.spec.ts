@@ -169,3 +169,53 @@ test.describe("表格里的键盘扩选（tasks 4.1 / 4.2）", () => {
     expect(geometryProblems(s)).toEqual([]);
   });
 });
+const T2 = "| a | b |\n| --- | --- |\n| c | d |\n";
+const CLEARED = "| a | b |\n| --- | --- |\n|  |  |\n";
+
+test.describe("矩形上的删除 / kill / yank / 转置 / ⌃G（tasks 4.3）", () => {
+  for (const [label, key] of [["⌃D", "Control+d"], ["⌃H", "Control+h"], ["⌃K", "Control+k"], ["⌥D", "Alt+d"], ["⌥⌫", "Alt+Backspace"]] as const) {
+    test(label + " 在 c、d 两格上只清空内容：两格仍整格着色，一次撤销还原", async ({ page }) => {
+      await openDoc(page, T2);
+      await place(page, T2.indexOf("c"), T2.indexOf("d") + 1);
+      await page.keyboard.press(key);
+      const s = await snap(page);
+      expect(s.doc).toBe(CLEARED);
+      expect(s.selected).toEqual(["0:1:0", "0:1:1"]);
+      expect(geometryProblems(s)).toEqual([]);
+      await page.keyboard.press("Meta+z");
+      expect((await snap(page)).doc).toBe(T2);
+    });
+  }
+
+  test("⌃T 在矩形上不动文档；⌃G 折叠为 head 处的光标、不动文档", async ({ page }) => {
+    await openDoc(page, T2);
+    await place(page, T2.indexOf("c"), T2.indexOf("d") + 1);
+    await page.keyboard.press("Control+t");
+    expect((await snap(page)).doc).toBe(T2);
+    await page.keyboard.press("Control+g");
+    const s = await snap(page);
+    expect(s.doc).toBe(T2);
+    expect([s.anchor, s.head]).toEqual([T2.indexOf("d") + 1, T2.indexOf("d") + 1]);
+    expect(s.selected).toEqual([]);
+  });
+
+  test("⌃K 把矩形写进 kill 槽（TSV），⌃Y 在同一矩形上按粘贴口径还原；块比矩形大时整次拒绝并说明两边行列数", async ({ page }) => {
+    const T3 = "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n";
+    await openDoc(page, T3);
+    await place(page, T3.indexOf("c"), T3.indexOf("d") + 1);
+    await page.keyboard.press("Control+k");
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n|  |  |\n| e | f |\n");
+    await page.keyboard.press("Control+y");
+    expect((await snap(page)).doc).toBe(T3);
+    // 两行两列进槽，再往一行两列的矩形里 yank：放不下
+    await place(page, T3.indexOf("c"), T3.indexOf("f") + 1);
+    await page.keyboard.press("Control+k");
+    await page.keyboard.press("Meta+z");
+    expect((await snap(page)).doc).toBe(T3);
+    await place(page, T3.indexOf("c"), T3.indexOf("d") + 1);
+    await page.keyboard.press("Control+y");
+    expect((await snap(page)).doc).toBe(T3);
+    await expect(page.getByText(/2 行 × 2 列.*1 行 × 2 列|2 × 2 cells.*1 × 2/)).toBeVisible();
+  });
+});
+

@@ -51,6 +51,10 @@ import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
 import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
 import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
+import { parseCellBlock, planShapeEdit, rectEdit, shapeClipboard } from "./rect-edit";
+import type { ShapeEditOp, ShapeEditPlan } from "./rect-edit";
+import { selectionShape } from "./selection-shape";
+import { t } from "./copy";
 
 /** drawSelection() 的组成（@codemirror/view 6.43.15 dist：[selectionConfig, cursorLayer, selectionLayer,
  *  hideNativeSelection, nativeSelectionHidden]）。md 模式要用按形状绘制的选区层替换 CM 的选区层，而
@@ -670,6 +674,51 @@ const nextCluster = (state: EditorState, pos: number, limit: number): number =>
 const prevCluster = (state: EditorState, pos: number, limit: number): number =>
   clusterBackward(docReader(state), pos, limit);
 
+// ---------------------------------------------------------------------------
+// change propose-table-selection-shape-dec09：形状含 cell 矩形 / 整行吸附时的编辑入口（ADR 0009）
+// ---------------------------------------------------------------------------
+
+/** 「操作没有执行」时的一句话说明出口（ADR 0009 Decision 8 的唯一例外；装配层注入 toast）。编辑结果本身一律不提示。 */
+let tableEditNotice: ((text: string) => void) | null = null;
+export function setTableEditNotice(port: ((text: string) => void) | null): void {
+  tableEditNotice = port;
+}
+
+function noticeRejected(plan: Exclude<ShapeEditPlan, { ok: true }>): void {
+  if (plan.reason === "oversize") {
+    tableEditNotice?.(t("D1164", { blockRows: plan.block.rows, blockCols: plan.block.cols, rows: plan.target.rows, cols: plan.target.cols }));
+  } else if (plan.reason === "combo-block") {
+    tableEditNotice?.(t("D1165", { blockRows: plan.block.rows, blockCols: plan.block.cols }));
+  } else tableEditNotice?.(t("D1166"));
+}
+
+/** 形状含 cell 时按形状编辑（editor-live-preview「cell 矩形选区上的编辑」），返回 true = 已处置（含只读空转与拒绝）；
+ *  线性形状返回 false，由调用方走既有线性路径。一次调用 = 一个事务 = 一个撤销步，带 `rectEdit` annotation。 */
+function applyShapeEdit(view: EditorView, op: ShapeEditOp, userEvent: string, kill?: { forward: boolean }): boolean {
+  const state = view.state;
+  if (state.selection.main.empty) return false;
+  const shape = selectionShape(state);
+  if (shape.kind === "linear") return false;
+  if (state.readOnly) return true;
+  const plan = planShapeEdit(state, shape, op);
+  if (plan === null) return false;
+  if (!plan.ok) {
+    noticeRejected(plan);
+    return true;
+  }
+  if (kill) setKillSlot({ text: shapeClipboard(state, shape).text, forward: kill.forward, anchor: String(state.selection.main.from) });
+  const after = state.update({ changes: plan.changes, selection: plan.selection }).state;
+  const head = plan.selection.main;
+  view.dispatch({
+    changes: plan.changes,
+    selection: plan.selection,
+    annotations: rectEdit.of(true),
+    effects: shapeRevealEffect(after) ?? EditorView.scrollIntoView(EditorSelection.cursor(head.head), { y: "nearest" }),
+    userEvent,
+  });
+  return true;
+}
+
 /** 删除一段并把光标落在删除起点：变更与落点同一事务（可见侧 assoc + 揭示滚动）。 */
 function deleteRange(view: EditorView, from: number, to: number, userEvent: string): void {
   if (from >= to) return;
@@ -688,6 +737,7 @@ function deleteCharForward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.selection")) return;
     deleteRange(view, main.from, main.to, "delete.selection");
     return;
   }
@@ -702,6 +752,7 @@ function deleteCharBackward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.selection")) return;
     deleteRange(view, main.from, main.to, "delete.selection");
     return;
   }
@@ -735,6 +786,7 @@ function deleteWordForward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.kill", { forward: true })) return;
     killRange(view, main.from, main.to, true);
     return;
   }
@@ -749,6 +801,7 @@ function deleteWordBackward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.kill", { forward: false })) return;
     killRange(view, main.from, main.to, false);
     return;
   }
@@ -1015,6 +1068,7 @@ function killLine(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.kill", { forward: true })) return;
     killRange(view, main.from, main.to, true);
     return;
   }
@@ -1037,6 +1091,8 @@ function yank(view: EditorView): void {
   if (state.readOnly) return;
   const text = currentKillSlot()?.text ?? "";
   if (text === "") return;
+  // 矩形 / 组合上按粘贴口径（槽内容按 TSV 解析，TSV 槽还原成格子块；keymap-commands「kill 与 yank」）。
+  if (applyShapeEdit(view, { kind: "block", block: parseCellBlock(text) }, "input.yank")) return;
   const main = state.selection.main;
   const head = main.from + text.length;
   // assoc 只能在**插入前**的文档里测量：插入把文档延伸出去时（在文档末尾 yank，槽内容比

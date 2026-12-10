@@ -113,7 +113,15 @@
       （段落 / 列表 / 引用 / callout / 表前空行 / 非矩形表 / code 模式），`tests/unit/keys.test.ts` 对账作用域 = editor、不在 `COMPOSER_TEXT_COMMAND_IDS`、四条 `Shift-Arrow*` 只归新命令、
       分发器在命中条件为假时 `defaultPrevented` 为假；文案 D1156–D1163。视觉场景「表格外的 ⇧ 方向键不被消费」含「从空行 ⇧↓ 进表格那一步原生、下一步命令接管」（`[false, true]`）。
       反向必红（变异 B：命中条件恒真）该条判红，恢复后判绿；读数同上目录 `4.2-reverse-B-gate-true.log`
-- [ ] 4.3 `⌃D/⌃H/⌃K/⌥D/⌥⌫` 在矩形上清空、`⌃T` 不动、`⌃G` 折叠、`⌃Y` 按粘贴口径
+- [x] 4.3 `⌃D/⌃H/⌃K/⌥D/⌥⌫` 在矩形上清空、`⌃T` 不动、`⌃G` 折叠、`⌃Y` 按粘贴口径
+      编辑核 `src/rect-edit.ts`（纯函数，第 6 组的键入 / 粘贴 / 剪切 / IME 收拢复用）：按形状产出 changes + 新选区，只改内容区间、短行补列在行尾追加、
+      dispatch 前用 `findTables`（经 `gridTablesInRange`）重解析结果逐格比对，校验不过只给被编辑且不一致的行补首 / 尾竖线再校验，仍不过返回拒绝（6.1c 的校验本体已在此）；
+      `rectEdit` annotation；kill 槽取复制口径（矩形 TSV）。`src/editor.ts` 的 `applyShapeEdit` 接进 `⌃D/⌃H/⌥D/⌥⌫/⌃K/⌃Y`；`⌃T` 有选区本就不动、`⌃G` 折叠到 head。
+      「操作没有执行」说明：D1164（块放不下，写明两边行列数）/ D1165（组合形状上粘贴格子块）/ D1166（结构校验不过），经 `setTableEditNotice` 注入 toast。
+      判据：`tests/unit/rect-edit.test.ts`（delta 场景逐条 + 属性测试 11 种表形态 × 全部矩形 × 清空 / 键入 / 单值粘贴 1188 个样本：结构不变、只改被覆盖格、
+      非编辑行逐字节不变、带首尾管道形态的被编辑行逐字节等于独立算出的期望行）；视觉场景同文件 `tasks 4.3` 段 7 条 × 两引擎。
+      反向必红：编辑核三个变异体（关补竖线 / 写整个 slot / 不追加补列）分别判红 3 / 8 / 2 条；编辑器接线变异体（`applyShapeEdit` 恒不接管）视觉 6 条判红；恢复后全绿。
+      读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group4/4.3-*`
 - [ ] 4.4 矩形上的普通移动键先折叠到 head 格（`→`/`⌃F` 到内容右缘可停靠位，`←`/`⌃B` 到内容起点，其余从内容起点按既有语义移动）
 
 ## 5. 指针
