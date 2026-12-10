@@ -158,10 +158,14 @@
       `src/editor.ts` 的 `absorbNativeEdit` 在非空选区上先问形状：非线性交 `absorbShapeInput`——`insertText` 进左上格、`delete*` 清空、`insertParagraph` / `insertLineBreak` 只消费，
       其余会改文档的 inputType（拼写替换、格式化、拖入等）`preventDefault` 且不改文档、给 D1167 一句说明；`history*` 交回既有路径。
       判据：视觉 `tasks 6.1 / 6.1a / 6.6` 段（真键入 Q / Backspace / Delete / Enter、合成 `insertReplacementText` / `formatBold`）两引擎；改动前判红（`group6/6.x-red-before.log`，17 条），改后 `6.x-green-both.log` 34 passed
-- [ ] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合、且改动区间与所涉表（第一张 `from` 到最后一张 `to`）相交时，
+- [x] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合、且改动区间与所涉表（第一张 `from` 到最后一张 `to`）相交时，
       拒收不带矩形编辑 annotation 的事务并提示；表外写入照常落地、不提示；豁免按判据点名：`trustedLoad`、`backupRestore`；撤销 / 重做以
       `filter: false` 天然绕过、不另写豁免。单测覆盖「直接 dispatch 碰表的未标记事务被拒收」「只改表外段落的未标记事务落地（模拟 URL 标题升级）」
       「`trustedLoad` 重载与 `backupRestore` 恢复落地」「撤销放行」
+      `src/rect-guard.ts`（strip-only，`guardRejects` 纯判定 + `rectEditGuard`，md 模式装配于 `src/editor.ts`）；用户发起（带 userEvent）的被拒给 D1167，程序化静默。
+      单测 `tests/unit/rect-guard.test.ts` 6 条（碰表未标记被拒 + 用户 / 程序化两种说明口径、表外落地、trustedLoad / backupRestore / rectEdit 豁免、撤销放行、线性不设闸、编辑核试算不被误拦）；
+      反向必红四个变异体（不拒收 / 程序化也说明 / 去 backupRestore 豁免 / 一切写入都拒）各判红 1 条，恢复后全绿（`group6/6.1a-reverse-red.txt`）；视觉端到端一条两引擎。
+      实现期发现：编辑核的试算事务也经过 transactionFilter，装上兜底后被误拦（浏览器里键入报「结构校验不过」）——试算一律 `filter: false`，单测钉住
 - [ ] 6.1d `src/editor-annotations.ts` 新增 `backupRestore` annotation，`src/save-controller.ts` 的崩溃备份恢复整篇替换带上它；
       图片粘贴的「先落盘、后插入」在插入被拒时给出说明（竞态，design.md §4）
 - [ ] 6.1b 拖放：矩形 / 组合形状上阻止 `dragstart`；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径处置
