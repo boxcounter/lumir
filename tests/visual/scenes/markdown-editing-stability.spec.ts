@@ -823,12 +823,11 @@ test("IME 组合期：compositionstart 后的 insertText / 删除不被选区闸
   await page.keyboard.press("Meta+z");
   await expect.poll(async () => bodyState(page), { message: "一次 undo 未恢复组合前文档与选区" }).toEqual({ doc, anchor: 26, head: 30 });
   await page.keyboard.press("Meta+Shift+z");
-  // redo 的选区是 CM history 把撤销时的选区经改动映射回来的结果（`startSelection.map(invertedDesc, 1)`）：cell 矩形键入之后
-  // 它是 [26,30)（Q 所在格到右边的空格），不是键入后的折叠光标——这是 CM 的选区映射细节，合同只要求文档逐字节复原
-  // （ADR 0009 之前同一机制给出的是 [26,27)，同样不是合同）。
+  // 重做落在编辑留下的光标上（评审 r1-delta）：矩形编辑之后紧跟一条只改选区的事务，history 把键入后的光标记进该事件的
+  // selectionsAfter，重做因此回到 27，而不是把编辑前的 [26,30) 映射回来的两格矩形。
   await expect
-    .poll(async () => (await bodyState(page)).doc, { message: "redo 未重放编辑" })
-    .toBe("| a | b |\n| --- | --- |\n| Q |  |\n");
+    .poll(async () => bodyState(page), { message: "redo 未重放编辑或未回到键入后的光标" })
+    .toEqual({ doc: "| a | b |\n| --- | --- |\n| Q |  |\n", anchor: 27, head: 27 });
 });
 
 // ---------------------------------------------------------------------------

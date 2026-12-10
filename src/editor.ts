@@ -719,7 +719,16 @@ function applyShapeEdit(view: EditorView, op: ShapeEditOp, userEvent: string, ki
     effects: shapeRevealEffect(after) ?? EditorView.scrollIntoView(EditorSelection.cursor(head.head), { y: "nearest" }),
     userEvent,
   });
+  recordSelectionAfterEdit(view);
   return true;
+}
+
+/** 让重做落在编辑留下的选区上（评审 r1-delta）：CM history 的重做选区取该事件的 `selectionsAfter[0]`，缺省时才把编辑前的选区
+ *  经改动映射过来——矩形键入后那是 Q 所在格到右格的两格矩形，而不是键入后的光标。紧跟一条只改选区、选区不变的事务，history 就把
+ *  编辑后的选区记进这个事件的 selectionsAfter（`@codemirror/commands` 的 addSelection）。代价：此后的下一次键入不再并进这次编辑的
+ *  撤销步（selectionsAfter 非空的事件不再合并），即「替换矩形」与随后接着键入是两个撤销步。 */
+function recordSelectionAfterEdit(view: EditorView): void {
+  view.dispatch({ selection: view.state.selection, userEvent: "select" });
 }
 
 /** 删除一段并把光标落在删除起点：变更与落点同一事务（可见侧 assoc + 揭示滚动）。 */
@@ -1244,6 +1253,7 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
       return true;
     }
     view.dispatch({ changes: plan.changes, selection: plan.selection, annotations: rectEdit.of(true), scrollIntoView: true, userEvent: "input.paste" });
+    recordSelectionAfterEdit(view);
     return true;
   },
   dragstart: (event, view) => {

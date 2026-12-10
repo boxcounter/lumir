@@ -405,7 +405,11 @@ test.describe("cell 矩形上的编辑入口（tasks 6.1 / 6.1a / 6.6）", () =>
     expect(s.doc).toBe(T4b);
     expect(s.selected).toEqual(["0:1:0", "0:1:1", "0:2:0", "0:2:1"]);
     await page.keyboard.press("Meta+Shift+z");
-    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| Q |  |\n|  |  |\n");
+    s = await snap(page);
+    expect(s.doc).toBe("| a | b |\n| --- | --- |\n| Q |  |\n|  |  |\n");
+    // 重做落在编辑留下的光标上（评审 r1-delta），不是 CM 把编辑前的矩形映射回来的两格选区
+    expect([s.anchor, s.head]).toEqual([s.doc.indexOf("Q") + 1, s.doc.indexOf("Q") + 1]);
+    expect(s.selected).toEqual([]);
   });
 
   for (const key of ["Backspace", "Delete"]) {
