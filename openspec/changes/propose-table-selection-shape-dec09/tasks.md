@@ -251,7 +251,8 @@
 
 ## 9. 验证
 
-- [ ] 9.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 9.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+      读数（2026-12-10，tip c77799d6）：`Totals: 33 passed, 0 failed (33 items)`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate.log`
 - [ ] 9.2 `scripts/gate.sh all`（含本地像素层；动过 `src/style.css` / `src/preview/**`）——如需更新基线，截图先给 Alex 过目
 - [ ] 9.3 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。两次读数记进证据
 - [ ] 9.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因
