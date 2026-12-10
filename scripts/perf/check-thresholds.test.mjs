@@ -40,25 +40,30 @@ async function runThresholds(residentResult) {
       PERF_BASELINE_FILE: path.join(dir, "no-baseline.json"),
     };
     let code = 0;
+    let output = "";
     try {
-      await execFileP(process.execPath, [script], { env });
+      const done = await execFileP(process.execPath, [script], { env });
+      output = done.stdout + done.stderr;
     } catch (err) {
       code = err.code;
+      output = (err.stdout ?? "") + (err.stderr ?? "");
     }
     const status = JSON.parse(await readFile(path.join(dir, "gate-status.json"), "utf8"));
-    return { code, status };
+    return { code, status, output };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
 test("零读数（max=0）判 fail/invalid-reading 且 exit 1——不得 0 < 250 算通过", async () => {
-  const { code, status } = await runThresholds(
+  const { code, status, output } = await runThresholds(
     resident({ samples: [0, 0, 0, 0, 0], median: 0, p95: 0, max: 0 })
   );
   assert.equal(code, 1);
   assert.equal(status.metrics["resident-memory"].status, "fail");
   assert.equal(status.metrics["resident-memory"].reason, "invalid-reading");
+  // 汇总行必须把「无效读数」单列（P3-3），不能只写超阈/回退/结果缺失。
+  assert.match(output, /无效读数/);
 });
 
 test("读数缺失（结果里没有 max 字段）同样判 fail/invalid-reading 且 exit 1", async () => {

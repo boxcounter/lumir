@@ -134,15 +134,16 @@ run_gate unit-tests node tests/unit/run.mjs
 # 拒绝，是「带防线刷新基线」的前提（容差内过期基线只有 all 语义刷得到）。纯 bash 参数层，
 # 不构建、不起浏览器、不动基线；入口与 CI visual.yml 的同名步骤一致（node --test 同一文件）。
 run_gate visual-cli-tests node --test scripts/visual/run.test.mjs
-# perf 脚本的机器夹具层，一条 gate 跑四个文件：
+# perf 脚本的机器夹具层，一条 gate 跑五个文件：
 #   - memory.test.mjs：常驻内存归因污染判定（resident-memory 门禁读数可信度的前提）；
 #   - check-thresholds.test.mjs：阈值比较的读数有效性（零 / 缺失读数必须 fail 而不是 0 < 阈值假绿）；
+#   - update-baseline.test.mjs：无效读数任何 enforce 档都不进滚动基线；
 #   - keypress-startup.test.mjs：keypress-to-paint 的注入起点门禁时序（readyState complete 但产品
 #     未挂载时不得开始采样）；
 #   - isolation.test.mjs：memory/cold-start 默认启动的黑盒 HOME/XDG/vault 隔离，含旧实现反例。
 # 这些坏掉都只能在读数上伪装成产品回归，因此都不该等下一次 perf run 才暴露。
 # node:test 零依赖，放 quick；任一文件失败即整条 gate 红。
-run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs
+run_gate perf-fixture-tests node --test scripts/perf/memory.test.mjs scripts/perf/check-thresholds.test.mjs scripts/perf/update-baseline.test.mjs scripts/perf/keypress-startup.test.mjs scripts/perf/isolation.test.mjs
 # 验收套件契约层：JS 语法 + 全部场景静态校验 + 覆盖表 + 套件自测。实现唯一一份在
 # scripts/acceptance/check-suite.sh（docs-check / CI 共用同一实现，REVIEW.md「同一语义两处真源」条）。
 # 不起 app、不占端口、不碰验收 vault。

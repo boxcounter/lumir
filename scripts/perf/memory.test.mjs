@@ -39,6 +39,7 @@ import {
   summarizeAttempt,
   waitForPidsGone,
   CONTAMINATION_REASON,
+  UNMEASURABLE_REASON,
   EARLY_WINDOW_MS,
   MAX_ATTEMPTS,
   MAX_HELPERS,
@@ -851,10 +852,18 @@ test("不可测读数（0 / 主进程未归因 / 空样本）一律判污染，�
   assert.deepEqual(nextStep([empty]), { action: "measure", attempt: 2 });
   const second = roundOf([]);
   assert.deepEqual(nextStep([empty, second]), { action: "fail", reason: CONTAMINATION_REASON, attempts: 2 });
+  // 两轮都不可测 ⇒ 报告层与污染分开：status/reason 都是 unmeasurable（P3-3）。
   assert.deepEqual(resolveRun([empty, second]), {
-    status: "contaminated",
+    status: UNMEASURABLE_REASON,
     acceptedAttempt: null,
-    reason: CONTAMINATION_REASON,
+    reason: UNMEASURABLE_REASON,
     samples: [],
   });
+  // 只要有一轮含污染理由，仍按 contaminated 报告。
+  const dirty = { attempt: 1, contaminated: true, reasons: [{ sample: 1, kind: "helper-count", detail: {} }], samples: [] };
+  assert.equal(resolveRun([empty, dirty]).status, CONTAMINATION_REASON);
+  assert.equal(resolveRun([empty, dirty]).reason, CONTAMINATION_REASON);
+  // 诊断件的 status 字段与 ::error:: 标题同口径（文件名由同一 reason 派生）。
+  assert.equal(buildContaminatedPayload({ metric: "resident-memory", attempts: [], reason: UNMEASURABLE_REASON }).status, UNMEASURABLE_REASON);
+  assert.equal(buildContaminatedPayload({ metric: "resident-memory", attempts: [], reason: CONTAMINATION_REASON }).status, "contaminated");
 });

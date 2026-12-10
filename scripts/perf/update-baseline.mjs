@@ -9,6 +9,9 @@
 //   （否则窗口永远攒不满，薄基线降级会把自己锁死）；
 // - status=fail：本次读数被拒合 → 不追加（拒合的 run 不污染基线）；enforce=false 的 warn-only 档不拒合
 //   任何读数，故该档下 fail 照常追加（判据与 check-thresholds.mjs 的拒合判据是同一个，此处不另判一次）；
+// - 读数无效（≤0 / 非有限 / 缺字段）：**任何 enforce 档都不追加**（2026-12-10 补，P3-2）。warn-only 档下
+//   0 读数是「测量没测到」，进了窗口会让后续 regressionPct 除以 0、缺字段还会在 toFixed 抛错；这条不复用
+//   gate-status 的拒合判据，而是在追加点按读数本身再判一次（与 check-thresholds 共用 isValidReading）；
 // - 缺判据 / 无该指标判据 / 读数不可读：fail-closed，不追加。
 // 缺读数不再 exit 1：缺数据本身已由 check-thresholds.mjs 按 enforce 拒合，这里多红一次只会掩盖真红点。
 //
@@ -16,7 +19,7 @@
 // 历史以新口径重建——旧条目存的是另一种统计量，混用会让窗口 median 系统性偏离（M37）。
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { baselinePath as resolveBaselinePath, repoRoot, resultsDir } from "./lib/stats.mjs";
+import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir } from "./lib/stats.mjs";
 
 const thresholdsPath = path.join(repoRoot(), "tests/perf/thresholds.json");
 const { regression = {}, metrics } = JSON.parse(
@@ -77,6 +80,15 @@ for (const [metric, cfg] of Object.entries(metrics)) {
   } catch (err) {
     console.log(
       `::warning::[perf] ${metric}: 结果缺失或不可读（${err.code ?? err.message}），本次不推进该指标基线`
+    );
+    continue;
+  }
+
+  // 无效读数任何 enforce 档都不进基线（见文件头 P3-2 条）；放在 toFixed / 窗口计算之前。
+  const rawValue = result[statKey];
+  if (!isValidReading(rawValue)) {
+    console.log(
+      `[perf] ${metric}: 读数 ${Number.isFinite(rawValue) ? rawValue : "(缺失/非数值)"}${cfg.unit} 无效（≤0 / 非有限 / 缺字段），不进基线（任何 enforce 档）`
     );
     continue;
   }

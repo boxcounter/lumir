@@ -76,6 +76,14 @@ export const MAX_HELPERS = 3;
 export const MAX_ATTEMPTS = 2;
 /** 连续污染时的退出原因；与 check-thresholds 的 over-threshold 区分（见 spec §4/§5）。 */
 export const CONTAMINATION_REASON = "contaminated";
+/** 连续两轮都「不可测」（0 读数 / 主进程未归因 / 空样本）时的退出原因：报告层与污染分开。 */
+export const UNMEASURABLE_REASON = "unmeasurable";
+/** 判据种类 → 归属：这些是「测量没拿到有效读数」，其余是「拿到读数但被污染」。 */
+export const UNMEASURABLE_REASON_KINDS = new Set(["zero-reading", "app-unattributed", "no-samples"]);
+/** 一组轮级理由是否全部属于不可测（空数组不算——clean 轮不是失败原因）。 */
+export function isUnmeasurableReasons(reasons) {
+  return reasons.length > 0 && reasons.every((r) => UNMEASURABLE_REASON_KINDS.has(r.kind));
+}
 
 const RESIDUAL_RISK =
   "外来 helper 的排除依赖两条证据（lstart 晚于 earlyWindow、app 退出后仍存活），用户态无更强归属信号：" +
@@ -361,7 +369,14 @@ export function resolveRun(attempts, opts) {
     };
   }
   if (step.action === "fail") {
-    return { status: "contaminated", acceptedAttempt: null, reason: step.reason, samples: [] };
+    // 两轮都只有不可测理由 ⇒ 报告「不可测」；只要有一轮含污染理由，仍按污染报告。
+    const unmeasurable = attempts.every((a) => isUnmeasurableReasons(a.reasons ?? []));
+    return {
+      status: unmeasurable ? UNMEASURABLE_REASON : CONTAMINATION_REASON,
+      acceptedAttempt: null,
+      reason: unmeasurable ? UNMEASURABLE_REASON : step.reason,
+      samples: [],
+    };
   }
   return { status: "pending", acceptedAttempt: null, samples: [] };
 }
@@ -670,7 +685,8 @@ export function buildMeta({ attempts, acceptedAttempt, panes, xdgConfigHome, hom
 export function buildContaminatedPayload({ metric, attempts, panes, xdgConfigHome, home, reason, now = new Date() }) {
   return {
     metric,
-    status: "contaminated",
+    // 诊断件与 ::error:: 标题同口径：不可测不进「污染」命名，读 CI 日志第一眼即可分流。
+    status: reason === UNMEASURABLE_REASON ? UNMEASURABLE_REASON : "contaminated",
     reason,
     gateEligible: false,
     attemptsUsed: attempts.length,
@@ -692,10 +708,11 @@ export function buildContaminatedPayload({ metric, attempts, panes, xdgConfigHom
   };
 }
 
-async function writeContaminatedDiagnostic(args) {
+async function writeFailureDiagnostic(args) {
   const outDir = resultsDir();
   await mkdir(outDir, { recursive: true });
-  const file = path.join(outDir, `${args.metric}-contaminated.json`);
+  const kind = args.reason === UNMEASURABLE_REASON ? UNMEASURABLE_REASON : "contaminated";
+  const file = path.join(outDir, `${args.metric}-${kind}.json`);
   await writeFile(file, JSON.stringify(buildContaminatedPayload(args), null, 2) + "\n");
   return file;
 }
@@ -741,7 +758,9 @@ async function main() {
         : "";
       console.log(
         `[perf] memory attempt ${round.attempt}: ` +
-          (round.contaminated ? `${CONTAMINATION_REASON}（${formatReasons(round.reasons)}）` : `clean${foreignNote}`)
+          (round.contaminated
+            ? `${isUnmeasurableReasons(round.reasons) ? UNMEASURABLE_REASON : CONTAMINATION_REASON}（${formatReasons(round.reasons)}）`
+            : `clean${foreignNote}`)
       );
       step = nextStep(attempts);
       if (step.action === "measure") await sleep(RETRY_BACKOFF_MS);
@@ -771,7 +790,7 @@ async function main() {
       return;
     }
 
-    const diagnostic = await writeContaminatedDiagnostic({
+    const diagnostic = await writeFailureDiagnostic({
       metric,
       attempts,
       panes,
@@ -780,7 +799,8 @@ async function main() {
       reason: resolved.reason,
     });
     console.error(
-      `::error::[perf] ${metric}: ${resolved.reason}——连续 ${attempts.length} 轮污染，已达 ${MAX_ATTEMPTS} 轮上限，不再重试；` +
+      `::error::[perf] ${metric}: ${resolved.reason}——连续 ${attempts.length} 轮` +
+        `${resolved.reason === UNMEASURABLE_REASON ? "不可测（没拿到有效读数）" : "污染"}，已达 ${MAX_ATTEMPTS} 轮上限，不再重试；` +
         `本轮读数全部丢弃，不写 ${metric}.json（check-thresholds 将报「结果缺失」而非「超阈」）。诊断：${diagnostic}`
     );
     for (const a of attempts) {
