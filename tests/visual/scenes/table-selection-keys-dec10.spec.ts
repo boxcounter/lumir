@@ -272,7 +272,10 @@ test.describe("指针（tasks 5.1）", () => {
   test("拖选跨 cell：按住期间即整格着色、无整窗带；松开后不进语法包裹外扩（端点不变）、文档不变", async ({ page }) => {
     await openDoc(page, PD);
     const a = await center(page, 1, 0);
-    const b = await center(page, 1, 1);
+    // 终点落在 **粗** 格右缘内侧：区间完整覆盖「粗」的渲染文本——线性选区在这里会被外扩到 `**` 之外
+    const bb = await cell(page, 1, 1).boundingBox();
+    if (!bb) throw new Error("cell 不可见");
+    const b = { x: bb.x + bb.width - 3, y: a.y };
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     for (let i = 1; i <= 6; i++) await page.mouse.move(a.x + ((b.x - a.x) * i) / 6, a.y);
@@ -318,6 +321,29 @@ test.describe("指针（tasks 5.1）", () => {
     const s = await snap(page);
     const landing = PD.indexOf("|  | 3") + 2;
     expect([s.anchor, s.head]).toEqual([landing, landing]);
+  });
+});
+
+
+test.describe("指针（tasks 5.1）外扩门控", () => {
+  const PD = ["一段普通文字。", "", "| 名称 | 数量 | 备注 |", "| --- | --- | --- |", "| cx | **粗** | 甲 |", "|  | 3 | 乙 |", ""].join("\n");
+  test("松开时选区是 cell 矩形（head 恰在「粗」之后、隐藏 ** 之前）：mouseup 不做语法包裹外扩；同一格内线性选区照常外扩", async ({ page }) => {
+    await openDoc(page, PD);
+    const cx = PD.indexOf("cx");
+    const cu = PD.indexOf("粗");
+    const fire = () => page.evaluate(() => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+    });
+    await place(page, cx, cu + 1);
+    await fire();
+    let s = await snap(page);
+    expect([s.anchor, s.head]).toEqual([cx, cu + 1]);
+    // 对照：同一格内完整覆盖「粗」的线性选区照常外扩到 ** 之外（区分度）
+    await place(page, cu, cu + 1);
+    await fire();
+    s = await snap(page);
+    expect([s.anchor, s.head]).toEqual([cu - 2, cu + 3]);
   });
 });
 

@@ -129,7 +129,11 @@
 
 ## 5. 指针
 
-- [ ] 5.1 拖选 / `⇧` 点击跨 cell 实时整格着色；cell 内三击选该 cell 内容；矩形不进语法包裹外扩
+- [x] 5.1 拖选 / `⇧` 点击跨 cell 实时整格着色；cell 内三击选该 cell 内容；矩形不进语法包裹外扩
+      `src/preview/livePreview.ts`：mousedown 三击在 grid cell 内只选 cell 内容区间（空 cell 落在空 cell 落点；`EmptyTableCellWidget.ignoreEvent` 只放行三击的 mousedown）；
+      mouseup 外扩在形状非线性时跳过。拖选 / `⇧` 点击的整格着色由第 3 组的形状驱动绘制层承担（按压期间已实时跟随）。
+      判据：视觉场景 `table-selection-keys-dec10.spec.ts` 的 `tasks 5.1` 段 5 条 × 两引擎 10 passed（含外扩门控的区分度对照：同格线性选区照常外扩）。
+      合同先行读数：改动前同一批断言 3 条判红（两条三击、外扩门控），拖选 / `⇧` 点击两条在改动前已绿（绘制层已覆盖）；证据 `group5/5.1-red-before.log`、`group5/5.1-green-both.log`
 
 ## 6. 编辑入口
 

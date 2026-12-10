@@ -12,6 +12,8 @@ import type { Extension, Line, Range, Text } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { livePreviewTheme } from "./theme";
 import { cellKey, enclosedTables, selectionPaint } from "../selection-paint";
+import { selectionShape } from "../selection-shape";
+import { cellClamp, cellContentRange } from "../cell-geometry";
 import { listDecorations, listLayoutPlugin } from "./lists";
 import { blockGeometry } from "./block-geometry";
 import {
@@ -302,6 +304,13 @@ class EmptyTableCellWidget extends WidgetType {
 
   eq(other: EmptyTableCellWidget): boolean {
     return other.column === this.column && other.header === this.header && other.align === this.align && other.selected === this.selected;
+  }
+
+  // 三击交给编辑器（change propose-table-selection-shape-dec09，裁决点 7）：默认的 ignoreEvent 让 CM 不处理 widget 内事件，
+  // 原生三击于是选中整个 slot 的对齐空白；只放行三击的 mousedown，由 livePreview 的 mousedown 处理器落到空 cell 落点。
+  // 单击 / 双击等其余事件照旧忽略（既有行为不变）。
+  ignoreEvent(event: Event): boolean {
+    return !(event.type === "mousedown" && (event as MouseEvent).detail === 3);
   }
 
   toDOM(): HTMLElement {
@@ -793,6 +802,21 @@ export function livePreview(ctx: PreviewContext) {
       // 落点在 padding 上时拦截，改选裁剪后离点击处最近的实际词；落在实际内容
       // 上时保持默认（选中该词），空 cell（无实际内容）不干预。
       mousedown(event, view) {
+        // 三击（change propose-table-selection-shape-dec09，裁决点 7）：grid cell 内三击只选中该 cell 的内容区间，
+        // 不选整行源码（整行跨着隐藏管道符，随后键入会删掉它们）。空 cell 落在空 cell 落点。cell 外交回 CM 的三击选行。
+        if (event.button === 0 && event.detail === 3) {
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+          if (pos === null) return false;
+          const clamp = cellClamp(view.state, pos);
+          if (clamp === null || !clamp.inside) return false;
+          const content = cellContentRange(view.state, clamp);
+          event.preventDefault();
+          view.dispatch({
+            selection: content.from < content.to ? { anchor: content.from, head: content.to } : { anchor: Math.min(clamp.from + 1, clamp.to) },
+            userEvent: "select.pointer",
+          });
+          return true;
+        }
         if (event.button !== 0 || event.detail !== 2) return false;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
         if (pos === null) return false;
@@ -840,6 +864,9 @@ export function livePreview(ctx: PreviewContext) {
         if (event.button !== 0 || view.state.readOnly) return false;
         const selection = view.state.selection;
         if (selection.ranges.every((range) => range.empty)) return false;
+        // 跨 cell 的指针选区（cell 矩形 / 整行吸附）不进外扩：编辑单位是整格，外扩只会把隐藏定界符塞进端点
+        //（editor-live-preview「指针选区的语法包裹外扩」，change propose-table-selection-shape-dec09）。
+        if (selectionShape(view.state).kind !== "linear") return false;
         const expanded = expandSelectionToSyntax(view.state, selection);
         if (expanded.eq(selection)) return false;
         view.dispatch({ selection: expanded, effects: pointerPressFrame.of(null) });
