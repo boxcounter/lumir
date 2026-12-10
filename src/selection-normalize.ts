@@ -105,7 +105,11 @@ const separateNormalize = ViewPlugin.fromClass(
 const compositionFlag = EditorView.domEventObservers({
   compositionstart: (_event, view) => {
     cancelCompositionSettle(view, "selection-shape");
-    if (view.state.field(composingField, false) !== true) view.dispatch({ effects: setComposing.of(true) });
+    // 只在组合开始时选区非空才写标志（第 9 组全量回归发现）：折叠光标上的组合（绝大多数中文输入）里归一本就不会发生——
+    // 归一只作用于非空选区，组合期 CM 的选区一直是折叠光标（探针 1.1：不门控时组合期改写同样 0 次）；而在 compositionstart
+    // 上多一次 dispatch 会撞上 wikilink 候选「DOM 已是最终候选、observer 仍有待回读记录」时零 dispatch 的既有合同
+    // （tests/visual/scenes/wikilink-suggestion.spec.ts 的 compositionend 用例）。
+    if (view.state.field(composingField, false) !== true && !view.state.selection.main.empty) view.dispatch({ effects: setComposing.of(true) });
   },
   compositionend: (_event, view) => {
     scheduleCompositionSettle(view, "selection-shape", () => {
