@@ -169,7 +169,9 @@
 - [x] 6.1d `src/editor-annotations.ts` 新增 `backupRestore` annotation，`src/save-controller.ts` 的崩溃备份恢复整篇替换带上它；
       图片粘贴的「先落盘、后插入」在插入被拒时给出说明（竞态，design.md §4）
       `backupRestore`（`src/editor-annotations.ts`）由 `src/save-controller.ts` 的恢复整篇替换带上（兜底单测的豁免条覆盖）；贴图竞态：`pasteImage` 插入前若选区已是矩形 / 组合则不插、给 D1168，文件留作附件
-- [ ] 6.1b 拖放：矩形 / 组合形状上阻止 `dragstart`；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径处置
+- [x] 6.1b 拖放：矩形 / 组合形状上阻止 `dragstart`；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径处置
+      `tableInputHandlers`（`src/editor.ts`，Prec.highest）：矩形 / 组合上 `dragstart` 阻止并给 D1167；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径（压平换行、转义管道符，同编辑器内拖来按移动）；
+      拖进被选中的多格不改文档。视觉两引擎（合成 DragEvent；落点按坐标，判结构：仍两格、文字落第一格、f 不动）
 - [ ] 6.1c 结构后置校验：dispatch 前用同一 lezer GFM 解析器重新解析结果源码里该表所在的块并逐格比对；无首尾管道的行首格 / 末格被清空
       时按裁决点 10 的结论处置（推荐项：只给该行补对应一侧的竖线，再校验）；仍不通过则整次拒绝并提示
 - [ ] 6.1e 折叠光标单字符删除并入结构后置校验（Alex「修。」）：无首尾竖线表 cell 内的 Backspace / Delete / ⌃H / ⌃D 路径在 dispatch 前过
