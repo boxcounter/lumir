@@ -57,12 +57,12 @@
 
 ## 2. 形状函数（单一来源）
 
-- [ ] 2.1 新模块（与 `src/cell-geometry.ts` 同层、strip-only 语法）：`selectionShape(state)` 返回线性 / 矩形 /
+- [x] 2.1 新模块（与 `src/cell-geometry.ts` 同层、strip-only 语法）：`selectionShape(state)` 返回线性 / 矩形 /
       组合，复用 `verifiedGridTables` / `cellClamp` / `cellContentRange`，不读 DOM
-- [ ] 2.2 单测：生成器覆盖 列数 × 对齐空白 × 首尾管道 × 短行补列 × 转义管道 × 容器前缀 × 端点位置（含管道符两侧
+- [x] 2.2 单测：生成器覆盖 列数 × 对齐空白 × 首尾管道 × 短行补列 × 转义管道 × 容器前缀 × 端点位置（含管道符两侧
       零宽位、分隔行、行首尾管道之外、表格前后空行）× 方向；断言形状分类、cell 集合（含被包住的表）、线性部分边界（表格前后空行
       不进线性部分、表外端点在空行上时线性部分为空）与 P7（端点在表内的线性区间不含管道符 / 换行 / 分隔行 / 容器前缀字节）
-- [ ] 2.2b 单测：形状函数按行取表（复用 `gridTableOnLine` 的行相交规则）；`row.from` 之前的一切位置（容器前缀、列表缩进、顶层 0–3 空格缩进）
+- [x] 2.2b 单测：形状函数按行取表（复用 `gridTableOnLine` 的行相交规则）；`row.from` 之前的一切位置（容器前缀、列表缩进、顶层 0–3 空格缩进）
       与行尾管道之外的位置先钳进 cell 再判形状——同一格内为钳后区间的线性（`⌘⇧→` 从格内到行尾管道之后得到「到这一格文字末尾」）；
       分隔行上的端点成矩形
 - [ ] 2.2c 归一（只对非空选区的 main 区间）：
@@ -73,8 +73,10 @@
       - 不归一：按压窗口内（窗口内的编辑先关窗归一再执行，单测覆盖）；IME 组合期（组合标志由 `compositionstart` / `compositionend` 与结算回调
         写进 StateField，不只看 `userEvent`；单测「组合期纯选区事务不被改写」）
       - 幂等：对归一结果再跑形状函数不再触发归一（单测断言不成环）
-- [ ] 2.2a 单测：空 cell 落点在 replace 区间内部，按 DOM 回读归一到 widget 边缘的两个位置时形状不变
-- [ ] 2.3 性能：只为选区两端所在的表建模型；1MB 文档 `⌘A` 下形状判定耗时读数进证据
+- [x] 2.2a 单测：空 cell 落点在 replace 区间内部，按 DOM 回读归一到 widget 边缘的两个位置时形状不变
+- [x] 2.3 性能：只为选区两端所在的表建模型；1MB 文档 `⌘A` 下形状判定耗时读数进证据
+      读数（`tests/unit/selection-shape.test.ts` 的 2.3 用例，1,048,610 字符）：`⌘A` 0.015–0.021 ms、末表矩形 0.026–0.039 ms（20 次均值）
+      2.1–2.3 实现 `src/selection-shape.ts`；生成器属性测试 > 20,000 个端点对；反向必红（去掉完整包住 / 钳 / 空行收边 / 分隔行归属四个变异体各判红 3–4 条，恢复后 20/20）读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group2/reverse-red-shape.txt`
 
 ## 3. 绘制
 

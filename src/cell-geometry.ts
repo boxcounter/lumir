@@ -79,7 +79,7 @@ export function cellContentRange(state: EditorState, cell: { from: number; to: n
  *  起算，行首的 `>` 前缀落在节点范围之外；caret 停在同一条表行的引用前缀上时，按点查会
  *  漏掉整张表。行区间与 Table 区间相交即算表块（不要求 caret 落在 Table 节点内），移动
  *  落点仍由 `cellClamp` 的 cell 归属决定。 */
-function gridTableOnLine(state: EditorState, pos: number): TableModel | null {
+export function gridTableOnLine(state: EditorState, pos: number): TableModel | null {
   const line = state.doc.lineAt(pos);
   const tables = verifiedGridTables(state, line.from, line.to);
   return tables.find((t) => t.from <= line.to && t.to >= line.from) ?? null;
