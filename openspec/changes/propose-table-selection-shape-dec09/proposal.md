@@ -3,7 +3,7 @@
 - Change ID: propose-table-selection-shape-dec09
 - 日期: 2026-12-09
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 关联 ADR: [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（proposed，随本提案一并送裁）
+- 关联 ADR: [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（accepted）
 
 ## Why
 
@@ -62,22 +62,30 @@ keymap-commands：
 - 影响的 specs：`editor-live-preview`（新增 2、修改 6）、`keymap-commands`（修改 5）。url-paste、clipboard-image-paste、harness 的相邻条款核对后不改（design.md §3.3）。
 - 影响的代码 / 系统（概述）：新增纯函数模块派生选区形状（与 `src/cell-geometry.ts` 同层、同一份表格模型）；选区绘制改由形状驱动（表格行不再用 CodeMirror 的线性选中带）；`src/editor.ts` 的原生输入闸门、粘贴 / 复制 / 剪切处理、扩选命令；`src/keys.ts` 新增四条命令与四条 `⇧` 方向键绑定（命中条件在 `src/main.ts` 的 `commandGate`）与对应文案条目；独立对照模型、视觉场景、真机场景 266 / 266p 的期望迁移（design.md §9）。
 - 关联约束：ADR 0003 §3（不改写源文件格式：编辑只改被覆盖 cell 的内容区间，对齐空白与管道符逐字节保留）；ADR 0002 §6（形状判定只看选区两端所在的表，不扫全文档）；合同先行规则（[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)：绘制与编辑各有不变量与属性测试，见 design.md §6）。
-- ADR：需要（选区的产生者与消费者横跨 keymap-commands、editor-live-preview、url-paste、clipboard-image-paste、harness 五个 capability，并改变「部件无关」这条跨切面不变量的含义），见 design.md §10。本提案附 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（proposed）。
+- ADR：需要（选区的产生者与消费者横跨 keymap-commands、editor-live-preview、url-paste、clipboard-image-paste、harness 五个 capability，并改变「部件无关」这条跨切面不变量的含义），见 design.md §10。本提案附 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（accepted）。
 
-## 待 Alex 裁决
+## 节点 1：提案评审（2026-12-10 已裁决）
 
-十个裁决点，每个都给了推荐项，全文与理由见 [design.md](design.md) §11；delta 按推荐项起草：
+**裁决日期**：2026-12-10 07:34。
 
-1. 打字进哪一格：左上角那一格（推荐）/ 开始选的那一格 / 最后选到的那一格（prosemirror-tables 的做法）。
-2. 粘贴一段文字到多格：每格都填同一段（推荐；prosemirror-tables 与 Typora 同此，草稿原推荐「只进第一格」，读到参照后改了）/ 只进第一格、其余清空。
-3. 从表格外选进表格：被选到的整行内容清空、表格保留（推荐）/ 整张表一起删 / 选区停在表格边上。
-4. 复制多格的格式：Tab 分格、换行分行（推荐）/ Markdown 表格文本。
-5. 粘贴的格子比选中范围（或光标格往右下的剩余部分）大：整次拒绝并提示（推荐）/ 截掉多出的部分并提示 / 自动加行加列。
-6. 删除之后：几个空格子仍然选中（推荐）/ 光标回到第一格。
-7. 在格子里三击：选中这一格的文字（推荐）/ 选中整行源码（现状）。
-8. 在格子里打 `|`：自动写成 `\|`（推荐）/ 原样写入（现状，表格会变形）。
-9. ADR 0009（选区形状原则）是否接受：接受（推荐）/ 不接受，只把规则留在两份 spec 里。
-10. 首尾没有竖线的表，清空首格或整行时：只给受影响的那一行补一根竖线（推荐；ADR 0003 §3 之下的显式例外）/ 拒绝并提示 / 整张表先补齐首尾竖线 / 允许表格降级或错列。r1 评审新增，合成探针读数见 design.md §4。
+**裁决原话**：「全按推荐。」（十个裁决点）；「修。」（存量缺陷：无首尾竖线的表里折叠光标逐字删空首格会错列）。
+
+十个裁决点均取推荐项，逐点与全文理由见 [design.md](design.md) §11：
+
+1. 打字进哪一格 → 左上角那一格（推荐）。
+2. 粘贴一段文字到多格 → 每格都填同一段（推荐）。
+3. 从表格外选进表格 → 被选到的整行内容清空、表格保留（推荐）。
+4. 复制多格的格式 → Tab 分格、换行分行（推荐）。
+5. 粘贴的格子比选中范围大 → 整次拒绝并提示（推荐）。
+6. 删除之后 → 几个空格子仍然选中（推荐）。
+7. 在格子里三击 → 选中这一格的文字（推荐）。
+8. 在格子里打 `|` → 自动写成 `\|`（推荐）。
+9. ADR 0009 是否接受 → 接受（推荐）；ADR 0009 状态由 proposed 转 accepted，docs/adr/README.md 索引同步。
+10. 首尾没有竖线的表清空首格或整行 → 只给受影响的那一行补一根竖线（推荐；ADR 0003 §3 之下的显式例外）。
+
+**存量缺陷「修。」**：无首尾竖线的表里，折叠光标逐字删除首格字符会把该行读错列——不再另立 change，并入本 change：
+折叠光标在无首尾竖线表 cell 内的 Backspace / Delete / ⌃H / ⌃D 单字符删除路径 SHALL 过同一结构后置校验（tasks 6.1c）与
+同一逐行补竖线（tasks 6.1e；delta「表格 cell 内的原生键入与单字符删除」新增场景）。
 
 ## 节点 2：归档记录（实现完成后填写）
 
