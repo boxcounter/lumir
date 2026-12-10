@@ -233,6 +233,7 @@
 
 - [ ] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`，头注释与正文的「源码精确」口径改写（design.md §9）；新增 W3
       （Alex 现场：`| cx | d | 甲 |` `⇧→` ×3 → 截图取色判段落 / 列表 / 引用无选中色、两格有选中色 → 键入 `Q` → `file.exact`）
+      起草完成（2026-12-10，未跑真机）：W2 期望改为 `| Q |  |\n`、头注释 / 标题 / 正文改为按形状口径（2026-11-19 的旧读数保留为历史并标注）；新增 W3（W2 后先 ⌘S，vaultWrite 成 Alex 现场文档，双击 `cx` + ← + ⇧→ ×3，pixel same / differ 五对判两格有选中色、甲与段落 / 列表 / 引用没有，键入 Q 后 file.exact `| Q |  | 甲 |`）。W3 坐标由 webkit-realua 1200×800 实测、按 W1 的真机标定平移 (−2, +3)，首跑按 shots 复核。`node scripts/acceptance/run.mjs --check` 348 个场景静态校验通过；真机执行与反向必红归编排方（场景头注释写明变异体）
 - [ ] 8.1a 场景 266p `266p-editor-witness-divergence`（已随 `fix-acceptance-save-waits-dec09` 进 master）：三轮 W2 的 `file.exact` 与 CM doc 见证改为同一新期望
 - [ ] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
 - [ ] 8.2a 新场景：无首尾竖线表（`a | b` / `--- | ---` / `c | d`）里折叠光标逐字删除首格字符（Backspace / Delete / ⌃H / ⌃D）→
