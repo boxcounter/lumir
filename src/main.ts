@@ -1,5 +1,5 @@
 import { createShell } from "./shell";
-import { gridTableOnLine } from "./cell-geometry";
+import { tableExtendGate } from "./table-extend";
 import { createEditor } from "./editor";
 import { isDocSession, textModeOf } from "./editor";
 import type { EditorHandle, EditorSession } from "./editor";
@@ -4496,8 +4496,7 @@ const keymapContext = {
     // 列表 / 引用 / code 模式的 ⇧ 方向键逐值交回原生，从表外进入表格的那一步同样走原生。
     if (command === "editor.table-extend-forward" || command === "editor.table-extend-backward" ||
       command === "editor.table-extend-down" || command === "editor.table-extend-up") {
-      const state = editor.view.state;
-      return gridTableOnLine(state, state.selection.main.head) !== null;
+      return tableExtendGate(editor.view.state);
     }
     if (command === "code-block.toggle-fullscreen") {
       return codeBlockFullscreen.isOpen() || codeBlockCommandTarget() !== null;

@@ -101,10 +101,18 @@
 
 ## 4. 键盘
 
-- [ ] 4.1 `⌃⇧F/B` 在 cell 边缘一步越过管道符、矩形态每步一格；`⌃⇧A/E`、`⌥⇧F/B`、`⌃⇧N/P` 的矩形态口径
-- [ ] 4.2 `src/keys.ts` 新增四条命令 `editor.table-extend-forward/backward/up/down`（实现委托 `⌃⇧F/B/N/P` 的同一落点）与
+- [x] 4.1 `⌃⇧F/B` 在 cell 边缘一步越过管道符、矩形态每步一格；`⌃⇧A/E`、`⌥⇧F/B`、`⌃⇧N/P` 的矩形态口径
+      实现 `src/table-extend.ts`（纯判定，经 `selection-shape` 的 `tableCellAt` 取 head 格）+ `src/editor.ts` 的 `extendInTableAware` / `extendToLineBoundaryTableAware`；
+      cell 内部仍委托既有逐字素 / 按词落点（`extendByWord` 本就按 cell 内容区钳）。判据：`tests/unit/table-extend.test.ts`（现场序列、收缩、紧贴形态、空 cell、对齐空白、矩形态每步一格、`⌃⇧E/A`）
+      + 视觉场景 `tests/visual/scenes/table-selection-keys-dec10.spec.ts`（真按键经分发器，chromium + webkit-realua 12 passed）。
+      反向必红（变异 A：水平步长恒 delegate）：视觉 4 条判红、单测 6 条判红，恢复后两支全绿；读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group4/4.1-*`
+- [x] 4.2 `src/keys.ts` 新增四条命令 `editor.table-extend-forward/backward/up/down`（实现委托 `⌃⇧F/B/N/P` 的同一落点）与
       `Shift-ArrowRight/Left/Down/Up` 四条绑定；命中条件写进 `src/main.ts` 的 `commandGate`（head 所在行是矩形且未降级的 grid 表格行），
       MUST NOT 挂在既有扩选命令上；作用域派生为 `editor`、MUST NOT 进 `COMPOSER_TEXT_COMMAND_IDS`（单测对账）；`文案-Copy.md` 补四条 docKey 与命中条件说明；键位面板与 `[keys]` 覆盖面随表生长（既有单测对账）
+      命中条件抽成纯函数 `tableExtendGate`（`src/table-extend.ts`，`main.ts` 的 `commandGate` 只调用它）；单测钉住命中面（cell、行首尾管道、引用前缀、顶层缩进、分隔行）与不命中面
+      （段落 / 列表 / 引用 / callout / 表前空行 / 非矩形表 / code 模式），`tests/unit/keys.test.ts` 对账作用域 = editor、不在 `COMPOSER_TEXT_COMMAND_IDS`、四条 `Shift-Arrow*` 只归新命令、
+      分发器在命中条件为假时 `defaultPrevented` 为假；文案 D1156–D1163。视觉场景「表格外的 ⇧ 方向键不被消费」含「从空行 ⇧↓ 进表格那一步原生、下一步命令接管」（`[false, true]`）。
+      反向必红（变异 B：命中条件恒真）该条判红，恢复后判绿；读数同上目录 `4.2-reverse-B-gate-true.log`
 - [ ] 4.3 `⌃D/⌃H/⌃K/⌥D/⌥⌫` 在矩形上清空、`⌃T` 不动、`⌃G` 折叠、`⌃Y` 按粘贴口径
 - [ ] 4.4 矩形上的普通移动键先折叠到 head 格（`→`/`⌃F` 到内容右缘可停靠位，`←`/`⌃B` 到内容起点，其余从内容起点按既有语义移动）
 
