@@ -12,7 +12,7 @@ import { Annotation, ChangeSet, EditorSelection } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { cellContentRange, gridTablesInRange } from "./cell-geometry";
-import { cellContentStart, selectionShape } from "./selection-shape";
+import { cellContentStart, selectionShape, tableCellAt } from "./selection-shape";
 import type { CellRef, SelectionShape } from "./selection-shape";
 import type { TableModel, TableRow, TableSlot } from "./preview/table";
 
@@ -179,10 +179,13 @@ function pipePatches(state: EditorState, w: TableWrite, rows: Iterable<number>):
 
 /** 多张表的写入 + 表外线性改动，过结构后置校验（必要时逐行补竖线后再校验一次）。不成立返回 null。 */
 export function planTableWrites(state: EditorState, writes: TableWrite[], linear: Change[], options: ShapeEditOptions = {}): ChangeSet | null {
-  const base = [...linear, ...writes.flatMap((w) => writeChanges(state, w))];
+  return planWithBase(state, writes, [...linear, ...writes.flatMap((w) => writeChanges(state, w))], options);
+}
+
+function planWithBase(state: EditorState, writes: TableWrite[], base: Change[], options: ShapeEditOptions): ChangeSet | null {
   const attempt = (changes: Change[]) => {
     const set = ChangeSet.of(changes, state.doc.length);
-    const next = state.update({ changes: set }).state;
+    const next = state.update({ changes: set, filter: false }).state;
     const bad = writes.map((w) => verify(next, set.mapPos(w.table.from, -1), set.mapPos(w.table.to, 1), expectedCells(state, w)));
     return { set, bad };
   };
@@ -251,7 +254,7 @@ export function planShapeEdit(state: EditorState, shape: SelectionShape, op: Sha
     const write = rectWrite(shape.table, shape.rowTop, shape.rowBottom, shape.colLeft, shape.colRight, value);
     const changes = planTableWrites(state, [write], [], options);
     if (changes === null) return { ok: false, reason: "structure" };
-    const next = state.update({ changes }).state;
+    const next = state.update({ changes, filter: false }).state;
     const table = newTableAt(next, changes.mapPos(shape.table.from, -1), changes.mapPos(shape.table.to, 1));
     if (op.kind === "type") {
       const at = contentEnd(next, table, { row: shape.rowTop, col: shape.colLeft }, changes.mapPos(state.selection.main.from, 1));
@@ -278,7 +281,7 @@ export function planShapeEdit(state: EditorState, shape: SelectionShape, op: Sha
   const main = state.selection.main;
   if (op.kind !== "clear") {
     if (lin) return { ok: true, changes, selection: EditorSelection.single(changes.mapPos(lin.from, -1) + text.length) };
-    const next = state.update({ changes }).state;
+    const next = state.update({ changes, filter: false }).state;
     const b = shape.rowBlocks[0];
     const table = newTableAt(next, changes.mapPos(b.table.from, -1), changes.mapPos(b.table.to, 1));
     return { ok: true, changes, selection: EditorSelection.single(contentEnd(next, table, { row: b.rowTop, col: 0 }, changes.mapPos(main.from, 1))) };
@@ -324,4 +327,43 @@ export function shapeClipboard(state: EditorState, shape: SelectionShape): { tex
   }
   pieces.sort((a, b) => a.from - b.from);
   return { text: pieces.map((p) => state.doc.sliceString(p.from, p.to)).join("\n"), html: null };
+}
+
+// --- 折叠光标 / cell 内线性选区上的单格改动（tasks 6.1e / 6.2 / 6.3）---------------------------------------
+
+/** 改动落在 grid cell 的同一个 slot 内时返回该格（行列与 slot）；否则 null。 */
+export function cellOfChange(state: EditorState, from: number, to: number): { table: TableModel; row: number; col: number; slot: TableSlot } | null {
+  const at = tableCellAt(state, from);
+  if (at === null || at.row < 0) return null;
+  const slot = at.table.rows[at.row].slots[at.col];
+  if (slot === undefined || from < slot.from || to > slot.to || isPadded(at.table.rows[at.row], slot)) return null;
+  return { table: at.table, row: at.row, col: at.col, slot };
+}
+
+/** 一格之内的改动（折叠光标逐字删除、cell 内键入 / 粘贴一个格的值）过同一结构后置校验与同一逐行补竖线
+ *  （6.1c / 6.1e：无首尾竖线表里删空首格 / 末格会错列或整表降级）。不在 grid cell 内返回 undefined（调用方照旧执行）；
+ *  补后仍不成立返回 null（整次拒绝）。 */
+export function planInCellChange(state: EditorState, change: Change, options: ShapeEditOptions = {}): ChangeSet | null | undefined {
+  const cell = cellOfChange(state, change.from, change.to);
+  if (cell === null) return undefined;
+  const text = state.doc.sliceString(cell.slot.from, change.from) + change.insert + state.doc.sliceString(change.to, cell.slot.to);
+  const write: TableWrite = { table: cell.table, rows: new Map([[cell.row, new Map([[cell.col, text.trim()]])]]) };
+  return planWithBase(state, [write], [change], options);
+}
+
+/** cell 内粘贴多于一格的块：以光标所在格为左上角逐格整格覆盖；超出表格现有的行或列时整次拒绝（裁决点 5）。 */
+export function planCellBlockPaste(state: EditorState, pos: number, block: string[][]): ShapeEditPlan | null {
+  const at = tableCellAt(state, pos);
+  if (at === null || at.row < 0) return null;
+  const table = at.table;
+  const bRows = block.length;
+  const bCols = Math.max(...block.map((r) => r.length));
+  const rows = table.rows.length - at.row;
+  const cols = table.columns - at.col;
+  if (bRows > rows || bCols > cols) return { ok: false, reason: "oversize", block: { rows: bRows, cols: bCols }, target: { rows, cols } };
+  const rect: SelectionShape = {
+    kind: "rect", table, rowTop: at.row, rowBottom: at.row + bRows - 1, colLeft: at.col, colRight: at.col + bCols - 1,
+    anchorCell: { row: at.row, col: at.col }, headCell: { row: at.row + bRows - 1, col: at.col + bCols - 1 },
+  };
+  return planShapeEdit(state, rect, { kind: "block", block });
 }

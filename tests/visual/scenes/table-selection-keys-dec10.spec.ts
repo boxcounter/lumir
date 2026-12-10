@@ -366,3 +366,252 @@ test.describe("消费者清单回补（tasks 6.0）", () => {
   });
 });
 
+
+// --- 第 6 组：编辑入口 -------------------------------------------------------------------------------
+const T4b = "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n";
+const notice = (page: Page, re: RegExp) => expect(page.getByText(re).first()).toBeVisible();
+
+async function clip(page: Page, type: "paste" | "copy" | "cut", data: Record<string, string> = {}, image = false): Promise<{ prevented: boolean; out: Record<string, string> }> {
+  return page.evaluate(([type, data, image]) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    const dt = new DataTransfer();
+    for (const [k, v] of Object.entries(data as Record<string, string>)) dt.setData(k, v);
+    if (image) dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "x.png", { type: "image/png" }));
+    const event = new ClipboardEvent(type as string, { bubbles: true, cancelable: true, clipboardData: dt });
+    view.contentDOM.dispatchEvent(event);
+    return { prevented: event.defaultPrevented, out: { plain: dt.getData("text/plain"), html: dt.getData("text/html") } };
+  }, [type, data, image] as const);
+}
+
+async function beforeInput(page: Page, inputType: string, data: string | null = null): Promise<boolean> {
+  return page.evaluate(([inputType, data]) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    const event = new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: inputType as string, data: data as string | null });
+    view.contentDOM.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, [inputType, data] as const);
+}
+
+test.describe("cell 矩形上的编辑入口（tasks 6.1 / 6.1a / 6.6）", () => {
+  test("键入进左上格、其余格清空（反向选区 f → c）；一次撤销恢复原文与两行两列整格着色、一次重做恢复键入后", async ({ page }) => {
+    await openDoc(page, T4b);
+    await place(page, T4b.indexOf("f") + 1, T4b.indexOf("c"));
+    await page.keyboard.type("Q");
+    let s = await snap(page);
+    expect(s.doc).toBe("| a | b |\n| --- | --- |\n| Q |  |\n|  |  |\n");
+    expect([s.anchor, s.head]).toEqual([s.doc.indexOf("Q") + 1, s.doc.indexOf("Q") + 1]);
+    await page.keyboard.press("Meta+z");
+    s = await snap(page);
+    expect(s.doc).toBe(T4b);
+    expect(s.selected).toEqual(["0:1:0", "0:1:1", "0:2:0", "0:2:1"]);
+    await page.keyboard.press("Meta+Shift+z");
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| Q |  |\n|  |  |\n");
+  });
+
+  for (const key of ["Backspace", "Delete"]) {
+    test(key + " 清空四格、保留结构、四格仍整格着色；一次撤销还原", async ({ page }) => {
+      await openDoc(page, T4b);
+      await place(page, T4b.indexOf("c"), T4b.indexOf("f") + 1);
+      await page.keyboard.press(key);
+      const s = await snap(page);
+      expect(s.doc).toBe("| a | b |\n| --- | --- |\n|  |  |\n|  |  |\n");
+      expect(s.selected).toEqual(["0:1:0", "0:1:1", "0:2:0", "0:2:1"]);
+      await page.keyboard.press("Meta+z");
+      expect((await snap(page)).doc).toBe(T4b);
+    });
+  }
+
+  test("Enter 只消费；拼写替换等未列出的原生输入被消费、不改文档、给一句说明", async ({ page }) => {
+    await openDoc(page, T4b);
+    await place(page, T4b.indexOf("c"), T4b.indexOf("d") + 1);
+    await page.keyboard.press("Enter");
+    expect((await snap(page)).doc).toBe(T4b);
+    expect(await beforeInput(page, "insertReplacementText", "zz")).toBe(true);
+    expect(await beforeInput(page, "formatBold")).toBe(true);
+    const s = await snap(page);
+    expect(s.doc).toBe(T4b);
+    expect(s.selected).toEqual(["0:1:0", "0:1:1"]);
+    await notice(page, /不能作用在选中的表格格子上|can't be applied to the selected table cells/);
+  });
+
+  test("事务层兜底：不带矩形编辑标记、碰表的 dispatch 被拒收（用户事件给说明）；只改表外段落的照常落地；撤销放行", async ({ page }) => {
+    const DOC2 = "前文一句。\n\n" + T4b + "\n后文 一句。\n";
+    await openDoc(page, DOC2);
+    await place(page, DOC2.indexOf("c"), DOC2.indexOf("d") + 1);
+    const tryDispatch = (from: number, to: number, insert: string, userEvent?: string) => page.evaluate(([from, to, insert, userEvent]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.dispatch({ changes: { from, to, insert }, ...(userEvent ? { userEvent } : {}) });
+    }, [from, to, insert, userEvent] as const);
+    await tryDispatch(DOC2.indexOf("c"), DOC2.indexOf("d") + 1, "", "delete.selection");
+    expect((await snap(page)).doc).toBe(DOC2);
+    await notice(page, /不能作用在选中的表格格子上|can't be applied/);
+    const later = DOC2.indexOf("后文") + 2;
+    await tryDispatch(later, later, "Z");
+    expect((await snap(page)).doc).toBe(DOC2.replace("后文 ", "后文Z "));
+    await page.keyboard.press("Meta+z");
+    expect((await snap(page)).doc).toBe(DOC2);
+  });
+
+  test("只读会话（vault 外）：可选可复制、整格着色；键入 / Delete / 粘贴都不改文档", async ({ page }) => {
+    const EXT = "/Users/alex/lumir-external-vault/notes/tsel-ro.md";
+    await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { [PATH]: "x\n" }, entries: [{ path: PATH, name: PATH, kind: "file", size: 2, mtime_ms: 0 }], externalFiles: { [EXT]: T4b } });
+    await page.goto("/");
+    await page.locator('.ft-row[title="' + PATH + '"]').click();
+    await expect(page.locator(".modeline-path")).toHaveText(PATH);
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Meta+p");
+    await expect(page.locator(".lumir-qo")).toBeVisible();
+    await page.keyboard.type(EXT);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll(".cm-lp-table").length)).toBeGreaterThan(0);
+    await place(page, T4b.indexOf("c"), T4b.indexOf("d") + 1);
+    expect((await snap(page)).selected).toEqual(["0:1:0", "0:1:1"]);
+    const copied = await clip(page, "copy");
+    expect(copied.out.plain).toBe("c\td");
+    await page.keyboard.type("Q");
+    await page.keyboard.press("Delete");
+    await clip(page, "paste", { "text/plain": "zz" });
+    expect((await snap(page)).doc).toBe(T4b);
+  });
+});
+
+test.describe("拖放与 cell 内输入（tasks 6.1b / 6.1e / 6.2）", () => {
+  test("矩形上的 dragstart 被阻止；拖进 grid cell 的文字按 cell 内粘贴口径（压平换行、转义管道符）", async ({ page }) => {
+    await openDoc(page, T4b);
+    await place(page, T4b.indexOf("c"), T4b.indexOf("d") + 1);
+    const blocked = await page.evaluate(() => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const event = new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+      view.contentDOM.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    expect(blocked).toBe(true);
+    expect((await snap(page)).doc).toBe(T4b);
+    await place(page, T4b.indexOf("a"));
+    const e = await page.locator(".cm-lp-table-row").nth(2).locator(".cm-lp-table-cell").nth(0).boundingBox();
+    await page.evaluate(([x, y]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const dt = new DataTransfer();
+      dt.setData("text/plain", "x\ny|z");
+      view.contentDOM.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+    }, [e!.x + e!.width - 4, e!.y + e!.height / 2] as const);
+    const doc = (await snap(page)).doc;
+    // 落点取坐标（在 e 与对齐空白之间的哪一位由引擎决定）；判据是结构：仍是两格、拖入的文字压平并转义后落在第一格、f 不动
+    expect(doc.split("\n")[3]).toMatch(/^\| ?(e ?x y\\\|z|x y\\\|z ?e) ?\| f \|$/);
+  });
+
+  const BARE = "a | b\n--- | ---\nc | d\n";
+  for (const [label, at, key] of [["Backspace", 1, "Backspace"], ["⌃H", 1, "Control+h"], ["Delete", 0, "Delete"], ["⌃D", 0, "Control+d"]] as const) {
+    test("无首尾竖线表：折叠光标 " + label + " 删空首格 → 只给这一行补行首竖线，d 留在第二列", async ({ page }) => {
+      await openDoc(page, BARE);
+      await place(page, BARE.indexOf("c") + at);
+      await page.keyboard.press(key);
+      const s = await snap(page);
+      expect(s.doc).toBe("a | b\n--- | ---\n|  | d\n");
+      await page.keyboard.press("Meta+z");
+      expect((await snap(page)).doc).toBe(BARE);
+    });
+  }
+
+  test("cell 里键入 | 写成 \\|；先键入 \\ 再键入 | 只得到 \\|（按结果源码判）", async ({ page }) => {
+    const T2b = "| a | b |\n| --- | --- |\n| c | d |\n";
+    await openDoc(page, T2b);
+    await place(page, T2b.indexOf("c") + 1);
+    await page.keyboard.type("|");
+    expect((await snap(page)).doc).toBe(T2b.replace("| c |", "| c\\| |"));
+    await page.keyboard.type("\\|");
+    expect((await snap(page)).doc).toBe(T2b.replace("| c |", "| c\\|\\| |"));
+  });
+});
+
+test.describe("粘贴 / 复制 / 剪切（tasks 6.3 / 6.4）", () => {
+  test("矩形上粘贴：一个格的值写进每格；TSV 块从左上角写；块比矩形大整次拒绝并写明两边行列数；URL 当作格值", async ({ page }) => {
+    await openDoc(page, T4b);
+    const cd = [T4b.indexOf("c"), T4b.indexOf("d") + 1] as const;
+    await place(page, ...cd);
+    await clip(page, "paste", { "text/plain": "x|y" });
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| x\\|y | x\\|y |\n| e | f |\n");
+    await page.keyboard.press("Meta+z");
+    await place(page, T4b.indexOf("c"), T4b.indexOf("f") + 1);
+    await clip(page, "paste", { "text/plain": "1\t2\n3\t4" });
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n");
+    await page.keyboard.press("Meta+z");
+    expect((await snap(page)).doc).toBe(T4b);
+    await place(page, ...cd);
+    await clip(page, "paste", { "text/plain": "1\t2\n3\t4" });
+    expect((await snap(page)).doc).toBe(T4b);
+    await notice(page, /2 行 × 2 列.*1 行 × 2 列|2 × 2 cells.*1 × 2/);
+    await place(page, ...cd);
+    await clip(page, "paste", { "text/plain": "https://example.com/p" });
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| https://example.com/p | https://example.com/p |\n| e | f |\n");
+  });
+
+  test("矩形上粘贴 HTML 表格按表格取格；粘贴图片整次拒绝、不改文档并给说明", async ({ page }) => {
+    await openDoc(page, T4b);
+    await place(page, T4b.indexOf("c"), T4b.indexOf("f") + 1);
+    await clip(page, "paste", { "text/html": "<table><tr><td>1</td><td><b>2</b></td></tr><tr><td>3</td><td>4</td></tr></table>", "text/plain": "1 2 3 4" });
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n");
+    await page.keyboard.press("Meta+z");
+    await place(page, T4b.indexOf("c"), T4b.indexOf("d") + 1);
+    const r = await clip(page, "paste", {}, true);
+    expect(r.prevented).toBe(true);
+    expect((await snap(page)).doc).toBe(T4b);
+    await notice(page, /格子里放不了图片|images can't go into table cells/);
+  });
+
+  test("cell 内粘贴：多行压平；TSV 块从本格起整格覆盖；超出表格整次拒绝", async ({ page }) => {
+    const T2b = "| a | b |\n| --- | --- |\n| c | d |\n";
+    await openDoc(page, T2b);
+    await place(page, T2b.indexOf("c") + 1);
+    await clip(page, "paste", { "text/plain": "x\ny" });
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| cx y | d |\n");
+    await page.keyboard.press("Meta+z");
+    await place(page, T2b.indexOf("c") + 1);
+    await clip(page, "paste", { "text/plain": "1\t2" });
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| 1 | 2 |\n");
+    await page.keyboard.press("Meta+z");
+    await place(page, T2b.indexOf("c") + 1);
+    await clip(page, "paste", { "text/plain": "1\t2\t3" });
+    expect((await snap(page)).doc).toBe(T2b);
+    await notice(page, /1 行 × 3 列.*1 行 × 2 列|1 × 3 cells.*1 × 2/);
+  });
+
+  test("复制矩形得 TSV 与同形 <table>；剪切同一剪贴板内容并与 Delete 同一文档结果、一次撤销还原", async ({ page }) => {
+    const DOCC = "| a | b |\n| --- | --- |\n| c\\| | d |\n";
+    await openDoc(page, DOCC);
+    await place(page, DOCC.indexOf("a"), DOCC.indexOf("d") + 1);
+    const copied = await clip(page, "copy");
+    expect(copied.prevented).toBe(true);
+    expect(copied.out.plain).toBe("a\tb\nc|\td");
+    expect(copied.out.html).toBe("<table><tr><td>a</td><td>b</td></tr><tr><td>c|</td><td>d</td></tr></table>");
+    const cut = await clip(page, "cut");
+    expect(cut.out).toEqual(copied.out);
+    expect((await snap(page)).doc).toBe("|  |  |\n| --- | --- |\n|  |  |\n");
+    await page.keyboard.press("Meta+z");
+    expect((await snap(page)).doc).toBe(DOCC);
+  });
+});
+
+test.describe("IME 收拢（tasks 6.5，主路径；待原生终判）", () => {
+  test("矩形上 compositionstart：先收拢为两格清空、光标在左上格内容起点；以空串结束则撤回收拢", async ({ page }) => {
+    await openDoc(page, T4b);
+    await place(page, T4b.indexOf("c"), T4b.indexOf("d") + 1);
+    await page.evaluate(() => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    });
+    let s = await snap(page);
+    expect(s.doc).toBe("| a | b |\n| --- | --- |\n|  |  |\n| e | f |\n");
+    const landing = s.doc.indexOf("|  |  |") + 2;
+    expect([s.anchor, s.head]).toEqual([landing, landing]);
+    await page.evaluate(() => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    });
+    await page.waitForTimeout(60);
+    s = await snap(page);
+    expect(s.doc).toBe(T4b);
+    expect(s.selected).toEqual(["0:1:0", "0:1:1"]);
+  });
+});
+

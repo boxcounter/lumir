@@ -3333,6 +3333,8 @@ const COPY_TABLE = {
   D1164: { zh: "粘贴的内容是 {blockRows} 行 × {blockCols} 列，选中的范围是 {rows} 行 × {cols} 列，放不下，未粘贴", en: "Not pasted: the clipboard holds {blockRows} × {blockCols} cells (rows × columns), but the selection is {rows} × {cols}" },
   D1165: { zh: "粘贴的内容是 {blockRows} 行 × {blockCols} 列的格子，选区跨出了表格，放不下，未粘贴", en: "Not pasted: the clipboard holds {blockRows} × {blockCols} cells, and the selection extends outside the table" },
   D1166: { zh: "这次编辑会打乱表格结构，未执行", en: "Not applied: this edit would break the table structure" },
+  D1167: { zh: "这个操作不能作用在选中的表格格子上，未执行", en: "Not applied: this action can't be applied to the selected table cells" },
+  D1168: { zh: "格子里放不了图片，没有粘贴", en: "Not pasted: images can't go into table cells" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

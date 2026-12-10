@@ -14,3 +14,8 @@
 import { Annotation } from "@codemirror/state";
 
 export const trustedLoad = Annotation.define<boolean>();
+
+/** 崩溃备份恢复（change propose-table-selection-shape-dec09 tasks 6.1d）：`src/save-controller.ts` 的恢复路径以一条整篇替换
+ *  写入备份，随后提示「已恢复」。cell 矩形上的事务层兜底（`src/rect-guard.ts`）按本 annotation 点名豁免——不带它，恢复会被
+ *  拦下而提示照弹。 */
+export const backupRestore = Annotation.define<boolean>();
