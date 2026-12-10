@@ -166,8 +166,9 @@
       单测 `tests/unit/rect-guard.test.ts` 6 条（碰表未标记被拒 + 用户 / 程序化两种说明口径、表外落地、trustedLoad / backupRestore / rectEdit 豁免、撤销放行、线性不设闸、编辑核试算不被误拦）；
       反向必红四个变异体（不拒收 / 程序化也说明 / 去 backupRestore 豁免 / 一切写入都拒）各判红 1 条，恢复后全绿（`group6/6.1a-reverse-red.txt`）；视觉端到端一条两引擎。
       实现期发现：编辑核的试算事务也经过 transactionFilter，装上兜底后被误拦（浏览器里键入报「结构校验不过」）——试算一律 `filter: false`，单测钉住
-- [ ] 6.1d `src/editor-annotations.ts` 新增 `backupRestore` annotation，`src/save-controller.ts` 的崩溃备份恢复整篇替换带上它；
+- [x] 6.1d `src/editor-annotations.ts` 新增 `backupRestore` annotation，`src/save-controller.ts` 的崩溃备份恢复整篇替换带上它；
       图片粘贴的「先落盘、后插入」在插入被拒时给出说明（竞态，design.md §4）
+      `backupRestore`（`src/editor-annotations.ts`）由 `src/save-controller.ts` 的恢复整篇替换带上（兜底单测的豁免条覆盖）；贴图竞态：`pasteImage` 插入前若选区已是矩形 / 组合则不插、给 D1168，文件留作附件
 - [ ] 6.1b 拖放：矩形 / 组合形状上阻止 `dragstart`；落点在 grid cell 内的 `drop` 按 cell 内粘贴口径处置
 - [ ] 6.1c 结构后置校验：dispatch 前用同一 lezer GFM 解析器重新解析结果源码里该表所在的块并逐格比对；无首尾管道的行首格 / 末格被清空
       时按裁决点 10 的结论处置（推荐项：只给该行补对应一侧的竖线，再校验）；仍不通过则整次拒绝并提示
