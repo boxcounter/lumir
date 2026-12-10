@@ -347,6 +347,41 @@ test.describe("指针（tasks 5.1）", () => {
     expect(s.selected).toEqual([]);
     expect(s.doc).toBe(PD);
   });
+
+  // 评审 r1-delta4 R5-P2-1：空 cell 上的按下曾被整个接管（preventDefault + 落折叠光标），从空 cell 起拖选与 ⇧ 点击空 cell
+  // 都被吃成一个折叠光标。合同：「键盘与指针」段——单击落点在松开时补正，拖选与 ⇧ 点击照常成 cell 矩形。
+  test("从空 cell 起拖选到相邻格：形成两格矩形（不被空 cell 单击落点吃掉）；文档不变", async ({ page }) => {
+    await openDoc(page, PD);
+    const e = await center(page, 2, 0);
+    const n = await center(page, 2, 1);
+    await page.mouse.move(e.x, e.y);
+    await page.mouse.down();
+    await page.mouse.move((e.x + n.x) / 2, e.y, { steps: 4 });
+    await page.mouse.move(n.x, n.y, { steps: 4 });
+    await page.mouse.up();
+    const s = await snap(page);
+    expect(s.selected).toEqual(["0:2:0", "0:2:1"]);
+    expect(s.doc).toBe(PD);
+    expect(geometryProblems(s)).toEqual([]);
+  });
+
+  test("⇧ 点击空 cell：从原 anchor（cx 格内）扩选成两行一列矩形，anchor 不丢；文档不变", async ({ page }) => {
+    await openDoc(page, PD);
+    const c = await center(page, 1, 0);
+    await page.mouse.click(c.x, c.y);
+    const anchor = (await snap(page)).anchor;
+    const cx = PD.indexOf("cx");
+    expect(anchor).toBeGreaterThanOrEqual(cx - 1);
+    expect(anchor).toBeLessThanOrEqual(cx + 3);
+    const e = await center(page, 2, 0);
+    await page.keyboard.down("Shift");
+    await page.mouse.click(e.x, e.y);
+    await page.keyboard.up("Shift");
+    const s = await snap(page);
+    expect(s.anchor).toBe(anchor);
+    expect(s.selected).toEqual(["0:1:0", "0:2:0"]);
+    expect(s.doc).toBe(PD);
+  });
 });
 
 
