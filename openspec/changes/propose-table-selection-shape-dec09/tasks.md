@@ -225,9 +225,14 @@
       `logical-line-selection-nov30.spec.ts` 的「表格行沿用 ⌃N 的表格路由」用例：落点断言保留，补形状断言（两格整格着色、同一列、表格行上无线性选中带），两引擎绿（`group7/targets-after.log`）
 - [x] 7.4 `tests/visual/scenes/m285-selection-layer.spec.ts`：线性逐字符合同不变，补「表格行上无线性带」一条
       `m285-selection-layer.spec.ts` 新增一条：跨整表的线性选区段落部分仍由选区层逐字着色、表格行上 0 条线性带、四格整格着色；线性逐字符的既有用例原样全绿（`group7/targets-after.log`）
-- [ ] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望，逐条改准。检索串按文件的真实写法（r1 P2-2：
+- [x] 7.5 回扫全部视觉 / 单测 / 验收场景里对「跨 cell 选区按源码删除」的期望，逐条改准。检索串按文件的真实写法（r1 P2-2：
       旧串匹配不到 `anchor: 2, head: 32` 这种写法）：`rg -n 'Qd \||\| Q\|\\n|"\| \|\\n"|anchor: (2|26|30|32), head: (2|26|30|32)|\[(2|26|30|32), ?(2|26|30|32)\)' tests scripts/acceptance`，
       外加 `rg -n 'compositionstart' tests/visual/scenes` 里落在表格 fixture 上的用例；命中清单记进本条。该检索串在 tip 上实测命中 30 处（含 composer 单测与非表格用例等噪声），逐条判定后才改，不按命中批量替换
+      命中清单（2026-12-10，tip 903e4614 后）：`tests/unit/composer-inline-cards.test.ts`、`tests/unit/composer-nav.test.ts` 共 10 处 `anchor: 2, head: 2`（composer 光标，非表格，噪声）；
+      `tests/unit/editing-oracle-model.ts` 一处旧注释「表格 cell 选区 [26,30) → `| \nd |`」（已改，7.2）；`tests/visual/scenes/markdown-editing-stability.spec.ts` 的 :619（折叠光标列内键入 `| c | Qd |`，非跨 cell，保留）与
+      :727–749、:808–826 全部（已迁移，7.1）。`compositionstart` 检索落在表格 fixture 上的：editor-transition-matrix / editing-oracle（随 7.2 的模型改准后两引擎绿）、markdown-editing-stability（7.1 已反转）、
+      本 change 自己的两份场景；其余 11 个文件（harness / composer / wikilink / 列表 / 选择器）不在表格上。`scripts/acceptance` 里的 `| Q |\n` 写法检索串没有命中（场景里是 YAML 双引号串），按文件逐个读：
+      266 W2 与 266p 三轮 W2 已在 8.1 / 8.1a 改准。另：`tests/visual/scenes/table-foundation-v2.spec.ts:227` 断言渲染文本含 `a\|b`——评审 r1 P2-2 裁定 B 后改为渲染 `a|b`、源码仍是 `\|`
 
 ## 8. 真机验收场景
 
