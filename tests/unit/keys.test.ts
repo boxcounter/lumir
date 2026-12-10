@@ -936,6 +936,715 @@ test("快速打开命令可由 [keys] 重绑 / 解绑（默认键位单段无空
 });
 
 // ---------------------------------------------------------------------------
+// 左栏开关（M631，change add-sidebar-resize-hide-and-root-create）——默认键位 ⌘B 的 token
+// 形态、作用域 global、可重绑 / 解绑
+// ---------------------------------------------------------------------------
+
+test("侧栏开关命令：⌘B 的 token 形态、作用域 global、不在默认不绑键清单里", () => {
+  assert.ok(commandIds.includes("view.toggle-sidebar"), "view.toggle-sidebar 不在 COMMAND_IDS");
+  assert.ok(
+    !editorCommandIds.includes("view.toggle-sidebar"),
+    "落在 editor 组会让作用域派生成 editor；侧栏开关必须是 global（焦点在编辑器 / 文件树 / composer 都要命中）",
+  );
+  assert.equal(scopeOfCommand("view.toggle-sidebar"), "global");
+  // 事件侧与表内必须同 token：真实 ⌘B 的 key 是 "b"（无 Shift），不含 Alt ⇒ 按字符判定。
+  const event = { key: "b", code: "KeyB", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false };
+  const token = normalizeKey("Cmd-b");
+  assert.equal(keyToken(event), token, "⌘B 的事件 token 与表内写法必须相等");
+  assert.equal(token, "Cmd-B", "归一后单字符键名大写（表内写 Cmd-b、事件 key 是 b，两边归一到 Cmd-B）");
+  const binding = KEY_BINDINGS.find((item) => normalizeKey(item.key) === token);
+  assert.equal(binding?.command, "view.toggle-sidebar");
+  assert.equal(binding?.scope, "global");
+  assert.ok(docTextOf(binding).length > 0, "绑定必须带来由说明（表即文档）");
+  // 面板的「全局」组成员来自 NON_TAB_GLOBAL_COMMAND_IDS；本命令必须在里面（键位面板可查）。
+  assert.ok(
+    (NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("view.toggle-sidebar"),
+    "不在 NON_TAB_GLOBAL_COMMAND_IDS（面板全局组的成员来源）里",
+  );
+  // 三条冲突来源的核实结论要能在来由里读到（表即文档的口径）。
+  assert.ok(docTextOf(binding).includes("表内"));
+  assert.ok(docTextOf(binding).includes("muda") || docTextOf(binding).includes("原生菜单"));
+  assert.ok(docTextOf(binding).includes("macOS"));
+  assert.ok(
+    !KEYLESS_COMMAND_IDS.includes("view.toggle-sidebar"),
+    "该命令默认有绑定，MUST NOT 登记为默认不绑键",
+  );
+  // 反向输入（REVIEW.md「断言等价于子串」条）：Ctrl-b 是编辑器作用域的 cursor-backward，
+  // 与 ⌘B 不是同一物理组合——两条绑定归一后 MUST NOT 相等。
+  assert.notEqual(normalizeKey("Ctrl-b"), token, "⌘B 与 ⌃B 必须是两条互不干扰的绑定");
+});
+
+test("侧栏开关命令可由 [keys] 重绑 / 解绑（默认键位单段无空白）", () => {
+  assert.ok(!/\s/.test("Cmd-b"), "默认键位含空白会让用户无法重绑（chord 本版不支持）");
+  const rebound = applyKeyOverrides({ "Ctrl-;": "view.toggle-sidebar" });
+  assert.deepEqual(rebound.warnings, []);
+  // 重绑只换「键 → 命令」的对应，命令仍有绑定；⌘B 不再指向它。
+  const moved = rebound.bindings.find((binding) => normalizeKey(binding.key) === "Ctrl-;");
+  assert.equal(moved?.command, "view.toggle-sidebar");
+  assert.equal(moved?.scope, "global");
+  assert.equal(
+    rebound.bindings.find((binding) => normalizeKey(binding.key) === "Cmd-b"),
+    undefined,
+    "重绑后 ⌘B 不再触发切换",
+  );
+  // 解绑：⌘B 无操作，且该命令在生效表里没有绑定（键位面板据此显示未绑定）。
+  const unbound = applyKeyOverrides({ "Cmd-b": null });
+  assert.deepEqual(unbound.warnings, []);
+  assert.equal(
+    unbound.bindings.find((binding) => binding.command === "view.toggle-sidebar"),
+    undefined,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 跳转到行（M281，change goto-line-command）
+// ---------------------------------------------------------------------------
+
+test("跳转到行命令：⌥G 的 token 形态（含 Alt 按物理键）、作用域 editor、有绑定不在默认不绑键清单", () => {
+  assert.ok(commandIds.includes("editor.goto-line"), "editor.goto-line 不在 COMMAND_IDS");
+  assert.ok(
+    editorCommandIds.includes("editor.goto-line"),
+    "落在内核组 = 作用域派生成 editor：命令改的是编辑器光标与滚动，焦点在浮层 / 左栏里时不该命中（与 ⌃N 一族同边界）",
+  );
+  // 事件侧与表内必须同 token：真机 ⌥G 的 `key` 是 Alt 层替换出来的 "©"（macOS US 布局），
+  // 只有 `code`（KeyG）能判别用户按的键——表内因此 MUST 写 `Alt-KeyG`。
+  const event = { key: "©", code: "KeyG", metaKey: false, ctrlKey: false, altKey: true, shiftKey: false };
+  const token = normalizeKey("Alt-KeyG");
+  assert.equal(keyToken(event), token, "⌥G 的事件 token 与表内写法必须相等（写 Alt-g 会永久不命中）");
+  assert.equal(token, "Alt-KeyG");
+  const binding = KEY_BINDINGS.find((item) => normalizeKey(item.key) === token);
+  assert.equal(binding?.command, "editor.goto-line");
+  assert.equal(binding?.scope, "editor");
+  assert.ok(docTextOf(binding).length > 0, "绑定必须带来由说明（表即文档）");
+  // 三条独立来源的核实结论要写进 doc（表即文档的口径，不写在别处）
+  assert.ok(docTextOf(binding).includes("表内"));
+  assert.ok(docTextOf(binding).includes("原生菜单"));
+  assert.ok(docTextOf(binding).includes("macOS"));
+  assert.ok(
+    !KEYLESS_COMMAND_IDS.includes("editor.goto-line"),
+    "该命令默认有绑定，MUST NOT 登记为默认不绑键",
+  );
+  // 与同族的 ⌥ 系键位是不同的 token（防止「表内已存在该键」的误判）
+  for (const neighbor of ["Alt-KeyV", "Alt-KeyD", "Alt-KeyB", "Alt-KeyF"]) {
+    assert.notEqual(normalizeKey(neighbor), token);
+  }
+});
+
+test("跳转到行命令可由 [keys] 重绑 / 解绑（默认键位单段无空白）", () => {
+  assert.ok(!/\s/.test("Alt-KeyG"), "默认键位含空白会让用户无法重绑（chord 本版不支持）");
+  // 重绑：⌃J → editor.goto-line（作用域仍由命令清单派生成 editor，不随配置漂移）
+  const rebound = applyKeyOverrides({ "Ctrl-j": "editor.goto-line" });
+  assert.deepEqual(rebound.warnings, []);
+  const moved = rebound.bindings.find((binding) => normalizeKey(binding.key) === "Ctrl-J");
+  assert.equal(moved?.command, "editor.goto-line");
+  assert.equal(moved?.scope, "editor");
+  // 未覆盖的默认绑定逐条保留（重绑只多一条新 token，不改动其余任何一条）
+  assert.equal(rebound.bindings.length, KEY_BINDINGS.length + 1);
+  for (const binding of KEY_BINDINGS) {
+    const kept = rebound.bindings.find((item) => normalizeKey(item.key) === normalizeKey(binding.key));
+    assert.equal(kept?.command, binding.command, `${binding.key} 的默认绑定被改动`);
+  }
+  // 解绑：⌥G 不再指向任何命令，该命令在生效表里随之没有绑定（键位面板据此显示未绑定）
+  const unbound = applyKeyOverrides({ "Alt-KeyG": null });
+  assert.deepEqual(unbound.warnings, []);
+  assert.equal(
+    unbound.bindings.find((binding) => normalizeKey(binding.key) === "Alt-KeyG"),
+    undefined,
+  );
+  assert.equal(
+    unbound.bindings.find((binding) => binding.command === "editor.goto-line"),
+    undefined,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 命令级命中条件（M240，KeymapContext.commandGate）
+// ---------------------------------------------------------------------------
+
+test("Keymap：命令级门为假时不消费事件、不执行命令；为真时照常", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  const bindings: KeyBinding[] = [
+    // 形态与 [keys] 覆盖产出的绑定一致：没有 when 字段（条件只能来自命令级门）。
+    { key: "Cmd-j", command: "table.toggle-fullscreen", scope: "global", docKey: "D259" },
+    { key: "Cmd-s", command: "document.save", scope: "global", docKey: "D259" },
+  ];
+  let hit = false;
+  new Keymap(bindings).attach(host.target, runtime, {
+    isEditorEvent: () => true,
+    commandGate: (command) => command !== "table.toggle-fullscreen" || hit,
+  });
+
+  // 命中条件不满足：不 preventDefault、不执行命令——事件原样留给原生路径
+  //（spec 的「命中条件不满足时不消费事件」scenario；条件本体在装配层，需要编辑器状态）。
+  const miss = keyEvent({ key: "j", metaKey: true });
+  host.fire(miss);
+  assert.equal(miss.defaultPrevented, false);
+  assert.deepEqual(runs, []);
+
+  // 门只管自己那条命令：别的命令不受影响
+  host.fire(keyEvent({ key: "s", metaKey: true }));
+  assert.deepEqual(runs, ["document.save"]);
+
+  // 命中：照常消费 + 执行
+  hit = true;
+  const ok = keyEvent({ key: "j", metaKey: true });
+  host.fire(ok);
+  assert.equal(ok.defaultPrevented, true);
+  assert.deepEqual(runs, ["document.save", "table.toggle-fullscreen"]);
+});
+
+test("Keymap：不传 commandGate 时行为与既有逐条一致（缺省恒真）", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  const bindings: KeyBinding[] = [{ key: "Cmd-j", command: "table.toggle-fullscreen", scope: "global", docKey: "D259" }];
+  new Keymap(bindings).attach(host.target, runtime, { isEditorEvent: () => true });
+
+  const event = keyEvent({ key: "j", metaKey: true });
+  host.fire(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(runs, ["table.toggle-fullscreen"]);
+});
+
+test("表格全屏命令：在全局命令清单里、默认不绑键、可经 [keys] 绑上并生效", () => {
+  assert.ok((COMMAND_IDS as readonly string[]).includes("table.toggle-fullscreen"));
+  assert.ok((NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("table.toggle-fullscreen"));
+  assert.ok(!(EDITOR_COMMAND_IDS as readonly string[]).includes("table.toggle-fullscreen"), "作用域必须派生为 global");
+  assert.ok(KEYLESS_COMMAND_IDS.includes("table.toggle-fullscreen"), "D3 裁决：默认不占物理组合");
+  assert.equal(
+    KEY_BINDINGS.find((binding) => binding.command === "table.toggle-fullscreen"),
+    undefined,
+    "默认表里 MUST NOT 有它的绑定（登记进默认不绑键清单即不得再带默认绑定）",
+  );
+  // 键位面板的「全局」组 = NON_TAB_GLOBAL_COMMAND_IDS ⇒ 未绑定时该行显示「未绑定」。
+  const rebound = applyKeyOverrides({ "Cmd-j": "table.toggle-fullscreen" });
+  assert.deepEqual(rebound.warnings, []);
+  const bound = rebound.bindings.find((binding) => binding.command === "table.toggle-fullscreen");
+  assert.equal(normalizeKey(bound?.key ?? ""), "Cmd-J");
+  assert.equal(bound?.scope, "global");
+});
+
+// ---------------------------------------------------------------------------
+// M277：代码块全屏与块级复制两条命令的登记（change code-block-fullscreen /
+// block-copy-affordance）
+// ---------------------------------------------------------------------------
+
+test("代码块全屏命令：全局作用域、默认不绑键、可经 [keys] 绑上并生效", () => {
+  assert.ok((COMMAND_IDS as readonly string[]).includes("code-block.toggle-fullscreen"));
+  assert.ok((NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("code-block.toggle-fullscreen"));
+  assert.ok(
+    !(EDITOR_COMMAND_IDS as readonly string[]).includes("code-block.toggle-fullscreen"),
+    "作用域必须派生为 global——遮罩持焦时「再执行一次关闭」必须可达（同 table.toggle-fullscreen）",
+  );
+  assert.ok(KEYLESS_COMMAND_IDS.includes("code-block.toggle-fullscreen"), "鼠标入口已有一条，键盘入口默认不占物理组合");
+  assert.equal(
+    KEY_BINDINGS.find((binding) => binding.command === "code-block.toggle-fullscreen"),
+    undefined,
+    "登记进默认不绑键清单即不得再带默认绑定",
+  );
+  const rebound = applyKeyOverrides({ "Cmd-j": "code-block.toggle-fullscreen" });
+  assert.deepEqual(rebound.warnings, []);
+  const bound = rebound.bindings.find((binding) => binding.command === "code-block.toggle-fullscreen");
+  assert.equal(normalizeKey(bound?.key ?? ""), "Cmd-J");
+  assert.equal(bound?.scope, "global");
+});
+
+test("块级复制命令：editor 作用域、默认不绑键，且命中条件不满足时不消费事件", () => {
+  assert.ok((COMMAND_IDS as readonly string[]).includes("block.copy"));
+  assert.ok((EDITOR_COMMAND_IDS as readonly string[]).includes("block.copy"), "作用域必须派生为 editor");
+  assert.ok(
+    !(NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes("block.copy"),
+    "复制没有「焦点在遮罩里」的第二种状态，MUST NOT 放权到 global",
+  );
+  assert.ok(KEYLESS_COMMAND_IDS.includes("block.copy"), "双击入口由 hover 复制钮承担，键盘入口默认不占物理组合");
+  assert.equal(
+    KEY_BINDINGS.find((binding) => binding.command === "block.copy"),
+    undefined,
+    "登记进默认不绑键清单即不得再带默认绑定",
+  );
+
+  // 命中条件（caret 在渲染为 grid 的表内 / 代码块内）落在装配层的命令级门：为假时事件不被消费。
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  const bindings: KeyBinding[] = [{ key: "Cmd-j", command: "block.copy", scope: "editor", docKey: "D259" }];
+  let hit = false;
+  new Keymap(bindings).attach(host.target, runtime, {
+    isEditorEvent: () => true,
+    commandGate: (command) => command !== "block.copy" || hit,
+  });
+
+  const miss = keyEvent({ key: "j", metaKey: true });
+  host.fire(miss);
+  assert.equal(miss.defaultPrevented, false, "命中条件不满足时不消费事件（原样留给原生路径）");
+  assert.deepEqual(runs, []);
+
+  hit = true;
+  const ok = keyEvent({ key: "j", metaKey: true });
+  host.fire(ok);
+  assert.equal(ok.defaultPrevented, true);
+  assert.deepEqual(runs, ["block.copy"]);
+});
+
+// ---------------------------------------------------------------------------
+// M319：pane.split / pane.other / pane.close 三条命令的默认键位
+//（change pane-system-split-view 分组 6.1；**Alex 节点 1 落槌 split=⌥S / other=⌥O / close=⌥W**，
+//  tasks.md 起草倾向的 ⌥S/⌥W/⌥O 顺序与落槌不同，以落槌为准；命令本体 M316 已进表）
+// ---------------------------------------------------------------------------
+
+const PANE_COMMAND_IDS = ["pane.split", "pane.other", "pane.close"] as const;
+/** 落槌键位：表内 token（物理键名形态——含 Alt 的组合按 `KeyboardEvent.code` 判定）。 */
+const PANE_BINDINGS: ReadonlyArray<[string, string]> = [
+  ["Alt-KeyS", "pane.split"],
+  ["Alt-KeyO", "pane.other"],
+  ["Alt-KeyW", "pane.close"],
+];
+
+test("pane.* 命令：默认绑 ⌥S/⌥O/⌥W、作用域 global、不再登记为默认不绑键", () => {
+  for (const command of PANE_COMMAND_IDS) {
+    assert.ok((COMMAND_IDS as readonly string[]).includes(command), `${command} 不在 COMMAND_IDS`);
+    assert.ok((NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes(command));
+    assert.ok(!(EDITOR_COMMAND_IDS as readonly string[]).includes(command), `${command} 作用域必须派生为 global`);
+    assert.ok(
+      !KEYLESS_COMMAND_IDS.includes(command),
+      `${command} M319 起有默认绑定，MUST NOT 登记为默认不绑键（清单与绑定表无交集）`,
+    );
+  }
+  for (const [key, command] of PANE_BINDINGS) {
+    const token = normalizeKey(key);
+    const binding = KEY_BINDINGS.find((item) => normalizeKey(item.key) === token);
+    assert.equal(binding?.command, command, `${key} 应绑定 ${command}（实际：${binding?.command}）`);
+    assert.equal(binding?.scope, "global", `${key} 的作用域应为 global（pane 是窗口级对象）`);
+    assert.ok(docTextOf(binding).length > 0, `${key} 的绑定必须带来由说明（表即文档）`);
+    // 三条独立来源的零冲突核对结论写进 doc（表即文档的口径，不写在别处）
+    assert.ok(docTextOf(binding).includes("表内"), `${key} 的 doc 应写明表内核对`);
+    assert.ok(docTextOf(binding).includes("原生菜单"), `${key} 的 doc 应写明原生菜单 accelerator 核对`);
+    assert.ok(docTextOf(binding).includes("macOS"), `${key} 的 doc 应写明 macOS 系统级核对`);
+    // 默认键位单段无空白 ⇒ 可经 [keys] 重绑 / 解绑（chord 本版不支持）
+    assert.ok(!/\s/.test(key), `${key} 含空白会让用户无法重绑`);
+  }
+});
+
+test("⌥S / ⌥O / ⌥W 的 token 形态：含 Alt 按物理键 code 判定，写 Alt-s 字符形态永不命中", () => {
+  // 真机 ⌥S / ⌥O / ⌥W：macOS 的 Alt 层把字符换成 ß / ø / ∑（e.key 认不出用户按的键），
+  // 只有 code（KeyS / KeyO / KeyW）能判别——表内因此 MUST 写 `Alt-KeyS` 一族。
+  const realEvents = [
+    { key: "ß", code: "KeyS", token: "Alt-KeyS", wrong: "Alt-S" },
+    { key: "ø", code: "KeyO", token: "Alt-KeyO", wrong: "Alt-O" },
+    { key: "∑", code: "KeyW", token: "Alt-KeyW", wrong: "Alt-W" },
+  ];
+  for (const { key, code, token, wrong } of realEvents) {
+    assert.equal(keyToken({ ...base, key, code, altKey: true }), token, `真机事件的 token 应为 ${token}`);
+    assert.equal(normalizeKey(token), token, `表内写法经归一仍是 ${token}`);
+    // 反向断言（REVIEW.md 「断言等价于子串」条）：字符形态与真机 token **必须不等**，否则这条判据没有区分度。
+    assert.notEqual(normalizeKey(wrong), token, `写 ${wrong} 的绑定永远不命中（静默失配）`);
+    // 该字符形态也不在表内——不是「漏实现」，是防回潮。
+    assert.equal(KEY_BINDINGS.find((item) => normalizeKey(item.key) === normalizeKey(wrong)), undefined);
+  }
+  // 无 code 的合成事件回落 e.key（字符形态）：与表内物理键形态是不同 token，不命中。
+  assert.equal(keyToken({ ...base, key: "s", altKey: true }), "Alt-S");
+  assert.notEqual(keyToken({ ...base, key: "s", altKey: true }), "Alt-KeyS");
+  // 与同族 ⌥ 键是不同的 token（防「表内已存在该键」的误判）
+  for (const neighbor of ["Alt-KeyV", "Alt-KeyD", "Alt-KeyB", "Alt-KeyF", "Alt-KeyG", "Alt-Backspace"]) {
+    for (const [key] of PANE_BINDINGS) {
+      assert.notEqual(normalizeKey(neighbor), normalizeKey(key), `${neighbor} 与 ${key} 应归一成不同 token`);
+    }
+  }
+});
+
+test("pane.* 命令可由 [keys] 重绑 / 解绑（默认键位单段无空白）", () => {
+  // 重绑：⌥S → pane.other（作用域仍由命令清单派生为 global，不随配置漂移）
+  const rebound = applyKeyOverrides({ "Alt-KeyS": "pane.other" });
+  assert.deepEqual(rebound.warnings, []);
+  const moved = rebound.bindings.find((binding) => normalizeKey(binding.key) === "Alt-KeyS");
+  assert.equal(moved?.command, "pane.other");
+  assert.equal(moved?.scope, "global");
+  // 未覆盖的默认绑定逐条保留
+  for (const [key, command] of PANE_BINDINGS) {
+    if (normalizeKey(key) === "Alt-KeyS") continue;
+    assert.equal(rebound.bindings.find((binding) => normalizeKey(binding.key) === normalizeKey(key))?.command, command);
+  }
+  // 解绑：⌥W 不再指向任何命令，pane.close 在生效表里随之没有绑定（键位面板据此显示未绑定）
+  const unbound = applyKeyOverrides({ "Alt-KeyW": null });
+  assert.deepEqual(unbound.warnings, []);
+  assert.equal(unbound.bindings.find((binding) => normalizeKey(binding.key) === "Alt-KeyW"), undefined);
+  assert.equal(unbound.bindings.find((binding) => binding.command === "pane.close"), undefined);
+});
+
+// ---------------------------------------------------------------------------
+// M447（change composer-emacs-nav）：text 面（文本面 = 编辑器内容区 或 harness composer）
+// ---------------------------------------------------------------------------
+
+test("text 面命令组：与 design §4 的键表逐条对应、作用域派生为 text、族外 editor 命令不放宽", () => {
+  const expected: string[] = [
+    // M627：全选进文本面（⌘A 在编辑器与 composer 两处都成立；它不是 Emacs 导航族成员，
+    // 但满足「两个文本面上同样成立的文本编辑命令」这一判据）。
+    "editor.select-all",
+    "editor.cursor-forward",
+    "editor.cursor-backward",
+    "editor.line-start",
+    "editor.line-end",
+    "editor.cursor-down",
+    "editor.cursor-up",
+    "editor.delete-char-forward",
+    "editor.delete-char-backward",
+    "editor.delete-word-forward",
+    "editor.delete-word-backward",
+    "editor.kill-line",
+    "editor.yank",
+    "editor.transpose-chars",
+    "editor.extend-char-forward",
+    "editor.extend-char-backward",
+    "editor.extend-line-down",
+    "editor.extend-line-up",
+    "editor.extend-line-start",
+    "editor.extend-line-end",
+    "editor.extend-word-forward",
+    "editor.extend-word-backward",
+  ];
+  // 清单逐条对应（缺一条即红）：顺序无关、集合相等。
+  assert.deepEqual([...COMPOSER_TEXT_COMMAND_IDS].sort(), [...expected].sort());
+  for (const id of COMPOSER_TEXT_COMMAND_IDS) {
+    assert.ok(commandIds.includes(id), `${id} 不在 COMMAND_IDS`);
+    assert.ok(editorCommandIds.includes(id), `${id} 应仍在编辑器命令组里（实现在 editor.ts）`);
+    assert.equal(scopeOfCommand(id), "text", `${id} 的作用域应派生为 text`);
+  }
+  // 族外的 editor 命令作用域不放宽（在 composer 内照旧不命中）。
+  for (const id of [
+    "editor.goto-line",
+    "editor.scroll-page-down",
+    "editor.scroll-page-up",
+    "editor.recenter",
+    "editor.keyboard-quit",
+    // M627：`editor.select-all` **不在此列**——它已进文本面（见上方 expected）。
+    "editor.undo",
+    "editor.redo",
+    "editor.list-indent",
+    "editor.list-outdent",
+    "block.copy",
+  ]) {
+    assert.equal(scopeOfCommand(id as CommandId), "editor", `${id} MUST NOT 被放宽到 text`);
+  }
+  // 表内：族内绑定全为 text；每条 text 面命令都有默认绑定（无孤儿）。
+  const textBindings = KEY_BINDINGS.filter((binding) => binding.scope === "text");
+  assert.ok(
+    textBindings.length >= COMPOSER_TEXT_COMMAND_IDS.length,
+    `text 面绑定数（${textBindings.length}）应 ≥ 命令数（${COMPOSER_TEXT_COMMAND_IDS.length}）——方向键与 ⌃N/⌃P 共用命令`,
+  );
+  for (const binding of textBindings) {
+    assert.ok(
+      (COMPOSER_TEXT_COMMAND_IDS as readonly string[]).includes(binding.command),
+      `${binding.key} 的 scope 是 text 但命令 ${binding.command} 不在 text 面命令组里`,
+    );
+  }
+  for (const id of COMPOSER_TEXT_COMMAND_IDS) {
+    assert.ok(
+      KEY_BINDINGS.some((binding) => binding.command === id),
+      `${id} 缺少默认绑定`,
+    );
+  }
+  // M447 补（r1 P2-1）：⌥Delete 是 ⌥D 的**另一个物理键形态**（前删词）——与 ⌥D 同命令、同
+  // `text` 作用域。不补这条绑定它会落空放行给原生路径（composer 内「词级 kill 不跨块」因此失去
+  // 模型层担保；design §4.5 / HC4.4 / 场景 144 三处都写明它进表）。
+  const altDelete = KEY_BINDINGS.find((binding) => normalizeKey(binding.key) === "Alt-Delete");
+  assert.equal(
+    altDelete?.command,
+    "editor.delete-word-forward",
+    "⌥Delete 应绑定 editor.delete-word-forward（与 ⌥D 同命令）",
+  );
+  assert.equal(altDelete?.scope, "text", "⌥Delete 的作用域应派生为 text");
+  assert.notEqual(
+    normalizeKey("Alt-Delete"),
+    normalizeKey("Alt-Backspace"),
+    "⌥Delete 与 ⌥⌫ 必须归一到不同 token（两个物理键）",
+  );
+});
+
+test("分发器：text 作用域在 composer 目标上命中，族外 editor 命令在 composer 内不命中、chrome 上都不命中", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  let inEditor = false;
+  let inComposer = false;
+  new Keymap().attach(host.target, runtime, {
+    isEditorEvent: () => inEditor,
+    isComposerEvent: () => inComposer,
+  });
+
+  // composer 内：族内键命中（⌃B）
+  inComposer = true;
+  const ctrlB = keyEvent({ key: "b", ctrlKey: true, target: { isContentEditable: true } });
+  host.fire(ctrlB);
+  assert.equal(ctrlB.defaultPrevented, true, "composer 内 text 面键应命中");
+  assert.deepEqual(runs, ["editor.cursor-backward"]);
+
+  // composer 内：族外 editor 命令不命中（⌥G = editor.goto-line）
+  const altG = keyEvent({ key: "©", code: "KeyG", altKey: true, target: { isContentEditable: true } });
+  host.fire(altG);
+  assert.equal(altG.defaultPrevented, false, "族外 editor 命令在 composer 内不命中（作用域不越界）");
+  assert.deepEqual(runs, ["editor.cursor-backward"]);
+
+  // composer 内：Tab（editor.list-indent）同样不命中
+  const tab = keyEvent({ key: "Tab", target: { isContentEditable: true } });
+  host.fire(tab);
+  assert.equal(tab.defaultPrevented, false, "Tab 归 editor 作用域，composer 内不命中");
+  assert.deepEqual(runs, ["editor.cursor-backward"]);
+
+  // chrome（既不在编辑器也不在 composer）上：text 面键不命中
+  inComposer = false;
+  const onChrome = keyEvent({ key: "b", ctrlKey: true, target: { tagName: "BUTTON" } });
+  host.fire(onChrome);
+  assert.equal(onChrome.defaultPrevented, false, "两个面都不在时不消费");
+  assert.deepEqual(runs, ["editor.cursor-backward"]);
+
+  // contentDOM 内：行为与今天逐条一致
+  inEditor = true;
+  const inEditorEvent = keyEvent({ key: "b", ctrlKey: true, target: { isContentEditable: true } });
+  host.fire(inEditorEvent);
+  assert.equal(inEditorEvent.defaultPrevented, true);
+  assert.deepEqual(runs, ["editor.cursor-backward", "editor.cursor-backward"]);
+});
+
+test("text 面命令可经 [keys] 重绑 / 解绑，作用域仍派生为 text", () => {
+  const rebound = applyKeyOverrides({ "Ctrl-j": "editor.cursor-forward" });
+  assert.deepEqual(rebound.warnings, []);
+  const moved = rebound.bindings.find((binding) => normalizeKey(binding.key) === "Ctrl-J");
+  assert.equal(moved?.command, "editor.cursor-forward");
+  assert.equal(moved?.scope, "text", "重绑后作用域仍由命令面派生（不随配置漂移）");
+  const unbound = applyKeyOverrides({ "Ctrl-f": null });
+  assert.deepEqual(unbound.warnings, []);
+  assert.equal(unbound.bindings.find((binding) => normalizeKey(binding.key) === "Ctrl-F"), undefined);
+  assert.equal(
+    unbound.bindings.find((binding) => binding.command === "editor.cursor-forward" && normalizeKey(binding.key) === "Ctrl-F"),
+    undefined,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// ⌘A 的输入面附加落面（change fix-text-input-select-all-nov26）
+//
+// 缺陷根因：⌘A 的落面只声明了 text 面的两处 CM 面（编辑器 / composer），浮层里的原生输入框
+// 不在其中。M627 起 Edit 菜单的预置 Select All 已让出加速键，原生路径也不再兜底——于是每个
+// 浮层各自就地 input.select()，文件树的内联重命名漏写，⌘A 静默落空。
+//
+// 本层守三件事：① 清单 ↔ 绑定表的双向对账（附加面只有一处派生）；② 分发器只在
+// `isTextInputEvent` 为真时把它落进原生输入宿主；③ 族内其余 text 命令**不**因这条附加面放宽。
+// ---------------------------------------------------------------------------
+
+test("输入面附加面：清单 ↔ 绑定表双向对账，只有 ⌘A 一条绑定带 inputHosts", () => {
+  assert.deepEqual(
+    [...NATIVE_INPUT_HOST_COMMAND_IDS],
+    ["editor.select-all"],
+    "附加面清单当前应只有全选（新增命令须先在本测试里写明理由）",
+  );
+  for (const id of NATIVE_INPUT_HOST_COMMAND_IDS) {
+    assert.ok(commandIds.includes(id), `${id} 不在 COMMAND_IDS`);
+    assert.ok(
+      (COMPOSER_TEXT_COMMAND_IDS as readonly string[]).includes(id),
+      `${id} 应仍在 text 面命令组里（附加面不改变作用域派生）`,
+    );
+    assert.equal(scopeOfCommand(id), "text", `${id} 的作用域仍是 text（第四种作用域不在本 change 的面上）`);
+    assert.equal(coversNativeInputHosts(id), true);
+  }
+  const flagged = KEY_BINDINGS.filter((binding) => binding.inputHosts === true);
+  assert.deepEqual(
+    flagged.map((binding) => binding.command),
+    [...NATIVE_INPUT_HOST_COMMAND_IDS],
+    "inputHosts 的绑定集合与清单不一致（绑定表 MUST NOT 手写这个标记）",
+  );
+  for (const binding of KEY_BINDINGS) {
+    if (binding.inputHosts === true) {
+      assert.equal(normalizeKey(binding.key), "Cmd-A", "附加面当前只挂在 ⌘A 上");
+      assert.equal(binding.command, "editor.select-all");
+    }
+  }
+  // 族内其余命令不得被这条附加面捎上：它们实现作用于编辑器文档，落进输入框会抢原生编辑语义。
+  for (const id of COMPOSER_TEXT_COMMAND_IDS) {
+    if ((NATIVE_INPUT_HOST_COMMAND_IDS as readonly string[]).includes(id)) continue;
+    assert.equal(coversNativeInputHosts(id), false, `${id} MUST NOT 覆盖原生输入宿主`);
+  }
+});
+
+test("isTextEntryHost：整值可选的 input / textarea / contenteditable 为真，其余控件与日期时间族为假", () => {
+  // 判据是「`.select()` 是否真的选中整值」，不是「是不是 input」。真实浏览器（Chromium 151）实测：
+  // number / email 的 selectionStart 为 null、setSelectionRange 抛 InvalidStateError，但 .select()
+  // 之后键入整段替换；date / time / month / week / datetime-local 的 .select() 静默无效（之后
+  // 键入仍按段编辑）——它们必须落在 false，否则 ⌘A 会被吞掉却什么都不做。
+  for (const target of [
+    { tagName: "INPUT" },
+    { tagName: "input", type: "text" },
+    { tagName: "INPUT", type: "search" },
+    { tagName: "INPUT", type: "tel" },
+    { tagName: "INPUT", type: "url" },
+    { tagName: "INPUT", type: "password" },
+    { tagName: "INPUT", type: "number" },
+    { tagName: "INPUT", type: "email" },
+    { tagName: "TEXTAREA" },
+    { tagName: "textarea" },
+    { isContentEditable: true },
+    { tagName: "SPAN", isContentEditable: true },
+  ]) {
+    assert.equal(isTextEntryHost(target), true, `${JSON.stringify(target)} 应判为文本输入宿主`);
+  }
+  for (const target of [
+    { tagName: "INPUT", type: "checkbox" },
+    { tagName: "INPUT", type: "radio" },
+    { tagName: "INPUT", type: "range" },
+    { tagName: "INPUT", type: "file" },
+    { tagName: "INPUT", type: "button" },
+    { tagName: "INPUT", type: "hidden" },
+    { tagName: "INPUT", type: "date" },
+    { tagName: "INPUT", type: "time" },
+    { tagName: "INPUT", type: "month" },
+    { tagName: "INPUT", type: "week" },
+    { tagName: "INPUT", type: "datetime-local" },
+    { tagName: "BUTTON" },
+    { tagName: "DIV" },
+    { isContentEditable: false },
+    null,
+    undefined,
+    "input",
+  ]) {
+    assert.equal(isTextEntryHost(target), false, `${JSON.stringify(target)} MUST NOT 判为文本输入宿主`);
+  }
+  // 日期 / 时间族不是「文本输入宿主」，但仍是「可编辑宿主」（打字键守卫的口径不变）。
+  assert.equal(isEditableHost({ tagName: "INPUT", type: "date" }), true);
+  assert.equal(isTextEntryHost({ tagName: "INPUT", type: "date" }), false);
+  // 与打字键守卫的判据分界：勾选框也是「可编辑宿主」（守卫照旧让位），但不是「文本输入宿主」。
+  assert.equal(isEditableHost({ tagName: "INPUT", type: "checkbox" }), true);
+  assert.equal(isTextEntryHost({ tagName: "INPUT", type: "checkbox" }), false);
+});
+
+test("分发器：⌘A 在原生输入宿主内命中并消费；族内其余 text 命令不因附加面放宽", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  let inEditor = false;
+  let inComposer = false;
+  let onTextInput = false;
+  new Keymap().attach(host.target, runtime, {
+    isEditorEvent: () => inEditor,
+    isComposerEvent: () => inComposer,
+    isTextInputEvent: () => onTextInput,
+  });
+
+  // 重命名输入框（原生 input）持焦：⌘A 命中、消费、走同一条命令。
+  onTextInput = true;
+  const onRename = keyEvent({ key: "a", metaKey: true, target: { tagName: "INPUT" } });
+  host.fire(onRename);
+  assert.equal(onRename.defaultPrevented, true, "输入框里的 ⌘A 必须由本层消费（原生路径已无兜底）");
+  assert.deepEqual(runs, ["editor.select-all"]);
+
+  // 同一条附加面上的**族内其余命令**不命中：⌃F 在输入框里归原生 caret，不能被编辑器命令抢走。
+  const ctrlF = keyEvent({ key: "f", ctrlKey: true, target: { tagName: "INPUT" } });
+  host.fire(ctrlF);
+  assert.equal(ctrlF.defaultPrevented, false, "⌃F 在原生输入框里仍归原生路径");
+  assert.deepEqual(runs, ["editor.select-all"]);
+
+  // 焦点不在任何文本面（按钮 / 树行）：⌘A 不消费——全局 Select All MUST NOT 抢错焦点。
+  onTextInput = false;
+  const onButton = keyEvent({ key: "a", metaKey: true, target: { tagName: "BUTTON" } });
+  host.fire(onButton);
+  assert.equal(onButton.defaultPrevented, false, "非文本面上的 ⌘A 不消费");
+  assert.deepEqual(runs, ["editor.select-all"]);
+
+  // 编辑器 / composer 两面照旧命中（附加面不是它们的替代品）。
+  inEditor = true;
+  const inEditorEvent = keyEvent({ key: "a", metaKey: true, target: { isContentEditable: true } });
+  host.fire(inEditorEvent);
+  assert.equal(inEditorEvent.defaultPrevented, true);
+  assert.deepEqual(runs, ["editor.select-all", "editor.select-all"]);
+
+  inEditor = false;
+  inComposer = true;
+  const inComposerEvent = keyEvent({ key: "a", metaKey: true, target: { isContentEditable: true } });
+  host.fire(inComposerEvent);
+  assert.equal(inComposerEvent.defaultPrevented, true);
+  assert.deepEqual(runs, ["editor.select-all", "editor.select-all", "editor.select-all"]);
+
+  // 组合期：分发器在作用域判定之前就让路（不改选中、不消费），与两条浮层的旧就地分支同口径。
+  inComposer = false;
+  onTextInput = true;
+  const composing = keyEvent({ key: "a", metaKey: true, isComposing: true, target: { tagName: "INPUT" } });
+  host.fire(composing);
+  assert.equal(composing.defaultPrevented, false, "组合期 ⌘A 归输入法 / 原生路径");
+  assert.deepEqual(runs, ["editor.select-all", "editor.select-all", "editor.select-all"]);
+});
+
+test("分发器：没有 isTextInputEvent 实现时附加面不生效（既有替换件逐条不变）", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  new Keymap().attach(host.target, runtime, { isEditorEvent: () => false });
+  const event = keyEvent({ key: "a", metaKey: true, target: { tagName: "INPUT" } });
+  host.fire(event);
+  assert.equal(event.defaultPrevented, false);
+  assert.deepEqual(runs, []);
+});
+
+test("[keys] 覆盖：绑到 editor.select-all 的键同样带附加面，绑走的键丢掉附加面", () => {
+  const rebound = applyKeyOverrides({ "Cmd-j": "editor.select-all" });
+  assert.deepEqual(rebound.warnings, []);
+  const moved = rebound.bindings.find((binding) => normalizeKey(binding.key) === "Cmd-J");
+  assert.equal(moved?.command, "editor.select-all");
+  assert.equal(moved?.scope, "text", "作用域仍由命令派生");
+  assert.equal(moved?.inputHosts, true, "附加面随命令派生：换一个键绑全选，原生输入宿主里照样命中");
+
+  // 反向：把 ⌘A 改绑到族内普通命令，附加面必须消失（否则原生输入框里的 ⌘A 会被那条命令吃掉）。
+  const stolen = applyKeyOverrides({ "Cmd-a": "editor.cursor-forward" });
+  assert.deepEqual(stolen.warnings, []);
+  const cmdA = stolen.bindings.find((binding) => normalizeKey(binding.key) === "Cmd-A");
+  assert.equal(cmdA?.command, "editor.cursor-forward");
+  assert.equal(cmdA?.inputHosts, undefined, "非附加面命令 MUST NOT 带 inputHosts");
+  // 原绑定被覆盖后，表里不再有第二条指向 editor.select-all 的键（一个 token 一条绑定不受影响）。
+  assert.equal(stolen.bindings.filter((binding) => binding.command === "editor.select-all").length, 0);
+});
+
+test("Keymap：workspaceCommandsBlocked 阻断已绑定命令（首启模式），非绑定键仍透传", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  const bindings: KeyBinding[] = [
+    { key: "Cmd-,", command: "app.settings-open", scope: "global", docKey: "D865" },
+    { key: "Cmd-Shift-A", command: "harness.toggle", scope: "global", docKey: "D345" },
+    { key: "Cmd-/", command: "app.describe-bindings", scope: "global", docKey: "D303" },
+  ];
+  let blocked = true;
+  const context = {
+    isEditorEvent: () => false,
+    workspaceCommandsBlocked: () => blocked,
+  };
+  const detach = new Keymap(bindings).attach(host.target, runtime, context);
+
+  for (const event of [
+    keyEvent({ key: ",", metaKey: true }),
+    keyEvent({ key: "A", metaKey: true, shiftKey: true }),
+    keyEvent({ key: "/", metaKey: true }),
+  ]) {
+    host.fire(event);
+    assert.equal(event.defaultPrevented, true, "已绑定命令在首启闸门下应被消费");
+  }
+  assert.deepEqual(runs, [], "首启闸门下不得执行任何工作区命令");
+
+  // 非绑定键（Tab 只命中 editor 作用域、非编辑器事件）不被闸门误拦。
+  const tab = keyEvent({ key: "Tab" });
+  host.fire(tab);
+  assert.equal(tab.defaultPrevented, false);
+  assert.deepEqual(runs, []);
+
+  // [keys] 重绑后重装的表共用同一个 context：同样被闸门挡住。
+  detach();
+  const rebound = applyKeyOverrides({ "Cmd-,": "toc.toggle" }).bindings;
+  const detachRebound = new Keymap(rebound).attach(host.target, runtime, context);
+  const reboundEvent = keyEvent({ key: ",", metaKey: true });
+  host.fire(reboundEvent);
+  assert.equal(reboundEvent.defaultPrevented, true);
+  assert.deepEqual(runs, [], "重绑后的分发器也必须受闸门约束");
+  detachRebound();
+
+  // 非首启：同一组键恢复原行为（闸门只在启动面首启模式在场时为真）。
+  blocked = false;
+  const normal = new Keymap(bindings).attach(host.target, runtime, context);
+  host.fire(keyEvent({ key: ",", metaKey: true }));
+  assert.deepEqual(runs, ["app.settings-open"]);
+  normal();
+
+});
 
 // ---------------------------------------------------------------------------
 // change propose-table-selection-shape-dec09 tasks 4.2：⇧ 方向键的四条表格扩选命令
