@@ -196,7 +196,9 @@
 - [x] 6.4 复制 / 剪切：TSV（格值里的字面 Tab 换成空格）+ `<table>`（格内为 HTML 转义后的源码纯文本）；跨边界组合按源码顺序拼接
       `tableInputHandlers.copy / cut`：矩形 `text/plain` = TSV（`\|` 还原、字面 Tab 换空格）、`text/html` = 同形 `<table>`；组合按源码顺序拼接；剪切 = 复制 + 清空、一个撤销步，只读只复制。
       单测 `shapeClipboard` + 视觉「复制 / 剪切」两引擎
-- [ ] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——**待原生终判**：266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收
+- [x] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——**待原生终判**：266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收
+      `collapseShapeForComposition`（keydown 229 与 `compositionstart` 两个挂点，先于输入法取得插入点）：编辑核 `type ""` 收拢、`isolateHistory` 起新事件、`input.type.compose.start`，随后的 `input.type.compose`
+      按 CM history 口径并进同一撤销步；组合以空串结束且文档仍是收拢后的样子时 `undo` 撤回收拢。合成序列视觉两引擎（收拢落点、取消撤回）；**提交位置、收拢 + 提交一个撤销步、真实取消仍待 266r 人工段 N1–N4 与 Alex 的真实输入法终判**
 - [ ] 6.6 每个动作一个撤销步；只读会话全部不改文档
 
 ## 7. 既有测试迁移（期望写的是被推翻的行为，逐条改准）
