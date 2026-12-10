@@ -111,6 +111,6 @@ head/anchor ≠ 35（单击被 ignoreEvent 忽略、CM 选区停在初始位置�
 
 - AX 不暴露光标/选区（KimiCU AX 输出），选区读数只靠 editorWitness；AX 焦点断言 `focused: AXTextArea`
   只证明正文持有焦点，不证明光标进了该 cell。
-- 空 cell 在 AX 里是 `AXCell (空单元格)`（EmptyTableCellWidget 的 aria-label D210），但 DSH 驱动不给它 bbox；
+- 空 cell 在 AX 里是 `AXCell (空单元格)`（cell 元素自身的 aria-label D210；2026-12-10 起非零宽空 cell 是 cell 自己的 mark，见 266f），但 DSH 驱动不给它 bbox；
   故用 AXTable 节点（有 bbox）按相对位置点数据行首格（dx=0.3 dy=0.75，与 266c 点数据行同一落点）。
 - 自包含：fixture 用 table-fullscreen.md（master 与本分支都有）作 open 锚点，判据内容由 vaultWrite 全量覆写。
