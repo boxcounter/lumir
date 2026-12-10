@@ -25,6 +25,11 @@
 // （不进 max），整轮最多重测 1 次（合计 ≤ MAX_ATTEMPTS 轮）；两轮都污染则以 reason=contaminated
 // 非零退出，且**不写**门禁结果文件——check-thresholds 因此报「结果缺失」而不是「超阈」。
 //
+// 不可测读数护栏（2026-12-10，假绿现场：归因不到进程时 max=0.00MB，0 < 250 直接通过）：
+// 样本 RSS 合计 ≤ 0 / 非有限，或样本里没有 app 主进程（采样前已退出 / ps 表漏项）都不可当读数——
+// 与污染轮同路径整轮丢弃（重测 1 次；连续不可测则非零退出且不写结果文件）。attribute() 也只在
+// 主进程真实存在于进程表时才把它计入 appPids，日志不再把缺失进程数报成 1。
+//
 // 残余风险：① 本 app 的 helper 若在 app 退出后仍存活 >5s（罕见）会被误排除，读数偏低；
 // ② 外来 helper 若在 earlyWindow 内出现（早到），计数/集合判据仍会把它当成本 app 的——存活检查
 // 判它「无法判别」⇒ 整轮污染（保守，不洗绿）；③ **baseline 差集仍是 pid-only**：启动前已存在的
@@ -235,8 +240,10 @@ export function attribute(table, rootPid, webkitBaseline) {
     if (!children.has(p.ppid)) children.set(p.ppid, []);
     children.get(p.ppid).push(p.pid);
   }
+  // 主进程必须真实存在于进程表才算被归因：spawn 后进程已退出 / ps 漏项时，仅凭 rootPid 起 BFS
+  // 会得到「1 个进程、RSS 0」的假归因（2026-12-10 假绿现场），日志与读数都会跟着撒谎。
   const appPids = new Set();
-  const stack = rootPid === undefined ? [] : [rootPid];
+  const stack = rootPid === undefined || !byId.has(rootPid) ? [] : [rootPid];
   while (stack.length) {
     const pid = stack.pop();
     if (appPids.has(pid)) continue;
@@ -257,6 +264,26 @@ export function attribute(table, rootPid, webkitBaseline) {
     helperRssKB,
     processes: toProcessDetails(pids.map((pid) => byId.get(pid)).filter(Boolean)),
   };
+}
+
+/**
+ * 单样本可测性判据（纯函数）：不可测的读数不得进入阈值比较。
+ * - zero-reading：mb 非有限或 ≤ 0——活着的 app 与 helper 的 RSS 合计不可能为 0，而 0 在
+ *   `value < threshold` 的绝对门禁里恒过（2026-12-10 的假绿形态：归因不到进程 → 0.00MB → PASS）；
+ * - app-unattributed：样本 processes 里没有 app 主进程（采样前已退出 / ps 表漏项）。attribute()
+ *   只在主进程真实存在时才把它计入 pids，这种样本的读数同样不可信。
+ * 返回违规列表（空 = 可测）。生产接线必须传 appPid；夹具测试不传时只查 zero-reading。
+ */
+export function sampleInvalidReasons(sample, appPid) {
+  const reasons = [];
+  const mb = sample?.mb;
+  if (!Number.isFinite(mb) || mb <= 0) {
+    reasons.push({ kind: "zero-reading", detail: { mb: Number.isFinite(mb) ? mb : null } });
+  }
+  if (appPid !== undefined && !(sample?.processes ?? []).some((p) => p.pid === appPid)) {
+    reasons.push({ kind: "app-unattributed", detail: { appPid } });
+  }
+  return reasons;
 }
 
 /**
@@ -452,6 +479,7 @@ async function measureRound({ attempt, bin, spawnEnv, previousAppHelperIdentitie
     readyElapsedMs,
     survivors,
     staleHelperPids: leftoverHelperPids,
+    appPid,
   });
   for (let i = 0; i < round.samples.length; i++) {
     if (round.samples[i] === samples[i]) continue;
@@ -497,11 +525,21 @@ export function assessRound({
   readyElapsedMs = 0,
   survivors = [],
   staleHelperPids = [],
+  appPid,
 }) {
   const earlyWindowMs = Math.max(EARLY_WINDOW_MS, readyElapsedMs + READY_MARGIN_MS);
   const classified = classifyForeignHelpers({ helpers: unionHelpers, appStartMs, earlyWindowMs, survivors });
   const adjusted = samples.map((sample) => excludeForeignHelpers(sample, classified.foreign));
   const roundReasons = [];
+  // 采样一个都没拿到 / 单个样本不可测 —— 都是测量问题，与污染轮同路径整轮丢弃（不写结果文件）。
+  if (samples.length === 0) {
+    roundReasons.push({ sample: null, kind: "no-samples", detail: {} });
+  }
+  samples.forEach((sample, i) => {
+    for (const reason of sampleInvalidReasons(sample, appPid)) {
+      roundReasons.push({ sample: i + 1, ...reason });
+    }
+  });
   if (classified.unexplainedSurvivors.length > 0) {
     roundReasons.push({
       sample: null,
@@ -516,7 +554,11 @@ export function assessRound({
       detail: { helperPids: classified.unparsableHelpers.map((p) => p.pid).sort((a, b) => a - b) },
     });
   }
-  const evaluation = evaluateRound(adjusted, { staleHelperPids, extraReasons: roundReasons });
+  // evaluateRound 对空样本会抛错；不可测本身已经是拒绝理由，这里直接构造同等形状的判定。
+  const evaluation =
+    adjusted.length === 0
+      ? { contaminated: true, reasons: roundReasons }
+      : evaluateRound(adjusted, { staleHelperPids, extraReasons: roundReasons });
   const last = samples.at(-1);
   const lastLstartByPid = new Map((last?.processes ?? []).map((p) => [p.pid, p.lstart]));
   const foreignKeys = new Set(classified.foreign.map(identityKey));

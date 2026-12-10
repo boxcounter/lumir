@@ -91,6 +91,28 @@ for (const [metric, cfg] of Object.entries(metrics)) {
   const value = result[statKey];
   const unit = result.unit;
 
+  // 读数有效性（2026-12-10 假绿）：0 / 非有限值不是「很好的成绩」，而是没测到东西——
+  // resident-memory 归因不到进程时 max=0.00MB，`0 < 250` 直接判「通过」。测量问题一律 fail
+  // （reason=invalid-reading），不得当 pass 或 skip（skip 是「本次弃权但读数仍进基线」，
+  // 无效读数不该进基线）。memory.mjs 侧已拒绝不写无效读数，这里是门禁侧的最后一道防线。
+  if (!Number.isFinite(value) || value <= 0) {
+    violations++;
+    record(metric, {
+      status: "fail",
+      reason: "invalid-reading",
+      mode,
+      gate: statKey,
+      value: Number.isFinite(value) ? value : null,
+      unit,
+    });
+    console.log(
+      `::${enforce ? "error" : "warning"}::[perf] ${metric}: ${statKey}=` +
+        `${Number.isFinite(value) ? value : "(缺失/非数值)"}${unit} 不是有效读数` +
+        `（≤0 / 非有限值 = 没测到），不得参与阈值比较${enforce ? "，拒合" : "（enforce=false，warn-only）"}`
+    );
+    continue;
+  }
+
   if (mode === "relative") {
     const entry = baseline?.metrics?.[metric];
     const history = entry?.history ?? [];

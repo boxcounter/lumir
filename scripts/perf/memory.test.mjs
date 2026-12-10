@@ -35,6 +35,7 @@ import {
   parseLstartEpochMs,
   parseProcTable,
   resolveRun,
+  sampleInvalidReasons,
   summarizeAttempt,
   waitForPidsGone,
   CONTAMINATION_REASON,
@@ -790,4 +791,70 @@ test("结果与阈值口径不变：maxHelpers=3、resident-memory 250MB/absolut
   assert.deepEqual(meta.foreignHelperPids, []);
   assert.equal(meta.rawSamples[0], 230);
   assert.equal(meta.contaminationPolicy.maxHelpers, MAX_HELPERS);
+});
+
+test("不可测读数（0 / 主进程未归因 / 空样本）一律判污染，不得产出能过阈值的 0 读数", () => {
+  // 2026-12-10 假绿现场：流程是「app 主进程不在 ps 表里 → attribute 仍把 rootPid 计为 1 个进程 →
+  // mb=0 → 5 个样本 max=0.00MB → 0 < 250 直接通过」。下面三个形态都必须判污染（整轮丢弃）。
+  const appPid = 900;
+  const appRow = { pid: appPid, ppid: 1, rssKB: 120 * 1024, lstart: appStart, comm: "/repo/src-tauri/target/release/lumir" };
+  const roundOf = (samples) =>
+    assessRound({
+      attempt: 1,
+      samples,
+      unionHelpers: [],
+      appStartMs,
+      readyElapsedMs: 500,
+      survivors: [],
+      staleHelperPids: [],
+      appPid,
+    });
+  const five = (sample) => [1, 2, 3, 4, 5].map(() => ({ ...sample }));
+
+  // 正向对照：主进程被归因、读数 > 0 ⇒ 干净（证明下面的红不是恒红）。
+  const clean = roundOf(five({ mb: 120, helperPids: [], helperRssKB: {}, processes: [appRow] }));
+  assert.equal(clean.contaminated, false);
+  assert.equal(clean.reasons.length, 0);
+  assert.deepEqual(clean.samples.map((s) => s.mb), [120, 120, 120, 120, 120]);
+
+  // 形态一：0 读数（主进程在表里但 RSS 合计为 0）——反向红：整轮必须污染。
+  const zero = roundOf(five({ mb: 0, helperPids: [], helperRssKB: {}, processes: [appRow] }));
+  assert.equal(zero.contaminated, true, "0 读数不得当干净轮");
+  assert.deepEqual(zero.reasons.map((r) => r.kind), Array(5).fill("zero-reading"));
+  assert.deepEqual(zero.reasons.map((r) => r.sample), [1, 2, 3, 4, 5]);
+  assert.deepEqual(zero.rawSamples, [0, 0, 0, 0, 0]);
+
+  // 形态二：主进程未被归因（processes 为空 / 不含 appPid），即使 mb > 0 也不可信。
+  const unattributed = roundOf(five({ mb: 120, helperPids: [], helperRssKB: {}, processes: [] }));
+  assert.equal(unattributed.contaminated, true, "没有 app 主进程的读数不得当干净轮");
+  assert.ok(unattributed.reasons.some((r) => r.kind === "app-unattributed" && r.detail.appPid === appPid));
+  assert.ok(!unattributed.reasons.some((r) => r.kind === "zero-reading"));
+
+  // 根因侧：主进程不在进程表时 attribute 不得把它算成「1 个已归因进程」（日志与读数都会撒谎）。
+  const ghost = attribute([], appPid, new Set());
+  assert.deepEqual(ghost.pids, []);
+  assert.deepEqual(ghost.processes, []);
+  assert.equal(ghost.mb, 0);
+  assert.deepEqual(sampleInvalidReasons({ mb: ghost.mb, processes: ghost.processes }, appPid), [
+    { kind: "zero-reading", detail: { mb: 0 } },
+    { kind: "app-unattributed", detail: { appPid } },
+  ]);
+  // 反向对照：主进程在表里、RSS > 0 时 attribute 与判据都正常。
+  const real = attribute([appRow], appPid, new Set());
+  assert.deepEqual(real.pids, [appPid]);
+  assert.deepEqual(sampleInvalidReasons({ mb: real.mb, processes: real.processes }, appPid), []);
+
+  // 形态三：空样本（采样一个都没拿到）——必须污染，而不是抛异常后什么也不写。
+  const empty = roundOf([]);
+  assert.equal(empty.contaminated, true);
+  assert.deepEqual(empty.reasons.map((r) => r.kind), ["no-samples"]);
+  assert.deepEqual(nextStep([empty]), { action: "measure", attempt: 2 });
+  const second = roundOf([]);
+  assert.deepEqual(nextStep([empty, second]), { action: "fail", reason: CONTAMINATION_REASON, attempts: 2 });
+  assert.deepEqual(resolveRun([empty, second]), {
+    status: "contaminated",
+    acceptedAttempt: null,
+    reason: CONTAMINATION_REASON,
+    samples: [],
+  });
 });
