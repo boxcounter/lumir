@@ -338,3 +338,134 @@ test.describe("IME 收拢（tasks 6.5）在新呈现下的复核", () => {
   });
 });
 
+
+// --- IME 收拢会话的撤销分组与取消（Alex 2026-12-11 真机现场：提交后要 ⌘Z 三次；Esc 取消后两格停在清空态）------------------
+// 合同：「cell 矩形选区上的编辑」IME 段的「判据只看结果、不看事件序」。原生输入法的事件序拿不到（isTrusted:false 只能模拟），
+// 这里按推断的几种原生次序逐条造：首次回读不带 compose 标签、组合中夹纯选区回读、提交与组合相隔超过并组间隔；取消以
+// deleteCompositionText（组合期原生删 marked text）+ compositionend.data 非空、或 compositionend.data 为空到达。判据：
+// 撤销栈深度（history 的 done 栈长度）与一次 ⌘Z / ⌘⇧Z 的结果。
+const RDOC = "| a | b | c |\n| --- | --- | --- |\n| cx | d | 甲 |\n";
+const RCOMMIT = "| a | b | c |\n| --- | --- | --- |\n| 是 |  | 甲 |\n";
+const RCELLS = ["0:1:0", "0:1:1"];
+
+/** 页面读数：文档、选区、整格着色的 cell、撤销栈深度（history 的 done 栈长度，与 @codemirror/commands 的 undoDepth 同口径）。 */
+async function histSnap(page: Page): Promise<{ doc: string; anchor: number; head: number; cells: string[]; depth: number }> {
+  return page.evaluate(() => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    const hist = (view.state.values as any[]).find((v) => v && typeof v === "object" && Array.isArray(v.done) && Array.isArray(v.undone));
+    const cells: string[] = [];
+    [...document.querySelectorAll(".cm-lp-table")].forEach((t, ti) => [...t.querySelectorAll(".cm-lp-table-row")].forEach((row, ri) =>
+      row.querySelectorAll(".cm-lp-table-cell.cm-lp-table-cell-selected").forEach((c) => cells.push(ti + ":" + ri + ":" + (Number(c.getAttribute("aria-colindex")) - 1)))));
+    const main = view.state.selection.main;
+    return { doc: view.state.doc.toString(), anchor: main.anchor, head: main.head, cells: cells.sort(), depth: hist ? hist.done.length : -1 };
+  });
+}
+
+async function selectRect(page: Page): Promise<void> {
+  await page.evaluate(([a, h]) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    view.focus();
+    view.dispatch({ selection: { anchor: a, head: h }, userEvent: "select" });
+  }, [RDOC.indexOf("cx"), RDOC.indexOf("d |") + 1] as const);
+  await page.waitForTimeout(60);
+}
+
+test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2026-12-11 真机现场）", () => {
+  test("提交：首次回读不带 compose 标签、中间夹纯选区回读、提交相隔超过并组间隔——结算后撤销栈只多一步，一次 ⌘Z 回原文与两格矩形，⌘⇧Z 回提交", async ({ page }) => {
+    await openDoc(page, RDOC);
+    await selectRect(page);
+    const before = await histSnap(page);
+    expect(before.cells).toEqual(RCELLS);
+    await page.evaluate(async () => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const Tr = view.state.update({}).constructor;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      const at = view.state.selection.main.head;
+      // WebKit 的 DOM 选区回读（纯选区事务，进撤销史的 selectionsAfter）
+      view.dispatch({ selection: { anchor: at }, userEvent: "select" });
+      // marked text 的首次回读不带 compose 标签，且与收拢相隔超过 500ms 并组间隔
+      view.dispatch({ changes: { from: at, insert: "shi" }, selection: { anchor: at + 3 }, userEvent: "input.type", annotations: Tr.time.of(Date.now() + 1000) });
+      // 提交（候选「是」替换 marked text），又隔了一个并组间隔
+      view.dispatch({ changes: { from: at, to: at + 3, insert: "是" }, selection: { anchor: at + 1 }, userEvent: "input.type", annotations: Tr.time.of(Date.now() + 2000) });
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    const after = await histSnap(page);
+    expect(after.doc).toBe(RCOMMIT);
+    expect(after.depth).toBe(before.depth + 1);
+    await page.keyboard.press("Meta+z");
+    await page.waitForTimeout(80);
+    const undone = await histSnap(page);
+    expect({ doc: undone.doc, cells: undone.cells, depth: undone.depth }).toEqual({ doc: RDOC, cells: RCELLS, depth: before.depth });
+    await page.keyboard.press("Meta+Shift+z");
+    await page.waitForTimeout(80);
+    expect((await histSnap(page)).doc).toBe(RCOMMIT);
+  });
+
+  test("提交（原生 DOM 路径）：execCommand 写 marked text 再替换为提交文字——结算后撤销栈只多一步，一次 ⌘Z 回原文与两格矩形", async ({ page }) => {
+    await openDoc(page, RDOC);
+    await selectRect(page);
+    const before = await histSnap(page);
+    await page.evaluate(async () => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      document.execCommand("insertText", false, "shi");
+      await new Promise((r) => setTimeout(r, 30));
+      const sel = document.getSelection()!;
+      const node = sel.focusNode!;
+      const range = document.createRange();
+      range.setStart(node, Math.max(0, sel.focusOffset - 3));
+      range.setEnd(node, sel.focusOffset);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("insertText", false, "是");
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    const after = await histSnap(page);
+    expect(after.doc).toBe(RCOMMIT);
+    expect(after.depth).toBe(before.depth + 1);
+    await page.keyboard.press("Meta+z");
+    await page.waitForTimeout(80);
+    const undone = await histSnap(page);
+    expect({ doc: undone.doc, cells: undone.cells, depth: undone.depth }).toEqual({ doc: RDOC, cells: RCELLS, depth: before.depth });
+  });
+
+  for (const variant of [
+    { id: "deleteCompositionText 后 compositionend.data = marked text", endData: "shi", del: "native" },
+    { id: "deleteCompositionText 后 compositionend.data = 空串", endData: "", del: "native" },
+    { id: "marked text 由 DOM 直接移除（无输入事件）后 compositionend.data = marked text", endData: "shi", del: "mutation" },
+  ] as const) {
+    test("取消（Esc）：" + variant.id + "——文档与两格矩形回到组合前、撤销栈深度与收拢前相同", async ({ page }) => {
+      await openDoc(page, RDOC);
+      await selectRect(page);
+      const before = await histSnap(page);
+      await page.evaluate(async (variant) => {
+        const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+        view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        document.execCommand("insertText", false, "shi");
+        await new Promise((r) => setTimeout(r, 30));
+        const sel = document.getSelection()!;
+        const node = sel.focusNode as Text;
+        const end = sel.focusOffset;
+        if (variant.del === "native") {
+          const range = document.createRange();
+          range.setStart(node, Math.max(0, end - 3));
+          range.setEnd(node, end);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          document.execCommand("delete");
+        } else {
+          node.deleteData(Math.max(0, end - 3), 3);
+        }
+        view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: variant.endData }));
+        await new Promise((r) => setTimeout(r, 250));
+      }, variant);
+      const after = await histSnap(page);
+      expect({ doc: after.doc, cells: after.cells, depth: after.depth }).toEqual({ doc: RDOC, cells: RCELLS, depth: before.depth });
+    });
+  }
+});
+
