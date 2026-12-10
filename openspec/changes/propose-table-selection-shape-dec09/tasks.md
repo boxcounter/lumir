@@ -13,7 +13,7 @@
 - [x] 0.4a 无首尾管道表的结构探针（r1 P1-1）：6 种表形态 × 6 种清空方式 = 36 个样本，直接清空 20 个失效、补竖线后 36 个通过；
       脚本与读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/structure-probe.ts` / `structure-probe-out.json`
 - [x] 0.5 Alex 节点 1 裁决：方案本身 + 十个裁决点（design.md §11；第 9 点即 ADR 0009 是否 accepted，第 10 点是 r1 评审新增的无首尾竖线表）。Alex 2026-12-10 07:34 原话「全按推荐。」——十个裁决点均取推荐项；另就存量缺陷（无首尾竖线表里折叠光标逐字删空首格会错列）原话「修。」，并入本 change
-- [ ] 0.6 ADR 0003 §3 例外注记草案（裁决点 10 已按推荐「补竖线」定稿；ADR 修订须 Alex 过目）：「「永不改写源文件格式」有一个显式例外：ADR 0009 Decision 4 授权，在首尾无竖线的 GFM 表中，仅当结构后置校验判出清空被编辑那一行的首格或末格会错列或整表降级时，只给这一行补缺失的行首或行尾竖线，同表其余行逐字节不变。」草案同文落 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/propose-table-selection-shape-dec09/adr-0003-pointer-draft.md`；不改 ADR 0003 本体，待 Alex 过目后由编排方落实
+- [x] 0.6 ADR 0003 §3 例外注记：Alex 2026-12-10 09:38「我选择 A」后落实（同时确立编辑意图原则，写入 ADR 0009 Decision 8）。注记原文：「「永不改写源文件格式」有一个显式例外：ADR 0009 Decision 4 授权，在首尾无竖线的 GFM 表中，仅当结构后置校验判出清空被编辑那一行的首格或末格会错列或整表降级时，只给这一行补缺失的行首或行尾竖线，同表其余行逐字节不变。」
 
 0.3 读数（2026-12-10，节点 1 已裁决、合并 master 后）：`validate --all --strict` 输出 `Totals: 33 passed, 0 failed (33 items)`，退出码 0；
 `scripts/docs-check.sh` 输出 `docs-check: PASS`，退出码 0，其中 `openspec-archive-check: PASS（扫过 3 份 delta，13 条 MODIFIED，对比 229 段，无静默丢段；归档队列 0 项已完成 change 均有唯一条目）`。
