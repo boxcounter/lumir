@@ -48,6 +48,18 @@ export function revealSelection(state: EditorState): EditorSelection {
   if (base.main.empty) return base;
   const hit = revealCache.get(state);
   if (hit !== undefined) return hit;
+  const result = shapedSelection(state, base);
+  revealCache.set(state, result);
+  return result;
+}
+
+/** 按形状剪过的选区（矩形 / 吸附行覆盖的 cell 不参与显露），不取按压快照——给既有不走按压窗口的显露判据用
+ *  （行内公式，tasks 6.0 的消费者清单：今天直接读 `state.selection`，矩形一覆盖含公式的 cell 就显露源码、格宽跳变）。 */
+export function shapeRevealSelection(state: EditorState): EditorSelection {
+  return state.selection.main.empty ? state.selection : shapedSelection(state, state.selection);
+}
+
+function shapedSelection(state: EditorState, base: EditorSelection): EditorSelection {
   const shape = selectionShape(state, { anchor: base.main.anchor, head: base.main.head });
   let result = base;
   if (shape.kind !== "linear") {
@@ -57,7 +69,6 @@ export function revealSelection(state: EditorState): EditorSelection {
       ? EditorSelection.create(linear.map((r) => EditorSelection.range(r.from, r.to)))
       : EditorSelection.single(table.separator.from);
   }
-  revealCache.set(state, result);
   return result;
 }
 

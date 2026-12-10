@@ -23,6 +23,7 @@ import { t } from "../copy";
 import { codeContextAt } from "./code-context";
 import { mathLexFacts, type MathLexFacts } from "./math-lex-cache";
 import { containerMathSource } from "./containers";
+import { shapeRevealSelection } from "./reveal-gate";
 
 export interface MathSpan {
   /** 整条公式的范围 `[from, to)`，含定界 `$` / `$$`。 */
@@ -264,6 +265,8 @@ export function collectInlineMath(
 ): void {
   const { doc } = view.state;
   const tree = syntaxTree(view.state);
+  // 选区按形状读（change propose-table-selection-shape-dec09 tasks 6.0）：cell 矩形 / 吸附行覆盖的 cell 不显露公式源码。
+  const selected = shapeRevealSelection(view.state);
   let line = doc.lineAt(vrFrom);
   while (line.from <= vrTo) {
     if (line.text.includes("$")) {
@@ -278,7 +281,7 @@ export function collectInlineMath(
         if (crossesTableSlotBoundary(from, to)) continue;
         // 选区进入公式范围时跳过装饰显示源码（与 mathBlockSet 同口径；
         // M110：Ctrl-F/B 跨入即显露；M111：点击 widget 亦直接进入编辑态）。
-        if (view.state.selection.ranges.some((r) => r.from < to && r.to > from)) continue;
+        if (selected.ranges.some((r) => r.from < to && r.to > from)) continue;
         const raw = doc.sliceString(from, to);
         decos.push(
           Decoration.replace({

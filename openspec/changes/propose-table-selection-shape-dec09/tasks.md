@@ -137,9 +137,22 @@
 
 ## 6. 编辑入口
 
-- [ ] 6.0 `rg` 全部读 `state.selection` 的生产代码，逐处判定是否需要问形状，清单记进本条（design.md §5.3）
-- [ ] 6.0a 线性编辑按（归一后的）线性选区执行：依赖 2.2c 的归一保证 `state.selection` 不含结构字节，既有线性消费者（剪切 / 复制、IME 回读、
+- [x] 6.0 `rg` 全部读 `state.selection` 的生产代码，逐处判定是否需要问形状，清单记进本条（design.md §5.3）
+      检索 `rg -n 'state.selection|.selection.main|selection.ranges' src`（2026-12-10，tip f075dba8，23 个文件）。逐处判定：
+      - **要问形状、已接管**：`src/editor.ts` 的 Emacs 删除 / kill / yank（4.3）、扩选与移动（4.1 / 4.4）、`absorbNativeEdit` / `deleteSelectedRanges` / `replaceSelectedRanges`（6.1）、
+        贴图插入 `pasteImage`（6.1d / 6.3）、paste / copy / cut / dragstart / drop / compositionstart（6.1b / 6.3 / 6.4 / 6.5）；`src/preview/livePreview.ts` 的三击与 mouseup 外扩（5.1）；
+        `src/preview/reveal-gate.ts`、`src/selection-paint.ts`、`src/quote-gesture.ts` 的锚点（第 3 组）
+      - **要问形状、本条回补**：`src/preview/math.ts:281` 行内公式的显露直接读 `state.selection`——矩形一覆盖含公式的 cell 就显露源码、格宽跳变（违反「矩形覆盖的 cell 不显露」）；
+        改读 `reveal-gate` 新增的 `shapeRevealSelection`（按形状剪过、不取按压快照，既有按压语义不变）。视觉判据「tasks 6.0」两引擎 2 passed，改动前判红（`group6/6.0-*`）
+      - **不需问形状**（只读 head / 只认空选区 / 不在表格里）：`src/editor.ts` 的 goto-line、frontmatter caret、scrollIntoView 复位、URL 取标题（只接管空选区）；`src/main.ts` 的会话选区恢复、
+        link.follow、代码块全屏；`src/link-suggest.ts`（空选区）、`src/toc.ts`、`src/markdown-scrollport.ts`（head）；`src/list-indent.ts`（TAB 行集本不写表格行）；
+        `src/enter-indent.ts` 的 grid Enter（非空选区与 grid 表相交即只消费，矩形 / 组合天然命中）；`src/preview/mermaid.ts` / `frontmatter.ts` / `math.ts:331`（块级，不在 cell 里）；
+        `src/preview/lists.ts`（组合结算）；`src/code-identifiers.ts`（code 模式）；harness composer 各处（不是编辑器选区）
+      - **已知不改（Non-goal）**：`src/search.ts:73` 搜索预填与 `src/quote-gesture.ts:565` 摘录原文仍取源码切片（不写文档）
+- [x] 6.0a 线性编辑按（归一后的）线性选区执行：依赖 2.2c 的归一保证 `state.selection` 不含结构字节，既有线性消费者（剪切 / 复制、IME 回读、
       拖动、`⌃D/⌃H/⌥D/⌥⌫/⌃Y`、默认粘贴与 `pasteURLAsLink`）不逐个改写
+      无新增代码：线性路径的安全由 2.2c 的归一保证（`tests/unit/selection-normalize.test.ts` 7 条）与 3.5 的端到端判据（`⌘X` / 拖动 / IME 起始 / `⌃D` 后管道符逐字节保留，两引擎）承担；
+      4.3 的 `applyShapeEdit` 只在形状非线性时接管，线性形状照旧落到这些既有路径
 - [ ] 6.1 原生输入闸门（`absorbNativeEdit`）按形状分派：键入、删除、Enter；矩形形状下未列出的 inputType 一律
       `preventDefault` 且不改文档（DOM 入口）
 - [ ] 6.1a 事务层兜底：`EditorState.transactionFilter`，起点形状含矩形或组合、且改动区间与所涉表（第一张 `from` 到最后一张 `to`）相交时，

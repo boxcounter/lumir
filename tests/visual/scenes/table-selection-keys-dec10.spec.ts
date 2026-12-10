@@ -347,3 +347,22 @@ test.describe("指针（tasks 5.1）外扩门控", () => {
   });
 });
 
+
+test.describe("消费者清单回补（tasks 6.0）", () => {
+  test("矩形覆盖含行内公式的 cell：公式不显露源码、cell 盒逐值不变；cell 内线性选区覆盖公式时照旧显露", async ({ page }) => {
+    const MD = ["| 名称 | 值 |", "| --- | --- |", "| 甲 | $x+1$ |", "| 乙 | 二 |", ""].join("\n");
+    await openDoc(page, MD);
+    const boxes = () => page.evaluate(() => [...document.querySelectorAll(".cm-lp-table-cell")].map((c) => { const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(","); }));
+    const rawShown = () => page.evaluate(() => (document.querySelector(".cm-lp-table") as HTMLElement).innerText.includes("$x+1$"));
+    await place(page, MD.indexOf("乙"));
+    const before = await boxes();
+    expect(await rawShown()).toBe(false);
+    await place(page, MD.indexOf("甲"), MD.indexOf("二") + 1);
+    expect((await snap(page)).selected.length).toBe(4);
+    expect(await rawShown()).toBe(false);
+    expect(await boxes()).toEqual(before);
+    await place(page, MD.indexOf("$x"), MD.indexOf("1$") + 2);
+    expect(await rawShown()).toBe(true);
+  });
+});
+
