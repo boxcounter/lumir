@@ -853,12 +853,17 @@ export function livePreview(ctx: PreviewContext) {
         const contentFrom = slot.from + (text.length - text.trimStart().length);
         const contentTo = slot.from + text.trimEnd().length;
         if (contentFrom >= contentTo) {
-          // 空 cell：单击 / 双击都没有词可选中，落折叠光标到空 cell 落点（slot 起点之后一位，零宽 slot 取起点）。
-          if (event.detail === 1 || event.detail === 2) {
+          // 空 cell（评审 r1-delta4 R5-P2-1）：⇧ 点击交给编辑器扩选（从原 anchor 成矩形）。不带 ⇧ 的单击也交给编辑器自己的指针选区——
+          // 非零宽空 cell 的空白是格内文本位置，从这里起步的拖选照常成矩形；落点在松开时补正（见 mouseup：选区仍是折叠光标才挪到
+          // 空 cell 落点）。双击没有词可选，以及零宽 slot 的插入点 widget（没有文本位置可让编辑器落点），按下即落折叠光标。
+          if (event.shiftKey) return false;
+          const landing = emptyCellLanding(slot);
+          if (event.detail === 2 || (event.detail === 1 && slot.from === slot.to)) {
             event.preventDefault();
-            view.dispatch({ selection: { anchor: emptyCellLanding(slot) }, userEvent: "select.pointer" });
+            view.dispatch({ selection: { anchor: landing }, userEvent: "select.pointer" });
             return true;
           }
+          if (event.detail === 1) emptyCellPress.set(view, { doc: view.state.doc, from: slot.from, to: slot.to, landing });
           return false;
         }
         if (event.detail !== 2) return false;
@@ -894,7 +899,17 @@ export function livePreview(ctx: PreviewContext) {
       // 会把用户没选的定界符塞进复制 / 摘录；门控取 `state.readOnly`（与 editor.ts 装
       // `EditorState.readOnly.of(!editable)` 的单一判据同源，不另看 contenteditable）。
       mouseup(event, view) {
-        if (event.button !== 0 || view.state.readOnly) return false;
+        if (event.button !== 0) return false;
+        // 空 cell 单击的落点补正（R5-P2-1）：按下交给了编辑器，松开时选区仍是该 slot 内的折叠光标（不是拖选）才挪到空 cell 落点。
+        const press = emptyCellPress.get(view);
+        emptyCellPress.delete(view);
+        if (press !== undefined && view.state.doc === press.doc) {
+          const main = view.state.selection.main;
+          if (main.empty && main.head >= press.from && main.head <= press.to && main.head !== press.landing) {
+            view.dispatch({ selection: { anchor: press.landing }, userEvent: "select.pointer" });
+          }
+        }
+        if (view.state.readOnly) return false;
         const selection = view.state.selection;
         if (selection.ranges.every((range) => range.empty)) return false;
         // 跨 cell 的指针选区（cell 矩形 / 整行吸附）不进外扩：编辑单位是整格，外扩只会把隐藏定界符塞进端点
@@ -1024,6 +1039,9 @@ const mathBlockDecorations = StateField.define<DecorationSet>({
   },
   provide: (f) => EditorView.decorations.from(f),
 });
+
+/** 空 cell 上一次不带 ⇧ 的单击按下：松开时据此把折叠光标补正到空 cell 落点（R5-P2-1）。文档变了即作废。 */
+const emptyCellPress = new WeakMap<EditorView, { doc: Text; from: number; to: number; landing: number }>();
 
 /** 选区形状覆盖的 cell 的 class（整格着色，src/style.css；合同：editor-live-preview「选区形状」的绘制合同段）。 */
 const CELL_SELECTED_CLASS = "cm-lp-table-cell-selected";
