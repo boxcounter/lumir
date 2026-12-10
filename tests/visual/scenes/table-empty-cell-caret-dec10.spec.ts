@@ -1,0 +1,268 @@
+// 空 cell 的编辑位置（change propose-table-selection-shape-dec09；Alex 2026-12-10 真机现场）。
+//
+// 合同：editor-live-preview「选区形状：线性范围与 cell 矩形」的「空 cell 的编辑位置」段与场景「空 cell 里的光标与
+// IME 组合留在该格」。现场：清空一格（或单击空 cell）后光标画成整行高、停在空 cell 与下一格的分界上；在空 cell 里
+// 用中文输入法组合，marked text 进了相邻 cell 的 DOM。根因：空 cell 曾由原子 replace widget 覆盖整个 slot，widget 里
+// 没有可编辑的文本位置，CodeMirror 只能把光标与原生 DOM 选区放在 widget 外缘。
+//
+// 不变量（任意非零宽空 cell，生成器扫 表头 / 数据行 × 首 / 中 / 末列 × 对齐空白 1–3 个 × 有无首尾管道 × 顶层 / 引用里）：
+// 折叠光标落在空 cell 落点时 (a) 原生 DOM 选区的焦点是该 cell 元素之内的文本节点；(b) 光标矩形在该 cell 盒之内（1px），
+// 高度 ≤ 该 cell 的计算行高 + 1px；(c) 在此开始的组合（合成：compositionstart + 原生 insertText 写 marked text，再替换为
+// 提交文字）marked text 的 DOM 在该 cell 之内，提交后文字落进该 cell 的 slot、其余字节不变。chromium 另跑一条 CDP 的真组合
+// （Input.imeSetComposition / Input.insertText）。两支（chromium + 真机同款 UA 的 WebKit）同判；真机终审归验收场景 266f。
+//
+// 零宽 slot（短行补出的空列、紧贴的 `||`）没有源码字节承载文本位置，不在本不变量之内（合同里写明的已知边界）。
+import { expect, test, type Page } from "@playwright/test";
+import { EditorState } from "@codemirror/state";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
+import { emptyCellLanding } from "../../../src/selection-shape";
+import { gridTablesInRange } from "../../../src/cell-geometry";
+import { stubTauri } from "./tauri-stub";
+
+const PATH = "empty-cell.md";
+
+async function openDoc(page: Page, doc: string): Promise<void> {
+  await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { [PATH]: doc }, entries: [{ path: PATH, name: PATH, kind: "file", size: doc.length, mtime_ms: 0 }] });
+  await page.goto("/");
+  await page.locator('.ft-row[title="' + PATH + '"]').click();
+  await expect(page.locator(".modeline-path")).toHaveText(PATH);
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll(".cm-lp-table").length)).toBeGreaterThan(0);
+}
+
+function nodeState(doc: string): EditorState {
+  const st = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })] });
+  ensureSyntaxTree(st, doc.length, 5000);
+  return st.update({}).state;
+}
+
+// --- 生成器 ---------------------------------------------------------------
+interface Sample { id: string; table: string; row: number; col: number; }
+
+function genTable(prefix: string, outer: boolean, columns: number, emptyRow: number, emptyCol: number, spaces: number): string {
+  const cell = (r: number, c: number) => (r === emptyRow && c === emptyCol ? " ".repeat(spaces) : " " + (r === 0 ? "h" : "v" + r) + c + " ");
+  const row = (r: number) => {
+    const cells = Array.from({ length: columns }, (_, c) => cell(r, c));
+    // 无首尾管道：首格去掉左侧空白、末格去掉右侧空白（与手写的裸表同形）
+    if (!outer) { cells[0] = cells[0].trimStart(); cells[columns - 1] = cells[columns - 1].trimEnd(); }
+    return prefix + (outer ? "|" : "") + cells.join("|") + (outer ? "|" : "");
+  };
+  const sep = prefix + (outer ? "|" + Array(columns).fill(" --- ").join("|") + "|" : Array(columns).fill("---").join(" | "));
+  return [row(0), sep, row(1), row(2)].join("\n");
+}
+
+/** 生成器：表头 / 数据行 × 首 / 中 / 末列 × 对齐空白 1–3 个 × 有无首尾管道（裸表只放中间列，首尾格在裸表里没有对齐空白可留）× 顶层 / 引用。 */
+function samples(): Sample[] {
+  const out: Sample[] = [];
+  for (const row of [0, 1]) for (const col of [0, 1, 2]) for (const spaces of [1, 2, 3]) for (const outer of [true, false]) {
+    if (!outer && col !== 1) continue;
+    const quoted = (row + col + spaces) % 2 === 1;
+    const prefix = quoted ? "> " : "";
+    out.push({ id: (row === 0 ? "表头" : "数据") + "·列" + col + "·空白" + spaces + (outer ? "" : "·裸表") + (quoted ? "·引用" : ""), table: genTable(prefix, outer, 3, row, col, spaces), row, col });
+  }
+  return out;
+}
+
+interface Located { id: string; landing: number; rowFrom: number; col: number; slotFrom: number; slotTo: number; }
+
+/** 生成整篇文档（每张表之间隔一段正文）并在 Node 侧用同一份表格模型算出每个样本空 cell 的 slot 与落点。 */
+function buildDoc(list: Sample[]): { doc: string; located: Located[] } {
+  const parts: string[] = ["# 空 cell 编辑位置", ""];
+  for (const s of list) parts.push("段落 " + s.id + "。", "", s.table, "");
+  const doc = parts.join("\n");
+  const st = nodeState(doc);
+  const tables = gridTablesInRange(st, 0, doc.length);
+  if (tables.length !== list.length) throw new Error("生成器：grid 表 " + tables.length + " 张，样本 " + list.length + " 个（有样本没被识别为 grid 表）");
+  const located = list.map((s, i) => {
+    const row = tables[i].rows[s.row];
+    const slot = row.slots[s.col];
+    if (doc.slice(slot.from, slot.to).trim() !== "" || slot.to <= slot.from) throw new Error("生成器：样本 " + s.id + " 的目标 slot 不是非零宽空 cell");
+    return { id: s.id, landing: emptyCellLanding(slot), rowFrom: row.from, col: s.col, slotFrom: slot.from, slotTo: slot.to };
+  });
+  return { doc, located };
+}
+
+interface CaretReading { problems: string[]; anchor: number; head: number; }
+
+/** 读 (a)(b)：DOM 选区焦点 + 绘制光标矩形 vs 目标 cell 盒。target 由行起点与列定位（读 DOM，只读）。 */
+async function readCaret(page: Page, t: Located): Promise<CaretReading> {
+  return page.evaluate(async (t) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => requestAnimationFrame(r));
+    const problems: string[] = [];
+    const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
+    const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement | undefined;
+    const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]') ?? null;
+    if (!cell) return { problems: [t.id + "：找不到目标 cell 元素"], anchor: -1, head: -1 };
+    const sel = document.getSelection();
+    const focus = sel?.focusNode ?? null;
+    if (!(focus instanceof Text)) problems.push(t.id + "：(a) DOM 选区焦点不是文本节点（" + (focus ? focus.nodeName + "." + (focus as Element).className : "null") + "）");
+    else if (!cell.contains(focus)) problems.push(t.id + "：(a) DOM 选区焦点不在目标 cell 内（在 " + (focus.parentElement?.closest(".cm-lp-table-cell")?.getAttribute("aria-colindex") ?? "cell 外") + "）");
+    const cursor = document.querySelector<HTMLElement>(".cm-cursorLayer .cm-cursor");
+    const box = cell.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(cell).lineHeight);
+    if (!cursor) problems.push(t.id + "：(b) 没有绘制光标");
+    else {
+      const c = cursor.getBoundingClientRect();
+      const fmt = (r: DOMRect) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(",");
+      if (c.left < box.left - 1 || c.right > box.right + 1 || c.top < box.top - 1 || c.bottom > box.bottom + 1) problems.push(t.id + "：(b) 光标 [" + fmt(c) + "] 越出 cell 盒 [" + fmt(box) + "]");
+      if (!(c.height <= lh + 1)) problems.push(t.id + "：(b) 光标高 " + c.height + " > cell 行高 " + lh + " + 1");
+      if (!(c.height >= 1)) problems.push(t.id + "：(b) 光标高 " + c.height);
+    }
+    const main = view.state.selection.main;
+    return { problems, anchor: main.anchor, head: main.head };
+  }, t);
+}
+
+async function placeAt(page: Page, pos: number): Promise<void> {
+  await page.evaluate((p) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    view.focus();
+    view.dispatch({ selection: { anchor: p }, effects: view.constructor.scrollIntoView(p, { y: "center" }), userEvent: "select" });
+  }, pos);
+  await page.waitForTimeout(40);
+}
+
+/** 目标 cell 中心（视口坐标），先把该行滚进视口中部。 */
+async function cellCenter(page: Page, t: Located): Promise<{ x: number; y: number }> {
+  return page.evaluate(async (t) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    view.dispatch({ effects: view.constructor.scrollIntoView(t.rowFrom, { y: "center" }) });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
+    const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement;
+    const r = lineEl.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]')!.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, t);
+}
+
+/** (c) 合成组合：compositionstart → 原生 insertText 写 marked text（浏览器按 DOM 选区落字，正是输入法的落点）→ 读 marked text
+ *  所在 cell → 选中 marked text 换成提交文字 → compositionend。返回 marked text 是否在目标 cell 内。 */
+async function composeSynthetic(page: Page, t: Located, marked: string, commit: string): Promise<string[]> {
+  return page.evaluate(async ([t, marked, commit]) => {
+    const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+    const problems: string[] = [];
+    const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
+    const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement | undefined;
+    const cell = lineEl?.querySelector<HTMLElement>('.cm-lp-table-cell[aria-colindex="' + (t.col + 1) + '"]') ?? null;
+    view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    document.execCommand("insertText", false, marked);
+    // 同步读（DOM 观察者的回读在微任务里，此刻 DOM 仍是浏览器落字的原样）
+    const sel = document.getSelection()!;
+    const node = sel.focusNode;
+    const holder = node instanceof Text && node.data.includes(marked) ? node : null;
+    if (!holder) problems.push(t.id + "：(c) 找不到 marked text 所在文本节点（焦点 " + (node?.nodeName ?? "null") + "）");
+    else if (!cell || !cell.contains(holder)) problems.push(t.id + "：(c) marked text 落在目标 cell 之外（" + (holder.parentElement?.closest(".cm-lp-table-cell")?.getAttribute("aria-colindex") ? "列 " + holder.parentElement!.closest(".cm-lp-table-cell")!.getAttribute("aria-colindex") : "cell 外") + "）");
+    if (holder) {
+      const end = sel.focusOffset;
+      const range = document.createRange();
+      range.setStart(holder, Math.max(0, end - marked.length));
+      range.setEnd(holder, end);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("insertText", false, commit);
+    }
+    view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: commit }));
+    await new Promise((r) => setTimeout(r, 80));
+    return problems;
+  }, [t, marked, commit] as const);
+}
+
+async function docText(page: Page): Promise<string> {
+  return page.evaluate(() => (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view.state.doc.toString());
+}
+
+const LIST = samples();
+const { doc: DOC, located: LOCATED } = buildDoc(LIST);
+
+test.describe("空 cell 的编辑位置（「空 cell 的编辑位置」不变量）", () => {
+  test("生成器矩阵：单击空 cell 后光标落在空 cell 落点，DOM 选区焦点在该 cell 的文本节点里，光标矩形在 cell 盒内、高 ≤ 行高", async ({ page }) => {
+    await openDoc(page, DOC);
+    const problems: string[] = [];
+    for (const t of LOCATED) {
+      const c = await cellCenter(page, t);
+      await page.mouse.click(c.x, c.y);
+      const r = await readCaret(page, t);
+      if (r.anchor !== t.landing || r.head !== t.landing) problems.push(t.id + "：落点 " + r.anchor + "/" + r.head + " ≠ 空 cell 落点 " + t.landing);
+      problems.push(...r.problems);
+    }
+    expect(LOCATED.length).toBeGreaterThanOrEqual(20);
+    expect(problems).toEqual([]);
+  });
+
+  test("生成器矩阵：程序化落在空 cell 的 slot 闭区间内任一位置，(a)(b) 同样成立", async ({ page }) => {
+    await openDoc(page, DOC);
+    const problems: string[] = [];
+    for (const t of LOCATED) {
+      for (let pos = t.slotFrom; pos <= t.slotTo; pos++) {
+        await placeAt(page, pos);
+        const r = await readCaret(page, t);
+        problems.push(...r.problems.map((p) => p + "（pos=" + pos + "，slot [" + t.slotFrom + "," + t.slotTo + "]）"));
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test("生成器矩阵：在空 cell 落点开始的合成组合，marked text 的 DOM 留在该 cell，提交后文字落进该 cell 的 slot", async ({ page }) => {
+    const problems: string[] = [];
+    for (const t of LOCATED) {
+      await openDoc(page, DOC);
+      await placeAt(page, t.landing);
+      problems.push(...(await readCaret(page, t)).problems);
+      problems.push(...(await composeSynthetic(page, t, "shi", "是")));
+      const got = await docText(page);
+      const want = DOC.slice(0, t.landing) + "是" + DOC.slice(t.landing);
+      if (got !== want) problems.push(t.id + "：(c) 提交后文档不符：该行为 " + JSON.stringify(got.slice(got.lastIndexOf("\n", t.rowFrom) + 1, got.indexOf("\n", t.rowFrom))));
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test("清空一格后（三击选中内容 + Backspace）光标留在该格：DOM 选区焦点在该格文本节点里、光标在 cell 盒内、高 ≤ 行高；随后键入落进该格", async ({ page }) => {
+    const doc = "# t\n\n| a | b |\n| --- | --- |\n| cx | d |\n";
+    await openDoc(page, doc);
+    const st = nodeState(doc);
+    const table = gridTablesInRange(st, 0, doc.length)[0];
+    const row = table.rows[1];
+    const t0: Located = { id: "清空后", landing: 0, rowFrom: row.from, col: 0, slotFrom: row.slots[0].from, slotTo: row.slots[0].to };
+    const c = await cellCenter(page, t0);
+    await page.mouse.click(c.x, c.y, { clickCount: 3 });
+    await page.keyboard.press("Backspace");
+    expect(await docText(page)).toBe("# t\n\n| a | b |\n| --- | --- |\n|  | d |\n");
+    const after = nodeState("# t\n\n| a | b |\n| --- | --- |\n|  | d |\n");
+    const slot = gridTablesInRange(after, 0, after.doc.length)[0].rows[1].slots[0];
+    const t: Located = { ...t0, landing: emptyCellLanding(slot), slotFrom: slot.from, slotTo: slot.to };
+    const r = await readCaret(page, t);
+    expect(r.problems).toEqual([]);
+    await page.keyboard.type("Q");
+    expect(await docText(page)).toBe("# t\n\n| a | b |\n| --- | --- |\n| Q | d |\n");
+  });
+
+  test("真组合（CDP Input.imeSetComposition，chromium 专属）：空 cell 里组合 shi → 提交 是，marked text 在该格、提交后落进该格", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "CDP 输入法通道只在 chromium");
+    const doc = "# t\n\n| a | b | c |\n| --- | --- | --- |\n| x |  | z |\n";
+    await openDoc(page, doc);
+    const st = nodeState(doc);
+    const row = gridTablesInRange(st, 0, doc.length)[0].rows[1];
+    const slot = row.slots[1];
+    const t: Located = { id: "CDP", landing: emptyCellLanding(slot), rowFrom: row.from, col: 1, slotFrom: slot.from, slotTo: slot.to };
+    const c = await cellCenter(page, t);
+    await page.mouse.click(c.x, c.y);
+    expect((await readCaret(page, t)).problems).toEqual([]);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "shi", selectionStart: 3, selectionEnd: 3 });
+    const where = await page.evaluate((t) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const lineFrom = view.state.doc.lineAt(t.rowFrom).from;
+      const lineEl = [...view.contentDOM.querySelectorAll(".cm-lp-table-row")].find((el) => view.posAtDOM(el, 0) === lineFrom) as HTMLElement;
+      const cells = [...lineEl.querySelectorAll<HTMLElement>(".cm-lp-table-cell")];
+      return cells.map((el) => el.getAttribute("aria-colindex") + ":" + (el.textContent ?? ""));
+    }, t);
+    expect(where.filter((w) => w.includes("shi"))).toEqual(["2:" + doc.slice(slot.from, t.landing) + "shi" + doc.slice(t.landing, slot.to)]);
+    await cdp.send("Input.insertText", { text: "是" });
+    await page.waitForTimeout(80);
+    expect(await docText(page)).toBe(doc.slice(0, t.landing) + "是" + doc.slice(t.landing));
+  });
+});
