@@ -45,6 +45,10 @@ export function pendingNormalization(state: EditorState): { anchor: number; head
 
 const sameTransactionNormalize = EditorState.transactionFilter.of((tr) => {
   if (!tr.selection && !tr.docChanged) return tr;
+  // 组合回读事务（CM 的 input.type.compose 与 6.5 的 input.type.compose.start）：在同一事务里补写组合标志、不归一。
+  // 组合起点若是折叠光标，compositionstart 不写标志（避免多一次 dispatch 撞上 wikilink 零 dispatch 合同），但日文输入法的分节选中
+  // 会在组合中把非空选区经 input.type.compose 回读进 state.selection——这里补写，防止下面把它当作者选区归一改写（评审 r1-delta R3-P2-1）。
+  if (tr.isUserEvent("input.type.compose")) return [tr, { effects: setComposing.of(true) }];
   if (tr.newSelection.main.empty) return tr;
   // 带文档改动的事务按新文档算形状（tr.state）；组合标志或按压窗口在新状态里仍在时不归一。
   const next = tr.state;

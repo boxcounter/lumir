@@ -67,6 +67,19 @@ test("IME 组合期（StateField 标志）不改写任何事务的选区；结�
   assert.deepEqual(pendingNormalization(st), { anchor: HE, head: HE + 4 }, "结算后补做");
 });
 
+test("组合期从折叠光标起步：日文分节选中的非空选区回读（input.type.compose）由过滤器补写标志、不被归一抹掉", () => {
+  // compositionstart 时是折叠光标（例如行尾管道之外开始组合）——b8cb03b8 起不写标志；回读事务经 filter 补写。
+  let st = fresh();
+  st = st.update({ selection: { anchor: HE } }).state;
+  assert.equal(st.field(composingField), false, "折叠光标起步：compositionstart 未写标志");
+  st = st.update({ selection: { anchor: HE, head: EOL }, userEvent: "input.type.compose" }).state;
+  assert.equal(st.field(composingField), true, "回读事务在 filter 里补写组合标志（同一事务，不多 dispatch）");
+  assert.deepEqual(sel(st), { anchor: HE, head: EOL }, "分节选中的非空选区不被归一改写");
+  assert.equal(pendingNormalization(st), null, "组合期不发单独归一");
+  st = st.update({ effects: setComposing.of(false) }).state;
+  assert.deepEqual(pendingNormalization(st), TARGET, "结算后补做");
+});
+
 test("按压窗口内只在形状上钳、不改选区；窗口关闭后由单独归一补做", () => {
   let st = fresh();
   st = st.update({ effects: pointerPressFrame.of(st.selection) }).state;

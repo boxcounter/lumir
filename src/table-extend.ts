@@ -41,7 +41,9 @@ export function tableHorizontalStep(state: EditorState, forward: boolean): Table
   const cellular = selectionShape(state).kind !== "linear";
   // 从对齐空白起步（keymap-commands「从对齐空白起步的扩选」）：折叠光标在内容之前向前扩、或在内容之后向后扩时，
   // 对齐空白不是看得见的内容，不得单独成为一步、也不得被选进选区——先归到内容近端再推进。
-  if (main.empty && !empty && (forward ? at.pos < content.from : at.pos > content.to)) {
+  // 判据用原始 head（main.head）而非 tableCellAt 的钳后 pos：落在 row.from 之前（行首 | 之前、容器前缀 >）与行尾管道
+  // 之后的 head 已被 tableCellAt 钳成内容边缘，用钳后 pos 会让这些位置跳过 snap、第一步仍选中对齐空白（评审 r1-delta R3-P3-1）。
+  if (main.empty && !empty && (forward ? main.head < content.from : main.head > content.to)) {
     return { kind: "snap", anchor: forward ? content.from : content.to };
   }
   const atEdge = empty || (forward ? at.pos >= content.to : at.pos <= content.from);

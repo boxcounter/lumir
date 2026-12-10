@@ -299,8 +299,11 @@ combo  { linear: [{from,to}], rowBlocks: [{table, rowTop, rowBottom}] }   // 吸
     先关闭窗口并归一、再执行编辑，与 M259「文档变化即关闭窗口」的既有口径一致。
   - IME 组合期间（`compositionstart` 到组合结算完成）：不归一、不改写任何事务的选区。最危险的形态是折叠光标停在行尾管道之外后开始中文输入——
     组合回读事务（`input.type.compose`）的选区落在 marked text 末尾、仍在管道符之外；本 change 已规定折叠光标不钳，组合结束前选区一直非空也不归一。
-    组合标志由 `compositionstart` / `compositionend` 与结算回调写进一个 StateField 供过滤器读——过滤器拿不到 view，只看 `userEvent` 会漏掉组合期间
-    的纯选区事务。探针 1.1 观测「组合期间选区事务是否被过滤器改写」。
+    组合标志写进一个 StateField 供过滤器读——过滤器拿不到 view，只看 `userEvent` 会漏掉组合期间的纯选区事务。置位两处：`compositionstart` 只在
+    选区非空时写（折叠光标起步不写，避免多一次 dispatch 撞上 wikilink 候选「DOM 已是最终候选」时 compositionend 零 dispatch 的既有合同）；组合期间的
+    `input.type.compose` 回读事务由 `transactionFilter` **在同一事务里**补写——日文输入法的分节选中把非空选区经 `input.type.compose` 回读进
+    `state.selection`、而组合起点若是折叠光标没写标志时，这一补写防止归一把分节选中当作者选区改写；清除由组合结算回调置假。探针 1.1 观测
+    「组合期间选区事务是否被过滤器改写」。
 - **不成环**：归一后两端都在 slot 内，形状函数对它给出同一区间，判据「钳后区间 ≠ `state.selection`」为假，不再触发；形状函数是纯函数、
   不 dispatch，所以不存在「形状 → 归一 → 形状」的回调链。单独的归一事务只在判据为真时发出，发出后判据即为假。
 - **不和揭示 / 滚动打架**：单独的归一事务不带 `scrollIntoView`；同事务路径沿用原事务的滚动标志。head 只在同一表格行内从管道符外移到末格（或首格）
@@ -543,7 +546,7 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
   的 `out/1.1-*.json` 与 `native-1.1/`）：
   - 挂点：`compositionstart` 与 keydown 229 都在 marked text 回读之前完成收拢 dispatch，组合标志不受影响；
   - 先改 DOM 再被兜底拒收的四种形态 DOM 都重新同步回 state（`dom_state_divergent=false`），r1-delta D-P3-3 担心的视图 / 源码发散未出现；
-  - 组合期选区事务被归一过滤器改写 0 次（组合标志写进 StateField 的门控成立）；
+  - 组合期选区事务被归一过滤器改写 0 次（组合标志写进 StateField 的门控成立；r1-delta2 起折叠光标起步时标志改由 `input.type.compose` 回读事务在过滤器里补写，同一门控仍成立）；
   - 判不了：对照组（今天的 cell 内折叠光标组合，无矩形）在合成层同样保不住 marked text 节点，提交位置、取消撤回、「收拢 + 提交一个撤销步」只能由真实输入法判；
     合成的 `preventDefault` 不阻止组合开始，拒绝路径能否拦下原生输入法也未判。
   编排方 2026-12-10 裁定：没有读数推翻主路径，按主路径实现（tasks 6.5 标「待原生终判」），266r 人工段 N1–N4 在实现完成后与 Alex 用真实输入法做一次验收。

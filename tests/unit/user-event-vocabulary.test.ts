@@ -1,7 +1,9 @@
-// 改文档事务的 userEvent 词表对账（change propose-table-selection-shape-dec09 评审 r1-delta；合同 editor-live-preview「cell 矩形选区上的
-// 编辑」的事务层兜底段）：cell 矩形上的兜底只拦用户直接输入族（src/rect-guard.ts 的 DIRECT_INPUT_EVENTS）。新增改文档的命令 MUST
-// 先问形状，或以直接输入族派发；两样都不是的，MUST 在下面的允许清单里登记理由。本测试扫 src/** 里写在 `userEvent` 上与传给
-// 编辑落点函数（deleteRange / killRange / applyShapeEdit）的事件名，未归类即红、清单里的僵尸条目也红。
+// 改文档事务的 userEvent 词表对账（change propose-table-selection-shape-dec09 评审 r1-delta / r1-delta2；合同 editor-live-preview「cell 矩形
+// 选区上的编辑」的事务层兜底段）：cell 矩形上的兜底只拦用户直接输入族（src/rect-guard.ts 的 DIRECT_INPUT_EVENTS）。本约束只覆盖
+// **带 userEvent 的改文档事务**——不带 userEvent 的改文档事务不经兜底的 userEvent 判定、本测试也扫不到，MUST 带 rectEdit / appRewrite
+// annotation 或在允许清单登记（见 spec 兜底段）。带 userEvent 的新增改文档命令 MUST 先问形状，或以直接输入族派发；两样都不是的，
+// MUST 在下面的允许清单里登记理由。本测试扫 src/** 里写在 `userEvent` 上与传给编辑落点函数（deleteRange / killRange / applyShapeEdit）
+// 的事件名，未归类即红、清单里的僵尸条目也红。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -49,7 +51,18 @@ function eventNames(): Map<string, string[]> {
 }
 
 const isDirect = (name: string) => DIRECT_INPUT_EVENTS.some((e) => name === e || name.startsWith(e + "."));
-const isSelectionOnly = (name: string) => name === "select" || name.startsWith("select.") || (name.startsWith("move.") && name !== "move.drop" && name !== "move.transpose");
+// 只改选区的 move 事件按**确切名**列出（不按 move.* 前缀放行）：CM 的 moveLineUp / moveLineDown 用 `move.line` 改文档，
+// 前缀放行会把它误判成只改选区（评审 r1-delta R3-P3-2）。select / select.* 恒只改选区（CM 从不用它改文档）。
+const SELECTION_ONLY_MOVES = new Set([
+  "move",
+  "move.char.backward",
+  "move.char.forward",
+  "move.line.down",
+  "move.line.end",
+  "move.line.start",
+  "move.line.up",
+]);
+const isSelectionOnly = (name: string) => name === "select" || name.startsWith("select.") || SELECTION_ONLY_MOVES.has(name);
 
 test("改文档的 userEvent 都归了类：直接输入族 / 只改选区 / 允许清单（带理由），未归类即红", () => {
   const found = eventNames();
@@ -68,4 +81,10 @@ test("扫描器反向输入：一行写着新事件名的源码会被判为未�
   const names = [...line.matchAll(/"((?:input|delete|move|select)(?:\.[a-z][a-z-]*)*)"/g)].map((m) => m[1]);
   assert.deepEqual(names, ["input.format"]);
   assert.equal(isDirect("input.format") || isSelectionOnly("input.format") || "input.format" in ALLOW, false);
+});
+
+test("move.line（CM moveLineUp / moveLineDown 改文档）不被误判成只改选区", () => {
+  assert.equal(isSelectionOnly("move.line"), false);
+  assert.equal(isSelectionOnly("move.line.down"), true);
+  assert.equal(isSelectionOnly("move.line.start"), true);
 });

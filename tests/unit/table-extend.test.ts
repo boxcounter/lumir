@@ -134,3 +134,22 @@ test("从对齐空白起步：折叠光标在首格内容之前 → snap 到内�
   assert.equal(tableHorizontalStep(s(qc + 3), true).kind, "move");
   assert.equal(tableHorizontalStep(s(qc - 1), false).kind, "stay");
 });
+
+// 评审 r1-delta R3-P3-1：row.from 之前（行首 | 之前、容器前缀 >）与行尾管道之后的折叠光标已被 tableCellAt 钳成内容边缘，
+// snap 判据须用原始 head，否则第一步仍选中对齐空格（或被归一吞掉）。
+test("行首/行尾钳位上的折叠光标同样 snap 到内容边缘（用原始 head，不用钳后 pos）", () => {
+  const doc = "段落\n\n> | qa | qb |\n> | --- | --- |\n> | qc | qd |\n\n| c | d |\n| --- | --- |\n| e | f |\n";
+  const s = (a: number, h = a) => completeTree(EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })], selection: EditorSelection.single(a, h) }));
+  const qrow = doc.indexOf("> | qc"); // quote 数据行的 `>`
+  const erow = doc.indexOf("| e |"); // top 数据行的行首 `|`
+  const e = doc.indexOf("e |"); // top 首格内容起点
+  const q = doc.indexOf("qc"); // quote 首格内容起点
+  const f = doc.indexOf("f"); // top 末格内容起点（内容末端 = f + 1）
+  // 行首 `|` 之前 / 容器前缀 `>` 上 / `> ` 之后：向前 snap 到首格内容起点
+  assert.deepEqual(tableHorizontalStep(s(erow), true), { kind: "snap", anchor: e });
+  assert.deepEqual(tableHorizontalStep(s(qrow + 2), true), { kind: "snap", anchor: q });
+  assert.deepEqual(tableHorizontalStep(s(qrow), true), { kind: "snap", anchor: q });
+  assert.deepEqual(tableHorizontalStep(s(qrow + 1), true), { kind: "snap", anchor: q });
+  // 行尾管道之后：向后 snap 到末格内容末端
+  assert.deepEqual(tableHorizontalStep(s(erow + 9), false), { kind: "snap", anchor: f + 1 });
+});
