@@ -389,7 +389,8 @@ test("2.3 性能：1MB 文档 ⌘A 与表内矩形的形状判定只看两端所
   const all = st.update({ selection: EditorSelection.single(0, doc.length) }).state;
   const zi = doc.lastIndexOf("z");
   const rect = st.update({ selection: EditorSelection.single(zi, doc.lastIndexOf("w")) }).state;
-  const time = (s: EditorState) => { const t0 = performance.now(); for (let i = 0; i < 20; i++) selectionShape(s); return (performance.now() - t0) / 20; };
+  // 每次取一个新 state（同一选区）：selectionShape 按 state 缓存（评审 r1 P2-1），重复调用同一 state 只测到缓存命中。
+  const time = (s: EditorState) => { let total = 0; for (let i = 0; i < 20; i++) { const fresh = s.update({}).state; const t0 = performance.now(); selectionShape(fresh); total += performance.now() - t0; } return total / 20; };
   selectionShape(all);
   const tAll = time(all);
   const tRect = time(rect);
@@ -397,4 +398,32 @@ test("2.3 性能：1MB 文档 ⌘A 与表内矩形的形状判定只看两端所
   assert.equal(selectionShape(rect).kind, "rect");
   console.log("[perf] 1MB ⌘A shape " + tAll.toFixed(3) + "ms / 末表矩形 " + tRect.toFixed(3) + "ms（doc " + doc.length + " 字符）");
   assert.ok(tAll < 8 && tRect < 8, "形状判定须远低于 16ms 帧预算：⌘A " + tAll + "ms，矩形 " + tRect + "ms");
+});
+
+test("评审 r1 P2-1：语法树只解析到前 100,000 字符（CodeMirror 的解析预读上限）时，1MB 文档的 ⌘A 不强推解析、形状仍正确；未解析区里的跨 cell 选区按线性（已知边界），解析推进后更正", async () => {
+  const { ensureSyntaxTree } = await import("@codemirror/language");
+  const unit = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n\n段落文字段落文字段落文字。\n\n";
+  let doc = "";
+  while (doc.length < 1024 * 1024) doc += unit;
+  doc += "| x | y |\n| --- | --- |\n| z | w |\n";
+  const base = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })] });
+  ensureSyntaxTree(base, 100_000, 5000);
+  const timed = (anchor: number, head: number) => {
+    const s = base.update({ selection: EditorSelection.single(anchor, head) }).state;
+    const t0 = performance.now();
+    const shape = selectionShape(s);
+    return { shape, ms: performance.now() - t0 };
+  };
+  const all = timed(0, doc.length);
+  assert.equal(all.shape.kind, "linear");
+  const firstRect = timed(doc.indexOf("1 |"), doc.indexOf("3 |"));
+  assert.equal(firstRect.shape.kind, "rect", "已解析区里的矩形照常判出");
+  const zi = doc.lastIndexOf("z");
+  const farRect = timed(zi, doc.lastIndexOf("w"));
+  assert.equal(farRect.shape.kind, "linear", "未解析区：按线性处置，不为形状判定强推解析");
+  console.log("[perf] 部分树：⌘A " + all.ms.toFixed(3) + "ms / 首表矩形 " + firstRect.ms.toFixed(3) + "ms / 末表（未解析）" + farRect.ms.toFixed(3) + "ms");
+  assert.ok(all.ms < 4 && farRect.ms < 4, "部分树上不得阻塞：⌘A " + all.ms + "ms，末表 " + farRect.ms + "ms");
+  ensureSyntaxTree(base, doc.length, 20_000);
+  const parsed = base.update({ selection: EditorSelection.single(zi, doc.lastIndexOf("w")) }).state;
+  assert.equal(selectionShape(parsed).kind, "rect", "解析推进后同一选区判为矩形");
 });

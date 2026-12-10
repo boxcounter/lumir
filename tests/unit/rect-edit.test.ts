@@ -219,7 +219,7 @@ test("属性：11 种表形态 × 全部矩形（行区间 × 列区间）× 清
   assert.ok(samples > 1000, "样本数 " + samples);
 });
 // tasks 6.1e：折叠光标单字符删除并入结构后置校验与逐行补竖线（Alex「修。」）
-test("6.1e 无首尾竖线表：删掉首格唯一字符 → 只给这一行补行首竖线；末格删空不补；带首尾管道的表不补；补后仍不成立整次拒绝（变异体）", async () => {
+test("6.1e 无首尾竖线表：删掉首格唯一字符 → 只给这一行补行首竖线；末格删空不补；带首尾管道的行走前置判据放行；补后仍不成立整次拒绝（变异体）", async () => {
   const { planInCellChange } = await import("../../src/rect-edit.ts");
   const apply = (doc: string, from: number, to: number, options?: { patchPipes?: boolean }) => {
     const s = st(doc, from);
@@ -234,7 +234,8 @@ test("6.1e 无首尾竖线表：删掉首格唯一字符 → 只给这一行补�
   assert.equal(apply(bare, bare.indexOf("d"), bare.indexOf("d") + 1), "a | b\n--- | ---\nc | \n");
   assert.equal(apply("ab | b\n--- | ---\ncx | d\n", 18, 19), "ab | b\n--- | ---\nc | d\n", "首格未删空：不补");
   const outer = "| a | b |\n| --- | --- |\n| c | d |\n";
-  assert.equal(apply(outer, outer.indexOf("c"), outer.indexOf("c") + 1), "| a | b |\n| --- | --- |\n|  | d |\n");
+  // 两侧都有管道的行：便宜的前置判据直接放行（评审 r1 P2-2），不付试算 + 重解析的代价
+  assert.equal(apply(outer, outer.indexOf("c"), outer.indexOf("c") + 1), "untouched");
   assert.equal(apply("段落 abc\n", 3, 4), "untouched", "表外不经本校验");
   assert.equal(apply(bare, c, c + 1, { patchPipes: false }), null, "补竖线关掉时结构校验判出拒绝");
   const quoted = "> a | b\n> --- | ---\n> c | d\n";

@@ -43,7 +43,7 @@ import type { TableFullscreen } from "./table-fullscreen";
 import type { GotoLinePromptPort } from "./goto-line";
 import type { GutterCopyPort } from "./gutter-copy";
 import { detectFrontmatter, firstBodyLineStart, frontmatterBlockField, normalizeFrontmatterCaret } from "./preview/frontmatter";
-import { trustedLoad } from "./editor-annotations";
+import { appRewrite, trustedLoad } from "./editor-annotations";
 import { findMathSpans } from "./preview/math";
 import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
@@ -51,21 +51,20 @@ import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
 import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
 import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
-import { cellOfChange, escapeCellValue, parseCellBlock, planCellBlockPaste, planInCellChange, planShapeEdit, rectEdit, shapeClipboard } from "./rect-edit";
+import { cellOfChange, escapeCellValue, escapedPipeSpanAt, expandEscapedPipe, parseCellBlock, planCellBlockPaste, planInCellChange, planShapeEdit, rectEdit, shapeClipboard } from "./rect-edit";
 import type { ShapeEditOp, ShapeEditPlan } from "./rect-edit";
-import { selectionShape } from "./selection-shape";
+import { selectionShape, shapeCoveredCells } from "./selection-shape";
 import { rectEditGuard } from "./rect-guard";
+import { splitDrawSelection } from "./draw-selection-split";
 import { t } from "./copy";
 
-/** drawSelection() 的组成（@codemirror/view 6.43.15 dist：[selectionConfig, cursorLayer, selectionLayer,
- *  hideNativeSelection, nativeSelectionHidden]）。md 模式要用按形状绘制的选区层替换 CM 的选区层，而
- *  CM 不导出它——按下标拆，并在形状不符时直接抛错（升级 CM 时立刻暴露，不静默画两层或零层）。 */
-const DRAW_SELECTION_PARTS = drawSelection() as Extension[];
-if (!Array.isArray(DRAW_SELECTION_PARTS) || DRAW_SELECTION_PARTS.length !== 5) {
-  throw new Error("drawSelection() 的组成与 @codemirror/view 6.43.15 不一致，选区层拆分失效"); // i18n-exempt: log
-}
-const CM_SELECTION_LAYER: Extension = DRAW_SELECTION_PARTS[2];
-const DRAW_SELECTION_BASE: Extension = DRAW_SELECTION_PARTS.filter((_, i) => i !== 2);
+/** drawSelection() 拆成 CM 选区层与其余部分（按层 class 识别，src/draw-selection-split.ts；评审 r1 P3-1）。md 模式用按形状绘制的
+ *  选区层替换 CM 的选区层。拆不开（升级 CM 后结构变了）时不白屏：base 装整份 drawSelection()、code 模式不再额外装选区层，
+ *  md 模式会多画一层 CM 线性带——记一条诊断；结构判据在单测层（tests/unit/draw-selection-split.test.ts）CI 必跑。 */
+const DRAW_SELECTION_SPLIT = splitDrawSelection();
+if (!DRAW_SELECTION_SPLIT.ok) console.error("lumir: drawSelection() 的组成与预期不符，选区层未拆分（md 模式退回整份 drawSelection）"); // i18n-exempt: log
+const CM_SELECTION_LAYER: Extension = DRAW_SELECTION_SPLIT.layer ?? [];
+const DRAW_SELECTION_BASE: Extension = DRAW_SELECTION_SPLIT.base;
 import { cellClamp, cellContentEdge } from "./cell-geometry";
 import type { CellClamp } from "./cell-geometry";
 import { listIndentChange } from "./list-indent";
@@ -525,6 +524,9 @@ function horizontalTarget(view: EditorView, from: SelectionRange, forward: boole
   // 这里只做钳制——不改文档、不改 marker 的渲染态。
   const snapped = listHiddenRangeAt(view.state, head, forward);
   if (snapped !== null) head = snapped;
+  // cell 里的 `\|` 渲染为一个可见的 |，是一个 caret 步长（评审 r1 P2-2 裁定 B）：落在反斜杠与管道符之间时越到移动方向的一侧。
+  const escaped = escapedPipeSpanAt(view.state, head);
+  if (escaped !== null) head = forward ? escaped.to : escaped.from;
   const span = mathSpanCrossed(view.state, from.head, head, forward);
   if (span !== null) {
     // 字素簇步进走共用核（src/quote-card.ts）——取 ±64 字符窗口避免大文档整篇 sliceString
@@ -721,8 +723,10 @@ function applyShapeEdit(view: EditorView, op: ShapeEditOp, userEvent: string, ki
 }
 
 /** 删除一段并把光标落在删除起点：变更与落点同一事务（可见侧 assoc + 揭示滚动）。 */
-function deleteRange(view: EditorView, from: number, to: number, userEvent: string): void {
-  if (from >= to) return;
+function deleteRange(view: EditorView, from0: number, to0: number, userEvent: string): void {
+  if (from0 >= to0) return;
+  // cell 里的 `\|` 渲染为一个可见的 |、是一个 caret 步长：删除边界切开它时删整个序列（评审 r1 P2-2，编排方裁定 B）。
+  const { from, to } = expandEscapedPipe(view.state, from0, to0);
   // 一格之内的删除过结构后置校验与逐行补竖线（tasks 6.1e，Alex「修。」）：无首尾竖线表里删空首格 / 末格会错列或整表降级。
   const checked = planInCellChange(view.state, { from, to, insert: "" });
   if (checked === null) {
@@ -1163,7 +1167,23 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
   cut: (event, view) => {
     const state = view.state;
     const shape = selectionShape(state);
-    if (state.selection.main.empty || shape.kind === "linear" || event.clipboardData === null) return false;
+    const main = state.selection.main;
+    if (main.empty || event.clipboardData === null) return false;
+    if (shape.kind === "linear") {
+      // 一格之内的线性选区（无首尾竖线的行）：剪切的删除过同一结构后置校验与逐行补竖线（评审 r1 P3-2，6.1e 同一根因）。
+      if (state.readOnly) return false;
+      const checked = planInCellChange(state, { from: main.from, to: main.to, insert: "" });
+      if (checked === undefined) return false;
+      event.preventDefault();
+      if (checked === null) {
+        tableEditNotice?.(t("D1166"));
+        return true;
+      }
+      event.clipboardData.clearData();
+      event.clipboardData.setData("text/plain", state.doc.sliceString(main.from, main.to));
+      view.dispatch({ changes: checked, selection: EditorSelection.cursor(checked.mapPos(main.from, 1)), scrollIntoView: true, userEvent: "delete.cut" });
+      return true;
+    }
     const clip = shapeClipboard(state, shape);
     event.clipboardData.clearData();
     event.clipboardData.setData("text/plain", clip.text);
@@ -1197,10 +1217,22 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
     if (block === null) return false;
     const plain = data.getData("text/plain");
     if (block.length === 1 && block[0].length === 1) {
+      const text = escapeCellValue(block[0][0], state.doc.sliceString(cell.slot.from, main.from));
+      // 无首尾竖线的行：粘贴（含纯空白替换掉首格全部内容）过同一结构后置校验与逐行补竖线（评审 r1 P3-2）。
+      const checked = planInCellChange(state, { from: main.from, to: main.to, insert: text });
+      if (checked === null) {
+        event.preventDefault();
+        tableEditNotice?.(t("D1166"));
+        return true;
+      }
+      if (checked !== undefined) {
+        event.preventDefault();
+        view.dispatch({ changes: checked, selection: EditorSelection.cursor(checked.mapPos(main.from, 1) + text.length), scrollIntoView: true, userEvent: "input.paste" });
+        return true;
+      }
       // 单行、无管道符的纯文本交回既有路径（默认粘贴 / URL 取标题），结果与本条口径相同。
       if (!/[\r\n|]/.test(plain)) return false;
       event.preventDefault();
-      const text = escapeCellValue(block[0][0], state.doc.sliceString(cell.slot.from, main.from));
       view.dispatch({ changes: { from: main.from, to: main.to, insert: text }, selection: EditorSelection.cursor(main.from + text.length), scrollIntoView: true, userEvent: "input.paste" });
       return true;
     }
@@ -1240,25 +1272,38 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
     if (pos === null) return false;
     const main = state.selection.main;
     const shape = selectionShape(state);
-    if (!main.empty && shape.kind !== "linear" && cellOfChange(state, pos, pos) !== null) {
-      const range = shape.kind === "rect" ? shape.table : null;
-      if (range === null || (pos >= range.from && pos <= range.to)) {
-        // 拖进被选中的多格：不改文档（DOM 入口拒绝未列出的原生输入）。
-        event.preventDefault();
-        tableEditNotice?.(t("D1167"));
-        return true;
-      }
+    // 拖进被选中的格子（矩形 / 吸附行覆盖的 cell）：不改文档（DOM 入口拒绝未列出的原生输入，tasks 6.1b）。
+    // 只有落点在这些格里才拒绝；矩形之外的格按下面的 cell 内粘贴口径，表外按 CM 的既有拖放（评审 r1 P3-3）。
+    if (!main.empty && shape.kind !== "linear" && shapeCoveredCells(shape).some((c) => pos >= c.slot.from && pos <= c.slot.to)) {
+      event.preventDefault();
+      tableEditNotice?.(t("D1167"));
+      return true;
     }
-    const cell = cellOfChange(state, pos, pos);
-    if (cell === null) return false;
     const raw = event.dataTransfer.getData("text/plain");
-    if (raw === "") return false;
-    // 落点在 grid cell 内：按 cell 内粘贴口径（压平换行、转义管道符，tasks 6.1b）。同编辑器内拖来的线性区间按移动处置。
-    event.preventDefault();
-    const text = escapeCellValue(parseCellBlock(raw).map((r) => r.join(" ")).join(" "), state.doc.sliceString(cell.slot.from, pos));
     const internal = source !== undefined && !(pos >= source.from && pos <= source.to) ? source : null;
-    const changes = ChangeSet.of(internal ? [{ from: internal.from, to: internal.to }, { from: pos, insert: text }] : [{ from: pos, insert: text }], state.doc.length);
-    view.dispatch({ changes, selection: EditorSelection.cursor(changes.mapPos(pos, -1) + text.length), scrollIntoView: true, userEvent: internal ? "move.drop" : "input.drop" });
+    // 同编辑器内从无首尾竖线行的一格里拖走一段：源区间的删除过同一结构后置校验（评审 r1 P3-2，6.1e 同一根因）。
+    const sourceDelete = internal ? planInCellChange(state, { from: internal.from, to: internal.to, insert: "" }) : undefined;
+    const cell = cellOfChange(state, pos, pos);
+    if (cell === null && sourceDelete === undefined) return false;
+    if (raw === "") return false;
+    event.preventDefault();
+    if (sourceDelete === null) {
+      tableEditNotice?.(t("D1166"));
+      return true;
+    }
+    // 落点在 grid cell 内：按 cell 内粘贴口径（压平换行、转义管道符，tasks 6.1b）；落在表外时原文插入。同编辑器内拖来的按移动处置。
+    const text = cell !== null ? escapeCellValue(parseCellBlock(raw).map((r) => r.join(" ")).join(" "), state.doc.sliceString(cell.slot.from, pos)) : raw;
+    const removal = sourceDelete ?? ChangeSet.of(internal ? [{ from: internal.from, to: internal.to }] : [], state.doc.length);
+    const at = removal.mapPos(pos, -1);
+    const changes = removal.compose(ChangeSet.of([{ from: at, insert: text }], removal.newLength));
+    view.dispatch({
+      changes,
+      selection: EditorSelection.cursor(at + text.length),
+      scrollIntoView: true,
+      userEvent: internal ? "move.drop" : "input.drop",
+      // 落进矩形之外的格是一次 cell 内粘贴：带 rectEdit，事务层兜底据此放行（写入只进这一格的内容区间）。
+      annotations: rectEdit.of(true),
+    });
     return true;
   },
 }));
@@ -2970,7 +3015,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       userEvent: "input.paste",
       // 第一次撤销只回退这次标题升级，第二次才回退原粘贴——两次都是用户可理解的稳定状态，
       // 不把异步结果合进粘贴事件（`isolateHistory` 两侧都隔离，避免 500ms 内的历史合并）。
-      annotations: [isolateHistory.of("full")],
+      // appRewrite：异步结果是应用替用户做的改写，cell 矩形上的事务层兜底点名豁免（评审 r1 P1-1 同族）。
+      annotations: [isolateHistory.of("full"), appRewrite.of(true)],
       effects: removePendingUrlTitle.of(pending.id),
     });
   }
@@ -3870,11 +3916,11 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       }));
       if (session === active) {
         const before = view.state.doc;
-        view.dispatch({ changes: specs, userEvent: "input.rewrite" });
+        view.dispatch({ changes: specs, userEvent: "input.rewrite", annotations: appRewrite.of(true) });
         return view.state.doc !== before;
       }
       // 后台会话：只换代它的 state（与 reloadSession / remapSessionPaths 的既有分岔同形）。
-      const update = session.state.update({ changes: specs, userEvent: "input.rewrite" });
+      const update = session.state.update({ changes: specs, userEvent: "input.rewrite", annotations: appRewrite.of(true) });
       if (!update.docChanged) return false;
       session.state = update.state;
       setSessionDirty(session, update.state.doc.toString() !== session.cleanDoc);

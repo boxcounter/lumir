@@ -14,6 +14,7 @@ import { livePreviewTheme } from "./theme";
 import { cellKey, enclosedTables, selectionPaint } from "../selection-paint";
 import { selectionShape } from "../selection-shape";
 import { cellClamp, cellContentRange } from "../cell-geometry";
+import { escapedPipesIn } from "../rect-edit";
 import { listDecorations, listLayoutPlugin } from "./lists";
 import { blockGeometry } from "./block-geometry";
 import {
@@ -292,6 +293,22 @@ class LinkMarkWidget extends WidgetType {
     el.setAttribute("aria-hidden", "true");
     el.textContent = this.mark;
     return el;
+  }
+}
+
+/** cell 里的 `\|`（转义管道符）渲染为一个可见的 `|`（change propose-table-selection-shape-dec09 裁决点 8「显示仍是竖线、表格不变形」；
+ *  评审 r1 P2-2 编排方裁定 B）：反斜杠与管道符被同一个 replace 换成这一个字形，于是它也是一个 caret 步长（CM 的水平移动整体越过
+ *  replace 区间）。删除的边界口径在 src/rect-edit.ts 的 expandEscapedPipe。 */
+class EscapedPipeWidget extends WidgetType {
+  eq(): boolean {
+    return true;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "cm-lp-escaped-pipe";
+    span.textContent = "|";
+    return span;
   }
 }
 
@@ -1033,6 +1050,10 @@ function collectTableDecorations(view: EditorView, tables: readonly TableModel[]
             : Decoration.widget({ widget }).range(slot.from));
         } else {
           decos.push(Decoration.mark({ class: selected ? "cm-lp-table-cell " + CELL_SELECTED_CLASS : "cm-lp-table-cell", attributes: attrs }).range(slot.from, slot.to));
+          const slotText = view.state.doc.sliceString(slot.from, slot.to);
+          if (slotText.includes("\\|")) {
+            for (const at of escapedPipesIn(slotText)) decos.push(Decoration.replace({ widget: new EscapedPipeWidget() }).range(slot.from + at, slot.from + at + 2));
+          }
         }
         cursor = slot.to;
       });

@@ -346,6 +346,10 @@ export function cellOfChange(state: EditorState, from: number, to: number): { ta
 export function planInCellChange(state: EditorState, change: Change, options: ShapeEditOptions = {}): ChangeSet | null | undefined {
   const cell = cellOfChange(state, change.from, change.to);
   if (cell === null) return undefined;
+  // 便宜的前置判据（评审 r1 P2-2）：被编辑行两侧都有管道时，一格之内的改动不会错列也不会让整表降级（管道符只能被
+  // 未转义的 `|` 改动，而键入 / 粘贴都已转义、删除不会造出管道符），不付试算 + 重解析的代价。
+  const pipes = rowPipes(state, cell.table.rows[cell.row]);
+  if (pipes.leading && pipes.trailing) return undefined;
   const text = state.doc.sliceString(cell.slot.from, change.from) + change.insert + state.doc.sliceString(change.to, cell.slot.to);
   const write: TableWrite = { table: cell.table, rows: new Map([[cell.row, new Map([[cell.col, text.trim()]])]]) };
   return planWithBase(state, [write], [change], options);
@@ -366,4 +370,41 @@ export function planCellBlockPaste(state: EditorState, pos: number, block: strin
     anchorCell: { row: at.row, col: at.col }, headCell: { row: at.row + bRows - 1, col: at.col + bCols - 1 },
   };
   return planShapeEdit(state, rect, { kind: "block", block });
+}
+
+function escapingBackslashBefore(state: EditorState, pos: number): boolean {
+  let run = 0;
+  for (let i = pos - 1; i >= 0 && state.doc.sliceString(i, i + 1) === "\\"; i -= 1) run += 1;
+  return run % 2 === 1;
+}
+
+/** cell 里的 `\|` 渲染成一个可见的 `|`（反斜杠与管道符被同一个 replace 装饰换成一个字形，见 src/preview/livePreview.ts），是一个 caret 步长。
+ *  删除区间的边界切开了这个序列时（评审 r1 P2-2，编排方裁定 B）按看到的意图扩成整个 `\|`：折叠光标在它后面 Backspace / 前面 Delete
+ *  删的是这一个可见字符，MUST NOT 只删掉反斜杠（管道符失去转义、cell 被切开）或只删掉管道符（留下孤立的反斜杠）。
+ *  不在 grid cell 里、或边界没有切开 `\|` 时原样返回。 */
+export function expandEscapedPipe(state: EditorState, from: number, to: number): { from: number; to: number } {
+  let f = from;
+  let t = to;
+  if (state.doc.sliceString(f, f + 1) === "|" && escapingBackslashBefore(state, f)) f -= 1;
+  if (state.doc.sliceString(t - 1, t) === "\\" && state.doc.sliceString(t, t + 1) === "|" && escapingBackslashBefore(state, t)) t += 1;
+  if ((f === from && t === to) || cellOfChange(state, f, t) === null) return { from, to };
+  return { from: f, to: t };
+}
+
+/** 一格之内未转义判定下的 `\|` 序列起点（渲染层用：每个起点对应一个两字符的 replace）。 */
+export function escapedPipesIn(text: string): number[] {
+  const out: number[] = [];
+  let run = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "|" && run % 2 === 1) out.push(i - 1);
+    run = ch === "\\" ? run + 1 : 0;
+  }
+  return out;
+}
+
+/** pos 恰在 grid cell 里一个 `\|` 的反斜杠与管道符之间时返回这个序列（水平移动用：一个 caret 步长，中间不停靠）。 */
+export function escapedPipeSpanAt(state: EditorState, pos: number): { from: number; to: number } | null {
+  if (state.doc.sliceString(pos - 1, pos) !== "\\" || state.doc.sliceString(pos, pos + 1) !== "|" || !escapingBackslashBefore(state, pos)) return null;
+  return cellOfChange(state, pos - 1, pos + 1) === null ? null : { from: pos - 1, to: pos + 1 };
 }

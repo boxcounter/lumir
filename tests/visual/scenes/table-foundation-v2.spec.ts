@@ -224,7 +224,9 @@ test("截图结构回归：中文表头居首行、各列垂直对齐、空槽�
   await expect(page.locator(".cm-lp-table-scroll")).toHaveCount(1);
   const grid = await tableGridGeometry(page);
   expect(grid[0].map((cell) => cell.text)).toEqual([" 名称 ", " 状态 ", " 备注 "]);
-  expect(grid[1][2].text).toContain("a\\|b");
+  // 转义 pipe 渲染为一个可见的 |（change propose-table-selection-shape-dec09 裁决点 8：「显示仍是竖线、表格不变形」；源码仍是 \\|，见下面的 readDocument 断言）
+  expect(grid[1][2].text).toContain("a|b");
+  expect(grid[1][2].text).not.toContain("\\");
   expect(grid[2][1].text).toBe("");
   expectVerticalColumns(grid, 3);
   const display = await page.locator(".cm-lp-table-row").first().evaluate((row) => getComputedStyle(row).display);

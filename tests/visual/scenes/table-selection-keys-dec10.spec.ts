@@ -615,3 +615,104 @@ test.describe("IME 收拢（tasks 6.5，主路径；待原生终判）", () => {
   });
 });
 
+
+// --- 评审 r1 的回补（P2-2 / P2-4 / P3-2 / P3-3）-------------------------------------------------------
+test.describe("评审 r1 回补", () => {
+  test("P2-2（裁定 B）：cell 里的 \\| 渲染为一个可见的 |、是一个 caret 步长；折叠光标在它后面 Backspace / 前面 Delete 删掉整个 \\| 序列", async ({ page }) => {
+    const ESC = "| a | b |\n| --- | --- |\n| x\\|y | d |\n";
+    await openDoc(page, ESC);
+    const shown = await page.locator(".cm-lp-table-row").nth(1).locator(".cm-lp-table-cell").nth(0).innerText();
+    expect(shown.trim()).toBe("x|y");
+    const pipe = ESC.indexOf("\\|");
+    // 一个 caret 步长：从反斜杠之前按一次 → 落到管道符之后，中间不停靠
+    await place(page, pipe);
+    await page.keyboard.press("ArrowRight");
+    expect((await snap(page)).head).toBe(pipe + 2);
+    await page.keyboard.press("ArrowLeft");
+    expect((await snap(page)).head).toBe(pipe);
+    await place(page, pipe + 2);
+    await page.keyboard.press("Backspace");
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| xy | d |\n");
+    await page.keyboard.press("Meta+z");
+    await place(page, pipe);
+    await page.keyboard.press("Delete");
+    expect((await snap(page)).doc).toBe("| a | b |\n| --- | --- |\n| xy | d |\n");
+  });
+
+  test("P2-4：完整包住整张表的选区 Delete 删掉整张表源码；文档以表格开头 / 结尾时 ⌘A 后键入 Q 得 Q", async ({ page }) => {
+    const WRAP = "上方段落。\n\n| a | b |\n| --- | --- |\n| c | d |\n\n下方段落。\n";
+    await openDoc(page, WRAP);
+    await place(page, WRAP.indexOf("方段落") , WRAP.lastIndexOf("方段落"));
+    await page.keyboard.press("Delete");
+    expect((await snap(page)).doc).toBe("上方段落。\n");
+    const EDGE = "| a | b |\n| --- | --- |\n| c | d |\n";
+    await openDoc(page, EDGE);
+    await place(page, EDGE.indexOf("c"));
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.type("Q");
+    expect((await snap(page)).doc).toBe("Q");
+  });
+
+  test("P2-4 / P3-3：矩形在场时拖进被选中的格不改文档；拖进矩形之外的格按 cell 内粘贴口径写入", async ({ page }) => {
+    await openDoc(page, T4b);
+    await place(page, T4b.indexOf("c"), T4b.indexOf("d") + 1);
+    const dropAt = async (row: number, col: number, text: string) => {
+      const b = await page.locator(".cm-lp-table-row").nth(row).locator(".cm-lp-table-cell").nth(col).boundingBox();
+      await page.evaluate(([x, y, text]) => {
+        const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text as string);
+        view.contentDOM.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x as number, clientY: y as number }));
+      }, [b!.x + b!.width / 2, b!.y + b!.height / 2, text] as const);
+    };
+    await dropAt(1, 0, "zz");
+    expect((await snap(page)).doc).toBe(T4b);
+    await notice(page, /不能作用在选中的表格格子上|can't be applied/);
+    await dropAt(2, 1, "k|m");
+    const line = (await snap(page)).doc.split("\n")[3];
+    expect(line).toMatch(/^\| e \| ?(f ?k\\\|m|k\\\|m ?f) ?\|$/);
+  });
+
+  test("P2-4：从段落选进表格（整行吸附）后 Enter / Shift-Enter 只消费：文档与形状不变", async ({ page }) => {
+    const MIX = "前文甲乙\n\n| a | b |\n| --- | --- |\n| c | d |\n";
+    await openDoc(page, MIX);
+    await place(page, MIX.indexOf("乙"), MIX.indexOf("c") + 1);
+    const before = await snap(page);
+    expect(before.selected.length).toBe(4);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Enter");
+    const after = await snap(page);
+    expect(after.doc).toBe(MIX);
+    expect([after.anchor, after.head]).toEqual([before.anchor, before.head]);
+    expect(after.selected).toEqual(before.selected);
+  });
+
+  test("P3-2：无首尾竖线表一格内的 ⌘X / 粘贴纯空白 / 拖走首格文字都过同一结构校验与逐行补竖线（d 留在第二列）", async ({ page }) => {
+    const BARE = "段落。\n\na | b\n--- | ---\nc | d\n";
+    await openDoc(page, BARE);
+    const c = BARE.indexOf("c |");
+    await place(page, c, c + 1);
+    const cut = await clip(page, "cut");
+    expect(cut.out.plain).toBe("c");
+    expect((await snap(page)).doc).toBe(BARE.replace("c | d", "|  | d"));
+    await page.keyboard.press("Meta+z");
+    expect((await snap(page)).doc).toBe(BARE);
+    await place(page, c, c + 1);
+    await clip(page, "paste", { "text/plain": " " });
+    expect((await snap(page)).doc.split("\n")[4]).toMatch(/^\|\s+\| d$/);
+    await page.keyboard.press("Meta+z");
+    await place(page, c, c + 1);
+    const para = await page.locator(".cm-line").first().boundingBox();
+    await page.evaluate(([x, y]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const dt = new DataTransfer();
+      view.contentDOM.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      dt.setData("text/plain", "c");
+      view.contentDOM.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x as number, clientY: y as number }));
+    }, [para!.x + para!.width - 2, para!.y + para!.height / 2] as const);
+    const lines = (await snap(page)).doc.split("\n");
+    expect(lines[0]).toContain("c");
+    expect(lines[4]).toBe("|  | d");
+  });
+});
+

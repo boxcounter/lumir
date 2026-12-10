@@ -7,6 +7,7 @@
 //
 // 纪律：与 cell-geometry.ts 同层，strip-only 语法（单测层直接加载）。
 import type { EditorState } from "@codemirror/state";
+import { syntaxTreeAvailable } from "@codemirror/language";
 import { cellContentRange, gridTableOnLine } from "./cell-geometry";
 import type { TableModel, TableRow, TableSlot } from "./preview/table";
 
@@ -96,9 +97,18 @@ function slotIndexAt(row: TableRow, pos: number): number {
   return row.slots.findIndex((s) => pos >= s.from && pos <= s.to);
 }
 
+/** 端点所在行的 grid 表——只读**已解析**的语法树（评审 r1 P2-1）：端点所在行还没被解析到时按表外处置（线性），不为形状判定
+ *  强行把解析推到文末（1MB 文档上每次约 25ms）。可达性：CodeMirror 保证视口与其后 100,000 字符已解析，指针与可见的键盘落点
+ *  都在其中；落在未解析区的端点只来自 ⌘A / 扩到文末这类选区，而那时表格被完整包住，形状本就是线性。程序化 dispatch 到未解析区
+ *  深处的跨 cell 选区会被判成线性（已知边界，单测钉住；解析推进后形状随之更正）。 */
+function tableOnParsedLine(state: EditorState, pos: number): TableModel | null {
+  if (!syntaxTreeAvailable(state, state.doc.lineAt(pos).to)) return null;
+  return gridTableOnLine(state, pos);
+}
+
 function resolveEndpoint(state: EditorState, pos: number, from: number, to: number): Endpoint {
   const outside: Endpoint = { table: null, row: -1, col: -1, pos, inside: false };
-  const table = gridTableOnLine(state, pos);
+  const table = tableOnParsedLine(state, pos);
   if (table === null) return outside;
   // 完整包住先判（含 ⌘A：起点 0 恰是 table.from）——被包住的表不算端点所在的表。
   if (from <= table.from && to >= table.to) return outside;
@@ -154,8 +164,21 @@ function firstNonBlankAfter(state: EditorState, table: TableModel, ceil: number)
   return -1;
 }
 
+/** 每个 EditorState 只算一次当前选区的形状（评审 r1 P2-1）：同一次更新里归一过滤器、兜底、绘制、显露、公式显露各自都要问形状。
+ *  EditorState 不可变，按对象缓存不会过期。只缓存不带 range 的调用。 */
+const shapeCache = new WeakMap<EditorState, SelectionShape>();
+
 /** 选区形状。range 缺省取 state.selection.main（allowMultipleSelections 关闭，只看 main）。 */
 export function selectionShape(state: EditorState, range?: { anchor: number; head: number }): SelectionShape {
+  if (range !== undefined) return computeShape(state, range);
+  const hit = shapeCache.get(state);
+  if (hit !== undefined) return hit;
+  const shape = computeShape(state);
+  shapeCache.set(state, shape);
+  return shape;
+}
+
+function computeShape(state: EditorState, range?: { anchor: number; head: number }): SelectionShape {
   const anchor = range?.anchor ?? state.selection.main.anchor;
   const head = range?.head ?? state.selection.main.head;
   const from = Math.min(anchor, head);
