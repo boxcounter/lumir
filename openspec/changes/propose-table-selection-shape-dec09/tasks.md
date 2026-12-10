@@ -84,14 +84,20 @@
 
 ## 3. 绘制
 
-- [ ] 3.1 按形状绘制：线性部分沿用 `drawSelection`；表格行上不画线性带；被覆盖 cell（含空 cell widget 与补空列）
+- [x] 3.1 按形状绘制：线性部分沿用 `drawSelection`；表格行上不画线性带；被覆盖 cell（含空 cell widget 与补空列）
       整格着色，取 `--sel-band`，三主题
-- [ ] 3.2 矩形形状下不显露被覆盖 cell 的源码、不画独立光标
-- [ ] 3.5 视觉场景（chromium + webkit-realua）：在归一后的钳过线性选区上分别执行 `⌘X`、拖动到段落、IME 组合起始、`⌃D`，每次之后文档里
+- [x] 3.2 矩形形状下不显露被覆盖 cell 的源码、不画独立光标
+- [x] 3.5 视觉场景（chromium + webkit-realua）：在归一后的钳过线性选区上分别执行 `⌘X`、拖动到段落、IME 组合起始、`⌃D`，每次之后文档里
       每一根管道符逐字节保留；拖拽松开后的归一不引起滚动（scrollTop / scrollLeft 逐值不变）；反向必红：关掉归一后同一断言判红
-- [ ] 3.4 揭示滚动与摘录浮动钮：矩形 / 组合形状上取 head 格的盒子，揭示仍走同一条公开 CM 路径（content-width 的可见窗口条款）
-- [ ] 3.3 属性测试（chromium + webkit-realua）：design.md §6 的 P1–P7（P6 对含表样本只判编辑字节）；反向必红：把绘制回退为线性带的变体在含零宽位端点
+- [x] 3.4 揭示滚动与摘录浮动钮：矩形 / 组合形状上取 head 格的盒子，揭示仍走同一条公开 CM 路径（content-width 的可见窗口条款）
+- [x] 3.3 属性测试（chromium + webkit-realua）：design.md §6 的 P1–P7（P6 对含表样本只判编辑字节）；反向必红：把绘制回退为线性带的变体在含零宽位端点
       的样本上判红，恢复后判绿，两次读数进证据
+      第 3 组落地（`src/selection-paint.ts` 形状驱动的同名选区层 + cell 元素自身的选中 class，`src/preview/livePreview.ts` / `src/style.css` / `src/preview/reveal-gate.ts` /
+      `src/quote-gesture.ts`）；视觉场景 `tests/visual/scenes/table-selection-shape-dec10.spec.ts`（chromium + webkit-realua，35 条 × 2）：20 个生成器样本
+      （容器 × 列数 × 对齐空白 × 首尾管道 × 短行）逐对判 P1/P2（表格行上无线性带、单带高 ≤ 2.5 行高）、P3（整格着色集合 = Node 侧同一形状函数给出的集合，含被包住的表）、
+      P4（着色底色 = --sel-band）、矩形不画独立光标；另有现场形态、3.2 不显露、cell 内线性只涂字形、⌘A、三主题、P5（无选区 / 矩形 / 按压中 / 松开 / 撤销五时刻 cell 盒逐值相同）、
+      3.4 摘录钮落在 head 格旁、3.5 六条。读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group3/`：green-both.log 70 passed；反向必红 A（绘制回退为按 state.selection 画线性带）4 条判红，读到带高 33,554,426 px；
+      B（关掉归一）3.5 的 5 条判红。已知无区分度：3.5「指针拖到行尾之外」在两个变异体下都绿——posAtCoords 把行尾之外的落点就给在末格 slot 内，这条只判松开后不滚动
 
 ## 4. 键盘
 
