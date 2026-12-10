@@ -65,7 +65,7 @@
 - [x] 2.2b 单测：形状函数按行取表（复用 `gridTableOnLine` 的行相交规则）；`row.from` 之前的一切位置（容器前缀、列表缩进、顶层 0–3 空格缩进）
       与行尾管道之外的位置先钳进 cell 再判形状——同一格内为钳后区间的线性（`⌘⇧→` 从格内到行尾管道之后得到「到这一格文字末尾」）；
       分隔行上的端点成矩形
-- [ ] 2.2c 归一（只对非空选区的 main 区间）：
+- [x] 2.2c 归一（只对非空选区的 main 区间）：
       - 同事务路径：`transactionFilter` 只追加 `sequential` 选区规格，不增删 annotation / `userEvent` / `scrollIntoView`；带文档改动的事务按
         `tr.state`（或映射后重解析）算形状；单测「同事务归一过的编辑仍可一次撤销」
       - 单独的归一事务（只改选区、不带 `scrollIntoView`、带 `addToHistory: false`、排在更新之后）：按压窗口关闭时、组合结算后、绕过过滤器的
@@ -73,6 +73,10 @@
       - 不归一：按压窗口内（窗口内的编辑先关窗归一再执行，单测覆盖）；IME 组合期（组合标志由 `compositionstart` / `compositionend` 与结算回调
         写进 StateField，不只看 `userEvent`；单测「组合期纯选区事务不被改写」）
       - 幂等：对归一结果再跑形状函数不再触发归一（单测断言不成环）
+      实现 `src/selection-normalize.ts`（md 模式装配于 `src/editor.ts` 的 modeExtensions）：状态层判据由 `tests/unit/selection-normalize.test.ts` 7 条钉住；
+      反向必红（去掉组合门控 / 按压门控 / 同事务改加 addToHistory:false / 去掉同事务归一四个变异体各判红 1–3 条，恢复后 7/7）读数
+      `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group2/reverse-red-normalize.txt`；视图层（单独事务排在更新之后、拖拽松开不滚动、
+      编辑入口前置）的端到端判据归 3.5
 - [x] 2.2a 单测：空 cell 落点在 replace 区间内部，按 DOM 回读归一到 widget 边缘的两个位置时形状不变
 - [x] 2.3 性能：只为选区两端所在的表建模型；1MB 文档 `⌘A` 下形状判定耗时读数进证据
       读数（`tests/unit/selection-shape.test.ts` 的 2.3 用例，1,048,610 字符）：`⌘A` 0.015–0.021 ms、末表矩形 0.026–0.039 ms（20 次均值）
