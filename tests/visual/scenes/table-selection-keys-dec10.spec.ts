@@ -219,3 +219,105 @@ test.describe("矩形上的删除 / kill / yank / 转置 / ⌃G（tasks 4.3）",
   });
 });
 
+
+test.describe("矩形上的普通移动键先折叠到 head 格（tasks 4.4）", () => {
+  const T3 = "| a | b |\n| --- | --- |\n| c | dd |\n| e | f |\n";
+  const c = T3.indexOf("c");
+  const dd = T3.indexOf("dd");
+  const cases: [string, string, number][] = [
+    ["→", "ArrowRight", dd + 2],
+    ["⌃F", "Control+f", dd + 2],
+    ["←", "ArrowLeft", dd],
+    ["⌃B", "Control+b", dd],
+    ["⌃E", "Control+e", dd + 2],
+    // ⌃A 沿用既有口径：行的可见行首 = 行首管道之后第一个可测量位置（keymap-commands「⌃A 落点在隐藏内容邻接位」）
+    ["⌃A", "Control+a", c - 1],
+    ["↓", "ArrowDown", T3.indexOf("f")],
+    ["⌃N", "Control+n", T3.indexOf("f")],
+    ["↑", "ArrowUp", T3.indexOf("b")],
+    ["⌃P", "Control+p", T3.indexOf("b")],
+  ];
+  for (const [label, key, expected] of cases) {
+    test(label + "：从 c、dd 两格矩形（head 在 dd）折叠后按既有语义移动，落点不在管道符旁、文档不变", async ({ page }) => {
+      await openDoc(page, T3);
+      await place(page, c, dd + 1);
+      await page.keyboard.press(key);
+      const s = await snap(page);
+      expect(s.doc).toBe(T3);
+      expect([s.anchor, s.head]).toEqual([expected, expected]);
+      expect(s.selected).toEqual([]);
+    });
+  }
+  test("反向矩形（head 在 c）：→ 折叠到 c 内容右缘、← 折叠到 c 内容起点", async ({ page }) => {
+    await openDoc(page, T3);
+    await place(page, dd + 2, c);
+    await page.keyboard.press("ArrowRight");
+    expect((await snap(page)).head).toBe(c + 1);
+    await place(page, dd + 2, c + 1);
+    await page.keyboard.press("ArrowLeft");
+    expect((await snap(page)).head).toBe(c);
+  });
+});
+
+
+test.describe("指针（tasks 5.1）", () => {
+  const PD = ["一段普通文字。", "", "| 名称 | 数量 | 备注 |", "| --- | --- | --- |", "| cx | **粗** | 甲 |", "|  | 3 | 乙 |", ""].join("\n");
+  const cell = (page: Page, row: number, col: number) => page.locator(".cm-lp-table-row").nth(row).locator(".cm-lp-table-cell").nth(col);
+  async function center(page: Page, row: number, col: number): Promise<{ x: number; y: number }> {
+    const b = await cell(page, row, col).boundingBox();
+    if (!b) throw new Error("cell 不可见");
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }
+
+  test("拖选跨 cell：按住期间即整格着色、无整窗带；松开后不进语法包裹外扩（端点不变）、文档不变", async ({ page }) => {
+    await openDoc(page, PD);
+    const a = await center(page, 1, 0);
+    const b = await center(page, 1, 1);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(a.x + ((b.x - a.x) * i) / 6, a.y);
+    const during = await snap(page);
+    expect(during.selected).toEqual(["0:1:0", "0:1:1"]);
+    expect(geometryProblems(during)).toEqual([]);
+    await page.mouse.up();
+    const after = await snap(page);
+    expect(after.selected).toEqual(["0:1:0", "0:1:1"]);
+    expect([after.anchor, after.head]).toEqual([during.anchor, during.head]);
+    expect(after.doc).toBe(PD);
+  });
+
+  test("⇧ 点击跨 cell 成矩形：两格整格着色", async ({ page }) => {
+    await openDoc(page, PD);
+    const a = await center(page, 1, 0);
+    const b = await center(page, 2, 2);
+    await page.mouse.click(a.x, a.y);
+    await page.keyboard.down("Shift");
+    await page.mouse.click(b.x, b.y);
+    await page.keyboard.up("Shift");
+    const s = await snap(page);
+    expect(s.selected).toEqual(["0:1:0", "0:1:1", "0:1:2", "0:2:0", "0:2:1", "0:2:2"]);
+    expect(geometryProblems(s)).toEqual([]);
+  });
+
+  test("cell 内三击只选中该 cell 的内容（不选整行源码）；随后键入只替换这一格", async ({ page }) => {
+    await openDoc(page, PD);
+    const a = await center(page, 1, 0);
+    await page.mouse.click(a.x, a.y, { clickCount: 3 });
+    const s = await snap(page);
+    const cx = PD.indexOf("cx");
+    expect([Math.min(s.anchor, s.head), Math.max(s.anchor, s.head)]).toEqual([cx, cx + 2]);
+    expect(s.selected).toEqual([]);
+    await page.keyboard.type("Q");
+    expect((await snap(page)).doc).toBe(PD.replace("| cx |", "| Q |"));
+  });
+
+  test("空 cell 内三击：落在空 cell 落点（不选整行）", async ({ page }) => {
+    await openDoc(page, PD);
+    const e = await center(page, 2, 0);
+    await page.mouse.click(e.x, e.y, { clickCount: 3 });
+    const s = await snap(page);
+    const landing = PD.indexOf("|  | 3") + 2;
+    expect([s.anchor, s.head]).toEqual([landing, landing]);
+  });
+});
+

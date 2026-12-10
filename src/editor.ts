@@ -1213,8 +1213,13 @@ function extendToLineBoundaryTableAware(view: EditorView, forward: boolean): voi
  *  返回 true = 已折叠且本键到此为止（→ / ⌃F、← / ⌃B）；other 折叠到内容起点后返回 false，由调用方按
  *  既有语义从那里移动。线性 / 折叠光标不处理。 */
 function collapseCellShapeForMove(view: EditorView, kind: "forward" | "backward" | "other"): boolean {
-  const target = tableCollapseTarget(view.state, kind);
+  let target = tableCollapseTarget(view.state, kind);
   if (target === null) return false;
+  if (kind === "forward") {
+    // 内容右缘不可停靠（caret 画不出，M168 同族）时按「可停靠」判据向内容起点回退，下界是本格内容起点——不跨回别的格。
+    const floor = tableCollapseTarget(view.state, "backward") ?? target;
+    while (target > floor && !dockable(view, target)) target = prevCluster(view.state, target, floor);
+  }
   const cursor = EditorSelection.cursor(target, caretAssoc(view, target, kind === "forward" ? -1 : 1));
   view.dispatch({ selection: cursor, effects: EditorView.scrollIntoView(cursor, { y: "nearest" }), userEvent: "select" });
   return kind !== "other";

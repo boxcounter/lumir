@@ -122,7 +122,10 @@
       非编辑行逐字节不变、带首尾管道形态的被编辑行逐字节等于独立算出的期望行）；视觉场景同文件 `tasks 4.3` 段 7 条 × 两引擎。
       反向必红：编辑核三个变异体（关补竖线 / 写整个 slot / 不追加补列）分别判红 3 / 8 / 2 条；编辑器接线变异体（`applyShapeEdit` 恒不接管）视觉 6 条判红；恢复后全绿。
       读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group4/4.3-*`
-- [ ] 4.4 矩形上的普通移动键先折叠到 head 格（`→`/`⌃F` 到内容右缘可停靠位，`←`/`⌃B` 到内容起点，其余从内容起点按既有语义移动）
+- [x] 4.4 矩形上的普通移动键先折叠到 head 格（`→`/`⌃F` 到内容右缘可停靠位，`←`/`⌃B` 到内容起点，其余从内容起点按既有语义移动）
+      `tableCollapseTarget`（`src/table-extend.ts`）+ `src/editor.ts` 的 `collapseCellShapeForMove`（`→` / `⌃F` 的内容右缘不可停靠时按 `dockable` 向本格内容起点回退）；
+      视觉场景 `tasks 4.4` 段 11 条 × 两引擎（`→ ⌃F ← ⌃B ⌃E ⌃A ↓ ⌃N ↑ ⌃P` 与反向矩形；`⌃A` 沿用既有「行的可见行首」口径）。反向必红（折叠恒不接管）11 条判红；
+      第 4 组收尾回归（本组场景 + table-selection-shape / logical-line-selection / m285 / m118 / m168，两引擎）153 passed。读数 `group4/4.4-*`、`group4/group4-green-regress.log`
 
 ## 5. 指针
 
