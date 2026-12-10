@@ -322,6 +322,31 @@ test.describe("指针（tasks 5.1）", () => {
     const landing = PD.indexOf("|  | 3") + 2;
     expect([s.anchor, s.head]).toEqual([landing, landing]);
   });
+
+  test("空 cell 内单击：折叠光标落在空 cell 落点、随后键入进这一格；非空 cell 单击照旧落格内（对照）", async ({ page }) => {
+    await openDoc(page, PD);
+    const e = await center(page, 2, 0);
+    await page.mouse.click(e.x, e.y);
+    let s = await snap(page);
+    const landing = PD.indexOf("|  | 3") + 2;
+    expect([s.anchor, s.head]).toEqual([landing, landing]);
+    expect(s.selected).toEqual([]);
+    await page.keyboard.type("Q");
+    expect((await snap(page)).doc).toBe(PD.replace("|  | 3", "| Q | 3"));
+    // 对照：非空 cell 单击照旧在格内放一个折叠光标（不选中整表、不落空 cell）
+    await openDoc(page, PD);
+    const c = await center(page, 1, 0);
+    await page.mouse.click(c.x, c.y);
+    s = await snap(page);
+    const cx = PD.indexOf("cx");
+    expect(s.anchor).toBe(s.head);
+    // 落点在该 cell 的 slot 闭区间内（| cx | 的 slot 是 [cx-1, cx+3)，含行尾管道边界）；
+    // 对照判据只要求「非空 cell 单击放折叠光标、不选整表」，不要求落在某个字素上。
+    expect(s.anchor).toBeGreaterThanOrEqual(cx - 1);
+    expect(s.anchor).toBeLessThanOrEqual(cx + 3);
+    expect(s.selected).toEqual([]);
+    expect(s.doc).toBe(PD);
+  });
 });
 
 

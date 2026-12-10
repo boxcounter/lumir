@@ -31,7 +31,7 @@ md 模式下，作者选区 SHALL 有一个**形状**，编辑 SHALL 只作用�
 
 **绘制合同**：线性部分 SHALL 按「live preview 装饰层」的「作者选区可见范围 MUST 等于编辑器选区范围」逐字符着色，grid 表格行上的字符除外；cell 矩形、整行吸附部分与**被线性范围完整包住的表**（含 `⌘A` 覆盖的表）SHALL 把被覆盖的每个 cell（含空 cell 与短行补出的空列）整格着色——被完整包住的表的全部 cell 都计入「被覆盖 cell 集合」，底色取编辑器选区带的真源 `--sel-band`（三主题同一 token 族）。表格行上 MUST NOT 绘制线性选中带；形状之外 MUST NOT 出现选中底色；cell 内线性范围的着色 MUST 只覆盖它选中的可见字符，MUST NOT 越出该 cell 的盒子。几何不变量：任意形状的全部选中呈现 MUST 落在被覆盖字符盒与被覆盖 cell 盒的并集之内（容差 1px），总高度 MUST NOT 超过被触及行的行盒高度之和——2026-12-09 的整窗涂色（选中带 716 × 33,554,428 px：CodeMirror 的选区层按文本行测量 grid 行，端点落在隐藏管道符旁的零宽位时坐标退化）即违反本条。整格着色 MUST NOT 改变任何 cell 的几何（只用底色与内描边，不改边框宽度、内边距与字形），按压期间（M259 窗口）、松开后与撤销后 cell 盒逐值相同；矩形形状下 MUST NOT 另画一个独立光标。
 
-**键盘与指针**：扩选命令与 `⇧` 方向键在 grid 表格里的步长见 keymap-commands 的「shift-extend 扩选」。线性形状下 head 的落点 SHALL 是可停靠位（keymap-commands「可停靠」判据）；含 cell 矩形或整行吸附的形状下，head 只标识它所在的 cell，选中呈现与揭示滚动 MUST 取被覆盖 cell 的盒子，MUST NOT 取 head 位置的坐标——端点落在隐藏管道符两侧时，按文本行测量的选中带与坐标会退化（2026-12-09 合成复现：head 停在管道符右侧时 CodeMirror 选中带高 33,554,428 px，管道符左侧位的 `coordsAtPos` 是全零矩形），紧贴管道符的表（`|cx|d|`）里相邻 cell 的内容起点正好就在管道符旁；指针拖选、`⇧` 点击跨过 cell 时形状即为 cell 矩形，拖拽进行中整格着色实时跟随；cell 内双击选词沿用既有的原生选词（本 change 不改）；cell 内三击只选中该 cell 的内容（「指针选区的语法包裹外扩」）。
+**键盘与指针**：扩选命令与 `⇧` 方向键在 grid 表格里的步长见 keymap-commands 的「shift-extend 扩选」。线性形状下 head 的落点 SHALL 是可停靠位（keymap-commands「可停靠」判据）；含 cell 矩形或整行吸附的形状下，head 只标识它所在的 cell，选中呈现与揭示滚动 MUST 取被覆盖 cell 的盒子，MUST NOT 取 head 位置的坐标——端点落在隐藏管道符两侧时，按文本行测量的选中带与坐标会退化（2026-12-09 合成复现：head 停在管道符右侧时 CodeMirror 选中带高 33,554,428 px，管道符左侧位的 `coordsAtPos` 是全零矩形），紧贴管道符的表（`|cx|d|`）里相邻 cell 的内容起点正好就在管道符旁；指针拖选、`⇧` 点击跨过 cell 时形状即为 cell 矩形，拖拽进行中整格着色实时跟随；cell 内双击选词沿用既有的原生选词（本 change 不改）；cell 内三击只选中该 cell 的内容（「指针选区的语法包裹外扩」）。**空 cell 上的指针单击 / 双击 SHALL 把折叠光标落在该空 cell 的空 cell 落点**（slot 起点之后一位，零宽 slot 取起点；口径与「cell 矩形选区上的编辑」的键入落点同源），随后键入 SHALL 落进该 cell、MUST NOT 选中整张表——空 cell 由 replace widget 覆盖整个 slot，widget 内 mousedown 默认不被 CM 处理、原生点击会选中整张表（WKWebView 现场），系统 SHALL 放行空 cell 上的单击 / 双击 mousedown 并在 live preview 的 mousedown 处理器里接管落点。
 
 **容器链**：表格在引用、callout、列表项（任意容器链，见「Markdown 渲染保真」的容器平移不变量）里时，形状判定与表外同一口径；编辑 MUST NOT 触碰容器前缀（`>`、项缩进）——它们在 cell 内容区间之外；整格着色随容器平移，容器竖线在选中态下照常可见。
 
@@ -42,6 +42,13 @@ md 模式下，作者选区 SHALL 有一个**形状**，编辑 SHALL 只作用�
 - **GIVEN** 文档含 grid 表格行 `| cx | d | 甲 |`，光标停在 `c` 之前
 - **WHEN** 按两次 `⇧→`（或 `⌃⇧F`）
 - **THEN** 选区为 `cx`，形状是线性范围，着色只覆盖 `c`、`x` 两个字形、不越出该 cell 的盒子；键入 `Q` 后该行为 `| Q | d | 甲 |`
+
+#### Scenario: 空 cell 上的单击 / 双击落折叠光标到空 cell 落点
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n|  | d |\n`（数据行首格是空 cell）
+- **WHEN** 指针分别单击、双击该空 cell
+- **THEN** 两种情况折叠光标都落在该空 cell 的空 cell 落点（slot 起点之后一位），MUST NOT 选中整张表、MUST NOT 留下非空选区
+- **AND** 随后键入 `Q` 得 `| Q | d |`，`a`、`b`、`d` 与管道符、对齐空白逐字节不变
 
 #### Scenario: 越过 cell 内容边缘即成为 cell 矩形（2026-12-09 现场）
 
