@@ -204,10 +204,15 @@
 
 ## 7. 既有测试迁移（期望写的是被推翻的行为，逐条改准）
 
-- [ ] 7.1 `tests/visual/scenes/markdown-editing-stability.spec.ts`：L727 / L728 / L729 / L748 / L749 的 `[2,32)` 跨行删除（期望 `| |\n`）、
+- [x] 7.1 `tests/visual/scenes/markdown-editing-stability.spec.ts`：L727 / L728 / L729 / L748 / L749 的 `[2,32)` 跨行删除（期望 `| |\n`）、
       L730「表格同一行跨 cell：管道符随源码删除」、L740 / L741 / L745 / L746 跨 cell 键入替换四条、L742「表格跨行键入替换」
       （`anchor: 2, head: 32`，期望 `| Q|\n`）、L800–L808 的组合期「文档与选区原样」断言（随 1.1 的路径反转）、L815 / L826 的 `| Qd |`
       断言 → 新期望（逐条见 design.md §9）
+      逐条按 design §9 改准：`[2,32)` 跨行 Backspace / Delete / 反向 / undo / ⌘S → `|  |  |\n| --- | --- |\n|  |  |\n`，选区仍是两行两列矩形（anchor / head 落在两角格的空 cell 落点 2 / 27，反向 27 / 2）；
+      `[26,30)` Backspace → `|  |  |`（26 / 29，用例名改为「两格清空、管道符保留」）；跨 cell 键入四条 → `| Q |  |`、caret 27；跨行键入 → `| Q |  |\n| --- | --- |\n|  |  |\n`、caret 3；
+      组合期用例按 6.5 主路径反转：`compositionstart` 即收拢（两格清空、光标 26），以空串结束撤回收拢，之后键入得 `| Q |  |`；redo 只判文档（选区是 CM history 的映射细节，用例内注明）。
+      读数：迁移前同一批 12 条 × 两引擎 = 24 条判红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group7/targets-before.log`，即旧期望在新行为下恰好全红、无其他用例受影响），
+      迁移后 `group7/targets-after.log`（markdown-editing-stability + logical-line-selection + m285 两引擎）167 passed
 - [ ] 7.2 `tests/unit/editor-transition-matrix.ts:145` 与 `:261`（撤销「paste × table-cell」的高风险族排除）、`tests/unit/editing-oracle-model.ts:425-436`：独立对照模型加入矩形
       语义与一份只覆盖 fixture 形态的最小表格切分（模型不 import 生产代码；同时删去「本模型 MUST NOT 复制第二份表格解析」注释，
       理由见 design.md §7），选区维与第 ⑦ 高风险族；线性期望按同一钳规则算（模型自带，不 import 生产判定）

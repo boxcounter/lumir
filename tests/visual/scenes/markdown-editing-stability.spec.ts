@@ -715,6 +715,9 @@ interface SelectionDeleteCase {
   table?: boolean;
   /** 删除后 ⌘S，断言盘上全文 = 期望文档。 */
   save?: boolean;
+  /** 编辑后的 head（缺省 = expectedCaret，即折叠光标）。cell 矩形上的删除保持形状：anchor / head 落在原两角格的空 cell 落点
+   *  （ADR 0009，change propose-table-selection-shape-dec09 design §9），这时 expectedCaret 是 anchor。 */
+  expectedHead?: number;
   /** 删除后 undo 回到原文，再 redo 重放删除。 */
   undoRedo?: boolean;
 }
@@ -724,10 +727,10 @@ const SELECTION_MIXED_LIST_DOC = "- a\n- b\n\n1. c\n";
 
 const SELECTION_DELETE_CASES: SelectionDeleteCase[] = [
   // 表格：跨行（表头 cell → 数据行末管道）、正向 Delete、反向选区、同行跨 cell、同 cell。
-  { name: "表格跨行：表头 cell 到数据行末管道 Backspace", path: "sel-table.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Backspace"], expectedDoc: "| |\n", expectedCaret: 2, table: true },
-  { name: "表格跨行：同一选区 Delete", path: "sel-table-del.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Delete"], expectedDoc: "| |\n", expectedCaret: 2, table: true },
-  { name: "表格跨行：反向选区 [32,2) Backspace", path: "sel-table-rev.md", doc: SELECTION_TABLE_DOC, anchor: 32, head: 2, keys: ["Backspace"], expectedDoc: "| |\n", expectedCaret: 2, table: true },
-  { name: "表格同一行跨 cell：管道符随源码删除", path: "sel-table-row.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, keys: ["Backspace"], expectedDoc: "| a | b |\n| --- | --- |\n| d |\n", expectedCaret: 26, table: true },
+  { name: "表格跨行：表头 cell 到数据行末格 Backspace（两行两列 cell 矩形清空、结构保留）", path: "sel-table.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Backspace"], expectedDoc: "|  |  |\n| --- | --- |\n|  |  |\n", expectedCaret: 2, expectedHead: 27, table: true },
+  { name: "表格跨行：同一选区 Delete", path: "sel-table-del.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Delete"], expectedDoc: "|  |  |\n| --- | --- |\n|  |  |\n", expectedCaret: 2, expectedHead: 27, table: true },
+  { name: "表格跨行：反向选区 [32,2) Backspace", path: "sel-table-rev.md", doc: SELECTION_TABLE_DOC, anchor: 32, head: 2, keys: ["Backspace"], expectedDoc: "|  |  |\n| --- | --- |\n|  |  |\n", expectedCaret: 27, expectedHead: 2, table: true },
+  { name: "表格同一行跨 cell：两格清空、管道符保留", path: "sel-table-row.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, keys: ["Backspace"], expectedDoc: "| a | b |\n| --- | --- |\n|  |  |\n", expectedCaret: 26, expectedHead: 29, table: true },
   { name: "表格同一 cell 内选区删除", path: "sel-table-cell.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 27, keys: ["Backspace"], expectedDoc: "| a | b |\n| --- | --- |\n|  | d |\n", expectedCaret: 26, table: true },
   // 混合列表：跨块、反向、终点落在有序项 marker 内部。
   { name: "混合列表：bullet 内容到有序项行首", path: "sel-list.md", doc: SELECTION_MIXED_LIST_DOC, anchor: 3, head: 9, keys: ["Backspace"], expectedDoc: "- a1. c\n", expectedCaret: 3 },
@@ -737,16 +740,16 @@ const SELECTION_DELETE_CASES: SelectionDeleteCase[] = [
   { name: "普通文本选区：只删选中源码", path: "sel-plain.md", doc: "aa bb cc\n", anchor: 3, head: 6, keys: ["Backspace"], expectedDoc: "aa cc\n", expectedCaret: 3 },
   // 非空选区上的普通键入替换（M855 finding）：WebKit 原生路径会吞掉选区前的对齐空白。
   { name: "表格同一 cell 键入替换", path: "sel-ins-cell.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 27, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Q | d |\n", expectedCaret: 27, table: true },
-  { name: "表格跨 cell 键入替换（M855 形状）", path: "sel-ins-cross.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Qd |\n", expectedCaret: 27, table: true },
-  { name: "表格跨 cell 反向选区键入替换", path: "sel-ins-rev.md", doc: SELECTION_TABLE_DOC, anchor: 30, head: 26, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Qd |\n", expectedCaret: 27, table: true },
-  { name: "表格跨行键入替换", path: "sel-ins-row.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, insert: "Q", keys: [], expectedDoc: "| Q|\n", expectedCaret: 3, table: true },
+  { name: "表格跨 cell 键入替换（M855 形状）", path: "sel-ins-cross.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Q |  |\n", expectedCaret: 27, table: true },
+  { name: "表格跨 cell 反向选区键入替换", path: "sel-ins-rev.md", doc: SELECTION_TABLE_DOC, anchor: 30, head: 26, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Q |  |\n", expectedCaret: 27, table: true },
+  { name: "表格跨行键入替换", path: "sel-ins-row.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, insert: "Q", keys: [], expectedDoc: "| Q |  |\n| --- | --- |\n|  |  |\n", expectedCaret: 3, table: true },
   { name: "混合列表键入替换", path: "sel-ins-list.md", doc: SELECTION_MIXED_LIST_DOC, anchor: 3, head: 9, insert: "Q", keys: [], expectedDoc: "- aQ1. c\n", expectedCaret: 4 },
   { name: "普通文本选区键入替换", path: "sel-ins-plain.md", doc: "aa bb cc\n", anchor: 3, head: 6, insert: "Q", keys: [], expectedDoc: "aa Qcc\n", expectedCaret: 4 },
-  { name: "表格跨 cell 键入替换后 undo / redo", path: "sel-ins-undo.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Qd |\n", expectedCaret: 27, table: true, undoRedo: true },
-  { name: "表格跨 cell 键入替换后 ⌘S：盘上全文 = 期望文档", path: "sel-ins-save.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Qd |\n", expectedCaret: 27, table: true, save: true },
+  { name: "表格跨 cell 键入替换后 undo / redo", path: "sel-ins-undo.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Q |  |\n", expectedCaret: 27, table: true, undoRedo: true },
+  { name: "表格跨 cell 键入替换后 ⌘S：盘上全文 = 期望文档", path: "sel-ins-save.md", doc: SELECTION_TABLE_DOC, anchor: 26, head: 30, insert: "Q", keys: [], expectedDoc: "| a | b |\n| --- | --- |\n| Q |  |\n", expectedCaret: 27, table: true, save: true },
   // undo / redo 与精确落盘。
-  { name: "表格跨行删除后 undo 复原、redo 重放", path: "sel-table-undo.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Backspace"], expectedDoc: "| |\n", expectedCaret: 2, table: true, undoRedo: true },
-  { name: "表格跨行删除后 ⌘S：盘上全文 = 期望文档", path: "sel-table-save.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Backspace"], expectedDoc: "| |\n", expectedCaret: 2, table: true, save: true },
+  { name: "表格跨行删除后 undo 复原、redo 重放", path: "sel-table-undo.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Backspace"], expectedDoc: "|  |  |\n| --- | --- |\n|  |  |\n", expectedCaret: 2, expectedHead: 27, table: true, undoRedo: true },
+  { name: "表格跨行删除后 ⌘S：盘上全文 = 期望文档", path: "sel-table-save.md", doc: SELECTION_TABLE_DOC, anchor: 2, head: 32, keys: ["Backspace"], expectedDoc: "|  |  |\n| --- | --- |\n|  |  |\n", expectedCaret: 2, expectedHead: 27, table: true, save: true },
 ];
 
 for (const c of SELECTION_DELETE_CASES) {
@@ -769,7 +772,7 @@ for (const c of SELECTION_DELETE_CASES) {
     }
     await expect
       .poll(async () => bodyState(page), { message: `${c.name}：选区删除结果与期望不符` })
-      .toEqual({ doc: c.expectedDoc, anchor: c.expectedCaret, head: c.expectedCaret });
+      .toEqual({ doc: c.expectedDoc, anchor: c.expectedCaret, head: c.expectedHead ?? c.expectedCaret });
     // 未按 ⌘S 前不得落盘：删除只改编辑器 state，盘上仍是原文。
     expect(await fileText(page, c.path)).toBe(c.doc);
     if (c.undoRedo === true) {
@@ -805,25 +808,27 @@ test("IME 组合期：compositionstart 后的 insertText / 删除不被选区闸
     return { insertConsumed: !fire("insertText", "Q"), deleteConsumed: !fire("deleteContentBackward", null) };
   });
   expect(events, "组合期事件被选区闸门 preventDefault（应让给 CM）").toEqual({ insertConsumed: false, deleteConsumed: false });
-  expect(await bodyState(page), "组合期事件未 dispatch 事务，文档与选区原样").toEqual({ doc, anchor: 26, head: 30 });
+  // ADR 0009（change propose-table-selection-shape-dec09 tasks 6.5 主路径，design §9 反转）：[26,30) 是两格 cell 矩形，
+  // compositionstart 时先收拢为「两格清空、光标在左上格内容起点」；组合期事件本身仍不被闸门消费、不 dispatch 事务。
+  expect(await bodyState(page), "组合开始即收拢，组合期事件不再改文档").toEqual({ doc: "| a | b |\n| --- | --- |\n|  |  |\n", anchor: 26, head: 26 });
   await page.locator(".cm-content").evaluate((el) => {
     el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
   });
+  // 以空串结束（取消）：撤回收拢，文档与两格选区回到组合前。
+  await expect.poll(async () => bodyState(page), { message: "组合取消未撤回收拢" }).toEqual({ doc, anchor: 26, head: 30 });
   // Safari 的 post-composition 100ms 键盘窗口（CM 的 compositionPendingKey）过去后再键入。
   await page.waitForTimeout(200);
   await page.keyboard.type("Q");
-  await expect.poll(async () => bodyState(page)).toEqual({ doc: "| a | b |\n| --- | --- |\n| Qd |\n", anchor: 27, head: 27 });
+  await expect.poll(async () => bodyState(page)).toEqual({ doc: "| a | b |\n| --- | --- |\n| Q |  |\n", anchor: 27, head: 27 });
   await page.keyboard.press("Meta+z");
   await expect.poll(async () => bodyState(page), { message: "一次 undo 未恢复组合前文档与选区" }).toEqual({ doc, anchor: 26, head: 30 });
   await page.keyboard.press("Meta+Shift+z");
-  // redo 后 CM 的 history 会把选区映射成 [26,27)（anchor 落在插入点），合同只要求文档
-  // 逐字节复原且光标在插入文本之后——不把 CM 的选区映射细节写成期望。
+  // redo 的选区是 CM history 把撤销时的选区经改动映射回来的结果（`startSelection.map(invertedDesc, 1)`）：cell 矩形键入之后
+  // 它是 [26,30)（Q 所在格到右边的空格），不是键入后的折叠光标——这是 CM 的选区映射细节，合同只要求文档逐字节复原
+  // （ADR 0009 之前同一机制给出的是 [26,27)，同样不是合同）。
   await expect
-    .poll(async () => {
-      const s = await bodyState(page);
-      return { doc: s.doc, head: s.head };
-    }, { message: "redo 未重放编辑" })
-    .toEqual({ doc: "| a | b |\n| --- | --- |\n| Qd |\n", head: 27 });
+    .poll(async () => (await bodyState(page)).doc, { message: "redo 未重放编辑" })
+    .toBe("| a | b |\n| --- | --- |\n| Q |  |\n");
 });
 
 // ---------------------------------------------------------------------------
