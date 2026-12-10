@@ -11,6 +11,7 @@ import { EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { Extension, Line, Range, Text } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { livePreviewTheme } from "./theme";
+import { cellKey, enclosedTables, selectionPaint } from "../selection-paint";
 import { listDecorations, listLayoutPlugin } from "./lists";
 import { blockGeometry } from "./block-geometry";
 import {
@@ -293,17 +294,19 @@ class LinkMarkWidget extends WidgetType {
 }
 
 class EmptyTableCellWidget extends WidgetType {
-  constructor(readonly column: number, readonly header: boolean, readonly align: string) {
+  // selected：选区形状覆盖本格时整格着色（ADR 0009；探针 1.3——选中态必须落在 cell 元素自身，
+  // 另挂一层 mark 在空 cell 的 replace widget 上完全不渲染）。
+  constructor(readonly column: number, readonly header: boolean, readonly align: string, readonly selected = false) {
     super();
   }
 
   eq(other: EmptyTableCellWidget): boolean {
-    return other.column === this.column && other.header === this.header && other.align === this.align;
+    return other.column === this.column && other.header === this.header && other.align === this.align && other.selected === this.selected;
   }
 
   toDOM(): HTMLElement {
     const cell = document.createElement("span");
-    cell.className = "cm-lp-table-cell cm-lp-table-cell-empty";
+    cell.className = "cm-lp-table-cell cm-lp-table-cell-empty" + (this.selected ? " " + CELL_SELECTED_CLASS : "");
     cell.setAttribute("role", this.header ? "columnheader" : "cell");
     cell.setAttribute("aria-colindex", String(this.column));
     cell.setAttribute("aria-label", t("D210"));
@@ -962,10 +965,24 @@ const mathBlockDecorations = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+/** 选区形状覆盖的 cell 的 class（整格着色，src/style.css；合同：editor-live-preview「选区形状」的绘制合同段）。 */
+const CELL_SELECTED_CLASS = "cm-lp-table-cell-selected";
+/** cell 内线性选区的字形着色（只覆盖选中的可见字符，不越出 cell 盒）。 */
+const CELL_TEXT_SELECTED_CLASS = "cm-lp-cell-text-selected";
+
 function collectTableDecorations(view: EditorView, tables: readonly TableModel[], from: number, to: number, decos: Range<Decoration>[]): void {
+  // 绘制读形状（单一来源 src/selection-shape.ts，经 selection-paint 的每 state 缓存）：矩形 / 吸附行的 cell
+  // 与被线性完整包住的表的全部 cell 整格着色；拖拽进行中按活选区实时跟随。
+  const paint = selectionPaint(view.state);
+  const enclosed = new Set(enclosedTables(view.state, paint.linear, from, to).map((t) => t.from));
+  if (paint.inCell && paint.inCell.from >= from && paint.inCell.to <= to) {
+    decos.push(Decoration.mark({ class: CELL_TEXT_SELECTED_CLASS }).range(paint.inCell.from, paint.inCell.to));
+  }
   for (const table of tables) {
     if (table.degraded || table.to < from || table.from > to) continue;
+    const wholeTable = enclosed.has(table.from);
     for (const row of tableRowsInRange(table, from, to)) {
+      const rowIndex = table.rows.indexOf(row);
       const line = view.state.doc.lineAt(row.from);
       decos.push(Decoration.line({ class: "cm-lp-table-row", attributes: { role: "row" } }).range(line.from));
       let cursor = line.from;
@@ -976,9 +993,10 @@ function collectTableDecorations(view: EditorView, tables: readonly TableModel[]
           "aria-colindex": String(column + 1),
           style: `grid-column:${column + 1};text-align:${table.align[column] ?? "left"}`,
         };
+        const selected = wholeTable || paint.cells.has(cellKey(table, rowIndex, column));
         const empty = view.state.doc.sliceString(slot.from, slot.to).trim() === "";
         if (empty) {
-          const widget = new EmptyTableCellWidget(column + 1, row.header, table.align[column] ?? "left");
+          const widget = new EmptyTableCellWidget(column + 1, row.header, table.align[column] ?? "left", selected);
           // 零宽空槽（短行尾部补出的空 cell，M142，见 table.ts 的 padShortRow）不能用
           // replace：CM6 对零宽 replace 要求起点或终点 inclusive，两侧都非 inclusive 时
           // 抛 RangeError（@codemirror/view 的 PointDecoration.range）。插入语义用 point
@@ -987,7 +1005,7 @@ function collectTableDecorations(view: EditorView, tables: readonly TableModel[]
             ? Decoration.replace({ widget }).range(slot.from, slot.to)
             : Decoration.widget({ widget }).range(slot.from));
         } else {
-          decos.push(Decoration.mark({ class: "cm-lp-table-cell", attributes: attrs }).range(slot.from, slot.to));
+          decos.push(Decoration.mark({ class: selected ? "cm-lp-table-cell " + CELL_SELECTED_CLASS : "cm-lp-table-cell", attributes: attrs }).range(slot.from, slot.to));
         }
         cursor = slot.to;
       });

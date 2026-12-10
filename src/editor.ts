@@ -49,6 +49,17 @@ import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
+import { selectionPaintExtensions } from "./selection-paint";
+
+/** drawSelection() 的组成（@codemirror/view 6.43.15 dist：[selectionConfig, cursorLayer, selectionLayer,
+ *  hideNativeSelection, nativeSelectionHidden]）。md 模式要用按形状绘制的选区层替换 CM 的选区层，而
+ *  CM 不导出它——按下标拆，并在形状不符时直接抛错（升级 CM 时立刻暴露，不静默画两层或零层）。 */
+const DRAW_SELECTION_PARTS = drawSelection() as Extension[];
+if (!Array.isArray(DRAW_SELECTION_PARTS) || DRAW_SELECTION_PARTS.length !== 5) {
+  throw new Error("drawSelection() 的组成与 @codemirror/view 6.43.15 不一致，选区层拆分失效"); // i18n-exempt: log
+}
+const CM_SELECTION_LAYER: Extension = DRAW_SELECTION_PARTS[2];
+const DRAW_SELECTION_BASE: Extension = DRAW_SELECTION_PARTS.filter((_, i) => i !== 2);
 import { cellClamp, cellContentEdge } from "./cell-geometry";
 import type { CellClamp } from "./cell-geometry";
 import { listIndentChange } from "./list-indent";
@@ -2357,8 +2368,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           selectionNormalization.state,
           selectionNormalization.view,
           Prec.highest(selectionNormalization.entry),
+          selectionPaintExtensions,
         ]
-      : [...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
+      : [CM_SELECTION_LAYER, ...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
   }
 
   /** 行号 gutter 的**唯一装配点**（两模式共用）：md 与 code 分支都经 `gutterExtensions()`
@@ -2698,7 +2710,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 副作用（须知）：光标也交给 CM 画（`.cm-cursor`，原生 caret 被置为 transparent），
         // 与原生 caret 的形态略有差别；`src/table-fullscreen.ts` 的快照拒绝表里那两条选择器
         // 从「纯防御」变成「真拦得住」。
-        drawSelection(),
+        // 选区层按模式分（ADR 0009，change propose-table-selection-shape-dec09 tasks 3.1）：基础层只留
+        // drawSelection 的光标层与原生选区隐藏；选区层由 modeCompartment 装——code 模式是 CM 自己的
+        // 选区层，md 模式是按形状绘制的同名层（src/selection-paint.ts）。
+        DRAW_SELECTION_BASE,
         compositionSelectionPresentation,
         EditorView.theme({ ".cm-gutters-before": { border: "none" } }),
         // 文件内搜索（M139）：官方 search 能力 + 本项目的搜索 panel（src/search.ts）。

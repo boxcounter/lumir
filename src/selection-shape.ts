@@ -199,6 +199,23 @@ export function selectionShape(state: EditorState, range?: { anchor: number; hea
   return { kind: "combo", linear, rowBlocks };
 }
 
+/** head 所在的 cell（矩形取 headCell；组合里 head 在表内时取它所在行列，在分隔行上取表头首格）；
+ *  线性或 head 在表外时 null。揭示滚动与摘录浮动钮在含 cell 的形状上取这一格的盒子（零宽位坐标会退化）。 */
+export function shapeHeadCell(state: EditorState, shape: SelectionShape): { table: TableModel; row: number; col: number; slot: TableSlot } | null {
+  if (shape.kind === "linear") return null;
+  if (shape.kind === "rect") {
+    const slot = shape.table.rows[shape.headCell.row]?.slots[shape.headCell.col];
+    return slot ? { table: shape.table, row: shape.headCell.row, col: shape.headCell.col, slot } : null;
+  }
+  const main = state.selection.main;
+  const h = resolveEndpoint(state, main.head, main.from, main.to);
+  if (h.table === null) return null;
+  const row = h.row < 0 ? 0 : h.row;
+  const col = h.col < 0 ? 0 : h.col;
+  const slot = h.table.rows[row]?.slots[col];
+  return slot ? { table: h.table, row, col, slot } : null;
+}
+
 /** 形状覆盖的 cell（矩形与吸附行；被线性完整包住的表不在此列——那由绘制层按视口给整格着色）。 */
 export function shapeCoveredCells(shape: SelectionShape): CoveredCell[] {
   const out: CoveredCell[] = [];

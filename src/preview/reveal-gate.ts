@@ -21,6 +21,7 @@
 import { EditorSelection, StateEffect, StateField } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { selectionShape } from "../selection-shape";
 
 /** 开关按压窗口：值是按下瞬间的选区快照，`null` = 窗口已关（解冻）。 */
 export const pointerPressFrame = StateEffect.define<EditorSelection | null>();
@@ -35,9 +36,29 @@ export const pointerPressField = StateField.define<EditorSelection | null>({
   },
 });
 
-/** 暴露露判定用的选区：按压窗口内取按下瞬间的快照，窗口外就是活选区。 */
+const revealCache = new WeakMap<EditorState, EditorSelection>();
+
+/** 显露判定用的选区：按压窗口内取按下瞬间的快照，窗口外就是活选区。
+ *
+ *  选区形状（ADR 0009，change propose-table-selection-shape-dec09 tasks 3.2）：形状含 cell 矩形或整行吸附时，
+ *  只拿形状的**线性部分**判显露——被覆盖的 cell 不显露 cell 内源码（cell 宽度不跳，P5）。没有线性部分时
+ *  给一个落在该表分隔行行首的空光标：分隔行整行被 replace 隐藏、行内没有任何可显露构造，等于「不显露」。 */
 export function revealSelection(state: EditorState): EditorSelection {
-  return state.field(pointerPressField, false) ?? state.selection;
+  const base = state.field(pointerPressField, false) ?? state.selection;
+  if (base.main.empty) return base;
+  const hit = revealCache.get(state);
+  if (hit !== undefined) return hit;
+  const shape = selectionShape(state, { anchor: base.main.anchor, head: base.main.head });
+  let result = base;
+  if (shape.kind !== "linear") {
+    const linear = shape.kind === "combo" ? shape.linear : [];
+    const table = shape.kind === "rect" ? shape.table : shape.rowBlocks[0].table;
+    result = linear.length > 0
+      ? EditorSelection.create(linear.map((r) => EditorSelection.range(r.from, r.to)))
+      : EditorSelection.single(table.separator.from);
+  }
+  revealCache.set(state, result);
+  return result;
 }
 
 /** 行级口径（M110 callout / M119 callout 内容行 / M138 分隔线）：严格重叠——空光标
