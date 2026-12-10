@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
-import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "../../src/table-extend.ts";
+import { tableCollapseTarget, tableExtendGate, tableHorizontalStep, tableLineBoundaryStep } from "../../src/table-extend.ts";
 import { selectionShape } from "../../src/selection-shape.ts";
 import { completeTree } from "./syntax-tree.ts";
 
@@ -79,4 +79,43 @@ test("4.4 矩形上的普通移动先折叠到 head 格：→ 内容右缘、←
   assert.equal(tableCollapseTarget(st(C, D + 1), "other"), D);
   assert.equal(tableCollapseTarget(st(C, C + 2), "forward"), null, "线性不折叠");
   assert.equal(tableCollapseTarget(st(C, C), "other"), null, "折叠光标不动");
+});
+
+// tasks 4.2：四条 ⇧ 方向键命令的命中条件（keymap-commands「表格外的 ⇧ 方向键仍走原生」）。
+const MIXED = "段落一句。\n\n- 列表项\n\n> 引用一句\n\n> [!note] 标题\n> callout 正文\n\n| a | b |\n| --- | --- |\n| c | d |\n\n> | qa | qb |\n> | --- | --- |\n> | qc | qd |\n\n  | ia | ib |\n  | --- | --- |\n\n| x | y |\n| --- |\n| z |\n";
+const at = (doc: string, pos: number, md = true) => completeTree(EditorState.create({ doc, extensions: md ? [markdown({ base: markdownLanguage, extensions: [GFM] })] : [], selection: EditorSelection.single(pos) }));
+
+test("4.2 命中条件：head 在 grid 表格行（cell、行首尾管道、引用前缀、顶层缩进、分隔行）为真", () => {
+  for (const needle of ["c |", "| c", "d |\n", "> | qc", "qd |", "  | ia", "--- | ---"]) {
+    const i = MIXED.indexOf(needle);
+    assert.ok(i >= 0, needle);
+    for (const pos of [i, i + 1]) assert.equal(tableExtendGate(at(MIXED, pos)), true, needle + " @" + pos);
+  }
+  assert.equal(tableExtendGate(at(MIXED, MIXED.indexOf("> | qc"))), true, "引用前缀 > 上");
+});
+
+test("4.2 命中条件：段落 / 列表 / 引用 / callout / 表间空行 / 非矩形表 / code 模式为假（交回原生）", () => {
+  for (const needle of ["段落", "列表项", "引用一句", "callout 正文", "标题"]) {
+    const i = MIXED.indexOf(needle);
+    for (const pos of [i, i + 1]) assert.equal(tableExtendGate(at(MIXED, pos)), false, needle);
+  }
+  assert.equal(tableExtendGate(at(MIXED, MIXED.indexOf("| a |") - 1)), false, "表前空行");
+  assert.equal(tableExtendGate(at(MIXED, MIXED.indexOf("| z |") + 2)), false, "分隔行列数不符的非矩形表不是 grid");
+  assert.equal(tableExtendGate(at(MIXED, MIXED.indexOf("c |"), false)), false, "code 模式（无 GFM 语法树）");
+});
+
+test("4.1 ⌃⇧F 与 ⇧→ 同一份步长：越界一步不停在管道符旁的零宽位（每步 head 都在某格内容边缘或内容内）", () => {
+  // 紧贴形态 |cx|d|：相邻格内容起点就在管道符旁——head 只标识所在格，落点仍须是该格内容起点
+  const doc = "|cx|d|甲|\n|---|---|---|\n";
+  const s0 = (a: number, h = a) => completeTree(EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })], selection: EditorSelection.single(a, h) }));
+  const c = doc.indexOf("cx");
+  let h = c;
+  const heads: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const step = tableHorizontalStep(s0(c, h), true);
+    h = step.kind === "move" ? step.head : step.kind === "stay" ? h : h + 1;
+    heads.push(h);
+  }
+  assert.deepEqual(heads, [c + 1, c + 2, doc.indexOf("d|"), doc.indexOf("甲"), doc.indexOf("甲")]);
+  assert.equal(selectionShape(s0(c, heads[2])).kind, "rect");
 });

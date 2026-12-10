@@ -5,8 +5,15 @@
 // 走 cell 内逐字素 / 按词的硬化落点，这里只决定「越过 cell 内容边缘」与「矩形态每步一格」两件事。
 // 纪律：strip-only 语法（单测层直接加载）。
 import type { EditorState } from "@codemirror/state";
-import { cellContentRange } from "./cell-geometry";
+import { cellContentRange, gridTableOnLine } from "./cell-geometry";
 import { cellContentEnd, cellContentStart, selectionShape, tableCellAt } from "./selection-shape";
+
+/** 四条 `editor.table-extend-*` 的命令级命中条件（tasks 4.2；keymap-commands「`⇧` 方向键进统一键位表」）：
+ *  head 所在的逻辑行是矩形且未降级的 grid 表格行（与 grid Enter 同一份行相交规则 `gridTableOnLine`，引用前缀与
+ *  顶层缩进不漏）。可编辑与只读会话同判；code 模式没有 GFM 语法树、恒为假。为假时分发器不消费、交回原生。 */
+export function tableExtendGate(state: EditorState): boolean {
+  return gridTableOnLine(state, state.selection.main.head) !== null;
+}
 
 export type TableStep = { kind: "delegate" } | { kind: "stay" } | { kind: "move"; head: number };
 
