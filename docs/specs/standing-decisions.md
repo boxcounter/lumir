@@ -25,6 +25,7 @@
 - **共享 `CARGO_TARGET_DIR` 不采纳；dev-only 脚本化驱动入口另议**（Alex 2026-10-25 裁）：跨 worktree 复用 target 曾致假绿（M372，旧二进制被判成本轮产物），防线只做「测试二进制 mtime 晚于本轮最早源码改动」的机器判据，不做共享目录；脚本化驱动入口留作长期候选，本轮不立项。复核：门禁判据退化到无法机器判定「本轮确实重编译」，或驱动入口出现明确消费者（同类假绿再次发生）时。
 - **82/83/85：产品侧 reconcile 暂缓**（Alex 2026-10-25 裁）：先由套件自有 CGEvent 探针（P2）定性 post-menu 态的注入通道；产品 reconcile（P1）不按首批立项，P3（click 落点参数 + 剪贴板 Paste）留备选。实施项见 `docs/backlog.md` 的 CGEvent 探针条。复核：探针结论出来、或 82/83/85 的 AXPress 插卡语境再次阻塞验收时。（M864：菜单 Paste 注入族在役消费者已清零——148/150 已迁 cgevent ⌘V，134/141 已随 composer 迁 CodeMirror 删除。）
 - **vault 切换 perf 门禁取相对回归**（Alex 2026-10-25 裁）：新增 `vault-switch` 端点，判据沿用 `docs/specs/perf-measurement.md`「相对回归门禁」的既有统计口径（当次 median vs 滚动基线 median + 逐指标容忍线），不设绝对阈值。端点与读数实现见 `docs/backlog.md` 的 vault perf 端点条。复核：该指标噪声带稳定后仍掩盖真实回归时，再评估绝对阈值。
+- **本机常驻内存与 1MB 文档单次编辑耗时的小幅超标不立项**（Alex 2026-12-10「不排。因为偏差并不大，< 20MB，< 10ms」）：同机同脚本 master 的 resident memory 读到 263–265MB（阈值 <250MB；CI perf 绿），1MB 文档单次编辑 dispatch 约 22–29ms（keypress-to-paint 合同 16ms，两者口径不同；gate 的 keypress-to-paint median 9.5ms 达标）；均为存量、非表格选区 change 引入（读数 `.local/probes/impl-table-selection-shape-dec10/group9/`、`review-r1/perf-browser-dispatch-*.log`）。复核：超标幅度超过 20MB / 10ms，或 CI perf 转红时。
 
 ## 二、UI / 设计长期口径
 
