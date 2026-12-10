@@ -228,7 +228,8 @@ test("截图结构回归：中文表头居首行、各列垂直对齐、空槽�
   // 转义 pipe 渲染为一个可见的 |（change propose-table-selection-shape-dec09 裁决点 8：「显示仍是竖线、表格不变形」；源码仍是 \\|，见下面的 readDocument 断言）
   expect(grid[1][2].text).toContain("a|b");
   expect(grid[1][2].text).not.toContain("\\");
-  expect(grid[2][1].text).toBe("");
+  // 空槽：cell 文本即 slot 源码（与上面表头的 " 名称 " 同口径），空白留作格内可编辑文本（「空 cell 的编辑位置」），可见文字为空
+  expect(grid[2][1].text.trim()).toBe("");
   expectVerticalColumns(grid, 3);
   const display = await page.locator(".cm-lp-table-row").first().evaluate((row) => getComputedStyle(row).display);
   expect(display).toBe("grid");
