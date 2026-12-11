@@ -11,7 +11,7 @@
 
 组合的首拍回读若在 compositionend 之后到达、被标为精确的 `input.type.compose`（不带 `.start`，即 CM 在 compositionend 清掉 `compositionFirstChange` 后、50ms 窗口内回读的首拍），系统 SHALL 把它改标为组合首拍（`input.type.compose.start`），使其按「`compose.start` 不与前一普通输入并组」的既有规则（329fda90）另起事件，MUST NOT 因 `@codemirror/commands` 6.11.1 dist L507 对精确 `input.type.compose` 的无条件并入而合并进早于本次组合的无关撤销步。改标 MUST 只作用于「本次组合还没有任何 `.start` 回读」的那一拍，其余组合拍保留既有组内合并；改标 MUST 保留原事务的 effects 与 annotations（含 `Transaction.time` 与组合标志 `setComposing`）。
 
-在非空线性选区上开始组合（选区被替换为 marked text）、随后取消（Esc）时，文档与选区 SHALL 回到组合前——被替换的选区文本 SHALL 恢复（⚠ 裁决点：恢复原文 vs 删除选区算一步，推荐恢复，见 proposal「待 Alex 裁决」）。判据 SHALL 按**结果**判：结算后的文档恰好等于「组合前文档删去被替换区间」且该处无插入，MUST NOT 用 `compositionend.data`（Safari 取消时把 marked text 当 data 送来）；不用「组合净改动为空」（后者把选区替换本身也算进净改动、会把取消误判为提交）。
+在非空线性选区上开始组合（选区被替换为 marked text）、随后取消（Esc）时，文档与选区 SHALL 回到组合前——被替换的选区文本 SHALL 恢复（Alex 2026-12-11 裁决「A。」）。判据 SHALL 按**结果**判：结算后的文档恰好等于「组合前文档删去被替换区间」且该处无插入，MUST NOT 用 `compositionend.data`（Safari 取消时把 marked text 当 data 送来）；不用「组合净改动为空」（后者把选区替换本身也算进净改动、会把取消误判为提交）。
 
 IME 组合提交后紧接的拉丁键入的分组 SHALL 与现状（master）相同：CM 在分组窗口内、位置相邻、且无纯选区回读打断时并组为一步，有光标移动 / 选区变化等离散动作打断时为两步；口径以原生 TextEdit 对照为准（不写死「并组」，避免原生验收撞上 WebKit 选区回读打断的做不到的断言）。
 
@@ -27,7 +27,7 @@ IME 组合提交后紧接的拉丁键入的分组 SHALL 与现状（master）相
 #### Scenario: 非空选区上组合后取消恢复被替换文本
 
 - **WHEN** 选中一个词后开始中文组合输入，随后按 Esc 取消（未提交任何候选）
-- **THEN** 文档与选区回到组合前：被替换的词 SHALL 恢复（MUST NOT 被静默删掉）——⚠ 裁决点：若 Alex 选「保持 WKWebView 现状」，本条改为「词保持被删、一次 ⌘Z 恢复」
+- **THEN** 文档与选区回到组合前：被替换的词 SHALL 恢复（MUST NOT 被静默删掉）
 
 #### Scenario: 中文之后紧接拉丁键入的分组
 
