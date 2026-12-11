@@ -1,6 +1,7 @@
 ---
 id: "13b-toc-ctrl-g-dec11"
-item: 13
+# item 取 1301 而非 13：batches.test.mjs 钉了「item 13 只选 13-toc」（M754 现场：13x 组曾被整组带出），本场景是它的 ⌃G 补充。
+item: 1301
 tier: full
 title: 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G）
 fixtures: [toc-outline.md]

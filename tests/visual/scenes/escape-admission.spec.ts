@@ -551,3 +551,26 @@ test("⌃G：Skill 候选打开时先关候选，面板与 composer 文本不变
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect(page.locator(".lumir-hp-composer .cm-content")).toContainText("/s");
 });
+
+test("重建保焦 × 键盘游标：真实点选一档后重建，再按 ↓ / ↑ 从该项继续移动（焦点即游标）", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.goto("/");
+  await openPane(page);
+  await permChip(page).click();
+  await expect(permPop(page)).toBeVisible();
+  // 打开即持焦于当前档（vault_write，三档里居中）
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="vault_write"]')).toBeFocused();
+  // 真实点击「只读」：选定后浮层重建，焦点留在同一语义项（只读）
+  await page.locator('.lumir-hp-permpop-item[data-id="read_only"]').click();
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="read_only"]')).toBeFocused();
+  await expect(permPop(page)).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="vault_write"]')).toBeFocused();
+  await page.keyboard.press("Control+n");
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="full_access"]')).toBeFocused();
+  await page.keyboard.press("Control+n");
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="full_access"]'), "到端钳制").toBeFocused();
+  await page.keyboard.press("Control+p");
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="vault_write"]')).toBeFocused();
+});
