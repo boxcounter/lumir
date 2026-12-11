@@ -580,6 +580,37 @@ test("过期的滚动事件（锚点没动）不关菜单：滚动先完成、�
   await expect(menu(page), "锚点没动，菜单仍贴着链接").toBeVisible();
 });
 
+test("菜单开着时再普通点击同一个链接 = 关闭（切换），点另一个 ↗︎ 链接 = 在新链接处弹菜单", async ({ page }) => {
+  const doc = DOC + "\n再来一条 [第二条](https://example.invalid/second) 外链。\n";
+  await openMenuDoc(page, doc);
+  await setCursor(page, 3);
+  const first = page.locator(".cm-lp-link", { hasText: "参考资料" });
+  await first.click();
+  await expect(menu(page)).toBeVisible();
+  const firstBox = (await menu(page).boundingBox())!;
+
+  // 同一个链接再点一下：关闭，不再弹开；选区仍是点击前的；焦点回编辑器。
+  await first.click();
+  await expect(menu(page)).toHaveCount(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(menu(page), "关了不再弹开").toHaveCount(0);
+  const closed = await facts(page);
+  expect(closed.selection).toEqual([3, 3]);
+  expect(closed.focused).toBe(true);
+  expect(await openedUrls(page)).toEqual([]);
+
+  // 再点一次又能弹出（切换的另一半）。
+  await first.click();
+  await expect(menu(page)).toBeVisible();
+
+  // 点另一个 ↗︎ 链接：旧菜单换成新链接的菜单（首行是新目标，锚点随之移动）。
+  await page.locator(".cm-lp-link", { hasText: "第二条" }).click();
+  await expect(menu(page).locator(".lumir-link-menu-target")).toHaveText("https://example.invalid/second");
+  const secondBox = (await menu(page).boundingBox())!;
+  expect(secondBox.y, "菜单换了锚点").not.toBe(firstBox.y);
+  expect(await openedUrls(page)).toEqual([]);
+});
+
 test("被动关闭不抢焦点：焦点被程序移到菜单外的输入框时菜单关闭，焦点留在那个输入框", async ({ page }) => {
   await openMenuDoc(page);
   await setCursor(page, DOC.indexOf("参考资料") + 2);

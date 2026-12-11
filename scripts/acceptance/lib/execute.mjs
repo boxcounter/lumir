@@ -197,6 +197,9 @@ export const ACTIONS = new Set([
   // 原生菜单点击（880/880b）：KimiCU 的 AX 文本不暴露 AXMenuBarItem 节点，按 pid 的 Swift
   // Accessibility helper 打开 File 菜单并按下菜单项；找不到菜单 / 项即非零退出。
   "clickMenuItem",
+  // 只读壳层滚动探针读数（change align-link-activation-dec11 的 12v）：读 .cm-scroller scrollTop，
+  // 供「链接菜单关闭路径不改变滚动位置」的漂移断言。记录模式给 `as`，断言模式给 `driftFrom`+`maxDrift`。
+  "scrollProbe",
 ]);
 export const EXPECT_KINDS = new Set(["ax", "editor", "file", "glob", "shot", "window", "clipboard", "pixel", "geom", "bytes", "node", "metaLine"]);
 
@@ -1206,6 +1209,34 @@ export function checkScenario(scenario) {
           if (spec.fullyVisible !== undefined && typeof spec.fullyVisible !== "boolean") {
             push(`${at} do=quoteProbe 的 quote.fullyVisible 需要布尔`);
           }
+        }
+      }
+    }
+    if (step.do === "scrollProbe") {
+      if (step.as !== undefined && (typeof step.as !== "string" || step.as === "")) {
+        push(`${at} do=scrollProbe 的 as 需要非空字符串`);
+      }
+      if (step.driftFrom !== undefined && (typeof step.driftFrom !== "string" || step.driftFrom === "")) {
+        push(`${at} do=scrollProbe 的 driftFrom 需要非空字符串`);
+      }
+      if (step.maxDrift !== undefined && (!Number.isFinite(step.maxDrift) || step.maxDrift < 0)) {
+        push(`${at} do=scrollProbe 的 maxDrift 需要非负数`);
+      }
+      if (step.as !== undefined && step.driftFrom !== undefined) {
+        push(`${at} do=scrollProbe 的 as 与 driftFrom 不能同时给（记录与断言是两种模式）`);
+      }
+      if (step.link !== undefined && (typeof step.link !== "string" || step.link === "")) {
+        push(`${at} do=scrollProbe 的 link 需要非空字符串（.cm-lp-link 的 title=目标 URL）`);
+      }
+      if (step.link !== undefined && (step.as !== undefined || step.driftFrom !== undefined)) {
+        push(`${at} do=scrollProbe 的 link（点击模式）不能与 as / driftFrom 同给`);
+      }
+      if (step.point !== undefined) {
+        const okPoint = Array.isArray(step.point) && step.point.length === 2 &&
+          step.point.every((n) => Number.isFinite(n));
+        if (!okPoint) push(`${at} do=scrollProbe 的 point 需要 [x, y]（窗口局部点）`);
+        if (step.point !== undefined && (step.as !== undefined || step.driftFrom !== undefined || step.link !== undefined)) {
+          push(`${at} do=scrollProbe 的 point（点击模式）不能与 as / driftFrom / link 同给`);
         }
       }
     }
@@ -5457,6 +5488,76 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       return;
+    }
+    // 只读壳层滚动探针读数（change align-link-activation-dec11 的 12v）：读 .cm-scroller scrollTop，
+    // 供「链接菜单四条关闭路径都不改变滚动位置」的漂移断言。记录模式给 `as`，断言模式给 `driftFrom`+`maxDrift`。
+    case "scrollProbe": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=scrollProbe 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const port = process.env.LUMIR_ACCEPTANCE_PORT ?? 1430;
+      const resp = await fetch(`http://127.0.0.1:${port}/__lumir-scroll-probe/snapshot`, { cache: "no-store" });
+      if (!resp.ok) {
+        throw new InfraError(`scrollProbe 读不到快照（HTTP ${resp.status}）——驱动未注入或端点不可达，不是产品 FAIL`);
+      }
+      const body = await resp.json();
+      const cm = body?.sample?.elements?.cmScroller;
+      if (!cm?.present || typeof cm.scrollTop !== "number") {
+        throw new InfraError("scrollProbe：sample 里没有 .cm-scroller 的 scrollTop（探针场不成立，不是产品 FAIL）");
+      }
+      const top = cm.scrollTop;
+      const clickWindowPoint = async (px, py) => {
+        const fg = await tryForeground(cu, p, { retries: 2 });
+        if (!fg.frontmost) {
+          throw new InfraError(`scrollProbe 点击需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）`);
+        }
+        const axw = await readAx(cu, p, { mode: "ax" });
+        const bounds = windowBounds(axw.text);
+        if (!bounds) throw new InfraError("scrollProbe 点击：读不到窗口矩形（快照退化），算不出屏幕落点");
+        const screenPoint = { x: bounds.x + px, y: bounds.y + py };
+        const out = await injectClickWithClickState(p, screenPoint, { mode: 1 });
+        await sleep(step.settleMs ?? 500);
+        return { screenPoint, out };
+      };
+      if (step.point !== undefined) {
+        const [px, py] = step.point;
+        const r = await clickWindowPoint(px, py);
+        return `clickPoint 窗口局部 ${px},${py} → 屏幕 ${Math.round(r.screenPoint.x)},${Math.round(r.screenPoint.y)}｜${r.out}`;
+      }
+      if (step.link !== undefined) {
+        // 点击模式：按 title=目标 URL 选中 .cm-lp-link，用其 rect（页面视口坐标 = 窗口点）换算
+        // 屏幕落点，走 swift + CGEvent mode 1 真实左键单击——编辑器正文链接没有 AX 节点，这是
+        // 唯一能「点中滚动态外链」的坐标来源。
+        const links = body?.sample?.elements?.cmLinks ?? [];
+        const link = links.find((l) => l?.title === step.link);
+        if (!link?.present || !link.rect) {
+          throw new InfraError(`scrollProbe link: 找不到 .cm-lp-link[title="${step.link}"]（探针场不成立，不是产品 FAIL）`);
+        }
+        const cx = link.rect.x + link.rect.width / 2;
+        const cy = link.rect.y + link.rect.height / 2;
+        const r = await clickWindowPoint(cx, cy);
+        return `clickLink 窗口局部 ${Math.round(cx)},${Math.round(cy)} → 屏幕 ${Math.round(r.screenPoint.x)},${Math.round(r.screenPoint.y)}｜${r.out}`;
+      }
+      if (step.as !== undefined) {
+        vars[step.as] = top;
+        return `scrollTop=${top}（已记录为 ${step.as}）`;
+      }
+      const from = step.driftFrom ?? "__lastScrollTop";
+      const baseline = vars[from];
+      if (baseline === undefined || typeof baseline !== "number") {
+        throw new Error(`scrollProbe 缺基线：先 do=scrollProbe as: ${from} 记录 scrollTop`);
+      }
+      const maxDrift = step.maxDrift ?? 1;
+      const drift = Math.abs(top - baseline);
+      if (drift > maxDrift) {
+        throw new StepError(
+          `scrollProbe 滚动漂移 ${drift}px（> ${maxDrift}px；基线 ${baseline}，当前 ${top}）——菜单关闭路径改变了滚动位置`,
+        );
+      }
+      return `scrollTop=${top}（漂移 ${drift}px ≤ ${maxDrift}px）`;
     }
     // 全屏滚动原点断言（change fix-fullscreen-scroll-origin-dec11）：读 /__lumir-scroll-probe
     // 的 snapshot，取表格 / 代码块全屏滚动壳的 scrollLeft / scrollTop，非原点即 StepError。
