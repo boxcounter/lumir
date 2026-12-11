@@ -2,7 +2,8 @@
 
 ## 1. 求解模块（纯函数）
 
-- [ ] 1.1 新增 `src/table-wrap-widths.ts`：输入每列的格子文本宽度（已量好的数值）与可用宽，输出像素列宽；导出常数（`Q`、`K`、可读下限、右内边距）集中一处。实现节点 1 裁决后的填满规则（推荐 F1）。
+- [ ] 1.1 新增 `src/table-wrap-widths.ts`：输入每列的格子文本宽度（已量好的数值）与可用宽，输出像素列宽；导出常数（`Q`、`K`、可读下限、右内边距）集中一处。实现 F1（保序填满，贪心；Alex 2026-12-11 裁决，求解步骤见 design.md §3.3）。
+- [ ] 1.1a 求解函数的输入与来源无关：每列的「格子文本宽度列表 + 单元格水平内边距」；两种 DOM 的适配各自产出这份输入（见 2.7、2.8），MUST NOT 在适配里复制常数。
 - [ ] 1.2 小表规则、`Σmax ≤ W` 原样返回、`Σfloor ≥ W` 取下限三个分支各有单测。
 - [ ] 1.3 `tests/unit/table-wrap-widths.test.ts`：属性测试（和为 W、不低于下限、保序、确定性）+ 与 `.local/probes/table-wrap-dec11/sim-fill-output.md` 的数据对账（两列示例与四列示例的列宽）。
 
@@ -13,6 +14,8 @@
 - [ ] 2.3 每次 `open` 重置为不折行（不记忆）；`close` 清理。
 - [ ] 2.4 `ResizeObserver` 观察面板：折行态下重求解，放得下时钮消失并回到自然宽度；非折行态只重算钮的显隐。
 - [ ] 2.5 `src/style.css`：钮样式（共享类 + 打开态 + eink）、`.cm-lp-table.is-wrapped` 的轨道与表宽、折行态解除首列 nowrap。MUST NOT 新增 token 与组件级色值。
+- [ ] 2.7 编辑器来源适配：按 `aria-colindex` 读 cell 文本，写 `--cm-lp-table-tracks` / `--cm-lp-table-width`，解除首列 nowrap。
+- [ ] 2.8 对话面板来源适配：读 `th` / `td` 文本，内边距取计算样式，写 `<colgroup>` + `table-layout: fixed`（样式落 `src/harness-panel.css`，紧挨 `.lumir-hp-table`）；关闭折行移除 `<colgroup>`。确认 `src/harness-panel.ts` 的 `openTable` 接线与 transcript 内表格零改动。
 - [ ] 2.6 核对定位框对既有全屏几何零变化（既有全屏几何读数场景逐值不变）。
 
 ## 3. 命令与文案
@@ -24,6 +27,7 @@
 
 ## 4. 视觉场景与真机验收
 
+- [ ] 4.1a 面板来源视觉场景（参照 `tests/visual/scenes/m703-harness-table-scroll.spec.ts` 夹具）：放不下才出钮、折行后填满 / 保序 / 文本不变、不记忆与关闭折行回到固有宽、transcript 内表格逐值不变；Chromium 与 WebKit 都要有读数。
 - [ ] 4.1 新增视觉场景覆盖 design §7 列出的断言，落 `tests/visual/scenes/` 新文件（不改既有 m240 场景的判据，只引用其几何读数）。
 - [ ] 4.2 扩展 `scripts/acceptance/scenarios/40-table-fullscreen-view.md`：宽表有钮、点击折行、窄表无钮、关闭再开不折行；手感项只留截图。
 - [ ] 4.3 视觉基线：新增态的基线截图 Alex 过目后再 `--update`（人肉裁决点）；动过 `src/style.css` 后本地跑一次 `scripts/gate.sh visual`。
@@ -32,7 +36,7 @@
 ## 5. 文档与规格
 
 - [ ] 5.1 `docs/specs/table-reading.md` §3 末尾加指针句（见 design §5）；同批 `rg` 确认没有「全屏一律不折行」的旧句遗留。
-- [ ] 5.2 `editor-live-preview` 与 `keymap-commands` 的 specs 增量与实现合同一致；归档前核对本 change 的 MODIFIED 块仍包含 `fix-fullscreen-scroll-origin-dec11` 的增量（归档顺序：先它、后本 change）。
+- [ ] 5.2 `editor-live-preview`、`harness` 与 `keymap-commands` 的 specs 增量与实现合同一致；归档前核对 `harness` 的 MODIFIED 块仍包含现行全文（`rg` 确认期间没有别的 change 动过那条 requirement）、`editor-live-preview` 的 MODIFIED 块仍包含 `fix-fullscreen-scroll-origin-dec11` 的增量（归档顺序：先它、后本 change）。
 
 ## 6. 验证
 
