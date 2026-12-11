@@ -39,7 +39,6 @@
 - `#hygiene` **日志文本语言口径**（M282 遗留）→ 下一动作：按 M267 裁决「日志固定英文、存量中文不改写」把口径写进 `src-tauri/src/logging.rs` 模块头，并核对 M282 之后新增的日志文本无中文。
 - `#hygiene` **tabs 菜单死选择器** → 下一动作：删 `.tab-menu-item`（`src/style.css` 现 2962–2985）并改 `tests/visual/scenes/tab-menu.spec.ts` 的 CSSOM 断言，或给 tabs 改类名（二选一）。
 - `#hygiene` **外链打开失败无可感知反馈** → 下一动作：`src/harness-panel.ts` 的 `openExternalUrl(href).catch(() => {})` 改为失败给 toast（文案走 deck）。
-- `#hygiene` **`.lumir-toast` 缺读屏语义** → 下一动作：toast 工厂（`src/main.ts`）加 `role="status"` / `aria-live="polite"`，不打断既有 dismiss 行为。
 - `#hygiene` **composer 光标 reveal 无 chromium 断言** → 下一动作：补一条断言（`tests/visual/scenes/` composer 族：光标进入视口后被 reveal）。
 - `#hygiene` **缺 `modifiers:["meta"]` 真机夹具** → 下一动作：加一条带 meta 修饰的真机夹具（`scripts/acceptance/`，覆盖 meta+键的落点）。
 - `#hygiene` **重启恢复门改动态分流** → 下一动作：`stopApp` 前读 `restoredTabCount>0`，按是否有恢复内容决定是否走恢复门。
@@ -55,6 +54,7 @@
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
 - **dogfood 性能专项（攒批）**：内存合同存量超标（218–222MB vs <200MB，门禁 250MB）、`open-1mb-file` 端点仍是占位口径、vault 打开 / 切换仍同步；下一动作：专项立项时拍板。
+- **IME settle 墙钟断言迁到性能测量体系（方案 C）**（Alex 2026-12-11 裁决暂不做，本批只做 A＝门禁加负载复核）：`tests/visual/scenes/editing-oracle.spec.ts:1099` 的 settle 单回调墙钟 60ms 断言只在本地 gate visual 执行且是负载 flake（证据 `.local/probes/ime-oracle-dec11/report.md`），本批在 `scripts/gate.sh` + `scripts/visual/ime-settle-retry.mjs` 加复核，不迁性能测量体系、不改阈值、不改测试本身；→ 触发再议：复核落地后仍持续误报（3 次重跑全红却非产品回归），或墙钟预算需在 CI 也执行。
 ## 待真机验收（未收口；场景清单与 item 编号见 COVERAGE.md）
 - `02-math-click`（item 2）→ 下一动作：真机判定「公式后 ⌃B 是否 1–2 次」（AX 不暴露光标 / 选区）。
 - 左栏拖拽（场景 159）→ 下一动作：Alex 手拖复验根落点（M538）。

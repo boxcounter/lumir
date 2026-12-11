@@ -49,16 +49,34 @@ Alex 原话：「采纳 A。」（2026-12-11，裁决点「Base URL 移到基础
 - 选项 A（已采纳）：**所有预设都把 Base URL 移到基础区**。理由：表单布局一致，不出现「为什么这个 provider 有 Base URL 那个没有」；字段本身已按预设给出正确 placeholder/说明（官方预设显示「留空 = 官方地址」，`generic` 显示「必填」），移到基础区即自动正确；官方预设用户要指向代理/网关时也不用先展开高级区。
 - 选项 B（未采纳）：**只把 `generic` 的 Base URL 移到基础区**，`kimi` / `deepseek` / `anthropic` 仍留在高级区。理由：官方预设的 Base URL 极少改，留在折叠区减少基础区噪声。代价：表单字段数按预设不同（布局不统一），spec 表述变条件式，实现略复杂。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| implemented | 是（合并 `76c1a3f5`；分支 `impl-provider-base-url-visible-dec11`：实现 `a4a387b0` + 基线/P3 `619702f1`） | 实现面评审绑 `a4a387b0`；`619702f1` 只含 7 张基线 + 两条 P3（见要件 2） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是（visual 档唯一红项 = editing-oracle IME settle 墙钟 flake，判环境 INVALID，不计产品 FAIL） | gate quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（归档后 master 复跑，`CARGO_TARGET_DIR=/tmp/lumir-target-archivist`）；gate visual `GATE RESULT: 15/16 PASS（SKIP 0）` exit 1，唯一红 `editing-oracle.spec.ts:1099` IME settle 墙钟 60ms 负载 flake，判环境 INVALID（证据 `.local/probes/ime-oracle-dec11/report.md`；master 已合负载复核 `17ae9d6e`） |
+| native PASS | 是：场景 264 PASS（36 断言） | `.local/acceptance/2026-12-11/264-first-run-provider-config/status.txt` = PASS |
+| archived | 是（归档提交 `02e3c6b2`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 57 段 / 0 丢段），读数见「归档后」 |
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11「采纳 A。」（裁决点「Base URL 移到基础区的范围」选 A：所有预设都把 Base URL 移到基础区），记录于本 proposal「节点 1」节与合并 `098ba92a`。实现期无静默扩 scope——diff 只含字段位置搬运（`src/settings-panel.ts`）、D754 文案（`src/copy-data.ts` + `文案-Copy.md` 40 行意图列）、264 删展开步、m734 断言定位 + 1613 fixture 修正，与「What Changes / Non-goals」一致（独立评审 r1 §1/§3 逐项核对）。
+2. **独立 reviewer**：reviewer = `review-base-url`（非作者），r1 结论 clean / merge（无 P1/P2），评审 tip `a4a387b0`，评审文件 `.local/reviews/dogfood-dec11/review-base-url-r1.md`。tip 之后 commit `619702f1` 只含 7 张基线 `--update`（2.3，Alex 2026-12-11 22:00「截图我没有异议，可以更新视觉基线。」）+ 两条 P3（F1 场景 264 补「Base URL 无需展开即在位」正观测、F2 tasks 1.3 措辞改「保持文档准确，非门禁要求」），无实现面改动，lead 已核对无需重审。
+3. **tasks 完成**：tasks.md 13 项全勾（2.3 基线已更新、3.3 visual 15/16 唯一红为 IME settle flake 判 INVALID、3.4 真机 264 PASS、3.6 节点 2 记录已填）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。visual 唯一红项按「失败与 finding 归类」计**环境 INVALID**（负载敏感阈值 flake，master 既有），不计产品 FAIL。真机证据目录 `.local/acceptance/2026-12-11/264-first-run-provider-config/`。
+5. **规格对账（归档前读数）**：settings 2 条 MODIFIED（`模型接入的编辑面`、`设置面板的形态、范围与阅读栏宽例外`）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` `Totals: 43 passed, 0 failed (43 items)`、退出码 0（合并 master 后）；`scripts/docs-check.sh` `docs-check: PASS`、退出码 0；`openspec-archive-check` 门禁模式 `PASS（扫过 27 份 delta，32 条 MODIFIED，对比 717 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+### 归档后 — 2026-12-11：
+
+- 合并提交：`76c1a3f5`（`git merge --no-ff`，五要件指针见提交信息）。
+- 归档提交：`02e3c6b2`（父提交 `76c1a3f5`）；归档目录 `openspec/changes/archive/2026-12-11-propose-provider-base-url-visible-dec11/`，并入后的 living spec `openspec/specs/settings/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs propose-provider-base-url-visible-dec11`，exit 0）：`Task status: ✓ Complete`；`settings: update`（`~ 2 modified`）；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'propose-provider-base-url-visible-dec11' archived as '2026-12-11-propose-provider-base-url-visible-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-11-propose-provider-base-url-visible-dec11：2 条 MODIFIED，对比 57 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-11）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12；编排方给出 14/14 为合并前读数，合并 master 后 quick 增 IME settle 负载复核自测一项，故终值 15/15）。
+- 新建 capability Purpose 核对：不适用（只改既有 `settings`，无新建 living spec）。
