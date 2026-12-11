@@ -10,6 +10,14 @@
 # 判据：遍历 openspec/**/*.md 的每一条 markdown 相对链接（图片 `![](…)` 同等对待），把目标拼到
 # 制品所在目录，在磁盘上 exists() 校验；不可达的逐行打印（CI 上同时是 ::error:: 注解）并以 1 退出。
 #
+# delta spec 的解析基准（2026-12-11）：OpenSpec change 的 spec delta（openspec/changes/**/specs/<cap>/spec.md）
+# 要求把 living spec（openspec/specs/<cap>/spec.md）的 requirement 整块复制（MODIFIED 是整块替换，对账前提
+# 就是逐字照抄，见 docs/process/openspec-workflow.md「MODIFIED 是整块替换」与 scripts/openspec-archive-check.mjs）。
+# delta 比 living spec 深两层目录，正文里照抄的相对链接（如 `../../../docs/…`）按 delta 自身位置解析会判红，
+# 而改成 delta 深度后归档进 living spec 又判红。因此对 delta spec 的 requirement 正文（首个 `## ` 之后）
+# 按「自身位置或归档后落点 openspec/specs/<cap>/ 任一可达」判绿：照抄的链接按落点判绿、写错的链接（两处都
+# 不可达）仍判红；`## ` 之前的起草注记是 change 本地内容（如 `../../design.md`），仍只按 delta 自身位置解析。
+#
 # 三类目标不计入检查，各有来历（除此之外没有豁免名单、没有 allowlist）：
 #   1. 带 scheme（http/https/mailto/…）的外链与 `#` 纯锚点——外部目标不在本仓；
 #   2. **行内代码跨度与围栏代码块内**的链接——markdown 渲染器不把它们渲染成链接，它们是正文里
@@ -24,14 +32,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# 一趟 awk 抽出候选链接（剥掉不渲染为链接的上下文 + 三类跳过），输出 `文件<TAB>行号<TAB>目标`。
+# 一趟 awk 抽出候选链接（剥掉不渲染为链接的上下文 + 三类跳过），输出 `文件<TAB>行号<TAB>目标<TAB>落点标志`。
+# 落点标志 = 1 表示该链接在 delta spec 的 requirement 正文里（首个 `## ` 之后），按自身位置或归档后落点任一可达判绿；
+# 其余（非 delta spec、或 delta spec 的首个 `## ` 之前的起草注记）为 0，只按文件自身目录解析。
 # 放在 awk 里而不是逐行起 grep/sed：352 份制品约 3 万行，逐行起进程会让本脚本耗时一分钟以上。
 candidates() {
   awk '
-    FNR == 1 { in_fence = 0 }
+    FNR == 1 {
+      in_fence = 0
+      seen_section = 0
+      is_delta = (FILENAME ~ /^openspec\/changes\// && FILENAME ~ /\/specs\//)
+    }
     { line = $0 }
     /^[ \t]*(```|~~~)/ { in_fence = !in_fence; next }
     in_fence { next }
+    /^## / { seen_section = 1 }
     {
       # 抹去行内代码跨度（`` `…` ``），使其中内容不再被当作链接
       out = ""; s = line
@@ -53,7 +68,7 @@ candidates() {
         }
         target = substr(rest, 1, cut - 1)
         s = substr(rest, cut)
-        if (target != "") print FILENAME "\t" FNR "\t" target
+        if (target != "") print FILENAME "\t" FNR "\t" target "\t" (is_delta && seen_section)
       }
     }
   ' "$@"
@@ -63,7 +78,7 @@ fail=0
 checked=0
 broken=0
 
-while IFS=$'\t' read -r f n t; do
+while IFS=$'\t' read -r f n t landing; do
   [ -n "$t" ] || continue
   # 角括号包裹的目标（`[x](<https://…>)`）：先剥括号再判 scheme
   case "$t" in
@@ -85,7 +100,15 @@ while IFS=$'\t' read -r f n t; do
       ;;
   esac
   checked=$((checked + 1))
-  if [ ! -e "$(dirname "$f")/$clean" ]; then
+  # delta spec 的 requirement 正文按「自身位置或归档后落点 openspec/specs/<cap>/ 任一可达」判绿
+  reachable=0
+  [ -e "$(dirname "$f")/$clean" ] && reachable=1
+  if [ "$reachable" = "0" ] && [ "$landing" = "1" ]; then
+    rest="${f#*/specs/}"
+    cap="${rest%%/*}"
+    [ -e "openspec/specs/$cap/$clean" ] && reachable=1
+  fi
+  if [ "$reachable" = "0" ]; then
     echo "::error file=${f},line=${n}::相对链接目标不存在：${t}"
     broken=$((broken + 1))
     fail=1
