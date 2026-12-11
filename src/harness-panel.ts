@@ -5630,9 +5630,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       remove.type = "button";
       remove.className = "lumir-hp-qc-x";
       remove.tabIndex = -1;
-      // × 钮读屏名（change propose-image-card-label-dec11）：图片专用文案 D1156（「移除图片」/
+      // × 钮读屏名（change propose-image-card-label-dec11）：图片专用文案 D1169（「移除图片」/
       // "Remove image"），不再复用引用卡的 D371「移除摘录」。
-      remove.setAttribute("aria-label", t("D1156"));
+      remove.setAttribute("aria-label", t("D1169"));
       appendHiddenGlyph(remove, "×");
       actions.append(remove);
       el.append(actions);
