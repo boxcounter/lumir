@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   TRANSIENT_CAP,
-  announceRoleOf,
   isClosable,
   lifetimeMs,
   mergeKey,
@@ -32,12 +31,6 @@ test("时长映射：无动作 3500、有动作 8000，两种语气一致", () =
 test("时长映射：error 无论有无动作都是 8000（change add-eink-error-markers-dec11）", () => {
   assert.equal(lifetimeMs("error", false), 8000);
   assert.equal(lifetimeMs("error", true), 8000);
-});
-
-test("播报档：只有 error 自带 alert，其余落容器的 status", () => {
-  assert.equal(announceRoleOf("error"), "alert");
-  assert.equal(announceRoleOf("neutral"), null);
-  assert.equal(announceRoleOf("success"), null);
 });
 
 test("关闭钮：error 语气恒有；其余语气只有 sticky 且 dismissible 才有", () => {

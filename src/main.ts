@@ -65,7 +65,6 @@ import type { RemovedVault } from "./bindings/RemovedVault";
 import type { SemanticNameTask } from "./paste-image";
 import { createSaveController, SAVE_GUARD_TOAST_CLASS } from "./save-controller";
 import {
-  announceRoleOf,
   isClosable,
   lifetimeMs,
   mergeKey,
@@ -2167,12 +2166,14 @@ function showToast(
   }
   const el = document.createElement("div");
   el.className = "lumir-toast toast-surface";
-  // 语气标记（change add-eink-error-markers-dec11）：样式挂 `data-tone`，播报档读 toast-stack 的唯一
-  // 映射（error → role="alert"；其余不自带，落堆叠容器的 status）。neutral / success 不写属性，
-  // DOM 与改前逐字节一致。
-  if (tone === "error") el.dataset.tone = tone;
-  const role = announceRoleOf(tone);
-  if (role !== null) el.setAttribute("role", role);
+  // 语气标记（change add-eink-error-markers-dec11）：样式挂 `data-tone`；播报档在创建元素时按 tone
+  // 直接设：error 自带 role="alert"（assertive），neutral / success 不自带、靠堆叠容器的 status 播报
+  //（toast-stack change design §5 的口径：只有一档，不另建映射函数）。neutral / success 不写任何属性，
+  // DOM 与改前逐字节一致。嵌套 alert-in-status 是否重复播报未验证（没有读屏软件可测）。
+  if (tone === "error") {
+    el.dataset.tone = tone;
+    el.setAttribute("role", "alert");
+  }
   // 关闭钮 / Escape 的判据只在 toast-stack 一处：显式 dismissible 的 sticky，或 error 语气。
   const closable = isClosable(tone, sticky, options.dismissible === true);
   // 焦点回还的基线必须在浮条插入 DOM 之前取：插入本身不改焦点，但关闭钮的 Tab / 点击会。

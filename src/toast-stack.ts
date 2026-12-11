@@ -9,7 +9,7 @@
 /** 提示条的语气。`success` 带 ✓ 前缀（只用于「用户动作已成功完成」的确认），`neutral` 不带；
  *  `error`（change add-eink-error-markers-dec11）带 ✕ 前缀、提示条内竖条与关闭钮，只用于后端错误
  *  信封经 `errorText` 渲染的失败出口（前端本地判定的轻提示保持原语气）。
- *  这是语气集合的唯一真源：时长映射、播报档与收起次序都按它派生，新增语气时编译器会在这里报缺项。 */
+ *  这是语气集合的唯一真源：时长映射与收起次序都按它派生，新增语气时编译器会在这里报缺项。 */
 export type ToastTone = "neutral" | "success" | "error";
 
 export type ToastKind = "persistent" | "actioned" | "transient";
@@ -29,19 +29,6 @@ const LIFETIME_MS: Record<ToastTone, { plain: number; actioned: number }> = {
 export function lifetimeMs(tone: ToastTone, hasActions: boolean): number {
   const entry = LIFETIME_MS[tone];
   return hasActions ? entry.actioned : entry.plain;
-}
-
-/** 「语气 → 播报档」的唯一映射：提示条自带的 role。null = 不自带，落堆叠容器的 `role="status"`
- *  （polite）；error 自带 `role="alert"`（assertive）。嵌套 alert-in-status 是否重复播报未验证
- *  （没有读屏软件可测，design §5）。 */
-const ANNOUNCE_ROLE: Record<ToastTone, "alert" | null> = {
-  neutral: null,
-  success: null,
-  error: "alert",
-};
-
-export function announceRoleOf(tone: ToastTone): "alert" | null {
-  return ANNOUNCE_ROLE[tone];
 }
 
 /** 是否追加关闭钮与 Escape 关闭：显式 dismissible 的常驻提示，或 error 语气（会自动消失，但用户
