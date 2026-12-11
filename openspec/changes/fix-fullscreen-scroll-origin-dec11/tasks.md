@@ -30,4 +30,4 @@
 - [x] 5.2 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
 - [x] 5.3 `scripts/docs-check.sh` 通过（相对链接、backlog 归档跟踪队列、spec 对账门禁）。
 - [x] 5.4 新增/修改断言逐条反向必红：视觉层变异体（3.4，`.local/missions/fix-fullscreen-scroll-origin-dec11/readings.md`）+ 真机 master 反向必红（4.4，`.local/acceptance/2026-12-12/red/`）两次读数都进证据。
-- [ ] 5.5 节点 2 记录按 proposal.md「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因。**待归档**。
+- [x] 5.5 节点 2 记录已按 proposal.md「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因，见 proposal.md
