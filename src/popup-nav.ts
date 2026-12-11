@@ -173,7 +173,7 @@ export interface FocusLeaveOptions {
   /**
    * 浮层的触发钮（chip / 入口钮）。**鼠标按在触发钮上**引起的焦点移动不算「离开」：触发钮的 click 是
    * 「开 → 关」的切换点，浮层若在 mousedown 的焦点移动里先被动关掉，随后的 click 会再开一次（闪一下，
-   * aria-expanded 假翻）。判据是「这一次焦点移动之前有一次落在触发钮上的 mousedown」，只豁免一次；
+   * aria-expanded 假翻）。判据是「这一次焦点移动之前有一次落在触发钮上的 mousedown、且其 click 还没发生」，只豁免一次；
    * 键盘（⇧Tab）移到触发钮仍然算离开。mousedown 监听挂在 document 捕获段、**不 preventDefault**
    * （REVIEW.md「标题栏 preventDefault」条）。
    */
@@ -203,6 +203,11 @@ export function bindFocusLeave(
     const target = (raw as MouseEvent).target;
     pressedTrigger = trigger !== undefined && isNode(target) && trigger.contains(target);
   };
+  // 「按下触发钮」只覆盖这一次点击引起的焦点移动：click 之后复位。打开浮层的那次点击同样落在触发钮上，若不复位，
+  // 标记会一直挂到下一次 focusout——于是鼠标打开之后的 ⇧Tab 回触发钮被误当成鼠标按下而豁免（评审 r1 P2-1）。
+  const onClick = (): void => {
+    pressedTrigger = false;
+  };
   const onFocusOut = (raw: Event): void => {
     const next = (raw as FocusEvent).relatedTarget;
     if (!isNode(next) || contains(next)) return;
@@ -215,8 +220,10 @@ export function bindFocusLeave(
   };
   host.addEventListener("focusout", onFocusOut);
   doc?.addEventListener("mousedown", onMouseDown, true);
+  doc?.addEventListener("click", onClick, true);
   return () => {
     host.removeEventListener("focusout", onFocusOut);
     doc?.removeEventListener("mousedown", onMouseDown, true);
+    doc?.removeEventListener("click", onClick, true);
   };
 }

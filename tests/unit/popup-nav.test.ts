@@ -378,3 +378,50 @@ test("bindFocusLeave：触发钮——鼠标按下触发钮引起的焦点移动
   fake.fire("focusout", { relatedTarget: outside });
   assert.equal(left, 2);
 });
+
+test("bindFocusLeave：鼠标按下触发钮来「打开」浮层后，键盘（⇧Tab）移回触发钮必须关闭（评审 r1 P2-1）", () => {
+  const fake = fakeHost();
+  const docFake = fakeHost();
+  const trigger = { id: "chip" } as unknown as Node;
+  let left = 0;
+  bindFocusLeave(
+    fake.host as unknown as HTMLElement,
+    () => {
+      left += 1;
+    },
+    {
+      trigger: { contains: (x: Node | null) => x === trigger } as unknown as HTMLElement,
+      doc: docFake.host as unknown as Document,
+      probe: { isNode: (x): x is Node => x === trigger, contains: () => false },
+    },
+  );
+  // 鼠标点 chip 打开浮层：mousedown → click（打开动作在 click 里）。焦点随后由 focusMenuCursor 移进浮层，浮层自己没有 focusout，
+  // 「按下触发钮」标记若不在 click 复位就会一直挂着。
+  docFake.fire("mousedown", { target: trigger });
+  docFake.fire("click", { target: trigger });
+  // 键盘 ⇧Tab：焦点从浮层项回到 chip → 算离开
+  fake.fire("focusout", { relatedTarget: trigger });
+  assert.equal(left, 1, "鼠标打开之后的 ⇧Tab 回触发钮必须关闭");
+});
+
+test("bindFocusLeave：浮层已开时鼠标按触发钮（mousedown → focusout → click）仍不关，让 click 去收起", () => {
+  const fake = fakeHost();
+  const docFake = fakeHost();
+  const trigger = { id: "chip" } as unknown as Node;
+  let left = 0;
+  bindFocusLeave(
+    fake.host as unknown as HTMLElement,
+    () => {
+      left += 1;
+    },
+    {
+      trigger: { contains: (x: Node | null) => x === trigger } as unknown as HTMLElement,
+      doc: docFake.host as unknown as Document,
+      probe: { isNode: (x): x is Node => x === trigger, contains: () => false },
+    },
+  );
+  docFake.fire("mousedown", { target: trigger });
+  fake.fire("focusout", { relatedTarget: trigger });
+  docFake.fire("click", { target: trigger });
+  assert.equal(left, 0);
+});

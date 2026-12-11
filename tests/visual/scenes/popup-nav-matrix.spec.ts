@@ -208,6 +208,18 @@ for (const entry of POPUP_REGISTRY) {
       });
     }
 
+    if (entry.id.startsWith("harness-") && entry.kind === "list") {
+      // 评审 r1 P2-1：鼠标点 chip 打开（焦点被移进当前项），随后 ⇧Tab 把焦点带回 chip——算焦点离开，必须关闭。
+      // 对照 Tab 走开（上一条）只测前进方向；本条钉「触发钮按下标记不得越过打开那次点击」。
+      test(`[list] ${entry.id}：鼠标打开后 ⇧Tab 回触发钮即关闭`, async ({ page }) => {
+        await opener.prepare(page);
+        await opener.open(page);
+        await page.keyboard.press("Shift+Tab");
+        await expect.poll(() => isOpen(page, opener), { message: "⇧Tab 回到触发钮后被动关闭" }).toBe(false);
+        expect(await opener.returnsFocus(page), "焦点在触发钮上（不被拽走）").toBe(true);
+      });
+    }
+
     if (entry.hint?.mode === "row") {
       const hint = entry.hint;
       test(`[list] ${entry.id}：键位提示行覆盖登记的 keys`, async ({ page }) => {
