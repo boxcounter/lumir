@@ -22,12 +22,12 @@
 - [x] 4.1 新增 `scripts/acceptance/scenarios/40o-fullscreen-scroll-origin.md` + `fixtures/table-fullscreen-wide.md`：打开宽表 A → 滚动 → 关闭 → 打开宽表 B → `do: fsScrollOrigin` 断言初始滚动位置为原点。
 - [x] 4.2 新增 `scripts/acceptance/scenarios/62o-fullscreen-scroll-origin-codeblock.md` + `fixtures/code-block-fullscreen-wide.md`：代码块同款。
 - [x] 4.3 滚动位置读数通道：`.lumir-table-fs-panel` / `.lumir-codeblock-fs-panel` 加入 `scroll-probe.mjs` 的 `SCROLL_PROBE_CHAIN` 白名单；新增 `lib/fs-scroll-origin.mjs` + execute.mjs 的 `do: fsScrollOrigin` + run.mjs 的 `LUMIR_ACCEPTANCE_SCROLL_PROBE=1` 注入门。
-- [ ] 4.4 反向必红：对未修复构建跑 4.1/4.2，断言判红；修复后判绿。**待真机时段**（本会话不操作真机）。
+- [x] 4.4 反向必红：真机 WKWebView 已跑——40o / 62o 修复构建 PASS（`.local/acceptance/2026-12-12/{40o-fullscreen-scroll-origin,62o-fullscreen-scroll-origin-codeblock}/status.txt`），master 反向必红判红（`.local/acceptance/2026-12-12/red/{40o-fullscreen-scroll-origin,62o-fullscreen-scroll-origin-codeblock}/status.txt` = FAIL）。device-runner 提交 1dd7b4aa、lead 提交 084180d1 已并入 tip。
 
 ## 5. 规格与验证
 
 - [x] 5.1 specs 增量（editor-live-preview 两个 MODIFIED requirement）与实现合同一致，含新增「每次打开初始滚动位置为原点」scenario。
 - [x] 5.2 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
 - [x] 5.3 `scripts/docs-check.sh` 通过（相对链接、backlog 归档跟踪队列、spec 对账门禁）。
-- [x] 5.4 新增/修改断言逐条反向必红（3.4），两次读数进证据；4.4 待真机时段。
+- [x] 5.4 新增/修改断言逐条反向必红：视觉层变异体（3.4，`.local/missions/fix-fullscreen-scroll-origin-dec11/readings.md`）+ 真机 master 反向必红（4.4，`.local/acceptance/2026-12-12/red/`）两次读数都进证据。
 - [ ] 5.5 节点 2 记录按 proposal.md「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因。**待归档**。
