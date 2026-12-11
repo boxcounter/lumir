@@ -94,7 +94,7 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
   "app.settings-open": { labelKey: "D864", aliases: ["settings", "preferences", "providers"] },
   "table.toggle-fullscreen": { labelKey: "D638", aliases: ["fullscreen table", "table fullscreen"] },
   "table.toggle-fullscreen-wrap": {
-    labelKey: "D1178",
+    labelKey: "D1197",
     aliases: ["wrap table", "table wrap", "fullscreen table wrap", "smart wrap"],
   },
   "code-block.toggle-fullscreen": {

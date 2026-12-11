@@ -22,7 +22,7 @@
 
 - [x] 3.1 `src/keys.ts`：登记 `table.toggle-fullscreen-wrap`（`COMMAND_IDS` / `GLOBAL_COMMAND_IDS` / `KEYLESS_COMMAND_IDS`），命令级门：遮罩已打开且折行钮存在。
 - [x] 3.2 `src/command-meta.ts` 登记读屏名与别名；`src/main.ts` 装配实现。
-- [x] 3.3 `文案-Copy.md` 登记三条词条（钮读屏名、打开态提示、命令名，中英各一）；同批清扫是否有未被消费的词条。 （取号 D1176–D1178，避开并行分支已占的 D1156–D1172；清扫：本 change 新增的三条均有消费点）
+- [x] 3.3 `文案-Copy.md` 登记三条词条（钮读屏名、打开态提示、命令名，中英各一）；同批清扫是否有未被消费的词条。 （取号 D1195–D1197，避开并行分支已占的 D1156–D1194（编排方按会话分配号段）；清扫：本 change 新增的三条均有消费点）
 - [x] 3.4 `app.describe-bindings` 面板对新命令显示「未绑定」的对账。 （`tests/unit/keys.test.ts` 新增用例 + 既有 bindings-panel 对账；真机面板显示「未绑定」归 40w 之外的既有场景）
 
 ## 4. 视觉场景与真机验收

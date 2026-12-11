@@ -347,8 +347,8 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     if (wrapButton === null || wrapTip === null) return;
     wrapButton.hidden = !visible;
     wrapButton.setAttribute("aria-pressed", String(wrapped && visible));
-    wrapButton.setAttribute("aria-label", t("D1176"));
-    wrapTip.textContent = wrapped ? t("D1177") : t("D1176");
+    wrapButton.setAttribute("aria-label", t("D1195"));
+    wrapTip.textContent = wrapped ? t("D1196") : t("D1195");
   }
 
   function setWrapped(next: boolean, available: number): void {
