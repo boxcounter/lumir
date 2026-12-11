@@ -8,7 +8,7 @@
 
 ### Requirement: live preview 装饰层
 
-md 模式下系统 SHALL 用 CM6 decoration 实现 live preview：标题按级别呈现字号/字重、加粗/斜体/删除线隐藏标记符并渲染字形、列表符号美化、引用块样式、行内代码与代码块背景。装饰层 SHALL 采用视口增量构建（⚠ 裁决点 D，推荐项：只为可见区域构建 decoration，滚动时增量更新），MUST NOT 在打开文档时全量构建——打开 1MB Markdown <100ms 是 CI 绝对阈值（ADR 0002 §6）。该视口增量义务不含 frontmatter properties 区块——跨行 replace 装饰受 CM6 视口插件硬限制，其构建策略见 frontmatter-properties spec（StateField + 文档变更时重算 + 首部扫描有界）。**编辑态口径**（M1 只读期已结束，md 模式可编辑）：光标或选区触及的结构 SHALL 显露源码——callout 行（含其内容行的行内标记）、**标题行（Headings 的 `#` 定界符，M297）**、**强调范围（`**加粗**` / `*斜体*` / `~~删除线~~`，M168）**、标准 Markdown 链接（整条）、frontmatter 块、公式与 mermaid widget、分隔线行；显露 SHALL 由选区驱动的装饰重建实现，MUST NOT 改写文档。装饰 MUST NOT 改变文档源码（ADR 0003 §3 铁律）。
+md 模式下系统 SHALL 用 CM6 decoration 实现 live preview：标题按级别呈现字号/字重、加粗/斜体/删除线隐藏标记符并渲染字形、列表符号美化、引用块样式、行内代码与代码块背景。装饰层 SHALL 采用视口增量构建（⚠ 裁决点 D，推荐项：只为可见区域构建 decoration，滚动时增量更新），MUST NOT 在打开文档时全量构建——打开 1MB Markdown <100ms 是 CI 绝对阈值（ADR 0002 §6）。该视口增量义务不含 frontmatter properties 区块——跨行 replace 装饰受 CM6 视口插件硬限制，其构建策略见 frontmatter-properties spec（StateField + 文档变更时重算 + 首部扫描有界）。**编辑态口径**（M1 只读期已结束，md 模式可编辑）：光标或选区触及的结构 SHALL 显露源码——callout 行（含其内容行的行内标记）、**标题行（Headings 的 `#` 定界符，M297）**、**强调范围（`**加粗**` / `*斜体*` / `~~删除线~~`，M168）**、标准 Markdown 链接（整条）、frontmatter 块、公式与 mermaid widget、分隔线行；显露 SHALL 由选区驱动的装饰重建实现，MUST NOT 改写文档。选区触及与否 SHALL 按选区的**形状**判定（「选区形状：线性范围与 cell 矩形」requirement，change propose-table-selection-shape-dec09）：线性部分照本条口径显露；cell 矩形与整行吸附部分覆盖的 cell MUST NOT 因被选中而显露 cell 内构造的源码——矩形的编辑单位是整格内容，显露只会让格宽在选中瞬间跳变。装饰 MUST NOT 改变文档源码（ADR 0003 §3 铁律）。
 
 显露的**判定单位**分两级，两条口径 MUST 同时成立且互不替代：
 
@@ -25,7 +25,7 @@ md 模式下系统 SHALL 用 CM6 decoration 实现 live preview：标题按级�
 
 **指针落在渲染内容末字之后时，光标 MUST 落在隐藏尾标之后**（M539，Alex 2026-10-16 裁决：点击粗体最后一个字后面，光标置于 `**` 之后而不是之前）：渲染态下行内构造的收尾标记零占宽（强调范围的闭合 `*`/`_`/`~`、标准链接的 `](target)`），「末字之后」的点击坐标在几何上同时对应收尾标记**之前**与**之后**两个文档位置，而引擎的坐标→位置映射只回可见文本内的位置——落点稳定地停在收尾标记之前，随后的端点相接口径（强调范围）或严格重叠口径（链接）又让该构造显露源码，作者就看到光标停在闭合 `**` 之前。修正规则：指针产生的**空光标**落点映射进某渲染态行内构造的收尾隐藏段时，系统 SHALL 把光标修正到该构造收尾标记之后——强调范围到闭合标记之后（嵌套强调取**最外层**收尾标记之后）；标准链接到 `](target)` 之后；链接标签内强调范围的落点归强调范围自己的收尾标记管（光标落在闭合 `**` 之后、仍在标签内），MUST NOT 跳到链接尾。本条 MUST NOT 作用于键盘移动产生的光标与拖拽 / 双击 / 三击产生的非空选区（否则方向键在尾标边界被顶死）；「渲染态与否」的判定 MUST 取 M259 的按压快照（用户瞄准的那一帧）——显露态下标记可见，落点是合法精确位，一律不动。判定口径与装饰层的隐藏判据逐字同源（强调范围含端点相接、链接严格重叠 + blocked 保持原文），MUST NOT 另立一套。行内 code 的反引号渲染态可见、行内公式整体替换为有宽度的 widget，均无零宽隐藏尾标，不在本条范围。坐标→落点的映射本身需要真实布局，本条的可机判部分是修正判定与落点结果（单测），手感归 dogfood。
 
-**作者选区可见范围 MUST 等于编辑器选区范围**（M277 报告 §6 的合同落点，M285 落地）：任意引擎下，作者选区覆盖的每一个渲染态字符 SHALL 显示选中底色；显露（reveal）与由此产生的 DOM 重建 MUST NOT 让选区覆盖范围内的任何一段失去选中呈现，也 MUST NOT 让选区外出现选中呈现。判据是「**逐字符的选中底色覆盖 = 作者 `EditorState.selection`**」，MUST NOT 取「复制内容正确」——复制走 CM6 自己的状态，在这类缺陷里照常正确（M277 报告 §1 的现场）。选中呈现 SHALL 由编辑器自己的选中层绘制（`drawSelection()` 的 `.cm-selectionLayer`，底色取 `--sel-band`——**编辑器选区带的真源**；`--sel` 自 M291 起只服务 chrome 的选中态，见 docs/specs/design-tokens-v1.md §选区族），MUST NOT 只依赖浏览器原生选区：原生选区的绘制与「解冻那一拍的装饰重建」落在同一帧，WebKit 下不把重建出来的文本节点画进选中层（M273 survey 的缺陷机理）。本条适用面是**全部渲染态范围类型**（粗体 / 斜体 / 删除线 / 行内 code / 纯文本）；判据层 MUST 同时有 chromium 结构层与真机层——**chromium 的像素层对本条是假绿**（无头引擎会把原生选区重新同步到新建的文本节点，M285 实测 4 条交互路径 × 3 主题的逐字符底色全绿），真机 WKWebView 的逐像素取色才是终审（验收场景 64；结构层用例 `tests/visual/scenes/m285-selection-layer.spec.ts`）。**唯一例外是 IME 为跟踪 marked text 而持有的内部组合范围：它不是作者选区，呈现与消费者判据依「IME 组合范围与作者选区分离」requirement；组合结束后本合同原样恢复。**
+**作者选区可见范围 MUST 等于编辑器选区范围**（M277 报告 §6 的合同落点，M285 落地）：任意引擎下，作者选区覆盖的每一个渲染态字符 SHALL 显示选中底色；显露（reveal）与由此产生的 DOM 重建 MUST NOT 让选区覆盖范围内的任何一段失去选中呈现，也 MUST NOT 让选区外出现选中呈现。判据是「**逐字符的选中底色覆盖 = 作者 `EditorState.selection`**」，MUST NOT 取「复制内容正确」——复制走 CM6 自己的状态，在这类缺陷里照常正确（M277 报告 §1 的现场）。选中呈现 SHALL 由编辑器自己的选中层绘制（`drawSelection()` 的 `.cm-selectionLayer`，底色取 `--sel-band`——**编辑器选区带的真源**；`--sel` 自 M291 起只服务 chrome 的选中态，见 docs/specs/design-tokens-v1.md §选区族），MUST NOT 只依赖浏览器原生选区：原生选区的绘制与「解冻那一拍的装饰重建」落在同一帧，WebKit 下不把重建出来的文本节点画进选中层（M273 survey 的缺陷机理）。本条适用面是**全部渲染态范围类型**（粗体 / 斜体 / 删除线 / 行内 code / 纯文本）；判据层 MUST 同时有 chromium 结构层与真机层——**chromium 的像素层对本条是假绿**（无头引擎会把原生选区重新同步到新建的文本节点，M285 实测 4 条交互路径 × 3 主题的逐字符底色全绿），真机 WKWebView 的逐像素取色才是终审（验收场景 64；结构层用例 `tests/visual/scenes/m285-selection-layer.spec.ts`）。**选区按形状读**（change propose-table-selection-shape-dec09）：「作者选区覆盖的范围」= 形状覆盖的范围——线性部分逐字符着色；cell 矩形、整行吸附部分与被完整包住的表逐 cell 整格着色（grid 表格行上不画逐字符的线性带），形状之外 MUST NOT 出现选中底色；任意形状的选中呈现 MUST 落在被覆盖字符 / cell 的盒子并集之内，MUST NOT 出现跨越整窗的选中带。绘制合同、几何判据与属性测试见「选区形状：线性范围与 cell 矩形」。**唯一例外是 IME 为跟踪 marked text 而持有的内部组合范围：它不是作者选区，呈现与消费者判据依「IME 组合范围与作者选区分离」requirement；组合结束后本合同原样恢复。**
 
 #### Scenario: 标记符隐藏
 
@@ -71,6 +71,11 @@ md 模式下系统 SHALL 用 CM6 decoration 实现 live preview：标题按级�
 
 - **WHEN** 非 IME 组合状态下，文档含 `**加粗**`、`*斜体*`、`~~删除线~~`、行内 code 与纯文本五种范围，在三种主题下分别经「范围外正向拖拽 / 范围内按下 / 反向拖拽 / 程序化设选区」建立跨越这些范围的作者选区（含解冻那一拍触发的装饰重建）
 - **THEN** 作者选区覆盖的每一个渲染态字符都显示选中底色、选区外的字符都不显示——逐字符的底色覆盖与作者 `EditorState.selection` 逐值相等，MUST NOT 出现「某一段没有选中呈现」的洞；三种主题下底色与 `--sel-band` 的取值关系同真
+
+#### Scenario: 跨 cell 选区按整格绘制、不铺满整窗
+
+- **WHEN** 文档含段落、grid 表格 `| cx | d | 甲 |` 所在的表、列表与引用，光标停在 `c` 之前，按三次 `⇧→`（或 `⌃⇧F`）
+- **THEN** `cx` 与 `d` 两个 cell 整格显示选中底色（底色取 `--sel-band`），表格之外的段落、列表、引用与表格其余 cell 都不显示选中底色；全部选中呈现的盒子落在这两个 cell 盒的并集之内（容差 1px），MUST NOT 出现宽或高超过表格盒的选中带；`EditorState.doc` 逐字节不变
 
 ### Requirement: 模式配置来源
 
@@ -1125,8 +1130,9 @@ MUST NOT 在键入路径与文档打开路径上新增解析或测量工作（AD
   时，按键 SHALL 把 caret 移到下一数据行同列 cell 的内容起点：表头 → 第一数据行，数据行 →
   紧随其后的数据行；内容起点复用 `cellContentRange` 的左侧对齐空白之后（空 cell 取 cell
   左缘）。已是最后数据行、分隔行、管道 / 空隙 / 行首尾与块内其他位置时，按键 SHALL 只消费，
-  caret 与文档逐字节不变。与 grid 表块相交的非空选区按 `Enter` / `Shift-Enter` SHALL 只
-  消费，文档与选区 MUST 逐字节不变。上述导航 SHALL 与 `editor.auto_indent` 无关；纯选区
+  caret 与文档逐字节不变。与 grid 表块相交的非空选区（含 cell 矩形与跨表格边界的选区，形状口径见「选区形状：线性范围与
+  cell 矩形」）按 `Enter` / `Shift-Enter` SHALL 只消费，文档与选区（含其形状与整格高亮）MUST
+  逐字节不变。上述导航 SHALL 与 `editor.auto_indent` 无关；纯选区
   事务 MUST NOT 新增撤销步；只读会话 MUST NOT 产生文档变更。降级表与非矩形表 MUST NOT 进入
   本条，继续按原生源码换行编辑；grid 外的 `Enter` / `Shift-Enter` 不变。本条 MUST NOT 插入
   `<br>`、新增 / 删除行列、引入多行 cell，也 MUST NOT 改动渲染 / DOM 回读闸门 / `Tab`。
@@ -1267,9 +1273,10 @@ Non-goal。
 
 #### Scenario: grid 表格选区、配置与只读边界
 
-- **WHEN** 在 grid cell 内选中跨 cell 的非空选区后按 `Enter` / `Shift-Enter`；在
+- **WHEN** 在 grid cell 内选中跨 cell 的非空选区（cell 矩形）、或从表格上方段落选进表格（整行吸附）后按
+  `Enter` / `Shift-Enter`；在
   `editor.auto_indent = false` 下重复 cell 内 Enter；在只读会话中重复同一按键
-- **THEN** 非空选区只消费按键，文档与选区逐字节不变且不新增撤销步；`auto_indent = false`
+- **THEN** 非空选区只消费按键，文档与选区逐字节不变、整格高亮保持原样且不新增撤销步；`auto_indent = false`
   仍执行同列下移；只读会话不产生任何文档变更
 
 #### Scenario: 缺字段时的默认与类型边界
@@ -1780,7 +1787,10 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 按压窗口内（拖拽进行中）MUST NOT 外扩——拖拽期间的落点判定不得跨布局（M259）。
 
 外扩只适用于指针产生的选区：键盘扩选、程序化设置选区与装载事务 MUST NOT 被隐式外扩。三击产生
-的整行选区已经是整行源码范围，外扩在本条下是空操作。code 模式没有 live preview 装饰层，本条
+的整行选区已经是整行源码范围，外扩在本条下是空操作；grid 表格 cell 内的三击是例外：只选中该 cell 的内容区间（⚠ 裁决点 7，推荐项；
+不是整行源码——整行源码含隐藏管道符，随后的键入会让该行少一列）。跨 cell 的指针选区（拖选、⇧点击）的
+形状是 cell 矩形（「选区形状：线性范围与 cell 矩形」），MUST NOT 进入本条外扩：矩形以整格为单位，
+不存在「渲染文本完整覆盖、定界符不在选区内」的部分态。code 模式没有 live preview 装饰层，本条
 不适用。只读会话（`EditorState.readOnly`，含 vault 外只读打开）MUST NOT 外扩：只读面不承载
 「选中后要编辑」的语义，外扩只会把用户没有选择的定界符带进复制 / 摘录；门控在指针接线的
 `view.state.readOnly` 一处。M539 的隐藏尾标光标修正只作用于空光标，与本条的非空选区互不相交，
@@ -1826,6 +1836,8 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 - **WHEN** 双击 `**粗体词**` 中的词；另一组输入里三击同一行
 - **THEN** 双击后选区外扩到 `**粗体词**`（词恰好是全部渲染文本时）；三击后选区就是整行源码
   （本来就含该行的定界符），不发生变化；两种输入下文档逐字节不变
+- **AND** 在 grid 表格 cell 内三击时，选区是该 cell 的内容区间（不含两侧对齐空白与隐藏管道符），
+  形状为线性范围；文档逐字节不变
 
 #### Scenario: 封闭集合之外的构造不外扩
 
@@ -1950,9 +1962,11 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 
 ### Requirement: 跨渲染隐藏区的非空选区编辑
 
-任意删除类输入（Backspace / Delete、词删除、行删除变体）**与普通键入（`insertText`）**在 `EditorState` 存在**非空选区**时 SHALL NOT 落到浏览器原生编辑路径。编辑器 MUST `preventDefault` 并按 `state.selection` 的源码字节 dispatch 一个显式事务：删除时文档结果 MUST 恰好等于 `doc.slice(0, from) + doc.slice(to)`（多区间时为各区间依次删除）；键入替换时 MUST 恰好等于 `doc.slice(0, from) + text + doc.slice(to)`，光标落在插入文本之后。MUST NOT 把 replace 装饰的渲染文本（表格 cell 文本、列表 marker glyph、wikilink label、公式渲染文本）写进文档，MUST NOT 因选区端点落在隐藏区间而拆行、吞管道符、吃掉选区前的对齐空白或删掉选区之外的源码。IME 组合（`insertCompositionText`）、粘贴（`insertFromPaste`）与拼写替换不在此列，语义保持既有路径。
+本 requirement 管**线性形状**的非空选区（形状判定见「选区形状：线性范围与 cell 矩形」：段落、列表、引用等线性内容里的选区，grid 表格同一 cell 内的选区，以及把整张表完整包进来的选区）。选区两端落在同一 grid 表的不同 cell、或跨过 grid 表格边界时，形状含 cell 矩形，编辑归「cell 矩形选区上的编辑」，MUST NOT 按本条做源码精确删除——那会把隐藏管道符一并删掉、让该行少一列（2026-12-09 真机现场：`| cx | d |` 里 `⇧→` ×3 后键入 `Q` 写成 `| Q d |`）。
 
-接管判据 SHALL 只读 `EditorState`（选区非空、删除类 inputType 或 `insertText`），MUST NOT 检测 widget 类型、replace 装饰数量或 DOM/AX 的文本形状，也 MUST NOT 按渲染形状猜删除粒度；**组合期 MUST NOT 被本接管**：从 `compositionstart` 到 `compositionend`（含尚未产生组合改动的窗口，编辑器实现判据为 `view.compositionStarted`）与 `event.isComposing` 为真的输入一律交回编辑器的组合处理；方向（正向 / 反向选区）与输入类型（Delete / Backspace / 词 / 行删除）MUST 不改变合同。普通单区间选区的字节结果 MUST 与原生删除 / 键入相同；IME 组合期、只读会话与多区间选区 MUST 保持既有语义（只读不生效、组合期交还输入法、多区间按 state 逐区间编辑）。
+线性形状下，任意删除类输入（Backspace / Delete、词删除、行删除变体）**与普通键入（`insertText`）**在 `EditorState` 存在**非空选区**时 SHALL NOT 落到浏览器原生编辑路径。编辑器 MUST `preventDefault` 并按**（归一后的）线性选区**dispatch 一个显式事务——端点落在 grid 表格行首 / 行尾管道之外或行首缩进 / 容器前缀上时，`state.selection` 已按「选区形状：线性范围与 cell 矩形」归一为钳进 cell 之后的区间，因此这个区间就是 `state.selection`。下文的 `from` / `to` 指这个区间：删除时文档结果 MUST 恰好等于 `doc.slice(0, from) + doc.slice(to)`（多区间时为各区间依次删除）；键入替换时 MUST 恰好等于 `doc.slice(0, from) + text + doc.slice(to)`，光标落在插入文本之后。MUST NOT 把 replace 装饰的渲染文本（表格 cell 文本、列表 marker glyph、wikilink label、公式渲染文本）写进文档，MUST NOT 因选区端点落在隐藏区间而拆行、吞管道符、吃掉选区前的对齐空白或删掉选区之外的源码。IME 组合（`insertCompositionText`）、粘贴（`insertFromPaste`）与拼写替换不在此列，语义保持既有路径。
+
+接管判据 SHALL 只读 `EditorState`（选区非空、删除类 inputType 或 `insertText`，以及由源码结构派生的选区形状），MUST NOT 检测 widget 类型、replace 装饰数量或 DOM/AX 的文本形状，也 MUST NOT 按渲染形状猜删除粒度——删除粒度只由选区形状决定（线性形状按源码字节，cell 矩形按 cell 内容区间，见「选区形状：线性范围与 cell 矩形」），形状只读表格模型的行、slot 与内容区间，不读渲染层。**部件无关的准确含义**：同一份源码与同一 `state.selection`，无论 replace 装饰是否在场、以何种 DOM 呈现，编辑结果 MUST 逐字节相同；它不等于「表格与段落给出同一结果」——两者的源码结构不同，形状不同，结果按形状不同；**组合期 MUST NOT 被本接管**：从 `compositionstart` 到 `compositionend`（含尚未产生组合改动的窗口，编辑器实现判据为 `view.compositionStarted`）与 `event.isComposing` 为真的输入一律交回编辑器的组合处理；方向（正向 / 反向选区）与输入类型（Delete / Backspace / 词 / 行删除）MUST 不改变合同。普通单区间选区的字节结果 MUST 与原生删除 / 键入相同；IME 组合期、只读会话与多区间选区 MUST 保持既有语义（只读不生效、组合期交还输入法、多区间按 state 逐区间编辑）。
 
 一次选区编辑 MUST 是一个撤销步：一次 undo 恢复编辑前文档（与选区），一次 redo 恢复编辑后状态。dirty MUST 按当前文档与 `cleanDoc` 逐字比较；显式保存载荷 MUST 逐字等于当前 `EditorState.doc`。
 
@@ -1960,7 +1974,7 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 
 - **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n`，且表格以 grid 渲染、分隔行整行被 replace 覆盖
 - **WHEN** 选区覆盖 `[2,32)`（表头 cell 内容到数据行末管道）并按 Backspace 或 Delete
-- **THEN** 文档变为 `| |\n`——只删选区源码字节，MUST NOT 出现 `| \n|\n` 一类被重建的表格行
+- **THEN** 选区形状是覆盖表头行与数据行、两列的 cell 矩形，编辑归「cell 矩形选区上的编辑」：文档变为 `|  |  |\n| --- | --- |\n|  |  |\n`——四个 cell 的内容被清空，管道符、对齐空白、分隔行与列数逐字节保留；MUST NOT 按源码区间删成 `| |\n`（本 requirement 旧口径），也 MUST NOT 出现 `| \n|\n` 一类被重建的表格行
 - **AND** 一次 undo 恢复原文；`⌘S` 的落盘全文等于当前 `EditorState.doc`
 
 #### Scenario: 混合列表与 marker 内部端点
@@ -1972,9 +1986,9 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 
 #### Scenario: 表格跨 cell 选区键入替换（M855 finding）
 
-- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n`，数据行选区为 `[26,30)`（`c` + 空格 + 隐藏管道 + 空格）
-- **WHEN** 直接键入 `Q` 替换选区
-- **THEN** 文档变为 `| a | b |\n| --- | --- |\n| Qd |\n`——只替换选区源码，MUST NOT 吃掉选区前的 cell 对齐空白（WebKit 原生路径会得到 `|Qd |`）
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n`，数据行选区为 `[26,30)`（`c` + 空格 + 隐藏管道 + 空格，head 落在 `d` 所在 cell）
+- **WHEN** 直接键入 `Q`
+- **THEN** 选区形状是 `c`、`d` 两格的 cell 矩形：文档变为 `| a | b |\n| --- | --- |\n| Q |  |\n`——左上格内容换成 `Q`、另一格清空，管道符与列数不变；MUST NOT 得到 `| Qd |`（本 requirement 旧口径，行少一列），也 MUST NOT 吃掉 cell 对齐空白（WebKit 原生路径会得到 `|Qd |`）
 - **AND** 光标落在 `Q` 之后；一次 undo 恢复原文与选区；`⌘S` 的落盘全文等于当前 `EditorState.doc`
 
 #### Scenario: 普通选区、只读与 IME 不受影响
@@ -1983,13 +1997,25 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 - **WHEN** 执行删除类输入
 - **THEN** 普通选区的字节结果与原生删除相同；只读会话不产生文档变更；组合期删除交还输入法既有路径
 
+#### Scenario: 线性内容的选区编辑不随形状原则改变
+
+- **GIVEN** 文档含段落、无序 / 有序 / 嵌套列表、引用与 callout（含引用里的列表），且不含 grid 表格；另一组输入是同一份内容加一张表，但选区两端都在表格之外、也不包住表格
+- **WHEN** 在这些内容上建立任意非空选区（含端点落在列表 marker、引用前缀、wikilink 等隐藏区间内部的选区）并键入或删除
+- **THEN** 文档结果与本 requirement 的源码精确口径逐字节相同（`doc.slice(0, from) + text + doc.slice(to)`），选中呈现与修订前逐字符相同；形状判定对这些输入恒为线性范围，不产生 cell 矩形
+
 ### Requirement: 表格 cell 内的原生键入与单字符删除
 
 折叠光标落在 grid 表格 cell 的 slot 内时，浏览器原生路径的键入与单字符删除 SHALL 只改被点中的源字节：键入在光标处插入且 MUST NOT 改到相邻源字节（包括 cell 首尾的对齐空白与隐藏管道符）；Backspace MUST 只删光标前的一个源字节、Delete MUST 只删光标后的一个源字节，字素簇口径与 `⌃H` / `⌃D` 相同。MUST NOT 跨过隐藏管道符、换行或分隔行，MUST NOT 把渲染态 cell 文本 / 对齐空白 / 表格结构写回源码。
 
 接管判据 SHALL 只读 `EditorState`（单折叠光标 + cell 归属），MUST NOT 检测 DOM / AX 的文本形状、MUST NOT 按字符类型或渲染字形猜编辑意图，也 MUST NOT 引入第二套 caret 模型——cell 归属、slot 与内容区间 MUST 复用 `src/cell-geometry.ts` 的既有纯位置判定（与 ⌃E / 删除命令同一份）。因此结果在两引擎上 SHALL 逐字节一致：chromium 的原生路径本来就正确，WebKit 的原生 target range 会跨过零宽 replace 覆盖的隐藏源码（M842 现场），接管后两者同合同。
 
-一次键入或删除 MUST 是一个撤销步：一次 undo 恢复编辑前文档与选区，一次 redo 恢复编辑后状态。dirty MUST 继续按当前文档与 `cleanDoc` 逐字比较；显式保存载荷 MUST 逐字等于当前 `EditorState.doc`。非空选区（归选区删除的通用接管）、IME 组合期、只读会话与多区间选区 MUST NOT 被本接管改变。
+一次键入或删除 MUST 是一个撤销步：一次 undo 恢复编辑前文档与选区，一次 redo 恢复编辑后状态。dirty MUST 继续按当前文档与 `cleanDoc` 逐字比较；显式保存载荷 MUST 逐字等于当前 `EditorState.doc`。非空选区（同一 cell 内的选区归「跨渲染隐藏区的非空选区编辑」的线性口径，跨 cell 与跨表格边界的选区归「cell 矩形选区上的编辑」）、IME 组合期、只读会话与多区间选区 MUST NOT 被本接管改变。
+
+**管道符转义**（change propose-table-selection-shape-dec09，⚠ 裁决点 8，推荐项）：键入（含 IME 组合提交与粘贴进 cell）的文本里每个未转义的 `|` SHALL 写成 `\|`（GFM §4.10：cell 内容里的管道符须转义）。原样写入的 `|` 会把该 cell 切成两格、该行多出一列，整表随即降级为原始 Markdown；转义后渲染照常显示为 `|`。「已转义」按**结果源码**判定：插入后紧挨在这个 `|` 前面的连续反斜杠个数为奇数时视为已转义、不再加——先键入 `\` 再键入 `|` 得到 `\|`，不会变成 `\\|`。已是 `\|` 的序列、行内代码里的 `|`（GFM 同样要求转义）一律按同一规则处理，MUST NOT 另立例外。
+
+**转义管道符的呈现与 caret**（评审 r1 P2-2，裁决点 8「显示仍是竖线、表格不变形」）：grid cell 里未转义判定下的 `\|` 序列 SHALL 渲染为**一个**可见的 `|`（反斜杠不显示），且这一序列是一个 caret 步长——水平移动 MUST NOT 停在反斜杠与管道符之间。折叠光标在它后面按 Backspace（或 `⌃H`）、在它前面按 Delete（或 `⌃D`）SHALL 删掉整个 `\|`，MUST NOT 只删掉反斜杠（管道符失去转义、cell 被切开）或只删掉管道符（留下孤立的反斜杠）。复制 / 剪切的格值按「cell 矩形选区上的编辑」的复制口径还原为 `|`；源码里仍是 `\|`。
+
+**cell 内粘贴**（change propose-table-selection-shape-dec09）：折叠光标或同一 cell 内的线性选区上粘贴时，剪贴板 SHALL 按「cell 矩形选区上的编辑」的同一解析得到格子块。一个格的值 SHALL 按键入口径插入光标处或替换（归一后的）线性选区（`|` 转义、换行与 Tab 换成空格），MUST NOT 把换行写进表格行——换行会把该行拆成两段源码、表格随即降级。多于一格的块 SHALL 以光标所在 cell 为左上角逐格**整格**覆盖（该 cell 原内容一并被替换）；块超出表格现有的行或列时 SHALL 整次拒绝、文档不变并给出说明（⚠ 裁决点 5，推荐项），MUST NOT 自动加行加列。一次粘贴 = 一个撤销步。
 
 #### Scenario: 数据 cell 内容尾缘键入
 
@@ -2025,6 +2051,34 @@ md 模式下，指针（主键）产生的**非空选区在指针手势结束时
 - **WHEN** 按 `⌘S` 保存
 - **THEN** 盘上全文逐字节等于当前 `EditorState.doc`
 - **AND** 一次 undo 后盘上内容不变（撤销不写盘）
+
+#### Scenario: 无首尾竖线表内折叠光标逐字删除首格（结构后置校验与逐行补竖线）
+
+- **GIVEN** 文档为 `a | b\n--- | ---\nc | d\n`（无首尾竖线的 GFM 表），光标在数据行首格 `c` 之后
+- **WHEN** 按 Backspace（或 `⌃H`）删掉 `c`——首格内容清空；另一组输入把光标移到 `c` 之前按 Delete（或 `⌃D`）删掉 `c`
+- **THEN** 数据行变为 `|  | d`：只给这一行补行首竖线（容器前缀之后），`d` 留在第二列，表头行与分隔行逐字节不变；表格仍是两列 grid，未被触及的格留在原列
+- **AND** 补竖线后结构后置校验判出仍不成立的输入时（由测试注入的变异体），整次拒绝、文档与撤销栈不变并给出说明；`⌘S` 的落盘全文等于当前 `EditorState.doc`
+- **AND** 同一现场的其他入口同样过这道校验与逐行补竖线（评审 r1 P3-2）：在 `c` 上建立 cell 内线性选区后 `⌘X`、粘贴纯空白替换 `c`、把 `c` 拖到表外段落——数据行都成为行首带竖线、`d` 留在第二列的形态
+
+#### Scenario: cell 内粘贴多行文字与格子块
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n`，光标在数据 cell `c` 的内容右缘
+- **WHEN** 剪贴板为 `x\ny` 时粘贴；另一组输入里剪贴板为 `1\t2`；第三组为 `1\t2\t3`
+- **THEN** 第一组数据行为 `| cx y | d |`（换行换成空格，表格仍是两列 grid）；第二组为 `| 1 | 2 |`（从光标所在 cell 起整格覆盖）；第三组整次拒绝，文档与撤销栈不变并给出说明
+
+#### Scenario: cell 里的 \| 渲染为一个可见的 | 并按一个字删除
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| x\|y | d |\n`，表格渲染为 grid
+- **WHEN** 读取该 cell 的呈现；把光标放在反斜杠之前按一次 `→`；把光标放在管道符之后按 Backspace；另一组输入把光标放在反斜杠之前按 Delete
+- **THEN** 该 cell 呈现为 `x|y`（不显示反斜杠）；`→` 一次就落到管道符之后；Backspace 与 Delete 都得到 `| xy | d |`，表格仍是两列 grid、不给说明
+- **AND** 一次 undo 恢复原文
+
+#### Scenario: cell 内键入管道符被转义
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n`，光标在数据 cell `c` 的内容右缘
+- **WHEN** 键入 `|`
+- **THEN** 文档变为 `| a | b |\n| --- | --- |\n| c\| | d |\n`，表格仍是两列的 grid，该 cell 渲染为 `c|`
+- **AND** 一次 undo 恢复原文与选区
 
 ### Requirement: 光标与焦点切换时的行盒稳定
 
@@ -2228,14 +2282,14 @@ SHALL 在语义成立后保持局部，MUST NOT 用过渡动画掩盖输入期�
 「状态 × 选区形态 × 上下文 × 动作」四维给出期望值，并由机器在真实 `EditorView` 上跑同一矩阵。
 状态维 MUST 至少含 `idle`、`composing`（`compositionstart` 到 `compositionend`，含尚未产生
 组合改动的窗口）、`settling`（`compositionend` 之后、组合结算回调之前）、`readOnly`；选区维
-MUST 含折叠光标与非空选区；上下文维 MUST 至少含纯文本、行内 replace 装饰（wikilink / 行内公式 /
+MUST 含折叠光标、线性非空选区、cell 矩形选区与跨表格边界选区（形状口径见「选区形状：线性范围与 cell 矩形」）；上下文维 MUST 至少含纯文本、行内 replace 装饰（wikilink / 行内公式 /
 强调隐藏标记）、块级 replace 装饰（块级公式 / mermaid 图表）、列表 marker、表格 cell；动作维
 MUST 至少含键入、删除（前删 / 后删）、Enter、粘贴、指针。
 
 矩阵的每一格 SHALL 统一断言五条不变量，缺一不可：
 
 1. **源码**：动作后的 `EditorState.doc` 逐字节等于模型期望；
-2. **选区**：`state.selection.main` 的 anchor / head 等于模型期望；
+2. **选区**：`state.selection.main` 的 anchor / head 等于模型期望，且选区形状（线性 / cell 矩形 / 组合，以及覆盖的 cell 集合）等于模型期望；
 3. **一次撤销**：一次 undo 恢复动作前的源码与选区，一次 redo 恢复动作后的状态。组合期的撤销语义归 IME
    提交事件（CodeMirror 把 `input.type.compose` 并入上一笔 changes），合成通道无法忠实复现该粒度；
    模型对该状态给 `steps: null`（不判），矩阵 MUST 在 N/A 口径里写明理由，MUST NOT 记为通过；
@@ -2249,13 +2303,18 @@ SHALL 断言目标行不含上述任何 replace 装饰。
 
 覆盖策略 SHALL 是「高风险组合全覆盖 + 其余 pairwise」：高风险族——① 非空选区跨渲染隐藏区的
 删除与键入替换；② 折叠光标在 replace 装饰边界上的跨行合并；③ 表格 cell 内的原生键入与单字符
-删除；④ 组合中的删除与提交；⑤ 组合结算窗口内的编辑；⑥ 只读会话的全部编辑动作——MUST 逐个取
+删除；④ 组合中的删除与提交；⑤ 组合结算窗口内的编辑；⑥ 只读会话的全部编辑动作；⑦ cell 矩形与跨表格边界
+选区上的键入、删除、粘贴、剪切、拖动矩形选区与拖入表格 cell、不带 annotation 的直接 dispatch（含引用 / 列表容器里的表与无首尾管道的表）——MUST 逐个取
 值展开；其余组合 MUST 用 pairwise 覆盖全部**可行**取值对。矩阵 MUST NOT 全笛卡尔展开，规模与
 可行性 MUST 由测试机器判定：每个取值对都至少出现在一格中，出现不可行组合（无合同条款 /
 无法在真实引擎上驱动）MUST 在矩阵定义里写明理由，MUST NOT 静默丢弃。
 
 接管判据 MUST 只读 `EditorState` 与输入事件类型，MUST NOT 按 widget 类型、DOM 或 AX 的文本
-形状分支；因此上下文不改变期望值，只改变缺陷是否可观察。矩阵 MUST NOT 从生产常量或生产判定
+形状分支；因此 replace 装饰在场与否不改变期望值，只改变缺陷是否可观察。上下文对期望值的唯一影响
+经由选区形状（由源码结构派生，见「选区形状：线性范围与 cell 矩形」）：模型 SHALL 按同一形状口径
+**独立**算出 cell 矩形与跨表格边界选区的期望值——模型自带一份只覆盖矩阵 fixture 形态的最小表格
+切分（行、slot、内容区间），MUST NOT import `src/cell-geometry.ts` 或 `src/preview/table.ts`；
+这份重复是有意的，独立对照模型的价值正在于它不与生产判定同源。矩阵 MUST NOT 从生产常量或生产判定
 反推期望值，MUST NOT 用生产代码计算「期望」。
 
 #### Scenario: 只读会话的全部编辑动作空转
@@ -2280,8 +2339,9 @@ SHALL 断言目标行不含上述任何 replace 装饰。
 
 - **GIVEN** 文档含 wikilink / 块级公式 / 表格 grid / 有序列表，选区端点落在隐藏源码区间内部
 - **WHEN** 键入替换 / 删除 / 粘贴
-- **THEN** 文档恰好等于选区源码字节被替换后的结果，MUST NOT 出现重建的表格行、被吞的 marker
-  或被写进源码的渲染字形；一次 undo 恢复原文与选区
+- **THEN** 线性形状时文档恰好等于线性形状区间（端点在表格行边缘时为钳后区间）的源码字节被替换后的结果；选区两端落在表格不同 cell 或跨表格
+  边界时，文档恰好等于模型按 cell 矩形算出的结果（只改被覆盖 cell 的内容区间，管道符、分隔行与列数
+  不变）；MUST NOT 出现重建的表格行、被吞的 marker 或被写进源码的渲染字形；一次 undo 恢复原文与选区
 
 #### Scenario: 组合结算窗口内的编辑按同一判据落点
 
@@ -2619,3 +2679,197 @@ MUST NOT 显示选中底色；原生 marked text 样式 SHALL 保留。实现 MU
 - **WHEN** 用户取消组合或提交候选，随后建立真实鼠标 / 键盘选区
 - **THEN** 取消或提交本身不产生作者选区呈现或摘录手势；后续真实选区按既有合同显示选中
   底色并允许显式摘录
+
+### Requirement: 选区形状：线性范围与 cell 矩形
+
+md 模式下，作者选区 SHALL 有一个**形状**，编辑 SHALL 只作用于形状覆盖的内容，选中呈现 SHALL 等于形状（原则见 ADR 0009：选区必须有可见形状，编辑只作用于这个形状覆盖的东西）。形状 SHALL 由**一个纯函数**从 `EditorState` 派生——输入只有 `state.selection`、文档文本与语法树经 `src/cell-geometry.ts` 得到的表格模型（只有矩形且未降级的 grid 表参与）；MUST NOT 另存第二份选区模型，MUST NOT 引入第二套 caret 模型。形状只有两类：
+
+1. **线性范围**：源码区间 `[from, to)`。段落、标题、列表、引用、callout、代码块等线性内容里的选区，grid 表格同一 cell 内的选区，以及把整张表完整包进来的选区，一律是线性范围；编辑按源码字节精确执行（「跨渲染隐藏区的非空选区编辑」）。**先钳后判，判据是全的**：端点所在的表 SHALL **按行**取（复用 `gridTableOnLine` 的「行区间与 `Table` 区间相交」规则，`src/cell-geometry.ts`），不按点取——顶层表格行的前导缩进（0–3 个空格）与容器前缀一样落在 `Table` / `TableRow` 节点之外，按点查表会把它当成表外。落在该行 `row.from` 之前的一切位置（容器前缀 `> `、列表项缩进、顶层前导缩进、行首管道左侧）SHALL 先钳到该行首格的内容起点，落在行尾管道之外的位置（`row.to` 一侧，含行尾空白）钳到该行末格的内容末端（空 cell 取下文的空 cell 落点）。钳后两端在同一表格行、同一 slot，且两端都满足 `cellClamp(...).inside`（落在 slot 的闭区间内）时，形状是线性，区间取**钳后的区间**——例如最后一格里从 `hello` 中间按原生的 `⌘⇧→`（head 落到行尾管道之后）得到的是「从起点到这一格文字末尾」的线性范围，不是整格；其余一切情形（分隔行上的端点、不同 slot、不同行）一律成为 cell 矩形（可为 1×1，例如一端在表头格、另一端在分隔行同一列）。因此端点在表内的线性形状，其区间 MUST NOT 含任何管道符、换行、分隔行字节或容器前缀字节。**完整包住**按区间判定、先于端点归属：选区的 `from ≤ table.from` 且 `to ≥ table.to` 时该表被完整包住，无论端点是否恰好落在表格首行行首或末行行尾——否则文档以表格开头时 `⌘A` 的起点 0 会被 `cellClamp` 归进首 cell，全选退化成整行吸附。
+2. **cell 矩形**：两端在同一张 grid 表内、且不满足上一条的 cell 内线性判据时，形状 SHALL 是以两端所在 cell 为对角的矩形（两端同一 cell 时为 1×1）——行取两端所在行之间的全部行（表头行与数据行），列取两端所在列之间的全部列（含短行补出的空列）。端点归属：按行取表之后，落在管道符、cell 间隙或行首尾时按 `cellClamp` 的既有归属（行首管道之外归首格、行尾管道之外归末格）；以下位置 `cellClamp` 不给归属，形状函数 SHALL 补齐：该行 `row.from` 之前的一切位置——**容器前缀**（`> `、列表项缩进）与**顶层前导缩进**（0–3 个空格）——归该行首格；**分隔行**上的端点只参与行归属（归表头行），列取另一端的列，两端都在分隔行上时取表头行全部列（表格模型的 `rows` 只含表头行与数据行，分隔行没有列切分，见 `src/preview/table.ts`）。这些端点 MUST NOT 被当作表外端点。矩形覆盖的单位是**整格内容**：cell 的内容区间 = slot 去掉两侧对齐空白（`cellContentRange`），空 cell 的内容区间为空。
+
+**钳后的线性范围 SHALL 归一进 `state.selection`**：钳与归一只作用于**非空**选区，且只作用于 `selection.main`。折叠光标的形状恒为光标本身，不钳、不归一（唯一例外是位置不变的关联方向，见「空 cell 的编辑位置」）；折叠光标落在行尾管道之外时键入会写到管道符之后，那是另一个既有缺陷，不在本条范围。今天 `allowMultipleSelections` 关闭，CodeMirror 在该 facet 关闭时把新选区收成单区间；将来打开多光标时，本条仍只对 main 区间归一，其余区间的语义另立 change 规定。钳后形状是线性、且钳后区间与 `state.selection` 不相等时，系统 SHALL 把 `state.selection` 改成钳后区间（anchor、head 各自钳，方向不变）。此后形状与 `state.selection` 逐值相等，剪切 / 复制、IME 回读、拖动、Emacs 删除与 yank、粘贴与 `pasteURLAsLink` 等一切按 `state.selection` 执行的既有线性路径都只碰钳后区间，不需要逐个接管。归一走三条路径，约束各不相同：
+
+- **同事务路径**（键盘、原生扩选与程序化的选区变化）：`transactionFilter` 只给原事务追加一个 `sequential` 的选区规格，MUST NOT 增删原事务的任何 annotation、`userEvent` 或 `scrollIntoView` 标志。尤其 MUST NOT 加 `Transaction.addToHistory.of(false)`：history 对这种事务只记映射、不记改动（`@codemirror/commands` 的 history 实现），带文档改动的事务被这样标记后，用户这次编辑就再也撤销不了。原事务若带 `scrollIntoView`，滚动目标随之变成归一后的 head，仍在同一表格行内。带文档改动的事务按新文档算形状（实现注：用 `tr.state` 或映射后重解析，`tr.startState` 只对纯选区事务有效）。
+- **单独的归一事务**，用于三种情形：M259 按压窗口关闭时；IME 组合结算完成后；绕过本过滤器的事务（撤销 / 重做以及其他 `filter: false` 的事务）落地后形状与 `state.selection` 仍不相等时。撤销那一条的来由：撤销恢复的是该次改动起点记下的选区，若起点恰在按压窗口内（尚未归一），撤销会还原出含管道符的选区，而撤销本身不经过过滤器。单独的归一事务 SHALL 排在本次更新之后 dispatch（CodeMirror 不允许在 update 回调里同步 dispatch），MUST 只改选区、不带 `scrollIntoView`、带 `Transaction.addToHistory.of(false)`、不触发揭示滚动——这几条约束只属于这一条路径。
+- **不归一的时段**：指针拖拽进行中（M259 按压窗口内）只在形状上钳、不改选区，避免和鼠标抢落点；窗口内若发生编辑（按住鼠标同时键入，或按压期间触发编辑命令），系统 SHALL 先关闭窗口并归一、再执行编辑，与 M259「文档变化即关闭窗口」的既有口径一致。IME 组合期间（`compositionstart` 起到组合结算完成）MUST NOT 归一，MUST NOT 改写任何事务的选区——组合期的内部范围不是作者选区（「IME 组合范围与作者选区分离」），WebKit 的输入法在组合中选区被改写时可能中断或错位。组合标志 SHALL 写进一个 StateField，过滤器读这个 StateField；MUST NOT 只凭 `userEvent` 是否为 `input.type.compose` 判断，那会漏掉组合期间的纯选区事务。置位有两条路径：`compositionstart` 时**只在选区非空**才写（折叠光标上的组合归一本就不会发生；且避免多一次 dispatch 撞上 wikilink 候选「DOM 已是最终候选」时 compositionend 零 dispatch 的既有合同）；组合期间的 `input.type.compose` 回读事务由 `transactionFilter` **在同一事务里**补写——日文输入法在组合中做分节选中时把非空选区经 `input.type.compose` 回读进 `state.selection`，而组合起点若是折叠光标、`compositionstart` 没写标志，这一补写防止把分节选中当作者选区归一改写。清除仍由 `compositionend` 之后的组合结算回调置假。已知边界：折叠光标起步的组合，在第一次 `input.type.compose` 回读落地前，归一只作用于非空选区、对折叠光标本就不钳，故无窗口。
+
+归一是幂等的：归一后两端都在 slot 内，形状函数对它给出同一区间，不再触发归一；形状函数是纯函数、不 dispatch，MUST NOT 与形状函数或揭示 / 滚动互相触发成环。只读会话同样归一（只改选区）。
+
+**跨表格边界的选区**（一端在 grid 表内、另一端在表外，或两端分在两张表内；被完整包住的表不算「端点所在的表」）SHALL 是两类形状的组合：表外部分是线性范围；表内部分 SHALL 吸附为**整行**——从端点所在行到朝向另一端的表格边缘的全部行、全部列（⚠ 裁决点 3，推荐项）。线性部分 MUST NOT 吃掉表格与相邻内容之间的换行与空行：从表上方选入时线性部分止于表格之前最后一个非空行的行尾，从表下方选入时起于表格之后第一个非空行的行首——否则编辑后表格会贴上相邻段落、被解析成段落文本。表外端点本身落在这段空行上（或按上述规则得到的线性区间为空或倒置）时，线性部分为空，形状只剩吸附行。
+
+**部件无关**：形状判定 SHALL 只读源码结构（表格模型的行、slot、内容区间与矩形 / 降级判定），MUST NOT 检测 widget 类型、cell DOM 元素、bbox、计算样式或 AX 文本，MUST NOT 按渲染字形猜形状；同一份判定 SHALL 被键盘扩选、指针、编辑入口、复制 / 剪切 / 粘贴、绘制层与测试断言共用，只此一处实现。绘制层可以为定位而测量 DOM，但测量 MUST 由形状驱动（形状给出要画的字符区间与 cell 集合），MUST NOT 反过来从 DOM 推形状。降级表与非矩形表按原始 Markdown 渲染（管道符可见），MUST NOT 产生 cell 矩形。将来新增的二维渲染结构 SHALL 通过提供同形的源码结构模型（行、格、内容区间）进入本合同，MUST NOT 在编辑入口按部件类型加分支。
+
+**性能**：形状判定的工作量 SHALL 只与选区两端所在的表有关——被完整包进选区的表只按区间判定、编辑时不建模型，绘制时只给视口内已渲染的表整格着色；MUST NOT 引入全文档扫描，选区变化到绘制完成 MUST 留在 keypress-to-paint <16ms 合同内（ADR 0002 §6）。
+
+**绘制合同**：线性部分 SHALL 按「live preview 装饰层」的「作者选区可见范围 MUST 等于编辑器选区范围」逐字符着色，grid 表格行上的字符除外；cell 矩形、整行吸附部分与**被线性范围完整包住的表**（含 `⌘A` 覆盖的表）SHALL 把被覆盖的每个 cell（含空 cell 与短行补出的空列）整格着色——被完整包住的表的全部 cell 都计入「被覆盖 cell 集合」，底色取编辑器选区带的真源 `--sel-band`（三主题同一 token 族）。表格行上 MUST NOT 绘制线性选中带；形状之外 MUST NOT 出现选中底色；cell 内线性范围的着色 MUST 只覆盖它选中的可见字符，MUST NOT 越出该 cell 的盒子。几何不变量：任意形状的全部选中呈现 MUST 落在被覆盖字符盒与被覆盖 cell 盒的并集之内（容差 1px），总高度 MUST NOT 超过被触及行的行盒高度之和——2026-12-09 的整窗涂色（选中带 716 × 33,554,428 px：CodeMirror 的选区层按文本行测量 grid 行，端点落在隐藏管道符旁的零宽位时坐标退化）即违反本条。整格着色 MUST NOT 改变任何 cell 的几何（只用底色与内描边，不改边框宽度、内边距与字形），按压期间（M259 窗口）、松开后与撤销后 cell 盒逐值相同；矩形形状下 MUST NOT 另画一个独立光标。
+
+**键盘与指针**：扩选命令与 `⇧` 方向键在 grid 表格里的步长见 keymap-commands 的「shift-extend 扩选」。线性形状下 head 的落点 SHALL 是可停靠位（keymap-commands「可停靠」判据）；含 cell 矩形或整行吸附的形状下，head 只标识它所在的 cell，选中呈现与揭示滚动 MUST 取被覆盖 cell 的盒子，MUST NOT 取 head 位置的坐标——端点落在隐藏管道符两侧时，按文本行测量的选中带与坐标会退化（2026-12-09 合成复现：head 停在管道符右侧时 CodeMirror 选中带高 33,554,428 px，管道符左侧位的 `coordsAtPos` 是全零矩形），紧贴管道符的表（`|cx|d|`）里相邻 cell 的内容起点正好就在管道符旁；指针拖选、`⇧` 点击跨过 cell 时形状即为 cell 矩形，拖拽进行中整格着色实时跟随；cell 内双击选词沿用既有的原生选词（本 change 不改）；cell 内三击只选中该 cell 的内容（「指针选区的语法包裹外扩」）。**空 cell 上不带 `⇧` 的指针单击 / 双击 SHALL 把折叠光标落在该空 cell 的空 cell 落点**（slot 起点之后一位，零宽 slot 取起点；口径与「cell 矩形选区上的编辑」的键入落点同源），随后键入 SHALL 落进该 cell、MUST NOT 选中整张表；单击的落点 SHALL 在松开时补正（按下交给编辑器自己的指针选区，松开时选区仍为折叠光标才挪到落点），因此**从空 cell 起步的拖选**与**`⇧` 点击空 cell** SHALL 照上句「指针拖选、`⇧` 点击跨过 cell 时形状即为 cell 矩形」处置——拖到另一格成矩形，`⇧` 点击从原 anchor 扩选（评审 r1-delta4 R5-P2-1：按下即接管曾把这两种手势吃成一个折叠光标）——原生点击在空 cell 上没有可选中的词，WKWebView 曾把它扩成整张表（Alex 2026-12-10 现场），系统 SHALL 在 live preview 的 mousedown 处理器里接管空 cell 上单击 / 双击的落点。
+
+**空 cell 的编辑位置**（Alex 2026-12-10 真机现场：清空一格后光标画成整行高、停在空 cell 与下一格的分界上；在空 cell 里用中文输入法组合，marked text 进了相邻 cell 的 DOM、字母重复）：非零宽的空 cell（slot 只含对齐空白，如 `|  |`、`| |`）SHALL 把 slot 的源码空白作为可编辑文本保留在该 cell 元素之内，空态只由 cell 元素自身的 class 与属性表达（读屏名「空单元格」、最小高度不变）；MUST NOT 用原子 widget 替换整个 slot——widget 里没有可编辑的文本位置，CodeMirror 只能把光标与原生 DOM 选区放在 widget 外缘，于是光标按 grid 行盒测量、输入法把 marked text 写进相邻节点。不变量（对任意非零宽空 cell：表头行或数据行 × 列位置首 / 中 / 末 × 对齐空白 1–3 个 × 有无首尾管道 × 有无容器前缀）：折叠光标落在该 cell 的空 cell 落点时，（a）原生 DOM 选区的焦点 SHALL 是该 cell 元素之内的文本节点；（b）编辑器绘制的光标矩形 SHALL 落在该 cell 盒之内（容差 1px），高度 SHALL 不超过该 cell 的计算行高（容差 1px），MUST NOT 取 grid 行盒的高度；（c）在此处开始的 IME 组合，marked text 的 DOM SHALL 留在该 cell 元素之内，组合提交后文字 SHALL 落进该 cell 的 slot，相邻 cell、管道符与对齐空白逐字节不变。**关联方向**：slot 两端紧挨着被隐藏的管道符，CodeMirror 按光标的关联方向（`assoc`）挑 DOM 落点，朝向隐藏管道符的一侧会把原生 DOM 选区放到行元素层级（`| |` 这类单空白空 cell 的落点恰是 slot 末端）。因此折叠光标停在任一非零宽 slot 的末端时 SHALL 关联前一个字符（`assoc = -1`），停在 slot 起点时 SHALL 关联后一个字符（`assoc ≠ -1`），位置不变；改写走「钳后的线性范围 SHALL 归一进 `state.selection`」的同事务与单独事务两条路径，组合标志在场时与组合回读事务 MUST NOT 改写。这是对编辑器原生关联方向的归一，不是第二套 caret 模型；它对非空 cell 的 slot 两端同样成立（紧贴管道的 `|cx|` 在 `x` 之后的光标同理）。零宽 slot（短行补出的空列、紧贴的 `||`）没有源码字节承载文本位置，仍以插入点 widget 呈现，不在本不变量之内（已知边界）。空 cell 的落点、整格着色、结构后置校验、管道规则、读屏名与复制语义不随呈现方式改变。
+
+**容器链**：表格在引用、callout、列表项（任意容器链，见「Markdown 渲染保真」的容器平移不变量）里时，形状判定与表外同一口径；编辑 MUST NOT 触碰容器前缀（`>`、项缩进）——它们在 cell 内容区间之外；整格着色随容器平移，容器竖线在选中态下照常可见。
+
+**只读会话**（`EditorState.readOnly`）：形状判定与绘制照常（可选中、可复制），一切编辑动作不改文档（既有只读合同）。IME 组合期由 CodeMirror 持有的内部范围按「IME 组合范围与作者选区分离」处置，不是作者选区，不进本合同。
+
+#### Scenario: 同一 cell 内的选区是线性范围
+
+- **GIVEN** 文档含 grid 表格行 `| cx | d | 甲 |`，光标停在 `c` 之前
+- **WHEN** 按两次 `⇧→`（或 `⌃⇧F`）
+- **THEN** 选区为 `cx`，形状是线性范围，着色只覆盖 `c`、`x` 两个字形、不越出该 cell 的盒子；键入 `Q` 后该行为 `| Q | d | 甲 |`
+
+#### Scenario: 空 cell 上的单击 / 双击落折叠光标到空 cell 落点
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n|  | d |\n`（数据行首格是空 cell）
+- **WHEN** 指针分别单击、双击该空 cell
+- **THEN** 两种情况折叠光标都落在该空 cell 的空 cell 落点（slot 起点之后一位），MUST NOT 选中整张表、MUST NOT 留下非空选区
+- **AND** 随后键入 `Q` 得 `| Q | d |`，`a`、`b`、`d` 与管道符、对齐空白逐字节不变
+
+#### Scenario: 空 cell 里的光标与 IME 组合留在该格（2026-12-10 真机现场）
+
+- **GIVEN** 生成器给出的含非零宽空 cell 的 grid 表（表头行 / 数据行 × 首 / 中 / 末列 × 对齐空白 1–3 个 × 有无首尾管道 × 顶层 / 引用里），以及清空一格后得到的空 cell
+- **WHEN** 折叠光标落在空 cell 落点（单击该空 cell，或程序化设选区）
+- **THEN** 原生 DOM 选区的焦点是该 cell 元素之内的文本节点；光标矩形落在该 cell 盒之内（容差 1px），高度不超过该 cell 的计算行高（容差 1px）
+- **AND** 在此开始一次 IME 组合（marked text `shi`，随后提交 `是`）：组合期间 marked text 的 DOM 在该 cell 元素之内；提交后该 cell 的 slot 含 `是`，同行其余 cell 与管道符逐字节不变
+- **AND** 反向必红：以原子 widget 替换空 cell 的 slot 时，上述（a）（b）（c）至少一条判红
+
+#### Scenario: 越过 cell 内容边缘即成为 cell 矩形（2026-12-09 现场）
+
+- **GIVEN** 同一文档，光标停在 `c` 之前
+- **WHEN** 按三次 `⇧→`（或 `⌃⇧F`）
+- **THEN** 第三次按键让 head 越过隐藏管道符落到 `d` 所在 cell 的内容起点，形状是 `cx`、`d` 两格的 cell 矩形：两格整格着色，同行的 `甲`、其它行与表格外内容都不着色，选中呈现落在两格盒的并集之内（MUST NOT 出现整窗选中带）；`EditorState.doc` 逐字节不变
+- **AND** 随后键入 `Q`，该行变为 `| Q |  | 甲 |`（列数不变），MUST NOT 写成 `| Q d | 甲 |`
+
+#### Scenario: 选中呈现恒不超出形状（属性判据）
+
+- **WHEN** 对生成器给出的文档（段落 / 列表 / 引用 / callout / 容器里的表 × 列数 1–6 × 有无对齐空白 × 有无首尾管道 × 短行补空列 × CJK 与组合字素）与选区端点对（含落在隐藏管道符两侧、分隔行、行首尾、容器前缀上的端点；正反两个方向）逐一建立选区，并在三种主题下读选中呈现的全部矩形与被覆盖字符 / cell 的盒子
+- **THEN** 每个样本都满足：选中呈现 ⊆ 被覆盖盒子并集（容差 1px）、总高度 ≤ 被触及行盒高度之和、被覆盖 cell 集合与形状函数给出的集合逐一相等、被覆盖的可见字符无洞；把绘制层回退为「按源码区间画线性带」的变体时，判据 MUST 在含隐藏管道符端点的样本上判红
+
+#### Scenario: 从段落选进表格吸附整行
+
+- **GIVEN** 文档为一段落、空行、三行数据的 grid 表格、空行、一段落
+- **WHEN** 从上方段落中间起拖选（或按 `⇧↓`）到表格第二数据行的某个 cell 内
+- **THEN** 形状是「段落从起点到行尾的线性范围」+「表头行到第二数据行的整行」：段落那一段逐字符着色，被吸附的行全部 cell 整格着色，第三数据行与下方段落不着色；段落与表格之间的空行不在线性部分内；文档逐字节不变
+
+#### Scenario: 完整包住整张表的选区是线性范围
+
+- **WHEN** 选区两端分别在表格上方与下方的段落里
+- **THEN** 形状是一个线性范围，整张表的源码都在其中：段落部分逐字符着色，表格的全部 cell 整格着色，表格行上没有线性选中带；按 Delete 后整张表的源码随选区一起删除，不残留半张表
+- **AND** 文档以 grid 表格开头或结尾时按 `⌘A`，形状同样是一个线性范围（起点 0 与终点 `doc.length` 恰在表格边缘也算完整包住）；键入 `Q` 后文档为 `Q`
+
+#### Scenario: 表格行边缘与容器前缀上的端点钳进 cell，分隔行上的端点成为矩形
+
+- **GIVEN** 文档为 `> | a | b |\n> | --- | --- |\n> | c | d |\n`（引用里的表）
+- **WHEN** 分别建立下列选区：anchor 在数据行行首管道之前、head 在 `c` 之后；anchor 在 `d` 之前、head 在数据行行尾管道之后；anchor 在数据行的 `> ` 上、head 在 `c` 之后；anchor 在表头 `a` 之前、head 在分隔行第一列的 `---` 中间
+- **THEN** 前三个选区的形状是钳后的线性范围（分别是 `c`、`d`、`c`），且 `state.selection` 已被归一为同一区间；第四个是表头行第一列的 1×1 cell 矩形（`state.selection` 不变）；随后键入 `Q`，各自只把 `c` / `d` / `c` / `a` 换成 `Q`，管道符、对齐空白、分隔行与 `> ` 逐字节保留
+- **AND** 文档为 `| x | hello |\n| --- | --- |\n`，光标在 `he` 之后按 `⌘⇧→`（head 落到行尾管道之后）再键入 `Q`：形状是 `llo` 的线性范围，表头行变为 `| x | heQ |`
+- **AND** 属性判据：任意端点组合下，端点在表格内的线性形状，其区间 MUST NOT 含管道符、换行、分隔行字节或容器前缀字节
+- **AND** 在 `| x | hello |` 的 `⌘⇧→` 选区（归一后为 `llo`）上分别执行 `⌘X`、拖动这块选区到段落里、开始一次 IME 组合、`⌃D`：每一次之后文档里的每一根管道符都逐字节保留
+- **AND** 顶层表格行带前导缩进（`  | a | b |`）时，anchor 在缩进上、head 在 `a` 之后：形状是钳后的线性范围 `a`，MUST NOT 被当成跨表格边界的组合
+- **AND** 指针从 `hello` 中间拖到行尾之外：按住期间 `state.selection` 不被改写（只在形状上钳），松开后以一个只改选区、不滚动、不进撤销历史的事务归一；再按一次 `⌘⇧→` 后形状与选区不变（幂等）
+- **AND** 折叠光标停在数据行行尾管道之外并开始一次 IME 组合：组合期间任何事务的选区都不被改写（形状函数不对折叠光标钳；折叠光标起步时 `compositionstart` 不写标志，第一次 `input.type.compose` 回读由过滤器补写、此后过滤器不归一——分节选中的非空选区回读也不被改写）；组合结算后若形状与选区不等，以一个单独的只改选区事务补做
+- **AND** 拖拽按压期间一条与表格无关的文档改动落地（关闭按压窗口，其起点选区未归一并被记进历史），随后撤销这次改动：撤销还原出的含尾管道选区在本次更新之后被单独归一，此后按 `⌘X` 管道符逐字节保留
+- **AND** 按压窗口内发生键入：先关闭窗口并归一、再按归一后的选区编辑；同事务路径归一过的编辑仍可一次撤销（同事务路径不加 `addToHistory: false`）
+
+#### Scenario: 容器里的表同一口径
+
+- **GIVEN** 表格位于 `> ` 引用里，或列表项里的引用里（`- 项` 下接 `  > | a | b |` 一类）
+- **WHEN** 在表内建立跨 cell 选区并键入，或从引用里的段落选进表格后删除
+- **THEN** 形状与表外同形的输入相同；编辑只改被覆盖 cell 的内容区间，每行的 `>` 与项缩进逐字节保留；整格着色随容器平移，竖线在选中态下照常可见
+
+#### Scenario: 只读会话可选可复制、不可改
+
+- **GIVEN** vault 外只读会话打开含 grid 表格的文档
+- **WHEN** 跨 cell 拖选，随后复制、键入、按 Delete、粘贴
+- **THEN** 两格整格着色，复制得到该矩形的序列化文本（「cell 矩形选区上的编辑」的复制口径）；键入、Delete、粘贴都不改文档、不产生撤销步与保存调用
+
+### Requirement: cell 矩形选区上的编辑
+
+选区形状含 cell 矩形（含跨表格边界选区的整行吸附部分，形状口径见「选区形状：线性范围与 cell 矩形」）时，编辑 SHALL 只改被覆盖 cell 的**内容区间**，MUST NOT 改动内容区间之外的任何既有表格字节（管道符、对齐空白、分隔行、容器前缀）。会新增字节的情形只有两种。其一是向短行补出的空列写入非空值：该列在源码里没有 slot，系统 SHALL 在该行末尾按列序追加缺失的 cell（以 ` | ` 分隔；该行原有收尾管道时新 cell 之后同样补收尾管道），追加后该行 cell 数仍不超过表头列数，列数不变；写入空值（清空）时 MUST NOT 追加任何字节。其二是下一段的补竖线。
+
+**结构后置校验**：部分覆盖的表在编辑后 MUST 仍被解析为同一张矩形且未降级的 grid 表，行数、列数与每个未被覆盖 cell 的行列位置都不变。系统 SHALL 在 dispatch 之前，用与渲染同一份 lezer GFM 解析器重新解析结果源码里该表所在的块，并逐格比对；MUST NOT 只凭「没删管道符」推定结构完好。原因：首尾无管道符的行被清空首格（或整行）后，GFM 会把剩下的第一根管道符读成行首管道，数据错列，表头行被清空时整张表不再是表（本 change 的合成探针：6 种表形态 × 6 种清空方式共 36 个样本，20 个失效，全部是无行首管道的形态；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/propose-table-selection-shape-dec09/structure-probe-out.json`）。此时系统 SHALL 只给受影响的那一行补竖线——该行首格被清空且没有行首管道时补行首竖线（容器前缀之后），末格被清空且没有行尾管道时补行尾竖线——再校验一次（⚠ 裁决点 10，推荐项；GFM 允许同一张表各行的首尾管道不一致，「use of leading and trailing pipes may be inconsistent」，Example 199；同一探针里补竖线后 36 个样本全部通过）。这是 ADR 0003 §3「永不改写源文件格式」之下的一个显式例外：补的字符只服务于执行用户发起的这次编辑、只落在被编辑的行上，MUST NOT 顺带规范化同表的其他行。补后仍不通过时 SHALL 整次拒绝、文档与选区不变并给出说明；任何情况下 MUST NOT 让表格降级、错列或变成段落。只有被线性范围完整包住的表才会随选区整表删除。逐动作口径：
+
+- **键入**（`insertText`，含 IME 组合提交）：矩形**左上角**的 cell（阅读序第一格，与拖选方向无关；⚠ 裁决点 1，推荐项）的内容 SHALL 替换为键入文本，其余被覆盖 cell 清空；光标落在键入文本之后，形状回到线性。**落点口径**：写入空 cell 时插入点 SHALL 是 slot 起点之后一位（左侧对齐空白之后；slot 为零宽时取 slot 起点），因此清空后的 `|  |` 再写入得到 `| Q |`。非零宽空 cell 的 slot 空白在 DOM 里是该 cell 之内的文本（「选区形状：线性范围与 cell 矩形」的「空 cell 的编辑位置」），这个落点是真实的文本位置；零宽 slot 的落点在插入点 widget 旁。DOM 回读把光标落在 slot 闭区间内任何一处（含 slot 两端），按 `cellClamp` 的闭区间归属仍是同一 cell，形状 MUST 不变（单测钉住）。跨表格边界时：键入文本替换线性部分，被吸附的整行全部清空，光标落在线性部分的键入文本之后。键入文本里未转义的 `|` 按「表格 cell 内的原生键入与单字符删除」的转义口径写成 `\|`。
+- **删除**（Backspace / Delete 及词、行删除变体，以及 `⌃D` / `⌃H` / `⌃K` / `⌥D` / `⌥⌫`，见 keymap-commands「表格 cell 的删除边界」）：被覆盖 cell 的内容区间 SHALL 替换为空串，对齐空白与管道符保留（`| cx | d |` → `|  |  |`）；跨边界时线性部分按源码精确删除、吸附行清空。删除后形状保持，被清空的格仍整格着色（⚠ 裁决点 6，推荐项）：anchor / head 分别落在原 anchor cell 与原 head cell 的内容起点（空 cell 按上一条的落点口径）。
+- **Enter / Shift-Enter**：只消费，文档与形状不变（「Enter 换行与自动缩进」的 grid 条）。
+- **粘贴**：剪贴板内容 SHALL 先解析为格子块——带 `text/html` 表格时取表格，`text/plain` 含 Tab 时按 TSV（Tab 分格、换行分行）；不含 Tab 的单行或多行纯文本是**一个格的值**，多行以空格连接（GFM §4.10：「Block-level elements cannot be inserted in a table」）。一个格的值（1×1 块）SHALL 写进矩形覆盖的**每一个** cell（⚠ 裁决点 2，推荐项；与 prosemirror-tables 的 `clipCells` 平铺、Typora「A single cell fills every selected cell」同向）。w×h（多于一格）的格子块 SHALL 以矩形左上角为起点逐格写入，矩形内没被写到的格清空；块在任一方向上超出矩形时 SHALL 整次拒绝、文档与选区不变并给出说明（写明块与矩形的行列数；⚠ 裁决点 5，推荐项），MUST NOT 写到矩形之外，MUST NOT 自动加行加列，MUST NOT 静默截断或平铺。跨表格边界的形状上粘贴格子块同样整次拒绝；粘贴一个格的值时按键入口径处置（替换线性部分、吸附行清空）。写入的每个格值 SHALL 把未转义的 `|` 写成 `\|`、把换行与 Tab 换成空格。剪贴板没有可插入文本时按既有的严格空操作处置（clipboard-image-paste「无可插入文本时是严格空操作」口径）。剪贴板是图片时，矩形与跨表格边界形状上 SHALL 整次拒绝并给出说明：不落盘图片文件、不改文档（把同一个图片引用写进多个格不是可预期的结果）；折叠光标与 cell 内线性选区上的图片粘贴沿用 clipboard-image-paste 既有通道。粘贴 URL 时由本条的格值口径处置，CodeMirror 默认的 `pasteURLAsLink`（把选区源码包成链接）MUST NOT 作用于含 cell 矩形的形状——那会把隐藏管道符包进链接标签。
+- **复制 / 剪切**：cell 矩形的 `text/plain` SHALL 是 TSV——格间 Tab、行间换行，格值取 cell 内容源码，`\|` 还原为 `|`，格值里的字面 Tab 换成空格（否则 TSV 会错格）（⚠ 裁决点 4，推荐项）；`text/html` SHALL 是同形的 `<table>`，每格内容是同一格值经 HTML 转义后的纯文本（不渲染行内标记，贴回 Lumir 时源码逐字还原）。跨表格边界的选区：`text/plain` 是线性部分的源码与吸附行的源码行，按文档顺序拼接（与线性复制同口径）。剪切 = 复制 + 删除，是一个撤销步。
+- **IME**：在矩形形状上开始组合时，系统 SHALL 在输入法取得插入点之前把形状收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」，随后的组合按 cell 内组合的既有路径进行（交回原生 IME）——收拢后的光标在左上格的空 cell 落点，按「空 cell 的编辑位置」是该格之内的真实文本位置，marked text 与提交的文字 SHALL 留在左上格；收拢与组合提交 MUST 合成一个撤销步；组合以空串结束（取消）时 SHALL 撤回这次收拢，文档与形状回到组合前。**判据只看结果、不看事件序**（Alex 2026-12-11 真机现场：提交正确，但要按三次 ⌘Z 才回到原文——第一次清掉「是」、第二次只挪了光标、第三次才还原；按 Esc 取消后两格停在清空态）：从收拢起到这次组合**结算完成**（`compositionend` 之后、CM 回读完最终文本，即共享组合生命周期 `scheduleCompositionSettle`）为一个组合会话。结算时：（a）文档不等于收拢后的文档（有提交）——会话内的全部文档改动 SHALL 恰好占一个撤销步：撤销栈深度 = 收拢前深度 + 1，一次 undo 恢复收拢前的文档与矩形选区，一次 redo 恢复提交后的文档；提交结算后（无论单事件路径还是退路 ChangeSet 合成重放）折叠光标 SHALL 是一个落在提交文本之后的光标（左上格提交文本末尾），redo 恢复同一折叠光标——2026-12-11 真机现场退路重放曾把光标落在提交文本之前；（b）文档等于收拢后的文档（取消：无论输入法以 `deleteCompositionText`、空 `insertCompositionText`、`compositionend` 先于删除 marked text 到达，还是 `compositionend.data` 非空）——SHALL 撤回收拢，文档与矩形选区回到组合前、撤销栈深度回到收拢前。两条都 MUST NOT 依赖输入法给的 `userEvent` 标签、事件间隔或 `compositionend.data`。会话内与结算后的纯选区修正（关联方向、钳后归一）MUST 带 `addToHistory: false`，MUST NOT 自成一个撤销步或把选区记进撤销史。会话结束条件穷举为两类：仍需结算判定（blur、切标签 / 关标签 / `setState`、结算超时，都在 pending 回读清空后只跑一次判定）；直接放弃、不判定（外来改文档事务：`trustedLoad`、`backupRestore`、undo / redo、Lumir 命令），放弃时落诊断。
+- **组合会话与改名对账 / URL 取标题**（design.md §14.2 (d)，行为变化，报 Alex）：改名对账（`applySessionChanges`，`appRewrite` annotation）SHALL 带 `Transaction.addToHistory.of(false)`——它让内存与已改过的磁盘保持一致，MUST NOT 成为一个可撤销步骤，⌘Z MUST NOT 撤销它（撤销即把已改过的旧名写回磁盘，评审 r1 P1-1 同源）；前台与后台会话分支同口径。改名对账在组合会话期间落地时不结束会话，会话维护的「组合净改动」用 `ChangeSet.map` 把后续组合拍变基到改名之后。粘贴 URL 后异步返回的标题升级（纯装饰、异步、延迟安全）在组合会话期间 SHALL 推迟、结算后 flush——现取挂起项重算、不缓存 change，落在提交拍入栈之后、带 `isolateHistory.of("full")`（标题升级仍是一个独立的撤销步）；文档在等待期已不兼容变化则安全丢弃；保存 / 退出前尽力冲刷一次，失败只落诊断、照常保存。
+- **其余原生输入一律拒绝（DOM 入口）**：矩形形状下，上面没有列出、会改文档的原生输入（拼写替换 `insertReplacementText`、格式化类 inputType 等）SHALL 在 `beforeinput` 被消费且不改文档，MUST NOT 落到浏览器原生路径——矩形对应的 `state.selection` 仍是一段跨隐藏管道符的源码区间，任何未接管的原生编辑都会按这段区间执行。
+- **拖放**：CodeMirror 自己处理 `dragstart` / `drop` 并直接 dispatch（`@codemirror/view` 6.43.15 的 `handlers.dragstart` 把选区源码切片写进 dataTransfer，同编辑器内拖放以 `move.drop` 删除原区间），不经过 `beforeinput`。形状含 cell 矩形或组合时 `dragstart` SHALL 被阻止（不能拖走一块格子）；落点在 grid 表格 cell 内的 `drop` SHALL 按「表格 cell 内的原生键入与单字符删除」的 cell 内粘贴口径处置（压平换行、转义管道符）。
+- **事务层兜底**：照只读会话「DOM 入口拒收 + 事务层兜底，两层同判据」的先例（`src/editor.ts` 的可编辑性 Compartment 注释），系统 SHALL 装一个 `EditorState.transactionFilter`：起点状态的形状含 cell 矩形或组合，且事务的某个改动区间（按起点文档计）与「当前形状涉及的表」的源码区间相交时——判据取第一张涉及的表的 `from` 到最后一张的 `to`；涉及的表 = 矩形所在的表与组合里被吸附行的表——不带矩形编辑模块 annotation 的这次事务 SHALL 整次拒收（文档与选区不变）。本闸只管**用户直接输入**的写入——事务的 userEvent 属于键入 / 删除 / 粘贴 / 拖放 / 剪切族（`input.type`、`input.delete`、`delete`、`input.paste`、`input.drop`、`move.drop`、`input.cut`，按 CodeMirror `isUserEvent` 的前缀口径），这些入口按跨隐藏管道符的源码区间执行才会伤表；被拒的是用户这一刻的操作、而它没有执行，SHALL 给一句说明（ADR 0009 Decision 8）。不属于直接输入族的写入（应用自己发起的改写、不带 userEvent 的程序化写入）MUST NOT 被本闸拦下——「带 userEvent」不等于「用户这一刻发起」：改名对账以 `input.rewrite` 写入，拦下它会静默丢掉磁盘上已改过的引用（评审 r1 P1-1）。改动区间全部落在该范围之外的写入 MUST 照常落地、MUST NOT 给说明。豁免点名如下，MUST NOT 用「装载类事务」之类的描述代替判据：带 `appRewrite` annotation 的应用改写（改名对账 `applySessionChanges`，经 `src/main.ts` 的 `retargetSession`；粘贴 URL 后异步返回的标题升级——它带 `input.paste`，不点名会在用户取标题等待期间框选了表格多格时被拦下）；带 `trustedLoad` annotation 的事务（打开文件与外部重载，`src/editor.ts` 的 `dispatchTrusted`）；带新增的 `backupRestore` annotation 的崩溃备份恢复（`src/save-controller.ts` 的恢复路径今天以一条不带 annotation 的整篇替换写入备份，随后无条件提示「已恢复」——不加 annotation 它会被本闸拦下而提示照弹）；撤销 / 重做由 `@codemirror/commands` 以 `filter: false` dispatch，本就不经过 `transactionFilter`，无需也不得另写豁免。带矩形编辑 annotation 的事务在 dispatch 前已过结构后置校验。这一层兜住 DOM 入口之外、以直接输入族 userEvent 派发并碰到表格的写入路径——CodeMirror 内部的 cut / paste / drop，以及 Lumir 自己以这些 userEvent 派发的命令；不带直接输入族 userEvent 的写入不在本层保护之内（评审 r1-delta）。因此今后新增的任何**带 userEvent 的**会改文档命令 MUST 二选一：先问形状（形状含 cell 矩形或组合时交给矩形编辑模块），或以直接输入族 userEvent 派发（从而受本层约束）；带 userEvent、但既不问形状、也不用直接输入族的改文档事务 MUST 在 `tests/unit/user-event-vocabulary.test.ts` 的允许清单里逐条登记理由（为什么不会按跨隐藏管道符的源码区间改表），未登记即判红。**不带 userEvent 的改文档事务**（`view.dispatch({ changes })`）不经本闸的 userEvent 判定、词表测试也扫不到（无事件名可扫），MUST 带 `rectEdit` / `appRewrite` annotation（被豁免点名），或在允许清单里登记理由——否则矩形形状下仍会按跨隐藏管道符的源码区间改表。
+
+每个动作 MUST 是一个撤销步：一次 undo 恢复动作前的文档与选区（形状随之恢复），一次 redo 恢复动作后状态。dirty MUST 按当前文档与 `cleanDoc` 逐字比较；显式保存载荷 MUST 逐字等于当前 `EditorState.doc`。只读会话里所有编辑动作 MUST NOT 改文档，复制照常。接管判据 SHALL 只读 `EditorState`（形状函数）与输入事件类型，MUST NOT 读 DOM / AX 的文本形状。
+
+#### Scenario: 键入进左上格、其余格清空
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n`，选区从 `f` 拖到 `c`（反向）
+- **WHEN** 键入 `Q`
+- **THEN** 文档变为 `| a | b |\n| --- | --- |\n| Q |  |\n|  |  |\n`，光标在 `Q` 之后；表格仍是两列、三行的 grid
+- **AND** 一次 undo 恢复原文与原选区（两行两列整格着色），一次 redo 恢复键入后状态
+
+#### Scenario: Delete 清空内容、保留结构
+
+- **GIVEN** 同一文档，选区覆盖 `c` 到 `f` 的四格
+- **WHEN** 按 Delete（或 Backspace、`⌃D`、`⌃K`）
+- **THEN** 文档变为 `| a | b |\n| --- | --- |\n|  |  |\n|  |  |\n`，四格仍整格着色；`⌘S` 的落盘全文等于当前 `EditorState.doc`
+
+#### Scenario: 粘贴一段文字与粘贴格子块
+
+- **GIVEN** 同一文档（`| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n`）
+- **WHEN** 选区覆盖 `c`、`d` 两格时粘贴 `x|y`；选区覆盖 `c` 到 `f` 四格时粘贴 `1\t2\n3\t4`；同一四格选区粘贴 `1\t2`；选区覆盖 `c`、`d` 两格时粘贴 `1\t2\n3\t4`
+- **THEN** 第一组数据行变为 `| x\|y | x\|y |`（一个格的值写进每个被覆盖的格，管道符转义）；第二组两行数据变为 `| 1 | 2 |` 与 `| 3 | 4 |`；第三组变为 `| 1 | 2 |` 与 `|  |  |`（块没写到的格清空）
+- **AND** 第四组的块（2 行）比矩形（1 行）大：整次拒绝，文档、选区与撤销栈不变，说明里写出 2×2 与 1×2；每个成功的粘贴都是一个撤销步
+
+#### Scenario: 向短行补出的空列写入
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c |\n`（数据行短一格，按 GFM 补出空列），选区覆盖 `c` 与补出的空格
+- **WHEN** 键入 `Q`；另一组输入里粘贴 `1\t2`；第三组按 Delete
+- **THEN** 第一组数据行为 `| Q |`（左上格写入，补出的空列仍为空、不追加字节）；第二组为 `| 1 | 2 |`（在行尾按列序追加缺失的 cell，列数仍是 2）；第三组为 `|  |`，MUST NOT 追加任何字节
+- **AND** 三组结果都仍是两列的 grid 表，一次 undo 恢复原文
+
+#### Scenario: 无首尾管道符的表上清空首格
+
+- **GIVEN** 文档为 `a | b\n--- | ---\nc | d\n`（无首尾管道符的 GFM 表）
+- **WHEN** 选中 `c`、`d` 两格按 Delete；另一组输入选中表头 `a`、`b` 两格按 Delete；第三组选中 `d` 一格（1×1）按 Delete
+- **THEN** 第一组数据行变为 `|  |  |`（只给这一行补首尾竖线，表头行与分隔行逐字节不变）；第二组表头行变为 `|  |  |`；第三组数据行变为 `c | `（清空末格不需要补竖线）；三组结果都仍是两列 grid、未覆盖的格留在原列
+- **AND** 结构后置校验判出补竖线后仍不成立的输入时（由测试注入的变异体），整次拒绝，文档与撤销栈不变并给出说明
+
+#### Scenario: 绕过 DOM 入口的写入被事务层拦下
+
+- **GIVEN** 选区覆盖 `c`、`d` 两格（`| a | b |\n| --- | --- |\n| c | d |\n`）
+- **WHEN** 尝试拖动这块选区；另一组输入里由测试直接 dispatch 一个不带矩形编辑 annotation、带用户删除事件（`delete.selection`）、删除 `[26,31)` 的事务；第三组在矩形形状上执行一次撤销
+- **THEN** 拖动不开始；未标记的用户删除被整次拒收，文档逐字节不变并给出一次说明；撤销照常执行（`filter: false`）
+- **AND** 同一矩形选区下，改名对账（`input.rewrite` + `appRewrite`）改写段落与 cell 里的两处 `[[old]]` 照常落地、不给说明；不带 userEvent 的程序化写入照常落地、不给说明
+- **AND** 同一矩形选区下，一个只改表格之外段落的未标记事务（模拟粘贴 URL 后的标题升级）照常落地、不给说明；带 `trustedLoad` 的整篇重载与带 `backupRestore` 的备份恢复照常落地
+
+#### Scenario: 复制得到 TSV 与同形 HTML 表格
+
+- **GIVEN** 文档为 `| a | b |\n| --- | --- |\n| c\| | d |\n`，选区覆盖两行两列
+- **WHEN** 复制
+- **THEN** `text/plain` 为 `a\tb\nc|\td`，`text/html` 为两行两列的 `<table>`；剪切得到同一剪贴板内容，并与 Delete 同一文档结果、一个撤销步
+
+#### Scenario: 从段落选进表格后键入
+
+- **GIVEN** 文档为 `前文甲乙\n\n| a | b |\n| --- | --- |\n| c | d |\n`，选区从 `乙` 之前到 `c` 所在 cell
+- **WHEN** 键入 `Q`
+- **THEN** 文档变为 `前文甲Q\n\n|  |  |\n| --- | --- |\n|  |  |\n`：线性部分 `乙` 被替换，段落与表格之间的空行保留，被吸附的表头行与第一数据行清空，表格仍是两列 grid
+
+#### Scenario: 矩形上开始 IME 组合
+
+- **GIVEN** 选区覆盖 `c`、`d` 两格
+- **WHEN** 用中文输入法组合输入并提交 `是`；另一组输入里组合开始后取消
+- **THEN** 提交后数据行为 `| 是 |  |`，一次 undo 恢复原文与两格选区；取消后文档与两格选区都回到组合前
+- **AND** 输入法的事件序不同（marked text 的首次回读不带 `input.type.compose`、组合中夹着纯选区回读、提交与组合相隔超过撤销并组间隔；取消以 `deleteCompositionText` 或 `compositionend` 先到、随后才删 marked text 的次序到达）时，结果同上：提交后撤销栈只比收拢前多一步，取消后撤销栈深度与收拢前相同
+
+#### Scenario: 组合中混入改名对账，⌘Z 不撤销改名
+
+- **GIVEN** 选区覆盖 `c`、`d` 两格，组合会话活跃，组合中一条改名对账（`appRewrite` + `addToHistory:false`）把段落里的一处引用改成新名
+- **WHEN** 组合提交；另一组输入里组合取消
+- **THEN** 提交后一次 ⌘Z 只撤销收拢与组合提交，MUST NOT 撤销改名对账；取消后文档 = 组合前原文 + 改名结果，矩形选区是改名映射后的结果，撤销栈深度与收拢前相同
+
+#### Scenario: 未列出的原生输入被拒绝
+
+- **GIVEN** 选区覆盖 `c`、`d` 两格
+- **WHEN** 触发拼写替换，或把一段文字拖放进该选区
+- **THEN** 文档逐字节不变，选区不变，不产生撤销步

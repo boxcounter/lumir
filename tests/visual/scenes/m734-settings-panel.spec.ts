@@ -1126,12 +1126,12 @@ test("设置面板：清 Key 后显示未配置；Base URL / Wire 恢复默认�
   await expect(keyField.locator(".lumir-set-field-state")).toHaveText("已配置");
   await keyField.locator(".lumir-set-btn-ghost", { hasText: "清除" }).click();
   await expect(keyField.locator(".lumir-set-field-state")).toHaveText("未配置");
-  // 高级区：恢复默认按钮在显式值存在时可见，点掉后消失。
-  await page.locator(".lumir-set-adv-toggle").click();
+  // Base URL 在基础区（始终可见），恢复默认按钮在显式值存在时可见，点掉后消失；Wire 仍在高级区。
   const baseReset = page.locator(".lumir-set-field").filter({ has: page.locator("#lumir-set-base-url") }).locator(".lumir-set-btn-link");
   await expect(baseReset).toBeVisible();
   await baseReset.click();
   await expect(baseReset).toBeHidden();
+  await page.locator(".lumir-set-adv-toggle").click();
   const wireReset = page.locator(".lumir-set-field").filter({ has: page.locator("#lumir-set-wire") }).locator(".lumir-set-btn-link");
   await expect(wireReset).toBeVisible();
   await wireReset.click();
@@ -1628,7 +1628,7 @@ test("网页访问：provider 异常状态显示并跳转，无条目时落到 D
       status: "custom_base_url",
       text: COPY.D1003.zh,
       providers: [provider("deepseek-custom", "deepseek", {
-        base_url: { kind: "present", value: { kind: "string", text: "https://example.invalid/v1" } },
+        base_url: { kind: "present", value: "https://example.invalid/v1" },
         effective: {
           official_base_url: "https://api.deepseek.com",
           base_url: "https://example.invalid/v1",

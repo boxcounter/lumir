@@ -46,7 +46,7 @@ steps:
   - name: 等 A 侧卡片出现
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 320×200/"]
     timeoutMs: 30000
 
   - name: 焦点回 composer（textbox value 只含文档，空文档沿用占位名），键入 A 侧提问
@@ -140,7 +140,7 @@ steps:
   - name: 等 B 侧卡片出现（B 的缩略图可读回 = 本 vault 目录内的读回通道通）
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 320×200/"]
     timeoutMs: 30000
 
   - name: 焦点回 composer（同 A 侧动态图片元信息口径），键入 B 侧提问

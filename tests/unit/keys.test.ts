@@ -1645,3 +1645,53 @@ test("Keymap：workspaceCommandsBlocked 阻断已绑定命令（首启模式）�
   normal();
 
 });
+
+// ---------------------------------------------------------------------------
+// change propose-table-selection-shape-dec09 tasks 4.2：⇧ 方向键的四条表格扩选命令
+// ---------------------------------------------------------------------------
+
+const TABLE_EXTEND_IDS = ["editor.table-extend-forward", "editor.table-extend-backward", "editor.table-extend-down", "editor.table-extend-up"] as const;
+
+test("4.2 四条 table-extend 命令：作用域派生为 editor、不进 composer 文本面；各恰有一条 ⇧ 方向键绑定", () => {
+  const expected: Record<string, string> = {
+    "editor.table-extend-forward": "Shift-ArrowRight",
+    "editor.table-extend-backward": "Shift-ArrowLeft",
+    "editor.table-extend-down": "Shift-ArrowDown",
+    "editor.table-extend-up": "Shift-ArrowUp",
+  };
+  for (const id of TABLE_EXTEND_IDS) {
+    assert.equal(scopeOfCommand(id), "editor", id);
+    assert.equal((COMPOSER_TEXT_COMMAND_IDS as readonly string[]).includes(id), false, id);
+    const bindings = KEY_BINDINGS.filter((b) => b.command === id);
+    assert.deepEqual(bindings.map((b) => b.key), [expected[id]], id);
+    assert.equal(bindings[0].scope, "editor");
+    assert.ok(COMMAND_META[id as CommandId], id + " 有命令元数据");
+  }
+  // 既有扩选命令不被挂上 ⇧ 方向键（命中条件按命令生效，挂上会让 ⌃⇧F 在段落里一并失效）
+  for (const b of KEY_BINDINGS.filter((x) => x.key.startsWith("Shift-Arrow"))) {
+    assert.ok((TABLE_EXTEND_IDS as readonly string[]).includes(b.command), b.key + " → " + b.command);
+  }
+});
+
+test("4.2 ⇧ 方向键经分发器：命中条件为假时不消费（defaultPrevented 为假、命令不跑），为真时执行 table-extend", () => {
+  const host = fakeWindow();
+  const { runtime, runs } = recordingRuntime();
+  let inTable = false;
+  new Keymap(KEY_BINDINGS).attach(host.target, runtime, {
+    isEditorEvent: () => true,
+    commandGate: (command) => !(TABLE_EXTEND_IDS as readonly string[]).includes(command) || inTable,
+  });
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]) {
+    const miss = keyEvent({ key, shiftKey: true });
+    host.fire(miss);
+    assert.equal(miss.defaultPrevented, false, key);
+  }
+  assert.deepEqual(runs, []);
+  inTable = true;
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]) {
+    const hit = keyEvent({ key, shiftKey: true });
+    host.fire(hit);
+    assert.equal(hit.defaultPrevented, true, key);
+  }
+  assert.deepEqual(runs, [...TABLE_EXTEND_IDS.slice(0, 2), "editor.table-extend-down", "editor.table-extend-up"]);
+});

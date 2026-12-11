@@ -318,6 +318,20 @@ test("表格行沿用 ⌃N 的表格路由与 cell 吸附（扩选只多保留 a
   const extended = await selection(page);
   expect(extended, "扩选与 ⌃N 同一表格行落点").toEqual({ anchor: start, head: moveHead, empty: false });
   expect(await insertedText(page)).toBe(TABLE_DOC);
+  // 形状（change propose-table-selection-shape-dec09 tasks 7.3；keymap-commands「扩选跨表格行」）：两端分属上下两行的 cell，
+  // 形状是一列两行的 cell 矩形——两格整格着色、同一列，表格行上没有线性选中带。
+  const shape = await page.evaluate(() => {
+    const cells = [...document.querySelectorAll(".cm-lp-table-cell-selected")].map((c) => c.getAttribute("aria-colindex"));
+    const rows = [...document.querySelectorAll(".cm-lp-table-row")].map((r) => r.getBoundingClientRect());
+    const bandsOnRows = [...document.querySelectorAll(".cm-selectionLayer .cm-selectionBackground")].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return rows.some((row) => Math.min(r.bottom, row.bottom) - Math.max(r.top, row.top) > 1 && Math.min(r.right, row.right) - Math.max(r.left, row.left) > 1);
+    }).length;
+    return { cells, bandsOnRows };
+  });
+  expect(shape.cells.length, "一列两行：两格整格着色").toBe(2);
+  expect(new Set(shape.cells).size, "两格同一列").toBe(1);
+  expect(shape.bandsOnRows, "表格行上没有线性选中带").toBe(0);
 
   // 从表前空行一步进入表格：逻辑行落点是表头行首（表格行）⇒ 整步交给 ⌃N 的路由与 cell 吸附。
   const entry = lines[1].from;

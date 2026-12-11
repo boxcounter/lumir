@@ -573,7 +573,7 @@ export function parseQuoteMessage(text: string): ComposerBlock[] {
     const image = IMAGE_RE.exec(line);
     if (image !== null && line === image[0]) {
       // 整行恰是占位元素（自闭合）：还原图片块。属性值转义还原；尺寸缺席 = 从 wire
-      // 引用恢复的旧形态，卡片只显文件名（ImageCard.width/height 可选）。
+      // 引用恢复的旧形态，卡片只显 `Image N`（ImageCard.width/height 可选，读回后补记宽高）。
       const width = image[3] === undefined ? undefined : Number(image[3]);
       const height = image[4] === undefined ? undefined : Number(image[4]);
       blocks.push({
@@ -703,20 +703,23 @@ export function composerContentFromMessage(
 }
 
 // ── 图片卡片元信息行（design §3；M449 补恢复路径）────────────────────────────
-/** 图片卡片元信息行文案：**从文件名开始、无 `image ·` 类型前缀**（Alex 2026-10-10 裁决）；
- *  有尺寸显「文件名 · W×H」，无尺寸（快照从 wire 引用恢复的旧卡片，M440 可选字段）只显文件名。
- *  渲染首帧与缩略图 load 后的补记共用这一份（单一来源，REVIEW.md 「同一语义两处真源」条）。 */
+/** 图片卡片元信息行文案：`Image N · W×H`（change propose-image-card-label-dec11）。`Image N`
+ *  走文案表 D447（两列同形、固定英文，与 @ 插入文本 / 投递标签逐字一致）；宽高缺席（快照从 wire
+ *  引用恢复的旧卡片，M440 可选字段）只显 `Image N`。编号 `null` 是防御分支，回落不带编号的
+ *  字面 `Image`，不再回落内容寻址文件名（文件名不进任何界面面）。渲染首帧与缩略图 load 后的
+ *  补记共用这一份（单一来源，REVIEW.md 「同一语义两处真源」条）。 */
 export function imageCardMetaText(
-  name: string,
+  ordinal: number | null,
   width: number | undefined,
   height: number | undefined,
 ): string {
-  return width !== undefined && height !== undefined ? `${name} · ${width}×${height}` : name;
+  const label = ordinal === null ? "Image" : t("D447", { n: String(ordinal) });
+  return width !== undefined && height !== undefined ? `${label} · ${width}×${height}` : label;
 }
 
 /** 缩略图 `<img>` load 后补记宽高的口径（M449）：naturalWidth/naturalHeight 是**有限正
  *  整数**才作数——加载失败（natural 全 0）与未就绪（NaN / 非有限 / 非正）一律 null，调用方
- *  据此保持元信息行只显文件名，绝不把 0 / NaN / undefined 写进文案。 */
+ *  据此保持元信息行只显 `Image N`，绝不把 0 / NaN / undefined 写进文案。 */
 export function imageDimensionsFromNatural(
   naturalWidth: number,
   naturalHeight: number,
@@ -724,6 +727,21 @@ export function imageDimensionsFromNatural(
   if (!Number.isFinite(naturalWidth) || !Number.isFinite(naturalHeight)) return null;
   if (naturalWidth <= 0 || naturalHeight <= 0) return null;
   return { width: naturalWidth, height: naturalHeight };
+}
+
+/** 图片卡片当前已知宽高的读数（change propose-image-card-label-dec11）：宽高不再只来自卡片模型
+ *  （从留存恢复的卡没有 width/height），读回补记的宽高记在卡片元素的 dataset 上——update 与读回
+ *  回调都从这份读数重算文字行，避免「update 用空宽高覆盖读回补记」与「读回回调写回旧编号」两处
+ *  漂移（单一来源）。缺失任一侧 / 非正 / 非有限一律 null，绝不把 0 / NaN 写进文案。 */
+export function imageCardDimsFromEl(el: HTMLElement): { width: number; height: number } | null {
+  const w = el.dataset.imageWidth;
+  const h = el.dataset.imageHeight;
+  if (w === undefined || h === undefined) return null;
+  const width = Number(w);
+  const height = Number(h);
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+    ? { width, height }
+    : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -5115,17 +5133,25 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       },
       update(element, attachment, ordinal) {
         if (attachment.card.kind !== "image" || ordinal === null) return;
-        const label = t("D447", { n: String(ordinal), name: attachment.card.card.name });
+        const label = t("D447", { n: String(ordinal) });
         const badge = element.querySelector<HTMLElement>(".lumir-hp-qc-ord");
         if (badge !== null) appendHiddenGlyph(badge, String(ordinal));
         badge?.setAttribute("aria-label", label);
         // 缩略图按钮的读屏名与徽标同源（徽标重编时一起重编；放大遮罩的 alt 也读这一份）。
         element.querySelector<HTMLElement>(".lumir-hp-qc-thumb")?.setAttribute("aria-label", label);
+        // 文字行（data-glyph + 隐藏 span）与单卡组名随编号一起重编（change
+        // propose-image-card-label-dec11：删除前一张卡后，徽标 / 读屏名 / 文字行三者同步，
+        // MUST NOT 只重编徽标而文字行仍写旧编号）。宽高取元素 dataset 上的当前已知值（含读回
+        // 补记），不用卡片模型里的 width/height（恢复的卡没有，会覆盖读回补记）。
+        const src = element.querySelector<HTMLElement>(".lumir-hp-qc-src");
+        if (src !== null) {
+          refreshImageCardMeta(element, src, ordinal, imageCardDimsFromEl(element), "composer");
+        }
       },
       label: (attachments, ordinals) => attachments.map((attachment) => {
         if (attachment.card.kind === "quote") return t("D374");
         if (attachment.card.kind === "msgquote") return t("D444");
-        return t("D447", { n: String(ordinals.get(attachment.id) ?? 0), name: attachment.card.card.name });
+        return t("D447", { n: String(ordinals.get(attachment.id) ?? 0) });
       }).join(" / "),
       prune: () => imageThumbCache.prune(),
     }),
@@ -5450,12 +5476,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   /** 编号徽标（change composer-image-mention design §8）：缩略图角上的裸编号 `1` / `2`；读屏名与
-   *  transcript 卡片的可访问名同一文案（D447 含编号形态）。编号是块序列的派生读数，非卡片字段。 */
-  function createImageOrdinalBadge(ordinal: number, name: string): HTMLElement {
+   *  缩略图按钮 / transcript 卡片的可访问名同一文案（D447 = `Image {n}`，change
+   *  propose-image-card-label-dec11 起不再含文件名）。编号是块序列的派生读数，非卡片字段。 */
+  function createImageOrdinalBadge(ordinal: number): HTMLElement {
     const badge = document.createElement("span");
     badge.className = "lumir-hp-qc-ord";
     appendHiddenGlyph(badge, String(ordinal));
-    badge.setAttribute("aria-label", t("D447", { n: String(ordinal), name }));
+    badge.setAttribute("aria-label", t("D447", { n: String(ordinal) }));
     return badge;
   }
 
@@ -5486,6 +5513,33 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     return at;
   }
 
+  /** 图片卡文字行 + composer 单卡组名的唯一重算点（change propose-image-card-label-dec11）：
+   *  文字行（transcript 是 textContent、composer 是 data-glyph + 隐藏 span）与 composer 单卡组名
+   *  都从「当前编号 + 当前已知宽高」派生，单一来源——update 与读回回调共用这一份，绝不各自另写。 */
+  function refreshImageCardMeta(
+    el: HTMLElement,
+    source: HTMLElement,
+    ordinal: number | null,
+    dims: { width: number; height: number } | null,
+    mode: "composer" | "transcript",
+  ): void {
+    const meta = imageCardMetaText(ordinal, dims?.width, dims?.height);
+    source.textContent = meta;
+    if (mode === "composer") {
+      appendHiddenGlyph(source, meta);
+      el.setAttribute("aria-label", meta);
+    }
+  }
+
+  /** composer 图片卡当前编号的读数（change propose-image-card-label-dec11）：编号是块序列的派生
+   *  读数，删除前面的卡会即时重编。读回回调不能再用创建时的闭包编号——延迟读回期间删一张，闭包
+   *  编号已过期（徽标已重编、文字行仍写旧编号，spec MUST NOT 的状态）。 */
+  function composerImageOrdinalOf(el: HTMLElement): number | null {
+    const id = Number(el.dataset.attachmentId);
+    if (!Number.isInteger(id) || id < 0) return null;
+    return composerImageOrdinals(composerView.state).get(id) ?? null;
+  }
+
   /**
    * 图片卡片 DOM（composer / transcript 两态；design §8：复用 .lumir-hp-qcard 整族样式——
    * 边框 / 圆角 / 底色同族，**不画引号竖条**（缩略图本身是左锚，这条差异是显式视觉决定））。
@@ -5502,6 +5556,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     el.className = "lumir-hp-qcard lumir-hp-imgcard";
     if (mode === "composer" && imageGateErrored.has(card.name)) el.classList.add("is-error");
     cardData.set(el, card);
+    // 已知宽高记在卡片元素 dataset 上（change propose-image-card-label-dec11）：恢复的卡没有
+    // width/height，读回后补记；update 与读回回调都从这份读数重算文字行（单一来源）。
+    if (card.width !== undefined && card.height !== undefined) {
+      el.dataset.imageWidth = String(card.width);
+      el.dataset.imageHeight = String(card.height);
+    }
     const main = document.createElement("div");
     main.className = "lumir-hp-qc-main";
     // 缩略图容器是**原生 button**（change add-harness-image-click-view-dec08 §2.3）：单击 / Enter /
@@ -5520,40 +5580,45 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 「悬停提示含来源的 vault 相对路径」）。该文本不进序列化 / 投递 / 草稿。
     const sourcePath = imageSourceOf.get(card.name);
     if (sourcePath !== undefined) thumb.title = t("D91", { path: sourcePath });
-    // 读屏名与卡内既有可访问名同源（D447 含编号与文件名；transcript 卡与 composer 卡同一份文案，
-    // MUST NOT 起第二套编号文案）。ordinal 的 null 分支是防御面（回落文件名，不出畸形读屏名）。
+    // 读屏名与卡内既有可访问名同源（D447 = `Image {n}`；transcript 卡与 composer 卡同一份文案，
+    // MUST NOT 起第二套编号文案）。ordinal 的 null 分支是防御面（回落不带编号的字面 `Image`，
+    // 不再回落文件名）。
     thumb.setAttribute(
       "aria-label",
-      ordinal === null ? card.name : t("D447", { n: String(ordinal), name: card.name }),
+      ordinal === null ? "Image" : t("D447", { n: String(ordinal) }),
     );
     // 不抢 composer 选区 / CM 焦点（与卡级 mousedown 同一条事件处置；design §2.3）；原生 button
     // 的 Enter / Space 仍走同一条 click 路径。
     thumb.addEventListener("mousedown", (event) => event.preventDefault());
     thumb.addEventListener("click", (event) => {
       event.stopPropagation();
-      const alt = thumb.getAttribute("aria-label") ?? card.name;
+      const alt = thumb.getAttribute("aria-label") ?? "Image";
       openImageFromThumb(card.name, alt, thumb);
     });
-    if (ordinal !== null) thumb.append(createImageOrdinalBadge(ordinal, card.name));
+    if (ordinal !== null) thumb.append(createImageOrdinalBadge(ordinal));
     const source = document.createElement("div");
     source.className = "lumir-hp-qc-src";
-    source.textContent = imageCardMetaText(card.name, card.width, card.height);
+    refreshImageCardMeta(el, source, ordinal, imageCardDimsFromEl(el), mode);
     main.append(thumb, source);
     el.append(main);
     if (mode === "composer") {
-      appendHiddenGlyph(source, source.textContent ?? imageCardMetaText(card.name, card.width, card.height));
       el.setAttribute("role", "group");
-      el.setAttribute("aria-label", imageCardMetaText(card.name, card.width, card.height));
     }
     // 恢复路径补记宽高（M449）：建模时无尺寸的卡片（快照从 wire 引用恢复，ImageCard
-    // width/height 可选）在缩略图 <img> load 后读自然尺寸补进元信息行。只改这一行 DOM
-    // 文本、不写回卡片模型：重渲时该 <img> 会重新 load 再补一次（缩略图 URL 缓存不含
-    // 尺寸），故不丢。加载失败 / 未就绪（natural 非正）→ 保持只显文件名，不出 0/NaN。
+    // width/height 可选）在缩略图 <img> load 后读自然尺寸补进元信息行，并记在元素 dataset 上。
+    // 只改这一行 DOM、不写回卡片模型：重渲时该 <img> 会重新 load 再补一次（缩略图 URL 缓存不含
+    // 尺寸），故不丢。加载失败 / 未就绪（natural 非正）→ 保持只显 `Image N`，不出 0/NaN。
+    // composer 态编号可能已重编：读回回调改用当前编号（composerImageOrdinalOf），不用创建时的
+    // 闭包编号——延迟读回期间删一张，闭包编号已过期（change propose-image-card-label-dec11）。
     loadImageThumb(card.name, thumb, (img) => {
-      if (card.width !== undefined && card.height !== undefined) return;
+      if (imageCardDimsFromEl(el) !== null) return;
       const dims = imageDimensionsFromNatural(img.naturalWidth, img.naturalHeight);
       if (dims === null) return;
-      source.textContent = imageCardMetaText(card.name, dims.width, dims.height);
+      el.dataset.imageWidth = String(dims.width);
+      el.dataset.imageHeight = String(dims.height);
+      const currentOrdinal = mode === "composer" ? composerImageOrdinalOf(el) : ordinal;
+      if (currentOrdinal === null) return;
+      refreshImageCardMeta(el, source, currentOrdinal, dims, mode);
     });
     if (mode === "composer") {
       // 动作区（右上角）：`@`（插入引用）在左、既有 `×`（移除）在右；两钮恒显（裁决点 5 的 A，
@@ -5565,7 +5630,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       remove.type = "button";
       remove.className = "lumir-hp-qc-x";
       remove.tabIndex = -1;
-      remove.setAttribute("aria-label", t("D371"));
+      // × 钮读屏名（change propose-image-card-label-dec11）：图片专用文案 D1156（「移除图片」/
+      // "Remove image"），不再复用引用卡的 D371「移除摘录」。
+      remove.setAttribute("aria-label", t("D1156"));
       appendHiddenGlyph(remove, "×");
       actions.append(remove);
       el.append(actions);
