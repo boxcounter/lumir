@@ -63,8 +63,8 @@ import { EditorView } from "@codemirror/view";
 import type { EditorMode } from "./bindings/EditorMode";
 import { itemIndexAt, itemPath, peekStructureEntries, structureEntries, supportsStructure } from "./code-structure";
 import type { StructureEntry } from "./code-structure";
-import { keyToken } from "./keys";
-import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindPopupNav } from "./popup-nav";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import { FILTER_LABEL, FILTER_PLACEHOLDER, NO_MATCH_TEXT, createListFilter } from "./list-filter";
 import { onRelabel, t } from "./copy";
@@ -389,7 +389,17 @@ class Toc implements TocHandle {
     // 就地键挂在**浮层容器**上：持焦点的是输入框，它的键冒泡到这里；列表已不是焦点路径。
     // 行为口径一字不改（仍是就地消费 + preventDefault，未消费的键照常走原生路径）。
     bindImeLifecycle(popover, this.ime);
-    popover.addEventListener("keydown", (event) => this.onKeydown(event));
+    // 导航键（↑↓ ≡ ⌃N/⌃P、Enter）、Esc ≡ ⌃G、组合期让路都在共用 helper 里（change
+    // propose-popup-nav-contract-dec11，`src/popup-nav.ts`）：本文件不再有第二份游标移动或
+    // Ctrl-N / Ctrl-P 识别。⌘A 不在此列（change fix-text-input-select-all-nov26）：输入框内的全选由
+    // 统一键位层分派，浮层 MUST NOT 再写一份就地 `input.select()`。Tab 等其余键不消费（浮层不是模态）。
+    bindPopupNav(popover, {
+      count: () => this.items.length,
+      cursor: () => this.activeIndex,
+      setCursor: (index) => this.setActive(index),
+      accept: (index) => this.jumpTo(index),
+      blocks: (event) => this.ime.blocks(event),
+    });
     // 输入即筛。组合期不刷新（见 composing 的说明）；组合结束按**最终串**刷一次——真实引擎在
     // `compositionend` 之后还会补发一次同值 `input`，按 `lastRenderedQuery` 去重，MUST NOT 刷两次。
     input.addEventListener("compositionstart", () => {
@@ -723,47 +733,6 @@ class Toc implements TocHandle {
     // 指示段立即跟上本次跳转（不等节流窗口）：光标刚被放到目标处、视口还没重测，
     // 这一拍只有光标是可信锚点（见 anchorPos 的 preferCursor）。
     this.refresh();
-  }
-
-  private move(delta: number): void {
-    if (this.items.length === 0) return;
-    const next = Math.min(this.items.length - 1, Math.max(0, this.activeIndex + delta));
-    if (next !== this.activeIndex) this.setActive(next);
-  }
-
-  private onKeydown(event: KeyboardEvent): void {
-    // 输入法组合期归输入法：`↑↓` / `Enter` 在组合期是被输入法用来选候选的，浮层 MUST NOT 移动
-    // 游标、MUST NOT 接受，也不消费该键。与 Quick Open 的同一行守卫（src/quick-open.ts）同源；
-    // `escapeRouter` 内部再有组合期让路只覆盖 Escape，本守卫覆盖全部就地键。
-    if (this.ime.blocks(event)) return;
-    // Escape 归**窗口级兜底同一个** `escapeRouter.handle`（change fix-escape-overlay-close-oct24）：
-    // 按层的打开序关**栈顶**（不持焦的 hover 提示可以后开在下层之上），关闭实现是该层登记时的
-    // 既有 close；准入（无修饰才关、组合期让路、已消费让路）也只有那一份。无修饰才关层；带修饰键只消费
-    // 默认行为、不关层；组合期归输入法。这套判断与窗口级兜底同源，MUST NOT 在本文件重写。
-    if (escapeRouter.handle(event)) return;
-    const token = keyToken(event);
-    if (token === null) return;
-    switch (token) {
-      // ⌘A 不在此列（change fix-text-input-select-all-nov26）：输入框内的全选由统一键位层按
-      // 「任意可编辑文本宿主」分派（`editor.select-all` 的 `inputHosts` 附加面），浮层 MUST NOT
-      // 再写一份就地 `input.select()`。组合期已由本方法首行守卫挡掉，不会走到分发表。
-      // ⌃N / ⌃P 是 Emacs 的 next-line / previous-line，与 ↑↓ 完全等价：同一落点、同一钳位口径，
-      // 共用 move() 这一份实现（浮层里 MUST NOT 有第二套下标逻辑）。
-      case "ArrowDown":
-      case "Ctrl-N":
-        this.move(1);
-        break;
-      case "ArrowUp":
-      case "Ctrl-P":
-        this.move(-1);
-        break;
-      case "Enter":
-        this.jumpTo(this.activeIndex);
-        break;
-      default:
-        return; // 其余键不消费：浮层不是模态，Tab 等照常走原生焦点路径
-    }
-    event.preventDefault();
   }
 }
 
