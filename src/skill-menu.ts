@@ -133,7 +133,17 @@ export type SkillMenuNavigationKey = Omit<PopupNavKeyEvent, "shiftKey"> & { shif
 /** 候选导航键 → 位移。键位识别与组合期准入都在共用 helper：`keyCode === 229` 且
  *  `isComposing === false`（WebKit 确认拍）也不移动游标（统一导航合同「组合期」条）。 */
 export function skillMenuNavigationDelta(event: SkillMenuNavigationKey): 1 | -1 | null {
-  const intent = popupNavIntent({ ...event, shiftKey: event.shiftKey === true });
+  // 显式取字段：真实的 KeyboardEvent 没有自有可枚举属性，对象展开会丢光所有字段。
+  const intent = popupNavIntent({
+    key: event.key,
+    code: event.code,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    altKey: event.altKey,
+    shiftKey: event.shiftKey === true,
+    isComposing: event.isComposing,
+    keyCode: event.keyCode,
+  });
   if (intent === "next") return 1;
   if (intent === "prev") return -1;
   return null;

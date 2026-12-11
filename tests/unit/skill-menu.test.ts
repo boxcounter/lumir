@@ -330,3 +330,17 @@ test("组合期：isComposing 与 keyCode 229（含 WebKit 的 229 且 isComposi
   assert.equal(skillMenuNavigationDelta({ key: "n", ...base, ctrlKey: true, keyCode: 229, isComposing: false }), null);
   assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, keyCode: 40, isComposing: false }), 1, "对照：非组合期照常");
 });
+
+test("真实 KeyboardEvent 的字段在原型 getter 上：skillMenuNavigationDelta 不得依赖对象展开", () => {
+  class RealLikeKeyEvent {
+    get key(): string { return "ArrowDown"; }
+    get ctrlKey(): boolean { return false; }
+    get metaKey(): boolean { return false; }
+    get altKey(): boolean { return false; }
+    get shiftKey(): boolean { return false; }
+    get isComposing(): boolean { return false; }
+    get keyCode(): number { return 40; }
+    get code(): string { return "ArrowDown"; }
+  }
+  assert.equal(skillMenuNavigationDelta(new RealLikeKeyEvent() as unknown as KeyboardEvent), 1);
+});

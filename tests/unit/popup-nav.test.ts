@@ -338,7 +338,7 @@ test("bindFocusLeave：焦点移到宿主之外的节点才被动关闭；relate
     () => {
       left += 1;
     },
-    { isNode: (x): x is Node => x === inside || x === outside, contains: (x) => x === inside },
+    { probe: { isNode: (x): x is Node => x === inside || x === outside, contains: (x) => x === inside } },
   );
   fake.fire("focusout", { relatedTarget: inside });
   fake.fire("focusout", { relatedTarget: null });
@@ -347,4 +347,34 @@ test("bindFocusLeave：焦点移到宿主之外的节点才被动关闭；relate
   assert.equal(left, 1);
   unbind();
   assert.equal(fake.count("focusout"), 0);
+});
+
+test("bindFocusLeave：触发钮——鼠标按下触发钮引起的焦点移动不关（让触发钮自己的 click 去开合），键盘移到触发钮照常关", () => {
+  const fake = fakeHost();
+  const docFake = fakeHost();
+  const trigger = { id: "chip" } as unknown as Node;
+  const outside = { id: "out" } as unknown as Node;
+  let left = 0;
+  bindFocusLeave(
+    fake.host as unknown as HTMLElement,
+    () => {
+      left += 1;
+    },
+    {
+      trigger: { contains: (x: Node | null) => x === trigger } as unknown as HTMLElement,
+      doc: docFake.host as unknown as Document,
+      probe: { isNode: (x): x is Node => x === trigger || x === outside, contains: () => false },
+    },
+  );
+  // 鼠标按在触发钮上 → 随后焦点移到触发钮：不关
+  docFake.fire("mousedown", { target: trigger });
+  fake.fire("focusout", { relatedTarget: trigger });
+  assert.equal(left, 0, "鼠标按触发钮：不关");
+  // 同一次按下只豁免一次：键盘（⇧Tab）再移到触发钮，关
+  fake.fire("focusout", { relatedTarget: trigger });
+  assert.equal(left, 1, "键盘移到触发钮：关");
+  // 鼠标按在别处，焦点移到别处：关
+  docFake.fire("mousedown", { target: outside });
+  fake.fire("focusout", { relatedTarget: outside });
+  assert.equal(left, 2);
 });

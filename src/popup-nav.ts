@@ -169,6 +169,20 @@ export interface FocusLeaveProbe {
   contains(node: Node): boolean;
 }
 
+export interface FocusLeaveOptions {
+  /**
+   * 浮层的触发钮（chip / 入口钮）。**鼠标按在触发钮上**引起的焦点移动不算「离开」：触发钮的 click 是
+   * 「开 → 关」的切换点，浮层若在 mousedown 的焦点移动里先被动关掉，随后的 click 会再开一次（闪一下，
+   * aria-expanded 假翻）。判据是「这一次焦点移动之前有一次落在触发钮上的 mousedown」，只豁免一次；
+   * 键盘（⇧Tab）移到触发钮仍然算离开。mousedown 监听挂在 document 捕获段、**不 preventDefault**
+   * （REVIEW.md「标题栏 preventDefault」条）。
+   */
+  trigger?: HTMLElement;
+  /** 监听 mousedown 的文档（缺省 `document`；单测注入）。 */
+  doc?: Pick<Document, "addEventListener" | "removeEventListener">;
+  probe?: FocusLeaveProbe;
+}
+
 /**
  * 焦点离开持焦列表类浮层即被动关闭（合同「关闭」条）：`focusout` 的 `relatedTarget` 是**宿主之外的节点**
  * 时调 `onLeave`。`relatedTarget === null`（内容重建摘除持焦件、窗口失活、点在不可聚焦处）**不关**——
@@ -178,15 +192,31 @@ export interface FocusLeaveProbe {
 export function bindFocusLeave(
   host: HTMLElement,
   onLeave: () => void,
-  probe?: FocusLeaveProbe,
+  options: FocusLeaveOptions = {},
 ): () => void {
+  const { trigger, probe } = options;
   const isNode = probe?.isNode ?? ((value: unknown): value is Node => value instanceof Node);
   const contains = probe?.contains ?? ((node: Node): boolean => host.contains(node));
+  const doc = trigger === undefined ? undefined : (options.doc ?? document);
+  let pressedTrigger = false;
+  const onMouseDown = (raw: Event): void => {
+    const target = (raw as MouseEvent).target;
+    pressedTrigger = trigger !== undefined && isNode(target) && trigger.contains(target);
+  };
   const onFocusOut = (raw: Event): void => {
     const next = (raw as FocusEvent).relatedTarget;
     if (!isNode(next) || contains(next)) return;
+    if (trigger !== undefined && pressedTrigger && trigger.contains(next)) {
+      pressedTrigger = false;
+      return;
+    }
+    pressedTrigger = false;
     onLeave();
   };
   host.addEventListener("focusout", onFocusOut);
-  return () => host.removeEventListener("focusout", onFocusOut);
+  doc?.addEventListener("mousedown", onMouseDown, true);
+  return () => {
+    host.removeEventListener("focusout", onFocusOut);
+    doc?.removeEventListener("mousedown", onMouseDown, true);
+  };
 }

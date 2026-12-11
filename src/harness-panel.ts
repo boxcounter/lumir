@@ -188,7 +188,7 @@ import type {
 } from "./harness-activity";
 import { createFollowController } from "./harness-scroll-lock";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { isCtrlLineKey } from "./popup-nav";
+import { bindFocusLeave, bindPopupNav, isCtrlLineKey } from "./popup-nav";
 import type { FollowState } from "./harness-scroll-lock";
 import {
   applyOverlayPlacement,
@@ -6323,6 +6323,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const goSettings = document.createElement("button");
       goSettings.type = "button";
       goSettings.className = "lumir-hp-selpop-item";
+      goSettings.tabIndex = -1;
       goSettings.setAttribute("role", "menuitem");
       const name = document.createElement("span");
       name.className = "lumir-hp-selpop-name";
@@ -6339,6 +6340,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "lumir-hp-selpop-item";
+      item.tabIndex = -1; // 焦点即游标（roving）：项不进 Tab 序，↑↓ / ⌃N / ⌃P 在项间移动 DOM 焦点
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(id === cur));
       // 重建保焦的语义键（change fix-escape-overlay-close-oct24 design §3.3）：段 + 该项 id。
@@ -6381,6 +6383,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           const item = document.createElement("button");
           item.type = "button";
           item.className = "lumir-hp-selpop-item";
+          item.tabIndex = -1;
           item.setAttribute("role", "menuitemradio");
           item.setAttribute("aria-checked", String(checked));
           item.dataset.seg = "model";
@@ -6413,6 +6416,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "lumir-hp-selpop-item";
+      item.tabIndex = -1;
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(checked));
       item.dataset.seg = "effort";
@@ -6453,7 +6457,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (open) registerEscapeLayer("harness-sel-pop", closeSelPop);
     else unregisterEscapeLayer("harness-sel-pop");
     // M702：打开时补一次夹取（此前完全没有——越 pane 的现场见 placeSelPop 注释）。
-    if (open) placeSelPop();
+    if (open) {
+      placeSelPop();
+      focusMenuCursor(selPop, SEL_ITEMS);
+    }
   }
 
   /** 合并选择器关闭的唯一实现（就地键处理器与窗口级兜底共用，E5）：收起 + 焦点回模型 chip。 */
@@ -6580,6 +6587,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "lumir-hp-permpop-item";
+      item.tabIndex = -1;
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(checked));
       // 语义键 = 段 + 该项 id；权限段里「id」就是权限档（read_only / vault_write / full_access），
@@ -6683,7 +6691,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 层栈登记与开合同源（change fix-escape-overlay-close-oct24 design §3.2）。
     if (open) registerEscapeLayer("harness-perm-pop", closePermPop);
     else unregisterEscapeLayer("harness-perm-pop");
-    if (open) clampPermPop();
+    if (open) {
+      clampPermPop();
+      focusMenuCursor(permPop, PERM_ITEMS);
+    }
   }
 
   /** 权限浮层关闭的唯一实现（就地键处理器与窗口级兜底共用，E5）：收起 + 焦点回权限 chip。 */
@@ -6859,6 +6870,49 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     setSelPop(false);
     setPermPop(permPop.hidden);
   });
+
+  // ── 菜单类浮层的键盘游标（统一导航合同；change propose-popup-nav-contract-dec11 design §6）──
+  // 三个菜单类浮层（合并选择器 / 权限 / 会话）此前完全没有游标键盘导航，只能 Tab 逐项走。现在：
+  // 打开即把焦点放进**当前项**（焦点即游标）；↑↓ ≡ ⌃N/⌃P 在可用项之间移动 DOM 焦点（到端钳制、
+  // 被禁用的项跳过）；Enter 触发聚焦项的 click（选定不自动关——既有裁决不变）；Esc ≡ ⌃G 关闭并回 chip；
+  // 项 tabIndex = -1（roving），Tab 离开浮层即被动关闭且不抢焦点。键位识别、移动与组合期准入都在
+  // 共用 helper（src/popup-nav.ts），本处只声明「项是谁、怎么聚焦、怎么触发」。
+  const SEL_ITEMS = ".lumir-hp-selpop-item";
+  const PERM_ITEMS = ".lumir-hp-permpop-item";
+  const SESS_ITEMS = ".lumir-hp-sesspop-history";
+
+  /** 浮层里可用的游标项（按 DOM 序）；被禁用的项（effort 不支持时整段 aria-disabled）不在序列里。 */
+  function menuCursorItems(pop: HTMLElement, selector: string): HTMLElement[] {
+    return [...pop.querySelectorAll<HTMLElement>(selector)].filter((el) => el.getAttribute("aria-disabled") !== "true");
+  }
+
+  /** 打开即持焦：焦点进当前项（无当前项时取第一个可用项）。`preventScroll`：定位已由各浮层的 place 函数负责。 */
+  function focusMenuCursor(pop: HTMLElement, selector: string): void {
+    const items = menuCursorItems(pop, selector);
+    const target = items.find((el) => el.classList.contains("is-current")) ?? items[0];
+    target?.focus({ preventScroll: true });
+  }
+
+  function bindMenuCursor(pop: HTMLElement, trigger: HTMLElement, selector: string, passiveClose: () => void): void {
+    bindPopupNav(pop, {
+      count: () => menuCursorItems(pop, selector).length,
+      cursor: () => {
+        const active = document.activeElement;
+        return active instanceof HTMLElement ? menuCursorItems(pop, selector).indexOf(active) : -1;
+      },
+      setCursor: (index) => menuCursorItems(pop, selector)[index]?.focus({ preventScroll: true }),
+      accept: (index) => {
+        const item = menuCursorItems(pop, selector)[index];
+        if (item === undefined) return false;
+        item.click();
+        return true;
+      },
+    });
+    bindFocusLeave(pop, passiveClose, { trigger });
+  }
+  bindMenuCursor(selPop, modelChip, SEL_ITEMS, () => setSelPop(false));
+  bindMenuCursor(permPop, permChip, PERM_ITEMS, () => setPermPop(false));
+  bindMenuCursor(sessPop, sessionButton, SESS_ITEMS, () => setSessPop(false));
 
   // effort 不支持的 hover hint：mouseenter 读数翻出（仅置灰态），mouseleave 收回——
   // 与 ctx 读数 hover 泡同一形态（M370）。键盘用户无 hover：不支持语义已由读屏名（D390）承担。
@@ -12459,6 +12513,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           const item = document.createElement("button");
           item.type = "button";
           item.className = "lumir-hp-sesspop-item lumir-hp-sesspop-history";
+          item.tabIndex = -1;
           item.setAttribute("role", "menuitem");
           const name = document.createElement("span");
           name.className = "lumir-hp-sesspop-name";
@@ -12537,6 +12592,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 填清单后再重夹」两段随之消失）。
         applySessPop(true);
         placeSessPop();
+        focusMenuCursor(sessPop, SESS_ITEMS);
       })
       .catch((e: unknown) => {
         if (seq !== sessPopSeq) return; // 期间已收起 / 又点了一次：这次取数作废

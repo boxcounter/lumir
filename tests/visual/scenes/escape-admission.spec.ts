@@ -159,12 +159,14 @@ test("会话浮层：seg 监听器与权限浮层同一份准入（修饰键 / �
   const sessionButton = page.locator(".lumir-hp-session");
   await sessionButton.click();
   await expect(sess).toBeVisible();
-  await expect(sessionButton).toBeFocused();
+  // 统一导航合同：打开即持焦——焦点进第一条历史会话（焦点即游标），不再留在触发钮上。
+  const firstHistory = sess.locator(".lumir-hp-sesspop-history").first();
+  await expect(firstHistory).toBeFocused();
 
   for (const chord of ["Shift+Escape", "Meta+Escape", "Control+Escape", "Alt+Escape"]) {
     await page.keyboard.press(chord);
     await expect(sess, `${chord} 不得关会话浮层`).toBeVisible();
-    await expect(sessionButton, `${chord} 不得移动焦点`).toBeFocused();
+    await expect(firstHistory, `${chord} 不得移动焦点`).toBeFocused();
   }
   expect(await dispatchEscape(page, { isComposing: true }), "组合期不 preventDefault").toBe(false);
   await expect(sess).toBeVisible();
