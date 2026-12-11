@@ -73,6 +73,7 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 症状：frontmatter 行数上限 `src/preview/wikilinks.ts:19` 是 200、`src/preview/frontmatter.ts:19` 是 512；`src/editor.ts:878` 与 `src/preview/code.ts:46` 各有一份着色语言表（后者注释自认「与 editor.ts 同批」）；扩展名集合也漂过（`e33e10b` 收敛过一次）。跨层同理（M368，2026-10-07）：harness live 的 `done` 事件成功时 summary 是固定哨兵串「成功」，前端据此判成功 / 失败，而 M367 已把 `panel_summary` 的形状落进持久化路径（成功 = 参数摘要 / 失败 = 状态·错误码）——同一条成功语义被两端各判一次，改动只落到一处即静默改判。
 - 根因：没有单一来源，跨文件（或跨进程）一致性没有门禁。
 - 证据：上列 file:line（本仓现值）；提交 `e33e10b`；M368 的跨层现场，finding `.tower/comms/findings/20261007-tower-improve-live-tool-done-panel-summary.md`（落点 `src-tauri/src/harness/turn.rs` 与 `src/harness-panel.ts` 的 tool 行渲染）。
+- 证据（2026-12-11～12，change propose-popup-nav-contract-dec11）：浮层的游标移动与 ⌃N/⌃P 识别在 8 个模块里各写一份（quick-open / tabs / tree-menu / toc / vault-switcher / bindings-panel / skill-menu / link-suggest），口径恰好一致只是巧合；`⌃G` 关闭只有 4 处、其余 14 个浮层缺失，标签 / 文件树菜单没有组合期守卫，Skill 候选的守卫只看 `isComposing`。收口：`src/popup-nav.ts` 唯一实现 + `src/popup-registry.ts` 登记表 + `tests/unit/popup-nav-registry.test.ts` 双向对账（持焦列表类 / 候选类模块必须引用 helper、不得手写 `Ctrl-N` / `Ctrl-P`）。
 - 防线：下次改「语言 / 扩展名 / 上限」这类表时先 `rg` 全仓确认是否已有同类表，只改一处就不算完成；发现存量两份时写进 `docs/backlog.md` 收口，不要就地再抄一份。跨层 / 跨进程传递的语义同理（成功与否、摘要文本这类）：只应有一处产出——事件直接携带终态字段，不要让两端各判一次，也不要把「判成功」这件事建立在另一个模块的字符串字面上。
 
 **9. 值或开关声明了却没有消费者**
