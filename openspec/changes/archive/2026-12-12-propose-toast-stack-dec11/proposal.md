@@ -96,11 +96,11 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-toast-stack-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta clean 绑 `303bb8dd`；门禁跑在 `5de4bff0` |
+| implemented | 是（合并 `6ba89e32`；分支 `impl-toast-stack-dec11`） | 实现面评审 r1-delta clean 绑 `303bb8dd`；门禁跑在 `5de4bff0` |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh visual`（含 quick）在 `5de4bff0` 上：`GATE RESULT: 16/16 PASS（SKIP 0）`，退出码 0，日志 `/tmp/gate-visual-impl-toast-3.log`；`bash scripts/docs-check.sh` 与 `validate --all --strict` 在最终 tip 上复跑绿。更早一轮（`5bc48aa7`）首轮 `15/16` 的 3 条红归因见下 |
 | native PASS | 是：119s / 119 / 230b 全 PASS（51 断言） | `.local/acceptance/2026-12-11/{119s-toast-stack-two-sticky,119-toast-anchor-pane,230b-lazy-and-external-readonly}/status.txt` = PASS |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `020829b1`；`--archived` PASS） | `--archived` PASS（0 条 MODIFIED / 0 丢段，2 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -118,3 +118,14 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+
+### 归档后 — 2026-12-12：
+
+- 合并提交：`6ba89e32`（`git merge --no-ff`，五要件指针见提交信息）。
+- 归档提交：`020829b1`（父提交 `6ba89e32`）；归档目录 `openspec/changes/archive/2026-12-12-propose-toast-stack-dec11/`，并入后的 living spec `openspec/specs/ui-design-system/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs propose-toast-stack-dec11`，exit 0）：`Task status: ✓ Complete`；`ui-design-system: update`（`+ 2 added`）；`Totals: + 2, ~ 0, - 0, → 0`；`Change 'propose-toast-stack-dec11' archived as '2026-12-12-propose-toast-stack-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-propose-toast-stack-dec11：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 合并 master 的冲突解决：`scripts/acceptance/COVERAGE.md` 是自动生成表，合并 master（table-selection 等新增场景）与本分支（119s 改名）后冲突，按唯一真源 `node scripts/acceptance/coverage.mjs` 重新生成（354 场景 / 310 item）；`src/main.ts`、`src/style.css`、`docs/backlog.md` 各自非重叠区域自动合并。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 `ui-design-system`，无新建 living spec）。
