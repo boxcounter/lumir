@@ -3335,6 +3335,16 @@ body {
 .vault-add-plus {
   color: var(--text-3);
 }
+/* 常驻键位提示行（统一导航合同）：与大纲 / 键位面板 / 快速打开的提示行同口径——浮层底部、顶边细线、
+   --text-3 小字、不收缩。 */
+.lumir-vault-keys {
+  flex: 0 0 auto;
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-3) var(--sp-4) 0;
+  border-top: 1px solid var(--border-soft);
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
 /* eink：选中行（当前项与键盘游标同底色）的前景要覆盖行内各自写了颜色的次级元素
    ——含 ✓ 槽位（.vault-dot，平时是 accent 色）。M291 起 `--sel-text` = 正文黑字、
    `--sel` = 明度带；`--hover` 压过选中底色的组合同样可读。 */
