@@ -1234,10 +1234,8 @@ function collapseShapeForComposition(view: EditorView): void {
 /** cell 矩形 / 组合形状与 cell 内的输入入口（ADR 0009；tasks 6.1b / 6.3 / 6.4 / 6.5）。Prec.highest：先于 CM 自己的
  *  paste / cut / dragstart / drop 处理器（它们直接 dispatch、不经过 beforeinput）与 pasteURLAsLink。只装 md 模式。 */
 const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
-  keydown: (event, view) => {
-    if (event.keyCode === 229) collapseShapeForComposition(view);
-    return false;
-  },
+  // keydown 229 挂点已删（design §14 R2-P1-1 / 真机 cancel FAIL 根因：Shift/Control/⌘⇧+数字 的 keydown 229 在无组合时误触收拢）。
+  // 收拢改在 compositionstart 时（single-row handler / 多行 filter 改写 observer 的 "input" 删除）。
   compositionstart: (_event, view) => {
     collapseShapeForComposition(view);
     return false;
@@ -4018,11 +4016,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       }));
       if (session === active) {
         const before = view.state.doc;
-        view.dispatch({ changes: specs, userEvent: "input.rewrite", annotations: appRewrite.of(true) });
+        // 改名对账不记撤销史（design §14 R2-P2-3）：⌘Z 绝不能撤掉与磁盘已改名保持一致的内存改写。
+        view.dispatch({ changes: specs, userEvent: "input.rewrite", annotations: [appRewrite.of(true), Transaction.addToHistory.of(false)] });
         return view.state.doc !== before;
       }
       // 后台会话：只换代它的 state（与 reloadSession / remapSessionPaths 的既有分岔同形）。
-      const update = session.state.update({ changes: specs, userEvent: "input.rewrite", annotations: appRewrite.of(true) });
+      const update = session.state.update({ changes: specs, userEvent: "input.rewrite", annotations: [appRewrite.of(true), Transaction.addToHistory.of(false)] });
       if (!update.docChanged) return false;
       session.state = update.state;
       setSessionDirty(session, update.state.doc.toString() !== session.cleanDoc);
