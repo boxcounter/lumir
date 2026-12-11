@@ -2186,7 +2186,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     return entry.kind !== "active" && entry.kind !== "file";
   }
 
-  /** 让条目对应的控件出现在 DOM 里（必要时切 provider / 展开「高级」），返回要聚焦的元素。 */
+  /** 让条目对应的控件出现在 DOM 里（必要时切 provider；Wire 在「高级」里时先展开），返回要聚焦的元素。 */
   function revealEntry(entry: FieldErrorEntry): HTMLElement | null {
     if (draft === null) return null;
     const ensureProvider = (id: string, expandAdvanced: boolean): void => {
@@ -2208,7 +2208,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
         ensureProvider(entry.providerId, false);
         return card.querySelector<HTMLElement>("#lumir-set-api-key");
       case "baseUrl":
-        ensureProvider(entry.providerId, true);
+        // Base URL 在基础区（change propose-provider-base-url-visible-dec11），不必展开「高级」。
+        ensureProvider(entry.providerId, false);
         return card.querySelector<HTMLElement>("#lumir-set-base-url");
       case "wireApi":
         ensureProvider(entry.providerId, true);
