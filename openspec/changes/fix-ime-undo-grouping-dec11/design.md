@@ -18,7 +18,7 @@ lastEvent && lastEvent.changes && !lastEvent.changes.empty && event.changes &&
 - **E（空撤销步，L501 前置判据）**：拼音提交的事务序是 `insertCompositionText s/h/i`（首拍 `.compose.start` 起事件、其后 `.compose` 并入）→ `deleteCompositionText`（并入、把事件 ChangeSet 合成到空）→ `insertFromComposition 是`（L501 `!lastEvent.changes.empty` 为假，另起事件）。于是 done 栈里多出一个空事件，真机 t=17449 的 undo `doc:false, changes:[]` 即它。
 - **F（组合并入无关步骤，L507 无条件并入）**：组合首拍若落在 compositionend 之后（view L5334 已清 `compositionFirstChange`），userEvent 是精确 `input.type.compose`；L507 对其**无条件并入**前一个事件，不查时间 / 相邻 / joinToEvent。实验 F：`abc` 后 10 分钟来这条回读，被并入 `abc`。
 
-Lumir 自己的 `joinToEvent`（master `src/editor.ts:2674-2677`，329fda90）只对 `.compose.start` 返回 false，管不到 L507 的旁路、也管不到 L501 的空事件短路。
+Lumir 自己的 `joinToEvent`（master 的 `sessionJoinToEvent`，`src/ime-collapse-session.ts:181-184`，源自 329fda90）只对 `.compose.start` 返回 false，管不到 L507 的旁路、也管不到 L501 的空事件短路。
 
 ## 2. 机制选型：命令层（选定）vs history 层
 
@@ -70,7 +70,7 @@ L507 只对**精确** `input.type.compose`（不等于 `.compose.start`）无条
 
 ## 7. 不经组合的整句插入（Chatterfly / 听写）
 
-整句 `insertText` / `insertReplacementText` 不走 composition，无组合事件、无空步，CM 按其 `input.type` 路径并组，本就是一个撤销步。合同只补一条显式条款（一个撤销步、不开启组合会话、分组与现状相同），并加一条验收：**先采一条原生 trace 确定 Chatterfly / 听写的事件路径**（是整句 insertText 还是流式 marked text 组合），再按实测路径写场景。
+整句 `insertText` / `insertReplacementText` 不走 composition，无组合事件、无空步，CM 按其 `input.type` 路径并组，本就是一个撤销步。合同只补一条显式条款（一个撤销步、不开启组合会话、分组与现状相同）。原生事件路径已厘清（2026-12-11，lead 转 Alex 更正）：Chatterfly **键盘键入**是正常组合路径（266g-run2 记录，与系统拼音同款 compositionstart → insertCompositionText → deleteCompositionText → insertFromComposition → compositionend）；Chatterfly **语音整句上屏**（insertText）未记录、Alex 同意不在本 change 原生验收范围，该条款只留合成层合同。
 
 ## 8. 不在 compositionstart 派发
 
@@ -79,7 +79,7 @@ L507 只对**精确** `input.type.compose`（不等于 `.compose.start`）无条
 ## 9. 范围与依赖
 
 - **范围**：命令层方案天然覆盖 md 与 code 两种模式（二者共享 history 扩展），故撤销条款落在 `keymap-commands`「撤销与重做」；组合侧条款落在 `editor-live-preview`。
-- **依赖**：无代码依赖（不复用 table-selection change 的 session / joinToEvent / settle；F 改标依赖的是 master 已有的 329fda90 `joinToEvent`，`src/editor.ts:2674-2677`，不改写）。有一条**语义交叠**：F 改标与矩形会话（`imeCollapseSession`，`src/ime-collapse-session.ts`）对精确 `input.type.compose` 的处理交叠，改标在矩形会话活跃时 MUST 不生效（§4），无论哪一个 change 后合并，后合并方负责补一条两者共存的单测。另有一个文件级接触点：`composition-settle.ts` 的 `CompositionSettleConsumer` 类型联合（master 是 `"lists" | "link-suggest" | "skill-menu"`，本 change 与 table-selection change 各加一个 consumer 字符串），是合并顺序层面小改动。
+- **依赖**：无代码依赖（不复用 table-selection change 的 session / joinToEvent / settle；F 改标依赖的是 master 已有的 329fda90 `joinToEvent`（现为 `src/ime-collapse-session.ts` 的 `sessionJoinToEvent`），不改写）。有一条**语义交叠**：F 改标与矩形会话（`imeCollapseSession`，`src/ime-collapse-session.ts`）对精确 `input.type.compose` 的处理交叠，改标在矩形会话活跃时 MUST 不生效（§4），无论哪一个 change 后合并，后合并方负责补一条两者共存的单测。另有一个文件级接触点：`composition-settle.ts` 的 `CompositionSettleConsumer` 类型联合（master 已是 `"lists" | "link-suggest" | "skill-menu" | "selection-shape" | "rect-ime" | "url-title"`，table-selection change 加了后三个；本 change 再加 `"linear-ime"`），是合并顺序层面小改动。
 
 ## 10. 测试与验收
 
