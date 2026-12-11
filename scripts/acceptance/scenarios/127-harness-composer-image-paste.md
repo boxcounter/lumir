@@ -82,16 +82,13 @@ steps:
   - name: 等卡片出现（落盘 + 插卡 + 缩略图 load 后元信息行带宽高的状态驱动等待）
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp · 480×320/"]
+      has: ["/Image 1 · 480×320/"]
     timeoutMs: 30000
     expect:
-      - label: composer 出现图片卡片（元信息行从文件名开始、无 image · 前缀）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
-      - label: ⑥ 元信息行补出宽高「文件名 · W×H」（M449 口径；合成图 = 480×320。判据搬到了
-          **composer 卡面**——恢复路径的 transcript 卡改由缩略图按钮承担可访问名（change
-          add-harness-image-click-view-dec08），元信息行的 AX 可读性未在本批重验，见本场景末
-          「判据为什么这样写」）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp · 480×320/" }
+      - label: composer 出现图片卡片（元信息行 = Image 1 · W×H，文件名不上屏）
+        ax: { has: "/Image 1 · 480×320/" }
+      - label: ⑥ 元信息行补出宽高「Image 1 · W×H」（合成图 = 480×320；判据搬到了 composer 卡面）
+        ax: { has: "/Image 1 · 480×320/" }
       - label: 纯文本段落未被图片粘贴冲掉（② 两不串台）
         ax: { has: "txtprobe-plain" }
       - label: 附件落 harness 侧 vault 目录（目录名 = 预置注册表 id acc-img，恰好一份）
@@ -195,15 +192,15 @@ steps:
     expect:
       - label: ⑥ 恢复后 transcript 重建出源消息的后段文本（只可能来自恢复出来的历史）
         ax: { has: "imgmark-b" }
-      - label: ⑥ 图片卡片按发送时块序还原（卡片元信息行在 transcript 里；引用名与发送前一致）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
+      - label: ⑥ 图片卡片按发送时块序还原（元信息行 Image 1 · W×H 在 transcript 里；与发送前一致）
+        ax: { has: "/Image 1 · 480×320/" }
       - label: ⑥ 前后两段问题均按块序保留
         ax: { has: "txtprobe-plain" }
       - shot: 03-恢复后-带图消息
 
   - name: 恢复路径的宽高补记（M449）在真机 AX 面**不可观测**——如实登记，不做断言
     do: note
-    text: "恢复后 transcript 图片卡的缩略图是原生 button（change add-harness-image-click-view-dec08）：可访问名「图片 N：name」由该按钮承担，元信息行 W×H 是否进 AX 未在改版后重跑确认。该补记的机器判据 = ① composer 卡面的 W×H（本场景贴图步已断言）② 单测 tests/unit/harness-composer.test.ts 的恢复路径补记用例。"
+    text: "恢复后 transcript 图片卡的缩略图是原生 button：可访问名「Image N」由该按钮承担（change propose-image-card-label-dec11，不含文件名）。该补记的机器判据 = ① composer 卡面的 W×H（本场景贴图步已断言）② 单测 tests/unit/harness-composer.test.ts 的恢复路径补记用例。"
 ---
 
 # 127-harness-composer-image-paste —— composer 贴图全链路（change harness-composer-image-paste）
@@ -214,8 +211,8 @@ design §9 验收面的 ①②③④⑥ 四条（⑤ 能力闸在场景 128，�
 各自的配置前提不同，拆场景是刻意的）：
 
 1. **① 粘贴落 harness 侧 + 卡片**：合成 png 经 ⌘V（cgevent 真键盘事件）贴进 composer →
-   图片卡片出现在 composer（元信息行**从文件名开始**、无 `image ·` 前缀——Alex 2026-10-10
-   裁决），字节落 `<隔离配置>/harness/attachments/acc-img/`（acc-img 是本场景预置的注册表
+   图片卡片出现在 composer（元信息行 = `Image N · W×H`，文件名不上屏——change
+   propose-image-card-label-dec11），字节落 `<隔离配置>/harness/attachments/acc-img/`（acc-img 是本场景预置的注册表
    id——附件目录名 = vault 稳定 id，M433 分层裁决），内容寻址命名（`bytes.nameHash` 钉
    「文件名哈希 = 落盘字节 sha256 前 16 位」），且 **vault 根目录零改动**（贴图前后对比：
    根 mtime 未推进）。
@@ -247,10 +244,9 @@ design §9 验收面的 ①②③④⑥ 四条（⑤ 能力闸在场景 128，�
   贴图前后比对（`mtimeUnchangedSince`）：根下**任何**新增/删除都会推进根 mtime，故这条比只看
   `pasted-*.webp` 更强，且对「基线之前就存在的残留」免疫。
 - **⑥ 恢复后宽高补记的判据搬到 composer 卡面（M489 修正的 oracle 换面）**：M449 的补记发生在
-  恢复路径的卡片上（元信息行首帧只显文件名，缩略图 `<img>` load 后由 `naturalWidth/Height`
-  补出 `· W×H`）。M489 定判据时 transcript 卡是 `role=img` 的 AX 叶子（可访问名只有
-  「图片 N：name」，W×H 文本不进 AX）；change add-harness-image-click-view-dec08 把整卡改成
-  `role=group`、可访问名改由缩略图按钮承担，元信息行是否重新进 AX **未在改版后真机重跑确认**。
+  恢复路径的卡片上（元信息行首帧只显 `Image N`，缩略图 `<img>` load 后由 `naturalWidth/Height`
+  补出 `· W×H`）。change add-harness-image-click-view-dec08 把整卡改成 `role=group`、可访问名改由
+  缩略图按钮承担（change propose-image-card-label-dec11 起读屏名为 `Image N`，不含文件名）。
   该补记的机器判据因此仍取 **composer 卡面**（合成图 480×320，贴图步 `waitFor` + `ax.has`）与单测
   `tests/unit/harness-composer.test.ts`，恢复面本身仍由「前后文本 + 引用名 + 发送时块序」三条覆盖。
 - **覆盖边界（如实登记）**：⑤（能力闸的 toast / 卡片错误态 / 会话不推进）在场景 128；

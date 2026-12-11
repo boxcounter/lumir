@@ -14,7 +14,7 @@ const PROVIDERS = standardProviders();
 //   2. **两张图**：编号徽标按位序 `1` / `2`（只数图片块）。
 //   3. **`@` 插入引用**：点 `@` → 光标处插入 `Image 1`。
 //   4. **移除重编**：移除第一张 → 余图编号变 `1`（无空号）。
-//   5. **transcript 态**：卡片可访问名含编号（D447 改形 `图片 {n}：{name}`），徽标在场。
+//   5. **transcript 态**：卡片可访问名是 `Image {n}`（D447 两列同形，不含文件名），徽标在场。
 //
 // 行为层（真 WKWebView 剪贴板 / 光标落点）归验收套件（场景 148 / 149）；这里钉结构、计算属性
 // 与渲染。
@@ -137,10 +137,10 @@ test("composer 态：图片卡片带编号徽标 1、@ 插入引用钮、既有 
   await expect(actions.locator(".lumir-hp-qc-at")).toHaveCount(1);
   await expect(actions.locator(".lumir-hp-qc-at")).toHaveAttribute("aria-label", "插入图片引用");
   await expect(actions.locator(".lumir-hp-qc-x")).toHaveCount(1);
-  // 既有 × 的读屏名未变（D371）。
-  await expect(actions.locator(".lumir-hp-qc-x")).toHaveAttribute("aria-label", "移除摘录");
-  // 元信息行保持 M440 口径（从文件名开始、无 image · 前缀）。
-  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`${WRITTEN.name} · ${WRITTEN.width}×${WRITTEN.height}`);
+  // × 的读屏名是图片专用文案 D1156（change propose-image-card-label-dec11），不再复用 D371。
+  await expect(actions.locator(".lumir-hp-qc-x")).toHaveAttribute("aria-label", "移除图片");
+  // 元信息行是 `Image N · W×H`（编号 + 宽高，文件名不上屏）。
+  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
 
 });
 
@@ -167,16 +167,42 @@ test("@ 插入引用：点击在光标处插入 Image N（N = 该卡编号）", 
   await expect(page.locator(".lumir-hp-composer")).toContainText("Image 1");
 });
 
-test("移除后位序重编：移除第一张，余图徽标变 1（无空号）", async ({ page }) => {
+test("文字行固定英文：en 界面下 Image N · W×H 与 zh 界面逐字相同，且与 @ 插入文本一致", async ({ page }) => {
+  await stubTauri(page, { ...VAULT, config: { language: "en" } });
+  await stubHarness(page, { snapshot: EMPTY_STATE });
+  await page.goto("/");
+  await page.locator('.ft-row[title="harness-note.md"]').click();
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await pasteImage(page);
+  const card = page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard");
+  await expect(card).toHaveCount(1);
+  // 文字行与读屏名都是固定英文（两列同形），与 zh 界面（composer 态测试断言）逐字相同。
+  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
+  await expect(card.locator(".lumir-hp-qc-thumb")).toHaveAccessibleName("Image 1");
+  // @ 插入文本与文字行的 Image N 前缀逐字一致。
+  await card.locator(".lumir-hp-qc-at").click();
+  await expect(page.locator(".lumir-hp-composer")).toContainText("Image 1");
+});
+
+test("移除后位序重编：移除第一张，余图徽标 / 文字行 / 读屏名同步变 1（无空号）", async ({ page }) => {
   await openPanel(page, { empty: true });
   await pasteImage(page);
   await pasteImage(page, [137, 80, 78, 72]);
 
   const cards = page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard");
   await expect(cards).toHaveCount(2);
+  // 重编前：第二张卡的文字行 / 读屏名 / 徽标都是 2。
+  await expect(cards.nth(1).locator(".lumir-hp-qc-src")).toHaveText(`Image 2 · ${WRITTEN.width}×${WRITTEN.height}`);
+  await expect(cards.nth(1).locator(".lumir-hp-qc-thumb")).toHaveAccessibleName("Image 2");
   await cards.nth(0).locator(".lumir-hp-qc-x").click();
-  await expect(page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard")).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard .lumir-hp-qc-ord")).toHaveText("1");
+  const remaining = page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard");
+  await expect(remaining).toHaveCount(1);
+  // 重编后：剩余那张卡的徽标 / 文字行 / 读屏名一起变 1（change propose-image-card-label-dec11 的
+  // 删除重编同步；MUST NOT 出现「徽标是 1、文字行还写 Image 2」）。
+  await expect(remaining.locator(".lumir-hp-qc-ord")).toHaveText("1");
+  await expect(remaining.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
+  await expect(remaining.locator(".lumir-hp-qc-thumb")).toHaveAccessibleName("Image 1");
 });
 
 test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽标在场", async ({ page }) => {
@@ -185,7 +211,7 @@ test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽�
   await expect(card).toHaveCount(1);
   // change add-harness-image-click-view-dec08：整卡 role=group，可访问名（D447）由缩略图按钮承担。
   await expect(card).toHaveAttribute("role", "group");
-  await expect(card.locator(".lumir-hp-qc-thumb")).toHaveAccessibleName(`图片 1：${WRITTEN.name}`);
+  await expect(card.locator(".lumir-hp-qc-thumb")).toHaveAccessibleName("Image 1");
   await expect(card.locator(".lumir-hp-qc-ord")).toHaveText("1");
   const badge = card.locator(".lumir-hp-qc-ord");
   const metrics = await card.evaluate((el) => {

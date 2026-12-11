@@ -1357,10 +1357,10 @@ const COPY_TABLE = {
   // 图片卡片（change harness-composer-image-paste，design §6/§8；编号形态见 change
   // composer-image-mention design §8）：D445 = 能力闸拒绝 toast（发送被挡下、卡片标错误态；
   // `{model}` 由后端 param 代入）；D446 = 缩略图读回失败 toast（`{reason}`）；D447 = 图片卡片的
-  // 可访问名（`{n}` 是编号、`{name}` 是内容寻址文件名——M454 起含编号，读屏也能听到人的指代把手）；
-  // D448–D450 = harness 落盘链路人话出口（无有效 vault / 目录创建失败 / 非法附件名）。消费点全在
-  // src/harness-panel.ts（send / loadImageThumb / createImageCardEl），code → D-code 映射在上方
-  // ERROR_COPY。
+  // 可访问名与文字行编号文字（`Image {n}` 两列同形——固定英文，与 @ 插入文本、投递标签逐字一致；
+  // 内容寻址文件名不进任何界面面，change propose-image-card-label-dec11）；D448–D450 = harness 落盘
+  // 链路人话出口（无有效 vault / 目录创建失败 / 非法附件名）。消费点全在 src/harness-panel.ts
+  // （send / loadImageThumb / createImageCardEl），code → D-code 映射在上方 ERROR_COPY。
   D445: {
     zh: "当前模型 {model} 不支持图片输入：请移除图片卡片后再发送，或切换到支持图片的模型",
     en: "Model {model} doesn't accept images. Remove the image cards and send again, or switch to a vision-capable model.",
@@ -1370,8 +1370,8 @@ const COPY_TABLE = {
     en: "Couldn't load the image thumbnail: {reason}",
   },
   D447: {
-    zh: "图片 {n}：{name}",
-    en: "Image {n}: {name}",
+    zh: "Image {n}",
+    en: "Image {n}",
   },
   D448: {
     zh: "图片未保存：请先打开一个 vault 再粘贴图片",
@@ -3320,6 +3320,10 @@ const COPY_TABLE = {
   // D725 供添加表单 / 编辑表单头 / 只读预设字段使用；列表 rail 只有 176px，完整标签会把 provider id
   // 也挤成省略号（实测 local-lab 45/70）。行的 aria-label 仍用完整标签。
   D1155: { zh: "兼容端点", en: "Compatible" },
+  // D1156：图片卡 × 移除钮读屏名（change propose-image-card-label-dec11）。仅用于 composer 图片卡；
+  // 引用卡与消息摘录卡的 × 仍用 D371（「移除摘录」/ "Remove quote"）。× 钮没有可见文字标签（可见的是
+  // × 字形），读屏名按界面语言，不适用 D447 的固定英文口径。
+  D1156: { zh: "移除图片", en: "Remove image" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

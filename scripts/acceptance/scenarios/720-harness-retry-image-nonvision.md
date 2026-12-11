@@ -38,7 +38,7 @@ steps:
   - name: 等图片卡片
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 320×240/"]
     timeoutMs: 30000
   - name: 发送（mock 不挡图；fixture 首条是网络失败）
     do: key

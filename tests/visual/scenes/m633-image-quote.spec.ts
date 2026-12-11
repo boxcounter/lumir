@@ -332,12 +332,11 @@ test("svg 引用走栅格化成功路径（M666）：卡片是位图内容寻址
   const composer = page.locator(".lumir-hp-composer");
   const imageCard = composer.locator(".lumir-hp-imgcard");
   await expect(imageCard).toHaveCount(1);
-  // 卡片引用的是**位图**内容寻址名（桩名的形态就是真后端的落盘形态 pasted-<hash16>.webp）——
-  // 栅格化的产出走既有链路，卡片上不出现 svg 名、也不出现 SVG 字节（MUST NOT 原样存 SVG）。
-  await expect(imageCard.locator(".lumir-hp-qc-src")).toContainText(
-    "pasted-633ab12cd34ef567.webp",
-  );
+  // 栅格化的产出走既有链路：文字行是编号 + 宽高（Image N · W×H），不出现 svg 名、内容寻址名
+  // 也不出现 SVG 字节（MUST NOT 原样存 SVG）。
+  await expect(imageCard.locator(".lumir-hp-qc-src")).toHaveText("Image 1 · 1×1");
   await expect(imageCard.locator(".lumir-hp-qc-src")).not.toContainText(".svg");
+  await expect(imageCard.locator(".lumir-hp-qc-src")).not.toContainText("pasted-633ab12cd34ef567.webp");
   // 缩略图照常读回（与位图同一路径），来源仍只落 hover title。
   await expect(imageCard.locator(".lumir-hp-qc-thumb")).toHaveAttribute("title", LOGO);
   // 写请求带的是**源** MIME：栅格化在后端（前端只搬运字节与 MIME，格式面不在这里分叉）。

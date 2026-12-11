@@ -76,7 +76,7 @@ steps:
   - name: 等图 A 卡片出现（落盘 + 插卡的状态驱动等待）
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 480×320/"]
     timeoutMs: 30000
     expect:
       - label: composer 图片卡片带 `@` 插入引用钮（D457 读屏名，恒显）
@@ -98,7 +98,7 @@ steps:
   - name: 等图 B 卡片出现（两张图片卡片，各带一个 `@` 钮）
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 2 · 300×300/"]
     timeoutMs: 30000
     expect:
       - label: 两张图片卡片各自带 `@` 钮（恰好两个）
@@ -139,7 +139,7 @@ steps:
     do: settle
     expect:
       - geom: { target: { role: AXButton, name: "插入图片引用", nth: 0 }, minWidth: 28, minHeight: 28 }
-      - geom: { target: { role: AXButton, name: "移除摘录", nth: 0 }, minWidth: 28, minHeight: 28 }
+      - geom: { target: { role: AXButton, name: "移除图片", nth: 0 }, minWidth: 28, minHeight: 28 }
       - shot: 01a-图A边缘点击前
 
   - name: ① 真实指针点图 A @ 的左缘透明区（CGEvent mode=1，非 AXPress）→ 光标处插入 `Image 1`
@@ -177,8 +177,8 @@ steps:
     expect:
       - label: ① `@` 在光标处插入 `Image 2`（与图 B 的编号一致）
         ax: { has: "Image 2" }
-      - label: 悬浮/恒显两钮都在（@ 与既有 ×；× 读屏名 D371 未变）
-        ax: { has: "/AXButton \\(移除摘录\\)/" }
+      - label: 悬浮/恒显两钮都在（@ 与既有 ×；× 读屏名 D1156（移除图片））
+        ax: { has: "/AXButton \\(移除图片\\)/" }
       - shot: 01-composer-两图带编号与@钮
 
   - name: 发送（composer = [段落 qrefmark, 图 A, 段 tag-Image 1Image 2, 图 B, 空段]）
@@ -194,9 +194,9 @@ steps:
       - label: 回答渲染（含图消息真实发出、回合完成）
         ax: { has: "验收回答：图片已收到。" }
       - label: ① transcript 图 A 的可访问名含编号 1（编号 = 卡片徽标）
-        ax: { has: "/图片 1：pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: ① transcript 图 B 的可访问名含编号 2（与投递标签同源，一处真源）
-        ax: { has: "/图片 2：pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/AXButton \\(Image 2\\)/" }
       - label: ② 留存图片 part 带结构化标签字段 `lumir_label` = Image 1
         file: { path: "env:harness/sessions/acc-img/*.jsonl", has: '"lumir_label":"Image 1"' }
       - label: ② 留存图片 part 带结构化标签字段 `lumir_label` = Image 2
@@ -267,9 +267,9 @@ steps:
     timeoutMs: 15000
     expect:
       - label: ③ 恢复后图 A 卡片编号仍为 1（与发送时一致，位序规则重建）
-        ax: { has: "/图片 1：pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: ③ 恢复后图 B 卡片编号仍为 2
-        ax: { has: "/图片 2：pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/AXButton \\(Image 2\\)/" }
       - label: ③ 恢复出的正文不出现多余标签行（正文里的 `Image N` 只来自用户 @ 插入的原话）
         ax: { not: "/AXStaticText = \"Image 1\"/" }
       - shot: 03-恢复后编号
@@ -277,7 +277,7 @@ steps:
   - name: ④ 回 composer 新起一条消息：贴两张图后移除第一张，余图位序重编为 1
       （`@` 钮重启后在 composer 态；composer 此刻为空）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么|qrefmark|pasted-" }
+    target: { role: AXTextArea, name: "问点什么|qrefmark|Image 1" }
   - name: 剪贴板置合成 png C（seed 9）
     do: clipboardImage
     synth: { width: 260, height: 260, seed: 9 }
@@ -289,7 +289,7 @@ steps:
   - name: 等图 C 卡片
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 260×260/"]
     timeoutMs: 30000
   - name: 剪贴板置合成 png D（seed 10）
     do: clipboardImage
@@ -313,9 +313,9 @@ steps:
     target: { role: AXTextArea, name: ".*", nth: 1 }
     dy: 6
     wheel: true
-  - name: ④ 真实指针点第一张图 × 的左缘透明区（CGEvent mode=1；D371 是图片卡与引用卡共用读屏名）
+  - name: ④ 真实指针点第一张图 × 的左缘透明区（CGEvent mode=1；D1156 是图片专用读屏名（引用卡仍用 D371））
     do: doubleClick
-    target: { role: AXButton, name: "移除摘录", nth: 0 }
+    target: { role: AXButton, name: "移除图片", nth: 0 }
     mode: 1
     dx: 0.04
     dy: 0.5
@@ -331,7 +331,7 @@ steps:
   - name: ④ 点余图的 `@` 钮——它的编号应即时重编为 1（无空号）
       （dy 0.94 落文本区，中心点会落在卡片上）
     do: clickInNode
-    target: { role: AXTextArea, name: "问点什么|qrefmark|pasted-" }
+    target: { role: AXTextArea, name: "问点什么|qrefmark|Image 1" }
     dy: 0.94
   - name: 点唯一的 `@` 钮
     do: click
@@ -355,10 +355,10 @@ design §10 的真机验收面 ①②③④（⑤ 引用卡片 / 消息摘录卡
 
 1. **① 编号与 `@` 引用**：贴两张图 → composer 每张图片卡片带一个 `@`「插入引用」钮（D457，
    恒显）；点某张的 `@` → 在**当前光标处**插入该图编号的引用文本 `Image N`（N 与该卡当前编号一致）。
-   发送后 transcript 图片卡的可访问名是 `图片 {n}：{name}`（D447 含编号形态）——真机可读的编号读数。
+   发送后 transcript 图片卡的可访问名是 `Image {n}`（D447 两列同形，不含文件名）——真机可读的编号读数。
 2. **② 投递同源 + 留存形态**：该轮 `llm_request` 留存里图片 part 带结构化字段 `lumir_label`
    （= `Image N`），**文本面不含标签行**（标签是结构化字段，不是正文），且**无 base64**
-   （引用进留存、展开只在 wire）。留存的 `lumir_label` 与 transcript 的 `图片 {n}：` 同源
+   （引用进留存、展开只在 wire）。留存的 `lumir_label` 与 transcript 的 `Image {n}` 同源
    （都来自 `imageOrdinals` 的同一份计算）。
 3. **③ 恢复一致**：重启（内存会话真丢弃）→ 会话浮层恢复 → 各图片卡片编号与发送时一致
    （位序规则确定性重建，无编号字段持久化），恢复出的正文不出现多余标签行。
@@ -383,7 +383,7 @@ design §10 的真机验收面 ①②③④（⑤ 引用卡片 / 消息摘录卡
   全程配 `recordEditor` + `editor.unchangedSince` 守卫，把「素材落在 composer、编辑器逐字节未变」
   钉成断言。
 - **编号读数的两面（如实登记）**：transcript 图片卡 `role="group"` 的缩略图按钮可访问名
-  `图片 {n}：{name}` 是 AX 稳定形态（change add-harness-image-click-view-dec08 前是卡自身的
+  `Image {n}` 是 AX 稳定形态（change add-harness-image-click-view-dec08 前是卡自身的
   `role="img"` 名，文本断言口径不变），用来钉「卡片编号」；composer 态的序号徽标（缩略图角上的裸数字）
   是图上的视觉读数、AX 无稳定形态，**不进机器判据**（归视觉场景 `tests/visual/scenes/m454-...` 与 Alex 手感）。
 - **② 的文本面无标签行判据（M523 收紧）**：断言留存里不存在**恰为 `Image N` 的 text part**

@@ -6,7 +6,7 @@
 #   ② 跨文字与图片的选区 → 引用卡片 + 图片块两张卡片（一个 ⌘Z 全撤）。
 #   ③ 一次 ⌘Z 撤掉整次引用（结构编辑步 = 撤销步）。
 # 判据的可读面：composer 图片卡片的编号徽标是裸数字（AX 无稳定形态），因此编号读数落在
-# transcript 的 `图片 1：<name>`（D447 含编号形态）与留存的 `lumir_label` 上（同源派生）。
+# transcript 的 `Image 1`（D447 含编号形态）与留存的 `lumir_label` 上（同源派生）。
 # ④（M666，change svg-image-quote-oct24）：svg 引用走**栅格化成功路径**——写入口把 SVG 渲成
 #    位图后走既有 png→WebP 链路，卡片拿到的是 `pasted-<hash16>.webp`（M662 那条 D585 失败面
 #    只留给真正不支持的类型，如 gif）。M662 时代本段断言的是「svg 引用失败 + D586 留痕」，
@@ -70,8 +70,8 @@ steps:
     expect:
       - label: harness pane 自动分栏打开（D368 分隔条在位）
         ax: { has: "分隔条" }
-      - label: composer 出现图片卡片（内容寻址名 + 元信息行）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
+      - label: composer 出现图片卡片（编号 Image 1 + 元信息行）
+        ax: { has: "/Image 1 · 96×32/" }
       - label: 图片卡片带 @ 插入引用钮（与粘贴图片同一形态，D457）
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
       - shot: 02-图片卡入composer
@@ -92,8 +92,8 @@ steps:
       has: ["验收回答：图片已收到。"]
     timeoutMs: 30000
     expect:
-      - label: transcript 图片卡的可访问名含编号 1（卡片徽标与投递标签同源）
-        ax: { has: "/图片 1：pasted-[0-9a-f]{16}\\.webp/" }
+      - label: transcript 图片卡的可访问名是 Image 1（卡片徽标与投递标签同源）
+        ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: 留存图片 part 带结构化标签 `lumir_label` = Image 1
         file: { path: "env:harness/sessions/acc-img-quote/*.jsonl", has: '"lumir_label":"Image 1"' }
       - label: 留存图片 part 是 harness 附件引用（不是 data URL）
@@ -134,8 +134,10 @@ steps:
     do: click
     target: { role: AXButton, name: "摘录到对话" }
     expect:
-      - label: composer 出现两张卡片（引用卡片 + 图片块，各带 × 移除钮 = D371 同文案）
-        ax: { count: { pattern: "/AXButton \\(移除摘录\\)/", exact: 2 } }
+      - label: composer 出现两张卡片（引用卡片 + 图片块，× 分别为「移除摘录」与「移除图片」）
+        ax: { count: { pattern: "/AXButton \\(移除摘录\\)/", exact: 1 } }
+      - label: 图片卡的 × 钮是图片专用文案（D1156「移除图片」，不复用引用卡的 D371）
+        ax: { count: { pattern: "/AXButton \\(移除图片\\)/", exact: 1 } }
       - label: 引用卡片带出处行（文档名 · 最近一级标题）
         ax: { has: "image-quote-note.md · 图片摘录验收" }
       - label: 摘录原文含图片源码（选区的真实覆盖：卡片角标「含 1 张图片」的数据源）
@@ -151,6 +153,8 @@ steps:
     expect:
       - label: 两张卡片同时撤掉（卡片 + 图片块是一个撤销步）
         ax: { count: { pattern: "/AXButton \\(移除摘录\\)/", exact: 0 } }
+      - label: 图片块的 × 一并撤掉（移除图片 count 归零）
+        ax: { count: { pattern: "/AXButton \\(移除图片\\)/", exact: 0 } }
       - label: 图片块的 @ 钮一并消失（图片块随整次引用撤掉）
         ax: { count: { pattern: "/AXButton \\(插入图片引用\\)/", exact: 0 } }
       - shot: 06-一次撤销后
@@ -188,8 +192,8 @@ steps:
     expect:
       # 不能只匹配任意 pasted-*.webp：transcript 里还留着第一步的位图卡，异步 SVG 转码尚未
       # 回包时也能假绿；120×60 只来自本步 SVG 产物，能作为新 composer 卡已提交的正见证。
-      - label: composer 出现图片卡片，名字是内容寻址的 webp（栅格化产物——MUST NOT 是 svg 名）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp · 120×60/" }
+      - label: composer 出现图片卡片（栅格化产物——文字行 Image 1 · 120×60，MUST NOT 是 svg 名）
+        ax: { has: "/Image 1 · 120×60/" }
       - label: 图片卡片带 @ 插入引用钮（与位图引用同一形态）
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
       - label: 成功路径不产失败留痕（D586 状态行不出现——它是持久的，缺席是稳态读数）
@@ -245,7 +249,7 @@ change add-image-quote-to-chat 的两条入口与一条结构性承诺；M662 �
   留作历史、不再适用于本场景。
 - **编号读数落在两处**：composer 的序号徽标是图上的裸数字（AX 无稳定形态，归视觉场景
   `m633-image-quote.spec.ts` 与 Alex 手感）；可判的编号读数 = transcript 卡片的
-  `图片 1：<name>`（D447）与留存的 `lumir_label`——两者同源（`imageOrdinals` 的派生读数）。
+  `Image 1`（D447）与留存的 `lumir_label`——两者同源（`imageOrdinals` 的派生读数）。
 - **「无 vault 源路径」只对悬停引用这条判**：跨图选区的引用正文**刻意保留**图片源码
   （`![[…]]` 是失锚前缀校验的逐字依据，design §5），那条消息里出现文件名是诚实上下文，
   不是本能力的来源字段泄漏。
