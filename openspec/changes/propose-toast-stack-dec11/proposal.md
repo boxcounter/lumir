@@ -96,13 +96,17 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
+| implemented | 是（分支内，未合并） | 分支 `impl-toast-stack-dec11`，实现提交 `bcdb7345`、`f5da9c61`、`5bc48aa7`（门禁在 `5bc48aa7` 上跑；其后只改本文件的节点 2 记录） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `scripts/gate.sh visual`（含 quick）在 `5bc48aa7` 上：`GATE RESULT: 16/16 PASS（SKIP 0）`，退出码 0；日志 `/tmp/gate-visual-impl-toast-2.log`。首轮 `15/16 PASS`：`visual-regression` 判红 3 条，归因见下 |
+| native PASS | 否 | 真机验收场景 `992-toast-stack-two-sticky` 只写不跑（本轮不操作真机）；119、230b 已回扫未改，未真机复验 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+
+首轮 visual-regression 的 3 条红按四类归因：
+- `persistence-health-nov23` 的 V9、V10（Tab 到常驻提示关闭钮）：**产品缺陷**（本 change 自己引入）。harness pane 的堆叠容器建在面板 `attachTo` 之前，DOM 序（即 Tab 序）早于面板内容。修法：容器改为 `attachTo` 之后创建，两条转绿，复跑全量 16/16。
+- `editing-oracle` 的「正文 IME 大文档：解析未完成时组合结束走有界恢复并最终补回 marker」：**环境 INVALID**（不计产品 FAIL）。该用例断言解析耗时，首轮时机器同时在跑另外三条视觉门禁（同时存在 4 份 visual-regression 日志）；单独重跑 3 次（`--repeat-each=3`）全绿，复跑全量绿。与提示条无关（用例里没有提示条）。
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
 归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
