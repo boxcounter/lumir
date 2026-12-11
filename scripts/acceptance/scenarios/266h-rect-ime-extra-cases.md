@@ -50,7 +50,7 @@ steps:
       - label: 提交后左上格为「是」、第二格清空、备注不变
         file:
           path: "env:acceptance/editor-witness/rect-ime-h-empty-commit.jsonl"
-          jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n| 是 |  | 甲 |\n| cx | d | 乙 |\n" }
+          jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n| 是 |  | 甲 |\n| cx | d | 乙 |\n", head: 65, anchor: 65 }
       - shot: 01-全空矩形提交后
   - name: P1 ⌘Z 一次
     do: key

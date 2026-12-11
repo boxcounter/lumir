@@ -549,6 +549,48 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
       .toEqual({ doc: RDOC3, anchor: before.anchor, head: before.head, depth: before.depth });
   });
 
+  // --- 全空矩形提交（退路 ChangeSet 合成重放）：提交后折叠光标在「是」末尾（S14C-R5-P3-2）------------------
+  const EDOC = "| a | b | c |\n| --- | --- | --- |\n|  |  | 甲 |\n";
+  const ECOMMIT = "| a | b | c |\n| --- | --- | --- |\n| 是 |  | 甲 |\n";
+
+  test("全空矩形提交（退路重放）：提交后折叠光标在「是」末尾、一次 ⌘Z 回原文与空矩形", async ({ page }) => {
+    await openDoc(page, EDOC);
+    await page.evaluate(([a, h]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.focus();
+      view.dispatch({ selection: { anchor: a, head: h }, userEvent: "select" });
+    }, [EDOC.indexOf("|  |  |") + 1, EDOC.indexOf("|  |  |") + 4] as const);
+    await page.waitForTimeout(60);
+    const before = await histSnap(page);
+    // compositionstart → 空矩形收拢只改选区（无字节）；「shi」首拍与提交相隔 >500ms，会话拆成多事件 → 退路 ChangeSet 合成重放。
+    const collapsed = await page.evaluate(async () => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const Tr = view.state.update({}).constructor;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      const doc = view.state.doc.toString();
+      const at = view.state.selection.main.head;
+      // 首拍回读「shi」（与收拢相隔 >500ms）
+      view.dispatch({ changes: { from: at, insert: "shi" }, selection: { anchor: at + 3 }, userEvent: "input.type.compose.start", annotations: Tr.time.of(Date.now() + 1000) });
+      // 提交「是」（deleteCompositionText 删掉 marked text，再 insertFromComposition），再隔 >500ms
+      view.dispatch({ changes: { from: at, to: at + 3 }, selection: { anchor: at }, userEvent: "input.type.compose", annotations: Tr.time.of(Date.now() + 2000) });
+      view.dispatch({ changes: { from: at, insert: "是" }, selection: { anchor: at + 1 }, userEvent: "input.type.compose", annotations: Tr.time.of(Date.now() + 2001) });
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
+      await new Promise((r) => setTimeout(r, 250));
+      return doc;
+    });
+    expect(collapsed).toBe(EDOC);
+    const after = await histSnap(page);
+    expect(after.doc).toBe(ECOMMIT);
+    expect(after.head).toBe(ECOMMIT.indexOf("是") + 1);
+    expect(after.anchor).toBe(after.head);
+    expect(after.depth).toBe(before.depth + 1);
+    await page.keyboard.press("Meta+z");
+    await page.waitForTimeout(80);
+    const undone = await histSnap(page);
+    expect({ doc: undone.doc, anchor: undone.anchor, head: undone.head, depth: undone.depth })
+      .toEqual({ doc: EDOC, anchor: before.anchor, head: before.head, depth: before.depth });
+  });
+
   for (const variant of [
     { id: "deleteCompositionText 后 compositionend.data = marked text", endData: "shi", del: "native" },
     { id: "deleteCompositionText 后 compositionend.data = 空串", endData: "", del: "native" },

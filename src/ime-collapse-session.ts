@@ -314,7 +314,10 @@ export function settleImeCollapse(view: SettleView): "none" | "cancel" | "commit
     return "fallback";
   }
   const replayChanges = fallbackReplayChanges(session, composition);
-  const replaySelection = finalSelection.map(replayChanges.invert(view.state.doc), 1);
+  // finalSelection 已在「重放后文档」坐标里（重放把 preDoc+改名 重建成提交后文档，两者同构），
+  // 直接作新选区即可。旧实现把它 map 回「preDoc+改名」坐标再交给 update 的 selection（新文档坐标），
+  // 双重映射把折叠光标落在提交文本之前（S14C-R5-P3-2 真机：空矩形提交 head 停在「是」前）。
+  const replaySelection = finalSelection;
   view.dispatch(view.state.update({
     changes: replayChanges,
     selection: replaySelection,

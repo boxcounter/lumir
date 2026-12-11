@@ -151,6 +151,21 @@ test("PROBE-5c（组合形状）Esc 取消：收拢 + marked text 删除后文�
   assert.equal(undoDepth(v.state), d0);
 });
 
+test("PROBE-5d（全空矩形退路重放）提交后折叠光标在提交文本末尾（不在其前）", () => {
+  // 全空矩形收拢只改选区（无字节）；pinyin 的 2400ms 间隔让会话拆成多事件 → 退路 ChangeSet 合成重放。
+  // 重放后光标必须落在「是」之后（S14C-R5-P3-2：真机空矩形提交 head 停在「是」前）。
+  const D = HEAD + "|  |  | 甲 |\n";
+  const v = fakeView(mk(D, 45, 48));
+  handlerCollapse(v);
+  assert.equal(v.state.doc.toString(), D, "全空矩形收拢不产生字节");
+  pinyin(v, v.state.selection.main.head, "是");
+  assert.equal(settleImeCollapse(v), "fallback");
+  const doc = v.state.doc.toString();
+  assert.equal(doc, HEAD + "| 是 |  | 甲 |\n");
+  assert.equal(v.state.selection.main.head, doc.indexOf("是") + 1, "重放后折叠光标应在「是」末尾");
+  assert.equal(v.state.selection.main.empty, true);
+});
+
 test("PROBE-6（S14C-P2-2）非 compositionstart 的 input（换行）不开启会话", () => {
   const D = HEAD + "| cx | d | 甲 |\n| ef | g | 乙 |\n";
   const g = D.indexOf("| g |") + 2;
