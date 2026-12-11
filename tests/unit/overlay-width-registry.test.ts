@@ -333,7 +333,8 @@ test("浮层宽度注册表与源码双向对齐，且各档声明实际成立",
   );
 });
 
-test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {  const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
+test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {
+  const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
   assert.deepEqual(
     detected,
     [

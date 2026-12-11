@@ -90,9 +90,10 @@ steps:
 ## 断言口径
 
 - 焦点判据走 `ax.focused` 的 `{ role, name }` 形态（`focusedRoleReading`，M678）：AX 里恰有一个 focused
-  节点，且角色是 `AXLink`、名称是链接文本「示例站点」。harness 面板的外链锚在真机 AX 里渲染成
-  `AXLink (示例站点) URL: … actions=[AXPress]`（见 152 场景 AX dump）。
+  节点，且角色是 `AXLink`、名称是该链接的 URL（`https://example.com/std/z`）——`ax.focused` 的 name 取
+  nodeName（title > label > value），标准外链的 title 是 URL，不是链接文本「示例站点」。harness 面板的外链锚在真机 AX
+  里渲染成 `AXLink (示例站点) URL: … actions=[AXPress]`（见 152 场景 AX dump）。
 - 菜单判据沿用 12m 的键盘路径口径：读屏名「链接操作」+「在浏览器打开」项；只读面无「编辑链接」。
-- Tab 次数是 DOM 顺序的标定值（composer → 发送钮 → 段落裸 URL → 表格 cell URL → 标准「示例站点」）。
+- Tab 次数是 DOM 顺序的标定值：transcript 在 composer 之前，DOM 序为「示例站点」→ 复制消息钮 → composer，故从 composer 起按 ⇧Tab × 2 落到该外链。
   该标定以真机 AX 的 focused 读数为准，若产品 DOM 增删可聚焦元素会漂——`focused: { role, name }` 会把
   漂移判红而不是静默假绿。
