@@ -118,6 +118,39 @@ test("PROBE-5（多行矩形）compositionstart observer 的 'input' 删除被�
   assert.equal(undoDepth(v.state), d0);
 });
 
+test("PROBE-5b（组合形状）段落选进表格：observer 'input' 删除被中和、handler 收拢（线性部分删除 + 吸附行清空）后提交一次撤销", () => {
+  const D = "前文甲乙\n\n| a | b |\n| --- | --- |\n| c | d |\n";
+  const a = D.indexOf("乙"), h = D.indexOf("c") + 1;
+  const v = fakeView(mk(D, a, h));
+  const d0 = undoDepth(v.state);
+  // CM compositionstart observer 派发的 "input" 删除：组合形状上被 filter 中和（返回 []，文档不变）。
+  v.dispatch({ changes: [{ from: a, to: h }], userEvent: "input", annotations: [tm()] });
+  assert.equal(v.state.doc.toString(), D, "observer 的多行线性范围整体删除必须被中和，不落地");
+  assert.equal(imeCollapseSession(v.state), null, "中和后不开启会话");
+  // 收拢由 compositionstart handler 完成：线性部分「乙」删除、被吸附的表头行 + 第一数据行清空。
+  handlerCollapse(v);
+  assert.equal(v.state.doc.toString(), "前文甲\n\n|  |  |\n| --- | --- |\n|  |  |\n");
+  pinyin(v, v.state.selection.main.head, "是");
+  settleImeCollapse(v);
+  assert.equal(v.state.doc.toString(), "前文甲是\n\n|  |  |\n| --- | --- |\n|  |  |\n");
+  undo(v);
+  assert.equal(v.state.doc.toString(), D, "一次 undo 回原文与组合形状");
+  assert.equal(undoDepth(v.state), d0);
+});
+
+test("PROBE-5c（组合形状）Esc 取消：收拢 + marked text 删除后文档与组合形状回到组合前", () => {
+  const D = "前文甲乙\n\n| a | b |\n| --- | --- |\n| c | d |\n";
+  const a = D.indexOf("乙"), h = D.indexOf("c") + 1;
+  const v = fakeView(mk(D, a, h));
+  const d0 = undoDepth(v.state);
+  handlerCollapse(v);
+  assert.equal(v.state.doc.toString(), "前文甲\n\n|  |  |\n| --- | --- |\n|  |  |\n");
+  pinyin(v, v.state.selection.main.head, null);
+  assert.equal(settleImeCollapse(v), "cancel");
+  assert.equal(v.state.doc.toString(), D, "取消后回原文与组合形状");
+  assert.equal(undoDepth(v.state), d0);
+});
+
 test("PROBE-6（S14C-P2-2）非 compositionstart 的 input（换行）不开启会话", () => {
   const D = HEAD + "| cx | d | 甲 |\n| ef | g | 乙 |\n";
   const g = D.indexOf("| g |") + 2;
