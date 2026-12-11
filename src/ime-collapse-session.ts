@@ -306,14 +306,32 @@ export function settleImeCollapse(view: SettleView): "none" | "cancel" | "commit
   // 退路：合成重放成单条。
   logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放"); // i18n-exempt: log
   const finalSelection = view.state.selection;
+  // 预校验（S14C-R6-P3-1）：重放必须能把「preDoc + 改名」重建为当前提交后文档；否则放弃重放、保留提交态。
+  // rename 与组合 cell 重叠时 replayChanges 长度/坐标失配（ChangeSet map / compose / apply 抛「Mismatched change set lengths」），
+  // 提前放弃，不让 undoMarked 之后的 dispatch 抛错。
+  let expectedStart: Text | null = null;
+  let replayChanges: ChangeSet | null = null;
+  try {
+    expectedStart = renamesInPreDoc(session, composition).apply(session.preDoc);
+    replayChanges = fallbackReplayChanges(session, composition);
+    if (!replayChanges.apply(expectedStart).eq(view.state.doc)) {
+      expectedStart = null;
+      replayChanges = null;
+    }
+  } catch {
+    expectedStart = null;
+    replayChanges = null;
+  }
+  if (expectedStart === null || replayChanges === null) {
+    logImeCollapseDiagnostic("退路重放预校验失败：重放后文档与提交后文档不符，放弃重放、保留提交态"); // i18n-exempt: log
+    return "fallback";
+  }
   undoMarked(view, session.sessionId);
-  // 起点校验：撤回到的文档必须等于「preDoc + 改名」，否则放弃重放（不派发、不写坏文档，S14C-P1-2）。
-  const expectedStart = renamesInPreDoc(session, composition).apply(session.preDoc);
+  // 起点校验（S14C-P1-2）：撤回到的文档必须等于「preDoc + 改名」，否则放弃重放。
   if (!view.state.doc.eq(expectedStart)) {
     logImeCollapseDiagnostic("退路起点校验失败：文档与预期不符，放弃重放"); // i18n-exempt: log
     return "fallback";
   }
-  const replayChanges = fallbackReplayChanges(session, composition);
   // finalSelection 已在「重放后文档」坐标里（重放把 preDoc+改名 重建成提交后文档，两者同构），
   // 直接作新选区即可。旧实现把它 map 回「preDoc+改名」坐标再交给 update 的 selection（新文档坐标），
   // 双重映射把折叠光标落在提交文本之前（S14C-R5-P3-2 真机：空矩形提交 head 停在「是」前）。

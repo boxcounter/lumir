@@ -166,6 +166,25 @@ test("PROBE-5d（全空矩形退路重放）提交后折叠光标在提交文本
   assert.equal(v.state.selection.main.empty, true);
 });
 
+test("PROBE-5e（全空矩形退路重放）改名对账与提交文本重叠：不抛错、保留提交态、落诊断（S14C-R6-P3-1）", () => {
+  // 改名对账（input.rewrite + addToHistory:false）与提交文本「是」重叠：退路重放坐标失配（ChangeSet 长度不匹配会抛错）。
+  // 预校验须在 undoMarked 之前放弃重放、保留提交态，不抛错。
+  const D = HEAD + "|  |  | 甲 |\n";
+  const v = fakeView(mk(D, 45, 48));
+  handlerCollapse(v);
+  const at = v.state.selection.main.head;
+  pinyin(v, at, "是");
+  const diags: string[] = [];
+  setImeCollapseDiagnostic((m) => diags.push(m));
+  v.dispatch({ changes: { from: at, to: at + 1, insert: "改" }, userEvent: "input.rewrite", annotations: [Transaction.addToHistory.of(false)] });
+  const committed = v.state.doc.toString();
+  assert.equal(committed, HEAD + "| 改 |  | 甲 |\n", "改名对账把「是」改成「改」");
+  assert.equal(settleImeCollapse(v), "fallback");
+  setImeCollapseDiagnostic(() => {});
+  assert.equal(v.state.doc.toString(), committed, "退路重放放弃后文档保持提交态");
+  assert.ok(diags.some((m) => m.includes("退路重放预校验失败")), "应落预校验失败诊断：" + JSON.stringify(diags));
+});
+
 test("PROBE-6（S14C-P2-2）非 compositionstart 的 input（换行）不开启会话", () => {
   const D = HEAD + "| cx | d | 甲 |\n| ef | g | 乙 |\n";
   const g = D.indexOf("| g |") + 2;
