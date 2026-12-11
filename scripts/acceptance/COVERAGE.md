@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：356
+- 场景：357
 - 验收项（不同 item 编号）：310
-- 分档：core 39 / full 301 / bundle 5 / evidence 11（full 批 = 全部 356 个，含其余各档）
+- 分档：core 39 / full 302 / bundle 5 / evidence 11（full 批 = 全部 357 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -73,7 +73,7 @@
 | 37 | `37-heading-hierarchy` | 标题六级阶梯（稿 A）真机呈现：H1–H6 全部渲染、编辑器源码不动、文档零写盘 | full |
 | 38 | `38-content-width-controls` | 设置 + modeline 阅读栏宽：原生滑块合并写 config.json、文档零写盘、重启保持 | full |
 | 39 | `39-titlebar-identity` | 标题栏产品标识块：版本号与 tauri.conf.json 逐字节一致、窄窗 ≈520px 退让 modeline、标识块上拖拽窗口成立、三主题截图 | core |
-| 40 | `40-table-fullscreen-view` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件 | full |
+| 40 | `40-table-fullscreen-view`<br>`40l-snapshot-links-dec11` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件<br>表格全屏快照里的链接：外链弹菜单（遮罩不收、无编辑项）、Esc 分层关闭、内部链接先收遮罩再就地跟随 | full<br>full |
 | 41 | `41-editable-non-md-files` | 非 md 文本文件满 pane 且无旧栏宽手柄——键入 / dirty / ⌘S 落盘 / 撤销收窄，外部修改走同一组冲突双逃生口 | full |
 | 42 | `42-non-md-edit-guardrails` | 非 md 可编辑的护栏矩阵——二进制仍「暂不支持预览」、非 UTF-8 打开即拒、文本类不受牵连 | core |
 | 43 | `43-list-tab-indent` | 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型 + 有序编号按受影响组重排）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原 | full |
