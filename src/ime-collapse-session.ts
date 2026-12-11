@@ -67,7 +67,7 @@ export const imeCollapseSessionField = StateField.define<ImeCollapseSession | nu
       return { ...value, edits: [...value.edits, { beat: true, changes: tr.changes }] };
     }
     // 外来改文档事务（trustedLoad / backupRestore / undo / redo / Lumir 命令）：直接放弃、不判定。
-    reportImeCollapseDiagnostic("会话期间出现外来改文档事务，放弃会话（userEvent=" + (tr.annotation(Transaction.userEvent) ?? "<none>") + "）");
+    reportImeCollapseDiagnostic("会话期间出现外来改文档事务，放弃会话（userEvent=" + (tr.annotation(Transaction.userEvent) ?? "<none>") + "）"); // i18n-exempt: log
     return null;
   },
 });
@@ -213,7 +213,7 @@ export function imeCollapseFilter(): Extension {
       if (shape.kind !== "linear") {
         const plan = collapsePlanForState(state);
         if (plan !== null) {
-          logImeCollapseDiagnostic("首拍回读兜底收拢（compositionstart 收拢未发生）");
+          logImeCollapseDiagnostic("首拍回读兜底收拢（compositionstart 收拢未发生）"); // i18n-exempt: log
           const rebasedBeat = tr.changes.map(plan.changes);
           const changes = plan.changes.compose(rebasedBeat);
           const selection = EditorSelection.single(rebasedBeat.mapPos(plan.selection.main.head, 1));

@@ -49,7 +49,7 @@ import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
-import { scheduleCompositionSettle } from "./composition-settle";
+import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
 import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
 import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
 import { cellOfChange, escapeCellValue, escapedPipeSpanAt, expandEscapedPipe, parseCellBlock, planCellBlockPaste, planInCellChange, planShapeEdit, rectEdit, shapeClipboard } from "./rect-edit";
@@ -64,6 +64,7 @@ import {
   imeCollapseHistoryExtender,
   imeCollapseFilter,
   imeCollapseSession,
+  imeCollapseSessionField,
   isCancelSession,
   logImeCollapseDiagnostic,
   sessionJoinToEvent,
@@ -1137,27 +1138,25 @@ const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
 /** IME 收拢会话的结算（design.md §14.2 (c)）：会话状态在 `src/ime-collapse-session.ts` 的 StateField 里（替换 WeakMap），
  *  收拢事务的 effect 开启、setState 换文档天然清掉。结算在组合结算完成后跑一次，按结果判（先取消后提交，DS14-R3-P3-1）：
  *
- *  - 取消：组合净改动（经改名变基）为空 → while (undoDepth > depthBefore) undo()，再恢复矩形选区（经改名映射，DS14-R3-P1-1）。
+ *  - 取消：组合净改动（经改名变基）为空 → 先关会话、while (undoDepth > depthBefore) undo()、再恢复矩形选区（经改名映射，DS14-R3-P1-1）。
  *  - 提交：undoDepth − depthBefore == 1（单个事件覆盖整个会话）→ 只 recordSelectionAfterEdit（redo 落提交后折叠光标，DS14-P2-2）。
- *    否则退路 ChangeSet 合成重放（collapse + 净改动 在 preDoc + 改名 坐标下合成单条 ChangeSet，isolateHistory full），并落诊断。 */
+ *    否则退路 ChangeSet 合成重放（collapse + 净改动 在 preDoc + 改名 坐标下合成单条 ChangeSet，isolateHistory full），并落诊断。
+ *
+ *  结算只在「组合已结束」的路径被调用（compositionend 结算 / 结算超时放弃分支），不判断 view.compositionStarted——
+ *  放弃分支回调本函数即是「结算超时仍需判定」（DS14-R2-P2-3）；切标签的同步调用在 `activate` 里自行先判 composing。 */
 function settleImeCollapse(view: EditorView): void {
   const session = imeCollapseSession(view.state);
   if (session === null) return;
-  // 组合仍在进行（结算超时 / compositionend 缺失）：放弃会话、不判定，落诊断（§14.2 直接放弃）。
-  if (view.compositionStarted) {
-    logImeCollapseDiagnostic("结算时组合仍在进行，放弃会话");
-    view.dispatch({ effects: closeImeCollapseSession.of(null) });
-    return;
-  }
   const composition = settleComposition(session);
   if (isCancelSession(composition)) {
-    // 取消：撤回收拢与组合拍（绝不撤到 depthBefore 之下——外来改文档直接放弃会话、改名 addToHistory:false，只有会话事件能压在其上）。
+    // 取消：先关会话（undo 事务带 filter:false、不进 transactionFilter，但 field update 仍会把它当外来改文档放弃——
+    // 先关避免误诊与提前清空）；再撤回收拢与组合拍（绝不撤到 depthBefore 之下——外来改文档直接放弃会话、
+    // 改名 addToHistory:false，只有会话事件能压在其上）。
+    view.dispatch({ effects: closeImeCollapseSession.of(null) });
     while (undoDepth(view.state) > session.depthBefore && undo(view)) { /* noop */ }
     const expected = cancelRestoreSelection(session, composition);
     if (!view.state.selection.eq(expected)) {
-      view.dispatch({ selection: expected, effects: closeImeCollapseSession.of(null), annotations: [Transaction.addToHistory.of(false)] });
-    } else {
-      view.dispatch({ effects: closeImeCollapseSession.of(null) });
+      view.dispatch({ selection: expected, annotations: [Transaction.addToHistory.of(false)] });
     }
     return;
   }
@@ -1168,17 +1167,27 @@ function settleImeCollapse(view: EditorView): void {
     return;
   }
   // 退路：全空矩形 / 首拍间隔 ≥500ms 等让会话拆成多个事件，合成重放成单条（DS14-P1-2 / DS14-P2-2）。
-  logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放");
+  logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放"); // i18n-exempt: log
   const finalSelection = view.state.selection;
+  view.dispatch({ effects: closeImeCollapseSession.of(null) });
   while (undoDepth(view.state) > session.depthBefore && undo(view)) { /* noop */ }
+  // 撤销后文档 = preDoc + 改名（改名 addToHistory:false、不进事件、撤销后仍在），正是重放 ChangeSet 的起点文档；
+  // finalSelection 在最终文档坐标，经重放 ChangeSet 的逆映射回起点坐标，dispatch 再经重放映射回最终光标。
+  const replayChanges = fallbackReplayChanges(session, composition);
+  const replaySelection = finalSelection.map(replayChanges.invert(view.state.doc), 1);
   view.dispatch({
-    changes: fallbackReplayChanges(session, composition),
-    selection: finalSelection,
-    effects: closeImeCollapseSession.of(null),
+    changes: replayChanges,
+    selection: replaySelection,
     annotations: [rectEdit.of(true), isolateHistory.of("full")],
     userEvent: "input.type.compose",
   });
   recordSelectionAfterEdit(view);
+}
+
+/** 排一次 IME 收拢会话结算：等 pending 回读清空后只跑一次判定；DOM 断开 / 结算超时的放弃分支同样回调结算（DS14-R2-P2-3）。 */
+function scheduleImeCollapseSettle(view: EditorView): void {
+  if (imeCollapseSession(view.state) === null) return;
+  scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view), 0, () => settleImeCollapse(view));
 }
 
 /** 单行矩形上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（tasks 6.5，
@@ -1207,14 +1216,21 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
   // keydown 229 挂点已删（design §14 R2-P1-1 / 真机 cancel FAIL 根因：Shift/Control/⌘⇧+数字 的 keydown 229 在无组合时误触收拢）。
   // 收拢改在 compositionstart 时（single-row handler / 多行 filter 改写 observer 的 "input" 删除）。
   compositionstart: (_event, view) => {
+    // 先取消上一次 compositionend 排下的结算（避免新组合期间旧结算回调结算了新会话），再收拢。
+    cancelCompositionSettle(view, "rect-ime");
     collapseShapeForComposition(view);
     return false;
   },
   compositionend: (_event, view) => {
     // 收拢会话在组合结算完成后收尾（判提交 / 取消只看结算时的文档，见 settleImeCollapse）；结算等 CM 回读完最终文本，
     // 原生输入法删 marked text 的回读晚于 compositionend 到达时同样覆盖。
-    const session = imeCollapses.get(view);
-    if (session !== undefined) scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view, session));
+    scheduleImeCollapseSettle(view);
+    return false;
+  },
+  blur: (_event, view) => {
+    // 组合中失焦（§14.2 blur 结束条件）：WebKit 通常先提交 marked text 再 blur，但 compositionend 可能不到（DS14-P1-1），
+    // 排一次结算——DOM 断开 / 结算超时的放弃分支同样回调结算。
+    scheduleImeCollapseSettle(view);
     return false;
   },
   copy: (event, view) => {
@@ -2810,9 +2826,15 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           selectionNormalization.view,
           Prec.highest(selectionNormalization.entry),
           selectionPaintExtensions,
+          // IME 收拢会话（design §14）：会话 StateField（生命周期）+ transactionExtender（(a) 选区回读排除）。
+          imeCollapseSessionField,
+          EditorState.transactionExtender.of(imeCollapseHistoryExtender),
           // 事务层兜底（ADR 0009 Decision 4，tasks 6.1a）：起点形状含 cell 矩形 / 组合时，碰到所涉表又不带 rectEdit 的写入整次拒收；
           // 用户发起的才给一句说明（推迟到本次 dispatch 之外），程序化写入静默。
           rectEditGuard(() => queueMicrotask(() => tableEditNotice?.(t("D1167")))),
+          // (e) 多行矩形 / 组合形状的收拢改写（§14.2）：注册在 rectEditGuard 之后 → 事务过滤器逆序执行、本 filter 先跑，
+          // 兜底路径的 compose.start 改写要先于 rectEditGuard 的拒收，改写的组合拍带 rectEdit 因此被豁免。
+          imeCollapseFilter(),
           tableInputHandlers,
         ]
       : [CM_SELECTION_LAYER, ...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
@@ -3141,10 +3163,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // - 撤销史**逐会话独立**（M149）：history 是 StateField，每个 state 自带一份栈；
         //   切标签走 view.setState，栈跟着 state 走，切回来仍能撤销。
         history({
-          // compose.start 不与之前的普通输入并组：一次 undo 必须回到这段组合之前，
-          // 而不是连用户刚输入的列表 marker 一起撤掉；后续 compose 仍由 CM 无条件并组。
-          joinToEvent: (tr, adjacent) =>
-            adjacent && tr.annotation(Transaction.userEvent) !== "input.type.compose.start",
+          // 会话感知并组（design §14.2 (b)）：IME 收拢会话里的收拢 + 组合回读恒并成一个事件；普通事务保留 329fda90 语义——
+          // compose.start 不与之前的普通输入并组，一次 undo 必须回到这段组合之前，而不是连用户刚输入的列表 marker 一起撤掉；
+          // 后续 compose 仍由 CM 无条件并组。
+          joinToEvent: sessionJoinToEvent,
         }),
         // 选区自绘（M285，缺陷修复）：`drawSelection()` 让选区与光标由 CM 自己的 state 画在
         // `.cm-selectionLayer` / `.cm-cursorLayer` 上，**不再走浏览器原生选区**。修的是这么一条
@@ -3598,6 +3620,16 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       if (effects.length > 0) active.state = active.state.update({ effects }).state;
     }
     closeLinkSuggestion(view);
+    // 组合中切标签（§14.2 切标签结束条件）：先结算旧会话的收拢会话，否则 (a)(b)(d) 挂在旧 state 上、切回来仍生效。
+    // WebKit 通常在 blur 时已提交 marked text、回读已落地，直接按结果判；组合仍进行（程序化切标签、无 blur）时放弃会话、不判定。
+    if (imeCollapseSession(view.state) !== null) {
+      if (view.compositionStarted) {
+        logImeCollapseDiagnostic("切标签时组合仍进行，放弃会话"); // i18n-exempt: log
+        view.dispatch({ effects: closeImeCollapseSession.of(null) });
+      } else {
+        settleImeCollapse(view);
+      }
+    }
     active = session;
     syncProjection();
     readyPath = session.path;
