@@ -9,6 +9,7 @@ import { history, undoDepth } from "@codemirror/commands";
 import { createLinearComposeTracking, linearComposeFilter, resetLinearComposeTracking, settleLinearCompose } from "../../src/ime-linear-compose.ts";
 import { imeCollapseSessionField, openImeCollapseSession, sessionJoinToEvent } from "../../src/ime-collapse-session.ts";
 import { setComposing } from "../../src/selection-normalize.ts";
+import { rectEdit } from "../../src/rect-edit.ts";
 
 const S = (a: number, h?: number) => EditorSelection.single(a, h);
 let T = 1_000_000;
@@ -124,8 +125,9 @@ test("多行线性选区取消恢复（观察者先删）：CM observer 先以 i
   const tracking = createLinearComposeTracking();
   let st = EditorState.create({ doc: "line one\nline two", extensions: [history({ joinToEvent: lumirJoin }), linearComposeFilter(tracking)], selection: S(5, 13) });
   const d0 = undoDepth(st);
+  // 生产顺序（评审 r1-delta IUG-D-P2-1）：插件 observer 复位先于 CM 内建 observer 删除执行。
   resetLinearComposeTracking(tracking);
-  // CM compositionstart observer 先以 userEvent "input" 删掉跨行选区 [5,13) = "one\nline"（无 selection spec）。
+  // CM compositionstart observer 再以 userEvent "input" 删掉跨行选区 [5,13) = "one\nline"（无 selection spec）。
   st = st.update({ changes: { from: 5, to: 13 }, userEvent: "input", annotations: [tm()] }).state;
   assert.equal(st.doc.toString(), "line  two", "观察者删除后跨行选区被删");
   // 反向必红判据：观察者删除这一拍就被捕获为被替换选区（旧实现不捕获 → 下面 settle 返回 null、文字不恢复）。
@@ -164,5 +166,20 @@ test("P3-1：改标保留 Transaction.time / setComposing effect / addToHistory"
   assert.equal(tr.annotation(Transaction.time), myTime, "Transaction.time 保留（不重加 Date.now）");
   assert.equal(tr.annotation(Transaction.addToHistory), false, "addToHistory 保留");
   assert.ok(tr.effects.some((e) => e.is(setComposing)), "setComposing effect 保留");
+});
+
+test("P3-1 反向必红：带已知注解（rectEdit）的精确 .compose 不改标、原样放行", () => {
+  const tracking = createLinearComposeTracking();
+  const st0 = EditorState.create({ doc: "hello", extensions: [history({ joinToEvent: lumirJoin }), linearComposeFilter(tracking)], selection: S(0) });
+  resetLinearComposeTracking(tracking);
+  // 带 rectEdit 的精确 .compose：不是纯组合回读，改标重建已知注解会丢掉 rectEdit，必须跳过改标。
+  const tr = st0.update({
+    changes: { from: 0, insert: "s" },
+    selection: S(0, 1),
+    userEvent: "input.type.compose",
+    annotations: rectEdit.of(true),
+  });
+  assert.equal(tr.annotation(Transaction.userEvent), "input.type.compose", "带 rectEdit 的精确 .compose 不改标");
+  assert.equal(tr.annotation(rectEdit), true, "rectEdit 注解保留");
 });
 

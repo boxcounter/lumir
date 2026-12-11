@@ -18,10 +18,13 @@
 import { Annotation, EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
 import type { Extension, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { undo } from "@codemirror/commands";
+import { isolateHistory, undo } from "@codemirror/commands";
 import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
-import { imeCollapseSession, isObserverCompositionDelete } from "./ime-collapse-session";
+import { imeCollapseSession, isObserverCompositionDelete, openImeCollapseSession } from "./ime-collapse-session";
 import { selectionShape } from "./selection-shape";
+import { rectEdit } from "./rect-edit";
+import { appRewrite, backupRestore, trustedLoad } from "./editor-annotations";
+import { selectionNormalized } from "./selection-normalize";
 import { collectHistoryTransactions } from "./undo-commands";
 
 /** 一次线性组合的跟踪状态（createEditor 闭包持有，跨会话共享；compositionstart 复位）。 */
@@ -65,6 +68,22 @@ function retagComposeStart(tr: Transaction): TransactionSpec {
   };
 }
 
+/** 改标只作用于「形态确定的组合回读」：事务上若带着任何一个已知注解（isolateHistory / Transaction.remote /
+ *  rectEdit / appRewrite / trustedLoad / backupRestore / selectionNormalized），就跳过改标、原样放行。
+ *  这些注解意味着该事务不是纯组合回读（改名对账、装载、撤销、归一等），改标重建已知注解会丢掉它们
+ *  （评审 r1-delta IUG-D-P3-1）。 */
+function hasBlockedAnnotation(tr: Transaction): boolean {
+  return (
+    tr.annotation(isolateHistory) !== undefined ||
+    tr.annotation(Transaction.remote) !== undefined ||
+    tr.annotation(rectEdit) !== undefined ||
+    tr.annotation(appRewrite) !== undefined ||
+    tr.annotation(trustedLoad) !== undefined ||
+    tr.annotation(backupRestore) !== undefined ||
+    tr.annotation(selectionNormalized) !== undefined
+  );
+}
+
 /** 事务过滤器：F 改标 + 非空选区首拍捕获（两个来源：观察者删除 / 首拍回读）。
  *
  *  P3-2（评审 IUG-P3-2）：过滤器在 `state.update` 期间改写 `tracking`，可能捕获到**未落地**的事务
@@ -73,6 +92,9 @@ function retagComposeStart(tr: Transaction): TransactionSpec {
 export function linearComposeFilter(tracking: LinearComposeTracking): Extension {
   return EditorState.transactionFilter.of((tr) => {
     const ue = tr.annotation(Transaction.userEvent);
+    // 矩形会话的收拢事务带 openImeCollapseSession effect，不是普通线性组合的首拍——跳过（不捕获、不改标）。
+    // 复位移到 domEventObservers 之后（评审 r1-delta IUG-D-P2-1），收拢事务排在复位之后，必须在这里挡住。
+    if (tr.effects.some((e) => e.is(openImeCollapseSession))) return tr;
     // 来源一（多行线性选区）：CM compositionstart observer 先以 userEvent "input" 删掉跨行选区
     //（view dist L5317-5321）。只有线性选区走这条（矩形由 imeCollapseFilter 中和、会话自己处理）。
     // 无原生 trace 时按 REVIEW.md #28 同时处理两种顺序：观察者先删，或首拍回读直接替换（见下）。
@@ -101,8 +123,8 @@ export function linearComposeFilter(tracking: LinearComposeTracking): Extension 
         preSelection: tr.startState.selection,
       };
     }
-    // F 改标：矩形会话外、精确 `.compose` 首拍改标为 `.compose.start`。
-    if (ue === "input.type.compose" && imeCollapseSession(tr.startState) === null) {
+    // F 改标：矩形会话外、无已知注解的精确 `.compose` 首拍改标为 `.compose.start`。
+    if (ue === "input.type.compose" && imeCollapseSession(tr.startState) === null && !hasBlockedAnnotation(tr)) {
       return retagComposeStart(tr);
     }
     return tr;
@@ -133,21 +155,28 @@ function settleLinearComposeInView(view: EditorView, tracking: LinearComposeTrac
   if (trs !== null) view.dispatch(trs);
 }
 
-/** compositionstart 复位 + compositionend 结算（挂进 md 模式）。返回 false 不消费事件。 */
+/** compositionstart 复位（domEventObservers）+ compositionend 结算（domEventHandlers，挂进 md 模式）。
+ *
+ *  复位 MUST 在 `domEventObservers`：插件 observer 排在 CM 内建 observer 之前执行（view dist computeHandlers），
+ *  早于 CM compositionstart observer 派发的跨行删除——若放在 handler 阶段，会被那条删除之后才复位、把捕获清掉
+ *  （评审 r1-delta IUG-D-P2-1）。 */
 export function linearComposeHandlers(tracking: LinearComposeTracking): Extension {
-  return EditorView.domEventHandlers({
-    compositionstart: (_event, view) => {
-      cancelCompositionSettle(view, "linear-ime");
-      resetLinearComposeTracking(tracking);
-      return false;
-    },
-    compositionend: (_event, view) => {
-      scheduleCompositionSettle(view, "linear-ime", () => settleLinearComposeInView(view, tracking), 0, () => {
-        // 放弃分支（DOM 断开 / 结算超时）只清捕获、不派发——不能靠结算后复位把标志卡住。
-        tracking.pendingReplace = null;
-      });
-      return false;
-    },
-  });
+  return [
+    EditorView.domEventObservers({
+      compositionstart: (_event, view) => {
+        cancelCompositionSettle(view, "linear-ime");
+        resetLinearComposeTracking(tracking);
+      },
+    }),
+    EditorView.domEventHandlers({
+      compositionend: (_event, view) => {
+        scheduleCompositionSettle(view, "linear-ime", () => settleLinearComposeInView(view, tracking), 0, () => {
+          // 放弃分支（DOM 断开 / 结算超时）只清捕获、不派发——不能靠结算后复位把标志卡住。
+          tracking.pendingReplace = null;
+        });
+        return false;
+      },
+    }),
+  ];
 }
 
