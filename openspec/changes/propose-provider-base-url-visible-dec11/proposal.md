@@ -40,14 +40,14 @@ Alex 在配置 provider 时发现 Base URL 放在默认折叠的「高级设置�
   - 视觉 `tests/visual/scenes/m734-settings-panel.spec.ts`：`line 1130-1131` 的「Base URL 恢复默认」断言目前先点 `.lumir-set-adv-toggle` 再找 `#lumir-set-base-url`，改为直接找（Base URL 不再藏在折叠区）；`line 499`（wire 下拉仍在高级区）与 `line 526-527`（预设只读仍在高级区）不变。
   - 视觉像素基线 `tests/visual/baselines/m734-settings-panel.spec.ts-snapshots/`：显示 provider 表单的基线（基础区多一个字段、高级区折叠钮文案变化）需重截；基线 `--update` 是人肉裁决点，实现后截图先 Alex 过目再更新（`tests/visual/README.md`）。
 
-## 节点 1：提案评审
+## 节点 1：提案评审（2026-12-11 已裁决）
 
-**裁决点：Base URL 移到基础区的范围**（是否所有预设都移，还是只移 `generic`）。
+Alex 原话：「采纳 A。」（2026-12-11，裁决点「Base URL 移到基础区的范围」选 A：所有预设都把 Base URL 移到基础区）。依 AGENTS.md「已裁决事项不等开工口令」，实现随节点 1 通过后立项。
 
-- 选项 A（推荐）：**所有预设都把 Base URL 移到基础区**。理由：表单布局一致，不出现「为什么这个 provider 有 Base URL 那个没有」；字段本身已按预设给出正确 placeholder/说明（官方预设显示「留空 = 官方地址」，`generic` 显示「必填」），移到基础区即自动正确；官方预设用户要指向代理/网关时也不用先展开高级区。
-- 选项 B：**只把 `generic` 的 Base URL 移到基础区**，`kimi` / `deepseek` / `anthropic` 仍留在高级区。理由：官方预设的 Base URL 极少改，留在折叠区减少基础区噪声。代价：表单字段数按预设不同（布局不统一），spec 表述变条件式，实现略复杂。
+**裁决点：Base URL 移到基础区的范围**（**已裁决：A**）：
 
-推荐 A。若 Alex 选 B，spec 增量把「基础区 SHALL 含 Base URL」改为「`generic` 预设的基础区 SHALL 含 Base URL，其余预设仍留在高级区」，并把本 proposal 的 What Changes 第 1 条相应收窄。
+- 选项 A（已采纳）：**所有预设都把 Base URL 移到基础区**。理由：表单布局一致，不出现「为什么这个 provider 有 Base URL 那个没有」；字段本身已按预设给出正确 placeholder/说明（官方预设显示「留空 = 官方地址」，`generic` 显示「必填」），移到基础区即自动正确；官方预设用户要指向代理/网关时也不用先展开高级区。
+- 选项 B（未采纳）：**只把 `generic` 的 Base URL 移到基础区**，`kimi` / `deepseek` / `anthropic` 仍留在高级区。理由：官方预设的 Base URL 极少改，留在折叠区减少基础区噪声。代价：表单字段数按预设不同（布局不统一），spec 表述变条件式，实现略复杂。
 
 ## 节点 2：归档记录（实现完成后填写）
 
