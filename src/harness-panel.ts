@@ -188,6 +188,7 @@ import type {
 } from "./harness-activity";
 import { createFollowController } from "./harness-scroll-lock";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { isCtrlLineKey } from "./popup-nav";
 import type { FollowState } from "./harness-scroll-lock";
 import {
   applyOverlayPlacement,
@@ -12146,8 +12147,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         return;
       }
     }
-    if (event.ctrlKey && !event.metaKey && !event.altKey &&
-        (event.key.toLowerCase() === "n" || event.key.toLowerCase() === "p")) {
+    if (isCtrlLineKey(event)) {
       closeSkillMenu();
       return;
     }

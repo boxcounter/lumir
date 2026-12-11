@@ -321,3 +321,12 @@ test("不变量矩阵：任何非空候选状态都 armed（不存在「有游�
     }
   }
 });
+
+test("组合期：isComposing 与 keyCode 229（含 WebKit 的 229 且 isComposing=false 确认拍）都不移动游标", () => {
+  // 统一导航合同「组合期」条：master 上 Skill 候选的守卫只看 isComposing，keyCode 229 且 isComposing=false 时 ↓ 仍移动游标。
+  const base = { ctrlKey: false, metaKey: false, altKey: false };
+  assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, isComposing: true }), null);
+  assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, keyCode: 229, isComposing: false }), null);
+  assert.equal(skillMenuNavigationDelta({ key: "n", ...base, ctrlKey: true, keyCode: 229, isComposing: false }), null);
+  assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, keyCode: 40, isComposing: false }), 1, "对照：非组合期照常");
+});

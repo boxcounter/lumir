@@ -330,8 +330,8 @@ test("bindPopupNav：空列表时导航键被消费但不动；解绑后不再�
 
 test("bindFocusLeave：焦点移到宿主之外的节点才被动关闭；relatedTarget 为空或在宿主内不关", () => {
   const fake = fakeHost();
-  const inside = { id: "in" };
-  const outside = { id: "out" };
+  const inside = { id: "in" } as unknown as Node;
+  const outside = { id: "out" } as unknown as Node;
   let left = 0;
   const unbind = bindFocusLeave(
     fake.host as unknown as HTMLElement,

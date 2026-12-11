@@ -79,6 +79,17 @@ export function moveCursor(
   return current;
 }
 
+/**
+ * 「Ctrl+N / Ctrl+P 家族」：只带 Ctrl（⇧ 可有）的 N / P。它们在编辑器与 composer 里是行移动 / 扩选
+ * （`⌃⇧N` 是扩选），候选类在**不把它们当导航消费**时要据此收口——这里是唯一的识别点，浮层模块
+ * MUST NOT 自己写 `key === "n"`。
+ */
+export function isCtrlLineKey(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): boolean {
+  if (!event.ctrlKey || event.metaKey || event.altKey) return false;
+  const key = event.key.toLowerCase();
+  return key === "n" || key === "p";
+}
+
 /** `bindPopupNav` 的浮层侧声明。 */
 export interface PopupNavSpec {
   /** 项数。 */
