@@ -24,6 +24,12 @@ export const WRAP_MAX_LINES = 4;
 export const WRAP_FLOOR_CJK_CHARS = 4;
 /** 可读下限（二）：该列最长不可断单元的宽度，封顶于此（像素）。 */
 export const WRAP_FLOOR_WORD_CAP = 100;
+/**
+ * 文本宽度估计的安全余量（像素，每列加在内边距上）。估计（画布 measureText）与浏览器真实排版之间有
+ * 子像素级偏差，而一个「刚好放得下」的格子只差 0.1px 就会在空格 / CJK 字间折行（真机 WKWebView 的
+ * 「行 1」折成「行」「1」就是这个形态）。1px 覆盖子像素偏差，代价是每列至多多出 1px 留白。
+ */
+export const WRAP_MEASURE_SLACK = 1;
 /** 填满阶段向前找「第一个使总行数下降的宽度」的步长（像素）。 */
 export const WRAP_GROW_STEP = 2;
 /** 填满阶段外层迭代上限（防御）。 */
@@ -52,6 +58,15 @@ export interface WrapInput {
   readonly padding: number;
   /** 一个 CJK 字的宽度（像素），可读下限用。 */
   readonly cjkWidth: number;
+  /**
+   * 各列在**不折行态**下的真实渲染宽（像素，含内边距），由适配层在点击时每列读一次（O(列数)，不逐格读）。
+   * 画布估计的自然宽只是估计：编辑器 grid 的 cell 有 `min-inline-size: 7ch`（窄内容的列因此比文本自然宽
+   * 宽，「行 1」只有约 25px、列却是 7ch + 内边距），字体回退 / 字距 / 子像素取整也会让估计偏小。把真实宽
+   * 当作该列自然宽的下界，「放得下的列宽度 ≥ 它的真实渲染宽」就是结构性的，不依赖估计准不准。
+   */
+  readonly naturalWidths?: readonly number[];
+  /** 估计安全余量，缺省 WRAP_MEASURE_SLACK；单测对账 sim-fill 时置 0。 */
+  readonly slack?: number;
 }
 
 export interface WrapSolution {
@@ -140,6 +155,8 @@ const sum = (xs: readonly number[]): number => xs.reduce((s, x) => s + x, 0);
 
 interface Prepared {
   readonly input: WrapInput;
+  /** 内边距 + 安全余量：全部「内容宽 ↔ 列宽」换算只用这一个量。 */
+  readonly pad: number;
   readonly cols: number;
   /** 各列自然宽的最大值 + 内边距。 */
   readonly max: number[];
@@ -151,6 +168,8 @@ interface Prepared {
 
 function prepare(input: WrapInput): Prepared {
   const cols = input.rows[0]?.length ?? 0;
+  const pad = input.padding + (input.slack ?? WRAP_MEASURE_SLACK);
+  const naturals = input.naturalWidths ?? [];
   const max: number[] = [];
   const floor: number[] = [];
   const data: number[][] = [];
@@ -168,12 +187,12 @@ function prepare(input: WrapInput): Prepared {
       if (r >= input.headerRows) column.push(natural);
     });
     column.sort((a, b) => a - b);
-    const m = widest + input.padding;
+    const m = Math.max(widest + pad, naturals[c] ?? 0);
     max.push(m);
-    floor.push(Math.min(m, Math.max(WRAP_FLOOR_CJK_CHARS * input.cjkWidth, Math.min(longest, WRAP_FLOOR_WORD_CAP)) + input.padding));
+    floor.push(Math.min(m, Math.max(WRAP_FLOOR_CJK_CHARS * input.cjkWidth, Math.min(longest, WRAP_FLOOR_WORD_CAP)) + pad));
     data.push(column);
   }
-  return { input, cols, max, floor, data };
+  return { input, pad, cols, max, floor, data };
 }
 
 /** 数据行自然宽的第 Q 分位（nearest-rank）。数据行 ≥3 时名次不超过 n−1：至少排除最大的一行，
@@ -181,7 +200,7 @@ function prepare(input: WrapInput): Prepared {
 function typicalOf(p: Prepared, c: number): number {
   const column = p.data[c];
   const n = column.length;
-  if (n === 0) return p.max[c] - p.input.padding;
+  if (n === 0) return p.max[c] - p.pad;
   const rank = n >= 3 ? Math.min(Math.ceil(WRAP_QUANTILE * n), n - 1) : n;
   return column[Math.max(0, rank - 1)];
 }
@@ -191,7 +210,7 @@ function totalHeight(p: Prepared, widths: readonly number[]): number {
   let h = 0;
   for (const row of p.input.rows) {
     let m = 1;
-    for (let c = 0; c < p.cols; c++) m = Math.max(m, linesOf(row[c], widths[c] - p.input.padding));
+    for (let c = 0; c < p.cols; c++) m = Math.max(m, linesOf(row[c], widths[c] - p.pad));
     h += m;
   }
   return h;
@@ -199,7 +218,7 @@ function totalHeight(p: Prepared, widths: readonly number[]): number {
 
 /** 二分：使第 c 列所有格子至多折 k 行的最小宽度（在 [floor, max] 内）。 */
 function needFor(p: Prepared, c: number, k: number): number {
-  const ok = (w: number): boolean => p.input.rows.every((row) => linesOf(row[c], w - p.input.padding) <= k);
+  const ok = (w: number): boolean => p.input.rows.every((row) => linesOf(row[c], w - p.pad) <= k);
   let lo = p.floor[c];
   let hi = p.max[c];
   if (!ok(hi)) return hi;
@@ -316,7 +335,8 @@ function growWrapping(
  *
  * 保序是 MUST，可读下限也是 MUST，二者在极端表上会冲突（一列典型宽度很小、却有一个长词把下限顶高，
  * 旁边一列自然宽比这个下限还窄）。先按参考实现的步骤求一遍；结果违序时用 orderedFloors 抬高下限再求
- * 一遍——抬高后的下限仍不低于原下限，代价由「保序 > 填满」承担（表可能略超宽或某列有留白）。
+ * 一遍，仍违序时再把剩余宽度的权重换成随典型宽单调的量——抬高后的下限仍不低于原下限，代价由
+ * 「保序 > 填满」承担（表可能略超宽或某列有留白）。每一遍之后都检查保序，不是只检查第一遍。
  */
 export function solveWrapWidths(input: WrapInput, available: number): WrapSolution {
   const p = prepare(input);
@@ -330,8 +350,8 @@ export function solveWrapWidths(input: WrapInput, available: number): WrapSoluti
   const rawTypical = p.max.map((_, c) => typicalOf(p, c));
   const needs = p.max.map((_, c) => Math.min(p.max[c], needFor(p, c, WRAP_MAX_LINES)));
 
-  const pass = (floor: readonly number[]): number[] => {
-    const typical = p.max.map((m, c) => Math.min(m, Math.max(floor[c], rawTypical[c] + input.padding)));
+  const pass = (floor: readonly number[], byRaw: boolean): number[] => {
+    const typical = p.max.map((m, c) => Math.min(m, Math.max(floor[c], rawTypical[c] + p.pad)));
     const target = capByOrder(
       typical.map((v, c) => Math.max(v, needs[c], floor[c])),
       rawTypical,
@@ -340,13 +360,22 @@ export function solveWrapWidths(input: WrapInput, available: number): WrapSoluti
     if (sum(target) >= W) return shrinkTo(floor, target, W);
     let { w, spare } = growWrapping(p, target, W - sum(target), orderCap(rawTypical));
     if (spare > SPARE_EPS) {
-      const total = sum(typical);
-      w = w.map((v, i) => v + (spare * typical[i]) / total);
+      // 剩余宽度按典型宽度的比例分。参考实现用夹过 [下限, 自然宽] 的典型宽；夹过之后「典型宽小、下限高」的列
+      // 权重反而更大，会把顺序再颠倒一次，第三遍改用未夹的典型宽（随典型宽单调）。
+      const weight = byRaw ? rawTypical.map((v) => v + p.pad) : typical;
+      const total = sum(weight);
+      w = w.map((v, i) => v + (spare * weight[i]) / total);
     }
     return w;
   };
 
-  const plain = pass(p.floor);
-  if (!hasOrderViolation(plain, rawTypical)) return { fits: false, widths: plain };
-  return { fits: false, widths: pass(orderedFloors(p.floor, rawTypical)) };
+  // 三遍，逐遍放宽，直到不违序：①参考实现的步骤；②抬高违序列的下限（保序 > 可读下限的绝对值 > 填满）；
+  // ③在②的基础上，剩余宽度改按随典型宽单调的权重分。②③的结果仍违序时（理论上不会：下限、目标、增量都
+  // 已按典型宽单调）取③，由单测的多种子随机表兜底。
+  const first = pass(p.floor, false);
+  if (!hasOrderViolation(first, rawTypical)) return { fits: false, widths: first };
+  const lifted = orderedFloors(p.floor, rawTypical);
+  const second = pass(lifted, false);
+  if (!hasOrderViolation(second, rawTypical)) return { fits: false, widths: second };
+  return { fits: false, widths: pass(lifted, true) };
 }

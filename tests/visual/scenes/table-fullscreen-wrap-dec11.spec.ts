@@ -42,7 +42,17 @@ const FIRST = (() => {
   return rows.join("\n");
 })();
 
-const SOURCE = ["# 折行场景", "", "前段落。", "", NARROW, "", WIDE, "", FIRST, ""].join("\n");
+/** 真机场景 40w 的宽表形态：第 1 列只有「行 N」（短、含一个空格，放得下）、其余 6 列各约 10–20 字。
+ *  折行态下第 1 列不得被压到自然宽以下——否则「行 N」在空格处折成两行（真机 WKWebView 缺陷现场）。 */
+const NARROW_FIRST = (() => {
+  const rows = ["| 值 | 定义说明 | 判断标准 | 典型场景举例 | 恢复成本估计 | 建议时间段 | 备注说明 |", "| --- | --- | --- | --- | --- | --- | --- |"];
+  for (let n = 1; n <= 6; n++) {
+    rows.push(`| 行 ${n} | 单人、专注、认知负荷高的状态与它的完整描述 | 需要持续注意力与深度思考才能推进的工作 | 写设计稿、读论文、改架构这类整块工作 | 高，被打断两分钟约需十到十五分钟恢复 | 上午九点半到十二点之间 | 每日至少两块到三块 |`);
+  }
+  return rows.join("\n");
+})();
+
+const SOURCE = ["# 折行场景", "", "前段落。", "", NARROW, "", WIDE, "", FIRST, "", NARROW_FIRST, ""].join("\n");
 
 type CmView = {
   state: { doc: { toString(): string }; selection: { main: { head: number } } };
@@ -59,7 +69,7 @@ async function openDoc(page: Page, options: { theme?: "light" | "dark" | "eink";
   });
   await page.goto("/");
   await page.locator(`.ft-row[title="${DOC_PATH}"]`).click();
-  await expect(page.locator(".cm-lp-table")).toHaveCount(3);
+  await expect(page.locator(".cm-lp-table")).toHaveCount(4);
   await configApplied(page);
   await expect(page.locator(".modeline-path")).toHaveText(DOC_PATH);
   await page.waitForTimeout(80);
@@ -76,7 +86,12 @@ async function caretAt(page: Page, needle: string): Promise<void> {
   }, needle);
 }
 
-const TABLES = { narrow: "| 名称 | 数量 |", wide: "| 列A | 列B |", first: "| 编号 | 说明 | 备注 |" } as const;
+const TABLES = {
+  narrow: "| 名称 | 数量 |",
+  wide: "| 列A | 列B |",
+  first: "| 编号 | 说明 | 备注 |",
+  shortFirst: "| 值 | 定义说明 |",
+} as const;
 
 async function openTable(page: Page, which: keyof typeof TABLES): Promise<void> {
   await caretAt(page, TABLES[which]);
@@ -208,6 +223,72 @@ test("首列也折行；关闭折行后首列恢复不折行", async ({ page }) 
   const back = await readWrap(page);
   expect(back.firstColWhiteSpace).not.toBe("pre-wrap");
   expect(back.firstBodyRowHeights[0]).toBeCloseTo(lineBox, 0);
+});
+
+test("放得下的列不被压窄：第 1 列「行 N」在折行态下宽度 ≥ 自然宽、格子仍单行（真机 WKWebView 缺陷：折成「行」/「N」）", async ({ page }) => {
+  await openDoc(page);
+  await openTable(page, "shortFirst");
+  // 折行前（自然宽）：逐格记录每列最宽格的渲染宽（grid 轨道 = max-content，即该列自然宽含右内边距）与每格行数
+  const lineCount = (): Promise<number[][]> =>
+    page.evaluate(() => {
+      const rows = [...document.querySelectorAll<HTMLElement>(".lumir-table-fs-snapshot .cm-lp-table-row")];
+      return rows.map((row) =>
+        [...row.querySelectorAll<HTMLElement>(".cm-lp-table-cell")].map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          // 行数 = 不同 line-top 的个数（同 m703 的口径，避免行内元素的重叠 rect 把一行数成两行）
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        }),
+      );
+    });
+  const natural = await readWrap(page);
+  expect(natural.hasButton).toBe(true);
+  const naturalFirstCol = natural.columnWidths[0];
+  const naturalLines = await lineCount();
+  expect(naturalLines.flat().every((n) => n === 1)).toBe(true); // 正观测：自然宽下全部格子单行
+
+  await wrapButton(page).click();
+  const wrapped = await readWrap(page);
+  expect(wrapped.pressed).toBe("true");
+  expect(Math.abs(wrapped.tableWidth - wrapped.capacity)).toBeLessThanOrEqual(1);
+  // 第 1 列放得下，宽度不得小于自然宽（容差 0.5px）；且首列格子（「值」「行 1」…「行 6」）仍是单行
+  expect(wrapped.columnWidths[0]).toBeGreaterThanOrEqual(naturalFirstCol - 0.5);
+  const lines = await lineCount();
+  expect(lines.map((row) => row[0])).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  // 同一条不变量的一般形式：任一列若折行后宽度 ≥ 自然宽，则该列全部格子仍单行
+  const columnWidths = wrapped.columnWidths;
+  const naturalWidths = natural.columnWidths;
+  columnWidths.forEach((w, c) => {
+    if (w >= naturalWidths[c] - 0.5) expect(lines.map((row) => row[c]).every((n) => n === 1)).toBe(true);
+  });
+});
+
+test("一般形式：折行后宽度 ≥ 自然宽的列，其全部格子仍单行（三张宽表，Chromium + WebKit）", async ({ page }) => {
+  await openDoc(page);
+  let checkedTotal = 0;
+  for (const which of ["wide", "first", "shortFirst"] as const) {
+    await openTable(page, which);
+    const natural = await readWrap(page);
+    await wrapButton(page).click();
+    const wrapped = await readWrap(page);
+    const lines = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".lumir-table-fs-snapshot .cm-lp-table-row")].map((row) =>
+        [...row.querySelectorAll<HTMLElement>(".cm-lp-table-cell")].map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        }),
+      ),
+    );
+    wrapped.columnWidths.forEach((w, c) => {
+      if (w < natural.columnWidths[c] - 0.5) return; // 这一列被求解收窄过（离群格 / 超宽列），折行是预期
+      checkedTotal++;
+      expect(lines.map((row) => row[c]).every((n) => n === 1), `${which} 第 ${c + 1} 列宽 ${w} ≥ 自然宽 ${natural.columnWidths[c]}，格子却折行了`).toBe(true);
+    });
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".lumir-table-fs-overlay")).toBeHidden();
+  }
+  expect(checkedTotal, "正观测：确有放得下的列被检验（判据不是空转）").toBeGreaterThan(0);
 });
 
 test("折行开关不记忆：重开同一张表、再开另一张宽表都回到不折行", async ({ page }) => {
@@ -435,7 +516,9 @@ test("三主题下钮的样式：light/dark 打开态取 --accent，eink 不折�
       expect(on.color).toBe(on.accent);
       expect(on.border).toBe(on.accent);
     }
-    expect(on.background).not.toBe(off.color); // 区分度：打开态与不折行态确实不同（eink）或前景不同（light/dark）
+    // 区分度：打开态与不折行态在各主题的「承载变化的那一项」上确实不同（eink 是底色，light / dark 是前景色）
+    if (theme === "eink") expect(on.background).not.toBe(off.background);
+    else expect(on.color).not.toBe(off.color);
     await page.keyboard.press("Escape");
   }
 });
