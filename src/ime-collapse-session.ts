@@ -60,10 +60,13 @@ export const imeCollapseSessionField = StateField.define<ImeCollapseSession | nu
     }
     if (value === null) return null;
     if (!tr.docChanged) return value;
-    if (tr.annotation(appRewrite) === true && tr.annotation(Transaction.addToHistory) === false) {
+    // 改名对账（appRewrite / input.rewrite + addToHistory:false）不结束会话、进 edits 记作 rename（DS14-R2-P2-1）。
+    if (tr.annotation(Transaction.addToHistory) === false && (tr.annotation(appRewrite) === true || tr.isUserEvent("input.rewrite"))) {
       return { ...value, edits: [...value.edits, { beat: false, changes: tr.changes }] };
     }
-    if (tr.isUserEvent("input.type.compose")) {
+    // 组合 / 直接输入族的回读（insertText / insertCompositionText / deleteCompositionText / insertFromComposition）记作 beat——
+    // 首次 marked text 回读可能不带 .compose 标签（view L4468 只在 composing 或 compositionend 后 50ms 内补 .compose）。
+    if (tr.isUserEvent("input.type") || tr.isUserEvent("input.delete") || tr.isUserEvent("delete")) {
       return { ...value, edits: [...value.edits, { beat: true, changes: tr.changes }] };
     }
     // 外来改文档事务（trustedLoad / backupRestore / undo / redo / Lumir 命令）：直接放弃、不判定。

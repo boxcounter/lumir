@@ -50,8 +50,8 @@ test("field：开启会话 → 组合拍进 edits → 改名变基不结束 → 
   assert.ok(imeCollapseSession(st) !== null, "改名对账不结束会话");
   assert.equal(imeCollapseSession(st)!.edits.length, 2);
   assert.equal(imeCollapseSession(st)!.edits[1].beat, false);
-  // 外来改文档事务（无 appRewrite）→ 直接放弃。
-  st = st.update({ changes: { from: 5, insert: "!" }, userEvent: "input.type" }).state;
+  // 外来改文档事务（粘贴这类非组合的直接输入族之外的动作）→ 直接放弃。
+  st = st.update({ changes: { from: 5, insert: "!" }, userEvent: "input.paste" }).state;
   assert.equal(imeCollapseSession(st), null, "外来改文档直接放弃会话");
 });
 

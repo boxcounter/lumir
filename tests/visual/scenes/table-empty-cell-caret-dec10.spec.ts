@@ -517,8 +517,8 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
       const at = view.state.selection.main.head;
       // marked text 的首次回读（不带 compose 标签，与收拢相隔超过并组间隔）
       view.dispatch({ changes: { from: at, insert: "shi" }, selection: { anchor: at + 3 }, userEvent: "input.type", annotations: Tr.time.of(Date.now() + 1000) });
-      // 组合期混入应用改写（改名对账 input.rewrite，落在表尾，与收拢区间不重叠）
-      view.dispatch({ changes: rewrite, userEvent: "input.rewrite" });
+      // 组合期混入应用改写（改名对账 input.rewrite，落在表尾，与收拢区间不重叠；addToHistory:false 不进撤销史）
+      view.dispatch({ changes: rewrite, userEvent: "input.rewrite", annotations: [Tr.addToHistory.of(false)] });
       // 提交（候选「是」替换 marked text）
       view.dispatch({ changes: { from: at, to: at + 3, insert: "是" }, selection: { anchor: at + 1 }, userEvent: "input.type", annotations: Tr.time.of(Date.now() + 2000) });
       view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
@@ -529,7 +529,8 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
     expect(after.depth).toBe(before.depth + 1);
     await page.keyboard.press("Meta+z");
     await page.waitForTimeout(80);
-    expect((await histSnap(page)).doc).toBe(IDOC);
+    // 改名对账 addToHistory:false 不进撤销史：一次 ⌘Z 只撤销收拢与提交，改名仍在（改段落）。
+    expect((await histSnap(page)).doc).toBe(ICANCEL);
   });
 
   test("取消 + 组合期混入应用改写（input.rewrite）：取消仍撤回收拢、改写保留", async ({ page }) => {
@@ -538,6 +539,7 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
     const before = await histSnap(page);
     await page.evaluate(async (rewrite) => {
       const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const Tr = view.state.update({}).constructor;
       view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const sel = document.getSelection()!;
@@ -546,8 +548,8 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
       const end = sel.focusOffset + 3;
       sel.collapse(node, end);
       await new Promise((r) => setTimeout(r, 30));
-      // 组合期混入应用改写（表尾）
-      view.dispatch({ changes: rewrite, userEvent: "input.rewrite" });
+      // 组合期混入应用改写（表尾；addToHistory:false 不进撤销史）
+      view.dispatch({ changes: rewrite, userEvent: "input.rewrite", annotations: [Tr.addToHistory.of(false)] });
       // 取消：deleteCompositionText 删 marked text，compositionend.data = marked text
       const range = document.createRange();
       range.setStart(node, Math.max(0, end - 3));
@@ -559,8 +561,8 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
       await new Promise((r) => setTimeout(r, 250));
     }, IREWRITE);
     const after = await histSnap(page);
-    // 合同：取消撤回收拢（cells 回到 cx/d）、改写保留在表尾；撤销栈只多改写那一步
-    expect({ doc: after.doc, cells: after.cells, depth: after.depth }).toEqual({ doc: ICANCEL, cells: RCELLS, depth: before.depth + 1 });
+    // 合同：取消撤回收拢（cells 回到 cx/d）、改名保留在表尾；改名 addToHistory:false 不进撤销栈
+    expect({ doc: after.doc, cells: after.cells, depth: after.depth }).toEqual({ doc: ICANCEL, cells: RCELLS, depth: before.depth });
   });
 });
 
