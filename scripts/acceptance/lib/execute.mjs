@@ -1221,6 +1221,20 @@ export function checkScenario(scenario) {
       if (step.as !== undefined && step.driftFrom !== undefined) {
         push(`${at} do=scrollProbe 的 as 与 driftFrom 不能同时给（记录与断言是两种模式）`);
       }
+      if (step.link !== undefined && (typeof step.link !== "string" || step.link === "")) {
+        push(`${at} do=scrollProbe 的 link 需要非空字符串（.cm-lp-link 的 title=目标 URL）`);
+      }
+      if (step.link !== undefined && (step.as !== undefined || step.driftFrom !== undefined)) {
+        push(`${at} do=scrollProbe 的 link（点击模式）不能与 as / driftFrom 同给`);
+      }
+      if (step.point !== undefined) {
+        const okPoint = Array.isArray(step.point) && step.point.length === 2 &&
+          step.point.every((n) => Number.isFinite(n));
+        if (!okPoint) push(`${at} do=scrollProbe 的 point 需要 [x, y]（窗口局部点）`);
+        if (step.point !== undefined && (step.as !== undefined || step.driftFrom !== undefined || step.link !== undefined)) {
+          push(`${at} do=scrollProbe 的 point（点击模式）不能与 as / driftFrom / link 同给`);
+        }
+      }
     }
     if (step.do === "editorWitness") {
       const spec = step.witness;
@@ -5483,6 +5497,38 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         throw new InfraError("scrollProbe：sample 里没有 .cm-scroller 的 scrollTop（探针场不成立，不是产品 FAIL）");
       }
       const top = cm.scrollTop;
+      const clickWindowPoint = async (px, py) => {
+        const fg = await tryForeground(cu, p, { retries: 2 });
+        if (!fg.frontmost) {
+          throw new InfraError(`scrollProbe 点击需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）`);
+        }
+        const axw = await readAx(cu, p, { mode: "ax" });
+        const bounds = windowBounds(axw.text);
+        if (!bounds) throw new InfraError("scrollProbe 点击：读不到窗口矩形（快照退化），算不出屏幕落点");
+        const screenPoint = { x: bounds.x + px, y: bounds.y + py };
+        const out = await injectClickWithClickState(p, screenPoint, { mode: 1 });
+        await sleep(step.settleMs ?? 500);
+        return { screenPoint, out };
+      };
+      if (step.point !== undefined) {
+        const [px, py] = step.point;
+        const r = await clickWindowPoint(px, py);
+        return `clickPoint 窗口局部 ${px},${py} → 屏幕 ${Math.round(r.screenPoint.x)},${Math.round(r.screenPoint.y)}｜${r.out}`;
+      }
+      if (step.link !== undefined) {
+        // 点击模式：按 title=目标 URL 选中 .cm-lp-link，用其 rect（页面视口坐标 = 窗口点）换算
+        // 屏幕落点，走 swift + CGEvent mode 1 真实左键单击——编辑器正文链接没有 AX 节点，这是
+        // 唯一能「点中滚动态外链」的坐标来源。
+        const links = body?.sample?.elements?.cmLinks ?? [];
+        const link = links.find((l) => l?.title === step.link);
+        if (!link?.present || !link.rect) {
+          throw new InfraError(`scrollProbe link: 找不到 .cm-lp-link[title="${step.link}"]（探针场不成立，不是产品 FAIL）`);
+        }
+        const cx = link.rect.x + link.rect.width / 2;
+        const cy = link.rect.y + link.rect.height / 2;
+        const r = await clickWindowPoint(cx, cy);
+        return `clickLink 窗口局部 ${Math.round(cx)},${Math.round(cy)} → 屏幕 ${Math.round(r.screenPoint.x)},${Math.round(r.screenPoint.y)}｜${r.out}`;
+      }
       if (step.as !== undefined) {
         vars[step.as] = top;
         return `scrollTop=${top}（已记录为 ${step.as}）`;
