@@ -1,4 +1,4 @@
-import { Compartment, EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import type { Extension, SelectionRange, Text } from "@codemirror/state";
 import { EditorView, ViewPlugin, drawSelection, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from "@codemirror/view";
 import type { ViewUpdate } from "@codemirror/view";
@@ -6,7 +6,7 @@ import type { ViewUpdate } from "@codemirror/view";
 /** 滚动位置快照的类型（`view.scrollSnapshot()` 的产物）。CM 不导出 ScrollTarget 类型，
  *  所以取方法的返回类型而不是手写泛型参数——类型随 CM 版本走，不会漂。 */
 export type ScrollSnapshot = ReturnType<EditorView["scrollSnapshot"]>;
-import { history, isolateHistory, redo, undo } from "@codemirror/commands";
+import { history, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { backspaceBareMarkerLine, DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
 // M447：词 / 字素簇扫描与 kill 槽的**共用**实现（两侧只有一份）住在叶子模块 src/quote-card.ts
@@ -43,11 +43,42 @@ import type { TableFullscreen } from "./table-fullscreen";
 import type { GotoLinePromptPort } from "./goto-line";
 import type { GutterCopyPort } from "./gutter-copy";
 import { detectFrontmatter, firstBodyLineStart, frontmatterBlockField, normalizeFrontmatterCaret } from "./preview/frontmatter";
-import { trustedLoad } from "./editor-annotations";
+import { appRewrite, trustedLoad } from "./editor-annotations";
 import { findMathSpans } from "./preview/math";
 import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
+import { selectionNormalization } from "./selection-normalize";
+import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
+import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
+import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
+import { cellOfChange, escapeCellValue, escapedPipeSpanAt, expandEscapedPipe, parseCellBlock, planCellBlockPaste, planInCellChange, planShapeEdit, rectEdit, shapeClipboard } from "./rect-edit";
+import type { ShapeEditOp, ShapeEditPlan } from "./rect-edit";
+import { selectionShape, shapeCoveredCells } from "./selection-shape";
+import { rectEditGuard } from "./rect-guard";
+import {
+  closeImeCollapseSession,
+  collapsePlanForState,
+  imeCollapseHistoryExtender,
+  imeCollapseFilter,
+  imeCollapseSession,
+  imeCollapseSessionField,
+  imeSessionMarkerExtender,
+  imeSessionMarkerInvertedEffects,
+  logImeCollapseDiagnostic,
+  sessionJoinToEvent,
+  settleImeCollapse as settleImeCollapsePure,
+} from "./ime-collapse-session";
+import { splitDrawSelection } from "./draw-selection-split";
+import { t } from "./copy";
+
+/** drawSelection() 拆成 CM 选区层与其余部分（按层 class 识别，src/draw-selection-split.ts；评审 r1 P3-1）。md 模式用按形状绘制的
+ *  选区层替换 CM 的选区层。拆不开（升级 CM 后结构变了）时不白屏：base 装整份 drawSelection()、code 模式不再额外装选区层，
+ *  md 模式会多画一层 CM 线性带——记一条诊断；结构判据在单测层（tests/unit/draw-selection-split.test.ts）CI 必跑。 */
+const DRAW_SELECTION_SPLIT = splitDrawSelection();
+if (!DRAW_SELECTION_SPLIT.ok) console.error("lumir: drawSelection() 的组成与预期不符，选区层未拆分（md 模式退回整份 drawSelection）"); // i18n-exempt: log
+const CM_SELECTION_LAYER: Extension = DRAW_SELECTION_SPLIT.layer ?? [];
+const DRAW_SELECTION_BASE: Extension = DRAW_SELECTION_SPLIT.base;
 import { cellClamp, cellContentEdge } from "./cell-geometry";
 import type { CellClamp } from "./cell-geometry";
 import { listIndentChange } from "./list-indent";
@@ -507,6 +538,9 @@ function horizontalTarget(view: EditorView, from: SelectionRange, forward: boole
   // 这里只做钳制——不改文档、不改 marker 的渲染态。
   const snapped = listHiddenRangeAt(view.state, head, forward);
   if (snapped !== null) head = snapped;
+  // cell 里的 `\|` 渲染为一个可见的 |，是一个 caret 步长（评审 r1 P2-2 裁定 B）：落在反斜杠与管道符之间时越到移动方向的一侧。
+  const escaped = escapedPipeSpanAt(view.state, head);
+  if (escaped !== null) head = forward ? escaped.to : escaped.from;
   const span = mathSpanCrossed(view.state, from.head, head, forward);
   if (span !== null) {
     // 字素簇步进走共用核（src/quote-card.ts）——取 ±64 字符窗口避免大文档整篇 sliceString
@@ -657,9 +691,77 @@ const nextCluster = (state: EditorState, pos: number, limit: number): number =>
 const prevCluster = (state: EditorState, pos: number, limit: number): number =>
   clusterBackward(docReader(state), pos, limit);
 
+// ---------------------------------------------------------------------------
+// change propose-table-selection-shape-dec09：形状含 cell 矩形 / 整行吸附时的编辑入口（ADR 0009）
+// ---------------------------------------------------------------------------
+
+/** 「操作没有执行」时的一句话说明出口（ADR 0009 Decision 8 的唯一例外；装配层注入 toast）。编辑结果本身一律不提示。 */
+let tableEditNotice: ((text: string) => void) | null = null;
+export function setTableEditNotice(port: ((text: string) => void) | null): void {
+  tableEditNotice = port;
+}
+
+function noticeRejected(plan: Exclude<ShapeEditPlan, { ok: true }>): void {
+  if (plan.reason === "oversize") {
+    tableEditNotice?.(t("D1164", { blockRows: plan.block.rows, blockCols: plan.block.cols, rows: plan.target.rows, cols: plan.target.cols }));
+  } else if (plan.reason === "combo-block") {
+    tableEditNotice?.(t("D1165", { blockRows: plan.block.rows, blockCols: plan.block.cols }));
+  } else tableEditNotice?.(t("D1166"));
+}
+
+/** 形状含 cell 时按形状编辑（editor-live-preview「cell 矩形选区上的编辑」），返回 true = 已处置（含只读空转与拒绝）；
+ *  线性形状返回 false，由调用方走既有线性路径。一次调用 = 一个事务 = 一个撤销步，带 `rectEdit` annotation。 */
+function applyShapeEdit(view: EditorView, op: ShapeEditOp, userEvent: string, kill?: { forward: boolean }): boolean {
+  const state = view.state;
+  if (state.selection.main.empty) return false;
+  const shape = selectionShape(state);
+  if (shape.kind === "linear") return false;
+  if (state.readOnly) return true;
+  const plan = planShapeEdit(state, shape, op);
+  if (plan === null) return false;
+  if (!plan.ok) {
+    noticeRejected(plan);
+    return true;
+  }
+  if (kill) setKillSlot({ text: shapeClipboard(state, shape).text, forward: kill.forward, anchor: String(state.selection.main.from) });
+  const after = state.update({ changes: plan.changes, selection: plan.selection, filter: false }).state;
+  const head = plan.selection.main;
+  view.dispatch({
+    changes: plan.changes,
+    selection: plan.selection,
+    annotations: rectEdit.of(true),
+    effects: shapeRevealEffect(after) ?? EditorView.scrollIntoView(EditorSelection.cursor(head.head), { y: "nearest" }),
+    userEvent,
+  });
+  recordSelectionAfterEdit(view);
+  return true;
+}
+
+/** 让重做落在编辑留下的选区上（评审 r1-delta）：CM history 的重做选区取该事件的 `selectionsAfter[0]`，缺省时才把编辑前的选区
+ *  经改动映射过来——矩形键入后那是 Q 所在格到右格的两格矩形，而不是键入后的光标。紧跟一条只改选区、选区不变的事务，history 就把
+ *  编辑后的选区记进这个事件的 selectionsAfter（`@codemirror/commands` 的 addSelection）。代价：此后的下一次键入不再并进这次编辑的
+ *  撤销步（selectionsAfter 非空的事件不再合并），即「替换矩形」与随后接着键入是两个撤销步。 */
+function recordSelectionAfterEdit(view: EditorView): void {
+  view.dispatch({ selection: view.state.selection, userEvent: "select" });
+}
+
 /** 删除一段并把光标落在删除起点：变更与落点同一事务（可见侧 assoc + 揭示滚动）。 */
-function deleteRange(view: EditorView, from: number, to: number, userEvent: string): void {
-  if (from >= to) return;
+function deleteRange(view: EditorView, from0: number, to0: number, userEvent: string): void {
+  if (from0 >= to0) return;
+  // cell 里的 `\|` 渲染为一个可见的 |、是一个 caret 步长：删除边界切开它时删整个序列（评审 r1 P2-2，编排方裁定 B）。
+  const { from, to } = expandEscapedPipe(view.state, from0, to0);
+  // 一格之内的删除过结构后置校验与逐行补竖线（tasks 6.1e，Alex「修。」）：无首尾竖线表里删空首格 / 末格会错列或整表降级。
+  const checked = planInCellChange(view.state, { from, to, insert: "" });
+  if (checked === null) {
+    tableEditNotice?.(t("D1166"));
+    return;
+  }
+  if (checked !== undefined) {
+    const at = checked.mapPos(from, 1);
+    const cursor = EditorSelection.cursor(at, caretAssoc(view, from, -1));
+    view.dispatch({ changes: checked, selection: cursor, effects: EditorView.scrollIntoView(cursor, { y: "nearest" }), userEvent });
+    return;
+  }
   const target = EditorSelection.cursor(from, caretAssoc(view, from, -1));
   view.dispatch({
     changes: { from, to },
@@ -675,6 +777,7 @@ function deleteCharForward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.selection")) return;
     deleteRange(view, main.from, main.to, "delete.selection");
     return;
   }
@@ -689,6 +792,7 @@ function deleteCharBackward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.selection")) return;
     deleteRange(view, main.from, main.to, "delete.selection");
     return;
   }
@@ -722,6 +826,7 @@ function deleteWordForward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.kill", { forward: true })) return;
     killRange(view, main.from, main.to, true);
     return;
   }
@@ -736,6 +841,7 @@ function deleteWordBackward(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.kill", { forward: false })) return;
     killRange(view, main.from, main.to, false);
     return;
   }
@@ -836,6 +942,31 @@ function deleteSelectedRanges(view: EditorView): void {
   view.dispatch(state.update(spec, { scrollIntoView: true, userEvent: "delete.selection" }));
 }
 
+/** 选区落在一格之内时按 cell 的转义口径写（tasks 6.2）；否则原文。 */
+function cellEscaped(state: EditorState, from: number, to: number, text: string): string {
+  const cell = cellOfChange(state, from, to);
+  return cell === null ? text : escapeCellValue(text, state.doc.sliceString(cell.slot.from, from));
+}
+
+/** 形状含 cell 时的 DOM 入口（tasks 6.1）：键入进左上格、删除类清空、Enter 只消费；其余会改文档的原生输入一律消费且
+ *  不改文档（拼写替换、格式化、拖入等），用户发起的被拒给一句说明。撤销类交回既有路径。 */
+function absorbShapeInput(event: InputEvent, view: EditorView): boolean {
+  const type = event.inputType;
+  if (type.startsWith("history")) return false;
+  event.preventDefault();
+  if (type === "insertText") {
+    if (event.data !== null && event.data !== "") applyShapeEdit(view, { kind: "type", text: event.data }, "input.type");
+    return true;
+  }
+  if (type.startsWith("delete")) {
+    applyShapeEdit(view, { kind: "clear" }, "delete.selection");
+    return true;
+  }
+  if (type === "insertParagraph" || type === "insertLineBreak") return true;
+  tableEditNotice?.(t("D1167"));
+  return true;
+}
+
 /** 非空选区的键入替换落点：按 `state.selection` 的源码 range 做 `replaceSelection`，一个事务
  *  = 一条 history 步、光标落在插入文本之后。`insertText` 的文本来自 beforeinput 的 `data`；
  *  空串 / 缺失数据交回原生（不猜意图）。 */
@@ -877,11 +1008,14 @@ function absorbNativeEdit(event: InputEvent, view: EditorView): boolean {
   if (view.compositionStarted || event.isComposing) return absorbCompositionBackspace(event, view);
   const ranges = state.selection.ranges;
   if (ranges.some((range) => !range.empty)) {
+    // 形状含 cell 矩形 / 整行吸附：按形状分派（tasks 6.1），未列出的原生输入一律消费、不改文档。
+    if (selectionShape(state).kind !== "linear") return absorbShapeInput(event, view);
     if (event.inputType === "insertText") {
       const text = event.data;
       if (text === null || text === "") return false;
       event.preventDefault();
-      replaceSelectedRanges(view, text);
+      const main = state.selection.main;
+      replaceSelectedRanges(view, cellEscaped(state, main.from, main.to, text));
       return true;
     }
     if (!SELECTION_DELETE_INPUTS.has(event.inputType)) return false;
@@ -898,9 +1032,11 @@ function absorbNativeEdit(event: InputEvent, view: EditorView): boolean {
     const clamp = cellClamp(state, main.head);
     if (clamp !== null && clamp.inside) {
       if (event.inputType === "insertText") {
-        const text = event.data;
-        if (text === null || text === "") return false;
+        const raw = event.data;
+        if (raw === null || raw === "") return false;
         event.preventDefault();
+        // cell 里键入的 `|` 写成 `\|`（tasks 6.2，裁决点 8）；「已转义」按结果源码判（光标前的连续反斜杠为奇数个时不再加）。
+        const text = escapeCellValue(raw, state.doc.sliceString(clamp.from, main.head));
         const head = main.head + text.length;
         view.dispatch({
           changes: { from: main.head, insert: text },
@@ -971,6 +1107,281 @@ const nativeEditGate = EditorView.domEventHandlers({
   beforeinput: (event, view) => absorbNativeEdit(event as InputEvent, view),
 });
 
+/** 剪贴板里是否有图片文件项。 */
+function clipboardHasImage(data: DataTransfer): boolean {
+  for (const item of Array.from(data.items ?? [])) if (item.kind === "file" && item.type.startsWith("image/")) return true;
+  return false;
+}
+
+/** HTML 剪贴板里的第一张表格 → 格子块（每格取纯文本；行内标记不保留）。没有表格时 null。 */
+function htmlTableBlock(html: string): string[][] | null {
+  if (!html.includes("<table") || typeof DOMParser === "undefined") return null;
+  const table = new DOMParser().parseFromString(html, "text/html").querySelector("table");
+  if (!table) return null;
+  const rows = [...table.querySelectorAll("tr")].map((tr) => [...tr.querySelectorAll("th, td")].map((cell) => (cell.textContent ?? "").trim()));
+  const nonEmpty = rows.filter((r) => r.length > 0);
+  return nonEmpty.length > 0 ? nonEmpty : null;
+}
+
+/** 剪贴板 → 格子块（editor-live-preview「cell 矩形选区上的编辑」的粘贴解析）：带 HTML 表格取表格，否则 text/plain 按 TSV /
+ *  一个格的值。没有可插入文本时 null（严格空操作）。 */
+function clipboardBlock(data: DataTransfer): string[][] | null {
+  const html = htmlTableBlock(data.getData("text/html"));
+  if (html !== null) return html;
+  const plain = data.getData("text/plain") || data.getData("text/uri-list");
+  return plain === "" ? null : parseCellBlock(plain);
+}
+
+/** 正在从本编辑器拖出的线性源码区间（同编辑器内拖进 cell 时按移动处置）。 */
+const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
+/** 组合会话期间推迟的 URL 标题升级（§14.2 (d)）：会话里只有组合回读与改名（addToHistory:false）能改文档，
+ *  立即落地的标题升级会被会话 field 当「外来改文档」放弃会话；结算后 flush。 */
+interface DeferredUrlTitle { id: number; title: string | null; }
+const deferredUrlTitles = new WeakMap<EditorView, DeferredUrlTitle[]>();
+/** IME 收拢会话的结算（纯逻辑在 src/ime-collapse-session.ts 的 settleImeCollapse；这里包一层并冲刷 URL 取标题）。 */
+function settleImeCollapse(view: EditorView): void {
+  // state 用 getter：纯函数每次 dispatch 后读到的都是当前 state，而不是结算开始时的快照。
+  const result = settleImeCollapsePure({ get state() { return view.state; }, dispatch: (tr) => view.dispatch(tr) });
+  if (result !== "none") flushDeferredUrlTitles(view);
+}
+
+/** 排一次 IME 收拢会话结算：等 pending 回读清空后只跑一次判定；DOM 断开 / 结算超时的放弃分支同样回调结算（DS14-R2-P2-3）。 */
+function scheduleImeCollapseSettle(view: EditorView): void {
+  if (imeCollapseSession(view.state) === null) return;
+  scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view), 0, () => {
+    if (view.dom.isConnected) settleImeCollapse(view);
+    else {
+      // P3-4：DOM 已断开时只关会话、不派发撤销（可能已销毁的 view 不能派发）。
+      logImeCollapseDiagnostic("结算时 DOM 已断开，放弃会话"); // i18n-exempt: log
+      try { view.dispatch({ effects: closeImeCollapseSession.of(null) }); } catch { /* 已销毁 */ }
+    }
+  });
+}
+
+/** 结算后冲刷推迟的标题升级：现取挂起项重算（不缓存 change）；区间已不兼容变化则安全丢弃（保留 URL）。 */
+function flushDeferredUrlTitles(view: EditorView): void {
+  const list = deferredUrlTitles.get(view);
+  if (list === undefined || list.length === 0) return;
+  deferredUrlTitles.delete(view);
+  // 按 id 在 pendingUrlTitles(view.state) 现取挂起项（位置随事务映射）；取不到（已切走/取消）就丢弃，绝不写进别的文档。
+  for (const { id, title } of list) {
+    const current = pendingUrlTitles(view.state).find((item) => item.id === id);
+    if (current === undefined) continue;
+    const change = urlTitleReplacement(view.state.doc, current, title);
+    if (change === null) {
+      view.dispatch({ effects: removePendingUrlTitle.of(id) });
+      continue;
+    }
+    view.dispatch({
+      changes: change,
+      userEvent: "input.paste",
+      annotations: [isolateHistory.of("full"), appRewrite.of(true)],
+      effects: removePendingUrlTitle.of(id),
+    });
+  }
+}
+
+/** 非线形选区（cell 矩形 / 组合形状，含多行矩形）上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、
+ *  光标在左上格内容起点」（tasks 6.5，探针 1.1 的主路径；单行矩形真机验证过，trace t=14826）。收拢统一走
+ *  `collapsePlanForState`（线性 / 空选区 / 只读返回 null，不 dispatch——保持单折叠光标的组合零 dispatch 合同，见
+ *  selection-normalize.ts compositionFlag 同款边界）。CM compositionstart observer 派发的那条 "input" 删除由
+ *  `imeCollapseFilter` 中和（§14.2 (e)），不再在 filter 里改写为收拢。收拢带 isolateHistory，随后的
+ *  `input.type.compose` 事务按会话 joinToEvent 并进同一个撤销步。 */
+function collapseShapeForComposition(view: EditorView): void {
+  const state = view.state;
+  if (state.readOnly || state.selection.main.empty) return;
+  const plan = collapsePlanForState(state);
+  if (plan === null) return;
+  view.dispatch({
+    changes: plan.changes,
+    selection: plan.selection,
+    effects: plan.effects,
+    annotations: [rectEdit.of(true), isolateHistory.of("before")],
+    userEvent: "input.type.compose.start",
+  });
+}
+
+/** cell 矩形 / 组合形状与 cell 内的输入入口（ADR 0009；tasks 6.1b / 6.3 / 6.4 / 6.5）。Prec.highest：先于 CM 自己的
+ *  paste / cut / dragstart / drop 处理器（它们直接 dispatch、不经过 beforeinput）与 pasteURLAsLink。只装 md 模式。 */
+const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
+  // keydown 229 挂点已删（design §14 R2-P1-1 / 真机 cancel FAIL 根因：Shift/Control/⌘⇧+数字 的 keydown 229 在无组合时误触收拢）。
+  // 收拢统一在 compositionstart 时由 handler 完成（非线形选区），CM observer 的 "input" 删除由 imeCollapseFilter 中和。
+  compositionstart: (_event, view) => {
+    // S14C-P2-3：连续组合时先取消排下的结算、再同步结算上一会话，然后开始新会话（两个词各是一个撤销步）。
+    cancelCompositionSettle(view, "rect-ime");
+    if (imeCollapseSession(view.state) !== null) settleImeCollapse(view);
+    collapseShapeForComposition(view);
+    return false;
+  },
+  compositionend: (_event, view) => {
+    // 收拢会话在组合结算完成后收尾（判提交 / 取消只看结算时的文档，见 settleImeCollapse）；结算等 CM 回读完最终文本，
+    // 原生输入法删 marked text 的回读晚于 compositionend 到达时同样覆盖。
+    scheduleImeCollapseSettle(view);
+    // 任意组合（含普通段落）结算后冲刷推迟的 URL 标题（R2-P2-1）。
+    scheduleCompositionSettle(view, "url-title", () => flushDeferredUrlTitles(view));
+    return false;
+  },
+  blur: (_event, view) => {
+    // 组合中失焦（§14.2 blur 结束条件）：WebKit 通常先提交 marked text 再 blur，但 compositionend 可能不到（DS14-P1-1），
+    // 排一次结算——DOM 断开 / 结算超时的放弃分支同样回调结算。
+    scheduleImeCollapseSettle(view);
+    return false;
+  },
+  copy: (event, view) => {
+    const state = view.state;
+    const shape = selectionShape(state);
+    if (state.selection.main.empty || shape.kind === "linear" || event.clipboardData === null) return false;
+    const clip = shapeClipboard(state, shape);
+    event.clipboardData.clearData();
+    event.clipboardData.setData("text/plain", clip.text);
+    if (clip.html !== null) event.clipboardData.setData("text/html", clip.html);
+    event.preventDefault();
+    return true;
+  },
+  cut: (event, view) => {
+    const state = view.state;
+    const shape = selectionShape(state);
+    const main = state.selection.main;
+    if (main.empty || event.clipboardData === null) return false;
+    if (shape.kind === "linear") {
+      // 一格之内的线性选区（无首尾竖线的行）：剪切的删除过同一结构后置校验与逐行补竖线（评审 r1 P3-2，6.1e 同一根因）。
+      if (state.readOnly) return false;
+      const checked = planInCellChange(state, { from: main.from, to: main.to, insert: "" });
+      if (checked === undefined) return false;
+      event.preventDefault();
+      if (checked === null) {
+        tableEditNotice?.(t("D1166"));
+        return true;
+      }
+      event.clipboardData.clearData();
+      event.clipboardData.setData("text/plain", state.doc.sliceString(main.from, main.to));
+      view.dispatch({ changes: checked, selection: EditorSelection.cursor(checked.mapPos(main.from, 1)), scrollIntoView: true, userEvent: "delete.cut" });
+      return true;
+    }
+    const clip = shapeClipboard(state, shape);
+    event.clipboardData.clearData();
+    event.clipboardData.setData("text/plain", clip.text);
+    if (clip.html !== null) event.clipboardData.setData("text/html", clip.html);
+    event.preventDefault();
+    // 剪切 = 复制 + 清空（矩形）/ 删除（组合），一个撤销步；只读会话只复制。
+    applyShapeEdit(view, { kind: "clear" }, "delete.cut");
+    return true;
+  },
+  paste: (event, view) => {
+    const state = view.state;
+    const data = event.clipboardData;
+    if (state.readOnly || data === null) return false;
+    const main = state.selection.main;
+    const shape = selectionShape(state);
+    if (!main.empty && shape.kind !== "linear") {
+      event.preventDefault();
+      // 图片：矩形与跨表格边界形状上整次拒绝，不落盘（把同一个图片引用写进多个格不是可预期的结果）。
+      if (clipboardHasImage(data)) {
+        tableEditNotice?.(t("D1168"));
+        return true;
+      }
+      const block = clipboardBlock(data);
+      if (block !== null) applyShapeEdit(view, { kind: "block", block }, "input.paste");
+      return true;
+    }
+    // cell 内（折叠光标或同一格内的线性选区）：多行压平、管道符转义、格子块从本格起整格覆盖（tasks 6.3）。
+    const cell = cellOfChange(state, main.from, main.to);
+    if (cell === null || clipboardHasImage(data)) return false;
+    const block = clipboardBlock(data);
+    if (block === null) return false;
+    const plain = data.getData("text/plain");
+    if (block.length === 1 && block[0].length === 1) {
+      const text = escapeCellValue(block[0][0], state.doc.sliceString(cell.slot.from, main.from));
+      // 无首尾竖线的行：粘贴（含纯空白替换掉首格全部内容）过同一结构后置校验与逐行补竖线（评审 r1 P3-2）。
+      const checked = planInCellChange(state, { from: main.from, to: main.to, insert: text });
+      if (checked === null) {
+        event.preventDefault();
+        tableEditNotice?.(t("D1166"));
+        return true;
+      }
+      if (checked !== undefined) {
+        event.preventDefault();
+        view.dispatch({ changes: checked, selection: EditorSelection.cursor(checked.mapPos(main.from, 1) + text.length), scrollIntoView: true, userEvent: "input.paste" });
+        return true;
+      }
+      // 单行、无管道符的纯文本交回既有路径（默认粘贴 / URL 取标题），结果与本条口径相同。
+      if (!/[\r\n|]/.test(plain)) return false;
+      event.preventDefault();
+      view.dispatch({ changes: { from: main.from, to: main.to, insert: text }, selection: EditorSelection.cursor(main.from + text.length), scrollIntoView: true, userEvent: "input.paste" });
+      return true;
+    }
+    event.preventDefault();
+    const plan = planCellBlockPaste(state, main.from, block);
+    if (plan === null) return true;
+    if (!plan.ok) {
+      noticeRejected(plan);
+      return true;
+    }
+    view.dispatch({ changes: plan.changes, selection: plan.selection, annotations: rectEdit.of(true), scrollIntoView: true, userEvent: "input.paste" });
+    recordSelectionAfterEdit(view);
+    return true;
+  },
+  dragstart: (event, view) => {
+    const state = view.state;
+    const main = state.selection.main;
+    if (!main.empty && selectionShape(state).kind !== "linear") {
+      // 不能拖走一块格子（tasks 6.1b）：CM 的 dragstart 会把跨管道符的源码切片写进 dataTransfer，随后 move.drop 删掉它。
+      event.preventDefault();
+      tableEditNotice?.(t("D1167"));
+      return true;
+    }
+    if (main.empty) dragSources.delete(view);
+    else dragSources.set(view, { from: main.from, to: main.to });
+    return false;
+  },
+  dragend: (_event, view) => {
+    dragSources.delete(view);
+    return false;
+  },
+  drop: (event, view) => {
+    const state = view.state;
+    const source = dragSources.get(view);
+    dragSources.delete(view);
+    if (state.readOnly || event.dataTransfer === null) return false;
+    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (pos === null) return false;
+    const main = state.selection.main;
+    const shape = selectionShape(state);
+    // 拖进被选中的格子（矩形 / 吸附行覆盖的 cell）：不改文档（DOM 入口拒绝未列出的原生输入，tasks 6.1b）。
+    // 只有落点在这些格里才拒绝；矩形之外的格按下面的 cell 内粘贴口径，表外按 CM 的既有拖放（评审 r1 P3-3）。
+    if (!main.empty && shape.kind !== "linear" && shapeCoveredCells(shape).some((c) => pos >= c.slot.from && pos <= c.slot.to)) {
+      event.preventDefault();
+      tableEditNotice?.(t("D1167"));
+      return true;
+    }
+    const raw = event.dataTransfer.getData("text/plain");
+    const internal = source !== undefined && !(pos >= source.from && pos <= source.to) ? source : null;
+    // 同编辑器内从无首尾竖线行的一格里拖走一段：源区间的删除过同一结构后置校验（评审 r1 P3-2，6.1e 同一根因）。
+    const sourceDelete = internal ? planInCellChange(state, { from: internal.from, to: internal.to, insert: "" }) : undefined;
+    const cell = cellOfChange(state, pos, pos);
+    if (cell === null && sourceDelete === undefined) return false;
+    if (raw === "") return false;
+    event.preventDefault();
+    if (sourceDelete === null) {
+      tableEditNotice?.(t("D1166"));
+      return true;
+    }
+    // 落点在 grid cell 内：按 cell 内粘贴口径（压平换行、转义管道符，tasks 6.1b）；落在表外时原文插入。同编辑器内拖来的按移动处置。
+    const text = cell !== null ? escapeCellValue(parseCellBlock(raw).map((r) => r.join(" ")).join(" "), state.doc.sliceString(cell.slot.from, pos)) : raw;
+    const removal = sourceDelete ?? ChangeSet.of(internal ? [{ from: internal.from, to: internal.to }] : [], state.doc.length);
+    const at = removal.mapPos(pos, -1);
+    const changes = removal.compose(ChangeSet.of([{ from: at, insert: text }], removal.newLength));
+    view.dispatch({
+      changes,
+      selection: EditorSelection.cursor(at + text.length),
+      scrollIntoView: true,
+      userEvent: internal ? "move.drop" : "input.drop",
+      // 落进矩形之外的格是一次 cell 内粘贴：带 rectEdit，事务层兜底据此放行（写入只进这一格的内容区间）。
+      annotations: rectEdit.of(true),
+    });
+    return true;
+  },
+}));
 /** code 模式的唯一接管面（M860）：没有 replace 装饰，不需要 M836 / M854 的回读与选区
  *  闸门；物理 Backspace 的字素粒度仍与 md 同判（无修饰 `deleteContentBackward` + 折叠
  *  caret，其余交回原生）。 */
@@ -1002,6 +1413,7 @@ function killLine(view: EditorView): void {
   if (state.readOnly) return;
   const main = state.selection.main;
   if (!main.empty) {
+    if (applyShapeEdit(view, { kind: "clear" }, "delete.kill", { forward: true })) return;
     killRange(view, main.from, main.to, true);
     return;
   }
@@ -1024,6 +1436,8 @@ function yank(view: EditorView): void {
   if (state.readOnly) return;
   const text = currentKillSlot()?.text ?? "";
   if (text === "") return;
+  // 矩形 / 组合上按粘贴口径（槽内容按 TSV 解析，TSV 槽还原成格子块；keymap-commands「kill 与 yank」）。
+  if (applyShapeEdit(view, { kind: "block", block: parseCellBlock(text) }, "input.yank")) return;
   const main = state.selection.main;
   const head = main.from + text.length;
   // assoc 只能在**插入前**的文档里测量：插入把文档延伸出去时（在文档末尾 yank，槽内容比
@@ -1101,15 +1515,64 @@ function keyboardQuit(view: EditorView): void {
   });
 }
 
-/** 扩选落点：保持 anchor，只把 head 移到目标位置（goalColumn 一并保留，列位不漂）。 */
+/** 扩选落点：保持 anchor，只把 head 移到目标位置（goalColumn 一并保留，列位不漂）。
+ *  揭示：形状含 cell 矩形 / 整行吸附时取 head 格的内容区间（selection-paint 的 shapeRevealEffect，仍是公开的
+ *  EditorView.scrollIntoView 路径），不取 head 位置——端点在隐藏管道符两侧时坐标退化（ADR 0009，tasks 3.4）。 */
 function extendSelection(view: EditorView, head: number, preferred: -1 | 1, goalColumn: number | undefined): void {
   const anchor = view.state.selection.main.anchor;
   const target = EditorSelection.cursor(head, caretAssoc(view, head, preferred), undefined, goalColumn);
+  const selection = EditorSelection.create([EditorSelection.range(anchor, head, target.goalColumn)]);
+  const cellReveal = shapeRevealEffect(view.state.update({ selection }).state);
   view.dispatch({
-    selection: EditorSelection.create([EditorSelection.range(anchor, head, target.goalColumn)]),
-    effects: EditorView.scrollIntoView(target, { y: "nearest" }),
+    selection,
+    effects: cellReveal ?? EditorView.scrollIntoView(target, { y: "nearest" }),
     userEvent: "select",
   });
+}
+
+/** grid 表格里的水平扩选（⌃⇧F/B、⌥⇧F/B、⇧→/⇧←；keymap-commands「grid 表格里的水平扩选」）：越过 cell 内容
+ *  边缘一步到相邻 cell、矩形态每步一格（判定在 src/table-extend.ts）；cell 内部仍走既有逐字素 / 按词落点。 */
+function extendInTableAware(view: EditorView, forward: boolean, unit: "char" | "word"): void {
+  let step = tableHorizontalStep(view.state, forward);
+  if (step.kind === "snap") {
+    // 先把折叠光标归到内容近端（只改选区），再按既有步长推进；两条都是 select 事务，history 按选区事件合并。
+    view.dispatch({ selection: EditorSelection.cursor(step.anchor, forward ? 1 : -1), userEvent: "select" });
+    step = tableHorizontalStep(view.state, forward);
+  }
+  if (step.kind === "stay" || step.kind === "snap") return;
+  if (step.kind === "move") {
+    extendSelection(view, step.head, forward ? 1 : -1, undefined);
+    return;
+  }
+  if (unit === "char") extendHorizontally(view, forward);
+  else extendByWord(view, forward);
+}
+
+/** ⌃⇧E / ⌃⇧A：形状含 cell 时到所在行的末格 / 首格，其余沿用既有行首 / 行尾落点。 */
+function extendToLineBoundaryTableAware(view: EditorView, forward: boolean): void {
+  const step = tableLineBoundaryStep(view.state, forward);
+  if (step.kind === "stay") return;
+  if (step.kind === "move") {
+    extendSelection(view, step.head, forward ? 1 : -1, undefined);
+    return;
+  }
+  extendToLineBoundary(view, forward);
+}
+
+/** 形状含 cell 时普通移动键先折叠到 head 格（keymap-commands「编辑器光标命令的硬化底座」，tasks 4.4）：
+ *  返回 true = 已折叠且本键到此为止（→ / ⌃F、← / ⌃B）；other 折叠到内容起点后返回 false，由调用方按
+ *  既有语义从那里移动。线性 / 折叠光标不处理。 */
+function collapseCellShapeForMove(view: EditorView, kind: "forward" | "backward" | "other"): boolean {
+  let target = tableCollapseTarget(view.state, kind);
+  if (target === null) return false;
+  if (kind === "forward") {
+    // 内容右缘不可停靠（caret 画不出，M168 同族）时按「可停靠」判据向内容起点回退，下界是本格内容起点——不跨回别的格。
+    const floor = tableCollapseTarget(view.state, "backward") ?? target;
+    while (target > floor && !dockable(view, target)) target = prevCluster(view.state, target, floor);
+  }
+  const cursor = EditorSelection.cursor(target, caretAssoc(view, target, kind === "forward" ? -1 : 1));
+  view.dispatch({ selection: cursor, effects: EditorView.scrollIntoView(cursor, { y: "nearest" }), userEvent: "select" });
+  return kind !== "other";
 }
 
 /** ⌃⇧F / ⌃⇧B：逐字符扩选（落点口径同 ⌃F / ⌃B，含数学公式原子跨入钳制）。 */
@@ -1474,6 +1937,11 @@ export interface EditorHandle {
     session: EditorSession,
     changes: readonly { from: number; to: number; insert: string }[],
   ): boolean;
+  /**
+   * 保存 / 退出前尽力冲刷一次组合会话期间推迟的 URL 标题升级（design.md §14.2 (d)）：
+   * 会话已结束时同步 flush；会话仍活跃则不动（结算后 flush 兜底，保存时标题未升级只算一次外观缺口）。
+   */
+  flushDeferredUrlTitle(): void;
   /**
    * 运行期置某会话的可编辑性（空工作区 / 首启 tips 的结构性只读）。
    *
@@ -2350,8 +2818,27 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           markupKeymap,
           // M836 / M854 / M855：原生删除与键入的回读闸门（见函数组注释；只 md 有 replace 装饰）。
           nativeEditGate,
+          // 选区形状的归一（ADR 0009，change propose-table-selection-shape-dec09 tasks 2.2c）：钳后的线性选区
+          // 归一进 state.selection（同事务 / 单独事务 / 组合期与按压期不归一，见 src/selection-normalize.ts）。
+          // 编辑入口前置排在最前：按压窗口内的编辑先关窗归一、再交给后面的闸门按归一后的选区执行。
+          selectionNormalization.state,
+          selectionNormalization.view,
+          Prec.highest(selectionNormalization.entry),
+          selectionPaintExtensions,
+          // IME 收拢会话（design §14）：会话 StateField（生命周期）+ transactionExtender（(a) 选区回读排除）。
+          imeCollapseSessionField,
+          EditorState.transactionExtender.of(imeCollapseHistoryExtender),
+          EditorState.transactionExtender.of(imeSessionMarkerExtender),
+          imeSessionMarkerInvertedEffects,
+          // 事务层兜底（ADR 0009 Decision 4，tasks 6.1a）：起点形状含 cell 矩形 / 组合时，碰到所涉表又不带 rectEdit 的写入整次拒收；
+          // 用户发起的才给一句说明（推迟到本次 dispatch 之外），程序化写入静默。
+          rectEditGuard(() => queueMicrotask(() => tableEditNotice?.(t("D1167")))),
+          // (e) 多行矩形 / 组合形状的收拢改写（§14.2）：注册在 rectEditGuard 之后 → 事务过滤器逆序执行、本 filter 先跑，
+          // 兜底路径的 compose.start 改写要先于 rectEditGuard 的拒收，改写的组合拍带 rectEdit 因此被豁免。
+          imeCollapseFilter(),
+          tableInputHandlers,
         ]
-      : [...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
+      : [CM_SELECTION_LAYER, ...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
   }
 
   /** 行号 gutter 的**唯一装配点**（两模式共用）：md 与 code 分支都经 `gutterExtensions()`
@@ -2553,6 +3040,11 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       // 落盘期间前台会话可能已换（切标签 / 关标签）：换过就不插——插进别的文档比不插更糟。
       // 图片本身已落盘（内容寻址，重贴即去重命中），不构成「半截状态」。
       if (active !== session) return;
+      // 落盘期间选区变成了 cell 矩形 / 跨表格边界（tasks 6.1d 的竞态）：不插，给一句说明；图片文件留作附件。
+      if (!view.state.selection.main.empty && selectionShape(view.state).kind !== "linear") {
+        tableEditNotice?.(t("D1168"));
+        return;
+      }
       const range = view.state.selection.main;
       const doc = view.state.doc.toString();
       const changes = pastedImageInsertion(doc, range.from, range.to, written.name);
@@ -2606,6 +3098,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     }
     const current = pendingUrlTitles(view.state).find((item) => item.id === pending.id);
     if (current === undefined) return;
+    // 组合进行中（含普通段落组合）推迟标题升级（§14.2 (d) / §14.4 G）：立即落地会被下一拍精确 compose 并进同一事件；结算/保存后 flush。
+    if (imeCollapseSession(view.state) !== null || view.composing || view.compositionStarted) {
+      const list = deferredUrlTitles.get(view) ?? [];
+      deferredUrlTitles.set(view, [...list, { id: current.id, title }]);
+      return;
+    }
     const change = urlTitleReplacement(view.state.doc, current, title);
     if (change === null) {
       view.dispatch({ effects: removePendingUrlTitle.of(pending.id) });
@@ -2616,7 +3114,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       userEvent: "input.paste",
       // 第一次撤销只回退这次标题升级，第二次才回退原粘贴——两次都是用户可理解的稳定状态，
       // 不把异步结果合进粘贴事件（`isolateHistory` 两侧都隔离，避免 500ms 内的历史合并）。
-      annotations: [isolateHistory.of("full")],
+      // appRewrite：异步结果是应用替用户做的改写，cell 矩形上的事务层兜底点名豁免（评审 r1 P1-1 同族）。
+      annotations: [isolateHistory.of("full"), appRewrite.of(true)],
       effects: removePendingUrlTitle.of(pending.id),
     });
   }
@@ -2671,10 +3170,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // - 撤销史**逐会话独立**（M149）：history 是 StateField，每个 state 自带一份栈；
         //   切标签走 view.setState，栈跟着 state 走，切回来仍能撤销。
         history({
-          // compose.start 不与之前的普通输入并组：一次 undo 必须回到这段组合之前，
-          // 而不是连用户刚输入的列表 marker 一起撤掉；后续 compose 仍由 CM 无条件并组。
-          joinToEvent: (tr, adjacent) =>
-            adjacent && tr.annotation(Transaction.userEvent) !== "input.type.compose.start",
+          // 会话感知并组（design §14.2 (b)）：IME 收拢会话里的收拢 + 组合回读恒并成一个事件；普通事务保留 329fda90 语义——
+          // compose.start 不与之前的普通输入并组，一次 undo 必须回到这段组合之前，而不是连用户刚输入的列表 marker 一起撤掉；
+          // 后续 compose 仍由 CM 无条件并组。
+          joinToEvent: sessionJoinToEvent,
         }),
         // 选区自绘（M285，缺陷修复）：`drawSelection()` 让选区与光标由 CM 自己的 state 画在
         // `.cm-selectionLayer` / `.cm-cursorLayer` 上，**不再走浏览器原生选区**。修的是这么一条
@@ -2691,7 +3190,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         // 副作用（须知）：光标也交给 CM 画（`.cm-cursor`，原生 caret 被置为 transparent），
         // 与原生 caret 的形态略有差别；`src/table-fullscreen.ts` 的快照拒绝表里那两条选择器
         // 从「纯防御」变成「真拦得住」。
-        drawSelection(),
+        // 选区层按模式分（ADR 0009，change propose-table-selection-shape-dec09 tasks 3.1）：基础层只留
+        // drawSelection 的光标层与原生选区隐藏；选区层由 modeCompartment 装——code 模式是 CM 自己的
+        // 选区层，md 模式是按形状绘制的同名层（src/selection-paint.ts）。
+        DRAW_SELECTION_BASE,
         compositionSelectionPresentation,
         EditorView.theme({ ".cm-gutters-before": { border: "none" } }),
         // 文件内搜索（M139）：官方 search 能力 + 本项目的搜索 panel（src/search.ts）。
@@ -2888,10 +3390,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     },
     "editor.cursor-up": (event) => {
       if (moveLinkSuggestion(view, -1, event)) return;
+      collapseCellShapeForMove(view, "other");
       moveCaretVertically(view, false);
     },
     "editor.cursor-down": (event) => {
       if (moveLinkSuggestion(view, 1, event)) return;
+      collapseCellShapeForMove(view, "other");
       moveCaretVertically(view, true);
     },
     "editor.cursor-forward": (event) => {
@@ -2902,6 +3406,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         widget["editor.widget-scroll-right"](event);
         return;
       }
+      if (collapseCellShapeForMove(view, "forward")) return;
       moveCaretHorizontally(view, true);
     },
     "editor.cursor-backward": (event) => {
@@ -2909,12 +3414,15 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
         widget["editor.widget-scroll-left"](event);
         return;
       }
+      if (collapseCellShapeForMove(view, "backward")) return;
       moveCaretHorizontally(view, false);
     },
     "editor.line-start": () => {
+      collapseCellShapeForMove(view, "other");
       moveCaretToLineStart(view);
     },
     "editor.line-end": () => {
+      collapseCellShapeForMove(view, "other");
       moveCaretToLineEnd(view);
     },
     "editor.select-all": () => {
@@ -2962,10 +3470,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     },
     // M132：shift-extend 扩选
     "editor.extend-char-forward": () => {
-      extendHorizontally(view, true);
+      extendInTableAware(view, true, "char");
     },
     "editor.extend-char-backward": () => {
-      extendHorizontally(view, false);
+      extendInTableAware(view, false, "char");
     },
     "editor.extend-line-down": () => {
       extendVertically(view, true);
@@ -2974,16 +3482,31 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       extendVertically(view, false);
     },
     "editor.extend-line-start": () => {
-      extendToLineBoundary(view, false);
+      extendToLineBoundaryTableAware(view, false);
     },
     "editor.extend-line-end": () => {
-      extendToLineBoundary(view, true);
+      extendToLineBoundaryTableAware(view, true);
     },
     "editor.extend-word-forward": () => {
-      extendByWord(view, true);
+      extendInTableAware(view, true, "word");
     },
     "editor.extend-word-backward": () => {
-      extendByWord(view, false);
+      extendInTableAware(view, false, "word");
+    },
+    // change propose-table-selection-shape-dec09：⇧ 方向键在 grid 表格行里的四条命令（命中条件在 main.ts 的
+    // commandGate：head 所在行是矩形且未降级的 grid 表格行；不命中时分发器不消费、交回原生）。落点与
+    // ⌃⇧F / ⌃⇧B / ⌃⇧N / ⌃⇧P 同一份实现。
+    "editor.table-extend-forward": () => {
+      extendInTableAware(view, true, "char");
+    },
+    "editor.table-extend-backward": () => {
+      extendInTableAware(view, false, "char");
+    },
+    "editor.table-extend-down": () => {
+      extendVertically(view, true);
+    },
+    "editor.table-extend-up": () => {
+      extendVertically(view, false);
     },
     // M239：列表行缩进 / 凸排（change list-tab-indent；行模型见 change
     // rework-list-tab-line-model-nov27）。判定与 changes 由纯函数
@@ -3104,6 +3627,18 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       if (effects.length > 0) active.state = active.state.update({ effects }).state;
     }
     closeLinkSuggestion(view);
+    // 组合中切标签（§14.2 切标签结束条件）：先结算旧会话的收拢会话，否则 (a)(b)(d) 挂在旧 state 上、切回来仍生效。
+    // WebKit 通常在 blur 时已提交 marked text、回读已落地，直接按结果判；组合仍进行（程序化切标签、无 blur）时放弃会话、不判定。
+    // 切走即取消（url-paste spec）：推迟的标题升级一并丢弃，切回 MUST NOT 补写。
+    deferredUrlTitles.delete(view);
+    if (imeCollapseSession(view.state) !== null) {
+      if (view.compositionStarted) {
+        logImeCollapseDiagnostic("切标签时组合仍进行，放弃会话"); // i18n-exempt: log
+        view.dispatch({ effects: closeImeCollapseSession.of(null) });
+      } else {
+        settleImeCollapse(view);
+      }
+    }
     active = session;
     syncProjection();
     readyPath = session.path;
@@ -3492,15 +4027,20 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       }));
       if (session === active) {
         const before = view.state.doc;
-        view.dispatch({ changes: specs, userEvent: "input.rewrite" });
+        // 改名对账不记撤销史（design §14 R2-P2-3）：⌘Z 绝不能撤掉与磁盘已改名保持一致的内存改写。
+        view.dispatch({ changes: specs, userEvent: "input.rewrite", annotations: [appRewrite.of(true), Transaction.addToHistory.of(false)] });
         return view.state.doc !== before;
       }
       // 后台会话：只换代它的 state（与 reloadSession / remapSessionPaths 的既有分岔同形）。
-      const update = session.state.update({ changes: specs, userEvent: "input.rewrite" });
+      const update = session.state.update({ changes: specs, userEvent: "input.rewrite", annotations: [appRewrite.of(true), Transaction.addToHistory.of(false)] });
       if (!update.docChanged) return false;
       session.state = update.state;
       setSessionDirty(session, update.state.doc.toString() !== session.cleanDoc);
       return true;
+    },
+    flushDeferredUrlTitle() {
+      // 会话仍活跃时不 flush：标题升级（appRewrite 不带 addToHistory:false）会被 field 当外来改文档放弃会话。
+      if (imeCollapseSession(view.state) === null) flushDeferredUrlTitles(view);
     },
     remapSessionPaths(from, to) {
       // 菜单发起的重命名（M244，裁决点 5）：**只改路径**，不碰内容 / 选区 / 滚动 / dirty

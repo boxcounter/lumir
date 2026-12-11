@@ -1,6 +1,7 @@
 import { createShell } from "./shell";
+import { tableExtendGate } from "./table-extend";
 import { createEditor } from "./editor";
-import { isDocSession, textModeOf } from "./editor";
+import { isDocSession, setTableEditNotice, textModeOf } from "./editor";
 import type { EditorHandle, EditorSession } from "./editor";
 import { linkSuggestionIsOpen, linkSuggestionIsSettling } from "./link-suggest";
 import { isImeKeydown } from "./ime-keys";
@@ -811,7 +812,10 @@ function createPaneTabs(paneId: PaneId, handle: EditorHandle, stripEl: HTMLEleme
     toast: (text, actions, sticky, onDismiss) => {
       toast(text, actions, sticky, "neutral", onDismiss);
     },
-    saveCurrent: () => save.save(),
+    saveCurrent: () => {
+      editor.flushDeferredUrlTitle();
+      return save.save();
+    },
     // 「放弃修改并关闭」这条出口不产生 dirty 跃迁（会话直接被摘掉），备份得由它显式清除。
     forgetBackup: (path) => save.forgetBackup(path),
     isBackupFailed: (path) => save.isRecoveryFailure(path),
@@ -1198,6 +1202,7 @@ const editor: EditorHandle = {
       structuralReadOnly,
     );
   },
+  flushDeferredUrlTitle: () => forEachEditor((handle) => handle.flushDeferredUrlTitle()),
   activateSession: (session) => {
     const entry = paneEntryOfSession(session);
     if (entry === undefined || entry[1].handle.kind !== "doc") return;
@@ -1649,6 +1654,9 @@ injectEach((handle) => handle.setGotoLinePrompt(gotoLine));
 // 尝试编辑不生效**并给一次性提示**）。触发与去重都在编辑器层（`src/editor.ts` 的 contentDOM
 // 探针：每会话一次），这里只给提示出口——瞬态 toast、非 sticky；内容由 D584 提供。
 injectEach((handle) => handle.setExternalEditGuard(() => toast(t("D584"))));
+// change propose-table-selection-shape-dec09：表格多格编辑「操作没有执行」时的一句话说明（粘贴块放不下 / 结构后置校验不过 /
+// 事务层兜底拒收用户发起的写入）——ADR 0009 Decision 8 的唯一例外；模块级单一出口，全部 pane 共用同一个 toast。
+setTableEditNotice((text) => toast(text));
 
 // ---------------------------------------------------------------------------
 // 按路径快速打开（M655，change quick-open-file-oct23；D1 ⌘P / D2 vault 外只读 / D3 路径优先 +
@@ -2341,6 +2349,7 @@ const switchGate = createVaultSwitchGate({
   saveAll: async () => {
     const startedAt = performance.now();
     try {
+      editor.flushDeferredUrlTitle();
       return await save.saveAllDirty();
     } finally {
       phaseMs(startedAt, "vault_load_flush");
@@ -4260,7 +4269,10 @@ async function pushDirtyMirror(dirty: boolean): Promise<void> {
  * 只读会话（`external`）没有保存落点，但结构上不可能 dirty；图片会话同理（saveAllDirty 跳过）。
  */
 const saveAll = createSaveAllBarrier({
-  saveAllDirty: () => save.saveAllDirty(),
+  saveAllDirty: () => {
+    editor.flushDeferredUrlTitle();
+    return save.saveAllDirty();
+  },
   flushSessions: () => switcher.flush(),
   flushPositions: () => readingPositions.flush(),
   anyDirty: () => editor.sessions().some((session) => session.dirty),
@@ -4489,6 +4501,13 @@ const keymapContext = {
     ) return false;
     if (command === "table.toggle-fullscreen") {
       return tableFullscreen.isOpen() || tableFullscreenTarget(editor.view) !== null;
+    }
+    // change propose-table-selection-shape-dec09：四条 ⇧ 方向键表格扩选只在 head 所在行是矩形且未降级的
+    // grid 表格行时命中（与 grid Enter 同一份行相交规则，src/cell-geometry.ts）；不命中时不消费——段落 /
+    // 列表 / 引用 / code 模式的 ⇧ 方向键逐值交回原生，从表外进入表格的那一步同样走原生。
+    if (command === "editor.table-extend-forward" || command === "editor.table-extend-backward" ||
+      command === "editor.table-extend-down" || command === "editor.table-extend-up") {
+      return tableExtendGate(editor.view.state);
     }
     if (command === "code-block.toggle-fullscreen") {
       return codeBlockFullscreen.isOpen() || codeBlockCommandTarget() !== null;

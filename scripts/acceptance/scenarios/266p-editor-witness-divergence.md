@@ -128,7 +128,7 @@ steps:
     target: { x: 384, y: 202 }
     settleMs: 300
 
-  - name: 迭代1 W2 ⇧→ 三次扩选到跨 cell 选区 [26,31)（cgevent 通道）
+  - name: 迭代1 W2 ⇧→ 三次：第一次即越过隐藏管道符成 c、d 两格 cell 矩形，后两次在行末格不动（ADR 0009）（cgevent 通道）
     do: keys
     keys: ["shift+right", "shift+right", "shift+right"]
     channel: cgevent
@@ -154,7 +154,7 @@ steps:
     witness: { tag: "w2-type-r1", declaredRoute: "cgevent" }
     expect:
       - label: "[CM doc] 替换已进 CM 状态（30 字符；红 = (a) DOM-only 残留）"
-        file: { path: "env:acceptance/editor-witness/w2-type-r1.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |\n" } }
+        file: { path: "env:acceptance/editor-witness/w2-type-r1.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |  |\n" } }
       - label: "[未落盘] 只有 ⌘S 写盘"
         file: { path: table-fullscreen.md, unchangedSince: 保存基线1, mtimeUnchangedSince: 保存基线1 }
 
@@ -171,7 +171,7 @@ steps:
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线1 }
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |  |\n", changedSince: 保存基线1 }
       - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
 
@@ -290,7 +290,7 @@ steps:
     target: { x: 384, y: 202 }
     settleMs: 300
 
-  - name: 迭代2 W2 ⇧→ 三次扩选到跨 cell 选区 [26,31)（cgevent 通道）
+  - name: 迭代2 W2 ⇧→ 三次：第一次即越过隐藏管道符成 c、d 两格 cell 矩形，后两次在行末格不动（ADR 0009）（cgevent 通道）
     do: keys
     keys: ["shift+right", "shift+right", "shift+right"]
     channel: cgevent
@@ -316,7 +316,7 @@ steps:
     witness: { tag: "w2-type-r2", declaredRoute: "cgevent" }
     expect:
       - label: "[CM doc] 替换已进 CM 状态（30 字符；红 = (a) DOM-only 残留）"
-        file: { path: "env:acceptance/editor-witness/w2-type-r2.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |\n" } }
+        file: { path: "env:acceptance/editor-witness/w2-type-r2.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |  |\n" } }
       - label: "[未落盘] 只有 ⌘S 写盘"
         file: { path: table-fullscreen.md, unchangedSince: 保存基线2, mtimeUnchangedSince: 保存基线2 }
 
@@ -333,7 +333,7 @@ steps:
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线2 }
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |  |\n", changedSince: 保存基线2 }
       - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
 
@@ -452,7 +452,7 @@ steps:
     target: { x: 384, y: 202 }
     settleMs: 300
 
-  - name: 迭代3 W2 ⇧→ 三次扩选到跨 cell 选区 [26,31)（cgevent 通道）
+  - name: 迭代3 W2 ⇧→ 三次：第一次即越过隐藏管道符成 c、d 两格 cell 矩形，后两次在行末格不动（ADR 0009）（cgevent 通道）
     do: keys
     keys: ["shift+right", "shift+right", "shift+right"]
     channel: cgevent
@@ -478,7 +478,7 @@ steps:
     witness: { tag: "w2-type-r3", declaredRoute: "cgevent" }
     expect:
       - label: "[CM doc] 替换已进 CM 状态（30 字符；红 = (a) DOM-only 残留）"
-        file: { path: "env:acceptance/editor-witness/w2-type-r3.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |\n" } }
+        file: { path: "env:acceptance/editor-witness/w2-type-r3.jsonl", jsonl: { doc: "| a | b |\n| --- | --- |\n| Q |  |\n" } }
       - label: "[未落盘] 只有 ⌘S 写盘"
         file: { path: table-fullscreen.md, unchangedSince: 保存基线3, mtimeUnchangedSince: 保存基线3 }
 
@@ -495,7 +495,7 @@ steps:
     timeoutMs: 8000
     expect:
       - label: "[磁盘] 盘上全文 = 选区被 Q 精确替换（30 字符；waitForFile 已确认新内容落盘）"
-        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |\n", changedSince: 保存基线3 }
+        file: { path: table-fullscreen.md, exact: "| a | b |\n| --- | --- |\n| Q |  |\n", changedSince: 保存基线3 }
       - label: "[dirty] dirty 已收窄（markCleanOf 在 await documentSave 返回后调用，dirty 清除 = 写入完成）"
         ax: { not: "（未保存）" }
 

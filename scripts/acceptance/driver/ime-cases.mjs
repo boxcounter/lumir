@@ -16,6 +16,27 @@ export const IME_CASES = Object.freeze({
   // 原生 input / textarea 的就地键 IME 准入（change fix-input-face-ime-keys-dec02）：
   // 按 CSS 选择器找目标，派发三种确认序 + 普通 Enter / Escape，读 DOM 事实。
   "native-input": Object.freeze({ native: true }),
+  // 探针 1.1（change propose-table-selection-shape-dec09，dev-only，场景 266r）：cell 矩形选区上
+  // 开始组合的三条路径 × 挂点 / 取消 / 先改 DOM 变体，及行尾管道之外的组合期归一门控。实现与证据
+  // 边界见 ime-rect-probe.mjs 文件头；rect-arm-* 只装原型供人工真实输入法操作，rect-read 读数。
+  ...Object.fromEntries(
+    [
+      "rect-main",
+      "rect-main-keydown",
+      "rect-main-cancel",
+      "rect-main-early",
+      "rect-select",
+      "rect-select-early",
+      "rect-refuse",
+      "rect-refuse-early",
+      "rect-compose-trailing",
+      "rect-control-cell",
+      "rect-arm-main",
+      "rect-arm-select",
+      "rect-arm-refuse",
+      "rect-read",
+    ].map((name) => [name, Object.freeze({ text: "s", commit: "是" })]),
+  ),
 });
 
 export const IME_NATIVE_SEQUENCES = Object.freeze([
