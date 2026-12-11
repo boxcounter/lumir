@@ -59,7 +59,7 @@ Alex 原话：「采纳 A。」（2026-12-11，裁决点「Base URL 移到基础
 |---|---|---|
 | implemented | 是（合并 `76c1a3f5`；分支 `impl-provider-base-url-visible-dec11`：实现 `a4a387b0` + 基线/P3 `619702f1`） | 实现面评审绑 `a4a387b0`；`619702f1` 只含 7 张基线 + 两条 P3（见要件 2） |
 | released | 否：本批不打包 | — |
-| machine PASS | 是（visual 档唯一红项 = editing-oracle IME settle 墙钟 flake，判环境 INVALID，不计产品 FAIL） | gate quick `GATE RESULT: 14/14 PASS（SKIP 0）` exit 0；gate visual `GATE RESULT: 15/16 PASS（SKIP 0）` exit 1，唯一红 `editing-oracle.spec.ts:1099` IME settle 墙钟 60ms 负载 flake，判环境 INVALID（证据 `.local/probes/ime-oracle-dec11/report.md`；master 已合负载复核 `17ae9d6e`） |
+| machine PASS | 是（visual 档唯一红项 = editing-oracle IME settle 墙钟 flake，判环境 INVALID，不计产品 FAIL） | gate quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（归档后 master 复跑，`CARGO_TARGET_DIR=/tmp/lumir-target-archivist`）；gate visual `GATE RESULT: 15/16 PASS（SKIP 0）` exit 1，唯一红 `editing-oracle.spec.ts:1099` IME settle 墙钟 60ms 负载 flake，判环境 INVALID（证据 `.local/probes/ime-oracle-dec11/report.md`；master 已合负载复核 `17ae9d6e`） |
 | native PASS | 是：场景 264 PASS（36 断言） | `.local/acceptance/2026-12-11/264-first-run-provider-config/status.txt` = PASS |
 | archived | 是（归档提交 `02e3c6b2`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 57 段 / 0 丢段），读数见「归档后」 |
 
@@ -78,4 +78,5 @@ Alex 原话：「采纳 A。」（2026-12-11，裁决点「Base URL 移到基础
 - 包装器输出（`node scripts/openspec-archive.mjs propose-provider-base-url-visible-dec11`，exit 0）：`Task status: ✓ Complete`；`settings: update`（`~ 2 modified`）；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'propose-provider-base-url-visible-dec11' archived as '2026-12-11-propose-provider-base-url-visible-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
 - 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
 - `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-11-propose-provider-base-url-visible-dec11：2 条 MODIFIED，对比 57 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-11）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12；编排方给出 14/14 为合并前读数，合并 master 后 quick 增 IME settle 负载复核自测一项，故终值 15/15）。
 - 新建 capability Purpose 核对：不适用（只改既有 `settings`，无新建 living spec）。
