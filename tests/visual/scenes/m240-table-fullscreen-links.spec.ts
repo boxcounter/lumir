@@ -431,6 +431,9 @@ test("6.8 窗口失活（document.hasFocus() 为假）时焦点离开不关遮�
   expect(await page.evaluate(() => document.activeElement?.classList.contains("cm-content") ?? false)).toBe(true);
 
   // 对照（窗口内的焦点离开仍按原口径关闭，且不抢焦点）：hasFocus 为真时同样的失焦关闭遮罩。
+  // 先等上一次关闭的焦点交还落定（restoreFocus 走阅读位置原语，跨帧完成）再重开：整档批量跑时见过 1/17 次
+  // 紧跟 Esc 的重开没有打开（chromium，8+8 次单跑复现不了）。
+  await page.waitForTimeout(150);
   await openLinksOverlay(page);
   await page.evaluate(() => (document.querySelector(".cm-content") as HTMLElement).focus());
   await expect(overlay(page)).toBeHidden();
