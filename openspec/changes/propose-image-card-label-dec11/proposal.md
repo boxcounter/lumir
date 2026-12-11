@@ -56,7 +56,7 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 - 需更新的测试与验收（合计较多，主要是把「文件名」这个定位文本换成「Image N」）：
   - 单元：`tests/unit/harness-composer.test.ts:60-61`（`imageCardMetaText` 断言）、`tests/unit/harness-thumb-cache.test.ts:1003`（读屏名断言）；新增一条单测钉死「文案表里的 `Image {n}` 与 `imageMentionText(n)` 逐字相等」。
   - 视觉场景（断言文字行 / 读屏名 / × 名）：`tests/visual/scenes/m440-harness-image-card.spec.ts`（:233、:254-255、:323、:402）、`tests/visual/scenes/m454-composer-image-mention.spec.ts`（:141、:143、:188）、`tests/visual/scenes/m633-image-quote.spec.ts`（:337-340）。
-  - 视觉像素基线 6 张：`tests/visual/baselines/m440-harness-image-card.spec.ts-snapshots/` 下 4 张（composer、transcript、error、broken）与 `tests/visual/baselines/m454-composer-image-mention.spec.ts-snapshots/` 下 2 张（带编号的 composer 与 transcript）。基线 `--update` 是人肉裁决点：实现后先把新旧截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/` 下停下，等 Alex 过目再更新。
+  - 视觉像素基线 2 张（当前 master 的实际活跃面）：`tests/visual/baselines/m440-harness-image-card.spec.ts-snapshots/m440-image-card-transcript-*` 与 `tests/visual/baselines/m454-composer-image-mention.spec.ts-snapshots/m454-image-card-transcript-numbered-*`。另 4 张历史基线（m440 composer / error / broken、m454 composer-numbered）在场景里已无 `expectScreenshot` 引用（`git log -1 -- <png>` 核对为 M454/M456 遗留），本 change 一并删除。基线 `--update` 是人肉裁决点：实现后先把新旧截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/` 下停下，等 Alex 过目再更新。
   - 真机验收场景：这些场景用卡片上的 `pasted-<16位哈希>.webp` 当「卡片存在」的定位文本，必须改成新锚点：`scripts/acceptance/scenarios/` 下的 127、128、129、135、138、148、222、720、911（实现期用 grep 回扫其余场景）。其中 128 的否定断言（`not`）要先造一个必须让它判红的输入再提交（REVIEW.md「断言等价于子串，没有区分度」条）。
 - 关联约束：界面语言面（`openspec/specs/ui-language/spec.md`）要求上屏文案经文案表取值，「两列同形」是其认可的不随语言变化形态，本 change 按此落地。性能合同（ADR 0002 第 6 条）与不改写源文件铁律（ADR 0003 第 3 条）不受影响。
 
