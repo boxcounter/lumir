@@ -193,6 +193,9 @@ export const ACTIONS = new Set([
   // 原生菜单点击（880/880b）：KimiCU 的 AX 文本不暴露 AXMenuBarItem 节点，按 pid 的 Swift
   // Accessibility helper 打开 File 菜单并按下菜单项；找不到菜单 / 项即非零退出。
   "clickMenuItem",
+  // 只读壳层滚动探针读数（change align-link-activation-dec11 的 12v）：读 .cm-scroller scrollTop，
+  // 供「链接菜单关闭路径不改变滚动位置」的漂移断言。记录模式给 `as`，断言模式给 `driftFrom`+`maxDrift`。
+  "scrollProbe",
 ]);
 export const EXPECT_KINDS = new Set(["ax", "editor", "file", "glob", "shot", "window", "clipboard", "pixel", "geom", "bytes", "node", "metaLine"]);
 
@@ -1203,6 +1206,20 @@ export function checkScenario(scenario) {
             push(`${at} do=quoteProbe 的 quote.fullyVisible 需要布尔`);
           }
         }
+      }
+    }
+    if (step.do === "scrollProbe") {
+      if (step.as !== undefined && (typeof step.as !== "string" || step.as === "")) {
+        push(`${at} do=scrollProbe 的 as 需要非空字符串`);
+      }
+      if (step.driftFrom !== undefined && (typeof step.driftFrom !== "string" || step.driftFrom === "")) {
+        push(`${at} do=scrollProbe 的 driftFrom 需要非空字符串`);
+      }
+      if (step.maxDrift !== undefined && (!Number.isFinite(step.maxDrift) || step.maxDrift < 0)) {
+        push(`${at} do=scrollProbe 的 maxDrift 需要非负数`);
+      }
+      if (step.as !== undefined && step.driftFrom !== undefined) {
+        push(`${at} do=scrollProbe 的 as 与 driftFrom 不能同时给（记录与断言是两种模式）`);
       }
     }
     if (step.do === "editorWitness") {
@@ -5445,6 +5462,44 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       return;
+    }
+    // 只读壳层滚动探针读数（change align-link-activation-dec11 的 12v）：读 .cm-scroller scrollTop，
+    // 供「链接菜单四条关闭路径都不改变滚动位置」的漂移断言。记录模式给 `as`，断言模式给 `driftFrom`+`maxDrift`。
+    case "scrollProbe": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=scrollProbe 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const port = process.env.LUMIR_ACCEPTANCE_PORT ?? 1430;
+      const resp = await fetch(`http://127.0.0.1:${port}/__lumir-scroll-probe/snapshot`, { cache: "no-store" });
+      if (!resp.ok) {
+        throw new InfraError(`scrollProbe 读不到快照（HTTP ${resp.status}）——驱动未注入或端点不可达，不是产品 FAIL`);
+      }
+      const body = await resp.json();
+      const cm = body?.sample?.elements?.cmScroller;
+      if (!cm?.present || typeof cm.scrollTop !== "number") {
+        throw new InfraError("scrollProbe：sample 里没有 .cm-scroller 的 scrollTop（探针场不成立，不是产品 FAIL）");
+      }
+      const top = cm.scrollTop;
+      if (step.as !== undefined) {
+        vars[step.as] = top;
+        return `scrollTop=${top}（已记录为 ${step.as}）`;
+      }
+      const from = step.driftFrom ?? "__lastScrollTop";
+      const baseline = vars[from];
+      if (baseline === undefined || typeof baseline !== "number") {
+        throw new Error(`scrollProbe 缺基线：先 do=scrollProbe as: ${from} 记录 scrollTop`);
+      }
+      const maxDrift = step.maxDrift ?? 1;
+      const drift = Math.abs(top - baseline);
+      if (drift > maxDrift) {
+        throw new StepError(
+          `scrollProbe 滚动漂移 ${drift}px（> ${maxDrift}px；基线 ${baseline}，当前 ${top}）——菜单关闭路径改变了滚动位置`,
+        );
+      }
+      return `scrollTop=${top}（漂移 ${drift}px ≤ ${maxDrift}px）`;
     }
     // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：给「视图 / 源码发散」缺陷
     // 一个机器读数。动作内只写报告（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），判据全部
