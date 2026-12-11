@@ -31,21 +31,21 @@ steps:
     expect:
       - label: 滚动已执行
         ax: { not: "关闭 table-fullscreen-wide.md" }
-  - name: 断言宽表 A 确实滚离原点（正观测，防「没滚动也判过」）
+  - name: 断言宽表 A 确实横向滚离原点（正观测，防「没滚动也判过」）
     do: fsScrollOrigin
     surface: table
-    moved: true
+    moved: "x"
   - name: Esc 关闭宽表 A
     do: key
     key: "escape"
     expect:
       - label: 遮罩退场
         ax: { has: "关闭 table-fullscreen-wide.md" }
-  - name: 宽表 B：caret 进表 → 打开全屏
+  - name: 宽表 B：caret 进表 → 打开全屏（dy 取 0.01，点 B 首行附近，落在窗口内）
     do: clickInNode
     target: { role: "AXTable", any: "Markdown 表格 2" }
     dx: 0.5
-    dy: 0.5
+    dy: 0.01
     expect:
       - label: 焦点在编辑器正文
         ax: { focused: "AXTextArea" }
@@ -55,6 +55,8 @@ steps:
     expect:
       - label: 遮罩开着
         ax: { not: "关闭 table-fullscreen-wide.md" }
+      - label: 遮罩里是宽表 B（快照含 Deep Work B 标记，不是重开 A）
+        ax: { has: "Deep Work B" }
   - name: 断言宽表 B 初始滚动位置为原点（横向复位）
     do: fsScrollOrigin
     surface: table
@@ -71,7 +73,7 @@ steps:
   - name: 断言宽表 B 纵向确实滚离原点
     do: fsScrollOrigin
     surface: table
-    moved: true
+    moved: "y"
   - name: Esc 关闭宽表 B
     do: key
     key: "escape"
@@ -112,4 +114,4 @@ steps:
   （横纵都溢出）。`do: scroll` 的落点（面板内坐标）与 `dx` / `dy` 符号（负 = 右滚 / 下滚，README 标定）
   仍需真机标定；`moved: true` 会在滚动没生效时判红，不靠「滚动调用成功」这种无区分度判据。
 - **代码块同款**：视觉层由 `tests/visual/scenes/m277-code-block-fullscreen.spec.ts` 的 5.5c 覆盖（chromium），
-  真机层对称场景见 `40p-fullscreen-scroll-origin-codeblock.md`。
+  真机层对称场景见 `62o-fullscreen-scroll-origin-codeblock.md`。

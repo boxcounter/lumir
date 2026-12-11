@@ -1,6 +1,6 @@
 ---
-id: "40p-fullscreen-scroll-origin-codeblock"
-item: 40
+id: "62o-fullscreen-scroll-origin-codeblock"
+item: 62
 tier: full
 title: 代码块全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位）
 fixtures: [code-block-fullscreen-wide.md]
@@ -31,21 +31,21 @@ steps:
     expect:
       - label: 滚动已执行
         ax: { not: "关闭 code-block-fullscreen-wide.md" }
-  - name: 断言代码块 A 确实滚离原点
+  - name: 断言代码块 A 确实横向滚离原点
     do: fsScrollOrigin
     surface: codeblock
-    moved: true
+    moved: "x"
   - name: Esc 关闭代码块 A
     do: key
     key: "escape"
     expect:
       - label: 遮罩退场
         ax: { has: "关闭 code-block-fullscreen-wide.md" }
-  - name: 代码块 B：caret 进块 → 打开全屏
+  - name: 代码块 B：caret 进块 → 打开全屏（dy 取 0.01，点 B 首行附近，落在窗口内）
     do: clickInNode
     target: { role: "AXGroup", any: "Markdown 代码块 2" }
     dx: 0.5
-    dy: 0.5
+    dy: 0.01
     expect:
       - label: 焦点在编辑器正文
         ax: { focused: "AXTextArea" }
@@ -55,6 +55,8 @@ steps:
     expect:
       - label: 遮罩开着
         ax: { not: "关闭 code-block-fullscreen-wide.md" }
+      - label: 遮罩里是代码块 B（快照含 alpha-b 标记，不是重开 A）
+        ax: { has: "alpha-b" }
   - name: 断言代码块 B 初始滚动位置为原点（横向复位）
     do: fsScrollOrigin
     surface: codeblock
@@ -71,7 +73,7 @@ steps:
   - name: 断言代码块 B 纵向确实滚离原点
     do: fsScrollOrigin
     surface: codeblock
-    moved: true
+    moved: "y"
   - name: Esc 关闭代码块 B
     do: key
     key: "escape"
@@ -91,7 +93,7 @@ steps:
       - shot: 代码块 B 重开（原点）
 ---
 
-# 40p 代码块全屏每次打开的滚动位置为原点（横纵两轴）
+# 62o 代码块全屏每次打开的滚动位置为原点（横纵两轴）
 
 真机（WKWebView）层的行为验收：`code-block.toggle-fullscreen` 打开的全屏遮罩，每次打开时滚动壳的
 初始滚动位置必须为原点，不继承上一次打开留下的位置。

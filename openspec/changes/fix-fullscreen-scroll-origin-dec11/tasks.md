@@ -20,7 +20,7 @@
 ## 4. 真机验收场景
 
 - [x] 4.1 新增 `scripts/acceptance/scenarios/40o-fullscreen-scroll-origin.md` + `fixtures/table-fullscreen-wide.md`：打开宽表 A → 滚动 → 关闭 → 打开宽表 B → `do: fsScrollOrigin` 断言初始滚动位置为原点。
-- [x] 4.2 新增 `scripts/acceptance/scenarios/40p-fullscreen-scroll-origin-codeblock.md` + `fixtures/code-block-fullscreen-wide.md`：代码块同款。
+- [x] 4.2 新增 `scripts/acceptance/scenarios/62o-fullscreen-scroll-origin-codeblock.md` + `fixtures/code-block-fullscreen-wide.md`：代码块同款。
 - [x] 4.3 滚动位置读数通道：`.lumir-table-fs-panel` / `.lumir-codeblock-fs-panel` 加入 `scroll-probe.mjs` 的 `SCROLL_PROBE_CHAIN` 白名单；新增 `lib/fs-scroll-origin.mjs` + execute.mjs 的 `do: fsScrollOrigin` + run.mjs 的 `LUMIR_ACCEPTANCE_SCROLL_PROBE=1` 注入门。
 - [ ] 4.4 反向必红：对未修复构建跑 4.1/4.2，断言判红；修复后判绿。**待真机时段**（本会话不操作真机）。
 
