@@ -48,8 +48,14 @@ export interface PopupEntry {
   focusReturn: string;
   /** list / candidate 必填。 */
   hint?: PopupHint;
-  /** 该浮层消费的导航键字形（提示行必须覆盖它们）。 */
+  /** 该浮层消费的导航键字形（矩阵场景断言提示行含其中每一项；提示文案本身是文案表里手写的整句）。 */
   keys?: readonly string[];
+  /**
+   * 登记表单测的逐条目判据（评审 r1 P3-8）：同一个模块（`harness-panel.ts` 里有 6 个层）登记多条时，「模块引用了
+   * popup-nav」只能证明模块级，三个菜单里任何一个回退成手写都不会红。这里写该条目接入共用 helper 的那一处调用的
+   * 源码片段，单测核对它出现在该模块的代码里（去掉注释后）。
+   */
+  markers?: readonly string[];
   exceptions: readonly PopupException[];
 }
 
@@ -160,6 +166,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-sel-pop",
     module: "src/harness-panel.ts",
     kind: "list",
+    markers: ["bindMenuCursor(selPop,"],
     enter: "select the focused item (the popover stays open)",
     cursorInit: "marker",
     focusReturn: "the model chip",
@@ -170,6 +177,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-perm-pop",
     module: "src/harness-panel.ts",
     kind: "list",
+    markers: ["bindMenuCursor(permPop,"],
     enter: "select the focused level (the popover stays open)",
     cursorInit: "marker",
     focusReturn: "the permission chip",
@@ -180,6 +188,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-sess-pop",
     module: "src/harness-panel.ts",
     kind: "list",
+    markers: ["bindMenuCursor(sessPop,"],
     enter: "resume the focused session",
     cursorInit: "first",
     focusReturn: "the session button",
@@ -192,6 +201,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "link-suggest",
     module: "src/link-suggest.ts",
     kind: "candidate",
+    markers: ["moveCursor(", "popupNavIntent("],
     enter: "accept the selected candidate",
     cursorInit: "first",
     focusReturn: "focus never leaves the editor",
@@ -208,6 +218,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-skill-menu",
     module: "src/skill-menu.ts",
     kind: "candidate",
+    markers: ["popupNavIntent("],
     enter: "accept the selected skill",
     cursorInit: "first",
     focusReturn: "focus never leaves the composer",

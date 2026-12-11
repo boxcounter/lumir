@@ -37,7 +37,7 @@
 
 ## 5. 键位提示（新像素，元素级基线更新已获 Alex 预先授权）
 
-- [x] 5.1 大纲提示（D86）补 `⌃G`；键位面板提示补 `⌃N`/`⌃P`；快速打开与 vault 切换器新增提示行；文案进 `文案-Copy.md`（zh / en），提示文本由登记表 `keys` 生成
+- [x] 5.1 大纲提示（D86）补 `⌃G`；键位面板提示补 `⌃N`/`⌃P`；快速打开与 vault 切换器新增提示行；文案进 `文案-Copy.md`（zh / en）；提示是手写整句，登记表 `keys` 不生成文案，由矩阵场景核对「提示行含 `keys` 的每一项」（评审 r1 P3-7 改准，见 design §7）
 - [x] 5.2 〔lead 过目放行后更新：只更新 toc-popover 与 vault-popover 两张元素基线（git status 仅此两张 PNG 变化）；快速打开没有元素级基线含它的提示行，不新增；新旧 / diff 截图在 `.local/reviews/dogfood-dec11/baselines/impl-popup-nav-contract-dec11/`〕 视觉基线：快速打开与 vault 切换器的提示行引起的元素级基线更新，Alex 2026-12-11 已预先授权，直接 `--update`（只更新这两处引起变化的基线，其余基线被动即视为回归，修实现）；新旧截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/popup-nav-baselines/` 留证；用 `git log -1 -- <png>` 核对含这些元素的整页基线是否一并更新
 
 ## 6. 登记表门禁

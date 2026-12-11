@@ -46,6 +46,7 @@ export function bindPopupNav(host: HTMLElement, spec: PopupNavSpec): () => void;
 ```
 
 - `bindPopupNav` 在 `host` 上挂 `keydown`：先组合期准入，再 `escapeRouter.handle(event)`（`Esc` 与 `⌃G` 都走它，见 §4），再 `popupNavIntent`；命中则 `preventDefault` 并调 `moveCursor` / `spec.accept`。带输入框的浮层继续用 `imeEnterAdmission` 的确认窗（`spec` 里传入），无输入框的菜单只用 `isImeKeydown`。
+- **没有游标时的入口（评审 r1 P3-3，行为以迁移前读数为准）**：`moveCursor` 在「没有游标」（`current` 越界，或当前项被禁用）时缺省两个方向都落**首个可用项**——迁移前 quick-open 无高亮行时 `↑` 落首行（`Math.min(n-1, Math.max(0, -1 + delta))`）、link-suggest 在当前项被禁用时一律取首个可用项。唯一的例外是键位面板初始 `activeIndex = -1` 时的原口径（`↑` 取末项），经 `entry: "directional"` 参数保留。
 - 8 份既有移动函数的口径逐一核过都是「钳制」，与 `moveCursor` 一致，迁入不改变可见行为：`quick-open.ts:1224`、`tabs.ts:1046`、`tree-menu.ts:306`、`toc.ts:728`、`vault-switcher.ts:1693`、`bindings-panel.ts:741`、`skill-menu.ts:116`、`link-suggest.ts:343`（跳过 `target === null` 的项，对应 `enabled`）。
 - 候选类不走 `bindPopupNav`（它们没有自己的 keydown 宿主，键经 `editor.cursor-up` / `editor.cursor-down` 命令到达，`src/editor.ts:2889-2895`）：它们复用 `popupNavIntent` 的组合期准入与 `moveCursor`，命令入口仍先问候选「有没有可用项」，没有就回到原有光标移动。`skillMenuNavigationDelta`（`skill-menu.ts:141`）与 `moveSkillHighlight`（`:116`）改为薄封装。
 - 键位识别经 `keyToken`（`keys.ts:1165`），不另写匹配；`⌃N`/`⌃P` 不带 `⇧`（`⌃⇧N` 是 composer 的扩选，`harness/spec.md:5295` 要求保留）。
@@ -58,6 +59,7 @@ export function bindPopupNav(host: HTMLElement, spec: PopupNavSpec): () => void;
 - 新增 `quitDisposition(event)`：`key.toLowerCase() === "g"`、仅 `ctrlKey`（无 ⇧ ⌘ ⌥）、非组合期 → `"close"`，否则 `"ignore"`。它与 `escapeDisposition` 并列，MUST NOT 另写一份组合期判断（调同一个 `isImeKeydown`）。
 - `router.handle(event)`：`Esc` 分支原样；`⌃G` 分支——已被消费则让路；栈顶不存在或栈顶是 pane 层时**返回 false、不 `preventDefault`**（⌃G 保持既有归属）；否则 `preventDefault`、关栈顶、从栈里注销（与 `Esc` 同一段 try/finally）。
 - 兜底挂载点不变：`window` 冒泡阶段、排在 `Keymap.attach` 之后。
+- **⌃G 的目标层（评审 r1 P3-2 / P3-4）**：`⌃G` 关闭**最上面的非 pane 层**（`quitTarget`：从栈顶往下找第一个 `kind !== "pane"`）。pane 层压在上面时（先开查找、后开 harness 面板，栈 `[search, harness-panel]`）直接跳过它——否则焦点在查找输入框里的 `⌃G` 什么都不做，比改前差（改前查找自己就地关闭、不看层栈）。栈里只剩 pane 时没有目标，`⌃G` 不消费。编辑器里的 `⌃G`（`editor.keyboard-quit` 经 `quitTop`）取同一个目标：任何非 pane 层（候选、查找面板、hover 提示）都先于折叠选区被关，与 `Esc` 在编辑器里让给层栈同口径；没有可关的层时才折叠选区。
 - **难点：编辑器作用域里 ⌃G 已被 `editor.keyboard-quit` 绑定，并先于兜底消费。**候选类打开时焦点在编辑器 / composer，`Ctrl-g` 命中该绑定（`keys.ts:784`），`keyboardQuit`（`editor.ts:1092`）折叠选区，事件被 `preventDefault`，兜底看到的是「已消费」而让路——这就是今天候选不关的原因。处理：`editor.keyboard-quit` 的命令入口在折叠选区**之前**调 `escapeRouter.quitTop()`（内部就是上面「⌃G 分支」的关闭部分，返回是否关了层）；关了层就直接返回，不折叠选区；没关层才走原有折叠。composer 的 `⌃G` 没有表内绑定（探针里它走兜底），不需要这一步，但要用场景钉住。MUST NOT 在 `KEY_BINDINGS` 里为 `Ctrl-g` 加第二条绑定。
 - 不持焦的 hover 提示（`harness-ctx-pop`、`harness-eff-hint`、`harness-withdraw-preview`）同样随 ⌃G 关闭：它们已在层栈里，按栈顶规则处理，无需特判。
 - 键位面板的捕获等待态：`bindings-panel.ts:859` 附近的「捕获等待态 ⌃G 不关」在 `bindPopupNav` 之前就地处理并 `stopPropagation`，登记为例外 2；单测钉住「捕获等待态下 router 没有关层」。
@@ -79,7 +81,7 @@ export function bindPopupNav(host: HTMLElement, spec: PopupNavSpec): () => void;
 ## 7. 键位提示与文案
 
 - 带筛选输入框的四个浮层各有一行常驻提示：大纲 D86 已有（补 `⌃G`）；键位面板已有（补 `⌃N`/`⌃P`）；快速打开的 `.lumir-qo-hint` 是动态状态行（`quick-open.ts:777` 的 `setHint`），键位提示用**另一行**，不与状态行争用；vault 切换器新增一行。文案走 `文案-Copy.md`（zh / en 各一条，同一份键序描述，编号实现期分配）。
-- 提示文本由一个函数从登记表的「实际消费键」生成，而不是每个浮层手写字符串：登记表字段 `keys` 列出该浮层消费的键，生成函数与矩阵场景读同一份，场景断言「提示里出现 `keys` 的每一项」。
+- **实现时的取舍（评审 r1 P3-7 改准）**：提示行文本是文案表里手写的整句（D86 / D692 / D1198 / D1199，zh 与 en 各一条）——不同浮层的附加键与措辞各不相同，用函数从 `keys` 拼句子会把动词（跳转 / 打开 / 切换 / 移除）也拼进代码里。防线反过来放在测试：登记表字段 `keys` 列出该浮层消费的键字形，矩阵场景断言「提示行里出现 `keys` 的每一项」，文案与登记表因此不会各说各的。
 
 ## 8. 登记表与门禁
 
@@ -121,9 +123,9 @@ export interface PopupEntry {
 - 组合期读数是合成事件，不是真实输入法；真机 WKWebView 的 `keyCode 229` 形态靠 `webkit-realua` project 与真机验收场景补。
 - 提示行是新像素：快速打开与 vault 切换器的元素级基线需要更新；Alex 已预先授权，实现期直接更新，不再送他过目（仍核对含这些元素的整页基线，新旧截图留 `.local/`）。
 - 设置面板里没有自绘下拉（`settings-panel.ts` 中 `select` / `listbox` / `combobox` 零命中），不在合同范围。
-- 未实测的层栈成员（lightbox、quit-dialog、三个 hover 提示）由登记表单测枚举，矩阵场景实现期补开场函数。
+- 未实测的层栈成员（lightbox、quit-save-all-dialog、三个 hover 提示）由登记表单测枚举，矩阵场景实现期补开场函数。
 
-- **spec 文字与实际层栈 id 的差异**：退出确认框在层栈里的 id 是 `quit-save-all-dialog`（`src/quit-dialog.ts` 的 `LAYER_ID`），spec 与 proposal 正文简写为 `quit-dialog`。登记表按「登记名 = 层栈 id」登记实际 id（机器才能对账）；归档时 spec 正文随之改准。
+- **spec 文字与实际层栈 id 的差异**：退出确认框在层栈里的 id 是 `quit-save-all-dialog`（`src/quit-dialog.ts` 的 `LAYER_ID`），spec delta 已改成实际 id（评审 r1 P3-9：delta 与 living 要可对账，不留到归档时手改）。登记表按「登记名 = 层栈 id」登记实际 id（机器才能对账）。
 
 ## 12. 备选方案（已考虑并排除）
 

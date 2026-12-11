@@ -6,8 +6,11 @@
 // 判据（缺一层就退化成登记表抄写）：
 //   ① 覆盖：源码里每个 `registerEscapeLayer` 的 id（含常量、lightbox 的 `escapeLayerId` 字段）在登记表里；
 //   ② 新鲜度：登记表每个 id 在源码里查得到；
-//   ③ 实现：kind 为 list / candidate 的模块引用 `popup-nav`，且去掉注释后不含手写的 `Ctrl-N` / `Ctrl-P` 字面与
-//      自写的钳制下标运算；
+//   ③ 实现：kind 为 list / candidate 的模块引用 `popup-nav`，且去掉注释后不含手写的 `Ctrl-N` / `Ctrl-P` 字面、
+//      `key === "n" / "p"` 一类按字母键的手写判断与自写的钳制下标运算；同一模块登记多条（harness-panel.ts 有 6 个层）时
+//      逐条目核对登记的 `markers`（该条目接入 helper 的那处调用片段）出现在模块代码里——评审 r1 P3-8：只判模块级时，
+//      三个 harness 菜单里任何一个回退成手写都不会红；
+//      仍然存在的盲区（行为层由矩阵场景兜底）：手写判断换成扫描器认不出的形态（拆成变量、查表）时本判据不红。
 //   ④ 声明：list / candidate 必须有 hint（row 的选择器在源码里查得到；exempt 带非空理由）；每条显式例外的测试指针文件存在；
 //   ⑤ pane：kind 为 pane 的 id 恰是源码里以 `"pane"` 登记的那些。
 // 反向输入（区分度）在本文件末尾逐条跑：每条判据都先造一个必须让它红的输入。
@@ -93,6 +96,8 @@ function scanLayers(sources: Sources): LayerSite[] {
 /** 自写的钳制下标运算（第二套游标逻辑）：`Math.min(x.length - 1, Math.max(0, …))` 或反过来的嵌套。 */
 const HAND_CLAMP = /Math\.min\([^;]{0,80}length\s*-\s*1[^;]{0,80}Math\.max\(\s*0|Math\.max\(\s*0\s*,\s*Math\.min\([^;]{0,80}length\s*-\s*1/;
 const HAND_CTRL_KEY = /["'`]Ctrl-[NnPp]["'`]/;
+/** 手写的按字母键判断（旧 skill-menu 的 `ctrlKey && key === "n"` 形态）：`key === "n"` / `key.toLowerCase() === "p"`。 */
+const HAND_KEY_LETTER = /\bkey(?:\.toLowerCase\(\))?\s*={2,3}\s*["'`][np]["'`]/;
 
 /** 全部判据：返回违规列表（空 = 通过）。纯函数，反向输入直接喂变异体。 */
 function check(registry: readonly PopupEntry[], sources: Sources, fileExists: (p: string) => boolean): string[] {
@@ -117,6 +122,10 @@ function check(registry: readonly PopupEntry[], sources: Sources, fileExists: (p
     if (entry.kind === "list" || entry.kind === "candidate") {
       if (!/from\s+["']\.\/popup-nav["']/.test(code)) violations.push(`③ ${entry.id}：${entry.module} 没有引用 popup-nav`);
       if (HAND_CTRL_KEY.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含手写的 Ctrl-N / Ctrl-P`);
+      if (HAND_KEY_LETTER.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含手写的按字母键判断（key === "n" / "p"，用 popupNavIntent / isCtrlLineKey）`);
+      for (const marker of entry.markers ?? []) {
+        if (!code.includes(marker)) violations.push(`③ ${entry.id}：${entry.module} 里找不到该条目接入 helper 的调用 ${marker}`);
+      }
       if (HAND_CLAMP.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含自写的钳制下标运算（用 moveCursor）`);
     }
     // ④ 声明
@@ -237,4 +246,25 @@ test("反向⑤：把 harness-panel 的 pane 标记去掉 / 把登记改成非 p
   assert.ok(check(POPUP_REGISTRY, noPane, exists).some((v) => v.startsWith("⑤") && v.includes("harness-panel")));
   const asPopup = POPUP_REGISTRY.map((e) => (e.id === "harness-panel" ? ({ ...e, kind: "non-list" } as PopupEntry) : e));
   assert.ok(check(asPopup, real, exists).some((v) => v.startsWith("⑤") && v.includes("harness-panel")));
+});
+
+test("反向③（逐条目）：只把 harness 权限浮层回退成手写，只有 harness-perm-pop 一条判红（模块级判据抓不到）", () => {
+  const sources = withSource("src/harness-panel.ts", (t) => t.replace("bindMenuCursor(permPop,", "legacyPermNav(permPop,"));
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  assert.deepEqual(
+    violations.filter((v) => v.includes("harness-perm-pop")).length,
+    1,
+    violations.join("\n"),
+  );
+  assert.equal(violations.filter((v) => v.includes("harness-sel-pop") || v.includes("harness-sess-pop")).length, 0);
+});
+
+test("反向③：手写 key === \"n\" / key.toLowerCase() === \"p\" 判断 → 判红", () => {
+  for (const snippet of ['if (event.key === "n") {}', 'if (event.key.toLowerCase() === "p") {}']) {
+    const sources = withSource("src/tabs.ts", (t) => t + "\nfunction hand(event: KeyboardEvent) { " + snippet + " }\n");
+    assert.ok(
+      check(POPUP_REGISTRY, sources, exists).some((v) => v.startsWith("③") && v.includes("按字母键")),
+      snippet,
+    );
+  }
 });
