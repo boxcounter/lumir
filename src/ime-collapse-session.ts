@@ -47,11 +47,17 @@ export const openImeCollapseSession = StateEffect.define<{
   preSelection: EditorSelection;
 }>();
 
+/** 结算 / 放弃后关闭会话的 effect（field update 据此置 null）。 */
+export const closeImeCollapseSession = StateEffect.define();
+
 /** 会话状态：null = 无会话。收拢事务开启；外来改文档事务直接放弃（置 null）。 */
 export const imeCollapseSessionField = StateField.define<ImeCollapseSession | null>({
   create: () => null,
   update(value, tr) {
-    for (const effect of tr.effects) if (effect.is(openImeCollapseSession)) return { ...effect.value, edits: [] };
+    for (const effect of tr.effects) {
+      if (effect.is(openImeCollapseSession)) return { ...effect.value, edits: [] };
+      if (effect.is(closeImeCollapseSession)) return null;
+    }
     if (value === null) return null;
     if (!tr.docChanged) return value;
     if (tr.annotation(appRewrite) === true && tr.annotation(Transaction.addToHistory) === false) {

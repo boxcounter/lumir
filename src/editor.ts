@@ -56,6 +56,19 @@ import { cellOfChange, escapeCellValue, escapedPipeSpanAt, expandEscapedPipe, pa
 import type { ShapeEditOp, ShapeEditPlan } from "./rect-edit";
 import { selectionShape, shapeCoveredCells } from "./selection-shape";
 import { rectEditGuard } from "./rect-guard";
+import {
+  cancelRestoreSelection,
+  closeImeCollapseSession,
+  collapsePlanForState,
+  fallbackReplayChanges,
+  imeCollapseHistoryExtender,
+  imeCollapseFilter,
+  imeCollapseSession,
+  isCancelSession,
+  logImeCollapseDiagnostic,
+  sessionJoinToEvent,
+  settleComposition,
+} from "./ime-collapse-session";
 import { splitDrawSelection } from "./draw-selection-split";
 import { t } from "./copy";
 
@@ -1121,114 +1134,71 @@ function clipboardBlock(data: DataTransfer): string[][] | null {
 
 /** 正在从本编辑器拖出的线性源码区间（同编辑器内拖进 cell 时按移动处置）。 */
 const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
-/** IME 收拢会话（editor-live-preview「cell 矩形选区上的编辑」IME 段）：收拢前的文档与撤销栈深度、收拢后的文档。
- *  结算时按**结果**判提交 / 取消，不看输入法给的 userEvent 标签、事件间隔或 compositionend.data（Alex 2026-12-11 真机现场：
- *  提交后要 ⌘Z 三次——原生回读把收拢、marked text 与提交拆成了多个撤销事件；Esc 取消后两格停在清空态——旧判据要求
- *  compositionend.data 为空且在 setTimeout 0 时文档已回到收拢态）。 */
-interface ImeCollapseSession {
-  preDoc: Text;
-  collapsedDoc: Text;
-  depthBefore: number;
-  /** 收拢的最小单段替换（preDoc → collapsedDoc）：from 即收拢光标处（提交文字落点），[from, to) 是被清空 cells 的源范围。 */
-  collapse: { from: number; to: number; insert: string };
-}
-const imeCollapses = new WeakMap<EditorView, ImeCollapseSession>();
-
-/** a → b 的最小单段替换（公共前后缀之外）。 */
-function singleReplace(a: string, b: string): { from: number; to: number; insert: string } {
-  let p = 0;
-  const max = Math.min(a.length, b.length);
-  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++;
-  let s = 0;
-  while (s < max - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
-  return { from: p, to: a.length - s, insert: b.slice(p, b.length - s) };
-}
-
-/** 组合结算完成（共享组合生命周期）后收尾一次 IME 收拢会话：
- *  - 取消：判据只看收拢区间（被清空 cells 的源范围）是否仍为空，不看整文档——混入的表外应用改写（改名对账 input.rewrite）不改变收拢区间；
- *    取消时逐步撤销回组合前，再把表外改写映射回组合前坐标后重放（改写自己的那一步），文档与矩形选区回到组合前。
- *  - 提交：判据是「collapsedDoc → 结算时」的最小替换触及收拢光标处（提交文字落点）。会话内的改动被原生回读拆成多个撤销事件时，
- *    撤销回收拢前、确认文档等于收拢前，再把「收拢前 → 结算时」作为一个事务重放（isolateHistory full），一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交。
- *  撤销后文档与收拢前不等（会话期间有不可撤销写入）时按原样重做回去、不合并。 */
-function settleImeCollapse(view: EditorView, session: ImeCollapseSession): void {
-  if (imeCollapses.get(view) !== session) return;
-  imeCollapses.delete(view);
-  if (view.compositionStarted) return;
-  const unwind = (): number => {
-    let n = 0;
-    while (undoDepth(view.state) > session.depthBefore && undo(view)) n++;
-    return n;
-  };
-  const finalDoc = view.state.doc;
-  // 提交 ⇔ collapsedDoc → finalDoc 的最小替换触及收拢光标处（提交文字一定落在 collapse.from）；否则改动都在收拢区间之外，是取消。
-  const diff = singleReplace(session.collapsedDoc.toString(), finalDoc.toString());
-  const committed = diff.from <= session.collapse.from && session.collapse.from <= diff.to;
-  if (!committed) {
-    const n = unwind();
-    if (!view.state.doc.eq(session.preDoc)) {
-      for (let i = 0; i < n; i++) redo(view);
-      return;
-    }
-    // diff 即混入改写在 collapsedDoc 坐标下的净差异；纯取消（无改写）diff 为空，直接收尾。
-    if (diff.from === diff.to && diff.insert.length === 0) return;
-    const rewrite = mapToPreDoc(diff, session.collapse);
-    if (rewrite === null) {
-      // 改写与收拢区间相交：坐标不可靠，原样重做回去（不强行拆分）。
-      for (let i = 0; i < n; i++) redo(view);
-      return;
-    }
-    view.dispatch({
-      changes: rewrite,
-      annotations: [rectEdit.of(true), isolateHistory.of("full")],
-      userEvent: "input.rewrite",
-    });
+/** IME 收拢会话的结算（design.md §14.2 (c)）：会话状态在 `src/ime-collapse-session.ts` 的 StateField 里（替换 WeakMap），
+ *  收拢事务的 effect 开启、setState 换文档天然清掉。结算在组合结算完成后跑一次，按结果判（先取消后提交，DS14-R3-P3-1）：
+ *
+ *  - 取消：组合净改动（经改名变基）为空 → while (undoDepth > depthBefore) undo()，再恢复矩形选区（经改名映射，DS14-R3-P1-1）。
+ *  - 提交：undoDepth − depthBefore == 1（单个事件覆盖整个会话）→ 只 recordSelectionAfterEdit（redo 落提交后折叠光标，DS14-P2-2）。
+ *    否则退路 ChangeSet 合成重放（collapse + 净改动 在 preDoc + 改名 坐标下合成单条 ChangeSet，isolateHistory full），并落诊断。 */
+function settleImeCollapse(view: EditorView): void {
+  const session = imeCollapseSession(view.state);
+  if (session === null) return;
+  // 组合仍在进行（结算超时 / compositionend 缺失）：放弃会话、不判定，落诊断（§14.2 直接放弃）。
+  if (view.compositionStarted) {
+    logImeCollapseDiagnostic("结算时组合仍在进行，放弃会话");
+    view.dispatch({ effects: closeImeCollapseSession.of(null) });
     return;
   }
-  if (undoDepth(view.state) - session.depthBefore <= 1) return;
+  const composition = settleComposition(session);
+  if (isCancelSession(composition)) {
+    // 取消：撤回收拢与组合拍（绝不撤到 depthBefore 之下——外来改文档直接放弃会话、改名 addToHistory:false，只有会话事件能压在其上）。
+    while (undoDepth(view.state) > session.depthBefore && undo(view)) { /* noop */ }
+    const expected = cancelRestoreSelection(session, composition);
+    if (!view.state.selection.eq(expected)) {
+      view.dispatch({ selection: expected, effects: closeImeCollapseSession.of(null), annotations: [Transaction.addToHistory.of(false)] });
+    } else {
+      view.dispatch({ effects: closeImeCollapseSession.of(null) });
+    }
+    return;
+  }
+  // 提交。
+  if (undoDepth(view.state) - session.depthBefore === 1) {
+    view.dispatch({ effects: closeImeCollapseSession.of(null) });
+    recordSelectionAfterEdit(view);
+    return;
+  }
+  // 退路：全空矩形 / 首拍间隔 ≥500ms 等让会话拆成多个事件，合成重放成单条（DS14-P1-2 / DS14-P2-2）。
+  logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放");
   const finalSelection = view.state.selection;
-  const n = unwind();
-  if (!view.state.doc.eq(session.preDoc)) {
-    for (let i = 0; i < n; i++) redo(view);
-    return;
-  }
+  while (undoDepth(view.state) > session.depthBefore && undo(view)) { /* noop */ }
   view.dispatch({
-    changes: singleReplace(session.preDoc.toString(), finalDoc.toString()),
+    changes: fallbackReplayChanges(session, composition),
     selection: finalSelection,
+    effects: closeImeCollapseSession.of(null),
     annotations: [rectEdit.of(true), isolateHistory.of("full")],
-    userEvent: "input.type",
+    userEvent: "input.type.compose",
   });
+  recordSelectionAfterEdit(view);
 }
 
-/** 把 collapsedDoc 坐标下的最小替换（混入改写）映射回 preDoc 坐标：收拢区间之后整体平移 (原长 − 收拢长)，之前不变；与收拢区间相交返回 null。 */
-function mapToPreDoc(
-  diff: { from: number; to: number; insert: string },
-  collapse: { from: number; to: number; insert: string },
-): { from: number; to: number; insert: string } | null {
-  const cEnd = collapse.from + collapse.insert.length;
-  const shift = (collapse.to - collapse.from) - collapse.insert.length;
-  if (diff.from < diff.to && diff.from < cEnd && diff.to > collapse.from) return null;
-  if (diff.from >= cEnd) return { from: diff.from + shift, to: diff.to + shift, insert: diff.insert };
-  return { from: diff.from, to: diff.to, insert: diff.insert };
-}
-
-/** 矩形 / 组合形状上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（组合：线性部分删除、
- *  吸附行清空、光标在线性部分起点），随后交回原生 IME（tasks 6.5，探针 1.1 的主路径；待原生终判）。收拢带 isolateHistory，
- *  随后的 `input.type.compose` 事务按 CM history 的口径并进同一个撤销步。 */
+/** 单行矩形上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（tasks 6.5，
+ *  探针 1.1 的主路径；真机验证过，trace t=14826）。多行矩形 / 组合形状由 `imeCollapseFilter` 改写 CM compositionstart
+ *  observer 的 "input" 删除（§14.2 (e)）——handler 只在单行矩形（rowTop === rowBottom）上收拢。收拢带 isolateHistory，
+ *  随后的 `input.type.compose` 事务按会话 joinToEvent 并进同一个撤销步。 */
 function collapseShapeForComposition(view: EditorView): void {
   const state = view.state;
-  if (state.readOnly || state.selection.main.empty || selectionShape(state).kind === "linear") return;
-  const plan = planShapeEdit(state, selectionShape(state), { kind: "type", text: "" });
-  if (plan === null || !plan.ok) return;
-  const preDoc = state.doc;
-  const depthBefore = undoDepth(state);
+  if (state.readOnly || state.selection.main.empty) return;
+  const shape = selectionShape(state);
+  if (shape.kind !== "rect" || shape.rowTop !== shape.rowBottom) return;
+  const plan = collapsePlanForState(state);
+  if (plan === null) return;
   view.dispatch({
     changes: plan.changes,
     selection: plan.selection,
+    effects: plan.open,
     annotations: [rectEdit.of(true), isolateHistory.of("before")],
     userEvent: "input.type.compose.start",
   });
-  const collapsedDoc = view.state.doc;
-  imeCollapses.set(view, { preDoc, collapsedDoc, depthBefore, collapse: singleReplace(preDoc.toString(), collapsedDoc.toString()) });
 }
 
 /** cell 矩形 / 组合形状与 cell 内的输入入口（ADR 0009；tasks 6.1b / 6.3 / 6.4 / 6.5）。Prec.highest：先于 CM 自己的
