@@ -1721,3 +1721,223 @@ test("网页访问：说明行按后端分流——DeepSeek 保留 5 元 / 1000 
   await expect(desc).not.toContainText("credits");
   await expect(page.locator("[data-web-tavily-key]")).toHaveCount(0);
 });
+
+// ---------------------------------------------------------------------------
+// change add-eink-error-markers-dec11：错误态的非色彩标记（三主题）与保存被挡 / 写盘失败的指引
+// ---------------------------------------------------------------------------
+//
+// 判据是**计算样式**（结构层，CI 照跑）：左条宽度 / 线型、字重、::before 生成内容、边线宽度、颜色。
+// 每条正向断言都配一条同屏的反向观测（提示句 / 普通输入框 / 普通状态不带标记），否则
+// 「标记误加到所有元素上」也会是绿的（REVIEW.md「断言等价于子串」条）。像素候选只在
+// LUMIR_EINK_ERRORS_REVIEW_DIR 设置时落盘（新基线候选送 Alex 过目，不进 expectScreenshot）。
+
+const EINK_ERRORS_REVIEW_DIR = process.env.LUMIR_EINK_ERRORS_REVIEW_DIR;
+
+interface MarkerReadout {
+  borderLeftWidth: string;
+  borderLeftStyle: string;
+  borderLeftColor: string;
+  borderTopWidth: string;
+  fontWeight: string;
+  before: string;
+  color: string;
+}
+
+async function markerOf(page: Page, selector: string): Promise<MarkerReadout> {
+  return page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el === null) throw new Error("找不到元素：" + sel);
+    const style = getComputedStyle(el);
+    return {
+      borderLeftWidth: style.borderLeftWidth,
+      borderLeftStyle: style.borderLeftStyle,
+      borderLeftColor: style.borderLeftColor,
+      borderTopWidth: style.borderTopWidth,
+      fontWeight: style.fontWeight,
+      before: getComputedStyle(el, "::before").content,
+      color: style.color,
+    };
+  }, selector);
+}
+
+/** 当前主题下 `--danger` 解析成的计算色（用探针元素读，避免手写 rgb 字面量与 token 漂移）。 */
+async function dangerColor(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--danger)";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+}
+
+function isAchromatic(rgb: string): boolean {
+  const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(rgb);
+  if (match === null) return false;
+  return match[1] === match[2] && match[2] === match[3];
+}
+
+/** 被挡夹具：当前选中的 kimi-work 的 Key 错误 + 另一条 provider（local-lab，未选中、不在 DOM 里）的
+ *  模型 window 错误——后者就是「视野之外的那一处」。 */
+const BLOCKED_TWO_ERRORS = [
+  { path: "harness.providers.kimi-work.api_key", code: "harness_api_key_missing", message: "Key 不能为空（合成）" },
+  { path: "harness.providers.local-lab.models[0].window", code: "harness_model_window_invalid", message: "window 超出范围（合成）" },
+];
+
+async function openBlockedTwo(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, { snapshot: settingsSnapshot(), apply: "blocked", errors: BLOCKED_TWO_ERRORS });
+  await page.locator('[data-auto-row="auto_compact"] [role="switch"]').click();
+  await page.locator(".lumir-set-btn-primary").click();
+  await expect(page.locator(".lumir-set-status")).toContainText("需要修正（2 项）");
+}
+
+for (const theme of ["light", "dark", "eink"] as const) {
+  test(`错误态非色彩标记 / ${theme}：字段错误句带 3px 左条 + 600 + ✕，提示句不带；错态输入框 2px、普通 1px（add-eink-error-markers-dec11）`, async ({ page }) => {
+    await openBlockedTwo(page);
+    await setTheme(page, theme);
+    const danger = await dangerColor(page);
+
+    const error = await markerOf(page, "#lumir-set-key-error-kimi-work");
+    expect(error.borderLeftWidth).toBe("3px");
+    expect(error.borderLeftStyle).toBe("solid");
+    expect(error.borderLeftColor).toBe(danger);
+    expect(error.fontWeight).toBe("600");
+    expect(error.before).toContain("✕");
+    // 错误句文字色沿用 --danger（light / dark 是红，eink 是黑）。
+    expect(error.color).toBe(danger);
+
+    // 反向：同一字段的提示句不带任何一项。
+    const hint = await markerOf(page, ".lumir-set-field:has(#lumir-set-api-key) .lumir-set-hint");
+    expect(hint.borderLeftWidth).toBe("0px");
+    expect(hint.fontWeight).not.toBe("600");
+    expect(hint.before).toBe("none");
+
+    // 错态输入框 2px，同页普通输入框 1px。
+    const invalid = await markerOf(page, "#lumir-set-api-key");
+    expect(invalid.borderTopWidth).toBe("2px");
+    expect(invalid.borderLeftColor).toBe(danger);
+    const plain = await markerOf(page, ".lumir-set-model-row .lumir-set-mi");
+    expect(plain.borderTopWidth).toBe("1px");
+
+    // 汇总横幅：5px 左条、其余 1px、首行 ✕；底栏错误态：✕ + 600。
+    const banner = await markerOf(page, '[data-banner="field-errors"]');
+    expect(banner.borderLeftWidth).toBe("5px");
+    expect(banner.borderTopWidth).toBe("1px");
+    const title = await markerOf(page, '[data-banner="field-errors"] > .lumir-set-banner-title');
+    expect(title.before).toContain("✕");
+    const status = await markerOf(page, ".lumir-set-status");
+    expect(status.fontWeight).toBe("600");
+    expect(status.before).toContain("✕");
+    // 「✕」是生成内容：不进可见文本（既有 toContainText / toHaveText 断言不受影响）。
+    await expect(page.locator(".lumir-set-status")).toHaveText("需要修正（2 项）");
+
+    if (theme === "eink") {
+      // eink 严格单色：全部错误呈现面无彩色。
+      for (const value of [error.color, error.borderLeftColor, invalid.borderLeftColor, banner.borderLeftColor, status.color]) {
+        expect(isAchromatic(value), "eink 下出现彩色：" + value).toBe(true);
+      }
+    } else {
+      // light / dark 保留红色增强：--danger 本身是彩色。
+      expect(isAchromatic(danger), theme + " 的 --danger 应为彩色").toBe(false);
+    }
+
+    if (EINK_ERRORS_REVIEW_DIR !== undefined) {
+      mkdirSync(EINK_ERRORS_REVIEW_DIR, { recursive: true });
+      await page.locator(".lumir-set-body").evaluate((node) => {
+        (node as HTMLElement).scrollTop = 0;
+      });
+      await page.locator(".lumir-set-panel").screenshot({ path: join(EINK_ERRORS_REVIEW_DIR, `settings-field-error-${theme}.png`) });
+    }
+  });
+}
+
+test("保存被挡的汇总横幅：逐条列出两处错误（含未选中 provider 的那处），N 等于条目数；点击视野外那条后控件滚入视野并聚焦（add-eink-error-markers-dec11）", async ({ page }) => {
+  await openBlockedTwo(page);
+  const banner = page.locator('[data-banner="field-errors"]');
+  await expect(banner.locator(".lumir-set-banner-title")).toHaveText("保存未生效：需要修正 2 处");
+  const items = banner.locator(".lumir-set-summary-item");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText("kimi-work · API Key");
+  await expect(items.nth(1)).toContainText("local-lab");
+  // 原因取文案表（errorText），不是合成 message。
+  await expect(items.nth(1)).not.toContainText("（合成）");
+  // 视野外那处：local-lab 未选中，它的模型行此刻不在 DOM 里。
+  await expect(page.locator('.lumir-set-provider-row[aria-current="true"]')).toContainText("kimi-work");
+  await items.nth(1).locator(".lumir-set-summary-link").click();
+  await expect(page.locator('.lumir-set-provider-row[aria-current="true"]')).toContainText("local-lab");
+  const target = page.locator('.lumir-set-model-row[data-model-index="0"] [aria-invalid="true"]');
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport();
+});
+
+test("保存被挡：滚到最下方点底栏「转到第一处」→ 第一处错误控件滚入视野并聚焦；汇总横幅粘顶（add-eink-error-markers-dec11）", async ({ page }) => {
+  await openBlockedTwo(page);
+  const jump = page.locator(".lumir-set-status-jump");
+  await expect(jump).toBeVisible();
+  await expect(jump).toHaveText("转到第一处");
+  const body = page.locator(".lumir-set-body");
+  await body.evaluate((node) => {
+    (node as HTMLElement).scrollTop = (node as HTMLElement).scrollHeight;
+  });
+  // 粘顶：滚到底后横幅仍贴着正文区顶部（不随滚动移出）。
+  const geometry = await page.evaluate(() => {
+    const bodyEl = document.querySelector(".lumir-set-body")!;
+    const slot = document.querySelector(".lumir-set-banner-slot")!;
+    return { scrollTop: bodyEl.scrollTop, body: bodyEl.getBoundingClientRect().top, slot: slot.getBoundingClientRect().top };
+  });
+  expect(geometry.scrollTop, "夹具必须真的能滚动").toBeGreaterThan(50);
+  expect(Math.abs(geometry.slot - geometry.body)).toBeLessThan(1);
+  await jump.click();
+  await expect(page.locator("#lumir-set-api-key")).toBeFocused();
+  await expect(page.locator("#lumir-set-api-key")).toBeInViewport();
+  // 键盘可达：跳转钮是原生按钮，紧跟状态行（DOM 序 = 视觉序）。
+  const order = await page.evaluate(() => {
+    const status = document.querySelector(".lumir-set-status")!;
+    return status.nextElementSibling?.classList.contains("lumir-set-status-jump") ?? false;
+  });
+  expect(order).toBe(true);
+});
+
+test("写盘失败：滚到下半部后保存抛错 → 底栏错误态「保存失败」+「转到说明」，说明横幅粘顶在视野内，草稿未丢（add-eink-error-markers-dec11）", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSettings(page, {
+    snapshot: settingsSnapshot(),
+    applyThrowsOnce: { code: "ipc_write_failed", message: "写入失败（合成）" },
+  });
+  const switchEl = page.locator('[data-auto-row="auto_compact"] [role="switch"]');
+  await switchEl.scrollIntoViewIfNeeded();
+  await switchEl.click();
+  const checkedBefore = await switchEl.getAttribute("aria-checked");
+  const body = page.locator(".lumir-set-body");
+  await body.evaluate((node) => {
+    (node as HTMLElement).scrollTop = (node as HTMLElement).scrollHeight;
+  });
+  await page.locator(".lumir-set-btn-primary").click();
+  const status = page.locator(".lumir-set-status");
+  await expect(status).toHaveText("保存失败，改动未写入");
+  await expect(status).toHaveAttribute("data-tone", "error");
+  await expect(status).not.toHaveText("有未保存的修改");
+  const banner = page.locator('[data-banner="save-error"]');
+  await expect(banner).toBeInViewport();
+  const geometry = await page.evaluate(() => {
+    const bodyEl = document.querySelector(".lumir-set-body")!;
+    const slot = document.querySelector(".lumir-set-banner-slot")!;
+    return { scrollTop: bodyEl.scrollTop, body: bodyEl.getBoundingClientRect().top, slot: slot.getBoundingClientRect().top };
+  });
+  expect(geometry.scrollTop, "保存失败不得把正文滚回顶部来「显示」横幅").toBeGreaterThan(50);
+  expect(Math.abs(geometry.slot - geometry.body)).toBeLessThan(1);
+  const jump = page.locator(".lumir-set-status-jump");
+  await expect(jump).toHaveText("转到说明");
+  await jump.click();
+  await expect(banner).toBeFocused();
+  // 草稿未丢：开关仍是保存前的那个值，保存钮仍可用（还能再存）。
+  await expect(switchEl).toHaveAttribute("aria-checked", checkedBefore ?? "");
+  await expect(page.locator(".lumir-set-btn-primary")).toBeEnabled();
+  // 编辑即回到普通脏态：错误态与跳转钮一起撤下。
+  await switchEl.click();
+  await switchEl.click();
+  await expect(status).toHaveText("有未保存的修改");
+  await expect(jump).toBeHidden();
+});
