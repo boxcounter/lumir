@@ -812,7 +812,10 @@ function createPaneTabs(paneId: PaneId, handle: EditorHandle, stripEl: HTMLEleme
     toast: (text, actions, sticky, onDismiss) => {
       toast(text, actions, sticky, "neutral", onDismiss);
     },
-    saveCurrent: () => save.save(),
+    saveCurrent: () => {
+      editor.flushDeferredUrlTitle();
+      return save.save();
+    },
     // 「放弃修改并关闭」这条出口不产生 dirty 跃迁（会话直接被摘掉），备份得由它显式清除。
     forgetBackup: (path) => save.forgetBackup(path),
     isBackupFailed: (path) => save.isRecoveryFailure(path),

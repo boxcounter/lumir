@@ -3095,8 +3095,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     }
     const current = pendingUrlTitles(view.state).find((item) => item.id === pending.id);
     if (current === undefined) return;
-    // 组合会话期间推迟标题升级（§14.2 (d)）：立即落地会被会话 field 当「外来改文档」放弃会话；结算后 flush。
-    if (imeCollapseSession(view.state) !== null) {
+    // 组合进行中（含普通段落组合）推迟标题升级（§14.2 (d) / §14.4 G）：立即落地会被下一拍精确 compose 并进同一事件；结算/保存后 flush。
+    if (imeCollapseSession(view.state) !== null || view.composing || view.compositionStarted) {
       const list = deferredUrlTitles.get(view) ?? [];
       deferredUrlTitles.set(view, [...list, { id: pending.id, title }]);
       return;
@@ -3626,6 +3626,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     closeLinkSuggestion(view);
     // 组合中切标签（§14.2 切标签结束条件）：先结算旧会话的收拢会话，否则 (a)(b)(d) 挂在旧 state 上、切回来仍生效。
     // WebKit 通常在 blur 时已提交 marked text、回读已落地，直接按结果判；组合仍进行（程序化切标签、无 blur）时放弃会话、不判定。
+    // P3-2：切标签不把推迟的标题升级写回正在离开的文档——先撤清 deferredUrlTitles，结算的 flush 自然空转。
+    deferredUrlTitles.delete(view);
     if (imeCollapseSession(view.state) !== null) {
       if (view.compositionStarted) {
         logImeCollapseDiagnostic("切标签时组合仍进行，放弃会话"); // i18n-exempt: log
