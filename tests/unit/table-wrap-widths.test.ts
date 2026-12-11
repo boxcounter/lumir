@@ -300,6 +300,23 @@ test("估计说放得下、真实布局放不下（naturalWidths 合计 > W ≥ 
   assert.deepEqual(orderViolations(input, scaled), ["0>1"]);
 });
 
+test("短列的下限 = 真实列宽：默认态最小宽（7ch）大于「4 个 CJK 字 + 内边距」时也不被压到可读下限", () => {
+  // 评审合成字宽的复现：列 0 只有「行 N」，真实默认宽 75.3（比 4×13.5+14+1 = 69 的可读下限宽），
+  // 修前收缩段把它压到 69.0；修后短列的下限取真实宽 75.3。
+  const table: T = {
+    header: ["值", "说明", "备注"],
+    rows: Array.from({ length: 6 }, (_, i) => [`行 ${i + 1}`, cjkStr(30, i), cjkStr(40, i + 3)]),
+  };
+  const input: WrapInput = { ...toInput(table), slack: 1, naturalWidths: [75.3, 0, 0] };
+  const W = 700;
+  const solved = solveWrapWidths(input, W);
+  assert.equal(solved.fits, false);
+  assert.ok(solved.widths[0] >= 75.3 - 1e-6, `短列宽 ${solved.widths[0]} 不得小于默认态真实宽 75.3`);
+  assert.ok(Math.abs(solved.widths.reduce((s, x) => s + x, 0) - W) <= 1, "仍然填满");
+  // 对照：长内容的列（第 2、3 列）照旧在可读下限以上收缩，没有被一并钉死在自然宽
+  assert.ok(solved.widths[1] < 30 * CJK, "长内容列仍参与收缩");
+});
+
 // ---- 反向必红：变异体上同一条判据必须判假（design §7 的第一个反例） ----
 /** F3 变异体：忽略保序，把全部空余给「自然宽最大的列」（等价于「直接把空余全给离群列」）。 */
 function mutantFillOutlier(input: WrapInput, W: number): number[] {

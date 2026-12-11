@@ -59,10 +59,12 @@ export interface WrapInput {
   /** 一个 CJK 字的宽度（像素），可读下限用。 */
   readonly cjkWidth: number;
   /**
-   * 各列在**不折行态**下的真实渲染宽（像素，含内边距），由适配层在点击时每列读一次（O(列数)，不逐格读）。
-   * 画布估计的自然宽只是估计：编辑器 grid 的 cell 有 `min-inline-size: 7ch`（窄内容的列因此比文本自然宽
-   * 宽，「行 1」只有约 25px、列却是 7ch + 内边距），字体回退 / 字距 / 子像素取整也会让估计偏小。把真实宽
-   * 当作该列自然宽的下界，「放得下的列宽度 ≥ 它的真实渲染宽」就是结构性的，不依赖估计准不准。
+   * 各列在**不折行态**下的真实渲染宽（像素，含内边距），由适配层在点击时（含折行态下窗口变化的重求解）
+   * 每列读一次（O(列数)，不逐格读）。画布估计的自然宽只是估计：编辑器 grid 的 cell 有 `min-inline-size: 7ch`
+   * （窄内容的列因此比文本自然宽宽，「行 1」只有约 25px、列却是 7ch + 内边距），字体回退 / 字距 / 子像素取整
+   * 也会让估计偏小。真实宽作为该列自然宽 max 的下界；其中「短列」（全部格子的文本都在可读下限之内）的可读
+   * 下限直接取它的 max，所以短列的宽度结构性地 ≥ 默认态真实宽，不依赖估计准不准。含长内容的列不在此列：
+   * 它们本来就要在 [可读下限, 自然宽] 之间折行。
    */
   readonly naturalWidths?: readonly number[];
   /** 估计安全余量，缺省 WRAP_MEASURE_SLACK；单测对账 sim-fill 时置 0。 */
@@ -187,9 +189,14 @@ function prepare(input: WrapInput): Prepared {
       if (r >= input.headerRows) column.push(natural);
     });
     column.sort((a, b) => a - b);
-    const m = Math.max(widest + pad, naturals[c] ?? 0);
+    const estimated = widest + pad;
+    const m = Math.max(estimated, naturals[c] ?? 0);
     max.push(m);
-    floor.push(Math.min(m, Math.max(WRAP_FLOOR_CJK_CHARS * input.cjkWidth, Math.min(longest, WRAP_FLOOR_WORD_CAP)) + pad));
+    const readable = Math.max(WRAP_FLOOR_CJK_CHARS * input.cjkWidth, Math.min(longest, WRAP_FLOOR_WORD_CAP)) + pad;
+    // 「短列」：全部格子的文本都在可读下限之内（估计宽 ≤ 可读下限）。这类列没有任何折行的理由，下限直接取
+    // 它的真实列宽——否则默认态的 7ch 最小宽比「4 个 CJK 字 + 内边距」还宽时（字体的 ch 更大），收缩段会把
+    // 它压到可读下限、小于默认宽。长内容的列照旧在 [可读下限, 自然宽] 之间由求解决定。
+    floor.push(estimated <= readable ? m : Math.min(m, readable));
     data.push(column);
   }
   return { input, pad, cols, max, floor, data };
