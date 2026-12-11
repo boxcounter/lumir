@@ -532,11 +532,7 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
     expect((await histSnap(page)).doc).toBe(IDOC);
   });
 
-  // 已知缺陷（评审侧效应审查 finding，未修）：取消 + 组合期混入应用改写时，settleImeCollapse 的取消判定
-  // `doc.eq(collapsedDoc)` 被表外改写破坏，取消被误判为提交，重放把收拢（清空 cells）又写回——cells 停在清空态、
-  // 矩形选区丢失。合同「取消（任何事件序）撤回收拢」不满足。修法：取消判定只比较收拢区间（不比较整文档），
-  // 取消时撤销收拢并保留混入改写。test.fail 钉住现状；修复后去掉 test.fail 前缀。
-  test.fail("取消 + 组合期混入应用改写（input.rewrite）：取消仍撤回收拢、改写保留", async ({ page }) => {
+  test("取消 + 组合期混入应用改写（input.rewrite）：取消仍撤回收拢、改写保留", async ({ page }) => {
     await openDoc(page, IDOC);
     await selectRectI(page);
     const before = await histSnap(page);

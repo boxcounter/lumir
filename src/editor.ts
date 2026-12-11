@@ -1129,6 +1129,8 @@ interface ImeCollapseSession {
   preDoc: Text;
   collapsedDoc: Text;
   depthBefore: number;
+  /** 收拢的最小单段替换（preDoc → collapsedDoc）：from 即收拢光标处（提交文字落点），[from, to) 是被清空 cells 的源范围。 */
+  collapse: { from: number; to: number; insert: string };
 }
 const imeCollapses = new WeakMap<EditorView, ImeCollapseSession>();
 
@@ -1143,10 +1145,11 @@ function singleReplace(a: string, b: string): { from: number; to: number; insert
 }
 
 /** 组合结算完成（共享组合生命周期）后收尾一次 IME 收拢会话：
- *  - 取消（文档仍是收拢后的样子，无论输入法以何种次序删掉 marked text）：逐步撤销到收拢前的撤销栈深度——文档与矩形选区回到组合前；
- *  - 提交且会话内的改动被原生回读拆成了多个撤销事件：撤销回收拢前、确认文档逐字节等于收拢前，再把「收拢前 → 结算时」作为
- *    **一个**事务重放（isolateHistory full，起点选区即撤销后恢复的矩形），于是一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交。
- *    撤销后文档与收拢前不等（会话期间有别的写入混进来）时按原样重做回去、不合并。 */
+ *  - 取消：判据只看收拢区间（被清空 cells 的源范围）是否仍为空，不看整文档——混入的表外应用改写（改名对账 input.rewrite）不改变收拢区间；
+ *    取消时逐步撤销回组合前，再把表外改写映射回组合前坐标后重放（改写自己的那一步），文档与矩形选区回到组合前。
+ *  - 提交：判据是「collapsedDoc → 结算时」的最小替换触及收拢光标处（提交文字落点）。会话内的改动被原生回读拆成多个撤销事件时，
+ *    撤销回收拢前、确认文档等于收拢前，再把「收拢前 → 结算时」作为一个事务重放（isolateHistory full），一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交。
+ *  撤销后文档与收拢前不等（会话期间有不可撤销写入）时按原样重做回去、不合并。 */
 function settleImeCollapse(view: EditorView, session: ImeCollapseSession): void {
   if (imeCollapses.get(view) !== session) return;
   imeCollapses.delete(view);
@@ -1156,12 +1159,32 @@ function settleImeCollapse(view: EditorView, session: ImeCollapseSession): void 
     while (undoDepth(view.state) > session.depthBefore && undo(view)) n++;
     return n;
   };
-  if (view.state.doc.eq(session.collapsedDoc)) {
-    unwind();
+  const finalDoc = view.state.doc;
+  // 提交 ⇔ collapsedDoc → finalDoc 的最小替换触及收拢光标处（提交文字一定落在 collapse.from）；否则改动都在收拢区间之外，是取消。
+  const diff = singleReplace(session.collapsedDoc.toString(), finalDoc.toString());
+  const committed = diff.from <= session.collapse.from && session.collapse.from <= diff.to;
+  if (!committed) {
+    const n = unwind();
+    if (!view.state.doc.eq(session.preDoc)) {
+      for (let i = 0; i < n; i++) redo(view);
+      return;
+    }
+    // diff 即混入改写在 collapsedDoc 坐标下的净差异；纯取消（无改写）diff 为空，直接收尾。
+    if (diff.from === diff.to && diff.insert.length === 0) return;
+    const rewrite = mapToPreDoc(diff, session.collapse);
+    if (rewrite === null) {
+      // 改写与收拢区间相交：坐标不可靠，原样重做回去（不强行拆分）。
+      for (let i = 0; i < n; i++) redo(view);
+      return;
+    }
+    view.dispatch({
+      changes: rewrite,
+      annotations: [rectEdit.of(true), isolateHistory.of("full")],
+      userEvent: "input.rewrite",
+    });
     return;
   }
   if (undoDepth(view.state) - session.depthBefore <= 1) return;
-  const finalDoc = view.state.doc;
   const finalSelection = view.state.selection;
   const n = unwind();
   if (!view.state.doc.eq(session.preDoc)) {
@@ -1174,6 +1197,18 @@ function settleImeCollapse(view: EditorView, session: ImeCollapseSession): void 
     annotations: [rectEdit.of(true), isolateHistory.of("full")],
     userEvent: "input.type",
   });
+}
+
+/** 把 collapsedDoc 坐标下的最小替换（混入改写）映射回 preDoc 坐标：收拢区间之后整体平移 (原长 − 收拢长)，之前不变；与收拢区间相交返回 null。 */
+function mapToPreDoc(
+  diff: { from: number; to: number; insert: string },
+  collapse: { from: number; to: number; insert: string },
+): { from: number; to: number; insert: string } | null {
+  const cEnd = collapse.from + collapse.insert.length;
+  const shift = (collapse.to - collapse.from) - collapse.insert.length;
+  if (diff.from < diff.to && diff.from < cEnd && diff.to > collapse.from) return null;
+  if (diff.from >= cEnd) return { from: diff.from + shift, to: diff.to + shift, insert: diff.insert };
+  return { from: diff.from, to: diff.to, insert: diff.insert };
 }
 
 /** 矩形 / 组合形状上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（组合：线性部分删除、
@@ -1192,7 +1227,8 @@ function collapseShapeForComposition(view: EditorView): void {
     annotations: [rectEdit.of(true), isolateHistory.of("before")],
     userEvent: "input.type.compose.start",
   });
-  imeCollapses.set(view, { preDoc, collapsedDoc: view.state.doc, depthBefore });
+  const collapsedDoc = view.state.doc;
+  imeCollapses.set(view, { preDoc, collapsedDoc, depthBefore, collapse: singleReplace(preDoc.toString(), collapsedDoc.toString()) });
 }
 
 /** cell 矩形 / 组合形状与 cell 内的输入入口（ADR 0009；tasks 6.1b / 6.3 / 6.4 / 6.5）。Prec.highest：先于 CM 自己的
