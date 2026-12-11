@@ -244,6 +244,9 @@ test("5.6 宽表在遮罩内横向可滚；窄表不出现滚动条", async ({ p
   await page.keyboard.press("Escape");
 
   // 窄表（第一张）：不缩放也不产生滚动条。
+  // 注意：本测试「宽表 → 窄表」不验证滚动原点不变量——窄表没有横向溢出，上一次宽表滚动的
+  // scrollLeft 在重新打开时被钳到 0，读数恒 0 恰好掩盖「滚动位置跨表格残留」缺陷。
+  // 滚动原点不变量由 5.6c（宽表 → 宽表）覆盖。
   await caretAt(page, "| 甲 |");
   await page.keyboard.press(TRIGGER_PRESS);
   const narrow = await overlayReading(page);
@@ -252,6 +255,64 @@ test("5.6 宽表在遮罩内横向可滚；窄表不出现滚动条", async ({ p
   // 快照按自然尺寸呈现（不被壳宽压缩）：克隆宽 >= 文档内 grid 的宽 - 1。
   const sourceWidth = await page.evaluate(() => document.querySelectorAll(".cm-lp-table")[0].getBoundingClientRect().width);
   expect(narrow.cloneWidth).toBeGreaterThanOrEqual(sourceWidth - 1);
+});
+
+test("5.6c 宽表接宽表：每次打开的初始滚动位置为原点（滚动原点不变量）", async ({ page }) => {
+  // 两张同宽的宽表（合成 fixture）：A 滚到中间关掉，再开 B，B 必须从最左开始。
+  const TWO_WIDE_SOURCE = [
+    "# 滚动原点探针",
+    "",
+    "## 宽表 A",
+    "",
+    "| 值 | 定义说明 | 判断标准 | 典型场景举例 | 恢复成本估计 | 建议时间段 | 备注说明 |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Deep Work A | 单人、专注、认知负荷高的状态 | 需要持续注意力与深度思考才能推进 | 写设计稿、读论文、改架构这类整块工作 | 高，被打断两分钟约需十到十五分钟恢复 | 上午九点半到十二点之间 | 每日至少两块到三块 |",
+    "| Communication A | 实时同步互动的沟通状态 | 有对方参与的双向实时交流与反馈 | 例会、结对、一对一这类同步协作 | 低，本身就是为了打断而安排的 | 下午集中批量处理 | 能异步就异步处理 |",
+    "",
+    "## 宽表 B",
+    "",
+    "| 值 | 定义说明 | 判断标准 | 典型场景举例 | 恢复成本估计 | 建议时间段 | 备注说明 |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Deep Work B | 单人、专注、认知负荷高的状态 | 需要持续注意力与深度思考才能推进 | 写设计稿、读论文、改架构这类整块工作 | 高，被打断两分钟约需十到十五分钟恢复 | 上午九点半到十二点之间 | 每日至少两块到三块 |",
+    "| Communication B | 实时同步互动的沟通状态 | 有对方参与的双向实时交流与反馈 | 例会、结对、一对一这类同步协作 | 低，本身就是为了打断而安排的 | 下午集中批量处理 | 能异步就异步处理 |",
+  ].join("\n");
+
+  await stubTauri(page, {
+    entries: [{ path: DOC, kind: "file", size: TWO_WIDE_SOURCE.length, mtime_ms: 0 }],
+    files: { [DOC]: TWO_WIDE_SOURCE },
+    config: { keys: { [TRIGGER_KEY]: "table.toggle-fullscreen" }, theme: "light" },
+  });
+  await page.goto("/");
+  await page.locator(`.ft-row[title="${DOC}"]`).click();
+  await expect(page.locator(".cm-lp-table")).toHaveCount(2);
+  await configApplied(page);
+  await expect(page.locator(".modeline-path")).toHaveText(DOC);
+  await page.waitForTimeout(80);
+
+  // 宽表 A：滚到中间（scrollLeft 钳到最大可滚值）。
+  await caretAt(page, "Deep Work A", 3);
+  await page.keyboard.press(TRIGGER_PRESS);
+  const a = await overlayReading(page);
+  expect(a.visible).toBe(true);
+  expect(a.label).toBe("Markdown 表格 1");
+  expect(a.panelScrollLeft).toBe(0);
+  expect(a.panelScrollWidth).toBeGreaterThan(a.panelClientWidth);
+  await page.evaluate(() => {
+    const panel = document.querySelector(".lumir-table-fs-panel") as HTMLElement;
+    panel.scrollLeft = 400;
+  });
+  const aScrolled = await overlayReading(page);
+  expect(aScrolled.panelScrollLeft).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+
+  // 宽表 B：打开时的初始滚动位置必须为原点（宽表接宽表，正是旧场景漏掉的情况）。
+  await caretAt(page, "Deep Work B", 3);
+  await page.keyboard.press(TRIGGER_PRESS);
+  const b = await overlayReading(page);
+  expect(b.visible).toBe(true);
+  expect(b.label).toBe("Markdown 表格 2");
+  expect(b.panelScrollWidth).toBeGreaterThan(b.panelClientWidth);
+  expect(b.panelScrollLeft).toBe(0);
 });
 
 test("5.4 快照保真：文本逐字节一致、inline 形态保留、计算样式与文档内表格一致", async ({ page }) => {
