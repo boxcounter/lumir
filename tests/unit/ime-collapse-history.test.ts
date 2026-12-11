@@ -9,7 +9,7 @@ import { history, isolateHistory, undoDepth } from "@codemirror/commands";
 const DOC = "# probe\n\n| a | b | c |\n| --- | --- | --- |\n| cx | d | 甲 |\n";
 const CX = DOC.indexOf("cx"); // 45
 const DX = DOC.indexOf("d |"); // 50
-const S = (a: number, h: number, assoc = 0) => EditorSelection.single(a, h, assoc);
+const S = (a: number, h?: number) => EditorSelection.single(a, h);
 
 // Lumir 现行 joinToEvent（src/editor.ts:3175-3179，来自 329fda90）：compose.start 永不与前一事件并组
 const lumirJoin = (tr: Transaction, adjacent: boolean) => adjacent && tr.annotation(Transaction.userEvent) !== "input.type.compose.start";
@@ -33,11 +33,11 @@ function runTrace(joinToEvent: (tr: Transaction, adjacent: boolean) => boolean, 
     d({ changes: [{ from: CX, to: CX + 2 }, { from: DX, to: DX + 1 }], selection: S(CX), userEvent: "input.type.compose.start", annotations: [isolateHistory.of("before")] });
   }
   if (opts.gapMs) t += opts.gapMs;
-  d({ changes: { from: CX, insert: "s" }, selection: S(CX, CX + 1, -1), userEvent: "input.type.compose.start" });
+  d({ changes: { from: CX, insert: "s" }, selection: S(CX, CX + 1), userEvent: "input.type.compose.start" });
   selOnly(S(CX + 1));
-  d({ changes: { from: CX + 1, insert: "h" }, selection: S(CX, CX + 2, -1), userEvent: "input.type.compose" });
+  d({ changes: { from: CX + 1, insert: "h" }, selection: S(CX, CX + 2), userEvent: "input.type.compose" });
   selOnly(S(CX + 2));
-  d({ changes: { from: CX + 2, insert: "i" }, selection: S(CX, CX + 3, -1), userEvent: "input.type.compose" });
+  d({ changes: { from: CX + 2, insert: "i" }, selection: S(CX, CX + 3), userEvent: "input.type.compose" });
   selOnly(S(CX + 3));
   d({ changes: { from: CX, to: CX + 3 }, selection: S(CX), userEvent: "input.type.compose" });
   d({ changes: { from: CX, insert: "是" }, selection: S(CX + 1), userEvent: "input.type.compose" });
@@ -80,7 +80,7 @@ test("E 反向必红：master 普通组合先 abc（夹一个 move 选区）再�
   const d = (spec: Record<string, unknown>) => { st = st.update({ ...spec, annotations: [Transaction.time.of(++t)] }).state; };
   d({ changes: { from: 0, insert: "abc" }, selection: S(3), userEvent: "input.type" });
   d({ selection: S(3), userEvent: "select" });
-  d({ changes: { from: 3, insert: "s" }, selection: S(3, 4, -1), userEvent: "input.type.compose.start" });
+  d({ changes: { from: 3, insert: "s" }, selection: S(3, 4), userEvent: "input.type.compose.start" });
   d({ selection: S(4), userEvent: "select" });
   d({ changes: { from: 4, insert: "h" }, userEvent: "input.type.compose" });
   d({ changes: { from: 5, insert: "i" }, userEvent: "input.type.compose" });
@@ -94,7 +94,7 @@ test("G：组合中混入 input.rewrite（不带 isolate）→ compose 拍并进
   let st = EditorState.create({ doc: "hello", extensions: [history()], selection: S(0) });
   let t = 0;
   const d = (spec: Record<string, unknown>) => { st = st.update({ ...spec, annotations: [Transaction.time.of(++t)] }).state; };
-  d({ changes: { from: 0, insert: "s" }, selection: S(0, 1, -1), userEvent: "input.type.compose.start" });
+  d({ changes: { from: 0, insert: "s" }, selection: S(0, 1), userEvent: "input.type.compose.start" });
   d({ selection: S(1), userEvent: "select" });
   d({ changes: { from: 1, insert: "h" }, userEvent: "input.type.compose" });
   d({ changes: { from: 0, to: 2, insert: "Hello" }, userEvent: "input.rewrite" });
@@ -109,7 +109,7 @@ test("列表 marker 回归：普通组合的 compose.start 不与刚键入的列
   let t = 0;
   const d = (spec: Record<string, unknown>) => { st = st.update({ ...spec, annotations: [Transaction.time.of(++t)] }).state; };
   d({ changes: { from: 1, insert: "- " }, selection: S(3), userEvent: "input.type" });
-  d({ changes: { from: 3, insert: "s" }, selection: S(3, 4, -1), userEvent: "input.type.compose.start" });
+  d({ changes: { from: 3, insert: "s" }, selection: S(3, 4), userEvent: "input.type.compose.start" });
   // compose.start 不并进 "- "：两个事件
   assert.equal(undoDepth(st), 2);
 });

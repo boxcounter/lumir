@@ -53,7 +53,7 @@ function collapse(st: EditorState, emptyChange = false): EditorState {
 function beat(st: EditorState, changes: { from: number; to?: number; insert?: string }, sel: { anchor: number; head: number }, userEvent: string): EditorState {
   return st.update({
     changes,
-    selection: EditorSelection.single(sel.anchor, sel.head, -1),
+    selection: EditorSelection.single(sel.anchor, sel.head),
     annotations: [Transaction.time.of(tick())],
     userEvent,
   }).state;
