@@ -30,17 +30,17 @@
 - [x] 4.1a 面板来源视觉场景（参照 `tests/visual/scenes/m703-harness-table-scroll.spec.ts` 夹具）：放不下才出钮、折行后填满 / 保序 / 文本不变、不记忆与关闭折行回到固有宽、transcript 内表格逐值不变；Chromium 与 WebKit 都要有读数。
 - [x] 4.1 新增视觉场景覆盖 design §7 列出的断言，落 `tests/visual/scenes/` 新文件（不改既有 m240 场景的判据，只引用其几何读数）。
 - [x] 4.2 扩展 `scripts/acceptance/scenarios/40-table-fullscreen-view.md`：宽表有钮、点击折行、窄表无钮、关闭再开不折行；手感项只留截图。 （实际落成新场景 `40w-table-fullscreen-wrap`（跨分支编号约定：既有编号 + 字母后缀），未直接改 `40-table-fullscreen-view.md`；**只写不跑，真机执行待真机时段**）
-- [ ] 4.3 视觉基线：新增态的基线截图 Alex 过目后再 `--update`（人肉裁决点）；动过 `src/style.css` 后本地跑一次 `scripts/gate.sh visual`。
-- [ ] 4.4 真机补测：求解 + 测量耗时（目标单次任务 ≤16ms）、画布估计与真实折行的一致率；读数写进证据。
+- [x] 4.3 视觉基线：新增态的基线截图 Alex 过目后再 `--update`（人肉裁决点）；动过 `src/style.css` 后本地跑一次 `scripts/gate.sh visual`。 （本 change 的新增视觉断言全部是结构 / 计算属性 / 几何断言，没有新增像素基线，**未执行任何 --update**；`gate.sh visual` 整档 17/17 PASS，既有基线零变化，读数 `.local/missions/impl-table-fullscreen-wrap-dec11/gate-visual-final.txt`）
+- [ ] 4.4 〔待真机时段〕真机补测：求解 + 测量耗时（目标单次任务 ≤16ms）、画布估计与真实折行的一致率；读数写进证据。
 
 ## 5. 文档与规格
 
 - [x] 5.1 `docs/specs/table-reading.md` §3 末尾加指针句（见 design §5）；同批 `rg` 确认没有「全屏一律不折行」的旧句遗留。
-- [ ] 5.2 `editor-live-preview`、`harness` 与 `keymap-commands` 的 specs 增量与实现合同一致；归档前核对 `harness` 的 MODIFIED 块仍包含现行全文（`rg` 确认期间没有别的 change 动过那条 requirement）、`editor-live-preview` 的 MODIFIED 块仍包含 `fix-fullscreen-scroll-origin-dec11` 的增量（归档顺序：先它、后本 change）。
+- [ ] 5.2 〔归档前由编排方核对；fs-scroll 已归档，本 change 的 editor-live-preview 块以其全文为底稿，docs-check 的 MODIFIED 对账已绿；align-snapshot-link-activation-dec11 排在本 change 之后，以本 change 终稿为底稿〕 `editor-live-preview`、`harness` 与 `keymap-commands` 的 specs 增量与实现合同一致；归档前核对 `harness` 的 MODIFIED 块仍包含现行全文（`rg` 确认期间没有别的 change 动过那条 requirement）、`editor-live-preview` 的 MODIFIED 块仍包含 `fix-fullscreen-scroll-origin-dec11` 的增量（归档顺序：先它、后本 change）。
 
 ## 6. 验证
 
-- [ ] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 6.2 `scripts/docs-check.sh` 通过（含 MODIFIED 对账门禁）
-- [ ] 6.3 新增 / 修改的断言逐条做**反向必红**实测（design §7 的四个反例），两次读数记进证据
-- [ ] 6.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按四类归因，不混算。
+- [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 6.2 `scripts/docs-check.sh` 通过（含 MODIFIED 对账门禁）
+- [x] 6.3 新增 / 修改的断言逐条做**反向必红**实测（design §7 的四个反例），两次读数记进证据 （读数在 `.local/missions/impl-table-fullscreen-wrap-dec11/reverse-red-M1…M4*.txt`（红）与 `green-readings.txt`（绿）；M1 在单测与视觉层都判红，M2 首版变异体是空操作、已改为有效变异体后判红，M3 / M4 判红）
+- [ ] 6.4 〔归档阶段由编排方填写〕节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按四类归因，不混算。
