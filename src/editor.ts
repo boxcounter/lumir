@@ -1136,7 +1136,7 @@ function clipboardBlock(data: DataTransfer): string[][] | null {
 const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
 /** 组合会话期间推迟的 URL 标题升级（§14.2 (d)）：会话里只有组合回读与改名（addToHistory:false）能改文档，
  *  立即落地的标题升级会被会话 field 当「外来改文档」放弃会话；结算后 flush。 */
-interface DeferredUrlTitle { id: number; from: number; to: number; url: string; title: string | null; }
+interface DeferredUrlTitle { id: number; title: string | null; }
 const deferredUrlTitles = new WeakMap<EditorView, DeferredUrlTitle[]>();
 /** IME 收拢会话的结算（纯逻辑在 src/ime-collapse-session.ts 的 settleImeCollapse；这里包一层并冲刷 URL 取标题）。 */
 function settleImeCollapse(view: EditorView): void {
@@ -1162,23 +1162,23 @@ function scheduleImeCollapseSettle(view: EditorView): void {
 function flushDeferredUrlTitles(view: EditorView): void {
   const list = deferredUrlTitles.get(view);
   if (list === undefined || list.length === 0) return;
-  // 只应用当前文档仍匹配的项（区间切片 == 原 URL）；不匹配（切走 / 编辑过）保留，等该文档再激活或保存时再试。
-  const remaining: DeferredUrlTitle[] = [];
-  for (const item of list) {
-    const change = urlTitleReplacement(view.state.doc, item, item.title);
+  deferredUrlTitles.delete(view);
+  // 按 id 在 pendingUrlTitles(view.state) 现取挂起项（位置随事务映射）；取不到（已切走/取消）就丢弃，绝不写进别的文档。
+  for (const { id, title } of list) {
+    const current = pendingUrlTitles(view.state).find((item) => item.id === id);
+    if (current === undefined) continue;
+    const change = urlTitleReplacement(view.state.doc, current, title);
     if (change === null) {
-      remaining.push(item);
+      view.dispatch({ effects: removePendingUrlTitle.of(id) });
       continue;
     }
     view.dispatch({
       changes: change,
       userEvent: "input.paste",
       annotations: [isolateHistory.of("full"), appRewrite.of(true)],
-      effects: removePendingUrlTitle.of(item.id),
+      effects: removePendingUrlTitle.of(id),
     });
   }
-  if (remaining.length === 0) deferredUrlTitles.delete(view);
-  else deferredUrlTitles.set(view, remaining);
 }
 
 /** 单行矩形上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（tasks 6.5，
@@ -3101,7 +3101,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     // 组合进行中（含普通段落组合）推迟标题升级（§14.2 (d) / §14.4 G）：立即落地会被下一拍精确 compose 并进同一事件；结算/保存后 flush。
     if (imeCollapseSession(view.state) !== null || view.composing || view.compositionStarted) {
       const list = deferredUrlTitles.get(view) ?? [];
-      deferredUrlTitles.set(view, [...list, { id: current.id, from: current.from, to: current.to, url: current.url, title }]);
+      deferredUrlTitles.set(view, [...list, { id: current.id, title }]);
       return;
     }
     const change = urlTitleReplacement(view.state.doc, current, title);
@@ -3629,7 +3629,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     closeLinkSuggestion(view);
     // 组合中切标签（§14.2 切标签结束条件）：先结算旧会话的收拢会话，否则 (a)(b)(d) 挂在旧 state 上、切回来仍生效。
     // WebKit 通常在 blur 时已提交 marked text、回读已落地，直接按结果判；组合仍进行（程序化切标签、无 blur）时放弃会话、不判定。
-    // R2-P2-1：推迟的标题升级绑定在它自己的文档上（flush 按区间切片 == 原 URL 判匹配），切标签不丢弃、也不写回别的文档。
+    // 切走即取消（url-paste spec）：推迟的标题升级一并丢弃，切回 MUST NOT 补写。
+    deferredUrlTitles.delete(view);
     if (imeCollapseSession(view.state) !== null) {
       if (view.compositionStarted) {
         logImeCollapseDiagnostic("切标签时组合仍进行，放弃会话"); // i18n-exempt: log

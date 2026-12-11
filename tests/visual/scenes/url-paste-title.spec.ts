@@ -324,3 +324,58 @@ test("非 URL 文本 / 已有 Markdown：默认粘贴逐字节不变，不请求
   expect(await readDocument(page)).toBe(`${START}普通文本粘贴${markdown}`);
   expect(await urlTitleRequests(page)).toEqual([]);
 });
+
+// S14C-R3-P2-1：组合期间推迟的标题升级——按 id 现取挂起项（位置随事务映射），切走即取消。
+test("组合期推迟：组合文字落在 URL 之前，compositionend 后仍升级且位置随映射", async ({ page }) => {
+  await open(page, { urlTitles: { [URL]: TITLE }, urlTitleDelayMs: 400 });
+  await setCursor(page, START.length);
+  await pasteText(page, URL);
+
+  // 在 URL 之前开始组合并插入组合文字（把 URL 向后推，pending 区间随事务映射）。
+  await page.locator(".cm-content").evaluate((el, pos) => {
+    const tile = (el as unknown as { cmTile?: { root: { view: { dispatch: (t: unknown) => void; state: { update: (t: unknown) => { constructor: unknown } } } } } }).cmTile;
+    if (!tile) throw new Error("CodeMirror view unavailable");
+    const view = tile.root.view;
+    const Tr = view.state.update({}).constructor as { time: { of: (t: number) => unknown } };
+    view.dispatch({ selection: { anchor: pos } });
+    (el as Element).dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    view.dispatch({ changes: { from: pos, insert: "QQ" }, selection: { anchor: pos + 2 }, userEvent: "input.type.compose", annotations: [Tr.time.of(Date.now())] });
+  }, START.length);
+
+  // 标题在组合仍进行时到达 → 推迟。
+  await page.waitForTimeout(700);
+  // 组合结束 → url-title 结算消费者冲刷。
+  await page.locator(".cm-content").evaluate((el) => {
+    (el as Element).dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "QQ" }));
+  });
+
+  await expect.poll(async () => readDocument(page)).toContain(`[${TITLE}](${URL})`);
+  const doc = await readDocument(page);
+  expect(doc.indexOf("QQ") < doc.indexOf(`[${TITLE}]`), "组合文字留在链接之前").toBe(true);
+});
+
+test("组合中切走再切回：推迟的标题不补写，也不写进另一篇", async ({ page }) => {
+  await openMany(
+    page,
+    { "paste.md": START, "other.md": OTHER },
+    { urlTitles: { [URL]: TITLE }, urlTitleDelayMs: 400 },
+  );
+  await setCursor(page, START.length);
+  await pasteText(page, URL);
+
+  // 组合开始（保持进行中），标题在组合期到达 → 推迟。
+  await page.locator(".cm-content").evaluate((el) => {
+    (el as Element).dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+  });
+  await page.waitForTimeout(700);
+
+  // 组合中切走（activate 放弃会话并清空 deferredUrlTitles），再切回。
+  await page.locator('.ft-row[title="other.md"]').click({ modifiers: ["Meta"] });
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await switchTab(page, "paste.md");
+  await page.waitForTimeout(800);
+
+  expect(await readDocument(page), "切走即取消：切回后不补写").toBe(`${START}${URL}`);
+  await switchTab(page, "other.md");
+  expect(await readDocument(page), "另一篇不被改写").toBe(OTHER);
+});
