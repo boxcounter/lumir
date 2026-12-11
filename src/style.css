@@ -1286,6 +1286,8 @@ body {
    非色彩标记」，方案 B）：三主题同构，颜色只取 --danger（eink 下即黑），零新色值 / 灰值。
    本块是「错误句」的唯一字形 + 字重来源：✕ 前缀（生成内容；`content: … / ""` 的替代文本语法让
    读屏不念它，不支持该语法的引擎退回第一条声明，字形照样可见）+ --fw-semibold。
+   崩溃备份横幅只在**第一段**的文案前放一个 ✕（横幅即标题行；两段各放一个会让 1200 宽下本该并排的两段
+   被挤成两行，persistence-health V4c 的几何判据守这一点）。
    块级左条（3px / 5px）与错态输入框 2px 边线落在各组件样式里（settings-panel.css /
    harness-panel.css / 本文件的文件树与崩溃备份横幅），线宽一律取整数像素。 */
 .lumir-set-field-error::before,
@@ -1293,7 +1295,7 @@ body {
 .lumir-set-banner.is-danger > :first-child::before,
 .lumir-hp-error::before,
 .ft-edit-error:not(:empty)::before,
-.recovery-banner-segment > span:first-child::before,
+.recovery-banner > .recovery-banner-segment:first-child > span:first-child::before,
 .lumir-quit-status[data-tone="error"]:not(:empty)::before {
   content: "✕";
   content: "✕" / "";
