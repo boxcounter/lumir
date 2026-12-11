@@ -44,7 +44,7 @@ function collapse(st: EditorState, emptyChange = false): EditorState {
   return st.update({
     changes: change,
     selection: EditorSelection.single(2),
-    effects: openImeCollapseSession.of({ preDoc: st.doc, collapseChange: change, depthBefore: undoDepth(st), preSelection: st.selection }),
+    effects: openImeCollapseSession.of({ preDoc: st.doc, collapseChange: change, preSelection: st.selection }),
     annotations: [isolateHistory.of("before"), Transaction.time.of(tick())],
     userEvent: "input.type.compose.start",
   }).state;

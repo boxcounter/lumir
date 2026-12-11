@@ -57,18 +57,18 @@ import type { ShapeEditOp, ShapeEditPlan } from "./rect-edit";
 import { selectionShape, shapeCoveredCells } from "./selection-shape";
 import { rectEditGuard } from "./rect-guard";
 import {
-  cancelRestoreSelection,
   closeImeCollapseSession,
   collapsePlanForState,
-  fallbackReplayChanges,
   imeCollapseHistoryExtender,
   imeCollapseFilter,
   imeCollapseSession,
   imeCollapseSessionField,
-  isCancelSession,
+  imeSessionMarker,
+  imeSessionMarkerExtender,
+  imeSessionMarkerInvertedEffects,
   logImeCollapseDiagnostic,
   sessionJoinToEvent,
-  settleComposition,
+  settleImeCollapse as settleImeCollapsePure,
 } from "./ime-collapse-session";
 import { splitDrawSelection } from "./draw-selection-split";
 import { t } from "./copy";
@@ -1139,62 +1139,23 @@ const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
  *  立即落地的标题升级会被会话 field 当「外来改文档」放弃会话；结算后 flush。 */
 interface DeferredUrlTitle { id: number; title: string | null; }
 const deferredUrlTitles = new WeakMap<EditorView, DeferredUrlTitle[]>();
-/** IME 收拢会话的结算（design.md §14.2 (c)）：会话状态在 `src/ime-collapse-session.ts` 的 StateField 里（替换 WeakMap），
- *  收拢事务的 effect 开启、setState 换文档天然清掉。结算在组合结算完成后跑一次，按结果判（先取消后提交，DS14-R3-P3-1）：
- *
- *  - 取消：组合净改动（经改名变基）为空 → 先关会话、while (undoDepth > depthBefore) undo()、再恢复矩形选区（经改名映射，DS14-R3-P1-1）。
- *  - 提交：undoDepth − depthBefore == 1（单个事件覆盖整个会话）→ 只 recordSelectionAfterEdit（redo 落提交后折叠光标，DS14-P2-2）。
- *    否则退路 ChangeSet 合成重放（collapse + 净改动 在 preDoc + 改名 坐标下合成单条 ChangeSet，isolateHistory full），并落诊断。
- *
- *  结算只在「组合已结束」的路径被调用（compositionend 结算 / 结算超时放弃分支），不判断 view.compositionStarted——
- *  放弃分支回调本函数即是「结算超时仍需判定」（DS14-R2-P2-3）；切标签的同步调用在 `activate` 里自行先判 composing。 */
+/** IME 收拢会话的结算（纯逻辑在 src/ime-collapse-session.ts 的 settleImeCollapse；这里包一层并冲刷 URL 取标题）。 */
 function settleImeCollapse(view: EditorView): void {
-  const session = imeCollapseSession(view.state);
-  if (session === null) return;
-  const composition = settleComposition(session);
-  if (isCancelSession(composition)) {
-    // 取消：先关会话（undo 事务带 filter:false、不进 transactionFilter，但 field update 仍会把它当外来改文档放弃——
-    // 先关避免误诊与提前清空）；再撤回收拢与组合拍（绝不撤到 depthBefore 之下——外来改文档直接放弃会话、
-    // 改名 addToHistory:false，只有会话事件能压在其上）。
-    view.dispatch({ effects: closeImeCollapseSession.of(null) });
-    while (undoDepth(view.state) > session.depthBefore && undo(view)) { /* noop */ }
-    const expected = cancelRestoreSelection(session, composition);
-    if (!view.state.selection.eq(expected)) {
-      view.dispatch({ selection: expected, annotations: [Transaction.addToHistory.of(false)] });
-    }
-    flushDeferredUrlTitles(view);
-    return;
-  }
-  // 提交。
-  if (undoDepth(view.state) - session.depthBefore === 1) {
-    view.dispatch({ effects: closeImeCollapseSession.of(null) });
-    recordSelectionAfterEdit(view);
-    flushDeferredUrlTitles(view);
-    return;
-  }
-  // 退路：全空矩形 / 首拍间隔 ≥500ms 等让会话拆成多个事件，合成重放成单条（DS14-P1-2 / DS14-P2-2）。
-  logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放"); // i18n-exempt: log
-  const finalSelection = view.state.selection;
-  view.dispatch({ effects: closeImeCollapseSession.of(null) });
-  while (undoDepth(view.state) > session.depthBefore && undo(view)) { /* noop */ }
-  // 撤销后文档 = preDoc + 改名（改名 addToHistory:false、不进事件、撤销后仍在），正是重放 ChangeSet 的起点文档；
-  // finalSelection 在最终文档坐标，经重放 ChangeSet 的逆映射回起点坐标，dispatch 再经重放映射回最终光标。
-  const replayChanges = fallbackReplayChanges(session, composition);
-  const replaySelection = finalSelection.map(replayChanges.invert(view.state.doc), 1);
-  view.dispatch({
-    changes: replayChanges,
-    selection: replaySelection,
-    annotations: [rectEdit.of(true), isolateHistory.of("full")],
-    userEvent: "input.type.compose",
-  });
-  recordSelectionAfterEdit(view);
-  flushDeferredUrlTitles(view);
+  const result = settleImeCollapsePure({ state: view.state, dispatch: (tr) => view.dispatch(tr) });
+  if (result !== "none") flushDeferredUrlTitles(view);
 }
 
 /** 排一次 IME 收拢会话结算：等 pending 回读清空后只跑一次判定；DOM 断开 / 结算超时的放弃分支同样回调结算（DS14-R2-P2-3）。 */
 function scheduleImeCollapseSettle(view: EditorView): void {
   if (imeCollapseSession(view.state) === null) return;
-  scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view), 0, () => settleImeCollapse(view));
+  scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view), 0, () => {
+    if (view.dom.isConnected) settleImeCollapse(view);
+    else {
+      // P3-4：DOM 已断开时只关会话、不派发撤销（可能已销毁的 view 不能派发）。
+      logImeCollapseDiagnostic("结算时 DOM 已断开，放弃会话"); // i18n-exempt: log
+      try { view.dispatch({ effects: closeImeCollapseSession.of(null) }); } catch { /* 已销毁 */ }
+    }
+  });
 }
 
 /** 结算后冲刷推迟的标题升级：现取挂起项重算（不缓存 change）；区间已不兼容变化则安全丢弃（保留 URL）。 */
@@ -1233,7 +1194,7 @@ function collapseShapeForComposition(view: EditorView): void {
   view.dispatch({
     changes: plan.changes,
     selection: plan.selection,
-    effects: plan.open,
+    effects: [plan.open, imeSessionMarker.of(true)],
     annotations: [rectEdit.of(true), isolateHistory.of("before")],
     userEvent: "input.type.compose.start",
   });
@@ -1245,8 +1206,9 @@ const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
   // keydown 229 挂点已删（design §14 R2-P1-1 / 真机 cancel FAIL 根因：Shift/Control/⌘⇧+数字 的 keydown 229 在无组合时误触收拢）。
   // 收拢改在 compositionstart 时（single-row handler / 多行 filter 改写 observer 的 "input" 删除）。
   compositionstart: (_event, view) => {
-    // 先取消上一次 compositionend 排下的结算（避免新组合期间旧结算回调结算了新会话），再收拢。
+    // S14C-P2-3：连续组合时先取消排下的结算、再同步结算上一会话，然后开始新会话（两个词各是一个撤销步）。
     cancelCompositionSettle(view, "rect-ime");
+    if (imeCollapseSession(view.state) !== null) settleImeCollapse(view);
     collapseShapeForComposition(view);
     return false;
   },
@@ -2863,6 +2825,8 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           // IME 收拢会话（design §14）：会话 StateField（生命周期）+ transactionExtender（(a) 选区回读排除）。
           imeCollapseSessionField,
           EditorState.transactionExtender.of(imeCollapseHistoryExtender),
+          EditorState.transactionExtender.of(imeSessionMarkerExtender),
+          imeSessionMarkerInvertedEffects,
           // 事务层兜底（ADR 0009 Decision 4，tasks 6.1a）：起点形状含 cell 矩形 / 组合时，碰到所涉表又不带 rectEdit 的写入整次拒收；
           // 用户发起的才给一句说明（推迟到本次 dispatch 之外），程序化写入静默。
           rectEditGuard(() => queueMicrotask(() => tableEditNotice?.(t("D1167")))),

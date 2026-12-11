@@ -33,7 +33,7 @@ test("field：开启会话 → 组合拍进 edits → 改名变基不结束 → 
   st = st.update({
     changes: collapseChange,
     selection: EditorSelection.single(2),
-    effects: openImeCollapseSession.of({ preDoc, collapseChange, depthBefore: undoDepth(st), preSelection: st.selection }),
+    effects: openImeCollapseSession.of({ preDoc, collapseChange, preSelection: st.selection }),
     userEvent: "input.type.compose.start",
   }).state;
   assert.ok(imeCollapseSession(st) !== null, "收拢后会话开启");
@@ -56,7 +56,7 @@ test("field：开启会话 → 组合拍进 edits → 改名变基不结束 → 
 });
 
 function session(edits: ImeCollapseSession["edits"]): ImeCollapseSession {
-  return { preDoc, collapseChange, depthBefore: 0, preSelection: EditorSelection.single(2, 5), edits };
+  return { preDoc, collapseChange, preSelection: EditorSelection.single(2, 5), edits };
 }
 
 test("settleComposition：改名交错时 netChange 变基正确、renames 文本保留", () => {

@@ -14,7 +14,7 @@
 // 纪律：strip-only 语法（单测层直接加载，EditorState + history 复现 trace 事务序）。
 import { ChangeSet, EditorSelection, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
 import type { Extension, Text } from "@codemirror/state";
-import { isolateHistory, undoDepth } from "@codemirror/commands";
+import { historyField, invertedEffects, isolateHistory, undo } from "@codemirror/commands";
 import { appRewrite } from "./editor-annotations";
 import { planShapeEdit, rectEdit } from "./rect-edit";
 import { selectionShape } from "./selection-shape";
@@ -31,8 +31,6 @@ export interface ImeCollapseSession {
   preDoc: Text;
   /** 收拢事务的净改动（preDoc → collapsedDoc）。 */
   collapseChange: ChangeSet;
-  /** 收拢前撤销栈深度（undoDepth）。 */
-  depthBefore: number;
   /** 收拢前的选区（取消后要恢复；经改名映射）。 */
   preSelection: EditorSelection;
   /** 收拢之后按文档序的每条改动。 */
@@ -43,7 +41,6 @@ export interface ImeCollapseSession {
 export const openImeCollapseSession = StateEffect.define<{
   preDoc: Text;
   collapseChange: ChangeSet;
-  depthBefore: number;
   preSelection: EditorSelection;
 }>();
 
@@ -117,7 +114,6 @@ export function collapsePlanForState(state: EditorState): {
     open: openImeCollapseSession.of({
       preDoc: state.doc,
       collapseChange: plan.changes,
-      depthBefore: undoDepth(state),
       preSelection: state.selection,
     }),
   };
@@ -192,6 +188,28 @@ export function imeCollapseHistoryExtender(tr: Transaction): { annotations: Retu
   return { annotations: Transaction.addToHistory.of(false) };
 }
 
+/** CM compositionstart observer 的 "input" 删除签名：spec 无 selection、纯删除、删的正好是各非空选区区间（S14C-P2-2）。
+ *  observer 先于 handler 运行（view runHandlers 先 observers 后 handlers），handler 的 flag 到不了这里，只能用事务签名精确匹配。 */
+function isObserverCompositionDelete(tr: Transaction): boolean {
+  if (tr.selection !== undefined) return false;
+  const ranges = tr.startState.selection.ranges.filter((r) => !r.empty);
+  if (ranges.length === 0) return false;
+  const actual: Array<{ from: number; to: number; insert: string }> = [];
+  tr.changes.iterChanges((fromA, toA, _fb, _tb, inserted) => actual.push({ from: fromA, to: toA, insert: inserted.toString() }));
+  if (actual.length !== ranges.length) return false;
+  for (let i = 0; i < actual.length; i++) {
+    if (actual[i].from !== ranges[i].from || actual[i].to !== ranges[i].to || actual[i].insert !== "") return false;
+  }
+  return true;
+}
+
+/** 从回读里只取插入文本（忽略删除区间——绝不保留跨管道符的删除，S14C-P2-1）；无插入返回 null。 */
+function insertedTextOf(changes: ChangeSet): string | null {
+  let text = "";
+  changes.iterChanges((_f, _t, _fb, _tb, inserted) => { text += inserted.toString(); });
+  return text === "" ? null : text;
+}
+
 /** (e) 多行矩形 / 组合形状的收拢：改写 CM compositionstart observer 派发的那条 userEvent "input" 删除为收拢计划；
  *  首拍回读改写只作兜底、命中即落诊断（改写的组合拍保留原 userEvent）。 */
 export function imeCollapseFilter(): Extension {
@@ -199,32 +217,134 @@ export function imeCollapseFilter(): Extension {
     if (!tr.docChanged) return tr;
     const userEvent = tr.annotation(Transaction.userEvent);
     const state = tr.startState;
-    // 主路径：CM compositionstart observer 的 "input" 删除（多行矩形 / 组合；单行矩形 CM 不派发删除、由 handler 收拢）。
+    // 主路径：只改写 CM compositionstart observer 的 "input" 删除（多行矩形 / 组合；其余 "input" 原样放行、交给兜底层）。
     if (userEvent === "input") {
-      const shape = selectionShape(state);
-      if (shape.kind !== "linear" && !(shape.kind === "rect" && shape.rowTop === shape.rowBottom)) {
-        const plan = collapsePlanForState(state);
-        if (plan !== null) {
-          return [{ changes: plan.changes, selection: plan.selection, effects: plan.open, annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
+      if (isObserverCompositionDelete(tr)) {
+        const shape = selectionShape(state);
+        if (shape.kind !== "linear") {
+          const plan = collapsePlanForState(state);
+          if (plan !== null) {
+            return [{ changes: plan.changes, selection: plan.selection, effects: [plan.open, imeSessionMarker.of(true)], annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
+          }
         }
       }
       return tr;
     }
-    // 兜底：组合首拍到达时仍有非线性选区、且没有会话（compositionstart 收拢没发生）：收拢 + 首拍文本，落诊断。
+    // 兜底：组合首拍到达时仍有非线性选区、且没有会话（compositionstart 收拢没发生）：只取插入文本、插到收拢光标处，落诊断。
     if (userEvent === "input.type.compose.start" && imeCollapseSession(state) === null) {
       const shape = selectionShape(state);
       if (shape.kind !== "linear") {
         const plan = collapsePlanForState(state);
         if (plan !== null) {
           logImeCollapseDiagnostic("首拍回读兜底收拢（compositionstart 收拢未发生）"); // i18n-exempt: log
-          const rebasedBeat = tr.changes.map(plan.changes);
-          const changes = plan.changes.compose(rebasedBeat);
-          const selection = EditorSelection.single(rebasedBeat.mapPos(plan.selection.main.head, 1));
-          return [{ changes, selection, effects: plan.open, annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
+          const inserted = insertedTextOf(tr.changes);
+          if (inserted === null) {
+            logImeCollapseDiagnostic("首拍回读兜底拒收：无法提取插入文本，交兜底层"); // i18n-exempt: log
+            return tr;
+          }
+          const caret = plan.selection.main.head;
+          const changes = plan.changes.compose(ChangeSet.of([{ from: caret, insert: inserted }], plan.changes.newLength));
+          const selection = EditorSelection.single(caret + inserted.length);
+          return [{ changes, selection, effects: [plan.open, imeSessionMarker.of(true)], annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
         }
       }
     }
     return tr;
   });
+}
+
+// --- 会话 marker 与结算（S14C-P1-2：不数 undoDepth，用 marker 追踪会话事件） ----------------------------------------
+
+/** 会话事务的 marker：随 invertedEffects 进 history 事件，undo 时随事件 effects 带回。 */
+export const imeSessionMarker = StateEffect.define<true>();
+
+/** 会话内改文档事务都打 marker（collapse 由 dispatch 处显式打；beat / rename 由本 extender 打）。 */
+export function imeSessionMarkerExtender(tr: Transaction): { effects: readonly StateEffect<true>[] } | null {
+  if (!tr.docChanged) return null;
+  if (tr.startState.field(imeCollapseSessionField, false) == null) return null;
+  return { effects: [imeSessionMarker.of(true)] };
+}
+
+/** invertedEffects provider：把 marker 带进 history 事件，undo 时随事件 effects 带回。 */
+export const imeSessionMarkerInvertedEffects = invertedEffects.of((tr) =>
+  tr.effects.some((e) => e.is(imeSessionMarker)) ? [imeSessionMarker.of(true)] : [],
+);
+
+/** settle 的 view 抽象（单测用 fake、生产用 EditorView 的 dispatch）。 */
+export interface SettleView {
+  state: EditorState;
+  dispatch: (tr: Transaction) => void;
+}
+
+/** 取一条 undo 事务（不派发）；无可撤或栈顶是纯选区返回 null。 */
+function undoTransaction(state: EditorState): Transaction | null {
+  let tr: Transaction | null = null;
+  const ok = undo({ state, dispatch: (t: Transaction) => { tr = t; } });
+  return ok && tr !== null ? tr : null;
+}
+
+/** 撤销所有带 marker 的事件，直到栈顶事件不带 marker（会话边界；S14C-P1-2）。 */
+function undoMarked(view: SettleView): void {
+  for (;;) {
+    const tr = undoTransaction(view.state);
+    if (tr === null) break;
+    if (!(tr.effects as readonly StateEffect<unknown>[]).some((e) => e.is(imeSessionMarker))) break;
+    view.dispatch(tr);
+  }
+}
+
+/** 栈顶连续带 marker 的事件数（提交判据：==1 单事件覆盖整个会话、>1 退路）。 */
+function countMarkedEventsOnTop(state: EditorState): number {
+  const hist = state.field(historyField, false) as unknown as { done: ReadonlyArray<{ effects: ReadonlyArray<StateEffect<unknown>> }> } | null;
+  if (!hist) return 0;
+  let n = 0;
+  for (let i = hist.done.length - 1; i >= 0; i--) {
+    const effects = hist.done[i].effects;
+    if (effects && effects.some((e) => e.is(imeSessionMarker))) n++;
+    else break;
+  }
+  return n;
+}
+
+/** 结算会话：先取消后提交（§14.2 (c)）；返回判定结果（"none" = 无会话）。editor.ts 只包一层并冲刷 URL。 */
+export function settleImeCollapse(view: SettleView): "none" | "cancel" | "commit" | "fallback" {
+  const session = imeCollapseSession(view.state);
+  if (session === null) return "none";
+  const composition = settleComposition(session);
+  // 先关会话：undo 事务带 filter:false 不进 transactionFilter，但 field update 仍会把它当外来改文档放弃。
+  view.dispatch(view.state.update({ effects: closeImeCollapseSession.of(null) }));
+  if (isCancelSession(composition)) {
+    undoMarked(view);
+    const expected = cancelRestoreSelection(session, composition);
+    if (!view.state.selection.eq(expected)) {
+      view.dispatch(view.state.update({ selection: expected, annotations: Transaction.addToHistory.of(false) }));
+    }
+    return "cancel";
+  }
+  // 提交：栈顶恰好一个带 marker 的事件 = 单个事件覆盖整个会话。
+  if (countMarkedEventsOnTop(view.state) === 1) {
+    view.dispatch(view.state.update({ selection: view.state.selection, userEvent: "select" })); // recordSelectionAfterEdit
+    return "commit";
+  }
+  // 退路：合成重放成单条。
+  logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放"); // i18n-exempt: log
+  const finalSelection = view.state.selection;
+  undoMarked(view);
+  // 起点校验：撤回到的文档必须等于「preDoc + 改名」，否则放弃重放（不派发、不写坏文档，S14C-P1-2）。
+  const expectedStart = renamesInPreDoc(session, composition).apply(session.preDoc);
+  if (!view.state.doc.eq(expectedStart)) {
+    logImeCollapseDiagnostic("退路起点校验失败：文档与预期不符，放弃重放"); // i18n-exempt: log
+    return "fallback";
+  }
+  const replayChanges = fallbackReplayChanges(session, composition);
+  const replaySelection = finalSelection.map(replayChanges.invert(view.state.doc), 1);
+  view.dispatch(view.state.update({
+    changes: replayChanges,
+    selection: replaySelection,
+    annotations: [rectEdit.of(true), isolateHistory.of("full")],
+    userEvent: "input.type", // S14C-P1-1：不用 input.type.compose（CM 无条件并组），input.type + isolateHistory full 另起事件。
+  }));
+  view.dispatch(view.state.update({ selection: view.state.selection, userEvent: "select" })); // recordSelectionAfterEdit
+  return "fallback";
 }
 
