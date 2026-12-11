@@ -27,6 +27,10 @@ export const SCROLL_PROBE_CHAIN = [
   { key: "treePane", selector: ".pane-filetree" },
   { key: "tree", selector: ".tree-pane" },
   { key: "panes", selector: ".pane", all: true, note: "全部 pane（含侧栏）" },
+  // 全屏滚动原点不变量（change fix-fullscreen-scroll-origin-dec11）：表格 / 代码块全屏的滚动壳，
+  // 场景用 do=fsScrollOrigin 断言其 scrollLeft / scrollTop 为原点。
+  { key: "tableFsPanel", selector: ".lumir-table-fs-panel", note: "表格全屏滚动壳" },
+  { key: "codeBlockFsPanel", selector: ".lumir-codeblock-fs-panel", note: "代码块全屏滚动壳" },
 ];
 
 const REQUIRED_KEYS = ["root", "shell", "modeline", "cmScroller"];
