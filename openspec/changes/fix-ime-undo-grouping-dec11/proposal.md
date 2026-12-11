@@ -55,9 +55,9 @@ Alex 原话：「修。」（2026-12-11 12:58，立项修 master 上打中文后
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 实现提交 `073b7af4`（命令层跳过空步 + 组合首拍改标 + 非空选区取消恢复），后续收口 `5e18c3a2`（验收场景 992）、`a1204508`（design 事实核对）；未合并（本 worktree tip） |
+| implemented | 是 | 实现提交 `073b7af4`（命令层跳过空步 + 组合首拍改标 + 非空选区取消恢复）、`ea87dbaf`（评审 r1：多行线性选区取消恢复 + 改标改用公开注解重建），收口 `5e18c3a2`（验收场景 992）、`a1204508`（design 事实核对）；未合并（本 worktree tip） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | `GATE RESULT: 14/14 PASS（SKIP 0）`，退出码 0；单测 2596 条全绿（含新增 10 条）；visual 两引擎 436 passed / 1 skipped（含像素层）；openspec validate 43 passed |
+| machine PASS | 是 | `GATE RESULT: 14/14 PASS（SKIP 0）`，退出码 0；单测 2598 条全绿（含新增 12 条）；visual 两引擎（评审同款 10 spec）577 passed / 11 skipped（含像素层）；openspec validate 43 passed |
 | native PASS | 否：待真机 | 场景 992（`node scripts/acceptance/run.mjs 992`）已写好并过 `--check`，待 Alex 真机拼音 / Chatterfly 执行后补 `.local/acceptance/.../status.txt` |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
 
