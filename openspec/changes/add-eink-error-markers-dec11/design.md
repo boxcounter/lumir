@@ -42,7 +42,7 @@ token 取值（`src/style.css`）：`--danger` light `#bf4438`、dark `#e08a80`�
 | 实现面 | 纯 CSS | 纯 CSS | 需要新标记节点加新文案键（中英） | 纯 CSS，1.4px 在 1x 屏取整为 1px，需取整数线宽 |
 | 读屏 | 字形用生成内容，需确认是否被朗读（未验证） | 同左 | 标签是文本节点，会被朗读，需要 `aria-hidden` 或并入文案 | 同 A |
 
-**推荐 B**，理由见 proposal 裁决点 1。B 在 A 的基础上加条，所以 B 失效时（例如条被容器裁掉）退化为 A，仍有字形与字重。
+**Alex 已裁决 B**（2026-12-11 21:00）。选择理由见 proposal「裁决与残留待确认项」。B 在 A 的基础上加条，所以 B 失效时（例如条被容器裁掉）退化为 A，仍有字形与字重。
 
 ## 4. 保存被挡时用户如何知道哪个字段、为什么
 
@@ -56,39 +56,55 @@ token 取值（`src/style.css`）：`--danger` light `#bf4438`、dark `#e08a80`�
 
 交互原型的场景 2 与 3 可在「现状 / 提议」间切换比较。
 
-## 5. toast 错误档
+## 5. toast 的 error 语气
 
-`ToastTone` 增加 `error`。错误档的 DOM 与 `success` 对称（前缀 glyph 节点，`aria-hidden`）；左条取反色前景（eink：白，因为 toast 底是黑）。停留时长见裁决点 4。调用点归类：把 `errorText(...)` 的失败出口（harness-panel.ts 的会话清单、发送失败、读回缩略图失败，main.ts 的 cron 恢复失败等，grep `errorText` 调 `toast` 的位置）切到 `error` 档，其余提示保持 `neutral`。归类清单由实现批在 tasks §4 里逐条列出并附证据。toast 没有 `role="status"` 或 `role="alert"`（读 main.ts:2029-2114 未见）；这是辅助技术层面的独立缺口，不在本 change 范围，记入 backlog 候选（未验证真机读屏行为）。
+`ToastTone` 增加 `error`。DOM 与 `success` 对称（前缀 glyph 节点，`aria-hidden`），另有提示条内的竖条与关闭钮。
+
+**停留与关闭**：Alex 裁决 8 秒后自动消失，可手动关（2026-12-11 21:00 与 21:10 两次表态，见 proposal 节点 1）。既有关闭钮只在 `sticky && options.dismissible` 时追加（src/main.ts:2071），Esc 关闭监听也挂在同一个分支里（:2094-2103）。error 语气不是 sticky（要自动消失），所以本 change 把这两处的条件放宽为「sticky 且 dismissible，或 tone 为 error」，关闭钮的 `aria-label` 走文案表（既有 `dismissLabel` 选项）。自动消失计时取 8000ms：由 toast 堆叠 change 提供的「语气加有无动作 → 时长」映射里加一项 error；该 change 未落地时，在 :2112 的三元表达式里加一支。
+
+**调用点归类**：把失败出口（`errorText(...)` 渲染的提示）切到 `error`，其余保持。默认规则：由后端错误信封渲染的失败归 error；前端本地判定的轻提示（链接目标不存在、锚点暂不支持、已撤回等）保持原语气。起草时的假设，实现批前由 lead 复核。清单由实现批在 tasks 4.2 逐条列出并附证据，grep 入口：`deps.toast(errorText`、`showToast(.*errorText`、`toast(errorText`（harness-panel.ts、main.ts、link-follow.ts、save-controller.ts 各有若干处）。
+
+**与堆叠 change 的接口**：见 proposal「依赖与先后」。要点：error 是带计时的瞬态，计入它的瞬态上限 3、收起次序后于 neutral 与 success；同文本加同语气重复出现时合并为「×N」并重置 8 秒；role 映射加 error → alert 档；它保证所有移除路径共用 `removeToast(el)`，关闭钮调用同一函数。
+
+toast 现在没有 `role="status"` 或 `role="alert"`（读 main.ts:2029-2114 未见）；容器级的读屏语义归堆叠 change，本 change 只加 error 语气的 alert 档映射。嵌套 alert-in-status 的重复播报未验证。
 
 ## 6. 视觉保真
 
-只写 eink 档（裁决点 2 默认）。线宽取整数像素：Chromium 在 1x 屏把 1.4px 取整成 1px（计算样式实测），WKWebView 真机行为未验证，因此新增标记不依赖 1.4px 与 1px 的区别。
+三主题同构（Alex 裁决范围）。线宽取整数像素：Chromium 在 1x 屏把 1.4px 取整成 1px（计算样式实测），WKWebView 真机行为未验证，因此新增标记不依赖 1.4px 与 1px 的区别。
 
-**字形**：「✕」（U+2715），前缀，右边距 0.35em，与文字同字号，字重 700，对读屏隐藏。取值：颜色 `var(--text)`。
+**颜色**：左条、字形、2px 边线取 `--danger`（light `#bf4438`，dark `#e08a80`，eink `#000000`）；错误句文字色沿用现状（light 与 dark 为 `--danger`，eink 为 `--danger` 即黑）。标记本身与相邻背景的对比度（本次计算，WCAG 相对亮度公式）：light `#bf4438` 对 `#ffffff` 5.12:1，dark `#e08a80` 对 `#26272b` 5.77:1，eink `#000000` 对 `#ffffff` 21:1。light 横幅内的前景例外（`#b33d32`，style.css:967）保持。
 
-**字段错误句**（`.lumir-set-field-error`、`.lumir-set-row-error`）：字重 `var(--fw-semibold)`（600）；左条 3px 实心 `var(--text)`；左内边距 8px，上下内边距 2px；字号不变（11.5px 与 11px）；前缀「✕」。
+**字形**：「✕」（U+2715），前缀，右边距 0.35em，与文字同字号，字重 700，颜色继承文字色，对读屏隐藏。
 
-**错态输入框**：边线 2px 实心 `var(--text)`（原 1px）；聚焦时保持 2px，外加既有 2px 轮廓。
+**字段错误句**（`.lumir-set-field-error`、`.lumir-set-row-error`、`.ft-edit-error`）：字重 `var(--fw-semibold)`（600）；左条 3px 实心 `var(--danger)`；左内边距 8px，上下内边距 2px；字号不变；前缀「✕」。
 
-**顶部横幅**（`.lumir-set-banner.is-danger`）：左条 5px、其余边 1px 实心 `var(--text)`；标题行前缀「✕」；汇总项为列表，字段名带下划线表示可点。`warn` 档（冲突）不变。
+**错态输入框**（`aria-invalid="true"`）：边线 2px 实心 `var(--danger)`（原 1px）；聚焦时保持 2px，外加既有 2px 轮廓。
+
+**顶部横幅**（`.lumir-set-banner.is-danger`、`.recovery-banner`）：左条 5px、其余边 1px 实心；标题行前缀「✕」；汇总项为列表，字段名带下划线表示可点。light 与 dark 的 `--danger-tint` 底色保留。`warn` 档（冲突）不变。
 
 **底栏错误状态**：字重 600；前缀「✕」；其后的动作钮沿用 `.lumir-set-btn` 的次级钮样式。
 
-**harness 错误行**（`.lumir-hp-error`）：左条 3px 实心 `var(--text)`；圆角 0；左内边距 10px；字重 600；前缀「✕」；字号不变（12px）。重试钮（`.lumir-hp-retry-btn`，下划线）沿用。
+**harness 错误行**（`.lumir-hp-error`）：左条 3px 实心 `var(--danger)`；圆角 0；左内边距 10px；字重 600；前缀「✕」；字号不变（12px）。light 与 dark 的 `--danger-tint` 底色保留。重试钮（`.lumir-hp-retry-btn`，下划线）沿用。
 
-**错误 toast**：左条 5px 实心 `var(--content-bg)`（eink 为白）；前缀「✕」取 `var(--content-bg)`；其余沿用 toast 壳。
+**error toast**：前缀「✕」，取 toast 前景色；**提示条内**的 4px 竖条（`::before` 伪元素，取 toast 前景色，圆角 2px，纵向撑满）。**不用 `border-left`**：toast 是黑块（eink）贴在白底上，外缘边框取前景色（白）会与页面底色融在一起而消失，原型截图里已看到；**不用 `box-shadow`**：阴影只允许两档（ui-design-system「设计 token 层」）。关闭钮「×」在末尾，`aria-label` 走文案表；同文本合并的「×N」计数在关闭钮之前。
 
-**各状态**：hover 与 focus-visible 不新增差异；选中态（`--sel` 明度带）下错误句字重与左条保持。light 与 dark 的取值：不变（裁决点 2 默认）；选「三主题」时左条取 `var(--danger)`、字形取 `var(--danger)`。
+**各状态**：hover 与 focus-visible 不新增差异；选中态（`--sel` 明度带）下错误句字重与左条保持。
 
-**对账方式**：并排截图对照 `prototype-shots/eink-scene*-B.png`，口径是观感一致，不追求逐像素（原型字体度量与产品不同）。
+**对账方式**：并排截图对照 `.local/reviews/dogfood-dec11/eink-errors/prototype-shots/` 下 `*-B.png`（文件名形如 `eink-scene1-B.png`、`light-scene1-B.png`、`dark-scene6-B.png`），口径是观感一致，不追求逐像素（原型字体度量与产品不同）。
 
 ## 7. 测试与验收
 
-- 结构断言（chromium，进 CI 的结构层）：eink 下错误句计算样式带左条宽度、字重、字形生成内容；普通提示句不带；light 与 dark 的同选择器计算样式与改动前逐值相同（裁决点 2 默认）。
-- 反向必红：把 eink 的标记规则删掉后断言必须判红；把标记误加到普通提示句上断言必须判红。
-- 行为：被挡时汇总横幅条目数等于错误数、点击条目后焦点落对应控件；写盘失败后底栏文案为错误态、横幅在 sticky 位置；错误 toast 停留时长。
-- 像素基线：受影响的 eink 基线更新前截图须送 Alex 过目（人肉裁决点）。
-- 真机：本 change 的像素表现以 chromium 为近似，真机 WKWebView 复核由实现批申请真机时段（不在提案期做）。
+- 结构断言（chromium，进 CI 的结构层）：三主题下错误句计算样式带左条宽度、字重、字形生成内容，普通提示句不带；light 与 dark 的错误色仍是各自的 `--danger`；eink 下无彩色。
+- 反向必红：把标记规则删掉后断言必须判红；把标记误加到普通提示句上断言必须判红。
+- 行为：被挡时汇总横幅条目数等于错误数、点击条目后焦点落对应控件；写盘失败后底栏文案为错误态、横幅在 sticky 位置；error toast 在 8 秒后移除、关闭钮与 Esc 可提前关、关闭后计时被取消。
+- 回扫既有断言：`persistence-health-nov23.spec.ts` 的 `assertBannerContrast`（三主题读崩溃备份横幅的前景 / 背景对比度）在加左条与字形后须仍 PASS；`m734-settings-panel.spec.ts` 里读 `.lumir-set-status` 文本的断言（「需要修正（2 项）」等）因底栏加了字形节点要确认 `toContainText` 仍成立（字形用生成内容则不进文本）。
+- **视觉基线（三主题后扩大，基线更新是 Alex 的人肉裁决点）**：
+  - 现有会变的 5 张（均为 light 默认主题）：`tests/visual/baselines/m734-settings-panel.spec.ts-snapshots/05-add-duplicate-chromium-darwin.png`、`.../09-validation-error-chromium-darwin.png`；`tests/visual/baselines/persistence-health-nov23.spec.ts-snapshots/recovery-banner-chromium-darwin.png`、`.../recovery-banner-element-chromium-darwin.png`；`tests/visual/baselines/tree-menu.spec.ts-snapshots/inline-rename-invalid-chromium-darwin.png`。
+  - 核对后判定不受影响：`m734` 的 `01`-`04`、`06`-`08`、`10`（无错误态；`06` 的删除钮是危险动作按钮，不是错误呈现）、`quit-save-all-dialog-nov27` 的 `quit-dialog-*` 与 `quit-discard-confirm-*`（无失败状态行）、`harness-*-warning-block`（用 `--pending` 的警示块，不在范围内）。判定依据是逐个 `expectScreenshot` 调用与其所在用例的错误选择器交集，实现批动手前用同一方法复核一次。
+  - 新增基线候选（新建不是 `--update`，同样送 Alex 过目）：设置面板字段错误 × 三主题；harness 错误行 × 三主题；error toast × 三主题。
+  - 与已合并的 `propose-provider-base-url-visible-dec11` 的交叠：它改的是设置面板正文布局，会影响 `m734` 的 `05` 与 `09` 整面板截图；后合并方负责重截。
+  - 处置步骤：`--update` 前把新旧截图放进 `.local/reviews/dogfood-dec11/` 并停下报告，等 Alex 过目。
+- 真机：像素表现以 chromium 为近似，真机 WKWebView 复核由实现批申请真机时段（不在提案期做）。
 
 ## 8. 未验证项
 
