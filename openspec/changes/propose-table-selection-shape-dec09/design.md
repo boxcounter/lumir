@@ -595,7 +595,7 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 
 核心：让一次矩形 IME 会话的「收拢 + 组合提交」在 history 里并成 ONE 事件；取消 = 撤销这一个事件；改名对账永不进用户撤销步；URL 取标题在会话结束后 flush。
 
-- **(e) 安全层即 history 锚点**：收拢在 **compositionstart 时**发生、早于任何 marked text——单行矩形走现有的 compositionstart handler（真机验证过的路径，trace t=14826）；多行矩形 / 组合形状在 `transactionFilter` 里把 CM compositionstart observer 派发的那条 `userEvent:"input"` 删除改写为收拢计划（也是 compositionstart 时）。改写带 rectEdit、isolateHistory "before"；首拍回读改写只作兜底、命中即落诊断；改写的组合拍保留原 userEvent（`selection-normalize.ts:58` 靠 compose 前缀补组合标志，`rect-guard` 靠 rectEdit 豁免）。收拢与首拍之间的间隔（实验 C）交给会话感知 joinToEvent（<500ms）与结算不变量校验 + ChangeSet 合成重放（≥500ms），不靠「同一事务」去消除。keydown-229 挂点删除。会话状态放进 `StateField`（transactionExtender 与 joinToEvent 只拿得到 state），由收拢事务的 effect 开启，`setState` 换文档天然清掉。
+- **(e) 安全层即 history 锚点**：收拢在 **compositionstart 时**发生、早于任何 marked text——单行矩形 / 多行矩形 / 组合形状统一走 compositionstart handler（真机验证过的单行路径，trace t=14826；2026-12-11 真机多行矩形现场后改为同款 handler，不再依赖 transactionFilter 改写）；`transactionFilter` 只把 CM compositionstart observer 派发的那条 `userEvent:"input"` 删除（多行线性范围整体删除，会连管道符一起删）中和（返回 []）。收拢带 rectEdit、isolateHistory "before"。收拢与首拍之间的间隔（实验 C）交给会话感知 joinToEvent（<500ms）与结算不变量校验 + ChangeSet 合成重放（≥500ms），不靠「同一事务」去消除。keydown-229 挂点删除。会话状态放进 `StateField`（transactionExtender 与 joinToEvent 只拿得到 state），由收拢事务的 effect 开启，`setState` 换文档天然清掉。
 - **(a) 只挡「收拢之后、首拍并入之前」的 select 回读**：`transactionExtender` 对 `!tr.docChanged && tr.effects.length === 0 && tr.selection !== undefined` 的事务加 `Transaction.addToHistory.of(false)`（L240）。要防的只是 L503 的 `!lastEvent.selectionsAfter.length` 在收拢与首拍之间被一个选区记录破坏；作用面收到这个窗口，不再覆盖整会话（避免把将来带 invertedEffects 的 effect 事务挡在 history 外）。
 - **(b) joinToEvent 会话感知**：把 `src/editor.ts:3175-3179` 的规则改成「普通事务仍 `adjacent && userEvent !== compose.start`，会话事务（收拢 + 组合回读）返回 true」。保留 329fda90 的语义：普通组合仍不与刚键入的列表 marker 并组。
 - **(c) 取消 / 提交按结果判，不盲调 undo()**：会话维护「收拢之后的组合净改动」——一个 ChangeSet 逐拍 compose；遇到带 appRewrite 且 addToHistory:false 的改写（改名对账）不结束会话，用 `ChangeSet.map` 把净改动变基到改写之后。结算时按序判定：
@@ -641,7 +641,7 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 
 - **A3 反向必红**：去掉 Lumir L3178 规则后，trace 事务序并成一个事件（undo 恒 1）。
 - **E 反向必红**：master 普通组合提交后存在一个空事件（第二次 undo 空操作），作为那个独立 change 的复现。
-- 多行矩形 / 组合形状、不带 keydown 229 的 compositionstart：transactionFilter 在 CM `"input"` 删除落地前改写为收拢（R6-P1-1），两引擎。
+- 多行矩形 / 组合形状、不带 keydown 229 的 compositionstart：handler 收拢、transactionFilter 中和 CM `"input"` 删除（R6-P1-1），两引擎。
 - 修饰键 keydown 229 无组合：文档与矩形不变（keydown 挂点已删），两引擎，反向必红。
 - 空左上格 `|  | d | 甲 |` 提交 "是" → `| 是 |  | 甲 |` + 折叠光标（P1-2）；全空矩形提交 / 取消、无拍即 Esc（断言会话前那一步仍在栈里）。
 - 提交后一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交且选区是折叠光标（P2-2 / P3）。

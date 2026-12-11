@@ -1181,15 +1181,15 @@ function flushDeferredUrlTitles(view: EditorView): void {
   }
 }
 
-/** 单行矩形上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（tasks 6.5，
- *  探针 1.1 的主路径；真机验证过，trace t=14826）。多行矩形 / 组合形状由 `imeCollapseFilter` 改写 CM compositionstart
- *  observer 的 "input" 删除（§14.2 (e)）——handler 只在单行矩形（rowTop === rowBottom）上收拢。收拢带 isolateHistory，
- *  随后的 `input.type.compose` 事务按会话 joinToEvent 并进同一个撤销步。 */
+/** 非线形选区（cell 矩形 / 组合形状，含多行矩形）上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、
+ *  光标在左上格内容起点」（tasks 6.5，探针 1.1 的主路径；单行矩形真机验证过，trace t=14826）。收拢统一走
+ *  `collapsePlanForState`（线性 / 空选区 / 只读返回 null，不 dispatch——保持单折叠光标的组合零 dispatch 合同，见
+ *  selection-normalize.ts compositionFlag 同款边界）。CM compositionstart observer 派发的那条 "input" 删除由
+ *  `imeCollapseFilter` 中和（§14.2 (e)），不再在 filter 里改写为收拢。收拢带 isolateHistory，随后的
+ *  `input.type.compose` 事务按会话 joinToEvent 并进同一个撤销步。 */
 function collapseShapeForComposition(view: EditorView): void {
   const state = view.state;
   if (state.readOnly || state.selection.main.empty) return;
-  const shape = selectionShape(state);
-  if (shape.kind !== "rect" || shape.rowTop !== shape.rowBottom) return;
   const plan = collapsePlanForState(state);
   if (plan === null) return;
   view.dispatch({
@@ -1205,7 +1205,7 @@ function collapseShapeForComposition(view: EditorView): void {
  *  paste / cut / dragstart / drop 处理器（它们直接 dispatch、不经过 beforeinput）与 pasteURLAsLink。只装 md 模式。 */
 const tableInputHandlers = Prec.highest(EditorView.domEventHandlers({
   // keydown 229 挂点已删（design §14 R2-P1-1 / 真机 cancel FAIL 根因：Shift/Control/⌘⇧+数字 的 keydown 229 在无组合时误触收拢）。
-  // 收拢改在 compositionstart 时（single-row handler / 多行 filter 改写 observer 的 "input" 删除）。
+  // 收拢统一在 compositionstart 时由 handler 完成（非线形选区），CM observer 的 "input" 删除由 imeCollapseFilter 中和。
   compositionstart: (_event, view) => {
     // S14C-P2-3：连续组合时先取消排下的结算、再同步结算上一会话，然后开始新会话（两个词各是一个撤销步）。
     cancelCompositionSettle(view, "rect-ime");

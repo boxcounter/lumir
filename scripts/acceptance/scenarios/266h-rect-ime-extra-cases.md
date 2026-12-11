@@ -32,9 +32,9 @@ steps:
   - name: P1 ⌃A 到格内容起点
     do: key
     key: "ctrl+a"
-  - name: P1 ⇧→ ×3 建两个空格的矩形
+  - name: P1 ⇧→ ×1 建两个空格的矩形（×3 会连「甲」一起选中——三格矩形，提交后「甲」被清空、判据 FAIL）
     do: keys
-    keys: ["shift+right", "shift+right", "shift+right"]
+    keys: ["shift+right"]
     channel: cgevent
     gapMs: 200
   - name: P1 见证矩形已建好（清空事务序记录）
@@ -65,7 +65,7 @@ steps:
           path: "env:acceptance/editor-witness/rect-ime-h-empty-undo.jsonl"
           jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n|  |  | 甲 |\n| cx | d | 乙 |\n" }
       - shot: 02-全空矩形撤销后
-  - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，重新用 ⇧→ ×3 建两个空格矩形，再用拼音键入 shi 后按 Esc 取消
+  - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，重新用 ⇧→ ×1 建两个空格矩形，再用拼音键入 shi 后按 Esc 取消
     do: sleep
     ms: 40000
   - name: P2 见证全空矩形取消结果
@@ -77,6 +77,47 @@ steps:
           path: "env:acceptance/editor-witness/rect-ime-h-empty-cancel.jsonl"
           jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n|  |  | 甲 |\n| cx | d | 乙 |\n" }
       - shot: 03-全空矩形取消后
+  - name: 两行矩形：P3 点进第一格（起点同 P1）
+    do: clickInNode
+    target: { role: "AXTable", any: "Markdown 表格 1" }
+    dx: 0.17
+    dy: 0.63
+  - name: P3 ⌃A 到格内容起点
+    do: key
+    key: "ctrl+a"
+  - name: P3 ⇧→ ×1 再 ⇧↓ 建两行矩形（第一行两个空格 + 第二行 cx/d）
+    do: keys
+    keys: ["shift+right", "shift+down"]
+    channel: cgevent
+    gapMs: 200
+  - name: P3 见证两行矩形已建好（清空事务序记录）
+    do: editorWitness
+    witness: { tag: "rect-ime-h-multi-rect", declaredRoute: "cgevent" }
+  - name: 人工窗口 40 秒——先点一下 Lumir 标题栏，再用拼音键入 shi 并按空格提交「是」（记录真实多行矩形组合事务序）
+    do: sleep
+    ms: 40000
+  - name: P3 见证两行矩形提交结果与事务序
+    do: editorWitness
+    witness: { tag: "rect-ime-h-multi-commit", declaredRoute: "type_text" }
+    expect:
+      - label: 两行矩形提交后左上格为「是」、其余清空、备注不变
+        file:
+          path: "env:acceptance/editor-witness/rect-ime-h-multi-commit.jsonl"
+          jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n| 是 |  | 甲 |\n|  |  | 乙 |\n" }
+      - shot: 04-两行矩形提交后
+  - name: P3 ⌘Z 一次
+    do: key
+    key: "cmd+z"
+    gapMs: 400
+  - name: P3 见证一次撤销结果
+    do: editorWitness
+    witness: { tag: "rect-ime-h-multi-undo", declaredRoute: "press_key" }
+    expect:
+      - label: 一次 ⌘Z 回原文与两行矩形
+        file:
+          path: "env:acceptance/editor-witness/rect-ime-h-multi-undo.jsonl"
+          jsonl: { doc: "# probe\n\n一段普通文字，用来对照段落。\n\n| 名称 | 数量 | 备注 |\n| --- | --- | --- |\n|  |  | 甲 |\n| cx | d | 乙 |\n" }
+      - shot: 05-两行矩形撤销后
 ---
 
 # 266h —— 矩形 IME 收拢的补充探针
@@ -91,10 +132,10 @@ node scripts/acceptance/run.mjs 266h
 
 每个 `sleep` 是人工窗口，窗口内**先点一下 Lumir 标题栏（把窗口做成前台）再操作**；不要点鼠标到编辑器里，否则矩形被改掉、后续判据失去前提。
 
-## 覆盖的补充形状（正文只钉全空矩形，其余登记人工观察项）
+## 覆盖的补充形状（全空矩形与多行矩形已机器钉正文，组合与修饰键登记人工观察项）
 
-- **全空矩形**：第一数据行两个空格（收拢无字节、退路合成重放）的提交与取消（正文机器段已钉）。
-- **多行矩形**：用 ⇧↓ 从 `cx` 格扩到 `苹果` 行（跨两行），拼音 `shi` + 空格提交——一次 ⌘Z 回原文与两行矩形。
+- **全空矩形**：第一数据行两个空格（收拢无字节、退路合成重放）的提交与取消（正文 P1 / P2 机器段已钉；建矩形用 ⇧→ ×1——×3 会连「甲」一起选中）。
+- **多行矩形**：从第一数据行空格 ⇧→ ×1 再 ⇧↓ 扩到第二行 `cx | d`（跨两行、2×2），拼音 `shi` + 空格提交——一次 ⌘Z 回原文与两行矩形（正文 P3 机器段已钉，编辑器见证记录真实多行矩形组合事务序）。
 - **组合形状**：从段落到表格首行整行吸附（段落末到 `| cx | d |` 行），拼音 `shi` + 空格提交——线性部分替换为「是」、吸附行清空，一次 ⌘Z 还原。
 - **修饰键 keydown 229 无组合不误触收拢**：拼音输入法开着、**不打字**，在两格矩形上依次单按 `⇧`、`⌥`、`⌘`，以及 `⌘⇧`+数字（截图快捷键）——文档逐字节不变、矩形不被清空（keydown 挂点已删）。
-- 多行 / 组合 / 修饰键三项以人工观察项登记，读数与截图落 `.local/acceptance/<日期>-ime-extra/ledger.md`（git 外）。
+- 组合 / 修饰键两项以人工观察项登记，读数与截图落 `.local/acceptance/<日期>-ime-extra/ledger.md`（git 外）。

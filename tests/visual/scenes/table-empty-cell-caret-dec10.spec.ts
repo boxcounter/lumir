@@ -450,6 +450,57 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
     expect({ doc: undone.doc, cells: undone.cells, depth: undone.depth }).toEqual({ doc: RDOC, cells: RCELLS, depth: before.depth });
   });
 
+  // --- 多行矩形（2026-12-11 真机现场：多行矩形收拢未发生、toast 拒收）------------------
+  // 合成序 = 原生单行 trace（compositionstart → 收拢 → 首拍回读）+ CM compositionstart observer 的多行行为：
+  // compositionstart 时 CM observer 派发 "input" 删除（多行线性范围整体删除），收拢改由 handler 完成、observer 删除被 filter 中和。
+  const RDOC2 = "| a | b | c |\n| --- | --- | --- |\n| cx | d | 甲 |\n| 苹果 | 3 | 乙 |\n";
+  const RCOLLAPSED2 = "| a | b | c |\n| --- | --- | --- |\n|  |  | 甲 |\n|  |  | 乙 |\n";
+  const RCOMMIT2 = "| a | b | c |\n| --- | --- | --- |\n| 是 |  | 甲 |\n|  |  | 乙 |\n";
+  const RCELLS2 = ["0:1:0", "0:1:1", "0:2:0", "0:2:1"];
+
+  test("多行矩形：compositionstart 收拢两行矩形，提交后一次 ⌘Z 回原文与两行矩形", async ({ page }) => {
+    await openDoc(page, RDOC2);
+    await page.evaluate(([a, h]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.focus();
+      view.dispatch({ selection: { anchor: a, head: h }, userEvent: "select" });
+    }, [RDOC2.indexOf("cx"), RDOC2.indexOf("3")] as const);
+    await page.waitForTimeout(60);
+    const before = await histSnap(page);
+    expect(before.cells).toEqual(RCELLS2);
+    // compositionstart → CM observer 的 "input" 删除被中和、handler 收拢两行矩形。
+    const collapsed = await page.evaluate(async () => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const doc = view.state.doc.toString();
+      // marked text 直接写进 DOM 选区所在文本节点（原生输入法走 insertCompositionText）
+      const sel = document.getSelection()!;
+      const node = sel.focusNode as Text;
+      node.insertData(sel.focusOffset, "shi");
+      sel.collapse(node, sel.focusOffset + 3);
+      await new Promise((r) => setTimeout(r, 30));
+      const range = document.createRange();
+      range.setStart(node, Math.max(0, sel.focusOffset - 3));
+      range.setEnd(node, sel.focusOffset);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      document.execCommand("insertText", false, "是");
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
+      await new Promise((r) => setTimeout(r, 200));
+      return doc;
+    });
+    expect(collapsed).toBe(RCOLLAPSED2);
+    const after = await histSnap(page);
+    expect(after.doc).toBe(RCOMMIT2);
+    expect(after.depth).toBe(before.depth + 1);
+    await page.keyboard.press("Meta+z");
+    await page.waitForTimeout(80);
+    const undone = await histSnap(page);
+    expect({ doc: undone.doc, cells: undone.cells, depth: undone.depth }).toEqual({ doc: RDOC2, cells: RCELLS2, depth: before.depth });
+  });
+
   for (const variant of [
     { id: "deleteCompositionText 后 compositionend.data = marked text", endData: "shi", del: "native" },
     { id: "deleteCompositionText 后 compositionend.data = 空串", endData: "", del: "native" },

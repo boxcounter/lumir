@@ -39,7 +39,7 @@ const ext = [
 ];
 const line = (s: EditorState) => s.doc.toString().split("\n")[4];
 function mk(doc: string, a: number, h: number): EditorState { return completeTree(EditorState.create({ doc, extensions: ext, selection: EditorSelection.single(a, h) })); }
-// handler 收拢（与 editor.ts collapseShapeForComposition 同款：单行矩形、open + marker）。
+// handler 收拢（与 editor.ts collapseShapeForComposition 同款：非线形选区、open + marker）。
 function handlerCollapse(v: FV): void { const plan = collapsePlanForState(v.state); assert.ok(plan); if (!plan) return; v.dispatch({ changes: plan.changes, selection: plan.selection, effects: plan.effects, annotations: [isolateHistory.of("before"), tm()], userEvent: "input.type.compose.start" }); }
 function pinyin(v: FV, at: number, commit: string | null): void {
   v.dispatch({ changes: { from: at, insert: "s" }, selection: EditorSelection.single(at, at + 1), userEvent: "input.type.compose.start", annotations: [tm()] });
@@ -96,11 +96,26 @@ for (const n of [118, 119, 120]) test("PROBE-4（S14C-P1-2）饱和历史（" + 
   assert.equal(line(v.state), "| 是是是 |  | 甲 |");
 });
 
-test("PROBE-5（S14C-P2-1）兜底首拍不回读跨管道删除：得到 | s |  | 甲 | 而非删列", () => {
-  const D = HEAD + "| cx | d | 甲 |\n";
-  const v = fakeView(mk(D, 45, 50));
-  v.dispatch({ changes: { from: 45, to: 50, insert: "s" }, selection: EditorSelection.single(46), userEvent: "input.type.compose.start", annotations: [tm()] });
-  assert.equal(line(v.state), "| s |  | 甲 |");
+test("PROBE-5（多行矩形）compositionstart observer 的 'input' 删除被中和、handler 收拢后提交一次撤销回两行矩形", () => {
+  const D = HEAD + "| cx | d | 甲 |\n| 苹果 | 3 | 乙 |\n";
+  const a = D.indexOf("cx"), h = D.indexOf("3");
+  const v = fakeView(mk(D, a, h));
+  const d0 = undoDepth(v.state);
+  // CM compositionstart observer 派发的 "input" 删除：非线形选区上被 filter 中和（返回 []，文档不变）。
+  v.dispatch({ changes: [{ from: a, to: h }], userEvent: "input", annotations: [tm()] });
+  assert.equal(v.state.doc.toString(), D, "observer 的多行线性范围整体删除必须被中和，不落地");
+  assert.equal(imeCollapseSession(v.state), null, "中和后不开启会话");
+  // 收拢由 compositionstart handler 完成（非线形选区同款单行路径）。
+  handlerCollapse(v);
+  assert.equal(v.state.doc.toString().split("\n")[4], "|  |  | 甲 |");
+  assert.equal(v.state.doc.toString().split("\n")[5], "|  |  | 乙 |");
+  pinyin(v, v.state.selection.main.head, "是");
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(v.state.doc.toString().split("\n")[4], "| 是 |  | 甲 |");
+  assert.equal(v.state.doc.toString().split("\n")[5], "|  |  | 乙 |");
+  undo(v);
+  assert.equal(v.state.doc.toString(), D, "一次 undo 回原文");
+  assert.equal(undoDepth(v.state), d0);
 });
 
 test("PROBE-6（S14C-P2-2）非 compositionstart 的 input（换行）不开启会话", () => {

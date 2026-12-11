@@ -92,7 +92,7 @@ export function setImeCollapseDiagnostic(report: (message: string) => void): voi
   reportImeCollapseDiagnostic = report;
 }
 
-/** 落一条诊断（供 filter 兜底 / field 放弃 / settle 退路调用）。 */
+/** 落一条诊断（供 field 放弃 / settle 退路调用）。 */
 export function logImeCollapseDiagnostic(message: string): void {
   reportImeCollapseDiagnostic(message);
 }
@@ -194,7 +194,8 @@ export function imeCollapseHistoryExtender(tr: Transaction): { annotations: Retu
 }
 
 /** CM compositionstart observer 的 "input" 删除签名：spec 无 selection、纯删除、删的正好是各非空选区区间（S14C-P2-2）。
- *  observer 先于 handler 运行（view runHandlers 先 observers 后 handlers），handler 的 flag 到不了这里，只能用事务签名精确匹配。 */
+ *  observer 先于 handler 运行（view runHandlers 先 observers 后 handlers）。这条删除对非线形选区是「多行线性范围整体删除」
+ *  （连管道符一起删），必须被中和——真正的收拢由 compositionstart handler（collapseShapeForComposition）完成。 */
 function isObserverCompositionDelete(tr: Transaction): boolean {
   if (tr.selection !== undefined) return false;
   const ranges = tr.startState.selection.ranges.filter((r) => !r.empty);
@@ -208,51 +209,15 @@ function isObserverCompositionDelete(tr: Transaction): boolean {
   return true;
 }
 
-/** 从回读里只取插入文本（忽略删除区间——绝不保留跨管道符的删除，S14C-P2-1）；无插入返回 null。 */
-function insertedTextOf(changes: ChangeSet): string | null {
-  let text = "";
-  changes.iterChanges((_f, _t, _fb, _tb, inserted) => { text += inserted.toString(); });
-  return text === "" ? null : text;
-}
-
-/** (e) 多行矩形 / 组合形状的收拢：改写 CM compositionstart observer 派发的那条 userEvent "input" 删除为收拢计划；
- *  首拍回读改写只作兜底、命中即落诊断（改写的组合拍保留原 userEvent）。 */
+/** (e) 中和 CM compositionstart observer 派发的 "input" 删除：非线形选区（多行矩形 / 组合）的收拢统一由
+ *  compositionstart handler（tableInputHandlers 的 collapseShapeForComposition）完成；这里只把 observer 那条
+ *  「多行线性范围整体删除」（会连管道符一起删）中和掉（返回 [] 抑制），不让它在 handler 收拢之前落地。
+ *  线性选区（普通段落多行）的 observer 删除语义正确，原样放行。 */
 export function imeCollapseFilter(): Extension {
   return EditorState.transactionFilter.of((tr) => {
     if (!tr.docChanged) return tr;
-    const userEvent = tr.annotation(Transaction.userEvent);
-    const state = tr.startState;
-    // 主路径：只改写 CM compositionstart observer 的 "input" 删除（多行矩形 / 组合；其余 "input" 原样放行、交给兜底层）。
-    if (userEvent === "input") {
-      if (isObserverCompositionDelete(tr)) {
-        const shape = selectionShape(state);
-        if (shape.kind !== "linear") {
-          const plan = collapsePlanForState(state);
-          if (plan !== null) {
-            return [{ changes: plan.changes, selection: plan.selection, effects: plan.effects, annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
-          }
-        }
-      }
-      return tr;
-    }
-    // 兜底：组合首拍到达时仍有非线性选区、且没有会话（compositionstart 收拢没发生）：只取插入文本、插到收拢光标处，落诊断。
-    if (userEvent === "input.type.compose.start" && imeCollapseSession(state) === null && !tr.effects.some((e) => e.is(openImeCollapseSession))) {
-      const shape = selectionShape(state);
-      if (shape.kind !== "linear") {
-        const plan = collapsePlanForState(state);
-        if (plan !== null) {
-          logImeCollapseDiagnostic("首拍回读兜底收拢（compositionstart 收拢未发生）"); // i18n-exempt: log
-          const inserted = insertedTextOf(tr.changes);
-          if (inserted === null) {
-            logImeCollapseDiagnostic("首拍回读兜底拒收：无法提取插入文本，交兜底层"); // i18n-exempt: log
-            return tr;
-          }
-          const caret = plan.selection.main.head;
-          const changes = plan.changes.compose(ChangeSet.of([{ from: caret, insert: inserted }], plan.changes.newLength));
-          const selection = EditorSelection.single(caret + inserted.length);
-          return [{ changes, selection, effects: plan.effects, annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
-        }
-      }
+    if (tr.annotation(Transaction.userEvent) === "input" && isObserverCompositionDelete(tr)) {
+      if (selectionShape(tr.startState).kind !== "linear") return [];
     }
     return tr;
   });
