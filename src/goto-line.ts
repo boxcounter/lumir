@@ -155,12 +155,8 @@ export function createGotoLinePrompt(options: GotoLinePromptOptions): GotoLinePr
     }
     // Escape 归共享准入（change fix-escape-overlay-close-oct24）：无修饰才是关闭意图；带修饰键
     // 只消费默认行为、不关层；组合期归输入法。准入判断不在本文件另写一份。
+    // ⌃G 同一路（统一导航合同：Esc ≡ ⌃G，同一层栈与关闭函数）：不再有字面 `key === "g"` 的就地判断。
     if (escapeRouter.handle(event)) return;
-    if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "g") {
-      event.preventDefault();
-      close();
-      return;
-    }
     // ⌥G 就地消费为无操作：token 走 `keyToken`（含 Alt 的组合按物理键 `KeyboardEvent.code`
     // 判定——macOS 的 Alt 层把 G 换成 `©`，`e.key` 判不出用户按的键）。形态的单一来源在
     // `src/keys.ts`，MUST NOT 在这里另写一份键名判断。默认键位被 `[keys]` 解绑时这条消费

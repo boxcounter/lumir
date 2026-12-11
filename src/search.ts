@@ -51,12 +51,6 @@ import { focusPreservingReadingPosition } from "./scroll-position-view";
  *  不为一篇超大文档的精确计数拖住每次按键。 */
 const MATCH_COUNT_LIMIT = 1000;
 
-/** panel 自己的关闭键里**不属于 Escape 准入**的那一支（token 口径与 keys.ts 同源，不另写一套
- *  匹配规则）。Escape 自 change fix-escape-overlay-close-oct24 起走共享准入
- *  `escapeRouter.handle`——按打开序关栈顶，带修饰键只消费默认行为、组合期归输入法，
- *  那套判断不在本文件重写。 */
-const PANEL_CLOSE_TOKENS = new Set(["Ctrl-G"]);
-
 interface MatchTally {
   /** 当前选区落在第几个匹配上（0 起）；选区不在任何匹配上时 -1。 */
   index: number;
@@ -228,14 +222,11 @@ class LumirSearchPanel implements Panel {
     // 按层的打开序关**栈顶**（不持焦的 hover 提示可以后开在下层之上），关闭实现是该层登记时的
     // 既有 close；准入（无修饰才关、组合期让路、已消费让路）也只有那一份。本处理器的 ⇧/⌘/⌃/⌥+Escape
     // 与组合期判断与窗口级兜底同源，MUST NOT 在这里再判一次「是不是关闭意图」。
+    // ⌃G 同一路：统一导航合同里 Esc ≡ ⌃G（同一层栈、同一准入、同一关闭函数 closeSearch），本文件不再有
+    // 就地的 ⌃G 判断。
     if (escapeRouter.handle(event)) return;
     const token = keyToken(event);
     if (token === null) return;
-    if (PANEL_CLOSE_TOKENS.has(token)) {
-      event.preventDefault();
-      closeSearch(this.view);
-      return;
-    }
     // Enter / ⇧Enter 只在主输入框里当「下一个 / 上一个」（按钮聚焦时让原生激活生效）。
     if (event.target !== this.input) return;
     if (token === "Enter") {
