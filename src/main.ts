@@ -460,7 +460,6 @@ function createPaneHandle(paneId: PaneId, kind: PaneKind): PaneHandle {
     wireDividerDrag(divider);
     shell.editorRow.append(divider, mountEl);
     dividerEl = divider;
-    toastStackOf(mountEl); // 提示条堆叠容器随 pane 装配建好（live region 先于消息存在）
     const assembly: PaneAssembly = {
       mountEl,
       stripEl: harnessPanel.titlebarSegment(), // 面板已把它插进标题栏（hidden 长驻）
@@ -471,6 +470,10 @@ function createPaneHandle(paneId: PaneId, kind: PaneKind): PaneHandle {
     };
     paneAssemblies.set(paneId, assembly);
     harnessPanel.attachTo(mountEl);
+    // 提示条堆叠容器随 pane 装配建好（live region 先于消息存在）。**必须在 attachTo 之后**：容器要排在
+    // 面板内容之后（DOM 序 = Tab 序），否则从 composer 往后 Tab 够不到常驻提示的关闭钮——改前提示条是
+    // 显示时才追加到挂载元素末尾，天然在面板之后（persistence-health V9 / V10 守这条）。
+    toastStackOf(mountEl);
     return assembly.handle;
   }
   const stripEl = rootSlot ? shell.tabStrip : shell.createTabStrip();
