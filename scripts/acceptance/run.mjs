@@ -877,6 +877,13 @@ async function main() {
       );
       if (needsQuoteProbe) process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE;
+      // 只读壳层滚动探针（change align-link-activation-dec11 的 12v）：只有含 `scrollProbe` 动作的
+      // 场景才让 Vite 注入驱动 / 开 `/__lumir-scroll-probe`；其它场景无感。
+      const needsScrollProbe = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "scrollProbe",
+      );
+      if (needsScrollProbe) process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE;
       // 部分语法树 / 块公式探针（change fix-block-math-partial-tree-dec05）：只有场景显式声明
       // `probe: partial-tree` 时才注入 driver / 端点；其它场景完全无感。
       if (scenario.probe === "partial-tree") process.env.LUMIR_ACCEPTANCE_PARTIAL_TREE = "1";
