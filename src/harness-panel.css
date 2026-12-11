@@ -759,10 +759,12 @@
   cursor: pointer;
 }
 /* 外观如实（ADR 0010 第 1 条）：按住 ⌃ 时 ⌃-点击让回系统、不激活——手形撤下
-   （`data-mod-ctrl` 由 src/modifier-state.ts 维护在根节点上）。 */
+   （`data-mod-ctrl` 由 src/modifier-state.ts 维护在根节点上）。
+   MUST 写显式值 `default`，不能写 `auto`：`auto` 由引擎按「指针压在链接上且不可编辑」选形状，
+   带 href 的 <a> 在两个引擎里仍给手形（评审 r1 P2-1）；计算值就是显式值，断言才有区分度。 */
 :root[data-mod-ctrl] .lumir-hp-link,
 :root[data-mod-ctrl] .lumir-hp-pathlink {
-  cursor: auto;
+  cursor: default;
 }
 /* 只读面的键盘焦点环（change align-link-activation-dec11）：既有 focus-visible 口径
    （2px --accent，同 .cm-lp-block-scroll:focus-visible），零新 token；eink 下 accent 本身是黑。 */

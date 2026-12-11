@@ -2239,11 +2239,17 @@ function createPathLinkEl(
   el.addEventListener("mousedown", (event) => event.preventDefault());
   el.addEventListener("click", (event) => {
     event.preventDefault();
+    // ⌃-点击让回系统次级点击，不激活（ADR 0010 第 2 条手势表）。
+    if (event.ctrlKey) return;
     activate();
   });
   el.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
+    // 无修饰 Enter 与 ⌘⏎ 激活（路径链接没有菜单，⌘ 与普通同结果）；⌥⏎ / ⌃⏎ / ⇧⏎ 不打开文件——
+    // 路径链接不是 ↗︎ 类，⌥⏎ 不消费；这里仍 preventDefault，免得 <button> 的原生 Enter 激活
+    // 把它变成一次点击，也让窗口级分发器让路（它的 link.actions 只认编辑器光标）。
     event.preventDefault();
+    if (event.altKey || event.ctrlKey || event.shiftKey) return;
     activate();
   });
   return el;

@@ -172,6 +172,16 @@ class LinkMenu implements LinkMenuHandle {
 
   private readonly deps: LinkMenuDeps;
 
+  // 任何滚动（编辑器 / 面板 / 页面）都让菜单脱离它的锚点：被动关闭（change align-link-activation-dec11 评审 r1
+  // P3-4）。滚动事件不冒泡，只能在 document 捕获段收；菜单自己内部的滚动不算。焦点还在菜单里（用户没
+  // 去别处）时才归还发起处——否则关掉菜单会让焦点落到 body、键盘悬空；焦点已在别处则 MUST NOT 抢。
+  private readonly onScroll = (event: Event): void => {
+    const menu = this.menu;
+    if (menu === null) return;
+    if (event.target instanceof Node && menu.contains(event.target)) return;
+    this.close(menu.contains(document.activeElement));
+  };
+
   constructor(deps: LinkMenuDeps) {
     this.deps = deps;
   }
@@ -245,6 +255,7 @@ class LinkMenu implements LinkMenuHandle {
     document.body.append(menu);
     this.menu = menu;
     document.addEventListener("mousedown", this.onDocMouseDown, true);
+    document.addEventListener("scroll", this.onScroll, true);
     registerEscapeLayer(LINK_MENU_LAYER_ID, () => this.close(true));
 
     const pos = placeLinkMenu(
@@ -266,6 +277,7 @@ class LinkMenu implements LinkMenuHandle {
 
   private teardown(): void {
     document.removeEventListener("mousedown", this.onDocMouseDown, true);
+    document.removeEventListener("scroll", this.onScroll, true);
     unregisterEscapeLayer(LINK_MENU_LAYER_ID);
     const menu = this.menu;
     this.menu = null;

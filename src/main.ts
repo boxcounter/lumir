@@ -4530,6 +4530,9 @@ const keymapContext = {
     // 内资产上。焦点在编辑器之外的文本输入宿主（composer / 输入框）时不抢这个键：那里没有链接上下文。
     if (command === "link.actions") {
       if (!isEditorDomNode(event.target) && isTextEntryHost(event.target)) return false;
+      // 只读面（harness）上的元素自己处理 ⌥⏎（外链锚弹菜单，路径链接不消费）：焦点在 harness 内时
+      // 不读编辑器选区，免得在编辑器里弹出一个与焦点无关的菜单（评审 r1 P3-5）。
+      if (event.target instanceof Element && event.target.closest(".lumir-harness") !== null) return false;
       return linkFollow.hasMenuAt(editor.view.state.selection.main.head);
     }
     if (command === "table.toggle-fullscreen") {

@@ -7,7 +7,7 @@
 //
 // 只镜像 ⌃：⌘ 按住时可直达元素本来就该保持手形，样式层无事可做——「按住 ⌘ 时真机光标变回
 // 箭头」的成因不在本仓样式里（`src/` 没有任何按修饰键改光标的代码），要等真机探针定位后再决定
-// 是否需要第二个属性（tasks 0.1，探针脚本 scripts/acceptance/probes/link-cmd-cursor.md）。
+// 是否需要第二个属性（tasks 0.1，探针脚本 scripts/acceptance/probes/link-activation.md）。
 // 没有消费者的状态不先声明（REVIEW.md「值或开关声明了却没有消费者」条）。
 //
 // 属性在 keydown / keyup 上维护，窗口失焦（⌃⇥ 一类切走时 keyup 收不到）一律清空，
@@ -18,6 +18,8 @@ export const MOD_CTRL_ATTR = "data-mod-ctrl";
 /** 把 ⌃ 的按住状态镜像到 `root` 上；返回卸载函数。 */
 export function installModifierState(win: Window = window, root: HTMLElement = win.document.documentElement): () => void {
   const set = (down: boolean): void => {
+    // 先比较再写：Emacs 的 ⌃ 组合键在打字热路径上，每拍都写一次根属性会白白触发样式失效。
+    if (root.hasAttribute(MOD_CTRL_ATTR) === down) return;
     if (down) root.setAttribute(MOD_CTRL_ATTR, "");
     else root.removeAttribute(MOD_CTRL_ATTR);
   };

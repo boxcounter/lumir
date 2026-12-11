@@ -69,7 +69,7 @@ function facts(page: Page): Promise<EditorFacts> {
 }
 
 async function setCursor(page: Page, pos: number): Promise<void> {
-  await page.locator(".cm-content").evaluate((el, p) => {
+  await page.locator(".cm-content").first().evaluate((el, p) => {
     const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
     view.dispatch({ selection: { anchor: p } });
     view.focus();
@@ -404,8 +404,11 @@ const HARNESS_DOC = "# h\n\n正文[参考](" + HARNESS_URL + ")里。\n";
 
 async function openHarness(page: Page, url: string = HARNESS_URL): Promise<void> {
   await stubTauri(page, {
-    entries: [{ path: "h.md", kind: "file", size: HARNESS_DOC.length, mtime_ms: 0 }],
-    files: { "h.md": HARNESS_DOC },
+    entries: [
+      { path: "h.md", kind: "file", size: HARNESS_DOC.length, mtime_ms: 0 },
+      { path: "other.md", kind: "file", size: 8, mtime_ms: 0 },
+    ],
+    files: { "h.md": HARNESS_DOC, "other.md": "# other\n" },
     links: {},
   });
   await page.addInitScript((url) => {
@@ -414,7 +417,7 @@ async function openHarness(page: Page, url: string = HARNESS_URL): Promise<void>
     w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
       if (cmd === "harness_state") {
         return JSON.stringify({
-          messages: [{ role: "assistant", text: "回复里有链接 [示例](" + url + ") 与裸链接 " + url + "/bare 收尾。", ts: Math.floor(Date.now() / 1000) - 30 }],
+          messages: [{ role: "assistant", text: "回复里有链接 [示例](" + url + ") 与裸链接 " + url + "/bare 与路径 `other.md` 收尾。", ts: Math.floor(Date.now() / 1000) - 30 }],
           usage: { ctx_pct: 0, cache_pct_session: 0 },
           pending_approval: null,
           warn_ctx_pct: 85,
@@ -430,6 +433,8 @@ async function openHarness(page: Page, url: string = HARNESS_URL): Promise<void>
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await expect(page.locator("a.lumir-hp-link")).toHaveCount(2);
 }
+
+const tabCount = (page: Page): Promise<number> => page.locator(".tab").count();
 
 test("同一外链在编辑器与 harness 上同义：普通点击弹菜单不打开，⌘-点击各打开一次", async ({ page }) => {
   await openHarness(page);
@@ -496,6 +501,87 @@ test("harness 外链的 ⌃-点击不激活：不弹菜单、不产生打开请�
   expect(prevented, "浏览器默认导航仍被拦下").toBe(true);
   await expect(menu(page)).toHaveCount(0);
   expect(await openedUrls(page)).toEqual([]);
+});
+
+// ── 评审 r1 的修复断言 ─────────────────────────────────────────────────────────
+
+test("harness 外链按住 ⌃：计算 cursor 等于显式的 default（auto 会被引擎按「链接上」给手形），松开恢复 pointer", async ({ page }) => {
+  await openHarness(page);
+  const link = page.locator("a.lumir-hp-link", { hasText: "示例" });
+  const cursor = (): Promise<string> => link.evaluate((el) => getComputedStyle(el).cursor);
+  expect(await cursor()).toBe("pointer");
+  await page.keyboard.down("Control");
+  // 断言钉显式值而不是「不是 pointer」：auto 的计算值同样「不是 pointer」，真实形状却由引擎决定。
+  expect(await cursor()).toBe("default");
+  await page.keyboard.up("Control");
+  expect(await cursor()).toBe("pointer");
+});
+
+test("harness 路径链接：⌃-点击让开、⌥⏎ / ⌃⏎ 不打开文件、无修饰 Enter 打开；焦点在 harness 时 ⌥⏎ 不读编辑器选区", async ({ page }) => {
+  await openHarness(page);
+  // 编辑器光标放在正文的外链上：若 ⌥⏎ 读编辑器选区，会在焦点之外弹出编辑器的链接菜单。
+  await setCursor(page, HARNESS_DOC.indexOf("参考") + 1);
+  const path = page.locator("button.lumir-hp-pathlink", { hasText: "other.md" });
+  await expect(path).toHaveCount(1);
+  await expect(path).toHaveAttribute("tabindex", "0");
+  const before = await tabCount(page);
+
+  await path.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("click", { ctrlKey: true, clientX: box.left + 2, clientY: box.top + 2, bubbles: true, cancelable: true }));
+  });
+  expect(await tabCount(page), "⌃-点击让回系统，不打开").toBe(before);
+
+  // 焦点在 harness 里的非链接、非输入元素上（路径链接自己的 keydown 已 preventDefault，测不到命中闸）：
+  // ⌥⏎ 同样不读编辑器选区。去掉 main.ts 的 .lumir-harness 排除，这一步会在编辑器里弹出菜单。
+  await setCursor(page, HARNESS_DOC.indexOf("参考") + 1);
+  await page.evaluate(() => {
+    const msg = document.querySelector(".lumir-hp-msg-assistant") as HTMLElement;
+    msg.tabIndex = -1;
+    msg.focus();
+  });
+  await page.keyboard.press("Alt+Enter");
+  await expect(menu(page), "焦点在 harness 消息上：⌥⏎ 不弹编辑器的菜单").toHaveCount(0);
+
+  await path.focus();
+  await page.keyboard.press("Alt+Enter");
+  await page.keyboard.press("Control+Enter");
+  expect(await tabCount(page), "⌥⏎ / ⌃⏎ 不打开文件").toBe(before);
+  await expect(menu(page), "焦点在 harness：⌥⏎ 不在编辑器里弹菜单").toHaveCount(0);
+
+  await page.keyboard.press("Enter");
+  await expect.poll(() => tabCount(page), "无修饰 Enter 照常打开").toBe(before + 1);
+});
+
+test("滚动编辑器：菜单被动关闭，焦点仍在菜单里时归还编辑器、选区不变", async ({ page }) => {
+  const filler = Array.from({ length: 120 }, (_, i) => "填充行 " + i).join("\n\n");
+  const doc = DOC + "\n" + filler + "\n";
+  await openMenuDoc(page, doc);
+  await setCursor(page, 3);
+  await page.locator(".cm-lp-link", { hasText: "参考资料" }).click();
+  await expect(menu(page)).toBeVisible();
+  await page.mouse.move(600, 500);
+  await page.mouse.wheel(0, 500);
+  await expect(menu(page), "滚动后菜单与锚点脱开，应关闭").toHaveCount(0);
+  const state = await facts(page);
+  expect(state.focused, "焦点原在菜单内 → 归还编辑器，不悬空在 body").toBe(true);
+  expect(state.selection).toEqual([3, 3]);
+  expect(await openedUrls(page)).toEqual([]);
+});
+
+test("被动关闭不抢焦点：焦点被程序移到菜单外的输入框时菜单关闭，焦点留在那个输入框", async ({ page }) => {
+  await openMenuDoc(page);
+  await setCursor(page, DOC.indexOf("参考资料") + 2);
+  await page.keyboard.press("Alt+Enter");
+  await expect(menu(page)).toBeVisible();
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.id = "lumir-focus-probe";
+    document.body.append(input);
+    input.focus();
+  });
+  await expect(menu(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.id), "被动关闭 MUST NOT 抢焦点").toBe("lumir-focus-probe");
 });
 
 // ── 像素基线（元素级：只拍菜单本身；2026-12-11 Alex 授权 lead 过目候选截图并准许新建，对照原型
