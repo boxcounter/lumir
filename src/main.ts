@@ -1199,6 +1199,7 @@ const editor: EditorHandle = {
       structuralReadOnly,
     );
   },
+  flushDeferredUrlTitle: () => forEachEditor((handle) => handle.flushDeferredUrlTitle()),
   activateSession: (session) => {
     const entry = paneEntryOfSession(session);
     if (entry === undefined || entry[1].handle.kind !== "doc") return;
@@ -2345,6 +2346,7 @@ const switchGate = createVaultSwitchGate({
   saveAll: async () => {
     const startedAt = performance.now();
     try {
+      editor.flushDeferredUrlTitle();
       return await save.saveAllDirty();
     } finally {
       phaseMs(startedAt, "vault_load_flush");
@@ -4264,7 +4266,10 @@ async function pushDirtyMirror(dirty: boolean): Promise<void> {
  * 只读会话（`external`）没有保存落点，但结构上不可能 dirty；图片会话同理（saveAllDirty 跳过）。
  */
 const saveAll = createSaveAllBarrier({
-  saveAllDirty: () => save.saveAllDirty(),
+  saveAllDirty: () => {
+    editor.flushDeferredUrlTitle();
+    return save.saveAllDirty();
+  },
   flushSessions: () => switcher.flush(),
   flushPositions: () => readingPositions.flush(),
   anyDirty: () => editor.sessions().some((session) => session.dirty),

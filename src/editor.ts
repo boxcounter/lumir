@@ -1135,6 +1135,10 @@ function clipboardBlock(data: DataTransfer): string[][] | null {
 
 /** 正在从本编辑器拖出的线性源码区间（同编辑器内拖进 cell 时按移动处置）。 */
 const dragSources = new WeakMap<EditorView, { from: number; to: number }>();
+/** 组合会话期间推迟的 URL 标题升级（§14.2 (d)）：会话里只有组合回读与改名（addToHistory:false）能改文档，
+ *  立即落地的标题升级会被会话 field 当「外来改文档」放弃会话；结算后 flush。 */
+interface DeferredUrlTitle { id: number; title: string | null; }
+const deferredUrlTitles = new WeakMap<EditorView, DeferredUrlTitle[]>();
 /** IME 收拢会话的结算（design.md §14.2 (c)）：会话状态在 `src/ime-collapse-session.ts` 的 StateField 里（替换 WeakMap），
  *  收拢事务的 effect 开启、setState 换文档天然清掉。结算在组合结算完成后跑一次，按结果判（先取消后提交，DS14-R3-P3-1）：
  *
@@ -1158,12 +1162,14 @@ function settleImeCollapse(view: EditorView): void {
     if (!view.state.selection.eq(expected)) {
       view.dispatch({ selection: expected, annotations: [Transaction.addToHistory.of(false)] });
     }
+    flushDeferredUrlTitles(view);
     return;
   }
   // 提交。
   if (undoDepth(view.state) - session.depthBefore === 1) {
     view.dispatch({ effects: closeImeCollapseSession.of(null) });
     recordSelectionAfterEdit(view);
+    flushDeferredUrlTitles(view);
     return;
   }
   // 退路：全空矩形 / 首拍间隔 ≥500ms 等让会话拆成多个事件，合成重放成单条（DS14-P1-2 / DS14-P2-2）。
@@ -1182,12 +1188,35 @@ function settleImeCollapse(view: EditorView): void {
     userEvent: "input.type.compose",
   });
   recordSelectionAfterEdit(view);
+  flushDeferredUrlTitles(view);
 }
 
 /** 排一次 IME 收拢会话结算：等 pending 回读清空后只跑一次判定；DOM 断开 / 结算超时的放弃分支同样回调结算（DS14-R2-P2-3）。 */
 function scheduleImeCollapseSettle(view: EditorView): void {
   if (imeCollapseSession(view.state) === null) return;
   scheduleCompositionSettle(view, "rect-ime", () => settleImeCollapse(view), 0, () => settleImeCollapse(view));
+}
+
+/** 结算后冲刷推迟的标题升级：现取挂起项重算（不缓存 change）；区间已不兼容变化则安全丢弃（保留 URL）。 */
+function flushDeferredUrlTitles(view: EditorView): void {
+  const list = deferredUrlTitles.get(view);
+  if (list === undefined || list.length === 0) return;
+  deferredUrlTitles.delete(view);
+  for (const { id, title } of list) {
+    const current = pendingUrlTitles(view.state).find((item) => item.id === id);
+    if (current === undefined) continue;
+    const change = urlTitleReplacement(view.state.doc, current, title);
+    if (change === null) {
+      view.dispatch({ effects: removePendingUrlTitle.of(id) });
+      continue;
+    }
+    view.dispatch({
+      changes: change,
+      userEvent: "input.paste",
+      annotations: [isolateHistory.of("full"), appRewrite.of(true)],
+      effects: removePendingUrlTitle.of(id),
+    });
+  }
 }
 
 /** 单行矩形上开始 IME 组合：在输入法取得插入点之前收拢为「被覆盖 cell 全部清空、光标在左上格内容起点」（tasks 6.5，
@@ -1943,6 +1972,11 @@ export interface EditorHandle {
     session: EditorSession,
     changes: readonly { from: number; to: number; insert: string }[],
   ): boolean;
+  /**
+   * 保存 / 退出前尽力冲刷一次组合会话期间推迟的 URL 标题升级（design.md §14.2 (d)）：
+   * 会话已结束时同步 flush；会话仍活跃则不动（结算后 flush 兜底，保存时标题未升级只算一次外观缺口）。
+   */
+  flushDeferredUrlTitle(): void;
   /**
    * 运行期置某会话的可编辑性（空工作区 / 首启 tips 的结构性只读）。
    *
@@ -3097,6 +3131,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     }
     const current = pendingUrlTitles(view.state).find((item) => item.id === pending.id);
     if (current === undefined) return;
+    // 组合会话期间推迟标题升级（§14.2 (d)）：立即落地会被会话 field 当「外来改文档」放弃会话；结算后 flush。
+    if (imeCollapseSession(view.state) !== null) {
+      const list = deferredUrlTitles.get(view) ?? [];
+      deferredUrlTitles.set(view, [...list, { id: pending.id, title }]);
+      return;
+    }
     const change = urlTitleReplacement(view.state.doc, current, title);
     if (change === null) {
       view.dispatch({ effects: removePendingUrlTitle.of(pending.id) });
@@ -4028,6 +4068,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       session.state = update.state;
       setSessionDirty(session, update.state.doc.toString() !== session.cleanDoc);
       return true;
+    },
+    flushDeferredUrlTitle() {
+      // 会话仍活跃时不 flush：标题升级（appRewrite 不带 addToHistory:false）会被 field 当外来改文档放弃会话。
+      if (imeCollapseSession(view.state) === null) flushDeferredUrlTitles(view);
     },
     remapSessionPaths(from, to) {
       // 菜单发起的重命名（M244，裁决点 5）：**只改路径**，不碰内容 / 选区 / 滚动 / dirty
