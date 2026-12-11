@@ -94,7 +94,7 @@ interface KeyEventLike {
  *  Esc 不在这里：它走 escapeRouter 的同一份准入（与 ⌃G 同一层栈）。⌃G 在这里是 "close"。 */
 export function linkMenuIntent(event: KeyEventLike): LinkMenuIntent | null {
   if (isImeKeydown({ isComposing: event.isComposing, keyCode: event.keyCode })) return null;
-  const token = keyToken({ ...event, code: event.code });
+  const token = keyToken(event);
   switch (token) {
     case "ArrowDown":
     case "Ctrl-N":
