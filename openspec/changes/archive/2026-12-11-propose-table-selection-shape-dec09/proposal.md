@@ -3,7 +3,7 @@
 - Change ID: propose-table-selection-shape-dec09
 - 日期: 2026-12-09
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 关联 ADR: [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（accepted）
+- 关联 ADR: [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md)（accepted）
 
 ## Why
 
@@ -61,8 +61,8 @@ keymap-commands：
 
 - 影响的 specs：`editor-live-preview`（新增 2、修改 6）、`keymap-commands`（修改 5）。url-paste、clipboard-image-paste、harness 的相邻条款核对后不改（design.md §3.3）。
 - 影响的代码 / 系统（概述）：新增纯函数模块派生选区形状（与 `src/cell-geometry.ts` 同层、同一份表格模型）；选区绘制改由形状驱动（表格行不再用 CodeMirror 的线性选中带）；`src/editor.ts` 的原生输入闸门、粘贴 / 复制 / 剪切处理、扩选命令；`src/keys.ts` 新增四条命令与四条 `⇧` 方向键绑定（命中条件在 `src/main.ts` 的 `commandGate`）与对应文案条目；独立对照模型、视觉场景、真机场景 266 / 266p 的期望迁移（design.md §9）。
-- 关联约束：ADR 0003 §3（不改写源文件格式：编辑只改被覆盖 cell 的内容区间，对齐空白与管道符逐字节保留）；ADR 0002 §6（形状判定只看选区两端所在的表，不扫全文档）；合同先行规则（[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)：绘制与编辑各有不变量与属性测试，见 design.md §6）。
-- ADR：需要（选区的产生者与消费者横跨 keymap-commands、editor-live-preview、url-paste、clipboard-image-paste、harness 五个 capability，并改变「部件无关」这条跨切面不变量的含义），见 design.md §10。本提案附 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（accepted）。
+- 关联约束：ADR 0003 §3（不改写源文件格式：编辑只改被覆盖 cell 的内容区间，对齐空白与管道符逐字节保留）；ADR 0002 §6（形状判定只看选区两端所在的表，不扫全文档）；合同先行规则（[rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md)：绘制与编辑各有不变量与属性测试，见 design.md §6）。
+- ADR：需要（选区的产生者与消费者横跨 keymap-commands、editor-live-preview、url-paste、clipboard-image-paste、harness 五个 capability，并改变「部件无关」这条跨切面不变量的含义），见 design.md §10。本提案附 [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md)（accepted）。
 
 ## 节点 1：提案评审（2026-12-10 已裁决）
 

@@ -1,7 +1,7 @@
 # Design: 表格选区按形状编辑
 
 > 本文是 change `propose-table-selection-shape-dec09` 的设计说明，配套 [proposal.md](proposal.md)、[tasks.md](tasks.md)、
-> 两份 spec delta 与 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)。行号指本文写作时的 living spec
+> 两份 spec delta 与 [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md)。行号指本文写作时的 living spec
 > （`openspec/specs/**`，基线 `1097adc6`）与本 change 的 delta（`specs/**`）。外部资料只引用本轮实际用 curl 读过的原文；
 > 没读到原文的写「未验证」。
 
@@ -368,7 +368,7 @@ Emacs 删除 / kill / yank 命令、grid Enter、组合开始处理（挂在编�
 
 ## 6. 绘制合同与属性测试
 
-合同先行（[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)）：整窗涂色违反的是
+合同先行（[rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md)）：整窗涂色违反的是
 「live preview 装饰层」的「作者选区可见范围 MUST 等于编辑器选区范围」——那条只按逐字符写，没有覆盖二维表格行，因此先补条款
 （delta「选区形状」的绘制合同段与装饰层段的改写），再配属性测试。
 
