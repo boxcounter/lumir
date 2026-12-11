@@ -488,5 +488,83 @@ test.describe("IME 收拢会话：撤销分组与取消按结算结果判定（2
       expect({ doc: after.doc, cells: after.cells, depth: after.depth }).toEqual({ doc: RDOC, cells: RCELLS, depth: before.depth });
     });
   }
+
+  // --- 组合期混入应用改写（input.rewrite / appRewrite）：评审侧效应审查（redo 栈 / 混入编辑 / 500ms 并组）--------------
+  // 收拢会话结算只看文档、不看事件序。组合期里应用自己发起的改写（改名对账 `input.rewrite`）与收拢 / 提交交错时，
+  // 结算必须不丢改写、不丢提交；取消仍撤回收拢。doc 带表尾段落，改写落在表尾（在收拢区间之后，不改动收拢光标位置）。
+  const IDOC = "| a | b | c |\n| --- | --- | --- |\n| cx | d | 甲 |\n\n尾部段落。\n";
+  const IREWRITE = { from: IDOC.indexOf("尾部"), to: IDOC.indexOf("尾部") + 2, insert: "改" };
+  const ICOMMIT = "| a | b | c |\n| --- | --- | --- |\n| 是 |  | 甲 |\n\n改段落。\n";
+  const ICANCEL = "| a | b | c |\n| --- | --- | --- |\n| cx | d | 甲 |\n\n改段落。\n";
+
+  async function selectRectI(page: Page): Promise<void> {
+    await page.evaluate(([a, h]) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.focus();
+      view.dispatch({ selection: { anchor: a, head: h }, userEvent: "select" });
+    }, [IDOC.indexOf("cx"), IDOC.indexOf("d |") + 1] as const);
+    await page.waitForTimeout(60);
+  }
+
+  test("提交 + 组合期混入应用改写（input.rewrite）：改写与提交都保留、撤销栈只多一步、一次 ⌘Z 回改写前原文", async ({ page }) => {
+    await openDoc(page, IDOC);
+    await selectRectI(page);
+    const before = await histSnap(page);
+    await page.evaluate(async (rewrite) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      const Tr = view.state.update({}).constructor;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      const at = view.state.selection.main.head;
+      // marked text 的首次回读（不带 compose 标签，与收拢相隔超过并组间隔）
+      view.dispatch({ changes: { from: at, insert: "shi" }, selection: { anchor: at + 3 }, userEvent: "input.type", annotations: Tr.time.of(Date.now() + 1000) });
+      // 组合期混入应用改写（改名对账 input.rewrite，落在表尾，与收拢区间不重叠）
+      view.dispatch({ changes: rewrite, userEvent: "input.rewrite" });
+      // 提交（候选「是」替换 marked text）
+      view.dispatch({ changes: { from: at, to: at + 3, insert: "是" }, selection: { anchor: at + 1 }, userEvent: "input.type", annotations: Tr.time.of(Date.now() + 2000) });
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "是" }));
+      await new Promise((r) => setTimeout(r, 200));
+    }, IREWRITE);
+    const after = await histSnap(page);
+    expect(after.doc).toBe(ICOMMIT);
+    expect(after.depth).toBe(before.depth + 1);
+    await page.keyboard.press("Meta+z");
+    await page.waitForTimeout(80);
+    expect((await histSnap(page)).doc).toBe(IDOC);
+  });
+
+  // 已知缺陷（评审侧效应审查 finding，未修）：取消 + 组合期混入应用改写时，settleImeCollapse 的取消判定
+  // `doc.eq(collapsedDoc)` 被表外改写破坏，取消被误判为提交，重放把收拢（清空 cells）又写回——cells 停在清空态、
+  // 矩形选区丢失。合同「取消（任何事件序）撤回收拢」不满足。修法：取消判定只比较收拢区间（不比较整文档），
+  // 取消时撤销收拢并保留混入改写。test.fail 钉住现状；修复后去掉 test.fail 前缀。
+  test.fail("取消 + 组合期混入应用改写（input.rewrite）：取消仍撤回收拢、改写保留", async ({ page }) => {
+    await openDoc(page, IDOC);
+    await selectRectI(page);
+    const before = await histSnap(page);
+    await page.evaluate(async (rewrite) => {
+      const view = (document.querySelector(".editor-pane .cm-content") as any).cmTile.root.view;
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const sel = document.getSelection()!;
+      const node = sel.focusNode as Text;
+      node.insertData(sel.focusOffset, "shi");
+      const end = sel.focusOffset + 3;
+      sel.collapse(node, end);
+      await new Promise((r) => setTimeout(r, 30));
+      // 组合期混入应用改写（表尾）
+      view.dispatch({ changes: rewrite, userEvent: "input.rewrite" });
+      // 取消：deleteCompositionText 删 marked text，compositionend.data = marked text
+      const range = document.createRange();
+      range.setStart(node, Math.max(0, end - 3));
+      range.setEnd(node, end);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("delete");
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "shi" }));
+      await new Promise((r) => setTimeout(r, 250));
+    }, IREWRITE);
+    const after = await histSnap(page);
+    // 合同：取消撤回收拢（cells 回到 cx/d）、改写保留在表尾；撤销栈只多改写那一步
+    expect({ doc: after.doc, cells: after.cells, depth: after.depth }).toEqual({ doc: ICANCEL, cells: RCELLS, depth: before.depth + 1 });
+  });
 });
 
