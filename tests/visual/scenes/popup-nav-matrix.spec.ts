@@ -86,6 +86,8 @@ const COMPOSING_CASES: Array<{ name: string; key: string; ctrlKey?: boolean; isC
   { name: "Enter", key: "Enter", isComposing: true, keyCode: 229 },
   { name: "Escape", key: "Escape", isComposing: true, keyCode: 229 },
   { name: "⌃G", key: "g", ctrlKey: true, isComposing: true, keyCode: 229 },
+  // 浮层自有键（链接菜单的 Tab = 主动关闭）也在组合期让路。
+  { name: "Tab", key: "Tab", isComposing: true, keyCode: 229 },
   // WebKit end-first 的确认拍形态：keyCode 229 而 isComposing 已复位。
   { name: "ArrowDown(keyCode 229, isComposing=false)", key: "ArrowDown", isComposing: false, keyCode: 229 },
   { name: "Escape(keyCode 229, isComposing=false)", key: "Escape", isComposing: false, keyCode: 229 },

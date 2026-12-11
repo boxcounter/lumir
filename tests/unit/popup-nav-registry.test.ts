@@ -1,0 +1,240 @@
+// 浮层登记表的双向对账（change propose-popup-nav-contract-dec11 的 tasks 6.1，设计 §8）。
+//
+// 仿 ADR 0010 / scrollbar-registry.test.ts 的「注册表加普查」两层：登记表（src/popup-registry.ts）是可执行居所，
+// 本测试静态扫描 src/**，把「新增浮层不登记」「登记的浮层不用共用 helper」这类漂移变成红灯。
+//
+// 判据（缺一层就退化成登记表抄写）：
+//   ① 覆盖：源码里每个 `registerEscapeLayer` 的 id（含常量、lightbox 的 `escapeLayerId` 字段）在登记表里；
+//   ② 新鲜度：登记表每个 id 在源码里查得到；
+//   ③ 实现：kind 为 list / candidate 的模块引用 `popup-nav`，且去掉注释后不含手写的 `Ctrl-N` / `Ctrl-P` 字面与
+//      自写的钳制下标运算；
+//   ④ 声明：list / candidate 必须有 hint（row 的选择器在源码里查得到；exempt 带非空理由）；每条显式例外的测试指针文件存在；
+//   ⑤ pane：kind 为 pane 的 id 恰是源码里以 `"pane"` 登记的那些。
+// 反向输入（区分度）在本文件末尾逐条跑：每条判据都先造一个必须让它红的输入。
+
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { POPUP_REGISTRY, type PopupEntry } from "../../src/popup-registry.ts";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+type Sources = Map<string, string>;
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) {
+      if (name === "bindings" || name === "node_modules") continue;
+      walk(full, out);
+    } else if (name.endsWith(".ts")) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function loadSources(): Sources {
+  const map: Sources = new Map();
+  for (const file of walk(path.join(root, "src"))) map.set(path.relative(root, file), readFileSync(file, "utf8"));
+  return map;
+}
+
+/** 去掉注释（保留字符串字面量）：手写键名的判据只看代码，不看注释里的说明。用 TypeScript 自己的打印器，
+ *  不手写词法（正则字面量与模板串里的斜杠会让朴素扫描误判注释边界）。 */
+function stripComments(source: string): string {
+  const sf = ts.createSourceFile("x.ts", source, ts.ScriptTarget.Latest, true);
+  return ts.createPrinter({ removeComments: true }).printFile(sf);
+}
+
+interface LayerSite {
+  id: string;
+  file: string;
+  pane: boolean;
+}
+
+function scanLayers(sources: Sources): LayerSite[] {
+  const sites: LayerSite[] = [];
+  for (const [file, source] of sources) {
+    if (file === "src/escape-router.ts") continue;
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const consts = new Map<string, string>();
+    const collect = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined && ts.isStringLiteral(node.initializer)) {
+        consts.set(node.name.text, node.initializer.text);
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(sf);
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "registerEscapeLayer") {
+        const first = node.arguments[0];
+        let id: string | undefined;
+        if (first !== undefined && ts.isStringLiteral(first)) id = first.text;
+        else if (first !== undefined && ts.isIdentifier(first)) id = consts.get(first.text);
+        const third = node.arguments[2];
+        const pane = third !== undefined && ts.isStringLiteral(third) && third.text === "pane";
+        if (id !== undefined) sites.push({ id, file, pane });
+      }
+      // lightbox 一类：层 id 作为面的字段声明（`escapeLayerId: "lightbox"`）。
+      if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "escapeLayerId" && ts.isStringLiteral(node.initializer)) {
+        sites.push({ id: node.initializer.text, file, pane: false });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return sites;
+}
+
+/** 自写的钳制下标运算（第二套游标逻辑）：`Math.min(x.length - 1, Math.max(0, …))` 或反过来的嵌套。 */
+const HAND_CLAMP = /Math\.min\([^;]{0,80}length\s*-\s*1[^;]{0,80}Math\.max\(\s*0|Math\.max\(\s*0\s*,\s*Math\.min\([^;]{0,80}length\s*-\s*1/;
+const HAND_CTRL_KEY = /["'`]Ctrl-[NnPp]["'`]/;
+
+/** 全部判据：返回违规列表（空 = 通过）。纯函数，反向输入直接喂变异体。 */
+function check(registry: readonly PopupEntry[], sources: Sources, fileExists: (p: string) => boolean): string[] {
+  const violations: string[] = [];
+  const sites = scanLayers(sources);
+  const siteIds = new Set(sites.map((s) => s.id));
+  const registered = new Set(registry.map((e) => e.id));
+
+  // ① 覆盖
+  for (const id of siteIds) if (!registered.has(id)) violations.push(`① 源码里的层 "${id}" 没有登记`);
+  // ② 新鲜度
+  for (const entry of registry) if (!siteIds.has(entry.id)) violations.push(`② 登记的 "${entry.id}" 在源码里查不到`);
+
+  for (const entry of registry) {
+    const source = sources.get(entry.module);
+    if (source === undefined) {
+      violations.push(`② 登记的模块 ${entry.module}（${entry.id}）不存在`);
+      continue;
+    }
+    const code = stripComments(source);
+    // ③ 实现
+    if (entry.kind === "list" || entry.kind === "candidate") {
+      if (!/from\s+["']\.\/popup-nav["']/.test(code)) violations.push(`③ ${entry.id}：${entry.module} 没有引用 popup-nav`);
+      if (HAND_CTRL_KEY.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含手写的 Ctrl-N / Ctrl-P`);
+      if (HAND_CLAMP.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含自写的钳制下标运算（用 moveCursor）`);
+    }
+    // ④ 声明
+    if (entry.kind === "list" || entry.kind === "candidate") {
+      if (entry.hint === undefined) {
+        violations.push(`④ ${entry.id}：缺 hint 字段`);
+      } else if (entry.hint.mode === "exempt") {
+        if (entry.hint.reason.trim() === "") violations.push(`④ ${entry.id}：hint exempt 没有理由`);
+      } else {
+        const cls = entry.hint.selector.replace(/^\./, "");
+        const found = [...sources.values()].some((text) => text.includes(`"${cls}"`));
+        if (!found) violations.push(`④ ${entry.id}：提示行选择器 ${entry.hint.selector} 在源码里查不到`);
+      }
+    }
+    for (const exception of entry.exceptions) {
+      if (exception.reason.trim() === "") violations.push(`④ ${entry.id}：例外 ${exception.id} 没有理由`);
+      if (!fileExists(exception.test)) violations.push(`④ ${entry.id}：例外 ${exception.id} 的测试指针 ${exception.test} 不存在`);
+    }
+  }
+  // ⑤ pane
+  const paneSites = new Set(sites.filter((s) => s.pane).map((s) => s.id));
+  for (const entry of registry) {
+    const isPaneEntry = entry.kind === "pane";
+    if (isPaneEntry && !paneSites.has(entry.id)) violations.push(`⑤ ${entry.id}：登记为 pane，但源码没有以 "pane" 登记`);
+    if (!isPaneEntry && paneSites.has(entry.id)) violations.push(`⑤ ${entry.id}：源码以 "pane" 登记，登记表却不是 pane`);
+  }
+  return violations;
+}
+
+const exists = (relative: string): boolean => existsSync(path.join(root, relative));
+const real = loadSources();
+
+test("登记表对账：源码与登记表双向一致、列表 / 候选类模块用共用 helper、声明齐全、pane 一致", () => {
+  assert.deepEqual(check(POPUP_REGISTRY, real, exists), []);
+});
+
+test("扫描的区分度：能扫到层栈的全部登记点（含常量与 lightbox 字段）", () => {
+  const ids = scanLayers(real).map((s) => s.id);
+  for (const id of ["quick-open", "vault-switcher", "quit-save-all-dialog", "lightbox", "link-menu", "harness-panel", "harness-sess-pop", "tree-confirm"]) {
+    assert.ok(ids.includes(id), `应扫到 ${id}`);
+  }
+  assert.ok(scanLayers(real).find((s) => s.id === "harness-panel")?.pane === true);
+});
+
+// ---------------------------------------------------------------------------
+// 反向输入：每条判据先造一个必须让它红的输入
+// ---------------------------------------------------------------------------
+
+function withSource(file: string, edit: (text: string) => string): Sources {
+  const copy: Sources = new Map(real);
+  const original = copy.get(file);
+  assert.ok(original !== undefined, `${file} 存在`);
+  copy.set(file, edit(original));
+  return copy;
+}
+
+test("反向①：源码里新增一处没登记的 registerEscapeLayer → 判红并指出 id", () => {
+  const sources = withSource("src/search.ts", (t) => t + '\nregisterEscapeLayer("some-new-popup", () => {});\n');
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  assert.ok(violations.some((v) => v.startsWith("①") && v.includes("some-new-popup")), violations.join("\n"));
+});
+
+test("反向①：用常量 id 登记的层同样被扫到", () => {
+  const sources = withSource("src/search.ts", (t) => t + '\nconst NEW_LAYER = "const-new-popup";\nregisterEscapeLayer(NEW_LAYER, () => {});\n');
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  assert.ok(violations.some((v) => v.includes("const-new-popup")));
+});
+
+test("反向②：登记表里多一个源码没有的 id → 判红", () => {
+  const registry = [...POPUP_REGISTRY, { id: "ghost", module: "src/search.ts", kind: "non-list", focusReturn: "x", exceptions: [] } as PopupEntry];
+  assert.ok(check(registry, real, exists).some((v) => v.startsWith("②") && v.includes("ghost")));
+});
+
+test("反向②：删去源码里的某个登记 id 但不改登记表 → 判红", () => {
+  const sources = withSource("src/toc.ts", (t) => t.replace('registerEscapeLayer("toc"', 'registerEscapeLayer("toc-renamed"'));
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  assert.ok(violations.some((v) => v.includes('"toc"') && v.startsWith("②")));
+  assert.ok(violations.some((v) => v.includes("toc-renamed") && v.startsWith("①")));
+});
+
+test("反向③：把登记为持焦列表类的模块改回手写 case \"Ctrl-N\" → 判红并指出模块", () => {
+  const sources = withSource("src/tabs.ts", (t) => t + '\nfunction handWritten(token: string) { switch (token) { case "Ctrl-N": return 1; } return 0; }\n');
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  assert.ok(violations.some((v) => v.startsWith("③") && v.includes("tab-menu") && v.includes("Ctrl-N")), violations.join("\n"));
+});
+
+test("反向③：注释里提到 Ctrl-N 不算手写（只看代码）", () => {
+  const sources = withSource("src/tabs.ts", (t) => t + '\n// 以前这里是 case "Ctrl-N": 的手写分支\n');
+  assert.deepEqual(check(POPUP_REGISTRY, sources, exists), []);
+});
+
+test("反向③：模块去掉对 popup-nav 的引用 → 判红", () => {
+  const sources = withSource("src/tree-menu.ts", (t) => t.replace(/from "\.\/popup-nav"/, 'from "./other"'));
+  assert.ok(check(POPUP_REGISTRY, sources, exists).some((v) => v.startsWith("③") && v.includes("tree-menu") && v.includes("没有引用")));
+});
+
+test("反向③：自写的钳制下标运算 → 判红", () => {
+  const sources = withSource("src/toc.ts", (t) => t + "\nconst bad = (items: unknown[], i: number) => Math.min(items.length - 1, Math.max(0, i + 1));\n");
+  assert.ok(check(POPUP_REGISTRY, sources, exists).some((v) => v.startsWith("③") && v.includes("钳制")));
+});
+
+test("反向④：hint 缺失 / exempt 理由为空 / 提示行选择器查不到 → 判红", () => {
+  const strip = (id: string, patch: Partial<PopupEntry>): PopupEntry[] => POPUP_REGISTRY.map((e) => (e.id === id ? { ...e, ...patch } : e));
+  assert.ok(check(strip("toc", { hint: undefined }), real, exists).some((v) => v.startsWith("④") && v.includes("缺 hint")));
+  assert.ok(check(strip("tab-menu", { hint: { mode: "exempt", reason: "  " } }), real, exists).some((v) => v.includes("没有理由")));
+  assert.ok(check(strip("toc", { hint: { mode: "row", selector: ".no-such-row" } }), real, exists).some((v) => v.includes("查不到")));
+});
+
+test("反向④：例外的测试指针文件不存在 → 判红", () => {
+  const registry = POPUP_REGISTRY.map((e) =>
+    e.id === "vault-switcher" ? { ...e, exceptions: [{ id: "x", reason: "r", test: "tests/visual/scenes/does-not-exist.spec.ts" }] } : e,
+  );
+  assert.ok(check(registry, real, exists).some((v) => v.startsWith("④") && v.includes("不存在")));
+});
+
+test("反向⑤：把 harness-panel 的 pane 标记去掉 / 把登记改成非 pane → 判红", () => {
+  const noPane = withSource("src/harness-panel.ts", (t) => t.replace('closeHarnessPanel, "pane")', "closeHarnessPanel)"));
+  assert.ok(check(POPUP_REGISTRY, noPane, exists).some((v) => v.startsWith("⑤") && v.includes("harness-panel")));
+  const asPopup = POPUP_REGISTRY.map((e) => (e.id === "harness-panel" ? ({ ...e, kind: "non-list" } as PopupEntry) : e));
+  assert.ok(check(asPopup, real, exists).some((v) => v.startsWith("⑤") && v.includes("harness-panel")));
+});
