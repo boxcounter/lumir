@@ -84,7 +84,7 @@ export interface QuoteImagePorts {
   /** 写 harness 侧内容寻址存储（`harness_write_image` 契约）。 */
   writeHarnessImage(dataBase64: string, sourceMime: string): Promise<HarnessWrittenImage>;
   /** 人话提示出口（按附件失败 code 渲染，见 `quoteImageErrorText`）。`tone`（change
-   *  add-eink-error-markers-dec11）：后端错误信封经 errorText 渲染的失败 = "error"；本地格式预检的
+   *  add-eink-error-markers-dec11）：后端失败（读 / 写命令拒绝）= "error"；本地格式预检的
    *  一次性提示 = "neutral"（归类规则见该 change 的 tasks 4.2）。 */
   toast(text: string, tone: "neutral" | "error"): void;
 }

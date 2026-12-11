@@ -148,6 +148,32 @@ for (const theme of THEMES) {
       expect(isAchromatic(danger)).toBe(false);
     }
     await expectScreenshot(page.locator(".lumir-hp-transcript"), "harness-error-row-" + theme + ".png");
+
+    // spec 场景的后半段（评审 r1 P3-5）：助手回复 + 一次失败的工具调用之后，错误行仍带同样的标记，
+    // 助手正文不带；工具失败行的 ✕ 图标语义不变。像素基线在这之前截（基线只含错误行 + 用户气泡）。
+    // 上面第二次同文案错误把那一轮收掉了（error 是终态），先再发一条开新一轮，流式事件才有落点。
+    await composer.click();
+    await page.keyboard.type("再试一次");
+    await page.locator(".lumir-hp-send").click();
+    await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(2);
+    const fire = (payload: unknown) => page.evaluate((p) => (window as any).__fireHarnessEvent(p), payload);
+    await fire({ type: "text_chunk", text: "收到，我换用本地摘要方式处理。" });
+    await fire({ type: "tool_call", name: "vault_read", status: "started", summary: "daily-note.md", call_id: "call_fail_e1" });
+    await fire({ type: "tool_call", name: "vault_read", status: "done", summary: "error · not_found: 不存在（合成）", call_id: "call_fail_e1" });
+    await fire({ type: "done" });
+    const failRow = page.locator(".lumir-hp-tool-row.is-fail");
+    await expect(failRow).toHaveCount(1);
+    await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+    const afterTool = await readout(page, ".lumir-hp-error");
+    expect(afterTool.borderLeftWidth).toBe("3px");
+    expect(afterTool.fontWeight).toBe("600");
+    expect(afterTool.before).toContain("✕");
+    const assistant = await readout(page, ".lumir-hp-msg-assistant");
+    expect(assistant.borderLeftWidth === "3px" && assistant.borderLeftColor === danger).toBe(false);
+    expect(assistant.before).not.toContain("✕");
+    // 工具失败行的 ✕ 是 SVG 图标（形状语义不变，取 --danger）；本 change 不给它叠加错误行标记。
+    await expect(failRow.locator(".lumir-hp-tool-ic svg")).toHaveCount(1);
+    expect((await readout(page, ".lumir-hp-tool-row.is-fail")).borderLeftWidth).not.toBe("3px");
   });
 }
 

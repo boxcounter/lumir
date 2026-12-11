@@ -170,7 +170,7 @@ import {
   tPlural,
 } from "./copy";
 import type { Language } from "./copy";
-import { cronNoticeText } from "./copy";
+import { cronNoticeText, cronNoticeTone } from "./copy";
 import type { CronNoticePayload } from "./copy";
 import { invalidateMermaidTheme } from "./preview/mermaid";
 import { logEvent, sampleCallback } from "./diagnostics";
@@ -1966,9 +1966,10 @@ function showEditor() {
 // 瞬态同时最多 3 条；带动作的常驻提示仍按文案去重（M107：连按 Cmd+Q 复用既有浮条，不显示计数）。
 // tone "success" 给浮条加 ✓ 前缀（定稿 direction-c 屏 5 toast），只用于「用户
 // 动作已成功完成」的确认；警告 / 纯信息保持 neutral 不带 ✓（语义口径，
-// tower 裁决 2026-09-25）。tone "error"（change add-eink-error-markers-dec11）给后端错误信封经
-// `errorText` 渲染的失败出口：✕ 前缀 + 提示条内竖条 + 关闭钮 + role="alert"，8 秒后自动消失
-// （时长读 toast-stack 的唯一映射）；前端本地判定的一次性轻提示保持原语气。
+// tower 裁决 2026-09-25）。tone "error"（change add-eink-error-markers-dec11）给后端失败（命令拒绝、
+// 错误信封、后端事件携带的失败码；经 errorText 或 errorMessage 都算）：✕ 前缀 + 提示条内竖条 + 关闭钮
+// + role="alert"，8 秒后自动消失（时长读 toast-stack 的唯一映射）；前端本地判定的一次性轻提示（含
+// 浏览器剪贴板失败）保持原语气。归类门禁：tests/unit/error-toast-tone.test.ts。
 //
 // M254 起多一个尾部参数 `onDismiss`：**sticky 浮条被点掉**（用户没有选任何出口、只把
 // 浮条关掉）时通知调用方。批量关闭（标签右键菜单的「关闭其他 / 右侧」）靠它知道该停手：
@@ -2867,7 +2868,8 @@ async function reconcileNaming(outcome: NamingOutcome): Promise<void> {
   for (const path of outcome.skipped) {
     if (editor.sessionForPath(path) !== undefined) save.handleExternalChange(path, "modified");
   }
-  if (outcome.skipped.length > 0) toast(t("D471", { count: outcome.skipped.length }));
+  // 后端改写跳过的部分失败（用户的重命名只完成了一部分，需要注意）→ error 语气。
+  if (outcome.skipped.length > 0) errorToast(t("D471", { count: outcome.skipped.length }));
 }
 
 /**
@@ -3047,7 +3049,7 @@ async function trashEntry(rel: string): Promise<void> {
  * 分支同一套装配口径——改名是同目录移动的特例：
  *   - 回响抑制登记在 **invoke 发起时**（移动对打开中 dirty 文档同样产生 deleted:from +
  *     created:to 的 watcher 批次，不登记会被误报成「检测到外部修改」）；
- *   - 失败 toast 人话（沿用 tree-menu 动作的错误呈现：toast(errorMessage(e))），并经
+ *   - 失败 toast 人话（沿用 tree-menu 动作的错误呈现：errorToast(errorMessage(e))，后端失败 → error 语气），并经
  *     tree.endMoveEntry(false) 撤销树侧的登记；
  *   - 成功不做树的自绘补丁（唯一收敛通道是 watcher 回响），只联动打开中的 session：
  *     remap 路径 + 保存链路换键（M244 裁决点 5 的同一理由）+ 表现层一次对齐。
@@ -4257,7 +4259,8 @@ async function installCronBridge(): Promise<void> {
     listen<CronNoticePayload>("cron:notice", (event) => {
       const text = cronNoticeText(event.payload);
       // 空串不上屏：没有文案的提示等于一条空白 toast（`message` 缺省只可能来自构造疏漏）。
-      if (text !== "") void showToast(harnessPaneMount(), text);
+      // 语气按码分（cronNoticeTone）：投递连续失败 → error，点击被拒等回执 → neutral。
+      if (text !== "") void showToast(harnessPaneMount(), text, [], false, cronNoticeTone(event.payload));
     }).catch(() => {}),
   ]);
 }
@@ -4453,7 +4456,8 @@ const saveAll = createSaveAllBarrier({
     saveAllMarker.textContent = text;
   },
   toastSuccess: () => toast(t("D1049"), [], false, "success"),
-  toastFailure: () => toast(t("D1050")),
+  // 保存全部屏障任一步失败的终态（后端写盘失败的汇总）→ error 语气（change add-eink-error-markers-dec11）。
+  toastFailure: () => errorToast(t("D1050")),
   toastBusy: () => toast(t("D1051")),
 });
 

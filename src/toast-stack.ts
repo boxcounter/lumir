@@ -7,8 +7,9 @@
 // （transient）= 会自动消失且没有动作按钮的提示条。
 
 /** 提示条的语气。`success` 带 ✓ 前缀（只用于「用户动作已成功完成」的确认），`neutral` 不带；
- *  `error`（change add-eink-error-markers-dec11）带 ✕ 前缀、提示条内竖条与关闭钮，只用于后端错误
- *  信封经 `errorText` 渲染的失败出口（前端本地判定的轻提示保持原语气）。
+ *  `error`（change add-eink-error-markers-dec11）带 ✕ 前缀、提示条内竖条与关闭钮，只用于**后端失败**
+ *  （命令拒绝、错误信封、后端事件携带的失败码；文案经 `errorText` 取表或经 `errorMessage` 套模板都算）；
+ *  前端本地判定的一次性轻提示（含浏览器剪贴板失败）保持原语气。
  *  这是语气集合的唯一真源：时长映射与收起次序都按它派生，新增语气时编译器会在这里报缺项。 */
 export type ToastTone = "neutral" | "success" | "error";
 

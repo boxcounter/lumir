@@ -1096,14 +1096,25 @@
   background: var(--preview-bg);
 }
 
+/* 条目多时（实测 11 条、900×700 窗：横幅槽 260px 高，跳转目标被粘顶横幅盖住，评审 r1 P3-6）列表限高、
+   内部纵向滚动，标题行不随列表滚走。滚动条档位：原生 overlay（tests/unit/scrollbar-registry.test.ts）——
+   右缘是 12px 内边距 + 1px 边框，没有常驻可点件。 */
 .lumir-set-summary-list {
   margin: 4px 0 0;
   padding-left: 16px;
+  max-height: 22vh;
+  overflow-y: auto;
 }
 
 .lumir-set-summary-item {
   margin: 2px 0;
   overflow-wrap: anywhere;
+}
+
+/* 列表限高后成了滚动容器（BFC），首条的上外边距不再与列表的 4px 合并：清掉它，几何与限高前逐值相等
+  （既有像素基线不因限高漂移）。 */
+.lumir-set-summary-item:first-child {
+  margin-top: 0;
 }
 
 /* 汇总条目里的字段名：原生按钮（Tab 可达），下划线表达可点；点击滚到并聚焦对应控件。 */

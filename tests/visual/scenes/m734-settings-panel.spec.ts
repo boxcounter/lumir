@@ -1934,3 +1934,45 @@ test("写盘失败：滚到下半部后保存抛错 → 底栏错误态「保存
   await expect(status).toHaveText("有未保存的修改");
   await expect(jump).toBeHidden();
 });
+
+test("汇总条目很多（11 条）时：列表限高内部滚动，粘顶横幅不盖住跳转目标（900×700 与 1200×800；评审 r1 P3-6）", async ({ page }) => {
+  // 改前实测（900×700）：横幅槽 260px，三次跳转的目标全部落在横幅下面（elementFromPoint 命中横幅）。
+  for (const size of [{ width: 900, height: 700 }, { width: 1200, height: 800 }]) {
+    await page.setViewportSize(size);
+    const models = Array.from({ length: 10 }, (_, i) => modelDraft("m" + i, true, false, 131072));
+    const errors = [
+      { path: "harness.providers.kimi-work.api_key", code: "harness_api_key_missing", message: "Key（合成）" },
+      ...models.map((_, i) => ({ path: "harness.providers.kimi-work.models[" + i + "].window", code: "harness_model_window_invalid", message: "window（合成）" })),
+    ];
+    await openSettings(page, { snapshot: settingsSnapshot({ providers: [provider("kimi-work", "kimi", { models })] }), apply: "blocked", errors });
+    await page.locator('[data-auto-row="auto_compact"] [role="switch"]').click();
+    await page.locator(".lumir-set-btn-primary").click();
+    await expect(page.locator(".lumir-set-summary-item")).toHaveCount(11);
+    await expect(page.locator(".lumir-set-status")).toHaveText("需要修正（11 项）");
+    const list = await page.locator(".lumir-set-summary-list").evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      overflowY: getComputedStyle(el).overflowY,
+    }));
+    expect(list.overflowY).toBe("auto");
+    expect(list.scrollHeight, "夹具必须让列表超出限高").toBeGreaterThan(list.clientHeight);
+    const links = page.locator(".lumir-set-summary-link");
+    for (const index of [0, 5, 10]) {
+      await links.nth(index).click();
+      const probe = await page.evaluate(() => {
+        const target = document.activeElement as HTMLElement;
+        const r = target.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return {
+          isInput: target.tagName === "INPUT",
+          covered: !(hit === target || target.contains(hit as Node)),
+          slotBottom: document.querySelector(".lumir-set-banner-slot")!.getBoundingClientRect().bottom,
+          targetTop: r.top,
+        };
+      });
+      expect(probe.isInput, "第 " + (index + 1) + " 条跳转后焦点应在输入框").toBe(true);
+      expect(probe.covered, size.width + " 宽下第 " + (index + 1) + " 条的目标被粘顶横幅盖住").toBe(false);
+      expect(probe.targetTop).toBeGreaterThanOrEqual(probe.slotBottom);
+    }
+  }
+});

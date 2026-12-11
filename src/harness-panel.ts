@@ -310,8 +310,8 @@ export interface HarnessPanelDeps {
   togglePane(): void;
   /** 面板发起的瞬态提示出口（装配层的 `showToast`，锚 harness pane 右下角——M420 合同 O4）。
    *  消息摘录失锚（D443）经它上屏；面板**不自建** toast 产出点（toast 归属单一来源，M423
-   *  按 tower 裁决从面板自持实现收回装配层）。`tone` 缺省 neutral；后端错误信封经 `errorText`
-   *  渲染的失败出口传 "error"（change add-eink-error-markers-dec11 tasks 4.2）。 */
+   *  按 tower 裁决从面板自持实现收回装配层）。`tone` 缺省 neutral；后端失败（经 errorText 或
+   *  errorMessage）传 "error"（change add-eink-error-markers-dec11 tasks 4.2）。 */
   toast(text: string, tone?: ToastTone): void;
   /** 本逻辑会话首次进入 `severity=history`（含 `annotation→history` 升级）或 `history_gap`
    *  首次 present 时的一条 sticky 提示（change add-persistence-health-status-nov23 design

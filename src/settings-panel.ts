@@ -2237,6 +2237,12 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   function focusOutlet(target: HTMLElement | null): void {
     if (target === null) return;
     target.scrollIntoView({ block: "center" });
+    // 粘顶横幅（汇总 / 写盘失败）会盖住正文区顶部：滚完若目标仍有一部分落在横幅槽下面，再把正文
+    // 往回滚出重叠量（+8px 留白）。目标本身在横幅里（「转到说明」）时不用让。
+    if (bannerSlot.classList.contains("is-sticky") && !bannerSlot.contains(target)) {
+      const overlap = bannerSlot.getBoundingClientRect().bottom - target.getBoundingClientRect().top;
+      if (overlap > 0) body.scrollTop -= overlap + 8;
+    }
     target.focus({ preventScroll: true });
   }
 
