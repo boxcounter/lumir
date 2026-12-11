@@ -101,6 +101,12 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 证据：M238（2026-09-26）二分表——修复版全量（容器级 click + 容器级 mousedown）FAIL ×3、只回退 `src/tabs.ts` PASS ×1、回退 + 补容器级 click PASS ×2、再补回容器级 mousedown FAIL ×1；现场 `.local/acceptance/2026-09-26/39-titlebar-identity/`；原卷 `.tower/comms/findings/20260926-worker-fix-pack-improve-39-mousedown-preventdefault.md`。M238 的处置即此：容器级 mousedown 未采用（容器级 click 已满足需求），原监听留在按钮上，并在 `src/tabs.ts` 就地留注释。
 - 防线：动过标题栏内元素的事件监听后，本地跑一次 `node scripts/acceptance/run.mjs 39`（这条判据只在真机层）；「阻止默认行为」不要挂在容器级元素上——需要它时挂在具体按钮上，并就地留一条指向本条的注释。
 
+**28. 输入法（IME）相关设计从合成事件出发，到真机才发现事件顺序不同，返工多轮**
+- 症状：表格 cell 矩形上的拼音输入，合成 / 视觉测试两引擎全绿，真机上却依次暴露：收拢后候选窗消失、光标卡在空 cell 边缘、撤销要按三次、Esc 后格子停在清空态、按截图快捷键（修饰键 keydown 229）误清空格子。每轮都在合成序列上「修好」，下一轮真机又出新现象。
+- 根因：WKWebView 真实输入法的事件 / 回读顺序与合成序列不同（首拍回读标 `input.type` 而非 `.compose`、提交是「删 marked text 再 insertFromComposition」、修饰键也报 keyCode 229、Safari 取消时 compositionend.data 带 marked text），设计与测试都建立在推断的顺序上；真实顺序直到加了 editorWitness 事务序记录才第一次看到。
+- 证据：change `propose-table-selection-shape-dec09`（2026-12-10～12-11）真机人工验收 4 轮、设计评审 3 轮、代码评审 4 轮；真实事务序记录 `.local/acceptance/2026-12-11-table-selection-native/266g-run2/traces/`；评审卷 `.local/reviews/impl-table-selection-shape-dec10/`。
+- 防线：凡改输入法相关行为（组合、收拢、撤销分组、取消），设计前先用真机 + 真实输入法（至少系统拼音与 Alex 日常用的输入法）跑一次带事件 / 事务序记录的探针（editorWitness trace），把真实顺序写进 design 再设计；合成用例按记录到的真实顺序编排，并在 design 标明哪些顺序是记录到的、哪些是推断的。
+
 ## 五、多实例与调度（tower 侧）
 
 **15. 同一 mission 被重复 spawn，两个 live loop 共写同一 worktree**
