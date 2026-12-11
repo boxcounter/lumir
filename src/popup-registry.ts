@@ -40,6 +40,11 @@ export interface PopupEntry {
   /** 主模块（相对仓库根）：list / candidate 的这个模块 MUST 引用 `popup-nav`。 */
   module: string;
   kind: PopupKind;
+  /**
+   * 层的归属（= `registerEscapeLayer` 的第四参）：`editor`（查找 / 跳转行 / wikilink 候选）、`harness`（harness pane 内与标题栏段上的层）、
+   * `global`（其余）。`⌃G` 只关焦点所在 pane 的层与 global 层，永远不关别的 pane 的层（评审 r1-delta P3-A）；登记表单测核对它与源码一致。
+   */
+  owner: "editor" | "harness" | "global";
   /** list / candidate：`Enter` 的主动作（文字，矩阵场景据此断言）。 */
   enter?: string;
   /** 游标初态。 */
@@ -80,6 +85,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "quick-open",
     module: "src/quick-open.ts",
     kind: "list",
+    owner: "global",
     enter: "open the selected file",
     cursorInit: "first",
     focusReturn: "the editor",
@@ -91,6 +97,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "bindings-panel",
     module: "src/bindings-panel.ts",
     kind: "list",
+    owner: "global",
     enter: "expand the details (the panel stays open)",
     cursorInit: "first",
     focusReturn: "the editor",
@@ -108,6 +115,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "toc",
     module: "src/toc.ts",
     kind: "list",
+    owner: "global",
     enter: "jump to the selected heading",
     cursorInit: "marker",
     focusReturn: "the editor",
@@ -119,6 +127,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "vault-switcher",
     module: "src/vault-switcher.ts",
     kind: "list",
+    owner: "global",
     enter: "switch to the selected vault",
     cursorInit: "marker",
     focusReturn: "the editor",
@@ -136,6 +145,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "tab-menu",
     module: "src/tabs.ts",
     kind: "list",
+    owner: "global",
     enter: "run the selected menu item",
     cursorInit: "first",
     focusReturn: "the clicked tab",
@@ -146,6 +156,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "tree-menu",
     module: "src/tree-menu.ts",
     kind: "list",
+    owner: "global",
     enter: "run the selected menu item",
     cursorInit: "first",
     focusReturn: "the clicked tree row",
@@ -156,6 +167,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "link-menu",
     module: "src/link-menu.ts",
     kind: "list",
+    owner: "global",
     enter: "run the selected menu item",
     cursorInit: "first",
     focusReturn: "the origin (the clicked link)",
@@ -166,6 +178,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-sel-pop",
     module: "src/harness-panel.ts",
     kind: "list",
+    owner: "harness",
     markers: ["bindMenuCursor(selPop,"],
     enter: "select the focused item (the popover stays open)",
     cursorInit: "marker",
@@ -177,6 +190,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-perm-pop",
     module: "src/harness-panel.ts",
     kind: "list",
+    owner: "harness",
     markers: ["bindMenuCursor(permPop,"],
     enter: "select the focused level (the popover stays open)",
     cursorInit: "marker",
@@ -188,6 +202,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-sess-pop",
     module: "src/harness-panel.ts",
     kind: "list",
+    owner: "harness",
     markers: ["bindMenuCursor(sessPop,"],
     enter: "resume the focused session",
     cursorInit: "first",
@@ -201,6 +216,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "link-suggest",
     module: "src/link-suggest.ts",
     kind: "candidate",
+    owner: "editor",
     markers: ["moveCursor(", "popupNavIntent("],
     enter: "accept the selected candidate",
     cursorInit: "first",
@@ -218,6 +234,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     id: "harness-skill-menu",
     module: "src/skill-menu.ts",
     kind: "candidate",
+    owner: "harness",
     markers: ["popupNavIntent("],
     enter: "accept the selected skill",
     cursorInit: "first",
@@ -233,21 +250,21 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
   },
 
   // ── 非列表类 ───────────────────────────────────────────────
-  { id: "search", module: "src/search.ts", kind: "non-list", focusReturn: "the editor", exceptions: [TAB_MODAL_EXCEPTION] },
-  { id: "goto-line", module: "src/goto-line.ts", kind: "non-list", focusReturn: "the editor", exceptions: [] },
-  { id: "settings-panel", module: "src/settings-panel.ts", kind: "non-list", focusReturn: "the editor", exceptions: [TAB_MODAL_EXCEPTION] },
-  { id: "content-width-popover", module: "src/content-width-popover.ts", kind: "non-list", focusReturn: "the trigger button", exceptions: [] },
-  { id: "table-fullscreen", module: "src/table-fullscreen.ts", kind: "non-list", focusReturn: "the editor", exceptions: [] },
-  { id: "code-block-fullscreen", module: "src/code-block-fullscreen.ts", kind: "non-list", focusReturn: "the editor", exceptions: [] },
-  { id: "tree-confirm", module: "src/tree-menu.ts", kind: "non-list", focusReturn: "the clicked tree row", exceptions: [] },
-  { id: "lightbox", module: "src/lightbox.ts", kind: "non-list", focusReturn: "the origin", exceptions: [] },
-  { id: "quit-save-all-dialog", module: "src/quit-dialog.ts", kind: "non-list", focusReturn: "the origin", exceptions: [] },
-  { id: "harness-ctx-pop", module: "src/harness-panel.ts", kind: "non-list", focusReturn: "focus unchanged (hover hints never take focus)", exceptions: [] },
-  { id: "harness-eff-hint", module: "src/harness-panel.ts", kind: "non-list", focusReturn: "focus unchanged (hover hints never take focus)", exceptions: [] },
-  { id: "harness-withdraw-preview", module: "src/harness-panel.ts", kind: "non-list", focusReturn: "focus unchanged (hover hints never take focus)", exceptions: [] },
+  { id: "search", module: "src/search.ts", kind: "non-list", owner: "editor", focusReturn: "the editor", exceptions: [TAB_MODAL_EXCEPTION] },
+  { id: "goto-line", module: "src/goto-line.ts", kind: "non-list", owner: "editor", focusReturn: "the editor", exceptions: [] },
+  { id: "settings-panel", module: "src/settings-panel.ts", kind: "non-list", owner: "global", focusReturn: "the editor", exceptions: [TAB_MODAL_EXCEPTION] },
+  { id: "content-width-popover", module: "src/content-width-popover.ts", kind: "non-list", owner: "global", focusReturn: "the trigger button", exceptions: [] },
+  { id: "table-fullscreen", module: "src/table-fullscreen.ts", kind: "non-list", owner: "global", focusReturn: "the editor", exceptions: [] },
+  { id: "code-block-fullscreen", module: "src/code-block-fullscreen.ts", kind: "non-list", owner: "global", focusReturn: "the editor", exceptions: [] },
+  { id: "tree-confirm", module: "src/tree-menu.ts", kind: "non-list", owner: "global", focusReturn: "the clicked tree row", exceptions: [] },
+  { id: "lightbox", module: "src/lightbox.ts", kind: "non-list", owner: "global", focusReturn: "the origin", exceptions: [] },
+  { id: "quit-save-all-dialog", module: "src/quit-dialog.ts", kind: "non-list", owner: "global", focusReturn: "the origin", exceptions: [] },
+  { id: "harness-ctx-pop", module: "src/harness-panel.ts", kind: "non-list", owner: "harness", focusReturn: "focus unchanged (hover hints never take focus)", exceptions: [] },
+  { id: "harness-eff-hint", module: "src/harness-panel.ts", kind: "non-list", owner: "harness", focusReturn: "focus unchanged (hover hints never take focus)", exceptions: [] },
+  { id: "harness-withdraw-preview", module: "src/harness-panel.ts", kind: "non-list", owner: "harness", focusReturn: "focus unchanged (hover hints never take focus)", exceptions: [] },
 
   // ── pane 层 ───────────────────────────────────────────────
-  { id: "harness-panel", module: "src/harness-panel.ts", kind: "pane", focusReturn: "decided by the assembly pane-collapse flow", exceptions: [] },
+  { id: "harness-panel", module: "src/harness-panel.ts", kind: "pane", owner: "harness", focusReturn: "decided by the assembly pane-collapse flow", exceptions: [] },
 ];
 
 /** 按层栈 id 取登记；未登记返回 undefined。 */

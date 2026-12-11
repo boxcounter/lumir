@@ -443,7 +443,7 @@ class LinkSuggestView {
     const state = this.state;
     if (state === null) return;
     if (!this.root.isConnected) this.view.dom.ownerDocument.body.append(this.root);
-    registerEscapeLayer("link-suggest", () => this.close());
+    registerEscapeLayer("link-suggest", () => this.close(), "popup", "editor");
     this.relabel();
     this.list.replaceChildren();
     this.empty.hidden = state.items.length !== 0;

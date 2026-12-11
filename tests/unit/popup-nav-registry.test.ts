@@ -12,7 +12,8 @@
 //      三个 harness 菜单里任何一个回退成手写都不会红；
 //      仍然存在的盲区（行为层由矩阵场景兜底）：手写判断换成扫描器认不出的形态（拆成变量、查表）时本判据不红。
 //   ④ 声明：list / candidate 必须有 hint（row 的选择器在源码里查得到；exempt 带非空理由）；每条显式例外的测试指针文件存在；
-//   ⑤ pane：kind 为 pane 的 id 恰是源码里以 `"pane"` 登记的那些。
+//   ⑤ pane：kind 为 pane 的 id 恰是源码里以 `"pane"` 登记的那些；
+//   ⑥ owner：登记表的 owner 与源码里 `registerEscapeLayer` 的第四参一致（⌃G 只关焦点所在 pane 的层）。
 // 反向输入（区分度）在本文件末尾逐条跑：每条判据都先造一个必须让它红的输入。
 
 import assert from "node:assert/strict";
@@ -57,6 +58,8 @@ interface LayerSite {
   id: string;
   file: string;
   pane: boolean;
+  /** `registerEscapeLayer` 的第四参（缺省 global）。 */
+  owner: string;
 }
 
 function scanLayers(sources: Sources): LayerSite[] {
@@ -80,11 +83,13 @@ function scanLayers(sources: Sources): LayerSite[] {
         else if (first !== undefined && ts.isIdentifier(first)) id = consts.get(first.text);
         const third = node.arguments[2];
         const pane = third !== undefined && ts.isStringLiteral(third) && third.text === "pane";
-        if (id !== undefined) sites.push({ id, file, pane });
+        const fourth = node.arguments[3];
+        const owner = fourth !== undefined && ts.isStringLiteral(fourth) ? fourth.text : "global";
+        if (id !== undefined) sites.push({ id, file, pane, owner });
       }
       // lightbox 一类：层 id 作为面的字段声明（`escapeLayerId: "lightbox"`）。
       if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "escapeLayerId" && ts.isStringLiteral(node.initializer)) {
-        sites.push({ id: node.initializer.text, file, pane: false });
+        sites.push({ id: node.initializer.text, file, pane: false, owner: "global" });
       }
       ts.forEachChild(node, visit);
     };
@@ -152,6 +157,13 @@ function check(registry: readonly PopupEntry[], sources: Sources, fileExists: (p
     if (isPaneEntry && !paneSites.has(entry.id)) violations.push(`⑤ ${entry.id}：登记为 pane，但源码没有以 "pane" 登记`);
     if (!isPaneEntry && paneSites.has(entry.id)) violations.push(`⑤ ${entry.id}：源码以 "pane" 登记，登记表却不是 pane`);
   }
+  // ⑥ owner：源码里登记的归属（registerEscapeLayer 第四参）与登记表一致（⌃G 只关焦点所在 pane 的层，归属错了就会关错 pane）
+  for (const entry of registry) {
+    const site = sites.find((s) => s.id === entry.id);
+    if (site !== undefined && site.owner !== entry.owner) {
+      violations.push(`⑥ ${entry.id}：登记表 owner=${entry.owner}，源码 registerEscapeLayer 的 owner=${site.owner}`);
+    }
+  }
   return violations;
 }
 
@@ -195,7 +207,7 @@ test("反向①：用常量 id 登记的层同样被扫到", () => {
 });
 
 test("反向②：登记表里多一个源码没有的 id → 判红", () => {
-  const registry = [...POPUP_REGISTRY, { id: "ghost", module: "src/search.ts", kind: "non-list", focusReturn: "x", exceptions: [] } as PopupEntry];
+  const registry = [...POPUP_REGISTRY, { id: "ghost", module: "src/search.ts", kind: "non-list", owner: "global", focusReturn: "x", exceptions: [] } as PopupEntry];
   assert.ok(check(registry, real, exists).some((v) => v.startsWith("②") && v.includes("ghost")));
 });
 
@@ -242,7 +254,7 @@ test("反向④：例外的测试指针文件不存在 → 判红", () => {
 });
 
 test("反向⑤：把 harness-panel 的 pane 标记去掉 / 把登记改成非 pane → 判红", () => {
-  const noPane = withSource("src/harness-panel.ts", (t) => t.replace('closeHarnessPanel, "pane")', "closeHarnessPanel)"));
+  const noPane = withSource("src/harness-panel.ts", (t) => t.replace('closeHarnessPanel, "pane", "harness")', "closeHarnessPanel)"));
   assert.ok(check(POPUP_REGISTRY, noPane, exists).some((v) => v.startsWith("⑤") && v.includes("harness-panel")));
   const asPopup = POPUP_REGISTRY.map((e) => (e.id === "harness-panel" ? ({ ...e, kind: "non-list" } as PopupEntry) : e));
   assert.ok(check(asPopup, real, exists).some((v) => v.startsWith("⑤") && v.includes("harness-panel")));
@@ -267,4 +279,11 @@ test("反向③：手写 key === \"n\" / key.toLowerCase() === \"p\" 判断 → 
       snippet,
     );
   }
+});
+
+test("反向⑥：把 search 的 owner 从 editor 改回缺省（global）/ 把 harness 菜单的 owner 去掉 → 判红", () => {
+  const a = withSource("src/search.ts", (t) => t.replace('"popup", "editor"', '"popup"'));
+  assert.ok(check(POPUP_REGISTRY, a, exists).some((v) => v.startsWith("⑥") && v.includes("search")));
+  const b = withSource("src/harness-panel.ts", (t) => t.replace('closePermPop, "popup", "harness"', "closePermPop"));
+  assert.ok(check(POPUP_REGISTRY, b, exists).some((v) => v.startsWith("⑥") && v.includes("harness-perm-pop")));
 });

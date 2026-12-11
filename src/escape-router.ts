@@ -46,6 +46,8 @@ export type EscapeDisposition = "ignore" | "swallow" | "close";
  * 四个修饰位与组合期两个信号参与「算不算关闭意图」；`key` 参与「是不是这个键」。
  */
 export interface EscapeKeyEvent {
+  /** 事件目标（焦点所在元素）：`⌃G` 据此判断焦点在哪个 pane（见 `focusPaneOf`）；单测的字面量事件可以没有。 */
+  target?: EventTarget | null;
   key: string;
   shiftKey: boolean;
   metaKey: boolean;
@@ -106,6 +108,21 @@ export function isCloseKey(event: EscapeKeyEvent): boolean {
   return escapeDisposition(event) === "close" || quitDisposition(event) === "close";
 }
 
+/**
+ * 层的归属：`editor`（编辑器 pane 的层：查找、跳转行、wikilink 候选）、`harness`（harness pane 的层：面板内与标题栏段上的
+ * 浮层 / 候选 / hover 提示）、`global`（不属于某个 pane：⌘P、键位面板、设置、全屏遮罩、各种右键菜单……）。缺省 `global`。
+ * `⌃G` 只关**焦点所在 pane 的层与 global 层**，永远不关别的 pane 的层（评审 r1-delta P3-A）；Esc 不看归属，仍只关栈顶。
+ */
+export type EscapeLayerOwner = "editor" | "harness" | "global";
+
+/** 焦点所在的 pane：`harness`（事件目标在带 `data-lumir-pane="harness"` 的祖先里）或 `other`（编辑器 / 全局面 / 无焦点）。 */
+export type FocusPane = "harness" | "other";
+
+export function focusPaneOf(target: unknown): FocusPane {
+  const element = target as { closest?: (selector: string) => unknown } | null | undefined;
+  return typeof element?.closest === "function" && element.closest('[data-lumir-pane="harness"]') !== null ? "harness" : "other";
+}
+
 /** 层的种类：`popup` = 浮层（Esc 与 ⌃G 都关），`pane` = 面板本体（只响应 Esc）。 */
 export type EscapeLayerKind = "popup" | "pane";
 
@@ -116,6 +133,8 @@ export interface EscapeLayer {
   close(): void;
   /** 缺省 `popup`。`pane`（harness 面板本体）不响应 `⌃G`。 */
   kind?: EscapeLayerKind;
+  /** 缺省 `global`。`⌃G` 只关焦点所在 pane 的层与 global 层。 */
+  owner?: EscapeLayerOwner;
 }
 
 export interface EscapeRouter {
@@ -127,7 +146,7 @@ export interface EscapeRouter {
   top(): EscapeLayer | null;
   /** `⌃G` 的关闭部分（无事件）：栈顶是非 pane 层时关它并返回 `true`；空栈或栈顶是 pane 时返回 `false` 且不关。
    *  `editor.keyboard-quit` 的命令入口在折叠选区之前调它（候选类打开时 `⌃G` 先关候选）。 */
-  quitTop(): boolean;
+  quitTop(focusPane?: FocusPane): boolean;
   /** 已消费时返回 `false`；`true` = 调用方 `preventDefault`（本实现已代为调用）。 */
   handle(event: EscapeKeyEvent): boolean;
   /** 栈深度。运行期消费者只有一处：`src/keys.ts` 的 `editor.widget-escape` 命中条件——**有层时
@@ -148,10 +167,16 @@ export function createEscapeRouter(): EscapeRouter {
   // ⌃G 的目标：**最上面的非 pane 层**（跳过 pane）。查找面板先于 harness 面板打开时栈是 [search, pane]，
   // 焦点在查找输入框里按 ⌃G 必须关查找，而不是因为栈顶是 pane 就什么都不做（评审 r1 P3-2；改前查找自己
   // 就地关闭，不看层栈）。只剩 pane 层时没有目标——⌃G 保持既有归属、不收 harness 面板。
-  const quitTarget = (): EscapeLayer | null => {
+  // 目标还要过**归属**这一关：焦点在 harness pane 时不关 editor 层（先开查找、再开 harness，焦点在 composer 里的 ⌃G 不得关掉
+  // 编辑器的查找）；焦点在别处时不关 harness 层。global 层谁都关得到。
+  const quitTarget = (focusPane: FocusPane): EscapeLayer | null => {
     for (let index = layers.length - 1; index >= 0; index -= 1) {
       const layer = layers[index] as EscapeLayer;
-      if (layer.kind !== "pane") return layer;
+      if (layer.kind === "pane") continue;
+      const owner = layer.owner ?? "global";
+      if (owner === "editor" && focusPane === "harness") continue;
+      if (owner === "harness" && focusPane !== "harness") continue;
+      return layer;
     }
     return null;
   };
@@ -182,8 +207,8 @@ export function createEscapeRouter(): EscapeRouter {
     size() {
       return layers.length;
     },
-    quitTop() {
-      const layer = quitTarget();
+    quitTop(focusPane = "other") {
+      const layer = quitTarget(focusPane);
       if (layer === null) return false;
       closeLayer(layer);
       return true;
@@ -193,7 +218,7 @@ export function createEscapeRouter(): EscapeRouter {
       if (event.defaultPrevented) return false;
       // ⌃G：同一层栈、同一关闭函数；栈顶不是可关的非 pane 层时不消费（既有归属照旧）。
       if (quitDisposition(event) === "close") {
-        const target = quitTarget();
+        const target = quitTarget(focusPaneOf(event.target));
         if (target === null) return false;
         event.preventDefault();
         closeLayer(target);
@@ -226,8 +251,13 @@ export function createEscapeRouter(): EscapeRouter {
 export const escapeRouter: EscapeRouter = createEscapeRouter();
 
 /** 层打开时登记（与组件的开合点同源；重复登记 = 提到栈顶）。 */
-export function registerEscapeLayer(id: string, close: () => void, kind: EscapeLayerKind = "popup"): void {
-  escapeRouter.push({ id, close, kind });
+export function registerEscapeLayer(
+  id: string,
+  close: () => void,
+  kind: EscapeLayerKind = "popup",
+  owner: EscapeLayerOwner = "global",
+): void {
+  escapeRouter.push({ id, close, kind, owner });
 }
 
 /** 层关闭时注销（幂等：不存在时静默）。 */

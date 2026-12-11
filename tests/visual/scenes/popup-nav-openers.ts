@@ -62,6 +62,8 @@ async function harnessStubs(page: Page): Promise<void> {
         if (cmd === "harness_skills_list") return skills;
         if (cmd === "harness_draft_get" || cmd === "harness_draft_put") return null;
         if (cmd === "harness_write_image") return written;
+        // 写回成功：选定一项后「选中态确实移动」才有判据（评审 r1-delta P3-B；桩缺省的写回会失败并回滚）。
+        if (cmd === "config_set_value") return null;
         if (cmd === "harness_read_image") {
           return "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
         }
@@ -146,6 +148,8 @@ export interface Opener {
   leave?(page: Page): Promise<void>;
   /** Enter 之后浮层是否仍开着（登记表 enter 字段的「面板不关 / 浮层不自动关」）。 */
   staysOpenAfterEnter?: boolean;
+  /** Enter 选定聚焦项：先 ↓ 再 Enter，断言被聚焦的那一项成为选中项（aria-checked）——打开时焦点在当前项，Enter 当前项是空操作，没有区分度。 */
+  selectsOnEnter?: boolean;
 }
 
 const inEditor = (page: Page): Promise<boolean> =>
@@ -294,6 +298,7 @@ export const OPENERS: Record<string, Opener> = {
     },
     returnsFocus: (page) => activeIs(page, ".lumir-hp-model"),
     staysOpenAfterEnter: true,
+    selectsOnEnter: true,
   },
   "harness-perm-pop": {
     root: ".lumir-hp-permpop",
@@ -308,6 +313,7 @@ export const OPENERS: Record<string, Opener> = {
     },
     returnsFocus: (page) => activeIs(page, ".lumir-hp-perm"),
     staysOpenAfterEnter: true,
+    selectsOnEnter: true,
   },
   "harness-sess-pop": {
     root: ".lumir-hp-sesspop",
@@ -479,33 +485,30 @@ export const OPENERS: Record<string, Opener> = {
     prepare: async (page) => {
       await boot(page, { harness: true });
       await openHarness(page);
-      await focusEditor(page);
     },
     open: async (page) => {
       await page.locator(".lumir-hp-ctx").hover();
       await page.locator(".lumir-hp-ctxpop").waitFor({ state: "visible" });
     },
-    returnsFocus: inEditor,
+    returnsFocus: (page) => activeIs(page, ".lumir-hp-composer"),
   },
   "harness-eff-hint": {
     root: ".lumir-hp-effhint",
     prepare: async (page) => {
       await boot(page, { harness: true });
       await openHarness(page);
-      await focusEditor(page);
     },
     open: async (page) => {
       await page.locator(".lumir-hp-eff-reading").hover();
       await page.locator(".lumir-hp-effhint").waitFor({ state: "visible" });
     },
-    returnsFocus: inEditor,
+    returnsFocus: (page) => activeIs(page, ".lumir-hp-composer"),
   },
   "harness-withdraw-preview": {
     root: ".is-withdraw-preview",
     prepare: async (page) => {
       await boot(page, { harness: true });
       await openHarness(page);
-      await focusEditor(page);
     },
     open: async (page) => {
       await page.locator(".lumir-hp-msg-user").last().hover();
@@ -514,7 +517,7 @@ export const OPENERS: Record<string, Opener> = {
       await button.hover();
       await page.locator(".is-withdraw-preview").first().waitFor({ state: "attached" });
     },
-    returnsFocus: inEditor,
+    returnsFocus: (page) => activeIs(page, ".lumir-hp-composer"),
   },
 
   // ── pane 层 ──────────────────────────────────────────────

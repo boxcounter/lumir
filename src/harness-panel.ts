@@ -3986,6 +3986,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // 并管宽度（flexGrow 与 pane 同一份 splitRatio——段边界与分隔条像素对齐）。
   const seg = document.createElement("div");
   seg.className = "lumir-hp-seg";
+  // ⌃G 的焦点所在 pane 判据（src/escape-router.ts 的 focusPaneOf）：标题栏上的会话段不在面板子树里，单独标注。
+  seg.dataset.lumirPane = "harness";
   seg.setAttribute("role", "group");
   seg.hidden = true;
   // 会话名钮 + 浮层同挂一层 wrapper（M351，finding 20261006-worker-hp4）：浮层 MUST NOT 嵌在
@@ -4045,6 +4047,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // ── DOM：面板本体（pane 内容件；挂载目标由装配层经 attachTo 给，dock 列已移除）──
   const panel = document.createElement("aside");
   panel.className = "lumir-harness";
+  panel.dataset.lumirPane = "harness";
   panel.hidden = true;
 
   // HP1：头部栏整条上移进标题栏 harness 段（见上方 .lumir-hp-seg），面板本体从 transcript
@@ -5031,7 +5034,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       return;
     }
     skillMenuEl.hidden = false;
-    registerEscapeLayer("harness-skill-menu", closeSkillMenu);
+    registerEscapeLayer("harness-skill-menu", closeSkillMenu, "popup", "harness");
     skillMenuEl.replaceChildren();
     state.items.forEach((item, index) => {
       const option = document.createElement("div");
@@ -6454,7 +6457,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     modelChip.setAttribute("aria-expanded", String(open));
     // 层栈登记与开合同源（change fix-escape-overlay-close-oct24 design §3.2）：注销在同一函数
     // 的另一支——所有关闭路径都经过 setSelPop(false)，MUST NOT 在别处补一次。
-    if (open) registerEscapeLayer("harness-sel-pop", closeSelPop);
+    if (open) registerEscapeLayer("harness-sel-pop", closeSelPop, "popup", "harness");
     else unregisterEscapeLayer("harness-sel-pop");
     // M702：打开时补一次夹取（此前完全没有——越 pane 的现场见 placeSelPop 注释）。
     if (open) {
@@ -6689,7 +6692,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     permPop.hidden = !open;
     permChip.setAttribute("aria-expanded", String(open));
     // 层栈登记与开合同源（change fix-escape-overlay-close-oct24 design §3.2）。
-    if (open) registerEscapeLayer("harness-perm-pop", closePermPop);
+    if (open) registerEscapeLayer("harness-perm-pop", closePermPop, "popup", "harness");
     else unregisterEscapeLayer("harness-perm-pop");
     if (open) {
       clampPermPop();
@@ -7050,7 +7053,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** Context hover 泡可见态（唯一写入口；登记 / 注销与之同源）。 */
   function setCtxPopVisible(visible: boolean): void {
     ctxPop.hidden = !visible;
-    if (visible) registerEscapeLayer("harness-ctx-pop", closeCtxPop);
+    if (visible) registerEscapeLayer("harness-ctx-pop", closeCtxPop, "popup", "harness");
     else unregisterEscapeLayer("harness-ctx-pop");
   }
 
@@ -7062,7 +7065,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** effort 提示可见态（唯一写入口；登记 / 注销与之同源）。 */
   function setEffHintVisible(visible: boolean): void {
     effHint.hidden = !visible;
-    if (visible) registerEscapeLayer("harness-eff-hint", closeEffHint);
+    if (visible) registerEscapeLayer("harness-eff-hint", closeEffHint, "popup", "harness");
     else unregisterEscapeLayer("harness-eff-hint");
   }
 
@@ -7508,7 +7511,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     withdrawPreviewActive = true;
     for (const el of targets) el.classList.add("is-withdraw-preview");
     // 预览也是 Escape 的一层：清预览只关这一层，面板与其它浮层不动。
-    registerEscapeLayer("harness-withdraw-preview", clearWithdrawPreview);
+    registerEscapeLayer("harness-withdraw-preview", clearWithdrawPreview, "popup", "harness");
   }
 
   /** 强制清除预览（幂等）：Escape / 在途变化 / 视图换代 / 面板摘除 / 撤回动作开始 / 通知追加
@@ -12404,7 +12407,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 层栈登记与真实可见态同源（change fix-escape-overlay-close-oct24）：**按揭示后的状态**登记，
     // 不按「想展开」的意图——空清单不揭示，那时登记会让栈顶指向一个不可见的层。
     if (dom.hidden) unregisterEscapeLayer("harness-sess-pop");
-    else registerEscapeLayer("harness-sess-pop", closeSessPop);
+    else registerEscapeLayer("harness-sess-pop", closeSessPop, "popup", "harness");
     sessionButton.setAttribute("aria-expanded", dom.ariaExpanded);
   }
 
@@ -12729,7 +12732,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       // 面板本体也是层栈里的一层（design §3.5 第一行）：它的关闭实现就是装配层那条
       // `deps.togglePane`（账本收 pane + 焦点归还），就地处理器与兜底都调这一条。
       // pane 层（面板本体）：只响应 Esc，MUST NOT 响应 ⌃G（composer 里按 ⌃G 不应收起整个面板；统一导航合同）。
-      registerEscapeLayer("harness-panel", closeHarnessPanel, "pane");
+      registerEscapeLayer("harness-panel", closeHarnessPanel, "pane", "harness");
       refreshChip();
       // 打开面板 = 已读清算（spec「重新打开面板 SHALL 清除未读」——已读的入口之一）。
       // 相位不动：收起 ≠ 复位，正是「收起期间活动仍在」的另一半。

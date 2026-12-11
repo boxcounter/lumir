@@ -208,7 +208,7 @@ export function createGotoLinePrompt(options: GotoLinePromptOptions): GotoLinePr
       opened = true;
       // 层栈登记与开合同源（change fix-escape-overlay-close-oct24）：关闭那一侧的注销在
       // dismiss()——四条关闭路径（Enter / ⌃G / 失焦 / 兜底）都经过它。
-      registerEscapeLayer("goto-line", () => close());
+      registerEscapeLayer("goto-line", () => close(), "popup", "editor");
       // 预填当前行号并全选：键入即替换（Emacs minibuffer 的默认值同款，「我现在第几行」也是
       // 这一下按出来的读数）。
       input.focus();

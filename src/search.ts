@@ -249,7 +249,7 @@ export function openSearch(view: EditorView): void {
   openSearchPanel(view);
   // 层栈登记与开合同源（change fix-escape-overlay-close-oct24）：关闭那一侧的注销在
   // closeSearch——Esc / ⌃G / × 三条关闭路径都经过它。
-  registerEscapeLayer("search", () => closeSearch(view));
+  registerEscapeLayer("search", () => closeSearch(view), "popup", "editor");
 }
 
 /** 关闭 panel 并把焦点交还编辑器（Esc / ⌃G / × 的落点）。

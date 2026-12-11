@@ -12,6 +12,7 @@ import {
   createEscapeRouter,
   escapeDisposition,
   installEscapeRouter,
+  focusPaneOf,
   quitDisposition,
   type EscapeKeyEvent,
   type EscapeLayer,
@@ -545,4 +546,85 @@ test("quitTop：同样跳过 pane 层，关最上面的非 pane 层", () => {
   assert.equal(router.quitTop(), true);
   assert.deepEqual([a.closes, pane.closes], [1, 0]);
   assert.equal(router.quitTop(), false);
+});
+
+// ---------------------------------------------------------------------------
+// ⌃G 只作用于焦点所在 pane 的浮层（评审 r1-delta P3-A）：层带 owner（editor / harness / global），
+// 焦点所在 pane 取自事件目标。永远不关别的 pane 的浮层。
+// ---------------------------------------------------------------------------
+
+/** 目标在 harness pane 内 / 不在（`closest` 的字面替身）。 */
+function target(inHarness: boolean): EscapeKeyEvent["target"] {
+  return { closest: (selector: string) => (inHarness && selector.includes("harness") ? {} : null) } as unknown as EscapeKeyEvent["target"];
+}
+const owned = (id: string, owner: "editor" | "harness" | "global", kind: "popup" | "pane" = "popup") => {
+  const l = layer(id);
+  return Object.assign(l, { owner, kind });
+};
+
+test("focusPaneOf：事件目标在带 data-lumir-pane=harness 的祖先里即 harness，否则 other；无目标 / 无 closest 也是 other", () => {
+  assert.equal(focusPaneOf(target(true)), "harness");
+  assert.equal(focusPaneOf(target(false)), "other");
+  assert.equal(focusPaneOf(null), "other");
+  assert.equal(focusPaneOf({}), "other");
+});
+
+test("G4：查找（editor 层）开着、再开 harness 面板，焦点在 composer（harness）时 ⌃G 不关查找、不消费", () => {
+  const router = createEscapeRouter();
+  const search = owned("search", "editor");
+  const pane = owned("pane", "harness", "pane");
+  router.push(search);
+  router.push(pane);
+  const event = ctrlG({ target: target(true) });
+  assert.equal(router.handle(event), false);
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(search.closes, 0, "不关别的 pane 的浮层");
+  assert.equal(router.quitTop("harness"), false);
+});
+
+test("P3-2 仍成立：焦点在查找输入框里（不在 harness pane），⌃G 关查找（跳过栈顶的 pane 层）", () => {
+  const router = createEscapeRouter();
+  const search = owned("search", "editor");
+  router.push(search);
+  router.push(owned("pane", "harness", "pane"));
+  assert.equal(router.handle(ctrlG({ target: target(false) })), true);
+  assert.equal(search.closes, 1);
+});
+
+test("焦点在 harness pane：关 harness 层，不关 editor 层；焦点在别处：关 editor / global 层，不关 harness 层", () => {
+  const router = createEscapeRouter();
+  const search = owned("search", "editor");
+  const quick = owned("quick-open", "global");
+  const perm = owned("perm", "harness");
+  router.push(search);
+  router.push(quick);
+  router.push(perm);
+  // 焦点在编辑器：栈顶的 perm 是 harness 的，跳过；最上面可关的是 quick（global）
+  assert.equal(router.handle(ctrlG({ target: target(false) })), true);
+  assert.deepEqual([search.closes, quick.closes, perm.closes], [0, 1, 0]);
+  // 焦点在 harness：关 perm
+  assert.equal(router.handle(ctrlG({ target: target(true) })), true);
+  assert.deepEqual([search.closes, quick.closes, perm.closes], [0, 1, 1]);
+  // 焦点在 harness：只剩 search（editor 层），不关
+  assert.equal(router.handle(ctrlG({ target: target(true) })), false);
+  assert.equal(search.closes, 0);
+  // 焦点在编辑器：关 search
+  assert.equal(router.handle(ctrlG({ target: target(false) })), true);
+  assert.equal(search.closes, 1);
+});
+
+test("没有 owner 的层（缺省 global）不受 pane 限制——旧用例口径不变", () => {
+  const router = createEscapeRouter();
+  const a = layer("a");
+  router.push(a);
+  assert.equal(router.handle(ctrlG({ target: target(true) })), true);
+  assert.equal(a.closes, 1);
+});
+
+test("Esc 不受 owner 约束（只关栈顶，既有语义）", () => {
+  const router = createEscapeRouter();
+  const search = owned("search", "editor");
+  router.push(search);
+  assert.equal(router.handle(keyEvent({ target: target(true) })), true);
+  assert.equal(search.closes, 1);
 });

@@ -165,6 +165,23 @@ for (const entry of POPUP_REGISTRY) {
     test(`[${entry.kind}] ${entry.id}：Enter 执行登记的主动作（${entry.enter ?? ""}）`, async ({ page }) => {
       await opener.prepare(page);
       await opener.open(page);
+      if (opener.selectsOnEnter === true) {
+        // 打开即持焦于当前项，Enter 当前项是空操作、没有区分度（评审 r1-delta P3-B）：先 ↓ 移到另一项，Enter 之后它必须成为选中项。
+        await page.keyboard.press("ArrowDown");
+        const focused = await page.evaluate(() => {
+          const a = document.activeElement as HTMLElement | null;
+          return a === null ? null : { seg: a.dataset.seg ?? "", id: a.dataset.id ?? "", checked: a.getAttribute("aria-checked") };
+        });
+        expect(focused, "↓ 之后焦点在另一项上").not.toBeNull();
+        expect(focused!.checked, "该项原先不是选中项").toBe("false");
+        await page.keyboard.press("Enter");
+        await expect(
+          page.locator(`${opener.items}[data-seg="${focused!.seg}"][data-id="${focused!.id}"]`),
+          "Enter 之后被聚焦的那一项成为选中项（写回成功、重建后仍是它）",
+        ).toHaveAttribute("aria-checked", "true");
+        expect(await isOpen(page, opener), "选定不自动关").toBe(true);
+        return;
+      }
       await page.keyboard.press("Enter");
       await page.waitForTimeout(250);
       expect(await isOpen(page, opener), opener.staysOpenAfterEnter ? "Enter 之后浮层按登记保持打开" : "Enter 执行后浮层关闭").toBe(
@@ -333,4 +350,39 @@ test("[pane] 查找面板先于 harness 面板打开：焦点在查找输入框�
   await page.keyboard.press("Control+g");
   await expect.poll(() => page.locator(search.root).first().isVisible(), { message: "⌃G 关查找（跳过栈顶的 pane 层）" }).toBe(false);
   await expect(page.locator(".lumir-harness"), "pane 不被 ⌃G 收起").toBeVisible();
+});
+
+test("[pane] G4：先开查找、再开 harness 面板，焦点在 composer 里按 ⌃G 不得关编辑器的查找（⌃G 只作用于焦点所在 pane）", async ({ page }) => {
+  await boot(page, { harness: true });
+  await focusEditor(page);
+  await page.keyboard.press("Meta+f");
+  const search = OPENERS["search"] as Opener;
+  await page.locator(search.root).first().waitFor({ state: "visible" });
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await page.keyboard.press("Control+g");
+  await page.waitForTimeout(150);
+  expect(await page.locator(search.root).first().isVisible(), "焦点在 harness pane：⌃G 不关编辑器的查找").toBe(true);
+  await expect(page.locator(".lumir-harness"), "也不收 harness 面板").toBeVisible();
+  // 焦点回到查找输入框：⌃G 关查找（评审 r1 P3-2 仍成立）
+  await page.locator(search.root).first().locator("input").first().focus();
+  await page.keyboard.press("Control+g");
+  await expect.poll(() => page.locator(search.root).first().isVisible()).toBe(false);
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+});
+
+test("[pane] 焦点在编辑器：⌃G 不关 harness 的浮层（hover 提示 / 菜单属于 harness pane）", async ({ page }) => {
+  await boot(page, { harness: true });
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await focusEditor(page);
+  await page.locator(".lumir-hp-ctx").hover();
+  await page.locator(".lumir-hp-ctxpop").waitFor({ state: "visible" });
+  await page.keyboard.press("Control+g");
+  await page.waitForTimeout(150);
+  expect(await page.locator(".lumir-hp-ctxpop").isVisible(), "别的 pane 的浮层不被关").toBe(true);
+  // Esc 仍然只看层栈、关栈顶（既有语义）
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lumir-hp-ctxpop")).toBeHidden();
 });
