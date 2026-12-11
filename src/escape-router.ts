@@ -22,7 +22,8 @@
 // 同一层栈、同一准入（组合期、已消费让路、同一个 `isImeKeydown`）、同一个关闭函数（层登记时的
 // `close`）。只有两处差别：① **pane 层**（harness 面板本体）登记时带 `kind: "pane"`，`⌃G` 不响应它
 // （composer 里按 `⌃G` 不应收起整个面板），并且**跳过它**去关栈里最上面的非 pane 层；② 栈里没有非 pane 层时
-// `⌃G` **不消费**——它保持既有归属（`editor.keyboard-quit` 等），而 Esc 在无层时消费（裁决 B）。
+// `⌃G` **不消费**——它保持既有归属（`editor.keyboard-quit` 等），而 Esc 在无层时消费（裁决 B）。第三处约束是**归属**：
+// `⌃G` 只关焦点所在 pane 与 global 的层（层的 `owner`、`focusPaneOf`），永远不关别的 pane 的浮层；Esc 不看归属。
 //
 // 不变量（E1–E4，design §1）：一次 Escape 只关最上层；关层后焦点回还由各层的 `close` 负责；任何
 // 焦点位置下 Escape 都不得产生窗口关闭请求或退出应用；无层时不新增任何**产品动作**——兜底只
