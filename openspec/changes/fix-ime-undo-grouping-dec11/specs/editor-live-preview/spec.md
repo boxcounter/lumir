@@ -1,43 +1,43 @@
 # editor-live-preview 增量规格
 
-> 起草注记（非规格正文）：本 change 复用 `propose-table-selection-shape-dec09` 的会话感知机制（session-aware
-> joinToEvent / per-session marker / composition settle），把「一段 IME 组合 = 一个撤销步」的收口从 cell 矩形
-> 扩展到全部线性文本。列表 marker 规则（329fda90）不改写，仍由「列表内容起点输入的跨层一致性」requirement 持有；
-> 本 requirement 只陈述可观察的撤销分组合同，机制复用与依赖见 design.md。
+> 起草注记（非规格正文）：本 change 修 WKWebView 下普通文本 IME 组合的撤销分组缺陷。撤销命令本身
+> 的空步跳过条款见 keymap-commands 的同名 delta；本文件放组合侧的合同——组合不并入无关步骤、
+> 非空选区上组合后取消恢复、中文接拉丁键入的分组、不经组合的整句插入，以及列表 marker 规则的保持。
+> 机制不再复用 table-selection change 的会话（见 design.md §2），无 compositionstart 派发。
 
 ## ADDED Requirements
 
-### Requirement: 普通文本的 IME 组合撤销分组
+### Requirement: IME 组合与键入的撤销分组
 
-任意可编辑线性文本上下文（普通段落、列表、代码、表格单 cell）中，一段完整 IME 组合（含组合更新、组合中删除与组合提交）SHALL 是**一个**撤销步：一次 ⌘Z 恢复组合前文档与选区，一次 ⌘⇧Z 恢复组合后状态。组合提交 MUST NOT 产生空撤销步——撤销栈 MUST NOT 出现「本次 ⌘Z 不改文档」的空事件（WKWebView 拼音提交的既有缺陷：组合事件在 `deleteCompositionText` 之后变空，`insertFromComposition` 因此另起事件）。
+组合的首拍回读若在 compositionend 之后到达、被标为精确的 `input.type.compose`（不带 `.start`，即 CM 在 compositionend 清掉 `compositionFirstChange` 后、50ms 窗口内回读的首拍），系统 SHALL 把它改标为组合首拍（`input.type.compose.start`），使其按「`compose.start` 不与前一普通输入并组」的既有规则（329fda90）另起事件，MUST NOT 因 `@codemirror/commands` 6.11.1 dist L507 对精确 `input.type.compose` 的无条件并入而合并进早于本次组合的无关撤销步。改标 MUST 只作用于「本次组合还没有任何 `.start` 回读」的那一拍，其余组合拍保留既有组内合并；改标 MUST 保留原事务的 effects 与 annotations（含 `Transaction.time` 与组合标志 `setComposing`）。
 
-组合以空串结束（取消）时 SHALL 不留撤销步：撤销栈深度回到组合前，文档与选区回到组合前，随后的 ⌘Z 撤的是组合前的那一步用户编辑。
+在非空线性选区上开始组合（选区被替换为 marked text）、随后取消（Esc，无提交文本）时，文档与选区 SHALL 回到组合前——被替换的选区文本 SHALL 恢复。判据 SHALL 是「本次组合没有提交任何文本」，而非「组合净改动为空」（后者把选区替换本身也算进净改动、会把取消误判为提交）。
 
-组合 MUST NOT 并入早于本次组合的无关撤销步：组合回读 MUST NOT 因 userEvent 恰好是精确的 `input.type.compose`（compositionend 之后到达、不带 `.start`）而无视时间与相邻性并入任意前一个事件。
+IME 组合提交后紧接的拉丁键入：若在分组窗口内且位置相邻，SHALL 与提交并组为一步（原生 macOS 的连续键入 coalescing 口径）；有光标移动 / 选区变化等离散动作打断时，为两步。
 
-普通拉丁键入（非组合的 `insertText`）的撤销分组 SHALL 不变：本次组合会话 MUST NOT 影响不含组合事件的普通键入的分组粒度。
+不经 composition 的整句插入（`insertText` / `insertReplacementText`，如听写、整句上屏输入法）SHALL 是一个撤销步，不开启组合会话，分组与现状相同。
 
-`input.type.compose.start` MUST NOT 因与前一笔普通输入时间相邻而并入同一历史事件（列表 marker 规则，329fda90）。本 requirement 复用同一会话机制但 MUST NOT 改写该规则：普通组合仍不与刚键入的列表 marker 并组。
-
-#### Scenario: 普通段落拼音提交一次撤销
-
-- **WHEN** 在普通段落先键入 `abc`，再用中文输入法（拼音）组合输入并提交 `是`
-- **THEN** `abc` 与 `是` 各是一个撤销步：第一次 ⌘Z 回到 `abc`（删掉 `是`），第二次 ⌘Z 回到键入前；中间 MUST NOT 出现「⌘Z 但文档不变」的空撤销步
-
-#### Scenario: 取消不留撤销步
-
-- **WHEN** 在普通段落组合输入 `s`、`h`、`i` 后按 Esc 取消（未提交）
-- **THEN** 文档与选区回到组合前，撤销栈深度与组合前相同（取消不新增撤销步）；随后的 ⌘Z 撤的是组合前的那一步用户编辑，不是本次取消
+`input.type.compose.start` MUST NOT 因与前一笔普通输入时间相邻而并入同一历史事件（列表 marker 规则，329fda90；本 requirement 不改写该规则，普通组合仍不与刚键入的列表 marker 并组，条款仍由「列表内容起点输入的跨层一致性」requirement 持有）。
 
 #### Scenario: 组合不并入更早的无关步骤
 
-- **WHEN** 键入一段普通文本后间隔较长时间（超过 CM 分组窗口），开始一次只产生最终提交回读的组合——其首拍回读落在 compositionend 之后、被标为精确 `input.type.compose`——并提交
-- **THEN** 该组合是独立的一个撤销步：一次 ⌘Z 只撤掉本次组合，MUST NOT 连同更早那段无关文本一起撤掉
+- **WHEN** 键入一段普通文本并停顿（超过 CM 分组窗口），随后开始一次提交（其间没有带 `.start` 的 marked text 回读、最终文本回读落在 compositionend 之后），再按一次 ⌘Z
+- **THEN** 该次组合是独立的一个撤销步：一次 ⌘Z 只撤掉本次组合、MUST NOT 连同更早那段无关文本一起撤掉
 
-#### Scenario: 普通拉丁键入分组不变
+#### Scenario: 非空选区上组合后取消恢复被替换文本
 
-- **WHEN** 在普通段落用拉丁字符连续键入一段文本（非 IME 组合路径）
-- **THEN** 撤销分组粒度与本 change 之前逐值相同（同一段连续键入在 CM 分组窗口内并成一组、间隔超过窗口则分开），MUST NOT 因新增组合会话机制而改变
+- **WHEN** 选中一个词后开始中文组合输入，随后按 Esc 取消（未提交任何候选）
+- **THEN** 文档与选区回到组合前：被替换的词 SHALL 恢复（MUST NOT 被静默删掉）
+
+#### Scenario: 中文之后紧接拉丁键入的分组
+
+- **WHEN** 中文组合提交一个词后，立即（分组窗口内、无光标移动）键入拉丁字符
+- **THEN** 该拉丁键入与前面的提交并组为一步（一次 ⌘Z 同时撤掉）；若提交与拉丁键入之间有光标移动 / 选区变化，则为两步
+
+#### Scenario: 不经组合的整句插入是一个撤销步
+
+- **WHEN** 输入法 / 听写以整句 `insertText`（非 composition）插入一段文本
+- **THEN** 该插入是一个撤销步（一次 ⌘Z 撤掉整句），分组与本 change 之前逐值相同，不开启组合会话
 
 #### Scenario: 列表 marker 规则保持
 

@@ -6,45 +6,42 @@
 
 ## Why
 
-WKWebView 下每次普通拼音提交都会在撤销栈里留下一个**空撤销步**：组合事件在 `deleteCompositionText` 之后变空（首拍 marked text 被删回零），随后 `insertFromComposition` 因 `@codemirror/commands` 6.11.1 dist L501 的 `!lastEvent.changes.empty` 前置判据而另起一个新事件。于是打中文后每隔一次 ⌘Z 都不做事——第二次 ⌘Z 是不改文档的空操作。
+WKWebView 下每次普通拼音提交都会在撤销栈里留下一个**空撤销步**：组合事件在 `deleteCompositionText` 之后变空（首拍 marked text 被删回零），随后 `insertFromComposition` 因 `@codemirror/commands` 6.11.1 dist L501 的 `!lastEvent.changes.empty` 前置判据而另起一个新事件。于是打中文后每隔一次 ⌘Z 都不做事。真机 trace `rect-ime-p1-commit.jsonl` t=17449 的 undo 事务 `doc:false, changes:[]` 就是这个空步；评审实验 E 在 EditorState 层按同序复现普通段落（`abc:2 s:3 … delMarked:3(空) 是:4`）。
 
-真机 trace 证据：`rect-ime-p1-commit.jsonl` 里 t=17449 的 undo 事务 `doc:false, changes:[]` 就是这个空撤销步（矩形组合提交后的现场；同一合并机理在普通段落同样成立）。评审实验 E 在 EditorState + history 层按 trace 事务序复现普通段落：`abc:2 s:3 … delMarked:3(空) 是:4`，undo 序列第二步是空操作。
+另有一个潜在缺陷 F：组合回读若恰好落在 compositionend 之后（`compositionFirstChange` 已被 view L5334 清空），被标成精确的 `input.type.compose`（不带 `.start`），CM dist L507 对此**无视时间与相邻性**并入任意前一个事件——实验 F 里 10 分钟前的 `abc` 被一次 ⌘Z 一起撤掉。此路径在 WKWebView 上是否出现尚未原生验证。
 
-另有一个相关潜在缺陷 F：组合回读若恰好落在 compositionend 之后（`compositionFirstChange` 已被 view 清空），会被标成精确的 `input.type.compose`（不带 `.start`），CM dist L507 对此**无视时间与相邻性**并入任意前一个事件——实验 F 里 10 分钟前的 `abc` 被一次 ⌘Z 一起撤掉。此路径在 WKWebView 上是否出现尚未原生验证（评审记为 run F）。
-
-Alex 2026-12-11 裁决「修」此 master 缺陷。相关机制正在 `impl-table-selection-shape-dec10` 分支上构建（会话感知 joinToEvent / per-session marker / composition settle），本 change 复用该机制而不是另造一套。
-
-证据索引：native trace `…/.local/acceptance/2026-12-11-table-selection-native/266g-run2/traces/rect-ime-p1-commit.jsonl`；实验 E/F `…/.local/reviews/impl-table-selection-shape-dec10/probes/zz-ds14-history-exp.mjs` 与 `.out.txt`；设计评审 `…/.local/reviews/impl-table-selection-shape-dec10/design-review-s14.md`（DS14-P2-4 把 E/F 划为该 change 范围外并建议另立项）。
+Alex 2026-12-11 裁决「修」此 master 缺陷。评审 r1 否掉「复用矩形会话」的实现路线（每词退路重放、compositionstart 派发撞 wikilink 合同），本修订改为命令层 + 组合首拍改标，见 design.md。
 
 ## What Changes
 
-把「一段 IME 组合 = 一个撤销步」的收口从 cell 矩形扩展到**全部线性文本**（普通段落、列表、代码、单 cell），合同逐条如下（对应 specs 增量的一条 ADDED requirement）：
+1. **撤销 / 重做跳过空步**（`keymap-commands`「撤销与重做」MODIFIED）：撤销 / 重做命令遇到「应用后不改变文档」的历史条目（空 ChangeSet）时继续弹下一条，直到真正改变文档或栈耗尽。每次 ⌘Z / ⌘⇧Z 必有可见变化，MUST NOT 出现空步；纯选区条目仍不可撤（与原生 macOS 一致）。作用于 md 与 code 两种模式，每击零开销（只在 ⌘Z / ⌘⇧Z 时执行）。这一条直接消掉 E，也消掉取消后 ⌘⇧Z 的空步。
+2. **组合不并入无关步骤**（`editor-live-preview` ADDED）：组合首拍若以精确 `input.type.compose`（无 `.start`）到达，改标为 `.start`，由 329fda90 规则另起事件，不再被 L507 并入早于本次组合的无关步骤。改标只作用于「本次组合还没有任何 `.start` 回读」的那一拍，并保留原事务的 effects / annotations。
+3. **非空选区上组合后取消恢复被替换文本**（`editor-live-preview` ADDED）：选中一个词再打拼音、按 Esc 取消时，文档与选区回到组合前（词恢复）。判据是「本次组合没有提交任何文本」，而非「组合净改动为空」。
+4. **中文之后紧接拉丁键入的分组**（`editor-live-preview` ADDED）：按原生 macOS（TextEdit）连续键入 coalescing 口径——窗口内、位置相邻时并组为一步，有光标移动 / 选区变化打断时为两步。
+5. **不经组合的整句插入**（`editor-live-preview` ADDED）：`insertText` / `insertReplacementText`（听写、Chatterfly 整句上屏）是一个撤销步，不开启组合会话，分组与现状相同。
 
-1. **一次提交一个撤销步，无空撤销步**：一段完整组合（含组合更新、组合中删除与组合提交）SHALL 是一个撤销步；一次 ⌘Z 恢复组合前文档与选区，MUST NOT 产生「本次 ⌘Z 不改文档」的空撤销步。
-2. **取消不留步**：组合以空串结束（取消）时 SHALL 不留撤销步，撤销栈深度与文档、选区都回到组合前。
-3. **组合不并入更早的无关步骤**：组合回读 MUST NOT 因 userEvent 恰为精确的 `input.type.compose` 而无视时间与相邻性并入任意前一个事件。
-4. **普通拉丁键入分组不变**：非组合的 `insertText` 键入 SHALL 保持既有分组粒度，MUST NOT 因新增组合会话机制而改变。
-5. **列表 marker 规则保持**（commit 329fda90）：`input.type.compose.start` MUST NOT 因与前一笔普通输入时间相邻而并入同一历史事件——普通组合仍不与刚键入的列表 marker 并组。
-
-实现上**复用** `propose-table-selection-shape-dec09` 的会话感知机制（`src/ime-collapse-session.ts` 的会话 StateField、`sessionJoinToEvent`、`settleImeCollapse`、per-session marker、`composition-settle.ts`），只把会话开启条件从「非线性选区」放宽到「全部组合」，并把线性会话（无收拢垫底）的精确 `input.type.compose` 回读改标以绕开 L507 的无条件并入。**本 change 依赖该 change 先落地**（共享 joinToEvent / settle / marker 代码），不另建第二套机制。
+**不再复用** `propose-table-selection-shape-dec09` 的会话机制（session / joinToEvent / settle / marker），也不在 compositionstart 派发任何事务。
 
 ## Non-goals
 
-- 不改撤销/重做的键位绑定、菜单路径与 dirty/保存链路（那是 `keymap-commands`「撤销与重做」requirement 既有内容）。
-- 不改 cell 矩形 / 组合形状上的组合撤销分组——那是 `propose-table-selection-shape-dec09` 的范围，本 change 只接线性文本。
-- 不做 Emacs 链式 undo，不动 CM history 的 `minDepth` / `newGroupDelay` 全局参数。
-- 不新增第二套 session / joinToEvent / settle 机制，不改写源文件格式（ADR 0003 §3）。
+- 不改撤销/重做的键位绑定、菜单路径与 dirty/保存链路（键位与菜单落点沿用「撤销与重做」既有条款，只改命令内部的弹栈行为）。
+- 不改 cell 矩形 / 组合形状上的组合撤销分组——那是 `propose-table-selection-shape-dec09` 的范围。
+- 不做 Emacs 链式 undo，不动 CM history 的 `minDepth` / `newGroupDelay` 全局参数，不改 L501 / L507（它们是 dist 内建行为）。
+- 不新增第二套会话机制，不改写源文件格式（ADR 0003 §3）。
 
 ## Impact
 
-- 影响的 specs：`editor-live-preview`（新增一条 requirement；列表 marker 规则仍由「列表内容起点输入的跨层一致性」requirement 持有，本 change 不改写它）。
-- 影响的代码/系统：`src/editor.ts` 的组合会话开启挂点与 `sessionJoinToEvent`、`src/ime-collapse-session.ts` 的 settle / 取消判定（复用并放宽会话开启条件）、组合回读的 userEvent 改标。
-- 关联约束：ADR 0002（history 扩展、性能合同）；ADR 0003 §3（不改写源文件）。
-- 依赖：`propose-table-selection-shape-dec09` 先落地（共享 joinToEvent / settle / marker 代码）。
+- 影响的 specs：`keymap-commands`（MODIFIED「撤销与重做」）、`editor-live-preview`（ADDED「IME 组合与键入的撤销分组」）。
+- 影响的代码/系统：撤销 / 重做命令实现（`keymap-commands` 落点与菜单共用同一命令）；组合首拍改标（编辑器组合生命周期 + 一个 transactionFilter）；非空选区取消恢复（组合结算回调）。
+- 关联约束：ADR 0002（history 扩展、性能合同——命令层方案对每次按键零开销）；ADR 0003 §3（不改写源文件）。
+- 依赖：**无**。新方案不复用 table-selection change 的 session / joinToEvent / settle 代码；F 改标复用 master 已存在的 329fda90 `joinToEvent` 规则（`src/editor.ts:2674-2677`，不改写）。与 table-selection change 的唯一接触点是 `composition-settle.ts` 的 consumer 类型联合（双方各加一个 consumer 字符串），属合并顺序层面的小改动，非语义依赖（见 design.md §9）。
 
 ## 待 Alex 裁决
 
-无。两个近裁决点都已由既有裁决覆盖：F（组合并入无关步骤）为「潜在、未经原生验证」的缺陷，Alex 2026-12-11 已裁决「修」且写进本 change 合同，不另设取舍；取消后 ⌘⇧Z 的语义沿用 table-selection change 已批准的「取消等价于撤销收拢」口径（线性取消无收拢，⌘⇧Z 只是 no-op，更无害）。
+无阻塞裁决点。两处行为口径按本修订明确：
+
+- **选区替换后取消**：本 change 定为「取消恢复被替换文本」（文档回到组合前），而非「删除选区算一个撤销步」——这是一处偏离 WKWebView 现状（评审 r1 探针观察到替换后取消不恢复）的产品取舍，按 lead 裁决写死。
+- **中文之后紧接拉丁键入**：按原生 macOS（TextEdit）连续键入 coalescing 口径（窗口内相邻则并组），送节点 1 时说明；原生侧以一次 TextEdit 对照验收复核（见 design.md §10）。
 
 ## 节点 2：归档记录（实现完成后填写）
 
