@@ -1182,18 +1182,32 @@ body {
 /* 旧 ≤1100px 的「侧栏降 204px」媒体查询随旧 token 一并删除（tokens 文档 §差距：响应式 204
    变体删除，窄窗口策略本版不定——已知边界写进 change 的非目标）。 */
 
-.lumir-toast,
-.toast-surface {
+/* 提示条堆叠容器（change propose-toast-stack-dec11）：每个 pane 的挂载元素里一个，所有提示条都进它，
+ * 纵向排列、新的在最下贴着原单条提示条的角落、旧的向上排，互不遮盖。
+ * 包含块 = 发起 pane 的挂载元素 `.editor-pane`（`position: relative`，M420）——容器的 bottom / right /
+ * max-width 沿用改前提示条自己的取值（定稿 .toast5：bottom 14、right 16、gap 8），因此只有一条时
+ * 几何与改前逐值相等（tests/visual/scenes/toast-stack-dec11.spec.ts 用「旧规则克隆」逐值核对）。
+ * 从 `.editor-pane` 到根的祖先链无 overflow 裁切者（O1/O3 结构上成立）；分栏时每个 pane 各一个容器
+ *（O4：提示条画在发起它的 pane 内）。
+ * `pointer-events: none`：空容器与容器的空白处不拦截鼠标，下面的正文照常可点；只有提示条本身接收点击。 */
+.lumir-toast-stack {
   position: absolute;
-  /* 定位包含块 = 发起 pane 的挂载元素 `.editor-pane`（`position: relative`，M420）——
-   * main.ts 的 toast 把浮条 append 到这个元素，不再挂整个编辑器列 `.pane-editor`：
-   * 分栏态下编辑器列的右下角是右 pane（可能是 harness），会把左 pane 的提示画到别人身上。
-   * 从 `.editor-pane` 到根的祖先链无 overflow 裁切者（O1/O3 结构上成立）。 */
-  /* 定稿 .toast5（index.html:745-755）：bottom 14、right 16、gap 8、12.5px。 */
   bottom: var(--sp-7);
   right: var(--sp-8);
-  /* 宽度相对**本 pane**（不再是整个编辑器列）：分栏态下长文案按 pane 宽换行。 */
+  /* 宽度相对**本 pane**：分栏态下长文案按 pane 宽换行。 */
   max-width: 70%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-4);
+  z-index: 10;
+  pointer-events: none;
+}
+.lumir-toast,
+.toast-surface {
+  /* 定位交给堆叠容器；提示条是容器里的普通 flex 子项（上限 = 容器宽）。 */
+  max-width: 100%;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: var(--sp-4);
@@ -1204,7 +1218,10 @@ body {
   border-radius: var(--r7);
   /* 浮出物 → 吃 v1.1 的 elevation 档（eink = none，黑底白字本身成立）。 */
   box-shadow: var(--shadow-raise);
-  z-index: 10;
+}
+/* 同文本合并的重复次数「×N」（纯文本，不依赖颜色；继承提示条的字色与将来的语气样式）。 */
+.toast-count {
+  flex: none;
 }
 /* 成功确认类 toast 的 ✓ 前缀（定稿 .toast5 .t5-check，index.html:755/1218）：
    语义口径——只标「用户动作已成功完成」的确认（M217 S14，tower 裁决 2026-09-25）。 */
@@ -2036,6 +2053,24 @@ body {
 }
 .cm-lp-table-cell-empty {
   min-block-size: 2em;
+}
+/* 空 cell 的 slot 空白是该格里可编辑的文本位置（editor-live-preview「空 cell 的编辑位置」）：MUST 保留空白、不折行。
+   首列数据格的 `white-space: nowrap`（上文 aria-colindex="1" 规则，特异度 0,4,0）会合并空白——WebKit 对可编辑子树不强制
+   preserve（Chromium 会，见上文 M217 读数注意），空白合并成零宽后光标无矩形可画（webkit-realua 实测：首列数据空 cell 不绘制
+   光标）。本规则特异度同为 0,4,0、排在其后，覆盖之；空 cell 没有可折的内容，pre 与 nowrap 的视觉相同。 */
+.cm-lp-table .cm-lp-table-row .cm-lp-table-cell.cm-lp-table-cell-empty {
+  white-space: pre;
+}
+/* 选区形状的整格着色（ADR 0009，change propose-table-selection-shape-dec09）：cell 矩形 / 整行吸附 /
+   被线性完整包住的表，选中态落在 cell 元素自身（含空 cell widget）。只用底色与内描边，MUST NOT 改
+   边框宽度、内边距与字形——按压 / 松开 / 撤销前后 cell 盒逐值不变（P5）。底色取编辑器选区带真源。 */
+.cm-lp-table-cell.cm-lp-table-cell-selected {
+  background-color: var(--sel-band);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+/* cell 内线性选区：只给选中的字形着色（表格行上不画线性选中带，见 src/selection-paint.ts）。 */
+.cm-lp-cell-text-selected {
+  background-color: var(--sel-band);
 }
 .cm-lp-table .cm-lp-table-separator {
   display: none;

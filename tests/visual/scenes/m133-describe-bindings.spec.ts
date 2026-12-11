@@ -320,10 +320,10 @@ test("作用域筛选：单选、即时、计数分母随筛选变化", async ({
     expect(badge).toBe("全局");
   }
 
-  // 编辑器档 +「滚动」：分母是筛选后的 16，不是全量命令总数。
+  // 编辑器档 +「滚动」：分母是筛选后的 20（change propose-table-selection-shape-dec09 起含四条 editor.table-extend-*），不是全量命令总数。
   await page.locator(".lumir-bindings-scope-button", { hasText: "编辑器" }).click();
   await input(page).fill("滚动");
-  await expect(page.locator(".lumir-bindings-count")).toHaveText("命中 6 / 16");
+  await expect(page.locator(".lumir-bindings-count")).toHaveText("命中 6 / 20");
   await expect(rows(page)).toHaveCount(6);
 
   // 文本档为空查询时按 22 条命令计数（4 组：移动与选择 / 扩选 / 删除 / kill-yank）；

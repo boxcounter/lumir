@@ -1,0 +1,41 @@
+## ADDED Requirements
+
+### Requirement: 可激活面的声明注册表与普查门禁
+
+「主动作与手势表」要求的逐面声明 SHALL 落在一份可执行的注册表里（`tests/unit/activatable-registry.test.ts` 的 `REGISTRY`，ADR 0010 Decision 6，Alex「原则要强制执行」）。每条登记 SHALL 是「面 × 元素类别」，并声明：
+
+- **面**：受控词表中的一个面 id（初始为：编辑器正文、vault 外只读文档、frontmatter 属性盒、表格全屏快照、代码块全屏、harness 正文、harness 工具卡片、harness 图片卡、harness 块全屏、摘录引用卡片）；
+- **元素选择器**：该类元素在该面上的 CSS 选择器；
+- **七种手势的结果**：普通点击、`⌘`-点击、`⌘⏎`、`Enter`、`⌥⏎`、`⌃`-点击、拖拽，取值来自受控词表（跟随当前标签 / 新标签 / 已开切到否则新标签 / 弹出链接菜单 / 直接打开 / 查看 / 跳回 / 文件树定位 / 提示 / 进入编辑 / 不激活）；
+- **hover 外观**：不按修饰键、按住 `⌘`、按住 `⌃` 三态下的光标；
+- **是否编辑优先**；
+- **测试指针**：至少一个当下存在的视觉场景或真机场景路径。
+
+「本面没有可激活元素」SHALL 登记为该面的一条空声明（代码块全屏、frontmatter 属性盒属此类），MUST NOT 以不登记代替。
+
+判据 SHALL 分两层，都进门禁：
+
+1. **注册表层**（单测，随 `scripts/gate.sh quick` 的 `unit-tests` 与 CI 的前端单测执行）：静态扫描 `src/preview/theme.ts`、`src/style.css`、`src/harness-panel.css` 中**内容类名前缀**（注册表头部列出，如 `cm-lp-`、`lumir-hp-link`、`lumir-hp-pathlink`、`lumir-hp-qc-`、`lumir-table-fs-snapshot`）下声明 `cursor` 为 `pointer` 或 `zoom-in` 的选择器，每一个 MUST 对应一条登记；登记的选择器在这些文件里找不到（改名 / 删除后的僵尸条目）MUST 判红；测试指针路径不存在 MUST 判红；声明值不在受控词表内 MUST 判红。照 `tests/unit/replace-widget-registry.test.ts` 与 `tests/unit/scrollbar-registry.test.ts` 的双向对账先例，并在文件末尾为每条判据各造一个必须判红的反向输入。
+2. **普查层**（视觉场景 `tests/visual/scenes/activatable-census.spec.ts`，chromium + 视觉桩，属结构 / 计算属性断言，CI 的 `visual.yml` 结构层与本地 `scripts/gate.sh visual` 都执行）：为每个登记面装一份合成 fixture 并进入该面，遍历该面内容根下全部元素，计算 `cursor` 为 `pointer` 或 `zoom-in` 的元素 MUST 命中某条登记的选择器；对每条登记，按声明执行普通点击与 `⌘`-点击，用桩记录（`open_external_url`、`link_open_path`、`link_resolve_note`、打开文件、放大遮罩、链接菜单在场）核对结果与声明一致；声明可激活的元素 MUST 显示手形，声明不激活的元素 MUST NOT 显示手形；空声明的面内 MUST 没有任何手形元素。
+
+注册表只分配责任，MUST NOT 成为第二套运行时分派：运行时行为仍只由各面的既有实现与 `src/link-follow.ts` 承担。新增或修改一个会呈现可激活元素的面 SHALL 在同一变更内先登记、再实现。WKWebView 独有的光标现象（如按住 `⌘` 时的光标）不在本门禁的判定面内，由 `align-link-activation-dec11` 的真机截图场景与 Alex 手感验收承担。
+
+#### Scenario: 未登记的手形元素判红
+
+- **WHEN** 在某个内容面新增一种带 `cursor: pointer` 的元素，却没有在注册表登记
+- **THEN** 注册表单测（静态层）或普查场景（运行时层）至少一处判红，并指出该选择器或元素
+
+#### Scenario: 手形却点击无效判红
+
+- **WHEN** 把某登记面的委托监听去掉，使一个手形元素点击后不产生任何声明的结果
+- **THEN** 普查场景判红并指出该面与元素类别
+
+#### Scenario: 僵尸登记判红
+
+- **WHEN** 注册表里有一条登记，其选择器在被扫的样式文件里已不存在，或其测试指针路径不存在
+- **THEN** 注册表单测判红
+
+#### Scenario: 空声明的面没有手形元素
+
+- **WHEN** 打开一个围栏代码块的全屏遮罩，其中代码文本含 `https://example.invalid/in-code`
+- **THEN** 遮罩内容根下没有计算 `cursor` 为 `pointer` 或 `zoom-in` 的元素，与注册表中代码块全屏的空声明一致

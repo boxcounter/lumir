@@ -1213,8 +1213,8 @@ export function checkScenario(scenario) {
       if (step.surface !== "table" && step.surface !== "codeblock") {
         push(`${at} do=fsScrollOrigin 的 surface 只能是 table / codeblock`);
       }
-      if (step.moved !== undefined && typeof step.moved !== "boolean") {
-        push(`${at} do=fsScrollOrigin 的 moved 需要布尔`);
+      if (step.moved !== undefined && !["x", "y"].includes(step.moved)) {
+        push(`${at} do=fsScrollOrigin 的 moved 只能是 "x" / "y"`);
       }
     }
     if (step.do === "editorWitness") {
@@ -5468,7 +5468,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       const surface = step.surface;
-      const moved = step.moved === true;
+      const moved = step.moved; // "x" | "y" | undefined（undefined = 断言原点）
       await waitFsScrollReady(10_000);
       const { sample } = await takeFsScrollSnapshot(20_000);
       const key = surface === "codeblock" ? "codeBlockFsPanel" : "tableFsPanel";
@@ -5484,11 +5484,13 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       const atOrigin = panel.scrollLeft === 0 && panel.scrollTop === 0;
-      if (moved) {
-        if (atOrigin) {
-          throw new StepError(
-            `fsScrollOrigin ${surface} 期望已滚离原点，但仍在原点（scrollLeft=${panel.scrollLeft} scrollTop=${panel.scrollTop}）。`,
-          );
+      if (moved === "x") {
+        if (panel.scrollLeft <= 0) {
+          throw new StepError(`fsScrollOrigin ${surface} 期望横向滚离原点，但 scrollLeft=${panel.scrollLeft}。`);
+        }
+      } else if (moved === "y") {
+        if (panel.scrollTop <= 0) {
+          throw new StepError(`fsScrollOrigin ${surface} 期望纵向滚离原点，但 scrollTop=${panel.scrollTop}。`);
         }
       } else if (!atOrigin) {
         throw new StepError(

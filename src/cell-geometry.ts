@@ -36,6 +36,11 @@ export interface CellClamp {
  *  不扫全文档、不扫所有表，保持既有视口 / 行级查询边界；`cellClamp` 也因此不会把渲染层
  *  已降级的大表当成 grid（否则同表「渲染降级、Enter 却导航」）。 */
 function verifiedGridTables(state: EditorState, from: number, to: number): TableModel[] {
+  return gridTablesInRange(state, from, to);
+}
+
+/** 与区间相交、矩形且未降级的 grid 表（经完整区间复核降级态，见上）；选区绘制按视口取表用。 */
+export function gridTablesInRange(state: EditorState, from: number, to: number): TableModel[] {
   const tree = ensureSyntaxTree(state, to, 25) ?? syntaxTree(state);
   const source = (s: number, e: number): string => state.doc.sliceString(s, e);
   const candidates = findTables(source, state.doc.length, tree, from, Math.max(from, to));
@@ -79,7 +84,7 @@ export function cellContentRange(state: EditorState, cell: { from: number; to: n
  *  起算，行首的 `>` 前缀落在节点范围之外；caret 停在同一条表行的引用前缀上时，按点查会
  *  漏掉整张表。行区间与 Table 区间相交即算表块（不要求 caret 落在 Table 节点内），移动
  *  落点仍由 `cellClamp` 的 cell 归属决定。 */
-function gridTableOnLine(state: EditorState, pos: number): TableModel | null {
+export function gridTableOnLine(state: EditorState, pos: number): TableModel | null {
   const line = state.doc.lineAt(pos);
   const tables = verifiedGridTables(state, line.from, line.to);
   return tables.find((t) => t.from <= line.to && t.to >= line.from) ?? null;

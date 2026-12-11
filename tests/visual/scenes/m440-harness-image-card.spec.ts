@@ -10,8 +10,8 @@ const PROVIDERS = standardProviders();
 //
 //   1. **composer 态**：粘贴（合成 ClipboardEvent + DataTransfer）→ 图片卡片——复用
 //      .lumir-hp-qcard 整族样式、**不画引号竖条**（无 .lumir-hp-qc-bar），元信息行
-//      **从文件名开始、无 `image ·` 前缀**（Alex 2026-10-10 裁决），缩略图经
-//      harness_read_image 字节可见，× 移除钮在场。
+//      `Image N · W×H`（编号 + 宽高，文件名不上屏；change propose-image-card-label-dec11），
+//      缩略图经 harness_read_image 字节可见，× 移除钮在场。
 //   2. **transcript 态**：快照里带 `<image …/>` 占位行的用户消息按原交错还原——无 ×、
 //      role=group 整卡（可访问名由缩略图按钮承担，D447；change add-harness-image-click-view-dec08）、
 //      缩略图可见、单击打开既有遮罩。
@@ -218,7 +218,7 @@ async function pasteImage(page: Page): Promise<void> {
   });
 }
 
-test("composer 态：粘贴图片 → 图片卡片（文件名起的元信息行、无竖条、缩略图、× 钮）", async ({
+test("composer 态：粘贴图片 → 图片卡片（Image N · W×H 元信息行、无竖条、缩略图、× 钮）", async ({
   page,
 }) => {
   await openPanel(page);
@@ -229,8 +229,8 @@ test("composer 态：粘贴图片 → 图片卡片（文件名起的元信息行
   // 复用 .lumir-hp-qcard 整族；不画引号竖条（显式视觉决定，design §8）。
   await expect(card).toHaveClass(/lumir-hp-qcard/);
   await expect(card.locator(".lumir-hp-qc-bar")).toHaveCount(0);
-  // 元信息行：从文件名开始、无 `image ·` 前缀、尺寸排在后面（落盘命令回传值）。
-  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`${WRITTEN.name} · ${WRITTEN.width}×${WRITTEN.height}`);
+  // 元信息行：`Image N · W×H`（编号 + 宽高，尺寸来自落盘命令回传值，文件名不上屏）。
+  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
   // 缩略图经读回命令渲染为 blob <img>（可见像素）。
   const img = card.locator(".lumir-hp-qc-img");
   await expect(img).toBeVisible();
@@ -251,8 +251,8 @@ test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名
   await expect(card).toHaveAttribute("role", "group");
   const thumb = card.locator(".lumir-hp-qc-thumb");
   await expect(thumb).toHaveAttribute("type", "button");
-  await expect(thumb).toHaveAccessibleName(`图片 1：${WRITTEN.name}`);
-  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`${WRITTEN.name} · ${WRITTEN.width}×${WRITTEN.height}`);
+  await expect(thumb).toHaveAccessibleName("Image 1");
+  await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
   await expect(card.locator(".lumir-hp-qc-img")).toBeVisible();
   // 交错顺序：图片卡片在问题段落之间。
   const body = page.locator(".lumir-hp-msg-user .lumir-hp-body");
@@ -320,7 +320,7 @@ test("放大查看：已加载缩略图单击开遮罩（同一 URL），Esc 后
   const composerCard = page.locator(".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard");
   const composerThumb = composerCard.locator(".lumir-hp-qc-thumb");
   await expect(composerThumb.locator(".lumir-hp-qc-img")).toBeVisible();
-  await expect(composerThumb).toHaveAccessibleName(`图片 1：${WRITTEN.name}`);
+  await expect(composerThumb).toHaveAccessibleName("Image 1");
   await composerThumb.click();
   await expect(overlay).toBeVisible();
   await page.keyboard.press("Escape");
@@ -398,8 +398,8 @@ test("加载失败态：读回失败 → 可见占位（.is-broken，无零高�
   const thumb = card.locator(".lumir-hp-qc-thumb");
   await expect(thumb).toHaveClass(/is-broken/);
   await expect(thumb).toBeVisible();
-  // 无尺寸（桩回 8×8 有尺寸……此桩给了 8×8）——元信息行仍从文件名开始。
-  await expect(card.locator(".lumir-hp-qc-src")).toContainText("pasted-aaaaaaaaaaaaaaaa.webp");
+  // 元信息行是编号 + 宽高（8×8 来自写盘桩回值；文件名不上屏）。
+  await expect(card.locator(".lumir-hp-qc-src")).toHaveText("Image 1 · 8×8");
 
 });
 

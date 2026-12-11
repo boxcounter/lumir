@@ -112,14 +112,7 @@ steps:
         ax: { has: '/local-lab, Compatible endpoint \(OpenAI / Anthropic\), Missing base URL/' }
       - label: 尚缺 Base URL（generic 预设的前置条件，状态行给出缺口）
         ax: { has: "Missing base URL" }
-
-  - name: 展开「高级 · 预设 / Base URL / Wire 方言」段（Base URL 输入在折叠段内）
-    do: click
-    target: { name: "^▸ Advanced · preset / base URL / wire API$" }
-    expect:
-      # WKWebView 不把 input 的 placeholder 暴露进 AX（现场实测：占位句读不到），因此判据
-      # 落在**字段的可访问名**上——它来自 label（D757「Base URL」）。
-      - label: 展开后 Base URL 输入在位
+      - label: Base URL 输入无需展开即在位（基础区，本 change 核心行为）
         ax: { has: "AXTextField (Base URL)" }
 
   - name: 填 Base URL——指向本机 9 端口（connection refused，不发任何外部请求）
