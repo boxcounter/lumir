@@ -184,7 +184,7 @@
       （`group6/6.1e-reverse-red-unit.txt`）；视觉四键 × 两引擎 `|  | d`，一次撤销还原
 - [x] 6.2 cell 内键入 / 粘贴的 `|` 转义
       `escapeCellValue`（`src/rect-edit.ts`，按结果源码判奇偶反斜杠）接进 cell 内折叠光标键入、cell 内线性选区替换、矩形键入 / 粘贴、cell 内粘贴与拖入。单测转义口径 + 视觉「键入 | 得 \|、先 \ 再 | 只得 \|」两引擎。
-      已知未覆盖：IME 组合提交的 `|`（组合期不改写事务，留待真机 N1–N4 一并观察）
+      已知限制（真机 N1–N4 后确认）：IME 组合提交的半角 `|` 不转义（组合期不改写事务；本 change 不改，登记为已知边界）
 - [x] 6.3 粘贴：HTML 表格 / TSV / 单值三种解析；单值写进每个被覆盖的格；块比矩形大（或 cell 内粘贴时超出表格）整次拒绝并提示
       （提示文案写明块与选区的行列数，进 `文案-Copy.md`）；图片粘贴在矩形上拒绝、不落盘；URL 当作格值、`pasteURLAsLink` 不作用于矩形；
       cell 内粘贴多行文字压平换行
@@ -196,9 +196,9 @@
 - [x] 6.4 复制 / 剪切：TSV（格值里的字面 Tab 换成空格）+ `<table>`（格内为 HTML 转义后的源码纯文本）；跨边界组合按源码顺序拼接
       `tableInputHandlers.copy / cut`：矩形 `text/plain` = TSV（`\|` 还原、字面 Tab 换空格）、`text/html` = 同形 `<table>`；组合按源码顺序拼接；剪切 = 复制 + 清空、一个撤销步，只读只复制。
       单测 `shapeClipboard` + 视觉「复制 / 剪切」两引擎
-- [x] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——**待原生终判**：266r 人工段 N1–N4 在实现完成后与 Alex 做一次真实输入法验收
+- [x] 6.5 IME 收拢（按 1.1 的探针结论落地：主路径，挂 `compositionstart` / keydown 229，回读之前收拢）——原生终判已过：266g 系统拼音 / 266i Chatterfly / 266h 全空 + 两行矩形（2026-12-11，`.local/acceptance/2026-12-11-table-selection-native-3/`）；提交后光标的 b328bafa 复核见 8.4
       `collapseShapeForComposition`（keydown 229 与 `compositionstart` 两个挂点，先于输入法取得插入点）：编辑核 `type ""` 收拢、`isolateHistory` 起新事件、`input.type.compose.start`，随后的 `input.type.compose`
-      按 CM history 口径并进同一撤销步；组合以空串结束且文档仍是收拢后的样子时 `undo` 撤回收拢。合成序列视觉两引擎（收拢落点、取消撤回）；**提交位置、收拢 + 提交一个撤销步、真实取消仍待 266r 人工段 N1–N4 与 Alex 的真实输入法终判**
+      按 CM history 口径并进同一撤销步；组合以空串结束且文档仍是收拢后的样子时 `undo` 撤回收拢。合成序列视觉两引擎（收拢落点、取消撤回）；提交位置、收拢 + 提交一个撤销步、真实取消由 266g / 266h / 266i 与 Alex 的真实输入法终判见证（见上）
 - [x] 6.5a 空 cell 的编辑位置（Alex 2026-12-10 真机现场：清空一格 / 单击空 cell 后光标整行高、停在格与下一格的分界；空 cell 里拼音组合的 marked text 进了相邻 cell）
       合同先行：delta「选区形状」新增「空 cell 的编辑位置」段 + 场景「空 cell 里的光标与 IME 组合留在该格」。实现：`src/preview/livePreview.ts` 的非零宽空 cell 改为 cell 自己的 mark（slot 空白留作格内文本，空态 = class `cm-lp-table-cell-empty` + 读屏名 D210），只有零宽 slot 保留插入点 `EmptyTableCellWidget`；`src/selection-shape.ts` 的 `cellEdgeCaretAssoc` / `caretAssocFix` + `src/selection-normalize.ts` 同事务与单独路径把停在 slot 两端的折叠光标朝格内关联（位置不变，组合期不动）；`src/style.css` 空 cell `white-space: pre`（WebKit 首列 nowrap 合并空白）。replace 注册表删去 `table-empty-cell`（该站点已不是 replace）。
       判据：`tests/visual/scenes/table-empty-cell-caret-dec10.spec.ts` 两引擎（生成器 24 个空 cell 样本：单击落点 + DOM 选区焦点在格内文本节点 + 光标矩形在格盒内且高 ≤ 行高；slot 闭区间逐位；合成组合 marked text 留格、提交落格；清空后续打；chromium CDP 真组合），实现前判红读数 `.local/reviews/impl-table-selection-shape-dec10/evidence/red-before-impl.txt`（marked text 落进第 2 列、光标高 29.25 / 33.25 px）；单测 `tests/unit/selection-normalize.test.ts` 的关联方向三条（含反向必红）。真机：场景 266f
@@ -242,26 +242,30 @@
 
 ## 8. 真机验收场景
 
-- [ ] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`，头注释与正文的「源码精确」口径改写（design.md §9）；新增 W3
+- [x] 8.1 场景 266：W1 不变；W2 期望从 `| Q |\n` 改为 `| Q |  |\n`，头注释与正文的「源码精确」口径改写（design.md §9）；新增 W3
       （Alex 现场：`| cx | d | 甲 |` `⇧→` ×3 → 截图取色判段落 / 列表 / 引用无选中色、两格有选中色 → 键入 `Q` → `file.exact`）
-      起草完成（2026-12-10，未跑真机）：W2 期望改为 `| Q |  |\n`、头注释 / 标题 / 正文改为按形状口径（2026-11-19 的旧读数保留为历史并标注）；新增 W3（W2 后先 ⌘S，vaultWrite 成 Alex 现场文档，双击 `cx` + ← + ⇧→ ×3，pixel same / differ 五对判两格有选中色、甲与段落 / 列表 / 引用没有，键入 Q 后 file.exact `| Q |  | 甲 |`）。W3 坐标由 webkit-realua 1200×800 实测、按 W1 的真机标定平移 (−2, +3)，首跑按 shots 复核。`node scripts/acceptance/run.mjs --check` 348 个场景静态校验通过；真机执行与反向必红归编排方（场景头注释写明变异体）
-- [ ] 8.1a 场景 266p `266p-editor-witness-divergence`（已随 `fix-acceptance-save-waits-dec09` 进 master）：三轮 W2 的 `file.exact` 与 CM doc 见证改为同一新期望
-      起草完成（未跑真机）：三轮 W2 的 `file.exact` 与 CM doc 见证（jsonl）共 6 处改为 `| Q |  |\n`，步骤名改为「第一次即越过隐藏管道符成两格矩形」；静态校验通过
-- [ ] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
-- [ ] 8.2a 新场景：无首尾竖线表（`a | b` / `--- | ---` / `c | d`）里折叠光标逐字删除首格字符（Backspace / Delete / ⌃H / ⌃D）→
+      真机 PASS（2026-12-11 18:58 批 8/8，跑批时 tip 3e3d6766）：W2 得 `| Q |  |\n`；W3 两格有选中色、段落 / 列表 / 引用无选中色，键入 `Q` 后 file.exact `| Q |  | 甲 |`。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/run.log`（8/8 PASS 段）
+- [x] 8.1a 场景 266p `266p-editor-witness-divergence`（已随 `fix-acceptance-save-waits-dec09` 进 master）：三轮 W2 的 `file.exact` 与 CM doc 见证改为同一新期望
+      真机 PASS（2026-12-11 18:57 批，266p 88 断言、0 失败）：三轮 W2 的 `file.exact` 与 CM doc 见证均为 `| Q |  |\n`。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/run.log`（8/8 PASS 段）
+- [x] 8.2 场景 265：期望不变，复跑一次确认折叠光标路径未回归
+      真机 PASS（2026-12-11 18:54 批，265 33 断言、0 失败）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/run.log`（8/8 PASS 段）
+- [x] 8.2a 新场景：无首尾竖线表（`a | b` / `--- | ---` / `c | d`）里折叠光标逐字删除首格字符（Backspace / Delete / ⌃H / ⌃D）→
       `file.exact` 数据行 `|  | d`、表头与分隔行逐字节不变；结构后置校验与逐行补竖线的真机见证（存量缺陷「修。」）
-      起草完成（未跑真机）：新场景 `scripts/acceptance/scenarios/266b-bare-table-caret-delete.md`——clickInNode 点进数据行 + ⌃A 到行首，Delete / ⌃D / Backspace（先 ⌃F）/ ⌃H 四个 witness 各自 ⌘S 后 file.exact `|  | d`、表头与分隔行逐字节不变、⌘Z 后存回原文；头注释写明反向必红变异体（关逐行补竖线）；静态校验通过
-- [ ] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
-      起草完成（未跑真机）：新场景 `scripts/acceptance/scenarios/266c-table-rect-editing-native.md`——T1 TSV 粘贴（clipboardText `1\t2` → `| 1 | 2 |`）、T2 复制得 TSV（clipboard exact `c\td`）再贴进段落、T3 从段落 ⌃⇧N 选进表头行后 Delete（`前文甲` + 表头清空、空行保留）、T4 引用里的表键入 Q（`> | Q |  |`）；只读会话因套件无「写到 vault 外已知路径」的动作而不在本场景，如实登记由视觉场景两引擎覆盖；静态校验通过
-- [ ] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
+      真机 PASS（2026-12-11 18:55 批，266b 13 断言、0 失败）：四键各自 ⌘S 后 file.exact `|  | d`、表头与分隔行逐字节不变、⌘Z 存回原文。证据同上 `run.log`（8/8 PASS 段）；反向必红见 8.4
+- [x] 8.3 新场景：跨边界选区删除、TSV 粘贴、复制后贴进段落、引用里的表、只读会话
+      真机 PASS（2026-12-11 18:56 批，266c 11 断言、0 失败）：T1 TSV 粘贴、T2 复制 TSV 再贴进段落、T3 段落选进表头行删除、T4 引用里的表键入 Q 全部按期望落盘。证据同上 `run.log`（8/8 PASS 段）；只读会话仍由视觉场景两引擎覆盖（缺口如实登记）
+- [x] 8.4 每条新 / 改断言做反向必红实测，红绿读数进 `.local/acceptance/<日期>/`
+      反向必红已跑（2026-12-10 真机变异体）：A-step / C-pipes / D-handlers / E-shape-edit 判红、恢复后绿；B-paint（绘制回落为线性带）在 WKWebView 上无区分度、只在视觉层判红（已知，`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-10-table-selection-native-2/red-B-paint.log` mutant exit=0；视觉判红读数 `group3/reverse-A-paint-linear-band.log`）。
+      提交后光标复核（S14C-R5-P3-2）：2026-12-11 22:58 起在 tip b328bafa 上跑 266h run5，1/1 PASS——全空矩形提交后 head/anchor 65（落在「是」之后）、一次 ⌘Z 回原文、Esc 取消回矩形；两行矩形提交 + 一次 ⌘Z 回原文与两行矩形。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/266h-run5/`（`266h.log` / `tip.txt` / `266h-rect-ime-extra-cases/steps.md`）
 
 ## 9. 验证
 
 - [x] 9.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-      读数（2026-12-10，tip c77799d6）：`Totals: 33 passed, 0 failed (33 items)`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate.log`
-- [ ] 9.2 `scripts/gate.sh all`（含本地像素层；动过 `src/style.css` / `src/preview/**`）——如需更新基线，截图先给 Alex 过目
-      读数（2026-12-10 15:05，tip c3545585）：`GATE RESULT: 23/23 PASS（SKIP 0）`，退出码 0；视觉全量含像素层 `2410 passed / 13 skipped`（`group9/visual-regression-full-2.log`、`group9/gate-all-2.log`）。**不勾选的原因**：本轮 perf-memory 读到 `max=0.00MB`（进程归属失败）却被判「通过」——「读不到当成空」的假绿（REVIEW.md「读不到当成空」条），这一项不算数。有效读数：第一轮 gate all 的 273.89MB（超 <250MB 阈值）与本分支复跑 268.23 / 264.19MB，同机 master b66c0da5 为 265.00 / 262.95MB（交替配对 +1.2MB），即超阈是 master 存量、不是本 change 带来的（`group9/perf-memory-master.log`、`perf-memory-alternating.txt`）。第一轮 gate all 的另两项红（m133 面板基线、wikilink compositionend）已处置：基线经 Alex「更新。」只改那一张 png（cc2051fe），wikilink 由 b8cb03b8 修复。待编排方裁定 perf 内存口径后勾选
+      读数（2026-12-10，tip c77799d6）：`Totals: 33 passed, 0 failed (33 items)`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate.log`。
+      最终复跑（2026-12-11，tip b328bafa，归档记录提交前）：`Totals: 33 passed, 0 failed (33 items)`，退出码 0；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate-final.log`。`scripts/docs-check.sh`：`docs-check: PASS`，退出码 0，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/docs-check-final.log`
+- [x] 9.2 `scripts/gate.sh all`（含本地像素层；动过 `src/style.css` / `src/preview/**`）——如需更新基线，截图先给 Alex 过目
+      最终读数（2026-12-11，tip b328bafa）：gate quick `GATE RESULT: 14/14 PASS（SKIP 0）`，退出码 0（编排方 2026-12-11 在 b328bafa 上的复跑读数；逐项日志未落长期副本，复跑命令 `scripts/gate.sh quick`）；IME / 表格 13 spec `283 passed / 1 skipped`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/ime-specs-b328bafa.log`）。视觉全量含像素层（tip b4e77b44，本次 run 的构建产物）：`GATE RESULT: 15/16 PASS（SKIP 0）`，退出码 1——唯一红项 `editing-oracle.spec.ts:1099` webkit IME settle 64ms>60，经复现率对照判 master 存量 flake（master 2/20 vs 分支 1/20；同类判据见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/ime-oracle-dec11/report.md`），不归因本 change；其余 2465 passed（`group9/gate-visual-6.log`）。perf resident-memory 读到 254.66MB（超 <250MB 阈值，`group9/gate-all-4.log`），经 Alex 2026-12-10「不排。因为偏差并不大，< 20MB，< 10ms」的 standing decision（`docs/specs/standing-decisions.md`）覆盖；m133 面板基线经 Alex「更新。」只改那一张 png（cc2051fe）
 - [x] 9.3 新增 / 修改的断言逐条做**反向必红**实测：构造必须让它 FAIL 的输入，实测判红；恢复输入后判绿。两次读数记进证据
       反向必红读数索引（全部在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/`）：group2/（形状、归一）、group3/（绘制 A / B）、group4/4.1–4.4（步长、命中条件、编辑核三变异体、接线、折叠）、group5/5.1-red-before.log、group6/6.0-red-before.log、6.x-red-before.log（17 条）、6.1a-reverse-red.txt（6 个变异体）、6.1e-reverse-red-unit.txt、group7/targets-before.log（旧期望在新行为下恰好全红）、review-r1/（P1-1 改前红、P2-1 / P2-2 / P3-1 单测变异体、P2-4 两条视觉变异体、裁定 B 改前红）、group9/redo-red.log。已知无区分度、如实登记：3.5「指针拖到行尾之外」、rect-guard「试算不被误拦」（新口径下兜底本就不判试算）、selectionShape 缓存（性能项，正确性单测不分辨，由浏览器读数承担）。第 8 组真机断言的反向必红由 `group8/run-native.sh red <变异体>` 在真机窗口执行
-- [ ] 9.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因
-      节点 2 表已按当前事实填写（proposal.md「节点 2：归档记录」）；真机 PASS 与归档待第 8 组真机窗口与 9.2 的 perf 口径裁定
+- [x] 9.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；失败项按「失败与 finding 归类」四类归因
+      已填（2026-12-11，实现 tip b328bafa）：`proposal.md`「节点 2：归档记录」含五态表、五要件事实与指针、Alex 裁决原话、范围外修复标注、已知限制与四类归因；第 8 组 8.4 已勾（提交后光标由 266h run5 在 b328bafa 上复核 PASS），归档后三读数待归档提交后追加
