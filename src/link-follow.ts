@@ -25,6 +25,7 @@ import {
 } from "./ipc";
 import { literalLinkAt, standardLinkAt } from "./preview/links";
 import { pointerClickOutcome } from "./pointer-gesture";
+import { focusPreservingReadingPosition } from "./scroll-position-view";
 import type { LinkMenuHandle, LinkMenuRect, LinkOpenKind } from "./link-menu";
 import { findWikilinkSpans } from "./preview/wikilinks";
 import type { WikilinkResolver } from "./preview/livePreview";
@@ -466,8 +467,10 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
             view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
           }
         : undefined,
-      // 主动关闭后焦点回编辑器（选区由按下前恢复，菜单从不改选区）。
-      restoreFocus: () => view.focus(),
+      // 主动关闭后焦点回编辑器（选区由按下前恢复，菜单从不改选区）。**交还焦点走
+      // focusPreservingReadingPosition，MUST NOT 写成裸 view.focus()**（M280）：点击前光标在视口之外时，
+      // 裸 focus 会让引擎把视口拽回旧光标处（Alex 真机缺陷：复制链接 / 再点链接后视口跳到另一段）。
+      restoreFocus: () => focusPreservingReadingPosition(view),
     });
   }
 
@@ -659,6 +662,11 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           if (done) return;
           done = true;
           const docLength = view.state.doc.length;
+          // 菜单路径先让编辑器失焦、再把选区恢复为按下前的位置：持焦时恢复到视口之外的旧光标，CM 会把它写进
+          // 原生 DOM 选区并留在那里；之后编辑器下一次拿到焦点（菜单关闭交还焦点 / 再点一次链接 / 点别处），
+          // 真机同款 UA 的 WebKit 会为揭示这个陈旧的原生选区把视口拽回旧光标处（Alex 真机缺陷；webkit-realua 实测
+          // scrollTop 1396 → 0）。失焦期间 CM 不写 DOM 选区，陈旧选区就不存在。菜单随后接管焦点。
+          if (menuTarget !== null && view.hasFocus) view.contentDOM.blur();
           if (start.selection.ranges.every((r) => r.to <= docLength) && !start.selection.eq(view.state.selection)) {
             view.dispatch({ selection: start.selection });
           }
