@@ -5,6 +5,8 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 链位置：有序链 `align-link-activation-dec11` → `align-snapshot-link-activation-dec11` → `add-activatable-registry-gate-dec11` 的第 1 环（顺序理由见「链与顺序」）。
 
+> 节点 1：**通过**。Alex 2026-12-11 对三个对齐 change 逐个回「同意。」；对六个补充点：「同意。」并「其余 5 项我没有异议。」另加一条要求原话：「这个菜单需要支持 CTRL + N/P 和上下箭头选择，并且 enter 表示选中。」——已由 `specs/activatable-elements/spec.md` 第 75 行（「链接菜单」的键盘段：`↑` / `↓` 与 `⌃N` / `⌃P` 移动、`Enter` 执行当前项）覆盖，并补显式场景「菜单项用 ⌃N / ⌃P / ↑ / ↓ 移动、Enter 选中」。批准范围为本 proposal 的 What Changes 与补充点的推荐项；不再等开工口令。
+
 ## Why
 
 - [ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md) 已 accepted。Alex 2026-12-11 原话：「采纳推荐方案（3）。那组细节我接受。原则要强制执行。」本 change 把编辑器正文与 harness 正文对齐到它；快照遮罩与机器门禁分别在第 2、3 环。

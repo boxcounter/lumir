@@ -1,4 +1,4 @@
-> 起草注记（非规格正文）：MODIFIED 是整块替换。本块以 `propose-table-fullscreen-wrap-dec11` 的 MODIFIED 全文为基线（它已含 `fix-fullscreen-scroll-origin-dec11` 补的段落与场景），既有十七个场景逐条保留，只改两处 `Tab` 表述并新增一段与四个场景。归档 MUST 串行：`fix-fullscreen-scroll-origin-dec11` → `propose-table-fullscreen-wrap-dec11` → 本 change，前一环 `--archived` PASS 后再归下一环。前两环的正文若在评审中再改，本块须在归档前按其终稿重抄。
+> 起草注记（非规格正文）：MODIFIED 是整块替换。本块以 master `45351620` 上 `openspec/changes/propose-table-fullscreen-wrap-dec11/specs/editor-live-preview/spec.md` 的 MODIFIED 终稿全文为基线（它已含 `fix-fullscreen-scroll-origin-dec11` 补的段落与场景），既有场景逐条保留，只改两处 `Tab` 表述并新增一段与四个场景。归档 MUST 串行：`fix-fullscreen-scroll-origin-dec11` → `propose-table-fullscreen-wrap-dec11` → 本 change，前一环 `--archived` PASS 后再归下一环。前两环归档前若再改正文，本块须按其新文本重抄。
 
 ## MODIFIED Requirements
 
@@ -53,8 +53,8 @@ MUST NOT 改变任何文本节点、MUST NOT 清除遮罩内的文本选区（�
    其余列加宽），取舍次序 SHALL 为 保序 > 填满 > 已放得下的列保持自然宽度；即允许该列出现列内（行尾）
    留白，MUST NOT 为消除留白而违反保序或放弃填满。
 6. **文本不变**：折行态下可见文本与 DOM 文本顺序 MUST 与不折行态逐字节一致。
-7. 在满足上述约束的前提下，表格总行数 SHOULD 尽量少；具体求解规则不在本条款固定（见本 change 的 design.md，
-   属节点 1 的裁决点），本条款只固定上述可测不变量。
+7. 在满足上述约束的前提下，表格总行数 SHOULD 尽量少；具体求解规则（F1，Alex 2026-12-11 裁决）不在本条款固定，见本 change 的 design.md，
+   本条款只固定上述可测不变量。
 
 折行所需的文本宽度测量与求解 SHALL **只在用户点击钮或执行命令时发生**，一次完成；打开遮罩、关闭遮罩与
 键入路径 MUST NOT 因本能力新增测量。输入 SHALL 取自快照克隆里的单元格文本（画布文本度量），MUST NOT
@@ -62,7 +62,7 @@ MUST NOT 改变任何文本节点、MUST NOT 清除遮罩内的文本选区（�
 调整）SHALL 触发重新求解；变化后若表格变得放得下，钮 SHALL 消失且表格回到自然宽度。
 
 编辑器内的表格（`.cm-lp-table`）、其横向滚动口径与 `docs/specs/table-reading.md` §3 的宽度合同 MUST NOT
-因本能力改变；折行态只存在于全屏快照。来自对话面板的表格快照（真 `<table>`）本条款不适用，MUST NOT 出现折行钮。
+因本能力改变；折行态只存在于全屏快照。对话面板（harness 面板）里的表格全屏与本遮罩是**同一个单实例遮罩**，快照源是面板里的真 `<table>`：它 SHALL 共用同一个折行钮、同一出现条件、同一默认态与不记忆口径、同一求解函数与同一组不变量（第 1 条的「首列」对该来源不适用——面板表格的首列本无强制不折行）；只有「读取单元格文本」与「写回列宽」两处按 DOM 形态各有一个适配，面板来源的适配与场景见 harness capability 的「对话里的代码块与表格全屏查看」。
 
 每次打开遮罩时，遮罩内容器的初始滚动位置 SHALL 为原点（`scrollTop` 与 `scrollLeft` 均为 0），MUST NOT 继承上一次打开或此前任何一次滚动留下的位置——表格 A 滚到中间后关闭，随后打开的表格（含另一张宽表）MUST 从最左、最上开始。
 

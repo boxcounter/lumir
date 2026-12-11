@@ -5,6 +5,8 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 链位置：有序链第 2 环；前一环 `align-link-activation-dec11`（提供链接菜单与手势表）。`editor-live-preview`「表格放大全屏查看」另有基线链：`fix-fullscreen-scroll-origin-dec11` → `propose-table-fullscreen-wrap-dec11` → 本 change。
 
+> 节点 1：**通过**。Alex 2026-12-11 对三个对齐 change 逐个回「同意。」；对六个补充点：「同意。」并「其余 5 项我没有异议。」补充点 1 取推荐项（快照里的图片单击打开放大遮罩）。批准范围为本 proposal 的 What Changes 与补充点的推荐项；不再等开工口令。
+
 ## Why
 
 - Alex 2026-12-11 dogfood 发现表格全屏里的链接点击无反应。chromium 探针读数：快照里的链接 `cursor` 为 `pointer`、颜色与编辑器相同，普通点击与 ⌘-点击的 `open_external_url` 都是 0 次（ADR 0010 Context）。成因是快照为深克隆，规格只要求「克隆不带事件监听」（`openspec/specs/editor-live-preview/spec.md:991-994`），链接怎么点没有定义；主题 scope 被镜像进快照（`src/overlay-scope.ts:26-39`），手形规则随之生效。
@@ -14,7 +16,7 @@
 ## What Changes
 
 1. **`editor-live-preview`** MODIFIED「表格放大全屏查看」：新增「快照里的可激活元素」一段（内部链接先收遮罩再就地跟随、外链 / 资产弹菜单、图片单击放大、判定复用编辑器同一份实现、监听挂遮罩根不进克隆、元素可聚焦）；两处 `Tab` 表述改为「在可激活元素间循环、不出遮罩」；新增四个场景，既有十七个场景逐条保留。基线是折行 change 的 MODIFIED 全文（见起草注记）。
-2. **`harness`** MODIFIED「对话里的代码块与表格全屏查看」：表格快照里的外链与路径链接按手势表激活；新增一个场景，既有六个场景逐条保留。
+2. **`harness`** MODIFIED「对话里的代码块与表格全屏查看」：表格快照里的外链与路径链接按手势表激活；新增一个场景，既有十个场景逐条保留。基线是 master `45351620` 上折行 change 的该块终稿全文（含面板折行钮的段落与四个场景）。
 3. 代码块全屏不改：代码上下文不产链接，它在第 3 环的注册表里登记为「无可激活元素」。
 
 ## Non-goals

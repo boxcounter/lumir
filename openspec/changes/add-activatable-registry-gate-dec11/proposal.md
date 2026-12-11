@@ -5,6 +5,8 @@
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 链位置：有序链第 3 环；前两环 `align-link-activation-dec11`、`align-snapshot-link-activation-dec11`。
 
+> 节点 1：**通过**。Alex 2026-12-11 对三个对齐 change 逐个回「同意。」；对六个补充点：「同意。」并「其余 5 项我没有异议。」补充点取推荐项（门禁放在第 3 环，不设待修豁免名单）。批准范围为本 proposal 的 What Changes 与补充点的推荐项；不再等开工口令。
+
 ## Why
 
 - Alex 2026-12-11 对 [ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md)：「原则要强制执行。」编排方解读：注册表单测双向对账 + 视觉普查场景，都进门禁（ADR 0010 裁决记录）。

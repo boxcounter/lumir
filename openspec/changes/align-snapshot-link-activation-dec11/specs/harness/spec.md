@@ -1,3 +1,5 @@
+> 起草注记（非规格正文）：MODIFIED 是整块替换。本块以 master `45351620` 上 `openspec/changes/propose-table-fullscreen-wrap-dec11/specs/harness/spec.md` 的 MODIFIED 终稿全文为基线，既有场景逐条保留，只改「结构性只读」一句并新增一个场景。归档 MUST 排在 `propose-table-fullscreen-wrap-dec11` 之后。
+
 ## MODIFIED Requirements
 
 ### Requirement: 对话里的代码块与表格全屏查看
@@ -15,6 +17,24 @@ harness 面板里**终态渲染出的**围栏 / 缩进代码块与表格 SHALL �
   双向滚动、克隆里不出现任何钮副本）；
 - **代码块**：按 content pane 代码块全屏的同一口径呈现（整块源码按行 + 头部条 + 着色 token；超过既有
   单块着色上限时降级为单块纯文本，阈值 MUST NOT 另立）。
+
+**表格的折行态**：面板表格的全屏 SHALL 与 content pane 的表格全屏**共用同一份折行能力**（`editor-live-preview`
+「表格放大全屏查看」的折行段）——同一个折行钮（形态、位置、eink 样式、读屏名）、同一出现条件（快照表自然宽
+**超过**遮罩内容区可用宽才出钮，放得下时没有钮且保持自然宽度）、同一默认态（不折行）、同一不记忆口径
+（每次打开回到不折行）、同一命令入口 `table.toggle-fullscreen-wrap`、同一个求解函数与同一组可测不变量（填满、
+保序、可读下限、文本不变、只在点击时测量、窗口宽度变化重新求解）。MUST NOT 为面板另立一套折行规则、
+另写一份求解常数或第二个钮（REVIEW.md「同一语义两处真源」条）。**只有两处按 DOM 形态各有一个适配**：
+
+- **输入读取**：从快照克隆的 `<table>` 读 `thead` / `tbody` 里每行的 `th` / `td` 的 `textContent`，按行内次序定列；
+- **宽度写回**：在克隆的 `<table>` 上插入一个 `<colgroup>`（每列一个 `<col>`，宽度为求解给出的整列宽，含单元格
+  内边距），并令该表 `table-layout: fixed`、表宽等于各列之和、单元格 `overflow-wrap: anywhere`；关闭折行 =
+  移除 `<colgroup>` 与折行 class，回到既有的 `width: max-content` 固有宽。内边距取该单元格的计算样式
+  （面板表为 `--sp-3` / `--sp-5`，与 content pane grid 的右内边距不同），MUST NOT 写死一份常量。
+
+折行态 MUST NOT 改变面板 transcript 内的表格：**「对话表格的固有宽与局部横滚」requirement 只管 transcript
+里的表**（固有宽、局部横滚容器、定位容器与横滚容器的层级、快照源仍是 `<table>` 本身），不受影响；折行只
+发生在遮罩里的克隆上，克隆里不出现横滚容器层的既有口径不变。该 requirement 中「MUST NOT 用 JS 测量回写宽度」
+的约束同样只作用于 transcript，不作用于全屏遮罩的折行态（折行态的测量只在点击时发生）。
 
 关闭路径 SHALL 与既有遮罩完全一致：`Esc`、点击遮罩、再次触发（toggle 语义）、焦点离开兜底，以及**内容
 换代**（会话切换 / 面板重载 / 快照恢复导致消息被整体替换）时的显式关闭。关闭后焦点 SHALL 回到发起它的
@@ -59,6 +79,26 @@ harness 面板（触发钮仍在 DOM 时回到该钮，否则回到输入区）�
 
 - **WHEN** 打开并关闭代码块 / 表格全屏
 - **THEN** 消息文本、会话留存与配置逐字节不变；不产生任何发送、复制或文件写入
+
+#### Scenario: 面板表格放不下才出折行钮，默认不折行
+
+- **WHEN** 面板里一条回复含一张窄表、一条含一张自然宽超过遮罩内容区可用宽的宽表，分别打开其表格全屏
+- **THEN** 窄表的遮罩里没有折行钮、表保持自然宽度；宽表的遮罩里有折行钮且 `aria-pressed="false"`，表按自然宽度呈现（双向滚动，与本条款引入前逐值一致）
+
+#### Scenario: 面板表格折行后填满、保序、文本不变
+
+- **WHEN** 对一张「第 2 列多数 2 到 3 个字、仅一格 80 字；第 3 列每格约 40 字」且自然宽超过可用宽的面板表打开遮罩，点击折行钮
+- **THEN** 表格宽度等于可用宽度（差 ≤1px）、遮罩内容器无横向滚动；第 2 列宽度不大于第 3 列宽度（保序，容差 1px）且不低于可读下限；折行前后快照可见文本逐字节相同；克隆的 `<table>` 带 `<colgroup>`，`aria-pressed="true"`
+
+#### Scenario: 面板表格的折行开关不记忆，关闭折行回到固有宽
+
+- **WHEN** 对面板里的宽表点击折行钮后再点一次；关闭遮罩后再次打开同一张表
+- **THEN** 再点一次后 `<colgroup>` 被移除、表回到 `width: max-content` 的自然宽几何；重新打开时折行钮 `aria-pressed="false"`、表为不折行态
+
+#### Scenario: 折行不改变 transcript 内的表格
+
+- **WHEN** 记录面板 transcript 里一张宽表的横滚容器几何（`scrollWidth` / `clientWidth`）与表格宽度，打开遮罩、点击折行钮、关闭遮罩，再次记录
+- **THEN** transcript 内表格的宽度、横滚容器与 transcript 的 `scrollWidth === clientWidth` 逐值不变；消息文本、会话留存与配置逐字节不变
 
 #### Scenario: 表格快照里的链接可激活
 
