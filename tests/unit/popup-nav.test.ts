@@ -1,0 +1,350 @@
+// src/popup-nav.ts 的单测（change propose-popup-nav-contract-dec11 的 tasks 1.2）。
+//
+// 判的是纯逻辑：popupNavIntent 的 键 × 修饰 × 组合期 表驱动、moveCursor 的 长度 × 位置 × enabled 矩阵、
+// bindPopupNav 的就地分派顺序（组合期 → 前置 → 层栈 → 导航键）与 bindFocusLeave 的被动关闭判据。
+// 真实 DOM 上的行为归 tests/visual/scenes/popup-nav-matrix.spec.ts。每条判据的反向必红见
+// .local/missions/impl-popup-nav-contract-dec11/（把钳制改成环绕、去掉组合期判断，对应用例必须判红）。
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createEscapeRouter } from "../../src/escape-router.ts";
+import {
+  bindFocusLeave,
+  bindPopupNav,
+  moveCursor,
+  popupNavIntent,
+  type PopupNavKeyEvent,
+  type PopupNavSpec,
+} from "../../src/popup-nav.ts";
+
+function key(init: Partial<PopupNavKeyEvent> & { key: string }): PopupNavKeyEvent {
+  return { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...init };
+}
+
+// ---------------------------------------------------------------------------
+// popupNavIntent
+// ---------------------------------------------------------------------------
+
+test("popupNavIntent：↓ ≡ ⌃N → next，↑ ≡ ⌃P → prev，Enter → accept", () => {
+  assert.equal(popupNavIntent(key({ key: "ArrowDown" })), "next");
+  assert.equal(popupNavIntent(key({ key: "n", ctrlKey: true })), "next");
+  assert.equal(popupNavIntent(key({ key: "ArrowUp" })), "prev");
+  assert.equal(popupNavIntent(key({ key: "p", ctrlKey: true })), "prev");
+  assert.equal(popupNavIntent(key({ key: "Enter" })), "accept");
+});
+
+test("popupNavIntent：带 ⇧ ⌘ ⌥ 的同名键不命中（⌃⇧N 是 composer 的扩选，⌘N / ⌥↓ 归别处）", () => {
+  const cases: Array<Partial<PopupNavKeyEvent> & { key: string }> = [
+    { key: "n", ctrlKey: true, shiftKey: true },
+    { key: "p", ctrlKey: true, shiftKey: true },
+    { key: "n", metaKey: true },
+    { key: "p", metaKey: true },
+    { key: "n", ctrlKey: true, metaKey: true },
+    { key: "ArrowDown", altKey: true, code: "ArrowDown" },
+    { key: "ArrowDown", shiftKey: true },
+    { key: "ArrowUp", metaKey: true },
+    { key: "ArrowUp", ctrlKey: true },
+    { key: "Enter", shiftKey: true },
+    { key: "Enter", metaKey: true },
+    { key: "Enter", ctrlKey: true },
+    { key: "Enter", altKey: true, code: "Enter" },
+  ];
+  for (const c of cases) assert.equal(popupNavIntent(key(c)), null, JSON.stringify(c));
+});
+
+test("popupNavIntent：无关键与裸 n / p 不命中", () => {
+  for (const k of ["a", "n", "p", "Tab", "Escape", "g", "Delete", "ArrowLeft", " "]) {
+    assert.equal(popupNavIntent(key({ key: k })), null, k);
+  }
+  assert.equal(popupNavIntent(key({ key: "g", ctrlKey: true })), null, "⌃G 归层栈，不是导航意图");
+});
+
+test("popupNavIntent：组合期整组让路（isComposing 与 keyCode 229 两条信号，含 WebKit 的 229 且 isComposing=false 形态）", () => {
+  const keys: Array<Partial<PopupNavKeyEvent> & { key: string }> = [
+    { key: "ArrowDown" },
+    { key: "ArrowUp" },
+    { key: "n", ctrlKey: true },
+    { key: "p", ctrlKey: true },
+    { key: "Enter" },
+  ];
+  for (const k of keys) {
+    assert.equal(popupNavIntent(key({ ...k, isComposing: true })), null, `isComposing ${k.key}`);
+    assert.equal(popupNavIntent(key({ ...k, keyCode: 229, isComposing: false })), null, `229 ${k.key}`);
+    assert.notEqual(popupNavIntent(key({ ...k, keyCode: 13, isComposing: false })), null, `对照：非组合期照常命中 ${k.key}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// moveCursor
+// ---------------------------------------------------------------------------
+
+test("moveCursor：长度 × 位置 属性矩阵——到端钳制、不环绕、恒在 [0, count-1]", () => {
+  for (let count = 1; count <= 7; count += 1) {
+    for (let current = 0; current < count; current += 1) {
+      const down = moveCursor(count, current, 1);
+      const up = moveCursor(count, current, -1);
+      assert.equal(down, Math.min(count - 1, current + 1), `count=${count} cur=${current} ↓`);
+      assert.equal(up, Math.max(0, current - 1), `count=${count} cur=${current} ↑`);
+    }
+    // 连按越过末项 / 首项：停住，不回卷
+    let at = 0;
+    for (let i = 0; i < count + 3; i += 1) at = moveCursor(count, at, 1);
+    assert.equal(at, count - 1);
+    for (let i = 0; i < count + 3; i += 1) at = moveCursor(count, at, -1);
+    assert.equal(at, 0);
+  }
+});
+
+test("moveCursor：空列表返回 -1", () => {
+  assert.equal(moveCursor(0, 0, 1), -1);
+  assert.equal(moveCursor(0, -1, -1), -1);
+});
+
+test("moveCursor：没有游标（current 越界）时从对应端进入——↓ 取首项、↑ 取末项", () => {
+  assert.equal(moveCursor(4, -1, 1), 0);
+  assert.equal(moveCursor(4, -1, -1), 3);
+  assert.equal(moveCursor(4, 9, 1), 0);
+});
+
+test("moveCursor：被禁用项被跳过；到端无可去时留在原位；全禁用时留在原位", () => {
+  const off = new Set([1, 2]);
+  const enabled = (i: number): boolean => !off.has(i);
+  assert.equal(moveCursor(5, 0, 1, enabled), 3, "跳过 1、2");
+  assert.equal(moveCursor(5, 3, -1, enabled), 0);
+  assert.equal(moveCursor(5, 4, 1, enabled), 4, "末项之后无可去");
+  const tailOff = (i: number): boolean => i < 2;
+  assert.equal(moveCursor(4, 1, 1, tailOff), 1, "后面全禁用：不动");
+  assert.equal(moveCursor(3, 1, 1, () => false), 1, "全禁用：不动");
+  assert.equal(moveCursor(3, -1, 1, () => false), -1, "全禁用且无游标：仍无游标");
+  assert.equal(moveCursor(5, -1, 1, enabled), 0);
+  assert.equal(moveCursor(5, -1, -1, (i) => i < 3), 2, "无游标 ↑：取最后一个可用项");
+});
+
+// ---------------------------------------------------------------------------
+// bindPopupNav / bindFocusLeave
+// ---------------------------------------------------------------------------
+
+interface FakeEvent extends PopupNavKeyEvent {
+  defaultPrevented: boolean;
+  preventDefault(): void;
+}
+
+function ev(init: Partial<PopupNavKeyEvent> & { key: string }): FakeEvent {
+  const e = {
+    ...key(init),
+    defaultPrevented: false,
+    preventDefault() {
+      e.defaultPrevented = true;
+    },
+  };
+  return e as FakeEvent;
+}
+
+function fakeHost(): {
+  host: Pick<EventTarget, "addEventListener" | "removeEventListener">;
+  fire(type: string, event: unknown): void;
+  count(type: string): number;
+} {
+  const map = new Map<string, Array<(e: Event) => void>>();
+  return {
+    host: {
+      addEventListener(type: string, listener: unknown) {
+        map.set(type, [...(map.get(type) ?? []), listener as (e: Event) => void]);
+      },
+      removeEventListener(type: string, listener: unknown) {
+        map.set(type, (map.get(type) ?? []).filter((l) => l !== listener));
+      },
+    },
+    fire(type, event) {
+      for (const l of [...(map.get(type) ?? [])]) l(event as Event);
+    },
+    count: (type) => (map.get(type) ?? []).length,
+  };
+}
+
+function harness(init: { count?: number; cursor?: number; enabled?: PopupNavSpec["enabled"] } = {}) {
+  const state = { cursor: init.cursor ?? 0, accepted: [] as number[], sets: [] as number[], extras: 0, pre: 0, moves: 0 };
+  const router = createEscapeRouter();
+  const closes = { n: 0 };
+  router.push({ id: "t", close: () => { closes.n += 1; } });
+  const fake = fakeHost();
+  const spec: PopupNavSpec = {
+    count: () => init.count ?? 4,
+    cursor: () => state.cursor,
+    setCursor(i) {
+      state.cursor = i;
+      state.sets.push(i);
+    },
+    accept(i) {
+      state.accepted.push(i);
+    },
+    enabled: init.enabled,
+  };
+  const unbind = bindPopupNav(fake.host, spec, router);
+  return { state, fake, spec, router, closes, unbind, press: (e: FakeEvent) => fake.fire("keydown", e) };
+}
+
+test("bindPopupNav：↑↓ 与 ⌃N / ⌃P 轨迹逐拍一致（7 键序列），被消费的键 preventDefault", () => {
+  const seq: Array<Partial<PopupNavKeyEvent> & { key: string }> = [
+    { key: "ArrowDown" }, { key: "ArrowDown" }, { key: "ArrowUp" }, { key: "ArrowUp" }, { key: "ArrowUp" },
+    { key: "ArrowDown" }, { key: "ArrowDown" },
+  ];
+  const ctrl = seq.map((k) => (k.key === "ArrowDown" ? { key: "n", ctrlKey: true } : { key: "p", ctrlKey: true }));
+  const trace = (keys: typeof seq): number[] => {
+    const h = harness({ count: 3 });
+    return keys.map((k) => {
+      const e = ev(k);
+      h.press(e);
+      assert.equal(e.defaultPrevented, true, "导航键被消费");
+      return h.state.cursor;
+    });
+  };
+  assert.deepEqual(trace(seq), trace(ctrl));
+  assert.deepEqual(trace(seq), [1, 2, 1, 0, 0, 1, 2]);
+});
+
+test("bindPopupNav：到端钳制时不调 setCursor（不触发无谓重绘），但键仍被消费", () => {
+  const h = harness({ count: 2, cursor: 1 });
+  const e = ev({ key: "ArrowDown" });
+  h.press(e);
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual(h.state.sets, []);
+});
+
+test("bindPopupNav：Enter 调 accept(cursor) 并消费；accept 返回 false = 未消费", () => {
+  const h = harness({ cursor: 2 });
+  const e = ev({ key: "Enter" });
+  h.press(e);
+  assert.deepEqual(h.state.accepted, [2]);
+  assert.equal(e.defaultPrevented, true);
+  const h2 = harness();
+  h2.spec.accept = () => false;
+  const e2 = ev({ key: "Enter" });
+  h2.press(e2);
+  assert.equal(e2.defaultPrevented, false);
+});
+
+test("bindPopupNav：组合期不移动、不接受、不关闭、不消费（isComposing 与 keyCode 229 两种形态）", () => {
+  for (const comp of [{ isComposing: true }, { keyCode: 229, isComposing: false }]) {
+    const h = harness();
+    for (const k of [
+      { key: "ArrowDown" }, { key: "n", ctrlKey: true }, { key: "ArrowUp" }, { key: "Enter" },
+      { key: "Escape" }, { key: "g", ctrlKey: true },
+    ]) {
+      const e = ev({ ...k, ...comp });
+      h.press(e);
+      assert.equal(e.defaultPrevented, false, `${k.key} ${JSON.stringify(comp)}`);
+    }
+    assert.deepEqual([h.state.sets, h.state.accepted, h.closes.n], [[], [], 0]);
+  }
+});
+
+test("bindPopupNav：Esc 与 ⌃G 经同一层栈关闭，且关闭后同一拍不再走导航", () => {
+  for (const k of [{ key: "Escape" }, { key: "g", ctrlKey: true }]) {
+    const h = harness();
+    const e = ev(k);
+    h.press(e);
+    assert.equal(h.closes.n, 1, JSON.stringify(k));
+    assert.equal(e.defaultPrevented, true);
+    assert.deepEqual(h.state.sets, []);
+  }
+});
+
+test("bindPopupNav：blocks 为真（输入法确认窗）时整拍让路，且每拍都被调用（状态机要逐拍推进）", () => {
+  const h = harness();
+  let calls = 0;
+  h.spec.blocks = () => {
+    calls += 1;
+    return calls === 2;
+  };
+  h.press(ev({ key: "ArrowDown" }));
+  h.press(ev({ key: "ArrowDown" })); // 被确认窗吞
+  h.press(ev({ key: "ArrowDown" }));
+  assert.equal(calls, 3);
+  assert.deepEqual(h.state.sets, [1, 2], "第二拍被吞，第三拍从 1 走到 2");
+});
+
+test("bindPopupNav：preempt 先于层栈：返回 true 则整拍到此为止（vault 确认态「先撤确认」）", () => {
+  const h = harness();
+  h.spec.preempt = (event) => event.key === "Escape";
+  const e = ev({ key: "Escape" });
+  h.press(e);
+  assert.equal(h.closes.n, 0, "层没关");
+});
+
+test("bindPopupNav：beforeMove 在读 cursor 之前调用（取消确认态会改游标）", () => {
+  const h = harness({ count: 5, cursor: 2 });
+  h.spec.beforeMove = () => {
+    h.state.cursor = 0; // 模拟「取消确认态把游标放回原位」
+  };
+  h.press(ev({ key: "ArrowDown" }));
+  assert.equal(h.state.cursor, 1, "位移从 beforeMove 之后的游标算起");
+});
+
+test("bindPopupNav：extra 处理浮层自有键，返回 true 才消费；未处理的键不被吞", () => {
+  const h = harness();
+  const seen: string[] = [];
+  h.spec.extra = (_event, token) => {
+    seen.push(token);
+    return token === "Delete";
+  };
+  const del = ev({ key: "Delete" });
+  const tab = ev({ key: "Tab" });
+  h.press(del);
+  h.press(tab);
+  assert.equal(del.defaultPrevented, true);
+  assert.equal(tab.defaultPrevented, false);
+  assert.deepEqual(seen, ["Delete", "Tab"]);
+});
+
+test("bindPopupNav：组合期内浮层自有键（Delete / Backspace）也不触发 extra", () => {
+  const h = harness();
+  let extras = 0;
+  h.spec.extra = () => {
+    extras += 1;
+    return true;
+  };
+  for (const comp of [{ isComposing: true }, { keyCode: 229, isComposing: false }]) {
+    const e = ev({ key: "Backspace", ...comp });
+    h.press(e);
+    assert.equal(e.defaultPrevented, false);
+  }
+  assert.equal(extras, 0);
+});
+
+test("bindPopupNav：enabled 跳过被禁用项", () => {
+  const h = harness({ count: 4, enabled: (i) => i !== 1 });
+  h.press(ev({ key: "ArrowDown" }));
+  assert.equal(h.state.cursor, 2);
+});
+
+test("bindPopupNav：空列表时导航键被消费但不动；解绑后不再响应", () => {
+  const h = harness({ count: 0 });
+  const e = ev({ key: "ArrowDown" });
+  h.press(e);
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual(h.state.sets, []);
+  h.unbind();
+  assert.equal(h.fake.count("keydown"), 0);
+});
+
+test("bindFocusLeave：焦点移到宿主之外的节点才被动关闭；relatedTarget 为空或在宿主内不关", () => {
+  const fake = fakeHost();
+  const inside = { id: "in" };
+  const outside = { id: "out" };
+  let left = 0;
+  const unbind = bindFocusLeave(
+    fake.host as unknown as HTMLElement,
+    () => {
+      left += 1;
+    },
+    { isNode: (x): x is Node => x === inside || x === outside, contains: (x) => x === inside },
+  );
+  fake.fire("focusout", { relatedTarget: inside });
+  fake.fire("focusout", { relatedTarget: null });
+  assert.equal(left, 0);
+  fake.fire("focusout", { relatedTarget: outside });
+  assert.equal(left, 1);
+  unbind();
+  assert.equal(fake.count("focusout"), 0);
+});

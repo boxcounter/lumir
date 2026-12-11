@@ -1,0 +1,181 @@
+// 浮层的统一导航合同的共用实现（change propose-popup-nav-contract-dec11；合同正文在
+// `keymap-commands` 的「浮层的统一导航合同」，登记表在 `src/popup-registry.ts`）。
+//
+// 为什么是一个模块：此前 8 个浮层各写一份游标移动与按键识别（quick-open / tabs / tree-menu / toc /
+// vault-switcher / bindings-panel / skill-menu / link-suggest），口径恰好一致只是巧合；下一次新增浮层或
+// 改一处口径，没有任何东西保证其余几处同步（REVIEW.md「同一语义两处真源」条）。本模块把**可共用的三件事**
+// 收成唯一一份，并由登记表单测（tests/unit/popup-nav-registry.test.ts）强制「登记为持焦列表类 / 候选类的
+// 模块必须引用本模块、不得手写 `Ctrl-N` / `Ctrl-P`」：
+//
+//   1. `popupNavIntent`：键 → 意图（next / prev / accept），**含组合期准入**。`↑` ≡ `⌃P`、`↓` ≡ `⌃N`，
+//      只认无修饰的方向键与只带 Ctrl 的 N / P（`⌃⇧N` 是 composer 的扩选，`⌘N` / `⌥↓` 归别处）。组合期
+//      （`isComposing` 或 `keyCode === 229`）整组让路——对没有输入框的菜单同样生效（调同一个
+//      `isImeKeydown`，不另写一份）。
+//   2. `moveCursor`：唯一的游标移动：到端钳制、不环绕（Emacs 的 C-n 在末行停止；与 selector-contract C7
+//      一致）；被禁用项跳过；空列表 -1。
+//   3. `bindPopupNav`：DOM 浮层的 keydown 装配。顺序固定：输入法确认窗 → 组合期 → 浮层前置 → 层栈
+//      （`Esc` 与 `⌃G` 都经 `escapeRouter.handle`）→ 导航键 → 浮层自有键。候选类没有自己的 keydown
+//      宿主（键经 `editor.cursor-up/down` 到达），只复用前两件。
+//
+// 这些键 MUST NOT 进 `KEY_BINDINGS`（「一个 token 一条绑定」不变量不动）：它们由本模块在浮层就地消费。
+//
+// 零 DOM 的核心（前两件）可在单测环境直接跑；`bindPopupNav` 与 `bindFocusLeave` 只依赖
+// `addEventListener` 的结构，单测用替身宿主。
+
+import { escapeRouter, type EscapeRouter } from "./escape-router";
+import { isImeKeydown, type ImeKeydownLike } from "./ime-keys";
+import { keyToken, type KeyEventLike } from "./keys";
+
+/** 导航意图：移动到下一项 / 上一项、执行游标项的主动作。 */
+export type PopupNavIntent = "next" | "prev" | "accept";
+
+/** 意图判定读到的键事件形状（`KeyboardEvent` 满足它；单测用字面量构造）。 */
+export type PopupNavKeyEvent = KeyEventLike & ImeKeydownLike;
+
+/**
+ * 键 → 导航意图。组合期（`isComposing` 为真或 `keyCode === 229`）→ `null`；带 ⇧ ⌘ ⌥ 的同名键 → `null`
+ *（走 `keyToken` 的规范化：`⌃⇧N` 的 token 是 `Ctrl-Shift-N`，不命中）；`↓` / `⌃N` → next，
+ * `↑` / `⌃P` → prev，无修饰 `Enter` → accept。
+ *
+ * `Esc` 与 `⌃G` 不在这里：它们归层栈（`escapeRouter.handle`，同一份准入）。
+ */
+export function popupNavIntent(event: PopupNavKeyEvent): PopupNavIntent | null {
+  if (isImeKeydown(event)) return null;
+  switch (keyToken(event)) {
+    case "ArrowDown":
+    case "Ctrl-N":
+      return "next";
+    case "ArrowUp":
+    case "Ctrl-P":
+      return "prev";
+    case "Enter":
+      return "accept";
+    default:
+      return null;
+  }
+}
+
+/**
+ * 唯一的游标移动。
+ *
+ * - 到端**钳制**，不环绕；`enabled(i) === false` 的项被跳过；沿方向找不到可用项时留在原位；
+ * - 空列表返回 -1；
+ * - `current` 越界（没有游标，例如键位面板的初始 -1）：`next` 取第一个可用项、`prev` 取最后一个可用项
+ *   （「从对应端进入」），全部禁用则原样返回 `current`。
+ */
+export function moveCursor(
+  count: number,
+  current: number,
+  delta: 1 | -1,
+  enabled?: (index: number) => boolean,
+): number {
+  if (count <= 0) return -1;
+  const usable = (index: number): boolean => enabled === undefined || enabled(index);
+  const inRange = current >= 0 && current < count;
+  let index = inRange ? current + delta : delta > 0 ? 0 : count - 1;
+  for (; index >= 0 && index < count; index += delta) {
+    if (usable(index)) return index;
+  }
+  return current;
+}
+
+/** `bindPopupNav` 的浮层侧声明。 */
+export interface PopupNavSpec {
+  /** 项数。 */
+  count(): number;
+  /** 当前游标（-1 = 没有）。 */
+  cursor(): number;
+  /** 把游标放到 index：标记模式改 `is-active` / aria；焦点模式 `items[i].focus()`。只在游标真的变了才调。 */
+  setCursor(index: number): void;
+  /** `Enter`：执行游标项的登记主动作。返回 `false` = 这一拍没有消费（不 `preventDefault`）。 */
+  accept(index: number): boolean | void;
+  /** 被禁用的项被 `moveCursor` 跳过。 */
+  enabled?(index: number): boolean;
+  /**
+   * 带输入框的浮层的 IME 确认窗（`imeEnterAdmission().blocks`）：返回 true = 这一拍归输入法。
+   * 它是有状态的，所以**每一拍**都会被调用（先于本模块自己的组合期判断）。
+   */
+  blocks?(event: KeyboardEvent): boolean;
+  /**
+   * 先于层栈运行的就地前置（vault 切换器的确认态：「第一次 Esc / ⌃G 只撤确认」）。返回 true = 整拍到此为止。
+   * 调用方 MUST 自己处理 `preventDefault`。
+   */
+  preempt?(event: KeyboardEvent): boolean;
+  /** 导航键移动游标之前调用（vault 切换器：移动游标先取消确认态，取消会改游标）。 */
+  beforeMove?(): void;
+  /** 浮层自有键（`Delete` / `Backspace` / `Tab` 等），在导航键之后运行；返回 true = 已处理，本模块代为 `preventDefault`。 */
+  extra?(event: KeyboardEvent, token: string): boolean;
+}
+
+/** `bindPopupNav` 需要的宿主形状（`HTMLElement` 满足；单测用替身）。 */
+export type PopupNavHost = Pick<EventTarget, "addEventListener" | "removeEventListener">;
+
+/**
+ * 在 `host` 上挂合同的 keydown：组合期让路 → 前置 → 层栈（Esc ≡ ⌃G）→ 导航键（↑↓ ≡ ⌃N/⌃P、Enter）→ 自有键。
+ * 返回解绑函数。
+ *
+ * `router` 缺省是应用级单例；单测传独立实例。
+ */
+export function bindPopupNav(
+  host: PopupNavHost,
+  spec: PopupNavSpec,
+  router: EscapeRouter = escapeRouter,
+): () => void {
+  const onKeydown = (raw: Event): void => {
+    const event = raw as KeyboardEvent;
+    // 输入法确认窗是有状态的：每一拍都要过它（它自己也覆盖组合期）。
+    if (spec.blocks?.(event) === true) return;
+    // 组合期整组让路——没有输入框的菜单同样适用（合同「组合期」条：MUST NOT 以「菜单里不会有组合」为由省略）。
+    if (isImeKeydown(event)) return;
+    if (spec.preempt?.(event) === true) return;
+    // Esc 与 ⌃G：同一层栈、同一关闭函数；已消费 / 非关闭键 / pane 栈顶时返回 false，继续往下走。
+    if (router.handle(event)) return;
+    const intent = popupNavIntent(event);
+    if (intent === "next" || intent === "prev") {
+      spec.beforeMove?.();
+      const current = spec.cursor();
+      const next = moveCursor(spec.count(), current, intent === "next" ? 1 : -1, spec.enabled);
+      // 键被消费（含到端钳制与空列表）：MUST NOT 穿透到文档 / 移动编辑器光标。
+      event.preventDefault();
+      if (next >= 0 && next !== current) spec.setCursor(next);
+      return;
+    }
+    if (intent === "accept") {
+      if (spec.accept(spec.cursor()) !== false) event.preventDefault();
+      return;
+    }
+    const token = keyToken(event);
+    if (token === null) return;
+    if (spec.extra?.(event, token) === true) event.preventDefault();
+  };
+  host.addEventListener("keydown", onKeydown);
+  return () => host.removeEventListener("keydown", onKeydown);
+}
+
+/** `bindFocusLeave` 的 DOM 判据（缺省走真实 DOM；单测注入）。 */
+export interface FocusLeaveProbe {
+  isNode(value: unknown): value is Node;
+  contains(node: Node): boolean;
+}
+
+/**
+ * 焦点离开持焦列表类浮层即被动关闭（合同「关闭」条）：`focusout` 的 `relatedTarget` 是**宿主之外的节点**
+ * 时调 `onLeave`。`relatedTarget === null`（内容重建摘除持焦件、窗口失活、点在不可聚焦处）**不关**——
+ * harness 的菜单类浮层重建后靠 `pickRebuildFocus` 保焦，null 即关会与它冲突；窗口失活与点击外部走各面既有的
+ * 外部点击路径。被动关闭 MUST NOT 抢焦点：`onLeave` 由调用方实现成 `close(false)`。
+ */
+export function bindFocusLeave(
+  host: HTMLElement,
+  onLeave: () => void,
+  probe?: FocusLeaveProbe,
+): () => void {
+  const isNode = probe?.isNode ?? ((value: unknown): value is Node => value instanceof Node);
+  const contains = probe?.contains ?? ((node: Node): boolean => host.contains(node));
+  const onFocusOut = (raw: Event): void => {
+    const next = (raw as FocusEvent).relatedTarget;
+    if (!isNode(next) || contains(next)) return;
+    onLeave();
+  };
+  host.addEventListener("focusout", onFocusOut);
+  return () => host.removeEventListener("focusout", onFocusOut);
+}

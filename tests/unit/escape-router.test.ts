@@ -12,6 +12,7 @@ import {
   createEscapeRouter,
   escapeDisposition,
   installEscapeRouter,
+  quitDisposition,
   type EscapeKeyEvent,
   type EscapeLayer,
   type EscapeRouter,
@@ -374,4 +375,143 @@ test("就地路径：修饰键只消费默认行为、不关层；组合期与�
   }
   assert.equal(closes, 0);
   assert.equal(router.top()?.id, "probe", "让路的几拍都没动层栈");
+});
+
+// ---------------------------------------------------------------------------
+// ⌃G（change propose-popup-nav-contract-dec11 的 tasks 2.1–2.4）：与 Esc 同一层栈、同一准入、同一关闭函数；
+// pane 层（harness 面板本体）豁免；没有可关的非 pane 层时不消费。
+// ---------------------------------------------------------------------------
+
+/** ⌃G 的键事件替身。 */
+function ctrlG(init: Partial<EscapeKeyEvent> = {}): EscapeKeyEvent {
+  return keyEvent({ key: "g", ctrlKey: true, keyCode: 71, ...init });
+}
+
+test("quitDisposition：只有仅带 Ctrl 的 g 是关闭意图（大小写不敏感）", () => {
+  assert.equal(quitDisposition(ctrlG()), "close");
+  assert.equal(quitDisposition(ctrlG({ key: "G" })), "close");
+  assert.equal(quitDisposition(keyEvent({ key: "g" })), "ignore", "裸 g 是输入");
+  for (const init of [{ shiftKey: true }, { metaKey: true }, { altKey: true }]) {
+    assert.equal(quitDisposition(ctrlG(init)), "ignore", `⌃G + ${JSON.stringify(init)} 不是 ⌃G`);
+  }
+  assert.equal(quitDisposition(keyEvent({ key: "Escape" })), "ignore", "Esc 归 escapeDisposition");
+});
+
+test("quitDisposition：输入法组合期归输入法（与 Esc 同一份组合期判断）", () => {
+  assert.equal(quitDisposition(ctrlG({ isComposing: true })), "ignore");
+  assert.equal(quitDisposition(ctrlG({ keyCode: 229 })), "ignore");
+});
+
+test("handle：⌃G 关栈顶 popup、消费默认行为、关闭后离栈", () => {
+  const router = createEscapeRouter();
+  const a = layer("a");
+  router.push(a);
+  const event = ctrlG();
+  assert.equal(router.handle(event), true);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(a.closes, 1);
+  assert.equal(router.size(), 0);
+});
+
+test("handle：⌃G 与 Esc 结果逐项相同（同一关闭函数、同一栈）", () => {
+  for (const make of [() => keyEvent(), () => ctrlG()]) {
+    const router = createEscapeRouter();
+    const a = layer("a");
+    const b = layer("b");
+    router.push(a);
+    router.push(b);
+    assert.equal(router.handle(make()), true);
+    assert.deepEqual([a.closes, b.closes, router.size()], [0, 1, 1], "一次只关栈顶");
+  }
+});
+
+test("handle：栈顶是 pane 层时 ⌃G 不关、不消费（面板收起只归 Esc）", () => {
+  const router = createEscapeRouter();
+  const pane = layer("pane");
+  router.push({ ...pane, kind: "pane" });
+  const event = ctrlG();
+  assert.equal(router.handle(event), false);
+  assert.equal(event.defaultPrevented, false, "⌃G 保持既有归属");
+  assert.equal(pane.closes, 0);
+  assert.equal(router.size(), 1);
+  // Esc 仍然收 pane（既有语义不变）
+  assert.equal(router.handle(keyEvent()), true);
+  assert.equal(pane.closes, 1);
+});
+
+test("handle：pane 层之上有 popup 时 ⌃G 只关 popup，pane 留在栈里", () => {
+  const router = createEscapeRouter();
+  const pane = layer("pane");
+  const pop = layer("pop");
+  router.push({ ...pane, kind: "pane" });
+  router.push(pop);
+  assert.equal(router.handle(ctrlG()), true);
+  assert.deepEqual([pop.closes, pane.closes, router.size()], [1, 0, 1]);
+  assert.equal(router.handle(ctrlG()), false, "再按一次：栈顶变成 pane，⌃G 不再消费");
+  assert.equal(pane.closes, 0);
+});
+
+test("handle：空栈时 ⌃G 不消费（保持 editor.keyboard-quit 等既有归属）", () => {
+  const router = createEscapeRouter();
+  const event = ctrlG();
+  assert.equal(router.handle(event), false);
+  assert.equal(event.defaultPrevented, false);
+});
+
+test("handle：⌃G 组合期 / 带 ⇧⌘⌥ / 已消费时都不关层", () => {
+  for (const init of [{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }, { metaKey: true }, { altKey: true }, { defaultPrevented: true }]) {
+    const router = createEscapeRouter();
+    const a = layer("a");
+    router.push(a);
+    const event = ctrlG(init);
+    assert.equal(router.handle(event), false, JSON.stringify(init));
+    assert.equal(a.closes, 0, JSON.stringify(init));
+    assert.equal(router.size(), 1);
+    if (!("defaultPrevented" in init)) assert.equal(event.defaultPrevented, false, "未消费");
+  }
+});
+
+test("handle：⌃G 的 close 抛错时栈仍前进（与 Esc 同一段 try/finally）", () => {
+  const router = createEscapeRouter();
+  const bad = layer("bad", () => {
+    throw new Error("boom");
+  });
+  router.push(bad);
+  const original = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(router.handle(ctrlG()), true);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(router.size(), 0);
+});
+
+test("quitTop：关栈顶非 pane 层并返回 true；空栈或栈顶是 pane 时返回 false 且不关", () => {
+  const router = createEscapeRouter();
+  assert.equal(router.quitTop(), false);
+  const pane = layer("pane");
+  router.push({ ...pane, kind: "pane" });
+  assert.equal(router.quitTop(), false);
+  assert.equal(pane.closes, 0);
+  const pop = layer("pop");
+  router.push(pop);
+  assert.equal(router.quitTop(), true);
+  assert.equal(pop.closes, 1);
+  assert.equal(router.quitTop(), false, "关完之后栈顶又是 pane");
+});
+
+test("registerEscapeLayer：第三参 kind 缺省为 popup、可显式标 pane", async () => {
+  const mod = await import("../../src/escape-router.ts");
+  mod.registerEscapeLayer("kind-default", () => {});
+  mod.registerEscapeLayer("kind-pane", () => {}, "pane");
+  try {
+    assert.equal(mod.escapeRouter.top()?.id, "kind-pane");
+    assert.equal(mod.escapeRouter.top()?.kind, "pane");
+    mod.unregisterEscapeLayer("kind-pane");
+    assert.equal(mod.escapeRouter.top()?.kind ?? "popup", "popup");
+  } finally {
+    mod.unregisterEscapeLayer("kind-pane");
+    mod.unregisterEscapeLayer("kind-default");
+  }
 });
