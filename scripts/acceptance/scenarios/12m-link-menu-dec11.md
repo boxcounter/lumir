@@ -12,9 +12,8 @@ fixtures: [links.md]
 open: links.md
 marker: "第一条外链"
 steps:
-  - name: 回前台（⌥⏎ 与菜单键都要求窗口在前台）
+  - name: 回前台（⌥⏎ 与菜单键都要求窗口在前台；focusWindow 不带 click——正文单击固定落在 AXTextArea 左上 + (40,6)，即首行「第一条外链」，普通点击会弹出链接菜单、焦点被菜单接管成 AXMenuItem 而 INVALID；纯前台即可，光标已在首行外链上，与 12-links 同一条）
     do: focusWindow
-    click: true
     expect:
       - label: 编辑器仍可读，外链渲染成 title + ↗︎（光标在文档首 = 首条外链的起点）
         editor: { has: "/第一条外链↗/" }
