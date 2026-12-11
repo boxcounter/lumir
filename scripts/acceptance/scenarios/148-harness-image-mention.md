@@ -6,7 +6,7 @@
 #   ④ 移除一张图后余图徽标即时位序重编。
 # ⑤（引用卡片 / 消息摘录卡片零编号回归）另立场景 149（要摘录卡片手势，配置与流程不同）。
 # 编号面（卡片徽标 = lumir_label）的可断读数：**transcript** 图片卡整卡是 role=group，
-# 可访问名 `图片 {n}：{name}`（D447 含编号形态）由缩略图按钮承担（change
+# 可访问名 `Image {n}`（D447 两列同形，不含文件名）由缩略图按钮承担（change
 # add-harness-image-click-view-dec08：真机读到的形态从 AXImage 叶子变成 AXButton）——真机 AX 直接读到；
 # composer 态的序号徽标是图上的裸读数、AX 无稳定形态，故 composer 侧只断言 `@` 钮在场（读屏名 D457）
 # 与 `@` 插入的引用文本。
@@ -270,8 +270,8 @@ steps:
         ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: ③ 恢复后图 B 卡片编号仍为 2
         ax: { has: "/AXButton \\(Image 2\\)/" }
-      - label: ③ 恢复出的正文不出现多余标签行（正文里的 `Image N` 只来自用户 @ 插入的原话）
-        ax: { not: "/AXStaticText = \"Image 1\"/" }
+      - label: ③ 恢复出的正文里 `Image N` 只来自用户 @ 插入的原话（正文节点是整段 tag-Image 1Image 2，没拆出单独的 Image 1 标签行；标签行是投递期结构，不进留存正文）
+        node: { role: AXStaticText, name: "tag-Image 1Image 2", present: true }
       - shot: 03-恢复后编号
 
   - name: ④ 回 composer 新起一条消息：贴两张图后移除第一张，余图位序重编为 1
@@ -327,10 +327,8 @@ steps:
     expect:
       - label: ④ 移除后只剩一张图片卡片（一个 `@` 钮）
         ax: { count: { pattern: "/AXButton \\(插入图片引用\\)/", exact: 1 } }
-      - label: ④ 余图文字行同步重编为 Image 1 · 240×240（change propose-image-card-label-dec11 的删除重编同步，MUST NOT 仍写 Image 2）
+      - label: ④ 余图文字行同步重编为 Image 1 · 240×240（change propose-image-card-label-dec11 的删除重编同步，MUST NOT 仍写 Image 2；读屏名重编由视觉场景 m454 的跨锚点用例判，真机 AX 里 transcript 的 Image 1 按钮会让裸 AXButton (Image 1) 恒真）
         ax: { has: "/Image 1 · 240×240/" }
-      - label: ④ 余图缩略图读屏名同步重编为 Image 1（不含文件名）
-        ax: { has: "/AXButton \\(Image 1\\)/" }
 
   - name: ④ 点余图的 `@` 钮——它的编号应即时重编为 1（无空号）
       （dy 0.94 落文本区，中心点会落在卡片上）

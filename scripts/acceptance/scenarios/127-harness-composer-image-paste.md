@@ -192,8 +192,8 @@ steps:
     expect:
       - label: ⑥ 恢复后 transcript 重建出源消息的后段文本（只可能来自恢复出来的历史）
         ax: { has: "imgmark-b" }
-      - label: ⑥ 图片卡片按发送时块序还原（元信息行 Image 1 · W×H 在 transcript 里；与发送前一致）
-        ax: { has: "/Image 1 · 480×320/" }
+      - label: ⑥ 图片卡片按发送时块序还原（缩略图按钮名 Image 1，稳定存在，不依赖读回补记的 W×H）
+        ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: ⑥ 前后两段问题均按块序保留
         ax: { has: "txtprobe-plain" }
       - shot: 03-恢复后-带图消息

@@ -68,7 +68,7 @@ steps:
     expect:
       - label: composer 图片卡带「插入引用」钮（D457）
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
-      - label: 缩略图是可聚焦的按钮（读屏名含编号与文件名，D447）
+      - label: 缩略图是可聚焦的按钮（读屏名是 Image 1，D447 不含文件名）
         ax: { has: "/AXButton \\(Image 1\\)/" }
       - shot: 01-composer图片卡
 

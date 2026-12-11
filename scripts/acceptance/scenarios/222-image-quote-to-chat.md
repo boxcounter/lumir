@@ -200,6 +200,8 @@ steps:
         ax: { not: "张图片未能引用" }
       - label: 不出现「暂不支持引用该格式」（D585 只留给真正不支持的类型）
         ax: { not: "暂不支持引用该格式" }
+      - label: SVG 栅格化产物是位图 webp 附件（MUST NOT 原样存 svg；此刻共 2 份 webp：第一步位图 + 本步栅格化产物）
+        glob: { dir: "env:harness/attachments/acc-img-quote", pattern: "pasted-[0-9a-f]{16}\\.webp$", exact: 2 }
       - shot: 08-svg引用成功
 ---
 

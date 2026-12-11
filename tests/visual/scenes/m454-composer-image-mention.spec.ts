@@ -58,7 +58,7 @@ const EMPTY_STATE = {
   warn_ctx_pct: 85,
 };
 
-async function stubHarness(page: Page, opts: { snapshot?: unknown } = {}): Promise<void> {
+async function stubHarness(page: Page, opts: { snapshot?: unknown; written?: { name: string; width?: number; height?: number } } = {}): Promise<void> {
   await page.addInitScript((providers) => {
     (window as unknown as Record<string, unknown>).__VISUAL_PROVIDERS = providers;
   }, PROVIDERS);
@@ -99,13 +99,13 @@ async function stubHarness(page: Page, opts: { snapshot?: unknown } = {}): Promi
         return result;
       };
     },
-    { snapshot: opts.snapshot ?? STATE, written: WRITTEN },
+    { snapshot: opts.snapshot ?? STATE, written: opts.written ?? WRITTEN },
   );
 }
 
-async function openPanel(page: Page, opts: { empty?: boolean } = {}): Promise<void> {
+async function openPanel(page: Page, opts: { empty?: boolean; written?: { name: string; width?: number; height?: number } } = {}): Promise<void> {
   await stubTauri(page, VAULT);
-  await stubHarness(page, { snapshot: opts.empty === true ? EMPTY_STATE : STATE });
+  await stubHarness(page, { snapshot: opts.empty === true ? EMPTY_STATE : STATE, written: opts.written });
   await page.goto("/");
   await page.locator('.ft-row[title="harness-note.md"]').click();
   await expect(page.locator(".cm-content")).toContainText("第一段");
@@ -120,6 +120,20 @@ async function pasteImage(page: Page, bytes: number[] = [137, 80, 78, 71]): Prom
     dt.items.add(new File([new Uint8Array(data)], "paste.png", { type: "image/png" }));
     el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
   }, bytes);
+}
+
+const CARDS = ".lumir-hp-composer .cm-content .lumir-hp-cwidget > .lumir-hp-imgcard";
+
+/** 贴两张图到**不同锚点**（中间夹一个打字字符）：贴图 → 打字 → 再贴图。同锚点的连续贴图走
+ *  整卡重建，不同锚点的删除才走 `InlineCardsWidget.updateDOM`（DOM 复用），两条路径都要覆盖。 */
+async function twoAnchors(page: Page): Promise<void> {
+  await pasteImage(page);
+  await expect(page.locator(CARDS)).toHaveCount(1);
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  await pasteImage(page, [137, 80, 78, 72]);
+  await expect(page.locator(CARDS)).toHaveCount(2);
 }
 
 test("composer 态：图片卡片带编号徽标 1、@ 插入引用钮、既有 × 钮（动作区同容器）", async ({ page }) => {
@@ -281,4 +295,54 @@ test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽�
   await expect(card.locator(".lumir-hp-qc-x")).toHaveCount(0);
 
   await expectScreenshot(card, "m454-image-card-transcript-numbered.png");
+});
+
+test("跨锚点删除走 update 路径（贴图 → 打字 → 再贴图）：文字行 / 读屏名 / 组名 / 徽标同步重编", async ({ page }) => {
+  await openPanel(page, { empty: true });
+  await twoAnchors(page);
+  // 第二张卡贴上 DOM 标记：删除第一张后若仍复用同一元素（update 路径），标记仍在；重建则丢失。
+  // 这条断言钉住「本用例覆盖 update 路径」，否则它退化到同锚点重建路径（P2-1 的缺口）。
+  await page.locator(CARDS).nth(1).evaluate((el) => { (el as unknown as { __mark?: number }).__mark = 1; });
+  await expect(page.locator(CARDS).nth(1).locator(".lumir-hp-qc-src")).toHaveText("Image 2 · 640×360");
+  await page.locator(CARDS).nth(0).locator(".lumir-hp-qc-x").click();
+  await expect(page.locator(CARDS)).toHaveCount(1);
+  const reused = await page.locator(CARDS).first().evaluate((el) => (el as unknown as { __mark?: number }).__mark === 1);
+  expect(reused, "跨锚点删除必须复用 DOM（走 update），否则本条不覆盖 update 路径").toBe(true);
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-ord")).toHaveText("1");
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-thumb")).toHaveAccessibleName("Image 1");
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-src")).toHaveText("Image 1 · 640×360");
+  await expect(page.locator(CARDS).first()).toHaveAttribute("aria-label", "Image 1 · 640×360");
+});
+
+test("无宽高卡（读回补记）跨锚点重编后宽高保持", async ({ page }) => {
+  await openPanel(page, { empty: true, written: { name: WRITTEN.name } });
+  await twoAnchors(page);
+  // 写盘桩不返回宽高 ⇒ 卡片模型无宽高，文字行经读回补记 1×1（合成 PNG 的自然尺寸）。
+  await expect(page.locator(CARDS).nth(1).locator(".lumir-hp-qc-src")).toHaveText("Image 2 · 1×1");
+  await page.locator(CARDS).nth(0).locator(".lumir-hp-qc-x").click();
+  await expect(page.locator(CARDS)).toHaveCount(1);
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-ord")).toHaveText("1");
+  // 重编后宽高必须保持（spec「B、C 的宽高保持」），MUST NOT 被 update 的空宽高覆盖成裸 Image 1。
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-src")).toHaveText("Image 1 · 1×1");
+});
+
+test("无宽高卡读回前重编，读回后文字行 / 组名编号不陈旧", async ({ page }) => {
+  await openPanel(page, { empty: true, written: { name: WRITTEN.name } });
+  await page.evaluate(() => {
+    const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => unknown } };
+    const inner = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: unknown) => {
+      if (cmd === "harness_read_image") await new Promise((r) => setTimeout(r, 1500));
+      return inner(cmd, args);
+    };
+  });
+  await twoAnchors(page);
+  // 读回延迟 1.5s：在这之前删掉第一张，第二张的编号已重编为 1，读回后到。
+  await page.locator(CARDS).nth(0).locator(".lumir-hp-qc-x").click();
+  await expect(page.locator(CARDS)).toHaveCount(1);
+  await page.waitForTimeout(2500);
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-ord")).toHaveText("1");
+  // 文字行与组名必须用当前编号（1）+ 读回宽高（1×1），MUST NOT 写回旧编号 Image 2。
+  await expect(page.locator(CARDS).first().locator(".lumir-hp-qc-src")).toHaveText("Image 1 · 1×1");
+  await expect(page.locator(CARDS).first()).toHaveAttribute("aria-label", "Image 1 · 1×1");
 });

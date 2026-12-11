@@ -27,5 +27,5 @@
 - [x] 4.2 `pnpm test` 与 `tests/visual` 的 tsc 通过；`scripts/gate.sh quick` 与 `scripts/gate.sh visual` 本地绿，报告照抄 `GATE RESULT` 原文行与退出码
 - [x] 4.3 视觉基线（**实际 2 张，非提案起草时的 6 张**）：m440 transcript 与 m454 transcript-numbered 两张活跃基线，经 Alex 22:10 本批授权（lead 代为过目新旧对比，只差文字行 pasted-<hash>.webp → Image 1）后 `--update`；另 4 张历史基线（m440 composer / error / broken、m454 composer-numbered）经 grep 无 `expectScreenshot` 引用 + `git log -1 -- <png>` 核对后删除（「变更默认直接切断」）
 - [ ] 4.4 真机验收场景（**只写不跑**：lead 明确「验收场景只写不跑」；3.3 与 3.4 场景已改准并通过 `--check` 静态校验，native PASS 留待真机批跑）（3.3 与 3.4 涉及的）PASS，证据落 `.local/acceptance/...` 的 `status.txt`
-- [x] 4.5 新增 / 修改的断言逐条做反向必红实测：构造必须让它 FAIL 的输入（文字行不刷新、名字换回文件名、锚点放进输入区正文），判红后恢复再判绿，两次读数进证据
+- [x] 4.5 新增 / 修改的断言逐条做反向必红实测：构造必须让它 FAIL 的输入（文字行不刷新、名字换回文件名、锚点放进输入区正文），判红后恢复再判绿，两次读数进证据（读数落 `.local/missions/impl-image-card-label-dec11/reverse-red.md`，`run.mjs --check` 输出落同目录 `acceptance-check.txt`）
 - [ ] 4.6 节点 2 记录（归档时由编排方填写；本 worker 不落节点 2 记录）按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算
