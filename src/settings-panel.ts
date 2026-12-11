@@ -2362,6 +2362,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     if (provider.added) wrap.append(renderDraftIdField(provider));
     wrap.append(renderKeyField(provider));
     wrap.append(renderModelsField(provider));
+    wrap.append(renderBaseUrlField(provider));
     wrap.append(renderAdvanced(provider));
     wrap.append(renderDangerZone(provider));
     form.append(wrap);
@@ -2625,34 +2626,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     return official === "" || value !== official;
   }
 
-  function renderAdvanced(provider: DraftProvider): HTMLElement {
-    const wrap = element("div", "lumir-set-advanced");
-    const toggle = button("lumir-set-adv-toggle", t(C.advanced));
-    toggle.disabled = locked();
-    toggle.setAttribute("aria-expanded", String(advanced));
-    toggle.setAttribute("aria-controls", "lumir-set-advanced-body");
-    toggle.addEventListener("click", () => {
-      advanced = !advanced;
-      renderForm();
-    });
-    wrap.append(toggle);
-    if (!advanced) return wrap;
-
-    const bodyEl = element("div", "lumir-set-adv-body");
-    bodyEl.id = "lumir-set-advanced-body";
-
-    const presetField = element("div", "lumir-set-field");
-    const presetHead = element("div", "lumir-set-field-head");
-    presetHead.append(element("span", "lumir-set-label", t(C.presetLabel)));
-    presetHead.append(element("span", "lumir-set-field-state", t(C.readonly)));
-    const presetInput = element("input", "lumir-set-input lumir-set-mono");
-    presetInput.type = "text";
-    presetInput.readOnly = true;
-    presetInput.value = `${provider.preset ?? provider.rawPreset} (${presetLabel(provider.preset)})`;
-    presetInput.setAttribute("aria-label", t(C.presetLabel));
-    presetField.append(presetHead, presetInput, element("p", "lumir-set-hint", t(C.presetHint)));
-    bodyEl.append(presetField);
-
+  function renderBaseUrlField(provider: DraftProvider): HTMLElement {
     const baseField = element("div", "lumir-set-field");
     const baseHead = element("div", "lumir-set-field-head");
     const baseLabel = element("label", "lumir-set-label", t(C.baseUrl));
@@ -2732,7 +2706,36 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       node.id = `lumir-set-base-error-${provider.id}`;
       baseField.append(node);
     }
-    bodyEl.append(baseField);
+    return baseField;
+  }
+
+  function renderAdvanced(provider: DraftProvider): HTMLElement {
+    const wrap = element("div", "lumir-set-advanced");
+    const toggle = button("lumir-set-adv-toggle", t(C.advanced));
+    toggle.disabled = locked();
+    toggle.setAttribute("aria-expanded", String(advanced));
+    toggle.setAttribute("aria-controls", "lumir-set-advanced-body");
+    toggle.addEventListener("click", () => {
+      advanced = !advanced;
+      renderForm();
+    });
+    wrap.append(toggle);
+    if (!advanced) return wrap;
+
+    const bodyEl = element("div", "lumir-set-adv-body");
+    bodyEl.id = "lumir-set-advanced-body";
+
+    const presetField = element("div", "lumir-set-field");
+    const presetHead = element("div", "lumir-set-field-head");
+    presetHead.append(element("span", "lumir-set-label", t(C.presetLabel)));
+    presetHead.append(element("span", "lumir-set-field-state", t(C.readonly)));
+    const presetInput = element("input", "lumir-set-input lumir-set-mono");
+    presetInput.type = "text";
+    presetInput.readOnly = true;
+    presetInput.value = `${provider.preset ?? provider.rawPreset} (${presetLabel(provider.preset)})`;
+    presetInput.setAttribute("aria-label", t(C.presetLabel));
+    presetField.append(presetHead, presetInput, element("p", "lumir-set-hint", t(C.presetHint)));
+    bodyEl.append(presetField);
 
     const wireField = element("div", "lumir-set-field");
     const wireHead = element("div", "lumir-set-field-head");
