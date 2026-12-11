@@ -138,9 +138,10 @@ const REGISTRY: RegistryEntry[] = [
   {
     tier: "exempt",
     shape: "bounded",
-    selectors: [".ft-menu", ".tab-menu", ".toast-surface", ".lumir-toast", ".lumir-table-fs-panel", ".lumir-lightbox-img"],
+    selectors: [".ft-menu", ".tab-menu", ".lumir-toast-stack", ".toast-surface", ".lumir-toast", ".lumir-table-fs-panel", ".lumir-lightbox-img"],
     note:
-      "健康反例（M698 §4）：指针菜单内容驱动 + min/max 160–280、toast 按 pane 的 70%、表格全屏壳与" +
+      "健康反例（M698 §4）：指针菜单内容驱动 + min/max 160–280、toast 堆叠容器按 pane 的 70%（提示条在容器里" +
+      "max-width:100%，change propose-toast-stack-dec11 起提示条不再自己绝对定位、因此不再被「绝对定位 + 阴影」盘点）、表格全屏壳与" +
       "图片灯箱由 max-width:100% 收住。形态不改，只登记——漂移（如给菜单塞一个裸 px width）判红。",
   },
   {
@@ -332,8 +333,7 @@ test("浮层宽度注册表与源码双向对齐，且各档声明实际成立",
   );
 });
 
-test("注册表覆盖盘点出的全部浮层壳（19 个选择器）", () => {
-  const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
+test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {  const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
   assert.deepEqual(
     detected,
     [
@@ -350,11 +350,9 @@ test("注册表覆盖盘点出的全部浮层壳（19 个选择器）", () => {
       ".lumir-link-menu",
       ".lumir-link-suggest",
       ".lumir-qo",
-      ".lumir-toast",
       ".lumir-toc",
       ".quote-gesture-btn",
       ".tab-menu",
-      ".toast-surface",
       ".vault-pop",
     ],
     "被扫出的浮层壳集合变了：新增浮层请先在 REGISTRY 归挡，删除浮层请同步删条目",

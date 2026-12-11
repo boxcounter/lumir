@@ -6,7 +6,8 @@ import {
   parseQuoteMessage,
   unescapeXmlEntities,
 } from "../../src/harness-panel.ts";
-import { serializeQuoteMessage } from "../../src/quote-card.ts";
+import { t } from "../../src/copy.ts";
+import { imageMentionText, serializeQuoteMessage } from "../../src/quote-card.ts";
 import type { ComposerBlock, QuoteCard } from "../../src/quote-card.ts";
 
 const cardA: QuoteCard = {
@@ -56,11 +57,22 @@ test("XML 实体单次扫描解码，不二次解释用户原文", () => {
   assert.equal(unescapeXmlEntities("&nbsp;"), "&nbsp;");
 });
 
-test("图片元信息只接受成对有效自然尺寸", () => {
-  assert.equal(imageCardMetaText("a.webp", 640, 360), "a.webp · 640×360");
-  assert.equal(imageCardMetaText("a.webp", 640, undefined), "a.webp");
+test("图片元信息行：Image N · W×H（宽高缺席只 Image N；编号 null 回落字面 Image）", () => {
+  assert.equal(imageCardMetaText(1, 640, 360), "Image 1 · 640×360");
+  assert.equal(imageCardMetaText(2, 640, undefined), "Image 2");
+  assert.equal(imageCardMetaText(null, 640, 360), "Image · 640×360");
+  assert.equal(imageCardMetaText(null, undefined, undefined), "Image");
   assert.deepEqual(imageDimensionsFromNatural(1024, 768), { width: 1024, height: 768 });
   for (const [width, height] of [[0, 0], [0, 600], [-1, 2], [Number.NaN, 2]]) {
     assert.equal(imageDimensionsFromNatural(width, height), null);
+  }
+});
+
+test("文案表 D447 的 Image {n} 与 @ 插入 / 投递标签逐字一致（两列同形）", () => {
+  // 单一来源对账（change propose-image-card-label-dec11，REVIEW.md「同一语义两处真源」条的机器判据）：
+  // 卡片文字行 / 读屏名走文案表 D447，@ 插入文本与投递标签走 imageMentionText——两边必须逐字相等。
+  for (let n = 1; n <= 20; n += 1) {
+    assert.equal(t("D447", { n: String(n) }, "zh"), imageMentionText(n), `zh D447 Image ${n}`);
+    assert.equal(t("D447", { n: String(n) }, "en"), imageMentionText(n), `en D447 Image ${n}`);
   }
 });

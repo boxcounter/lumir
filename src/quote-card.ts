@@ -75,7 +75,7 @@ export interface ImageRef {
 /** 图片卡片数据（design §3）。字节不落数据模型——缩略图渲染时经读回命令按需取
  * （避免 base64 渗进快照与 JSONL）。 */
 export interface ImageCard extends ImageRef {
-  /** 像素尺寸（落盘命令回传，元信息行用）；快照从 wire 引用恢复时缺席（只显文件名）。 */
+  /** 像素尺寸（落盘命令回传，元信息行用）；快照从 wire 引用恢复时缺席（只显 `Image N`，读回后补记宽高）。 */
   width?: number;
   height?: number;
 }

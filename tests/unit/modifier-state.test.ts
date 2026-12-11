@@ -20,10 +20,19 @@ function fakeWindow() {
 }
 function fakeRoot() {
   const attrs = new Set<string>();
+  const writes = { count: 0 };
   return {
-    setAttribute: (name: string) => void attrs.add(name),
-    removeAttribute: (name: string) => void attrs.delete(name),
+    setAttribute: (name: string) => {
+      writes.count += 1;
+      attrs.add(name);
+    },
+    removeAttribute: (name: string) => {
+      writes.count += 1;
+      attrs.delete(name);
+    },
+    hasAttribute: (name: string) => attrs.has(name),
     has: (name: string) => attrs.has(name),
+    writes,
   };
 }
 
@@ -57,4 +66,16 @@ test("卸载移除全部监听并清属性", () => {
   off();
   assert.equal(win.count(), 0);
   assert.equal(root.has(MOD_CTRL_ATTR), false);
+});
+
+test("状态没变时不写根属性（打字热路径上每拍都带 ctrlKey，重复写会白白触发样式失效）", () => {
+  const win = fakeWindow();
+  const root = fakeRoot();
+  installModifierState(win as any, root as any);
+  for (let i = 0; i < 5; i += 1) win.fire("keydown", { ctrlKey: true });
+  assert.equal(root.writes.count, 1, "按住期间只写一次");
+  for (let i = 0; i < 5; i += 1) win.fire("keyup", { ctrlKey: false });
+  assert.equal(root.writes.count, 2, "松开后只清一次");
+  win.fire("mousemove", { ctrlKey: false });
+  assert.equal(root.writes.count, 2, "没按 ⌃ 的鼠标移动不写");
 });

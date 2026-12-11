@@ -174,8 +174,8 @@ test("上屏列锁定：D149–D151 / D946 / D1116 在 zh 与 en 下上屏的都
   }
 });
 
-test("两列同形条目（D77 / D80 / D114）不分语言", () => {
-  for (const key of ["D77", "D80", "D114"] as const) {
+test("两列同形条目（D77 / D80 / D114 / D447）不分语言", () => {
+  for (const key of ["D77", "D80", "D114", "D447"] as const) {
     assert.equal(COPY[key].zh, COPY[key].en, `${key} 两列应同形`);
     assert.equal(COPY[key].lock, undefined);
   }

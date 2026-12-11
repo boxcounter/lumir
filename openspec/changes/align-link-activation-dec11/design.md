@@ -42,5 +42,7 @@
 - **外观**：`cm-lp-link-inert` / `cm-lp-wikilink-inert` 由装饰层按「有没有解析基准」（`ctx.currentFilePath()`）加，
   与激活路径的 `resolveBase` 同源；⌃ 按住由 `src/modifier-state.ts` 镜像成根上的 `data-mod-ctrl`。**⌘ 不镜像**：
   `src/` 里没有任何按 ⌘ 改光标的代码，成因未定位，没有消费者的状态不先声明（REVIEW.md「值或开关声明了却没有消费者」条）。
-- **取号**：文案 D1173–D1182（让开 `impl-eink-error-markers-dec11` 的 D1169–D1172）；复制失败复用 D155。
+- **取号**：文案 D1173–D1182（D1169 已是 master 上的图片卡读屏名，D1170–D1172 留空；eink 分支取 D1183–D1186）；复制失败复用 D155。
+- **评审 r1 的修复（P2-1 与裁定的 P3）**：① harness 外链 / 路径链接按住 ⌃ 的 `cursor` 写**显式值** `default`——`auto` 由引擎按「指针压在链接上且不可编辑」选形状，带 href 的 `<a>` 仍是手形，断言钉计算值等于 `default`；② 面内任何滚动（document 捕获段的 `scroll`）让菜单被动关闭，焦点还在菜单里时才归还发起处（否则焦点落 body、键盘悬空），焦点已在别处则不抢；③ 路径链接：⌃-点击让开，Enter / ⌘⏎ 打开，⌥⏎ / ⌃⏎ / ⇧⏎ 不打开（仍 preventDefault 以免 `<button>` 原生 Enter 变成点击）；④ `link.actions` 的命中闸排除焦点在 `.lumir-harness` 内的情形（只读面元素自己处理，不读编辑器选区）；⑤ `modifier-state` 先比较再写根属性。
+- **留给 Alex 手感的一项（r1 P3-3，不改）**：双击外链时，第一下弹出菜单、第二下按下时被动关闭它，原生双击选词照常——菜单会闪一下（chromium 实测一帧到几百毫秒）。若觉得碍眼，可在弹出前看 `detail` 或延后到双击间隔之后再弹。
 

@@ -198,8 +198,8 @@ cron 任务与子代理定义里的 `model` 覆盖是软引用：删除 provider
 
 ### Requirement: 模型接入的编辑面
 
-模型接入 SHALL 按 provider 呈现各自独立的表单。每个 provider 的基础区 SHALL 含 API Key 与
-模型清单；高级区 SHALL 含预设（只读）、Base URL 与 Wire 方言，默认折叠、可展开；危险区
+模型接入 SHALL 按 provider 呈现各自独立的表单。每个 provider 的基础区 SHALL 含 API Key、
+模型清单与 Base URL；高级区 SHALL 含预设（只读）与 Wire 方言，默认折叠、可展开；危险区
 SHALL 提供删除该 provider（规则见上一条）。
 
 API Key 字段 SHALL 是掩码输入：已配置的值 MUST NOT 回显到输入框，MUST NOT 以可复制文本出现
@@ -214,7 +214,7 @@ placeholder 里。
 归一化，MUST NOT 静默改写。装载期会被丢弃的坏行 SHALL 仍然可见并带原因，MUST NOT 从编辑面
 消失（否则一次保存就会静默清掉文件里的坏项）。
 
-高级区的 Base URL SHALL 支持空值（= 使用该预设的官方地址）；`generic` 预设的 Base URL
+基础区的 Base URL SHALL 支持空值（= 使用该预设的官方地址）；`generic` 预设的 Base URL
 在条目已有 API Key 或模型清单时 SHALL 必填（为空时保存被拒）；完全空的 generic 条目是
 「刚添加、还没填」的半成品，SHALL 允许保存。当值与官方地址不同（或 generic 有值时），字段旁
 SHALL 常驻一句目的地警示：「带密钥的请求会发往这个地址」；generic 空 Key 时文案 SHALL 改为
@@ -270,7 +270,7 @@ provider 条目本身（id 与预设是身份，不是设置值）；还原后�
 
 #### Scenario: 自定义 Base URL 显示目的地警示
 
-- **WHEN** 在高级区把 Base URL 从空值改为 `https://example.invalid/v1`
+- **WHEN** 在基础区把 Base URL 从空值改为 `https://example.invalid/v1`
 - **THEN** 字段旁出现「带密钥的请求会发往这个地址」警示；值改回空值（恢复默认）时警示消失
 
 #### Scenario: generic 已有 Key 或模型时必须填 Base URL
@@ -783,7 +783,7 @@ origin 新增输入框的就地 `Enter` SHALL 经 `src/ime-keys.ts` 的共享 IM
 
 应用 SHALL 提供一个模态设置面板，经命令 `app.settings-open` 打开。面板 SHALL 是打开后覆盖在既有内容之上、关闭即消失的浮层类弹出物，适用 `docs/specs/overlay-visibility.md` 的 O1–O5：打开即完整可见、完整落在视口内、不被祖先裁切、不先开后收。
 
-面板 SHALL 只包含三节，顺序固定：**阅读**、**模型接入**与**自动化**。阅读节 SHALL 只含“内容区域宽度”原生 range、当前像素读数与说明；它读取并提交同一个 `ui.content_width`，与 modeline 入口交叉一致。模型接入 SHALL 含 provider 列表（可添加 / 选择 / 删除）与选中项的编辑表单；表单含基础区（API Key 与模型清单）与默认折叠的高级区（预设、Base URL 与 Wire 方言），危险区提供删除该 provider。自动化 SHALL 含四个自动 LLM 开关、两个命名调用各自内联的目标选择与一行生效说明，另含独立的「网页访问」网络授权区。其余配置键（主题、语言、字号、折行、权限模式与规则、vault 忽略规则、键位、cron、日志等级、`editor.*`）MUST NOT 在本面板渲染、MUST NOT 在本面板写回。唯一例外是「网页访问」区展示与管理既有 `web_fetch(origin)` deny；其它权限模式与规则仍不得在本面板渲染或写回。
+面板 SHALL 只包含三节，顺序固定：**阅读**、**模型接入**与**自动化**。阅读节 SHALL 只含“内容区域宽度”原生 range、当前像素读数与说明；它读取并提交同一个 `ui.content_width`，与 modeline 入口交叉一致。模型接入 SHALL 含 provider 列表（可添加 / 选择 / 删除）与选中项的编辑表单；表单含基础区（API Key、模型清单与 Base URL）与默认折叠的高级区（预设与 Wire 方言），危险区提供删除该 provider。自动化 SHALL 含四个自动 LLM 开关、两个命名调用各自内联的目标选择与一行生效说明，另含独立的「网页访问」网络授权区。其余配置键（主题、语言、字号、折行、权限模式与规则、vault 忽略规则、键位、cron、日志等级、`editor.*`）MUST NOT 在本面板渲染、MUST NOT 在本面板写回。唯一例外是「网页访问」区展示与管理既有 `web_fetch(origin)` deny；其它权限模式与规则仍不得在本面板渲染或写回。
 
 面板 SHALL 是**单页三节**：三节自上而下排布，MUST NOT 引入 TAB、分段导航或侧边栏；MUST NOT 渲染编辑器 / 权限设置页，也 MUST NOT 为未做的设置留空壳入口。
 
@@ -821,7 +821,7 @@ provider 集合 SHALL 是动态集合：用户可以添加任意数量的合法 
 #### Scenario: provider 列表与表单联动
 
 - **WHEN** 列表里有 `kimi-work` / `deepseek` / `local-lab` 三项，点击 `local-lab`
-- **THEN** 右列表单显示 `local-lab` 的 Key / 模型清单 / 高级区；其他 provider 的草稿不被覆盖；`harness.provider` 不变（除非点击「设为当前使用」）
+- **THEN** 右列表单显示 `local-lab` 的 Key / 模型清单 / Base URL / 高级区；其他 provider 的草稿不被覆盖；`harness.provider` 不变（除非点击「设为当前使用」）
 
 #### Scenario: 自动化区不随 provider 变化重复或改归属
 
