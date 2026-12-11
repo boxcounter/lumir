@@ -2368,6 +2368,11 @@ function openLinkMenu(el: HTMLElement, href: string): void {
     target: href,
     openKind: /^mailto:/i.test(href) ? "mail" : "browser",
     anchor: { left: rect.left, top: rect.top, bottom: rect.bottom },
+    currentAnchor: () => {
+      if (!el.isConnected) return null;
+      const r = el.getClientRects()[0];
+      return r === undefined ? null : { left: r.left, top: r.top, bottom: r.bottom };
+    },
     bounds: () => {
       const r = (el.closest(".lumir-harness") ?? document.documentElement).getBoundingClientRect();
       return {

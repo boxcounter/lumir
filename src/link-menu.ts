@@ -43,6 +43,10 @@ export interface LinkMenuRequest {
   anchor: { left: number; top: number; bottom: number };
   /** 所在面的可视区（视口坐标）；每次放置现取（面板可能被缩放 / 分栏改变）。 */
   bounds(): LinkMenuRect;
+  /** 锚点此刻的位置（视口坐标）；锚点不可见 / 已被移除返回 null。面内滚动事件到来时据此判断菜单是否
+   *  真的脱离了锚点：位置没变的滚动事件（滚动已在菜单打开前完成、事件才到——Playwright 的
+   *  scrollIntoView 与程序化滚动都会这样）不关闭菜单。缺省 = 任何滚动都关闭。 */
+  currentAnchor?(): { left: number; top: number; bottom: number } | null;
   /** 打开项：走 link.follow 的同一条打开链路（编辑面）/ 外链打开命令（只读面）。 */
   open(): void;
   /** 编辑项：只有可编辑面给；只读面没有这一项。 */
@@ -179,6 +183,20 @@ class LinkMenu implements LinkMenuHandle {
     const menu = this.menu;
     if (menu === null) return;
     if (event.target instanceof Node && menu.contains(event.target)) return;
+    const request = this.request;
+    if (request?.currentAnchor !== undefined) {
+      const now = request.currentAnchor();
+      const was = request.anchor;
+      // 锚点没动（`<= 1px`）：这是一条过期的滚动事件，菜单仍贴着它的链接，不关。
+      if (
+        now !== null &&
+        Math.abs(now.left - was.left) <= 1 &&
+        Math.abs(now.top - was.top) <= 1 &&
+        Math.abs(now.bottom - was.bottom) <= 1
+      ) {
+        return;
+      }
+    }
     this.close(menu.contains(document.activeElement));
   };
 

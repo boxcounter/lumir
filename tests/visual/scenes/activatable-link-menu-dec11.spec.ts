@@ -569,6 +569,17 @@ test("滚动编辑器：菜单被动关闭，焦点仍在菜单里时归还编�
   expect(await openedUrls(page)).toEqual([]);
 });
 
+test("过期的滚动事件（锚点没动）不关菜单：滚动先完成、事件后到的情形", async ({ page }) => {
+  await openMenuDoc(page);
+  await setCursor(page, 3);
+  await page.locator(".cm-lp-link", { hasText: "参考资料" }).click();
+  await expect(menu(page)).toBeVisible();
+  // 菜单打开后才到的滚动事件，但链接位置没变（程序化 / scrollIntoView 的滚动已在打开前完成）。
+  await page.evaluate(() => document.querySelector(".cm-scroller")!.dispatchEvent(new Event("scroll")));
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(menu(page), "锚点没动，菜单仍贴着链接").toBeVisible();
+});
+
 test("被动关闭不抢焦点：焦点被程序移到菜单外的输入框时菜单关闭，焦点留在那个输入框", async ({ page }) => {
   await openMenuDoc(page);
   await setCursor(page, DOC.indexOf("参考资料") + 2);

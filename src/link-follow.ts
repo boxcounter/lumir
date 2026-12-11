@@ -413,19 +413,23 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
   function openLinkMenuFor(view: EditorView, target: MenuLinkTarget, clickPos?: number): void {
     const { menu } = target;
     // 锚点 = 渲染态链接的第一个字形盒；链接折行且点在后续行时，锚到被点的那一行（菜单不盖住被点处）。
-    let box = view.coordsAtPos(menu.labelFrom, 1);
-    if (clickPos !== undefined) {
-      const clicked = view.coordsAtPos(clickPos);
-      if (clicked !== null && (box === null || clicked.top >= box.bottom - 1)) box = clicked;
-    }
+    const measure = (): { left: number; top: number; bottom: number } | null => {
+      let box = view.coordsAtPos(menu.labelFrom, 1);
+      if (clickPos !== undefined) {
+        const clicked = view.coordsAtPos(clickPos);
+        if (clicked !== null && (box === null || clicked.top >= box.bottom - 1)) box = clicked;
+      }
+      return box === null ? null : { left: box.left, top: box.top, bottom: box.bottom };
+    };
     const host = view.dom.getBoundingClientRect();
-    const anchor = box ?? { left: host.left, top: host.top, bottom: host.top };
+    const anchor = measure() ?? { left: host.left, top: host.top, bottom: host.top };
     const win = view.dom.ownerDocument.defaultView;
     const editable = editor.activeSession().editable === true;
     deps.linkMenu.open({
       target: target.kind === "external" ? target.url : target.target,
       openKind: openKindOf(target),
       anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
+      currentAnchor: measure,
       // 面 = 该 pane 的滚动区，再与窗口求交：菜单整体钳制在可视区内。
       bounds: () => {
         const r = view.scrollDOM.getBoundingClientRect();
