@@ -270,7 +270,7 @@ steps:
         ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: ③ 恢复后图 B 卡片编号仍为 2
         ax: { has: "/AXButton \\(Image 2\\)/" }
-      - label: ③ 恢复出的正文里 `Image N` 只来自用户 @ 插入的原话（正文节点是整段 tag-Image 1Image 2，没拆出单独的 Image 1 标签行；标签行是投递期结构，不进留存正文）
+      - label: ③ 恢复出的正文里用户 @ 插入的原话整段在位（tag-Image 1Image 2）。本步只做正向观测：「标签行不进留存正文」由第 ② 步的留存文件断言兜底，本步判不出额外的单独 Image 1 标签节点（恢复卡宽高补记前裸 `Image 1` 与否定断言冲突，故不在此做 not 断言）
         node: { role: AXStaticText, name: "tag-Image 1Image 2", present: true }
       - shot: 03-恢复后编号
 
