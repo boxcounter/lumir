@@ -90,16 +90,28 @@ Alex 原话（两次，均经 lead 转述）：
 - **视觉基线面（三主题后扩大）**：现有会变的 light 基线 5 张——`m734-settings-panel` 的 `05-add-duplicate` 与 `09-validation-error`、`persistence-health-nov23` 的 `recovery-banner` 与 `recovery-banner-element`、`tree-menu` 的 `inline-rename-invalid`；另需新增 dark 与 eink 的错误态基线。完整清单与处置步骤见 tasks 5.x。基线 `--update` 前新旧截图先放 `.local/reviews/dogfood-dec11/` 并停下报告，是 Alex 的人肉裁决点。
 - 关联约束：性能合同不受影响（纯样式与低频事件）；不改写源文件（ADR 0003 §3）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（未合并） | 分支 `impl-eink-error-markers-dec11`，基于 master `1551bf33`；实现 / 测试 / 基线 / 文档提交见该分支 `1551bf33..HEAD` |
-| released | 否 | 本批不打包（dogfood 批次，发布另起） |
-| machine PASS | 是 | visual @ `a6367a07`：`GATE RESULT: 16/17 PASS（SKIP 0）` exit 1——唯一 FAIL 是 docs-check 的归档队列缺本 change 条目（visual-regression PASS，2507 passed / 14 skipped / 0 failed）；补条目后 quick @ `00f19879`（与前者只差 docs/backlog.md 一行）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0。日志 `.local/missions/impl-eink-error-markers-dec11/gate-{visual,quick}-final.txt`。第二轮（lead 代裁扩大 error 归类）quick @ `cbed56a7`：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r2.txt`）；相关视觉 spec 单跑 1106 passed / 1 skipped / 0 failed，全量 visual 未在第二轮重跑 |
-| native PASS | 否 | 真机场景 264e-settings-blocked-summary-jump 只写不跑（本批规定不操作真机）；归档前须真机跑一次或经 Alex 豁免 |
-| archived | 否：待独立评审与归档 | — |
+| implemented | 是（分支 `impl-eink-error-markers-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta clean 绑 `bc2f3956` |
+| released | 否：本批不打包（dogfood 批次，发布另起） | — |
+| machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-eink-error-markers-dec11/gate-visual-lead.log`，跑在 `bc2f3956`）；quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r3.txt`，`bc2f3956`） |
+| native PASS | 是：264e / 264 PASS（bc2f3956，eink-r2）+ 首轮 264e/264/119s/119/230b PASS（d141fe22，eink） | `.local/acceptance/2026-12-12/eink-r2/{264e-settings-blocked-summary-jump,264-first-run-provider-config}/status.txt` = PASS；`.local/acceptance/2026-12-12/eink/` 首轮 5 场景 = PASS；Alex 看过真机截图「挺好，符合我的预期。」 |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11 四点裁决（21:00「采纳推荐的 B。三个主题都改。加指引。采纳推荐的 8 秒。」+ 21:10 澄清「8秒」）+ 错误归类规则「同意默认规则。」+ 原型「我看了原型，同意。」，记录于 proposal「节点 1」节。实现期 lead 代裁（按 Alex 本批授权）：错误归类按本意「后端失败 → error，前端本地轻提示 → 原语气」、delta spec 归类措辞、网页访问字段错误计入汇总、崩溃备份横幅只第一段放 ✕（`.local/reviews/dogfood-dec11/decision-log.md`）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-eink-r1.md`）→ r1-delta clean / merge（无 P1/P2，`.local/reviews/dogfood-dec11/review-eink-r1-delta.md`），绑定 tip `bc2f3956`。残留 P3-6（`focusOutlet` 重叠回滚兜底无用例覆盖，逻辑已读无误）不阻塞。
+3. **tasks 完成**：tasks.md 全勾（1.1–6.4）；6.4 节点 2 记录已填。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 5 张更新 + 9 张新建经 lead 按 Alex 22:10 授权代为过目（`.local/reviews/dogfood-dec11/baselines/impl-eink-error-markers-dec11/`；decision-log 00:25）。`02-narrow-900x700` 唯一判红为 master Base URL 布局的容差内残差，与本 change 无关（decision-log 22:28）。
+5. **规格对账（归档前读数）**：ui-design-system 2 条 ADDED、settings 1 条 ADDED、harness 1 条 ADDED（全 ADDED，无 MODIFIED）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
