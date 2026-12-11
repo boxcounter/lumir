@@ -328,4 +328,4 @@
 | 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
-| 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
+| 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

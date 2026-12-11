@@ -62,7 +62,7 @@ L507 只对**精确** `input.type.compose`（不等于 `.compose.start`）无条
 
 选中词 → 组合（选区被替换为 marked text）→ Esc 取消，WKWebView 里选区在首拍就被删掉，取消只删 marked text、不还选区。是否恢复被替换文本是产品取舍（偏离 WKWebView 现状），列为「待 Alex 裁决」；本 design 按**推荐项（恢复）**描述机制，选项 B 只把 spec 场景换成「删除选区算一个撤销步」，机制不写。
 
-**恢复的机制**：在首拍回读（替换选区、带非空删除区间）上捕获组合前文档与选区（`tr.startState`）；compositionend 结算时按**结果**判「未提交文本」——结算后的文档恰好等于「组合前文档删去被替换区间」且该处无插入。MUST NOT 用 `compositionend.data`：Safari 取消时会把 marked text 当作 data 送来，table-selection 的视觉用例 `table-empty-cell-caret-dec10.spec.ts:458` 已覆盖该变体。判为取消时，用 §3 的试算拿到撤销事务，确认 `tr.state.doc` 等于捕获的组合前文档、选区等于组合前选区，然后派发——撤销的是组合自己的那一个（非空）事件，被替换的词与选区（事件的 startSelection）一起恢复，**不新增撤销步**。不一致则不动并落诊断。重做侧留下的那一条与 table-selection 的「取消后 ⌘⇧Z 恢复收拢态」同口径，写进 spec。
+**恢复的机制**：从**两个来源之一**捕获组合前文档与选区（`tr.startState`）——(a) 多行线性选区时 CM compositionstart observer 先以 `userEvent: "input"` 删掉跨行选区（REVIEW.md #28 无多行线性选区的原生 trace，两种顺序都要处理）；(b) 单行 / WebKit 原生路径时首拍回读直接替换非空选区。compositionend 结算时按**结果**判「未提交文本」——结算后的文档恰好等于「组合前文档删去被替换区间」且该处无插入。MUST NOT 用 `compositionend.data`：Safari 取消时会把 marked text 当作 data 送来，table-selection 的视觉用例 `table-empty-cell-caret-dec10.spec.ts:458` 已覆盖该变体。判为取消时，用 §3 的 skip-empty 试算链拿到撤销事务（撤销「空组合事件 + 观察者删除」两条），确认链尾 `state.doc` 等于捕获的组合前文档、选区等于组合前选区，然后一次派发——被替换的词与选区（事件的 startSelection）一起恢复，**不新增撤销步**。不一致则不动并落诊断。重做侧留下的那一条与 table-selection 的「取消后 ⌘⇧Z 恢复收拢态」同口径，写进 spec。
 
 ## 6. 中文之后紧接拉丁键入（与现状相同，TextEdit 对照为准）
 

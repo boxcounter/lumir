@@ -8,6 +8,7 @@ import { ChangeSet, EditorSelection, EditorState, Transaction } from "@codemirro
 import { history, undoDepth } from "@codemirror/commands";
 import { createLinearComposeTracking, linearComposeFilter, resetLinearComposeTracking, settleLinearCompose } from "../../src/ime-linear-compose.ts";
 import { imeCollapseSessionField, openImeCollapseSession, sessionJoinToEvent } from "../../src/ime-collapse-session.ts";
+import { setComposing } from "../../src/selection-normalize.ts";
 
 const S = (a: number, h?: number) => EditorSelection.single(a, h);
 let T = 1_000_000;
@@ -91,10 +92,10 @@ test("非空选区取消恢复：选词→组合→Esc，词恢复、选区回�
   // Esc：deleteCompositionText（无 insertFromComposition）。
   st = st.update({ changes: { from: 2, to: 5 }, selection: S(2), userEvent: "input.type.compose", annotations: [tm()] }).state;
   assert.equal(st.doc.toString(), "ab", "取消后（恢复前）词被删掉——WKWebView 现状");
-  // 结算：判取消 → 撤销组合自己的事件恢复。
-  const tr = settleLinearCompose(st, tracking);
-  assert.ok(tr, "判为取消并拿到撤销事务");
-  st = tr.state;
+  // 结算：判取消 → 撤销组合自己的事件（链）恢复。
+  const trs = settleLinearCompose(st, tracking);
+  assert.ok(trs, "判为取消并拿到撤销事务链");
+  st = trs[trs.length - 1].state;
   assert.equal(st.doc.toString(), "ab词", "词恢复");
   assert.equal(st.selection.main.from, 2, "选区回到组合前");
   assert.equal(st.selection.main.to, 3);
@@ -114,8 +115,54 @@ test("非空选区提交（判据按结果）：提交「是」不误判为取�
   // 提交：insertFromComposition「是」。
   st = st.update({ changes: { from: 2, insert: "是" }, selection: S(3), userEvent: "input.type.compose", annotations: [tm()] }).state;
   assert.equal(st.doc.toString(), "ab是", "提交后词被替换为「是」");
-  const tr = settleLinearCompose(st, tracking);
-  assert.equal(tr, null, "提交不判取消、不恢复（判据按结果，不是 compositionend.data）");
+  const trs = settleLinearCompose(st, tracking);
+  assert.equal(trs, null, "提交不判取消、不恢复（判据按结果，不是 compositionend.data）");
   assert.equal(st.doc.toString(), "ab是");
+});
+
+test("多行线性选区取消恢复（观察者先删）：CM observer 先以 input 删跨行选区，Esc 后两行文字都恢复、不新增撤销步", () => {
+  const tracking = createLinearComposeTracking();
+  let st = EditorState.create({ doc: "line one\nline two", extensions: [history({ joinToEvent: lumirJoin }), linearComposeFilter(tracking)], selection: S(5, 13) });
+  const d0 = undoDepth(st);
+  resetLinearComposeTracking(tracking);
+  // CM compositionstart observer 先以 userEvent "input" 删掉跨行选区 [5,13) = "one\nline"（无 selection spec）。
+  st = st.update({ changes: { from: 5, to: 13 }, userEvent: "input", annotations: [tm()] }).state;
+  assert.equal(st.doc.toString(), "line  two", "观察者删除后跨行选区被删");
+  // 反向必红判据：观察者删除这一拍就被捕获为被替换选区（旧实现不捕获 → 下面 settle 返回 null、文字不恢复）。
+  assert.ok(tracking.pendingReplace !== null, "观察者删除被捕获为 pendingReplace");
+  assert.equal(tracking.pendingReplace!.from, 5);
+  assert.equal(tracking.pendingReplace!.to, 13);
+  // 组合：首拍在折叠光标处插 marked text，随后删除。
+  st = st.update({ changes: { from: 5, insert: "s" }, selection: S(5, 6), userEvent: "input.type.compose.start", annotations: [tm()] }).state;
+  st = st.update({ changes: { from: 6, insert: "h" }, selection: S(5, 7), userEvent: "input.type.compose", annotations: [tm()] }).state;
+  st = st.update({ changes: { from: 7, insert: "i" }, selection: S(5, 8), userEvent: "input.type.compose", annotations: [tm()] }).state;
+  st = st.update({ changes: { from: 5, to: 8 }, selection: S(5), userEvent: "input.type.compose", annotations: [tm()] }).state;
+  assert.equal(st.doc.toString(), "line  two", "取消后（恢复前）选中的文字仍被删");
+  const trs = settleLinearCompose(st, tracking);
+  assert.ok(trs, "判为取消并拿到撤销链");
+  assert.equal(trs.length, 2, "链 = 空组合事件 + 观察者删除");
+  st = trs[trs.length - 1].state;
+  assert.equal(st.doc.toString(), "line one\nline two", "两行文字都恢复");
+  assert.equal(st.selection.main.from, 5, "选区回到组合前");
+  assert.equal(st.selection.main.to, 13);
+  assert.equal(undoDepth(st), d0, "不新增撤销步");
+});
+
+test("P3-1：改标保留 Transaction.time / setComposing effect / addToHistory", () => {
+  const tracking = createLinearComposeTracking();
+  const st0 = EditorState.create({ doc: "hello", extensions: [history({ joinToEvent: lumirJoin }), linearComposeFilter(tracking)], selection: S(0) });
+  resetLinearComposeTracking(tracking);
+  const myTime = 123456789;
+  const tr = st0.update({
+    changes: { from: 0, insert: "s" },
+    selection: S(0, 1),
+    userEvent: "input.type.compose",
+    effects: setComposing.of(true),
+    annotations: [Transaction.time.of(myTime), Transaction.addToHistory.of(false)],
+  });
+  assert.equal(tr.annotation(Transaction.userEvent), "input.type.compose.start", "首拍改标生效");
+  assert.equal(tr.annotation(Transaction.time), myTime, "Transaction.time 保留（不重加 Date.now）");
+  assert.equal(tr.annotation(Transaction.addToHistory), false, "addToHistory 保留");
+  assert.ok(tr.effects.some((e) => e.is(setComposing)), "setComposing effect 保留");
 });
 

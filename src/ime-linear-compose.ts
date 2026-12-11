@@ -20,8 +20,9 @@ import type { Extension, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
-import { imeCollapseSession } from "./ime-collapse-session";
-import { trialHistoryTransaction } from "./undo-commands";
+import { imeCollapseSession, isObserverCompositionDelete } from "./ime-collapse-session";
+import { selectionShape } from "./selection-shape";
+import { collectHistoryTransactions } from "./undo-commands";
 
 /** 一次线性组合的跟踪状态（createEditor 闭包持有，跨会话共享；compositionstart 复位）。 */
 export interface LinearComposeTracking {
@@ -41,38 +42,61 @@ export function resetLinearComposeTracking(tracking: LinearComposeTracking): voi
   tracking.pendingReplace = null;
 }
 
-/** 取事务的全部 annotations（`Transaction.annotations` 在公共类型里是 @internal，运行时存在——改标要原样保留）。 */
-function transactionAnnotations(tr: Transaction): readonly Annotation<unknown>[] {
-  return (tr as unknown as { annotations: readonly Annotation<unknown>[] }).annotations;
-}
-
 /** 把精确 `input.type.compose` 改标为 `input.type.compose.start`：保留原事务 changes / selection / effects /
- *  scrollIntoView 与除 userEvent 外的全部 annotations（含 `Transaction.time`、`setComposing` 等），只换 userEvent。 */
+ *  scrollIntoView 与已知注解（`Transaction.time`、`Transaction.addToHistory`），只换 userEvent。
+ *
+ *  为什么只重建已知注解而不是读 `Transaction.annotations` 全量：`Transaction.annotations` 在公共类型里是
+ *  @internal，没有公开的「枚举全部注解」API，强转会依赖 `@codemirror/state` 的内部结构（评审 IUG-P3-1）。
+ *  组合回读事务上只会带 `time` / `userEvent`（及显式的 `addToHistory`）这三类注解，重建已知注解即完整；
+ *  CM 升级改了内部字段时，下面的 P3-1 单测（time / setComposing / addToHistory 保留）会判红。 */
 function retagComposeStart(tr: Transaction): TransactionSpec {
+  const annotations: Annotation<unknown>[] = [];
+  const time = tr.annotation(Transaction.time);
+  if (time !== undefined) annotations.push(Transaction.time.of(time));
+  const addToHistory = tr.annotation(Transaction.addToHistory);
+  if (addToHistory !== undefined) annotations.push(Transaction.addToHistory.of(addToHistory));
+  annotations.push(Transaction.userEvent.of("input.type.compose.start"));
   return {
     changes: tr.changes,
     selection: tr.selection,
     effects: tr.effects,
     scrollIntoView: tr.scrollIntoView,
-    annotations: [
-      ...transactionAnnotations(tr).filter((a) => a.type !== Transaction.userEvent),
-      Transaction.userEvent.of("input.type.compose.start"),
-    ],
+    annotations,
   };
 }
 
-/** 事务过滤器：F 改标 + 非空选区首拍捕获。 */
+/** 事务过滤器：F 改标 + 非空选区首拍捕获（两个来源：观察者删除 / 首拍回读）。
+ *
+ *  P3-2（评审 IUG-P3-2）：过滤器在 `state.update` 期间改写 `tracking`，可能捕获到**未落地**的事务
+ *  （如被 rectEditGuard 拒收的回读）——所以结算必须按**结果**核对（文档等于「组合前删去被替换区间」
+ *  才恢复），不能只看「捕获到了 pendingReplace」。 */
 export function linearComposeFilter(tracking: LinearComposeTracking): Extension {
   return EditorState.transactionFilter.of((tr) => {
     const ue = tr.annotation(Transaction.userEvent);
+    // 来源一（多行线性选区）：CM compositionstart observer 先以 userEvent "input" 删掉跨行选区
+    //（view dist L5317-5321）。只有线性选区走这条（矩形由 imeCollapseFilter 中和、会话自己处理）。
+    // 无原生 trace 时按 REVIEW.md #28 同时处理两种顺序：观察者先删，或首拍回读直接替换（见下）。
+    if (ue === "input" && isObserverCompositionDelete(tr) && selectionShape(tr.startState).kind === "linear") {
+      if (tracking.pendingReplace === null) {
+        const main = tr.startState.selection.main;
+        tracking.pendingReplace = {
+          from: main.from,
+          to: main.to,
+          preDoc: tr.startState.doc,
+          preSelection: tr.startState.selection,
+        };
+      }
+      return tr;
+    }
     if (ue !== "input.type.compose.start" && ue !== "input.type.compose") return tr;
     if (tracking.hasComposeStart) return tr;
-    // 首拍：记录已有 `.start`，非空选区上捕获组合前文档与选区（供取消恢复）。
+    // 首拍：记录已有 `.start`；来源二（单行 / WebKit 原生路径）：首拍回读直接替换非空选区。
     tracking.hasComposeStart = true;
-    if (!tr.startState.selection.main.empty) {
+    if (!tr.startState.selection.main.empty && tracking.pendingReplace === null) {
+      const main = tr.startState.selection.main;
       tracking.pendingReplace = {
-        from: tr.startState.selection.main.from,
-        to: tr.startState.selection.main.to,
+        from: main.from,
+        to: main.to,
         preDoc: tr.startState.doc,
         preSelection: tr.startState.selection,
       };
@@ -85,26 +109,28 @@ export function linearComposeFilter(tracking: LinearComposeTracking): Extension 
   });
 }
 
-/** 结算线性组合：判取消 → 撤销组合自己的（非空）事件恢复被替换文本。返回要派发的撤销事务，或 null（不取消 / 无从撤 / 校验不符）。
+/** 结算线性组合：判取消 → 撤销「空组合事件 + 观察者删除」恢复被替换文本（不新增撤销步）。
+ *  返回要派发的撤销事务链（多行选区的观察者删除 + 空组合事件是两条，单行只一条），或 null。
  *  纯函数（EditorState 层可测）：不 dispatch，由调用方决定是否派发。 */
-export function settleLinearCompose(state: EditorState, tracking: LinearComposeTracking): Transaction | null {
+export function settleLinearCompose(state: EditorState, tracking: LinearComposeTracking): Transaction[] | null {
   const pending = tracking.pendingReplace;
   tracking.pendingReplace = null;
   if (pending === null) return null;
-  // 判据按结果：结算后文档恰好等于「组合前文档删去被替换区间」（该处无插入 ⇒ 未提交文本）。
+  // 判据按结果（P3-2）：结算后文档恰好等于「组合前文档删去被替换区间」（该处无插入 ⇒ 未提交文本）。
   const cancelDoc = pending.preDoc.replace(pending.from, pending.to, Text.empty);
   if (!state.doc.eq(cancelDoc)) return null;
-  // 撤销组合自己的那一个（非空）事件；校验撤销后文档与选区都回到组合前。
-  const tr = trialHistoryTransaction(undo, state);
-  if (tr === null) return null;
-  if (!tr.state.doc.eq(pending.preDoc)) return null;
-  if (!tr.state.selection.eq(pending.preSelection)) return null;
-  return tr;
+  // 用 skip-empty 的试算链撤销「空组合事件 + 观察者删除」；校验链尾文档与选区都回到组合前。
+  const trs = collectHistoryTransactions(undo, state);
+  if (trs === null) return null;
+  const last = trs[trs.length - 1];
+  if (!last.state.doc.eq(pending.preDoc)) return null;
+  if (!last.state.selection.eq(pending.preSelection)) return null;
+  return trs;
 }
 
 function settleLinearComposeInView(view: EditorView, tracking: LinearComposeTracking): void {
-  const tr = settleLinearCompose(view.state, tracking);
-  if (tr !== null) view.dispatch(tr);
+  const trs = settleLinearCompose(view.state, tracking);
+  if (trs !== null) view.dispatch(trs);
 }
 
 /** compositionstart 复位 + compositionend 结算（挂进 md 模式）。返回 false 不消费事件。 */
