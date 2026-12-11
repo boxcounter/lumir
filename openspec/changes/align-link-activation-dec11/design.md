@@ -23,3 +23,24 @@
 - **字层级**：目标行等宽字、`--fs-meta` 档、正文色，完整显示并按字符换行；项为 `--fs-meta` 档、`--text-2`，hover / 当前项转 `--text`；直达提示（`⌘`-点击字形）在打开项行尾，`--text-3`。
 - **状态**：hover / 当前项 `--hover` 底、`--r4` 圆角；eink 当前项 `--sel` 底 + `--sel-text`。打开 / 关闭不加动效（与 harness 浮层一致）。
 - 对账方式：实现截图与原型截图并排，观感一致即可，不追逐像素（workflow「视觉保真」节）。
+
+## 5. 实现记录（chromium 层已验，真机项见 tasks 0.1 / 0.2 / 1.4 / 5.2）
+
+- **选区恢复的时序**（§1 的落实）：按下时记 `view.state.selection`，不 preventDefault；CM 在按下那一拍把光标放进链接，
+  按压窗口（M259）使显露判据取快照，屏幕上链接不动。抬起时不在 view.dom 的捕获段立刻恢复——CM 挂在 document 上的
+  mouseup 在「点在已有选区内」时会重新落点、window 上的监听负责关按压窗口。改为在捕获段往 window 冒泡段**追加**一个
+  一次性 mouseup 监听（排在已登记监听之后），同一个事件任务内「恢复选区 + 弹菜单」，不会有一帧显露态上屏；
+  `setTimeout(0)` 兜底保证事件被中途截停时选区仍被恢复。这是 chromium 层的结论；WKWebView 的合成时机未验证
+  （tasks 0.2，探针 P3）。拖拽（位移超过点击抖动）不经这条路径，原生选段保留。
+- **「按压」对三类一视同仁**：应用内笔记 / 纯锚点 / ↗︎ 类都记按压，抬起时按 `pointerClickOutcome` 的结果分派
+  （"follow" / "menu" / "ignore"）；纯锚点与菜单同样需要恢复选区（spec：链接 MUST NOT 停在源码显露态）。
+- **菜单持焦**：焦点在项上（`.focus()`，项 `tabIndex=-1`，容器 `tabIndex=-1` 以便在目标行选字时焦点留在菜单内）；
+  当前项 = 焦点项，类 `is-current` 表达。被动关闭只认「焦点移到菜单外的节点」与「菜单外的 mousedown」，不在
+  `relatedTarget` 为空时猜（窗口失活 / 点不可聚焦处交给 mousedown 兜底）。
+- **与 popup-nav 合同的接口**：`linkMenuIntent` / `moveCursor` 是零 DOM 纯函数，就是 `popupNavIntent` / `moveCursor` 的替换点；
+  层栈 id `link-menu`（`LINK_MENU_LAYER_ID`）与合同登记名一致。
+- **外观**：`cm-lp-link-inert` / `cm-lp-wikilink-inert` 由装饰层按「有没有解析基准」（`ctx.currentFilePath()`）加，
+  与激活路径的 `resolveBase` 同源；⌃ 按住由 `src/modifier-state.ts` 镜像成根上的 `data-mod-ctrl`。**⌘ 不镜像**：
+  `src/` 里没有任何按 ⌘ 改光标的代码，成因未定位，没有消费者的状态不先声明（REVIEW.md「值或开关声明了却没有消费者」条）。
+- **取号**：文案 D1173–D1182（让开 `impl-eink-error-markers-dec11` 的 D1169–D1172）；复制失败复用 D155。
+
