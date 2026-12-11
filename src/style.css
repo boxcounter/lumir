@@ -2533,7 +2533,10 @@ body {
 .lumir-lightbox-overlay {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  /* 30：放大层可能叠在全屏快照遮罩（20）之上（快照里的图片单击放大，change
+     align-snapshot-link-activation-dec11）；两者同为 20 时叠放次序取决于 DOM 建立先后，不可靠。
+     仍低于链接菜单（40）。 */
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2616,6 +2619,20 @@ body {
      与 .lumir-codeblock-fs-content 同款显式声明——将来任何祖先加 user-select: none 都挡不住
      这条规则。 */
   user-select: text;
+}
+
+/* 快照里的可激活元素（change align-snapshot-link-activation-dec11，ADR 0010）：链接的手形 / 链接色来自镜像
+   进来的主题 scope（与编辑器同一份规则，含 ⌃ 按住撤手形），图片没有 scope 规则，这里补手形；键盘焦点环
+   取只读面既有的 focus-visible 口径（2px --accent，同 .lumir-hp-link:focus-visible），零新 token。 */
+.lumir-table-fs-snapshot img[data-lumir-act] {
+  cursor: pointer;
+}
+:root[data-mod-ctrl] .lumir-table-fs-snapshot img[data-lumir-act] {
+  cursor: default;
+}
+.lumir-table-fs-snapshot [data-lumir-act]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* 遮罩内的原生选区带（M650）：全屏快照是应用里少有的一处「只能靠原生 `::selection` 显示选中」

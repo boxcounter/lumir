@@ -81,6 +81,8 @@ import { getName, getVersion } from "@tauri-apps/api/app";
 import { createToc, extractHeadings } from "./toc";
 import { createImageLightbox } from "./lightbox";
 import { createTableFullscreen } from "./table-fullscreen";
+import type { SnapshotActivation } from "./table-fullscreen";
+import { createEditorSnapshotActivation } from "./snapshot-activation";
 import { createGotoLinePrompt } from "./goto-line";
 import { pathLineText } from "./gutter-copy";
 import { createQuickOpen } from "./quick-open";
@@ -1497,11 +1499,22 @@ const tableFullscreen = createTableFullscreen({
   mount: shell.root,
   restoreFocus: () => restoreOverlayFocus(tableFullscreenSource),
 });
+/** 快照里的链接 / 图片按编辑器同一份判定激活（change align-snapshot-link-activation-dec11）：命令入口与
+ *  触发钮入口共用，视图取发起那一刻的。linkFollow / linkMenu 在文件后部创建，激活发生在点击那一刻，
+ *  闭包此时早已可用。 */
+function editorSnapshotActivation(view: EditorView): SnapshotActivation {
+  return createEditorSnapshotActivation({
+    view,
+    link: { activateSnapshotLink: (request) => linkFollow.activateSnapshotLink(request) },
+    openImage: (src, alt, restoreFocus) => lightbox.open(src, alt, { restoreFocus }),
+    dismiss: () => linkMenu.close(false),
+  });
+}
 injectEach((handle) =>
   handle.setTableFullscreen({
     open: (source, label) => {
       tableFullscreenSource = { kind: "pane", paneId: paneIdOfHandle(handle) };
-      tableFullscreen.open(source, label);
+      tableFullscreen.open(source, label, editorSnapshotActivation(handle.view));
     },
     close: (reason) => tableFullscreen.close(reason),
     isOpen: () => tableFullscreen.isOpen(),
@@ -1550,13 +1563,13 @@ injectEach((handle) =>
 // 内容换代（会话切换 / 面板重载 / vault 切换）由面板经 `close` 显式关闭——只关**面板来源**的
 // 那一份：编辑器里开的遮罩不因面板换会话而退场。
 const harnessBlocks: HarnessBlockFullscreenPort = {
-  openTable(source, label, trigger) {
+  openTable(source, label, trigger, activation) {
     if (tableFullscreen.isOpen() && tableFullscreenSource.kind === "harness" && tableFullscreenSource.trigger === trigger) {
       tableFullscreen.close("toggle");
       return;
     }
     tableFullscreenSource = { kind: "harness", trigger };
-    tableFullscreen.open(source, label);
+    tableFullscreen.open(source, label, activation);
   },
   openCodeBlock(render, label, trigger) {
     if (
@@ -4580,7 +4593,7 @@ const commands: CommandRuntime = {
     const target = tableFullscreenTarget(editor.view);
     if (target === null) return;
     tableFullscreenSource = { kind: "pane", paneId: paneLayout.active().id }; // 焦点归还的来源 pane（M317 2.9）
-    tableFullscreen.open(target.table, target.label);
+    tableFullscreen.open(target.table, target.label, editorSnapshotActivation(editor.view));
   },
   // 代码块放大全屏查看（M277）：与表格侧同形——遮罩已开 = 关闭（toggle），否则按命中判据找块
   // （caret 在块内；容器持焦这条在命令的 gate 里另判）并打开。内容取自「打开那一刻」的

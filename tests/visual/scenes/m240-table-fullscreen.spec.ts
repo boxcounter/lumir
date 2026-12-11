@@ -549,13 +549,12 @@ test("6.1 快照里的内部链接普通点击：遮罩收起、标签就地换�
     await expect(page.locator(".cm-content"), label).toContainText(target.includes("示例") ? "笔记二正文" : "笔记三正文");
     // 焦点随跟随交给目标文档的编辑器。
     expect(await page.evaluate(() => document.activeElement?.classList.contains("cm-content") ?? false), label).toBe(true);
-    // 回到源文档再测下一条（不依赖导航历史：直接点树里的文件）。
-    await page.locator('.ft-row[title="' + LINKS_DOC + '"]').click();
-    await expect(page.locator(".cm-lp-table")).toHaveCount(2);
+    // 不出现第二份打开请求：相对路径 md 只解析一次（wikilink 走 link_graph_resolve，不经 link_resolve_note）。
+    expect((await noteResolves(page)).length, label).toBe(label === "wikilink" ? 0 : 1);
+    expect(await openedUrls(page), label).toEqual([]);
+    // 回到源文档再测下一条（重新装载，不依赖导航历史）。
+    await openLinksDoc(page);
   }
-  expect(await openedUrls(page)).toEqual([]);
-  // 相对路径 md 只解析一次（不出现第二份打开请求）。
-  expect((await noteResolves(page)).length).toBe(1);
 });
 
 test("6.2 快照里的内部链接 ⌘-点击：先收遮罩再新开标签", async ({ page }) => {
@@ -679,8 +678,7 @@ test("6.4 键盘：Tab / ⇧Tab 在可激活元素间循环且不出遮罩，Ent
   await expect.poll(() => activeTabName(page)).toBe("note-three.md");
 
   // 回到源文档：没有可激活元素的第二张表 Tab 就地消费（焦点不动、不出遮罩）。
-  await page.locator('.ft-row[title="' + LINKS_DOC + '"]').click();
-  await expect(page.locator(".cm-lp-table")).toHaveCount(2);
+  await openLinksDoc(page);
   await caretAt(page, "| 甲 |");
   await page.keyboard.press(TRIGGER_PRESS);
   await expect(overlay(page)).toBeVisible();
