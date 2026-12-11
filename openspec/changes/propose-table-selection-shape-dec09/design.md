@@ -574,66 +574,75 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
   WebKit 一步跳两位），结果仍随引擎漂移。键位层接管是确定性的。
 - **给既有扩选命令多绑 `⇧` 方向键**：命中条件只能挂在命令上，会让 `⌃⇧F` 在段落里一并失效；因此新增四条命令（delta「shift-extend 扩选」）。
 
-## 14. IME 收拢会话：在 history 层解决撤销分组（评审 r1-delta5 重设计 · 待独立设计评审）
+## 14. IME 收拢会话：在 history 层解决撤销分组（评审 r1-delta5 重设计 · 设计评审已 revise）
 
 ### 14.1 现场与根因（native trace）
 
-真机 trace `rect-ime-p1-commit.jsonl`（f43e6d77 上 Alex 实跑）显示一次「矩形上拼音提交」产生 4 个 history 事件、要 3 次 ⌘Z 才回原文：
+真机 trace（f43e6d77 上 Alex 实跑）两件事分开说：
 
-| t | 事务 | userEvent | undo |
-|---|---|---|---|
-| 14821 | 选区回读（矩形） | （无） | 1 |
-| 14826 | 收拢（清空两格） | input.type.compose.start | 2 |
-| 14832 | 首次插入 "s" | input.type.compose.start | 3 |
-| 14834… | select 回读 ×N | select | 3（加 selectionsAfter） |
-| 17438 | deleteCompositionText | input.type.compose | 3（并入） |
-| 17442 | insertFromComposition "是" | input.type.compose | 4（又一新事件） |
+**提交路径重放在真机上已经通过**：`rect-ime-p1-commit.jsonl` 里 f43e6d77 的整段重放（t=17447–17452 撤三步后重放）让 `rect-ime-p1-undo1` 一次 ⌘Z 就回到原文与矩形 `[45,50]`，steps.md 该项 PASS。§14.4 讨论的「原始 history 有 4 个事件、要 3 次 ⌘Z」是重放前的底账，不是 f43e6d77 的用户可见结果。换方案的理由是 R6-P2-1（字符串差异整段替换挤走位置映射）、混入改写被并进用户步、R6-P3-1（redo 选区回到映射矩形），不是「真机上重放失败」。
 
-根因链（源码行号均已核对）：
+**取消 FAIL 的根因不是 history 分组，而是 keydown-229 挂点**：`rect-ime-p2-cancel.jsonl` 里取消本身成功了——t=30741 撤掉空事件、t=30742 撤回收拢，文档与 `[45,50]` 都恢复。之后 t=35201 有一次 `keydown 229 key=Shift`（isComposing=false，真人切中英文按到），t=35202 的 keydown-229 挂点又收拢一次，验收在这之后取证才 FAIL。(e) 删掉 keydown-229 挂点即解决，与 history 分组无关。trace 也说明这个挂点可以删：第一键的 keydown 229 在 t=14844 才到，晚于 compositionstart（14819）、收拢（14826）、首拍（14832）——WKWebView 拼音下收拢时机完全由 compositionstart 给出。
 
-- `@codemirror/commands` 6.11.1 dist L501–507：只有 `userEvent == "input.type.compose"`（精确相等）才无条件并入前一事件；`input.type.compose.start`（收拢与首拍回读都带它）走「selectionsAfter 为空 ∧ time < newGroupDelay ∧ joinToEvent(isAdjacent)」分支。
-- L246–247：select-only 事务 → `addSelection`，把回读选区记进前一事件的 `selectionsAfter`；这又让后续「非 input.type.compose」事务无法并入（L501 的 `!lastEvent.selectionsAfter.length`）。
-- L240：`Transaction.addToHistory.of(false)` 的事务只做 `addMapping`、不记事件——这是 (a) 的抓手。
-- `@codemirror/state` 6.7.6 dist L2246–2247：未显式给 `Transaction.time` 时自动补 `Date.now()`，所以真机上 `time - prevTime` 恒 < 500ms，时间不是阻碍并入的因素。
-- `@codemirror/view` dist L4463–4467：组合回读的 userEvent 由 `view.composing` 与 `compositionFirstChange` 决定——首拍 `input.type.compose.start`，其后 `input.type.compose`。
+**提交的 4 个事件由两处独立原因造成**（源码行号已核对）：
+
+1. **2→3（首拍 s 没并进收拢）**：不是 CM 的问题，是 Lumir 自己的 joinToEvent。`src/editor.ts:3175-3179` 的 `joinToEvent: (tr, adjacent) => adjacent && tr.annotation(Transaction.userEvent) !== "input.type.compose.start"`（来自 329fda90「列表 IME 组合删除与提交后装饰重建」，用意是普通组合不与刚键入的列表 marker 并组）。它对 `input.type.compose.start` 一律返回 false，所以首拍回读（也是 compose.start）永远并不进收拢。实验 A3：同一事务序换回默认 joinToEvent，就成一个事件。收拢在生产代码里只带 `isolateHistory.of("before")`，只隔前不隔后，所以这一条 joinToEvent 就是 2→3 的全部原因。
+2. **3→4（「是」另起事件）**：前一事件变空。`@codemirror/commands` 6.11.1 dist L501 先判 `!lastEvent.changes.empty`，后判 L507 的 compose 无条件合并；首拍 s、h、i 与 deleteCompositionText `[45,48,""]` 合成后 ChangeSet 为空，「是」只能另起事件。真机第二次 ⌘Z 是空操作有直接证据：trace t=17449 的 undo 事务 `doc:false, changes:[]`。
+
+其余引用（已核对）：commands L240（`addToHistory:false` 只 addMapping 不记事件）、L246-247（select-only → `addSelection` 记 selectionsAfter）、L416-426（isAdjacent 区间相交判据）、L501-507（合并条件）；state L2246-2247（未给 `Transaction.time` 自动补 Date.now()）；view L4468-4477（组合回读 userEvent 的推导：首拍 compose.start、其后 compose）。
 
 ### 14.2 方案：在 history 层解决（不用 undo-and-replay）
 
-核心：让一次矩形 IME 会话的「收拢 + 组合提交」在 history 里并成 ONE 事件；取消 = 撤销这一个事件；应用改写单独成步、绝不并入用户步。
+核心：让一次矩形 IME 会话的「收拢 + 组合提交」在 history 里并成 ONE 事件；取消 = 撤销这一个事件；改名对账永不进用户撤销步；URL 取标题在会话结束后 flush。
 
-- **(a)** 会话活跃期间把 CM 的 select-only 回读挡在 history 外：`transactionExtender` 对「非 undo/redo 且 !docChanged」的事务加 `Transaction.addToHistory.of(false)`（L240）。
-- **(b)** `history({ joinToEvent })` 对会话事务返回 true：收拢与 CM 首拍 compose.start 并进一个事件（L501–507 第一分支）。
-- **(c)** 取消 = 撤销这一个事件（一次 `undo()`）；提交 = 原样保留这一个事件；redo 内容 = 提交后状态。
-- **(d)** `view.composing` 期间应用改写（appRewrite：改名对账、URL 取标题）DEFERRED，组合结算（settle）时 flush——根除「input.type.compose 无条件并入前一事件」把无关改写并进用户步的 latent bug（master 普通组合同样存在）。
-- **(e)** 安全层不变：收拢仍在 `transactionFilter` 上拦截 CM 组合第一拍（多行 `userEvent:"input"` 删除、单行 `compose*`）改写为收拢（R6-P1-1）；keydown-229 触发器删除；提交/取消按「记录在案的收拢后光标处是否有文字」判定（R6-P1-2 空左上格）。
+- **(e) 安全层即 history 锚点**：收拢由 `transactionFilter` 在 CM 组合第一拍上**改写**——多行 `userEvent:"input"` 删除、单行 `compose*` 首拍，起点形状是矩形 / 组合时，把这一拍改写为收拢计划（带 rectEdit、isolateHistory "before"）。改写 = 同一事务 = 同一事件，事件的 `startSelection` 就是收拢前的矩形，且没有 500ms 间隔（消除了实验 C 的间隔路径）。keydown-229 挂点删除。会话状态放进 `StateField`（transactionExtender 与 joinToEvent 只拿得到 state），由收拢事务的 effect 开启，`setState` 换文档天然清掉。
+- **(a) 只挡「收拢之后、首拍并入之前」的 select 回读**：`transactionExtender` 对 `!tr.docChanged && tr.effects.length === 0 && tr.selection !== undefined` 的事务加 `Transaction.addToHistory.of(false)`（L240）。要防的只是 L503 的 `!lastEvent.selectionsAfter.length` 在收拢与首拍之间被一个选区记录破坏；作用面收到这个窗口，不再覆盖整会话（避免把将来带 invertedEffects 的 effect 事务挡在 history 外）。
+- **(b) joinToEvent 会话感知**：把 `src/editor.ts:3175-3179` 的规则改成「普通事务仍 `adjacent && userEvent !== compose.start`，会话事务（收拢 + 组合回读）返回 true」。保留 329fda90 的语义：普通组合仍不与刚键入的列表 marker 并组。
+- **(c) 取消 / 提交按结果判，不盲调 undo()**：有 (a)(d) 之后，会话期间改文档的只有组合回读，「取消 ⇔ `doc.eq(collapsedDoc)`」是精确判据（取代「收拢后光标处是否有文字」的启发式，后者在组合形状上光标后面本就有字）。取消分两支：收拢有字节改动且 `undoDepth == depthBefore + 1` → 一次 `undo()`；收拢只改选区（全空矩形）→ 直接派发回矩形选区。提交在结算时校验 `undoDepth − depthBefore == 1` 且该事件非空；不成立（全空矩形、未预见的 IME 序列）→ 走明确退路：**ChangeSet 合成重放**（会话内逐事务收集 `tr.changes` 并 compose，不用字符串差异；带 isolateHistory "full" + `recordSelectionAfterEdit`），并落一条诊断日志。
+- **(d) 分两类改写**：改名对账（`applySessionChanges`，appRewrite）**不推迟**，改带 `Transaction.addToHistory.of(false)`——它让内存与已改过的磁盘保持一致，用户的 ⌘Z 绝不能撤它（撤掉正是把旧名字写回磁盘，r1 P1-1 同源）；这同时消除了「改写被推迟而 revision 已推进」的卡会话保存风险。URL 取标题升级**推迟**（纯装饰、异步、延迟安全），组合结算后 flush，用 `pendingUrlTitles` 现取挂起项再算、不缓存 change；flush 落在提交拍入栈之后、带 isolateHistory "full"；若文档在等待期已不兼容地变化则安全丢弃。
+- 会话结束条件（穷举）：结算完成；结算放弃（落诊断日志）；blur；切标签 / 关标签 / `setState`；出现任何非组合回读的改文档事务（trustedLoad、backupRestore、undo/redo、Lumir 命令）；兜底时限。冲刷屏障写进 `save()`、`saveAllDirty()`、退出与关标签路径：先冲刷再取文档，冲刷失败拒绝保存、不得静默。
 
 ### 14.3 备选与取舍
 
-- **现状 replay（f43e6d77）**：字符串差异 `singleReplace` 整段替换 + 撤销重放。缺点：R6-P2-1 位置映射被整段挤到区间边缘（摘录锚 / 取标题挂起项 / 列表等）、混入改写被并进用户步。
-- **ChangeSet 合成 replay**：精确，但要在 undo 栈上面对齐坐标、把改写各自成步，复杂且仍在 undo/redo 层绕。
-- **history 层（本方案）**：不动 undo/redo，直接在事件分组处对齐。分层正确、改动面最小；代价是 joinToEvent 与 addToHistory 的语义边界要靠实验钉死（14.4 / 14.5）。
+- **现状 replay（f43e6d77）**：字符串差异 `singleReplace` 整段替换 + 撤销重放。缺点：R6-P2-1 位置映射被整段挤到区间边缘、混入改写被并进用户步、R6-P3-1 redo 选区回到映射矩形。作为 (c) 的**退路**保留（不变量破时才走），不再作主路径。
+- **ChangeSet 合成 replay**：精确，但要在 undo 栈上面对齐坐标，复杂且仍在 undo/redo 层绕。作为退路保留。
+- **history 层（本方案）**：不动 undo/redo，直接在事件合并处对齐，撤销时选区自然回到矩形（事件 startSelection）。改动面最小；代价是 joinToEvent / addToHistory / 会话生命周期的语义边界要靠实验钉死（14.4 / 14.5）。
+- **改名对账 addToHistory:false（同层更简）**：history 只记映射不记事件，compose 拍根本并不进来，不需要推迟、不需要冲刷屏障、没有过期坐标。代价：改名对账不再是一个可撤销步骤（行为变化，进 spec delta，报 Alex）。URL 取标题是用户可能想撤的升级，仍按 (d) 推迟。
 
-### 14.4 实验（EditorState + history，只复现事务序）
+### 14.4 实验（设计评审 A–G，EditorState + history）
 
-用 @codemirror/state 6.7.6 + @codemirror/commands 6.11.1，按 trace 事务序派发（收拢 isolateHistory "before" + compose.start 首拍 + select 回读 + compose 提交）观察 undoDepth：
+评审实验 `probes/zz-ds14-history-exp.mjs / .out.txt`（只 EditorState + history，按 trace 事务序派发，显式 `Transaction.time` 控间隔，分别装现行 joinToEvent / 默认 / (a)(b) 模型）：
 
-- 同步派发（自动 Date.now()，相邻 < 500ms）：收拢 + 首拍 compose.start 并入一个事件（undo 恒 1）——`isAdjacent` 对「多区间删除 [45,47]+[50,51] 与区间内插入 [45,45]」判 true（dist L416–426：b 的区间 [f,t] 与 a 的任一区间 [from,to] 满足 `t>=from && f<=to`）。这与 trace 上「收拢与首拍未并入（undo 2→3）」不一致，说明 trace 里还有一层未复现的条件（见 14.5）。
-- 加了 select-only 回读后，回读被记进 selectionsAfter，但后续 input.type.compose 仍无条件并入（undo 不变），与 L501–507 一致。
-- 结论：joinToEvent 抓手在合成序列上成立；trace 上「收拢与首拍未并入」的精确条件是实现 (b) 前必须坐实的最后一环。
+- **A**（现行配置复现 trace）：`collapse:2 s:3 … delMarked:3(空) 是:4`，逐拍与真机一致；第二次 undo 是空操作。
+- **A2**（现行取消）：两次 undo 才回原文（先空事件再收拢）。
+- **A3**（同序、默认 joinToEvent）：一个事件，一次 undo 回原文与矩形——证明 2→3 根因是 Lumir L3178 规则。
+- **B**（(a)(b) 模型）：一个事件，一次 undo 回原文与矩形 `[45,50]`；redo 落 `46-49`（不是提交后光标 46，见 DS14-P2-2）。
+- **B2**（(a)(b) 取消）：一次 undo 回原文与矩形；redo 会再清空一次（`45-48`）。
+- **C**（首拍晚于收拢 600ms）：退回 `collapse:2 s:3 … 是:4`——`time - prevTime < newGroupDelay` 在 L505 joinToEvent 之前判，joinToEvent 返回 true 也绕不过。这就是 (e) 把收拢做成「同一事务改写」能消除的路径（无间隔）。
+- **D / D2**（全空矩形，收拢只改选区）：收拢不产生事件，`s:2 … 是:3`；提交按两次 ⌘Z 且不回矩形，取消一次 undo 撤错事件。这是 (c) 的不变量校验 + 退路要接住的。
+- **E**（master 普通段落先 abc 再拼音提交）：`abc:2 s:3 … 是:4`——普通组合没有非空收拢垫底，每次提交多一个空事件（第二次 ⌘Z 空操作）。**本 change 范围外**。
+- **F**（组合结束后的提交拍回读，10 分钟后）：标成精确 `input.type.compose`，无视时间并进旧事件，一次 undo 撤掉两者。**本 change 范围外**。
+- **G**（组合中混入 `input.rewrite`）：compose 拍并进改写事件，一次 undo 留下 marked text 残片 sh——master 普通组合今天就有的缺陷，由 (d) 的 addToHistory:false 与 URL 推迟分别覆盖。
 
 ### 14.5 风险
 
-- **「是」这一拍未并入（已复现、已定位）**：`insertFromComposition`（userEvent 确为 input.type.compose）在 trace 上仍是新事件（undo 3→4），根因不是「input.type.compose 不并入」，而是前一事件已经**空**：事件 3 = 首拍 "s" + "h" + "i" + deleteCompositionText [45,48,""]（插入 "shi" 再删掉同一区间）合成后 ChangeSet 为空；L501 的 `!lastEvent.changes.empty` 因此为假，后面的 "是"（input.type.compose）无法并入、只能另起事件。throwaway 实验已复现（collapse 用 isolateHistory "full" 强制与首拍分开 → "s+h+i+delete" 并入成空事件 → "是" 无法并入、undo +1）。WKWebView 提交总是「删 marked text + 插最终文本」，所以每次原生提交都命中。
-  - **设计含义**：会话事件中途绝不能变空。让收拢并进同一事件（(b) 的 joinToEvent 对会话事务返回 true 使收拢与首拍 compose.start 并成一个事件）正是保持非空的手段——收拢清空 cells 是非空改动，即便后面 marked text 插删归零，合成事件仍是「收拢」而非空，提交拍就能继续并入。即：**joinToEvent 单独不够**，必须保证收拢也进同一事件。
-- **joinToEvent 放行过宽**：会把「相邻的普通输入」也并进会话事件。须用 (a) 的会话活跃门控 + 只对会话事务返回 true。
-- **(d) defer**：flush 时机（composition settle）不得晚于下一次保存 / 退出；defer 期间的脏判定（dirty）仍须正确。
+- **会话生命周期**（DS14-P1-1）：会话必须放 StateField 并穷举结束条件（14.2）；否则 (a)(b)(d) 的影响面从一次组合扩到整篇文档，改名对账被推迟而 revision 已推进时用户 ⌘S / 退出会写回旧名。
+- **会话事件变空**（DS14-P1-2）：全空矩形（收拢无字节）与 500ms 间隔都会退回空事件分裂；(c) 已改为「结算时校验 depth+1 且非空，破则不变量走 ChangeSet 合成重放退路」，不再盲调 undo()。
+- **joinToEvent 放行过宽**（DS14-P2-1）：(b) 必须只对会话事务豁免 compose.start 规则，保留 329fda90 的列表 marker 语义；配一条反向必红（去掉会话门控即红）。
+- **redo 落点**（DS14-P2-2）：提交后 redo 要落在提交后折叠光标——结算提交后调 `recordSelectionAfterEdit`；取消后 redo 不得重做收拢——spec 明确「取消不留 redo 条目」。
+- **改名对账 addToHistory:false**（DS14-P2-3）：行为变化（⌘Z 不再撤改名），进 spec delta、报 Alex；URL 取标题推迟的 flush 要晚于提交拍入栈、现取挂起项重算、不兼容变化安全丢弃。
+- **master 普通组合缺陷（E / F）**：存在、本 change 范围外。14.6 登记，lead 另立项报 Alex（不默认落 backlog）。
 
-### 14.6 每条测试证明什么
+### 14.6 测试（A–G 转 EditorState 单测；A3 与 E 反向必红）
 
-- 多行矩形 / 组合形状、不带 keydown 229 的 compositionstart：`transactionFilter` 在 CM `"input"` 删除落地前改写为收拢（R6-P1-1）。
-- 修饰键 keydown 229 无组合：文档与矩形不变（keydown 触发器已删）。
-- 空左上格 `|  | d | 甲 |` 提交 "是" → `| 是 |  | 甲 |` + 折叠光标：提交/取消按收拢后光标判定（R6-P1-2）。
-- 提交后一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交：history 层把会话并成 one 事件，(c) 成立。
-- 取消（Esc）文档与矩形回组合前、撤销栈深度与收拢前相同：取消 = 撤销该事件。
-- 组合期间混入改名对账：提交后 ⌘Z 不回退改名（(d) defer + 单独成步）。
-- 组合期间相邻普通键入不并入会话步：(a)/(b) 门控。
+- **A3 反向必红**：去掉 Lumir L3178 规则后，trace 事务序并成一个事件（undo 恒 1）。
+- **E 反向必红**：master 普通组合提交后存在一个空事件（第二次 undo 空操作），作为那个独立 change 的复现。
+- 多行矩形 / 组合形状、不带 keydown 229 的 compositionstart：transactionFilter 在 CM `"input"` 删除落地前改写为收拢（R6-P1-1），两引擎。
+- 修饰键 keydown 229 无组合：文档与矩形不变（keydown 挂点已删），两引擎，反向必红。
+- 空左上格 `|  | d | 甲 |` 提交 "是" → `| 是 |  | 甲 |` + 折叠光标（P1-2）；全空矩形提交 / 取消、无拍即 Esc（断言会话前那一步仍在栈里）。
+- 提交后一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交且选区是折叠光标（P2-2 / P3）。
+- 取消（Esc）文档与矩形回组合前、撤销栈深度与收拢前相同，且 redo 不重做收拢。
+- 组合中混入改名对账：⌘Z 不回退改名（addToHistory:false）。
+- 组合中混入 URL 取标题：flush 后标题升级在、且不与组合同一步撤销。
+- 会话结束：结算放弃、组合中 blur、组合中切标签——断言会话已结束、改写已落地、选区重新进 history。
+- 原生探针（非机器通道登记为人工观察项）：(1) 矩形上不经输入法 insertText 整句；(2) macOS 听写一句；(3) 不带组合的 keydown 229 后接 insertText。每条断言一次 ⌘Z 回原文与矩形、表结构不变。
