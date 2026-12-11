@@ -9,11 +9,16 @@ marker: "滚动原点场景"
 config:
   keys: { "Cmd-j": "code-block.toggle-fullscreen" }
 steps:
-  - name: 代码块 A：caret 进块 → 打开全屏
-    do: clickInNode
-    target: { role: "AXGroup", any: "Markdown 代码块 1" }
-    dx: 0.5
-    dy: 0.5
+  - name: 焦点进编辑器首行（块内文本节点在 AX 里无 bbox，clickInNode 点不到代码块；改用 clickEditor + ⌃N，与 62 同一条）
+    do: clickEditor
+    dx: 40
+    dy: 6
+    expect:
+      - label: 焦点在编辑器正文
+        ax: { focused: "AXTextArea" }
+  - name: caret 下移到代码块 A（⌃N × 5 ⇒ 第 6 行 alpha-a；块 A 跨 5..8，±1 步仍落块内）
+    do: keys
+    keys: ["ctrl+n", "ctrl+n", "ctrl+n", "ctrl+n", "ctrl+n"]
     expect:
       - label: 焦点在编辑器正文
         ax: { focused: "AXTextArea" }
@@ -41,11 +46,9 @@ steps:
     expect:
       - label: 遮罩退场
         ax: { has: "关闭 code-block-fullscreen-wide.md" }
-  - name: 代码块 B：caret 进块 → 打开全屏（dy 取 0.01，点 B 首行附近，落在窗口内）
-    do: clickInNode
-    target: { role: "AXGroup", any: "Markdown 代码块 2" }
-    dx: 0.5
-    dy: 0.01
+  - name: caret 下移到代码块 B（从第 6 行再 ⌃N × 7 ⇒ 第 13 行 alpha-b；块 B 跨 12..163，±1 步仍落块内）
+    do: keys
+    keys: ["ctrl+n", "ctrl+n", "ctrl+n", "ctrl+n", "ctrl+n", "ctrl+n", "ctrl+n"]
     expect:
       - label: 焦点在编辑器正文
         ax: { focused: "AXTextArea" }
