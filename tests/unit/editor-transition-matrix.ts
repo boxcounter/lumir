@@ -142,11 +142,11 @@ export const FIXTURES: Record<EditContext, ContextFixture> = {
     lineStartAt: at(TABLE_DOC, "| c | d |") + 2,
     lineEndAt: at(TABLE_DOC, "| c | d |") + 3,
     pointerAt: at(TABLE_DOC, "| c | d |") + 2,
-    // `c` + 空格 + 隐藏管道 + 空格：跨 cell 的选区（M855 的键入替换现场）。
+    // `c` + 空格 + 隐藏管道 + 空格：跨 cell 的选区（M855 的键入替换现场）。ADR 0009 起它是 `c`、`d` 两格的 cell 矩形，
+    // 期望由独立模型自带的最小表格切分算（tests/unit/editing-oracle-model.ts 的 modelRect；change propose-table-selection-shape-dec09）。
     range: { anchor: at(TABLE_DOC, "| c | d |") + 2, head: at(TABLE_DOC, "| c | d |") + 6 },
     // Enter 落点省略 = lineEndAt：末数据行的 cell 右缘，grid Enter 的期望是「消费 + 原位」。
-    // 精确的同列下移由 tests/unit/grid-table-cell-enter.test.ts 与 Chromium 场景覆盖；
-    // 独立模型不复制第二份表格解析。
+    // 精确的同列下移由 tests/unit/grid-table-cell-enter.test.ts 与 Chromium 场景覆盖。
     widget: ".cm-lp-table-cell",
     widgetMin: 1,
     targetLine: 3,
@@ -226,7 +226,7 @@ const CONTEXT_CLAUSES: Record<EditContext, string> = {
   "inline-replace": "M836 / L7 跨 replace 装饰的跨行删除；M854 跨渲染隐藏区的非空选区编辑",
   "block-replace": "M836 块级 replace 的跨行合并；M854 块级 replace 上的选区编辑；C2 指针入口",
   "list-marker": "L6 / L7 列表 marker；M860 字素前删；Enter 续行与空项退出",
-  "table-cell": "M855 表格 cell 内的原生键入与单字符删除；grid Enter 同列下移 / 原位消费；C2 指针落点",
+  "table-cell": "M855 表格 cell 内的原生键入与单字符删除；cell 内粘贴（ADR 0009）；grid Enter 同列下移 / 原位消费；C2 指针落点",
 };
 
 /** 一格为什么值得测：状态 / 选区优先于上下文（同一上下文在不同态下的合同边不同）。 */
@@ -240,7 +240,9 @@ function clauseFor(key: CellKey): string {
       return "L6 组合中删除只吃 marked 区；起点再删不改文档";
     default:
       return key.selection === "range"
-        ? "M854 非空选区统一事务（删除 / 键入替换）"
+        ? key.context === "table-cell"
+          ? "ADR 0009 cell 矩形选区上的编辑（键入进左上格 / 删除只清空 / 粘贴写每格 / Enter 只消费）"
+          : "M854 非空选区统一事务（删除 / 键入替换）"
         : CONTEXT_CLAUSES[key.context];
   }
 }
@@ -257,8 +259,8 @@ export const HIGH_RISK_FAMILIES: readonly HighRiskFamily[] = [
     name: "M854-selection-hidden-range",
     why: "非空选区端点落在隐藏源码区 / 跨 widget：DOM 回写会摧毁表格、吞 marker、把渲染文本写进源码",
     cells: (["type", "deleteBackward", "deleteForward", "paste"] as const).flatMap((action) =>
-      (["inline-replace", "block-replace", "list-marker", "table-cell"] as const)
-        .filter((context) => !(action === "paste" && context === "table-cell"))
+      // table-cell 的跨 cell 选区自 ADR 0009 起归第 ⑦ 族（ADR0009-table-rect），不再按源码区间编辑。
+      (["inline-replace", "block-replace", "list-marker"] as const)
         .map((context) => ({ state: "idle" as const, selection: "range" as const, context, action })),
     ),
   },
@@ -272,6 +274,25 @@ export const HIGH_RISK_FAMILIES: readonly HighRiskFamily[] = [
         context,
         action,
       })),
+    ),
+  },
+  {
+    // 第 ⑦ 族（change propose-table-selection-shape-dec09，ADR 0009）：跨 cell 选区是 cell 矩形——键入进左上格、删除只清空内容、
+    // 粘贴一个格的值写进每格、Enter 只消费；管道符与对齐空白逐字节保留。拖放、不带矩形编辑 annotation 的直接 dispatch、
+    // 无首尾管道的表不在本矩阵的动作维 / fixture 里，由 tests/visual/scenes/table-selection-keys-dec10.spec.ts 与
+    // tests/unit/rect-guard.test.ts、tests/unit/rect-edit.test.ts 覆盖。
+    name: "ADR0009-table-rect",
+    why: "跨 cell 选区按源码区间执行会删掉隐藏管道符、表格少一列（2026-12-09 现场 | Q d |）",
+    // settling × type 已在 settling-window 族里（一格只归一个族），这里不重复。
+    cells: (["idle", "settling"] as const).flatMap((state) =>
+      (["type", "deleteBackward", "deleteForward", "paste", "enter"] as const)
+        .filter((action) => !(state === "settling" && action === "type"))
+        .map((action) => ({
+          state,
+          selection: "range" as const,
+          context: "table-cell" as const,
+          action,
+        })),
     ),
   },
   {
@@ -359,13 +380,6 @@ export interface NotApplicable {
 
 export const NOT_APPLICABLE: readonly NotApplicable[] = [
   // --- 合同缺口：没有条款覆盖的组合（MUST 上报，不得静默当作通过） ---
-  {
-    state: ["idle", "settling", "composing"],
-    selection: "collapsed",
-    context: "table-cell",
-    action: "paste",
-    reason: "无合同条款：粘贴被 M854 闸门显式排除（语义交回原生），表格 cell 的粘贴结果未定义",
-  },
   {
     state: ["idle", "settling", "composing"],
     selection: "collapsed",
@@ -636,7 +650,7 @@ function casesFor(key: CellKey): MatrixCase[] {
     key.action === "pointer" ? { kind: "pointer", at: fixture.pointerAt ?? caretOf(position) } : actionFor(key.action);
   // grid 表格 Enter 的期望是「消费但不改文档 / 选区」：矩阵的 table-cell fixture 落在末数据行
   // （enterAt 省略 = lineEndAt），精确的同列下移由 tests/unit/grid-table-cell-enter.test.ts 与
-  // Chromium 场景承担；独立模型不复制第二份表格解析。
+  // Chromium 场景承担；跨 cell 选区上的 Enter 由模型的最小表格切分同样判为只消费。
   const gridEnter = key.context === "table-cell" && key.action === "enter";
   // 折叠 caret 的删除都经过 beforeinput 闸门（M860 / L7 / M855）；选区删除 / 选区键入归 M854；
   // 表格 cell 的折叠键入归 M855。其余动作（Enter / 粘贴 / 指针 / 行内折叠键入）不经过闸门。

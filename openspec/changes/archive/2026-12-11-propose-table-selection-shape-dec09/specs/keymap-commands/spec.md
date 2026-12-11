@@ -119,6 +119,8 @@ grid 表格行与跨块级 replace widget 是两条显式例外：表格行不�
 
 **grid 表格里的水平扩选**（change propose-table-selection-shape-dec09）：head 在 grid 表格 cell 内时，`⌃⇧F` / `⌃⇧B` SHALL 在本 cell 内容区内逐字素推进；head 已在本 cell 内容边缘（或已在边缘之外的对齐空白里）、再按一次时 SHALL 一步越过对齐空白与隐藏管道符，落到相邻 cell 内容的近端（前进 → 下一 cell 内容起点，后退 → 上一 cell 内容末端），选区形状随之成为 cell 矩形；矩形形状下每按一次 head 移一个 cell，行首 / 行末 cell 再按不动，MUST NOT 折到相邻行。`⌃⇧A` / `⌃⇧E` 在矩形形状下把 head 移到所在行的首 / 末 cell；`⌥⇧F` / `⌥⇧B` 在 cell 内按词推进（不跨管道符），head 已在 cell 内容边缘时与 `⌃⇧F` / `⌃⇧B` 同一越界规则，在矩形形状下与 `⌃⇧F` / `⌃⇧B` 同步长。线性形状下 head 的落点 SHALL 是可停靠位（「表格 cell 内的行尾落点与「可停靠」判据」）；矩形形状下 head 只标识所在 cell（紧贴管道符的表里相邻 cell 的内容起点本身就是管道符旁的零宽位），选中呈现与揭示滚动 MUST 取被覆盖 cell 的盒子、MUST NOT 取 head 的坐标——端点在隐藏管道符两侧时按文本行测量的选中带与坐标会退化，是 2026-12-09 整窗涂色现场的机理。
 
+**从对齐空白起步的扩选**（2026-12-10 真机现场：引用里的表 `> | qc | qd |`，`⌃A` 落在首格内容起点之前的对齐空白，`⇧→` ×3 只扩到 `qc` 末尾、键入 `Q` 吃掉对齐空格得 `> |Q | qd |`）：折叠光标停在 cell 的对齐空白里（例如 `⌃A` 的落点是行的可见行首、即首格内容起点之前的对齐空白）时，第一次水平扩选 SHALL 先把起点归到这一格内容的近端——向前扩选归到内容起点，向后扩选归到内容末端——再按本条的步长推进；对齐空白 MUST NOT 单独成为一步扩选的落点，也 MUST NOT 被这次扩选选进选区（它不是用户看得见的内容，ADR 0009 Decision 8 的「按看到的意图」）。空 cell 与已在内容边缘的落点不受影响。
+
 **`⇧` 方向键进统一键位表**：`Shift-ArrowLeft` / `Shift-ArrowRight` / `Shift-ArrowUp` / `Shift-ArrowDown` SHALL 各有一条绑定，分别归四条**新命令** `editor.table-extend-backward` / `editor.table-extend-forward` / `editor.table-extend-up` / `editor.table-extend-down`；它们在表格里的落点与 `⌃⇧B` / `⌃⇧F` / `⌃⇧P` / `⌃⇧N` 逐值相同（同一份实现）。为什么是新命令而不是给既有扩选命令多绑一个键：命中条件需要编辑器状态，只能走命令级命中条件（`KeymapContext.commandGate`，M240 先例，`[keys]` 重绑后的绑定没有 `when`），而命令级条件按命令生效——挂在 `editor.extend-char-forward` 上会让 `⌃⇧F` 在段落里一并失效。命中条件 SHALL 是：md 模式、可编辑或只读会话均可、且 head 所在的逻辑行是矩形且未降级的 grid 表格行（判据复用 `src/cell-geometry.ts` 的表格模型，与 grid Enter 同一份行相交规则）；条件不满足时 MUST NOT 消费，交回原生——段落、列表、引用、callout 与 code 模式里的 `⇧` 方向键行为逐字节不变，从表格外按 `⇧` 方向键进入表格的那一步同样走原生（落点可能是管道符旁的零宽位，形状仍按 `cellClamp` 的归属判定，绘制不依赖该落点的坐标）。这是本 change 对线性内容「不改判」的承诺面。命中时 `⇧↑` / `⇧↓` 与 `⌃⇧P` / `⌃⇧N` 同一表格行路由；从表格末行 / 首行离开的那一步按逻辑行落点（表格行本身不软折）。四条命令的作用域 SHALL 是 `editor`：它们 MUST NOT 进 `COMPOSER_TEXT_COMMAND_IDS`（既有扩选命令在那张清单里、派生为 `text`），因为命中条件读的是编辑器的 head、不看事件目标，派生成 `text` 会让焦点在 composer 时的 `⇧→` 被编辑器劫持。四条命令 SHALL 进键位查看面板与 `[keys]` 覆盖面，命中条件在面板详情里以一句人话说明（文案进 `文案-Copy.md`）。
 
 本 requirement 的编辑器逻辑行口径 MUST NOT 施加到 harness composer：composer 的 `⇧⌃N` / `⇧⌃P` 与 `⌃N` / `⌃P` 仍按 `harness` 的「composer 竖直移动的同列位口径」在渲染行之间移动 / 扩选（含软折行逐屏行），本 change MUST NOT 改变它。
@@ -179,6 +181,12 @@ grid 表格行与跨块级 replace widget 是两条显式例外：表格行不�
 
 - **WHEN** 在一条软折行的正文行上按 `⌃N` / `⌃P`；在 composer 的一条软折行文本上按 `⇧⌃N` / `⇧⌃P`
 - **THEN** 编辑器内普通 `⌃N` / `⌃P` 仍逐视觉行移动（一次一屏行，不跳到下一逻辑行）；composer 内的 `⇧⌃N` / `⇧⌃P` 仍逐渲染行扩选（含软折行逐屏行，MUST NOT 一步跨到下一逻辑行）。两条路径的文档、撤销栈与卡片相对顺序不变
+
+#### Scenario: 从对齐空白起步的扩选先归到内容近端
+
+- **WHEN** 文档含引用里的表 `> | qa | qb |\n> | --- | --- |\n> | qc | qd |\n`，光标点进数据行后按 `⌃A`（落在首格内容起点之前的对齐空白），依次按 `⇧→` 三次，再键入 `Q`
+- **THEN** 三次扩选的 head 依次落在 `q` 之后、`qc` 之后、`qd` 的内容起点（第三次越过隐藏管道符成为两格矩形），选区起点在 `qc` 的内容起点（不含对齐空格）；键入后该行为 `> | Q |  |`
+- **AND** 顶层表 `| c | d |` 上同一序列只按一次 `⇧→` 再键入 `Q`，得 `| Q | d |`（选中的是 `c` 本身，两侧对齐空格逐字节保留）
 
 #### Scenario: cell 内容边缘的下一次扩选升级为 cell 矩形
 

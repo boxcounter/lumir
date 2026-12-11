@@ -40,6 +40,20 @@ test("imeDrive case 数据与命令校验", () => {
     "delete-empty",
     "delete-uncancelable",
     "native-input",
+    "rect-arm-main",
+    "rect-arm-refuse",
+    "rect-arm-select",
+    "rect-compose-trailing",
+    "rect-control-cell",
+    "rect-main",
+    "rect-main-cancel",
+    "rect-main-early",
+    "rect-main-keydown",
+    "rect-read",
+    "rect-refuse",
+    "rect-refuse-early",
+    "rect-select",
+    "rect-select-early",
   ]);
   const base = { id: "x", runTag: "t", case: "commit", line: 2, text: "s", commit: "是", timeoutMs: 1000 };
   assert.equal(validateImeCommand(base), null);

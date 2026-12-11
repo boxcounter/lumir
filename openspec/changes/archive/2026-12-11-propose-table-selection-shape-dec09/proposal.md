@@ -3,7 +3,7 @@
 - Change ID: propose-table-selection-shape-dec09
 - 日期: 2026-12-09
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 关联 ADR: [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（accepted）
+- 关联 ADR: [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md)（accepted）
 
 ## Why
 
@@ -61,8 +61,8 @@ keymap-commands：
 
 - 影响的 specs：`editor-live-preview`（新增 2、修改 6）、`keymap-commands`（修改 5）。url-paste、clipboard-image-paste、harness 的相邻条款核对后不改（design.md §3.3）。
 - 影响的代码 / 系统（概述）：新增纯函数模块派生选区形状（与 `src/cell-geometry.ts` 同层、同一份表格模型）；选区绘制改由形状驱动（表格行不再用 CodeMirror 的线性选中带）；`src/editor.ts` 的原生输入闸门、粘贴 / 复制 / 剪切处理、扩选命令；`src/keys.ts` 新增四条命令与四条 `⇧` 方向键绑定（命中条件在 `src/main.ts` 的 `commandGate`）与对应文案条目；独立对照模型、视觉场景、真机场景 266 / 266p 的期望迁移（design.md §9）。
-- 关联约束：ADR 0003 §3（不改写源文件格式：编辑只改被覆盖 cell 的内容区间，对齐空白与管道符逐字节保留）；ADR 0002 §6（形状判定只看选区两端所在的表，不扫全文档）；合同先行规则（[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)：绘制与编辑各有不变量与属性测试，见 design.md §6）。
-- ADR：需要（选区的产生者与消费者横跨 keymap-commands、editor-live-preview、url-paste、clipboard-image-paste、harness 五个 capability，并改变「部件无关」这条跨切面不变量的含义），见 design.md §10。本提案附 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md)（accepted）。
+- 关联约束：ADR 0003 §3（不改写源文件格式：编辑只改被覆盖 cell 的内容区间，对齐空白与管道符逐字节保留）；ADR 0002 §6（形状判定只看选区两端所在的表，不扫全文档）；合同先行规则（[rendering-defect-contract-first.md](../../../../docs/process/rendering-defect-contract-first.md)：绘制与编辑各有不变量与属性测试，见 design.md §6）。
+- ADR：需要（选区的产生者与消费者横跨 keymap-commands、editor-live-preview、url-paste、clipboard-image-paste、harness 五个 capability，并改变「部件无关」这条跨切面不变量的含义），见 design.md §10。本提案附 [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md)（accepted）。
 
 ## 节点 1：提案评审（2026-12-10 已裁决）
 
@@ -93,16 +93,44 @@ keymap-commands：
 
 ## 节点 2：归档记录（实现完成后填写）
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
-五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 提案阶段，未进入实现 |
-| released | 否 | 提案阶段 |
-| machine PASS | 否 | 提案阶段；本提案自身的 `openspec validate --all --strict` 与 docs-check 读数见 tasks.md 0.x |
-| native PASS | 否 | 提案阶段 |
-| archived | 否：待归档 | — |
+| implemented | 是（分支 `impl-table-selection-shape-dec10`，tip `7f23f368`（含 master）；实现面评审 `b328bafa`） | 提交序列见 tasks.md 各条；s14-code-r7 clean 绑 `b328bafa`；`7f23f368` 为与 master 的合并提交（见要件 2） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是（视觉档唯一红项为存量 oracle 时序 flake；perf 经 standing decision 豁免） | gate quick `GATE RESULT: 14/14 PASS（SKIP 0）` exit 0（tip `7f23f368`，合并 master 后由编排方复跑；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/gate-quick-final.log`）；gate visual `GATE RESULT: 15/16 PASS（SKIP 0）` exit 1（tip b4e77b44；唯一红 `editing-oracle.spec.ts:1099` webkit IME settle 64ms>60，master 存量 flake：master 2/20 vs 分支 1/20，方法见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/ime-oracle-dec11/report.md`）；IME / 表格 13 spec 在 b328bafa 上 `283 passed / 1 skipped`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/ime-specs-b328bafa.log`）；像素层其余 `2465 passed`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/gate-visual-6.log`） |
+| native PASS | 是：8/8 自动场景 PASS；266g 系统拼音、266i Chatterfly、266h 全空 + 两行矩形 PASS；提交后光标在 b328bafa 上由 266h run5 复核 PASS | `/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/run.log`（18:54–18:58，8/8 PASS）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/266h-run5/`（2026-12-11 22:58 起，tip `b328bafa`：全空矩形提交 head/anchor 65、一次 ⌘Z、Esc 取消；两行矩形提交 + 一次 ⌘Z）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/266h-run4/266h.log`（21:33）；`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/266g-pinyin/266g.log`、`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-11-table-selection-native-3/266i/266i.log` |
+| archived | 是 | 归档提交 `2ec295f6`；`--archived` PASS（11 条 MODIFIED / 193 段 / 0 丢段），读数见下「归档后」 |
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+**五要件（归档前）**
+
+1. **方案已批准**：节点 1 Alex 2026-12-10 07:34「全按推荐。」（十个裁决点全取推荐）+「修。」（无首尾竖线表里折叠光标删空首格错列的存量缺陷并入本 change）；复议「我选择 A」；再议「不提示了」「采纳你推荐的 A」。实现期裁决原话：2026-12-10 m133 基线「更新。」；2026-12-11 11:20「IME 矩形一次撤销 / Esc 恢复为必须」（Alex）；2026-12-11 12:58 改名对账不进撤销史「同意。」（同轮 master 普通组合 E/F「修」→ 另立 `fix-ime-undo-grouping-dec11`）；2026-12-11 17:50「继续前进」（表格 change 范围冻结，URL 取标题推迟保留并标「范围外顺手修复」）。实现期未静默扩 scope；唯一的范围外代码见下「范围外顺手修复」。
+2. **独立 reviewer**：
+   - 实现评审 `review-r1.md`：r1 changes-requested @ `f71703d8` → r1-delta clean @ `c77799d6` → r1-delta2 changes-requested @ `3480d5b9` → r1-delta3 clean @ `0c466237` → r1-delta4 changes-requested @ `eea30541` → r1-delta5 changes-requested @ `f43e6d77`（两条 P1：多行矩形 / 组合形状缺组合起点会被按源码删表、左上格为空时 IME 提交被判成取消）——据此回设计，见下。
+   - 设计评审 `design-review-s14.md`：r1 revise @ `2b135922` → r2 revise @ `afaa3298` → r3 revise @ `020862f2`；r3 唯一阻塞项 DS14-R3-P1-1（取消规则在改写中被删，design.md:601 一处文字修订）+ P3-1（先判取消再判提交），评审注明「修完（连同 DS14-R3-P3-1）可以直接按 approve 处理，不需要再派整轮复审」；`8c17af9a` 按此修订（先判取消、撤到 depthBefore、恢复矩形选区）。
+   - 代码评审 `review-s14-code.md`：r1 changes-requested @ `b8a588f9` → r2 changes-requested @ `2fc13ebe` → r3 changes-requested @ `6901c21f` → r4 changes-requested @ `690dd835` → **r5 clean @ `7df9eff7`**（合并条件：266h P3 两行矩形原生通过）→ **r6 clean @ `b4e77b44`**（合并条件同上；266h P3 原生已 PASS）→ **r7 clean @ `b328bafa`**（关闭 tip 偏差：评审原文「重放预校验放在 `undoMarked` 之前，抛错与不一致都在撤销之前放弃并保留提交态…结合编排方报告的 266h 原生全 PASS，可以归档」；IME 三文件 31/31、PROBE-5e 反向必红成立）。
+   - 评审文件与复跑日志：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/impl-table-selection-shape-dec10/`。
+   - **tip 收口**：s14-code-r7 clean 绑实现 tip `b328bafa`（上一条），评审原文写明「可以归档」；分支 tip `7f23f368` 是与 master 的合并提交（无实现面改动），合并后机器读数见 machine PASS 行（gate quick `14/14 PASS`，日志 `group9/gate-quick-final.log`）。
+3. **tasks 完成**：全部勾选。第 8 组 8.4 的反向必红已跑（A / C / D / E 判红、恢复后绿；B-paint 在真机无区分度、只在视觉层判红，已知）；「提交后光标落在提交文本末尾」（S14C-R5-P3-2）于 2026-12-11 22:58 起在 tip `b328bafa` 上由 266h run5 复核 PASS（全空矩形提交 head/anchor 65、一次 ⌘Z、Esc 取消；两行矩形提交 + 一次 ⌘Z）。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。perf resident-memory 254.66MB 经 Alex 2026-12-10「不排。因为偏差并不大，< 20MB，< 10ms」的 standing decision（`docs/specs/standing-decisions.md`）覆盖；视觉唯一红项按「失败与 finding 归类」计**测试 oracle 缺陷 / 环境 INVALID**（负载敏感阈值），不计产品 FAIL。native 证据目录：`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-1[01]-table-selection-native*/`；提交后光标复核 `.../2026-12-11-table-selection-native-3/266h-run5/`（`b328bafa`，1/1 PASS）。
+5. **规格对账（归档前读数）**：editor-live-preview 2 条 ADDED + 6 条 MODIFIED、keymap-commands 5 条 MODIFIED；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 输出 `Totals: 44 passed, 0 failed (44 items)`、退出码 0（tip `7f23f368`，合并 master 后；`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate-final.log`）；`scripts/docs-check.sh` 输出 `docs-check: PASS（…）`、退出码 0，其中 `openspec-archive-check: PASS（扫过 29 份 delta，43 条 MODIFIED，对比 910 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/docs-check-final.log`）；归档跟踪队列：`docs/backlog.md` 已落本 change 一条（唯一）。
+
+**范围外顺手修复（保留并标注）**：URL 取标题推迟扩到任意组合期（提交 `402e94a5`，普通段落组合也覆盖）——修的是 master 既有缺陷（design §14.4 G 条 / S14C-P3-1 的「扩推迟条件」选项），不在本 change 的承诺面内；Alex 2026-12-11 17:50「继续前进」批准保留。master 普通组合的撤销分组缺陷（设计实验 E / F）另由 change `fix-ime-undo-grouping-dec11` 承接，不混入本 change 的验收面。
+
+**已知限制**
+
+- IME 组合提交的半角 `|` 不转义（tasks 6.2 已知边界；组合期不改写事务）。
+- 零宽空 cell（`||`）仍保留插入点 `EmptyTableCellWidget`；非零宽空 cell 已改为格内真实文本位置（tasks 6.5a）。
+- 真机反向必红 B-paint（绘制回落为线性带）在 WKWebView 上无区分度，只在视觉层判红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-10-table-selection-native-2/red-B-paint.log` mutant exit=0，期望非 0）。
+- `editing-oracle.spec.ts:1099`（webkit IME settle 64ms>60）是 master 存量 flake，负载下复现（master 2/20 vs 分支 1/20），不归因本 change；判据与方法 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/ime-oracle-dec11/report.md`。
+- `.local` 证据随清理轮换；本记录指针在写作时（2026-12-11）可 `ls`，清理后按 workflow「证据可复核性」加「原证据已清理，当前不可复核」限定语。
+
+**归档后** — 2026-12-11：
+
+- 归档提交：`2ec295f6`（父提交 `06665c36`）；归档目录 `openspec/changes/archive/2026-12-11-propose-table-selection-shape-dec09/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md` / `openspec/specs/keymap-commands/spec.md` 一并提交。
+- 包装器输出（`node scripts/openspec-archive.mjs propose-table-selection-shape-dec09`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 2 added`、`~ 6 modified`）；`keymap-commands: update`（`~ 5 modified`）；`Totals: + 2, ~ 11, - 0, → 0`；`Change 'propose-table-selection-shape-dec09' archived as '2026-12-11-propose-table-selection-shape-dec09'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/archive-wrapper.log`。
+- 修链读数：`归档后修链 5 处（扫过 5 篇 Markdown / 11 条相对链接）`——`design.md:4`、`design.md:371`、`proposal.md:6`、`proposal.md:64`、`proposal.md:65` 的 `../../../docs/…` → `../../../../docs/…`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-11-propose-table-selection-shape-dec09：11 条 MODIFIED，对比 193 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-11；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/archived-audit.log`）。
+- 归档后门禁：`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 43 passed, 0 failed (43 items)`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/openspec-validate-archived.log`）；`scripts/docs-check.sh` → `docs-check: PASS`，退出码 0，归档对账 `扫过 27 份 delta，32 条 MODIFIED，对比 717 段，无静默丢段`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/impl-table-selection-shape-dec10/group9/docs-check-archived.log`）。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview` / `keymap-commands`，无新建 living spec）。

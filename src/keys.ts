@@ -281,6 +281,13 @@ const EDITOR_CORE_COMMAND_IDS = [
   "editor.extend-line-end",
   "editor.extend-word-forward",
   "editor.extend-word-backward",
+  // change propose-table-selection-shape-dec09：⇧ 方向键在 grid 表格行里的扩选（落点与 ⌃⇧F/B/N/P 同一份实现）。
+  // 作用域派生为 editor、MUST NOT 进 COMPOSER_TEXT_COMMAND_IDS：命中条件读的是编辑器的 head、不看事件目标，
+  // 派生成 text 会让焦点在 composer 时的 ⇧→ 被编辑器劫持（delta「shift-extend 扩选」）。
+  "editor.table-extend-forward",
+  "editor.table-extend-backward",
+  "editor.table-extend-down",
+  "editor.table-extend-up",
   // M239：列表行缩进 / 凸排（change list-tab-indent；行模型见 change
   // rework-list-tab-line-model-nov27）。归内核组是因为实现在 editor.ts 的 commands 记录里
   //（判归属 + 产 changes 的纯函数在 src/list-indent.ts）；作用域随组派生为 editor——「选区
@@ -792,6 +799,12 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   { key: "Ctrl-Shift-e", command: "editor.extend-line-end", scope: scopeOfCommand("editor.extend-line-end"), docKey: "D291" },
   { key: "Alt-KeyF", command: "editor.extend-word-forward", scope: scopeOfCommand("editor.extend-word-forward"), docKey: "D292" },
   { key: "Alt-KeyB", command: "editor.extend-word-backward", scope: scopeOfCommand("editor.extend-word-backward"), docKey: "D293" },
+  // change propose-table-selection-shape-dec09：⇧ 方向键只在 head 所在行是 grid 表格行时由本表接管（命令级命中
+  // 条件，见 KeymapContext.commandGate 与 main.ts）；不命中时不消费、交回原生——段落 / 列表 / 引用里逐值不变。
+  { key: "Shift-ArrowRight", command: "editor.table-extend-forward", scope: scopeOfCommand("editor.table-extend-forward"), docKey: "D1156" },
+  { key: "Shift-ArrowLeft", command: "editor.table-extend-backward", scope: scopeOfCommand("editor.table-extend-backward"), docKey: "D1157" },
+  { key: "Shift-ArrowDown", command: "editor.table-extend-down", scope: scopeOfCommand("editor.table-extend-down"), docKey: "D1158" },
+  { key: "Shift-ArrowUp", command: "editor.table-extend-up", scope: scopeOfCommand("editor.table-extend-up"), docKey: "D1159" },
 
   // ── 编辑器内：轨道 D 的**块级横滚容器**焦点键（M132 从 livePreview 手柄收编；M180 从
   // 「表格滚动容器」泛化为「块级横滚容器」：表格容器与围栏 / 缩进代码块的横滚容器共用同一个

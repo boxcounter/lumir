@@ -67,7 +67,7 @@ import { filterIndices } from "./list-filter";
  *  那次改动里就红。 */
 export const BINDING_GROUPS: ReadonlyArray<{ titleKey: CopyKey; commands: readonly CommandId[] }> = [
   { titleKey: "D64.1", commands: ["editor.cursor-up", "editor.cursor-down", "editor.cursor-forward", "editor.cursor-backward", "editor.line-start", "editor.line-end", "editor.select-all", "editor.keyboard-quit"] },
-  { titleKey: "D64.2", commands: ["editor.extend-char-forward", "editor.extend-char-backward", "editor.extend-line-down", "editor.extend-line-up", "editor.extend-line-start", "editor.extend-line-end", "editor.extend-word-forward", "editor.extend-word-backward"] },
+  { titleKey: "D64.2", commands: ["editor.extend-char-forward", "editor.extend-char-backward", "editor.extend-line-down", "editor.extend-line-up", "editor.extend-line-start", "editor.extend-line-end", "editor.extend-word-forward", "editor.extend-word-backward", "editor.table-extend-forward", "editor.table-extend-backward", "editor.table-extend-down", "editor.table-extend-up"] },
   { titleKey: "D64.3", commands: ["editor.delete-char-forward", "editor.delete-char-backward", "editor.transpose-chars", "editor.delete-word-forward", "editor.delete-word-backward"] },
   { titleKey: "D64.4", commands: ["editor.kill-line", "editor.yank"] },
   // M281：跳转到行（change goto-line-command）与 ⌃L 的 recenter 同属「重定位」——它改的是

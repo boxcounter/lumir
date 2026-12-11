@@ -21,6 +21,7 @@
 import type { FsChangeKind } from "./bindings/FsChangeKind";
 import type { ReadSnapshot } from "./bindings/ReadSnapshot";
 import { logEvent } from "./diagnostics";
+import { backupRestore } from "./editor-annotations";
 import type { EditorHandle } from "./editor";
 import { isDocSession } from "./session-kind";
 import {
@@ -1123,6 +1124,9 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
     const target = editor.view.state;
     editor.view.dispatch({
       changes: { from: 0, to: target.doc.length, insert: content },
+      // 事务层兜底按 annotation 点名豁免（change propose-table-selection-shape-dec09 tasks 6.1d）：恢复发生时若前台选区恰是
+      // cell 矩形，不带它这次整篇替换会被拦下、而下面的「已恢复」照弹。
+      annotations: backupRestore.of(true),
     });
     toast(t("D60"), [], false, "success");
   }
