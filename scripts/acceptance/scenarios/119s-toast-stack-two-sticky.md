@@ -1,6 +1,6 @@
 ---
-id: "992-toast-stack-two-sticky"
-item: 992
+id: "119s-toast-stack-two-sticky"
+item: 119
 tier: full
 title: 同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达）
 fixtures: [plain.md]
@@ -56,7 +56,7 @@ steps:
           bbox: { above: { role: AXButton, name: "^强制覆盖保存$" } }
 ---
 
-# 992-toast-stack-two-sticky —— 同一 pane 两条常驻提示纵向堆叠、互不遮盖（change propose-toast-stack-dec11）
+# 119s-toast-stack-two-sticky —— 同一 pane 两条常驻提示纵向堆叠、互不遮盖（change propose-toast-stack-dec11）
 
 ## 本场景在验什么
 

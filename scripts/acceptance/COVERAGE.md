@@ -5,7 +5,7 @@
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
 - 场景：346
-- 验收项（不同 item 编号）：311
+- 验收项（不同 item 编号）：310
 - 分档：core 39 / full 297 / bundle 5 / evidence 5（full 批 = 全部 346 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
@@ -142,7 +142,7 @@
 | 116 | `116-paste-image-transcode-size` | 转码体积实证（2560×1920 类截图：剪贴板字节 vs 落盘字节，证据型） | evidence |
 | 117 | `117-harness-composer-soft-break` | composer 一次 ⇧Enter 即换行：第二行落在下一行的行位（M419，HC1） | core |
 | 118 | `118-harness-composer-autoscroll` | composer 断行后视口自动滚到光标行：最下一行带 = 新断出的空行（M419，HC2） | full |
-| 119 | `119-toast-anchor-pane` | toast 锚定发起 pane 右下角（分栏态不跨 pane） | full |
+| 119 | `119-toast-anchor-pane`<br>`119s-toast-stack-two-sticky` | toast 锚定发起 pane 右下角（分栏态不跨 pane）<br>同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达） | full<br>full |
 | 120 | `120-list-lazy-continuation-indent` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进） | full |
 | 123 | `123-harness-agents-local-md` | vault 根 AGENTS.local.md 自动装配为第三层（本地覆盖层排在 vault 根 AGENTS.md 之后） | full |
 | 124 | `124-harness-sessions-per-vault` | 会话留存按 vault 分目录：两 vault 各落各目录（目录名 = 注册表 id），浮层只见当前 vault 的会话，根下零平铺 | full |
@@ -328,4 +328,3 @@
 | 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
-| 992 | `992-toast-stack-two-sticky` | 同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达） | full |
