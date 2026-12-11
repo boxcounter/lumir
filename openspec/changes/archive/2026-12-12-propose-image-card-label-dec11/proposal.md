@@ -77,11 +77,11 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-image-card-label-dec11`：实现面评审 r1-delta clean 绑 `3329fb21`；合并 master 的 merge hash 见「归档后」） | 实现 `7d41f8d9`…`7808775b`；评审文件 `.local/reviews/dogfood-dec11/review-image-card-r1-delta.md` |
+| implemented | 是（合并 `e5738204`；分支 `impl-image-card-label-dec11`：实现面评审 r1-delta clean 绑 `3329fb21`） | 实现 `7d41f8d9`…`7808775b`；评审文件 `.local/reviews/dogfood-dec11/review-image-card-r1-delta.md` |
 | released | 否：本批不打包 | — |
 | machine PASS | 是（quick 14/14 + visual 16/16，评审 tip `3329fb21`） | gate quick `GATE RESULT: 14/14 PASS（SKIP 0）` exit 0；gate visual `GATE RESULT: 16/16 PASS（SKIP 0）` exit 0（实现者报；reviewer 复跑单测 2486 pass / 结构层 27 条 / 像素层 17 条全过） |
 | native PASS | 是：127 / 128 / 129 / 135 / 138 / 148 / 222 / 720 / 911 / 920 全 PASS（234 断言） | `.local/acceptance/2026-12-11/`（各场景 `status.txt` = PASS，索引 `summary.md`） |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `6e904d98`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 41 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -91,6 +91,12 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。2 张基线 `--update` + 4 张孤儿基线删除经 Alex 22:10 本批授权（lead 代为过目新旧对比，只差文字行，见 `.local/reviews/dogfood-dec11/decision-log.md` 22:36）。
 5. **规格对账（归档前读数）**：harness 1 条 ADDED（`图片卡片的文字行与可访问名`）+ 2 条 MODIFIED（`图片摘录到对话`、`harness 图片卡的放大查看`）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段；归档队列唯一条目）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数、`--archived` PASS 读数与合并 master 的 D1169 重编号说明）
+- 合并提交：`e5738204`（`git merge --no-ff`，五要件指针见提交信息）。
+- 归档提交：`6e904d98`（父提交 `e5738204`）；归档目录 `openspec/changes/archive/2026-12-12-propose-image-card-label-dec11/`，并入后的 living spec `openspec/specs/harness/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs propose-image-card-label-dec11`，exit 0）：`Task status: ✓ Complete`；`harness: update`（`+ 1 added`、`~ 2 modified`）；`Totals: + 1, ~ 2, - 0, → 0`；`Change 'propose-image-card-label-dec11' archived as '2026-12-12-propose-image-card-label-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-propose-image-card-label-dec11：2 条 MODIFIED，对比 41 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 合并 master 的 D 编号重编号：合并 master（table-selection 已占 `src/copy-data.ts` / `文案-Copy.md` 的 D1156–D1168）时，本 change 的 `×` 钮读屏名条目从 D1156 机械重编号为 D1169（语义「移除图片 / Remove image」逐字不变），`文案-Copy.md` 编号规则当前末位同步 D1168 → D1169 并补 D1169 沿革；`tests/visual/scenes/m454-composer-image-mention.spec.ts:154` 注释 D1156 → D1169。漂移门禁 `node tests/unit/run.mjs` 2587 pass / 0 fail 复核通过。
+- 新建 capability Purpose 核对：不适用（只改既有 `harness`，无新建 living spec）。
