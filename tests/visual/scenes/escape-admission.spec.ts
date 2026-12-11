@@ -483,3 +483,71 @@ test("键位面板：已消费的 Escape 不跑级联（面板栈顶 / 后开 ho
   await page.keyboard.press("Escape");
   await expect(panel, "第三拍关面板").toBeHidden();
 });
+
+// ---------------------------------------------------------------------------
+// ⌃G（change propose-popup-nav-contract-dec11 的 tasks 2.5）：与 Esc 同一层栈、同一准入；pane 层豁免。
+// 三个焦点位置：权限浮层持焦、composer 无浮层、候选（Skill）打开时焦点在 composer。真实监听链。
+// ---------------------------------------------------------------------------
+
+test("⌃G：权限浮层持焦时只收浮层、回焦 chip；带修饰键与组合期不关层", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.goto("/");
+  await openPane(page);
+  await focusPermItem(page, "full_access");
+
+  for (const chord of ["Shift+Control+g", "Meta+Control+g", "Alt+Control+g"]) {
+    await page.keyboard.press(chord);
+    await expect(permPop(page), `${chord} 不是 ⌃G，不得关层`).toBeVisible();
+  }
+  const composing = await page.evaluate(() => {
+    const target = (document.activeElement ?? document.body) as HTMLElement;
+    const ev = new KeyboardEvent("keydown", { key: "g", ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+    target.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  expect(composing, "组合期 ⌃G 不 preventDefault").toBe(false);
+  await expect(permPop(page)).toBeVisible();
+
+  await page.keyboard.press("Control+g");
+  await expect(permPop(page)).toBeHidden();
+  await expect(permChip(page)).toBeFocused();
+  await expect(page.locator(".lumir-harness"), "⌃G 不收 harness 面板").toBeVisible();
+});
+
+test("⌃G：composer 里没有浮层时不收 harness 面板（pane 层豁免），Esc 才收", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.goto("/");
+  await openPane(page);
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await page.keyboard.press("Control+g");
+  await page.waitForTimeout(150);
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lumir-harness")).toBeHidden();
+});
+
+test("⌃G：Skill 候选打开时先关候选，面板与 composer 文本不变", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: unknown) => {
+      if (cmd === "harness_skills_list") {
+        return [{ name: "skill-a", description: "d", source: "vault", user_invocable: true, model_invocable: true, invocation_valid: true }];
+      }
+      return invoke(cmd, args);
+    };
+  });
+  await page.goto("/");
+  await openPane(page);
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await page.keyboard.type("/s");
+  await expect(page.locator(".lumir-hp-skill-menu")).toBeVisible();
+  await page.keyboard.press("Control+g");
+  await expect(page.locator(".lumir-hp-skill-menu")).toBeHidden();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await expect(page.locator(".lumir-hp-composer .cm-content")).toContainText("/s");
+});
