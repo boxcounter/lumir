@@ -435,3 +435,46 @@ test("6.8 窗口失活（document.hasFocus() 为假）时焦点离开不关遮�
   await page.evaluate(() => (document.querySelector(".cm-content") as HTMLElement).focus());
   await expect(overlay(page)).toBeHidden();
 });
+
+test("6.10 折行钮不进 Tab 序：宽表（有折行钮）里 Tab 只在可激活元素间循环，点钮不关遮罩也不丢链接焦点", async ({ page }) => {
+  // 自然宽超过遮罩可用宽、并含一个外链的表：折行钮出现；Tab 循环只含链接、绝不落到钮上。
+  const wideCell = "需要持续注意力与深度思考才能推进的整块工作内容说明";
+  const doc = [
+    "# 折行钮与 Tab",
+    "",
+    "| 值 | 定义说明 | 判断标准 | 典型场景举例 | 恢复成本估计 | 建议时间段 | 链接 |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| 行一 | " + wideCell + " | " + wideCell + " | " + wideCell + " | " + wideCell + " | " + wideCell + " | [外链](https://example.com/w) |",
+    "",
+  ].join("\n");
+  await stubTauri(page, {
+    entries: [{ path: "wide.md", kind: "file", size: doc.length, mtime_ms: 0 }],
+    files: { "wide.md": doc },
+    config: { keys: { [TRIGGER_KEY]: "table.toggle-fullscreen" } },
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="wide.md"]').click();
+  await expect(page.locator(".cm-lp-table")).toHaveCount(1);
+  await configApplied(page);
+  await page.waitForTimeout(80);
+  await caretAt(page, "| 值 |");
+  await page.keyboard.press(TRIGGER_PRESS);
+  await expect(overlay(page)).toBeVisible();
+  const wrapButton = page.locator(".lumir-table-fs-wrap-trigger");
+  await expect(wrapButton).toBeVisible();
+  const count = await snap(page).locator("[data-lumir-act]").count();
+  expect(count).toBe(1);
+  for (let i = 0; i < count + 2; i += 1) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.classList.contains("lumir-table-fs-wrap-trigger") ?? false), "Tab #" + i).toBe(false);
+    expect((await focusReading(page)).inside).toBe(true);
+  }
+  await page.keyboard.press("Shift+Tab");
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("lumir-table-fs-wrap-trigger") ?? false)).toBe(false);
+  // 焦点在链接上点钮：钮 mousedown 不抢焦点、遮罩不关、链接仍持焦。
+  await snap(page).locator(".cm-lp-link", { hasText: "外链" }).focus();
+  await wrapButton.click();
+  await expect(overlay(page)).toBeVisible();
+  await expect(wrapButton).toHaveAttribute("aria-pressed", "true");
+  await expect(snap(page).locator(".cm-lp-link", { hasText: "外链" })).toBeFocused();
+});

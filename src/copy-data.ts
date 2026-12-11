@@ -3349,6 +3349,12 @@ const COPY_TABLE = {
   D1180: { zh: "链接操作菜单", en: "Link actions menu" },
   D1181: { zh: "⌥⏎ 对光标处（只读面取焦点所在）的外链或 vault 内资产弹出链接菜单；不在这类链接上时不消费按键。⌥ 在本仓是 Emacs 的 Meta，⌥⏎ 此前没有绑定；与 ⌘⏎（直达打开）互补：⌘⏎ 不经菜单，⌥⏎ 先看地址再决定", en: "⌥⏎ pops up the link menu for an external link or a vault asset at the caret (focus on read-only surfaces); the key is not consumed anywhere else. ⌥ is Emacs's Meta in this app and ⌥⏎ had no binding; it complements ⌘⏎ (open directly, no menu): ⌥⏎ lets you see the address first" },
   D1182: { zh: "⌘-点击", en: "⌘-click" },
+  // D1195–D1197：表格全屏「智能折行」（change propose-table-fullscreen-wrap-dec11）。D1195 是折行钮的读屏名
+  // 与不折行态的悬停提示，D1196 是折行态的悬停提示（钮读屏名不随态变，态由 aria-pressed 表达），D1197 是
+  // 命令 table.toggle-fullscreen-wrap 的键位速查标签。
+  D1195: { zh: "智能折行", en: "Smart wrap" },
+  D1196: { zh: "恢复不折行", en: "Turn off wrapping" },
+  D1197: { zh: "表格全屏折行", en: "Wrap fullscreen table" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

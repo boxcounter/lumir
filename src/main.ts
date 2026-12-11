@@ -1519,6 +1519,9 @@ injectEach((handle) =>
     close: (reason) => tableFullscreen.close(reason),
     isOpen: () => tableFullscreen.isOpen(),
     selectAll: () => tableFullscreen.selectAll(),
+    canWrap: () => tableFullscreen.canWrap(),
+    toggleWrap: () => tableFullscreen.toggleWrap(),
+    isWrapped: () => tableFullscreen.isWrapped(),
   }),
 );
 
@@ -4598,6 +4601,11 @@ const commands: CommandRuntime = {
   // 代码块放大全屏查看（M277）：与表格侧同形——遮罩已开 = 关闭（toggle），否则按命中判据找块
   // （caret 在块内；容器持焦这条在命令的 gate 里另判）并打开。内容取自「打开那一刻」的
   // EditorState（codeBlockFullscreenTarget 现取整块源码 + 按行 / token 切分）。
+  // 折行态切换（change propose-table-fullscreen-wrap-dec11）：与折行钮同一个 toggleWrap；钮不存在时
+  // 是空操作（事件不被消费由 commandGate 承担）。
+  "table.toggle-fullscreen-wrap": () => {
+    tableFullscreen.toggleWrap();
+  },
   "code-block.toggle-fullscreen": () => {
     if (codeBlockFullscreen.isOpen()) {
       codeBlockFullscreen.close("toggle");
@@ -4682,6 +4690,10 @@ const keymapContext = {
     }
     if (command === "table.toggle-fullscreen") {
       return tableFullscreen.isOpen() || tableFullscreenTarget(editor.view) !== null;
+    }
+    // 折行命令：遮罩已打开且折行钮存在才命中（放得下时钮不存在，命令同样不命中）。
+    if (command === "table.toggle-fullscreen-wrap") {
+      return tableFullscreen.canWrap();
     }
     // change propose-table-selection-shape-dec09：四条 ⇧ 方向键表格扩选只在 head 所在行是矩形且未降级的
     // grid 表格行时命中（与 grid Enter 同一份行相交规则，src/cell-geometry.ts）；不命中时不消费——段落 /

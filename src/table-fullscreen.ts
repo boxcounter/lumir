@@ -35,6 +35,7 @@
 // 的守卫）；本文件只保留表格侧的 surface 与遮罩 DOM 装配。
 
 import { keyToken } from "./keys";
+import { BLOCK_TRIGGER_CLASS } from "./preview/block-trigger";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { clearSelectionWithin, selectAllOf } from "./overlay-select";
 import { createOverlayState } from "./overlay-state";
@@ -90,6 +91,9 @@ export interface SnapshotActivation {
 /** 叠在遮罩之上的子层：焦点移进它们不算「焦点离开遮罩」（blur 兜底不关）。子层被动关闭（放大层的
  *  blur 兜底）时焦点没回到遮罩内，由 `SnapshotHost.afterLayerClosed` 补判，见那里。 */
 const CHILD_LAYER_SELECTOR = `.${LINK_MENU_CLASS}, .lumir-lightbox-overlay`;
+import { t } from "./copy";
+import { cellOfText, solveWrapWidths } from "./table-wrap-widths";
+import type { WrapCell } from "./table-wrap-widths";
 
 /** 遮罩对外的唯一入口。外部（命令实现）只表达「打开这张表 / 关掉遮罩 / 现在开着吗」，
  *  关闭路径的其余三个（`Esc` / 点击遮罩 / 焦点离开）在遮罩内部自治。
@@ -101,6 +105,12 @@ export interface TableFullscreen {
   close(reason: TableFullscreenCloseReason): void;
   isOpen(): boolean;
   selectAll(): void;
+  /** 折行钮当前是否存在（遮罩已打开且快照表的自然宽超过可用宽）。命令 `table.toggle-fullscreen-wrap`
+   *  的命令级门读它。 */
+  canWrap(): boolean;
+  /** 切换折行态（等价于点折行钮）；钮不存在时什么都不做并返回 false（命令据此不消费事件）。 */
+  toggleWrap(): boolean;
+  isWrapped(): boolean;
 }
 
 /** 遮罩的五个 DOM 动作（状态机的驱动面）。真实现见 createTableFullscreen；单测注入假实现——
@@ -160,6 +170,205 @@ export function cleanSnapshot(root: HTMLElement): void {
   for (const el of root.querySelectorAll("[contenteditable]")) el.removeAttribute("contenteditable");
 }
 
+// ---------------------------------------------------------------------------
+// 折行（change propose-table-fullscreen-wrap-dec11）
+//
+// 全屏是单实例遮罩，快照源有两种 DOM：编辑器里的 CSS grid（`.cm-lp-table`，span 单元格）与对话
+// 面板里的真 `<table>`。折行钮、出现条件、默认态、不记忆、命令与求解函数（src/table-wrap-widths.ts）
+// 是同一份；差异只有「读单元格文本 + 样式」与「写回列宽」两处，即下面的 WrapAdapter——
+// 适配只产出求解函数的输入，MUST NOT 各带一份常数（REVIEW.md「同一语义两处真源」条）。
+//
+// 测量（画布 measureText）与求解只在点击钮 / 执行命令时发生，打开与关闭路径零新增；打开时只读一次
+// 克隆表的自然宽与遮罩可用宽（两次几何读取，决定钮出不出现）。
+// ---------------------------------------------------------------------------
+
+/** 折行钮图标（14×14 / viewBox 16 / 1.4px 描边 / currentColor，与块级动作钮同族）。 */
+export const WRAP_ICON =
+  '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.6 H14"/><path d="M2 8 H10.2 A2.2 2.2 0 0 1 10.2 12.4 H7.4"/><path d="M8.9 10.9 L7.2 12.4 L8.9 13.9"/><path d="M2 12.4 H4.4"/></svg>';
+
+type WrapRole = "head" | "first" | "body";
+
+interface WrapSourceCell {
+  /** 该格的文本（适配层已按来源口径取好：编辑器取 textContent，面板折叠空白）。 */
+  text: string;
+  /** 代表该格字体 / 内边距的元素；空格子（短行补出的）为 null。 */
+  el: HTMLElement | null;
+  role: WrapRole;
+}
+
+interface WrapGrid {
+  rows: WrapSourceCell[][];
+  headerRows: number;
+}
+
+interface WrapAdapter {
+  read(root: HTMLElement): WrapGrid;
+  apply(root: HTMLElement, widths: readonly number[]): void;
+  clear(root: HTMLElement): void;
+}
+
+const px = (n: number): string => `${n.toFixed(2)}px`;
+
+/** 编辑器来源：`.cm-lp-table` 里每行一个 `.cm-lp-table-row`，cell 是 `span.cm-lp-table-cell`，按
+ *  `aria-colindex` 分列，表头行的 cell 带 `role="columnheader"`。 */
+const gridAdapter: WrapAdapter = {
+  read(root) {
+    const cols = Number(root.getAttribute("aria-colcount")) || 0;
+    const rows: WrapSourceCell[][] = [];
+    let headerRows = 0;
+    for (const row of root.querySelectorAll<HTMLElement>(".cm-lp-table-row")) {
+      const cells = [...row.querySelectorAll<HTMLElement>(".cm-lp-table-cell")].filter(
+        (cell) => cell.parentElement?.closest(".cm-lp-table-cell") === null || cell.parentElement?.closest(".cm-lp-table-cell") === undefined,
+      );
+      const header = cells.some((cell) => cell.getAttribute("role") === "columnheader");
+      if (header && rows.length === headerRows) headerRows++;
+      const out: WrapSourceCell[] = [];
+      for (const cell of cells) {
+        const index = (Number(cell.getAttribute("aria-colindex")) || 1) - 1;
+        const role: WrapRole = header ? "head" : index === 0 ? "first" : "body";
+        const existing = out[index];
+        if (existing !== undefined) existing.text += cell.textContent ?? "";
+        else out[index] = { text: cell.textContent ?? "", el: cell, role };
+      }
+      rows.push(out);
+    }
+    const width = Math.max(cols, ...rows.map((r) => r.length));
+    for (const r of rows) for (let c = 0; c < width; c++) r[c] ??= { text: "", el: null, role: "body" };
+    return { rows, headerRows };
+  },
+  apply(root, widths) {
+    root.classList.add(WRAPPED_CLASS);
+    root.style.setProperty("--cm-lp-table-tracks", widths.map(px).join(" "));
+    root.style.setProperty("--cm-lp-table-width", px(widths.reduce((s, w) => s + w, 0)));
+  },
+  clear(root) {
+    root.classList.remove(WRAPPED_CLASS);
+    root.style.removeProperty("--cm-lp-table-tracks");
+    root.style.removeProperty("--cm-lp-table-width");
+  },
+};
+
+/** 对话面板来源：真 `<table>`（thead / tbody / th / td）。折行 = 插一个 `<colgroup>`（每列一个
+ *  `<col>`，宽度为整列宽）+ `table-layout: fixed`（样式在 src/harness-panel.css）。 */
+const tableAdapter: WrapAdapter = {
+  read(root) {
+    const table = root as HTMLTableElement;
+    const rows: WrapSourceCell[][] = [];
+    let headerRows = 0;
+    for (const row of table.rows) {
+      const inHead = row.parentElement?.tagName === "THEAD";
+      if (inHead) headerRows++;
+      rows.push(
+        [...row.cells].map((cell) => ({
+          text: (cell.textContent ?? "").replace(/\s+/g, " ").trim(),
+          el: cell,
+          role: inHead ? ("head" as const) : ("body" as const),
+        })),
+      );
+    }
+    const width = Math.max(0, ...rows.map((r) => r.length));
+    for (const r of rows) while (r.length < width) r.push({ text: "", el: null, role: "body" });
+    return { rows, headerRows };
+  },
+  apply(root, widths) {
+    this.clear(root);
+    root.classList.add(WRAPPED_CLASS);
+    root.style.setProperty("--cm-lp-table-width", px(widths.reduce((s, w) => s + w, 0)));
+    const group = document.createElement("colgroup");
+    for (const w of widths) {
+      const col = document.createElement("col");
+      col.style.width = px(w);
+      group.append(col);
+    }
+    root.insertBefore(group, root.firstChild);
+  },
+  clear(root) {
+    root.classList.remove(WRAPPED_CLASS);
+    root.style.removeProperty("--cm-lp-table-width");
+    for (const group of root.querySelectorAll(":scope > colgroup")) group.remove();
+  },
+};
+
+/** 折行态的 class（两种来源共用；样式在 src/style.css 与 src/harness-panel.css）。 */
+const WRAPPED_CLASS = "is-wrapped";
+
+function wrapAdapterFor(root: HTMLElement): WrapAdapter | null {
+  if (root.classList.contains("cm-lp-table")) return gridAdapter;
+  if (root.tagName === "TABLE") return tableAdapter;
+  return null;
+}
+
+/** 量一个 CJK 字宽用的样本字（转义写法：文案门禁禁止 src 里出现中文字面量，这不是文案）。 */
+const CJK_SAMPLE = String.fromCharCode(0x6c49);
+
+const cssPx = (value: string): number => Number.parseFloat(value) || 0;
+
+/** 水平内边距合计（取代表 cell 的计算样式，不写常量）。 */
+function horizontalPadding(el: HTMLElement | null): number {
+  if (el === null) return 0;
+  const cs = getComputedStyle(el);
+  return cssPx(cs.paddingLeft) + cssPx(cs.paddingRight);
+}
+
+/**
+ * 读快照表 → 求解 → 写回（点击 / 命令时一次完成）。返回是否真的写了折行态。
+ * 文本宽度用画布 measureText 估计，字体取各角色代表 cell 的计算样式；只估计不定论——最终折行由浏览器
+ * 按轨道宽度完成，偏差至多多折或少折一行（overflow-wrap: anywhere 兜底，不会裁切）。
+ */
+function solveAndApply(root: HTMLElement, adapter: WrapAdapter, available: number): boolean {
+  const grid = adapter.read(root);
+  if (grid.rows.length === 0 || grid.rows[0].length === 0) return false;
+  const context = document.createElement("canvas").getContext("2d");
+  if (context === null) return false;
+
+  const cache = new Map<string, number>();
+  const measureWith = (font: string) => (s: string): number => {
+    const key = `${font}|${s}`;
+    let w = cache.get(key);
+    if (w === undefined) {
+      context.font = font;
+      w = context.measureText(s).width;
+      cache.set(key, w);
+    }
+    return w;
+  };
+  // 每个角色只读一次计算样式（不逐格读样式 / 布局）：字体、字距取该角色的第一个代表 cell。
+  const styleOf = new Map<WrapRole, { font: string; spacing: number }>();
+  const roleStyle = (role: WrapRole, el: HTMLElement | null): { font: string; spacing: number } | null => {
+    const known = styleOf.get(role);
+    if (known !== undefined) return known;
+    if (el === null) return null;
+    const cs = getComputedStyle(el);
+    const spacing = cs.letterSpacing === "normal" ? 0 : cssPx(cs.letterSpacing);
+    const style = { font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, spacing };
+    styleOf.set(role, style);
+    return style;
+  };
+  for (const row of grid.rows) for (const cell of row) roleStyle(cell.role, cell.el);
+  const fallback = styleOf.get("body") ?? [...styleOf.values()][0];
+  if (fallback === undefined) return false;
+
+  const rows: WrapCell[][] = grid.rows.map((row) =>
+    row.map((cell) => {
+      const style = styleOf.get(cell.role) ?? fallback;
+      return cellOfText(cell.text, measureWith(style.font), style.spacing);
+    }),
+  );
+  const bodyCell = grid.rows.flat().find((cell) => cell.role !== "head" && cell.el !== null) ?? grid.rows.flat().find((cell) => cell.el !== null);
+  const padding = horizontalPadding(bodyCell?.el ?? null);
+  const cjkWidth = measureWith((styleOf.get("body") ?? fallback).font)(CJK_SAMPLE);
+
+  const solved = solveWrapWidths({ rows, headerRows: grid.headerRows, padding, cjkWidth }, available);
+  let widths = solved.widths;
+  if (solved.fits) {
+    // 画布估计说放得下、布局却说放不下（估计偏小，如 7ch 最小宽）：按比例拉到可用宽，保持「折行态填满」。
+    const total = widths.reduce((s, w) => s + w, 0);
+    widths = total > 0 ? widths.map((w) => (w * available) / total) : widths;
+  }
+  adapter.apply(root, widths);
+  return true;
+}
+
 export interface TableFullscreenOptions {
   mount: HTMLElement;
   /** 关闭后把焦点交还编辑器：焦点一直在遮罩上，不交还就「关掉了也走不了」（同键位面板）。 */
@@ -177,6 +386,68 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
   let host: SnapshotHost | null = null;
   /** 遮罩根（惰性建立后赋值）：host 的几何 / 焦点服务读它。 */
   let overlayRoot: HTMLElement | null = null;
+
+  // 折行态（每次打开重置：不记忆，不跨次、不跨表、不写配置）。
+  /** 当前快照的克隆根与它的适配；load 时建、关闭后失效。 */
+  let current: { root: HTMLElement; adapter: WrapAdapter | null; natural: number } | null = null;
+  let wrapped = false;
+  let wrapButton: HTMLButtonElement | null = null;
+  let wrapTip: HTMLElement | null = null;
+  let measureAvailable: () => number = () => 0;
+  let lastSolvedAvailable = 0;
+  /** 窗口宽度不变时连续由观察器触发的重求解次数（防御：滚动条出没引起的来回振荡）。 */
+  let observerSolves = 0;
+  let lastInnerWidth = 0;
+  let resizeObserver: ResizeObserver | null = null;
+
+  function syncWrapButton(visible: boolean): void {
+    if (wrapButton === null || wrapTip === null) return;
+    wrapButton.hidden = !visible;
+    wrapButton.setAttribute("aria-pressed", String(wrapped && visible));
+    wrapButton.setAttribute("aria-label", t("D1195"));
+    wrapTip.textContent = wrapped ? t("D1196") : t("D1195");
+  }
+
+  function setWrapped(next: boolean, available: number): void {
+    if (current === null || current.adapter === null) return;
+    if (next) {
+      wrapped = solveAndApply(current.root, current.adapter, available);
+      lastSolvedAvailable = available;
+    } else {
+      current.adapter.clear(current.root);
+      wrapped = false;
+    }
+  }
+
+  /** 钮是否出现 + 折行态下随可用宽重算。只读两次几何（克隆表的自然宽在打开时读过一次并缓存、
+   *  可用宽现读），不进求解；折行态下可用宽变化才重新求解（窗口调整）。 */
+  function refreshWrap(fromObserver: boolean): void {
+    if (current === null || current.adapter === null) return;
+    const available = measureAvailable();
+    const canWrap = current.natural > available + 0.5;
+    if (!canWrap) {
+      if (wrapped) setWrapped(false, available);
+      syncWrapButton(false);
+      return;
+    }
+    if (wrapped && Math.abs(available - lastSolvedAvailable) > 0.5) {
+      if (window.innerWidth !== lastInnerWidth) observerSolves = 0;
+      lastInnerWidth = window.innerWidth;
+      if (!fromObserver || observerSolves++ < 3) setWrapped(true, available);
+    }
+    syncWrapButton(true);
+  }
+
+  function toggleWrap(): boolean {
+    if (state?.isOpen() !== true || current === null || current.adapter === null) return false;
+    const available = measureAvailable();
+    if (!(current.natural > available + 0.5)) return false;
+    observerSolves = 0;
+    lastInnerWidth = window.innerWidth;
+    setWrapped(!wrapped, available);
+    syncWrapButton(true);
+    return true;
+  }
 
   /** 层栈里的「关闭这一层」唯一实现（change fix-escape-overlay-close-oct24）：注销 + 状态机的
    *  `close("escape")`（含交还焦点）。就地键处理器与窗口级兜底都调它——两层路径共用一份实现，
@@ -202,9 +473,48 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     const snapshot = document.createElement("div");
     snapshot.className = SNAPSHOT_CLASS;
     panel.append(snapshot);
-    overlay.append(panel);
+    // 不滚动的定位框：给折行钮当包含块，钮因此落在面板可视盒外沿右上方、不随内容滚动。零几何足迹
+    //（面板盒与加框前逐值一致，见 tests/visual/scenes/table-fullscreen-wrap-dec11.spec.ts 的几何核对）。
+    const frame = document.createElement("div");
+    frame.className = "lumir-table-fs-frame";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `${BLOCK_TRIGGER_CLASS} lumir-table-fs-wrap-trigger`;
+    button.innerHTML = WRAP_ICON;
+    button.hidden = true;
+    button.setAttribute("aria-pressed", "false");
+    // mousedown 不抢焦点（同既有触发钮）：否则遮罩失焦触发 blur 关闭路径，也会清掉快照里的文本选区。
+    // 钮不进 Tab 序（遮罩内 Tab 被就地消费），键盘入口是命令 table.toggle-fullscreen-wrap。
+    button.tabIndex = -1;
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      toggleWrap();
+    });
+    const tip = document.createElement("span");
+    tip.className = "lumir-table-fs-tip";
+    tip.setAttribute("aria-hidden", "true");
+    wrapButton = button;
+    wrapTip = tip;
+    frame.append(panel, button, tip);
+    overlay.append(frame);
     options.mount.append(overlay);
     overlayRoot = overlay;
+    // 可用宽 = 遮罩内容区能给面板内容盒的最大宽（遮罩内边距、面板边框与内边距之外）。按容量而不是
+    // 面板当前宽度算：折行态下面板宽 = 表宽，窗口放宽时面板自己不会变宽。
+    measureAvailable = () => {
+      const o = getComputedStyle(overlay);
+      const p = getComputedStyle(panel);
+      return (
+        overlay.clientWidth -
+        cssPx(o.paddingLeft) - cssPx(o.paddingRight) -
+        cssPx(p.borderLeftWidth) - cssPx(p.borderRightWidth) -
+        cssPx(p.paddingLeft) - cssPx(p.paddingRight)
+      );
+    };
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => refreshWrap(true));
+    }
 
     const created = createTableFullscreenState({
       load(source, label) {
@@ -216,6 +526,11 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
         activation?.decorate(source, copy);
         cleanSnapshot(copy);
         snapshot.append(copy);
+        // 每次打开回到不折行：新克隆本来就没有折行态，这里只重置状态与钮（遮罩此刻仍是 display:none，
+        // 不量任何几何——对隐藏元素量宽度读到 0，见 show 里的判定）。
+        wrapped = false;
+        current = { root: copy, adapter: wrapAdapterFor(copy), natural: 0 };
+        syncWrapButton(false);
       },
       show: () => {
         overlay.hidden = false;
@@ -224,8 +539,16 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
         // 新快照会继承那个横向位置。先显示再清零，赋值才真正生效（每次打开滚动位置为原点的不变量）。
         panel.scrollTop = 0;
         panel.scrollLeft = 0;
+        // 钮的显隐在遮罩显示**之后**判定（display:none 时没有布局盒）：读一次克隆表自然宽并缓存，
+        // 再与可用宽比较。不量文本、不求解（那只在点击时发生）。
+        if (current !== null && current.adapter !== null) {
+          current.natural = current.root.getBoundingClientRect().width;
+          refreshWrap(false);
+          resizeObserver?.observe(overlay);
+        }
       },
       hide: () => {
+        resizeObserver?.disconnect();
         // 先把落在遮罩内的 DOM 选区清掉，再隐藏：隐藏一个还持有选区的子树会让浏览器把选区
         // 异步搬迁（实测 0–300ms 内出现一次 selectionchange），CM 会把搬迁后的位置同步成
         // caret 0，把「关闭后交还焦点、caret 不动」的口径打破。同步清掉就没有被搬迁的选区。
@@ -402,6 +725,13 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     selectAll() {
       if (state?.isOpen() !== true || selectRoot === null) return;
       selectAllOf(selectRoot);
+    },
+    canWrap() {
+      return state?.isOpen() === true && wrapButton !== null && !wrapButton.hidden;
+    },
+    toggleWrap,
+    isWrapped() {
+      return state?.isOpen() === true && wrapped;
     },
   };
   return handle;
