@@ -156,11 +156,15 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
         const copy = source.cloneNode(true) as HTMLElement;
         cleanSnapshot(copy);
         snapshot.append(copy);
-        // 上一张表滚到过右端时，新快照不该继承那个横向位置（壳是同一份 DOM）。
+      },
+      show: () => {
+        overlay.hidden = false;
+        // 滚动位置必须在显示之后清零：display:none 期间对没有渲染盒的元素赋 scrollLeft 是空操作
+        //（CSSOM View），而关闭时浏览器保存滚动位置、下次显示时恢复——上一张表滚到过右端时，
+        // 新快照会继承那个横向位置。先显示再清零，赋值才真正生效（每次打开滚动位置为原点的不变量）。
         panel.scrollTop = 0;
         panel.scrollLeft = 0;
       },
-      show: () => void (overlay.hidden = false),
       hide: () => {
         // 先把落在遮罩内的 DOM 选区清掉，再隐藏：隐藏一个还持有选区的子树会让浏览器把选区
         // 异步搬迁（实测 0–300ms 内出现一次 selectionchange），CM 会把搬迁后的位置同步成
