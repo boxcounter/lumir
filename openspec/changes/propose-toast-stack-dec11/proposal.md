@@ -34,7 +34,7 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 3. **瞬态提示同时最多 3 条**（同一条 requirement）：第 4 条瞬态出现时提前收起一条既有的。收起次序是先收起 neutral / success 语气里剩余可见时间最短的一条，现有瞬态里没有 neutral / success 时才收起其它语气里剩余时间最短的一条。这样错误类提示不会被普通提示挤掉。
 4. **常驻型不设上限、不被收起**（同一条 requirement）：没有自动消失计时的提示条（保存冲突、外部修改、备份恢复、关标签确认等）不计入上限、不被提前收起。
 5. **读屏语义**（`ui-design-system` ADDED「提示条的读屏语义」）：堆叠容器在 pane 装配时就存在，`role="status"`、`aria-atomic="false"`。依据：W3C ARIA22 技术页的检验步骤要求容器先带 role、消息随后出现（[Technique ARIA22](https://www.w3.org/WAI/WCAG21/Techniques/aria/ARIA22)）。同批删除 `docs/backlog.md` 里「`.lumir-toast` 缺读屏语义」那一条。
-6. **同步 `docs/specs/overlay-visibility.md`**：在浮层可见性合同里补一条「同一 pane 内多条提示条互不遮盖」（作为新增的 O7，现有 O1 到 O6 不动）。
+6. **同步 `docs/specs/overlay-visibility.md`**：在浮层可见性合同里补一条「同一 pane 内多条提示条互不遮盖」（作为新增的 O8，现有 O1 到 O7 不动；O7 已被「内容更新不得移动持焦输入框」占用）。
 
 ## 与 eink 错误提示 change 的衔接（接口）
 
@@ -46,10 +46,10 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 | error 的类别 | error 是带计时（8 秒）、无动作按钮的瞬态提示，不是常驻型 |
 | 计入上限 | error 计入「瞬态最多 3 条」（总高度必须有界），但最后才被收起：只有现有瞬态全是 error 时才收起其中剩余时间最短的 error |
 | 对方的另一种口径 | audit-eink-errors 曾建议 error 不计入上限、不被收起。本提案没有采纳，原因是那样 8 秒内可以同时出现任意多条互不相同的错误，高度无界。已列入下方「请确认」第 3 条 |
-| 合并 | 合并键 = 文案 + 语气；error 重复出现合并为「×N」并把计时重置为 8 秒 |
+| 合并 | 合并键 = 文案 + 语气，且同为常驻型或同为瞬态才合并；error 重复出现合并为「×N」并把计时重置为 8 秒 |
 | 自动消失时长 | 本 change 把「语气与有无动作按钮 → 自动消失时长」收敛成实现里的一处映射；对方加一项「error → 8 秒」，不需要另改计时逻辑 |
 | 提前关闭 | 本 change 保证所有移除提示条的路径（自动消失、上限收起、关闭钮、点击）共用同一个移除函数，并在其中取消该条计时；对方的关闭钮调用它即可 |
-| 读屏 role | 容器 `role="status"`、`aria-atomic="false"`，且容器不阻止子提示条自带更高档 role。error 的 `role="alert"` 由对方在「语气 → 播报档」映射里加一项 |
+| 读屏 role | 容器 `role="status"`、`aria-atomic="false"`，且容器不阻止子提示条自带更高档 role。error 的 `role="alert"` 由对方在 `showToast` 创建提示条元素处按 tone 直接设置（本 change 不建「语气 → 播报档」映射函数） |
 | 样式分工 | 本 change 不碰语气样式（左条、字形、字重）；对方不碰堆叠布局、上限、合并算法与容器。计数文字是提示条内部的 span，继承对方加在提示条上的语气样式 |
 | 旧去重 | 见下一节 |
 
@@ -72,7 +72,7 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
   - `src/main.ts`：`showToast`（:2007-2114）改为追加到所属 pane 的堆叠容器；新增合并、上限收起与统一移除函数；pane 装配处（`:437-487` 一带）创建堆叠容器；`harnessPaneMount` 与 `toastOwnerMount`（:1971-1981）的归属解析不变。
   - 新增零 DOM 的纯逻辑模块（暂拟 `src/toast-stack.ts`）：自动消失时长映射、合并键、收起次序判定，供单元测试直接驱动。
   - `src/style.css`：`.lumir-toast, .toast-surface` 的绝对定位、偏移、最大宽度（:1185-1208）挪到容器，提示条变为容器内的普通子项；容器不拦截鼠标事件。
-  - 后端、文案表、投递协议不改；`docs/specs/overlay-visibility.md` 补 O7；`docs/backlog.md` 删一条。
+  - 后端、文案表、投递协议不改；`docs/specs/overlay-visibility.md` 补 O8；`docs/backlog.md` 删一条。
 - 需更新的测试与验收：
   - 单元：`tests/unit/overlay-width-registry.test.ts` 靠「绝对 / 固定定位 + 阴影配方」盘点浮层壳，提示条改为非绝对定位后盘点集合与登记表条目要同步调整（:133、:338-352）。新增纯逻辑模块的单测。
   - 视觉场景：约 40 个场景文件引用 `.lumir-toast` 选择器，大多按文案找元素、不受布局影响；要回扫依赖「同文案提示重复出现 = 多条」的断言（`toHaveCount(N)`）。新增一个堆叠场景（几何不相交、单条几何不变、合并、上限、分栏、eink）。
