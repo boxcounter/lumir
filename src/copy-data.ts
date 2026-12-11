@@ -3320,6 +3320,12 @@ const COPY_TABLE = {
   // D725 供添加表单 / 编辑表单头 / 只读预设字段使用；列表 rail 只有 176px，完整标签会把 provider id
   // 也挤成省略号（实测 local-lab 45/70）。行的 aria-label 仍用完整标签。
   D1155: { zh: "兼容端点", en: "Compatible" },
+  // D1176–D1178：表格全屏「智能折行」（change propose-table-fullscreen-wrap-dec11）。D1176 是折行钮的读屏名
+  // 与不折行态的悬停提示，D1177 是折行态的悬停提示（钮读屏名不随态变，态由 aria-pressed 表达），D1178 是
+  // 命令 table.toggle-fullscreen-wrap 的键位速查标签。
+  D1176: { zh: "智能折行", en: "Smart wrap" },
+  D1177: { zh: "恢复不折行", en: "Turn off wrapping" },
+  D1178: { zh: "表格全屏折行", en: "Wrap fullscreen table" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

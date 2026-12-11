@@ -1124,6 +1124,34 @@ test("表格全屏命令：在全局命令清单里、默认不绑键、可经 [
   assert.equal(bound?.scope, "global");
 });
 
+test("表格全屏折行命令：全局作用域、默认不绑键、可经 [keys] 绑上；命令级门不满足时不消费事件", () => {
+  const id = "table.toggle-fullscreen-wrap";
+  assert.ok((COMMAND_IDS as readonly string[]).includes(id));
+  assert.ok((NON_TAB_GLOBAL_COMMAND_IDS as readonly string[]).includes(id));
+  assert.ok(!(EDITOR_COMMAND_IDS as readonly string[]).includes(id), "作用域必须派生为 global：遮罩持焦时焦点不在 contentDOM 内");
+  assert.ok(KEYLESS_COMMAND_IDS.includes(id), "默认不占物理组合");
+  assert.equal(KEY_BINDINGS.find((binding) => binding.command === id), undefined);
+  const rebound = applyKeyOverrides({ "Cmd-j": id });
+  assert.deepEqual(rebound.warnings, []);
+  const bound = rebound.bindings.find((binding) => binding.command === id);
+  assert.equal(normalizeKey(bound?.key ?? ""), "Cmd-J");
+  assert.equal(bound?.scope, "global");
+
+  // 命令级门：折行钮存在（hit）才命中并消费事件；不存在时事件原样放行（不 preventDefault、命令不跑）。
+  for (const hit of [true, false]) {
+    const host = fakeWindow();
+    const { runtime, runs } = recordingRuntime();
+    new Keymap(rebound.bindings).attach(host.target, runtime, {
+      isEditorEvent: () => false,
+      commandGate: (command) => command !== id || hit,
+    });
+    const event = keyEvent({ key: "j", metaKey: true });
+    host.fire(event);
+    assert.equal(event.defaultPrevented, hit, hit ? "钮存在时消费" : "钮不存在时不得消费");
+    assert.deepEqual(runs, hit ? [id] : []);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // M277：代码块全屏与块级复制两条命令的登记（change code-block-fullscreen /
 // block-copy-affordance）

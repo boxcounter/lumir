@@ -2567,6 +2567,86 @@ body {
   border: 1.4px solid var(--border);
   box-shadow: none;
 }
+/* 折行钮与它的定位框（change propose-table-fullscreen-wrap-dec11；DOM 与逻辑在 src/table-fullscreen.ts）。
+   定位框 .lumir-table-fs-frame 是**面板几何的零变化包装**：不滚动、无背景 / 边框 / 内边距，只给钮当包含块，
+   钮因此落在面板可视盒外沿右上方（遮罩 40px 内边距里）、不随内容滚动、不压内容。几何核对见
+   tests/visual/scenes/m24b-table-fullscreen-wrap.spec.ts（面板盒与框盒逐值相同）。
+   钮形态与 .lumir-block-trigger 同族（共享类给 26×24 / --preview-bg / 1px --border / r6 / 无阴影），这里只改
+   三件事：①始终可见——它只存在于全屏里、且是用户主动进入的面，不需要「hover 才出现」；②位置；
+   ③打开态（aria-pressed）。零新 token、零组件级色值。 */
+.lumir-table-fs-frame {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  max-height: 100%;
+}
+.lumir-table-fs-wrap-trigger {
+  top: -32px;
+  right: 0;
+  position: absolute;
+  opacity: 1;
+  visibility: visible;
+}
+/* author 的 display:flex 会盖掉 UA 的 [hidden] 规则，显式补回（放得下时钮不存在：不进读屏树、不可聚焦）。 */
+.lumir-table-fs-wrap-trigger[hidden] {
+  display: none;
+}
+.lumir-table-fs-wrap-trigger:hover {
+  color: var(--text);
+}
+.lumir-table-fs-wrap-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* 打开态：light / dark 取 --accent 前景与描边；eink 取选中族（见下）。写在 :hover 之后，打开态的前景不被 hover 盖掉。 */
+.lumir-table-fs-wrap-trigger[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+:root[data-theme="eink"] .lumir-table-fs-wrap-trigger[aria-pressed="true"] {
+  background: var(--sel);
+  border-color: var(--border);
+  color: var(--sel-text);
+}
+/* eink 的钮自身 hover：与既有块级钮同口径——在底色之上叠一层 --hover（eink 基线规则用 background 简写会把
+   background-image 复位，所以要带上主题前缀抬特异性，同上面 .lumir-block-trigger:hover 那条的理由）。 */
+:root[data-theme="eink"] .lumir-table-fs-wrap-trigger:hover {
+  background-image: linear-gradient(var(--hover), var(--hover));
+}
+/* 悬停提示：钮左侧的小标签（--fs-ui-s / --preview-bg / 1px --border / r6），纯视觉（aria-hidden），读屏名在钮上。 */
+.lumir-table-fs-tip {
+  position: absolute;
+  top: -32px;
+  right: 34px;
+  display: none;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-ui-s);
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--preview-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r6);
+}
+.lumir-table-fs-wrap-trigger:hover + .lumir-table-fs-tip,
+.lumir-table-fs-wrap-trigger:focus-visible + .lumir-table-fs-tip {
+  display: flex;
+}
+/* 折行态的编辑器来源快照：轨道改由脚本给出的像素列表（--cm-lp-table-tracks，各列之和 = --cm-lp-table-width），
+   所有列（含默认态下强制不折行的第一列）都允许折行；cell 的 7ch 最小宽解除，否则窄列（如三位数 ID）的
+   cell 会撑出自己的轨道、盖到邻列上。只存在于全屏快照里——.cm-lp-table 的默认声明与编辑器内表格不动。 */
+.cm-lp-table.is-wrapped {
+  grid-template-columns: var(--cm-lp-table-tracks);
+  inline-size: var(--cm-lp-table-width);
+}
+.cm-lp-table.is-wrapped .cm-lp-table-cell {
+  min-inline-size: 0;
+}
+.cm-lp-table.is-wrapped .cm-lp-table-row:not(:first-child) .cm-lp-table-cell[aria-colindex="1"] {
+  white-space: pre-wrap;
+}
+
 /* 快照容器**显式补齐** CM 注入主题的那几项（design §2 的克隆卫生）：仓内表格规则是全局选择器
    （`.cm-lp-table …`），克隆脱离 `.cm-editor` 后仍然命中；但字体家族 / 字号 / 行高 / 字色是 CM
    主题 scope 到编辑器根上的，克隆不继承——不补就会「同一张表两套观感」。取值与编辑器内容面同一
