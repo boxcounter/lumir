@@ -1728,10 +1728,8 @@ test("网页访问：说明行按后端分流——DeepSeek 保留 5 元 / 1000 
 //
 // 判据是**计算样式**（结构层，CI 照跑）：左条宽度 / 线型、字重、::before 生成内容、边线宽度、颜色。
 // 每条正向断言都配一条同屏的反向观测（提示句 / 普通输入框 / 普通状态不带标记），否则
-// 「标记误加到所有元素上」也会是绿的（REVIEW.md「断言等价于子串」条）。像素候选只在
-// LUMIR_EINK_ERRORS_REVIEW_DIR 设置时落盘（新基线候选送 Alex 过目，不进 expectScreenshot）。
-
-const EINK_ERRORS_REVIEW_DIR = process.env.LUMIR_EINK_ERRORS_REVIEW_DIR;
+// 「标记误加到所有元素上」也会是绿的（REVIEW.md「断言等价于子串」条）。三主题字段错误各有一张
+// 整面板像素基线（11-field-error-*，lead 按 Alex 授权代为过目后新建）。
 
 interface MarkerReadout {
   borderLeftWidth: string;
@@ -1843,13 +1841,8 @@ for (const theme of ["light", "dark", "eink"] as const) {
       expect(isAchromatic(danger), theme + " 的 --danger 应为彩色").toBe(false);
     }
 
-    if (EINK_ERRORS_REVIEW_DIR !== undefined) {
-      mkdirSync(EINK_ERRORS_REVIEW_DIR, { recursive: true });
-      await page.locator(".lumir-set-body").evaluate((node) => {
-        (node as HTMLElement).scrollTop = 0;
-      });
-      await page.locator(".lumir-set-panel").screenshot({ path: join(EINK_ERRORS_REVIEW_DIR, `settings-field-error-${theme}.png`) });
-    }
+    // 像素基线（lead 2026-12-12 按 Alex 授权代为过目、准许新建）：三主题各一张整面板。
+    await panelScreenshot(page, `11-field-error-${theme}`);
   });
 }
 

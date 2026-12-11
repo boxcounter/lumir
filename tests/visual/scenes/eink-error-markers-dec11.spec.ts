@@ -2,8 +2,8 @@
 //
 // 判据分层：纯逻辑（时长映射 / 播报档 / 关闭钮判据 / 收起次序）在 tests/unit/toast-stack.test.ts；设置面板的
 // 标记与「保存被挡 / 写盘失败」指引在 m734-settings-panel.spec.ts 末尾；本文件判**真 DOM 的计算样式与行为**
-//（chromium，结构层，CI 照跑；不新增 expectScreenshot 基线——新基线候选只在 LUMIR_EINK_ERRORS_REVIEW_DIR
-// 设置时落盘，送 Alex 过目）：
+//（chromium，结构层，CI 照跑；另有 harness 错误行与 error 提示条三主题各一张像素基线，lead 2026-12-12
+// 按 Alex 授权代为过目后新建——像素层只在本地 gate.sh visual 比对）：
 //   - harness 错误行：3px 左条 / 600 / ✕；之后又追加了用户消息时标记仍在（不依赖位于末尾）；同文案只一行一个 ✕；
 //   - error 提示条：✕ 节点 + 提示条**内部**竖条（不用外缘 border、不用 box-shadow）+ 关闭钮（读屏名取文案表）
 //     + role="alert"；7 秒在场、8 秒后移除（假时钟）；关闭钮 / Escape 提前关并取消计时；普通提示条不带这些；
@@ -11,11 +11,8 @@
 // 每条正向断言配同屏反向观测（REVIEW.md「断言等价于子串」条）。真机 WKWebView 归 scripts/acceptance/scenarios/。
 
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { DEMO_VAULT, stubTauri, type VaultListRow } from "./tauri-stub";
-
-const REVIEW_DIR = process.env.LUMIR_EINK_ERRORS_REVIEW_DIR;
+import { expectScreenshot } from "./expect-screenshot";
 const THEMES = ["light", "dark", "eink"] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -150,10 +147,7 @@ for (const theme of THEMES) {
     } else {
       expect(isAchromatic(danger)).toBe(false);
     }
-    if (REVIEW_DIR !== undefined) {
-      mkdirSync(REVIEW_DIR, { recursive: true });
-      await page.locator(".lumir-hp-transcript").screenshot({ path: join(REVIEW_DIR, "harness-error-row-" + theme + ".png") });
-    }
+    await expectScreenshot(page.locator(".lumir-hp-transcript"), "harness-error-row-" + theme + ".png");
   });
 }
 
@@ -231,10 +225,7 @@ for (const theme of THEMES) {
       return value;
     });
     expect(bar.boxShadowTone).toBe(neutralShadow);
-    if (REVIEW_DIR !== undefined) {
-      mkdirSync(REVIEW_DIR, { recursive: true });
-      await toast.screenshot({ path: join(REVIEW_DIR, "toast-error-" + theme + ".png") });
-    }
+    await expectScreenshot(toast, "toast-error-" + theme + ".png");
   });
 }
 
