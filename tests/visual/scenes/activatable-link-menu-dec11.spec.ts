@@ -9,6 +9,7 @@ import {
   type VaultFixture,
 } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+import { expectScreenshot } from "./expect-screenshot";
 
 // ADR 0010 对齐链第 1 环（change align-link-activation-dec11）：链接激活的手势与外观。
 //
@@ -401,7 +402,7 @@ test("vault 外只读文档：内部链接无手形（类别标识仍在），�
 const HARNESS_URL = "https://example.invalid/same";
 const HARNESS_DOC = "# h\n\n正文[参考](" + HARNESS_URL + ")里。\n";
 
-async function openHarness(page: Page): Promise<void> {
+async function openHarness(page: Page, url: string = HARNESS_URL): Promise<void> {
   await stubTauri(page, {
     entries: [{ path: "h.md", kind: "file", size: HARNESS_DOC.length, mtime_ms: 0 }],
     files: { "h.md": HARNESS_DOC },
@@ -421,7 +422,7 @@ async function openHarness(page: Page): Promise<void> {
       }
       return invoke(cmd, args);
     };
-  }, HARNESS_URL);
+  }, url);
   await page.goto("/");
   await page.locator('.ft-row[title="h.md"]').click();
   await expect(page.locator(".cm-content")).toContainText("正文");
@@ -496,3 +497,42 @@ test("harness 外链的 ⌃-点击不激活：不弹菜单、不产生打开请�
   await expect(menu(page)).toHaveCount(0);
   expect(await openedUrls(page)).toEqual([]);
 });
+
+// ── 像素基线（元素级：只拍菜单本身；2026-12-11 Alex 授权 lead 过目候选截图并准许新建，对照原型
+//    .local/reviews/dogfood-dec11/adr/shots 06–11，候选与对照在 .local/reviews/dogfood-dec11/baselines/impl-align-link-activation-dec11/）
+// 元素级而不是整页：整页含 modeline 时间 / harness 相对时间读数，菜单之外的像素与本 change 无关。
+
+const SHOT_URL = "https://example.com/guide/getting-started/very/long/path?ref=demo";
+const SHOT_DOC = [
+  "# 示例笔记",
+  "",
+  "先读 [[示例笔记二]]，再看 [参考资料](" + SHOT_URL + ") 里的第二节。",
+  "",
+].join("\n");
+
+async function settleTheme(page: Page, theme: string): Promise<void> {
+  // 菜单打开后再切主题：启动装配会按配置重写 data-theme，先切会被覆盖。
+  await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+for (const theme of ["light", "dark", "eink"]) {
+  test("像素基线：编辑器链接菜单 " + theme, async ({ page }) => {
+    await openMenuDoc(page, SHOT_DOC);
+    await page.locator(".cm-lp-link", { hasText: "参考资料" }).click();
+    await expect(menu(page)).toBeVisible();
+    await settleTheme(page, theme);
+    await expectScreenshot(menu(page), "link-menu-editor-" + theme + ".png");
+  });
+}
+
+for (const theme of ["light", "eink"]) {
+  test("像素基线：harness 链接菜单（无编辑项） " + theme, async ({ page }) => {
+    await openHarness(page, SHOT_URL);
+    await page.locator("a.lumir-hp-link", { hasText: "示例" }).click();
+    await expect(menu(page)).toBeVisible();
+    await expect(items(page)).toHaveCount(2);
+    await settleTheme(page, theme);
+    await expectScreenshot(menu(page), "link-menu-harness-" + theme + ".png");
+  });
+}
