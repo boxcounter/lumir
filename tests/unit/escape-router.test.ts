@@ -515,3 +515,34 @@ test("registerEscapeLayer：第三参 kind 缺省为 popup、可显式标 pane",
     mod.unregisterEscapeLayer("kind-default");
   }
 });
+
+test("handle：pane 层压在 popup 之上（先开查找、后开 harness 面板）时 ⌃G 跳过 pane 关下面的 popup；只剩 pane 时不消费（评审 r1 P3-2）", () => {
+  const router = createEscapeRouter();
+  const search = layer("search");
+  const pane = layer("pane");
+  router.push(search);
+  router.push({ ...pane, kind: "pane" });
+  const event = ctrlG();
+  assert.equal(router.handle(event), true);
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual([search.closes, pane.closes, router.size()], [1, 0, 1], "关的是 pane 之下的 popup，pane 留在栈里");
+  const again = ctrlG();
+  assert.equal(router.handle(again), false, "只剩 pane：⌃G 不消费");
+  assert.equal(again.defaultPrevented, false);
+  assert.equal(pane.closes, 0);
+});
+
+test("quitTop：同样跳过 pane 层，关最上面的非 pane 层", () => {
+  const router = createEscapeRouter();
+  const a = layer("a");
+  const b = layer("b");
+  const pane = layer("pane");
+  router.push(a);
+  router.push(b);
+  router.push({ ...pane, kind: "pane" });
+  assert.equal(router.quitTop(), true);
+  assert.deepEqual([a.closes, b.closes, pane.closes], [0, 1, 0], "关的是最上面的非 pane 层 b");
+  assert.equal(router.quitTop(), true);
+  assert.deepEqual([a.closes, pane.closes], [1, 0]);
+  assert.equal(router.quitTop(), false);
+});

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { POPUP_REGISTRY, type PopupEntry } from "../../../src/popup-registry";
-import { EDITOR_CONTENT, OPENERS, type Opener } from "./popup-nav-openers";
+import { EDITOR_CONTENT, OPENERS, boot, focusEditor, type Opener } from "./popup-nav-openers";
 
 // 浮层统一导航合同的视觉矩阵场景（change propose-popup-nav-contract-dec11 的 tasks 6.2）。
 //
@@ -300,4 +300,20 @@ test("[pane] harness-panel：无浮层时 ⌃G 不收面板；浮层之上的 �
   await page.locator(".lumir-hp-composer .cm-content").click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".lumir-harness")).toBeHidden();
+});
+
+test("[pane] 查找面板先于 harness 面板打开：焦点在查找输入框里按 ⌃G 关查找、面板保留（评审 r1 P3-2）", async ({ page }) => {
+  await boot(page, { harness: true });
+  await focusEditor(page);
+  await page.keyboard.press("Meta+f");
+  const search = OPENERS["search"] as Opener;
+  await page.locator(search.root).first().waitFor({ state: "visible" });
+  // 层栈现在是 [search, harness-panel]：先开查找、后开面板，栈顶是 pane
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await page.locator(search.root).first().locator("input").first().focus();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("INPUT");
+  await page.keyboard.press("Control+g");
+  await expect.poll(() => page.locator(search.root).first().isVisible(), { message: "⌃G 关查找（跳过栈顶的 pane 层）" }).toBe(false);
+  await expect(page.locator(".lumir-harness"), "pane 不被 ⌃G 收起").toBeVisible();
 });

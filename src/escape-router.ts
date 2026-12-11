@@ -21,8 +21,8 @@
 // 本模块同时承载 `⌃G`（change propose-popup-nav-contract-dec11 的统一导航合同，design §4）：`⌃G` 与 Esc
 // 同一层栈、同一准入（组合期、已消费让路、同一个 `isImeKeydown`）、同一个关闭函数（层登记时的
 // `close`）。只有两处差别：① **pane 层**（harness 面板本体）登记时带 `kind: "pane"`，`⌃G` 不响应它
-// （composer 里按 `⌃G` 不应收起整个面板）；② 栈顶没有非 pane 层时 `⌃G` **不消费**——它保持既有归属
-// （`editor.keyboard-quit` 等），而 Esc 在无层时消费（裁决 B）。
+// （composer 里按 `⌃G` 不应收起整个面板），并且**跳过它**去关栈里最上面的非 pane 层；② 栈里没有非 pane 层时
+// `⌃G` **不消费**——它保持既有归属（`editor.keyboard-quit` 等），而 Esc 在无层时消费（裁决 B）。
 //
 // 不变量（E1–E4，design §1）：一次 Escape 只关最上层；关层后焦点回还由各层的 `close` 负责；任何
 // 焦点位置下 Escape 都不得产生窗口关闭请求或退出应用；无层时不新增任何**产品动作**——兜底只
@@ -145,6 +145,17 @@ export function createEscapeRouter(): EscapeRouter {
   // 打开序：数组尾 = 栈顶。同 id 不重复出现（重复登记先摘再追加 = 提到栈顶）。
   let layers: EscapeLayer[] = [];
 
+  // ⌃G 的目标：**最上面的非 pane 层**（跳过 pane）。查找面板先于 harness 面板打开时栈是 [search, pane]，
+  // 焦点在查找输入框里按 ⌃G 必须关查找，而不是因为栈顶是 pane 就什么都不做（评审 r1 P3-2；改前查找自己
+  // 就地关闭，不看层栈）。只剩 pane 层时没有目标——⌃G 保持既有归属、不收 harness 面板。
+  const quitTarget = (): EscapeLayer | null => {
+    for (let index = layers.length - 1; index >= 0; index -= 1) {
+      const layer = layers[index] as EscapeLayer;
+      if (layer.kind !== "pane") return layer;
+    }
+    return null;
+  };
+
   // 关层的唯一实现：Esc 与 ⌃G 共用。一次异常不得把层栈卡死（否则此后每一拍都去调同一个坏掉的
   // close，栈也永远不前移）；注销放在 finally：无论 close 是否走完，这一层都离开栈顶。
   const closeLayer = (layer: EscapeLayer): void => {
@@ -172,8 +183,8 @@ export function createEscapeRouter(): EscapeRouter {
       return layers.length;
     },
     quitTop() {
-      const layer = router.top();
-      if (layer === null || layer.kind === "pane") return false;
+      const layer = quitTarget();
+      if (layer === null) return false;
       closeLayer(layer);
       return true;
     },
@@ -182,10 +193,10 @@ export function createEscapeRouter(): EscapeRouter {
       if (event.defaultPrevented) return false;
       // ⌃G：同一层栈、同一关闭函数；栈顶不是可关的非 pane 层时不消费（既有归属照旧）。
       if (quitDisposition(event) === "close") {
-        const top = router.top();
-        if (top === null || top.kind === "pane") return false;
+        const target = quitTarget();
+        if (target === null) return false;
         event.preventDefault();
-        closeLayer(top);
+        closeLayer(target);
         return true;
       }
       const disposition = escapeDisposition(event);
