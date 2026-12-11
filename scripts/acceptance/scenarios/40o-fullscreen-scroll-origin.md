@@ -107,11 +107,11 @@ steps:
 
 ## 判据口径
 
-- **先证滚离、再证复位**：每段滚动之后紧跟 `do: fsScrollOrigin` 的 `moved: true`（断言 `scrollLeft>0` 或
+- **先证滚离、再证复位**：每段滚动之后紧跟 `do: fsScrollOrigin` 的 `moved: "x"` / `moved: "y"`（分轴断言 `scrollLeft>0` 或
   `scrollTop>0`），杜绝「没滚动、B 读数 0、缺陷存在也 PASS」的假绿（REVIEW.md「断言等价于子串」条）。
 - **横纵两轴都覆盖**：横向由「宽表 A 滚右 → 宽表 B 复位」覆盖；纵向由「宽表 B 滚下 → 重开宽表 B 复位」覆盖。
 - **fixture 与正文一致**：宽表 A 2 数据行（只横向溢出、保证宽表 B 紧随其后在 AX 树可达）；宽表 B 80 数据行
   （横纵都溢出）。`do: scroll` 的落点（面板内坐标）与 `dx` / `dy` 符号（负 = 右滚 / 下滚，README 标定）
-  仍需真机标定；`moved: true` 会在滚动没生效时判红，不靠「滚动调用成功」这种无区分度判据。
+  仍需真机标定；`moved: "x"` / `"y"` 会在对应轴滚动没生效时判红，不靠「滚动调用成功」这种无区分度判据。
 - **代码块同款**：视觉层由 `tests/visual/scenes/m277-code-block-fullscreen.spec.ts` 的 5.5c 覆盖（chromium），
   真机层对称场景见 `62o-fullscreen-scroll-origin-codeblock.md`。
