@@ -4,7 +4,7 @@
 
 - [x] 1.1 `src/settings-panel.ts` 把 `renderAdvanced` 里的 Base URL 字段块（`src/settings-panel.ts:2656-2735`：label / state / 恢复默认 / 输入框 / 目的地警示 / 错误）搬进 `renderProviderForm` 的基础区，顺序为 API Key → 模型清单 → Base URL（`src/settings-panel.ts:2362-2366`）；`renderAdvanced` 只保留预设（只读）与 Wire 方言，仍默认折叠
 - [x] 1.2 保持 Base URL 的草稿态与保存 patch 形状不变（`baseUrlEdit` / `base_url` 的 FieldEdit 逻辑不动），只改 DOM 挂载位置；`isCustomBase`、`baseResetVisible`、警示显隐等既有逻辑原样跟随
-- [x] 1.3 `src/copy-data.ts` D754 文案改为「高级 · 预设 / Wire 方言」/「Advanced · preset / wire API」；同步更新 `文案-Copy.md` D754 与 40 条「基础区 / 高级区」结构描述（copy.test 漂移门禁）
+- [x] 1.3 `src/copy-data.ts` D754 文案改为「高级 · 预设 / Wire 方言」/「Advanced · preset / wire API」；同步更新 `文案-Copy.md` D754（zh/en 受 copy.test 漂移门禁约束）与 40 条「基础区 / 高级区」结构描述（保持文档准确，非门禁要求）
 - [x] 1.4 视觉核对：基础区多一个字段后表单不溢出、高级区折叠钮文案更新；`src/settings-panel.css` 无需调整
 
 ## 2. 视觉与验收场景更新
