@@ -196,7 +196,7 @@ export function imeCollapseHistoryExtender(tr: Transaction): { annotations: Retu
 /** CM compositionstart observer 的 "input" 删除签名：spec 无 selection、纯删除、删的正好是各非空选区区间（S14C-P2-2）。
  *  observer 先于 handler 运行（view runHandlers 先 observers 后 handlers）。这条删除对非线形选区是「多行线性范围整体删除」
  *  （连管道符一起删），必须被中和——真正的收拢由 compositionstart handler（collapseShapeForComposition）完成。 */
-function isObserverCompositionDelete(tr: Transaction): boolean {
+export function isObserverCompositionDelete(tr: Transaction): boolean {
   if (tr.selection !== undefined) return false;
   const ranges = tr.startState.selection.ranges.filter((r) => !r.empty);
   if (ranges.length === 0) return false;
