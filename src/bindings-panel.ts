@@ -50,6 +50,7 @@ import type { CommandId, KeyBinding, KeyScope } from "./keys";
 import { t, onRelabel, interpolate } from "./copy";
 import { escapeDisposition, escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { isImeKeydown } from "./ime-keys";
+import { moveCursor, popupNavIntent } from "./popup-nav";
 import type { CopyKey } from "./copy-data";
 import { COPY } from "./copy-data";
 import { COMMAND_META, SCOPE_DESCRIPTION_KEYS, SCOPE_LABEL_KEYS } from "./command-meta";
@@ -738,10 +739,10 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
     if (document.activeElement === body) active.scrollIntoView({ block: "nearest" });
   }
 
-  function moveActive(delta: number): void {
+  function moveActive(delta: 1 | -1): void {
     if (navRows.length === 0) return;
-    if (activeIndex < 0) activeIndex = delta > 0 ? 0 : navRows.length - 1;
-    else activeIndex = Math.max(0, Math.min(navRows.length - 1, activeIndex + delta));
+    // 唯一的游标移动（共用 helper）：到端钳制；没有游标（-1）时 ↓ 取首项、↑ 取末项。
+    activeIndex = moveCursor(navRows.length, activeIndex, delta);
     updateActive();
     if (document.activeElement === input || document.activeElement === body) {
       rowElements[activeIndex]?.scrollIntoView({ block: "nearest" });
@@ -785,10 +786,9 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
     return current instanceof HTMLElement && scopeGroup.contains(current);
   }
 
-  function moveScope(delta: number): void {
+  function moveScope(delta: 1 | -1): void {
     const order: ScopeFilter[] = ["all", "global", "editor", "text"];
-    const current = order.indexOf(scopeFilter);
-    const next = Math.max(0, Math.min(order.length - 1, current + delta));
+    const next = moveCursor(order.length, order.indexOf(scopeFilter), delta);
     setScope(order[next] as ScopeFilter);
     scopeButtons[next]?.focus();
   }
@@ -856,11 +856,11 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
     const token = keyToken(event);
     if (token === null) return;
 
-    if (token === "Ctrl-G") {
-      event.preventDefault();
-      toggle();
-      return;
-    }
+    // ⌃G ≡ Esc：同一层栈、同一关闭函数（统一导航合同）。到这里栈顶只可能是本面板（别的层在上面时 ② 已经
+    // 处理）；捕获等待态里 ⌃G 是待查询的键，早在上面的 handleCaptureKey 消费了（登记的例外）。
+    if (escapeRouter.handle(event)) return;
+    // 导航意图（↑↓ ≡ ⌃N/⌃P、Enter）归共用 helper（含组合期准入；本文件不再手写 Ctrl-N / Ctrl-P）。
+    const navIntent = popupNavIntent(event);
     // 当前 app.describe-bindings 的生效键（默认 ⌘/，可被 [keys] 重绑）：交给分发器执行同一条
     // toggle（关闭例外）。等待态已在上面消费所有键，不走这里。
     if (describeBindingsTokens().has(token)) return;
@@ -915,12 +915,12 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
       }
     }
     if (isScopeFocus()) {
-      if (token === "ArrowLeft" || token === "ArrowUp" || token === "Ctrl-P") {
+      if (token === "ArrowLeft" || navIntent === "prev") {
         event.preventDefault();
         moveScope(-1);
         return;
       }
-      if (token === "ArrowRight" || token === "ArrowDown" || token === "Ctrl-N") {
+      if (token === "ArrowRight" || navIntent === "next") {
         event.preventDefault();
         moveScope(1);
         return;
@@ -939,21 +939,21 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
       }
     }
 
-    if (token === "ArrowDown" || token === "Ctrl-N") {
+    if (navIntent === "next") {
       if (inInput || inBody || isScopeFocus()) {
         event.preventDefault();
         moveActive(1);
       }
       return;
     }
-    if (token === "ArrowUp" || token === "Ctrl-P") {
+    if (navIntent === "prev") {
       if (inInput || inBody || isScopeFocus()) {
         event.preventDefault();
         moveActive(-1);
       }
       return;
     }
-    if (token === "Enter") {
+    if (navIntent === "accept") {
       if (inInput || inBody) {
         event.preventDefault();
         if (activeIndex < 0 && navRows.length > 0) activeIndex = 0;
