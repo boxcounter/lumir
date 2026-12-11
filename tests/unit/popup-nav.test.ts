@@ -100,10 +100,25 @@ test("moveCursor：空列表返回 -1", () => {
   assert.equal(moveCursor(0, -1, -1), -1);
 });
 
-test("moveCursor：没有游标（current 越界）时从对应端进入——↓ 取首项、↑ 取末项", () => {
+test("moveCursor：没有游标（current 越界）时缺省两个方向都落首个可用项（迁移前 quick-open / link-suggest 的口径）", () => {
   assert.equal(moveCursor(4, -1, 1), 0);
-  assert.equal(moveCursor(4, -1, -1), 3);
+  assert.equal(moveCursor(4, -1, -1), 0, "↑ 也落首行：quick-open 无高亮行时的原行为（评审 r1 P3-3）");
   assert.equal(moveCursor(4, 9, 1), 0);
+  assert.equal(moveCursor(4, 9, -1), 0);
+});
+
+test("moveCursor：当前项被禁用等同没有游标——落首个可用项（迁移前 link-suggest 的口径）", () => {
+  const usable = (i: number): boolean => i !== 2;
+  assert.equal(moveCursor(5, 2, 1, usable), 0, "↓");
+  assert.equal(moveCursor(5, 2, -1, usable), 0, "↑ 也是首个可用项，不是沿方向找");
+  assert.equal(moveCursor(5, 1, 1, usable), 3, "游标在可用项上：照常跳过禁用项");
+});
+
+test("moveCursor：directional 入口——没有游标时 ↓ 取首个、↑ 取最后一个可用项（键位面板的口径）", () => {
+  assert.equal(moveCursor(4, -1, 1, undefined, "directional"), 0);
+  assert.equal(moveCursor(4, -1, -1, undefined, "directional"), 3);
+  assert.equal(moveCursor(5, -1, -1, (i) => i < 3, "directional"), 2);
+  assert.equal(moveCursor(0, -1, -1, undefined, "directional"), -1);
 });
 
 test("moveCursor：被禁用项被跳过；到端无可去时留在原位；全禁用时留在原位", () => {
@@ -117,7 +132,7 @@ test("moveCursor：被禁用项被跳过；到端无可去时留在原位；全�
   assert.equal(moveCursor(3, 1, 1, () => false), 1, "全禁用：不动");
   assert.equal(moveCursor(3, -1, 1, () => false), -1, "全禁用且无游标：仍无游标");
   assert.equal(moveCursor(5, -1, 1, enabled), 0);
-  assert.equal(moveCursor(5, -1, -1, (i) => i < 3), 2, "无游标 ↑：取最后一个可用项");
+  assert.equal(moveCursor(5, -1, -1, (i) => i < 3), 0, "无游标 ↑（缺省入口）：首个可用项");
 });
 
 // ---------------------------------------------------------------------------

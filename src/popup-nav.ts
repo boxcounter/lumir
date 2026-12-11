@@ -56,24 +56,30 @@ export function popupNavIntent(event: PopupNavKeyEvent): PopupNavIntent | null {
 }
 
 /**
- * 唯一的游标移动。
+ * 唯一的游标移动。**行为以迁移前各浮层的读数为准**（评审 r1 P3-3，design §3「迁入不改变可见行为」）。
  *
  * - 到端**钳制**，不环绕；`enabled(i) === false` 的项被跳过；沿方向找不到可用项时留在原位；
  * - 空列表返回 -1；
- * - `current` 越界（没有游标，例如键位面板的初始 -1）：`next` 取第一个可用项、`prev` 取最后一个可用项
- *   （「从对应端进入」），全部禁用则原样返回 `current`。
+ * - 没有游标（`current` 越界，或当前项被禁用）：缺省 `entry: "first"`——两个方向都落**首个可用项**
+ *   （迁移前 quick-open 无高亮行时 ↑ 落首行、link-suggest 当前项被禁用时取首个可用项）；
+ *   `entry: "directional"`——↓ 取首个、↑ 取最后一个可用项（键位面板初始 -1 的原口径，唯一的使用方）；
+ *   全部禁用则原样返回 `current`。
  */
 export function moveCursor(
   count: number,
   current: number,
   delta: 1 | -1,
   enabled?: (index: number) => boolean,
+  entry: "first" | "directional" = "first",
 ): number {
   if (count <= 0) return -1;
   const usable = (index: number): boolean => enabled === undefined || enabled(index);
-  const inRange = current >= 0 && current < count;
-  let index = inRange ? current + delta : delta > 0 ? 0 : count - 1;
-  for (; index >= 0 && index < count; index += delta) {
+  // 没有游标：越界，或当前项被禁用（等同没有——迁移前 link-suggest 在这种情形一律落首个可用项）。
+  const hasCursor = current >= 0 && current < count && usable(current);
+  const enteringBackward = !hasCursor && entry === "directional" && delta < 0;
+  let index = hasCursor ? current + delta : enteringBackward ? count - 1 : 0;
+  const step = hasCursor ? delta : enteringBackward ? -1 : 1;
+  for (; index >= 0 && index < count; index += step) {
     if (usable(index)) return index;
   }
   return current;

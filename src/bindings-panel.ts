@@ -742,7 +742,7 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
   function moveActive(delta: 1 | -1): void {
     if (navRows.length === 0) return;
     // 唯一的游标移动（共用 helper）：到端钳制；没有游标（-1）时 ↓ 取首项、↑ 取末项。
-    activeIndex = moveCursor(navRows.length, activeIndex, delta);
+    activeIndex = moveCursor(navRows.length, activeIndex, delta, undefined, "directional");
     updateActive();
     if (document.activeElement === input || document.activeElement === body) {
       rowElements[activeIndex]?.scrollIntoView({ block: "nearest" });
