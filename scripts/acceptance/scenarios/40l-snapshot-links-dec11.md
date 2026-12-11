@@ -74,10 +74,8 @@ steps:
         ax: { not: "关闭 table-fullscreen-links.md" }
       - shot: Esc 之后
 
-  # 窗口失活探针（评审 r1 P2-2；**待真机时段**，未执行）：delta 要求「执行打开项 / ⌘-点击后遮罩仍开」，而系统浏览器
-  # 会夺走焦点——chromium 桩里窗口不会失活，只有真机能回答「WKWebView 在失活时 document.hasFocus() 是否为假、遮罩是否
-  # 因此保持打开」。外链用 example.invalid（无害：浏览器只会显示解析失败页）。DSH 驱动若做不到切到浏览器 / 切回，这一步
-  # 留给人工真机时段：打开浏览器后手动切回 Lumir，读遮罩是否仍开、焦点是否仍在链接上。
+  # 窗口失活探针（评审 r1-delta2 (3) 补强）：证明窗口真的失活过（link_open 事件 + 前台读数）、遮罩组正向在场、
+  # 焦点仍在链接上、键入不穿透。外链用 example.invalid（无害：浏览器只显示解析失败页）。
   - name: 探针：点外链弹菜单，执行「在浏览器打开」（系统浏览器被激活）
     do: clickInNode
     target: { role: "AXTable", any: "Markdown 表格 1" }
@@ -94,12 +92,38 @@ steps:
     expect:
       - label: 菜单已关闭（执行项后）
         ax: { not: "链接操作" }
+  - name: 等浏览器激活与 link_open 事件落定
+    do: sleep
+    ms: 1500
+    expect:
+      - label: 真的打开过外链（link_open category=external outcome=opened）
+        file: { path: "env:logs/*.jsonl", has: '/"category":"external".*"event":"link_open".*"outcome":"opened"/' }
+  - name: 读前台（应非 Lumir——系统浏览器已激活）
+    do: frontmost
   - name: 探针：切回 Lumir 窗口
     do: focusWindow
     expect:
-      - label: 遮罩仍开着（标签栏不在 AX 树里）——推断「失活不关遮罩」的真机读数
-        ax: { not: "关闭 table-fullscreen-links.md" }
+      - label: 遮罩组正向在场（AXGroup Markdown 表格 1 @0,0）
+        ax: { has: "/AXGroup \\(Markdown 表格 1\\) @0,0/" }
+      - label: 焦点在外链上（AXGroup 名称 = URL）
+        ax: { focused: { role: "AXGroup", name: "https://example.invalid/snap" } }
       - shot: 切回后
+  - name: 读前台（应已切回 Lumir）
+    do: frontmost
+  - name: 按一个字符 x（遮罩持焦时不应穿透进编辑器）
+    do: key
+    key: "x"
+    expect:
+      - label: 文档未变（x 未穿透；编辑器内容在遮罩下不可读，磁盘是权威信号）
+        file: { path: table-fullscreen-links.md, unchangedSince: doc }
+      - label: 遮罩仍开着
+        ax: { has: "/AXGroup \\(Markdown 表格 1\\) @0,0/" }
+  - name: Esc 收尾（退出遮罩）
+    do: key
+    key: "escape"
+    expect:
+      - label: 遮罩已退场
+        ax: { has: "关闭 table-fullscreen-links.md" }
 
   - name: 普通点击快照里的内部链接（第 3 行右列）：先收遮罩，再在当前标签就地跟随
     do: clickInNode
