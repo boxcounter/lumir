@@ -327,6 +327,10 @@ steps:
     expect:
       - label: ④ 移除后只剩一张图片卡片（一个 `@` 钮）
         ax: { count: { pattern: "/AXButton \\(插入图片引用\\)/", exact: 1 } }
+      - label: ④ 余图文字行同步重编为 Image 1 · 240×240（change propose-image-card-label-dec11 的删除重编同步，MUST NOT 仍写 Image 2）
+        ax: { has: "/Image 1 · 240×240/" }
+      - label: ④ 余图缩略图读屏名同步重编为 Image 1（不含文件名）
+        ax: { has: "/AXButton \\(Image 1\\)/" }
 
   - name: ④ 点余图的 `@` 钮——它的编号应即时重编为 1（无空号）
       （dy 0.94 落文本区，中心点会落在卡片上）
