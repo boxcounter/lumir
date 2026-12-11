@@ -573,3 +573,66 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 - **事后归一原生选区**（transaction filter 把落在管道符旁的 head 挪开）：需要猜按键意图，且两个引擎的原生步长不同（§1 的读数：
   WebKit 一步跳两位），结果仍随引擎漂移。键位层接管是确定性的。
 - **给既有扩选命令多绑 `⇧` 方向键**：命中条件只能挂在命令上，会让 `⌃⇧F` 在段落里一并失效；因此新增四条命令（delta「shift-extend 扩选」）。
+
+## 14. IME 收拢会话：在 history 层解决撤销分组（评审 r1-delta5 重设计 · 待独立设计评审）
+
+### 14.1 现场与根因（native trace）
+
+真机 trace `rect-ime-p1-commit.jsonl`（f43e6d77 上 Alex 实跑）显示一次「矩形上拼音提交」产生 4 个 history 事件、要 3 次 ⌘Z 才回原文：
+
+| t | 事务 | userEvent | undo |
+|---|---|---|---|
+| 14821 | 选区回读（矩形） | （无） | 1 |
+| 14826 | 收拢（清空两格） | input.type.compose.start | 2 |
+| 14832 | 首次插入 "s" | input.type.compose.start | 3 |
+| 14834… | select 回读 ×N | select | 3（加 selectionsAfter） |
+| 17438 | deleteCompositionText | input.type.compose | 3（并入） |
+| 17442 | insertFromComposition "是" | input.type.compose | 4（又一新事件） |
+
+根因链（源码行号均已核对）：
+
+- `@codemirror/commands` 6.11.1 dist L501–507：只有 `userEvent == "input.type.compose"`（精确相等）才无条件并入前一事件；`input.type.compose.start`（收拢与首拍回读都带它）走「selectionsAfter 为空 ∧ time < newGroupDelay ∧ joinToEvent(isAdjacent)」分支。
+- L246–247：select-only 事务 → `addSelection`，把回读选区记进前一事件的 `selectionsAfter`；这又让后续「非 input.type.compose」事务无法并入（L501 的 `!lastEvent.selectionsAfter.length`）。
+- L240：`Transaction.addToHistory.of(false)` 的事务只做 `addMapping`、不记事件——这是 (a) 的抓手。
+- `@codemirror/state` 6.7.6 dist L2246–2247：未显式给 `Transaction.time` 时自动补 `Date.now()`，所以真机上 `time - prevTime` 恒 < 500ms，时间不是阻碍并入的因素。
+- `@codemirror/view` dist L4463–4467：组合回读的 userEvent 由 `view.composing` 与 `compositionFirstChange` 决定——首拍 `input.type.compose.start`，其后 `input.type.compose`。
+
+### 14.2 方案：在 history 层解决（不用 undo-and-replay）
+
+核心：让一次矩形 IME 会话的「收拢 + 组合提交」在 history 里并成 ONE 事件；取消 = 撤销这一个事件；应用改写单独成步、绝不并入用户步。
+
+- **(a)** 会话活跃期间把 CM 的 select-only 回读挡在 history 外：`transactionExtender` 对「非 undo/redo 且 !docChanged」的事务加 `Transaction.addToHistory.of(false)`（L240）。
+- **(b)** `history({ joinToEvent })` 对会话事务返回 true：收拢与 CM 首拍 compose.start 并进一个事件（L501–507 第一分支）。
+- **(c)** 取消 = 撤销这一个事件（一次 `undo()`）；提交 = 原样保留这一个事件；redo 内容 = 提交后状态。
+- **(d)** `view.composing` 期间应用改写（appRewrite：改名对账、URL 取标题）DEFERRED，组合结算（settle）时 flush——根除「input.type.compose 无条件并入前一事件」把无关改写并进用户步的 latent bug（master 普通组合同样存在）。
+- **(e)** 安全层不变：收拢仍在 `transactionFilter` 上拦截 CM 组合第一拍（多行 `userEvent:"input"` 删除、单行 `compose*`）改写为收拢（R6-P1-1）；keydown-229 触发器删除；提交/取消按「记录在案的收拢后光标处是否有文字」判定（R6-P1-2 空左上格）。
+
+### 14.3 备选与取舍
+
+- **现状 replay（f43e6d77）**：字符串差异 `singleReplace` 整段替换 + 撤销重放。缺点：R6-P2-1 位置映射被整段挤到区间边缘（摘录锚 / 取标题挂起项 / 列表等）、混入改写被并进用户步。
+- **ChangeSet 合成 replay**：精确，但要在 undo 栈上面对齐坐标、把改写各自成步，复杂且仍在 undo/redo 层绕。
+- **history 层（本方案）**：不动 undo/redo，直接在事件分组处对齐。分层正确、改动面最小；代价是 joinToEvent 与 addToHistory 的语义边界要靠实验钉死（14.4 / 14.5）。
+
+### 14.4 实验（EditorState + history，只复现事务序）
+
+用 @codemirror/state 6.7.6 + @codemirror/commands 6.11.1，按 trace 事务序派发（收拢 isolateHistory "before" + compose.start 首拍 + select 回读 + compose 提交）观察 undoDepth：
+
+- 同步派发（自动 Date.now()，相邻 < 500ms）：收拢 + 首拍 compose.start 并入一个事件（undo 恒 1）——`isAdjacent` 对「多区间删除 [45,47]+[50,51] 与区间内插入 [45,45]」判 true（dist L416–426：b 的区间 [f,t] 与 a 的任一区间 [from,to] 满足 `t>=from && f<=to`）。这与 trace 上「收拢与首拍未并入（undo 2→3）」不一致，说明 trace 里还有一层未复现的条件（见 14.5）。
+- 加了 select-only 回读后，回读被记进 selectionsAfter，但后续 input.type.compose 仍无条件并入（undo 不变），与 L501–507 一致。
+- 结论：joinToEvent 抓手在合成序列上成立；trace 上「收拢与首拍未并入」的精确条件是实现 (b) 前必须坐实的最后一环。
+
+### 14.5 风险
+
+- **「是」这一拍未并入**：`insertFromComposition`（userEvent 确为 input.type.compose）在 trace 上仍是新事件（undo 3→4），与 L501–507「input.type.compose 无条件并入」矛盾。暴露一个尚未定位的机制（可能：该拍走了 applyDOMChange 之外的路径、或带 isolateHistory/addToHistory 注解未被 trace 的 hist 字段体现）。实现 (b) 前必须先复现并解释这一拍，否则 joinToEvent 可能并不到提交拍。
+- **joinToEvent 放行过宽**：会把「相邻的普通输入」也并进会话事件。须用 (a) 的会话活跃门控 + 只对会话事务返回 true。
+- **(d) defer**：flush 时机（composition settle）不得晚于下一次保存 / 退出；defer 期间的脏判定（dirty）仍须正确。
+
+### 14.6 每条测试证明什么
+
+- 多行矩形 / 组合形状、不带 keydown 229 的 compositionstart：`transactionFilter` 在 CM `"input"` 删除落地前改写为收拢（R6-P1-1）。
+- 修饰键 keydown 229 无组合：文档与矩形不变（keydown 触发器已删）。
+- 空左上格 `|  | d | 甲 |` 提交 "是" → `| 是 |  | 甲 |` + 折叠光标：提交/取消按收拢后光标判定（R6-P1-2）。
+- 提交后一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交：history 层把会话并成 one 事件，(c) 成立。
+- 取消（Esc）文档与矩形回组合前、撤销栈深度与收拢前相同：取消 = 撤销该事件。
+- 组合期间混入改名对账：提交后 ⌘Z 不回退改名（(d) defer + 单独成步）。
+- 组合期间相邻普通键入不并入会话步：(a)/(b) 门控。
