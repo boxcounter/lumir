@@ -104,6 +104,7 @@ import { currentLanguage, errorText, formatDate, formatRelative, onRelabel, t, t
 import { glyphForCommand } from "./key-glyphs";
 import { byteSizeText } from "./byte-size";
 import type { CopyKey, Language } from "./copy";
+import type { ToastTone } from "./toast-stack";
 import { progressTailView } from "./harness-progress-tail";
 export { stageCopyKey } from "./harness-progress-tail";
 import {
@@ -309,8 +310,9 @@ export interface HarnessPanelDeps {
   togglePane(): void;
   /** 面板发起的瞬态提示出口（装配层的 `showToast`，锚 harness pane 右下角——M420 合同 O4）。
    *  消息摘录失锚（D443）经它上屏；面板**不自建** toast 产出点（toast 归属单一来源，M423
-   *  按 tower 裁决从面板自持实现收回装配层）。 */
-  toast(text: string): void;
+   *  按 tower 裁决从面板自持实现收回装配层）。`tone` 缺省 neutral；后端错误信封经 `errorText`
+   *  渲染的失败出口传 "error"（change add-eink-error-markers-dec11 tasks 4.2）。 */
+  toast(text: string, tone?: ToastTone): void;
   /** 本逻辑会话首次进入 `severity=history`（含 `annotation→history` 升级）或 `history_gap`
    *  首次 present 时的一条 sticky 提示（change add-persistence-health-status-nov23 design
    *  §4.7 / V2）。装配层接到既有 sticky 浮条：点击 / 键盘关闭只移除本次提示，不撤警示块、
@@ -5198,7 +5200,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const draft = createHarnessDraftStore({
     getDraft: (vaultId) => harnessDraftGet(vaultId),
     putDraft: (draftJson, vaultId) => harnessDraftPut(vaultId, draftJson),
-    warn: (e) => deps.toast(errorText(e)),
+    warn: (e) => deps.toast(errorText(e), "error"),
   });
   /** 草稿装载世代：读盘在途时又切了一次 vault，旧结果作废（与快照的 snapshotSeq 同口径——
    *  store 内部另有一道世代守它自己的状态，这条守的是**渲染**）。 */
@@ -5848,7 +5850,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       focusComposerAfterInsert();
     } catch (e) {
       if (!isViewCurrent(generation)) return;
-      deps.toast(errorText(e));
+      deps.toast(errorText(e), "error");
     }
   }
 
@@ -11879,7 +11881,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           for (const attachment of args.content.cards) {
             if (attachment.card.kind === "image") imageGateErrored.add(attachment.card.card.name);
           }
-          deps.toast(errorText(e));
+          deps.toast(errorText(e), "error");
         } else {
           appendError(t("D347", { reason: errorText(e) }));
         }
@@ -12009,7 +12011,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             if (attachment.card.kind === "image") imageGateErrored.add(attachment.card.card.name);
           }
           rollbackRejectedSend(optimistic, prevFirstUserText, content);
-          deps.toast(errorText(e));
+          deps.toast(errorText(e), "error");
           return;
         }
         rollbackRejectedSend(optimistic, prevFirstUserText, content);
@@ -12456,7 +12458,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       .catch((e: unknown) => {
         if (seq !== sessPopSeq) return; // 期间已收起 / 又点了一次：这次取数作废
         // 取数失败（后端不可用 / 命令未注册 / 读取报错）：不揭示 + 可感知反馈，不得静默（O5）。
-        if (sessPopDecision({ kind: "failed" }).notify) deps.toast(errorText(e));
+        if (sessPopDecision({ kind: "failed" }).notify) deps.toast(errorText(e), "error");
       });
   }
 

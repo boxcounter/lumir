@@ -65,6 +65,8 @@ import type { RemovedVault } from "./bindings/RemovedVault";
 import type { SemanticNameTask } from "./paste-image";
 import { createSaveController, SAVE_GUARD_TOAST_CLASS } from "./save-controller";
 import {
+  announceRoleOf,
+  isClosable,
   lifetimeMs,
   mergeKey,
   pickEviction,
@@ -1611,7 +1613,7 @@ injectEach((handle) =>
     write: (dirRel, dataBase64, sourceMime) =>
       fsWriteAttachment(dirRel, dataBase64, sourceMime),
     toast: (error) => {
-      toast(errorText(error));
+      errorToast(errorText(error));
     },
     // 语义命名（change add-semantic-image-naming）：开关的粘贴时刻读数 + 投递口。两样都只是
     // 把装配层的能力交给编辑器，判据（开关 / 本次写盘）在 `src/paste-image.ts` 的纯函数里。
@@ -1964,8 +1966,10 @@ function showEditor() {
 // 合并与瞬态数量上限」与 src/toast-stack.ts）：无动作的同文案同语气提示合并为一条并显示 ×N；
 // 瞬态同时最多 3 条；带动作的常驻提示仍按文案去重（M107：连按 Cmd+Q 复用既有浮条，不显示计数）。
 // tone "success" 给浮条加 ✓ 前缀（定稿 direction-c 屏 5 toast），只用于「用户
-// 动作已成功完成」的确认；错误 / 警告 / 纯信息保持 neutral 不带 ✓（语义口径，
-// tower 裁决 2026-09-25）。
+// 动作已成功完成」的确认；警告 / 纯信息保持 neutral 不带 ✓（语义口径，
+// tower 裁决 2026-09-25）。tone "error"（change add-eink-error-markers-dec11）给后端错误信封经
+// `errorText` 渲染的失败出口：✕ 前缀 + 提示条内竖条 + 关闭钮 + role="alert"，8 秒后自动消失
+// （时长读 toast-stack 的唯一映射）；前端本地判定的一次性轻提示保持原语气。
 //
 // M254 起多一个尾部参数 `onDismiss`：**sticky 浮条被点掉**（用户没有选任何出口、只把
 // 浮条关掉）时通知调用方。批量关闭（标签右键菜单的「关闭其他 / 右侧」）靠它知道该停手：
@@ -2015,6 +2019,13 @@ function toast(
   onDismiss?: () => void,
 ): HTMLElement {
   return showToast(toastOwnerMount(), text, actions, sticky, tone, onDismiss);
+}
+
+/** 失败出口的提示条（change add-eink-error-markers-dec11，tasks 4.2 归类规则）：后端错误信封经
+ *  `errorText` 渲染的文本走 error 语气（✕ + 竖条 + 关闭钮，8 秒）。前端本地判定的轻提示 MUST NOT
+ *  走这里——它们保持原语气与原停留。 */
+function errorToast(text: string): HTMLElement {
+  return toast(text, [], false, "error");
 }
 
 /** 关闭 sticky 后的焦点回还（独立视觉复核 P2-2）：优先先前焦点；失效（断开 / 不再渲染）
@@ -2156,20 +2167,33 @@ function showToast(
   }
   const el = document.createElement("div");
   el.className = "lumir-toast toast-surface";
+  // 语气标记（change add-eink-error-markers-dec11）：样式挂 `data-tone`，播报档读 toast-stack 的唯一
+  // 映射（error → role="alert"；其余不自带，落堆叠容器的 status）。neutral / success 不写属性，
+  // DOM 与改前逐字节一致。
+  if (tone === "error") el.dataset.tone = tone;
+  const role = announceRoleOf(tone);
+  if (role !== null) el.setAttribute("role", role);
+  // 关闭钮 / Escape 的判据只在 toast-stack 一处：显式 dismissible 的 sticky，或 error 语气。
+  const closable = isClosable(tone, sticky, options.dismissible === true);
   // 焦点回还的基线必须在浮条插入 DOM 之前取：插入本身不改焦点，但关闭钮的 Tab / 点击会。
-  // 只对显式 dismissible 的 sticky 生效；普通 toast / 旧 sticky 的 activeBeforeToast 恒 null，
+  // 只对带关闭钮的提示条取；普通 toast / 旧 sticky 的 activeBeforeToast 恒 null，
   // dismiss 的清理动作与旧实现逐字节一致（独立视觉复核 P2-2）。
   const activeBeforeToast =
-    options.dismissible &&
+    closable &&
     document.activeElement instanceof HTMLElement &&
     document.activeElement !== document.body &&
     document.activeElement !== document.documentElement
       ? document.activeElement
       : null;
   const dismiss = (): void => {
+    // error 提示条的焦点回还只在「焦点本来就在条内」时做（键盘关闭）：鼠标点 × 时焦点不在条内，
+    // 不该把焦点从用户正在操作的地方挪走。显式 dismissible 的 sticky 照旧恒回还。
+    const focusInside = el.contains(document.activeElement);
     removeToast(el);
     onDismiss?.();
-    if (options.dismissible) restoreToastFocus(activeBeforeToast, options.focusFallback);
+    if (options.dismissible || (closable && focusInside)) {
+      restoreToastFocus(activeBeforeToast, options.focusFallback);
+    }
   };
   if (tone === "success") {
     const check = document.createElement("span");
@@ -2177,6 +2201,13 @@ function showToast(
     check.setAttribute("aria-hidden", "true");
     check.textContent = "✓";
     el.append(check);
+  } else if (tone === "error") {
+    // 与 ✓ 对称的前缀字形节点（对读屏隐藏，可见文本不依赖它）；竖条是 CSS 伪元素（style.css）。
+    const glyph = document.createElement("span");
+    glyph.className = "toast-glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    glyph.textContent = "✕";
+    el.append(glyph);
   }
   const span = document.createElement("span");
   span.textContent = text;
@@ -2208,14 +2239,15 @@ function showToast(
     });
     el.append(btn);
   }
-  if (sticky && options.dismissible) {
+  if (closable) {
     // 原生按钮（不是给 div 加 tabindex）：Tab 可达、Enter / Space 触发 click，读屏名由
-    // aria-label 给出；可见像素是 × glyph。只在显式 dismissible 的 sticky 上追加，旧调用
-    // 不传 options，DOM 与既有基线零变化（独立评审 P2-2）。
+    // aria-label 给出；可见像素是 × glyph。只在显式 dismissible 的 sticky 与 error 语气上追加，
+    // 其余旧调用不传 options，DOM 与既有基线零变化（独立评审 P2-2）。关闭钮走 dismiss →
+    // removeToast，同时取消自动消失计时（不留悬空计时）。error 的读屏名取文案表 D961「关闭提示」。
     const close = document.createElement("button");
     close.type = "button";
     close.className = "toast-close";
-    close.setAttribute("aria-label", options.dismissLabel ?? "Close");
+    close.setAttribute("aria-label", options.dismissLabel ?? (tone === "error" ? t("D961") : "Close"));
     const glyph = document.createElement("span");
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = "×";
@@ -2492,7 +2524,8 @@ const switchGate = createVaultSwitchGate({
   saveAllWindow: vaultLoading,
   currentName: () => vaultName,
   notify: (text, actions) => showGuardPrompt(text, actions),
-  fail: (message) => toast(message),
+  // `fail` 只收 errorText 渲染的失败（vault-switcher.ts 的调用点逐个核过）→ error 语气。
+  fail: (message) => errorToast(message),
 });
 
 /** 「未注册目录 + 存在失效注册项」时的两出口浮条（M121/M126 既有形态；M163 r1 P1-1 起两个
@@ -2514,7 +2547,8 @@ const remapPrompt = createVaultRemapPrompt({
   remap: async (id, path) => {
     await vaultRemap(id, path);
   },
-  fail: (message) => toast(message),
+  // `fail` 只收 errorText 渲染的失败 → error 语气。
+  fail: (message) => errorToast(message),
 });
 
 /** 撤销一次 vault 移除（M646，spec「撤销恢复原注册项」）：按移除前的原值把注册项写回，再把
@@ -2526,7 +2560,7 @@ async function undoVaultRemove(entry: RemovedVault): Promise<void> {
   try {
     await vaultRestore(entry);
   } catch (e) {
-    toast(errorText(e));
+    errorToast(errorText(e));
     return;
   }
   switcher.refresh();
@@ -2588,7 +2622,7 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
       // / `vault_remove_failed` 经 `ERROR_COPY` 取文案），浮层侧靠这次 **rethrow** 把该行从确认态
       // 还原。只 toast 不 rethrow 会让行停在确认态、看起来像删掉了；只 rethrow 不 toast 则用户
       // 只看到行弹回去、没有任何解释（D563 于是成了死文案）。
-      toast(errorText(e));
+      errorToast(errorText(e));
       throw e;
     }
     // 记录随显式删除一起丢弃（change extend-harness-activity-across-vaults-nov23 §9.1）：
@@ -2685,7 +2719,8 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
     // 普通无 Tab：撤下可能残留的覆盖层，空工作区由同一同步点在所有 doc pane 上呈现。
     showEditor();
   },
-  warn: (text) => toast(text),
+  // `warn` 只收 errorText 渲染的失败（vault-switcher.ts 三处调用点）→ error 语气。
+  warn: (text) => errorToast(text),
 });
 
 // ---------------------------------------------------------------------------
@@ -2784,7 +2819,7 @@ async function semanticUndo(token: string): Promise<void> {
     outcome = await attachmentSemanticUndo(token);
   } catch (error) {
     clearAllSemanticEchoes();
-    toast(errorText(error));
+    errorToast(errorText(error));
     return;
   }
   await reconcileNaming(outcome);
@@ -3980,7 +4015,9 @@ const harnessPanel = createHarnessPanel({  shell,
   togglePane: toggleHarnessPane,
   // 面板发起的瞬态提示（消息摘录失锚 D443）走装配层的 showToast，锚 harness pane 右下角
   //（M420 合同 O4：提示锚定**发起它的 pane**）——toast 产出点单一来源，面板不自建。
-  toast: (text) => void showToast(harnessPaneMount(), text),
+  // `tone` 缺省 neutral；面板里后端错误信封经 errorText 的失败出口传 "error"（change
+  // add-eink-error-markers-dec11 tasks 4.2）。
+  toast: (text, tone) => void showToast(harnessPaneMount(), text, [], false, tone),
   // 留存健康的首次 history sticky（change add-persistence-health-status-nov23）：沿用装配层
   // 的 sticky 浮条（点击 / 键盘关闭只移除本次提示）；面板不自建浮条、不持有静音状态。
   // 独立评审 P2-2：只有这一条无动作 sticky 需要键盘关闭路径，显式传 dismissible —— 其他
@@ -4157,7 +4194,7 @@ async function handleCronRun(payload: CronRunPayload): Promise<void> {
       session_id: null,
       error: isCommandError(error) ? error.code : "cron_run_failed",
     }).catch(() => {});
-    if (originCurrent) void showToast(harnessPaneMount(), errorText(error));
+    if (originCurrent) void showToast(harnessPaneMount(), errorText(error), [], false, "error");
   }
 }
 
@@ -4191,7 +4228,7 @@ async function handleCronOpenSession(payload: { vault: string; session_id: strin
     const originCurrent =
       target === null ||
       (harnessPanel.isViewCurrent(target.viewToken) && loadedRoot === target.targetVault);
-    if (originCurrent) void showToast(harnessPaneMount(), errorText(error));
+    if (originCurrent) void showToast(harnessPaneMount(), errorText(error), [], false, "error");
   }
 }
 
@@ -4258,8 +4295,8 @@ async function insertQuotedImages(
   const viewToken = harnessPanel.viewToken();
   const images = await quoteImagesFromVault(
     sources,
-    productionQuoteImagePorts((text) => {
-      if (harnessPanel.isViewCurrent(viewToken)) void showToast(harnessPaneMount(), text);
+    productionQuoteImagePorts((text, tone) => {
+      if (harnessPanel.isViewCurrent(viewToken)) void showToast(harnessPaneMount(), text, [], false, tone);
     }),
   );
   if (card === null && images.length === 0) return;
@@ -5055,7 +5092,7 @@ async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
   try {
     vaults = await vaultList();
   } catch (e) {
-    toast(errorText(e));
+    errorToast(errorText(e));
     return;
   }
   const plan = vaultRevealPlan(path, vaults, loadedRoot);

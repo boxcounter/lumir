@@ -83,12 +83,16 @@ export interface QuoteImagePorts {
   readVaultBase64(path: string): Promise<string>;
   /** 写 harness 侧内容寻址存储（`harness_write_image` 契约）。 */
   writeHarnessImage(dataBase64: string, sourceMime: string): Promise<HarnessWrittenImage>;
-  /** 人话提示出口（按附件失败 code 渲染，见 `quoteImageErrorText`）。 */
-  toast(text: string): void;
+  /** 人话提示出口（按附件失败 code 渲染，见 `quoteImageErrorText`）。`tone`（change
+   *  add-eink-error-markers-dec11）：后端错误信封经 errorText 渲染的失败 = "error"；本地格式预检的
+   *  一次性提示 = "neutral"（归类规则见该 change 的 tasks 4.2）。 */
+  toast(text: string, tone: "neutral" | "error"): void;
 }
 
 /** 生产装配：两个后端命令取 ipc 的既有封装，toast 由装配层给（归属 harness pane）。 */
-export function productionQuoteImagePorts(toast: (text: string) => void): QuoteImagePorts {
+export function productionQuoteImagePorts(
+  toast: (text: string, tone: "neutral" | "error") => void,
+): QuoteImagePorts {
   return {
     readVaultBase64: fsReadAttachment,
     writeHarnessImage: harnessWriteImage,
@@ -140,7 +144,7 @@ export async function quoteImagesFromVault(
     // 就以引用语境的人话失败，不白跑两条 IPC。后端写原语仍会自证（它是最后一道闸）。
     if (!isQuotableImageName(source.path)) {
       const failure: QuoteImageFailure = { source, text: t("D585", { type: sourceMime }) };
-      ports.toast(failure.text);
+      ports.toast(failure.text, "neutral");
       outcomes.push({ ok: false, failure });
       continue;
     }
@@ -161,7 +165,7 @@ export async function quoteImagesFromVault(
       });
     } catch (e) {
       const failure: QuoteImageFailure = { source, text: quoteImageErrorText(e, sourceMime) };
-      ports.toast(failure.text);
+      ports.toast(failure.text, "error");
       outcomes.push({ ok: false, failure });
     }
   }
