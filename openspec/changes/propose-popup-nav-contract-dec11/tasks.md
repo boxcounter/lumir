@@ -44,7 +44,7 @@
 
 - [x] 6.1 `tests/unit/popup-nav-registry.test.ts`（design §8 的 ①–⑤ 与全部反向输入）
 - [x] 6.2 `tests/visual/scenes/popup-nav-matrix.spec.ts` 与开场函数模块；`playwright.config.ts` 的 `webkit-realua` 项目 `testMatch` 加入该场景
-- [ ] 6.3 〔回扫进行中：整档 visual 门禁跑完后勾〕 既有场景回扫（键序列、焦点落点、提示文本断言）：`tab-menu.spec.ts`、`tree-menu.spec.ts`、`toc-outline.spec.ts`、`quick-open.spec.ts`、`mv-vault-switcher.spec.ts`、`wikilink-suggestion.spec.ts`、`skill-hybrid.spec.ts`、`skill-visible-selection-nov25.spec.ts`、`m133-describe-bindings.spec.ts`、`escape-admission.spec.ts`、`m280-overlay-esc-scroll.spec.ts`
+- [x] 6.3 〔整档 visual（tip 40c6ea83）2695 passed / 1 failed（code-outline 提示行断言，已修并更新其元素基线）/ 14 skipped；merge align-1 后受影响 spec 两引擎复跑 253 passed〕 既有场景回扫（键序列、焦点落点、提示文本断言）：`tab-menu.spec.ts`、`tree-menu.spec.ts`、`toc-outline.spec.ts`、`quick-open.spec.ts`、`mv-vault-switcher.spec.ts`、`wikilink-suggestion.spec.ts`、`skill-hybrid.spec.ts`、`skill-visible-selection-nov25.spec.ts`、`m133-describe-bindings.spec.ts`、`escape-admission.spec.ts`、`m280-overlay-esc-scroll.spec.ts`
 
 ## 7. 文档与真机
 
@@ -54,7 +54,7 @@
 
 ## 8. 验证
 
-- [ ] 8.1 〔见提交时的 gate 读数〕 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 8.1 〔gate quick 内 openspec-validate PASS〕 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [ ] 8.2 `pnpm test` 与 `tests/visual` 的 tsc 通过；`scripts/gate.sh quick` 与 `scripts/gate.sh visual` 本地绿，报告照抄 `GATE RESULT` 原文行与退出码
 - [x] 8.3 新增 / 修改的断言逐条做反向必红实测：把某浮层改回手写 `Ctrl-N`，登记表单测必须判红；去掉 `harness-panel` 的 pane 标记，`⌃G` 不收面板的场景必须判红；删掉某登记 id 的开场函数，矩阵对账必须判红；恢复后判绿；读数进证据（读数：`.local/missions/impl-popup-nav-contract-dec11/red-*.log`；退出码 1 = 红）
 - [ ] 8.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算
