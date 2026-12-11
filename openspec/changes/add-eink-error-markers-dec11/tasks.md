@@ -25,7 +25,7 @@
 
 - [ ] 4.1 `ToastTone` 增加 `error`：前缀字形、提示条内竖条（伪元素，不用 border 与 box-shadow）、关闭钮；把关闭钮与 Esc 监听的条件放宽到 error 语气；自动消失 8000ms；关闭钮走 `removeToast`，取消计时
 - [ ] 4.2 `errorText(...)` 调用点逐个归类（列清单并附证据）：失败出口切到 `error`，本地轻提示保持原语气（归类规则是起草假设，动手前由 lead 复核）
-- [ ] 4.3 在堆叠 change 的「语气 → 播报档」映射里加 error → alert；在「语气加有无动作 → 时长」映射里加 error → 8000ms；该 change 未落地时按 design §5 的回退写法并在合并时对齐
+- [ ] 4.3 `showToast` 创建提示条元素时按 tone 设置 `role="alert"`（仅 error；堆叠 change 不建播报映射函数）；在 src/toast-stack.ts 的 `LIFETIME_MS` 加 `error: { plain: 8000, actioned: 8000 }`（`ToastTone` 真源同在该文件）
 
 ## 5. 验收场景与视觉基线
 

@@ -69,9 +69,9 @@ Alex 原话（两次，均经 lead 转述）：
   1. error 语气是**带计时的瞬态**（无动作按钮、8 秒），**计入**它的瞬态上限（同一 pane 同时最多 3 条）。它的 spec 按行为定义，不写 error 字样，所以谁先合并都成立。
   2. 挤占次序：第 4 条瞬态出现时，先收起 neutral 或 success 语气里剩余可见时间最短的一条；只有现有瞬态全是 error 时，才收起其中剩余时间最短的 error。即 error 计入上限（总高度有界），但收起次序后于 neutral 与 success：error 不会被普通提示挤掉，只会被更新的 error 挤掉。若 Alex 改判 error 不计入上限，该 change 改一句 spec，本 change 的实现不受影响。
   3. 合并：计数键 = 文案文本加语气；error 重复出现时合并为一条并显示「×N」，计时重置为一个完整周期（8 秒）。计数是提示条内部的元素，继承本 change 给语气加的样式。
-  4. 提前关闭：它保证提示条的所有移除路径（自动消失、上限收起、关闭钮、点击）共用一个 `removeToast(el)`，负责取消该条计时；本 change 的关闭钮调用同一函数，不留悬空计时。
-  5. 停留时长：它把「语气加有无动作按钮 → 自动消失时长」收敛成一处映射（现状：无动作 3500ms，带动作 8000ms）；本 change 在映射里加一项「error → 8000ms」，不另改计时逻辑。
-  6. 读屏：它的堆叠容器带 `role="status"` 与 `aria-atomic="false"`，并允许子提示条自带更高档 role；role 由「语气 → 播报档」的一处映射决定，neutral 与 success 落 status 档，error 落 alert 档由本 change 在映射里加一项。嵌套的 alert-in-status 是否重复播报**未验证**（没有读屏软件可测）。
+  4. 提前关闭：它保证提示条的所有移除路径（自动消失、上限收起、关闭钮、点击）共用一个 `removeToast(el)`（src/main.ts），负责取消该条计时；本 change 的关闭钮与 Escape 走同一个 `dismiss` → `removeToast(el)`，不留悬空计时。关闭钮与 Escape 监听原先只挂在「sticky 且 dismissible」上，本 change 把条件放宽为「sticky 且 dismissible，或 tone 为 error」（判据收在 src/toast-stack.ts 的 `isClosable`）。（实现批更正：起草稿写的是「它提供关闭钮合同、本 change 只调用」，实际关闭钮的条件放宽由本 change 做。）
+  5. 停留时长：它把「语气加有无动作按钮 → 自动消失时长」收敛成 src/toast-stack.ts 的一处映射 `LIFETIME_MS`（无动作 3500ms，带动作 8000ms）；`ToastTone` 的真源也在 src/toast-stack.ts。本 change 在 `ToastTone` 加 `error`，在 `LIFETIME_MS` 加一项 `error: { plain: 8000, actioned: 8000 }`，不另改计时逻辑。（实现批更正：起草稿把 `ToastTone` 与时长写在 src/main.ts。）
+  6. 读屏：它的堆叠容器带 `role="status"` 与 `aria-atomic="false"`，并允许子提示条自带更高档 role。它不建「语气 → 播报档」映射函数（只有一档）；本 change 在 `showToast` 创建提示条元素时按 tone 直接设置 `role="alert"`（仅 error），neutral 与 success 不自带、靠容器播报。嵌套的 alert-in-status 是否重复播报**未验证**（没有读屏软件可测）。（实现批更正：起草稿写的是「在映射里加一项」。）
   7. 现有 sticky 去重（src/main.ts:2016-2028）由它按有无动作按钮分流：带动作按钮的常驻提示保持原去重；无动作按钮的提示由合并规则取代。error 条不是 sticky，不走这一支。
   8. 边界：本 change 不碰堆叠布局、上限、合并算法、容器；它不碰语气样式（竖条、字形、前缀、字重）。
   若本 change 先合并，error 条仍可工作（8 秒、可关闭），只是多条会重叠，直到堆叠 change 落地。

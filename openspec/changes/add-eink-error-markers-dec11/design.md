@@ -60,13 +60,13 @@ token 取值（`src/style.css`）：`--danger` light `#bf4438`、dark `#e08a80`�
 
 `ToastTone` 增加 `error`。DOM 与 `success` 对称（前缀 glyph 节点，`aria-hidden`），另有提示条内的竖条与关闭钮。
 
-**停留与关闭**：Alex 裁决 8 秒后自动消失，可手动关（2026-12-11 21:00 与 21:10 两次表态，见 proposal 节点 1）。既有关闭钮只在 `sticky && options.dismissible` 时追加（src/main.ts:2071），Esc 关闭监听也挂在同一个分支里（:2094-2103）。error 语气不是 sticky（要自动消失），所以本 change 把这两处的条件放宽为「sticky 且 dismissible，或 tone 为 error」，关闭钮的 `aria-label` 走文案表（既有 `dismissLabel` 选项）。自动消失计时取 8000ms：由 toast 堆叠 change 提供的「语气加有无动作 → 时长」映射里加一项 error；该 change 未落地时，在 :2112 的三元表达式里加一支。
+**停留与关闭**：Alex 裁决 8 秒后自动消失，可手动关（2026-12-11 21:00 与 21:10 两次表态，见 proposal 节点 1）。既有关闭钮只在 `sticky && options.dismissible` 时追加（src/main.ts:2071），Esc 关闭监听也挂在同一个分支里（:2094-2103）。error 语气不是 sticky（要自动消失），所以本 change 把这两处的条件放宽为「sticky 且 dismissible，或 tone 为 error」（判据收在 src/toast-stack.ts 的 `isClosable`），关闭钮的 `aria-label` 走文案表（error 缺省取 D961「关闭提示」，既有 `dismissLabel` 选项仍可覆盖）。关闭钮与 Escape 都走 `dismiss` → `removeToast(el)`，取消该条计时。自动消失计时取 8000ms：`ToastTone` 的真源与「语气加有无动作 → 时长」映射 `LIFETIME_MS` 都在 src/toast-stack.ts（toast 堆叠 change 落地），本 change 加 `error: { plain: 8000, actioned: 8000 }`。（实现批更正：起草稿把 `ToastTone` 与计时写在 src/main.ts:1947 / :2112；堆叠 change 落地后它们已移到 src/toast-stack.ts。）
 
 **调用点归类**：把失败出口（`errorText(...)` 渲染的提示）切到 `error`，其余保持。默认规则：由后端错误信封渲染的失败归 error；前端本地判定的轻提示（链接目标不存在、锚点暂不支持、已撤回等）保持原语气。起草时的假设，实现批前由 lead 复核。清单由实现批在 tasks 4.2 逐条列出并附证据，grep 入口：`deps.toast(errorText`、`showToast(.*errorText`、`toast(errorText`（harness-panel.ts、main.ts、link-follow.ts、save-controller.ts 各有若干处）。
 
-**与堆叠 change 的接口**：见 proposal「依赖与先后」。要点：error 是带计时的瞬态，计入它的瞬态上限 3、收起次序后于 neutral 与 success；同文本加同语气重复出现时合并为「×N」并重置 8 秒；role 映射加 error → alert 档；它保证所有移除路径共用 `removeToast(el)`，关闭钮调用同一函数。
+**与堆叠 change 的接口**：见 proposal「依赖与先后」。要点：error 是带计时的瞬态，计入它的瞬态上限 3、收起次序后于 neutral 与 success；同文本加同语气重复出现时合并为「×N」并重置 8 秒；`role="alert"` 在 `showToast` 创建元素时按 tone 设置（仅 error）；它保证所有移除路径共用 `removeToast(el)`，关闭钮调用同一函数。
 
-toast 现在没有 `role="status"` 或 `role="alert"`（读 main.ts:2029-2114 未见）；容器级的读屏语义归堆叠 change，本 change 只加 error 语气的 alert 档映射。嵌套 alert-in-status 的重复播报未验证。
+容器级的读屏语义（`role="status"`、`aria-atomic="false"`）归堆叠 change；本 change 只让 error 提示条自带 `role="alert"`。嵌套 alert-in-status 的重复播报未验证。
 
 ## 6. 视觉保真
 
