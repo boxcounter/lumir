@@ -1,240 +1,125 @@
-// IME 收拢会话的结算语义（design.md §14.6）：把**实际**会话挂点（imeCollapseSessionField + (a) transactionExtender +
-// (b) sessionJoinToEvent）装进 EditorState + history，复现真机 trace 事务序，再模拟 settleImeCollapse 的判定
-// （先取消后提交；取消 = 关会话 + while undo + 恢复矩形；提交 = 单个事件 + recordSelectionAfterEdit；退路 = ChangeSet 合成重放）。
-// 这些用例只驱动 EditorState，不依赖 view / DOM；结算纯计算已由 ime-collapse-session.test.ts 覆盖，这里覆盖「实际挂点 + history 栈」整体语义。
+// 生产 settleImeCollapse（src/ime-collapse-session.ts 的纯函数）的结算语义单测（design §14.6 + 代码评审 PROBE-2..7）。
+// 用真实 markdown + GFM 解析、生产挂点（field / extender / joinToEvent / filter / marker extender / invertedEffects），
+// 驱动 {state,dispatch} 的 fake view，直接调 settleImeCollapse——不再在测试里重写一份结算算法（S14C-P3-4）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ChangeSet, EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
-import { history, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
-import { appRewrite } from "../../src/editor-annotations.ts";
+import { history, isolateHistory, undo, undoDepth } from "@codemirror/commands";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
+import { completeTree } from "./syntax-tree.ts";
 import {
-  cancelRestoreSelection,
-  closeImeCollapseSession,
-  fallbackReplayChanges,
+  collapsePlanForState,
+  imeCollapseFilter,
   imeCollapseHistoryExtender,
   imeCollapseSession,
   imeCollapseSessionField,
-  isCancelSession,
+  imeSessionMarker,
+  imeSessionMarkerExtender,
+  imeSessionMarkerInvertedEffects,
   openImeCollapseSession,
   sessionJoinToEvent,
-  settleComposition,
+  setImeCollapseDiagnostic,
+  settleImeCollapse,
 } from "../../src/ime-collapse-session.ts";
 
-// 合成矩形：X|BB|Y，选区 [2,5)（两格 BB），收拢清空 [2,4) 光标到 2。全空矩形 = 收拢无字节（cells 已空）。
-const PRE = "X|BB|Y";
-const preDoc = Text.of([PRE]);
-const collapseChange = ChangeSet.of([{ from: 2, to: 4, insert: "" }], PRE.length);
-
-const extensions = [
+setImeCollapseDiagnostic(() => {});
+let T = 1_000_000;
+const tm = (gap = 5) => Transaction.time.of((T += gap));
+type FV = { state: EditorState; dispatch: (spec: any) => void };
+function fakeView(state: EditorState): FV { const v: FV = { state, dispatch(spec) { const tr = spec instanceof Transaction ? spec : v.state.update(spec); v.state = tr.state; } }; return v; }
+const ext = [
+  markdown({ base: markdownLanguage, extensions: [GFM] }),
   history({ joinToEvent: sessionJoinToEvent }),
   imeCollapseSessionField,
   EditorState.transactionExtender.of(imeCollapseHistoryExtender),
+  EditorState.transactionExtender.of(imeSessionMarkerExtender),
+  imeSessionMarkerInvertedEffects,
+  imeCollapseFilter(),
 ];
-
-let t = 0;
-function tick(): number { return ++t; }
-
-function makeState(): EditorState {
-  return EditorState.create({ doc: PRE, extensions, selection: EditorSelection.single(2, 5) });
+const line = (s: EditorState) => s.doc.toString().split("\n")[4];
+function mk(doc: string, a: number, h: number): EditorState { return completeTree(EditorState.create({ doc, extensions: ext, selection: EditorSelection.single(a, h) })); }
+// handler 收拢（与 editor.ts collapseShapeForComposition 同款：单行矩形、open + marker）。
+function handlerCollapse(v: FV): void { const plan = collapsePlanForState(v.state); assert.ok(plan); if (!plan) return; v.dispatch({ changes: plan.changes, selection: plan.selection, effects: [plan.open, imeSessionMarker.of(true)], annotations: [isolateHistory.of("before"), tm()], userEvent: "input.type.compose.start" }); }
+function pinyin(v: FV, at: number, commit: string | null): void {
+  v.dispatch({ changes: { from: at, insert: "s" }, selection: EditorSelection.single(at, at + 1), userEvent: "input.type.compose.start", annotations: [tm()] });
+  v.dispatch({ selection: EditorSelection.single(at + 1), userEvent: "select", annotations: [tm()] });
+  v.dispatch({ changes: { from: at + 1, insert: "h" }, selection: EditorSelection.single(at, at + 2), userEvent: "input.type.compose", annotations: [tm()] });
+  v.dispatch({ changes: { from: at + 2, insert: "i" }, selection: EditorSelection.single(at, at + 3), userEvent: "input.type.compose", annotations: [tm()] });
+  v.dispatch({ changes: { from: at, to: at + 3 }, selection: EditorSelection.single(at), userEvent: "input.type.compose", annotations: [tm(2400)] });
+  if (commit) v.dispatch({ changes: { from: at, insert: commit }, selection: EditorSelection.single(at + commit.length), userEvent: "input.type.compose", annotations: [tm()] });
 }
+const HEAD = "# probe\n\n| a | b | c |\n| --- | --- | --- |\n";
 
-/** 收拢（emptyChange = 全空矩形、无字节）。 */
-function collapse(st: EditorState, emptyChange = false): EditorState {
-  const change = emptyChange ? ChangeSet.empty(st.doc.length) : collapseChange;
-  return st.update({
-    changes: change,
-    selection: EditorSelection.single(2),
-    effects: openImeCollapseSession.of({ preDoc: st.doc, collapseChange: change, preSelection: st.selection }),
-    annotations: [isolateHistory.of("before"), Transaction.time.of(tick())],
-    userEvent: "input.type.compose.start",
-  }).state;
-}
-
-function beat(st: EditorState, changes: { from: number; to?: number; insert?: string }, sel: { anchor: number; head: number }, userEvent: string): EditorState {
-  return st.update({
-    changes,
-    selection: EditorSelection.single(sel.anchor, sel.head),
-    annotations: [Transaction.time.of(tick())],
-    userEvent,
-  }).state;
-}
-
-/** 选区回读（纯选区，交 (a) extender 抑制）。 */
-function selOnly(st: EditorState, pos: number): EditorState {
-  return st.update({ selection: EditorSelection.single(pos), annotations: [Transaction.time.of(tick())], userEvent: "select" }).state;
-}
-
-/** 提交末尾的折叠光标拍。 */
-function commitBeat(st: EditorState): EditorState {
-  return st.update({ changes: { from: 2, insert: "是" }, selection: EditorSelection.single(3), annotations: [Transaction.time.of(tick())], userEvent: "input.type.compose" }).state;
-}
-
-function runUndo(st: EditorState): EditorState | null {
-  let out: EditorState | null = null;
-  const ok = undo({ state: st, dispatch: (tr) => { out = tr.state; } });
-  return ok ? out : null;
-}
-function runRedo(st: EditorState): EditorState | null {
-  let out: EditorState | null = null;
-  const ok = redo({ state: st, dispatch: (tr) => { out = tr.state; } });
-  return ok ? out : null;
-}
-
-/** 模拟取消算法：关会话 → while undo 撤到 depthBefore → 恢复矩形。返回结算后 state。 */
-function settleCancel(st: EditorState, depthBefore: number): EditorState {
-  const session = imeCollapseSession(st);
-  assert.ok(session !== null);
-  const comp = settleComposition(session);
-  assert.equal(isCancelSession(comp), true);
-  let settled = st.update({ effects: closeImeCollapseSession.of(null) }).state;
-  while (undoDepth(settled) > depthBefore) {
-    const next = runUndo(settled);
-    assert.ok(next !== null);
-    settled = next;
-  }
-  const expected = cancelRestoreSelection(session, comp);
-  return settled.selection.eq(expected) ? settled : settled.update({ selection: expected, annotations: [Transaction.addToHistory.of(false)] }).state;
-}
-
-test("提交（单事件）：一次 undo 回原文与矩形、一次 redo 回提交且选区是折叠光标", () => {
-  t = 0;
-  let st = makeState();
-  const depthBefore = undoDepth(st);
-  st = collapse(st);
-  st = beat(st, { from: 2, insert: "s" }, { anchor: 2, head: 3 }, "input.type.compose.start");
-  st = selOnly(st, 3);
-  st = beat(st, { from: 3, insert: "h" }, { anchor: 2, head: 4 }, "input.type.compose");
-  st = selOnly(st, 4);
-  st = beat(st, { from: 4, insert: "i" }, { anchor: 2, head: 5 }, "input.type.compose");
-  st = selOnly(st, 5);
-  st = beat(st, { from: 2, to: 5 }, { anchor: 2, head: 2 }, "input.type.compose");
-  st = commitBeat(st);
-  assert.equal(undoDepth(st) - depthBefore, 1, "单个事件覆盖整个会话");
-  assert.ok(imeCollapseSession(st) !== null, "结算前会话仍在");
-  // 结算提交（单个事件分支）：关会话 + recordSelectionAfterEdit。
-  let settled = st.update({ effects: closeImeCollapseSession.of(null) }).state;
-  settled = settled.update({ selection: settled.selection, userEvent: "select" }).state;
-  const u = runUndo(settled);
-  assert.ok(u !== null);
-  assert.equal(u.doc.toString(), PRE);
-  assert.equal(u.selection.main.from, 2);
-  assert.equal(u.selection.main.to, 5);
-  const r = runRedo(u);
-  assert.ok(r !== null);
-  assert.equal(r.doc.toString(), "X|是|Y");
-  assert.equal(r.selection.main.head, 3);
-  assert.equal(r.selection.main.empty, true, "redo 落提交后的折叠光标");
+test("PROBE-1 trace：handler 收拢 + 拼音提交 = 单事件、一次 undo 回原文与矩形（基线）", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = fakeView(mk(D, 45, 50));
+  const d0 = undoDepth(v.state);
+  handlerCollapse(v); pinyin(v, 45, "是");
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(line(v.state), "| 是 |  | 甲 |");
+  undo(v);
+  assert.equal(line(v.state), "| cx | d | 甲 |");
+  assert.equal(undoDepth(v.state), d0);
 });
 
-test("取消（非空矩形、有拍后 Esc）：净改动为空 → 撤回收拢，文档与矩形回组合前、撤销栈深度回 depthBefore", () => {
-  t = 0;
-  let st = makeState();
-  const depthBefore = undoDepth(st);
-  st = collapse(st);
-  st = beat(st, { from: 2, insert: "s" }, { anchor: 2, head: 3 }, "input.type.compose.start");
-  st = selOnly(st, 3);
-  st = beat(st, { from: 3, insert: "h" }, { anchor: 2, head: 4 }, "input.type.compose");
-  st = selOnly(st, 4);
-  st = beat(st, { from: 4, insert: "i" }, { anchor: 2, head: 5 }, "input.type.compose");
-  st = beat(st, { from: 2, to: 5 }, { anchor: 2, head: 2 }, "input.type.compose");
-  const settled = settleCancel(st, depthBefore);
-  assert.equal(settled.doc.toString(), PRE);
-  assert.equal(settled.selection.main.from, 2);
-  assert.equal(settled.selection.main.to, 5);
-  assert.equal(undoDepth(settled), depthBefore);
+test("PROBE-2（S14C-P1-1）：全空矩形提交退路，一次 ⌘Z 只撤「是」、不撤之前用户编辑", () => {
+  const D = HEAD + "|  |  | 甲 |\nxyz\n";
+  const v = fakeView(mk(D, 0, 0));
+  const xyz = v.state.doc.toString().indexOf("xyz");
+  v.dispatch({ changes: { from: xyz + 3, insert: "!" }, selection: EditorSelection.single(xyz + 4), userEvent: "input.type", annotations: [tm(60000)] });
+  v.dispatch({ selection: EditorSelection.single(45, 48), userEvent: "select", annotations: [tm(3000)] });
+  handlerCollapse(v); pinyin(v, 45, "是");
+  assert.equal(settleImeCollapse(v), "fallback");
+  undo(v);
+  assert.ok(v.state.doc.toString().includes("xyz!"), "一次 undo 不连带撤掉用户上一步");
 });
 
-test("取消（全空矩形、无拍即 Esc）：会话前那一步用户编辑存活", () => {
-  t = 0;
-  let st = makeState();
-  // 会话前用户编辑一步。
-  st = st.update({ changes: { from: 5, insert: "!" }, selection: EditorSelection.single(6), userEvent: "input.type", annotations: [Transaction.time.of(tick())] }).state;
-  const depthBefore = undoDepth(st);
-  assert.equal(depthBefore, 1, "会话前那一步编辑在栈里");
-  // 全空矩形收拢（无字节），随后无任何组合拍直接 Esc。
-  st = collapse(st, true);
-  const settled = settleCancel(st, depthBefore);
-  assert.equal(settled.doc.toString(), "X|BB|!Y", "会话前那一步编辑存活、收拢已撤");
-  assert.equal(undoDepth(settled), depthBefore, "撤销栈深度回 depthBefore，未撤到会话之前");
+function saturate(v: FV, n: number): void { for (let i = 0; i < n; i++) v.dispatch({ changes: { from: v.state.doc.length, insert: "w" }, userEvent: "input.type", annotations: [tm(1000)] }); }
+
+for (const n of [118, 119, 120]) test("PROBE-3（S14C-P1-2）饱和历史（" + n + " 个前置事件）Esc 取消恢复 cells 与矩形", () => {
+  const D = HEAD + "| cx | d | 甲 |\n\n";
+  const v = fakeView(mk(D, 0, 0)); saturate(v, n);
+  v.dispatch({ selection: EditorSelection.single(45, 50), userEvent: "select", annotations: [tm(1000)] });
+  handlerCollapse(v); pinyin(v, 45, null);
+  assert.equal(settleImeCollapse(v), "cancel");
+  assert.equal(line(v.state), "| cx | d | 甲 |");
 });
 
-test("取消（首拍间隔 ≥500ms 后 Esc）：depth +2，取消算法撤到 depthBefore", () => {
-  t = 0;
-  let st = makeState();
-  const depthBefore = undoDepth(st);
-  st = collapse(st);
-  t += 600; // 首拍晚于收拢 600ms，收拢与首拍不并组。
-  st = beat(st, { from: 2, insert: "s" }, { anchor: 2, head: 3 }, "input.type.compose.start");
-  st = selOnly(st, 3);
-  st = beat(st, { from: 3, insert: "h" }, { anchor: 2, head: 4 }, "input.type.compose");
-  st = beat(st, { from: 4, insert: "i" }, { anchor: 2, head: 5 }, "input.type.compose");
-  st = beat(st, { from: 2, to: 5 }, { anchor: 2, head: 2 }, "input.type.compose");
-  assert.ok(undoDepth(st) - depthBefore >= 2, "间隔导致收拢与首拍分裂成多事件");
-  const settled = settleCancel(st, depthBefore);
-  assert.equal(settled.doc.toString(), PRE);
-  assert.equal(settled.selection.main.from, 2);
-  assert.equal(settled.selection.main.to, 5);
-  assert.equal(undoDepth(settled), depthBefore);
+for (const n of [118, 119, 120]) test("PROBE-4（S14C-P1-2）饱和历史（" + n + " 个前置事件）提交不写坏文档", () => {
+  const D = HEAD + "| ab | c | 甲 |\n\n";
+  const v = fakeView(mk(D, 0, 0)); saturate(v, n);
+  v.dispatch({ selection: EditorSelection.single(45, 50), userEvent: "select", annotations: [tm(1000)] });
+  handlerCollapse(v); pinyin(v, 45, "是是是");
+  let err: string | null = null; try { settleImeCollapse(v); } catch (e) { err = String(e); }
+  assert.equal(err, null);
+  assert.equal(line(v.state), "| 是是是 |  | 甲 |");
 });
 
-test("组合中混入改名对账（addToHistory:false）：⌘Z 不回退改名、混入后 Esc 恢复原文加改名", () => {
-  t = 0;
-  let st = makeState();
-  const depthBefore = undoDepth(st);
-  st = collapse(st);
-  st = beat(st, { from: 2, insert: "s" }, { anchor: 2, head: 3 }, "input.type.compose.start");
-  st = selOnly(st, 3);
-  // 改名对账混入：X→WX，addToHistory:false + appRewrite，不结束会话。
-  st = st.update({
-    changes: { from: 0, to: 1, insert: "WX" },
-    userEvent: "input.rewrite",
-    annotations: [appRewrite.of(true), Transaction.addToHistory.of(false), Transaction.time.of(tick())],
-  }).state;
-  st = beat(st, { from: 4, insert: "h" }, { anchor: 2, head: 5 }, "input.type.compose");
-  st = beat(st, { from: 5, insert: "i" }, { anchor: 2, head: 6 }, "input.type.compose");
-  st = beat(st, { from: 3, to: 6 }, { anchor: 3, head: 3 }, "input.type.compose");
-  assert.ok(imeCollapseSession(st) !== null, "改名对账不结束会话");
-  const settled = settleCancel(st, depthBefore);
-  assert.equal(settled.doc.toString(), "WX|BB|Y", "改名保留、收拢与组合拍撤掉");
-  assert.equal(undoDepth(settled), depthBefore);
-  // 改名不在 undo 栈里：再 undo 不把改名撤成原文。
-  const below = runUndo(settled);
-  assert.ok(below === null || below.doc.toString() !== "X|BB|Y", "改名不是可撤销步骤");
+test("PROBE-5（S14C-P2-1）兜底首拍不回读跨管道删除：得到 | s |  | 甲 | 而非删列", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = fakeView(mk(D, 45, 50));
+  v.dispatch({ changes: { from: 45, to: 50, insert: "s" }, selection: EditorSelection.single(46), userEvent: "input.type.compose.start", annotations: [tm()] });
+  assert.equal(line(v.state), "| s |  | 甲 |");
 });
 
-test("提交退路（全空矩形）：会话拆成多事件，ChangeSet 合成重放成单条", () => {
-  t = 0;
-  let st = makeState();
-  const depthBefore = undoDepth(st);
-  st = collapse(st, true); // 全空：无字节。
-  st = beat(st, { from: 2, insert: "s" }, { anchor: 2, head: 3 }, "input.type.compose.start");
-  st = selOnly(st, 3);
-  st = beat(st, { from: 3, insert: "h" }, { anchor: 2, head: 4 }, "input.type.compose");
-  st = beat(st, { from: 4, insert: "i" }, { anchor: 2, head: 5 }, "input.type.compose");
-  st = beat(st, { from: 2, to: 5 }, { anchor: 2, head: 2 }, "input.type.compose");
-  st = commitBeat(st);
-  assert.ok(undoDepth(st) - depthBefore > 1, "全空矩形提交分裂成多事件");
-  const session = imeCollapseSession(st);
-  assert.ok(session !== null);
-  const comp = settleComposition(session);
-  assert.equal(isCancelSession(comp), false);
-  // 退路：关会话 → 撤到 depthBefore → ChangeSet 合成重放成单条。
-  const finalSelection = st.selection;
-  const finalDoc = st.doc;
-  let settled = st.update({ effects: closeImeCollapseSession.of(null) }).state;
-  while (undoDepth(settled) > depthBefore) {
-    const next = runUndo(settled);
-    assert.ok(next !== null);
-    settled = next;
-  }
-  const replayChanges = fallbackReplayChanges(session, comp);
-  const replaySelection = finalSelection.map(replayChanges.invert(settled.doc), 1);
-  settled = settled.update({
-    changes: replayChanges,
-    selection: replaySelection,
-    annotations: [isolateHistory.of("full"), Transaction.time.of(tick())],
-    userEvent: "input.type.compose",
-  }).state;
-  assert.equal(settled.doc.toString(), finalDoc.toString());
-  assert.equal(undoDepth(settled) - depthBefore, 1, "重放后合成单条事件");
+test("PROBE-6（S14C-P2-2）非 compositionstart 的 input（换行）不开启会话", () => {
+  const D = HEAD + "| cx | d | 甲 |\n| ef | g | 乙 |\n";
+  const g = D.indexOf("| g |") + 2;
+  const v = fakeView(mk(D, 45, g + 1));
+  v.dispatch({ changes: { from: 45, to: g + 1, insert: "\n" }, selection: EditorSelection.single(46), userEvent: "input", annotations: [tm()] });
+  assert.equal(imeCollapseSession(v.state), null, "非组合 input 不开会话");
+});
+
+test("PROBE-7（S14C-P2-3）连续组合：先结算第一个词，第二个词单独一个撤销步", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = fakeView(mk(D, 45, 50));
+  handlerCollapse(v); pinyin(v, 45, "是");
+  // compositionstart 同步结算第一个词（editor.ts 里先 settle 再开新会话）。
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(line(v.state), "| 是 |  | 甲 |");
+  // 第二个词在光标 46 处普通组合（非矩形，无会话）。
+  pinyin(v, 46, "的");
+  undo(v);
+  assert.equal(line(v.state), "| 是 |  | 甲 |", "一次 ⌘Z 只撤「的」，保留「是」");
 });
