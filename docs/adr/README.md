@@ -42,4 +42,4 @@
 | [0007](0007-ai-positioning-probe.md) | AI 定位重启——以使用探针替代定位预判 | accepted |
 | [0008](0008-pane-system-split-view-and-harness.md) | 内容区 pane 化——split view 与 harness 归位的统一模型 | accepted |
 | [0009](0009-selection-shape-principle.md) | 选区形状原则——选区必须有可见形状，编辑只作用于形状覆盖的内容 | accepted |
-| [0010](0010-activatable-elements-principle.md) | 内容里可激活元素的交互原则——外观如实、手势同义、每个面显式声明 | proposed |
+| [0010](0010-activatable-elements-principle.md) | 内容里可激活元素的交互原则——外观如实、手势同义、每个面显式声明 | accepted |
