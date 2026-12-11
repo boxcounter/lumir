@@ -97,7 +97,7 @@ Alex 原话（两次，均经 lead 转述）：
 |---|---|---|
 | implemented | 是（未合并） | 分支 `impl-eink-error-markers-dec11`，基于 master `1551bf33`；实现 / 测试 / 基线 / 文档提交见该分支 `1551bf33..HEAD` |
 | released | 否 | 本批不打包（dogfood 批次，发布另起） |
-| machine PASS | 是 | visual @ `a6367a07`：`GATE RESULT: 16/17 PASS（SKIP 0）` exit 1——唯一 FAIL 是 docs-check 的归档队列缺本 change 条目（visual-regression PASS，2507 passed / 14 skipped / 0 failed）；补条目后 quick @ `00f19879`（与前者只差 docs/backlog.md 一行）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0。日志 `.local/missions/impl-eink-error-markers-dec11/gate-{visual,quick}-final.txt` |
+| machine PASS | 是 | visual @ `a6367a07`：`GATE RESULT: 16/17 PASS（SKIP 0）` exit 1——唯一 FAIL 是 docs-check 的归档队列缺本 change 条目（visual-regression PASS，2507 passed / 14 skipped / 0 failed）；补条目后 quick @ `00f19879`（与前者只差 docs/backlog.md 一行）：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0。日志 `.local/missions/impl-eink-error-markers-dec11/gate-{visual,quick}-final.txt`。第二轮（lead 代裁扩大 error 归类）quick @ `cbed56a7`：`GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r2.txt`）；相关视觉 spec 单跑 1106 passed / 1 skipped / 0 failed，全量 visual 未在第二轮重跑 |
 | native PASS | 否 | 真机场景 264e-settings-blocked-summary-jump 只写不跑（本批规定不操作真机）；归档前须真机跑一次或经 Alex 豁免 |
 | archived | 否：待独立评审与归档 | — |
 
