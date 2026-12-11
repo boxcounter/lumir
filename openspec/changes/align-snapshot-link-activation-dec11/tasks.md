@@ -2,12 +2,12 @@
 
 ## 0. 前置
 
-- [ ] 0.1 确认 `align-link-activation-dec11` 已实现（链接菜单可用），`propose-table-fullscreen-wrap-dec11` 的实现已合并；本 delta 的基线与折行 change 终稿逐字核对，有差异先重抄。
+- [x] 0.1 确认 `align-link-activation-dec11` 已实现（链接菜单可用），`propose-table-fullscreen-wrap-dec11` 的实现已合并；本 delta 的基线与折行 change 终稿逐字核对，有差异先重抄。（2026-12-12：已 merge `impl-table-fullscreen-wrap-dec11`；本 delta 两个 spec 与折行 change 的 delta 逐字 diff，差异只有本 change 的有意改动——起草注记、「快照里的可激活元素」与「叠层与窗口失活」两段、两处 `Tab` 表述、`blur` 的窗口内口径、新增场景；折行段落、其余场景逐字一致。`fix-fullscreen-scroll-origin-dec11` 已归档进 master。折行分支评审若有新提交需再核。）
 
 ## 1. 表格全屏（编辑器）
 
 - [x] 1.1 `src/table-fullscreen.ts`：克隆时对原元素取 `posAtDOM`，把位置写到克隆元素的数据属性；遮罩根委托监听把普通点击 / ⌘-点击 / `Enter` / `⌘⏎` / `⌥⏎` 映射到 `src/link-follow.ts` 的同一份判定与跟随；内部链接先走遮罩既有关闭实现再跟随。（实现：配对与 `posAtDOM` 在 `src/snapshot-activation.ts`，委托监听在 `src/table-fullscreen.ts`，判定与跟随复用 `src/link-follow.ts` 新增的 `activateSnapshotLink`；遮罩既有关闭实现 = 状态机的 `close("navigate")`。`⌥⏎` 不做：delta 与 ADR 第 4 条只定 `Enter` / `⌘⏎`，harness 面板正文的 `⌥⏎` 是面板自己的口径，快照里按 delta 为准。）
-- [ ] 1.2 快照里的可激活元素 `tabIndex = 0`，`Tab` / `⇧Tab` 在它们之间循环；折行钮仍不进 `Tab` 序。（**未勾理由**：Tab 循环与 `tabIndex = 0` 已实现并由 `m240-table-fullscreen-links.spec.ts` 6.4 / m634 键盘用例覆盖；只剩「折行钮不进 Tab 序」一句——折行钮在 `impl-table-fullscreen-wrap-dec11` 上，本分支 `src/` 里没有它，合并折行分支后复核再勾。）
+- [x] 1.2 快照里的可激活元素 `tabIndex = 0`，`Tab` / `⇧Tab` 在它们之间循环；折行钮仍不进 `Tab` 序。（折行钮 `tabIndex = -1` 且 mousedown 不抢焦点；Tab 循环只遍历带 `data-lumir-act` 的克隆元素，`m240-table-fullscreen-links.spec.ts` 6.10 在带折行钮的宽表里逐次 Tab 断言焦点从不落在钮上、点钮后遮罩仍开且链接仍持焦。）
 - [x] 1.3 图片引用单击打开放大遮罩，关闭后焦点回全屏遮罩（若 Alex 选补充点 1 的备选，改为去掉手形并在此注明）。（Alex 取推荐项。实测边界：cell 里只有方言嵌入 `![[x.png]]` 渲染成图片 widget，`![](…)` 在 cell 里保持源码、没有可点的图——living spec 既有已知边界；放大层 `z-index` 20 → 30，保证叠在全屏遮罩之上。）
 
 ## 2. harness 块全屏
