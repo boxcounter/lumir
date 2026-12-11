@@ -324,6 +324,9 @@ test("5.6c 每次打开的初始滚动位置为原点（另一张 × 同一张�
   await page.waitForTimeout(800);
   const b = await openAt("Deep Work B");
   expect(b.visible).toBe(true);
+  // 确认打开的是 B 的克隆（不依赖虚拟化下可能漂移的编号，直接看快照文本）。
+  const bSnapshotText = await page.evaluate(() => document.querySelector(".lumir-table-fs-snapshot")?.textContent ?? "");
+  expect(bSnapshotText).toContain("Deep Work B");
   expect(b.panelScrollWidth).toBeGreaterThan(b.panelClientWidth);
   expect(b.panelScrollHeight).toBeGreaterThan(b.panelClientHeight);
   expect(b.panelScrollLeft).toBe(0);

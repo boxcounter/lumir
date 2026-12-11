@@ -1213,6 +1213,9 @@ export function checkScenario(scenario) {
       if (step.surface !== "table" && step.surface !== "codeblock") {
         push(`${at} do=fsScrollOrigin 的 surface 只能是 table / codeblock`);
       }
+      if (step.moved !== undefined && typeof step.moved !== "boolean") {
+        push(`${at} do=fsScrollOrigin 的 moved 需要布尔`);
+      }
     }
     if (step.do === "editorWitness") {
       const spec = step.witness;
@@ -5465,6 +5468,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       const surface = step.surface;
+      const moved = step.moved === true;
       await waitFsScrollReady(10_000);
       const { sample } = await takeFsScrollSnapshot(20_000);
       const key = surface === "codeblock" ? "codeBlockFsPanel" : "tableFsPanel";
@@ -5472,7 +5476,21 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       if (!panel || panel.present !== true) {
         throw new InfraError(`fsScrollOrigin 未读到 ${surface} 全屏滚动壳（探针场不成立，不是产品 FAIL）。`);
       }
-      if (panel.scrollLeft !== 0 || panel.scrollTop !== 0) {
+      // P3-A：滚动壳必须可见（宽高非零），隐藏面板的读数不得判 PASS（遮罩没打开时宽高为 0）。
+      const rect = panel.rect;
+      if (!rect || !(rect.width > 0 && rect.height > 0)) {
+        throw new InfraError(
+          `fsScrollOrigin ${surface} 滚动壳不可见（rect=${JSON.stringify(rect ?? null)}，遮罩可能未打开），不是产品 FAIL。`,
+        );
+      }
+      const atOrigin = panel.scrollLeft === 0 && panel.scrollTop === 0;
+      if (moved) {
+        if (atOrigin) {
+          throw new StepError(
+            `fsScrollOrigin ${surface} 期望已滚离原点，但仍在原点（scrollLeft=${panel.scrollLeft} scrollTop=${panel.scrollTop}）。`,
+          );
+        }
+      } else if (!atOrigin) {
         throw new StepError(
           `fsScrollOrigin ${surface} 初始滚动位置非原点：scrollLeft=${panel.scrollLeft} scrollTop=${panel.scrollTop}。`,
         );
