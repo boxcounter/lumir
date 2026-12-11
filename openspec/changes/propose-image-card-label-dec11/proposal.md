@@ -56,7 +56,7 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 - 需更新的测试与验收（合计较多，主要是把「文件名」这个定位文本换成「Image N」）：
   - 单元：`tests/unit/harness-composer.test.ts:60-61`（`imageCardMetaText` 断言）、`tests/unit/harness-thumb-cache.test.ts:1003`（读屏名断言）；新增一条单测钉死「文案表里的 `Image {n}` 与 `imageMentionText(n)` 逐字相等」。
   - 视觉场景（断言文字行 / 读屏名 / × 名）：`tests/visual/scenes/m440-harness-image-card.spec.ts`（:233、:254-255、:323、:402）、`tests/visual/scenes/m454-composer-image-mention.spec.ts`（:141、:143、:188）、`tests/visual/scenes/m633-image-quote.spec.ts`（:337-340）。
-  - 视觉像素基线 6 张：`tests/visual/baselines/m440-harness-image-card.spec.ts-snapshots/` 下 4 张（composer、transcript、error、broken）与 `tests/visual/baselines/m454-composer-image-mention.spec.ts-snapshots/` 下 2 张（带编号的 composer 与 transcript）。基线 `--update` 是人肉裁决点：实现后先把新旧截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/` 下停下，等 Alex 过目再更新。
+  - 视觉像素基线 2 张（当前 master 的实际活跃面）：`tests/visual/baselines/m440-harness-image-card.spec.ts-snapshots/m440-image-card-transcript-*` 与 `tests/visual/baselines/m454-composer-image-mention.spec.ts-snapshots/m454-image-card-transcript-numbered-*`。另 4 张历史基线（m440 composer / error / broken、m454 composer-numbered）在场景里已无 `expectScreenshot` 引用（`git log -1 -- <png>` 核对为 M454/M456 遗留），本 change 一并删除。基线 `--update` 是人肉裁决点：实现后先把新旧截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/` 下停下，等 Alex 过目再更新。
   - 真机验收场景：这些场景用卡片上的 `pasted-<16位哈希>.webp` 当「卡片存在」的定位文本，必须改成新锚点：`scripts/acceptance/scenarios/` 下的 127、128、129、135、138、148、222、720、911（实现期用 grep 回扫其余场景）。其中 128 的否定断言（`not`）要先造一个必须让它判红的输入再提交（REVIEW.md「断言等价于子串，没有区分度」条）。
 - 关联约束：界面语言面（`openspec/specs/ui-language/spec.md`）要求上屏文案经文案表取值，「两列同形」是其认可的不随语言变化形态，本 change 按此落地。性能合同（ADR 0002 第 6 条）与不改写源文件铁律（ADR 0003 第 3 条）不受影响。
 
@@ -69,19 +69,28 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 3. **读屏名固定英文 `Image N`**：按「与可见文字一致」处理，理由见 design.md。
 4. **实现方式的一处取舍**：卡片上的 `Image {n}` 走文案表（两列同形），再用单测钉死它与 `@` 插入文本、投递标签逐字相等。备选是直接复用生成 `@` 文本的函数，但那会让一处界面文案绕开文案表。取舍细节见 design.md。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| implemented | 是（分支 `impl-image-card-label-dec11`：实现面评审 r1-delta clean 绑 `3329fb21`；合并 master 的 merge hash 见「归档后」） | 实现 `7d41f8d9`…`7808775b`；评审文件 `.local/reviews/dogfood-dec11/review-image-card-r1-delta.md` |
+| released | 否：本批不打包 | — |
+| machine PASS | 是（quick 14/14 + visual 16/16，评审 tip `3329fb21`） | gate quick `GATE RESULT: 14/14 PASS（SKIP 0）` exit 0；gate visual `GATE RESULT: 16/16 PASS（SKIP 0）` exit 0（实现者报；reviewer 复跑单测 2486 pass / 结构层 27 条 / 像素层 17 条全过） |
+| native PASS | 是：127 / 128 / 129 / 135 / 138 / 148 / 222 / 720 / 911 / 920 全 PASS（234 断言） | `.local/acceptance/2026-12-11/`（各场景 `status.txt` = PASS，索引 `summary.md`） |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 五要件（归档前）
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+1. **方案已批准**：节点 1 Alex 2026-12-11「批准。」（与提示条堆叠 change 合并成一个评审包送裁；解释 / 补充四点随评审包一并批准），记录于 proposal「节点 1」节。实现期无静默扩 scope——diff 只含文字行 / 读屏名改 `Image N`、`×` 钮读屏名、场景锚点回扫、2 张基线更新 + 4 张孤儿基线删除，与「What Changes / Non-goals」一致（独立评审 r1 / r1-delta 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-image-card-r1.md`）→ r1-delta clean / merge（无 P1/P2，`.local/reviews/dogfood-dec11/review-image-card-r1-delta.md`），评审 tip `3329fb21`。tip 之后 `7808775b` 只改场景 148 第③步 label 措辞（r1-delta P3-A 的「label 如实描述」方案，lead 直接提交，见 decision-log 23:40）。
+3. **tasks 完成**：tasks.md 18 项全勾（4.4 真机 10 场景 234 断言 PASS、4.6 节点 2 记录已填）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。2 张基线 `--update` + 4 张孤儿基线删除经 Alex 22:10 本批授权（lead 代为过目新旧对比，只差文字行，见 `.local/reviews/dogfood-dec11/decision-log.md` 22:36）。
+5. **规格对账（归档前读数）**：harness 1 条 ADDED（`图片卡片的文字行与可访问名`）+ 2 条 MODIFIED（`图片摘录到对话`、`harness 图片卡的放大查看`）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段；归档队列唯一条目）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数、`--archived` PASS 读数与合并 master 的 D1169 重编号说明）
