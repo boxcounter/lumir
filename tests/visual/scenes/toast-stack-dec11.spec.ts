@@ -8,6 +8,7 @@ import {
   stubTauri,
   type VaultListRow,
 } from "./tauri-stub";
+import { standardProviders } from "./provider-config";
 
 // change propose-toast-stack-dec11：同一 pane 的提示条纵向堆叠、同文本合并、瞬态上限、读屏语义。
 //
@@ -367,7 +368,7 @@ test("带动作的常驻提示（保存冲突）连按两次保存只有一条�
   await expect(page.locator(".toast-count")).toHaveCount(0);
 });
 
-test("既有交互不变：点击常驻提示关闭，动作钮回调后提示条移除", async ({ page, context }) => {
+test("既有交互不变：点击常驻提示本体即关闭", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await stubTauri(page, VAULT);
   await page.goto("/");
@@ -378,4 +379,154 @@ test("既有交互不变：点击常驻提示关闭，动作钮回调后提示�
   await expect(sticky).toHaveCount(1);
   await sticky.click();
   await expect(page.locator(".lumir-toast")).toHaveCount(0);
+});
+
+const DUP_REGISTRY: VaultListRow[] = [
+  { id: "vault-gone", path: "/Volumes/ext/gone", name: "gone", available: false, last_opened_at: null, tab_count: 0 },
+  { id: "fixture-vault", path: "/Users/alex/demo-vault", name: "demo-vault", available: true, last_opened_at: 1757000003000, tab_count: 2 },
+  { id: "notes-a", path: "/Users/alex/a/notes-vault", name: "notes-vault", available: true, last_opened_at: 1757000002000, tab_count: 0 },
+  { id: "notes-b", path: "/Users/alex/b/notes-vault", name: "notes-vault", available: true, last_opened_at: 1757000001000, tab_count: 0 },
+];
+
+async function removeVaultRow(page: Page, name: string): Promise<void> {
+  const rows = page.locator(".vault-row-wrap").filter({ hasText: name });
+  await rows.first().locator(".vault-row-del").click();
+  await rows.first().locator(".vault-row-confirm-yes").click();
+}
+
+test("带动作的自动消失提示：同文案再次出现另成一条，不合并、不显示计数", async ({ page }) => {
+  await stubTauri(page, { ...DEMO_VAULT, vaults: DUP_REGISTRY.map((row) => ({ ...row })) });
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  await page.locator(".ft-vault").click();
+  await expect(page.locator(".vault-row-wrap")).toHaveCount(4);
+  await removeVaultRow(page, "notes-vault");
+  await expect(page.locator(".lumir-toast")).toHaveCount(1);
+  await removeVaultRow(page, "notes-vault");
+  await expect(page.locator(".lumir-toast")).toHaveCount(2);
+  const texts = (await toastBoxes(page)).map((box) => box.text);
+  expect(texts[0]).toBe(texts[1]); // 两条文案完全相同（同名两个 vault）
+  await expect(page.locator(".toast-count")).toHaveCount(0);
+});
+
+test("动作钮点击：提示条移除并执行回调（撤销移除 vault）", async ({ page }) => {
+  await stubTauri(page, { ...DEMO_VAULT, vaults: DUP_REGISTRY.map((row) => ({ ...row })) });
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  await page.locator(".ft-vault").click();
+  await expect(page.locator(".vault-row-wrap")).toHaveCount(4);
+  await removeVaultRow(page, "gone");
+  await expect(page.locator(".vault-row-wrap")).toHaveCount(3);
+  await expect(page.locator(".lumir-toast")).toHaveCount(1);
+  await page.locator(".lumir-toast .toast-action").click();
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+  // 回调真的执行了：被移除的 vault 回到注册表（关掉浮层再打开，重新拉取后 4 行）
+  await page.keyboard.press("Escape");
+  await page.locator(".ft-vault").click();
+  await expect(page.locator(".vault-row-wrap")).toHaveCount(4);
+});
+
+test("被上限收起的提示不留悬空计时：之后对已移除元素不再有 remove 调用（假时钟）", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __toastRemoves: number };
+    w.__toastRemoves = 0;
+    const original = Element.prototype.remove;
+    Element.prototype.remove = function (this: Element): void {
+      if (this.classList?.contains("lumir-toast")) w.__toastRemoves += 1;
+      original.call(this);
+    };
+  });
+  await bootCode(page);
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:10Z"));
+  for (const line of [1, 2, 3, 4]) {
+    await copyLine(page, line);
+    // 剪贴板写入是真实异步：提示条在写入 resolve 之后才出现，逐条等它上屏再推进假时钟
+    await expect(page.locator(".lumir-toast").filter({ hasText: "示例 代码.ts:" + line })).toHaveCount(1);
+    await page.clock.runFor(50);
+  }
+  await expect(page.locator(".lumir-toast")).toHaveCount(3);
+  expect(await page.evaluate(() => (window as unknown as { __toastRemoves: number }).__toastRemoves)).toBe(1); // 被收起的那一条
+  await page.clock.runFor(10_000); // 剩下 3 条各自到期
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+  // 4 条各被移除一次；被收起那条的计时若没取消，会再对它调一次 remove（共 5）
+  expect(await page.evaluate(() => (window as unknown as { __toastRemoves: number }).__toastRemoves)).toBe(4);
+});
+
+test("harness pane 与 doc pane 各自一个堆叠，提示条落在发起它的 pane 内", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await stubTauri(page, { ...VAULT, config: { line_numbers: "on" } });
+  await page.addInitScript((providers) => {
+    (window as unknown as Record<string, unknown>).__VISUAL_PROVIDERS = providers;
+  }, standardProviders());
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, any>;
+    const internals = w.__TAURI_INTERNALS__;
+    const original = internals.invoke;
+    internals.invoke = async (cmd: string, args: unknown) => {
+      if (cmd === "harness_write_image") {
+        throw { code: "harness_attachment_dir_failed", message: "stub", params: { reason: "合成失败" } };
+      }
+      if (cmd === "harness_state") {
+        return JSON.stringify({ messages: [], usage: { ctx_pct: 0, cache_pct_session: 0 }, pending_approval: null, warn_ctx_pct: 85 });
+      }
+      const result = await original(cmd, args);
+      if (cmd === "config_get" && result?.config) {
+        result.config.harness = {
+          provider: "mock",
+          providers: w.__VISUAL_PROVIDERS,
+          permissions: { allow: [], deny: [] },
+          loop_max: 8,
+          warn_ctx_pct: 85,
+          auto_compact: true,
+        };
+      }
+      return result;
+    };
+  });
+  await page.goto("/");
+  await page.locator('.ft-row[title="' + CODE_A + '"]').click();
+  await expect(page.locator(".modeline-path")).toHaveText(CODE_A);
+  await configApplied(page);
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  await expect(page.locator(".editor-pane")).toHaveCount(2);
+  // 两个 pane 的堆叠容器都在装配时就位，此刻还没有任何提示条
+  await expect(page.locator(".lumir-toast")).toHaveCount(0);
+  await expect(page.locator(".editor-pane > .lumir-toast-stack")).toHaveCount(2);
+  // harness pane 里：贴图落盘失败 → 面板发起的提示（归 harness pane）
+  await page.locator(".lumir-hp-composer").evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "paste.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
+  });
+  // doc pane 里：行号右键复制 → 文档发起的提示（归活跃 doc pane）
+  await page.locator(".editor-pane").nth(0).locator(".cm-content").click();
+  await copyLine(page, 1);
+  await expect(page.locator(".lumir-toast")).toHaveCount(2);
+  const panes = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".editor-pane")].map((pane) => {
+      const r = pane.getBoundingClientRect();
+      return {
+        harness: pane.querySelector(".lumir-harness") !== null,
+        x: r.x,
+        right: r.right,
+        bottom: r.bottom,
+        toasts: [...pane.querySelectorAll<HTMLElement>(".lumir-toast")].map((el) => {
+          const b = el.getBoundingClientRect();
+          return { x: b.x, right: b.right, bottom: b.bottom, text: el.textContent ?? "" };
+        }),
+      };
+    }),
+  );
+  expect(panes.filter((pane) => pane.harness)).toHaveLength(1);
+  for (const pane of panes) {
+    expect(pane.toasts, "每个 pane 里恰有 1 条提示").toHaveLength(1);
+    const toast = pane.toasts[0];
+    expect(toast.x).toBeGreaterThanOrEqual(pane.x - 0.5);
+    expect(toast.right).toBeLessThanOrEqual(pane.right + 0.5);
+    expect(toast.bottom).toBeLessThanOrEqual(pane.bottom + 0.5);
+  }
+  expect(panes.find((pane) => pane.harness)!.toasts[0].text).toContain("附件目录");
 });
