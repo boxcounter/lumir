@@ -63,6 +63,15 @@ import type { NamingOutcome } from "./bindings/NamingOutcome";
 import type { RemovedVault } from "./bindings/RemovedVault";
 import type { SemanticNameTask } from "./paste-image";
 import { createSaveController, SAVE_GUARD_TOAST_CLASS } from "./save-controller";
+import {
+  lifetimeMs,
+  mergeKey,
+  pickEviction,
+  toastKindOf,
+  type StackEntry,
+  type ToastKind,
+  type ToastTone,
+} from "./toast-stack";
 import { createSaveAllBarrier, initialSaveAllLog } from "./save-all";
 import { createQuitDialog } from "./quit-dialog";
 import { invoke } from "@tauri-apps/api/core";
@@ -420,6 +429,10 @@ let dividerDrag: DividerDrag | null = null;
  *（design §5.2 的不变量：挂载后无法重写的语言相关文本 MUST NOT 存在）。 */
 const SPLITTER_LABEL = (): string => t("D368");
 
+/** 提示条堆叠容器的类名。**必须声明在 `createPaneLayout` 之前**：它在创建根 pane 句柄时就同步调用
+ *  createPaneHandle → toastStackOf（pane 装配时建容器），模块级 const 晚于该调用声明会读到 TDZ / 未初始化值。 */
+const TOAST_STACK_CLASS = "lumir-toast-stack";
+
 const paneLayout = createPaneLayout<EditorSession, PaneHandle>({
   createHandle: (paneId, kind) => createPaneHandle(paneId, kind),
   disposeHandle: (handle) => disposePaneHandle(handle),
@@ -447,6 +460,7 @@ function createPaneHandle(paneId: PaneId, kind: PaneKind): PaneHandle {
     wireDividerDrag(divider);
     shell.editorRow.append(divider, mountEl);
     dividerEl = divider;
+    toastStackOf(mountEl); // 提示条堆叠容器随 pane 装配建好（live region 先于消息存在）
     const assembly: PaneAssembly = {
       mountEl,
       stripEl: harnessPanel.titlebarSegment(), // 面板已把它插进标题栏（hidden 长驻）
@@ -483,6 +497,7 @@ function createPaneHandle(paneId: PaneId, kind: PaneKind): PaneHandle {
   emptyEl.classList.add("pane-empty-workspace");
   emptyEl.hidden = true;
   mountEl.append(emptyEl);
+  toastStackOf(mountEl); // 提示条堆叠容器随 pane 装配建好（live region 先于消息存在）
   const assembly: PaneAssembly = { mountEl, stripEl, handle, emptyEl, tabs: undefined, unsubs: [] };
   paneAssemblies.set(paneId, assembly);
   if (!rootSlot) {
@@ -1933,8 +1948,10 @@ function showEditor() {
 // 单 pane 时 `.editor-pane` 与 `.pane-editor` 像素等价（零基线漂移），分栏时才分开。
 // 归属判据收敛在下面的 toastOwnerMount / harnessPaneMount（单一来源，调用方不各判一次）。
 // sticky 的提示（如退出被拦截）不自动消隐，点击浮条本体关闭——守卫类反馈
-// 不允许在用户看到之前消失。sticky 提示按文案去重（M107）：连续触发同一守卫
-//（如连按 Cmd+Q）复用既有浮条，不堆叠；自动消隐的普通 toast 不受此限。
+// 不允许在用户看到之前消失。同一 pane 的多条提示纵向堆叠在该 pane 右下角的容器里、互不遮盖
+//（change propose-toast-stack-dec11，规则见 openspec ui-design-system「提示条的纵向堆叠、同文本
+// 合并与瞬态数量上限」与 src/toast-stack.ts）：无动作的同文案同语气提示合并为一条并显示 ×N；
+// 瞬态同时最多 3 条；带动作的常驻提示仍按文案去重（M107：连按 Cmd+Q 复用既有浮条，不显示计数）。
 // tone "success" 给浮条加 ✓ 前缀（定稿 direction-c 屏 5 toast），只用于「用户
 // 动作已成功完成」的确认；错误 / 警告 / 纯信息保持 neutral 不带 ✓（语义口径，
 // tower 裁决 2026-09-25）。
@@ -1944,7 +1961,6 @@ function showEditor() {
 // 那条路径逐个问脏标签，用户点掉浮条等于「没答复」，后面的标签一律不动。动作钮的点击
 // MUST NOT 走这一路（见下面的 stopPropagation），因此它只表示「浮条被点掉」这一种情形。
 // 自动消隐的浮条不通知——它们没有「被用户点掉」以外的生命周期事件可报。
-type ToastTone = "neutral" | "success";
 
 /** sticky 浮条的可选键盘关闭面（独立评审 P2-2）：只有显式传 `dismissible` 的调用才追加
  *  原生可聚焦关闭钮与 Escape 处理；不传时 DOM / 行为与旧调用逐字节一致（零基线漂移）。 */
@@ -2004,6 +2020,62 @@ function restoreToastFocus(
   if (next !== null && next.isConnected && next.getClientRects().length > 0) next.focus();
 }
 
+/** 每个 pane 的提示条堆叠容器（change propose-toast-stack-dec11）。所有提示条都进它，纵向排列、
+ *  互不遮盖；容器是 live region（role="status"，aria-atomic="false"：新增一条只播新增的）。
+ *  容器在 pane 装配时就建好（createPaneHandle），live region 要先于消息存在；这里找不到时同步补建，
+ *  只是兜底（挂载元素被重建 / 回落到 `shell.editor` 的路径）。 */
+function toastStackOf(owner: HTMLElement): HTMLElement {
+  for (const child of owner.children) {
+    if (child instanceof HTMLElement && child.classList.contains(TOAST_STACK_CLASS)) return child;
+  }
+  const stack = document.createElement("div");
+  stack.className = TOAST_STACK_CLASS;
+  stack.setAttribute("role", "status");
+  stack.setAttribute("aria-atomic", "false");
+  owner.append(stack);
+  return stack;
+}
+
+/** 一条提示条的运行期记录（元素 → 记录，WeakMap：元素被外部直接 `remove()` 时随元素一起回收）。 */
+interface ToastRecord {
+  text: string;
+  tone: ToastTone;
+  kind: ToastKind;
+  hasActions: boolean;
+  /** 自动消失计时器；常驻型为 null。 */
+  timer: number | null;
+  /** 计时到期的时刻（Date.now 口径）；收起次序读它算剩余可见时间。 */
+  expiresAt: number;
+  count: number;
+  textEl: HTMLElement;
+  countEl: HTMLElement | null;
+}
+const toastRecords = new WeakMap<HTMLElement, ToastRecord>();
+
+/** 移除一条提示条的**唯一出口**：自动消失、上限收起、关闭钮、点击常驻提示、动作钮点击都走这里。
+ *  它负责取消该条的计时器——任何路径提前移除后都不会留下去操作已移除元素的悬空计时。 */
+function removeToast(el: HTMLElement): void {
+  const record = toastRecords.get(el);
+  if (record !== undefined && record.timer !== null) {
+    window.clearTimeout(record.timer);
+    record.timer = null;
+  }
+  el.remove();
+}
+
+/** 起 / 重起自动消失计时（常驻型没有计时）。时长读 toast-stack 的唯一映射。 */
+function armToast(el: HTMLElement, record: ToastRecord): void {
+  if (record.kind === "persistent") return;
+  if (record.timer !== null) window.clearTimeout(record.timer);
+  const ms = lifetimeMs(record.tone, record.hasActions);
+  record.expiresAt = Date.now() + ms;
+  record.timer = window.setTimeout(() => removeToast(el), ms);
+}
+
+function toastCountText(count: number): string {
+  return `×${count}`;
+}
+
 function showToast(
   owner: HTMLElement,
   text: string,
@@ -2013,18 +2085,63 @@ function showToast(
   onDismiss?: () => void,
   options: ToastOptions = {},
 ): HTMLElement {
-  if (sticky) {
+  const stack = toastStackOf(owner);
+  const hasActions = actions.length > 0;
+  const kind = toastKindOf(sticky, hasActions);
+  if (kind === "persistent" && hasActions) {
+    // 带动作按钮的常驻提示（守卫类：保存冲突 / 外部修改 / 关标签确认等）沿用既有的按文案去重：
+    // 返回旧元素，不显示计数。M254（reviewer r1 P2-1）：去重命中时返回的是**旧**元素，本次调用的
+    // actions / onDismiss 一律不接上线。对「关标签确认」那条链路（`src/tabs.ts` 的 showCloseConfirm）
+    // 这等于**本次提问拿不到自己的答复**：它在批量关闭里等的是「这个标签关掉了没有」，而答复挂在
+    // 本次调用的回调上。就地调用 onDismiss 把这件事如实报回去——调用方按「没答复」处理
+    //（`settle(false)`），批量在该标签之前干净停手，MUST NOT 静默挂起一个永不 resolve 的
+    // 批量动作。其余调用方不传 onDismiss，行为一字不变。
     for (const el of shell.editor.querySelectorAll<HTMLElement>(".lumir-toast[data-sticky-text]")) {
       if (el.dataset.stickyText !== text) continue;
-      // M254（reviewer r1 P2-1）：去重命中时返回的是**旧**元素，本次调用的 actions / onDismiss
-      // 一律不接上线。对「关标签确认」那条链路（`src/tabs.ts` 的 showCloseConfirm）这等于
-      // **本次提问拿不到自己的答复**：它在批量关闭里等的是「这个标签关掉了没有」，而答复挂在
-      // 本次调用的回调上。就地调用 onDismiss 把这件事如实报回去——调用方按「没答复」处理
-      //（`settle(false)`），批量在该标签之前干净停手，MUST NOT 静默挂起一个永不 resolve 的
-      // 批量动作。其余 sticky 调用方不传 onDismiss，行为一字不变。
       onDismiss?.();
       return el;
     }
+  }
+  if (!hasActions) {
+    // 同文本合并：同一堆叠里已有文案、语气、类别（常驻 / 瞬态）都相同的无动作提示条时不新建，
+    // 在它上面显示 ×N，瞬态同时重置计时。类别必须相同：常驻提示不能被并进一条会自己消失的
+    // 瞬态里，反之亦然。取代旧的「无动作常驻提示按文案去重」（那条只返回旧元素、不计数）；
+    // onDismiss 仍就地调用，语义同旧去重（关标签批量流程靠它得知「没有答复」）。
+    const key = mergeKey(text, tone);
+    for (const el of stack.querySelectorAll<HTMLElement>(":scope > .lumir-toast")) {
+      const record = toastRecords.get(el);
+      if (record === undefined || record.hasActions || record.kind !== kind) continue;
+      if (mergeKey(record.text, record.tone) !== key) continue;
+      record.count += 1;
+      if (record.countEl === null) {
+        record.countEl = document.createElement("span");
+        record.countEl.className = "toast-count";
+        // 紧随文案 span：动作钮与关闭钮（若有）都在它之后。
+        record.textEl.after(record.countEl);
+      }
+      record.countEl.textContent = toastCountText(record.count);
+      armToast(el, record);
+      onDismiss?.();
+      return el;
+    }
+  }
+  if (kind === "transient") {
+    // 瞬态上限：同一堆叠里瞬态已达上限时，新的这条进入前先收起一条既有的（次序见 pickEviction）。
+    const els: HTMLElement[] = [];
+    const entries: StackEntry[] = [];
+    for (const el of stack.querySelectorAll<HTMLElement>(":scope > .lumir-toast")) {
+      const record = toastRecords.get(el);
+      if (record === undefined) continue;
+      entries.push({
+        id: els.length,
+        kind: record.kind,
+        tone: record.tone,
+        remainingMs: Math.max(0, record.expiresAt - Date.now()),
+      });
+      els.push(el);
+    }
+    const victim = pickEviction(entries);
+    if (victim !== null) removeToast(els[victim]);
   }
   const el = document.createElement("div");
   el.className = "lumir-toast toast-surface";
@@ -2039,7 +2156,7 @@ function showToast(
       ? document.activeElement
       : null;
   const dismiss = (): void => {
-    el.remove();
+    removeToast(el);
     onDismiss?.();
     if (options.dismissible) restoreToastFocus(activeBeforeToast, options.focusFallback);
   };
@@ -2053,6 +2170,18 @@ function showToast(
   const span = document.createElement("span");
   span.textContent = text;
   el.append(span);
+  const record: ToastRecord = {
+    text,
+    tone,
+    kind,
+    hasActions,
+    timer: null,
+    expiresAt: 0,
+    count: 1,
+    textEl: span,
+    countEl: null,
+  };
+  toastRecords.set(el, record);
   for (const action of actions) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -2063,7 +2192,7 @@ function showToast(
       // 通知 onDismiss，而钮已经给出答复（选了某个出口）。少了这一行，「保存并关闭」这条
       // 异步出口会被紧随其后的 done(false) 抢先作废——批量关闭在保存落地前就停手了。
       event.stopPropagation();
-      el.remove();
+      removeToast(el);
       action.run();
     });
     el.append(btn);
@@ -2106,10 +2235,10 @@ function showToast(
     el.dataset.stickyText = text;
     el.addEventListener("click", () => dismiss());
   }
-  // 归属挂载元素（M420）：发起 pane 的 `.editor-pane`（`position: relative` 提供包含块）。
-  // 单 pane 时它几何上等价于旧的 `shell.editor`（零基线漂移）；分栏时提示收进各自的 pane。
-  owner.append(el);
-  if (!sticky) setTimeout(() => el.remove(), actions.length ? 8000 : 3500);
+  // 归属堆叠容器：发起 pane 的 `.editor-pane` 里那一个（容器自己 position: absolute，包含块
+  // 仍是 `.editor-pane`；单条时几何与改前逐值相等，分栏时提示条仍收进各自的 pane）。
+  stack.append(el);
+  armToast(el, record);
   return el;
 }
 
