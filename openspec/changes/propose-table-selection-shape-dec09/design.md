@@ -623,7 +623,8 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 
 ### 14.5 风险
 
-- **「是」这一拍未并入**：`insertFromComposition`（userEvent 确为 input.type.compose）在 trace 上仍是新事件（undo 3→4），与 L501–507「input.type.compose 无条件并入」矛盾。暴露一个尚未定位的机制（可能：该拍走了 applyDOMChange 之外的路径、或带 isolateHistory/addToHistory 注解未被 trace 的 hist 字段体现）。实现 (b) 前必须先复现并解释这一拍，否则 joinToEvent 可能并不到提交拍。
+- **「是」这一拍未并入（已复现、已定位）**：`insertFromComposition`（userEvent 确为 input.type.compose）在 trace 上仍是新事件（undo 3→4），根因不是「input.type.compose 不并入」，而是前一事件已经**空**：事件 3 = 首拍 "s" + "h" + "i" + deleteCompositionText [45,48,""]（插入 "shi" 再删掉同一区间）合成后 ChangeSet 为空；L501 的 `!lastEvent.changes.empty` 因此为假，后面的 "是"（input.type.compose）无法并入、只能另起事件。throwaway 实验已复现（collapse 用 isolateHistory "full" 强制与首拍分开 → "s+h+i+delete" 并入成空事件 → "是" 无法并入、undo +1）。WKWebView 提交总是「删 marked text + 插最终文本」，所以每次原生提交都命中。
+  - **设计含义**：会话事件中途绝不能变空。让收拢并进同一事件（(b) 的 joinToEvent 对会话事务返回 true 使收拢与首拍 compose.start 并成一个事件）正是保持非空的手段——收拢清空 cells 是非空改动，即便后面 marked text 插删归零，合成事件仍是「收拢」而非空，提交拍就能继续并入。即：**joinToEvent 单独不够**，必须保证收拢也进同一事件。
 - **joinToEvent 放行过宽**：会把「相邻的普通输入」也并进会话事件。须用 (a) 的会话活跃门控 + 只对会话事务返回 true。
 - **(d) defer**：flush 时机（composition settle）不得晚于下一次保存 / 退出；defer 期间的脏判定（dirty）仍须正确。
 
