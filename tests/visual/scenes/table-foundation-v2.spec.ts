@@ -72,8 +72,9 @@ test("表格可见行、短行补空列、多列降级、AX、滚动和源码复
   });
   expect(emptyCell.width).toBeGreaterThan(0);
   expect(emptyCell.height).toBeGreaterThan(0);
-  // 补出的空 cell 与空格空槽同形：无占位符、无缺列标记，就是空格子
-  expect(emptyCell.text).toBe("");
+  // 补出的空 cell 与空格空槽同形：无占位符、无缺列标记，就是空格子（空格空槽的源码空白作为可编辑文本留在格内，
+  // editor-live-preview「空 cell 的编辑位置」——可见文字仍为空）
+  expect((emptyCell.text ?? "").trim()).toBe("");
 
   // 逐表几何：每张表内各行 cell 数一致（矩形），行序不重叠，行高与**本行最高的 cell**同高。
   // 行高回归：行不得被隐藏管道符留下的 widgetBuffer 占位撑高——修复前行高约
@@ -224,8 +225,11 @@ test("截图结构回归：中文表头居首行、各列垂直对齐、空槽�
   await expect(page.locator(".cm-lp-table-scroll")).toHaveCount(1);
   const grid = await tableGridGeometry(page);
   expect(grid[0].map((cell) => cell.text)).toEqual([" 名称 ", " 状态 ", " 备注 "]);
-  expect(grid[1][2].text).toContain("a\\|b");
-  expect(grid[2][1].text).toBe("");
+  // 转义 pipe 渲染为一个可见的 |（change propose-table-selection-shape-dec09 裁决点 8：「显示仍是竖线、表格不变形」；源码仍是 \\|，见下面的 readDocument 断言）
+  expect(grid[1][2].text).toContain("a|b");
+  expect(grid[1][2].text).not.toContain("\\");
+  // 空槽：cell 文本即 slot 源码（与上面表头的 " 名称 " 同口径），空白留作格内可编辑文本（「空 cell 的编辑位置」），可见文字为空
+  expect(grid[2][1].text.trim()).toBe("");
   expectVerticalColumns(grid, 3);
   const display = await page.locator(".cm-lp-table-row").first().evaluate((row) => getComputedStyle(row).display);
   expect(display).toBe("grid");

@@ -122,11 +122,16 @@ export default defineConfig({
     // 实际 DPR 1（没有 2× 缩放覆写，证据里别再写高分辨率分支）。
     // fix-path-link-tab-and-fullscreen-focus-dec10 起 m634（harness 块全屏）同行：关闭后焦点回触发钮
     // 依赖 CSS visibility 过渡与 focus() 的时序，缺陷现场是真机 WKWebView（场景 223），两引擎各判一次。
+    // change propose-table-selection-shape-dec09 起选区形状的绘制合同同行：缺陷现场在 WebKit 上更早出现
+    // （原生 ⇧→ 一步跳两位，design.md §1），cell 盒与选区带的几何随引擎取整变化，两支各判一次。表格里的键盘扩选与
+    // 矩形上的键盘命令（table-selection-keys-dec10）同行：⇧ 方向键在 WebKit 上的原生扩选与分发器 preventDefault 的
+    // 交互只有真 WebKit 引擎能判（探针 1.2）。空 cell 的编辑位置（table-empty-cell-caret-dec10）同行：判据是原生 DOM 选区
+    // 的落点与绘制光标的几何，真机 WKWebView 是缺陷现场（光标整行高、IME marked text 进相邻 cell），两支各判一次。
     ...(webkitRealuaPresent
       ? [
           {
             name: "webkit-realua",
-            testMatch: /m280-overlay-esc-scroll\.spec\.ts|m361-harness-ime-enter\.spec\.ts|skill-visible-selection-nov25\.spec\.ts|m642-overlay-select-all\.spec\.ts|m668-vault-remove-focus\.spec\.ts|m815-composer-selection-highlight\.spec\.ts|editing-oracle\.spec\.ts|m831-harness-composer-codemirror\.spec\.ts|logical-line-selection-nov30\.spec\.ts|markdown-editing-stability\.spec\.ts|text-clipboard-adversarial\.spec\.ts|persistence-adversarial\.spec\.ts|harness-async-adversarial\.spec\.ts|first-run-empty-state\.spec\.ts|first-run-error-copy\.spec\.ts|quit-dialog-escape-nov27\.spec\.ts|composer-midline-caret-dec02\.spec\.ts|quote-list-geometry\.spec\.ts|harness-image-click-view-keyboard-dec08\.spec\.ts|m634-harness-block-fullscreen\.spec\.ts/,
+            testMatch: /m280-overlay-esc-scroll\.spec\.ts|m361-harness-ime-enter\.spec\.ts|skill-visible-selection-nov25\.spec\.ts|m642-overlay-select-all\.spec\.ts|m668-vault-remove-focus\.spec\.ts|m815-composer-selection-highlight\.spec\.ts|editing-oracle\.spec\.ts|m831-harness-composer-codemirror\.spec\.ts|logical-line-selection-nov30\.spec\.ts|markdown-editing-stability\.spec\.ts|text-clipboard-adversarial\.spec\.ts|persistence-adversarial\.spec\.ts|harness-async-adversarial\.spec\.ts|first-run-empty-state\.spec\.ts|first-run-error-copy\.spec\.ts|quit-dialog-escape-nov27\.spec\.ts|composer-midline-caret-dec02\.spec\.ts|quote-list-geometry\.spec\.ts|harness-image-click-view-keyboard-dec08\.spec\.ts|m634-harness-block-fullscreen\.spec\.ts|table-selection-shape-dec10\.spec\.ts|table-selection-keys-dec10\.spec\.ts|table-empty-cell-caret-dec10\.spec\.ts|url-paste-title\.spec\.ts/,
             use: { browserName: "webkit" as const, userAgent: REAL_WEBKIT_UA },
           },
         ]

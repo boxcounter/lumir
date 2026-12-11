@@ -281,6 +281,105 @@ function bodySafePositions(doc: string): number[] {
   return [...positions].filter((pos) => pos >= 0 && pos <= doc.length).sort((a, b) => a - b);
 }
 
+/** 最小表格切分（change propose-table-selection-shape-dec09 design §7；tasks 7.2）：独立对照模型自己算 cell 矩形的期望，
+ *  **不 import 生产的表格解析**——对照模型的价值正在于它与生产判定不同源。只覆盖矩阵 fixture 的形态：首尾都有管道、
+ *  无容器前缀、无转义管道的 GFM 表（表头行 + 分隔行 + 数据行，顶格书写）。其余形态（无首尾管道、引用 / 列表里的表、
+ *  短行补列）不在本模型的 fixture 里，由 tests/unit/rect-edit.test.ts 的属性测试与视觉场景覆盖。 */
+interface ModelSlot { from: number; to: number }
+interface ModelTable { from: number; to: number; separator: { from: number; to: number }; rows: { from: number; to: number; slots: ModelSlot[] }[] }
+
+function modelTables(doc: string): ModelTable[] {
+  const lines: { from: number; to: number; text: string }[] = [];
+  let at = 0;
+  for (const text of doc.split("\n")) {
+    lines.push({ from: at, to: at + text.length, text });
+    at += text.length + 1;
+  }
+  const isRow = (t: string) => t.startsWith("|") && t.trimEnd().endsWith("|") && t.trim().length > 1;
+  const isSep = (t: string) => /^\|(\s*:?-{3,}:?\s*\|)+\s*$/.test(t);
+  const slotsOf = (line: { from: number; text: string }): ModelSlot[] => {
+    const pipes: number[] = [];
+    for (let i = 0; i < line.text.length; i += 1) if (line.text[i] === "|") pipes.push(line.from + i);
+    const slots: ModelSlot[] = [];
+    for (let i = 0; i + 1 < pipes.length; i += 1) slots.push({ from: pipes[i] + 1, to: pipes[i + 1] });
+    return slots;
+  };
+  const tables: ModelTable[] = [];
+  for (let i = 0; i + 1 < lines.length; i += 1) {
+    if (!isRow(lines[i].text) || !isSep(lines[i + 1].text)) continue;
+    const rows = [{ from: lines[i].from, to: lines[i].to, slots: slotsOf(lines[i]) }];
+    let j = i + 2;
+    while (j < lines.length && isRow(lines[j].text)) {
+      rows.push({ from: lines[j].from, to: lines[j].to, slots: slotsOf(lines[j]) });
+      j += 1;
+    }
+    tables.push({ from: lines[i].from, to: rows[rows.length - 1].to, separator: { from: lines[i + 1].from, to: lines[i + 1].to }, rows });
+    i = j - 1;
+  }
+  return tables;
+}
+
+function modelContent(doc: string, slot: ModelSlot): { from: number; to: number } {
+  const text = doc.slice(slot.from, slot.to);
+  return { from: slot.from + (text.length - text.trimStart().length), to: slot.from + text.trimEnd().length };
+}
+
+/** 空 cell 的落点：slot 起点之后一位；有内容时取内容起点。 */
+function modelLanding(doc: string, slot: ModelSlot): number {
+  const c = modelContent(doc, slot);
+  return c.from < c.to ? c.from : Math.min(slot.from + 1, slot.to);
+}
+
+/** 未转义的 | 写成 \|（「已转义」按结果源码判：前面连续反斜杠为奇数个时不再加）。 */
+function modelEscape(text: string): string {
+  let out = "";
+  let run = 0;
+  for (const ch of text.replace(/[\r\n\t]/g, " ")) {
+    if (ch === "|" && run % 2 === 0) out += "\\";
+    out += ch;
+    run = ch === "\\" ? run + 1 : 0;
+  }
+  return out;
+}
+
+interface ModelRect { table: number; top: number; bottom: number; left: number; right: number; anchor: { row: number; col: number }; head: { row: number; col: number } }
+
+/** 选区两端在同一张模型表里、且不是同一格内的线性选区时给出矩形；否则 null。 */
+function modelRect(doc: string, anchor: number, head: number): ModelRect | null {
+  if (anchor === head) return null;
+  const tables = modelTables(doc);
+  const locate = (pos: number) => {
+    for (let ti = 0; ti < tables.length; ti += 1) {
+      const t = tables[ti];
+      if (pos >= t.separator.from && pos <= t.separator.to) return { ti, row: -1, col: -1, inside: false };
+      for (let ri = 0; ri < t.rows.length; ri += 1) {
+        const r = t.rows[ri];
+        if (pos < r.from || pos > r.to) continue;
+        const ci = r.slots.findIndex((s) => pos >= s.from && pos <= s.to);
+        if (ci >= 0) return { ti, row: ri, col: ci, inside: true };
+        return { ti, row: ri, col: pos < r.slots[0].from ? 0 : r.slots.length - 1, inside: false };
+      }
+    }
+    return null;
+  };
+  const a = locate(anchor);
+  const h = locate(head);
+  if (a === null || h === null || a.ti !== h.ti) return null;
+  if (a.row >= 0 && a.row === h.row && a.col === h.col && a.inside && h.inside) return null;
+  const width = tables[a.ti].rows[0].slots.length;
+  const ar = Math.max(a.row, 0);
+  const hr = Math.max(h.row, 0);
+  let ac = a.col;
+  let hc = h.col;
+  if (a.row < 0 && h.row < 0) { ac = 0; hc = width - 1; } else if (a.row < 0) ac = hc; else if (h.row < 0) hc = ac;
+  return { table: a.ti, top: Math.min(ar, hr), bottom: Math.max(ar, hr), left: Math.min(ac, hc), right: Math.max(ac, hc), anchor: { row: ar, col: ac }, head: { row: hr, col: hc } };
+}
+
+/** 非空选区是否与某张模型表相交（grid Enter：与表相交的非空选区只消费）。 */
+function modelRangeTouchesTable(doc: string, from: number, to: number): boolean {
+  return from !== to && modelTables(doc).some((t) => from <= t.to && to >= t.from);
+}
+
 export class BodyOracle {
   doc: string;
   anchor: number;
@@ -343,13 +442,46 @@ export class BodyOracle {
     this.head = this.anchor;
   }
 
-  insert(text: string): void {
+  /** cell 矩形上的编辑（ADR 0009）：只改被覆盖 cell 的内容区间。clear = 全部清空、选区落在两角格的落点；type = 左上格写入、
+   *  其余清空、光标在写入文本后；fill = 一个格的值写进每格（粘贴）、选区落在两角格内容起点。不是矩形返回 false。 */
+  private rectEdit(kind: "clear" | "type" | "fill", text = ""): boolean {
+    const rect = modelRect(this.doc, this.anchor, this.head);
+    if (rect === null) return false;
+    const table = modelTables(this.doc)[rect.table];
+    const value = modelEscape(text);
+    const edits: { from: number; to: number; insert: string }[] = [];
+    for (let r = rect.top; r <= rect.bottom; r += 1) {
+      for (let c = rect.left; c <= rect.right; c += 1) {
+        const slot = table.rows[r].slots[c];
+        const v = kind === "fill" ? value : kind === "type" && r === rect.top && c === rect.left ? value : "";
+        const content = modelContent(this.doc, slot);
+        if (content.from < content.to) edits.push({ from: content.from, to: content.to, insert: v });
+        else if (v !== "") edits.push({ from: Math.min(slot.from + 1, slot.to), to: Math.min(slot.from + 1, slot.to), insert: v });
+      }
+    }
+    this.push();
+    for (const e of edits.sort((x, y) => y.from - x.from)) this.doc = this.doc.slice(0, e.from) + e.insert + this.doc.slice(e.to);
+    const next = modelTables(this.doc)[rect.table];
+    const slotOf = (cell: { row: number; col: number }) => next.rows[cell.row].slots[cell.col];
+    if (kind === "type") {
+      const c = modelContent(this.doc, slotOf({ row: rect.top, col: rect.left }));
+      this.anchor = this.head = c.from < c.to ? c.to : modelLanding(this.doc, slotOf({ row: rect.top, col: rect.left }));
+    } else {
+      this.anchor = modelLanding(this.doc, slotOf(rect.anchor));
+      this.head = modelLanding(this.doc, slotOf(rect.head));
+    }
+    return true;
+  }
+
+  insert(text: string, kind: "type" | "fill" = "type"): void {
+    if (this.rectEdit(kind, text)) return;
     const from = Math.min(this.anchor, this.head);
     const to = Math.max(this.anchor, this.head);
     this.replace(from, to, text);
   }
 
   deleteBackward(): void {
+    if (this.rectEdit("clear")) return;
     const from = Math.min(this.anchor, this.head);
     const to = Math.max(this.anchor, this.head);
     if (from !== to) {
@@ -362,6 +494,7 @@ export class BodyOracle {
   }
 
   deleteForward(): void {
+    if (this.rectEdit("clear")) return;
     const from = Math.min(this.anchor, this.head);
     const to = Math.max(this.anchor, this.head);
     if (from !== to) {
@@ -421,15 +554,16 @@ export class BodyOracle {
    *  非列表行 ⇒ 普通换行（不复制行首空白；行首 / 行首空白内的归一化见 `plainEnter`）。
    *  调用位限定在行尾 / 内容位。
    *
-   *  grid 表格 Enter 不在本模型内：矩形 grid 的同列下移 / 原位由
-   *  `src/cell-geometry.ts` 的 `gridEnterTarget` 判定，矩阵用 noop 期望（消费、文档 / 选区
-   *  不变）；本模型 MUST NOT 复制第二份表格解析（change fix-grid-table-cell-enter-dec05）。 */
+   *  grid 表格里折叠 caret 的 Enter（同列下移 / 原位）不在本模型内，由 `src/cell-geometry.ts` 的 `gridEnterTarget` 判定，
+   *  矩阵用 noop 期望；与表相交的非空选区（含 cell 矩形与跨表格边界）只消费，由本模型自带的最小表格切分判
+   *  （change propose-table-selection-shape-dec09 反转了「本模型不复制第二份表格解析」：独立对照模型必须自己算矩形期望）。 */
   enter(): void {
     const from = Math.min(this.anchor, this.head);
     const to = Math.max(this.anchor, this.head);
-    // 非空选区的 Enter 一律是「用换行替换选区」：两引擎 probe（2026-11-27）实测
-    // `alpha beta` 的 [2,6) → `al\nbeta`、`- a\n- b` 的 [2,4) → `- \n- b`、
-    // 表格 cell 选区 [26,30) → `| \nd |`——列表续行 / 重编号 / 表格钳制都只在折叠 caret 上生效。
+    if (modelRangeTouchesTable(this.doc, from, to)) return;
+    // 表外非空选区的 Enter 一律是「用换行替换选区」：两引擎 probe（2026-11-27）实测
+    // `alpha beta` 的 [2,6) → `al\nbeta`、`- a\n- b` 的 [2,4) → `- \n- b`——列表续行 / 重编号只在折叠 caret 上生效。
+    // 与表格相交的非空选区已在上一行判为只消费（旧读数「表格 cell 选区 [26,30) → `| \nd |`」随 ADR 0009 作废）。
     if (from !== to) {
       this.replace(from, to, "\n");
       return;
@@ -1707,8 +1841,11 @@ export class TransitionOracle {
       this.state === "settling" ? (this.settlePending ? "pending" : "resolved") : "none";
     switch (action.kind) {
       case "type":
-      case "paste":
         this.body.insert(action.text ?? "");
+        break;
+      case "paste":
+        // 粘贴一个格的值：cell 矩形上写进每个被覆盖的格（裁决点 2），其余与键入同口径。
+        this.body.insert(action.text ?? "", "fill");
         break;
       case "deleteBackward":
         this.body.deleteBackward();

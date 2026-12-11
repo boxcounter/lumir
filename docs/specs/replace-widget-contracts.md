@@ -74,7 +74,7 @@ IME 策略、测试指针。
 `(文件, 函数, widget, span)` 组内计数，从 1 开始；同组内插入 / 删除 / 换序会让后续序号后移，
 判红并强制重新登记。
 
-**原生编辑列全为「共享」**：29 条都指向 `src/editor.ts` 的 `absorbNativeEdit`，值逐条登记在
+**原生编辑列全为「共享」**：31 条都指向 `src/editor.ts` 的 `absorbNativeEdit`，值逐条登记在
 `REGISTRY` 的 `nativeEdit` 字段；下表不逐行重复。几何列给承担该构造纵向 / 横向几何的模块或
 样式规则；IME 列「共享」= `scheduleCompositionSettle` / `compositionSettled`，「原生」= 交给
 编辑器的组合路径。
@@ -88,7 +88,7 @@ IME 策略、测试指针。
 | `list-setext-shield` | `lists.ts` · `ListLayout.build` · `SourceShield` · 1 | inline | 行相接：setext 候选行进入编辑态才屏蔽 `- ` | 不消费；只读同左 | `lists.ts` 行样式（不另加几何） | 共享（组合删除的原子节点） | `tests/unit/ordered-list-auto-mode.test.ts`、`scripts/acceptance/scenarios/271-ime-list-composition-wkwebview.md` |
 | `frontmatter-block` | `livePreview.ts` · `frontmatterSet` · `FrontmatterWidget` · 1 | block | 区严格重叠：选区与块源码重叠即显示 YAML | 点击 properties 盒入源；只读同左（仅改选区） | `theme.ts` `.cm-lp-frontmatter-outer` | 原生 | `tests/visual/scenes/doc-title.spec.ts`、`tests/unit/frontmatter-caret.test.ts` |
 | `table-gap-start` | `livePreview.ts` · `collectTableDecorations` · `hide` · 1 | inline | 恒渲染：grid 行首到首 cell 的间隙保持隐藏 | 不消费；只读同左 | `livePreview.ts` `tableWrappers` | 原生 | `tests/visual/scenes/m119-table-width.spec.ts`、`tests/visual/scenes/table-foundation-v2.spec.ts` |
-| `table-empty-cell` | `livePreview.ts` · `collectTableDecorations` · `EmptyTableCellWidget` · 1 | inline | 恒渲染：空 cell 占位不看选区 | 不消费；只读同左 | `style.css` `.cm-lp-table-cell-empty` | 原生 | `tests/visual/scenes/m119-table-math.spec.ts`、`tests/visual/scenes/table-foundation-v2.spec.ts` |
+| `table-escaped-pipe` | `livePreview.ts` · `collectTableDecorations` · `EscapedPipeWidget` · 1 | inline | 恒渲染：grid cell 里的 `\|` 显示为一个 `|`，不看选区；一个 caret 步长 | 不消费；只读同左 | `livePreview.ts` `EscapedPipeWidget`（行内一个字形）；删除边界 `rect-edit.ts` `expandEscapedPipe` | 原生 | `tests/visual/scenes/table-selection-keys-dec10.spec.ts`、`tests/visual/scenes/table-foundation-v2.spec.ts` |
 | `table-gap-end` | `livePreview.ts` · `collectTableDecorations` · `hide` · 2 | inline | 恒渲染：末 cell 到行尾的间隙保持隐藏 | 不消费；只读同左 | `livePreview.ts` `tableWrappers` | 原生 | `tests/visual/scenes/m119-table-width.spec.ts`、`tests/visual/scenes/table-foundation-v2.spec.ts` |
 | `table-separator-row` | `livePreview.ts` · `collectTableDecorations` · `hide` · 3 | inline | 恒渲染：分隔行整行隐藏 | 不消费；只读同左 | `livePreview.ts` `tableWrappers` | 原生 | `tests/visual/scenes/m119-table-width.spec.ts`、`tests/visual/scenes/table-foundation-v2.spec.ts` |
 | `quote-mark` | `livePreview.ts` · `hideMark` · `hide` · 1 | inline | 行严格重叠：引用行被选区触及即显示 `>` | 不消费；只读同左 | `block-geometry.ts` `lineShapes` | 原生 | `tests/visual/scenes/render-quote-list.spec.ts`、`tests/unit/live-preview-reveal-gate.test.ts` |
