@@ -2570,7 +2570,7 @@ body {
 /* 折行钮与它的定位框（change propose-table-fullscreen-wrap-dec11；DOM 与逻辑在 src/table-fullscreen.ts）。
    定位框 .lumir-table-fs-frame 是**面板几何的零变化包装**：不滚动、无背景 / 边框 / 内边距，只给钮当包含块，
    钮因此落在面板可视盒外沿右上方（遮罩 40px 内边距里）、不随内容滚动、不压内容。几何核对见
-   tests/visual/scenes/m24b-table-fullscreen-wrap.spec.ts（面板盒与框盒逐值相同）。
+   tests/visual/scenes/table-fullscreen-wrap-dec11.spec.ts（面板盒与框盒逐值相同）。
    钮形态与 .lumir-block-trigger 同族（共享类给 26×24 / --preview-bg / 1px --border / r6 / 无阴影），这里只改
    三件事：①始终可见——它只存在于全屏里、且是用户主动进入的面，不需要「hover 才出现」；②位置；
    ③打开态（aria-pressed）。零新 token、零组件级色值。 */

@@ -417,7 +417,7 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     snapshot.className = SNAPSHOT_CLASS;
     panel.append(snapshot);
     // 不滚动的定位框：给折行钮当包含块，钮因此落在面板可视盒外沿右上方、不随内容滚动。零几何足迹
-    //（面板盒与加框前逐值一致，见 tests/visual/scenes/m24b-table-fullscreen-wrap.spec.ts 的几何核对）。
+    //（面板盒与加框前逐值一致，见 tests/visual/scenes/table-fullscreen-wrap-dec11.spec.ts 的几何核对）。
     const frame = document.createElement("div");
     frame.className = "lumir-table-fs-frame";
     const button = document.createElement("button");
