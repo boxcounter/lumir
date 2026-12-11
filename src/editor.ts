@@ -1141,7 +1141,8 @@ interface DeferredUrlTitle { id: number; title: string | null; }
 const deferredUrlTitles = new WeakMap<EditorView, DeferredUrlTitle[]>();
 /** IME 收拢会话的结算（纯逻辑在 src/ime-collapse-session.ts 的 settleImeCollapse；这里包一层并冲刷 URL 取标题）。 */
 function settleImeCollapse(view: EditorView): void {
-  const result = settleImeCollapsePure({ state: view.state, dispatch: (tr) => view.dispatch(tr) });
+  // state 用 getter：纯函数每次 dispatch 后读到的都是当前 state，而不是结算开始时的快照。
+  const result = settleImeCollapsePure({ get state() { return view.state; }, dispatch: (tr) => view.dispatch(tr) });
   if (result !== "none") flushDeferredUrlTitles(view);
 }
 

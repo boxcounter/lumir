@@ -231,7 +231,7 @@ export function imeCollapseFilter(): Extension {
       return tr;
     }
     // 兜底：组合首拍到达时仍有非线性选区、且没有会话（compositionstart 收拢没发生）：只取插入文本、插到收拢光标处，落诊断。
-    if (userEvent === "input.type.compose.start" && imeCollapseSession(state) === null) {
+    if (userEvent === "input.type.compose.start" && imeCollapseSession(state) === null && !tr.effects.some((e) => e.is(openImeCollapseSession))) {
       const shape = selectionShape(state);
       if (shape.kind !== "linear") {
         const plan = collapsePlanForState(state);
