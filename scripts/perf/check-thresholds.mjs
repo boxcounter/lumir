@@ -27,7 +27,7 @@
 // 基线推进——基线推进与「整个 run 是否全绿」解耦，见 spec「基线更新规则」。
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { baselinePath as resolveBaselinePath, repoRoot, resultsDir, summarize } from "./lib/stats.mjs";
+import { baselinePath as resolveBaselinePath, isValidReading, repoRoot, resultsDir, summarize } from "./lib/stats.mjs";
 
 const thresholdsPath = path.join(repoRoot(), "tests/perf/thresholds.json");
 const { enforce, regression = {}, metrics } = JSON.parse(
@@ -90,6 +90,32 @@ for (const [metric, cfg] of Object.entries(metrics)) {
   const statKey = cfg.gate ?? "p95";
   const value = result[statKey];
   const unit = result.unit;
+
+  // 读数有效性（2026-12-10 假绿）：0 / 非有限值不是「很好的成绩」，而是没测到东西——
+  // resident-memory 归因不到进程时 max=0.00MB，`0 < 250` 直接判「通过」。测量问题一律 fail
+  // （reason=invalid-reading），不得当 pass 或 skip（skip 是「本次弃权但读数仍进基线」，
+  // 无效读数不该进基线）。memory.mjs 侧已拒绝不写无效读数，update-baseline 侧也无条件拒绝
+  // 无效读数；这里是门禁侧的最后一道防线。
+  // 前提：本规则假设所有门禁指标都是严格为正的耗时 / 内存量（当前 4 个指标均满足）。
+  // 将来若新增合法可为 0 的计数类指标（丢帧数 / 错误数），必须同时加 per-metric 豁免，
+  // 否则会恒判 invalid-reading；现在按 YAGNI 不加开关。
+  if (!isValidReading(value)) {
+    violations++;
+    record(metric, {
+      status: "fail",
+      reason: "invalid-reading",
+      mode,
+      gate: statKey,
+      value: Number.isFinite(value) ? value : null,
+      unit,
+    });
+    console.log(
+      `::${enforce ? "error" : "warning"}::[perf] ${metric}: ${statKey}=` +
+        `${Number.isFinite(value) ? value : "(缺失/非数值)"}${unit} 不是有效读数` +
+        `（≤0 / 非有限值 = 没测到），不得参与阈值比较${enforce ? "，拒合" : "（enforce=false，warn-only）"}`
+    );
+    continue;
+  }
 
   if (mode === "relative") {
     const entry = baseline?.metrics?.[metric];
@@ -223,7 +249,7 @@ try {
 if (!enforce) {
   console.log("[perf] enforce=false：warn-only 模式，不拒合");
 } else if (violations > 0) {
-  console.error(`[perf] ${violations} 项违规（超阈/回退超阈/结果缺失），拒合`);
+  console.error(`[perf] ${violations} 项违规（超阈/回退超阈/结果缺失/无效读数），拒合`);
   process.exit(1);
 } else {
   console.log("[perf] 全部门禁通过");

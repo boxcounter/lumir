@@ -4,7 +4,7 @@
 // 跑法（与 execute.test.mjs 同例，经 scripts/acceptance/check-suite.sh 接入 quick 与 docs CI）：
 //   node --test scripts/acceptance/lib/app.test.mjs
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -67,11 +67,19 @@ test("assertVaultPathAllowed：白名单只收 OS 临时根 / .local/acceptance 
   assert.doesNotThrow(() => assertVaultPathAllowed(allowedTemp, { peer: path.join(tmpdir(), "lumir-guard-other") }));
 });
 
-test("resetVault / resetSecondVault：入口护栏在删除前拒绝临时根外目录 / 同一 vault（P2-2）", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "lumir-reset-guard-"));
+test("resetVault / resetSecondVault：入口护栏在删除前拒绝临时根外目录 / 同一 vault（P2-2）", async (t) => {
   // 临时根之外、但一定可写的目录：放在本测试文件旁（本测试自建自删）。不用 dirname(tmpdir())——
   // Linux CI 上 tmpdir() 是 /tmp，其父目录是 / 不可写（2026-12-10 docs-check EACCES）。
   const outside = path.join(path.dirname(fileURLToPath(import.meta.url)), ".reset-guard-refuse-" + process.pid);
+  // checkout 本身落在临时根下（评审惯例：git archive 到 /tmp 再跑）时，测试文件旁的目录也在白名单里，
+  // 造不出「可写且在临时根外」的现场——跳过本例而不是假红（2026-12-10 评审 r-tsel-impl 现场）。
+  const here = realpathSync(path.dirname(fileURLToPath(import.meta.url)));
+  const tmpRoots = [tmpdir(), "/tmp", "/private/tmp"].filter((p) => existsSync(p)).map((p) => realpathSync(p));
+  if (tmpRoots.some((r) => here === r || here.startsWith(r + path.sep))) {
+    t.skip("checkout 位于临时根下，无法构造临时根外的可写目录");
+    return;
+  }
+  const root = mkdtempSync(path.join(tmpdir(), "lumir-reset-guard-"));
   const saved = [process.env.LUMIR_ACCEPTANCE_VAULT, process.env.LUMIR_ACCEPTANCE_VAULT2];
   try {
     mkdirSync(outside, { recursive: true });
