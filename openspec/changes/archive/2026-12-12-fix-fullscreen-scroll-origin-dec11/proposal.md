@@ -45,11 +45,11 @@ Alex 原话：「批准。」（2026-12-11 21:00）。无价值/行为裁决点�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-fix-fullscreen-scroll-origin-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r3 clean 绑 `112ac230` + r3-delta clean 绑 `1dd7b4aa` |
+| implemented | 是（合并 `e3165492`；分支 `impl-fix-fullscreen-scroll-origin-dec11`） | 实现面评审 r3 clean 绑 `112ac230` + r3-delta clean 绑 `1dd7b4aa` |
 | released | 否：本批不打包 | — |
 | machine PASS | 是（quick 15/15 + visual 16/17，唯一红为环境 INVALID） | gate quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；gate visual 16/17，唯一红 `editing-oracle.spec.ts:1099` chromium settle 63.8ms，判环境 INVALID（`.local/reviews/dogfood-dec11/decision-log.md` 03:55、`.local/probes/ime-oracle-dec11/report.md`） |
 | native PASS | 是：40o / 62o PASS + master 反向必红 FAIL + 回扫 40/223/227 PASS | `.local/acceptance/2026-12-12/{40o-fullscreen-scroll-origin,62o-fullscreen-scroll-origin-codeblock}/status.txt` = PASS；`red/{40o-fullscreen-scroll-origin,62o-fullscreen-scroll-origin-codeblock}/status.txt` = FAIL（反向必红）；回扫 `40-table-fullscreen-view` / `223-harness-block-fullscreen` / `227-fullscreen-select-esc` = PASS |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `5eae4613`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 38 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -59,6 +59,13 @@ Alex 原话：「批准。」（2026-12-11 21:00）。无价值/行为裁决点�
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。visual 唯一红项按「失败与 finding 归类」计**环境 INVALID**（负载敏感阈值 flake，master 既有）。基线零更新。
 5. **规格对账（归档前读数）**：editor-live-preview 2 条 MODIFIED（`表格放大全屏查看`、`代码块放大全屏查看`，各补「每次打开的初始滚动位置为原点」scenario）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。本 change 是有序链首环：`propose-table-fullscreen-wrap-dec11`（叠在本分支上）与它 MODIFIED 同一条 requirement，本环 MUST 先归档、提交并 `--archived` PASS 后，下一环才可归档。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`e3165492`（`git merge --no-ff`，五要件指针见提交信息；本分支基于 master `1551bf33`，无冲突）。
+- 归档提交：`5eae4613`（父提交 `e3165492`）；归档目录 `openspec/changes/archive/2026-12-12-fix-fullscreen-scroll-origin-dec11/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-fullscreen-scroll-origin-dec11`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 2 modified`）；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'fix-fullscreen-scroll-origin-dec11' archived as '2026-12-12-fix-fullscreen-scroll-origin-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-fullscreen-scroll-origin-dec11：2 条 MODIFIED，对比 38 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 有序链下一环：`propose-table-fullscreen-wrap-dec11`（叠在本分支上）待归档；本环已归档 + `--archived` PASS，其基线（并入后 living spec）可信，下一环可据此归档。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`，无新建 living spec）。
