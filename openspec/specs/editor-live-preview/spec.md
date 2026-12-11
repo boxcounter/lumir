@@ -999,6 +999,8 @@ MUST NOT 从源码切片重建第二套呈现口径（那会丢掉全部 inline 
 （克隆不带事件监听、不在编辑器 contenteditable 子树内），MUST NOT 以开关模拟。快照内表格 SHALL 按
 自然尺寸呈现、不缩放不压缩，超出遮罩可视区的部分由遮罩内容器双向滚动承载。
 
+每次打开遮罩时，遮罩内容器的初始滚动位置 SHALL 为原点（`scrollTop` 与 `scrollLeft` 均为 0），MUST NOT 继承上一次打开或此前任何一次滚动留下的位置——表格 A 滚到中间后关闭，随后打开的表格（含另一张宽表）MUST 从最左、最上开始。
+
 遮罩 SHALL 覆盖窗口内容区并定位在文档流之外（打开与关闭 MUST NOT 引起文档区几何变化），SHALL 是
 模态层：`role="dialog"` + `aria-modal="true"`，打开即持有焦点，持焦期间 `editor` 作用域的键
 MUST NOT 穿透到文档，`Tab` SHALL 留在遮罩内；读屏名 SHALL 复用表格容器既有标签的同一来源
@@ -1055,6 +1057,11 @@ SHALL 由 token 体系自然成立，eink 按既有浮层规则（无阴影、�
 
 - **WHEN** 遮罩打开期间文档因外部修改重载（文档代际推进）
 - **THEN** 遮罩关闭且不抢焦点（焦点去向由重载链路自身决定），不留「遮罩里是旧表」的状态
+
+#### Scenario: 每次打开的初始滚动位置为原点
+
+- **WHEN** 打开一张内容器横向可滚的宽表，把内容器横向与纵向都滚到非原点位置后关闭；再打开同一张或另一张宽表
+- **THEN** 每次打开时内容器的初始 `scrollTop` 与 `scrollLeft` 均为 0，MUST NOT 继承上一次打开时的滚动位置
 
 ### Requirement: 全屏查看的快照与性能边界
 
@@ -1444,6 +1451,8 @@ D152、零新 token、无阴影、eink 白底黑框 + 热态**硬编码**黑底�
 路径（滚轮 / 触控板 / 方向键），MUST NOT 为此新增统一键位表条目；浮层容器 MUST NOT 复用块级横滚
 容器的 class 判据（`cm-lp-block-scroll`），以免浮层内的方向键被 widget 键路径接管。
 
+每次打开遮罩时，浮层容器的初始滚动位置 SHALL 为原点（`scrollTop` 与 `scrollLeft` 均为 0），MUST NOT 继承上一次打开或此前任何一次滚动留下的位置——代码块 A 滚到中间后关闭，随后打开的代码块（含另一块含超长行的代码块）MUST 从最左、最上开始。
+
 遮罩 SHALL 覆盖窗口内容区并定位在文档流之外（打开与关闭 MUST NOT 引起文档区几何变化），SHALL 是
 模态层：`role="dialog"` + `aria-modal="true"`，打开即持有焦点，持焦期间 `editor` 作用域的键
 MUST NOT 穿透到文档，`Tab` SHALL 留在遮罩内；读屏名 SHALL 由与文档内容器**同一份生成处**产出
@@ -1515,6 +1524,11 @@ SHALL NOT 改变选区或光标落点。文档代际变化（外部修改重载�
 
 - **WHEN** 遮罩打开期间文档因外部修改重载（文档代际推进）
 - **THEN** 遮罩关闭且不抢焦点（焦点去向由重载链路自身决定），不留「遮罩里是旧代码」的状态
+
+#### Scenario: 每次打开的初始滚动位置为原点
+
+- **WHEN** 在 `code_block_wrap = false` 下打开一块含超长行的代码块，把浮层容器横向与纵向都滚到非原点位置后关闭；再打开同一块或另一块含超长行的代码块
+- **THEN** 每次打开时浮层容器的初始 `scrollTop` 与 `scrollLeft` 均为 0，MUST NOT 继承上一次打开时的滚动位置
 
 ### Requirement: 全屏内容的重建与性能边界
 
@@ -2873,3 +2887,40 @@ md 模式下，作者选区 SHALL 有一个**形状**，编辑 SHALL 只作用�
 - **GIVEN** 选区覆盖 `c`、`d` 两格
 - **WHEN** 触发拼写替换，或把一段文字拖放进该选区
 - **THEN** 文档逐字节不变，选区不变，不产生撤销步
+
+### Requirement: IME 组合与键入的撤销分组
+
+组合的首拍回读若在 compositionend 之后到达、被标为精确的 `input.type.compose`（不带 `.start`，即 CM 在 compositionend 清掉 `compositionFirstChange` 后、50ms 窗口内回读的首拍），系统 SHALL 把它改标为组合首拍（`input.type.compose.start`），使其按「`compose.start` 不与前一普通输入并组」的既有规则（329fda90）另起事件，MUST NOT 因 `@codemirror/commands` 6.11.1 dist L507 对精确 `input.type.compose` 的无条件并入而合并进早于本次组合的无关撤销步。改标 MUST 只作用于「本次组合还没有任何 `.start` 回读」的那一拍，其余组合拍保留既有组内合并；改标 MUST 保留原事务的 effects 与 annotations（含 `Transaction.time` 与组合标志 `setComposing`）。
+
+在非空线性选区上开始组合（选区被替换为 marked text）、随后取消（Esc）时，文档与选区 SHALL 回到组合前——被替换的选区文本 SHALL 恢复（Alex 2026-12-11 裁决「A。」）。判据 SHALL 按**结果**判：结算后的文档恰好等于「组合前文档删去被替换区间」且该处无插入，MUST NOT 用 `compositionend.data`（Safari 取消时把 marked text 当 data 送来）；不用「组合净改动为空」（后者把选区替换本身也算进净改动、会把取消误判为提交）。
+
+IME 组合提交后紧接的拉丁键入的分组 SHALL 与现状（master）相同：CM 在分组窗口内、位置相邻、且无纯选区回读打断时并组为一步，有光标移动 / 选区变化等离散动作打断时为两步；口径以原生 TextEdit 对照为准（不写死「并组」，避免原生验收撞上 WebKit 选区回读打断的做不到的断言）。
+
+不经 composition 的整句插入（`insertText` / `insertReplacementText`，如听写、整句上屏输入法）SHALL 是一个撤销步，不开启组合会话，分组与现状相同。
+
+`input.type.compose.start` MUST NOT 因与前一笔普通输入时间相邻而并入同一历史事件（列表 marker 规则，329fda90；本 requirement 不改写该规则，普通组合仍不与刚键入的列表 marker 并组，条款仍由「列表内容起点输入的跨层一致性」requirement 持有）。
+
+#### Scenario: 组合不并入更早的无关步骤
+
+- **WHEN** 键入一段普通文本并停顿（超过 CM 分组窗口），随后开始一次提交（其间没有带 `.start` 的 marked text 回读、最终文本回读落在 compositionend 之后），再按一次 ⌘Z
+- **THEN** 该次组合是独立的一个撤销步：一次 ⌘Z 只撤掉本次组合、MUST NOT 连同更早那段无关文本一起撤掉
+
+#### Scenario: 非空选区上组合后取消恢复被替换文本
+
+- **WHEN** 选中一个词后开始中文组合输入，随后按 Esc 取消（未提交任何候选）
+- **THEN** 文档与选区回到组合前：被替换的词 SHALL 恢复（MUST NOT 被静默删掉）
+
+#### Scenario: 中文之后紧接拉丁键入的分组
+
+- **WHEN** 中文组合提交一个词后，立即（分组窗口内、无光标移动）键入拉丁字符
+- **THEN** 该拉丁键入与前面提交的分组与现状（master）相同：无打断时并组为一步、有光标移动 / 选区变化时为两步，一次 ⌘Z 的粒度以原生 TextEdit 对照为准
+
+#### Scenario: 不经组合的整句插入是一个撤销步
+
+- **WHEN** 输入法 / 听写以整句 `insertText`（非 composition）插入一段文本
+- **THEN** 该插入是一个撤销步（一次 ⌘Z 撤掉整句），分组与本 change 之前逐值相同，不开启组合会话
+
+#### Scenario: 列表 marker 规则保持
+
+- **WHEN** 在列表项键入后立即开始 IME 组合（组合与刚键入的 marker 时间相邻）
+- **THEN** 组合的首拍 `input.type.compose.start` 不与刚键入的列表 marker 并进同一历史事件——一次 ⌘Z 回到该段组合之前，不连列表 marker 一起撤掉；行为与本 change 之前逐值相同

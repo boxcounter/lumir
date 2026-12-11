@@ -24,9 +24,14 @@ export const SCROLL_PROBE_CHAIN = [
   { key: "cmScroller", selector: ".cm-scroller" },
   { key: "cmScrollers", selector: ".cm-scroller", all: true, note: "全部编辑器滚动器（双 pane 时各一个）" },
   { key: "cmContent", selector: ".cm-content" },
+  { key: "cmLinks", selector: ".cm-lp-link", all: true, note: "编辑器实时预览外链（title=目标 URL）" },
   { key: "treePane", selector: ".pane-filetree" },
   { key: "tree", selector: ".tree-pane" },
   { key: "panes", selector: ".pane", all: true, note: "全部 pane（含侧栏）" },
+  // 全屏滚动原点不变量（change fix-fullscreen-scroll-origin-dec11）：表格 / 代码块全屏的滚动壳，
+  // 场景用 do=fsScrollOrigin 断言其 scrollLeft / scrollTop 为原点。
+  { key: "tableFsPanel", selector: ".lumir-table-fs-panel", note: "表格全屏滚动壳" },
+  { key: "codeBlockFsPanel", selector: ".lumir-codeblock-fs-panel", note: "代码块全屏滚动壳" },
 ];
 
 const REQUIRED_KEYS = ["root", "shell", "modeline", "cmScroller"];
@@ -42,6 +47,7 @@ export function collectScrollProbe(chain) {
     const style = getComputedStyle(el);
     return {
       present: true,
+      title: el.getAttribute("title") ?? null,
       scrollTop: el.scrollTop,
       scrollLeft: el.scrollLeft,
       scrollHeight: el.scrollHeight,

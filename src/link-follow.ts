@@ -427,6 +427,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     const win = view.dom.ownerDocument.defaultView;
     const editable = editor.activeSession().editable === true;
     deps.linkMenu.open({
+      key: menuKeyOf(target),
       target: target.kind === "external" ? target.url : target.target,
       openKind: openKindOf(target),
       anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
@@ -453,6 +454,11 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       // 裸 focus 会让引擎把视口拽回旧光标处（Alex 真机缺陷：复制链接 / 再点链接后视口跳到另一段）。
       restoreFocus: () => focusPreservingReadingPosition(view),
     });
+  }
+
+  /** 菜单的链接身份：类别 + 显示文本区间（同一份文档内唯一）。 */
+  function menuKeyOf(target: MenuLinkTarget): string {
+    return target.kind + ":" + target.menu.labelFrom + ":" + target.menu.labelTo;
   }
 
   function openKindOf(target: MenuLinkTarget): LinkOpenKind {
@@ -500,6 +506,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       selection: EditorSelection;
       /** 主动作：应用内笔记 / 纯锚点 "follow"，↗︎ 类 "menu"（pointerClickOutcome 原样带回）。 */
       action: "follow" | "menu";
+      /** 按下时菜单正开着、且开的就是被点的这一个链接：这次点击是「关闭菜单」（切换语义），抬起时不再弹开。 */
+      toggleClose: boolean;
     } | null = null;
     let suppressClickUntil = 0;
     // 任何一次新的按下 / 抬起 / 失焦都结束上一次指针手势：mouseup 落在编辑器外时 view.dom
@@ -508,6 +516,10 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       pressed = null;
     };
     const win = view.dom.ownerDocument.defaultView;
+    // 按下那一刻菜单开着的是哪一个链接：window 捕获段先于 link-menu 的 document 捕获监听（那个监听会把菜单
+    // 被动关闭），所以只有在这里才读得到「按下之前菜单是不是开着」。
+    let menuKeyAtDown: string | null = null;
+    win?.addEventListener("mousedown", () => (menuKeyAtDown = deps.linkMenu.openKey()), true);
     win?.addEventListener("mousedown", clearPressed, true);
     win?.addEventListener("mouseup", clearPressed);
     win?.addEventListener("blur", clearPressed);
@@ -557,6 +569,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           session,
           path: session.path,
           action: menuTargetOf(target) !== null ? "menu" : "follow",
+          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(m))(menuTargetOf(target)),
           selection: view.state.selection,
         };
       },
@@ -613,8 +626,15 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           if (start.selection.ranges.every((r) => r.to <= docLength) && !start.selection.eq(view.state.selection)) {
             view.dispatch({ selection: start.selection });
           }
-          if (menuTarget !== null) openLinkMenuFor(view, menuTarget, view.posAtCoords({ x: start.x, y: start.y }) ?? undefined);
-          else followLink(start.target, "current");
+          if (menuTarget !== null && start.toggleClose) {
+            // 菜单开着时再点同一个链接 = 关闭（菜单已在按下时被动关闭）：不再弹开，免得关了又开的闪动；
+            // 编辑器此刻失焦，交还焦点走 focusPreservingReadingPosition（陈旧选区不存在，不会跳段）。
+            focusPreservingReadingPosition(view);
+          } else if (menuTarget !== null) {
+            openLinkMenuFor(view, menuTarget, view.posAtCoords({ x: start.x, y: start.y }) ?? undefined);
+          } else {
+            followLink(start.target, "current");
+          }
         };
         win?.addEventListener("mouseup", finish, { once: true });
         setTimeout(finish, 0);

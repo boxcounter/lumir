@@ -10,9 +10,10 @@ import { stubTauri } from "./tauri-stub";
 // 判据：菜单四条关闭路径（复制链接 / Esc / 再点一次链接 / 点别处）前后 scrollDOM.scrollTop 不变（±1px）。
 
 const URL_A = "https://example.invalid/far/below";
+const URL_B = "https://example.invalid/far/other";
 const INTRO = Array.from({ length: 30 }, (_, i) => "第 " + (i + 1) + " 段：把链接推到首屏之下。" + "填充文字。".repeat(6)).join("\n\n");
 const TAIL = Array.from({ length: 24 }, (_, i) => "尾部段 " + (i + 1) + "：" + "尾部填充文字。".repeat(6)).join("\n\n");
-const DOC = "# 阅读位置\n\n" + INTRO + "\n\n这里有一条 [远处的链接](" + URL_A + ") 在正文中段，旁边还有 [锚点](#阅读位置)。\n\n" + TAIL + "\n";
+const DOC = "# 阅读位置\n\n" + INTRO + "\n\n这里有一条 [远处的链接](" + URL_A + ") 在正文中段，旁边还有 [锚点](#阅读位置) 与 [另一条链接](" + URL_B + ")。\n\n" + TAIL + "\n";
 
 const TOLERANCE_PX = 1;
 /** caret 与视口顶的最小距离（px）：「≥ 一屏」（视口高 800）。 */
@@ -109,7 +110,7 @@ async function precondition(page: Page): Promise<number> {
   return top;
 }
 
-for (const path of ["复制链接", "Esc", "再点一次链接", "点别处", "纯锚点点击"] as const) {
+for (const path of ["复制链接", "Esc", "再点一次链接", "点别处", "纯锚点点击", "点另一条链接"] as const) {
   test("链接菜单关闭路径不改阅读位置：" + path, async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     const before = await precondition(page);
@@ -124,6 +125,20 @@ for (const path of ["复制链接", "Esc", "再点一次链接", "点别处", "�
       return;
     }
     await openMenuAtLink(page);
+    if (path === "点另一条链接") {
+      // 点另一个 ↗︎ 链接：旧菜单关闭、在新链接处弹菜单（首行是新目标），视口不动。
+      await page.locator(".cm-lp-link", { hasText: "另一条链接" }).click();
+      await expect(menu(page).locator(".lumir-link-menu-target")).toHaveText(URL_B);
+      await settle(page);
+      const afterOther = await scrollTop(page);
+      expect(Math.abs(afterOther - before), "scrollTop " + before + " → " + afterOther + "（点另一条链接）；滚动时间线 " + (await scrollLog(page))).toBeLessThanOrEqual(TOLERANCE_PX);
+      await page.keyboard.press("Escape");
+      await expect(menu(page)).toHaveCount(0);
+      await settle(page);
+      const closed = await scrollTop(page);
+      expect(Math.abs(closed - before), "收起后 scrollTop " + before + " → " + closed).toBeLessThanOrEqual(TOLERANCE_PX);
+      return;
+    }
     const opened = await scrollTop(page);
     expect(Math.abs(opened - before), "弹出菜单本身不滚动").toBeLessThanOrEqual(TOLERANCE_PX);
 
@@ -134,13 +149,11 @@ for (const path of ["复制链接", "Esc", "再点一次链接", "点别处", "�
       await page.keyboard.press("Escape");
       await expect(menu(page)).toHaveCount(0);
     } else if (path === "再点一次链接") {
+      // 切换语义（lead 裁定 2026-12-12）：菜单开着时再普通点击**同一个**链接 = 关闭菜单，不再弹开。
       await page.locator(".cm-lp-link", { hasText: "远处的链接" }).click();
-      // 第二次点击：旧菜单被动关闭、新菜单随即弹出；收起新菜单再比读数。
-      await expect(menu(page)).toBeVisible();
-      await settle(page);
-      expect(Math.abs((await scrollTop(page)) - before), "再点一次链接后（菜单开着）；滚动时间线 " + (await scrollLog(page))).toBeLessThanOrEqual(TOLERANCE_PX);
-      await page.keyboard.press("Escape");
       await expect(menu(page)).toHaveCount(0);
+      await settle(page);
+      await expect(menu(page), "关了不再弹开（没有关了又开的闪动）").toHaveCount(0);
     } else {
       // 点视口内另一段正文（取视口里第一条不含链接的行的中心）：被动关闭菜单，光标随点击落到那里。
       const point = await page.evaluate(() => {

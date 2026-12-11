@@ -108,6 +108,12 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 证据：change `propose-table-selection-shape-dec09`（2026-12-10～12-11）真机人工验收 4 轮、设计评审 3 轮、代码评审 4 轮；真实事务序记录 `.local/acceptance/2026-12-11-table-selection-native/266g-run2/traces/`；评审卷 `.local/reviews/impl-table-selection-shape-dec10/`。
 - 防线：凡改输入法相关行为（组合、收拢、撤销分组、取消），设计前先用真机 + 真实输入法（至少系统拼音与 Alex 日常用的输入法）跑一次带事件 / 事务序记录的探针（editorWitness trace），把真实顺序写进 design 再设计；合成用例按记录到的真实顺序编排，并在 design 标明哪些顺序是记录到的、哪些是推断的。
 
+**29. 浮层 / 菜单关闭后交还焦点，视口被拽回视口外的旧光标处（WebKit 独有，Chromium 看不见）**
+- 症状：普通点击外链弹出链接菜单后，点「复制链接」、按 Esc、再点一次链接或点别处，content pane 视口跳到同文件另一段（旧光标所在处）；不稳定，只在点击前光标位于视口外一屏以上时出现。Chromium 场景全绿，WebKit（真机 WKWebView 与 Playwright webkit）稳定复现。
+- 根因：两层叠加。① 交还焦点写成裸 `view.focus()`，绕过了仓内既有的 `editor.focusPreservingReadingPosition()`（M280 口径）；② 普通点击抬起时在编辑器仍持焦的情况下把选区恢复为按下前的旧光标，CM 把这个视口外的选区写进原生 DOM 选区，随后菜单接管焦点，陈旧的远处 DOM 选区留在原地——编辑器下次被任何路径（含菜单外的 mousedown）重新聚焦时，WebKit 为揭示它把视口拽回去。只修 ① 时「再点一次链接 / 点别处」两条路径仍红。
+- 证据：Alex 2026-12-12 真机手感验收报告；change `align-link-activation-dec11` 实现分支 `impl-align-link-activation-dec11`（修复提交 `7f865001`，`src/link-follow.ts`）；复现场景 `tests/visual/scenes/link-menu-viewport-dec11.spec.ts`（修前 WebKit 4/4 红、`scrollTop 1396 → 0`，chromium 4/4 绿）；消融读数 `.local/missions/impl-align-link-activation-dec11/viewport-jump/06-ablation-final.log`。
+- 防线：凡把焦点交还编辑器，一律走 `editor.focusPreservingReadingPosition()`，浮层内元素聚焦带 `preventScroll`，评审时 grep 改动面里的 `.focus()` 与 `scrollIntoView`；凡在焦点即将移交给浮层的路径上恢复 / 改写编辑器选区，先让编辑器失焦（或确保不留下视口外的 DOM 选区）。相关测试 MUST 把光标放在视口外一屏以上、覆盖全部关闭路径、并在 webkit 项目里跑——只跑 chromium 等于没测。
+
 ## 五、多实例与调度（tower 侧）
 
 **15. 同一 mission 被重复 spawn，两个 live loop 共写同一 worktree**

@@ -55,10 +55,26 @@ Alex 原话：「修。」（2026-12-11 12:58，立项修 master 上打中文后
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| implemented | 是（分支 `impl-ime-undo-grouping-dec11`） | 实现提交 `073b7af4`（命令层跳过空步 + 组合首拍改标 + 非空选区取消恢复）、`ea87dbaf`（评审 r1：多行取消恢复 + 公开注解重建）、`eaa39810`（评审 r1-delta：复位移到 domEventObservers + 改标跳过已知注解）；已并入 master（`87b0a8c4` merge 3fcae1de、`2dc527d8` merge master） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `GATE RESULT: 15/15 PASS（SKIP 0）` 退出码 0（`.local/probes/impl-ime-undo-grouping-dec11/gate-quick-after-master.log`，2dc527d8）；单测 2610 条全绿；visual 两引擎（评审同款 10 spec）577 passed / 11 skipped + 多行取消 spec 两引擎 2 passed；openspec validate 43 passed |
+| native PASS | 是 | 真实 WKWebView（2026-12-12 04:13–04:36，tip 2dc527d8）：992 run1 的 commit / z1 / z2 各 PASS（`.local/acceptance/2026-12-12-ime-undo-992/`，仅第一窗有效）；拆分单窗 b 取消恢复（doc 恢复、选区 0–6 非空）/ c 中文接拉丁（是xyz）/ d Chatterfly（正常组合）/ e 多行取消（恢复、选区 3–11）各 PASS（`.local/acceptance/2026-12-12-ime-undo-992-split/`）；native auto 19/19（`.local/acceptance/2026-12-12-ime-undo-native-auto/`） |
+| archived | 是 | 归档提交见「归档后」；`--archived` PASS |
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11「修。」（立项修 master 打中文后撤回多出空步）+ 裁决点「A。」（选区替换后取消恢复被替换的词，见 proposal「节点 1」）。实现期无静默扩 scope——diff 只含命令层空步跳过 / 组合首拍改标 / 非空选区（含多行）取消恢复 / 验收场景 992 / 单测，与「What Changes / Non-goals」一致（独立评审 r1 / r1-delta / r1-delta2 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 changes-requested（IUG-P2-1 多行取消未恢复 + P3 两项）→ r1-delta changes-requested（IUG-D-P2-1 事件顺序、IUG-D-P3-1 改标守卫）→ r1-delta2 clean / merge（无 P1/P2，`.local/reviews/impl-ime-undo-grouping-dec11/review-r1.md`），评审 tip `b5588880`。tip 之后 `2dc527d8` 只 merge master（1551bf33 修 m454 文案键调用点），无本 change 行为改动。
+3. **tasks 完成**：tasks.md 20 项全勾；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线零更新（本 change 不动视觉像素面）。
+5. **规格对账（归档前读数）**：keymap-commands 1 条 MODIFIED（「撤销与重做」）、editor-live-preview 1 条 ADDED（「IME 组合与键入的撤销分组」）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` `Totals: 43 passed, 0 failed`；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+本表只覆盖五态；workflow「归档记录要求」的两段（归档前五要件事实与指针 / 归档后归档提交 hash、包装器输出、修链读数、`--archived` 读数）已写入本节，只填表不等于完成归档记录。
+
+### 归档后 — 2026-12-12：
+
+- 归档提交：`e597ea32`（父提交 `b2b3968e`）；归档目录 `openspec/changes/archive/2026-12-12-fix-ime-undo-grouping-dec11/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+1 ADDED）与 `openspec/specs/keymap-commands/spec.md`（~1 MODIFIED）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销（改记「已归档」+ hash）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-ime-undo-grouping-dec11`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added`）、`keymap-commands: update`（`~ 1 modified`）；`Totals: + 1, ~ 1, - 0, → 0`；`Change 'fix-ime-undo-grouping-dec11' archived as '2026-12-12-fix-ime-undo-grouping-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 5 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-ime-undo-grouping-dec11：1 条 MODIFIED，对比 10 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview` / `keymap-commands`，无新建 living spec）。

@@ -34,6 +34,9 @@ export interface LinkMenuRect {
 }
 
 export interface LinkMenuRequest {
+  /** 菜单对应的链接身份（同一份文档内的同一条链接 = 同一个 key）：菜单开着时再普通点击**同一个**链接 =
+   *  关闭菜单（切换语义，lead 裁定 2026-12-12），点**另一个**链接 = 在新链接处弹菜单。 */
+  key?: string;
   /** 完整目标（外链为解码后的 URL，资产为目标原文）；完整显示、按字符换行、可选中。 */
   target: string;
   openKind: LinkOpenKind;
@@ -63,6 +66,8 @@ export interface LinkMenuHandle {
   /** 关闭；restore=true（缺省）= 主动关闭，归还焦点；false = 被动关闭，不抢焦点。 */
   close(restore?: boolean): void;
   isOpen(): boolean;
+  /** 当前菜单的链接身份（请求的 key）；没开或请求没带 key 时 null。 */
+  openKey(): string | null;
   /** 菜单元素（断言口）；未打开时 null。 */
   element(): HTMLElement | null;
 }
@@ -161,6 +166,10 @@ class LinkMenu implements LinkMenuHandle {
 
   isOpen(): boolean {
     return this.menu !== null;
+  }
+
+  openKey(): string | null {
+    return this.menu === null ? null : (this.request?.key ?? null);
   }
 
   element(): HTMLElement | null {

@@ -882,7 +882,14 @@ async function main() {
       const needsScrollProbe = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
         (step) => step.do === "scrollProbe",
       );
-      if (needsScrollProbe) process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE = "1";
+      // 全屏滚动原点断言（change fix-fullscreen-scroll-origin-dec11）：只有含 fsScrollOrigin 的
+      // 场景才让 Vite 注入滚动探针驱动 / 开 /__lumir-scroll-probe；其它场景无感。
+      const needsFsScrollOrigin = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "fsScrollOrigin",
+      );
+      // 两种动作共用同一个探针端点：任一在场即注入，都不在场才清除（合并两条注入门时 MUST 合成一个判据，
+      // 分开写会让后一条的 else 把前一条刚设上的变量删掉）。
+      if (needsScrollProbe || needsFsScrollOrigin) process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE;
       // 部分语法树 / 块公式探针（change fix-block-math-partial-tree-dec05）：只有场景显式声明
       // `probe: partial-tree` 时才注入 driver / 端点；其它场景完全无感。

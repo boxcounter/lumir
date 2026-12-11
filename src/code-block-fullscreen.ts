@@ -151,10 +151,14 @@ export function createCodeBlockFullscreen(options: CodeBlockFullscreenOptions): 
         // 实测踩到过：white-space 停在 normal、超长行按折行排而容器宽度撑不开）。
         mirrorThemeScope(options.themeScopeSource(), panel, "lumir-codeblock-fs-panel");
         content.append(buildLines(render));
+      },
+      show: () => {
+        overlay.hidden = false;
+        // 同 src/table-fullscreen.ts：滚动位置必须在显示之后清零——display:none 期间的赋值是空操作，
+        // 关闭保存、显示恢复会把上一块代码块的横向位置带过来。先显示再清零才真正生效。
         panel.scrollTop = 0;
         panel.scrollLeft = 0;
       },
-      show: () => void (overlay.hidden = false),
       hide: () => {
         // 先把落在遮罩内的 DOM 选区清掉，再隐藏：隐藏一个还持有选区的子树会让浏览器把选区
         // 异步搬迁（实测 0–300ms 内出现一次 selectionchange），CM 会把搬迁后的位置同步成

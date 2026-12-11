@@ -64,6 +64,7 @@ import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from ".
 import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
 import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
+import { takeFsScrollSnapshot, waitFsScrollReady } from "./fs-scroll-origin.mjs";
 import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
 
 /** 真实用户 HOME（不依赖隔离的 `envHome()`）。 */
@@ -187,6 +188,9 @@ export const ACTIONS = new Set([
   // `view.state.doc`（⌘S 保存链路读的同一份 source of truth）；报告写隔离 env，场景用
   // file.jsonl 断言，用于区分视图 / 源码发散的三类根因。
   "editorWitness",
+  // 全屏滚动原点断言（change fix-fullscreen-scroll-origin-dec11）：读 /__lumir-scroll-probe 的
+  // 表格 / 代码块全屏滚动壳 scrollLeft / scrollTop，断言为原点。
+  "fsScrollOrigin",
   // 首启验收的首个 vault 打开（change add-first-run-onboarding-nov25）：只在验收实例的
   // Vite 注入桥里跑，内部走 switchToVault 完整链路；不重启、不 reload。
   "vaultOpenPath",
@@ -1220,6 +1224,28 @@ export function checkScenario(scenario) {
       }
       if (step.as !== undefined && step.driftFrom !== undefined) {
         push(`${at} do=scrollProbe 的 as 与 driftFrom 不能同时给（记录与断言是两种模式）`);
+      }
+      if (step.link !== undefined && (typeof step.link !== "string" || step.link === "")) {
+        push(`${at} do=scrollProbe 的 link 需要非空字符串（.cm-lp-link 的 title=目标 URL）`);
+      }
+      if (step.link !== undefined && (step.as !== undefined || step.driftFrom !== undefined)) {
+        push(`${at} do=scrollProbe 的 link（点击模式）不能与 as / driftFrom 同给`);
+      }
+      if (step.point !== undefined) {
+        const okPoint = Array.isArray(step.point) && step.point.length === 2 &&
+          step.point.every((n) => Number.isFinite(n));
+        if (!okPoint) push(`${at} do=scrollProbe 的 point 需要 [x, y]（窗口局部点）`);
+        if (step.point !== undefined && (step.as !== undefined || step.driftFrom !== undefined || step.link !== undefined)) {
+          push(`${at} do=scrollProbe 的 point（点击模式）不能与 as / driftFrom / link 同给`);
+        }
+      }
+    }
+    if (step.do === "fsScrollOrigin") {
+      if (step.surface !== "table" && step.surface !== "codeblock") {
+        push(`${at} do=fsScrollOrigin 的 surface 只能是 table / codeblock`);
+      }
+      if (step.moved !== undefined && !["x", "y"].includes(step.moved)) {
+        push(`${at} do=fsScrollOrigin 的 moved 只能是 "x" / "y"`);
       }
     }
     if (step.do === "editorWitness") {
@@ -5483,6 +5509,38 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         throw new InfraError("scrollProbe：sample 里没有 .cm-scroller 的 scrollTop（探针场不成立，不是产品 FAIL）");
       }
       const top = cm.scrollTop;
+      const clickWindowPoint = async (px, py) => {
+        const fg = await tryForeground(cu, p, { retries: 2 });
+        if (!fg.frontmost) {
+          throw new InfraError(`scrollProbe 点击需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）`);
+        }
+        const axw = await readAx(cu, p, { mode: "ax" });
+        const bounds = windowBounds(axw.text);
+        if (!bounds) throw new InfraError("scrollProbe 点击：读不到窗口矩形（快照退化），算不出屏幕落点");
+        const screenPoint = { x: bounds.x + px, y: bounds.y + py };
+        const out = await injectClickWithClickState(p, screenPoint, { mode: 1 });
+        await sleep(step.settleMs ?? 500);
+        return { screenPoint, out };
+      };
+      if (step.point !== undefined) {
+        const [px, py] = step.point;
+        const r = await clickWindowPoint(px, py);
+        return `clickPoint 窗口局部 ${px},${py} → 屏幕 ${Math.round(r.screenPoint.x)},${Math.round(r.screenPoint.y)}｜${r.out}`;
+      }
+      if (step.link !== undefined) {
+        // 点击模式：按 title=目标 URL 选中 .cm-lp-link，用其 rect（页面视口坐标 = 窗口点）换算
+        // 屏幕落点，走 swift + CGEvent mode 1 真实左键单击——编辑器正文链接没有 AX 节点，这是
+        // 唯一能「点中滚动态外链」的坐标来源。
+        const links = body?.sample?.elements?.cmLinks ?? [];
+        const link = links.find((l) => l?.title === step.link);
+        if (!link?.present || !link.rect) {
+          throw new InfraError(`scrollProbe link: 找不到 .cm-lp-link[title="${step.link}"]（探针场不成立，不是产品 FAIL）`);
+        }
+        const cx = link.rect.x + link.rect.width / 2;
+        const cy = link.rect.y + link.rect.height / 2;
+        const r = await clickWindowPoint(cx, cy);
+        return `clickLink 窗口局部 ${Math.round(cx)},${Math.round(cy)} → 屏幕 ${Math.round(r.screenPoint.x)},${Math.round(r.screenPoint.y)}｜${r.out}`;
+      }
       if (step.as !== undefined) {
         vars[step.as] = top;
         return `scrollTop=${top}（已记录为 ${step.as}）`;
@@ -5500,6 +5558,47 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         );
       }
       return `scrollTop=${top}（漂移 ${drift}px ≤ ${maxDrift}px）`;
+    }
+    // 全屏滚动原点断言（change fix-fullscreen-scroll-origin-dec11）：读 /__lumir-scroll-probe
+    // 的 snapshot，取表格 / 代码块全屏滚动壳的 scrollLeft / scrollTop，非原点即 StepError。
+    case "fsScrollOrigin": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=fsScrollOrigin 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const surface = step.surface;
+      const moved = step.moved; // "x" | "y" | undefined（undefined = 断言原点）
+      await waitFsScrollReady(10_000);
+      const { sample } = await takeFsScrollSnapshot(20_000);
+      const key = surface === "codeblock" ? "codeBlockFsPanel" : "tableFsPanel";
+      const panel = sample?.elements?.[key];
+      if (!panel || panel.present !== true) {
+        throw new InfraError(`fsScrollOrigin 未读到 ${surface} 全屏滚动壳（探针场不成立，不是产品 FAIL）。`);
+      }
+      // P3-A：滚动壳必须可见（宽高非零），隐藏面板的读数不得判 PASS（遮罩没打开时宽高为 0）。
+      const rect = panel.rect;
+      if (!rect || !(rect.width > 0 && rect.height > 0)) {
+        throw new InfraError(
+          `fsScrollOrigin ${surface} 滚动壳不可见（rect=${JSON.stringify(rect ?? null)}，遮罩可能未打开），不是产品 FAIL。`,
+        );
+      }
+      const atOrigin = panel.scrollLeft === 0 && panel.scrollTop === 0;
+      if (moved === "x") {
+        if (panel.scrollLeft <= 0) {
+          throw new StepError(`fsScrollOrigin ${surface} 期望横向滚离原点，但 scrollLeft=${panel.scrollLeft}。`);
+        }
+      } else if (moved === "y") {
+        if (panel.scrollTop <= 0) {
+          throw new StepError(`fsScrollOrigin ${surface} 期望纵向滚离原点，但 scrollTop=${panel.scrollTop}。`);
+        }
+      } else if (!atOrigin) {
+        throw new StepError(
+          `fsScrollOrigin ${surface} 初始滚动位置非原点：scrollLeft=${panel.scrollLeft} scrollTop=${panel.scrollTop}。`,
+        );
+      }
+      return;
     }
     // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：给「视图 / 源码发散」缺陷
     // 一个机器读数。动作内只写报告（<env>/lumir/acceptance/editor-witness/<tag>.jsonl），判据全部

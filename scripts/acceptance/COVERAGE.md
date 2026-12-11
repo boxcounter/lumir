@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：360
-- 验收项（不同 item 编号）：311
-- 分档：core 39 / full 305 / bundle 5 / evidence 11（full 批 = 全部 360 个，含其余各档）
+- 场景：364
+- 验收项（不同 item 编号）：312
+- 分档：core 39 / full 308 / bundle 5 / evidence 12（full 批 = 全部 364 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -49,7 +49,7 @@
 | 9 | `09-emacs-keys`<br>`09b-keys-config` | Emacs 键位行为 + ⌘Z 真机路径 + ⌘/ 键位面板<br>「keys」配置实操——重绑与解绑 | core<br>full |
 | 10 | `render-markdown`<br>`search-01-find`<br>`search-02-binding` | Markdown 渲染三件套：分隔线 / 代码块着色 / 引用内列表（M138）<br>文件内搜索（⌘F）：panel 出现、匹配计数、上一个/下一个导航、Esc 还原焦点<br>搜索键位可重绑（config.json 的 keys 表） | core<br>full<br>full |
 | 11 | `render-table-degrade` | 表格降级文案带上出错行号与原因（M138）/ 短行补空列不再降级（M142） | core |
-| 12 | `12-links`<br>`12m-link-menu-dec11` | 链接渲染与激活（外链 / 相对 md / 资产 / 锚点 / 不可用）<br>链接菜单：⌥⏎ 在外链上弹出、↑↓ ⌃N ⌃P 移动、Enter 执行、Esc 归还焦点 | full<br>full |
+| 12 | `12-links`<br>`12m-link-menu-dec11`<br>`12v-link-menu-viewport` | 链接渲染与激活（外链 / 相对 md / 资产 / 锚点 / 不可用）<br>链接菜单：⌥⏎ 在外链上弹出、↑↓ ⌃N ⌃P 移动、Enter 执行、Esc 归还焦点<br>链接菜单四条关闭路径不改变滚动位置（.cm-scroller scrollTop 漂移 ≤1px） | full<br>full<br>full |
 | 13 | `13-toc` | 轻量大纲：位置指示 / 浮层条目 / 键盘（↑↓ / ⌃N⌃P）与鼠标跳转 / 关闭 / 空标题与 frontmatter 边界 | full |
 | 14 | `14-tabs` | 多标签——动态序号 / 序号直达 / 循环切换 / 关闭确认 / 外部变更点名后台标签 | full |
 | 16 | `16-startup-restore` | 启动自动恢复 last_vault（终态与失效路径） | full |
@@ -73,7 +73,7 @@
 | 37 | `37-heading-hierarchy` | 标题六级阶梯（稿 A）真机呈现：H1–H6 全部渲染、编辑器源码不动、文档零写盘 | full |
 | 38 | `38-content-width-controls` | 设置 + modeline 阅读栏宽：原生滑块合并写 config.json、文档零写盘、重启保持 | full |
 | 39 | `39-titlebar-identity` | 标题栏产品标识块：版本号与 tauri.conf.json 逐字节一致、窄窗 ≈520px 退让 modeline、标识块上拖拽窗口成立、三主题截图 | core |
-| 40 | `40-table-fullscreen-view` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件 | full |
+| 40 | `40-table-fullscreen-view`<br>`40o-fullscreen-scroll-origin` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件<br>表格全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位） | full<br>full |
 | 41 | `41-editable-non-md-files` | 非 md 文本文件满 pane 且无旧栏宽手柄——键入 / dirty / ⌘S 落盘 / 撤销收窄，外部修改走同一组冲突双逃生口 | full |
 | 42 | `42-non-md-edit-guardrails` | 非 md 可编辑的护栏矩阵——二进制仍「暂不支持预览」、非 UTF-8 打开即拒、文本类不受牵连 | core |
 | 43 | `43-list-tab-indent` | 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型 + 有序编号按受影响组重排）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原 | full |
@@ -91,7 +91,7 @@
 | 59 | `59-enter-auto-indent` | Enter 换行自动缩进的真机链路——code 模式继承语法缩进、无缩进规则的语言沿用当前行、md 围栏内沿用当前行且不续列表标记、md 列表续行不变、auto_indent=false 回退 | full |
 | 60 | `60-vault-switch-restore` | vault 切换的写盘段反馈与「标签栏当帧齐、正文按需装载」 | full |
 | 61 | `61-block-copy` | 块级复制：表格复制含表头分隔行的源码、代码块复制纯内容（围栏行与语法缩进都不在结果里）、降级表与 code 模式不命中不消费、不改写源文件 | full |
-| 62 | `62-code-block-fullscreen` | 代码块放大全屏：命令打开遮罩、整块源码在场（含文档视口之外的行）、三条关闭路径关闭后阅读位置不变量成立、缩进块可放大、code 模式无入口、不改写源文件 | full |
+| 62 | `62-code-block-fullscreen`<br>`62o-fullscreen-scroll-origin-codeblock` | 代码块放大全屏：命令打开遮罩、整块源码在场（含文档视口之外的行）、三条关闭路径关闭后阅读位置不变量成立、缩进块可放大、code 模式无入口、不改写源文件<br>代码块全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位） | full<br>full |
 | 64 | `64-bold-selection-drawselection` | 选中跨粗体：选区底色由编辑器自绘（drawSelection），粗体段不漏画、行尾空白也涂满 | core |
 | 65 | `65-external-reload-reading-position` | 外部改写当前文档：重载后视口不回篇首（阅读位置恢复）+ 表格全屏遮罩退出 | full |
 | 66 | `66-code-block-selection` | 代码块内选区底色可见（块底色 MUST NOT 盖住 drawSelection 自绘的选区） | full |
@@ -328,4 +328,5 @@
 | 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
+| 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
 | 1301 | `13b-toc-ctrl-g-dec11` | 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G） | full |
