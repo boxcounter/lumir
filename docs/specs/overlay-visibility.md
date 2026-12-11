@@ -121,6 +121,17 @@ body 并派发 `focusout`（relatedTarget 为 null），浮层的「焦点离开
 精确路径无候选 / 目录行 / 空态 / 长提示）× 运行中 resize**。同一视口、主题与字号内逐值比较输入框 bbox；
 resize 后只允许按新视口或字号重算，内容状态本身不得成为尺寸或位置的输入。
 
+### O8 — 同一 pane 内多条提示条互不遮盖
+
+同一个 pane 里同时在场的提示条（toast），其几何矩形两两 MUST NOT 相交，且 MUST 全部落在发起它们的
+那个 pane 内（与 O4 同一口径：归属 pane 由发起动作决定）。多条提示条 MUST 纵向堆叠、新的贴着单条时
+所在的角落，MUST NOT 靠「每条各自绝对定位到同一坐标」共存（后创建的盖住先创建的，会把需要用户决定的
+常驻提示藏在下面）。只有一条提示条时，它的位置与尺寸 MUST 与堆叠规则生效前完全相同。堆叠容器的
+空白处 MUST NOT 拦截鼠标事件。
+
+本条管**可见与可达**；堆叠规则本身（合并、瞬态数量上限、读屏语义）在
+`openspec/specs/ui-design-system` 的「提示条的纵向堆叠、同文本合并与瞬态数量上限」「提示条的读屏语义」。
+
 ## 证伪方式（属性测试口径）
 
 对「锚定方式 × 锚点落点 × 祖先容器 × 内容体量」的输入分布逐个取样，打开浮层后：
@@ -150,6 +161,14 @@ resize 后只允许按新视口或字号重算，内容状态本身不得成为�
    body」变红（两条都实测过）。判据落点：`tests/unit/vault-switcher.test.ts` 的假 DOM 属性
    用例（模型按上面两条引擎行为建模）+ `tests/visual/scenes/m668-vault-remove-focus.spec.ts`
    的真实引擎场景（chromium 与 webkit-realua 两个 project）。
+
+7. **同 pane 多条互不遮盖（O8）**：以**条数（1 / 3 / 超上限）× 类别（常驻 / 带动作自消 / 瞬态）×
+   分栏（单 pane / 双 pane）× 主题（light / eink）**取样，断言任意两条在场提示条的矩形不相交、全部落在
+   发起 pane 内、每条的动作按钮中心点命中它自己（被遮盖的按钮命中的是别的提示条）；单条时与「旧规则
+   克隆」（改前的 `position / bottom / right / max-width` 内联样式挂在同一个 `.editor-pane` 里）逐值相等。
+   **反向验证**：把提示条改回各自绝对定位（或把容器 `bottom` / 间距改错），断言 MUST 变红。判据落点：
+   `tests/visual/scenes/toast-stack-dec11.spec.ts`；真机层见
+   `scripts/acceptance/scenarios/` 的提示条堆叠场景。
 
 ## 与实现的关系
 

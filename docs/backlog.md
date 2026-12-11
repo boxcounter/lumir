@@ -39,7 +39,6 @@
 - `#hygiene` **日志文本语言口径**（M282 遗留）→ 下一动作：按 M267 裁决「日志固定英文、存量中文不改写」把口径写进 `src-tauri/src/logging.rs` 模块头，并核对 M282 之后新增的日志文本无中文。
 - `#hygiene` **tabs 菜单死选择器** → 下一动作：删 `.tab-menu-item`（`src/style.css` 现 2962–2985）并改 `tests/visual/scenes/tab-menu.spec.ts` 的 CSSOM 断言，或给 tabs 改类名（二选一）。
 - `#hygiene` **外链打开失败无可感知反馈** → 下一动作：`src/harness-panel.ts` 的 `openExternalUrl(href).catch(() => {})` 改为失败给 toast（文案走 deck）。
-- `#hygiene` **`.lumir-toast` 缺读屏语义** → 下一动作：toast 工厂（`src/main.ts`）加 `role="status"` / `aria-live="polite"`，不打断既有 dismiss 行为。
 - `#hygiene` **composer 光标 reveal 无 chromium 断言** → 下一动作：补一条断言（`tests/visual/scenes/` composer 族：光标进入视口后被 reveal）。
 - `#hygiene` **缺 `modifiers:["meta"]` 真机夹具** → 下一动作：加一条带 meta 修饰的真机夹具（`scripts/acceptance/`，覆盖 meta+键的落点）。
 - `#hygiene` **重启恢复门改动态分流** → 下一动作：`stopApp` 前读 `restoredTabCount>0`，按是否有恢复内容决定是否走恢复门。
