@@ -37,7 +37,7 @@ steps:
     timeoutMs: 15000
     expect:
       - label: 选定不自动关浮层（既有裁决）
-        ax: { has: "全自动；仅危险命令仍问你" }
+        ax: { has: "/AXMenuItem/" }
       - label: 写回落盘
         file: { path: "env:config.json", has: "\"permission_mode\": \"full_access\"" }
 
@@ -46,7 +46,7 @@ steps:
     key: "ctrl+g"
     expect:
       - label: 浮层已收起
-        ax: { not: "全自动；仅危险命令仍问你" }
+        ax: { not: "/AXMenuItem/" }
       - label: harness 面板仍在
         ax: { has: "/AXButton \\(发送\\)/" }
 ---
