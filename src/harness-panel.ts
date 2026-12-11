@@ -12672,7 +12672,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       panel.hidden = false;
       // 面板本体也是层栈里的一层（design §3.5 第一行）：它的关闭实现就是装配层那条
       // `deps.togglePane`（账本收 pane + 焦点归还），就地处理器与兜底都调这一条。
-      registerEscapeLayer("harness-panel", closeHarnessPanel);
+      // pane 层（面板本体）：只响应 Esc，MUST NOT 响应 ⌃G（composer 里按 ⌃G 不应收起整个面板；统一导航合同）。
+      registerEscapeLayer("harness-panel", closeHarnessPanel, "pane");
       refreshChip();
       // 打开面板 = 已读清算（spec「重新打开面板 SHALL 清除未读」——已读的入口之一）。
       // 相位不动：收起 ≠ 复位，正是「收起期间活动仍在」的另一半。
