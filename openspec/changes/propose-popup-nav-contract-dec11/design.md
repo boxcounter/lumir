@@ -123,6 +123,8 @@ export interface PopupEntry {
 - 设置面板里没有自绘下拉（`settings-panel.ts` 中 `select` / `listbox` / `combobox` 零命中），不在合同范围。
 - 未实测的层栈成员（lightbox、quit-dialog、三个 hover 提示）由登记表单测枚举，矩阵场景实现期补开场函数。
 
+- **spec 文字与实际层栈 id 的差异**：退出确认框在层栈里的 id 是 `quit-save-all-dialog`（`src/quit-dialog.ts` 的 `LAYER_ID`），spec 与 proposal 正文简写为 `quit-dialog`。登记表按「登记名 = 层栈 id」登记实际 id（机器才能对账）；归档时 spec 正文随之改准。
+
 ## 12. 备选方案（已考虑并排除）
 
 - 在窗口级兜底里一把梭：监听 `⌃G` 并「关栈顶」。排除原因：pane 层同在栈里，composer 里按 `⌃G` 会收起整个 harness 面板；且编辑器作用域的 `keyboard-quit` 先消费，兜底在候选类场景里根本看不到事件。
