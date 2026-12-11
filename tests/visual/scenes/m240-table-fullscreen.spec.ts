@@ -459,6 +459,13 @@ const LINKS_SOURCE = readFileSync(new URL("links.md", fixtureDir), "utf8");
 const LINKS_DOC = "links.md";
 const EXTERNAL_URL = "https://example.com/a";
 
+/** 附件字节桩要 base64（与真后端 fs_read_attachment 的应答形状一致）。 */
+function base64Of(text: string): string {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
 const LINKS_VAULT: VaultFixture = {
   entries: [
     { path: LINKS_DOC, kind: "file", size: LINKS_SOURCE.length, mtime_ms: 0 },
@@ -490,7 +497,7 @@ const LINKS_VAULT: VaultFixture = {
     },
   },
   // 方言嵌入 `![[sample.svg]]` 是 cell 里唯一会渲染成图片 widget 的引用形态（`![](…)` 在 cell 里保持源码，见 spec 已知边界）。
-  attachments: { "assets/sample.svg": Buffer.from(SVG).toString("base64") },
+  attachments: { "assets/sample.svg": base64Of(SVG) },
   noteLinks: { [LINKS_DOC + "\nnote-three.md"]: "note-three.md" },
   config: { keys: { [TRIGGER_KEY]: "table.toggle-fullscreen" } },
 };
