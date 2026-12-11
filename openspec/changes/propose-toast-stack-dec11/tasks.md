@@ -37,6 +37,6 @@
 
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过 〔`Totals: 39 passed, 0 failed (39 items)`〕
 - [x] 6.2 `pnpm test` 与 `tests/visual` 的 tsc 通过；`scripts/gate.sh quick` 与 `scripts/gate.sh visual` 本地绿，报告照抄 `GATE RESULT` 原文行与退出码 〔`GATE RESULT: 16/16 PASS（SKIP 0）`，退出码 0，日志 `/tmp/gate-visual-impl-toast-3.log`；`pnpm test` 即其中 unit-tests 门禁〕
-- [ ] 6.3 真机验收场景（4.5）PASS，证据落 `.local/acceptance/...` 的 `status.txt` 〔待真机时段：本轮不操作真机，场景 `119s-toast-stack-two-sticky` 只写不跑；`native PASS` 在节点 2 记录里写「否」。未勾选即未完成，归档需真机证据或 Alex 裁决（证据缺口例外）〕
+- [x] 6.3 真机验收场景（4.5）PASS：119s-toast-stack-two-sticky / 119-toast-anchor-pane / 230b-lazy-and-external-readonly 全 PASS（51 断言），证据 `.local/acceptance/2026-12-11/`（各场景 `status.txt` = PASS）
 - [x] 6.4 新增 / 修改的断言逐条做反向必红实测：把容器改回各自绝对定位，几何不相交断言必须判红；去掉合并，计数断言必须判红；去掉收起，上限断言必须判红；两次读数进证据 〔已完成：读数 `.local/reviews/dogfood-dec11/toast-impl/reverse-red-readings.txt`——去掉普通语气优先 / 带动作算进瞬态 / 提示条改回各自绝对定位 / 不合并 / 合并不重置计时 / 不收起 / 容器不关 pointer-events / 不在装配时建容器 / 容器 bottom 14→16 / 间距 8→12 各判红，恢复后判绿；复审补充 4 个变异（不取消计时 / 带动作的也合并 / harness 堆叠不在装配时建 / 动作钮点击不移除）同样判红，读数追加在同一文件〕
 - [x] 6.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算 〔已填：`proposal.md` 节点 2 五态表与首轮 3 条红的四类归因〕

@@ -96,11 +96,19 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支内，未合并） | 分支 `impl-toast-stack-dec11`；门禁跑在 `5de4bff0`，其后只改本文件（节点 2 记录），`git diff --stat 5de4bff0..HEAD` 只含 `proposal.md` |
+| implemented | 是（分支 `impl-toast-stack-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta clean 绑 `303bb8dd`；门禁跑在 `5de4bff0` |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | `scripts/gate.sh visual`（含 quick）在 `5de4bff0` 上：`GATE RESULT: 16/16 PASS（SKIP 0）`，退出码 0，日志 `/tmp/gate-visual-impl-toast-3.log`；`bash scripts/docs-check.sh` 与 `validate --all --strict` 在最终 tip 上复跑绿。更早一轮（`5bc48aa7`）首轮 `15/16` 的 3 条红归因见下 |
-| native PASS | 否 | 真机验收场景 `119s-toast-stack-two-sticky` 只写不跑，tasks 6.3 未勾选（待真机时段）；119、230b 已回扫未改，未真机复验。归档前缺这条属证据缺口例外，需真机证据或 Alex 裁决 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| native PASS | 是：119s / 119 / 230b 全 PASS（51 断言） | `.local/acceptance/2026-12-11/{119s-toast-stack-two-sticky,119-toast-anchor-pane,230b-lazy-and-external-readonly}/status.txt` = PASS |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11「批准。」（与图片卡 change 合并成一个评审包送裁；五点解释 / 补充随评审包一并批准），记录于 proposal「节点 1」节。P2-2 的合并条件（「且同为常驻型或同为瞬态」）入规格由 lead 代确认（`.local/reviews/dogfood-dec11/decision-log.md`）。实现期无静默扩 scope——diff 只含提示条堆叠 / 同文本合并 / 瞬态上限、live region 容器、O8 合同、场景回扫，与「What Changes / Non-goals」一致（独立评审 r1 / r1-delta 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-toast-r1.md`）→ r1-delta clean / merge（无 P1/P2，`.local/reviews/dogfood-dec11/review-toast-r1-delta.md`），评审 tip `303bb8dd`。tip 之后 `0468f725` 只改场景 992 → 119s 改名（撞号）+ tasks 6.2 日志指针修正，纯改名 / 措辞。
+3. **tasks 完成**：tasks.md 23 项全勾（6.3 真机 119s / 119 / 230b 全 PASS 51 断言）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。首轮 3 条红归因见下（产品缺陷 2 条已修 + 环境 INVALID 1 条）。基线零更新（单条几何改前改后 16 项逐值全等，`tab-close-confirm-toast-chromium-darwin.png` 零更新）。
+5. **规格对账（归档前读数）**：ui-design-system 2 条 ADDED（`提示条的纵向堆叠、同文本合并与瞬态数量上限`、`提示条的读屏语义`），无 MODIFIED；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` `Totals: 39 passed, 0 failed`；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
 
