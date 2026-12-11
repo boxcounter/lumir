@@ -67,6 +67,11 @@ export interface SnapshotHost {
   bounds(): { left: number; top: number; right: number; bottom: number };
   /** 叠层（菜单 / 放大图）主动关闭后把焦点还给发起元素；遮罩已收起时无操作。 */
   restoreFocus(el: HTMLElement): void;
+  /** 叠层（放大图）关闭之后补判（在放大层自己的焦点归还跑完之后）：焦点已回到遮罩内 = 无事；
+   *  没回到遮罩内（放大层被动关闭——窗口内另开了面板、焦点被抢走）= 遮罩按 `blur` 口径一并关闭，
+   *  否则「遮罩开着、焦点却在被遮住的文档上」，键入会穿透改写文档；窗口失活（`!document.hasFocus()`）
+   *  时不关，把焦点放回发起元素，窗口重新激活时焦点就在遮罩里。 */
+  afterLayerClosed(el: HTMLElement): void;
 }
 
 /** 快照的可激活元素装配（change align-snapshot-link-activation-dec11，ADR 0010）。
@@ -82,7 +87,8 @@ export interface SnapshotActivation {
   dismiss?(): void;
 }
 
-/** 叠在遮罩之上的子层：焦点移进它们不算「焦点离开遮罩」（blur 兜底不关）。 */
+/** 叠在遮罩之上的子层：焦点移进它们不算「焦点离开遮罩」（blur 兜底不关）。子层被动关闭（放大层的
+ *  blur 兜底）时焦点没回到遮罩内，由 `SnapshotHost.afterLayerClosed` 补判，见那里。 */
 const CHILD_LAYER_SELECTOR = `.${LINK_MENU_CLASS}, .lumir-lightbox-overlay`;
 
 /** 遮罩对外的唯一入口。外部（命令实现）只表达「打开这张表 / 关掉遮罩 / 现在开着吗」，
@@ -106,7 +112,9 @@ export type TableFullscreenSurface = OverlaySurface<HTMLElement>;
 
 /** 五条关闭路径。前三条是用户路径（关闭后交还焦点），`document` 是**文档代际变化**（外部重载
  *  把正文换掉：快照内容已不存在，调用方在重载处显式关闭，同样交还焦点），`blur` 是焦点兜底
- *  （不抢焦点）——只兜住「遮罩之上另开了面板」与「窗口失活」两件事，**不兜文档代际变化**
+ *  （不抢焦点）——兜住「遮罩之上另开了面板」（窗口内焦点离开）；**表格遮罩的这条不再兜「窗口失活」**
+ *  （change align-snapshot-link-activation-dec11：执行菜单打开项 / ⌘-点击外链会让浏览器夺走焦点，规格要求
+ *  遮罩此时保持打开，`!document.hasFocus()` 的失焦不关，见 focusout 监听）；**不兜文档代际变化**
  *  （M286 实测证伪：重载不移动焦点，那条 blur 从不触发）。
  *  M277 起取值来源是 src/overlay-state.ts（三处浮层共用同一份状态机，REVIEW.md 「同一语义两处真源」条）。 */
 export type TableFullscreenCloseReason = OverlayCloseReason;
@@ -164,7 +172,7 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
   let state: TableFullscreenState | null = null;
   /** 快照容器（全选的落面）。菜单路径与遮罩内 ⌘A 共用一处内容根，MUST NOT 由装配层查 DOM。 */
   let selectRoot: HTMLElement | null = null;
-  /** 本次打开的可激活元素装配（change align-snapshot-link-activation-dec11）；关闭后清空。 */
+  /** 本次打开的可激活元素装配（change align-snapshot-link-activation-dec11）；遮罩收起时清空。 */
   let activation: SnapshotActivation | null = null;
   let host: SnapshotHost | null = null;
   /** 遮罩根（惰性建立后赋值）：host 的几何 / 焦点服务读它。 */
@@ -224,6 +232,7 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
         clearSelectionWithin(overlay);
         overlay.hidden = true;
         activation?.dismiss?.();
+        activation = null;
       },
       focus: () => overlay.focus(),
       restoreFocus: () => options.restoreFocus(),
@@ -239,7 +248,7 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     });
     // 关闭键就地消费（Esc）；⌘A 就地全选快照内容（M650：遮罩是第三个能持焦、有可选文本的
     // 面，不消费就会落到引擎的文档级全选——选区含标题栏与蒙层后的正文；见 change design §2）。
-    // Tab 挡在遮罩内——快照里没有可聚焦元素，放行 Tab 会让焦点走进编辑器内容区，而遮罩还开着，
+    // Tab 挡在遮罩内——放行 Tab 会让焦点走进编辑器内容区，而遮罩还开着（快照里有可激活元素时在它们之间循环，没有时就地消费，见下），
     // 后续按键就又能穿透到文档（aria-modal 的语义当场失效）。
     overlay.addEventListener("keydown", (event) => {
       // Escape 归**窗口级兜底同一个** `escapeRouter.handle`（change fix-escape-overlay-close-oct24）：
@@ -285,21 +294,30 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     // 点击 / 激活快照里的可激活元素（遮罩根上的委托监听；克隆里不挂任何监听，结构性只读不变）。
     // 抬起（click）时判定：按下只记位置——拖选文字也会派发 click，位移超过点击抖动或有非折叠选区
     // 即视为选择手势、不激活；⌃ / ⇧ / ⌥-点击让回系统与原生选区（ADR 0010 手势表）。
-    let pressAt: { x: number; y: number } | null = null;
+    // 选区判据只认**本次按下期间新产生**的选区：mousedown 时记下快照里原本有没有非折叠选区——WebKit 在
+    // 拖选之后的下一次原地点击里，click 时刻选区仍未折叠（chromium 已折叠），不区分就会让那次点击无反应。
+    // 键盘合成的 click（Space 激活 <button> 克隆，detail = 0，坐标 0,0）没有按下记录，不适用位移 / 选区判据。
+    let pressAt: { x: number; y: number; hadSelection: boolean } | null = null;
+    const selectionInSnapshot = (): boolean => {
+      const selection = window.getSelection();
+      return selection !== null && !selection.isCollapsed && snapshot.contains(selection.anchorNode);
+    };
     overlay.addEventListener("mousedown", (event) => {
-      pressAt = { x: event.clientX, y: event.clientY };
+      pressAt = { x: event.clientX, y: event.clientY, hadSelection: selectionInSnapshot() };
     });
     overlay.addEventListener("click", (event) => {
+      // 每次 click 都结束上一次按下记录（点空白处也清，不让它残留到之后的键盘合成 click）。
+      const start = pressAt;
+      pressAt = null;
       const actEl = actElementOf(event.target);
       if (actEl === null) return;
       // 一律拦下默认行为：克隆里若还有可导航的元素（<a href>）也不得让 webview 导航。
       event.preventDefault();
-      const start = pressAt;
-      pressAt = null;
       if (event.ctrlKey || event.shiftKey || event.altKey) return;
-      if (start !== null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_JITTER_PX) return;
-      const selection = window.getSelection();
-      if (selection !== null && !selection.isCollapsed && snapshot.contains(selection.anchorNode)) return;
+      if (event.detail !== 0) {
+        if (start !== null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_JITTER_PX) return;
+        if (selectionInSnapshot() && !(start?.hadSelection ?? false)) return;
+      }
       dispatchActivation(actEl, event.metaKey ? "direct" : "primary");
     });
     function actElementOf(target: EventTarget | null): HTMLElement | null {
@@ -321,9 +339,13 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     // 文档时 app 会就地重载，而重载**不移动焦点**（`reloadSession` 不调 `view.focus()`）——
     // M279 的 T6 实测遮罩一直持焦、这条 blur 从不触发，遮罩因此停在一份已不存在的内容上。
     // 现在由装配层在重载处显式 `close("document")`（`src/main.ts` 的 `closeDocumentOverlays`）。
+    // 窗口失活（`relatedTarget` 为空且 `!document.hasFocus()`）不算离开：执行菜单里的打开项 / ⌘-点击外链会让
+    // 系统浏览器夺走焦点，规格要求此时遮罩保持打开；用户回到应用时焦点仍在原元素（失活不改 activeElement），
+    // 即回到原来的全屏阅读位置。窗口内的焦点离开（另一个元素、另开面板）仍按原口径关闭。
     overlay.addEventListener("focusout", (event) => {
       const next = event.relatedTarget;
       if (next instanceof Element && (overlay.contains(next) || next.closest(CHILD_LAYER_SELECTOR) !== null)) return;
+      if (next === null && !document.hasFocus()) return;
       created.close("blur");
     });
 
@@ -349,6 +371,19 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
         },
         restoreFocus: (el) => {
           if (!overlayRoot!.hidden && el.isConnected) el.focus({ preventScroll: true });
+        },
+        // 放大层的 onClose 在它自己的焦点归还**之前**触发；微任务排到归还之后再判。
+        afterLayerClosed: (el) => {
+          queueMicrotask(() => {
+            const root = overlayRoot;
+            if (root === null || root.hidden || state?.isOpen() !== true) return;
+            if (root.contains(document.activeElement)) return;
+            if (!document.hasFocus()) {
+              if (el.isConnected) el.focus({ preventScroll: true });
+              return;
+            }
+            handle.close("blur");
+          });
         },
       };
       state.open(source, label);

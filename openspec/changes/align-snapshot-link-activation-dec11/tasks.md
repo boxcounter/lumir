@@ -7,7 +7,7 @@
 ## 1. 表格全屏（编辑器）
 
 - [x] 1.1 `src/table-fullscreen.ts`：克隆时对原元素取 `posAtDOM`，把位置写到克隆元素的数据属性；遮罩根委托监听把普通点击 / ⌘-点击 / `Enter` / `⌘⏎` / `⌥⏎` 映射到 `src/link-follow.ts` 的同一份判定与跟随；内部链接先走遮罩既有关闭实现再跟随。（实现：配对与 `posAtDOM` 在 `src/snapshot-activation.ts`，委托监听在 `src/table-fullscreen.ts`，判定与跟随复用 `src/link-follow.ts` 新增的 `activateSnapshotLink`；遮罩既有关闭实现 = 状态机的 `close("navigate")`。`⌥⏎` 不做：delta 与 ADR 第 4 条只定 `Enter` / `⌘⏎`，harness 面板正文的 `⌥⏎` 是面板自己的口径，快照里按 delta 为准。）
-- [ ] 1.2 快照里的可激活元素 `tabIndex = 0`，`Tab` / `⇧Tab` 在它们之间循环；折行钮仍不进 `Tab` 序。
+- [ ] 1.2 快照里的可激活元素 `tabIndex = 0`，`Tab` / `⇧Tab` 在它们之间循环；折行钮仍不进 `Tab` 序。（**未勾理由**：Tab 循环与 `tabIndex = 0` 已实现并由 `m240-table-fullscreen-links.spec.ts` 6.4 / m634 键盘用例覆盖；只剩「折行钮不进 Tab 序」一句——折行钮在 `impl-table-fullscreen-wrap-dec11` 上，本分支 `src/` 里没有它，合并折行分支后复核再勾。）
 - [x] 1.3 图片引用单击打开放大遮罩，关闭后焦点回全屏遮罩（若 Alex 选补充点 1 的备选，改为去掉手形并在此注明）。（Alex 取推荐项。实测边界：cell 里只有方言嵌入 `![[x.png]]` 渲染成图片 widget，`![](…)` 在 cell 里保持源码、没有可点的图——living spec 既有已知边界；放大层 `z-index` 20 → 30，保证叠在全屏遮罩之上。）
 
 ## 2. harness 块全屏
@@ -16,14 +16,14 @@
 
 ## 3. 测试
 
-- [x] 3.1 改写 `tests/visual/scenes/m240-table-fullscreen.spec.ts`：`Tab` 期望改为「在链接间循环、不出遮罩」，新增本 change 四个场景（含「每个手形元素都有主动作」的普查断言）。
+- [x] 3.1 改写 `tests/visual/scenes/m240-table-fullscreen.spec.ts`：`Tab` 期望改为「在链接间循环、不出遮罩」，新增本 change 四个场景（含「每个手形元素都有主动作」的普查断言）。（6.x 组自 r1 起在 `tests/visual/scenes/m240-table-fullscreen-links.spec.ts`，同时跑 chromium 与 webkit-realua；m240 本体的 5.3 / 5.6c 在 WebKit 下另有既有红灯，不归本 change，m240 仍只跑 chromium。）
 - [x] 3.2 改写 `tests/visual/scenes/m634-harness-block-fullscreen.spec.ts`，新增表格快照链接场景。
 - [x] 3.3 反向必红：去掉委托监听后「外观与行为一致」场景必须判红；恢复后判绿。
 
 ## 4. 真机验收
 
 - [x] 4.1 回扫 `scripts/acceptance/scenarios/40-table-fullscreen-view.md`、`223-harness-block-fullscreen.md`、`227-fullscreen-select-esc.md` 的 `Tab` 与点击期望。（回扫结论：三份场景都不按 `Tab`，也不点快照里的链接——40 / 227 的 fixture 表不含链接，点击落点是遮罩空白区与文档内的表，223 的 harness fixture 表格 cell 无链接；`⌘A` / `Esc` 期望不受影响。无需改动。）
-- [ ] 4.2 新增一条真机场景：快照里内部链接跟随、外链菜单、`Esc` 分层关闭。（已写 `scripts/acceptance/scenarios/40l-snapshot-links-dec11.md` + fixture `table-fullscreen-links.md`，COVERAGE 已重新生成；**未在真机执行——待真机时段**，点击落点 dx / dy 需首次真机跑校准。）
+- [ ] 4.2 新增一条真机场景：快照里内部链接跟随、外链菜单、`Esc` 分层关闭。（已写 `scripts/acceptance/scenarios/40l-snapshot-links-dec11.md` + fixture `table-fullscreen-links.md`，COVERAGE 已重新生成；**未在真机执行——待真机时段**，点击落点 dx / dy 需首次真机跑校准。） 评审 r1 追加探针步骤：⌘-点击 / 执行「在浏览器打开」后切回 Lumir，断言遮罩仍开且 Esc 照常关闭（40l 末尾「窗口失活探针」步，待真机时段）。
 
 ## 5. 视觉基线（人肉裁决点）
 

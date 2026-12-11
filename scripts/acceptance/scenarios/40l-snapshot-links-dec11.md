@@ -74,6 +74,33 @@ steps:
         ax: { not: "关闭 table-fullscreen-links.md" }
       - shot: Esc 之后
 
+  # 窗口失活探针（评审 r1 P2-2；**待真机时段**，未执行）：delta 要求「执行打开项 / ⌘-点击后遮罩仍开」，而系统浏览器
+  # 会夺走焦点——chromium 桩里窗口不会失活，只有真机能回答「WKWebView 在失活时 document.hasFocus() 是否为假、遮罩是否
+  # 因此保持打开」。外链用 example.invalid（无害：浏览器只会显示解析失败页）。DSH 驱动若做不到切到浏览器 / 切回，这一步
+  # 留给人工真机时段：打开浏览器后手动切回 Lumir，读遮罩是否仍开、焦点是否仍在链接上。
+  - name: 探针：点外链弹菜单，执行「在浏览器打开」（系统浏览器被激活）
+    do: clickInNode
+    target: { role: "AXTable", any: "Markdown 表格 1" }
+    dx: 0.45
+    dy: 0.5
+    expect:
+      - label: 菜单出现
+        ax: { has: "链接操作" }
+  - name: 点「在浏览器打开」项
+    do: clickInNode
+    target: { role: "AXMenuItem", any: "在浏览器打开" }
+    dx: 0.5
+    dy: 0.5
+    expect:
+      - label: 菜单已关闭（执行项后）
+        ax: { not: "链接操作" }
+  - name: 探针：切回 Lumir 窗口
+    do: focusWindow
+    expect:
+      - label: 遮罩仍开着（标签栏不在 AX 树里）——推断「失活不关遮罩」的真机读数
+        ax: { not: "关闭 table-fullscreen-links.md" }
+      - shot: 切回后
+
   - name: 普通点击快照里的内部链接（第 3 行右列）：先收遮罩，再在当前标签就地跟随
     do: clickInNode
     target: { role: "AXTable", any: "Markdown 表格 1" }

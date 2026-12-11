@@ -1506,7 +1506,7 @@ function editorSnapshotActivation(view: EditorView): SnapshotActivation {
   return createEditorSnapshotActivation({
     view,
     link: { activateSnapshotLink: (request) => linkFollow.activateSnapshotLink(request) },
-    openImage: (src, alt, restoreFocus) => lightbox.open(src, alt, { restoreFocus }),
+    openImage: (src, alt, restoreFocus, onClose) => lightbox.open(src, alt, { restoreFocus, onClose }),
     dismiss: () => linkMenu.close(false),
   });
 }

@@ -28,8 +28,9 @@ export interface EditorSnapshotActivationDeps {
   /** 快照取自的编辑器视图（遮罩下方那个标签）。 */
   view: EditorView;
   link: Pick<LinkFollowHandle, "activateSnapshotLink">;
-  /** 打开既有放大遮罩（装配层的唯一 lightbox 实例）；`restoreFocus` 是放大层关闭后焦点的去处。 */
-  openImage(src: string, alt: string, restoreFocus: () => void): void;
+  /** 打开既有放大遮罩（装配层的唯一 lightbox 实例）；`restoreFocus` 是放大层主动关闭后焦点的去处，
+   *  `onClose` 是它关闭（含被动关闭）的恰好一次通知。 */
+  openImage(src: string, alt: string, restoreFocus: () => void, onClose: () => void): void;
   /** 遮罩关闭时收起它开出的链接菜单。 */
   dismiss(): void;
 }
@@ -53,7 +54,7 @@ export function createEditorSnapshotActivation(deps: EditorSnapshotActivationDep
     },
     activate(el: HTMLElement, gesture: SnapshotGesture, host: SnapshotHost) {
       if (el instanceof HTMLImageElement) {
-        deps.openImage(el.src, el.alt, () => host.restoreFocus(el));
+        deps.openImage(el.src, el.alt, () => host.restoreFocus(el), () => host.afterLayerClosed(el));
         return;
       }
       const pos = Number(el.getAttribute(POS_ATTR));

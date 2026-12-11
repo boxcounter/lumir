@@ -572,3 +572,18 @@ test("外观与行为一致：表格快照里每个 cursor 为 pointer 的元素
   }
   expect(new Set(effects)).toEqual(new Set(["menu", "follow"]));
 });
+
+test("键盘合成的 click（Space 激活路径钮）不受残留的按下记录影响", async ({ page }) => {
+  await openLinkTableOverlay(page);
+  const overlay = page.locator(".lumir-table-fs-overlay");
+  // 先在远离链接处点一下表头（点的不是可激活元素）：旧实现只在命中可激活元素的 click 里清按下记录，
+  // 这次点击会把坐标残留下来，之后键盘合成的 click（坐标 0,0）被当成大位移拖拽而不激活。
+  await overlay.locator(".lumir-table-fs-snapshot th").first().click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press("Tab"); // 站点
+  await page.keyboard.press("Tab"); // notes/other.md
+  await expect(overlay.locator(".lumir-hp-pathlink")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(overlay).toBeHidden();
+  await expect(page.locator(".tab")).toHaveCount(2);
+});
