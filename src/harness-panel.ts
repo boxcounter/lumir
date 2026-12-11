@@ -168,6 +168,8 @@ import {
   isImeKeydown,
 } from "./ime-keys";
 import type { ImeKeyGate } from "./ime-keys";
+import type { LinkMenuHandle } from "./link-menu";
+import { CLICK_JITTER_PX } from "./pointer-gesture";
 import type { SkillMenuState } from "./skill-menu";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
 import type { SkillSummary } from "./bindings/SkillSummary";
@@ -275,6 +277,9 @@ export interface HarnessBlockOpeners {
 export interface HarnessPanelDeps {
   shell: AppShell;
   editor: HarnessPanelEditor;
+  /** 链接菜单（change align-link-activation-dec11）：与编辑面共用同一个实例，harness 外链的普通点击 /
+   *  Enter / ⌥⏎ 弹它（只读面：无「编辑链接」项）。装配层创建并注入。 */
+  linkMenu: LinkMenuHandle;
   /**
    * 按 vault 键控的活动记录（change extend-harness-activity-across-vaults-nov23 design §3.1）：
    * 面板是它唯一的写者（发送 / 停止 / 终态 / 快照 / 视图复位），标题栏钮与 vault 切换器行
@@ -2221,6 +2226,8 @@ function createPathLinkEl(
   const el = document.createElement("button");
   el.type = "button";
   el.className = "lumir-hp-pathlink";
+  // 只读面的键盘路径（ADR 0010 第 4 条）：<button> 本就可聚焦，仍显式写出，不依赖元素类型的默认。
+  el.tabIndex = 0;
   el.textContent = text;
   el.title = text;
   // 焦点留在发起点击的 harness composer（change harness-path-link-keep-position-nov23）：路径
@@ -2283,11 +2290,75 @@ function createLinkEl(href: string): HTMLAnchorElement {
   el.className = "lumir-hp-link";
   el.href = href;
   el.title = href;
+  // 只读面的键盘路径（ADR 0010 第 4 条）：显式可聚焦，MUST NOT 依赖 WebKit「Tab 到链接」的系统设置。
+  el.tabIndex = 0;
+  // 手势表（activatable-elements「主动作与手势表」）：普通点击 / Enter / ⌥⏎ 弹链接菜单（无编辑项），
+  // ⌘-点击 / ⌘⏎ 直达既有外链打开命令，⌃-点击显式让开，⇧ / ⌥-点击与拖拽不激活。
+  // 抬起（click）时判定；按下只记位置——拖选文字也会派发 click，位移超过点击抖动即视为拖拽。
+  let press: { x: number; y: number } | null = null;
+  el.addEventListener("mousedown", (event) => {
+    press = { x: event.clientX, y: event.clientY };
+  });
   el.addEventListener("click", (event) => {
+    // 浏览器默认导航一律拦下（href 只作展示与 title）；⌃-点击同样拦——不依赖浏览器是否为它派发 click。
     event.preventDefault();
-    if (href !== "") openExternalUrl(href).catch(() => {});
+    const start = press;
+    press = null;
+    if (href === "" || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (start !== null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_JITTER_PX) return;
+    if (event.metaKey) openLinkDirect(href);
+    else openLinkMenu(el, href);
+  });
+  el.addEventListener("keydown", (event) => {
+    if (isImeKeydown(event) || event.ctrlKey || event.shiftKey || href === "") return;
+    if (event.key !== "Enter") return;
+    // Enter = 普通点击，⌥⏎ = link.actions（同一个菜单），⌘⏎ = ⌘-点击。preventDefault 同时让
+    // 窗口级键位分发器让路（其 link.follow / link.actions 只认编辑器光标，不该在这里再触发一次）。
+    if (event.metaKey && !event.altKey) {
+      event.preventDefault();
+      openLinkDirect(href);
+    } else if (!event.metaKey) {
+      event.preventDefault();
+      openLinkMenu(el, href);
+    }
   });
   return el;
+}
+
+/** 链接菜单的装配口（createHarnessPanel 注入；面板未创建时 null——纯渲染单测不点链接）。 */
+let linkMenuPort: LinkMenuHandle | null = null;
+/** 菜单主动关闭后元素已被重绘摘除时的焦点回落点（面板的输入框）。 */
+let linkMenuFallbackFocus: (() => void) | null = null;
+
+/** ⌘-点击 / ⌘⏎：直达打开，不经菜单（scheme 白名单在 Rust 侧判定，前端不自行判能不能开）。 */
+function openLinkDirect(href: string): void {
+  openExternalUrl(href).catch(() => {});
+}
+
+function openLinkMenu(el: HTMLElement, href: string): void {
+  const menu = linkMenuPort;
+  if (menu === null) return;
+  const rect = el.getClientRects()[0] ?? el.getBoundingClientRect();
+  menu.open({
+    target: href,
+    openKind: /^mailto:/i.test(href) ? "mail" : "browser",
+    anchor: { left: rect.left, top: rect.top, bottom: rect.bottom },
+    bounds: () => {
+      const r = (el.closest(".lumir-harness") ?? document.documentElement).getBoundingClientRect();
+      return {
+        left: Math.max(r.left, 0),
+        top: Math.max(r.top, 0),
+        right: Math.min(r.right, window.innerWidth),
+        bottom: Math.min(r.bottom, window.innerHeight),
+      };
+    },
+    open: () => openLinkDirect(href),
+    // 只读面没有「编辑链接」项。主动关闭后焦点回发起的元素；流式重绘已把它摘掉时落到输入框。
+    restoreFocus: () => {
+      if (el.isConnected) el.focus({ preventScroll: true });
+      else linkMenuFallbackFocus?.();
+    },
+  });
 }
 
 function renderInlineNode(
@@ -3827,6 +3898,8 @@ export function steerMarkAnchor(el: HTMLElement): HTMLElement | null {
 
 export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const { shell, editor } = deps;
+  linkMenuPort = deps.linkMenu;
+  linkMenuFallbackFocus = () => composerView.focus();
 
   // SVG 命名空间在模块层（`SVG_NS`）：块级全屏钮的四角框图标由模块层的渲染件建，
   // toggle 火花 / 发送钮两态 glyph / 工具 ✓ / 思考 chevron 与本函数共用同一份常量。

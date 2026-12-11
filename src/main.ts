@@ -109,6 +109,8 @@ import type { TreeMenuAction, TreeMenuTarget } from "./tree-menu";
 // M151：名字听不出归属的三块能力各自的模块（见各处装配点与模块头注释）。
 // link-follow（解析缓存 + 链接跟随）、tabs（标签栏 DOM）、bindings-panel（键位查看面板）。
 import { createLinkFollow } from "./link-follow";
+import { createLinkMenu } from "./link-menu";
+import { installModifierState } from "./modifier-state";
 import * as navHistory from "./nav-history";
 import type { NavPending } from "./nav-history";
 import { createTabs, visibleTabsOf } from "./tabs";
@@ -3579,8 +3581,30 @@ async function navigateHistory(direction: "back" | "forward"): Promise<void> {
   }
 }
 
+/**
+ * 复制链接（链接菜单的「复制链接」项，change align-link-activation-dec11）：与块复制、行号复制
+ * 同一条剪贴板通道（navigator.clipboard，零后端命令）与同一套反馈——成功 = success tone 的 D1179，
+ * 失败 = D155 加一条 console 线索（诊断事件名是 Rust 侧白名单，不借语义不符的既有名字），MUST NOT 静默。
+ */
+async function copyLinkTarget(target: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(target);
+    toast(t("D1179"), [], false, "success");
+  } catch (e) {
+    const reason = errorMessage(e);
+    console.warn(`lumir: 复制链接失败：${reason}`); // i18n-exempt: log
+    toast(t("D155", { reason }));
+  }
+}
+
+/** 链接菜单（编辑面与 harness 面板共用同一个实例：同一时刻只会有一个菜单在场）。 */
+const linkMenu = createLinkMenu({ copyText: (text) => void copyLinkTarget(text) });
+// 修饰键镜像（⌃ 按住时可激活元素撤手形，ADR 0010 第 1 条）。
+installModifierState(window);
+
 const linkFollow = createLinkFollow({
   editor,
+  linkMenu,
   // 手势 → 意图在 link-follow.ts 判定；dirty 退回新标签与文件树共用 openFromNavigation。
   openFile: async (path, kind, intent) => {
     await openFromNavigation(path, kind, intent);
@@ -3836,6 +3860,7 @@ function jumpPlanFor(
 
 const harnessPanel = createHarnessPanel({  shell,
   editor,
+  linkMenu,
   activity: vaultActivity,
   // 块级全屏（M634）：面板里的代码块 / 表格走既有两个单实例遮罩，来源记「面板」。
   blocks: harnessBlocks,
@@ -4337,6 +4362,8 @@ const commands: CommandRuntime = {
   // 浏览器、wikilink 走既有跳转链路；M145 补齐其余形态：相对路径 md 走应用内跳转、
   // vault 内非 md 交系统默认应用、纯锚点只提示。落在非链接处无操作（不假装有反馈）。
   "link.follow": () => linkFollow.followAt(editor.view.state.selection.main.head),
+  // ⌥⏎：对光标处的 ↗︎ 类链接弹出链接菜单；不命中时 commandGate 已让事件原样放行，走到这里必命中。
+  "link.actions": () => void linkFollow.menuAt(editor.view.state.selection.main.head),
   // 文档访问历史（change unify-document-navigation-dec06）：当前标签的 Back / Forward。
   "nav.back": () => void navigateHistory("back"),
   "nav.forward": () => void navigateHistory("forward"),
@@ -4499,6 +4526,12 @@ const keymapContext = {
       (command === "editor.cursor-up" || command === "editor.cursor-down") &&
       linkSuggestionIsOpen(editor.view) && (linkSuggestionIsSettling(editor.view) || isImeKeydown(event))
     ) return false;
+    // link.actions（change align-link-activation-dec11）：命中才消费——光标（选区 head）在外链 / vault
+    // 内资产上。焦点在编辑器之外的文本输入宿主（composer / 输入框）时不抢这个键：那里没有链接上下文。
+    if (command === "link.actions") {
+      if (!isEditorDomNode(event.target) && isTextEntryHost(event.target)) return false;
+      return linkFollow.hasMenuAt(editor.view.state.selection.main.head);
+    }
     if (command === "table.toggle-fullscreen") {
       return tableFullscreen.isOpen() || tableFullscreenTarget(editor.view) !== null;
     }

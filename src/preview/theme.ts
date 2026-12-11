@@ -825,6 +825,15 @@ export const livePreviewTheme = EditorView.theme({
     whiteSpace: "nowrap",
   },
   ".cm-lp-wikilink:hover": { textDecoration: "underline", textUnderlineOffset: "3px" },
+  // 外观如实（change align-link-activation-dec11，ADR 0010 第 1 条）：手形与 hover 只属于点击会动作
+  // 的元素。没有解析基准（vault 外只读文档 / 空工作区）的 wikilink 与应用内笔记 / 资产链接点了没有
+  // 任何动作（装饰层加 `-inert` 类，见 livePreview 的 wikilinkInert / linkClassFor）：药丸与链接色
+  // 是类别标识照留，手形与 hover 下划线撤下。按住 ⌃ 时 ⌃-点击让回系统、不激活——全部可激活元素同样
+  // 撤手形（`data-mod-ctrl` 由 src/modifier-state.ts 维护在根节点上）。
+  ".cm-lp-wikilink-inert": { cursor: "inherit" },
+  ".cm-lp-wikilink-inert:hover": { textDecoration: "none" },
+  [`:root[data-mod-ctrl] & .cm-lp-wikilink`]: { cursor: "inherit" },
+  [`:root[data-mod-ctrl] & .cm-lp-link`]: { cursor: "inherit" },
   [`:root[data-theme="eink"] & .cm-lp-wikilink`]: {
     backgroundColor: "transparent",
     padding: "0 var(--sp-1)",
@@ -855,6 +864,8 @@ export const livePreviewTheme = EditorView.theme({
   //（↗︎ 会离开本应用 / → 应用内跳转），括号与目标源码被 replace 隐藏（装饰不改文档，
   // ADR 0003 §3）。链接色沿用 wikilink 的 accent——设计基线是「朱红留给链接与错误态」。
   ".cm-lp-link": { color: "var(--accent)", cursor: "pointer" },
+  // 须排在 `.cm-lp-link` 之后（同优先级后者胜）：见上方 wikilink 一组的说明。
+  ".cm-lp-link-inert": { cursor: "inherit" },
   ".cm-lp-link-mark": {
     color: "var(--accent)",
     fontSize: "0.8em",

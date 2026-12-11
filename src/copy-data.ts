@@ -3335,6 +3335,16 @@ const COPY_TABLE = {
   D1166: { zh: "这次编辑会打乱表格结构，未执行", en: "Not applied: this edit would break the table structure" },
   D1167: { zh: "这个操作不能作用在选中的表格格子上，未执行", en: "Not applied: this action can't be applied to the selected table cells" },
   D1168: { zh: "格子里放不了图片，没有粘贴", en: "Not pasted: images can't go into table cells" },
+  D1173: { zh: "链接操作", en: "Link actions" },
+  D1174: { zh: "在浏览器打开", en: "Open in browser" },
+  D1175: { zh: "用邮件应用打开", en: "Open in Mail" },
+  D1176: { zh: "用默认应用打开", en: "Open with default app" },
+  D1177: { zh: "复制链接", en: "Copy link" },
+  D1178: { zh: "编辑链接", en: "Edit link" },
+  D1179: { zh: "已复制链接", en: "Copied link" },
+  D1180: { zh: "链接操作菜单", en: "Link actions menu" },
+  D1181: { zh: "⌥⏎ 对光标处（只读面取焦点所在）的外链或 vault 内资产弹出链接菜单；不在这类链接上时不消费按键。⌥ 在本仓是 Emacs 的 Meta，⌥⏎ 此前没有绑定；与 ⌘⏎（直达打开）互补：⌘⏎ 不经菜单，⌥⏎ 先看地址再决定", en: "⌥⏎ pops up the link menu for an external link or a vault asset at the caret (focus on read-only surfaces); the key is not consumed anywhere else. ⌥ is Emacs's Meta in this app and ⌥⏎ had no binding; it complements ⌘⏎ (open directly, no menu): ⌥⏎ lets you see the address first" },
+  D1182: { zh: "⌘-点击", en: "⌘-click" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
