@@ -174,6 +174,21 @@ test("点击折行后填满、保序、可读下限、文本逐字节不变；�
   expect(back.text).toBe(before.text);
 });
 
+test("宽窗口下保序有区分度：1728 宽时空余很多，列 A（离群格撑大的列）仍不得宽于列 B", async ({ page }) => {
+  // 视口 1200 时可用宽只有 1070，「把空余全给离群列」与保序实现的读数相近；1728 时空余近 300px，
+  // 把它们全给列 A（F3，Alex 最初担心的形态：列 A 近 1000px、宽于列 B）与 F1（约 601 / 997）才分得开。
+  await page.setViewportSize({ width: 1728, height: 900 });
+  await openDoc(page);
+  await openTable(page, "wide");
+  expect((await readWrap(page)).hasButton).toBe(true); // 自然宽约 1700 > 可用宽 1598：仍放不下
+  await wrapButton(page).click();
+  const r = await readWrap(page);
+  expect(Math.abs(r.tableWidth - r.capacity)).toBeLessThanOrEqual(1);
+  const [colA, colB] = r.columnWidths;
+  expect(colA).toBeLessThanOrEqual(colB + 1);
+  expect(colA).toBeLessThan(r.capacity * 0.5); // 不是「A 吃掉全部空余」：离群格最多折几行，A 不到一半
+});
+
 test("首列也折行；关闭折行后首列恢复不折行", async ({ page }) => {
   await openDoc(page);
   await openTable(page, "first");
