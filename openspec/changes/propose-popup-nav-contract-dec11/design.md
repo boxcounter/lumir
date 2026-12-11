@@ -114,12 +114,12 @@ export interface PopupEntry {
 
 ## 10. 与链接菜单的衔接
 
-`align-link-activation-dec11` 的链接菜单规格（该分支 `activatable-elements/spec.md:75`）与本合同一致，不需要改。两条链谁先实现都成立：本合同先落，链接菜单直接用 helper 并登记；链接菜单先落（手写导航），则本合同实现期把它迁入 helper——登记表门禁会逼出这一步。ADR 0010 的普查场景遍历的是「内容里可激活元素」，与本合同的「浮层」是两个正交的登记表，互不包含。
+链接菜单的 requirement 在未归档的 change `align-link-activation-dec11`（`openspec/changes/align-link-activation-dec11/specs/activatable-elements/spec.md`「链接菜单」）。本 change 不 MODIFIED 它，只在 ADDED 合同里把 `link-menu` 列为持焦列表类成员并写一条登记场景。该 requirement 的键与焦点口径已满足合同：`↑`/`↓` 与 `⌃N`/`⌃P` 移动、`Enter` 执行、`Esc`/`⌃G`/`Tab`/焦点离开关闭、`Esc` 经层栈、主动关闭回发起处；合同补充的是组合期让路、登记表与共用 helper。两个 change 无 requirement 重名，归档无硬依赖。实现顺序上谁后实现谁对齐：本合同先落，链接菜单直接用 helper 并登记；链接菜单先落（手写导航），本合同实现期把它迁入 helper，登记表门禁会逼出这一步。ADR 0010 的普查场景遍历的是「内容里可激活元素」，与本合同的「浮层」是两个正交的登记表，互不包含。
 
 ## 11. 已知边界
 
 - 组合期读数是合成事件，不是真实输入法；真机 WKWebView 的 `keyCode 229` 形态靠 `webkit-realua` project 与真机验收场景补。
-- 提示行是新像素：快速打开与 vault 切换器的元素级基线需要更新，先出新旧截图给 Alex（人肉裁决点）。
+- 提示行是新像素：快速打开与 vault 切换器的元素级基线需要更新；Alex 已预先授权，实现期直接更新，不再送他过目（仍核对含这些元素的整页基线，新旧截图留 `.local/`）。
 - 设置面板里没有自绘下拉（`settings-panel.ts` 中 `select` / `listbox` / `combobox` 零命中），不在合同范围。
 - 未实测的层栈成员（lightbox、quit-dialog、三个 hover 提示）由登记表单测枚举，矩阵场景实现期补开场函数。
 

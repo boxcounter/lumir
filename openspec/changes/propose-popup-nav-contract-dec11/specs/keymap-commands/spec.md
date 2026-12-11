@@ -9,7 +9,7 @@
 
 系统里所有**浮层**（打开后覆盖或贴靠在内容之上、由用户用键盘导航或关闭的层）SHALL 遵循同一份键盘合同，并 SHALL 各在**浮层登记表**（`src/popup-registry.ts`）有一条登记；登记名就是该层在窗口级 Escape 层栈里的 id。登记按形态分四类，类别决定下面哪些条款适用：
 
-- **持焦列表类**：打开即把焦点移进浮层、内含一个游标列表。当前成员：快速打开（`quick-open`）、键位面板（`bindings-panel`）、大纲（`toc`）、vault 切换器（`vault-switcher`）、标签右键菜单（`tab-menu`）、文件树右键菜单（`tree-menu`）、harness 的模型 / 思考程度浮层（`harness-sel-pop`）、权限浮层（`harness-perm-pop`）、会话浮层（`harness-sess-pop`）。链接菜单（`link-menu`，由 change `align-link-activation-dec11` 引入）实现时 MUST 按本类登记。
+- **持焦列表类**：打开即把焦点移进浮层、内含一个游标列表。当前成员：快速打开（`quick-open`）、键位面板（`bindings-panel`）、大纲（`toc`）、vault 切换器（`vault-switcher`）、标签右键菜单（`tab-menu`）、文件树右键菜单（`tree-menu`）、harness 的模型 / 思考程度浮层（`harness-sel-pop`）、权限浮层（`harness-perm-pop`）、会话浮层（`harness-sess-pop`）。链接菜单（`link-menu`）属本类：它的 requirement「链接菜单」（capability `activatable-elements`，由未归档的 change `align-link-activation-dec11` 引入）已写出同一套键与焦点口径（`↑` / `↓` 与 `⌃N` / `⌃P` 移动、`Enter` 执行、`Esc` / `⌃G` / `Tab` / 焦点离开关闭、主动关闭后焦点回发起处），满足本合同；它 MUST 登记在浮层登记表里，实现时 MUST 使用共用 helper，本合同不改写那条 requirement。
 - **候选类**：贴靠文本光标、焦点始终留在编辑器或 composer 的候选列表。当前成员：wikilink 候选（`link-suggest`）、harness 的 Skill 候选（`harness-skill-menu`）。
 - **非列表类**：输入条、面板、模态框、全屏遮罩、popover、hover 提示（`search`、`goto-line`、`settings-panel`、`content-width-popover`、`table-fullscreen`、`code-block-fullscreen`、`tree-confirm`、`lightbox`、`quit-dialog`、`harness-ctx-pop`、`harness-eff-hint`、`harness-withdraw-preview`）。只适用下文的「关闭」「焦点」「组合期」三节。
 - **pane 层**：harness 面板本体（`harness-panel`）。它登记在同一层栈里（无浮层时 `Esc` 收面板），但它不是浮层：MUST NOT 响应 `⌃G`。
@@ -37,7 +37,7 @@
 
 **组合期**：输入法组合期（`isComposing` 为真或 `keyCode === 229`）内，`↑` / `↓` / `⌃N` / `⌃P` / `Enter` / `Esc` / `⌃G`（以及浮层登记的 `Delete` / `Backspace`）MUST NOT 移动游标、MUST NOT 接受、MUST NOT 关闭浮层，也 MUST NOT 被消费（不 `preventDefault`）。该准入在共用 helper 里，对没有输入框的菜单同样生效，MUST NOT 以「菜单里不会有组合」为由省略。
 
-**键位提示**：持焦且带筛选输入框的列表类（`quick-open`、`bindings-panel`、`toc`、`vault-switcher`）SHALL 在浮层内常驻一行键位提示，覆盖该浮层实际消费的**全部**导航键（`↑↓`、`⌃N` / `⌃P`、`Enter`、`Esc`、`⌃G` 及该浮层自己的附加键），文案走文案表（zh / en）；新增就地键 SHALL 同步更新提示。右键菜单、harness 菜单类浮层与候选类不要求提示行，登记表里 `hint` 字段写 `exempt` 并注明理由。
+**键位提示**：持焦且带筛选输入框的列表类（`quick-open`、`bindings-panel`、`toc`、`vault-switcher`）SHALL 在浮层内常驻一行键位提示，覆盖该浮层实际消费的**全部**导航键（`↑↓`、`⌃N` / `⌃P`、`Enter`、`Esc`、`⌃G` 及该浮层自己的附加键），文案走文案表（zh / en），位置与大纲、键位面板既有的提示行同一口径（浮层内常驻一行）；新增就地键 SHALL 同步更新提示。右键菜单、harness 菜单类浮层与候选类不要求提示行，登记表里 `hint` 字段写 `exempt` 并注明理由。
 
 **共用实现与机器强制**：
 
@@ -49,9 +49,8 @@
 
 1. 候选类（`link-suggest`、`harness-skill-menu`）：`⌃N` / `⌃P` 在没有可用候选时归还 `editor.cursor-down` / `editor.cursor-up`（composer 里是既有的渲染行移动）；`Enter` / `Tab` 在没有可用候选时保持各自的原语义；焦点不进浮层。
 2. `bindings-panel`：`Enter` 展开详情而不是关闭面板；捕获等待态里 `⌃G` 作为待查询的键被捕获而不关闭（既有规格）；面板是模态，`Tab` 在面板内循环而不是离开。
-3. `harness-sel-pop` / `harness-perm-pop` / `harness-sess-pop`：`Enter` 执行当前项后浮层不自动关闭（既有裁决「选定不自动关」）。
-4. `vault-switcher`：切换成功后焦点由新 vault 的装载流程决定，不归还发起处。
-5. `search`、`settings-panel` 这类模态面板：`Tab` 在面板内循环，不触发「焦点离开即关闭」。
+3. `vault-switcher`：切换成功后焦点由新 vault 的装载流程决定，不归还发起处。
+4. `search`、`settings-panel` 这类模态面板：`Tab` 在面板内循环，不触发「焦点离开即关闭」。
 
 #### Scenario: ⌃N / ⌃P 与 ↑ / ↓ 在文件树右键菜单里完全等价并在到端钳制
 
@@ -97,6 +96,11 @@
 
 - **WHEN** 键位面板进入「捕获等待态」后按 `⌃G`
 - **THEN** `⌃G` 被当作待查询的键捕获、面板不关闭；退出捕获态后再按 `⌃G` 关闭面板
+
+#### Scenario: 链接菜单按合同登记
+
+- **WHEN** 链接菜单（`activatable-elements`「链接菜单」requirement）实现并接入
+- **THEN** 登记表里有 `link-menu` 一条（持焦列表类），模块使用共用 helper、没有手写 `Ctrl-N` / `Ctrl-P`；矩阵场景对它与其他持焦列表类跑同一组断言（含 `⌃G` 关闭、组合期让路、焦点离开即关闭），`hint` 为带理由的 `exempt`
 
 #### Scenario: 登记表对账——新浮层漏登记或不用 helper 即判红
 

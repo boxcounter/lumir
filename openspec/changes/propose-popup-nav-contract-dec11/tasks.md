@@ -6,7 +6,7 @@
 
 - [ ] 1.1 新增 `src/popup-nav.ts`：`popupNavIntent`、`moveCursor`、`bindPopupNav`（design §3）；组合期准入调 `src/ime-keys.ts` 的 `isImeKeydown`，不另写
 - [ ] 1.2 `tests/unit/popup-nav.test.ts`：`popupNavIntent` 的 键 × 修饰 × 组合期 表驱动（含 `⌃⇧N`、`⌘N`、`⌥↓` 不命中，`isComposing` 与 `keyCode 229` 都返回 null）；`moveCursor` 的 长度 × 位置 × enabled 属性矩阵（到端钳制、空列表 -1、被禁用项跳过、全禁用）；对每条判据做反向必红（把钳制改成环绕、去掉组合期判断，对应用例必须判红）
-- [ ] 1.3 `src/popup-registry.ts`：登记表按 design §8 的形状，登记当前 24 个层栈 id 与 `link-menu` 占位说明（链接菜单未实现，只在注释里记，不登记）
+- [ ] 1.3 `src/popup-registry.ts`：登记表按 design §8 的形状，登记当前 24 个层栈 id；`link-menu` 是合同覆盖的成员，登记在链接菜单落地的那个提交里（登记表单测的「源码 id ⇄ 登记」对账本来就逼出这一步）
 
 ## 2. ⌃G 与层栈（src/escape-router.ts）
 
@@ -30,15 +30,15 @@
 
 ## 4. harness 菜单类浮层的键盘游标（design §6）
 
-- [ ] 4.1 模型 / 思考程度浮层：打开后焦点进当前项，`↑↓`/`⌃N`/`⌃P` 移动 DOM 焦点，`Enter` 触发项、不自动关；项 `tabIndex = -1`
+- [ ] 4.1 模型 / 思考程度浮层（Alex 2026-12-11 已采纳补键盘游标）：打开后焦点进当前项，`↑↓`/`⌃N`/`⌃P` 移动 DOM 焦点，`Enter` 触发项、不自动关；项 `tabIndex = -1`
 - [ ] 4.2 权限浮层：同上
 - [ ] 4.3 会话浮层：游标只在「恢复」钮上，删除钮不入序列
 - [ ] 4.4 `focusout`（`relatedTarget` 为浮层外节点）被动关闭；`relatedTarget === null` 不关；回扫「点选后重建 → 再按 ↓」与既有重建保焦场景
 
-## 5. 键位提示（新像素，基线更新先送 Alex）
+## 5. 键位提示（新像素，元素级基线更新已获 Alex 预先授权）
 
 - [ ] 5.1 大纲提示（D86）补 `⌃G`；键位面板提示补 `⌃N`/`⌃P`；快速打开与 vault 切换器新增提示行；文案进 `文案-Copy.md`（zh / en），提示文本由登记表 `keys` 生成
-- [ ] 5.2 视觉基线：先把新旧元素级截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/popup-nav-baselines/` 并停下报告，等 Alex 过目后再 `--update`，不得自行执行；用 `git log -1 -- <png>` 核对含这些元素的整页基线是否一并更新
+- [ ] 5.2 视觉基线：快速打开与 vault 切换器的提示行引起的元素级基线更新，Alex 2026-12-11 已预先授权，直接 `--update`（只更新这两处引起变化的基线，其余基线被动即视为回归，修实现）；新旧截图放到 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/popup-nav-baselines/` 留证；用 `git log -1 -- <png>` 核对含这些元素的整页基线是否一并更新
 
 ## 6. 登记表门禁
 
@@ -50,7 +50,7 @@
 
 - [ ] 7.1 `docs/specs/selector-contract.md` 适用面说明与 C7 补指向统一导航合同的一句；`REVIEW.md`「同一语义两处真源」条补本次现场（8 份移动实现）
 - [ ] 7.2 真机验收：新增场景（标签菜单 `⌃G`、权限浮层 `↓` + `Enter`、harness 里 `⌃G` 不收面板、大纲 `⌃G`），并回扫 `scripts/acceptance/scenarios/13-toc.md` 与涉及右键菜单、vault 切换的既有场景；证据落 `.local/acceptance/...`
-- [ ] 7.3 与 `align-link-activation-dec11` 的先后：若链接菜单先实现，把它迁入 helper 并登记；若本 change 先，链接菜单实现时按本合同登记（门禁强制）
+- [ ] 7.3 与 `align-link-activation-dec11` 的衔接（两个 change 归档无硬依赖）：若链接菜单先实现，把它迁入 helper 并登记 `link-menu`；若本 change 先，链接菜单实现时按本合同登记（登记表门禁强制，登记表里 `link-menu` 条目随链接菜单落地时加入）
 
 ## 8. 验证
 
