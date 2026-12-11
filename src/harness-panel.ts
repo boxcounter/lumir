@@ -5428,7 +5428,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         }
         imageThumbCache.putFailure(name);
         applyImageThumb(name, null, thumb, onImgLoad);
-        deps.toast(t("D446", { reason: errorMessage(e) }));
+        // 缩略图读取是后端命令（harness_read_image）失败 → error 语气（change add-eink-error-markers-dec11）。
+        deps.toast(t("D446", { reason: errorMessage(e) }), "error");
       });
   }
 

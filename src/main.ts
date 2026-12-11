@@ -1768,7 +1768,7 @@ async function copyPathLine(path: string | undefined, line: number): Promise<voi
 // 设置与 modeline 共用同一运行期栏宽；range 只记录各自手势起点，不复制当前值。
 function commitContentWidth(width: number): void {
   configSetUiValue("content_width", width).catch((e: unknown) => {
-    toast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
+    errorToast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
     logEvent("config_warning", { source: "content-width", message: errorMessage(e) });
   });
 }
@@ -1837,7 +1837,7 @@ createSidebarDrag({
   setWidth: (width) => setSidebarWidth(width),
   onCommit(width) {
     configSetUiValue("sidebar_width", width).catch((e: unknown) => {
-      toast(SIDEBAR_SAVE_FAILED_TEXT(errorMessage(e)));
+      errorToast(SIDEBAR_SAVE_FAILED_TEXT(errorMessage(e)));
       logEvent("config_warning", { source: "sidebar-width", message: errorMessage(e) });
     });
   },
@@ -2020,9 +2020,10 @@ function toast(
   return showToast(toastOwnerMount(), text, actions, sticky, tone, onDismiss);
 }
 
-/** 失败出口的提示条（change add-eink-error-markers-dec11，tasks 4.2 归类规则）：后端错误信封经
- *  `errorText` 渲染的文本走 error 语气（✕ + 竖条 + 关闭钮，8 秒）。前端本地判定的轻提示 MUST NOT
- *  走这里——它们保持原语气与原停留。 */
+/** 失败出口的提示条（change add-eink-error-markers-dec11，tasks 4.2 归类规则）：**后端失败**（命令
+ *  reject / 错误信封，无论经 `errorText` 取文案表还是经 `errorMessage` 套模板）走 error 语气（✕ +
+ *  竖条 + 关闭钮，8 秒）。前端本地判定的一次性轻提示（含浏览器剪贴板失败）MUST NOT 走这里——
+ *  它们保持原语气与原停留。 */
 function errorToast(text: string): HTMLElement {
   return toast(text, [], false, "error");
 }
@@ -3023,7 +3024,7 @@ async function revealInFinder(rel: string): Promise<void> {
   try {
     await fsRevealInFinder(rel);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
   }
 }
 
@@ -3037,7 +3038,7 @@ async function trashEntry(rel: string): Promise<void> {
   try {
     await fsTrashEntry(rel);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
   }
 }
 
@@ -3059,7 +3060,7 @@ async function moveTreeEntry(from: string, to: string): Promise<void> {
   } catch (e) {
     cancelEcho();
     tree.endMoveEntry(false);
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
     return;
   }
   for (const remap of editor.remapSessionPaths(from, moved)) {
@@ -3176,7 +3177,8 @@ const readingPositions = createReadingPositionStore({
   // 枚举结果不再是 vault 内文件的全集——被 vault 自己的忽略声明挡住的惰性文件在树里可见、
   // 可打开，却永不进枚举，它们的阅读位置 MUST NOT 每次装载都被剪掉。
   pathsExist: (paths) => fsPathsExist(paths),
-  warn: (text) => toast(text),
+  // `warn` 只收阅读位置写回的 IPC 失败（reading-position.ts 的唯一调用点）→ error 语气。
+  warn: (text) => errorToast(text),
 });
 
 // 捕获侧的信号源：滚动容器一滚就通知（同步派发，防抖在 store 里）。订阅一次、挂全局——全应用
@@ -3831,7 +3833,7 @@ function cycleTheme(): void {
   invalidateMermaidTheme();
   editor.refreshPreview();
   configSetUiValue("theme", next).catch((e: unknown) => {
-    toast(THEME_SAVE_FAILED_TEXT(errorMessage(e)));
+    errorToast(THEME_SAVE_FAILED_TEXT(errorMessage(e)));
     // 诊断出口复用既有的 config_warning（用 source 区分成因）——不为一条失败新造事件名，
     // 事件名与字段白名单的单一来源是 src-tauri/src/logging.rs。
     logEvent("config_warning", { source: "theme", message: errorMessage(e) });
@@ -3879,7 +3881,7 @@ function cycleLanguage(): void {
   const next = nextLanguage(currentLanguage(document.documentElement));
   applyLanguage(next);
   configSetUiValue("language", next).catch((e: unknown) => {
-    toast(t("D319", { reason: errorMessage(e) }));
+    errorToast(t("D319", { reason: errorMessage(e) }));
     logEvent("config_warning", { source: "language", message: errorMessage(e) });
   });
 }
@@ -3931,7 +3933,7 @@ function toggleLineNumbers(): void {
   const next = nextLineNumbers(currentLineNumbers(document.documentElement));
   applyLineNumbers(next === "on");
   configSetUiValue("line_numbers", next).catch((e: unknown) => {
-    toast(LINE_NUMBERS_SAVE_FAILED_TEXT(errorMessage(e)));
+    errorToast(LINE_NUMBERS_SAVE_FAILED_TEXT(errorMessage(e)));
     // 诊断出口复用既有的 config_warning（用 source 区分成因），不为一条失败新造事件名。
     logEvent("config_warning", { source: "line-numbers", message: errorMessage(e) });
   });
@@ -5152,7 +5154,7 @@ async function requestRelocate(
   try {
     picked = await vaultOpen(false);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
     return;
   }
   if (picked === null) return; // 取消：上下文不变
@@ -5171,7 +5173,7 @@ async function requestRelocate(
   try {
     await vaultRemap(row.id, picked.root);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
     return;
   }
   if (previousRoot !== null) vaultActivity.drop(previousRoot);
@@ -5200,7 +5202,7 @@ function pickVault(forceNew = false): void {
     .catch((e) => {
       // 已有 vault 时打开失败（如改选了一个不可读目录）不得把既有树抹成
       // 空态——空态只属于"尚无 vault"的启动路径；此处仅浮条提示。
-      if (vaultLoaded) toast(errorMessage(e));
+      if (vaultLoaded) errorToast(errorMessage(e));
       else tree.showEmpty(errorMessage(e));
     });
 }
@@ -5232,7 +5234,7 @@ tree = createFileTree(shell.treeMount, {
     try {
       return await fsScanDir(path);
     } catch (e) {
-      toast(errorMessage(e));
+      errorToast(errorMessage(e));
       throw e;
     }
   },
