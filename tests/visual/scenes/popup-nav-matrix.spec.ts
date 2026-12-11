@@ -220,6 +220,23 @@ for (const entry of POPUP_REGISTRY) {
       });
     }
 
+    if (entry.id === "bindings-panel") {
+      // 评审 r1 P3-5：合同写的是「Esc ≡ ⌃G」，键位面板的 Esc 逐级（清捕获 → 清查询 → 关面板），⌃G 必须同一实现、同样逐级。
+      test("[list] bindings-panel：Esc 与 ⌃G 同样逐级——先清查询，再关面板", async ({ page }) => {
+        for (const key of ["Escape", "Control+g"]) {
+          await opener.prepare(page);
+          await opener.open(page);
+          await page.keyboard.type("zzq");
+          await expect(page.locator(".lumir-bindings-overlay input").first()).toHaveValue("zzq");
+          await page.keyboard.press(key);
+          await expect(page.locator(".lumir-bindings-overlay input").first(), `${key} 第一下只清查询`).toHaveValue("");
+          expect(await isOpen(page, opener), `${key} 第一下面板仍开着`).toBe(true);
+          await page.keyboard.press(key);
+          await expect.poll(() => isOpen(page, opener), { message: `${key} 第二下关闭面板` }).toBe(false);
+        }
+      });
+    }
+
     if (entry.hint?.mode === "row") {
       const hint = entry.hint;
       test(`[list] ${entry.id}：键位提示行覆盖登记的 keys`, async ({ page }) => {

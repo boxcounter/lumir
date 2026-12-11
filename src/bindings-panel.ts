@@ -48,7 +48,7 @@ import {
 } from "./keys";
 import type { CommandId, KeyBinding, KeyScope } from "./keys";
 import { t, onRelabel, interpolate } from "./copy";
-import { escapeDisposition, escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { escapeDisposition, escapeRouter, isCloseKey, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { isImeKeydown } from "./ime-keys";
 import { moveCursor, popupNavIntent } from "./popup-nav";
 import type { CopyKey } from "./copy-data";
@@ -841,8 +841,10 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
     //    `close` = 无修饰裸 Escape → M715 三段级联（清捕获 / 清查询 / 关面板，级联本身不关层）；
     //    `swallow` = 带修饰键 → 只消费默认行为、不级联；**已捕获态例外**：带修饰的组合按 M715
     //    design §3.3 走「重新捕获」（捕获本身不关层），因此放行到下面的 chord 分支。
+    //    ⌃G ≡ Esc（统一导航合同，评审 r1 P3-5）：⌃G 走**同一段级联**（`isCloseKey` 把两者并成一个判据），
+    //    不再「一次直接关面板」。捕获等待态里 ⌃G 是待查询的键，早在上面的 handleCaptureKey 消费了（登记的例外）。
     const disposition = escapeDisposition(event);
-    if (disposition === "close") {
+    if (disposition === "close" || isCloseKey(event)) {
       event.preventDefault();
       if (capture.kind === "captured") clearCaptured();
       else if (query !== "") clearQuery();
@@ -856,9 +858,6 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
     const token = keyToken(event);
     if (token === null) return;
 
-    // ⌃G ≡ Esc：同一层栈、同一关闭函数（统一导航合同）。到这里栈顶只可能是本面板（别的层在上面时 ② 已经
-    // 处理）；捕获等待态里 ⌃G 是待查询的键，早在上面的 handleCaptureKey 消费了（登记的例外）。
-    if (escapeRouter.handle(event)) return;
     // 导航意图（↑↓ ≡ ⌃N/⌃P、Enter）归共用 helper（含组合期准入；本文件不再手写 Ctrl-N / Ctrl-P）。
     const navIntent = popupNavIntent(event);
     // 当前 app.describe-bindings 的生效键（默认 ⌘/，可被 [keys] 重绑）：交给分发器执行同一条

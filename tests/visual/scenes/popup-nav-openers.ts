@@ -91,7 +91,8 @@ async function harnessStubs(page: Page): Promise<void> {
         }
         const result = await invoke(cmd, args);
         if (cmd === "config_get" && result?.config) {
-          result.config.harness = { provider: "mock", providers, permissions: { allow: [], deny: [] }, loop_max: 8, warn_ctx_pct: 85, auto_compact: true };
+          // provider 取清单里真实存在的一项：合并浮层打开即把焦点放进「当前项」，当前 provider 必须在清单里。
+          result.config.harness = { provider: Object.keys(providers)[0], providers, permissions: { allow: [], deny: [] }, loop_max: 8, warn_ctx_pct: 85, auto_compact: true };
         }
         return result;
       };
