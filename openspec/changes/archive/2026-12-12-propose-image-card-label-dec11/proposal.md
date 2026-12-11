@@ -79,7 +79,7 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 |---|---|---|
 | implemented | 是（合并 `e5738204`；分支 `impl-image-card-label-dec11`：实现面评审 r1-delta clean 绑 `3329fb21`） | 实现 `7d41f8d9`…`7808775b`；评审文件 `.local/reviews/dogfood-dec11/review-image-card-r1-delta.md` |
 | released | 否：本批不打包 | — |
-| machine PASS | 是（quick 14/14 + visual 16/16，评审 tip `3329fb21`） | gate quick `GATE RESULT: 14/14 PASS（SKIP 0）` exit 0；gate visual `GATE RESULT: 16/16 PASS（SKIP 0）` exit 0（实现者报；reviewer 复跑单测 2486 pass / 结构层 27 条 / 像素层 17 条全过） |
+| machine PASS | 是（quick 15/15 + visual 16/16） | gate quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（归档后 master 复跑，`CARGO_TARGET_DIR=/tmp/lumir-target-archivist`；评审 tip 时实现者报 14/14，合并 master 后 quick 增 IME settle 负载复核自测一项）；gate visual `GATE RESULT: 16/16 PASS（SKIP 0）` exit 0（评审 tip `3329fb21`，实现者报；reviewer 复跑单测 2486 pass / 结构层 27 条 / 像素层 17 条全过） |
 | native PASS | 是：127 / 128 / 129 / 135 / 138 / 148 / 222 / 720 / 911 / 920 全 PASS（234 断言） | `.local/acceptance/2026-12-11/`（各场景 `status.txt` = PASS，索引 `summary.md`） |
 | archived | 是（归档提交 `6e904d98`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 41 段 / 0 丢段），读数见「归档后」 |
 
@@ -99,4 +99,5 @@ Alex 2026-12-11 对备忘 02 的裁决（经编排方转述，下列各点为转
 - 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
 - `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-propose-image-card-label-dec11：2 条 MODIFIED，对比 41 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
 - 合并 master 的 D 编号重编号：合并 master（table-selection 已占 `src/copy-data.ts` / `文案-Copy.md` 的 D1156–D1168）时，本 change 的 `×` 钮读屏名条目从 D1156 机械重编号为 D1169（语义「移除图片 / Remove image」逐字不变），`文案-Copy.md` 编号规则当前末位同步 D1168 → D1169 并补 D1169 沿革；`tests/visual/scenes/m454-composer-image-mention.spec.ts:154` 注释 D1156 → D1169。漂移门禁 `node tests/unit/run.mjs` 2587 pass / 0 fail 复核通过。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。跑批时发现主仓 `scripts/acceptance/run.mjs` 被外部会话误删（工作区未暂存删除，git 历史里该文件从未被任何提交删除），`git restore scripts/acceptance/run.mjs` 恢复后复跑全绿。
 - 新建 capability Purpose 核对：不适用（只改既有 `harness`，无新建 living spec）。
