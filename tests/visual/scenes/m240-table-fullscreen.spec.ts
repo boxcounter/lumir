@@ -760,16 +760,22 @@ test("6.6 快照里的图片单击打开放大层（叠在遮罩之上），Esc 
   await expect(overlay(page)).toBeHidden();
 });
 
-test("6.7 选中文本的拖拽不激活链接", async ({ page }) => {
+test("6.7 起止都在链接文字内的拖拽（位移超过点击抖动）不激活链接", async ({ page }) => {
   await openLinksDoc(page);
   await openLinksOverlay(page);
   const link = snap(page).locator(".cm-lp-link", { hasText: "外链" });
   const box = (await link.boundingBox())!;
+  // 起止都落在链接文字内（mouseup 与 mousedown 同一元素 ⇒ 浏览器照常派发 click），位移明显超过点击抖动：
+  // 区分「拖拽」与「点击」的只有位移 / 选区判据，而不是「click 落在了别的元素上」。
+  expect(box.width).toBeGreaterThan(14);
   await page.mouse.move(box.x + 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width + 40, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
   await expect(linkMenu(page)).toHaveCount(0);
   expect(await openedUrls(page)).toEqual([]);
   await expect(overlay(page)).toBeVisible();
+  // 正观测：同一个链接原地点击（无位移）确实会弹菜单——上面的「没弹」不是链接本身点不动。
+  await link.click();
+  await expect(linkMenu(page)).toBeVisible();
 });
