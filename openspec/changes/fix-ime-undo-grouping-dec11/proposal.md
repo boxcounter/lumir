@@ -17,7 +17,7 @@ Alex 2026-12-11 裁决「修」此 master 缺陷。评审 r1 否掉「复用矩�
 1. **撤销 / 重做跳过空步**（`keymap-commands`「撤销与重做」MODIFIED）：撤销 / 重做命令遇到「应用后不改变文档」的历史条目（空 ChangeSet）时继续弹下一条，直到真正改变文档或栈耗尽。每次 ⌘Z / ⌘⇧Z 必有可见变化，MUST NOT 出现空步；纯选区条目仍不可撤（与原生 macOS 一致）。作用于 md 与 code 两种模式，每击零开销（只在 ⌘Z / ⌘⇧Z 时执行）。这一条直接消掉 E，也消掉取消后 ⌘⇧Z 的空步。
 2. **组合不并入无关步骤**（`editor-live-preview` ADDED）：组合首拍若以精确 `input.type.compose`（无 `.start`）到达，改标为 `.start`，由 329fda90 规则另起事件，不再被 L507 并入早于本次组合的无关步骤。改标只作用于「本次组合还没有任何 `.start` 回读」的那一拍，并保留原事务的 effects / annotations。
 3. **非空选区上组合后取消恢复被替换文本**（`editor-live-preview` ADDED，⚠ 裁决点，见下）：选中一个词再打拼音、按 Esc 取消时，文档与选区回到组合前（词恢复）。判据按**结果**判（结算后的文档等于组合前删去被替换区间、且无插入），不用「组合净改动为空」、也不用 `compositionend.data`。
-4. **中文之后紧接拉丁键入的分组**（`editor-live-preview` ADDED）：按原生 macOS（TextEdit）连续键入 coalescing 口径——窗口内、位置相邻时并组为一步，有光标移动 / 选区变化打断时为两步。
+4. **中文之后紧接拉丁键入的分组**（`editor-live-preview` ADDED）：与现状相同，以原生 macOS TextEdit 对照为准（不写死「并组为一步」）。
 5. **不经组合的整句插入**（`editor-live-preview` ADDED）：`insertText` / `insertReplacementText`（听写、Chatterfly 整句上屏）是一个撤销步，不开启组合会话，分组与现状相同。
 
 **不再复用** `propose-table-selection-shape-dec09` 的会话机制（session / joinToEvent / settle / marker），也不在 compositionstart 派发任何事务。
@@ -36,9 +36,11 @@ Alex 2026-12-11 裁决「修」此 master 缺陷。评审 r1 否掉「复用矩�
 - 关联约束：ADR 0002（history 扩展、性能合同——命令层方案对每次按键零开销）；ADR 0003 §3（不改写源文件）。
 - 依赖：**无代码依赖**（不复用 table-selection change 的 session / joinToEvent / settle；F 改标只依赖 master 已有的 329fda90 `joinToEvent`，`src/editor.ts:2674-2677`，不改写）。有一条**语义交叠**：F 改标与矩形会话（`imeCollapseSession`，`src/ime-collapse-session.ts`）对精确 `input.type.compose` 的处理交叠，改标在矩形会话活跃时 MUST 不生效，无论哪一个 change 后合并、后合并方负责补一条两者共存的单测。另有 `composition-settle.ts` 的 consumer 类型联合是文件级接触点（见 design.md §9）。
 
-## 待 Alex 裁决
+## 节点 1：提案评审（2026-12-11 已裁决）
 
-**裁决点：选区替换后取消，被替换的文本恢复与否**（产品取舍，偏离 WKWebView 现状，须 Alex 定）：
+Alex 原话：「修。」（2026-12-11 12:58，立项修 master 上打中文后撤回多出空步的问题）；裁决点选「A。」（2026-12-11 18:00 前后，取消时恢复被替换的词）。方案要点（命令层跳过空步、首拍改标、取消恢复的机制与代价、兜底与重做语义）已由 lead 向 Alex 讲解；独立评审 r1 → r1-delta → r1-delta2 clean（`ready-for-alex: yes`）。依 AGENTS.md「已裁决事项不等开工口令」，实现排在 `propose-table-selection-shape-dec09` 归档之后。
+
+**裁决点：选区替换后取消，被替换的文本恢复与否**（产品取舍，偏离 WKWebView 现状；**已裁决：A**）：
 
 - 现象：选中一个词 → 打拼音 → 按 Esc 取消。WKWebView 现状（评审 r1 探针）是词被删掉、算一个撤销步；本 change 的目标行为是「取消 = 文档回到组合前（词恢复）」。原生 macOS 编辑器在这种情况下恢复与否**未经实测验证**（属经验推测）。
 - 选项 A（推荐，若 TextEdit 实测恢复则采纳）：取消时恢复被替换的词——`editor-live-preview` 增量按「取消 = 文档回到组合前」写（spec 已标 ⚠ 裁决点）。
