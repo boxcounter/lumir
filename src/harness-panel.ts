@@ -278,8 +278,9 @@ export interface HarnessPanelDeps {
   shell: AppShell;
   editor: HarnessPanelEditor;
   /** 链接菜单（change align-link-activation-dec11）：与编辑面共用同一个实例，harness 外链的普通点击 /
-   *  Enter / ⌥⏎ 弹它（只读面：无「编辑链接」项）。装配层创建并注入。 */
-  linkMenu: LinkMenuHandle;
+   *  Enter / ⌥⏎ 弹它（只读面：无「编辑链接」项）。装配层创建并注入；未注入时链接照常渲染、
+   *  普通点击无动作——与上面 `blocks` / `openImage` 的「opener 未接线」同口径。 */
+  linkMenu?: LinkMenuHandle;
   /**
    * 按 vault 键控的活动记录（change extend-harness-activity-across-vaults-nov23 design §3.1）：
    * 面板是它唯一的写者（发送 / 停止 / 终态 / 快照 / 视图复位），标题栏钮与 vault 切换器行
@@ -3898,7 +3899,7 @@ export function steerMarkAnchor(el: HTMLElement): HTMLElement | null {
 
 export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const { shell, editor } = deps;
-  linkMenuPort = deps.linkMenu;
+  linkMenuPort = deps.linkMenu ?? null;
   linkMenuFallbackFocus = () => composerView.focus();
 
   // SVG 命名空间在模块层（`SVG_NS`）：块级全屏钮的四角框图标由模块层的渲染件建，
