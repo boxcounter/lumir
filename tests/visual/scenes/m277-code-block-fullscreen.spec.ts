@@ -126,6 +126,9 @@ function overlayReading(page: Page) {
       panelClientWidth: panel?.clientWidth ?? 0,
       panelScrollWidth: panel?.scrollWidth ?? 0,
       panelScrollLeft: panel?.scrollLeft ?? 0,
+      panelScrollTop: panel?.scrollTop ?? 0,
+      panelClientHeight: panel?.clientHeight ?? 0,
+      panelScrollHeight: panel?.scrollHeight ?? 0,
       focusedInside: el !== undefined && el.contains(document.activeElement),
     };
   });
@@ -381,48 +384,69 @@ test("5.5 折行两口径：不折行时浮层横向可滚，折行时不出现�
   expect(await page.locator(".lumir-codeblock-fs-trigger").count()).toBe(3);
 });
 
-test("5.5c 代码块接代码块：每次打开的初始滚动位置为原点（滚动原点不变量）", async ({ page }) => {
-  // 两块同宽、含超长行的代码块（合成 fixture）：A 滚到中间关掉，再开 B，B 必须从最左开始。
-  const TWO_BLOCK_SOURCE = [
-    "# 滚动原点探针",
-    "",
-    "## 代码块 A",
-    "",
-    "```text",
-    "alpha-a " + "A".repeat(160),
-    "beta-a " + "B".repeat(60),
-    "```",
-    "",
-    "## 代码块 B",
+test("5.5c 每次打开的初始滚动位置为原点（另一块 × 同一块，横纵两轴）", async ({ page }) => {
+  // 两块各 150 行、每行超长的代码块（合成 fixture，纵横都溢出）：滚到非原点关掉，再开（另一块 / 同一块），
+  // 横向与纵向都必须回到原点。
+  const longLine = (c: string) => `${c} `.repeat(30) + c;
+  const codeBlock = (tag: string) => [
+    `## 代码块 ${tag}`,
     "",
     "```text",
-    "alpha-b " + "C".repeat(160),
-    "beta-b " + "D".repeat(60),
+    ...Array.from({ length: 150 }, (_, i) => (i === 0 ? `alpha-${tag.toLowerCase()}` : `line-${tag.toLowerCase()}-${String(i).padStart(3, "0")}`) + " " + "Z".repeat(160)),
     "```",
-  ].join("\n");
+  ];
+  const FIXTURE = ["# 滚动原点探针", "", ...codeBlock("A"), "", ...codeBlock("B")].join("\n");
 
-  await openDoc(page, { code: TWO_BLOCK_SOURCE, slots: 2 });
+  await openDoc(page, { code: FIXTURE, slots: 1 });
 
-  // 代码块 A：滚到中间（scrollLeft 钳到最大可滚值）。
-  await caretAt(page, "alpha-a", 1);
-  await page.keyboard.press(TRIGGER_PRESS);
-  await expect(overlay(page)).toBeVisible();
-  const a = await overlayReading(page);
-  expect(a.panelScrollLeft).toBe(0);
-  expect(a.panelScrollWidth).toBeGreaterThan(a.panelClientWidth);
-  await page.evaluate(() => {
-    (document.querySelector(".lumir-codeblock-fs-panel") as HTMLElement).scrollLeft = 400;
+  const openAt = async (needle: string) => {
+    await caretAt(page, needle, 1);
+    await page.keyboard.press(TRIGGER_PRESS);
+    return overlayReading(page);
+  };
+  const scrollToText = (needle: string) => page.evaluate((n) => {
+    const el = document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } };
+    const view = el.cmTile.root.view;
+    const pos = view.state.doc.toString().indexOf(n);
+    const block = view.lineBlockAt(pos);
+    const scroller = document.querySelector(".cm-scroller") as HTMLElement;
+    if (block && scroller) scroller.scrollTop = Math.max(0, block.top - 40);
+  }, needle);
+  const scrollBoth = () => page.evaluate(() => {
+    const panel = document.querySelector(".lumir-codeblock-fs-panel") as HTMLElement;
+    panel.scrollLeft = 400; // 滚到最右端（被钳到最大可滚值）
+    panel.scrollTop = 300; // 滚到最下方（被钳到最大可滚值）
   });
-  expect((await overlayReading(page)).panelScrollLeft).toBeGreaterThan(0);
-  await page.keyboard.press("Escape");
 
-  // 代码块 B：打开时的初始滚动位置必须为原点（代码块接代码块，正是旧场景漏掉的情况）。
-  await caretAt(page, "alpha-b", 1);
-  await page.keyboard.press(TRIGGER_PRESS);
-  await expect(overlay(page)).toBeVisible();
-  const b = await overlayReading(page);
+  // 另一块：A 滚到非原点 → 开 B。
+  const a = await openAt("alpha-a");
+  expect(a.panelScrollLeft).toBe(0);
+  expect(a.panelScrollTop).toBe(0);
+  expect(a.panelScrollWidth).toBeGreaterThan(a.panelClientWidth);
+  expect(a.panelScrollHeight).toBeGreaterThan(a.panelClientHeight);
+  await scrollBoth();
+  const aScrolled = await overlayReading(page);
+  expect(aScrolled.panelScrollLeft).toBeGreaterThan(0);
+  expect(aScrolled.panelScrollTop).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  // B 在视口之外（150 行块 A 之后），先滚过去让 B 进入发现范围再打开。
+  await scrollToText("alpha-b");
+  await expect(page.locator(".cm-lp-codeblock-slot", { hasText: "alpha-b" })).toBeVisible({ timeout: 5000 });
+  const b = await openAt("alpha-b");
   expect(b.panelScrollWidth).toBeGreaterThan(b.panelClientWidth);
+  expect(b.panelScrollHeight).toBeGreaterThan(b.panelClientHeight);
   expect(b.panelScrollLeft).toBe(0);
+  expect(b.panelScrollTop).toBe(0);
+
+  // 同一块：B 滚到非原点 → 重开 B。
+  await scrollBoth();
+  const bScrolled = await overlayReading(page);
+  expect(bScrolled.panelScrollLeft).toBeGreaterThan(0);
+  expect(bScrolled.panelScrollTop).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  const bReopened = await openAt("alpha-b");
+  expect(bReopened.panelScrollLeft).toBe(0);
+  expect(bReopened.panelScrollTop).toBe(0);
 });
 
 test("M298 触发钮自身 hover：eink 档在 --sel 明度带之上再叠一层 --hover", async ({ page }) => {

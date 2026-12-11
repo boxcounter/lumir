@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：346
-- 验收项（不同 item 编号）：311
-- 分档：core 39 / full 297 / bundle 5 / evidence 5（full 批 = 全部 346 个，含其余各档）
+- 场景：347
+- 验收项（不同 item 编号）：312
+- 分档：core 39 / full 298 / bundle 5 / evidence 5（full 批 = 全部 347 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -328,4 +328,5 @@
 | 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
-| 992 | `992-fullscreen-scroll-origin` | 表格全屏每次打开的滚动位置为原点（宽表接宽表，不继承上一次滚动） | full |
+| 992 | `992-fullscreen-scroll-origin` | 表格全屏每次打开的滚动位置为原点（宽表接宽表，机器断言不继承上一次滚动） | full |
+| 993 | `993-fullscreen-scroll-origin-codeblock` | 代码块全屏每次打开的滚动位置为原点（机器断言不继承上一次滚动） | full |
