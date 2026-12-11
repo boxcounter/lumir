@@ -1000,14 +1000,14 @@ test("已加载缩略图：单击打开既有遮罩（同一 blob URL、读屏�
     assert.equal(thumb.tagName.toLowerCase(), "button", "缩略图容器是原生 button");
     assert.equal(thumb.disabled, false, "已加载：可聚焦、可点");
     assert.equal(thumb.tabIndex, 0, "已加载显式进正向 Tab 序（P3-1）");
-    assert.equal(thumb.getAttribute("aria-label"), "图片 1：pasted-view.webp", "读屏名含编号（D447）");
+    assert.equal(thumb.getAttribute("aria-label"), "Image 1", "读屏名是 Image 1（D447，不含文件名）");
     const img = thumb.querySelector("img");
     assert.ok(img !== null, "已加载缩略图挂出 <img>");
     assert.equal(thumb.dataset.thumbUrl, (img as unknown as { src: string }).src, "入口 URL 与 <img> 同一串");
 
     focusLog.length = 0;
     thumb.fire("click");
-    assert.deepEqual(lightbox.calls, [{ src: (img as unknown as { src: string }).src, alt: "图片 1：pasted-view.webp" }]);
+    assert.deepEqual(lightbox.calls, [{ src: (img as unknown as { src: string }).src, alt: "Image 1" }]);
     assert.equal(reads.length, 1, "打开不重读附件字节（同一 blob URL）");
 
     lightbox.close("user");

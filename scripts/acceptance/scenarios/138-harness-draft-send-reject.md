@@ -62,7 +62,7 @@ steps:
   - name: 等图片卡片落定
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 320×240/"]
     timeoutMs: 30000
 
   - name: 等防抖落盘（1s 窗口 + 2.5s 余量）
@@ -95,7 +95,7 @@ steps:
       - label: ⑤ 输入区原样保留：提问文本还在
         ax: { has: "draftgate" }
       - label: ⑤ 图片卡片仍在输入区
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/Image 1 · 320×240/" }
       - label: ⑤ 会话不推进：会话名钮仍是「新会话」
         ax: { has: "/AXPopUpButton \\(新会话\\)/" }
       - label: ⑤ **草稿逐字节未变**（MUST NOT 先清空再回滚）

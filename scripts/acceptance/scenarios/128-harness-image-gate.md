@@ -55,11 +55,11 @@ steps:
   - name: 等卡片出现
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 320×240/"]
     timeoutMs: 30000
     expect:
       - label: 图片卡片在 composer（允许贴入）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/Image 1 · 320×240/" }
 
   - name: 发送（含图消息 → 闸应挡下）
     do: key
@@ -78,23 +78,23 @@ steps:
       - label: ⑤ 输入区内容原样保留：提问文本还在 composer
         ax: { has: "gateprobe" }
       - label: ⑤ 图片卡片仍在 composer（卡内保留、可移除后重发）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/Image 1 · 320×240/" }
       - label: 附件已落 harness 侧（贴入阶段成功，闸只挡发送）
         glob: { dir: "env:harness/attachments", pattern: "pasted-[0-9a-f]{16}\\.webp$", exact: 1 }
       - shot: 01-闸拒绝-toast与错误态
 
-  - name: 移除图片卡片（× 钮，D371「移除摘录」）
+  - name: 移除图片卡片（× 钮，D1156「移除图片」）
     do: click
-    target: { role: AXButton, name: "移除摘录" }
+    target: { role: AXButton, name: "移除图片" }
 
   - name: 等卡片移除、composer 只剩文本
     do: waitFor
     waitFor:
-      not: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      not: ["/Image 1 · 320×240/"]
     timeoutMs: 15000
     expect:
       - label: 图片卡片已移除
-        ax: { not: "/pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { not: "/Image 1 · 320×240/" }
       - label: 提问文本保留（移除卡片不连带清文本）
         ax: { has: "gateprobe" }
       - shot: 02-移除卡片后

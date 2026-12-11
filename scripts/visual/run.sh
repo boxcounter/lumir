@@ -220,11 +220,15 @@ if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/
   exit 1
 fi
 
-pnpm build
-pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
-pnpm --dir tests/visual exec playwright install chromium
-# 浏览器构建自证（M173）：与 CI 同一份脚本，两侧日志可逐行对照
-bash scripts/visual/browser-build.sh
+# 负载复核（scripts/gate.sh visual-regression 的 IME settle 复核路径）单跑重试时复用首跑的
+# 构建产物，跳过重建 / 重装：重建会再抬一次 1 分钟 load，让「等负载降下来再重跑」白等。
+if [[ "${LUMIR_VISUAL_SKIP_BUILD:-0}" != "1" ]]; then
+  pnpm build
+  pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
+  pnpm --dir tests/visual exec playwright install chromium
+  # 浏览器构建自证（M173）：与 CI 同一份脚本，两侧日志可逐行对照
+  bash scripts/visual/browser-build.sh
+fi
 
 if [[ "$structural" == "1" ]]; then
   echo "[visual] 模式：仅结构 / 计算属性断言（LUMIR_VISUAL_STRUCTURAL=1，像素断言只记日志不对比）"
@@ -240,7 +244,15 @@ esac
 export LUMIR_VISUAL_FRESH_SERVER=1
 case "$mode" in
   compare)
-    pnpm --dir tests/visual test "$@"
+    # 供 scripts/gate.sh 的 IME settle 负载复核读机器可读失败集 / settle 读数
+    #（scripts/visual/ime-settle-retry.mjs）：置 LUMIR_VISUAL_JSON_REPORT 时追加 JSON reporter，
+    # 覆盖 config 里的 list+html（html 报告对门禁无益，还多写一个 playwright-report 目录）。
+    if [[ -n "${LUMIR_VISUAL_JSON_REPORT:-}" ]]; then
+      PLAYWRIGHT_JSON_OUTPUT_FILE="$LUMIR_VISUAL_JSON_REPORT" \
+        pnpm --dir tests/visual test --reporter=list,json "$@"
+    else
+      pnpm --dir tests/visual test "$@"
+    fi
     ;;
   update-changed)
     pnpm --dir tests/visual exec playwright test --update-snapshots=changed "$@"

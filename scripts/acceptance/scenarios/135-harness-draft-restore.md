@@ -67,7 +67,7 @@ steps:
   - name: 等图片卡片落定
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp/"]
+      has: ["/Image 1 · 360×200/"]
     timeoutMs: 30000
 
   - name: 等防抖窗口落盘（DRAFT_WRITE_DEBOUNCE_MS = 1000，留 2.5s 余量）
@@ -107,7 +107,7 @@ steps:
       - label: ① 重启后输入区恢复草稿文本与附件
         ax: { has: "draftmark" }
       - label: ⑥ 重启后图片卡片按引用名还原（卡片元信息行在场）
-        ax: { has: "/pasted-[0-9a-f]{16}\\.webp/" }
+        ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: 恢复后 transcript 仍是空态（内容在输入区，不是被当成已发送的消息渲染）
         ax: { has: "展开或收起" }
       - label: ① 恢复不写盘：草稿文件逐字节未变
@@ -117,7 +117,7 @@ steps:
   - name: 等恢复卡片的缩略图 load 完成（元信息行补出宽高 ⇒ 读回命令取到了字节）
     do: waitFor
     waitFor:
-      has: ["/pasted-[0-9a-f]{16}\\.webp[\\s\\S]{0,80}?360×200/"]
+      has: ["/Image 1 · 360×200/"]
     timeoutMs: 30000
     expect:
       - label: ⑥ 缩略图经 harness_read_image 读回（同 vault 的附件目录仍可解析）

@@ -52,13 +52,13 @@ steps:
   - name: 等卡片出现（落盘 + 插卡 + 缩略图 load 后元信息行补出宽高）
     do: waitFor
     waitFor:
-      has: ["/pasted-efc56c60dab4e0af\\.jpg · 96×64/"]
+      has: ["/Image 1 · 96×64/"]
     timeoutMs: 30000
     expect:
       - label: harness pane 自动分栏打开（D368 分隔条在位）
         ax: { has: "分隔条" }
-      - label: composer 出现 JPEG 图片卡片（写死的 fixture 哈希名 + 真实宽高——修前这一步是失败态）
-        ax: { has: "/pasted-efc56c60dab4e0af\\.jpg · 96×64/" }
+      - label: composer 出现 JPEG 图片卡片（Image 1 · 真实宽高——修前这一步是失败态）
+        ax: { has: "/Image 1 · 96×64/" }
       - label: 图片卡片带 @ 插入引用钮（与粘贴图片同一形态 D457）
         ax: { has: "/AXButton \\(插入图片引用\\)/" }
       - label: harness 侧落盘恰一份写死哈希名的 .jpg（同一写原语，粘贴入口共用）
@@ -91,8 +91,8 @@ steps:
       has: ["验收回答：图片已收到。"]
     timeoutMs: 30000
     expect:
-      - label: transcript 图片卡的可访问名含编号 1 与写死哈希名（卡片徽标与投递标签同源）
-        ax: { has: "/图片 1：pasted-efc56c60dab4e0af\\.jpg/" }
+      - label: transcript 图片卡的可访问名是 Image 1（卡片徽标与投递标签同源）
+        ax: { has: "/AXButton \\(Image 1\\)/" }
       - label: 留存图片 part 是写死哈希名的 harness 附件引用（不是 data URL）
         file: { path: "env:harness/sessions/acc-img-jpeg/*.jsonl", has: '/"image_url":"lumir-attachment:\/\/pasted-efc56c60dab4e0af\.jpg"/' }
       - label: 留存无 base64（引用进留存、展开只在 wire）
@@ -120,11 +120,11 @@ living spec「图片摘录到对话」的「格式与失败」段把 `jpeg` 列�
    落盘字节变、哈希随之变，写死名判据必红（magic 仍是 `ffd8`，判不出二次编码）——「原样、
    MUST NOT 二次编码」因此在真机层有区分度（`nameHash` 只校验文件名与落盘字节自洽，单靠它
    判不出二次编码）；
-2. **卡片**：composer 图片卡显示真实宽高（`pasted-efc56c60dab4e0af.jpg · 96×64`，尺寸来自后端解码结果，
+2. **卡片**：composer 图片卡显示真实宽高（`Image 1 · 96×64`，尺寸来自后端解码结果，
    正是修前失败的那个解码点）与 @ 引用钮；
 3. **引用只读 vault**：vault 根目录 mtime 前后对比不变；
 4. **留存与投递**：发送后 JSONL 里是 `lumir-attachment://…jpg` 引用、无 `data:image`、正文不含
-   vault 源路径；transcript 按 `图片 1` 编号还原。
+   vault 源路径；transcript 按 `Image 1` 编号还原。
 
 ## 判据为什么这样写
 

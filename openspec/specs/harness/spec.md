@@ -2430,8 +2430,8 @@ SHALL 产出「文本引用卡片 + 按文档序的图片附件」：卡片在�
 
 - **WHEN** 用户引用一张 `jpeg` 图片（可引用格式表内的子类型）
 - **THEN** 内容寻址文件按 `.jpg` 落盘（`pasted-<hash16>.jpg`，字节原样、MUST NOT 二次有损编码），
-  composer 图片卡片显示该图的真实宽高（`pasted-<hash16>.jpg · W×H`）；发送后留存里是
-  `lumir-attachment://pasted-<hash16>.jpg` 引用、JSONL 无 base64，transcript 按 `图片 N` 还原
+  composer 图片卡片的文字行显示该图的真实宽高（`Image N · W×H`，不含文件名）；发送后留存里是
+  `lumir-attachment://pasted-<hash16>.jpg` 引用、JSONL 无 base64，transcript 按 `Image N` 还原
 
 ### Requirement: 引用失败的留痕与引用语境反馈
 
@@ -6600,7 +6600,7 @@ harness 面板里**已加载出可见缩略图**的图片卡 SHALL 支持打开�
 
 遮罩 SHALL 保持既有模态语义：`role="dialog"` + `aria-modal="true"`、`Esc` / 点击遮罩 / 遮罩内再次双击图片三条关闭路径、关闭时交还焦点；`Tab` MUST NOT 把焦点送出遮罩。关闭后焦点 SHALL 回到触发它的缩略图；缩略图已被重建 / 移除（渲染整面重跑、消息被撤回、卡被删除）时 SHALL 回到 composer 输入区或面板的既有焦点回落点，MUST NOT 把焦点丢给 `<body>`、MUST NOT 回到编辑器正文。
 
-缩略图 SHALL 可被键盘到达：已加载缩略图 SHALL 显式进入正向 `Tab` 序（`tabIndex=0`；加载中 / 读回失败不可聚焦）；`Enter` / `Space` 打开遮罩；composer 内 `Tab` 顺序可预期（缩略图之后是既有卡片动作区，`@` / `×` 的既有 `tabIndex=-1` 不变）。按键事件目标落在缩略图或 `@` / `×` 按钮上时 MUST NOT 触发 composer 的发送 / 编辑逻辑——按钮的原生激活先于 composer 的键盘处理。读屏名 SHALL 含 `Image N` 与文件名，与卡内既有可访问名同源；聚焦态 SHALL 用既有 focus-visible 口径（2px `--accent`，eink 按既有覆盖），MUST NOT 新增视觉 token。
+缩略图 SHALL 可被键盘到达：已加载缩略图 SHALL 显式进入正向 `Tab` 序（`tabIndex=0`；加载中 / 读回失败不可聚焦）；`Enter` / `Space` 打开遮罩；composer 内 `Tab` 顺序可预期（缩略图之后是既有卡片动作区，`@` / `×` 的既有 `tabIndex=-1` 不变）。按键事件目标落在缩略图或 `@` / `×` 按钮上时 MUST NOT 触发 composer 的发送 / 编辑逻辑——按钮的原生激活先于 composer 的键盘处理。读屏名 SHALL 为 `Image N`（固定英文，MUST NOT 含文件名），与卡内文字行的 `Image N` 同源（见「图片卡片的文字行与可访问名」）；聚焦态 SHALL 用既有 focus-visible 口径（2px `--accent`，eink 按既有覆盖），MUST NOT 新增视觉 token。
 
 本版 SHALL 每次只打开被点的那一张；MUST NOT 提供上一张 / 下一张导航、MUST NOT 引入跨消息的图像集合概念。assistant 消息里的 Markdown 图片 MUST NOT 进入本条：harness transcript 的 Markdown 渲染按既有隐私口径不加载模型给出的图片 URL（`Image` 节点按转义文本呈现），因此没有可放大的 `<img>`。
 
@@ -6794,3 +6794,45 @@ Fetch 映射 SHALL 为：`POST /extract`，`urls:[url]`、`format:"markdown"`、
 
 - **WHEN** `web_access` 依次出现 `backend:"tavily-plus"`、`tavily: "on"`、`tavily.api_key: 42`
 - **THEN** 每种都产生 `web_access_config_invalid`，安全读数为 enabled=false / ask，不注册、零请求；providers / permissions / origin deny 与另一后端 Key 原样保留
+
+### Requirement: 图片卡片的文字行与可访问名
+
+图片卡片 SHALL 在缩略图右侧显示一行文字：`Image N · W×H`。卡片的 composer 态（输入区）与 transcript 态（消息历史）共用同一份渲染，两处文字行 MUST 同形。`N` 是该卡在其所属消息（composer 态为当前输入区）里的编号，来源与徽标同一处（见「区外图片附件编号与引用」）；`W×H` 是图片像素宽高。宽高缺席（从留存引用恢复、缩略图尚未读回）时 SHALL 只显示 `Image N`，读回得到自然尺寸后 SHALL 补记为 `Image N · W×H`，MUST NOT 出现 0 或 NaN。
+
+`Image N` SHALL 是固定英文，不随界面语言变化，且 MUST 与 `@` 钮插入的引用文本、投递给模型的标签逐字一致（用户在模型回复里读到「Image 2」时，卡片上看到的就是同一个词）。内容寻址文件名 `pasted-<hash16>.<ext>` 是卡片的数据身份，MUST NOT 出现在任何可见文本、悬停提示或可访问名里。从 vault 引用进来的图片，缩略图悬停提示显示的是 vault 相对路径，不是内容寻址文件名，该行为不变。
+
+编号变化（例如删除排在前面的图片卡）时，同一张卡的文字行、编号徽标与可访问名 SHALL 一起重算，MUST NOT 出现徽标已重编而文字行仍是旧编号。
+
+可访问名 SHALL 与可见文字一致：缩略图按钮的读屏名与放大遮罩里图片的替代文本 SHALL 取 `Image N`；composer 单张图片卡的组名 SHALL 取整行文字（`Image N · W×H`，宽高缺席时为 `Image N`）；composer 里同一锚点上多张卡合并成一个组时，图片卡对该组名的贡献 SHALL 是其 `Image N`（与引用卡、消息摘录卡的贡献以「 / 」连接，既有口径不变）。以上同样固定英文，MUST NOT 含文件名。composer 图片卡的 `×` 钮读屏名 SHALL 为图片专用文案（中文「移除图片」，英文 "Remove image"，随界面语言），MUST NOT 复用引用卡片的「移除摘录」。
+
+窄面板里文字行允许被省略号截断；截断 MUST NOT 影响缩略图、编号徽标与 `@` / `×` 钮的可见与可点。本条不要求窄面板完整显示文字行。
+
+#### Scenario: composer 粘贴后文字行是编号加宽高
+
+- **WHEN** 用户粘贴一张 480×320 的图片，输入区出现图片卡片
+- **THEN** 卡片文字行为 `Image 1 · 480×320`；卡片内任何可见文字、悬停提示与读屏名都不含 `pasted-`
+
+#### Scenario: transcript 与恢复态同形
+
+- **WHEN** 发送含两张图片的消息，随后从留存恢复该消息（恢复时卡片没有宽高）
+- **THEN** 两张卡文字行先显示 `Image 1` 与 `Image 2`，缩略图读回后补记为 `Image 1 · W×H` 与 `Image 2 · W×H`；与发送时 composer 里的文字行同形
+
+#### Scenario: 删除重编同步文字行
+
+- **WHEN** 输入区按块序有图片 A / B / C，用户删除 A
+- **THEN** 剩余两张卡的文字行、徽标与读屏名同时变为 `Image 1` / `Image 2`（B、C 的宽高保持）；MUST NOT 出现文字行仍为 `Image 2` / `Image 3` 的状态
+
+#### Scenario: 文字行固定英文且与插入文本一致
+
+- **WHEN** 界面语言分别为 `zh` 与 `en`，对同一张图片卡点击 `@` 钮
+- **THEN** 两种语言下卡片文字行的 `Image N` 逐字相同，并与 `@` 插入到输入区的文本逐字相同
+
+#### Scenario: 读屏名与放大遮罩替代文本
+
+- **WHEN** 读取 composer 与 transcript 里图片卡的缩略图按钮读屏名，并打开该图的放大遮罩读取图片替代文本
+- **THEN** 三者都是 `Image N`，不含文件名；composer 卡的 `×` 钮读屏名是「移除图片」（`zh`）或 "Remove image"（`en`），不是「移除摘录」
+
+#### Scenario: 窄面板截断不影响操作
+
+- **WHEN** 面板被拖窄到文字行被省略号截断
+- **THEN** 缩略图、编号徽标、`@` 与 `×` 钮仍可见可点；文字行是否完整不作要求
