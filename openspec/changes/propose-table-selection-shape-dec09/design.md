@@ -595,16 +595,16 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 
 核心：让一次矩形 IME 会话的「收拢 + 组合提交」在 history 里并成 ONE 事件；取消 = 撤销这一个事件；改名对账永不进用户撤销步；URL 取标题在会话结束后 flush。
 
-- **(e) 安全层即 history 锚点**：收拢由 `transactionFilter` 在 CM 组合第一拍上**改写**——多行 `userEvent:"input"` 删除、单行 `compose*` 首拍，起点形状是矩形 / 组合时，把这一拍改写为收拢计划（带 rectEdit、isolateHistory "before"）。改写 = 同一事务 = 同一事件，事件的 `startSelection` 就是收拢前的矩形，且没有 500ms 间隔（消除了实验 C 的间隔路径）。keydown-229 挂点删除。会话状态放进 `StateField`（transactionExtender 与 joinToEvent 只拿得到 state），由收拢事务的 effect 开启，`setState` 换文档天然清掉。
+- **(e) 安全层即 history 锚点**：收拢在 **compositionstart 时**发生、早于任何 marked text——单行矩形走现有的 compositionstart handler（真机验证过的路径，trace t=14826）；多行矩形 / 组合形状在 `transactionFilter` 里把 CM compositionstart observer 派发的那条 `userEvent:"input"` 删除改写为收拢计划（也是 compositionstart 时）。改写带 rectEdit、isolateHistory "before"；首拍回读改写只作兜底、命中即落诊断；改写的组合拍保留原 userEvent（`selection-normalize.ts:58` 靠 compose 前缀补组合标志，`rect-guard` 靠 rectEdit 豁免）。收拢与首拍之间的间隔（实验 C）交给会话感知 joinToEvent（<500ms）与结算不变量校验 + ChangeSet 合成重放（≥500ms），不靠「同一事务」去消除。keydown-229 挂点删除。会话状态放进 `StateField`（transactionExtender 与 joinToEvent 只拿得到 state），由收拢事务的 effect 开启，`setState` 换文档天然清掉。
 - **(a) 只挡「收拢之后、首拍并入之前」的 select 回读**：`transactionExtender` 对 `!tr.docChanged && tr.effects.length === 0 && tr.selection !== undefined` 的事务加 `Transaction.addToHistory.of(false)`（L240）。要防的只是 L503 的 `!lastEvent.selectionsAfter.length` 在收拢与首拍之间被一个选区记录破坏；作用面收到这个窗口，不再覆盖整会话（避免把将来带 invertedEffects 的 effect 事务挡在 history 外）。
 - **(b) joinToEvent 会话感知**：把 `src/editor.ts:3175-3179` 的规则改成「普通事务仍 `adjacent && userEvent !== compose.start`，会话事务（收拢 + 组合回读）返回 true」。保留 329fda90 的语义：普通组合仍不与刚键入的列表 marker 并组。
-- **(c) 取消 / 提交按结果判，不盲调 undo()**：有 (a)(d) 之后，会话期间改文档的只有组合回读，「取消 ⇔ `doc.eq(collapsedDoc)`」是精确判据（取代「收拢后光标处是否有文字」的启发式，后者在组合形状上光标后面本就有字）。取消分两支：收拢有字节改动且 `undoDepth == depthBefore + 1` → 一次 `undo()`；收拢只改选区（全空矩形）→ 直接派发回矩形选区。提交在结算时校验 `undoDepth − depthBefore == 1` 且该事件非空；不成立（全空矩形、未预见的 IME 序列）→ 走明确退路：**ChangeSet 合成重放**（会话内逐事务收集 `tr.changes` 并 compose，不用字符串差异；带 isolateHistory "full" + `recordSelectionAfterEdit`），并落一条诊断日志。
-- **(d) 分两类改写**：改名对账（`applySessionChanges`，appRewrite）**不推迟**，改带 `Transaction.addToHistory.of(false)`——它让内存与已改过的磁盘保持一致，用户的 ⌘Z 绝不能撤它（撤掉正是把旧名字写回磁盘，r1 P1-1 同源）；这同时消除了「改写被推迟而 revision 已推进」的卡会话保存风险。URL 取标题升级**推迟**（纯装饰、异步、延迟安全），组合结算后 flush，用 `pendingUrlTitles` 现取挂起项再算、不缓存 change；flush 落在提交拍入栈之后、带 isolateHistory "full"；若文档在等待期已不兼容地变化则安全丢弃。
-- 会话结束条件（穷举）：结算完成；结算放弃（落诊断日志）；blur；切标签 / 关标签 / `setState`；出现任何非组合回读的改文档事务（trustedLoad、backupRestore、undo/redo、Lumir 命令）；兜底时限。冲刷屏障写进 `save()`、`saveAllDirty()`、退出与关标签路径：先冲刷再取文档，冲刷失败拒绝保存、不得静默。
+- **(c) 取消 / 提交按结果判，不盲调 undo()**：会话维护「收拢之后的组合净改动」——一个 ChangeSet 逐拍 compose；遇到带 appRewrite 且 addToHistory:false 的改写（改名对账）不结束会话，用 `ChangeSet.map` 把净改动变基到改写之后。取消 ⇔ **净改动为空**（`undo()` 交给 CM history 自己处理，改写已经 addMapping 映射进事件，撤销后得到原文加改名、矩形选区也是映射结果）。提交在结算时校验 `undoDepth − depthBefore == 1 && !doc.eq(preDoc)`（公开 API，等价于「单个事件覆盖整个会话且非空」）；不成立（全空矩形、首拍间隔 ≥500ms、未预见的 IME 序列）→ 走退路：**ChangeSet 合成重放**（用变基后的净改动拼收拢，不用字符串差异；带 isolateHistory "full" + `recordSelectionAfterEdit`），并落诊断日志。
+- **(d) 分两类改写**：改名对账（`applySessionChanges`，appRewrite）**不推迟**，前台与后台会话分支（`src/editor.ts:4025`）都改带 `Transaction.addToHistory.of(false)`——它让内存与已改过的磁盘保持一致，用户的 ⌘Z 绝不能撤它（撤掉正是把旧名字写回磁盘，r1 P1-1 同源）；这同时消除了「改写被推迟而 revision 已推进」的卡会话保存风险。URL 取标题升级**推迟**（纯装饰、异步、延迟安全），组合结算后 flush，用 `pendingUrlTitles` 现取挂起项再算、不缓存 change；flush 落在提交拍入栈之后、带 isolateHistory "full"；文档在等待期已不兼容变化则安全丢弃；保存 / 退出前尽力冲刷一次，失败只落诊断、照常保存。
+- 会话结束条件（穷举，两类分开）：**仍需结算判定**——blur、切标签 / 关标签 / `setState`、结算超时，都在 pending 回读清空后只跑一次提交 / 取消判定；**直接放弃、不判定**——外来改文档事务（trustedLoad、backupRestore、undo / redo、Lumir 命令），落诊断日志。兜底时限从 compositionend 起算、`view.composing` 为真时不计时；`composition-settle.ts` 的放弃分支回调会话，不得静默 return。
 
 ### 14.3 备选与取舍
 
-- **现状 replay（f43e6d77）**：字符串差异 `singleReplace` 整段替换 + 撤销重放。缺点：R6-P2-1 位置映射被整段挤到区间边缘、混入改写被并进用户步、R6-P3-1 redo 选区回到映射矩形。作为 (c) 的**退路**保留（不变量破时才走），不再作主路径。
+- **现状 replay（f43e6d77）**：字符串差异 `singleReplace` 整段替换 + 撤销重放。R6-P2-1 位置映射被整段挤到区间边缘、混入改写被并进用户步、R6-P3-1 redo 选区回到映射矩形。**废弃，不保留**（退路统一是 ChangeSet 合成重放，R6-P2-1 不能从退路回来）。
 - **ChangeSet 合成 replay**：精确，但要在 undo 栈上面对齐坐标，复杂且仍在 undo/redo 层绕。作为退路保留。
 - **history 层（本方案）**：不动 undo/redo，直接在事件合并处对齐，撤销时选区自然回到矩形（事件 startSelection）。改动面最小；代价是 joinToEvent / addToHistory / 会话生命周期的语义边界要靠实验钉死（14.4 / 14.5）。
 - **改名对账 addToHistory:false（同层更简）**：history 只记映射不记事件，compose 拍根本并不进来，不需要推迟、不需要冲刷屏障、没有过期坐标。代价：改名对账不再是一个可撤销步骤（行为变化，进 spec delta，报 Alex）。URL 取标题是用户可能想撤的升级，仍按 (d) 推迟。
@@ -618,7 +618,7 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 - **A3**（同序、默认 joinToEvent）：一个事件，一次 undo 回原文与矩形——证明 2→3 根因是 Lumir L3178 规则。
 - **B**（(a)(b) 模型）：一个事件，一次 undo 回原文与矩形 `[45,50]`；redo 落 `46-49`（不是提交后光标 46，见 DS14-P2-2）。
 - **B2**（(a)(b) 取消）：一次 undo 回原文与矩形；redo 会再清空一次（`45-48`）。
-- **C**（首拍晚于收拢 600ms）：退回 `collapse:2 s:3 … 是:4`——`time - prevTime < newGroupDelay` 在 L505 joinToEvent 之前判，joinToEvent 返回 true 也绕不过。这就是 (e) 把收拢做成「同一事务改写」能消除的路径（无间隔）。
+- **C**（首拍晚于收拢 600ms）：退回 `collapse:2 s:3 … 是:4`——`time - prevTime < newGroupDelay` 在 L505 joinToEvent 之前判，joinToEvent 返回 true 也绕不过。间隔 ≥500ms 时收拢与首拍并不成一个事件，由 (c) 的结算不变量校验 + ChangeSet 合成重放接住。
 - **D / D2**（全空矩形，收拢只改选区）：收拢不产生事件，`s:2 … 是:3`；提交按两次 ⌘Z 且不回矩形，取消一次 undo 撤错事件。这是 (c) 的不变量校验 + 退路要接住的。
 - **E**（master 普通段落先 abc 再拼音提交）：`abc:2 s:3 … 是:4`——普通组合没有非空收拢垫底，每次提交多一个空事件（第二次 ⌘Z 空操作）。**本 change 范围外**。
 - **F**（组合结束后的提交拍回读，10 分钟后）：标成精确 `input.type.compose`，无视时间并进旧事件，一次 undo 撤掉两者。**本 change 范围外**。
@@ -626,10 +626,10 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 
 ### 14.5 风险
 
-- **会话生命周期**（DS14-P1-1）：会话必须放 StateField 并穷举结束条件（14.2）；否则 (a)(b)(d) 的影响面从一次组合扩到整篇文档，改名对账被推迟而 revision 已推进时用户 ⌘S / 退出会写回旧名。
+- **会话生命周期**（DS14-P1-1）：会话必须放 StateField 并穷举结束条件（14.2）；否则 (a)(b) 的影响面从一次组合扩到整篇文档。改名对账已改 addToHistory:false、不再推迟；被推迟的只剩 URL 取标题（纯装饰），其冲刷失败只落诊断、不拒保存。
 - **会话事件变空**（DS14-P1-2）：全空矩形（收拢无字节）与 500ms 间隔都会退回空事件分裂；(c) 已改为「结算时校验 depth+1 且非空，破则不变量走 ChangeSet 合成重放退路」，不再盲调 undo()。
 - **joinToEvent 放行过宽**（DS14-P2-1）：(b) 必须只对会话事务豁免 compose.start 规则，保留 329fda90 的列表 marker 语义；配一条反向必红（去掉会话门控即红）。
-- **redo 落点**（DS14-P2-2）：提交后 redo 要落在提交后折叠光标——结算提交后调 `recordSelectionAfterEdit`；取消后 redo 不得重做收拢——spec 明确「取消不留 redo 条目」。
+- **redo 落点**（DS14-P2-2）：提交后 redo 要落在提交后折叠光标——结算提交后调 `recordSelectionAfterEdit`；取消后 ⌘⇧Z 会恢复收拢态（CM 语义：`pop()` 把事件推进 undone，公开 API 无法清空 undone 而不新增撤销步，实验 B2 即此行为），写进 spec delta 作为指定行为。
 - **改名对账 addToHistory:false**（DS14-P2-3）：行为变化（⌘Z 不再撤改名），进 spec delta、报 Alex；URL 取标题推迟的 flush 要晚于提交拍入栈、现取挂起项重算、不兼容变化安全丢弃。
 - **master 普通组合缺陷（E / F）**：存在、本 change 范围外。14.6 登记，lead 另立项报 Alex（不默认落 backlog）。
 
@@ -641,8 +641,8 @@ Notion 帮助中心只找到数据库表格视图的多行选择说明，没有�
 - 修饰键 keydown 229 无组合：文档与矩形不变（keydown 挂点已删），两引擎，反向必红。
 - 空左上格 `|  | d | 甲 |` 提交 "是" → `| 是 |  | 甲 |` + 折叠光标（P1-2）；全空矩形提交 / 取消、无拍即 Esc（断言会话前那一步仍在栈里）。
 - 提交后一次 ⌘Z 回原文与矩形、一次 ⌘⇧Z 回提交且选区是折叠光标（P2-2 / P3）。
-- 取消（Esc）文档与矩形回组合前、撤销栈深度与收拢前相同，且 redo 不重做收拢。
-- 组合中混入改名对账：⌘Z 不回退改名（addToHistory:false）。
+- 取消（Esc）文档与矩形回组合前、撤销栈深度与收拢前相同；redo 恢复收拢态（CM 语义，spec 指定行为）。
+- 组合中混入改名对账：⌘Z 不回退改名（addToHistory:false）；混入后 Esc 取消（净改动为空、撤销后原文加改名、矩形是映射结果）；混入后提交触发退路（净改动变基正确、合成重放不抛错）。
 - 组合中混入 URL 取标题：flush 后标题升级在、且不与组合同一步撤销。
 - 会话结束：结算放弃、组合中 blur、组合中切标签——断言会话已结束、改写已落地、选区重新进 history。
 - 原生探针（非机器通道登记为人工观察项）：(1) 矩形上不经输入法 insertText 整句；(2) macOS 听写一句；(3) 不带组合的 keydown 229 后接 insertText。每条断言一次 ⌘Z 回原文与矩形、表结构不变。
