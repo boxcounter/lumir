@@ -2080,8 +2080,8 @@ const COPY_TABLE = {
   D752: { zh: "第 {n} 行上下文窗口", en: "Context window in row {n}" },
   D753: { zh: "删除第 {n} 行模型", en: "Remove model in row {n}" },
   D754: {
-    zh: "高级 · 预设 / Base URL / Wire 方言",
-    en: "Advanced · preset / base URL / wire API",
+    zh: "高级 · 预设 / Wire 方言",
+    en: "Advanced · preset / wire API",
   },
   D755: { zh: "创建后不可修改", en: "Cannot change after creation" },
   D756: {
