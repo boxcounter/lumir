@@ -58,8 +58,8 @@ steps:
         ax: { has: "在浏览器打开" }
       - label: 只读面没有「编辑链接」项
         ax: { not: "编辑链接" }
-      - label: 遮罩仍开着（标签栏不在 AX 树里）
-        ax: { not: "关闭 table-fullscreen-links.md" }
+      - label: 遮罩仍开着（快照遮罩组仍在：AXGroup (Markdown 表格 1) @0,0；菜单挂 body 层会让标签栏短暂回到 AX 树，不作判据）
+        ax: { has: "/AXGroup \\(Markdown 表格 1\\) @0,0/" }
       - label: 弹菜单不是打开：没有任何打开尝试的诊断事件
         file: { path: "env:logs/*.jsonl", not: '/"event":"link_open".*"category":"external"/' }
       - shot: 外链菜单
