@@ -98,11 +98,11 @@ Alex 原话（两次，均经 lead 转述）：
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-eink-error-markers-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta clean 绑 `bc2f3956` |
+| implemented | 是（合并 `bce15be9`；分支 `impl-eink-error-markers-dec11`） | 实现面评审 r1-delta clean 绑 `bc2f3956` |
 | released | 否：本批不打包（dogfood 批次，发布另起） | — |
 | machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-eink-error-markers-dec11/gate-visual-lead.log`，跑在 `bc2f3956`）；quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r3.txt`，`bc2f3956`） |
 | native PASS | 是：264e / 264 PASS（bc2f3956，eink-r2）+ 首轮 264e/264/119s/119/230b PASS（d141fe22，eink） | `.local/acceptance/2026-12-12/eink-r2/{264e-settings-blocked-summary-jump,264-first-run-provider-config}/status.txt` = PASS；`.local/acceptance/2026-12-12/eink/` 首轮 5 场景 = PASS；Alex 看过真机截图「挺好，符合我的预期。」 |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `9b578d86`；`--archived` PASS） | `--archived` PASS（0 条 MODIFIED / 0 丢段，4 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -112,6 +112,12 @@ Alex 原话（两次，均经 lead 转述）：
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 5 张更新 + 9 张新建经 lead 按 Alex 22:10 授权代为过目（`.local/reviews/dogfood-dec11/baselines/impl-eink-error-markers-dec11/`；decision-log 00:25）。`02-narrow-900x700` 唯一判红为 master Base URL 布局的容差内残差，与本 change 无关（decision-log 22:28）。
 5. **规格对账（归档前读数）**：ui-design-system 2 条 ADDED、settings 1 条 ADDED、harness 1 条 ADDED（全 ADDED，无 MODIFIED）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`bce15be9`（`git merge --no-ff`，五要件指针见提交信息；本分支基于 master，合入 `683168e4` 的 REVIEW.md 第 29 条，无冲突）。
+- 归档提交：`9b578d86`（父提交 `bce15be9`）；归档目录 `openspec/changes/archive/2026-12-12-add-eink-error-markers-dec11/`，并入后的 living spec `openspec/specs/{harness,settings,ui-design-system}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs add-eink-error-markers-dec11`，exit 0）：`Task status: ✓ Complete`；`harness: update`（`+ 1 added`）、`settings: update`（`+ 1 added`）、`ui-design-system: update`（`+ 2 added`）；`Totals: + 4, ~ 0, - 0, → 0`；`Change 'add-eink-error-markers-dec11' archived as '2026-12-12-add-eink-error-markers-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 6 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-add-eink-error-markers-dec11：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 `harness` / `settings` / `ui-design-system`，无新建 living spec）。
