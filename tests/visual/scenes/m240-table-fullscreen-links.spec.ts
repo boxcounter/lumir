@@ -431,9 +431,12 @@ test("6.8 窗口失活（document.hasFocus() 为假）时焦点离开不关遮�
   expect(await page.evaluate(() => document.activeElement?.classList.contains("cm-content") ?? false)).toBe(true);
 
   // 对照（窗口内的焦点离开仍按原口径关闭，且不抢焦点）：hasFocus 为真时同样的失焦关闭遮罩。
-  // 先等上一次关闭的焦点交还落定（restoreFocus 走阅读位置原语，跨帧完成）再重开：整档批量跑时见过 1/17 次
-  // 紧跟 Esc 的重开没有打开（chromium，8+8 次单跑复现不了）。
-  await page.waitForTimeout(150);
+  // 条件等待：焦点交还到编辑器、遮罩已隐藏，再过两帧（rAF ×2）再重开。依据（readings.md 第七节）：在遮罩里点过
+  // 链接之后 Esc 关闭，紧随其后的 ⌘J 命令门（tableFullscreenTarget）要等约一帧才命中——时间线探针读数 2ms 时
+  // 门为假、7ms 时为真，只出现在「遮罩内点击过」之后；人按键隔不到这个窗口，是测试里 0ms 重开才撞上。
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("cm-content") ?? false)).toBe(true);
+  await expect(overlay(page)).toBeHidden();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await openLinksOverlay(page);
   await page.evaluate(() => (document.querySelector(".cm-content") as HTMLElement).focus());
   await expect(overlay(page)).toBeHidden();
