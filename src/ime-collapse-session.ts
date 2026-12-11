@@ -14,7 +14,7 @@
 // 纪律：strip-only 语法（单测层直接加载，EditorState + history 复现 trace 事务序）。
 import { ChangeSet, EditorSelection, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
 import type { Extension, Text } from "@codemirror/state";
-import { historyField, invertedEffects, isolateHistory, undo } from "@codemirror/commands";
+import { invertedEffects, isolateHistory, undo } from "@codemirror/commands";
 import { appRewrite } from "./editor-annotations";
 import { planShapeEdit, rectEdit } from "./rect-edit";
 import { selectionShape } from "./selection-shape";
@@ -35,6 +35,8 @@ export interface ImeCollapseSession {
   preSelection: EditorSelection;
   /** 收拢之后按文档序的每条改动。 */
   edits: ImeCollapseEdit[];
+  /** 会话唯一 id（R2-P1-2）：marker 携带它，结算只数/撤当前 id 的事件，老会话 redo 不算数。 */
+  sessionId: number;
 }
 
 /** 收拢事务携带的会话开启 effect（field update 据此开启会话）。 */
@@ -42,6 +44,7 @@ export const openImeCollapseSession = StateEffect.define<{
   preDoc: Text;
   collapseChange: ChangeSet;
   preSelection: EditorSelection;
+  sessionId: number;
 }>();
 
 /** 结算 / 放弃后关闭会话的 effect（field update 据此置 null）。 */
@@ -101,21 +104,23 @@ export function logImeCollapseDiagnostic(message: string): void {
 export function collapsePlanForState(state: EditorState): {
   changes: ChangeSet;
   selection: EditorSelection;
-  open: ReturnType<typeof openImeCollapseSession.of>;
+  effects: readonly StateEffect<unknown>[];
 } | null {
   if (state.readOnly || state.selection.main.empty) return null;
   const shape = selectionShape(state);
   if (shape.kind === "linear") return null;
   const plan = planShapeEdit(state, shape, { kind: "type", text: "" });
   if (plan === null || !plan.ok) return null;
+  const sessionId = nextImeSessionId++;
   return {
     changes: plan.changes,
     selection: plan.selection,
-    open: openImeCollapseSession.of({
+    effects: [openImeCollapseSession.of({
       preDoc: state.doc,
       collapseChange: plan.changes,
       preSelection: state.selection,
-    }),
+      sessionId,
+    }), imeSessionMarker.of(sessionId)],
   };
 }
 
@@ -224,7 +229,7 @@ export function imeCollapseFilter(): Extension {
         if (shape.kind !== "linear") {
           const plan = collapsePlanForState(state);
           if (plan !== null) {
-            return [{ changes: plan.changes, selection: plan.selection, effects: [plan.open, imeSessionMarker.of(true)], annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
+            return [{ changes: plan.changes, selection: plan.selection, effects: plan.effects, annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
           }
         }
       }
@@ -245,7 +250,7 @@ export function imeCollapseFilter(): Extension {
           const caret = plan.selection.main.head;
           const changes = plan.changes.compose(ChangeSet.of([{ from: caret, insert: inserted }], plan.changes.newLength));
           const selection = EditorSelection.single(caret + inserted.length);
-          return [{ changes, selection, effects: [plan.open, imeSessionMarker.of(true)], annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
+          return [{ changes, selection, effects: plan.effects, annotations: [rectEdit.of(true), isolateHistory.of("before")], userEvent: "input.type.compose.start", scrollIntoView: tr.scrollIntoView }];
         }
       }
     }
@@ -255,20 +260,26 @@ export function imeCollapseFilter(): Extension {
 
 // --- 会话 marker 与结算（S14C-P1-2：不数 undoDepth，用 marker 追踪会话事件） ----------------------------------------
 
-/** 会话事务的 marker：随 invertedEffects 进 history 事件，undo 时随事件 effects 带回。 */
-export const imeSessionMarker = StateEffect.define<true>();
+let nextImeSessionId = 1;
+/** 会话事务的 marker（值 = 会话唯一 id）：随 invertedEffects 进 history 事件，undo 时随事件 effects 带回。 */
+export const imeSessionMarker = StateEffect.define<number>();
 
-/** 会话内改文档事务都打 marker（collapse 由 dispatch 处显式打；beat / rename 由本 extender 打）。 */
-export function imeSessionMarkerExtender(tr: Transaction): { effects: readonly StateEffect<true>[] } | null {
+/** 会话内 beat / rename 事务打 marker（collapse 由 dispatch 处显式打；外来改文档不标——它结束会话，不应随 marker 撤销）。 */
+export function imeSessionMarkerExtender(tr: Transaction): { effects: readonly StateEffect<number>[] } | null {
   if (!tr.docChanged) return null;
-  if (tr.startState.field(imeCollapseSessionField, false) == null) return null;
-  return { effects: [imeSessionMarker.of(true)] };
+  const session = tr.startState.field(imeCollapseSessionField, false);
+  if (session == null) return null;
+  const isRename = tr.annotation(Transaction.addToHistory) === false && (tr.annotation(appRewrite) === true || tr.isUserEvent("input.rewrite"));
+  const isBeat = tr.isUserEvent("input.type") || tr.isUserEvent("input.delete") || tr.isUserEvent("delete");
+  if (!isRename && !isBeat) return null;
+  return { effects: [imeSessionMarker.of(session.sessionId)] };
 }
 
-/** invertedEffects provider：把 marker 带进 history 事件，undo 时随事件 effects 带回。 */
-export const imeSessionMarkerInvertedEffects = invertedEffects.of((tr) =>
-  tr.effects.some((e) => e.is(imeSessionMarker)) ? [imeSessionMarker.of(true)] : [],
-);
+/** invertedEffects provider：把 marker（含会话 id）带进 history 事件，undo 时随事件 effects 带回。 */
+export const imeSessionMarkerInvertedEffects = invertedEffects.of((tr) => {
+  for (const e of tr.effects) if (e.is(imeSessionMarker)) return [imeSessionMarker.of(e.value)];
+  return [];
+});
 
 /** settle 的 view 抽象（单测用 fake、生产用 EditorView 的 dispatch）。 */
 export interface SettleView {
@@ -283,25 +294,26 @@ function undoTransaction(state: EditorState): Transaction | null {
   return ok && tr !== null ? tr : null;
 }
 
-/** 撤销所有带 marker 的事件，直到栈顶事件不带 marker（会话边界；S14C-P1-2）。 */
-function undoMarked(view: SettleView): void {
+/** 撤销所有带当前会话 id 的事件，直到栈顶事件不带该 id（会话边界；S14C-P1-2 / R2-P1-2）。 */
+function undoMarked(view: SettleView, sessionId: number): void {
   for (;;) {
     const tr = undoTransaction(view.state);
     if (tr === null) break;
-    if (!(tr.effects as readonly StateEffect<unknown>[]).some((e) => e.is(imeSessionMarker))) break;
+    if (!(tr.effects as readonly StateEffect<number>[]).some((e) => e.is(imeSessionMarker) && e.value === sessionId)) break;
     view.dispatch(tr);
   }
 }
 
-/** 栈顶连续带 marker 的事件数（提交判据：==1 单事件覆盖整个会话、>1 退路）。 */
-function countMarkedEventsOnTop(state: EditorState): number {
-  const hist = state.field(historyField, false) as unknown as { done: ReadonlyArray<{ effects: ReadonlyArray<StateEffect<unknown>> }> } | null;
-  if (!hist) return 0;
+/** 栈顶连续带当前会话 id 的事件数（提交判据：==1 单事件覆盖整个会话、>1 退路；只用公开 undo API，不读 CM 内部）。 */
+function countMarkedEventsOnTop(state: EditorState, sessionId: number): number {
   let n = 0;
-  for (let i = hist.done.length - 1; i >= 0; i--) {
-    const effects = hist.done[i].effects;
-    if (effects && effects.some((e) => e.is(imeSessionMarker))) n++;
-    else break;
+  let s = state;
+  for (;;) {
+    const tr = undoTransaction(s);
+    if (tr === null) break;
+    if (!(tr.effects as readonly StateEffect<number>[]).some((e) => e.is(imeSessionMarker) && e.value === sessionId)) break;
+    n++;
+    s = tr.state;
   }
   return n;
 }
@@ -314,7 +326,7 @@ export function settleImeCollapse(view: SettleView): "none" | "cancel" | "commit
   // 先关会话：undo 事务带 filter:false 不进 transactionFilter，但 field update 仍会把它当外来改文档放弃。
   view.dispatch(view.state.update({ effects: closeImeCollapseSession.of(null) }));
   if (isCancelSession(composition)) {
-    undoMarked(view);
+    undoMarked(view, session.sessionId);
     const expected = cancelRestoreSelection(session, composition);
     if (!view.state.selection.eq(expected)) {
       view.dispatch(view.state.update({ selection: expected, annotations: Transaction.addToHistory.of(false) }));
@@ -322,14 +334,14 @@ export function settleImeCollapse(view: SettleView): "none" | "cancel" | "commit
     return "cancel";
   }
   // 提交：栈顶恰好一个带 marker 的事件 = 单个事件覆盖整个会话。
-  if (countMarkedEventsOnTop(view.state) === 1) {
+  if (countMarkedEventsOnTop(view.state, session.sessionId) === 1) {
     view.dispatch(view.state.update({ selection: view.state.selection, userEvent: "select" })); // recordSelectionAfterEdit
     return "commit";
   }
   // 退路：合成重放成单条。
   logImeCollapseDiagnostic("结算退路：会话拆成多个事件，ChangeSet 合成重放"); // i18n-exempt: log
   const finalSelection = view.state.selection;
-  undoMarked(view);
+  undoMarked(view, session.sessionId);
   // 起点校验：撤回到的文档必须等于「preDoc + 改名」，否则放弃重放（不派发、不写坏文档，S14C-P1-2）。
   const expectedStart = renamesInPreDoc(session, composition).apply(session.preDoc);
   if (!view.state.doc.eq(expectedStart)) {

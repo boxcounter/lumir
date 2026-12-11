@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ChangeSet, EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
-import { history, isolateHistory, undo, undoDepth } from "@codemirror/commands";
+import { history, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { completeTree } from "./syntax-tree.ts";
@@ -14,10 +14,8 @@ import {
   imeCollapseHistoryExtender,
   imeCollapseSession,
   imeCollapseSessionField,
-  imeSessionMarker,
   imeSessionMarkerExtender,
   imeSessionMarkerInvertedEffects,
-  openImeCollapseSession,
   sessionJoinToEvent,
   setImeCollapseDiagnostic,
   settleImeCollapse,
@@ -28,6 +26,8 @@ let T = 1_000_000;
 const tm = (gap = 5) => Transaction.time.of((T += gap));
 type FV = { state: EditorState; dispatch: (spec: any) => void };
 function fakeView(state: EditorState): FV { const v: FV = { state, dispatch(spec) { const tr = spec instanceof Transaction ? spec : v.state.update(spec); v.state = tr.state; } }; return v; }
+// R2-P1-1：像 CM 一样要求 tr.startState === 当前 state（dispatch 一个起点不符的事务就抛错）——抓住 state 快照 bug。
+function strictFakeView(state: EditorState): FV { let cur = state; const v: FV = { get state() { return cur; }, dispatch(spec) { const tr = spec instanceof Transaction ? spec : cur.update(spec); if (tr.startState !== cur) throw new RangeError("stale state dispatch"); cur = tr.state; } }; return v; }
 const ext = [
   markdown({ base: markdownLanguage, extensions: [GFM] }),
   history({ joinToEvent: sessionJoinToEvent }),
@@ -40,7 +40,7 @@ const ext = [
 const line = (s: EditorState) => s.doc.toString().split("\n")[4];
 function mk(doc: string, a: number, h: number): EditorState { return completeTree(EditorState.create({ doc, extensions: ext, selection: EditorSelection.single(a, h) })); }
 // handler 收拢（与 editor.ts collapseShapeForComposition 同款：单行矩形、open + marker）。
-function handlerCollapse(v: FV): void { const plan = collapsePlanForState(v.state); assert.ok(plan); if (!plan) return; v.dispatch({ changes: plan.changes, selection: plan.selection, effects: [plan.open, imeSessionMarker.of(true)], annotations: [isolateHistory.of("before"), tm()], userEvent: "input.type.compose.start" }); }
+function handlerCollapse(v: FV): void { const plan = collapsePlanForState(v.state); assert.ok(plan); if (!plan) return; v.dispatch({ changes: plan.changes, selection: plan.selection, effects: plan.effects, annotations: [isolateHistory.of("before"), tm()], userEvent: "input.type.compose.start" }); }
 function pinyin(v: FV, at: number, commit: string | null): void {
   v.dispatch({ changes: { from: at, insert: "s" }, selection: EditorSelection.single(at, at + 1), userEvent: "input.type.compose.start", annotations: [tm()] });
   v.dispatch({ selection: EditorSelection.single(at + 1), userEvent: "select", annotations: [tm()] });
@@ -122,4 +122,58 @@ test("PROBE-7（S14C-P2-3）连续组合：先结算第一个词，第二个词�
   pinyin(v, 46, "的");
   undo(v);
   assert.equal(line(v.state), "| 是 |  | 甲 |", "一次 ⌘Z 只撤「的」，保留「是」");
+});
+
+test("R2-P1-1：严格 view（dispatch 校验 tr.startState === 当前 state）下结算不抛错、结果正确", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = strictFakeView(mk(D, 45, 50));
+  handlerCollapse(v); pinyin(v, 45, "是");
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(line(v.state), "| 是 |  | 甲 |");
+});
+
+test("R2-P1-2（R2-8）：提交第一个词后 Esc 第二个词，只撤第二个词的收拢、保留第一个词", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = fakeView(mk(D, 45, 50));
+  handlerCollapse(v); pinyin(v, 45, "是");
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(line(v.state), "| 是 |  | 甲 |");
+  // 重新选矩形（| 是 |  | 甲 | 里 [45,48) = 是+空格），开第二个会话，Esc 无拍。
+  v.dispatch({ selection: EditorSelection.single(45, 48), userEvent: "select", annotations: [tm()] });
+  const plan2 = collapsePlanForState(v.state);
+  assert.ok(plan2, "第二个矩形应能收拢");
+  handlerCollapse(v);
+  assert.equal(settleImeCollapse(v), "cancel");
+  assert.equal(line(v.state), "| 是 |  | 甲 |", "第二个词取消只撤第二个词的收拢，第一个词提交保留");
+});
+
+test("R2-P1-2（R2-7）：两个连续会话 id 不同", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = fakeView(mk(D, 45, 50));
+  handlerCollapse(v);
+  const id1 = imeCollapseSession(v.state)!.sessionId;
+  assert.equal(settleImeCollapse(v), "cancel");
+  v.dispatch({ selection: EditorSelection.single(45, 50), userEvent: "select", annotations: [tm()] });
+  handlerCollapse(v);
+  const id2 = imeCollapseSession(v.state)!.sessionId;
+  assert.notEqual(id2, id1, "两次会话 id 必须不同");
+  assert.equal(settleImeCollapse(v), "cancel");
+});
+
+test("R2-P1-2（R2-9）：⌘Z 撤旧会话、⌘⇧Z 重做回，新会话结算不把旧会话算进去", () => {
+  const D = HEAD + "| cx | d | 甲 |\n";
+  const v = fakeView(mk(D, 45, 50));
+  handlerCollapse(v); pinyin(v, 45, "是");
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(line(v.state), "| 是 |  | 甲 |");
+  // ⌘Z 撤旧会话（id=1 进 redo 栈），再 ⌘⇧Z 重做回 done 栈。
+  undo(v);
+  assert.equal(line(v.state), "| cx | d | 甲 |");
+  assert.ok(redo({ state: v.state, dispatch: (t) => v.dispatch(t) }));
+  assert.equal(line(v.state), "| 是 |  | 甲 |");
+  // 新会话（id=2）提交「的」——结算只数 id=2，不把重做回来的 id=1 算进去。
+  v.dispatch({ selection: EditorSelection.single(45, 48), userEvent: "select", annotations: [tm()] });
+  handlerCollapse(v); pinyin(v, 45, "的");
+  assert.equal(settleImeCollapse(v), "commit");
+  assert.equal(line(v.state), "| 的 |  | 甲 |");
 });

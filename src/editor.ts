@@ -63,7 +63,6 @@ import {
   imeCollapseFilter,
   imeCollapseSession,
   imeCollapseSessionField,
-  imeSessionMarker,
   imeSessionMarkerExtender,
   imeSessionMarkerInvertedEffects,
   logImeCollapseDiagnostic,
@@ -1195,7 +1194,7 @@ function collapseShapeForComposition(view: EditorView): void {
   view.dispatch({
     changes: plan.changes,
     selection: plan.selection,
-    effects: [plan.open, imeSessionMarker.of(true)],
+    effects: plan.effects,
     annotations: [rectEdit.of(true), isolateHistory.of("before")],
     userEvent: "input.type.compose.start",
   });
