@@ -42,6 +42,7 @@
 - **外观**：`cm-lp-link-inert` / `cm-lp-wikilink-inert` 由装饰层按「有没有解析基准」（`ctx.currentFilePath()`）加，
   与激活路径的 `resolveBase` 同源；⌃ 按住由 `src/modifier-state.ts` 镜像成根上的 `data-mod-ctrl`。**⌘ 不镜像**：
   `src/` 里没有任何按 ⌘ 改光标的代码，成因未定位，没有消费者的状态不先声明（REVIEW.md「值或开关声明了却没有消费者」条）。
+- **切换语义（lead 2026-12-12 裁定）**：菜单开着时再普通点击同一个链接 = 关闭。菜单外的 mousedown 先把菜单被动关闭，随后抬起会把它又弹开——净效果菜单还在。做法：link-follow 在 window 捕获段（先于 link-menu 的 document 捕获监听）读一次「按下前菜单开的是哪个链接」（请求的 `key` = 类别 + 显示文本区间），与被点链接相同则这次点击只关不开（失焦恢复选区后走 `focusPreservingReadingPosition` 交还焦点）；不同则照常在新链接处弹出。
 - **取号**：文案 D1173–D1182（D1169 已是 master 上的图片卡读屏名，D1170–D1172 留空；eink 分支取 D1183–D1186）；复制失败复用 D155。
 - **评审 r1 的修复（P2-1 与裁定的 P3）**：① harness 外链 / 路径链接按住 ⌃ 的 `cursor` 写**显式值** `default`——`auto` 由引擎按「指针压在链接上且不可编辑」选形状，带 href 的 `<a>` 仍是手形，断言钉计算值等于 `default`；② 面内滚动（document 捕获段的 `scroll`）且链接锚点相对打开时移动超过 1px（或锚点已被移除）时让菜单被动关闭——锚点未动的过期滚动事件（如 scrollIntoView 先完成、事件后到）不关，焦点还在菜单里时才归还发起处（否则焦点落 body、键盘悬空），焦点已在别处则不抢；③ 路径链接：⌃-点击让开，Enter / ⌘⏎ 打开，⌥⏎ / ⌃⏎ / ⇧⏎ 不打开（仍 preventDefault 以免 `<button>` 原生 Enter 变成点击）；④ `link.actions` 的命中闸排除焦点在 `.lumir-harness` 内的情形（只读面元素自己处理，不读编辑器选区）；⑤ `modifier-state` 先比较再写根属性。
 - **视口跳段修复（Alex 2026-12-12 真机手感验收发现）**：菜单关闭后视口被拽回视口外的旧光标，两层根因——① 交还焦点用了裸 `view.focus()`；② 普通点击抬起时编辑器仍持焦就把选区恢复为按下前的旧光标，CM 把视口外的选区写进原生 DOM 选区，菜单接管焦点后它残留，编辑器下次被任何路径聚焦时 WebKit 为揭示它拽回视口。修法：弹菜单路径在 mouseup **先 `contentDOM.blur()` 再恢复选区**（失焦期间 CM 不写 DOM 选区），`restoreFocus` 改走 `focusPreservingReadingPosition`；复现与消融见 `tests/visual/scenes/link-menu-viewport-dec11.spec.ts` 与 `.local/missions/impl-align-link-activation-dec11/viewport-jump.md`（REVIEW.md 第 29 条）。
