@@ -5,6 +5,7 @@ import { cancelCompositionSettle, scheduleCompositionSettle } from "./compositio
 import { onRelabel } from "./copy";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { isImeKeydown } from "./ime-keys";
+import { moveCursor, popupNavIntent } from "./popup-nav";
 import { FILTER_LABEL, NO_MATCH_TEXT, foldCase, isFoldedMatch } from "./list-filter";
 import {
   applyOverlayPlacement,
@@ -341,15 +342,19 @@ class LinkSuggestView {
   }
 
   move(direction: 1 | -1, event?: KeyboardEvent): boolean {
-    if (event !== undefined && isImeKeydown(event)) return false;
+    // 组合期整组让路（含 keyCode 229 且 isComposing=false 的 WebKit 确认拍）：准入与游标移动都在共用
+    // helper（统一导航合同；候选类没有自己的 keydown 宿主，键经 editor.cursor-up / cursor-down 到达）。
+    if (event !== undefined && popupNavIntent(event) === null) return false;
     const state = this.state;
     if (state === null || this.composing || this.settling) return false;
-    const enabled = state.items.map((item, index) => item.target === null ? -1 : index).filter((index) => index >= 0);
-    if (enabled.length === 0) return false;
-    const current = enabled.indexOf(state.active);
-    const next = current < 0 ? 0 : Math.min(enabled.length - 1, Math.max(0, current + direction));
-    this.state = { ...state, active: enabled[next] as number };
-    this.render();
+    const usable = (index: number): boolean => state.items[index]?.target !== null;
+    // 没有可用候选：不消费，归还 editor.cursor-up / cursor-down 的光标移动（登记的候选类例外）。
+    if (!state.items.some((_, index) => usable(index))) return false;
+    const next = moveCursor(state.items.length, state.active, direction, usable);
+    if (next !== state.active) {
+      this.state = { ...state, active: next };
+      this.render();
+    }
     return true;
   }
 
