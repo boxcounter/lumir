@@ -43,7 +43,7 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
+| implemented | 是（分支 impl-align-snapshot-link-activation-dec11，待评审与合并；折行分支未合并，整档 visual 待其后） | commit 见分支 tip |
 | released | 否 | 〔待实现〕 |
 | machine PASS | 否 | 〔待实现〕 |
 | native PASS | 否 | 〔待实现〕 |

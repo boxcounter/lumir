@@ -31,7 +31,7 @@
 
 ## 6. 验证
 
-- [ ] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（gate.sh quick 的 openspec-validate 档 PASS，2026-12-12，GATE RESULT: 15/15 PASS（SKIP 0），退出码 0；日志 .local/missions/impl-align-snapshot-link-activation-dec11/gate-quick-2.log）
 - [ ] 6.2 `scripts/gate.sh visual` 全绿（照抄 `GATE RESULT` 原文行与退出码）
 - [ ] 6.3 归档顺序核对：`fix-fullscreen-scroll-origin-dec11` 与 `propose-table-fullscreen-wrap-dec11` 均已归档且 `--archived` PASS 后才归档本 change。
 - [ ] 6.4 节点 2 记录按 `proposal.md` 五态表填写。
