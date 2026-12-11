@@ -37,16 +37,28 @@
 
 Alex 原话：「批准。」（2026-12-11 21:00）。无价值/行为裁决点——把「每次打开都从原点开始」这一显然正确的不变量补进规格并修实现。依 AGENTS.md「已裁决事项不等开工口令」，实现随节点 1 通过后立项。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| implemented | 是（分支 `impl-fix-fullscreen-scroll-origin-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r3 clean 绑 `112ac230` + r3-delta clean 绑 `1dd7b4aa` |
+| released | 否：本批不打包 | — |
+| machine PASS | 是（quick 15/15 + visual 16/17，唯一红为环境 INVALID） | gate quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；gate visual 16/17，唯一红 `editing-oracle.spec.ts:1099` chromium settle 63.8ms，判环境 INVALID（`.local/reviews/dogfood-dec11/decision-log.md` 03:55、`.local/probes/ime-oracle-dec11/report.md`） |
+| native PASS | 是：40o / 62o PASS + master 反向必红 FAIL + 回扫 40/223/227 PASS | `.local/acceptance/2026-12-12/{40o-fullscreen-scroll-origin,62o-fullscreen-scroll-origin-codeblock}/status.txt` = PASS；`red/{40o-fullscreen-scroll-origin,62o-fullscreen-scroll-origin-codeblock}/status.txt` = FAIL（反向必红）；回扫 `40-table-fullscreen-view` / `223-harness-block-fullscreen` / `227-fullscreen-select-esc` = PASS |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11「批准。」，记录于 proposal「节点 1」节。实现期无静默扩 scope——diff 只含滚动清零挪到 show 之后（`src/table-fullscreen.ts` / `src/code-block-fullscreen.ts`）、m240/m277 原点断言、40o/62o 真机场景 + 读数通道，与「What Changes / Non-goals」一致（独立评审 r1→r3 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix → r1-delta needs-fix → r2 needs-fix → r3 clean（无 P1/P2，P3×1）+ r3-delta clean（`.local/reviews/dogfood-dec11/review-fs-scroll-r1.md` / `-r1-delta.md` / `-r2.md` / `-r3.md`），评审面 `112ac230`、r3-delta `1dd7b4aa`。tip 之后 `084180d1`（r3 P3-1 的 `moved: true` → 分轴写法，纯措辞）+ `c119e44d`（tasks 4.4 勾选，文档）。
+3. **tasks 完成**：tasks.md 17 项全勾（4.4 真机 40o/62o PASS + master 反向必红判红、5.5 节点 2 记录已填）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。visual 唯一红项按「失败与 finding 归类」计**环境 INVALID**（负载敏感阈值 flake，master 既有）。基线零更新。
+5. **规格对账（归档前读数）**：editor-live-preview 2 条 MODIFIED（`表格放大全屏查看`、`代码块放大全屏查看`，各补「每次打开的初始滚动位置为原点」scenario）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。本 change 是有序链首环：`propose-table-fullscreen-wrap-dec11`（叠在本分支上）与它 MODIFIED 同一条 requirement，本环 MUST 先归档、提交并 `--archived` PASS 后，下一环才可归档。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
