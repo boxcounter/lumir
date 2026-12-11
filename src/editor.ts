@@ -6,7 +6,7 @@ import type { ViewUpdate } from "@codemirror/view";
 /** 滚动位置快照的类型（`view.scrollSnapshot()` 的产物）。CM 不导出 ScrollTarget 类型，
  *  所以取方法的返回类型而不是手写泛型参数——类型随 CM 版本走，不会漂。 */
 export type ScrollSnapshot = ReturnType<EditorView["scrollSnapshot"]>;
-import { history, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
+import { history, isolateHistory, undoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { backspaceBareMarkerLine, DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
 // M447：词 / 字素簇扫描与 kill 槽的**共用**实现（两侧只有一份）住在叶子模块 src/quote-card.ts
@@ -69,6 +69,8 @@ import {
   sessionJoinToEvent,
   settleImeCollapse as settleImeCollapsePure,
 } from "./ime-collapse-session";
+import { createLinearComposeTracking, linearComposeFilter, linearComposeHandlers } from "./ime-linear-compose";
+import { skipEmptyRedo, skipEmptyUndo } from "./undo-commands";
 import { splitDrawSelection } from "./draw-selection-split";
 import { t } from "./copy";
 
@@ -1106,6 +1108,27 @@ const nativeEditGate = EditorView.domEventHandlers({
   },
   beforeinput: (event, view) => absorbNativeEdit(event as InputEvent, view),
 });
+
+/** 原生 historyUndo / historyRedo 的 beforeinput 拦截（change fix-ime-undo-grouping-dec11 tasks 1.4）：
+ *  CM history() 自带一个 beforeinput 手柄把这两个 inputType 直接改走 CM 的 undo / redo，绕过命令层的空步跳过。
+ *  用更高优先级的 beforeinput 手柄把它们也导向 skipEmptyUndo / skipEmptyRedo——菜单已是自定义项接 editor.undo/redo，
+ *  但浏览器原生 / 系统路径仍可能产生这两个 inputType。只消费这两个 inputType，其余原样放行。 */
+const historyUndoRedoGate = Prec.highest(EditorView.domEventHandlers({
+  beforeinput: (event, view) => {
+    const inputType = (event as InputEvent).inputType;
+    if (inputType === "historyUndo") {
+      event.preventDefault();
+      skipEmptyUndo(view);
+      return true;
+    }
+    if (inputType === "historyRedo") {
+      event.preventDefault();
+      skipEmptyRedo(view);
+      return true;
+    }
+    return false;
+  },
+}));
 
 /** 剪贴板里是否有图片文件项。 */
 function clipboardHasImage(data: DataTransfer): boolean {
@@ -2339,6 +2362,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
   // （M130 时这里是模式投影 `currentMode`，只服务「非 md 拦截」；该拦截按文件类放宽后
   // 模式不再被闭包读取，投影随判据一并换成 editable。）
   let currentEditable = true;
+  /** 普通文本 IME 组合的撤销分组跟踪（change fix-ime-undo-grouping-dec11）：F 改标与取消恢复的
+   *  组合级状态。createEditor 闭包持有（跨会话共享——切标签 = view.setState 换会话，组合不跨标签，
+   *  闭包对象稳定即可）；compositionstart 复位、compositionend 结算，不派发复位。 */
+  const linearCompose = createLinearComposeTracking();
   // 配置默认基线：createSession 对无文件上下文（path 缺失）文档的回落锚在这里；
   // 只有 setMode（配置加载 / 用户显式切换）会移动它，装载本身不改。
   let defaultMode = initialMode;
@@ -2837,6 +2864,11 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           // 兜底路径的 compose.start 改写要先于 rectEditGuard 的拒收，改写的组合拍带 rectEdit 因此被豁免。
           imeCollapseFilter(),
           tableInputHandlers,
+          // 普通文本 IME 组合的撤销分组（change fix-ime-undo-grouping-dec11）：F 改标 transactionFilter +
+          // 非空选区取消恢复的组合 start/end handler。只装 md 模式（组合侧条款归 editor-live-preview）；
+          // 撤销命令本身的空步跳过在共享命令层（skipEmptyUndo，见 editor.undo/redo），md 与 code 两模式都生效。
+          linearComposeFilter(linearCompose),
+          linearComposeHandlers(linearCompose),
         ]
       : [CM_SELECTION_LAYER, ...editability, ...structuralPresentation, ...highlight, baseTheme, codeTokenTheme, codeBindingTheme, gutterCompartment.of(gutterExtensions()), highlightActiveLine(), markupKeymap, codeGraphemeBackspaceGate];
   }
@@ -3175,6 +3207,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           // 后续 compose 仍由 CM 无条件并组。
           joinToEvent: sessionJoinToEvent,
         }),
+        // historyUndo / historyRedo 输入类型的 beforeinput 走 CM history() 自带的 undo/redo（绕过命令层的空步跳过）。
+        // 用更高优先级的 beforeinput 手柄把这两个 inputType 也导向 skipEmptyUndo / skipEmptyRedo：
+        // 菜单已是自定义项（lib.rs）接 editor.undo/redo，但浏览器原生 / 系统路径仍可能产生这两个 inputType。
+        historyUndoRedoGate,
         // 选区自绘（M285，缺陷修复）：`drawSelection()` 让选区与光标由 CM 自己的 state 画在
         // `.cm-selectionLayer` / `.cm-cursorLayer` 上，**不再走浏览器原生选区**。修的是这么一条
         // 真实缺陷（M273 survey 定位，全量报告 test-results/m277/findings.md）：
@@ -3429,10 +3465,10 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       view.dispatch({ selection: { anchor: 0, head: view.state.doc.length }, userEvent: "select" });
     },
     "editor.undo": () => {
-      undo(view);
+      skipEmptyUndo(view);
     },
     "editor.redo": () => {
-      redo(view);
+      skipEmptyRedo(view);
     },
     // M132：Emacs 编辑键（删除 / 转置 / kill-yank / 翻屏 / 重定位 / keyboard-quit）
     "editor.delete-char-forward": () => {
