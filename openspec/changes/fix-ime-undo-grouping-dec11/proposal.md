@@ -55,10 +55,10 @@ Alex 原话：「修。」（2026-12-11 12:58，立项修 master 上打中文后
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
+| implemented | 是 | 实现提交 `073b7af4`（命令层跳过空步 + 组合首拍改标 + 非空选区取消恢复），后续收口 `5e18c3a2`（验收场景 992）、`a1204508`（design 事实核对）；未合并（本 worktree tip） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | `GATE RESULT: 14/14 PASS（SKIP 0）`，退出码 0；单测 2596 条全绿（含新增 10 条）；visual 两引擎 436 passed / 1 skipped（含像素层）；openspec validate 43 passed |
+| native PASS | 否：待真机 | 场景 992（`node scripts/acceptance/run.mjs 992`）已写好并过 `--check`，待 Alex 真机拼音 / Chatterfly 执行后补 `.local/acceptance/.../status.txt` |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
 
 本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节。
