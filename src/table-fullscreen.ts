@@ -289,6 +289,22 @@ const tableAdapter: WrapAdapter = {
   },
 };
 
+/**
+ * 写回用的像素值向上取整到 0.01px：`toFixed(2)` 的四舍五入有一半情况往下取，轨道比浏览器按 1/64px 向上
+ * 对齐后的文本自然宽窄 0.02px 就会在空格 / CJK 字间折行（WebKit 实测）。取整多出来的几百分之一像素，从
+ * 仍在折行（宽度小于自然宽）的最宽那一列里扣回，合计不变。
+ */
+export function roundUpWidths(widths: readonly number[], naturals: readonly number[]): number[] {
+  const up = widths.map((w) => Math.ceil(w * 100 - 1e-9) / 100);
+  const excess = up.reduce((s, w) => s + w, 0) - widths.reduce((s, w) => s + w, 0);
+  let pick = -1;
+  up.forEach((w, c) => {
+    if (w < (naturals[c] ?? 0) - 0.01 && (pick < 0 || w > up[pick])) pick = c;
+  });
+  if (pick >= 0 && excess > 0) up[pick] = Math.max(widths[pick], up[pick] - excess);
+  return up;
+}
+
 /** 折行态的 class（两种来源共用；样式在 src/style.css 与 src/harness-panel.css）。 */
 const WRAPPED_CLASS = "is-wrapped";
 
@@ -303,6 +319,18 @@ const CJK_SAMPLE = String.fromCharCode(0x6c49);
 
 const cssPx = (value: string): number => Number.parseFloat(value) || 0;
 
+/** 各列在不折行态下的真实渲染宽（含内边距）：每列取第一个有元素的格子读一次宽度（grid 的 cell 与表格的
+ *  th / td 的宽度都等于所在列宽）。点击时 O(列数) 次读取，不逐格读。 */
+function naturalColumnWidths(grid: WrapGrid): number[] {
+  const cols = grid.rows[0]?.length ?? 0;
+  const out: number[] = [];
+  for (let c = 0; c < cols; c++) {
+    const el = grid.rows.map((row) => row[c]?.el).find((e) => e !== null && e !== undefined) ?? null;
+    out.push(el === null ? 0 : el.getBoundingClientRect().width);
+  }
+  return out;
+}
+
 /** 水平内边距合计（取代表 cell 的计算样式，不写常量）。 */
 function horizontalPadding(el: HTMLElement | null): number {
   if (el === null) return 0;
@@ -316,6 +344,9 @@ function horizontalPadding(el: HTMLElement | null): number {
  * 按轨道宽度完成，偏差至多多折或少折一行（overflow-wrap: anywhere 兜底，不会裁切）。
  */
 function solveAndApply(root: HTMLElement, adapter: WrapAdapter, available: number): boolean {
+  // 折行态下重新求解（窗口宽度变化）时克隆表正处于折行态：先回到不折行态再读真实自然宽（同一个同步
+  // 任务内，不绘制）。
+  adapter.clear(root);
   const grid = adapter.read(root);
   if (grid.rows.length === 0 || grid.rows[0].length === 0) return false;
   const context = document.createElement("canvas").getContext("2d");
@@ -358,13 +389,12 @@ function solveAndApply(root: HTMLElement, adapter: WrapAdapter, available: numbe
   const padding = horizontalPadding(bodyCell?.el ?? null);
   const cjkWidth = measureWith((styleOf.get("body") ?? fallback).font)(CJK_SAMPLE);
 
-  const solved = solveWrapWidths({ rows, headerRows: grid.headerRows, padding, cjkWidth }, available);
-  let widths = solved.widths;
-  if (solved.fits) {
-    // 画布估计说放得下、布局却说放不下（估计偏小，如 7ch 最小宽）：按比例拉到可用宽，保持「折行态填满」。
-    const total = widths.reduce((s, w) => s + w, 0);
-    widths = total > 0 ? widths.map((w) => (w * available) / total) : widths;
-  }
+  const naturals = naturalColumnWidths(grid);
+  const solved = solveWrapWidths({ rows, headerRows: grid.headerRows, padding, cjkWidth, naturalWidths: naturals }, available);
+  // 求解的输入已含各列的真实自然宽（下界），`fits`（自然宽合计不超过可用宽）只可能出现在「布局说放不下、
+  // 差值在取整误差内」的边缘：保持自然宽，不按比例放大——放大会保留被离群格撑大的 max 的大小关系，
+  // 让离群列宽过典型宽更大的列（违反保序）。
+  const widths = roundUpWidths(solved.widths, naturals);
   adapter.apply(root, widths);
   return true;
 }
@@ -399,6 +429,8 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
   let observerSolves = 0;
   let lastInnerWidth = 0;
   let resizeObserver: ResizeObserver | null = null;
+  /** 面板（滚动容器）：求解前后保存 / 恢复滚动位置——求解会短暂回到不折行态读真实自然宽，那一刻的布局更矮，浏览器会把过大的 scrollTop 钳小。 */
+  let scroller: HTMLElement | null = null;
 
   function syncWrapButton(visible: boolean): void {
     if (wrapButton === null || wrapTip === null) return;
@@ -411,8 +443,14 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
   function setWrapped(next: boolean, available: number): void {
     if (current === null || current.adapter === null) return;
     if (next) {
+      const top = scroller?.scrollTop ?? 0;
+      const left = scroller?.scrollLeft ?? 0;
       wrapped = solveAndApply(current.root, current.adapter, available);
       lastSolvedAvailable = available;
+      if (scroller !== null) {
+        scroller.scrollTop = top;
+        scroller.scrollLeft = left;
+      }
     } else {
       current.adapter.clear(current.root);
       wrapped = false;
@@ -496,6 +534,7 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     tip.setAttribute("aria-hidden", "true");
     wrapButton = button;
     wrapTip = tip;
+    scroller = panel;
     frame.append(panel, button, tip);
     overlay.append(frame);
     options.mount.append(overlay);

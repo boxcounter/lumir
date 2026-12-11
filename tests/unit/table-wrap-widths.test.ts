@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import {
   WRAP_FLOOR_CJK_CHARS,
   WRAP_FLOOR_WORD_CAP,
+  WRAP_MEASURE_SLACK,
   cellOfText,
   orderedFloors,
   solveWrapWidths,
@@ -38,6 +39,7 @@ function toInput(table: { header: string[]; rows: string[][] }): WrapInput {
     headerRows: 1,
     padding: PAD,
     cjkWidth: CJK,
+    slack: 0, // 对账 sim-fill.mjs（无安全余量的参考实现）；余量与 minContent 另有专门用例
   };
 }
 
@@ -151,15 +153,14 @@ function columnStats(input: WrapInput) {
   return out;
 }
 
-/** 规格第 4 条的反例列表：A 的典型宽比 B 小 20% 以上，却 A 宽 > B 宽 + 1px。
- *  例外：A 已经被可读下限（design 口径）顶在底上——可读下限与保序冲突时让位给可读性，不是反例。 */
+/** 规格第 4 条的反例列表：A 的典型宽比 B 小 20% 以上，却 A 宽 > B 宽 + 1px。**没有任何豁免**——规格第 4 条
+ *  没有「顶在可读下限上就不算」这一条；下限与保序冲突时由求解端抬高另一列的下限（orderedFloors），不由判据放水。 */
 function orderViolations(input: WrapInput, widths: readonly number[]): string[] {
   const stats = columnStats(input);
   const out: string[] = [];
   for (let a = 0; a < widths.length; a++) {
     for (let b = 0; b < widths.length; b++) {
-      const atFloor = widths[a] <= stats[a].floorDesign + 1;
-      if (stats[a].typical < stats[b].typical * 0.8 && widths[a] > widths[b] + 1 && !atFloor) out.push(a + ">" + b);
+      if (stats[a].typical < stats[b].typical * 0.8 && widths[a] > widths[b] + 1) out.push(a + ">" + b);
     }
   }
   return out;
@@ -248,6 +249,74 @@ test("小表规则：数据行 ≥3 时典型宽度至少排除最大的一行�
   assert.ok(b.widths[0] < b.widths[1] - 50);
 });
 
+test("naturalWidths：窄内容列的列宽不低于它的真实渲染宽（编辑器 cell 的 7ch），不被压到文本估计宽以下", () => {
+  // 第 1 列只有「行 N」（估计自然宽约 24px + 内边距），但真实渲染宽是 7ch + 内边距 = 61.6（真机缺陷现场：
+  // 求解给了 39.9，「行 1」在空格处折成「行」「1」）
+  const table: T = {
+    header: ["值", "说明", "备注"],
+    rows: Array.from({ length: 6 }, (_, i) => [`行 ${i + 1}`, cjkStr(30, i), cjkStr(40, i + 3)]),
+  };
+  const base = toInput(table);
+  const real = 61.6;
+  const withReal: WrapInput = { ...base, naturalWidths: [real, 0, 0] };
+  const W = 700; // 自然宽远超 W，必须折行
+  const plain = solveWrapWidths(base, W);
+  const guarded = solveWrapWidths(withReal, W);
+  assert.equal(plain.fits, false);
+  assert.ok(plain.widths[0] < real - 10, `无真实宽时第 1 列被压到估计宽附近：${plain.widths[0]}（正观测：这就是缺陷形态）`);
+  assert.ok(guarded.widths[0] >= real - 1e-6, `有真实宽时第 1 列 ${guarded.widths[0]} 不得低于 ${real}`);
+  assert.ok(Math.abs(guarded.widths.reduce((s, x) => s + x, 0) - W) <= 1, "仍然填满");
+  // 真实宽小于估计宽时不起作用（只是下界）
+  const lower = solveWrapWidths({ ...base, naturalWidths: [1, 1, 1] }, W);
+  assert.deepEqual(lower.widths.map(Math.round), plain.widths.map(Math.round));
+});
+
+test("安全余量：缺省每列多留 WRAP_MEASURE_SLACK，自然宽下刚好放得下的格子在求解宽度里有富余", () => {
+  const table = narrowTable();
+  const exact = solveWrapWidths({ ...toInput(table), slack: 0 }, 5000);
+  const slacked = solveWrapWidths({ ...toInput(table), slack: undefined }, 5000);
+  exact.widths.forEach((w, c) => assert.equal(Math.round((slacked.widths[c] - w) * 1000) / 1000, WRAP_MEASURE_SLACK));
+  assert.equal(WRAP_MEASURE_SLACK >= 1, true);
+});
+
+test("估计说放得下、真实布局放不下（naturalWidths 合计 > W ≥ 估计合计）：仍走折行求解并保序，不按自然宽等比放大", () => {
+  // 列 A：多数 2 字、一格 30 字（估计自然宽 419）；列 B：每格 12 字（估计 176，真实渲染 236）。
+  // 估计合计 595 ≤ W=600 < 真实合计 655。等比放大会让列 A（max 大）比列 B 宽——正是要避免的形态。
+  const table: T = {
+    header: ["A", "B"],
+    rows: Array.from({ length: 8 }, (_, i) => [i === 4 ? cjkStr(30, 1) : cjkStr(2, i), cjkStr(12, i + 5)]),
+  };
+  const input: WrapInput = { ...toInput(table), naturalWidths: [419, 236] };
+  const W = 600;
+  assert.equal(solveWrapWidths(toInput(table), W).fits, true, "正观测：只看估计，这张表『放得下』");
+  const solved = solveWrapWidths(input, W);
+  assert.equal(solved.fits, false);
+  assert.ok(Math.abs(solved.widths.reduce((s, x) => s + x, 0) - W) <= 1);
+  assert.ok(solved.widths[1] >= 236 - 1e-6, "列 B 不低于真实渲染宽");
+  assert.deepEqual(orderViolations(input, solved.widths), []);
+  assert.ok(solved.widths[0] <= solved.widths[1] + 1, `离群格撑大的列 A（${solved.widths[0]}）不得宽于列 B（${solved.widths[1]}）`);
+  // 对照：等比放大（旧兜底）的结果会违序——判据在变异体上必须判假
+  const scaled = [419, 176].map((w) => (w * W) / 595);
+  assert.deepEqual(orderViolations(input, scaled), ["0>1"]);
+});
+
+test("短列的下限 = 真实列宽：默认态最小宽（7ch）大于「4 个 CJK 字 + 内边距」时也不被压到可读下限", () => {
+  // 评审合成字宽的复现：列 0 只有「行 N」，真实默认宽 75.3（比 4×13.5+14+1 = 69 的可读下限宽），
+  // 修前收缩段把它压到 69.0；修后短列的下限取真实宽 75.3。
+  const table: T = {
+    header: ["值", "说明", "备注"],
+    rows: Array.from({ length: 6 }, (_, i) => [`行 ${i + 1}`, cjkStr(30, i), cjkStr(40, i + 3)]),
+  };
+  const input: WrapInput = { ...toInput(table), slack: 1, naturalWidths: [75.3, 0, 0] };
+  const W = 700;
+  const solved = solveWrapWidths(input, W);
+  assert.equal(solved.fits, false);
+  assert.ok(solved.widths[0] >= 75.3 - 1e-6, `短列宽 ${solved.widths[0]} 不得小于默认态真实宽 75.3`);
+  assert.ok(Math.abs(solved.widths.reduce((s, x) => s + x, 0) - W) <= 1, "仍然填满");
+  // 对照：长内容的列（第 2、3 列）照旧在可读下限以上收缩，没有被一并钉死在自然宽
+  assert.ok(solved.widths[1] < 30 * CJK, "长内容列仍参与收缩");
+});
+
 // ---- 反向必红：变异体上同一条判据必须判假（design §7 的第一个反例） ----
 /** F3 变异体：忽略保序，把全部空余给「自然宽最大的列」（等价于「直接把空余全给离群列」）。 */
 function mutantFillOutlier(input: WrapInput, W: number): number[] {
@@ -295,15 +364,17 @@ function randomTable(rand: () => number): T {
   return { header, rows: body };
 }
 
-test("随机表（固定种子 400 张 × 3 个宽度）：填满、可读下限、保序在任意输入上成立", () => {
-  const rand = prng(20261211);
+test("随机表（7 个固定种子 × 250 张 × 6 个宽度比例）：填满、可读下限、保序在任意输入上成立", () => {
+  const SEEDS = [20261211, 1, 2, 3, 777, 12345, 99991];
   let checked = 0;
   const failures: string[] = [];
-  for (let i = 0; i < 400; i++) {
+  for (const seed of SEEDS) {
+  const rand = prng(seed);
+  for (let i = 0; i < 250; i++) {
     const input = toInput(randomTable(rand));
     const stats = columnStats(input);
     const maxTotal = stats.reduce((s, x) => s + x.max, 0);
-    for (const frac of [0.35, 0.6, 0.9]) {
+    for (const frac of [0.35, 0.6, 0.8, 0.9, 0.95, 0.97]) {
       const W = Math.floor(maxTotal * frac);
       const solved = solveWrapWidths(input, W);
       if (solved.fits) continue;
@@ -317,8 +388,9 @@ test("随机表（固定种子 400 张 × 3 个宽度）：填满、可读下限
         if (w < Math.min(stats[c].max, stats[c].floorCap) - 1) failures.push(`#${i} 下限：列 ${c} 宽 ${w.toFixed(1)}`);
       });
       const violations = orderViolations(input, solved.widths);
-      if (violations.length > 0) failures.push(`#${i} W=${W} 保序：${violations.join(",")} 宽度 ${solved.widths.map(Math.round)} 典型 ${stats.map((s) => Math.round(s.typical))}`);
+      if (violations.length > 0) failures.push(`seed ${seed} #${i} W=${W} 保序：${violations.join(",")} 宽度 ${solved.widths.map(Math.round)} 典型 ${stats.map((s) => Math.round(s.typical))}`);
     }
+  }
   }
   assert.ok(checked > 400, `正观测：确实有 ${checked} 个需要折行的组合被检验`);
   assert.deepEqual(failures.slice(0, 5), []);

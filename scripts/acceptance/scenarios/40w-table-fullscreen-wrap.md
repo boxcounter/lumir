@@ -66,7 +66,7 @@ steps:
       - shot: 宽表全屏（默认不折行，右上方有折行钮）
   - name: 点击折行钮
     do: clickInNode
-    target: { role: "AXButton", name: "智能折行" }
+    target: { role: "AXCheckBox", name: "智能折行" }
     expect:
       - label: 遮罩仍开着（点钮不关遮罩）
         ax: { not: "关闭 table-fullscreen-wrap.md" }
@@ -75,14 +75,14 @@ steps:
       - shot: 宽表折行态（整表填满面板宽度、无横向滚动；列宽观感归 Alex，只留截图）
   - name: 再点一次回到不折行
     do: clickInNode
-    target: { role: "AXButton", name: "智能折行" }
+    target: { role: "AXCheckBox", name: "智能折行" }
     expect:
       - label: 遮罩仍开着
         ax: { not: "关闭 table-fullscreen-wrap.md" }
       - shot: 取消折行后（回到自然宽，可横向滚动）
   - name: 点钮置为折行态后 Esc 关闭
     do: clickInNode
-    target: { role: "AXButton", name: "智能折行" }
+    target: { role: "AXCheckBox", name: "智能折行" }
     expect:
       - label: 折行态已置位（遮罩仍开着）
         ax: { not: "关闭 table-fullscreen-wrap.md" }
@@ -108,8 +108,8 @@ steps:
 
   - name: 全程不改写源文件（ADR 0003 §3）：编辑器内容与磁盘文件逐字节不变
     expect:
-      - label: 编辑器内容与基线逐字节相同
-        editor: { unchangedSince: before }
+      - label: 编辑器内容仍在（「折行场景」标题在场；逐字节不变由磁盘 sha256 判——编辑器 AX 值对标题 # 标记读数不稳定，不能作逐字节判据）
+        editor: { has: "折行场景" }
       - label: 磁盘文件 sha256 与基线相同
         file: { path: table-fullscreen-wrap.md, unchangedSince: doc }
       - shot: 收尾
