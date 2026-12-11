@@ -170,7 +170,11 @@ class LinkMenu implements LinkMenuHandle {
     this.close(false);
   };
 
-  constructor(private readonly deps: LinkMenuDeps) {}
+  private readonly deps: LinkMenuDeps;
+
+  constructor(deps: LinkMenuDeps) {
+    this.deps = deps;
+  }
 
   isOpen(): boolean {
     return this.menu !== null;

@@ -1695,3 +1695,13 @@ test("4.2 ⇧ 方向键经分发器：命中条件为假时不消费（defaultPr
   }
   assert.deepEqual(runs, [...TABLE_EXTEND_IDS.slice(0, 2), "editor.table-extend-down", "editor.table-extend-up"]);
 });
+
+test("link.actions 默认绑定 ⌥⏎（Alt-Enter），global 作用域，与 link.follow 的 ⌘⏎ 各占一键", () => {
+  const actions = KEY_BINDINGS.filter((b) => b.command === "link.actions");
+  assert.deepEqual(actions.map((b) => [b.key, b.scope]), [["Alt-Enter", "global"]]);
+  const follow = KEY_BINDINGS.filter((b) => b.command === "link.follow");
+  assert.deepEqual(follow.map((b) => b.key), ["Cmd-Enter"]);
+  // ⌥⏎ 没有被别的绑定占用（一个 token 一条绑定）。
+  assert.equal(KEY_BINDINGS.filter((b) => b.key === "Alt-Enter").length, 1);
+  assert.ok(NON_TAB_GLOBAL_COMMAND_IDS.includes("link.actions" as never));
+});

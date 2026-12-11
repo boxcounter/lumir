@@ -313,9 +313,9 @@ test("作用域筛选：单选、即时、计数分母随筛选变化", async ({
   await openPanel(page);
 
   await page.locator(".lumir-bindings-scope-button", { hasText: "全局" }).click();
-  // NON_TAB_GLOBAL 26（含 document.save-all 与 nav.back / nav.forward）+ TAB 12。
-  await expect(rows(page)).toHaveCount(38);
-  await expect(page.locator(".lumir-bindings-count")).toHaveText("38 条命令 · 2 组");
+  // NON_TAB_GLOBAL 27（含 document.save-all、nav.back / nav.forward 与 change align-link-activation-dec11 的 link.actions）+ TAB 12。
+  await expect(rows(page)).toHaveCount(39);
+  await expect(page.locator(".lumir-bindings-count")).toHaveText("39 条命令 · 2 组");
   for (const badge of await page.locator(".lumir-bindings-scope-badge").allTextContents()) {
     expect(badge).toBe("全局");
   }

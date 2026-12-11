@@ -137,8 +137,18 @@ test("消息正文：裸 URL 在段落与表格 cell 里都渲染为可点链接
   await expect(stdLink).toHaveAttribute("href", URL_STD);
   await expect(body).not.toContainText(URL_STD);
 
-  // 点击走同一条信任边界：URL 原文交给 open_external_url（导航被拦下，不离开应用）。
+  // 激活手势（change align-link-activation-dec11，ADR 0010）：普通点击弹链接菜单（首行 = URL 原文、
+  // 不产生打开请求），⌘-点击直达——URL 原文交给 open_external_url（同一条信任边界，导航被拦下）。
   await paraLink.click();
+  const menu = page.locator(".lumir-link-menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.locator(".lumir-link-menu-target")).toHaveText(URL_PARA);
+  expect(
+    await page.evaluate(() => (window as unknown as { __openedUrls: string[] }).__openedUrls),
+  ).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await paraLink.click({ modifiers: ["Meta"] });
   const opened = await page.evaluate(
     () => (window as unknown as { __openedUrls: string[] }).__openedUrls,
   );

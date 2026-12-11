@@ -464,9 +464,11 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     return true;
   }
 
-  // 点击跟随（change unify-document-navigation-dec06）：普通点击在 mouseup 落到当前标签
-  //（按下不导航，widget 的按压进入源码 / 原生拖选照旧可达），⌘-点击在 mousedown 立即落到
-  // 新标签。Ctrl / Shift / Alt 的普通点击让回原生手势——⌃-Click 归 macOS 的系统级次级点击
+  // 点击跟随（change unify-document-navigation-dec06；change align-link-activation-dec11 起按
+  // 类别分派，ADR 0010）：普通点击在 mouseup 执行该类别的**主动作**——应用内笔记落到当前标签、
+  // 纯锚点给提示、外链 / vault 内资产弹链接菜单（不打开、不放光标、不显露源码）；
+  //（按下不导航，widget 的按压进入源码 / 原生拖选照旧可达），⌘-点击在 mousedown 立即直达
+  // （应用内笔记新标签、外链 / 资产直接打开）。Ctrl / Shift / Alt 的普通点击让回原生手势——⌃-Click 归 macOS 的系统级次级点击
   //（右键等价手势），不再被当作链接激活；键位表只管键盘，鼠标路径就地判定。
   // M144：鼠标路径同样覆盖外链——外链不需要 vault 上下文，故不再以 currentPath 提前返回。
   // M145：同一条路径覆盖全部可激活形态（应用内跳转类仍要求 vault 上下文，判定在 linkTargetAt）。
@@ -577,8 +579,9 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         if (outcome === "ignore") return;
         e.preventDefault();
         suppressClickUntil = performance.now() + 400;
-        const menuTarget = menuTargetOf(start.target);
-        if (menuTarget === null && start.target.kind !== "anchor") {
+        // 分派取 pointerClickOutcome 的结果（"menu" 由按下时的类别带进来），不在这里重判一次类别。
+        const menuTarget = outcome === "menu" ? menuTargetOf(start.target) : null;
+        if (outcome === "follow" && start.target.kind !== "anchor") {
           // 应用内笔记：导航（换文档），选区随文档换掉，不需要恢复。
           e.stopPropagation();
           followLink(start.target, "current");

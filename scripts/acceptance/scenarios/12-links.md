@@ -259,9 +259,13 @@ steps:
   （同日线同一个 JSONL），里面可能有**上一次 run** 落下的事件。因此它不独立成立——与同步骤的
   正向/负向 UI 断言联合构成判定。真机上每轮全量只跑一次本场景，风险可接受；人工核对可直接
   `grep '"category":"asset"' .local/acceptance/env/lumir/logs/*.jsonl`。
-- **⌘-Click**：`click` 动作自 M379 起支持 `target.modifiers`（见 README 的动作表），真机已可表达；
-  本场景仍只验 **⌘⏎**，鼠标路径由视觉场景 `tests/visual/scenes/render-link.spec.ts` 覆盖（stub 记录
-  `open_external_url` / `link_open_path` 的调用参数，断言开的是哪个目标且不真开）。
+- **⌘-Click 与普通点击**：`click` 动作自 M379 起支持 `target.modifiers`（见 README 的动作表），真机已可表达；
+  本场景仍只验 **⌘⏎**（直达打开，不经菜单），鼠标路径由视觉场景 `tests/visual/scenes/render-link.spec.ts`
+  覆盖（stub 记录 `open_external_url` / `link_open_path` 的调用参数，断言开的是哪个目标且不真开）。
+  **普通点击的期望（change align-link-activation-dec11，ADR 0010）**：外链 / vault 内资产的普通点击**弹出链接菜单**
+  而不打开，纯锚点普通点击与 ⌘⏎ 同结果（提示）；应用内笔记的普通点击跟随不变。菜单的真机键盘路径是场景
+  `12m-link-menu-dec11`；鼠标路径 / 拖拽不弹 / ⌘-点击直达由 `tests/visual/scenes/activatable-link-menu-dec11.spec.ts` 钉。
+  本场景里的 ⌘⏎ 步骤不受影响（⌘⏎ 不经菜单）。
 
 ## 环境与副作用
 

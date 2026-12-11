@@ -476,7 +476,23 @@ test("harness：Tab 到外链 → Enter 弹菜单 → Esc 焦点回到该外链�
 
 test("harness 外链的 ⌃-点击不激活：不弹菜单、不产生打开请求", async ({ page }) => {
   await openHarness(page);
-  await page.locator("a.lumir-hp-link", { hasText: "示例" }).click({ modifiers: ["Control"] });
+  const link = page.locator("a.lumir-hp-link", { hasText: "示例" });
+  await link.click({ modifiers: ["Control"] });
+  // 真实 ⌃-点击在 WebKit / Chromium 里未必派发 click（系统次级点击），所以守卫不能只靠浏览器不发：
+  // 再直接派发一次带 ctrlKey 的 click——显式让开才会判绿（去掉 ctrlKey 守卫这条必红）。
+  const prevented = await link.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const event = new MouseEvent("click", {
+      ctrlKey: true,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+      bubbles: true,
+      cancelable: true,
+    });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented, "浏览器默认导航仍被拦下").toBe(true);
   await expect(menu(page)).toHaveCount(0);
   expect(await openedUrls(page)).toEqual([]);
 });
