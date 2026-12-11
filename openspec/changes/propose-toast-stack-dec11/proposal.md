@@ -96,10 +96,10 @@ Alex 2026-12-11 对备忘 03 的裁决，以及随后两条澄清（均经编排
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支内，未合并） | 分支 `impl-toast-stack-dec11`，实现提交 `bcdb7345`、`f5da9c61`、`5bc48aa7`（门禁在 `5bc48aa7` 上跑；其后只改本文件的节点 2 记录） |
+| implemented | 是（分支内，未合并） | 分支 `impl-toast-stack-dec11`；门禁跑在 `5de4bff0`，其后只改本文件（节点 2 记录），`git diff --stat 5de4bff0..HEAD` 只含 `proposal.md` |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | `scripts/gate.sh visual`（含 quick）在 `5bc48aa7` 上：`GATE RESULT: 16/16 PASS（SKIP 0）`，退出码 0；日志 `/tmp/gate-visual-impl-toast-2.log`。首轮 `15/16 PASS`：`visual-regression` 判红 3 条，归因见下 |
-| native PASS | 否 | 真机验收场景 `992-toast-stack-two-sticky` 只写不跑（本轮不操作真机）；119、230b 已回扫未改，未真机复验 |
+| machine PASS | 是 | `scripts/gate.sh visual`（含 quick）在 `5de4bff0` 上：`GATE RESULT: 16/16 PASS（SKIP 0）`，退出码 0，日志 `/tmp/gate-visual-impl-toast-3.log`；`bash scripts/docs-check.sh` 与 `validate --all --strict` 在最终 tip 上复跑绿。更早一轮（`5bc48aa7`）首轮 `15/16` 的 3 条红归因见下 |
+| native PASS | 否 | 真机验收场景 `992-toast-stack-two-sticky` 只写不跑，tasks 6.3 未勾选（待真机时段）；119、230b 已回扫未改，未真机复验。归档前缺这条属证据缺口例外，需真机证据或 Alex 裁决 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
 
 未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
