@@ -1,6 +1,6 @@
 ---
-id: "992-fullscreen-scroll-origin"
-item: 992
+id: "40o-fullscreen-scroll-origin"
+item: 40
 tier: full
 title: 表格全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位）
 fixtures: [table-fullscreen-wide.md]
@@ -91,7 +91,7 @@ steps:
       - shot: 宽表 B 重开（原点）
 ---
 
-# 992 表格全屏每次打开的滚动位置为原点（横纵两轴）
+# 40o 表格全屏每次打开的滚动位置为原点（横纵两轴）
 
 真机（WKWebView）层的行为验收：`table.toggle-fullscreen` 打开的全屏遮罩，每次打开时滚动壳的初始
 滚动位置必须为原点，不继承上一次打开留下的位置。
@@ -112,4 +112,4 @@ steps:
   （横纵都溢出）。`do: scroll` 的落点（面板内坐标）与 `dx` / `dy` 符号（负 = 右滚 / 下滚，README 标定）
   仍需真机标定；`moved: true` 会在滚动没生效时判红，不靠「滚动调用成功」这种无区分度判据。
 - **代码块同款**：视觉层由 `tests/visual/scenes/m277-code-block-fullscreen.spec.ts` 的 5.5c 覆盖（chromium），
-  真机层对称场景见 `993-fullscreen-scroll-origin-codeblock.md`。
+  真机层对称场景见 `40p-fullscreen-scroll-origin-codeblock.md`。

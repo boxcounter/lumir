@@ -1,6 +1,6 @@
 ---
-id: "993-fullscreen-scroll-origin-codeblock"
-item: 993
+id: "40p-fullscreen-scroll-origin-codeblock"
+item: 40
 tier: full
 title: 代码块全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位）
 fixtures: [code-block-fullscreen-wide.md]
@@ -91,7 +91,7 @@ steps:
       - shot: 代码块 B 重开（原点）
 ---
 
-# 993 代码块全屏每次打开的滚动位置为原点（横纵两轴）
+# 40p 代码块全屏每次打开的滚动位置为原点（横纵两轴）
 
 真机（WKWebView）层的行为验收：`code-block.toggle-fullscreen` 打开的全屏遮罩，每次打开时滚动壳的
 初始滚动位置必须为原点，不继承上一次打开留下的位置。
@@ -104,6 +104,6 @@ steps:
 
 ## 判据口径
 
-- 与 992 同一条读数通道与同一套「先证滚离、再证复位」判据。代码块 A 2 行（只横向溢出、保证块 B 紧随其后在
+- 与 40o 同一条读数通道与同一套「先证滚离、再证复位」判据。代码块 A 2 行（只横向溢出、保证块 B 紧随其后在
   AX 树可达）；代码块 B 150 行（横纵都溢出）。横向由「块 A 滚右 → 块 B 复位」覆盖，纵向由「块 B 滚下 → 重开块 B 复位」覆盖。
 - 滚动落点与 `dx` / `dy` 符号（负 = 右滚 / 下滚）需真机标定；`moved: true` 在滚动没生效时判红。
