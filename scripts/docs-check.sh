@@ -11,9 +11,12 @@
 #        （adr-lifecycle.md 的 `deferred` 一节定稿口径：裸 deferred 非法）
 #   2. docs/adr/README.md 索引与 ADR 文件双向一致
 #   3. openspec/**/*.md 内相对链接的可达性（实现在 scripts/openspec-links.sh，本脚本调它）。
-#      归档加深一层目录造成的死链由写侧包装器 scripts/openspec-archive.mjs 在 archive 时就地最小修复
-#      （只改「当前不可达且前加一层 ../ 可达」的目标，判红/判绿仍归 links 判据）；包装器的 fixture 自测
-#      `node --test scripts/openspec-archive.test.mjs` 也挂在本脚本里跑。
+#      delta spec 的 requirement 正文（openspec/changes/**/specs/<cap>/spec.md 的首个 `## ` 之后）按
+#      「自身位置或归档后落点 openspec/specs/<cap>/ 任一可达」判绿——整块照抄 living spec 的相对链接
+#      落在深两层的目录，按 delta 自身位置解析会判红。归档加深一层目录造成的死链由写侧包装器
+#      scripts/openspec-archive.mjs 在 archive 时就地最小修复（只改「当前不可达且前加一层 ../ 可达」的
+#      目标，判红/判绿仍归 links 判据）；links 判据与包装器的 fixture 自测
+#      `node --test scripts/openspec-links.test.mjs`、`node --test scripts/openspec-archive.test.mjs` 也挂在本脚本里跑。
 #   4. OpenSpec 归档对账：活跃 change 的 MODIFIED delta 是否静默删掉了 living spec 的段落
 #      （实现在 scripts/openspec-archive-check.mjs，本脚本调它——`openspec archive` 对 MODIFIED 是
 #      整块替换，delta 少抄的段落在归档时静默消失，validate 与链接检查都看不见）
@@ -127,6 +130,18 @@ if ! bash scripts/openspec-links.sh; then
   fail=1
 fi
 
+# --- 相对链接判据的区分度测试（node --test scripts/openspec-links.test.mjs） ---
+# delta spec 内整块复制的相对链接按归档后落点判绿、写错的链接仍判红、归档后 living spec 链接仍可达。
+# 判红/判绿跑真门禁（fixture 里拷一份 scripts/openspec-links.sh），挂本脚本 ⇒ 本地 gate.sh quick 与
+# CI 的 docs-check.yml 同时继承（REVIEW.md「同一语义两处真源」条）。
+if ! command -v node >/dev/null 2>&1; then
+  echo "::error::未找到 node，相对链接判据自测无法运行（环境要求见 README.md）"
+  fail=1
+elif ! node --test scripts/openspec-links.test.mjs; then
+  echo "::error::相对链接判据自测失败（node --test scripts/openspec-links.test.mjs）"
+  fail=1
+fi
+
 # --- 归档链接修复包装器的自测（实现见 scripts/openspec-archive.mjs / .test.mjs） ---
 # 包装器是 `openspec archive` 的唯一入口（docs/process/openspec-workflow.md「归档后的强制完成步骤」）：
 # 归档后按「当前不可达且前加一层 ../ 可达」最小修复相对链接，其它一律不动。判据自身的区分度测试
@@ -175,4 +190,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过）"
+echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过）"

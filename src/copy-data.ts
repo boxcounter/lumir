@@ -2080,8 +2080,8 @@ const COPY_TABLE = {
   D752: { zh: "第 {n} 行上下文窗口", en: "Context window in row {n}" },
   D753: { zh: "删除第 {n} 行模型", en: "Remove model in row {n}" },
   D754: {
-    zh: "高级 · 预设 / Base URL / Wire 方言",
-    en: "Advanced · preset / base URL / wire API",
+    zh: "高级 · 预设 / Wire 方言",
+    en: "Advanced · preset / wire API",
   },
   D755: { zh: "创建后不可修改", en: "Cannot change after creation" },
   D756: {
@@ -3320,10 +3320,25 @@ const COPY_TABLE = {
   // D725 供添加表单 / 编辑表单头 / 只读预设字段使用；列表 rail 只有 176px，完整标签会把 provider id
   // 也挤成省略号（实测 local-lab 45/70）。行的 aria-label 仍用完整标签。
   D1155: { zh: "兼容端点", en: "Compatible" },
-  // D1156：图片卡 × 移除钮读屏名（change propose-image-card-label-dec11）。仅用于 composer 图片卡；
+  // D1156–D1163：change propose-table-selection-shape-dec09 的 ⇧ 方向键表格扩选（四条绑定来由 + 四条命令标签）。
+  D1156: { zh: "grid 表格里的 ⇧→：落点与 ⌃⇧F 相同——格子里逐字扩选，到文字边缘再按一次就扩到右边一格，之后每按一次多一格；只在光标所在行是表格行时生效，其余位置交给系统原生扩选", en: "⇧→ inside a grid table: same landing as ⌃⇧F — extends character by character inside a cell; at the edge of the text the next press extends into the cell on the right, then one cell per press. Only active when the caret's line is a table row; elsewhere the system's native extension applies" },
+  D1157: { zh: "grid 表格里的 ⇧←：落点与 ⌃⇧B 相同，方向向左；只在光标所在行是表格行时生效，其余位置交给系统原生扩选", en: "⇧← inside a grid table: same landing as ⌃⇧B, towards the left. Only active when the caret's line is a table row; elsewhere the system's native extension applies" },
+  D1158: { zh: "grid 表格里的 ⇧↓：落点与 ⌃⇧N 相同——每按一次扩到下一行同一列；只在光标所在行是表格行时生效，其余位置交给系统原生扩选", en: "⇧↓ inside a grid table: same landing as ⌃⇧N — one row down in the same column per press. Only active when the caret's line is a table row; elsewhere the system's native extension applies" },
+  D1159: { zh: "grid 表格里的 ⇧↑：落点与 ⌃⇧P 相同，方向向上；只在光标所在行是表格行时生效，其余位置交给系统原生扩选", en: "⇧↑ inside a grid table: same landing as ⌃⇧P, upwards. Only active when the caret's line is a table row; elsewhere the system's native extension applies" },
+  D1160: { zh: "表格内向右扩选", en: "Extend selection right in a table" },
+  D1161: { zh: "表格内向左扩选", en: "Extend selection left in a table" },
+  D1162: { zh: "表格内向下扩选", en: "Extend selection down in a table" },
+  D1163: { zh: "表格内向上扩选", en: "Extend selection up in a table" },
+  // D1164–D1166：同一 change 的「操作没有执行」说明（ADR 0009 Decision 8 的唯一例外；编辑结果本身不提示）。
+  D1164: { zh: "粘贴的内容是 {blockRows} 行 × {blockCols} 列，选中的范围是 {rows} 行 × {cols} 列，放不下，未粘贴", en: "Not pasted: the clipboard holds {blockRows} × {blockCols} cells (rows × columns), but the selection is {rows} × {cols}" },
+  D1165: { zh: "粘贴的内容是 {blockRows} 行 × {blockCols} 列的格子，选区跨出了表格，放不下，未粘贴", en: "Not pasted: the clipboard holds {blockRows} × {blockCols} cells, and the selection extends outside the table" },
+  D1166: { zh: "这次编辑会打乱表格结构，未执行", en: "Not applied: this edit would break the table structure" },
+  D1167: { zh: "这个操作不能作用在选中的表格格子上，未执行", en: "Not applied: this action can't be applied to the selected table cells" },
+  D1168: { zh: "格子里放不了图片，没有粘贴", en: "Not pasted: images can't go into table cells" },
+  // D1169：图片卡 × 移除钮读屏名（change propose-image-card-label-dec11）。仅用于 composer 图片卡；
   // 引用卡与消息摘录卡的 × 仍用 D371（「移除摘录」/ "Remove quote"）。× 钮没有可见文字标签（可见的是
   // × 字形），读屏名按界面语言，不适用 D447 的固定英文口径。
-  D1156: { zh: "移除图片", en: "Remove image" },
+  D1169: { zh: "移除图片", en: "Remove image" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

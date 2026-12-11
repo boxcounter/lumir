@@ -302,5 +302,23 @@ test.describe("选区自绘：逐字符覆盖 = 编辑器选区（drawSelection�
     expect(cov.rects).toBeGreaterThan(0);
     expect(leaks, "选区外（第一段）的字符 MUST NOT 被选区底色覆盖").toEqual([]);
   });
+
+  test("表格行上没有线性选中带：跨整表的线性选区段落部分逐字着色、表格整格着色（change propose-table-selection-shape-dec09 tasks 7.4）", async ({ page }) => {
+    const TDOC = ["表前一段文字。", "", "| 名 | 值 |", "| --- | --- |", "| 甲 | 乙 |", "", "表后一段文字。", ""].join("\n");
+    await stubTauri(page, { root: "/mock/vault", vault_id: "v1", files: { "t.md": TDOC }, entries: [{ path: "t.md", name: "t.md", kind: "file", size: TDOC.length, mtime_ms: 0 }] });
+    await page.goto("/");
+    await page.locator('.ft-row[title="t.md"]').click();
+    await expect(page.locator(".cm-lp-table").first()).toBeVisible();
+    await select(page, TDOC.indexOf("一段"), TDOC.lastIndexOf("一段"));
+    const r = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".cm-lp-table-row")].map((x) => x.getBoundingClientRect());
+      const bands = [...document.querySelectorAll(".cm-selectionLayer .cm-selectionBackground")].map((b) => b.getBoundingClientRect());
+      const onRows = bands.filter((b) => rows.some((row) => Math.min(b.bottom, row.bottom) - Math.max(b.top, row.top) > 1 && Math.min(b.right, row.right) - Math.max(b.left, row.left) > 1)).length;
+      return { bands: bands.length, onRows, cells: document.querySelectorAll(".cm-lp-table-cell-selected").length };
+    });
+    expect(r.bands, "段落部分仍由选区层逐字着色").toBeGreaterThan(0);
+    expect(r.onRows, "表格行上 MUST NOT 有线性选中带").toBe(0);
+    expect(r.cells, "被完整包住的表四格整格着色").toBe(4);
+  });
 });
 

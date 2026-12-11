@@ -16,6 +16,7 @@
 //   - 失锚告知用 toast（复用 notice 组件，文案 D372），MUST NOT 静默跳到别的位置。
 
 import { StateEffect, StateField } from "@codemirror/state";
+import { headCellElement } from "./selection-paint";
 import type { EditorState, Extension, Text } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
@@ -479,6 +480,10 @@ export function createQuoteGesture(deps: QuoteGestureDeps): QuoteGesture {
       return null;
     }
     last = { path: deps.activePath()!, from, to };
+    // 含 cell 矩形 / 整行吸附的形状：选区末端取 head 格的盒子（ADR 0009，tasks 3.4）——head 落在隐藏
+    // 管道符旁的零宽位时，折叠 DOM range 的矩形会退化，钮会飘到别处。
+    const cell = headCellElement(view);
+    if (cell !== null) return cell.getBoundingClientRect();
     return caretRectOf(selection);
   }
 

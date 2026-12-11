@@ -151,7 +151,7 @@ test("composer 态：图片卡片带编号徽标 1、@ 插入引用钮、既有 
   await expect(actions.locator(".lumir-hp-qc-at")).toHaveCount(1);
   await expect(actions.locator(".lumir-hp-qc-at")).toHaveAttribute("aria-label", "插入图片引用");
   await expect(actions.locator(".lumir-hp-qc-x")).toHaveCount(1);
-  // × 的读屏名是图片专用文案 D1156（change propose-image-card-label-dec11），不再复用 D371。
+  // × 的读屏名是图片专用文案 D1169（change propose-image-card-label-dec11），不再复用 D371。
   await expect(actions.locator(".lumir-hp-qc-x")).toHaveAttribute("aria-label", "移除图片");
   // 元信息行是 `Image N · W×H`（编号 + 宽高，文件名不上屏）。
   await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
