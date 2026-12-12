@@ -42,17 +42,27 @@
 - 视觉：图片显露态是新像素（原文一行 + 图片下移）。候选截图由编排方 2026-12-12 依 Alex 授权（已裁方案的基线由编排方代过目）过目放行，新增两张 chromium 元素级基线 `tests/visual/baselines/image-reveal-dec12.spec.ts-snapshots/image-reveal-{standard,linked}-chromium-darwin.png`。
 - 关联约束：ADR 0010 第 4 条；ADR 0003 §3（不改写文档）；ADR 0002 §6（文档打开与键入路径零新增工作：取图只在 `⌘⏎` 时扫描该引用附近的 DOM）；REVIEW.md「浮层 / 菜单关闭后交还焦点」（WebKit 必测）、「同一语义两处真源」（打开句柄只一份）、「设定类现状断言只读了一句」（旧表述同批清扫）、「文案改号只改了文案表」（本 change 不改号）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
 五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 tip，未合并） | 实现 `4fda41d7`，合并 master `f64bbe7b`，基线与文档 `d4081d44`；r1 返修 `da94abe6`，合并 master `660ef916` 后的 tip `51f973a7` |
+| implemented | 是（合并 `e6a9f945`；分支 `add-image-reveal-and-cmd-enter-dec12`） | 实现 `4fda41d7`、r1 返修 `da94abe6`、tip `e01f9446`（r1-delta clean 绑点） |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是（r1 返修后 tip `51f973a7`） | `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/28-gate-visual-r1.log`）；r1 前读数 `12-gate-visual.log`（`d4081d44`） |
-| native PASS | 否：真机场景 222h 只写不跑 | 〔待真机时段〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived 读数〕 |
+| machine PASS | 是（整档 visual 17/17） | `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/28-gate-visual-r1.log`，`51f973a7`，3008 passed；`e01f9446` 只改 proposal / tasks 3 行）；quick 15/15（合 master 后） |
+| native PASS | 是：222h / 222g / 12m 3/3 PASS（`e01f9446`）+ 首轮 222h + 6 回扫 7/7（`48c0e05e`） | `.local/acceptance/2026-12-12/image-reveal-r2/`（3 场景）；`.local/acceptance/2026-12-12/image-reveal/`（7 场景） |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-12「采纳你的建议」（C + ⌘⏎ 合并立项）+「好，采纳推荐」（套链接图片外层链接优先、C 覆盖），记录于 proposal「节点 1」节。实现期 lead 代裁（`.local/reviews/dogfood-dec11/decision-log.md` 20:55 基线 / ADR 现状列、22:05 粗体里图片同样并显、22:50 改写另一会话 fix-emphasis-nested-inline-dec12 显露矩阵断言并 MODIFIED 其 living requirement）。
+2. **独立 reviewer**：非作者 reviewer，r1 changes-requested（`.local/reviews/dogfood-dec11/review-image-reveal-r1.md`）→ r1-delta clean（`.local/reviews/dogfood-dec11/review-image-reveal-r1-delta.md`，绑 `e01f9446`）。
+3. **tasks 完成**：tasks.md 全勾；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 4 张候选 + 2 张像素基线，lead 依 Alex 授权代过目。
+5. **规格对账（归档前读数）**：activatable-elements 1 条 MODIFIED、attachment-display 1 条 MODIFIED + 1 条 ADDED、editor-live-preview 1 条 MODIFIED + 1 条 ADDED、keymap-commands 1 条 MODIFIED；`validate --all --strict` PASS；`docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
