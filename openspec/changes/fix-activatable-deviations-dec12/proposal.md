@@ -67,8 +67,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔待实现〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现；场景 161g / 127g / 121g〕 |
-| archived | 否：待归档 | 〔待实现〕 |
+| implemented | 是（分支 `impl-add-activatable-registry-gate-dec11`，与第 3 环同分支分开提交：失败测试先行 `6d5a10e3`、实现 `2dc2e9f8`、单测替身 / 真机场景 / 文档随后；评审 tip 50121d90） | 分支 tip；合并进 master 后补 merge hash |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是（归档前读数，tip 50121d90） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped；本 change 的新场景 54 条（chromium 27 + webkit-realua 27）、普查 36 条全 ✓；无基线变化。红基线（未改 src）42 红 12 绿，普查对旧 src + 新登记 12 红，源码级变异实验见 `fix-mutations.log` / `fix-mutations-2.log`。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`。独立 reviewer 评审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
+| native PASS | 否：场景 161g / 127g / 121g 已写未跑 | 待真机时段，由编排方安排；`node scripts/acceptance/run.mjs --check` 通过（只校验格式） |
+| archived | 否：待归档 | 〔待归档〕 |

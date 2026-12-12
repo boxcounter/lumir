@@ -43,8 +43,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 impl-add-activatable-registry-gate-dec11，实现提交 86e7cfed，合并本地 master 24277339，tasks 对账提交 1bdc8b7a） | 分支 tip；合并进 master 后补 merge hash |
+| implemented | 是（分支 `impl-add-activatable-registry-gate-dec11`；首版 `86e7cfed`，评审 r1（`0a16357a`）返修后 tip 50121d90；返修依赖的修违规 change 见 `fix-activatable-deviations-dec12`，同分支分开提交） | 分支 tip；合并进 master 后补 merge hash |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是（归档前读数，tip 1bdc8b7a） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，其中 `GATE PASS visual-regression 2413s`，Playwright 2653 passed / 14 skipped，含 activatable-census 32 条（chromium 16 + webkit-realua 16）全 ✓。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`：`gate-quick.log`、`gate-visual.log`、`gate-visual-regression-full.log`、`census-final.log`、`mutation-readings.log`（反向必红源码级读数）、`readings.md`。独立 reviewer 评审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
-| native PASS | 不适用 | 本环只加机器判据；WKWebView 原生光标（按住 ⌘ 变箭头）不在判定面内，归第 1 环真机探针与 Alex 手感验收。普查场景的 WebKit 分支是 Playwright webkit（真机同款 UA），不是真机 |
-| archived | 否：待归档 | 〔待归档〕 |
+| machine PASS | 是（r1 返修后，归档前读数，tip 50121d90） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped，含 `activatable-census` 36 条（两引擎）全 ✓。反向必红：单测 24 条（评审的 11 种造法 M0–M11 + 旁路五形态 + 克隆点 + 手势表推导 + 偏离清单）、场景内 7 条常驻变异用例（含命中无手形登记、`:hover` 幽灵）、源码级变异 `fix-mutations.log` / `fix-mutations-2.log` 与首轮 `mutation-readings.log`（首轮 (a) 的假绿与重做见 `readings.md`）。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`。独立 reviewer 复审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
+| native PASS | 不适用 | 本环只加机器判据；WKWebView 原生光标不在判定面内，归第 1 环真机探针与 Alex 手感验收；普查的 WebKit 分支是 Playwright webkit（真机同款 UA），不是真机 |
+| archived | 否：待归档（依赖 `fix-activatable-deviations-dec12` 先于它归档；链序见编排方） | 〔待归档〕 |

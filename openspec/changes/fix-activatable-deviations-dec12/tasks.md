@@ -85,7 +85,11 @@
 
 ## 7. 验证
 
-- [ ] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [ ] 7.2 `scripts/gate.sh quick` 全绿，照抄 `GATE RESULT` 原文行与退出码。
-- [ ] 7.3 `scripts/gate.sh visual` 全绿，照抄 `GATE RESULT` 原文行与退出码；预期没有任何基线变化，若出现基线差异先停手核对，不执行 `--update`。
-- [ ] 7.4 节点 2 记录按 `proposal.md` 五态表填写；native PASS 写「场景 161g / 127g / 121g 已写未跑」或实际运行读数，不把「已写」写成「已验」。
+- [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
+  - **完成**：`validate --all --strict` 通过（`gate.sh quick` 的 `openspec-validate` 行）。
+- [x] 7.2 `scripts/gate.sh quick` 全绿，照抄 `GATE RESULT` 原文行与退出码。
+  - **完成**：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0（.local/missions/impl-add-activatable-registry-gate-dec11/gate-quick-r2.log`）。
+- [x] 7.3 `scripts/gate.sh visual` 全绿，照抄 `GATE RESULT` 原文行与退出码；预期没有任何基线变化，若出现基线差异先停手核对，不执行 `--update`。
+  - **完成**：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0（队列放行后整档，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped，含 `fix-activatable-deviations-dec12` 54 条与 `activatable-census` 36 条两引擎全 ✓；.local/missions/impl-add-activatable-registry-gate-dec11/gate-visual-r2.log`、`gate-visual-regression-r2-full.log`）；没有任何基线变化（本 change 无新像素）。
+- [x] 7.4 节点 2 记录按 `proposal.md` 五态表填写；native PASS 写「场景 161g / 127g / 121g 已写未跑」或实际运行读数，不把「已写」写成「已验」。
+  - **完成**：已按 `proposal.md` 五态表填写：native PASS 写「场景 161g / 127g / 121g 已写未跑」。

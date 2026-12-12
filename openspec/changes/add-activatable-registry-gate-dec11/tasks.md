@@ -36,4 +36,5 @@
 - [x] 5.7 P3-2：编辑面（caret 模式）的 ⌃-点击在 chromium 只发 `contextmenu`，该格 chromium 不判（场景里写明理由并留 annotation），WebKit 判；其余模式补发带 `ctrlKey` 的合成 `click` 两引擎都判。
 - [x] 5.8 P3-3：变异实验脚本 `scripts/visual/mutation-check.sh`——构建失败即中止、打印变异前 / 后 / 恢复后的主包哈希；REVIEW.md「断言等价于子串，没有区分度」条补了这条现场。源码级读数 .local/missions/impl-add-activatable-registry-gate-dec11/fix-mutations.log` / `fix-mutations-2.log`。
 - [x] 5.9 delta spec 与 Non-goals 随 P1 改写（扫描口径默认全收、登记值由手势表推导、偏离清单、克隆点；「首跑即绿」改为「前面各环真合规后才归档」）。
-- [ ] 5.10 重跑 `gate.sh quick` 与整档 `gate.sh visual`（队列），照抄 `GATE RESULT` 行——见节点 2 记录。
+- [x] 5.10 重跑 `gate.sh quick` 与整档 `gate.sh visual`（队列），照抄 `GATE RESULT` 行——见节点 2 记录。
+  - **完成**：`gate.sh quick` `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0；`gate.sh visual` `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（见节点 2 记录）。
