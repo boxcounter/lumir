@@ -1,0 +1,637 @@
+//! `cli_run` 子进程沙箱（change add-cli-run-sandbox-dec12，ADR 0011 第 4 节「宽松」级别）。
+//!
+//! 结构是一个端口 + 三个适配：
+//! - [`SandboxBackend`]：把「要跑的命令」包成「真正 spawn 的命令」（[`LaunchPlan`]）。
+//! - macOS 适配 [`SeatbeltBackend`]：经系统自带 `/usr/bin/sandbox-exec` 启动，规则由
+//!   [`render_permissive`] 生成。
+//! - 其他平台适配 [`UnavailableBackend`]：恒返回「不可用」，调用方据此回 `cli_sandbox_unavailable`
+//!   （fail-closed，命令不执行）。
+//! - 直通适配 `Passthrough`：**只存在于 `cfg(test)`**，让与沙箱无关的既有 `cli_run` 单测在
+//!   Linux CI 上照常运行；release / 非测试构建里这个类型根本不存在（见本文件末尾的断言测试）。
+//!
+//! 输入是显式的 [`SandboxSpec`]（deny 读取列表 + 只读策略目录列表）：本环的调用方只传「空 deny +
+//! 当前 vault 的 `.lumir`」，策略文件解析、`grants`、`sandbox` 字段由后续任务接入，
+//! 那时只需要换掉构造 spec 的那一处，规则生成与后端不动。
+//!
+//! 规则写法以探针结论为准（design §4.1，读数在本机 `.local/probes/cli-run-sandbox-dec12/`，不入库）：
+//! - 路径参数一律先 `realpath` 再经 `-D` 传入——Seatbelt 匹配的是解析后的真实路径，参数却按字面匹配，
+//!   `/tmp/...`、含 `..` 或符号链接的参数会**静默**匹配不到任何文件。
+//! - 路径只经 `-D` 传入、不拼进规则文本。
+//! - 后写的匹配规则优先：所有 deny 追加在 `(allow default)` 之后，deny 之后不再出现任何 allow。
+//! - `(deny appleevent-send)` 拦 `osascript`；`open -a` 不受它约束，另需
+//!   `(deny mach-lookup (global-name "com.apple.lsd.modifydb") (global-name "com.apple.lsd.mapdb"))`。
+//! - 规则里 MUST NOT 出现 `(allow job-creation)`：放行后 `launchctl submit` 提交的 launchd 任务
+//!   不在沙箱里，能读出 deny 文件。
+//! - 不用 `(?i)`（Seatbelt 正则里是语法错误；路径过滤本身大小写不敏感，`subpath` 即可拦大小写变体）。
+//! - 本环没有 Codex 的 `seatbelt_base_policy.sbpl` 衍生内容（宽松规则是我们自己的 `allow default` +
+//!   deny），因此不需要 NOTICE；严格级别（第 3 环）才会派生它，NOTICE 随之加入。
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
+
+/// 沙箱级别。本环只有这两个：`Permissive`（缺省）与 `Off`（只能由人手改策略文件设置，
+/// 该字段由后续任务接入）。第 3 环增加 `Strict`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SandboxLevel {
+    Permissive,
+    Off,
+}
+
+/// 一次 `cli_run` 的沙箱输入。所有路径都必须是绝对路径；后端负责 `realpath` 规范化。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SandboxSpec {
+    pub level: SandboxLevel,
+    /// 命令派生的整棵进程树都不可读的路径（目录按子树、文件按单个文件）：当前 vault 的 deny、
+    /// 其他已登记 vault 的根、被授权 vault 自己的 deny 由调用方合并后传入。
+    pub deny_read: Vec<PathBuf>,
+    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读。
+    pub policy_dirs: Vec<PathBuf>,
+}
+
+impl SandboxSpec {
+    pub fn permissive(deny_read: Vec<PathBuf>, policy_dirs: Vec<PathBuf>) -> Self {
+        Self {
+            level: SandboxLevel::Permissive,
+            deny_read,
+            policy_dirs,
+        }
+    }
+
+    /// 本环 `cli_run` 的 spec：策略文件尚未接入，deny 列表为空，只保护当前 vault 的 `.lumir/`。
+    pub fn for_vault(vault_root: &Path) -> Self {
+        Self::permissive(Vec::new(), vec![vault_root.join(".lumir")])
+    }
+}
+
+/// 沙箱无法建立（或启动器自身失败）的原因。调用方回 `cli_sandbox_unavailable`，命令不执行。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SandboxError {
+    pub reason: String,
+}
+
+impl SandboxError {
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+        }
+    }
+
+    /// 给模型 / 人看的报错文案（design §2a 原文）。
+    pub fn user_message(&self) -> String {
+        format!(
+            "无法建立命令沙箱（{}），命令未执行。如需临时继续使用命令，可把 `.lumir/permissions.json` 的 `sandbox` 设为 `off`，期间隐私不保证。",
+            self.reason
+        )
+    }
+}
+
+/// 真正要 spawn 的命令。`sandboxed` 为真表示 `program` 是沙箱启动器（其 stderr 前缀 / 退出码
+/// 有特殊含义，见 [`classify_launcher_failure`]）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaunchPlan {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub sandboxed: bool,
+}
+
+impl LaunchPlan {
+    fn direct(program: &OsStr, args: &[String]) -> Self {
+        Self {
+            program: program.to_os_string(),
+            args: args.iter().map(OsString::from).collect(),
+            sandboxed: false,
+        }
+    }
+}
+
+/// 沙箱后端端口。
+pub trait SandboxBackend: Send + Sync {
+    fn wrap(
+        &self,
+        spec: &SandboxSpec,
+        program: &OsStr,
+        args: &[String],
+    ) -> Result<LaunchPlan, SandboxError>;
+}
+
+/// 按 spec 的级别决定是否经后端：`Off` 不经沙箱直接 spawn（vault 工具对 deny 的拦截不变，
+/// 由别处保证）；其余级别必须由后端成功包装，失败即 `Err`——不存在「失败时回退无沙箱」的路径。
+pub fn plan_launch(
+    backend: &dyn SandboxBackend,
+    spec: &SandboxSpec,
+    program: &OsStr,
+    args: &[String],
+) -> Result<LaunchPlan, SandboxError> {
+    match spec.level {
+        SandboxLevel::Off => Ok(LaunchPlan::direct(program, args)),
+        SandboxLevel::Permissive => backend.wrap(spec, program, args),
+    }
+}
+
+/// 生产环境的后端：macOS 是 Seatbelt，其他平台是「不可用」。
+pub fn production_backend() -> &'static dyn SandboxBackend {
+    #[cfg(target_os = "macos")]
+    {
+        &SeatbeltBackend::SYSTEM
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        &UnavailableBackend
+    }
+}
+
+/// `cli_run` 默认用的后端：非测试构建恒为 [`production_backend`]。
+#[cfg(not(test))]
+pub fn default_backend() -> &'static dyn SandboxBackend {
+    production_backend()
+}
+
+/// 测试构建：与沙箱无关的既有 `cli_run` 单测走直通（Linux CI 上没有 `sandbox-exec`）；
+/// 沙箱行为的测试显式传入真实后端。
+#[cfg(test)]
+pub fn default_backend() -> &'static dyn SandboxBackend {
+    &Passthrough
+}
+
+/// 非 macOS 适配：沙箱不可用。
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub struct UnavailableBackend;
+
+impl SandboxBackend for UnavailableBackend {
+    fn wrap(
+        &self,
+        _spec: &SandboxSpec,
+        _program: &OsStr,
+        _args: &[String],
+    ) -> Result<LaunchPlan, SandboxError> {
+        Err(SandboxError::new("当前平台不是 macOS，没有可用的沙箱后端"))
+    }
+}
+
+/// 直通适配：**仅测试构建存在**。非测试构建里没有这个类型，任何引用它的代码都编译不过。
+#[cfg(test)]
+pub struct Passthrough;
+
+#[cfg(test)]
+impl SandboxBackend for Passthrough {
+    fn wrap(
+        &self,
+        _spec: &SandboxSpec,
+        program: &OsStr,
+        args: &[String],
+    ) -> Result<LaunchPlan, SandboxError> {
+        Ok(LaunchPlan::direct(program, args))
+    }
+}
+
+/// macOS Seatbelt 适配：`sandbox-exec -p <规则> -D<键>=<值>… -- <command> <args…>`。
+/// `sandbox-exec` 在同一进程里施加规则后 `execvp` 目标命令，因此 pid / 进程组不变，
+/// 既有的 killpg 清理与超时语义原样成立。
+#[cfg(any(target_os = "macos", test))]
+pub struct SeatbeltBackend {
+    exec: &'static str,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl SeatbeltBackend {
+    pub const SYSTEM_EXEC: &'static str = "/usr/bin/sandbox-exec";
+    pub const SYSTEM: SeatbeltBackend = SeatbeltBackend {
+        exec: Self::SYSTEM_EXEC,
+    };
+
+    /// 指向别处的启动器路径（测试用：模拟 `sandbox-exec` 不存在）。
+    #[cfg(test)]
+    pub const fn with_exec(exec: &'static str) -> Self {
+        Self { exec }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl SandboxBackend for SeatbeltBackend {
+    fn wrap(
+        &self,
+        spec: &SandboxSpec,
+        program: &OsStr,
+        args: &[String],
+    ) -> Result<LaunchPlan, SandboxError> {
+        if !Path::new(self.exec).is_file() {
+            return Err(SandboxError::new(format!("{} 不存在", self.exec)));
+        }
+        let rules = render_permissive(spec)?;
+        let mut launch_args: Vec<OsString> = vec!["-p".into(), rules.profile.into()];
+        for (key, value) in &rules.params {
+            let mut arg = OsString::from(format!("-D{key}="));
+            arg.push(value);
+            launch_args.push(arg);
+        }
+        launch_args.push("--".into());
+        launch_args.push(program.to_os_string());
+        launch_args.extend(args.iter().map(OsString::from));
+        Ok(LaunchPlan {
+            program: self.exec.into(),
+            args: launch_args,
+            sandboxed: true,
+        })
+    }
+}
+
+/// 生成的 Seatbelt 规则与它引用的参数（值均已 `realpath` 规范化）。
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, PartialEq, Eq)]
+pub struct SeatbeltRules {
+    pub profile: String,
+    pub params: Vec<(String, PathBuf)>,
+}
+
+/// 宽松级别规则：`(allow default)` 打底，所有 deny 追加在后（后写的匹配规则优先）。
+#[cfg(any(target_os = "macos", test))]
+pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> {
+    let mut profile = String::from("(version 1)\n(allow default)\n");
+    let mut params: Vec<(String, PathBuf)> = Vec::new();
+
+    // 1. 不可读路径（当前 vault 的 deny / 其他 vault 根 / 被授权 vault 的 deny，由调用方合并）。
+    for (index, path) in dedup_canonical(&spec.deny_read)?.into_iter().enumerate() {
+        let key = format!("DENY_READ_{index}");
+        profile.push_str(&format!("(deny file-read* (subpath (param \"{key}\")))\n"));
+        params.push((key, path));
+    }
+    // 2. 策略目录只读：保护策略文件不被命令改写。
+    for (index, path) in dedup_canonical(&spec.policy_dirs)?.into_iter().enumerate() {
+        let key = format!("POLICY_DIR_{index}");
+        profile.push_str(&format!("(deny file-write* (subpath (param \"{key}\")))\n"));
+        params.push((key, path));
+    }
+    // 3. 委托执行通道（探针 P5）。`osascript` 走 Apple Events；`open -a` 走 LaunchServices
+    //    （不受 appleevent-send 约束），两个 mach 服务一并拦掉，`open` 在启动任何应用之前就失败。
+    profile.push_str("(deny appleevent-send)\n");
+    profile.push_str(
+        "(deny mach-lookup (global-name \"com.apple.lsd.modifydb\") (global-name \"com.apple.lsd.mapdb\"))\n",
+    );
+    Ok(SeatbeltRules { profile, params })
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn dedup_canonical(paths: &[PathBuf]) -> Result<Vec<PathBuf>, SandboxError> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        let canonical = canonicalize_lenient(path)?;
+        if !out.contains(&canonical) {
+            out.push(canonical);
+        }
+    }
+    Ok(out)
+}
+
+/// `realpath`，但允许路径尚不存在：对最深的已存在祖先做 `realpath`，再把不存在的尾部原样接回。
+/// 这样「还没创建的 `.lumir/`」「尚不存在的 deny 目录」也能在以后被创建时被规则覆盖
+/// （`subpath` 匹配目录本身，创建动作同样命中）。拒绝相对路径与尾部里的 `..`——
+/// 它们无法被可靠地规范化，宁可让沙箱建不起来也不静默失配。
+#[cfg(any(target_os = "macos", test))]
+pub fn canonicalize_lenient(path: &Path) -> Result<PathBuf, SandboxError> {
+    if !path.is_absolute() {
+        return Err(SandboxError::new(format!(
+            "沙箱路径必须是绝对路径：{}",
+            path.display()
+        )));
+    }
+    let mut existing: &Path = path;
+    let mut tail: Vec<&OsStr> = Vec::new();
+    loop {
+        match std::fs::canonicalize(existing) {
+            Ok(real) => {
+                let mut result = real;
+                for part in tail.iter().rev() {
+                    result.push(part);
+                }
+                return Ok(result);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // `Path::file_name` 对以 `..` 结尾的路径返回 None：同样拒绝。
+                let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+                    return Err(SandboxError::new(format!(
+                        "沙箱路径含无法规范化的片段（不存在的 `..` 或根）：{}",
+                        path.display()
+                    )));
+                };
+                if Path::new(name)
+                    .components()
+                    .any(|c| matches!(c, Component::ParentDir))
+                {
+                    return Err(SandboxError::new(format!(
+                        "沙箱路径含无法规范化的 `..`：{}",
+                        path.display()
+                    )));
+                }
+                tail.push(name);
+                existing = parent;
+            }
+            Err(e) => {
+                return Err(SandboxError::new(format!(
+                    "无法规范化沙箱路径 {}：{e}",
+                    path.display()
+                )))
+            }
+        }
+    }
+}
+
+/// 沙箱启动器自身失败的判定（命令并未真正执行）。只在 `LaunchPlan::sandboxed` 时调用。
+#[derive(Debug, PartialEq, Eq)]
+pub enum LauncherFailure {
+    /// 目标命令不存在 / 不可执行（`execvp()` 失败）：与无沙箱时的 `cli_spawn_failed` 同口径。
+    CommandNotRunnable(String),
+    /// 规则编译失败、`sandbox_apply` 失败等：沙箱没建起来，命令未执行。
+    SandboxUnavailable(String),
+}
+
+/// `sandbox-exec` 自身的失败信息固定以 `sandbox-exec: ` 开头、退出码为 64 / 65 / 71
+/// （实测：规则编译失败 65、`execvp` 失败 71）。命令自己的输出恰好长这样只会被当成失败，
+/// 不会反过来放行任何东西。
+pub fn classify_launcher_failure(exit_code: Option<i32>, stderr: &[u8]) -> Option<LauncherFailure> {
+    if !matches!(exit_code, Some(64) | Some(65) | Some(71)) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(stderr);
+    let first = text.lines().next()?;
+    let rest = first.strip_prefix("sandbox-exec: ")?;
+    if rest.starts_with("execvp() of ") {
+        let detail = rest.rsplit_once(" failed: ").map_or(rest, |(_, d)| d);
+        return Some(LauncherFailure::CommandNotRunnable(detail.to_string()));
+    }
+    Some(LauncherFailure::SandboxUnavailable(rest.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(deny: &[&str], policy: &[&str]) -> SandboxSpec {
+        SandboxSpec::permissive(
+            deny.iter().map(PathBuf::from).collect(),
+            policy.iter().map(PathBuf::from).collect(),
+        )
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lumir-sandbox-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn rules_put_every_deny_after_allow_default_and_pass_paths_only_as_params() {
+        let dir = temp_dir("rules");
+        let secret = dir.join("fin\"ance (x)");
+        std::fs::create_dir_all(&secret).unwrap();
+        let rules = render_permissive(&spec(
+            &[secret.to_str().unwrap()],
+            &[dir.join(".lumir").to_str().unwrap()],
+        ))
+        .unwrap();
+        let profile = &rules.profile;
+        let allow_default = profile.find("(allow default)").unwrap();
+        for deny in profile.match_indices("(deny ") {
+            assert!(
+                deny.0 > allow_default,
+                "deny 必须在 allow default 之后：{profile}"
+            );
+        }
+        assert_eq!(
+            profile.matches("(allow").count(),
+            1,
+            "规则里只允许出现 allow default 一条 allow：{profile}"
+        );
+        assert!(!profile.contains("job-creation"), "{profile}");
+        assert!(!profile.contains("(?i"), "{profile}");
+        assert!(profile.contains("(deny appleevent-send)"), "{profile}");
+        assert!(
+            profile.contains(
+                "(deny mach-lookup (global-name \"com.apple.lsd.modifydb\") (global-name \"com.apple.lsd.mapdb\"))"
+            ),
+            "{profile}"
+        );
+        assert!(
+            profile.contains("(deny file-read* (subpath (param \"DENY_READ_0\")))"),
+            "{profile}"
+        );
+        assert!(
+            profile.contains("(deny file-write* (subpath (param \"POLICY_DIR_0\")))"),
+            "{profile}"
+        );
+        // 路径只经参数传入：带引号 / 括号的路径不会出现在规则文本里。
+        assert!(!profile.contains("finance"), "{profile}");
+        assert!(!profile.contains(dir.to_str().unwrap()), "{profile}");
+        assert_eq!(rules.params.len(), 2);
+        assert_eq!(rules.params[0].0, "DENY_READ_0");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn params_are_canonicalized_and_deduplicated() {
+        let dir = temp_dir("canon");
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("a"), dir.join("link")).unwrap();
+        let via_dots = dir.join("a").join("..").join("a");
+        let via_link = dir.join("link");
+        let rules = render_permissive(&spec(
+            &[
+                dir.join("a").to_str().unwrap(),
+                via_dots.to_str().unwrap(),
+                via_link.to_str().unwrap(),
+            ],
+            &[],
+        ))
+        .unwrap();
+        let real = std::fs::canonicalize(dir.join("a")).unwrap();
+        assert_eq!(
+            rules.params,
+            vec![("DENY_READ_0".to_string(), real)],
+            "三种写法规范化后是同一条：只出一个参数、且是 realpath"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn not_yet_existing_paths_keep_their_tail_under_the_canonical_ancestor() {
+        let dir = temp_dir("lenient");
+        let real_dir = std::fs::canonicalize(&dir).unwrap();
+        let got = canonicalize_lenient(&dir.join(".lumir")).unwrap();
+        assert_eq!(got, real_dir.join(".lumir"));
+        let got = canonicalize_lenient(&dir.join("x/y/z")).unwrap();
+        assert_eq!(got, real_dir.join("x/y/z"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unresolvable_paths_fail_rule_generation() {
+        // 相对路径、尾部含 `..` 的不存在路径：不能可靠规范化，必须报错而不是静默失配。
+        let relative = render_permissive(&spec(&["relative/path"], &[]));
+        assert!(relative.is_err(), "{relative:?}");
+        let dir = temp_dir("dotdot");
+        let dotdot = dir.join("missing").join("..").join("x");
+        let got = render_permissive(&spec(&[dotdot.to_str().unwrap()], &[]));
+        assert!(got.is_err(), "{got:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn for_vault_protects_only_the_policy_dir_today() {
+        let spec = SandboxSpec::for_vault(Path::new("/some/vault"));
+        assert_eq!(spec.level, SandboxLevel::Permissive);
+        assert!(spec.deny_read.is_empty());
+        assert_eq!(spec.policy_dirs, vec![PathBuf::from("/some/vault/.lumir")]);
+    }
+
+    #[test]
+    fn seatbelt_wrap_builds_sandbox_exec_argv_with_params_before_the_double_dash() {
+        let dir = temp_dir("argv");
+        let plan = SeatbeltBackend::SYSTEM
+            .wrap(
+                &spec(&[dir.to_str().unwrap()], &[]),
+                OsStr::new("cat"),
+                &["a b".to_string(), "-n".to_string()],
+            )
+            .unwrap_or_else(|e| panic!("本测试需要 /usr/bin/sandbox-exec（仅 macOS）：{e:?}"));
+        assert!(plan.sandboxed);
+        assert_eq!(plan.program, OsString::from("/usr/bin/sandbox-exec"));
+        let args: Vec<String> = plan
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args[0], "-p");
+        let real = std::fs::canonicalize(&dir).unwrap();
+        assert_eq!(args[2], format!("-DDENY_READ_0={}", real.display()));
+        assert_eq!(&args[3..], ["--", "cat", "a b", "-n"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn missing_launcher_and_rule_failure_and_foreign_platform_are_unavailable() {
+        let dir = temp_dir("unavail");
+        let ok_spec = spec(&[dir.to_str().unwrap()], &[]);
+        let missing = SeatbeltBackend::with_exec("/nonexistent/sandbox-exec");
+        let err = missing.wrap(&ok_spec, OsStr::new("true"), &[]).unwrap_err();
+        assert!(err.reason.contains("不存在"), "{err:?}");
+        // 规则生成失败（相对路径）：与 sandbox-exec 是否存在无关——用不存在的启动器也先挡在存在性检查，
+        // 这里换成一个必然存在的文件当启动器，单独覆盖「规则生成」这条失败路径。
+        let err = SeatbeltBackend::with_exec("/bin/sh")
+            .wrap(&spec(&["rel"], &[]), OsStr::new("true"), &[])
+            .unwrap_err();
+        assert!(err.reason.contains("绝对路径"), "{err:?}");
+        let err = UnavailableBackend
+            .wrap(&ok_spec, OsStr::new("true"), &[])
+            .unwrap_err();
+        assert!(err.reason.contains("macOS"), "{err:?}");
+        // 文案是 design §2a 的原文骨架。
+        let message = err.user_message();
+        assert!(message.starts_with("无法建立命令沙箱（"), "{message}");
+        assert!(message.contains("命令未执行"), "{message}");
+        assert!(message.contains("`sandbox` 设为 `off`"), "{message}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn off_level_skips_the_backend_but_permissive_never_falls_back() {
+        let dir = temp_dir("off");
+        let mut off = spec(&[dir.to_str().unwrap()], &[]);
+        off.level = SandboxLevel::Off;
+        let plan =
+            plan_launch(&UnavailableBackend, &off, OsStr::new("ls"), &["-l".into()]).unwrap();
+        assert!(!plan.sandboxed);
+        assert_eq!(plan.program, OsString::from("ls"));
+        assert_eq!(plan.args, vec![OsString::from("-l")]);
+        // 同一个不可用后端、非 Off 级别：必须报错，不得回退成无沙箱。
+        let permissive = spec(&[dir.to_str().unwrap()], &[]);
+        assert!(plan_launch(&UnavailableBackend, &permissive, OsStr::new("ls"), &[]).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn launcher_failures_are_classified_by_prefix_and_exit_code() {
+        let exec_failed = b"sandbox-exec: execvp() of 'nope' failed: No such file or directory\n";
+        assert_eq!(
+            classify_launcher_failure(Some(71), exec_failed),
+            Some(LauncherFailure::CommandNotRunnable(
+                "No such file or directory".into()
+            ))
+        );
+        let compile =
+            b"sandbox-exec: invalid data type of path filter; expected pattern, got boolean\n";
+        assert!(matches!(
+            classify_launcher_failure(Some(65), compile),
+            Some(LauncherFailure::SandboxUnavailable(_))
+        ));
+        // 命令自己的退出码 / 输出不被误判。
+        assert_eq!(classify_launcher_failure(Some(1), compile), None);
+        assert_eq!(classify_launcher_failure(Some(71), b"plain error\n"), None);
+        assert_eq!(classify_launcher_failure(None, compile), None);
+    }
+
+    /// 直通适配必须只存在于测试构建（design §1：release 构建 MUST NOT 含它）。
+    /// 类型本身在非测试构建里不存在，非测试代码引用它会编译失败——这条测试守住「定义上的
+    /// `cfg(test)`」与「`default_backend` / `production_backend` 的非测试路径不碰它」的文本形状；
+    /// 非测试编译与产物符号的核对见证据目录。
+    #[test]
+    fn passthrough_adapter_is_cfg_test_only() {
+        let source = include_str!("sandbox.rs");
+        let lines: Vec<&str> = source.lines().collect();
+        let attrs_at = |idx: usize| -> Vec<&str> {
+            lines[..idx]
+                .iter()
+                .rev()
+                .take_while(|l| {
+                    let t = l.trim_start();
+                    t.starts_with("#[") || t.starts_with("///")
+                })
+                .copied()
+                .collect()
+        };
+        let attrs_before = |needle: &str| -> Vec<&str> {
+            let idx = lines
+                .iter()
+                .position(|l| l.trim_start().starts_with(needle))
+                .unwrap_or_else(|| panic!("找不到 {needle}"));
+            attrs_at(idx)
+        };
+        for needle in [
+            "pub struct Passthrough;",
+            "impl SandboxBackend for Passthrough",
+        ] {
+            assert!(
+                attrs_before(needle)
+                    .iter()
+                    .any(|l| l.trim() == "#[cfg(test)]"),
+                "{needle} 必须带 #[cfg(test)]"
+            );
+        }
+        let fn_body = |needle: &str, nth: usize| -> (Vec<&str>, Vec<&str>) {
+            let idx = lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.trim_start().starts_with(needle))
+                .nth(nth)
+                .unwrap_or_else(|| panic!("找不到 {needle}#{nth}"))
+                .0;
+            let end = lines[idx..].iter().position(|l| *l == "}").unwrap();
+            (attrs_at(idx), lines[idx..idx + end].to_vec())
+        };
+        // default_backend 有两份：第一份（非测试）不得提到 Passthrough、必须是 cfg(not(test))。
+        let (attrs, body) = fn_body("pub fn default_backend()", 0);
+        assert!(
+            attrs.iter().any(|l| l.trim() == "#[cfg(not(test))]"),
+            "第一份 default_backend 必须是 #[cfg(not(test))]"
+        );
+        assert!(
+            !body.iter().any(|l| l.contains("Passthrough")),
+            "非测试的 default_backend 不得引用 Passthrough"
+        );
+        let (attrs, _) = fn_body("pub fn default_backend()", 1);
+        assert!(attrs.iter().any(|l| l.trim() == "#[cfg(test)]"));
+        // 生产后端选择也不含直通。
+        let (_, body) = fn_body("pub fn production_backend()", 0);
+        assert!(!body.iter().any(|l| l.contains("Passthrough")));
+    }
+}

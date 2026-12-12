@@ -51,6 +51,7 @@ pub mod llm;
 pub mod permission_cache;
 pub mod permissions;
 pub mod run;
+pub mod sandbox;
 pub mod scheduler;
 pub mod session;
 pub mod subagents;
@@ -3819,6 +3820,8 @@ pub fn harness_withdraw(
 
 #[cfg(test)]
 mod lazy_restore_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod sandbox_escape_tests;
 #[cfg(test)]
 mod steer_tests;
 #[cfg(test)]

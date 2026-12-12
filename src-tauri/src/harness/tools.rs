@@ -1543,6 +1543,30 @@ fn cli_run_within(
     timeout_ms: u128,
     aborted: &dyn Fn() -> bool,
 ) -> ToolOutput {
+    // 沙箱输入（change add-cli-run-sandbox-dec12）：策略文件尚未接入，deny 列表为空，
+    // 只保护当前 vault 的 `.lumir/`；后续任务把 deny / 授权 / 级别换进这里构造的 spec。
+    let spec = super::sandbox::SandboxSpec::for_vault(ctx.root);
+    cli_run_sandboxed(
+        args,
+        ctx,
+        timeout_ms,
+        aborted,
+        &spec,
+        super::sandbox::default_backend(),
+    )
+}
+
+/// `cli_run_within` 的实体：沙箱 spec 与后端由调用方给出（生产走 [`cli_run_within`]，
+/// 沙箱行为测试直接传真实后端）。命令经 [`super::sandbox::plan_launch`] 包装后才 spawn；包装失败即
+/// `cli_sandbox_unavailable`，命令不执行。
+pub(crate) fn cli_run_sandboxed(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+    timeout_ms: u128,
+    aborted: &dyn Fn() -> bool,
+    spec: &super::sandbox::SandboxSpec,
+    backend: &dyn super::sandbox::SandboxBackend,
+) -> ToolOutput {
     let input = match parse_args::<CliArgs>(args) {
         Ok(input) => input,
         Err(output) => return output,
@@ -1550,9 +1574,20 @@ fn cli_run_within(
     if input.command.trim().is_empty() {
         return ToolOutput::err("cli_command_empty", "command 为空");
     }
-    let mut command = std::process::Command::new(&input.command);
+    // 沙箱包装（change add-cli-run-sandbox-dec12 design §1）：规则生成 / 启动器缺失都在这里 fail-closed。
+    // 登录 shell PATH 解析（下方 [`cli_path`]）不受模型控制，留在沙箱外。
+    let plan = match super::sandbox::plan_launch(
+        backend,
+        spec,
+        std::ffi::OsStr::new(&input.command),
+        &input.args,
+    ) {
+        Ok(plan) => plan,
+        Err(e) => return ToolOutput::err("cli_sandbox_unavailable", e.user_message()),
+    };
+    let mut command = std::process::Command::new(&plan.program);
     command
-        .args(&input.args)
+        .args(&plan.args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // 工作区合同（change add-harness-vault-workspace-list design §3）：每个子进程**单独**以当前
@@ -1590,6 +1625,14 @@ fn cli_run_within(
     }
     let mut child = match command.spawn() {
         Ok(child) => child,
+        // 启动器本身起不来（沙箱包装下）：命令没有执行，按沙箱不可用处理。
+        Err(e) if plan.sandboxed => {
+            return ToolOutput::err(
+                "cli_sandbox_unavailable",
+                super::sandbox::SandboxError::new(format!("无法启动沙箱启动器：{e}"))
+                    .user_message(),
+            )
+        }
         Err(e) => {
             return ToolOutput::err(
                 "cli_spawn_failed",
@@ -1687,6 +1730,24 @@ fn cli_run_within(
     }
     // 正常完成：此刻才回收直接子进程（僵尸在整个等待期间一直占着 pid）。
     let exit_code = child.wait().ok().and_then(|status| status.code());
+    // 沙箱启动器自身失败（规则编译失败 / 施加失败 / 目标命令不存在）：命令没有执行。
+    if plan.sandboxed {
+        match super::sandbox::classify_launcher_failure(exit_code, &stderr_buf) {
+            Some(super::sandbox::LauncherFailure::CommandNotRunnable(detail)) => {
+                return ToolOutput::err(
+                    "cli_spawn_failed",
+                    format!("无法启动 {}：{detail}", input.command),
+                )
+            }
+            Some(super::sandbox::LauncherFailure::SandboxUnavailable(reason)) => {
+                return ToolOutput::err(
+                    "cli_sandbox_unavailable",
+                    super::sandbox::SandboxError::new(reason).user_message(),
+                )
+            }
+            None => {}
+        }
+    }
     let (stdout_text, stdout_truncated) = truncate_cli_output(&stdout_buf);
     let (stderr_text, stderr_truncated) = truncate_cli_output(&stderr_buf);
     ToolOutput::ok(serde_json::json!({
