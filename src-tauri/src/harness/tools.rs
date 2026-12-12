@@ -1983,6 +1983,32 @@ fn merge_paths(resolved: Option<&str>, inherited: Option<&str>) -> Option<String
     Some(segments.join(":"))
 }
 
+/// 提权路径与 vault 注册表的关系检查（见 [`super::sandbox_spec::escalation_conflict`]）。读不到注册表 ⇒ fail-closed 拒绝；
+/// 当前 vault 的策略读不出时按「没有写授权」处理（更严）。
+fn escalation_vs_registry(canonical: &Path, root: &Path) -> Option<String> {
+    let registry = match super::sandbox_spec::registered_roots() {
+        Ok(registry) => registry,
+        Err(_) => return Some("读不到 vault 注册表，无法确认这条路径不属于其他 vault".to_string()),
+    };
+    let current = std::fs::canonicalize(root).ok()?;
+    let grants: Vec<std::path::PathBuf> = crate::policy::Policy::load(root)
+        .map(|policy| {
+            policy
+                .grants()
+                .iter()
+                .filter(|g| g.access == crate::policy::GrantAccess::Write)
+                .filter_map(|g| {
+                    super::sandbox::canonicalize_lenient(Path::new(
+                        &crate::policy::normalize_grant_path(&g.path),
+                    ))
+                    .ok()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    super::sandbox_spec::escalation_conflict(canonical, &current, &registry, &grants)
+}
+
 /// `cli_run` 的 `escalate` 申请（已通过 [`cli_escalation`] 校验）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escalation {
@@ -2061,6 +2087,11 @@ pub fn cli_escalation(
                 "escalate.write_paths 不能涉及 vault 的 deny 路径（{text}）：提权只放宽写，不解除 deny"
             )));
         }
+        if let Some(reason) = escalation_vs_registry(&canonical, root) {
+            return Err(invalid(format!(
+                "escalate.write_paths 的路径 {text} 不能提权：{reason}"
+            )));
+        }
         paths.push(canonical);
     }
     Ok(Some(Escalation {
@@ -2130,8 +2161,18 @@ pub(crate) fn cli_run_sandboxed(
     };
     let mut escalated_spec: Option<super::sandbox::SandboxSpec> = None;
     let mut escalate_note: Option<&'static str> = None;
+    // 判定时读到的沙箱级别（`permissions::stamp_judged_sandbox` 盖章）：判定读到非 strict 时 escalate 是被忽略、
+    // 免审放行的；此时即便执行时策略已变成 strict，提权也不得生效——否则它没经过审查 / 批准（P3-5）。
+    let judged_non_strict = args
+        .get(super::permissions::JUDGED_SANDBOX_FIELD)
+        .and_then(|v| v.as_str())
+        .is_some_and(|level| level != "strict");
     if let Some(escalation) = &escalation {
-        if spec.level == super::sandbox::SandboxLevel::Strict {
+        if judged_non_strict {
+            escalate_note = Some(
+                "判定时沙箱级别不是 strict，这次 escalate 没有经过审查 / 批准，已忽略；请重新发起",
+            );
+        } else if spec.level == super::sandbox::SandboxLevel::Strict {
             // 其他已登记 vault（未授权者）与被授权 vault 的 deny 在 spec 里：提权路径落进去即拒绝。
             for path in &escalation.write_paths {
                 let hit = spec.deny_read.iter().any(|entry| {

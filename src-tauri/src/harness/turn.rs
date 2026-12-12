@@ -2250,7 +2250,7 @@ fn handle_call<C: RunContext>(
     ));
     let parsed: Result<serde_json::Value, _> = serde_json::from_str(&call.arguments);
     let args_ok = parsed.is_ok();
-    let args = parsed.unwrap_or_default();
+    let mut args = parsed.unwrap_or_default();
     // 未知工具（清单外）：直接回送错误，不进权限判定——它不可执行，走 ask 闸
     // 只会把循环挂死在永远等不到的批准上（工具集是闭集合，MUST NOT 扩张）。
     //
@@ -2300,6 +2300,8 @@ fn handle_call<C: RunContext>(
         // 判定与批准缓存命中都经上下文（缓存键 / 层序在实现侧，见 `RunContext::decide`）；
         // 只有「已知 + 参数合法 + purpose 合法」的调用才进判定（回抽前同样不判定前两档）。
         let verdict = ctx.decide(&call.name, &subject, &args);
+        // 把判定时读到的沙箱级别盖进参数（模型自带的同名键被覆盖）：执行层只认「判定时已按越界处理」的 escalate。
+        permissions::stamp_judged_sandbox(&mut args, &verdict);
         match verdict.decision {
             // 模式层不产出 Deny（只读档 = Always Ask），Deny 只来自第 1 层的用户 deny 规则。
             // M459：回送文案带上命中的规则原文（「是哪条规则拦的」不必回配置文件核对）。

@@ -113,6 +113,10 @@ pub struct Verdict {
     pub decision: Decision,
     /// 判定依据：`None` = 自动放行 / 交审查的层。不变式：`decision == Decision::Ask` 时恒为 `Some`。
     pub reason: Option<DecisionReason>,
+    /// 判定时读到的沙箱级别（只有 `cli_run` 的判定带它）：执行层据此只让**判定时已按越界处理**的 `escalate` 生效——
+    /// 判定读到 permissive（忽略 escalate、免审放行）而执行时策略已被改成 strict，提权不得因此绕过审查
+    /// （评审 review-c-r1 P3-5：两次读盘之间的窗口）。
+    pub judged_sandbox: Option<SandboxMode>,
 }
 
 impl Verdict {
@@ -120,6 +124,7 @@ impl Verdict {
         Self {
             decision,
             reason: None,
+            judged_sandbox: None,
         }
     }
 
@@ -127,6 +132,7 @@ impl Verdict {
         Self {
             decision: Decision::Ask,
             reason: Some(reason),
+            judged_sandbox: None,
         }
     }
 }
@@ -186,6 +192,31 @@ impl<'a> Judge<'a> {
 
 /// 判定一次工具调用（design §1 的六层）。`subject` 是主体串（cli 为拼接 argv，vault 工具为路径参数）。
 pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
+    let mut verdict = decide_layers(tool, subject, judge);
+    if tool == "cli_run" {
+        verdict.judged_sandbox = Some(judge.sandbox);
+    }
+    verdict
+}
+
+/// 机器字段：harness 在判定后写进 `cli_run` 参数、供执行层核对的「判定时沙箱级别」（模型自带的同名键一律被覆盖）。
+pub const JUDGED_SANDBOX_FIELD: &str = "lumir_judged_sandbox";
+
+/// 判定之后、执行之前对 `cli_run` 参数盖章（单一出口）：先抹掉模型自带的同名键，再写入本次判定读到的级别。
+pub fn stamp_judged_sandbox(args: &mut serde_json::Value, verdict: &Verdict) {
+    let Some(object) = args.as_object_mut() else {
+        return;
+    };
+    object.remove(JUDGED_SANDBOX_FIELD);
+    if let Some(sandbox) = verdict.judged_sandbox {
+        object.insert(
+            JUDGED_SANDBOX_FIELD.to_string(),
+            serde_json::json!(sandbox.as_str()),
+        );
+    }
+}
+
+fn decide_layers(tool: &str, subject: &str, judge: &Judge) -> Verdict {
     let _ = subject; // 主体串只服务 web origin deny（[`decide_web`]）；vault 工具的 deny 在执行处按路径策略拦。
     let is_cli = tool == "cli_run";
     let verdict = if is_cli {
@@ -202,6 +233,7 @@ pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
         return Verdict {
             decision: Decision::Deny,
             reason: Some(DecisionReason::CommandForbidden { rule: rule.clone() }),
+            judged_sandbox: None,
         };
     }
 
@@ -311,6 +343,7 @@ pub fn decide_web(
             reason: Some(DecisionReason::DenyRule {
                 rule: rule.to_string(),
             }),
+            judged_sandbox: None,
         };
     }
     match approval {
@@ -3891,5 +3924,24 @@ mod tests {
         for (reason, expected) in cases {
             assert_eq!(serde_json::to_value(&reason).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn judged_sandbox_is_stamped_over_whatever_the_model_sent() {
+        let root = fixture_root("stamp");
+        let mut args = cli("cp", &["a", "b"]);
+        // 模型自带「strict」的同名键：必须被判定读到的级别覆盖。
+        args[JUDGED_SANDBOX_FIELD] = serde_json::json!("strict");
+        let verdict = call(&root, Tier::Full, SandboxMode::Permissive, &[], "cli_run", args.clone());
+        assert_eq!(verdict.judged_sandbox, Some(SandboxMode::Permissive));
+        stamp_judged_sandbox(&mut args, &verdict);
+        assert_eq!(args[JUDGED_SANDBOX_FIELD], "permissive");
+        // 非 cli_run 的判定不带级别，盖章只抹掉模型自带的键。
+        let verdict = call(&root, Tier::Full, SandboxMode::Strict, &[], "vault_read", serde_json::json!({"path": "a.md"}));
+        assert_eq!(verdict.judged_sandbox, None);
+        let mut other = serde_json::json!({"path": "a.md", JUDGED_SANDBOX_FIELD: "strict"});
+        stamp_judged_sandbox(&mut other, &verdict);
+        assert!(other.get(JUDGED_SANDBOX_FIELD).is_none());
+        std::fs::remove_dir_all(&root).ok();
     }
 }

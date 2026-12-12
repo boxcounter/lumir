@@ -509,6 +509,46 @@ pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> 
             "(allow file-write* (subpath (param \"{key}\")))\n"
         ));
     }
+    // 提权放开 `.git` 是为了 `git commit`（写 index / objects / refs / logs / HEAD / COMMIT_EDITMSG），**不是**为了
+    // 写 `hooks/` 与 `config`：用户在终端里运行 git 时它们会在沙箱外执行（`core.hooksPath` / `core.fsmonitor` /
+    // hook 脚本），等于委托沙箱外程序代为执行（评审 review-c-r1 P2-4）。这两处在提权放行**之后**重新拒写。
+    // 覆盖面：各可写根与各提权路径之下任意深度的 `.git`；提权路径自身落在 `.git` 之内时按该 `.git` 目录计。
+    let mut git_scopes: Vec<PathBuf> = Vec::new();
+    for root in spec.write_roots.iter().chain(spec.escalate_write.iter()) {
+        let root = canonicalize_lenient(root)?;
+        if !git_scopes.contains(&root) {
+            git_scopes.push(root);
+        }
+    }
+    if !git_scopes.is_empty() {
+        profile.push_str(
+            "\n; hooks/ and config inside .git stay read-only even when .git is escalated.\n",
+        );
+    }
+    for scope in &git_scopes {
+        let key = pool.key("GIT_SCOPE", scope.clone());
+        profile.push_str(&format!(
+            "(deny file-write* (regex (string-append \"^\" (regex-quote (param \"{key}\")) \"(/.*)?/[.]git/{GIT_PROTECTED}$\")))\n"
+        ));
+    }
+    for path in &spec.escalate_write {
+        let canonical = canonicalize_lenient(path)?;
+        let mut gitdir = PathBuf::new();
+        let mut found = false;
+        for component in canonical.components() {
+            gitdir.push(component.as_os_str());
+            if component.as_os_str().to_string_lossy() == ".git" {
+                found = true;
+                break;
+            }
+        }
+        if found {
+            let key = pool.key("GIT_DIR", gitdir);
+            profile.push_str(&format!(
+                "(deny file-write* (regex (string-append \"^\" (regex-quote (param \"{key}\")) \"/{GIT_PROTECTED}$\")))\n"
+            ));
+        }
+    }
     profile.push_str("\n; ---- generated deny block (appended last) ----\n");
     append_deny_block(&mut profile, &mut pool, spec)?;
     Ok(SeatbeltRules {
@@ -516,6 +556,11 @@ pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> 
         params: pool.params,
     })
 }
+
+/// `.git` 里提权也不放开的路径（相对 `.git/`；POSIX ERE 交替，不含 `?:`）：主仓库与子模块 / worktree 的 `hooks/`、
+/// `config`、`config.worktree`。分支名叫 `config` 的 `refs/heads/config` 不在其内（锚在 `.git/` 之后的固定位置）。
+#[cfg(any(target_os = "macos", test))]
+const GIT_PROTECTED: &str = "(hooks(/.*)?|config|config[.]worktree|modules/.+/(hooks(/.*)?|config|config[.]worktree)|worktrees/[^/]+/(hooks(/.*)?|config[.]worktree))";
 
 /// 两个级别共用的收尾 deny 块（**必须追加在全部 allow 之后**）：不可读路径、策略目录只读、祖先链不可改名 / 删除、
 /// 委托执行通道。

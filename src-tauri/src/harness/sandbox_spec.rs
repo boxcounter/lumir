@@ -109,6 +109,58 @@ pub fn prepare(vault_root: &Path) -> Result<SandboxPlan, PrepareError> {
     .map_err(PrepareError::Unavailable)
 }
 
+/// 提权路径与已登记 vault 的关系检查（评审 review-c-r1 P1-1）：返回 `Some(原因)` ⇒ 拒绝这条提权路径。
+///
+/// - 路径是任一已登记 vault 的根（含当前 vault：它本来就可写，不需要提权）；
+/// - 路径**包含**任一已登记 vault（含当前 vault）：一条授权会同时放开其他 vault 的文件与它们的 `.lumir`；
+/// - 路径位于**未被写授权覆盖**的其他 vault 之内（沙箱本来就拒写其他 vault 的整个根，提权不得解除）。
+///
+/// 路径含 `.lumir` 段与当前 vault 的 deny 由调用方先查。`path` / `current` / `registry` / `write_grants`
+/// 都要求已规范化（`registry` 里不存在的路径自行跳过）。
+pub fn escalation_conflict(
+    path: &Path,
+    current: &Path,
+    registry: &[PathBuf],
+    write_grants: &[PathBuf],
+) -> Option<String> {
+    let mut roots: Vec<PathBuf> = vec![current.to_path_buf()];
+    for root in registry {
+        if let Ok(real) = std::fs::canonicalize(root) {
+            if !roots.contains(&real) {
+                roots.push(real);
+            }
+        }
+    }
+    for root in &roots {
+        let is_current = root == current;
+        // 不点名其他 vault（vault 之间默认互相不可见，回送给模型的原因也不泄露它们的名字）。
+        if path == root.as_path() {
+            return Some(if is_current {
+                "它是当前 vault 的根，本来就可写，不需要提权；请只列 vault 之外确需写入的路径".to_string()
+            } else {
+                "它是另一个已登记 vault 的根：其他 vault 对命令整体不可写，提权不能解除".to_string()
+            });
+        }
+        if root.starts_with(path) {
+            return Some(if is_current {
+                "它包含当前 vault：请列出更窄的路径（提权不能一次放开整个包含 vault 的目录）".to_string()
+            } else {
+                "它包含另一个已登记的 vault：一条提权不能放开其他 vault（含它们的 .lumir 策略目录）；请列出更窄的路径".to_string()
+            });
+        }
+        if !is_current
+            && path.starts_with(root)
+            && !write_grants.iter().any(|grant| path.starts_with(grant))
+        {
+            return Some(
+                "它位于另一个已登记的 vault 之内，而该 vault 没有写授权：其他 vault 对命令整体不可写，提权不能解除"
+                    .to_string(),
+            );
+        }
+    }
+    None
+}
+
 /// 盘上枚举通配模式现有命中项的条目数上限：超出按失败处理（fail-closed）。
 const WALK_LIMIT: usize = 300_000;
 
