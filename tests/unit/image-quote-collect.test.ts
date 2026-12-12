@@ -165,3 +165,10 @@ test("文件名匹配不到 / 非图片扩展：跳过且不阻断其余引用",
   const refs = collectImageRefs(stateOf(doc), 0, doc.length, ctxOf({}));
   assert.deepEqual(refs.map((ref) => ref.path), ["notes/assets/ok.png"]);
 });
+
+test("目标判据与渲染层同一份（change fix-bracket-bare-url-link-dec12）：无 `(target)` 的 `![…]` 不产引用；标签是 URL 时引 `(` 之后的目标", () => {
+  const doc = "甲 ![www.example.invalid/a.png] 乙\n\n丙 ![https://example.invalid/label](assets/b.png) 丁\n";
+  const refs = collectImageRefs(stateOf(doc), 0, doc.length, ctxOf({}));
+  assert.deepEqual(refs.map((r) => r.path), ["notes/assets/b.png"]);
+  assert.equal(refs[0].rawRef, "![https://example.invalid/label](assets/b.png)");
+});

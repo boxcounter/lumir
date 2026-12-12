@@ -255,7 +255,7 @@ test("标准链接标签里的 URL 也不入选（祖先链上有 `Link`）", ()
   assert.ok(literalLinkAt(stateOf(doc), doc.indexOf("https://example.invalid/bare")), "正观测");
 });
 
-test("无 URL 的方括号文本里的角括号自动链接照常入选（方括号不是标准链接，change fix-emphasis-nested-inline-dec12）", () => {
+test("方括号文本（无 `(target)`）里的角括号自动链接照常入选（方括号不是标准链接，change fix-emphasis-nested-inline-dec12）", () => {
   // `[甲 <https://x> 乙]`：外层 `Link` 没有 `(target)`（standardLinkParts 为空），里面的 Autolink 按普通文本处理。
   const doc = "[甲 <https://example.invalid/in-bracket> 乙]\n\n[**https://example.invalid/in-label**](note.md)\n";
   const hit = literalLinkAt(stateOf(doc), doc.indexOf("https://example.invalid/in-bracket"));

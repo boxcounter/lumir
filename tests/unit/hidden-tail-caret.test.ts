@@ -202,7 +202,7 @@ test("链接被触及（整条显露含标签内的 `**`）：点标签里粗体
   assert.equal(click(doc, doc.indexOf("谢"), boldTail).selection.main.head, boldTail + 2, "对照：渲染态修正到 ** 之后");
 });
 
-test("无 URL 的方括号文本按普通文本（P3-1）：里面的粗体照常修正；wikilink 区间里的不修正", () => {
+test("方括号文本（无 `(target)`）按普通文本（P3-1）：里面的粗体照常修正；wikilink 区间里的不修正", () => {
   {
     const doc = "看 [a **xy** b] 谢\n";
     const boldTail = doc.indexOf("xy") + 2;

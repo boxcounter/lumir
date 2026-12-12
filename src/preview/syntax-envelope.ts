@@ -99,7 +99,7 @@ export function emphasisEnvelope(node: SyntaxNode): SyntaxEnvelope | null {
   return envelope(node.from, node.to, marks[0].to, marks[marks.length - 1].from);
 }
 
-/** 标准链接：`[label](target)` 的 label 是渲染文本；blocked / 引用式（无 URL 子节点）不处理。 */
+/** 标准链接：`[label](target)` 的 label 是渲染文本；blocked / 无 `(target)` 的方括号文本（含引用式引用点，判据见 links.ts 的 inlineTargetOf）不处理。 */
 export function standardLinkEnvelope(node: SyntaxNode, doc: Text): SyntaxEnvelope | null {
   const parts = standardLinkParts(node, doc);
   if (parts === null) return null;

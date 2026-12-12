@@ -33,7 +33,7 @@ import {
 import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
-import { classifyLinkTarget, literalLinkOfNode, standardLinkParts } from "./links";
+import { classifyLinkTarget, literalLinkOfNode, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
@@ -60,6 +60,7 @@ import { hiddenInlineTailCaretFilter } from "./hidden-tail-caret";
 import {
   calloutLineRevealsSource,
   emphasisRendered,
+  imagePrunesSubtree,
   linkRendered,
   linkWithoutTargetPrunes,
   prunedByBlockContext,
@@ -1841,18 +1842,23 @@ function collectSyntaxDecorations(
       }
 
       if (name === "Image") {
-        const url = ref.node.getChild("URL");
-        if (url) {
-          const refText = doc.sliceString(ref.from, ref.to);
-          const target = doc.sliceString(url.from, url.to);
-          decos.push(buildStandardImage(target, refText, ctx).range(ref.from, ref.to));
+        // 标准图片的判据与标准链接同一份（links.ts 的 inlineTargetOf：`]` 紧跟 `(target)`，目标取 `(` 之后的 URL；
+        // change fix-bracket-bare-url-link-dec12）。此前只看「有没有 URL 子节点」：`![https://x]` 被渲染成远程图片占位，
+        // `![https://a](b)` 取标签里的 `a` 当图片源。
+        const image = standardImageTarget(ref.node, (from, to) => doc.sliceString(from, to));
+        if (image !== null) {
+          decos.push(buildStandardImage(image.target, doc.sliceString(ref.from, ref.to), ctx).range(ref.from, ref.to));
+          return false;
         }
-        return false;
+        // 无 `(target)` 的 `![S]` 不是图片：`!` 与方括号是正文，S 按方括号文本继续下钻（字面 URL、强调照常装饰）；
+        // `![[x]]` 嵌入归 wikilink 层，不进入。判据与落点修正同源（./inline-render-state 的 imagePrunesSubtree）。
+        return imagePrunesSubtree(doc, ref.node) ? false : undefined;
       }
 
       if (name === "Link") {
         const parts = standardLinkParts(ref.node, doc);
-        // 无 URL 的方括号文本（`[甲 **粗体** 乙]`、引用式链接的引用点、未闭合形态）：方括号本身保持
+        // 无 `(target)` 的方括号文本（`[甲 **粗体** 乙]`、`[甲 https://x 乙]`、引用式链接的引用点、未闭合形态；
+        // 判据是 links.ts 的「`]` 紧跟 `(target)`」，change fix-bracket-bare-url-link-dec12）：方括号本身保持
         // 原文，里面的行内构造按普通文本继续下钻装饰（change fix-emphasis-nested-inline-dec12，评审
         // r1-delta P3-1；此前这里 `return false` 剪掉了子树）。wikilink `[[x]]` 的内层也是这种节点，
         // 它归 collectWikilinks 整体处理，不进入（判据出自 ./inline-render-state，落点修正同源）。
@@ -1905,7 +1911,7 @@ function collectSyntaxDecorations(
       // 唯一的隐藏是形态 4 的两个尖括号（语法定界符，按标准链接隐藏 `[` / `(` 同款）。
       // 白名单外 scheme 与无 scheme 的字面（`www.` / 裸邮箱）由 literalLinkOfNode 挡在
       // 门外，保持原文；标准链接（有 `(target)` 的 `Link`）/ `Image` 内的 `URL` 节点同样由它排除（那些归
-      // Link / Image 分支），无 URL 方括号文本里的角括号自动链接不排除。
+      // Link / Image 分支），无 `(target)` 的方括号文本里的裸 URL 与角括号自动链接不排除（wikilink 区间内的除外）。
       if (name === "URL") {
         const literal = literalLinkOfNode(ref.node, doc);
         if (!literal) return false;
