@@ -44,7 +44,7 @@
 ## 6. 视觉基线
 
 - [x] 6.1 列出含列表的 PNG 基线 spec（至少 `render-codeblock.spec.ts`、`render-quote-list.spec.ts`、`markdown-combo.spec.ts`、`typography.spec.ts`、`app-main.spec.ts`，以 `rg` 与 design §5.5 的扫描脚本补全），逐个跑 `scripts/visual/run.sh --stale-check <spec>`，记录退出码。预期零差异（标准缩进逐值相同）；非零退出逐张看差异图并归因，**不得 `--update`**，差异截图交 Alex 过目（基线更新是人肉裁决点）。实测 18 个 PNG 基线 spec 的零容差只读比对：实现构建 `23 failed / 191 passed`，同机修订前（master 的 `lists.ts` / `theme.ts`）构建同样 `23 failed / 191 passed`，失败集合逐条相同、69 条像素差读数逐条相同（`visual-stale-check-r1.log` vs `visual-stale-check-master.log`）——这 23 条是本机零容差下的既有漂移，与本 change 无关；本 change 对这些基线的像素贡献为 0。未执行任何 `--update`。
-- [ ] 6.2 本地 `scripts/gate.sh visual` 一次（改了 `src/preview/**` 与 `src/style` 相关面），照抄 `GATE RESULT` 原文行与退出码。
+- [x] 6.2 本地 `scripts/gate.sh visual` 一次（改了 `src/preview/**` 与 `src/style` 相关面），照抄 `GATE RESULT` 原文行与退出码。2026-12-13 tip `e118d662`（按 `/tmp/lumir-visual-gate.queue` 排队，00:23 轮到、01:14 结束）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0；`GATE PASS visual-regression 2950s`（15 skipped   2979 passed (49.1m)；日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/gate-visual-r3.log`、`gate-visual-r3-visual-regression.log`）。零 `--update`。
 
 ## 8. 评审 r1 返修（报告 `/Users/boxcounter/Code/Boxcounter/lumir/.wt/propose-list-visible-leading-ws-dec12/.local/reviews/show-list-leading-whitespace-dec12-r1.md`，绑 `6e0fc171`，needs-changes）
 
@@ -65,7 +65,7 @@
 
 ## 7. 验证
 
-- [ ] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 7.2 `bash scripts/docs-check.sh` 通过；`scripts/gate.sh quick` 照抄 `GATE RESULT` 原文行与退出码
-- [ ] 7.3 新增 / 修改的断言逐条做**反向必红**实测（4.5、5.3 汇总），两次读数记进证据；无断言变化写「无新增断言」。
+- [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（`Totals: 34 passed, 0 failed (34 items)`，退出码 0）
+- [x] 7.2 `bash scripts/docs-check.sh` 通过；`scripts/gate.sh quick` 照抄 `GATE RESULT` 原文行与退出码（tip `e118d662`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0，`gate-quick-r4.log`；docs-check 退出码 0）
+- [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（汇总见 4.5、5.3、8.6、9.1）（4.5、5.3 汇总），两次读数记进证据；无断言变化写「无新增断言」。
 - [ ] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS / native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
