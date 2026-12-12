@@ -56,7 +56,7 @@ living spec 的「对话面板」requirement 只规定了 `[文字](url)`、`<ur
 - 影响的测试：新增 `tests/unit/harness-bracket-link.test.ts`（内容 × 后缀 × 强调 × 块的属性测试 + 标准链接 / 图片对照 + 与编辑器判据的对照）；
   新增真机验收场景 `scripts/acceptance/scenarios/152b-harness-bracket-link-dec12.md` 与 mock fixture `harness-mock-bracket-link.json`（合成内容，`example.invalid`；真机读数见 tasks 4.5）。
   回扫既有场景：`152-harness-transcript-link-and-time`、`tests/visual/scenes/m460-harness-transcript-link-and-time.spec.ts` 及其余含 `lumir-hp-link` 的视觉 spec 只用裸 URL 与 `[文字](url)`，期望不变。
-- 产品可见变化：面板里的方括号文本重新显示方括号（修复前被隐藏并渲染成锚）；方括号里的 URL 是独立的链接；标签是 URL 的标准链接显示该 URL 文字、打开 `(` 之后的目标；引用点、`[x]()` 与 wikilink 形态不再产生空 href 的死锚。
+- 产品可见变化：面板里的方括号文本重新显示方括号（修复前被隐藏并渲染成锚）；方括号里的 URL 是独立的链接；标签是 URL 的标准链接显示该 URL 文字、打开 `(` 之后的目标；引用点、`[x]()` 与 wikilink 形态不再产生空 href 的死锚；带 title 的 `[文字](u "标题")` 与目标两侧带空格的 `[x]( u )` 两种写法，锚内文字少一个尾随空格（修复前 `renderInlineChildren` 遍历整个 `Link`，`(target)` 部分的空隙落进锚内；现在只渲染 `[` 与 `]` 之间，符合「`(target)` 部分 MUST NOT 作为可见文本二次上屏」；评审 r1 P3-2 探针读数：`文字 `→`文字`、`x  `→`x`，视觉场景里没有这两种写法）。
   路径候选在方括号文本里与正文同口径（`[src/a.md]` 若 `src/a.md` 在文件索引里，则与正文里的 `src/a.md` 一样成为路径链接；修复前方括号里不链接化）。
 - 关联约束：ADR 0010（只读面的键盘路径与手势表，锚的手势不变）；`REVIEW.md`「同一语义两处真源」。
 
@@ -71,8 +71,23 @@ Alex 2026-12-12 裁决：确定 bug，另立小 change 直接修；节点 1 视�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（未合并；分支 `fix-harness-bracket-link-dec12`） | 实现 + 属性测试 + 场景 + 文档 `63f0a356`；合并后写 merge hash |
+| implemented | 是（合并 `59d6e21c`；分支 `fix-harness-bracket-link-dec12`） | 实现 + 属性测试 + 场景 + 文档 `63f0a356`、记录与 152b oracle 修正 `a130ab39` / `9f54e570` / `d9e6658f` / `20a8f08e`、合并 origin/master `23622120` |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（代码 tip `63f0a356`，`.local/missions/fix-harness-bracket-link-dec12/gate-quick2.log`）；单测 `harness-bracket-link` 12/12，反向必红读数见 tasks 3.2；visual 档不触发（tasks 4.4） |
-| native PASS | 是（修 oracle 后） | 场景 152b：修复后 `PASS 12.5s`（13/13）`.local/acceptance/2026-12-12/152b-harness-bracket-link-dec12/status.txt`；修复前面板 `FAIL`（10/13 判红）`.local/acceptance/2026-12-12-prefix-63f0a356-panel-master/152b-harness-bracket-link-dec12/status.txt`；首跑 2 条 oracle 缺陷（AX 值裁空白）已修，见 tasks 4.5 |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0——代码 tip `63f0a356`（`.local/missions/fix-harness-bracket-link-dec12/gate-quick2.log`）、合并 tip `23622120`（`gate-quick-merge-23622120.log`，EXIT=0）。单测 `harness-bracket-link` 反向必红读数见 tasks 3.2；评审复跑全量单测 `tests 2804 / pass 2804 / fail 0`。visual 档不触发（tasks 4.4，评审已核：不动 `src/style.css` / `src/preview/**` / `tests/visual/scenes/**`，视觉输入扫描无方括号文本） |
+| native PASS | 是（修 oracle 后） | 场景 152b 修复后 `PASS 12.5s`，15 条 PASS（前置 2 条 + settle 步 12 条断言 + 截图 1 张）：`.local/acceptance/2026-12-12/152b-harness-bracket-link-dec12/status.txt` = PASS；修复前面板 `FAIL`：settle 步 12 条断言里 **9 条判红**，3 条（`[r]` 后缀、`![`、`not help=标签 URL`）修复前同样绿，两条前置与截图同样 PASS：`.local/acceptance/2026-12-12-prefix-63f0a356-panel-master/152b-harness-bracket-link-dec12/status.txt` = FAIL。首跑 2 条 oracle 缺陷（AX 值裁首尾空白）已修，见 tasks 4.5 |
+| 独立评审 | 是：r1 clean-with-nits，绑 `20a8f08e` | `.local/reviews/fix-harness-bracket-link-dec12-r1.md`（review-bracket，无 P1 / P2；两条 P3 已在本记录收口；合并 origin/master 后的 tip `23622120` 相对 `20a8f08e` 只多 merge 提交，评审已核 master 新增提交不碰本 change 文件、`git merge-tree` 无冲突） |
 | archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-12「确定 bug，另立小 change 直接修」（编排方转述）；实现期没有静默扩 scope。评审认可的四项代裁（路径候选与正文同口径、面板不引入 wikilink 语义、显示文本里的 URL 不嵌套锚、`[x]()` 不算链接）都落在本 change 的 What Changes / Non-goals 内。
+2. **独立 reviewer**：review-bracket，r1 clean-with-nits，绑 `20a8f08e`（见上表）。
+3. **tasks**：15 项全勾。
+4. **门禁与真机证据**：见上表，machine 与 native 分列；视觉相关路径未改，visual 不触发。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 11 份 delta，27 条 MODIFIED，对比 614 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`（本 change 的 delta 只有 ADDED，不进逐段对账）；`validate --all --strict` `Totals: 37 passed, 0 failed (37 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条条目。
+
+### 评审 r1 的处置
+
+- **P3-1（计数与标签）**：已更正。152b 修复前读数改为 settle 步 12 条断言里 9 条判红（`[甲`、`乙]`、mid152b、only152b、ref152b、img152b、cell152b、lab152b、`help=tgt152b`），修复后口径写明 15 条 PASS 的构成（前置 2 + settle 12 + 截图 1）；tasks 4.5 与 proposal 同步改准。`/\[r\]/` 与 `/!\[/` 两条在场锚点修复前同样绿，登记为「修复前恒绿、不承担区分度」，`![` 一条的场景标签收窄为「`![` 在场」；URL 成锚由其后的 `= "…img152b"` 一条承担。断言本身未改。
+- **P3-2（尾随空格）**：已登记进上文「影响」的产品可见变化。
+- **观察**：`[x](<https://…>)` 的锚 `title` 与链接菜单首行显示带尖括号的原文，存量行为（Rust 侧打开时剥尖括号），编辑器与面板展示口径不同，不在本 change 范围。

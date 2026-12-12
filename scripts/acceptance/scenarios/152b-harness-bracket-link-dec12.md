@@ -55,9 +55,9 @@ steps:
         ax: { has: '/= "https:\/\/example\.invalid\/only152b"/' }
       - label: 引用点标签里的 URL：URL 文字在场
         ax: { has: '/= "https:\/\/example\.invalid\/ref152b"/' }
-      - label: 引用点的 `[r]` 后缀作为正文可见
+      - label: 引用点的 `[r]` 后缀作为正文可见（在场锚点：修复前同样绿，不承担区分度）
         ax: { has: "/\\[r\\]/" }
-      - label: 无 `(target)` 的 `![…]` 不是图片：`![` 是正文，里面的 URL 是锚
+      - label: 无 `(target)` 的 `![…]`：`![` 在场（在场锚点：修复前同样绿，不承担区分度；URL 成锚由下一条判）
         ax: { has: "/!\\[/" }
       - label: 无 `(target)` 的 `![…]` 里的 URL 文字在场
         ax: { has: '/= "https:\/\/example\.invalid\/img152b"/' }
@@ -92,7 +92,7 @@ steps:
 
 - 链接点击（菜单 / ⌘-点击）不在这里判：手势与目标交接归场景 152 / `activatable-link-menu-dec11`，本 change 不改手势。
 - 路径候选在方括号文本里的同口径由单测守（需要文件索引，真机场景造不出合成 vault 外的路径）。
-- 2026-12-12 真机首跑：13 条断言 11 PASS、2 FAIL——两条 FAIL 是测试 oracle 缺陷（AX 值裁首尾空白，断言带了空格），产品渲染读数正确；修 oracle 后复跑见 change tasks 4.5。
+- 2026-12-12 真机首跑：settle 步 2 条断言 FAIL、其余 PASS——两条 FAIL 是测试 oracle 缺陷（AX 值裁首尾空白，断言带了空格），产品渲染读数正确；修 oracle 后复跑见 change tasks 4.5。
 
 ## 环境与副作用
 
