@@ -16,10 +16,15 @@ config:
     web_access:
       enabled: false
     fixture: "$fixtures/harness-mock-progress-tail.json"
-    permission_mode: read_only
-    permissions:
-      allow: ["cli_run(sleep *)"]
+# ask 档：待批尾行需要一张人的批准卡——vault_delete 是越界动作，ask 档直接进卡（vault_patch 属免审层不再进闸）；
+# `sleep` 之类沙箱内命令任何档位都直接执行，不再需要 allow 规则。
+policy:
+  tier: ask
 steps:
+  - name: 造待删的合成笔记（待批尾行用）
+    do: vaultWrite
+    file: notes/ptail.md
+    content: "PTAIL-DRAFT\n"
   - name: 写入合成后台 agent 定义
     do: vaultWrite
     file: ".lumir/agents/research.md"
@@ -142,7 +147,7 @@ steps:
   - name: 等批准卡与待批尾行
     do: waitFor
     waitFor:
-      has: ["要修改这个文件吗？", "等待批准…"]
+      has: ["要执行这次 vault_delete 调用吗？", "等待批准…"]
     timeoutMs: 20000
     expect:
       - label: 待批压过普通生成档

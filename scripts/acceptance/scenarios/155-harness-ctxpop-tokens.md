@@ -52,7 +52,7 @@ steps:
 
   - name: hover 读数（锚点 = 读数左邻的权限 chip；ctx 读数在 AX 里没有 bbox，与场景 133 同锚）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/权限模式/" }, offsetX: 24 }
+    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
     expect:
       - label: 气泡第一行 = 上下文已用/上限 tokens + 百分比（D463：1000 → 1k、131072 → 131k · 1%）
         ax: { has: "/上下文：已用\\s*1k\\s*\\/\\s*131k\\s*tokens（1%）/" }

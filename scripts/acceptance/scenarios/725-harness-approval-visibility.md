@@ -8,8 +8,9 @@
 # m638 / m384）。滚动本身不暴露 scrollTop（README「已知边界」），因此用浮钮在场性 / 未读可访问名
 # 与截图证据间接判；标题栏信号用 AX 文本判（段状态词 / toggle help）。
 #
-# mock 脚本：① 长回答（可滚）；② 第一处 patch（`delay_ms: 6000` 给「先上滚、后待批」的窗口）；
-# ③ 采纳后第二处 patch（第二条待批 → 停止撤回）。全部合成文本。
+# mock 脚本：① 长回答（可滚）；② 第一处 vault_delete（`delay_ms: 6000` 给「先上滚、后待批」的窗口）；
+# ③ 采纳后第二处 vault_delete（第二条待批 → 停止撤回）。（原先用 read_only 档让 vault_patch 进闸；新口径下 vault_patch 属免审层，
+# 改用 ask 档下进闸的越界动作 vault_delete。）全部合成文本。
 id: "725-harness-approval-visibility"
 item: 725
 tier: full
@@ -20,12 +21,24 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-approval-visibility.json"
-    # vault_patch 只在 read_only 档逐个问（默认 vault_write 自动放行、无闸——同 72 的归因）。
-    permission_mode: read_only
     # 本场景不验证 Web；显式关闭以固定工具面（阶段5回扫）。
     web_access:
       enabled: false
+# ask 档：越界动作 vault_delete 直接进人的批准卡（change replace-permission-modes-with-review-tiers-dec12）。
+policy:
+  tier: ask
 steps:
+  - name: 造两份待删的合成草稿
+    do: vaultWrite
+    file: notes/avis1.md
+    content: "AVIS-DRAFT-1\n"
+  - name: 第二份
+    do: vaultWrite
+    file: notes/avis2.md
+    content: "AVIS-DRAFT-2\n"
+  - name: 外部写入后留一拍
+    do: sleep
+    ms: 1500
   - name: ⌘⇧A 打开 harness pane（旁侧分栏）
     do: keys
     keys: ["cmd+shift+a"]
@@ -107,7 +120,7 @@ steps:
   - name: 等第一张批准卡到达（此时视口在屏外上方）
     do: waitFor
     waitFor:
-      has: ["要修改这个文件吗？"]
+      has: ["要执行这次 vault_delete 调用吗？"]
     timeoutMs: 30000
     expect:
       - label: 阶段行独立成档「等待批准…」（D976）
@@ -115,7 +128,7 @@ steps:
       - label: 标题栏 harness 段状态词读「等待批准」（面板打开时的滚动区外信号）
         ax: { has: "等待批准" }
       - label: 批准卡在屏外之外仍到达（AX 树含离屏内容；卡本身不拽视口）
-        ax: { has: "要修改这个文件吗？" }
+        ax: { has: "要执行这次 vault_delete 调用吗？" }
       - label: 批准卡是新内容 → 浮钮未读态（D556 可访问名）
         node: { role: AXButton, name: "有新内容，回到底部", present: true }
       - shot: 04-屏外待批与标题栏信号
@@ -130,9 +143,9 @@ steps:
       - label: 回底后未读浮钮退场
         node: { role: AXButton, name: "有新内容，回到底部", present: false }
       - label: 批准卡可见（问句 + 闸语义副句）
-        ax: { has: "要修改这个文件吗？" }
+        ax: { has: "要执行这次 vault_delete 调用吗？" }
       - label: 闸语义副句在场（采纳前不落盘）
-        ax: { has: "批准后才会落盘" }
+        ax: { has: "将移入系统废纸篓，可恢复" }
       - label: 阶段行仍读「等待批准…」（回底不是决策）
         ax: { has: "等待批准…" }
       - shot: 05-回底后仍待批
@@ -156,7 +169,7 @@ steps:
       - label: 待批状态仍在（重开保留本地状态）
         ax: { has: "等待批准…" }
       - label: 批准卡在场（重开回底后可见，不复活 / 不丢失）
-        ax: { has: "要修改这个文件吗？" }
+        ax: { has: "要执行这次 vault_delete 调用吗？" }
       - label: 重开按既有白名单回底，未读浮钮已退场（不是停在脱离态）
         node: { role: AXButton, name: "回到底部", present: false }
       - shot: 07-重开仍待批
@@ -172,7 +185,7 @@ steps:
     timeoutMs: 30000
     expect:
       - label: 第二张卡到达（新一轮待批仍是同一条目）
-        ax: { has: "要修改这个文件吗？" }
+        ax: { has: "要执行这次 vault_delete 调用吗？" }
       - label: 阶段行仍读「等待批准…」
         ax: { has: "等待批准…" }
       - shot: 08-第二条待批
@@ -204,7 +217,7 @@ steps:
     timeoutMs: 30000
     expect:
       - label: 待决卡撤下（问句不再在场）
-        ax: { not: "要修改这个文件吗？" }
+        ax: { not: "要执行这次 vault_delete 调用吗？" }
       - label: 工具行标注「已停止」（D383）
         ax: { has: "已停止" }
       - label: 阶段行 / 段状态词 / toggle 状态无「等待批准」幻影

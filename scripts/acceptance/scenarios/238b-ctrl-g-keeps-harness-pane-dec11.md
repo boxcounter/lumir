@@ -28,18 +28,18 @@ steps:
       - label: 面板仍在（⌃G 不收 pane 层）
         ax: { has: "/AXButton \\(发送\\)/" }
 
-  - name: 展开权限浮层再按 ⌃G
+  - name: 展开档位与沙箱浮层再按 ⌃G
     do: click
-    target: { name: "^权限模式：" }
+    target: { name: "^审批档位：" }
     expect:
       - label: 浮层在场
-        ax: { has: "读自动放行；写操作都先问你" }
+        ax: { has: "写盘不限" }
   - name: ⌃G
     do: key
     key: "ctrl+g"
     expect:
       - label: 只收了浮层
-        ax: { not: "读自动放行；写操作都先问你" }
+        ax: { not: "写盘不限" }
       - label: 面板仍在
         ax: { has: "/AXButton \\(发送\\)/" }
 ---

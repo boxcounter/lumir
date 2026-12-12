@@ -972,13 +972,42 @@ export function checkScenario(scenario) {
   if (lang !== undefined && lang !== "zh" && lang !== "en") {
     push(`config.language 只能是 zh/en（实际 ${JSON.stringify(lang)}）——写错会静默落回产品出厂口径`);
   }
-  // harness 权限模式（M481，change add-harness-permission-modes）：三档**闭集合**，非法值在
-  // Rust 侧只发一条人话 warning 并回落 `vault_write`（不失败）。回落是静默的：写类批准闸场景
-  // （72/73/74）若把档名拼错，会拿到默认档的自动放行、断言对着没有闸的界面判红，归因指向别处。
-  // 与 `language` 同一条口径——声明了就必须是合法档（缺省不写 = 走 vault_write 出厂口径）。
-  const pm = scenario.config?.harness?.permission_mode;
-  if (pm !== undefined && !["read_only", "vault_write", "full_access"].includes(pm)) {
-    push(`config.harness.permission_mode 只能是 read_only/vault_write/full_access（实际 ${JSON.stringify(pm)}）——写错会静默回落 vault_write`);
+  // 权限旧键（change replace-permission-modes-with-review-tiers-dec12 起退役）：`config.harness.permission_mode` /
+  // `config.harness.permissions` 在应用侧只剩一条「已退役」warning、值被忽略——场景若还写它们，会拿到默认的
+  // 「审查代批」而断言对着没有闸的界面判红，归因指向别处。静态层直接点名新位置。
+  for (const retired of ["permission_mode", "permissions"]) {
+    if (scenario.config?.harness?.[retired] !== undefined) {
+      push(`config.harness.${retired} 已随旧三档权限模式退役（值会被应用忽略）——审批档位 / 沙箱级别 / deny / 命令规则写进顶层 policy:（写进 <vault>/.lumir/permissions.json）`);
+    }
+  }
+  // 顶层 `policy:`：整表落 `<vault>/.lumir/permissions.json`。档位 / 沙箱级别写错在应用侧是装载期 fail-closed
+  //（策略文件非法 ⇒ 回合被拒）或静默取缺省——静态层按闭集合挡拼错。
+  const policy = scenario.policy;
+  if (policy !== undefined) {
+    if (!isPlainTable(policy)) {
+      push(`policy 需要对象（{ tier, sandbox, deny, grants, commands, review_guidance }），实际 ${JSON.stringify(policy)}`);
+    } else {
+      const allowedKeys = ["tier", "sandbox", "deny", "grants", "commands", "review_guidance"];
+      for (const k of Object.keys(policy)) {
+        if (!allowedKeys.includes(k)) push(`policy 未知键 ${k}（拼错即静默不生效或整文件被拒，允许：${allowedKeys.join(" / ")}）`);
+      }
+      if (policy.tier !== undefined && !["review", "ask", "full"].includes(policy.tier)) {
+        push(`policy.tier 只能是 review/ask/full（实际 ${JSON.stringify(policy.tier)}）`);
+      }
+      if (policy.sandbox !== undefined && !["strict", "permissive", "off"].includes(policy.sandbox)) {
+        push(`policy.sandbox 只能是 strict/permissive/off（实际 ${JSON.stringify(policy.sandbox)}）`);
+      }
+      for (const [k, v] of Object.entries({ deny: policy.deny, grants: policy.grants, commands: policy.commands })) {
+        if (v !== undefined && !Array.isArray(v)) push(`policy.${k} 需要数组（实际 ${JSON.stringify(v)}）`);
+      }
+      if (Array.isArray(policy.commands)) {
+        for (const [i, c] of policy.commands.entries()) {
+          if (!isPlainTable(c) || typeof c.pattern !== "string" || c.pattern === "" || !["forbid", "review", "allow"].includes(c.decision)) {
+            push(`policy.commands[${i}] 需要 { pattern: 非空字符串, decision: forbid/review/allow }（实际 ${JSON.stringify(c)}）`);
+          }
+        }
+      }
+    }
   }
   // 子代理运行（change add-harness-subagents §14 / M590 验收批）：`config.harness.subagents`
   // 整表直落 `[harness].subagents`——键名 / 类型写错在 Rust 侧是「整节回落 + warning」的

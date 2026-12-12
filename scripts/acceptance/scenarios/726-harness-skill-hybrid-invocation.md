@@ -9,11 +9,13 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-skill-hybrid.json"
-    permissions:
-      deny: ["skill_load(default)"]
     # 本场景不验证 Web；显式关闭以固定工具面（阶段5回扫）。
     web_access:
       enabled: false
+# 「deny 对照 Skill」：旧的全局 deny 规则 skill_load(default) 已退役——改用 vault 策略 deny 路径让 default 的
+# SKILL.md 对 agent 不可读（change replace-permission-modes-with-review-tiers-dec12；期望的错误形态待真机复验）。
+policy:
+  deny: [".agents/skills/default/"]
 seed:
   registry:
     - { id: acc-hybrid, path: $vault, lastOpenedAt: 1757000002000 }
