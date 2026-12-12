@@ -144,7 +144,7 @@ tab 占它在 4 列制表位上展开的全部列，跨越 [X(j), X(j + n)]，n 
 ### 5.4 真机验收（WKWebView）
 
 - **新增场景**（建议编号沿 12x 族，如 `12f-list-leading-whitespace-dec12`）+ 合成 fixture（复用探针 fixture 的形态：Alex 现场、0 / 1 / 3 / 6 空格与 tab、第二段、三档深度、软折行长行、中文续行）。步骤：Ctrl-F 逐格（每步读 head 与绘制光标）、行首 Ctrl-D 后读正文 x 并 ⌘S 判落盘字节、⌘Z 判复原、Enter 续行后键入判 c = k、Alex 现场两次 Ctrl-D 复现路径。
-- **几何读数通道**：新增一个只读探针（照 `layoutProbe` / `editorWitness` 的模式：只在验收实例的 Vite dev server 注入，`LUMIR_ACCEPTANCE_PORT` + 专用开关，`apply: "serve"`，不 dispatch、不改选区与文档），读法移植探针分支的 `scripts/acceptance/driver/probe-grid-driver.mjs`：**取 `cm-lp-ws` 元素矩形与首字符 Range 矩形，不用 `coordsAtPos`**（WKWebView 对多数文本 run 的 `coordsAtPos` 做整数截断，探针实测 407 vs 元素矩形 407.17）。绘制光标的判据放宽到 ≤ 1.1px（与现状同源的截断误差，探针 44/45 ≤ 1px、最大 −1.04px）。
+- **几何读数通道**（实现期落地为既有 `layoutProbe` 的可选 `indent` 参数，复用其注入与端点；光标取元素矩形中线——CM 光标 margin-left −0.6px）：原计划新增一个只读探针（照 `layoutProbe` / `editorWitness` 的模式：只在验收实例的 Vite dev server 注入，`LUMIR_ACCEPTANCE_PORT` + 专用开关，`apply: "serve"`，不 dispatch、不改选区与文档），读法移植探针分支的 `scripts/acceptance/driver/probe-grid-driver.mjs`：**取 `cm-lp-ws` 元素矩形与首字符 Range 矩形，不用 `coordsAtPos`**（WKWebView 对多数文本 run 的 `coordsAtPos` 做整数截断，探针实测 407 vs 元素矩形 407.17）。绘制光标的判据放宽到 ≤ 1.1px（与现状同源的截断误差，探针 44/45 ≤ 1px、最大 −1.04px）。
 - **回扫既有场景**（改 L5 / L6 语义，按 workflow「改权限 / 闸语义」同理逐条核对期望，不只新增）：`120-list-lazy-continuation-indent`（c = 0 路径，预期不变）、`255-list-caret-navigation-oct29`（L5）、`271-ime-list-composition-wkwebview`（L6）、`888-list-line-indent`、`893-list-marker-renumber-indent`、`894-list-edit-continuity-dec05`、`895-list-marker-separator-dec05`、`153-ordered-list-auto-mode`、`158-ordered-list-enter-no-duplicate-marker`、`269-list-enter-indent`、`43-list-tab-indent`、`59-enter-auto-indent`、`100-empty-line-editing`、`261-native-widget-deletion`；凡 `editor: has/not` 断言覆盖续行文本的，按第 11 行（AX 文本含行首空白）改准。
 
 ### 5.5 视觉基线预判
