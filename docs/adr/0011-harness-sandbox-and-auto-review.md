@@ -15,6 +15,7 @@
 - 网络：「简单起见，是不是只管文件系统？」；对「第一期每个 vault 一个网络开关，外加命令规则送审」：「采纳。」
 - 配置位置：「我选择 A。先有、后优化。」（A = 全部放在 vault 内）
 - 兼容：「可以直接废掉，我也希望重新做，奔着我们的目的。」
+- 起草后补充的诉求（2026-12-12）：「我希望用户能通过 harness 来配置，比如“始终允许你（harness）以只读权限访问项目的代码仓库，请你配置”。」
 
 ## Context
 
@@ -66,7 +67,7 @@
 ### 1. 三条不变量（任何配置、任何档位都成立）
 
 1. **deny-read 不可解除。** 被策略标为 deny 的路径，agent 的任何工具、任何子进程都读不到，内容不进模型上下文。审查模型的批准、allow 规则、提权请求都 MUST NOT 解除它；只有人改策略文件能改。
-2. **agent 不能改自己的策略。** 策略文件对 vault 写工具与沙箱内进程一律只读。
+2. **agent 不能绕过人改策略。** 策略文件对 vault 写工具与沙箱内进程一律只读。唯一的写入通道是专用的策略变更工具（第 3 节），每次变更都要人在批准卡上确认。
 3. **deny 压过授权。** vault A 授权访问 vault B 时，B 自己策略里的 deny 照样生效。
 
 ### 2. 隐私边界的范围
@@ -85,11 +86,23 @@
   - 命令规则：哪些命令必审、哪些免审（取代现在的 allow / deny 规则表）。
   - 审查指引：给审查模型的白话补充，分「倾向放行」「倾向拦截」两组（参照 Cursor 的 `allow_instructions` / `block_instructions`）。
 - 全局 `config.json` 只保留与 vault 无关的项：审查模型用哪个 provider 和 model。
+- 策略变更通道：用户可以在对话里让 harness 改策略（例如「始终允许你以只读权限访问项目的代码仓库」）。harness 通过专用工具提交一份结构化变更，批准卡逐条列出变更内容：绝对路径、`read` / `write`、是否指向其他 vault 及该 vault 自己的 deny 是否仍生效。人确认后由 Lumir 进程写入策略文件，下一次调用生效。
+  - 这个工具 MUST NOT 交给审查模型代批：放宽自己的权限是自我提权，审查模型只能看到 agent 提交的内容，被注入的文档也可能诱导 agent 提出变更。
+  - 无人值守时一律拒绝。
+  - 收紧（加 deny、撤授权、关网络）与放宽走同一个确认流程，不做区分。策略变更很少发生，一次确认的打扰可以接受，而且因为少见，人会认真看。
+  - 先例：Cursor 文档建议直接对 agent 说「我想让每条 AWS CLI 命令都先经过批准」，由 agent 改写 `permissions.json`（[Cursor Run modes](https://cursor.com/docs/agent/security/run-modes)）。
 - 已知代价，先有后优化：指向其他 vault 的绝对路径换机器会失效；agent 能读到策略文件，因而知道哪些路径被设为敏感。
 
 ### 4. 沙箱：所有 `cli_run` 子进程在 Seatbelt 里跑
 
 - 在 `tools.rs:1553` 这唯一的 spawn 点改为经 `sandbox-exec` 启动，策略在每次调用前由当前 vault 的策略文件生成。子进程树继承限制。
+- 不引入第三方沙箱运行时库，直接调用系统自带的 `/usr/bin/sandbox-exec`，Seatbelt 策略由 Lumir 自己生成（Codex、Anthropic 的 `sandbox-runtime`、Cursor 在 macOS 上都是这样做的）。候选库逐一排除的理由：
+  - `@anthropic-ai/sandbox-runtime`：Apache-2.0、维护活跃，但它是 Node 库，会把 Node 运行时带进 Rust 应用的启动路径，还自带网络代理，而我们第一期不做代理。
+  - `nono`：Apache-2.0、维护活跃、有 Rust crate，但仍在 1.0 之前；库模式把沙箱不可逆地施加在调用它的进程上，Lumir 只能另写一个辅助进程来用它。
+  - `birdcage`：仓库已归档，许可证 GPL-3.0。
+  - Codex 的沙箱 crate：Apache-2.0，但没有发布到 crates.io，且与 Codex 自己的协议类型耦合。
+  - 可借用：Codex 的 Seatbelt 基础策略（`codex-rs/sandboxing/src/seatbelt_base_policy.sbpl`，Apache-2.0）作为底稿，按许可证要求保留署名与 NOTICE；`sandbox-runtime` README 列的边界情况作为逃逸用例清单。
+  - 依据：本轮用 GitHub API 与 crates.io API 读取的仓库状态与许可证；第三方调研汇总 [apache/tooling-memory confinement-embeddable.md](https://github.com/apache/tooling-memory/blob/main/spikes/harness-containers/research/confinement-embeddable.md) 仅作线索。
 - 读：默认可读全盘（工具链需要），扣除三类路径：当前 vault 的 `deny`；**其他已登记 vault 的根目录**，除非在 `grants` 里；被授权 vault 自己的 `deny`。也就是说，vault 之间默认互不可见，vault 以外的磁盘对工具链可读。
 - 写：当前 vault 根、`write` 授权、临时目录。`.lumir/` 与 `.git/` 只读。vault 内写重定向层（`spec.md` 的「cli_run 命令分类与 vault 写重定向」）不在本 ADR 范围内，保持不变。
 - 网络：按 `network` 开关全开或全关，不做域名级代理。
@@ -101,7 +114,7 @@
 2. **免审直接执行**：读类工具；`vault_patch` / `vault_create` / `vault_move`；沙箱内的 `cli_run`，包括 `bash -lc` 包装的命令。
 3. **交给审查模型**：需要越出沙箱的请求（网络关闭时要联网、写授权以外的路径）；命中「必审」命令规则的命令，即使在沙箱内（默认清单承接现在的危险黑名单，如 `rm`、`git reset --hard`、`git push`，具体清单在提案里定）；`vault_delete`。提权只放宽网络或写路径，不触碰第 1 条不变量。
 4. **审查结果**：放行则执行；拒绝时把理由回送主 agent，并要求不得换手法达成同一结果，只能换一条实质更安全的路或停下来问人。连续拒绝达到阈值时中断本 turn（Codex 的值是连续 3 次，或一个 turn 最近 50 次审查里 10 次）。
-5. **问人只剩三种情况**：主 agent 在被拒后坚持要做；审查模型超时或出错；用户要推翻一次拒绝。人的推翻只对那一个动作的一次重试有效。
+5. **问人只剩四种情况**：主 agent 在被拒后坚持要做；审查模型超时或出错；用户要推翻一次拒绝；策略变更（第 3 节）。人的推翻只对那一个动作的一次重试有效。
 6. **无人值守**（cron 定时触发、cron 下的子代理）：审查模型照常代批；该问人的情况一律按拒绝处理，不挂起。
 - 退役：三档权限模式及其 chip、危险黑名单作为「任何档都问」的绝对层、会话批准缓存、从批准卡沉淀 allow 规则。全局 `config.json` 里的 `permission_mode` 与 `harness.permissions` 直接删除，不迁移（消费者只有 Alex 一人，按「变更默认直接切断」）。
 
@@ -127,6 +140,7 @@
 
 ### 8. 验收信号（外部信号，非自评）
 
+- 策略自保护用例：vault 写工具与沙箱内命令写 `.lumir/permissions.json` 均失败；策略变更工具在审查模式下仍进入人的批准卡，无人值守时被拒。
 - 沙箱逃逸用例进 `cargo test`（macOS 上调用真实 `sandbox-exec`）：读 deny 文件、列未授权 vault、写授权外路径、网络关闭时联网，全部以权限错误失败；子进程、`bash -lc` 嵌套、符号链接、大小写变体各一例。
 - vault 工具与四处裸读的 deny 单测：内容不返回，错误形态与「不存在」一致。
 - 合成验收场景复现「数据仓库查询会话」的命令形态（`bash -lc` 包装的只读查询与写入各若干条），断言只读查询零次进入批准闸。
