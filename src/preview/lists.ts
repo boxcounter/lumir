@@ -907,8 +907,8 @@ interface ReferenceParse {
 }
 
 class ListLayout {
-  /** 测量读数：[0..2] = 三档 marker 单位（「0」宽），[3] = 正文空格自然宽，[4] = `tab-size: 0` 的 tab
-   *  自然宽（后两项给项内段落行的列映射，见 `measure`）。 */
+  /** 测量读数：[0..2] = 三档 marker 单位（「0」宽），[3] = 正文空格自然宽（给项内段落行的列映射，
+   *  见 `measure`）。 */
   private units: readonly number[] | null = null;
   private ruler: HTMLElement | null = null;
   private observer: MutationObserver;
@@ -941,17 +941,16 @@ class ListLayout {
         context.font = `${base * ratio}px ${family}`;
         return context.measureText("0").width;
       });
-      // 项内段落行行首空白的自然宽（合同 docs/specs/lists.md L1；change
+      // 项内段落行行首空格的自然宽（合同 docs/specs/lists.md L1；change
       // show-list-leading-whitespace-dec12）：字距 = 目标宽 − 自然宽，自然宽 MUST 在页面里实测——
       // canvas 的空格宽比 DOM 排版宽约 0.2px（15px 正文：3.984 vs 3.7875，WKWebView 探针实测），
-      // 6 个空格累计 1.2px；`tab-size: 0` 下 WebKit 仍给 tab 约 4px 自然宽，同样实测扣除。
-      // 量具挂在 scrollDOM 下、不在 contentDOM 里（CM 的 MutationObserver 看不见），字体按正文同步。
+      // 6 个空格累计 1.2px。量具挂在 scrollDOM 下、不在 contentDOM 里（CM 的 MutationObserver
+      // 看不见），字体按正文同步。tab 不量：它用长度型 `tab-size` 直接定终点（见 indentDecorations）。
       const ruler = this.whitespaceRuler();
       for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"] as const) {
         if (ruler.style[prop] !== style[prop]) ruler.style[prop] = style[prop];
       }
-      const [spaces, tabs] = Array.from(ruler.children) as HTMLElement[];
-      return [...units, spaces.getBoundingClientRect().width / WHITESPACE_RULER_COUNT, tabs.getBoundingClientRect().width / WHITESPACE_RULER_COUNT];
+      return [...units, ruler.getBoundingClientRect().width / WHITESPACE_RULER_COUNT];
     },
     write: (value) => queueMicrotask(() => {
       if (this.destroyed) return;
@@ -995,19 +994,14 @@ class ListLayout {
     this.build(view);
   }
 
-  /** 行首空白自然宽的量具（惰性创建、随插件销毁）：两段各 `WHITESPACE_RULER_COUNT` 个空格 / tab。 */
+  /** 行首空格自然宽的量具（惰性创建、随插件销毁）：`WHITESPACE_RULER_COUNT` 个空格。 */
   private whitespaceRuler(): HTMLElement {
     if (this.ruler?.isConnected) return this.ruler;
-    const ruler = document.createElement("div");
+    const ruler = document.createElement("span");
     ruler.className = "cm-lp-ws-ruler";
     ruler.setAttribute("aria-hidden", "true");
     ruler.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre;letter-spacing:normal;word-spacing:normal";
-    for (const [text, tabSize] of [[" ", ""], ["\t", "0"]] as const) {
-      const span = document.createElement("span");
-      span.textContent = text.repeat(WHITESPACE_RULER_COUNT);
-      if (tabSize) span.style.tabSize = tabSize;
-      ruler.appendChild(span);
-    }
+    ruler.textContent = " ".repeat(WHITESPACE_RULER_COUNT);
     this.view.scrollDOM.appendChild(ruler);
     this.ruler = ruler;
     return ruler;
@@ -1469,13 +1463,15 @@ class ListLayout {
   }
 
   /** 项内段落行的列映射装饰（合同 docs/specs/lists.md L1）：第 j 列边界的 x = X(j)
-   *  （`itemColumnX`）。空格按目标宽分段合并成 `cm-lp-ws` mark（字距 = 目标宽 − 实测自然宽），
-   *  每个 tab 单独一段（`tab-size: 0` + 字距，占它展开的全部列）；行装饰写 `--lp-ws-indent = X(c)`，
-   *  CSS 用「内距 + 负首行缩进」悬挂，软折行的后续屏行落在 X(c)。 */
+   *  （`itemColumnX`）。空格按目标宽分段合并成 `cm-lp-ws` mark（字距 = 目标宽 − 实测自然宽）；
+   *  每个 tab 单独一段，用**长度型 `tab-size` = 它展开后终点列的 X**：tab 停位从行盒起点量（行首
+   *  就是 X 的原点，「内距 + 负首行缩进」不改变停位，chromium / WebKit 实测），当前位置 X(col)
+   *  恒小于 X(col + n)，所以下一个停位恰是终点。不用 `tab-size: 0` + 字距：chromium 对 tab 不施加
+   *  字距（实测宽 0），只有 WebKit 生效。行装饰写 `--lp-ws-indent = X(c)`，CSS 用「内距 + 负首行
+   *  缩进」悬挂，软折行的后续屏行落在 X(c)。 */
   private indentDecorations(doc: Text, line: Line, indent: { from: number; to: number }, item: Node, body: number, unit: number, decorations: Range<Decoration>[]): void {
     const units = this.units!;
     const space = units[3];
-    const tab = units[4];
     const k = itemBodyColumn(this.tree, doc, item) ?? 0;
     const x = (column: number) => itemColumnX(column, k, body, unit);
     const text = doc.sliceString(indent.from, indent.to);
@@ -1492,7 +1488,7 @@ class ListLayout {
       if (text[i] === "\t") {
         flush(pos);
         const span = 4 - (column % 4);
-        decorations.push(Decoration.mark({ class: "cm-lp-ws cm-lp-ws-tab", attributes: { style: `letter-spacing:${x(column + span) - x(column) - tab}px` } }).range(pos, pos + 1));
+        decorations.push(Decoration.mark({ class: "cm-lp-ws cm-lp-ws-tab", attributes: { style: `tab-size:${x(column + span)}px` } }).range(pos, pos + 1));
         column += span;
         continue;
       }
