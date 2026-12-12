@@ -55,6 +55,6 @@
 ## 8. 验证
 
 - [x] 8.1 〔gate quick 内 openspec-validate PASS〕 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 8.2 `pnpm test` 与 `tests/visual` 的 tsc 通过；`scripts/gate.sh quick` 与 `scripts/gate.sh visual` 本地绿，报告照抄 `GATE RESULT` 原文行与退出码
+- [x] 8.2 〔tip c5a8c31d：`scripts/gate.sh visual` → `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0；gate quick（同 tip）`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0〕 `pnpm test` 与 `tests/visual` 的 tsc 通过；`scripts/gate.sh quick` 与 `scripts/gate.sh visual` 本地绿，报告照抄 `GATE RESULT` 原文行与退出码
 - [x] 8.3 新增 / 修改的断言逐条做反向必红实测：把某浮层改回手写 `Ctrl-N`，登记表单测必须判红；去掉 `harness-panel` 的 pane 标记，`⌃G` 不收面板的场景必须判红；删掉某登记 id 的开场函数，矩阵对账必须判红；恢复后判绿；读数进证据（读数：`.local/missions/impl-popup-nav-contract-dec11/red-*.log`；退出码 1 = 红）
 - [ ] 8.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）；失败项按「失败与 finding 归类」四类归因，不混算
