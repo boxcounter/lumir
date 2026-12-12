@@ -46,6 +46,7 @@
 - `#fix` **lightbox 不随文档代际退出**（M280 残余）→ 下一动作：给 `ImageLightbox` 加关闭口子并接入 `closeDocumentOverlays` 的代际信号（`src/main.ts:1408` 已登记），顺手收编它的重复状态机。
 - `#probe` **长 chain 注入（8–19 chord）可靠性** → 下一动作：跑一轮量落地率与「可点节点」判定边界，结论落 `scripts/acceptance/README.md`「已知边界」。
 - `#fix` **会话浮层快速关→再开重复历史行**（M392）→ 下一动作：复现并定位重复行来源后修，补一条真机判据。
+- `#fix` **表格全屏遮罩内点过链接后 Esc，打开命令有约 5ms 不认表格**（Alex 2026-12-12 裁「记 backlog」）：用户碰不到（人手间隔远超），测试已改条件等待（`tests/visual/scenes/m240-table-fullscreen-links.spec.ts` 6.8，读数见归档 `align-snapshot-link-activation-dec11` 的 readings 第七节：Esc 后 2ms 命令门为假、7ms 为真）→ 下一动作：查关闭后表格模型 / 视口恢复为何晚一帧（疑在 `focusPreservingReadingPosition` 之后）；触发再议：真机或用户报告出现「Esc 后立刻 ⌘J 打不开」。
 - `#probe` **窗口拖拽在本机当前环境不生效**（2026-12-07，change `fix-dsh-driver-drag-fidelity-dec07` 诊断；四条候选假设与「DSH CUA helper 拦截」假设已证伪且读数落盘；**Safari 对照未落盘、产品侧未排除**——见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）→ 下一动作：在窗口拖拽可用的环境复跑场景 39 确认断言仍有效（KimiCU 2026-12-06 PASS）、补做 Safari 原生标题栏对照并落盘读数，并查本机环境差异（注入进程的辅助功能 / 输入监控授权、Stage Manager、HID 卡键）；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`。
 ## 承接残项（长期口径 + 未闭合尾巴）
 - **多标签会话恢复观测缺口**：启动日志 `session_restored{count}` 未实现（`src-tauri/src/logging.rs` 白名单没有、`src/vault-switcher.ts` 不发）；下一动作：恢复结束时发 `log_event` 并扩白名单。
