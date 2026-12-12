@@ -5,6 +5,9 @@
 //   1. 只有该用例失败且重跑转绿 → PASS + INFO；
 //   2. 重跑 RETRY_COUNT 次全红 → FAIL；
 //   3. 失败集混有其它用例 → 不复核（retry=false，照常 FAIL）。
+// 2026-12-12 增补（等负载超时后照样重跑）：
+//   4. 等负载超时 + 失败集只含名单一条 → 仍重跑（rerun-plan / shouldRerun）；名单外失败超时与否都不复核；
+//   5. 超时后 3 次全红判红、任一次绿判绿；INFO 带超时说明与逐次 1/5/15 分钟负载。
 // 另覆盖 settle 读数的两个真源（红跑的「Received:」墙钟断言 / 绿跑的 ime-large-doc-settle 附件）
 // 与 CLI 契约（decide / reading / filter / retry-count / verdict）。
 import test from "node:test";
@@ -22,6 +25,7 @@ import {
   settleMaxFromReport,
   decideFromReport,
   computeVerdict,
+  shouldRerun,
 } from "./ime-settle-retry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -190,4 +194,90 @@ test("CLI verdict：PASS/FAIL 第一行 + INFO 第二行", () => {
   const flines = fail.stdout.trim().split("\n");
   assert.equal(flines[0], "FAIL");
   assert.match(flines[1], /判 FAIL/);
+});
+
+// --- 等负载超时后仍重跑（2026-12-12） ---
+
+const LOAD_A = "6.1/5.2/4.0";
+const LOAD_B = "5.8/5.3/4.1";
+
+test("超时后仍重跑：名单内失败，loadTimedOut=true/false 都 RERUN", () => {
+  const only = decideFromReport(report(imeSpec(false, { errorMessage: RED_MSG })));
+  assert.equal(only.retry, true);
+  assert.equal(shouldRerun({ retry: only.retry, loadTimedOut: true }), true);
+  assert.equal(shouldRerun({ retry: only.retry, loadTimedOut: false }), true);
+});
+
+test("名单外失败不复核：超时与否都 NO_RERUN", () => {
+  const mixed = decideFromReport(report(imeSpec(false, { errorMessage: RED_MSG }), otherSpec()));
+  assert.equal(mixed.retry, false);
+  assert.equal(shouldRerun({ retry: mixed.retry, loadTimedOut: true }), false);
+  assert.equal(shouldRerun({ retry: mixed.retry, loadTimedOut: false }), false);
+  const other = decideFromReport(report(otherSpec()));
+  assert.equal(shouldRerun({ retry: other.retry, loadTimedOut: true }), false);
+});
+
+test("CLI rerun-plan：超时 + RETRY → RERUN；NO_RETRY → NO_RERUN", () => {
+  assert.equal(cli(["rerun-plan", "RETRY", "1"]).stdout.trim(), "RERUN");
+  assert.equal(cli(["rerun-plan", "RETRY", "0"]).stdout.trim(), "RERUN");
+  assert.equal(cli(["rerun-plan", "NO_RETRY", "1"]).stdout.trim(), "NO_RERUN");
+  assert.equal(cli(["rerun-plan", "NO_RETRY", "0"]).stdout.trim(), "NO_RERUN");
+  // 读不到参数时保守不复核（沿用 decide 读不到 → NO_RETRY 的口径）。
+  assert.equal(cli(["rerun-plan"]).stdout.trim(), "NO_RERUN");
+});
+
+test("超时后 3 次全红 → FAIL，INFO 含超时说明与逐次前后负载", () => {
+  const reds = Array.from({ length: RETRY_COUNT }, () => ({ ok: false, reading: 66, before: LOAD_A, after: LOAD_B }));
+  const v = computeVerdict({ first: 65, loads: [6.2, 6.4], reruns: reds, timedOut: true, waitMaxSeconds: 1200, threshold: 3 });
+  assert.equal(v.pass, false);
+  assert.match(v.lines[0], /等负载超时.*1200s.*未降到 3 以下.*末次 6\.4.*照样执行 3 次单跑复核/);
+  assert.match(v.lines[1], /判 FAIL/);
+  const perRun = v.lines.slice(2);
+  assert.equal(perRun.length, RETRY_COUNT);
+  perRun.forEach((line, i) => {
+    assert.match(line, new RegExp(`第 ${i + 1}/${RETRY_COUNT} 次 红`));
+    assert.match(line, /1\/5\/15 分钟负载 前 6\.1\/5\.2\/4\.0 → 后 5\.8\/5\.3\/4\.1/);
+  });
+});
+
+test("超时后任一次绿 → PASS", () => {
+  for (const greenAt of [0, 1, 2]) {
+    const reruns = Array.from({ length: RETRY_COUNT }, (_, i) => ({
+      ok: i === greenAt,
+      reading: i === greenAt ? 52 : 66,
+      before: LOAD_A,
+      after: LOAD_B,
+    }));
+    const v = computeVerdict({ first: 65, loads: [6.2], reruns, timedOut: true, waitMaxSeconds: 1200, threshold: 3 });
+    assert.equal(v.pass, true, `第 ${greenAt + 1} 次绿应判 PASS`);
+    assert.match(v.info, /判 PASS/);
+    assert.match(v.info, /2\/3 红/);
+  }
+});
+
+test("未超时（负载达标）路径不带超时说明行，但仍带逐次负载", () => {
+  const v = computeVerdict({
+    first: 65,
+    loads: [5.9, 2.1],
+    reruns: [{ ok: true, reading: 51, before: "2.1/3.0/3.3", after: "2.2/3.0/3.3" }],
+  });
+  assert.equal(v.pass, true);
+  assert.doesNotMatch(v.lines.join("\n"), /等负载超时/);
+  assert.equal(v.lines[0], v.info);
+  assert.match(v.lines[1], /第 1\/3 次 绿.*前 2\.1\/3\.0\/3\.3 → 后 2\.2\/3\.0\/3\.3/);
+});
+
+test("CLI verdict：--timed-out 1 + 逐次负载（结果:读数:前:后）", () => {
+  const out = cli([
+    "verdict", "--first", "65", "--loads", "6.2,6.0", "--timed-out", "1", "--wait-max", "1200", "--threshold", "3",
+    "--reruns", `fail:66:${LOAD_A}:${LOAD_B},fail:64:${LOAD_A}:${LOAD_B},fail:68:${LOAD_A}:${LOAD_B}`,
+  ]);
+  const lines = out.stdout.trim().split("\n");
+  assert.equal(lines[0], "FAIL");
+  assert.match(lines[1], /等负载超时/);
+  assert.match(lines[2], /判 FAIL/);
+  assert.equal(lines.length, 3 + RETRY_COUNT);
+  assert.match(lines[3], /前 6\.1\/5\.2\/4\.0 → 后 5\.8\/5\.3\/4\.1/);
+  const green = cli(["verdict", "--first", "65", "--timed-out", "1", "--reruns", `fail:66:${LOAD_A}:${LOAD_B},pass:50:${LOAD_A}:${LOAD_B},fail:64`]);
+  assert.equal(green.stdout.trim().split("\n")[0], "PASS");
 });

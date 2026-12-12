@@ -6,7 +6,10 @@
 // 走有界恢复并最终补回 marker（Chromium）」里的 settleSliceMaxMs < 60ms 断言只在本地 gate visual
 // 执行（CI 已在 a690f42e 分流），且是环境负载 flake（.local/probes/ime-oracle-dec11/report.md：
 // 负载 ~6 时 webkit-realua 3/5 红 60–69ms，空载 48–51ms）。gate.sh 在 visual-regression 失败且
-// 失败集恰好只含这一条时，等负载降下来再单独重跑 RETRY_COUNT 次，全红才判 FAIL。
+// 失败集恰好只含这一条时，先等 1 分钟负载降下来再单独重跑 RETRY_COUNT 次，全红才判 FAIL。
+// 等负载超时（Alex 2026-12-12「好，你可以找机会重跑。」）不再直接判红：多 agent 并行时负载整夜
+// 高于阈值，旧口径「等不到就判红」让复核一次都没起作用。超时后照样重跑 RETRY_COUNT 次，判据不变
+//（3 次都红才红、任一次绿即绿），每次重跑前后的 1/5/15 分钟负载写进日志与 INFO 行供事后判断。
 //
 // 判据（对齐 REVIEW.md「断言等价于子串，没有区分度」条）：失败用例按「文件 + 声明行 + 标题」
 // 三要素精确匹配名单里唯一一条（不做通配）；settle 读数只认墙钟断言的「Received:」值（红跑）或
@@ -37,6 +40,16 @@ export function collectFailedSpecs(report) {
   return collectSpecs(report?.suites)
     .filter((spec) => spec.ok === false)
     .map((spec) => ({ file: spec.file, line: spec.line, title: spec.title }));
+}
+
+/**
+ * 等负载阶段结束后是否执行单跑复核。唯一输入是失败集判定（decide 的 RETRY / NO_RETRY）：
+ * 名单外失败不复核；名单内失败无论负载是否达标（含等待超时）都复核。loadTimedOut 故意不参与
+ * 判定——它只影响 INFO 文案，不再是「保守判红」的理由。
+ */
+export function shouldRerun({ retry, loadTimedOut = false }) {
+  void loadTimedOut;
+  return retry === true;
 }
 
 export function isOnlyImeSettle(failedSpecs) {
@@ -107,22 +120,37 @@ function fmtLoad(value) {
   return typeof value === "number" ? `${value}` : "NA";
 }
 
-export function computeVerdict({ first, loads = [], reruns = [] }) {
-  // reruns: [{ ok: boolean, reading: number|null }]
+/**
+ * 汇总判定。reruns: [{ ok, reading, before?, after? }]，before/after 是该次重跑前后的
+ * 「1/5/15 分钟负载」字符串（如 "5.9/4.2/3.1"，取不到为 null）。
+ * timedOut：等负载阶段超时仍重跑（waitMaxSeconds / threshold 只用于文案）。
+ * 返回 { pass, info, lines }：info 是汇总 INFO 行；lines 是 info 之后的逐次负载 INFO 行
+ * （超时说明行在 info 之前，故 lines = 全部 INFO 行、按打印顺序）。
+ */
+export function computeVerdict({ first, loads = [], reruns = [], timedOut = false, waitMaxSeconds, threshold }) {
   const red = reruns.filter((r) => !r.ok).length;
   const firstStr = fmtMs(first);
   const loadStr = loads.map(fmtLoad).join("/") || "NA";
   const rerunStr = reruns.map((r) => fmtMs(r.reading)).join("/") || "NA";
-  if (red === RETRY_COUNT) {
-    return {
-      pass: false,
-      info: `INFO visual-regression：IME settle 墙钟断言负载复核仍 ${red}/${RETRY_COUNT} 红，判 FAIL（首跑 ${firstStr}；负载 ${loadStr}；重跑 ${rerunStr}）`,
-    };
+  const pass = red !== RETRY_COUNT;
+  const info = pass
+    ? `INFO visual-regression：IME settle 墙钟断言负载复核判 PASS（首跑 ${firstStr}；负载 ${loadStr}；重跑 ${rerunStr}，${red}/${RETRY_COUNT} 红）`
+    : `INFO visual-regression：IME settle 墙钟断言负载复核仍 ${red}/${RETRY_COUNT} 红，判 FAIL（首跑 ${firstStr}；负载 ${loadStr}；重跑 ${rerunStr}）`;
+  const lines = [];
+  if (timedOut) {
+    const waitStr = typeof waitMaxSeconds === "number" ? `${waitMaxSeconds}s 内` : "等待期内";
+    const thrStr = typeof threshold === "number" ? ` ${threshold}` : "";
+    lines.push(
+      `INFO visual-regression：IME settle 墙钟断言等负载超时——${waitStr} 1 分钟 load 未降到${thrStr} 以下（末次 ${loads.length ? fmtLoad(loads[loads.length - 1]) : "NA"}），照样执行 ${RETRY_COUNT} 次单跑复核（3 次都红才判红）。`,
+    );
   }
-  return {
-    pass: true,
-    info: `INFO visual-regression：IME settle 墙钟断言负载复核判 PASS（首跑 ${firstStr}；负载 ${loadStr}；重跑 ${rerunStr}，${red}/${RETRY_COUNT} 红）`,
-  };
+  lines.push(info);
+  reruns.forEach((r, i) => {
+    lines.push(
+      `INFO visual-regression：IME settle 复核第 ${i + 1}/${RETRY_COUNT} 次 ${r.ok ? "绿" : "红"}（读数 ${fmtMs(r.reading)}；1/5/15 分钟负载 前 ${r.before || "NA"} → 后 ${r.after || "NA"}）`,
+    );
+  });
+  return { pass, info, lines };
 }
 
 function readReport(file) {
@@ -158,6 +186,12 @@ function main(argv) {
     case "filter":
       console.log(`${IME_SETTLE_SPEC.file}:${IME_SETTLE_SPEC.line}`);
       return 0;
+    case "rerun-plan": {
+      // rerun-plan <RETRY|NO_RETRY> <0|1：等负载是否超时>：输出 RERUN / NO_RERUN。
+      const retry = rest[0] === "RETRY";
+      console.log(shouldRerun({ retry, loadTimedOut: rest[1] === "1" }) ? "RERUN" : "NO_RERUN");
+      return 0;
+    }
     case "retry-count":
       console.log(String(RETRY_COUNT));
       return 0;
@@ -165,9 +199,15 @@ function main(argv) {
       let first = null;
       const loads = [];
       const reruns = [];
+      let timedOut = false;
+      let waitMaxSeconds;
+      let threshold;
       for (let i = 0; i < rest.length; i++) {
         const tok = rest[i];
         if (tok === "--first") first = parseNum(rest[++i]);
+        else if (tok === "--timed-out") timedOut = rest[++i] === "1";
+        else if (tok === "--wait-max") waitMaxSeconds = parseNum(rest[++i]) ?? undefined;
+        else if (tok === "--threshold") threshold = parseNum(rest[++i]) ?? undefined;
         else if (tok === "--loads") {
           for (const v of (rest[++i] ?? "").split(",")) {
             if (v === "") continue;
@@ -177,18 +217,24 @@ function main(argv) {
         } else if (tok === "--reruns") {
           for (const v of (rest[++i] ?? "").split(",")) {
             if (v === "") continue;
-            const [okToken, readingToken] = v.split(":");
-            reruns.push({ ok: okToken === "pass", reading: parseNum(readingToken) });
+            // 形如 pass:51:5.9/4.2/3.1:2.1/3.0/3.3（结果:读数:重跑前负载:重跑后负载，后三段可缺）
+            const [okToken, readingToken, before, after] = v.split(":");
+            reruns.push({
+              ok: okToken === "pass",
+              reading: parseNum(readingToken),
+              before: before && before !== "NA" ? before : null,
+              after: after && after !== "NA" ? after : null,
+            });
           }
         }
       }
-      const verdict = computeVerdict({ first, loads, reruns });
+      const verdict = computeVerdict({ first, loads, reruns, timedOut, waitMaxSeconds, threshold });
       console.log(verdict.pass ? "PASS" : "FAIL");
-      console.log(verdict.info);
+      for (const line of verdict.lines) console.log(line);
       return 0;
     }
     default:
-      console.error("用法：node scripts/visual/ime-settle-retry.mjs <decide|reading|filter|retry-count|verdict> ...");
+      console.error("用法：node scripts/visual/ime-settle-retry.mjs <decide|reading|filter|rerun-plan|retry-count|verdict> ...");
       return 2;
   }
 }

@@ -95,6 +95,12 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 证据：worker-m445 把已过时「一个 vault 一个会话」当现状引用一事（`.tower/comms/` 该 mission 的起草依据，`.tower/**` 不入 git）；`openspec/specs/harness/spec.md` 会话边界 requirement 新旧表述并存（M448 一并改准）；三处旧注释 `src-tauri/src/harness.rs:5` / `src-tauri/src/harness/events.rs:14` / `src-tauri/src/harness/permission_cache.rs:47`；设定变更的事实源是 M433（change `harness-sessions-per-vault`）。
 - 防线：断言「现状是什么」时 MUST 读**整条** requirement（不是其中一句）并 `rg` 最新相关 change 核对设定是否已改；change 改了设定后，MUST `rg` 旧表述（含注释）一并清扫，不留新旧并存——living spec 里一句过时的旧话就是下一次误引用的入口。
 
+**30. 文案改号只改了文案表，调用点仍指向旧编号**
+- 症状：两个在途分支各自新增文案、撞上同一个新编号；归档合并时把一侧机械改号（`D1156` → `D1169`），`src/copy-data.ts` 与 `文案-Copy.md` 都改了，`src/harness-panel.ts` 里图片卡 × 钮读屏名的 `t("D1156")` 没跟着改。旧编号在 master 上属于另一条文案（表格 ⇧→ 绑定来由），于是读屏名静默变成一句无关的话；编号本身存在，类型检查和「键存在」类校验都不报错。
+- 根因：改号被当成文案表内部的事，没有把「引用这个编号的所有代码」纳入同一次改动；编号只是间接寻址，调用点与文案之间没有语义校验。
+- 证据：热修提交 `1551bf33`（`src/harness-panel.ts` 两行）；由 `impl-eink-error-markers-dec11` 的门禁发现（`m454-composer-image-mention.spec.ts:139` 判红）；Alex 2026-12-12「采纳，请你安排。」。
+- 防线：改任何文案编号（含合并时为避撞号而改）MUST 在同一提交里 `rg '"<旧编号>"' src tests` 找出全部调用点，逐个改到新编号并读一遍上下文确认显示的意思没变；改完再 `rg` 一次旧编号，src 里只允许剩零处。合并前若发现两侧撞号，优先让**新增一侧**换号（调用点少、都在本分支），不要改 master 上已有的那条。
+
 ## 四、真机与并行环境
 
 **16. 标题栏内元素上的 `mousedown` preventDefault 会静默打断窗口拖拽（真机场景 39 判红，成因未定位）**
