@@ -31,5 +31,5 @@
 - [x] 4.4 新像素候选截图放 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/baselines/add-image-reveal-and-cmd-enter-dec12/`，编排方 2026-12-12 依 Alex 授权过目放行后 `--update` 生成两张元素级基线（普通 / 套链接图片的并显态，chromium）；反向必红：widget 挂回引用起点 → 两条像素断言红（`07-pixel-reverse.log`），恢复后绿（`07-pixel-green.log`）
 - [ ] 4.5 真机场景 `222h-editor-image-reveal-cmd-enter-dec12` 已写（`--check` PASS、COVERAGE.md 已重生成），**未跑**：按编排方要求只写不跑，待真机时段
 - [x] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 4.7 门禁：`scripts/gate.sh quick` 与 `scripts/gate.sh visual`，照抄 `GATE RESULT` 原文与退出码
-- [ ] 4.8 节点 2 记录按 `proposal.md` 五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）
+- [x] 4.7 门禁：`scripts/gate.sh visual`（含 quick 全部项，tip `d4081d44`）`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/12-gate-visual.log`；visual-regression 3087s，Playwright 16 skipped  2998 passed (51.4m)，日志 `12-gate-visual-regression.log`）；此前 quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`10-gate-quick.log`，合并 master 之前的 tip）
+- [ ] 4.8（归档阶段由编排方填写，不属实现期）节点 2 记录按 `proposal.md` 五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）

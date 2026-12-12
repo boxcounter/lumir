@@ -49,9 +49,9 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现中 | 〔commit hash〕 |
+| implemented | 是（分支 tip，未合并） | 实现 `4fda41d7`，合并 master `f64bbe7b`，基线与文档 `d4081d44` |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 否：待门禁 | 〔GATE RESULT 原文行 + 退出码〕 |
+| machine PASS | 是（tip `d4081d44`） | `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/12-gate-visual.log`） |
 | native PASS | 否：真机场景 222h 只写不跑 | 〔待真机时段〕 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived 读数〕 |
 
