@@ -200,3 +200,43 @@ test("文字起点 Backspace（上游删除标记命令）的结果不变：一�
   assert.equal(run("- [ ] task\n      cont", 17), "- [ ] task\ncont");
   assert.equal(run("- a\n cont", 5), null);
 });
+
+test("行首空白只认 U+0020 与 tab（评审 r1 P2-1）：U+3000 全角空格 / NBSP 是正文，不进 indent", () => {
+  for (const [doc, want] of [
+    ["1. a\n   \u3000\u3000x", 3],
+    ["1. a\n\u3000\u3000x", null],
+    ["- a\n  \u00a0x", 2],
+    ["- a\n \t\u3000x", 2],
+  ] as const) {
+    const text = Text.of(doc.split("\n"));
+    const line = text.line(2);
+    const render = listLineRender(parser.parse(doc), text, line, false);
+    assert.equal(render.hidden, null, `${JSON.stringify(doc)}：不隐藏`);
+    assert.deepEqual(render.indent, want === null ? null : { from: line.from, to: line.from + want }, `${JSON.stringify(doc)}：indent 只覆盖 ASCII 空白`);
+  }
+});
+
+test("行首空白内部的 Enter / Backspace 沿用上游行为（评审 r1 P3-2：去掉原子步后新可达的位置，结果钉住）", () => {
+  const backspace = (doc: string, pos: number): string | null => {
+    let out: string | null = null;
+    deleteMarkupBackward({ state: stateAt(doc, pos), dispatch: (tr: Transaction) => { out = tr.state.doc.toString(); } });
+    return out;
+  };
+  const enterAt = (doc: string, pos: number): string => {
+    const state = stateAt(doc, pos);
+    let next = state;
+    const view = { state, dispatch: (tr: Transaction) => { next = tr.state; } } as unknown as EditorView;
+    assert.equal(enterWithAutoIndent(view, "md", true), true);
+    return next.doc.toString();
+  };
+  // Backspace：光标前至少 2 列空白时上游删到上一级缩进（一次删掉看得见的多个空格），只剩 1 列时不接管（原生删 1 个）。
+  assert.equal(backspace("- a\n    cont", 6), "- a\n  cont", "第 2 列：一次删 2 个空格");
+  assert.equal(backspace("- a\n    cont", 7), "- a\n   cont", "第 3 列：删 1 个");
+  assert.equal(backspace("- a\n    cont", 5), null, "第 1 列：上游不接管");
+  assert.equal(backspace("1. a\n   cont", 7), null, "有序项第 2 列：上游不接管");
+  // Enter：在行首空白内部换行，上游在其前插空行并把本行重写为续行缩进（行首空白列数可能变化）。
+  assert.equal(enterAt("- a\n    cont", 5), "- a\n\n     cont", "第 1 列：插空行，本行变 5 列");
+  assert.equal(enterAt("- a\n    cont", 6), "- a\n\n    cont", "第 2 列：插空行，本行仍 4 列");
+  assert.equal(enterAt("1. a\n   cont", 6), "1. a\n\n   cont", "有序项第 1 列：插空行，本行仍 3 列");
+  assert.equal(enterAt("- a\n  cont", 5), "- a\n\n   cont", "k 列行的第 1 列：插空行，本行变 3 列");
+});

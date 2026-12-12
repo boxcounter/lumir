@@ -56,7 +56,7 @@ test("L1：lazy continuation 行（行首无源码空白、解析进项内段落
   }
 });
 
-test("L2：带源码缩进的真续行仍按项内渲染（反向用例——无条件关掉缩进会在这里红）", () => {
+test("L1（c ≥ 1）：带源码缩进的真续行仍归属项内（旧编号 L2，已并入 L1）（反向用例——无条件关掉缩进会在这里红）", () => {
   for (const marker of MARKERS) {
     for (const indent of [" ", "  ", "    "]) {
       const doc = `${marker} alpha\n${indent}x`;
@@ -66,7 +66,7 @@ test("L2：带源码缩进的真续行仍按项内渲染（反向用例——无
       assert.equal(
         info.rendered,
         true,
-        `${JSON.stringify(doc)}：L2——带源码缩进的项内段落行 MUST 保持项内渲染`,
+        `${JSON.stringify(doc)}：带源码缩进的项内段落行 MUST 保持项内归属（L1 的 c ≥ 1）`,
       );
     }
   }
@@ -96,8 +96,8 @@ test("嵌套：子项内的 lazy 行按顶层段落渲染，子项内的真续�
   assert.equal(real.rendered, true, "带缩进的续行保持项内渲染");
 });
 
-/** 容器前缀（引用 / 嵌套引用 / callout / 列表项内的引用）：L1 / L2 平移进容器（change
- *  fix-quote-nesting-layout-dec08）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
+/** 容器前缀（引用 / 嵌套引用 / callout / 列表项内的引用）：修订前的 lazy / 真续行口径平移进容器（change
+ *  fix-quote-nesting-layout-dec08；容器内不走 lists.md L1，见已知边界「容器内的列表续行」）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
 const CONTAINER_PREFIXES: ReadonlyArray<{ head: string; prefix: string }> = [
   { head: "", prefix: "> " },
   { head: "", prefix: ">" },
@@ -121,19 +121,19 @@ test("L1（容器内）：引用前缀之后无缩进的 lazy 行按容器段落
   }
 });
 
-test("L2（容器内）：引用前缀之后带缩进的真续行仍按项内渲染（反向用例）", () => {
+test("容器内（lists.md 已知边界「容器内的列表续行」）：引用前缀之后带缩进的真续行仍按项内渲染（反向用例）", () => {
   for (const { head, prefix } of CONTAINER_PREFIXES) {
     for (const marker of MARKERS) {
       const indent = " ".repeat(marker.replace(/ \[ \]$/, "").length + 1);
       const doc = `${head}${prefix}${marker} alpha\n${prefix}${indent}x`;
       const info = atLine(doc, doc.split("\n").length);
       assert.ok(info.item !== null, `${JSON.stringify(doc)} 的末行应被解析进 ListItem`);
-      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：L2——容器内带缩进的续行 MUST 保持项内渲染`);
+      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：容器内带缩进的续行 MUST 保持项内渲染（已知边界「容器内的列表续行」）`);
     }
   }
 });
 
-test("`>` 后的 tab：按 4 列制表位展开，1 列是分隔符、余 2 列是缩进 ⇒ 真续行（L2，CommonMark §2.2）", () => {
+test("`>` 后的 tab：按 4 列制表位展开，1 列是分隔符、余 2 列是缩进 ⇒ 真续行（L1 的 c ≥ 1，CommonMark §2.2）", () => {
   // 评审 r1 P3-2：曾把 `>\t` 当「分隔符 + 零缩进」判成 lazy（L1），tab 也不再隐藏。
   for (const marker of ["-", "*", "+"]) {
     const doc = `> ${marker} alpha\n>\tx`;
@@ -143,7 +143,7 @@ test("`>` 后的 tab：按 4 列制表位展开，1 列是分隔符、余 2 列�
   }
   // 对照：`>` 后一个空格再接正文仍是 lazy（零缩进）；tab 出现在第 2 列时只占 2 列（1 列分隔 + 1 列缩进）。
   assert.equal(atLine("> - alpha\n> x", 2).rendered, false, "空格分隔、零缩进 ⇒ lazy（L1）");
-  assert.equal(atLine(" > - alpha\n >\tx", 2).rendered, true, "`>` 在第 1 列时 tab 只占 2 列，余 1 列缩进 ⇒ 与「lazy 行带 1–3 个空格缩进」同一档，按 L2 渲染（与空格写法同真值）");
+  assert.equal(atLine(" > - alpha\n >\tx", 2).rendered, true, "`>` 在第 1 列时 tab 只占 2 列，余 1 列缩进 ⇒ 与「lazy 行带 1–3 个空格缩进」同一档，按项内归属（L1 的 c ≥ 1，与空格写法同真值）");
   assert.equal(atLine("- alpha\n\tx", 2).rendered, true, "顶层行首 tab（4 列）⇒ 真续行，判据与修订前同真值");
 });
 
