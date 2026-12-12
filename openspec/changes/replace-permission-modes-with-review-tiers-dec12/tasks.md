@@ -1,0 +1,56 @@
+# Tasks: replace-permission-modes-with-review-tiers-dec12
+
+## 0. 规格补齐（实现前）
+
+- [ ] 0.1 按 design 附表 A 为每条 MODIFIED requirement 整条复制现行正文再改（MODIFIED 是整块替换），过 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段
+- [ ] 0.2 补齐后的 delta 由独立 reviewer 对照 ADR 0011 与本 proposal 核对；新增的行为语义（超出 proposal 已列的）停下送 Alex
+
+## 1. 判定流程与档位
+
+- [ ] 1.0 判定矩阵扩为三档 × 三个沙箱级别 × 交互 / 无人值守 / 子运行
+- [ ] 1.1 重写 `permissions.rs` 为六层判定（design §1）；删除 `mode_layer`、黑名单放行层与 `permission_cache.rs`
+- [ ] 1.2 策略文件 `tier` 字段与校验；`sandbox` 增加 `strict` 并改为缺省；`permissions_update` 增加 `set_tier` / `set_sandbox`（拒绝 `off`）
+- [ ] 1.3 档位与沙箱控件取代权限 chip：chip 短名与级别标记、浮层两组全名与释义、切到 `full` 与沙箱 `off` 的确认框（copy-data 中英文）
+- [ ] 1.4 删除 `[harness].permission_mode` 与 `[harness].permissions`；旧键出现时装载期 warning（design §8）；origin deny 按裁决点 1 迁位
+
+## 2. 严格沙箱级别与提权
+
+- [ ] 2.1 `strict` 级别规则（Codex 基础策略为底稿）；第 2 环 P6 在严格规则下的失败项逐条加放行规则或写进面板说明
+- [ ] 2.2 `grants` 增加 `write`
+- [ ] 2.3 `cli_run` 的 `escalate` 入参与单次放宽；写入被拒时的提示行
+
+## 3. 必审命令规则
+
+- [ ] 3.1 策略文件 `commands` 字段与匹配优先级（design §4）
+- [ ] 3.2 内置默认必审清单（按裁决点 3 定稿）
+- [ ] 3.3 shell 包装器分段匹配；无法分段的脚本按 `review`
+- [ ] 3.4 `permissions_update` 增加 `add_command` / `remove_command`
+
+## 4. 审查模型
+
+- [ ] 4.1 `[harness].review` 配置段与辅助 client（复用会话自动命名的形态）
+- [ ] 4.2 输入组装：只含用户消息、待审动作与环境说明；单测断言输入里没有助手文字与工具输出
+- [ ] 4.3 默认策略与 `review_guidance` 拼装；输出解析
+- [ ] 4.4 拒绝回送文案、`ask_user` 重发、熔断、超时与出错的分路（交互问人 / 无人值守拒绝）
+- [ ] 4.5 会话 JSONL 留痕（决定、理由、耗时、模型）
+- [ ] 4.6 评测集与 FNR / FPR 报告，送 Alex 定阈值（裁决点 6）；阈值未定前不合入
+
+## 5. 批准卡、子运行与无人值守
+
+- [ ] 5.1 `DecisionReason` 新集合；去掉两个次级动作；工具卡的审查结果行
+- [ ] 5.2 子运行走审查模型，问人时透传父会话
+- [ ] 5.3 cron：越界动作按档位处理，`ask` 档与审查不可用按拒绝回送，不再整次中止
+
+## 6. 验收场景
+
+- [ ] 6.1 全量回扫既有验收场景与视觉场景里对旧档位、旧闸的期望，逐条改准（design 附表 B，`docs/process/openspec-workflow.md`「改权限 / 闸语义的 change」）
+- [ ] 6.2 新增真机场景：数据仓库查询会话形态，`review` 档下只读查询零次进入批准闸
+- [ ] 6.3 新增真机场景：三档各一条越界动作（审查放行 / 问人 / 直接执行）；切到 `full` 与沙箱 `off` 的确认框；「审查 + 宽松」组合
+- [ ] 6.4 新增真机场景：审查拒绝后 agent 带 `ask_user` 重发进入批准卡
+
+## 7. 验证
+
+- [ ] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 7.2 `scripts/gate.sh visual` 全绿（动到档位控件与批准卡）
+- [ ] 7.3 新增与修改的断言逐条做反向必红实测，红绿两次读数记进证据
+- [ ] 7.4 节点 2 记录按 `proposal.md` 五态表填写
