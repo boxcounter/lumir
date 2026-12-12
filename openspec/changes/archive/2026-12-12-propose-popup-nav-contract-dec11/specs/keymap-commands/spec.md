@@ -11,7 +11,7 @@
 
 - **持焦列表类**：打开即把焦点移进浮层、内含一个游标列表。当前成员：快速打开（`quick-open`）、键位面板（`bindings-panel`）、大纲（`toc`）、vault 切换器（`vault-switcher`）、标签右键菜单（`tab-menu`）、文件树右键菜单（`tree-menu`）、harness 的模型 / 思考程度浮层（`harness-sel-pop`）、权限浮层（`harness-perm-pop`）、会话浮层（`harness-sess-pop`）。链接菜单（`link-menu`）属本类：它的 requirement「链接菜单」（capability `activatable-elements`，由未归档的 change `align-link-activation-dec11` 引入）已写出同一套键与焦点口径（`↑` / `↓` 与 `⌃N` / `⌃P` 移动、`Enter` 执行、`Esc` / `⌃G` / `Tab` / 焦点离开关闭、主动关闭后焦点回发起处），满足本合同；它 MUST 登记在浮层登记表里，实现时 MUST 使用共用 helper，本合同不改写那条 requirement。
 - **候选类**：贴靠文本光标、焦点始终留在编辑器或 composer 的候选列表。当前成员：wikilink 候选（`link-suggest`）、harness 的 Skill 候选（`harness-skill-menu`）。
-- **非列表类**：输入条、面板、模态框、全屏遮罩、popover、hover 提示（`search`、`goto-line`、`settings-panel`、`content-width-popover`、`table-fullscreen`、`code-block-fullscreen`、`tree-confirm`、`lightbox`、`quit-dialog`、`harness-ctx-pop`、`harness-eff-hint`、`harness-withdraw-preview`）。只适用下文的「关闭」「焦点」「组合期」三节。
+- **非列表类**：输入条、面板、模态框、全屏遮罩、popover、hover 提示（`search`、`goto-line`、`settings-panel`、`content-width-popover`、`table-fullscreen`、`code-block-fullscreen`、`tree-confirm`、`lightbox`、`quit-save-all-dialog`、`harness-ctx-pop`、`harness-eff-hint`、`harness-withdraw-preview`）。只适用下文的「关闭」「焦点」「组合期」三节。
 - **pane 层**：harness 面板本体（`harness-panel`）。它登记在同一层栈里（无浮层时 `Esc` 收面板），但它不是浮层：MUST NOT 响应 `⌃G`。
 
 **导航键**（持焦列表类与候选类）：
@@ -24,9 +24,9 @@
 
 **关闭**：
 
-- `Esc` 与 `⌃G` SHALL 等价：同一份准入（仅无修饰；输入法组合期不关、不消费；已被消费的事件让路——即 `escapeDisposition` 的同一份判断，MUST NOT 为 `⌃G` 另写一份）、同一个层栈（一次只关最上层）、同一个关闭函数与焦点归还。`⌃G` 只对层栈里**非 pane** 的层生效；栈顶没有非 pane 层时，`⌃G` MUST 保持它的既有归属（编辑器的 `editor.keyboard-quit` 等），MUST NOT 被消费、MUST NOT 收起 harness 面板。候选类打开时 `⌃G` SHALL 先关候选且不折叠选区；候选关闭后的 `⌃G` 恢复 `editor.keyboard-quit`。
+- `Esc` 与 `⌃G` SHALL 等价：同一份准入（仅无修饰；输入法组合期不关、不消费；已被消费的事件让路——即 `escapeDisposition` 的同一份判断，MUST NOT 为 `⌃G` 另写一份）、同一个层栈（一次只关最上层）、同一个关闭函数与焦点归还。`⌃G` **只作用于焦点所在 pane 的浮层**：每个层在登记表里有归属（`editor`：查找 / 跳转行 / wikilink 候选；`harness`：harness 面板内与标题栏段上的浮层 / 候选 / hover 提示；`global`：其余），焦点所在 pane 取自事件目标（在 harness 面板或其标题栏段里即 harness，否则即编辑器 / 全局面）；`⌃G` 关闭层栈里**最上面的、归属为焦点所在 pane 或 global 的非 pane 层**，永远不关别的 pane 的浮层（先开编辑器的查找、再开 harness 面板，焦点在 composer 里按 `⌃G` 不得关掉查找；焦点在查找输入框里按 `⌃G` 关查找，pane 层即使压在栈顶也被跳过）。pane 层（harness 面板本体）MUST NOT 响应 `⌃G`。没有符合条件的层时，`⌃G` MUST 保持它的既有归属（编辑器的 `editor.keyboard-quit` 折叠选区、composer 里无动作等），MUST NOT 被消费、MUST NOT 收起 harness 面板。编辑器作用域里的 `⌃G`（`editor.keyboard-quit`）同理：编辑器 pane 或 global 的最上面一层先被关、不折叠选区（与 `Esc` 在编辑器里让给层栈同一口径，但不含 harness 的浮层）；没有可关的层时才折叠选区。`Esc` 不看归属，仍只关栈顶。
 - 其他条文对某个浮层关闭路径的枚举（如「四条关闭路径」）里的 `Esc` 一项同时指 `⌃G`；`⌃G` 不计入这些枚举的条数，那些条文不因此失效。
-- 带筛选输入的浮层，`Esc` / `⌃G` 一步关闭并丢弃查询；浮层内有确认态时先撤确认（既有口径不变，见 `vault-workspace`）。
+- 带筛选输入的浮层，`Esc` / `⌃G` 一步关闭并丢弃查询；浮层内有确认态时先撤确认（既有口径不变，见 `vault-workspace`）。键位面板的 `Esc` 本来就是逐级清除（清捕获 → 清查询 → 关面板），`⌃G` 与 `Esc` 走**同一段级联**，两个键逐级同样（评审 r1 P3-5：不为 `⌃G` 另写一条「一步关」，也不登记例外）。
 - 持焦列表类的焦点移出浮层（`Tab` / `⇧Tab` 离开、点击别处、窗口失活）SHALL 关闭浮层，且这种被动关闭 MUST NOT 抢焦点（焦点归用户刚选的目标）。
 
 **焦点**：
@@ -48,7 +48,7 @@
 **显式例外**（登记表逐条写明并带测试指针；除此之外 MUST NOT 有例外）：
 
 1. 候选类（`link-suggest`、`harness-skill-menu`）：`⌃N` / `⌃P` 在没有可用候选时归还 `editor.cursor-down` / `editor.cursor-up`（composer 里是既有的渲染行移动）；`Enter` / `Tab` 在没有可用候选时保持各自的原语义；焦点不进浮层。
-2. `bindings-panel`：`Enter` 展开详情而不是关闭面板；捕获等待态里 `⌃G` 作为待查询的键被捕获而不关闭（既有规格）；面板是模态，`Tab` 在面板内循环而不是离开。
+2. `bindings-panel`：`Enter` 展开详情而不是关闭面板；捕获等待态里 `⌃G` 作为待查询的键被捕获而不关闭（既有规格；`Esc` 在该态取消捕获）；面板是模态，`Tab` 在面板内循环而不是离开。`Esc` 与 `⌃G` 在其余状态下同样逐级（清捕获 → 清查询 → 关面板）。
 3. `vault-switcher`：切换成功后焦点由新 vault 的装载流程决定，不归还发起处。
 4. `search`、`settings-panel` 这类模态面板：`Tab` 在面板内循环，不触发「焦点离开即关闭」。
 
@@ -92,6 +92,21 @@
 - **WHEN** 分别打开快速打开、键位面板、大纲与 vault 切换器，读各自的键位提示行
 - **THEN** 每条提示都同时包含 `↑↓`、`⌃N` / `⌃P`、`Enter`、`Esc`、`⌃G`，以及该浮层自己的附加键（键位面板另有 `Tab`、`PageUp` / `PageDown`）
 
+#### Scenario: 键位面板的 Esc 与 ⌃G 同样逐级
+
+- **WHEN** 键位面板打开、输入框里有查询串，分别按 `Esc` 两次、再重新打开并输入查询后按 `⌃G` 两次
+- **THEN** 两个键的结果逐项相同：第一下只清查询（面板仍开），第二下关闭面板并回到编辑器
+
+#### Scenario: ⌃G 不关别的 pane 的浮层
+
+- **WHEN** 先打开编辑器的查找面板、再打开 harness 面板，焦点在 composer 里按 `⌃G`；另在编辑器里持焦时让 harness 的 Context hover 提示打开，再按 `⌃G`
+- **THEN** 两次 `⌃G` 都没有关闭任何浮层、没有收起 harness 面板（别的 pane 的浮层不被关；composer 里与编辑器里的 `⌃G` 回到各自既有归属）；`Esc` 不受归属约束，仍只关栈顶
+
+#### Scenario: 查找面板先于 harness 面板打开时 ⌃G 仍关查找
+
+- **WHEN** 先打开查找面板、再打开 harness 面板（栈顶是 pane 层），焦点在查找输入框里按 `⌃G`
+- **THEN** 只关闭查找面板，harness 面板保持打开；再按一次 `⌃G`（栈里只剩 pane 层）没有任何产品动作
+
 #### Scenario: 键位面板的捕获等待态保留 ⌃G 例外
 
 - **WHEN** 键位面板进入「捕获等待态」后按 `⌃G`
@@ -121,7 +136,7 @@
 
 面板 SHALL 打开即见、关掉即走：按 `app.describe-bindings` 的当前生效键（默认 `⌘/`）打开（打开态再按即关）；`Escape`、`⌃G` 与点击遮罩三条路径 SHALL 均可关闭；关闭后焦点 SHALL 交还编辑器。面板打开期间焦点 SHALL 落在查询输入框，编辑器作用域的键 MUST NOT 穿透到文档（不改文档内容、不移动光标）。`Tab` / `⇧Tab` SHALL 在面板控件之间循环并留在面板内——输入框、捕获按钮、作用域选中项与结果列表；空态动作钮可见时追加在末尾；放行 `Tab` 会让焦点落进编辑器内容区，那之后穿透保证即失效。
 
-面板的关闭键（`Escape` / `⌃G`）SHALL 由面板在模态遮罩上就地消费，MUST NOT 为同一物理组合在统一键位表之外注册**第二条分发绑定**：表的不变量是「一个 token 一条绑定」，这两个 token 已被占用（`Escape` 归 `editor.widget-escape`（带 `when` 条件）、`⌃G` 归 `editor.keyboard-quit`），面板打开时那两条绑定因作用域与条件均不命中——就地消费与表内分发互斥，不构成同一物理组合的两份分发映射。关闭键的匹配 SHALL 复用键位层的 token 归一化口径（`keyToken`），MUST NOT 另写一套匹配。**捕获等待态是唯一例外**：`⌃G` SHALL 作为待查询的键被捕获而 MUST NOT 关闭面板，该状态只由 `Escape` 或取消按钮退出；已捕获态与其余状态 `⌃G` 照常关闭。本版 SHALL NOT 为这两个键改动「一个 token 一条绑定」的装配期不变量。面板的导航键与关闭键口径归`keymap-commands` 的「浮层的统一导航合同」（登记名 `bindings-panel`）；本条只保留面板自己的三处差异：捕获等待态的 `⌃G` 例外、`Tab` 在面板内循环、`Enter` 展开详情而非关闭面板。
+面板的关闭键（`Escape` / `⌃G`）SHALL 由面板在模态遮罩上就地消费，MUST NOT 为同一物理组合在统一键位表之外注册**第二条分发绑定**：表的不变量是「一个 token 一条绑定」，这两个 token 已被占用（`Escape` 归 `editor.widget-escape`（带 `when` 条件）、`⌃G` 归 `editor.keyboard-quit`），面板打开时那两条绑定因作用域与条件均不命中——就地消费与表内分发互斥，不构成同一物理组合的两份分发映射。关闭键的匹配 SHALL 复用键位层的 token 归一化口径（`keyToken`），MUST NOT 另写一套匹配。**捕获等待态是唯一例外**：`⌃G` SHALL 作为待查询的键被捕获而 MUST NOT 关闭面板，该状态只由 `Escape` 或取消按钮退出；已捕获态与其余状态 `⌃G` 与 `Escape` 同样逐级（清捕获 → 清查询 → 关闭面板）。本版 SHALL NOT 为这两个键改动「一个 token 一条绑定」的装配期不变量。面板的导航键与关闭键口径归`keymap-commands` 的「浮层的统一导航合同」（登记名 `bindings-panel`）；本条只保留面板自己的三处差异：捕获等待态的 `⌃G` 例外、`Tab` 在面板内循环、`Enter` 展开详情而非关闭面板。
 
 视觉 SHALL 沿用既有遮罩、面板壳、680px 宽度与三主题样式变量，MUST NOT 引入新的色值、字号、圆角或动效语言；行模型、分组头与详情是呈现层重排，MUST NOT 削弱调试信息（原始 token / 命令 id / 来由全部保留在详情），也 MUST NOT 新增第二个滚动容器。
 
@@ -178,7 +193,7 @@ SHALL 说清成因并给出 `[keys]` 配置绑定方法。详情里的来由 MUS
 之间循环（空态动作钮可见时追加），MUST NOT 让焦点逃出面板；`PageUp` / `PageDown` SHALL 真正滚动列表
 （不是只移动焦点）；列表焦点下 `Home` / `End` 落到第一 / 最后一行、`←` / `→` 折叠或展开活动行所在组。
 `Escape` SHALL 分层：捕获等待 → 取消捕获；已捕获 → 清除捕获；查询非空 → 清查询；否则关闭面板。
-`⌃G` SHALL 关闭面板（捕获等待态除外，见上）。输入法组合期间 MUST NOT 刷新结果，组合结束后 SHALL 补一次；
+`⌃G` SHALL 与 `Esc` 走同一段逐级（已捕获态先清捕获、有查询先清查询，再关闭面板；捕获等待态除外，见上）。输入法组合期间 MUST NOT 刷新结果，组合结束后 SHALL 补一次；
 关闭面板后 SHALL 经既有的焦点交还路径回到编辑器。
 
 计数 SHALL 随状态变化：空查询显示**当前作用域筛选后**的命令数与组数；查询显示命中数 / **当前作用域

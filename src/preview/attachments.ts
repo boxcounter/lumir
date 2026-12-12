@@ -30,6 +30,8 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { errorMessage } from "../ipc";
 import { t } from "../copy";
+import { wireImageActivation } from "./image-activation";
+import type { ImageViewer } from "./image-activation";
 import { BLOCK_TRIGGER_CLASS, IMAGE_QUOTE_TRIGGER_CLASS, QUOTE_ICON } from "./block-trigger";
 import { codeContextAt } from "./code-context";
 import { detectFrontmatter } from "./frontmatter";
@@ -694,9 +696,9 @@ export function forgetGeometry(key: string): void {
   geometryCache.delete(key);
 }
 
-/** 双击终态渲染出的图片时的接线口（拿到那张 `<img>` 与原始引用文本）。未接线（无 lightbox
- *  句柄的纯桩 / 单测）时不传——图片因此没有双击路径，与 attachmentProvider 未接线即走占位同一口径。 */
-export type ImageOpenHandler = (img: HTMLImageElement, rawRef: string) => void;
+/** 单击终态渲染出的图片放大查看的接线口（句柄形状与点击手势见 ./image-activation）。未接线（无 lightbox
+ *  句柄的纯桩 / 单测）时不传——图片因此没有点击路径，与 attachmentProvider 未接线即走占位同一口径。 */
+export type ImageOpenHandler = ImageViewer;
 
 /** 图片引用钮的接线口（change add-image-quote-to-chat）：点击图片右下角的「摘录到对话」钮时
  *  回调——`key` 是解析后的 vault 相对路径（widget 已有），`rawRef` 只用于人侧 / 错误提示。
@@ -738,8 +740,8 @@ export class ImageWidget extends WidgetType {
   readonly key: string;
   readonly load: () => Promise<string>;
   readonly rawRef: string;
-  /** 放大查看的双击回调（未接线时为 undefined）。 */
-  readonly onDoubleClick: ImageOpenHandler | undefined;
+  /** 放大查看的句柄（未接线时为 undefined）。 */
+  readonly onOpen: ImageOpenHandler | undefined;
   /** 图片引用钮的回调（未接线时为 undefined——钮不渲染）。 */
   readonly onQuote: ImageQuoteHandler | undefined;
 
@@ -747,21 +749,21 @@ export class ImageWidget extends WidgetType {
     key: string,
     load: () => Promise<string>,
     rawRef: string,
-    onDoubleClick?: ImageOpenHandler,
+    onOpen?: ImageOpenHandler,
     onQuote?: ImageQuoteHandler,
   ) {
     super();
     this.key = key;
     this.load = load;
     this.rawRef = rawRef;
-    this.onDoubleClick = onDoubleClick;
+    this.onOpen = onOpen;
     this.onQuote = onQuote;
   }
 
   eq(other: ImageWidget): boolean {
     // rawRef 参与相等性：alt / 加载文案 / 占位文案都取自它——两条引用同一个目标但原文不同的
     // 引用（`![alt](a.svg)` 与 `![[a.svg]]`）必须各自渲染自己那条引用文本。
-    // 双击回调**不参与**：它不改变渲染结果，参与进来只会让装饰无谓重建（change design §3）。
+    // 放大句柄**不参与**：它不改变渲染结果，参与进来只会让装饰无谓重建（change design §3）。
     // 引用钮**按在场判据参与**（change add-image-quote-to-chat）：钮是真实 DOM，装配口子
     // 从无到有（注入）或从有到无时必须重建，否则 eq 会把旧 DOM 原样留下、钮不出现 / 不消失。
     return (
@@ -829,7 +831,7 @@ export class ImageWidget extends WidgetType {
         boxEl.append(img);
         // 引用钮（D370 文案，与文本选区钮同一份）：只挂在**终态 `<img>`** 旁边——加载中 /
         // 读取失败 / 终态不可见三类占位没有 `<img>`，因此「占位不可引用」是结构性事实。
-        // mousedown / click 都阻止默认与冒泡：不让钮抢走编辑器选区，也不触发图片双击放大。
+        // mousedown / click 都阻止默认与冒泡：不让钮抢走编辑器选区，也不触发图片放大。
         if (this.onQuote !== undefined) {
           const quote = this.onQuote;
           const button = document.createElement("button");
@@ -871,21 +873,10 @@ export class ImageWidget extends WidgetType {
           boxEl.addEventListener("mouseenter", place);
           boxEl.append(button);
         }
-        // 放大查看（M184）：双击**只挂在这一张终态 `<img>` 上**——加载中状态块、读取失败与终态
-        // 不可见三类形态都没有 `<img>`，因此「占位不可点开」是结构性事实，不是一条要维护的开关。
-        // 阻止默认行为与公式 / mermaid widget 同款（src/preview/math.ts）：原生 caret / 选区若滞留
-        // 在被替换的 widget DOM 上，装饰重建后 CM 读取会把落点映射到文档起点。但本 change
-        // **不**把光标送进被替换的源码区间——与 M111 / M112「点击进源码编辑」的口径相反：看大图是
-        // 查看动作，图片行又没有显露口径，往被替换区间里塞一个不可见光标只会让人以为点坏了
-        //（openspec/changes/open-image-lightbox/design.md §4.4）。
-        if (this.onDoubleClick !== undefined) {
-          const open = this.onDoubleClick;
-          img.addEventListener("mousedown", (event) => event.preventDefault());
-          img.addEventListener("dblclick", (event) => {
-            event.preventDefault();
-            open(img, this.rawRef);
-          });
-        }
+        // 放大查看（M184；change fix-editor-image-click-dec12 起单击放大、双击进源码）：监听**只挂在这一张终态
+        // `<img>` 上**——加载中状态块、读取失败与终态不可见三类形态都没有 `<img>`，因此「占位不可点开」是结构性
+        // 事实，不是一条要维护的开关。手势判据、阻止默认的理由与双击升级见 ./image-activation。
+        if (this.onOpen !== undefined) wireImageActivation(img, wrap, this.rawRef, this.onOpen);
         // 终态处置（三种引用形态共用这一条，不为任何扩展名立分支）：状态块先撤、再量。
         // M182 起包装盒宽度与在场内容无关（theme.ts 的 `.cm-lp-image` `width: 100%`），状态块文本
         // 不再能决定图片宽度；这里先撤它是「终态确认后才撤加载中状态」这条可见性契约的落点

@@ -181,7 +181,9 @@ function render(
 function fire(el: FakeEl, type: string, event: Record<string, unknown> = {}): void {
   const listeners = el.listeners.get(type) ?? [];
   assert.ok(listeners.length > 0, `元素上没有 ${type} 监听`);
-  for (const listener of listeners) listener({ preventDefault() {}, stopPropagation() {}, ...event });
+  // 真 MouseEvent 的主键点击字段（点击判据读 button / detail / 修饰键；键盘事件由调用方显式给 key）。
+  const base = { button: 0, detail: 1, clientX: 0, clientY: 0, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false };
+  for (const listener of listeners) listener({ ...base, preventDefault() {}, stopPropagation() {}, ...event });
 }
 
 /** 路径链接上下文：`files` = 文件索引，`dirs` = 目录模型（change harness-dir-link）；

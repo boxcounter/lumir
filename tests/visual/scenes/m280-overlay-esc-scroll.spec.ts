@@ -296,7 +296,7 @@ async function stage(page: Page, kind: "table" | "codeblock"): Promise<Reading> 
 }
 
 /** 打开 → ESC 关闭，返回三段读数、滚动时间线与**捕获侧参照**（ESC 前那一拍的真实锚及其行号）。 */
-async function escFlow(page: Page, kind: "table" | "codeblock") {
+async function escFlow(page: Page, kind: "table" | "codeblock", closeKey: string) {
   const open = await stage(page, kind);
   const before = await reading(page);
   // 捕获侧判据的参照锚：与产品捕获侧**同一条公式**（`lineBlockAtHeight(scrollTop).from`，
@@ -307,7 +307,7 @@ async function escFlow(page: Page, kind: "table" | "codeblock") {
     return { from, line: view.state.doc.lineAt(from).number };
   });
   const t0 = await page.evaluate(() => Math.round(performance.now()));
-  await page.keyboard.press("Escape");
+  await page.keyboard.press(closeKey);
   await page.waitForTimeout(60);
   const at60 = await reading(page);
   await page.waitForTimeout(200);
@@ -343,9 +343,21 @@ async function dumpEvidence(name: string, payloads: unknown[]): Promise<void> {
   writeFileSync(new URL(`${name}.json`, EVIDENCE_DIR).pathname, JSON.stringify(payloads, null, 2));
 }
 
-test("CL-1 表格全屏：ESC 关闭交还焦点后 scrollTop 恒等", async ({ page, browserName }) => {
+// 统一导航合同（change propose-popup-nav-contract-dec11，REVIEW.md「浮层 / 菜单关闭后交还焦点」条）：Esc 与 ⌃G 是
+// 同一条关闭路径的两个键，CL-1 的每条用例对两个键各跑一遍（含 webkit-realua 项目）。
+const CLOSE_KEYS = ["Escape", "Control+g"] as const;
+function clTest(
+  title: string,
+  body: (args: { page: Page; browserName: string }, closeKey: string) => Promise<void>,
+): void {
+  for (const closeKey of CLOSE_KEYS) {
+    test(`${title}（${closeKey === "Escape" ? "Esc" : "⌃G"}）`, async ({ page, browserName }) => body({ page, browserName }, closeKey));
+  }
+}
+
+clTest("CL-1 表格全屏：ESC 关闭交还焦点后 scrollTop 恒等", async ({ page, browserName }, closeKey) => {
   await openDoc(page, TABLE_DOC);
-  const r = await escFlow(page, "table");
+  const r = await escFlow(page, "table", closeKey);
   report("table-esc", r);
   // 捕获侧的不变量（M286，finding `20260927-worker-survey-esc-jump-bug-esc-pos-0-anchor-0.md`）：
   // 越过 1s 落盘防抖之后，桩收到的载荷 MUST NOT 是跳变那一拍的中间态（篇首 / 0），而应是**跳变
@@ -394,9 +406,9 @@ test("CL-1 表格全屏：ESC 关闭交还焦点后 scrollTop 恒等", async ({ 
   expect(r.after.editorFocused, "关闭后焦点必须回到编辑器").toBe(true);
 });
 
-test("CL-1 代码块全屏：ESC 关闭交还焦点后 scrollTop 恒等", async ({ page }) => {
+clTest("CL-1 代码块全屏：ESC 关闭交还焦点后 scrollTop 恒等", async ({ page }, closeKey) => {
   await openDoc(page, CODE_DOC);
-  const r = await escFlow(page, "codeblock");
+  const r = await escFlow(page, "codeblock", closeKey);
   report("codeblock-esc", r);
   await dumpEvidence("codeblock-esc", [r.open, r.before, r.at60, r.after]);
   expect(
@@ -412,7 +424,7 @@ test("CL-1 代码块全屏：ESC 关闭交还焦点后 scrollTop 恒等", async 
 // 块内」，caret 因此必然在视口内，引擎的聚焦揭示不成立（M279 的 T1/T2：caret 在视口外但编辑器
 // 未持焦 / caret 在视口内 ⇒ 两态都不跳）。它在这里的作用是**守住命令入口这条路径的关闭不变量**
 // （修前修后都应绿），与主判据（前两条）一起构成「两条打开路径都测过」。
-test("CL-1 命令入口（⌘J）：关闭后 scrollTop 恒等", async ({ page }) => {
+clTest("CL-1 命令入口（⌘J）：关闭后 scrollTop 恒等", async ({ page }, closeKey) => {
   await openDoc(page, TABLE_DOC);
 
   // caret 落进表格里（命令入口的命中判据）：先点正文首屏，再把表滚进来，然后**点进表内**——
@@ -438,7 +450,7 @@ test("CL-1 命令入口（⌘J）：关闭后 scrollTop 恒等", async ({ page }
   expect(opened.overlayOpen).toBe(true);
   expect(opened.editorFocused).toBe(false);
 
-  await page.keyboard.press("Escape");
+  await page.keyboard.press(closeKey);
   await page.waitForTimeout(260);
   const after = await reading(page);
   console.log(
@@ -485,7 +497,7 @@ async function stagePlainReading(page: Page): Promise<Reading> {
   return staged;
 }
 
-test("CL-1 键位面板：关闭交还焦点后 scrollTop 恒等", async ({ page }) => {
+clTest("CL-1 键位面板：关闭交还焦点后 scrollTop 恒等", async ({ page }, closeKey) => {
   await stagePlainReading(page);
   const before = await reading(page);
 
@@ -500,7 +512,7 @@ test("CL-1 键位面板：关闭交还焦点后 scrollTop 恒等", async ({ page
     `打开前 scrollTop=${before.scrollTop}、打开后=${opened.scrollTop}`,
   ).toBeLessThanOrEqual(TOLERANCE_PX);
 
-  await page.keyboard.press("Escape");
+  await page.keyboard.press(closeKey);
   await expect.poll(() => overlay.isVisible()).toBe(false);
   await page.waitForTimeout(200);
   const after = await reading(page);
@@ -513,7 +525,7 @@ test("CL-1 键位面板：关闭交还焦点后 scrollTop 恒等", async ({ page
   expect(after.editorFocused, "关闭后焦点必须回到编辑器").toBe(true);
 });
 
-test("CL-1 搜索面板：关闭交还焦点后 scrollTop 恒等", async ({ page }) => {
+clTest("CL-1 搜索面板：关闭交还焦点后 scrollTop 恒等", async ({ page }, closeKey) => {
   await stagePlainReading(page);
   const before = await reading(page);
 
@@ -528,7 +540,7 @@ test("CL-1 搜索面板：关闭交还焦点后 scrollTop 恒等", async ({ page
     `打开前 scrollTop=${before.scrollTop}、打开后=${opened.scrollTop}`,
   ).toBeLessThanOrEqual(TOLERANCE_PX);
 
-  await page.keyboard.press("Escape");
+  await page.keyboard.press(closeKey);
   await expect.poll(() => panel.count()).toBe(0);
   await page.waitForTimeout(200);
   const after = await reading(page);

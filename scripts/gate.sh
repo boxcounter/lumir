@@ -11,6 +11,11 @@
 #   scripts/gate.sh all      # visual + 性能合同（release 构建，首次分钟级；本地无滚动基线时
 #                            # 相对回归比较自动跳过，只 enforce 绝对阈值）
 #
+# visual 档的 IME settle 复核口径：visual-regression 失败集恰好只含 editing-oracle.spec.ts:1099
+# 一条时，先等 1 分钟负载 < LOAD_AVG_THRESHOLD（最多 LOAD_WAIT_MAX_SECONDS），再单跑复核 3 次，
+# 3 次都红才判红、任一次绿判绿；等负载超时**照样复核**（不再直接判红），每次复核前后的 1/5/15
+# 分钟负载写进日志与 INFO 行。失败集含名单外用例则不复核。细节见下方常量处与 ime-settle-retry.mjs。
+#
 # 输出：每门禁一行 GATE PASS|FAIL|SKIP <名> <耗时>s；结尾 GATE RESULT: x/y PASS。
 # 任一 FAIL 退出码 1；每一行（PASS 与 FAIL）都印出该门禁的完整日志路径。
 # PASS 也留日志（2026-09-26 Alex 裁决，原 backlog「PASS 也留日志」条）：只有一行 GATE PASS 时看不到用例数
@@ -74,7 +79,11 @@ skip_gate() {
 # 常量依据：.local/probes/ime-oracle-dec11/report.md —— 空载（1 分钟 load 2.3–2.6）webkit
 # forceParsing 分片 48–51ms，负载 5.5–6.5 时抬到 58–69ms 跨过 60ms 阈值；取 3.0 落在空载附近、
 # 距 flaky 区（5.5+）有余量。采样间隔 15s（≤60s）；最长等 20 分钟覆盖「刚建完的 1 分钟 load
-# 衰减」与「等并发 sibling 门禁退场」两种情形，超时保守判 FAIL。
+# 衰减」与「等并发 sibling 门禁退场」两种情形。等待超时**不**判 FAIL：照样执行 RETRY_COUNT 次
+# 单跑复核、判据不变（3 次都红才红、任一次绿即绿；Alex 2026-12-12「好，你可以找机会重跑。」——
+# 多 agent 并行时负载整夜 > 阈值，旧口径「等不到负载就判红」让复核一次都没起作用）。每次复核前后
+# 的 1/5/15 分钟负载写进该次重跑日志（`<visual-regression 日志>.retry.<i>` 首尾行）与 GATE 输出的
+# INFO 行，事后凭负载判断读数是否可信。名单仍只含 editing-oracle.spec.ts:1099 一条；负载达标路径不变。
 LOAD_AVG_THRESHOLD=3.0
 LOAD_SAMPLE_INTERVAL_SECONDS=15
 LOAD_WAIT_MAX_SECONDS=1200
@@ -82,6 +91,13 @@ LOAD_WAIT_MAX_SECONDS=1200
 # 1 分钟 load avg：`sysctl -n vm.loadavg` 输出 `{ 1min 5min 15min }`，第 2 个字段即 1 分钟值。
 load_1m() {
   sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'
+}
+
+# 1/5/15 分钟 load avg，形如 `5.9/4.2/3.1`（取不到输出 NA）。
+load_triple() {
+  local out
+  out=$(sysctl -n vm.loadavg 2>/dev/null | awk 'NF >= 4 {printf "%s/%s/%s", $2, $3, $4}')
+  [ -n "$out" ] && printf '%s' "$out" || printf 'NA'
 }
 
 run_visual_regression() {
@@ -110,7 +126,7 @@ run_visual_regression() {
     rm -f "$report"
     return 1
   fi
-  # 负载等待：1 分钟 load < 阈值再重跑（采样间隔 ≤60s；超时保守判 FAIL）。
+  # 负载等待：1 分钟 load < 阈值再重跑（采样间隔 ≤60s）；超时不判 FAIL，照样复核（见常量处注释）。
   local load1 loads="" waited=0 timed_out=0
   while true; do
     load1=$(load_1m)
@@ -127,16 +143,18 @@ run_visual_regression() {
     sleep "$LOAD_SAMPLE_INTERVAL_SECONDS"
     waited=$((waited + LOAD_SAMPLE_INTERVAL_SECONDS))
   done
-  if [ "$timed_out" -eq 1 ]; then
+  # 等负载超时与否都复核（rerun-plan 只看失败集判定；名单外失败在上面已提前判 FAIL）。
+  local plan
+  plan=$(node scripts/visual/ime-settle-retry.mjs rerun-plan "$decision" "$timed_out" 2>/dev/null || true)
+  if [ "$plan" != "RERUN" ]; then
     echo "GATE FAIL visual-regression $((SECONDS - start))s — 完整日志：$log"
-    echo "INFO visual-regression：IME settle 墙钟断言负载复核超时——${LOAD_WAIT_MAX_SECONDS}s 内 1 分钟 load 未降到 ${LOAD_AVG_THRESHOLD} 以下（末次 ${load1}），保守判 FAIL。"
     tail -n 30 "$log"
     fail=$((fail + 1))
     rm -f "$report"
     return 1
   fi
-  # 单独重跑 RETRY_COUNT 次（跳过重建、复用首跑产物；每次读 settle 读数）。
-  local filter retry_count i rr_report rr_status rr_reading reruns=""
+  # 单独重跑 RETRY_COUNT 次（跳过重建、复用首跑产物；每次读 settle 读数，并记录前后 1/5/15 分钟负载）。
+  local filter retry_count i rr_report rr_status rr_reading rr_before rr_after reruns=""
   filter=$(node scripts/visual/ime-settle-retry.mjs filter 2>/dev/null || true)
   retry_count=$(node scripts/visual/ime-settle-retry.mjs retry-count 2>/dev/null || true)
   [ -n "$filter" ] || filter="scenes/editing-oracle.spec.ts:1099"
@@ -144,20 +162,26 @@ run_visual_regression() {
   for ((i = 0; i < retry_count; i++)); do
     rr_report=$(mktemp -t "lumir-gate-visual-retry-report")
     rr_status=0
+    rr_before=$(load_triple)
+    echo "[gate] 复核第 $((i + 1))/${retry_count} 次开始前 1/5/15 分钟负载：${rr_before}" >"$log.retry.$i"
     env LUMIR_VISUAL_PORT="$port" LUMIR_VISUAL_SKIP_BUILD=1 LUMIR_VISUAL_JSON_REPORT="$rr_report" \
-      bash scripts/visual/run.sh "$filter" >"$log.retry.$i" 2>&1 || rr_status=$?
+      bash scripts/visual/run.sh "$filter" >>"$log.retry.$i" 2>&1 || rr_status=$?
+    rr_after=$(load_triple)
+    echo "[gate] 复核第 $((i + 1))/${retry_count} 次结束后 1/5/15 分钟负载：${rr_after}" >>"$log.retry.$i"
     rr_reading=$(node scripts/visual/ime-settle-retry.mjs reading "$rr_report" 2>/dev/null || true)
     if [ "$rr_status" -eq 0 ]; then
-      reruns="${reruns}${reruns:+,}pass:${rr_reading}"
+      reruns="${reruns}${reruns:+,}pass:${rr_reading}:${rr_before}:${rr_after}"
     else
-      reruns="${reruns}${reruns:+,}fail:${rr_reading}"
+      reruns="${reruns}${reruns:+,}fail:${rr_reading}:${rr_before}:${rr_after}"
     fi
     rm -f "$rr_report"
   done
   # 判定与 INFO 行交给 node（单一真源），gate.sh 只按第一行 PASS/FAIL 落 GATE 行。
   local verdict_out verdict_line
   verdict_out=$(node scripts/visual/ime-settle-retry.mjs verdict \
-    --first "$first_reading" --loads "$loads" --reruns "$reruns" 2>/dev/null || true)
+    --first "$first_reading" --loads "$loads" --reruns "$reruns" \
+    --timed-out "$timed_out" --wait-max "$LOAD_WAIT_MAX_SECONDS" --threshold "$LOAD_AVG_THRESHOLD" \
+    2>/dev/null || true)
   verdict_line=$(printf '%s\n' "$verdict_out" | head -n 1)
   if [ "$verdict_line" = "PASS" ]; then
     echo "GATE PASS visual-regression $((SECONDS - start))s — 完整日志：$log"
@@ -167,7 +191,7 @@ run_visual_regression() {
     tail -n 30 "$log"
     fail=$((fail + 1))
   fi
-  # 复核的 INFO 行（verdict 第二行）无论 PASS/FAIL 都打印，供复盘「首跑 / 重跑 / 负载」读数。
+  # 复核的 INFO 行（verdict 第二行起：超时说明 / 汇总 / 逐次负载）无论 PASS/FAIL 都打印，供复盘「首跑 / 重跑 / 负载」读数。
   printf '%s\n' "$verdict_out" | tail -n +2
   rm -f "$report"
   return 0
@@ -237,8 +261,9 @@ run_gate unit-tests node tests/unit/run.mjs
 # 拒绝，是「带防线刷新基线」的前提（容差内过期基线只有 all 语义刷得到）。纯 bash 参数层，
 # 不构建、不起浏览器、不动基线；入口与 CI visual.yml 的同名步骤一致（node --test 同一文件）。
 run_gate visual-cli-tests node --test scripts/visual/run.test.mjs
-# 视觉门禁的 IME settle 负载复核决策层自测：失败集判定（名单一条、不做通配）、settle 读数
-#（红跑 Received / 绿跑附件）与 verdict（RETRY_COUNT 次全红才 FAIL）。纯 node:test，不构建、不起浏览器。
+# 视觉门禁的 IME settle 负载复核决策层自测：失败集判定（名单一条、不做通配）、等负载超时后
+# 仍重跑（rerun-plan）、settle 读数（红跑 Received / 绿跑附件）与 verdict（RETRY_COUNT 次全红才
+# FAIL、任一次绿即 PASS、INFO 带逐次 1/5/15 分钟负载）。纯 node:test，不构建、不起浏览器。
 run_gate visual-retry-tests node --test scripts/visual/ime-settle-retry.test.mjs
 # perf 脚本的机器夹具层，一条 gate 跑五个文件：
 #   - memory.test.mjs：常驻内存归因污染判定（resident-memory 门禁读数可信度的前提）；

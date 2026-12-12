@@ -36,13 +36,11 @@ import type { FsEntry } from "./bindings/FsEntry";
 import type { VaultListEntry } from "./bindings/VaultListEntry";
 import type { VaultSession } from "./bindings/VaultSession";
 import type { EditorSession, ScrollSnapshot } from "./editor";
-// 键位 token 走 keys.ts 的同一份归一化实现：浮层就地消费 ↑↓ / ⌃N⌃P / Enter / Esc 时也要用
-// 统一口径判断按键（自写一份解析是 REVIEW.md 「同一语义两处真源」条那类漂移的温床）。
-import { keyToken } from "./keys";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
+import { bindPopupNav, type PopupNavSpec } from "./popup-nav";
 import {
-  escapeDisposition,
   escapeRouter,
+  isCloseKey,
   registerEscapeLayer,
   unregisterEscapeLayer,
 } from "./escape-router";
@@ -82,6 +80,8 @@ const RELOCATE_TEXT = (): string => t("D103");
 /** D104 浮层底部新增入口（形态 A 下浮层内唯一的新增入口）。 */
 const ADD_TEXT = (): string => t("D104.1");
 const ADD_TITLE = (): string => t("D104.2");
+/** 常驻键位提示行（统一导航合同「键位提示」条）。 */
+const KEYS_TEXT = (): string => t("D1199");
 /** D557 行尾移除钮的读屏名（点名这一行的显示名）。 */
 const REMOVE_LABEL = (name: string): string => t("D557", { name });
 /** D558 行内确认句：点名显示名，并写明盘上的东西不受影响（用户最担心的那一件事）。 */
@@ -977,6 +977,8 @@ class VaultSwitcher implements VaultSwitcherHandle {
   private readonly addRow: HTMLButtonElement;
   /** 底部新增入口的可见文本（D104 的前半）：构造期写死，打开时重写（同 popover 的其余静态文案）。 */
   private readonly addLabel: HTMLSpanElement;
+  /** 浮层底部的常驻键位提示行（D1199）：每次打开重写，语言切换后随之更新。 */
+  private readonly keysRow: HTMLParagraphElement;
   private readonly separator: HTMLDivElement;
   /** 匹配与查询状态的唯一实现（与大纲浮层共用同一份，见文件头）。 */
   private readonly filter: ListFilter = createListFilter();
@@ -1075,7 +1077,11 @@ class VaultSwitcher implements VaultSwitcherHandle {
     addLabel.textContent = ADD_TEXT();
     addRow.append(plus, addLabel);
     this.addLabel = addLabel;
-    popover.append(input, list, empty, separator, addRow);
+    const keysRow = document.createElement("p");
+    keysRow.className = "lumir-vault-keys";
+    keysRow.textContent = KEYS_TEXT();
+    this.keysRow = keysRow;
+    popover.append(input, list, empty, separator, addRow, keysRow);
     deps.mount.append(popover);
     this.popover = popover;
     this.input = input;
@@ -1087,7 +1093,7 @@ class VaultSwitcher implements VaultSwitcherHandle {
     // 列表内导航：↑↓ / ⌃N⌃P 移动，Enter 切换，Esc 关闭。挂点在**浮层容器**上：持焦点的是输入框，
     // 它的键冒泡到这里；行为口径一字不改（仍是就地消费 + preventDefault）。
     bindImeLifecycle(popover, this.ime);
-    popover.addEventListener("keydown", (event) => this.onKeydown(event));
+    bindPopupNav(popover, this.navSpec());
     // 输入即筛（组合期不刷新，见 composing 的说明）。组合结束按**最终串**刷一次；引擎在
     // `compositionend` 之后补发的同值 `input` 按 `lastRenderedQuery` 去重（不刷第二次）。
     input.addEventListener("compositionstart", () => {
@@ -1179,6 +1185,7 @@ class VaultSwitcher implements VaultSwitcherHandle {
     this.addRow.title = ADD_TITLE();
     this.addRow.setAttribute("aria-label", ADD_TITLE());
     this.addLabel.textContent = ADD_TEXT();
+    this.keysRow.textContent = KEYS_TEXT();
     this.empty.textContent = NO_MATCH_TEXT();
     // 打开 = 空查询 + 全量态起点：查询随关闭丢弃（spec），这里显式清一遍。
     this.input.value = "";
@@ -1690,17 +1697,6 @@ class VaultSwitcher implements VaultSwitcherHandle {
     if (height > room) this.popover.style.maxHeight = `${Math.max(0, room)}px`;
   }
 
-  private move(delta: number): void {
-    // 游标移动取消确认态（change fix-selector-ime-aria-nov25）：确认属于**那一行**，用户把游标
-    // 挪走就是放弃；留着它的话下一次 Delete / Backspace 删的是「刚才确认过的行」，而不是眼下
-    // 游标指着的这一行——屏幕上的游标与实际会删的行不一致，是最贵的一类误删。
-    // 先取消再移动：取消把该行按原位放回（原来就是游标行时游标回到它），位移从那里算起。
-    if (this.pendingConfirm !== null) this.pendingConfirm.cancel();
-    if (this.rows.length === 0) return;
-    const next = Math.min(this.rows.length - 1, Math.max(0, this.activeIndex + delta));
-    if (next !== this.activeIndex) this.setActive(next);
-  }
-
   /** 键盘游标（rows 下标）映射回列表行。`rows` 是本次渲染的全部行（含失效行），所以游标停在
    *  失效行上时同样能取到它——`Enter` 的重定位分支依赖这一条。 */
   private activeRow(): VaultListEntry | undefined {
@@ -1738,54 +1734,49 @@ class VaultSwitcher implements VaultSwitcherHandle {
     return true;
   }
 
-  private onKeydown(event: KeyboardEvent): void {
-    // 输入法组合期归输入法：`↑↓` / `Enter` / `Delete` / `Backspace` 在组合期是被输入法用来
-    // 选候选 / 编辑组合串的，浮层 MUST NOT 移动游标、MUST NOT 发起切换 / 重定位 / 删除确认，
-    // 也不消费该键。与 Quick Open 的同一行守卫同源；`escapeRouter` 的组合期让路只覆盖 Escape，
-    // 本守卫覆盖全部就地键。
-    if (this.ime.blocks(event)) return;
-    // 确认态在场时 Esc **只撤确认**（第一次按下）：准入仍走 `escapeDisposition` 这一份（组合期
-    // 与带修饰键的口径与窗口兜底逐字一致），只是这次「关闭」落在确认态这一层上。层栈不注销
-    // ——第二次 Esc 照旧经 `escapeRouter.handle` 关掉整个浮层（既有规则）。这一步不能下沉到
-    // `escapeRouter`：它关层后无条件把该层移出栈，撤确认与关层必须是两次独立的按键。
-    // **层栈顶**（同 bindings-panel / settings-panel 的既有准入）：别的层（后开的 hover 提示等）
-    // 在本浮层之上时，这一拍 Escape 归路由——先关栈顶，MUST NOT 抢着撤确认；栈顶是本层（或栈
-    // 意外为空）时才轮到确认态。
-    const topLayer = escapeRouter.top();
-    if (
-      this.pendingConfirm !== null &&
-      (topLayer === null || topLayer.id === ESCAPE_LAYER_ID) &&
-      escapeDisposition(event) === "close"
-    ) {
-      event.preventDefault();
-      this.pendingConfirm.cancel();
-      return;
-    }
-    // Escape 归**窗口级兜底同一个** `escapeRouter.handle`（change fix-escape-overlay-close-oct24）：
-    // 按层的打开序关**栈顶**（不持焦的 hover 提示可以后开在下层之上），关闭实现是该层登记时的
-    // 既有 close；准入（无修饰才关、组合期让路、已消费让路）也只有那一份。无修饰才关层；带修饰键只消费
-    // 默认行为、不关层；组合期归输入法。这套判断与窗口级兜底同源，MUST NOT 在本文件重写。
-    if (escapeRouter.handle(event)) return;
-    const token = keyToken(event);
-    if (token === null) return;
-    switch (token) {
-      // ⌘A 不在此列（change fix-text-input-select-all-nov26）：筛选框是「输入面」，但全选不再由
-      // 本浮层就地接管——统一键位层的 `editor.select-all` 带 `inputHosts` 附加面，落到任意原生
-      // 文本宿主（含本筛选框）时调用该宿主的 `.select()`；MUST NOT 绕到 editor.select-all
-      //（那会选中正文、丢掉输入串）。组合期已由本方法首行守卫挡掉，不会走到分发表。
-      // ⌃N / ⌃P 是 Emacs 的 next-line / previous-line，与 ↑↓ 完全等价（同一落点、同一钳制），
-      // 共用 move() 这一份实现——浮层里 MUST NOT 有第二套下标逻辑（与大纲浮层 M157 同口径）。
-      case "ArrowDown":
-      case "Ctrl-N":
-        this.move(1);
-        break;
-      case "ArrowUp":
-      case "Ctrl-P":
-        this.move(-1);
-        break;
-      case "Enter": {
+  /**
+   * 浮层的导航声明（交给共用 helper `bindPopupNav`，change propose-popup-nav-contract-dec11）：
+   * ↑↓ ≡ ⌃N/⌃P、Enter、Esc ≡ ⌃G、组合期让路都在 `src/popup-nav.ts`，本文件不再有第二份游标移动。
+   * 本浮层自己的三件事经声明字段接入，行为口径一字不改：
+   *  - `blocks`：筛选输入框的 IME 确认窗（WebKit end-first 序，text-input-faces T4）；
+   *  - `beforeMove`：游标移动取消确认态（change fix-selector-ime-aria-nov25）——确认属于**那一行**，
+   *    用户把游标挪走就是放弃；留着它的话下一次 Delete / Backspace 删的是「刚才确认过的行」，而不是眼下
+   *    游标指着的这一行，是最贵的一类误删。先取消再移动：取消把该行按原位放回，位移从那里算起；
+   *  - `preempt`：确认态在场时 Esc / ⌃G **只撤确认**（第一次按下）。准入与窗口兜底同一份
+   *    （`isCloseKey`：组合期与带修饰键的口径逐字一致）。这一步不能下沉到 `escapeRouter`：它关层后无条件
+   *    把该层移出栈，撤确认与关层必须是两次独立的按键。**层栈顶**判据（同 bindings-panel / settings-panel
+   *    的既有准入）：别的层（后开的 hover 提示等）在本浮层之上时，这一拍归路由——先关栈顶，MUST NOT
+   *    抢着撤确认；栈顶是本层（或栈意外为空）时才轮到确认态；
+   *  - `extra`：Delete / Backspace 的纯键盘删除入口（见 removeFromKeyboard）。未接管时不消费：退格仍是输入框的编辑键。
+   *
+   * ⌘A 不在此列（change fix-text-input-select-all-nov26）：全选由统一键位层的 `editor.select-all`
+   * （`inputHosts` 附加面）落到筛选框本身，浮层 MUST NOT 再写一份就地 `input.select()`。
+   */
+  private navSpec(): PopupNavSpec {
+    return {
+      count: () => this.rows.length,
+      cursor: () => this.activeIndex,
+      setCursor: (index) => this.setActive(index),
+      blocks: (event) => this.ime.blocks(event),
+      beforeMove: () => {
+        if (this.pendingConfirm !== null) this.pendingConfirm.cancel();
+      },
+      preempt: (event) => {
+        const topLayer = escapeRouter.top();
+        if (
+          this.pendingConfirm !== null &&
+          (topLayer === null || topLayer.id === ESCAPE_LAYER_ID) &&
+          isCloseKey(event)
+        ) {
+          event.preventDefault();
+          this.pendingConfirm.cancel();
+          return true;
+        }
+        return false;
+      },
+      accept: () => {
         const row = this.activeRow();
-        if (row === undefined) return;
+        if (row === undefined) return false;
         if (!row.available) {
           this.close(false);
           this.deps.requestRelocate(row, this.rowEntries);
@@ -1795,17 +1786,10 @@ class VaultSwitcher implements VaultSwitcherHandle {
           this.close(false);
           this.deps.requestSwitch(row);
         }
-        break;
-      }
-      case "Delete":
-      case "Backspace":
-        // 纯键盘删除入口（见 removeFromKeyboard）。未接管时不消费：退格仍是输入框的编辑键。
-        if (!this.removeFromKeyboard()) return;
-        break;
-      default:
-        return; // 其余键不消费：浮层不是模态，Tab 等照常走原生焦点路径
-    }
-    event.preventDefault();
+        return true;
+      },
+      extra: (_event, token) => (token === "Delete" || token === "Backspace") && this.removeFromKeyboard(),
+    };
   }
 }
 
