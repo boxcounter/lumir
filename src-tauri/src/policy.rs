@@ -1507,7 +1507,7 @@ mod tests {
             (format!("**/{nfd}*"), format!("sub/{nfc}-y.md")),
             (format!("{nfc}/"), format!("{nfd}/z.md")),
             (format!("{nfd}/"), format!("{nfc}/z.md")),
-            (format!("Caf\u{c9}/"), format!("{nfd}/z.md")),
+            ("Caf\u{c9}/".to_string(), format!("{nfd}/z.md")),
         ] {
             let policy = policy(&[pattern.as_str()]);
             assert!(policy.matches(&path, false), "{pattern:?} 应命中 {path:?}");
