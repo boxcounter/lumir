@@ -9,9 +9,9 @@
 //! - 直通适配 `Passthrough`：**只存在于 `cfg(test)`**，让与沙箱无关的既有 `cli_run` 单测在
 //!   Linux CI 上照常运行；release / 非测试构建里这个类型根本不存在（见本文件末尾的断言测试）。
 //!
-//! 输入是显式的 [`SandboxSpec`]（deny 读取列表 + 只读策略目录列表）：本环的调用方只传「空 deny +
-//! 当前 vault 的 `.lumir`」，策略文件解析、`grants`、`sandbox` 字段由后续任务接入，
-//! 那时只需要换掉构造 spec 的那一处，规则生成与后端不动。
+//! 输入是显式的 [`SandboxSpec`]（不可读路径与通配 deny、只读策略目录、祖先链保护路径）：由
+//! [`super::sandbox_spec`] 按当前 vault 的策略文件（`deny` / `grants` / `sandbox`）、vault 注册表与 Lumir
+//! 配置目录装配；本模块只负责把它渲染成规则并经 `sandbox-exec` 启动，不读策略。
 //!
 //! 规则写法以探针结论为准（design §4.1，读数在本机 `.local/probes/cli-run-sandbox-dec12/`，不入库）：
 //! - 路径参数一律先 `realpath` 再经 `-D` 传入——Seatbelt 匹配的是解析后的真实路径，参数却按字面匹配，
@@ -83,7 +83,7 @@ pub struct SandboxSpec {
     pub deny_globs: Vec<DenyGlob>,
     /// 额外需要祖先链保护的路径（通配模式在盘上的现有命中项）；它们到 `/` 的各级祖先不能改名 / 删除。
     pub guard_paths: Vec<PathBuf>,
-    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `/` 的祖先链（含 vault 根）同样不能改名 / 删除。
+    /// 命令不可写的目录子树（当前 vault 的 `.lumir/`、其他已登记 vault 的整个根、Lumir 配置目录），不影响读；它们到 `/` 的祖先链同样不能改名 / 删除。
     pub policy_dirs: Vec<PathBuf>,
     /// 严格级别的可写根：当前 vault 根与 `write` 授权路径（宽松 / 关闭级别忽略）。每个根下的 `.git` 目录（任意深度）只读。
     pub write_roots: Vec<PathBuf>,
@@ -571,6 +571,11 @@ fn append_deny_block(
         profile.push_str(&format!(
             "(deny file-write-unlink (literal (param \"{key}\")))\n"
         ));
+        // clonefile(2) 只检查**源目录本身**：克隆一个 deny 路径的祖先（vault 根、其父目录……）会把整棵子树
+        // 带到规则覆盖不到的新路径下（评审 review-b-r1 P1-1，实测 python ctypes 一行即可）。按路径收窄：
+        // 只拒绝以祖先链上的目录为源的克隆（实测 literal 过滤有效，subpath 对「源」无效），
+        // 其余目录 / 文件的 cp -c 照常。
+        profile.push_str(&format!("(deny file-clone (literal (param \"{key}\")))\n"));
     }
     // 4. 委托执行通道（探针 P5）。`osascript` 走 Apple Events；`open -a` 走 LaunchServices
     //    （不受 appleevent-send 约束），两个 mach 服务一并拦掉，`open` 在启动任何应用之前就失败。

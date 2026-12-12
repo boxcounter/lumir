@@ -23,8 +23,7 @@
 //! 模式与目标路径都按 `/` 分段、小写比较（APFS 默认大小写折叠）。`*` 匹配段内任意字符，`**`
 //! 作为独立段匹配零段或多段；`**` 夹在段内按 `*` 处理。命中一个目录即覆盖整个子树；以 `/`
 //! 结尾的模式只匹配目录；`X/**` 等价于 `X/`（连同目录自身一起覆盖——更私密的读法）。
-//! 只支持 `*` 与 `**`，`?`、`[]`、`{}` 按字面字符。不做 Unicode 归一化（已知限制：NFC / NFD
-//! 不同形态的同名路径不会互相命中）。
+//! 只支持 `*` 与 `**`，`?`、`[]`、`{}` 按字面字符。路径与模式比较前统一做 NFC 归一再小写（NFC / NFD 不同形态的同名路径互相命中）。
 //!
 //! 策略文件本身不受 deny 约束（design §4：「读取不受限，agent 可以读它来回答『你能访问哪些
 //! 地方』」），[`Policy::matches`] 对它恒返回 false。
@@ -277,8 +276,16 @@ pub fn validate_pattern(pattern: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 模式与路径比较前的统一折叠：**先 NFC 再小写**。macOS 文件名可能是 NFD（HFS+ / 压缩包 / 部分应用），
+/// 模式多半是 NFC；APFS 与 Seatbelt 都不区分规范化形式，匹配这一侧也必须不区分，否则 `**/café*` 对 NFD 的
+/// `cafe\u{301}-x.md` 判「不命中」（评审 review-b-r1-delta1 N-P2-1）：vault 工具放行读取、沙箱的祖先链保护漏掉它。
+fn fold(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfc().collect::<String>().to_lowercase()
+}
+
 fn compile(pattern: &str) -> Option<Pattern> {
-    let lowered = pattern.to_lowercase();
+    let lowered = fold(pattern);
     let mut dir_only = lowered.ends_with('/');
     let mut segments: Vec<String> = lowered
         .split('/')
@@ -470,7 +477,7 @@ impl Policy {
         if self.compiled.is_empty() {
             return false;
         }
-        let lowered = rel.to_lowercase();
+        let lowered = fold(rel);
         let path: Vec<&str> = lowered
             .split('/')
             .filter(|segment| !segment.is_empty() && *segment != ".")
@@ -2193,5 +2200,29 @@ mod tests {
         assert!(views[0].dir_only);
         assert_eq!(views[1].segments, ["a", "*.secret"]);
         assert_eq!(views[1].raw_segments, ["A", "*.Secret"]);
+    }
+
+    /// NFC / NFD 同名路径互相命中（评审 review-b-r1-delta1 N-P2-1）：模式与路径比较前统一 NFC 再小写。
+    #[test]
+    fn nfc_and_nfd_spellings_match_each_other() {
+        let nfc = "caf\u{e9}";
+        let nfd = "cafe\u{301}";
+        assert_ne!(nfc, nfd, "夹具必须真的是两种字节形态");
+        for (pattern, path) in [
+            (format!("**/{nfc}*"), format!("sub/{nfd}-x.md")),
+            (format!("**/{nfd}*"), format!("sub/{nfc}-y.md")),
+            (format!("{nfc}/"), format!("{nfd}/z.md")),
+            (format!("{nfd}/"), format!("{nfc}/z.md")),
+            ("Caf\u{c9}/".to_string(), format!("{nfd}/z.md")),
+        ] {
+            let policy = policy(&[pattern.as_str()]);
+            assert!(policy.matches(&path, false), "{pattern:?} 应命中 {path:?}");
+        }
+        // 区分度：不同的字不会因归一化而误命中。
+        assert!(
+            !policy(&["**/cafe*"]).matches(&format!("sub/{nfd}-x.md"), false),
+            "无重音的 cafe* 不应命中带重音的 café（NFC 之后是不同的字）"
+        );
+        assert!(!policy(&["**/cafx*"]).matches(&format!("sub/{nfd}-x.md"), false));
     }
 }

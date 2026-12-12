@@ -1429,7 +1429,15 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
     }
     list.append(item);
   }
-  el.replaceChildren(list);
+  const nodes: Node[] = [list];
+  // 新增 deny 的脚注：deny 只保护路径本身，已入 git 历史 / 备份的副本需另行处理。
+  if (preview.changes.some((change) => change.op === "add")) {
+    const note = document.createElement("div");
+    note.className = "lumir-hp-policy-hint lumir-hp-policy-footnote";
+    note.textContent = t("D1250");
+    nodes.push(note);
+  }
+  el.replaceChildren(...nodes);
 }
 
 /** 授权条目的一行 + 次级说明行（design §5）：路径 / 指向的已登记 vault（名称与仍然生效的 deny 条数）/

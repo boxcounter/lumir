@@ -64,7 +64,32 @@ pub fn set_test_registry(roots: Vec<PathBuf>) {
     TEST_REGISTRY.with(|cell| *cell.borrow_mut() = Some(roots));
 }
 
-/// 读策略 + 注册表并装配（`cli_run` 与 `harness_sandbox_state` 共用）。
+/// Lumir 的配置目录（`config::config_dir`，按 XDG / HOME 解析；注册表、其他 vault 的会话留存、provider key 都在里面）。
+/// 取不到（HOME 与 XDG 都没有）= `None`，没有可保护的东西。单测里不碰真实配置目录：默认 `None`，可用
+/// [`set_test_config_dir`] 注入。
+pub fn sandbox_config_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        TEST_CONFIG_DIR.with(|cell| cell.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        crate::config::config_dir().ok()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 测试注入：本线程内 [`sandbox_config_dir`] 返回给定目录。
+#[cfg(test)]
+pub fn set_test_config_dir(dir: Option<PathBuf>) {
+    TEST_CONFIG_DIR.with(|cell| *cell.borrow_mut() = dir);
+}
+
+/// 读策略 + 注册表 + 配置目录并装配（`cli_run` 与 `harness_sandbox_state` 共用）。
 pub fn prepare(vault_root: &Path) -> Result<SandboxPlan, PrepareError> {
     let policy = Policy::load(vault_root).map_err(PrepareError::PolicyInvalid)?;
     // 级别 off 时不读注册表：命令本来就不进沙箱。
@@ -75,17 +100,35 @@ pub fn prepare(vault_root: &Path) -> Result<SandboxPlan, PrepareError> {
         });
     }
     let registry = registered_roots().map_err(PrepareError::Unavailable)?;
-    build(vault_root, &policy, &registry).map_err(PrepareError::Unavailable)
+    build_with_config_dir(
+        vault_root,
+        &policy,
+        &registry,
+        sandbox_config_dir().as_deref(),
+    )
+    .map_err(PrepareError::Unavailable)
 }
 
 /// 盘上枚举通配模式现有命中项的条目数上限：超出按失败处理（fail-closed）。
 const WALK_LIMIT: usize = 300_000;
 
-/// 装配（纯函数，除读盘外无副作用）。`registry` 是已登记 vault 的根（可含当前 vault 与不存在的路径）。
+/// 装配（不含配置目录保护；单测与只关心 vault 规则的调用方用）。
 pub fn build(
     current_root: &Path,
     policy: &Policy,
     registry: &[PathBuf],
+) -> Result<SandboxPlan, SandboxError> {
+    build_with_config_dir(current_root, policy, registry, None)
+}
+
+/// 装配（纯函数，除读盘外无副作用）。`registry` 是已登记 vault 的根（可含当前 vault 与不存在的路径）；
+/// `config_dir` 是 Lumir 配置目录（整体拒绝读写并带祖先链保护：注册表、其他 vault 的会话留存、provider
+/// key 都在里面，改注册表能解除 vault 隔离，读会话留存能读到其他 vault 的内容——评审 review-b-r1 P1-2）。
+pub fn build_with_config_dir(
+    current_root: &Path,
+    policy: &Policy,
+    registry: &[PathBuf],
+    config_dir: Option<&Path>,
 ) -> Result<SandboxPlan, SandboxError> {
     if policy.sandbox_mode() == SandboxMode::Off {
         return Ok(SandboxPlan {
@@ -121,6 +164,24 @@ pub fn build(
     add_vault_denies(&mut spec, &current, policy, &[])?;
     spec.policy_dirs.push(current.join(POLICY_DIR_REL));
 
+    // 1b. Lumir 配置目录：读写都拒（读 deny 同时带「不可改名 / 删除 / 克隆」的祖先链保护）。
+    if let Some(config_dir) = config_dir {
+        let config = canonicalize_lenient(config_dir)?;
+        // 当前 vault 恰在配置目录里（只有合成环境才会）：挖掉它，否则连 cwd 都读不了。
+        let except = if current.starts_with(&config) {
+            vec![current.clone()]
+        } else {
+            Vec::new()
+        };
+        spec.deny_read.push(DenyRead {
+            path: config.clone(),
+            except,
+        });
+        if !spec.policy_dirs.contains(&config) {
+            spec.policy_dirs.push(config);
+        }
+    }
+
     // 2. 授权路径（规范化；vault 外的路径在宽松级别本来就可读，只有它与其他 vault 的关系有意义）。
     let grants: Vec<PathBuf> = policy
         .grants()
@@ -139,6 +200,18 @@ pub fn build(
         }
     }
     for vault in &others {
+        // 「互不可见」= 不可读也不可写（lead 代裁，评审 review-b-r1-delta1 N-P3-2）：沙箱级别非 off 时，其他已登记
+        // vault 的**整个根**拒绝写入（只读授权者同样不可写，write 授权在第 3 环）——否则 A 的命令能往 B 里植入
+        // 文件 / 改它的策略（不变量 2，评审 review-b-r1 P1-3）。当前 vault 嵌在该 vault 里面时没法整体拒写
+        // （cwd 在里面），退而求其次只拒写它的策略目录。
+        let write_denied = if current.starts_with(vault) {
+            vault.join(POLICY_DIR_REL)
+        } else {
+            vault.clone()
+        };
+        if !spec.policy_dirs.contains(&write_denied) {
+            spec.policy_dirs.push(write_denied);
+        }
         let covered = grants.iter().any(|grant| vault.starts_with(grant));
         let inside: Vec<PathBuf> = grants
             .iter()
@@ -163,7 +236,6 @@ pub fn build(
                         });
                     }
                     add_vault_denies(&mut spec, vault, &other_policy, &current_inside)?;
-                    spec.policy_dirs.push(vault.join(POLICY_DIR_REL));
                     continue;
                 }
                 Err(error) => warnings.push(SandboxWarning::GrantedVaultInvalid {
@@ -439,7 +511,12 @@ mod tests {
         let plan = built(&a, &[a.clone(), b.clone(), c.clone()]);
         let denied: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
         assert_eq!(denied, vec![b.join("people"), c.clone()]);
-        assert!(plan.spec.policy_dirs.iter().any(|d| *d == b.join(".lumir")));
+        // 其他已登记 vault（含只读授权者）的整个根都拒绝写入。
+        assert!(plan.spec.policy_dirs.contains(&b) && plan.spec.policy_dirs.contains(&c));
+        assert!(
+            !plan.spec.policy_dirs.contains(&a),
+            "当前 vault 自己不整体拒写"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -538,6 +615,32 @@ mod tests {
             assert!(err.reason.contains("无法枚举"), "{err:?}");
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn prepare_wires_the_lumir_config_dir_and_registry_into_the_spec() {
+        let base = tmp("prepare-wiring");
+        let a = vault(&base, "a", "{}");
+        let b = vault(&base, "b", "{}");
+        let config = base.join("cfg/lumir");
+        std::fs::create_dir_all(&config).unwrap();
+        set_test_registry(vec![a.clone(), b.clone()]);
+        set_test_config_dir(Some(config.clone()));
+        let plan = prepare(&a).unwrap();
+        let real_config = std::fs::canonicalize(&config).unwrap();
+        // 走生产接线（prepare → sandbox_config_dir → build）：配置目录读写都拒绝、其他 vault 的根拒读拒写。
+        assert!(
+            plan.spec.deny_read.iter().any(|d| d.path == real_config),
+            "{plan:?}"
+        );
+        assert!(plan.spec.policy_dirs.contains(&real_config), "{plan:?}");
+        assert!(plan.spec.deny_read.iter().any(|d| d.path == b), "{plan:?}");
+        assert!(plan.spec.policy_dirs.contains(&b), "{plan:?}");
+        // 配置目录没注入（取不到）时规格里没有它：证明上面的断言确实来自 prepare 的接线。
+        set_test_config_dir(None);
+        let plain = prepare(&a).unwrap();
+        assert!(!plain.spec.deny_read.iter().any(|d| d.path == real_config));
         std::fs::remove_dir_all(&base).ok();
     }
 }

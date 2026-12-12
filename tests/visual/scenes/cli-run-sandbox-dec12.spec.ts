@@ -153,6 +153,8 @@ test("授权批准卡：路径 / vault 名称与 deny 条数 / 包含的 vault /
   await expect(page.locator(".lumir-hp-pend .lumir-hp-tool-row .lumir-hp-tool-args")).toContainText("+/work/code-repo");
   await expect(card.locator("button")).toHaveCount(2);
   await expect(card).not.toContainText("以后都允许");
+  // 只有授权条目、没有新增 deny：不出 deny 脚注。
+  await expect(card.locator(".lumir-hp-policy-footnote")).toHaveCount(0);
 });
 
 test("沙箱状态常驻块：off 时显示且不可关闭，改回后消失；被授权 vault 策略非法有告警", async ({ page }) => {
