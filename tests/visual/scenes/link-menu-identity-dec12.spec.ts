@@ -7,7 +7,7 @@ import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
 // 普通点击被误判为「再点同一个」：只关菜单、不弹新菜单（用户看到的是点了没反应）。
 //   ① 两个 pane 里的链接落在同一显示文本区间：产品保证一份文件至多在一个 pane 打开（pane-layout「会话所有权——移动标签，非复制」），
 //     所以场景用**两份不同的文件**、链接在各自文档的同一偏移上（实际最常见的撞法：结构相似的笔记）；
-//   ② 菜单开着期间文档被改动（外部重载 / agent 写入 / 另一 pane 编辑 / 程序化改动）：原位置上换成了另一条链接。
+//   ② 菜单开着期间文档被改动（外部重载 / agent 写入 / 程序化改动）：原位置上换成了另一条链接。
 // 判据（反向必红）：这两种情形的第二次点击都 MUST 弹出新菜单；对照组——同 pane 同链接、文档未改动——仍然只关菜单。
 // key 里的 EditorView 成分在产品里无法单独造出区别（同文件不会同时出现在两个视图里），它是防御性的第二道，靠本场景的 ① 与文档成分一起判。
 //
@@ -114,6 +114,26 @@ test("对照：同一 pane、文档未改动，再点同一条链接 → 关闭�
   await page.locator(".cm-lp-link", { hasText: "甲链接" }).click();
   await expect(menu(page)).toHaveCount(0);
   // 关了不再弹开：等两帧再核一次（没有关了又开的闪动）。
+  await page.evaluate(() => new Promise<void>((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), 250)));
+  await expect(menu(page)).toHaveCount(0);
+});
+
+test("对照：菜单开着时只改选区 / 只带 effect 的事务（文档对象不变），再点同一条链接仍然关闭——key 取的是 state.doc 不是 state", async ({ page }) => {
+  await boot(page);
+
+  await page.locator(".cm-lp-link", { hasText: "甲链接" }).click();
+  await expect(menu(page)).toBeVisible();
+  // 选区移动、空 effect 事务都会产生新的 EditorState，但不换 state.doc。自动保存 / 装饰刷新 / 光标移动都是这类事务；
+  // key 若退成 state 身份，它们会把「再点关闭」打坏（评审 r1 P3-1 的变异：identityOf(view.state.doc) → identityOf(view.state)）。
+  await page.locator(".cm-content").first().evaluate((el) => {
+    const view = (el as unknown as { cmTile: { root: { view: CmView } } }).cmTile.root.view;
+    view.dispatch({ selection: { anchor: 1 } });
+    view.dispatch({ effects: [] });
+  });
+  await expect(menu(page), "非文档事务本身不关菜单（这是前提，不是被测行为）").toBeVisible();
+
+  await page.locator(".cm-lp-link", { hasText: "甲链接" }).click();
+  await expect(menu(page), "文档没动：再点同一条链接仍是关闭").toHaveCount(0);
   await page.evaluate(() => new Promise<void>((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), 250)));
   await expect(menu(page)).toHaveCount(0);
 });
