@@ -49,9 +49,9 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 tip，未合并） | 实现 `4fda41d7`，合并 master `f64bbe7b`，基线与文档 `d4081d44` |
+| implemented | 是（分支 tip，未合并） | 实现 `4fda41d7`，合并 master `f64bbe7b`，基线与文档 `d4081d44`；r1 返修 `da94abe6`，合并 master `660ef916` 后的 tip `51f973a7` |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是（tip `d4081d44`） | `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/12-gate-visual.log`） |
+| machine PASS | 是（r1 返修后 tip `51f973a7`） | `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/28-gate-visual-r1.log`）；r1 前读数 `12-gate-visual.log`（`d4081d44`） |
 | native PASS | 否：真机场景 222h 只写不跑 | 〔待真机时段〕 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived 读数〕 |
 
