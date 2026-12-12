@@ -18,7 +18,8 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -874,6 +875,13 @@ test("反向输入 M12：样式对象取别名再赋 cursor（别名 / 别名的
     "M12g 解构改名": 'const { style: st } = el; st.cursor = "pointer";',
     "M12h 元素访问取 style": 'const st = el["style"]; st.cursor = "pointer";',
     "M12i 别名 setProperty 取变量值": 'const st = el.style; st.setProperty("cursor", v);',
+    "M12j <T> 类型断言取别名": 'const st = <CSSStyleDeclaration>el.style; st.cursor = "pointer";',
+    "M12k satisfies 取别名": 'const st = el.style satisfies CSSStyleDeclaration; st.cursor = "pointer";',
+    "M12l 三元取别名": 'const st = flag ? el.style : other.style; st.cursor = "pointer";',
+    "M12m 链式赋值": 'let a, b; a = b = el.style; b.cursor = "pointer";',
+    "M12n || 回退取别名": 'const st = fallback || el.style; st.cursor = "pointer";',
+    "M12o Object.assign 字符串键 + 非字面量值": 'Object.assign(el.style, { "cursor": v });',
+    "M12p Object.assign 计算键 + 非字面量值": 'Object.assign(el.style, { ["cursor"]: v });',
   };
   for (const [name, code] of Object.entries(forms)) {
     assert.equal(bypassHits(code, "src/probe.ts").length, 1, name + " 没有被判红（或重复计数）");
@@ -884,6 +892,8 @@ test("反向输入 M12：样式对象取别名再赋 cursor（别名 / 别名的
     "普通对象别名": 'const st = other; st.cursor = 1;',
     "别名读取而非赋值": 'const st = el.style; const c = st.cursor;',
     "注释": 'const st = el.style; // st.cursor = "pointer"',
+    "三元两支都不是样式对象": 'const st = flag ? a : b; st.cursor = "pointer";',
+    "Object.assign 到非样式对象": 'Object.assign(opts, { "cursor": v });',
   };
   for (const [name, code] of Object.entries(controls)) {
     assert.equal(bypassHits(code, "src/probe.ts").length, 0, "对照「" + name + "」被误判");
@@ -939,8 +949,8 @@ test("偏离的跟踪指针：指向的文件必须真实存在；非空清单�
     actual: "进入编辑",
     tracking: ".local/reviews/dogfood-dec11/pending-for-alex.md",
   };
-  const present: TrackingEnv = { exists: () => true, ci: false, searched: ["/repo"] };
-  const absent: TrackingEnv = { exists: () => false, ci: false, searched: ["/repo", "/main-checkout"] };
+  const present: TrackingEnv = { exists: () => true, ci: false, onMaster: false, searched: ["/repo"] };
+  const absent: TrackingEnv = { exists: () => false, ci: false, onMaster: false, searched: ["/repo", "/main-checkout"] };
   // 指针存在且不在 CI：放行。
   assert.deepEqual(trackingProblems([deviation], present), [], "存在的指针被误判");
   // 指针指向不存在的文件：判红，且信息可读（写出路径、查找过的根、补救办法）。
@@ -981,11 +991,57 @@ test("CI 环境判定：CI 非空且不是 0 / false，或 GITHUB_ACTIONS=true",
 test("真实的跟踪指针解析：存在的路径找得到，只含 pending-for-alex.md 字样的不存在路径找不到；worktree 里也查主检出根", () => {
   const env = realTrackingEnv();
   assert.ok(env.searched.includes(root), "解析指针没有查仓库根");
-  assert.equal(env.exists("package.json"), true, "仓库根下存在的文件没有找到");
+  assert.equal(env.exists("package.json"), false, "仓库里已有的普通文件（不在 .local/ 下）被当成跟踪指针放行");
+  assert.equal(env.exists("/etc/hosts"), false, "仓库外的绝对路径被放行");
   assert.equal(env.exists("docs/nowhere/pending-for-alex.md"), false, "只含字样的不存在路径被放行（旧判据的形态）");
   const dotGit = path.join(root, ".git");
   // worktree 的 .git 是一个文件而不是目录；git 外的 .local 在主检出里，解析必须也查那里，否则本地在 worktree 里永远判「不存在」。
   if (existsSync(dotGit) && !statSync(dotGit).isDirectory()) {
     assert.equal(env.searched.length, 2, "在 worktree 里没有把主检出根加入查找范围：" + env.searched.join("、"));
   }
+});
+
+test("跟踪指针必须是 .local/ 下的普通文件：目录、仓内已有文件、仓库外路径、穿越都判红（评审 r1 P2-1）", () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "lumir-tracking-"));
+  try {
+    mkdirSync(path.join(tmp, ".local/reviews/x"), { recursive: true });
+    writeFileSync(path.join(tmp, ".local/reviews/x/pending-for-alex.md"), "等裁决\n");
+    writeFileSync(path.join(tmp, "package.json"), "{}\n");
+    const env = makeTrackingEnv([tmp], { ci: false, onMaster: false });
+    assert.equal(env.exists(".local/reviews/x/pending-for-alex.md"), true, ".local/ 下的普通文件被判不存在");
+    assert.equal(env.exists(path.join(tmp, ".local/reviews/x/pending-for-alex.md")), true, "指向 .local/ 下普通文件的绝对路径被判不存在");
+    assert.equal(env.exists(".local/reviews/x"), false, "目录被当成跟踪指针放行");
+    assert.equal(env.exists(".local/reviews/x/missing.md"), false, "不存在的文件被放行");
+    assert.equal(env.exists("package.json"), false, "仓内已有的普通文件（不在 .local/ 下）被放行");
+    assert.equal(env.exists(".local/../package.json"), false, "经 .. 穿出 .local/ 的路径被放行");
+    assert.equal(env.exists("/etc/hosts"), false, "仓库外的绝对路径被放行");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("master 上非空偏离清单判红：分支是 master，或 detached 且 HEAD 等于 master 的 tip；其他分支本地可绿；CI 照旧（评审 r1 P2-2）", () => {
+  // 判定函数本身。
+  assert.equal(isMasterHead({ branch: "master", head: "aaa", masterTip: "aaa" }), true, "分支是 master 没有命中");
+  assert.equal(isMasterHead({ branch: "master", head: "aaa", masterTip: null }), true, "分支是 master（没有 master tip 可比）没有命中");
+  assert.equal(isMasterHead({ branch: "", head: "aaa", masterTip: "aaa" }), true, "detached 且 HEAD 等于 master tip 没有命中");
+  assert.equal(isMasterHead({ branch: "", head: "aaa", masterTip: "bbb" }), false, "detached 但 HEAD 不是 master tip 被误判");
+  assert.equal(isMasterHead({ branch: "", head: "aaa", masterTip: null }), false, "detached 且没有 master 引用被误判");
+  assert.equal(isMasterHead({ branch: "fix-x", head: "aaa", masterTip: "aaa" }), false, "任务分支恰好指向 master tip 被误判（还没提交的新分支）");
+  // 接进跟踪指针判据：三种情形 + 空清单。
+  const deviation: Deviation = { face: "editor-body", element: "示例", gesture: "click", expected: "查看", actual: "进入编辑", tracking: ".local/reviews/x/pending-for-alex.md" };
+  const onMaster: TrackingEnv = { exists: () => true, ci: false, onMaster: true, searched: ["/repo"] };
+  const onBranch: TrackingEnv = { exists: () => true, ci: false, onMaster: false, searched: ["/repo"] };
+  const masterErrors = trackingProblems([deviation], onMaster);
+  assert.ok(masterErrors.some((e) => e.includes("master") && !e.includes("CI 上")), "master 上非空清单没有判红：" + masterErrors.join("\n"));
+  assert.deepEqual(trackingProblems([deviation], onBranch), [], "等裁决的任务分支上本地被判红");
+  assert.ok(trackingProblems([deviation], { ...onBranch, ci: true }).some((e) => e.includes("CI")), "CI 上非空清单没有判红");
+  assert.deepEqual(trackingProblems([], onMaster), [], "master 上空清单被判红");
+  assert.deepEqual(trackingProblems([], { ...onMaster, ci: true }), [], "CI 上空清单被判红");
+});
+
+test("真实环境读得到分支与 master tip（读不到当成空会让 master 判据静默失效）", () => {
+  const env = realTrackingEnv();
+  assert.equal(typeof env.onMaster, "boolean", "onMaster 没有读出");
+  assert.equal(readGitHead() !== null, true, "读不到 git 分支 / HEAD——master 判据空转");
 });
