@@ -26,7 +26,8 @@
 
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import { withinWikilinkSpan } from "./wikilinks";
+import { codeContextAt } from "./code-context";
+import { findWikilinkSpans, withinWikilinkSpan } from "./wikilinks";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 type DocText = EditorState["doc"];
@@ -246,13 +247,16 @@ export function standardLinkAt(state: EditorState, pos: number): StandardLink | 
   return null;
 }
 
-/** 自节点向上找最近的标准链接：命中则返回三段位置与形态，否则 null（标准图片 / 不在链接上）。 */
+/** 自节点向上找最近的标准链接：命中则返回三段位置与形态，否则 null（不在链接上）。
+ *
+ *  图片节点**不挡路**（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳「外层链接优先」）：
+ *  `[![徽章](b.svg)](https://…)` 里光标在图片部分时继续向外找，判到外层链接——键盘（⌘⏎ / ⌥⏎）与鼠标
+ *  （单击弹菜单、⌘-点击打开，探针读数）因此落在同一层。不在链接里的图片向上找不到 `Link`，结果照旧是 null，
+ *  光标处的图片交给 `imageRefAt` + 编辑器的图片查看（链接先于图片，见 src/link-follow.ts 的 followAt）。
+ *  这也覆盖了 change fix-bracket-bare-url-link-dec12 的「标签里无目标的 `![S]` 不是激活死区」（评审 r1 P2-1）：
+ *  标准图片与无目标的 `![S]` 都不截断。 */
 function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
   for (let n: SyntaxNode | null = node; n; n = n.parent) {
-    // 只在**标准图片**（有 `(target)`，整体是 widget、有自己的点击语义）上截断，与 literalLinkOfNode 的 Image 分支同口径：
-    // 无 `(target)` 的 `![S]` 不是图片（change fix-bracket-bare-url-link-dec12），标准链接标签里的 `![S]` 渲染为标签文字，
-    // 激活也必须命中外层链接（评审 r1 P2-1：此前这里对一切 `Image` 截断，那段标签文字是激活死区）。
-    if (n.name === "Image" && standardImageTarget(n, (from, to) => doc.sliceString(from, to)) !== null) return null;
     if (n.name !== "Link") continue;
     const parts = standardLinkParts(n, doc);
     if (!parts) return null;
@@ -378,4 +382,65 @@ export function literalLinkAt(state: EditorState, pos: number): LiteralLink | nu
     if (left !== null && left.to === pos) return left;
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// 光标处的图片引用（change add-image-reveal-and-cmd-enter-dec12：⌘⏎ 查看图片）
+// ---------------------------------------------------------------------------
+
+/** 图片引用的源码区间。 */
+export interface ImageRef {
+  from: number;
+  to: number;
+}
+
+/**
+ * 光标位置上的图片引用（标准 `![alt](path)` 或方言 `![[file]]`），没有则 null。
+ *
+ * 边界：**起点算、终点不算**（`from <= pos < to`，与 wikilink 判定同口径）——两条引用首尾相接时共用的位置归后一条。
+ * 只判「这里有没有一条图片引用」：它渲染没渲染成图、图片是否加载成功，由取图的一方按 DOM 里有没有终态 `<img>` 判
+ *（src/preview/image-activation.ts 的 openImageAt）。套在链接里的图片同样给出区间；链接先于图片是调用方的次序。
+ * 代码上下文里的图片语法不算（那里本就不渲染）。
+ */
+export function imageRefAt(state: EditorState, pos: number): ImageRef | null {
+  const tree = ensureSyntaxTree(state, pos, 25) ?? syntaxTree(state);
+  for (let n: SyntaxNode | null = tree.resolveInner(pos, 1); n; n = n.parent) {
+    // 只认标准图片（有 `(target)`，change fix-bracket-bare-url-link-dec12）：无目标的 `![S]` 不是图片、不渲染成 widget。
+    if (n.name === "Image" && n.from <= pos && pos < n.to && standardImageTarget(n, (a, b) => state.doc.sliceString(a, b)) !== null) {
+      return { from: n.from, to: n.to };
+    }
+  }
+  if (pos >= state.doc.length) return null;
+  const line = state.doc.lineAt(pos);
+  for (const span of findWikilinkSpans(line.text)) {
+    const from = line.from + span.from;
+    const to = line.from + span.to;
+    if (!span.embed || pos < from || pos >= to) continue;
+    if (codeContextAt(tree, from, state.doc.length) !== "outside") return null;
+    return { from, to };
+  }
+  return null;
+}
+
+
+/**
+ * 显露态（原文与图片并显）下图片 widget 的挂载位置——livePreview 的 pushImageRef 与 image-activation 的反查共用这一份
+ *（change add-image-reveal-and-cmd-enter-dec12，评审 r1 P3-1：反查不能按文本匹配猜，两张相同图片首尾紧贴时会认错）。
+ * 图片在某条标准链接里时挂在**最近那条标准链接**的末尾（链接原文整条在上、图片在下），否则挂在引用自己的末尾。
+ * `node` 是标准图片的 `Image` 节点；方言嵌入 `![[…]]` 没有这样的节点，挂载位置就是引用终点（调用方直接给 to）。
+ */
+export function imageRevealAnchorOfNode(node: SyntaxNode, doc: DocText): number {
+  for (let n: SyntaxNode | null = node.parent; n; n = n.parent) {
+    if (n.name === "Link" && standardLinkParts(n, doc) !== null) return n.to;
+  }
+  return node.to;
+}
+
+/** 同上，按引用区间取：区间是标准图片节点时按节点算，否则（方言嵌入）是引用终点。 */
+export function imageRevealAnchor(state: EditorState, ref: ImageRef): number {
+  const tree = ensureSyntaxTree(state, ref.from, 25) ?? syntaxTree(state);
+  for (let n: SyntaxNode | null = tree.resolveInner(ref.from, 1); n; n = n.parent) {
+    if (n.name === "Image" && n.from === ref.from && n.to === ref.to) return imageRevealAnchorOfNode(n, state.doc);
+  }
+  return ref.to;
 }

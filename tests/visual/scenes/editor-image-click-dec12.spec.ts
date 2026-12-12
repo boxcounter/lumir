@@ -191,7 +191,7 @@ test("双击图片：大图收起，光标进入该引用的源码区间（左�
   expect(after.head, "左半 → 起点之后一格").toBe(from + 1);
   expect(after.anchor).toBe(from + 1);
   expect(after.doc).toBe(before.doc);
-  expect(after.imgs, "图片行的显露口径不变：仍是渲染态").toBe(1);
+  expect(after.imgs, "进入源码区间后图片仍在场（并显：原文在上、图片在下，change add-image-reveal-and-cmd-enter-dec12）").toBe(1);
   expect(after.focused, "焦点在编辑器").toBe(true);
 
   await setSelection(page, 2);

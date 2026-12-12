@@ -30,7 +30,7 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { errorMessage } from "../ipc";
 import { t } from "../copy";
-import { wireImageActivation } from "./image-activation";
+import { retargetImageActivation, wireImageActivation } from "./image-activation";
 import type { ImageViewer } from "./image-activation";
 import { BLOCK_TRIGGER_CLASS, IMAGE_QUOTE_TRIGGER_CLASS, QUOTE_ICON } from "./block-trigger";
 import { codeContextAt } from "./code-context";
@@ -734,6 +734,10 @@ export function imageQuoteButtonPlacement(
   );
 }
 
+/** 显露态图片引用原文的标记类（change add-image-reveal-and-cmd-enter-dec12，显露 C「原文与图片并显」）：livePreview 的
+ *  pushImageRef 把它挂在原文上；表格全屏快照的克隆清理（src/table-fullscreen.ts 的 cleanSnapshot）据此摘掉原文，快照里只留图片。 */
+export const IMAGE_SOURCE_CLASS = "cm-lp-image-source";
+
 /** 内联图片 widget：异步读字节，成功渲染 <img>，读取失败 / 解码失败 / 渲染不出可见像素时
  *  原地换可见占位（不抛错、不破图、不留零高度空白）。
  *
@@ -777,10 +781,30 @@ export class ImageWidget extends WidgetType {
     );
   }
 
+  /**
+   * 只改了引用原文、目标与引用钮在场性都没变时原地更新，不重建（change add-image-reveal-and-cmd-enter-dec12，评审 r1 P3-3）：
+   * 显露态下改替代文字（含 IME 组合输入）时 `eq` 因 rawRef 不同判不等，重建会换掉 `<img>`、重读一次字节。终态图片里随
+   * rawRef 变的只有 alt 与激活登记（单击 / 双击 / ⌘⏎ 的定位原文），这里原地改这两样；加载中 / 占位态的文案也取自 rawRef，
+   * 那两种形态照旧重建（返回 false）。
+   */
+  updateDOM(dom: HTMLElement): boolean {
+    if (dom.dataset.imageKey !== this.key) return false;
+    if ((dom.querySelector(`.${IMAGE_QUOTE_TRIGGER_CLASS}`) !== null) !== (this.onQuote !== undefined)) return false;
+    const img = dom.querySelector<HTMLImageElement>(`.${IMAGE_BOX_CLASS} > img`);
+    if (img === null || dom.querySelector(".cm-lp-image-status, .cm-lp-image-error") !== null) return false;
+    img.alt = this.rawRef;
+    dom.dataset.rawRef = this.rawRef;
+    retargetImageActivation(img, this.rawRef);
+    return true;
+  }
+
   toDOM(): HTMLElement {
     // 内联 replace widget（块级 widget 不允许由插件装饰提供），根元素用 span。
     const wrap = document.createElement("span");
     wrap.className = "cm-lp-image";
+    // updateDOM 的判据：同一目标才原地更新；rawRef 跟着原地更新走（引用钮回调读它，不读构造时的 this.rawRef）。
+    wrap.dataset.imageKey = this.key;
+    wrap.dataset.rawRef = this.rawRef;
     // M187：本引用若已渲染过（几何在会话缓存里），先用一个空的占位元素把空间撑到终态尺寸，
     // 再落加载中状态。重建瞬间的行高因此与终态一致，CM 的高度图不会突变、滚动锚定也就不会
     // 推移正文（机制与现场见本文件「替换区尺寸的记忆与预留」节与 docs/specs/image-reading.md §5）。
@@ -847,7 +871,7 @@ export class ImageWidget extends WidgetType {
           button.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
-            quote(this.key, this.rawRef);
+            quote(this.key, wrap.dataset.rawRef ?? this.rawRef);
           });
           // 落位 = 图片右下角内侧 6px，再按既有浮动钮钳制口径收进**编辑器可视区**（长图 / 横向
           // 滚动时钮不会落在可视区外；spec 的「同一钳制口径」条款）。只在鼠标进入挂载盒时量一次：
