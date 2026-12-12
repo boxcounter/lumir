@@ -2522,7 +2522,7 @@
 .lumir-hp-cwidget > .lumir-hp-imgcard {
   padding-right: 58px;
 }
-/* 编号徽标（design §8）：缩略图左上角的小圆角徽标，内容是裸编号 `1` / §2`。压在图上的纯读数，
+/* 编号徽标（design §8）：缩略图左上角的小圆角徽标，内容是裸编号 `1` / `2`。压在图上的纯读数，
    不参与指针（pointer-events: none）——点击穿透到缩略图。反色底（--text 底 + --content-bg 字）在任意
    图片内容上都有对比度，eink 主题同样成立。transcript 同样消费 data-glyph，不能只吃 composer 的伪元素。 */
 .lumir-hp-qc-ord {

@@ -12,8 +12,8 @@
 
 ## 2. deny 接入点（design §3 表格逐行）
 
-- [x] 2.1 agent 读类闸 `fs_io::resolve_in_vault_for_agent`（`resolve_in_vault` 本身不判 deny，用户 GUI 操作不受影响）：命中返回 `fs_not_found`，文案与真不存在一致
-- [x] 2.2 agent 写类目标 / 目的地闸 `fs_io::gate_new_for_agent`：命中返回 `policy_denied_path`，且在补建父目录等副作用之前判定
+- [x] 2.1 agent 读类闸 `fs_io::resolve_in_vault_for_agent`（`resolve_in_vault` 本身不判 deny，用户 GUI 操作不受影响）：命中返回 `fs_not_found`，文案与真不存在一致；解析之前先判词法 / 折平路径（穿过 deny 文件或链接的形态同样同形）
+- [x] 2.2 agent 写类目标 / 目的地闸 `fs_io::gate_new_for_agent`：命中返回 `policy_denied_path`，且在补建父目录等副作用之前判定；`vault_move` 源 / `vault_delete` 目标是目录且子树含 deny 条目时返回 `policy_denied_path`（`gate_subtree_for_agent`）
 - [x] 2.3 `vault_list` / `vault_search`：过滤 `scan_workspace` 结果
 - [x] 2.4 AGENTS 三层中 vault 内两层；装配清单对命中项记 `exists:false`
 - [x] 2.5 skill 索引过滤；`skill_load` 补 canonicalize + 根内判定 + deny 判定（含符号链接逃逸用例）

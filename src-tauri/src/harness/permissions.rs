@@ -946,7 +946,7 @@ fn extract_wrapped_command(args: &[String], value_flags: &[&str]) -> Option<Vec<
     (index < args.len()).then(|| args[index..].to_vec())
 }
 
-/// `KEY=value` 环境赋值形态：`FOO=bar` 是（sudo 认），`-x=y` / `=x` / §9LIVES=x` 不是。
+/// `KEY=value` 环境赋值形态：`FOO=bar` 是（sudo 认），`-x=y` / `=x` / `9LIVES=x` 不是。
 fn looks_like_env_assignment(arg: &str) -> bool {
     let Some(key) = arg.split_once('=').map(|(key, _)| key) else {
         return false;

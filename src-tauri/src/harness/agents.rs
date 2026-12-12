@@ -166,10 +166,10 @@ impl AgentDefinition {
                 .map(|canon| crate::policy::path_denied_if_inside(root, &canon))
                 .unwrap_or(false);
             if denied {
-                return Err(format!(
-                    "读取子代理定义 {} 失败：No such file or directory (os error 2)",
-                    path.display()
-                ));
+                // 与真缺文件同一条错误形态：用真的 ENOENT（io::Error::from_raw_os_error(2)，
+                // 本仓只支持 macOS）走和下面 read_to_string 失败相同的格式串，不手写错误文本。
+                let error = std::io::Error::from_raw_os_error(2);
+                return Err(format!("读取子代理定义 {} 失败：{error}", path.display()));
             }
         }
         let text = fs::read_to_string(path)
@@ -1492,6 +1492,11 @@ mod tests {
         write_deny(&fixture, r#"[".lumir/agents/late.md"]"#);
         let err = late.body().expect_err("deny 生效后正文必须读不到");
         assert!(err.contains("No such file"), "按不存在处理：{err}");
+        // 与「真缺文件」逐字同形（同一个格式串 + 真 ENOENT，不手写错误文本）：撤掉 deny、删掉文件后比较。
+        write_deny(&fixture, "[]");
+        fs::remove_file(fixture.vault_agents().join("late.md")).unwrap();
+        let missing = late.body().expect_err("文件已删");
+        assert_eq!(err, missing, "deny 命中与真缺文件的错误文本必须逐字相同");
     }
 
     /// 内建 / 用户级定义不带 deny 参照（deny 只描述 vault 内路径）；策略工具不属于任何子代理白名单。

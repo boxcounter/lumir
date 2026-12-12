@@ -692,6 +692,7 @@ pub fn approval_preview(
         "vault_move" => {
             let input = parse_args::<MoveArgs>(args)?;
             gate_existing_target(ctx, &input.path)?;
+            gate_subtree(ctx, &input.path)?;
             gate_new_target(ctx, &input.new_path)?;
             Ok(ApprovalPreview {
                 diff: None,
@@ -707,6 +708,7 @@ pub fn approval_preview(
         "vault_delete" => {
             let input = parse_args::<DeleteArgs>(args)?;
             gate_existing_target(ctx, &input.path)?;
+            gate_subtree(ctx, &input.path)?;
             Ok(ApprovalPreview {
                 diff: None,
                 argv: Some(vec![input.path]),
@@ -846,6 +848,12 @@ fn gate_existing_target(ctx: &ToolContext, rel: &str) -> Result<(), ToolOutput> 
     fs_io::gate_policy_file_for_agent(ctx.root, rel).map_err(|e| ToolOutput::from_command_error(&e))
 }
 
+/// 会带走整棵子树的写类动作（vault_move 的源、vault_delete 的目标）的**子树闸**：目录子树里
+/// 有任一条目命中 deny 即拒绝（`policy_denied_path`）。先过 [`gate_existing_target`] 再调本函数。
+fn gate_subtree(ctx: &ToolContext, rel: &str) -> Result<(), ToolOutput> {
+    fs_io::gate_subtree_for_agent(ctx.root, rel).map_err(|e| ToolOutput::from_command_error(&e))
+}
+
 /// 写类工具的**新建目标 / 目的地**闸（create 的目标、move 的目的地）：deny 命中回
 /// `policy_denied_path`（不区分已存在与否），再拦策略文件自身。
 fn gate_new_target(ctx: &ToolContext, rel: &str) -> Result<(), ToolOutput> {
@@ -866,10 +874,11 @@ fn policy_update_preview(
 ) -> Result<ApprovalPreview, ToolOutput> {
     let request = crate::policy::UpdateRequest::from_args(args)
         .map_err(|e| policy_update_error_output(&e))?;
-    let current = crate::policy::Policy::load(ctx.root).map_err(|e| policy_invalid_output(&e))?;
+    // 策略与指纹来自**同一次读盘**：分两次读，中间被改写时卡面基于旧内容、指纹却是新内容。
+    let (current, revision) =
+        crate::policy::snapshot(ctx.root).map_err(|e| policy_invalid_output(&e))?;
     let plan = crate::policy::plan_update(&current, &request)
         .map_err(|e| policy_update_error_output(&e))?;
-    let revision = crate::policy::revision(ctx.root).map_err(|e| policy_invalid_output(&e))?;
     let files: Vec<String> = fs_io::scan_workspace(ctx.root, ctx.policy)
         .map_err(|e| ToolOutput::from_command_error(&e))?
         .into_iter()
@@ -930,8 +939,9 @@ fn permissions_update(
         Ok(request) => request,
         Err(e) => return policy_update_error_output(&e),
     };
-    let current_revision = match crate::policy::revision(ctx.root) {
-        Ok(revision) => revision,
+    // 策略与指纹同一次读盘（见 `policy::snapshot`）：先比指纹，再按同一份内容重算计划。
+    let (current, current_revision) = match crate::policy::snapshot(ctx.root) {
+        Ok(snapshot) => snapshot,
         Err(e) => return policy_invalid_output(&e),
     };
     let expected = revision
@@ -940,10 +950,6 @@ fn permissions_update(
     if expected != current_revision {
         return policy_changed_output();
     }
-    let current = match crate::policy::Policy::load(ctx.root) {
-        Ok(policy) => policy,
-        Err(e) => return policy_invalid_output(&e),
-    };
     let plan = match crate::policy::plan_update(&current, &request) {
         Ok(plan) => plan,
         Err(e) => return policy_update_error_output(&e),
@@ -1530,6 +1536,9 @@ fn vault_move(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     if let Err(output) = gate_existing_target(ctx, &input.path) {
         return output;
     }
+    if let Err(output) = gate_subtree(ctx, &input.path) {
+        return output;
+    }
     if let Err(output) = gate_new_target(ctx, &input.new_path) {
         return output;
     }
@@ -1553,6 +1562,9 @@ fn vault_delete(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Err(output) => return output,
     };
     if let Err(output) = gate_existing_target(ctx, &input.path) {
+        return output;
+    }
+    if let Err(output) = gate_subtree(ctx, &input.path) {
         return output;
     }
     match fs_io::trash_entry(ctx.root, ctx.policy, &input.path) {
@@ -5159,5 +5171,164 @@ mod tests {
         assert!(!cron_definitions()
             .iter()
             .any(|d| d["name"] == POLICY_TOOL_NAME));
+    }
+
+    /// deny 区下的路径（穿过 deny 文件 / deny 区里外链符号链接 / 穿过指向 deny 的链接）与「不存在」
+    /// 逐字同形——真实解析会报 ENOTDIR / 逃逸，错误码不同就泄露存在性与类型（评审 r1 P1-2）。
+    #[test]
+    fn deny_hides_the_error_shape_of_paths_beneath_a_deny_file_or_link() {
+        let (root, policy) = policy_vault("deny-enotdir", &["finance/"]);
+        let outside = root
+            .join("..")
+            .join(format!("outside-{}", std::process::id()));
+        std::fs::create_dir_all(&outside).unwrap();
+        // outside 里真有一个 x：解析 finance/ext/x 会成功落到 vault 之外，报「符号链接逃逸」——与「不存在」不同形。
+        std::fs::write(outside.join("x"), "outside").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("finance/ext")).unwrap();
+        std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("link.md")).unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        let shape = |out: &ToolOutput, path: &str| -> (String, String) {
+            (
+                code_of(out),
+                out.value["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .replace(path, "<P>"),
+            )
+        };
+        let baseline_path = "finance/none.md/x";
+        for tool in [
+            "vault_read",
+            "vault_list",
+            "vault_delete",
+            "vault_patch",
+            "vault_move",
+        ] {
+            let call = |path: &str| {
+                let args = match tool {
+                    "vault_patch" => {
+                        serde_json::json!({"path": path, "edits": [{"old_string": "a", "new_string": "b"}]})
+                    }
+                    "vault_move" => serde_json::json!({"path": path, "new_path": "moved-away.md"}),
+                    _ => serde_json::json!({"path": path}),
+                };
+                execute(tool, &args, &ctx, &|| false)
+            };
+            let baseline = call(baseline_path);
+            assert_eq!(code_of(&baseline), "fs_not_found", "{tool}: {baseline:?}");
+            for denied_path in ["finance/q3.md/x", "finance/ext/x", "link.md/x"] {
+                let out = call(denied_path);
+                assert_eq!(
+                    shape(&out, denied_path),
+                    shape(&baseline, baseline_path),
+                    "{tool} {denied_path}：必须与不存在同形"
+                );
+            }
+        }
+        // 对照：不在 deny 区里的「文件当目录」仍是真实的 ENOTDIR 错误（预检只针对 deny 命中，不是把一切都抹成 not_found）。
+        std::fs::write(root.join("plain.md"), "x").unwrap();
+        let plain = vault_read(&serde_json::json!({"path": "plain.md/x"}), &ctx);
+        assert_eq!(code_of(&plain), "fs_read_failed", "{plain:?}");
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::remove_dir_all(&outside).ok();
+    }
+
+    /// 移动 / 删除 deny 路径的祖先目录会把 deny 内容搬出模式的锚点（或连带删掉 agent 看不见的东西）：
+    /// 子树里有任一命中 deny 的条目就整体拒绝（评审 r1 P1-1 / P2-1）。
+    #[test]
+    fn deny_blocks_moving_or_deleting_an_ancestor_of_a_denied_entry() {
+        let (root, policy) = fixture_vault("deny-ancestor");
+        for (rel, body) in [
+            ("a/finance/s.md", "SECRET-A"),
+            ("finance/q3.md", "SECRET-Q3-BODY"),
+            ("top/mid/low/secret/s.md", "SECRET-DEEP"),
+            ("clean/x.md", "fine"),
+            ("viaLink/keep.md", "fine"),
+        ] {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        // 子树里的符号链接指向 deny 文件：条目自己的名字不命中，真身命中。
+        std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("viaLink/alias.md"))
+            .unwrap();
+        // 模式：目录锚定、文件名锚定、跨段通配。
+        write_policy(&root, &["a/finance/", "finance/q3.md", "**/secret/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let denied = |tool: &str, args: serde_json::Value| {
+            let out = execute(tool, &args, &ctx, &|| false);
+            assert_eq!(
+                code_of(&out),
+                "policy_denied_path",
+                "{tool} {args}: {out:?}"
+            );
+            assert!(!out.value.to_string().contains("SECRET"), "{out:?}");
+        };
+        // 目录锚定模式：移动 / 删除祖先 a。
+        denied(
+            "vault_move",
+            serde_json::json!({"path": "a", "new_path": "b"}),
+        );
+        denied("vault_delete", serde_json::json!({"path": "a"}));
+        // 文件名锚定模式 finance/q3.md：移动 finance 目录本身。
+        denied(
+            "vault_move",
+            serde_json::json!({"path": "finance", "new_path": "fin2"}),
+        );
+        denied("vault_delete", serde_json::json!({"path": "finance"}));
+        // 深层：模式 **/secret/ 命中三层以下的目录。
+        denied(
+            "vault_move",
+            serde_json::json!({"path": "top", "new_path": "top2"}),
+        );
+        denied(
+            "vault_move",
+            serde_json::json!({"path": "top/mid", "new_path": "mid2"}),
+        );
+        // 子树里的符号链接指向 deny 文件。
+        denied(
+            "vault_move",
+            serde_json::json!({"path": "viaLink", "new_path": "vl2"}),
+        );
+        // 批准预览同样被拦（不让人批准一件注定被拒的事）。
+        for (tool, args) in [
+            (
+                "vault_move",
+                serde_json::json!({"path": "a", "new_path": "b"}),
+            ),
+            ("vault_delete", serde_json::json!({"path": "a"})),
+        ] {
+            let err = approval_preview(tool, &args, &ctx)
+                .err()
+                .expect("预览必须失败");
+            assert_eq!(code_of(&err), "policy_denied_path", "{tool}");
+        }
+        // 什么都没动；移动后能读到的路径依旧不存在。
+        for rel in ["a/finance/s.md", "finance/q3.md", "top/mid/low/secret/s.md"] {
+            assert!(root.join(rel).exists(), "{rel} 必须还在原位");
+        }
+        for rel in ["b", "fin2", "top2", "mid2", "vl2"] {
+            assert!(!root.join(rel).exists(), "{rel} 不得被建出");
+        }
+        let after = vault_read(&serde_json::json!({"path": "b/finance/s.md"}), &ctx);
+        assert_eq!(code_of(&after), "fs_not_found");
+        // 对照：子树里没有 deny 条目的目录照常移动 / 删除（闸不是恒拦）。
+        let moved = execute(
+            "vault_move",
+            &serde_json::json!({"path": "clean", "new_path": "clean2"}),
+            &ctx,
+            &|| false,
+        );
+        assert!(moved.succeeded(), "{moved:?}");
+        // 没有任何 deny 模式时不遍历、不拦：同一棵树全部照常。
+        write_policy(&root, &[]);
+        let free = execute(
+            "vault_move",
+            &serde_json::json!({"path": "a", "new_path": "b"}),
+            &ctx,
+            &|| false,
+        );
+        assert!(free.succeeded(), "{free:?}");
+        std::fs::remove_dir_all(&root).ok();
     }
 }

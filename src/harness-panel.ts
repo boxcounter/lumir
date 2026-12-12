@@ -1218,7 +1218,7 @@ function createWebAuditBlock(metadata: WebAuditMetadata): HTMLElement {
  *  title / snippet / summary / content 的 UTF-8 字节和（后端单点计算）。
  *
  *  四种形态：正常 / 字段截断 / 结果裁剪 / 真正成功的空结果。失败、非 Search、缺读数 → null，
- *  MUST NOT 用 `0 条结果` / §0 B` 冒充（旧留存缺键即走这条降级）。 */
+ *  MUST NOT 用 `0 条结果` / `0 B` 冒充（旧留存缺键即走这条降级）。 */
 function webHealthText(metadata: WebAuditMetadata): string | null {
   if (metadata.operation === "fetch") {
     // 失败或没有正文形态时不显示徽标；MUST NOT 由 local_precheck / attempts 反推。
@@ -3776,7 +3776,7 @@ export function autoWakeAlertText(
   return null;
 }
 
-/** 用时读数（短串：`48s` / §1m12s` / §1h05m`）。 */
+/** 用时读数（短串：`48s` / `1m12s` / `1h05m`）。 */
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   const seconds = total % 60;
@@ -5711,7 +5711,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     element.replaceChildren(visual);
   }
 
-  /** 编号徽标（change composer-image-mention design §8）：缩略图角上的裸编号 `1` / §2`；读屏名与
+  /** 编号徽标（change composer-image-mention design §8）：缩略图角上的裸编号 `1` / `2`；读屏名与
    *  缩略图按钮 / transcript 卡片的可访问名同一文案（D447 = `Image {n}`，change
    *  propose-image-card-label-dec11 起不再含文件名）。编号是块序列的派生读数，非卡片字段。 */
   function createImageOrdinalBadge(ordinal: number): HTMLElement {

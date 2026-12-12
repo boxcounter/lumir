@@ -949,6 +949,11 @@ fn fs_not_found(rel: &str) -> CommandError {
 /// 符号链接与大小写都在 canonical 真身上判（[`crate::policy::path_denied`]）；策略文件读不出来时
 /// fail-closed（按命中处理）。
 pub fn resolve_in_vault_for_agent(root: &Path, rel: &str) -> Result<PathBuf, CommandError> {
+    // 先判词法 / 折平路径：穿过 deny 文件（ENOTDIR）或 deny 区里外链符号链接（逃逸）的路径，
+    // 真实解析会报与「不存在」不同的错误；deny 命中必须在解析之前返回同形的 fs_not_found。
+    if crate::policy::rel_denied(root, rel) {
+        return Err(fs_not_found(rel));
+    }
     let canon = resolve_in_vault(root, rel)?;
     if crate::policy::path_denied(root, &canon) {
         return Err(fs_not_found(rel));
@@ -962,6 +967,21 @@ pub fn resolve_in_vault_for_agent(root: &Path, rel: &str) -> Result<PathBuf, Com
 /// 区域里具体文件的存在与内容。
 pub fn gate_new_for_agent(root: &Path, rel: &str) -> Result<(), CommandError> {
     if crate::policy::rel_denied(root, rel) {
+        return Err(CommandError::new(
+            "policy_denied_path",
+            format!("该路径受权限策略保护：{rel}"),
+        )
+        .param("rel", rel));
+    }
+    Ok(())
+}
+
+/// **agent 目录整体搬走 / 删除闸**：`rel` 是目录且它的子树里有任一条目当前命中 deny ⇒
+/// `policy_denied_path`（不区分是哪一条）。调用方先过 [`resolve_in_vault_for_agent`]。
+/// 动机见 [`crate::policy::subtree_has_denied`]：移动祖先目录会把 deny 条目搬出模式的锚点。
+pub fn gate_subtree_for_agent(root: &Path, rel: &str) -> Result<(), CommandError> {
+    let canon = resolve_in_vault(root, rel)?;
+    if canon.is_dir() && crate::policy::subtree_has_denied(root, &canon) {
         return Err(CommandError::new(
             "policy_denied_path",
             format!("该路径受权限策略保护：{rel}"),

@@ -281,6 +281,18 @@ pub fn revision(root: &Path) -> Result<String, PolicyError> {
     })
 }
 
+/// 一次读盘同时得到解析结果与指纹（批准卡的计划与指纹必须来自同一份字节：分两次读，中间被改写
+/// 时卡面基于旧内容、指纹却是新内容）。
+pub fn snapshot(root: &Path) -> Result<(Policy, String), PolicyError> {
+    match read_raw(root)? {
+        Some(text) => {
+            let fingerprint = format!("{:x}", Sha256::digest(text.as_bytes()));
+            Ok((Policy::parse(&text)?, fingerprint))
+        }
+        None => Ok((Policy::empty(), "absent".to_string())),
+    }
+}
+
 /// vault 内路径折回相对串：`canon` 必须在 `canon_root` 之内。
 pub fn rel_of(canon_root: &Path, canon: &Path) -> Option<String> {
     let rel = canon.strip_prefix(canon_root).ok()?;
@@ -337,6 +349,13 @@ pub fn rel_denied(root: &Path, rel: &str) -> bool {
         Ok(policy) => policy,
         Err(_) => return true,
     };
+    // 先做**词法**判定：路径的某个前缀命中 deny，整条路径就命中——包括穿过 deny 文件的
+    // 形态（`finance/q3.md/x`，真实读取会报 ENOTDIR，与「不存在」的错误码不同，泄露存在性与类型）
+    // 和穿过 deny 区里指向 vault 外的符号链接的形态（`effective_rel` 对它返回 `None`）。
+    // 绝对路径不是 vault 相对路径，留给既有的逃逸校验。
+    if !Path::new(rel).is_absolute() && policy.matches(rel, false) {
+        return true;
+    }
     match effective_rel(root, rel) {
         Some((effective, is_dir)) => policy.matches(&effective, is_dir),
         None => false,
@@ -377,6 +396,60 @@ pub fn effective_rel(root: &Path, rel: &str) -> Option<(String, bool)> {
     parts.extend(&segments[consumed..]);
     let is_dir = consumed == segments.len() && current.is_dir();
     Some((parts.join("/"), is_dir))
+}
+
+/// 目录 `canon_dir`（已 canonicalize、在 vault 内）的**子树里是否有任一条目当前命中 deny**。
+/// 移动 / 删除一个目录会带走整棵子树：子树里有 deny 条目时，移动会把它从 deny 的路径锚点下搬走
+/// （`a/finance/s.md` 随 `a` 搬到 `b/finance/s.md`，模式 `a/finance/` 不再覆盖它，agent 随后即可读到），
+/// 删除则会把 agent 看不见的内容一并移入废纸篓。所以任一条目命中就整体拒绝，不区分是哪一条。
+///
+/// 逐条判定与列表 / 搜索同一个 [`entry_denied`]（词法 + 符号链接真身）；不跟随符号链接目录；
+/// 读不出目录或策略一律 fail-closed（按「有」处理）。没有任何 deny 模式时不遍历。
+pub fn subtree_has_denied(root: &Path, canon_dir: &Path) -> bool {
+    let policy = match Policy::load(root) {
+        Ok(policy) => policy,
+        Err(_) => return true,
+    };
+    if policy.deny().is_empty() {
+        return false;
+    }
+    let Ok(canon_root) = root.canonicalize() else {
+        return true;
+    };
+    let Some(base) = rel_of(&canon_root, canon_dir) else {
+        return true;
+    };
+    let mut stack = vec![(canon_dir.to_path_buf(), base)];
+    while let Some((dir, dir_rel)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return true;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return true;
+            };
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                return true;
+            };
+            let rel = if dir_rel.is_empty() {
+                name.to_string()
+            } else {
+                format!("{dir_rel}/{name}")
+            };
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                return true;
+            };
+            let is_dir = meta.is_dir();
+            if entry_denied(root, &canon_root, &policy, &rel, is_dir) {
+                return true;
+            }
+            if is_dir {
+                stack.push((entry.path(), rel));
+            }
+        }
+    }
+    false
 }
 
 /// 目标是否为策略文件，或是它的祖先目录 `.lumir`（移动 / 删除 / 覆盖 `.lumir` 等于动策略文件）。
@@ -858,6 +931,75 @@ mod tests {
                 .deny(),
             ["a/", "**/*.x"]
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn rel_denied_is_lexical_first_so_paths_beneath_a_deny_file_match() {
+        let root = vault("lexical");
+        set(&root, r#"{"deny": ["finance/"]}"#);
+        // 穿过 deny 文件 / 不存在的 deny 区文件：真实解析的错误形态各异，判定前缀即命中。
+        assert!(rel_denied(&root, "finance/q3.md/x"));
+        assert!(rel_denied(&root, "finance/none.md/x"));
+        // 外链符号链接：effective_rel 对它返回 None，词法判定仍命中。
+        let outside = std::env::temp_dir().join(format!("lumir-policy-out-{}", std::process::id()));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("finance/ext")).unwrap();
+        assert!(rel_denied(&root, "finance/ext/x"));
+        // 穿过指向 deny 文件的链接（链接本身不在 deny 区里）：折平后命中。
+        std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("link.md")).unwrap();
+        assert!(rel_denied(&root, "link.md/x"));
+        // 对照：普通路径、绝对路径（留给逃逸校验）不命中。
+        assert!(!rel_denied(&root, "open.md/x"));
+        assert!(!rel_denied(&root, "/finance/q3.md"));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn subtree_has_denied_finds_entries_at_any_depth_and_through_links() {
+        let root = vault("subtree");
+        std::fs::create_dir_all(root.join("a/b/c")).unwrap();
+        std::fs::write(root.join("a/b/c/secret.md"), "x").unwrap();
+        std::fs::create_dir_all(root.join("clean/sub")).unwrap();
+        std::fs::write(root.join("clean/sub/f.md"), "x").unwrap();
+        let canon = |rel: &str| root.join(rel).canonicalize().unwrap();
+        // 没有 deny 模式：不遍历、不命中。
+        set(&root, r#"{"deny": []}"#);
+        assert!(!subtree_has_denied(&root, &canon("a")));
+        // 文件名锚定（深层）。
+        set(&root, r#"{"deny": ["a/b/c/secret.md"]}"#);
+        assert!(subtree_has_denied(&root, &canon("a")));
+        assert!(subtree_has_denied(&root, &canon("a/b")));
+        assert!(!subtree_has_denied(&root, &canon("clean")));
+        // 子树里的符号链接指向 deny 文件：真身命中。
+        set(&root, r#"{"deny": ["finance/"]}"#);
+        std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("clean/sub/alias.md"))
+            .unwrap();
+        assert!(subtree_has_denied(&root, &canon("clean")));
+        // 策略非法：fail-closed。
+        set(&root, r#"{"deyn": []}"#);
+        assert!(subtree_has_denied(&root, &canon("a")));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn snapshot_returns_policy_and_fingerprint_from_one_read() {
+        let root = vault("snapshot");
+        assert_eq!(
+            snapshot(&root).unwrap(),
+            (Policy::empty(), "absent".to_string())
+        );
+        set(&root, r#"{"deny": ["finance/"]}"#);
+        let (policy, fingerprint) = snapshot(&root).unwrap();
+        assert_eq!(policy.deny(), ["finance/"]);
+        assert_eq!(
+            fingerprint,
+            revision(&root).unwrap(),
+            "与独立读取的指纹同口径"
+        );
+        set(&root, r#"{"deyn": []}"#);
+        assert!(snapshot(&root).is_err());
         std::fs::remove_dir_all(&root).ok();
     }
 }

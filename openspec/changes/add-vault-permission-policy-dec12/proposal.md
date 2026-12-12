@@ -22,7 +22,7 @@
 
 1. **vault 权限策略文件**（ADDED「vault 权限策略文件」）：`<vault>/.lumir/permissions.json`，本环只含 `deny` 一个字段（相对 vault 根的路径或 glob）。缺省等于无 deny。文件存在但解析失败或字段非法时 fail-closed：拒绝发起新的 harness 回合，并在面板给出指明文件与原因的错误，修好后恢复。vault 写工具 MUST NOT 写这个文件。
 2. **deny 路径不可读**（ADDED「deny 路径对 agent 不可见」）：
-   - 七件 vault 工具：deny 命中时与目标不存在走同一错误码与文案（`fs_not_found`），`vault_list` / `vault_search` 的结果里不出现 deny 路径；写类工具也不能以 deny 路径为目标或目的地。
+   - 七件 vault 工具：读类调用与写类的既有目标（`vault_read` / `vault_patch` / `vault_move` 的源 / `vault_delete`）命中 deny 时与目标不存在走同一错误码与文案（`fs_not_found`，含穿过 deny 文件或链接的路径形态）；新建目标与移动目的地（`vault_create` / `vault_move`）命中时回 `policy_denied_path`；`vault_move` / `vault_delete` 一个目录而子树里有 deny 条目时同样回 `policy_denied_path`（否则移走祖先目录即可绕过路径锚定的 deny）；`vault_list` / `vault_search` 的结果里不出现 deny 路径。
    - 提示词装配与 skill：vault 内的 `AGENTS.md` / `AGENTS.local.md`、vault 内 skill、vault 内子代理定义命中 deny 时按不存在处理；`skill_load` 补 canonicalize 与根内判定，修掉符号链接逃逸。
    - 图片语义命名：当前文件命中 deny 时跳过命名请求。
    - 编辑器上下文：当前文件命中 deny 时连路径一起不注入。

@@ -3170,6 +3170,9 @@ pub fn harness_retry(
     turn: u64,
 ) -> Result<(), CommandError> {
     let scope = vault_scope(&vault)?;
+    // 策略文件非法 ⇒ 不重发失败轮次（与 `start_turn` 同一判据；放在 `begin_retry` 之前，
+    // 不消费可重试状态——文件修好后「重试」钮照常可用）。
+    ensure_policy_valid(&scope.root)?;
     // 配置快照只读一次：vision 前置闸与重试线程 MUST 使用同一份（不在检查后重新 load）。
     let config = config::load()?.config.harness;
     let failed = runtime.inner().begin_retry(&scope, &config, turn)?;
