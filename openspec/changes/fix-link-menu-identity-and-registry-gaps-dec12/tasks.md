@@ -16,8 +16,8 @@
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 3.2 `scripts/gate.sh quick` 全绿（含 docs-check、对账门禁）
-- [ ] 3.3 `scripts/gate.sh visual` 整档（走 `/tmp/lumir-visual-gate.queue` 队列）全绿；`GATE RESULT` 原文行 + 退出码入记录
+- [x] 3.3 `scripts/gate.sh visual` 整档（走 `/tmp/lumir-visual-gate.queue` 队列）全绿；`GATE RESULT` 原文行 + 退出码入记录（第一次 16/17 因 popup-nav-matrix 负载 flake 判红，第二次 17/17 PASS，见 proposal 节点 2 记录）
 - [x] 3.4 新增 / 修改的断言逐条做**反向必红**实测：每种旁路写法各一条常驻反向用例；对被测实现各做一次变异（别名收集失效 / attributeStyleMap 判据失效 / index.html 退出扫描 / 指针存在性失效 / CI 判红失效 / 退回「含字样」旧判据）都被对应用例抓红，恢复后 31/31 绿（读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/03-registry-gate-mutations.log`）；链接菜单两条场景在修前代码上两个引擎都红（见 1.1）。
 - 说明：`DEVIATIONS.length === 0` 的硬断言已删除（2.2），由「指针存在 + CI 非空判红」取代；`tests/unit/node-env.d.ts` 补了 `node:child_process` 与 `path.basename` 两条类型声明（单测层不装 @types/node）。
 - [x] 3.5 无新增验收场景：本 change 无真机行为变化（AGENTS.md 真机验收套件一节「新功能 mission 附验收场景」不适用，原因：只改切换判据的同一性定义，视觉场景已在 WebKit 真引擎里判）。
-- [ ] 3.6 节点 2 记录按 `proposal.md` 的五态表填写。
+- [x] 3.6 节点 2 记录按 `proposal.md` 的五态表填写。

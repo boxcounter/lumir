@@ -55,8 +55,18 @@ Alex 2026-12-12「采纳你的建议。」（建议内容即上节「What Change
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现中 | 〔待填〕 |
+| implemented | 是（分支 `fix-link-menu-identity-and-registry-gaps-dec12`，未合并） | 实现提交 `e773831d`（link-follow）、`7a19ac34`（登记表门禁）；失败测试先行提交 `e8b169d7`、`0657788f` |
 | released | 否：本批不打包 | — |
-| machine PASS | 否：待填 | 〔GATE RESULT 原文行 + 退出码〕 |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/00-quick.log`）；整档 visual（第二次）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/07-visual-run2-gate.log`）。第一次整档为 `GATE RESULT: 16/17 PASS（SKIP 0）`、退出码 1，唯一失败是 webkit-realua 的 popup-nav-matrix「quick-open：组合期让路」（2956 passed / 1 failed，机器 load 约 10），该 spec 空闲端口单跑 ×4（chromium + webkit）768/768 全绿，第二次整档全绿；归类「待归因（疑负载）」，不计产品缺陷（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/05-*.log`、`06-*.log`） |
 | native PASS | 不适用 | 本 change 无真机场景（见 Non-goals） |
 | archived | 否：待归档 | — |
+
+未发生项写「否」/「不适用」+ 原因；失败项按四类归因，不混算。
+
+### 归档前五要件事实
+
+1. 方案已批准：Alex 2026-12-12「采纳你的建议。」（节点 1，见上）。
+2. 独立 reviewer 结论：待（未评审）。
+3. tasks：`tasks.md` 3.3 之外全勾；3.3 随本记录勾选。
+4. 门禁：见上表 machine PASS；无真机项。
+5. 规格对账：`node scripts/openspec-archive-check.mjs` PASS（含在 docs-check 里）；`validate --all --strict` 含在 `openspec-validate` 门禁里 PASS；归档队列条目待归档时处理。
