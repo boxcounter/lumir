@@ -2,8 +2,8 @@
 
 ## 0. 探针（前置，design §4）
 
-- [ ] 0.1 P1–P7 逐条实测，读数落 `.local/probes/cli-run-sandbox-dec12/`；据结论定稿规则写法（design §2）
-- [ ] 0.2 P5 任一委托通道拦不住且无可行规则时停下，报编排方转 Alex（proposal 裁决点 2）
+- [x] 0.1 P1–P7 逐条实测，读数落 `.local/probes/cli-run-sandbox-dec12/`；据结论定稿规则写法（design §2）
+- [x] 0.2 P5 任一委托通道拦不住且无可行规则时停下，报编排方转 Alex（proposal 裁决点 2）
 
 ## 1. 沙箱后端
 
