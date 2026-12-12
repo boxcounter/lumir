@@ -237,6 +237,8 @@ import {
 } from "./message-quote-fragment";
 import { highlightCode } from "./preview/code";
 import { attachmentMimeOfName, countExcerptImageRefs } from "./preview/attachments";
+import { inlineTargetOf } from "./preview/links";
+import type { InlineTarget } from "./preview/links";
 import { BLOCK_TRIGGER_CLASS, CODEBLOCK_FS_TRIGGER_LABEL, CORNERS_ICON_SVG } from "./preview/block-trigger";
 import { TABLE_TRIGGER_LABEL } from "./preview/table-trigger";
 import { planCodeBlockOfDocument } from "./preview/code-block-content";
@@ -2382,20 +2384,80 @@ function appendText(container: HTMLElement, text: string, ctx?: PathLinkRenderCo
   if (pos < text.length) container.append(document.createTextNode(text.slice(pos)));
 }
 
-/** 行内渲染：有名子节点逐个交给 renderInlineNode，节点间隙是纯文本直接落地。 */
+/** 行内渲染：有名子节点逐个交给 renderInlineNode，节点间隙是纯文本直接落地。
+ *  `inAnchor`：正在锚（标准链接的显示文本）内部——里面的 URL / 自动链接只落文本，MUST NOT 再产锚（嵌套锚不合法）。 */
 function renderInlineChildren(
   container: HTMLElement,
   node: MdSyntaxNode,
   doc: string,
   ctx?: PathLinkRenderContext,
+  inAnchor = false,
 ): void {
   let pos = node.from;
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
     if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx);
-    renderInlineNode(container, child, doc, ctx);
+    renderInlineNode(container, child, doc, ctx, inAnchor);
     pos = Math.max(pos, child.to);
   }
   if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx);
+}
+
+/** 行内链接 / 图片的 `(target)` 判据——与编辑器同一份（src/preview/links.ts 的 `inlineTargetOf`，change
+ *  fix-harness-bracket-link-dec12；REVIEW.md「同一语义两处真源」条）：`]` 之后紧跟 `(`，目标取 `(` 之后的 `URL`。
+ *  只看「有没有 `URL` 子节点」是错的：lezer 把方括号文本里的裸 URL 也挂成 `Link` / `Image` 的 `URL` 子节点，
+ *  `[https://a](https://b)` 还有两个。 */
+function inlineTargetIn(node: MdSyntaxNode, doc: string): InlineTarget | null {
+  return inlineTargetOf(node, (from, to) => doc.slice(from, to));
+}
+
+/** 裸 URL 上屏为锚（文本 = URL 原文）；锚内部（`inAnchor`）只落文本。 */
+function appendLiteralUrl(container: HTMLElement, node: MdSyntaxNode, doc: string, inAnchor: boolean): void {
+  const url = textOf(doc, node);
+  if (inAnchor) {
+    container.append(document.createTextNode(url));
+    return;
+  }
+  const el = createLinkEl(url);
+  el.textContent = url; // 裸 URL 的可见文本就是 URL 原文（没有「显示文本」之说）
+  container.append(el);
+}
+
+/** 方括号文本（`Link` / `Image` 节点里 `]` 后没有紧跟 `(target)` 的那些：`[S]`、引用点 `[S][r]`、`![S]`……）：
+ *  按 CommonMark 它们不是链接 / 图片，方括号与后缀（`LinkMark` / `LinkLabel` / `LinkTitle`）是正文，原文可见；S 按正文
+ *  渲染——里面的裸 URL / 自动链接走面板既有的字面 URL 规则（一个只含 URL 的锚），路径候选与正文同口径。 */
+function renderBracketText(
+  container: HTMLElement,
+  node: MdSyntaxNode,
+  doc: string,
+  ctx: PathLinkRenderContext | undefined,
+  inAnchor: boolean,
+): void {
+  let pos = node.from;
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+    if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx);
+    if (child.name === "LinkMark" || child.name === "LinkLabel" || child.name === "LinkTitle") {
+      appendText(container, textOf(doc, child), ctx);
+    } else if (child.name === "URL") {
+      appendLiteralUrl(container, child, doc, inAnchor);
+    } else {
+      renderInlineNode(container, child, doc, ctx, inAnchor);
+    }
+    pos = Math.max(pos, child.to);
+  }
+  if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx);
+}
+
+/** 标准链接的显示文本：只渲染 `[` 与 `]` 之间的内容（目标 `(…)` 不上屏）。标签里的 URL 是显示文本的一部分，
+ *  按文本落地（锚内部不再产可点元素）——它不是链接目标，目标取 `(` 之后的那个。 */
+function renderLinkLabel(el: HTMLElement, target: InlineTarget, doc: string): void {
+  let pos = target.open.to;
+  for (let child = target.open.nextSibling; child !== null && child.from < target.close.from; child = child.nextSibling) {
+    if (child.from > pos) appendText(el, doc.slice(pos, child.from));
+    if (child.name === "URL") appendLiteralUrl(el, child, doc, true);
+    else renderInlineNode(el, child, doc, undefined, true);
+    pos = Math.max(pos, child.to);
+  }
+  if (target.close.from > pos) appendText(el, doc.slice(pos, target.close.from));
 }
 
 /** 链接元素（三种入口共用：`Link` / `Autolink` / 裸 `URL` 节点）。href 只作展示与 title，
@@ -2533,24 +2595,25 @@ function renderInlineNode(
   node: MdSyntaxNode,
   doc: string,
   ctx?: PathLinkRenderContext,
+  inAnchor = false,
 ): void {
   switch (node.name) {
     case "Emphasis": {
       const el = document.createElement("em");
       container.append(el);
-      renderInlineChildren(el, node, doc, ctx);
+      renderInlineChildren(el, node, doc, ctx, inAnchor);
       return;
     }
     case "StrongEmphasis": {
       const el = document.createElement("strong");
       container.append(el);
-      renderInlineChildren(el, node, doc, ctx);
+      renderInlineChildren(el, node, doc, ctx, inAnchor);
       return;
     }
     case "Strikethrough": {
       const el = document.createElement("s");
       container.append(el);
-      renderInlineChildren(el, node, doc, ctx);
+      renderInlineChildren(el, node, doc, ctx, inAnchor);
       return;
     }
     case "InlineCode": {
@@ -2569,18 +2632,37 @@ function renderInlineNode(
       container.append(el);
       return;
     }
-    case "Link":
     case "Autolink": {
-      const urlNode = node.getChild("URL");
-      const href = urlNode !== null ? textOf(doc, urlNode) : "";
-      const el = createLinkEl(href);
-      if (node.name === "Autolink") {
-        el.textContent = textOf(doc, node).replace(/^<|>$/g, "");
-      } else {
-        // 锚内部不再产可点元素：嵌套锚在 HTML 里不合法，且这段文本已有自己的导航语义。
-        // 不传上下文（而不是传一个「永远不可点」的上下文）——省掉一次无谓的候选扫描。
-        renderInlineChildren(el, node, doc);
+      // `<url>` 自动链接：文本 = URL（无尖括号）。锚内部（标准链接的显示文本里）只落文本。
+      const text = textOf(doc, node).replace(/^<|>$/g, "");
+      if (inAnchor) {
+        container.append(document.createTextNode(text));
+        return;
       }
+      const urlNode = node.getChild("URL");
+      const el = createLinkEl(urlNode !== null ? textOf(doc, urlNode) : "");
+      el.textContent = text;
+      container.append(el);
+      return;
+    }
+    case "Link": {
+      // 是不是标准链接只认 `]` 后紧跟 `(target)`（inlineTargetIn，与编辑器同一判据）；不是的 `Link`
+      // 是方括号文本（含引用点 `[S][r]` 与 wikilink 形态 `[[S]]` 的内层——面板没有 wikilink 语义）：
+      // 方括号原文可见、不产锚，里面的裸 URL 走字面 URL 规则。
+      const target = inlineTargetIn(node, doc);
+      if (target === null) {
+        renderBracketText(container, node, doc, ctx, inAnchor);
+        return;
+      }
+      if (inAnchor) {
+        // 锚里不再嵌锚（lezer 不产嵌套 Link，防御性）：只落显示文本。
+        renderLinkLabel(container, target, doc);
+        return;
+      }
+      const el = createLinkEl(textOf(doc, target.url));
+      // 锚内部不再产可点元素：嵌套锚在 HTML 里不合法，且这段文本已有自己的导航语义。
+      // 不传上下文（而不是传一个「永远不可点」的上下文）——省掉一次无谓的候选扫描。
+      renderLinkLabel(el, target, doc);
       container.append(el);
       return;
     }
@@ -2588,18 +2670,20 @@ function renderInlineNode(
       // 裸 URL（M460）：GFM 对 `https://…` / `www.…` / 邮箱字面量直接产 `URL` 节点——段落与
       // 表格 cell 里都是**顶层**节点（父节点是 Paragraph / TableCell 一类宿主）。它必须上屏
       // 为链接，否则整段 URL 在面板里隐身（Alex 2026-10-12 dogfood：表格里的链接没渲染出来）。
-      // 作为 `Link` / `Autolink` 的**子节点**时跳过：那段 URL 是链接语法的一部分，宿主分支
-      // 已经把它取作 href，再上屏一次就是重复显示源码。
-      if (node.parent !== null && (node.parent.name === "Link" || node.parent.name === "Autolink")) {
+      // 作为 `Link` / `Autolink` / `Image` 的**直接子节点**时由宿主分支处理（标准链接取作 href、
+      // 方括号文本里的取作字面 URL），此处不重复上屏。
+      if (node.parent !== null && (node.parent.name === "Link" || node.parent.name === "Autolink" || node.parent.name === "Image")) {
         return;
       }
-      const url = textOf(doc, node);
-      const el = createLinkEl(url);
-      el.textContent = url; // 裸 URL 的可见文本就是 URL 原文（没有「显示文本」之说）
-      container.append(el);
+      appendLiteralUrl(container, node, doc, inAnchor);
       return;
     }
     case "Image": {
+      if (inlineTargetIn(node, doc) === null) {
+        // 没有 `(target)` 的 `![S]` 按 CommonMark 不是图片：`!` 与方括号是正文，S 按方括号文本渲染。
+        renderBracketText(container, node, doc, ctx, inAnchor);
+        return;
+      }
       // 不加载模型给出的图片 URL（隐私与 CSP 双重考量）：按转义文本展示引用原文。
       container.append(document.createTextNode(textOf(doc, node)));
       return;

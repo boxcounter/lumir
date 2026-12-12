@@ -36,6 +36,8 @@
 
 import { keyToken } from "./keys";
 import { BLOCK_TRIGGER_CLASS } from "./preview/block-trigger";
+// 显露态图片引用原文的标记类：快照里图片保持渲染形态、不混入原文（change add-image-reveal-and-cmd-enter-dec12）。
+import { IMAGE_SOURCE_CLASS } from "./preview/attachments";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { clearSelectionWithin, selectAllOf } from "./overlay-select";
 import { createOverlayState } from "./overlay-state";
@@ -157,13 +159,15 @@ export function createTableFullscreenState(surface: TableFullscreenSurface): Tab
  *     / `.cm-cursorLayer`（1.1 读数）；**M285 起这两个层真实在场**，克隆会连「当前选区」这个
  *     编辑态假 affordance 一起带走。因此下面这两个选择器从「纯防御」变成真拦得住的那一条——
  *     快照是只读物，不该留着「编辑器运行态」的痕迹。
+ *   - 显露态图片引用的原文（`.cm-lp-image-source`，change add-image-reveal-and-cmd-enter-dec12）：光标停在 cell 里
+ *     `![[…]]` 的源码中时编辑器原文与图片并显；快照里图片 MUST 保持渲染形态、不混入原文，摘掉原文那段即可，图片 widget 原样保留。
  */
 /** 快照容器的 class（样式、主题 scope 镜像与断言三处共用一份字面量）。 */
 const SNAPSHOT_CLASS = "lumir-table-fs-snapshot";
 
 export function cleanSnapshot(root: HTMLElement): void {
   const leftovers = root.querySelectorAll(
-    "img.cm-widgetBuffer, .lumir-table-fs-trigger, .lumir-block-trigger, .cm-gap, .cm-selectionLayer, .cm-cursorLayer, .cm-selectionBackground",
+    `img.cm-widgetBuffer, .lumir-table-fs-trigger, .lumir-block-trigger, .cm-gap, .cm-selectionLayer, .cm-cursorLayer, .cm-selectionBackground, .${IMAGE_SOURCE_CLASS}`,
   );
   for (const el of [...leftovers]) el.remove();
   // 克隆自身也不带可编辑语义（原元素本就没有，这里是「只读」的显式声明）。

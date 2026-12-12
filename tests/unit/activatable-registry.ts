@@ -384,11 +384,11 @@ export const REGISTRY: readonly RegistryEntry[] = [
     element: "图片 / 附件（终态 <img>）",
     selector: ".cm-lp-image img",
     cursorRules: [".cm-lp-image-zoom"],
-    gestures: { ...INERT, click: "查看", cmdClick: "查看" },
+    gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看" },
     hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
     dblClick: "进入编辑",
     tests: [T.editorImage, T.census],
-    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；⌘⏎ 没有键盘放大路径（ADR 第 4 条的已知缺口，见 change design）",
+    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；光标在引用起点或内部按 ⌘⏎ 打开大图（change add-image-reveal-and-cmd-enter-dec12，复用同一张 <img> 的同一查看句柄；套在链接里的图片按外层链接激活）",
   },
   // ── vault 外只读文档 ──────────────────────────────────────────────────────
   {
@@ -697,13 +697,11 @@ export function expectedOutcomes(entry: ElementEntry): Record<Gesture, readonly 
     case "inert":
       break;
   }
-  // Enter：编辑面是换行（不是激活手势）；只读面等于普通点击。编辑优先的图片在编辑面没有键盘激活。
+  // Enter：编辑面是换行（不是激活手势）；只读面等于普通点击。
   const enter: readonly Outcome[] = surface === "editor" ? none : click;
-  // 编辑面的图片没有 ⌘⏎ 键盘放大路径：ADR 第 4 条要求「每个可激活元素有键盘路径」，这是已知缺口（放大图 MUST 取内联 <img>
-  // 的同一图像源，不得为键盘路径新增第二条字节读取路径；取源方案要另立 change），故这一格接受「不激活」，不登进 DEVIATIONS
-  // （它不是等裁决的项，是待排期的缺口，见 change fix-editor-image-click-dec12 design「已知缺口」）。
-  const cmdEnter: readonly Outcome[] = entry.category === "image" && surface === "editor" ? none : direct;
-  return { click, cmdClick: direct, cmdEnter, enter, altEnter: alt, ctrlClick: none, drag: none };
+  // ⌘⏎ 在每个面、每类元素上都等于 ⌘-点击（ADR 第 4 条）。编辑面的图片自 change add-image-reveal-and-cmd-enter-dec12 起
+  // 也是如此（光标在引用起点或内部按 ⌘⏎ 打开大图），原先「编辑面图片 ⌘⏎ 不激活」的容差已删除。
+  return { click, cmdClick: direct, cmdEnter: direct, enter, altEnter: alt, ctrlClick: none, drag: none };
 }
 
 export function expectedHover(entry: ElementEntry): Record<keyof HoverDecl, readonly Hover[]> {

@@ -14,7 +14,7 @@
 (version 1)
 (allow default)
 ; 1. 当前 vault 的 deny
-(deny file-read* (subpath (param "DENY_0")) (regex #"^/vault/root/(?i)[^/]*\.secret\.md$"))
+(deny file-read* (subpath (param "DENY_0")) (regex #"^/vault/root/[^/]*\.secret\.md$"))
 ; 2. 其他已登记、未授权的 vault 根
 (deny file-read* (subpath (param "OTHER_VAULT_0")))
 ; 3. 被授权 vault 自己的 deny
@@ -57,6 +57,17 @@
 | P7 | 规则体积与启动耗时：deny 与其他 vault 各 100 条时的启动开销 | 单次额外开销记入证据，供第 3 环判断是否需要缓存规则 |
 
 - P5 任一通道拦不住且没有可行规则时，按裁决点 2 停下回到 Alex。
+
+### 4.1 探针结论（2026-12-12，读数与模板见本机 `.local/probes/cli-run-sandbox-dec12/report.md`）
+
+P1–P7 全部通过（P3 的硬链接按已知限制记录），P5 需要两条规则。编排方独立复核了 P1、P2、P4、参数未规范化与 `launchctl submit` 五项，结论一致。实现 MUST 照以下结论写规则：
+
+- 路径参数 MUST 先 `realpath` 规范化再经 `-D` 传入。Seatbelt 匹配的是解析后的真实路径（`/tmp` → `/private/tmp`、符号链接、`..`、大小写），参数却按字面匹配；未规范化的参数会静默匹配不到任何文件（复核实测：以 `/tmp/...` 传入的 deny 参数下 `cat` 照样读出内容）。
+- 路径过滤本身大小写不敏感，`subpath` 即可拦住大小写变体；`(?i)` 在 Seatbelt 正则里是语法错误，单条正则字符串约 1 KB 上限。glob 优先展开为 `subpath` / `literal`，必须用正则时不加 `(?i)`。
+- 规则顺序：后写的匹配规则优先。所有 deny 追加在 allow 之后，同一路径上 deny 之后不得再出现 allow。
+- 委托执行：`(deny appleevent-send)` 拦住 `osascript`；`open -a` 不受它约束，须另加 `(deny mach-lookup (global-name "com.apple.lsd.modifydb") (global-name "com.apple.lsd.mapdb"))`；`launchctl submit` 依靠默认拒绝的 `job-creation` 拦住，规则 MUST NOT 出现 `(allow job-creation)`（探针实测：放行后提交的 launchd 任务不在沙箱里，能读出 deny 文件）；`mdfind` / `mdls` 被文件 deny 拦住；`qlmanage` 在沙箱内无法工作。
+- 严格规则（第 3 环）需要 `(allow mach-lookup (global-name "com.apple.TrustEvaluationAgent"))`，否则 `curl` 的 TLS 校验失败；严格规则下 `.git/` 只读会让 `git add` / `commit` 失败（`index.lock` 拒绝写入），第 3 环按提权处理；`ps` / `pgrep` 看不到沙箱外进程。
+- 启动开销：100 条 deny + 100 个其他 vault 时中位数约 39 ms（空规则 6.8 ms），500 条时 238 ms，增长超线性。本环不做规则缓存。
 - 探针脚本与读数落 `.local/probes/cli-run-sandbox-dec12/`，不入库。
 
 ## 5. `permissions_update` 的授权操作
