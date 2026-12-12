@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "方括号一 [甲 https://example.invalid/mid152b 乙] 收尾。\n\n方括号二 [https://example.invalid/only152b] 与引用点 [https://example.invalid/ref152b][r] 收尾。\n\n图片形态 ![https://example.invalid/img152b] 没有目标。\n\n| 列 |\n|---|\n| 格内 [甲 https://example.invalid/cell152b 乙] |\n\n对照 [https://example.invalid/lab152b](https://example.invalid/tgt152b) 的标签是 URL。"
+    }
+  ]
+}
