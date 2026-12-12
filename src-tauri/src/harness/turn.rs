@@ -4734,6 +4734,88 @@ mod tests {
         );
     }
 
+    /// 交接契约槽位（cron）里模型幻觉出 `permissions_update` 调用：它对这类运行是清单外的工具名
+    ///（`tool_unknown`），不进批准闸、不写策略文件（change add-vault-permission-policy-dec12 task 4.5
+    /// 的执行侧——可见面与可执行面共用 `policy_tool_enabled` 一个判据）。
+    #[test]
+    fn handoff_slot_hallucinated_policy_tool_call_is_unknown_and_writes_nothing() {
+        let script = serde_json::json!({
+            "responses": [
+                {"tool_calls": [{
+                    "id": "pu-halluc",
+                    "name": "permissions_update",
+                    "arguments": serde_json::json!({
+                        "add_deny": ["finance/"],
+                        "reason": "幻觉调用"
+                    }).to_string()
+                }]},
+                {"text": "收尾"}
+            ]
+        })
+        .to_string();
+        let bench = TurnBench::new("policy-halluc-cron", Some(&script));
+        bench
+            .runtime
+            .acquire_turn(&bench.scope, &bench.config)
+            .unwrap();
+        bench.runtime.set_tool_policy(
+            &bench.scope,
+            crate::harness::run::ToolPolicy {
+                allow: tools::TOOL_NAMES
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .collect(),
+            },
+        );
+        let mut client = llm::MockClient::from_str(&script, "policy-halluc-cron").unwrap();
+        // 在工作线程里跑：回归时（调用被当成已知工具）循环会挂在批准闸上——测试要能判红而不是挂死。
+        let runtime_worker = bench.runtime.clone();
+        let scope_worker = bench.scope.clone();
+        let config_worker = bench.config.clone();
+        let worker = std::thread::spawn(move || {
+            run_turn_for(
+                &NullSink,
+                &runtime_worker,
+                &scope_worker,
+                &config_worker,
+                "定时任务的一句话",
+                None,
+                &mut client,
+            );
+        });
+        for _ in 0..3_000 {
+            if worker.is_finished()
+                || !bench
+                    .runtime
+                    .snapshot(&bench.scope, &bench.config)
+                    .pending_approvals
+                    .is_empty()
+            {
+                break;
+            }
+            std::thread::park_timeout(std::time::Duration::from_millis(1));
+        }
+        let pending = bench
+            .runtime
+            .snapshot(&bench.scope, &bench.config)
+            .pending_approvals;
+        if let Some(first) = pending.first() {
+            reject_web_approval(&bench.runtime, &bench.scope, &first.id);
+        }
+        worker.join().unwrap();
+        assert!(
+            pending.is_empty(),
+            "无人值守运行不得为策略工具挂起批准卡：{pending:?}"
+        );
+        let output = last_tool_output(&bench.runtime, &bench.scope);
+        bench.runtime.release_turn(&bench.scope);
+        assert_eq!(output["code"], "tool_unknown", "{output}");
+        assert!(
+            !bench.scope.root.join(".lumir/permissions.json").exists(),
+            "无人值守运行不得写出策略文件"
+        );
+    }
+
     /// 子运行审计流水的 `tool_names` 只含定义白名单、`task` 恒缺席（design §5.1 / §6.5）：
     /// 真实 `start_task` 起一段子运行，读它自己的审计文件——深度 1 层因此在留存上可查。
     #[test]
