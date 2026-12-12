@@ -12,8 +12,10 @@
 // 该行光标在行首（预期），但一输入字符就落到列表项的缩进位置（缺陷）。根因在渲染层——
 // 该行源码无缩进、被 lezer 解析进列表项内段落（CommonMark lazy continuation），旧判定按
 // 「项内段落」加 `--lp-list-body` 缩进；Obsidian 1.14.4 live preview 把它渲染在顶层左边距。
-// 修法（M408 候选 A）：非首行 + 行首无源码空白 ⇒ 按顶层段落渲染（L1）；带源码缩进的真续行
-// 保持项内渲染（L2）——**反向用例必须在场**，否则「无条件关掉续行缩进」也能让 L1 绿。
+// 修法（M408 候选 A）：非首行 + 行首无源码空白 ⇒ 按顶层段落渲染；带源码缩进的真续行保持项内
+// 归属——**反向用例必须在场**，否则「无条件关掉续行缩进」也能让本条绿。change
+// show-list-leading-whitespace-dec12 起两者合并为 lists.md 的 L1（行首空白可见、按列映射显示），
+// 渲染侧的 indent / hidden 分流与列映射判定见 tests/unit/list-leading-whitespace-dec12.test.ts。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -223,7 +225,7 @@ const HIDDEN_CASES: { doc: string; line: number; from: number; to: number; why: 
   { doc: "- [x] a", line: 1, from: 0, to: 6, why: "已勾选任务项同形" },
   { doc: "1.   a", line: 1, from: 0, to: 5, why: "marker 后多个空格一并藏（否则光标会落到不可见空白里）" },
   { doc: "- a\n  - b", line: 2, from: 0, to: 4, why: "嵌套项：缩进 + 子项 marker 一起藏" },
-  { doc: "- a\n  b", line: 2, from: 0, to: 2, why: "真续行：行首源码缩进整段藏（L2）" },
+  { doc: "> - a\n>   b", line: 2, from: 0, to: 4, why: "引用内续行：容器前缀与缩进一起藏（lists.md 已知边界「容器内的列表续行」）" },
   { doc: "> - a", line: 1, from: 0, to: 4, why: "引用内列表：引用前缀 + marker 一起藏" },
 ];
 
@@ -283,16 +285,24 @@ test("C6：隐藏区间内部的位置钳到可见一侧边界；边界位本身
   }
 });
 
-test("C6：真续行的行首缩进同为一个原子步；正文首字符起的逐字素移动不受影响", () => {
-  const doc = "- a\n  bcd";
+test("C6 / L5：项内段落行的行首空白没有原子步（L1：空白可见，逐字符通行）；引用内续行仍是一个原子步", () => {
+  // 顶层：c = 0..k+1、tab，行首空白内部与正文起点都不钳制（change show-list-leading-whitespace-dec12）。
+  for (const doc of ["- a\n  bcd", "- a\n bcd", "- a\n   bcd", "1. a\n   bcd", "- a\n\tbcd", "- a\n  - b\n    bcd"]) {
+    const text = Text.of(doc.split("\n"));
+    const line = text.line(text.lines);
+    const state = stateAt(doc, line.from);
+    const lead = line.text.search(/\S/);
+    for (let pos = line.from; pos <= line.from + lead + 1; pos++) {
+      assert.equal(listHiddenRangeAt(state, pos, true), null, `${JSON.stringify(doc)} 位置 ${pos - line.from} 不钳制（前进）`);
+      assert.equal(listHiddenRangeAt(state, pos, false), null, `${JSON.stringify(doc)} 位置 ${pos - line.from} 不钳制（后退）`);
+    }
+  }
+  // 引用内（已知边界「容器内的列表续行」）：容器前缀 + 缩进仍一步跨过。
+  const doc = "> - a\n>   bcd";
   const line = Text.of(doc.split("\n")).line(2);
   const state = stateAt(doc, line.from);
-  assert.equal(listHiddenRangeAt(state, line.from + 1, true), line.from + 2, "缩进内部前进 → 正文起点");
-  assert.equal(listHiddenRangeAt(state, line.from + 1, false), line.from, "缩进内部后退 → 可见行首");
-  for (const pos of [line.from + 2, line.from + 3, line.from + 4]) {
-    assert.equal(listHiddenRangeAt(state, pos, true), null, `正文位置 ${pos - line.from} 不钳制`);
-    assert.equal(listHiddenRangeAt(state, pos, false), null, `正文位置 ${pos - line.from} 不钳制（后退）`);
-  }
+  assert.equal(listHiddenRangeAt(state, line.from + 2, true), line.from + 4, "引用内：缩进内部前进 → 正文起点");
+  assert.equal(listHiddenRangeAt(state, line.from + 2, false), line.from, "引用内：缩进内部后退 → 可见行首");
 });
 
 test("C6：裸 marker 行的原子步跟随编辑态门控（光标不在该行时逐字符通行）", () => {
