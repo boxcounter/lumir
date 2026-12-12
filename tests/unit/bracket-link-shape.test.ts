@@ -14,6 +14,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorSelection, EditorState } from "@codemirror/state";
+import type { SelectionRange } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { syntaxTree } from "@codemirror/language";
@@ -25,7 +26,7 @@ import { completeTree } from "./syntax-tree.ts";
 
 const MD = [markdown({ base: markdownLanguage, extensions: [GFM] })];
 
-function stateOf(doc: string, selection = EditorSelection.cursor(0)): EditorState {
+function stateOf(doc: string, selection: EditorSelection | SelectionRange = EditorSelection.cursor(0)): EditorState {
   let state = completeTree(EditorState.create({ doc, selection, extensions: [...MD, pointerPressField] }));
   // 按压快照在文档起点（不触及被测构造）：与真机点击时序一致，落点修正的显露判据据此取「按下前」选区。
   state = state.update({ effects: pointerPressFrame.of(state.selection) }).state;
