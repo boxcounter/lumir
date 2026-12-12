@@ -54,7 +54,7 @@
 
 - [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/12b-bracket-bare-url-dec12.md` + fixture `links-bracket.md`（合成内容，`example.invalid`）：
   方括号可见、裸 URL 带尾标、引用点标签里的 URL、`![url]` 不是图片、标准链接对照组、⌘⏎ 打开方括号里的 URL、源文件不变；`coverage.mjs --write` 重生成、`run.mjs --check` 静态校验通过（365 个）。
-- [ ] 4.2 真机跑场景 12b（含对修复前构建的一次反向必红）：真机时段由编排方协调。
+- [x] 4.2 真机跑场景 12b（含对修复前构建的一次反向必红）：2026-12-12 DSH 驱动实测——修复后（0cc01cea + 场景 oracle 修正 02ac36aa）`PASS 17.3s`、20/20 断言；修复前（863bc4f9）`FAIL 40.0s`、5/20 方括号渲染面断言判红（标准链接对照组与 ⌘⏎ 链路修复前同样绿，缺陷面是装饰）。两处 oracle 缺陷（回前台未落编辑器焦点、编辑器基线跨渲染态）只修前置与证据时刻、判据未放宽，原始读数见 `.local/acceptance/2026-12-12/12b-run-history/notes.md`。证据：`.local/acceptance/2026-12-12/`、`.local/acceptance/2026-12-12-prefix-863bc4f9/`（worktree 内，git 外）。
 - [x] 4.3 `scripts/gate.sh quick`（非沙箱，代码 tip `9f1d7e21`，日志 `gate-quick.log`）：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0。
   首跑 `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1：`tsc-unit` 报新单测 `stateOf` 的选区参数类型（`EditorSelection` 传给推断出的 `SelectionRange`），修类型后提交 `9f1d7e21` 复跑全绿（测试代码类型错误，不计产品 FAIL）。
 - [x] 4.4 `scripts/gate.sh visual`（非沙箱，tip `023f63fa`，按 `/tmp/lumir-visual-gate.queue` 排在 fix-editor-image-click-dec12 之后，18:01 取得锁、18:42 释放，日志 `gate-visual.log`）：
