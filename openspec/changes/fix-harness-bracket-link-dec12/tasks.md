@@ -42,10 +42,11 @@
 
 - [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/152b-harness-bracket-link-dec12.md` + mock fixture `harness-mock-bracket-link.json`（合成内容，`example.invalid`）；
   `coverage.mjs --write` 重生成 `COVERAGE.md`，`run.mjs --check` 静态校验 `CHECK PASS 152b-harness-bracket-link-dec12`。**未真机跑**（由编排方安排；断言形态沿用场景 152 的 AX 形态，见场景头注记）。
-- [ ] 4.2 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
-- [ ] 4.3 `scripts/gate.sh quick`：`GATE RESULT` 原文行与退出码见本节末尾记录。
+- [x] 4.2 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：`Totals: 34 passed, 0 failed (34 items)`；`validate fix-harness-bracket-link-dec12 --strict`：`Change 'fix-harness-bracket-link-dec12' is valid`。
+- [x] 4.3 `scripts/gate.sh quick`（非沙箱，代码 tip `63f0a356`，日志 `gate-quick2.log`）：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0。
+  首跑（`gate-quick.log`）为 `GATE RESULT: 14/14 PASS（SKIP 1）`，退出码 0：`tsc-visual` 因 `tests/visual` 依赖未装 SKIP（环境，非产品；`pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile` 后复跑 `tsc-visual` 为 PASS）。
 - [x] 4.4 视觉档：未触发。`src/style.css`、`src/preview/**`、`tests/visual/scenes/**` 零改动（AGENTS.md「视觉门禁分层」的触发面），既有 harness 视觉场景的面板输入逐一回扫（2.4）不含方括号文本，`Link` 标准形态 / 裸 URL / 路径的 DOM 与修复前逐节点相同。
 
 ## 5. 收尾
 
-- [ ] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写。
+- [x] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（归档前部分；独立评审、真机 152b、归档后部分由编排方补）。

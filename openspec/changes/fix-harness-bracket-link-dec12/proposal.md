@@ -71,8 +71,8 @@ Alex 2026-12-12 裁决：确定 bug，另立小 change 直接修；节点 1 视�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 待填 | 〔分支 `fix-harness-bracket-link-dec12` 的提交 hash；合并后写 merge hash〕 |
+| implemented | 是（未合并；分支 `fix-harness-bracket-link-dec12`） | 实现 + 属性测试 + 场景 + 文档 `63f0a356`；合并后写 merge hash |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 待填 | 〔`GATE RESULT` 原文行 + 退出码，见 tasks 4.x〕 |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（代码 tip `63f0a356`，`.local/missions/fix-harness-bracket-link-dec12/gate-quick2.log`）；单测 `harness-bracket-link` 12/12，反向必红读数见 tasks 3.2；visual 档不触发（tasks 4.4） |
 | native PASS | 否：待真机 | 场景 152b 由编排方安排，未跑 |
 | archived | 否：待归档 | 无 |
