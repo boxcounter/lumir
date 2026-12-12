@@ -99,8 +99,8 @@ impl UserMessage {
     /// 面板的 user 行只由**用户发送路径**（含 cron 任务的 prompt）入队，压缩换文件后仍留在面板里——
     /// 所以会话被压缩后（内存 input 里只剩摘要）以及无人值守运行（cron 的 prompt 不带交互来源标记）
     /// 从这里取用户消息。编辑器上下文节同样剥掉。
-    pub fn from_panel_row(role: &str, text: &str) -> Option<Self> {
-        if role != "user" {
+    pub fn from_panel_row(role: &str, user_authored: bool, text: &str) -> Option<Self> {
+        if role != "user" || !user_authored {
             return None;
         }
         Self::from_typed_text(super::turn::strip_context_section(text))

@@ -604,7 +604,7 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
     }
 }
 
-/// `days` 数组 → 规范化串（非字符串元素丢弃；规范化交给 `permission_cache::normalize_subject`）。
+/// `days` 数组 → 规范化串（非字符串元素丢弃；空白由调用方的主体串归一）。
 fn join_days(items: &[serde_json::Value]) -> String {
     items
         .iter()

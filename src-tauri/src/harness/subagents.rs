@@ -1279,6 +1279,7 @@ pub(crate) fn insert_notice_message(session: &mut Session, text: &str, batch: Op
         reasoning: None,
         decision: None,
         review: None,
+        user_authored: false,
         ts: jsonl::unix_secs_now(),
     });
 }
@@ -2555,8 +2556,6 @@ pub(crate) struct ChildContext {
     scope: VaultScope,
     parent_token: u64,
     config: HarnessConfig,
-    /// 本次运行的审查拒绝计数器（熔断；一次子运行段 = 一个回合）。
-    review_breaker: super::review::DenialTracker,
     run_id: String,
     segment: u32,
     agent_name: String,
@@ -2609,7 +2608,6 @@ impl ChildContext {
             scope: hub.inner.scope.clone(),
             parent_token,
             config: hub.config(),
-            review_breaker: super::review::DenialTracker::new(),
             run_id: seed.run_id.clone(),
             segment: seed.segment,
             agent_name: seed.definition.name.clone(),
@@ -2846,12 +2844,35 @@ impl RunContext for ChildContext {
             .unwrap_or_default()
     }
 
-    fn run_review(&mut self, input: &super::review::ReviewInput) -> super::review_gate::ReviewRun {
-        super::review_gate::call_review(&self.runtime, &self.scope, &self.config, input)
+    fn run_review(
+        &mut self,
+        input: &super::review::ReviewInput,
+    ) -> Option<super::review_gate::ReviewRun> {
+        let rx = super::review_gate::spawn_review(
+            self.runtime.clone(),
+            self.scope.clone(),
+            self.config.clone(),
+            input.clone(),
+        );
+        super::review_gate::wait_review(&rx, &|| RunContext::aborted(self))
     }
 
-    fn review_breaker(&mut self) -> &mut super::review::DenialTracker {
-        &mut self.review_breaker
+    /// 熔断计数器在**父会话**上：父回合与它派出的子运行合并计数（spec「同一回合内」）。
+    fn review_record(
+        &mut self,
+        decision: super::review::Decision,
+    ) -> Option<super::review::BreakerTrip> {
+        self.runtime
+            .with_session(&self.scope, |parent| parent.review_record(decision))
+            .ok()
+            .flatten()
+    }
+
+    fn review_tripped(&mut self) -> Option<super::review::BreakerTrip> {
+        self.runtime
+            .with_session(&self.scope, |parent| parent.review_tripped())
+            .ok()
+            .flatten()
     }
 
     fn approval(
@@ -3946,6 +3967,7 @@ mod tests {
                     reasoning: None,
                     decision: None,
                     review: None,
+                    user_authored: false,
                     ts: 0,
                 });
             })
@@ -4057,6 +4079,36 @@ mod tests {
             .snapshot(&f.scope, &f.config)
             .pending_approvals
             .is_empty());
+    }
+
+    /// 熔断按「同一回合」合并计数（评审 review-c-r1 P3-6）：父回合已有 2 次拒绝，子运行再被拒 1 次即触发熔断——
+    /// 计数器在父会话上，不是每个子运行各建一个。
+    #[test]
+    fn subrun_review_denials_count_toward_the_parents_turn_breaker() {
+        let deny = r#"[{"text":"{\"decision\":\"deny\",\"rationale\":\"没授权。\"}"}]"#;
+        let f = Fixture::new("child-breaker", &deleter_script(deny), |_| {});
+        deleter(&f);
+        seed_parent_user_message(&f, "整理一下");
+        f.runtime
+            .with_session(&f.scope, |parent| {
+                use super::super::review::Decision;
+                assert!(parent.review_record(Decision::Deny).is_none());
+                assert!(parent.review_record(Decision::Deny).is_none());
+            })
+            .unwrap();
+        let _ = f.run_task(args("deleter", "删掉 a.md"));
+        let tripped = f
+            .runtime
+            .with_session(&f.scope, |parent| parent.review_tripped())
+            .unwrap();
+        assert!(
+            matches!(
+                tripped,
+                Some(super::super::review::BreakerTrip::Consecutive { count: 3 })
+            ),
+            "{tripped:?}"
+        );
+        assert!(f.scope.root.join("a.md").exists(), "被拒的删除没有执行");
     }
 
     /// 子运行里 `ask` 档的越界动作透传到父会话（已有用例覆盖）；无人值守父会话下按拒绝，不中止：

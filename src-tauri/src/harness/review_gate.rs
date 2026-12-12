@@ -30,6 +30,11 @@ use super::{llm, Runtime, VaultScope};
 pub(crate) static CAPTURED_REQUESTS: std::sync::Mutex<Vec<String>> =
     std::sync::Mutex::new(Vec::new());
 
+/// 测试专用：审查调用返回之前按 vault id 触发的钩子（让「审查放行之后、执行之前用户按了停止」这个窗口可确定地复现）。
+#[cfg(test)]
+pub(crate) static AFTER_REVIEW_HOOKS: std::sync::Mutex<Vec<(String, Box<dyn Fn() + Send>)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// 一次审查调用的结果与读数。
 #[derive(Debug, Clone)]
 pub struct ReviewRun {
@@ -73,7 +78,11 @@ pub fn user_messages_of_session(session: &Session) -> Vec<UserMessage> {
         .panel()
         .iter()
         .filter_map(|row| {
-            UserMessage::from_panel_row(&row.role, row.text.as_deref().unwrap_or_default())
+            UserMessage::from_panel_row(
+                &row.role,
+                row.user_authored,
+                row.text.as_deref().unwrap_or_default(),
+            )
         })
         .collect()
 }
@@ -121,6 +130,54 @@ pub fn pending_action(
         &vault_name_of(root),
         rule,
     )
+}
+
+/// 在独立线程里发起审查调用，调用方用 [`wait_review`] 等结果并同时盯着「本轮是否已停止」（评审 review-c-r1 P2-3：
+/// 审查调用最长 30 秒，期间用户按「停止」必须能打断等待）。线程在 HTTP 超时内自行结束；接收端被丢弃后它的结果被丢掉。
+pub fn spawn_review(
+    runtime: Runtime,
+    scope: VaultScope,
+    config: HarnessConfig,
+    input: ReviewInput,
+) -> std::sync::mpsc::Receiver<ReviewRun> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("lumir-harness-review".into())
+        .spawn(move || {
+            let run = call_review(&runtime, &scope, &config, &input);
+            #[cfg(test)]
+            for (vault_id, hook) in AFTER_REVIEW_HOOKS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+            {
+                if *vault_id == scope.vault_id {
+                    hook();
+                }
+            }
+            let _ = tx.send(run);
+        })
+        .ok();
+    rx
+}
+
+/// 等审查结果；`aborted()` 为真（用户停止 / 子运行被停止）⇒ 返回 `None`，调用方按「未执行」回送。
+/// 线程没起来 / 意外断开也是 `None`（调用方按审查出错之外的「未执行」处理，不放行）。
+pub fn wait_review(
+    rx: &std::sync::mpsc::Receiver<ReviewRun>,
+    aborted: &dyn Fn() -> bool,
+) -> Option<ReviewRun> {
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(run) => return Some(run),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if aborted() {
+                    return None;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
 }
 
 /// 发起一次审查调用（锁外 HTTP；会话锁只在取 / 推进 mock 游标时短暂持有）。client 装配失败按审查出错。

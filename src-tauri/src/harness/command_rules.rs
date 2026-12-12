@@ -125,7 +125,7 @@ pub fn pattern_matches(pattern: &str, subject: &str) -> bool {
     }
 }
 
-/// 把 argv 展开成候选列表（argv 自己 + 包装器里的被包装命令 / 脚本各段）。
+/// 把 argv 展开成候选列表（argv 自己 + 透明前缀剥掉后的命令 + 包装器里的被包装命令 / 脚本各段）。
 fn expand(
     argv: &[String],
     depth: u32,
@@ -146,11 +146,26 @@ fn expand(
     if depth >= MAX_DEPTH {
         if UNPACK_WRAPPERS.contains(&name.as_str())
             || DANGEROUS_WRAPPERS.contains(&name.as_str())
-            || matches!(name.as_str(), "sudo" | "xargs" | "find")
+            || is_transparent_prefix(command)
+            || matches!(name.as_str(), "xargs" | "find")
         {
             *unsegmentable = true;
         }
         return;
+    }
+    // 透明前缀（`env` / `nohup` / `timeout` / 行首 `VAR=val` / …）：剥掉后按被包装命令继续匹配，
+    // 否则加一个前缀就能绕过必审清单（评审 review-c-r1 P2-1）。原命令也留在候选里（`sudo` 条目靠它命中）。
+    match strip_transparent_prefix(argv) {
+        Strip::NotPrefix => {}
+        Strip::Nothing => return,
+        Strip::Opaque => {
+            *unsegmentable = true;
+            return;
+        }
+        Strip::Stripped(rest) => {
+            expand(&rest, depth + 1, shell_depth, out, unsegmentable);
+            return;
+        }
     }
     if UNPACK_WRAPPERS.contains(&name.as_str()) {
         let Some(script) = unpackable_script(&name, args) else {
@@ -162,7 +177,7 @@ fn expand(
             *unsegmentable = true;
             return;
         }
-        match split_linear_script(script) {
+        match split_review_script(script) {
             Some(commands) if !commands.is_empty() && commands.len() <= UNPACK_MAX_COMMANDS => {
                 for sub in &commands {
                     expand(sub, depth + 1, shell_depth + 1, out, unsegmentable);
@@ -173,17 +188,16 @@ fn expand(
         return;
     }
     if DANGEROUS_WRAPPERS.contains(&name.as_str()) {
-        // fish / csh / ksh / cmd / powershell / pwsh / osascript / eval / exec：不解包。
+        // fish / csh / ksh / cmd / powershell / pwsh / osascript / eval：不解包。
+        *unsegmentable = true;
+        return;
+    }
+    // 内联代码解释器（`python3 -c` / `node -e` / …）：代码在参数里，不可静态切段 ⇒ 整条送审。
+    if inline_code_interpreter(&name, args) {
         *unsegmentable = true;
         return;
     }
     match name.as_str() {
-        "sudo" => {
-            // 展开被包装命令：默认清单与 vault 规则都按被包装命令判；取不出时由 sudo 条目本身命中。
-            if let Some(wrapped) = extract_wrapped_command(args, &SUDO_VALUE_FLAGS) {
-                expand(&wrapped, depth + 1, shell_depth, out, unsegmentable);
-            }
-        }
         "xargs" => match extract_wrapped_command(args, &XARGS_VALUE_FLAGS) {
             Some(wrapped) => expand(&wrapped, depth + 1, shell_depth, out, unsegmentable),
             None => *unsegmentable = true,
@@ -191,6 +205,326 @@ fn expand(
         "find" => expand_find_exec(args, depth, shell_depth, out, unsegmentable),
         _ => {}
     }
+}
+
+// ---------------------------------------------------------------------------
+// 透明前缀（评审 review-c-r1 P2-1）
+// ---------------------------------------------------------------------------
+
+enum Strip {
+    /// 不是前缀。
+    NotPrefix,
+    /// 是前缀，剥掉后的命令。
+    Stripped(Vec<String>),
+    /// 是前缀但后面没有被包装的命令（`env` 只打印环境、`nohup` 缺参数……）：没有可匹配的内容。
+    Nothing,
+    /// 是前缀但形态看不懂（`env -S`、未知选项……）：宁可整条送审。
+    Opaque,
+}
+
+/// 行首 `NAME=value` 赋值词（POSIX 变量名）。
+fn is_assignment(word: &str) -> bool {
+    let Some((name, _)) = word.split_once('=') else {
+        return false;
+    };
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+}
+
+const PREFIX_NAMES: [&str; 10] = [
+    "env",
+    "nohup",
+    "timeout",
+    "nice",
+    "time",
+    "command",
+    "exec",
+    "stdbuf",
+    "caffeinate",
+    "arch",
+];
+
+fn is_transparent_prefix(command: &str) -> bool {
+    is_assignment(command)
+        || PREFIX_NAMES.contains(&command_basename(command).as_str())
+        || command_basename(command) == "sudo"
+}
+
+/// 跳过选项，返回第一个非选项下标。`value_flags` 是**独立取值**的选项（值在下一个词）；`flags` 是无值选项；
+/// 选项 `--x=value` / `-xVALUE`（以 `value_flags` 的短形态开头）按整词跳过。遇到未知选项返回 `None`。
+fn skip_options(args: &[String], flags: &[&str], value_flags: &[&str]) -> Option<usize> {
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        if arg == "--" {
+            return Some(index + 1);
+        }
+        if !arg.starts_with('-') || arg == "-" {
+            return Some(index);
+        }
+        if flags.contains(&arg) {
+            index += 1;
+        } else if value_flags.contains(&arg) {
+            index += 2;
+        } else if arg.starts_with("--") && arg.contains('=') {
+            index += 1;
+        } else if value_flags
+            .iter()
+            .any(|flag| flag.len() == 2 && !flag.starts_with("--") && arg.starts_with(flag))
+        {
+            // `-sKILL` / `-n10` 这类取值紧贴短选项的写法。
+            index += 1;
+        } else {
+            return None;
+        }
+    }
+    Some(index)
+}
+
+fn strip_transparent_prefix(argv: &[String]) -> Strip {
+    let Some(first) = argv.first() else {
+        return Strip::Nothing;
+    };
+    let rest_from = |index: usize| -> Strip {
+        if index >= argv.len() {
+            Strip::Nothing
+        } else {
+            Strip::Stripped(argv[index..].to_vec())
+        }
+    };
+    if is_assignment(first) {
+        return rest_from(1);
+    }
+    let args = &argv[1..];
+    match command_basename(first).as_str() {
+        "env" => {
+            let mut index = 0;
+            // env 自己的选项。
+            loop {
+                let Some(arg) = args.get(index).map(String::as_str) else {
+                    return Strip::Nothing;
+                };
+                match arg {
+                    "--" => {
+                        index += 1;
+                        break;
+                    }
+                    "-i" | "-0" | "-v" | "--ignore-environment" | "--null" | "--debug" => {
+                        index += 1
+                    }
+                    "-u" | "--unset" | "-C" | "--chdir" | "-P" => index += 2,
+                    _ if arg.starts_with("--unset=") || arg.starts_with("--chdir=") => index += 1,
+                    _ if arg.starts_with("-S")
+                        || arg == "--split-string"
+                        || arg.starts_with("--split-string=") =>
+                    {
+                        return Strip::Opaque
+                    }
+                    _ if arg.starts_with('-') && arg.len() > 1 => return Strip::Opaque,
+                    _ => break,
+                }
+            }
+            while args.get(index).is_some_and(|word| is_assignment(word)) {
+                index += 1;
+            }
+            rest_from(index + 1)
+        }
+        "nohup" => match skip_options(args, &[], &[]) {
+            Some(index) => rest_from(index + 1),
+            None => Strip::Opaque,
+        },
+        "timeout" => {
+            let flags = ["--foreground", "--preserve-status", "-v", "--verbose"];
+            let values = ["-s", "--signal", "-k", "--kill-after"];
+            match skip_options(args, &flags, &values) {
+                // 下一个词是时长，再下一个才是命令。
+                Some(index) => rest_from(index + 2),
+                None => Strip::Opaque,
+            }
+        }
+        "nice" => {
+            // `nice -n 10 cmd` / `nice -10 cmd` / `nice --adjustment=10 cmd`
+            let mut index = 0;
+            if let Some(arg) = args.first() {
+                if arg == "-n" || arg == "--adjustment" {
+                    index = 2;
+                } else if arg.starts_with("-n") || arg.starts_with("--adjustment=") {
+                    index = 1;
+                } else if arg.len() > 1
+                    && arg.starts_with('-')
+                    && arg[1..].chars().all(|c| c.is_ascii_digit())
+                {
+                    index = 1;
+                }
+            }
+            rest_from(index + 1)
+        }
+        "time" => match skip_options(args, &["-p", "-l", "-h", "-a", "-v"], &["-o", "-f"]) {
+            Some(index) => rest_from(index + 1),
+            None => Strip::Opaque,
+        },
+        "command" => {
+            if args
+                .iter()
+                .take_while(|a| a.starts_with('-'))
+                .any(|a| a == "-v" || a == "-V")
+            {
+                return Strip::Nothing; // 只查命令，不执行。
+            }
+            match skip_options(args, &["-p"], &[]) {
+                Some(index) => rest_from(index + 1),
+                None => Strip::Opaque,
+            }
+        }
+        "exec" => match skip_options(args, &["-c", "-l"], &["-a"]) {
+            Some(index) => rest_from(index + 1),
+            None => Strip::Opaque,
+        },
+        "sudo" => match extract_wrapped_command(args, &SUDO_VALUE_FLAGS) {
+            Some(wrapped) => Strip::Stripped(wrapped),
+            None => Strip::Nothing,
+        },
+        "stdbuf" => {
+            match skip_options(
+                args,
+                &[],
+                &["-i", "-o", "-e", "--input", "--output", "--error"],
+            ) {
+                Some(index) => rest_from(index + 1),
+                None => Strip::Opaque,
+            }
+        }
+        "caffeinate" => match skip_options(args, &["-d", "-i", "-m", "-s", "-u"], &["-t", "-w"]) {
+            Some(index) => rest_from(index + 1),
+            None => Strip::Opaque,
+        },
+        "arch" => match skip_options(
+            args,
+            &["-arm64", "-x86_64", "-i386", "-x86_64h", "-c"],
+            &["-e"],
+        ) {
+            Some(index) => rest_from(index + 1),
+            None => Strip::Opaque,
+        },
+        _ => Strip::NotPrefix,
+    }
+}
+
+/// 内联代码解释器：代码就在参数里（`python3 -c "…"` / `node -e` / `perl -e` / `ruby -e` / `deno eval` …）。
+fn inline_code_interpreter(name: &str, args: &[String]) -> bool {
+    let is_python = name == "python"
+        || name == "pythonw"
+        || (name.starts_with("python")
+            && name[6..].chars().all(|c| c.is_ascii_digit() || c == '.'));
+    // 扫描脚本名之前的选项：命中任一标记 ⇒ 内联。
+    let scan = |inline: &dyn Fn(&str) -> Option<bool>| -> bool {
+        let mut index = 0;
+        while let Some(arg) = args.get(index) {
+            if !arg.starts_with('-') || arg == "-" {
+                return false; // 脚本名 / 模块名：到此为止。
+            }
+            match inline(arg) {
+                Some(true) => return true,
+                Some(false) => return false,
+                None => {}
+            }
+            index += 1;
+        }
+        false
+    };
+    if is_python {
+        return scan(&|arg| {
+            if arg.starts_with("--") {
+                return None;
+            }
+            for ch in arg[1..].chars() {
+                match ch {
+                    'c' => return Some(true),
+                    'm' => return Some(false), // `-m module`：运行模块，不是内联代码。
+                    _ => {}
+                }
+            }
+            None
+        });
+    }
+    match name {
+        "node" | "nodejs" | "bun" => scan(&|arg| {
+            if arg.starts_with("--") {
+                return (arg == "--eval"
+                    || arg.starts_with("--eval=")
+                    || arg == "--print"
+                    || arg.starts_with("--print="))
+                .then_some(true);
+            }
+            arg[1..]
+                .chars()
+                .any(|c| c == 'e' || c == 'p')
+                .then_some(true)
+        }),
+        "perl" => scan(&|arg| {
+            if arg.starts_with("--") {
+                return None;
+            }
+            arg[1..]
+                .chars()
+                .any(|c| c == 'e' || c == 'E')
+                .then_some(true)
+        }),
+        "ruby" | "php" | "lua" | "osascript" => {
+            let marker = match name {
+                "php" => 'r',
+                _ => 'e',
+            };
+            scan(&|arg| {
+                if arg.starts_with("--") {
+                    return None;
+                }
+                arg[1..].chars().any(|c| c == marker).then_some(true)
+            })
+        }
+        "deno" => args
+            .iter()
+            .find(|a| !a.starts_with('-'))
+            .is_some_and(|a| a == "eval"),
+        _ => false,
+    }
+}
+
+/// 把 shell 脚本切成命令段（评审 review-c-r1 P3-1，对齐 spec「必审命令规则」）：先按**引号外的换行**切成行
+///（引号内的换行、反斜杠续行、here-doc 都让整条无法切段），再对每行按 `;` `&&` `||` `|` 切段。
+/// 空行与整行注释跳过。任何一行切不出 ⇒ `None`（整条按 review）。
+fn split_review_script(script: &str) -> Option<Vec<Vec<String>>> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in script.chars() {
+        match (quote, ch) {
+            (None, '\n') => lines.push(std::mem::take(&mut current)),
+            (None, '\'' | '"') => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            (Some(q), c) if c == q => {
+                quote = None;
+                current.push(c);
+            }
+            (_, c) => current.push(c),
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    lines.push(current);
+    let mut commands = Vec::new();
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        commands.extend(split_linear_script(trimmed)?);
+    }
+    Some(commands)
 }
 
 /// find 的 `-exec` / `-execdir` / `-ok` / `-okdir` 子句：命令到 `;` / `\;` / `+` 终止符为止；取不完整按无法切段。
@@ -259,9 +593,8 @@ pub fn default_review_hit(argv: &[String]) -> Option<String> {
         }
         // sudo 按被包装命令判（`sudo rm` 命中 rm、`sudo ls` 不命中）；取不出被包装命令的裸 sudo 命中 sudo 条目本身
         // （spec「间接调用包装器递归」：宁多问勿漏拦）。
-        "sudo" => extract_wrapped_command(args, &SUDO_VALUE_FLAGS)
-            .is_none()
-            .then(|| "sudo".to_string()),
+        // design §4：`sudo` 无条件必审（被包装命令另按各自规则匹配，两者取并）。
+        "sudo" => hit("sudo"),
         n if n == "mkfs" || n.starts_with("mkfs.") => hit("mkfs"),
         "diskutil" => args
             .iter()
@@ -321,10 +654,16 @@ fn git_hit(args: &[String]) -> Option<String> {
             .iter()
             .any(|arg| arg == "--hard")
             .then(|| "git reset --hard".to_string()),
-        "branch" => rest
-            .iter()
-            .any(|arg| cluster_has(arg, &['D']))
-            .then(|| "git branch -D".to_string()),
+        // 强删分支：`-D`、`--delete --force`、`-d -f`、`-df`（删除标志与强制标志同时在场）。
+        "branch" => {
+            let force = rest
+                .iter()
+                .any(|arg| arg == "--force" || cluster_has(arg, &['f', 'D']));
+            let delete = rest
+                .iter()
+                .any(|arg| arg == "--delete" || cluster_has(arg, &['d', 'D']));
+            (force && delete).then(|| "git branch -D".to_string())
+        }
         "stash" => match rest.first().map(String::as_str) {
             Some("drop") => Some("git stash drop".to_string()),
             Some("clear") => Some("git stash clear".to_string()),
@@ -334,8 +673,13 @@ fn git_hit(args: &[String]) -> Option<String> {
     }
 }
 
-/// curl：带请求体 / 上传的形态，或 `-X` 为写方法。
+/// curl：带请求体 / 上传的形态，或请求方法为写方法。短选项簇逐字符读（`-sX DELETE`、`-XPOST`、`-sd x`）：
+/// 遇到取值的短选项（`-o` `-H` `-u` …）后簇里剩下的字符是它的值，不再当选项读。
 fn curl_hit(args: &[String]) -> Option<String> {
+    const VALUE_SHORT: [char; 21] = [
+        'o', 'H', 'u', 'A', 'e', 'm', 'K', 'w', 'x', 'y', 'Y', 'z', 'E', 'c', 'b', 'C', 'D', 't',
+        'r', 'Q', 'U',
+    ];
     let label = || Some("curl（上传 / 写请求）".to_string());
     let write_method = |method: &str| {
         matches!(
@@ -349,29 +693,46 @@ fn curl_hit(args: &[String]) -> Option<String> {
         if arg == "--" {
             break;
         }
-        if arg.starts_with("--data")
-            || arg.starts_with("--form")
-            || arg == "--upload-file"
-            || arg.starts_with("--upload-file=")
-            || arg == "--json"
-            || arg.starts_with("--json=")
-        {
-            return label();
-        }
-        if arg == "--request" || arg == "-X" {
-            if args.get(index + 1).is_some_and(|m| write_method(m)) {
+        if let Some(long) = arg.strip_prefix("--") {
+            if long.starts_with("data")
+                || long.starts_with("form")
+                || long == "upload-file"
+                || long.starts_with("upload-file=")
+                || long == "json"
+                || long.starts_with("json=")
+            {
                 return label();
             }
-        } else if let Some(method) = arg.strip_prefix("--request=") {
-            if write_method(method) {
-                return label();
+            if long == "request" {
+                if args.get(index + 1).is_some_and(|m| write_method(m)) {
+                    return label();
+                }
+            } else if let Some(method) = long.strip_prefix("request=") {
+                if write_method(method) {
+                    return label();
+                }
             }
-        } else if let Some(method) = arg.strip_prefix("-X") {
-            if write_method(method) {
-                return label();
+        } else if let Some(cluster) = arg.strip_prefix('-').filter(|c| !c.is_empty()) {
+            let chars: Vec<char> = cluster.chars().collect();
+            for (position, ch) in chars.iter().enumerate() {
+                match ch {
+                    'd' | 'F' | 'T' => return label(),
+                    'X' => {
+                        let attached: String = chars[position + 1..].iter().collect();
+                        let method = if attached.is_empty() {
+                            args.get(index + 1).map(String::as_str).unwrap_or("")
+                        } else {
+                            attached.as_str()
+                        };
+                        if write_method(method) {
+                            return label();
+                        }
+                        break;
+                    }
+                    c if VALUE_SHORT.contains(c) => break,
+                    _ => {}
+                }
             }
-        } else if cluster_has(arg, &['d', 'F', 'T']) && !arg.starts_with("-X") {
-            return label();
         }
         index += 1;
     }
@@ -414,6 +775,7 @@ mod tests {
             &["sudo"],
             &["sudo", "-u", "root"],
             &["sudo", "rm", "-rf", "x"],
+            &["sudo", "ls", "-la"],
             &["chmod", "-R", "700", "x"],
             &["chown", "-Rv", "me", "x"],
             &["launchctl", "list"],
@@ -429,7 +791,6 @@ mod tests {
             &["ls", "-la"],
             &["chmod", "644", "x"],
             &["diskutil", "list"],
-            &["sudo", "ls", "-la"],
         ] {
             assert!(!reviewed(case), "{case:?} 不应命中");
         }
@@ -538,7 +899,6 @@ mod tests {
             &["bash", "-lc", "echo `date`"],
             &["bash", "-lc", "cat <<EOF\nx\nEOF"],
             &["bash", "-lc", "f() { ls; }; f"],
-            &["bash", "-lc", "ls\nls"],
             &["bash", "script.sh"],
             &["bash", "-x", "-c", "ls"],
             &["bash"],
@@ -564,11 +924,8 @@ mod tests {
         assert!(reviewed(&["xargs", "rm"]));
         assert!(reviewed(&["find", ".", "-exec", "rm", "{}", ";"]));
         assert!(reviewed(&["sudo"]));
-        // 被包装命令只读：sudo / xargs / find -exec 不命中（spec：`sudo ls -la` 在沙箱内直接执行）。
-        assert_eq!(
-            evaluate(&argv(&["sudo", "ls", "-la"]), &[]),
-            CommandVerdict::None
-        );
+        // `sudo` 无条件必审（design §4）：被包装命令只读也一样；xargs / find -exec 按被包装命令判。
+        assert!(reviewed(&["sudo", "ls", "-la"]));
         assert_eq!(
             evaluate(&argv(&["xargs", "-n", "1", "ls"]), &[]),
             CommandVerdict::None
@@ -659,10 +1016,13 @@ mod tests {
             evaluate(&argv(&["sudo"]), &rules),
             CommandVerdict::Review { .. }
         ));
-        // sudo 按被包装命令判：被包装命令被 allow 免掉，整条就免审。
+        // sudo 条目自己无条件命中：被包装命令（git push）被 allow 免掉，整条仍因 sudo 必审，且规则名是 sudo。
         assert_eq!(
             evaluate(&argv(&["sudo", "git", "push"]), &rules),
-            CommandVerdict::None
+            CommandVerdict::Review {
+                rule: Some("sudo".into()),
+                unsegmentable: false
+            }
         );
     }
 
@@ -673,5 +1033,232 @@ mod tests {
             evaluate(&argv(&["/usr/bin/git", "push"]), &rules),
             CommandVerdict::Forbid { .. }
         ));
+    }
+
+    // ---- 评审 review-c-r1 P2-1 / P3-1 / P3-3 ----
+
+    #[test]
+    fn transparent_prefixes_do_not_hide_review_entries() {
+        for case in [
+            &["env", "git", "push"][..],
+            &["env", "-i", "FOO=1", "BAR=2", "git", "push", "origin"],
+            &["env", "-u", "HOME", "git", "push"],
+            &["env", "--", "git", "push"],
+            &["FOO=1", "git", "push"],
+            &["GIT_TRACE=0", "FOO=bar", "rm", "-rf", "x"],
+            &["nohup", "git", "push"],
+            &["timeout", "30", "git", "push"],
+            &["timeout", "-s", "KILL", "-k", "5", "30", "git", "push"],
+            &["timeout", "--signal=KILL", "30s", "rm", "x"],
+            &["nice", "git", "push"],
+            &["nice", "-n", "10", "git", "push"],
+            &["nice", "-10", "git", "push"],
+            &["time", "git", "push"],
+            &["time", "-p", "git", "push"],
+            &["command", "git", "push"],
+            &["exec", "git", "push"],
+            &["exec", "-a", "x", "git", "push"],
+            &["stdbuf", "-oL", "git", "push"],
+            &["stdbuf", "-o", "L", "git", "push"],
+            &["caffeinate", "-i", "git", "push"],
+            &["caffeinate", "-t", "60", "git", "push"],
+            &["arch", "-arm64", "git", "push"],
+            &[
+                "env", "nohup", "timeout", "5", "nice", "-n", "5", "git", "push",
+            ],
+            &["sudo", "-u", "me", "env", "FOO=1", "git", "push"],
+            &["bash", "-lc", "GIT_TRACE=0 git push origin main"],
+            &["bash", "-lc", "env FOO=1 git push"],
+            &["bash", "-lc", "ls && nohup rm -rf /tmp/x"],
+            &["xargs", "env", "git", "push"],
+            &["find", ".", "-exec", "env", "rm", "{}", ";"],
+        ] {
+            assert!(reviewed(case), "{case:?} 应命中（前缀不得绕过必审清单）");
+        }
+        // 对照：前缀后面是只读命令 ⇒ 不命中；`env` 只打印环境 / `command -v` 只查命令 ⇒ 没有被包装命令。
+        for case in [
+            &["env", "FOO=1", "ls"][..],
+            &["nohup", "ls"],
+            &["timeout", "30", "ls", "-la"],
+            &["nice", "-n", "5", "ls"],
+            &["time", "ls"],
+            &["command", "ls"],
+            &["FOO=1", "ls"],
+            &["env"],
+            &["env", "FOO=1"],
+            &["command", "-v", "git"],
+            &["nohup"],
+        ] {
+            assert_eq!(evaluate(&argv(case), &[]), CommandVerdict::None, "{case:?}");
+        }
+        // 形态看不懂的前缀（`env -S`、未知选项）⇒ 整条送审，不是放行。
+        for case in [
+            &["env", "-S", "git push"][..],
+            &["env", "--bogus", "git", "push"],
+            &["timeout", "--bogus", "5", "ls"],
+        ] {
+            assert_eq!(
+                evaluate(&argv(case), &[]),
+                CommandVerdict::Review {
+                    rule: None,
+                    unsegmentable: true
+                },
+                "{case:?}"
+            );
+        }
+        // vault 的 forbid 规则同样看得穿前缀。
+        let forbid = [rule("npm run deploy*", CommandDecision::Forbid)];
+        for case in [
+            &["env", "CI=1", "npm", "run", "deploy"][..],
+            &["nohup", "npm", "run", "deploy:prod"],
+            &["bash", "-lc", "CI=1 npm run deploy"],
+        ] {
+            assert!(
+                matches!(
+                    evaluate(&argv(case), &forbid),
+                    CommandVerdict::Forbid { .. }
+                ),
+                "{case:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn inline_code_interpreters_are_unsegmentable() {
+        for case in [
+            &["python3", "-c", "import os; os.system('git push')"][..],
+            &["python", "-c", "print(1)"],
+            &["python3.12", "-c", "print(1)"],
+            &["python3", "-Bc", "print(1)"],
+            &[
+                "node",
+                "-e",
+                "require('child_process').execSync('git push')",
+            ],
+            &["node", "--eval", "1"],
+            &["node", "-p", "1"],
+            &["node", "-pe", "1"],
+            &["perl", "-e", "system('git push')"],
+            &["perl", "-pe", "s/a/b/"],
+            &["perl", "-E", "say 1"],
+            &["ruby", "-e", "system('git push')"],
+            &["osascript", "-e", "tell application \"Finder\" to quit"],
+            &["deno", "eval", "Deno.exit()"],
+            &["php", "-r", "echo 1;"],
+            &["lua", "-e", "print(1)"],
+            &["env", "FOO=1", "python3", "-c", "1"],
+            &["bash", "-lc", "python3 -c 'print(1)'"],
+        ] {
+            assert_eq!(
+                evaluate(&argv(case), &[]),
+                CommandVerdict::Review {
+                    rule: None,
+                    unsegmentable: true
+                },
+                "{case:?}"
+            );
+        }
+        // 对照：跑脚本文件 / 模块 / 无参不是内联代码。
+        for case in [
+            &["python3", "script.py"][..],
+            &["python3", "-m", "http.server"],
+            &["python3", "--version"],
+            &["node", "build.js", "-e", "x"],
+            &["node", "--version"],
+            &["perl", "script.pl"],
+            &["ruby", "script.rb"],
+            &["deno", "run", "main.ts"],
+        ] {
+            assert_eq!(evaluate(&argv(case), &[]), CommandVerdict::None, "{case:?}");
+        }
+        // vault 的 allow 免不掉「不可切段」。
+        let allow = [rule("python3 *", CommandDecision::Allow)];
+        assert!(matches!(
+            evaluate(&argv(&["python3", "-c", "1"]), &allow),
+            CommandVerdict::Review {
+                unsegmentable: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn curl_short_flag_clusters_and_force_delete_branch_forms_are_recognised() {
+        for case in [
+            &["curl", "-sX", "DELETE", "https://e.test"][..],
+            &["curl", "-sXDELETE", "https://e.test"],
+            &["curl", "-XPOST", "https://e.test"],
+            &["curl", "-fsSLX", "PUT", "https://e.test"],
+            &["curl", "-sd", "a=1", "https://e.test"],
+            &["curl", "-sSF", "f=@x", "https://e.test"],
+            &["curl", "-sT", "x", "https://e.test"],
+            &["curl", "--request", "PATCH", "https://e.test"],
+            &["git", "branch", "--delete", "--force", "old"],
+            &["git", "branch", "-d", "-f", "old"],
+            &["git", "branch", "-df", "old"],
+            &["git", "branch", "-fd", "old"],
+            &["git", "branch", "-D", "old"],
+        ] {
+            assert!(reviewed(case), "{case:?}");
+        }
+        for case in [
+            &["curl", "-sX", "GET", "https://e.test"][..],
+            &["curl", "-sSL", "-o", "out.bin", "https://e.test"],
+            // 取值的短选项吃掉簇里剩下的字符：`-oX` 是输出文件名 X，不是 -X。
+            &["curl", "-oX", "https://e.test"],
+            &["curl", "-H", "X-Y: z", "https://e.test"],
+            &["git", "branch", "-d", "merged"],
+            &["git", "branch", "--delete", "merged"],
+            &["git", "branch", "-f", "name", "HEAD~1"],
+            &["git", "branch", "--list"],
+        ] {
+            assert!(!reviewed(case), "{case:?}");
+        }
+    }
+
+    #[test]
+    fn scripts_are_split_on_newlines_and_unsplittable_lines_stay_whole_review() {
+        // 换行切段（spec「必审命令规则」）：第二行命中 git push。
+        assert_eq!(
+            evaluate(
+                &argv(&["bash", "-lc", "ls -la\ngit add -A\ngit push origin main"]),
+                &[]
+            ),
+            CommandVerdict::Review {
+                rule: Some("git push".into()),
+                unsegmentable: false
+            }
+        );
+        // 空行 / 整行注释跳过；全是只读命令 ⇒ 不命中。
+        assert_eq!(
+            evaluate(
+                &argv(&["bash", "-lc", "# 先看看\nls -la\n\nrg foo docs | head -3\n"]),
+                &[]
+            ),
+            CommandVerdict::None
+        );
+        // 引号内的换行是字面字符，不是命令边界（`echo 'a<LF>b'` 仍是一条 echo）。
+        assert_eq!(
+            evaluate(&argv(&["bash", "-lc", "echo 'a\nb'"]), &[]),
+            CommandVerdict::None
+        );
+        // 换行 + 分号混用。
+        assert!(reviewed(&["bash", "-lc", "ls; ls\nrm -rf /tmp/x"]));
+        // 切不出的行让整条送审：here-doc、引号内换行、反斜杠续行、变量展开、未闭合引号。
+        for script in [
+            "cat <<EOF\nhello\nEOF",
+            "ls \\\n -la",
+            "ls\necho $HOME",
+            "echo 'unterminated\nls",
+        ] {
+            assert_eq!(
+                evaluate(&argv(&["bash", "-lc", script]), &[]),
+                CommandVerdict::Review {
+                    rule: None,
+                    unsegmentable: true
+                },
+                "{script:?}"
+            );
+        }
     }
 }

@@ -2265,7 +2265,7 @@ exit 0
 }
 
 /// wrapper 递归的整合用例（backlog 2026-10-10 Alex 裁决「堵」）：逐个问我档下
-/// `sudo rm` 仍进批准闸（必审清单按被包装命令命中 rm）；`sudo ls` 不误伤（不命中必审规则，沙箱内直接执行）。
+/// `sudo rm` 进批准闸（`sudo` 无条件必审）；full 档下 `sudo ls` 直接执行。
 ///
 /// 用例里的 sudo 一律先命中 PATH 最前的合成替身（M741）：M734 现场是有 TTY 时 `sudo ls`
 /// 真的起了一次提权进程，密码提示把用例拖到 60 秒超时（无 TTY / CI 才绿）。替身不提权、
@@ -2328,7 +2328,8 @@ fn wrapper_recursion_gates_sudo_rm_in_ask_tier() {
     assert_eq!(tool.status.as_deref(), Some("rejected"));
     assert_eq!(tool.decision.as_deref(), Some("rejected"));
 
-    // sudo ls：被包装命令不命中必审规则，任何档都直接执行——不误伤。
+    // `sudo` 无条件必审（design §4），`sudo ls` 在 full 档直接执行；执行的必须是 PATH 上的替身。
+    set_policy(&f, "{\"deny\": [], \"tier\": \"full\"}\n");
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
     let script = r#"{"responses": [

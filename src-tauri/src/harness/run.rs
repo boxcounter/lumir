@@ -287,11 +287,14 @@ pub trait RunContext {
     /// 审查模型的输入来源：本次运行的**用户消息**（见 [`review_gate::user_messages_of_session`]；子运行取父会话）。
     fn review_user_messages(&mut self) -> Vec<review::UserMessage>;
 
-    /// 发起一次审查调用（独立 client；锁外 HTTP）。
-    fn run_review(&mut self, input: &review::ReviewInput) -> review_gate::ReviewRun;
+    /// 发起一次审查调用（独立 client；锁外 HTTP，可被「停止」打断）。`None` = 等待期间本轮已被停止，调用按未执行回送。
+    fn run_review(&mut self, input: &review::ReviewInput) -> Option<review_gate::ReviewRun>;
 
-    /// 本回合 / 本次运行的拒绝计数器（熔断：连续 3 次或最近 50 次里 10 次被拒）。
-    fn review_breaker(&mut self) -> &mut review::DenialTracker;
+    /// 记一次审查结论到**本回合共用的**熔断计数器（连续 3 次或最近 50 次里 10 次被拒）；父回合与子运行合并计数。
+    fn review_record(&mut self, decision: review::Decision) -> Option<review::BreakerTrip>;
+
+    /// 本回合的熔断是否已触发。
+    fn review_tripped(&mut self) -> Option<review::BreakerTrip>;
 
     /// 预算判定（轮次 / token / 时间；交互路径只有轮次）。
     fn budget(&self, rounds: u32) -> BudgetVerdict;
@@ -432,8 +435,6 @@ pub struct SessionContext<'a> {
     /// 本回合运行契约的工具白名单（`RunSpec.tool_policy`）：构造时从 runtime 取一次。
     /// `None` = 交互路径（没有交接契约，暴露完整注册表）。
     tool_policy: Option<ToolPolicy>,
-    /// 本回合的审查拒绝计数器（熔断；每个 `SessionContext` = 一个回合，计数不跨回合）。
-    review_breaker: review::DenialTracker,
     /// 调度工具端口（change add-cron-conversational-registration）：由 `turn::run_turn` 注入，
     /// **只在交互路径**（`tool_policy = None`）对模型可见 / 可执行（[`Self::cron_port`] 的判据）。
     /// 单测直接构造上下文时缺省 `None`。
@@ -527,7 +528,6 @@ impl<'a> SessionContext<'a> {
             catalog,
             hub,
             tool_policy,
-            review_breaker: review::DenialTracker::new(),
             cron: None,
             #[cfg(feature = "acceptance-web")]
             web_port_override: None,
@@ -636,12 +636,28 @@ impl RunContext for SessionContext<'_> {
             .unwrap_or_default()
     }
 
-    fn run_review(&mut self, input: &review::ReviewInput) -> review_gate::ReviewRun {
-        review_gate::call_review(self.runtime, self.scope, self.config, input)
+    fn run_review(&mut self, input: &review::ReviewInput) -> Option<review_gate::ReviewRun> {
+        let rx = review_gate::spawn_review(
+            self.runtime.clone(),
+            self.scope.clone(),
+            self.config.clone(),
+            input.clone(),
+        );
+        review_gate::wait_review(&rx, &|| RunContext::aborted(self))
     }
 
-    fn review_breaker(&mut self) -> &mut review::DenialTracker {
-        &mut self.review_breaker
+    fn review_record(&mut self, decision: review::Decision) -> Option<review::BreakerTrip> {
+        self.runtime
+            .with_session(self.scope, |session| session.review_record(decision))
+            .ok()
+            .flatten()
+    }
+
+    fn review_tripped(&mut self) -> Option<review::BreakerTrip> {
+        self.runtime
+            .with_session(self.scope, |session| session.review_tripped())
+            .ok()
+            .flatten()
     }
 
     fn approval(
@@ -735,6 +751,7 @@ impl RunContext for SessionContext<'_> {
                 reasoning: None,
                 decision: None,
                 review: None,
+                user_authored: false,
                 ts: jsonl::unix_secs_now(),
             });
             session.jsonl().record(&serde_json::json!({
@@ -907,6 +924,7 @@ impl RunContext for SessionContext<'_> {
                 reasoning: None,
                 decision: None,
                 review: None,
+                user_authored: false,
                 ts: jsonl::unix_secs_now(),
             });
             // 文件边界即压缩留痕：压缩事件类（旧 compact kind）已废弃。

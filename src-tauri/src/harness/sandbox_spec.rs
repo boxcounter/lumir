@@ -136,14 +136,16 @@ pub fn escalation_conflict(
         // 不点名其他 vault（vault 之间默认互相不可见，回送给模型的原因也不泄露它们的名字）。
         if path == root.as_path() {
             return Some(if is_current {
-                "它是当前 vault 的根，本来就可写，不需要提权；请只列 vault 之外确需写入的路径".to_string()
+                "它是当前 vault 的根，本来就可写，不需要提权；请只列 vault 之外确需写入的路径"
+                    .to_string()
             } else {
                 "它是另一个已登记 vault 的根：其他 vault 对命令整体不可写，提权不能解除".to_string()
             });
         }
         if root.starts_with(path) {
             return Some(if is_current {
-                "它包含当前 vault：请列出更窄的路径（提权不能一次放开整个包含 vault 的目录）".to_string()
+                "它包含当前 vault：请列出更窄的路径（提权不能一次放开整个包含 vault 的目录）"
+                    .to_string()
             } else {
                 "它包含另一个已登记的 vault：一条提权不能放开其他 vault（含它们的 .lumir 策略目录）；请列出更窄的路径".to_string()
             });

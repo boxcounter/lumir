@@ -921,6 +921,7 @@ impl Runtime {
                 reasoning: None,
                 decision: None,
                 review: None,
+                user_authored: false,
                 ts: jsonl::unix_secs_now(),
             });
         }
@@ -2539,6 +2540,14 @@ fn restored_panel_messages(
     restored_panel_messages_with_users(restored, &origins, approvals, &[]).0
 }
 
+/// 测试入口：只给恢复项、不带时间读数 / 审批 sidecar / 标注（面板行来源标记等断言用）。
+#[cfg(test)]
+pub(crate) fn restored_panel_messages_with_users_for_test(
+    restored: &[serde_json::Value],
+) -> (Vec<session::PanelMessage>, Vec<(usize, usize)>, Vec<usize>) {
+    restored_panel_messages_with_users(restored, &[], &[], &[])
+}
+
 /// [`restored_panel_messages`] 的唯一实现：另返回「input 下标 → 该 user 项在面板里的行下标」
 /// 的映射（change withdraw-restored-user-message-nov27 用它重建恢复件的撤回目标）。
 /// 只有真正产出面板行的 user 项进映射——没有行的项不能当目标（撤回会取空截断点）。
@@ -2619,6 +2628,7 @@ fn restored_panel_messages_with_users(
                     status: status.map(str::to_string),
                     decision,
                     review: None,
+                    user_authored: false,
                     ts: at,
                 });
                 row_input.push(index);
@@ -2648,6 +2658,7 @@ fn restored_panel_messages_with_users(
                             status: None,
                             decision: None,
                             review: None,
+                            user_authored: turn::is_interactive_user_item(item),
                             ts: at,
                         });
                         row_input.push(index);
@@ -2696,6 +2707,7 @@ fn restored_panel_messages_with_users(
                             status,
                             decision: None,
                             review: None,
+                            user_authored: false,
                             ts: at,
                         });
                         row_input.push(index);

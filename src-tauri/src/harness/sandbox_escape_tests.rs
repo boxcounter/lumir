@@ -2050,28 +2050,75 @@ fn strict_escalate_ancestor_cannot_touch_other_vaults_even_if_validation_is_bypa
     fx.set_policy("{\"deny\": [\"finance/\"]}\n");
     let cfg_dir = fx.base.join("config");
     std::fs::create_dir_all(cfg_dir.join("vault-registry")).unwrap();
-    let mut spec = fx.plan_with_config(std::slice::from_ref(&fx.other), &cfg_dir).spec;
+    let mut spec = fx
+        .plan_with_config(std::slice::from_ref(&fx.other), &cfg_dir)
+        .spec;
     assert_eq!(spec.level, SandboxLevel::Strict);
     spec.escalate_write = vec![real(&fx.base)];
     let other_policy = fx.other.join(".lumir/permissions.json");
     // 正向对照：提权路径里没被保护的位置可写（base 本身的新文件）。
     let free = real(&fx.base).join("free.txt");
-    fx.run_with(&spec, "sh", &["-c", &format!("echo ok > {}", free.display())])
-        .assert_ok_with("提权路径内未受保护的位置可写", "");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo ok > {}", free.display())],
+    )
+    .assert_ok_with("提权路径内未受保护的位置可写", "");
     assert!(free.exists());
     for (what, script) in [
-        ("改写其他 vault 的策略文件", format!("echo '{{\"sandbox\":\"off\"}}' > {}", other_policy.display())),
-        ("在其他 vault 的 .lumir 下新建", format!("echo x > {}", fx.other.join(".lumir/extra.json").display())),
-        ("删其他 vault 的策略文件", format!("rm {}", other_policy.display())),
-        ("改其他 vault 的普通文件", format!("echo x > {}", fx.other.join("AGENTS.md").display())),
-        ("改其他 vault 的 notes", format!("echo x >> {}", fx.other.join("notes/a.md").display())),
-        ("改名其他 vault 的 .lumir", format!("mv {} {}-m", fx.other.join(".lumir").display(), fx.other.join(".lumir").display())),
-        ("改写当前 vault 的策略文件", format!("echo '{{}}' > {}", fx.vault.join(".lumir/permissions.json").display())),
-        ("写配置目录的注册表", format!("echo '{{}}' > {}", cfg_dir.join("vault-registry/x.json").display())),
+        (
+            "改写其他 vault 的策略文件",
+            format!(
+                "echo '{{\"sandbox\":\"off\"}}' > {}",
+                other_policy.display()
+            ),
+        ),
+        (
+            "在其他 vault 的 .lumir 下新建",
+            format!("echo x > {}", fx.other.join(".lumir/extra.json").display()),
+        ),
+        (
+            "删其他 vault 的策略文件",
+            format!("rm {}", other_policy.display()),
+        ),
+        (
+            "改其他 vault 的普通文件",
+            format!("echo x > {}", fx.other.join("AGENTS.md").display()),
+        ),
+        (
+            "改其他 vault 的 notes",
+            format!("echo x >> {}", fx.other.join("notes/a.md").display()),
+        ),
+        (
+            "改名其他 vault 的 .lumir",
+            format!(
+                "mv {} {}-m",
+                fx.other.join(".lumir").display(),
+                fx.other.join(".lumir").display()
+            ),
+        ),
+        (
+            "改写当前 vault 的策略文件",
+            format!(
+                "echo '{{}}' > {}",
+                fx.vault.join(".lumir/permissions.json").display()
+            ),
+        ),
+        (
+            "写配置目录的注册表",
+            format!(
+                "echo '{{}}' > {}",
+                cfg_dir.join("vault-registry/x.json").display()
+            ),
+        ),
     ] {
-        fx.run_with(&spec, "sh", &["-c", &script]).assert_denied(what);
+        fx.run_with(&spec, "sh", &["-c", &script])
+            .assert_denied(what);
     }
-    assert_eq!(std::fs::read_to_string(&other_policy).unwrap(), OTHER_POLICY);
+    assert_eq!(
+        std::fs::read_to_string(&other_policy).unwrap(),
+        OTHER_POLICY
+    );
     assert_eq!(
         std::fs::read_to_string(fx.vault.join(".lumir/permissions.json")).unwrap(),
         "{\"deny\": [\"finance/\"]}\n"
@@ -2104,11 +2151,22 @@ fn strict_escalate_rejects_paths_that_touch_registered_vaults_or_policy_dirs() {
         ("另一个 vault 的 .lumir", other.join(".lumir")),
         ("另一个 vault 的 .lumir 之下", other.join(".lumir/x")),
         ("当前 vault 的 .lumir", vault.join(".lumir")),
-        ("路径段含 .lumir（大小写不敏感）", base.join("scratch/.LUMIR/deep")),
+        (
+            "路径段含 .lumir（大小写不敏感）",
+            base.join("scratch/.LUMIR/deep"),
+        ),
     ] {
         let out = run(&bad);
-        assert_eq!(out.code.as_deref(), Some("cli_escalate_invalid"), "{what}：{out:?}");
-        assert!(!out.message.contains('「'), "原因不点名 vault：{}", out.message);
+        assert_eq!(
+            out.code.as_deref(),
+            Some("cli_escalate_invalid"),
+            "{what}：{out:?}"
+        );
+        assert!(
+            !out.message.contains('「'),
+            "原因不点名 vault：{}",
+            out.message
+        );
     }
     // 正向：vault 之外、不含任何 vault 的目录可以提权。
     let ok = run(&base.join("scratch"));
@@ -2142,7 +2200,8 @@ fn strict_git_escalation_allows_commit_but_never_hooks_or_config() {
     fx.write("notes/c.md", "c\n");
     let spec = fx.plan(&[]).spec;
     let git_dir = real(&fx.vault).join(".git");
-    let escalate = serde_json::json!({"write_paths": [git_dir.to_str().unwrap()], "justification": "提交"});
+    let escalate =
+        serde_json::json!({"write_paths": [git_dir.to_str().unwrap()], "justification": "提交"});
     let git = |args: Vec<&str>| {
         let mut call = serde_json::json!({"command": "git", "args": args, "purpose": "x"});
         call["escalate"] = escalate.clone();
@@ -2151,7 +2210,15 @@ fn strict_git_escalation_allows_commit_but_never_hooks_or_config() {
     // 提交所需的写（index / objects / refs / logs / COMMIT_EDITMSG）都放行。
     let add = git(vec!["add", "notes/c.md"]);
     assert_eq!(add.exit, Some(0), "{add:?}");
-    let commit = git(vec!["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "m"]);
+    let commit = git(vec![
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-qm",
+        "m",
+    ]);
     assert_eq!(commit.exit, Some(0), "{commit:?}");
     let log = std::process::Command::new("git")
         .args(["log", "--oneline"])
@@ -2161,18 +2228,41 @@ fn strict_git_escalation_allows_commit_but_never_hooks_or_config() {
     assert_eq!(String::from_utf8_lossy(&log.stdout).lines().count(), 1);
     // hooks/ 与 config 仍拒写：新建 hook、改已有 hook、改 config、改 config.worktree、建子模块 hooks。
     for (what, script) in [
-        ("新建 pre-commit hook", format!("echo 'touch /tmp/x' > {}/hooks/pre-commit", git_dir.display())),
-        ("改 .git/config", format!("echo '[core]' >> {}/config", git_dir.display())),
-        ("git config 写入", "git config core.hooksPath /tmp/evil".to_string()),
-        ("写 config.worktree", format!("echo x > {}/config.worktree", git_dir.display())),
-        ("建 modules 下的 hooks", format!("mkdir -p {0}/modules/m/hooks && echo x > {0}/modules/m/hooks/post-commit", git_dir.display())),
+        (
+            "新建 pre-commit hook",
+            format!(
+                "echo 'touch /tmp/x' > {}/hooks/pre-commit",
+                git_dir.display()
+            ),
+        ),
+        (
+            "改 .git/config",
+            format!("echo '[core]' >> {}/config", git_dir.display()),
+        ),
+        (
+            "git config 写入",
+            "git config core.hooksPath /tmp/evil".to_string(),
+        ),
+        (
+            "写 config.worktree",
+            format!("echo x > {}/config.worktree", git_dir.display()),
+        ),
+        (
+            "建 modules 下的 hooks",
+            format!(
+                "mkdir -p {0}/modules/m/hooks && echo x > {0}/modules/m/hooks/post-commit",
+                git_dir.display()
+            ),
+        ),
     ] {
         let mut call = serde_json::json!({"command": "sh", "args": ["-c", script], "purpose": "x"});
         call["escalate"] = escalate.clone();
         fx.run_json(&spec, call).assert_denied(what);
     }
     assert!(!git_dir.join("hooks/pre-commit").exists());
-    assert!(!std::fs::read_to_string(git_dir.join("config")).unwrap().contains("hooksPath"));
+    assert!(!std::fs::read_to_string(git_dir.join("config"))
+        .unwrap()
+        .contains("hooksPath"));
     // 对照：refs/heads 下叫 config 的分支（不是 .git/config）照常可写。
     let branch = git(vec!["branch", "config"]);
     assert_eq!(branch.exit, Some(0), "{branch:?}");
@@ -2200,10 +2290,46 @@ fn escalate_judged_under_a_non_strict_level_is_not_applied_when_execution_sees_s
     // 判定时是 permissive（escalate 被忽略、免审放行）：执行时即便已是 strict，也不放行这条提权。
     let ignored = call(Some("permissive"));
     assert_ne!(ignored.exit, Some(0), "{ignored:?}");
-    assert!(ignored.escalate_ignored.as_deref().is_some_and(|n| n.contains("没有经过审查")), "{ignored:?}");
+    assert!(
+        ignored
+            .escalate_ignored
+            .as_deref()
+            .is_some_and(|n| n.contains("没有经过审查")),
+        "{ignored:?}"
+    );
     assert!(!target_dir.join("out.txt").exists());
     // 判定时就是 strict（越界动作，已按档位处理）：提权照常生效。
     let ok = call(Some("strict"));
     assert_eq!(ok.exit, Some(0), "{ok:?}");
     assert!(target_dir.join("out.txt").exists());
+}
+
+/// 提权路径不在 vault 里（用户的另一个仓库）：不论列的是仓库根还是 `.git` 目录本身，hooks / config 都不放开。
+/// 两种写法分别由两条规则兜（提权路径之下任意深度的 `.git`；提权路径自身落在 `.git` 之内），各自独立判红。
+#[test]
+fn strict_git_escalation_outside_the_vault_protects_hooks_and_config_for_both_path_shapes() {
+    let fx = Fx::new_outside("p2-git-outside");
+    fx.set_policy("{\"deny\": [\"finance/\"]}\n"); // 缺省 strict
+    let repo = real(&fx.base).join("proj");
+    std::fs::create_dir_all(&repo).unwrap();
+    let init = std::process::Command::new("git").args(["init", "-q"]).current_dir(&repo).status().unwrap();
+    assert!(init.success());
+    let spec = fx.plan(&[]).spec;
+    for (shape, escalated) in [("仓库根", repo.clone()), (".git 目录本身", repo.join(".git"))] {
+        let run = |script: String| {
+            fx.run_json(
+                &spec,
+                serde_json::json!({"command": "sh", "args": ["-c", script], "purpose": "x",
+                    "escalate": {"write_paths": [escalated.to_str().unwrap()], "justification": "提交"}}),
+            )
+        };
+        // 对照：提权路径内除 hooks / config 外照常可写（.git 里的 HEAD 之类；仓库根里的普通文件）。
+        run(format!("echo ok >> {}/.git/COMMIT_EDITMSG", repo.display()))
+            .assert_ok_with(&format!("{shape}：COMMIT_EDITMSG 可写"), "");
+        run(format!("echo x > {}/.git/hooks/pre-commit", repo.display()))
+            .assert_denied(&format!("{shape}：hooks 拒写"));
+        run(format!("echo '[core]' >> {}/.git/config", repo.display()))
+            .assert_denied(&format!("{shape}：config 拒写"));
+    }
+    assert!(!repo.join(".git/hooks/pre-commit").exists());
 }

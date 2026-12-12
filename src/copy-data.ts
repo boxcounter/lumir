@@ -3449,27 +3449,27 @@ const COPY_TABLE = {
     en: "A deny only protects the path itself: copies already in git history, backups or synced folders stay readable and need separate handling",
   },
   // -------------------------------------------------------------------------
-  // 审批档位 / 沙箱级别写入口的后端错误码（change replace-permission-modes-with-review-tiers-dec12，D1251–D1255；
-  // 本 change 的后端 worker 取四条错误码与一条装载期诊断，D1256 起留给界面 worker）
+  // 审批档位 / 沙箱级别写入口的后端错误码（change replace-permission-modes-with-review-tiers-dec12，D1301–D1305；
+  // 本 change 的后端 worker 取四条错误码与一条装载期诊断，D1255–D1300 留给界面 worker；D1251–D1254 留空）
   // -------------------------------------------------------------------------
-  D1251: {
+  D1301: {
     zh: "权限策略文件刚被改动，本次切换没有写入；请再试一次。",
     en: "The permission policy file was just changed, so this switch was not written. Try again.",
   },
-  D1252: {
+  D1302: {
     zh: "写入权限策略文件失败：{reason}",
     en: "Could not write the permission policy file: {reason}",
   },
-  D1253: {
+  D1303: {
     zh: "审批档位「{tier}」无效（可选：review / ask / full）。",
     en: "Approval tier “{tier}” is not valid (choose review / ask / full).",
   },
-  D1254: {
+  D1304: {
     zh: "沙箱级别「{sandbox}」无效（可选：strict / permissive / off）。",
     en: "Sandbox level “{sandbox}” is not valid (choose strict / permissive / off).",
   },
   // 装载期诊断（无 params 通道，模板不带占位）：origin 例外清单里有无法识别的项。
-  D1255: {
+  D1305: {
     zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
     en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
   },
@@ -3624,11 +3624,11 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   policy_invalid: "D1236",
   policy_denied_path: "D1237",
   policy_file_protected: "D1238",
-  policy_changed_concurrently: "D1251",
-  policy_write_failed: "D1252",
-  harness_tier_invalid: "D1253",
-  harness_sandbox_invalid: "D1254",
-  harness_origin_deny_invalid: "D1255",
+  policy_changed_concurrently: "D1301",
+  policy_write_failed: "D1302",
+  harness_tier_invalid: "D1303",
+  harness_sandbox_invalid: "D1304",
+  harness_origin_deny_invalid: "D1305",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",

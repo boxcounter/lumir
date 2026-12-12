@@ -33,6 +33,7 @@ fn panel(role: &str, text: &str) -> session::PanelMessage {
         status: None,
         decision: None,
         review: None,
+        user_authored: false,
         ts: jsonl::unix_secs_now(),
     }
 }
