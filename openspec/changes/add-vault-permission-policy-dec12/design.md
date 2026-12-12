@@ -40,7 +40,7 @@ ADR 0011 的改动面横跨 harness、harness-subagents、cron、settings、keym
 
 - 模式相对 vault 根，`/` 分隔：`*` 匹配段内任意字符，`**` 跨段；以 `/` 结尾或不含通配且指向目录的条目覆盖整个子树。
 - 匹配对象是 canonicalize 之后的 vault 相对路径，大小写不敏感（APFS 默认大小写折叠，`src-tauri/src/fs_io.rs:1006-1012` 已按此处理写侧）。符号链接按解析后的目标判定：vault 内一个链接指向 deny 路径，同样不可读。
-- 判定入口只有一个函数（`policy::is_denied(root, canonical_rel)`）。所有调用点都经它，MUST NOT 各自实现匹配。
+- 匹配语义只有一个实现（`policy::Policy::matches(rel, is_dir)`）。所有调用点都经它，MUST NOT 各自实现匹配；路径折回 vault 相对串（canonicalize、符号链接、大小写、尚不存在的目标）只在 `policy::path_denied` / `rel_denied` / `entry_denied` 三个汇聚函数里做一次，调用点只选其一。
 
 ## 3. deny 的接入点
 
@@ -95,6 +95,6 @@ ADR 0011 的改动面横跨 harness、harness-subagents、cron、settings、keym
 
 ## 6. 验证
 
-- 单测：`policy::is_denied` 的匹配表（通配、子树、大小写变体、符号链接指向 deny 目标）；每个接入点一条「deny 命中 → 与不存在同形态」的用例；`vault_list` / `vault_search` 结果过滤；四处裸读；策略文件非法的 fail-closed；`permissions_update` 的校验、并发写冲突与原子写。
+- 单测：`policy::Policy::matches` 的匹配表（通配、子树、大小写变体、符号链接指向 deny 目标）；每个接入点一条「deny 命中 → 与不存在同形态」的用例；`vault_list` / `vault_search` 结果过滤；四处裸读；策略文件非法的 fail-closed；`permissions_update` 的校验、并发写冲突与原子写。
 - 真机验收场景（合成 vault `/tmp/lumir-m102-acceptance`）：deny 一个目录后让模型读其中文件，回送不存在、面板无内容泄露；经对话请求新增 deny，批准卡出现且要素齐全，采纳后文件内容改变、下一次读取即被拦。
 - 回扫既有验收场景：本环不改既有闸语义（只新增），预计无过期期望；仍逐条核对 `vault_list` / `vault_search` 相关场景的结果数断言。
