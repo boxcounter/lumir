@@ -46,6 +46,16 @@
 - [x] 6.1 列出含列表的 PNG 基线 spec（至少 `render-codeblock.spec.ts`、`render-quote-list.spec.ts`、`markdown-combo.spec.ts`、`typography.spec.ts`、`app-main.spec.ts`，以 `rg` 与 design §5.5 的扫描脚本补全），逐个跑 `scripts/visual/run.sh --stale-check <spec>`，记录退出码。预期零差异（标准缩进逐值相同）；非零退出逐张看差异图并归因，**不得 `--update`**，差异截图交 Alex 过目（基线更新是人肉裁决点）。实测 18 个 PNG 基线 spec 的零容差只读比对：实现构建 `23 failed / 191 passed`，同机修订前（master 的 `lists.ts` / `theme.ts`）构建同样 `23 failed / 191 passed`，失败集合逐条相同、69 条像素差读数逐条相同（`visual-stale-check-r1.log` vs `visual-stale-check-master.log`）——这 23 条是本机零容差下的既有漂移，与本 change 无关；本 change 对这些基线的像素贡献为 0。未执行任何 `--update`。
 - [ ] 6.2 本地 `scripts/gate.sh visual` 一次（改了 `src/preview/**` 与 `src/style` 相关面），照抄 `GATE RESULT` 原文行与退出码。
 
+## 8. 评审 r1 返修（报告 `/Users/boxcounter/Code/Boxcounter/lumir/.wt/propose-list-visible-leading-ws-dec12/.local/reviews/show-list-leading-whitespace-dec12-r1.md`，绑 `6e0fc171`，needs-changes）
+
+- [x] 8.1 P1-1（产品缺陷）tab 非末位停位错、tab 缩进嵌套 c = k 回归：实现改为「自然宽字符 + 两侧定宽间隙 widget」，tab 以 `tab-size: 0` 归零再由间隙补足（不再依赖 CSS tab 停位原点），宽度按 1/64px 量化（`fef518ff`）；design §3 改正错误论断（`786fbc02`）。属性测试 LEADS 补 `\t ` / `\t  ` / `\t\t ` / `  \t ` / `\t \t` 与「marker 行原样前缀 + 空格」的 c = k 写法，KINDS 补 tab 缩进嵌套 ul / ol（`\t- ` / `\t1. `）；真机 fixture 补 tab 嵌套 c = k 行与两个 tab 的行。
+- [x] 8.2 P2-1（代裁：行首空白只认 U+0020 与 tab）：`indent` 只取 `/^[ \t]*/`；合同（delta、lists.md 术语与 L1）写明字符集；单测钉 `   　　x`（indent 3）、`　　x`（null）、NBSP、空格 + tab + U+3000；属性测试与真机各补一行。
+- [x] 8.3 P2-2（代裁验收口径：组合期候选按自然宽、其余字符不跳动）：先在 chromium CDP 组合复现（第一版即红，见 8.6 R1），改为间隙 widget 后候选落进间隙之后的无样式文本、按自然宽；属性测试补「组合中候选宽度 = 同字体自然宽 ±0.5px、正文起点组合从 X(c) 起、其后字符紧接候选」；WKWebView 部分并入 2.1 人工现场（999m 文件已加组合中 `head_natural_ok` / `head_at_xc` 读数与目测提示）。行首空白内部组合：候选自然宽，起点在该列前半间隙之后，提交后按新行首空白重排——写进合同 L1 (f) 与已知边界 7（代裁）。
+- [x] 8.4 P3-1 覆盖口径：属性测试加 320px（同一生成器的子集文档，原因见 design §5.2）、`100.` / `2)` / 有序任务 / 深度 4；c = k 以同渲染的项正文列 B 代理「修订前读数」、未在 master 构建上对拍——在 design §5.2 与本条如实写明。
+- [x] 8.5 P3-2 行首空白内部 Enter / Backspace：保留上游行为，写进 lists.md L1 (g) 与 delta，单测钉住实测结果（Backspace：第 2 列一次删 2 个、第 3 列删 1 个、第 1 列不接管；Enter：插空行并重写本行缩进，4 列行第 1 列 → 5 列、k 列行第 1 列 → 3 列）。P3-3 旧 L2 用例名与 quote-list-geometry「隐藏缩进」注释改为新口径（`766ab5ee`）。P3-4 量具 read 段只读、字体同步移到 write 段（`fef518ff`）。
+- [x] 8.6 反向必红（`scripts/visual/mutation-check.sh`，变异前后主包哈希不同、恢复后复原，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/visual-reverse-red-R*.log`）：R1 退回第一版实现（`6e0fc171` 的 lists.ts + theme.ts）⇒ L1 1280 与 L6 均红；R2 indent 改回 \S 口径（含 U+3000）⇒ L1 红；R3 去掉 1/64px 量化 ⇒ L1 红（c = k 偏 0.11–0.16px）；R4 给空白字符加回字距 ⇒ L6（组合候选拉宽）红；R5 tab 跨列不按 4 列制表位算 ⇒ L1 红；R6（webkit-realua）不扣 tab 自然宽 ⇒ L1 红。真机 120w 对第一版实现（`6e0fc171`）跑：`FAIL`、14 条判红（`acceptance-120w-prevtip-reverse-red.log`）。
+- [x] 8.7 复跑：单测 `pass 2803 / fail 0`（`unit-r2-2.log`）；新属性测试两引擎 `15 passed / 1 skipped`（`visual-r2-both-5.log`）；相关 17 个视觉 spec + 新 spec `473 passed / 11 skipped`（`visual-related-r3.log`）；零容差比对与 master 失败集合、69 条像素差读数逐条相同（`visual-stale-check-r2.log` vs `visual-stale-check-master.log`）；真机 120w `PASS 29.8s`（`acceptance-120w-r6.log`，证据 `acceptance/120w-fixed-r2/`，逐行读数 `acceptance/120w-fixed-r2-layout-reports.jsonl`）；14 个回扫场景 `14/14 PASS`（`acceptance-rescan-r2.log`，`acceptance/rescan-r2/`）。前两轮 120w FAIL 归类为**测试 oracle 缺陷**：fixture 新增的 tab 列表与上方任务列表连成同一组（正文列单位数写错）、并把任务续行后的 Enter 变成松散列表续行——加一段隔开后复跑 PASS。
+
 ## 7. 验证
 
 - [ ] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
