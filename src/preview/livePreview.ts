@@ -34,7 +34,7 @@ import {
 import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
-import { classifyLinkTarget, literalLinkOfNode, standardImageTarget, standardLinkParts } from "./links";
+import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
@@ -1704,7 +1704,13 @@ function collectSyntaxDecorations(
         // 显露态整段显露源码、不进入子树：光标落在该范围内（含端点，M168），或 callout 内容行被触及
         //（M119，该行显示 `**加粗**` 源码）。判据出自 ./inline-render-state（祖先显露的情形在这里
         // 天然不可达——显露的祖先已在本分支剪枝，判据里的祖先检查与剪枝同义）。
-        if (!emphasisRendered(view.state, ref.node, calloutOf, blockCtx)) return false;
+        if (!emphasisRendered(view.state, ref.node, calloutOf, blockCtx)) {
+          // 强调里的图片随强调显露并显（change add-image-reveal-and-cmd-enter-dec12，评审 r1 P2-1；编排方裁修法一）：这里
+          // return false 剪掉子树，Image / Link 分支都走不到，故就地按显露态落同一份 pushImageRef（套链接的图片挂在链接末尾）。
+          // 能走到这个节点说明祖先没剪、块上下文也没剪；表格 cell 里的标准图片本就保持源码，同样跳过。
+          if (!table) revealImagesIn(ref.node, doc, ctx, decos);
+          return false;
+        }
         const cls =
           name === "StrongEmphasis"
             ? "cm-lp-strong"
@@ -1849,7 +1855,7 @@ function collectSyntaxDecorations(
         // 显露 C（change add-image-reveal-and-cmd-enter-dec12）：选区严格重叠即原文与图片并显（pushImageRef）。
         const deco = standardImageDecoration(ref.node, doc, ctx);
         if (deco !== null) {
-          pushImageRef(deco, ref.from, ref.to, touchesSelection(ref.from, ref.to), decos);
+          pushImageRef(deco, ref.from, ref.to, touchesSelection(ref.from, ref.to), decos, imageRevealAnchorOfNode(ref.node, doc));
           return false;
         }
         // 无 `(target)` 的 `![S]` 不是图片：`!` 与方括号是正文，S 按方括号文本继续下钻（字面 URL、强调照常装饰）；
@@ -1873,7 +1879,7 @@ function collectSyntaxDecorations(
           // 这里 return false 不再访问子节点，Image 分支走不到，故就地按显露态落同一份 pushImageRef。只在链接**自身被选区触及**时
           // 做（能走到这个节点说明祖先没有剪枝、块上下文也没剪）；表格 cell 里的标准图片本就保持源码（上方 table 放行清单不含
           // Image），这里同样跳过。
-          if (!table && touchesSelection(ref.from, ref.to)) revealLinkImages(ref.node, doc, ctx, decos);
+          if (!table && touchesSelection(ref.from, ref.to)) revealImagesIn(ref.node, doc, ctx, decos);
           return false;
         }
         // 防御性收窄（不是可达路径）：Link 节点跨不到 cell 边界——标题里出现**未转义**
@@ -1965,8 +1971,10 @@ function collectSyntaxDecorations(
  * 改挂在引用末尾（side 1；`at` 缺省为引用终点——套在链接里的图片挂在**链接**末尾，排在整条链接原文的下一行）。`.cm-lp-image` 占满栏宽，所以图片自然排到原文的下一视觉行（探针读数：两引擎行高 +25px，
  * 图片宽度不变）。提示类 widget（AttachmentNoticeWidget）与非替换装饰（待解析的嵌入 mark）不走并显，原样落下。
  *
- * 代价：替换 ↔ 末尾挂载是两种装饰，进出显露时 widget DOM 重建、图片重新 load 一次（渲染读取；会话几何缓存预留终态尺寸，
- * 加载态不改变高度）。放大查看不在这条路径上，不受影响。
+ * 进出显露态**不重建、不重读**：替换与末尾挂载用的是同一类 widget，`ImageWidget.eq` 相等，CM 原样复用那一个 `<img>`
+ *（实测两引擎读取计数不变、节点不换，视觉场景「光标走进引用」断言）。显露态下改替代文字也不重建（`ImageWidget.updateDOM` 原地改
+ * alt，组合输入期间同样如此）；改路径才按新路径重建、重读——那正是「改路径时图片当场跟随」。挂载位置 `at` 一律取 links.ts 的
+ * imageRevealAnchorOfNode（引用末尾或外层链接末尾），image-activation 的反查用同一份判据。
  */
 function pushImageRef(
   deco: Decoration,
@@ -1993,13 +2001,14 @@ function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContex
   return buildStandardImage(image.target, doc.sliceString(node.from, node.to), ctx);
 }
 
-/** 显露态链接里的每张标准图片按显露态并显（与 Image 分支同一份 pushImageRef）：图片挂在链接末尾，链接原文整条在上、图片在下。 */
-function revealLinkImages(link: SyntaxNode, doc: Text, ctx: PreviewContext, decos: Range<Decoration>[]): void {
-  const cursor = link.cursor();
-  while (cursor.next() && cursor.from < link.to) {
+/** 显露态构造（链接 / 强调）子树里的每张标准图片按显露态并显（与 Image 分支同一份 pushImageRef）：挂载位置取
+ *  imageRevealAnchorOfNode——在链接里就挂在链接末尾（链接原文整条在上、图片在下），否则挂在图片引用自己的末尾。 */
+function revealImagesIn(root: SyntaxNode, doc: Text, ctx: PreviewContext, decos: Range<Decoration>[]): void {
+  const cursor = root.cursor();
+  while (cursor.next() && cursor.from < root.to) {
     if (cursor.name !== "Image") continue;
     const deco = standardImageDecoration(cursor.node, doc, ctx);
-    if (deco !== null) pushImageRef(deco, cursor.from, cursor.to, true, decos, link.to);
+    if (deco !== null) pushImageRef(deco, cursor.from, cursor.to, true, decos, imageRevealAnchorOfNode(cursor.node, doc));
   }
 }
 

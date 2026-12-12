@@ -421,3 +421,26 @@ export function imageRefAt(state: EditorState, pos: number): ImageRef | null {
   }
   return null;
 }
+
+
+/**
+ * 显露态（原文与图片并显）下图片 widget 的挂载位置——livePreview 的 pushImageRef 与 image-activation 的反查共用这一份
+ *（change add-image-reveal-and-cmd-enter-dec12，评审 r1 P3-1：反查不能按文本匹配猜，两张相同图片首尾紧贴时会认错）。
+ * 图片在某条标准链接里时挂在**最近那条标准链接**的末尾（链接原文整条在上、图片在下），否则挂在引用自己的末尾。
+ * `node` 是标准图片的 `Image` 节点；方言嵌入 `![[…]]` 没有这样的节点，挂载位置就是引用终点（调用方直接给 to）。
+ */
+export function imageRevealAnchorOfNode(node: SyntaxNode, doc: DocText): number {
+  for (let n: SyntaxNode | null = node.parent; n; n = n.parent) {
+    if (n.name === "Link" && standardLinkParts(n, doc) !== null) return n.to;
+  }
+  return node.to;
+}
+
+/** 同上，按引用区间取：区间是标准图片节点时按节点算，否则（方言嵌入）是引用终点。 */
+export function imageRevealAnchor(state: EditorState, ref: ImageRef): number {
+  const tree = ensureSyntaxTree(state, ref.from, 25) ?? syntaxTree(state);
+  for (let n: SyntaxNode | null = tree.resolveInner(ref.from, 1); n; n = n.parent) {
+    if (n.name === "Image" && n.from === ref.from && n.to === ref.to) return imageRevealAnchorOfNode(n, state.doc);
+  }
+  return ref.to;
+}

@@ -22,6 +22,9 @@ import { EditorView } from "@codemirror/view";
 import { elementClickOutcome, elementPressOf, elementReleaseOf, imageSourceEntry, isDoubleClickUpgrade } from "../pointer-gesture";
 import type { ElementPress } from "../pointer-gesture";
 import { focusPreservingReadingPosition } from "../scroll-position-view";
+import { imageRefAt, imageRevealAnchor } from "./links";
+import type { ImageRef } from "./links";
+import { touchesSource } from "./reveal-gate";
 
 /** 装配层给图片的放大查看句柄（livePreview 由 ctx.lightbox() 造出；未接线时整个 widget 不挂监听）。 */
 export interface ImageViewer {
@@ -68,15 +71,32 @@ function enterSource(view: EditorView, wrap: HTMLElement, img: HTMLImageElement,
 }
 
 /**
- * widget 对应的引用区间：渲染态 widget 替换整段引用，位置是起点；并显态（change add-image-reveal-and-cmd-enter-dec12）widget 挂在
- * 引用末尾，位置是终点。两种都按文档原文核对，都不符（widget 已陈旧）返回 null。
+ * widget 对应的引用区间（取不到返回 null）。widget 的两种挂法由 CM 的位置映射直接区分，不按文本猜（评审 r1 P3-1：两张相同
+ * 图片首尾紧贴时，按文本匹配会把第一张的并显 widget 认成第二张的渲染 widget）：
+ *   - 渲染态是 `Decoration.replace`，widget 盖住整段引用——widget 前后两端的文档位置不同，区间就是 [前端, 后端)；
+ *   - 并显态（change add-image-reveal-and-cmd-enter-dec12）是挂在 imageRevealAnchor（引用末尾或外层标准链接末尾）的点 widget——
+ *     前后两端同位；源是挂载点之前、被选区触及（touchesSource，与装饰层同一判据）、挂载点恰为这里的那条引用。
+ * 原文还要与 widget 登记的引用原文一致（防陈旧 widget）。
  */
-function sourceRangeOf(view: EditorView, wrap: HTMLElement, rawRef: string): { from: number; to: number } | null {
-  const at = view.posAtDOM(wrap);
-  const len = rawRef.length;
-  for (const from of [at, at - len]) {
-    const to = from + len;
-    if (from >= 0 && to <= view.state.doc.length && view.state.sliceDoc(from, to) === rawRef) return { from, to };
+function sourceRangeOf(view: EditorView, wrap: HTMLElement, rawRef: string): ImageRef | null {
+  const { state } = view;
+  // 按 widget 在父节点里的前后两个边界取位置（posAtDOM(wrap, n) 对 widget 内部恒给起点，实测两种挂法读数相同，分不开）。
+  const parent = wrap.parentNode;
+  if (parent === null) return null;
+  const index = Array.prototype.indexOf.call(parent.childNodes, wrap) as number;
+  const start = view.posAtDOM(parent, index);
+  const end = view.posAtDOM(parent, index + 1);
+  const matches = (ref: ImageRef): boolean => ref.to <= state.doc.length && state.sliceDoc(ref.from, ref.to) === rawRef;
+  if (end > start) {
+    const ref = { from: start, to: end };
+    return matches(ref) ? ref : null;
+  }
+  const base = Math.max(0, start - 4096);
+  const text = state.sliceDoc(base, start);
+  for (let i = text.lastIndexOf(rawRef); i >= 0; i = i === 0 ? -1 : text.lastIndexOf(rawRef, i - 1)) {
+    const ref = imageRefAt(state, base + i);
+    if (ref === null || ref.from !== base + i || !matches(ref)) continue;
+    if (touchesSource(state, ref.from, ref.to) && imageRevealAnchor(state, ref) === start) return ref;
   }
   return null;
 }
@@ -95,8 +115,8 @@ export function openImageAt(view: EditorView, ref: { from: number; to: number })
     const entry = viewers.get(img);
     const wrap = img.closest<HTMLElement>(".cm-lp-image");
     if (entry === undefined || entry.rawRef !== rawRef || wrap === null) continue;
-    const range = sourceRangeOf(view, wrap, rawRef);
-    if (range === null || range.from !== ref.from) continue;
+    const owned = sourceRangeOf(view, wrap, rawRef);
+    if (owned === null || owned.from !== ref.from) continue;
     entry.viewer.open(img, rawRef, () => {});
     return true;
   }
@@ -134,9 +154,17 @@ function onWindowMouseDown(event: MouseEvent): void {
 }
 
 /** 给一张终态 `<img>` 接线（占位与加载态没有 `<img>`，因此没有激活路径——结构性事实，不是开关）。 */
-export function wireImageActivation(img: HTMLImageElement, wrap: HTMLElement, rawRef: string, viewer: ImageViewer): void {
+/** 显露态改替代文字时 widget 原地更新（ImageWidget.updateDOM，不重建 <img>）：把这张图登记的引用原文换成新的，
+ *  之后的单击 / 双击 / ⌘⏎ 都按新原文定位（评审 r1 P3-3）。没接线的图（不在登记里）是空操作。 */
+export function retargetImageActivation(img: HTMLImageElement, rawRef: string): void {
+  const entry = viewers.get(img);
+  if (entry !== undefined) entry.rawRef = rawRef;
+}
+
+export function wireImageActivation(img: HTMLImageElement, wrap: HTMLElement, initialRawRef: string, viewer: ImageViewer): void {
   img.classList.add("cm-lp-image-zoom");
-  viewers.set(img, { viewer, rawRef });
+  const entry = { viewer, rawRef: initialRawRef };
+  viewers.set(img, entry);
   let press: ElementPress | null = null;
   img.addEventListener("mousedown", (event) => {
     event.preventDefault();
@@ -155,6 +183,7 @@ export function wireImageActivation(img: HTMLImageElement, wrap: HTMLElement, ra
       installed.add(win);
       win.addEventListener("mousedown", onWindowMouseDown, true);
     }
+    const rawRef = entry.rawRef;
     const mine: Opened = { press: down ?? elementPressOf(event), viewer, wrap, img, rawRef };
     viewer.open(img, rawRef, () => {
       if (opened === mine) opened = null;
@@ -166,6 +195,6 @@ export function wireImageActivation(img: HTMLImageElement, wrap: HTMLElement, ra
     event.preventDefault();
     const view = viewOfImage(wrap);
     if (view === null || view.compositionStarted) return;
-    if (enterSource(view, wrap, img, rawRef, event.clientX)) focusPreservingReadingPosition(view);
+    if (enterSource(view, wrap, img, entry.rawRef, event.clientX)) focusPreservingReadingPosition(view);
   });
 }
