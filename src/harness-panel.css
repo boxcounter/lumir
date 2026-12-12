@@ -737,6 +737,20 @@
   border-bottom-color: var(--border);
   font-weight: var(--fw-semibold);
 }
+/* 全屏折行态（change propose-table-fullscreen-wrap-dec11，对话面板来源的适配）：src/table-fullscreen.ts 在
+   遮罩里的克隆上加 `.is-wrapped` 并插一个 `<colgroup>`（每列一个 `<col>`，宽度 = 整列宽，含单元格内边距）。
+   与上面的固有宽声明同处一地：遮罩克隆随元素命中同一条基类，折行态同理。`table-layout: fixed` 让列宽以
+   `<col>` 为准，表宽 = 各列之和（`--cm-lp-table-width`，与编辑器来源同名变量）；单元格允许任意处断行并
+   顶对齐（多行格子）。只作用于遮罩里的克隆：transcript 内的表不带 `.is-wrapped`，宽度合同与横滚容器不变。 */
+.lumir-hp-table.is-wrapped {
+  table-layout: fixed;
+  width: var(--cm-lp-table-width);
+}
+.lumir-hp-table.is-wrapped th,
+.lumir-hp-table.is-wrapped td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
 /* 表格的局部横滚容器（与正文 `.cm-lp-table-scroll` 同一份宽度合同）：块级、以包含块为
    上限、只滚横向；纵向永不滚动（内容即表本体，高度恰好贴合），显式 hidden 同时避开
    `overflow-x:auto` + `overflow-y:visible` 在 WKWebView 上的裁切疑点（M119）。
