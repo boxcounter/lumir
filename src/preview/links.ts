@@ -246,10 +246,13 @@ export function standardLinkAt(state: EditorState, pos: number): StandardLink | 
   return null;
 }
 
-/** 自节点向上找最近的标准链接：命中则返回三段位置与形态，否则 null（图片 / 不在链接上）。 */
+/** 自节点向上找最近的标准链接：命中则返回三段位置与形态，否则 null（标准图片 / 不在链接上）。 */
 function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
   for (let n: SyntaxNode | null = node; n; n = n.parent) {
-    if (n.name === "Image") return null;
+    // 只在**标准图片**（有 `(target)`，整体是 widget、有自己的点击语义）上截断，与 literalLinkOfNode 的 Image 分支同口径：
+    // 无 `(target)` 的 `![S]` 不是图片（change fix-bracket-bare-url-link-dec12），标准链接标签里的 `![S]` 渲染为标签文字，
+    // 激活也必须命中外层链接（评审 r1 P2-1：此前这里对一切 `Image` 截断，那段标签文字是激活死区）。
+    if (n.name === "Image" && standardImageTarget(n, (from, to) => doc.sliceString(from, to)) !== null) return null;
     if (n.name !== "Link") continue;
     const parts = standardLinkParts(n, doc);
     if (!parts) return null;

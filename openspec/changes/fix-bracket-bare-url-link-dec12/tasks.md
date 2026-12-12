@@ -16,8 +16,10 @@
 ## 2. 实现
 
 - [x] 2.1 `src/preview/links.ts`：新增 `inlineTargetOf`（`]` 紧跟 `(`、目标取 `(` 之后的 `URL`），`standardLinkParts` 改调它。
-- [x] 2.2 同源核对（零处另写判据）：装饰层 Link 分支、`standardLinkEnvelope`、`inLinkTail`、`prunedByAncestors`、`standardLinkAt`、
+- [x] 2.2 同源核对：装饰层 Link 分支、`standardLinkEnvelope`、`inLinkTail`、`prunedByAncestors`、`standardLinkAt`、
   `literalLinkOfNode` 全部经 `standardLinkParts`；激活的 ⌘⏎ / ⌘-点击 / ⌥⏎ 菜单 / 快照激活都经 `link-follow.ts` 的 `linkTargetAt`。
+  更正（评审 r1 P2-1）：首版说「零处另写判据」不成立——`standardLinkAt` 的 `linkOfNode` 仍对一切 `Image` 截断（旧口径），标准链接标签里的无目标
+  `![S]` 渲染为标签文字、激活却是死区（修前同样存在，不是回归，但违反本 change 的「图片同一判据」款）。已改为只在标准图片上截断，见 6.1。
 - [x] 2.3 `literalLinkOfNode` 排除 wikilink 词法区间；`withinWikilinkSpan`（含按行缓存）从 `inline-render-state.ts` 移到 `wikilinks.ts`，装饰层剪枝与字面入口共用。
 - [x] 2.4 注释改准：`livePreview.ts` Link / URL 分支、`inline-render-state.ts` 文件头、`syntax-envelope.ts`、`link-follow.ts`。
 - [x] 2.5 图片同一判据（第二个提交）：`standardImageTarget`（经 `inlineTargetOf`）；装饰层 Image 分支、`literalLinkOfNode` 的图片祖先、
@@ -63,3 +65,10 @@
 ## 5. 收尾
 
 - [ ] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因。
+
+## 6. 评审 r1 返修（报告 `.local/reviews/fix-bracket-bare-url-link-dec12-r1.md`）
+
+- [x] 6.1 P2-1：`links.ts` 的 `linkOfNode` 只在标准图片（`standardImageTarget` 非空）上截断，与 `literalLinkOfNode` 的 Image 分支同口径。单测补维度「标准链接标签内含无目标 `![S]`」
+  （S 取全部 8 种内容 × 前后有 / 无正文 = 16 例，`![S]` 每个位置断言 `standardLinkAt` 目标是 `(` 之后那个、`literalLinkAt` 为 null；生成器自检全部入列；对照：标签里是标准图片时图片段不归外层链接）。
+  反向必红：恢复「对一切 `Image` 截断」→ `pass 9 / fail 1`（`共 654 条违例`，`r1-reverse-red-unit-label-image.log`）；恢复后 `pass 10 / fail 0`（`r1-green-unit-label-image.log`）。
+  只影响激活（`standardLinkAt` 的唯一调用方是 `link-follow.ts` 的 `linkTargetAt`），渲染输出不变。

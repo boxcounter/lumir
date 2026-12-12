@@ -287,3 +287,33 @@ test("图片维度·落点修正：无 `(target)` 的 `![…]` 里的强调照�
   const tail2 = doc.indexOf("粗体二**") + 3;
   assert.equal(adjustHiddenInlineTailCaret(stateOf(doc), tail2), tail2, "标准图片 alt 里：装饰层剪枝，不修正");
 });
+
+test("标准链接标签里的无 `(target)` `![S]`：每个位置的激活都命中外层链接、目标是 `(` 之后那个；字面入口不叠层（评审 r1 P2-1）", () => {
+  // 输入分布：S 取 CONTENTS 全部内容 × 标签里 `![S]` 前后有无正文；对照：标签里是**标准图片**时那一段不归链接（图片 widget 自有点击语义）。
+  const problems: string[] = [];
+  let checked = 0;
+  for (const c of CONTENTS) for (const [pre, post] of [["甲 ", " 丙"], ["", ""]] as const) {
+    const label = `${pre}![${c.src}]${post}`;
+    const doc = `起点。\n\n前 [${label}](https://example.invalid/outer) 后\n`;
+    const state = stateOf(doc);
+    const at = doc.indexOf(`[${label}]`);
+    const outer = standardLinkAt(state, at + 1);
+    // 生成器自检：外层确实是标准链接（不成链的用例不属本维度；末尾断言全部用例都入列）
+    if (outer === null || outer.target !== "https://example.invalid/outer" || outer.from !== at) continue;
+    checked++;
+    const img = doc.indexOf("![", at);
+    for (let pos = img; pos <= img + 2 + c.src.length + 1; pos++) {
+      const hit = standardLinkAt(state, pos);
+      if (hit === null || hit.target !== "https://example.invalid/outer") problems.push(`${c.id} ${JSON.stringify(label)} @${pos - img}: standardLinkAt ${hit === null ? "null" : hit.target}`);
+      if (literalLinkAt(state, pos) !== null) problems.push(`${c.id} ${JSON.stringify(label)} @${pos - img}: 字面入口叠层`);
+    }
+  }
+  assert.deepEqual(problems.slice(0, 20), [], `共 ${problems.length} 条违例`);
+  // 覆盖面：全部内容 × 两种前后文都入列（外层都解析成标准链接——自检没有丢掉任何用例）
+  assert.equal(checked, CONTENTS.length * 2);
+  // 对照：标签里是标准图片时，图片那一段不归外层链接
+  const doc = "前 [甲 ![乙](assets/p.png) 丙](https://example.invalid/outer) 后\n";
+  const state = stateOf(doc);
+  assert.equal(standardLinkAt(state, doc.indexOf("乙"))?.target, undefined, "标准图片内不命中外层链接");
+  assert.equal(standardLinkAt(state, doc.indexOf("丙"))?.target, "https://example.invalid/outer", "正观测");
+});
