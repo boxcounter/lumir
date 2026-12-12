@@ -27,13 +27,13 @@ export interface ListLineInfo {
   readonly item: Node | null;
   /** 本行携带该 ListItem 的 marker（marker 与内容同行）。 */
   readonly first: boolean;
-  /** 本行是否按列表项行渲染（加 `cm-lp-list-line` / 吞掉行首源码空白）。
+  /** 本行是否按列表项行渲染（项首行，或容器前缀之后带源码缩进的项内段落行）。
    *
-   *  非首行 + 容器前缀之后无源码缩进 + 解析进项内段落 = CommonMark 的 **lazy continuation**：
-   *  按所在容器的段落渲染在容器内容左缘（MUST NOT 继承 `--lp-list-body`），与 Obsidian live
-   *  preview 编辑层一致（合同 L1）；带源码缩进的真续行与项首行渲染不变（L2）。顶层的「容器
-   *  前缀」为空，判据即「文档第 1 列非空白」；引用里是「每层 `>` 加至多一个分隔空白之后没有
-   *  缩进」（`> - a\n> b` 的第二行，change fix-quote-nesting-layout-dec08：L1 平移进容器）。 */
+   *  非首行 + 容器前缀之后无源码缩进 + 解析进项内段落 = c = 0 的项内段落行：不装饰，落在容器
+   *  内容左缘（合同 docs/specs/lists.md L1 的 X(0) = 0；与 Obsidian live preview 编辑层一致）。
+   *  带缩进的非首行按容器分流（`listLineRender`）：顶层的项内段落行保留可见行首空白、按列映射
+   *  显示（L1，change show-list-leading-whitespace-dec12）；引用 / callout 里的仍隐藏容器前缀
+   *  与缩进、落在项正文列（已知边界「容器内的列表续行」，change fix-quote-nesting-layout-dec08）。 */
   readonly rendered: boolean;
 }
 
@@ -298,8 +298,54 @@ export interface ListLineRender {
    *  隐藏源码、创建 marker widget、施加悬挂缩进或提供原子导航；光标离开后回到真列表渲染。
    *  `info` 仍保留该行的解析归属，结构命令不因呈现 reveal 降格。 */
   readonly emptyMarkerReveal: boolean;
-  /** 被 replace 掉的源码区间（marker + 尾随空白、或续行行首缩进）；null = 本行不隐藏源码。 */
+  /** 被 replace 掉的源码区间（项首行的缩进 + marker + 尾随空白、引用内续行的容器前缀与缩进、
+   *  裸行 / setext 候选的标记段）；null = 本行不隐藏源码。 */
   readonly hidden: { readonly from: number; readonly to: number } | null;
+  /** 项内段落行的行首空白区间（合同 docs/specs/lists.md L1）：保留为可见、可编辑的文本，
+   *  由 `ListLayout.build()` 按列映射调整显示宽度；没有隐藏区间，因此没有原子步（L5）、也不是
+   *  列表内容起点（L6）。null = 不是项内段落行或行首无空白。 */
+  readonly indent: { readonly from: number; readonly to: number } | null;
+}
+
+/** 项内段落行（合同 docs/specs/lists.md L1，change show-list-leading-whitespace-dec12）：非首行、
+ *  不在引用 / callout 里（行首到内容之间没有 `>`，所属项的祖先链上没有 `Blockquote`）的项内段落
+ *  行。引用里的同形行属已知边界「容器内的列表续行」，仍走隐藏路径。 */
+function plainItemParagraphLine(line: Line, info: ListLineInfo): boolean {
+  if (info.item === null || info.first || info.offset <= 0) return false;
+  if (line.text.slice(0, info.offset).includes(">")) return false;
+  for (let node: Node | null = info.item.parent; node; node = node.parent) {
+    if (node.name === "Blockquote") return false;
+  }
+  return true;
+}
+
+/** 文本的列宽：tab 从文本起点按 CommonMark §2.2 展开到 4 列制表位（调用方传行首起的文本）。 */
+export function sourceColumns(text: string): number {
+  let col = 0;
+  for (const ch of text) col += ch === "\t" ? 4 - (col % 4) : 1;
+  return col;
+}
+
+/** 列表项 marker 行的正文起点列 k（合同 docs/specs/lists.md L1 的术语）：该行被 marker widget
+ *  替换的源码区间（行首缩进 + marker + 任务框 + 其后全部空白）的列宽；marker 行没有正文时取
+ *  marker（含任务框）终点列 + 1。区间取 `listLineRender` 的同一份判定，不另写 marker 宽度规则。
+ *  null = 该项没有可用的 marker 行。 */
+export function itemBodyColumn(tree: Tree, doc: Text, item: Node): number | null {
+  const mark = item.getChild("ListMark");
+  if (!mark) return null;
+  const line = doc.lineAt(mark.from);
+  const hidden = listLineRender(tree, doc, line, false).hidden;
+  if (hidden === null) return null;
+  if (hidden.to < line.to) return sourceColumns(doc.sliceString(line.from, hidden.to));
+  const task = item.getChild("Task")?.getChild("TaskMarker");
+  return sourceColumns(doc.sliceString(line.from, task?.to ?? mark.to)) + 1;
+}
+
+/** 项内段落行第 j 列边界相对正文左缘的 x（合同 docs/specs/lists.md L1 的 X(j)）：
+ *  j ≤ k 时 j × B / k，j > k 时 B + (j − k) × u。B = 所属组的 `body × u`，u = 该深度档单位。 */
+export function itemColumnX(column: number, k: number, body: number, unit: number): number {
+  if (k <= 0) return column * unit;
+  return column <= k ? (column * body) / k : body + (column - k) * unit;
 }
 
 /** 真列表空项 marker 后没有 ASCII 空格 / tab（行尾即 marker 终点）：活动行显示完整原文。
@@ -340,27 +386,32 @@ export function listLineRender(tree: Tree, doc: Text, line: Line, editing: boole
       // 唯一例外；光标离开后走下面的真列表渲染）。判据取 marker 后紧邻字符，首个 `[ \t]`
       // 即恢复既有反馈。
       if (editing && emptyMarkerWithoutSeparator(doc, line, mark)) {
-        return { info, bare: null, shield: null, emptyMarkerReveal: true, hidden: null };
+        return { info, bare: null, shield: null, emptyMarkerReveal: true, hidden: null, indent: null };
       }
       const task = info.item.getChild("Task")?.getChild("TaskMarker");
       let end = task?.to ?? mark.to;
       while (end < line.to && /[ \t]/.test(doc.sliceString(end, end + 1))) end++;
-      return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: end } };
+      return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: end }, indent: null };
     }
-    if (info.offset > 0) return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: line.from + info.offset } };
-    return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null };
+    // 项内段落行（L1）：行首空白是非语法字符，保留为可见文本，不隐藏（change
+    // show-list-leading-whitespace-dec12）。引用 / callout 里的同形行仍隐藏容器前缀与缩进。
+    if (plainItemParagraphLine(line, info)) {
+      return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null, indent: { from: line.from, to: line.from + info.offset } };
+    }
+    if (info.offset > 0) return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: line.from + info.offset }, indent: null };
+    return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null, indent: null };
   }
   if (editing) {
     const shield = setextCandidateShield(tree, doc, line);
-    if (shield) return { info: null, bare: null, shield, emptyMarkerReveal: false, hidden: { from: line.from, to: shield.contentFrom } };
+    if (shield) return { info: null, bare: null, shield, emptyMarkerReveal: false, hidden: { from: line.from, to: shield.contentFrom }, indent: null };
     const bare = bareListMarkerLine(tree, doc, line);
     // 多行候选块整块原文降级：任何一行都不出 marker widget，也不隐藏源码（渲染、水平
     // 原子步与 IME 内容起点都取这一份判定，避免「显示原文但命令按候选接管」的分叉）。
     if (bare && !bareMarkerBlockDegraded(tree, doc, line, bare)) {
-      return { info: null, bare, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: bare.contentFrom } };
+      return { info: null, bare, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: bare.contentFrom }, indent: null };
     }
   }
-  return { info: null, bare: null, shield: null, emptyMarkerReveal: false, hidden: null };
+  return { info: null, bare: null, shield: null, emptyMarkerReveal: false, hidden: null, indent: null };
 }
 
 /** 判据选区是否与行范围相接（含端点）——裸 marker 行的编辑态门控（B1）。
@@ -630,6 +681,8 @@ function siblingTextBoxHeight(line: Element): number | null {
 
 
 const measured = StateEffect.define<readonly number[]>();
+/** 行首空白自然宽量具每段的字符数（取平均，抹掉单字符的亚像素取整）。 */
+const WHITESPACE_RULER_COUNT = 20;
 const metadataReady = StateEffect.define<null>();
 /** 组合结束 → 目标行末（绝对位）。恢复链只补解析到该位置，不碰整篇文档。 */
 export const compositionSettled = StateEffect.define<number>();
@@ -854,7 +907,10 @@ interface ReferenceParse {
 }
 
 class ListLayout {
+  /** 测量读数：[0..2] = 三档 marker 单位（「0」宽），[3] = 正文空格自然宽，[4] = `tab-size: 0` 的 tab
+   *  自然宽（后两项给项内段落行的列映射，见 `measure`）。 */
   private units: readonly number[] | null = null;
+  private ruler: HTMLElement | null = null;
   private observer: MutationObserver;
   private measure = () => this.view.requestMeasure({
     key: this,
@@ -881,10 +937,21 @@ class ListLayout {
       // 场景侧分别钉：canvasFonts 断言钉原文串，listMarkerFontFamily 断言钉归一形态。
       const family = style.getPropertyValue(EDITOR_FONT_FAMILY_TOKEN);
       const base = parseFloat(style.fontSize);
-      return MARKER_FONT_RATIOS.map((ratio) => {
+      const units = MARKER_FONT_RATIOS.map((ratio) => {
         context.font = `${base * ratio}px ${family}`;
         return context.measureText("0").width;
       });
+      // 项内段落行行首空白的自然宽（合同 docs/specs/lists.md L1；change
+      // show-list-leading-whitespace-dec12）：字距 = 目标宽 − 自然宽，自然宽 MUST 在页面里实测——
+      // canvas 的空格宽比 DOM 排版宽约 0.2px（15px 正文：3.984 vs 3.7875，WKWebView 探针实测），
+      // 6 个空格累计 1.2px；`tab-size: 0` 下 WebKit 仍给 tab 约 4px 自然宽，同样实测扣除。
+      // 量具挂在 scrollDOM 下、不在 contentDOM 里（CM 的 MutationObserver 看不见），字体按正文同步。
+      const ruler = this.whitespaceRuler();
+      for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"] as const) {
+        if (ruler.style[prop] !== style[prop]) ruler.style[prop] = style[prop];
+      }
+      const [spaces, tabs] = Array.from(ruler.children) as HTMLElement[];
+      return [...units, spaces.getBoundingClientRect().width / WHITESPACE_RULER_COUNT, tabs.getBoundingClientRect().width / WHITESPACE_RULER_COUNT];
     },
     write: (value) => queueMicrotask(() => {
       if (this.destroyed) return;
@@ -928,8 +995,27 @@ class ListLayout {
     this.build(view);
   }
 
+  /** 行首空白自然宽的量具（惰性创建、随插件销毁）：两段各 `WHITESPACE_RULER_COUNT` 个空格 / tab。 */
+  private whitespaceRuler(): HTMLElement {
+    if (this.ruler?.isConnected) return this.ruler;
+    const ruler = document.createElement("div");
+    ruler.className = "cm-lp-ws-ruler";
+    ruler.setAttribute("aria-hidden", "true");
+    ruler.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre;letter-spacing:normal;word-spacing:normal";
+    for (const [text, tabSize] of [[" ", ""], ["\t", "0"]] as const) {
+      const span = document.createElement("span");
+      span.textContent = text.repeat(WHITESPACE_RULER_COUNT);
+      if (tabSize) span.style.tabSize = tabSize;
+      ruler.appendChild(span);
+    }
+    this.view.scrollDOM.appendChild(ruler);
+    this.ruler = ruler;
+    return ruler;
+  }
+
   destroy() {
     this.destroyed = true;
+    this.ruler?.remove();
     this.referenceParse = null;
     clearTimeout(this.timer);
     clearTimeout(this.settleTimer);
@@ -1382,6 +1468,43 @@ class ListLayout {
     return style.join(";");
   }
 
+  /** 项内段落行的列映射装饰（合同 docs/specs/lists.md L1）：第 j 列边界的 x = X(j)
+   *  （`itemColumnX`）。空格按目标宽分段合并成 `cm-lp-ws` mark（字距 = 目标宽 − 实测自然宽），
+   *  每个 tab 单独一段（`tab-size: 0` + 字距，占它展开的全部列）；行装饰写 `--lp-ws-indent = X(c)`，
+   *  CSS 用「内距 + 负首行缩进」悬挂，软折行的后续屏行落在 X(c)。 */
+  private indentDecorations(doc: Text, line: Line, indent: { from: number; to: number }, item: Node, body: number, unit: number, decorations: Range<Decoration>[]): void {
+    const units = this.units!;
+    const space = units[3];
+    const tab = units[4];
+    const k = itemBodyColumn(this.tree, doc, item) ?? 0;
+    const x = (column: number) => itemColumnX(column, k, body, unit);
+    const text = doc.sliceString(indent.from, indent.to);
+    let column = 0;
+    let runFrom = -1;
+    let runWidth = 0;
+    const flush = (to: number) => {
+      if (runFrom < 0) return;
+      decorations.push(Decoration.mark({ class: "cm-lp-ws", attributes: { style: `letter-spacing:${runWidth - space}px` } }).range(runFrom, to));
+      runFrom = -1;
+    };
+    for (let i = 0; i < text.length; i++) {
+      const pos = indent.from + i;
+      if (text[i] === "\t") {
+        flush(pos);
+        const span = 4 - (column % 4);
+        decorations.push(Decoration.mark({ class: "cm-lp-ws cm-lp-ws-tab", attributes: { style: `letter-spacing:${x(column + span) - x(column) - tab}px` } }).range(pos, pos + 1));
+        column += span;
+        continue;
+      }
+      const width = x(column + 1) - x(column);
+      if (runFrom >= 0 && Math.abs(width - runWidth) > 1e-6) flush(pos);
+      if (runFrom < 0) { runFrom = pos; runWidth = width; }
+      column++;
+    }
+    flush(indent.to);
+    decorations.push(Decoration.line({ class: "cm-lp-list-ws", attributes: { style: `--lp-ws-indent:${x(column)}px` } }).range(line.from));
+  }
+
   private build(view: EditorView) {
     this.pending = false;
     const decorations: Range<Decoration>[] = [];
@@ -1405,9 +1528,8 @@ class ListLayout {
           // 活动无空格真空项（change require-list-marker-separator-dec05）：与 lazy
           // continuation 同走「不加 `cm-lp-list-line` / 不施加 `--lp-list-body`」的原文
           // 分支——没有隐藏区间、没有 widget、没有悬挂缩进；结构命令仍按真列表处理。
-          // lazy continuation 行（`info.rendered === false` 的项内段落行）按顶层段落渲染：
-          // 不加 `cm-lp-list-line`、不施加 `--lp-list-body`，字符与光标落在行首
-          // （合同 docs/specs/lists.md 的 L1；判定与光标位置无关，L3）。
+          // 无缩进的项内段落行（`info.rendered === false`）不装饰：字符与光标落在行首
+          // （合同 docs/specs/lists.md L1 的 X(0) = 0；判定与光标位置无关，L3）。
           if (info && info.item && !render.emptyMarkerReveal) {
             const mark = info.item.getChild("ListMark");
             const group = this.group(info.item.parent!, view.state, info.item);
@@ -1418,6 +1540,14 @@ class ListLayout {
             }
             // 测量单位按组深度取档（标记字号逐级递减，见 MARKER_FONT_RATIOS）。
             const unit = this.units[Math.min(group.depth, 3) - 1];
+            if (render.indent) {
+              // 项内段落行（L1，change show-list-leading-whitespace-dec12）：行首空白保持可见，
+              // 只改它们自身的显示宽度——不加 `cm-lp-list-line`、不施加 `--lp-list-body`。
+              this.indentDecorations(doc, line, render.indent, info.item, group.body * unit, unit, decorations);
+              if (line.number === doc.lines) break;
+              line = doc.line(line.number + 1);
+              continue;
+            }
             decorations.push(Decoration.line({
               class: `cm-lp-list-line${info.first ? " cm-lp-list-first" : ""}`,
               attributes: { style: `--lp-list-body:${group.body * unit}px;--lp-list-marker:${group.width * unit}px` },
@@ -1433,7 +1563,8 @@ class ListLayout {
                 : bulletGlyph(group.depth);
               decorations.push(Decoration.replace({ widget: new ListMarker(display, task ? doc.sliceString(task.from, task.to) : null, group.depth) }).range(render.hidden.from, render.hidden.to));
             } else if (render.hidden) {
-              // 真续行：吞掉行首源码空白，文本落到项正文起点（L2）。
+              // 引用 / callout 里的续行：吞掉容器前缀与行首缩进，文本落到项正文起点（lists.md
+              // 已知边界「容器内的列表续行」：L1 尚未平移进容器）。
               decorations.push(Decoration.replace({}).range(render.hidden.from, render.hidden.to));
             }
           } else if (render.bare && this.units) {

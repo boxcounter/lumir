@@ -524,6 +524,10 @@ export const livePreviewTheme = EditorView.theme({
   // 没有 `--lp-quote-inset`，fallback 0，几何逐值不变。
   ".cm-line.cm-lp-list-line": { paddingInlineStart: "calc(var(--lp-quote-inset, 0px) + var(--lp-list-body))", textIndent: "0" },
   ".cm-line.cm-lp-list-first": { textIndent: "calc(-1 * var(--lp-list-marker))" },
+  // 项内段落行（docs/specs/lists.md L1，change show-list-leading-whitespace-dec12）：行首空白可见，
+  // 宽度由 `.cm-lp-ws` 的字距调整；行级「内距 + 负首行缩进」悬挂，软折行屏行落在 X(c)。
+  ".cm-line.cm-lp-list-ws": { paddingInlineStart: "calc(var(--lp-quote-inset, 0px) + var(--lp-ws-indent))", textIndent: "calc(-1 * var(--lp-ws-indent))" },
+  ".cm-lp-ws-tab": { tabSize: "0" },
   ".cm-lp-list-marker": { display: "inline-flex", inlineSize: "var(--lp-list-marker)", boxSizing: "border-box", paddingInlineEnd: "1ch", justifyContent: "flex-end", gap: ".5ch", textIndent: "0", whiteSpace: "pre", color: "var(--text-3)", fontFamily: "var(--editor-font-family)", fontVariantNumeric: "tabular-nums" },
   ".cm-lp-list-marker-d1": { fontSize: "calc(13.5em / 15)" },
   ".cm-lp-list-marker-d2": { fontSize: "calc(13em / 15)" },
