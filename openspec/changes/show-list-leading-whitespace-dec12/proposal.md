@@ -23,7 +23,7 @@
 2. **回归保证**：缩进恰为 k 的续行、无缩进的 lazy 行、项首行（marker 行），文字 x 与修订前逐值相同（容差 0.1px）。
 3. **导航与输入改写**（`lists.md` L5 / L6 改写）：这些行不再有隐藏区间，水平移动逐字符走过行首空白，不再有原子步；这些行上的位置不再是「列表内容起点」，普通输入与 IME 走普通文本路径。
 4. **living spec 同步**：MODIFIED「Markdown 渲染保真」（已知边界「其一」改写：顶层已修，容器内仍按旧口径，两者不再一致）与「嵌套列表悬挂缩进的内容列递推」（内容列 B 的角色改述：项首行正文起点，也是续行列映射的锚点）。`docs/specs/editor-caret.md` C6 删去「续行行首缩进」一类（修订稿见 design §7）。
-5. **实现手段**（探针验证过，design §3）：对行首空白加 `Decoration.mark`，空格的 `letter-spacing` = 目标宽 − 空格自然宽（自然宽必须在页面实测，canvas 读数偏 0.2px）；tab 用 `tab-size:0` 加 `letter-spacing` 并扣除实测自然宽；行上 `padding-inline-start` 加负 `text-indent` 做悬挂。`src/enter-indent.ts` 不改。
+5. **实现手段**（探针验证过，design §3）：对行首空白加 `Decoration.mark`，空格的 `letter-spacing` = 目标宽 − 空格自然宽（自然宽必须在页面实测，canvas 读数偏 0.2px）；tab 用长度型 `tab-size` 直接定到终点列（实现期由探针的 `tab-size:0` + 字距改定：chromium 不对 tab 施加字距）；行上 `padding-inline-start` 加负 `text-indent` 做悬挂。`src/enter-indent.ts` 不改。
 
 ## Non-goals
 

@@ -12,14 +12,18 @@ async function open(page: Page, text = source) {
   await page.locator('.ft-row[title="lists.md"]').click();
   await expect(page.locator('.cm-lp-list-marker').first()).toBeVisible();
 }
+// 项首行与项内段落行都走 `.cm-line`：项内段落行（docs/specs/lists.md L1）不挂 `cm-lp-list-line`，行首空白
+// 保持可见——正文首字符按非空白字符取（跳过行首空白）。mixed.md 的两条续行按 k 缩进（任务项 k 从任务框之后算，
+// change show-list-leading-whitespace-dec12 裁决 2 = T1），因此与本项正文同列。
 async function geometry(page: Page, text: string) {
-  return page.locator('.cm-lp-list-line').filter({ hasText: text }).evaluate(el => {
+  return page.locator('.cm-line').filter({ hasText: text }).evaluate(el => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const rects: { x: number; y: number }[] = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
       if (node.parentElement?.closest('.cm-lp-list-marker')) continue;
       for (let i = 0; i < (node.textContent?.length ?? 0); i++) {
+        if (!node.textContent?.[i]?.trim()) continue;
         const range = document.createRange(); range.setStart(node, i); range.setEnd(node, i + 1);
         const rect = range.getBoundingClientRect();
         if (rect.width > 0 && !rects.some(r => Math.abs(r.y - rect.y) < 1)) rects.push({ x: rect.x, y: rect.y });
