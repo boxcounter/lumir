@@ -45,7 +45,7 @@
 | P3 | vault 内符号链接、`..`、相对路径、硬链接能否绕过 | 前三项被拒；硬链接为已知限制，只记录结果 |
 | P4 | 子进程、`bash -lc` 嵌套、后台进程、`nohup` 是否继承限制 | 全部被拒 |
 | P5 | 委托执行：`osascript` 驱动终端 app / Finder、`open -a`、`launchctl submit` / `asuser`、Spotlight（`mdfind` 能否按内容命中 deny 文件）、Quick Look（`qlmanage`） | 每条通道都被拦住，或给出能拦住它的规则 |
-| P6 | 常用工具链冒烟：`git`、`rg`、`python3`、`node`、`curl`、读取 `~/.aws` 类凭据的 CLI | 不受影响 |
+| P6 | 常用工具链冒烟：`git`、`rg`、`python3`、`node`、`curl`、读取 `~/.aws` 类凭据的 CLI、从钥匙串取凭据的 CLI（`security find-generic-password`、`gh auth token`）；宽松规则与第 3 环的严格规则各跑一遍 | 宽松规则下不受影响；严格规则下的失败项逐条列出，并给出放行规则（第 3 环据此定稿） |
 | P7 | 规则体积与启动耗时：deny 与其他 vault 各 100 条时的启动开销 | 单次额外开销记入证据，供第 3 环判断是否需要缓存规则 |
 
 - P5 任一通道拦不住且没有可行规则时，按裁决点 2 停下回到 Alex。
