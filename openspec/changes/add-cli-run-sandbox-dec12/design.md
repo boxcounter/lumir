@@ -1,0 +1,64 @@
+# Design: add-cli-run-sandbox-dec12
+
+## 1. 启动方式
+
+- `tools.rs:1553` 的 `Command::new(&input.command)` 改为 `Command::new("/usr/bin/sandbox-exec")`，参数依次为 `-p <规则文本>`、若干 `-D<键>=<值>`、`--`、原 `command` 与 `args`。`current_dir`、`PWD`、环境变量清理、登录 shell PATH 注入、进程组与 60 秒整体超时全部保持不变（`tools.rs:1558-1591`、`:1402-1407`）。
+- 取登录 shell PATH 的辅助调用（`tools.rs:1454-1464`）不受模型控制，留在沙箱外。
+- 沙箱后端是一个端口：macOS 适配为 Seatbelt；其他平台适配为「不可用」（`cli_sandbox_unavailable`）。测试构建另有一个只在 `cfg(test)` 下存在的直通适配，供与沙箱无关的既有 `cli_run` 单测在 Linux CI 上运行；release 构建 MUST NOT 含它（单测断言该适配在非测试构建里不可达）。
+
+## 2. 规则生成
+
+本环的规则以「默认放行」为底，只加拒绝项：
+
+```scheme
+(version 1)
+(allow default)
+; 1. 当前 vault 的 deny
+(deny file-read* (subpath (param "DENY_0")) (regex #"^/vault/root/(?i)[^/]*\.secret\.md$"))
+; 2. 其他已登记、未授权的 vault 根
+(deny file-read* (subpath (param "OTHER_VAULT_0")))
+; 3. 被授权 vault 自己的 deny
+(deny file-read* (subpath (param "GRANTED_DENY_0")))
+; 4. 策略目录只读
+(deny file-write* (subpath (param "POLICY_DIR_0")))
+; 5. 委托执行通道（以探针结论为准，见第 4 节）
+(deny appleevent-send)
+```
+
+- 以上只是示意，确切写法以探针为准：Seatbelt 规则语言没有官方文档，「后写的规则是否覆盖先写的」「regex 是否支持大小写不敏感」「`subpath` 是否在解析符号链接后匹配」都要实测（第 4 节探针 P1–P3）。
+- 路径经 `-D` 参数传入，不拼进规则文本，避免路径里的引号或括号改变规则结构。
+- 第 3 环会在此基础上加入「默认拒绝」底座的严格规则（以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿）。本环的宽松规则届时作为「完全放开」档的规则继续使用。
+
+## 3. 其他 vault 与授权
+
+- 「其他已登记 vault」取自 vault 注册表（`<config_dir>/vault-registry/<id>.json`，`src-tauri/src/vault_registry.rs:63-94`），排除当前 vault。未登记的目录不属于「vault」，按 vault 外普通路径处理（可读）。
+- `grants` 形态：`[{"path": "/abs/path", "access": "read"}]`。`path` 必须是绝对路径且不含 `..`，`access` 本环只接受 `read`（第 3 环加 `write`）；非法时按第 1 环的 fail-closed 规则处理。
+- 授权指向（或位于）一个已登记 vault 时，从该 vault 的 `.lumir/permissions.json` 读取它的 deny，换算成绝对路径加入拒绝项。该文件非法时，被授权的 vault 整体不可读，并在面板给出警告（对被授权方 fail-closed，不影响当前 vault 的回合）。
+- 已登记 vault 嵌套（一个 vault 在另一个 vault 的子目录里）时，按最长匹配归属：子 vault 的根也在其他 vault 的拒绝项里，除非被授权。
+
+## 4. 探针（实现前置，结论决定规则写法与本环能否合入）
+
+| 编号 | 问题 | 通过判据 |
+|---|---|---|
+| P1 | `(allow default)` 之后的 `deny file-read*` 是否生效；多条规则的优先顺序 | `cat` deny 文件得到 `Operation not permitted` |
+| P2 | 大小写变体（APFS 大小写不敏感）能否绕过 `subpath` / `regex` | `cat FINANCE/Q3.md` 同样被拒 |
+| P3 | vault 内符号链接、`..`、相对路径、硬链接能否绕过 | 前三项被拒；硬链接为已知限制，只记录结果 |
+| P4 | 子进程、`bash -lc` 嵌套、后台进程、`nohup` 是否继承限制 | 全部被拒 |
+| P5 | 委托执行：`osascript` 驱动终端 app / Finder、`open -a`、`launchctl submit` / `asuser`、Spotlight（`mdfind` 能否按内容命中 deny 文件）、Quick Look（`qlmanage`） | 每条通道都被拦住，或给出能拦住它的规则 |
+| P6 | 常用工具链冒烟：`git`、`rg`、`python3`、`node`、`curl`、读取 `~/.aws` 类凭据的 CLI | 不受影响 |
+| P7 | 规则体积与启动耗时：deny 与其他 vault 各 100 条时的启动开销 | 单次额外开销记入证据，供第 3 环判断是否需要缓存规则 |
+
+- P5 任一通道拦不住且没有可行规则时，按裁决点 2 停下回到 Alex。
+- 探针脚本与读数落 `.local/probes/cli-run-sandbox-dec12/`，不入库。
+
+## 5. `permissions_update` 的授权操作
+
+- 新增入参 `add_grant` / `remove_grant`：`[{"path": "/abs/path", "access": "read"}]`。
+- 批准卡逐条写明：绝对路径；`read`；若指向已登记 vault，写「这是 vault「<名称>」，它自己的 N 条 deny 仍然生效」；若指向用户主目录本身或其上层，附醒目提示「这会让 agent 读到该目录下所有已登记 vault 的内容（各 vault 自己的 deny 仍然生效）」。
+- 其余判定与写入口径同第 1 环「策略变更工具」。
+
+## 6. 验证
+
+- 沙箱逃逸用例进 `cargo test`，标 `#[cfg(target_os = "macos")]`，调用真实 `sandbox-exec`：P1–P5 每一条拦截都有一条「必须失败」的用例。Linux CI 上这组用例不运行，因此本环的合入前置是本机 `scripts/gate.sh quick` 在 macOS 上全绿。
+- 真机验收场景：合成两个 vault，A 的 `cli_run` 读 B 被拒；经对话授权后可读，B 的 deny 仍被拒；`cat` 当前 vault 的 deny 文件被拒。
+- 回扫既有验收场景：凡用 `cli_run` 读写 vault 外路径或其他 vault 的场景，核对期望是否仍成立。
