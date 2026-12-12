@@ -204,9 +204,13 @@ test("approvalArgsText：授权条目在工具行上以 +路径 / -路径 呈现
 
 test("parseSandboxState：只收闭集合级别，告警逐条宽容解析", () => {
   assert.equal(parseSandboxState(undefined), null);
-  assert.equal(parseSandboxState({ level: "strict" }), null);
+  assert.equal(parseSandboxState({ level: "loose" }), null);
   assert.equal(parseSandboxState("off"), null);
-  assert.deepEqual(parseSandboxState({ level: "off" }), { level: "off", warnings: [] });
+  // `tier` 同载：缺键（旧后端）/ null（策略文件非法）/ 闭集合外 ⇒ null（控件隐藏，不伪造档位）。
+  assert.deepEqual(parseSandboxState({ level: "off" }), { level: "off", warnings: [], tier: null });
+  assert.deepEqual(parseSandboxState({ level: "strict", tier: "ask" }), { level: "strict", warnings: [], tier: "ask" });
+  assert.equal(parseSandboxState({ level: "strict", tier: "yolo" })?.tier, null);
+  assert.equal(parseSandboxState({ level: "invalid", tier: null })?.tier, null);
   const state = parseSandboxState({
     level: "permissive",
     warnings: [
@@ -223,22 +227,23 @@ test("parseSandboxState：只收闭集合级别，告警逐条宽容解析", () 
 test("sandboxNoteLines：off 才有常驻提示，被授权 vault 策略非法有告警，其余态不产行", () => {
   inLanguage("zh", () => {
     assert.deepEqual(sandboxNoteLines(null), []);
-    for (const level of ["permissive", "invalid", "unavailable"] as const) {
-      assert.deepEqual(sandboxNoteLines({ level, warnings: [] }), [], level);
+    for (const level of ["strict", "permissive", "invalid", "unavailable"] as const) {
+      assert.deepEqual(sandboxNoteLines({ level, warnings: [], tier: null }), [], level);
     }
-    assert.deepEqual(sandboxNoteLines({ level: "off", warnings: [] }), [
+    assert.deepEqual(sandboxNoteLines({ level: "off", warnings: [], tier: null }), [
       "沙箱已关闭：命令能读到 deny 路径，隐私不保证",
     ]);
     assert.deepEqual(
       sandboxNoteLines({
         level: "permissive",
+        tier: null,
         warnings: [{ kind: "granted_vault_invalid", vault: "b", path: "/x/b", reason: "r" }],
       }),
       ["被授权的 vault「b」的权限策略文件不可用，它整体不可读：r"],
     );
   });
   inLanguage("en", () => {
-    assert.match(sandboxNoteLines({ level: "off", warnings: [] })[0] ?? "", /Sandbox is off/);
+    assert.match(sandboxNoteLines({ level: "off", warnings: [], tier: null })[0] ?? "", /Sandbox is off/);
   });
 });
 

@@ -16,7 +16,6 @@ import {
 import {
   approvalArgsText,
   approvalReasonText,
-  approvalSecondaryActions,
   parseDecisionReason,
   parseWebApprovalPreview,
 } from "../../src/harness-panel.ts";
@@ -257,7 +256,7 @@ test("provider 跳转载到实际条目；未解析时落到 DeepSeek 管理面"
   assert.deepEqual(webProviderDestination(emptyDraft, empty), { kind: "add_deepseek" });
 });
 
-test("WebAccessPolicy 与完整 Ask 载荷可解析，且不产 remember/persist 动作", () => {
+test("WebAccessPolicy 与完整 Ask 载荷可解析，且预览不带次级动作字段", () => {
   const reason = parseDecisionReason({ kind: "web_access_policy", approval: "ask" });
   assert.deepEqual(reason, { kind: "web_access_policy", approval: "ask" });
   assert.equal(approvalReasonText(reason), "网页访问策略 = Ask");
@@ -280,10 +279,8 @@ test("WebAccessPolicy 与完整 Ask 载荷可解析，且不产 remember/persist
   const preview = parseWebApprovalPreview(raw);
   assert.deepEqual(preview, raw);
   assert.equal(approvalArgsText({ web: preview }), raw.url);
-  assert.deepEqual(approvalSecondaryActions({ remember: undefined, persistRule: undefined }), {
-    remember: undefined,
-    persistRule: undefined,
-  });
+  // 批准卡只有采纳 / 拒绝：解析出的 Web 预览不携带任何次级动作字段（次级动作已随旧三档退役）。
+  assert.equal(preview !== undefined && ("remember" in preview || "persistRule" in preview), false);
 });
 
 test("Search 预览保留完整 query 与空 provider，不伪造配置身份", () => {
