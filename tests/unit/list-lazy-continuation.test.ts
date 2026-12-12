@@ -1,4 +1,4 @@
-// 列表行渲染归属的判定单测（M421，缺陷修复；合同 docs/specs/lists.md 的 L1 / L2）。
+// 列表行渲染归属的判定单测（M421，缺陷修复；合同 docs/specs/lists.md 的 L1，原 L1 / L2 已于 change show-list-leading-whitespace-dec12 合并）。
 //
 // 为什么这条判据能在本层测：判定只读「行文本 + 真 lezer 解析树」（`src/preview/lists.ts` 的
 // `listLineInfo`，纯函数，不碰 view / 坐标 / 渲染层，与 tests/unit/list-indent.test.ts 同一形态）。

@@ -360,15 +360,16 @@ test('短编号标记区紧凑而非语法最大容量', async ({ page }) => {
   expect(box.available).toBeGreaterThan(box.line * 0.9);
 });
 
-test('lazy continuation 行按顶层段落渲染在行首（M421；合同 docs/specs/lists.md 的 L1/L2/L3）', async ({ page }) => {
+test('lazy continuation 行按顶层段落渲染在行首（M421；合同 docs/specs/lists.md 的 L1/L3）', async ({ page }) => {
   // 缺陷现场（M408 survey 定位、Alex 原话）：列表末尾 Enter 造空项 → 再 Enter 退出 → 键入字符，
   // 该行源码无缩进、被 lezer 解析进列表项内段落（CommonMark lazy continuation），旧判定按
   // 「项内段落」加 `--lp-list-body` ⇒ 字符落在列表项的缩进位置。Obsidian 1.14.4 live preview
   // 把同形态渲染在顶层左边距。
   //
-  // 判据 = 文本第一个字符的 x：lazy 行 == 顶层段落行（L1），带源码缩进的真续行 == 顶层段落 +
-  // 该行的 `padding-inline-start`（L2，反向对照——无条件关掉缩进会在这里红），光标移到 lazy
-  // 行上读数不变（L3）。
+  // 判据 = 文本第一个字符的 x：lazy 行（c = 0）== 顶层段落行（L1 的 X(0) = 0），缩进恰为 k 的真续行 ==
+  // 顶层段落 + 该行的 `padding-inline-start`（= X(k) = 项正文列；反向对照——无条件关掉缩进会在这里红；
+  // change show-list-leading-whitespace-dec12 起该内距是行首空白的悬挂量，行首空白可见），光标移到 lazy
+  // 行上读数不变（L3）。非 k 缩进的列映射矩阵在 list-leading-whitespace-dec12.spec.ts。
   const text = '- alpha\nlazy line\n  indented line\n\nordinary paragraph\n';
   await open(page, text);
   const lazy = await textX(page, 'lazy line');
@@ -377,10 +378,10 @@ test('lazy continuation 行按顶层段落渲染在行首（M421；合同 docs/s
   expect(Math.min(lazy, indented, paragraph), '三条读数都要真的落在文本上（取不到时 -1 会让断言红而不是空过）').toBeGreaterThan(0);
   // L1：lazy 行与顶层段落同 x
   expect(Math.abs(lazy - paragraph), 'lazy 行 MUST 按顶层段落渲染在行首').toBeLessThanOrEqual(1);
-  // L2：真续行仍在项正文起点（既不落到行首、也不留在缩进前）
+  // L1（c = k）：真续行仍在项正文起点（既不落到行首、也不留在缩进前）
   expect(indented, '带源码缩进的真续行 MUST 保持项内渲染').toBeGreaterThan(lazy + 4);
   const pad = await page.locator('.cm-line').filter({ hasText: 'indented line' }).first().evaluate(el => parseFloat(getComputedStyle(el).paddingInlineStart));
-  expect(Math.abs((indented - paragraph) - pad), '真续行的正文起点 = 顶层段落 + --lp-list-body').toBeLessThanOrEqual(1);
+  expect(Math.abs((indented - paragraph) - pad), '真续行的正文起点 = 顶层段落 + 行首空白悬挂量（= 项正文列）').toBeLessThanOrEqual(1);
   // L3：光标落到 lazy 行上，渲染归属不变
   await page.locator('.cm-line').filter({ hasText: 'lazy line' }).first().click();
   await page.waitForTimeout(80);
