@@ -156,8 +156,9 @@
 
 | 通道 | 处理 | 代价 |
 |---|---|---|
-| vault 工具读正文 | 在 `resolve_in_vault` 加 deny 判定，canonical 路径、大小写不敏感比较 | 低：一个汇聚点 |
+| vault 工具读正文 | 经 `fs_io` 新增的 agent 专用闸判 deny（先词法判定再按 canonical 路径判定，大小写不敏感）；`resolve_in_vault` 本身不判 deny，因为它也服务用户在编辑器与文件树里的操作，deny 只约束 agent（第 1 环实现期修正，2026-12-12） | 低：一个汇聚点 |
 | `vault_search` / `vault_list` 的文件名 | 在 `scan_workspace` 的结果上过滤 deny 路径 | 低 |
+| 移动或删除 deny 路径的祖先目录 | `vault_move` / `vault_delete` 的子树含 deny 条目时拒绝；`cli_run` 由沙箱拒绝改名、删除 deny 路径的各级祖先目录（第 1 环评审发现，2026-12-12） | 低 |
 | AGENTS 三层、skill 索引与 `skill_load`、子代理定义 | 四处裸读改走同一个带策略的读文件函数；`skill_load` 补 canonicalize 与根内判定 | 低 |
 | 图片语义命名 | 当前文件命中 deny 时跳过命名请求 | 低：一次判定 |
 | 编辑器上下文 | 只有路径和行号；当前文件命中 deny 时连路径一起不注入 | 低 |
