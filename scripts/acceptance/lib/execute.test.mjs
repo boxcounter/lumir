@@ -4937,3 +4937,28 @@ test("window.moved 静态校验：moved:true 必带 control、control 与 target
   });
   assert.ok(movedFalse.some((p) => p.includes("只在 moved=true 时有效")), `moved:false 带 control 必须判红：${JSON.stringify(movedFalse)}`);
 });
+
+// ── 顶层 policy: 与旧权限键的静态校验（change replace-permission-modes-with-review-tiers-dec12）──
+
+const POLICY_BASE = { id: "policy-check", item: 0, steps: [{ name: "空步骤", expect: [{ label: "占位", ax: { has: "x" } }] }] };
+
+test("policy：合法整表通过；档位 / 沙箱 / 命令规则按闭集合挡拼错，未知键与非对象被点名", () => {
+  assert.deepEqual(
+    checkScenario({ ...POLICY_BASE, policy: { tier: "ask", sandbox: "permissive", deny: ["a/"], commands: [{ pattern: "git push *", decision: "review" }] } }),
+    [],
+  );
+  const text = (policy) => checkScenario({ ...POLICY_BASE, policy }).join("\n");
+  assert.match(text({ tier: "yolo" }), /policy\.tier 只能是 review\/ask\/full/);
+  assert.match(text({ sandbox: "loose" }), /policy\.sandbox 只能是 strict\/permissive\/off/);
+  assert.match(text({ tiers: "ask" }), /policy 未知键 tiers/);
+  assert.match(text({ commands: [{ pattern: "x", decision: "maybe" }] }), /policy\.commands\[0\]/);
+  assert.match(text({ commands: [{ pattern: "", decision: "allow" }] }), /policy\.commands\[0\]/);
+  assert.match(text("ask"), /policy 需要对象/);
+});
+
+test("退役的 config.harness.permission_mode / permissions 被点名到新位置（不再静默回落）", () => {
+  for (const key of ["permission_mode", "permissions"]) {
+    const problems = checkScenario({ ...POLICY_BASE, config: { harness: { provider: "mock", [key]: key === "permissions" ? { allow: [] } : "read_only" } } });
+    assert.ok(problems.some((p) => p.includes(`config.harness.${key} 已随旧三档权限模式退役`) && p.includes("policy:")), problems.join("\n"));
+  }
+});

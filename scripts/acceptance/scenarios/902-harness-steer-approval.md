@@ -65,7 +65,7 @@ steps:
   - name: 等批准闸出现（ask 档：vault_delete 逐个问，循环挂起）
     do: waitFor
     waitFor:
-      has: ["要修改这个文件吗？"]
+      has: ["要执行这次 vault_delete 调用吗？"]
     timeoutMs: 20000
     expect:
       - label: 批准闸在场（D415 按工具名的回落问句）
@@ -140,7 +140,7 @@ steps:
 
 ## 断言口径
 
-- **批准卡保持待决**：`ax.has "要修改这个文件吗？"` + `ax.has "等待批准"` 在注入之后仍在场——
+- **批准卡保持待决**：`ax.has "要执行这次 vault_delete 调用吗？"` + `ax.has "等待批准"` 在注入之后仍在场——
   注入 MUST NOT 把卡片撤下或代为决策。
 - **注入进第二条请求**：第一条 `llm_request` 在批准闸挂起之前已发出，必然不含 `q902-STEER`；
   单行正则因此只可能命中第二条。

@@ -10,7 +10,7 @@
 - [x] 1.0 判定矩阵扩为三档 × 三个沙箱级别 × 交互 / 无人值守 / 子运行
 - [x] 1.1 重写 `permissions.rs` 为六层判定（design §1）；删除 `mode_layer`、黑名单放行层与 `permission_cache.rs`
 - [x] 1.2 策略文件 `tier` 字段与校验；`sandbox` 增加 `strict` 并改为缺省；`permissions_update` 增加 `set_tier` / `set_sandbox`（拒绝 `off`）
-- [ ] 1.3 档位与沙箱控件取代权限 chip：chip 短名与级别标记、浮层两组全名与释义、切到 `full` 与沙箱 `off` 的确认框（copy-data 中英文）
+- [x] 1.3 档位与沙箱控件取代权限 chip：chip 短名与级别标记、浮层两组全名与释义、切到 `full` 与沙箱 `off` 的确认框（copy-data 中英文 D1255–D1300；真机场景 109 PASS、935 覆盖三档与确认语义、视觉 m347 / escape-admission 结构断言）
 - [x] 1.4 删除 `[harness].permission_mode` 与 `[harness].permissions`；旧键出现时装载期 warning（design §8）；origin deny 按裁决点 1 迁位
 
 ## 2. 严格沙箱级别与提权
@@ -37,7 +37,7 @@
 
 ## 5. 批准卡、子运行与无人值守
 
-- [ ] 5.1 `DecisionReason` 新集合；去掉两个次级动作；工具卡的审查结果行
+- [x] 5.1 `DecisionReason` 新集合；去掉两个次级动作；工具卡的审查结果行（前端：判定依据文案、次级动作与权限规则浮层段删除、审查行 live / 恢复同源、permissions_update 批准卡的新条目；证据见 ui/ 目录）
 - [x] 5.2 子运行走审查模型，问人时透传父会话
 - [x] 5.3 cron：越界动作按档位处理，`ask` 档与审查不可用按拒绝回送，不再整次中止
 

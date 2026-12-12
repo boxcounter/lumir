@@ -181,7 +181,7 @@ steps:
   - name: 等第二张批准卡（第一条决策后同一轮继续，第二条写工具重新问）
     do: waitFor
     waitFor:
-      has: ["AVIS-PENDING-2 再准备改第二处。"]
+      has: ["AVIS-PENDING-2 再准备删掉第二份草稿。"]
     timeoutMs: 30000
     expect:
       - label: 第二张卡到达（新一轮待批仍是同一条目）
