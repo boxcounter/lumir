@@ -5186,6 +5186,8 @@ mod tests {
         std::fs::write(outside.join("x"), "outside").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("finance/ext")).unwrap();
         std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("link.md")).unwrap();
+        // 别名链接（不在 deny 区里）指向 deny 目录：经它再穿过 deny 区里的外链，同样不能露出逃逸错误。
+        std::os::unix::fs::symlink(root.join("finance"), root.join("alias")).unwrap();
         let ctx = ctx(&root, &policy, &[]);
         let shape = |out: &ToolOutput, path: &str| -> (String, String) {
             (
@@ -5216,7 +5218,13 @@ mod tests {
             };
             let baseline = call(baseline_path);
             assert_eq!(code_of(&baseline), "fs_not_found", "{tool}: {baseline:?}");
-            for denied_path in ["finance/q3.md/x", "finance/ext/x", "link.md/x"] {
+            for denied_path in [
+                "finance/q3.md/x",
+                "finance/ext/x",
+                "link.md/x",
+                "alias/ext/x",
+                "alias/noname/x",
+            ] {
                 let out = call(denied_path);
                 assert_eq!(
                     shape(&out, denied_path),

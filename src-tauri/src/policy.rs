@@ -380,6 +380,11 @@ pub fn effective_rel(root: &Path, rel: &str) -> Option<(String, bool)> {
     let mut consumed = 0usize;
     for segment in &segments {
         match current.join(segment).canonicalize() {
+            // 下一段的真身落到 vault 之外（指向 vault 外的符号链接）：停在最后一个仍在 vault 内的
+            // 真实前缀，把这一段及其后的段按词法拼接。例：别名链接 `alias → finance` 之下的
+            // `alias/ext/x`（`finance/ext` 是外链）折平成 `finance/ext/x`，才会命中 `finance/`——
+            // 否则这条路径与 `alias/noname/x` 的解析错误不同形（逃逸 vs 不存在）。
+            Ok(next) if rel_of(&canon_root, &next).is_none() => break,
             Ok(next) => {
                 current = next;
                 consumed += 1;
@@ -949,6 +954,14 @@ mod tests {
         // 穿过指向 deny 文件的链接（链接本身不在 deny 区里）：折平后命中。
         std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("link.md")).unwrap();
         assert!(rel_denied(&root, "link.md/x"));
+        // 别名链接（vault 内、不在 deny 区里）指向 deny 目录：穿过它再穿过 deny 区里的外链，
+        // 折平时停在最后一个仍在 vault 内的真身前缀（finance），其后按词法拼接——命中。
+        std::os::unix::fs::symlink(root.join("finance"), root.join("alias")).unwrap();
+        assert!(rel_denied(&root, "alias/ext/x"));
+        assert!(rel_denied(&root, "alias/noname/x"));
+        // 对照：别名之外、指向 vault 外的普通链接不因此被判命中。
+        std::os::unix::fs::symlink(&outside, root.join("plain-out")).unwrap();
+        assert!(!rel_denied(&root, "plain-out/x"));
         // 对照：普通路径、绝对路径（留给逃逸校验）不命中。
         assert!(!rel_denied(&root, "open.md/x"));
         assert!(!rel_denied(&root, "/finance/q3.md"));

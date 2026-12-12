@@ -42,6 +42,6 @@
 ## 6. 验证
 
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 6.2 `scripts/gate.sh quick` 全绿；动到批准卡与 chip 文案，另跑 `scripts/gate.sh visual`
+- [x] 6.2 `scripts/gate.sh quick` 全绿；动到批准卡与 chip 文案，另跑 `scripts/gate.sh visual`
 - [x] 6.3 新增 / 修改的断言逐条做反向必红实测，红绿两次读数记进证据
 - [ ] 6.4 节点 2 记录按 `proposal.md` 五态表填写
