@@ -20,6 +20,8 @@
 - [ ] 2.4 缩略图：`createImageCardEl` 的 `mousedown` 加记录（保留 preventDefault），`click` 调判据，加 `Enter` 修饰键拦截；`Space` 保持原生。
 - [ ] 2.5 摘录卡片：`createCardEl` 的 composer 与 transcript 两态 `click` 调判据；transcript 的 `keydown` 调键盘判据；`×` 的 `stopPropagation` 与跳回出口不动。
 - [ ] 2.6 `src/harness-panel.css`：`data-mod-ctrl` 规则加缩略图与摘录卡片两个选择器（显式 `default`）。无新 token、无新文案（`rg D117[0-2] src 文案-Copy.md` 确认没有人取用本批剩余号）。
+- [ ] 2.7 表格全屏快照的 `⌥⏎`（lead 追加）：`SnapshotGesture` 增 `"alt"`；`src/table-fullscreen.ts` 遮罩根 keydown 用共用键盘判据分派；`src/link-follow.ts` 的 `activateSnapshotLink` 对 `alt` 且非 `↗︎` 类返回 false（先于「应用内跳转收遮罩」）；`src/snapshot-activation.ts` 图片对 `alt` 放过；`src/harness-panel.ts` 的 `harnessSnapshotActivation` 路径链接对 `alt` 放过、外链弹同一个菜单。
+- [ ] 2.8 缩略图 `⌘⏎`（lead 追加）：见 2.4 的 `keydown` 接管。
 
 ## 3. 登记表与普查收紧
 

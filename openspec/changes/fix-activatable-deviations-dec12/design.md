@@ -32,6 +32,15 @@ macOS 上 chromium 把 `⌃`-点击当作次级点击，只发 `contextmenu`，�
 
 摘录卡片的拖拽场景要分清两种：composer 内的卡片 `mousedown` 被拦，只会有位移判据起作用；transcript 内的卡片没拦 `mousedown`，用户可以在摘录文字上拖选，松开时 `click` 照发，位移判据与「起止都在卡内」是它唯一的挡板。选区本身不另加判据（与外链口径一致：外链只看位移）。
 
+## 3.1 快照里的 `⌥⏎`（lead 追加）
+
+快照遮罩根的 keydown 对任何 `Enter` 变体都 `preventDefault`（挡原生 button 激活与窗口级分发器），再按共用键盘判据分派：`plain` 走 `primary`，`cmd` 走 `direct`，`alt` 走新增的 `"alt"`。`alt` 的消费规则是「只有 ↗︎ 类弹链接菜单」：
+
+- 编辑器快照：`activateSnapshotLink` 在 `gesture === "alt"` 且目标不是外链 / 资产时 **先于** 「应用内跳转先收遮罩」返回 false（遮罩不收）；是 ↗︎ 类时与 `primary` 同一个菜单（只读面无「编辑链接」项）。图片克隆对 `alt` 放过。
+- harness 快照：外链克隆弹 `openLinkMenu`，路径链接克隆对 `alt` 放过（不收遮罩）。
+
+登记表里这两个面的外链与资产登记 `altEnter` 由「不激活」改为「弹出链接菜单」。
+
 ## 4. 外观
 
 `src/harness-panel.css` 已有：
@@ -51,7 +60,7 @@ macOS 上 chromium 把 `⌃`-点击当作次级点击，只发 `contextmenu`，�
 |---|---|---|---|
 | harness 图片卡 · 已加载的缩略图 | `ctrlClick` | 查看 | 不激活 |
 | | `drag` | 查看 | 不激活 |
-| | `cmdEnter` | 不激活（漏填） | 查看 |
+| | `cmdEnter` | 不激活（旧 src 探针实测不放大：产品缺口，见第 3 节缩略图与第 7 节） | 查看 |
 | | `altEnter` | 不激活 | 不变 |
 | | hover `ctrl` | zoom-in | 非手形 |
 | 摘录引用卡片 · 摘录回指卡片 | `ctrlClick` | 跳回 | 不激活 |
@@ -74,5 +83,5 @@ macOS 上 chromium 把 `⌃`-点击当作次级点击，只发 `contextmenu`，�
 
 - **`mousedown` preventDefault 的位置**：三类元素现有的 `mousedown` 拦截都在元素上，本 change 只在同一监听里加记录，不上移到容器（REVIEW.md「标题栏 preventDefault」条）。
 - **WebKit 与 chromium 的 click 目标差异**：起点在元素内、终点在元素外的手势，`click` 派发在两者的最近公共祖先上，不在元素上，所以元素监听天然不触发；起止都在元素内的拖拽才会触发，位移判据只需管这一种。失败测试要两个方向都有：元素内拖拽（修前红）与元素内起、元素外止（修前后都绿，防止判据写偏）。
-- **缩略图 `Enter` 的原生激活**：原生 button 在 `keydown`（`Enter`）或 `keyup`（`Space`）触发合成 click，是否带修饰位两个引擎可能不同。方案是 `keydown` 里对带 `⌥` / `⌃` / `⇧` 的 `Enter` 显式 `preventDefault`，与路径链接既有做法一致，不依赖合成 click 是否带修饰位。带修饰的 `Space` 不在 ADR 手势表内，不处理。
+- **缩略图 `Enter` 的原生激活**：原生 button 在 `keydown`（`Enter`）或 `keyup`（`Space`）触发合成 click，是否带修饰位两个引擎可能不同（旧 src 实测：缩略图 `⌘⏎` 在 chromium 里根本不合成 click）。方案是 `keydown` 里对所有 `Enter` 变体显式 `preventDefault`，无修饰与 `⌘` 由处理器直接放大，其余不放大，与路径链接既有做法一致，不依赖合成 click 是否带修饰位。带修饰的 `Space` 不在 ADR 手势表内，不处理。
 - **视觉**：无新像素。没有原型，「视觉保真」一节不适用。
