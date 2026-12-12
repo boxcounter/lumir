@@ -314,7 +314,7 @@ pub fn definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "cli_run",
-            "description": "在沙箱里执行命令行工具（argv 直传，无 shell 展开）。默认 60 秒超时，输出截断会标注。沙箱内的命令直接执行；命中必审规则（如 git push、rm、向远端写数据的 curl）的命令是越界动作，按当前档位由审查模型判断、先问用户或直接执行。写 vault 内路径会被闸门改道到 vault 工具（vault_patch / vault_create / vault_move / vault_delete），不要用 cli_run 写 vault。严格沙箱下只能写 vault、已授权路径和临时目录（.git 与 .lumir 只读）；确需写到别处（或提交 git）时带 escalate 申请，它按越界动作处理，只对这一次调用有效。被审查拒绝后不要换手法达成同一结果。",
+            "description": "在沙箱里执行命令行工具（argv 直传，无 shell 展开）。默认 60 秒超时，输出截断会标注。沙箱内的命令直接执行；命中必审规则（如 git push、rm、向远端写数据的 curl）的命令是越界动作，按当前档位由审查模型判断、先问用户或直接执行。写 vault 内路径会被闸门改道到 vault 工具（vault_patch / vault_create / vault_move / vault_delete），不要用 cli_run 写 vault。严格沙箱下只能写 vault、已授权路径和临时目录（.git 与 .lumir 只读）；确需写到别处（或提交 git）时带 escalate 申请，它按越界动作处理，只对这一次调用有效。被审查拒绝后不要换手法达成同一结果。严格沙箱下 ps / pgrep 只能看到沙箱内的进程。",
             "parameters": {
                 "type": "object",
                 "properties": {

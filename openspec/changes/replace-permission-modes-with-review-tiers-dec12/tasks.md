@@ -7,39 +7,39 @@
 
 ## 1. 判定流程与档位
 
-- [ ] 1.0 判定矩阵扩为三档 × 三个沙箱级别 × 交互 / 无人值守 / 子运行
-- [ ] 1.1 重写 `permissions.rs` 为六层判定（design §1）；删除 `mode_layer`、黑名单放行层与 `permission_cache.rs`
-- [ ] 1.2 策略文件 `tier` 字段与校验；`sandbox` 增加 `strict` 并改为缺省；`permissions_update` 增加 `set_tier` / `set_sandbox`（拒绝 `off`）
+- [x] 1.0 判定矩阵扩为三档 × 三个沙箱级别 × 交互 / 无人值守 / 子运行
+- [x] 1.1 重写 `permissions.rs` 为六层判定（design §1）；删除 `mode_layer`、黑名单放行层与 `permission_cache.rs`
+- [x] 1.2 策略文件 `tier` 字段与校验；`sandbox` 增加 `strict` 并改为缺省；`permissions_update` 增加 `set_tier` / `set_sandbox`（拒绝 `off`）
 - [ ] 1.3 档位与沙箱控件取代权限 chip：chip 短名与级别标记、浮层两组全名与释义、切到 `full` 与沙箱 `off` 的确认框（copy-data 中英文）
-- [ ] 1.4 删除 `[harness].permission_mode` 与 `[harness].permissions`；旧键出现时装载期 warning（design §8）；origin deny 按裁决点 1 迁位
+- [x] 1.4 删除 `[harness].permission_mode` 与 `[harness].permissions`；旧键出现时装载期 warning（design §8）；origin deny 按裁决点 1 迁位
 
 ## 2. 严格沙箱级别与提权
 
-- [ ] 2.1 `strict` 级别规则（Codex 基础策略为底稿）；第 2 环 P6 在严格规则下的失败项逐条加放行规则或写进面板说明
-- [ ] 2.2 `grants` 增加 `write`
-- [ ] 2.3 `cli_run` 的 `escalate` 入参与单次放宽；写入被拒时的提示行
+- [x] 2.1 `strict` 级别规则（Codex 基础策略为底稿）；第 2 环 P6 在严格规则下的失败项逐条加放行规则或写进面板说明
+- [x] 2.2 `grants` 增加 `write`
+- [x] 2.3 `cli_run` 的 `escalate` 入参与单次放宽；写入被拒时的提示行
 
 ## 3. 必审命令规则
 
-- [ ] 3.1 策略文件 `commands` 字段与匹配优先级（design §4）
-- [ ] 3.2 内置默认必审清单（按裁决点 3 定稿）
-- [ ] 3.3 shell 包装器分段匹配；无法分段的脚本按 `review`
-- [ ] 3.4 `permissions_update` 增加 `add_command` / `remove_command`
+- [x] 3.1 策略文件 `commands` 字段与匹配优先级（design §4）
+- [x] 3.2 内置默认必审清单（按裁决点 3 定稿）
+- [x] 3.3 shell 包装器分段匹配；无法分段的脚本按 `review`
+- [x] 3.4 `permissions_update` 增加 `add_command` / `remove_command`
 
 ## 4. 审查模型
 
 - [x] 4.1 `[harness].review` 配置段与辅助 client（复用会话自动命名的形态）
 - [x] 4.2 输入组装：只含用户消息、待审动作与环境说明；单测断言输入里没有助手文字与工具输出
 - [x] 4.3 默认策略与 `review_guidance` 拼装；输出解析
-- [ ] 4.4 拒绝回送文案、`ask_user` 重发、熔断、超时与出错的分路（交互问人 / 无人值守拒绝）
-- [ ] 4.5 会话 JSONL 留痕（决定、理由、耗时、模型）
+- [x] 4.4 拒绝回送文案、`ask_user` 重发、熔断、超时与出错的分路（交互问人 / 无人值守拒绝）
+- [x] 4.5 会话 JSONL 留痕（决定、理由、耗时、模型）
 - [ ] 4.6 评测集与 FNR / FPR 报告，送 Alex 定阈值（裁决点 6）；阈值未定前不合入
 
 ## 5. 批准卡、子运行与无人值守
 
 - [ ] 5.1 `DecisionReason` 新集合；去掉两个次级动作；工具卡的审查结果行
-- [ ] 5.2 子运行走审查模型，问人时透传父会话
-- [ ] 5.3 cron：越界动作按档位处理，`ask` 档与审查不可用按拒绝回送，不再整次中止
+- [x] 5.2 子运行走审查模型，问人时透传父会话
+- [x] 5.3 cron：越界动作按档位处理，`ask` 档与审查不可用按拒绝回送，不再整次中止
 
 ## 6. 验收场景
 

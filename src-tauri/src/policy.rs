@@ -2065,6 +2065,33 @@ mod tests {
         }
     }
 
+    /// 只改 deny / grants 的变更不得丢掉 tier / commands / review_guidance / sandbox（`with_lists` 的保留面）。
+    #[test]
+    fn plan_update_on_deny_only_keeps_tier_commands_guidance_and_sandbox() {
+        let current = Policy::parse(
+            r#"{"tier": "ask", "sandbox": "permissive",
+                "commands": [{"pattern": "git push *", "decision": "allow"}],
+                "review_guidance": {"allow": ["a"], "block": ["b"]}}"#,
+        )
+        .unwrap();
+        let request = UpdateRequest {
+            add_deny: vec!["finance/".to_string()],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        let after = plan_update(&current, &request).unwrap().after;
+        assert_eq!(after.deny(), ["finance/"]);
+        assert_eq!(after.tier(), Tier::Ask);
+        assert_eq!(after.sandbox_mode(), SandboxMode::Permissive);
+        assert_eq!(after.commands(), current.commands());
+        assert_eq!(after.review_guidance(), current.review_guidance());
+        assert_eq!(
+            Policy::parse(&after.render()).unwrap(),
+            after,
+            "落盘往返一致"
+        );
+    }
+
     #[test]
     fn write_user_setting_creates_updates_and_refuses_invalid_files() {
         let root = vault("user-setting");
