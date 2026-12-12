@@ -101,11 +101,11 @@ async function censusFace(page: Page, face: FaceId, registry: readonly RegistryE
     const gestures: Gesture[] = ["click", "cmdClick", "ctrlClick", "drag", "cmdEnter", "enter", "altEnter"];
     for (const gesture of gestures) {
       const declared = entry.gestures[gesture];
-      const observed = await perform(page, target, gesture, DRIVERS[face].keyboard, opts, entry.editFirst ? { x: 4, y: 4 } : undefined);
+      const observed = await perform(page, target, gesture, DRIVERS[face].keyboard, opts, undefined);
       if (observed === "skipped") continue;
       if (!satisfies(declared, observed)) violations.push(tag + "：" + gesture + " 声明「" + declared + "」、实测「" + observed + "」" + (observed === "提示" ? "（提示文案：" + lastToast + "）" : "") + (entry.hover.plain !== "非手形" && declared === "不激活" && gesture === "click" ? "（有手形却点不动）" : ""));
     }
-    // 编辑优先类别的替代手势（双击）
+    // 声明了替代手势的类别（编辑器图片：双击进入源码）
     if (entry.dblClick !== undefined) {
       const before = await worldOf(page);
       await target.dblclick();

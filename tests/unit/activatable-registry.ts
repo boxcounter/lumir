@@ -153,16 +153,9 @@ export interface Deviation {
   tracking: string;
 }
 
-export const DEVIATIONS: readonly Deviation[] = [
-  {
-    face: "editor-body",
-    element: "图片 / 附件（终态 <img>）",
-    gesture: "click",
-    expected: "进入编辑",
-    actual: "不激活",
-    tracking: ".local/reviews/dogfood-dec11/pending-for-alex.md「编辑器里的图片」（单击语义：ADR 写单击进源码，实况是 mousedown 被拦、单击既不放光标也不激活；等 Alex 在 A 改实现 / B 单击放大 / C 改 ADR 里裁决）",
-  },
-];
+// 当前为空：唯一的一条（编辑器图片单击）已由 Alex 2026-12-12 裁决（采纳 B：单击放大）并随 change fix-editor-image-click-dec12
+// 落地。清单为空时「登记值回到期望值的条目是僵尸」「缺跟踪指针」两条判据仍有效（单测用合成偏离造反例）。
+export const DEVIATIONS: readonly Deviation[] = [];
 
 // ---------------------------------------------------------------------------
 // 面
@@ -220,9 +213,8 @@ export interface ElementEntry {
   cursorRules: readonly string[];
   gestures: Record<Gesture, Outcome>;
   hover: HoverDecl;
-  /** 编辑优先：可编辑面上普通点击让给编辑，主动作移到替代手势（ADR 0010 第 3 条第一处差异）。 */
-  editFirst: boolean;
-  /** 替代手势（双击）的结果，仅 editFirst 的类别声明。 */
+  /** 替代手势：双击的结果。可编辑面上，声明了「进入源码」入口的类别才登记（目前只有编辑器正文的图片：进入编辑）；
+   *  普通点击在每个面上都执行主动作，MUST NOT 让给编辑（change fix-editor-image-click-dec12，Alex 2026-12-12 采纳 B）。 */
   dblClick?: Outcome;
   tests: readonly string[];
   note: string;
@@ -248,6 +240,7 @@ const T = {
   excerpt: "tests/visual/scenes/m423-message-excerpt.spec.ts",
   codeFs: "tests/visual/scenes/m277-code-block-fullscreen.spec.ts",
   census: "tests/visual/scenes/activatable-census.spec.ts",
+  editorImage: "tests/visual/scenes/editor-image-click-dec12.spec.ts",
 } as const;
 
 const HAND: HoverDecl = { plain: "pointer", cmd: "pointer", ctrl: "非手形" };
@@ -329,7 +322,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-wikilink"],
     gestures: EDITOR_INTERNAL,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, "tests/visual/scenes/unify-document-navigation-dec06.spec.ts", T.census],
     note: "应用内笔记：普通点击就地跟随（dirty 退回新标签由装配层裁）",
   },
@@ -343,7 +335,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: EDITOR_INTERNAL,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, "tests/visual/scenes/unify-document-navigation-dec06.spec.ts", T.census],
     note: "应用内笔记，同 wikilink",
   },
@@ -357,7 +348,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: EDITOR_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "↗︎ 类：普通点击弹菜单（裁决点 1 采纳方案 3）",
   },
@@ -371,7 +361,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: EDITOR_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "↗︎ 类：菜单项是「用默认应用打开」",
   },
@@ -385,7 +374,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: EDITOR_ANCHOR,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "锚点跳转落地前，跟随的结果是现有提示",
   },
@@ -395,13 +383,12 @@ export const REGISTRY: readonly RegistryEntry[] = [
     category: "image",
     element: "图片 / 附件（终态 <img>）",
     selector: ".cm-lp-image img",
-    cursorRules: [],
-    gestures: INERT,
-    hover: NO_HAND,
-    editFirst: true,
-    dblClick: "查看",
-    tests: ["tests/visual/scenes/m110-interaction.spec.ts", T.census],
-    note: "编辑优先：放大查看移到双击；终态 <img> 的 mousedown 被拦（不把光标送进被替换的源码区间），单击实际不放光标也不激活；因此没有手形",
+    cursorRules: [".cm-lp-image-zoom"],
+    gestures: { ...INERT, click: "查看", cmdClick: "查看" },
+    hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
+    dblClick: "进入编辑",
+    tests: [T.editorImage, T.census],
+    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；⌘⏎ 没有键盘放大路径（ADR 第 4 条的已知缺口，见 change design）",
   },
   // ── vault 外只读文档 ──────────────────────────────────────────────────────
   {
@@ -414,7 +401,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [],
     gestures: INERT,
     hover: NO_HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "药丸是类别标识，点了不会动作，所以不带手形",
   },
@@ -428,7 +414,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [],
     gestures: INERT,
     hover: NO_HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "链接色是类别标识，点了不会动作",
   },
@@ -442,7 +427,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [],
     gestures: INERT,
     hover: NO_HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "同上",
   },
@@ -456,7 +440,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: EDITOR_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, T.census],
     note: "外链不需要 vault 上下文，仍可激活；菜单没有「编辑链接」项",
   },
@@ -478,7 +461,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-wikilink"],
     gestures: SNAPSHOT_INTERNAL,
     hover: HAND,
-    editFirst: false,
     tests: [T.snapshot, T.census],
     note: "克隆带位置数据，遮罩根委托监听复用 link-follow 的同一份判定",
   },
@@ -492,7 +474,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: SNAPSHOT_INTERNAL,
     hover: HAND,
-    editFirst: false,
     tests: [T.snapshot, T.census],
     note: "同 wikilink",
   },
@@ -506,7 +487,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: READONLY_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.snapshot, T.census],
     note: "只读面：菜单没有「编辑链接」项",
   },
@@ -520,7 +500,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: READONLY_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.snapshot, T.census],
     note: "菜单项是「用默认应用打开」",
   },
@@ -534,7 +513,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".cm-lp-link"],
     gestures: SNAPSHOT_ANCHOR,
     hover: HAND,
-    editFirst: false,
     tests: [T.snapshot, T.census],
     note: "结果为现有提示",
   },
@@ -547,7 +525,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-table-fs-snapshot img[data-lumir-act]"],
     gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看", enter: "查看" },
     hover: HAND,
-    editFirst: false,
     tests: [T.snapshot, T.census],
     note: "只读面没有可编辑落点，单击即查看",
   },
@@ -568,7 +545,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-link"],
     gestures: READONLY_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.menu, T.harnessLink, T.census],
     note: "只读面：Enter / ⌥⏎ 弹菜单，⌘⏎ 与 ⌘-点击直达",
   },
@@ -583,7 +559,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-pathlink"],
     gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签" },
     hover: HAND,
-    editFirst: false,
     tests: [T.pathLink, "tests/visual/scenes/m632-path-line-range-link.spec.ts", T.census],
     note: "harness 面板不属于任何文档标签：就地打开退为已开切到、未开新标签，⌘ 与普通同结果",
   },
@@ -598,7 +573,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-pathlink"],
     gestures: { ...INERT, click: "文件树定位", cmdClick: "文件树定位", cmdEnter: "文件树定位", enter: "文件树定位" },
     hover: HAND,
-    editFirst: false,
     tests: [T.pathLink, T.census],
     note: "目录按文件树定位处理",
   },
@@ -614,7 +588,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-pathlink"],
     gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签" },
     hover: HAND,
-    editFirst: false,
     tests: [T.pathLink, T.census],
     note: "与正文路径链接同一个出口",
   },
@@ -628,7 +601,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-qc-thumb[data-thumb-url]"],
     gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看", enter: "查看" },
     hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
-    editFirst: false,
     tests: [T.imageCard, "tests/visual/scenes/m440-harness-image-card.spec.ts", T.census],
     note: "transcript 用户消息里与 composer 里两处同一元素；没有可编辑落点的面，单击即放大；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、元素内拖拽不放大，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
   },
@@ -642,7 +614,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-link"],
     gestures: READONLY_OUT,
     hover: HAND,
-    editFirst: false,
     tests: [T.harnessSnapshot, T.census],
     note: "走面板正文同一对出口；克隆里的 href 已摘除",
   },
@@ -657,7 +628,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-pathlink"],
     gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签", drag: "不激活" },
     hover: HAND,
-    editFirst: false,
     tests: [T.harnessSnapshot, T.census],
     note: "先收遮罩再打开",
   },
@@ -671,7 +641,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
     cursorRules: [".lumir-hp-qcard"],
     gestures: { ...INERT, click: "跳回", cmdClick: "跳回", cmdEnter: "跳回", enter: "跳回" },
     hover: HAND,
-    editFirst: false,
     tests: [T.excerpt, T.census],
     note: "composer 内（无键盘路径）与已发送消息里（可聚焦）两态，文件摘录卡与消息摘录卡同一元素族；主动作是跳回原文；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、卡内拖拽、⌥⏎ 不跳回，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
   },
@@ -709,14 +678,9 @@ export function expectedOutcomes(entry: ElementEntry): Record<Gesture, readonly 
       alt = ["弹出链接菜单"];
       break;
     case "image":
-      if (surface === "editor") {
-        // 编辑优先（ADR 第 3 条第一处差异）：单击进源码，放大移到双击；⌘ 变体规格未定义，接受进入编辑或不激活。
-        click = ["进入编辑"];
-        direct = ["进入编辑", "不激活"];
-      } else {
-        click = ["查看"];
-        direct = ["查看"];
-      }
+      // 图片的主动作是查看，各面一致（Alex 2026-12-12 采纳 B：编辑面也是单击放大，进源码改用方向键或双击）。
+      click = ["查看"];
+      direct = ["查看"];
       break;
     case "path-file":
       click = ["已开切到否则新标签"];
@@ -735,12 +699,15 @@ export function expectedOutcomes(entry: ElementEntry): Record<Gesture, readonly 
   }
   // Enter：编辑面是换行（不是激活手势）；只读面等于普通点击。编辑优先的图片在编辑面没有键盘激活。
   const enter: readonly Outcome[] = surface === "editor" ? none : click;
-  return { click, cmdClick: direct, cmdEnter: direct, enter, altEnter: alt, ctrlClick: none, drag: none };
+  // 编辑面的图片没有 ⌘⏎ 键盘放大路径：ADR 第 4 条要求「每个可激活元素有键盘路径」，这是已知缺口（放大图 MUST 取内联 <img>
+  // 的同一图像源，不得为键盘路径新增第二条字节读取路径；取源方案要另立 change），故这一格接受「不激活」，不登进 DEVIATIONS
+  // （它不是等裁决的项，是待排期的缺口，见 change fix-editor-image-click-dec12 design「已知缺口」）。
+  const cmdEnter: readonly Outcome[] = entry.category === "image" && surface === "editor" ? none : direct;
+  return { click, cmdClick: direct, cmdEnter, enter, altEnter: alt, ctrlClick: none, drag: none };
 }
 
 export function expectedHover(entry: ElementEntry): Record<keyof HoverDecl, readonly Hover[]> {
-  const surface = FACES[entry.face].surface;
-  const noHand = entry.category === "inert" || (entry.category === "image" && surface === "editor");
+  const noHand = entry.category === "inert";
   if (noHand) return { plain: ["非手形"], cmd: ["非手形"], ctrl: ["非手形"] };
   const hand: readonly Hover[] = entry.category === "image" ? ["pointer", "zoom-in"] : ["pointer"];
   return { plain: hand, cmd: hand, ctrl: ["非手形"] };

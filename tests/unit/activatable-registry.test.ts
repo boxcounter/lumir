@@ -345,8 +345,6 @@ function entryProblems(registry: readonly RegistryEntry[], pointerExists: (point
     if (entry.dblClick !== undefined && !(OUTCOMES as readonly string[]).includes(entry.dblClick as string)) {
       errors.push(tag + "：dblClick 的取值不在词表内：" + entry.dblClick);
     }
-    if (entry.dblClick !== undefined && !entry.editFirst) errors.push(tag + "：只有编辑优先的类别可以声明替代手势 dblClick");
-    if (entry.editFirst && entry.dblClick === undefined) errors.push(tag + "：编辑优先的类别 MUST 声明替代手势（主动作移到哪个手势）");
     // 外观如实（ADR 0010 第 1 条）：某修饰状态下显示手形 ⇔ 同状态的点击会动作。
     const pairs: Array<[keyof ElementEntry["hover"], keyof ElementEntry["gestures"]]> = [
       ["plain", "click"],
@@ -395,9 +393,10 @@ function derivedProblems(registry: readonly RegistryEntry[], deviations: readonl
   for (const entry of elements) {
     const tag = entry.face + " · " + entry.element;
     const surface = FACES[entry.face].surface;
+    // 替代手势只有可编辑面上的图片登记（双击进入源码，Alex 2026-12-12 采纳 B）；普通点击在每个面上都执行主动作，没有「编辑优先」。
     const editImage = entry.category === "image" && surface === "editor";
-    if (entry.editFirst !== editImage) errors.push(tag + "：editFirst 应为 " + editImage + "（图片在可编辑面编辑优先，其余类别 / 面不是）");
-    if (editImage && entry.dblClick !== "查看") errors.push(tag + "：编辑优先的图片 dblClick 应为「查看」");
+    if (editImage && entry.dblClick !== "进入编辑") errors.push(tag + "：编辑面图片的 dblClick 应为「进入编辑」（双击进源码）");
+    if (!editImage && entry.dblClick !== undefined) errors.push(tag + "：只有编辑面的图片可以声明替代手势 dblClick");
     const expected = expectedOutcomes(entry);
     for (const gesture of GESTURES) {
       const declared = entry.gestures[gesture];
@@ -471,7 +470,7 @@ test("字段：词表、七种手势齐全、测试指针存在、每个面都�
 test("手势表推导：每一格登记值等于 ADR 0010 推导的期望值，唯一的偏离是带跟踪指针的 DEVIATIONS", () => {
   const errors = derivedProblems(REGISTRY, DEVIATIONS);
   assert.deepEqual(errors, [], "登记值与手势表推导值不一致：\n" + errors.join("\n"));
-  assert.equal(DEVIATIONS.length, 1, "DEVIATIONS 只收等 Alex 裁决的项，目前只有「编辑器图片单击语义」一条");
+  assert.equal(DEVIATIONS.length, 0, "DEVIATIONS 只收等 Alex 裁决的项；编辑器图片单击语义已由 Alex 2026-12-12 裁决（采纳 B），清单为空");
 });
 
 test("面表：每个面有名字、结构类别与内容根，登记过的面都在面表里", () => {
@@ -515,7 +514,6 @@ const sampleElement = (overrides: Partial<ElementEntry> = {}): ElementEntry => (
     drag: "不激活",
   },
   hover: { plain: "pointer", cmd: "pointer", ctrl: "非手形" },
-  editFirst: false,
   tests: ["tests/unit/activatable-registry.ts"],
   note: "探针",
   ...overrides,
@@ -688,11 +686,17 @@ test("反向输入：期望值由手势表推导——把任一登记改成违�
   // 按住 ⌃ 仍显示手形：期望非手形。
   const badHover = REGISTRY.map((e) => (e === thumb ? { ...thumb, hover: { ...thumb.hover, ctrl: "zoom-in" as const } } : e));
   assert.ok(derivedProblems(badHover, DEVIATIONS).some((e) => e.includes("hover(ctrl)")), "按住 ⌃ 仍显示手形没有判红");
-  // 僵尸偏离：登记值已回到期望值。
+  // 偏离清单现在是空的，下面三条判据（僵尸 / 缺跟踪指针 / 未登记的违反）用**合成**偏离证明它们仍然有效。
   const editorImage = REGISTRY.find((e) => e.kind === "element" && e.face === "editor-body" && e.category === "image") as ElementEntry;
-  const fixed = REGISTRY.map((e) => (e === editorImage ? { ...editorImage, gestures: { ...editorImage.gestures, click: "进入编辑" as const } } : e));
-  assert.ok(derivedProblems(fixed, DEVIATIONS).some((e) => e.includes("僵尸偏离")), "回到期望值的偏离没有判红为僵尸");
-  // 缺跟踪指针 / 没有对应偏离：去掉 DEVIATIONS 后图片单击立刻红。
-  assert.ok(derivedProblems(REGISTRY, []).some((e) => e.includes("click") && e.includes("期望")), "去掉偏离后违反手势表的图片单击没有判红");
-  assert.ok(derivedProblems(REGISTRY, [{ ...DEVIATIONS[0], tracking: "" }]).some((e) => e.includes("缺跟踪指针")), "偏离缺跟踪指针没有判红");
+  // 合成一格违反手势表的实况：把编辑器图片单击登记成「进入编辑」（旧口径）。没有偏离 → 判红。
+  const oldClick = REGISTRY.map((e) => (e === editorImage ? { ...editorImage, gestures: { ...editorImage.gestures, click: "进入编辑" as const } } : e));
+  assert.ok(derivedProblems(oldClick, []).some((e) => e.includes("click") && e.includes("期望")), "没有偏离清单时违反手势表的图片单击没有判红");
+  const synthetic = { face: "editor-body" as const, element: editorImage.element, gesture: "click" as const, expected: "查看" as const, actual: "进入编辑" as const, tracking: ".local/reviews/dogfood-dec11/pending-for-alex.md" };
+  // 带跟踪指针的偏离放行；缺跟踪指针判红。
+  assert.deepEqual(derivedProblems(oldClick, [synthetic]), [], "带跟踪指针的偏离被误判");
+  assert.ok(derivedProblems(oldClick, [{ ...synthetic, tracking: "" }]).some((e) => e.includes("缺跟踪指针")), "偏离缺跟踪指针没有判红");
+  // 僵尸偏离：登记值已回到期望值（真实登记表里编辑器图片单击就是「查看」），偏离清单里还留着它。
+  assert.ok(derivedProblems(REGISTRY, [synthetic]).some((e) => e.includes("僵尸偏离")), "回到期望值的偏离没有判红为僵尸");
+  // 偏离指向登记表里不存在的元素：僵尸。
+  assert.ok(derivedProblems(REGISTRY, [{ ...synthetic, element: "不存在的元素" }]).some((e) => e.includes("僵尸偏离")), "指向不存在元素的偏离没有判红");
 });

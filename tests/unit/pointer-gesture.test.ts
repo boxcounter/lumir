@@ -2,7 +2,14 @@
 // 修饰键 / 位移 / 源会话身份三条各自可证伪，DOM 手势测试覆盖不到的层在这里钉住。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CLICK_JITTER_PX, elementClickOutcome, elementKeyOutcome, pointerClickOutcome } from "../../src/pointer-gesture.ts";
+import {
+  CLICK_JITTER_PX,
+  elementClickOutcome,
+  elementKeyOutcome,
+  imageSourceEntry,
+  isDoubleClickUpgrade,
+  pointerClickOutcome,
+} from "../../src/pointer-gesture.ts";
 import type { ElementKey, ElementRelease, GestureActive, GestureRelease, GestureStart } from "../../src/pointer-gesture.ts";
 
 const sessionA = { id: "a" };
@@ -122,4 +129,45 @@ test("只读面键盘：Space 只在调用方声明接受时无修饰激活；�
 
 test("点击抖动上限钉死为 4px（规格「移动超过 4px」的数值来源；边界测试都相对这个常量，常量被悄悄改大时只有这一条会红）", () => {
   assert.equal(CLICK_JITTER_PX, 4);
+});
+
+// ── 编辑器图片单击放大（change fix-editor-image-click-dec12，Alex 2026-12-12 采纳 B）──────────────────────
+
+test("只读面点击：双击的第二下（detail ≥ 2）不激活——第一下已经激活过，第二下不是新的点击", () => {
+  const press = { x: 10, y: 10 };
+  const rel = (detail: number) => ({ x: 10, y: 10, detail, button: 0, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false });
+  assert.equal(elementClickOutcome(press, rel(1)), "plain");
+  assert.equal(elementClickOutcome(press, rel(2)), "ignore");
+  assert.equal(elementClickOutcome(press, rel(3)), "ignore");
+  // 区分度对照：键盘合成的 click（detail 0）照旧激活；⌘ 的第二下同样不激活。
+  assert.equal(elementClickOutcome(null, rel(0)), "plain");
+  assert.equal(elementClickOutcome(press, { ...rel(2), metaKey: true }), "ignore");
+});
+
+test("图片双击升级：单击打开遮罩后，位置相近的无修饰主键第二下（detail 2）才升级为「进入源码」", () => {
+  const opened = { x: 100, y: 80 };
+  const second = { x: 101, y: 80, button: 0, detail: 2, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false };
+  assert.equal(isDoubleClickUpgrade(opened, second), true);
+  // 没有打开记录（第一击没有打开遮罩）：不升级。
+  assert.equal(isDoubleClickUpgrade(null, second), false);
+  // 不是第二击（detail 1 / 3）、非主键：不升级。
+  assert.equal(isDoubleClickUpgrade(opened, { ...second, detail: 1 }), false);
+  assert.equal(isDoubleClickUpgrade(opened, { ...second, detail: 3 }), false);
+  assert.equal(isDoubleClickUpgrade(opened, { ...second, button: 2 }), false);
+  // 任一修饰键在场：留给遮罩自己的关闭路径。
+  for (const modifier of ["metaKey", "shiftKey", "altKey", "ctrlKey"] as const) {
+    assert.equal(isDoubleClickUpgrade(opened, { ...second, [modifier]: true }), false, modifier);
+  }
+  // 位移：等于抖动上限仍是同一处，+1 是另一处。
+  assert.equal(isDoubleClickUpgrade(opened, { ...second, x: opened.x + CLICK_JITTER_PX, y: opened.y }), true);
+  assert.equal(isDoubleClickUpgrade(opened, { ...second, x: opened.x + CLICK_JITTER_PX + 1, y: opened.y }), false);
+});
+
+test("图片源码进入点：取点击所在的一侧最近的内部位置，与方向键从该侧第一步进入同一位置", () => {
+  // 引用占 [162, 177)：左半 → 起点之后一格，右半 → 终点之前一格。
+  assert.equal(imageSourceEntry({ from: 162, to: 177 }, "start"), 163);
+  assert.equal(imageSourceEntry({ from: 162, to: 177 }, "end"), 176);
+  // 退化区间（长度 < 2，没有内部位置）：落在起点，不越界。
+  assert.equal(imageSourceEntry({ from: 5, to: 6 }, "end"), 5);
+  assert.equal(imageSourceEntry({ from: 5, to: 5 }, "start"), 5);
 });
