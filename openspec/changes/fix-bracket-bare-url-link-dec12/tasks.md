@@ -1,0 +1,53 @@
+# Tasks: fix-bracket-bare-url-link-dec12
+
+证据目录（git 外，worktree 内）：`.local/missions/fix-bracket-bare-url-link-dec12/`——worktree 清理前须由编排方复制到主仓
+`.local/missions/` 下（REVIEW.md「证据只在终端跑过」条）。
+
+## 1. 合同
+
+- [x] 1.1 根因复核：lezer 探针（`probe-tree.ts`）实测 `[甲 https://… 乙]` / `[https://…]` / `[https://…][r]` / `[[https://…]]` 的内层都是
+  `Link > LinkMark, URL, LinkMark(, LinkLabel)`，`[https://a](https://b)` 有两个 `URL` 子节点；未闭合 / 空格隔开 / 转义括号都不产出 `(` LinkMark。
+  线索「要求 `](` 这对 LinkMark」成立，并补出 wikilink 区间这一处（判据收紧后 `[[https://…]]` 内层会落进字面入口）。
+- [x] 1.2 合同：ADDED「方括号文本不构成链接」（输入分布：内容 × 后缀 × 外层强调 × 块上下文；渲染、激活、落点、外扩四处同源）；
+  MODIFIED「标准 Markdown 链接的形态分类与 live preview 渲染」只改依赖旧判据的四句定义并补「标签是 URL」场景，整块复制现行正文。
+- [x] 1.3 上一个 change 的指针：proposal Non-goals 改为指向本 change；delta 里「无 URL 的方括号文本」款的定义改为同一判据；
+  `emphasis-nested-inline-dec12.spec.ts` 方括号维度的注释改为指向本 change 的属性测试。
+
+## 2. 实现
+
+- [x] 2.1 `src/preview/links.ts`：新增 `inlineTargetOf`（`]` 紧跟 `(`、目标取 `(` 之后的 `URL`），`standardLinkParts` 改调它。
+- [x] 2.2 同源核对（零处另写判据）：装饰层 Link 分支、`standardLinkEnvelope`、`inLinkTail`、`prunedByAncestors`、`standardLinkAt`、
+  `literalLinkOfNode` 全部经 `standardLinkParts`；激活的 ⌘⏎ / ⌘-点击 / ⌥⏎ 菜单 / 快照激活都经 `link-follow.ts` 的 `linkTargetAt`。
+- [x] 2.3 `literalLinkOfNode` 排除 wikilink 词法区间；`withinWikilinkSpan`（含按行缓存）从 `inline-render-state.ts` 移到 `wikilinks.ts`，装饰层剪枝与字面入口共用。
+- [x] 2.4 注释改准：`livePreview.ts` Link / URL 分支、`inline-render-state.ts` 文件头、`syntax-envelope.ts`、`link-follow.ts`。
+
+## 3. 测试与反向必红
+
+- [x] 3.1 判定层属性测试 `tests/unit/bracket-link-shape.test.ts`：生成器扫 方括号内容 8 种 × 后缀 6 种（无 / `[r]` / `[]` / ` (note.md)` /
+  `(note.md` / `\(note.md)`）× 外层强调 3 种 × 块 6 种 = 864 用例，断言形态判定、字面入口命中（目标逐字是 URL 自己）、落点不修正、
+  外扩不吞方括号；对照组 8 种标准链接写法 + 未闭合 / 空目标；wikilink 区间内的 URL 不入选。生成器自检：除角括号外每个用例都挂着 `URL` 子节点（缺陷输入域）。
+- [x] 3.2 渲染属性测试 `tests/visual/scenes/bracket-bare-url-dec12.spec.ts`（结构断言，无像素基线）：内容 7 种 × 后缀 5 种 × 外层强调 3 种 ×
+  块 6 种 = 630 用例，逐字符渲染模型判「方括号行 = 裸行在 S 两侧插入正文方括号、`]` 后插入后缀正文」；对照组（5 种标准链接写法、空标签、未闭合）；
+  激活（⌘-点击 / ⌘⏎ / ⌥⏎ 菜单首行 / 方括号正文上无入口 / 标签是 URL 的链接打开 `(` 之后的目标）；表格全屏快照里点击与 ⌘-点击。
+- [x] 3.3 反向必红（日志在证据目录）：
+  - 恢复旧判据（`getChild("URL")` + ≥2 LinkMark）→ 单测 `pass 1 / fail 5`（形态判定 `共 6696 条违例 / 864 个用例`、落点 `共 1008 条`、外扩 `共 1512 条`、
+    对照组与 wikilink 两条亦红，`reverse-red-unit-old-predicate.log`）；视觉 `4 failed / 1 passed`（属性测试 `共 540 / 630 个用例违反不变量`——恰为除角括号外的全部用例；
+    对照组、激活、快照三条亦红，`reverse-red-visual-old-predicate.log`）。恢复后单测 `pass 6 / fail 0`（`green-unit.log`）、视觉 `5 passed`（`green-visual.log`）。
+  - 去掉 `literalLinkOfNode` 的 wikilink 区间排除 → 单测 `pass 5 / fail 1`（wikilink 那条，`reverse-red-unit-wikilink-exclusion.log`）。
+  - 生成器自检（单测）：把「URL独占」的内容改成无 scheme → 自检判红（`reverse-red-unit-generator.log`）。
+  - 生成器自检（视觉）：把未闭合后缀 `(note.md` 改成闭合的 `(note.md)`（用例变成真链接）→ 判红「方括号后紧跟 ( LinkMark」（`reverse-red-visual-generator.log`）。
+  - 测试 oracle 修正一次（不计产品 FAIL）：视觉自检首版按文本判「`]` 后紧跟 `(`」，把未闭合后缀误判为违例，改为看语法树的 `(` LinkMark（`visual-first.log`）。
+- [x] 3.4 相关视觉 spec 结构模式（chromium）：本 spec + emphasis-nested-inline-dec12 + render-link + wikilink + wikilink-caret-reveal + activatable-link-menu-dec11 +
+  m240-table-fullscreen-links + m687-semantic-selection → `144 passed`（`related-visual.log`）。
+
+## 4. 验收场景与门禁
+
+- [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/12b-bracket-bare-url-dec12.md` + fixture `links-bracket.md`（合成内容，`example.invalid`）：
+  方括号可见、裸 URL 带尾标、引用点标签里的 URL、标准链接对照组、⌘⏎ 打开方括号里的 URL、源文件不变；`coverage.mjs --write` 重生成、`run.mjs --check` 静态校验通过（365 个）。
+- [ ] 4.2 真机跑场景 12b（含对修复前构建的一次反向必红）：真机时段由编排方协调。
+- [ ] 4.3 `scripts/gate.sh quick`（最终 tip）。
+- [ ] 4.4 `scripts/gate.sh visual`（最终 tip，按 `/tmp/lumir-visual-gate.queue` 排队）。
+
+## 5. 收尾
+
+- [ ] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因。

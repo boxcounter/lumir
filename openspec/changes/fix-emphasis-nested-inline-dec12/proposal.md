@@ -34,7 +34,7 @@ living spec 对此没有条款：「live preview 装饰层」只写强调隐藏�
 - 不改强调范围的显露口径（含端点相接、整段显露），也不把显露粒度细化到「只显露被触及的内层链接」。
 - 不改链接、裸 URL、行内代码、图片、wikilink 各自的渲染形态与激活语义；不改表格 cell 的行内白名单。
 - 不改 wikilink 与行内公式的显露口径（它们按自身严格重叠显露，外层强调显露时可保持 widget）；改成随外层一并显露须另行裁决。
-- 不修「方括号里含裸 URL」的形态（既有缺陷，另行立项）：lezer 把 `[甲 https://… 乙]` 里的裸 URL 挂成该 `Link` 的 `URL` 子节点，`standardLinkParts` 只要求「有 URL 子节点 + 至少两个 LinkMark」，于是把它判成显示文本为「甲 https://… 乙」、目标为该 URL 的标准链接——方括号这两个正文字符被当成定界符隐藏（chromium 实测上屏 `甲 https://example.invalid/bare 乙↗︎`；`[https://example.com]` 同理），而 CommonMark 下它根本不是链接。修它要动 `standardLinkParts`（标准链接的装饰、外扩、激活共用判据，线索是要求 `](` 这对 LinkMark），不在本 change 的改动面内；已报编排方，作为 finding 向 Alex 提议立项。
+- 不修「方括号里含裸 URL」的形态（既有缺陷，Alex 2026-12-12 裁决立项，由叠在本 change 之上的 change `fix-bracket-bare-url-link-dec12` 修复）：lezer 把 `[甲 https://… 乙]` 里的裸 URL 挂成该 `Link` 的 `URL` 子节点，`standardLinkParts` 只要求「有 URL 子节点 + 至少两个 LinkMark」，于是把它判成显示文本为「甲 https://… 乙」、目标为该 URL 的标准链接——方括号这两个正文字符被当成定界符隐藏（chromium 实测上屏 `甲 https://example.invalid/bare 乙↗︎`；`[https://example.com]` 同理），而 CommonMark 下它根本不是链接。修法与条款见 `openspec/changes/fix-bracket-bare-url-link-dec12/`（判据收紧为「`]` 之后紧跟 `(target)`」）；本 change delta 里「无 URL 的方括号文本」款的定义随之改为同一判据。
 - 不改视觉样式与 token（强调样式叠在链接上用既有的 `.cm-lp-strong` / `.cm-lp-em` / `.cm-lp-strike` 与 `.cm-lp-link`，零新 class、零新色值）。
 - 不改写源文件（ADR 0003 §3）；不动装饰层的视口增量纪律（ADR 0002 §6）。
 

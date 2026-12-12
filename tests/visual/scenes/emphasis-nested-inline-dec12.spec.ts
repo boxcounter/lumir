@@ -320,8 +320,9 @@ const { doc: DOC, cases: CASES } = generate();
 // 去掉包裹行的首个 `[` 与末个 `]` 两个可见字符后，两行的逐字符渲染模型 MUST 逐项相等（含强调类）。
 // 内层取不含链接的构造（标准链接嵌进方括号会改变 CommonMark 的链接文本解析，不属本维度），
 // 方括号里再套 0 / 1 / 2 层强调。wikilink `[[x]]` 不在本维度：它归 wikilink 层整体处理。
-// 裸 URL 也不在本维度：lezer 把方括号里的裸 URL 挂成该 `Link` 的 `URL` 子节点（`[甲 https://… 乙]`
-// = `Link > LinkMark, URL, LinkMark`），它因此不是「无 URL 的方括号文本」——这一形态的现行渲染另行登记。
+// 裸 URL 不在本维度：lezer 把方括号里的裸 URL 挂成该 `Link` 的 `URL` 子节点（`[甲 https://… 乙]`
+// = `Link > LinkMark, URL, LinkMark`），这一形态由 change fix-bracket-bare-url-link-dec12 修复并由
+// bracket-bare-url-dec12.spec.ts 的属性测试守（方括号内容 × 后缀 × 外层强调 × 块上下文）。
 const BRACKET_INNERS = INNERS.filter((i) => ["角括号", "行内代码", "图片", "内层粗体", "内层斜体"].includes(i.id));
 const BRACKET_CHAINS: Kind[][] = [[], ["strong"], ["em", "strike"]];
 // 方括号**外**再套 0 / 1 层强调（评审 r1-delta2 P3-2：条款写「方括号外可再有或没有强调链」）：

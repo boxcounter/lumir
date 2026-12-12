@@ -9,6 +9,7 @@
 // locateWikilinkSpans 返回 Unicode code point 偏移（fixture spanUnit 口径，测试用）。
 
 import { scanFrontmatter, textLineView } from "./frontmatter";
+import type { Text } from "@codemirror/state";
 import { findClosingRun, runLen } from "./lexical";
 
 export interface WikilinkSpan {
@@ -17,6 +18,33 @@ export interface WikilinkSpan {
   to: number;
   /** 是否 `![[...]]` embed 形态。 */
   embed: boolean;
+}
+
+// 按行缓存 wikilink span（change fix-emphasis-nested-inline-dec12 评审 r1-delta2 P3-4；change
+// fix-bracket-bare-url-link-dec12 从 inline-render-state.ts 移到这里，装饰层剪枝与 links.ts 的字面 URL 判定共用）：装饰层对每个无目标 `Link` 节点、以及每个强调 / 链接
+// 节点的每个无目标 `Link` 祖先都要问一次，逐次重扫整行在超长单行上是「节点数 × 行长」。`Text` 不可变，
+// 以它为键、行起点为二级键，结果只取决于该行文本——缓存不改语义；WeakMap 不留住旧文档。
+const spanCache = new WeakMap<Text, Map<number, ReturnType<typeof findWikilinkSpans>>>();
+
+function lineWikilinkSpans(doc: Text, lineFrom: number, text: string): ReturnType<typeof findWikilinkSpans> {
+  let byLine = spanCache.get(doc);
+  if (byLine === undefined) {
+    byLine = new Map();
+    spanCache.set(doc, byLine);
+  }
+  let spans = byLine.get(lineFrom);
+  if (spans === undefined) {
+    spans = findWikilinkSpans(text);
+    byLine.set(lineFrom, spans);
+  }
+  return spans;
+}
+
+/** `[from, to)` 是否落在某条 wikilink 的词法区间内（与 collectWikilinks 同一份 span 定位）。 */
+export function withinWikilinkSpan(doc: Text, from: number, to: number): boolean {
+  const line = doc.lineAt(from);
+  if (to > line.to) return false;
+  return lineWikilinkSpans(doc, line.from, line.text).some((s) => line.from + s.from <= from && to <= line.from + s.to);
 }
 
 interface CharRange {

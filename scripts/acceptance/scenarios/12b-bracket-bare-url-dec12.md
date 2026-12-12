@@ -1,0 +1,101 @@
+---
+# change fix-bracket-bare-url-link-dec12：方括号文本（无 `(target)`、非引用式链接、非 wikilink）不是链接——两个方括号
+# 按正文可见，里面的裸 URL 按字面 URL 装饰并可 ⌘⏎ 打开；标准链接（含标签是 URL 的写法）行为不变。编号按「相关既有场景 +
+# 小写字母后缀」约定取 12b（item 取既有的 12）。输入分布（方括号内容 × 后缀 × 外层强调 × 块上下文）由 chromium 属性测试守
+#（tests/visual/scenes/bracket-bare-url-dec12.spec.ts）；本场景只验真实 WKWebView 下的上屏形态与键盘激活路径。
+id: "12b-bracket-bare-url-dec12"
+item: 12
+tier: full
+title: 方括号里的裸 URL 按字面 URL 装饰（方括号可见）并可 ⌘⏎ 打开，标准链接不变
+fixtures: [links-bracket.md]
+open: links-bracket.md
+marker: "brk12b"
+steps:
+  - name: 渲染态：方括号文本里的方括号可见，裸 URL 带尾标；标准链接照旧隐藏源码
+    do: settle
+    expect:
+      - label: 首行方括号可见，里面的 URL 装饰为字面链接（尾标紧跟 URL、在 `]` 之前）
+        editor: { has: '/\[https:\/\/example\.invalid\/only12b↗.?\]/' }
+      - label: 方括号里两侧有正文的裸 URL：`[甲 ` 与 ` 乙]` 都在场（修复前方括号被隐藏、尾标落在 `乙` 之后）
+        editor: { has: '/\[甲 https:\/\/example\.invalid\/bare12b↗.? 乙\] 后/' }
+      - label: 反向：修复前的形态（方括号被隐藏、整段带一个尾标）不出现
+        editor: { not: '/乙↗/' }
+      - label: 引用点的标签是 URL：方括号与 `[r]` 原文可见，标签里的 URL 是字面链接
+        editor: { has: '/\[https:\/\/example\.invalid\/ref12b↗.?\]\[r\]/' }
+      - label: 对照：标准链接照旧渲染为显示文本 + 尾标
+        editor: { has: '/标签外链↗/' }
+      - label: 对照：标准链接的目标源码不显露
+        editor: { not: "example.invalid/std12b" }
+      - label: 对照：标签是 URL 的标准链接显示标签、隐藏目标
+        editor: { has: '/example\.invalid\/label12b↗/' }
+      - label: 对照：该链接的目标源码不显露
+        editor: { not: "example.invalid/target12b" }
+      - shot: 渲染态
+
+  - name: 记下编辑器与文件的基线（⌘⏎ 之后的「不改文档」逐字节比它们）
+    do: recordEditor
+    as: 编辑器基线
+  - name: 记下源文件基线（装饰与激活 MUST NOT 改写磁盘内容）
+    do: record
+    as: 文件基线
+    file: links-bracket.md
+  - name: 记下日志基线（下一步要证「落了一条新的外链打开事件」）
+    do: record
+    as: 日志基线
+    file: "env:logs/*.jsonl"
+
+  - name: 回前台（键盘注入的前台纪律：窗口被遮挡时不落地）
+    do: focusWindow
+    expect:
+      - label: 编辑器仍可读（没有 modal 挡住）
+        editor: { has: "only12b" }
+  - name: 把光标移进首行方括号里的 URL（选区复位在 0 = `[` 之前；⌃A 到行首，再 ⌃F 两下越过 `[` 进入 URL）
+    do: keys
+    keys: ["ctrl+a", "ctrl+f", "ctrl+f"]
+    expect:
+      - label: 光标触及 URL 后它的链接装饰撤下（尾标消失 = 光标真的到了 URL 里，丢键会红在这里）
+        editor: { not: '/only12b↗/' }
+      - label: 正向锚点：URL 原文与方括号仍在场（方括号是正文，从未被隐藏）
+        editor: { has: "[https://example.invalid/only12b]" }
+  - name: ⌘⏎ 打开方括号里的 URL
+    do: key
+    key: "cmd+return"
+    expect:
+      - label: 打开链路没有报错
+        ax: { not: "/打不开这类链接|打开链接失败/" }
+      - label: 打开外链不改文档（编辑器文本逐字节不变）
+        editor: { unchangedSince: 编辑器基线 }
+      - shot: 键盘打开后
+
+  - name: 收尾断言
+    do: sleep
+    ms: 1200
+    expect:
+      - label: 诊断日志被追加（与日志基线比 sha256）
+        file: { path: "env:logs/*.jsonl", changedSince: 日志基线 }
+      - label: 追加的是外链打开事件（category=external、outcome=opened）
+        file: { path: "env:logs/*.jsonl", has: '/^.*"category":"external".*"outcome":"opened".*$/' }
+      - label: 源文件全程逐字节未变（sha256 + mtime 双比；ADR 0003 §3）
+        file: { path: links-bracket.md, unchangedSince: 文件基线, mtimeUnchangedSince: 文件基线 }
+---
+# 方括号里的裸 URL（change `fix-bracket-bare-url-link-dec12`）
+
+缺陷形态：`[甲 https://example.invalid/bare 乙]` 与 `[https://example.invalid/x]`（没有 `(target)`）在渲染态被当成标准链接——
+两个方括号被隐藏、整段带链接样式，尾标落在整段末尾。根因是 lezer 把方括号里的裸 URL 挂成该 `Link` 的 `URL` 子节点，
+而链接层判「是不是标准链接」只看有没有 `URL` 子节点；修复后只认 `]` 之后紧跟 `(target)`。
+
+## 这个场景验什么
+
+| 要判的东西 | 通道 | 说明 |
+|---|---|---|
+| 方括号可见、裸 URL 是字面链接 | 编辑器 AX 文本（`URL↗` 紧邻、`]` 在尾标之后） | 尾标是 DOM 里的 widget，AXTextArea.value 包含它（`12-links` / `54` 同款） |
+| 标准链接不变（含标签是 URL 的写法） | 同上 + 目标源码不在场 | 「标签是 URL 时开的是 `(` 之后的目标」由 chromium 场景的 `__openedUrls` 断言承担（真机日志不含 URL 原文） |
+| ⌘⏎ 打开方括号里的 URL | 诊断日志 `link_open`（external / opened）+ 日志 sha256 变化 | ⌘-点击 / ⌥⏎ 菜单 / 快照激活与 ⌘⏎ 共用同一份判定，归 chromium 场景 |
+| 不改文档 | 编辑器文本 + 文件 sha256 + mtime | ADR 0003 §3 |
+
+## 已知边界（如实登记）
+
+- **反向必红待真机**：本场景的新断言需在真机上对一次「修复前」构建实测判红（`乙↗` 出现、`[甲 ` 缺失），再对修复后构建
+  判绿；两次读数记进 change 的 tasks.md 证据。起草时没有真机时段，由编排方安排。
+- **会真的唤起系统浏览器一次**（保留域 `example.invalid`，不会加载任何页面）。
+- **日志断言的残余风险**与 `12-links` / `54-bare-url-cmd-click` 同款：判据是「先 record 基线、再比 sha256 变化 + 类别」。
