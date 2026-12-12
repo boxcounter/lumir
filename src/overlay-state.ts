@@ -27,7 +27,9 @@ export interface OverlaySurface<T> {
  *  重载不移动焦点（`reloadSession` 不调 `view.focus()`），遮罩一直持焦 ⇒ 那条 blur 从不触发，
  *  遮罩会停在一份**已经不存在的内容**上。文档换代改由调用方在重载处**显式**关闭
  *  （`document`），见 src/main.ts 的 `closeDocumentOverlays`。 */
-export type OverlayCloseReason = "escape" | "overlay" | "toggle" | "blur" | "document";
+export type OverlayCloseReason = "escape" | "overlay" | "toggle" | "blur" | "document" | "navigate";
+// `navigate`（change align-snapshot-link-activation-dec11）：快照里的内部链接 / 路径链接激活——先经本状态机
+// 的同一个 close 收起遮罩（与用户路径同口径交还焦点），随后调用方跟随；这是导航的收尾，不是四条用户关闭路径之一。
 
 export interface OverlayState<T> {
   isOpen(): boolean;

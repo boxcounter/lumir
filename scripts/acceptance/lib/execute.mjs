@@ -31,6 +31,7 @@ import {
   clickNode,
   foregroundNote,
   foregroundWhy,
+  frontmostLabel,
   frontmostPid,
   injectClickWithClickState,
   injectClickWithModifiers,
@@ -161,7 +162,7 @@ async function otherVaultSessionId(current) {
 /** 动作与断言的白名单：`--check` 用它做静态校验，避免写错 key 要等一整轮真机才发现。 */
 export const ACTIONS = new Set([
   "settle", "waitFor", "sleep", "key", "keys", "modifier", "type", "typeInNode", "click", "clickNodeText", "clickInNode", "clickEditor",
-  "doubleClick", "drag", "hover", "scroll", "focusWindow", "open", "configWrite", "restart", "record", "recordEditor",
+  "doubleClick", "drag", "hover", "scroll", "focusWindow", "frontmost", "open", "configWrite", "restart", "record", "recordEditor",
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "resizeWindow", "clipboardRead",
   "clipboardImage", "clipboardText", "note", "migrateHarnessSessions", "invalidate", "envWrite", "envChmod", "mockFill",
   "waitForNotification", "clickNotification", "openNotificationCenter", "closeNotificationCenter",
@@ -6159,6 +6160,13 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         removed.push(path.basename(target));
       }
       return removed.join(", ");
+    }
+    // 只读前台读数（change align-snapshot-link-activation-dec11 的 40l 窗口失活探针）：读 lsappinfo front
+    // 的可读化 pid（名字），写进 steps 证明「切换前非 Lumir / 切换后 Lumir」；不抢前台。
+    case "frontmost": {
+      const label = frontmostLabel();
+      evidence.record({ kind: "note", text: `前台读数：${label}` });
+      return `前台：${label}`;
     }
     case "focusWindow": {
       const fg = await tryForeground(cu, p, { retries: step.retries ?? 2 });

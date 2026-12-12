@@ -8,6 +8,10 @@
 //   - 焦点归属一律读 `document.activeElement`，不靠假设；「关闭后焦点回编辑器」用**行为判据**
 //     （⌃D 真删掉一个字符、⌘Z 复位），不用布尔口。
 //
+// 快照里的链接 / 图片可激活（change align-snapshot-link-activation-dec11）的场景在
+// `m240-table-fullscreen-links.spec.ts`（该文件同时跑在 webkit-realua 项目；本文件的 5.3 / 5.6c 在
+// WebKit 下的既有红灯见该 change 的 tasks 备注，故本文件仍只跑 chromium）。
+//
 // 触发走 [keys] 配置绑定（D3 裁决：命令默认不绑键，用户经配置绑；表格 hover 触发钮是另一条
 // 入口，单独一条用例覆盖）——与真机场景 40 同一条路径，两侧可逐条对照。
 

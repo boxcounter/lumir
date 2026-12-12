@@ -170,6 +170,8 @@ import {
 } from "./ime-keys";
 import type { ImeKeyGate } from "./ime-keys";
 import type { LinkMenuHandle } from "./link-menu";
+import { markActivatable } from "./table-fullscreen";
+import type { SnapshotActivation, SnapshotGesture, SnapshotHost } from "./table-fullscreen";
 import { CLICK_JITTER_PX } from "./pointer-gesture";
 import type { SkillMenuState } from "./skill-menu";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
@@ -257,8 +259,9 @@ export interface HarnessPanelEditor extends HarnessContextSource {
 export interface HarnessBlockFullscreenPort {
   /** 表格：`source` 是刚渲染出的 `<table>`（遮罩深克隆它）；`label` 是该表的读屏名
    *  （`Markdown 表格 N`，N = 本条消息内同类块的序号）；`trigger` 是发起钮（再次触发 = toggle，
-   *  关闭后焦点归还给它）。 */
-  openTable(source: HTMLElement, label: string, trigger: HTMLElement): void;
+   *  关闭后焦点归还给它）；`activation` 是快照里外链与路径链接的激活装配（change
+   *  align-snapshot-link-activation-dec11），原样交给遮罩。 */
+  openTable(source: HTMLElement, label: string, trigger: HTMLElement, activation: SnapshotActivation): void;
   /** 代码块：`render` 是**点击那一刻**按块源码现取的呈现计划（D4：打开即快照，后续流式增量
    *  不回灌）；`trigger` 既是 toggle 判据与焦点落点，也是遮罩主题 scope 的解析起点（它在
    *  transcript 内，遮罩会走到那块「已镜像宿主」上，见 src/overlay-scope.ts）。 */
@@ -2232,6 +2235,14 @@ interface PathLinkTarget {
   lineEnd?: number;
 }
 
+/** 路径链接元素 → 它的激活函数（同一个出口：`ctx.openFile` / `ctx.revealDir`）。表格全屏快照是深克隆、
+ *  不带监听；克隆时按同构配对把克隆元素映射回这里（change align-snapshot-link-activation-dec11），
+ *  遮罩根的委托监听因此走与面板正文**同一个**出口，快照侧不重判文件 / 目录。 */
+const pathLinkActivators = new WeakMap<HTMLElement, () => void>();
+/** 克隆元素 → 其源路径链接的激活函数（见 harnessSnapshotActivation.decorate）。 */
+const snapshotPathActivators = new WeakMap<HTMLElement, () => void>();
+const SNAPSHOT_HREF_ATTR = "data-lumir-href";
+
 /** 可点路径元素：button 而非 `<a href>`——不引入 webview 的默认导航与中键点击路径；可聚焦、
  *  Enter 触发；可见文本与 title 逐字等于模型原文（含行号后缀 / 目录引用的尾斜杠）。候选来自
  *  模型输出，这里只持有已通过索引校验的目标，落点交给装配层（面板不拼路径、不判文件系统）。 */
@@ -2256,6 +2267,7 @@ function createPathLinkEl(
   // 因此按钮级拦下 mousedown 的默认行为（不 `stopPropagation`、MUST NOT 挂容器级监听——
   // REVIEW.md「标题栏 preventDefault」条的同族纪律：容器级 mousedown preventDefault 曾静默
   // 打断窗口拖拽）。`click` 与 Enter 两条激活路径保持不变。
+  pathLinkActivators.set(el, activate);
   el.addEventListener("mousedown", (event) => event.preventDefault());
   el.addEventListener("click", (event) => {
     event.preventDefault();
@@ -2351,6 +2363,49 @@ function createLinkEl(href: string): HTMLAnchorElement {
   });
   return el;
 }
+
+/** harness 表格全屏快照里外链与路径链接的激活装配（change align-snapshot-link-activation-dec11，
+ *  ADR 0010）：外链走面板正文同一对出口（`openLinkMenu` / `openLinkDirect`，只读面菜单无「编辑链接」），
+ *  路径链接走面板正文同一个 `ctx.openFile / revealDir`；先收起遮罩（它盖在面板与标签之上）再打开。
+ *  克隆里的 `<a href>` 摘掉 href、改记到数据属性——快照里没有任何可导航的元素，webview 不可能因它导航。 */
+const harnessSnapshotActivation: SnapshotActivation = {
+  decorate(source, clone) {
+    const links = [...source.querySelectorAll<HTMLElement>("a.lumir-hp-link")];
+    const copies = [...clone.querySelectorAll<HTMLElement>("a.lumir-hp-link")];
+    if (links.length === copies.length) {
+      links.forEach((link, i) => {
+        copies[i].setAttribute(SNAPSHOT_HREF_ATTR, link.getAttribute("href") ?? "");
+        copies[i].removeAttribute("href");
+        markActivatable(copies[i], "link");
+      });
+    }
+    const paths = [...source.querySelectorAll<HTMLElement>(".lumir-hp-pathlink")];
+    const pathCopies = [...clone.querySelectorAll<HTMLElement>(".lumir-hp-pathlink")];
+    if (paths.length === pathCopies.length) {
+      paths.forEach((path, i) => {
+        const activate = pathLinkActivators.get(path);
+        if (activate === undefined) return;
+        snapshotPathActivators.set(pathCopies[i], activate);
+        markActivatable(pathCopies[i], "path");
+      });
+    }
+  },
+  activate(el: HTMLElement, gesture: SnapshotGesture, host: SnapshotHost) {
+    const activate = snapshotPathActivators.get(el);
+    if (activate !== undefined) {
+      host.close();
+      activate();
+      return;
+    }
+    const href = el.getAttribute(SNAPSHOT_HREF_ATTR) ?? "";
+    if (href === "") return;
+    if (gesture === "direct") openLinkDirect(href);
+    else openLinkMenu(el, href);
+  },
+  dismiss() {
+    linkMenuPort?.close(false);
+  },
+};
 
 /** 链接菜单的装配口（createHarnessPanel 注入；面板未创建时 null——纯渲染单测不点链接）。 */
 let linkMenuPort: LinkMenuHandle | null = null;
@@ -4103,7 +4158,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // 端口未注入时 `deps.blocks` 为空——钮照常渲染、点击无动作（与触发钮 widget 的 opener 同口径）。
   const blockOpeners: HarnessBlockOpeners = {
     code: (render, label, trigger) => deps.blocks?.openCodeBlock(render, label, trigger),
-    table: (source, label, trigger) => deps.blocks?.openTable(source, label, trigger),
+    table: (source, label, trigger) => deps.blocks?.openTable(source, label, trigger, harnessSnapshotActivation),
   };
 
   const emptyHint = document.createElement("div");

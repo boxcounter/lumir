@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { stubTauri, type VaultFixture } from "./tauri-stub";
+import { openedUrls, stubTauri, type VaultFixture } from "./tauri-stub";
 
 // M634（change add-harness-block-fullscreen）的**渲染面**断言：harness 面板里的代码块与表格
 // 各有全屏入口，遮罩复用 content pane 的那两条（同一壳、同一关闭路径、同一呈现口径）。
@@ -35,9 +35,14 @@ const DOC = [
   "",
 ].join("\n");
 
+const OTHER_DOC = "# 另一篇\n\n链接场景的落点。\n";
 const VAULT: VaultFixture = {
-  entries: [{ path: "harness-note.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
-  files: { "harness-note.md": DOC },
+  entries: [
+    { path: "harness-note.md", kind: "file", size: DOC.length, mtime_ms: 0 },
+    { path: "notes", kind: "dir", size: 0, mtime_ms: 0 },
+    { path: "notes/other.md", kind: "file", size: OTHER_DOC.length, mtime_ms: 0 },
+  ],
+  files: { "harness-note.md": DOC, "notes/other.md": OTHER_DOC },
   links: {},
 };
 
@@ -439,4 +444,146 @@ test("P2-1 回归：从面板开过全屏后，编辑器命令入口仍按编辑
   expect(editorWhiteSpace).toBe("break-spaces");
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
+});
+
+
+// ---------------------------------------------------------------------------
+// change align-snapshot-link-activation-dec11：表格快照里的外链与路径链接可激活（ADR 0010）
+// ---------------------------------------------------------------------------
+
+const LINK_TABLE = [
+  "| 项 | 内容 |",
+  "| --- | --- |",
+  "| 外链 | [站点](https://example.com/h) |",
+  "| 路径 | notes/other.md |",
+].join("\n");
+const LINK_STATE = {
+  messages: [{ role: "assistant", text: ["含链接的表格：", "", LINK_TABLE].join("\n"), ts: Math.floor(Date.now() / 1000) - 30 }],
+  usage: { ctx_pct: 0, cache_pct_session: 0 },
+  pending_approval: null,
+  warn_ctx_pct: 85,
+};
+
+async function openLinkTableOverlay(page: Page): Promise<void> {
+  await openPanel(page, LINK_STATE);
+  const slot = page.locator('.lumir-hp-block-slot[data-hp-block="table"]').first();
+  await expect(slot.locator(".lumir-hp-link")).toHaveCount(1, { timeout: 5000 });
+  await expect(slot.locator(".lumir-hp-pathlink")).toHaveCount(1);
+  await slot.hover();
+  await slot.locator(".lumir-hp-block-fs-trigger").click();
+  await expect(page.locator(".lumir-table-fs-overlay")).toBeVisible();
+}
+
+test("表格快照里的外链：普通点击弹菜单（无编辑项、遮罩不收），Esc 只关菜单、焦点回链接，⌘-点击直达；克隆里没有可导航的 href", async ({ page }) => {
+  await openLinkTableOverlay(page);
+  const overlay = page.locator(".lumir-table-fs-overlay");
+  const snapshot = overlay.locator(".lumir-table-fs-snapshot");
+  const menu = page.locator(".lumir-link-menu");
+  const link = snapshot.locator(".lumir-hp-link");
+
+  // 结构：克隆里的链接可聚焦、带激活标记，且没有会触发 webview 导航的 href。
+  await expect(link).toHaveAttribute("data-lumir-act", /.+/);
+  await expect(link).toHaveAttribute("tabindex", "0");
+  await expect(snapshot.locator("a[href]")).toHaveCount(0);
+
+  await link.click();
+  await expect(menu).toBeVisible();
+  await expect(menu.locator(".lumir-link-menu-target")).toHaveText("https://example.com/h");
+  await expect(menu.locator(".lumir-link-menu-item > span:first-child")).toHaveText(["在浏览器打开", "复制链接"]);
+  expect(await openedUrls(page)).toEqual([]);
+  await expect(overlay).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(overlay).toBeVisible();
+  await expect(link).toBeFocused();
+
+  await link.click({ modifiers: ["Meta"] });
+  await expect.poll(() => openedUrls(page)).toEqual(["https://example.com/h"]);
+  await expect(menu).toHaveCount(0);
+  await expect(overlay).toBeVisible();
+});
+
+test("表格快照里的路径链接：沿用面板正文的打开出口（未打开 → 新标签），文件打开后遮罩关闭", async ({ page }) => {
+  await openLinkTableOverlay(page);
+  const overlay = page.locator(".lumir-table-fs-overlay");
+  const pathLink = overlay.locator(".lumir-table-fs-snapshot .lumir-hp-pathlink");
+  await expect(pathLink).toHaveText("notes/other.md");
+  await expect(page.locator(".tab")).toHaveCount(1);
+  await pathLink.click();
+  await expect(overlay).toBeHidden();
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("other.md");
+});
+
+test("表格快照里的链接可用键盘到达：Tab / ⇧Tab 在两个元素间循环不出遮罩，Enter 激活", async ({ page }) => {
+  await openLinkTableOverlay(page);
+  const overlay = page.locator(".lumir-table-fs-overlay");
+  const reading = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      const o = document.querySelector(".lumir-table-fs-overlay") as HTMLElement;
+      return { inside: o.contains(a), text: a?.textContent?.trim() ?? "" };
+    });
+  const seen: string[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    await page.keyboard.press("Tab");
+    const r = await reading();
+    expect(r.inside).toBe(true);
+    seen.push(r.text);
+  }
+  expect(seen).toEqual(["站点", "notes/other.md", "站点"]);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lumir-link-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lumir-link-menu")).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(overlay).toBeHidden();
+  await expect(page.locator(".tab")).toHaveCount(2);
+});
+
+test("外观与行为一致：表格快照里每个 cursor 为 pointer 的元素点击都有主动作", async ({ page }) => {
+  await openLinkTableOverlay(page);
+  const count = await page.evaluate(
+    () => [...document.querySelectorAll(".lumir-table-fs-snapshot *")].filter((e) => getComputedStyle(e).cursor === "pointer").length,
+  );
+  expect(count).toBeGreaterThanOrEqual(2);
+  const effects: string[] = [];
+  for (let k = 0; k < count; k += 1) {
+    if (k > 0) await openLinkTableOverlay(page);
+    await page.evaluate((idx) => {
+      const el = [...document.querySelectorAll(".lumir-table-fs-snapshot *")].filter((e) => getComputedStyle(e).cursor === "pointer")[idx]!;
+      el.setAttribute("data-census-probe", "1");
+    }, k);
+    await page.locator("[data-census-probe]").click();
+    let effect = "none";
+    for (let i = 0; i < 20 && effect === "none"; i += 1) {
+      effect = await page.evaluate(() => {
+        if (document.querySelector(".lumir-link-menu") !== null) return "menu";
+        const ov = document.querySelector(".lumir-table-fs-overlay") as HTMLElement | null;
+        if (ov === null || ov.hidden) return "follow";
+        return "none";
+      });
+      if (effect === "none") await page.waitForTimeout(50);
+    }
+    expect(effect, "手形元素 #" + k + " 点击无反应").not.toBe("none");
+    effects.push(effect);
+  }
+  expect(new Set(effects)).toEqual(new Set(["menu", "follow"]));
+});
+
+test("键盘合成的 click（Space 激活路径钮）不受残留的按下记录影响", async ({ page }) => {
+  await openLinkTableOverlay(page);
+  const overlay = page.locator(".lumir-table-fs-overlay");
+  // 先在远离链接处点一下表头（点的不是可激活元素）：旧实现只在命中可激活元素的 click 里清按下记录，
+  // 这次点击会把坐标残留下来，之后键盘合成的 click（坐标 0,0）被当成大位移拖拽而不激活。
+  await overlay.locator(".lumir-table-fs-snapshot th").first().click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press("Tab"); // 站点
+  await page.keyboard.press("Tab"); // notes/other.md
+  await expect(overlay.locator(".lumir-hp-pathlink")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(overlay).toBeHidden();
+  await expect(page.locator(".tab")).toHaveCount(2);
 });
