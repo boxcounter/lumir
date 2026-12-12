@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：367
-- 验收项（不同 item 编号）：312
-- 分档：core 39 / full 311 / bundle 5 / evidence 12（full 批 = 全部 367 个，含其余各档）
+- 场景：370
+- 验收项（不同 item 编号）：314
+- 分档：core 39 / full 314 / bundle 5 / evidence 12（full 批 = 全部 370 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -144,11 +144,12 @@
 | 118 | `118-harness-composer-autoscroll` | composer 断行后视口自动滚到光标行：最下一行带 = 新断出的空行（M419，HC2） | full |
 | 119 | `119-toast-anchor-pane`<br>`119s-toast-stack-two-sticky` | toast 锚定发起 pane 右下角（分栏态不跨 pane）<br>同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达） | full<br>full |
 | 120 | `120-list-lazy-continuation-indent` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进） | full |
+| 121 | `121g-harness-excerpt-card-gestures` | 摘录引用卡片：卡内拖拽 / ⌃-点击 / ⌥-点击不跳回，末步普通点击跳回（对照） | full |
 | 123 | `123-harness-agents-local-md` | vault 根 AGENTS.local.md 自动装配为第三层（本地覆盖层排在 vault 根 AGENTS.md 之后） | full |
 | 124 | `124-harness-sessions-per-vault` | 会话留存按 vault 分目录：两 vault 各落各目录（目录名 = 注册表 id），浮层只见当前 vault 的会话，根下零平铺 | full |
 | 125 | `125-harness-sessions-migrate-script` | 一次性归位脚本：平铺留存按首行 vault_root 归入 vault 目录，不可归属进 _orphaned，根下零 *.jsonl，可重跑幂等 | full |
 | 126 | `126-window-geometry` | 主窗口尺寸：首启 = 工作区 90% / 二次启动按存档恢复 / 越界存档钳到工作区 / 存档损坏回落且自愈 | core |
-| 127 | `127-harness-composer-image-paste` | composer 贴图：落 harness 侧 attachments/<vault id>/（vault 零新增）+ 图片卡片 + wire 锚点块序 + JSONL 无 base64 + 重启恢复 round-trip | core |
+| 127 | `127-harness-composer-image-paste`<br>`127g-harness-image-thumb-gestures` | composer 贴图：落 harness 侧 attachments/<vault id>/（vault 零新增）+ 图片卡片 + wire 锚点块序 + JSONL 无 base64 + 重启恢复 round-trip<br>harness 图片缩略图：元素内拖拽 / ⌃-点击 / ⌥-点击不放大，末步普通点击放大（对照） | core<br>full |
 | 128 | `128-harness-image-gate` | 图片能力闸：模型未声明 vision 时含图消息发送被挡（toast + 卡片标出 + 输入区保留 + 会话不推进） | full |
 | 129 | `129-harness-image-per-vault` | 贴图附件按 vault 分置：两 vault 各贴各落（attachments/<各自稳定 id>/），互不可见、留存互不污染 | full |
 | 131 | `131-harness-cache-session` | Harness 缓存读数①：控制行显示会话累计命中率、气泡命中率行同源（单回合值 / 成因句 / 写入行不上屏）、切 vault 回来读数仍在 | full |
@@ -175,6 +176,7 @@
 | 156 | `156-harness-composer-ime-composition-freeze` | composer IME：CM 持有组合状态，原生 WKWebView 拼音与 Backspace 人工终判 | evidence |
 | 158 | `158-ordered-list-enter-no-duplicate-marker` | 有序列表行末 Enter——单项与末项都只产生一个字面下一序号 | full |
 | 159 | `159-filetree-drag-move` | 文件树拖拽移动——拖文件入目录、拖目录入目录、撞名拒绝三态（人话提示 / 源不变 / 目标不变）、拖入自身子树与文件行均不可落、拖到 vault 名行 / 列表尾部空白落根 | core |
+| 161 | `161g-harness-path-link-gestures` | harness 路径链接：元素内拖拽 / ⌃-点击 / ⌥-点击不打开，末步普通点击仍打开（对照） | full |
 | 163 | `163-harness-auto-title-first-turn`<br>`163b-harness-quote-first-title` | 会话自动命名①：首轮完成后生成标题（标题栏 + 历史浮层行名 + JSONL decision=initial）<br>会话自动命名②：quote 首条消息 → 命名事件 → 标题栏与已开历史浮层行同步改名 | full<br>full |
 | 164 | `164-harness-auto-title-keep` | 会话自动命名②：周期重估输出 keep 时标题不变（5 轮周期 + decision=keep 记录） | full |
 | 165 | `165-harness-auto-title-legacy-fallback` | 会话自动命名③：无标题记录的旧会话文件安静回落首条用户消息（不告警、不改写） | full |

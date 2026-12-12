@@ -54,6 +54,8 @@ export function createEditorSnapshotActivation(deps: EditorSnapshotActivationDep
     },
     activate(el: HTMLElement, gesture: SnapshotGesture, host: SnapshotHost) {
       if (el instanceof HTMLImageElement) {
+        // 图片不是 ↗︎ 类：⌥⏎ 不消费。
+        if (gesture === "alt") return;
         deps.openImage(el.src, el.alt, () => host.restoreFocus(el), () => host.afterLayerClosed(el));
         return;
       }

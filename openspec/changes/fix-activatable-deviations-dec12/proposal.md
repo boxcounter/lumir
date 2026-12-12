@@ -33,14 +33,16 @@
 3. **外观**：`src/harness-panel.css` 里已有的 `:root[data-mod-ctrl] …{ cursor: default }` 规则（外链与路径链接用）加上缩略图与摘录卡片两个选择器。不新增修饰键监听，不新增 token。
 4. **规格**：`activatable-elements` MODIFIED 三条（「可激活元素的外观如实」「主动作与手势表」「只读面可激活元素的键盘路径」），把位移、修饰与键盘判据写成适用于每类只读面元素的条款；`harness` MODIFIED 三条（「摘录引用卡片」「输出中的 vault 路径可点击」「harness 图片卡的放大查看」），各加该元素的手势条款与场景。每个 MODIFIED 块整块复制现行正文，只增不删。
 5. **登记表与普查收紧**：第 3 环的登记表里这三类元素的声明由「实况」改为合规声明（逐项见 design.md）；注册表单测增加一条手势表一致性核对（任一登记的 `⌃`-点击与拖拽 MUST 为「不激活」，非 `↗︎` 类的 `⌥⏎` MUST 为「不激活」），今后再有「按实况登记违反」会在注册表层判红。普查场景由登记值驱动，改登记后自动按新口径实测，不另改场景的遍历逻辑。
-6. **测试与真机场景**：新视觉场景覆盖三类元素的拖拽、`⌃` / `⇧` / `⌥`-点击、键盘修饰、`⌃` 按住外观，两个引擎都跑（WebKit 必跑）；真机场景 `161g` / `127g` / `121g` 只写不跑。
+6. **快照里 ↗︎ 类的 `⌥⏎`（lead 追加，同一份手势表）**：表格全屏快照里的外链与 vault 内资产（编辑器快照与 harness 块全屏快照）按 `⌥⏎` 弹出链接菜单（与普通点击同一个菜单，只读面无「编辑链接」项）；快照里的应用内笔记、纯锚点、图片、路径链接按 `⌥⏎` 不消费（遮罩保持原样）。实现是在遮罩根的 keydown 里用共用键盘判据的 `alt` 结果，`SnapshotGesture` 增一个 `"alt"`，两个装配（`src/snapshot-activation.ts` 经 `activateSnapshotLink`、`src/harness-panel.ts` 的 `harnessSnapshotActivation`）各自按类别消费或放过。
+7. **图片缩略图的 `⌘⏎` = `⌘`-点击（lead 追加）**：缩略图的 `keydown` 显式接管 `Enter` 变体：无修饰与 `⌘` 放大，`⌥` / `⌃` / `⇧` 不放大。修前读数（旧 src，chromium，见 tasks 1.1）证实这是产品缺口：缩略图 `⌘⏎` 不放大，不是登记漏填。
+8. **测试与真机场景**：新视觉场景覆盖三类元素的拖拽、`⌃` / `⇧` / `⌥`-点击、键盘修饰、`⌃` 按住外观，两个引擎都跑（WebKit 必跑）；真机场景 `161g` / `127g` / `121g` 只写不跑。
 
-## 与普查读数的两处差异
+## 与普查读数的差异（实现期已用读数核实）
 
-起草时按 ADR 手势表逐格核对，与普查报告的口径有两处不同。二者都是对 ADR 的直接读法，不是新裁决，列在这里是为了让评审一眼看到。
+起草时按 ADR 手势表逐格核对，与普查报告的口径有两处不同。二者都是对 ADR 的直接读法，不是新裁决。实现期用旧 src（dist `main-DH0rUqHw.js`）上的探针核实，读数见 `.local/missions/impl-add-activatable-registry-gate-dec11/probe-old-src-modifiers.txt`。
 
-1. **摘录卡片的 `⌘⏎` 不属于违反**。报告写「`⌘⏎`、`⌥⏎`、`⌃` 不应跳回」。ADR 手势表里 `⌘⏎` 等于 `⌘`-点击，`⌘`-点击对「其余」类别同主动作；摘录回指卡片的主动作是跳回，所以 `⌘⏎` 跳回是合规的，登记表保留「跳回」。`⌥⏎` 只对 `↗︎` 类有定义，其余类别不消费，所以它不应跳回（`activatable-elements` 现行「主动作与手势表」同此）。同理，缩略图的 `⌘⏎` 在登记表里是「不激活」，应登记为「查看」（读码推断：缩略图 click 监听不看修饰键，原生 button 的 `Enter` 因此带着 `⌘` 也会放大，是登记漏填而不是产品改动；tasks 1.1 实测）。
-2. **`⇧` / `⌥`-点击是读码补充**。登记表的七种手势不含 `⇧` / `⌥`-点击，普查没测过。读码看三处 click 监听：路径链接只判 `ctrlKey`，缩略图与摘录卡片什么修饰键都不看，所以 `⇧` / `⌥`-点击同样会激活，与手势表「`⇧` / `⌥`-点击让回原生选区」不符。这一条的证据是读码，不是实测；tasks 1.1 的失败测试先行会先证实或证伪它，证伪则删去对应断言，不改其余部分。
+1. **摘录卡片的 `⌘⏎` 不属于违反**。ADR 手势表里 `⌘⏎` 等于 `⌘`-点击，`⌘`-点击对「其余」类别同主动作；摘录回指卡片的主动作是跳回，所以 `⌘⏎` 跳回是合规的。`⌥⏎` 只对 `↗︎` 类有定义，其余类别不消费，所以摘录卡的 `⌥⏎` 不应跳回。**缩略图的 `⌘⏎` 则是产品缺口**：起草时按读码推断是「登记漏填」，旧 src 探针读到缩略图 `⌘⏎` 不放大（普查首跑登记的「不激活」是实况），所以本 change 改产品，不只改登记。
+2. **`⇧` / `⌥`-点击是读码补充，已被证实**。登记表的七种手势不含 `⇧` / `⌥`-点击，普查没测过。旧 src 探针：路径链接与缩略图的 `⇧`-点击、`⌥`-点击都会激活（新标签 / 放大），与手势表「`⇧` / `⌥`-点击让回原生选区」不符；摘录卡片读码同形（click 监听不看修饰键），由新场景的两引擎断言覆盖。
 
 ## Non-goals
 
@@ -65,8 +67,24 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔待实现〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现；场景 161g / 127g / 121g〕 |
-| archived | 否：待归档 | 〔待实现〕 |
+| implemented | 是（分支 `impl-add-activatable-registry-gate-dec11`，与第 3 环同分支分开提交：失败测试先行 `6d5a10e3`、实现 `2dc2e9f8`、单测替身 / 真机场景 / 文档随后；评审 tip 50121d90） | 分支 tip；合并进 master 后补 merge hash |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是（归档前读数，tip 50121d90） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped；本 change 的新场景 54 条（chromium 27 + webkit-realua 27）、普查 36 条全 ✓；无基线变化。红基线（未改 src）42 红 12 绿，普查对旧 src + 新登记 12 红，源码级变异实验见 `fix-mutations.log` / `fix-mutations-2.log`。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`。独立 reviewer 评审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
+| native PASS | 是：161g / 127g / 121g（新）+ 152 / 152t / 127 / 121 / 12m / 40l 9/9 PASS（`fd2249b4`） | `.local/acceptance/2026-12-12/adr10-fixes/` 9 场景 status.txt = PASS |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 由 lead 依 Alex 2026-12-11 22:10 授权代批（无新裁决点，严格执行 ADR 0010；lead 追加两处：快照 ↗︎ 类 `⌥⏎`、缩略图 `⌘⏎`），记录于 decision-log 10:55。
+2. **独立 reviewer**：registry r1 changes-requested（`.local/reviews/dogfood-dec11/review-align-3-r1.md`）→ r1-delta clean（`.local/reviews/dogfood-dec11/review-align-3-r1-delta.md`），绑 `f356b00e`（两个 change 都 clean）。
+3. **tasks 完成**：tasks.md 全勾（5.1–5.4 真机场景已写并真机 PASS；7.4 节点 2 记录已填）。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线零变化（本 change 无新像素）。
+5. **规格对账（归档前读数）**：activatable-elements + harness 各 MODIFIED；`validate --all --strict` PASS；`docs-check.sh` PASS；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列有唯一条目。本 change 是 ADR 0010 链第 4 环，依赖第 3 环 `add-activatable-registry-gate-dec11` 的登记表（同分支，本 change 先归档）。
+
+### 送裁告知项（行为裁决未决，不阻塞归档）
+
+DEVIATIONS 里「编辑器图片单击」一条（图片单击语义偏离 ADR 0010 手势表推导值），跟踪 `.local/reviews/dogfood-dec11/pending-for-alex.md`，待 Alex 裁决。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
