@@ -12600,6 +12600,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 绑定（那时可能已经切了 vault、用户也可能已经在 composer 里继续输入）。
     const sendDraftVaultId = currentVaultId;
     const sendDraftEditVersion = draft.editVersion();
+    // 发送即重取沙箱状态：本轮命令将按此刻的策略文件执行，提示与之同步（人手改过 sandbox / grants 后的第一次发送）。
+    refreshSandboxState();
     harnessSend(JSON.stringify(parts), block !== null ? serializeHarnessContext(block) : "", skillsJson)
       .then(() => {
         // 成功回执按**发送时**的 vault + 编辑版本清草稿：切走之后 A 的草稿仍要清（否则切回 A
@@ -12771,6 +12773,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 人手改了策略文件（`sandbox` / `grants`）后回到输入框：提示随之更新。
     refreshSandboxState();
   });
+  // 人手在别处（外部编辑器）改了策略文件后切回应用窗口：同样重取。
+  window.addEventListener("focus", () => refreshSandboxState());
   composer.addEventListener("focusout", () => {
     closeSkillMenu();
     flushDraft();

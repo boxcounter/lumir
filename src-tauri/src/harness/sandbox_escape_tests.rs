@@ -768,9 +768,12 @@ fn glob_deny_matches_are_hidden_and_their_ancestors_are_protected() {
     assert!(fx.vault.join("x/y/z.secret.md").exists());
     assert!(fx.vault.join("notes/a.priv").exists());
     // 命中的是目录（**/*.box/）：目录里的条目也读不了、也不能被搬出子树。
-    fx.run("cat", &["x/z.box/inner.md"]).assert_denied("命中目录里的文件");
-    fx.run("mv", &["x/z.box/inner.md", "x/inner.md"]).assert_denied("把命中目录里的文件搬出来");
-    fx.run("mv", &["x/z.box", "x/z.plain"]).assert_denied("改名命中目录");
+    fx.run("cat", &["x/z.box/inner.md"])
+        .assert_denied("命中目录里的文件");
+    fx.run("mv", &["x/z.box/inner.md", "x/inner.md"])
+        .assert_denied("把命中目录里的文件搬出来");
+    fx.run("mv", &["x/z.box", "x/z.plain"])
+        .assert_denied("改名命中目录");
     assert!(fx.vault.join("x/z.box/inner.md").exists());
     // 之后新建的命中项同样读不了（正则是动态的）：写允许，读被拒。
     fx.run(

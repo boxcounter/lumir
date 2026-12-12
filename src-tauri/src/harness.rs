@@ -2894,12 +2894,22 @@ pub fn harness_path_denied(
 /// （同一个装配函数，前端不自己判）。形状：`{ level: "permissive" | "off" | "invalid" | "unavailable",
 /// warnings: [{ kind: "granted_vault_invalid", vault: <名称>, path, reason }] }`；`invalid` = 当前 vault
 /// 的策略文件非法（发起回合本来就会被拒），`unavailable` = 沙箱建不起来（`cli_run` 会报错）。
+///
+/// **线程语义**：`async fn` + `spawn_blocking`——装配要读策略文件与注册表，带通配 deny 时还会枚举 vault，
+/// 不能占主线程（面板每次发送 / 回合收尾 / 输入框获焦都会重取）。
 #[tauri::command(rename_all = "snake_case")]
-pub fn harness_sandbox_state(
+pub async fn harness_sandbox_state(
     vault: tauri::State<'_, crate::commands::VaultState>,
 ) -> Result<serde_json::Value, CommandError> {
     let scope = vault_scope(&vault)?;
-    Ok(sandbox_state_value(&scope.root))
+    tauri::async_runtime::spawn_blocking(move || sandbox_state_value(&scope.root))
+        .await
+        .map_err(|e| {
+            CommandError::new(
+                "harness_sandbox_state_failed",
+                format!("读取沙箱状态失败：{e}"),
+            )
+        })
 }
 
 fn sandbox_state_value(root: &std::path::Path) -> serde_json::Value {

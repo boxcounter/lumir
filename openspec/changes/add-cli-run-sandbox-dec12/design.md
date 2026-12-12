@@ -32,11 +32,55 @@
 - 路径经 `-D` 参数传入，不拼进规则文本，避免路径里的引号或括号改变规则结构。
 - 第 3 环加入「严格」级别（「默认拒绝」底座，以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿）并改为缺省；本环的规则届时作为「宽松」级别继续使用。级别与审批档位相互独立（ADR 0011 第 4、5 节）。
 
+### 2.1 实现期实测（2026-12-12，落在 `src-tauri/src/harness/sandbox.rs` / `sandbox_spec.rs`）
+
+- **祖先目录保护的操作名**：改名 / 删除的**源端**由 `file-write-unlink` 管（`mv a b` 对 `a` 触发它；`rmdir` / `rm -r` 同），目的端由 `file-write-create` 管，所以只需拒绝源端。规则：对每条 deny 路径的 `subpath`（含子树里的每一项，防「把子树里的文件搬出来」）与 `deny 路径 → 所在 vault 根` 的每一级祖先（含根本身）各一条 `(deny file-write-unlink …)`；策略目录同样带「到 vault 根」的祖先链，否则 `mv vault vault2` 会把 `.lumir/` 连同策略文件搬到不受保护的路径下。祖先链只到 vault 根（设计范围）；vault 根之上的目录（例如 `~/Documents`）可被改名，已知限制（改名后真实路径变了，旧路径参数不再匹配），是否扩到更高层祖先留待裁决。
+- **deny 展开**：策略里无通配符的条目按真实路径（保留原文大小写）写 `subpath`；带通配符的条目译成 Seatbelt 正则，根路径经 `(regex-quote (param …))` 取自参数，不拼进规则文本；`*` → `[^/]*`、`**` 段 → `(/[^/]+)*`、命中即覆盖子树（`(/.*)?# Design: add-cli-run-sandbox-dec12
+
+## 1. 启动方式
+
+- `tools.rs:1553` 的 `Command::new(&input.command)` 改为 `Command::new("/usr/bin/sandbox-exec")`，参数依次为 `-p <规则文本>`、若干 `-D<键>=<值>`、`--`、原 `command` 与 `args`。`current_dir`、`PWD`、环境变量清理、登录 shell PATH 注入、进程组与 60 秒整体超时全部保持不变（`tools.rs:1558-1591`、`:1402-1407`）。
+- 取登录 shell PATH 的辅助调用（`tools.rs:1454-1464`）不受模型控制，留在沙箱外。
+- 沙箱后端是一个端口：macOS 适配为 Seatbelt；其他平台适配为「不可用」（`cli_sandbox_unavailable`）。测试构建另有一个只在 `cfg(test)` 下存在的直通适配，供与沙箱无关的既有 `cli_run` 单测在 Linux CI 上运行；release 构建 MUST NOT 含它（单测断言该适配在非测试构建里不可达）。
+
+## 2. 规则生成（宽松级别）
+
+本环实现「宽松」级别，规则以「默认放行」为底，只加拒绝项：
+
+```scheme
+(version 1)
+(allow default)
+; 1. 当前 vault 的 deny
+(deny file-read* (subpath (param "DENY_0")) (regex #"^/vault/root/[^/]*\.secret\.md$"))
+; 2. 其他已登记、未授权的 vault 根
+(deny file-read* (subpath (param "OTHER_VAULT_0")))
+; 3. 被授权 vault 自己的 deny
+(deny file-read* (subpath (param "GRANTED_DENY_0")))
+; 3b. deny 路径的各级祖先目录不可改名、不可删除（防「移动祖先目录」绕过，第 1 环评审 r1 P1-1 的同类缺口）
+(deny file-write-unlink file-write-rename? (literal (param "DENY_ANCESTOR_0")))
+; 4. 策略目录只读
+(deny file-write* (subpath (param "POLICY_DIR_0")))
+; 5. 委托执行通道（以探针结论为准，见第 4 节）
+(deny appleevent-send)
+```
+
+- 祖先目录保护的确切操作名（rename / unlink 在 SBPL 里的写法）实现时以实测为准，并补「`mv` 祖先目录」与「`rm -r` 祖先目录」两条逃逸用例。
+- 以上只是示意，确切写法以探针为准：Seatbelt 规则语言没有官方文档，「后写的规则是否覆盖先写的」「regex 是否支持大小写不敏感」「`subpath` 是否在解析符号链接后匹配」都要实测（第 4 节探针 P1–P3）。
+- 路径经 `-D` 参数传入，不拼进规则文本，避免路径里的引号或括号改变规则结构。
+- 第 3 环加入「严格」级别（「默认拒绝」底座，以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿）并改为缺省；本环的规则届时作为「宽松」级别继续使用。级别与审批档位相互独立（ADR 0011 第 4、5 节）。
+
+）。正则只用反斜杠转义，不含 `(?i)`（路径过滤本身大小写不敏感）。只匹配目录的模式（尾 `/`）无法在路径正则里区分文件与目录，同名文件按「更私密」多拒（由 `dir_only_pattern_over_blocks…` 钉住）。翻译与 `Policy::matches` 的一致性由 `glob_translation_agrees_with_policy_matches` 逐行对账（35 行，少拒即红）。
+- **通配命中项的祖先链**：装配时枚举 vault（不跟随符号链接、命中目录不下探、上限 30 万条，超出或读不了目录按失败处理）找出盘上现有的命中项，给它们的祖先加链保护；之后新建的命中项由正则覆盖（读被拒、改名被拒）。
+- **策略文件例外**：`Policy::matches` 对 `.lumir/permissions.json` 恒为 false（读取不受限），所以当前 vault 的每条 deny 都用 `require-not (subpath 策略文件)` 挖出它。
+- **授权的三种位置**：授权路径是被登记 vault 的根或其上层 ⇒ 该 vault 不再整体拒绝，换成它自己的 deny；授权路径**位于**被登记 vault 里面 ⇒ 该 vault 仍整体拒绝，用 `(require-all (subpath V) (require-not (subpath 授权子树)))` 只挖开子树（规则里没有 allow），该 vault 的 deny 照样生效；该 vault 策略非法 ⇒ 整体拒绝、不挖任何洞，面板告警。当前 vault 嵌在被拒的 vault 里时同样挖掉当前 vault（否则连 cwd 都读不了）。
+- **`cli_run` 的 vault 内写改道层**（`cli_redirected_to_vault_tool`）先于沙箱：`touch .lumir/…`、`mv archive …` 这类能静态识别的写命令在 spawn 之前就被改道，不会走到沙箱。沙箱兜的是改道层识别不了的形态（`python3 -c`、`bash -lc`、已启动的后台进程……），真机场景 933 与逃逸用例都用这类形态。
+
 ## 2a. 沙箱级别字段与「关闭」
 
 - 策略文件 `sandbox`：本环取值 `permissive`（缺省）/ `off`；第 3 环增加 `strict` 并改为缺省。非法值按第 1 环的 fail-closed 处理。
 - `off`：`cli_run` 直接按既有方式 spawn，不经 `sandbox-exec`。vault 工具与提示词装配对 deny 的拦截、vault 写工具对策略文件的保护都不变。
 - 设置方式：本环只能由人手改策略文件；第 3 环的设置控件提供带警示确认的切换。`permissions_update` 任何时候都 MUST NOT 设置 `off`（单测断言该入参被拒）。
+- 实现：`harness_sandbox_state` 命令（与 `cli_run` 共用同一个装配函数）供面板重取状态——发送、回合收尾、输入框获焦、窗口获焦时重取；`cli_run` 的结果信封在 `off` 时带 `sandbox: "off"`，工具行标记在实况与恢复路径都读这一个键。
 - 可见性：关闭期间 harness 面板常驻一行提示「沙箱已关闭：命令能读到 deny 路径，隐私不保证」（不可关闭，随切回自动消失）；每张 `cli_run` 工具卡标「无沙箱」。
 - 沙箱不可用（级别不是 `off`）时的报错文案：「无法建立命令沙箱（<原因>），命令未执行。如需临时继续使用命令，可把 `.lumir/permissions.json` 的 `sandbox` 设为 `off`，期间隐私不保证。」
 
