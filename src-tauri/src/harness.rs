@@ -2889,6 +2889,50 @@ pub fn harness_path_denied(
     Ok(crate::policy::rel_denied(&scope.root, &path))
 }
 
+/// 当前 vault 的沙箱状态（change add-cli-run-sandbox-dec12 design §2a / §3）：面板据此在级别为 `off` 时
+/// 常驻「沙箱已关闭」提示、给被授权 vault 的策略非法告警。判定与 `cli_run` 共用 [`sandbox_spec::prepare`]
+/// （同一个装配函数，前端不自己判）。形状：`{ level: "permissive" | "off" | "invalid" | "unavailable",
+/// warnings: [{ kind: "granted_vault_invalid", vault: <名称>, path, reason }] }`；`invalid` = 当前 vault
+/// 的策略文件非法（发起回合本来就会被拒），`unavailable` = 沙箱建不起来（`cli_run` 会报错）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_sandbox_state(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+) -> Result<serde_json::Value, CommandError> {
+    let scope = vault_scope(&vault)?;
+    Ok(sandbox_state_value(&scope.root))
+}
+
+fn sandbox_state_value(root: &std::path::Path) -> serde_json::Value {
+    use sandbox_spec::{PrepareError, SandboxWarning};
+    match sandbox_spec::prepare(root) {
+        Ok(plan) => {
+            let level = match plan.spec.level {
+                sandbox::SandboxLevel::Off => "off",
+                sandbox::SandboxLevel::Permissive => "permissive",
+            };
+            let warnings: Vec<serde_json::Value> = plan
+                .warnings
+                .iter()
+                .map(|warning| match warning {
+                    SandboxWarning::GrantedVaultInvalid { vault, reason } => serde_json::json!({
+                        "kind": "granted_vault_invalid",
+                        "vault": vault.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| vault.display().to_string()),
+                        "path": vault.display().to_string(),
+                        "reason": reason,
+                    }),
+                })
+                .collect();
+            serde_json::json!({ "level": level, "warnings": warnings })
+        }
+        Err(PrepareError::PolicyInvalid(_)) => {
+            serde_json::json!({ "level": "invalid", "warnings": [] })
+        }
+        Err(PrepareError::Unavailable(_)) => {
+            serde_json::json!({ "level": "unavailable", "warnings": [] })
+        }
+    }
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn harness_skills_list(
     vault: tauri::State<'_, crate::commands::VaultState>,

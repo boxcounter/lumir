@@ -255,3 +255,294 @@ fn matched_entries(root: &Path, policy: &Policy) -> Result<Vec<PathBuf>, Sandbox
     }
     Ok(found)
 }
+
+// ---------------------------------------------------------------------------
+// 批准卡要素（design `5）：一条授权指向了什么
+// ---------------------------------------------------------------------------
+
+/// 授权路径指向的已登记 vault（最内层的那一个）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantVault {
+    pub name: String,
+    /// 它自己策略文件里的 deny 条数；策略文件非法时为 `None`（授权后它整体不可读）。
+    pub denies: Option<usize>,
+    /// 授权路径位于该 vault 里面（不是它的根）。
+    pub inside: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantInfo {
+    pub vault: Option<GrantVault>,
+    /// 授权路径（目录）包含的其他已登记 vault 的名称：它们都将对 agent 可读。
+    pub contains: Vec<String>,
+    /// 授权路径是用户主目录本身或其上层：附醒目提示。
+    pub broad: bool,
+}
+
+fn vault_name(root: &Path) -> String {
+    root.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.display().to_string())
+}
+
+/// 描述一条授权（路径已通过 `validate_grant_path`）。`registry` 与 `current_root` 同 [`build`]：
+/// 当前 vault 不算「其他 vault」。
+pub fn describe_grant(path: &str, registry: &[PathBuf], current_root: &Path) -> GrantInfo {
+    let granted = canonicalize_lenient(Path::new(&normalize_grant_path(path)))
+        .unwrap_or_else(|_| PathBuf::from(normalize_grant_path(path)));
+    let current =
+        std::fs::canonicalize(current_root).unwrap_or_else(|_| current_root.to_path_buf());
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in registry {
+        if let Ok(canonical) = std::fs::canonicalize(root) {
+            if canonical != current && !roots.contains(&canonical) {
+                roots.push(canonical);
+            }
+        }
+    }
+    // 最内层包含（或等于）授权路径的 vault。
+    let vault = roots
+        .iter()
+        .filter(|root| granted.starts_with(root))
+        .max_by_key(|root| root.components().count())
+        .map(|root| GrantVault {
+            name: vault_name(root),
+            denies: Policy::load(root).ok().map(|policy| policy.deny().len()),
+            inside: *root != granted,
+        });
+    let mut contains: Vec<String> = roots
+        .iter()
+        .filter(|root| root.starts_with(&granted) && **root != granted)
+        .map(|root| vault_name(root))
+        .collect();
+    contains.sort();
+    let broad = home_dir().is_some_and(|home| home.starts_with(&granted));
+    GrantInfo {
+        vault,
+        contains,
+        broad,
+    }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    std::fs::canonicalize(home).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lumir-spec-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::canonicalize(dir).unwrap()
+    }
+
+    fn vault(base: &Path, name: &str, policy: &str) -> PathBuf {
+        let root = base.join(name);
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(root.join(".lumir/permissions.json"), policy).unwrap();
+        root
+    }
+
+    fn built(current: &Path, registry: &[PathBuf]) -> SandboxPlan {
+        let policy = Policy::load(current).unwrap();
+        build(current, &policy, registry).unwrap()
+    }
+
+    #[test]
+    fn literal_and_wildcard_denies_take_different_shapes() {
+        let base = tmp("shapes");
+        let v = vault(
+            &base,
+            "v",
+            r#"{"deny": ["Finance/", "a/b.md", "**/*.key", "x/*.tmp"]}"#,
+        );
+        std::fs::create_dir_all(v.join("deep/er")).unwrap();
+        std::fs::write(v.join("deep/er/s.key"), "k").unwrap();
+        let plan = built(&v, &[]);
+        let literal: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
+        // 字面路径保留原文大小写（按真实路径写 subpath）。
+        assert_eq!(literal, vec![v.join("Finance"), v.join("a/b.md")]);
+        assert!(plan.spec.deny_read.iter().all(|d| d.anchor == v));
+        // 策略文件挖出例外：Policy::matches 对它恒为 false。
+        assert!(plan.spec.deny_read[0]
+            .except
+            .contains(&v.join(".lumir/permissions.json")));
+        assert_eq!(plan.spec.deny_globs.len(), 2);
+        assert_eq!(plan.spec.deny_globs[0].segments, ["**", "*.key"]);
+        // 通配模式在盘上的现有命中项进祖先链保护。
+        assert!(plan
+            .spec
+            .guard_paths
+            .iter()
+            .any(|g| g.path == v.join("deep/er/s.key")));
+        assert_eq!(
+            plan.spec.policy_dirs,
+            vec![Anchored {
+                path: v.join(".lumir"),
+                anchor: v.clone()
+            }]
+        );
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn glob_regex_translation_is_exact_and_escaped() {
+        let seg = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            glob_tail(&seg(&["**", "*.secret.md"])),
+            r"(/[^/]+)*/[^/]*\.secret\.md(/.*)?$"
+        );
+        assert_eq!(glob_tail(&seg(&["a**b"])), r"/a[^/]*b(/.*)?$");
+        assert_eq!(
+            glob_tail(&seg(&["(x)", "[y]+$^|{}?"])),
+            r"/\(x\)/\[y\]\+\$\^\|\{\}\?(/.*)?$"
+        );
+        // 不能安全转义的字符放宽成「任意一个字符」：只会多拒。
+        assert_eq!(glob_tail(&seg(&["a\"b"])), "/a.b(/.*)?$");
+        assert_eq!(glob_tail(&seg(&["a\\b"])), "/a.b(/.*)?$");
+        // 超长按失败处理（fail-closed）。
+        let long = "x".repeat(950);
+        assert!(super::super::sandbox::glob_regex_tail(&[long]).is_err());
+    }
+
+    fn glob_tail(segments: &[String]) -> String {
+        super::super::sandbox::glob_regex_tail(segments).unwrap()
+    }
+
+    #[test]
+    fn other_vaults_are_denied_unless_granted_and_current_is_excluded() {
+        let base = tmp("others");
+        let a = vault(&base, "a", "{}");
+        let b = vault(&base, "b", r#"{"deny": ["people/"]}"#);
+        let c = vault(&base, "c", "{}");
+        let ghost = base.join("ghost-no-longer-exists");
+        let plan = built(&a, &[a.clone(), b.clone(), c.clone(), ghost, b.clone()]);
+        let denied: Vec<&PathBuf> = plan.spec.deny_read.iter().map(|d| &d.path).collect();
+        assert_eq!(
+            denied,
+            vec![&b, &c],
+            "当前 vault、不存在的路径、重复项都不进拒绝列表"
+        );
+        assert!(plan.warnings.is_empty());
+        // 授权 b：b 的根不再整体拒绝，换成 b 自己的 deny。
+        std::fs::write(
+            a.join(".lumir/permissions.json"),
+            format!(
+                r#"{{"grants": [{{"path": "{}", "access": "read"}}]}}"#,
+                b.display()
+            ),
+        )
+        .unwrap();
+        let plan = built(&a, &[a.clone(), b.clone(), c.clone()]);
+        let denied: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
+        assert_eq!(denied, vec![b.join("people"), c.clone()]);
+        assert!(plan
+            .spec
+            .policy_dirs
+            .iter()
+            .any(|d| d.path == b.join(".lumir") && d.anchor == b));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn grants_inside_a_vault_and_nested_current_vault_become_exceptions() {
+        let base = tmp("holes");
+        let outer = vault(&base, "outer", r#"{"deny": ["private/"]}"#);
+        let inner = vault(&outer, "inner", "{}");
+        std::fs::create_dir_all(outer.join("shared")).unwrap();
+        // 当前 vault 嵌在 outer 里：outer 整体拒绝，但挖掉当前 vault。
+        let plan = built(&inner, &[outer.clone(), inner.clone()]);
+        assert_eq!(plan.spec.deny_read.len(), 1);
+        assert_eq!(plan.spec.deny_read[0].path, outer);
+        assert_eq!(plan.spec.deny_read[0].except, vec![inner.clone()]);
+        // 授权位于 outer 里面的子树：根仍整体拒绝，挖掉授权子树；outer 的 deny 照样生效。
+        let other = vault(&base, "cur", "{}");
+        std::fs::write(
+            other.join(".lumir/permissions.json"),
+            format!(
+                r#"{{"grants": [{{"path": "{}", "access": "read"}}]}}"#,
+                outer.join("shared").display()
+            ),
+        )
+        .unwrap();
+        let plan = built(&other, &[other.clone(), outer.clone()]);
+        let root_entry = plan
+            .spec
+            .deny_read
+            .iter()
+            .find(|d| d.path == outer)
+            .unwrap();
+        assert_eq!(root_entry.except, vec![outer.join("shared")]);
+        assert!(plan
+            .spec
+            .deny_read
+            .iter()
+            .any(|d| d.path == outer.join("private")));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn invalid_granted_policy_denies_the_whole_vault_and_warns() {
+        let base = tmp("invalid");
+        let b = vault(&base, "b", "not json");
+        let a = vault(&base, "a", "{}");
+        std::fs::write(
+            a.join(".lumir/permissions.json"),
+            format!(
+                r#"{{"grants": [{{"path": "{}", "access": "read"}}]}}"#,
+                b.display()
+            ),
+        )
+        .unwrap();
+        let plan = built(&a, &[a.clone(), b.clone()]);
+        assert_eq!(plan.spec.deny_read.len(), 1);
+        assert_eq!(plan.spec.deny_read[0].path, b);
+        assert!(
+            plan.spec.deny_read[0].except.is_empty(),
+            "授权不能给策略非法的 vault 开口"
+        );
+        assert_eq!(plan.warnings.len(), 1);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn off_level_yields_an_empty_spec_without_touching_the_registry() {
+        let base = tmp("off");
+        let a = vault(&base, "a", r#"{"sandbox": "off", "deny": ["x/"]}"#);
+        set_test_registry(vec![base.join("b")]);
+        let plan = prepare(&a).unwrap();
+        assert_eq!(plan.spec, SandboxSpec::empty(SandboxLevel::Off));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn prepare_reports_an_invalid_current_policy_as_policy_invalid() {
+        let base = tmp("prep-invalid");
+        let a = vault(&base, "a", r#"{"sandbox": "strict"}"#);
+        assert!(matches!(prepare(&a), Err(PrepareError::PolicyInvalid(_))));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn enormous_walks_fail_closed_instead_of_hanging() {
+        // 上限本身（30 万条）不在单测里造；这里只验证不可读目录会让装配失败而不是静默跳过。
+        let base = tmp("walk");
+        let a = vault(&base, "a", r#"{"deny": ["**/*.key"]}"#);
+        let locked = a.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let policy = Policy::load(&a).unwrap();
+            let err = build(&a, &policy, &[]).expect_err("读不了的目录必须失败");
+            assert!(err.reason.contains("无法枚举"), "{err:?}");
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+}

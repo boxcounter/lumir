@@ -171,12 +171,14 @@ pub fn policy_definitions() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "type": "function",
         "name": POLICY_TOOL_NAME,
-        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。只在用户明确提出要调整可见范围时调用，并在 reason 里说明理由。",
+        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删「只读授权」：让你的 cli_run 命令能读 vault 之外的某个绝对路径（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 仍然生效）。沙箱级别无法通过本工具修改。只在用户明确提出要调整可见范围或授权访问时调用，并在 reason 里说明理由。",
         "parameters": {
             "type": "object",
             "properties": {
                 "add_deny": {"type": "array", "items": {"type": "string"}, "description": "要新增的 deny 模式，例如 finance/ 或 **/*.secret.md"},
                 "remove_deny": {"type": "array", "items": {"type": "string"}, "description": "要移除的 deny 模式（必须与现行列表里的原文一致）"},
+                "add_grant": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string", "description": "vault 外的绝对路径（不含 ..）"}, "access": {"type": "string", "enum": ["read"]}}, "required": ["path", "access"]}, "description": "要新增的只读授权，例如 [{\"path\": \"/Users/me/code/app\", \"access\": \"read\"}]"},
+                "remove_grant": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "access": {"type": "string", "enum": ["read"]}}, "required": ["path", "access"]}, "description": "要移除的授权（path 必须与现行 grants 里的一致）"},
                 "reason": {"type": "string", "description": "用一句话说明为什么要改（用户在批准卡上会看到）"}
             },
             "required": ["reason"]
@@ -544,6 +546,29 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
                 .map(|p| format!("+{p}"))
                 .collect();
             parts.extend(list("remove_deny").into_iter().map(|p| format!("-{p}")));
+            // 授权条目的主体串：路径原文（只服务用户 deny 规则的定位）。
+            let grant_paths = |key: &str| -> Vec<String> {
+                args.get(key)
+                    .and_then(|v| v.as_array())
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.get("path").and_then(|p| p.as_str()))
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            parts.extend(
+                grant_paths("add_grant")
+                    .into_iter()
+                    .map(|p| format!("+grant:{p}")),
+            );
+            parts.extend(
+                grant_paths("remove_grant")
+                    .into_iter()
+                    .map(|p| format!("-grant:{p}")),
+            );
             parts.join(" ")
         }
         "cron_task_create" | "cron_task_remove" => {
@@ -913,6 +938,33 @@ fn policy_update_preview(
             "matches": visible,
         }));
     }
+    // 授权条目（design §5）：路径 + access + 指向的已登记 vault（名称与仍然生效的 deny 条数）+
+    // 目录里包含的其他 vault + 「主目录或其上层」提示——这些事实由后端算好，前端只呈现。
+    if !plan.add_grant.is_empty() || !plan.remove_grant.is_empty() {
+        let registry = super::sandbox_spec::registered_roots()
+            .map_err(|e| ToolOutput::err("cli_sandbox_unavailable", e.user_message()))?;
+        let describe = |op: &str, grant: &crate::policy::Grant| {
+            let info = super::sandbox_spec::describe_grant(&grant.path, &registry, ctx.root);
+            serde_json::json!({
+                "op": op,
+                "path": grant.path,
+                "access": "read",
+                "vault": info.vault.map(|vault| serde_json::json!({
+                    "name": vault.name,
+                    "denies": vault.denies,
+                    "inside": vault.inside,
+                })),
+                "contains_vaults": info.contains,
+                "broad": info.broad,
+            })
+        };
+        for grant in &plan.add_grant {
+            changes.push(describe("add_grant", grant));
+        }
+        for grant in &plan.remove_grant {
+            changes.push(describe("remove_grant", grant));
+        }
+    }
     Ok(ApprovalPreview {
         diff: None,
         argv: None,
@@ -960,6 +1012,9 @@ fn permissions_update(
             "deny": plan.after.deny(),
             "added": plan.add,
             "removed": plan.remove,
+            "grants": plan.after.grants().iter().map(|g| serde_json::json!({"path": g.path, "access": "read"})).collect::<Vec<_>>(),
+            "added_grants": plan.add_grant.iter().map(|g| g.path.clone()).collect::<Vec<_>>(),
+            "removed_grants": plan.remove_grant.iter().map(|g| g.path.clone()).collect::<Vec<_>>(),
         })),
         Err(crate::policy::WriteError::ChangedConcurrently) => policy_changed_output(),
         Err(crate::policy::WriteError::Failed(message)) => ToolOutput::err(
@@ -5177,6 +5232,308 @@ mod tests {
     }
 
     /// 批准卡挂起期间文件被人手改过：放弃写入并回 policy_changed_concurrently，文件保持手改后的内容。
+    // ---- permissions_update：grants 与 sandbox（change add-cli-run-sandbox-dec12）----
+
+    fn grant_args(add: &[&str], remove: &[&str]) -> serde_json::Value {
+        let items = |paths: &[&str]| -> Vec<serde_json::Value> {
+            paths
+                .iter()
+                .map(|p| serde_json::json!({"path": p, "access": "read"}))
+                .collect()
+        };
+        serde_json::json!({"add_grant": items(add), "remove_grant": items(remove), "reason": "用户要求"})
+    }
+
+    #[test]
+    fn permissions_update_grants_validate_arguments() {
+        let (root, policy) = policy_vault("pu-grant-validate", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let cases: Vec<(serde_json::Value, &str, &str)> = vec![
+            (
+                grant_args(&["relative/dir"], &[]),
+                "policy_update_invalid",
+                "绝对路径",
+            ),
+            (grant_args(&["/a/../b"], &[]), "policy_update_invalid", ".."),
+            (grant_args(&[""], &[]), "policy_update_invalid", "为空串"),
+            (
+                grant_args(&[], &["/nowhere"]),
+                "policy_update_invalid",
+                "不在现行 grants",
+            ),
+            (
+                serde_json::json!({"add_grant": [{"path": "/x", "access": "write"}], "reason": "r"}),
+                "policy_update_invalid",
+                "只接受 read",
+            ),
+            (
+                serde_json::json!({"add_grant": [{"path": "/x"}], "reason": "r"}),
+                "policy_update_invalid",
+                "缺少 access",
+            ),
+            (
+                serde_json::json!({"add_grant": [{"path": "/x", "access": "read", "extra": 1}], "reason": "r"}),
+                "policy_update_invalid",
+                "未知字段",
+            ),
+            (
+                serde_json::json!({"add_grant": ["/x"], "reason": "r"}),
+                "policy_update_invalid",
+                "对象",
+            ),
+            (
+                serde_json::json!({"add_grant": "/x", "reason": "r"}),
+                "policy_update_invalid",
+                "对象数组",
+            ),
+            (
+                grant_args(&["/x", "/x/"], &[]),
+                "policy_update_invalid",
+                "重复",
+            ),
+            // 沙箱级别只能由人手改：任何 sandbox 入参都拒绝，不出批准卡（预览阶段就失败）。
+            (
+                serde_json::json!({"add_deny": ["a/"], "sandbox": "off", "reason": "r"}),
+                "policy_sandbox_not_settable",
+                "sandbox",
+            ),
+            (
+                serde_json::json!({"sandbox": "permissive", "reason": "r"}),
+                "policy_sandbox_not_settable",
+                "手动编辑",
+            ),
+        ];
+        for (args, code, needle) in cases {
+            let err = approval_preview("permissions_update", &args, &ctx)
+                .err()
+                .unwrap_or_else(|| panic!("预览应失败（不出卡）：{args}"));
+            assert_eq!(code_of(&err), code, "{args}: {err:?}");
+            assert!(
+                err.value["message"].as_str().unwrap().contains(needle),
+                "{args}: {err:?}"
+            );
+            let out = execute("permissions_update", &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), code, "{args}: {out:?}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+            r#"{"deny":["finance/"]}"#
+        );
+        // 已授权的路径不能重复添加（归一后比较）。
+        write_grants_policy(
+            &root,
+            r#"{"deny":[],"grants":[{"path":"/x/y","access":"read"}]}"#,
+        );
+        let err = approval_preview("permissions_update", &grant_args(&["/x//y/"], &[]), &ctx)
+            .err()
+            .expect("重复授权");
+        assert!(
+            err.value["message"]
+                .as_str()
+                .unwrap()
+                .contains("已在 grants"),
+            "{err:?}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn write_grants_policy(root: &Path, text: &str) {
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(root.join(".lumir/permissions.json"), text).unwrap();
+    }
+
+    /// 批准卡要素（design `5）：路径、read、指向的已登记 vault 名称与其仍生效的 deny 条数、目录里包含的 vault、
+    /// 「主目录或其上层」提示——都由后端算好。
+    #[test]
+    fn permissions_update_grant_preview_describes_the_target() {
+        let (root, policy) = fixture_vault("pu-grant-card");
+        let base = root
+            .parent()
+            .unwrap()
+            .join(format!("lumir-grant-card-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("code-repo");
+        let broken = base.join("broken-vault");
+        for dir in [&repo, &broken] {
+            std::fs::create_dir_all(dir.join(".lumir")).unwrap();
+        }
+        std::fs::create_dir_all(repo.join("src/deep")).unwrap();
+        std::fs::write(
+            repo.join(".lumir/permissions.json"),
+            r#"{"deny":["secrets/","**/*.key"]}"#,
+        )
+        .unwrap();
+        std::fs::write(broken.join(".lumir/permissions.json"), "not json").unwrap();
+        super::super::sandbox_spec::set_test_registry(vec![
+            root.clone(),
+            repo.clone(),
+            broken.clone(),
+        ]);
+        let ctx = ctx(&root, &policy, &[]);
+        let preview = |paths: &[&str]| {
+            let p = approval_preview("permissions_update", &grant_args(paths, &[]), &ctx)
+                .expect("预览");
+            p.policy_change.unwrap()["changes"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        // 指向已登记 vault 的根：名称 + 仍然生效的 deny 条数。
+        let c = preview(&[repo.to_str().unwrap()]);
+        assert_eq!(c[0]["op"], "add_grant");
+        assert_eq!(c[0]["access"], "read");
+        assert_eq!(c[0]["path"], repo.to_str().unwrap());
+        assert_eq!(c[0]["vault"]["name"], "code-repo");
+        assert_eq!(c[0]["vault"]["denies"], 2);
+        assert_eq!(c[0]["vault"]["inside"], false);
+        // 位于 vault 内部：同样写出该 vault，并标 inside。
+        let c = preview(&[repo.join("src/deep").to_str().unwrap()]);
+        assert_eq!(c[0]["vault"]["name"], "code-repo");
+        assert_eq!(c[0]["vault"]["inside"], true);
+        // 策略非法的 vault：deny 条数未知（授权后它整体不可读）。
+        let c = preview(&[broken.to_str().unwrap()]);
+        assert_eq!(c[0]["vault"]["name"], "broken-vault");
+        assert!(c[0]["vault"]["denies"].is_null(), "{c:?}");
+        // 目录包含已登记 vault：列出它们（当前 vault 不算）。
+        let c = preview(&[base.to_str().unwrap()]);
+        assert!(c[0]["vault"].is_null());
+        assert_eq!(
+            c[0]["contains_vaults"],
+            serde_json::json!(["broken-vault", "code-repo"])
+        );
+        assert_eq!(c[0]["broad"], false);
+        // 普通目录：没有 vault、没有提示。
+        let c = preview(&["/usr/share"]);
+        assert!(c[0]["vault"].is_null());
+        assert_eq!(c[0]["contains_vaults"], serde_json::json!([]));
+        // 主目录的上层（根目录）：醒目提示。
+        let c = preview(&["/"]);
+        assert_eq!(c[0]["broad"], true);
+        // remove_grant 同形（现行列表里要有它）。
+        write_grants_policy(
+            &root,
+            &format!(
+                r#"{{"grants":[{{"path":"{}","access":"read"}}]}}"#,
+                repo.display()
+            ),
+        );
+        let p = approval_preview(
+            "permissions_update",
+            &grant_args(&[], &[repo.to_str().unwrap()]),
+            &ctx,
+        )
+        .expect("预览");
+        let c = p.policy_change.unwrap()["changes"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(c[0]["op"], "remove_grant");
+        assert_eq!(c[0]["vault"]["name"], "code-repo");
+        std::fs::remove_dir_all(&base).ok();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn permissions_update_writes_grants_and_keeps_a_hand_written_sandbox_off() {
+        let (root, policy) = fixture_vault("pu-grant-apply");
+        write_grants_policy(&root, "{\"sandbox\": \"off\", \"deny\": [\"a/\"]}\n");
+        let ctx = ctx(&root, &policy, &[]);
+        let args = grant_args(&["/opt/data"], &[]);
+        let preview = approval_preview("permissions_update", &args, &ctx).expect("预览");
+        let out = execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["added_grants"], serde_json::json!(["/opt/data"]));
+        let written: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(written["sandbox"], "off", "人手写的 sandbox 不能被改写丢掉");
+        assert_eq!(written["deny"], serde_json::json!(["a/"]));
+        assert_eq!(
+            written["grants"],
+            serde_json::json!([{"path": "/opt/data", "access": "read"}])
+        );
+        // 撤销：移除后 grants 键消失，其余不变。
+        let args = grant_args(&[], &["/opt//data/"]);
+        let preview = approval_preview("permissions_update", &args, &ctx).expect("预览");
+        let out = execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        let written: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(written.get("grants").is_none(), "{written}");
+        assert_eq!(written["sandbox"], "off");
+        // 加 deny 同样不丢 sandbox / grants。
+        write_grants_policy(
+            &root,
+            r#"{"sandbox":"off","grants":[{"path":"/p","access":"read"}]}"#,
+        );
+        let args = update_args(&["z/"], &[]);
+        let preview = approval_preview("permissions_update", &args, &ctx).expect("预览");
+        assert!(execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false
+        )
+        .succeeded());
+        let written: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(written["sandbox"], "off");
+        assert_eq!(
+            written["grants"],
+            serde_json::json!([{"path": "/p", "access": "read"}])
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn cli_run_follows_the_policy_file_for_validity_and_off_flag() {
+        let (root, policy) = fixture_vault("cli-policy");
+        let ctx = ctx(&root, &policy, &[]);
+        let run = |script: &str| {
+            cli_run(
+                &serde_json::json!({"command": "sh", "args": ["-c", script]}),
+                &ctx,
+                &|| false,
+            )
+        };
+        // 策略非法：fail-closed，命令不执行。
+        write_grants_policy(&root, "{\"deyn\": []}");
+        let out = run("echo ran > marker.txt");
+        assert_eq!(code_of(&out), "policy_invalid", "{out:?}");
+        assert!(!root.join("marker.txt").exists());
+        write_grants_policy(&root, r#"{"sandbox": "strict"}"#);
+        assert_eq!(code_of(&run("true")), "policy_invalid");
+        // sandbox: off：照常执行，结果带标记。
+        write_grants_policy(&root, r#"{"sandbox": "off"}"#);
+        let out = run("echo hi");
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["sandbox"], "off");
+        // 缺省 / permissive：信封不带标记。
+        write_grants_policy(&root, r#"{"sandbox": "permissive"}"#);
+        let out = run("echo hi");
+        assert!(out.succeeded(), "{out:?}");
+        assert!(out.value.get("sandbox").is_none(), "{out:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     #[test]
     fn permissions_update_refuses_to_write_over_a_concurrent_edit() {
         let (root, policy) = policy_vault("pu-conflict", &["finance/"]);

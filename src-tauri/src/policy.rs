@@ -1346,4 +1346,146 @@ mod tests {
         assert!(snapshot(&root).is_err());
         std::fs::remove_dir_all(&root).ok();
     }
+
+    // ---- change add-cli-run-sandbox-dec12：sandbox / grants 字段 ----
+
+    #[test]
+    fn sandbox_and_grants_parse_validate_and_round_trip() {
+        let text = r#"{"deny": ["a/"], "grants": [{"path": "/opt/x", "access": "read"}], "sandbox": "off"}"#;
+        let policy = Policy::parse(text).expect("合法");
+        assert_eq!(policy.sandbox_mode(), SandboxMode::Off);
+        assert_eq!(policy.grants().len(), 1);
+        assert_eq!(policy.grants()[0].path, "/opt/x");
+        // 写回不丢字段，且再解析一致。
+        assert_eq!(Policy::parse(&policy.render()).unwrap(), policy);
+        // 缺省 = permissive；没写 sandbox 时写回也不凭空加。
+        let plain = Policy::parse("{}").unwrap();
+        assert_eq!(plain.sandbox_mode(), SandboxMode::Permissive);
+        assert_eq!(plain.render(), "{\n  \"deny\": []\n}\n");
+        // 显式 permissive 也保留。
+        let explicit = Policy::parse(r#"{"sandbox": "permissive"}"#).unwrap();
+        assert!(explicit.render().contains("\"sandbox\": \"permissive\""));
+        // 第 1 环形态逐字节不变（只有 deny 的文件）。
+        assert_eq!(
+            policy_of(&["a/"]).render(),
+            "{\n  \"deny\": [\n    \"a/\"\n  ]\n}\n"
+        );
+    }
+
+    fn policy_of(deny: &[&str]) -> Policy {
+        Policy::from_deny(deny.iter().map(|s| s.to_string()).collect()).unwrap()
+    }
+
+    #[test]
+    fn invalid_sandbox_and_grants_are_fail_closed() {
+        let cases: &[(&str, &str)] = &[
+            (r#"{"sandbox": "strict"}"#, "sandbox 取值 strict 非法"),
+            (r#"{"sandbox": "OFF"}"#, "sandbox 取值 OFF 非法"),
+            (r#"{"sandbox": true}"#, "sandbox 必须是字符串"),
+            (r#"{"grants": "/x"}"#, "grants 必须是对象数组"),
+            (r#"{"grants": ["/x"]}"#, "grants[0] 不是对象"),
+            (r#"{"grants": [{"path": "/x"}]}"#, "access 必须是字符串"),
+            (
+                r#"{"grants": [{"path": "/x", "access": "write"}]}"#,
+                "access 取值 write 非法",
+            ),
+            (
+                r#"{"grants": [{"path": "rel", "access": "read"}]}"#,
+                "绝对路径",
+            ),
+            (
+                r#"{"grants": [{"path": "/a/../b", "access": "read"}]}"#,
+                "..",
+            ),
+            (r#"{"grants": [{"path": "", "access": "read"}]}"#, "为空串"),
+            (
+                r#"{"grants": [{"path": 3, "access": "read"}]}"#,
+                "path 必须是字符串",
+            ),
+            (
+                r#"{"grants": [{"path": "/x", "access": "read", "note": 1}]}"#,
+                "未知字段 note",
+            ),
+            (r#"{"grant": []}"#, "未知字段 grant"),
+        ];
+        for (text, needle) in cases {
+            let err = Policy::parse(text).expect_err(text);
+            assert!(err.message.contains(needle), "{text}: {err}");
+        }
+    }
+
+    #[test]
+    fn grant_paths_normalize_lexically() {
+        assert_eq!(normalize_grant_path("/a//b/./c/"), "/a/b/c");
+        assert_eq!(normalize_grant_path("/"), "/");
+    }
+
+    #[test]
+    fn plan_update_handles_grants_and_keeps_other_fields() {
+        let current = Policy::parse(
+            r#"{"deny": ["a/"], "sandbox": "off", "grants": [{"path": "/old", "access": "read"}]}"#,
+        )
+        .unwrap();
+        let grant = |p: &str| Grant {
+            path: p.to_string(),
+            access: GrantAccess::Read,
+        };
+        let request = UpdateRequest {
+            add_grant: vec![grant("/new")],
+            remove_grant: vec![grant("/old/")],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        let plan = plan_update(&current, &request).unwrap();
+        assert_eq!(plan.after.grants(), [grant("/new")]);
+        assert_eq!(plan.after.deny(), ["a/"]);
+        assert_eq!(
+            plan.after.sandbox_mode(),
+            SandboxMode::Off,
+            "sandbox 原样保留"
+        );
+        // 单独的授权变更满足「至少一项非空」。
+        let only_remove = UpdateRequest {
+            remove_grant: vec![grant("/old")],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        assert!(plan_update(&current, &only_remove).is_ok());
+        // 四个列表都空 ⇒ 拒绝。
+        let empty = UpdateRequest {
+            reason: "r".into(),
+            ..Default::default()
+        };
+        assert!(plan_update(&current, &empty)
+            .unwrap_err()
+            .message
+            .contains("至少"));
+    }
+
+    #[test]
+    fn update_args_reject_any_sandbox_parameter() {
+        for value in [
+            serde_json::json!("off"),
+            serde_json::json!("permissive"),
+            serde_json::json!(null),
+            serde_json::json!(false),
+        ] {
+            let err = UpdateRequest::from_args(
+                &serde_json::json!({"add_deny": ["a/"], "sandbox": value, "reason": "r"}),
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "policy_sandbox_not_settable");
+        }
+    }
+
+    #[test]
+    fn pattern_views_expose_raw_and_lowered_segments() {
+        let policy = policy_of(&["Finance/**", "A/*.Secret"]);
+        let views: Vec<_> = policy.patterns().collect();
+        assert_eq!(views[0].segments, ["finance"]);
+        assert_eq!(views[0].raw_segments, ["Finance"]);
+        assert!(views[0].dir_only);
+        assert_eq!(views[1].segments, ["a", "*.secret"]);
+        assert_eq!(views[1].raw_segments, ["A", "*.Secret"]);
+    }
 }
