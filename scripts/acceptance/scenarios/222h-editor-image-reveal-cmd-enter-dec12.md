@@ -8,7 +8,11 @@
 #   ② 进入引用用双击（222g 已验证的入口：双击图片左半 → 光标落在起点后一格 42），之后的键盘步骤从这个位置出发；
 #      fixture 里 `![[lightbox-bitmap.png]]` 占文档 [41, 65)（与 222g 头注同一读数）；
 #   ③ 放大遮罩的 AX 读数沿用 222g 头注①的口径（首次真机跑校准，先以截图留证）；`cmd+enter` 走 cgevent 通道；
-#   ④ editorWitness 只在验收实例的 dev server 上可用（bundle 实例 InfraError），按 222g 同口径执行。
+#   ④ editorWitness 只在验收实例的 dev server 上可用（bundle 实例 InfraError），按 222g 同口径执行；
+#   ⑤ 「跨图片拖选」一步（评审 r1 P3-3）的起止点是**估计值**：起点取 QALPHA 段首、终点取 QOMEGA 段首附近的窗口局部点，
+#      首次真机跑按 01 截图校准（图片上按下会被图片的激活监听吃掉、造不出选区，起止点都 MUST 落在正文文字上）。
+#      判据：editorWitness 读到非空选区 + 文档不变；选中底色与图片在场只留截图（06）。真实输入法在替代文字里组合输入不进
+#      真机自动化，已记入 Alex 手感清单（.local/reviews/dogfood-dec11/pending-for-alex.md）。
 # 机器层（chromium + WebKit）的判据在 tests/visual/scenes/image-reveal-dec12.spec.ts。
 id: "222h-editor-image-reveal-cmd-enter-dec12"
 item: 222
@@ -99,6 +103,24 @@ steps:
     expect:
       - label: 焦点回到编辑器正文
         ax: { focused: "AXTextArea" }
+
+  - name: 跨图片拖选——从第一段文字拖到第二段文字（起止点按头注⑤校准）
+    do: drag
+    target: { x: 420, y: 196 }
+    dx: 40
+    dy: 260
+    settleMs: 600
+    expect:
+      - shot: 07-跨图片拖选（原文显露、图片在场、选中底色连续）
+
+  - name: 见证读数 w3：选区非空、跨过图片引用
+    do: editorWitness
+    witness: { tag: "w3-drag-across", declaredRoute: "cgevent" }
+    expect:
+      - label: "[CM 选区] 选区非空——拖选没造出选区时这里是空光标，判红"
+        file: { path: "env:acceptance/editor-witness/w3-drag-across.jsonl", jsonl: { empty: false } }
+      - label: "[CM doc] 文档逐字节不变（拖选不改文档）"
+        file: { path: image-quote-note.md, unchangedSince: 文档基线1, mtimeUnchangedSince: 文档基线1 }
 ---
 
 # 222h-editor-image-reveal-cmd-enter-dec12 —— 图片行并显与 ⌘⏎ 查看（change add-image-reveal-and-cmd-enter-dec12）

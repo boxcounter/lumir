@@ -21,7 +21,7 @@
 - **既有现象，不在本 change 范围**：套在链接里的图片在渲染态下，外层链接的 `↗︎` 尾标单独排到图片下一行（图片盒占满栏宽，尾标 widget 挂在链接末尾，只能换行）。基线 `d513c958`（本 change 开工前的 master）与本分支读数逐值相同：图片底边 359px、尾标顶边 379px、左缘 384px（`.local/missions/add-image-reveal-and-cmd-enter-dec12/06-markpos-base.log`）；本 change 只改显露态，渲染态的装饰路径未动。
 - 改原文时跟随：`ImageWidget.eq` 比 `key`（解析后路径）与 `rawRef`（引用原文），任何一个变了 widget 就重建，所以改路径、改说明文字都会当场重建。
 
-**代价（实测，tasks 4.3）**：进出显露态**不**重读字节——两引擎读数一致，打开后 1 次，光标走进引用、在引用内移动、移出引用都仍是 1 次（CM 按 `ImageWidget.eq` 复用了 widget DOM，读数 `.local/missions/add-image-reveal-and-cmd-enter-dec12/05-reveal-reads-{chromium,webkit-realua}.json`）。显露态下每次键入改动引用原文（改说明文字或路径）会重建 widget、重读一次（键入 1 字 +1、删 1 字 +1）：这是「改原文时图片当场跟随」的直接后果，属于**渲染读取**，异步、不在键入路径上同步执行，会话几何缓存预留终态尺寸，加载态不改变高度。放大查看不在这条路径上，`⌘⏎` / 单击打开遮罩前后读取计数不变的判据不受影响。
+**代价（实测，tasks 4.3）**：进出显露态**不**重读字节——两引擎读数一致，打开后 1 次，光标走进引用、在引用内移动、移出引用都仍是 1 次（CM 按 `ImageWidget.eq` 复用了 widget DOM，读数 `.local/missions/add-image-reveal-and-cmd-enter-dec12/05-reveal-reads-{chromium,webkit-realua}.json`）。显露态下改路径会重建 widget、重读一次——这是「改原文时图片当场跟随」的直接后果，属于**渲染读取**，异步、不在键入路径上同步执行。只改替代文字（含 IME 组合输入）**不重建**（评审 r1 P3-3 起）：`ImageWidget.updateDOM` 在目标与引用钮在场性不变、且已是终态 `<img>` 时原地改 alt 与激活登记（`retargetImageActivation`），返回 true；加载中 / 占位态的文案也取自原文，照旧重建。初版实测「键入 1 字 +1、删 1 字 +1」是 updateDOM 之前的读数。放大查看不在这条路径上，`⌘⏎` / 单击打开遮罩前后读取计数不变的判据不受影响。
 
 ## 4. `⌘⏎`：链接先于图片，取图复用单击的句柄
 
@@ -33,9 +33,18 @@
 
 放大图因此是同一个 `<img>`、同一个 `src`；关闭后焦点交还走装配层既有的 `restoreFocus`（`focusActiveDocPaneEntry`，内部是 `focusPreservingReadingPosition`）。DOM 查找只在按 `⌘⏎` 时发生，不进文档打开与键入路径。
 
-## 5. 双击进入源码在并显态下
+## 5. widget → 引用的反查（双击进入源码、⌘⏎ 取图）
 
-`enterSource` 今天用 `posAtDOM(wrap)` 当引用起点。并显态 widget 挂在引用末尾，`posAtDOM` 给的是终点：先按「起点 = 位置」核对原文，不符再按「终点 = 位置」核对，两者都不符才不动选区（防陈旧 widget）。
+初版按文本猜：先认「起点 = widget 位置」，再认「终点 = widget 位置」。评审 r1 P3-1 指出两张相同图片首尾紧贴时会认错（第一张的并显 widget 与第二张的渲染 widget 在同一位置 L，原文也相同）。现行判定（`image-activation.ts` 的 `sourceRangeOf`）不按文本猜，按 CM 的位置映射：取 widget 在父节点里前后两个边界的文档位置（`posAtDOM(parent, i)` / `posAtDOM(parent, i + 1)`；实测 `posAtDOM(wrap, n)` 对 widget 内部恒给起点，两种挂法读数相同、分不开）。
+
+- 前后不同位 = 渲染态的 `Decoration.replace`，区间就是 [前, 后)；
+- 前后同位 = 并显态的点 widget，源是挂载点之前、被选区触及（`touchesSource`，与装饰层同一判据）、挂载点（`imageRevealAnchor`：引用末尾或外层标准链接末尾，livePreview 落装饰用同一函数）恰为这里的那条引用。
+
+两种都再核对一次原文（防陈旧 widget）。
+
+## 5a. 强调里的图片（评审 r1 P2-1，编排方裁修法一）
+
+强调范围显露（含端点相接、callout 内容行被触及）时强调分支 `return false` 剪掉整棵子树，Image / Link 分支都走不到——master 的 fix-emphasis-nested-inline-dec12 让强调里的图片在渲染态渲染之后，显露就退化成「图片换成原文」。修法：强调分支剪枝前对子树里的每张标准图片按显露态落同一份 `pushImageRef`（`revealImagesIn`，链接分支与强调分支共用；挂载位置取 `imageRevealAnchorOfNode`，套链接的挂在链接末尾）。表格 cell 里跳过（cell 里的标准图片本就保持源码）。
 
 ## 6. 表格全屏快照
 

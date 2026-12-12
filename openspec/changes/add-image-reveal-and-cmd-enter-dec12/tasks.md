@@ -33,3 +33,11 @@
 - [x] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 4.7 门禁：`scripts/gate.sh visual`（含 quick 全部项，tip `d4081d44`）`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/12-gate-visual.log`；visual-regression 3087s，Playwright 16 skipped  2998 passed (51.4m)，日志 `12-gate-visual-regression.log`）；此前 quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`10-gate-quick.log`，合并 master 之前的 tip）
 - [ ] 4.8（归档阶段由编排方填写，不属实现期）节点 2 记录按 `proposal.md` 五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）
+
+## 5. 评审 r1 返修（`.local/reviews/dogfood-dec11/review-image-reveal-r1.md`，对 `48c0e05e`）
+
+- [x] 5.1 P2-1（编排方裁修法一）：强调显露时其中的图片（含套链接）并显，链接分支与强调分支共用 `revealImagesIn`；失败测试先行两引擎红（`.local/missions/add-image-reveal-and-cmd-enter-dec12/20-r1-red.log`），反向必红 r1（去掉强调分支的并显）两引擎 4 红（`22-mutation-r1-emphasis-no-reveal.log`）
+- [x] 5.2 P3-1：widget → 引用的反查改按 CM 位置映射 + `imageRevealAnchor`（design 第 5 节）；首尾紧贴相同图片的 ⌘⏎ 与双击断言，反向必红 r2（先按文本认渲染态）两引擎红（`22-mutation-r2-text-match-first.log`）
+- [x] 5.3 P3-2：`pushImageRef` 注释按实测改准；「光标走进引用」补「进出显露同一 `<img>`、读取计数不变」，反向必红 r4（eq 恒假 + 不原地更新）两引擎红（`22-mutation-r4-always-rebuild.log`）
+- [x] 5.4 P3-3：显露态 alt 内合成组合输入（`ImageWidget.updateDOM` 原地更新，组合期不重建不重读），反向必红 r3（updateDOM 恒 false）两引擎红；跨图片非空选区（原文显露、选中底色、复制内容），反向必红 r5（并显判据恒假）两引擎红、期望值改一字两引擎红（`23-copy-reverse.log`）；真机 222h 加「跨图片拖选」一步（起止点待首次真机校准）；真实输入法手感已在编排方的 Alex 清单（`.local/reviews/dogfood-dec11/pending-for-alex.md`）
+- [ ] 5.5 合并本地 master 后 quick、相关单 spec、整档 visual（读数见下）
