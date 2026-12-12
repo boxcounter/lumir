@@ -7,27 +7,27 @@
 
 ## 2. 失败测试先行
 
-- [ ] 2.1 新视觉场景 `tests/visual/scenes/image-reveal-dec12.spec.ts`，加入 webkit-realua 名单；未改 `src/` 时两引擎跑红（读数入证据）
-- [ ] 2.2 单测：`imageRefAt`、`standardLinkAt` 穿透图片节点；未实现时红
-- [ ] 2.3 登记表先改期望值（编辑器图片 `cmdEnter: 查看`；四条图片 widget 的显露策略），未实现时普查 / 对账红
+- [x] 2.1 新视觉场景 `tests/visual/scenes/image-reveal-dec12.spec.ts`，加入 webkit-realua 名单；未改 `src/` 时两引擎 32 红（`01-red-new-spec.log`）
+- [x] 2.2 单测 `tests/unit/image-ref-at.test.ts`：`imageRefAt`、`standardLinkAt` 穿透图片节点；未实现时红（`01-red-unit.log`）
+- [x] 2.3 登记表先改期望值（编辑器图片 `cmdEnter: 查看`；四条图片 widget 的显露策略），未实现时普查 / 对账红
 
 ## 3. 实现
 
-- [ ] 3.1 `livePreview.ts`：并显落装饰函数；Image 分支、嵌入分支、链接显露分支共用
-- [ ] 3.2 `links.ts`：`linkOfNode` 穿透图片节点；新增 `imageRefAt`
-- [ ] 3.3 `image-activation.ts`：`<img>` → viewer 登记、`openImageAt`；`enterSource` 识别并显态
-- [ ] 3.4 `link-follow.ts`：`followAt` 链接先于图片，组合期不打开
-- [ ] 3.5 `table-fullscreen.ts`：快照清理摘掉 `.cm-lp-image-source`
-- [ ] 3.6 文案 D632 / D302（`src/copy-data.ts` + `文案-Copy.md`）
-- [ ] 3.7 `docs/specs/replace-widget-contracts.md` 同步；`docs/backlog.md` 删「图片行显露口径」条
+- [x] 3.1 `livePreview.ts`：并显落装饰函数；Image 分支、嵌入分支、链接显露分支共用
+- [x] 3.2 `links.ts`：`linkOfNode` 穿透图片节点；新增 `imageRefAt`
+- [x] 3.3 `image-activation.ts`：`<img>` → viewer 登记、`openImageAt`；`enterSource` 识别并显态
+- [x] 3.4 `link-follow.ts`：`followAt` 链接先于图片，组合期不打开
+- [x] 3.5 `table-fullscreen.ts`：快照清理摘掉 `.cm-lp-image-source`
+- [x] 3.6 文案 D632 / D302（`src/copy-data.ts` + `文案-Copy.md`）
+- [x] 3.7 `docs/specs/replace-widget-contracts.md` 同步；`docs/backlog.md` 删「图片行显露口径」条
 
 ## 4. 验证
 
-- [ ] 4.1 新场景两引擎全绿；受影响既有场景回扫（图片 / 链接 / 普查 / 快照相关）
-- [ ] 4.2 新增 / 修改的断言逐条做**反向必红**实测（`scripts/visual/mutation-check.sh`），红 / 绿两次读数进证据
-- [ ] 4.3 显露态切换的渲染读取次数实测（design 第 3 节的代价），读数写回 design
+- [x] 4.1 新场景两引擎全绿（`.local/missions/add-image-reveal-and-cmd-enter-dec12/02-green.log`，32 passed）；受影响既有场景回扫（图片 / 链接 / 普查 / 快照相关 13 份 spec，`03-related.log`，284 passed / 1 skipped）
+- [x] 4.2 新增 / 修改的断言逐条做**反向必红**实测（`scripts/visual/mutation-check.sh`），红 / 绿两次读数进证据（汇总 `.local/missions/add-image-reveal-and-cmd-enter-dec12/04-mutations-readings.md`；m10 只在 webkit-realua 红，符合预期）
+- [x] 4.3 显露态切换的渲染读取次数实测（design 第 3 节的代价），读数写回 design 第 3 节（进出显露 0 次重读；显露态每次改原文 +1）
 - [ ] 4.4 新像素候选截图放 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/baselines/add-image-reveal-and-cmd-enter-dec12/`，停下报编排方过目（不自行 `--update`）
-- [ ] 4.5 真机场景 `222h-editor-image-reveal-cmd-enter-dec12` 只写不跑（待真机时段）
-- [ ] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 4.5 真机场景 `222h-editor-image-reveal-cmd-enter-dec12` 已写（`--check` PASS、COVERAGE.md 已重生成），**未跑**：按编排方要求只写不跑，待真机时段
+- [x] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [ ] 4.7 门禁：`scripts/gate.sh quick` 与 `scripts/gate.sh visual`，照抄 `GATE RESULT` 原文与退出码
 - [ ] 4.8 节点 2 记录按 `proposal.md` 五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）

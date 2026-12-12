@@ -17,10 +17,10 @@
 - 既有的四个构造（`buildStandardImage` 的三个出口、嵌入分支的 `ImageWidget`、无解析器的 `buildWikiEmbedWidget`）不动，仍然产出 `Decoration.replace`（替换装饰责任登记的站点不变）。
 - 调用处多一个落装饰的小函数（单一实现）：未显露时照旧 `deco.range(from, to)`；显露且 widget 是 `ImageWidget` 时改推两条——原文区间一条 `Decoration.mark({ class: "cm-lp-image-source" })`，引用末尾一条 `Decoration.widget({ widget, side: 1 })`。提示类 widget（`AttachmentNoticeWidget`）不走并显。
 - 排版不新增样式：`.cm-lp-image` 本就是 `inline-block` + `width: 100%`，挂在原文之后自然换到下一行。
-- 套在链接里的图片：链接分支显露时（`touchesSelection` 为真、`return false` 之前）遍历该链接下的 Image 节点，对每张图调用同一个落装饰函数（显露态）；表格 cell 里跳过（cell 里的标准图片本就不渲染）。
+- 套在链接里的图片：链接分支显露时（`touchesSelection` 为真、`return false` 之前）遍历该链接下的 Image 节点，对每张图调用同一个落装饰函数（显露态），widget 挂在**链接**末尾，所以整条链接原文在上、图片在下；表格 cell 里跳过（cell 里的标准图片本就不渲染）。
 - 改原文时跟随：`ImageWidget.eq` 比 `key`（解析后路径）与 `rawRef`（引用原文），任何一个变了 widget 就重建，所以改路径、改说明文字都会当场重建。
 
-**代价（如实记录）**：显露态切换（替换 ↔ 末尾挂载）是两种装饰，CM 会重建 widget DOM，图片重新 `load()` 一次（会话几何缓存预留终态尺寸，加载态不改变高度）；显露态下每次键入改动引用原文也会重建一次。这是**渲染读取**，不是放大查看的读取，`⌘⏎` / 单击打开遮罩前后读取计数不变的判据不受影响。实现期按实测补读数（见 tasks 4.x）。
+**代价（实测，tasks 4.3）**：进出显露态**不**重读字节——两引擎读数一致，打开后 1 次，光标走进引用、在引用内移动、移出引用都仍是 1 次（CM 按 `ImageWidget.eq` 复用了 widget DOM，读数 `.local/missions/add-image-reveal-and-cmd-enter-dec12/05-reveal-reads-{chromium,webkit-realua}.json`）。显露态下每次键入改动引用原文（改说明文字或路径）会重建 widget、重读一次（键入 1 字 +1、删 1 字 +1）：这是「改原文时图片当场跟随」的直接后果，属于**渲染读取**，异步、不在键入路径上同步执行，会话几何缓存预留终态尺寸，加载态不改变高度。放大查看不在这条路径上，`⌘⏎` / 单击打开遮罩前后读取计数不变的判据不受影响。
 
 ## 4. `⌘⏎`：链接先于图片，取图复用单击的句柄
 
