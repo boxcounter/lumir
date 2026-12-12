@@ -764,6 +764,8 @@ key equivalent，菜单键等价在 NSApplication 分发阶段就被截获，web
 
 系统 SHALL 提供一个链接跟随命令承担「激活光标/点击处的链接」，命令 id SHALL 为 `link.follow`，作用域 SHALL 为 `global`，默认绑定 SHALL 为 `⌘⏎`。该 id 取代 `wikilink.follow`（命令跟随的已经是**链接**这件事本身，不再只管 wikilink；旧 id 不再使用，`[keys]` 配置里引用旧 id 会按既有口径产生未知命令 warning 并忽略该条）。鼠标路径 SHALL 与键盘路径共用同一条命令实现：普通点击、⌘-点击与 ⌘⏎ 都落到同一份链接判定与打开链路，MUST NOT 衍生第二套跟随逻辑。
 
+**图片**（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳）：`⌘⏎` 时光标处不是链接、而是编辑器里一张已渲染出终态 `<img>` 的图片引用（起点或内部）时，本命令 SHALL 打开这张图的放大遮罩（`attachment-display` 的「编辑器图片的键盘查看（⌘⏎）」，与单击同一个遮罩、同一图像源）。判定次序 SHALL 为**链接先于图片**：图片套在链接里时（`[![alt](path)](target)`）光标在图片部分同样判到外层链接、按链接跟随——标准链接判定向上找链接节点时 MUST NOT 在图片节点处停下。命令标签 SHALL 为「打开链接 / 查看图片」（D632，键位查看面板随之显示）。鼠标路径对图片的单击放大由 `attachment-display` 定义，不经本命令。
+
 指针落点 SHALL 按手势区分（与文件树同一套口径，见 `multi-tabs` 的打开语义）：
 
 - **普通点击**（无修饰主键）：应用内笔记（wikilink / 相对路径 md）落到**当前标签**；当前标签有未保存修改时退回新标签（复用文件树的 dirty 规则）。纯锚点与 ⌘-点击同结果（见下方第 5 条）。外链 / vault 内资产 SHALL 弹出链接菜单（`activatable-elements` 的「链接菜单」），MUST NOT 在普通点击上直接产生打开请求；普通点击对这些形态消费事件（不放光标、不显露源码）。手势分派依据 ADR 0010；打开许可只由下文的 Rust 侧校验判定，与手势无关。
@@ -780,7 +782,7 @@ key equivalent，菜单键等价在 NSApplication 分发阶段就被截获，web
 3. **应用内笔记**（相对路径 md）：SHALL 按**相对当前文件所在目录**的路径语义解析（`./` `..` 归一、以 `/` 开头按 vault 根相对、`#fragment` 忽略）后走与 wikilink 同一条「打开一篇笔记」链路（同一 `openFile`），MUST NOT 新建第二套打开路径。MUST NOT 复用 wikilink 的名称匹配语义（`[x](note.md)` 与 `[[note]]` 可能指向不同文件）。解析不到时 SHALL 只给「链接目标不存在」提示，MUST NOT 创建文件、MUST NOT 跳转。
 4. **vault 内资产**（非 md 文件 / 目录）：SHALL 交给系统默认应用打开；目标 MUST 先经 vault 内路径校验（拒绝绝对路径、`..` 穿越与符号链接逃逸，且目标必须存在），校验不通过 SHALL 拒绝并给提示，MUST NOT 交给系统。
 5. **纯锚点**：SHALL 给出「暂不支持锚点跳转」提示，MUST NOT 做文档内滚动跳转（当前没有锚点→行号的文档内链路，不做半个实现）。
-6. **不可用形态**（白名单外 scheme）：SHALL 无操作——不产生任何打开请求、不移动选区、不给提示；该形态在渲染层就是原文，没有"看起来能开"的外观，因此无操作与外观自洽。光标不在链接上时同样无操作。
+6. **不可用形态**（白名单外 scheme）：SHALL 无操作——不产生任何打开请求、不移动选区、不给提示；该形态在渲染层就是原文，没有"看起来能开"的外观，因此无操作与外观自洽。光标既不在链接上、也不在可查看的图片上时同样无操作。
 
 外链打开的 scheme 白名单（`http` / `https` / `mailto`，大小写不敏感）SHALL 在 Rust 侧校验并作为**打开许可**的唯一权威判定：前端可以按同一白名单决定"是否渲染成外链、是否发起打开请求"这类呈现层判断，但 MUST NOT 以自身判断代替校验；scheme 不在白名单内、或目标还原后含空白 / 控制字符时，后端 SHALL 拒绝并返回 `open_url_rejected` 错误信封（前端按人话 toast 展示），MUST NOT 交给系统打开。
 
@@ -849,6 +851,16 @@ vault 内资产的路径校验同理 MUST 在 Rust 侧（`link_open_path`）：�
 
 - **WHEN** 在 `[去标题](#小节)` 上普通点击
 - **THEN** 弹出「暂不支持锚点跳转」提示（与 `⌘⏎` 同一结果）；文档与选区不变
+
+#### Scenario: ⌘⏎ 查看光标处的图片
+
+- **WHEN** 光标停在已渲染的 `![示例图](assets/sample.svg)` 的内部按下 `⌘⏎`
+- **THEN** 打开该图的放大遮罩；不产生任何 `open_external_url` / `link_open_path` 调用，文档与选区不变
+
+#### Scenario: 套在链接里的图片由外层链接接管
+
+- **WHEN** 光标停在 `[![徽章](assets/sample.svg)](https://example.invalid/x)` 的图片部分按下 `⌘⏎`
+- **THEN** 产生一次 `open_external_url`（目标 `https://example.invalid/x`），不出现大图遮罩
 
 ### Requirement: 折行开关命令（view.toggle-line-wrap / view.toggle-code-block-wrap）
 
