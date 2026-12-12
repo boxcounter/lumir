@@ -409,6 +409,11 @@ const LOG_ONLY_DIAGNOSTIC_CODES = new Set([
   "harness_permission_rule_invalid",
   "harness_loop_max_range",
   "harness_warn_ctx_pct_range",
+  // 审查模型配置（change replace-permission-modes-with-review-tiers-dec12，tasks 4.1）：`harness.review`
+  // 本期没有设置面板入口（面板的 provider / 模型编辑面随后续阶段落地），诊断只落启动 warning 与日志；
+  // 设置面板接入时改为进 ERROR_COPY（新增文案编号），并从本表移除。
+  "harness_review_model_empty",
+  "harness_review_model_invalid",
 ]);
 
 test("完整性门禁：后端可能产出的 code 集合与 ERROR_COPY 一一对应", () => {

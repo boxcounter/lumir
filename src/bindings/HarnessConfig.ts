@@ -3,6 +3,7 @@ import type { AttachmentNamingConfig } from "./AttachmentNamingConfig";
 import type { HarnessPermissions } from "./HarnessPermissions";
 import type { HarnessProviderConfig } from "./HarnessProviderConfig";
 import type { PermissionMode } from "./PermissionMode";
+import type { ReviewConfig } from "./ReviewConfig";
 import type { SessionNamingConfig } from "./SessionNamingConfig";
 import type { SubagentsConfig } from "./SubagentsConfig";
 import type { WebAccessConfig } from "./WebAccessConfig";
@@ -52,6 +53,11 @@ auto_compact: boolean,
  * provider / model 选择。
  */
 session_naming: SessionNamingConfig, 
+/**
+ * 审查模型（change replace-permission-modes-with-review-tiers-dec12）：provider / model
+ * 选择，与 `session_naming` 同一解析口径、独立成表。
+ */
+review: ReviewConfig, 
 /**
  * 图片语义命名（change add-semantic-image-naming，2026-10-18 配置面重塑）：开关 +
  * provider / model 选择。与会话自动命名（`session_naming`）同一资源域、同一解析口径。

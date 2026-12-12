@@ -936,6 +936,27 @@ impl Default for SessionNamingConfig {
     }
 }
 
+/// `[harness].review` 表（change replace-permission-modes-with-review-tiers-dec12，ADR 0011
+/// 第 7 节）：审查模型的 provider / model 选择。
+///
+/// 与 [`SessionNamingConfig`] **同口径**（Alex 2026-12-12 裁决点 5：缺省取会话的 provider 与
+/// 生效模型，零配置可用）：两键都可省，`None` = 跟随会话当前 provider / 选定 provider 的生效
+/// 模型；悬空 provider id、未声明的 model 在校验期回落 `None` + 人话 warning（见
+/// [`validate_review`]）。**独立于 `session_naming`**：审查调用不复用命名表（ADR 0011 第 7 节），
+/// 也没有 `enabled`——审查是否发生由审批档位决定，不由本表决定。
+///
+/// **生效时点**：每次审查发起时由配置快照解析（[`HarnessConfig::review_target`]），改动下一次
+/// 审查生效。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct ReviewConfig {
+    /// 审查调用发往哪个 provider id（`None` = 会话当前 provider）。悬空 id 校验期回落 `None`。
+    pub provider: Option<String>,
+    /// 审查调用使用的模型 id（`None` = 选定 provider 的生效模型）。非空值须在选定 provider 的
+    /// `models` 清单内声明，未声明时校验期回落 `None`；mock 没有模型清单，该键只能是 null。
+    pub model: Option<String>,
+}
+
 /// `[harness.subagents]` 表（change add-harness-subagents design §14）：子代理运行的开关与上限。
 ///
 /// **生效时点**：**每个回合**发送时由命令入口现场重读配置（`harness_send` / `harness_cron_run`
@@ -1028,6 +1049,9 @@ pub struct HarnessConfig {
     /// 会话自动命名（change add-session-auto-naming，2026-10-18 配置面重塑）：开关 +
     /// provider / model 选择。
     pub session_naming: SessionNamingConfig,
+    /// 审查模型（change replace-permission-modes-with-review-tiers-dec12）：provider / model
+    /// 选择，与 `session_naming` 同一解析口径、独立成表。
+    pub review: ReviewConfig,
     /// 图片语义命名（change add-semantic-image-naming，2026-10-18 配置面重塑）：开关 +
     /// provider / model 选择。与会话自动命名（`session_naming`）同一资源域、同一解析口径。
     pub attachment_naming: AttachmentNamingConfig,
@@ -1049,6 +1073,7 @@ impl Default for HarnessConfig {
             warn_ctx_pct: DEFAULT_WARN_CTX_PCT,
             auto_compact: true,
             session_naming: SessionNamingConfig::default(),
+            review: ReviewConfig::default(),
             attachment_naming: AttachmentNamingConfig::default(),
             subagents: SubagentsConfig::default(),
             web_access: crate::harness::web::config::WebAccessConfig {
@@ -1077,6 +1102,10 @@ pub struct TitleTarget {
     /// `None` = 该 provider 的官方地址（与 [`HarnessProviderConfig::base_url`] 同义）。
     pub base_url: Option<String>,
 }
+
+/// 审查调用的完整目标：与 [`TitleTarget`] 同一结构（五字段同出一个 provider 条目，
+/// 单一真源，不另抄一份字段表）。
+pub type ReviewTarget = TitleTarget;
 
 /// 单个模型声明（M373，schema 暴露的 model 维度）：思考程度能力 + 上下文窗口。
 ///
@@ -1379,11 +1408,35 @@ impl HarnessConfig {
     /// 目标 id 查不到条目（无 active provider / active 在装载期被忽略）时返回一个空目标：
     /// `provider` 为空串、各字段为零值，由 `llm::title_client` 给出 `harness_provider_missing`。
     pub fn title_target(&self, session_provider: &str) -> TitleTarget {
-        let provider = self
-            .session_naming
-            .provider
-            .as_deref()
-            .unwrap_or(session_provider);
+        self.aux_target(
+            self.session_naming.provider.as_deref(),
+            self.session_naming.model.as_deref(),
+            session_provider,
+        )
+    }
+
+    /// 审查调用的唯一解析口（change replace-permission-modes-with-review-tiers-dec12，ADR 0011
+    /// 第 7 节）：与 [`HarnessConfig::title_target`] **同一份解析**（[`HarnessConfig::aux_target`]），
+    /// 只是读 `[harness].review` 的两键——五字段同出一个 provider 条目，MUST NOT 混用会话
+    /// provider 与审查 provider 的字段。目标查不到条目时返回空目标（`provider` 为空串），由
+    /// `llm::review_client` 给出 `harness_provider_missing`。
+    pub fn review_target(&self, session_provider: &str) -> ReviewTarget {
+        self.aux_target(
+            self.review.provider.as_deref(),
+            self.review.model.as_deref(),
+            session_provider,
+        )
+    }
+
+    /// 辅助调用（会话命名 / 审查）的目标解析：`provider` 缺省取会话当前 provider，`model` 缺省取
+    /// 该条目的生效模型，其余字段同出该条目；mock 没有模型维度与凭据。
+    fn aux_target(
+        &self,
+        override_provider: Option<&str>,
+        override_model: Option<&str>,
+        session_provider: &str,
+    ) -> TitleTarget {
+        let provider = override_provider.unwrap_or(session_provider);
         let Some(entry) = self.provider_entry(provider) else {
             return TitleTarget {
                 provider: String::new(),
@@ -1407,10 +1460,8 @@ impl HarnessConfig {
         TitleTarget {
             provider: provider.to_string(),
             preset: entry.preset,
-            model: self
-                .session_naming
-                .model
-                .clone()
+            model: override_model
+                .map(str::to_string)
                 .unwrap_or_else(|| entry.model.clone()),
             wire_api: entry.wire_api,
             api_key: entry.api_key.clone(),
@@ -1974,6 +2025,10 @@ struct RawHarnessConfig {
     /// provider / model 三键。表内类型不符（`"enabled": "yes"`、`"model": 3`）或整表错形状
     /// （`"session_naming": "on"`）在解析期失败 → 整文件回落（与 `[harness]` 其余字段同路）。
     session_naming: RawSessionNamingConfig,
+    /// 审查模型（change replace-permission-modes-with-review-tiers-dec12）：provider / model
+    /// 两键。表内类型不符（`"model": 3`）或整表错形状（`"review": "on"`）在解析期失败 →
+    /// 整文件回落（与 `session_naming` 同路）。
+    review: RawReviewConfig,
     /// 图片语义命名（change add-semantic-image-naming，2026-10-18 配置面重塑）：开关 +
     /// provider / model 三键。表内类型不符（`"enabled": "yes"`、`"model": 3`）或整表错形状
     /// （`"attachment_naming": "on"`）在解析期失败 → 整文件回落（与 `[harness]` 其余字段同路）。
@@ -2044,6 +2099,14 @@ struct RawSubagentsConfig {
 #[serde(default)]
 struct RawSessionNamingConfig {
     enabled: Option<bool>,
+    provider: Option<String>,
+    model: Option<String>,
+}
+
+/// `harness.review` 的解析镜像：两个字段都是「缺席 → `None` → 跟随会话；显式给出 → 校验」。
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawReviewConfig {
     provider: Option<String>,
     model: Option<String>,
 }
@@ -3584,6 +3647,7 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
     // **选定 provider** 的模型清单，因此排在 providers 校验之后。
     let session_naming =
         validate_session_naming(raw.session_naming, &provider, &providers, &mut sink);
+    let review = validate_review(raw.review, &provider, &providers, &mut sink);
     let attachment_naming =
         validate_attachment_naming(raw.attachment_naming, &provider, &providers, &mut sink);
 
@@ -3601,6 +3665,7 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
             warn_ctx_pct,
             auto_compact,
             session_naming,
+            review,
             attachment_naming,
             subagents,
             web_access,
@@ -4247,6 +4312,81 @@ fn validate_naming_provider(
         ),
     );
     None
+}
+
+/// `harness.review` 的校验（change replace-permission-modes-with-review-tiers-dec12）：与
+/// [`validate_session_naming`] 的 provider / model 两键**同口径**（provider 键共用
+/// [`validate_naming_provider`]；model 的分支与 `validate_session_naming` 逐支对应，只换诊断码与
+/// 文案——两处分支结构改动须同步）：
+/// - 缺键 ⇒ `None`（跟随会话，不告警）；
+/// - `provider` 悬空（不在 `providers` 映射内 / 条目被装载期忽略）⇒ 回落 `None` + 人话 warning；
+/// - `model` 不在选定 provider 的 `models` 清单内（或 mock 下非空）⇒ 回落 `None`（= 生效模型）
+///   + 人话 warning——审查没有资格闸，回落生效模型是唯一诚实的可执行解；
+/// - 类型不符到不了这里（解析期整文件回落，见 [`RawReviewConfig`]）。
+fn validate_review(
+    raw: RawReviewConfig,
+    session_provider: &str,
+    providers: &BTreeMap<String, HarnessProviderConfig>,
+    sink: &mut DiagnosticSink,
+) -> ReviewConfig {
+    let provider = validate_naming_provider(
+        raw.provider.as_deref(),
+        "harness.review.provider",
+        "审查",
+        providers,
+        sink,
+    );
+    let model = match raw.model.as_deref().map(str::trim) {
+        None => None,
+        Some("") => {
+            sink.warn_at(
+                "harness_review_model_empty",
+                "harness.review.model",
+                "配置项 harness.review.model 为空，已按 null（跟随该 provider 的生效模型）处理"
+                    .to_string(),
+            );
+            None
+        }
+        Some(value) => {
+            let target = provider.as_deref().unwrap_or(session_provider);
+            match providers.get(target) {
+                Some(entry) if entry.preset == ProviderPreset::Mock => {
+                    sink.warn_at(
+                        "harness_review_model_invalid",
+                        "harness.review.model",
+                        format!(
+                            "配置项 harness.review.model 的值 \"{value}\" 无效：mock provider 没有模型清单，该键只能是 null；已按 null（跟随该 provider 的生效模型）处理"
+                        ),
+                    );
+                    None
+                }
+                Some(entry) if entry.models.iter().any(|spec| spec.id == value) => {
+                    Some(value.to_string())
+                }
+                Some(_) => {
+                    sink.warn_at(
+                        "harness_review_model_invalid",
+                        "harness.review.model",
+                        format!(
+                            "配置项 harness.review.model 的值 \"{value}\" 不在 provider（{target}）的 models 清单内：审查调用已回落为 {target} 的生效模型；请在 harness.providers.{target}.models 中声明该模型"
+                        ),
+                    );
+                    None
+                }
+                None => {
+                    sink.warn_at(
+                        "harness_review_model_invalid",
+                        "harness.review.model",
+                        format!(
+                            "配置项 harness.review.model 的值 \"{value}\" 没有可用的目标 provider（会话当前 provider 为空），已按 null 处理"
+                        ),
+                    );
+                    None
+                }
+            }
+        }
+    };
+    ReviewConfig { provider, model }
 }
 
 /// `harness.attachment_naming` 的校验（change add-semantic-image-naming，2026-10-18 配置面
@@ -7446,6 +7586,173 @@ mod tests {
         assert_eq!(target.model, "", "mock 不伪造模型 id");
         assert_eq!(target.api_key, "");
         assert_eq!(target.preset, ProviderPreset::Mock);
+    }
+
+    /// 审查模型（change replace-permission-modes-with-review-tiers-dec12）：整表缺席 ⇒ 全缺省、
+    /// 不告警；目标跟随会话 provider 与其生效模型。
+    #[test]
+    fn review_defaults_follow_the_session() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]}}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review, ReviewConfig::default());
+        assert!(snap.warnings.iter().all(|w| !w.contains("harness.review")));
+        let target = snap.config.harness.review_target("kimi");
+        assert_eq!(target.provider, "kimi");
+        assert_eq!(target.model, "k3-256k");
+        assert_eq!(target.api_key, "sk");
+    }
+
+    /// 审查模型：显式 provider + model 同出一个条目；与 session_naming 互不影响。
+    #[test]
+    fn review_target_comes_from_one_entry_and_is_independent_of_session_naming() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{
+                    "kimi":{"preset":"kimi","api_key":"sk-kimi","model":"k3-256k","models":[{"id":"k3-256k"}]},
+                    "ds":{"preset":"deepseek","api_key":"sk-ds","model":"ds-chat","models":[{"id":"ds-chat"},{"id":"ds-flash"}]}},
+                    "session_naming":{"provider":"kimi"},
+                    "review":{"provider":"ds","model":"ds-flash"}}}"#,
+            )
+            .0,
+        );
+        assert!(snap.warnings.iter().all(|w| !w.contains("harness.review")));
+        let review = snap.config.harness.review_target("kimi");
+        assert_eq!(
+            (
+                review.provider.as_str(),
+                review.model.as_str(),
+                review.api_key.as_str()
+            ),
+            ("ds", "ds-flash", "sk-ds")
+        );
+        let title = snap.config.harness.title_target("kimi");
+        assert_eq!(
+            (
+                title.provider.as_str(),
+                title.model.as_str(),
+                title.api_key.as_str()
+            ),
+            ("kimi", "k3-256k", "sk-kimi"),
+            "命名目标不受 review 影响"
+        );
+    }
+
+    /// 审查模型：悬空 provider ⇒ 回落会话 provider + 人话 warning（点名键与原值）。
+    #[test]
+    fn review_dangling_provider_falls_back_with_warning() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]}},"review":{"provider":"deleted-one"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.provider, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("harness.review.provider")
+                && w.contains("deleted-one")
+                && w.contains("审查已回退为会话当前 provider")));
+        assert_eq!(snap.config.harness.review_target("kimi").provider, "kimi");
+    }
+
+    /// 审查模型：model 不在选定 provider 的清单内 ⇒ 回落该 provider 的生效模型 + warning。
+    #[test]
+    fn review_undeclared_model_falls_back_with_warning() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]}},"review":{"model":"not-declared"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("harness.review.model")
+                && w.contains("不在 provider（kimi）的 models 清单内")));
+        assert_eq!(snap.config.harness.review_target("kimi").model, "k3-256k");
+    }
+
+    /// 审查模型：model 校验对照的是**审查自己选定**的 provider，不是会话的。
+    #[test]
+    fn review_model_is_checked_against_the_review_provider() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{
+                    "kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]},
+                    "ds":{"preset":"deepseek","api_key":"sk","model":"ds-chat","models":[{"id":"ds-chat"}]}},
+                    "review":{"provider":"ds","model":"k3-256k"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.provider.as_deref(), Some("ds"));
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("不在 provider（ds）的 models 清单内")));
+    }
+
+    /// 审查模型：mock 下 model 只能是 null；空串按「未配置」+ warning。
+    #[test]
+    fn review_rejects_non_null_model_for_mock_and_empty_model() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"mock","providers":{"mock":{"preset":"mock","fixture":"/tmp/f"}},"review":{"model":"anything"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap.warnings.iter().any(
+            |w| w.contains("harness.review.model") && w.contains("mock provider 没有模型清单")
+        ));
+        let target = snap.config.harness.review_target("mock");
+        assert_eq!(
+            (target.provider.as_str(), target.model.as_str()),
+            ("mock", "")
+        );
+
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","models":[{"id":"k3"}]}},"review":{"model":"  "}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("harness.review.model 为空")));
+    }
+
+    /// 审查模型：类型不符（整表错形状 / 字段非字符串）⇒ 整文件回落（ADR 0002 §5，与 session_naming 同路）。
+    #[test]
+    fn review_wrong_types_fall_back_the_whole_file() {
+        for body in [r#""on""#, r#"{"model":3}"#, r#"{"provider":["kimi"]}"#] {
+            let snap = load_from(
+                &TempFile::new(&format!(
+                    r#"{{"ui":{{"theme":"dark"}},"harness":{{"provider":"kimi","providers":{{"kimi":{{"preset":"kimi","api_key":"sk","models":[{{"id":"k3"}}]}}}},"review":{body}}}}}"#
+                ))
+                .0,
+            );
+            assert_eq!(
+                snap.config.harness,
+                HarnessConfig::default(),
+                "review = {body} 应整文件回落"
+            );
+        }
+    }
+
+    /// 无可用 provider ⇒ 空目标（由 review_client 给 harness_provider_missing）。
+    #[test]
+    fn review_target_without_provider_is_empty() {
+        let target = HarnessConfig::default().review_target("");
+        assert_eq!(target.provider, "");
     }
 
     /// 图片命名：覆盖模型不在清单 / 未声明 vision ⇒ **原样保留** + 只点名（不回落）。

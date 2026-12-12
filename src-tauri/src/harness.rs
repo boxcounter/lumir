@@ -50,6 +50,7 @@ pub mod jsonl;
 pub mod llm;
 pub mod permission_cache;
 pub mod permissions;
+pub mod review;
 pub mod run;
 pub mod scheduler;
 pub mod session;
