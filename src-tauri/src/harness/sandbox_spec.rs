@@ -215,7 +215,7 @@ pub fn build_with_config_dir(
     }
 
     // 1. 当前 vault。
-    add_vault_denies(&mut spec, &current, policy, &[])?;
+    add_vault_denies(&mut spec, &current, policy, &[], false)?;
     spec.policy_dirs.push(current.join(POLICY_DIR_REL));
 
     // 1b. Lumir 配置目录：读写都拒（读 deny 同时带「不可改名 / 删除 / 克隆」的祖先链保护）。
@@ -242,6 +242,13 @@ pub fn build_with_config_dir(
         .iter()
         .map(|grant| canonicalize_lenient(Path::new(&normalize_grant_path(&grant.path))))
         .collect::<Result<_, _>>()?;
+    // 其中 `write` 授权（写授权同时包含读）：对其他已登记 vault 的「整个根拒写」给它让路。
+    let write_grants: Vec<PathBuf> = policy
+        .grants()
+        .iter()
+        .filter(|grant| grant.access == GrantAccess::Write)
+        .map(|grant| canonicalize_lenient(Path::new(&normalize_grant_path(&grant.path))))
+        .collect::<Result<_, _>>()?;
 
     // 3. 其他已登记 vault（路径已不存在的跳过；去重；排除当前 vault）。
     let mut others: Vec<PathBuf> = Vec::new();
@@ -258,13 +265,29 @@ pub fn build_with_config_dir(
         // vault 的**整个根**拒绝写入（只读授权者同样不可写，write 授权在第 3 环）——否则 A 的命令能往 B 里植入
         // 文件 / 改它的策略（不变量 2，评审 review-b-r1 P1-3）。当前 vault 嵌在该 vault 里面时没法整体拒写
         // （cwd 在里面），退而求其次只拒写它的策略目录。
-        let write_denied = if current.starts_with(vault) {
+        // 写授权让路（评审 review-c-r1-delta1 N-P2-2）：授权覆盖整个 vault ⇒ 只拒写它的 `.lumir/`；授权只覆盖 vault 里的
+        // 子树 ⇒ 拒写 `.lumir/` 加「整个根扣掉授权子树」；授权范围内的普通文件可写。该 vault 自己的 deny 路径在下面按
+        // 「写授权 vault」同样拒写（见 `add_vault_denies` 的 `write_too`）。
+        let write_covered = write_grants.iter().any(|grant| vault.starts_with(grant));
+        let write_inside: Vec<PathBuf> = write_grants
+            .iter()
+            .filter(|grant| grant.starts_with(vault) && *grant != vault)
+            .cloned()
+            .collect();
+        let write_granted = write_covered || !write_inside.is_empty();
+        let write_denied = if current.starts_with(vault) || write_granted {
             vault.join(POLICY_DIR_REL)
         } else {
             vault.clone()
         };
         if !spec.policy_dirs.contains(&write_denied) {
             spec.policy_dirs.push(write_denied);
+        }
+        if !write_covered && !write_inside.is_empty() && !current.starts_with(vault) {
+            spec.deny_write.push(DenyRead {
+                path: vault.clone(),
+                except: write_inside,
+            });
         }
         let covered = grants.iter().any(|grant| vault.starts_with(grant));
         let inside: Vec<PathBuf> = grants
@@ -289,13 +312,25 @@ pub fn build_with_config_dir(
                             except: hole,
                         });
                     }
-                    add_vault_denies(&mut spec, vault, &other_policy, &current_inside)?;
+                    add_vault_denies(
+                        &mut spec,
+                        vault,
+                        &other_policy,
+                        &current_inside,
+                        write_granted,
+                    )?;
                     continue;
                 }
-                Err(error) => warnings.push(SandboxWarning::GrantedVaultInvalid {
-                    vault: vault.clone(),
-                    reason: error.message,
-                }),
+                Err(error) => {
+                    // 被授权 vault 的策略非法：对被授权方 fail-closed，读写都不放（写授权也不让路）。
+                    if write_granted && !current.starts_with(vault) {
+                        spec.policy_dirs.push(vault.clone());
+                    }
+                    warnings.push(SandboxWarning::GrantedVaultInvalid {
+                        vault: vault.clone(),
+                        reason: error.message,
+                    })
+                }
             }
         }
         spec.deny_read.push(DenyRead {
@@ -313,6 +348,7 @@ fn add_vault_denies(
     root: &Path,
     policy: &Policy,
     extra_except: &[PathBuf],
+    write_too: bool,
 ) -> Result<(), SandboxError> {
     let mut except = vec![root.join(POLICY_REL)];
     except.extend(extra_except.iter().cloned());
@@ -320,20 +356,28 @@ fn add_vault_denies(
     for pattern in policy.patterns() {
         if pattern.segments.iter().any(|segment| segment.contains('*')) {
             has_wildcard = true;
-            spec.deny_globs.push(DenyGlob {
+            let glob = DenyGlob {
                 root: root.to_path_buf(),
                 segments: pattern.segments.to_vec(),
                 except: except.clone(),
-            });
+            };
+            if write_too {
+                spec.deny_write_globs.push(glob.clone());
+            }
+            spec.deny_globs.push(glob);
         } else {
             let mut path = root.to_path_buf();
             for segment in pattern.raw_segments {
                 path.push(segment);
             }
-            spec.deny_read.push(DenyRead {
+            let entry = DenyRead {
                 path,
                 except: except.clone(),
-            });
+            };
+            if write_too {
+                spec.deny_write.push(entry.clone());
+            }
+            spec.deny_read.push(entry);
         }
     }
     if has_wildcard {

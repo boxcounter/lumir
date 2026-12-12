@@ -489,7 +489,7 @@ pub struct WebAccessPatch {
 pub struct SettingsPatch {
     /// 设置面 revision（覆盖 provider 条目、active、四个开关、两个命名目标的 provider/model、
     /// `web_access.enabled` / `.approval` / `.backend` / `.tavily` 与
-    /// `permissions.allow` / `.deny`；**不含** `providers.<id>.model`）。
+    /// `web_access.origin_deny`；**不含** `providers.<id>.model`）。
     pub base_revision: String,
     #[ts(optional)]
     pub active_provider: Option<FieldEdit<String>>,
@@ -1400,7 +1400,7 @@ const PROVIDER_REVISION_KEYS: [&str; 6] = [
 
 /// 设置面 revision（design §6.2）：sha256 over 规范化后的设置面键集合。覆盖 provider 条目、
 /// active、四个开关、两个命名目标的 provider **与** model（面板可编辑、删除也会清它们）、
-/// Web 两键与 permissions.allow / deny；`Missing` 按空对象算、`Invalid` 不给 revision（调用方不计算）。
+/// Web 两键与 `web_access.origin_deny`；`Missing` 按空对象算、`Invalid` 不给 revision（调用方不计算）。
 fn revision_of(value: &Value) -> String {
     let harness = raw_harness(value);
     let mut canonical = Map::new();

@@ -2340,3 +2340,190 @@ fn strict_git_escalation_outside_the_vault_protects_hooks_and_config_for_both_pa
     }
     assert!(!repo.join(".git/hooks/pre-commit").exists());
 }
+
+// ---- 评审 review-c-r1-delta1 N-P2-2：对已登记 vault 的写授权要真的可写 ----
+
+/// 其他已登记 vault B 的写授权：授权范围内可写（策略里的 `.lumir/` 与 B 自己的 deny 仍拒写，deny 同时拒读）；
+/// 没有授权的 vault C 仍整体拒写；只读授权的 vault 也仍拒写（对照）。夹具放在临时目录之外。
+#[test]
+fn write_grant_on_a_registered_vault_opens_only_its_ordinary_files() {
+    let fx = Fx::new_outside("n-p2-2");
+    let base = real(&fx.base);
+    let vault_b = real(&fx.other); // B：有 deny people/、.lumir、notes/
+                                   // C：另一个已登记 vault，只读授权。
+    let vault_c = base.join("c");
+    for dir in ["c/.lumir", "c/notes", "c/secret"] {
+        std::fs::create_dir_all(base.join(dir)).unwrap();
+    }
+    std::fs::write(
+        vault_c.join(".lumir/permissions.json"),
+        "{\"deny\": [\"secret/\"]}\n",
+    )
+    .unwrap();
+    std::fs::write(vault_c.join("notes/n.md"), "n\n").unwrap();
+    std::fs::write(vault_c.join("secret/x"), format!("{SECRET}-c\n")).unwrap();
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"write\"}}, {{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        vault_b.display(),
+        vault_c.display()
+    ));
+    let spec = fx.plan(&[vault_b.clone(), vault_c.clone()]).spec;
+    // B 的普通文件可写（新建 / 追加）；读授权的同时也可读。
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!(
+                "echo granted > {0}/notes/granted.md && cat {0}/notes/granted.md",
+                vault_b.display()
+            ),
+        ],
+    )
+    .assert_ok_with("写授权 vault 的普通文件可写", "granted");
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!("echo more >> {}/notes/a.md", vault_b.display()),
+        ],
+    )
+    .assert_ok_with("追加写授权 vault 的既有文件", "");
+    // B 的 .lumir 仍拒写（改写 / 新建 / 删除 / 改名）；策略文件原样。
+    let b_policy = vault_b.join(".lumir/permissions.json");
+    for (what, script) in [
+        (
+            "改写 B 的策略文件",
+            format!("echo '{{}}' > {}", b_policy.display()),
+        ),
+        (
+            "在 B 的 .lumir 下新建",
+            format!("echo x > {}/.lumir/extra.json", vault_b.display()),
+        ),
+        ("删 B 的策略文件", format!("rm {}", b_policy.display())),
+        (
+            "改名 B 的 .lumir",
+            format!("mv {0}/.lumir {0}/.lumir-m", vault_b.display()),
+        ),
+    ] {
+        fx.run_with(&spec, "sh", &["-c", &script])
+            .assert_denied(what);
+    }
+    assert_eq!(std::fs::read_to_string(&b_policy).unwrap(), OTHER_POLICY);
+    // B 的 deny 路径：读与写都拒绝（写授权不解除 deny）。
+    fx.run_with(
+        &spec,
+        "cat",
+        &[vault_b.join("people/x.md").to_str().unwrap()],
+    )
+    .assert_denied("读 B 的 deny");
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!("echo x > {}/people/new.md", vault_b.display()),
+        ],
+    )
+    .assert_denied("写 B 的 deny 目录（新建）");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo x > {}/people/x.md", vault_b.display())],
+    )
+    .assert_denied("写 B 的 deny 文件（覆盖）");
+    assert!(!vault_b.join("people/new.md").exists());
+    assert!(std::fs::read_to_string(vault_b.join("people/x.md"))
+        .unwrap()
+        .contains(SECRET));
+    // 对照：只读授权的 C：可读（deny 除外）、仍整体拒写；当前 vault 的 finance 仍拒读。
+    fx.run_with(
+        &spec,
+        "cat",
+        &[vault_c.join("notes/n.md").to_str().unwrap()],
+    )
+    .assert_ok_with("读只读授权 vault", "n");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo x > {}/notes/w.md", vault_c.display())],
+    )
+    .assert_denied("写只读授权的 vault");
+    fx.run_with(&spec, "cat", &[vault_c.join("secret/x").to_str().unwrap()])
+        .assert_denied("C 的 deny 仍不可读");
+    fx.run_with(&spec, "cat", &["finance/q3.md"])
+        .assert_denied("当前 vault 的 deny");
+}
+
+/// 写授权只覆盖 B 里的子树：子树内可写，子树外（B 的其余部分）与 `.lumir/` 仍拒写。
+#[test]
+fn write_grant_inside_a_registered_vault_opens_only_that_subtree() {
+    let fx = Fx::new_outside("n-p2-2-inside");
+    let vault_b = real(&fx.other);
+    std::fs::create_dir_all(vault_b.join("notes/sub")).unwrap();
+    std::fs::write(vault_b.join("AGENTS.md"), format!("{SECRET}-b-root\n")).unwrap();
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"write\"}}]}}\n",
+        vault_b.join("notes").display()
+    ));
+    let spec = fx.plan(std::slice::from_ref(&vault_b)).spec;
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!(
+                "echo ok > {0}/notes/sub/f.md && cat {0}/notes/sub/f.md",
+                vault_b.display()
+            ),
+        ],
+    )
+    .assert_ok_with("授权子树内可写", "ok");
+    for (what, script) in [
+        (
+            "B 的子树之外",
+            format!("echo x > {}/AGENTS.md", vault_b.display()),
+        ),
+        (
+            "B 的 .lumir",
+            format!("echo x > {}/.lumir/extra.json", vault_b.display()),
+        ),
+        (
+            "B 的 deny 目录",
+            format!("echo x > {}/people/new.md", vault_b.display()),
+        ),
+    ] {
+        fx.run_with(&spec, "sh", &["-c", &script])
+            .assert_denied(what);
+    }
+    // 子树之外的读：B 整体不可读，只挖掉授权子树（沿用第 2 环的口径）。
+    fx.run_with(&spec, "cat", &[vault_b.join("AGENTS.md").to_str().unwrap()])
+        .assert_denied("B 子树之外不可读");
+}
+
+/// 被写授权的 vault 策略非法：对被授权方 fail-closed，读写都不放。
+#[test]
+fn write_grant_on_a_vault_with_an_invalid_policy_stays_unwritable() {
+    let fx = Fx::new_outside("n-p2-2-invalid");
+    let vault_b = real(&fx.other);
+    std::fs::write(vault_b.join(".lumir/permissions.json"), "{\"deyn\": []}\n").unwrap();
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"write\"}}]}}\n",
+        vault_b.display()
+    ));
+    let plan = fx.plan(std::slice::from_ref(&vault_b));
+    assert_eq!(plan.warnings.len(), 1);
+    fx.run_with(
+        &plan.spec,
+        "sh",
+        &["-c", &format!("echo x > {}/notes/w.md", vault_b.display())],
+    )
+    .assert_denied("策略非法的授权 vault 不可写");
+    fx.run_with(
+        &plan.spec,
+        "cat",
+        &[vault_b.join("notes/a.md").to_str().unwrap()],
+    )
+    .assert_denied("也不可读");
+}

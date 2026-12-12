@@ -912,8 +912,7 @@ fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
     if DANGEROUS_DISK.contains(&name) {
         return Some(DangerousKind::Command);
     }
-    // diskutil 只在破坏形态（erase* / *Partition*）入黑名单；其余形态（list / info）落
-    // 「未知 ⇒ 写」，仍要过闸。
+    // diskutil 只在破坏形态（erase* / *Partition*）归「危险」；其余形态（list / info）落「未知 ⇒ 写」。
     if name == "diskutil" {
         return args
             .iter()
@@ -2259,10 +2258,10 @@ mod tests {
             let argv: Vec<String> = items.iter().map(|s| s.to_string()).collect();
             assert_eq!(classify_cli(&argv), CliClass::Dangerous, "{argv:?}");
         }
-        // `git reset`（非 --hard）/ `git clean` 的区分：前者不是黑名单成员。
+        // `git reset`（非 --hard）/ `git clean` 的区分：前者不是「危险」成员。
         let soft_reset = argv(&["git", "reset", "--soft", "HEAD~1"]);
         assert_eq!(classify_cli(&soft_reset), CliClass::Write);
-        // diskutil 的非破坏形态落「未知 ⇒ 写」（仍过闸，不在黑名单）。
+        // diskutil 的非破坏形态落「未知 ⇒ 写」（不在「危险」成员表）。
         let diskutil_list = argv(&["diskutil", "list"]);
         assert_eq!(classify_cli(&diskutil_list), CliClass::Write);
     }
@@ -2613,8 +2612,8 @@ mod tests {
         }
     }
 
-    /// 危险黑名单的子命令识别必须穿透全局 flag：`git -C /tmp/x clean -fd` 在 `full_access`
-    /// 档也不能免闸（否则「危险任何档都问」被一个全局 flag 绕开）。
+    /// 「危险」成员的子命令识别必须穿透全局 flag：`git -C /tmp/x clean -fd` 不能因为一个全局 flag 就
+    /// 从「危险」降成「写」。
     #[test]
     fn git_dangerous_hits_survive_global_flags() {
         for items in [
@@ -3128,12 +3127,12 @@ mod tests {
 
     // -----------------------------------------------------------------------
     // 间接调用包装器递归（backlog 2026-10-10 Alex 裁决「堵」：sudo / xargs / find -exec
-    // 在 full_access 档不得绕过危险黑名单）
+    // 不得让被包装的危险命令降级为「写」）
     // -----------------------------------------------------------------------
 
     #[test]
     fn wrapper_recursion_classifies_wrapped_command() {
-        // 被包装命令是黑名单成员 ⇒ 整条 Dangerous（full_access 也问）。
+        // 被包装命令是「危险」成员 ⇒ 整条 Dangerous。
         for items in [
             vec!["sudo", "rm", "-rf", "/tmp/x"],
             vec!["sudo", "-u", "root", "rm", "-rf", "/tmp/x"],
@@ -3153,7 +3152,7 @@ mod tests {
             let argv: Vec<String> = items.iter().map(|s| s.to_string()).collect();
             assert_eq!(classify_cli(&argv), CliClass::Dangerous, "{argv:?}");
         }
-        // 被包装命令是写动词 ⇒ 整条 Write（模式默认分层，full_access 放行——黑名单只管黑名单）。
+        // 被包装命令是写动词 ⇒ 整条 Write（「危险」表只管表内成员）。
         for items in [
             vec!["sudo", "make"],
             vec!["xargs", "npm", "install"],
@@ -3199,7 +3198,7 @@ mod tests {
             CliClass::Write
         );
         // r1 P1-1 回归反例：exec 子句之外的写形态不得被递归吞掉——
-        // `find . -exec ls {} \; -delete` 必须仍归写（read_only 档逐个问，不静默放行）；
+        // `find . -exec ls {} \; -delete` 必须仍归写（不能被当成只读）；
         // `-fprint` / `-fprintf` 同族（输出写文件）一并折进。
         assert_eq!(
             classify_cli(&argv(&["find", ".", "-exec", "ls", "{}", "\\;", "-delete"])),
@@ -3285,7 +3284,7 @@ mod tests {
             kind("git", &["reset", "--hard"]),
             Some(DangerousKind::Command)
         );
-        // 非黑名单形态：破坏性形态之外的 diskutil / git 与普通命令都不入表。
+        // 非「危险」形态：破坏性形态之外的 diskutil / git 与普通命令都不入表。
         assert_eq!(kind("diskutil", &["list"]), None);
         assert_eq!(kind("git", &["reset", "--soft"]), None);
         assert_eq!(kind("git", &["status"]), None);
@@ -3650,6 +3649,30 @@ mod tests {
             (
                 "cli_run",
                 cli("python3", &["-c", "import os"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "printf push | xargs git"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("git", &["-c", "alias.p=push", "p"]),
+                BoundaryCause::Rule,
+                Some("git -c（配置注入）"),
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "echo x | python3"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "if true; then git push; fi"]),
                 BoundaryCause::Unsegmentable,
                 None,
             ),

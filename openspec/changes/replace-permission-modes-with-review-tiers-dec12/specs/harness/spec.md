@@ -72,7 +72,7 @@
 
 ### Requirement: 必审命令规则
 
-权限策略文件 SHALL 支持 `commands` 字段：数组，每项含命令前缀模式 `pattern`（语法同现行命令前缀规则）与 `decision`（`forbid` / `review` / `allow`）。系统 SHALL 内置一份默认必审清单，覆盖本地破坏性命令、常见远端写命令与发布命令。匹配 SHALL 先查 vault 规则再查默认清单；vault 规则内 `forbid` > `review` > `allow`；`allow` 只能免掉默认清单中的条目，MUST NOT 免掉必问人的工具与带 `escalate` 的调用。shell 包装器（`sh` / `bash` / `zsh` / `dash` 的 `-c` 族）的脚本 SHALL 按 `;`、`&&`、`||`、`|` 与换行切段逐段匹配，任一段命中即按该段结论；脚本含命令替换、`eval`、here-doc 或函数定义等无法可靠切段的结构时，整条 SHALL 按 `review` 处理。`permissions_update` SHALL 支持 `add_command` / `remove_command`。 匹配前 SHALL 先剥掉不改变被执行命令的执行前缀——行首 `NAME=value` 赋值与 `env`、`nohup`、`timeout <时长>`、`nice`、`time`、`command`、`exec`、`stdbuf`、`caffeinate`、`arch`、`sudo`（`sudo` 剥完后仍按其自身条目必审）——被包装命令与原命令都参与匹配，形态看不懂的前缀按无法切段处理；内联代码解释器（`python -c`、`node -e`、`perl -e`、`ruby -e`、`osascript -e`、`deno eval` 等）的代码在参数里、不可静态切段，整条按 `review`。`curl` 的组合短旗标（`-sX DELETE`、`-XPOST`）与 `git branch --delete --force` 同样识别。
+权限策略文件 SHALL 支持 `commands` 字段：数组，每项含命令前缀模式 `pattern`（语法同现行命令前缀规则）与 `decision`（`forbid` / `review` / `allow`）。系统 SHALL 内置一份默认必审清单，覆盖本地破坏性命令、常见远端写命令与发布命令。匹配 SHALL 先查 vault 规则再查默认清单；vault 规则内 `forbid` > `review` > `allow`；`allow` 只能免掉默认清单中的条目，MUST NOT 免掉必问人的工具与带 `escalate` 的调用。shell 包装器（`sh` / `bash` / `zsh` / `dash` 的 `-c` 族）的脚本 SHALL 按 `;`、`&&`、`||`、`|` 与换行切段逐段匹配，任一段命中即按该段结论；脚本含命令替换、`eval`、here-doc 或函数定义等无法可靠切段的结构时，整条 SHALL 按 `review` 处理。`permissions_update` SHALL 支持 `add_command` / `remove_command`。 匹配前 SHALL 先剥掉不改变被执行命令的执行前缀——行首 `NAME=value` 赋值与 `env`、`nohup`、`timeout <时长>`、`nice`、`time`、`command`、`exec`、`stdbuf`、`caffeinate`、`arch`、`sudo`（`sudo` 剥完后仍按其自身条目必审）——被包装命令与原命令都参与匹配，形态看不懂的前缀按无法切段处理；内联代码解释器（`python -c`、`node -e`、`perl -e`、`ruby -e`、`osascript -e`、`deno eval` 等）的代码在参数里、不可静态切段，整条按 `review`。`curl` 的组合短旗标（`-sX DELETE`、`-XPOST`）与 `git branch --delete --force` 同样识别。 `xargs`（任何形态）、从 stdin 读代码的解释器、段首为 shell 保留字 / 修饰词的段、`git` 的全局 `-c` / `--config-env` 与 `GIT_CONFIG_*` 环境注入同样按 `review`。**已知限制**：必审清单是名单，无法穷举；「先写脚本再运行」（`./push.sh`、`make deploy`、`python3 x.py`）这类间接执行形态不会被识别，MUST 靠审查模型的默认策略与 vault 的 `forbid` 规则兜底。
 
 #### Scenario: 包装器里的推送被识别
 
@@ -83,6 +83,11 @@
 
 - **WHEN** 档位为 `ask`，模型分别调用 `cli_run("env", ["FOO=1", "git", "push"])`、`cli_run("timeout", ["30", "git", "push"])`、`cli_run("bash", ["-lc", "GIT_TRACE=0 git push"])`、`cli_run("python3", ["-c", "…"])`
 - **THEN** 四次调用都进入人的批准闸（前者按被包装命令命中 `git push`，最后一条因内联代码不可切段按 `review`）
+
+#### Scenario: 管道与 xargs 不能绕过必审清单
+
+- **WHEN** 档位为 `ask`，模型调用 `cli_run("bash", ["-lc", "printf push | xargs git"])`、`cli_run("git", ["-c", "alias.p=push", "p"])` 或 `cli_run("bash", ["-lc", "echo … | python3"])`
+- **THEN** 三次调用都进入人的批准闸（按无法切段整条 `review`）
 
 #### Scenario: vault 规则免掉默认条目
 

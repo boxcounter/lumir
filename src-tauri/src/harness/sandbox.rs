@@ -85,6 +85,11 @@ pub struct SandboxSpec {
     pub guard_paths: Vec<PathBuf>,
     /// 命令不可写的目录子树（当前 vault 的 `.lumir/`、其他已登记 vault 的整个根、Lumir 配置目录），不影响读；它们到 `/` 的祖先链同样不能改名 / 删除。
     pub policy_dirs: Vec<PathBuf>,
+    /// 额外的**写**拒绝（不影响读）：被 `write` 授权覆盖的其他 vault 里，授权范围之外的部分与它自己的 deny 路径
+    /// （授权只放开授权范围，该 vault 的 `.lumir/` 与 deny 仍拒写；评审 review-c-r1-delta1 N-P2-2）。
+    pub deny_write: Vec<DenyRead>,
+    /// 同上，带通配符的 deny 模式。
+    pub deny_write_globs: Vec<DenyGlob>,
     /// 严格级别的可写根：当前 vault 根与 `write` 授权路径（宽松 / 关闭级别忽略）。每个根下的 `.git` 目录（任意深度）只读。
     pub write_roots: Vec<PathBuf>,
     /// 严格级别的**单次**提权写路径（`cli_run` 的 `escalate.write_paths`，已批准）：只放宽写，排在 deny 块之前的
@@ -101,6 +106,8 @@ impl SandboxSpec {
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
             policy_dirs,
+            deny_write: Vec::new(),
+            deny_write_globs: Vec::new(),
             write_roots: Vec::new(),
             escalate_write: Vec::new(),
         }
@@ -114,6 +121,8 @@ impl SandboxSpec {
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
             policy_dirs: Vec::new(),
+            deny_write: Vec::new(),
+            deny_write_globs: Vec::new(),
             write_roots: Vec::new(),
             escalate_write: Vec::new(),
         }
@@ -605,6 +614,15 @@ fn append_deny_block(
         let key = pool.key("POLICY_DIR", canonicalize_lenient(dir)?);
         profile.push_str(&format!("(deny file-write* (subpath (param \"{key}\")))\n"));
         add_chain(dir)?;
+    }
+    // 2b. 额外的写拒绝（被写授权覆盖的其他 vault：授权范围之外的部分与它的 deny 路径）。
+    for entry in &spec.deny_write {
+        let filter = subpath_filter(pool, "DENY_WRITE", entry)?;
+        profile.push_str(&format!("(deny file-write* {filter})\n"));
+    }
+    for glob in &spec.deny_write_globs {
+        let filter = glob_filter(pool, glob)?;
+        profile.push_str(&format!("(deny file-write* {filter})\n"));
     }
     // 3. 不可读路径本身（含子树里的每一项）与祖先链不可改名 / 删除（探针 2026-12-12：改名的源端由
     //    `file-write-unlink` 管，目的端由 `file-write-create` 管；拦住源端即可）。

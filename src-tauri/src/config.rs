@@ -1841,8 +1841,8 @@ struct RawConfig {
     vault: RawVaultConfig,
     /// `[harness]` 表（change add-harness-probe §11）：结构化镜像，与 `editor` / `ui` 同路——
     /// 表内字段**类型不符**（`"loop_max": "50"`、`"auto_compact": "yes"`）或整表错形状
-    /// （`"harness": "kimi"`）都在解析期失败 → 整文件回落。`permissions.allow` / `deny`
-    /// 是逐项校验的例外（收成 `Vec<Value>` 逐项判定，见 [`RawHarnessPermissions`]）。
+    /// （`"harness": "kimi"`）都在解析期失败 → 整文件回落。`web_access.origin_deny`
+    /// 是逐项校验的例外（收成 `Vec<Value>` 逐项判定，见 [`validate_origin_deny`]）。
     harness: RawHarnessConfig,
     /// `[cron]` 表（change add-cron-runtime-daemon）：结构化镜像，整表错形状（`"cron":
     /// "wrong-shape"`）或 `tasks` 非数组在解析期失败 → 整文件回落（design §7.2）。`tasks` 的
@@ -3461,7 +3461,7 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
     );
 
     // provider 映射：**逐条**解析——一个手写条目的笔误只丢它自己 + warning，MUST NOT 拖垮
-    // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`permissions.allow`
+    // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`web_access.origin_deny`
     // 清单的逐项口径同族）。被丢弃的条目只存在于 raw JSON，不参与 active / 命名 / wire 解析。
     let mut providers: BTreeMap<String, HarnessProviderConfig> = BTreeMap::new();
     for (id, value) in raw.providers.unwrap_or_default() {

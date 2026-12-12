@@ -56,6 +56,8 @@
   - 本地破坏：`rm`、`git reset --hard`、`git clean`、`git branch -D`、`git stash drop` / `clear`、`dd`、`mkfs*`、`diskutil erase*`、`shutdown` / `reboot` / `halt` / `poweroff`、`sudo`、`chmod -R`、`chown -R`、`launchctl`、`crontab`。
   - 远端写：`git push`；`curl` 带 `-d` / `--data*` / `-F` / `--form` / `-T` / `--upload-file`，或 `-X` 为 `POST` / `PUT` / `PATCH` / `DELETE`；`wget` 带 `--post-*` / `--method`；`scp`；目的地含 `:` 的 `rsync`；`sftp`；`ssh`；`gh` 除 `view` / `list` / `status` / `search` / `diff` 外的子命令；`kubectl` 的 `apply` / `delete` / `patch` / `edit` / `scale`；`terraform apply` / `destroy`。
   - 发布：`npm publish`、`cargo publish`、`twine upload`。
+- 匹配前先剥执行前缀（`env` / 行首 `VAR=` / `nohup` / `timeout` / `nice` / `time` / `command` / `exec` / `stdbuf` / `caffeinate` / `arch` / `xcrun` / `script` / `sudo`），被包装命令与原命令都参与匹配。下列形态静态上不可判，**整条按 `review`**：形态看不懂的前缀；`xargs`（任何形态，参数来自 stdin）；内联代码解释器（`python -c`、`node -e` 等）与从 stdin 读代码的解释器（`… | python3`、`| sh`、`| bash`）；段首是 shell 保留字 / 修饰词（`then` / `do` / `!` / `noglob` / `builtin` …）；`git` 带全局 `-c` / `--config-env` 或环境里有 `GIT_CONFIG_*` 等注入变量。
+- **已知限制**：必审清单是名单，无法穷举。「先写脚本再运行」（`./push.sh`、`make deploy`、`python3 x.py`）与其他间接执行形态不会被识别；这类调用靠审查模型的默认策略（倾向拦截「执行刚写下的脚本」）与 vault 的 `forbid` 规则兜底，不靠本清单。
 - 用户自己的远端工具（如数据仓库 CLI 的写子命令）经对话由 `permissions_update` 的 `add_command` / `remove_command` 追加到 vault 规则。
 
 ## 5. 审查模型
