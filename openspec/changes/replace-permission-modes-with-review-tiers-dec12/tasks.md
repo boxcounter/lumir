@@ -2,7 +2,7 @@
 
 ## 0. 规格补齐（实现前）
 
-- [ ] 0.1 按 design 附表 A 为每条 MODIFIED requirement 整条复制现行正文再改（MODIFIED 是整块替换），过 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段
+- [x] 0.1 按 design 附表 A 为每条 MODIFIED requirement 整条复制现行正文再改（MODIFIED 是整块替换），过 `scripts/openspec-archive-check.mjs` 门禁模式无静默丢段
 - [ ] 0.2 补齐后的 delta 由独立 reviewer 对照 ADR 0011 与本 proposal 核对；新增的行为语义（超出 proposal 已列的）停下送 Alex
 
 ## 1. 判定流程与档位
