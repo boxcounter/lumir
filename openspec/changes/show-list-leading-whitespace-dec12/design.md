@@ -80,18 +80,18 @@ tab 占它在 4 列制表位上展开的全部列，跨越 [X(j), X(j + n)]，n 
 - **只含空白的行**（Non-goal d）：`listLineInfo` 给 `offset = -1`，今天不装饰；lezer 对这类行不给 `ListItem` 归属（实测 `1. a\n   cont\n   ` 的末行解析为 `Document`），没有可用的所属项。
 - **所属项为空的普通段落**：见裁决 1（已裁 A），不动。
 
-## 3. 实现方案（探针验证过的手段）
+## 3. 实现方案（评审 r1 后重做；探针的字距手段只保留几何口径）
 
-1. **判定**：`listLineRender` 对项内段落行不再返回 `hidden`，改返回 `indent = [line.from, line.from + offset)`（行首空白区间，c = 0 时为 null）。判定仍只在 `lists.ts` 一处（REVIEW.md「同一语义两处真源」条）；`listHiddenRangeAt` 与 `listContentStartAt` 都读 `hidden`，因此自动不再在这些行上命中，`src/editor.ts` 不改代码。引用边界：行首扫描越过了 `>`（`listLineInfo` 的 `offset` 由引用分支给出）或上溯遇到 `Blockquote` 的行，走原 `hidden` 路径不变。
-2. **k 的计算**：取 I 的 marker 行跑一次同一份 `listLineRender`（项首行分支），用其 `hidden.to` 的列宽；marker 行没有正文时按 2.1 补 1。不另写 marker 宽度规则。
-3. **装饰**：按 2.1 的 X(j) 逐字符算目标宽，相邻且目标宽相同的空格合并成一段 `Decoration.mark`（class `cm-lp-ws`，`letter-spacing = 目标宽 − 空格自然宽`）；每个 tab 单独一段，用长度型 `tab-size = X(该 tab 展开后的终点列)`（实现期改定，见本节末「实现期修订」）。行装饰 class `cm-lp-list-ws`，`--lp-ws-indent = X(c)`，样式 `padding-inline-start: calc(var(--lp-quote-inset, 0px) + var(--lp-ws-indent)); text-indent: calc(-1 * var(--lp-ws-indent))`：第一屏行从左缘开始画空白，后续屏行落在 X(c)。这些行**不再**挂 `cm-lp-list-line`（它的内距会把文字再推一次）。
-4. **测量**：在既有 `requestMeasure` 的 read 段里，除了三档「0」宽，再在 `scrollDOM` 下挂一个隐藏 span（不进 `contentDOM`，CM 的 MutationObserver 看不见）实测 20 个空格的页面宽度，取平均；tab 不需要量。字体、字号、主题变化沿用现有的重测触发（`documentElement` 的 style / class 观察与 `fonts.loadingdone`）。
-5. **首帧**：`units` 未就绪时 `build()` 今天整行跳过（第 1414 行），改后同样跳过——首帧行为与今天一致（空白按自然宽、无悬挂），测量完成后的下一次 build 收敛。新组首帧估算（L8）不受影响：它只给 `group`，不碰空白。
-6. **IME**：组合期列表装饰冻结（L6「组合期装饰稳定」）照旧覆盖这些新装饰；`Decoration.mark` 默认 `inclusive: false`，新键入的字符在下一次 build 后不在 `cm-lp-ws` 段内。组合中 WebKit 可能把候选写进前一个文本节点（即 `cm-lp-ws` 段内），提交前候选字符会带字距显示——这是推断，探针未测，见 §4 与 tasks 2.1。
-7. **性能**：每个项内段落行最多 1 个行装饰 + 「目标宽种类数 + tab 数」个 mark（典型 1–2 个），只在可见区构建（ADR 0002 §6）。
+1. **判定**：`listLineRender` 对项内段落行不再返回 `hidden`，改返回 `indent`（行首**ASCII** 空白区间：只认 U+0020 与 tab，U+3000 / NBSP 是正文，评审 r1 P2-1）。判定仍只在 `lists.ts` 一处；`listHiddenRangeAt` 与 `listContentStartAt` 读 `hidden`，自动不在这些行上命中，`src/editor.ts` 不改代码。引用边界：行首扫描越过了 `>` 或所属项祖先有 `Blockquote` 的行走原 `hidden` 路径不变。
+2. **k 的计算**：取所属项 marker 行跑同一份 `listLineRender`，用其 `hidden.to` 的列宽（`itemBodyColumn`）；marker 行没有正文时按 2.1 补 1。
+3. **装饰（评审 r1 后的手段）**：行首空白字符本身**不加任何宽度样式**，按自然宽排版；每个字符两侧各插一个零长度、不可编辑、无文本的定宽间隙 widget（`WhitespaceGap`，`display: inline-block; height: 0`），两半之和 = 该字符目标列宽 − 实测自然宽；tab 另加 `tab-size: 0` 把自身宽度归零（chromium 0、WebKit 约 4px，实测扣除）。间隙宽度按布局单位 1/64px 量化、按累计目标边界求差，列边界误差不随字符数累计（量化前 chromium 在 k = 4–8 时累计偏 0.11–0.16px）。间隙的 `coordsAt` 横向取对应边、纵向取本行正文文本盒（C1，与 `ListMarker.coordsAt` 同一口径）；`ignoreEvent` 返回 false，点击左半间隙落到左边界、右半落到右边界。行装饰 `cm-lp-list-ws` 写 `--lp-ws-indent = X(c)`，`padding-inline-start: X(c); text-indent: −X(c)` 悬挂，软折行屏行落在 X(c)；这些行**不**挂 `cm-lp-list-line`。
+   - **为什么不用字距（探针口径）**：字距加在文本节点上，浏览器把光标处的新键入 / IME 候选写进光标前的文本节点（chromium 与 WebKit 的编辑规范化都取上游位置），候选继承字距被拉宽（评审 r1 P2-2 的 chromium 复现：`shi` 36.13px vs 自然 19.69px）。不可编辑的间隙挡在每个列边界上，上游规范化越不过它，候选落进其后的无样式文本节点（chromium CDP 组合与两引擎 `execCommand('insertText')` 对照实验，`.local/missions/show-list-leading-whitespace-dec12/`）。
+   - **为什么不用长度型 `tab-size`（第一版的错误论断，已改正）**：第一版写「tab 停位从行盒起点量、悬挂缩进不改变停位」——不成立。CSS 的 tab 停位从块容器的**内容边**量，悬挂缩进把内容边推到 X(c)，停位落在 X(c) + m·T；只在 tab 是最后一个行首空白时碰巧正确，tab 后还有空白（`\t `、tab 缩进嵌套下 c = k 的 `\t  `）时必然错位（评审 r1 P1-1，两引擎复现）。第一版的对照实验只测了 tab 在末位的形态，所以没有暴露。
+4. **测量**：量具在构造时挂到 `scrollDOM` 下（不在 `contentDOM` 里），内容是 20 组「零宽 inline-block + 空格」与 20 组「零宽 inline-block + `tab-size: 0` 的 tab」，量的是与渲染同一上下文、逐盒取整后的自然宽。`requestMeasure` 的 read 段只读；量具字体与正文不一致时由 write 段同步并重测（评审 r1 P3-4）。
+5. **首帧**：`units` 未就绪时 `build()` 整行跳过，与修订前一致。
+6. **IME**：组合期列表装饰冻结（L6）照旧覆盖间隙 widget。正文起点组合：候选从 X(c) 起、按自然宽（chromium CDP 已证）；行首空白内部组合：候选写进其后一个空白字符的文本节点，起点在该列前半间隙之后，提交后按新的行首空白重排（lists.md 已知边界 7）。WKWebView 原生 IME 的读数归 tasks 2.1 人工现场。
+7. **性能**：每个行首空白字符 2 个 widget（加 CM 的 widgetBuffer），只在可见区构建（ADR 0002 §6）。
 8. 不改 `src/enter-indent.ts`、`src/editor.ts` 的命令层与 `src/keys.ts`。
-
-**实现期修订（2026-12-12，代裁）**：探针的 tab 手段（`tab-size: 0` + 字距，扣除实测自然宽）只在 WebKit 生效——chromium 对 tab 不施加 `letter-spacing`，tab 宽恒为 0（chromium / Playwright WebKit 对照实验，`.local/missions/show-list-leading-whitespace-dec12/` 的 tab 实验记录见 tasks 3.3）。改为长度型 `tab-size`：tab 的停位从行盒起点量，「内距 + 负首行缩进」不改变停位（两引擎实测），而行盒起点恰是 X 的原点；tab 前的位置 X(col) 恒小于终点 X(col + n)，且两者至少差一列（≥ 约 8px，大于 CSS 规定的 0.5ch 最小距离），所以下一个停位恰是 X(col + n)。两引擎一致，不再需要 tab 自然宽。
 
 ## 4. 行为变化面与风险（每条附验证方式）
 
@@ -101,14 +101,15 @@ tab 占它在 4 列制表位上展开的全部列，跨越 [X(j), X(j + n)]，n 
 | 2 | 光标停靠 | 行首空白每列一个停靠点；光标在行首画在左缘 | `cursor-motion.spec.ts` 改写；真机新场景（§5.4） |
 | 3 | 水平移动原子步（L5） | 这些行上取消；Ctrl-F / → 逐字符 | 单测 `listHiddenRangeAt` 在这些行恒 null；`cursor-motion.spec.ts`；真机 Ctrl-F / B 逐格读数 |
 | 4 | 行首删除 | Ctrl-D / Delete / ⌃H 删一个空白，文字可见地左移一格 | chromium 断言 X(c) → X(c − 1)；真机场景读数 + 落盘字节 + 一次撤销 |
+| 5a | 行首空白内部的 Enter / Backspace（评审 r1 P3-2，新可达位置） | 沿用上游：Backspace 在光标前 ≥ 2 列空白时一次删到上一级缩进（看得见一次删几个）、1 列时删 1 个；Enter 在其前插空行并把本行重写为续行缩进 | 单测钉住实测结果（`list-leading-whitespace-dec12.test.ts`），写进 lists.md L1 (g) |
 | 5 | 文字起点的 Backspace | 不变：上游 `deleteMarkupBackward` 一次删到上一层内容列（实测 `1. a` / `   cont` → `cont`；`- a` / `      cont` → 2 空格；嵌套 6 → 3；c < k 的 lazy 行不接管、删一个字符） | 单测钉住上游结果；chromium 断言删后 x = X(新 c) |
 | 6 | Enter 续行 | 不变：写 k 个空格，新行键入后正文 x = B | 单测（真 lezer + 上游命令）；chromium；回扫真机 59 / 269 |
 | 7 | L6 输入闸门 | 这些行不再是列表内容起点；普通输入与 IME 走普通文本路径 | 单测 `listContentStartAt` 在这些行恒 false；chromium CDP 组合矩阵（§5.2）；**真机真实输入法探针先行**（REVIEW.md「输入法（IME）相关设计从合成事件出发」条），回扫真机 271 |
-| 8 | IME 候选临时带字距 | 推断风险：组合期候选可能落进 `cm-lp-ws` 段、提交前显示被拉宽 | 真机真实输入法探针（tasks 2.1）记录候选所在节点与提交后正文字符 advance；若成立，组合期把光标所在位置之后的段拆开或冻结前移出 mark |
-| 9 | 选区与复制 | 行首空白进入选区高亮；复制内容不变（今天复制也取源码，含空格） | chromium：选区矩形覆盖 [0, X(c)]、剪贴板文本 = 源码切片 |
+| 8 | IME 候选宽度 | 评审 r1 在 chromium 复现了第一版的候选被拉宽；改为间隙 widget 后候选按自然宽，正文起点组合从 X(c) 起；行首空白内部组合时起点在前半间隙之后、提交后重排（已知边界 7） | chromium CDP 组合断言（组合中宽度、起点、其后字符紧接）+ 反向必红；WKWebView 原生归 tasks 2.1 人工 |
+| 9 | 选区与复制 | 行首空白进入选区高亮（行首第一个字符前的半个间隙不着色，观感边界）；复制内容不变（今天复制也取源码，含空格） | chromium：选区矩形覆盖 [0, X(c)]、剪贴板文本 = 源码切片 |
 | 10 | 鼠标点击 | 落到最近列边界 | 探针 134/134；chromium 点击 1/4、3/4 格；真机新场景抽样 |
 | 11 | DOM / AX 文本 | 续行的 `AXTextArea.value` 与 DOM 文本含行首空白 | 回扫全部 `editor: has/not` 断言里含续行的真机场景（§5.4） |
-| 12 | tab 缩进 | tab 按 4 列；depth 1 ul 下 `\tcont` 右移 2u；实现用长度型 `tab-size`（§3 实现期修订） | 属性测试的 tab 维度（chromium + webkit-realua） |
+| 12 | tab 缩进 | tab 按 4 列；depth 1 ul 下 `\tcont` 右移 2u；tab 缩进的嵌套列表 c = k 写法（`\t  `）对齐项正文 | 属性测试的 tab 维度（tab 非末位 / 多 tab / 交错 / tab 嵌套，chromium + webkit-realua）；真机 120w 第 33–34 行 |
 | 13 | 任务项 | 按 裁决 2 | 属性测试的任务维度；`lists.spec.ts` 对 mixed.md 的对齐断言改写 |
 | 14 | 软折行 / 窄栏 | 屏行落在 X(c)；`white-space: break-spaces` 让行首空白本身是折行机会，极窄栏可能出现只含空白的首屏行 | chromium 1280 / 640 / 320px；320px 下若首屏行只有空白，记为已知边界（今天隐藏时不会出现） |
 | 15 | 引用 / callout 内列表 | 不变 | `quote-list-geometry.spec.ts`、`render-quote-list.spec.ts` 原样全绿（回归） |
@@ -126,15 +127,15 @@ tab 占它在 4 列制表位上展开的全部列，跨越 [X(j), X(j + n)]，n 
 ### 5.2 chromium 属性测试（新 spec，结构断言，无像素基线）
 
 - 生成器扫：ul / ol（1 位、2 位、3 位编号）/ 任务 × 深度 1–3 × c ∈ {0, 1, k − 1, k, k + 1, k + 3, 1 tab, 空格 + tab} × {紧邻, 第二段} × {短行, 软折行长行} × 栏宽 {1280, 640}；另含 Alex 现场整段、裁决 1 的普通段落对照行、引用内同形行。
-- 几何读法：每个 `cm-lp-ws` 段的元素矩形左 / 右缘、首个正文字符的 Range 矩形左缘、行内各屏行左缘（逐屏行取首字符矩形），全部减正文左缘（同文档顶层段落首字符 x）。断言 |读数 − X(j)| ≤ 0.5px；c ∈ {0, k} 与项首行另对拍修订前构建的读数（≤ 0.1px），修订前读数由同一 spec 在 master 构建上生成并入证据目录。
-- 结构断言：行首空白在 DOM 中可见（文本节点存在、`cm-lp-ws` 段宽 > 0）；这些行无 `cm-lp-list-line`、有 `cm-lp-list-ws`；光标放到该行任意位置后几何不变（L3）。
+- 几何读法：每个间隙 widget 的元素矩形（前半左缘 / 后半右缘 = 列边界）、首个正文字符的 Range 矩形左缘、行内各屏行左缘（逐屏行取首字符矩形，含折到行首的空格），全部减正文左缘。断言 |读数 − X(j)| ≤ 0.5px；c = k 的「修订前读数」以同一渲染里的项正文列 B（marker 盒右缘）**代理**（修订前 c = k 的正文就落在 B，原理等价），**未**另在 master 构建上对拍读数（评审 r1 P3-1，如实写明）；c = 0 对拍顶层段落首字符。320px 栏宽用同一生成器的子集文档（ul / tab 嵌套 / 任务，深度 ≤ 2、短填充；整篇文档在 320px 下折到 7 万多像素高，超出可渲染视口）。
+- 结构断言：行首空白在 DOM 中可见（文本节点存在、每个字符两侧各一个间隙 widget、列号连续）；这些行无 `cm-lp-list-line`、有 `cm-lp-list-ws`；光标放到该行任意位置后几何不变（L3）。
 - 交互：Ctrl-F / Ctrl-B 逐格、Ctrl-D 行首、点击 1/4 与 3/4 格、选区矩形、剪贴板文本；CDP `Input.imeSetComposition` 在 c = k 的正文起点与行首空白内部各组合一次，断言文档、选区、提交后正文首字符 advance 等于自然宽。
 
 ### 5.3 反向必红（每条两次读数进证据）
 
 - 把项内段落行退回 `hidden` 路径 ⇒ 非标准缩进行的几何断言与「空白可见」断言红。
 - 空格自然宽偏 0.2px（WKWebView 上 canvas 与 DOM 的实测差）⇒ 6 空格行累计偏差约 1.2px，几何断言红。直接改用 canvas 值在 chromium 与 Playwright WebKit 上测不出差（两者 canvas 与 DOM 的空格宽一致），该差异只在真机 WKWebView 上，归真机几何读数。
-- tab 改回探针的 `tab-size: 0` + 字距 ⇒ chromium 下 tab 宽 0，红。
+- tab 停位算错（不按 4 列制表位求跨列）、不扣 tab 自然宽（WebKit）、宽度不量化、退回第一版实现（字距 + 长度型 tab-size）、给空白字符加回字距（组合候选被拉宽）⇒ 对应断言红（读数见 tasks 4.5 / 8.x）。
 - 去掉负 `text-indent` ⇒ 软折行屏行断言红。
 - k 改用 CommonMark 内容列（或反之，视 裁决 2 结果）⇒ 任务维度红。
 - 恢复续行的原子步（让 `listHiddenRangeAt` 对这些行返回区间）⇒ Ctrl-F 逐格断言红。
@@ -150,10 +151,12 @@ tab 占它在 4 列制表位上展开的全部列，跨越 [X(j), X(j + n)]，n 
 ### 5.5 视觉基线预判
 
 - 扫描（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/ws-proposal-dec12/scan-all.mjs`：对 `tests/visual/scenes` 的字符串字面量与 `tests/visual/fixtures` 的 `.md` 用真 lezer 列出项内段落行的 c 与 k）结果：带 c ≠ k 的项内段落行只出现在 `tests/visual/fixtures/lists/mixed.md` 第 6 行（c = 5, k = 9，任务）与第 18 行（c = 2, k = 6，任务），消费者 `lists.spec.ts` 与 `markdown-editing-stability.spec.ts` 都没有 PNG 基线——变的是 `lists.spec.ts` 第 52 行的对齐断言（裁决 2 决定改法）。
-- 有 PNG 基线、含 c = k 项内段落行的：`render-codeblock.spec.ts`；其余 PNG 基线 spec 的 fixture 里没扫到项内段落行。按合同这些像素应不变（标准缩进逐值相同，letter-spacing 方案的累计误差 ≤ 1/64px 量级，探针 −0.01px）。
+- 有 PNG 基线、含 c = k 项内段落行的：`render-codeblock.spec.ts`；其余 PNG 基线 spec 的 fixture 里没扫到项内段落行。按合同这些像素应不变（标准缩进逐值相同；间隙宽度按 1/64px 量化后列边界误差 ≤ 1/128px）。
 - 字符串拼接生成的 fixture 扫描不到，因此 tasks 要求：对**所有**含列表的 PNG 基线 spec 跑 `scripts/visual/run.sh --stale-check <spec>`（零容差只读），非零退出逐张看差异图；任何差异都不 `--update`，截图交 Alex 过目（基线更新是人肉裁决点）。
 
 ## 6. `docs/specs/lists.md` 修订稿（随实现提交，逐条说明）
+
+> 已落地：以 `docs/specs/lists.md` 现文为准。下面是提案期草稿；评审 r1 后 L1 (a)(e) 改写、新增 (f)（输入 / IME）与 (g)（行首空白内部 Enter / Backspace）、术语补「行首空白只认空格与 tab」、L6 组合期装饰款与已知边界 5–7 已在文件里改，草稿不再逐字同步。
 
 仓库惯例是 `lists.md` 随实现 PR 一起改，这里给出替换后的原文。未列出的条款（L4、B1–B4、L7、L8、L9、L10、N1）不改。
 

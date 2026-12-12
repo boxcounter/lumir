@@ -35,6 +35,8 @@
   `ListItem`。按 CommonMark，它包括真续行、lazy 续行（缩进不足项内容列、接续上一行段落的行，
   c = 0 也算，如 `- a\nx` 的第二行）与项内第二段及以后的段落行。真续行与 lazy 续行的区分只剩语法
   意义，L1 的几何不按它分叉。
+- **行首空白**：只指 U+0020 与 tab（CommonMark §2.1）；U+3000 全角空格、NBSP 等是正文字符，按自然宽显示、
+  不计入 c（评审 r1 P2-1）。
 - **c / k / B / u / X(j)**：c = 本行行首空白列数；k = I 的 marker 行正文起点列（marker widget 替换的
   源码区间——行首缩进 + marker + 任务框 + 其后全部空白——的列宽；marker 行无正文时取 marker 终点列 + 1）；
   B = I 所属组的 `group.body × u`；u = 该组深度档的「0」宽（深度 > 3 取第 3 档）；
@@ -46,15 +48,24 @@
 
 **任意**项内段落行（列表类型 × 嵌套深度 × c × 是否与项隔空行 × 是否软折行），live preview SHALL：
 
-- (a) **可见**：行首空白的每个字符作为可编辑文本渲染，MUST NOT 被 replace 装饰覆盖，MUST NOT 宽度为 0；
-  第 0..c 列的每个列边界都是一个光标停靠点。
+- (a) **可见**：行首空白的每个字符作为可编辑文本渲染，MUST NOT 被 replace 装饰覆盖，所占列宽 MUST NOT 为 0；
+  第 0..c 列的每个列边界都是一个光标停靠点，点击落到最近的列边界。
 - (b) **列几何**：第 j 列边界（0 ≤ j ≤ c）相对正文左缘的 x = X(j)，正文首字符 x = X(c)；一个 tab 占据
   它展开的全部列。容差：元素矩形读数 ≤ 0.5px。
 - (c) **软折行**：该行第 2 个及以后屏行的左缘 = X(c)（≤ 1px）。
 - (d) **回归**：c = k 与 c = 0 的正文首字符 x 与修订前逐值相同（≤ 0.1px）。c = k 覆盖上游 Enter 续行
   写出的全部缩进（`1. ` → 3、`- ` → 2、`- [ ] ` → 6、`10. ` → 4）；c = 0 即修订前 L1 的 lazy 行。
-- (e) **手段**：对齐 MUST 只通过改变这些空白字符自身的显示宽度实现（空格字距、tab 宽、行级悬挂缩进），
-  MUST NOT 用「隐藏字符 + `--lp-list-body` 内距」平移文本。
+- (e) **手段**：对齐 MUST 只通过调整这些空白字符各自所占的列宽实现——列宽 = 字符自然宽 + 字符两侧
+  不可编辑、无文本的定宽间隙（tab 先以 `tab-size: 0` 归零自身宽度），加行级悬挂缩进；MUST NOT 给字符本身加
+  字距等宽度样式（新键入 / IME 候选会落进带样式的文本节点被拉宽，评审 r1 P2-2），MUST NOT 依赖 CSS tab 停位
+  （停位从块容器内容边量，悬挂缩进把内容边推到 X(c)，tab 后还有空白时必然错位，评审 r1 P1-1），MUST NOT
+  用「隐藏字符 + `--lp-list-body` 内距」平移文本。
+- (f) **输入**：新键入的字符、IME 组合期的候选与提交的字符按自然宽显示，MUST NOT 继承列宽调整；在正文起点
+  组合时候选从 X(c) 起、其后字符只随候选自然宽后移，提交后不跳动；在行首空白内部组合时，提交后按新的行首
+  空白重排（行首空白列数改变是源码语义变化）。
+- (g) **行首空白内部的 Enter / Backspace**：沿用上游 Markdown 命令（Backspace 在光标前至少 2 列空白时一次删到
+  上一级缩进、只剩 1 列时删 1 个字符；Enter 在其前插一个空行并把本行重写为续行缩进），结果由单测钉住
+  （`tests/unit/list-leading-whitespace-dec12.test.ts`）；改变它们属另一项行为裁决。
 
 所属项为空的行（不在任何列表项里的普通段落）不是列表行，不在本条内，按普通段落渲染、行首空白保持
 自然宽度（Alex 2026-12-12 裁决）。
@@ -219,8 +230,8 @@ marker 行编辑态（标记段）、引用 / callout 内的列表续行（容�
   Chromium 的 `deleteContentBackward` 与 WKWebView 实测的 `deleteCompositionText`。
   本闸门 MUST 只在上述列表内容起点接管；普通段落、表格 cell、代码块等非列表位置的组合删除
   MUST 交回原生 IME，不得按「任意 Markdown 正文」扩大接管面。
-- **组合期装饰稳定**：从 compositionstart 到 compositionend，列表装饰（含 L1 的行首空白字距装饰与
-  行级悬挂）SHALL 保持组合前的 DOM 形态；组合提交后新正文字符 MUST NOT 带行首空白的字距；不得在输入法持有原始文本节点时插入或替换 marker widget；组合结束后 MUST 最终
+- **组合期装饰稳定**：从 compositionstart 到 compositionend，列表装饰（含 L1 的行首空白间隙 widget 与
+  行级悬挂）SHALL 保持组合前的 DOM 形态；候选与提交的字符按自然宽显示（L1 (f)）；不得在输入法持有原始文本节点时插入或替换 marker widget；组合结束后 MUST 最终
   恢复为当前源码对应的形态。到达 compositionend 时若 DOM 已有最终候选而 `EditorState` 尚未
   更新，MUST 等 CM 的 pending MutationRecord flush 后再唤醒重建，MUST NOT 在事件 handler
   内同步 dispatch（会清掉 pending 记录、丢候选）。恢复链 SHALL 以有界工作分片推进，解析未
@@ -451,17 +462,17 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
 是否软折行 × 顶层 / 引用内」逐个取样：
 
 1. **几何**（chromium + webkit-realua，`tests/visual/scenes/list-leading-whitespace-dec12.spec.ts`）：
-   取每个行首空白装饰段 `.cm-lp-ws` 的元素矩形、marker 盒右缘（= B）与首字符 Range 矩形，断言 L1
-   (b)(c)(d)；把光标移进该行行首空白与正文起点复测，断言 L3。精确判据一律用元素矩形，不用
+   取每个行首空白字符两侧间隙 widget `.cm-lp-ws-gap` 的元素矩形（列边界）、marker 盒右缘（= B）与首字符
+   Range 矩形，断言 L1 (b)(c)(d)，CDP 组合断言 (f)；把光标移进该行行首空白与正文起点复测，断言 L3。精确判据一律用元素矩形，不用
    `coordsAtPos`；WebKit 会把文本 run 的 Range 矩形与 `coordsAtPos` 截成整数，逐字符读数在 WebKit 下
    容差 1.05px。
 2. **归属与区间**（单元，`tests/unit/list-leading-whitespace-dec12.test.ts` 与
    `tests/unit/list-lazy-continuation.test.ts`）：真 lezer 解析同一分布，断言项内段落行 `hidden === null`、
    `indent` = 行首空白区间、k（`itemBodyColumn`）与只读文本的独立模型一致；引用内同形行与项首行的
-   `hidden` 与修订前逐值相同。
+   `hidden` 与修订前逐值相同；U+3000 / NBSP 不进 `indent`；行首空白内部 Enter / Backspace 的上游结果（L1 (g)）。
 3. **反向验证**：把项内段落行退回 `hidden` + `--lp-list-body` 路径，几何与可见性断言 MUST 变红；空格
-   自然宽偏 0.2px（canvas 与 DOM 的实测差）、去掉负首行缩进、tab 改回 `tab-size: 0` + 字距时几何断言
-   MUST 变红；恢复后全绿。
+   自然宽偏 0.2px（canvas 与 DOM 的实测差）、去掉负首行缩进、tab 停位算错、不扣 tab 自然宽（WebKit）、
+   宽度不按布局单位量化、退回字符字距方案（组合候选被拉宽）时对应断言 MUST 变红；恢复后全绿。
 4. **L5 区间与导航**：单元断言 `listLineRender` 的隐藏区间矩阵（项首行 / 裸行 / 引用内）与
    `listHiddenRangeAt` 在项内段落行恒 null；`tests/visual/scenes/cursor-motion.spec.ts` 用真实按键断言
    项首行「一次到位」，`list-leading-whitespace-dec12.spec.ts` 断言项内段落行「逐字符、光标 x 逐格」。
@@ -482,7 +493,7 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
    以及 1MB+ 文档解析未完成时的最终恢复（记录同步切片与总恢复耗时）。判定本体
    （`listContentStartAt`）由 `tests/unit/list-content-start.test.ts` 用真 lezer 解析器覆盖
    正反两侧，并断言项内段落行任意位置为 false；`list-leading-whitespace-dec12.spec.ts` 另用 CDP 组合断言
-   这些行上的组合提交不进字距段。真机场景 153 用不点击的注入通道复核连续空项输入、文件精确字节与撤销。
+   这些行上的组合候选按自然宽、提交的字符不进行首空白的装饰节点。真机场景 153 用不点击的注入通道复核连续空项输入、文件精确字节与撤销。
 
 ## L7 — 跨 replace 装饰的跨行删除（M836）
 
@@ -558,4 +569,7 @@ wikilink、行内公式、链接尾标、任务项以及隐藏的源码标记（
    在键入第一个字符前光标停在自然宽位置，键入后落到 X(k)；修订前同样如此。
 4. **所属项为空的普通段落**：见 L1 末段。
 5. **极窄栏**：`white-space: break-spaces` 下行首空白本身是折行机会，栏宽小于 X(c) + 首词宽时首屏行可能
-   只含空白。
+   只含空白；折到下一屏行的空格占在屏行行首（与普通段落同一排版）。
+6. **选区高亮**：CM 选区层按文本 Range 画，行首第一个空白字符前的半个间隙（≤ 半列）不着色，属观感边界。
+7. **行首空白内部的 IME 组合**：候选写进其后一个空白字符的文本节点，起点落在该列前半间隙之后（≤ 半列），
+   提交后按新的行首空白重排（L1 (f)）。
