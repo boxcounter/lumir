@@ -55,10 +55,18 @@
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
 五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 归档前（五要件，2026-12-13，编排方在 Alex `/delegate` 授权下记录）
+
+1. 方案已批准：节点 1 Alex 2026-12-12「需要我裁定的 9 条都“按倾向”」（ADR 0011 落地链三环批量裁决）。实现期两处偏离经编排方认可并已改准制品：deny 闸放在 `fs_io` 的 agent 专用函数（`resolve_in_vault` 本身不判 deny，用户 GUI 操作不受影响）；写类工具按实际四件计。
+2. 独立评审：reviewer `review-a`（claude-opus-5-5，非作者）r1 findings / revise（P1×2、P2×3、P3×4）→ r1-delta1 P1/P2 收口、余 P3-5 → r1-delta2 **clean / merge，绑定 tip `12523171`**。报告：`/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/adr0011-chain/review-a-r1.md`、`review-a-r1-delta1.md`、`review-a-r1-delta2.md`。
+3. tasks：全部勾选（6.4 随本记录勾选）。
+4. 门禁与真机：machine 与 native 见下表；证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-vault-permission-policy-dec12/`。
+5. 规格对账：`openspec-archive-check` 门禁模式 PASS；`validate --all --strict` 36/36；归档跟踪队列条目唯一（`docs/backlog.md`）。
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt〕 |
+| implemented | 是 | 分支 `impl-add-vault-permission-policy-dec12` tip `12523171`（合并 hash 合并后补记） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | tip `12523171` 上 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-vault-permission-policy-dec12/gate-quick-final-tip.log`）；visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`gate-visual-final-tip.log`）。827b234f 上两次 16/17 的红项归「环境 INVALID」：`render-link.spec.ts:66` 为浏览器会话中断（`Protocol error … session closed`），`editing-oracle.spec.ts:1099` 为已登记的负载墙钟判据（backlog「IME settle 墙钟断言」条）；两者单跑与后续全量均绿 |
+| native PASS | 是 | 930 / 931 / 932 / 257 在 tip 上 4/4 PASS，5 个反向变异场景全红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-vault-permission-policy-dec12/acceptance-evidence.md`、`acceptance/<场景>/status.txt`）；931 首跑 AX -25202 归环境 INVALID，复跑 PASS；回扫 194 / 254 / 71 / 72 4/4 PASS |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
