@@ -141,4 +141,4 @@ MUST NOT 在文档打开路径上预建、预 decode 或预测量）；打开与
 
 **Reason**: Alex 2026-12-12 采纳 B：编辑器里图片的打开手势由双击改为单击，双击改为进入源码。requirement 名与其下场景名里的「双击打开」字样随之失真，需要改名。OpenSpec 1.12 本身支持 RENAMED（处理顺序 RENAMED → REMOVED → MODIFIED → ADDED），MODIFIED 块内的场景名也可以改；真正的约束在仓内对账门禁：`scripts/openspec-archive-check.mjs` 按名字把 MODIFIED 与 living requirement 配对，不认「RENAMED + 以新名 MODIFIED」（新名字在 living 里找不到，报 modified-missing）。因此改用同一批次的 ADDED「图片单击放大查看（lightbox）」整块取代旧 requirement。代价：门禁不对 REMOVED 块做逐段对账，「无静默丢段」由人工逐条核对——旧块的 5 个场景在新块里各有对应（名字只把「双击」换成「单击」，内容是超集），旧块段落全部保留或改写，有意反转的只有两处（「MUST NOT 借双击把光标送进源码区间」反转为双击进入源码；交还焦点由 `view.focus()` 改为 `focusPreservingReadingPosition`）。
 
-**Migration**: 无数据迁移。引用旧 requirement 名的文字（本仓 `docs/`、`openspec/specs/` 内）随本 change 清扫到新名。
+**Migration**: 无数据迁移。引用旧 requirement 名的文字（本仓 `docs/`、`openspec/specs/` 内）随本 change 清扫到新名；capability Purpose 里的历史沿革句保留旧名（记录的是当时的名字，不是现行口径）。
