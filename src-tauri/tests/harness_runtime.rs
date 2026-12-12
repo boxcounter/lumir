@@ -696,7 +696,10 @@ fn command_forbid_rule_denies_without_gate_or_review() {
     assert_eq!(tool.status.as_deref(), Some("denied"));
     assert!(tool.review.is_none(), "forbid 不经审查模型");
     assert!(
-        tool.text.as_deref().unwrap().contains("命令规则 forbid npm run deploy*"),
+        tool.text
+            .as_deref()
+            .unwrap()
+            .contains("命令规则 forbid npm run deploy*"),
         "{:?}",
         tool.text
     );
@@ -769,10 +772,7 @@ fn ask_gate_approve_executes_and_reject_leaves_disk() {
         // 采纳 / 拒绝（拒绝带原因，随结果回送模型）。
         runtime
             .with_session(&f.scope(), |s| {
-                s.resolve_approval(
-                    &id,
-                    approve,
-                    (!approve).then(|| "先别删".to_string()))
+                s.resolve_approval(&id, approve, (!approve).then(|| "先别删".to_string()))
             })
             .expect("resolve ok")
             .expect("resolve ok");
@@ -1869,7 +1869,11 @@ fn tier_is_read_from_the_policy_file_per_call_face() {
             .find(|m| m.role == "tool")
             .unwrap();
         assert_eq!(tool.status.as_deref(), Some(expect_status), "{tier}");
-        assert_eq!(f.vault().join("a.md").exists(), expect_exists, "{tier} 的落盘结果");
+        assert_eq!(
+            f.vault().join("a.md").exists(),
+            expect_exists,
+            "{tier} 的落盘结果"
+        );
         // 审查留痕只出现在 review 档（tool 消息的 review 字段与 done 事件的 review 键同源）。
         assert_eq!(tool.review.is_some(), expect_review, "{tier}");
         if expect_review {
@@ -2175,9 +2179,7 @@ fn vault_delete_asks_in_ask_tier_and_trashes_on_approve() {
     assert_eq!(request["argv"], serde_json::json!(["notes/a.md"]));
     let id = request["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, true, None)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, true, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
@@ -2693,9 +2695,7 @@ fn approval_reason_reaches_event_and_snapshot_alike() {
     assert!(pending_json.get("persist_rule").is_none(), "{pending_json}");
     // 拒绝掉收口本轮（危险命令绝不落盘）。
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, None)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, false, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
@@ -2752,9 +2752,7 @@ fn approval_reason_carries_the_tier_and_matched_rule() {
     );
     let id = request["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, None)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, false, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
@@ -2871,9 +2869,7 @@ fn retry_requires_fresh_approval_for_new_write_tool() {
     assert_eq!(first["argv"], serde_json::json!(["a.md"]));
     let first_id = first["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&first_id, true, None)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&first_id, true, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
@@ -2936,9 +2932,7 @@ fn retry_requires_fresh_approval_for_new_write_tool() {
     );
     let second_id = second["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&second_id, true, None)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&second_id, true, None))
         .unwrap()
         .unwrap();
     retry_worker.join().unwrap();

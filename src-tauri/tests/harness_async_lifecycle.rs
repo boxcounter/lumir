@@ -678,9 +678,7 @@ fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
 
     // 迟到的采纳：请求已不存在，错误码不是「已批准」，磁盘不动。
     let late = runtime
-        .with_session(&scope, |s| {
-            s.resolve_approval(&old_id, true, None)
-        })
+        .with_session(&scope, |s| s.resolve_approval(&old_id, true, None))
         .unwrap()
         .unwrap_err();
     assert_eq!(late.code, "approval_not_found");
@@ -712,9 +710,7 @@ fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
     let new_id = wait_pending(&runtime, &scope, &config);
     assert_ne!(new_id, old_id, "批准请求 id 不得复用");
     let stale = runtime
-        .with_session(&scope, |s| {
-            s.resolve_approval(&old_id, true, None)
-        })
+        .with_session(&scope, |s| s.resolve_approval(&old_id, true, None))
         .unwrap()
         .unwrap_err();
     assert_eq!(stale.code, "approval_not_found");

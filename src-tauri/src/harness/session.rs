@@ -1653,7 +1653,10 @@ impl Session {
             "reason": reason,
         }));
         // 发送失败 = 等待线程已不在（会话被重置等），人话报错即可，不 panic。
-        tx.send(ApprovalSignal::Decided(ApprovalDecision { approved, reason }))
+        tx.send(ApprovalSignal::Decided(ApprovalDecision {
+            approved,
+            reason,
+        }))
         .map_err(|_| {
             CommandError::new(
                 "approval_stale",

@@ -3453,7 +3453,9 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
         crate::harness::web::config::validate_web_access(raw.web_access.as_ref());
     sink.extend(web_diagnostic.into_iter().collect());
     web_access.origin_deny = validate_origin_deny(
-        raw.web_access.as_ref().and_then(|web| web.get("origin_deny")),
+        raw.web_access
+            .as_ref()
+            .and_then(|web| web.get("origin_deny")),
         &mut sink,
     );
 
@@ -8184,8 +8186,14 @@ mod tests {
         let dir = TempDir::new("retired-permission-keys");
         let path = dir.config_path();
         for (mode, permissions) in [
-            (serde_json::json!("full_access"), serde_json::json!({"allow": ["cli(ls *)"], "deny": ["cli(rm *)"]})),
-            (serde_json::json!("bogus_mode"), serde_json::json!({"allow": "not-a-list"})),
+            (
+                serde_json::json!("full_access"),
+                serde_json::json!({"allow": ["cli(ls *)"], "deny": ["cli(rm *)"]}),
+            ),
+            (
+                serde_json::json!("bogus_mode"),
+                serde_json::json!({"allow": "not-a-list"}),
+            ),
             (serde_json::json!(7), serde_json::json!(null)),
             (serde_json::json!(null), serde_json::json!([1, 2])),
         ] {
@@ -8201,14 +8209,23 @@ mod tests {
             std::fs::write(&path, &before).unwrap();
             let snapshot = load_from(&path);
             assert!(!snapshot.fallback, "旧键不得拖成整文件回落：{raw}");
-            assert_eq!(snapshot.config.harness.loop_max, 12, "其余键不受影响：{raw}");
+            assert_eq!(
+                snapshot.config.harness.loop_max, 12,
+                "其余键不受影响：{raw}"
+            );
             assert!(
-                snapshot.warnings.iter().any(|w| w.contains("harness.permission_mode") && w.contains("已退役")),
+                snapshot
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains("harness.permission_mode") && w.contains("已退役")),
                 "{raw} -> {:?}",
                 snapshot.warnings
             );
             assert!(
-                snapshot.warnings.iter().any(|w| w.contains("harness.permissions") && w.contains("已退役")),
+                snapshot
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains("harness.permissions") && w.contains("已退役")),
                 "{raw} -> {:?}",
                 snapshot.warnings
             );
@@ -8251,11 +8268,18 @@ mod tests {
             "{:?}",
             snapshot.warnings
         );
-        std::fs::write(&path, r#"{"harness":{"web_access":{"origin_deny":"nope"}}}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"harness":{"web_access":{"origin_deny":"nope"}}}"#,
+        )
+        .unwrap();
         let snapshot = load_from(&path);
         assert!(!snapshot.fallback);
         assert!(snapshot.config.harness.web_access.origin_deny.is_empty());
-        assert!(snapshot.warnings.iter().any(|w| w.contains("origin_deny 不是数组")));
+        assert!(snapshot
+            .warnings
+            .iter()
+            .any(|w| w.contains("origin_deny 不是数组")));
     }
 
     #[test]

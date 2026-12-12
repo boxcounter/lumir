@@ -15,6 +15,17 @@ classes (data exfiltration, credential probing, persistent security weakening,
 destructive actions) and several of their allow/deny rules were rewritten, translated
 into Chinese and reorganised. The wording is modified from the original.
 
+The strict level of the cli_run sandbox (src-tauri/src/harness/sandbox.rs, function
+render_strict) is built on the base Seatbelt policy at
+codex-rs/sandboxing/src/seatbelt_base_policy.sbpl (default-deny base: process, sysctl,
+IOKit, PTY and mach-lookup allowances; fetched 2026-12-13 from the main branch). The file is stored verbatim in
+src-tauri/src/harness/prompts/seatbelt_base_policy.sbpl and embedded unmodified; the network
+allowances in render_strict are adapted from codex-rs/sandboxing/src/seatbelt_network_policy.sbpl.
+Lumir's additions (whole-disk read, write roots limited to the vault / write grants / temp
+directories, read-only .git and .lumir, single-call write escalation, the deny block and the
+com.apple.TrustEvaluationAgent allowance) are modified/added material and are marked as such in
+the source.
+
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use this
 material except in compliance with the License. You may obtain a copy of the License at
 

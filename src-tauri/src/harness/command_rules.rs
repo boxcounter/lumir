@@ -303,8 +303,9 @@ pub fn default_review_hit(argv: &[String]) -> Option<String> {
             .find(|arg| matches!(*arg, "apply" | "destroy"))
             .map(|arg| format!("terraform {arg}")),
         // 发布。
-        "npm" | "cargo" => (positionals(args).next() == Some("publish"))
-            .then(|| format!("{name} publish")),
+        "npm" | "cargo" => {
+            (positionals(args).next() == Some("publish")).then(|| format!("{name} publish"))
+        }
         "twine" => (positionals(args).next() == Some("upload")).then(|| "twine upload".to_string()),
         _ => None,
     }
@@ -498,14 +499,22 @@ mod tests {
         // 数据仓库查询形态：线性、字面参数、管道——不命中、也不是无法切段。
         assert_eq!(
             evaluate(
-                &argv(&["bash", "-lc", "warehouse-cli query 'select 1; select 2' | jq ."]),
+                &argv(&[
+                    "bash",
+                    "-lc",
+                    "warehouse-cli query 'select 1; select 2' | jq ."
+                ]),
                 &[]
             ),
             CommandVerdict::None
         );
         assert_eq!(
             evaluate(
-                &argv(&["zsh", "-c", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"]),
+                &argv(&[
+                    "zsh",
+                    "-c",
+                    "ls -la 2>/dev/null; echo ---; ls docs | tail -5"
+                ]),
                 &[]
             ),
             CommandVerdict::None
@@ -578,7 +587,10 @@ mod tests {
             rule("npm run deploy*", CommandDecision::Forbid),
         ];
         // allow 免掉默认条目。
-        assert_eq!(evaluate(&argv(&["git", "push"]), &rules), CommandVerdict::None);
+        assert_eq!(
+            evaluate(&argv(&["git", "push"]), &rules),
+            CommandVerdict::None
+        );
         assert_eq!(
             evaluate(&argv(&["git", "push", "origin", "main"]), &rules),
             CommandVerdict::None

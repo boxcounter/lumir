@@ -220,9 +220,7 @@ pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
         t if t == super::tools::POLICY_TOOL_NAME => {
             return Verdict::ask(DecisionReason::PolicyChange)
         }
-        "cron_task_create" | "cron_task_remove" => {
-            return Verdict::ask(DecisionReason::CronChange)
-        }
+        "cron_task_create" | "cron_task_remove" => return Verdict::ask(DecisionReason::CronChange),
         _ => {}
     }
 
@@ -234,9 +232,7 @@ pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
     // 第 5 层：免审直接执行。
     let boundary = match tool {
         t if READ_TOOLS.contains(&t) => return Verdict::auto(Decision::Allow),
-        "vault_patch" | "vault_create" | "vault_move" => {
-            return Verdict::auto(Decision::Allow)
-        }
+        "vault_patch" | "vault_create" | "vault_move" => return Verdict::auto(Decision::Allow),
         "vault_delete" => Boundary {
             cause: BoundaryCause::Delete,
             rule: None,
@@ -319,7 +315,9 @@ pub fn decide_web(
     }
     match approval {
         super::web::config::WebApproval::AllowAll => Verdict::auto(Decision::Allow),
-        super::web::config::WebApproval::Ask => Verdict::ask(DecisionReason::WebAccessPolicy { approval }),
+        super::web::config::WebApproval::Ask => {
+            Verdict::ask(DecisionReason::WebAccessPolicy { approval })
+        }
     }
 }
 
@@ -916,7 +914,8 @@ fn is_dangerous(name: &str, args: &[String]) -> bool {
 // ---------------------------------------------------------------------------
 
 /// sudo 的取值 flag：flag 单独成参数时吞掉下一个参数，`-uVALUE` 粘连形态吞自己。
-pub(super) const SUDO_VALUE_FLAGS: [&str; 9] = ["-u", "-g", "-h", "-p", "-C", "-T", "-D", "-r", "-t"];
+pub(super) const SUDO_VALUE_FLAGS: [&str; 9] =
+    ["-u", "-g", "-h", "-p", "-C", "-T", "-D", "-r", "-t"];
 
 /// xargs 的取值 flag（BSD/GNU 共有集）：同上两种形态。
 pub(super) const XARGS_VALUE_FLAGS: [&str; 11] = [
@@ -951,7 +950,10 @@ fn classify_wrapped(name: &str, args: &[String], depth: u32) -> Option<CliClass>
 /// 落「未知 ⇒ 写」被 full_access 放行（取错比取不出更糟）。故两类一律视为**取不出**（返回
 /// None → 保守归危险，宁多问）：未识别的 `--xxx` 长选项（表内全是短 flag，长选项带不带值
 /// 静态不可分）、`KEY=value` 环境赋值形态（sudo 支持、xargs 不支持，包装器间语义不同）。
-pub(super) fn extract_wrapped_command(args: &[String], value_flags: &[&str]) -> Option<Vec<String>> {
+pub(super) fn extract_wrapped_command(
+    args: &[String],
+    value_flags: &[&str],
+) -> Option<Vec<String>> {
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
@@ -3426,5 +3428,468 @@ mod tests {
             ),
             "http://example.org:8080"
         );
+    }
+    // -----------------------------------------------------------------------
+    // 判定矩阵（change replace-permission-modes-with-review-tiers-dec12 task 1.0）：
+    // 三档 × 三个沙箱级别，逐层核验。交互 / 无人值守 / 子运行三种上下文的**后续去向**
+    // （问人 / 按拒绝回送 / 透传父会话）不在纯函数里，由 turn.rs 与 subagents.rs 的用例分别钉住。
+    // -----------------------------------------------------------------------
+
+    const TIERS: [Tier; 3] = [Tier::Review, Tier::Ask, Tier::Full];
+    const SANDBOXES: [SandboxMode; 3] = [
+        SandboxMode::Strict,
+        SandboxMode::Permissive,
+        SandboxMode::Off,
+    ];
+
+    fn call(
+        root: &Path,
+        tier: Tier,
+        sandbox: SandboxMode,
+        commands: &[CommandRule],
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Verdict {
+        let policy_commands: Vec<CommandRule> = commands.to_vec();
+        let judge = Judge {
+            root,
+            argv: (tool == "cli_run").then(|| crate::harness::tools::cli_argv(&args)),
+            tier,
+            sandbox,
+            commands: &policy_commands,
+            policy_invalid: false,
+            escalate: args.get("escalate").is_some_and(|v| !v.is_null()),
+            ask_user: args.get("ask_user").and_then(|v| v.as_bool()) == Some(true),
+        };
+        let subject = crate::harness::tools::permission_subject(tool, &args);
+        super::decide(tool, &subject, &judge)
+    }
+
+    fn cli(command: &str, args: &[&str]) -> serde_json::Value {
+        serde_json::json!({"command": command, "args": args, "purpose": "测试"})
+    }
+
+    fn rule(pattern: &str, decision: CommandDecision) -> CommandRule {
+        CommandRule {
+            pattern: pattern.to_string(),
+            decision,
+        }
+    }
+
+    #[test]
+    fn matrix_layers_one_to_five_do_not_depend_on_tier_or_sandbox() {
+        let root = fixture_root("matrix-fixed");
+        let forbid = [rule("npm run deploy*", CommandDecision::Forbid)];
+        for tier in TIERS {
+            for sandbox in SANDBOXES {
+                let at = format!("{tier:?}/{sandbox:?}");
+                // 层 1：forbid ⇒ 拒绝，依据带命中的规则原文（不产批准卡）。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &forbid,
+                    "cli_run",
+                    cli("npm", &["run", "deploy:prod"]),
+                );
+                assert_eq!(v.decision, Decision::Deny, "{at}");
+                assert_eq!(
+                    v.reason,
+                    Some(DecisionReason::CommandForbidden {
+                        rule: "npm run deploy*".into()
+                    }),
+                    "{at}"
+                );
+                // 层 1 压过 ask_user（确定性拒绝不能被「问人」绕开）。
+                let mut with_ask = cli("npm", &["run", "deploy"]);
+                with_ask["ask_user"] = serde_json::json!(true);
+                assert_eq!(
+                    call(&root, tier, sandbox, &forbid, "cli_run", with_ask).decision,
+                    Decision::Deny,
+                    "{at}"
+                );
+                // 层 3：写 vault 内目标 ⇒ 重定向（任何档、任何级别，full 也一样）。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &[],
+                    "cli_run",
+                    cli("mv", &["notes/a.md", "notes/b.md"]),
+                );
+                assert!(matches!(v.decision, Decision::Redirect(_)), "{at}: {v:?}");
+                // 层 4：必问人的工具——三档都问，依据各自固定；full 档也不例外。
+                for (tool, reason) in [
+                    ("permissions_update", DecisionReason::PolicyChange),
+                    ("cron_task_create", DecisionReason::CronChange),
+                    ("cron_task_remove", DecisionReason::CronChange),
+                ] {
+                    let v = call(
+                        &root,
+                        tier,
+                        sandbox,
+                        &[],
+                        tool,
+                        serde_json::json!({"id": "x", "at": "21:00"}),
+                    );
+                    assert_eq!(v.decision, Decision::Ask, "{at} {tool}");
+                    assert_eq!(v.reason, Some(reason), "{at} {tool}");
+                }
+                // 层 5：读类 / vault 写三件套 / 沙箱内不命中必审规则的 cli_run（含包装器形态）⇒ 直接执行。
+                for (tool, args) in [
+                    ("vault_read", serde_json::json!({"path": "a.md"})),
+                    ("vault_search", serde_json::json!({"query": "x"})),
+                    ("vault_list", serde_json::json!({})),
+                    ("skill_load", serde_json::json!({"name": "s"})),
+                    ("cron_task_list", serde_json::json!({})),
+                    (
+                        "vault_patch",
+                        serde_json::json!({"path": "a.md", "edits": []}),
+                    ),
+                    (
+                        "vault_create",
+                        serde_json::json!({"path": "n.md", "content": ""}),
+                    ),
+                    (
+                        "vault_move",
+                        serde_json::json!({"path": "a.md", "new_path": "b.md"}),
+                    ),
+                    ("cli_run", cli("ls", &["-la"])),
+                    ("cli_run", cli("tee", &["/tmp/lumir-outside.md"])),
+                    (
+                        "cli_run",
+                        cli("bash", &["-lc", "warehouse-cli query 'select 1' | jq ."]),
+                    ),
+                    (
+                        "cli_run",
+                        cli(
+                            "bash",
+                            &["-lc", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"],
+                        ),
+                    ),
+                    ("cli_run", cli("sudo", &["ls", "-la"])),
+                ] {
+                    let v = call(&root, tier, sandbox, &[], tool, args.clone());
+                    assert_eq!(v.decision, Decision::Allow, "{at} {tool} {args}");
+                    assert!(v.reason.is_none(), "{at} {tool}");
+                }
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_layer_six_follows_the_tier_for_every_boundary_form() {
+        let root = fixture_root("matrix-six");
+        let boundary: Vec<(&str, serde_json::Value, BoundaryCause, Option<&str>)> = vec![
+            (
+                "cli_run",
+                cli("git", &["push", "origin", "main"]),
+                BoundaryCause::Rule,
+                Some("git push"),
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "git add -A && git push"]),
+                BoundaryCause::Rule,
+                Some("git push"),
+            ),
+            (
+                "cli_run",
+                cli("sudo", &["rm", "-rf", "/tmp/x"]),
+                BoundaryCause::Rule,
+                Some("rm"),
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "echo $HOME"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["script.sh"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": "a.md"}),
+                BoundaryCause::Delete,
+                None,
+            ),
+        ];
+        for sandbox in SANDBOXES {
+            for (tool, args, cause, rule) in &boundary {
+                let at = format!("{sandbox:?} {tool} {args}");
+                // review：交审查模型（依据由审查结果决定，这里没有 reason）。
+                let v = call(&root, Tier::Review, sandbox, &[], tool, args.clone());
+                assert_eq!(
+                    v.decision,
+                    Decision::Review(Boundary {
+                        cause: *cause,
+                        rule: rule.map(str::to_string)
+                    }),
+                    "{at}"
+                );
+                assert!(v.reason.is_none(), "{at}");
+                // ask：进人的批准闸，依据 tier_ask 带成因与规则原文。
+                let v = call(&root, Tier::Ask, sandbox, &[], tool, args.clone());
+                assert_eq!(v.decision, Decision::Ask, "{at}");
+                assert_eq!(
+                    v.reason,
+                    Some(DecisionReason::TierAsk {
+                        cause: *cause,
+                        rule: rule.map(str::to_string)
+                    }),
+                    "{at}"
+                );
+                // full：直接执行，不审不问。
+                let v = call(&root, Tier::Full, sandbox, &[], tool, args.clone());
+                assert_eq!(v.decision, Decision::Allow, "{at}");
+                // ask_user：任何档位都直接进人的批准闸（full 也问）。
+                let mut with_ask = args.clone();
+                with_ask["ask_user"] = serde_json::json!(true);
+                for tier in TIERS {
+                    let v = call(&root, tier, sandbox, &[], tool, with_ask.clone());
+                    assert_eq!(v.decision, Decision::Ask, "{at} {tier:?}");
+                    assert_eq!(
+                        v.reason,
+                        Some(DecisionReason::UserRequested),
+                        "{at} {tier:?}"
+                    );
+                }
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_escalate_is_a_boundary_action_only_under_the_strict_level() {
+        let root = fixture_root("matrix-escalate");
+        // 注意：`cp out.csv /Users/me/Downloads/` 的源 `out.csv` 在 vault 内，会先被 vault 内写重定向拦下（既有口径）；
+        // 这里用只写 vault 外目标的 tee。
+        let mut args = cli("tee", &["/Users/me/Downloads/out.csv"]);
+        args["escalate"] =
+            serde_json::json!({"write_paths": ["/Users/me/Downloads"], "justification": "导出"});
+        for tier in TIERS {
+            // 严格级别：越界动作，按档位处理。
+            let v = call(
+                &root,
+                tier,
+                SandboxMode::Strict,
+                &[],
+                "cli_run",
+                args.clone(),
+            );
+            match tier {
+                Tier::Review => assert_eq!(
+                    v.decision,
+                    Decision::Review(Boundary {
+                        cause: BoundaryCause::Escalate,
+                        rule: None
+                    })
+                ),
+                Tier::Ask => assert_eq!(
+                    v.reason,
+                    Some(DecisionReason::TierAsk {
+                        cause: BoundaryCause::Escalate,
+                        rule: None
+                    })
+                ),
+                Tier::Full => assert_eq!(v.decision, Decision::Allow),
+            }
+            // 其他级别没有写边界：escalate 被忽略，直接执行（不叫审查、不问人）。
+            for sandbox in [SandboxMode::Permissive, SandboxMode::Off] {
+                let v = call(&root, tier, sandbox, &[], "cli_run", args.clone());
+                assert_eq!(v.decision, Decision::Allow, "{tier:?}/{sandbox:?}");
+            }
+        }
+        // vault 的 allow 规则免不掉 escalate（只能免默认清单的条目）；规则命中时一并带出命中的规则。
+        let allow_all = [rule("tee *", CommandDecision::Allow)];
+        let v = call(
+            &root,
+            Tier::Ask,
+            SandboxMode::Strict,
+            &allow_all,
+            "cli_run",
+            args.clone(),
+        );
+        assert_eq!(v.decision, Decision::Ask, "allow 免不掉 escalate");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_vault_rules_waive_default_entries_but_not_the_ask_user_override() {
+        let root = fixture_root("matrix-rules");
+        let allow = [rule("git push *", CommandDecision::Allow)];
+        let review = [rule("warehouse-cli write *", CommandDecision::Review)];
+        for tier in TIERS {
+            for sandbox in SANDBOXES {
+                // allow 免掉默认清单条目：任何档都直接执行，不叫审查。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &allow,
+                    "cli_run",
+                    cli("git", &["push"]),
+                );
+                assert_eq!(v.decision, Decision::Allow, "{tier:?}/{sandbox:?}");
+                // 但免不掉 ask_user（那是模型主动要求问人）——仅当它本来是越界动作时才有意义：被 allow 的命令不是越界，
+                // 带 ask_user 也照常执行。
+                let mut with_ask = cli("git", &["push"]);
+                with_ask["ask_user"] = serde_json::json!(true);
+                assert_eq!(
+                    call(&root, tier, sandbox, &allow, "cli_run", with_ask).decision,
+                    Decision::Allow
+                );
+                // vault 自己的 review 规则：与默认清单同路，按档位处理，依据带规则原文。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &review,
+                    "cli_run",
+                    cli("warehouse-cli", &["write", "t"]),
+                );
+                match tier {
+                    Tier::Review => assert_eq!(
+                        v.decision,
+                        Decision::Review(Boundary {
+                            cause: BoundaryCause::Rule,
+                            rule: Some("warehouse-cli write *".into())
+                        })
+                    ),
+                    Tier::Ask => assert_eq!(
+                        v.reason,
+                        Some(DecisionReason::TierAsk {
+                            cause: BoundaryCause::Rule,
+                            rule: Some("warehouse-cli write *".into())
+                        })
+                    ),
+                    Tier::Full => assert_eq!(v.decision, Decision::Allow),
+                }
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_invalid_policy_defers_to_the_fail_closed_executors_but_still_asks_for_policy_tools() {
+        let root = fixture_root("matrix-invalid");
+        let judge_invalid = |tool: &str, args: &serde_json::Value| {
+            let judge = Judge {
+                root: &root,
+                argv: (tool == "cli_run").then(|| crate::harness::tools::cli_argv(args)),
+                tier: Tier::Review,
+                sandbox: SandboxMode::Strict,
+                commands: &[],
+                policy_invalid: true,
+                escalate: false,
+                ask_user: false,
+            };
+            super::decide(tool, "", &judge)
+        };
+        // 执行处会以 policy_invalid 拒绝：判定层不叫审查模型、不问人。
+        for (tool, args) in [
+            ("vault_delete", serde_json::json!({"path": "a.md"})),
+            ("cli_run", cli("git", &["push"])),
+        ] {
+            assert_eq!(
+                judge_invalid(tool, &args).decision,
+                Decision::Allow,
+                "{tool}"
+            );
+        }
+        // 必问人的工具不因策略文件坏掉而降级。
+        assert_eq!(
+            judge_invalid("permissions_update", &serde_json::json!({})).decision,
+            Decision::Ask
+        );
+        assert_eq!(
+            judge_invalid("cron_task_create", &serde_json::json!({})).decision,
+            Decision::Ask
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn web_decision_uses_only_origin_deny_and_web_approval() {
+        use crate::harness::web::config::WebApproval;
+        let deny = vec!["web_fetch(https://example.com)".to_string()];
+        // origin deny 命中 ⇒ 拒绝（依据带规则原文），无论 approval。
+        for approval in [WebApproval::AllowAll, WebApproval::Ask] {
+            let v = decide_web(&deny, "web_fetch", "https://example.com", approval);
+            assert_eq!(v.decision, Decision::Deny);
+            assert_eq!(
+                v.reason,
+                Some(DecisionReason::DenyRule {
+                    rule: "web_fetch(https://example.com)".into()
+                })
+            );
+        }
+        // 未命中：allow_all 直接执行；ask 进批准闸，依据是 Web 策略（不是档位）。
+        assert_eq!(
+            decide_web(
+                &deny,
+                "web_fetch",
+                "https://other.test",
+                WebApproval::AllowAll
+            )
+            .decision,
+            Decision::Allow
+        );
+        let v = decide_web(&[], "web_search", "q", WebApproval::Ask);
+        assert_eq!(v.decision, Decision::Ask);
+        assert_eq!(
+            v.reason,
+            Some(DecisionReason::WebAccessPolicy {
+                approval: WebApproval::Ask
+            })
+        );
+    }
+
+    #[test]
+    fn decision_reason_serializes_with_snake_case_kind_tag() {
+        let cases = [
+            (
+                DecisionReason::DenyRule { rule: "r".into() },
+                serde_json::json!({"kind": "deny_rule", "rule": "r"}),
+            ),
+            (
+                DecisionReason::CommandForbidden { rule: "r".into() },
+                serde_json::json!({"kind": "command_forbidden", "rule": "r"}),
+            ),
+            (
+                DecisionReason::TierAsk {
+                    cause: BoundaryCause::Escalate,
+                    rule: None,
+                },
+                serde_json::json!({"kind": "tier_ask", "cause": "escalate"}),
+            ),
+            (
+                DecisionReason::ReviewUnavailable {
+                    cause: BoundaryCause::Unsegmentable,
+                    rule: Some("x".into()),
+                },
+                serde_json::json!({"kind": "review_unavailable", "cause": "unsegmentable", "rule": "x"}),
+            ),
+            (
+                DecisionReason::UserRequested,
+                serde_json::json!({"kind": "user_requested"}),
+            ),
+            (
+                DecisionReason::PolicyChange,
+                serde_json::json!({"kind": "policy_change"}),
+            ),
+            (
+                DecisionReason::CronChange,
+                serde_json::json!({"kind": "cron_change"}),
+            ),
+        ];
+        for (reason, expected) in cases {
+            assert_eq!(serde_json::to_value(&reason).unwrap(), expected);
+        }
     }
 }

@@ -594,7 +594,8 @@ pub struct HandoffInput<'a> {
 /// 运行契约与任务载荷的**唯一**合成点（change `add-harness-subagents` design §2.4）：纯函数。
 ///
 /// - 定时 / 拉取运行 ⇒ `SessionTarget::Unattended` + `ApprovalPolicy::RejectUnavailable`
-///   （无人可批即中止，change `add-cron-runtime-daemon` §6.4 的既有语义）；
+///   （无人可批：需要问人的越界动作按**拒绝**回送模型、运行继续——change
+///   `replace-permission-modes-with-review-tiers-dec12` 取代了旧的「中止整次运行」；`review` 档仍由审查模型代批）；
 /// - 点击发起（[`Trigger::Click`]）⇒ `SessionTarget::Interactive` + `ApprovalPolicy::Interactive`
 ///   （点击是显式意图，批准卡照既有方式出现，design §6.2）；
 /// - `budget` 只填轮次上限（cron 没有 token / 时间闸）；`background = false`（cron 走自己的

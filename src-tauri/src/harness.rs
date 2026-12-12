@@ -42,17 +42,17 @@ pub mod agents;
 pub mod anthropic;
 pub mod approval;
 pub mod attachments;
+pub mod command_rules;
 pub mod context;
 pub mod diff;
 pub mod draft;
 pub mod events;
 pub mod jsonl;
 pub mod llm;
-pub mod command_rules;
 pub mod permissions;
 pub mod review;
-pub mod run;
 pub mod review_gate;
+pub mod run;
 pub mod sandbox;
 pub mod sandbox_spec;
 pub mod scheduler;
@@ -900,8 +900,10 @@ impl Runtime {
         // 文件的已恢复历史）∪ 本文件 sidecar 投影（本文件发生的轮次）——live 的「已停止」/
         // 「已按你的消息转向」因此跨任意次数重启存活；两者都没有时为空（不报错、不推断）。
         let marks = merged_panel_marks(&file.records, &system, &restored, &restored_origins);
-        let (mut messages, user_panel_index, _) =
+        let (mut messages, user_panel_index, row_input) =
             restored_panel_messages_with_users(&restored, &restored_origins, &approvals, &marks);
+        // 审查结论随恢复回到工具卡（`review` sidecar 按 call_id 配对，精确，不像 approval 靠次序）。
+        apply_review_sidecars(&mut messages, &row_input, &restored, &file.records);
         // 恢复期重建撤回目标（change withdraw-restored-user-message-nov27）：在追加恢复通知
         // **之前**算——通知是系统注入的 user 项，不是用户发出去的那一句，永远不参与目标。
         let restored_target = restored_withdraw_target(&restored, &user_panel_index);
@@ -2088,6 +2090,50 @@ fn message_content_text(message: &serde_json::Value) -> Option<String> {
     }
 }
 
+/// 把留存里的 `review` 记录（kind=review，带 call_id / decision / rationale）回填到对应的工具行上。
+/// 只认 allow / deny 两种结论（`error` 没有结论、工具卡没有审查行）；找不到配对的行不推断。
+fn apply_review_sidecars(
+    messages: &mut [session::PanelMessage],
+    row_input: &[usize],
+    restored: &[serde_json::Value],
+    records: &[serde_json::Value],
+) {
+    let mut by_call: std::collections::HashMap<&str, session::PanelReview> =
+        std::collections::HashMap::new();
+    for record in records.iter().filter(|r| r["kind"] == "review") {
+        let (Some(call_id), Some(decision), Some(rationale)) = (
+            record["call_id"].as_str(),
+            record["decision"].as_str(),
+            record["rationale"].as_str(),
+        ) else {
+            continue;
+        };
+        if decision == "allow" || decision == "deny" {
+            by_call.insert(
+                call_id,
+                session::PanelReview {
+                    decision: decision.to_string(),
+                    rationale: rationale.to_string(),
+                },
+            );
+        }
+    }
+    if by_call.is_empty() {
+        return;
+    }
+    for (row, message) in messages.iter_mut().enumerate() {
+        if message.role != "tool" {
+            continue;
+        }
+        let Some(item) = row_input.get(row).and_then(|index| restored.get(*index)) else {
+            continue;
+        };
+        if let Some(review) = item["call_id"].as_str().and_then(|id| by_call.get(id)) {
+            message.review = Some(review.clone());
+        }
+    }
+}
+
 /// 工具输出 JSON → 面板细分终态（done / denied / rejected / error，M406 恢复回填用）：
 /// 与 turn.rs `handle_call` 的 live 持久化是同一张映射表——turn.rs 现归 M407，收编成
 /// 单一真源是两个分支合并后的后续项，先在这里镜像（本注释是唯一的指针；turn.rs 侧的
@@ -2097,7 +2143,13 @@ fn panel_status_of(output: &serde_json::Value) -> Option<&'static str> {
     match output["ok"].as_bool() {
         Some(true) => Some("done"),
         Some(false) => Some(match output["code"].as_str() {
-            Some("permission_denied") => "denied",
+            // 与 turn.rs `tool_status_of` 同一张表：被拒绝类（规则 / 审查 / 无人值守无人可批）都是 denied。
+            Some(
+                "permission_denied"
+                | "review_denied"
+                | "review_unavailable"
+                | "approval_unavailable",
+            ) => "denied",
             Some("approval_rejected") => "rejected",
             _ => "error",
         }),
@@ -3757,7 +3809,9 @@ pub fn harness_approve(
     reason: Option<String>,
 ) -> Result<(), CommandError> {
     let scope = vault_scope(&vault)?;
-    runtime.with_session(&scope, |s| s.resolve_approval(&request_id, approved, reason))?
+    runtime.with_session(&scope, |s| {
+        s.resolve_approval(&request_id, approved, reason)
+    })?
 }
 
 /// 停止当前在途轮次（M348，发送钮停止态点击；design §5：中断 = 「不再继续」，非回滚）。
@@ -4476,6 +4530,50 @@ mod tests {
     }
 
     /// M413：decision 回填——工具行经批准闸的 approved / rejected 终态从 JSONL approval
+    /// 审查结论随恢复回到工具卡：按 call_id 精确配对；`error`（没有结论）与无配对的行不推断；被拒类错误码的行状态是 denied。
+    #[test]
+    fn restored_tool_rows_get_review_notes_by_call_id_and_denied_status_for_review_codes() {
+        let call = |id: &str, name: &str| serde_json::json!({"type": "function_call", "call_id": id, "name": name, "arguments": "{}"});
+        let output = |id: &str, body: serde_json::Value| serde_json::json!({"type": "function_call_output", "call_id": id, "output": body.to_string()});
+        let restored = vec![
+            call("c1", "vault_delete"),
+            call("c2", "vault_delete"),
+            call("c3", "vault_delete"),
+            output("c1", serde_json::json!({"ok": true})),
+            output(
+                "c2",
+                serde_json::json!({"ok": false, "code": "review_denied", "message": "审查未通过"}),
+            ),
+            output(
+                "c3",
+                serde_json::json!({"ok": false, "code": "review_unavailable", "message": "x"}),
+            ),
+        ];
+        let (mut messages, _, row_input) =
+            restored_panel_messages_with_users(&restored, &[], &[], &[]);
+        let records = vec![
+            serde_json::json!({"kind": "review", "call_id": "c1", "decision": "allow", "rationale": "用户要求。"}),
+            serde_json::json!({"kind": "review", "call_id": "c2", "decision": "deny", "rationale": "没授权。"}),
+            serde_json::json!({"kind": "review", "call_id": "c3", "decision": "error", "code": "harness_review_failed"}),
+        ];
+        apply_review_sidecars(&mut messages, &row_input, &restored, &records);
+        assert_eq!(
+            messages[0]
+                .review
+                .as_ref()
+                .map(|r| (r.decision.as_str(), r.rationale.as_str())),
+            Some(("allow", "用户要求。"))
+        );
+        assert_eq!(
+            messages[1].review.as_ref().map(|r| r.decision.as_str()),
+            Some("deny")
+        );
+        assert!(messages[2].review.is_none(), "error 没有结论");
+        assert_eq!(messages[0].status.as_deref(), Some("done"));
+        assert_eq!(messages[1].status.as_deref(), Some("denied"));
+        assert_eq!(messages[2].status.as_deref(), Some("denied"));
+    }
+
     /// sidecar 按工具名次序回填（「已采纳」可见性随恢复保留）；免闸工具行（allow 路径，
     /// 无 sidecar）与 sidecar 耗尽的行缺席，不推断。已知错配面（同工具闸内/闸外混合调用
     /// 次序对不齐）见 `restored_panel_messages` 的 doc comment 与 backlog，本条不覆盖。

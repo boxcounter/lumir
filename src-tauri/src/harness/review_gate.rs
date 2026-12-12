@@ -24,6 +24,12 @@ use super::review::{
 use super::session::{PanelReview, Session};
 use super::{llm, Runtime, VaultScope};
 
+/// 测试专用：记下每次发给审查模型的请求（系统提示 + 载荷全文），供「审查输入不含助手文字 / 工具输出」类断言读取。
+/// 全局表（子运行在别的线程里发审查），用例用自己的唯一标记串过滤。
+#[cfg(test)]
+pub(crate) static CAPTURED_REQUESTS: std::sync::Mutex<Vec<String>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// 一次审查调用的结果与读数。
 #[derive(Debug, Clone)]
 pub struct ReviewRun {
@@ -124,6 +130,15 @@ pub fn call_review(
     config: &HarnessConfig,
     input: &ReviewInput,
 ) -> ReviewRun {
+    #[cfg(test)]
+    CAPTURED_REQUESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(format!(
+            "{}\n=====\n{}",
+            input.system_prompt(),
+            input.user_payload()
+        ));
     let target = config.review_target(&config.provider);
     let started = Instant::now();
     let mock_start = runtime
@@ -161,7 +176,12 @@ pub fn call_review(
 }
 
 /// 会话 JSONL 的审查留痕（design §5）：决定、理由、耗时、所用模型；不含审查输入。
-pub fn record_payload(call_id: &str, tool: &str, run: &ReviewRun, extra_error: Option<&str>) -> Value {
+pub fn record_payload(
+    call_id: &str,
+    tool: &str,
+    run: &ReviewRun,
+    extra_error: Option<&str>,
+) -> Value {
     let mut payload = json!({
         "kind": "review",
         "call_id": call_id,

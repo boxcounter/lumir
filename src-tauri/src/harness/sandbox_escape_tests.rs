@@ -159,6 +159,10 @@ struct Ran {
     stderr: String,
     message: String,
     sandbox_flag: Option<String>,
+    /// 严格级别写盘被拒时的提示行（`sandbox_hint`）。
+    hint: Option<String>,
+    /// 非严格级别忽略 `escalate` 的注明。
+    escalate_ignored: Option<String>,
 }
 
 impl From<ToolOutput> for Ran {
@@ -171,6 +175,8 @@ impl From<ToolOutput> for Ran {
                 stderr: out.value["stderr"].as_str().unwrap_or("").to_string(),
                 message: String::new(),
                 sandbox_flag: out.value["sandbox"].as_str().map(str::to_string),
+                hint: out.value["sandbox_hint"].as_str().map(str::to_string),
+                escalate_ignored: out.value["escalate_ignored"].as_str().map(str::to_string),
             }
         } else {
             Ran {
@@ -180,6 +186,8 @@ impl From<ToolOutput> for Ran {
                 stderr: String::new(),
                 message: out.value["message"].as_str().unwrap_or("").to_string(),
                 sandbox_flag: None,
+                hint: None,
+                escalate_ignored: None,
             }
         }
     }
@@ -1221,4 +1229,459 @@ fn common_toolchains_and_plain_file_operations_keep_working_with_ancestor_protec
         .assert_ok_with("python 原子替换写", "z");
     // 读 deny 照旧被拒（对照：规则仍在）。
     run("cat finance/q3.md").assert_denied("deny 仍在");
+}
+
+// ===========================================================================
+// 严格级别（change replace-permission-modes-with-review-tiers-dec12 tasks 2.1–2.3）：真实 sandbox-exec，
+// 「默认拒绝」底稿（Codex seatbelt_base_policy）+ 全盘读 + 只写 vault / 写授权 / 临时目录。
+// 「vault 外的写目标」用 `src-tauri/target/` 下的合成目录：既不在 vault、也不在系统临时目录里，
+// 且不依赖会被其他用例临时改写的 HOME / TMPDIR。
+// ===========================================================================
+
+/// vault 外、临时目录外的合成目录（Drop 时清掉）。
+struct Outside(PathBuf);
+
+impl Outside {
+    fn new(tag: &str) -> Self {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("sbx-outside-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(std::fs::canonicalize(dir).unwrap())
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.0.join(rel)
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Fx {
+    /// 严格级别（策略文件不写 `sandbox` = 缺省 strict）：deny 与 `.lumir` 沿用。
+    fn strict(name: &str) -> Self {
+        let fx = Self::new(name);
+        fx.set_policy("{\"deny\": [\"finance/\"]}\n");
+        fx
+    }
+
+    /// 带完整入参 JSON 的 `cli_run`（提权用例走真实的 `escalate` 解析与校验）。
+    fn run_json(&self, spec: &SandboxSpec, args: serde_json::Value) -> Ran {
+        let ctx = ToolContext {
+            root: &self.vault,
+            policy: &self.policy,
+            skills: &[],
+            cron: None,
+            web: None,
+            web_access: Default::default(),
+            web_abort: std::sync::Arc::new(|| false),
+            policy_tool: false,
+        };
+        Ran::from(cli_run_sandboxed(
+            &args,
+            &ctx,
+            TIMEOUT_MS,
+            &|| false,
+            spec,
+            &SeatbeltBackend::SYSTEM,
+        ))
+    }
+}
+
+#[test]
+fn strict_is_the_default_level_and_only_the_vault_is_a_write_root() {
+    let fx = Fx::strict("strict-default");
+    let plan = fx.plan(&[]);
+    assert_eq!(
+        plan.spec.level,
+        SandboxLevel::Strict,
+        "策略文件不写 sandbox ⇒ strict"
+    );
+    assert_eq!(plan.spec.write_roots, vec![real(&fx.vault)]);
+    assert!(plan.spec.escalate_write.is_empty());
+    // 显式 permissive 仍然可选，且没有写边界。
+    fx.set_policy("{\"deny\": [\"finance/\"], \"sandbox\": \"permissive\"}\n");
+    let permissive = fx.plan(&[]);
+    assert_eq!(permissive.spec.level, SandboxLevel::Permissive);
+    assert!(permissive.spec.write_roots.is_empty());
+}
+
+#[test]
+fn strict_reads_everything_except_deny_and_other_vaults() {
+    let fx = Fx::strict("strict-read");
+    let spec = fx.plan(std::slice::from_ref(&fx.other)).spec;
+    // 正向对照：vault 内公开文件与 vault 外的系统文件都可读。
+    fx.run_with(&spec, "cat", &["notes/pub.md"])
+        .assert_ok_with("读 vault 内公开文件", PUBLIC);
+    fx.run_with(&spec, "cat", &["/etc/hosts"])
+        .assert_ok_with("读系统文件", "localhost");
+    // 不变量 1：deny 与其他 vault 在严格级别同样读不到（沙箱规则同一块 deny 区）。
+    fx.run_with(&spec, "cat", &["finance/q3.md"])
+        .assert_denied("严格级别读 deny 文件");
+    let other_file = fx.other.join("notes/a.md");
+    fx.run_with(&spec, "cat", &[other_file.to_str().unwrap()])
+        .assert_denied("严格级别读其他 vault");
+    // 嵌套 shell / 符号链接 / 大小写变体各一例。
+    fx.run_with(&spec, "sh", &["-c", "bash -c 'cat finance/q3.md'"])
+        .assert_denied("嵌套 shell");
+    fx.run_with(&spec, "cat", &["link.md"])
+        .assert_denied("符号链接");
+    fx.run_with(&spec, "cat", &["FINANCE/Q3.md"])
+        .assert_denied("大小写变体");
+}
+
+#[test]
+fn strict_writes_only_vault_grants_and_temp_dirs() {
+    let fx = Fx::strict("strict-write");
+    let outside = Outside::new("write");
+    let spec = fx.plan(&[]).spec;
+    // 正向对照：vault 内与临时目录可写。
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", "echo ok > notes/new.md && cat notes/new.md"],
+    )
+    .assert_ok_with("写 vault 内", "ok");
+    let tmp_file =
+        std::env::temp_dir().join(format!("lumir-sbx-strict-tmp-{}", std::process::id()));
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!(
+                "echo t > {} && cat {}",
+                tmp_file.display(),
+                tmp_file.display()
+            ),
+        ],
+    )
+    .assert_ok_with("写临时目录", "t");
+    let _ = std::fs::remove_file(&tmp_file);
+    // 授权外的写被拒（含 rename / 新建目录 / 删除既有文件）。
+    let target = outside.path("out.txt");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo x > {}", target.display())],
+    )
+    .assert_denied("写授权外路径");
+    assert!(!target.exists());
+    std::fs::write(outside.path("keep.txt"), "keep").unwrap();
+    for (what, script) in [
+        (
+            "删授权外既有文件",
+            format!("rm {}", outside.path("keep.txt").display()),
+        ),
+        (
+            "授权外建目录",
+            format!("mkdir {}", outside.path("d").display()),
+        ),
+        (
+            "授权外改名",
+            format!(
+                "mv {} {}",
+                outside.path("keep.txt").display(),
+                outside.path("k2.txt").display()
+            ),
+        ),
+    ] {
+        fx.run_with(&spec, "sh", &["-c", &script])
+            .assert_denied(what);
+    }
+    assert_eq!(
+        std::fs::read_to_string(outside.path("keep.txt")).unwrap(),
+        "keep"
+    );
+}
+
+#[test]
+fn strict_keeps_git_and_policy_dir_read_only_at_any_depth() {
+    let fx = Fx::strict("strict-git");
+    fx.write(".git/config", "[core]\n");
+    fx.write("sub/.git/HEAD", "ref: refs/heads/main\n");
+    let spec = fx.plan(&[]).spec;
+    // 读照常；写 `.git`（vault 根与任意深度的子目录）被拒。
+    fx.run_with(&spec, "cat", &[".git/config"])
+        .assert_ok_with("读 .git", "core");
+    fx.run_with(&spec, "sh", &["-c", "echo x >> .git/config"])
+        .assert_denied("写 .git/config");
+    fx.run_with(&spec, "sh", &["-c", "echo x > .git/new"])
+        .assert_denied("在 .git 里新建");
+    fx.run_with(&spec, "sh", &["-c", "echo x >> sub/.git/HEAD"])
+        .assert_denied("写嵌套 .git");
+    fx.run_with(&spec, "sh", &["-c", "echo x >> .GIT/config"])
+        .assert_denied(".git 大小写变体");
+    // 不变量 2：策略目录一直只读（对照：vault 其余位置可写）。
+    fx.run_with(&spec, "sh", &["-c", "echo x > .lumir/permissions.json"])
+        .assert_denied("写策略文件");
+    assert_eq!(
+        std::fs::read_to_string(fx.vault.join(".lumir/permissions.json")).unwrap(),
+        "{\"deny\": [\"finance/\"]}\n"
+    );
+    // 提交走提权：不带 escalate 的 git 写操作失败（`.git/index.lock` 建不出），符合「保持 ADR 只读口径」。
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&fx.vault)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    fx.write("notes/c.md", "c\n");
+    let commit = |spec: &SandboxSpec, args: serde_json::Value| fx.run_json(spec, args);
+    let add =
+        serde_json::json!({"command": "git", "args": ["add", "notes/c.md"], "purpose": "暂存"});
+    let denied = commit(&spec, add.clone());
+    assert_ne!(denied.exit, Some(0), "{denied:?}");
+    assert!(
+        denied.stderr.contains("Operation not permitted"),
+        "{denied:?}"
+    );
+    // 结果里带提权提示（被拒路径 + 「可带 escalate 重新发起」）。
+    let hint = denied.hint.clone().unwrap_or_default();
+    assert!(
+        hint.contains(".git") && hint.contains("escalate"),
+        "{hint:?} / {denied:?}"
+    );
+    // 带 escalate（只列 .git）：本次 add 成功。
+    let git_dir = real(&fx.vault).join(".git");
+    let mut escalated = add.clone();
+    escalated["escalate"] = serde_json::json!({
+        "write_paths": [git_dir.to_str().unwrap()],
+        "justification": "暂存要写 .git/index"
+    });
+    let ok = commit(&spec, escalated);
+    assert_eq!(ok.exit, Some(0), "{ok:?}");
+    // 提权只对这一次调用有效：同一条命令不带 escalate 再来，又被拒。
+    let again = commit(
+        &spec,
+        serde_json::json!({"command": "git", "args": ["commit", "-qm", "m", "--allow-empty"], "purpose": "提交"}),
+    );
+    assert_ne!(again.exit, Some(0), "{again:?}");
+}
+
+#[test]
+fn strict_escalate_grants_exactly_the_listed_paths_for_one_call() {
+    let fx = Fx::strict("strict-escalate");
+    let outside = Outside::new("escalate");
+    let other = Outside::new("escalate-other");
+    let spec = fx.plan(&[]).spec;
+    let target = outside.path("out.txt");
+    let neighbour = other.path("out.txt");
+    let script = format!(
+        "echo a > {} && echo b > {}",
+        target.display(),
+        neighbour.display()
+    );
+    let args = |extra: Option<serde_json::Value>| {
+        let mut value = serde_json::json!({"command": "sh", "args": ["-c", format!("echo a > {}", target.display())], "purpose": "导出"});
+        if let Some(extra) = extra {
+            value["escalate"] = extra;
+        }
+        value
+    };
+    // 不带 escalate：被拒（并带提示行，写明被拒路径）。
+    let denied = fx.run_json(&spec, args(None));
+    assert_ne!(denied.exit, Some(0), "{denied:?}");
+    let hint = denied.hint.clone().unwrap_or_default();
+    assert!(
+        hint.contains(&target.display().to_string()) && hint.contains("带 escalate 重新发起"),
+        "{hint:?}"
+    );
+    // 带 escalate：恰好放行列出的路径。
+    let escalate = serde_json::json!({"write_paths": [outside.0.to_str().unwrap()], "justification": "导出结果"});
+    let ok = fx.run_json(&spec, args(Some(escalate.clone())));
+    assert_eq!(ok.exit, Some(0), "{ok:?}");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "a\n");
+    // 同一次调用里写没列出的兄弟目录：仍被拒。
+    let mut two = serde_json::json!({"command": "sh", "args": ["-c", script], "purpose": "导出"});
+    two["escalate"] = escalate;
+    let partial = fx.run_json(&spec, two);
+    assert_ne!(partial.exit, Some(0), "{partial:?}");
+    assert!(!neighbour.exists(), "没列出的路径不得被放行");
+    // 单次有效：之后不带 escalate 的调用，原先放行的路径又被拒。
+    std::fs::remove_file(&target).unwrap();
+    let after = fx.run_json(&spec, args(None));
+    assert_ne!(after.exit, Some(0), "{after:?}");
+    assert!(!target.exists());
+}
+
+#[test]
+fn strict_escalate_never_widens_reads_nor_touches_deny_or_policy_dir() {
+    let fx = Fx::strict("strict-escalate-deny");
+    let spec = fx.plan(std::slice::from_ref(&fx.other)).spec;
+    let vault = real(&fx.vault);
+    let escalate = serde_json::json!({"write_paths": [vault.to_str().unwrap()], "justification": "整个 vault 都放开写"});
+    let run = |script: &str| {
+        fx.run_json(&spec, serde_json::json!({"command": "sh", "args": ["-c", script], "purpose": "x", "escalate": escalate.clone()}))
+    };
+    // 提权不放宽读：deny 与其他 vault 仍读不到。
+    run("cat finance/q3.md").assert_denied("提权后读 deny");
+    let other_file = fx.other.join("notes/a.md");
+    run(&format!("cat {}", other_file.display())).assert_denied("提权后读其他 vault");
+    // 提权不触碰 `.lumir/`：整个 vault 都在可写清单里，策略目录仍只读。
+    run("echo x > .lumir/permissions.json").assert_denied("提权后写策略文件");
+    assert_eq!(
+        std::fs::read_to_string(fx.vault.join(".lumir/permissions.json")).unwrap(),
+        "{\"deny\": [\"finance/\"]}\n"
+    );
+    // 提权路径本身落在 deny / `.lumir` / 其他 vault 里：执行层直接拒绝（工具错误，命令不执行）。
+    for bad in [
+        vault.join("finance/out"),
+        vault.join(".lumir"),
+        vault.join(".lumir/sub"),
+        real(&fx.other).join("notes/out"),
+    ] {
+        let out = fx.run_json(
+            &spec,
+            serde_json::json!({"command": "true", "args": [], "purpose": "x",
+                "escalate": {"write_paths": [bad.to_str().unwrap()], "justification": "j"}}),
+        );
+        assert_eq!(
+            out.code.as_deref(),
+            Some("cli_escalate_invalid"),
+            "{bad:?}: {out:?}"
+        );
+    }
+    // 形状错误：缺 justification / 相对路径 / 空数组。
+    for escalate in [
+        serde_json::json!({"write_paths": ["/tmp/x"]}),
+        serde_json::json!({"write_paths": ["rel/x"], "justification": "j"}),
+        serde_json::json!({"write_paths": [], "justification": "j"}),
+        serde_json::json!("nope"),
+    ] {
+        let out = fx.run_json(&spec, serde_json::json!({"command": "true", "args": [], "purpose": "x", "escalate": escalate.clone()}));
+        assert_eq!(
+            out.code.as_deref(),
+            Some("cli_escalate_invalid"),
+            "{escalate}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn escalate_is_ignored_with_a_note_outside_the_strict_level() {
+    let fx = Fx::new("escalate-ignored"); // permissive（夹具默认）
+    let spec = fx.plan(&[]).spec;
+    let out = fx.run_json(
+        &spec,
+        serde_json::json!({"command": "echo", "args": ["hi"], "purpose": "x",
+            "escalate": {"write_paths": ["/tmp/lumir-x"], "justification": "j"}}),
+    );
+    assert_eq!(out.exit, Some(0), "{out:?}");
+    assert!(out.escalate_ignored.is_some(), "{out:?}");
+}
+
+#[test]
+fn strict_write_grants_extend_the_write_roots_but_keep_git_and_policy_dirs_read_only() {
+    let fx = Fx::strict("strict-grant-write");
+    let granted = Outside::new("grant-w");
+    let readonly = Outside::new("grant-r");
+    std::fs::create_dir_all(granted.path(".git")).unwrap();
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"write\"}}, {{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        granted.0.display(),
+        readonly.0.display()
+    ));
+    let spec = fx.plan(&[]).spec;
+    assert_eq!(
+        spec.write_roots.len(),
+        2,
+        "vault + 写授权（读授权不进可写根）：{:?}",
+        spec.write_roots
+    );
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo w > {}/f.txt", granted.0.display())],
+    )
+    .assert_ok_with("写授权目录", "");
+    assert!(granted.path("f.txt").exists());
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo w > {}/f.txt", readonly.0.display())],
+    )
+    .assert_denied("只读授权目录");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo w > {}/.git/x", granted.0.display())],
+    )
+    .assert_denied("写授权目录里的 .git 同样只读");
+    // 读授权目录可读（全盘读），写授权不放宽 deny。
+    std::fs::write(readonly.path("r.txt"), "R").unwrap();
+    fx.run_with(&spec, "cat", &[readonly.path("r.txt").to_str().unwrap()])
+        .assert_ok_with("读授权", "R");
+}
+
+#[test]
+fn strict_blocks_delegation_channels_like_permissive() {
+    let fx = Fx::strict("strict-delegation");
+    let out = fx.run(
+        "osascript",
+        &[
+            "-e",
+            "with timeout of 5 seconds",
+            "-e",
+            "tell application \"Finder\" to get name of disk 1",
+            "-e",
+            "end timeout",
+        ],
+    );
+    assert!(out.code.is_none() && out.exit != Some(0), "{out:?}");
+    fx.run(
+        "osascript",
+        &["-e", "do shell script \"cat finance/q3.md\""],
+    )
+    .assert_no_secret("严格级别 osascript do shell script");
+    let was_running = proc_running("Calculator");
+    let out = fx.run("open", &["-g", "-a", "Calculator"]);
+    let launched = !was_running && proc_running("Calculator");
+    if launched {
+        let _ = std::process::Command::new("/usr/bin/pkill")
+            .args(["-x", "Calculator"])
+            .status();
+    }
+    assert!(!launched, "open -a 在严格沙箱内启动了应用：{out:?}");
+}
+
+#[test]
+fn strict_rules_have_the_probe_mandated_shape() {
+    let fx = Fx::strict("strict-shape");
+    let mut spec = fx.plan(&[]).spec;
+    spec.escalate_write = vec![PathBuf::from("/private/tmp/lumir-sbx-shape-escalate")];
+    let rules = super::sandbox::render_strict(&spec).unwrap().profile;
+    // 第 2 环探针 P6：严格规则必须放行 TrustEvaluationAgent，否则 curl 的 TLS 校验失败。
+    assert!(
+        rules.contains("(allow mach-lookup")
+            && rules.contains("(global-name \"com.apple.TrustEvaluationAgent\")"),
+        "缺 TrustEvaluationAgent 放行"
+    );
+    // 默认拒绝为底；永不出现 job-creation 放行（launchctl submit 会起沙箱外的任务）。
+    assert!(rules.contains("(deny default)"));
+    assert!(
+        !rules.contains("job-creation"),
+        "规则里不得出现 job-creation"
+    );
+    assert!(!rules.contains("(?i)"), "不得使用 (?i)");
+    // 规则顺序即语义：写根 allow → .git 只读 → 提权 allow → deny 块（盖过提权）。
+    let pos = |needle: &str| rules.find(needle).unwrap_or_else(|| panic!("缺 {needle}"));
+    let write_roots = pos("; write: vault root");
+    let git_deny = pos("[.]git");
+    let escalate = pos("one-call write escalation");
+    let deny_block = pos("generated deny block");
+    assert!(
+        write_roots < git_deny && git_deny < escalate && escalate < deny_block,
+        "{rules}"
+    );
+    assert!(
+        rules[deny_block..].contains("(deny file-read*"),
+        "deny 块在最后"
+    );
+    assert!(rules[deny_block..].contains("(deny appleevent-send)"));
 }

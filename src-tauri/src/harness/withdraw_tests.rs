@@ -409,14 +409,8 @@ fn withdraw_refuses_while_waiting_for_approval() {
         .acquire_turn(&fixture.scope, &fixture.config)
         .unwrap();
     let (tx, _rx) = std::sync::mpsc::channel();
-    let request = super::approval::ApprovalRequest::new(
-        "vault_patch".into(),
-        None,
-        None,
-        None,
-        None,
-        tx,
-    );
+    let request =
+        super::approval::ApprovalRequest::new("vault_patch".into(), None, None, None, None, tx);
     fixture
         .runtime
         .park_approval(&fixture.scope, request)

@@ -7,7 +7,6 @@ use reqwest::blocking::Client;
 use reqwest::header::{CONTENT_TYPE, LOCATION, RANGE};
 use reqwest::{StatusCode, Url};
 
-
 use super::output::{WebEnvelope, WebErrorCode, WebOperation};
 use super::url::{blocked_host, globally_routable, Origin};
 use crate::harness::permissions::matching_rule;

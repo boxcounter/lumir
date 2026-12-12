@@ -16,8 +16,7 @@ use super::sandbox::{
     canonicalize_lenient, DenyGlob, DenyRead, SandboxError, SandboxLevel, SandboxSpec,
 };
 use crate::policy::{
-    normalize_grant_path, GrantAccess, Policy, PolicyError, SandboxMode, POLICY_DIR_REL,
-    POLICY_REL,
+    normalize_grant_path, GrantAccess, Policy, PolicyError, SandboxMode, POLICY_DIR_REL, POLICY_REL,
 };
 use std::path::{Path, PathBuf};
 
@@ -110,9 +109,10 @@ pub fn build(
         spec.write_roots.push(current.clone());
         for grant in policy.grants() {
             if grant.access == GrantAccess::Write {
-                spec.write_roots.push(canonicalize_lenient(Path::new(&normalize_grant_path(
-                    &grant.path,
-                )))?);
+                spec.write_roots
+                    .push(canonicalize_lenient(Path::new(&normalize_grant_path(
+                        &grant.path,
+                    )))?);
             }
         }
     }

@@ -4899,7 +4899,8 @@ mod tests {
         assert_eq!(
             file_json(&dir)["harness"]["web_access"]["origin_deny"],
             serde_json::from_str::<Value>(
-                &serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["web_access"]["origin_deny"]
+                &serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["web_access"]
+                    ["origin_deny"]
                     .to_string()
             )
             .unwrap()
@@ -5214,13 +5215,19 @@ mod tests {
             &dir,
             serde_json::json!({"base_revision": base_revision, "web_access": {"clear_origins": true}}),
         );
-        assert_eq!(outcome.status, SettingsApplyStatus::Blocked, "{:?}", outcome.errors);
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Blocked,
+            "{:?}",
+            outcome.errors
+        );
         assert_eq!(dir.read(), before, "错形状的 origin_deny 不得被重置或覆盖");
     }
 
     #[test]
     fn web_revision_covers_origin_deny_changes() {
-        for key in ["origin_deny"] {
+        {
+            let key = "origin_deny";
             let dir = TempDir::new("web-revision-permissions");
             dir.write(WEB_BASE);
             let base_revision = revision(&dir);
@@ -5228,7 +5235,9 @@ mod tests {
             changed["harness"]["web_access"][key]
                 .as_array_mut()
                 .unwrap()
-                .push(Value::String("web_fetch(https://external-change.test)".to_string()));
+                .push(Value::String(
+                    "web_fetch(https://external-change.test)".to_string(),
+                ));
             dir.write(&serde_json::to_string(&changed).unwrap());
             let before = dir.read();
             let outcome = apply(
@@ -5356,7 +5365,8 @@ mod tests {
         );
         assert_eq!(
             value["harness"]["web_access"]["origin_deny"],
-            serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["web_access"]["origin_deny"]
+            serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["web_access"]
+                ["origin_deny"]
         );
         let snapshot = &outcome.snapshot;
         assert_eq!(snapshot.web_access.effective.backend, WebBackend::Tavily);

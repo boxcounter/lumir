@@ -915,7 +915,10 @@ fn compact_closes_old_file_and_opens_summary_file() {
 fn sidecar_records_approval_decision() {
     let f = Fixture::new("sidecar-approval");
     f.write("a.md", "old\n");
-    f.write(".lumir/permissions.json", "{\"deny\": [], \"tier\": \"ask\"}\n");
+    f.write(
+        ".lumir/permissions.json",
+        "{\"deny\": [], \"tier\": \"ask\"}\n",
+    );
     let config = mock_config();
     let runtime = Runtime::default();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
@@ -965,9 +968,7 @@ fn sidecar_records_approval_decision() {
         .unwrap()
         .to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, true, None)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, true, None))
         .expect("resolve ok")
         .expect("resolve ok");
     worker.join().unwrap();

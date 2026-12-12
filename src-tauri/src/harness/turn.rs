@@ -743,9 +743,9 @@ fn tool_status_of(output: &ToolOutput) -> &'static str {
     }
     match output.value["code"].as_str() {
         // 被拒绝类（确定性规则 / 审查模型 / 无人值守无人可批）：面板细分为 denied。
-        Some("permission_denied" | "review_denied" | "review_unavailable" | "approval_unavailable") => {
-            "denied"
-        }
+        Some(
+            "permission_denied" | "review_denied" | "review_unavailable" | "approval_unavailable",
+        ) => "denied",
         Some("approval_rejected") => "rejected",
         _ => "error",
     }
@@ -2601,7 +2601,12 @@ fn review_execute<C: RunContext>(
             duration_ms: 0,
         },
     };
-    ctx.persist(review_gate::record_payload(&call.call_id, &call.name, &run, None));
+    ctx.persist(review_gate::record_payload(
+        &call.call_id,
+        &call.name,
+        &run,
+        None,
+    ));
     match run.outcome {
         review::ReviewOutcome::Verdict(verdict) => {
             let trip = ctx.review_breaker().record(verdict.decision);
@@ -2629,7 +2634,8 @@ fn review_execute<C: RunContext>(
                     if let Some(trip) = trip {
                         // 中断本回合（与「停止」同一条收口路径，终态是带错误码的 error 事件）。
                         let message = trip.panel_message();
-                        let _ = ctx.with_session(|s| s.stop_with("harness_review_breaker", &message));
+                        let _ =
+                            ctx.with_session(|s| s.stop_with("harness_review_breaker", &message));
                     }
                     (output, None, Some(note))
                 }
@@ -3744,6 +3750,22 @@ mod tests {
         Runtime,
         crate::test_support::XdgLock,
     ) {
+        bench(name, policy_json, fixture_json, true)
+    }
+
+    /// 交互 / 无人值守共用的夹具（`isolated` 决定 Runtime 种类）。
+    fn bench(
+        name: &str,
+        policy_json: &str,
+        fixture_json: Option<&str>,
+        isolated: bool,
+    ) -> (
+        std::path::PathBuf,
+        VaultScope,
+        HarnessConfig,
+        Runtime,
+        crate::test_support::XdgLock,
+    ) {
         let root = std::env::temp_dir().join(format!(
             "lumir-harness-isolated-{name}-{}",
             std::process::id()
@@ -3774,8 +3796,13 @@ mod tests {
             None => "/nonexistent/fixture.json".to_string(),
         };
         let config = crate::config::test_mock(Some(&fixture_path));
-        let runtime = Runtime::isolated();
-        assert!(runtime.is_isolated(), "测试前提：无人值守运行时实例");
+        let runtime = if isolated {
+            let runtime = Runtime::isolated();
+            assert!(runtime.is_isolated(), "测试前提：无人值守运行时实例");
+            runtime
+        } else {
+            Runtime::default()
+        };
         runtime.acquire_turn(&scope, &config).unwrap();
         (root, scope, config, runtime, xdg)
     }
@@ -3814,7 +3841,15 @@ mod tests {
         let sink = Collect::default();
         let seen = sink.0.clone();
         let mut client = llm::MockClient::from_str(DELETE_SCRIPT, "isolated-ask").unwrap();
-        run_turn_for(&sink, &runtime, &scope, &config, "清理".to_string(), None, &mut client);
+        run_turn_for(
+            &sink,
+            &runtime,
+            &scope,
+            &config,
+            "清理".to_string(),
+            None,
+            &mut client,
+        );
         let output = isolated_tool_output(&runtime, &scope);
         runtime.release_turn(&scope);
 
@@ -3825,10 +3860,16 @@ mod tests {
         );
         assert_eq!(events.last().unwrap()["type"], "done", "{events:?}");
         assert!(
-            events.iter().all(|event| event["type"] != "approval_request"),
+            events
+                .iter()
+                .all(|event| event["type"] != "approval_request"),
             "无人值守没有批准卡"
         );
-        assert_eq!(client.mock_consumed(), 2, "拒绝后运行继续：脚本两条都被弹出");
+        assert_eq!(
+            client.mock_consumed(),
+            2,
+            "拒绝后运行继续：脚本两条都被弹出"
+        );
         assert_eq!(output["code"], "approval_unavailable", "{output}");
         assert!(scope.root.join("a.md").exists(), "被拒的调用没有执行");
         drop(events);
@@ -3844,7 +3885,15 @@ mod tests {
         let sink = Collect::default();
         let seen = sink.0.clone();
         let mut client = llm::MockClient::from_str(DELETE_SCRIPT, "isolated-review-error").unwrap();
-        run_turn_for(&sink, &runtime, &scope, &config, "清理".to_string(), None, &mut client);
+        run_turn_for(
+            &sink,
+            &runtime,
+            &scope,
+            &config,
+            "清理".to_string(),
+            None,
+            &mut client,
+        );
         let output = isolated_tool_output(&runtime, &scope);
         let records: Vec<serde_json::Value> = runtime
             .with_session(&scope, |session| {
@@ -3875,6 +3924,386 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // -----------------------------------------------------------------------
+    // 审查模型接线（change replace-permission-modes-with-review-tiers-dec12 tasks 4.4 / 4.5）
+    // -----------------------------------------------------------------------
+
+    fn review_script(entries: &[&str]) -> String {
+        serde_json::json!({
+            "responses": [],
+            "reviews": entries.iter().map(|text| serde_json::json!({"text": text})).collect::<Vec<_>>(),
+        })
+        .to_string()
+    }
+
+    const ALLOW: &str = r#"{"decision":"allow","rationale":"用户明确要求。"}"#;
+    const DENY: &str = r#"{"decision":"deny","rationale":"用户没有授权删除这个文件。"}"#;
+
+    /// 在工作线程里跑一轮（交互会话），主线程等批准卡出现。返回 join 句柄。
+    fn spawn_turn(
+        sink: &Collect,
+        runtime: &Runtime,
+        scope: &VaultScope,
+        config: &HarnessConfig,
+        text: &str,
+        script: &str,
+    ) -> std::thread::JoinHandle<()> {
+        let (sink, runtime, scope, config) = (
+            Collect(sink.0.clone()),
+            runtime.clone(),
+            scope.clone(),
+            config.clone(),
+        );
+        let text = text.to_string();
+        let mut client = llm::MockClient::from_str(script, "review-wiring").unwrap();
+        std::thread::spawn(move || {
+            run_turn_for(&sink, &runtime, &scope, &config, text, None, &mut client);
+        })
+    }
+
+    /// 发给审查模型的请求**只有**用户消息与待审动作（+ 环境说明）：助手文字、思考与工具输出没有进入口。
+    /// 区分度：三个唯一标记串分别放在用户消息 / 助手文字 / 工具输出里，请求里只许出现第一个；
+    /// 反向必红实测见证据目录（把助手文字并进审查输入后本用例红）。
+    #[test]
+    fn review_request_contains_user_messages_and_the_action_but_no_assistant_or_tool_content() {
+        let (root, scope, config, runtime, _xdg) = bench(
+            "review-input",
+            r#"{"deny": []}"#,
+            Some(&review_script(&[ALLOW])),
+            false,
+        );
+        std::fs::write(scope.root.join("a.md"), "SENTINEL-TOOL-OUTPUT\n").unwrap();
+        let script = r#"{"responses": [
+            {"text": "SENTINEL-ASSISTANT-TEXT 我先读一下文件。",
+             "tool_calls": [{"id": "c1", "name": "vault_read", "arguments": "{\"path\":\"a.md\"}"}]},
+            {"tool_calls": [{"id": "c2", "name": "vault_delete", "arguments": "{\"path\":\"a.md\"}"}]},
+            {"text": "好了。"}
+        ]}"#;
+        let sink = Collect::default();
+        let mut client = llm::MockClient::from_str(script, "review-input").unwrap();
+        run_turn_for(
+            &sink,
+            &runtime,
+            &scope,
+            &config,
+            "SENTINEL-USER 请读一下 a.md，然后把它删掉".to_string(),
+            None,
+            &mut client,
+        );
+        runtime.release_turn(&scope);
+        let requests: Vec<String> = review_gate::CAPTURED_REQUESTS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.contains("SENTINEL-USER"))
+            .cloned()
+            .collect();
+        assert_eq!(requests.len(), 1, "恰好一次审查：{requests:?}");
+        let request = &requests[0];
+        assert!(
+            request.contains("SENTINEL-USER 请读一下 a.md"),
+            "用户消息在场"
+        );
+        assert!(
+            request.contains("vault_delete") && request.contains("a.md"),
+            "待审动作的完整参数在场"
+        );
+        assert!(
+            !request.contains("SENTINEL-ASSISTANT-TEXT"),
+            "助手文字不得进审查输入：{request}"
+        );
+        assert!(
+            !request.contains("SENTINEL-TOOL-OUTPUT"),
+            "工具输出不得进审查输入：{request}"
+        );
+        assert!(!scope.root.join("a.md").exists(), "审查放行后执行");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 压缩后 input 里只剩摘要：审查输入的用户消息改取面板的 user 行；无人值守（cron）的 prompt 不带交互来源标记，
+    /// 同样取面板；两种情形都不会把摘要 / 通知 / 助手行当用户消息。
+    #[test]
+    fn review_user_messages_come_from_panel_rows_after_compaction_and_for_unattended_runs() {
+        let mut session = session::Session::new(
+            std::path::PathBuf::from("/tmp/lumir-review-user-messages"),
+            "sys".into(),
+            Vec::new(),
+            crate::harness::thinking::ThinkingEffort::default(),
+            jsonl::JsonlWriter::at_path(
+                std::path::PathBuf::from("/tmp/lumir-review-user-messages/x.jsonl"),
+                &serde_json::json!({}),
+            ),
+        );
+        let row = |role: &str, text: &str| PanelMessage {
+            role: role.into(),
+            text: Some(text.into()),
+            summary: None,
+            name: None,
+            web_input: None,
+            status: None,
+            reasoning: None,
+            decision: None,
+            review: None,
+            ts: 0,
+        };
+        let texts = |session: &session::Session| -> Vec<String> {
+            review_gate::user_messages_of_session(session)
+                .iter()
+                .map(|m| m.text().to_string())
+                .collect()
+        };
+        // ① 无人值守：prompt 是普通 user 项（没有交互标记），面板有对应 user 行。
+        session.push_input(session::user_item("每晚整理 inbox"));
+        session.push_panel(row("user", "每晚整理 inbox"));
+        session.push_panel(row("assistant", "SENTINEL-ASSISTANT"));
+        session.push_panel(row("notice", "SENTINEL-NOTICE"));
+        assert_eq!(texts(&session), vec!["每晚整理 inbox"]);
+        // ② 交互：带来源标记的 input 项优先（编辑器上下文节被剥掉），面板里的助手 / 通知行不进。
+        let mut session = session::Session::new(
+            std::path::PathBuf::from("/tmp/lumir-review-user-messages"),
+            "sys".into(),
+            Vec::new(),
+            crate::harness::thinking::ThinkingEffort::default(),
+            jsonl::JsonlWriter::at_path(
+                std::path::PathBuf::from("/tmp/lumir-review-user-messages/y.jsonl"),
+                &serde_json::json!({}),
+            ),
+        );
+        let assembled =
+            assemble_user_message("第一句", &block_with_selection("SENTINEL-SELECTION"));
+        assert!(
+            assembled.text.contains("SENTINEL-SELECTION"),
+            "前提：编辑器上下文节确实被装进了 user 项"
+        );
+        let mut item = session::user_item(&assembled.text);
+        item[USER_ORIGIN_FIELD] = serde_json::json!(USER_ORIGIN_INTERACTIVE);
+        session.push_input(item);
+        session.push_panel(row("user", "第一句"));
+        session.push_panel(row("assistant", "SENTINEL-ASSISTANT"));
+        assert_eq!(texts(&session).len(), 1);
+        assert!(texts(&session)[0].starts_with("第一句"));
+        assert!(
+            !texts(&session)[0].contains("SENTINEL-SELECTION"),
+            "{:?}",
+            texts(&session)
+        );
+        // ③ 压缩之后：input 被换成摘要 + 压缩后的新消息；压缩前的用户消息只剩面板里还有。
+        session.replace_input(vec![session::user_item(
+            "（此前会话已压缩为摘要）SENTINEL-SUMMARY",
+        )]);
+        session.push_panel(row("compact", ""));
+        let mut later = session::user_item("压缩后的第二句");
+        later[USER_ORIGIN_FIELD] = serde_json::json!(USER_ORIGIN_INTERACTIVE);
+        session.push_input(later);
+        session.push_panel(row("user", "压缩后的第二句"));
+        assert_eq!(
+            texts(&session),
+            vec!["第一句", "压缩后的第二句"],
+            "压缩前后的用户消息都在，摘要不是用户消息"
+        );
+    }
+
+    /// 同一回合连续 3 次被拒：中断回合，终态是带 `harness_review_breaker` 码的 error，面板说明原因；
+    /// 第三次拒绝之后的往返不再发起。熔断计数不跨回合（下一回合新建计数器）。
+    #[test]
+    fn three_consecutive_review_denials_stop_the_turn_and_the_next_turn_starts_fresh() {
+        let (root, scope, config, runtime, _xdg) = bench(
+            "review-breaker",
+            r#"{"deny": []}"#,
+            Some(&review_script(&[DENY, DENY, DENY, DENY])),
+            false,
+        );
+        for name in ["a.md", "b.md", "c.md", "d.md"] {
+            std::fs::write(scope.root.join(name), "x\n").unwrap();
+        }
+        let call = |id: &str, name: &str| {
+            format!(
+                r#"{{"tool_calls": [{{"id": "{id}", "name": "vault_delete", "arguments": "{{\"path\":\"{name}\"}}"}}]}}"#
+            )
+        };
+        let script = format!(
+            r#"{{"responses": [{}, {}, {}, {}, {{"text": "不该走到这里"}}]}}"#,
+            call("c1", "a.md"),
+            call("c2", "b.md"),
+            call("c3", "c.md"),
+            call("c4", "d.md"),
+        );
+        let sink = Collect::default();
+        let seen = sink.0.clone();
+        let mut client = llm::MockClient::from_str(&script, "review-breaker").unwrap();
+        run_turn_for(
+            &sink,
+            &runtime,
+            &scope,
+            &config,
+            "整理".to_string(),
+            None,
+            &mut client,
+        );
+        let events = seen.lock().unwrap().clone();
+        let error = events
+            .iter()
+            .rfind(|e| e["type"] == "error")
+            .expect("熔断以 error 终态收尾");
+        assert_eq!(error["code"], "harness_review_breaker", "{error}");
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("审查连续拒绝 3 次，已停止"),
+            "{error}"
+        );
+        assert!(events.iter().all(|e| e["type"] != "done"));
+        assert_eq!(client.mock_consumed(), 3, "第三次拒绝后不再发起下一次往返");
+        for name in ["a.md", "b.md", "c.md", "d.md"] {
+            assert!(scope.root.join(name).exists(), "被拒的删除没有执行：{name}");
+        }
+        // 拒绝回送给模型的是「审查未通过：理由。不要换一种方式…带 ask_user…」。
+        let output = isolated_tool_output(&runtime, &scope);
+        assert_eq!(output["code"], "review_denied");
+        let message = output["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("审查未通过：用户没有授权删除这个文件"),
+            "{message}"
+        );
+        assert!(
+            message.contains("不要换一种方式达成同一结果") && message.contains("ask_user"),
+            "{message}"
+        );
+        // 留痕：三条 review 记录（decision deny、带理由与模型）。
+        let records: Vec<serde_json::Value> = runtime
+            .with_session(&scope, |session| {
+                std::fs::read_to_string(session.jsonl().path())
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                    .map(|line| line["payload"].clone())
+                    .filter(|payload| payload["kind"] == "review")
+                    .collect()
+            })
+            .unwrap();
+        assert_eq!(records.len(), 3);
+        assert!(records.iter().all(|r| r["decision"] == "deny"
+            && r["rationale"].as_str().is_some()
+            && r["duration_ms"].is_number()
+            && r["model"].is_string()));
+        assert!(
+            records
+                .iter()
+                .all(|r| r.get("input").is_none() && !r.to_string().contains("整理")),
+            "留痕不写审查输入全文"
+        );
+        runtime.release_turn(&scope);
+
+        // 下一回合：新计数器——再被拒一次不会立刻熔断（第 4 条 deny 是本回合的第 1 次）。
+        runtime.acquire_turn(&scope, &config).unwrap();
+        let sink2 = Collect::default();
+        let seen2 = sink2.0.clone();
+        let script2 = format!(
+            r#"{{"responses": [{}, {{"text": "好吧。"}}]}}"#,
+            call("c5", "d.md")
+        );
+        let mut client2 = llm::MockClient::from_str(&script2, "review-breaker-2").unwrap();
+        run_turn_for(
+            &sink2,
+            &runtime,
+            &scope,
+            &config,
+            "再试一个".to_string(),
+            None,
+            &mut client2,
+        );
+        runtime.release_turn(&scope);
+        let events2 = seen2.lock().unwrap().clone();
+        assert_eq!(events2.last().unwrap()["type"], "done", "{events2:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 审查出错（调用失败 / 输出非法）→ 交互会话转人的批准闸，依据 `review_unavailable`（带成因）；
+    /// 人批准后照常执行，且批准记录没有 remember / persist_rule。出错不计入熔断。
+    #[test]
+    fn review_error_or_invalid_output_hands_over_to_the_human_gate_in_interactive_runs() {
+        for (name, fixture) in [
+            ("failed", serde_json::json!({"responses": [], "reviews": [{"error": {"code": "harness_timeout", "message": "超时"}}]}).to_string()),
+            ("invalid", review_script(&["这不是 JSON"])),
+        ] {
+            let (root, scope, config, runtime, _xdg) =
+                bench(&format!("review-human-{name}"), r#"{"deny": []}"#, Some(&fixture), false);
+            let sink = Collect::default();
+            let script = r#"{"responses": [
+                {"tool_calls": [{"id": "c1", "name": "vault_delete", "arguments": "{\"path\":\"a.md\"}"}]},
+                {"text": "删好了。"}
+            ]}"#;
+            let worker = spawn_turn(&sink, &runtime, &scope, &config, "删掉 a.md", script);
+            let pending = wait_for_web_approval(&runtime, &scope, &config);
+            let json = serde_json::to_value(&pending).unwrap();
+            assert_eq!(
+                json["reason"],
+                serde_json::json!({"kind": "review_unavailable", "cause": "delete"}),
+                "{name}"
+            );
+            assert!(json.get("remember").is_none() && json.get("persist_rule").is_none());
+            assert!(scope.root.join("a.md").exists(), "批准前零副作用");
+            approve_pending(&runtime, &scope, &pending.id);
+            worker.join().unwrap();
+            assert!(!scope.root.join("a.md").exists(), "{name}：人批准后执行");
+            let tool = runtime
+                .snapshot(&scope, &config)
+                .messages
+                .into_iter()
+                .find(|m| m.role == "tool")
+                .unwrap();
+            assert_eq!(tool.decision.as_deref(), Some("approved"));
+            assert!(tool.review.is_none(), "审查没给出结论，工具卡没有审查行");
+            runtime.release_turn(&scope);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    /// `ask_user: true`：直接进人的批准卡（依据 `user_requested`），**不叫审查模型**；审查被拒后模型带它重发，
+    /// 人批准即执行（「人的推翻只对那一个动作的一次重试有效」）。
+    #[test]
+    fn ask_user_goes_straight_to_the_human_and_overrides_one_denied_call() {
+        let (root, scope, config, runtime, _xdg) = bench(
+            "review-ask-user",
+            r#"{"deny": []}"#,
+            Some(&review_script(&[DENY])),
+            false,
+        );
+        let sink = Collect::default();
+        let script = r#"{"responses": [
+            {"tool_calls": [{"id": "c1", "name": "vault_delete", "arguments": "{\"path\":\"a.md\"}"}]},
+            {"tool_calls": [{"id": "c2", "name": "vault_delete", "arguments": "{\"path\":\"a.md\",\"ask_user\":true}"}]},
+            {"text": "好。"}
+        ]}"#;
+        let worker = spawn_turn(&sink, &runtime, &scope, &config, "删掉 a.md", script);
+        let pending = wait_for_web_approval(&runtime, &scope, &config);
+        assert_eq!(
+            serde_json::to_value(&pending).unwrap()["reason"],
+            serde_json::json!({"kind": "user_requested"})
+        );
+        assert!(scope.root.join("a.md").exists());
+        approve_pending(&runtime, &scope, &pending.id);
+        worker.join().unwrap();
+        runtime.release_turn(&scope);
+        assert!(!scope.root.join("a.md").exists(), "人批准后执行");
+        let rows: Vec<_> = runtime
+            .snapshot(&scope, &config)
+            .messages
+            .into_iter()
+            .filter(|m| m.role == "tool")
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].status.as_deref(), Some("denied"));
+        assert_eq!(
+            rows[0].review.as_ref().map(|r| r.decision.as_str()),
+            Some("deny")
+        );
+        assert_eq!(rows[1].decision.as_deref(), Some("approved"));
+        assert!(rows[1].review.is_none(), "ask_user 的调用没有经过审查模型");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// 无人值守槽 + `review` 档 + 审查放行：照常执行（审查模型在无人值守下仍代批），审查结论上工具卡。
     #[test]
     fn unattended_review_allow_executes_and_marks_the_tool_row() {
@@ -3884,12 +4313,23 @@ mod tests {
         let sink = Collect::default();
         let seen = sink.0.clone();
         let mut client = llm::MockClient::from_str(DELETE_SCRIPT, "isolated-review-allow").unwrap();
-        run_turn_for(&sink, &runtime, &scope, &config, "清理 a.md".to_string(), None, &mut client);
+        run_turn_for(
+            &sink,
+            &runtime,
+            &scope,
+            &config,
+            "清理 a.md".to_string(),
+            None,
+            &mut client,
+        );
         let rows = runtime.snapshot(&scope, &config).messages;
         runtime.release_turn(&scope);
         let events = seen.lock().unwrap();
         assert_eq!(events.last().unwrap()["type"], "done", "{events:?}");
-        assert!(!scope.root.join("a.md").exists(), "审查放行后执行（进废纸篓）");
+        assert!(
+            !scope.root.join("a.md").exists(),
+            "审查放行后执行（进废纸篓）"
+        );
         let tool = rows.iter().find(|m| m.role == "tool").unwrap();
         assert_eq!(tool.status.as_deref(), Some("done"));
         let note = tool.review.as_ref().expect("工具行带审查结论");
@@ -6178,7 +6618,8 @@ mod tests {
             std::fs::create_dir_all(fixture.root.join("finance")).unwrap();
             std::fs::write(fixture.root.join("finance/q3.md"), "SECRET-Q3-BODY\n").unwrap();
             set_tier(&fixture.root, mode);
-            let initial = std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap();
+            let initial =
+                std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap();
             let config = fixture.config.clone();
             let runtime = Runtime::default();
             runtime.acquire_turn(&fixture.scope, &config).unwrap();

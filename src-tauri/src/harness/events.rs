@@ -188,7 +188,9 @@ pub fn approval_request_with_purpose(
     purpose: Option<&str>,
     reason: Option<&super::permissions::DecisionReason>,
 ) -> serde_json::Value {
-    approval_request_full(id, tool, diff, argv, purpose, reason, None, None, None, None, None)
+    approval_request_full(
+        id, tool, diff, argv, purpose, reason, None, None, None, None, None,
+    )
 }
 
 /// 完整形态：在既有展示字段之外带**发起者**（change add-harness-subagents design §8.3）与

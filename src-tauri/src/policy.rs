@@ -1362,7 +1362,11 @@ pub fn plan_update(current: &Policy, request: &UpdateRequest) -> Result<UpdatePl
     // 命令规则：按模式原文判重 / 判存在（同一模式的结论要改就先移除再新增，分两次调用）。
     let mut removed_rules = Vec::new();
     for pattern in &request.remove_command {
-        match current.commands.iter().find(|rule| &rule.pattern == pattern) {
+        match current
+            .commands
+            .iter()
+            .find(|rule| &rule.pattern == pattern)
+        {
             Some(rule) => removed_rules.push(rule.clone()),
             None => {
                 return Err(UpdateError::invalid(format!(
@@ -1593,12 +1597,18 @@ mod tests {
             (r#"{"tier": "Review"}"#, "tier 取值 Review 非法"),
             (r#"{"commands": {}}"#, "commands 必须是对象数组"),
             (r#"{"commands": ["git push"]}"#, "commands[0] 不是对象"),
-            (r#"{"commands": [{"pattern": "git push *"}]}"#, "decision 必须是字符串"),
+            (
+                r#"{"commands": [{"pattern": "git push *"}]}"#,
+                "decision 必须是字符串",
+            ),
             (
                 r#"{"commands": [{"pattern": "git push *", "decision": "ask"}]}"#,
                 "decision 取值 ask 非法",
             ),
-            (r#"{"commands": [{"pattern": "", "decision": "review"}]}"#, "pattern 为空"),
+            (
+                r#"{"commands": [{"pattern": "", "decision": "review"}]}"#,
+                "pattern 为空",
+            ),
             (
                 r#"{"commands": [{"pattern": "a\nb", "decision": "review"}]}"#,
                 "不能含换行",
@@ -1609,8 +1619,14 @@ mod tests {
             ),
             (r#"{"review_guidance": []}"#, "review_guidance 必须是对象"),
             (r#"{"review_guidance": {"warn": []}}"#, "未知字段 warn"),
-            (r#"{"review_guidance": {"allow": "x"}}"#, "allow 必须是字符串数组"),
-            (r#"{"review_guidance": {"block": [1]}}"#, "block[0] 不是字符串"),
+            (
+                r#"{"review_guidance": {"allow": "x"}}"#,
+                "allow 必须是字符串数组",
+            ),
+            (
+                r#"{"review_guidance": {"block": [1]}}"#,
+                "block[0] 不是字符串",
+            ),
             (r#"{"deny": "finance/"}"#, "deny 必须是字符串数组"),
             (r#"{"deny": {"a": 1}}"#, "deny 必须是字符串数组"),
             (r#"{"deny": [1]}"#, "deny[0] 不是字符串"),
@@ -1997,7 +2013,10 @@ mod tests {
         );
         assert_eq!(plan.after.tier(), Tier::Full);
         assert_eq!(plan.after.sandbox_mode(), SandboxMode::Permissive);
-        assert_eq!(plan.after.commands(), &[rule("wh write *", CommandDecision::Review)]);
+        assert_eq!(
+            plan.after.commands(),
+            &[rule("wh write *", CommandDecision::Review)]
+        );
         assert_eq!(
             plan.remove_command,
             vec![rule("git push *", CommandDecision::Allow)],
@@ -2009,13 +2028,19 @@ mod tests {
             reason: "r".into(),
             ..Default::default()
         };
-        assert!(plan_update(&current, &noop_tier).unwrap_err().message.contains("已经是 ask"));
+        assert!(plan_update(&current, &noop_tier)
+            .unwrap_err()
+            .message
+            .contains("已经是 ask"));
         let noop_sandbox = UpdateRequest {
             set_sandbox: Some(SandboxMode::Strict),
             reason: "r".into(),
             ..Default::default()
         };
-        assert!(plan_update(&current, &noop_sandbox).is_err(), "缺省已是 strict");
+        assert!(
+            plan_update(&current, &noop_sandbox).is_err(),
+            "缺省已是 strict"
+        );
         for request in [
             UpdateRequest {
                 remove_command: vec!["nope *".into()],
@@ -2028,7 +2053,10 @@ mod tests {
                 ..Default::default()
             },
             UpdateRequest {
-                add_command: vec![rule("x *", CommandDecision::Review), rule("x *", CommandDecision::Forbid)],
+                add_command: vec![
+                    rule("x *", CommandDecision::Review),
+                    rule("x *", CommandDecision::Forbid),
+                ],
                 reason: "r".into(),
                 ..Default::default()
             },
@@ -2046,7 +2074,10 @@ mod tests {
         assert_eq!(created.tier(), Tier::Ask);
         assert_eq!(created.sandbox_mode(), SandboxMode::Strict, "没动沙箱级别");
         // 沙箱 off 只能经这条用户通道设置；其余字段原样保留。
-        set(&root, r#"{"deny": ["f/"], "commands": [{"pattern": "x", "decision": "review"}]}"#);
+        set(
+            &root,
+            r#"{"deny": ["f/"], "commands": [{"pattern": "x", "decision": "review"}]}"#,
+        );
         write_user_setting(&root, None, Some(SandboxMode::Off)).unwrap();
         let updated = Policy::load(&root).unwrap();
         assert_eq!(updated.sandbox_mode(), SandboxMode::Off);

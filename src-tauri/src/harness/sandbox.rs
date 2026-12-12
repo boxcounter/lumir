@@ -492,7 +492,8 @@ pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> 
         ));
     }
     // `.git` 只读：只对 vault 根与写授权（不含临时目录）生效，任意深度；大小写不敏感（APFS）。
-    profile.push_str("\n; .git is read-only under every writable project root (Codex precedent).\n");
+    profile
+        .push_str("\n; .git is read-only under every writable project root (Codex precedent).\n");
     for root in &spec.write_roots {
         let key = pool.key("WRITE_ROOT", canonicalize_lenient(root)?);
         profile.push_str(&format!(
