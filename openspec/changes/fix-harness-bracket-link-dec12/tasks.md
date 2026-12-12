@@ -1,0 +1,51 @@
+# Tasks: fix-harness-bracket-link-dec12
+
+证据目录（git 外，worktree 内）：`.local/missions/fix-harness-bracket-link-dec12/`——worktree 清理前须由编排方复制到主仓 `.local/missions/` 下（REVIEW.md「证据只在终端跑过」条）。
+
+## 1. 合同
+
+- [x] 1.1 根因复核：lezer 探针（`probe-tree.mts`，证据目录）实测 `[甲 https://… 乙]` / `[https://…]` / `[https://…][r]` 的节点是 `Link > LinkMark, URL, LinkMark(, LinkLabel)`，
+  `[https://a](https://b)` 有两个 `URL` 子节点，`![https://…]` 是 `Image > LinkMark"![", URL, LinkMark`；面板 `Link` 分支 `getChild("URL")` 取第一个，
+  且 `URL` 子节点一律被跳过（修复前读数：`[甲 U 乙]` → `<a href=U>甲  乙</a>`，`[U]` → 空文本锚，`[U](T)` → `<a href=U>` 空文本，`[甲]` / `[x]()` → `href=""` 的死锚）。
+- [x] 1.2 复用判断：`inlineTargetOf` 是只依赖 `SyntaxNode` 与取原文回调的纯函数，面板解析器与编辑器对 `Link` / `Image` / `LinkMark` / `URL` 节点形状同源，
+  `harness-panel.ts` 已依赖 `./preview/*`——直接复用，不另写判据（单一真源）。理由与对照证据见 proposal Why 与 4.3。
+- [x] 1.3 合同：ADDED「harness 面板里的方括号文本不构成链接」（输入分布：内容 × 后缀 × 外层强调 × 块上下文；标准链接目标取 `(` 之后；图片同一判据）。
+  living「对话面板」requirement 与本条相容，不 MODIFIED。
+
+## 2. 实现
+
+- [x] 2.1 `src/harness-panel.ts`：引入 `inlineTargetOf`（包一层 `inlineTargetIn`），`Link` 分支按它分流：标准链接取 `target.url` 作 href、显示文本只渲染 `[` 与 `]` 之间（`renderLinkLabel`）；
+  否则 `renderBracketText`（`LinkMark` / `LinkLabel` / `LinkTitle` 按正文，URL 走 `appendLiteralUrl`，其余子节点照常渲染，路径上下文透传）。
+- [x] 2.2 `Image` 分支：无 `(target)` 的 `![S]` 走 `renderBracketText`；标准图片仍按转义原文展示（隐私口径不变）。`URL` 分支：`Link` / `Autolink` / `Image` 的直接子节点由宿主分支处理，其余（含强调里的）走 `appendLiteralUrl`。
+- [x] 2.3 锚内不嵌锚：`renderInlineChildren` / `renderInlineNode` 新增 `inAnchor` 参数，标准链接显示文本里的 URL、角括号自动链接、强调内 URL 只落文本；`Autolink` 分支抽出。
+- [x] 2.4 回扫既有场景（openspec-workflow「回扫既有场景」条）：`scripts/acceptance/scenarios/152-harness-transcript-link-and-time.md`、`tests/visual/scenes/{m460-harness-transcript-link-and-time,m634-harness-block-fullscreen,
+  activatable-link-menu-dec11,fix-activatable-deviations-dec12,activatable-census}.spec.ts` 与 `tests/visual/fixtures/activatable-census/harness-*.md`、`tests/unit/harness-transcript-render.test.ts` 的面板输入只有裸 URL、`[文字](url)`、路径、
+  `<url>`，没有方括号文本 / `![…]` 写法，期望无需改。（视觉基线像素：未改 `src/style.css`、`src/preview/**`、视觉 scene，且上述输入的 DOM 逐节点不变，不触发本地 visual 档，见 4.4。）
+
+## 3. 测试与反向必红
+
+- [x] 3.1 属性测试 `tests/unit/harness-bracket-link.test.ts`（12 条）：方括号文本 内容 10 × 后缀 6 × 强调 4 × 块 5 = 1200 用例、`![S]` 同分布 1200 用例（模型法：控制文档占位符 + 按构造给出的期望，不引用被测渲染器）；
+  标准链接 9 种写法 × 强调 4 × 块 5 = 180 用例 + 无嵌套锚 / 非空 href 的绝对判据；标准图片 5 种写法；引用点 + 定义行、wikilink 形态、空目标 `[x]()`、路径候选同口径；
+  生成器自检（含 URL 的内容在 `[S]` / `![S]` 下 URL 确挂在 `Link` / `Image` 之下，缺陷输入域）；与编辑器同判据对照（`standardLinkParts` / `standardImageTarget` 判标准 ⇔ 面板按标准形态渲染，含 `( x )`、`(<x>)`、带 title、`()`、`( )`、不相接、未闭合、转义等 13 种后缀 × 嵌套外括号）。
+- [x] 3.2 反向必红（读数；日志在证据目录 `final-*.log` / `reverse-red-unit-*.log`）：
+  - 面板还原到修复前（`git show origin/master:src/harness-panel.ts`）→ `pass 2 / fail 10`：方括号文本 `共 1200 条违例 / 1200 个用例`、标准链接 `共 120 条 / 180`、`![S]` `共 1080 条 / 1200`，
+    其余绝对判据 / 引用点 / wikilink / 空目标 / 路径 / 编辑器对照均红；仅「标准图片照旧」一条保持绿（该行为未变，对照成立）。
+  - `inlineTargetIn` 换成旧判据（有 `URL` 子节点 + 至少两个 `LinkMark`）→ `pass 5 / fail 7`：方括号文本 `共 840 / 1200`（恰为含 URL 且非角括号的 7 类内容 × 全部组合）、标准链接 `共 80 / 180`、`![S]` `共 840 / 1200`、编辑器对照红。
+  - `Image` 分支恒按转义原文 → 只有 `![S]` 那一条红（`共 1080 / 1200`，`pass 10 / fail 1`）。
+  - 标准链接显示文本里的 URL 仍产锚 → 标准链接两条红（`共 80 / 180`，`pass 9 / fail 2`）。
+  - 方括号文本丢掉 `LinkMark` / `LinkLabel`（方括号不可见）→ `pass 4 / fail 7`（方括号文本 `共 1200 / 1200`）。
+  - 标准链接 href 取标签里的第一个 URL → `pass 9 / fail 2`（`共 80 / 180`）。
+  - 全部恢复后 `pass 12 / fail 0`（`final-green-unit.log`；每次变异前后 `diff` 核对源文件与变异前逐字一致）。
+  测试自身缺陷登记（不计产品 FAIL）：生成器首版 `_斜 URL_` 的 `_` 被 GFM 并进 URL，内容改为 `_斜 URL 尾_`；替身首版缺 `childElementCount`，表格 cell 用例判「占位符不恰出现一次」，补齐后重跑。
+
+## 4. 验收场景与门禁
+
+- [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/152b-harness-bracket-link-dec12.md` + mock fixture `harness-mock-bracket-link.json`（合成内容，`example.invalid`）；
+  `coverage.mjs --write` 重生成 `COVERAGE.md`，`run.mjs --check` 静态校验 `CHECK PASS 152b-harness-bracket-link-dec12`。**未真机跑**（由编排方安排；断言形态沿用场景 152 的 AX 形态，见场景头注记）。
+- [ ] 4.2 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过。
+- [ ] 4.3 `scripts/gate.sh quick`：`GATE RESULT` 原文行与退出码见本节末尾记录。
+- [x] 4.4 视觉档：未触发。`src/style.css`、`src/preview/**`、`tests/visual/scenes/**` 零改动（AGENTS.md「视觉门禁分层」的触发面），既有 harness 视觉场景的面板输入逐一回扫（2.4）不含方括号文本，`Link` 标准形态 / 裸 URL / 路径的 DOM 与修复前逐节点相同。
+
+## 5. 收尾
+
+- [ ] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写。
