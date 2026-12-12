@@ -2,7 +2,7 @@
 
 ## 1. 失败测试先行（修前必须红）
 
-- [ ] 1.1 新增视觉场景 `tests/visual/scenes/link-menu-identity-dec12.spec.ts`，挂进 `tests/visual/playwright.config.ts` 的 webkit-realua `testMatch`：两个 pane 打开同一文件、菜单开着时点另一 pane 同位置链接；菜单开着时程序化改文档后点原位置链接；对照组：同 pane 同链接、文档未改动，再点仍关闭。修前 chromium 与 webkit-realua 两个引擎前两条都红（读数落 `.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/`）。
+- [ ] 1.1 新增视觉场景 `tests/visual/scenes/link-menu-identity-dec12.spec.ts`，挂进 `tests/visual/playwright.config.ts` 的 webkit-realua `testMatch`：两个 pane 各开一份文件（链接落在各自文档的同一显示文本区间；产品不允许同一文件在两个 pane 里同时打开，所以没法按字面造「同文件双 pane」）、菜单开着时点另一 pane 的链接；菜单开着时程序化改文档后点原位置链接；对照组：同 pane 同链接、文档未改动，再点仍关闭。修前 chromium 与 webkit-realua 两个引擎前两条都红（读数落 `.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/`）。
 - [ ] 1.2 `tests/unit/activatable-registry.test.ts` 增加反向用例（修前红）：别名赋值、`attributeStyleMap.set`、`index.html` 三种旁路；偏离跟踪指针不存在、CI 上非空清单、清单为空不触发。
 - [ ] 1.3 修前红读数落盘并提交测试。
 
