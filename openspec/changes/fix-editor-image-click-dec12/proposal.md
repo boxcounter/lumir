@@ -48,19 +48,23 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `fix-editor-image-click-dec12`，未合并）：红测试 `8128053c`、实现 `3e833cfa`、文档与回扫 `6ebace1a` | 本表末「分支 tip」 |
+| implemented | 是（合并 `13b049e5`；分支 `fix-editor-image-click-dec12`） | 红测试 `8128053c`、实现 `3e833cfa`、文档与回扫 `6ebace1a` |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（实现 tip `6ebace1a`；其后只改 tasks / proposal / backlog 文档） | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-editor-image-click-dec12/10-gate-quick.log`）；visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`11-gate-visual.log`，`GATE PASS visual-regression 2882s`，Playwright 2949 passed / 14 skipped） |
-| native PASS | 否：真机场景 `222g-editor-image-click-lightbox-dec12` 已写、未跑（本 mission 不操作真机） | `scripts/acceptance/scenarios/222g-editor-image-click-lightbox-dec12.md` |
+| native PASS | 是：222g（新，含 editorWitness）+ 222 / 127 / 135 / 148 5/5 PASS（`0f50cf0e`） | `.local/acceptance/2026-12-12/image-click/` 5 场景 status.txt = PASS |
 | archived | 否：待归档 | 无 |
 
 ### 五要件（归档前）
 
 1. **方案已批准**：节点 1 = Alex 2026-12-12「采纳 B。」；实现期没有静默扩 scope（⌘⏎ 键盘放大按 Non-goals 不做，作为已知缺口记入 design 第 7 节）。
-2. **独立 reviewer**：r1 changes-requested（`.local/reviews/dogfood-dec11/review-image-click-r1.md`，对 `f5a310ce`，代码面无 P1 / P2；P2-1 兄弟 requirement 旧表述 + 6 条 P3），返修见 tasks 第 8 节；r1-delta 待编排方指派（本 mission 作者不自评）。
+2. **独立 reviewer**：r1 changes-requested（`.local/reviews/dogfood-dec11/review-image-click-r1.md`，对 `f5a310ce`，代码面无 P1 / P2；P2-1 兄弟 requirement 旧表述 + 6 条 P3），返修见 tasks 第 8 节；r1-delta clean（`.local/reviews/dogfood-dec11/review-image-click-r1-delta.md`，绑 `0f50cf0e`；`660ead6e` 只是按 nit 改 Migration 一句）。
 3. **tasks**：除 7.x 外全勾；7.x 见 tasks.md 逐条读数。
 4. **门禁与真机证据**：machine 见上表；native 未跑（上表）。动过视觉相关代码（`src/preview/theme.ts`）已跑本地像素层 `gate.sh visual` 全绿，基线零变化。
 5. **规格对账（归档前读数）**：`scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 3 份 delta，5 条 MODIFIED，无静默丢段）；`validate --all --strict` 34 项全过；归档跟踪队列有且仅有一条条目。
+
+### 节点 2 告知项（不阻塞）
+
+双击首击大图闪现、快速重按被识别成双击两条边界，已在 `.local/reviews/dogfood-dec11/pending-for-alex.md`，待 Alex 手感裁决。delta 用 REMOVED + ADDED（attachment-display），REMOVED 不做逐段对账，评审已人工逐条核对旧 5 个 scenario。
 
 ### r1 返修后的读数（tip 见最终回复）
 
