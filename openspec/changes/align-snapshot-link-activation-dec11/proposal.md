@@ -37,14 +37,28 @@
 1. 快照里的图片单击打开放大遮罩（ADR「只读面普通点击执行主动作」的推论，放大层叠在全屏层之上）。备选：快照里的图片不可激活、不显示手形（与现在一样不响应，只是外观如实）。推荐前者。
 2. 在快照里点内部链接会先收起全屏再跳转；点外链只弹菜单、遮罩不收。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+
+### 状态分列
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 impl-align-snapshot-link-activation-dec11，待评审与合并；折行分支未合并，整档 visual 待其后） | commit 见分支 tip |
-| released | 否 | 〔待实现〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现〕 |
-| archived | 否：待归档 | 〔待实现〕 |
+| implemented | 是（分支 `impl-align-snapshot-link-activation-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta2 clean（代码 / 测试）绑 `dcbd879d` |
+| released | 否：本批不打包（dogfood 批次，发布另起） | — |
+| machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-align-snapshot-link-activation-dec11/gate-visual-lead.log`，跑在 `dcbd879d`） |
+| native PASS | 是：40l（含窗口失活）PASS + 40l/40/223/227/12m PASS | `.local/acceptance/2026-12-12/align-2-r3/40l-snapshot-links-dec11/status.txt` = PASS；`align-2/`、`align-2-r2/`（40l/40/223/227/12m） |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex「同意。」（ADR 0010 链批量裁决）+ 补充点「快照里图片单击打开大图」同意，记录于 proposal「节点 1」节。实现期 lead 代裁：窗口失活不关遮罩、6.8 测试时序、40l 证据（`.local/reviews/dogfood-dec11/decision-log.md` 05:10 / 07:05 / 08:00）。实现期无静默扩 scope——diff 只含快照可激活元素（`src/snapshot-activation.ts`）、表格 / harness 块全屏的委托监听、`m240-table-fullscreen-links` / `m634` 场景、40l 真机场景，与「What Changes / Non-goals」一致（独立评审 r1→r1-delta2 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-align-2-r1.md`）→ r1-delta needs-fix（合并丢 testMatch，`-r1-delta.md`）→ r1-delta2（代码 / 测试 clean，`-r1-delta2.md`）。r1-delta2 唯一 P2（40l 证据）由 `dcbd879d` 补四项判据并真机 PASS，lead 08:00 核对判关闭。
+3. **tasks 完成**：tasks.md 全勾（4.2 真机 40l PASS、5.1 基线零变化、6.2 整档 visual 17/17、6.3 归档顺序核对、6.4 节点 2 记录已填）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线零变化（新增视觉断言全为结构 / 几何 / 计算属性断言，无像素基线）。
+5. **规格对账（归档前读数）**：harness 1 条 MODIFIED、editor-live-preview 1 条 MODIFIED（editor-live-preview MODIFIED 以 `fix-fullscreen-scroll-origin-dec11` 与 `propose-table-fullscreen-wrap-dec11` 终稿为底稿）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。本 change 是 ADR 0010 对齐链第 2 环：下一环 `add-activatable-registry-gate-dec11` 排在本环之后。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
