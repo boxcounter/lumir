@@ -47,4 +47,20 @@
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（r1 返修后，归档前读数，tip 50121d90） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped，含 `activatable-census` 36 条（两引擎）全 ✓。反向必红：单测 24 条（评审的 11 种造法 M0–M11 + 旁路五形态 + 克隆点 + 手势表推导 + 偏离清单）、场景内 7 条常驻变异用例（含命中无手形登记、`:hover` 幽灵）、源码级变异 `fix-mutations.log` / `fix-mutations-2.log` 与首轮 `mutation-readings.log`（首轮 (a) 的假绿与重做见 `readings.md`）。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`。独立 reviewer 复审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
 | native PASS | 不适用 | 本环只加机器判据；WKWebView 原生光标不在判定面内，归第 1 环真机探针与 Alex 手感验收；普查的 WebKit 分支是 Playwright webkit（真机同款 UA），不是真机 |
-| archived | 否：待归档（依赖 `fix-activatable-deviations-dec12` 先于它归档；链序见编排方） | 〔待归档〕 |
+| archived | 否：待归档（依赖 `fix-activatable-deviations-dec12` 先于它归档；链序见编排方） | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11「同意。」「原则要强制执行。」（ADR 0010 链批量裁决，补充点取推荐项），记录于 proposal「节点 1」节。
+2. **独立 reviewer**：registry r1 changes-requested（`.local/reviews/dogfood-dec11/review-align-3-r1.md`，绑 `0a16357a`；lead 裁定选 A 先修违规）→ r1-delta clean（`.local/reviews/dogfood-dec11/review-align-3-r1-delta.md`，绑 `f356b00e`，两个 change 都 clean）。
+3. **tasks 完成**：tasks.md 全勾（5.1–5.10 r1 返修逐项；4.3 节点 2 记录已填）。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS（不适用）两行。基线零变化。
+5. **规格对账（归档前读数）**：activatable-elements 1 条 ADDED；`validate --all --strict` PASS；`docs-check.sh` PASS；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列有唯一条目。本 change 是 ADR 0010 链第 3 环，依赖 `fix-activatable-deviations-dec12` 先归档（期望值由修复后行为推导）。
+
+### 送裁告知项（行为裁决未决，不阻塞归档）
+
+DEVIATIONS 里「编辑器图片单击」一条，跟踪 `.local/reviews/dogfood-dec11/pending-for-alex.md`，待 Alex 裁决。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
