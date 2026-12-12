@@ -10,6 +10,7 @@
 - [ ] 1.1 沙箱端口与 macOS Seatbelt 适配；其他平台适配返回 `cli_sandbox_unavailable`；`cfg(test)` 直通适配并断言 release 构建不可达
 - [ ] 1.2 规则生成：当前 vault deny、其他已登记 vault 根、被授权 vault 的 deny、策略目录只读、委托通道拦截；路径一律经 `-D` 传入
 - [ ] 1.3 `tools.rs:1553` spawn 点改经 `sandbox-exec`；cwd / env / PATH 注入 / 进程组 / 超时不变（既有单测全绿）
+- [ ] 1.2a deny 路径各级祖先目录（至 vault 根）的改名 / 删除拒绝；逃逸用例：`mv` 与 `rm -r` 祖先目录（来自第 1 环评审 r1 P1-1）
 - [ ] 1.4 规则生成或启动失败时返回 `cli_sandbox_unavailable`，不执行命令
 - [ ] 1.5a 策略文件 `sandbox` 字段（`permissive` / `off`）；`off` 时不经沙箱 spawn；常驻提示与工具卡「无沙箱」标记（copy-data 中英文）；`permissions_update` 拒绝 `off`
 - [ ] 1.5 仓库根新增 `NOTICE`，保留 Codex 基础策略的署名与 Apache-2.0 声明

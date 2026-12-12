@@ -19,12 +19,15 @@
 (deny file-read* (subpath (param "OTHER_VAULT_0")))
 ; 3. 被授权 vault 自己的 deny
 (deny file-read* (subpath (param "GRANTED_DENY_0")))
+; 3b. deny 路径的各级祖先目录不可改名、不可删除（防「移动祖先目录」绕过，第 1 环评审 r1 P1-1 的同类缺口）
+(deny file-write-unlink file-write-rename? (literal (param "DENY_ANCESTOR_0")))
 ; 4. 策略目录只读
 (deny file-write* (subpath (param "POLICY_DIR_0")))
 ; 5. 委托执行通道（以探针结论为准，见第 4 节）
 (deny appleevent-send)
 ```
 
+- 祖先目录保护的确切操作名（rename / unlink 在 SBPL 里的写法）实现时以实测为准，并补「`mv` 祖先目录」与「`rm -r` 祖先目录」两条逃逸用例。
 - 以上只是示意，确切写法以探针为准：Seatbelt 规则语言没有官方文档，「后写的规则是否覆盖先写的」「regex 是否支持大小写不敏感」「`subpath` 是否在解析符号链接后匹配」都要实测（第 4 节探针 P1–P3）。
 - 路径经 `-D` 参数传入，不拼进规则文本，避免路径里的引号或括号改变规则结构。
 - 第 3 环加入「严格」级别（「默认拒绝」底座，以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿）并改为缺省；本环的规则届时作为「宽松」级别继续使用。级别与审批档位相互独立（ADR 0011 第 4、5 节）。
