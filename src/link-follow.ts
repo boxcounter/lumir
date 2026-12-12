@@ -24,7 +24,8 @@ import {
   openExternalUrl,
   wikilinkCreate,
 } from "./ipc";
-import { literalLinkAt, standardLinkAt } from "./preview/links";
+import { imageRefAt, literalLinkAt, standardLinkAt } from "./preview/links";
+import { openImageAt } from "./preview/image-activation";
 import { pointerClickOutcome } from "./pointer-gesture";
 import { focusPreservingReadingPosition } from "./scroll-position-view";
 import type { LinkMenuHandle, LinkMenuRect, LinkOpenKind } from "./link-menu";
@@ -418,10 +419,20 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
 
   /** 键位路径（⌘⏎ / link.follow）：判定 + 跟随。change unify-document-navigation-dec06 起
    *  与 ⌘-点击同义——应用内笔记打开到**新标签**（不再让键盘与鼠标落点相反）；外链 / 资产 /
-   *  锚点的语义不变。不在链接上无操作（不假装有反馈）。 */
+   *  锚点的语义不变。
+   *
+   *  图片（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳）：光标处不是链接、而是一条已渲染出终态
+   *  `<img>` 的图片引用（起点或内部）时打开它的大图——与单击同一个查看句柄、同一图像源（openImageAt）。次序是
+   *  **链接先于图片**：套在链接里的图片在 linkTargetAt 里就判到外层链接（links.ts 的 linkOfNode 不在图片节点处停），
+   *  键鼠一致取外层链接。都不是则无操作（不假装有反馈）。 */
   function followAt(pos: number): void {
     const target = linkTargetAt(pos);
-    if (target !== null) followLink(target, "new");
+    if (target !== null) {
+      followLink(target, "new");
+      return;
+    }
+    const image = imageRefAt(editor.view.state, pos);
+    if (image !== null) openImageAt(editor.view, image);
   }
 
   // ── 链接菜单（change align-link-activation-dec11；ADR 0010 裁决点 1）──────────────────

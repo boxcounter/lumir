@@ -50,7 +50,6 @@
 - `#probe` **窗口拖拽在本机当前环境不生效**（2026-12-07，change `fix-dsh-driver-drag-fidelity-dec07` 诊断；四条候选假设与「DSH CUA helper 拦截」假设已证伪且读数落盘；**Safari 对照未落盘、产品侧未排除**——见 `openspec/changes/archive/2026-12-07-fix-dsh-driver-drag-fidelity-dec07/design.md`）→ 下一动作：在窗口拖拽可用的环境复跑场景 39 确认断言仍有效（KimiCU 2026-12-06 PASS）、补做 Safari 原生标题栏对照并落盘读数，并查本机环境差异（注入进程的辅助功能 / 输入监控授权、Stage Manager、HID 卡键）；证据 `.local/acceptance/2026-12-07-dsh-drag-probe/`。
 ## 承接残项（长期口径 + 未闭合尾巴）
 - **多标签会话恢复观测缺口**：启动日志 `session_restored{count}` 未实现（`src-tauri/src/logging.rs` 白名单没有、`src/vault-switcher.ts` 不发）；下一动作：恢复结束时发 `log_event` 并扩白名单。
-- **图片行显露口径**：Alex 裁 A = 维持现状；「图片行是否与链接 / 分隔线同口径」将来单独立项，落点 `src/preview/livePreview.ts` Image 分支 + `editor-live-preview` spec 覆盖集。
 - **describe-config 面板**：Alex 裁「中期另立项」；照 `describe-bindings` 做「每键生效值 / 出厂值 / 改法」，config 参考文档已由 M247 落地 `docs/specs/config-reference.md`。
 - **`vault-open-ignore-set` 未完成项**（M327）：7.2 / 9.3①②⑤ 真机反向验证、10.4 visual 门禁、8.3 残余档复采；下一动作：并成一个小验收 mission。
 - **UX 重做批（攒批）**：demo 探针栏去留、宽表横向溢出裁切是否预期、Emacs 档 3 与全产品键位、会话名钮可发现性；下一动作：随 UX 重做会话一起做。
