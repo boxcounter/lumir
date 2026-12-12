@@ -255,6 +255,16 @@ test("标准链接标签里的 URL 也不入选（祖先链上有 `Link`）", ()
   assert.ok(literalLinkAt(stateOf(doc), doc.indexOf("https://example.invalid/bare")), "正观测");
 });
 
+test("无 URL 的方括号文本里的角括号自动链接照常入选（方括号不是标准链接，change fix-emphasis-nested-inline-dec12）", () => {
+  // `[甲 <https://x> 乙]`：外层 `Link` 没有 `(target)`（standardLinkParts 为空），里面的 Autolink 按普通文本处理。
+  const doc = "[甲 <https://example.invalid/in-bracket> 乙]\n\n[**https://example.invalid/in-label**](note.md)\n";
+  const hit = literalLinkAt(stateOf(doc), doc.indexOf("https://example.invalid/in-bracket"));
+  assert.ok(hit, "方括号文本里的角括号自动链接应入选");
+  assert.equal(hit.target, "https://example.invalid/in-bracket");
+  // 对照：标准链接标签里的 URL 仍不入选（同一份文档）
+  assert.equal(literalLinkAt(stateOf(doc), doc.indexOf("https://example.invalid/in-label")), null);
+});
+
 test("图片目标的 URL 不入选（`Image` 剪枝）", () => {
   const doc = "![图](https://example.invalid/img.png)\n\n正文里的 https://example.invalid/bare 在此。\n";
   assert.equal(literalLinkAt(stateOf(doc), doc.indexOf("https://example.invalid/img.png")), null);

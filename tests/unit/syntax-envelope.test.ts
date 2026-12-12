@@ -191,6 +191,19 @@ test("嵌套：链接 label 内的粗体 → 先扩粗体、再扩整条链接",
   assert.deepEqual(shape(expand(doc, strongFrom + 2, strongTo - 2)), [[linkFrom, linkTo, linkFrom, linkTo]]);
 });
 
+test("嵌套：强调范围里的链接（change fix-emphasis-nested-inline-dec12）→ 先扩整条链接、再扩外层强调", () => {
+  // 强调内的链接自此在渲染态显示为链接；外扩判据本身不依赖装饰，这里钉住嵌套形态的终点：
+  // 选中链接全部显示文字 = 覆盖链接的渲染文本 → 扩到 `[label](u)`；链接即外层强调的全部渲染
+  // 文本 → 再扩到两侧定界符。强调内还有别的文字时只扩到链接（外层未被完整覆盖）。
+  const doc = "**[粗体链接](https://example.invalid/a)**\n\n_甲 [内链](note.md) 乙_\n";
+  const [outerFrom, outerTo] = rangeOf(doc, "**[粗体链接](https://example.invalid/a)**");
+  const label = doc.indexOf("粗体链接");
+  assert.deepEqual(shape(expand(doc, label, label + 4)), [[outerFrom, outerTo, outerFrom, outerTo]]);
+  const [linkFrom, linkTo] = rangeOf(doc, "[内链](note.md)");
+  const inner = doc.indexOf("内链");
+  assert.deepEqual(shape(expand(doc, inner, inner + 2)), [[linkFrom, linkTo, linkFrom, linkTo]]);
+});
+
 // ---------------------------------------------------------------------------
 // 链接：标准链接与角括号字面链接；blocked / 引用式 / 图片不外扩
 // ---------------------------------------------------------------------------
