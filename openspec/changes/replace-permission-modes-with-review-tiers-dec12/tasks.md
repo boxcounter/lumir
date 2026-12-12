@@ -7,14 +7,15 @@
 
 ## 1. 判定流程与档位
 
+- [ ] 1.0 判定矩阵扩为三档 × 三个沙箱级别 × 交互 / 无人值守 / 子运行
 - [ ] 1.1 重写 `permissions.rs` 为六层判定（design §1）；删除 `mode_layer`、黑名单放行层与 `permission_cache.rs`
-- [ ] 1.2 策略文件 `tier` 字段与校验；`permissions_update` 增加 `set_tier`
-- [ ] 1.3 档位控件取代权限 chip：短名、浮层全名与释义、切到 `full` 的确认框（copy-data 中英文）
+- [ ] 1.2 策略文件 `tier` 字段与校验；`sandbox` 增加 `strict` 并改为缺省；`permissions_update` 增加 `set_tier` / `set_sandbox`（拒绝 `off`）
+- [ ] 1.3 档位与沙箱控件取代权限 chip：chip 短名与级别标记、浮层两组全名与释义、切到 `full` 与沙箱 `off` 的确认框（copy-data 中英文）
 - [ ] 1.4 删除 `[harness].permission_mode` 与 `[harness].permissions`；旧键出现时装载期 warning（design §8）；origin deny 按裁决点 1 迁位
 
-## 2. 沙箱写边界与提权
+## 2. 严格沙箱级别与提权
 
-- [ ] 2.1 `review` / `ask` 档的严格规则（Codex 基础策略为底稿）；`full` 档沿用第 2 环规则
+- [ ] 2.1 `strict` 级别规则（Codex 基础策略为底稿）；第 2 环 P6 在严格规则下的失败项逐条加放行规则或写进面板说明
 - [ ] 2.2 `grants` 增加 `write`
 - [ ] 2.3 `cli_run` 的 `escalate` 入参与单次放宽；写入被拒时的提示行
 
@@ -44,7 +45,7 @@
 
 - [ ] 6.1 全量回扫既有验收场景与视觉场景里对旧档位、旧闸的期望，逐条改准（design 附表 B，`docs/process/openspec-workflow.md`「改权限 / 闸语义的 change」）
 - [ ] 6.2 新增真机场景：数据仓库查询会话形态，`review` 档下只读查询零次进入批准闸
-- [ ] 6.3 新增真机场景：三档各一条越界动作（审查放行 / 问人 / 直接执行）；切到 `full` 的确认框
+- [ ] 6.3 新增真机场景：三档各一条越界动作（审查放行 / 问人 / 直接执行）；切到 `full` 与沙箱 `off` 的确认框；「审查 + 宽松」组合
 - [ ] 6.4 新增真机场景：审查拒绝后 agent 带 `ask_user` 重发进入批准卡
 
 ## 7. 验证

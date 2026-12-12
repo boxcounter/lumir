@@ -11,25 +11,31 @@
 | 3 | `cli_run` 分类为写且写目标在 vault 内 | 重定向到 vault 工具（现行口径不变） |
 | 4 | `permissions_update`、`cron_task_create`、`cron_task_remove` | 问人（三档都问；它们只在交互路径注册） |
 | 5 | 读类工具；`vault_patch` / `vault_create` / `vault_move`；`cli_run` 不带 `escalate` 且不命中必审规则 | 直接执行（`cli_run` 在沙箱内） |
-| 6 | 越界动作：`cli_run` 命中必审规则或带 `escalate`；`vault_delete` | `review` 档交审查模型；`ask` 档问人；`full` 档直接执行 |
+| 6 | 越界动作：`cli_run` 命中必审规则或带 `escalate`（仅 `strict` 级别）；`vault_delete` | `review` 档交审查模型；`ask` 档问人；`full` 档直接执行 |
 
 - Web 工具（`web_search` / `web_fetch`）不进本表，继续按 `harness.web_access.approval` 判定（缺省 `allow_all`）。origin deny 的存放位置见 proposal 裁决点 1。
 - 层 5 的「只读白名单」不再是放行依据（沙箱已经兜住读写边界），只读分类仍用于层 3 的写目标识别。
 
-## 2. 档位
+## 2. 档位与沙箱级别
 
-- 存放：策略文件 `tier` 字段，取值 `review`（缺省）/ `ask` / `full`。
-- 档位控件：取代现行权限 chip 的位置与浮层配方（`openspec/specs/harness/spec.md`「权限模式切换」「浮层可访问性」）。chip 短名：审查 / 问我 / 放开（en：Review / Ask / Full）；浮层每档全名加一行释义：
-  - 审查代批：沙箱内直接执行，越界动作由审查模型判断，必要时问你。
-  - 逐个问我：沙箱内直接执行，越界动作都先问你。
-  - 完全放开：不审不问，只保留 deny 不可读与策略文件只读。
+- 两个独立设置（ADR 0011 第 4、5 节）：策略文件 `tier` 取值 `review`（缺省）/ `ask` / `full`；`sandbox` 取值 `strict`（本环起为缺省）/ `permissive` / `off`。9 种组合都合法。
+- 控件：取代现行权限 chip 的位置与浮层配方（`openspec/specs/harness/spec.md`「权限模式切换」「浮层可访问性」）。chip 显示档位短名：审查 / 问我 / 放开（en：Review / Ask / Full）；沙箱不是严格时追加标记「· 宽松」或醒目色的「· 无沙箱」。浮层分两组，每项全名加一行释义：
+  - 审批：
+    - 审查代批：越界动作由审查模型判断，必要时问你。
+    - 逐个问我：越界动作都先问你。
+    - 完全放开：越界动作直接执行，不审不问。
+  - 沙箱：
+    - 严格：deny 与其他 vault 读不到；只能写本 vault、授权路径与临时目录，写到别处要提权。
+    - 宽松：deny 与其他 vault 读不到；写盘不限。
+    - 关闭：命令不进沙箱，能读到 deny 路径，隐私不保证。
 - 用户在控件上的切换由 Lumir 进程直接写策略文件（用户本人的动作，不出批准卡）；策略文件不存在时新建并只写 `tier`。
-- 切到 `full` 前弹确认：「完全放开后，必审命令、写到授权以外的路径与删除都将直接执行，不经审查也不问你。deny 路径仍然读不到。确定吗？」默认焦点在「取消」。
-- `permissions_update` 新增 `set_tier`；批准卡写明「档位：审查代批 → 完全放开」，切到 `full` 时附与上面相同的警示句。
+- 切到 `full` 档前弹确认：「完全放开后，必审命令、提权写入与删除都将直接执行，不经审查也不问你。确定吗？」切到沙箱 `off` 前弹确认：「关闭沙箱后，命令能读到 deny 路径和其他 vault，隐私不保证。确定吗？」两者默认焦点都在「取消」。
+- `permissions_update` 新增 `set_tier` 与 `set_sandbox`（只接受 `strict` / `permissive`，`off` 一律拒绝）；批准卡写明切换前后的值，切到 `full` 时附上面的警示句。
 
-## 3. 沙箱写边界与提权
+## 3. 严格沙箱级别与提权
 
-- `review` / `ask` 档的规则以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿，「默认拒绝」后放行：全盘读（扣除第 2 环的拒绝项）；写当前 vault、`write` 授权、临时目录；`.lumir/` 与 `.git/` 只读；网络全开。`full` 档继续用第 2 环的宽松规则。
+- `strict` 级别的规则以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿，「默认拒绝」后放行：全盘读（扣除第 2 环的拒绝项）；写当前 vault、`write` 授权、临时目录；`.lumir/` 与 `.git/` 只读；网络全开。`permissive` 沿用第 2 环规则，`off` 不进沙箱。
+- 第 2 环探针 P6 在严格规则下失败的工具链（如钥匙串凭据），在本环逐条加放行规则；加不出的列进面板说明「这类命令请切到宽松」。
 - `grants` 的 `access` 增加 `write`。写授权指向已登记 vault 时，该 vault 的 `.lumir/` 仍只读、deny 仍不可读。
 - `cli_run` 新增可选入参：
 
@@ -37,7 +43,7 @@
 { "escalate": { "write_paths": ["/Users/me/Downloads/report"], "justification": "把分析结果导出到下载目录" } }
 ```
 
-- 带 `escalate` 的调用属于层 6；批准后本次命令的规则额外放行这些路径的写入，只对这一次调用有效，不缓存。提权 MUST NOT 放宽读，MUST NOT 涉及 deny 路径与 `.lumir/`。
+- 带 `escalate` 的调用属于层 6，只在 `strict` 级别有意义（其他级别忽略该入参并在结果里注明）；批准后本次命令的规则额外放行这些路径的写入，只对这一次调用有效，不缓存。提权 MUST NOT 放宽读，MUST NOT 涉及 deny 路径与 `.lumir/`。
 - 模型在沙箱里因写入被拒时，`cli_run` 的结果附一行提示：「写入 <路径> 被沙箱拒绝；如确有必要，带 escalate 重新发起」。
 
 ## 4. 必审命令规则

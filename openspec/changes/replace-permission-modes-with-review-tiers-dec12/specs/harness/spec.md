@@ -39,7 +39,7 @@
 
 ### Requirement: 审批档位
 
-每个 vault SHALL 有一个审批档位，存于权限策略文件的 `tier` 字段，取值 `review`（缺省）/ `ask` / `full`。档位 SHALL 只决定越界动作由谁决定，MUST NOT 改变读边界、deny 路径、策略文件只读与必问人的工具。输入区控制行 SHALL 提供档位控件：短名「审查 / 问我 / 放开」（en：Review / Ask / Full），浮层每档 SHALL 显示全名与一行释义；用户在控件上的切换 SHALL 由系统直接写入当前 vault 的策略文件（文件不存在时新建），对下一次判定生效。切换到 `full` 前系统 SHALL 弹出确认，写明必审命令、授权外写入与删除将直接执行、deny 路径仍不可读，默认焦点在「取消」。`permissions_update` SHALL 支持 `set_tier`，其批准卡写明切换前后的档位，切到 `full` 时附同一警示句。
+每个 vault SHALL 有一个审批档位，存于权限策略文件的 `tier` 字段，取值 `review`（缺省）/ `ask` / `full`。档位 SHALL 只决定越界动作由谁决定，与沙箱级别（`sandbox`，本 change 起取值 `strict` 缺省 / `permissive` / `off`）相互独立，两者任意组合都合法；档位 MUST NOT 改变读写边界、deny 路径、策略文件只读与必问人的工具。输入区控制行 SHALL 提供一个控件同时读写两者：chip 显示档位短名「审查 / 问我 / 放开」（en：Review / Ask / Full），沙箱不是 `strict` 时追加级别标记；浮层 SHALL 分「审批」「沙箱」两组，每项显示全名与一行释义。用户在控件上的切换 SHALL 由系统直接写入当前 vault 的策略文件（文件不存在时新建），对下一次判定生效。切换到 `full` 档或沙箱 `off` 前系统 SHALL 弹出写明后果的确认，默认焦点在「取消」。`permissions_update` SHALL 支持 `set_tier` 与 `set_sandbox`，批准卡写明切换前后的值；`set_sandbox` 只接受 `strict` / `permissive`，MUST NOT 接受 `off`。
 
 #### Scenario: 档位按 vault 记住
 
@@ -51,13 +51,18 @@
 - **WHEN** 用户在档位浮层选择「完全放开」
 - **THEN** 出现确认框，焦点在「取消」；按 Enter 后档位不变，策略文件不变
 
-### Requirement: 沙箱写边界与提权
+#### Scenario: 档位与沙箱级别独立组合
 
-档位为 `review` 或 `ask` 时，`cli_run` 的沙箱规则 SHALL 以默认拒绝为底：读取全盘（扣除「cli_run 沙箱」的拒绝项）；写入只限当前 vault、`access` 为 `write` 的授权路径与临时目录；`.lumir/` 与 `.git/` 只读；网络不受限。档位为 `full` 时沿用「cli_run 沙箱」的规则。`grants` 的 `access` SHALL 接受 `write`。`cli_run` SHALL 接受可选入参 `escalate`（`write_paths` 绝对路径数组与必填 `justification`）；带 `escalate` 的调用属越界动作，批准后本次命令的规则 SHALL 额外放行这些路径的写入，且只对这一次调用有效；提权 MUST NOT 放宽读取，MUST NOT 涉及 deny 路径与任何 `.lumir/` 目录。沙箱拒绝写入时，`cli_run` 的结果 SHALL 附一行提示写明被拒路径与「可带 escalate 重新发起」。
+- **WHEN** 用户把档位设为「审查代批」、沙箱设为「宽松」，模型调用 `cli_run("cp", ["out.csv", "/Users/me/Downloads/"])`，随后调用 `cli_run("git", ["push"])`
+- **THEN** 第一条直接执行成功（宽松级别不限写）；第二条交审查模型判定；chip 显示「审查 · 宽松」
+
+### Requirement: 严格沙箱级别与提权
+
+沙箱级别为 `strict` 时，`cli_run` 的沙箱规则 SHALL 以默认拒绝为底：读取全盘（扣除「cli_run 沙箱」的拒绝项）；写入只限当前 vault、`access` 为 `write` 的授权路径与临时目录；`.lumir/` 与 `.git/` 只读；网络不受限。`permissive` 沿用「cli_run 沙箱」的规则，`off` 按「沙箱级别与关闭出口」不进沙箱。`grants` 的 `access` SHALL 接受 `write`。`cli_run` SHALL 接受可选入参 `escalate`（只在 `strict` 级别生效，其他级别忽略并在结果里注明）（`write_paths` 绝对路径数组与必填 `justification`）；带 `escalate` 的调用属越界动作，批准后本次命令的规则 SHALL 额外放行这些路径的写入，且只对这一次调用有效；提权 MUST NOT 放宽读取，MUST NOT 涉及 deny 路径与任何 `.lumir/` 目录。沙箱拒绝写入时，`cli_run` 的结果 SHALL 附一行提示写明被拒路径与「可带 escalate 重新发起」。
 
 #### Scenario: 授权外写入被拒并提示提权
 
-- **WHEN** 档位为 `review`，模型调用 `cli_run("cp", ["out.csv", "/Users/me/Downloads/"])`，`/Users/me/Downloads` 不在写授权内
+- **WHEN** 档位为 `review`、沙箱为 `strict`，模型调用 `cli_run("cp", ["out.csv", "/Users/me/Downloads/"])`，`/Users/me/Downloads` 不在写授权内
 - **THEN** 命令因权限错误失败，结果附「写入 /Users/me/Downloads/out.csv 被沙箱拒绝；如确有必要，带 escalate 重新发起」
 
 #### Scenario: 提权不解除 deny

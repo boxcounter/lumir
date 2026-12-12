@@ -17,8 +17,8 @@
 ADDED 与 REMOVED 对应 `specs/harness/spec.md` 增量；其余受影响 requirement 的 MODIFIED 块在实现第 0 步补齐（清单见 design 附表）：
 
 1. **权限判定流程**（ADDED，取代 REMOVED「权限机制」）：命令规则 `forbid` → 路径策略 → vault 内写重定向（不变）→ 必问人（`permissions_update`、`cron_task_create` / `cron_task_remove`）→ 免审直接执行（读类工具、`vault_patch` / `vault_create` / `vault_move`、沙箱内不命中必审规则的 `cli_run`）→ 越界动作（必审命令、写授权以外的路径、`vault_delete`）按档位交给审查模型 / 人 / 直接执行。
-2. **审批档位**（ADDED，取代 REMOVED「权限模式切换」）：策略文件新增 `tier`（`review` 默认 / `ask` / `full`），输入框旁的档位控件读写当前 vault 的 `tier`；切到 `full` 前弹警示确认；agent 经 `permissions_update` 的 `set_tier` 提出切换仍须人确认。
-3. **沙箱写边界与提权**（ADDED）：`review` / `ask` 档的 `cli_run` 改用「默认拒绝」底座的严格规则，只能写当前 vault、`write` 授权与临时目录，`.lumir/`、`.git/` 只读；`grants` 增加 `write`；`cli_run` 新增 `escalate` 入参申请额外写路径，按档位审批，批准后只放宽写路径，MUST NOT 触碰 deny。`full` 档沿用第 2 环的宽松规则。
+2. **审批档位与沙箱级别两个独立设置**（ADDED「审批档位」，取代 REMOVED「权限模式切换」）：策略文件新增 `tier`（`review` 缺省 / `ask` / `full`）；沙箱级别 `sandbox` 增加 `strict` 并改为缺省（ADR 0011 同日修订，Alex 选「B」）。输入框旁一个控件同时读写两者：chip 显示档位短名，级别不是严格时追加标记；浮层分「审批」「沙箱」两组。切到 `full` 档或沙箱 `off` 前弹警示确认。agent 经 `permissions_update` 的 `set_tier` / `set_sandbox` 提出切换须人确认，`set_sandbox` 只接受 `strict` / `permissive`。
+3. **严格沙箱级别与提权**（ADDED）：`strict` 级别以「默认拒绝」为底，只能写当前 vault、`write` 授权与临时目录，`.lumir/`、`.git/` 只读；`grants` 增加 `write`；`cli_run` 新增 `escalate` 入参申请额外写路径，属越界动作、按档位审批，批准后只放宽写路径，MUST NOT 触碰 deny。`permissive` / `off` 级别没有写边界，也就没有提权。
 4. **必审命令规则**（ADDED，取代 REMOVED「权限规则的持久化与治理」）：策略文件新增 `commands`，每条是命令前缀模式加 `forbid` / `review` / `allow`；内置默认必审清单（危险命令与常见远端写命令，design §4）；`allow` 可免掉默认清单中的条目；shell 包装器内的脚本按段匹配，无法分段的脚本按必审处理。
 5. **审查模型**（ADDED）：独立配置段 `[harness].review`（provider / model，缺省取会话的 provider 与模型、低推理档）；输入只有本会话的用户消息与待审动作，不含主 agent 的文字与工具输出；输出放行或拒绝加理由；拒绝时理由回送主 agent 并要求不得换手法达成同一结果；连续 3 次或本回合最近 50 次中 10 次被拒时中断回合；超时或出错时交人（无人值守时按拒绝）。
 6. **无人值守语义**（MODIFIED cron「运行装配与会话形态」）：定时运行遇到越界动作时，`review` 档由审查模型代批，`ask` 档与该问人的情况按拒绝回送模型，**不再中止整次运行**；`full` 档直接执行。
