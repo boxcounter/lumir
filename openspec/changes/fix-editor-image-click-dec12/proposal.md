@@ -57,10 +57,15 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 ### 五要件（归档前）
 
 1. **方案已批准**：节点 1 = Alex 2026-12-12「采纳 B。」；实现期没有静默扩 scope（⌘⏎ 键盘放大按 Non-goals 不做，作为已知缺口记入 design 第 7 节）。
-2. **独立 reviewer**：待编排方指派（本 mission 作者不自评）。
+2. **独立 reviewer**：r1 changes-requested（`.local/reviews/dogfood-dec11/review-image-click-r1.md`，对 `f5a310ce`，代码面无 P1 / P2；P2-1 兄弟 requirement 旧表述 + 6 条 P3），返修见 tasks 第 8 节；r1-delta 待编排方指派（本 mission 作者不自评）。
 3. **tasks**：除 7.x 外全勾；7.x 见 tasks.md 逐条读数。
 4. **门禁与真机证据**：machine 见上表；native 未跑（上表）。动过视觉相关代码（`src/preview/theme.ts`）已跑本地像素层 `gate.sh visual` 全绿，基线零变化。
 5. **规格对账（归档前读数）**：`scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 3 份 delta，5 条 MODIFIED，无静默丢段）；`validate --all --strict` 34 项全过；归档跟踪队列有且仅有一条条目。
+
+### r1 返修后的读数（tip 见最终回复）
+
+- quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-editor-image-click-dec12/12-gate-quick-r1.log`，返修提交 `89334de8`，已 merge master）。
+- 相关单 spec 两引擎：editor-image-click-dec12 + markdown-combo + activatable-census 相关用例 `58 passed`（`13-r1-specs.log`）；整档 `gate.sh visual` 未复跑（返修只动测试与文档，新增 1 条场景已在上面单跑；src 与 r1 评审时的 `f5a310ce` 逐字相同）。
 
 ### 红绿读数与反向必红（证据目录 `.local/missions/fix-editor-image-click-dec12/`）
 
