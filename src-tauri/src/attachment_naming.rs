@@ -63,6 +63,9 @@ pub const CODE_NAME_EXHAUSTED: &str = "name_exhausted";
 pub const CODE_OCCUPIED: &str = "occupied_by_same_content";
 pub const CODE_RENAME_FAILED: &str = "rename_failed";
 pub const CODE_VAULT_SWITCHED: &str = "vault_switched";
+/// 来源文件（笔记或图片自身）命中 vault 权限策略的 deny：不发命名请求（change
+/// add-vault-permission-policy-dec12，design §3）。
+pub const CODE_POLICY_DENIED: &str = "policy_denied";
 
 // 撤销失败的结构化错误码（前端按 code 渲染人话 toast，MUST NOT 静默）直接以字面量写在
 // `CommandError::new` 的构造点：`tests/unit/error-text.test.ts` 的完整性门禁要求 code 是
@@ -564,6 +567,16 @@ pub fn run(
     }
 }
 
+/// 命名请求的来源文件是否命中 deny：笔记路径（有则判）与图片路径任一命中即拦。判定只有
+/// [`crate::policy::rel_denied`] 一处（路径可能还不存在 / 是符号链接，由它折平）。
+fn source_denied(root: &Path, request: &NamingRequest) -> bool {
+    request
+        .note_path
+        .as_deref()
+        .is_some_and(|note| crate::policy::rel_denied(root, note))
+        || crate::policy::rel_denied(root, &request.path)
+}
+
 fn run_locked(
     root: &Path,
     policy: &IgnorePolicy,
@@ -598,6 +611,11 @@ fn run_with_client(
     emit: &dyn Fn(&NamingEcho),
 ) -> NamingOutcome {
     let path = request.path.clone();
+    // deny 闸（design §3）：粘贴所在笔记（正文片段会随请求发给 provider）或图片文件自身命中
+    // deny ⇒ 跳过命名，**不发任何模型请求**。放在一切读盘与模型调用之前。
+    if source_denied(root, request) {
+        return NamingOutcome::skipped(&path, CODE_POLICY_DENIED);
+    }
     // 前置快检：文件必须仍在、仍是**本次落盘的暂存名**、字节哈希与名字一致。
     let Some((bytes, hash16)) = read_staged(root, &path) else {
         return NamingOutcome::skipped(&path, CODE_NOT_STAGING);
@@ -1260,6 +1278,59 @@ mod orchestration_tests {
             .as_str()
             .unwrap()
             .starts_with("data:image/webp;base64,"));
+    }
+
+    /// 来源笔记 / 图片命中 vault 权限策略的 deny ⇒ skipped(policy_denied)，**不发任何模型请求**，
+    /// 暂存文件原样不动（change add-vault-permission-policy-dec12 task 2.7）。
+    #[test]
+    fn run_skips_without_any_model_request_when_the_source_is_denied() {
+        for (deny, label) in [
+            (r#"{"deny":["notes/a.md"]}"#, "当前笔记命中"),
+            (r#"{"deny":["notes/"]}"#, "笔记与图片所在目录命中"),
+            (r#"{"deny":["**/pasted-*"]}"#, "图片文件自身命中"),
+        ] {
+            let v = TempVault::new();
+            let (path, _hash16) = stage_image(&v);
+            v.write(".lumir/permissions.json", deny.as_bytes());
+            let mut client = ScriptedClient::new("Harness Arch");
+            let policy = v.policy();
+            let outcome = run_with_client(
+                &v.0,
+                &policy,
+                "vault-test",
+                &request_for(&path),
+                &mut client,
+                &|_| {},
+            );
+            assert_eq!(
+                outcome.status,
+                NamingStatus::Skipped,
+                "{label}: {outcome:?}"
+            );
+            assert_eq!(outcome.code.as_deref(), Some(CODE_POLICY_DENIED), "{label}");
+            assert!(client.seen.is_empty(), "{label}: 不得发出模型请求");
+            assert!(v.0.join(&path).exists(), "{label}: 暂存文件原样保留");
+        }
+    }
+
+    /// 对照：deny 只含无关路径时命名照常发生（上一条的闸不是恒拦）。
+    #[test]
+    fn run_still_names_when_deny_does_not_cover_the_source() {
+        let v = TempVault::new();
+        let (path, _hash16) = stage_image(&v);
+        v.write(".lumir/permissions.json", br#"{"deny":["finance/"]}"#);
+        let mut client = ScriptedClient::new("Harness Arch");
+        let policy = v.policy();
+        let outcome = run_with_client(
+            &v.0,
+            &policy,
+            "vault-test",
+            &request_for(&path),
+            &mut client,
+            &|_| {},
+        );
+        assert_eq!(outcome.status, NamingStatus::Renamed, "{outcome:?}");
+        assert_eq!(client.seen.len(), 1);
     }
 
     #[test]
