@@ -3,7 +3,8 @@
 #
 # 用法（在仓库根；--files 里的文件必须是干净的）：
 #   scripts/visual/mutation-check.sh --label <名> --files "<f1> [f2…]" --apply '<在仓库根执行的变异命令>' \
-#       [--spec scenes/<x>.spec.ts --grep <过滤> [--project chromium]] [--unit tests/unit/<x>.test.ts]
+#       [--spec scenes/<x>.spec.ts --grep <过滤> [--project chromium]] [--unit tests/unit/<x>.test.ts] [--no-build]
+#   --no-build：变异只落在单测 / 登记表这类不进产物的文件上时用（跳过构建与主包哈希核对；此时变异是否生效由「变异命令改动了文件」保证）。
 #
 # 为什么要有这个脚本（REVIEW.md「断言等价于子串，没有区分度」条的现场）：变异让 tsc 失败 → build 失败 → vite preview 照旧服务**旧 dist**，
 # 判据跑在未变异的产物上得到「绿」，看上去像「变异没被抓到」或「判据恒绿」，其实是变异根本没进产物（add-activatable-registry-gate-dec11 第一次
@@ -12,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
-label="" files="" apply="" spec="" grep_pat="" project="" unit=""
+label="" files="" apply="" spec="" grep_pat="" project="" unit="" no_build=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --label) label="$2"; shift 2 ;;
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
     --grep) grep_pat="$2"; shift 2 ;;
     --project) project="$2"; shift 2 ;;
     --unit) unit="$2"; shift 2 ;;
+    --no-build) no_build=1; shift ;;
     *) echo "未知参数：$1" >&2; exit 64 ;;
   esac
 done
@@ -36,8 +38,7 @@ if [ -n "$(git status --porcelain -- $files)" ]; then echo "[$label] 变异目�
 restore() {
   # shellcheck disable=SC2086
   git checkout -- $files
-  pnpm build > "$logdir/mutation-$label-restore-build.log" 2>&1
-  rc=$?
+  if [ "$no_build" -eq 0 ]; then pnpm build > "$logdir/mutation-$label-restore-build.log" 2>&1; rc=$?; else rc="跳过"; fi
   # shellcheck disable=SC2086
   echo "[$label] 恢复后：build exit $rc，主包 $(bundle_hash)；未恢复的文件数：$(git status --porcelain -- $files | wc -l | tr -d ' ')"
 }
@@ -50,14 +51,14 @@ bash -c "$apply" || { echo "[$label] 变异命令失败，中止" >&2; exit 2; }
 if [ -z "$(git status --porcelain -- $files)" ]; then echo "[$label] 变异命令没有改动任何文件，中止（判据读数会是对未变异源码的读数）" >&2; exit 2; fi
 # shellcheck disable=SC2086
 git diff --stat -- $files
-if ! pnpm build > "$build_log" 2>&1; then
+if [ "$no_build" -eq 0 ] && ! pnpm build > "$build_log" 2>&1; then
   echo "[$label] 变异后构建失败，中止（此时跑判据读到的是旧产物，读数无效）。日志尾部：" >&2
   tail -n 8 "$build_log" >&2
   exit 2
 fi
 after="$(bundle_hash)"
 echo "[$label] 变异后主包：$after"
-if [ "$after" = "$before" ]; then echo "[$label] 变异后主包哈希与变异前相同——变异没进产物，中止" >&2; exit 2; fi
+if [ "$no_build" -eq 0 ] && [ "$after" = "$before" ]; then echo "[$label] 变异后主包哈希与变异前相同——变异没进产物，中止" >&2; exit 2; fi
 
 status=0
 if [ -n "$unit" ]; then

@@ -119,3 +119,7 @@ test("只读面键盘：Space 只在调用方声明接受时无修饰激活；�
   assert.equal(elementKeyOutcome(key({ key: "Escape" })), "ignore");
 });
 
+
+test("点击抖动上限钉死为 4px（规格「移动超过 4px」的数值来源；边界测试都相对这个常量，常量被悄悄改大时只有这一条会红）", () => {
+  assert.equal(CLICK_JITTER_PX, 4);
+});

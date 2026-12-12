@@ -15,14 +15,14 @@
 
 ## What Changes
 
-1. **`activatable-elements`** ADDED「可激活面的声明注册表与普查门禁」：注册表的字段与受控词表、空声明、两层判据、责任边界。
+1. **`activatable-elements`** ADDED「可激活面的声明注册表与普查门禁」：注册表的字段与受控词表、空声明、两层判据、责任边界。评审 r1 返修后的判据口径：静态层默认全收（全部 CSS / TS）、克隆点登记、登记值由手势表推导期望值、旁路各形态判红；普查层补按住 `⌃` / `⌘` 与 `:hover` 态的遍历、命中无手形登记判红。
 2. 新单测 `tests/unit/activatable-registry.test.ts`（进 `scripts/gate.sh quick` 的 `unit-tests` 与 CI 前端单测）。
 3. 新视觉场景 `tests/visual/scenes/activatable-census.spec.ts`（结构层，CI `visual.yml` 与本地 `scripts/gate.sh visual` 都跑）。
 4. 初始登记覆盖十个面，其中代码块全屏与 frontmatter 属性盒是空声明。
 
 ## Non-goals
 
-- 不改任何产品行为；本环只加判据。第 1、2 环合规之后上线，所以首跑即绿，不设豁免名单。
+- 本 change 自身不改产品行为，只加判据；**不设待修豁免名单**（补充点 1）。首跑是否即绿取决于前面各环是否真的合规——独立评审 r1 用手势表推导读数发现还有三处违反（harness 图片缩略图、摘录引用卡片、路径链接）与快照 `⌥⏎`、缩略图 `⌘⏎` 两处缺口，由同一分支上的后续 change `fix-activatable-deviations-dec12` 先修，修好之后本环才归档；判据里的「偏离清单」只收等 Alex 裁决的项（目前只有编辑器图片单击语义一条）。
 - 不判 WKWebView 原生光标（chromium 看不到，AX 树没有光标形状）。
 - 不把注册表做成运行时分派。
 
