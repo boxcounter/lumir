@@ -114,7 +114,7 @@ Rust 仍是最终解析与 `chosen` 的唯一实现。测试 SHALL 用真实 Rus
 
 ### Requirement: 候选的键鼠、焦点与 IME 语义
 
-浮层打开且有活动候选时，Enter SHALL 经既有 `markupKeymap` 分支接受；↓ / ↑ 与 ⌃N / ⌃P SHALL 在既有垂直光标命令内分派为候选导航；Escape SHALL 经 escape-router 关闭栈顶浮层。浮层关闭或无活动候选时这些键 SHALL 完全恢复既有语义。Tab MUST NOT 被候选层接管，MUST NOT 新增物理键绑定。
+浮层打开且有活动候选时，Enter SHALL 经既有 `markupKeymap` 分支接受；↓ / ↑ 与 ⌃N / ⌃P SHALL 在既有垂直光标命令内分派为候选导航（移动实现与钳制口径是`keymap-commands` 的「浮层的统一导航合同」的共用 `moveCursor`；本浮层登记为候选类，「⌃N / ⌃P 无活动候选时归还光标移动」是该合同登记的显式例外）；Escape 与 ⌃G SHALL 经 escape-router 关闭栈顶浮层（无候选时 ⌃G 仍归 `editor.keyboard-quit`）。浮层关闭或无活动候选时这些键 SHALL 完全恢复既有语义。Tab MUST NOT 被候选层接管，MUST NOT 新增物理键绑定。
 
 候选行主键 `mousedown` SHALL `preventDefault`，且仅在证书仍有效时接受该行；编辑器始终保持焦点。点击浮层外 SHALL 关闭但不拦截点击的默认行为。浮层 MUST NOT 使用持焦 input、`aria-modal` 或独立焦点状态机。
 
@@ -139,6 +139,11 @@ IME 组合期 SHALL 保留已打开浮层但冻结候选刷新，组合期文档
 
 - **WHEN** compositionend 到达时 DOM 已是最终候选，但 CM 尚有 pending MutationRecord 且 `EditorState` 仍是旧 query
 - **THEN** handler 不同步刷新或 dispatch，pending flush 前候选保持冻结；flush 且组合标志清除后重读最终 state，只按最终 query 刷新一次
+
+#### Scenario: ⌃G 关闭候选且不折叠选区
+
+- **WHEN** 文档里已有一段选区，随后在另一处输入 `[[al` 使候选浮层打开，按 `⌃G`
+- **THEN** 候选浮层关闭，焦点与光标留在编辑器；`⌃G` 不再额外折叠选区；候选关闭后再按 `⌃G` 恢复 `editor.keyboard-quit`（折叠选区）
 
 ### Requirement: 候选浮层的不透明视觉与几何合同
 

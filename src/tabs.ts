@@ -37,8 +37,9 @@
 
 import type { EditorHandle, EditorSession } from "./editor";
 import { isDocSession } from "./session-kind";
-import { TAB_GOTO_IDS, keyToken } from "./keys";
-import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { TAB_GOTO_IDS } from "./keys";
+import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindFocusLeave, bindPopupNav } from "./popup-nav";
 import type { CommandRunner } from "./keys";
 import { NAVIGATION_HIGHLIGHT_MS } from "./navigation-highlight";
 import { baseName } from "./tree";
@@ -932,7 +933,17 @@ class TabContextMenu implements TabContextMenuHandle {
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", TAB_MENU_LABEL());
     menu.tabIndex = -1;
-    menu.addEventListener("keydown", (event) => this.onKeydown(event));
+    // 导航键（↑↓ ≡ ⌃N/⌃P、Enter）、Esc ≡ ⌃G、组合期让路都在共用 helper 里（change
+    // propose-popup-nav-contract-dec11，`src/popup-nav.ts`）：菜单里 MUST NOT 有第二套下标逻辑。
+    // 菜单没有输入框，组合期准入同样生效（不以「菜单里不会有组合」为由省略）。Tab 不接管（原生焦点
+    // 遍历），焦点移出菜单即被动关闭且不抢焦点。
+    bindPopupNav(menu, {
+      count: () => this.items.length,
+      cursor: () => this.activeIndex,
+      setCursor: (index) => this.setActive(index),
+      accept: (index) => this.activate(index),
+    });
+    bindFocusLeave(menu, () => this.close(false));
     // 菜单里的项不夺焦点（与树菜单同一手法）：mousedown 一旦夺焦，随后的 click 落在已
     // hidden 的菜单上，那一项就永远不会执行——点击路径必须活到 click。
     menu.addEventListener("mousedown", (event) => event.preventDefault());
@@ -1043,12 +1054,6 @@ class TabContextMenu implements TabContextMenuHandle {
     item.scrollIntoView({ block: "nearest" });
   }
 
-  private move(delta: number): void {
-    if (this.items.length === 0) return;
-    const next = Math.min(this.items.length - 1, Math.max(0, this.activeIndex + delta));
-    if (next !== this.activeIndex) this.setActive(next);
-  }
-
   private activate(index: number): void {
     const action = this.actions[index];
     const target = this.target;
@@ -1063,34 +1068,6 @@ class TabContextMenu implements TabContextMenuHandle {
     this.close(false);
     this.deps.onSelect(action, target);
     this.deps.restoreFocus(target);
-  }
-
-  private onKeydown(event: KeyboardEvent): void {
-    // Escape 归**窗口级兜底同一个** `escapeRouter.handle`（change fix-escape-overlay-close-oct24）：
-    // 按层的打开序关**栈顶**（不持焦的 hover 提示可以后开在下层之上），关闭实现是该层登记时的
-    // 既有 close；准入（无修饰才关、组合期让路、已消费让路）也只有那一份。无修饰才关菜单，带修饰键只
-    // 消费默认行为、组合期归输入法。
-    if (escapeRouter.handle(event)) return;
-    const token = keyToken(event);
-    if (token === null) return;
-    switch (token) {
-      // ⌃N / ⌃P 与 ↑↓ 完全等价（同一落点、同一钳制），共用 move()——菜单里 MUST NOT
-      // 有第二套下标逻辑（与树菜单、vault 浮层、大纲浮层同口径）。
-      case "ArrowDown":
-      case "Ctrl-N":
-        this.move(1);
-        break;
-      case "ArrowUp":
-      case "Ctrl-P":
-        this.move(-1);
-        break;
-      case "Enter":
-        this.activate(this.activeIndex);
-        break;
-      default:
-        return; // 其余键不消费：菜单不是模态，Tab 等照常走原生焦点路径
-    }
-    event.preventDefault();
   }
 }
 

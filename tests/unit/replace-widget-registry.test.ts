@@ -504,8 +504,8 @@ function imageActions(): PointerReadonly {
   return {
     policy: "image-actions",
     readonlyPolicy: "same-as-editable",
-    anchors: [A.imageQuote, text("src/preview/attachments.ts", "dblclick")],
-    note: "双击终态 <img> 放大、引用钮摘录；只读会话同样可用，不改文档",
+    anchors: [A.imageQuote, text("src/preview/attachments.ts", "wireImageActivation")],
+    note: "单击终态 <img> 放大（双击进源码区间）、引用钮摘录；只读会话同样可用，不改文档",
   };
 }
 
@@ -851,7 +851,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     geometry: geometry("attachments.ts knownGeometry / imageReserve", [A.knownGeometry, A.imageReserve], "首开按栏宽、重开按缓存几何预留，避免 heightmap 突变"),
     ime: NATIVE_IME,
     tests: ["tests/unit/image-widget.test.ts", "tests/visual/scenes/m633-image-quote.spec.ts"],
-    note: "标准本地图片渲染 + 双击放大 / 引用钮",
+    note: "标准本地图片渲染 + 单击放大 / 引用钮",
   },
   {
     id: "wikilink-embed-fallback",
@@ -865,7 +865,7 @@ const REGISTRY: readonly RegistryEntry[] = [
       policy: "image-or-notice",
       readonlyPolicy: "same-as-editable",
       anchors: [A.imageWidget, A.attachmentNotice],
-      note: "工厂返回 ImageWidget 时可双击 / 引用，返回提示时不消费；只读会话不改文档",
+      note: "工厂返回 ImageWidget 时可单击放大 / 引用，返回提示时不消费；只读会话不改文档",
     },
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("attachments.ts knownGeometry / imageReserve；theme.ts .cm-lp-embed-unsupported", [A.knownGeometry, A.noticeStyle], "按工厂实际返回的 widget 取图片预留或提示 chip 几何"),

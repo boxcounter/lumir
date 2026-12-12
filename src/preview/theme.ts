@@ -796,6 +796,11 @@ export const livePreviewTheme = EditorView.theme({
   // （inline width，max-width 在这里兜住窗口变窄）。零内外边距，不影响 M182 的宽度判据面。
   ".cm-lp-image-box": { display: "block", position: "relative", maxWidth: "100%" },
   ".cm-lp-image img": { maxWidth: "100%", borderRadius: "var(--r4)", display: "block" },
+  // 单击放大的承诺（change fix-editor-image-click-dec12，ADR 0010 第 1 条）：只有接了放大句柄的终态 <img> 带 `cm-lp-image-zoom`
+  // （src/preview/image-activation.ts），⌘-点击与普通点击同结果故按住 ⌘ 保持 zoom-in；按住 ⌃ 时 ⌃-点击让回系统，指针退为
+  // 显式 default（MUST NOT 写 auto / inherit：编辑器内容区的继承值是文本光标）。`data-mod-ctrl` 由 src/modifier-state.ts 维护在根节点上。
+  ".cm-lp-image-zoom": { cursor: "zoom-in" },
+  [`:root[data-mod-ctrl] & .cm-lp-image-zoom`]: { cursor: "default" },
   ".cm-lp-image-status": { color: "var(--text-3)", fontSize: "calc(12.5em / 15)" },
   // 失败 / 不支持态：否定语义取 --danger 文字（旧 token 层的 --accent 在旧色板里同时兼任
   // 「链接」与「错误态」，新色板把两者拆开——accent 只留给链接），底取 code 表面档。

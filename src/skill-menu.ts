@@ -1,5 +1,6 @@
 import type { TransactionSpec } from "@codemirror/state";
 import type { SkillSummary } from "./bindings/SkillSummary";
+import { moveCursor, popupNavIntent, type PopupNavKeyEvent } from "./popup-nav";
 
 export const SKILL_NAME_PATTERN = "^[A-Za-z0-9][A-Za-z0-9_-]*$";
 const SKILL_NAME_RE = new RegExp(SKILL_NAME_PATTERN);
@@ -115,7 +116,8 @@ export function sameSkillMenuState(
 
 export function moveSkillHighlight(state: SkillMenuState, delta: number): SkillMenuState {
   if (state.items.length === 0) return state;
-  const highlighted = Math.max(0, Math.min(state.items.length - 1, state.highlighted + delta));
+  // 唯一的游标移动：共用 helper（到端钳制；统一导航合同）。delta 为 0 = 只武装、不移动。
+  const highlighted = delta === 0 ? state.highlighted : moveCursor(state.items.length, state.highlighted, delta > 0 ? 1 : -1);
   // 导航键改变接受目标；items 非空时 armed 恒真，这里显式写回保持不变量。
   return { ...state, highlighted, armed: true };
 }
@@ -126,24 +128,24 @@ export function hoverSkillHighlight(state: SkillMenuState, index: number): Skill
   return { ...state, highlighted: index, armed: true };
 }
 
-export interface SkillMenuNavigationKey {
-  key: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  altKey: boolean;
-  shiftKey?: boolean;
-}
+export type SkillMenuNavigationKey = Omit<PopupNavKeyEvent, "shiftKey"> & { shiftKey?: boolean };
 
-export function skillMenuNavigationDelta(event: SkillMenuNavigationKey): number | null {
-  if (event.metaKey || event.altKey || event.shiftKey) return null;
-  const key = event.key.toLowerCase();
-  if (event.ctrlKey) {
-    if (key === "n") return 1;
-    if (key === "p") return -1;
-    return null;
-  }
-  if (event.key === "ArrowDown") return 1;
-  if (event.key === "ArrowUp") return -1;
+/** 候选导航键 → 位移。键位识别与组合期准入都在共用 helper：`keyCode === 229` 且
+ *  `isComposing === false`（WebKit 确认拍）也不移动游标（统一导航合同「组合期」条）。 */
+export function skillMenuNavigationDelta(event: SkillMenuNavigationKey): 1 | -1 | null {
+  // 显式取字段：真实的 KeyboardEvent 没有自有可枚举属性，对象展开会丢光所有字段。
+  const intent = popupNavIntent({
+    key: event.key,
+    code: event.code,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    altKey: event.altKey,
+    shiftKey: event.shiftKey === true,
+    isComposing: event.isComposing,
+    keyCode: event.keyCode,
+  });
+  if (intent === "next") return 1;
+  if (intent === "prev") return -1;
   return null;
 }
 

@@ -172,7 +172,8 @@ import type { ImeKeyGate } from "./ime-keys";
 import type { LinkMenuHandle } from "./link-menu";
 import { markActivatable } from "./table-fullscreen";
 import type { SnapshotActivation, SnapshotGesture, SnapshotHost } from "./table-fullscreen";
-import { CLICK_JITTER_PX } from "./pointer-gesture";
+import { elementClickOutcome, elementKeyOutcome, elementPressOf, elementReleaseOf } from "./pointer-gesture";
+import type { ElementPress } from "./pointer-gesture";
 import type { SkillMenuState } from "./skill-menu";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
 import type { SkillSummary } from "./bindings/SkillSummary";
@@ -191,6 +192,7 @@ import type {
 } from "./harness-activity";
 import { createFollowController } from "./harness-scroll-lock";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindFocusLeave, bindPopupNav, isCtrlLineKey } from "./popup-nav";
 import type { FollowState } from "./harness-scroll-lock";
 import {
   applyOverlayPlacement,
@@ -2268,21 +2270,29 @@ function createPathLinkEl(
   // REVIEW.md「标题栏 preventDefault」条的同族纪律：容器级 mousedown preventDefault 曾静默
   // 打断窗口拖拽）。`click` 与 Enter 两条激活路径保持不变。
   pathLinkActivators.set(el, activate);
-  el.addEventListener("mousedown", (event) => event.preventDefault());
+  // 按下记录只存坐标（位移判据用）；preventDefault 保持元素级（见上）。
+  let press: ElementPress | null = null;
+  el.addEventListener("mousedown", (event) => {
+    press = elementPressOf(event);
+    event.preventDefault();
+  });
   el.addEventListener("click", (event) => {
     event.preventDefault();
-    // ⌃-点击让回系统次级点击，不激活（ADR 0010 第 2 条手势表）。
-    if (event.ctrlKey) return;
+    const start = press;
+    press = null;
+    // 修饰键 / 位移 / 非主键 / 键盘合成 click 一律走共用判据（src/pointer-gesture.ts）：⌃-点击让回系统次级点击、
+    // ⇧ / ⌥-点击与元素内拖拽让回原生选区，MUST NOT 激活；路径链接没有菜单，⌘-点击与普通点击同结果。
+    if (elementClickOutcome(start, elementReleaseOf(event)) === "ignore") return;
     activate();
   });
   el.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
-    // 无修饰 Enter 与 ⌘⏎ 激活（路径链接没有菜单，⌘ 与普通同结果）；⌥⏎ / ⌃⏎ / ⇧⏎ 不打开文件——
-    // 路径链接不是 ↗︎ 类，⌥⏎ 不消费；这里仍 preventDefault，免得 <button> 的原生 Enter 激活
-    // 把它变成一次点击，也让窗口级分发器让路（它的 link.actions 只认编辑器光标）。
+    // 无修饰 Enter 与 ⌘⏎ 激活；⌥⏎ / ⌃⏎ / ⇧⏎ 不打开文件——路径链接不是 ↗︎ 类，⌥⏎ 不消费。
+    // 一律 preventDefault：免得 <button> 的原生 Enter 激活把带修饰的按键变成一次点击，也让窗口级分发器让路
+    // （它的 link.actions 只认编辑器光标）。
     event.preventDefault();
-    if (event.altKey || event.ctrlKey || event.shiftKey) return;
-    activate();
+    const outcome = elementKeyOutcome(event);
+    if (outcome === "plain" || outcome === "cmd") activate();
   });
   return el;
 }
@@ -2334,29 +2344,30 @@ function createLinkEl(href: string): HTMLAnchorElement {
   // 手势表（activatable-elements「主动作与手势表」）：普通点击 / Enter / ⌥⏎ 弹链接菜单（无编辑项），
   // ⌘-点击 / ⌘⏎ 直达既有外链打开命令，⌃-点击显式让开，⇧ / ⌥-点击与拖拽不激活。
   // 抬起（click）时判定；按下只记位置——拖选文字也会派发 click，位移超过点击抖动即视为拖拽。
-  let press: { x: number; y: number } | null = null;
+  let press: ElementPress | null = null;
   el.addEventListener("mousedown", (event) => {
-    press = { x: event.clientX, y: event.clientY };
+    press = elementPressOf(event);
   });
   el.addEventListener("click", (event) => {
     // 浏览器默认导航一律拦下（href 只作展示与 title）；⌃-点击同样拦——不依赖浏览器是否为它派发 click。
     event.preventDefault();
     const start = press;
     press = null;
-    if (href === "" || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (start !== null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_JITTER_PX) return;
-    if (event.metaKey) openLinkDirect(href);
-    else openLinkMenu(el, href);
+    if (href === "") return;
+    // 修饰键 / 位移判据与其余只读面元素共用同一份（src/pointer-gesture.ts）。
+    const outcome = elementClickOutcome(start, elementReleaseOf(event));
+    if (outcome === "cmd") openLinkDirect(href);
+    else if (outcome === "plain") openLinkMenu(el, href);
   });
   el.addEventListener("keydown", (event) => {
-    if (isImeKeydown(event) || event.ctrlKey || event.shiftKey || href === "") return;
-    if (event.key !== "Enter") return;
+    if (isImeKeydown(event) || href === "") return;
     // Enter = 普通点击，⌥⏎ = link.actions（同一个菜单），⌘⏎ = ⌘-点击。preventDefault 同时让
     // 窗口级键位分发器让路（其 link.follow / link.actions 只认编辑器光标，不该在这里再触发一次）。
-    if (event.metaKey && !event.altKey) {
+    const outcome = elementKeyOutcome(event);
+    if (outcome === "cmd") {
       event.preventDefault();
       openLinkDirect(href);
-    } else if (!event.metaKey) {
+    } else if (outcome === "plain" || outcome === "alt") {
       event.preventDefault();
       openLinkMenu(el, href);
     }
@@ -2393,6 +2404,8 @@ const harnessSnapshotActivation: SnapshotActivation = {
   activate(el: HTMLElement, gesture: SnapshotGesture, host: SnapshotHost) {
     const activate = snapshotPathActivators.get(el);
     if (activate !== undefined) {
+      // 路径链接不是 ↗︎ 类：⌥⏎ 不消费（遮罩保持原样）。
+      if (gesture === "alt") return;
       host.close();
       activate();
       return;
@@ -4042,6 +4055,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // 并管宽度（flexGrow 与 pane 同一份 splitRatio——段边界与分隔条像素对齐）。
   const seg = document.createElement("div");
   seg.className = "lumir-hp-seg";
+  // ⌃G 的焦点所在 pane 判据（src/escape-router.ts 的 focusPaneOf）：标题栏上的会话段不在面板子树里，单独标注。
+  seg.dataset.lumirPane = "harness";
   seg.setAttribute("role", "group");
   seg.hidden = true;
   // 会话名钮 + 浮层同挂一层 wrapper（M351，finding 20261006-worker-hp4）：浮层 MUST NOT 嵌在
@@ -4101,6 +4116,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // ── DOM：面板本体（pane 内容件；挂载目标由装配层经 attachTo 给，dock 列已移除）──
   const panel = document.createElement("aside");
   panel.className = "lumir-harness";
+  panel.dataset.lumirPane = "harness";
   panel.hidden = true;
 
   // HP1：头部栏整条上移进标题栏 harness 段（见上方 .lumir-hp-seg），面板本体从 transcript
@@ -5087,7 +5103,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       return;
     }
     skillMenuEl.hidden = false;
-    registerEscapeLayer("harness-skill-menu", closeSkillMenu);
+    registerEscapeLayer("harness-skill-menu", closeSkillMenu, "popup", "harness");
     skillMenuEl.replaceChildren();
     state.items.forEach((item, index) => {
       const option = document.createElement("div");
@@ -5732,11 +5748,27 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     );
     // 不抢 composer 选区 / CM 焦点（与卡级 mousedown 同一条事件处置；design §2.3）；原生 button
     // 的 Enter / Space 仍走同一条 click 路径。
-    thumb.addEventListener("mousedown", (event) => event.preventDefault());
+    let thumbPress: ElementPress | null = null;
+    thumb.addEventListener("mousedown", (event) => {
+      thumbPress = elementPressOf(event);
+      event.preventDefault();
+    });
+    const openThumb = (): void => openImageFromThumb(card.name, thumb.getAttribute("aria-label") ?? "Image", thumb);
     thumb.addEventListener("click", (event) => {
       event.stopPropagation();
-      const alt = thumb.getAttribute("aria-label") ?? "Image";
-      openImageFromThumb(card.name, alt, thumb);
+      const start = thumbPress;
+      thumbPress = null;
+      // 共用判据（src/pointer-gesture.ts）：元素内拖拽、⌃ / ⇧ / ⌥-点击不放大，⌘-点击与普通点击同结果。
+      if (elementClickOutcome(start, elementReleaseOf(event)) === "ignore") return;
+      openThumb();
+    });
+    // Enter 显式接管（不依赖原生 button 的 Enter 是否合成 click、合成的 click 带不带修饰位——两个引擎不同）：
+    // Enter 与 ⌘⏎ 放大，⌥⏎ / ⌃⏎ / ⇧⏎ 不放大；Space 保持原生（keyup 合成 click，修饰键由 click 判据挡）。
+    thumb.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const outcome = elementKeyOutcome(event);
+      if (outcome === "plain" || outcome === "cmd") openThumb();
     });
     if (ordinal !== null) thumb.append(createImageOrdinalBadge(ordinal));
     const source = document.createElement("div");
@@ -5817,6 +5849,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const quoteCard: QuoteCard | null = msgCard ? null : card;
     const sourceText = msgCard ? messageQuoteSourceText(card) : cardSourceText(card);
     const jump = (): void => (msgCard ? jumpToMessageQuote(card) : quoteJumpHandler?.(card));
+    // 点击激活走共用判据（src/pointer-gesture.ts）：卡内拖拽（含在摘录文字上拖选）、⌃ / ⇧ / ⌥-点击不跳回，
+    // ⌘-点击与普通点击同结果。按下记录只存坐标，composer 与 transcript 两态各自在 mousedown 上写。
+    let cardPress: ElementPress | null = null;
+    const guardedJump = (event: MouseEvent): void => {
+      const start = cardPress;
+      cardPress = null;
+      if (elementClickOutcome(start, elementReleaseOf(event)) === "ignore") return;
+      jump();
+    };
     const el = document.createElement("div");
     el.className = msgCard ? "lumir-hp-qcard lumir-hp-msgquote" : "lumir-hp-qcard";
     cardData.set(el, card);
@@ -5864,7 +5905,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       // 卡片点击（× 除外）= 跳回来源（quote 走 QC3 注册的编辑器处理器、msgquote 走 transcript
       // 定位）；mousedown 拦下是为不让区外卡片抢走 CM 选区/焦点（面板内元素，
       // 无标题栏拖拽问题——REVIEW.md 「标题栏 preventDefault」条只约束标题栏容器）。
-      el.addEventListener("mousedown", (event) => event.preventDefault());
+      el.addEventListener("mousedown", (event) => {
+        cardPress = elementPressOf(event);
+        event.preventDefault();
+      });
       remove.addEventListener("mousedown", (event) => event.stopPropagation());
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -5873,19 +5917,23 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         removeAttachmentAt(id);
         composerView.focus();
       });
-      el.addEventListener("click", jump);
+      el.addEventListener("click", guardedJump);
     } else {
       // transcript：同构呈现，无 ×；整块是跳回入口（键盘可达）。可访问名取可见的整行
       // （出处 + 派生读数）：读数也是人侧要听到的信息，不因 aria-label 覆盖而丢。
       el.setAttribute("role", "button");
       el.tabIndex = 0;
       el.setAttribute("aria-label", `${t(msgCard ? "D444" : "D374")}: ${source.textContent ?? sourceText}`);
-      el.addEventListener("click", jump);
+      el.addEventListener("mousedown", (event) => {
+        cardPress = elementPressOf(event);
+      });
+      el.addEventListener("click", guardedJump);
       el.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          jump();
-        }
+        // 无修饰 Enter / Space 与 ⌘⏎ 跳回；⌥⏎ / ⌃⏎ / ⇧⏎ 不跳回（共用键盘判据）。Enter 一律 preventDefault，
+        // 让窗口级键位分发器让路（它的 link.actions 只认编辑器光标）。
+        if (event.key === "Enter" || event.key === " ") event.preventDefault();
+        const outcome = elementKeyOutcome(event, { space: true });
+        if (outcome === "plain" || outcome === "cmd") jump();
       });
     }
     return el;
@@ -6380,6 +6428,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const goSettings = document.createElement("button");
       goSettings.type = "button";
       goSettings.className = "lumir-hp-selpop-item";
+      goSettings.tabIndex = -1;
       goSettings.setAttribute("role", "menuitem");
       const name = document.createElement("span");
       name.className = "lumir-hp-selpop-name";
@@ -6396,6 +6445,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "lumir-hp-selpop-item";
+      item.tabIndex = -1; // 焦点即游标（roving）：项不进 Tab 序，↑↓ / ⌃N / ⌃P 在项间移动 DOM 焦点
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(id === cur));
       // 重建保焦的语义键（change fix-escape-overlay-close-oct24 design §3.3）：段 + 该项 id。
@@ -6438,6 +6488,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           const item = document.createElement("button");
           item.type = "button";
           item.className = "lumir-hp-selpop-item";
+          item.tabIndex = -1;
           item.setAttribute("role", "menuitemradio");
           item.setAttribute("aria-checked", String(checked));
           item.dataset.seg = "model";
@@ -6470,6 +6521,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "lumir-hp-selpop-item";
+      item.tabIndex = -1;
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(checked));
       item.dataset.seg = "effort";
@@ -6507,10 +6559,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     modelChip.setAttribute("aria-expanded", String(open));
     // 层栈登记与开合同源（change fix-escape-overlay-close-oct24 design §3.2）：注销在同一函数
     // 的另一支——所有关闭路径都经过 setSelPop(false)，MUST NOT 在别处补一次。
-    if (open) registerEscapeLayer("harness-sel-pop", closeSelPop);
+    if (open) registerEscapeLayer("harness-sel-pop", closeSelPop, "popup", "harness");
     else unregisterEscapeLayer("harness-sel-pop");
     // M702：打开时补一次夹取（此前完全没有——越 pane 的现场见 placeSelPop 注释）。
-    if (open) placeSelPop();
+    if (open) {
+      placeSelPop();
+      focusMenuCursor(selPop, SEL_ITEMS);
+    }
   }
 
   /** 合并选择器关闭的唯一实现（就地键处理器与窗口级兜底共用，E5）：收起 + 焦点回模型 chip。 */
@@ -6637,6 +6692,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "lumir-hp-permpop-item";
+      item.tabIndex = -1;
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(checked));
       // 语义键 = 段 + 该项 id；权限段里「id」就是权限档（read_only / vault_write / full_access），
@@ -6738,9 +6794,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     permPop.hidden = !open;
     permChip.setAttribute("aria-expanded", String(open));
     // 层栈登记与开合同源（change fix-escape-overlay-close-oct24 design §3.2）。
-    if (open) registerEscapeLayer("harness-perm-pop", closePermPop);
+    if (open) registerEscapeLayer("harness-perm-pop", closePermPop, "popup", "harness");
     else unregisterEscapeLayer("harness-perm-pop");
-    if (open) clampPermPop();
+    if (open) {
+      clampPermPop();
+      focusMenuCursor(permPop, PERM_ITEMS);
+    }
   }
 
   /** 权限浮层关闭的唯一实现（就地键处理器与窗口级兜底共用，E5）：收起 + 焦点回权限 chip。 */
@@ -6917,6 +6976,49 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     setPermPop(permPop.hidden);
   });
 
+  // ── 菜单类浮层的键盘游标（统一导航合同；change propose-popup-nav-contract-dec11 design §6）──
+  // 三个菜单类浮层（合并选择器 / 权限 / 会话）此前完全没有游标键盘导航，只能 Tab 逐项走。现在：
+  // 打开即把焦点放进**当前项**（焦点即游标）；↑↓ ≡ ⌃N/⌃P 在可用项之间移动 DOM 焦点（到端钳制、
+  // 被禁用的项跳过）；Enter 触发聚焦项的 click（选定不自动关——既有裁决不变）；Esc ≡ ⌃G 关闭并回 chip；
+  // 项 tabIndex = -1（roving），Tab 离开浮层即被动关闭且不抢焦点。键位识别、移动与组合期准入都在
+  // 共用 helper（src/popup-nav.ts），本处只声明「项是谁、怎么聚焦、怎么触发」。
+  const SEL_ITEMS = ".lumir-hp-selpop-item";
+  const PERM_ITEMS = ".lumir-hp-permpop-item";
+  const SESS_ITEMS = ".lumir-hp-sesspop-history";
+
+  /** 浮层里可用的游标项（按 DOM 序）；被禁用的项（effort 不支持时整段 aria-disabled）不在序列里。 */
+  function menuCursorItems(pop: HTMLElement, selector: string): HTMLElement[] {
+    return [...pop.querySelectorAll<HTMLElement>(selector)].filter((el) => el.getAttribute("aria-disabled") !== "true");
+  }
+
+  /** 打开即持焦：焦点进当前项（无当前项时取第一个可用项）。`preventScroll`：定位已由各浮层的 place 函数负责。 */
+  function focusMenuCursor(pop: HTMLElement, selector: string): void {
+    const items = menuCursorItems(pop, selector);
+    const target = items.find((el) => el.classList.contains("is-current")) ?? items[0];
+    target?.focus({ preventScroll: true });
+  }
+
+  function bindMenuCursor(pop: HTMLElement, trigger: HTMLElement, selector: string, passiveClose: () => void): void {
+    bindPopupNav(pop, {
+      count: () => menuCursorItems(pop, selector).length,
+      cursor: () => {
+        const active = document.activeElement;
+        return active instanceof HTMLElement ? menuCursorItems(pop, selector).indexOf(active) : -1;
+      },
+      setCursor: (index) => menuCursorItems(pop, selector)[index]?.focus({ preventScroll: true }),
+      accept: (index) => {
+        const item = menuCursorItems(pop, selector)[index];
+        if (item === undefined) return false;
+        item.click();
+        return true;
+      },
+    });
+    bindFocusLeave(pop, passiveClose, { trigger });
+  }
+  bindMenuCursor(selPop, modelChip, SEL_ITEMS, () => setSelPop(false));
+  bindMenuCursor(permPop, permChip, PERM_ITEMS, () => setPermPop(false));
+  bindMenuCursor(sessPop, sessionButton, SESS_ITEMS, () => setSessPop(false));
+
   // effort 不支持的 hover hint：mouseenter 读数翻出（仅置灰态），mouseleave 收回——
   // 与 ctx 读数 hover 泡同一形态（M370）。键盘用户无 hover：不支持语义已由读屏名（D390）承担。
   effReading.addEventListener("mouseenter", () => {
@@ -7053,7 +7155,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** Context hover 泡可见态（唯一写入口；登记 / 注销与之同源）。 */
   function setCtxPopVisible(visible: boolean): void {
     ctxPop.hidden = !visible;
-    if (visible) registerEscapeLayer("harness-ctx-pop", closeCtxPop);
+    if (visible) registerEscapeLayer("harness-ctx-pop", closeCtxPop, "popup", "harness");
     else unregisterEscapeLayer("harness-ctx-pop");
   }
 
@@ -7065,7 +7167,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** effort 提示可见态（唯一写入口；登记 / 注销与之同源）。 */
   function setEffHintVisible(visible: boolean): void {
     effHint.hidden = !visible;
-    if (visible) registerEscapeLayer("harness-eff-hint", closeEffHint);
+    if (visible) registerEscapeLayer("harness-eff-hint", closeEffHint, "popup", "harness");
     else unregisterEscapeLayer("harness-eff-hint");
   }
 
@@ -7511,7 +7613,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     withdrawPreviewActive = true;
     for (const el of targets) el.classList.add("is-withdraw-preview");
     // 预览也是 Escape 的一层：清预览只关这一层，面板与其它浮层不动。
-    registerEscapeLayer("harness-withdraw-preview", clearWithdrawPreview);
+    registerEscapeLayer("harness-withdraw-preview", clearWithdrawPreview, "popup", "harness");
   }
 
   /** 强制清除预览（幂等）：Escape / 在途变化 / 视图换代 / 面板摘除 / 撤回动作开始 / 通知追加
@@ -12204,8 +12306,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         return;
       }
     }
-    if (event.ctrlKey && !event.metaKey && !event.altKey &&
-        (event.key.toLowerCase() === "n" || event.key.toLowerCase() === "p")) {
+    if (isCtrlLineKey(event)) {
       closeSkillMenu();
       return;
     }
@@ -12408,7 +12509,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 层栈登记与真实可见态同源（change fix-escape-overlay-close-oct24）：**按揭示后的状态**登记，
     // 不按「想展开」的意图——空清单不揭示，那时登记会让栈顶指向一个不可见的层。
     if (dom.hidden) unregisterEscapeLayer("harness-sess-pop");
-    else registerEscapeLayer("harness-sess-pop", closeSessPop);
+    else registerEscapeLayer("harness-sess-pop", closeSessPop, "popup", "harness");
     sessionButton.setAttribute("aria-expanded", dom.ariaExpanded);
   }
 
@@ -12517,6 +12618,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           const item = document.createElement("button");
           item.type = "button";
           item.className = "lumir-hp-sesspop-item lumir-hp-sesspop-history";
+          item.tabIndex = -1;
           item.setAttribute("role", "menuitem");
           const name = document.createElement("span");
           name.className = "lumir-hp-sesspop-name";
@@ -12595,6 +12697,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 填清单后再重夹」两段随之消失）。
         applySessPop(true);
         placeSessPop();
+        focusMenuCursor(sessPop, SESS_ITEMS);
       })
       .catch((e: unknown) => {
         if (seq !== sessPopSeq) return; // 期间已收起 / 又点了一次：这次取数作废
@@ -12730,7 +12833,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       panel.hidden = false;
       // 面板本体也是层栈里的一层（design §3.5 第一行）：它的关闭实现就是装配层那条
       // `deps.togglePane`（账本收 pane + 焦点归还），就地处理器与兜底都调这一条。
-      registerEscapeLayer("harness-panel", closeHarnessPanel);
+      // pane 层（面板本体）：只响应 Esc，MUST NOT 响应 ⌃G（composer 里按 ⌃G 不应收起整个面板；统一导航合同）。
+      registerEscapeLayer("harness-panel", closeHarnessPanel, "pane", "harness");
       refreshChip();
       // 打开面板 = 已读清算（spec「重新打开面板 SHALL 清除未读」——已读的入口之一）。
       // 相位不动：收起 ≠ 复位，正是「收起期间活动仍在」的另一半。

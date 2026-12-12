@@ -33,6 +33,12 @@ interface FakeEvent {
   key?: string;
   clientX?: number;
   clientY?: number;
+  detail?: number;
+  button?: number;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
   dataTransfer?: unknown;
   preventDefault?(): void;
   stopPropagation?(): void;
@@ -265,9 +271,19 @@ class FakeEl {
   }
 
   fire(type: string, event: FakeEvent = {}): void {
+    // 真 MouseEvent 的主键点击字段：点击判据（src/pointer-gesture.ts 的 elementClickOutcome）读 button / detail / 修饰键，
+    // 缺字段的替身会被当成非主键点击而忽略。键盘事件由调用方显式给 key，不受影响。
     const full: FakeEvent = {
       type,
       target: this,
+      button: 0,
+      detail: 1,
+      clientX: 0,
+      clientY: 0,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
       preventDefault: () => {},
       stopPropagation: () => {},
       ...event,

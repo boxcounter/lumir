@@ -1058,7 +1058,7 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 
 ### Requirement: 摘录引用卡片
 
-系统 SHALL 提供摘录创建手势：在编辑器 pane 中选中片段后出现浮动「摘录到对话」钮，点击把该片段作为引用附件按「CM 对话输入区与区外附件」的落位规则加入对话输入区；harness 面板未打开时 SHALL 先打开面板再入卡片。**钮的出现时机 SHALL 是「选区完成后」**：鼠标拖拽选区在松开（mouseup）前 MUST NOT 出现，键盘建立的选区在选区稳定（停止变化约 350ms）后才出现，选区清空或移出编辑器即消失。**落点 SHALL 就近取选区末端（光标侧）附近**，且钮整体 MUST 钳制在触发面板可视区内（M531 不变量）。每张卡片 SHALL 呈现：引号竖条、摘录原文截断（至多两行）、出处行（文档名 · 最近一级标题；摘录在文档首个标题之前时仅显示文档名）、（输入区内）移除钮；hover SHALL 显示完整摘录与完整标题链。卡片数据 SHALL 携带：vault 相对路径 file、最近一级标题 heading、行范围 lines（从选区捕获，MUST 非空，取不到行范围时 MUST NOT 生成卡片）、摘录原文。点击卡片 SHALL 跳回原文位置并瞬态高亮，MUST NOT 删除问题文字或改变卡片数量。编辑器侧 SHALL NOT 出现任何常驻的摘录相关装饰——只存在两种瞬态：存在的选区（含浮动钮）、跳回高亮。摘录来源 SHALL 为「最近活跃编辑器 pane」的选区（ADR 0008 Decision 3 语义），harness 面板持焦 MUST NOT 改变该归属。
+系统 SHALL 提供摘录创建手势：在编辑器 pane 中选中片段后出现浮动「摘录到对话」钮，点击把该片段作为引用附件按「CM 对话输入区与区外附件」的落位规则加入对话输入区；harness 面板未打开时 SHALL 先打开面板再入卡片。**钮的出现时机 SHALL 是「选区完成后」**：鼠标拖拽选区在松开（mouseup）前 MUST NOT 出现，键盘建立的选区在选区稳定（停止变化约 350ms）后才出现，选区清空或移出编辑器即消失。**落点 SHALL 就近取选区末端（光标侧）附近**，且钮整体 MUST 钳制在触发面板可视区内（M531 不变量）。每张卡片 SHALL 呈现：引号竖条、摘录原文截断（至多两行）、出处行（文档名 · 最近一级标题；摘录在文档首个标题之前时仅显示文档名）、（输入区内）移除钮；hover SHALL 显示完整摘录与完整标题链。卡片数据 SHALL 携带：vault 相对路径 file、最近一级标题 heading、行范围 lines（从选区捕获，MUST 非空，取不到行范围时 MUST NOT 生成卡片）、摘录原文。点击卡片 SHALL 跳回原文位置并瞬态高亮，MUST NOT 删除问题文字或改变卡片数量。卡片的激活手势 SHALL 按 `activatable-elements`「主动作与手势表」判定，同一口径适用于消息摘录卡（同属 `.lumir-hp-qcard` 元素族，各自的跳回出口不变）：普通点击与 `⌘`-点击在起止都落在卡内、位移不超过点击抖动、无 `⌃` / `⇧` / `⌥` 修饰时才跳回；已发送消息里的卡片（`role=button`、可聚焦）另有 `Enter` / `Space` / `⌘⏎` 跳回，`⌥⏎` / `⌃⏎` / `⇧⏎` MUST NOT 跳回；在卡内拖动（含在摘录文字上拖选）、`⌃` / `⇧` / `⌥`-点击 MUST NOT 跳回；按住 `⌃` 时卡片的指针由 `pointer` 退为 `default`。composer 内卡片的移除钮是控件，不在本口径内。编辑器侧 SHALL NOT 出现任何常驻的摘录相关装饰——只存在两种瞬态：存在的选区（含浮动钮）、跳回高亮。摘录来源 SHALL 为「最近活跃编辑器 pane」的选区（ADR 0008 Decision 3 语义），harness 面板持焦 MUST NOT 改变该归属。
 
 #### Scenario: 选区创建卡片
 
@@ -1069,6 +1069,11 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 
 - **WHEN** 点击输入区或已发送消息中的引用卡片
 - **THEN** 对应编辑器 pane 定位到摘录原文位置并瞬态高亮（约 1.4s 消退）；输入区的问题文字与卡片数量不变
+
+#### Scenario: 卡片的非主动作手势不跳回
+
+- **WHEN** 对输入区与已发送消息里的引用卡片分别做：在卡内按下、移动超过点击抖动、在卡内松开；`⌃`-点击；`⇧`-点击；`⌥`-点击；对已发送消息里的卡片另按 `⌥⏎`
+- **THEN** 每一种都不跳回（编辑器 pane 不定位、不出现跳回高亮）；紧接着的普通点击、`⌘`-点击与已发送卡片上的 `Enter` / `⌘⏎` 各跳回一次
 
 ### Requirement: 摘录失锚降级
 
@@ -2033,6 +2038,8 @@ REVIEW.md「标题栏 preventDefault」条的同族纪律），使鼠标按下�
 文件——候选未命中当前 vault 的文件索引时 SHALL 保持纯文本；这条与文档内 wikilink 的「点开即创建」
 语义**刻意分叉**。
 
+点击 SHALL 按 `activatable-elements`「主动作与手势表」判定：抬起时起止都落在该路径元素内、位移不超过点击抖动、无 `⌃` / `⇧` / `⌥` 修饰才打开或定位（`⌘`-点击与普通点击同结果）；在路径元素内按下、拖动超过点击抖动后在元素内松开 SHALL 不打开、不定位、不闪标签、不产生行高亮，原生选区手势照常。键盘 `Enter` 与 `⌘⏎` 激活，`⌥⏎` / `⌃⏎` / `⇧⏎` 不激活。正文与工具卡片两类入口走同一条判据。
+
 vault 内**目录**路径 SHALL 同样上屏为可点击元素。点击目录 SHALL 在左栏文件树里定位该目录：展开它的
 祖先链、把目录行滚进视口、并给该行一次短暂高亮。目录点击 MUST NOT 打开任何文档、MUST NOT 切换或
 新建标签、MUST NOT 创建任何条目、MUST NOT 改变文件树的当前行标记、MUST NOT 改变前台文档；定位语义
@@ -2273,6 +2280,16 @@ harness 路径跳转 SHALL 使用同一捕获语义。目录点击只滚左栏�
   位置的防抖窗口
 - **THEN** 阅读位置捕获 MUST NOT 记录中间态；最终记录的是用户实际停留的目标行（或窗口前用户自己
   的位置，若用户未继续操作）
+
+#### Scenario: 拖动经过路径链接不打开
+
+- **WHEN** 在正文里的一条文件路径链接（或工具卡片上的路径）内按下，横向拖动超过点击抖动，在同一元素内松开；再对目录路径链接做同样的拖动
+- **THEN** 不新开标签、不切换标签、不产生行高亮，文件树不定位；随后在同一元素上不移动地普通点击，按既有口径打开或定位
+
+#### Scenario: 修饰点击与修饰回车不打开路径链接
+
+- **WHEN** 对一条文件路径链接做 `⌃`-点击、`⇧`-点击、`⌥`-点击，再在其聚焦时按 `⌥⏎`、`⌃⏎`、`⇧⏎`
+- **THEN** 都不打开、不定位；`⌘`-点击与 `⌘⏎` 与普通点击结果相同
 
 ### Requirement: 路径引用纪律
 
@@ -5328,17 +5345,16 @@ MUST NOT 发送消息。接受不要求 token 前缀等于全名，也不要求�
 与**接受态**（定义见 `docs/specs/selector-contract.md` C1 / C4）：游标打开即有，取全名项、按名字保留的
 上一项或首项；方向键 / `⌃N` / `⌃P` 与指针真实移动只负责改变游标，`items` 非空时接受态恒为真，
 `data-armed` 只作「有效高亮 ⇒ 可接受」的观测位，MUST NOT 被样式消费。无候选时 `Enter` / `Tab`
-MUST NOT 被候选消费；有候选时无修饰的 `Enter` / `Tab` 接受当前项，`Esc` 关闭，鼠标点击接受且
+MUST NOT 被候选消费；有候选时无修饰的 `Enter` / `Tab` 接受当前项，`Esc` 或 `⌃G` 关闭，鼠标点击接受且
 按下时 MUST NOT 夺走输入区焦点。`Esc` 关闭候选后 `Enter` SHALL 发送 composer 原文（含 `/名字`、
 `/tmp` 等字样），MUST NOT 接受任何项。
 
-候选打开时无修饰的 `↑` / `↓` 与无 Shift 的 `⌃N` / `⌃P` SHALL 经同一路径移动游标（下一项 / 上一项，
-到端停住、不环绕），事件 SHALL 被候选消费且 MUST NOT 同时移动 composer caret、改变文档或产生撤销步。
+候选打开时无修饰的 `↑` / `↓` 与无 Shift 的 `⌃N` / `⌃P` SHALL 经同一路径移动游标（下一项 / 上一项，到端停住、不环绕；移动实现是`keymap-commands` 的「浮层的统一导航合同」的共用 `moveCursor`，本候选登记为候选类），事件 SHALL 被候选消费且 MUST NOT 同时移动 composer caret、改变文档或产生撤销步。
 游标由指针移动接管时，揭示滚动把另一行搬到静止指针下面 MUST NOT 改动游标。
 候选关闭时的 `⌃N` / `⌃P` SHALL 保留 composer 既有 Emacs 行移动；`⌃⇧N` / `⌃⇧P` SHALL 保留既有扩选，
 候选按原有关闭路径结束但 MUST NOT 消费该组合键。带修饰键的同名方向键 MUST NOT 被候选消费；
 `⇧↑` / `⇧↓` SHALL 保留原生扩选，扩选使 caret 离开 Skill token 后候选按既有选区同步路径关闭，MUST NOT
-为保留候选而阻断或重写原生选区。`Esc` SHALL 走共享浮层层栈，一次只关最上层，MUST NOT 收起面板或移动焦点。
+为保留候选而阻断或重写原生选区。`Esc` 与 `⌃G` SHALL 走共享浮层层栈，一次只关最上层，MUST NOT 收起面板或移动焦点；无候选（也无其他浮层）时 `⌃G` MUST NOT 关闭 harness 面板（面板本体是层栈里的 pane 层，只响应 `Esc`）。
 
 **候选几何与揭示**：真实可见带 SHALL 取 `menuRect ∩ panelRect ∩ viewport`（再扣掉候选自身的边框与
 padding），MUST NOT 取候选的 `clientHeight`——菜单盒被祖先裁掉时，盒内坐标会把屏外的行判成可见。候选盒
@@ -5637,6 +5653,11 @@ Skill 内容引发的 `cli_run`；invocation policy MUST NOT 替代或放宽权�
 - **WHEN** 发起新会话并读取装配后的系统提示，Skill 清单含默认、禁自动、禁手动与非法元数据条目
 - **THEN** 身份段含显式段头、斜杠路径与混合调用约定；默认条目不增加策略标记，其他条目分别标注；
   固定段字节指纹与装配清单同步
+
+#### Scenario: ⌃G 关闭 Skill 候选，无候选时不收面板
+
+- **WHEN** composer 里输入 `/` 使候选打开，按 `⌃G`；再按一次 `⌃G`
+- **THEN** 第一次只关闭候选，composer 文本仍是 `/`，焦点与光标不动，harness 面板保持打开；第二次 `⌃G` 没有层可关，面板仍保持打开，composer 文本不变
 
 ### Requirement: 显式 Skill 加载痕迹
 
@@ -6637,13 +6658,15 @@ stdout / stderr 重定向走（不握管道）时，它不拖住调用：调用�
 
 harness 面板里**已加载出可见缩略图**的图片卡 SHALL 支持打开既有图片放大遮罩（lightbox）：覆盖 transcript 用户消息图片卡与 composer 输入区图片卡两类表面。打开入口 SHALL 只在缩略图已挂上可用图像源（`<img>` 的 blob URL 在场）时存在；加载中 / 读回失败（`?` 占位）MUST NOT 有任何打开路径——这是结构性保证（没有可用 src 就没有监听），MUST NOT 用开关模拟。打开 SHALL 复用 `attachment-display` 的同一遮罩实现（`src/lightbox.ts`），MUST NOT 另建第二套遮罩、关闭路径或焦点管理。
 
-打开手势 SHALL 为单击缩略图（不是整卡）：composer 卡上的 `@`（插入引用）与 `×`（移除）两个钮各自消费点击、MUST NOT 触发放大；transcript 卡无按钮，缩略图即唯一入口。单击 MUST NOT 改变 composer 的文本选区 / caret / 草稿，MUST NOT 触发卡片的任何既有动作。本版 MUST NOT 用双击：双击在编辑器图片上是既有放大手势，但 harness 图片卡上没有任何单击动作，单击更可发现且不与按钮冲突（裁决点见 proposal）。
+打开手势 SHALL 为单击缩略图（不是整卡）：composer 卡上的 `@`（插入引用）与 `×`（移除）两个钮各自消费点击、MUST NOT 触发放大；transcript 卡无按钮，缩略图即唯一入口。单击 MUST NOT 改变 composer 的文本选区 / caret / 草稿，MUST NOT 触发卡片的任何既有动作。本版 MUST NOT 用双击：harness 图片卡上没有任何单击动作，单击更可发现且不与按钮冲突（裁决点见 proposal）；编辑器图片同为单击放大、双击进入源码（`attachment-display`「图片单击放大查看（lightbox）」）。
+
+单击 SHALL 按 `activatable-elements`「主动作与手势表」判定：抬起时起止都落在缩略图内、位移不超过点击抖动、无 `⌃` / `⇧` / `⌥` 修饰才打开遮罩，`⌘`-点击与普通点击同结果；在缩略图内按下、拖动超过点击抖动后在缩略图内松开 MUST NOT 打开遮罩；`⌃`-点击让回系统，MUST NOT 打开。按住 `⌃` 时已加载缩略图的指针 SHALL 由 `zoom-in` 退为 `default`。
 
 放大图 SHALL 取该缩略图 `<img>` 的**同一 blob URL**（同一字节、已解码）；MUST NOT 为放大重新读取附件字节（`harness_read_image` 调用计数不变），MUST NOT 使用磁盘原件或发送期派生图的第二条读取路径。查看永远是附件原图的字节（同一 blob URL）。
 
 遮罩 SHALL 保持既有模态语义：`role="dialog"` + `aria-modal="true"`、`Esc` / 点击遮罩 / 遮罩内再次双击图片三条关闭路径、关闭时交还焦点；`Tab` MUST NOT 把焦点送出遮罩。关闭后焦点 SHALL 回到触发它的缩略图；缩略图已被重建 / 移除（渲染整面重跑、消息被撤回、卡被删除）时 SHALL 回到 composer 输入区或面板的既有焦点回落点，MUST NOT 把焦点丢给 `<body>`、MUST NOT 回到编辑器正文。
 
-缩略图 SHALL 可被键盘到达：已加载缩略图 SHALL 显式进入正向 `Tab` 序（`tabIndex=0`；加载中 / 读回失败不可聚焦）；`Enter` / `Space` 打开遮罩；composer 内 `Tab` 顺序可预期（缩略图之后是既有卡片动作区，`@` / `×` 的既有 `tabIndex=-1` 不变）。按键事件目标落在缩略图或 `@` / `×` 按钮上时 MUST NOT 触发 composer 的发送 / 编辑逻辑——按钮的原生激活先于 composer 的键盘处理。读屏名 SHALL 为 `Image N`（固定英文，MUST NOT 含文件名），与卡内文字行的 `Image N` 同源（见「图片卡片的文字行与可访问名」）；聚焦态 SHALL 用既有 focus-visible 口径（2px `--accent`，eink 按既有覆盖），MUST NOT 新增视觉 token。
+缩略图 SHALL 可被键盘到达：已加载缩略图 SHALL 显式进入正向 `Tab` 序（`tabIndex=0`；加载中 / 读回失败不可聚焦）；`Enter` / `Space` 打开遮罩（`⌘⏎` 与 `Enter` 同结果；`⌥⏎` / `⌃⏎` / `⇧⏎` MUST NOT 打开）；composer 内 `Tab` 顺序可预期（缩略图之后是既有卡片动作区，`@` / `×` 的既有 `tabIndex=-1` 不变）。按键事件目标落在缩略图或 `@` / `×` 按钮上时 MUST NOT 触发 composer 的发送 / 编辑逻辑——按钮的原生激活先于 composer 的键盘处理。读屏名 SHALL 为 `Image N`（固定英文，MUST NOT 含文件名），与卡内文字行的 `Image N` 同源（见「图片卡片的文字行与可访问名」）；聚焦态 SHALL 用既有 focus-visible 口径（2px `--accent`，eink 按既有覆盖），MUST NOT 新增视觉 token。
 
 本版 SHALL 每次只打开被点的那一张；MUST NOT 提供上一张 / 下一张导航、MUST NOT 引入跨消息的图像集合概念。assistant 消息里的 Markdown 图片 MUST NOT 进入本条：harness transcript 的 Markdown 渲染按既有隐私口径不加载模型给出的图片 URL（`Image` 节点按转义文本呈现），因此没有可放大的 `<img>`。
 
@@ -6683,6 +6706,11 @@ harness 面板里**已加载出可见缩略图**的图片卡 SHALL 支持打开�
 
 - **WHEN** 分别在 light / dark / eink 主题打开同一张图片
 - **THEN** 遮罩底色取该主题 `--scrim`，图片本体无滤镜 / 反色 / 新边框；eink 下与既有编辑器 lightbox 的形态同形（结构断言 + 像素场景各判一次）
+
+#### Scenario: 拖动与修饰点击不放大
+
+- **WHEN** 对一张已加载的缩略图分别做：在缩略图内按下、移动超过点击抖动、在缩略图内松开；`⌃`-点击；`⇧`-点击；`⌥`-点击；聚焦后按 `⌥⏎`
+- **THEN** 每一种都不出现遮罩；紧接着的普通点击、`⌘`-点击与 `⌘⏎` 各打开一次；`harness_read_image` 调用计数不变
 
 ### Requirement: Anthropic Messages 方言
 
