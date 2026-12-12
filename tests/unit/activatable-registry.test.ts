@@ -9,13 +9,15 @@
 //   ④ **每一格的期望值由 ADR 0010 手势表推导**（expectedOutcomes / expectedHover），登记值与推导值不同必须在 DEVIATIONS 里（只收等 Alex
 //      裁决的项，带跟踪指针），DEVIATIONS 里已回到期望值的条目是僵尸；登记不能把违反手势表的实况声明为合规；
 //   ⑤ 旁路防线：脚本直接给元素写 cursor 的各种形态（style.cursor = / style["cursor"] / setProperty / cssText / Object.assign(el.style, …) /
-//      setAttribute("style", …) / innerHTML 里的内联样式）一律判红，否则静态扫描失明；
+//      setAttribute("style", …) / innerHTML 里的内联样式 / 把 style 对象取别名再赋值 / attributeStyleMap.set("cursor", …)）一律判红，
+//      否则静态扫描失明；index.html 同在扫描范围（<style> 规则进静态对账，内联 style 属性与内联脚本进旁路判据）；
 //   ⑥ 文件末尾为每条判据各造一个必须判红的反向输入（REVIEW.md「断言等价于子串」条的防线），含评审 r1 的 11 种「新增手形规则」造法。
 //
 // 照 tests/unit/replace-widget-registry.test.ts 与 tests/unit/scrollbar-registry.test.ts 的双向对账先例。
 // 运行时层（点了到底有没有动作）是 tests/visual/scenes/activatable-census.spec.ts。
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -156,18 +158,58 @@ function walk(dir: string, ext: string): string[] {
   return out.sort();
 }
 
-function scanRepo(): { scanned: Scanned[]; problems: string[] } {
+/** src 之外、同样会进应用页面的 HTML 入口。index.html 里的 <style> / 内联 style 属性 / 内联脚本能给元素加手形而不经 src 的样式表。 */
+const HTML_FILES: readonly string[] = ["index.html"];
+
+/** 把 HTML 里不该被正则看的段落（注释、已单独处理的 <style> / <script> 块）换成等长空白，保留换行以便行号对得上。 */
+const blank = (text: string): string => text.replace(/[^\n]/g, " ");
+
+/** index.html 扫描：<style> 块走 CSS 对账（scanned / problems），<script> 内联块走 TS 旁路判据，其余文本里的内联 style 属性与事件属性里的脚本写法判红。 */
+function scanHtml(text: string, file: string): { scanned: Scanned[]; problems: string[]; hits: string[] } {
+  const scanned: Scanned[] = [];
+  const problems: string[] = [];
+  const hits: string[] = [];
+  const lineOf = (index: number): number => text.slice(0, index).split("\n").length;
+  let rest = text.replace(/<!--[\s\S]*?-->/g, (m) => blank(m));
+  rest = rest.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (m, css: string, offset: number) => {
+    const result = scanCss("\n".repeat(lineOf(offset) - 1) + css, file);
+    scanned.push(...result.scanned);
+    problems.push(...result.problems);
+    return blank(m);
+  });
+  rest = rest.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (m, _attrs: string, js: string, offset: number) => {
+    if (js.trim() !== "") {
+      const padded = "\n".repeat(lineOf(offset) - 1) + js;
+      hits.push(...bypassHits(padded, file));
+      problems.push(...scanTs(padded, file).problems);
+    }
+    return blank(m);
+  });
+  const inlineScript = /style\.cursor\s*=|\.setProperty\(\s*["']cursor|attributeStyleMap\.set\(\s*["']cursor/;
+  rest.split("\n").forEach((line, i) => {
+    if (INLINE_CURSOR_RE.test(line)) hits.push(file + ":" + (i + 1) + " 内联 style 属性里的 cursor 声明");
+    else if (inlineScript.test(line)) hits.push(file + ":" + (i + 1) + " 事件属性里脚本写 cursor");
+  });
+  return { scanned, problems, hits };
+}
+
+function scanRepo(read: (rel: string) => string = textOf): { scanned: Scanned[]; problems: string[] } {
   const scanned: Scanned[] = [];
   const problems: string[] = [];
   for (const file of walk("src", ".css")) {
-    const result = scanCss(textOf(file), file);
+    const result = scanCss(read(file), file);
     scanned.push(...result.scanned);
     problems.push(...result.problems);
   }
   for (const file of walk("src", ".ts")) {
-    const text = textOf(file);
+    const text = read(file);
     if (!/cursor/.test(text)) continue;
     const result = scanTs(text, file);
+    scanned.push(...result.scanned);
+    problems.push(...result.problems);
+  }
+  for (const file of HTML_FILES) {
+    const result = scanHtml(read(file), file);
     scanned.push(...result.scanned);
     problems.push(...result.problems);
   }
@@ -181,19 +223,58 @@ function bypassHits(text: string, file: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const hits: string[] = [];
   const at = (node: ts.Node): string => file + ":" + (source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-  const endsWithStyle = (expr: ts.Expression): boolean =>
-    (ts.isPropertyAccessExpression(expr) && expr.name.text === "style") ||
-    (ts.isElementAccessExpression(expr) && ts.isStringLiteralLike(expr.argumentExpression) && expr.argumentExpression.text === "style");
+  const unwrap = (expr: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr) || ts.isAsExpression(expr) ? unwrap(expr.expression) : expr);
+  /** el.<name> 或 el["<name>"]。 */
+  const hasMember = (expr: ts.Expression, name: string): boolean =>
+    (ts.isPropertyAccessExpression(expr) && expr.name.text === name) ||
+    (ts.isElementAccessExpression(expr) && ts.isStringLiteralLike(expr.argumentExpression) && expr.argumentExpression.text === name);
+  // 「样式对象」的别名：const st = el.style; st.cursor = … 与直接写 el.style.cursor 是同一件事，不能因为多绕了一个变量名就静默漏扫。
+  // "style" = CSSStyleDeclaration（el.style），"map" = StylePropertyMap（el.attributeStyleMap）。别名按文件内名字记账（不做作用域分析：宁可误报，
+  // 误报时把别名改个名字即可）；别名的别名迭代到不动点。
+  const aliases = new Map<string, "style" | "map">();
+  const kindOf = (raw: ts.Expression): "style" | "map" | null => {
+    const expr = unwrap(raw);
+    if (hasMember(expr, "style")) return "style";
+    if (hasMember(expr, "attributeStyleMap")) return "map";
+    if (ts.isIdentifier(expr)) return aliases.get(expr.text) ?? null;
+    return null;
+  };
+  const collect = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
+      if (ts.isIdentifier(node.name)) {
+        const kind = kindOf(node.initializer);
+        if (kind !== null && !aliases.has(node.name.text)) aliases.set(node.name.text, kind);
+      } else if (ts.isObjectBindingPattern(node.name)) {
+        // const { style } = el / const { style: st } = el / const { attributeStyleMap: m } = el
+        for (const element of node.name.elements) {
+          const key = element.propertyName !== undefined ? (ts.isIdentifier(element.propertyName) || ts.isStringLiteralLike(element.propertyName) ? element.propertyName.text : null) : ts.isIdentifier(element.name) ? element.name.text : null;
+          if (ts.isIdentifier(element.name) && (key === "style" || key === "attributeStyleMap") && !aliases.has(element.name.text)) {
+            aliases.set(element.name.text, key === "style" ? "style" : "map");
+          }
+        }
+      }
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
+      const kind = kindOf(node.right);
+      if (kind !== null && !aliases.has(node.left.text)) aliases.set(node.left.text, kind);
+    }
+    ts.forEachChild(node, collect);
+  };
+  for (let pass = 0, size = -1; size !== aliases.size && pass < 8; pass += 1) {
+    size = aliases.size;
+    collect(source);
+  }
+  const isStyle = (expr: ts.Expression): boolean => kindOf(expr) === "style";
   const visit = (node: ts.Node): void => {
-    // el.style.cursor = … / el.style["cursor"] = …
+    // el.style.cursor = … / el.style["cursor"] = … / st.cursor = …（st 是 style 的别名）
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const left = node.left;
-      if (ts.isPropertyAccessExpression(left) && left.name.text === "cursor" && endsWithStyle(left.expression)) hits.push(at(node) + " style.cursor 赋值");
+      if (ts.isPropertyAccessExpression(left) && left.name.text === "cursor" && isStyle(left.expression)) hits.push(at(node) + " style.cursor 赋值");
       if (
         ts.isElementAccessExpression(left) &&
         ts.isStringLiteralLike(left.argumentExpression) &&
         left.argumentExpression.text === "cursor" &&
-        endsWithStyle(left.expression)
+        isStyle(left.expression)
       ) {
         hits.push(at(node) + " style[\"cursor\"] 赋值");
       }
@@ -209,6 +290,18 @@ function bypassHits(text: string, file: string): string[] {
     ) {
       hits.push(at(node) + " style.setProperty(\"cursor\")");
     }
+    // el.attributeStyleMap.set("cursor", …)（含 const m = el.attributeStyleMap; m.set(…)）：只认样式属性映射上的 set，普通 Map.set("cursor", …) 不误判。
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "set" &&
+      kindOf(node.expression.expression) === "map" &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      node.arguments[0].text === "cursor"
+    ) {
+      hits.push(at(node) + " attributeStyleMap.set(\"cursor\")");
+    }
     // Object.assign(el.style, { cursor: … })：cursor 属性本身由 scanTs 判（手形写在非选择器键位置）；这里只补「取值非字面量」不被漏。
     if (
       ts.isCallExpression(node) &&
@@ -217,7 +310,7 @@ function bypassHits(text: string, file: string): string[] {
       node.expression.expression.text === "Object" &&
       node.expression.name.text === "assign" &&
       node.arguments.length > 1 &&
-      endsWithStyle(node.arguments[0]) &&
+      isStyle(node.arguments[0]) &&
       node.arguments.slice(1).some((arg) => ts.isObjectLiteralExpression(arg) && arg.properties.some((p) => p.name !== undefined && ts.isIdentifier(p.name) && p.name.text === "cursor"))
     ) {
       hits.push(at(node) + " Object.assign(…style, { cursor })");
@@ -230,6 +323,18 @@ function bypassHits(text: string, file: string): string[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  return hits;
+}
+
+/** 仓库级旁路扫描：src 下全部 TS + HTML 入口。read 可注入（反向输入用它把文件换成变异体）。 */
+function repoBypassHits(read: (rel: string) => string = textOf): string[] {
+  const hits: string[] = [];
+  for (const file of walk("src", ".ts")) {
+    const text = read(file);
+    if (!/cursor/.test(text)) continue;
+    hits.push(...bypassHits(text, file));
+  }
+  for (const file of HTML_FILES) hits.push(...scanHtml(read(file), file).hits);
   return hits;
 }
 
@@ -386,7 +491,68 @@ function entryProblems(registry: readonly RegistryEntry[], pointerExists: (point
 }
 
 /** 登记值与 ADR 手势表推导值的对账：不同的格子必须在 deviations 里（且 actual 与登记值一致）；deviations 里回到期望值的条目是僵尸。 */
-function derivedProblems(registry: readonly RegistryEntry[], deviations: readonly Deviation[]): string[] {
+/** 偏离跟踪指针的校验环境：指针指向的文件是否存在、是否在 CI。可注入——反向输入用它造「文件不存在」「在 CI 上」。 */
+interface TrackingEnv {
+  exists(pointer: string): boolean;
+  ci: boolean;
+  /** 解析指针时查过的根目录（失败信息里列出，便于补建文件）。 */
+  searched: readonly string[];
+}
+
+/** CI 判定：GitHub Actions 与通用 CI 变量（值为空 / 0 / false 不算）。 */
+function isCiEnv(env: Record<string, string | undefined>): boolean {
+  const flag = env.CI;
+  return (flag !== undefined && flag !== "" && flag !== "0" && flag.toLowerCase() !== "false") || env.GITHUB_ACTIONS === "true";
+}
+
+/** 主检出根：worktree 里 `.local/`（git 外）不存在，裁决记录在主检出里，解析指针时两处都找。 */
+function mainCheckoutRoot(): string | null {
+  try {
+    const common = execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const resolved = path.resolve(root, common);
+    return path.basename(resolved) === ".git" ? path.dirname(resolved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function realTrackingEnv(): TrackingEnv {
+  const main = mainCheckoutRoot();
+  const searched = main === null || main === root ? [root] : [root, main];
+  return { exists: (pointer) => searched.some((base) => existsSync(path.resolve(base, pointer))), ci: isCiEnv(process.env), searched };
+}
+
+/** 测试用环境：指针总是存在、不在 CI（合成偏离的反向输入只关心别的判据）。 */
+const TRACKING_PRESENT: TrackingEnv = { exists: () => true, ci: false, searched: [] };
+
+/** 偏离跟踪指针的判据：指针 MUST 指向当下实际存在的文件（等 Alex 裁决的记录，位于 git 之外）；清单非空时 CI 上一律判红（git 外文件在 CI 上
+ *  必然不存在，偏离不能静默进 master）；清单为空时不触发。 */
+function trackingProblems(deviations: readonly Deviation[], env: TrackingEnv): string[] {
+  const errors: string[] = [];
+  for (const deviation of deviations) {
+    const tag = "偏离 " + deviation.face + " · " + deviation.element + " · " + deviation.gesture;
+    if (deviation.tracking.trim() === "") {
+      errors.push(tag + " 缺跟踪指针（MUST 指向等 Alex 裁决的记录文件，如 .local/reviews/<批次>/pending-for-alex.md）");
+      continue;
+    }
+    if (env.ci) continue; // CI 上由下面的整体判红承担，不对每条再报一次「文件不存在」。
+    if (!env.exists(deviation.tracking)) {
+      errors.push(
+        tag + " 的跟踪指针指向的文件不存在：" + deviation.tracking + "（已在 " + (env.searched.join("、") || "（无）") + " 下查找）。" +
+          "这是 git 外的裁决记录：补建该记录文件，或修正指针；已经裁决的偏离应从 DEVIATIONS 里删掉，不要留着。",
+      );
+    }
+  }
+  if (deviations.length > 0 && env.ci) {
+    errors.push(
+      "CI 上偏离清单非空（" + deviations.length + " 条）：跟踪指针指向 git 外的裁决记录，CI 上不存在——偏离不得进入 master。" +
+        "先取得 Alex 裁决，按裁决改产品或改登记，把 DEVIATIONS 清空后再合并。",
+    );
+  }
+  return errors;
+}
+
+function derivedProblems(registry: readonly RegistryEntry[], deviations: readonly Deviation[], tracking: TrackingEnv): string[] {
   const errors: string[] = [];
   const used = new Set<Deviation>();
   const elements = registry.filter(isElement);
@@ -419,13 +585,11 @@ function derivedProblems(registry: readonly RegistryEntry[], deviations: readonl
       errors.push("僵尸偏离：DEVIATIONS 里的 " + deviation.face + " · " + deviation.element + " 在登记表里找不到");
       continue;
     }
-    if (deviation.tracking.trim() === "" || !/pending-for-alex\.md/.test(deviation.tracking)) {
-      errors.push("偏离 " + deviation.face + " · " + deviation.element + " · " + deviation.gesture + " 缺跟踪指针（MUST 指向 pending-for-alex.md 里等 Alex 裁决的条目）");
-    }
     if (!used.has(deviation)) errors.push("僵尸偏离：" + deviation.face + " · " + deviation.element + " · " + deviation.gesture + " 的登记值已不是「" + deviation.actual + "」，或已回到期望值——删掉这条偏离");
     else if (expectedOutcomes(entry)[deviation.gesture].includes(deviation.actual)) errors.push("偏离 " + deviation.face + " · " + deviation.element + " 的 actual 已在期望值内，不是偏离");
     if (!expectedOutcomes(entry)[deviation.gesture].includes(deviation.expected)) errors.push("偏离 " + deviation.face + " · " + deviation.element + " 的 expected「" + deviation.expected + "」不在手势表推导值内");
   }
+  errors.push(...trackingProblems(deviations, tracking));
   return errors;
 }
 
@@ -482,13 +646,8 @@ test("面表：每个面有名字、结构类别与内容根，登记过的面�
   assert.equal(FACE_IDS.length, 10, "初始登记覆盖十个面");
 });
 
-test("旁路防线：src 里没有脚本直接给元素写 cursor 的任何形态（会绕开静态扫描）", () => {
-  const hits: string[] = [];
-  for (const file of walk("src", ".ts")) {
-    const text = textOf(file);
-    if (!/cursor/.test(text)) continue;
-    hits.push(...bypassHits(text, file));
-  }
+test("旁路防线：src 与 index.html 里没有脚本直接给元素写 cursor 的任何形态（会绕开静态扫描）", () => {
+  const hits = repoBypassHits();
   assert.deepEqual(hits, [], "发现脚本直接写 cursor：改成样式规则（让静态扫描看得见）：\n" + hits.join("\n"));
 });
 
@@ -817,4 +976,16 @@ test("CI 环境判定：CI 非空且不是 0 / false，或 GITHUB_ACTIONS=true",
   assert.equal(isCiEnv({ CI: "" }), false);
   assert.equal(isCiEnv({ CI: "0" }), false);
   assert.equal(isCiEnv({ CI: "false" }), false);
+});
+
+test("真实的跟踪指针解析：存在的路径找得到，只含 pending-for-alex.md 字样的不存在路径找不到；worktree 里也查主检出根", () => {
+  const env = realTrackingEnv();
+  assert.ok(env.searched.includes(root), "解析指针没有查仓库根");
+  assert.equal(env.exists("package.json"), true, "仓库根下存在的文件没有找到");
+  assert.equal(env.exists("docs/nowhere/pending-for-alex.md"), false, "只含字样的不存在路径被放行（旧判据的形态）");
+  const dotGit = path.join(root, ".git");
+  // worktree 的 .git 是一个文件而不是目录；git 外的 .local 在主检出里，解析必须也查那里，否则本地在 worktree 里永远判「不存在」。
+  if (existsSync(dotGit) && !statSync(dotGit).isDirectory()) {
+    assert.equal(env.searched.length, 2, "在 worktree 里没有把主检出根加入查找范围：" + env.searched.join("、"));
+  }
 });

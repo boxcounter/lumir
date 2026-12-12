@@ -50,13 +50,24 @@ declare module "node:path" {
   export function resolve(...parts: string[]): string;
   export function relative(from: string, to: string): string;
   export function dirname(p: string): string;
+  export function basename(p: string): string;
   const path: {
     join: typeof join;
     resolve: typeof resolve;
     relative: typeof relative;
     dirname: typeof dirname;
+    basename: typeof basename;
   };
   export default path;
+}
+
+// 登记表对账单测解析偏离跟踪指针时问 git 要主检出根（git 外的 .local 在主检出里，worktree 里没有）。
+declare module "node:child_process" {
+  export function execFileSync(
+    file: string,
+    args: string[],
+    options: { cwd?: string; encoding: "utf8"; stdio?: Array<"ignore" | "pipe"> },
+  ): string;
 }
 
 declare module "node:url" {
