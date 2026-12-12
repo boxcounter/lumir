@@ -4,7 +4,7 @@
 
 ## 0. 裁决落地
 
-- [ ] 0.1 节点 1 通过后，把 Alex 对 ⚠1、⚠2 的裁决原话写进 `proposal.md`「节点 1」；与推荐不同的，同步改 `specs/editor-live-preview/spec.md`（ADDED 末段「所属项为空」句、任务项 k 的定义）与 design §2、§6。
+- [x] 0.1 节点 1 通过后，把 Alex 对两个裁决点的裁决写进 `proposal.md`「节点 1」（2026-12-12：裁决 1 = A、裁决 2 = T1，均为推荐项，spec delta 原文即该口径，无需改条款）；design §2、§6、§8 去掉待裁标记。
 
 ## 1. 合同
 
@@ -30,7 +30,7 @@
 - [ ] 4.1 单测 `tests/unit/list-lazy-continuation.test.ts`：design §5.1 的输入分布；`HIDDEN_CASES` 删去「真续行整段藏」一格并改为反向断言（`hidden === null`、`indent` 端点）；k 对拍独立模型；引用内同形行 `hidden` 与修订前逐值相同。
 - [ ] 4.2 单测 `tests/unit/list-content-start.test.ts`：项内段落行任意位置为 false；上游 Enter 续行缩进与文字起点 Backspace 结果钉住（design §4 第 5、6 行的实测值）。
 - [ ] 4.3 新 chromium 属性测试 spec（结构 / 几何断言，无像素基线）：design §5.2 的生成器、几何读法（元素 / Range 矩形）、容差（≤ 0.5px；c ∈ {0, k} 与项首行对拍修订前读数 ≤ 0.1px）、L3 复测、交互（⌃F / ⌃B / ⌃D / 点击 / 选区 / 剪贴板）、CDP 组合；栏宽 1280 / 640 / 320；32px 字号与改字体后重读。
-- [ ] 4.4 改写依赖旧语义的既有断言：`tests/visual/scenes/lists.spec.ts`（第 52 行 mixed.md 对齐组按 ⚠2 结果改 fixture 或分组；第 359–383 行 L1/L2/L3 用例改为 X(c) 判据；第 708–721 行对照用例核对）、`cursor-motion.spec.ts`（续行原子步）、`logical-line-selection-nov30.spec.ts`（`CONT_DOC` 的「hidden indent」续行）、`editing-oracle.spec.ts`（lazy / 续行同形对照格）、`lists-hanging-indent.spec.ts`、`markdown-editing-stability.spec.ts` 中统计 `.cm-lp-list-line` 的断言。每处改动写明对应 L 条款。
+- [ ] 4.4 改写依赖旧语义的既有断言：`tests/visual/scenes/lists.spec.ts`（第 52 行 mixed.md 对齐组按 裁决 2 结果改 fixture 或分组；第 359–383 行 L1/L2/L3 用例改为 X(c) 判据；第 708–721 行对照用例核对）、`cursor-motion.spec.ts`（续行原子步）、`logical-line-selection-nov30.spec.ts`（`CONT_DOC` 的「hidden indent」续行）、`editing-oracle.spec.ts`（lazy / 续行同形对照格）、`lists-hanging-indent.spec.ts`、`markdown-editing-stability.spec.ts` 中统计 `.cm-lp-list-line` 的断言。每处改动写明对应 L 条款。
 - [ ] 4.5 反向必红（design §5.3 每条，变异走 `scripts/visual/mutation-check.sh`），红 / 绿两次读数进证据目录。
 
 ## 5. 真机验收
