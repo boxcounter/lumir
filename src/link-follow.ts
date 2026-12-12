@@ -13,6 +13,7 @@ import type { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { logEvent } from "./diagnostics";
 import { errorText, t } from "./copy";
+import type { ToastTone } from "./toast-stack";
 import type { EditorHandle } from "./editor";
 import {
   errorMessage,
@@ -26,7 +27,7 @@ import {
 import { literalLinkAt, standardLinkAt } from "./preview/links";
 import { pointerClickOutcome } from "./pointer-gesture";
 import { focusPreservingReadingPosition } from "./scroll-position-view";
-import type { LinkMenuHandle, LinkOpenKind } from "./link-menu";
+import type { LinkMenuHandle, LinkMenuRect, LinkOpenKind } from "./link-menu";
 import { findWikilinkSpans } from "./preview/wikilinks";
 import type { WikilinkResolver } from "./preview/livePreview";
 import { openKind } from "./tree";
@@ -44,7 +45,7 @@ export interface LinkFollowDeps {
     text: string,
     actions?: Array<{ label: string; run(): void }>,
     sticky?: boolean,
-    tone?: "neutral" | "success",
+    tone?: ToastTone,
   ) => void;
   /** 把链接跟随的指针监听挂到**每个 pane** 的视图上（M317 tasks 2.3）：双 pane 下左右两栏
    *  各自可跟随链接——构造期只挂单例视图的写法会让非 root pane 的点击完全失效。装配层保证
@@ -71,6 +72,25 @@ export interface LinkFollowHandle {
   hasMenuAt(pos: number): boolean;
   /** 命令 link.actions：对位置上的 ↗︎ 类链接弹出链接菜单；返回是否弹出。 */
   menuAt(pos: number): boolean;
+  /** 快照遮罩（表格全屏，只读面）里的链接激活（change align-snapshot-link-activation-dec11，ADR 0010）：
+   *  位置是克隆时由 `view.posAtDOM` 记下的源文档位置，判定与跟随复用本模块的同一份 `linkTargetAt` /
+   *  `followLink`，快照侧不再分类。返回该位置上是否有可激活的链接。 */
+  activateSnapshotLink(request: SnapshotLinkRequest): boolean;
+}
+
+export interface SnapshotLinkRequest {
+  /** 快照所属的源视图（遮罩下方那个标签的编辑器）。 */
+  view: EditorView;
+  /** 克隆时记下的源文档位置。 */
+  pos: number;
+  /** primary = 普通点击 / Enter；direct = ⌘-点击 / ⌘⏎。 */
+  gesture: "primary" | "direct";
+  /** 被激活的克隆元素：链接菜单的锚点与焦点归还处。 */
+  anchorEl: HTMLElement;
+  /** 遮罩的可视区（视口坐标）：菜单钳制在其内。 */
+  bounds(): LinkMenuRect;
+  /** 应用内笔记跟随前先收起遮罩（遮罩既有的同一个关闭实现）。 */
+  closeOverlay(): void;
 }
 
 export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
@@ -168,7 +188,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         result = await linkGraphResolve(from, raw);
         resolveCache.set(`${from}\n${raw}`, result);
       } catch (e) {
-        toast(errorText(e));
+        toast(errorText(e), [], false, "error");
         return;
       }
     }
@@ -214,7 +234,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       // 目标已存在 = 索引过期（spec §4.4）：清缓存重解析而非覆盖
       invalidate();
       editor.refreshPreview();
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -352,7 +372,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     try {
       await openExternalUrl(url);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -378,7 +398,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       logEvent("link_open", { category: "internal-md", outcome: "opened" });
       await openFile(path, openKind(path), intent);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -390,7 +410,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     try {
       await linkOpenPath(from, target);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -474,6 +494,44 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     const target = menuTargetOf(linkTargetAt(pos));
     if (target === null) return false;
     openLinkMenuFor(editor.view, target);
+    return true;
+  }
+
+  // ── 快照遮罩里的链接（change align-snapshot-link-activation-dec11）──────────────────────
+  // 快照是只读面，所在标签是它下面的编辑器标签：手势与编辑器同义（ADR 0010 第 3 条），差异只有两处面的
+  // 结构事实——没有可编辑落点（菜单没有「编辑链接」项）、应用内跳转要先收起盖在标签上的遮罩。
+  function activateSnapshotLink(request: SnapshotLinkRequest): boolean {
+    const { view, pos, gesture, anchorEl } = request;
+    deps.activateView?.(view);
+    const target = linkTargetAt(pos, view);
+    if (target === null) return false;
+    const internal = target.kind === "wikilink" || target.kind === "note";
+    if (internal) request.closeOverlay();
+    if (gesture === "direct") {
+      followLink(target, "new");
+      return true;
+    }
+    const menuTarget = menuTargetOf(target);
+    if (menuTarget === null) {
+      followLink(target, "current");
+      return true;
+    }
+    const rectOf = (): { left: number; top: number; bottom: number } | null => {
+      if (!anchorEl.isConnected) return null;
+      const r = anchorEl.getClientRects()[0];
+      return r === undefined ? null : { left: r.left, top: r.top, bottom: r.bottom };
+    };
+    const anchor = rectOf() ?? { left: 0, top: 0, bottom: 0 };
+    deps.linkMenu.open({
+      target: menuTarget.kind === "external" ? menuTarget.url : menuTarget.target,
+      openKind: openKindOf(menuTarget),
+      anchor,
+      currentAnchor: rectOf,
+      bounds: request.bounds,
+      open: () => followLink(menuTarget, "new"),
+      // 只读面：没有「编辑链接」项。主动关闭后焦点回被激活的克隆元素（遮罩的 host 负责判它还在不在）。
+      restoreFocus: () => anchorEl.focus({ preventScroll: true }),
+    });
     return true;
   }
 
@@ -654,5 +712,5 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
   if (deps.eachView) deps.eachView(bindClick);
   else bindClick(editor.view);
 
-  return { resolver: wikilinkResolver, invalidate, resetForVault, followAt, hasMenuAt, menuAt };
+  return { resolver: wikilinkResolver, invalidate, resetForVault, followAt, hasMenuAt, menuAt, activateSnapshotLink };
 }

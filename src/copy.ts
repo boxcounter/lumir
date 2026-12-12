@@ -215,6 +215,18 @@ export function cronNoticeText(
   return payload.message ?? "";
 }
 
+/** `cron:notice` 的提示条语气（change add-eink-error-markers-dec11，后端事件携带的失败码归 error）：
+ *  通知投递连续失败的两个码是后端判定的失败（`src-tauri/src/lib.rs` 的 `note_notify_failure`）→ error；
+ *  通知点击被拒（D873 / D874）是信息性回执，与未登记码 / 只有 message 的载荷一样保持 neutral。 */
+const CRON_NOTICE_FAILURE_CODES: ReadonlySet<string> = new Set([
+  "cron_notify_delivery_failed_identity",
+  "cron_notify_delivery_failed",
+]);
+
+export function cronNoticeTone(payload: CronNoticePayload): "neutral" | "error" {
+  return payload.code !== undefined && CRON_NOTICE_FAILURE_CODES.has(payload.code) ? "error" : "neutral";
+}
+
 /** 信封形状判定（与 `src/ipc.ts` 的 `isCommandError` 同口径）。本模块不 import `ipc.ts`：
  *  那条路会把 Tauri 运行时拖进纯逻辑单测（vault-switcher 原先的本地 helper 就是为此存在）。 */
 function isErrorEnvelope(e: unknown): e is ErrorEnvelope {

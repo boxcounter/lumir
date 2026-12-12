@@ -103,7 +103,11 @@ test("查询语义：子串 + 大小写折叠；来由零命中；标签/别名/
   const deleted = commands("删除");
   assert.ok(deleted.includes("editor.delete-char-forward"));
   assert.ok(!deleted.includes("toc.toggle"), "「删除」不得误命中来由里写了「已删除」的 toc.toggle");
-  assert.deepEqual(commands("全屏").sort(), ["code-block.toggle-fullscreen", "table.toggle-fullscreen"]);
+  assert.deepEqual(commands("全屏").sort(), [
+    "code-block.toggle-fullscreen",
+    "table.toggle-fullscreen",
+    "table.toggle-fullscreen-wrap",
+  ]);
   assert.deepEqual(commands("select all"), ["editor.select-all"]);
   assert.deepEqual(commands("quick open"), ["app.quick-open"]);
   assert.deepEqual(commands("OUTLINE"), ["toc.toggle"], "大小写折叠");

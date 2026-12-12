@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：364
+- 场景：367
 - 验收项（不同 item 编号）：312
-- 分档：core 39 / full 308 / bundle 5 / evidence 12（full 批 = 全部 364 个，含其余各档）
+- 分档：core 39 / full 311 / bundle 5 / evidence 12（full 批 = 全部 367 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -73,7 +73,7 @@
 | 37 | `37-heading-hierarchy` | 标题六级阶梯（稿 A）真机呈现：H1–H6 全部渲染、编辑器源码不动、文档零写盘 | full |
 | 38 | `38-content-width-controls` | 设置 + modeline 阅读栏宽：原生滑块合并写 config.json、文档零写盘、重启保持 | full |
 | 39 | `39-titlebar-identity` | 标题栏产品标识块：版本号与 tauri.conf.json 逐字节一致、窄窗 ≈520px 退让 modeline、标识块上拖拽窗口成立、三主题截图 | core |
-| 40 | `40-table-fullscreen-view`<br>`40o-fullscreen-scroll-origin` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件<br>表格全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位） | full<br>full |
+| 40 | `40-table-fullscreen-view`<br>`40l-snapshot-links-dec11`<br>`40o-fullscreen-scroll-origin`<br>`40w-table-fullscreen-wrap` | 表格放大全屏查看：命令打开遮罩、快照在场、Esc 关闭焦点回编辑器、降级表无入口、不改写源文件<br>表格全屏快照里的链接：外链弹菜单（遮罩不收、无编辑项）、Esc 分层关闭、内部链接先收遮罩再就地跟随<br>表格全屏每次打开的滚动位置为原点（横纵两轴，先证滚离再证复位）<br>表格全屏折行钮：窄表无钮、宽表有钮并可点击折行、关闭再开回到不折行、不改写源文件 | full<br>full<br>full<br>full |
 | 41 | `41-editable-non-md-files` | 非 md 文本文件满 pane 且无旧栏宽手柄——键入 / dirty / ⌘S 落盘 / 撤销收窄，外部修改走同一组冲突双逃生口 | full |
 | 42 | `42-non-md-edit-guardrails` | 非 md 可编辑的护栏矩阵——二进制仍「暂不支持预览」、非 UTF-8 打开即拒、文本类不受牵连 | core |
 | 43 | `43-list-tab-indent` | 列表行缩进命令的真机链路——经 [keys] 绑到通道可达的 ⌘J / ⌘⇧J：缩进的源码写回（行模型 + 有序编号按受影响组重排）、到顶 / 非列表 / 非 md 会话无操作、一次撤销还原 | full |
@@ -226,7 +226,7 @@
 | 261 | `261-native-widget-deletion` | 原生跨行删除不写显示文本——列表 / wikilink / 行内公式的精确合并、一次撤销与精确落盘（M836） | full |
 | 262 | `262-native-ime-exploration` | 原生 IME 人工探索矩阵（0.13.0 CM composer；自动段只建现场，native 人工终判） | evidence |
 | 263 | `263-first-run-empty-vault` | 首启模式 + 老用户空 vault：唯一添加 vault、共享 tips 无按钮、右键新建默认 .md 与重启恢复 | full |
-| 264 | `264-first-run-provider-config` | 首次安装：无 provider 与网络失败的错误行本地化（en 界面、不含内部 URL），以及添加 provider + 模型后保存重启恢复 | full |
+| 264 | `264-first-run-provider-config`<br>`264e-settings-blocked-summary-jump` | 首次安装：无 provider 与网络失败的错误行本地化（en 界面、不含内部 URL），以及添加 provider + 模型后保存重启恢复<br>设置面板保存被挡：汇总横幅列出错误、底栏「转到第一处」把焦点送回错误输入框，文件不变（eink 主题） | full<br>full |
 | 265 | `265-table-cell-webkit-editing` | WebKit 表格 cell 端点编辑——键入 / Backspace / Delete 只改被点中的源字节、一次撤销与精确落盘（M855） | full |
 | 266 | `266-selection-delete-widgets`<br>`266b-bare-table-caret-delete`<br>`266c-table-rect-editing-native`<br>`266e-empty-cell-click-probe`<br>`266f-empty-cell-caret-native`<br>`266g-rect-ime-history-trace`<br>`266h-rect-ime-extra-cases`<br>`266i-non-composition-input`<br>`266p-editor-witness-divergence`<br>`266r-table-rect-ime-probe` | 非空选区编辑按形状——表格单字符 cell 的删除（线性）与跨 cell 键入（cell 矩形）、2026-12-09 现场 ⇧→ ×3、精确落盘、一次撤销（M854 / ADR 0009）<br>无首尾竖线表里折叠光标删空首格——Delete / ⌃D / Backspace / ⌃H 都只给该行补行首竖线、d 留在第二列、精确落盘、一次撤销（tasks 8.2a）<br>cell 矩形与跨表格边界选区的编辑入口——TSV 粘贴、复制贴进段落、段落选进表格后删除、引用里的表上键入（tasks 8.3）<br>探针——空 cell 单击落折叠光标到空 cell 落点：editorWitness 选区 + AX 焦点 + 键入 Q 落格（dev-only，master 对照）<br>空 cell 的编辑位置——单击 / 清空后折叠光标的原生 DOM 选区在该格文本里、光标在格盒内，键入 Latin 落格（dev-only）<br>探针——矩形上真实拼音提交后一次 ⌘Z 回原文与矩形、Esc 取消撤回收拢；记录组合期事务序（dev-only，人工拼音）<br>探针——全空矩形 / 多行矩形 / 组合形状的 IME 收拢，与修饰键 keydown 229 无组合不误触收拢（dev-only，人工拼音）<br>探针——矩形上不经组合的 insertText / 听写 / Chatterfly 整句，一次 ⌘Z 回原文与矩形（dev-only，人工段）<br>视图/源码发散判别探针——表格单字符 cell 删除与跨 cell 键入替换 ×3：AX 值 / CM doc / dirty / ⌘S 磁盘四路分断言<br>探针——cell 矩形选区上开始 IME 组合：收拢 / 只改选区 / 拒绝三条路径 × 挂点 / 取消 / 先改 DOM，组合期归一门控（合成事件 + 人工段） | full<br>full<br>full<br>evidence<br>evidence<br>evidence<br>evidence<br>evidence<br>full<br>evidence |
 | 267 | `267-html-only-paste-selection` | 无可插入文本的粘贴是严格空操作——code 模式图片剪贴板不删选区、md 文本/图片粘贴不回归（M859） | full |

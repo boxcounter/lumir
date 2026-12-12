@@ -454,6 +454,11 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // 实现在 src/preview/table-trigger.ts，遮罩本体在 src/table-fullscreen.ts）。
   // 命中条件见 KeymapContext.commandGate 的说明（条件需要编辑器状态，绑定层表达不了）。
   "table.toggle-fullscreen",
+  // 表格全屏的折行态切换（change propose-table-fullscreen-wrap-dec11）：折行钮的键盘入口。与
+  // `table.toggle-fullscreen` 同族同理由——作用对象是遮罩里那张表，作用域取 global（遮罩持焦时焦点
+  // 不在 contentDOM 内，`editor` 作用域不会命中）。**默认不绑键**（折行是低频的阅读辅助，用户按需经
+  // [keys] 绑），登记进 KEYLESS_COMMAND_IDS。命中条件（遮罩已打开且折行钮存在）见 KeymapContext.commandGate。
+  "table.toggle-fullscreen-wrap",
   // M277：代码块放大全屏查看（change code-block-fullscreen）。前缀取 `code-block.`：它作用的
   // 对象是**一块代码块**，与 `table.toggle-fullscreen` 同族（都不是 `editor.*` / `view.*` 的
   // 成员，前缀与作用域因此不互相打脸）。作用域为 global 是理由决定的：遮罩打开时焦点在遮罩里
@@ -570,6 +575,9 @@ export const KEYLESS_COMMAND_IDS: readonly string[] = [
   // 默认不占物理组合；用户要键位就经 [keys] 绑（绑定后命中条件由命令级门承担，
   // 见 KeymapContext.commandGate）。
   "table.toggle-fullscreen",
+  // 表格全屏折行（change propose-table-fullscreen-wrap-dec11）：鼠标入口是遮罩里的折行钮，键盘入口默认
+  // 不占物理组合；用户要键位就经 [keys] 绑（命中条件由命令级门承担）。
+  "table.toggle-fullscreen-wrap",
   // M277：代码块放大全屏查看（change code-block-fullscreen）——与表格全屏同一条裁决形态：
   // 鼠标入口是代码块 hover 触发钮，键盘入口默认不占物理组合；用户要键位就经 [keys] 绑。
   "code-block.toggle-fullscreen",
