@@ -12,4 +12,4 @@ import type { WebApproval } from "./WebApproval";
  * ——它们没有「被拦下」的界面面。序列化形状是 internally tagged（`{"kind": …, …}`，serde 与
  * ts-rs 共用同一份定义）。
  */
-export type DecisionReason = { "kind": "deny_rule", rule: string, } | { "kind": "dangerous_wrapper", command: string, } | { "kind": "dangerous_command" } | { "kind": "mode_default", mode: PermissionMode, } | { "kind": "web_access_policy", approval: WebApproval, };
+export type DecisionReason = { "kind": "deny_rule", rule: string, } | { "kind": "dangerous_wrapper", command: string, } | { "kind": "dangerous_command" } | { "kind": "policy_change" } | { "kind": "mode_default", mode: PermissionMode, } | { "kind": "web_access_policy", approval: WebApproval, };

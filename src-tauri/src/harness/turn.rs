@@ -930,7 +930,7 @@ fn explicit_skill_load<C: RunContext>(
         let (_, trace) = explicit_skill_trace_from_output(raw_name, &display_name, &output, ts);
         return (None, trace);
     }
-    let output = tools::load_explicit_skill(skill);
+    let output = tools::load_explicit_skill(skill, ctx.vault_root());
     let (content, trace) = explicit_skill_trace_from_output(raw_name, &display_name, &output, ts);
     let part = content.map(|content| {
         serde_json::json!({
@@ -1272,6 +1272,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         web: web_port.as_deref(),
         web_access: config.web_access.clone(),
         web_abort: ctx.web_abort(),
+        policy_tool: ctx.policy_tool_enabled(),
     };
 
     let mut rounds: usize = 0;
@@ -2258,6 +2259,7 @@ fn handle_call<C: RunContext>(
         && tctx.web_access.status == crate::harness::web::config::WebAccessConfigStatus::Invalid;
     let known = tools::TOOL_NAMES.contains(&call.name.as_str())
         || (tools::CRON_TOOL_NAMES.contains(&call.name.as_str()) && tctx.cron.is_some())
+        || (call.name == tools::POLICY_TOOL_NAME && tctx.policy_tool)
         || (is_web && (tctx.web.is_some() || !ctx.tool_allowed(&call.name)));
 
     // 批准闸决定（面板 decision 字段的数据源，M413）：只有 ask 档批准闸产出
@@ -2443,6 +2445,7 @@ fn gated_actions(
     match reason {
         Some(permissions::DecisionReason::DangerousWrapper { .. })
         | Some(permissions::DecisionReason::DangerousCommand)
+        | Some(permissions::DecisionReason::PolicyChange)
         | Some(permissions::DecisionReason::WebAccessPolicy { .. }) => None,
         _ => permissions::permission_prefix(tool, argv, subject),
     }
@@ -2495,6 +2498,7 @@ fn gated_execute<C: RunContext>(
         tx,
     )
     .with_cron_task(preview.cron_task.clone())
+    .with_policy_change(preview.policy_change.clone())
     .with_web(preview.web.clone());
     // 事件载荷（purpose / 判定依据与批准卡同源）由上下文在挂起成功后发行；无人值守槽位
     // 在这里得到 `approval_required`（程序性中止原因已由上下文置进会话）。
@@ -3939,6 +3943,10 @@ mod tests {
             self.inner.cron_port()
         }
 
+        fn policy_tool_enabled(&self) -> bool {
+            self.inner.policy_tool_enabled()
+        }
+
         fn web_port(&self) -> Option<std::sync::Arc<dyn crate::harness::web::WebToolPort>> {
             self.inner.web_port()
         }
@@ -4619,6 +4627,11 @@ mod tests {
         assert!(names.contains(&"vault_read".to_string()), "{names:?}");
         // 三件调度工具只在交互发送路径追加（与 `SessionContext::tool_definitions` 同源）。
         assert!(names.contains(&"cron_task_create".to_string()), "{names:?}");
+        // 策略工具同口径：只在交互发送路径注册（change add-vault-permission-policy-dec12 task 4.5）。
+        assert!(
+            names.contains(&"permissions_update".to_string()),
+            "{names:?}"
+        );
     }
 
     /// 同一 fixture、仅 `enabled=false`：`tool_names` 里没有 `task`（与上一条配对）。
@@ -4715,6 +4728,10 @@ mod tests {
                 .any(|name| tools::CRON_TOOL_NAMES.contains(&name.as_str())),
             "交接契约槽位不得看见三件调度工具：{names:?}"
         );
+        assert!(
+            !names.contains(&"permissions_update".to_string()),
+            "交接契约槽位不得看见策略工具：{names:?}"
+        );
     }
 
     /// 子运行审计流水的 `tool_names` 只含定义白名单、`task` 恒缺席（design §5.1 / §6.5）：
@@ -4778,6 +4795,10 @@ mod tests {
             tool_names_of(&requests[0]),
             vec!["vault_read".to_string(), "vault_search".to_string()],
             "子运行暴露面 = 定义白名单：{text}"
+        );
+        assert!(
+            !tool_names_of(&requests[0]).contains(&"permissions_update".to_string()),
+            "子运行不得看见策略工具：{text}"
         );
     }
 
@@ -5930,6 +5951,160 @@ mod tests {
             })
             .unwrap()
             .unwrap();
+    }
+
+    fn approve_pending(runtime: &Runtime, scope: &VaultScope, request_id: &str) {
+        runtime
+            .with_session(scope, |session| {
+                session.resolve_approval(request_id, true, None, false, false)
+            })
+            .unwrap()
+            .unwrap();
+    }
+
+    fn last_tool_output(runtime: &Runtime, scope: &VaultScope) -> serde_json::Value {
+        let input = runtime
+            .with_session(scope, |session| session.input().to_vec())
+            .unwrap();
+        let output = input
+            .iter()
+            .rev()
+            .find(|item| item["type"] == "function_call_output")
+            .expect("必须有工具结果")["output"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        serde_json::from_str(&output).unwrap()
+    }
+
+    /// 策略工具走真实工具循环（change add-vault-permission-policy-dec12 tasks 4.2 / 4.3 / 4.4）：
+    /// 三档 × allow 规则命中，调用**一律**进人的批准闸；批准卡载荷（事件与快照同源）带
+    /// `policy_change` 逐条变更与匹配数、依据 `policy_change`、没有两枚次级动作；拒绝时文件不变，
+    /// 采纳后原子写入且下一次读取即被拦。
+    #[test]
+    fn permissions_update_reaches_the_human_gate_in_every_mode_and_applies_only_on_approval() {
+        for (mode, approve) in [
+            (crate::config::PermissionMode::ReadOnly, false),
+            (crate::config::PermissionMode::VaultWrite, false),
+            (crate::config::PermissionMode::FullAccess, true),
+        ] {
+            let fixture = fixture(&format!("policy-gate-{mode:?}"));
+            std::fs::create_dir_all(fixture.root.join("finance")).unwrap();
+            std::fs::write(fixture.root.join("finance/q3.md"), "SECRET-Q3-BODY\n").unwrap();
+            let mut config = fixture.config.clone();
+            config.permission_mode = mode;
+            config.permissions.allow = vec!["permissions_update".to_string()];
+            let runtime = Runtime::default();
+            runtime.acquire_turn(&fixture.scope, &config).unwrap();
+            let sink = Collect::default();
+            let events = sink.0.clone();
+            let script = serde_json::json!({
+                "responses": [
+                    {"tool_calls": [{
+                        "id": "pu-1",
+                        "name": "permissions_update",
+                        "arguments": serde_json::json!({
+                            "add_deny": ["finance/"],
+                            "reason": "用户要求不再读取财务目录"
+                        }).to_string()
+                    }]},
+                    {"text": "done"}
+                ]
+            })
+            .to_string();
+            let mut client = llm::MockClient::from_str(&script, "policy-gate").unwrap();
+            let runtime_worker = runtime.clone();
+            let scope_worker = fixture.scope.clone();
+            let config_worker = config.clone();
+            let worker = std::thread::spawn(move || {
+                run_turn_for(
+                    &sink,
+                    &runtime_worker,
+                    &scope_worker,
+                    &config_worker,
+                    "不要再读 finance 目录",
+                    None,
+                    &mut client,
+                );
+            });
+            let pending = wait_for_web_approval(&runtime, &fixture.scope, &config);
+            let pending_json = serde_json::to_value(&pending).unwrap();
+            let event_json = events
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|event| event["type"] == "approval_request")
+                .cloned()
+                .expect("策略工具必须发 approval_request");
+            // 批准卡要素：工具名、判定依据、逐条变更与匹配数、reason；没有次级动作。
+            assert_eq!(pending_json["tool"], "permissions_update", "{mode:?}");
+            assert_eq!(
+                pending_json["reason"],
+                serde_json::json!({"kind": "policy_change"})
+            );
+            assert_eq!(pending_json["purpose"], "用户要求不再读取财务目录");
+            assert_eq!(
+                pending_json["policy_change"]["changes"],
+                serde_json::json!([{"op": "add", "pattern": "finance/", "matches": 1}])
+            );
+            assert_eq!(
+                pending_json["policy_change"]["file"],
+                ".lumir/permissions.json"
+            );
+            assert!(pending_json.get("remember").is_none(), "{pending_json}");
+            assert!(pending_json.get("persist_rule").is_none(), "{pending_json}");
+            // 事件与快照同源同形。
+            for key in ["tool", "reason", "purpose", "policy_change"] {
+                assert_eq!(pending_json[key], event_json[key], "{key}");
+            }
+            assert!(
+                event_json.get("remember").is_none() && event_json.get("persist_rule").is_none()
+            );
+            // 批准窗内：文件还没动。
+            assert!(!fixture.root.join(".lumir/permissions.json").exists());
+            if approve {
+                approve_pending(&runtime, &fixture.scope, &pending.id);
+            } else {
+                reject_web_approval(&runtime, &fixture.scope, &pending.id);
+            }
+            worker.join().unwrap();
+            let output = last_tool_output(&runtime, &fixture.scope);
+            runtime.release_turn(&fixture.scope);
+            if approve {
+                assert_eq!(output["ok"], true, "{output}");
+                let written =
+                    std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+                    serde_json::json!({"deny": ["finance/"]})
+                );
+                // 下一次工具调用即生效。
+                let tctx = ToolContext {
+                    root: &fixture.root,
+                    policy: &fixture.scope.policy,
+                    skills: &[],
+                    cron: None,
+                    web: None,
+                    web_access: Default::default(),
+                    web_abort: std::sync::Arc::new(|| false),
+                    policy_tool: true,
+                };
+                let read = tools::execute(
+                    "vault_read",
+                    &serde_json::json!({"path": "finance/q3.md"}),
+                    &tctx,
+                    &|| false,
+                );
+                assert_eq!(read.value["code"], "fs_not_found", "{read:?}");
+            } else {
+                assert_eq!(output["code"], "approval_rejected", "{mode:?}: {output}");
+                assert!(
+                    !fixture.root.join(".lumir/permissions.json").exists(),
+                    "拒绝时文件不得改变"
+                );
+            }
+            let _ = std::fs::remove_dir_all(&fixture.root);
+        }
     }
 
     #[test]

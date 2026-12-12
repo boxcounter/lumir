@@ -3369,6 +3369,42 @@ const COPY_TABLE = {
   // D1183–D1197 由并行 change 取用（eink 错误标记 / align 链 / 表格全屏换行），本 change 取 D1198 起。
   D1198: { zh: "↑↓ ⌃N⌃P 选择 · Enter 打开 · Esc ⌃G 关闭", en: "↑↓ or ⌃N/⌃P to move · Enter to open · Esc or ⌃G to close" },
   D1199: { zh: "↑↓ ⌃N⌃P 选择 · Enter 切换 · Delete 移除 · Esc ⌃G 关闭", en: "↑↓ or ⌃N/⌃P to move · Enter to switch · Delete to remove · Esc or ⌃G to close" },
+  // -------------------------------------------------------------------------
+  // vault 权限策略（change add-vault-permission-policy-dec12，D1230–D1238）
+  // -------------------------------------------------------------------------
+  // 批准卡（permissions_update）：标题 + 逐条「变更 + 效果」+ 判定依据。卡上没有「本会话不再问」
+  // 「以后都允许」两枚次级动作（后端不下发 remember / persist_rule）。
+  D1230: { zh: "修改权限策略", en: "Change the permission policy" },
+  D1231: {
+    zh: "新增 deny：{pattern}（当前匹配 {count} 个文件）",
+    en: "Add deny: {pattern} (currently matches {count} files)",
+    enOne: "Add deny: {pattern} (currently matches {count} file)",
+  },
+  D1232: { zh: "当前没有匹配的文件，请确认拼写", en: "No files match right now. Check the spelling." },
+  D1233: {
+    zh: "移除 deny：{pattern}（移除后 {count} 个文件将对 agent 可见）",
+    en: "Remove deny: {pattern} ({count} files will become visible to the agent)",
+    enOne: "Remove deny: {pattern} ({count} file will become visible to the agent)",
+  },
+  D1234: {
+    zh: "修改权限策略在任何权限档位下都需要你确认",
+    en: "Changing the permission policy needs your confirmation in every permission mode",
+  },
+  // 上下文 chip：当前文件命中 deny 时整段不注入（路径与视口行范围都不进消息）。
+  D1235: {
+    zh: "当前文件受权限策略保护，未注入",
+    en: "The current file is protected by the permission policy and was not injected",
+  },
+  // 后端错误码（ERROR_COPY）：策略文件非法 / 写类目标受保护 / 策略文件自保护。
+  D1236: {
+    zh: "权限策略文件 {file} 不可用：{reason}。修正该文件后再发送。",
+    en: "The permission policy file {file} is unusable: {reason}. Fix the file, then send again.",
+  },
+  D1237: { zh: "该路径受权限策略保护：{rel}", en: "This path is protected by the permission policy: {rel}" },
+  D1238: {
+    zh: "{rel} 是权限策略文件（或其所在目录），写类工具不能改动它；请用 permissions_update 提出变更",
+    en: "{rel} is the permission policy file (or its directory) and write tools cannot change it; propose the change with permissions_update",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
@@ -3516,6 +3552,10 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_compact_failed: "D359",
   harness_compact_empty: "D360",
   harness_busy: "D361",
+  // vault 权限策略（change add-vault-permission-policy-dec12）。
+  policy_invalid: "D1236",
+  policy_denied_path: "D1237",
+  policy_file_protected: "D1238",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",

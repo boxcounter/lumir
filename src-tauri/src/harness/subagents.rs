@@ -1083,6 +1083,10 @@ fn wake_acquire(hub: &Arc<HubInner>) -> Option<Runtime> {
         return None;
     }
     let runtime = hub.runtime.upgrade()?;
+    // 策略文件非法时不发起任何新回合（fail-closed，与 `start_turn` 同判据）。
+    if crate::policy::Policy::load(&hub.scope.root).is_err() {
+        return None;
+    }
     let config = hub.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     runtime.acquire_turn(&hub.scope, &config).ok()?;
     Some(runtime)
@@ -2915,6 +2919,8 @@ impl RunContext for ChildContext {
                 remember.as_deref(),
                 persist_rule.as_deref(),
                 web.as_ref(),
+                // 策略工具同样不在子运行的注册表里（design §5.3）。
+                None,
             ));
         }
         let wait_start = Instant::now();

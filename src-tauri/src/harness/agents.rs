@@ -142,6 +142,10 @@ pub struct AgentDefinition {
     pub path: Option<PathBuf>,
     /// 内建定义的内联正文；磁盘定义恒 `None`（正文不进快照）。
     inline_body: Option<String>,
+    /// vault 级定义的 vault 根（change add-vault-permission-policy-dec12 design §3）：执行期
+    /// `body()` 重读正文前凭它再判一次 deny（策略可能在扫描之后被改）。内建 / 用户级定义恒 `None`
+    ///（deny 只描述 vault 内路径）。
+    deny_root: Option<PathBuf>,
 }
 
 impl AgentDefinition {
@@ -155,6 +159,19 @@ impl AgentDefinition {
             .path
             .as_ref()
             .ok_or_else(|| format!("子代理定义 {} 没有正文来源", self.name))?;
+        // 执行期再判一次 deny（design §3）：命中按不存在处理，正文不读。
+        if let Some(root) = &self.deny_root {
+            let denied = path
+                .canonicalize()
+                .map(|canon| crate::policy::path_denied_if_inside(root, &canon))
+                .unwrap_or(false);
+            if denied {
+                return Err(format!(
+                    "读取子代理定义 {} 失败：No such file or directory (os error 2)",
+                    path.display()
+                ));
+            }
+        }
         let text = fs::read_to_string(path)
             .map_err(|error| format!("读取子代理定义 {} 失败：{error}", path.display()))?;
         let (_, body) = split_frontmatter(&text)
@@ -230,7 +247,13 @@ impl AgentCatalog {
             (user_agents_root, AgentSource::User),
             (Some(vault_agents.as_path()), AgentSource::Vault),
         ] {
-            let layer = collect_layer(root, source, config, &mut warnings);
+            let layer = collect_layer(
+                root,
+                source,
+                (source == AgentSource::Vault).then_some(vault_root),
+                config,
+                &mut warnings,
+            );
             for definition in layer {
                 if let Some(previous) = by_name.insert(definition.name.clone(), definition.clone())
                 {
@@ -340,6 +363,7 @@ fn vault_agents_root(vault_root: &Path) -> PathBuf {
 fn collect_layer(
     root: Option<&Path>,
     source: AgentSource,
+    deny_root: Option<&Path>,
     config: &HarnessConfig,
     warnings: &mut Vec<String>,
 ) -> Vec<AgentDefinition> {
@@ -352,6 +376,16 @@ fn collect_layer(
 
     let mut by_name: BTreeMap<String, AgentDefinition> = BTreeMap::new();
     for path in files {
+        // vault 级定义命中 deny：不进清单、正文不读、也不产 warning（design §3：按不存在处理）。
+        if let Some(vault_root) = deny_root {
+            let denied = path
+                .canonicalize()
+                .map(|canon| crate::policy::path_denied_if_inside(vault_root, &canon))
+                .unwrap_or(false);
+            if denied {
+                continue;
+            }
+        }
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) => {
@@ -363,7 +397,8 @@ fn collect_layer(
             }
         };
         match parse_definition(&text, Some(&path), source, config, warnings) {
-            Ok(definition) => {
+            Ok(mut definition) => {
+                definition.deny_root = deny_root.map(Path::to_path_buf);
                 // 同层同名：字典序第一个生效（`files` 已排序），后来的只产 warning。
                 if let Some(previous) = by_name.get(&definition.name) {
                     warnings.push(format!(
@@ -511,6 +546,7 @@ fn parse_definition(
         source,
         path: path.map(Path::to_path_buf),
         inline_body: (source == AgentSource::Builtin).then(|| body.to_string()),
+        deny_root: None,
     })
 }
 
@@ -1371,6 +1407,7 @@ mod tests {
                 source: AgentSource::Builtin,
                 path: None,
                 inline_body: None,
+                deny_root: None,
             }],
             warnings: Vec::new(),
         };
@@ -1392,5 +1429,91 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(line.contains("第一行 第二行"), "{line}");
+    }
+
+    fn write_deny(fixture: &Fixture, deny: &str) {
+        let path = fixture.root.join("vault/.lumir/permissions.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!(r#"{{"deny": {deny}}}"#)).unwrap();
+    }
+
+    /// vault 内子代理定义命中 deny ⇒ 不进清单（change add-vault-permission-policy-dec12 task 2.6）；
+    /// 用户级定义（vault 之外）不受 deny 约束。
+    #[test]
+    fn denied_vault_definitions_never_enter_the_catalog() {
+        let fixture = Fixture::new("deny-catalog");
+        fixture.write_vault("open.md", &definition("open-agent", "公开"));
+        fixture.write_vault("private/secret.md", &definition("secret-agent", "私密"));
+        fixture.write_user("user.md", &definition("user-agent", "用户级"));
+        write_deny(&fixture, r#"[".lumir/agents/private/"]"#);
+        let catalog = fixture.load();
+        let names: Vec<&str> = catalog
+            .definitions()
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect();
+        assert!(names.contains(&"open-agent"), "{names:?}");
+        assert!(names.contains(&"user-agent"), "{names:?}");
+        assert!(!names.contains(&"secret-agent"), "{names:?}");
+        assert!(
+            !catalog.listing().contains("secret-agent") && !catalog.listing().contains("私密"),
+            "清单文本不得带出被 deny 的定义：{}",
+            catalog.listing()
+        );
+        assert!(
+            catalog.warnings().iter().all(|w| !w.contains("secret")),
+            "按不存在处理：不产 warning：{:?}",
+            catalog.warnings()
+        );
+        // 对照：没有 deny 时同一定义在册（上面的过滤不是恒拦）。
+        write_deny(&fixture, "[]");
+        let names: Vec<String> = fixture
+            .load()
+            .definitions()
+            .iter()
+            .map(|d| d.name.clone())
+            .collect();
+        assert!(names.contains(&"secret-agent".to_string()), "{names:?}");
+    }
+
+    /// 执行期重读正文前再判一次：扫描之后新加的 deny 立即对 body() 生效。
+    #[test]
+    fn body_rechecks_deny_at_execution_time() {
+        let fixture = Fixture::new("deny-body");
+        fixture.write_vault("late.md", &definition("late-agent", "后加 deny"));
+        let catalog = fixture.load();
+        let late = catalog
+            .definitions()
+            .iter()
+            .find(|d| d.name == "late-agent")
+            .cloned()
+            .expect("扫描时在册");
+        assert!(late.body().is_ok(), "deny 之前正文可读");
+        write_deny(&fixture, r#"[".lumir/agents/late.md"]"#);
+        let err = late.body().expect_err("deny 生效后正文必须读不到");
+        assert!(err.contains("No such file"), "按不存在处理：{err}");
+    }
+
+    /// 内建 / 用户级定义不带 deny 参照（deny 只描述 vault 内路径）；策略工具不属于任何子代理白名单。
+    #[test]
+    fn policy_tool_is_outside_every_subagent_whitelist() {
+        let fixture = Fixture::new("deny-policy-tool");
+        fixture.write_vault(
+            "wants-policy.md",
+            "---\nname: wants-policy\ndescription: 想要策略工具\ntools: [vault_read, permissions_update]\n---\n",
+        );
+        let catalog = fixture.load();
+        assert!(
+            catalog
+                .definitions()
+                .iter()
+                .all(|d| d.name != "wants-policy"),
+            "声明策略工具的定义必须因工具名非法被丢弃"
+        );
+        let general = general(&catalog);
+        assert!(!general
+            .tools
+            .iter()
+            .any(|tool| tool == tools::POLICY_TOOL_NAME));
     }
 }

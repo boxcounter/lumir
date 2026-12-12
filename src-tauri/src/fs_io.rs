@@ -910,7 +910,7 @@ pub fn resolve_in_vault(root: &Path, rel: &str) -> Result<PathBuf, CommandError>
     let candidate = root.join(rel_path);
     let canon = candidate.canonicalize().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            CommandError::new("fs_not_found", format!("文件不存在：{rel}")).param("rel", rel)
+            fs_not_found(rel)
         } else {
             CommandError::new("fs_read_failed", format!("无法访问 {rel}：{e}"))
                 .param("rel", rel)
@@ -933,6 +933,57 @@ pub fn resolve_in_vault(root: &Path, rel: &str) -> Result<PathBuf, CommandError>
         .param("rel", rel));
     }
     Ok(canon)
+}
+
+/// `fs_not_found` 的**唯一构造点**：真不存在与 deny 命中走同一函数，错误码、文案模板、参数键
+/// 因此逐字节同形（design §3：deny 命中「与不存在同形」，不泄露存在性）。
+fn fs_not_found(rel: &str) -> CommandError {
+    CommandError::new("fs_not_found", format!("文件不存在：{rel}")).param("rel", rel)
+}
+
+/// **agent 读类闸**（change add-vault-permission-policy-dec12，design §3）：[`resolve_in_vault`]
+/// 之后再过 deny——命中返回与「不存在」同形的 `fs_not_found`。只给 harness 工具用：用户自己的
+/// 文件操作（打开 / 重命名 / 删除…）继续走 [`resolve_in_vault`]，不受 deny 约束（deny 描述的是
+/// **agent** 不可见，不是用户不可见）。
+///
+/// 符号链接与大小写都在 canonical 真身上判（[`crate::policy::path_denied`]）；策略文件读不出来时
+/// fail-closed（按命中处理）。
+pub fn resolve_in_vault_for_agent(root: &Path, rel: &str) -> Result<PathBuf, CommandError> {
+    let canon = resolve_in_vault(root, rel)?;
+    if crate::policy::path_denied(root, &canon) {
+        return Err(fs_not_found(rel));
+    }
+    Ok(canon)
+}
+
+/// **agent 写类目标 / 目的地闸**：可能还不存在的路径（`vault_create` 的目标、`vault_move` 的
+/// 目的地）命中 deny 返回 `policy_denied_path`——**不区分目标是否已存在**，且必须在任何副作用
+/// （自动补建父目录）之前调用。deny 模式本身不保密（agent 可读策略文件），要保密的是 deny
+/// 区域里具体文件的存在与内容。
+pub fn gate_new_for_agent(root: &Path, rel: &str) -> Result<(), CommandError> {
+    if crate::policy::rel_denied(root, rel) {
+        return Err(CommandError::new(
+            "policy_denied_path",
+            format!("该路径受权限策略保护：{rel}"),
+        )
+        .param("rel", rel));
+    }
+    Ok(())
+}
+
+/// **agent 写类自保护闸**：目标（或目的地）是策略文件或它的祖先目录 `.lumir` ⇒
+/// `policy_file_protected`（不变量 2：agent 不能绕过人改策略）。读不受限，只拦写类工具。
+pub fn gate_policy_file_for_agent(root: &Path, rel: &str) -> Result<(), CommandError> {
+    if crate::policy::is_policy_file_or_ancestor(root, rel) {
+        return Err(CommandError::new(
+            "policy_file_protected",
+            format!(
+                "{rel} 是权限策略文件（或其所在目录），写类工具不能改动它；请用 permissions_update 提出变更"
+            ),
+        )
+        .param("rel", rel));
+    }
+    Ok(())
 }
 
 /// 路径的父段（vault 相对，`/` 分隔）：`a/b/c` → `a/b`，无父段则空串。

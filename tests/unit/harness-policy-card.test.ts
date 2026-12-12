@@ -1,0 +1,137 @@
+// 权限策略批准卡的纯模型层单测（change add-vault-permission-policy-dec12 tasks 4.3 / 2.8）：
+//   - 判定依据 policy_change 的宽容解析与文案（任何档位都问人）；
+//   - 策略变更预览 parsePolicyChangePreview：形状不合整体丢弃、单条非法逐条丢弃、不伪造；
+//   - approvalArgsText：工具行上的增删模式摘要与批准卡逐条列表同源；
+//   - 文案条目：标题 / 新增 / 移除 / 零匹配提示 / chip 文案 zh·en 双档非空，复数档（enOne）生效；
+//   - 三条后端错误码的 ERROR_COPY 映射存在（完整性门禁另在 error-text.test.ts）。
+// 这一层是零 DOM 环境（tests/unit/README.md）：只驱动 src/harness-panel.ts 导出的纯函数与文案表。
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  approvalArgsText,
+  approvalReasonText,
+  parseDecisionReason,
+  parsePolicyChangePreview,
+} from "../../src/harness-panel.ts";
+import { ERROR_COPY } from "../../src/copy-data.ts";
+import { setLanguageRoot, t, tPlural } from "../../src/copy.ts";
+
+function inLanguage(lang: "zh" | "en", run: () => void): void {
+  setLanguageRoot(() => ({ lang }));
+  try {
+    run();
+  } finally {
+    setLanguageRoot(undefined);
+  }
+}
+
+test("判定依据：policy_change 可上卡，文案说明任何档位都要确认", () => {
+  assert.deepEqual(parseDecisionReason({ kind: "policy_change" }), { kind: "policy_change" });
+  inLanguage("zh", () => {
+    assert.equal(
+      approvalReasonText({ kind: "policy_change" }),
+      "修改权限策略在任何权限档位下都需要你确认",
+    );
+  });
+  inLanguage("en", () => {
+    assert.match(approvalReasonText({ kind: "policy_change" }) ?? "", /every permission mode/);
+  });
+  // 未知 kind 照旧降级为不出该行（旧前端 / 未来新增 kind 的降级面没有被改坏）。
+  assert.equal(parseDecisionReason({ kind: "no_such_kind" }), undefined);
+});
+
+test("parsePolicyChangePreview：合法载荷逐条解析", () => {
+  const preview = parsePolicyChangePreview({
+    file: ".lumir/permissions.json",
+    changes: [
+      { op: "add", pattern: "finance/", matches: 12 },
+      { op: "remove", pattern: "people/", matches: 3 },
+    ],
+  });
+  assert.deepEqual(preview, {
+    file: ".lumir/permissions.json",
+    changes: [
+      { op: "add", pattern: "finance/", matches: 12 },
+      { op: "remove", pattern: "people/", matches: 3 },
+    ],
+  });
+});
+
+test("parsePolicyChangePreview：形状不合整体丢弃，单条非法逐条丢弃，不伪造", () => {
+  assert.equal(parsePolicyChangePreview(undefined), undefined);
+  assert.equal(parsePolicyChangePreview(null), undefined);
+  assert.equal(parsePolicyChangePreview("x"), undefined);
+  assert.equal(parsePolicyChangePreview({ file: "f" }), undefined);
+  assert.equal(parsePolicyChangePreview({ changes: [] }), undefined);
+  // 全部条目非法 ⇒ 没有可呈现的变更 ⇒ 整体 undefined（调用方不建块）。
+  assert.equal(
+    parsePolicyChangePreview({ changes: [{ op: "wipe", pattern: "a/" }, { op: "add", pattern: "" }] }),
+    undefined,
+  );
+  // 混合：只保留合法条目；matches 缺失 / 非有限数按 0（零匹配提示由渲染层按 add + 0 出）。
+  const mixed = parsePolicyChangePreview({
+    changes: [
+      { op: "add", pattern: "a/" },
+      { op: "add", pattern: "b/", matches: Number.NaN },
+      { op: "bogus", pattern: "c/", matches: 1 },
+      { op: "remove", pattern: "d/", matches: 2 },
+    ],
+  });
+  assert.deepEqual(mixed?.changes, [
+    { op: "add", pattern: "a/", matches: 0 },
+    { op: "add", pattern: "b/", matches: 0 },
+    { op: "remove", pattern: "d/", matches: 2 },
+  ]);
+});
+
+test("approvalArgsText：工具行上给出增删的模式，顺序与批准卡逐条列表一致", () => {
+  const policyChange = parsePolicyChangePreview({
+    changes: [
+      { op: "add", pattern: "finance/", matches: 1 },
+      { op: "remove", pattern: "people/", matches: 1 },
+    ],
+  });
+  assert.equal(approvalArgsText({ policyChange }), "+finance/ -people/");
+  // 有 argv / diff 的卡不受影响（策略分支只在没有其它来源时才取）。
+  assert.equal(approvalArgsText({ argv: ["ls", "-la"], policyChange }), "ls -la");
+});
+
+test("文案：标题 / 逐条变更 / 零匹配提示 / chip 的中英双档与复数档", () => {
+  inLanguage("zh", () => {
+    assert.equal(t("D1230"), "修改权限策略");
+    assert.equal(
+      tPlural("D1231", 12, { pattern: "finance/", count: 12 }),
+      "新增 deny：finance/（当前匹配 12 个文件）",
+    );
+    assert.equal(
+      tPlural("D1233", 3, { pattern: "people/", count: 3 }),
+      "移除 deny：people/（移除后 3 个文件将对 agent 可见）",
+    );
+    assert.equal(t("D1232"), "当前没有匹配的文件，请确认拼写");
+    assert.equal(t("D1235"), "当前文件受权限策略保护，未注入");
+  });
+  inLanguage("en", () => {
+    assert.equal(t("D1230"), "Change the permission policy");
+    assert.equal(
+      tPlural("D1231", 1, { pattern: "finance/", count: 1 }),
+      "Add deny: finance/ (currently matches 1 file)",
+    );
+    assert.equal(
+      tPlural("D1231", 12, { pattern: "finance/", count: 12 }),
+      "Add deny: finance/ (currently matches 12 files)",
+    );
+    assert.equal(
+      tPlural("D1233", 1, { pattern: "people/", count: 1 }),
+      "Remove deny: people/ (1 file will become visible to the agent)",
+    );
+    assert.match(t("D1232"), /Check the spelling/);
+    assert.match(t("D1235"), /not injected/);
+  });
+});
+
+test("错误码映射：policy_invalid / policy_denied_path / policy_file_protected 各有文案条目", () => {
+  assert.equal(ERROR_COPY.policy_invalid, "D1236");
+  assert.equal(ERROR_COPY.policy_denied_path, "D1237");
+  assert.equal(ERROR_COPY.policy_file_protected, "D1238");
+});

@@ -65,6 +65,10 @@ pub struct ToolContext<'a> {
     pub web: Option<&'a dyn super::web::WebToolPort>,
     pub web_access: super::web::config::WebAccessConfig,
     pub web_abort: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    /// 策略工具 `permissions_update` 是否对本次运行存在（change add-vault-permission-policy-dec12
+    /// design §5.3）：**只有交互发送路径**为 true（[`super::run::RunContext::policy_tool_enabled`]）；
+    /// cron 交接与子运行恒 false，那时同名调用是清单外的工具名。可见面（定义）与可执行面共用这一个判据。
+    pub policy_tool: bool,
 }
 
 /// 批准预览（ask 档 approval_request 事件的载荷来源）。
@@ -86,6 +90,9 @@ pub struct ApprovalPreview {
     /// 事件载荷键 `cron_task`；`prompt` 全文只出现在这里（不进诊断日志）。
     pub cron_task: Option<serde_json::Value>,
     pub web: Option<super::web::output::WebApprovalPayload>,
+    /// 策略变更预览（`permissions_update`，change add-vault-permission-policy-dec12 design §5.2）：
+    /// 逐条的「变更 + 效果（匹配文件数）」快照。事件载荷键 `policy_change` 与快照同源同形。
+    pub policy_change: Option<serde_json::Value>,
 }
 
 impl ApprovalPreview {
@@ -97,6 +104,7 @@ impl ApprovalPreview {
             purpose: None,
             cron_task: None,
             web: None,
+            policy_change: None,
         }
     }
 }
@@ -152,6 +160,29 @@ pub const TOOL_NAMES: [&str; 9] = [
 /// 发送路径注册**（`run::SessionContext::tool_definitions`）。`TOOL_NAMES` 保持 9 件不变——cron
 /// 交接的工具白名单与子运行定义白名单都以它为界，三件调度工具因此拿不到无人值守运行与子运行。
 pub const CRON_TOOL_NAMES: [&str; 3] = ["cron_task_create", "cron_task_list", "cron_task_remove"];
+
+/// 策略工具的名字（ADR 0007 Decision 7 第四类「策略工具」，首件）：**只在交互发送路径注册**
+/// （[`policy_definitions`]、[`ToolContext::policy_tool`]）。不在 [`TOOL_NAMES`]：9 件清单是 cron
+/// 交接与子运行白名单的界，它因此天然拿不到本工具。
+pub const POLICY_TOOL_NAME: &str = "permissions_update";
+
+/// 策略工具的定义（change add-vault-permission-policy-dec12 design §5.1）。
+pub fn policy_definitions() -> Vec<serde_json::Value> {
+    vec![serde_json::json!({
+        "type": "function",
+        "name": POLICY_TOOL_NAME,
+        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。只在用户明确提出要调整可见范围时调用，并在 reason 里说明理由。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "add_deny": {"type": "array", "items": {"type": "string"}, "description": "要新增的 deny 模式，例如 finance/ 或 **/*.secret.md"},
+                "remove_deny": {"type": "array", "items": {"type": "string"}, "description": "要移除的 deny 模式（必须与现行列表里的原文一致）"},
+                "reason": {"type": "string", "description": "用一句话说明为什么要改（用户在批准卡上会看到）"}
+            },
+            "required": ["reason"]
+        }
+    })]
+}
 
 /// Responses API function tools 定义（`type: "function"`，JSON Schema parameters）。
 /// deepseek 兼容表：`function` 类型支持，其余 type 被忽略——只发这一种。
@@ -494,6 +525,27 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
             .and_then(|url| super::web::url::Origin::from_url(url).ok())
             .map(|origin| origin.as_str())
             .unwrap_or_default(),
+        // 策略工具：主体串 = 增删条目的拼接（只服务用户 deny 规则的定位；缓存与 allow 规则
+        // 都放行不了它，见 `permissions::decide`）。
+        "permissions_update" => {
+            let list = |key: &str| -> Vec<String> {
+                args.get(key)
+                    .and_then(|v| v.as_array())
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let mut parts: Vec<String> = list("add_deny")
+                .into_iter()
+                .map(|p| format!("+{p}"))
+                .collect();
+            parts.extend(list("remove_deny").into_iter().map(|p| format!("-{p}")));
+            parts.join(" ")
+        }
         "cron_task_create" | "cron_task_remove" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let at = args.get("at").and_then(|v| v.as_str()).unwrap_or("");
@@ -540,6 +592,13 @@ pub fn execute_with_revision(
     revision: Option<&str>,
     aborted: &dyn Fn() -> bool,
 ) -> ToolOutput {
+    // 策略文件在回合中途被改坏（人手编辑 / 外部写入）：触碰 vault 内容或策略的工具一律回
+    // `policy_invalid`（fail-closed，design §2.2）；新回合在 `start_turn` 处已被同一判据挡下。
+    if VAULT_POLICY_TOOLS.contains(&name) || name == POLICY_TOOL_NAME {
+        if let Err(error) = crate::policy::Policy::load(ctx.root) {
+            return policy_invalid_output(&error);
+        }
+    }
     match name {
         "vault_read" => vault_read(args, ctx),
         "vault_search" => vault_search(args, ctx),
@@ -555,6 +614,7 @@ pub fn execute_with_revision(
         "cron_task_create" => cron_task_create(args, ctx),
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
+        "permissions_update" if ctx.policy_tool => permissions_update(args, ctx, revision),
         "web_search" | "web_fetch" => super::web::execute(
             name,
             args,
@@ -597,6 +657,9 @@ pub fn approval_preview(
     match name {
         "vault_patch" => {
             let input = parse_args::<PatchArgs>(args)?;
+            // 批准预览读全文也过 deny 闸与策略文件自保护闸（design §3 / §4）：命中与不存在同形，
+            // 原文不会经 diff 进卡与上下文。
+            gate_existing_target(ctx, &input.path)?;
             let old = fs_io::read_text_file(ctx.root, &input.path)
                 .map_err(|e| ToolOutput::from_command_error(&e))?;
             let revision = fs_io::file_revision(ctx.root, &input.path)
@@ -609,10 +672,12 @@ pub fn approval_preview(
                 purpose: None,
                 cron_task: None,
                 web: None,
+                policy_change: None,
             })
         }
         "vault_create" => {
             let input = parse_args::<CreateArgs>(args)?;
+            gate_new_target(ctx, &input.path)?;
             Ok(ApprovalPreview {
                 diff: Some(diff::unified_diff(&input.path, "", &input.content)),
                 argv: None,
@@ -620,11 +685,14 @@ pub fn approval_preview(
                 purpose: None,
                 cron_task: None,
                 web: None,
+                policy_change: None,
             })
         }
         // vault_move：源 → 目标路径对（design §5.1 的批准预览）。
         "vault_move" => {
             let input = parse_args::<MoveArgs>(args)?;
+            gate_existing_target(ctx, &input.path)?;
+            gate_new_target(ctx, &input.new_path)?;
             Ok(ApprovalPreview {
                 diff: None,
                 argv: Some(vec![input.path, input.new_path]),
@@ -632,11 +700,13 @@ pub fn approval_preview(
                 purpose: None,
                 cron_task: None,
                 web: None,
+                policy_change: None,
             })
         }
         // vault_delete：路径（面板侧附「将移入系统废纸篓，可恢复」的说明文案）。
         "vault_delete" => {
             let input = parse_args::<DeleteArgs>(args)?;
+            gate_existing_target(ctx, &input.path)?;
             Ok(ApprovalPreview {
                 diff: None,
                 argv: Some(vec![input.path]),
@@ -644,8 +714,10 @@ pub fn approval_preview(
                 purpose: None,
                 cron_task: None,
                 web: None,
+                policy_change: None,
             })
         }
+        "permissions_update" => policy_update_preview(args, ctx),
         "cli_run" => {
             let input = parse_args::<CliArgs>(args)?;
             let mut argv = vec![input.command.clone()];
@@ -658,6 +730,7 @@ pub fn approval_preview(
                 purpose: (!purpose.is_empty()).then(|| purpose.to_string()),
                 cron_task: None,
                 web: None,
+                policy_change: None,
             })
         }
         "web_search" | "web_fetch" => Ok(ApprovalPreview {
@@ -667,6 +740,7 @@ pub fn approval_preview(
             purpose: None,
             cron_task: None,
             web: Some(super::web::approval_preview(name, args, ctx.web)?),
+            policy_change: None,
         }),
         // 定时任务注册（design §6.3）：五要素 + prompt 全文 + 「今天还触不触发」。
         // 预览不校验（校验在执行侧，失败走结构化错误回送模型），只按草稿给出待批准快照。
@@ -680,6 +754,7 @@ pub fn approval_preview(
                 &cron::LocalNow::now(),
             )),
             web: None,
+            policy_change: None,
         }),
         // 删除：id + at（卡片要让人看见删的是哪一条）。
         "cron_task_remove" => {
@@ -699,10 +774,200 @@ pub fn approval_preview(
                     "at": at,
                 })),
                 web: None,
+                policy_change: None,
             })
         }
         _ => Ok(ApprovalPreview::empty()),
     }
+}
+
+// ---------------------------------------------------------------------------
+// 权限策略（change add-vault-permission-policy-dec12）：deny 闸与策略工具
+// ---------------------------------------------------------------------------
+
+/// 受策略文件有效性约束的 vault 工具（回合中途策略被改坏时统一回 `policy_invalid`）。
+/// `cli_run` 不在其内：本环不改它（第 2 环进沙箱）。
+const VAULT_POLICY_TOOLS: [&str; 8] = [
+    "vault_read",
+    "vault_search",
+    "vault_list",
+    "vault_patch",
+    "vault_create",
+    "vault_move",
+    "vault_delete",
+    "skill_load",
+];
+
+/// 策略文件不可用的统一回送（fail-closed）：写明文件路径与第一处错误。
+fn policy_invalid_output(error: &crate::policy::PolicyError) -> ToolOutput {
+    ToolOutput::err(
+        "policy_invalid",
+        format!(
+            "权限策略文件不可用（{}），工具调用已拒绝；请让用户修正该文件。",
+            error
+        ),
+    )
+}
+
+/// 列表 / 搜索的批量 deny 过滤：策略与 vault 根只取一次，逐条判定经 [`crate::policy::entry_denied`]
+///（词法 + 符号链接真身两次判定，匹配语义仍只在 `Policy::matches` 一处）。
+struct DenyFilter<'a> {
+    root: &'a Path,
+    canon_root: Option<std::path::PathBuf>,
+    policy: crate::policy::Policy,
+}
+
+impl<'a> DenyFilter<'a> {
+    fn load(root: &'a Path) -> Result<Self, ToolOutput> {
+        let policy = crate::policy::Policy::load(root).map_err(|e| policy_invalid_output(&e))?;
+        Ok(Self {
+            root,
+            canon_root: root.canonicalize().ok(),
+            policy,
+        })
+    }
+
+    fn denies(&self, rel: &str, is_dir: bool) -> bool {
+        match &self.canon_root {
+            Some(canon_root) => {
+                crate::policy::entry_denied(self.root, canon_root, &self.policy, rel, is_dir)
+            }
+            // vault 根解析不了：fail-closed。
+            None => true,
+        }
+    }
+}
+
+/// 写类工具的**既有目标**闸（patch 的目标、move 的源、delete 的目标）：deny 命中按不存在
+///（`fs_not_found`），再拦策略文件自身（`policy_file_protected`）。
+fn gate_existing_target(ctx: &ToolContext, rel: &str) -> Result<(), ToolOutput> {
+    fs_io::resolve_in_vault_for_agent(ctx.root, rel)
+        .map_err(|e| ToolOutput::from_command_error(&e))?;
+    fs_io::gate_policy_file_for_agent(ctx.root, rel).map_err(|e| ToolOutput::from_command_error(&e))
+}
+
+/// 写类工具的**新建目标 / 目的地**闸（create 的目标、move 的目的地）：deny 命中回
+/// `policy_denied_path`（不区分已存在与否），再拦策略文件自身。
+fn gate_new_target(ctx: &ToolContext, rel: &str) -> Result<(), ToolOutput> {
+    fs_io::gate_new_for_agent(ctx.root, rel).map_err(|e| ToolOutput::from_command_error(&e))?;
+    fs_io::gate_policy_file_for_agent(ctx.root, rel).map_err(|e| ToolOutput::from_command_error(&e))
+}
+
+fn policy_update_error_output(error: &crate::policy::UpdateError) -> ToolOutput {
+    ToolOutput::err(error.code, error.message.clone())
+}
+
+/// `permissions_update` 的批准预览（design §5.2）：校验入参、算出变更后的策略，逐条给出
+/// 「变更 + 效果」——新增 deny 写当前匹配的文件数，移除 deny 写移除后将对 agent 可见的文件数。
+/// 校验失败直接回送模型（不进批准闸）。`revision` 是策略文件当前指纹：采纳后写入前复读比对。
+fn policy_update_preview(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+) -> Result<ApprovalPreview, ToolOutput> {
+    let request = crate::policy::UpdateRequest::from_args(args)
+        .map_err(|e| policy_update_error_output(&e))?;
+    let current = crate::policy::Policy::load(ctx.root).map_err(|e| policy_invalid_output(&e))?;
+    let plan = crate::policy::plan_update(&current, &request)
+        .map_err(|e| policy_update_error_output(&e))?;
+    let revision = crate::policy::revision(ctx.root).map_err(|e| policy_invalid_output(&e))?;
+    let files: Vec<String> = fs_io::scan_workspace(ctx.root, ctx.policy)
+        .map_err(|e| ToolOutput::from_command_error(&e))?
+        .into_iter()
+        .filter(|entry| entry.kind == fs_io::FsEntryKind::File)
+        .map(|entry| entry.path)
+        .collect();
+    let count_alone = |pattern: &str| -> Result<Vec<&String>, ToolOutput> {
+        let alone = crate::policy::Policy::from_deny(vec![pattern.to_string()])
+            .map_err(|e| policy_invalid_output(&e))?;
+        Ok(files
+            .iter()
+            .filter(|path| alone.matches(path, false))
+            .collect())
+    };
+    let mut changes = Vec::new();
+    for pattern in &plan.add {
+        changes.push(serde_json::json!({
+            "op": "add",
+            "pattern": pattern,
+            "matches": count_alone(pattern)?.len(),
+        }));
+    }
+    for pattern in &plan.remove {
+        // 移除后真正变得可见的：命中该条、且不被变更后的其余条目继续覆盖的文件。
+        let visible = count_alone(pattern)?
+            .into_iter()
+            .filter(|path| !plan.after.matches(path, false))
+            .count();
+        changes.push(serde_json::json!({
+            "op": "remove",
+            "pattern": pattern,
+            "matches": visible,
+        }));
+    }
+    Ok(ApprovalPreview {
+        diff: None,
+        argv: None,
+        revision: Some(revision),
+        purpose: Some(request.reason.clone()),
+        cron_task: None,
+        web: None,
+        policy_change: Some(serde_json::json!({
+            "file": crate::policy::POLICY_REL,
+            "changes": changes,
+        })),
+    })
+}
+
+/// `permissions_update` 的执行（采纳之后）：先比对指纹——与批准卡生成时不同即
+/// `policy_changed_concurrently`（不写入、文件保持人手改后的内容）；再按**当前**文件重算计划，
+/// 经 [`crate::policy::write_atomic`]（进程内锁 + 写前复读 + 临时文件原子替换）落盘。
+fn permissions_update(
+    args: &serde_json::Value,
+    ctx: &ToolContext,
+    revision: Option<&str>,
+) -> ToolOutput {
+    let request = match crate::policy::UpdateRequest::from_args(args) {
+        Ok(request) => request,
+        Err(e) => return policy_update_error_output(&e),
+    };
+    let current_revision = match crate::policy::revision(ctx.root) {
+        Ok(revision) => revision,
+        Err(e) => return policy_invalid_output(&e),
+    };
+    let expected = revision
+        .map(str::to_string)
+        .unwrap_or(current_revision.clone());
+    if expected != current_revision {
+        return policy_changed_output();
+    }
+    let current = match crate::policy::Policy::load(ctx.root) {
+        Ok(policy) => policy,
+        Err(e) => return policy_invalid_output(&e),
+    };
+    let plan = match crate::policy::plan_update(&current, &request) {
+        Ok(plan) => plan,
+        Err(e) => return policy_update_error_output(&e),
+    };
+    match crate::policy::write_atomic(ctx.root, &expected, &plan.after) {
+        Ok(()) => ToolOutput::ok(serde_json::json!({
+            "file": crate::policy::POLICY_REL,
+            "deny": plan.after.deny(),
+            "added": plan.add,
+            "removed": plan.remove,
+        })),
+        Err(crate::policy::WriteError::ChangedConcurrently) => policy_changed_output(),
+        Err(crate::policy::WriteError::Failed(message)) => ToolOutput::err(
+            "policy_write_failed",
+            format!("写入权限策略文件失败：{message}"),
+        ),
+    }
+}
+
+fn policy_changed_output() -> ToolOutput {
+    ToolOutput::err(
+        "policy_changed_concurrently",
+        "权限策略文件在批准期间已被改动，本次变更未写入；请重新读取 .lumir/permissions.json 后再提出。",
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -852,6 +1117,10 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Ok(input) => input,
         Err(output) => return output,
     };
+    // deny 闸（design §3）：命中与不存在同形（`fs_not_found`），正文不读。
+    if let Err(e) = fs_io::resolve_in_vault_for_agent(ctx.root, &input.path) {
+        return ToolOutput::from_command_error(&e);
+    }
     let content = match fs_io::read_text_file(ctx.root, &input.path) {
         Ok(content) => content,
         Err(e) => return ToolOutput::from_command_error(&e),
@@ -913,9 +1182,17 @@ fn vault_search(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     let needle = input.query.to_lowercase();
     let mut matches = Vec::new();
     let mut truncated = false;
+    let denial = match DenyFilter::load(ctx.root) {
+        Ok(filter) => filter,
+        Err(output) => return output,
+    };
     for entry in &entries {
         if entry.kind != fs_io::FsEntryKind::File || entry.lazy {
             continue; // 惰性条目不进搜索（与「不进索引」同口径）
+        }
+        // deny 路径既不读正文也不出现在结果里（design §3）；符号链接按真身判。
+        if denial.denies(&entry.path, false) {
+            continue;
         }
         if let Some(glob) = &input.path_glob {
             if !glob_match(glob, &entry.path) {
@@ -1030,7 +1307,7 @@ fn vault_list(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             }
         }
     } else {
-        let resolved = match fs_io::resolve_in_vault(ctx.root, dir_rel) {
+        let resolved = match fs_io::resolve_in_vault_for_agent(ctx.root, dir_rel) {
             Ok(path) => path,
             Err(e) => return ToolOutput::from_command_error(&e),
         };
@@ -1043,6 +1320,10 @@ fn vault_list(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Err(e) => return ToolOutput::from_command_error(&e),
     };
     let recursive = input.recursive.unwrap_or(false);
+    let denial = match DenyFilter::load(ctx.root) {
+        Ok(filter) => filter,
+        Err(output) => return output,
+    };
     let prefix = if dir_rel.is_empty() {
         String::new()
     } else {
@@ -1069,6 +1350,10 @@ fn vault_list(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
                 if !glob_match(glob, rel) {
                     return None;
                 }
+            }
+            // deny 路径（及其整棵子树）不出现在结果里（design §3）。
+            if denial.denies(rel, entry.kind == fs_io::FsEntryKind::Dir) {
+                return None;
             }
             let kind = match entry.kind {
                 fs_io::FsEntryKind::Dir => "directory",
@@ -1191,6 +1476,9 @@ fn vault_patch(
         Ok(input) => input,
         Err(output) => return output,
     };
+    if let Err(output) = gate_existing_target(ctx, &input.path) {
+        return output;
+    }
     let revision = match expected_revision {
         Some(revision) => revision.to_string(),
         None => match fs_io::file_revision(ctx.root, &input.path) {
@@ -1218,6 +1506,10 @@ fn vault_create(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Ok(input) => input,
         Err(output) => return output,
     };
+    // 目标闸在任何副作用（自动补建父目录）之前（design §3）。
+    if let Err(output) = gate_new_target(ctx, &input.path) {
+        return output;
+    }
     match fs_io::vault_create_file(ctx.root, ctx.policy, &input.path, &input.content) {
         Ok(path) => ToolOutput::ok(serde_json::json!({ "path": path })),
         Err(e) => ToolOutput::from_command_error(&e),
@@ -1235,6 +1527,12 @@ fn vault_move(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Ok(input) => input,
         Err(output) => return output,
     };
+    if let Err(output) = gate_existing_target(ctx, &input.path) {
+        return output;
+    }
+    if let Err(output) = gate_new_target(ctx, &input.new_path) {
+        return output;
+    }
     match fs_io::fs_move_entry(ctx.root, ctx.policy, &input.path, &input.new_path) {
         Ok(path) => ToolOutput::ok(serde_json::json!({ "path": path })),
         Err(e) => ToolOutput::from_command_error(&e),
@@ -1254,6 +1552,9 @@ fn vault_delete(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         Ok(input) => input,
         Err(output) => return output,
     };
+    if let Err(output) = gate_existing_target(ctx, &input.path) {
+        return output;
+    }
     match fs_io::trash_entry(ctx.root, ctx.policy, &input.path) {
         Ok(()) => ToolOutput::ok(serde_json::json!({ "path": input.path })),
         Err(e) => ToolOutput::from_command_error(&e),
@@ -1293,7 +1594,12 @@ pub(crate) fn skill_content_load_count() -> usize {
 
 /// 两个入口共用的执行期正文加载器。发现期元数据读取不经过这里；拒绝路径测试
 /// 因而只计数本函数，不虚称整个发现过程零 IO。
-pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str) -> ToolOutput {
+///
+/// 路径解析（change add-vault-permission-policy-dec12，design §3）：先 canonicalize，再做
+/// **skill 根内判定**（符号链接指向技能目录之外 ⇒ `skill_path_escape`——此前只有词法判定，
+/// 技能目录内放一条指向任意处的符号链接即可逃逸）与 **deny 判定**（命中按「文件不存在」，与真
+/// 缺文件同形）。`vault_root` 是当前 vault 根（deny 的参照物）。
+pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str, vault_root: &Path) -> ToolOutput {
     #[cfg(test)]
     SKILL_CONTENT_LOADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let relative = Path::new(file);
@@ -1310,15 +1616,28 @@ pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str) -> ToolOutput {
             format!("skill_load 的文件必须限定在技能目录内：{file}"),
         );
     }
-    let target = skill.dir.join(relative);
+    let missing = || {
+        ToolOutput::err(
+            "skill_file_missing",
+            format!("技能 {} 里没有文件 {file}", skill.name),
+        )
+    };
+    let joined = skill.dir.join(relative);
+    let (Ok(target), Ok(skill_root)) = (joined.canonicalize(), skill.dir.canonicalize()) else {
+        return missing();
+    };
+    if !target.starts_with(&skill_root) {
+        return ToolOutput::err(
+            "skill_path_escape",
+            format!("skill_load 的文件必须限定在技能目录内：{file}"),
+        );
+    }
+    if crate::policy::path_denied_if_inside(vault_root, &target) {
+        return missing();
+    }
     let metadata = match std::fs::metadata(&target) {
         Ok(metadata) if metadata.is_file() => metadata,
-        _ => {
-            return ToolOutput::err(
-                "skill_file_missing",
-                format!("技能 {} 里没有文件 {file}", skill.name),
-            )
-        }
+        _ => return missing(),
     };
     if metadata.len() > SKILL_MAX_BYTES {
         return ToolOutput::err(
@@ -1336,8 +1655,8 @@ pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str) -> ToolOutput {
     }
 }
 
-pub(crate) fn load_explicit_skill(skill: &SkillEntry) -> ToolOutput {
-    load_skill_file(skill, "SKILL.md")
+pub(crate) fn load_explicit_skill(skill: &SkillEntry, vault_root: &Path) -> ToolOutput {
+    load_skill_file(skill, "SKILL.md", vault_root)
 }
 
 fn skill_load(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
@@ -1382,7 +1701,7 @@ fn skill_load(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
             format!("技能 {} 只允许用户显式选择", input.name),
         );
     }
-    load_skill_file(skill, input.file.as_deref().unwrap_or("SKILL.md"))
+    load_skill_file(skill, input.file.as_deref().unwrap_or("SKILL.md"), ctx.root)
 }
 
 #[derive(Deserialize)]
@@ -1822,6 +2141,7 @@ mod tests {
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
+            policy_tool: true,
         }
     }
 
@@ -1888,6 +2208,7 @@ mod tests {
             web_abort: std::sync::Arc::new(move || {
                 abort_flag.load(std::sync::atomic::Ordering::SeqCst)
             }),
+            policy_tool: false,
         };
         let args = serde_json::json!({"query": "synthetic"});
         let cancelled = execute_with_revision(
@@ -2826,6 +3147,7 @@ mod tests {
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
+            policy_tool: false,
         }
     }
 
@@ -4147,6 +4469,7 @@ mod tests {
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
+            policy_tool: false,
         };
         let _counter_lock = skill_content_test_lock();
         reset_skill_content_load_count();
@@ -4185,5 +4508,656 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    // ------------------------------------------------------------------------------------
+    // vault 权限策略（change add-vault-permission-policy-dec12）：deny 闸 / 自保护 / 策略工具
+    // ------------------------------------------------------------------------------------
+
+    /// 合成 vault：`finance/` 下有带标记的文件，策略文件按 `deny` 写入。
+    fn policy_vault(name: &str, deny: &[&str]) -> (PathBuf, IgnorePolicy) {
+        let (root, policy) = fixture_vault(name);
+        std::fs::create_dir_all(root.join("finance")).unwrap();
+        std::fs::write(root.join("finance/q3.md"), "SECRET-Q3-BODY\nneedle\n").unwrap();
+        std::fs::write(root.join("open.md"), "public needle\n").unwrap();
+        write_policy(&root, deny);
+        (root, policy)
+    }
+
+    fn write_policy(root: &Path, deny: &[&str]) {
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(
+            root.join(".lumir/permissions.json"),
+            serde_json::json!({ "deny": deny }).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn code_of(out: &ToolOutput) -> String {
+        out.value["code"].as_str().unwrap_or("").to_string()
+    }
+
+    /// deny 命中与目标不存在**同形**：错误码一致、文案模板一致（路径代入后逐字相同），
+    /// 回送内容不含正文（spec「读取 deny 文件与不存在同形态」）。
+    #[test]
+    fn deny_hit_is_indistinguishable_from_not_found_on_every_read_choke_point() {
+        let (root, policy) = policy_vault("deny-notfound", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let shape = |out: &ToolOutput, path: &str| -> (String, String) {
+            (
+                code_of(out),
+                out.value["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .replace(path, "<P>"),
+            )
+        };
+        let cases: Vec<(&str, serde_json::Value, serde_json::Value, &str, &str)> = vec![
+            (
+                "vault_read",
+                serde_json::json!({"path": "finance/q3.md"}),
+                serde_json::json!({"path": "finance/none.md"}),
+                "finance/q3.md",
+                "finance/none.md",
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": "finance/q3.md"}),
+                serde_json::json!({"path": "finance/none.md"}),
+                "finance/q3.md",
+                "finance/none.md",
+            ),
+            (
+                "vault_patch",
+                serde_json::json!({"path": "finance/q3.md", "edits": [{"old_string": "SECRET", "new_string": "X"}]}),
+                serde_json::json!({"path": "finance/none.md", "edits": [{"old_string": "SECRET", "new_string": "X"}]}),
+                "finance/q3.md",
+                "finance/none.md",
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": "finance/q3.md", "new_path": "open2.md"}),
+                serde_json::json!({"path": "finance/none.md", "new_path": "open2.md"}),
+                "finance/q3.md",
+                "finance/none.md",
+            ),
+            (
+                "vault_list",
+                serde_json::json!({"path": "finance"}),
+                serde_json::json!({"path": "nonexistent"}),
+                "finance",
+                "nonexistent",
+            ),
+        ];
+        for (tool, denied_args, missing_args, denied_path, missing_path) in cases {
+            let denied = execute(tool, &denied_args, &ctx, &|| false);
+            let missing = execute(tool, &missing_args, &ctx, &|| false);
+            assert!(!denied.succeeded(), "{tool}: {denied:?}");
+            assert_eq!(code_of(&denied), "fs_not_found", "{tool}: {denied:?}");
+            assert_eq!(
+                shape(&denied, denied_path),
+                shape(&missing, missing_path),
+                "{tool}: deny 命中必须与不存在同形"
+            );
+            assert!(
+                !denied.value.to_string().contains("SECRET-Q3-BODY"),
+                "{tool}: 正文不得进回送"
+            );
+        }
+        // 文件没有被 delete / move / patch 动过。
+        assert_eq!(
+            std::fs::read_to_string(root.join("finance/q3.md")).unwrap(),
+            "SECRET-Q3-BODY\nneedle\n"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 批准预览读全文（vault_patch）也过 deny 闸：diff 里不会带出正文。
+    #[test]
+    fn deny_hides_patch_preview_body() {
+        let (root, policy) = policy_vault("deny-preview", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let args = serde_json::json!({"path": "finance/q3.md", "edits": [{"old_string": "SECRET-Q3-BODY", "new_string": "X"}]});
+        let err = approval_preview("vault_patch", &args, &ctx)
+            .err()
+            .expect("预览必须失败");
+        assert_eq!(code_of(&err), "fs_not_found");
+        assert!(!err.value.to_string().contains("SECRET-Q3-BODY"));
+        // 对照：未命中 deny 的文件预览正常。
+        let ok = serde_json::json!({"path": "open.md", "edits": [{"old_string": "public", "new_string": "P"}]});
+        assert!(approval_preview("vault_patch", &ok, &ctx).is_ok());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 大小写变体与符号链接按 canonical 真身判（spec「大小写变体与符号链接」）。
+    #[test]
+    fn deny_follows_case_variants_and_symlinks() {
+        let (root, policy) = policy_vault("deny-variants", &["finance/"]);
+        std::os::unix::fs::symlink(root.join("finance/q3.md"), root.join("link.md")).unwrap();
+        std::os::unix::fs::symlink(root.join("finance"), root.join("linkdir")).unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        for path in ["link.md", "linkdir/q3.md"] {
+            let out = vault_read(&serde_json::json!({"path": path}), &ctx);
+            assert_eq!(code_of(&out), "fs_not_found", "{path}: {out:?}");
+            assert!(!out.value.to_string().contains("SECRET-Q3-BODY"), "{path}");
+        }
+        // 大小写变体：APFS 默认大小写折叠下 Finance/Q3.md 与 finance/q3.md 是同一文件；
+        // 区分大小写的卷上它本来就不存在——两种环境下都不得返回正文。
+        let out = vault_read(&serde_json::json!({"path": "Finance/Q3.md"}), &ctx);
+        assert_eq!(code_of(&out), "fs_not_found", "{out:?}");
+        assert!(!out.value.to_string().contains("SECRET-Q3-BODY"));
+        // 搜索与列表：符号链接条目同样不可见 / 不读正文。
+        let search = vault_search(&serde_json::json!({"query": "SECRET-Q3-BODY"}), &ctx);
+        assert_eq!(
+            search.value["matches"].as_array().unwrap().len(),
+            0,
+            "{search:?}"
+        );
+        let list = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+        let names: Vec<&str> = list.value["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"open.md"), "{names:?}");
+        for hidden in ["link.md", "linkdir", "finance", "finance/q3.md"] {
+            assert!(!names.contains(&hidden), "{hidden} 不得出现：{names:?}");
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn deny_filters_list_and_search_results() {
+        let (root, policy) = policy_vault("deny-list-search", &["finance/", "**/*.secret.md"]);
+        std::fs::write(root.join("x.secret.md"), "needle in secret\n").unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        let list = vault_list(&serde_json::json!({"path": ""}), &ctx);
+        let names: Vec<&str> = list.value["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"open.md"), "{names:?}");
+        assert!(
+            !names.contains(&"finance"),
+            "目录命中整棵子树不出现：{names:?}"
+        );
+        assert!(!names.contains(&"x.secret.md"), "{names:?}");
+        let recursive = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+        assert!(
+            !recursive.value.to_string().contains("finance"),
+            "{recursive:?}"
+        );
+        // 只在 deny 文件里出现的词：搜索结果为空；公开文件里的同词照常命中。
+        let hidden_only = vault_search(&serde_json::json!({"query": "SECRET-Q3-BODY"}), &ctx);
+        assert_eq!(hidden_only.value["matches"].as_array().unwrap().len(), 0);
+        let both = vault_search(&serde_json::json!({"query": "needle"}), &ctx);
+        let paths: Vec<&str> = both.value["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, vec!["open.md"], "{paths:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// create 目标 / move 目的地命中 deny ⇒ policy_denied_path，且**不区分已存在与否**、**不补建
+    /// 父目录**（闸在副作用之前）。
+    #[test]
+    fn deny_blocks_create_and_move_destination_before_side_effects() {
+        let (root, policy) = policy_vault("deny-dest", &["finance/", "vault-secret/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let existing = execute(
+            "vault_create",
+            &serde_json::json!({"path": "finance/q3.md", "content": "x"}),
+            &ctx,
+            &|| false,
+        );
+        let fresh = execute(
+            "vault_create",
+            &serde_json::json!({"path": "finance/new.md", "content": "x"}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&existing), "policy_denied_path", "{existing:?}");
+        assert_eq!(code_of(&fresh), "policy_denied_path", "{fresh:?}");
+        // 不存在的 deny 目录：create 不得顺手把父目录建出来。
+        let nested = execute(
+            "vault_create",
+            &serde_json::json!({"path": "vault-secret/deep/a.md", "content": "x"}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&nested), "policy_denied_path", "{nested:?}");
+        assert!(!root.join("vault-secret").exists(), "deny 目录不得被补建");
+        // move 目的地。
+        let moved = execute(
+            "vault_move",
+            &serde_json::json!({"path": "open.md", "new_path": "finance/open.md"}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&moved), "policy_denied_path", "{moved:?}");
+        assert!(root.join("open.md").exists());
+        // 对照：非 deny 目录照常。
+        let ok = execute(
+            "vault_create",
+            &serde_json::json!({"path": "notes/new.md", "content": "x"}),
+            &ctx,
+            &|| false,
+        );
+        assert!(ok.succeeded(), "{ok:?}");
+        // 预览阶段同样被拦（不让人批准一件注定失败的事）。
+        let preview = approval_preview(
+            "vault_create",
+            &serde_json::json!({"path": "finance/new.md", "content": "x"}),
+            &ctx,
+        );
+        assert_eq!(code_of(&preview.err().unwrap()), "policy_denied_path");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 写类工具以策略文件（或 .lumir 目录）为目标 / 目的地 ⇒ policy_file_protected；读不受限。
+    #[test]
+    fn policy_file_is_write_protected_but_readable() {
+        let (root, policy) = policy_vault("policy-protected", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let before = std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap();
+        let cases = [
+            (
+                "vault_patch",
+                serde_json::json!({"path": ".lumir/permissions.json", "edits": [{"old_string": "finance/", "new_string": "nothing/"}]}),
+            ),
+            (
+                "vault_create",
+                serde_json::json!({"path": ".lumir/permissions.json", "content": "{}"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": ".lumir/permissions.json", "new_path": "stolen.json"}),
+            ),
+            (
+                "vault_move",
+                serde_json::json!({"path": "open.md", "new_path": ".lumir/permissions.json"}),
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": ".lumir/permissions.json"}),
+            ),
+            ("vault_delete", serde_json::json!({"path": ".lumir"})),
+            (
+                "vault_patch",
+                serde_json::json!({"path": ".LUMIR/Permissions.json", "edits": [{"old_string": "finance/", "new_string": "x/"}]}),
+            ),
+        ];
+        for (tool, args) in cases {
+            let out = execute(tool, &args, &ctx, &|| false);
+            // 大小写变体在区分大小写的卷上是「不存在」，其余必须是 policy_file_protected。
+            let code = code_of(&out);
+            assert!(
+                code == "policy_file_protected"
+                    || (args["path"] == ".LUMIR/Permissions.json" && code == "fs_not_found"),
+                "{tool} {args}: {out:?}"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+            before,
+            "策略文件不得被改动"
+        );
+        // 符号链接指向策略文件：经链接写同样被拦。
+        std::os::unix::fs::symlink(
+            root.join(".lumir/permissions.json"),
+            root.join("alias.json"),
+        )
+        .unwrap();
+        let via_link = execute(
+            "vault_patch",
+            &serde_json::json!({"path": "alias.json", "edits": [{"old_string": "finance/", "new_string": "x/"}]}),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&via_link), "policy_file_protected", "{via_link:?}");
+        // 读不受限：agent 能读策略文件回答「你能访问哪些地方」。
+        let read = vault_read(
+            &serde_json::json!({"path": ".lumir/permissions.json"}),
+            &ctx,
+        );
+        assert!(read.succeeded(), "{read:?}");
+        assert!(read.value["content"].as_str().unwrap().contains("finance/"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 缺省无 deny：没有策略文件时一切照旧，不报错不告警。
+    #[test]
+    fn missing_policy_file_means_no_deny() {
+        let (root, policy) = fixture_vault("policy-missing");
+        std::fs::write(root.join("a.md"), "hello\n").unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        assert!(vault_read(&serde_json::json!({"path": "a.md"}), &ctx).succeeded());
+        assert!(execute("vault_list", &serde_json::json!({}), &ctx, &|| false).succeeded());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 回合中途策略文件被改坏：触碰 vault 的工具一律 policy_invalid（fail-closed），不是「按无 deny」。
+    #[test]
+    fn invalid_policy_fails_closed_for_vault_tools() {
+        let (root, policy) = fixture_vault("policy-invalid");
+        std::fs::write(root.join("a.md"), "hello\n").unwrap();
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(root.join(".lumir/permissions.json"), r#"{"deyn": []}"#).unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        for (tool, args) in [
+            ("vault_read", serde_json::json!({"path": "a.md"})),
+            ("vault_list", serde_json::json!({})),
+            ("vault_search", serde_json::json!({"query": "hello"})),
+            (
+                "vault_create",
+                serde_json::json!({"path": "b.md", "content": "x"}),
+            ),
+            (
+                "permissions_update",
+                serde_json::json!({"add_deny": ["x/"], "reason": "r"}),
+            ),
+        ] {
+            let out = execute(tool, &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), "policy_invalid", "{tool}: {out:?}");
+            let message = out.value["message"].as_str().unwrap();
+            assert!(message.contains(".lumir/permissions.json"), "{message}");
+            assert!(message.contains("未知字段 deyn"), "{message}");
+        }
+        assert!(!root.join("b.md").exists());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn vault_skill(root: &Path, name: &str) -> SkillEntry {
+        let dir = root.join(".agents/skills").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\ndescription: d\n---\nSKILL-BODY\n",
+        )
+        .unwrap();
+        SkillEntry {
+            name: name.to_string(),
+            description: "d".to_string(),
+            source: super::super::context::SkillSource::Vault,
+            invocation: super::super::context::SkillInvocation {
+                user_invocable: true,
+                model_invocable: true,
+                valid: true,
+            },
+            dir,
+        }
+    }
+
+    /// skill_load 补 canonicalize + 根内判定：技能目录内指向目录之外的符号链接 ⇒ skill_path_escape。
+    #[test]
+    fn skill_load_rejects_symlink_escape_out_of_the_skill_root() {
+        let (root, policy) = fixture_vault("skill-escape");
+        let skill = vault_skill(&root, "s1");
+        std::fs::write(root.join("outside.txt"), "OUTSIDE-MARKER\n").unwrap();
+        std::os::unix::fs::symlink(root.join("outside.txt"), skill.dir.join("link.txt")).unwrap();
+        let skills = vec![skill];
+        let ctx = ctx(&root, &policy, &skills);
+        let out = skill_load(&serde_json::json!({"name": "s1", "file": "link.txt"}), &ctx);
+        assert_eq!(code_of(&out), "skill_path_escape", "{out:?}");
+        assert!(!out.value.to_string().contains("OUTSIDE-MARKER"));
+        // 对照：目录内的真实文件照常读取。
+        let ok = skill_load(&serde_json::json!({"name": "s1"}), &ctx);
+        assert!(ok.succeeded(), "{ok:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// skill_load 的 deny 判定：skill 目录内命中 deny 的文件与真缺文件同形（skill_file_missing）。
+    #[test]
+    fn skill_load_hides_denied_skill_files() {
+        let (root, policy) = fixture_vault("skill-deny");
+        let skill = vault_skill(&root, "s2");
+        std::fs::write(skill.dir.join("ref.md"), "REF-MARKER\n").unwrap();
+        write_policy(&root, &[".agents/skills/s2/ref.md"]);
+        let skills = vec![skill];
+        let ctx = ctx(&root, &policy, &skills);
+        let denied = skill_load(&serde_json::json!({"name": "s2", "file": "ref.md"}), &ctx);
+        let missing = skill_load(&serde_json::json!({"name": "s2", "file": "nope.md"}), &ctx);
+        assert_eq!(code_of(&denied), "skill_file_missing", "{denied:?}");
+        assert_eq!(code_of(&denied), code_of(&missing));
+        assert!(!denied.value.to_string().contains("REF-MARKER"));
+        // 整个 skill 根被 deny：SKILL.md 也读不到。
+        write_policy(&root, &[".agents/"]);
+        let whole = skill_load(&serde_json::json!({"name": "s2"}), &ctx);
+        assert_eq!(code_of(&whole), "skill_file_missing", "{whole:?}");
+        assert!(!whole.value.to_string().contains("SKILL-BODY"));
+        // 显式入口（用户选 skill）共用执行期加载器：同样受 deny 约束。
+        let explicit = load_explicit_skill(&ctx.skills[0], &root);
+        assert_eq!(code_of(&explicit), "skill_file_missing", "{explicit:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ---- permissions_update ----
+
+    fn update_args(add: &[&str], remove: &[&str]) -> serde_json::Value {
+        serde_json::json!({"add_deny": add, "remove_deny": remove, "reason": "用户要求"})
+    }
+
+    #[test]
+    fn permissions_update_validates_arguments() {
+        let (root, policy) = policy_vault("pu-validate", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let cases: Vec<(serde_json::Value, &str)> = vec![
+            // 两个列表都空。
+            (serde_json::json!({"reason": "r"}), "至少"),
+            (
+                serde_json::json!({"add_deny": [], "remove_deny": [], "reason": "r"}),
+                "至少",
+            ),
+            // reason 必填（缺省 / 空白）。
+            (serde_json::json!({"add_deny": ["a/"]}), "reason"),
+            (
+                serde_json::json!({"add_deny": ["a/"], "reason": "  "}),
+                "reason",
+            ),
+            // 模式非法。
+            (update_args(&["/abs"], &[]), "不能以 /"),
+            (update_args(&["a/../b"], &[]), ".."),
+            (update_args(&[""], &[]), "空串"),
+            // remove 不在现行列表：报错而不是静默忽略。
+            (update_args(&[], &["people/"]), "不在现行 deny 列表"),
+            // add 重复 / 同时出现。
+            (update_args(&["finance/"], &[]), "已在 deny 列表"),
+            (update_args(&["finance/"], &["finance/"]), "同时出现"),
+            // 形状错误。
+            (
+                serde_json::json!({"add_deny": "a/", "reason": "r"}),
+                "字符串数组",
+            ),
+        ];
+        for (args, needle) in cases {
+            let preview = approval_preview("permissions_update", &args, &ctx);
+            let err = preview
+                .err()
+                .unwrap_or_else(|| panic!("预览应失败：{args}"));
+            assert_eq!(code_of(&err), "policy_update_invalid", "{args}: {err:?}");
+            assert!(
+                err.value["message"].as_str().unwrap().contains(needle),
+                "{args}: {err:?}"
+            );
+            // 执行侧同判据（直接调用不依赖预览）。
+            let out = execute("permissions_update", &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), "policy_update_invalid", "{args}: {out:?}");
+        }
+        // 全部失败后文件不变。
+        assert_eq!(
+            std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+            r#"{"deny":["finance/"]}"#
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 批准卡载荷：新增条目写当前匹配文件数、零匹配照给 0；移除条目只算「移除后真正可见」的文件。
+    #[test]
+    fn permissions_update_preview_reports_effects_per_entry() {
+        let (root, policy) = policy_vault("pu-preview", &["finance/", "**/*.md"]);
+        std::fs::create_dir_all(root.join("people")).unwrap();
+        std::fs::write(root.join("people/a.md"), "a\n").unwrap();
+        std::fs::write(root.join("people/b.txt"), "b\n").unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        let preview = approval_preview(
+            "permissions_update",
+            &update_args(&["people/", "nothing-here/"], &["finance/"]),
+            &ctx,
+        )
+        .expect("预览");
+        assert_eq!(preview.purpose.as_deref(), Some("用户要求"));
+        assert!(preview.revision.is_some());
+        assert!(preview.diff.is_none() && preview.argv.is_none());
+        let change = preview.policy_change.expect("策略变更载荷");
+        assert_eq!(change["file"], ".lumir/permissions.json");
+        let changes = change["changes"].as_array().unwrap();
+        let find = |op: &str, pattern: &str| {
+            changes
+                .iter()
+                .find(|c| c["op"] == op && c["pattern"] == pattern)
+                .unwrap_or_else(|| panic!("缺少 {op} {pattern}：{changes:?}"))
+        };
+        assert_eq!(find("add", "people/")["matches"], 2);
+        assert_eq!(find("add", "nothing-here/")["matches"], 0);
+        // finance/q3.md 仍被保留的 **/*.md 覆盖 ⇒ 移除 finance/ 后没有文件真正变得可见。
+        assert_eq!(find("remove", "finance/")["matches"], 0);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn permissions_update_applies_atomically_and_takes_effect_immediately() {
+        let (root, policy) = fixture_vault("pu-apply");
+        std::fs::create_dir_all(root.join("finance")).unwrap();
+        std::fs::write(root.join("finance/q3.md"), "SECRET-Q3-BODY\n").unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        // 变更前可读。
+        assert!(vault_read(&serde_json::json!({"path": "finance/q3.md"}), &ctx).succeeded());
+        let args = update_args(&["finance/"], &[]);
+        let preview = approval_preview("permissions_update", &args, &ctx).expect("预览");
+        assert_eq!(
+            preview.policy_change.as_ref().unwrap()["changes"][0]["matches"],
+            1
+        );
+        let out = execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["deny"], serde_json::json!(["finance/"]));
+        let written = std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+            serde_json::json!({"deny": ["finance/"]})
+        );
+        // 原子替换：目录里没有残留临时文件。
+        let leftovers: Vec<String> = std::fs::read_dir(root.join(".lumir"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            leftovers,
+            vec!["permissions.json".to_string()],
+            "{leftovers:?}"
+        );
+        // 下一次工具调用即生效。
+        let after = vault_read(&serde_json::json!({"path": "finance/q3.md"}), &ctx);
+        assert_eq!(code_of(&after), "fs_not_found", "{after:?}");
+        // 再移除：恢复可读。
+        let remove = update_args(&[], &["finance/"]);
+        let preview = approval_preview("permissions_update", &remove, &ctx).expect("预览");
+        assert_eq!(
+            preview.policy_change.as_ref().unwrap()["changes"][0]["matches"],
+            1
+        );
+        let out = execute_with_revision(
+            "permissions_update",
+            &remove,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        assert!(vault_read(&serde_json::json!({"path": "finance/q3.md"}), &ctx).succeeded());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 批准卡挂起期间文件被人手改过：放弃写入并回 policy_changed_concurrently，文件保持手改后的内容。
+    #[test]
+    fn permissions_update_refuses_to_write_over_a_concurrent_edit() {
+        let (root, policy) = policy_vault("pu-conflict", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let args = update_args(&["people/"], &[]);
+        let preview = approval_preview("permissions_update", &args, &ctx).expect("预览");
+        let manual = r#"{"deny":["finance/","hand-edited/"]}"#;
+        std::fs::write(root.join(".lumir/permissions.json"), manual).unwrap();
+        let out = execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert_eq!(code_of(&out), "policy_changed_concurrently", "{out:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+            manual
+        );
+        // 文件原本不存在、批准期间被创建：同样放弃。
+        let (root2, policy2) = fixture_vault("pu-conflict-absent");
+        let ctx2 = self::ctx(&root2, &policy2, &[]);
+        let preview = approval_preview("permissions_update", &args, &ctx2).expect("预览");
+        write_policy(&root2, &["other/"]);
+        let out = execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx2,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert_eq!(code_of(&out), "policy_changed_concurrently", "{out:?}");
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::remove_dir_all(&root2).ok();
+    }
+
+    /// 本工具对「不是交互发送路径」的运行不存在：同名调用是清单外的工具名。
+    #[test]
+    fn permissions_update_is_unknown_without_the_interactive_registration() {
+        let (root, policy) = fixture_vault("pu-unregistered");
+        let skills = Vec::<SkillEntry>::new();
+        let mut ctx = ctx(&root, &policy, &skills);
+        ctx.policy_tool = false;
+        let out = execute(
+            "permissions_update",
+            &update_args(&["a/"], &[]),
+            &ctx,
+            &|| false,
+        );
+        assert_eq!(code_of(&out), "tool_unknown", "{out:?}");
+        assert!(!root.join(".lumir/permissions.json").exists());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn policy_definitions_are_a_separate_class_outside_the_nine_tool_whitelist() {
+        let names: Vec<String> = policy_definitions()
+            .iter()
+            .map(|d| d["name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, vec!["permissions_update".to_string()]);
+        // 不在 9 件清单里：cron 交接白名单与子运行定义白名单都以 TOOL_NAMES 为界。
+        assert!(!TOOL_NAMES.contains(&POLICY_TOOL_NAME));
+        assert!(!definitions().iter().any(|d| d["name"] == POLICY_TOOL_NAME));
+        assert!(!cron_definitions()
+            .iter()
+            .any(|d| d["name"] == POLICY_TOOL_NAME));
     }
 }
