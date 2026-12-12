@@ -57,7 +57,8 @@
 - [ ] 4.2 真机跑场景 12b（含对修复前构建的一次反向必红）：真机时段由编排方协调。
 - [x] 4.3 `scripts/gate.sh quick`（非沙箱，代码 tip `9f1d7e21`，日志 `gate-quick.log`）：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0。
   首跑 `GATE RESULT: 14/15 PASS（SKIP 0）`、退出码 1：`tsc-unit` 报新单测 `stateOf` 的选区参数类型（`EditorSelection` 传给推断出的 `SelectionRange`），修类型后提交 `9f1d7e21` 复跑全绿（测试代码类型错误，不计产品 FAIL）。
-- [ ] 4.4 `scripts/gate.sh visual`（最终 tip，按 `/tmp/lumir-visual-gate.queue` 排队）。
+- [x] 4.4 `scripts/gate.sh visual`（非沙箱，tip `023f63fa`，按 `/tmp/lumir-visual-gate.queue` 排在 fix-editor-image-click-dec12 之后，18:01 取得锁、18:42 释放，日志 `gate-visual.log`）：
+  `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0；其中 `visual-regression` PASS（2634 passed / 14 skipped，39.8m，含整页像素，零基线差异、零 `--update`）。之后的提交只改本文件。
 
 ## 5. 收尾
 
