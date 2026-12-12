@@ -178,7 +178,7 @@ test("惰性：打开与光标路径都不解析（指示段不显示），⌘�
   // 当前段 = 光标所在的符号（缩进层级不影响归属）
   await expect(page.locator(".lumir-toc-item.is-current")).toHaveText("greet");
   // 键位提示逐字沿用 md 侧（MUST NOT 因语言不同而改写）
-  await expect(page.locator(".lumir-toc-hint")).toHaveText("↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc 关闭");
+  await expect(page.locator(".lumir-toc-hint")).toHaveText("↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc ⌃G 关闭");
   // 指示段跟着这次解析当场就位（不等节流窗口）：光标在 `greet` 里 ⇒ 立刻显示符号链
   await expect(indicator).toHaveText("Util › greet");
   await expectScreenshot(page.locator(".lumir-toc"), "code-outline-popover.png");

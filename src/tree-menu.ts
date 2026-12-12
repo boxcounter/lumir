@@ -21,6 +21,7 @@
 
 import { keyToken } from "./keys";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindFocusLeave, bindPopupNav } from "./popup-nav";
 
 // ---------------------------------------------------------------------------
 // 文案（编号见 文案-Copy.md 的 D125 起；本模块是它们唯一一份字面量）
@@ -174,7 +175,16 @@ class TreeContextMenu implements TreeContextMenuHandle {
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", MENU_LABEL());
     menu.tabIndex = -1;
-    menu.addEventListener("keydown", (event) => this.onKeydown(event));
+    // 导航键（↑↓ ≡ ⌃N/⌃P、Enter）、Esc ≡ ⌃G、组合期让路都在共用 helper 里（change
+    // propose-popup-nav-contract-dec11，`src/popup-nav.ts`）：菜单里 MUST NOT 有第二套下标逻辑。
+    // 菜单没有输入框，组合期准入同样生效。Tab 不接管，焦点移出菜单即被动关闭且不抢焦点。
+    bindPopupNav(menu, {
+      count: () => this.items.length,
+      cursor: () => this.activeIndex,
+      setCursor: (index) => this.setActive(index),
+      accept: (index) => this.activate(index),
+    });
+    bindFocusLeave(menu, () => this.close(false));
     // 菜单内的项不夺焦点（与 vault 浮层的行同一手法）：mousedown 一旦夺焦，随后的 click
     // 落在已 hidden 的菜单上，那一项就永远不会执行——点击路径必须活到 click。
     menu.addEventListener("mousedown", (event) => event.preventDefault());
@@ -303,12 +313,6 @@ class TreeContextMenu implements TreeContextMenuHandle {
     item.scrollIntoView({ block: "nearest" });
   }
 
-  private move(delta: number): void {
-    if (this.items.length === 0) return;
-    const next = Math.min(this.items.length - 1, Math.max(0, this.activeIndex + delta));
-    if (next !== this.activeIndex) this.setActive(next);
-  }
-
   private activate(index: number): void {
     const action = this.actions[index];
     const target = this.target;
@@ -317,31 +321,6 @@ class TreeContextMenu implements TreeContextMenuHandle {
     // 浮层会让点击路径互相遮蔽）。close 会把 target 清掉，所以先把请求值取出来。
     this.close(true);
     this.deps.onSelect(action, target);
-  }
-
-  private onKeydown(event: KeyboardEvent): void {
-    // Escape 归共享准入（change fix-escape-overlay-close-oct24）。
-    if (escapeRouter.handle(event)) return;
-    const token = keyToken(event);
-    if (token === null) return;
-    switch (token) {
-      // ⌃N / ⌃P 与 ↑↓ 完全等价（同一落点、同一钳制），共用 move()——菜单里 MUST NOT
-      // 有第二套下标逻辑（与 vault 浮层、大纲浮层同口径）。
-      case "ArrowDown":
-      case "Ctrl-N":
-        this.move(1);
-        break;
-      case "ArrowUp":
-      case "Ctrl-P":
-        this.move(-1);
-        break;
-      case "Enter":
-        this.activate(this.activeIndex);
-        break;
-      default:
-        return; // 其余键不消费：菜单不是模态，Tab 等照常走原生焦点路径
-    }
-    event.preventDefault();
   }
 }
 

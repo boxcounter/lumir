@@ -321,3 +321,26 @@ test("不变量矩阵：任何非空候选状态都 armed（不存在「有游�
     }
   }
 });
+
+test("组合期：isComposing 与 keyCode 229（含 WebKit 的 229 且 isComposing=false 确认拍）都不移动游标", () => {
+  // 统一导航合同「组合期」条：master 上 Skill 候选的守卫只看 isComposing，keyCode 229 且 isComposing=false 时 ↓ 仍移动游标。
+  const base = { ctrlKey: false, metaKey: false, altKey: false };
+  assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, isComposing: true }), null);
+  assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, keyCode: 229, isComposing: false }), null);
+  assert.equal(skillMenuNavigationDelta({ key: "n", ...base, ctrlKey: true, keyCode: 229, isComposing: false }), null);
+  assert.equal(skillMenuNavigationDelta({ key: "ArrowDown", ...base, keyCode: 40, isComposing: false }), 1, "对照：非组合期照常");
+});
+
+test("真实 KeyboardEvent 的字段在原型 getter 上：skillMenuNavigationDelta 不得依赖对象展开", () => {
+  class RealLikeKeyEvent {
+    get key(): string { return "ArrowDown"; }
+    get ctrlKey(): boolean { return false; }
+    get metaKey(): boolean { return false; }
+    get altKey(): boolean { return false; }
+    get shiftKey(): boolean { return false; }
+    get isComposing(): boolean { return false; }
+    get keyCode(): number { return 40; }
+    get code(): string { return "ArrowDown"; }
+  }
+  assert.equal(skillMenuNavigationDelta(new RealLikeKeyEvent() as unknown as KeyboardEvent), 1);
+});

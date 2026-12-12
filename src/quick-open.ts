@@ -28,9 +28,9 @@
 //      `fs_scan_dir`，外部走独立只读命令；文件与子目录都作候选，子目录接受后进入下一层，
 //      lazy 不进普通索引；尾斜杠只是目录断言，不是另一套解析次序。
 import { NO_MATCH_TEXT, filterIndices, foldCase } from "./list-filter";
-import { keyToken } from "./keys";
-import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
+import { bindPopupNav } from "./popup-nav";
 import { t, tPlural } from "./copy";
 import { lineSuffixAt } from "./harness-path-link";
 
@@ -508,6 +508,8 @@ export const QUICK_OPEN_LABEL = (): string => t("D570");
 export const QUICK_OPEN_PLACEHOLDER = (): string => t("D571");
 /** 空查询的一行用法（MUST NOT 列全量候选）。 */
 export const QUICK_OPEN_USAGE = (): string => t("D572");
+/** 常驻键位提示行（统一导航合同「键位提示」条；与上面动态状态行 `.lumir-qo-hint` 是两行，互不争用）。 */
+export const QUICK_OPEN_KEYS = (): string => t("D1198");
 /** 找不到（Enter 之后的判决；输入内容保留，浮层不收起）。 */
 export const quickOpenMissingText = (query: string): string => t("D573", { query });
 /** 解析到目录（不做目录浏览）。 */
@@ -709,7 +711,10 @@ export function createQuickOpen(options: QuickOpenOptions): QuickOpenHandle {
   const hint = document.createElement("p");
   hint.className = "lumir-qo-hint";
   hint.textContent = QUICK_OPEN_USAGE();
-  popover.append(list, empty, hint, input);
+  const keys = document.createElement("p");
+  keys.className = "lumir-qo-keys";
+  keys.textContent = QUICK_OPEN_KEYS();
+  popover.append(list, empty, hint, input, keys);
   options.mount.append(popover);
 
   let opened = false;
@@ -1221,14 +1226,6 @@ export function createQuickOpen(options: QuickOpenOptions): QuickOpenHandle {
     }
   }
 
-  function move(delta: number): void {
-    if (items.length === 0) return;
-    const next = Math.min(items.length - 1, Math.max(0, activeIndex + delta));
-    if (next === activeIndex) return;
-    userMoved = true;
-    setActive(next);
-  }
-
   // 就地键（浮层容器上）：输入框持焦时事件目标在浮层里，`editor` / `text` 作用域的绑定不命中，
   // 这些键由浮层自己消费——`preventDefault` 同时是分发表那边的让路信号。`Tab` 不接管
   //（留给原生焦点遍历，spec 明写）。⌘A **不在此列**（change fix-text-input-select-all-nov26）：
@@ -1238,35 +1235,19 @@ export function createQuickOpen(options: QuickOpenOptions): QuickOpenHandle {
   // 确认拍归输入法，不确认、不移动游标、不关闭、不 preventDefault。
   const ime = imeEnterAdmission();
   bindImeLifecycle(input, ime);
-  popover.addEventListener("keydown", (event) => {
-    if (ime.blocks(event)) return;
-    // Escape 归共享准入（change fix-escape-overlay-close-oct24）：无修饰才关层，带修饰键只消费
-    // 默认行为，组合期归输入法——那套判断不在本文件重写。
-    if (escapeRouter.handle(event)) return;
-    const token = keyToken(event);
-    if (token === null) return;
-    switch (token) {
-      case "Enter":
-        event.preventDefault();
-        void confirm();
-        return;
-      case "Ctrl-G":
-        event.preventDefault();
-        close();
-        return;
-      case "ArrowDown":
-      case "Ctrl-N":
-        event.preventDefault();
-        move(1);
-        return;
-      case "ArrowUp":
-      case "Ctrl-P":
-        event.preventDefault();
-        move(-1);
-        return;
-      default:
-        return;
-    }
+  // 导航键、Esc ≡ ⌃G、组合期让路都在共用 helper 里（change propose-popup-nav-contract-dec11，
+  // `src/popup-nav.ts`）：本文件不再有第二份游标移动或 Ctrl-N / Ctrl-P 识别。
+  bindPopupNav(popover, {
+    count: () => items.length,
+    cursor: () => activeIndex,
+    setCursor(index) {
+      userMoved = true;
+      setActive(index);
+    },
+    accept() {
+      void confirm();
+    },
+    blocks: (event) => ime.blocks(event),
   });
 
   // 组合期不刷新（中间串必然零命中），组合结束后补一次。
@@ -1312,6 +1293,7 @@ export function createQuickOpen(options: QuickOpenOptions): QuickOpenHandle {
       }
       input.setAttribute("aria-label", QUICK_OPEN_LABEL());
       input.placeholder = QUICK_OPEN_PLACEHOLDER();
+      keys.textContent = QUICK_OPEN_KEYS();
       dismiss();
       opened = true;
       popover.hidden = false;
