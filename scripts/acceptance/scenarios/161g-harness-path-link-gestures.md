@@ -49,7 +49,7 @@ steps:
     settleMs: 600
     expect:
       - label: 没有新开 path-link-target.md 的标签（拖拽不激活）
-        ax: { not: '/AXRadioButton \\(path-link-target\\.md\\)/' }
+        ax: { not: '/AXRadioButton \(path-link-target\.md\)/' }
       - shot: 01-拖拽不打开
 
   - name: ⌃-点击路径按钮（系统次级点击）
@@ -63,7 +63,7 @@ steps:
     do: settle
     expect:
       - label: 没有新开标签（⌃-点击不激活）
-        ax: { not: '/AXRadioButton \\(path-link-target\\.md\\)/' }
+        ax: { not: '/AXRadioButton \(path-link-target\.md\)/' }
       - shot: 02-ctrl 点击不打开
 
   - name: ⌥-点击路径按钮
@@ -71,7 +71,7 @@ steps:
     target: { role: AXButton, name: "^path-link-target\\.md:12$", modifiers: ["alt"] }
     expect:
       - label: 没有新开标签（⌥-点击不激活）
-        ax: { not: '/AXRadioButton \\(path-link-target\\.md\\)/' }
+        ax: { not: '/AXRadioButton \(path-link-target\.md\)/' }
 
   - name: 对照：不移动的普通点击仍打开（判据有区分度，不是恒不激活）
     do: click
@@ -80,7 +80,7 @@ steps:
     do: settle
     expect:
       - label: 新标签打开并成为前台
-        ax: { has: '/AXRadioButton \\(path-link-target\\.md\\) Value: true/' }
+        ax: { has: '/AXRadioButton \(path-link-target\.md\) Value: true/' }
       - shot: 03-普通点击打开
 ---
 

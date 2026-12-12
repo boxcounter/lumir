@@ -17,7 +17,7 @@ marker: "HNL-ALPHA"
 config:
   harness:
     provider: mock
-    fixture: "$fixtures/harness-mock-two.json"
+    fixture: "$fixtures/harness-mock-basic.json"
 steps:
   - name: ⌘⇧A 打开 harness pane
     do: keys
@@ -25,6 +25,20 @@ steps:
     expect:
       - label: composer 在位
         ax: { has: "问点什么" }
+  - name: 先发一条提问建立 assistant 消息（拖选的选区目标）
+    do: typeInNode
+    target: { role: AXTextArea, name: "问点什么|hme" }
+    text: "hme"
+  - name: 发送
+    do: key
+    key: enter
+  - name: 等回答到达
+    do: waitFor
+    waitFor:
+      has: ["验收回答：上下文已收到。"]
+    expect:
+      - label: assistant 消息已渲染
+        ax: { has: "验收回答：上下文已收到。" }
   - name: 拖选编辑器正文造选区（摘录手势的前置）
     do: drag
     target: { x: 760, y: 170 }
