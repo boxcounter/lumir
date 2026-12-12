@@ -109,7 +109,7 @@ export interface PreviewContext {
    *（同 lightbox 口径：能力没装配是结构性表现，不是一条要维护的开关）。 */
   quoteImage(): ImageQuoteHandler | null;
   /** 表格放大全屏查看的遮罩（M240）；未接线时返回 null——表格工具钮仍在（它由装饰层按
-   *  「表渲染为 grid」的结构事实渲染），只是点它没反应（与 lightbox() 未接线时双击图片没反应
+   *  「表渲染为 grid」的结构事实渲染），只是点它没反应（与 lightbox() 未接线时点击图片没反应
    *  同一口径：能力没装配是结构性表现，不是一条要维护的开关）。 */
   tableFullscreen(): TableFullscreen | null;
 /** 代码块放大全屏查看的口子（M277）；未接线时返回 null——代码块工具钮仍在（它由装饰层按
@@ -1923,12 +1923,17 @@ function collectSyntaxDecorations(
   });
 }
 
-/** 放大查看的双击接线（change design §3）：把「双击这一张终态 `<img>`」交给遮罩，源取它的 `src`
- *  ——同一图像源的第二次使用，不重读附件字节。未接线（无遮罩句柄）时返回 undefined，widget 因此
- *  不挂监听：占位与加载态本来就没有 `<img>`，这里再叠一道「没接线就没有打开路径」。 */
+/** 放大查看的接线（change design §3；fix-editor-image-click-dec12 起单击放大）：把「单击这一张终态 `<img>`」交给遮罩，
+ *  源取它的 `src`——同一图像源的第二次使用，不重读附件字节。未接线（无遮罩句柄）时返回 undefined，widget 因此不挂监听：
+ *  占位与加载态本来就没有 `<img>`，这里再叠一道「没接线就没有打开路径」。双击升级要收起大图，所以句柄带 close。 */
 function imageOpenHandler(ctx: PreviewContext): ImageOpenHandler | undefined {
   const lightbox = ctx.lightbox();
-  return lightbox === null ? undefined : (img, rawRef) => lightbox.open(img.src, rawRef);
+  return lightbox === null
+    ? undefined
+    : {
+        open: (img, rawRef, onClose) => lightbox.open(img.src, rawRef, { onClose }),
+        close: () => lightbox.close("image"),
+      };
 }
 
 /** 图片引用钮的接线（change add-image-quote-to-chat）：把「解析后的 vault 路径 + 引用原文」交给
@@ -1944,7 +1949,7 @@ const REMOTE_IMAGE_SRC = (): Promise<string> => Promise.resolve("data:image/png;
 /** 标准 ![alt](path)：**一律**经 vault 相对路径解析 + provider 读取。远程 http(s) 引用没有
  *  字节来源可读（现行 CSP 的 `img-src 'self' asset: data:` 不含 http(s)，直连在打包态与 dev
  *  态都走不通——M472 据此删掉原先那条死直连分支），落与本地附件失败**同一个** ImageWidget
- *  占位终态，原始引用串保留在占位文本里。不接 lightbox：幻影源永远渲染不出 `<img>`，双击路径
+ *  占位终态，原始引用串保留在占位文本里。不接 lightbox：幻影源永远渲染不出 `<img>`，点击路径
  *  因此不存在——与「占位与加载态没有打开路径」同一条结构性事实，不需要额外开关。 */
 function buildStandardImage(
   target: string,
