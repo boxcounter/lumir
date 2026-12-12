@@ -40,7 +40,11 @@ const ext = [
 const line = (s: EditorState) => s.doc.toString().split("\n")[4];
 function mk(doc: string, a: number, h: number): EditorState { return completeTree(EditorState.create({ doc, extensions: ext, selection: EditorSelection.single(a, h) })); }
 // handler 收拢（与 editor.ts collapseShapeForComposition 同款：非线形选区、open + marker）。
-function handlerCollapse(v: FV): void { const plan = collapsePlanForState(v.state); assert.ok(plan); if (!plan) return; v.dispatch({ changes: plan.changes, selection: plan.selection, effects: plan.effects, annotations: [isolateHistory.of("before"), tm()], userEvent: "input.type.compose.start" }); }
+// 收拢计划读语法树：fakeView 的每次 dispatch 都是增量重解析，机器忙时 20ms 预算落空，快照停在半截树，
+// `selection-shape.ts` 判不出表格行而返回 null（2026-12-13 评审实测：CPU 压满时 master 100 次 1 红）。
+// 计划一律在 completeTree 刷新后的快照上算——同一份文档、只刷新树快照，派发仍走 v.state。
+function planOf(v: FV) { return collapsePlanForState(completeTree(v.state)); }
+function handlerCollapse(v: FV): void { const plan = planOf(v); assert.ok(plan); if (!plan) return; v.dispatch({ changes: plan.changes, selection: plan.selection, effects: plan.effects, annotations: [isolateHistory.of("before"), tm()], userEvent: "input.type.compose.start" }); }
 function pinyin(v: FV, at: number, commit: string | null): void {
   v.dispatch({ changes: { from: at, insert: "s" }, selection: EditorSelection.single(at, at + 1), userEvent: "input.type.compose.start", annotations: [tm()] });
   v.dispatch({ selection: EditorSelection.single(at + 1), userEvent: "select", annotations: [tm()] });
@@ -222,7 +226,7 @@ test("R2-P1-2（R2-8）：提交第一个词后 Esc 第二个词，只撤第二�
   assert.equal(line(v.state), "| 是 |  | 甲 |");
   // 重新选矩形（| 是 |  | 甲 | 里 [45,48) = 是+空格），开第二个会话，Esc 无拍。
   v.dispatch({ selection: EditorSelection.single(45, 48), userEvent: "select", annotations: [tm()] });
-  const plan2 = collapsePlanForState(v.state);
+  const plan2 = planOf(v);
   assert.ok(plan2, "第二个矩形应能收拢");
   handlerCollapse(v);
   assert.equal(settleImeCollapse(v), "cancel");
