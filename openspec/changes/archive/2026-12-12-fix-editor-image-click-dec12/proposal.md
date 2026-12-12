@@ -9,7 +9,7 @@
 
 ## Why
 
-[ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md) 手势表写「图片：单击进源码、双击放大」（Alex 既有裁决 M111 / M112）。第 3 环建登记表与普查场景时读到的实况与它不符：终态 `<img>` 的 `mousedown` 被 `preventDefault`（`src/preview/attachments.ts`，为的是不让原生 caret 滞留进被替换的 widget DOM），单击既不放光标也不激活；只有双击能放大。登记表把它记成一条偏离（`DEVIATIONS`「编辑器图片单击」），等 Alex 在 A / B / C 里裁决。
+[ADR 0010](../../../../docs/adr/0010-activatable-elements-principle.md) 手势表写「图片：单击进源码、双击放大」（Alex 既有裁决 M111 / M112）。第 3 环建登记表与普查场景时读到的实况与它不符：终态 `<img>` 的 `mousedown` 被 `preventDefault`（`src/preview/attachments.ts`，为的是不让原生 caret 滞留进被替换的 widget DOM），单击既不放光标也不激活；只有双击能放大。登记表把它记成一条偏离（`DEVIATIONS`「编辑器图片单击」），等 Alex 在 A / B / C 里裁决。
 
 Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图片卡、表格全屏快照里的图片都是单击放大（`harness/spec.md` 图片卡、`editor-live-preview` 快照条款），编辑器里单击无反应是唯一的例外；ADR 第 2 条也把图片与附件引用的主动作定为「查看」。进源码改用方向键（既有）或双击（新增）。
 

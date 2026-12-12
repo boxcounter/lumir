@@ -6658,7 +6658,7 @@ stdout / stderr 重定向走（不握管道）时，它不拖住调用：调用�
 
 harness 面板里**已加载出可见缩略图**的图片卡 SHALL 支持打开既有图片放大遮罩（lightbox）：覆盖 transcript 用户消息图片卡与 composer 输入区图片卡两类表面。打开入口 SHALL 只在缩略图已挂上可用图像源（`<img>` 的 blob URL 在场）时存在；加载中 / 读回失败（`?` 占位）MUST NOT 有任何打开路径——这是结构性保证（没有可用 src 就没有监听），MUST NOT 用开关模拟。打开 SHALL 复用 `attachment-display` 的同一遮罩实现（`src/lightbox.ts`），MUST NOT 另建第二套遮罩、关闭路径或焦点管理。
 
-打开手势 SHALL 为单击缩略图（不是整卡）：composer 卡上的 `@`（插入引用）与 `×`（移除）两个钮各自消费点击、MUST NOT 触发放大；transcript 卡无按钮，缩略图即唯一入口。单击 MUST NOT 改变 composer 的文本选区 / caret / 草稿，MUST NOT 触发卡片的任何既有动作。本版 MUST NOT 用双击：双击在编辑器图片上是既有放大手势，但 harness 图片卡上没有任何单击动作，单击更可发现且不与按钮冲突（裁决点见 proposal）。
+打开手势 SHALL 为单击缩略图（不是整卡）：composer 卡上的 `@`（插入引用）与 `×`（移除）两个钮各自消费点击、MUST NOT 触发放大；transcript 卡无按钮，缩略图即唯一入口。单击 MUST NOT 改变 composer 的文本选区 / caret / 草稿，MUST NOT 触发卡片的任何既有动作。本版 MUST NOT 用双击：harness 图片卡上没有任何单击动作，单击更可发现且不与按钮冲突（裁决点见 proposal）；编辑器图片同为单击放大、双击进入源码（`attachment-display`「图片单击放大查看（lightbox）」）。
 
 单击 SHALL 按 `activatable-elements`「主动作与手势表」判定：抬起时起止都落在缩略图内、位移不超过点击抖动、无 `⌃` / `⇧` / `⌥` 修饰才打开遮罩，`⌘`-点击与普通点击同结果；在缩略图内按下、拖动超过点击抖动后在缩略图内松开 MUST NOT 打开遮罩；`⌃`-点击让回系统，MUST NOT 打开。按住 `⌃` 时已加载缩略图的指针 SHALL 由 `zoom-in` 退为 `default`。
 
