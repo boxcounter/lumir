@@ -56,10 +56,10 @@ Alex 2026-12-12「采纳你的建议。」（建议内容即上节「What Change
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `fix-link-menu-identity-and-registry-gaps-dec12`，未合并） | 实现提交 `e773831d`（link-follow）、`7a19ac34`（登记表门禁）；失败测试先行提交 `e8b169d7`、`0657788f` |
+| implemented | 是（分支 `fix-link-menu-identity-and-registry-gaps-dec12`；合并 master 的 merge hash 见「归档后」） | 实现提交 `e773831d`（link-follow）、`7a19ac34`（登记表门禁）；失败测试先行提交 `e8b169d7`、`0657788f` |
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 评审 r1 返修后（含 `git merge master`）：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/13-quick-after-merge.log`）；相关单 spec（link-menu-identity / link-menu-viewport / activatable-link-menu / popup-nav-matrix / activatable-census，chromium + webkit-realua）279 passed（`14-*.log`）；持锁整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`15-visual-run3-gate.log`，14 skipped   2972 passed (46.9m)）。返修前的两次整档：第一次 `GATE RESULT: 16/17 PASS（SKIP 0）`、退出码 1，唯一失败是 popup-nav-matrix「quick-open 组合期让路」，归类「已归因：测试竞态，已修」（评审 r1：`open()` 在游标仍为 -1 时返回，120ms 去抖后的补帧才把游标放到 0；单独提交 `5f06ca66` 修测试，把后续等待改 130ms 的变异 ×10 两引擎全绿），不计产品缺陷；第二次 `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0 |
-| native PASS | 不适用 | 本 change 无真机场景（见 Non-goals） |
+| native PASS | 是：回扫 12 / 12m / 12v / 152t 4/4 PASS（`4dcd300e`） | `.local/acceptance/2026-12-12/small-fixes/` 4 场景 status.txt = PASS |
 | archived | 否：待归档 | — |
 
 未发生项写「否」/「不适用」+ 原因；失败项按四类归因，不混算。
@@ -67,7 +67,7 @@ Alex 2026-12-12「采纳你的建议。」（建议内容即上节「What Change
 ### 归档前五要件事实
 
 1. 方案已批准：Alex 2026-12-12「采纳你的建议。」（节点 1，见上）。
-2. 独立 reviewer 结论：r1 可合并、无阻塞（绑 `f2a13280`，评审卷 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/review-small-fixes-r1.md`）；lead 裁定的返修（P2-1 / P2-2 / P3-1 / P3-2 / P3 与 popup-nav 竞态）已在同一分支落地（tasks §4），返修提交在评审 tip 之后——按工作流「tip 之后有任何改动须重新评审」，归档前由编排方决定是否复审返修增量。
+2. 独立 reviewer 结论：r1 可合并（绑 `f2a13280`，评审卷 `.local/reviews/dogfood-dec11/review-small-fixes-r1.md`）→ r1-delta 可合并（绑 `4dcd300e`，评审卷 `.local/reviews/dogfood-dec11/review-small-fixes-r1-delta.md`）；lead 裁定的返修（P2-1 / P2-2 / P3-1 / P3-2 / P3 与 popup-nav 竞态）已在同一分支落地（tasks §4）。
 3. tasks：`tasks.md` 3.3 之外全勾；3.3 随本记录勾选。
 4. 门禁：见上表 machine PASS；无真机项。
 5. 规格对账：`node scripts/openspec-archive-check.mjs` PASS（含在 docs-check 里）；`validate --all --strict` 含在 `openspec-validate` 门禁里 PASS；归档队列条目待归档时处理。
