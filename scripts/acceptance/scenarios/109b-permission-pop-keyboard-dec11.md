@@ -49,6 +49,21 @@ steps:
         ax: { not: "/AXMenuItem/" }
       - label: harness 面板仍在
         ax: { has: "/AXButton \\(发送\\)/" }
+
+  - name: 鼠标点开权限 chip 菜单，⇧Tab 关闭且焦点回 chip（评审 r1 P2-1 真机版）
+    do: click
+    target: { name: "^权限模式：" }
+    expect:
+      - label: 三档在场（菜单已开）
+        ax: { has: "/AXMenuItem/" }
+  - name: 按 ⇧Tab
+    do: key
+    key: "shift+tab"
+    expect:
+      - label: 菜单关闭（AXMenuItem 不在场）
+        ax: { not: "/AXMenuItem/" }
+      - label: 焦点落在 chip 上
+        ax: { focused: { role: "AXPopUpButton", name: "权限模式" } }
 ---
 
 ## 判据说明
