@@ -34,7 +34,7 @@
 ## 4. 验收场景与门禁
 
 - [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/12e-emphasis-link-dec12.md` + fixture `links-emphasis.md`（合成内容，`example.invalid`）：加粗里的链接渲染为链接、两层强调里的链接与内层强调渲染、⌘-点击与 ⌘⏎ 各落一条外链打开事件、源文件不变；`coverage.mjs` 重生成、`run.mjs --check` 静态校验通过。
-- [ ] 4.2 真机跑场景 12e（含对修复前构建的一次反向必红）：真机时段由编排方协调；⌘-点击落点取自 899 的标定，首跑需按截图核对。
+- [x] 4.2 真机跑场景 12e（含对修复前构建的一次反向必红）：2026-12-12 DSH 驱动实测——修复后（863bc4f9）`PASS 49.3s`、20/20 断言；修复前（master 1944e4f8）`FAIL 63.1s`、6/20 渲染态断言判红（激活路径修复前同样可用，缺陷面是装饰）；⌘-点击沿用 899 标定首跑命中。证据：`.local/acceptance/2026-12-12/12e-emphasis-link-dec12/`、`.local/acceptance/2026-12-12-prefix-1944e4f8/12e-emphasis-link-dec12/`（worktree 内，git 外）。
 - [x] 4.3 `scripts/gate.sh quick`（本会话沙箱内，日志 `gate-quick.log`）：`GATE RESULT: 13/15 PASS（SKIP 0）`，退出码 1。两条 FAIL 归类为**环境 INVALID**（不计产品 FAIL）：`cargo-test` 10 条失败全是沙箱拒绝（`ps: Operation not permitted`、进程组信号、setgid、废纸篓），`perf-fixture-tests` 3 条 memory.mjs 用例同样依赖 `ps` 进程表；本 change 不触及 `src-tauri/` 与 `scripts/perf/`。须由编排方在非沙箱环境复跑 quick 取全绿读数。其余 13 条（含 unit-tests、tsc-visual、docs-check、openspec-validate、acceptance-suite）PASS。
 - [x] 4.4 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`，退出码 0；`bash scripts/docs-check.sh`：`docs-check: PASS（…）`，退出码 0。
 - [x] 4.5 `scripts/gate.sh visual`（按 `/tmp/lumir-visual-gate.queue` 排队，11:23 取得锁，日志 `gate-visual.log`）：`GATE RESULT: 15/17 PASS（SKIP 0）`，退出码 1；`visual-regression` PASS（2625 passed / 14 skipped，37.2m，含整页像素，零基线差异、零 `--update`），两条 FAIL 与 4.3 相同（cargo-test / perf-fixture-tests，环境 INVALID）。偏差如实登记：沙箱不许写 `~/Library/Caches/ms-playwright`，`run.sh` 的 `playwright install chromium` 会 EPERM，因此以 `LUMIR_VISUAL_SKIP_BUILD=1` 跑、事先手动 `pnpm build`（浏览器构建本机已在）。
