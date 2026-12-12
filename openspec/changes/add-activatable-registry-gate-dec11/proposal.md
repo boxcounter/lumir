@@ -43,8 +43,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔待实现〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 不适用 | 本环只加机器判据；WKWebView 光标归第 1 环真机场景 |
-| archived | 否：待归档 | 〔待实现〕 |
+| implemented | 是（分支 impl-add-activatable-registry-gate-dec11，实现提交 86e7cfed，合并本地 master 24277339，tasks 对账提交 1bdc8b7a） | 分支 tip；合并进 master 后补 merge hash |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是（归档前读数，tip 1bdc8b7a） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，其中 `GATE PASS visual-regression 2413s`，Playwright 2653 passed / 14 skipped，含 activatable-census 32 条（chromium 16 + webkit-realua 16）全 ✓。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`：`gate-quick.log`、`gate-visual.log`、`gate-visual-regression-full.log`、`census-final.log`、`mutation-readings.log`（反向必红源码级读数）、`readings.md`。独立 reviewer 评审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
+| native PASS | 不适用 | 本环只加机器判据；WKWebView 原生光标（按住 ⌘ 变箭头）不在判定面内，归第 1 环真机探针与 Alex 手感验收。普查场景的 WebKit 分支是 Playwright webkit（真机同款 UA），不是真机 |
+| archived | 否：待归档 | 〔待归档〕 |

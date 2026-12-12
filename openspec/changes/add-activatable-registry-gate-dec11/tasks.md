@@ -22,5 +22,5 @@
 ## 4. 验证
 
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（`gate.sh quick` 的 openspec-validate）。
-- [ ] 4.2 `scripts/gate.sh visual` 全绿（照抄 `GATE RESULT` 原文行与退出码）——见节点 2 记录。
+- [x] 4.2 `scripts/gate.sh visual` 全绿：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0（队列放行后整档，日志 `.local/missions/impl-add-activatable-registry-gate-dec11/gate-visual.log`）。
 - [x] 4.3 节点 2 记录按 `proposal.md` 五态表填写。
