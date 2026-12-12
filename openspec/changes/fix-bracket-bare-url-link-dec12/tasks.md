@@ -10,7 +10,7 @@
   线索「要求 `](` 这对 LinkMark」成立，并补出 wikilink 区间这一处（判据收紧后 `[[https://…]]` 内层会落进字面入口）。
 - [x] 1.2 合同：ADDED「方括号文本不构成链接」（输入分布：内容 × 后缀 × 外层强调 × 块上下文；渲染、激活、落点、外扩四处同源）；
   MODIFIED「标准 Markdown 链接的形态分类与 live preview 渲染」只改依赖旧判据的四句定义并补「标签是 URL」场景，整块复制现行正文。
-- [x] 1.3 上一个 change 的指针：proposal Non-goals 改为指向本 change；delta 里「无 URL 的方括号文本」款的定义改为同一判据；
+- [x] 1.3 上一个 change 的指针：proposal Non-goals 改为指向本 change；delta 里「无 URL 的方括号文本」款的定义改为同一判据（评审 r1 P3-1 后款名也改为「方括号文本」，见 6.2）；
   `emphasis-nested-inline-dec12.spec.ts` 方括号维度的注释改为指向本 change 的属性测试。
 
 ## 2. 实现
@@ -72,3 +72,6 @@
   （S 取全部 8 种内容 × 前后有 / 无正文 = 16 例，`![S]` 每个位置断言 `standardLinkAt` 目标是 `(` 之后那个、`literalLinkAt` 为 null；生成器自检全部入列；对照：标签里是标准图片时图片段不归外层链接）。
   反向必红：恢复「对一切 `Image` 截断」→ `pass 9 / fail 1`（`共 654 条违例`，`r1-reverse-red-unit-label-image.log`）；恢复后 `pass 10 / fail 0`（`r1-green-unit-label-image.log`）。
   只影响激活（`standardLinkAt` 的唯一调用方是 `link-follow.ts` 的 `linkTargetAt`），渲染输出不变。
+- [x] 6.2 P3-1：「无 URL 的方括号文本」统一改名为「方括号文本」（与本 change ADDED requirement 的定义同名）：上一个 change 的 delta 款名（:24）、Scenario 标题（:41）、
+  落点修正款里的「无 URL 的方括号文本」与「图片祖先」（后者改为「标准图片祖先」，与本 change 的图片同一判据一致）、wikilink 款的「无 URL `Link`」；`inline-render-state.ts` 文件头「有 URL 的链接」；
+  `hidden-tail-caret.test.ts` / `literal-link.test.ts` 用例名、`emphasis-nested-inline-dec12.spec.ts` 注释与用例名。起草注记（非规格正文）保留历史名并注明改名。只改文字，无行为变化。

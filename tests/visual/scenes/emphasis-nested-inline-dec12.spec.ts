@@ -315,7 +315,7 @@ function violations(c: Case, bare: Glyph[], wrapped: Glyph[]): string[] {
 
 const { doc: DOC, cases: CASES } = generate();
 
-// 无 URL 方括号文本维度（评审 r1-delta P3-1）：`[甲 N 乙]` 这类方括号在语法树里是无 URL 的 `Link`，
+// 方括号文本维度（评审 r1-delta P3-1）：`[甲 N 乙]` 这类方括号在语法树里是无 `(target)` 的 `Link`，
 // 方括号本身保持原文，里面的行内构造按普通文本渲染。对照是「同一段内容去掉两侧方括号」：
 // 去掉包裹行的首个 `[` 与末个 `]` 两个可见字符后，两行的逐字符渲染模型 MUST 逐项相等（含强调类）。
 // 内层取不含链接的构造（标准链接嵌进方括号会改变 CommonMark 的链接文本解析，不属本维度），
@@ -356,7 +356,7 @@ function generateBracket(): { doc: string; cases: Case[] } {
 }
 const { doc: BRACKET_DOC, cases: BRACKET_CASES } = generateBracket();
 
-/** 方括号维度自检：包裹行里 N 的祖先链 = 生成的强调链，且外面恰有一个无 URL 的 `Link`；裸行没有 `Link` 祖先。 */
+/** 方括号维度自检：包裹行里 N 的祖先链 = 生成的强调链，且外面恰有一个无 URL 子节点的 `Link`（本维度的内层都不含裸 URL，方括号文本因此也没有 URL 子节点）；裸行没有 `Link` 祖先。 */
 function bracketSelfCheck(): string[] {
   const state = EditorState.create({ doc: BRACKET_DOC, extensions: MD });
   const tree = ensureSyntaxTree(state, BRACKET_DOC.length, 10_000);
@@ -513,7 +513,7 @@ test("显露矩阵：外层强调显露（端点相接 / 内容内 / callout 内
   );
 });
 
-test("无 URL 方括号文本：生成器自检，方括号里的行内构造与去掉方括号时逐字符渲染相同", async ({ page }, testInfo) => {
+test("方括号文本：生成器自检，方括号里的行内构造与去掉方括号时逐字符渲染相同", async ({ page }, testInfo) => {
   expect(bracketSelfCheck()).toEqual([]);
   expect(new Set(BRACKET_CASES.map((c) => c.block)).size).toBe(BLOCKS.length);
   test.setTimeout(180_000);

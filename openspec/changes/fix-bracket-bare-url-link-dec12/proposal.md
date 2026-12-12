@@ -82,7 +82,7 @@ living spec 的「标准 Markdown 链接的形态分类与 live preview 渲染�
   `tests/unit/image-quote-collect.test.ts` 各补一条、
   `tests/visual/scenes/bracket-bare-url-dec12.spec.ts`（结构断言，无像素基线：渲染属性测试含图片维度 + 链接 / 图片对照组 + 激活 + 快照激活）；
   新增真机验收场景 `scripts/acceptance/scenarios/12b-bracket-bare-url-dec12.md` 与 fixture `links-bracket.md`。
-- 叠加的上一个 change：`fix-emphasis-nested-inline-dec12` 的 proposal Non-goals 改为指向本 change；其 delta 里「无 URL 的方括号文本」款
+- 叠加的上一个 change：`fix-emphasis-nested-inline-dec12` 的 proposal Non-goals 改为指向本 change；其 delta 里原名「无 URL 的方括号文本」的那一款
   的定义由「没有 `URL` 子节点的 `Link`」改为「不构成标准链接（`]` 之后没有紧跟 `(target)`）的 `Link`」——不改是新旧判据并存。
 - 产品可见变化：上述方括号文本的方括号重新可见、链接样式与尾标只落在 URL 上；标签是 URL 的标准链接打开 `(` 之后的目标；
   `![url]`（无目标）不再显示为图片占位、不再被引用钮枚举或计入摘录图片数；`![url](path)` 显示 `path` 那张图。
