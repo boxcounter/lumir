@@ -95,19 +95,28 @@ Alex 2026-12-11 22:05 原话：「同意。立提案。」「^G 在所有浮层�
 
 不另立 ADR：本合同的归属明确（`keymap-commands` 已经承载「浮层键位的归属」，见其 :554、:1242），不涉及推翻技术选型；见 design.md「落点」。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| implemented | 是（分支 `impl-popup-nav-contract-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta2 clean 绑（lead 57f11a4a 收口 P3-D） |
+| released | 否：本批不打包（dogfood 批次，发布另起） | — |
+| machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-popup-nav-contract-dec11/gate-visual-r2.log`，跑在 `c5a8c31d`；之后只改 tasks / design 文字与验收场景 109b） |
+| native PASS | 是：13b/50b/109b（含 ⇧Tab）/238b/13-toc/12m 6/6 PASS + 首轮 9/9 | `.local/acceptance/2026-12-12/popup-nav-r2/`（`2a836794`，6/6）；`.local/acceptance/2026-12-12/popup-nav/`（`4fcd68ed`，首轮 9/9） |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 五要件（归档前）
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+1. **方案已批准**：节点 1 Alex 七点裁决（⌃G 关所有浮层、harness 三菜单补键盘游标、常驻键位提示行、焦点离开即关等），记录于 proposal「节点 1」节。实现期 lead 代裁（`.local/reviews/dogfood-dec11/decision-log.md` 04:55 / 06:50 基线、07:10 / 07:50 ⌃G 口径）。实现期无静默扩 scope——diff 只含共用 helper `src/popup-nav.ts`、登记表 `src/popup-registry.ts`、`⌃G` 层栈、8 份浮层迁移、harness 菜单游标、键位提示，与「What Changes / Non-goals」一致（独立评审 r1→r1-delta2 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 changes-requested（`.local/reviews/dogfood-dec11/review-popup-nav-r1.md`）→ r1-delta clean（`-r1-delta.md`）→ r1-delta2 clean（`-r1-delta2.md`；P3-D 由 lead 在 `57f11a4a` 修）。
+3. **tasks 完成**：tasks.md 全勾（7.2 真机 6/6 + 首轮 9/9 PASS、8.4 节点 2 记录已填）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 toc-popover / toc-popover-long / vault-popover / code-outline-popover 4 张，lead 依 Alex 预先授权过目。未验：真实输入法组字期让路（已列入 Alex 手感清单，非归档阻塞）。
+5. **规格对账（归档前读数）**：9 个 capability（multi-tabs / toc-outline / in-file-search / harness / quick-open / wikilink-suggestion / vault-workspace / file-tree / keymap-commands）的 MODIFIED / ADDED 增量；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
