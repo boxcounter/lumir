@@ -1288,7 +1288,6 @@ export interface PolicyChangeEntry {
   matches: number;
 }
 export interface PolicyChangePreview {
-  file: string;
   changes: PolicyChangeEntry[];
 }
 
@@ -1309,7 +1308,7 @@ export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | 
     changes.push({ op, pattern: entry.pattern, matches });
   }
   if (changes.length === 0) return undefined;
-  return { file: typeof raw.file === "string" ? raw.file : "", changes };
+  return { changes };
 }
 
 /** 策略变更批准块：逐条一行「变更 + 效果」；新增条目匹配数为 0 时附一行拼写提示。纯呈现——

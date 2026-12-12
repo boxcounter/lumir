@@ -50,7 +50,6 @@ test("parsePolicyChangePreview：合法载荷逐条解析", () => {
     ],
   });
   assert.deepEqual(preview, {
-    file: ".lumir/permissions.json",
     changes: [
       { op: "add", pattern: "finance/", matches: 12 },
       { op: "remove", pattern: "people/", matches: 3 },
