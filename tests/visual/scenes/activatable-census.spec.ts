@@ -101,11 +101,11 @@ async function censusFace(page: Page, face: FaceId, registry: readonly RegistryE
     const gestures: Gesture[] = ["click", "cmdClick", "ctrlClick", "drag", "cmdEnter", "enter", "altEnter"];
     for (const gesture of gestures) {
       const declared = entry.gestures[gesture];
-      const observed = await perform(page, target, gesture, DRIVERS[face].keyboard, opts, entry.editFirst ? { x: 4, y: 4 } : undefined);
+      const observed = await perform(page, target, gesture, DRIVERS[face].keyboard, opts, undefined);
       if (observed === "skipped") continue;
       if (!satisfies(declared, observed)) violations.push(tag + "：" + gesture + " 声明「" + declared + "」、实测「" + observed + "」" + (observed === "提示" ? "（提示文案：" + lastToast + "）" : "") + (entry.hover.plain !== "非手形" && declared === "不激活" && gesture === "click" ? "（有手形却点不动）" : ""));
     }
-    // 编辑优先类别的替代手势（双击）
+    // 声明了替代手势的类别（编辑器图片：双击进入源码）
     if (entry.dblClick !== undefined) {
       const before = await worldOf(page);
       await target.dblclick();
@@ -401,6 +401,15 @@ test("反向必红 · 声明与实际不符（把「查看」改成「新标签�
   );
   const violations = await mutatedCensus(page, "harness-imagecard", wrong, async () => {});
   expect(violations.some((v) => v.includes("click") && v.includes("声明「新标签」") && v.includes("实测「查看」")), "声明不符没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
+});
+
+test("反向必红 · 编辑器图片单击声明回旧口径「进入编辑」（change fix-editor-image-click-dec12 之前的偏离）判红", async ({ page }) => {
+  test.setTimeout(240_000);
+  const old = REGISTRY.map((entry) =>
+    entry.kind === "element" && entry.face === "editor-body" && entry.category === "image" ? { ...entry, gestures: { ...entry.gestures, click: "进入编辑" as const } } : entry,
+  );
+  const violations = await mutatedCensus(page, "editor-body", old, async () => {});
+  expect(violations.some((v) => v.includes("click") && v.includes("声明「进入编辑」") && v.includes("实测「查看」")), "旧口径声明没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
 });
 
 test("反向必红 · 命中「无手形」登记的手形元素（vault 外只读文档里 inert 链接被样式回归带上手形）判红", async ({ page }) => {

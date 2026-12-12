@@ -384,7 +384,8 @@ export async function worldOf(page: Page): Promise<World> {
     tabs: document.querySelectorAll(".tab").length,
     active: (document.querySelector(".tab.is-active .tab-name") as HTMLElement | null)?.innerText.trim() ?? "",
     menu: document.querySelector(".lumir-link-menu") !== null,
-    lightbox: document.querySelector(".lumir-lightbox-overlay") !== null,
+    // 遮罩 DOM 惰性建立、关闭后只是 hidden：判「打开着」必须看 hidden（编辑器图片双击会先放大、再收起，留下一个 hidden 的遮罩节点）。
+    lightbox: document.querySelector(".lumir-lightbox-overlay:not([hidden])") !== null,
     overlays: [".lumir-table-fs-overlay", ".lumir-codeblock-fs-overlay"].filter((s) => {
       const el = document.querySelector(s) as HTMLElement | null;
       return el !== null && !el.hidden && getComputedStyle(el).visibility !== "hidden";
