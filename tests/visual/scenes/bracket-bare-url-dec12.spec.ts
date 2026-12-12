@@ -33,8 +33,9 @@ const CONTENTS: Array<{ id: string; src: string }> = [
   { id: "带行内代码", src: "`码` https://example.invalid/code 乙" },
   { id: "mailto", src: "甲 mailto:someone@example.invalid 乙" },
 ];
-/** 非链接后缀：无、完整引用（文末有定义行）、折叠引用、空格隔开的括号、未闭合括号。 */
-const SUFFIXES = ["", "[r]", "[]", " (note.md)", "(note.md"];
+/** 非链接后缀：无、完整引用（文末有定义行）、折叠引用、空格隔开的括号、未闭合括号、转义括号（`\(` 的反斜杠在渲染态可见，
+ *  装饰层没有 Escape 分支——评审 r1 P3-3 补齐合同声明的输入分布）。 */
+const SUFFIXES = ["", "[r]", "[]", " (note.md)", "(note.md", "\\(note.md)"];
 const OUTERS = ["", "**", "~~"];
 const OUTER_CLASS: Record<string, string[]> = { "": [], "**": ["cm-lp-strong"], "~~": ["cm-lp-strike"] };
 type Block = "段落" | "列表项" | "引用" | "标题" | "表格cell" | "callout内容行";
