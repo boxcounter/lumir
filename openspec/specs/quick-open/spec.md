@@ -22,7 +22,7 @@
 会让中文查询串打不进来（既有浮层的同款判据）。列表 SHALL 声明 `listbox` 语义，游标经持焦元素上的
 `aria-activedescendant` 报出，MUST NOT 把该属性留在列表上。
 
-输入面自己的键（`Enter` / `Escape` / `⌃G` / `↑` / `↓` / `⌃N` / `⌃P`）MUST NOT 进统一键位表：
+输入面自己的键（`Enter` / `Escape` / `⌃G` / `↑` / `↓` / `⌃N` / `⌃P`；口径统一见`keymap-commands` 的「浮层的统一导航合同」，登记名 `quick-open`）MUST NOT 进统一键位表：
 输入框持焦时事件目标在浮层里，`editor` / `text` 作用域的绑定不命中，这些键 SHALL 由输入面就地
 消费（`preventDefault` 同时是分发表让路的信号）。MUST NOT 因此新增旁路绑定。
 

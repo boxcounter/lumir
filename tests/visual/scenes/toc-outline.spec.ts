@@ -210,7 +210,7 @@ test("浮层：层级缩进、当前段高亮、键盘导航与跳转落点", as
   // 当前段高亮 + 键位提示（浮层内键位就地消费，界面上必须自报用法）
   await expect(page.locator(".lumir-toc-item.is-current")).toHaveCount(1);
   await expect(page.locator(".lumir-toc-item.is-current")).toHaveText("第一部分");
-  await expect(page.locator(".lumir-toc-hint")).toHaveText("↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc 关闭");
+  await expect(page.locator(".lumir-toc-hint")).toHaveText("↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc ⌃G 关闭");
   // 浮层只占浮层自己的位置：文档区没有被推开（modeline 高度不变，指示段仍在同一行）
   await expectScreenshot(page.locator(".lumir-toc"), "toc-popover.png");
 

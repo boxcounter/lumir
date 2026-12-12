@@ -18,6 +18,13 @@
 //      关闭实现的唯一性同一条：每层的 `close` 就是组件自己那条关闭路径（含焦点回还），就地处理器
 //      与兜底调的是同一个函数（E5）。
 //
+// 本模块同时承载 `⌃G`（change propose-popup-nav-contract-dec11 的统一导航合同，design §4）：`⌃G` 与 Esc
+// 同一层栈、同一准入（组合期、已消费让路、同一个 `isImeKeydown`）、同一个关闭函数（层登记时的
+// `close`）。只有两处差别：① **pane 层**（harness 面板本体）登记时带 `kind: "pane"`，`⌃G` 不响应它
+// （composer 里按 `⌃G` 不应收起整个面板），并且**跳过它**去关栈里最上面的非 pane 层；② 栈里没有非 pane 层时
+// `⌃G` **不消费**——它保持既有归属（`editor.keyboard-quit` 等），而 Esc 在无层时消费（裁决 B）。第三处约束是**归属**：
+// `⌃G` 只关焦点所在 pane 与 global 的层（层的 `owner`、`focusPaneOf`），永远不关别的 pane 的浮层；Esc 不看归属。
+//
 // 不变量（E1–E4，design §1）：一次 Escape 只关最上层；关层后焦点回还由各层的 `close` 负责；任何
 // 焦点位置下 Escape 都不得产生窗口关闭请求或退出应用；无层时不新增任何**产品动作**——兜底只
 // `preventDefault` 阻止原生默认关窗（裁决 B：这不是产品行为，现状的「退出应用」才是缺陷）。
@@ -40,6 +47,8 @@ export type EscapeDisposition = "ignore" | "swallow" | "close";
  * 四个修饰位与组合期两个信号参与「算不算关闭意图」；`key` 参与「是不是这个键」。
  */
 export interface EscapeKeyEvent {
+  /** 事件目标（焦点所在元素）：`⌃G` 据此判断焦点在哪个 pane（见 `focusPaneOf`）；单测的字面量事件可以没有。 */
+  target?: EventTarget | null;
   key: string;
   shiftKey: boolean;
   metaKey: boolean;
@@ -74,11 +83,59 @@ export function escapeDisposition(event: EscapeKeyEvent): EscapeDisposition {
   return "close";
 }
 
+/** `⌃G` 的处置：只有「关」与「不归我」两种（它没有 Esc 那样的 swallow 档——带修饰键的 `g` 不是 `⌃G`）。 */
+export type QuitDisposition = "ignore" | "close";
+
+/**
+ * `⌃G` 的唯一准入：仅带 Ctrl 的 `g`（大小写不敏感），无 ⇧ ⌘ ⌥，非组合期。
+ *
+ * 组合期判断调的就是 `escapeDisposition` 里那个 `isImeKeydown`，MUST NOT 另写一份（合同「关闭」条）。
+ * 不读 `keyToken`：本模块被 `src/keys.ts` 反向引用（`widgetEscapeApplies`），经 keys 取 token 会成环；
+ * `key.toLowerCase() === "g"` 加 `ctrlKey` 与 `keyToken` 对该键的判定等价（⌃⇧G 的 token 是 Ctrl-Shift-G，
+ * 同样不命中）。
+ */
+export function quitDisposition(event: EscapeKeyEvent): QuitDisposition {
+  if (event.key.toLowerCase() !== "g") return "ignore";
+  if (isImeKeydown(event)) return "ignore";
+  if (!event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return "ignore";
+  return "close";
+}
+
+/**
+ * 「这一拍是不是关闭键」：Esc 的 `close` 档或 `⌃G`。就地需要在 `router.handle` 之前先判一次的浮层
+ * （vault 切换器的确认态「先撤确认」）调它，MUST NOT 各写 `escapeDisposition(...) === "close" || ...`。
+ */
+export function isCloseKey(event: EscapeKeyEvent): boolean {
+  return escapeDisposition(event) === "close" || quitDisposition(event) === "close";
+}
+
+/**
+ * 层的归属：`editor`（编辑器 pane 的层：查找、跳转行、wikilink 候选）、`harness`（harness pane 的层：面板内与标题栏段上的
+ * 浮层 / 候选 / hover 提示）、`global`（不属于某个 pane：⌘P、键位面板、设置、全屏遮罩、各种右键菜单……）。缺省 `global`。
+ * `⌃G` 只关**焦点所在 pane 的层与 global 层**，永远不关别的 pane 的层（评审 r1-delta P3-A）；Esc 不看归属，仍只关栈顶。
+ */
+export type EscapeLayerOwner = "editor" | "harness" | "global";
+
+/** 焦点所在的 pane：`harness`（事件目标在带 `data-lumir-pane="harness"` 的祖先里）或 `other`（编辑器 / 全局面 / 无焦点）。 */
+export type FocusPane = "harness" | "other";
+
+export function focusPaneOf(target: unknown): FocusPane {
+  const element = target as { closest?: (selector: string) => unknown } | null | undefined;
+  return typeof element?.closest === "function" && element.closest('[data-lumir-pane="harness"]') !== null ? "harness" : "other";
+}
+
+/** 层的种类：`popup` = 浮层（Esc 与 ⌃G 都关），`pane` = 面板本体（只响应 Esc）。 */
+export type EscapeLayerKind = "popup" | "pane";
+
 /** 一个可关闭层。`close` MUST 是该组件自己的关闭实现（含焦点回还），MUST NOT 另写一份。 */
 export interface EscapeLayer {
   id: string;
   /** 关闭该层（含焦点回还）。就地键处理器与兜底 MUST 调同一个函数。 */
   close(): void;
+  /** 缺省 `popup`。`pane`（harness 面板本体）不响应 `⌃G`。 */
+  kind?: EscapeLayerKind;
+  /** 缺省 `global`。`⌃G` 只关焦点所在 pane 的层与 global 层。 */
+  owner?: EscapeLayerOwner;
 }
 
 export interface EscapeRouter {
@@ -88,6 +145,9 @@ export interface EscapeRouter {
   remove(id: string): void;
   /** 栈顶层（最近打开的那一层）；空栈返回 `null`。 */
   top(): EscapeLayer | null;
+  /** `⌃G` 的关闭部分（无事件）：栈顶是非 pane 层时关它并返回 `true`；空栈或栈顶是 pane 时返回 `false` 且不关。
+   *  `editor.keyboard-quit` 的命令入口在折叠选区之前调它（候选类打开时 `⌃G` 先关候选）。 */
+  quitTop(focusPane?: FocusPane): boolean;
   /** 已消费时返回 `false`；`true` = 调用方 `preventDefault`（本实现已代为调用）。 */
   handle(event: EscapeKeyEvent): boolean;
   /** 栈深度。运行期消费者只有一处：`src/keys.ts` 的 `editor.widget-escape` 命中条件——**有层时
@@ -105,6 +165,35 @@ export function createEscapeRouter(): EscapeRouter {
   // 打开序：数组尾 = 栈顶。同 id 不重复出现（重复登记先摘再追加 = 提到栈顶）。
   let layers: EscapeLayer[] = [];
 
+  // ⌃G 的目标：**最上面的非 pane 层**（跳过 pane）。查找面板先于 harness 面板打开时栈是 [search, pane]，
+  // 焦点在查找输入框里按 ⌃G 必须关查找，而不是因为栈顶是 pane 就什么都不做（评审 r1 P3-2；改前查找自己
+  // 就地关闭，不看层栈）。只剩 pane 层时没有目标——⌃G 保持既有归属、不收 harness 面板。
+  // 目标还要过**归属**这一关：焦点在 harness pane 时不关 editor 层（先开查找、再开 harness，焦点在 composer 里的 ⌃G 不得关掉
+  // 编辑器的查找）；焦点在别处时不关 harness 层。global 层谁都关得到。
+  const quitTarget = (focusPane: FocusPane): EscapeLayer | null => {
+    for (let index = layers.length - 1; index >= 0; index -= 1) {
+      const layer = layers[index] as EscapeLayer;
+      if (layer.kind === "pane") continue;
+      const owner = layer.owner ?? "global";
+      if (owner === "editor" && focusPane === "harness") continue;
+      if (owner === "harness" && focusPane !== "harness") continue;
+      return layer;
+    }
+    return null;
+  };
+
+  // 关层的唯一实现：Esc 与 ⌃G 共用。一次异常不得把层栈卡死（否则此后每一拍都去调同一个坏掉的
+  // close，栈也永远不前移）；注销放在 finally：无论 close 是否走完，这一层都离开栈顶。
+  const closeLayer = (layer: EscapeLayer): void => {
+    try {
+      layer.close();
+    } catch (error) {
+      console.error(`lumir: escape layer "${layer.id}" close failed`, error);
+    } finally {
+      router.remove(layer.id);
+    }
+  };
+
   const router: EscapeRouter = {
     push(layer) {
       layers = layers.filter((l) => l.id !== layer.id);
@@ -119,26 +208,30 @@ export function createEscapeRouter(): EscapeRouter {
     size() {
       return layers.length;
     },
+    quitTop(focusPane = "other") {
+      const layer = quitTarget(focusPane);
+      if (layer === null) return false;
+      closeLayer(layer);
+      return true;
+    },
     handle(event) {
       // 更靠近事件目标的处理器（层自己的就地键处理器、键位分发器）已经消费：让路。
       if (event.defaultPrevented) return false;
+      // ⌃G：同一层栈、同一关闭函数；栈顶不是可关的非 pane 层时不消费（既有归属照旧）。
+      if (quitDisposition(event) === "close") {
+        const target = quitTarget(focusPaneOf(event.target));
+        if (target === null) return false;
+        event.preventDefault();
+        closeLayer(target);
+        return true;
+      }
       const disposition = escapeDisposition(event);
       if (disposition === "ignore") return false;
       // 到这里的两种处置都要消费默认行为：`swallow` 只挡原生默认关窗，`close` 同理并且关层。
       event.preventDefault();
       if (disposition === "swallow") return true;
       const layer = router.top();
-      if (layer !== null) {
-        // 一次异常不得把层栈卡死（否则此后每一拍 Escape 都去调同一个坏掉的 close，栈也永远不前移）。
-        // 注销放在 finally：无论 close 是否走完，这一层都离开栈顶。
-        try {
-          layer.close();
-        } catch (error) {
-          console.error(`lumir: escape layer "${layer.id}" close failed`, error);
-        } finally {
-          router.remove(layer.id);
-        }
-      }
+      if (layer !== null) closeLayer(layer);
       // 无层时走到这里只剩 `preventDefault`：安全消费，不关层、不移焦点、不改状态、不退出
       // （裁决 B）。现状里「焦点在 body 上按 Escape 退出应用」不是行为约定，是缺陷本身。
       return true;
@@ -159,8 +252,13 @@ export function createEscapeRouter(): EscapeRouter {
 export const escapeRouter: EscapeRouter = createEscapeRouter();
 
 /** 层打开时登记（与组件的开合点同源；重复登记 = 提到栈顶）。 */
-export function registerEscapeLayer(id: string, close: () => void): void {
-  escapeRouter.push({ id, close });
+export function registerEscapeLayer(
+  id: string,
+  close: () => void,
+  kind: EscapeLayerKind = "popup",
+  owner: EscapeLayerOwner = "global",
+): void {
+  escapeRouter.push({ id, close, kind, owner });
 }
 
 /** 层关闭时注销（幂等：不存在时静默）。 */

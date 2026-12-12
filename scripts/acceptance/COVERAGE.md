@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：363
-- 验收项（不同 item 编号）：311
-- 分档：core 39 / full 307 / bundle 5 / evidence 12（full 批 = 全部 363 个，含其余各档）
+- 场景：367
+- 验收项（不同 item 编号）：312
+- 分档：core 39 / full 311 / bundle 5 / evidence 12（full 批 = 全部 367 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -82,7 +82,7 @@
 | 46 | `46-dotfile-jsonc-highlight` | dotfile 与 JSONC 高亮——.gitignore / .gitattributes / x.jsonc 逐字节回读与语言登记，.secret 对照组仍纯文本；三类可编辑（编辑 → 回读 → ⌘S 落盘） | full |
 | 47 | `47a-menu-basics`<br>`47b-rename-validation`<br>`47c-create-and-delete`<br>`47d-dirty-tab-linkage` | 文件树右键菜单：文件行 / 目录行项集分流、行空白区命中、Esc 收起、复制完整路径（绝对路径）、在 Finder 中显示（只读弱断言）<br>树内联重命名与校验：预填 + 获焦、改名落盘与 watcher 收敛、撞名拒绝、忽略集名拒绝、Esc 退出编辑态<br>文件删除与新建：移到废纸篓（文件 / 目录两档确认文案）、目录下新建文件（自动打开、焦点落正文并能直接键入）与子目录<br>打开中 dirty 文件的改名联动与删除处置：标签就地换名、未保存内容不丢、两种误报都不出现 | full<br>full<br>full<br>full |
 | 48 | `48-vault-registry-migration` | 注册表目录更名迁移——预置旧目录 workspaces/ 与注册项，启动后整个目录被原子搬进 vault-registry/、身份不丢、vault 照常恢复打开、迁移记一条诊断事件 | core |
-| 50 | `50-tab-context-menu` | 标签右键菜单——Close / Close Other Tabs / Close Tabs to the Right / Close All Tabs 四条关闭路径，脏标签走既有确认流（取消即停手） | full |
+| 50 | `50-tab-context-menu`<br>`50b-tab-menu-ctrl-g-dec11` | 标签右键菜单——Close / Close Other Tabs / Close Tabs to the Right / Close All Tabs 四条关闭路径，脏标签走既有确认流（取消即停手）<br>标签右键菜单的 ⌃G 与 Esc 同样关闭；Tab 离开菜单即关闭（change propose-popup-nav-contract-dec11） | full<br>full |
 | 52 | `52-dir-rename-expand` | 目录经树内右键重命名后仍可展开（子孙条目与展开态随目录搬到新路径，改回原名亦然） | full |
 | 53 | `53-bold-click-selection` | 点击粗体不产生幻影选区（M259）——指针按压期间的落点判定不跨布局 | core |
 | 54 | `54-bare-url-cmd-click` | 裸 URL / 链接定义行 / 角括号自动链接的装饰与 ⌘⏎ 打开（M272） | full |
@@ -133,7 +133,7 @@
 | 106 | `106-harness-session-restore` | 会话恢复：会话浮层选择器列出历史会话 → 选中恢复续聊 → 新会话 JSONL 的 system/input 与原会话衔接 | core |
 | 107 | `107-harness-send-no-doc` | 无文件打开时 harness 发送成功：无上下文纯对话不发 error（context_json 恒为 string） | full |
 | 108 | `108-harness-session-delete` | 会话删除（M406）：活跃会话拒删（harness_session_active 错误行）→ 历史会话行内两步确认删除（取消还原 / 确认删文件） | full |
-| 109 | `109-harness-permission-chip` | 权限 chip（M414）：短名读数 / 三档浮层（全名 + 每档一行释义）/ 档位写回 config（change add-harness-permission-modes） | full |
+| 109 | `109-harness-permission-chip`<br>`109b-permission-pop-keyboard-dec11` | 权限 chip（M414）：短名读数 / 三档浮层（全名 + 每档一行释义）/ 档位写回 config（change add-harness-permission-modes）<br>权限浮层的键盘游标：打开即持焦于当前档，↓ + Enter 选定，⌃G 收浮层且不收面板（change propose-popup-nav-contract-dec11） | full<br>full |
 | 110 | `110-harness-approval-purpose-remember` | 批准卡（M414）：purpose 用途句 + 组合命令拆段 + 「采纳且本会话不再问」免闸（change add-harness-permission-modes，mock provider） | core |
 | 111 | `111-harness-vault-move-delete` | vault 写重定向链 + vault_move / vault_delete 的面板呈现与批准卡（M414 验收面，mock provider） | full |
 | 112 | `112-paste-image-to-vault` | 贴剪贴板图片入 vault（落盘笔记同目录 + 转码 + 内容寻址命名 + 引用 + 渲染） | core |
@@ -212,7 +212,7 @@
 | 233 | `233-semantic-selection-release-snap` | 双击粗体词松开后外扩到 `**…**` → 摘录卡片原文含定界符；文档逐字节不变 | core |
 | 235 | `235-keybindings-lookup-query` | 键位速查——每命令一行的内容模型、文本查询（标签 / 别名 / id）、来由零命中与查询空态 | full |
 | 236 | `236-keybindings-capture` | 键位速查——按键捕获（Home → 真实 when 绑定、被捕获的键不执行命令、⌃G 例外、无绑定空态） | full |
-| 238 | `238-escape-overlay-close` | Escape 只收最上层浮层且永不退出应用（change fix-escape-overlay-close-oct24）：权限浮层重建失焦后按 Esc、修饰键准入、焦点回还 | full |
+| 238 | `238-escape-overlay-close`<br>`238b-ctrl-g-keeps-harness-pane-dec11` | Escape 只收最上层浮层且永不退出应用（change fix-escape-overlay-close-oct24）：权限浮层重建失焦后按 Esc、修饰键准入、焦点回还<br>harness 面板里按 ⌃G 不收面板（pane 层豁免）；有浮层时只收浮层，Esc 才收面板（change propose-popup-nav-contract-dec11） | full<br>full |
 | 239 | `239-escape-quit-guard` | Escape 不削弱退出守卫（change fix-escape-overlay-close-oct24 + add-quit-save-all-dialog-nov27）：dirty 文档按 Esc 不退出且不弹退出确认、⌘Q 被拦下并弹居中确认、取消后保存、干净 ⌘Q 正常放行 | core |
 | 250 | `250-settings-panel-provider-crud` | 设置面板：⌘, 打开、增删 provider、重复 id 被拒且文件不变、删除保护与空清单 | core |
 | 251 | `251-settings-panel-legacy-preset-migration` | 设置面板：旧格式 provider（无 preset）首次启动补齐迁移，二次启动不再写盘（mtime 不变） | full |
@@ -329,3 +329,4 @@
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
+| 1301 | `13b-toc-ctrl-g-dec11` | 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G） | full |

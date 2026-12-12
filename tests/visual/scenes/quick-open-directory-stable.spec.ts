@@ -331,13 +331,15 @@ for (const theme of ["light", "dark", "eink"] as const) {
 test("O7 高度分布：空查询与单候选在可用高度足够时为六行，极端短窗按真实余量收缩", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await start(page);
-  for (const height of [240, 320, 400, 440, 479, 800]) {
+  // 常驻键位提示行（change propose-popup-nav-contract-dec11）让浮层整框多 29px，六行结果区的可用高度门槛因此
+  // 从 320 抬到 350（350 − 67 = 283 ≥ 六行 164 + 提示 / 输入 / 键位三行）。
+  for (const height of [240, 320, 350, 400, 440, 479, 800]) {
     await page.setViewportSize({ width: 1200, height });
     await fill(page, "");
     await expect(page.locator(".lumir-qo-empty")).toBeVisible();
     const baseline = await inputRect(page);
     const emptyHeight = (await page.locator(".lumir-qo-empty").boundingBox())!.height;
-    if (height >= 320) expect(emptyHeight, `${height}px 空查询应保留六行`).toBeCloseTo(164, 0);
+    if (height >= 350) expect(emptyHeight, `${height}px 空查询应保留六行`).toBeCloseTo(164, 0);
     else {
       expect(emptyHeight, `${height}px 应按可用高度收缩`).toBeLessThan(164);
       expect(emptyHeight).toBeGreaterThan(0);
@@ -348,7 +350,7 @@ test("O7 高度分布：空查询与单候选在可用高度足够时为六行�
     await expect(page.locator(".lumir-qo-item")).toHaveCount(1);
     await expect(page.locator(".lumir-qo-item")).toHaveClass(/is-active/);
     const oneHeight = (await page.locator(".lumir-qo-list").boundingBox())!.height;
-    if (height >= 320) expect(oneHeight, `${height}px 单候选应保留六行`).toBeCloseTo(164, 0);
+    if (height >= 350) expect(oneHeight, `${height}px 单候选应保留六行`).toBeCloseTo(164, 0);
     else expect(oneHeight).toBeLessThan(164);
     expect(await inputRect(page)).toEqual(baseline);
 

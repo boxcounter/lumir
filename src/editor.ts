@@ -31,6 +31,7 @@ import { GFM } from "@lezer/markdown";
 import type { EditorMode } from "./bindings/EditorMode";
 import { isDocSession } from "./session-kind";
 import { isImeKeydown } from "./ime-keys";
+import { escapeRouter } from "./escape-router";
 import type { EditorSessionKind } from "./session-kind";
 import { livePreview, previewRefresh, widgetCommands } from "./preview/livePreview";
 import { blockCopyTarget, codeBlockSlotWrappers, codeBlockWrappers, focusBlockScroll } from "./preview/livePreview";
@@ -3493,6 +3494,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       yank(view);
     },
     "editor.keyboard-quit": () => {
+      // 统一导航合同：⌃G 先让栈顶的非 pane 层收口（候选类打开时焦点在编辑器里，⌃G 命中本命令而不是
+      // 窗口兜底——先关候选、不折叠选区；关完后的下一次 ⌃G 才折叠选区）。判据只有一处：层栈。
+      if (escapeRouter.quitTop()) return;
       keyboardQuit(view);
     },
     "editor.scroll-page-down": () => {

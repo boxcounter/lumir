@@ -235,7 +235,10 @@ test("已捕获态：带修饰键组合重新捕获（不执行命令），关�
   await expect(page.locator(".lumir-bindings-count")).toHaveText("按键 ⇧⌘T · 命中 1");
   expect(await theme(), "被重新捕获的 ⇧⌘T 不得执行 view.theme-cycle").toBe(beforeTheme);
 
-  // 关闭例外一：已捕获态 ⌃G 照常关闭。
+  // 统一导航合同（评审 r1 P3-5）：⌃G ≡ Esc，同一段逐级——已捕获态第一下清捕获（面板仍开），第二下才关闭。
+  await page.keyboard.press("Control+g");
+  await expect(page.locator(".lumir-bindings-captured-glyph")).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
   await page.keyboard.press("Control+g");
   await expect(panel(page)).toBeHidden();
 

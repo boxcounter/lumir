@@ -5328,17 +5328,16 @@ MUST NOT 发送消息。接受不要求 token 前缀等于全名，也不要求�
 与**接受态**（定义见 `docs/specs/selector-contract.md` C1 / C4）：游标打开即有，取全名项、按名字保留的
 上一项或首项；方向键 / `⌃N` / `⌃P` 与指针真实移动只负责改变游标，`items` 非空时接受态恒为真，
 `data-armed` 只作「有效高亮 ⇒ 可接受」的观测位，MUST NOT 被样式消费。无候选时 `Enter` / `Tab`
-MUST NOT 被候选消费；有候选时无修饰的 `Enter` / `Tab` 接受当前项，`Esc` 关闭，鼠标点击接受且
+MUST NOT 被候选消费；有候选时无修饰的 `Enter` / `Tab` 接受当前项，`Esc` 或 `⌃G` 关闭，鼠标点击接受且
 按下时 MUST NOT 夺走输入区焦点。`Esc` 关闭候选后 `Enter` SHALL 发送 composer 原文（含 `/名字`、
 `/tmp` 等字样），MUST NOT 接受任何项。
 
-候选打开时无修饰的 `↑` / `↓` 与无 Shift 的 `⌃N` / `⌃P` SHALL 经同一路径移动游标（下一项 / 上一项，
-到端停住、不环绕），事件 SHALL 被候选消费且 MUST NOT 同时移动 composer caret、改变文档或产生撤销步。
+候选打开时无修饰的 `↑` / `↓` 与无 Shift 的 `⌃N` / `⌃P` SHALL 经同一路径移动游标（下一项 / 上一项，到端停住、不环绕；移动实现是`keymap-commands` 的「浮层的统一导航合同」的共用 `moveCursor`，本候选登记为候选类），事件 SHALL 被候选消费且 MUST NOT 同时移动 composer caret、改变文档或产生撤销步。
 游标由指针移动接管时，揭示滚动把另一行搬到静止指针下面 MUST NOT 改动游标。
 候选关闭时的 `⌃N` / `⌃P` SHALL 保留 composer 既有 Emacs 行移动；`⌃⇧N` / `⌃⇧P` SHALL 保留既有扩选，
 候选按原有关闭路径结束但 MUST NOT 消费该组合键。带修饰键的同名方向键 MUST NOT 被候选消费；
 `⇧↑` / `⇧↓` SHALL 保留原生扩选，扩选使 caret 离开 Skill token 后候选按既有选区同步路径关闭，MUST NOT
-为保留候选而阻断或重写原生选区。`Esc` SHALL 走共享浮层层栈，一次只关最上层，MUST NOT 收起面板或移动焦点。
+为保留候选而阻断或重写原生选区。`Esc` 与 `⌃G` SHALL 走共享浮层层栈，一次只关最上层，MUST NOT 收起面板或移动焦点；无候选（也无其他浮层）时 `⌃G` MUST NOT 关闭 harness 面板（面板本体是层栈里的 pane 层，只响应 `Esc`）。
 
 **候选几何与揭示**：真实可见带 SHALL 取 `menuRect ∩ panelRect ∩ viewport`（再扣掉候选自身的边框与
 padding），MUST NOT 取候选的 `clientHeight`——菜单盒被祖先裁掉时，盒内坐标会把屏外的行判成可见。候选盒
@@ -5637,6 +5636,11 @@ Skill 内容引发的 `cli_run`；invocation policy MUST NOT 替代或放宽权�
 - **WHEN** 发起新会话并读取装配后的系统提示，Skill 清单含默认、禁自动、禁手动与非法元数据条目
 - **THEN** 身份段含显式段头、斜杠路径与混合调用约定；默认条目不增加策略标记，其他条目分别标注；
   固定段字节指纹与装配清单同步
+
+#### Scenario: ⌃G 关闭 Skill 候选，无候选时不收面板
+
+- **WHEN** composer 里输入 `/` 使候选打开，按 `⌃G`；再按一次 `⌃G`
+- **THEN** 第一次只关闭候选，composer 文本仍是 `/`，焦点与光标不动，harness 面板保持打开；第二次 `⌃G` 没有层可关，面板仍保持打开，composer 文本不变
 
 ### Requirement: 显式 Skill 加载痕迹
 

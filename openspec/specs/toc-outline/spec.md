@@ -92,10 +92,7 @@ MUST NOT 把该位置之后的条目算进来。光标落在首个标题 / 首�
 编辑器时由编辑器自然接手），MUST NOT 把焦点拽回编辑器。
 鼠标路径与键盘路径 SHALL 共用同一跳转实现，MUST NOT 存在两套跳转。
 
-浮层打开态 SHALL 支持 Emacs 的上下移动键：`⌃N` / `⌃P` SHALL 与 `↓` / `↑` **完全等价**（同一移动
-实现、同一边界钳制口径——Emacs 的 `C-n` 在 buffer 末行同样是停止而非回卷）。这两键 SHALL 只在浮层
-打开且持有焦点时生效，MUST NOT 改动文档、MUST NOT 移动编辑器光标；键位匹配 SHALL 复用键位层的
-token 归一化（`keyToken`），MUST NOT 另写一套匹配口径。
+浮层打开态的导航键（`↑` / `↓` / `⌃N` / `⌃P` / `Enter` / `Esc` / `⌃G`）SHALL 遵循`keymap-commands` 的「浮层的统一导航合同」（登记名 `toc`）：`⌃N` / `⌃P` SHALL 与 `↓` / `↑` **完全等价**（同一移动实现 `moveCursor`、同一边界钳制口径——Emacs 的 `C-n` 在 buffer 末行同样是停止而非回卷）。这两键 SHALL 只在浮层打开且持有焦点时生效，MUST NOT 改动文档、MUST NOT 移动编辑器光标；键位匹配与组合期让路由合同的共用 helper 提供（其内部复用键位层的 token 归一化 `keyToken`），MUST NOT 另写一套匹配口径。大纲浮层的差异只有一条：游标初态是「当前段」而不是首项（登记表的初态字段）。
 
 跳转 SHALL 只改变选区与视口：光标落在目标标题行**行尾**，该行 SHALL 滚到视口居中，MUST NOT 修改
 文档（`EditorState.doc` 与磁盘文件逐字节不变，ADR 0003 §3）。
@@ -115,8 +112,7 @@ masthead 的几何变化（零常驻占地是 Alex 需求原话的落点）。�
 260px 时越出 5px、300 / 320 / 400 / 800px 均不越出；输入行是固定行，让浮层的**自然高度** +31px，
 因此条目少（自然高度小于 80% 上限）时真正的下限由自然高度决定（5 条条目下约 259px）。
 
-浮层底部的键位提示 SHALL 覆盖浮层内就地消费的**全部**导航键（`↑↓` / `⌃N` / `⌃P` / `Enter` /
-`Esc`）：这些键不进统一键位表、也不出现在 `app.describe-bindings` 面板里（见「命令入口与浮层内
+浮层底部的键位提示 SHALL 覆盖浮层内就地消费的**全部**导航键（`↑↓` / `⌃N` / `⌃P` / `Enter` / `Esc` / `⌃G`）：这些键不进统一键位表、也不出现在 `app.describe-bindings` 面板里（见「命令入口与浮层内
 键位的归属」），界面上的提示是它们唯一的可见出口（文案见 `文案-Copy.md` D84–D87）。新增就地键时
 SHALL 同步更新该提示，MUST NOT 让任何就地键只能靠「试出来」被发现。（输入筛选的可发现性由输入框的
 占位文案承担；打字不是键位表意义上的就地键。）
@@ -175,6 +171,11 @@ MUST NOT 把「查询没命中」（浮层保持打开 + 无匹配提示）与�
 - **THEN** 提示文本里五种就地键都出现（`↑↓` / `⌃N` / `⌃P` / `Enter` / `Esc`），四个方向键在浮层里
   都有实际效果（移动键盘游标）——MUST NOT 存在一个「提示里没有、也没有别的可见出口」的就地键
 
+#### Scenario: ⌃G 与 Esc 同样关闭大纲浮层并归还焦点
+
+- **WHEN** 光标在正文某处，按 `⌘⇧O` 打开大纲浮层，按 `⌃G`；再次打开，按 `Esc`
+- **THEN** 两次浮层都收起，焦点都回到编辑器，选区与打开前相同，文档逐字节不变
+
 ### Requirement: 命令入口与浮层内键位的归属
 
 系统 SHALL 提供命令 `toc.toggle` 承担「展开 / 收起大纲浮层」，其命令 id、作用域、默认绑定与来由
@@ -182,7 +183,7 @@ SHALL 在统一键位表（`src/keys.ts`）内声明，实现 SHALL 在装配层
 SHALL 在 `src/toc.ts`。该命令 SHALL 同时是 `app.describe-bindings` 面板可见的命令之一（进
 `GLOBAL_COMMAND_IDS`），并 SHALL 可被 `[keys]` 配置重绑或解绑。
 
-浮层自己的导航键（`↑↓` / `⌃N` / `⌃P` / `Enter` / `Esc`）SHALL 由浮层就地消费，MUST NOT 在统一
+浮层自己的导航键（`↑↓` / `⌃N` / `⌃P` / `Enter` / `Esc` / `⌃G`）SHALL 由浮层经`keymap-commands` 的「浮层的统一导航合同」的共用 helper 就地消费，MUST NOT 在统一
 键位表里为同一物理组合注册第二条绑定：浮层打开期间持有焦点，`editor` 作用域的绑定因「事件目标不在
 编辑器内容区内」不命中，就地消费后 SHALL 阻止默认行为（分发器对已消费事件让路）。这与键位面板
 （M133）与搜索 panel（M139）的既有口径一致，本 change MUST NOT 改动「一个 token 一条绑定」的装配期
@@ -197,7 +198,7 @@ SHALL 在 `src/toc.ts`。该命令 SHALL 同时是 `app.describe-bindings` 面�
 浮层关闭时焦点 SHALL 交还编辑器，这两键 SHALL 回到其原有归属——`⌃N` 恢复为编辑器的光标下移一行、
 `⌃P` 为上移一行（`editor.cursor-down` / `editor.cursor-up`，落点沿用 M103/M110 的硬化路径）。
 
-浮层内的键位匹配 SHALL 复用键位层的 token 归一化（`keyToken`），MUST NOT 另写一套匹配口径。
+浮层内的键位匹配 SHALL 由合同的共用 helper 提供（其内部复用键位层的 token 归一化 `keyToken`），MUST NOT 另写一套匹配口径。
 
 #### Scenario: 命令进面板并可由配置重绑
 
@@ -383,12 +384,11 @@ SHALL 保持「解绑、预留给 isearch」的现状。筛选 SHALL 由持焦�
 列表的 `id`、`aria-activedescendant` 指向当前游标条目的 `id`。该属性 MUST NOT 继续留在列表上——它必须
 落在持焦点的元素上。输入框 SHALL 有说明其用途的占位文案与读屏名（文案见 `文案-Copy.md` 的 D117–D119；编号在实现期校正：
 code-outline 遗留的两条空态提示先占 D115/D116，见本 change 的 tasks 4.1）：
-这是筛选可发现性的唯一出口（vault 浮层没有提示行；大纲的提示行只覆导航键）。
+这是筛选可发现性的唯一出口（本句说的是筛选的可发现性；键位提示行的有无与覆盖范围归`keymap-commands` 的「浮层的统一导航合同」的键位提示条款，大纲与 vault 浮层都带该提示行）。
 
 就地键 SHALL 由浮层**容器**就地消费（挂点 MUST NOT 只挂在列表上）：`↑↓` / `⌃N` / `⌃P` SHALL 在**结果集**
-里移动游标并在边界处钳制（复用既有移动实现，MUST NOT 出现第二套下标逻辑）；`Enter` SHALL 对当前游标
-条目执行该浮层的**既有**动作（大纲 = 跳转；vault 侧的三支动作见 `vault-workspace`）；`Esc` SHALL 关闭
-浮层并丢弃查询（**一步**，MUST NOT 要求按两次）。这些键消费后 SHALL 阻止默认行为（分发器对已消费事件
+里移动游标并在边界处钳制（复用`keymap-commands` 的「浮层的统一导航合同」的共用移动实现 `moveCursor`，MUST NOT 出现第二套下标逻辑）；`Enter` SHALL 对当前游标
+条目执行该浮层的**既有**动作（大纲 = 跳转；vault 侧的三支动作见 `vault-workspace`）；`Esc` 与 `⌃G` SHALL 关闭浮层并丢弃查询（**一步**，MUST NOT 要求按两次）。这些键消费后 SHALL 阻止默认行为（分发器对已消费事件
 让路）；未消费的键 MUST NOT 被吞掉（浮层不是模态，`Tab` 等照常走原生焦点路径）。
 
 查询的编辑 SHALL 走原生文本编辑语义（`⌫` / `⌥⌫` / `⌘A` / `⌦` / 左右方向键），MUST NOT 自建一套；
@@ -467,7 +467,7 @@ SHALL 仍常驻可见；MUST NOT 关闭浮层，MUST NOT 复用「文档没有�
 
 ### Requirement: 浮层选择列表的 IME、ARIA 与焦点口径
 
-浮层的就地键处理 SHALL 与 Quick Open 共用同一条组合期准入：`KeyboardEvent.isComposing` 为真或
+浮层的就地键处理 SHALL 经`keymap-commands` 的「浮层的统一导航合同」的共用 helper 执行组合期准入（与 Quick Open 等全部登记浮层同一份，MUST NOT 各写一份）：`KeyboardEvent.isComposing` 为真或
 `keyCode === 229` 时，`↑↓` / `⌃N` / `⌃P` / `Enter` MUST NOT 移动游标、MUST NOT 接受当前项、MUST NOT
 关闭浮层，也 MUST NOT 消费该键（不 `preventDefault`）。组合期 MUST NOT 刷新结果集；组合结束 SHALL 按
 最终查询串刷新**恰一次**——真实引擎在 `compositionend` 之后补发的同值 `input` MUST NOT 触发第二次

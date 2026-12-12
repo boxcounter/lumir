@@ -330,6 +330,44 @@ function containsAdmissionBlocks(node: ts.Node): boolean {
   return found;
 }
 
+/**
+ * 经共用 helper 装配的就地键（change propose-popup-nav-contract-dec11）：`bindPopupNav(host, { …, blocks: (e) => ime.blocks(e) })`
+ * 取代了各浮层手写的 `addEventListener("keydown", …)`。返回每处调用的 spec 里 `blocks` 属性的初始化表达式
+ * （缺 `blocks` 属性的调用返回 undefined——那就是「没接确认窗」）。Enter / Escape 的准入顺序由 helper 保证
+ * （确认窗 → 组合期 → 层栈 → 导航键，见 tests/unit/popup-nav.test.ts 的 blocks 用例）。
+ */
+function popupNavBlocks(source: ts.SourceFile): Array<{ line: number; blocks: ts.Node | undefined }> {
+  const out: Array<{ line: number; blocks: ts.Node | undefined }> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "bindPopupNav") {
+      const spec = node.arguments[1];
+      let blocks: ts.Node | undefined;
+      if (spec !== undefined && ts.isObjectLiteralExpression(spec)) {
+        for (const property of spec.properties) {
+          if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === "blocks") {
+            blocks = property.initializer;
+          } else if (ts.isMethodDeclaration(property) && ts.isIdentifier(property.name) && property.name.text === "blocks") {
+            blocks = property;
+          }
+        }
+      }
+      // spec 由本类方法返回（`bindPopupNav(popover, this.navSpec())`）：到该方法体里找 blocks 属性。
+      if (spec !== undefined && ts.isCallExpression(spec) && ts.isPropertyAccessExpression(spec.expression)) {
+        const body = findMethodBody(source, spec.expression.name.text);
+        const find = (child: ts.Node): void => {
+          if (ts.isPropertyAssignment(child) && ts.isIdentifier(child.name) && child.name.text === "blocks") blocks = child.initializer;
+          ts.forEachChild(child, find);
+        };
+        if (body !== undefined) find(body);
+      }
+      out.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, blocks });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
 function importsIme(source: ts.SourceFile): boolean {
   return source.statements.some(
     (statement) =>
@@ -419,9 +457,18 @@ test("IME 策略：enter-admission 面的 Enter/Escape 处理器必须调用共�
     const source = SOURCES.get(entry.file);
     assert.ok(source !== undefined, `${entry.file} 读不到源码`);
     const handlers = keydownHandlers(source).filter((handler) => containsEnterEscape(handler.body));
+    // 经 bindPopupNav 装配的面：spec 必须带 blocks（确认窗），且 blocks 真的调用 admission。
+    const viaHelper = popupNavBlocks(source);
+    for (const site of viaHelper) {
+      assert.ok(
+        site.blocks !== undefined && containsAdmissionBlocks(site.blocks),
+        `${entry.file}:${site.line} 的 bindPopupNav 没有 blocks: (e) => admission.blocks(e)——` +
+          "带输入框的浮层只靠 helper 内置的 isImeKeydown 会在 end-first 确认拍上重新执行动作",
+      );
+    }
     assert.ok(
-      handlers.length > 0,
-      `${entry.file} 声明了 enter-admission，但没扫描到 Enter/Escape keydown 处理器——面变了就要改策略`,
+      handlers.length > 0 || viaHelper.length > 0,
+      `${entry.file} 声明了 enter-admission，但没扫描到 Enter/Escape keydown 处理器（也没有 bindPopupNav）——面变了就要改策略`,
     );
     for (const handler of handlers) {
       assert.ok(

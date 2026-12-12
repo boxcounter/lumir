@@ -162,8 +162,8 @@ const COPY_TABLE = {
   },
   D85: { zh: "大纲", en: "Outline" },
   D86: {
-    zh: "↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc 关闭",
-    en: "↑↓ or ⌃N/⌃P to move · Enter to jump · Esc to close",
+    zh: "↑↓ ⌃N⌃P 选择 · Enter 跳转 · Esc ⌃G 关闭",
+    en: "↑↓ or ⌃N/⌃P to move · Enter to jump · Esc or ⌃G to close",
   },
   D87: { zh: "点击展开大纲", en: "Click to open the outline" },
   D88: { zh: "打开的文档", en: "Open documents" },
@@ -1961,8 +1961,8 @@ const COPY_TABLE = {
     en: "Add \"{key}\": \"{command}\" under [keys] in config.json, then restart the app",
   },
   D692: {
-    zh: "↑↓ 选择 · Enter 详情 · Tab 切换焦点 · PageUp/Down 翻页 · Esc 清除/关闭 · ⌃G 关闭",
-    en: "↑↓ select · Enter details · Tab focus · PageUp/Down page · Esc clear/close · ⌃G close",
+    zh: "↑↓ ⌃N⌃P 选择 · Enter 详情 · Tab 切换焦点 · PageUp/Down 翻页 · Esc 清除/关闭 · ⌃G 关闭",
+    en: "↑↓ or ⌃N/⌃P select · Enter details · Tab focus · PageUp/Down page · Esc clear/close · ⌃G close",
   },
   D693: { zh: "含 [keys] 覆盖", en: "Includes [keys] overrides" },
   D694: { zh: "命令列表", en: "Commands" },
@@ -3366,6 +3366,9 @@ const COPY_TABLE = {
   D1195: { zh: "智能折行", en: "Smart wrap" },
   D1196: { zh: "恢复不折行", en: "Turn off wrapping" },
   D1197: { zh: "表格全屏折行", en: "Wrap fullscreen table" },
+  // D1183–D1197 由并行 change 取用（eink 错误标记 / align 链 / 表格全屏换行），本 change 取 D1198 起。
+  D1198: { zh: "↑↓ ⌃N⌃P 选择 · Enter 打开 · Esc ⌃G 关闭", en: "↑↓ or ⌃N/⌃P to move · Enter to open · Esc or ⌃G to close" },
+  D1199: { zh: "↑↓ ⌃N⌃P 选择 · Enter 切换 · Delete 移除 · Esc ⌃G 关闭", en: "↑↓ or ⌃N/⌃P to move · Enter to switch · Delete to remove · Esc or ⌃G to close" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
