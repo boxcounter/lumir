@@ -396,7 +396,10 @@ export function listLineRender(tree: Tree, doc: Text, line: Line, editing: boole
     // 项内段落行（L1）：行首空白是非语法字符，保留为可见文本，不隐藏（change
     // show-list-leading-whitespace-dec12）。引用 / callout 里的同形行仍隐藏容器前缀与缩进。
     if (plainItemParagraphLine(line, info)) {
-      return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null, indent: { from: line.from, to: line.from + info.offset } };
+      // 行首空白只认 CommonMark 的空白（U+0020 与 tab，CommonMark §2.1）：U+3000 全角空格、NBSP 等是正文
+      // 字符，按自然宽显示、MUST NOT 进列映射（评审 r1 P2-1；`listLineInfo.offset` 用 \S 判，会把它们算进去）。
+      const lead = /^[ \t]*/.exec(line.text)![0].length;
+      return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null, indent: lead > 0 ? { from: line.from, to: line.from + lead } : null };
     }
     if (info.offset > 0) return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: line.from + info.offset }, indent: null };
     return { info, bare: null, shield: null, emptyMarkerReveal: false, hidden: null, indent: null };
@@ -555,6 +558,39 @@ class ListMarker extends WidgetType {
   }
 }
 
+/** 项内段落行行首空白字符旁的间隙（合同 docs/specs/lists.md L1）：零长度、不可编辑、无文本的定宽块。
+ *  `lead` = 放在字符**之前**（它的左缘是该字符的起始列边界 X(column)），否则放在字符之后（右缘是终止
+ *  列边界）。光标矩形横向取对应边、纵向取本行正文文本的行盒（C1，与 `ListMarker.coordsAt` 同一口径）。
+ *  `ignoreEvent` 返回 false：点击间隙由编辑器按坐标落到它所在的位置（左半间隙 → 左边界，右半 → 右边界）。 */
+class WhitespaceGap extends WidgetType {
+  readonly width: number;
+  readonly lead: boolean;
+  readonly column: number;
+  constructor(width: number, lead: boolean, column: number) {
+    super();
+    this.width = width;
+    this.lead = lead;
+    this.column = column;
+  }
+  eq(other: WhitespaceGap) { return other.lead === this.lead && other.column === this.column && Math.abs(other.width - this.width) < 1e-3; }
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = `cm-lp-ws-gap cm-lp-ws-gap-${this.lead ? "lead" : "trail"}`;
+    span.setAttribute("aria-hidden", "true");
+    span.dataset.col = String(this.column);
+    span.style.width = `${this.width}px`;
+    return span;
+  }
+  ignoreEvent() { return false; }
+  coordsAt(dom: HTMLElement) {
+    const rect = dom.getBoundingClientRect();
+    const box = bodyTextBox(dom);
+    if (box === null) return null;
+    const x = this.lead ? rect.left : rect.right;
+    return { left: x, right: x, top: box.top, bottom: box.bottom };
+  }
+}
+
 /** DOM 文本节点的结构形态。本文件的 `Node` 已被 CM 语法树节点类型占用（模块头部的
  *  `type Node = ...`），DOM 全局同名类型被遮蔽——这里只按用到的字段做结构判别，
  *  避免与树节点类型纠缠。 */
@@ -683,6 +719,8 @@ function siblingTextBoxHeight(line: Element): number | null {
 const measured = StateEffect.define<readonly number[]>();
 /** 行首空白自然宽量具每段的字符数（取平均，抹掉单字符的亚像素取整）。 */
 const WHITESPACE_RULER_COUNT = 20;
+/** 量具与正文同步的字体属性（字体签名）：任一变化即重测行首空白自然宽。 */
+const WHITESPACE_FONT_PROPS = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"] as const;
 const metadataReady = StateEffect.define<null>();
 /** 组合结束 → 目标行末（绝对位）。恢复链只补解析到该位置，不碰整篇文档。 */
 export const compositionSettled = StateEffect.define<number>();
@@ -907,8 +945,8 @@ interface ReferenceParse {
 }
 
 class ListLayout {
-  /** 测量读数：[0..2] = 三档 marker 单位（「0」宽），[3] = 正文空格自然宽（给项内段落行的列映射，
-   *  见 `measure`）。 */
+  /** 测量读数：[0..2] = 三档 marker 单位（「0」宽），[3] = 正文空格自然宽，[4] = `tab-size: 0` 的 tab
+   *  自然宽（后两项给项内段落行的列映射，见 `measure`）。 */
   private units: readonly number[] | null = null;
   private ruler: HTMLElement | null = null;
   private observer: MutationObserver;
@@ -941,19 +979,29 @@ class ListLayout {
         context.font = `${base * ratio}px ${family}`;
         return context.measureText("0").width;
       });
-      // 项内段落行行首空格的自然宽（合同 docs/specs/lists.md L1；change
-      // show-list-leading-whitespace-dec12）：字距 = 目标宽 − 自然宽，自然宽 MUST 在页面里实测——
+      // 项内段落行行首空白的自然宽（合同 docs/specs/lists.md L1；change
+      // show-list-leading-whitespace-dec12）：间隙 = 目标宽 − 自然宽，自然宽 MUST 在页面里实测——
       // canvas 的空格宽比 DOM 排版宽约 0.2px（15px 正文：3.984 vs 3.7875，WKWebView 探针实测），
-      // 6 个空格累计 1.2px。量具挂在 scrollDOM 下、不在 contentDOM 里（CM 的 MutationObserver
-      // 看不见），字体按正文同步。tab 不量：它用长度型 `tab-size` 直接定终点（见 indentDecorations）。
-      const ruler = this.whitespaceRuler();
-      for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"] as const) {
-        if (ruler.style[prop] !== style[prop]) ruler.style[prop] = style[prop];
-      }
-      return [...units, ruler.getBoundingClientRect().width / WHITESPACE_RULER_COUNT];
+      // 6 个空格累计 1.2px；`tab-size: 0` 的 tab 在 chromium 宽 0、WebKit 约 4px，同样实测。
+      // 量具在构造时挂到 scrollDOM 下（不在 contentDOM 里，CM 的 MutationObserver 看不见）；read 段
+      // 只读——字体签名与量具不一致时由 write 段同步量具字体并重测，不在 read 段写 DOM（评审 r1 P3-4）。
+      const font = WHITESPACE_FONT_PROPS.map((prop) => style[prop]);
+      const ruler = this.ruler;
+      const [spaces, tabs] = ruler ? (Array.from(ruler.children) as HTMLElement[]) : [];
+      const natural = spaces && tabs
+        ? [spaces.getBoundingClientRect().width / WHITESPACE_RULER_COUNT, tabs.getBoundingClientRect().width / WHITESPACE_RULER_COUNT]
+        : [NaN, NaN];
+      return { units: [...units, ...natural], font };
     },
-    write: (value) => queueMicrotask(() => {
+    write: ({ units: value, font }) => queueMicrotask(() => {
       if (this.destroyed) return;
+      const ruler = this.ruler;
+      if (ruler && WHITESPACE_FONT_PROPS.some((prop, i) => ruler.style[prop] !== font[i])) {
+        // 量具字体与正文不一致：本轮读数作废，同步后重测（只在启动与字体 / 主题变化时发生）。
+        WHITESPACE_FONT_PROPS.forEach((prop, i) => { ruler.style[prop] = font[i]; });
+        this.measure();
+        return;
+      }
       const changed = this.units === null || value.some((v, i) => Math.abs(v - (this.units?.[i] ?? 0)) > .01);
       if (changed) this.view.dispatch({ effects: measured.of(value) });
     }),
@@ -990,21 +1038,33 @@ class ListLayout {
     this.observer = new MutationObserver(this.measure);
     this.observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
     document.fonts.addEventListener("loadingdone", this.measure);
+    this.createWhitespaceRuler();
     this.measure();
     this.build(view);
   }
 
-  /** 行首空格自然宽的量具（惰性创建、随插件销毁）：`WHITESPACE_RULER_COUNT` 个空格。 */
-  private whitespaceRuler(): HTMLElement {
-    if (this.ruler?.isConnected) return this.ruler;
+  /** 行首空白自然宽的量具（构造时创建、随插件销毁）：两段各 `WHITESPACE_RULER_COUNT` 个空格 /
+   *  `tab-size: 0` 的 tab。 */
+  private createWhitespaceRuler(): void {
     const ruler = document.createElement("span");
     ruler.className = "cm-lp-ws-ruler";
     ruler.setAttribute("aria-hidden", "true");
     ruler.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre;letter-spacing:normal;word-spacing:normal";
-    ruler.textContent = " ".repeat(WHITESPACE_RULER_COUNT);
+    // 与渲染同一上下文：每个空白字符夹在零宽 inline-block 之间（渲染时它两侧是间隙 widget），量到的是
+    // 它作为独立行内盒、经布局单位取整后的真实前进宽度——否则「20 个连续空格的平均宽」与逐盒取整后的
+    // 宽度差几十分之一像素，k 个字符累计超过 0.1px（评审 r1 后 chromium 实测）。
+    for (const [text, tabSize] of [[" ", ""], ["\t", "0"]] as const) {
+      const span = document.createElement("span");
+      if (tabSize) span.style.tabSize = tabSize;
+      for (let i = 0; i < WHITESPACE_RULER_COUNT; i++) {
+        const gap = document.createElement("span");
+        gap.style.cssText = "display:inline-block;width:0;height:0";
+        span.append(gap, text);
+      }
+      ruler.appendChild(span);
+    }
     this.view.scrollDOM.appendChild(ruler);
     this.ruler = ruler;
-    return ruler;
   }
 
   destroy() {
@@ -1462,42 +1522,41 @@ class ListLayout {
     return style.join(";");
   }
 
-  /** 项内段落行的列映射装饰（合同 docs/specs/lists.md L1）：第 j 列边界的 x = X(j)
-   *  （`itemColumnX`）。空格按目标宽分段合并成 `cm-lp-ws` mark（字距 = 目标宽 − 实测自然宽）；
-   *  每个 tab 单独一段，用**长度型 `tab-size` = 它展开后终点列的 X**：tab 停位从行盒起点量（行首
-   *  就是 X 的原点，「内距 + 负首行缩进」不改变停位，chromium / WebKit 实测），当前位置 X(col)
-   *  恒小于 X(col + n)，所以下一个停位恰是终点。不用 `tab-size: 0` + 字距：chromium 对 tab 不施加
-   *  字距（实测宽 0），只有 WebKit 生效。行装饰写 `--lp-ws-indent = X(c)`，CSS 用「内距 + 负首行
+  /** 项内段落行的列映射装饰（合同 docs/specs/lists.md L1）：第 j 列边界的 x = X(j)（`itemColumnX`）。
+   *
+   *  手段（评审 r1 P1-1 / P2-2 之后）：行首空白字符本身**不加任何字距样式**、按自然宽排版；每个字符两侧
+   *  各插一个零长度、不可编辑的间隙 widget（`WhitespaceGap`），两半间隙之和 = 该字符的目标宽 − 实测自然宽。
+   *  tab 另加 `tab-size: 0`，自然宽按实测扣除（chromium 0、WebKit 约 4px），其宽度因此与 CSS tab 停位
+   *  原点无关——停位从块容器的内容边量，悬挂缩进把内容边推到 X(c)，长度型 `tab-size` 在 tab 后还有空白
+   *  时必然错位（评审 r1 的复现）。间隙分在字符两侧，点击落在左半落到左边界、右半落到右边界（与普通
+   *  字符的就近口径一致）；它不可编辑，浏览器把新键入 / IME 候选写进它**之后**的文本节点，不会写进
+   *  带样式的节点——候选按自然宽显示（P2-2）。行装饰写 `--lp-ws-indent = X(c)`，CSS 用「内距 + 负首行
    *  缩进」悬挂，软折行的后续屏行落在 X(c)。 */
   private indentDecorations(doc: Text, line: Line, indent: { from: number; to: number }, item: Node, body: number, unit: number, decorations: Range<Decoration>[]): void {
     const units = this.units!;
     const space = units[3];
+    const tab = units[4];
     const k = itemBodyColumn(this.tree, doc, item) ?? 0;
     const x = (column: number) => itemColumnX(column, k, body, unit);
     const text = doc.sliceString(indent.from, indent.to);
+    // 宽度按布局单位（1/64px，chromium 与 WebKit 的 LayoutUnit）量化：每个列边界落在 q(X(j))，误差不随
+    // 字符数累计（≤ 1/128px）；自然宽取量具在同一上下文里量到的逐盒宽度。
+    const q = (v: number) => Math.round(v * 64) / 64;
     let column = 0;
-    let runFrom = -1;
-    let runWidth = 0;
-    const flush = (to: number) => {
-      if (runFrom < 0) return;
-      decorations.push(Decoration.mark({ class: "cm-lp-ws", attributes: { style: `letter-spacing:${runWidth - space}px` } }).range(runFrom, to));
-      runFrom = -1;
-    };
+    let at = 0;
     for (let i = 0; i < text.length; i++) {
       const pos = indent.from + i;
-      if (text[i] === "\t") {
-        flush(pos);
-        const span = 4 - (column % 4);
-        decorations.push(Decoration.mark({ class: "cm-lp-ws cm-lp-ws-tab", attributes: { style: `tab-size:${x(column + span)}px` } }).range(pos, pos + 1));
-        column += span;
-        continue;
-      }
-      const width = x(column + 1) - x(column);
-      if (runFrom >= 0 && Math.abs(width - runWidth) > 1e-6) flush(pos);
-      if (runFrom < 0) { runFrom = pos; runWidth = width; }
-      column++;
+      const isTab = text[i] === "\t";
+      const span = isTab ? 4 - (column % 4) : 1;
+      const end = q(x(column + span));
+      const extra = Math.max(0, end - at - (isTab ? tab : space));
+      const lead = q(extra / 2);
+      decorations.push(Decoration.widget({ widget: new WhitespaceGap(lead, true, column), side: 1 }).range(pos));
+      if (isTab) decorations.push(Decoration.mark({ class: "cm-lp-ws-tab" }).range(pos, pos + 1));
+      column += span;
+      decorations.push(Decoration.widget({ widget: new WhitespaceGap(Math.max(0, extra - lead), false, column), side: -1 }).range(pos + 1));
+      at = Math.max(end, at + (isTab ? tab : space));
     }
-    flush(indent.to);
     decorations.push(Decoration.line({ class: "cm-lp-list-ws", attributes: { style: `--lp-ws-indent:${x(column)}px` } }).range(line.from));
   }
 
