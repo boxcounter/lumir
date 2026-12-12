@@ -468,9 +468,8 @@ test("字段：词表、七种手势齐全、测试指针存在、每个面都�
 });
 
 test("手势表推导：每一格登记值等于 ADR 0010 推导的期望值，唯一的偏离是带跟踪指针的 DEVIATIONS", () => {
-  const errors = derivedProblems(REGISTRY, DEVIATIONS);
+  const errors = derivedProblems(REGISTRY, DEVIATIONS, realTrackingEnv());
   assert.deepEqual(errors, [], "登记值与手势表推导值不一致：\n" + errors.join("\n"));
-  assert.equal(DEVIATIONS.length, 0, "DEVIATIONS 只收等 Alex 裁决的项；编辑器图片单击语义已由 Alex 2026-12-12 裁决（采纳 B），清单为空");
 });
 
 test("面表：每个面有名字、结构类别与内容根，登记过的面都在面表里", () => {
@@ -678,25 +677,144 @@ test("反向输入：期望值由手势表推导——把任一登记改成违�
   const pathEntry = REGISTRY.find((e) => e.kind === "element" && e.category === "path-file") as ElementEntry;
   // 路径链接的 drag 登记成「已开切到否则新标签」（修复前的实况）：不在期望里，且没有偏离。
   const badDrag = REGISTRY.map((e) => (e === pathEntry ? { ...pathEntry, gestures: { ...pathEntry.gestures, drag: "已开切到否则新标签" as const } } : e));
-  assert.ok(derivedProblems(badDrag, DEVIATIONS).some((e) => e.includes("drag") && e.includes("期望")), "违反手势表的登记值没有判红");
+  assert.ok(derivedProblems(badDrag, DEVIATIONS, TRACKING_PRESENT).some((e) => e.includes("drag") && e.includes("期望")), "违反手势表的登记值没有判红");
   // 缩略图 ⌘⏎ 登记成不激活（漏填）：只读面的 cmdEnter 期望等于 cmdClick（查看）。
   const thumb = REGISTRY.find((e) => e.kind === "element" && e.category === "image" && e.face === "harness-imagecard") as ElementEntry;
   const badThumb = REGISTRY.map((e) => (e === thumb ? { ...thumb, gestures: { ...thumb.gestures, cmdEnter: "不激活" as const } } : e));
-  assert.ok(derivedProblems(badThumb, DEVIATIONS).some((e) => e.includes("cmdEnter")), "⌘⏎ 与 ⌘-点击不一致没有判红");
+  assert.ok(derivedProblems(badThumb, DEVIATIONS, TRACKING_PRESENT).some((e) => e.includes("cmdEnter")), "⌘⏎ 与 ⌘-点击不一致没有判红");
   // 按住 ⌃ 仍显示手形：期望非手形。
   const badHover = REGISTRY.map((e) => (e === thumb ? { ...thumb, hover: { ...thumb.hover, ctrl: "zoom-in" as const } } : e));
-  assert.ok(derivedProblems(badHover, DEVIATIONS).some((e) => e.includes("hover(ctrl)")), "按住 ⌃ 仍显示手形没有判红");
+  assert.ok(derivedProblems(badHover, DEVIATIONS, TRACKING_PRESENT).some((e) => e.includes("hover(ctrl)")), "按住 ⌃ 仍显示手形没有判红");
   // 偏离清单现在是空的，下面三条判据（僵尸 / 缺跟踪指针 / 未登记的违反）用**合成**偏离证明它们仍然有效。
   const editorImage = REGISTRY.find((e) => e.kind === "element" && e.face === "editor-body" && e.category === "image") as ElementEntry;
   // 合成一格违反手势表的实况：把编辑器图片单击登记成「进入编辑」（旧口径）。没有偏离 → 判红。
   const oldClick = REGISTRY.map((e) => (e === editorImage ? { ...editorImage, gestures: { ...editorImage.gestures, click: "进入编辑" as const } } : e));
-  assert.ok(derivedProblems(oldClick, []).some((e) => e.includes("click") && e.includes("期望")), "没有偏离清单时违反手势表的图片单击没有判红");
+  assert.ok(derivedProblems(oldClick, [], TRACKING_PRESENT).some((e) => e.includes("click") && e.includes("期望")), "没有偏离清单时违反手势表的图片单击没有判红");
   const synthetic = { face: "editor-body" as const, element: editorImage.element, gesture: "click" as const, expected: "查看" as const, actual: "进入编辑" as const, tracking: ".local/reviews/dogfood-dec11/pending-for-alex.md" };
   // 带跟踪指针的偏离放行；缺跟踪指针判红。
-  assert.deepEqual(derivedProblems(oldClick, [synthetic]), [], "带跟踪指针的偏离被误判");
-  assert.ok(derivedProblems(oldClick, [{ ...synthetic, tracking: "" }]).some((e) => e.includes("缺跟踪指针")), "偏离缺跟踪指针没有判红");
+  assert.deepEqual(derivedProblems(oldClick, [synthetic], TRACKING_PRESENT), [], "带跟踪指针的偏离被误判");
+  assert.ok(derivedProblems(oldClick, [{ ...synthetic, tracking: "" }], TRACKING_PRESENT).some((e) => e.includes("缺跟踪指针")), "偏离缺跟踪指针没有判红");
   // 僵尸偏离：登记值已回到期望值（真实登记表里编辑器图片单击就是「查看」），偏离清单里还留着它。
-  assert.ok(derivedProblems(REGISTRY, [synthetic]).some((e) => e.includes("僵尸偏离")), "回到期望值的偏离没有判红为僵尸");
+  assert.ok(derivedProblems(REGISTRY, [synthetic], TRACKING_PRESENT).some((e) => e.includes("僵尸偏离")), "回到期望值的偏离没有判红为僵尸");
   // 偏离指向登记表里不存在的元素：僵尸。
-  assert.ok(derivedProblems(REGISTRY, [{ ...synthetic, element: "不存在的元素" }]).some((e) => e.includes("僵尸偏离")), "指向不存在元素的偏离没有判红");
+  assert.ok(derivedProblems(REGISTRY, [{ ...synthetic, element: "不存在的元素" }], TRACKING_PRESENT).some((e) => e.includes("僵尸偏离")), "指向不存在元素的偏离没有判红");
+});
+
+// ---------------------------------------------------------------------------
+// change fix-link-menu-identity-and-registry-gaps-dec12：旁路扫描的三处缺口 + 偏离跟踪指针判据
+// ---------------------------------------------------------------------------
+
+test("反向输入 M12：样式对象取别名再赋 cursor（别名 / 别名的别名 / 后赋值 / 解构 / 方括号 / Object.assign）各判红", () => {
+  const forms: Record<string, string> = {
+    "M12a 别名点赋值": 'const st = el.style; st.cursor = "pointer";',
+    "M12b 别名方括号": 'const st = el.style; st["cursor"] = "pointer";',
+    "M12c 别名 Object.assign": 'const st = el.style; Object.assign(st, { cursor: "pointer" });',
+    "M12d 别名的别名": 'const a = el.style; const b = a; b.cursor = "pointer";',
+    "M12e 声明后再赋别名": 'let st; st = el.style; st.cursor = "pointer";',
+    "M12f 解构": 'const { style } = el; style.cursor = "pointer";',
+    "M12g 解构改名": 'const { style: st } = el; st.cursor = "pointer";',
+    "M12h 元素访问取 style": 'const st = el["style"]; st.cursor = "pointer";',
+    "M12i 别名 setProperty 取变量值": 'const st = el.style; st.setProperty("cursor", v);',
+  };
+  for (const [name, code] of Object.entries(forms)) {
+    assert.equal(bypassHits(code, "src/probe.ts").length, 1, name + " 没有被判红（或重复计数）");
+  }
+  // 对照：别名指向的不是样式对象 / 同名标识符与注释里的 cursor 不误判。
+  const controls: Record<string, string> = {
+    "dataset 别名": 'const st = el.dataset; st.cursor = "pointer";',
+    "普通对象别名": 'const st = other; st.cursor = 1;',
+    "别名读取而非赋值": 'const st = el.style; const c = st.cursor;',
+    "注释": 'const st = el.style; // st.cursor = "pointer"',
+  };
+  for (const [name, code] of Object.entries(controls)) {
+    assert.equal(bypassHits(code, "src/probe.ts").length, 0, "对照「" + name + "」被误判");
+  }
+});
+
+test("反向输入 M13：attributeStyleMap.set(\"cursor\", …) 判红（含别名与方括号取属性），无关的 Map.set 与别的属性不误判", () => {
+  const forms: Record<string, string> = {
+    "M13a 直接 set": 'el.attributeStyleMap.set("cursor", "pointer");',
+    "M13b 别名 set": 'const m = el.attributeStyleMap; m.set("cursor", "zoom-in");',
+    "M13c 方括号取 attributeStyleMap": 'el["attributeStyleMap"].set("cursor", CSS.keyword("grab"));',
+    "M13d 取变量值": 'el.attributeStyleMap.set("cursor", v);',
+  };
+  for (const [name, code] of Object.entries(forms)) {
+    assert.equal(bypassHits(code, "src/probe.ts").length, 1, name + " 没有被判红（或重复计数）");
+  }
+  assert.equal(bypassHits('cursors.set("cursor", 1);', "src/probe.ts").length, 0, "无关的 Map.set 被误判");
+  assert.equal(bypassHits('el.attributeStyleMap.set("color", "red");', "src/probe.ts").length, 0, "attributeStyleMap 写别的属性被误判");
+});
+
+test("反向输入 M14：index.html 纳入扫描——内联 style 属性 / <style> 规则 / 内联脚本各判红，注释与外链脚本不误判", () => {
+  const hits = (html: string): string[] => scanHtml(html, "index.html").hits;
+  assert.equal(hits('<span style="cursor:pointer">x</span>').length, 1, "M14a 内联 style 属性没有判红");
+  assert.equal(hits("<div style='color: red; cursor: zoom-in'>x</div>").length, 1, "M14b 单引号内联 style 属性没有判红");
+  assert.equal(hits('<script>el.style.cursor = "pointer";</script>').length, 1, "M14c 内联脚本写 style.cursor 没有判红");
+  assert.equal(hits('<script>const st = el.style; st.cursor = "pointer";</script>').length, 1, "M14d 内联脚本里的别名赋值没有判红");
+  const styled = scanHtml("<style>.boot-link { cursor: pointer; }</style>", "index.html");
+  assert.deepEqual(styled.scanned.map((s) => s.selector), [".boot-link"], "M14e <style> 里的手形规则没有进静态对账");
+  assert.ok(reconcile(styled.scanned, REGISTRY, CONTROLS).some((e) => e.startsWith("漏登") && e.includes("index.html")), "M14e <style> 里没登记的手形规则没有判漏登");
+  assert.equal(scanHtml("<style>.x { cursor: var(--h); }</style>", "index.html").problems.length, 1, "M14f <style> 里 cursor 取变量没有判红");
+  // 对照。
+  assert.equal(hits("<!-- cursor: pointer -->\n<main id=\"app\"></main>").length, 0, "HTML 注释里的 cursor 被误判");
+  assert.equal(hits('<script type="module" src="/src/boot.ts"></script>').length, 0, "外链脚本被误判");
+  assert.deepEqual(scanHtml("<style>.x { cursor: default; }</style>", "index.html").scanned, [], "<style> 里的非手形 cursor 被当成手形");
+});
+
+test("index.html 真的在扫描范围里：仓库级扫描把它改成带手形的版本，旁路防线与静态对账都会判红；真实的 index.html 干净", () => {
+  assert.ok(existsSync(path.join(root, "index.html")), "index.html 不存在，扫描范围登记失效");
+  assert.ok(HTML_FILES.includes("index.html"), "HTML_FILES 没有登记 index.html");
+  assert.deepEqual(repoBypassHits(), [], "真实仓库里有旁路写 cursor（含 index.html）：\n" + repoBypassHits().join("\n"));
+  const dirty = (rel: string): string =>
+    rel === "index.html" ? textOf(rel).replace("</head>", '<style>.boot-link { cursor: pointer; }</style></head>').replace("<main", '<main style="cursor:pointer"') : textOf(rel);
+  assert.ok(repoBypassHits(dirty).some((hit) => hit.startsWith("index.html")), "仓库级旁路扫描没有看 index.html");
+  assert.ok(reconcile(scanRepo(dirty).scanned, REGISTRY, CONTROLS).some((e) => e.startsWith("漏登") && e.includes("index.html")), "仓库级静态扫描没有看 index.html");
+});
+
+test("偏离的跟踪指针：指向的文件必须真实存在；非空清单在 CI 上一律判红；空清单两处都不触发", () => {
+  const deviation: Deviation = {
+    face: "editor-body",
+    element: "示例",
+    gesture: "click",
+    expected: "查看",
+    actual: "进入编辑",
+    tracking: ".local/reviews/dogfood-dec11/pending-for-alex.md",
+  };
+  const present: TrackingEnv = { exists: () => true, ci: false, searched: ["/repo"] };
+  const absent: TrackingEnv = { exists: () => false, ci: false, searched: ["/repo", "/main-checkout"] };
+  // 指针存在且不在 CI：放行。
+  assert.deepEqual(trackingProblems([deviation], present), [], "存在的指针被误判");
+  // 指针指向不存在的文件：判红，且信息可读（写出路径、查找过的根、补救办法）。
+  const missing = trackingProblems([deviation], absent);
+  assert.equal(missing.length, 1, "指向不存在文件的跟踪指针没有判红");
+  assert.ok(missing[0].includes(deviation.tracking) && missing[0].includes("/main-checkout") && /补建|修正/.test(missing[0]), "失败信息不可读：" + missing[0]);
+  // 只含 pending-for-alex.md 字样、文件并不存在：旧判据（字符串里含字样）会放行，新判据必须判红。
+  const lookalike = trackingProblems([{ ...deviation, tracking: "docs/nowhere/pending-for-alex.md" }], absent);
+  assert.equal(lookalike.length, 1, "只含字样的跟踪指针没有判红");
+  // 空指针仍判「缺跟踪指针」。
+  assert.ok(trackingProblems([{ ...deviation, tracking: " " }], present).some((e) => e.includes("缺跟踪指针")), "空跟踪指针没有判红");
+  // CI：清单非空一律判红（不论指针是否存在），提示偏离不得进入 master。
+  const ciErrors = trackingProblems([deviation], { ...present, ci: true });
+  assert.ok(ciErrors.some((e) => e.includes("CI") && e.includes("master")), "CI 上非空清单没有判红：" + ciErrors.join("\n"));
+  // 空清单：本地与 CI 都不触发。
+  assert.deepEqual(trackingProblems([], absent), [], "空清单在本地被判红");
+  assert.deepEqual(trackingProblems([], { ...absent, ci: true }), [], "空清单在 CI 上被判红");
+  // 接进 derivedProblems：同一份判据，不是旁路函数。
+  const registry = REGISTRY.map((e) => e);
+  const editorImage = REGISTRY.find((e) => e.kind === "element" && e.face === "editor-body" && e.category === "image") as ElementEntry;
+  const withOldClick = registry.map((e) => (e === editorImage ? { ...editorImage, gestures: { ...editorImage.gestures, click: "进入编辑" as const } } : e));
+  const synthetic = { ...deviation, element: editorImage.element };
+  assert.ok(derivedProblems(withOldClick, [synthetic], absent).some((e) => e.includes(synthetic.tracking)), "derivedProblems 没有接上跟踪指针存在性判据");
+  assert.ok(derivedProblems(withOldClick, [synthetic], { ...present, ci: true }).some((e) => e.includes("CI")), "derivedProblems 没有接上 CI 判据");
+  assert.deepEqual(derivedProblems(withOldClick, [synthetic], present), [], "指针存在且不在 CI 的合成偏离被误判");
+});
+
+test("CI 环境判定：CI 非空且不是 0 / false，或 GITHUB_ACTIONS=true", () => {
+  assert.equal(isCiEnv({ CI: "true" }), true);
+  assert.equal(isCiEnv({ CI: "1" }), true);
+  assert.equal(isCiEnv({ GITHUB_ACTIONS: "true" }), true);
+  assert.equal(isCiEnv({}), false);
+  assert.equal(isCiEnv({ CI: "" }), false);
+  assert.equal(isCiEnv({ CI: "0" }), false);
+  assert.equal(isCiEnv({ CI: "false" }), false);
 });
