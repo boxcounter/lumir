@@ -406,8 +406,7 @@ SHALL 只给一条人话提示，MUST NOT 新增 vault、MUST NOT 切走、MUST 
 拦截 SHALL 复用 `vault-workspace` 的既有三出口守卫；取消或保存失败 MUST NOT 切换、MUST NOT 定位。
 该动作 MUST NOT 激活被右键的标签，也 MUST NOT 重复激活目标文件（定位本身不改前台标签）。
 
-菜单 SHALL 支持 ↑↓ 与 ⌃N⌃P 等价的游标移动、Enter 触发、Esc 与外部点击关闭；打开时 SHALL 持焦点
-（游标落在首项），关闭时 SHALL 把焦点归还触发它的那一个标签；菜单非模态，其余按键照走原生路径。
+菜单 SHALL 遵循`keymap-commands` 的「浮层的统一导航合同」（登记名 `tab-menu`）：↑↓ 与 ⌃N / ⌃P 等价的游标移动、Enter 触发、Esc 或 ⌃G 与外部点击关闭、焦点离开菜单即关闭；打开时 SHALL 持焦点（游标落在首项），关闭时 SHALL 把焦点归还触发它的那一个标签；菜单非模态，Tab 等其余按键照走原生路径（焦点因此离开菜单时按合同被动关闭，不抢焦点）。
 
 Close / Close Other Tabs / Close Tabs to the Right 三条的锚点 SHALL 是**右键落在的那一个标签**；
 Close All Tabs 的关闭范围不是锚点而是**整个 pane 的标签组**：
