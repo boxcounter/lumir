@@ -362,10 +362,7 @@ MUST NOT 恢复光标位置与撤销史；滚动位置不在本 requirement 内�
 ### Requirement: vault 列表浮层的输入筛选
 
 vault 切换器浮层 SHALL 支持输入筛选。**匹配语义 SHALL 与 `toc-outline` 的「浮层输入筛选的匹配语义」
-同一套**（大小写折叠的子串匹配、顺序不重排、单一实现），**交互与退出口径 SHALL 与 `toc-outline` 的
-「浮层输入筛选的交互（输入框、焦点与退出）」同一套**（输入框持焦点、`↑↓`/`⌃N`/`⌃P` 在结果集里移动、
-`Enter` 执行该浮层的既有动作、`Esc` 一步关闭并丢弃查询、无命中保持浮层并给一行提示、焦点离开浮层即
-收起）。本 capability MUST NOT 重述这两条规则、MUST NOT 另写一份匹配实现或第二套键位口径——本节只写
+同一套**（大小写折叠的子串匹配、顺序不重排、单一实现），**导航键与退出口径 SHALL 遵循`keymap-commands` 的「浮层的统一导航合同」（登记名 `vault-switcher`：输入框持焦点、`↑↓` 与 `⌃N`/`⌃P` 等价地在结果集里移动、`Enter` 执行该浮层的既有动作、`Esc` 与 `⌃G` 一步关闭并丢弃查询、焦点离开浮层即收起），筛选交互与 `toc-outline` 的「浮层输入筛选的交互（输入框、焦点与退出）」同一套**（无命中保持浮层并给一行提示）。本 capability MUST NOT 重述这两条规则、MUST NOT 另写一份匹配实现或第二套键位口径——本节只写
 vault 侧的作用面。
 
 匹配对象 SHALL 是 vault 的**显示名**（目录名）。MUST NOT 匹配行摘要（标签数 / 相对时间）、MUST NOT 匹配
@@ -794,7 +791,7 @@ Dock 徽标或系统通知。浮层打开期间记录发生变化（如某非当
 
 ### Requirement: vault 列表浮层的 IME、ARIA 与 Tab 口径
 
-vault 列表浮层的就地键 SHALL 与 `toc-outline` 的「浮层选择列表的 IME、ARIA 与焦点口径」同一套：
+vault 列表浮层的就地键 SHALL 遵循`keymap-commands` 的「浮层的统一导航合同」的组合期让路条款，并与 `toc-outline` 的「浮层选择列表的 IME、ARIA 与焦点口径」同一套：
 组合期（`isComposing` 为真或 `keyCode === 229`）的 `↑↓` / `⌃N` / `⌃P` / `Enter` / `Delete` /
 `Backspace` MUST NOT 移动游标、MUST NOT 发起切换或重定位、MUST NOT 关闭浮层、MUST NOT 进入删除确认；
 组合期 MUST NOT 刷新结果集，组合结束 SHALL 按最终查询串刷新**恰一次**（`compositionend` 之后引擎

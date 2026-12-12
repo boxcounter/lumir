@@ -10,19 +10,17 @@
 //     copyText（剪贴板写入与成功 / 失败提示在 main.ts，与行号 / 块复制同一条通道）。
 //     本模块不 import ipc、不知道链接怎么分类、不碰编辑器——编辑面（src/link-follow.ts）与只读面
 //     （src/harness-panel.ts）是它的两个调用方，两边行为同源。
-//   - 键盘口径按 propose-popup-nav-contract-dec11 的统一合同写（该 change 尚未实现）：
+//   - 键盘口径是 propose-popup-nav-contract-dec11 的统一合同，整组在共用 helper（src/popup-nav.ts）：
 //     ↑↓ ≡ ⌃N/⌃P（同一移动实现，到端钳制、不环绕）、Enter 执行、Esc ≡ ⌃G（同一层栈、同一关闭函数）、
-//     输入法组合期整组让路、焦点移出被动关闭且不抢焦点。键位识别（linkMenuIntent）与游标移动
-//     （moveCursor）刻意写成**两个零 DOM 的纯函数**：合同落地时它们就是 popupNavIntent /
-//     moveCursor 的替换点，DOM 部分换成 bindPopupNav 即可，不必改调用方。
+//     输入法组合期整组让路、焦点移出被动关闭且不抢焦点。本模块只声明游标 / 执行 / Tab，不再有自己的
+//     键位识别或游标移动；浮层登记表（src/popup-registry.ts）里有 `link-menu` 一条。
 //   - 菜单监听只挂在菜单元素与它的项上；MUST NOT 挂容器级 mousedown preventDefault
 //     （REVIEW.md「标题栏 preventDefault」条）。项上的 mousedown preventDefault 是为了
 //     「点项不夺焦点、click 能活到执行」（tree-menu 同款），不是容器级。
 
 import { t } from "./copy";
-import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { isImeKeydown } from "./ime-keys";
-import { keyToken } from "./keys";
+import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
+import { bindFocusLeave, bindPopupNav } from "./popup-nav";
 
 /** 打开项的措辞类别：决定文案，不决定能不能开（打开许可只由 Rust 侧判定）。 */
 export type LinkOpenKind = "browser" | "mail" | "default-app";
@@ -83,51 +81,8 @@ const ANCHOR_GAP = 6;
 const EDGE_MARGIN = 8;
 
 // ---------------------------------------------------------------------------
-// 零 DOM 的纯函数（单测直接跑；合同落地时是 helper 的替换点）
+// 零 DOM 的纯函数（单测直接跑）
 // ---------------------------------------------------------------------------
-
-export type LinkMenuIntent = "next" | "prev" | "accept" | "close" | "tab";
-
-interface KeyEventLike {
-  key: string;
-  code?: string;
-  shiftKey: boolean;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  isComposing?: boolean;
-  keyCode?: number;
-}
-
-/** 键 → 意图。组合期整组让路（含没有输入框的菜单）；带 ⇧ ⌘ ⌥ 的同名键不消费。
- *  Esc 不在这里：它走 escapeRouter 的同一份准入（与 ⌃G 同一层栈）。⌃G 在这里是 "close"。 */
-export function linkMenuIntent(event: KeyEventLike): LinkMenuIntent | null {
-  if (isImeKeydown({ isComposing: event.isComposing, keyCode: event.keyCode })) return null;
-  const token = keyToken(event);
-  switch (token) {
-    case "ArrowDown":
-    case "Ctrl-N":
-      return "next";
-    case "ArrowUp":
-    case "Ctrl-P":
-      return "prev";
-    case "Enter":
-      return "accept";
-    case "Ctrl-G":
-      return "close";
-    case "Tab":
-    case "Shift-Tab":
-      return "tab";
-    default:
-      return null;
-  }
-}
-
-/** 游标移动：到端钳制、不环绕；空列表返回 -1。 */
-export function moveCursor(count: number, current: number, delta: 1 | -1): number {
-  if (count <= 0) return -1;
-  return Math.min(count - 1, Math.max(0, current + delta));
-}
 
 /** 放置：锚点之下、左缘对齐；下方放不下翻到上方；整体钳制在 bounds 内。 */
 export function placeLinkMenu(
@@ -269,13 +224,21 @@ class LinkMenu implements LinkMenuHandle {
       return { el, run: row.run };
     });
 
-    menu.addEventListener("keydown", (event) => this.onKeydown(event));
-    menu.addEventListener("focusout", (event) => {
-      const next = event.relatedTarget;
-      // 只在焦点确实移到菜单**之外的节点**时被动关闭；relatedTarget 为空（点在不可聚焦处 / 窗口失活）
-      // 交给 document mousedown 兜底，不在这里猜。
-      if (next instanceof Node && !menu.contains(next)) this.close(false);
+    bindPopupNav(menu, {
+      count: () => this.items.length,
+      cursor: () => this.cursor,
+      setCursor: (index) => this.setCursor(index, true),
+      accept: (index) => this.items[index]?.run(),
+      // Tab 与 Esc / ⌃G 同为主动关闭：焦点回发起处（链接菜单 requirement），默认焦点遍历不再走。
+      extra: (_event, token) => {
+        if (token !== "Tab" && token !== "Shift-Tab") return false;
+        this.close(true);
+        return true;
+      },
     });
+    // 焦点确实移到菜单**之外的节点**时被动关闭且不抢焦点；relatedTarget 为空（点在不可聚焦处 / 窗口失活）
+    // 交给 document mousedown 兜底，不在这里猜。
+    bindFocusLeave(menu, () => this.close(false));
 
     menu.style.left = "0px";
     menu.style.top = "0px";
@@ -326,30 +289,6 @@ class LinkMenu implements LinkMenuHandle {
     this.cursor = index;
     this.items.forEach((item, i) => item.el.classList.toggle("is-current", i === index));
     if (focus) this.items[index].el.focus({ preventScroll: true });
-  }
-
-  private onKeydown(event: KeyboardEvent): void {
-    // Esc 归共享准入（escapeRouter：无修饰、组合期让路、只关栈顶）；关闭实现是登记时的 close(true)。
-    if (escapeRouter.handle(event)) return;
-    const intent = linkMenuIntent(event);
-    if (intent === null) return;
-    switch (intent) {
-      case "next":
-      case "prev": {
-        const next = moveCursor(this.items.length, this.cursor, intent === "next" ? 1 : -1);
-        this.setCursor(next, true);
-        break;
-      }
-      case "accept":
-        this.items[this.cursor]?.run();
-        break;
-      case "close":
-      case "tab":
-        // Tab 与 Esc / ⌃G 同为主动关闭：焦点回发起处（链接菜单 requirement），默认焦点遍历不再走。
-        this.close(true);
-        break;
-    }
-    event.preventDefault();
   }
 }
 

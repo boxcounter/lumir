@@ -5,6 +5,10 @@
 > Quick Open / TOC / Vault 切换器按本合同的转移与不变量分阶段接入，接入前各自的 living spec 仍是
 > 行为真源。
 >
+> **导航键、关闭与焦点**（↑↓ ≡ ⌃N/⌃P 的共用实现、Esc ≡ ⌃G、持焦与归还、组合期让路、浮层登记表）见
+> `openspec/specs/keymap-commands/spec.md` 的「浮层的统一导航合同」，实现在 `src/popup-nav.ts`、登记表在
+> `src/popup-registry.ts`；本文只管游标转移与不变量，两处不各说各的。
+>
 > 本文只固定**转移语义与不变量**，不固定各表面的初态策略、空态策略与视觉呈现——那些按任务不同，
 > 登记在各表面自己的 spec 里。来源：Alex 2026-11-25 对 Skill / wikilink 两个选择器缺陷的裁决
 > （「选择器按推荐」），以及 [渲染/交互缺陷合同先行规则](../process/rendering-defect-contract-first.md)。
@@ -146,7 +150,8 @@ MUST NOT 为了「统一」强行改成一种：
 
 ↑ / ↓ 与 ⌃N / ⌃P 在候选打开且非组合期时 SHALL 产生相同的下一项 / 上一项状态；到端停住、不环绕。
 被消费的键 MUST `preventDefault`，且 MUST NOT 改变文档、caret 或产生撤销步；未消费的键 MUST NOT
-被吞。修饰组合（Shift / Meta / Alt）与扩选语义按各表面 spec 保留。
+被吞。修饰组合（Shift / Meta / Alt）与扩选语义按各表面 spec 保留。键位识别与游标移动的**唯一实现**是
+`src/popup-nav.ts` 的 `popupNavIntent` / `moveCursor`（统一导航合同，登记表单测强制引用），本条只固定语义。
 
 ### C8 — 打开与关闭不改变阅读位置
 

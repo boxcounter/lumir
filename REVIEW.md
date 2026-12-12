@@ -32,6 +32,7 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 症状：`/PAUSE-PROBE[\s\S]*$/m` 在探测串位于文档中部时同样 PASS；`AXTextArea[\s\S]*?\(focused\)` 在 `(focused)` 落于其后的节点（冲突 toast 的按钮）上照样匹配。
 - 根因：判据没有区分度——「看着更强、其实等价于子串」。
 - 证据：提交 `90ea069`；`scripts/acceptance/README.md` 的「匹配值」段（正则一律带 `m` flag 的三处边界）；2026-11-27 场景 881 两跑——r1 的 `ax: { not: "JUMP-TARGET-39" }` 在 49 行 fixture 上恒红（整篇都渲染进 `AXTextArea.value`，含第 39 行），跳转后的「标记出现」又恒绿；r4 换 160 行 fixture 实测 `AXTextArea.value` 只含**渲染窗口**（到第 53 行，解码后 215 字符）——远距行因此可判「是否滚进窗口」，但 `*Since` 跨滚动不可用。落点改为「目标行进入窗口 + 再开 goto-line 读预填行号」（场景 56 的手法；证据 `.local/acceptance/2026-11-27-ux-goal{,-r4}/881-text-input-select-all-nov26/`）。真机 2026-11-27 场景 882：撤回后原文只应出现在 composer，`node: { role: AXStaticText, name: "q882-WITHDRAW", present: false }` 却命中了 CodeMirror 在 `AXTextArea` 下的同文本子节点——同一串文字在正文里也有，负向断言恒红（面板实际已重建，transcript 只剩空态提示）；修法是 `node` 断言忽略 `AXTextArea` 的后代 `AXStaticText`（`lib/ax.mjs` 的 `hasEditorAncestor`）。
+- 证据（2026-12-12，change add-activatable-registry-gate-dec11 的变异实验）：表格全屏「去掉委托监听」的第一次实验把事件名改成不匹配 `Event` 类型的字符串，tsc 报错、`pnpm build` 失败，`vite preview` 照旧服务旧 `dist`，普查跑在**未变异的产物**上得到「绿」；读数作废、用可编译的变异重做才红（独立评审 r1 核实）。防线落成脚本 `scripts/visual/mutation-check.sh`：构建失败即中止，并打印变异前 / 后 / 恢复后的主包哈希（变异后必须不同于变异前）；以后任何「变异实验」一律走它，不手写 sed + build。
 - 防线：下次写断言时，先造一个**必须让它 FAIL 的输入**（探测串放错位置、标记挪到别的节点）实测一次，确认它红了再提交；落点类断言用 `ax: { focused: … }` 解析形态，不用跨节点正则。判「某串不在场」时先确认它不会出现在编辑器内部文本里（`AXTextArea` 的 value / 子节点），编辑器内容一律按 `AXTextArea` 的 value 判。**判据要跑在真实数据形态上，不是断言生成代码的文本形状**（2026-12-07 现场，见本条证据末段）。
 - 证据（2026-12-07，change harness-agnostic-driver-dec06 的 DSH 驱动）：`type_text` 的落地自验第一版用 `Array.prototype.find` 取「文档序第一个带 `focused` 的行」当目标，而能力侧把**整条焦点链**（祖先 + 叶子）都标 `focused`——单测只断言了生成代码里含 `focused` 字样与 `before/after` 结构（文本形状），**没有把判据跑在真实树形态上**，于是放走一条 P1：无 index / 无坐标形态恒取到最外层祖先（`AXScrollArea`，那行没有 value ⇒ 回退整行余串 ⇒ 恒判未落地），评审用夹具复算 `landed=False`（文本其实落地了）。同族第二条：单测里的「反向必红」只断言 `String.replace` 生效了（`assert.notEqual(without, code)`），没有把**同一条判据**在变异体上重跑——等于没有反向必红。修法：判据本体抽成纯函数（`scripts/acceptance/drivers/dsh/landing.mjs`），程序用 `toString()` 嵌同一份源码，单测直接跑行为（`FOCUS_CHAIN_TREE` 改 value ⇒ landed；不改 ⇒ 未落地；无关节点 value 变 ⇒ 仍判未落地）；反向必红一律写成「变异体上同一条判据判假」。
 
@@ -73,6 +74,7 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 症状：frontmatter 行数上限 `src/preview/wikilinks.ts:19` 是 200、`src/preview/frontmatter.ts:19` 是 512；`src/editor.ts:878` 与 `src/preview/code.ts:46` 各有一份着色语言表（后者注释自认「与 editor.ts 同批」）；扩展名集合也漂过（`e33e10b` 收敛过一次）。跨层同理（M368，2026-10-07）：harness live 的 `done` 事件成功时 summary 是固定哨兵串「成功」，前端据此判成功 / 失败，而 M367 已把 `panel_summary` 的形状落进持久化路径（成功 = 参数摘要 / 失败 = 状态·错误码）——同一条成功语义被两端各判一次，改动只落到一处即静默改判。
 - 根因：没有单一来源，跨文件（或跨进程）一致性没有门禁。
 - 证据：上列 file:line（本仓现值）；提交 `e33e10b`；M368 的跨层现场，finding `.tower/comms/findings/20261007-tower-improve-live-tool-done-panel-summary.md`（落点 `src-tauri/src/harness/turn.rs` 与 `src/harness-panel.ts` 的 tool 行渲染）。
+- 证据（2026-12-11～12，change propose-popup-nav-contract-dec11）：浮层的游标移动与 ⌃N/⌃P 识别在 8 个模块里各写一份（quick-open / tabs / tree-menu / toc / vault-switcher / bindings-panel / skill-menu / link-suggest），口径恰好一致只是巧合；`⌃G` 关闭只有 4 处、其余 14 个浮层缺失，标签 / 文件树菜单没有组合期守卫，Skill 候选的守卫只看 `isComposing`。收口：`src/popup-nav.ts` 唯一实现 + `src/popup-registry.ts` 登记表 + `tests/unit/popup-nav-registry.test.ts` 双向对账（持焦列表类 / 候选类模块必须引用 helper、不得手写 `Ctrl-N` / `Ctrl-P`）。
 - 防线：下次改「语言 / 扩展名 / 上限」这类表时先 `rg` 全仓确认是否已有同类表，只改一处就不算完成；发现存量两份时写进 `docs/backlog.md` 收口，不要就地再抄一份。跨层 / 跨进程传递的语义同理（成功与否、摘要文本这类）：只应有一处产出——事件直接携带终态字段，不要让两端各判一次，也不要把「判成功」这件事建立在另一个模块的字符串字面上。
 
 **9. 值或开关声明了却没有消费者**
@@ -92,6 +94,12 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 根因：现状断言的取证面太窄——只读了 requirement 里的**一句话**（恰好是 M433 没同步改到的那句），没读全条、也没 grep 最新 change 核对；同时 change 改设定时只落了**新增**表述，旧句与旧注释没同步清扫，living spec 里新旧并存，给「读到旧句」留了入口。
 - 证据：worker-m445 把已过时「一个 vault 一个会话」当现状引用一事（`.tower/comms/` 该 mission 的起草依据，`.tower/**` 不入 git）；`openspec/specs/harness/spec.md` 会话边界 requirement 新旧表述并存（M448 一并改准）；三处旧注释 `src-tauri/src/harness.rs:5` / `src-tauri/src/harness/events.rs:14` / `src-tauri/src/harness/permission_cache.rs:47`；设定变更的事实源是 M433（change `harness-sessions-per-vault`）。
 - 防线：断言「现状是什么」时 MUST 读**整条** requirement（不是其中一句）并 `rg` 最新相关 change 核对设定是否已改；change 改了设定后，MUST `rg` 旧表述（含注释）一并清扫，不留新旧并存——living spec 里一句过时的旧话就是下一次误引用的入口。
+
+**30. 文案改号只改了文案表，调用点仍指向旧编号**
+- 症状：两个在途分支各自新增文案、撞上同一个新编号；归档合并时把一侧机械改号（`D1156` → `D1169`），`src/copy-data.ts` 与 `文案-Copy.md` 都改了，`src/harness-panel.ts` 里图片卡 × 钮读屏名的 `t("D1156")` 没跟着改。旧编号在 master 上属于另一条文案（表格 ⇧→ 绑定来由），于是读屏名静默变成一句无关的话；编号本身存在，类型检查和「键存在」类校验都不报错。
+- 根因：改号被当成文案表内部的事，没有把「引用这个编号的所有代码」纳入同一次改动；编号只是间接寻址，调用点与文案之间没有语义校验。
+- 证据：热修提交 `1551bf33`（`src/harness-panel.ts` 两行）；由 `impl-eink-error-markers-dec11` 的门禁发现（`m454-composer-image-mention.spec.ts:139` 判红）；Alex 2026-12-12「采纳，请你安排。」。
+- 防线：改任何文案编号（含合并时为避撞号而改）MUST 在同一提交里 `rg '"<旧编号>"' src tests` 找出全部调用点，逐个改到新编号并读一遍上下文确认显示的意思没变；改完再 `rg` 一次旧编号，src 里只允许剩零处。合并前若发现两侧撞号，优先让**新增一侧**换号（调用点少、都在本分支），不要改 master 上已有的那条。
 
 ## 四、真机与并行环境
 

@@ -43,7 +43,8 @@ import type { OverlayCloseReason, OverlayState, OverlaySurface } from "./overlay
 import { mirrorThemeScope } from "./overlay-scope";
 import { isImeKeydown } from "./ime-keys";
 import { LINK_MENU_CLASS } from "./link-menu";
-import { CLICK_JITTER_PX } from "./pointer-gesture";
+import { elementClickOutcome, elementKeyOutcome, elementPressOf, elementReleaseOf } from "./pointer-gesture";
+import type { ElementPress } from "./pointer-gesture";
 
 /** 快照里「可激活元素」的标记属性（遮罩根上的委托监听、Tab 循环、普查断言共用同一份字面量）。
  *  值是元素类别（`link` / `image`），由装配方在克隆时写入；克隆里 MUST NOT 挂任何监听。 */
@@ -57,8 +58,8 @@ export function markActivatable(el: HTMLElement, kind: string): void {
   el.tabIndex = 0;
 }
 
-/** 快照里的手势：普通点击 / `Enter` = primary，⌘-点击 / `⌘⏎` = direct。 */
-export type SnapshotGesture = "primary" | "direct";
+/** 快照里的手势：普通点击 / Enter = primary，⌘-点击 / ⌘⏎ = direct，⌥⏎ = alt（只有 ↗︎ 类弹链接菜单，其余类别不消费）。 */
+export type SnapshotGesture = "primary" | "direct" | "alt";
 
 /** 遮罩给激活实现的服务（装配方不查遮罩 DOM）。 */
 export interface SnapshotHost {
@@ -627,14 +628,18 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
         selectAllOf(snapshot);
         return;
       }
-      // 快照里的可激活元素（ADR 0010 第 4 条）：焦点所在时 Enter = 普通点击、⌘⏎ = ⌘-点击；组合期的 Enter
-      // 归输入法（isImeKeydown）。preventDefault 同时挡掉 <button> 克隆的原生 Enter 激活（否则同一次
-      // 按键激活两次）与窗口级分发器。
-      if ((token === "Enter" || token === "Cmd-Enter") && !isImeKeydown(event)) {
+      // 快照里的可激活元素（ADR 0010 第 4 条）：焦点所在时 Enter = 普通点击、⌘⏎ = ⌘-点击、⌥⏎ = 链接菜单命令
+      //（只有 ↗︎ 类弹链接菜单，其余类别不消费）；组合期的 Enter 归输入法（isImeKeydown）。判据与其余只读面共用
+      //（src/pointer-gesture.ts）。任何 Enter 变体都 preventDefault：同时挡掉 <button> 克隆的原生 Enter 激活
+      //（否则同一次按键激活两次）与窗口级分发器；⌃⏎ / ⇧⏎ 因此既不激活也不落到遮罩的其他按键处理。
+      if (event.key === "Enter" && !isImeKeydown(event)) {
         const actEl = actElementOf(event.target);
         if (actEl !== null) {
           event.preventDefault();
-          dispatchActivation(actEl, token === "Cmd-Enter" ? "direct" : "primary");
+          const outcome = elementKeyOutcome(event);
+          if (outcome === "plain") dispatchActivation(actEl, "primary");
+          else if (outcome === "cmd") dispatchActivation(actEl, "direct");
+          else if (outcome === "alt") dispatchActivation(actEl, "alt");
           return;
         }
       }
@@ -659,13 +664,13 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
     // 选区判据只认**本次按下期间新产生**的选区：mousedown 时记下快照里原本有没有非折叠选区——WebKit 在
     // 拖选之后的下一次原地点击里，click 时刻选区仍未折叠（chromium 已折叠），不区分就会让那次点击无反应。
     // 键盘合成的 click（Space 激活 <button> 克隆，detail = 0，坐标 0,0）没有按下记录，不适用位移 / 选区判据。
-    let pressAt: { x: number; y: number; hadSelection: boolean } | null = null;
+    let pressAt: (ElementPress & { hadSelection: boolean }) | null = null;
     const selectionInSnapshot = (): boolean => {
       const selection = window.getSelection();
       return selection !== null && !selection.isCollapsed && snapshot.contains(selection.anchorNode);
     };
     overlay.addEventListener("mousedown", (event) => {
-      pressAt = { x: event.clientX, y: event.clientY, hadSelection: selectionInSnapshot() };
+      pressAt = { ...elementPressOf(event), hadSelection: selectionInSnapshot() };
     });
     overlay.addEventListener("click", (event) => {
       // 每次 click 都结束上一次按下记录（点空白处也清，不让它残留到之后的键盘合成 click）。
@@ -675,12 +680,11 @@ export function createTableFullscreen(options: TableFullscreenOptions): TableFul
       if (actEl === null) return;
       // 一律拦下默认行为：克隆里若还有可导航的元素（<a href>）也不得让 webview 导航。
       event.preventDefault();
-      if (event.ctrlKey || event.shiftKey || event.altKey) return;
-      if (event.detail !== 0) {
-        if (start !== null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_JITTER_PX) return;
-        if (selectionInSnapshot() && !(start?.hadSelection ?? false)) return;
-      }
-      dispatchActivation(actEl, event.metaKey ? "direct" : "primary");
+      // 修饰键 / 位移判据与其余只读面元素共用（src/pointer-gesture.ts）；「非折叠选区」判据是快照面特有的，仍留在这里。
+      const outcome = elementClickOutcome(start, elementReleaseOf(event));
+      if (outcome === "ignore") return;
+      if (event.detail !== 0 && selectionInSnapshot() && !(start?.hadSelection ?? false)) return;
+      dispatchActivation(actEl, outcome === "cmd" ? "direct" : "primary");
     });
     function actElementOf(target: EventTarget | null): HTMLElement | null {
       const el = target instanceof Element ? target.closest<HTMLElement>(SNAPSHOT_ACT_SELECTOR) : null;
