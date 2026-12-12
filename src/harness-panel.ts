@@ -172,7 +172,8 @@ import type { ImeKeyGate } from "./ime-keys";
 import type { LinkMenuHandle } from "./link-menu";
 import { markActivatable } from "./table-fullscreen";
 import type { SnapshotActivation, SnapshotGesture, SnapshotHost } from "./table-fullscreen";
-import { CLICK_JITTER_PX } from "./pointer-gesture";
+import { elementClickOutcome, elementKeyOutcome, elementPressOf, elementReleaseOf } from "./pointer-gesture";
+import type { ElementPress } from "./pointer-gesture";
 import type { SkillMenuState } from "./skill-menu";
 import { skillCatalogRefreshEffect, skillChips } from "./skill-chips";
 import type { SkillSummary } from "./bindings/SkillSummary";
@@ -2269,21 +2270,29 @@ function createPathLinkEl(
   // REVIEW.md「标题栏 preventDefault」条的同族纪律：容器级 mousedown preventDefault 曾静默
   // 打断窗口拖拽）。`click` 与 Enter 两条激活路径保持不变。
   pathLinkActivators.set(el, activate);
-  el.addEventListener("mousedown", (event) => event.preventDefault());
+  // 按下记录只存坐标（位移判据用）；preventDefault 保持元素级（见上）。
+  let press: ElementPress | null = null;
+  el.addEventListener("mousedown", (event) => {
+    press = elementPressOf(event);
+    event.preventDefault();
+  });
   el.addEventListener("click", (event) => {
     event.preventDefault();
-    // ⌃-点击让回系统次级点击，不激活（ADR 0010 第 2 条手势表）。
-    if (event.ctrlKey) return;
+    const start = press;
+    press = null;
+    // 修饰键 / 位移 / 非主键 / 键盘合成 click 一律走共用判据（src/pointer-gesture.ts）：⌃-点击让回系统次级点击、
+    // ⇧ / ⌥-点击与元素内拖拽让回原生选区，MUST NOT 激活；路径链接没有菜单，⌘-点击与普通点击同结果。
+    if (elementClickOutcome(start, elementReleaseOf(event)) === "ignore") return;
     activate();
   });
   el.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
-    // 无修饰 Enter 与 ⌘⏎ 激活（路径链接没有菜单，⌘ 与普通同结果）；⌥⏎ / ⌃⏎ / ⇧⏎ 不打开文件——
-    // 路径链接不是 ↗︎ 类，⌥⏎ 不消费；这里仍 preventDefault，免得 <button> 的原生 Enter 激活
-    // 把它变成一次点击，也让窗口级分发器让路（它的 link.actions 只认编辑器光标）。
+    // 无修饰 Enter 与 ⌘⏎ 激活；⌥⏎ / ⌃⏎ / ⇧⏎ 不打开文件——路径链接不是 ↗︎ 类，⌥⏎ 不消费。
+    // 一律 preventDefault：免得 <button> 的原生 Enter 激活把带修饰的按键变成一次点击，也让窗口级分发器让路
+    // （它的 link.actions 只认编辑器光标）。
     event.preventDefault();
-    if (event.altKey || event.ctrlKey || event.shiftKey) return;
-    activate();
+    const outcome = elementKeyOutcome(event);
+    if (outcome === "plain" || outcome === "cmd") activate();
   });
   return el;
 }
@@ -2335,29 +2344,30 @@ function createLinkEl(href: string): HTMLAnchorElement {
   // 手势表（activatable-elements「主动作与手势表」）：普通点击 / Enter / ⌥⏎ 弹链接菜单（无编辑项），
   // ⌘-点击 / ⌘⏎ 直达既有外链打开命令，⌃-点击显式让开，⇧ / ⌥-点击与拖拽不激活。
   // 抬起（click）时判定；按下只记位置——拖选文字也会派发 click，位移超过点击抖动即视为拖拽。
-  let press: { x: number; y: number } | null = null;
+  let press: ElementPress | null = null;
   el.addEventListener("mousedown", (event) => {
-    press = { x: event.clientX, y: event.clientY };
+    press = elementPressOf(event);
   });
   el.addEventListener("click", (event) => {
     // 浏览器默认导航一律拦下（href 只作展示与 title）；⌃-点击同样拦——不依赖浏览器是否为它派发 click。
     event.preventDefault();
     const start = press;
     press = null;
-    if (href === "" || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (start !== null && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_JITTER_PX) return;
-    if (event.metaKey) openLinkDirect(href);
-    else openLinkMenu(el, href);
+    if (href === "") return;
+    // 修饰键 / 位移判据与其余只读面元素共用同一份（src/pointer-gesture.ts）。
+    const outcome = elementClickOutcome(start, elementReleaseOf(event));
+    if (outcome === "cmd") openLinkDirect(href);
+    else if (outcome === "plain") openLinkMenu(el, href);
   });
   el.addEventListener("keydown", (event) => {
-    if (isImeKeydown(event) || event.ctrlKey || event.shiftKey || href === "") return;
-    if (event.key !== "Enter") return;
+    if (isImeKeydown(event) || href === "") return;
     // Enter = 普通点击，⌥⏎ = link.actions（同一个菜单），⌘⏎ = ⌘-点击。preventDefault 同时让
     // 窗口级键位分发器让路（其 link.follow / link.actions 只认编辑器光标，不该在这里再触发一次）。
-    if (event.metaKey && !event.altKey) {
+    const outcome = elementKeyOutcome(event);
+    if (outcome === "cmd") {
       event.preventDefault();
       openLinkDirect(href);
-    } else if (!event.metaKey) {
+    } else if (outcome === "plain" || outcome === "alt") {
       event.preventDefault();
       openLinkMenu(el, href);
     }
@@ -2394,6 +2404,8 @@ const harnessSnapshotActivation: SnapshotActivation = {
   activate(el: HTMLElement, gesture: SnapshotGesture, host: SnapshotHost) {
     const activate = snapshotPathActivators.get(el);
     if (activate !== undefined) {
+      // 路径链接不是 ↗︎ 类：⌥⏎ 不消费（遮罩保持原样）。
+      if (gesture === "alt") return;
       host.close();
       activate();
       return;
@@ -5736,11 +5748,27 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     );
     // 不抢 composer 选区 / CM 焦点（与卡级 mousedown 同一条事件处置；design §2.3）；原生 button
     // 的 Enter / Space 仍走同一条 click 路径。
-    thumb.addEventListener("mousedown", (event) => event.preventDefault());
+    let thumbPress: ElementPress | null = null;
+    thumb.addEventListener("mousedown", (event) => {
+      thumbPress = elementPressOf(event);
+      event.preventDefault();
+    });
+    const openThumb = (): void => openImageFromThumb(card.name, thumb.getAttribute("aria-label") ?? "Image", thumb);
     thumb.addEventListener("click", (event) => {
       event.stopPropagation();
-      const alt = thumb.getAttribute("aria-label") ?? "Image";
-      openImageFromThumb(card.name, alt, thumb);
+      const start = thumbPress;
+      thumbPress = null;
+      // 共用判据（src/pointer-gesture.ts）：元素内拖拽、⌃ / ⇧ / ⌥-点击不放大，⌘-点击与普通点击同结果。
+      if (elementClickOutcome(start, elementReleaseOf(event)) === "ignore") return;
+      openThumb();
+    });
+    // Enter 显式接管（不依赖原生 button 的 Enter 是否合成 click、合成的 click 带不带修饰位——两个引擎不同）：
+    // Enter 与 ⌘⏎ 放大，⌥⏎ / ⌃⏎ / ⇧⏎ 不放大；Space 保持原生（keyup 合成 click，修饰键由 click 判据挡）。
+    thumb.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const outcome = elementKeyOutcome(event);
+      if (outcome === "plain" || outcome === "cmd") openThumb();
     });
     if (ordinal !== null) thumb.append(createImageOrdinalBadge(ordinal));
     const source = document.createElement("div");
@@ -5821,6 +5849,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const quoteCard: QuoteCard | null = msgCard ? null : card;
     const sourceText = msgCard ? messageQuoteSourceText(card) : cardSourceText(card);
     const jump = (): void => (msgCard ? jumpToMessageQuote(card) : quoteJumpHandler?.(card));
+    // 点击激活走共用判据（src/pointer-gesture.ts）：卡内拖拽（含在摘录文字上拖选）、⌃ / ⇧ / ⌥-点击不跳回，
+    // ⌘-点击与普通点击同结果。按下记录只存坐标，composer 与 transcript 两态各自在 mousedown 上写。
+    let cardPress: ElementPress | null = null;
+    const guardedJump = (event: MouseEvent): void => {
+      const start = cardPress;
+      cardPress = null;
+      if (elementClickOutcome(start, elementReleaseOf(event)) === "ignore") return;
+      jump();
+    };
     const el = document.createElement("div");
     el.className = msgCard ? "lumir-hp-qcard lumir-hp-msgquote" : "lumir-hp-qcard";
     cardData.set(el, card);
@@ -5868,7 +5905,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       // 卡片点击（× 除外）= 跳回来源（quote 走 QC3 注册的编辑器处理器、msgquote 走 transcript
       // 定位）；mousedown 拦下是为不让区外卡片抢走 CM 选区/焦点（面板内元素，
       // 无标题栏拖拽问题——REVIEW.md 「标题栏 preventDefault」条只约束标题栏容器）。
-      el.addEventListener("mousedown", (event) => event.preventDefault());
+      el.addEventListener("mousedown", (event) => {
+        cardPress = elementPressOf(event);
+        event.preventDefault();
+      });
       remove.addEventListener("mousedown", (event) => event.stopPropagation());
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -5877,19 +5917,23 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         removeAttachmentAt(id);
         composerView.focus();
       });
-      el.addEventListener("click", jump);
+      el.addEventListener("click", guardedJump);
     } else {
       // transcript：同构呈现，无 ×；整块是跳回入口（键盘可达）。可访问名取可见的整行
       // （出处 + 派生读数）：读数也是人侧要听到的信息，不因 aria-label 覆盖而丢。
       el.setAttribute("role", "button");
       el.tabIndex = 0;
       el.setAttribute("aria-label", `${t(msgCard ? "D444" : "D374")}: ${source.textContent ?? sourceText}`);
-      el.addEventListener("click", jump);
+      el.addEventListener("mousedown", (event) => {
+        cardPress = elementPressOf(event);
+      });
+      el.addEventListener("click", guardedJump);
       el.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          jump();
-        }
+        // 无修饰 Enter / Space 与 ⌘⏎ 跳回；⌥⏎ / ⌃⏎ / ⇧⏎ 不跳回（共用键盘判据）。Enter 一律 preventDefault，
+        // 让窗口级键位分发器让路（它的 link.actions 只认编辑器光标）。
+        if (event.key === "Enter" || event.key === " ") event.preventDefault();
+        const outcome = elementKeyOutcome(event, { space: true });
+        if (outcome === "plain" || outcome === "cmd") jump();
       });
     }
     return el;

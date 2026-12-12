@@ -777,7 +777,9 @@
    MUST 写显式值 `default`，不能写 `auto`：`auto` 由引擎按「指针压在链接上且不可编辑」选形状，
    带 href 的 <a> 在两个引擎里仍给手形（评审 r1 P2-1）；计算值就是显式值，断言才有区分度。 */
 :root[data-mod-ctrl] .lumir-hp-link,
-:root[data-mod-ctrl] .lumir-hp-pathlink {
+:root[data-mod-ctrl] .lumir-hp-pathlink,
+:root[data-mod-ctrl] .lumir-hp-qc-thumb[data-thumb-url],
+:root[data-mod-ctrl] .lumir-hp-qcard:not(.lumir-hp-imgcard) {
   cursor: default;
 }
 /* 只读面的键盘焦点环（change align-link-activation-dec11）：既有 focus-visible 口径

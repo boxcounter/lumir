@@ -249,6 +249,14 @@ function entryProblems(registry: readonly RegistryEntry[], pointerExists: (point
         errors.push(tag + "：" + gesture + " 声明「" + entry.gestures[gesture] + "」会动作，但 hover(" + state + ") 声明没有手形——可点却没有承诺");
       }
     }
+    // 手势表一致性（ADR 0010 第 3 条）：⌃-点击与拖拽让回系统 / 原生选区，MUST NOT 激活；⌥⏎ 只对 ↗︎ 类（值为弹出链接菜单）有定义，
+    // 其余类别不消费。登记不得把违反手势表的实况声明为合规——产品与声明不符时改产品，不改声明（fix-activatable-deviations-dec12）。
+    for (const gesture of ["ctrlClick", "drag"] as const) {
+      if (entry.gestures[gesture] !== "不激活") errors.push(tag + "：" + gesture + " 声明「" + entry.gestures[gesture] + "」，违反手势表（MUST 为「不激活」）");
+    }
+    if (entry.gestures.altEnter !== "不激活" && entry.gestures.altEnter !== "弹出链接菜单") {
+      errors.push(tag + "：altEnter 声明「" + entry.gestures.altEnter + "」，违反手势表（只有 ↗︎ 类的链接菜单，其余 MUST 为「不激活」）");
+    }
     const shouldHaveRules = entry.hover.plain !== "非手形" || entry.hover.cmd !== "非手形";
     if (shouldHaveRules && entry.cursorRules.length === 0) errors.push(tag + "：声明了手形但 cursorRules 为空（给手形的样式规则没有登记）");
     if (!shouldHaveRules && entry.cursorRules.length > 0) errors.push(tag + "：声明无手形，却登记了 cursorRules " + entry.cursorRules.join(", "));
@@ -416,4 +424,18 @@ test("反向输入：脚本直接写 cursor → 旁路判红", () => {
   assert.equal(inlineCursorWrites('el.style.cursor = "pointer";', "src/probe.ts").length, 1, "style.cursor 赋值没有判红");
   assert.equal(inlineCursorWrites('el.style.setProperty("cursor", "zoom-in");', "src/probe.ts").length, 1, "setProperty 写 cursor 没有判红");
   assert.equal(inlineCursorWrites("const cursor = 1; foo.cursor = 2;", "src/probe.ts").length, 0, "无关的 cursor 标识符被误判");
+});
+
+test("反向输入：手势表一致性——⌃-点击 / 拖拽声明为会动作、非 ↗︎ 类的 ⌥⏎ 声明为会动作 → 判红", () => {
+  const base = sampleElement();
+  for (const gesture of ["ctrlClick", "drag"] as const) {
+    const bad = sampleElement({ gestures: { ...base.gestures, [gesture]: "跳回" } });
+    const errors = entryProblems(fullRegistryWith([bad]), realPointerExists);
+    assert.ok(errors.some((e) => e.includes(gesture) && e.includes("违反手势表")), gesture + " 声明为跳回没有判红");
+  }
+  const altBad = sampleElement({ gestures: { ...base.gestures, altEnter: "查看" } });
+  assert.ok(entryProblems(fullRegistryWith([altBad]), realPointerExists).some((e) => e.includes("altEnter") && e.includes("违反手势表")), "非 ↗︎ 类的 ⌥⏎ 声明为查看没有判红");
+  // ↗︎ 类的 ⌥⏎ 声明为链接菜单是合规的，不得误红。
+  const altOk = sampleElement({ gestures: { ...base.gestures, altEnter: "弹出链接菜单" } });
+  assert.ok(!entryProblems(fullRegistryWith([altOk]), realPointerExists).some((e) => e.includes("违反手势表")), "↗︎ 类的 ⌥⏎ 弹链接菜单被误判");
 });

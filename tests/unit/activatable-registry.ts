@@ -224,9 +224,6 @@ const READONLY_OUT: Record<Gesture, Outcome> = {
   altEnter: "弹出链接菜单",
 };
 
-/** 快照里的 ↗︎ 类：Enter = 普通点击（菜单），⌘⏎ = ⌘-点击（直达）；⌥⏎ 不消费（快照没有 link.actions 入口）。 */
-const SNAPSHOT_OUT: Record<Gesture, Outcome> = { ...READONLY_OUT, altEnter: "不激活" };
-
 const SNAPSHOT_ANCHOR: Record<Gesture, Outcome> = {
   ...INERT,
   click: "提示",
@@ -409,7 +406,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     selector: ".cm-lp-link",
     probeText: "外链",
     cursorRules: [".cm-lp-link"],
-    gestures: SNAPSHOT_OUT,
+    gestures: READONLY_OUT,
     hover: HAND,
     editFirst: false,
     tests: [T.snapshot, T.census],
@@ -422,7 +419,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     selector: ".cm-lp-link",
     probeText: "手册",
     cursorRules: [".cm-lp-link"],
-    gestures: SNAPSHOT_OUT,
+    gestures: READONLY_OUT,
     hover: HAND,
     editFirst: false,
     tests: [T.snapshot, T.census],
@@ -481,7 +478,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     probeText: "notes/other.md",
     probeExact: true,
     cursorRules: [".lumir-hp-pathlink"],
-    gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签", drag: "已开切到否则新标签" },
+    gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签" },
     hover: HAND,
     editFirst: false,
     tests: [T.pathLink, "tests/visual/scenes/m632-path-line-range-link.spec.ts", T.census],
@@ -495,7 +492,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     probeText: "notes/",
     probeExact: true,
     cursorRules: [".lumir-hp-pathlink"],
-    gestures: { ...INERT, click: "文件树定位", cmdClick: "文件树定位", cmdEnter: "文件树定位", enter: "文件树定位", drag: "文件树定位" },
+    gestures: { ...INERT, click: "文件树定位", cmdClick: "文件树定位", cmdEnter: "文件树定位", enter: "文件树定位" },
     hover: HAND,
     editFirst: false,
     tests: [T.pathLink, T.census],
@@ -510,7 +507,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     probeText: "notes/other.md",
     probeExact: true,
     cursorRules: [".lumir-hp-pathlink"],
-    gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签", drag: "已开切到否则新标签" },
+    gestures: { ...INERT, click: "已开切到否则新标签", cmdClick: "已开切到否则新标签", cmdEnter: "已开切到否则新标签", enter: "已开切到否则新标签" },
     hover: HAND,
     editFirst: false,
     tests: [T.pathLink, T.census],
@@ -523,11 +520,11 @@ export const REGISTRY: readonly RegistryEntry[] = [
     element: "已加载的缩略图",
     selector: ".lumir-hp-qc-thumb[data-thumb-url]",
     cursorRules: [".lumir-hp-qc-thumb[data-thumb-url]"],
-    gestures: { ...INERT, click: "查看", cmdClick: "查看", enter: "查看", ctrlClick: "查看", drag: "查看" },
-    hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "zoom-in" },
+    gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看", enter: "查看" },
+    hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
     editFirst: false,
     tests: [T.imageCard, "tests/visual/scenes/m440-harness-image-card.spec.ts", T.census],
-    note: "没有可编辑落点的面，单击即放大；⌘ 与普通同结果（规格未定义修饰键差异）",
+    note: "没有可编辑落点的面，单击即放大；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、元素内拖拽不放大，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
   },
   // ── harness 块全屏（表格快照） ────────────────────────────────────────────
   {
@@ -536,7 +533,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     element: "快照里的外链",
     selector: "a.lumir-hp-link",
     cursorRules: [".lumir-hp-link"],
-    gestures: SNAPSHOT_OUT,
+    gestures: READONLY_OUT,
     hover: HAND,
     editFirst: false,
     tests: [T.harnessSnapshot, T.census],
@@ -563,10 +560,10 @@ export const REGISTRY: readonly RegistryEntry[] = [
     element: "摘录回指卡片（文件引用）",
     selector: ".lumir-hp-qcard:not(.lumir-hp-imgcard)",
     cursorRules: [".lumir-hp-qcard"],
-    gestures: { ...INERT, click: "跳回", cmdClick: "跳回", cmdEnter: "跳回", enter: "跳回", altEnter: "跳回", ctrlClick: "跳回", drag: "跳回" },
-    hover: { plain: "pointer", cmd: "pointer", ctrl: "pointer" },
+    gestures: { ...INERT, click: "跳回", cmdClick: "跳回", cmdEnter: "跳回", enter: "跳回" },
+    hover: HAND,
     editFirst: false,
     tests: [T.excerpt, T.census],
-    note: "主动作是跳回原文；⌘ 与普通同结果（规格未定义修饰键差异）",
+    note: "主动作是跳回原文；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、卡内拖拽、⌥⏎ 不跳回，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
   },
 ];

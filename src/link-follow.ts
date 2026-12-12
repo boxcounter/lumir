@@ -83,8 +83,8 @@ export interface SnapshotLinkRequest {
   view: EditorView;
   /** 克隆时记下的源文档位置。 */
   pos: number;
-  /** primary = 普通点击 / Enter；direct = ⌘-点击 / ⌘⏎。 */
-  gesture: "primary" | "direct";
+  /** primary = 普通点击 / Enter；direct = ⌘-点击 / ⌘⏎；alt = ⌥⏎（链接菜单命令：只有 ↗︎ 类弹菜单，其余类别不消费）。 */
+  gesture: "primary" | "direct" | "alt";
   /** 被激活的克隆元素：链接菜单的锚点与焦点归还处。 */
   anchorEl: HTMLElement;
   /** 遮罩的可视区（视口坐标）：菜单钳制在其内。 */
@@ -505,6 +505,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     deps.activateView?.(view);
     const target = linkTargetAt(pos, view);
     if (target === null) return false;
+    // ⌥⏎ 只对 ↗︎ 类（外链 / vault 内资产）弹链接菜单，其余类别不消费：先于「应用内跳转先收遮罩」判，遮罩保持原样。
+    if (gesture === "alt" && menuTargetOf(target) === null) return false;
     const internal = target.kind === "wikilink" || target.kind === "note";
     if (internal) request.closeOverlay();
     if (gesture === "direct") {
