@@ -30,4 +30,4 @@
 - [x] 4.4 P3-2：旁路扫描补 `<T>` / `satisfies` / 三元 / `||` / 链式赋值取别名与 `Object.assign` 字符串键、计算键；变异 L–P 判红；范围外写法写进 `design.md`「已知边界」。
 - [x] 4.5 P3：proposal / delta / 注释删去「另一个 pane 的编辑」这一改动来源。
 - [x] 4.6 popup-nav-matrix「quick-open 组合期让路」竞态：单独一个提交（`5f06ca66`）让 quick-open 的 `open()` 等到恰好 1 个 `aria-selected` 项再返回；等待改 130ms 的变异 ×10（两引擎）240/240 全绿（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/09-popup-nav-quickopen-race.log`；修前 130ms 变异 10/10 红为评审 r1 的读数）。第一次整档那条失败归类改为「已归因：测试竞态，已修」。
-- [ ] 4.7 `git merge master` 后 quick + 相关单 spec + 持锁整档 visual 全绿，节点 2 记录更新。
+- [x] 4.7 `git merge master` 后 quick 15/15、相关单 spec 279 passed、持锁整档 visual 17/17 全绿，节点 2 记录已更新。
