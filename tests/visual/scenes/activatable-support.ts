@@ -296,29 +296,54 @@ export const HARNESS_BLOCK_DRIVER = harnessDriver(
   },
 );
 
+export const localStamp = (ts: number): string => {
+  const d = new Date(ts * 1000);
+  const p = (n: number): string => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+};
+
+export const ASSISTANT_TS = NOW_S - 30;
+export const ASSISTANT_TEXT = "收到，这是被摘录的回复。";
+export const IMAGE_TEXT =
+  "先看这张图\n" + '<image ref="' + WRITTEN_IMAGE.name + '" type="image/png" width="' + WRITTEN_IMAGE.width + '" height="' + WRITTEN_IMAGE.height + '"/>\n' + "这里哪里不对？";
+export const FILE_QUOTE = '<quote file="harness-note.md" heading="普查宿主文档" lines="3-3">第一段正文。</quote>\n这条用户消息里含引用卡片';
+export const MSG_QUOTE = '<msg-quote role="assistant" at="' + localStamp(ASSISTANT_TS) + '">' + ASSISTANT_TEXT + "</msg-quote>\n这条用户消息里含消息摘录卡";
+
+export const QUOTE_DRAFT_CARD = { kind: "quote", card: { file: "harness-note.md", heading: "普查宿主文档", headingPath: "普查宿主文档", lines: "3-3", text: "第一段正文。" } };
+export const MSG_DRAFT_CARD = { kind: "msgquote", card: { role: "assistant", at: ASSISTANT_TS * 1000, text: ASSISTANT_TEXT } };
+
+/** 摘录卡面：transcript 里的文件摘录卡与消息摘录卡 + composer 里同两种卡（草稿恢复）。 */
 export const EXCERPT_DRIVER = harnessDriver(
   [
-    {
-      role: "user",
-      text: '<quote file="harness-note.md" heading="普查宿主文档" lines="3-3">第一段正文。</quote>\n这条用户消息里含引用卡片',
-      ts: NOW_S - 40,
-    },
-    { role: "assistant", text: "收到。", ts: NOW_S - 30 },
+    { role: "assistant", text: ASSISTANT_TEXT, ts: ASSISTANT_TS },
+    { role: "user", text: FILE_QUOTE, ts: NOW_S - 40 },
+    { role: "user", text: MSG_QUOTE, ts: NOW_S - 20 },
   ],
   async (page) => {
-    await expect(page.locator(".lumir-hp-msg-user .lumir-hp-qcard")).toHaveCount(1);
+    await expect(page.locator(".lumir-hp-msg-user .lumir-hp-qcard")).toHaveCount(2);
+    await expect(page.locator(".lumir-hp-composer .lumir-hp-qcard")).toHaveCount(2);
   },
+  undefined,
+  { draft: { version: 3, text: "AB", caret: 0, cards: [{ card: QUOTE_DRAFT_CARD, at: 1 }, { card: MSG_DRAFT_CARD, at: 2 }], skills: [] } },
 );
 
-export const IMAGECARD_DRIVER = harnessDriver([], async (page) => {
-  await page.locator(".lumir-hp-composer").click();
-  await page.locator(".lumir-hp-composer").evaluate((el) => {
-    const dt = new DataTransfer();
-    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "paste.png", { type: "image/png" }));
-    el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
-  });
-  await expect(page.locator(".lumir-hp-composer .lumir-hp-qc-thumb .lumir-hp-qc-img")).toBeVisible();
-});
+/** 图片卡面：transcript 里的用户消息图片卡 + composer 里粘贴出的图片卡。 */
+export const IMAGECARD_DRIVER = harnessDriver(
+  [
+    { role: "user", text: IMAGE_TEXT, ts: NOW_S - 40 },
+    { role: "assistant", text: "图里第二行的数字算错了。", ts: NOW_S - 30 },
+  ],
+  async (page) => {
+    await expect(page.locator(".lumir-hp-msg-user .lumir-hp-qc-thumb[data-thumb-url]")).toHaveCount(1);
+    await page.locator(".lumir-hp-composer").click();
+    await page.locator(".lumir-hp-composer").evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "paste.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
+    });
+    await expect(page.locator(".lumir-hp-composer .lumir-hp-qc-thumb .lumir-hp-qc-img")).toBeVisible();
+  },
+);
 
 export const DRIVERS: Record<FaceId, FaceDriver> = {
   "editor-body": EDITOR_DRIVER,

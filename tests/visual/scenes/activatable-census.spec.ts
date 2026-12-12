@@ -40,7 +40,7 @@ async function censusFace(page: Page, face: FaceId, registry: readonly RegistryE
   const info = FACES[face];
   const entries = registry.filter((e): e is ElementEntry => e.face === face && e.kind === "element");
   const empties = registry.filter((e): e is EmptyEntry => e.face === face && e.kind === "empty");
-  const root = page.locator(info.contentRoot).first();
+  const root = page.locator(info.contentRoot);
 
   // ① 内容根下全部手形元素：必须命中某条登记；空声明的面不得有任何手形元素。
   const hands = await handElements(page, face, entries);
@@ -49,6 +49,25 @@ async function censusFace(page: Page, face: FaceId, registry: readonly RegistryE
   }
   for (const h of hands) {
     if (h.entry === -2) violations.push(face + "：未登记的手形元素 " + h.desc);
+  }
+
+  // ①b 修饰状态与 :hover 下的手形：只在这些状态下才出现的手形不会被「无修饰、指针不在」的第一次遍历看见（评审 r1 P2-1 R2）。
+  //   - 按住 ⌃：ADR 第 1 条要求任何可激活元素 MUST NOT 显示手形，所以此刻内容根下 MUST 一个手形元素都没有；
+  //   - 按住 ⌘：此刻出现的手形同样 MUST 命中登记；
+  //   - 指针悬停到每个可见元素上再读一次：:hover 才给手形的规则同样 MUST 命中登记，且命中的登记 MUST 声明手形。
+  await page.mouse.move(0, 0);
+  await page.keyboard.down("Control");
+  await page.mouse.move(2, 2);
+  const ctrlHands = await handElements(page, face, entries);
+  await page.keyboard.up("Control");
+  await page.mouse.move(0, 0);
+  for (const h of ctrlHands) violations.push(face + "：按住 ⌃ 仍显示手形的元素 " + h.desc);
+  await page.keyboard.down("Meta");
+  const metaHands = await handElements(page, face, entries);
+  await page.keyboard.up("Meta");
+  for (const h of metaHands) if (h.entry === -2) violations.push(face + "：按住 ⌘ 时才出现的未登记手形元素 " + h.desc);
+  for (const h of await hoverOnlyHands(page, face, entries)) {
+    if (h.entry === -2 || entries[h.entry].hover.plain === "非手形") violations.push(face + "：:hover 态才出现的手形元素 " + h.desc + (h.entry === -2 ? "（未登记）" : "（命中无手形登记）"));
   }
 
   // ② 每条登记的元素类别：外观三态 + 手势结果。
@@ -100,6 +119,10 @@ async function censusFace(page: Page, face: FaceId, registry: readonly RegistryE
   for (const hand of hands) {
     if (hand.entry < 0) continue;
     const entry = entries[hand.entry];
+    if (entry.hover.plain === "非手形") {
+      violations.push(face + " · " + entry.element + "：手形元素 #" + hand.index + " " + hand.desc + " 命中的登记声明无手形（声明与外观不符）");
+      continue;
+    }
     const target = await tagHand(page, face, entries, hand.index);
     const observed = await perform(page, target, "click", DRIVERS[face].keyboard, opts, undefined);
     if (observed === "skipped") continue;
@@ -122,32 +145,38 @@ interface HandElement {
 /** 页内读数：内容根下「自己声明手形」的元素（排除继承来的后代、控件、面内 chrome），带它命中的登记序号。 */
 function handScan(page: Page, face: FaceId, entries: readonly ElementEntry[], tagIndex: number | null): Promise<HandElement[]> {
   const info = FACES[face];
-  return page.locator(info.contentRoot).first().evaluate(
-    (rootEl, { hand, specs, controls, chrome, tagIndex }) => {
+  return page.evaluate(
+    ({ rootSel, hand, specs, controls, chrome, tagIndex }) => {
       const out: { index: number; desc: string; entry: number }[] = [];
-      for (const el of [rootEl, ...rootEl.querySelectorAll("*")]) {
-        if (!hand.includes(getComputedStyle(el).cursor)) continue;
-        // cursor 是继承属性：手形元素的后代计算值也是手形，只有「自己声明手形」的那一层才算一个元素。
-        const parent = el.parentElement;
-        if (el !== rootEl && parent !== null && getComputedStyle(parent).cursor === getComputedStyle(el).cursor) continue;
-        // 控件（按钮）不在 ADR 0010 范围：CONTROLS 与静态扫描共用；chrome 是该面内容根里夹带的普通 UI 控件。
-        if (controls.some((s) => el.closest(s) !== null)) continue;
-        if (chrome.some((s) => el.closest(s) !== null)) continue;
-        const text = (el.textContent ?? "").trim();
-        const cls = el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).join(".") : "";
-        const bySelector = specs.map((s, i) => (el.matches(s.selector) ? i : -1)).filter((i) => i >= 0);
-        const byText = bySelector.filter((i) => {
-          const s = specs[i];
-          return s.probeText === undefined || (s.exact ? text === s.probeText : text.includes(s.probeText));
-        });
-        const entry = byText[0] ?? bySelector[0] ?? -2;
-        const index = out.length;
-        if (tagIndex === index) el.setAttribute("data-census-probe", "1");
-        out.push({ index, desc: el.tagName.toLowerCase() + cls + "「" + text.slice(0, 24) + "」", entry });
+      const seen = new Set<Element>();
+      for (const rootEl of document.querySelectorAll(rootSel)) {
+        for (const el of [rootEl, ...rootEl.querySelectorAll("*")]) {
+          if (seen.has(el)) continue;
+          seen.add(el);
+          if (!hand.includes(getComputedStyle(el).cursor)) continue;
+          // cursor 是继承属性：手形元素的后代计算值也是手形，只有「自己声明手形」的那一层才算一个元素。
+          const parent = el.parentElement;
+          if (el !== rootEl && parent !== null && getComputedStyle(parent).cursor === getComputedStyle(el).cursor) continue;
+          // 控件（按钮）不在 ADR 0010 范围：CONTROLS 与静态扫描共用；chrome 是该面内容根里夹带的其他 UI 控件。
+          if (controls.some((s) => el.closest(s) !== null)) continue;
+          if (chrome.some((s) => el.closest(s) !== null)) continue;
+          const text = (el.textContent ?? "").trim();
+          const cls = el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).join(".") : "";
+          const bySelector = specs.map((s, i) => (el.matches(s.selector) ? i : -1)).filter((i) => i >= 0);
+          const byText = bySelector.filter((i) => {
+            const s = specs[i];
+            return s.probeText === undefined || (s.exact ? text === s.probeText : text.includes(s.probeText));
+          });
+          const entry = byText[0] ?? bySelector[0] ?? -2;
+          const index = out.length;
+          if (tagIndex === index) el.setAttribute("data-census-probe", "1");
+          out.push({ index, desc: el.tagName.toLowerCase() + cls + "「" + text.slice(0, 24) + "」", entry });
+        }
       }
       return out;
     },
     {
+      rootSel: info.contentRoot,
       hand: [...HAND_CURSORS],
       specs: entries.map((e) => ({ selector: e.selector, probeText: e.probeText, exact: e.probeExact === true })),
       controls: CONTROLS.map((c) => c.selector),
@@ -155,6 +184,55 @@ function handScan(page: Page, face: FaceId, entries: readonly ElementEntry[], ta
       tagIndex,
     },
   );
+}
+
+/** 指针悬停到内容根下每个可见元素上再读一次计算 cursor：只在 :hover 下才给手形的元素（无悬停时不是手形）。 */
+async function hoverOnlyHands(page: Page, face: FaceId, entries: readonly ElementEntry[]): Promise<HandElement[]> {
+  const info = FACES[face];
+  const candidates = await page.evaluate(
+    ({ rootSel, controls, chrome }) => {
+      const out: { x: number; y: number; plain: string; key: string }[] = [];
+      const seen = new Set<Element>();
+      for (const rootEl of document.querySelectorAll(rootSel)) {
+        for (const el of [rootEl, ...rootEl.querySelectorAll("*")]) {
+          if (seen.has(el) || out.length >= 250) continue;
+          seen.add(el);
+          if (controls.some((s) => el.closest(s) !== null) || chrome.some((s) => el.closest(s) !== null)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
+          const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1);
+          const y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1);
+          if (document.elementFromPoint(x, y) !== el) continue; // 被别的元素盖住：悬停的是上层元素，由上层元素自己的候选覆盖
+          out.push({ x, y, plain: getComputedStyle(el).cursor, key: String(out.length) });
+        }
+      }
+      return out;
+    },
+    { rootSel: info.contentRoot, controls: CONTROLS.map((c) => c.selector), chrome: [...(info.chrome ?? [])] },
+  );
+  const found: HandElement[] = [];
+  for (const c of candidates) {
+    if (HAND_CURSORS.includes(c.plain)) continue;
+    await page.mouse.move(c.x, c.y);
+    const hit = await page.evaluate(
+      ({ x, y, hand, specs }) => {
+        const el = document.elementFromPoint(x, y);
+        if (el === null || !hand.includes(getComputedStyle(el).cursor)) return null;
+        const text = (el.textContent ?? "").trim();
+        const cls = el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).join(".") : "";
+        const bySelector = specs.map((s, i) => (el.matches(s.selector) ? i : -1)).filter((i) => i >= 0);
+        const byText = bySelector.filter((i) => {
+          const s = specs[i];
+          return s.probeText === undefined || (s.exact ? text === s.probeText : text.includes(s.probeText));
+        });
+        return { desc: el.tagName.toLowerCase() + cls + "「" + text.slice(0, 24) + "」", entry: byText[0] ?? bySelector[0] ?? -2 };
+      },
+      { x: c.x, y: c.y, hand: [...HAND_CURSORS], specs: entries.map((e) => ({ selector: e.selector, probeText: e.probeText, exact: e.probeExact === true })) },
+    );
+    if (hit !== null) found.push({ index: -1, desc: hit.desc, entry: hit.entry });
+  }
+  await page.mouse.move(0, 0);
+  return found;
 }
 
 const handElements = (page: Page, face: FaceId, entries: readonly ElementEntry[]): Promise<HandElement[]> => handScan(page, face, entries, null);
@@ -178,6 +256,13 @@ async function perform(page: Page, target: Locator, gesture: Gesture, mode: "car
       await target.click({ modifiers: ["Meta"], position });
       break;
     case "ctrlClick":
+      // 编辑面 / vault 外只读文档（caret 模式）的链接激活走 mousedown / mouseup，不走 click。macOS 上的 chromium 把 ⌃-点击当次级点击，
+      // 只发 contextmenu、不发 mousedown / mouseup 序列，读到「不激活」几乎是必然——这一格在 chromium 里**不判**（读数没有区分度），
+      // 判在 WebKit 项目里（那里 ⌃-点击派发完整的鼠标序列）。其余模式（focus：click 事件驱动）补发带 ctrlKey 的合成 click，两引擎都判。
+      if (mode === "caret" && page.context().browser()?.browserType().name() === "chromium") {
+        test.info().annotations.push({ type: "skipped-gesture", description: "ctrlClick@caret：chromium 只发 contextmenu，不判（判在 webkit-realua）" });
+        return "skipped";
+      }
       await target.click({ modifiers: ["Control"], position });
       // macOS 上的 chromium 把 ⌃-点击当次级点击（只发 contextmenu、不发 click），依赖 click 事件的处理器因此
       // 看不到这次手势；补发一次带 ctrlKey 的合成 click，让「处理器是否认 ⌃」也被判到。
@@ -317,3 +402,27 @@ test("反向必红 · 声明与实际不符（把「查看」改成「新标签�
   const violations = await mutatedCensus(page, "harness-imagecard", wrong, async () => {});
   expect(violations.some((v) => v.includes("click") && v.includes("声明「新标签」") && v.includes("实测「查看」")), "声明不符没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
 });
+
+test("反向必红 · 命中「无手形」登记的手形元素（vault 外只读文档里 inert 链接被样式回归带上手形）判红", async ({ page }) => {
+  test.setTimeout(240_000);
+  const violations = await mutatedCensus(page, "readonly-doc", REGISTRY, async (p) => {
+    await p.addStyleTag({ content: ".cm-lp-link-inert { cursor: pointer !important; }" });
+  });
+  expect(violations.some((v) => v.includes("命中的登记声明无手形")), "命中无手形登记的手形元素没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
+  expect(violations.some((v) => v.includes("按住 ⌃ 仍显示手形")), "按住 ⌃ 仍显示手形没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
+});
+
+test("反向必红 · 只在 :hover 下才给手形的元素判红", async ({ page }) => {
+  test.setTimeout(240_000);
+  const violations = await mutatedCensus(page, "harness-body", REGISTRY, async (p) => {
+    await p.addStyleTag({ content: ".lumir-hp-ghost-hover:hover { cursor: pointer; text-decoration: underline; }" });
+    await p.locator(".lumir-hp-msg-assistant .lumir-hp-body").first().evaluate((body) => {
+      const ghost = document.createElement("span");
+      ghost.className = "lumir-hp-ghost-hover";
+      ghost.textContent = "悬停幽灵";
+      body.append(ghost);
+    });
+  });
+  expect(violations.some((v) => v.includes(":hover 态才出现的手形元素") && v.includes("悬停幽灵")), ":hover 才有的手形没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
+});
+

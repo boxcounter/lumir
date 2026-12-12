@@ -21,10 +21,16 @@ import {
   IMAGECARD_DRIVER,
   TABLE_DRIVER,
   NOW_S,
-  WRITTEN_IMAGE,
   classify,
   harnessDriver,
   worldOf,
+  ASSISTANT_TEXT,
+  ASSISTANT_TS,
+  FILE_QUOTE,
+  IMAGE_TEXT,
+  MSG_DRAFT_CARD,
+  MSG_QUOTE,
+  QUOTE_DRAFT_CARD,
 } from "./activatable-support";
 
 // ── 目标 ─────────────────────────────────────────────────────────────────────
@@ -40,19 +46,6 @@ interface Target {
   /** 点击后「激活」的读法已含在 classify 里；这里只写需要排除的误报。 */
   note?: string;
 }
-
-const localStamp = (ts: number): string => {
-  const d = new Date(ts * 1000);
-  const p = (n: number): string => String(n).padStart(2, "0");
-  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
-};
-
-const ASSISTANT_TS = NOW_S - 30;
-const ASSISTANT_TEXT = "收到，这是被摘录的回复。";
-const IMAGE_TEXT =
-  "先看这张图\n" + '<image ref="' + WRITTEN_IMAGE.name + '" type="image/png" width="' + WRITTEN_IMAGE.width + '" height="' + WRITTEN_IMAGE.height + '"/>\n' + "这里哪里不对？";
-const FILE_QUOTE = '<quote file="harness-note.md" heading="普查宿主文档" lines="3-3">第一段正文。</quote>\n这条用户消息里含引用卡片';
-const MSG_QUOTE = '<msg-quote role="assistant" at="' + localStamp(ASSISTANT_TS) + '">' + ASSISTANT_TEXT + "</msg-quote>\n这条用户消息里含消息摘录卡";
 
 const TRANSCRIPT_THUMB_DRIVER = harnessDriver(
   [
@@ -83,9 +76,6 @@ const SENT_MSG_CARD_DRIVER = harnessDriver(
     await expect(page.locator(".lumir-hp-msg-user .lumir-hp-qcard.lumir-hp-msgquote")).toHaveCount(1);
   },
 );
-
-const QUOTE_DRAFT_CARD = { kind: "quote", card: { file: "harness-note.md", heading: "普查宿主文档", headingPath: "普查宿主文档", lines: "3-3", text: "第一段正文。" } };
-const MSG_DRAFT_CARD = { kind: "msgquote", card: { role: "assistant", at: ASSISTANT_TS * 1000, text: ASSISTANT_TEXT } };
 
 const COMPOSER_FILE_CARD_DRIVER = harnessDriver(
   [{ role: "assistant", text: "收到。", ts: NOW_S - 30 }],

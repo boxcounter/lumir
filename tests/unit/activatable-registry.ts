@@ -83,36 +83,115 @@ export const CONTENT_PREFIXES: readonly string[] = [
   "lumir-table-fs-snapshot", // 表格全屏快照（编辑器与 harness 两处装配共用）
 ];
 
-/** 前缀命中范围内、但本身是**控件**（按钮）的手形选择器：ADR 0010 范围不含按钮。必须写理由；
- *  对账同样双向——条目在样式源里查不到即僵尸、扫到却没在这里也没在 REGISTRY 登记即漏登。 */
-export const CONTROLS: readonly { selector: string; reason: string }[] = [
-  { selector: ".lumir-hp-qc-x", reason: "composer 卡片的移除按钮（<button>），控件不是内容里的可激活元素" },
-  { selector: ".lumir-hp-qc-at", reason: "composer 卡片的「@ 引用」按钮（<button>），控件不是内容里的可激活元素" },
+/** 手形规则的控件豁免：ADR 0010 范围不含按钮 / 标签 / 文件树行 / 浮层条目这类普通 UI 控件（Context「范围」）。静态扫描默认全收——
+ *  所有 CSS 与 CodeMirror 主题对象里声明了 cursor: pointer | zoom-in 的选择器，要么被 REGISTRY 某条登记的 cursorRules 认领，
+ *  要么在这里写明是控件并给理由；两个方向都对账（扫到没认领 = 漏登，认领了扫不到 = 僵尸）。
+ *  `contentScope`：选择器落在内容类名前缀（CONTENT_PREFIXES）里的控件（composer 卡片的按钮）必须显式标，反向也必须标对。 */
+export interface Control {
+  selector: string;
+  reason: string;
+  contentScope?: true;
+}
+
+function controls(reason: string, selectors: readonly string[]): Control[] {
+  return selectors.map((selector) => ({ selector, reason }));
+}
+
+export const CONTROLS: readonly Control[] = [
+  ...controls("标签栏与标题栏的按钮", [".tab", ".tab-open", ".tab-close", ".titlebar-action"]),
+  ...controls("状态栏（modeline）的设置入口", [".modeline-section", ".modeline-content-width", ".modeline-theme", ".modeline-language", ".modeline-line-numbers"]),
+  ...controls("文件树 / vault 切换 / 标签与树的右键菜单 / 确认钮", [
+    ".ft-vault", ".ft-row", ".ft-open-btn", ".ft-menu-item", ".tab-menu-item", ".ft-confirm-cancel", ".ft-confirm-ok",
+    ".vault-row", ".vault-row-del", ".vault-row-confirm-yes", ".vault-row-confirm-no", ".vault-add",
+  ]),
+  ...controls("toast / 恢复横幅 / 编辑器提示条的动作钮", [".toast-action", ".toast-close", ".recovery-banner-action", ".editor-notice-action"]),
+  ...controls("编辑器块的悬停触发钮与摘录浮动钮（按钮）", [".lumir-block-trigger", ".quote-gesture-btn"]),
+  ...controls("键位面板的捕获 / 清除 / 分组 / 空态按钮", [
+    ".lumir-bindings-capture", ".lumir-bindings-clear", ".lumir-bindings-scope-button", ".lumir-bindings-group-title", ".lumir-bindings-empty-action",
+  ]),
+  ...controls("浮层列表条目与菜单项（快速打开 / 大纲 / 链接候选 / 链接菜单 / 退出确认）", [
+    ".lumir-link-suggest-item", ".lumir-toc-item", ".lumir-qo-item", ".lumir-link-menu-item", ".lumir-quit-btn",
+  ]),
+  ...controls("查找面板的按钮", [".lumir-search-button"]),
+  ...controls("设置面板的按钮 / 开关 / 滑块 / 行", [
+    ".content-width-range-row input[type=\"range\"]", ".lumir-set-close", ".lumir-set-provider-row", ".lumir-set-add", ".lumir-set-range", ".lumir-set-btn",
+    ".lumir-set-btn-link", ".lumir-set-icon-btn", ".lumir-set-preset", ".lumir-set-adv-toggle", ".lumir-set-switch", ".lumir-set-summary-link", ".lumir-set-web-backend",
+  ]),
+  ...controls("harness 面板的会话 / 模型 / 权限 / 发送 / 停止等 chrome 按钮与浮层条目", [
+    ".lumir-hp-session", ".lumir-hp-seg-new", ".lumir-hp-sesspop-item", ".lumir-hp-sesspop-del", ".lumir-hp-sesspop-confirm-yes", ".lumir-hp-sesspop-confirm-no",
+    ".lumir-hp-jumpbottom", ".lumir-hp-model", ".lumir-hp-selpop-item", ".lumir-hp-perm", ".lumir-hp-permpop-item", ".lumir-hp-permpop-ruledel",
+    ".lumir-hp-send", ".lumir-hp-stop", ".lumir-hp-retry-btn", ".lumir-hp-approval-actions button", ".lumir-hp-remember",
+    ".lumir-tp-head", ".lumir-tp-row", ".lumir-tp-mini", ".lumir-hp-task-stop",
+  ]),
+  ...controls("harness transcript 里的折叠头 / 复制钮 / 撤回钮（消息 chrome，不是消息内容）", [
+    ".lumir-hp-tool-summary", ".lumir-hp-compact summary", ".lumir-hp-think-head", ".lumir-hp-termwrap > .lumir-hp-tool-row[role=\"button\"]",
+    ".lumir-hp-web-detail-toggle", ".lumir-hp-copy", ".lumir-hp-withdraw", ".lumir-hp-withdraw-yes", ".lumir-hp-withdraw-no",
+  ]),
+  { selector: ".lumir-hp-qc-x", reason: "composer 卡片的移除按钮（<button>），控件不是内容里的可激活元素", contentScope: true },
+  { selector: ".lumir-hp-qc-at", reason: "composer 卡片的「@ 引用」按钮（<button>），控件不是内容里的可激活元素", contentScope: true },
+];
+
+/** 克隆点：把内容 DOM 深拷贝到别处的源码位置（cloneNode / importNode）。克隆保留类名，所以克隆出的链接会继承原面的手形样式，
+ *  而克隆不带监听——表格全屏快照的原缺陷正是这种形态。每个克隆点 MUST 登记它呈现的面；新增克隆点却没登记判红。 */
+export interface CloneSite {
+  file: string;
+  faces: readonly FaceId[];
+}
+
+export const CLONE_SITES: readonly CloneSite[] = [
+  { file: "src/table-fullscreen.ts", faces: ["table-snapshot", "harness-block-fullscreen"] },
+];
+
+/** 允许的偏离：登记值与 ADR 手势表推导值（expectedOutcomes）不同的格子。**只收「等 Alex 裁决」的项**（不设待修豁免名单：
+ *  能修的违规改产品，不进这里）；每条带指向 pending-for-alex.md 的跟踪指针；登记值回到期望值时该条成为僵尸，判红。 */
+export interface Deviation {
+  face: FaceId;
+  element: string;
+  gesture: Gesture;
+  expected: Outcome;
+  actual: Outcome;
+  tracking: string;
+}
+
+export const DEVIATIONS: readonly Deviation[] = [
+  {
+    face: "editor-body",
+    element: "图片 / 附件（终态 <img>）",
+    gesture: "click",
+    expected: "进入编辑",
+    actual: "不激活",
+    tracking: ".local/reviews/dogfood-dec11/pending-for-alex.md「编辑器里的图片」（单击语义：ADR 写单击进源码，实况是 mousedown 被拦、单击既不放光标也不激活；等 Alex 在 A 改实现 / B 单击放大 / C 改 ADR 里裁决）",
+  },
 ];
 
 // ---------------------------------------------------------------------------
 // 面
 // ---------------------------------------------------------------------------
 
+/** 面的结构类别（ADR 0010 第 3 条的两处面差异由它决定）：editor = 有可编辑落点 / 光标，键盘手势取光标所在，Enter 是换行；
+ *  snapshot = 盖在某个文档标签之上的只读遮罩，就地打开的落点是它下面那个标签；harness = 不属于任何文档标签的只读面。 */
+export type Surface = "editor" | "snapshot" | "harness";
+
 export interface FaceInfo {
   label: string;
-  /** 普查遍历的内容根（该面的内容 DOM）。 */
+  surface: Surface;
+  /** 普查遍历的内容根（该面的内容 DOM；CSS 选择器列表，命中的每个根都遍历）。 */
   contentRoot: string;
   /** 内容根里夹带的 chrome（复制钮 / 触发钮这类普通 UI 控件）：普查遍历时整棵跳过，不属于 ADR 0010 范围。 */
   chrome?: readonly string[];
 }
 
 export const FACES: Record<FaceId, FaceInfo> = {
-  "editor-body": { label: "编辑器正文（含表格 cell）", contentRoot: ".editor-pane:not(:has(.lumir-harness)) .cm-content", chrome: [".lumir-block-trigger"] },
-  "readonly-doc": { label: "vault 外只读文档", contentRoot: ".editor-pane:not(:has(.lumir-harness)) .cm-content", chrome: [".lumir-block-trigger"] },
-  "frontmatter-box": { label: "frontmatter 属性盒", contentRoot: ".cm-lp-frontmatter-outer" },
-  "table-snapshot": { label: "表格全屏快照（编辑器）", contentRoot: ".lumir-table-fs-snapshot" },
-  "codeblock-fullscreen": { label: "代码块全屏", contentRoot: ".lumir-codeblock-fs-content" },
-  "harness-body": { label: "harness 正文", contentRoot: ".lumir-hp-transcript .lumir-hp-msg-assistant .lumir-hp-body" },
-  "harness-toolcard": { label: "harness 工具卡片", contentRoot: ".lumir-hp-transcript .lumir-hp-tool-row" },
-  "harness-imagecard": { label: "harness 图片卡", contentRoot: ".lumir-hp-composer" },
-  "harness-block-fullscreen": { label: "harness 块全屏（表格快照）", contentRoot: ".lumir-table-fs-snapshot" },
-  "excerpt-card": { label: "摘录引用卡片", contentRoot: ".lumir-hp-transcript .lumir-hp-msg-user", chrome: [".lumir-hp-copy"] },
+  "editor-body": { surface: "editor", label: "编辑器正文（含表格 cell）", contentRoot: ".editor-pane:not(:has(.lumir-harness)) .cm-content" },
+  "readonly-doc": { surface: "editor", label: "vault 外只读文档", contentRoot: ".editor-pane:not(:has(.lumir-harness)) .cm-content" },
+  "frontmatter-box": { surface: "editor", label: "frontmatter 属性盒", contentRoot: ".cm-lp-frontmatter-outer" },
+  "table-snapshot": { surface: "snapshot", label: "表格全屏快照（编辑器）", contentRoot: ".lumir-table-fs-snapshot" },
+  "codeblock-fullscreen": { surface: "snapshot", label: "代码块全屏", contentRoot: ".lumir-codeblock-fs-content" },
+  "harness-body": { surface: "harness", label: "harness 正文", contentRoot: ".lumir-hp-transcript .lumir-hp-msg-assistant .lumir-hp-body" },
+  "harness-toolcard": { surface: "harness", label: "harness 工具卡片", contentRoot: ".lumir-hp-transcript .lumir-hp-tool-row" },
+  "harness-imagecard": { surface: "harness", label: "harness 图片卡", contentRoot: ".lumir-hp-composer, .lumir-hp-msg-user" },
+  "harness-block-fullscreen": { surface: "harness", label: "harness 块全屏（表格快照）", contentRoot: ".lumir-table-fs-snapshot" },
+  "excerpt-card": { surface: "harness", label: "摘录引用卡片", contentRoot: ".lumir-hp-composer, .lumir-hp-msg-user" },
 };
 
 // ---------------------------------------------------------------------------
@@ -120,9 +199,15 @@ export const FACES: Record<FaceId, FaceInfo> = {
 // ---------------------------------------------------------------------------
 
 /** 一类可激活（或看似可激活）元素在某个面上的声明。 */
+/** 元素类别（决定 ADR 0010 手势表对它的期望值，见 expectedOutcomes）：note = 应用内笔记（wikilink / 相对路径 md）、
+ *  anchor = 纯锚点、out = ↗︎ 类（外链 / vault 内资产）、image = 图片与附件引用、path-file / path-dir = harness 路径链接、
+ *  excerpt = 摘录回指卡片、inert = 没有解析基准的链接（点了不会动作，只留类别标识）。 */
+export type Category = "note" | "anchor" | "out" | "image" | "path-file" | "path-dir" | "excerpt" | "inert";
+
 export interface ElementEntry {
   kind: "element";
   face: FaceId;
+  category: Category;
   /** 元素类别（人读）。 */
   element: string;
   /** 该类元素在内容根下的 CSS 选择器（`el.matches`）；普查据它判「手形元素是否登记」。 */
@@ -237,6 +322,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "editor-body",
+    category: "note",
     element: "wikilink",
     selector: ".cm-lp-wikilink",
     probeText: "示例笔记二",
@@ -250,6 +336,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "editor-body",
+    category: "note",
     element: "相对路径 md 链接",
     selector: ".cm-lp-link",
     probeText: "说明",
@@ -263,6 +350,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "editor-body",
+    category: "out",
     element: "外链（含裸 URL / 角括号自动链接 / 链接定义行）",
     selector: ".cm-lp-link",
     probeText: "外链",
@@ -276,6 +364,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "editor-body",
+    category: "out",
     element: "vault 内资产链接",
     selector: ".cm-lp-link",
     probeText: "手册",
@@ -289,6 +378,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "editor-body",
+    category: "anchor",
     element: "纯锚点链接",
     selector: ".cm-lp-link",
     probeText: "去小节",
@@ -302,6 +392,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "editor-body",
+    category: "image",
     element: "图片 / 附件（终态 <img>）",
     selector: ".cm-lp-image img",
     cursorRules: [],
@@ -316,6 +407,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "readonly-doc",
+    category: "inert",
     element: "wikilink（无解析基准）",
     selector: ".cm-lp-wikilink-inert",
     probeText: "某笔记",
@@ -329,6 +421,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "readonly-doc",
+    category: "inert",
     element: "相对路径 md 链接（无解析基准）",
     selector: ".cm-lp-link-inert",
     probeText: "本地",
@@ -342,6 +435,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "readonly-doc",
+    category: "inert",
     element: "vault 内资产链接（无解析基准）",
     selector: ".cm-lp-link-inert",
     probeText: "资产",
@@ -355,6 +449,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "readonly-doc",
+    category: "out",
     element: "外链",
     selector: ".cm-lp-link:not(.cm-lp-link-inert)",
     probeText: "站点",
@@ -376,6 +471,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "table-snapshot",
+    category: "note",
     element: "快照里的 wikilink",
     selector: ".cm-lp-wikilink",
     probeText: "示例笔记二",
@@ -389,6 +485,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "table-snapshot",
+    category: "note",
     element: "快照里的相对路径 md 链接",
     selector: ".cm-lp-link",
     probeText: "说明",
@@ -402,6 +499,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "table-snapshot",
+    category: "out",
     element: "快照里的外链",
     selector: ".cm-lp-link",
     probeText: "外链",
@@ -415,6 +513,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "table-snapshot",
+    category: "out",
     element: "快照里的 vault 内资产链接",
     selector: ".cm-lp-link",
     probeText: "手册",
@@ -428,6 +527,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "table-snapshot",
+    category: "anchor",
     element: "快照里的纯锚点链接",
     selector: ".cm-lp-link",
     probeText: "去小节",
@@ -441,6 +541,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "table-snapshot",
+    category: "image",
     element: "快照里的图片",
     selector: "img[data-lumir-act]",
     cursorRules: [".lumir-table-fs-snapshot img[data-lumir-act]"],
@@ -461,6 +562,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "harness-body",
+    category: "out",
     element: "外链（标准链接 / 裸 URL / 角括号）",
     selector: "a.lumir-hp-link",
     cursorRules: [".lumir-hp-link"],
@@ -473,6 +575,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "harness-body",
+    category: "path-file",
     element: "路径链接（文件）",
     selector: ".lumir-hp-pathlink",
     probeText: "notes/other.md",
@@ -487,6 +590,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "harness-body",
+    category: "path-dir",
     element: "路径链接（目录）",
     selector: ".lumir-hp-pathlink",
     probeText: "notes/",
@@ -502,6 +606,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "harness-toolcard",
+    category: "path-file",
     element: "工具卡片里的路径链接（文件）",
     selector: ".lumir-hp-pathlink",
     probeText: "notes/other.md",
@@ -517,6 +622,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "harness-imagecard",
+    category: "image",
     element: "已加载的缩略图",
     selector: ".lumir-hp-qc-thumb[data-thumb-url]",
     cursorRules: [".lumir-hp-qc-thumb[data-thumb-url]"],
@@ -524,12 +630,13 @@ export const REGISTRY: readonly RegistryEntry[] = [
     hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
     editFirst: false,
     tests: [T.imageCard, "tests/visual/scenes/m440-harness-image-card.spec.ts", T.census],
-    note: "没有可编辑落点的面，单击即放大；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、元素内拖拽不放大，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
+    note: "transcript 用户消息里与 composer 里两处同一元素；没有可编辑落点的面，单击即放大；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、元素内拖拽不放大，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
   },
   // ── harness 块全屏（表格快照） ────────────────────────────────────────────
   {
     kind: "element",
     face: "harness-block-fullscreen",
+    category: "out",
     element: "快照里的外链",
     selector: "a.lumir-hp-link",
     cursorRules: [".lumir-hp-link"],
@@ -542,6 +649,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "harness-block-fullscreen",
+    category: "path-file",
     element: "快照里的路径链接（文件）",
     selector: ".lumir-hp-pathlink",
     probeText: "notes/other.md",
@@ -557,6 +665,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   {
     kind: "element",
     face: "excerpt-card",
+    category: "excerpt",
     element: "摘录回指卡片（文件引用）",
     selector: ".lumir-hp-qcard:not(.lumir-hp-imgcard)",
     cursorRules: [".lumir-hp-qcard"],
@@ -564,6 +673,75 @@ export const REGISTRY: readonly RegistryEntry[] = [
     hover: HAND,
     editFirst: false,
     tests: [T.excerpt, T.census],
-    note: "主动作是跳回原文；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、卡内拖拽、⌥⏎ 不跳回，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
+    note: "composer 内（无键盘路径）与已发送消息里（可聚焦）两态，文件摘录卡与消息摘录卡同一元素族；主动作是跳回原文；⌘-点击 / ⌘⏎ 与普通同结果；⌃-点击、⇧ / ⌥-点击、卡内拖拽、⌥⏎ 不跳回，按住 ⌃ 时指针退为 default（fix-activatable-deviations-dec12）",
   },
 ];
+
+// ---------------------------------------------------------------------------
+// ADR 0010 手势表的编码：每一格的**期望值**由「元素类别 × 面的结构类别」推导，不由登记自己声明
+// ---------------------------------------------------------------------------
+//
+// 登记表声明的是产品实况；期望值来自 ADR 0010 第 2、3 条（主动作与手势表）与 `activatable-elements` 规格。二者不同的格子
+// 必须出现在 DEVIATIONS（只收等 Alex 裁决的项）里，否则单测判红——登记不能把违反手势表的实况声明为合规
+// （产品与声明不符时改产品，不改声明）。
+//
+// 面的结构类别决定两处面差异（ADR 第 3 条）：editor（有光标）上 Enter 是换行、键盘手势取光标所在；harness 上就地打开退为
+// 「已开切到、未开新标签」。snapshot 的落点是它下面那个标签。
+
+export function expectedOutcomes(entry: ElementEntry): Record<Gesture, readonly Outcome[]> {
+  const surface = FACES[entry.face].surface;
+  const none: readonly Outcome[] = ["不激活"];
+  let click: readonly Outcome[] = none;
+  let direct: readonly Outcome[] = none; // ⌘-点击 / ⌘⏎
+  let alt: readonly Outcome[] = none; // ⌥⏎（link.actions）：只有 ↗︎ 类弹菜单
+  switch (entry.category) {
+    case "note":
+      click = surface === "harness" ? ["已开切到否则新标签"] : ["跟随当前标签"];
+      direct = surface === "harness" ? ["已开切到否则新标签"] : ["新标签"];
+      break;
+    case "anchor":
+      click = ["提示"];
+      direct = ["提示"];
+      break;
+    case "out":
+      click = ["弹出链接菜单"];
+      direct = ["直接打开"];
+      alt = ["弹出链接菜单"];
+      break;
+    case "image":
+      if (surface === "editor") {
+        // 编辑优先（ADR 第 3 条第一处差异）：单击进源码，放大移到双击；⌘ 变体规格未定义，接受进入编辑或不激活。
+        click = ["进入编辑"];
+        direct = ["进入编辑", "不激活"];
+      } else {
+        click = ["查看"];
+        direct = ["查看"];
+      }
+      break;
+    case "path-file":
+      click = ["已开切到否则新标签"];
+      direct = ["已开切到否则新标签"];
+      break;
+    case "path-dir":
+      click = ["文件树定位"];
+      direct = ["文件树定位"];
+      break;
+    case "excerpt":
+      click = ["跳回"];
+      direct = ["跳回"];
+      break;
+    case "inert":
+      break;
+  }
+  // Enter：编辑面是换行（不是激活手势）；只读面等于普通点击。编辑优先的图片在编辑面没有键盘激活。
+  const enter: readonly Outcome[] = surface === "editor" ? none : click;
+  return { click, cmdClick: direct, cmdEnter: direct, enter, altEnter: alt, ctrlClick: none, drag: none };
+}
+
+export function expectedHover(entry: ElementEntry): Record<keyof HoverDecl, readonly Hover[]> {
+  const surface = FACES[entry.face].surface;
+  const noHand = entry.category === "inert" || (entry.category === "image" && surface === "editor");
+  if (noHand) return { plain: ["非手形"], cmd: ["非手形"], ctrl: ["非手形"] };
+  const hand: readonly Hover[] = entry.category === "image" ? ["pointer", "zoom-in"] : ["pointer"];
+  return { plain: hand, cmd: hand, ctrl: ["非手形"] };
+}
