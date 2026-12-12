@@ -48,8 +48,31 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待填 | 〔commit hash；已合并写 merge hash〕 |
+| implemented | 是（分支 `fix-editor-image-click-dec12`，未合并）：红测试 `8128053c`、实现 `3e833cfa`、文档与回扫 `6ebace1a` | 本表末「分支 tip」 |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 待填 | 〔GATE RESULT 原文行 + 退出码〕 |
-| native PASS | 不适用：真机场景 222g 只写不跑（本 mission 不操作真机），待真机时段执行 | `scripts/acceptance/scenarios/222g-editor-image-click-lightbox-dec12.md` |
+| machine PASS | 是（实现 tip `6ebace1a`；其后只改 tasks / proposal / backlog 文档） | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-editor-image-click-dec12/10-gate-quick.log`）；visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`11-gate-visual.log`，`GATE PASS visual-regression 2882s`，Playwright 2949 passed / 14 skipped） |
+| native PASS | 否：真机场景 `222g-editor-image-click-lightbox-dec12` 已写、未跑（本 mission 不操作真机） | `scripts/acceptance/scenarios/222g-editor-image-click-lightbox-dec12.md` |
 | archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-12「采纳 B。」；实现期没有静默扩 scope（⌘⏎ 键盘放大按 Non-goals 不做，作为已知缺口记入 design 第 7 节）。
+2. **独立 reviewer**：待编排方指派（本 mission 作者不自评）。
+3. **tasks**：除 7.x 外全勾；7.x 见 tasks.md 逐条读数。
+4. **门禁与真机证据**：machine 见上表；native 未跑（上表）。动过视觉相关代码（`src/preview/theme.ts`）已跑本地像素层 `gate.sh visual` 全绿，基线零变化。
+5. **规格对账（归档前读数）**：`scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 3 份 delta，5 条 MODIFIED，无静默丢段）；`validate --all --strict` 34 项全过；归档跟踪队列有且仅有一条条目。
+
+### 红绿读数与反向必红（证据目录 `.local/missions/fix-editor-image-click-dec12/`）
+
+- 红（未改 `src/`）：`01-red-new-spec.log` 新场景两引擎 28 红 2 绿；`02-red-census-editor-body.log` 普查 editor-body 两引擎红；单测 3 红。
+- 绿：`03-green-new-spec.log` 新场景两引擎 30/30。
+- 变异实验（`scripts/visual/mutation-check.sh`，主包哈希变异前 / 后 / 恢复后见各日志）：`04-mutation-m1…m7`，逐条判红；m5（交还焦点改裸 `view.focus()`）只有 webkit-realua 红，chromium 看不见。
+- 既有场景回扫：`05-markdown-combo.log`（chromium 18 绿，M184 组改单击）、`06-related.log` + `07-census-rerun.log`、`08-census-reverse-old-click.log`。
+
+### 给编排方的三条提示（行为 / 排期，非阻塞）
+
+1. **双击进入源码后光标不可见**：图片行恒渲染、不随选区显露（既有口径，backlog「图片行显露口径」Alex 裁 A），方向键进入同样不可见。本 change 不改它；B 的「进源码」因此只能从选区位置 / 后续键入体现。是否让图片行随选区显露，建议单独立项。
+2. **双击时遮罩会闪现约一个双击间隔再收起**：单击立即放大与双击进源码共存的固有代价（design 第 2 节，延迟打开方案被否）。手感归 Alex，真机场景 222g 留截图。
+3. **编辑面图片没有 ⌘⏎ 键盘放大路径**（ADR 第 4 条缺口）：design 第 7 节给出可行性读数，建议另立 change；登记表对该格有一处带理由的容差。
+
+分支 tip：见最终回复（本表写入后再有一次提交，hash 以 `git log` 为准）。

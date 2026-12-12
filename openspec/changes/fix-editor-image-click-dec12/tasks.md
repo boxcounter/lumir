@@ -28,7 +28,7 @@
 ## 4. 登记表、普查与既有场景回扫
 
 - [x] 4.1 `activatable-census`（两引擎）与相关既有场景回扫：`fix-activatable-deviations-dec12`、`harness-image-click-view-keyboard-dec08`、`m440-harness-image-card`、`m423-message-excerpt`、`m240-table-fullscreen-links`、`m634-harness-block-fullscreen`、`m633-image-quote`、`m629-image-tab-preview`、`activatable-link-menu-dec11`。
-  - **完成**：见 `06-related.log`。
+  - **完成**：`06-related.log`——普查全档与 9 个相关场景两引擎 213 绿 + 1 红（普查 editor-body 两引擎各 1 条：`dblClick` 读到「查看」，成因是 `worldOf` 把 hidden 的遮罩节点当「打开着」，oracle 缺陷，已改为判 `:not([hidden])`），复跑 `07-census-rerun.log` 20 绿；普查新增「旧口径声明判红」反向用例两引擎绿（`08-census-reverse-old-click.log`）。
 - [x] 4.2 `markdown-combo.spec.ts` 的 M184 组：`dblclick` 打开改 `click`，负对照改「图内拖拽不开、单击才开」。
   - **完成**：chromium 18 绿（`05-markdown-combo.log`）。
 - [x] 4.3 `tests/unit/replace-widget-registry.test.ts` 锚点（`dblclick` → `wireImageActivation`）与备注、`docs/specs/replace-widget-contracts.md` 两行措辞。
@@ -37,16 +37,21 @@
 
 - [x] 5.1 delta：`specs/attachment-display`（REMOVED 旧 + ADDED 新）、`specs/activatable-elements`（MODIFIED 3 条，整块复制）。
 - [x] 5.2 ADR 0010：手势表图片一格、第 3 条面差异第 1 点、裁决记录补 Alex 2026-12-12「采纳 B。」。
-- [ ] 5.3 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾后 docs-check 要求有且仅有一条）。
+- [x] 5.3 `docs/backlog.md` 归档跟踪队列落一条记录（tasks 全勾后 docs-check 要求有且仅有一条）。
+  - **完成**：已落（条目 `fix-editor-image-click-dec12`）。DEVIATIONS 那条的跟踪指针指向的 `.local/reviews/dogfood-dec11/pending-for-alex.md` 在 git 外，不涉及 backlog 条目删除。
 
 ## 6. 真机验收场景（只写不跑）
 
-- [ ] 6.1 `scripts/acceptance/scenarios/222g-editor-image-click-lightbox-dec12.md`：单击放大、修饰 / 拖拽不放大、双击进入源码区间；按住 `⌃` 的指针外观与双击时遮罩闪现的手感留截图证据、归 Alex。`scripts/acceptance/COVERAGE.md` 与套件自检（`scripts/acceptance/check-suite.sh`）按口径更新。
-  - **放弃理由（若届时未做）**：写明。
+- [x] 6.1 `scripts/acceptance/scenarios/222g-editor-image-click-lightbox-dec12.md`：单击放大、修饰 / 拖拽不放大、双击进入源码区间；按住 `⌃` 的指针外观与双击时遮罩闪现的手感留截图证据、归 Alex。`scripts/acceptance/COVERAGE.md` 与套件自检（`scripts/acceptance/check-suite.sh`）按口径更新。
+  - **完成**：场景已写（只写不跑，头注列出首次真机跑要校准的三项）；`COVERAGE.md` 已重新生成；`check-suite.sh` 随 quick 的 `acceptance-suite` 绿。
 
 ## 7. 验证
 
-- [ ] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过；`scripts/docs-check.sh` 在 tip 上绿。
-- [ ] 7.2 `CARGO_TARGET_DIR=/tmp/lumir-target-fix-editor-image-click-dec12 scripts/gate.sh quick`：照抄 `GATE RESULT` 行与退出码。
-- [ ] 7.3 `scripts/gate.sh visual`（整档，走 `/tmp/lumir-visual-gate.queue` 队列）：照抄 `GATE RESULT` 行与退出码。
-- [ ] 7.4 节点 2 记录按 `proposal.md` 五态表填写；失败项按四类归因，不混算。
+- [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过；`scripts/docs-check.sh` 在 tip 上绿。
+  - **完成**：`validate --all --strict` 34 项全过（含本 change）；docs-check 在本分支 tip 的读数见 proposal 节点 2 记录。
+- [x] 7.2 `CARGO_TARGET_DIR=/tmp/lumir-target-fix-editor-image-click-dec12 scripts/gate.sh quick`：照抄 `GATE RESULT` 行与退出码。
+  - **完成**：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-editor-image-click-dec12/10-gate-quick.log`，tip `6ebace1a`）。
+- [x] 7.3 `scripts/gate.sh visual`（整档，走 `/tmp/lumir-visual-gate.queue` 队列）：照抄 `GATE RESULT` 行与退出码。
+  - **完成**：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`11-gate-visual.log`；`GATE PASS visual-regression 2882s`，Playwright 2949 passed / 14 skipped，新场景 30 条在内；队列 `/tmp/lumir-visual-gate.queue` 放行后整档，起 17:12 止 18:00，锁已释放、队列行已删；基线零变化）。
+- [x] 7.4 节点 2 记录按 `proposal.md` 五态表填写；失败项按四类归因，不混算。
+  - **完成**：已填；失败项仅一例（普查 `worldOf` 把 hidden 遮罩当打开着）= 测试 oracle 缺陷，不计产品 FAIL。
