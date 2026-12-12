@@ -84,3 +84,7 @@
   首跑绿 `6 passed`（`r1-green-visual.log`）：转义的反斜杠在渲染态可见、按正文，与模型一致。反向必红：`inlineTargetOf` 恢复旧判据（URL 子节点 + ≥2 LinkMark）→
   `共 864 / 1008 个用例违反不变量`（恰为除角括号外的全部链接 + 图片用例，含新增的转义后缀用例；快照激活那条同红，`r1-reverse-red-visual-old-predicate.log`）。
   测试操作登记（不计产品 FAIL）：第一次变异写法让后续代码不可达，tsc 报错、构建失败（退出码 2），改写变异后重跑。
+- [x] 6.5 r1 返修复跑（代码 tip `aa06ef53`）：全量单测 `pass 2698 / fail 0`（`r1-unit-all.log`）；结构模式视觉（本 spec + emphasis-nested-inline-dec12 + render-link + activatable-link-menu-dec11 +
+  m240-table-fullscreen-links + wikilink + m633-image-quote，chromium，`LUMIR_VISUAL_STRUCTURAL=1`）`88 passed`（`r1-related-visual.log`）；`validate --all --strict` `Totals: 37 passed, 0 failed (37 items)`；
+  `bash scripts/docs-check.sh` `docs-check: PASS`，退出码 0；`scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`r1-gate-quick.log`）。
+  整档 visual 不重跑：r1 的 `src/` 改动只有 `linkOfNode`（唯一调用方是激活路径 `linkTargetAt`，装饰层不调用）与两处注释，渲染输出不变；其余是测试与文档。上一轮整档 visual 读数见 4.4。
