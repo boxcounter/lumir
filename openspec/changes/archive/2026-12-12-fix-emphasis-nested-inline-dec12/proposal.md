@@ -61,7 +61,7 @@ Alex 2026-12-12 裁决：确定 bug 直接立项开修。
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（实现 `863bc4f9`；合并后的 tip 另复跑，见下） | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`——`863bc4f9` 非沙箱（`.local/missions/fix-emphasis-nested-inline-dec12/gate-quick-863bc4f9.log`，日志无 EXIT 行）；合并 tip `9756835f` 退出码 0（`gate-quick-merge-9756835f.log`）；最终分支 tip `58e2742d` 退出码 0（`gate-quick-final-58e2742d.log`）。visual：合并后整档取自含本 change 的 `impl-fix-bracket-link-dec12` 合并 tip `423c5eea`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-bracket-bare-url-link-dec12/gate-visual-merge-423c5eea.log`，`GATE PASS visual-regression 2769s`，零基线差异、零 `--update`）。本 change 自己的沙箱内整档 visual（r3 返修态，`r3-gate-visual.log`）：`GATE RESULT: 15/17 PASS（SKIP 0）`，退出码 1，FAIL 只有 cargo-test / perf-fixture-tests（沙箱拒绝 `ps`，环境 INVALID，不计产品 FAIL），`visual-regression` PASS（2628 passed / 14 skipped） |
 | native PASS | 是：12e 修复后 PASS（20/20 断言，`863bc4f9`），修复前 FAIL（6/20 渲染态断言判红，master `1944e4f8`） | `.local/acceptance/2026-12-12/12e-emphasis-link-dec12/status.txt` = PASS；`.local/acceptance/2026-12-12-prefix-1944e4f8/12e-emphasis-link-dec12/status.txt` = FAIL（修复前反向必红） |
-| archived | 否：待归档 | 须排在 `fix-bracket-bare-url-link-dec12` 合并之后（后者改写了本 change 的 delta 措辞）；归档提交与 `--archived` 读数见「归档后」 |
+| archived | 是（归档提交 `1fdaaf10`；`--archived` PASS） | `--archived` PASS（0 条 MODIFIED / 0 段对比，1 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -81,3 +81,14 @@ Alex 2026-12-12 裁决：确定 bug 直接立项开修。
 - 本 change 沙箱内 quick / visual 的 cargo-test、perf-fixture-tests 红：环境 INVALID（沙箱拒绝 `ps`），非沙箱复跑全绿。
 - 12e 真机场景无 FAIL 重跑；修复前 FAIL 是反向必红（预期）。
 - 评审 r1 / r1-delta 的 P2：产品缺陷（落点判据与装饰层不同源 / 漏链接祖先），已在 tasks §5 / §6 修复。
+
+### 归档后 — 2026-12-12：
+
+- 合并提交：`d0b4f2a1`（`git merge --no-ff`，五要件指针见提交信息；分支已先 merge master，仅 `COVERAGE.md` 冲突，用 `node scripts/acceptance/coverage.mjs --write` 重生成）。
+- 归档提交：`1fdaaf10`（父提交 `50fb0cf0` 归档前记录）；归档目录 `openspec/changes/archive/2026-12-12-fix-emphasis-nested-inline-dec12/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+55 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-emphasis-nested-inline-dec12`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added`）；`Totals: + 1, ~ 0, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-emphasis-nested-inline-dec12' archived as '2026-12-12-fix-emphasis-nested-inline-dec12'.`；`openspec-links: PASS（校验 767 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-emphasis-nested-inline-dec12：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12 20:13）；本 change 的 delta 只有 ADDED，living spec 已含「强调系祖先内的行内构造渲染不变量」。
+- 归档后 `docs-check` PASS、`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
+- 链序：本环为 `fix-bracket-bare-url-link-dec12` 的前一环；后者随后归档。
