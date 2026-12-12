@@ -460,7 +460,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     const win = view.dom.ownerDocument.defaultView;
     const editable = editor.activeSession().editable === true;
     deps.linkMenu.open({
-      key: menuKeyOf(target),
+      key: menuKeyOf(view, target),
       target: target.kind === "external" ? target.url : target.target,
       openKind: openKindOf(target),
       anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
@@ -489,9 +489,24 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     });
   }
 
-  /** 菜单的链接身份：类别 + 显示文本区间（同一份文档内唯一）。 */
-  function menuKeyOf(target: MenuLinkTarget): string {
-    return target.kind + ":" + target.menu.labelFrom + ":" + target.menu.labelTo;
+  /** 对象身份 → 序号（弱引用：视图 / 文档被回收后条目自动消失）。key 是字符串，身份靠序号编进去。 */
+  const identityIds = new WeakMap<object, number>();
+  let nextIdentityId = 0;
+  function identityOf(owner: object): number {
+    let id = identityIds.get(owner);
+    if (id === undefined) {
+      id = nextIdentityId++;
+      identityIds.set(owner, id);
+    }
+    return id;
+  }
+
+  /** 菜单的链接身份：所在编辑视图 + 文档引用（`state.doc` 的对象身份）+ 类别 + 显示文本区间，**四项全同**才算同一个链接
+   *  （change fix-link-menu-identity-and-registry-gaps-dec12）。只用「类别 + 区间」时，两个 pane 里同区间的链接、或菜单开着
+   *  期间文档被改动（外部重载 / agent 写入 / 程序化改动）后落在原区间上的另一条链接，都被判成「同一个」，再点只关菜单不弹新菜单。
+   *  文档是不可变值：任何改动都换新的 `state.doc`，选区 / 滚动等非文档状态变化不换，所以「菜单开着、文档没动、再点同一条」仍是同一个。 */
+  function menuKeyOf(view: EditorView, target: MenuLinkTarget): string {
+    return [identityOf(view), identityOf(view.state.doc), target.kind, target.menu.labelFrom, target.menu.labelTo].join(":");
   }
 
   function openKindOf(target: MenuLinkTarget): LinkOpenKind {
@@ -642,7 +657,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           session,
           path: session.path,
           action: menuTargetOf(target) !== null ? "menu" : "follow",
-          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(m))(menuTargetOf(target)),
+          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(view, m))(menuTargetOf(target)),
           selection: view.state.selection,
         };
       },
