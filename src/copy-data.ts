@@ -3406,7 +3406,7 @@ const COPY_TABLE = {
     en: "{rel} is the permission policy file (or its directory) and write tools cannot change it; propose the change with permissions_update",
   },
   // -------------------------------------------------------------------------
-  // cli_run 沙箱与只读授权（change add-cli-run-sandbox-dec12，D1240–D1249）
+  // cli_run 沙箱与只读授权（change add-cli-run-sandbox-dec12，D1240–D1250）
   // -------------------------------------------------------------------------
   // 批准卡（permissions_update 的授权条目）：逐条一行 + 次级说明行（指向的 vault / 包含的 vault / 过宽提示）。
   D1240: { zh: "新增只读授权：{path}", en: "Add read-only access: {path}" },
@@ -3442,6 +3442,11 @@ const COPY_TABLE = {
   D1249: {
     zh: "被授权的 vault「{vault}」的权限策略文件不可用，它整体不可读：{reason}",
     en: "The permission policy file of the granted vault “{vault}” is unusable, so the whole vault is unreadable: {reason}",
+  },
+  // 批准卡 · 新增 deny 的脚注：deny 只保护路径本身，既有历史副本不在其内（评审 review-b-r1 P2-2）。
+  D1250: {
+    zh: "deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，需另行处理",
+    en: "A deny only protects the path itself: copies already in git history, backups or synced folders stay readable and need separate handling",
   },
 } satisfies Record<string, CopyEntry>;
 

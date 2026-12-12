@@ -171,7 +171,7 @@ pub fn policy_definitions() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "type": "function",
         "name": POLICY_TOOL_NAME,
-        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删「只读授权」：让你的 cli_run 命令能读 vault 之外的某个绝对路径（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 仍然生效）。沙箱级别无法通过本工具修改。只在用户明确提出要调整可见范围或授权访问时调用，并在 reason 里说明理由。",
+        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到（deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，用户要藏的文件如果已入 git，请提醒用户另行处理）。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删「只读授权」：让你的 cli_run 命令能读 vault 之外的某个绝对路径（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 仍然生效）。沙箱级别无法通过本工具修改。只在用户明确提出要调整可见范围或授权访问时调用，并在 reason 里说明理由。",
         "parameters": {
             "type": "object",
             "properties": {

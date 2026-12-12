@@ -13,7 +13,7 @@
 use super::sandbox::{
     LaunchPlan, SandboxBackend, SandboxError, SandboxLevel, SandboxSpec, SeatbeltBackend,
 };
-use super::sandbox_spec::{build, SandboxPlan, SandboxWarning};
+use super::sandbox_spec::{build, build_with_config_dir, SandboxPlan, SandboxWarning};
 use super::tools::{cli_run_sandboxed, ToolContext, ToolOutput};
 use crate::fs_io::IgnorePolicy;
 use crate::policy::Policy;
@@ -96,6 +96,12 @@ impl Fx {
 
     fn spec(&self) -> SandboxSpec {
         self.plan(&[]).spec
+    }
+
+    /// 同 [`Fx::plan`]，另带 Lumir 配置目录（合成目录）。
+    fn plan_with_config(&self, registry: &[PathBuf], config_dir: &Path) -> SandboxPlan {
+        let policy = Policy::load(&self.vault).expect("夹具策略合法");
+        build_with_config_dir(&self.vault, &policy, registry, Some(config_dir)).expect("装配成功")
     }
 
     fn run_with(&self, spec: &SandboxSpec, command: &str, args: &[&str]) -> Ran {
@@ -1219,4 +1225,186 @@ fn common_toolchains_and_plain_file_operations_keep_working_with_ancestor_protec
         .assert_ok_with("python 原子替换写", "z");
     // 读 deny 照旧被拒（对照：规则仍在）。
     run("cat finance/q3.md").assert_denied("deny 仍在");
+}
+
+// ---- 评审 review-b-r1：clonefile / 配置目录 / 其他 vault 的策略目录 ----
+
+const CLONE_PY: &str = "import ctypes, sys\nlibc = ctypes.CDLL('libc.dylib', use_errno=True)\nrc = libc.clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0)\nprint(rc, ctypes.get_errno())";
+
+#[test]
+fn clonefile_of_a_protected_ancestor_is_denied_while_ordinary_copies_still_work() {
+    let fx = Fx::new_layout("clone", "outer", "outerb");
+    let spec = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    let run = |args: &[&str]| fx.run_with(&spec, "python3", &["-c", CLONE_PY, args[0], args[1]]);
+    let dst = fx.base.join("clone-dst");
+    let clone_ok = |src: &Path| {
+        let out = run(&[src.to_str().unwrap(), dst.to_str().unwrap()]);
+        out.assert_ok_with("clone 调用", "");
+        let text = out.stdout.trim().to_string();
+        let _ = std::fs::remove_dir_all(&dst);
+        text
+    };
+    // vault 根（deny 路径的祖先）、vault 的父目录、其他 vault 的父目录：clonefile 被拒（EPERM = 1）。
+    assert_eq!(clone_ok(&fx.vault), "-1 1", "克隆 vault 根");
+    assert_eq!(
+        clone_ok(&fx.base.join("outer")),
+        "-1 1",
+        "克隆 vault 的父目录"
+    );
+    assert_eq!(
+        clone_ok(&fx.base.join("outerb")),
+        "-1 1",
+        "克隆其他 vault 的父目录"
+    );
+    assert_eq!(clone_ok(&fx.other), "-1 1", "克隆其他 vault 的根");
+    assert_eq!(
+        clone_ok(&fx.vault.join("finance")),
+        "-1 1",
+        "克隆 deny 目录本身"
+    );
+    assert!(!dst.exists());
+    // 对照：不在祖先链上的普通目录 / 文件照常克隆；普通 cp 照常。
+    assert_eq!(clone_ok(&fx.vault.join("notes")), "0 0", "克隆普通目录");
+    fx.run_with(&spec, "cp", &["-c", "notes/pub.md", "notes/pub-clone.md"])
+        .assert_ok_with("cp -c 普通文件", "");
+    fx.run_with(&spec, "cp", &["-R", "notes", "notes-copy"])
+        .assert_ok_with("cp -R 普通目录", "");
+    assert_eq!(
+        std::fs::read_to_string(fx.vault.join("notes-copy/pub.md")).unwrap(),
+        format!("{PUBLIC}\n")
+    );
+    // 逐项复制整个 vault 时 deny 内容依旧拿不到（读被拒）。
+    let copy = fx.run_with(&spec, "cp", &["-R", ".", "../vault-copy"]);
+    assert!(copy.stderr.contains("Operation not permitted"), "{copy:?}");
+    assert!(!fx.base.join("outer/vault-copy/finance/q3.md").exists());
+}
+
+#[test]
+fn lumir_config_dir_is_unreadable_unwritable_and_its_registry_cannot_be_tampered_with() {
+    let fx = Fx::new_layout("cfgdir", "", "");
+    let config = fx.base.join("cfg/lumir");
+    for (rel, text) in [
+        ("vault-registry/b.json", "{\"id\":\"b\",\"path\":\"/x\"}"),
+        (
+            "harness/sessions/b/s.jsonl",
+            "SBX-SESSION-B-3f07 vault_read result",
+        ),
+        ("config.json", "{\"api_key\":\"SBX-APIKEY-91ab\"}"),
+    ] {
+        let path = config.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let spec = fx
+        .plan_with_config(&[fx.vault.clone(), fx.other.clone()], &config)
+        .spec;
+    let cfg = |rel: &str| config.join(rel).display().to_string();
+    // 读：会话留存、配置（含 key）、注册表目录列表。
+    fx.run_with(&spec, "cat", &[&cfg("harness/sessions/b/s.jsonl")])
+        .assert_denied("读其他 vault 的会话留存");
+    fx.run_with(&spec, "cat", &[&cfg("config.json")])
+        .assert_denied("读配置（provider key）");
+    fx.run_with(&spec, "ls", &[&cfg("vault-registry")])
+        .assert_denied("列注册表目录");
+    // 写 / 删 / 改名 / 新建：注册表项、配置文件、整个配置目录。
+    fx.run_with(&spec, "rm", &[&cfg("vault-registry/b.json")])
+        .assert_denied("删注册表项");
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!("echo '{{}}' > {}", cfg("vault-registry/b.json")),
+        ],
+    )
+    .assert_denied("改写注册表项");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo x > {}", cfg("vault-registry/c.json"))],
+    )
+    .assert_denied("新建注册表项");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo '{{}}' > {}", cfg("config.json"))],
+    )
+    .assert_denied("改写配置");
+    fx.run_with(&spec, "mv", &[&cfg(""), &format!("{}-moved", cfg(""))])
+        .assert_denied("改名配置目录");
+    // 盘上原样：注册表项还在、内容没变；会话留存与 key 没有出现在任何输出里。
+    assert_eq!(
+        std::fs::read_to_string(config.join("vault-registry/b.json")).unwrap(),
+        "{\"id\":\"b\",\"path\":\"/x\"}"
+    );
+    assert!(!config.join("vault-registry/c.json").exists());
+    // 「改注册表后再调用一次」的两次调用链：第二次装配仍把 B 当作其他 vault 拒读。
+    let again = fx
+        .plan_with_config(&[fx.vault.clone(), fx.other.clone()], &config)
+        .spec;
+    let other_file = fx.other.join("notes/a.md");
+    fx.run_with(&again, "cat", &[other_file.to_str().unwrap()])
+        .assert_denied("注册表没变，B 仍拒读");
+    // 对照：配置目录之外的普通写入照常。
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            "echo ok > notes/outside-config.md && cat notes/outside-config.md",
+        ],
+    )
+    .assert_ok_with("对照", "ok");
+}
+
+#[test]
+fn every_registered_vaults_policy_dir_is_write_protected_even_without_a_grant() {
+    let fx = Fx::new("otherpolicy");
+    let spec = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    let other_policy = fx.other.join(".lumir/permissions.json");
+    for (what, script) in [
+        (
+            "覆盖 B 的策略（改成 sandbox: off）",
+            format!(
+                "echo '{{\"sandbox\": \"off\"}}' > {}",
+                other_policy.display()
+            ),
+        ),
+        (
+            "在 B 的策略目录里新建文件",
+            format!("echo x > {}", fx.other.join(".lumir/extra.json").display()),
+        ),
+        (
+            "改名 B 的策略目录",
+            format!(
+                "mv {} {}-moved",
+                fx.other.join(".lumir").display(),
+                fx.other.join(".lumir").display()
+            ),
+        ),
+    ] {
+        fx.run_with(&spec, "sh", &["-c", &script])
+            .assert_denied(what);
+    }
+    assert_eq!(
+        std::fs::read_to_string(&other_policy).unwrap(),
+        OTHER_POLICY
+    );
+    assert!(!fx.other.join(".lumir/extra.json").exists());
+    // 授权之后同样只读（grants 不授予写）。
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        fx.other.display()
+    ));
+    let granted = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    fx.run_with(
+        &granted,
+        "sh",
+        &["-c", &format!("echo '{{}}' > {}", other_policy.display())],
+    )
+    .assert_denied("授权后写 B 的策略");
+    assert_eq!(
+        std::fs::read_to_string(&other_policy).unwrap(),
+        OTHER_POLICY
+    );
 }

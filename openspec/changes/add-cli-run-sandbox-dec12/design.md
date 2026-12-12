@@ -35,43 +35,15 @@
 ### 2.1 实现期实测（2026-12-12，落在 `src-tauri/src/harness/sandbox.rs` / `sandbox_spec.rs`）
 
 - **祖先目录保护的操作名**：改名 / 删除的**源端**由 `file-write-unlink` 管（`mv a b` 对 `a` 触发它；`rmdir` / `rm -r` 同），目的端由 `file-write-create` 管，所以只需拒绝源端。规则：对每条 deny 路径的 `subpath`（含子树里的每一项，防「把子树里的文件搬出来」）与 `deny 路径 → /` 的每一级祖先（含 vault 根、含 `/` 本身，literal，去重）各一条 `(deny file-write-unlink …)`；其他已登记 vault 的根、被授权 vault 的 deny 路径、通配命中项、通配模式的 vault 根与策略目录也各自带到 `/` 的祖先链。**为什么到 `/`（lead 裁定，2026-12-13）**：规则按路径生成，同一次命令里 `mv ~/Documents ~/Docs2 && cat ~/Docs2/<vault>/finance/q3.md` 会让旧路径的规则失配；vault 的父目录、更高层目录、其他 vault 的祖先都是同类通道。代价：这些目录不能被 `cli_run` 改名 / 删除（里面的内容照常读写），实测 git、python 写临时文件、vault 内新建 / 改名 / 删除普通文件、祖先目录的兄弟项的改名 / 新建都不受影响（`common_toolchains_and_plain_file_operations_keep_working…`）。
-- **deny 展开**：策略里无通配符的条目按真实路径（保留原文大小写）写 `subpath`；带通配符的条目译成 Seatbelt 正则，根路径经 `(regex-quote (param …))` 取自参数，不拼进规则文本；`*` → `[^/]*`、`**` 段 → `(/[^/]+)*`、命中即覆盖子树（`(/.*)?# Design: add-cli-run-sandbox-dec12
-
-## 1. 启动方式
-
-- `tools.rs:1553` 的 `Command::new(&input.command)` 改为 `Command::new("/usr/bin/sandbox-exec")`，参数依次为 `-p <规则文本>`、若干 `-D<键>=<值>`、`--`、原 `command` 与 `args`。`current_dir`、`PWD`、环境变量清理、登录 shell PATH 注入、进程组与 60 秒整体超时全部保持不变（`tools.rs:1558-1591`、`:1402-1407`）。
-- 取登录 shell PATH 的辅助调用（`tools.rs:1454-1464`）不受模型控制，留在沙箱外。
-- 沙箱后端是一个端口：macOS 适配为 Seatbelt；其他平台适配为「不可用」（`cli_sandbox_unavailable`）。测试构建另有一个只在 `cfg(test)` 下存在的直通适配，供与沙箱无关的既有 `cli_run` 单测在 Linux CI 上运行；release 构建 MUST NOT 含它（单测断言该适配在非测试构建里不可达）。
-
-## 2. 规则生成（宽松级别）
-
-本环实现「宽松」级别，规则以「默认放行」为底，只加拒绝项：
-
-```scheme
-(version 1)
-(allow default)
-; 1. 当前 vault 的 deny
-(deny file-read* (subpath (param "DENY_0")) (regex #"^/vault/root/[^/]*\.secret\.md$"))
-; 2. 其他已登记、未授权的 vault 根
-(deny file-read* (subpath (param "OTHER_VAULT_0")))
-; 3. 被授权 vault 自己的 deny
-(deny file-read* (subpath (param "GRANTED_DENY_0")))
-; 3b. deny 路径的各级祖先目录不可改名、不可删除（防「移动祖先目录」绕过，第 1 环评审 r1 P1-1 的同类缺口）
-(deny file-write-unlink file-write-rename? (literal (param "DENY_ANCESTOR_0")))
-; 4. 策略目录只读
-(deny file-write* (subpath (param "POLICY_DIR_0")))
-; 5. 委托执行通道（以探针结论为准，见第 4 节）
-(deny appleevent-send)
-```
-
-- 祖先目录保护的确切操作名（rename / unlink 在 SBPL 里的写法）实现时以实测为准，并补「`mv` 祖先目录」与「`rm -r` 祖先目录」两条逃逸用例。
-- 以上只是示意，确切写法以探针为准：Seatbelt 规则语言没有官方文档，「后写的规则是否覆盖先写的」「regex 是否支持大小写不敏感」「`subpath` 是否在解析符号链接后匹配」都要实测（第 4 节探针 P1–P3）。
-- 路径经 `-D` 参数传入，不拼进规则文本，避免路径里的引号或括号改变规则结构。
-- 第 3 环加入「严格」级别（「默认拒绝」底座，以 Codex 的 `seatbelt_base_policy.sbpl` 为底稿）并改为缺省；本环的规则届时作为「宽松」级别继续使用。级别与审批档位相互独立（ADR 0011 第 4、5 节）。
-
-）。正则只用反斜杠转义，不含 `(?i)`（路径过滤本身大小写不敏感）。只匹配目录的模式（尾 `/`）无法在路径正则里区分文件与目录，同名文件按「更私密」多拒（由 `dir_only_pattern_over_blocks…` 钉住）。翻译与 `Policy::matches` 的一致性由 `glob_translation_agrees_with_policy_matches` 逐行对账（35 行，少拒即红）。
+- **deny 展开**：策略里无通配符的条目按真实路径（保留原文大小写）写 `subpath`；带通配符的条目译成 Seatbelt 正则，根路径经 `(regex-quote (param …))` 取自参数，不拼进规则文本；`*` → `[^/]*`、`**` 段 → `(/[^/]+)*`、命中即覆盖子树（`(/.*)?$`）。正则只用反斜杠转义，不含 `(?i)`（路径过滤本身大小写不敏感）。只匹配目录的模式（尾 `/`）无法在路径正则里区分文件与目录，同名文件按「更私密」多拒（由 `dir_only_pattern_over_blocks…` 钉住）。翻译与 `Policy::matches` 的一致性由 `glob_translation_agrees_with_policy_matches` 逐行对账（35 行，少拒即红）。
 - **通配命中项的祖先链**：装配时枚举 vault（不跟随符号链接、命中目录不下探、上限 30 万条，超出或读不了目录按失败处理）找出盘上现有的命中项，给它们的祖先加链保护；之后新建的命中项由正则覆盖（读被拒、改名被拒）。
 - **策略文件例外**：`Policy::matches` 对 `.lumir/permissions.json` 恒为 false（读取不受限），所以当前 vault 的每条 deny 都用 `require-not (subpath 策略文件)` 挖出它。
+- **克隆（clonefile）**：Seatbelt 对目录克隆只检查**源目录本身**，克隆 vault 根或其他 vault 的父目录会把整棵子树带到规则覆盖不到的新路径下（评审 review-b-r1 P1-1，python ctypes 一行复现）。按路径收窄实测有效：对祖先链上的每个目录加 `(deny file-clone (literal …))`（`subpath` 对「源」无效）；不在链上的目录 / 文件的 `cp -c` 照常，链上目录（vault 根、其父目录直到 `/`）的 `cp -c` 会失败，普通 `cp -R` 不受影响（逐项复制仍受读拒绝约束）。
+- **Lumir 配置目录**（`config::config_dir()`，按 XDG / HOME 解析）：整体拒绝读写并带祖先链保护。理由：注册表每次 `cli_run` 现读，命令删 / 改 B 的注册项，下一次装配时 B 就不再是「其他已登记 vault」（评审 review-b-r1 P1-2）；其他 vault 的会话留存含它们的 agent 读过的正文；`config.json` 里有 provider 密钥与权限档位（命令改它等于自我提权）。agent 的任务用不到这里的任何东西。
+- **所有已登记 vault 的 `.lumir/`** 都拒绝写入，不限于当前与被授权者（不变量 2；评审 review-b-r1 P1-3）。`grants` 不授予写。
+- **已知限制（与硬链接并列）**：
+  - deny 只保护**该路径本身**：已进 git 历史、备份、同步盘、Spotlight 索引里的既有副本不受保护（`git show HEAD:<deny 文件>` 能读出内容）。加 deny 前先确认文件是否已入 git 历史；批准卡与 `permissions_update` 的说明里写了这一句（D1250）。
+  - 沙箱外已在运行的服务（tmux / screen 的 socket、docker、ssh-agent 等）与宽松级别可写的自动执行位置（LaunchAgents、shell rc）这类**延迟 / 间接委托**未覆盖，已按裁决点 2 上报 Alex；探针读数在本机 `.local/probes/cli-run-sandbox-dec12/delegation-sockets.md`。
 - **授权的三种位置**：授权路径是被登记 vault 的根或其上层 ⇒ 该 vault 不再整体拒绝，换成它自己的 deny；授权路径**位于**被登记 vault 里面 ⇒ 该 vault 仍整体拒绝，用 `(require-all (subpath V) (require-not (subpath 授权子树)))` 只挖开子树（规则里没有 allow），该 vault 的 deny 照样生效；该 vault 策略非法 ⇒ 整体拒绝、不挖任何洞，面板告警。当前 vault 嵌在被拒的 vault 里时同样挖掉当前 vault（否则连 cwd 都读不了）。
 - **`cli_run` 的 vault 内写改道层**（`cli_redirected_to_vault_tool`）先于沙箱：`touch .lumir/…`、`mv archive …` 这类能静态识别的写命令在 spawn 之前就被改道，不会走到沙箱。沙箱兜的是改道层识别不了的形态（`python3 -c`、`bash -lc`、已启动的后台进程……），真机场景 933 与逃逸用例都用这类形态。
 

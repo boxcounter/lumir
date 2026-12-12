@@ -8,8 +8,9 @@
 ## 1. 沙箱后端
 
 - [x] 1.1 沙箱端口与 macOS Seatbelt 适配；其他平台适配返回 `cli_sandbox_unavailable`；`cfg(test)` 直通适配并断言 release 构建不可达（`src-tauri/src/harness/sandbox.rs`；不可达断言 = 单测 `passthrough_adapter_is_cfg_test_only` + 非测试 `cargo build --lib` 产物不含该符号，读数见证据目录 `non-test-passthrough-symbols.txt`）
-- [x] 1.2 规则生成：当前 vault deny、其他已登记 vault 根、被授权 vault 的 deny、策略目录只读、委托通道拦截；路径一律经 `-D` 传入（实现按显式 `SandboxSpec { level, deny_read, policy_dirs }` 生成，deny 三类来源由调用方合并后传入；策略文件 / 注册表 / grants 的接入归 1.5a、2.x，本环 spec 只含「空 deny + 当前 vault 的 `.lumir`」）
+- [x] 1.2 规则生成：当前 vault deny、其他已登记 vault 根、被授权 vault 的 deny、策略目录只读、委托通道拦截；路径一律经 `-D` 传入（实现按显式 `SandboxSpec` 生成，由 `sandbox_spec::build` 按策略文件、注册表、grants 与 Lumir 配置目录装配三类 deny 来源）
 - [x] 1.2a deny 路径各级祖先目录（一直到 `/`，lead 裁定 2026-12-13，含其他 vault 根与被授权 vault 的 deny）的改名 / 删除拒绝；逃逸用例：`mv` 与 `rm -r` 祖先目录（来自第 1 环评审 r1 P1-1）（操作名实测为 `file-write-unlink`，见 design §2.1；逃逸用例 `deny_path_ancestors_cannot_be_renamed_or_deleted` / `glob_deny_matches_are_hidden_and_their_ancestors_are_protected`，反向必红 N1 / N2）
+- [x] 1.2b 评审 review-b-r1 的 P1：祖先目录作为源的 `clonefile` 拒绝（`file-clone` literal，按路径收窄实测有效）、Lumir 配置目录整体拒读写并带祖先链保护、所有已登记 vault 的 `.lumir/` 拒绝写入；P2-2 已知限制（git 历史等既有副本）写入 design 与新增 deny 批准卡脚注（D1250）；逃逸用例与反向必红见证据目录 `mutation-summary-review-r1.json`
 - [x] 1.3 `tools.rs:1553` spawn 点改经 `sandbox-exec`；cwd / env / PATH 注入 / 进程组 / 超时不变（既有单测全绿）
 - [x] 1.4 规则生成或启动失败时返回 `cli_sandbox_unavailable`，不执行命令
 - [x] 1.5a 策略文件 `sandbox` 字段（`permissive` / `off`）；`off` 时不经沙箱 spawn；常驻提示与工具卡「无沙箱」标记（copy-data 中英文）；`permissions_update` 拒绝 `off`（文案 D1247 / D1248 / D1249；`permissions_update` 拒绝任何 `sandbox` 入参、不出卡）
@@ -30,7 +31,7 @@
 
 ## 4. 验证
 
-- [ ] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [ ] 4.2 macOS 本机 `scripts/gate.sh quick` 全绿（逃逸用例只在 macOS 运行）
 - [ ] 4.3 新增断言逐条做反向必红实测（例：从规则里去掉一条 deny，对应逃逸用例必须转红），红绿两次读数记进证据
 - [ ] 4.4 节点 2 记录按 `proposal.md` 五态表填写
