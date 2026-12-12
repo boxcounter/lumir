@@ -65,6 +65,7 @@ import type { RemovedVault } from "./bindings/RemovedVault";
 import type { SemanticNameTask } from "./paste-image";
 import { createSaveController, SAVE_GUARD_TOAST_CLASS } from "./save-controller";
 import {
+  isClosable,
   lifetimeMs,
   mergeKey,
   pickEviction,
@@ -171,7 +172,7 @@ import {
   tPlural,
 } from "./copy";
 import type { Language } from "./copy";
-import { cronNoticeText } from "./copy";
+import { cronNoticeText, cronNoticeTone } from "./copy";
 import type { CronNoticePayload } from "./copy";
 import { invalidateMermaidTheme } from "./preview/mermaid";
 import { logEvent, sampleCallback } from "./diagnostics";
@@ -1506,6 +1507,9 @@ injectEach((handle) =>
     close: (reason) => tableFullscreen.close(reason),
     isOpen: () => tableFullscreen.isOpen(),
     selectAll: () => tableFullscreen.selectAll(),
+    canWrap: () => tableFullscreen.canWrap(),
+    toggleWrap: () => tableFullscreen.toggleWrap(),
+    isWrapped: () => tableFullscreen.isWrapped(),
   }),
 );
 
@@ -1613,7 +1617,7 @@ injectEach((handle) =>
     write: (dirRel, dataBase64, sourceMime) =>
       fsWriteAttachment(dirRel, dataBase64, sourceMime),
     toast: (error) => {
-      toast(errorText(error));
+      errorToast(errorText(error));
     },
     // 语义命名（change add-semantic-image-naming）：开关的粘贴时刻读数 + 投递口。两样都只是
     // 把装配层的能力交给编辑器，判据（开关 / 本次写盘）在 `src/paste-image.ts` 的纯函数里。
@@ -1769,7 +1773,7 @@ async function copyPathLine(path: string | undefined, line: number): Promise<voi
 // 设置与 modeline 共用同一运行期栏宽；range 只记录各自手势起点，不复制当前值。
 function commitContentWidth(width: number): void {
   configSetUiValue("content_width", width).catch((e: unknown) => {
-    toast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
+    errorToast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
     logEvent("config_warning", { source: "content-width", message: errorMessage(e) });
   });
 }
@@ -1838,7 +1842,7 @@ createSidebarDrag({
   setWidth: (width) => setSidebarWidth(width),
   onCommit(width) {
     configSetUiValue("sidebar_width", width).catch((e: unknown) => {
-      toast(SIDEBAR_SAVE_FAILED_TEXT(errorMessage(e)));
+      errorToast(SIDEBAR_SAVE_FAILED_TEXT(errorMessage(e)));
       logEvent("config_warning", { source: "sidebar-width", message: errorMessage(e) });
     });
   },
@@ -1966,8 +1970,11 @@ function showEditor() {
 // 合并与瞬态数量上限」与 src/toast-stack.ts）：无动作的同文案同语气提示合并为一条并显示 ×N；
 // 瞬态同时最多 3 条；带动作的常驻提示仍按文案去重（M107：连按 Cmd+Q 复用既有浮条，不显示计数）。
 // tone "success" 给浮条加 ✓ 前缀（定稿 direction-c 屏 5 toast），只用于「用户
-// 动作已成功完成」的确认；错误 / 警告 / 纯信息保持 neutral 不带 ✓（语义口径，
-// tower 裁决 2026-09-25）。
+// 动作已成功完成」的确认；警告 / 纯信息保持 neutral 不带 ✓（语义口径，
+// tower 裁决 2026-09-25）。tone "error"（change add-eink-error-markers-dec11）给后端失败（命令拒绝、
+// 错误信封、后端事件携带的失败码；经 errorText 或 errorMessage 都算）：✕ 前缀 + 提示条内竖条 + 关闭钮
+// + role="alert"，8 秒后自动消失（时长读 toast-stack 的唯一映射）；前端本地判定的一次性轻提示（含
+// 浏览器剪贴板失败）保持原语气。归类门禁：tests/unit/error-toast-tone.test.ts。
 //
 // M254 起多一个尾部参数 `onDismiss`：**sticky 浮条被点掉**（用户没有选任何出口、只把
 // 浮条关掉）时通知调用方。批量关闭（标签右键菜单的「关闭其他 / 右侧」）靠它知道该停手：
@@ -2017,6 +2024,14 @@ function toast(
   onDismiss?: () => void,
 ): HTMLElement {
   return showToast(toastOwnerMount(), text, actions, sticky, tone, onDismiss);
+}
+
+/** 失败出口的提示条（change add-eink-error-markers-dec11，tasks 4.2 归类规则）：**后端失败**（命令
+ *  reject / 错误信封，无论经 `errorText` 取文案表还是经 `errorMessage` 套模板）走 error 语气（✕ +
+ *  竖条 + 关闭钮，8 秒）。前端本地判定的一次性轻提示（含浏览器剪贴板失败）MUST NOT 走这里——
+ *  它们保持原语气与原停留。 */
+function errorToast(text: string): HTMLElement {
+  return toast(text, [], false, "error");
 }
 
 /** 关闭 sticky 后的焦点回还（独立视觉复核 P2-2）：优先先前焦点；失效（断开 / 不再渲染）
@@ -2158,20 +2173,35 @@ function showToast(
   }
   const el = document.createElement("div");
   el.className = "lumir-toast toast-surface";
+  // 语气标记（change add-eink-error-markers-dec11）：样式挂 `data-tone`；播报档在创建元素时按 tone
+  // 直接设：error 自带 role="alert"（assertive），neutral / success 不自带、靠堆叠容器的 status 播报
+  //（toast-stack change design §5 的口径：只有一档，不另建映射函数）。neutral / success 不写任何属性，
+  // DOM 与改前逐字节一致。嵌套 alert-in-status 是否重复播报未验证（没有读屏软件可测）。
+  if (tone === "error") {
+    el.dataset.tone = tone;
+    el.setAttribute("role", "alert");
+  }
+  // 关闭钮 / Escape 的判据只在 toast-stack 一处：显式 dismissible 的 sticky，或 error 语气。
+  const closable = isClosable(tone, sticky, options.dismissible === true);
   // 焦点回还的基线必须在浮条插入 DOM 之前取：插入本身不改焦点，但关闭钮的 Tab / 点击会。
-  // 只对显式 dismissible 的 sticky 生效；普通 toast / 旧 sticky 的 activeBeforeToast 恒 null，
+  // 只对带关闭钮的提示条取；普通 toast / 旧 sticky 的 activeBeforeToast 恒 null，
   // dismiss 的清理动作与旧实现逐字节一致（独立视觉复核 P2-2）。
   const activeBeforeToast =
-    options.dismissible &&
+    closable &&
     document.activeElement instanceof HTMLElement &&
     document.activeElement !== document.body &&
     document.activeElement !== document.documentElement
       ? document.activeElement
       : null;
   const dismiss = (): void => {
+    // error 提示条的焦点回还只在「焦点本来就在条内」时做（键盘关闭）：鼠标点 × 时焦点不在条内，
+    // 不该把焦点从用户正在操作的地方挪走。显式 dismissible 的 sticky 照旧恒回还。
+    const focusInside = el.contains(document.activeElement);
     removeToast(el);
     onDismiss?.();
-    if (options.dismissible) restoreToastFocus(activeBeforeToast, options.focusFallback);
+    if (options.dismissible || (closable && focusInside)) {
+      restoreToastFocus(activeBeforeToast, options.focusFallback);
+    }
   };
   if (tone === "success") {
     const check = document.createElement("span");
@@ -2179,6 +2209,13 @@ function showToast(
     check.setAttribute("aria-hidden", "true");
     check.textContent = "✓";
     el.append(check);
+  } else if (tone === "error") {
+    // 与 ✓ 对称的前缀字形节点（对读屏隐藏，可见文本不依赖它）；竖条是 CSS 伪元素（style.css）。
+    const glyph = document.createElement("span");
+    glyph.className = "toast-glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    glyph.textContent = "✕";
+    el.append(glyph);
   }
   const span = document.createElement("span");
   span.textContent = text;
@@ -2210,14 +2247,15 @@ function showToast(
     });
     el.append(btn);
   }
-  if (sticky && options.dismissible) {
+  if (closable) {
     // 原生按钮（不是给 div 加 tabindex）：Tab 可达、Enter / Space 触发 click，读屏名由
-    // aria-label 给出；可见像素是 × glyph。只在显式 dismissible 的 sticky 上追加，旧调用
-    // 不传 options，DOM 与既有基线零变化（独立评审 P2-2）。
+    // aria-label 给出；可见像素是 × glyph。只在显式 dismissible 的 sticky 与 error 语气上追加，
+    // 其余旧调用不传 options，DOM 与既有基线零变化（独立评审 P2-2）。关闭钮走 dismiss →
+    // removeToast，同时取消自动消失计时（不留悬空计时）。error 的读屏名取文案表 D961「关闭提示」。
     const close = document.createElement("button");
     close.type = "button";
     close.className = "toast-close";
-    close.setAttribute("aria-label", options.dismissLabel ?? "Close");
+    close.setAttribute("aria-label", options.dismissLabel ?? (tone === "error" ? t("D961") : "Close"));
     const glyph = document.createElement("span");
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = "×";
@@ -2494,7 +2532,8 @@ const switchGate = createVaultSwitchGate({
   saveAllWindow: vaultLoading,
   currentName: () => vaultName,
   notify: (text, actions) => showGuardPrompt(text, actions),
-  fail: (message) => toast(message),
+  // `fail` 只收 errorText 渲染的失败（vault-switcher.ts 的调用点逐个核过）→ error 语气。
+  fail: (message) => errorToast(message),
 });
 
 /** 「未注册目录 + 存在失效注册项」时的两出口浮条（M121/M126 既有形态；M163 r1 P1-1 起两个
@@ -2516,7 +2555,8 @@ const remapPrompt = createVaultRemapPrompt({
   remap: async (id, path) => {
     await vaultRemap(id, path);
   },
-  fail: (message) => toast(message),
+  // `fail` 只收 errorText 渲染的失败 → error 语气。
+  fail: (message) => errorToast(message),
 });
 
 /** 撤销一次 vault 移除（M646，spec「撤销恢复原注册项」）：按移除前的原值把注册项写回，再把
@@ -2528,7 +2568,7 @@ async function undoVaultRemove(entry: RemovedVault): Promise<void> {
   try {
     await vaultRestore(entry);
   } catch (e) {
-    toast(errorText(e));
+    errorToast(errorText(e));
     return;
   }
   switcher.refresh();
@@ -2590,7 +2630,7 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
       // / `vault_remove_failed` 经 `ERROR_COPY` 取文案），浮层侧靠这次 **rethrow** 把该行从确认态
       // 还原。只 toast 不 rethrow 会让行停在确认态、看起来像删掉了；只 rethrow 不 toast 则用户
       // 只看到行弹回去、没有任何解释（D563 于是成了死文案）。
-      toast(errorText(e));
+      errorToast(errorText(e));
       throw e;
     }
     // 记录随显式删除一起丢弃（change extend-harness-activity-across-vaults-nov23 §9.1）：
@@ -2687,7 +2727,8 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
     // 普通无 Tab：撤下可能残留的覆盖层，空工作区由同一同步点在所有 doc pane 上呈现。
     showEditor();
   },
-  warn: (text) => toast(text),
+  // `warn` 只收 errorText 渲染的失败（vault-switcher.ts 三处调用点）→ error 语气。
+  warn: (text) => errorToast(text),
 });
 
 // ---------------------------------------------------------------------------
@@ -2786,7 +2827,7 @@ async function semanticUndo(token: string): Promise<void> {
     outcome = await attachmentSemanticUndo(token);
   } catch (error) {
     clearAllSemanticEchoes();
-    toast(errorText(error));
+    errorToast(errorText(error));
     return;
   }
   await reconcileNaming(outcome);
@@ -2832,7 +2873,8 @@ async function reconcileNaming(outcome: NamingOutcome): Promise<void> {
   for (const path of outcome.skipped) {
     if (editor.sessionForPath(path) !== undefined) save.handleExternalChange(path, "modified");
   }
-  if (outcome.skipped.length > 0) toast(t("D471", { count: outcome.skipped.length }));
+  // 后端改写跳过的部分失败（用户的重命名只完成了一部分，需要注意）→ error 语气。
+  if (outcome.skipped.length > 0) errorToast(t("D471", { count: outcome.skipped.length }));
 }
 
 /**
@@ -2989,7 +3031,7 @@ async function revealInFinder(rel: string): Promise<void> {
   try {
     await fsRevealInFinder(rel);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
   }
 }
 
@@ -3003,7 +3045,7 @@ async function trashEntry(rel: string): Promise<void> {
   try {
     await fsTrashEntry(rel);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
   }
 }
 
@@ -3012,7 +3054,7 @@ async function trashEntry(rel: string): Promise<void> {
  * 分支同一套装配口径——改名是同目录移动的特例：
  *   - 回响抑制登记在 **invoke 发起时**（移动对打开中 dirty 文档同样产生 deleted:from +
  *     created:to 的 watcher 批次，不登记会被误报成「检测到外部修改」）；
- *   - 失败 toast 人话（沿用 tree-menu 动作的错误呈现：toast(errorMessage(e))），并经
+ *   - 失败 toast 人话（沿用 tree-menu 动作的错误呈现：errorToast(errorMessage(e))，后端失败 → error 语气），并经
  *     tree.endMoveEntry(false) 撤销树侧的登记；
  *   - 成功不做树的自绘补丁（唯一收敛通道是 watcher 回响），只联动打开中的 session：
  *     remap 路径 + 保存链路换键（M244 裁决点 5 的同一理由）+ 表现层一次对齐。
@@ -3025,7 +3067,7 @@ async function moveTreeEntry(from: string, to: string): Promise<void> {
   } catch (e) {
     cancelEcho();
     tree.endMoveEntry(false);
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
     return;
   }
   for (const remap of editor.remapSessionPaths(from, moved)) {
@@ -3142,7 +3184,8 @@ const readingPositions = createReadingPositionStore({
   // 枚举结果不再是 vault 内文件的全集——被 vault 自己的忽略声明挡住的惰性文件在树里可见、
   // 可打开，却永不进枚举，它们的阅读位置 MUST NOT 每次装载都被剪掉。
   pathsExist: (paths) => fsPathsExist(paths),
-  warn: (text) => toast(text),
+  // `warn` 只收阅读位置写回的 IPC 失败（reading-position.ts 的唯一调用点）→ error 语气。
+  warn: (text) => errorToast(text),
 });
 
 // 捕获侧的信号源：滚动容器一滚就通知（同步派发，防抖在 store 里）。订阅一次、挂全局——全应用
@@ -3819,7 +3862,7 @@ function cycleTheme(): void {
   invalidateMermaidTheme();
   editor.refreshPreview();
   configSetUiValue("theme", next).catch((e: unknown) => {
-    toast(THEME_SAVE_FAILED_TEXT(errorMessage(e)));
+    errorToast(THEME_SAVE_FAILED_TEXT(errorMessage(e)));
     // 诊断出口复用既有的 config_warning（用 source 区分成因）——不为一条失败新造事件名，
     // 事件名与字段白名单的单一来源是 src-tauri/src/logging.rs。
     logEvent("config_warning", { source: "theme", message: errorMessage(e) });
@@ -3867,7 +3910,7 @@ function cycleLanguage(): void {
   const next = nextLanguage(currentLanguage(document.documentElement));
   applyLanguage(next);
   configSetUiValue("language", next).catch((e: unknown) => {
-    toast(t("D319", { reason: errorMessage(e) }));
+    errorToast(t("D319", { reason: errorMessage(e) }));
     logEvent("config_warning", { source: "language", message: errorMessage(e) });
   });
 }
@@ -3919,7 +3962,7 @@ function toggleLineNumbers(): void {
   const next = nextLineNumbers(currentLineNumbers(document.documentElement));
   applyLineNumbers(next === "on");
   configSetUiValue("line_numbers", next).catch((e: unknown) => {
-    toast(LINE_NUMBERS_SAVE_FAILED_TEXT(errorMessage(e)));
+    errorToast(LINE_NUMBERS_SAVE_FAILED_TEXT(errorMessage(e)));
     // 诊断出口复用既有的 config_warning（用 source 区分成因），不为一条失败新造事件名。
     logEvent("config_warning", { source: "line-numbers", message: errorMessage(e) });
   });
@@ -4005,7 +4048,9 @@ const harnessPanel = createHarnessPanel({  shell,
   togglePane: toggleHarnessPane,
   // 面板发起的瞬态提示（消息摘录失锚 D443）走装配层的 showToast，锚 harness pane 右下角
   //（M420 合同 O4：提示锚定**发起它的 pane**）——toast 产出点单一来源，面板不自建。
-  toast: (text) => void showToast(harnessPaneMount(), text),
+  // `tone` 缺省 neutral；面板里后端错误信封经 errorText 的失败出口传 "error"（change
+  // add-eink-error-markers-dec11 tasks 4.2）。
+  toast: (text, tone) => void showToast(harnessPaneMount(), text, [], false, tone),
   // 留存健康的首次 history sticky（change add-persistence-health-status-nov23）：沿用装配层
   // 的 sticky 浮条（点击 / 键盘关闭只移除本次提示）；面板不自建浮条、不持有静音状态。
   // 独立评审 P2-2：只有这一条无动作 sticky 需要键盘关闭路径，显式传 dismissible —— 其他
@@ -4182,7 +4227,7 @@ async function handleCronRun(payload: CronRunPayload): Promise<void> {
       session_id: null,
       error: isCommandError(error) ? error.code : "cron_run_failed",
     }).catch(() => {});
-    if (originCurrent) void showToast(harnessPaneMount(), errorText(error));
+    if (originCurrent) void showToast(harnessPaneMount(), errorText(error), [], false, "error");
   }
 }
 
@@ -4216,7 +4261,7 @@ async function handleCronOpenSession(payload: { vault: string; session_id: strin
     const originCurrent =
       target === null ||
       (harnessPanel.isViewCurrent(target.viewToken) && loadedRoot === target.targetVault);
-    if (originCurrent) void showToast(harnessPaneMount(), errorText(error));
+    if (originCurrent) void showToast(harnessPaneMount(), errorText(error), [], false, "error");
   }
 }
 
@@ -4242,7 +4287,8 @@ async function installCronBridge(): Promise<void> {
     listen<CronNoticePayload>("cron:notice", (event) => {
       const text = cronNoticeText(event.payload);
       // 空串不上屏：没有文案的提示等于一条空白 toast（`message` 缺省只可能来自构造疏漏）。
-      if (text !== "") void showToast(harnessPaneMount(), text);
+      // 语气按码分（cronNoticeTone）：投递连续失败 → error，点击被拒等回执 → neutral。
+      if (text !== "") void showToast(harnessPaneMount(), text, [], false, cronNoticeTone(event.payload));
     }).catch(() => {}),
   ]);
 }
@@ -4283,8 +4329,8 @@ async function insertQuotedImages(
   const viewToken = harnessPanel.viewToken();
   const images = await quoteImagesFromVault(
     sources,
-    productionQuoteImagePorts((text) => {
-      if (harnessPanel.isViewCurrent(viewToken)) void showToast(harnessPaneMount(), text);
+    productionQuoteImagePorts((text, tone) => {
+      if (harnessPanel.isViewCurrent(viewToken)) void showToast(harnessPaneMount(), text, [], false, tone);
     }),
   );
   if (card === null && images.length === 0) return;
@@ -4438,7 +4484,8 @@ const saveAll = createSaveAllBarrier({
     saveAllMarker.textContent = text;
   },
   toastSuccess: () => toast(t("D1049"), [], false, "success"),
-  toastFailure: () => toast(t("D1050")),
+  // 保存全部屏障任一步失败的终态（后端写盘失败的汇总）→ error 语气（change add-eink-error-markers-dec11）。
+  toastFailure: () => errorToast(t("D1050")),
   toastBusy: () => toast(t("D1051")),
 });
 
@@ -4585,6 +4632,11 @@ const commands: CommandRuntime = {
   // 代码块放大全屏查看（M277）：与表格侧同形——遮罩已开 = 关闭（toggle），否则按命中判据找块
   // （caret 在块内；容器持焦这条在命令的 gate 里另判）并打开。内容取自「打开那一刻」的
   // EditorState（codeBlockFullscreenTarget 现取整块源码 + 按行 / token 切分）。
+  // 折行态切换（change propose-table-fullscreen-wrap-dec11）：与折行钮同一个 toggleWrap；钮不存在时
+  // 是空操作（事件不被消费由 commandGate 承担）。
+  "table.toggle-fullscreen-wrap": () => {
+    tableFullscreen.toggleWrap();
+  },
   "code-block.toggle-fullscreen": () => {
     if (codeBlockFullscreen.isOpen()) {
       codeBlockFullscreen.close("toggle");
@@ -4669,6 +4721,10 @@ const keymapContext = {
     }
     if (command === "table.toggle-fullscreen") {
       return tableFullscreen.isOpen() || tableFullscreenTarget(editor.view) !== null;
+    }
+    // 折行命令：遮罩已打开且折行钮存在才命中（放得下时钮不存在，命令同样不命中）。
+    if (command === "table.toggle-fullscreen-wrap") {
+      return tableFullscreen.canWrap();
     }
     // change propose-table-selection-shape-dec09：四条 ⇧ 方向键表格扩选只在 head 所在行是矩形且未降级的
     // grid 表格行时命中（与 grid Enter 同一份行相交规则，src/cell-geometry.ts）；不命中时不消费——段落 /
@@ -5091,7 +5147,7 @@ async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
   try {
     vaults = await vaultList();
   } catch (e) {
-    toast(errorText(e));
+    errorToast(errorText(e));
     return;
   }
   const plan = vaultRevealPlan(path, vaults, loadedRoot);
@@ -5150,7 +5206,7 @@ async function requestRelocate(
   try {
     picked = await vaultOpen(false);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
     return;
   }
   if (picked === null) return; // 取消：上下文不变
@@ -5169,7 +5225,7 @@ async function requestRelocate(
   try {
     await vaultRemap(row.id, picked.root);
   } catch (e) {
-    toast(errorMessage(e));
+    errorToast(errorMessage(e));
     return;
   }
   if (previousRoot !== null) vaultActivity.drop(previousRoot);
@@ -5198,7 +5254,7 @@ function pickVault(forceNew = false): void {
     .catch((e) => {
       // 已有 vault 时打开失败（如改选了一个不可读目录）不得把既有树抹成
       // 空态——空态只属于"尚无 vault"的启动路径；此处仅浮条提示。
-      if (vaultLoaded) toast(errorMessage(e));
+      if (vaultLoaded) errorToast(errorMessage(e));
       else tree.showEmpty(errorMessage(e));
     });
 }
@@ -5230,7 +5286,7 @@ tree = createFileTree(shell.treeMount, {
     try {
       return await fsScanDir(path);
     } catch (e) {
-      toast(errorMessage(e));
+      errorToast(errorMessage(e));
       throw e;
     }
   },

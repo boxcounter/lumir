@@ -98,6 +98,10 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
   "vault.switcher": { labelKey: "D637", aliases: ["switch vault", "vaults"] },
   "app.settings-open": { labelKey: "D864", aliases: ["settings", "preferences", "providers"] },
   "table.toggle-fullscreen": { labelKey: "D638", aliases: ["fullscreen table", "table fullscreen"] },
+  "table.toggle-fullscreen-wrap": {
+    labelKey: "D1197",
+    aliases: ["wrap table", "table wrap", "fullscreen table wrap", "smart wrap"],
+  },
   "code-block.toggle-fullscreen": {
     labelKey: "D639",
     aliases: ["fullscreen code block", "code fullscreen"],

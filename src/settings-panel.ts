@@ -222,8 +222,14 @@ const C = {
   saveFailed: "D854",
   providerListAria: "D855",
   providerRowAria: "D866",
-  generalErrorsTitle: "D867",
   statusLoadFailed: "D868",
+  // change add-eink-error-markers-dec11：保存被挡的汇总横幅（标题沿用 D867，改为带计数）、写盘失败的
+  // 底栏错误态与两个跳转动作。
+  summaryTitle: "D867",
+  statusSaveFailed: "D1183",
+  summaryReason: "D1184",
+  jumpFirst: "D1185",
+  jumpDetails: "D1186",
   loadFailedTitle: "D869",
   presetGroupAria: "D856",
   unknownPreset: "D857",
@@ -1660,19 +1666,55 @@ export function mapFieldErrors(errors: readonly SettingsFieldError[]): FieldErro
   return out;
 }
 
+/** 一条需要修正的错误（汇总横幅的一行；change add-eink-error-markers-dec11）。`kind` 决定字段
+ *  显示名与跳转目标，`message` 是已经过 `errorText` 的上屏原因。 */
+export type FieldErrorEntry =
+  | { kind: "addId" | "active" | "sessionNaming" | "attachmentNaming" | "web" | "file"; message: string }
+  | { kind: "apiKey" | "baseUrl" | "wireApi" | "provider"; providerId: string; message: string }
+  | { kind: "model"; providerId: string; index: number; field: "id" | "window" | "other"; message: string };
+
+/**
+ * 把字段级错误摊成**有序清单**：汇总横幅的条目与底栏「需要修正（N 项）」的 N 都只从这里来
+ * （settings「保存被挡与保存失败的指引」：N SHALL 等于汇总条目数——单一来源，不两处各数一次）。
+ * 次序跟面板的视觉次序：新增 id → 各 provider 的 Key / Base URL / Wire / 模型行 / 条目级 →
+ * 当前使用项 → 两个命名目标 → 网页访问 → 文件级。模型行按行计一条（一行的 id 与 window 都错只算
+ * 一处，原因取先出现的那条），与改前的计数口径一致。`web` 计入（改前漏计：被挡时它有可见出口，
+ * 却不进「需要修正」的计数）。
+ */
+export function fieldErrorEntries(errors: FieldErrors): FieldErrorEntry[] {
+  const out: FieldErrorEntry[] = [];
+  if (errors.addId !== null) out.push({ kind: "addId", message: errors.addId });
+  const providers: string[] = [];
+  for (const map of [errors.apiKey, errors.baseUrl, errors.wireApi, errors.models, errors.provider]) {
+    for (const id of Object.keys(map)) if (!providers.includes(id)) providers.push(id);
+  }
+  for (const providerId of providers) {
+    const key = errors.apiKey[providerId];
+    if (key !== undefined) out.push({ kind: "apiKey", providerId, message: key });
+    const base = errors.baseUrl[providerId];
+    if (base !== undefined) out.push({ kind: "baseUrl", providerId, message: base });
+    const wire = errors.wireApi[providerId];
+    if (wire !== undefined) out.push({ kind: "wireApi", providerId, message: wire });
+    const rows = errors.models[providerId] ?? {};
+    for (const index of Object.keys(rows).map(Number).sort((a, b) => a - b)) {
+      const row = rows[index]!;
+      const field = row.id !== undefined ? "id" : row.window !== undefined ? "window" : "other";
+      const message = row.id ?? row.window ?? row.other ?? "";
+      out.push({ kind: "model", providerId, index, field, message });
+    }
+    const general = errors.provider[providerId];
+    if (general !== undefined) out.push({ kind: "provider", providerId, message: general });
+  }
+  if (errors.active !== null) out.push({ kind: "active", message: errors.active });
+  if (errors.sessionNaming !== null) out.push({ kind: "sessionNaming", message: errors.sessionNaming });
+  if (errors.attachmentNaming !== null) out.push({ kind: "attachmentNaming", message: errors.attachmentNaming });
+  if (errors.web !== null) out.push({ kind: "web", message: errors.web });
+  if (errors.fileLevel !== null) out.push({ kind: "file", message: errors.fileLevel });
+  return out;
+}
+
 export function errorCount(errors: FieldErrors): number {
-  let count = 0;
-  if (errors.addId !== null) count += 1;
-  if (errors.active !== null) count += 1;
-  if (errors.sessionNaming !== null) count += 1;
-  if (errors.attachmentNaming !== null) count += 1;
-  if (errors.fileLevel !== null) count += 1;
-  count += Object.keys(errors.provider).length;
-  count += Object.keys(errors.apiKey).length;
-  count += Object.keys(errors.baseUrl).length;
-  count += Object.keys(errors.wireApi).length;
-  for (const rows of Object.values(errors.models)) count += Object.keys(rows).length;
-  return count;
+  return fieldErrorEntries(errors).length;
 }
 
 // ---------------------------------------------------------------------------
@@ -1686,6 +1728,9 @@ export type PanelMode =
   | "saving"
   | "saved"
   | "blocked"
+  /** 保存调用抛错（写盘失败 / 通道错误），区别于后端「需要修正」的 blocked；草稿原样保留，
+   *  编辑即回到 dirty / clean（change add-eink-error-markers-dec11）。 */
+  | "saveFailed"
   | "conflict"
   | "fileInvalid";
 
@@ -1696,6 +1741,7 @@ const STATUS_COPY: Record<PanelMode, CopyKey> = {
   saving: C.statusSaving,
   saved: C.statusSaved,
   blocked: C.statusBlocked,
+  saveFailed: C.statusSaveFailed,
   conflict: C.statusConflict,
   fileInvalid: C.statusFileInvalid,
 };
@@ -1713,7 +1759,7 @@ export function statusFor(
   const tone: StatusTone =
     mode === "saved"
       ? "saved"
-      : mode === "blocked" || mode === "fileInvalid"
+      : mode === "blocked" || mode === "fileInvalid" || mode === "saveFailed"
         ? "error"
         : mode === "conflict"
           ? "warn"
@@ -1757,6 +1803,11 @@ function element<K extends keyof HTMLElementTagNameMap>(
   if (className !== undefined) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/** 条目级 provider 错误节点的 id（汇总横幅跳转用；只经 getElementById 取，不进选择器）。 */
+function providerErrorId(providerId: string): string {
+  return `lumir-set-provider-error-${providerId}`;
 }
 
 function button(className: string, label: string): HTMLButtonElement {
@@ -1877,7 +1928,15 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   const cancelButton = button("lumir-set-btn", "");
   const saveButton = button("lumir-set-btn lumir-set-btn-primary", "");
   actions.append(cancelButton, saveButton);
-  foot.append(resetPageButton, statusLine, spacer, discardBox, actions);
+  // 底栏错误态旁的跳转动作（change add-eink-error-markers-dec11）：被挡 =「转到第一处」，写盘失败 =
+  // 「转到说明」；其余状态隐藏。紧跟状态行，Tab 序与视觉序一致。
+  const statusJump = button("lumir-set-btn lumir-set-status-jump", "");
+  statusJump.hidden = true;
+  statusJump.addEventListener("click", () => {
+    if (mode === "blocked") jumpToFirstError();
+    else if (mode === "saveFailed") focusOutlet(bannerSlot.querySelector<HTMLElement>('[data-banner="save-error"]'));
+  });
+  foot.append(resetPageButton, statusLine, statusJump, spacer, discardBox, actions);
 
   card.append(head, body, foot);
   overlay.append(card);
@@ -1986,6 +2045,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       const failed = lastError !== null;
       statusLine.textContent = failed ? t(C.statusLoadFailed) : t(C.statusLoading);
       statusLine.dataset.tone = failed ? "error" : "clean";
+      statusJump.hidden = true;
       resetPageButton.disabled = true;
       saveButton.disabled = true;
       discardBox.hidden = true;
@@ -1995,6 +2055,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     const status = statusFor(mode, attachmentTurnedOn, errorCount(errors));
     statusLine.textContent = status.text;
     statusLine.dataset.tone = status.tone;
+    statusJump.hidden = mode !== "blocked" && mode !== "saveFailed";
+    statusJump.textContent = mode === "saveFailed" ? t(C.jumpDetails) : t(C.jumpFirst);
     resetPageButton.disabled = locked();
     resetPageButton.hidden = mode === "fileInvalid";
     closeButton.disabled = mode === "saving";
@@ -2008,6 +2070,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
 
   function renderBanner(): void {
     bannerSlot.replaceChildren();
+    // 粘顶只给「保存被挡的汇总」与「写盘失败的说明」两种横幅；其余（读取失败 / 文件无效 / 冲突）照旧。
+    bannerSlot.classList.remove("is-sticky");
     if (snapshot === null) {
       if (lastError === null) return;
       const banner = element("div", "lumir-set-banner is-danger lumir-set-error-outlet");
@@ -2050,27 +2114,147 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       banner.tabIndex = -1;
       banner.append(element("p", "lumir-set-banner-body", lastError));
       bannerSlot.append(banner);
+      // 写盘失败：说明横幅粘在正文区顶部，用户滚到页面下半部也看得到（settings「保存被挡与保存
+      // 失败的指引」）。
+      if (mode === "saveFailed") bannerSlot.classList.add("is-sticky");
     }
-    // 没有专属控件的字段错误（当前使用项 / 文件级）集中在这里：计数之外还要能读到具体消息
-    // （r1 P2-4）。命名目标的错误挂在各自那一行（更近的入口），不在这里重复。
-    const general: Array<{ path: string; message: string }> = [];
-    if (errors.active !== null) general.push({ path: "harness.provider", message: errors.active });
-    if (errors.fileLevel !== null) general.push({ path: "", message: errors.fileLevel });
-    if (general.length > 0) {
+    // 汇总横幅（change add-eink-error-markers-dec11，取代改前只列「当前使用项 / 文件级」的通用错误
+    // 横幅）：逐条列出本次**所有**需要修正的错误——字段显示名 + 原因；有控件的条目字段名是按钮，
+    // 点击把控件滚入视野并聚焦（控件属于别的 provider / 收起的「高级」时先切过去）。条目与底栏
+    // 计数同源（fieldErrorEntries）。
+    const entries = fieldErrorEntries(errors);
+    if (entries.length > 0) {
       const banner = element("div", "lumir-set-banner is-danger lumir-set-error-outlet");
       banner.dataset.banner = "field-errors";
       banner.tabIndex = -1;
-      banner.append(element("div", "lumir-set-banner-title", t(C.generalErrorsTitle)));
-      const list = element("ul", "lumir-set-diag-list");
-      for (const item of general) {
-        const row = element("li", "lumir-set-diag-item");
-        if (item.path !== "") row.append(element("span", "lumir-set-diag-path", item.path));
-        row.append(document.createTextNode(item.message));
+      banner.append(element("div", "lumir-set-banner-title", t(C.summaryTitle, { count: entries.length })));
+      const list = element("ul", "lumir-set-summary-list");
+      for (const entry of entries) {
+        const row = element("li", "lumir-set-summary-item");
+        const label = entryLabel(entry);
+        if (label !== null && hasJumpTarget(entry)) {
+          const link = button("lumir-set-summary-link", label);
+          link.addEventListener("click", () => jumpToEntry(entry));
+          row.append(link, document.createTextNode(t(C.summaryReason, { message: entry.message })));
+        } else if (label !== null) {
+          row.append(element("span", "lumir-set-diag-path", label));
+          row.append(document.createTextNode(entry.message));
+        } else {
+          row.append(document.createTextNode(entry.message));
+        }
         list.append(row);
       }
       banner.append(list);
       bannerSlot.append(banner);
+      bannerSlot.classList.add("is-sticky");
     }
+  }
+
+  /** 汇总条目的字段显示名：取各控件当时的标签文案；属于某个 provider 的字段前缀 provider id
+   *  （错误可能落在当前没选中的那一条上）。没有控件的条目：当前使用项沿用配置路径，文件级无名。 */
+  function entryLabel(entry: FieldErrorEntry): string | null {
+    switch (entry.kind) {
+      case "addId":
+        return t(C.addIdLabel);
+      case "apiKey":
+        return `${entry.providerId} · ${t(C.apiKey)}`;
+      case "baseUrl":
+        return `${entry.providerId} · ${t(C.baseUrl)}`;
+      case "wireApi":
+        return `${entry.providerId} · ${t(C.wire)}`;
+      case "model": {
+        const field = entry.field === "id" ? t(C.modelId) : entry.field === "window" ? t(C.modelWindow) : t(C.models);
+        return `${entry.providerId} · ${field} #${entry.index + 1}`;
+      }
+      case "provider":
+        return entry.providerId;
+      case "active":
+        return "harness.provider";
+      case "sessionNaming":
+        return t(C.sessionNaming);
+      case "attachmentNaming":
+        return t(C.attachmentNaming);
+      case "web":
+        return t(C.webTitle);
+      case "file":
+        return null;
+    }
+  }
+
+  /** 有没有可跳转的控件：当前使用项与文件级错误没有专属控件，条目只读（文字仍在横幅里）。 */
+  function hasJumpTarget(entry: FieldErrorEntry): boolean {
+    return entry.kind !== "active" && entry.kind !== "file";
+  }
+
+  /** 让条目对应的控件出现在 DOM 里（必要时切 provider；Wire 在「高级」里时先展开），返回要聚焦的元素。 */
+  function revealEntry(entry: FieldErrorEntry): HTMLElement | null {
+    if (draft === null) return null;
+    const ensureProvider = (id: string, expandAdvanced: boolean): void => {
+      if (draft === null) return;
+      const index = draft.providers.findIndex((provider) => provider.id === id);
+      const needsSwitch = index >= 0 && (draft.selection !== id || draft.add !== null);
+      if (expandAdvanced) advanced = true;
+      if (needsSwitch) selectProvider(index);
+      else if (expandAdvanced) renderModelPane();
+    };
+    switch (entry.kind) {
+      case "addId": {
+        if (draft.add !== null) return card.querySelector<HTMLElement>("#lumir-set-add-id");
+        const rejected = draft.providers.find((provider) => provider.idError !== null);
+        if (rejected !== undefined) ensureProvider(rejected.id, false);
+        return card.querySelector<HTMLElement>("#lumir-set-draft-id");
+      }
+      case "apiKey":
+        ensureProvider(entry.providerId, false);
+        return card.querySelector<HTMLElement>("#lumir-set-api-key");
+      case "baseUrl":
+        // Base URL 在基础区（change propose-provider-base-url-visible-dec11），不必展开「高级」。
+        ensureProvider(entry.providerId, false);
+        return card.querySelector<HTMLElement>("#lumir-set-base-url");
+      case "wireApi":
+        ensureProvider(entry.providerId, true);
+        return card.querySelector<HTMLElement>("#lumir-set-wire");
+      case "model": {
+        ensureProvider(entry.providerId, false);
+        const row = card.querySelector<HTMLElement>(`.lumir-set-model-row[data-model-index="${entry.index}"]`);
+        return row?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? row?.querySelector<HTMLElement>("input") ?? null;
+      }
+      case "provider":
+        ensureProvider(entry.providerId, false);
+        return document.getElementById(providerErrorId(entry.providerId));
+      case "sessionNaming":
+        return card.querySelector<HTMLElement>('[data-error-outlet="session"]');
+      case "attachmentNaming":
+        return card.querySelector<HTMLElement>('[data-error-outlet="attachment"]');
+      case "web":
+        return card.querySelector<HTMLElement>('[data-error-outlet="web"]');
+      case "active":
+      case "file":
+        return null;
+    }
+  }
+
+  function focusOutlet(target: HTMLElement | null): void {
+    if (target === null) return;
+    target.scrollIntoView({ block: "center" });
+    // 粘顶横幅（汇总 / 写盘失败）会盖住正文区顶部：滚完若目标仍有一部分落在横幅槽下面，再把正文
+    // 往回滚出重叠量（+8px 留白）。目标本身在横幅里（「转到说明」）时不用让。
+    if (bannerSlot.classList.contains("is-sticky") && !bannerSlot.contains(target)) {
+      const overlap = bannerSlot.getBoundingClientRect().bottom - target.getBoundingClientRect().top;
+      if (overlap > 0) body.scrollTop -= overlap + 8;
+    }
+    target.focus({ preventScroll: true });
+  }
+
+  function jumpToEntry(entry: FieldErrorEntry): void {
+    focusOutlet(revealEntry(entry));
+  }
+
+  /** 底栏「转到第一处」：第一条有控件的错误；全是无控件错误时落到汇总横幅本身。 */
+  function jumpToFirstError(): void {
+    const first = fieldErrorEntries(errors).find((entry) => hasJumpTarget(entry));
+    const target = first === undefined ? null : revealEntry(first);
+    focusOutlet(target ?? bannerSlot.querySelector<HTMLElement>('[data-banner="field-errors"]'));
   }
 
   function renderDiagnostics(): void {
@@ -2337,7 +2521,12 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       const note = element("div", "lumir-set-ignore-note");
       note.append(element("p", "lumir-set-hint", t(C.providerIgnoredBody)));
       const reason = errors.provider[provider.id];
-      if (reason !== undefined) note.append(element("p", "lumir-set-field-error", reason));
+      if (reason !== undefined) {
+        const node = element("p", "lumir-set-field-error", reason);
+        node.id = providerErrorId(provider.id);
+        node.tabIndex = -1;
+        note.append(node);
+      }
       // 装载期诊断挂在这一条上（键路径 + 原因，spec「provider 条目诊断挂在条目上」）：
       // 只取 `harness.providers.<id>` 及其后代的诊断，其它条目的问题不串到这一行。
       const prefix = `harness.providers.${provider.id}`;
@@ -2494,7 +2683,13 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
       ),
     );
     const providerError = errors.provider[provider.id];
-    if (providerError !== undefined) field.append(element("p", "lumir-set-field-error", providerError));
+    if (providerError !== undefined) {
+      const node = element("p", "lumir-set-field-error", providerError);
+      // 汇总横幅的跳转目标（没有单一输入框的条目级错误）：可程序聚焦、不进 Tab 序。
+      node.id = providerErrorId(provider.id);
+      node.tabIndex = -1;
+      field.append(node);
+    }
     return field;
   }
 
@@ -3312,6 +3507,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     if (errors.web !== null) {
       const outlet = element("p", "lumir-set-field-error lumir-set-error-outlet", errors.web);
       outlet.tabIndex = -1;
+      outlet.dataset.errorOutlet = "web";
       webAccess.append(outlet);
     }
 
@@ -3542,7 +3738,9 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     try {
       applyOutcome(await settingsApply(patch), restartNeeded);
     } catch (error) {
-      mode = dirty() ? "dirty" : "clean";
+      // 写盘失败 / 通道错误：底栏转错误态「保存失败」（MUST NOT 仍写「有未保存的修改」），说明横幅
+      // 粘顶（change add-eink-error-markers-dec11）。草稿不动；编辑即回到 dirty / clean。
+      mode = dirty() ? "saveFailed" : "clean";
       lastError = t(C.saveFailed, { message: errorText(error) });
       render();
     }

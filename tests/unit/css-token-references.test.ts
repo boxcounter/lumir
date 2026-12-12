@@ -28,7 +28,14 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** 运行期由 TS 写入、CSS 里没有定义的 token（逐条核实过赋值点，测试会复验）。 */
-const RUNTIME_ASSIGNED = ["--lumir-hp-scale", "--toc-depth", "--cm-lp-table-columns"] as const;
+const RUNTIME_ASSIGNED = [
+  "--lumir-hp-scale",
+  "--toc-depth",
+  "--cm-lp-table-columns",
+  // 全屏折行态（change propose-table-fullscreen-wrap-dec11）：src/table-fullscreen.ts 在快照克隆上写入。
+  "--cm-lp-table-tracks",
+  "--cm-lp-table-width",
+] as const;
 
 interface CssSource {
   file: string;

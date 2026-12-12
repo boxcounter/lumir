@@ -35,7 +35,7 @@
 
 提示条 SHALL 提供 `error` 语气，与 `neutral`、`success` 并列。error 提示条 SHALL 带前缀字形「✕」与提示条内的竖条（竖条 MUST 画在提示条内部，MUST NOT 用外缘 `border`，也 MUST NOT 用 `box-shadow`），并 SHALL 带关闭钮，关闭钮 SHALL 带读屏名（取自文案表）。error 提示条 SHALL 停留 8 秒后自动消失（与带动作按钮的提示条同档）；用户 MAY 通过关闭钮，或焦点在提示条内时按 Escape，提前关闭；提前关闭 MUST 取消该条的自动消失计时。
 
-经后端错误信封渲染的失败出口（`errorText` 取文案表得到的提示）SHALL 使用 error 语气。前端本地判定的轻提示 SHALL 保持原语气与原停留（无动作按钮 3.5 秒、带动作按钮 8 秒）。
+后端失败的提示条（后端命令拒绝、返回错误信封或后端事件携带的失败码，无论文案经 `errorText` 取文案表还是套模板）SHALL 使用 error 语气。前端本地判定的轻提示（含浏览器剪贴板失败）SHALL 保持原语气与原停留（无动作按钮 3.5 秒、带动作按钮 8 秒）。
 
 #### Scenario: error 提示条停留 8 秒并可提前关闭
 

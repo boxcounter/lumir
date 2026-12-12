@@ -86,6 +86,7 @@ const REGISTRY: RegistryEntry[] = [
       ".pane",
       ".lumir-bindings-body",
       ".lumir-set-body",
+      ".lumir-set-summary-list",
       ".lumir-table-fs-panel",
       ".lumir-codeblock-fs-panel",
       ".lumir-toc-list",
@@ -96,7 +97,7 @@ const REGISTRY: RegistryEntry[] = [
     ],
     note:
       "纵向阅读面与浮层列表：右缘 ≥8px 是留白 / 空轨道，overlay 条不压可点件；改档会让全部" +
-      "编辑面像素基线失效而收益只是「滚动瞬间看着细」。`.pane` 是备而不用的兜底（编辑器撑满" +
+      "编辑面像素基线失效而收益只是「滚动瞬间看着细」。设置面板汇总横幅的条目列表（change add-eink-error-markers-dec11）同档：右缘 12px 内边距、无常驻钮。`.pane` 是备而不用的兜底（编辑器撑满" +
       "高度时实际不滚）。",
   },
   {
@@ -410,6 +411,7 @@ test("注册表覆盖盘点出的全部滚动容器（25 个面 = 26 个选择�
       ".lumir-link-suggest-list",
       ".lumir-qo-list",
       ".lumir-set-body",
+      ".lumir-set-summary-list",
       ".lumir-table-fs-panel",
       ".lumir-toc-list",
       ".lumir-tp-list",

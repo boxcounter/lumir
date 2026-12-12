@@ -14,7 +14,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { COPY } from "../../src/copy-data.ts";
-import { createTableFullscreenState } from "../../src/table-fullscreen.ts";
+import { createTableFullscreenState, roundUpWidths } from "../../src/table-fullscreen.ts";
 import type { TableFullscreenSurface } from "../../src/table-fullscreen.ts";
 import { fullscreenTableAt, tableAt } from "../../src/preview/table.ts";
 import type { TableModel } from "../../src/preview/table.ts";
@@ -216,4 +216,17 @@ test("触发钮读屏名与文案 deck D124 逐字一致", async () => {
   // 三个常量是样式 / 测试 / 克隆卫生共用的单一来源：改一处即三处一致，故这里也钉住取值。
   assert.equal(TABLE_TRIGGER_CLASS, "lumir-table-fs-trigger");
   assert.equal(TABLE_SLOT_CLASS, "cm-lp-table-slot");
+});
+
+test("折行写回：向上取整到 0.01px，取整多出的量从仍在折行的最宽列扣回，任何列都不低于求解值", () => {
+  // 真机缺陷的数值现场：求解值 37.3947（WebKit 的 DOM 自然宽 37.40625），toFixed(2) 会写成 37.39 而折行
+  const rounded = roundUpWidths([37.3947, 100.001, 200.004], [37.40625, 500, 900]);
+  assert.ok(rounded[0] >= 37.3947 && rounded[0] === 37.4, `第 1 列 ${rounded[0]}`);
+  rounded.forEach((w, c) => assert.ok(w >= [37.3947, 100.001, 200.004][c] - 1e-9, `列 ${c} 不得被扣到求解值以下`));
+  const total = rounded.reduce((s, w) => s + w, 0);
+  assert.ok(Math.abs(total - (37.3947 + 100.001 + 200.004)) <= 0.01 * 3, `合计 ${total} 与求解合计相差不超过每列 0.01px 的取整`);
+  // 没有仍在折行的列（全部 ≥ 自然宽）时不扣，也不出错
+  assert.deepEqual(roundUpWidths([10.001, 20.001], [5, 5]), [10.01, 20.01]);
+  // 浮点噪声不被当成「要进一位」：恰好落在 0.01 上的值保持不变
+  assert.deepEqual(roundUpWidths([61.6], [100]), [61.6]);
 });

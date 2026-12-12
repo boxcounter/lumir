@@ -2330,7 +2330,9 @@ const COPY_TABLE = {
   },
   // D867–D869：保存期通用错误出口与读取失败（P2-4 r1）。此前 active / 命名目标 / 文件级的
   // 字段错误只计数不显示，读取失败又停在加载文案上。
-  D867: { zh: "保存未生效：需要修正以下问题", en: "Nothing was saved: fix these first" },
+  // D867 由 change add-eink-error-markers-dec11 改为带计数：汇总横幅逐条列出**全部**需要修正的错误，
+  // 标题的 {count} 与底栏「需要修正（{count} 项）」同源。
+  D867: { zh: "保存未生效：需要修正 {count} 处", en: "Nothing was saved: {count} to fix" },
   D868: { zh: "读取设置失败，保存已禁用", en: "Couldn't load settings; saving is disabled" },
   D869: { zh: "设置面读取失败", en: "Couldn't load the settings surface" },
   // D870–D872：标题栏 harness toggle 钮的活动状态描述（change add-harness-activity-presence
@@ -3349,6 +3351,21 @@ const COPY_TABLE = {
   D1180: { zh: "链接操作菜单", en: "Link actions menu" },
   D1181: { zh: "⌥⏎ 对光标处（只读面取焦点所在）的外链或 vault 内资产弹出链接菜单；不在这类链接上时不消费按键。⌥ 在本仓是 Emacs 的 Meta，⌥⏎ 此前没有绑定；与 ⌘⏎（直达打开）互补：⌘⏎ 不经菜单，⌥⏎ 先看地址再决定", en: "⌥⏎ pops up the link menu for an external link or a vault asset at the caret (focus on read-only surfaces); the key is not consumed anywhere else. ⌥ is Emacs's Meta in this app and ⌥⏎ had no binding; it complements ⌘⏎ (open directly, no menu): ⌥⏎ lets you see the address first" },
   D1182: { zh: "⌘-点击", en: "⌘-click" },
+  // D1183–D1186：设置面板保存被挡 / 写盘失败的指引（change add-eink-error-markers-dec11）。D1170–D1182
+  // 已由并行在途分支占用（链接激活对齐、表格全屏折行），本 change 让位到 D1183 起。
+  // D1183：保存调用抛错后的底栏错误态（MUST NOT 仍显示「有未保存的修改」）。
+  D1183: { zh: "保存失败，改动未写入", en: "Save failed; changes not written" },
+  // D1184：汇总横幅一条的「字段名之后」部分（字段名是可点按钮，原因取文案表）；分隔符随语言。
+  D1184: { zh: "：{message}", en: ": {message}" },
+  // D1185 / D1186：底栏错误态旁的跳转动作。
+  D1185: { zh: "转到第一处", en: "Go to first" },
+  D1186: { zh: "转到说明", en: "Go to details" },
+  // D1195–D1197：表格全屏「智能折行」（change propose-table-fullscreen-wrap-dec11）。D1195 是折行钮的读屏名
+  // 与不折行态的悬停提示，D1196 是折行态的悬停提示（钮读屏名不随态变，态由 aria-pressed 表达），D1197 是
+  // 命令 table.toggle-fullscreen-wrap 的键位速查标签。
+  D1195: { zh: "智能折行", en: "Smart wrap" },
+  D1196: { zh: "恢复不折行", en: "Turn off wrapping" },
+  D1197: { zh: "表格全屏折行", en: "Wrap fullscreen table" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

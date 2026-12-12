@@ -737,6 +737,20 @@
   border-bottom-color: var(--border);
   font-weight: var(--fw-semibold);
 }
+/* 全屏折行态（change propose-table-fullscreen-wrap-dec11，对话面板来源的适配）：src/table-fullscreen.ts 在
+   遮罩里的克隆上加 `.is-wrapped` 并插一个 `<colgroup>`（每列一个 `<col>`，宽度 = 整列宽，含单元格内边距）。
+   与上面的固有宽声明同处一地：遮罩克隆随元素命中同一条基类，折行态同理。`table-layout: fixed` 让列宽以
+   `<col>` 为准，表宽 = 各列之和（`--cm-lp-table-width`，与编辑器来源同名变量）；单元格允许任意处断行并
+   顶对齐（多行格子）。只作用于遮罩里的克隆：transcript 内的表不带 `.is-wrapped`，宽度合同与横滚容器不变。 */
+.lumir-hp-table.is-wrapped {
+  table-layout: fixed;
+  width: var(--cm-lp-table-width);
+}
+.lumir-hp-table.is-wrapped th,
+.lumir-hp-table.is-wrapped td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
 /* 表格的局部横滚容器（与正文 `.cm-lp-table-scroll` 同一份宽度合同）：块级、以包含块为
    上限、只滚横向；纵向永不滚动（内容即表本体，高度恰好贴合），显式 hidden 同时避开
    `overflow-x:auto` + `overflow-y:visible` 在 WKWebView 上的裁切疑点（M119）。
@@ -1035,11 +1049,15 @@
 }
 
 /* ── 错误行（M351 起同文案就地替换不堆叠，行为见 harness-panel.ts appendError） ──── */
+/* 非色彩标记（change add-eink-error-markers-dec11，harness「错误行的非色彩可辨认」）：3px --danger
+   左条、圆角 0、左内边距 10；✕ 前缀与字重 600 在 style.css 共享层。标记挂在错误行本身，不依赖它在
+   transcript 末尾；light / dark 的 --danger-tint 底色保留。 */
 .lumir-hp-error {
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 10px;
   background: var(--danger-tint);
   color: var(--danger);
-  border-radius: var(--r4);
+  border-left: 3px solid var(--danger);
+  border-radius: 0;
   font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
 }
 
@@ -2586,6 +2604,9 @@
    可移除后重发。 */
 .lumir-hp-imgcard.is-error {
   border-color: var(--danger);
+  /* 错态边线 2px（与错态输入框同口径，change add-eink-error-markers-dec11）：eink 下边框色与普通
+     卡片同为黑，只靠线宽区分。 */
+  border-width: 2px;
   background: var(--danger-tint);
 }
 /* transcript 内用户消息的卡片（body 体里，M351 起选择器走后代）：同构交错呈现
