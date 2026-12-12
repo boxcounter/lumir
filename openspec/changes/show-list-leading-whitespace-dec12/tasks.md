@@ -8,9 +8,9 @@
 
 ## 1. 合同
 
-- [ ] 1.1 `docs/specs/lists.md` 按 design §6 改写：适用范围、术语、L1（合并）、L2（只留项首行）、L3 补句、L5、L6 适用范围与组合期装饰款、证伪方式第 1–5 条、与实现的关系第 3 条、已知边界整节；文件头状态行补本 change。
-- [ ] 1.2 `docs/specs/editor-caret.md` 按 design §7 改 C6 与输入分布表。
-- [ ] 1.3 `rg` 清扫旧表述（REVIEW.md「设定类现状断言只读了一句话」条）：`src/`、`docs/`、`openspec/specs/` 里「真续行…隐藏 / 吞掉行首」「L2 落在正文列」「续行行首缩进」类注释与文字逐处改准（至少 `src/preview/lists.ts` 第 30–36、1405–1410、1436 行附近注释，`docs/specs/editor-caret.md` 第 61 行）。
+- [x] 1.1 `docs/specs/lists.md` 按 design §6 改写：适用范围、术语、L1（合并）、L2（只留项首行）、L3 补句、L5、L6 适用范围与组合期装饰款、证伪方式第 1–5 条、与实现的关系第 3 条、已知边界整节；文件头状态行补本 change。
+- [x] 1.2 `docs/specs/editor-caret.md` 按 design §7 改 C6 与输入分布表。
+- [x] 1.3 `rg` 清扫旧表述（REVIEW.md「设定类现状断言只读了一句话」条）：`src/`、`docs/`、`openspec/specs/` 里「真续行…隐藏 / 吞掉行首」「L2 落在正文列」「续行行首缩进」类注释与文字逐处改准（至少 `src/preview/lists.ts` 第 30–36、1405–1410、1436 行附近注释，`docs/specs/editor-caret.md` 第 61 行）。另清 `docs/specs/replace-widget-contracts.md` 与 `tests/unit/replace-widget-registry.test.ts` 的 `list-continuation-indent` 条（改述为引用内续行）。
 
 ## 2. 探针先行（IME）
 
@@ -18,25 +18,25 @@
 
 ## 3. 实现
 
-- [ ] 3.1 `src/preview/lists.ts` 的 `listLineRender`：项内段落行（design §2.1）不再返回 `hidden`，改返回 `indent`（行首空白区间）；引用边界（行首越过 `>` 或祖先有 `Blockquote`）保持原 `hidden`。`listHiddenRangeAt` / `listContentStartAt` 不改代码，随之在这些行上不命中。
-- [ ] 3.2 k 的计算：对所属项 marker 行调用同一份 `listLineRender` 取 `hidden.to` 的列宽（tab 按 4 列制表位），marker 行无正文时 + 1；不另写 marker 宽度规则。
-- [ ] 3.3 `build()`：按 X(j) 产出 `cm-lp-ws` 字距段（同宽空格合并、tab 单独一段）与行装饰 `cm-lp-list-ws`（`--lp-ws-indent = X(c)`）；这些行不挂 `cm-lp-list-line`。
-- [ ] 3.4 测量：同一次 `requestMeasure` 的 read 段里，在 `scrollDOM` 下用隐藏 span 实测空格与 `tab-size:0` tab 的页面自然宽（各 20 个取平均），随字体 / 字号 / 主题变化重测；不用 canvas 值。
-- [ ] 3.5 `src/preview/theme.ts`：`.cm-line.cm-lp-list-ws { padding-inline-start: calc(var(--lp-quote-inset, 0px) + var(--lp-ws-indent)); text-indent: calc(-1 * var(--lp-ws-indent)) }` 与 `.cm-lp-ws` 的 tab 规则。
-- [ ] 3.6 不改 `src/enter-indent.ts`、`src/editor.ts` 命令层与 `src/keys.ts`；若 2.1 要求组合期处理，改动落在 `lists.ts` 的组合冻结路径并回写 design。
+- [x] 3.1 `src/preview/lists.ts` 的 `listLineRender`：项内段落行（design §2.1）不再返回 `hidden`，改返回 `indent`（行首空白区间）；引用边界（行首越过 `>` 或祖先有 `Blockquote`）保持原 `hidden`。`listHiddenRangeAt` / `listContentStartAt` 不改代码，随之在这些行上不命中。
+- [x] 3.2 k 的计算：对所属项 marker 行调用同一份 `listLineRender` 取 `hidden.to` 的列宽（tab 按 4 列制表位），marker 行无正文时 + 1；不另写 marker 宽度规则。
+- [x] 3.3 `build()`：按 X(j) 产出 `cm-lp-ws` 字距段（同宽空格合并、tab 单独一段）与行装饰 `cm-lp-list-ws`（`--lp-ws-indent = X(c)`）；这些行不挂 `cm-lp-list-line`。实现期修订：tab 改用长度型 `tab-size = X(终点列)`（chromium 不对 tab 施加字距，对照实验 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/``tab-size-experiment.md`；design §3「实现期修订」）。
+- [x] 3.4 测量：同一次 `requestMeasure` 的 read 段里，在 `scrollDOM` 下用隐藏 span 实测空格与 `tab-size:0` tab 的页面自然宽（各 20 个取平均），随字体 / 字号 / 主题变化重测；不用 canvas 值。（tab 已不需要自然宽，见 3.3。）
+- [x] 3.5 `src/preview/theme.ts`：`.cm-line.cm-lp-list-ws { padding-inline-start: calc(var(--lp-quote-inset, 0px) + var(--lp-ws-indent)); text-indent: calc(-1 * var(--lp-ws-indent)) }` （tab 宽由行内样式的 `tab-size` 承担，无单独 CSS 规则）。
+- [x] 3.6 不改 `src/enter-indent.ts`、`src/editor.ts` 命令层与 `src/keys.ts`；若 2.1 要求组合期处理，改动落在 `lists.ts` 的组合冻结路径并回写 design。
 
 ## 4. 测试与反向必红
 
-- [ ] 4.1 单测 `tests/unit/list-lazy-continuation.test.ts`：design §5.1 的输入分布；`HIDDEN_CASES` 删去「真续行整段藏」一格并改为反向断言（`hidden === null`、`indent` 端点）；k 对拍独立模型；引用内同形行 `hidden` 与修订前逐值相同。
-- [ ] 4.2 单测 `tests/unit/list-content-start.test.ts`：项内段落行任意位置为 false；上游 Enter 续行缩进与文字起点 Backspace 结果钉住（design §4 第 5、6 行的实测值）。
-- [ ] 4.3 新 chromium 属性测试 spec（结构 / 几何断言，无像素基线）：design §5.2 的生成器、几何读法（元素 / Range 矩形）、容差（≤ 0.5px；c ∈ {0, k} 与项首行对拍修订前读数 ≤ 0.1px）、L3 复测、交互（⌃F / ⌃B / ⌃D / 点击 / 选区 / 剪贴板）、CDP 组合；栏宽 1280 / 640 / 320；32px 字号与改字体后重读。
-- [ ] 4.4 改写依赖旧语义的既有断言：`tests/visual/scenes/lists.spec.ts`（第 52 行 mixed.md 对齐组按 裁决 2 结果改 fixture 或分组；第 359–383 行 L1/L2/L3 用例改为 X(c) 判据；第 708–721 行对照用例核对）、`cursor-motion.spec.ts`（续行原子步）、`logical-line-selection-nov30.spec.ts`（`CONT_DOC` 的「hidden indent」续行）、`editing-oracle.spec.ts`（lazy / 续行同形对照格）、`lists-hanging-indent.spec.ts`、`markdown-editing-stability.spec.ts` 中统计 `.cm-lp-list-line` 的断言。每处改动写明对应 L 条款。
-- [ ] 4.5 反向必红（design §5.3 每条，变异走 `scripts/visual/mutation-check.sh`），红 / 绿两次读数进证据目录。
+- [x] 4.1 单测 `tests/unit/list-lazy-continuation.test.ts`：design §5.1 的输入分布；`HIDDEN_CASES` 删去「真续行整段藏」一格并改为反向断言（`hidden === null`、`indent` 端点）；k 对拍独立模型；引用内同形行 `hidden` 与修订前逐值相同。新增 `tests/unit/list-leading-whitespace-dec12.test.ts`（9 条）；全量单测 `pass 2801 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/``unit-all-r3.log`）。
+- [x] 4.2 单测 `tests/unit/list-content-start.test.ts`：项内段落行任意位置为 false；上游 Enter 续行缩进与文字起点 Backspace 结果钉住（design §4 第 5、6 行的实测值）。
+- [x] 4.3 新 chromium 属性测试 spec（结构 / 几何断言，无像素基线）：design §5.2 的生成器、几何读法（元素 / Range 矩形）、容差（≤ 0.5px；c ∈ {0, k} 与项首行对拍修订前读数 ≤ 0.1px）、L3 复测、交互（⌃F / ⌃B / ⌃D / 点击 / 选区 / 剪贴板）、CDP 组合；栏宽 1280 / 640 / 320；32px 字号与改字体后重读。落地为 `tests/visual/scenes/list-leading-whitespace-dec12.spec.ts`，并加入 `webkit-realua` 项目（精确判据取元素矩形，WebKit Range 截断时逐字符容差 1.05px）：两引擎 `13 passed / 1 skipped`（CDP 用例仅 chromium；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/``visual-new-spec-both-r5.log`）。改字体族未单独做（字号档已覆盖「随字体重测」路径）。
+- [x] 4.4 改写依赖旧语义的既有断言：`tests/visual/scenes/lists.spec.ts`（第 52 行 mixed.md 对齐组按 裁决 2 结果改 fixture 或分组；第 359–383 行 L1/L2/L3 用例改为 X(c) 判据；第 708–721 行对照用例核对）、`cursor-motion.spec.ts`（续行原子步）、`logical-line-selection-nov30.spec.ts`（`CONT_DOC` 的「hidden indent」续行）、`editing-oracle.spec.ts`（lazy / 续行同形对照格）、`lists-hanging-indent.spec.ts`、`markdown-editing-stability.spec.ts` 中统计 `.cm-lp-list-line` 的断言。每处改动写明对应 L 条款。实测只有 `lists.spec.ts` 第 52 行的对齐组红（定位器用 `.cm-lp-list-line`、mixed.md 两条任务续行按 CommonMark 内容列缩进）：定位器改 `.cm-line` 并跳过行首空白，mixed.md 两行改按 k 缩进（裁决 2 = T1）；其余 16 个相关 spec 不改即绿（`456 passed / 2 failed（即上述）/ 10 skipped`，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/``visual-related-r2.log`；改后 `lists.spec.ts` 22 passed，`visual-lists-spec-r1.log`）。`cursor-motion.spec.ts` 的 NAV_DOC 无续行，不需改。
+- [x] 4.5 反向必红（design §5.3 每条，变异走 `scripts/visual/mutation-check.sh`），红 / 绿两次读数进证据目录。读数见 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/`：单测 M1（退回 hidden 路径，5 条红）/ M2（k 改 CommonMark 内容列，1 条红）→ 恢复 29/29 绿；视觉 V1（hidden 路径）/ V2b（空格自然宽偏 0.2px）/ V3（去负首行缩进）/ V4（tab 改 tab-size:0 + 字距）/ V5（恢复续行原子步）均红、恢复构建主包哈希复原；V2（改用 canvas 空格宽）在 chromium 与 Playwright WebKit 上**不红**——两者 canvas 与 DOM 空格宽一致，0.2px 差只在 WKWebView，归真机几何读数；lists.spec 对齐组把 mixed.md 第 18 行退回 2 空格即红（偏 30.75px）。
 
 ## 5. 真机验收
 
-- [ ] 5.1 只读几何探针：照 `layoutProbe` / `editorWitness` 模式新增 dev-only 注入（`LUMIR_ACCEPTANCE_PORT` + 专用开关，`apply: "serve"`，不 dispatch / 不改选区与文档），读法移植探针分支 `scripts/acceptance/driver/probe-grid-driver.mjs`，只取元素 / Range 矩形，不用 `coordsAtPos`；`scripts/acceptance/README.md` 动作表登记。
-- [ ] 5.2 新增真机场景（编号按 README 规则取未占用号，如 `12f-list-leading-whitespace-dec12`）+ 合成 fixture：Alex 现场两次 Ctrl-D 路径、0 / 1 / 3 / 6 空格与 tab、第二段、三档深度、软折行长行、中文续行；步骤与判据见 design §5.4（几何 ≤ 0.5px、绘制光标 ≤ 1.1px、落盘字节、一次撤销）。`node scripts/acceptance/coverage.mjs` 重生成、`node scripts/acceptance/run.mjs --check` 通过。
+- [x] 5.1 只读几何探针：照 `layoutProbe` / `editorWitness` 模式新增 dev-only 注入（`LUMIR_ACCEPTANCE_PORT` + 专用开关，`apply: "serve"`，不 dispatch / 不改选区与文档），读法移植探针分支 `scripts/acceptance/driver/probe-grid-driver.mjs`，只取元素 / Range 矩形，不用 `coordsAtPos`；`scripts/acceptance/README.md` 动作表登记。落地为既有 `layoutProbe` 的可选 `indent` 参数（复用其注入与端点，不新开探针），命令校验单测 `scripts/acceptance/lib/layout-probe.test.mjs` 6/6 绿。
+- [x] 5.2 新增真机场景（编号按 README 规则取未占用号，如 `12f-list-leading-whitespace-dec12`）+ 合成 fixture：Alex 现场两次 Ctrl-D 路径、0 / 1 / 3 / 6 空格与 tab、第二段、三档深度、软折行长行、中文续行；步骤与判据见 design §5.4（几何 ≤ 0.5px、绘制光标 ≤ 1.1px、落盘字节、一次撤销）。`node scripts/acceptance/coverage.mjs` 重生成、`node scripts/acceptance/run.mjs --check` 通过。落地编号 `120w-list-leading-whitespace-dec12`（item 120），fixture `list-leading-whitespace.md`。
 - [ ] 5.3 跑新场景：实现构建 PASS；对修订前 master 构建跑一次作反向必红（预期非标准缩进与光标列断言 FAIL）。
 - [ ] 5.4 回扫既有场景的期望（逐条核对，不只新增）：`120`、`255`、`271`、`888`、`893`、`894`、`895`、`153`、`158`、`269`、`43`、`59`、`100`、`261`；含续行文本的 `editor: has/not` 断言按「AX 文本含行首空白」改准；改过期望的场景重跑取 PASS。
 
