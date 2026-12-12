@@ -44,6 +44,7 @@
 ```
 
 - 带 `escalate` 的调用属于层 6，只在 `strict` 级别有意义（其他级别忽略该入参并在结果里注明）；批准后本次命令的规则额外放行这些路径的写入，只对这一次调用有效，不缓存。提权 MUST NOT 放宽读，MUST NOT 涉及 deny 路径与 `.lumir/`。
+- `.git/` 在严格级别只读（探针实测会让 `git add` / `commit` 失败）：vault 内的 git 提交须带 `escalate` 申请 `.git/` 的写入，按档位审批（编排方 2026-12-12 代裁：保持 ADR 的只读口径，提交属于越界动作，`review` 档由审查模型放行，不额外问人）。严格规则另须放行 `com.apple.TrustEvaluationAgent` 的 mach-lookup，否则 `curl` 的 TLS 校验失败（第 2 环探针 P6）。
 - 模型在沙箱里因写入被拒时，`cli_run` 的结果附一行提示：「写入 <路径> 被沙箱拒绝；如确有必要，带 escalate 重新发起」。
 
 ## 4. 必审命令规则
@@ -128,3 +129,12 @@
 
 - 真机：72、73、725、902（以 `read_only` 制造批准卡的前提失效）；109、109b（旧档位 chip）；231、151（旧判定依据）；110、229（会话缓存与持久规则）；719、111、183、184、182（`vault_delete` 与子运行的旧档期望）；175（cron `approval_required` 中止）；207–211（cron 批准卡）；870、871、912（Web ask 与 deny）；96、916（全局 allow 规则免闸）；71、231b（「无批准闸」断言）；131、132、133、155、76、232、238（以「权限模式」弹出按钮为几何锚点）。
 - 视觉：`escape-admission`、`m347-harness-composer`、`harness-typography-nov23`、`m384-harness-approval-decided`、`tauri-stub`、`m363-harness-thinking`、`m702-overlay-width`、`first-run-error-copy`、`input-face-ime-enter-dec02`。
+
+## 附：第 0 步补齐时的代裁记录（编排方，2026-12-12，Alex 授权自主推进期间）
+
+- 失效前提的 9 个 scenario 保留原名、按新语义重写正文（MODIFIED 不允许改 scenario 名）；独立 reviewer 须逐个核对名与正文是否仍相符，不相符的改为 REMOVED + ADDED 承接条。
+- 「危险」分类保留为「静态不可证明只读」，只用于避免误重定向，不承担放行语义。
+- shell 包装器里的 vault 内写不做重定向，与现行口径一致；严格级别下由沙箱兜住写边界。
+- `[harness].review` 悬空 provider / model 的回落沿用 `session_naming` 的口径。
+- `origin_deny` 沿用原 `permissions.deny` 的 `add_origin` / `remove_origin` / `clear_origins` 写通道语义，只改存放位置（裁决点 1）。
+- `DenyRule` 保留在 `DecisionReason` 里，只进回送文案、不产批准卡。
