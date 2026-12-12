@@ -730,6 +730,10 @@ export function imageQuoteButtonPlacement(
   );
 }
 
+/** 显露态图片引用原文的标记类（change add-image-reveal-and-cmd-enter-dec12，显露 C「原文与图片并显」）：livePreview 的
+ *  pushImageRef 把它挂在原文上；表格全屏快照的克隆清理（src/table-fullscreen.ts 的 cleanSnapshot）据此摘掉原文，快照里只留图片。 */
+export const IMAGE_SOURCE_CLASS = "cm-lp-image-source";
+
 /** 内联图片 widget：异步读字节，成功渲染 <img>，读取失败 / 解码失败 / 渲染不出可见像素时
  *  原地换可见占位（不抛错、不破图、不留零高度空白）。
  *

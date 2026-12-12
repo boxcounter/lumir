@@ -26,6 +26,7 @@ import {
 import type { FrontmatterBlock } from "./frontmatter";
 import {
   AttachmentNoticeWidget,
+  IMAGE_SOURCE_CLASS,
   ImageWidget,
   isImageName,
   resolveImagePath,
@@ -1828,12 +1829,9 @@ function collectSyntaxDecorations(
       }
 
       if (name === "Image") {
-        const url = ref.node.getChild("URL");
-        if (url) {
-          const refText = doc.sliceString(ref.from, ref.to);
-          const target = doc.sliceString(url.from, url.to);
-          decos.push(buildStandardImage(target, refText, ctx).range(ref.from, ref.to));
-        }
+        // 显露 C（change add-image-reveal-and-cmd-enter-dec12）：选区严格重叠即原文与图片并显（pushImageRef）。
+        const deco = standardImageDecoration(ref.node, doc, ctx);
+        if (deco !== null) pushImageRef(deco, ref.from, ref.to, touchesSelection(ref.from, ref.to), decos);
         return false;
       }
 
@@ -1841,7 +1839,13 @@ function collectSyntaxDecorations(
         // 光标/选区落在链接上即整条显露源码（连同 label 内的强调标记），编辑态与
         // 渲染前一致；同时避免长 URL 被隐藏后在中间产生大段「按键光标不动」的死区
         //（隐藏区间里的位置只能靠 CM 映射跨过）。口径与 callout 首行的显露同款。
-        if (touchesSelection(ref.from, ref.to)) return false;
+        if (touchesSelection(ref.from, ref.to)) {
+          // 链接里的图片随链接显露并显（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12：C 覆盖套在链接里的图片）：
+          // 这里 return false 不再访问子节点，Image 分支走不到，故就地按显露态落同一份 pushImageRef。表格 cell 里的标准图片本就
+          // 保持源码（上方 table 放行清单不含 Image），这里同样跳过。
+          if (!table) revealLinkImages(ref.node, doc, ctx, decos);
+          return false;
+        }
         const parts = standardLinkParts(ref.node, doc);
         if (!parts) return false; // 引用式链接 / 未闭合形态：原样
         // 防御性收窄（不是可达路径）：Link 节点跨不到 cell 边界——标题里出现**未转义**
@@ -1923,6 +1927,52 @@ function collectSyntaxDecorations(
   });
 }
 
+/**
+ * 图片引用的落装饰——显露 C「原文与图片并显」的唯一实现（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳 C）。
+ *
+ * 未显露：照旧把 `deco`（`Decoration.replace`，构造站点在 buildStandardImage / buildWikilink，替换装饰责任登记不变）
+ * 落在引用区间上。显露（选区与引用严格重叠，判据由调用方给，`touchesSource` 口径）且 widget 是 `ImageWidget` 时：
+ * 撤下替换，原文按可见文本留在原处（带 `IMAGE_SOURCE_CLASS` 标记——表格全屏快照的克隆清理据此摘掉原文），同一个 widget
+ * 改挂在引用末尾（side 1；`at` 缺省为引用终点——套在链接里的图片挂在**链接**末尾，排在整条链接原文的下一行）。`.cm-lp-image` 占满栏宽，所以图片自然排到原文的下一视觉行（探针读数：两引擎行高 +25px，
+ * 图片宽度不变）。提示类 widget（AttachmentNoticeWidget）与非替换装饰（待解析的嵌入 mark）不走并显，原样落下。
+ *
+ * 代价：替换 ↔ 末尾挂载是两种装饰，进出显露时 widget DOM 重建、图片重新 load 一次（渲染读取；会话几何缓存预留终态尺寸，
+ * 加载态不改变高度）。放大查看不在这条路径上，不受影响。
+ */
+function pushImageRef(
+  deco: Decoration,
+  from: number,
+  to: number,
+  revealed: boolean,
+  decos: Range<Decoration>[],
+  at: number = to,
+): void {
+  const widget: unknown = deco.spec.widget;
+  if (revealed && widget instanceof ImageWidget) {
+    decos.push(Decoration.mark({ class: IMAGE_SOURCE_CLASS }).range(from, to));
+    decos.push(Decoration.widget({ widget, side: 1 }).range(at));
+    return;
+  }
+  decos.push(deco.range(from, to));
+}
+
+/** 标准 `![alt](path)` 节点的图片装饰（没有 URL 子节点的引用式图片不渲染，返回 null）。 */
+function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext): Decoration | null {
+  const url = node.getChild("URL");
+  if (!url) return null;
+  return buildStandardImage(doc.sliceString(url.from, url.to), doc.sliceString(node.from, node.to), ctx);
+}
+
+/** 显露态链接里的每张标准图片按显露态并显（与 Image 分支同一份 pushImageRef）：图片挂在链接末尾，链接原文整条在上、图片在下。 */
+function revealLinkImages(link: SyntaxNode, doc: Text, ctx: PreviewContext, decos: Range<Decoration>[]): void {
+  const cursor = link.cursor();
+  while (cursor.next() && cursor.from < link.to) {
+    if (cursor.name !== "Image") continue;
+    const deco = standardImageDecoration(cursor.node, doc, ctx);
+    if (deco !== null) pushImageRef(deco, cursor.from, cursor.to, true, decos, link.to);
+  }
+}
+
 /** 放大查看的接线（change design §3；fix-editor-image-click-dec12 起单击放大）：把「单击这一张终态 `<img>`」交给遮罩，
  *  源取它的 `src`——同一图像源的第二次使用，不重读附件字节。未接线（无遮罩句柄）时返回 undefined，widget 因此不挂监听：
  *  占位与加载态本来就没有 `<img>`，这里再叠一道「没接线就没有打开路径」。双击升级要收起大图，所以句柄带 close。 */
@@ -2000,8 +2050,11 @@ function collectWikilinks(
       const to = line.from + span.to;
       if (inFrontmatter(fm, from, to) || codeContextAt(syntaxTree(view.state), from, doc.length) !== "outside") continue;
       const raw = doc.sliceString(from, to);
-      const decoration = buildWikilink(raw, span.embed, ctx, resolver, touchesSource(view.state, from, to));
-      if (decoration !== null) decos.push(decoration.range(from, to));
+      const touched = touchesSource(view.state, from, to);
+      const decoration = buildWikilink(raw, span.embed, ctx, resolver, touched);
+      // 嵌入 `![[…]]` 渲染成图片时与标准图片同口径并显（pushImageRef）；普通 wikilink 的显露在 buildWikilink 里（revealSource）。
+      if (decoration !== null && span.embed) pushImageRef(decoration, from, to, touched, decos);
+      else if (decoration !== null) decos.push(decoration.range(from, to));
     }
     if (line.number >= doc.lines) break;
     line = doc.line(line.number + 1);

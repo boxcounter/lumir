@@ -25,6 +25,8 @@
 
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
+import { codeContextAt } from "./code-context";
+import { findWikilinkSpans } from "./wikilinks";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 type DocText = EditorState["doc"];
@@ -199,10 +201,14 @@ export function standardLinkAt(state: EditorState, pos: number): StandardLink | 
   return null;
 }
 
-/** 自节点向上找最近的标准链接：命中则返回三段位置与形态，否则 null（图片 / 不在链接上）。 */
+/** 自节点向上找最近的标准链接：命中则返回三段位置与形态，否则 null（不在链接上）。
+ *
+ *  图片节点**不挡路**（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳「外层链接优先」）：
+ *  `[![徽章](b.svg)](https://…)` 里光标在图片部分时继续向外找，判到外层链接——键盘（⌘⏎ / ⌥⏎）与鼠标
+ *  （单击弹菜单、⌘-点击打开，探针读数）因此落在同一层。不在链接里的图片向上找不到 `Link`，结果照旧是 null，
+ *  光标处的图片交给 `imageRefAt` + 编辑器的图片查看（链接先于图片，见 src/link-follow.ts 的 followAt）。 */
 function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
   for (let n: SyntaxNode | null = node; n; n = n.parent) {
-    if (n.name === "Image") return null;
     if (n.name !== "Link") continue;
     const parts = standardLinkParts(n, doc);
     if (!parts) return null;
@@ -309,3 +315,37 @@ export function literalLinkAt(state: EditorState, pos: number): LiteralLink | nu
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// 光标处的图片引用（change add-image-reveal-and-cmd-enter-dec12：⌘⏎ 查看图片）
+// ---------------------------------------------------------------------------
+
+/** 图片引用的源码区间。 */
+export interface ImageRef {
+  from: number;
+  to: number;
+}
+
+/**
+ * 光标位置上的图片引用（标准 `![alt](path)` 或方言 `![[file]]`），没有则 null。
+ *
+ * 边界：**起点算、终点不算**（`from <= pos < to`，与 wikilink 判定同口径）——两条引用首尾相接时共用的位置归后一条。
+ * 只判「这里有没有一条图片引用」：它渲染没渲染成图、图片是否加载成功，由取图的一方按 DOM 里有没有终态 `<img>` 判
+ *（src/preview/image-activation.ts 的 openImageAt）。套在链接里的图片同样给出区间；链接先于图片是调用方的次序。
+ * 代码上下文里的图片语法不算（那里本就不渲染）。
+ */
+export function imageRefAt(state: EditorState, pos: number): ImageRef | null {
+  const tree = ensureSyntaxTree(state, pos, 25) ?? syntaxTree(state);
+  for (let n: SyntaxNode | null = tree.resolveInner(pos, 1); n; n = n.parent) {
+    if (n.name === "Image" && n.from <= pos && pos < n.to) return { from: n.from, to: n.to };
+  }
+  if (pos >= state.doc.length) return null;
+  const line = state.doc.lineAt(pos);
+  for (const span of findWikilinkSpans(line.text)) {
+    const from = line.from + span.from;
+    const to = line.from + span.to;
+    if (!span.embed || pos < from || pos >= to) continue;
+    if (codeContextAt(tree, from, state.doc.length) !== "outside") return null;
+    return { from, to };
+  }
+  return null;
+}

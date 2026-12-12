@@ -366,12 +366,26 @@ test("⌘⏎ 打开与 Esc 关闭不改变阅读位置：光标所在引用在�
   await page.evaluate((v) => (0, eval)(v).dispatch({ scrollIntoView: true }), viewJs);
   await settle(page);
   await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
-  // 把视口往下滚：引用行离开视口上方一屏以上，但仍留在 CM 的渲染视口内（图片 DOM 在场）。
-  await page.evaluate(() => {
-    const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
-    const img = document.querySelector(".cm-lp-image img")!;
-    view.scrollDOM.scrollTop += img.getBoundingClientRect().bottom - view.scrollDOM.getBoundingClientRect().top + 620;
-  });
+  // 把视口按 50px 一步往下滚，直到光标在视口上方 ≥ 620px：引用行离开视口一屏以上，但仍留在 CM 的渲染视口内（图片 DOM 在场）。
+  // 实测（两引擎）光标在视口上方约 600–720px 时图片仍在渲染视口里，再远 CM 就把那一行换成占位——取第一个越过 620 的位置。
+  for (let i = 0; i < 80; i += 1) {
+    const above = await page.evaluate((v) => {
+      const view = (0, eval)(v);
+      const c = view.coordsAtPos(view.state.selection.main.head, 1);
+      return c === null ? -1 : view.scrollDOM.getBoundingClientRect().top - c.bottom;
+    }, viewJs);
+    if (above >= 620) break;
+    // 先 200px 一步、近阈值改 50px 一步，每步等渲染视口更新落地（步长与等待按实测读数取，两引擎同口径）。
+    const step = above < 250 ? 200 : 50;
+    await page.evaluate(([v, s]) => void ((0, eval)(v as string).scrollDOM.scrollTop += s as number), [viewJs, step] as const);
+    await page.waitForTimeout(300);
+  }
+  // CM 换渲染视口的时机随引擎与滚动节奏不同：越过阈值时那一行已被换成占位的话，10px 一步往回滚，直到图片 DOM 回到渲染视口
+  //（光标仍须在视口上方 ≥ 600px，见下面的前提断言）。
+  for (let i = 0; i < 12 && (await page.locator(".cm-lp-image img").count()) === 0; i += 1) {
+    await page.evaluate((v) => void ((0, eval)(v).scrollDOM.scrollTop -= 10), viewJs);
+    await page.waitForTimeout(150);
+  }
   await settle(page);
   const reading = () =>
     page.evaluate((v) => {
@@ -381,8 +395,8 @@ test("⌘⏎ 打开与 Esc 关闭不改变阅读位置：光标所在引用在�
       return { top: view.scrollDOM.scrollTop as number, imgInDom: img !== null && img.isConnected, caretAbove: c === null ? -1 : view.scrollDOM.getBoundingClientRect().top - c.bottom };
     }, viewJs);
   const before = await reading();
-  expect(before.imgInDom, "前提：图片 DOM 仍在渲染视口内").toBe(true);
-  expect(before.caretAbove, "前提：光标在视口上方 ≥ 600px").toBeGreaterThanOrEqual(600);
+  expect(before.imgInDom, "前提：图片 DOM 仍在渲染视口内（读数 " + JSON.stringify(before) + "）").toBe(true);
+  expect(before.caretAbove, "前提：光标在视口上方 ≥ 600px（约一屏）").toBeGreaterThanOrEqual(600);
   await page.keyboard.press("Meta+Enter");
   await expect(lightbox(page)).toBeVisible();
   await settle(page);
