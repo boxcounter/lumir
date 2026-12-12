@@ -6,7 +6,7 @@
 id: "12b-bracket-bare-url-dec12"
 item: 12
 tier: full
-title: 方括号里的裸 URL 按字面 URL 装饰（方括号可见）并可 ⌘⏎ 打开，标准链接不变
+title: 方括号里的裸 URL 按字面 URL 装饰（方括号可见）并可 ⌘⏎ 打开，`![url]` 不是图片，标准链接不变
 fixtures: [links-bracket.md]
 open: links-bracket.md
 marker: "brk12b"
@@ -22,6 +22,8 @@ steps:
         editor: { not: '/乙↗/' }
       - label: 引用点的标签是 URL：方括号与 `[r]` 原文可见，标签里的 URL 是字面链接
         editor: { has: '/\[https:\/\/example\.invalid\/ref12b↗.?\]\[r\]/' }
+      - label: 无 `(target)` 的 `![…]` 不是图片：`!` 与方括号是正文，里面的 URL 是字面链接（修复前渲染成远程图片占位）
+        editor: { has: '/图片形态 !\[https:\/\/example\.invalid\/img12b↗.?\] 没有目标/' }
       - label: 对照：标准链接照旧渲染为显示文本 + 尾标
         editor: { has: '/标签外链↗/' }
       - label: 对照：标准链接的目标源码不显露
@@ -89,6 +91,7 @@ steps:
 | 要判的东西 | 通道 | 说明 |
 |---|---|---|
 | 方括号可见、裸 URL 是字面链接 | 编辑器 AX 文本（`URL↗` 紧邻、`]` 在尾标之后） | 尾标是 DOM 里的 widget，AXTextArea.value 包含它（`12-links` / `54` 同款） |
+| `![https://…]`（无目标）不是图片 | 编辑器 AX 文本（`!` 与方括号在场、URL 带尾标） | 图片源取 `(` 之后、引用枚举 / 计数同判据由单测与 chromium 场景承担 |
 | 标准链接不变（含标签是 URL 的写法） | 同上 + 目标源码不在场 | 「标签是 URL 时开的是 `(` 之后的目标」由 chromium 场景的 `__openedUrls` 断言承担（真机日志不含 URL 原文） |
 | ⌘⏎ 打开方括号里的 URL | 诊断日志 `link_open`（external / opened）+ 日志 sha256 变化 | ⌘-点击 / ⌥⏎ 菜单 / 快照激活与 ⌘⏎ 共用同一份判定，归 chromium 场景 |
 | 不改文档 | 编辑器文本 + 文件 sha256 + mtime | ADR 0003 §3 |

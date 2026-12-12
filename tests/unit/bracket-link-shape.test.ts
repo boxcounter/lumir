@@ -17,7 +17,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { syntaxTree } from "@codemirror/language";
-import { literalLinkAt, standardLinkAt, standardLinkParts } from "../../src/preview/links.ts";
+import { literalLinkAt, standardImageTarget, standardLinkAt, standardLinkParts } from "../../src/preview/links.ts";
 import { envelopeOf, expandSelectionToSyntax } from "../../src/preview/syntax-envelope.ts";
 import { adjustHiddenInlineTailCaret } from "../../src/preview/hidden-tail-caret.ts";
 import { pointerPressField, pointerPressFrame } from "../../src/preview/reveal-gate.ts";
@@ -216,4 +216,73 @@ test("wikilink 内层不是字面 URL：`[[https://…]]` 与别名形态里的 
   assert.equal(standardLinkAt(state, doc.indexOf("https://example.invalid/wiki") + 3), null);
   // 正观测：同一行的方括号文本里的 URL 命中
   assert.equal(literalLinkAt(state, doc.indexOf("https://example.invalid/bracket") + 3)?.form.url, "https://example.invalid/bracket");
+});
+// ---------------------------------------------------------------------------
+// 图片维度：`![S]` 没有 `(target)` 时不是图片（`!` 与方括号是正文），与 `[S]` 同一判据（inlineTargetOf）
+// ---------------------------------------------------------------------------
+
+/** 自 open 处向上，第一个从 open 起的 `Image` 节点。 */
+function imageNode(state: EditorState, open: number) {
+  for (let n: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(open, 1); n; n = n.parent) {
+    if (n.name === "Image" && n.from === open) return n;
+  }
+  return null;
+}
+
+const IMAGE_CASES = CASES.filter((c) => c.label.includes("外无")).map((c) => {
+  const doc = c.doc.replace(`[${c.content.src}]`, `![${c.content.src}]`);
+  return { ...c, doc, open: c.open, close: c.close + 1, label: `图片 / ${c.label}` };
+});
+
+test("图片维度：无 `(target)` 的 `![S]` 不是标准图片，S 里的字面 URL 经字面入口命中且目标逐字是它自己", () => {
+  const problems: string[] = [];
+  let withUrlChild = 0;
+  for (const c of IMAGE_CASES) {
+    const state = stateOf(c.doc);
+    const node = imageNode(state, c.open);
+    if (node === null) { problems.push(`${c.label}: \`![\` 没被解析成 Image`); continue; }
+    if (node.getChild("URL") !== null) withUrlChild++;
+    if (standardImageTarget(node, (a, b) => state.doc.sliceString(a, b)) !== null) problems.push(`${c.label}: standardImageTarget 非空`);
+    let from = c.open + 2;
+    for (const url of c.content.urls) {
+      const at = c.doc.indexOf(url, from);
+      from = at + url.length;
+      const hit = literalLinkAt(state, at + 1);
+      if (hit === null || hit.form.url !== url) problems.push(`${c.label}: ${url} 字面入口 ${hit === null ? "未命中" : hit.form.url}`);
+    }
+  }
+  assert.deepEqual(problems.slice(0, 20), [], `共 ${problems.length} 条违例 / ${IMAGE_CASES.length} 个用例`);
+  // 缺陷输入域：除角括号外的用例里 Image 都挂着 URL 子节点（旧判据据此把它当图片）
+  assert.equal(withUrlChild, IMAGE_CASES.filter((c) => c.content.id !== "角括号").length);
+});
+
+test("图片对照组：标准图片的目标取 `(` 之后的 URL；标签里的 URL 不入字面入口；`![[…]]` 嵌入里的 URL 不入字面入口", () => {
+  const forms: Array<[src: string, target: string]> = [
+    ["![图](https://example.invalid/i.png)", "https://example.invalid/i.png"],
+    ["![图](<assets/a b.png>)", "<assets/a b.png>"],
+    ["![](assets/a.png)", "assets/a.png"],
+    ["![https://example.invalid/label](assets/b.png)", "assets/b.png"],
+    ["![图](assets/c.png \"标题\")", "assets/c.png"],
+  ];
+  for (const [src, target] of forms) {
+    const doc = `前 ${src} 后\n`;
+    const state = stateOf(doc);
+    const node = imageNode(state, doc.indexOf(src));
+    assert.ok(node, `${src}: Image 节点`);
+    assert.equal(standardImageTarget(node, (a, b) => state.doc.sliceString(a, b))?.target, target, `${src}: 目标`);
+    const inLabel = src.indexOf("https://example.invalid/label");
+    if (inLabel >= 0) assert.equal(literalLinkAt(state, doc.indexOf(src) + inLabel + 2), null, `${src}: 标准图片标签里的 URL 不入选`);
+  }
+  const embed = "前 ![[https://example.invalid/embed]] 后，对照 ![https://example.invalid/bracket]\n";
+  const state = stateOf(embed);
+  assert.equal(literalLinkAt(state, embed.indexOf("https://example.invalid/embed") + 3), null, "嵌入里的 URL 不入选");
+  assert.equal(literalLinkAt(state, embed.indexOf("https://example.invalid/bracket") + 3)?.form.url, "https://example.invalid/bracket", "正观测");
+});
+
+test("图片维度·落点修正：无 `(target)` 的 `![…]` 里的强调照常渲染、末字之后修正到 `**` 之后；标准图片 alt 里的不修正（整体是 widget）", () => {
+  const doc = "起点。\n\n前 ![甲 **粗体** 乙] 后\n\n对照 ![**粗体二**](assets/a.png) 尾\n";
+  const tail = doc.indexOf("粗体**") + 2; // `粗体` 之后、收尾 `**` 之前
+  assert.equal(adjustHiddenInlineTailCaret(stateOf(doc), tail), tail + 2, "方括号文本里的粗体：推过收尾 **");
+  const tail2 = doc.indexOf("粗体二**") + 3;
+  assert.equal(adjustHiddenInlineTailCaret(stateOf(doc), tail2), tail2, "标准图片 alt 里：装饰层剪枝，不修正");
 });

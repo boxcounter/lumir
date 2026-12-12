@@ -33,7 +33,7 @@ import {
 import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
-import { classifyLinkTarget, literalLinkOfNode, standardLinkParts } from "./links";
+import { classifyLinkTarget, literalLinkOfNode, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
@@ -60,6 +60,7 @@ import { hiddenInlineTailCaretFilter } from "./hidden-tail-caret";
 import {
   calloutLineRevealsSource,
   emphasisRendered,
+  imagePrunesSubtree,
   linkRendered,
   linkWithoutTargetPrunes,
   prunedByBlockContext,
@@ -1841,13 +1842,17 @@ function collectSyntaxDecorations(
       }
 
       if (name === "Image") {
-        const url = ref.node.getChild("URL");
-        if (url) {
-          const refText = doc.sliceString(ref.from, ref.to);
-          const target = doc.sliceString(url.from, url.to);
-          decos.push(buildStandardImage(target, refText, ctx).range(ref.from, ref.to));
+        // 标准图片的判据与标准链接同一份（links.ts 的 inlineTargetOf：`]` 紧跟 `(target)`，目标取 `(` 之后的 URL；
+        // change fix-bracket-bare-url-link-dec12）。此前只看「有没有 URL 子节点」：`![https://x]` 被渲染成远程图片占位，
+        // `![https://a](b)` 取标签里的 `a` 当图片源。
+        const image = standardImageTarget(ref.node, (from, to) => doc.sliceString(from, to));
+        if (image !== null) {
+          decos.push(buildStandardImage(image.target, doc.sliceString(ref.from, ref.to), ctx).range(ref.from, ref.to));
+          return false;
         }
-        return false;
+        // 无 `(target)` 的 `![S]` 不是图片：`!` 与方括号是正文，S 按方括号文本继续下钻（字面 URL、强调照常装饰）；
+        // `![[x]]` 嵌入归 wikilink 层，不进入。判据与落点修正同源（./inline-render-state 的 imagePrunesSubtree）。
+        return imagePrunesSubtree(doc, ref.node) ? false : undefined;
       }
 
       if (name === "Link") {

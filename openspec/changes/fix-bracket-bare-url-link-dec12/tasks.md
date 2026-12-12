@@ -20,6 +20,9 @@
   `literalLinkOfNode` 全部经 `standardLinkParts`；激活的 ⌘⏎ / ⌘-点击 / ⌥⏎ 菜单 / 快照激活都经 `link-follow.ts` 的 `linkTargetAt`。
 - [x] 2.3 `literalLinkOfNode` 排除 wikilink 词法区间；`withinWikilinkSpan`（含按行缓存）从 `inline-render-state.ts` 移到 `wikilinks.ts`，装饰层剪枝与字面入口共用。
 - [x] 2.4 注释改准：`livePreview.ts` Link / URL 分支、`inline-render-state.ts` 文件头、`syntax-envelope.ts`、`link-follow.ts`。
+- [x] 2.5 图片同一判据（第二个提交）：`standardImageTarget`（经 `inlineTargetOf`）；装饰层 Image 分支、`literalLinkOfNode` 的图片祖先、
+  `inline-render-state` 的 `imagePrunesSubtree`（装饰层与落点修正共用）、`attachments.ts` 的 `collectImageRefs` / `countExcerptImageRefs` 改调它。
+- [x] 2.6 回扫既有场景（openspec-workflow「回扫既有场景」条）：`scripts/acceptance`、`tests/visual`、`demo` 的 fixture 里没有 `![url]` / `![url](x)` / 方括号含 URL 的写法，既有期望无需改。
 
 ## 3. 测试与反向必红
 
@@ -39,11 +42,18 @@
   - 测试 oracle 修正一次（不计产品 FAIL）：视觉自检首版按文本判「`]` 后紧跟 `(`」，把未闭合后缀误判为违例，改为看语法树的 `(` LinkMark（`visual-first.log`）。
 - [x] 3.4 相关视觉 spec 结构模式（chromium）：本 spec + emphasis-nested-inline-dec12 + render-link + wikilink + wikilink-caret-reveal + activatable-link-menu-dec11 +
   m240-table-fullscreen-links + m687-semantic-selection → `144 passed`（`related-visual.log`）。
+- [x] 3.5 图片维度：单测 288 个 `![S]X` 用例（形态判定 + 字面入口）、图片对照组 5 种写法 + 嵌入、落点修正（无目标 `![…]` 里的粗体修正、标准图片 alt 里不修正）；
+  `excerpt-image-refs` / `image-quote-collect` 各补「无目标不算 / 标签是 URL 取 `(` 之后」；视觉属性测试加图片维度（210 用例，总 840）与图片对照组（附件读取记录）。
+  反向必红：`standardImageTarget` 恢复旧判据 → 单测 `pass 26 / fail 4`（图片维度 `共 576 条违例 / 288 个用例`，`reverse-red-unit-image-predicate.log`）；视觉 `共 180 / 840`（恰为图片维度除角括号外的全部用例）+ 图片对照组红
+  （`reverse-red-visual-image-predicate.log`）。装饰层 Image 分支无目标时恢复剪枝 → `共 175 / 840`（图片维度 210 例减去表格 cell 的 35 例——cell 白名单本就不进 Image 分支，对照成立，`reverse-red-visual-image-descend.log`）。
+  `imagePrunesSubtree` 恒真 → 单测落点那条判红 `pass 8 / fail 1`（`reverse-red-unit-image-caret-prune.log`）。恢复后单测 `pass 9 / fail 0`（`c2-green-unit.log`）、视觉 `6 passed`（`c2-green-visual.log`）。
+  事故登记（不计产品 FAIL）：一次变异用整文件读写还原 `livePreview.ts` 时读工具截断在 2000 行，文件被写短；已从提交 1 的版本还原并重放图片分支改动，`git diff --stat` 核对只剩预期的 19 行改动，随后重跑变异与绿读数。
+  复跑：相关视觉 spec 结构模式（本 spec + emphasis-nested-inline-dec12 + render-link + m633-image-quote + m182 / m187 图片 + m629-image-tab-preview + m240-table-fullscreen-links + wikilink + activatable-link-menu-dec11）`100 passed`（`c2-related-visual.log`）；全量单测 `pass 2696 / fail 0`（`c2-unit-all.log`）。
 
 ## 4. 验收场景与门禁
 
 - [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/12b-bracket-bare-url-dec12.md` + fixture `links-bracket.md`（合成内容，`example.invalid`）：
-  方括号可见、裸 URL 带尾标、引用点标签里的 URL、标准链接对照组、⌘⏎ 打开方括号里的 URL、源文件不变；`coverage.mjs --write` 重生成、`run.mjs --check` 静态校验通过（365 个）。
+  方括号可见、裸 URL 带尾标、引用点标签里的 URL、`![url]` 不是图片、标准链接对照组、⌘⏎ 打开方括号里的 URL、源文件不变；`coverage.mjs --write` 重生成、`run.mjs --check` 静态校验通过（365 个）。
 - [ ] 4.2 真机跑场景 12b（含对修复前构建的一次反向必红）：真机时段由编排方协调。
 - [ ] 4.3 `scripts/gate.sh quick`（最终 tip）。
 - [ ] 4.4 `scripts/gate.sh visual`（最终 tip，按 `/tmp/lumir-visual-gate.queue` 排队）。

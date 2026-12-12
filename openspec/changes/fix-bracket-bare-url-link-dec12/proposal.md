@@ -19,6 +19,9 @@
 - `src/preview/links.ts` 的 `standardLinkParts` 判「是不是标准链接」只看「有 `URL` 子节点 + 至少两个 `LinkMark`」，于是上面三种
   全被判成标准链接（显示文本 = 方括号之间的全部内容，目标 = 那个裸 URL）。装饰、语法包裹外扩、指针落点修正、链接激活与
   上一个 change 新增的共享判据（`src/preview/inline-render-state.ts`）都经这一处，五个面同时出错。
+- 图片分支同根（编排方 2026-12-12 按 Alex「确定 bug 直接修」口径并入本 change）：`![https://example.invalid/x]` = `Image > LinkMark"![", URL, LinkMark"]"`，
+  装饰层 Image 分支与 `src/preview/attachments.ts` 的两处图片枚举只看 `getChild("URL")`，于是它被渲染成远程图片占位（CommonMark 下不是图片）；
+  `![www.example.invalid/a.png]` 还会被当成 vault 内图片去读附件、计入摘录图片数；`![https://a](b.png)` 取标签里的 `a` 当图片源。
 - 同一判据的第二个症状：`[https://example.invalid/label](https://example.invalid/target)` 有两个 `URL` 子节点，
   `getChild("URL")` 取到的是标签里的那个，目标被当成 `label`（`title`、⌘-点击 / ⌘⏎ 打开的都是标签 URL）。
 
@@ -48,9 +51,15 @@ living spec 的「标准 Markdown 链接的形态分类与 live preview 渲染�
    同一判据的直接结果，`[https://a](https://b)` 的 `title` 与激活目标改为 `b`。MODIFIED 同时改准该 requirement 里依赖旧判据的
    四句定义（形态 1、形态 2、引用点、wikilink），整块复制现行正文，其余逐字不变。
 
+4. **图片同一判据**（同一 ADDED requirement 的「图片同一判据」款 + 场景）：新增 `standardImageTarget`（同样经 `inlineTargetOf`），
+   装饰层 Image 分支、`literalLinkOfNode` 的图片祖先排除、`inline-render-state` 的图片剪枝（新函数 `imagePrunesSubtree`，装饰层与落点修正
+   共用）、`attachments.ts` 的 `collectImageRefs`（图片引用钮 / 引用进对话）与 `countExcerptImageRefs`（摘录图片计数）都改调它。
+   无 `(target)` 的 `![S]` 不渲染为图片，`!` 与方括号是正文，S 按方括号文本继续下钻；`![[…]]` 嵌入按 wikilink 区间照旧剪枝。
+   回扫既有场景：`scripts/acceptance`、`tests/visual`、`demo` 的 fixture 里没有 `![url]` / `![url](x)` / 方括号含 URL 的写法，既有期望无需改。
+
 核对过、行为不变的面（单测与 chromium 场景都有对照组）：`[x](u)`、`[x](<u>)`、`[x]( u )`、`[](u)`、带 title、
 `[x](note.md)`、未闭合 `[x](u`（本来就不是 `Link` 的完整形态，括号后的裸 URL 照旧是字面链接）、`[x]()`（空目标，修前修后都
-不是标准链接）、引用点 `[x][r]`。
+不是标准链接）、引用点 `[x][r]`；图片 `![x](u)`、`![](u)`、`![x](<u>)`、带 title、表格 cell 内图片保持原文（cell 白名单）、`![[…]]` 嵌入。
 
 ## Non-goals
 
@@ -66,14 +75,17 @@ living spec 的「标准 Markdown 链接的形态分类与 live preview 渲染�
 
 - 影响的 specs：`editor-live-preview`（ADDED「方括号文本不构成链接」；MODIFIED「标准 Markdown 链接的形态分类与 live preview 渲染」）。
 - 影响的代码：`src/preview/links.ts`（`inlineTargetOf` + `standardLinkParts` 改调它；`literalLinkOfNode` 排除 wikilink 区间）、
-  `src/preview/wikilinks.ts`（接收 `withinWikilinkSpan`）、`src/preview/inline-render-state.ts`（改为从 wikilinks.ts 引用）；
+  `src/preview/wikilinks.ts`（接收 `withinWikilinkSpan`）、`src/preview/inline-render-state.ts`（改为从 wikilinks.ts 引用；新增 `imagePrunesSubtree`）、
+  `src/preview/attachments.ts`（两处图片枚举改调 `standardImageTarget`）、`src/preview/livePreview.ts`（Image 分支）；
   `livePreview.ts` / `syntax-envelope.ts` / `link-follow.ts` 只改注释。
-- 影响的测试：新增 `tests/unit/bracket-link-shape.test.ts`（判定层属性测试，四个消费面）、
-  `tests/visual/scenes/bracket-bare-url-dec12.spec.ts`（结构断言，无像素基线：渲染属性测试 + 对照组 + 激活 + 快照激活）；
+- 影响的测试：新增 `tests/unit/bracket-link-shape.test.ts`（判定层属性测试，四个消费面 + 图片维度）、`tests/unit/excerpt-image-refs.test.ts` 与
+  `tests/unit/image-quote-collect.test.ts` 各补一条、
+  `tests/visual/scenes/bracket-bare-url-dec12.spec.ts`（结构断言，无像素基线：渲染属性测试含图片维度 + 链接 / 图片对照组 + 激活 + 快照激活）；
   新增真机验收场景 `scripts/acceptance/scenarios/12b-bracket-bare-url-dec12.md` 与 fixture `links-bracket.md`。
 - 叠加的上一个 change：`fix-emphasis-nested-inline-dec12` 的 proposal Non-goals 改为指向本 change；其 delta 里「无 URL 的方括号文本」款
   的定义由「没有 `URL` 子节点的 `Link`」改为「不构成标准链接（`]` 之后没有紧跟 `(target)`）的 `Link`」——不改是新旧判据并存。
-- 产品可见变化：上述方括号文本的方括号重新可见、链接样式与尾标只落在 URL 上；标签是 URL 的标准链接打开 `(` 之后的目标。
+- 产品可见变化：上述方括号文本的方括号重新可见、链接样式与尾标只落在 URL 上；标签是 URL 的标准链接打开 `(` 之后的目标；
+  `![url]`（无目标）不再显示为图片占位、不再被引用钮枚举或计入摘录图片数；`![url](path)` 显示 `path` 那张图。
   既有视觉基线里若含这类形态会出现像素差，按基线更新的人肉裁决点处理（本 change 不更新基线）。
 - 关联约束：ADR 0003 §3（不改写文档）；ADR 0002 §6（判据只多看两个相邻子节点，量级不变）。
 

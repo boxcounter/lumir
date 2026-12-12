@@ -33,6 +33,7 @@ import { t } from "../copy";
 import { BLOCK_TRIGGER_CLASS, IMAGE_QUOTE_TRIGGER_CLASS, QUOTE_ICON } from "./block-trigger";
 import { codeContextAt } from "./code-context";
 import { detectFrontmatter } from "./frontmatter";
+import { standardImageTarget } from "./links";
 import { findTables, tableAt } from "./table";
 import { findWikilinkSpans } from "./wikilinks";
 import type { WikilinkResolver } from "./livePreview";
@@ -337,9 +338,11 @@ export function countExcerptImageRefs(text: string, currentFilePath?: string): n
       if (ref.name !== "Image") return;
       // 表格内的标准图片不渲染：渲染层只放行行内 code / 强调系 / Link / URL（枚举侧同判据）。
       if (insideNodeNamed(tree, ref.from, "Table")) return;
-      const url = ref.node.getChild("URL");
-      if (url === null) return;
-      const target = text.slice(url.from, url.to);
+      // 目标判据与渲染层同一份（links.ts 的 standardImageTarget：`]` 紧跟 `(target)`，取 `(` 之后的 URL）——`![www.x/a.png]`
+      // 没有目标、不是图片；`![https://a](b.png)` 的目标是 `b.png`（change fix-bracket-bare-url-link-dec12）。
+      const image = standardImageTarget(ref.node, (from, to) => text.slice(from, to));
+      if (image === null) return;
+      const target = image.target;
       // 远程 http(s) 引用没有字节来源（渲染层给空 payload 的幻影源），不可引用。
       if (/^https?:\/\//.test(target)) return;
       const path = resolveImagePath(target, currentFilePath);
@@ -516,9 +519,10 @@ export function collectImageRefs(
       if (fm !== null && ref.from >= fm.from && ref.to <= fm.to) return;
       // 表格内（含降级表）的标准图片不渲染：渲染层只放行行内 code / 强调系 / Link / URL。
       if (tableAt(tables, ref.from, ref.to) !== undefined) return;
-      const url = ref.node.getChild("URL");
-      if (url === null) return;
-      const target = doc.sliceString(url.from, url.to);
+      // 目标判据与渲染层同一份（standardImageTarget，见 countExcerptImageRefs 的同名注释）。
+      const image = standardImageTarget(ref.node, (start, end) => doc.sliceString(start, end));
+      if (image === null) return;
+      const target = image.target;
       // 远程 http(s) 引用没有字节来源（渲染层给空 payload 的幻影源，永远落占位），不可引用。
       if (/^https?:\/\//.test(target)) return;
       const path = resolveImagePath(target, ctx.currentFilePath());

@@ -3,6 +3,7 @@
 > 起草注记（非规格正文）：本 change 修「方括号文本被当成标准链接」缺陷——`[甲 https://example.invalid/bare 乙]`、
 > `[https://example.invalid/x]` 这类没有 `(target)` 的方括号，在渲染态被隐藏方括号、整段渲染成链接加尾标。根因是
 > lezer 把方括号文本里的裸 URL 挂成该 `Link` 的 `URL` 子节点，而「是不是标准链接」只看有没有 `URL` 子节点。
+> 同一判据也决定 `Image`：`![https://x]` 被渲染成图片占位、`![https://a](b)` 取错图片源，一并收进本条的「图片同一判据」款。
 > 合同写成输入分布级不变量（方括号内容 × 后缀 × 外层强调 × 块上下文），以 ADDED 落一条独立 requirement「方括号文本
 > 不构成链接」；同时 MODIFIED「标准 Markdown 链接的形态分类与 live preview 渲染」：它的形态 1 / 形态 2 / 引用点 /
 > wikilink 四处定义用的正是「有没有 `URL` 子节点、父节点是不是 `Link`」这条已失效的判据，不改就会与新条款新旧并存
@@ -131,6 +132,8 @@ wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]`
 
 标准链接 `[S](target)`（含 `[S](<target>)`、`[S]( target )`、空标签 `[](target)`、带 title 的写法）的渲染、显露与激活 SHALL 不变；S 本身是或含 URL 时目标仍取 `(` 之后的那个。引用式链接的引用点本身保持原文（既有口径），引用点标签里的构造按本条渲染与激活。落在 wikilink 词法区间内的 `Link`（`[[…]]` 的内层，含 `[[https://…]]` 与别名形态）不在本条：归 wikilink 层整体处理，其中的 URL MUST NOT 作为字面 URL 装饰或激活。
 
+**图片同一判据**：语法树里的 `Image` 节点 SHALL 按同一份判据区分——`]` 之后紧跟 `(target)` 的是标准图片 `![alt](target)`，其图片源 SHALL 取 `(` 之后的 `URL`（`![https://a](b.png)` 的源是 `b.png`，MUST NOT 取标签里的 URL）；没有 `(target)` 的 `![S]`（lezer 同样会把 S 里的裸 URL / 字面域名挂成它的 `URL` 子节点）按 CommonMark 不是图片：MUST NOT 渲染为图片 widget 或占位，`!` 与两个方括号 SHALL 是正文，S 按本条方括号文本的同一规则渲染与激活。落在 wikilink 词法区间内的 `![[…]]` 嵌入不在本款（attachment-display 的既有口径）。图片引用的派生面——选区图片枚举（图片引用钮、引用进对话）与摘录原文的图片引用计数——SHALL 用同一份判据，无 `(target)` 的 `![S]` MUST NOT 被枚举或计数。
+
 装饰 MUST NOT 改写文档（ADR 0003 §3）；本条不改变装饰层的视口增量纪律。
 
 #### Scenario: 方括号里的裸 URL 按字面 URL 装饰，方括号可见
@@ -157,3 +160,8 @@ wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]`
 
 - **WHEN** 文档里有 `[[https://example.invalid/w]]` 与 `[[笔记|https://example.invalid/alias]]`
 - **THEN** 两处按 wikilink 层的口径显示与激活，其中的 URL 不带字面链接装饰，⌘⏎ 不经字面 URL 路径打开它们
+
+#### Scenario: 无 `(target)` 的 `![…]` 不是图片，标签是 URL 的标准图片取 `(` 之后的源
+
+- **WHEN** 文档里有 `前 ![甲 https://example.invalid/x 乙] 后`、`![www.example.invalid/a.png]` 与 `![https://example.invalid/label](assets/b.png)`，光标停在这些行之外
+- **THEN** 前两处没有图片 widget 或占位：`!` 与方括号是正文，第一处的 URL 是字面链接（尾标在 `]` 之前）、可 ⌘⏎ 打开；第三处渲染为图片，读取的附件是 `assets/b.png`；选区图片枚举与摘录图片计数只算第三处

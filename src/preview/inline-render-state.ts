@@ -9,7 +9,8 @@
 //   - 块上下文：节点完全落在 frontmatter 块内、或落在降级表格内（装饰层第一句剪枝）；
 //   - 强调祖先显露：自身含端点相接（M168），或 callout 内容行被触及（M119）；
 //   - 标准链接祖先显露：有 URL 的链接被选区严格触及（M145，整条显露含显示文本内的强调标记）；
-//   - 图片祖先：图片整体换成 widget，alt 里的构造不装饰；
+//   - 标准图片祖先：图片整体换成 widget，alt 里的构造不装饰（无 `(target)` 的 `![S]` 不是图片、不剪枝，
+//     `![[…]]` 嵌入按 wikilink 区间剪枝；change fix-bracket-bare-url-link-dec12）；
 //   - wikilink 词法区间：`[[…]]` 内层在语法树里是无 `(target)` 的 `Link`，归 wikilink 层（collectWikilinks）
 //     整体处理，装饰层不进入它的子树。
 // 无 `(target)` 的其它方括号文本（`[甲 **粗体** 乙]`、`[甲 https://x 乙]`、引用式链接的引用点）不剪枝：按普通文本继续下钻
@@ -22,7 +23,7 @@ import { detectCallout } from "./callout";
 import type { CalloutInfo } from "./callout";
 import { detectFrontmatter, frontmatterBlockField } from "./frontmatter";
 import type { FrontmatterBlock } from "./frontmatter";
-import { standardLinkParts } from "./links";
+import { standardImageTarget, standardLinkParts } from "./links";
 import { rangeRevealsSource, touchesSource } from "./reveal-gate";
 import { findTables, tableAt } from "./table";
 import type { TableModel } from "./table";
@@ -89,6 +90,12 @@ export function linkWithoutTargetPrunes(doc: Text, node: SyntaxNode): boolean {
   return withinWikilinkSpan(doc, node.from, node.to);
 }
 
+/** `Image` 节点是否剪掉子树：标准图片（有 `(target)`）整体换成 widget；落在 wikilink 词法区间（`![[…]]` 嵌入）归
+ *  wikilink 层。无 `(target)` 的 `![S]` 不是图片（change fix-bracket-bare-url-link-dec12），按方括号文本继续下钻。 */
+export function imagePrunesSubtree(doc: Text, node: SyntaxNode): boolean {
+  return standardImageTarget(node, (from, to) => doc.sliceString(from, to)) !== null || withinWikilinkSpan(doc, node.from, node.to);
+}
+
 /** 祖先链（不含 node 自身）上是否有装饰层会剪掉 node 的分支。 */
 function prunedByAncestors(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf): boolean {
   const { doc } = state;
@@ -96,7 +103,7 @@ function prunedByAncestors(state: EditorState, node: SyntaxNode, calloutOf?: Cal
     if (isEmphasisNode(p)) {
       if (emphasisRevealsSelf(state, p, calloutOf)) return true;
     } else if (p.name === "Image") {
-      return true;
+      if (imagePrunesSubtree(doc, p)) return true;
     } else if (p.name === "Link") {
       if (standardLinkParts(p, doc) === null) {
         if (linkWithoutTargetPrunes(doc, p)) return true;

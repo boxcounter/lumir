@@ -3,7 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { GFM } from "@lezer/markdown";
-import { stubTauri, guardPageChannel, openedUrls, configApplied } from "./tauri-stub";
+import { stubTauri, guardPageChannel, openedUrls, configApplied, attachmentReads } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 
 // 方括号文本不是链接（change fix-bracket-bare-url-link-dec12 新增的 requirement「方括号文本不构成链接」，
@@ -18,7 +18,7 @@ import { readDocument } from "./parity-checks";
 // 放一行「裸」`前 S 后` 与一行「方括号」`前 [S]X 后`（X 为非链接后缀），外层强调两行同套。方括号行的模型 MUST
 // 逐项等于：裸行在 S 前后各插入一个 `[` / `]` 正文字符，再在 `]` 之后插入后缀 X 的逐字正文——正文字符的类集合取
 // 裸行里 `前` 的类集合（同块、同外层强调下的普通正文）。即：S 的渲染与它不在方括号里时逐字符相同，方括号与后缀
-// 是正文，不多不少。生成器扫「S 的内容 × 后缀 × 外层强调 × 块上下文」，Node 侧先用同一份 lezer 语法自检每个
+// 是正文，不多不少。图片维度同一判据：`![S]X`（无 `(target)`）不是图片，`!` 与方括号都是正文。生成器扫「S 的内容 × 后缀 × 外层强调 × 块上下文」，Node 侧先用同一份 lezer 语法自检每个
 // 方括号确实是 `Link` 节点、且 `]` 后没有紧跟 `(`（落在输入分布里），并数出挂着 `URL` 子节点的用例（缺陷输入域）。
 
 type Glyph = { ch: string; cls: string[] };
@@ -53,6 +53,8 @@ function blockSource(block: Block, bare: string, wrapped: string): { text: strin
 
 interface Case {
   label: string;
+  /** 图片维度：方括号前带 `!`（`![S]`，无 `(target)` 时不是图片，`!` 与方括号都是正文）。 */
+  bang: boolean;
   block: Block;
   content: string;
   suffix: string;
@@ -67,13 +69,14 @@ function generate(): { doc: string; cases: Case[] } {
   const parts: string[] = ["方括号属性测试起点（光标停在这一行）。\n\n"];
   let line = 3;
   const cases: Case[] = [];
-  for (const block of BLOCKS) for (const outer of OUTERS) for (const suffix of SUFFIXES) for (const c of CONTENTS) {
+  // 图片维度：`![S]X`，外层强调只取「无」以控量（强调叠加已由方括号维度覆盖）。
+  for (const bang of [false, true]) for (const block of BLOCKS) for (const outer of bang ? [""] : OUTERS) for (const suffix of SUFFIXES) for (const c of CONTENTS) {
     const bare = wrapOuter(`前 ${c.src} 后`, outer);
-    const wrapped = wrapOuter(`前 [${c.src}]${suffix} 后`, outer);
+    const wrapped = wrapOuter(`前 ${bang ? "!" : ""}[${c.src}]${suffix} 后`, outer);
     const b = blockSource(block, bare, wrapped);
     cases.push({
-      label: `${block} / 外${outer || "无"} / [${c.id}]${suffix || "（无后缀）"}`,
-      block, content: c.src, suffix, outer,
+      label: `${block} / 外${outer || "无"} / ${bang ? "!" : ""}[${c.id}]${suffix || "（无后缀）"}`,
+      bang, block, content: c.src, suffix, outer,
       bareLine: line + b.bareLine, wrappedLine: line + b.wrappedLine,
     });
     parts.push(b.text, "\n");
@@ -94,12 +97,13 @@ function selfCheck(): { problems: string[]; withUrlChild: number } {
   let withUrlChild = 0;
   for (const c of CASES) {
     const wl = state.doc.line(c.wrappedLine);
-    const open = wl.from + wl.text.indexOf(`[${c.content}]`);
+    const open = wl.from + wl.text.indexOf(`${c.bang ? "!" : ""}[${c.content}]`);
+    const want = c.bang ? "Image" : "Link";
     let link: ReturnType<typeof tree.resolveInner> | null = null;
     for (let n: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(open, 1); n; n = n.parent) {
-      if (n.name === "Link" && n.from === open) { link = n; break; }
+      if (n.name === want && n.from === open) { link = n; break; }
     }
-    if (link === null) { problems.push(`${c.label}: 方括号不是 Link 节点`); continue; }
+    if (link === null) { problems.push(`${c.label}: 方括号不是 ${want} 节点`); continue; }
     // 「紧跟 (」看语法树的 LinkMark，不看文本：未闭合后缀 `(note.md` 的 `(` 在文本上紧跟 `]`，但不是 LinkMark。
     if (link.getChildren("LinkMark").some((m) => state.doc.sliceString(m.from, m.to) === "(")) problems.push(`${c.label}: 方括号后紧跟 ( LinkMark`);
     if (link.getChild("URL") !== null) withUrlChild++;
@@ -205,6 +209,7 @@ function violations(c: Case, bare: Glyph[], wrapped: Glyph[]): string[] {
   const asText = (ch: string): Glyph => ({ ch, cls: plain });
   const expected = [
     ...bare.slice(0, head + 2),
+    ...(c.bang ? [asText("!")] : []),
     asText("["),
     ...bare.slice(head + 2, tail - 1),
     asText("]"),
@@ -234,7 +239,7 @@ async function setCursor(page: Page, pos: number): Promise<void> {
   }, pos);
 }
 
-test("生成器自检：每个方括号都是 lezer 的 Link 节点且后面没有紧跟 (target)，覆盖面达到声明的维度", () => {
+test("生成器自检：每个方括号都是 lezer 的 Link / Image 节点且后面没有紧跟 (target)，覆盖面达到声明的维度", () => {
   const { problems, withUrlChild } = selfCheck();
   expect(problems).toEqual([]);
   // 缺陷输入域：除「角括号」（URL 挂在 Autolink 下）外，全部用例的方括号都挂着 URL 子节点——旧判据会把它们判成标准链接。
@@ -242,6 +247,7 @@ test("生成器自检：每个方括号都是 lezer 的 Link 节点且后面没�
   expect(new Set(CASES.map((c) => c.block)).size).toBe(BLOCKS.length);
   expect(new Set(CASES.map((c) => c.suffix)).size).toBe(SUFFIXES.length);
   expect(new Set(CASES.map((c) => c.outer)).size).toBe(OUTERS.length);
+  expect(new Set(CASES.map((c) => c.bang))).toEqual(new Set([false, true]));
 });
 
 test("方括号文本：方括号与后缀按正文可见，里面的字面 URL 与它不在方括号里时逐字符渲染相同", async ({ page }, testInfo) => {
@@ -379,6 +385,37 @@ test("快照激活：表格全屏快照里方括号文本的裸 URL 可点（菜
       await p.keyboard.press("Escape");
       await link.click({ modifiers: ["Meta"] });
       await expect.poll(() => openedUrls(p)).toEqual(["https://example.invalid/snap"]);
+      expect(await readDocument(p)).toBe(doc);
+    },
+    { testInfo },
+  );
+});
+
+test("图片对照组：标准图片照常渲染为 widget，标签是 URL 时读的是 `(` 之后的附件；无 `(target)` 的 `![…]` 是正文、不读附件", async ({ page }, testInfo) => {
+  await guardPageChannel(
+    page,
+    async (p) => {
+      const doc =
+        "图片对照起点。\n\n甲 ![图](assets/std.png) 乙\n\n丙 ![https://example.invalid/label](assets/target.png) 丁\n\n戊 ![www.example.invalid/bracket.png] 己\n";
+      const name = "bracket-image.md";
+      await stubTauri(p, {
+        entries: [
+          { path: name, kind: "file", size: doc.length, mtime_ms: 0 },
+          { path: "assets/std.png", kind: "file", size: 10, mtime_ms: 0 },
+          { path: "assets/target.png", kind: "file", size: 10, mtime_ms: 0 },
+        ],
+        files: { [name]: doc },
+      });
+      await p.goto("/");
+      await p.locator(`.ft-row[title="${name}"]`).click();
+      await expect(p.locator(".cm-content")).toContainText("图片对照起点");
+      await expect(p.locator(".cm-line", { hasText: "甲" }).locator(".cm-lp-image")).toHaveCount(1);
+      await expect(p.locator(".cm-line", { hasText: "丙" }).locator(".cm-lp-image")).toHaveCount(1);
+      const bracket = p.locator(".cm-line", { hasText: "戊" });
+      // 字面域名被 GFM 挂成该 Image 的 URL 子节点（缺陷输入域）：旧判据把它当图片、按 vault 内路径读附件
+      await expect(bracket).toHaveText("戊 ![www.example.invalid/bracket.png] 己");
+      await expect(bracket.locator(".cm-lp-image")).toHaveCount(0);
+      await expect.poll(async () => (await attachmentReads(p)).filter((x) => x.endsWith(".png")).sort()).toEqual(["assets/std.png", "assets/target.png"]);
       expect(await readDocument(p)).toBe(doc);
     },
     { testInfo },

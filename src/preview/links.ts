@@ -169,6 +169,21 @@ export function standardLinkParts(node: SyntaxNode, doc: DocText): StandardLinkP
 }
 
 /**
+ * 标准图片 `![alt](target)` 的目标（change fix-bracket-bare-url-link-dec12）：与标准链接同一份 `inlineTargetOf` 判据。
+ * `![https://x]` 这类没有 `(target)` 的 `Image` 节点（lezer 同样把方括号里的裸 URL 挂成它的 `URL` 子节点）按 CommonMark
+ * 不是图片——`!` 与方括号是正文——返回 null；`![https://a](b)` 的目标是 `b`，不是标签里的 `a`。装饰层的图片 widget、
+ * 字面 URL 的祖先排除、落点修正的剪枝判据与图片引用枚举（引用计数 / 引用钮）都经这一处。`slice` 口径同 inlineTargetOf。
+ */
+export function standardImageTarget(
+  node: SyntaxNode,
+  slice: (from: number, to: number) => string,
+): { target: string; urlFrom: number; urlTo: number } | null {
+  const t = inlineTargetOf(node, slice);
+  if (t === null) return null;
+  return { target: slice(t.url.from, t.url.to), urlFrom: t.url.from, urlTo: t.url.to };
+}
+
+/**
  * 链接目标原文 → 形态。这是前端唯一的分类实现，装饰与激活共用。
  *
  * 去尖括号（`[a](<https://x>)` 是 CommonMark 的包裹形式）并解码反斜杠转义；解码后
@@ -252,9 +267,9 @@ function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
  *
  * 三条前提缺一不可：
  * 1. **命中 `URL` 节点**（自节点或它最近的 `URL` 祖先）；
- * 2. **祖先链里既没有标准链接（`standardLinkParts` 非空的 `Link`）也没有 `Image`**——`[title](target)`
- *    的目标与 `[**https://x**](u)` 这类标签内的 URL 都归 standardLinkParts 管，这里再接一手
- *    会让同一处叠出两层链接样式；`Image` 同款（既有分支在 `Image` 上剪枝）。无 `(target)` 的方括号文本
+ * 2. **祖先链里既没有标准链接（`standardLinkParts` 非空的 `Link`）也没有标准图片（`standardImageTarget` 非空的 `Image`）**
+ *    ——`[title](target)` 的目标与 `[**https://x**](u)` 这类标签内的 URL 都归 standardLinkParts 管，这里再接一手
+ *    会让同一处叠出两层链接样式；标准图片同款（整体换成 widget）。无 `(target)` 的 `![…]` 不是图片，同下一句处理。无 `(target)` 的方括号文本
  *    （同样是 `Link` 节点，lezer 还会把其中的裸 URL 挂成它的 `URL` 子节点：`[甲 https://x 乙]`）不排除，
  *    里面的裸 URL 与角括号自动链接按正文里的同一形态入选（change fix-bracket-bare-url-link-dec12）；
  *    唯一的例外是 wikilink 词法区间（`[[https://x]]` 的内层也是这种 `Link`）——它归 wikilink 层，
@@ -279,7 +294,12 @@ export function literalLinkOfNode(node: SyntaxNode, doc: DocText): LiteralLink |
   }
   if (url === null) return null;
   for (let n = url.parent; n; n = n.parent) {
-    if (n.name === "Image") return null;
+    // 只排除**标准图片**（有 `(target)`，整体换成 widget）：`![https://x]` 没有目标、不是图片，里面的字面 URL 按方括号
+    // 文本处理（change fix-bracket-bare-url-link-dec12）；`![[…]]` 嵌入落在 wikilink 区间里，照旧不入选。
+    if (n.name === "Image") {
+      if (standardImageTarget(n, (from, to) => doc.sliceString(from, to)) !== null) return null;
+      if (withinWikilinkSpan(doc, n.from, n.to)) return null;
+    }
     // 只排除**标准链接**（有 `(target)` 的 `Link`）：方括号文本 `[甲 https://x 乙]` / `[甲 <https://x> 乙]` 在
     // 语法树里也是 `Link`，里面的字面 URL 按普通文本里的同一形态处理（change fix-emphasis-nested-inline-dec12
     // 评审 r1-delta P3-1 放开角括号，change fix-bracket-bare-url-link-dec12 放开裸 URL）。判据与装饰层的
