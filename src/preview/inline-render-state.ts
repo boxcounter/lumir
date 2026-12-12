@@ -91,7 +91,9 @@ export function linkWithoutTargetPrunes(doc: Text, node: SyntaxNode): boolean {
 }
 
 /** `Image` 节点是否剪掉子树：标准图片（有 `(target)`）整体换成 widget；落在 wikilink 词法区间（`![[…]]` 嵌入）归
- *  wikilink 层。无 `(target)` 的 `![S]` 不是图片（change fix-bracket-bare-url-link-dec12），按方括号文本继续下钻。 */
+ *  wikilink 层。无 `(target)` 的 `![S]` 不是图片（change fix-bracket-bare-url-link-dec12），按方括号文本继续下钻。
+ *  wikilink 那半句是防御性冗余（评审 r1 P3-2，有意保留）：现行语法树里 `![[x]]` 的内层 `Link` 已由 linkWithoutTargetPrunes
+ *  剪掉，这半句不改变任何输出；保留它让嵌入的归属不依赖那个内层 `Link` 的存在（形状假设由 bracket-link-shape 单测钉住）。 */
 export function imagePrunesSubtree(doc: Text, node: SyntaxNode): boolean {
   return standardImageTarget(node, (from, to) => doc.sliceString(from, to)) !== null || withinWikilinkSpan(doc, node.from, node.to);
 }

@@ -301,6 +301,10 @@ export function literalLinkOfNode(node: SyntaxNode, doc: DocText): LiteralLink |
     // 文本处理（change fix-bracket-bare-url-link-dec12）；`![[…]]` 嵌入落在 wikilink 区间里，照旧不入选。
     if (n.name === "Image") {
       if (standardImageTarget(n, (from, to) => doc.sliceString(from, to)) !== null) return null;
+      // 防御性冗余（评审 r1 P3-2，有意保留）：现行 lezer 把 `![[x]]` 解析成 `Image > LinkMark, Link"[x]", LinkMark`，嵌入里的
+      // URL 先被下面 Link 分支的 wikilink 区间排除截住，这一行走不到、也没有测试能区分它。保留它是为了不让「嵌入归 wikilink 层」
+      // 依赖那个内层 `Link` 的存在：语法形状一旦变化（parser 升级），没有它嵌入里的 URL 会被叠一层字面链接。形状假设由单测
+      //「`![[…]]` 嵌入的语法形状」钉住，形状变了那条先红。
       if (withinWikilinkSpan(doc, n.from, n.to)) return null;
     }
     // 只排除**标准链接**（有 `(target)` 的 `Link`）：方括号文本 `[甲 https://x 乙]` / `[甲 <https://x> 乙]` 在

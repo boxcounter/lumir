@@ -317,3 +317,17 @@ test("标准链接标签里的无 `(target)` `![S]`：每个位置的激活都�
   assert.equal(standardLinkAt(state, doc.indexOf("乙"))?.target, undefined, "标准图片内不命中外层链接");
   assert.equal(standardLinkAt(state, doc.indexOf("丙"))?.target, "https://example.invalid/outer", "正观测");
 });
+
+test("`![[…]]` 嵌入的语法形状：`Image` 下恰有一个覆盖 `[…]` 的内层 `Link`（links.ts / inline-render-state.ts 两处防御性 wikilink 排除所依赖的假设）", () => {
+  // 两处 Image 层的 wikilink 排除在现行形状下不可达（评审 r1 P3-2）：嵌入里的一切先被这个内层 Link 的 wikilink 区间判据截住。
+  // 这里钉住形状本身——parser 升级改了形状时这条先红，提醒复核那两处冗余是否变成承重判据。
+  for (const src of ["![[https://example.invalid/embed]]", "![[a.png|300]]", "![[笔记]]", "![[笔记|https://example.invalid/alias]]"]) {
+    const doc = `前 ${src} 后\n`;
+    const state = stateOf(doc);
+    const node = imageNode(state, doc.indexOf(src));
+    assert.ok(node, `${src}: Image 节点`);
+    const inner = node.getChildren("Link");
+    assert.equal(inner.length, 1, `${src}: 内层 Link 个数`);
+    assert.equal(doc.slice(inner[0].from, inner[0].to), src.slice(2, -1), `${src}: 内层 Link 覆盖 [ … ]`);
+  }
+});

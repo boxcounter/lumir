@@ -75,3 +75,8 @@
 - [x] 6.2 P3-1：「无 URL 的方括号文本」统一改名为「方括号文本」（与本 change ADDED requirement 的定义同名）：上一个 change 的 delta 款名（:24）、Scenario 标题（:41）、
   落点修正款里的「无 URL 的方括号文本」与「图片祖先」（后者改为「标准图片祖先」，与本 change 的图片同一判据一致）、wikilink 款的「无 URL `Link`」；`inline-render-state.ts` 文件头「有 URL 的链接」；
   `hidden-tail-caret.test.ts` / `literal-link.test.ts` 用例名、`emphasis-nested-inline-dec12.spec.ts` 注释与用例名。起草注记（非规格正文）保留历史名并注明改名。只改文字，无行为变化。
+- [x] 6.3 P3-2：两处 Image 层 wikilink 排除（`links.ts` 的 `literalLinkOfNode` Image 分支、`inline-render-state.ts` 的 `imagePrunesSubtree` 后半句）**保留并在注释写明防御性冗余**，不删。
+  理由：现行语法树里 `![[x]]` = `Image > LinkMark, Link"[x]", LinkMark`，嵌入里的一切先被内层 `Link` 的 wikilink 区间判据截住，这两处不可达、不改变任何输出；删掉后「嵌入归 wikilink 层」
+  就依赖一个没有断言的语法形状，parser 升级改形状时嵌入里的 URL 会静默叠一层字面链接。保留的代价是每个无目标图片一次带缓存的 span 查询。为不让它冒充已验判据，
+  新增单测「`![[…]]` 嵌入的语法形状」钉住这个假设（4 种嵌入写法各有恰一个覆盖 `[…]` 的内层 `Link`）；tasks 不把这两处算作已验判据面。
+  反向必红：喂入标准图片 `![图](assets/a.png)`（无内层 Link）→ 判红 `pass 10 / fail 1`（`r1-reverse-red-unit-embed-shape.log`）；恢复 → `pass 11 / fail 0`。只改注释与测试，无行为变化。
