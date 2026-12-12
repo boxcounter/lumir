@@ -47,7 +47,7 @@
 ## Impact
 
 - 影响的 specs：`harness`（ADDED 3、MODIFIED 1）。
-- 影响的代码：`src-tauri/src/fs_io.rs` 的 `resolve_in_vault` / `resolve_new_in_vault` 与 `scan_workspace` 调用点；`src-tauri/src/harness/context.rs`、`agents.rs`、`tools.rs`（`skill_load`、新工具）；图片语义命名入口；编辑器上下文装配；批准卡新增一种卡面。
+- 影响的代码：`src-tauri/src/fs_io.rs` 新增的 agent 专用闸（`resolve_in_vault_for_agent` / `gate_new_for_agent` / `gate_policy_file_for_agent`；`resolve_in_vault` / `resolve_new_in_vault` 本身不判 deny，用户 GUI 操作不受影响）与 `scan_workspace` 调用点；`src-tauri/src/harness/context.rs`、`agents.rs`、`tools.rs`（`skill_load`、新工具）；图片语义命名入口；编辑器上下文装配；批准卡新增一种卡面。
 - 关联约束：ADR 0011 不变量 1–3；ADR 0007 Decision 7（工具清单治理）；配置即数据（ADR 0002 第 5 条：非法值给出人话错误，本 change 对隐私边界取 fail-closed 而非回落默认，理由见裁决点 2）。
 
 ## 节点 2：归档记录（实现完成后填写）

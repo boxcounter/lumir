@@ -46,9 +46,11 @@ ADR 0011 的改动面横跨 harness、harness-subagents、cron、settings、keym
 
 | 通道 | 接入方式 | 依据 |
 |---|---|---|
-| `vault_read` / `vault_patch`（含批准预览读全文） | `resolve_in_vault` canonicalize 之后、返回之前判 deny；命中返回 `fs_not_found`，文案与真不存在一致 | `src-tauri/src/fs_io.rs:889-934`；`tools.rs:600-604` |
-| `vault_create` / `vault_move` 目的地 | `resolve_new_in_vault` 同样判 deny；命中返回 `policy_denied_path`（「该路径受权限策略保护」），不区分目标是否已存在。deny 模式本身不保密（agent 可读策略文件），要保密的是 deny 区域里具体文件的存在与内容 | `fs_io.rs:1062` |
-| `vault_move` 源、`vault_delete` | 经 `resolve_in_vault`，同第一行 | — |
+| `vault_read` / `vault_patch`（含批准预览读全文） | 经 `fs_io::resolve_in_vault_for_agent`（agent 专用闸）：先走 `resolve_in_vault`，再对 canonicalize 之后的真身判 deny；命中返回 `fs_not_found`，与真不存在共用同一个构造函数（`fs_io::fs_not_found`），错误码、文案模板、参数键逐字节同形 | `src-tauri/src/fs_io.rs`（`resolve_in_vault_for_agent`）；`tools.rs`（`approval_preview` 与各工具入口） |
+| `vault_create` / `vault_move` 目的地 | 经 `fs_io::gate_new_for_agent`：目标可能还不存在，已存在的前缀按 canonical 真身、其余段按词法拼接后判 deny；命中返回 `policy_denied_path`（「该路径受权限策略保护」），不区分目标是否已存在，且**在任何副作用之前**判定（`vault_create` 会自动补建父目录，闸放在补建之后就会在 deny 区域里建出目录）。deny 模式本身不保密（agent 可读策略文件），要保密的是 deny 区域里具体文件的存在与内容 | `src-tauri/src/fs_io.rs`（`gate_new_for_agent`） |
+| `vault_move` 源、`vault_delete` | 经 `resolve_in_vault_for_agent`，同第一行 | — |
+
+**为什么闸不放进 `resolve_in_vault` / `resolve_new_in_vault` 本身**：这两个函数同时被用户自己的文件操作调用（编辑器打开 / 保存、文件树重命名 / 删除 / 新建等二十余处，`fs_io.rs`、`commands.rs`）。把 deny 判在它们里面，用户自己也打不开 deny 文件——而 deny 约束的是 **agent**（ADR 0011 不变量 1：「agent 的任何工具、任何子进程」），不是用户。因此 `resolve_in_vault` 保持不判 deny，harness 工具一律经 `fs_io` 里的 agent 专用闸（`resolve_in_vault_for_agent` / `gate_new_for_agent` / `gate_policy_file_for_agent`）；匹配语义仍只有 `policy::Policy::matches` 一处。
 | `vault_list` / `vault_search` | 在 `scan_workspace` 结果上过滤 deny 路径（目录命中则整棵子树不出现） | `tools.rs:909`、`:1041` |
 | AGENTS 三层中 vault 内的两层 | `read_agents_md` 前判 deny，命中按不存在（`exists:false`） | `context.rs:217-257`、`:326-331` |
 | skill 索引与 `skill_load` | vault skill 根下命中 deny 的 skill 不进索引；`skill_load` 改为 canonicalize + 根内判定 + deny 判定 | `context.rs:258-290`、`:427-436`；`tools.rs:1296-1336` |
@@ -61,7 +63,7 @@ ADR 0011 的改动面横跨 harness、harness-subagents、cron、settings、keym
 
 ## 4. 策略文件自保护
 
-- 七件 vault 写类工具以 `.lumir/permissions.json` 为目标或目的地时返回 `policy_file_protected`，文案提示「请用 permissions_update 提出变更」。读不受限，agent 可以 `vault_read` 它来回答「你能访问哪些地方」。
+- 四件 vault 写类工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）以 `.lumir/permissions.json` 为目标或目的地时，经 `fs_io::gate_policy_file_for_agent` 返回 `policy_file_protected`，文案提示「请用 permissions_update 提出变更」。判定按 canonical 有效路径、大小写不敏感，因此指向它的符号链接、`.LUMIR/Permissions.json` 这类变体都命中；目标是它所在的 `.lumir` 目录时同样拒绝（移动或删除目录等于移动或删除策略文件）。读不受限，agent 可以 `vault_read` 它来回答「你能访问哪些地方」。
 - `cli_run` 对它的写保护在第 2 环由沙箱提供。本环期间，被分类为写且目标在 vault 内的 `cli_run` 已由既有重定向层改道 vault 工具（`openspec/specs/harness/spec.md`「cli_run 命令分类与 vault 写重定向」），分类不出写目标的脚本仍可能写到它，作为本环的已知缺口写进 Non-goals 的「隐私保证在第 2 环合入后成立」。
 
 ## 5. `permissions_update` 工具

@@ -2,7 +2,7 @@
 
 ### Requirement: vault 权限策略文件
 
-每个 vault SHALL 可以在 `<vault>/.lumir/permissions.json` 声明权限策略。本 requirement 定义的字段只有 `deny`：字符串数组，每项是相对 vault 根、以 `/` 分隔的路径或 glob（`*` 匹配段内任意字符，`**` 跨段；以 `/` 结尾或不含通配且指向目录的条目覆盖整个子树）。文件不存在 SHALL 等同于 `deny` 为空。文件存在但 JSON 解析失败、顶层不是对象、含未知键、`deny` 不是字符串数组、或某条模式以 `/` 开头 / 含 `..` 段 / 为空串时，系统 SHALL fail-closed：该 vault MUST NOT 发起新的 harness 回合，面板 SHALL 给出写明文件路径与第一处错误的错误行；文件修正后的下一次发送 SHALL 恢复。系统 SHALL 在每次判定时读取文件的当前内容，人手修改或经「策略变更工具」写入后的下一次工具调用即生效。`deny` 的匹配 SHALL 作用于 canonicalize 之后的 vault 相对路径且大小写不敏感，符号链接按解析后的目标判定；所有判定点 SHALL 经同一个匹配函数，MUST NOT 各自实现匹配。七件 vault 写类工具以该文件为目标或目的地时 SHALL 返回 `policy_file_protected`，提示改用「策略变更工具」；读取不受限。
+每个 vault SHALL 可以在 `<vault>/.lumir/permissions.json` 声明权限策略。本 requirement 定义的字段只有 `deny`：字符串数组，每项是相对 vault 根、以 `/` 分隔的路径或 glob（`*` 匹配段内任意字符，`**` 跨段；以 `/` 结尾或不含通配且指向目录的条目覆盖整个子树）。文件不存在 SHALL 等同于 `deny` 为空。文件存在但 JSON 解析失败、顶层不是对象、含未知键、`deny` 不是字符串数组、或某条模式以 `/` 开头 / 含 `..` 段 / 为空串时，系统 SHALL fail-closed：该 vault MUST NOT 发起新的 harness 回合，面板 SHALL 给出写明文件路径与第一处错误的错误行；文件修正后的下一次发送 SHALL 恢复。系统 SHALL 在每次判定时读取文件的当前内容，人手修改或经「策略变更工具」写入后的下一次工具调用即生效。`deny` 的匹配 SHALL 作用于 canonicalize 之后的 vault 相对路径且大小写不敏感，符号链接按解析后的目标判定；所有判定点 SHALL 经同一个匹配函数，MUST NOT 各自实现匹配。四件 vault 写类工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）以该文件（含其所在目录 `.lumir`、指向它的符号链接）为目标或目的地时 SHALL 返回 `policy_file_protected`，提示改用「策略变更工具」；读取不受限。
 
 #### Scenario: 缺省无 deny
 
@@ -21,7 +21,7 @@
 
 ### Requirement: deny 路径对 agent 不可见
 
-命中 `deny` 的路径 SHALL 对 agent 不可见，内容 MUST NOT 进入模型上下文：`vault_read`、`vault_patch`（含批准预览）、`vault_move` 的源与 `vault_delete` 命中时 SHALL 返回与目标不存在相同的错误码与文案（`fs_not_found`）；`vault_create` 的目标与 `vault_move` 的目的地命中时 SHALL 返回 `policy_denied_path`，且 MUST NOT 区分目标是否已存在；`vault_list` 与 `vault_search` 的结果 MUST NOT 出现命中路径（目录命中时整棵子树不出现）。会话装配时，vault 根 `AGENTS.md` / `AGENTS.local.md` 命中 SHALL 按不存在处理（装配清单记 `exists:false`）；vault skill 根下命中的 skill MUST NOT 进入索引，`skill_load` MUST NOT 读取命中文件，且其路径解析 SHALL 先 canonicalize 再做 skill 根内判定（符号链接指向根外时拒绝）；`<vault>/.lumir/agents/**` 下命中的子代理定义 MUST NOT 进入清单，执行期重读正文前 SHALL 再判一次。图片语义命名的来源文件命中时 SHALL 返回 `skipped` 且不发出模型请求。当前 TAB 文件命中时，编辑器上下文（路径与视口行范围）SHALL 整段不注入，输入区上方 SHALL 显示「当前文件受权限策略保护，未注入」。用户经摘录手势显式附加的内容不受本 requirement 约束。vault 之外的 user-wide AGENTS、user-wide skill 与配置目录下的子代理定义不在 `deny` 的作用范围内。
+命中 `deny` 的路径 SHALL 对 agent 不可见，内容 MUST NOT 进入模型上下文：`vault_read`、`vault_patch`（含批准预览）、`vault_move` 的源与 `vault_delete` 命中时 SHALL 返回与目标不存在相同的错误码与文案（`fs_not_found`）；`vault_create` 的目标与 `vault_move` 的目的地命中时 SHALL 返回 `policy_denied_path`，且 MUST NOT 区分目标是否已存在；`vault_list` 与 `vault_search` 的结果 MUST NOT 出现命中路径（目录命中时整棵子树不出现）。会话装配时，vault 根 `AGENTS.md` / `AGENTS.local.md` 命中 SHALL 按不存在处理（装配清单记 `exists:false`）；vault skill 根下命中的 skill MUST NOT 进入索引，`skill_load` MUST NOT 读取命中文件，且其路径解析 SHALL 先 canonicalize 再做 skill 根内判定（符号链接指向根外时拒绝）；`<vault>/.lumir/agents/**` 下命中的子代理定义 MUST NOT 进入清单，执行期重读正文前 SHALL 再判一次。图片语义命名的来源文件命中时 SHALL 返回 `skipped` 且不发出模型请求。当前 TAB 文件命中时，编辑器上下文（路径与视口行范围）SHALL 整段不注入，输入区上方 SHALL 显示「当前文件受权限策略保护，未注入」。用户经摘录手势显式附加的内容不受本 requirement 约束。deny 约束的是 agent 的读取，用户在编辑器与文件树里的操作（打开、保存、重命名、删除、新建）不受影响。vault 之外的 user-wide AGENTS、user-wide skill 与配置目录下的子代理定义不在 `deny` 的作用范围内。
 
 #### Scenario: 读取 deny 文件与不存在同形态
 

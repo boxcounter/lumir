@@ -12,8 +12,8 @@
 
 ## 2. deny 接入点（design §3 表格逐行）
 
-- [ ] 2.1 `resolve_in_vault`：命中返回 `fs_not_found`，文案与真不存在一致
-- [ ] 2.2 `resolve_new_in_vault`：命中返回 `policy_denied_path`
+- [ ] 2.1 agent 读类闸 `fs_io::resolve_in_vault_for_agent`（`resolve_in_vault` 本身不判 deny，用户 GUI 操作不受影响）：命中返回 `fs_not_found`，文案与真不存在一致
+- [ ] 2.2 agent 写类目标 / 目的地闸 `fs_io::gate_new_for_agent`：命中返回 `policy_denied_path`，且在补建父目录等副作用之前判定
 - [ ] 2.3 `vault_list` / `vault_search`：过滤 `scan_workspace` 结果
 - [ ] 2.4 AGENTS 三层中 vault 内两层；装配清单对命中项记 `exists:false`
 - [ ] 2.5 skill 索引过滤；`skill_load` 补 canonicalize + 根内判定 + deny 判定（含符号链接逃逸用例）
@@ -23,7 +23,7 @@
 
 ## 3. 策略文件自保护
 
-- [ ] 3.1 七件 vault 写类工具以策略文件为目标或目的地时返回 `policy_file_protected`
+- [ ] 3.1 四件 vault 写类工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）以策略文件（含 `.lumir` 目录、符号链接别名）为目标或目的地时返回 `policy_file_protected`
 
 ## 4. `permissions_update`
 
