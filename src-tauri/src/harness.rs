@@ -52,6 +52,7 @@ pub mod permission_cache;
 pub mod permissions;
 pub mod run;
 pub mod sandbox;
+pub mod sandbox_spec;
 pub mod scheduler;
 pub mod session;
 pub mod subagents;

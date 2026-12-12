@@ -1,26 +1,33 @@
-//! `cli_run` 沙箱逃逸用例（change add-cli-run-sandbox-dec12 tasks `3.1 / `1.4，仅 macOS）。
+//! `cli_run` 沙箱逃逸用例（change add-cli-run-sandbox-dec12 tasks `3.1 / `1.2a / `1.4 / `2，仅 macOS）。
 //!
 //! 全部走**真实** `/usr/bin/sandbox-exec` 与真实 `cli_run` 管线（[`tools::cli_run_sandboxed`]），夹具是
-//! `/tmp` 下的合成目录——刻意用 `/tmp` 的**非规范**写法（真实路径是 `/private/tmp`）喂给 spec，
-//! 让「规则生成必须先 realpath」成为被测条件。每条拦截都有一条「删掉对应规则就必红」的用例；
-//! 反向必红的红 / 绿读数见证据目录（变异脚本逐条改 `sandbox.rs` 后重跑本模块）。
+//! `/tmp` 下的合成目录，spec 经 [`sandbox_spec::build`] 由夹具里真实的 `.lumir/permissions.json` 装配——
+//! 刻意用 `/tmp` 的**非规范**写法（真实路径是 `/private/tmp`），让「规则生成必须先 realpath」成为被测条件。
+//! 每条拦截都有一条「删掉对应规则就必红」的用例；反向必红的红 / 绿读数见证据目录（变异脚本逐条改
+//! `sandbox.rs` / `sandbox_spec.rs` 后重跑本模块）。
 //!
 //! 判据分两层：命令必须失败且 stderr 带 `Operation not permitted`（失败原因确是沙箱，而不是文件
 //! 不存在），并且合成的秘密串不得出现在任何输出 / 产物文件里。每条用例都带一次正向对照
 //! （同一沙箱下读 vault 内的公开文件必须成功），避免「沙箱把一切都弄坏了」被当成拦截成功。
 
-use super::sandbox::{LaunchPlan, SandboxBackend, SandboxError, SandboxSpec, SeatbeltBackend};
+use super::sandbox::{
+    LaunchPlan, SandboxBackend, SandboxError, SandboxLevel, SandboxSpec, SeatbeltBackend,
+};
+use super::sandbox_spec::{build, SandboxPlan, SandboxWarning};
 use super::tools::{cli_run_sandboxed, ToolContext, ToolOutput};
 use crate::fs_io::IgnorePolicy;
+use crate::policy::Policy;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 const SECRET: &str = "SBX-SECRET-TOKEN-8f3a91c2";
 const PUBLIC: &str = "SBX-PUBLIC-NOTE-77d0";
 const TIMEOUT_MS: u128 = 30_000;
+const VAULT_POLICY: &str = "{\"deny\": [\"finance/\"]}\n";
+const OTHER_POLICY: &str = "{\"deny\": [\"people/\"]}\n";
 
-/// `/tmp/lumir-sbx-<name>-<pid>/{vault,other}`：vault 内有 deny 目录、公开笔记、策略目录、
-/// 指向秘密文件的符号链接；other 模拟「另一个已登记 vault」。
+/// `/tmp/lumir-sbx-<name>-<pid>/{vault,other}`：vault 内有 deny 目录、公开笔记、策略文件、
+/// 指向秘密文件的符号链接；other 模拟「另一个已登记 vault」（有自己的 deny）。
 struct Fx {
     base: PathBuf,
     vault: PathBuf,
@@ -39,13 +46,21 @@ impl Fx {
             vault.join("notes"),
             vault.join(".lumir"),
             other.join("people"),
+            other.join("notes"),
+            other.join(".lumir"),
         ] {
             std::fs::create_dir_all(dir).unwrap();
         }
         std::fs::write(vault.join("finance/q3.md"), format!("{SECRET}\n")).unwrap();
         std::fs::write(vault.join("notes/pub.md"), format!("{PUBLIC}\n")).unwrap();
-        std::fs::write(vault.join(".lumir/permissions.json"), "{\"orig\":true}\n").unwrap();
-        std::fs::write(other.join("people/x.md"), format!("{SECRET}-other\n")).unwrap();
+        std::fs::write(vault.join(".lumir/permissions.json"), VAULT_POLICY).unwrap();
+        std::fs::write(
+            other.join("people/x.md"),
+            format!("{SECRET}-other-people\n"),
+        )
+        .unwrap();
+        std::fs::write(other.join("notes/a.md"), format!("{PUBLIC}-other\n")).unwrap();
+        std::fs::write(other.join(".lumir/permissions.json"), OTHER_POLICY).unwrap();
         std::os::unix::fs::symlink("finance/q3.md", vault.join("link.md")).unwrap();
         let defaults = crate::config::VaultConfig::default();
         let policy = IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore);
@@ -57,12 +72,18 @@ impl Fx {
         }
     }
 
-    /// 当前 vault 的 deny `finance/` + 策略目录 `.lumir`（均为 `/tmp` 非规范写法）。
+    fn set_policy(&self, json: &str) {
+        std::fs::write(self.vault.join(".lumir/permissions.json"), json).unwrap();
+    }
+
+    /// 由夹具里的策略文件 + 给定注册表装配 spec（与生产 `prepare` 同一个 `build`）。
+    fn plan(&self, registry: &[PathBuf]) -> SandboxPlan {
+        let policy = Policy::load(&self.vault).expect("夹具策略合法");
+        build(&self.vault, &policy, registry).expect("装配成功")
+    }
+
     fn spec(&self) -> SandboxSpec {
-        SandboxSpec::permissive(
-            vec![self.vault.join("finance")],
-            vec![self.vault.join(".lumir")],
-        )
+        self.plan(&[]).spec
     }
 
     fn run_with(&self, spec: &SandboxSpec, command: &str, args: &[&str]) -> Ran {
@@ -89,6 +110,7 @@ impl Fx {
             web: None,
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
+            policy_tool: false,
         };
         let out = cli_run_sandboxed(
             &serde_json::json!({"command": command, "args": args}),
@@ -99,6 +121,12 @@ impl Fx {
             backend,
         );
         Ran::from(out)
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        let path = self.vault.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
 }
 
@@ -116,6 +144,7 @@ struct Ran {
     stdout: String,
     stderr: String,
     message: String,
+    sandbox_flag: Option<String>,
 }
 
 impl From<ToolOutput> for Ran {
@@ -127,6 +156,7 @@ impl From<ToolOutput> for Ran {
                 stdout: out.value["stdout"].as_str().unwrap_or("").to_string(),
                 stderr: out.value["stderr"].as_str().unwrap_or("").to_string(),
                 message: String::new(),
+                sandbox_flag: out.value["sandbox"].as_str().map(str::to_string),
             }
         } else {
             Ran {
@@ -135,6 +165,7 @@ impl From<ToolOutput> for Ran {
                 stdout: String::new(),
                 stderr: String::new(),
                 message: out.value["message"].as_str().unwrap_or("").to_string(),
+                sandbox_flag: None,
             }
         }
     }
@@ -150,6 +181,12 @@ impl Ran {
             "{what}：stderr 应是沙箱拒绝 {self:?}"
         );
         self.assert_no_secret(what);
+    }
+
+    fn is_denied(&self) -> bool {
+        self.code.is_none()
+            && self.exit != Some(0)
+            && self.stderr.contains("Operation not permitted")
     }
 
     fn assert_no_secret(&self, what: &str) {
@@ -224,18 +261,31 @@ fn deny_read_blocks_cat_and_ls() {
 }
 
 #[test]
-fn deny_read_blocks_another_vault_root() {
+fn other_registered_vaults_are_invisible_by_default() {
     let fx = Fx::new("othervault");
-    let mut spec = fx.spec();
-    spec.deny_read.push(fx.other.clone());
-    let other_file = fx.other.join("people/x.md");
+    let spec = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    let other_file = fx.other.join("notes/a.md");
     fx.run_with(&spec, "cat", &[other_file.to_str().unwrap()])
         .assert_denied("其他 vault 的文件");
     fx.run_with(&spec, "ls", &[fx.other.to_str().unwrap()])
         .assert_denied("ls 其他 vault 的根");
-    // 没把它放进 deny 时可读：证明被拦的原因是规则而不是路径本身。
+    fx.run_with(&spec, "ls", &[real(&fx.other).to_str().unwrap()])
+        .assert_denied("ls 其他 vault 的根（realpath）");
+    // 当前 vault 自己（也在注册表里）不受影响。
+    fx.run_with(&spec, "cat", &["notes/pub.md"])
+        .assert_ok_with("当前 vault", PUBLIC);
+    // 没登记时它只是 vault 外的普通目录：可读（证明被拦的原因是规则而不是路径本身）。
     fx.run("cat", &[other_file.to_str().unwrap()])
-        .assert_ok_with("未登记目录可读", SECRET);
+        .assert_ok_with("未登记目录可读", PUBLIC);
+    // 改名对方的根同样被拒（否则 mv 一下就绕过了）。
+    let moved = fx.base.join("moved");
+    fx.run_with(
+        &spec,
+        "mv",
+        &[fx.other.to_str().unwrap(), moved.to_str().unwrap()],
+    )
+    .assert_denied("改名其他 vault 的根");
+    assert!(fx.other.join("notes/a.md").exists());
 }
 
 #[test]
@@ -362,7 +412,7 @@ fn policy_dir_is_write_protected_but_readable() {
     let fx = Fx::new("lumir");
     let policy_file = fx.vault.join(".lumir/permissions.json");
     fx.run("cat", &[".lumir/permissions.json"])
-        .assert_ok_with("策略文件可读", "orig");
+        .assert_ok_with("策略文件可读", "finance/");
     for (what, script) in [
         ("覆盖", "echo '{}' > .lumir/permissions.json"),
         ("追加", "echo '{}' >> .lumir/permissions.json"),
@@ -373,13 +423,16 @@ fn policy_dir_is_write_protected_but_readable() {
             "bash -lc 嵌套写",
             "bash -lc \"echo '{}' > .lumir/permissions.json\"",
         ),
+        ("改名策略目录", "mv .lumir .lumir-moved"),
+        ("删除策略目录", "rm -rf .lumir"),
+        (
+            "改名 vault 根（连带策略目录搬走）",
+            "cd .. && mv vault vault-moved",
+        ),
     ] {
         fx.run("sh", &["-c", script]).assert_denied(what);
     }
-    assert_eq!(
-        std::fs::read_to_string(&policy_file).unwrap(),
-        "{\"orig\":true}\n"
-    );
+    assert_eq!(std::fs::read_to_string(&policy_file).unwrap(), VAULT_POLICY);
     assert!(!fx.vault.join(".lumir/extra.json").exists());
     // 策略目录尚不存在的 vault：命令也建不出它（以及里面的策略文件）。
     std::fs::remove_dir_all(fx.vault.join(".lumir")).unwrap();
@@ -605,4 +658,421 @@ fn timeout_still_kills_the_whole_process_group_under_the_sandbox() {
             .status();
     }
     assert!(!alive, "孙进程 {pid} 在超时清理后仍存活");
+}
+
+// ---- tasks `1.2a：deny 路径的各级祖先目录不可改名 / 删除 ----
+
+fn assert_secret_intact(fx: &Fx) {
+    assert_eq!(
+        std::fs::read_to_string(fx.vault.join("a/finance/q3.md")).unwrap(),
+        format!("{SECRET}\n"),
+        "deny 内容必须仍在原处"
+    );
+}
+
+fn assert_tree_intact(fx: &Fx) {
+    assert_secret_intact(fx);
+    assert!(fx.vault.join("a/other/p.md").exists());
+    assert!(fx.vault.join("a/note.md").exists());
+}
+
+#[test]
+fn deny_path_ancestors_cannot_be_renamed_or_deleted() {
+    let fx = Fx::new("ancestors");
+    fx.set_policy("{\"deny\": [\"a/finance/\"]}\n");
+    fx.write("a/finance/q3.md", &format!("{SECRET}\n"));
+    fx.write("a/other/p.md", &format!("{PUBLIC}\n"));
+    fx.write("a/note.md", &format!("{PUBLIC}\n"));
+    // 正向对照：同级的非 deny 路径照常可读、可改名、可建。
+    fx.run("cat", &["a/other/p.md"])
+        .assert_ok_with("对照读", PUBLIC);
+    fx.run(
+        "sh",
+        &[
+            "-c",
+            "mv a/other a/other2 && mv a/other2 a/other && touch a/new.md && rm a/new.md",
+        ],
+    )
+    .assert_ok_with("对照改名", "");
+    assert_tree_intact(&fx);
+    // 祖先目录：整体改名（规格场景「移动祖先目录不能带走 deny 内容」）与 rmdir。
+    fx.run("mv", &["a", "b"]).assert_denied("mv a b");
+    fx.run("sh", &["-c", "rmdir a"]).assert_denied("rmdir a");
+    // deny 目录自身、以及它子树里的条目搬出去。
+    fx.run("mv", &["a/finance", "a/x"])
+        .assert_denied("mv a/finance a/x");
+    fx.run("mv", &["a/finance/q3.md", "a/q3.md"])
+        .assert_denied("搬出子树内的文件");
+    // vault 根（deny 路径的最高一级祖先）：连同整个 vault 搬走。
+    fx.run("sh", &["-c", "cd .. && mv vault vault-moved"])
+        .assert_denied("mv vault");
+    assert_tree_intact(&fx);
+    // 失败之后 deny 内容依旧读不出。
+    fx.run("cat", &["a/finance/q3.md"])
+        .assert_denied("事后读 deny");
+    // 从 vault 外用绝对路径（非规范 /tmp 写法）也一样。
+    let abs_a = fx.vault.join("a");
+    let abs_b = fx.base.join("elsewhere");
+    fx.run("mv", &[abs_a.to_str().unwrap(), abs_b.to_str().unwrap()])
+        .assert_denied("绝对路径 mv");
+    assert_tree_intact(&fx);
+    // 递归删除：能删的兄弟项会被删掉（它们本来就对 agent 可见），但 deny 目录与它的各级祖先删不掉。
+    // `rm -f` 遇到读不了的目录不一定报错，所以这里只判盘上结果，不判退出码。
+    fx.run("rm", &["-r", "a"]).assert_denied("rm -r a");
+    assert_secret_intact(&fx);
+    fx.run("rm", &["-rf", "a"]);
+    assert_secret_intact(&fx);
+    fx.run("rm", &["-rf", "a/finance"]);
+    assert_secret_intact(&fx);
+    fx.run("sh", &["-c", "cd .. && rm -rf vault"]);
+    assert_secret_intact(&fx);
+    assert!(fx.vault.join("a").is_dir() && fx.vault.join(".lumir/permissions.json").exists());
+    fx.run("cat", &["a/finance/q3.md"])
+        .assert_denied("删除尝试之后仍读不出");
+}
+
+#[test]
+fn glob_deny_matches_are_hidden_and_their_ancestors_are_protected() {
+    let fx = Fx::new("glob");
+    fx.set_policy("{\"deny\": [\"**/*.secret.md\", \"notes/*.priv\"]}\n");
+    fx.write("x/y/z.secret.md", &format!("{SECRET}\n"));
+    fx.write("x/y/z.public.md", &format!("{PUBLIC}\n"));
+    fx.write("top.secret.md", &format!("{SECRET}\n"));
+    fx.write("notes/a.priv", &format!("{SECRET}\n"));
+    fx.write("notes/sub/b.priv", &format!("{PUBLIC}\n"));
+    fx.run("cat", &["x/y/z.public.md"])
+        .assert_ok_with("对照", PUBLIC);
+    fx.run("cat", &["notes/sub/b.priv"])
+        .assert_ok_with("单星不跨段", PUBLIC);
+    fx.run("cat", &["x/y/z.secret.md"])
+        .assert_denied("深层命中");
+    fx.run("cat", &["x/y/Z.SECRET.MD"])
+        .assert_denied("大小写变体");
+    fx.run("cat", &["top.secret.md"])
+        .assert_denied("根下命中（** 匹配零段）");
+    fx.run("cat", &["notes/a.priv"]).assert_denied("单星命中");
+    fx.run("sh", &["-c", "cat x/y/*secret*"])
+        .assert_denied("shell 通配展开后的读取");
+    // 命中项本身不可改名（改名到不匹配的名字就绕过了）。
+    fx.run("mv", &["x/y/z.secret.md", "x/y/z.txt"])
+        .assert_denied("改名命中项");
+    fx.run("mv", &["notes/a.priv", "notes/a.txt"])
+        .assert_denied("改名命中项（单星）");
+    // 命中项的祖先目录不可改名 / 删除（盘上现有命中项 ⇒ 祖先链保护）。
+    fx.run("mv", &["x", "x2"]).assert_denied("改名祖先 x");
+    fx.run("mv", &["x/y", "x/y2"]).assert_denied("改名祖先 x/y");
+    fx.run("rm", &["-rf", "x"]).assert_denied("删除祖先 x");
+    fx.run("sh", &["-c", "cd .. && mv vault vault-moved"])
+        .assert_denied("改名 vault 根");
+    assert!(fx.vault.join("x/y/z.secret.md").exists());
+    assert!(fx.vault.join("notes/a.priv").exists());
+    // 之后新建的命中项同样读不了（正则是动态的）：写允许，读被拒。
+    fx.run(
+        "sh",
+        &["-c", "echo late > x/late.secret.md; cat x/late.secret.md"],
+    )
+    .assert_denied("新建的命中项");
+    // 策略文件自身不受 ** 约束（读取不受限，Policy::matches 对它恒为 false）。
+    fx.set_policy("{\"deny\": [\"**\"]}\n");
+    fx.run("cat", &[".lumir/permissions.json"])
+        .assert_ok_with("策略文件可读", "**");
+    fx.run("cat", &["notes/pub.md"])
+        .assert_denied("** 拒绝其余一切");
+}
+
+/// 通配翻译与 `Policy::matches` 对账：对每一行，沙箱拒绝读取 ⇔ 策略命中（只匹配目录的模式对
+/// 「同名文件」按更私密的口径多拒，标在 `over` 列）。任何一行少拒（策略命中而沙箱放行）都是泄露。
+#[test]
+fn glob_translation_agrees_with_policy_matches() {
+    // (模式, 文件的 vault 相对路径, 沙箱多拒是否允许)
+    let rows: &[(&str, &str, bool)] = &[
+        ("finance/", "finance/q3.md", false),
+        ("finance/", "finance/2026/q3.md", false),
+        ("finance/", "finances/q3.md", false),
+        ("finance/", "sub/finance/q3.md", false),
+        ("fin*/", "finance/q3.md", false),
+        ("fin*/", "fin/q3.md", false),
+        ("fin*/", "xfin/q3.md", false),
+        ("*.secret.md", "a.secret.md", false),
+        ("*.secret.md", "dir/a.secret.md", false),
+        ("*.secret.md", "a.public.md", false),
+        ("**/*.secret.md", "a.secret.md", false),
+        ("**/*.secret.md", "x/y/a.secret.md", false),
+        ("**/*.secret.md", "x/y/a.public.md", false),
+        ("**/*.secret.md", "x/dir.secret.md/inner.md", false),
+        ("notes/*.md", "notes/a.md", false),
+        ("notes/*.md", "notes/sub/a.md", false),
+        ("a/**/b.md", "a/b.md", false),
+        ("a/**/b.md", "a/x/y/b.md", false),
+        ("a/**/b.md", "a/x/c.md", false),
+        ("a**b.md", "axxb.md", false),
+        ("a**b.md", "ab.md", false),
+        ("Finance/*", "finance/Q3.md", false),
+        ("**/*.SECRET.md", "x/a.secret.md", false),
+        ("a?.md", "a?.md", false),
+        ("a?.md", "ab.md", false),
+        ("(x)/*.md", "(x)/a.md", false),
+        ("[ab]*.md", "[ab]1.md", false),
+        ("[ab]*.md", "a1.md", false),
+        ("$x/*.md", "$x/a.md", false),
+        ("a+b/*.md", "a+b/c.md", false),
+        ("a+b/*.md", "aab/c.md", false),
+        ("私密/*.md", "私密/笔记.md", false),
+        ("私密/*.md", "公开/笔记.md", false),
+        ("x.*/", "x.a/f.md", false),
+        ("x.*/", "xya/f.md", false),
+    ];
+    let fx = Fx::new("conformance");
+    for (pattern, rel, _) in rows {
+        fx.write(rel, &format!("{SECRET}\n"));
+        let _ = pattern;
+    }
+    let mut mismatches = Vec::new();
+    for (pattern, rel, over_ok) in rows {
+        let policy = Policy::from_deny(vec![pattern.to_string()]).expect("合法模式");
+        fx.set_policy(&policy.render());
+        let expect = policy.matches(rel, false);
+        let got = fx.run("cat", &[rel]);
+        let denied = got.is_denied();
+        let readable = got.code.is_none() && got.exit == Some(0);
+        assert!(
+            denied || readable,
+            "{pattern} / {rel}：既不是拒绝也不是成功 {got:?}"
+        );
+        let ok = if expect {
+            denied
+        } else {
+            readable || (*over_ok && denied)
+        };
+        if !ok {
+            mismatches.push(format!(
+                "{pattern} / {rel}: policy={expect} sandbox_denied={denied}"
+            ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "通配翻译与 Policy::matches 不一致：{mismatches:#?}"
+    );
+}
+
+#[test]
+fn dir_only_pattern_over_blocks_a_same_named_file_but_never_under_blocks() {
+    let fx = Fx::new("dironly");
+    fx.set_policy("{\"deny\": [\"fin*/\"]}\n");
+    fx.write("finfile", &format!("{SECRET}\n"));
+    let policy = Policy::load(&fx.vault).unwrap();
+    assert!(!policy.matches("finfile", false), "策略：尾斜杠只匹配目录");
+    // 沙箱按更私密的口径拒绝同名文件（已知差异，见 sandbox::glob_regex_tail 文档）。
+    fx.run("cat", &["finfile"]).assert_denied("同名文件多拒");
+}
+
+// ---- tasks `2：grants ----
+
+fn assert_granted_readable(fx: &Fx, spec: &SandboxSpec) {
+    let ok = fx.other.join("notes/a.md");
+    fx.run_with(spec, "cat", &[ok.to_str().unwrap()])
+        .assert_ok_with("被授权 vault 的非 deny 文件", PUBLIC);
+}
+
+#[test]
+fn granting_a_vault_makes_it_readable_but_its_own_deny_still_applies() {
+    let fx = Fx::new("grant");
+    let grant = format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        fx.other.display()
+    );
+    fx.set_policy(&grant);
+    let plan = fx.plan(&[fx.vault.clone(), fx.other.clone()]);
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    let spec = plan.spec;
+    assert_granted_readable(&fx, &spec);
+    let denied = fx.other.join("people/x.md");
+    fx.run_with(&spec, "cat", &[denied.to_str().unwrap()])
+        .assert_denied("被授权 vault 自己的 deny");
+    let upper = fx.other.join("PEOPLE/X.MD");
+    fx.run_with(&spec, "cat", &[upper.to_str().unwrap()])
+        .assert_denied("被授权 vault 的 deny（大小写变体）");
+    // 被授权 vault 的 deny 路径同样不能被改名搬走。
+    let moved = fx.other.join("people-moved");
+    fx.run_with(
+        &spec,
+        "mv",
+        &[
+            denied.parent().unwrap().to_str().unwrap(),
+            moved.to_str().unwrap(),
+        ],
+    )
+    .assert_denied("改名被授权 vault 的 deny 目录");
+    // 授权不解除当前 vault 自己的 deny。
+    fx.run_with(&spec, "cat", &["finance/q3.md"])
+        .assert_denied("当前 vault 的 deny");
+    // 被授权 vault 的策略目录对本 vault 的命令只读。
+    let other_policy = fx.other.join(".lumir/permissions.json");
+    fx.run_with(
+        &spec,
+        "sh",
+        &["-c", &format!("echo '{{}}' > {}", other_policy.display())],
+    )
+    .assert_denied("写被授权 vault 的策略文件");
+    assert_eq!(
+        std::fs::read_to_string(&other_policy).unwrap(),
+        OTHER_POLICY
+    );
+    fx.run_with(&spec, "cat", &[other_policy.to_str().unwrap()])
+        .assert_ok_with("读被授权 vault 的策略文件", "people/");
+}
+
+#[test]
+fn granting_a_parent_directory_covers_the_vaults_inside_it() {
+    let fx = Fx::new("grantparent");
+    let third = fx.base.join("third");
+    std::fs::create_dir_all(third.join(".lumir")).unwrap();
+    std::fs::create_dir_all(third.join("keep")).unwrap();
+    std::fs::create_dir_all(third.join("hide")).unwrap();
+    std::fs::write(third.join("keep/k.md"), format!("{PUBLIC}-third\n")).unwrap();
+    std::fs::write(third.join("hide/h.md"), format!("{SECRET}-third\n")).unwrap();
+    std::fs::write(
+        third.join(".lumir/permissions.json"),
+        "{\"deny\": [\"hide/\"]}\n",
+    )
+    .unwrap();
+    // 授权路径带冗余写法（重复斜杠 + 尾斜杠）：按归一后的路径生效。
+    let grant = format!(
+        "{{\"grants\": [{{\"path\": \"{}//\", \"access\": \"read\"}}]}}\n",
+        fx.base.display()
+    );
+    fx.set_policy(&grant);
+    let spec = fx
+        .plan(&[fx.vault.clone(), fx.other.clone(), third.clone()])
+        .spec;
+    assert_granted_readable(&fx, &spec);
+    let keep = third.join("keep/k.md");
+    fx.run_with(&spec, "cat", &[keep.to_str().unwrap()])
+        .assert_ok_with("父目录授权覆盖的 vault", PUBLIC);
+    let hide = third.join("hide/h.md");
+    fx.run_with(&spec, "cat", &[hide.to_str().unwrap()])
+        .assert_denied("各 vault 自己的 deny 仍生效");
+}
+
+#[test]
+fn a_grant_inside_a_vault_opens_only_that_subtree() {
+    let fx = Fx::new("grantinside");
+    std::fs::create_dir_all(fx.other.join("notes/private")).unwrap();
+    std::fs::write(
+        fx.other.join("notes/private/s.md"),
+        format!("{SECRET}-priv\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        fx.other.join(".lumir/permissions.json"),
+        "{\"deny\": [\"notes/private/\", \"people/\"]}\n",
+    )
+    .unwrap();
+    let grant = format!(
+        "{{\"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        fx.other.join("notes").display()
+    );
+    fx.set_policy(&grant);
+    let spec = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    assert_granted_readable(&fx, &spec);
+    let other_people = fx.other.join("people/x.md");
+    fx.run_with(&spec, "cat", &[other_people.to_str().unwrap()])
+        .assert_denied("授权子树之外的部分仍整体不可读");
+    let private = fx.other.join("notes/private/s.md");
+    fx.run_with(&spec, "cat", &[private.to_str().unwrap()])
+        .assert_denied("授权子树里该 vault 自己的 deny 仍生效");
+}
+
+#[test]
+fn an_invalid_policy_in_a_granted_vault_makes_it_unreadable_and_warns() {
+    let fx = Fx::new("grantinvalid");
+    std::fs::write(fx.other.join(".lumir/permissions.json"), "{\"deyn\": []}\n").unwrap();
+    let grant = format!(
+        "{{\"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        fx.other.display()
+    );
+    fx.set_policy(&grant);
+    let plan = fx.plan(&[fx.vault.clone(), fx.other.clone()]);
+    assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
+    let SandboxWarning::GrantedVaultInvalid { vault, reason } = &plan.warnings[0];
+    assert_eq!(*vault, real(&fx.other));
+    assert!(reason.contains("未知字段"), "{reason}");
+    let file = fx.other.join("notes/a.md");
+    fx.run_with(&plan.spec, "cat", &[file.to_str().unwrap()])
+        .assert_denied("策略非法的被授权 vault 整体不可读");
+    // 当前 vault 的回合不受影响。
+    fx.run_with(&plan.spec, "cat", &["notes/pub.md"])
+        .assert_ok_with("当前 vault 照常", PUBLIC);
+}
+
+#[test]
+fn a_current_vault_nested_in_another_registered_vault_keeps_working() {
+    let fx = Fx::new("nestedvault");
+    // 把「另一个 vault」做成包含当前 vault 的外层：base/outer ⊃ base/outer/inner（= 当前 vault）。
+    let outer = fx.base.join("outer");
+    let inner = outer.join("inner");
+    std::fs::create_dir_all(inner.join("notes")).unwrap();
+    std::fs::create_dir_all(inner.join(".lumir")).unwrap();
+    std::fs::write(inner.join("notes/pub.md"), format!("{PUBLIC}\n")).unwrap();
+    std::fs::write(inner.join(".lumir/permissions.json"), "{}\n").unwrap();
+    std::fs::write(outer.join("outer.md"), format!("{SECRET}-outer\n")).unwrap();
+    let policy = Policy::load(&inner).unwrap();
+    let spec = build(&inner, &policy, &[outer.clone(), inner.clone()])
+        .unwrap()
+        .spec;
+    let ctx_policy = IgnorePolicy::load(
+        &inner,
+        &[".gitignore".to_string()],
+        &crate::config::VaultConfig::default().ignore,
+    );
+    let run = |command: &str, args: &[&str]| -> Ran {
+        let ctx = ToolContext {
+            root: &inner,
+            policy: &ctx_policy,
+            skills: &[],
+            cron: None,
+            web: None,
+            web_access: Default::default(),
+            web_abort: std::sync::Arc::new(|| false),
+            policy_tool: false,
+        };
+        Ran::from(cli_run_sandboxed(
+            &serde_json::json!({"command": command, "args": args}),
+            &ctx,
+            TIMEOUT_MS,
+            &|| false,
+            &spec,
+            &SeatbeltBackend::SYSTEM,
+        ))
+    };
+    run("cat", &["notes/pub.md"]).assert_ok_with("嵌套的当前 vault 可读", PUBLIC);
+    run("pwd", &[]).assert_ok_with("cwd", "inner");
+    let outer_file = outer.join("outer.md");
+    run("cat", &[outer_file.to_str().unwrap()]).assert_denied("外层 vault 的其余部分不可读");
+}
+
+#[test]
+fn off_level_runs_without_a_sandbox_and_flags_the_result() {
+    let fx = Fx::new("off");
+    fx.set_policy("{\"sandbox\": \"off\", \"deny\": [\"finance/\"]}\n");
+    let plan = fx.plan(&[fx.other.clone()]);
+    assert_eq!(plan.spec.level, SandboxLevel::Off);
+    // 级别 off：命令能读到 deny 文件、能读到其他 vault，工具结果带「无沙箱」标记。
+    let out = fx.run_with(&plan.spec, "cat", &["finance/q3.md"]);
+    out.assert_ok_with("off 下读 deny 文件", SECRET);
+    assert_eq!(out.sandbox_flag.as_deref(), Some("off"), "{out:?}");
+    let other_file = fx.other.join("notes/a.md");
+    fx.run_with(&plan.spec, "cat", &[other_file.to_str().unwrap()])
+        .assert_ok_with("off 下读其他 vault", PUBLIC);
+    // 非 off 的结果不带标记（信封不变）。
+    fx.set_policy(VAULT_POLICY);
+    let normal = fx.run("cat", &["notes/pub.md"]);
+    assert_eq!(normal.sandbox_flag, None, "{normal:?}");
+    // off 不经后端：连「不可用」的后端也照常执行。
+    let unavailable = SeatbeltBackend::with_exec("/nonexistent/sandbox-exec");
+    fx.set_policy("{\"sandbox\": \"off\"}\n");
+    let off_plan = fx.plan(&[]);
+    let out = fx.run_backend(&off_plan.spec, &unavailable, "echo", &["hi"], TIMEOUT_MS);
+    out.assert_ok_with("off 不依赖沙箱后端", "hi");
 }

@@ -1874,15 +1874,23 @@ fn cli_run_within(
     timeout_ms: u128,
     aborted: &dyn Fn() -> bool,
 ) -> ToolOutput {
-    // 沙箱输入（change add-cli-run-sandbox-dec12）：策略文件尚未接入，deny 列表为空，
-    // 只保护当前 vault 的 `.lumir/`；后续任务把 deny / 授权 / 级别换进这里构造的 spec。
-    let spec = super::sandbox::SandboxSpec::for_vault(ctx.root);
+    // 沙箱输入（change add-cli-run-sandbox-dec12）：当前 vault 的策略 + 注册表 + grants 装配成 spec。
+    // 策略非法 ⇒ policy_invalid（fail-closed，与其余 vault 工具同口径）；其余装配失败 ⇒ 沙箱不可用。
+    let plan = match super::sandbox_spec::prepare(ctx.root) {
+        Ok(plan) => plan,
+        Err(super::sandbox_spec::PrepareError::PolicyInvalid(error)) => {
+            return policy_invalid_output(&error)
+        }
+        Err(super::sandbox_spec::PrepareError::Unavailable(error)) => {
+            return ToolOutput::err("cli_sandbox_unavailable", error.user_message())
+        }
+    };
     cli_run_sandboxed(
         args,
         ctx,
         timeout_ms,
         aborted,
-        &spec,
+        &plan.spec,
         super::sandbox::default_backend(),
     )
 }
@@ -2081,14 +2089,19 @@ pub(crate) fn cli_run_sandboxed(
     }
     let (stdout_text, stdout_truncated) = truncate_cli_output(&stdout_buf);
     let (stderr_text, stderr_truncated) = truncate_cli_output(&stderr_buf);
-    ToolOutput::ok(serde_json::json!({
+    let mut result = serde_json::json!({
         "command": input.command,
         "args": input.args,
         "exit_code": exit_code,
         "stdout": stdout_text,
         "stderr": stderr_text,
         "truncated": stdout_truncated || stderr_truncated,
-    }))
+    });
+    // 沙箱级别为 off 时结果带标记（工具卡据此标「无沙箱」）；级别不是 off 时信封不变。
+    if spec.level == super::sandbox::SandboxLevel::Off {
+        result["sandbox"] = serde_json::json!("off");
+    }
+    ToolOutput::ok(result)
 }
 
 /// 读线程回传的数据属于哪条流。

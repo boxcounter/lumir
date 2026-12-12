@@ -37,29 +37,88 @@ pub enum SandboxLevel {
     Off,
 }
 
+/// 一条「不可读」路径（目录按子树、文件按单个文件）。
+///
+/// - `anchor`：规则同时拒绝改名 / 删除它与它到 `anchor`（含）的各级祖先目录——否则 `mv a b` 能把
+///   `a/finance/` 的内容搬到不受保护的路径下（第 1 环评审 r1 P1-1 的 `cli_run` 侧同类缺口）。
+/// - `except`：从子树里挖掉的路径（当前 vault 嵌在被拒的 vault 里、授权路径位于被拒的 vault 里、
+///   策略文件本身）——用 `require-not` 表达，规则里不出现 allow。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DenyRead {
+    pub path: PathBuf,
+    pub anchor: PathBuf,
+    pub except: Vec<PathBuf>,
+}
+
+impl DenyRead {
+    /// 没有祖先链、没有例外的简单条目（单测与只需要「读被拒」的调用方用）。
+    pub fn plain(path: PathBuf) -> Self {
+        Self {
+            anchor: path.clone(),
+            path,
+            except: Vec::new(),
+        }
+    }
+}
+
+/// 一条带通配符的 deny 模式，按 `root` 下的路径段翻成 Seatbelt 正则（`Policy` 模式语法的唯一译码处）。
+/// `segments` 是 `Policy` 编译后的小写段（`**` 独立成段）；命中即覆盖整个子树。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DenyGlob {
+    pub root: PathBuf,
+    pub segments: Vec<String>,
+    pub except: Vec<PathBuf>,
+}
+
+/// 只做祖先链保护的路径（通配模式在盘上已有的命中项：它们的祖先目录同样不能被改名 / 删除）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anchored {
+    pub path: PathBuf,
+    pub anchor: PathBuf,
+}
+
 /// 一次 `cli_run` 的沙箱输入。所有路径都必须是绝对路径；后端负责 `realpath` 规范化。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SandboxSpec {
     pub level: SandboxLevel,
-    /// 命令派生的整棵进程树都不可读的路径（目录按子树、文件按单个文件）：当前 vault 的 deny、
-    /// 其他已登记 vault 的根、被授权 vault 自己的 deny 由调用方合并后传入。
-    pub deny_read: Vec<PathBuf>,
-    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读。
-    pub policy_dirs: Vec<PathBuf>,
+    /// 命令派生的整棵进程树都不可读的路径：当前 vault 的 deny、其他已登记 vault 的根、被授权
+    /// vault 自己的 deny 由调用方（[`super::sandbox_spec`]）合并后传入。
+    pub deny_read: Vec<DenyRead>,
+    /// 带通配符的 deny 模式（见 [`DenyGlob`]）。
+    pub deny_globs: Vec<DenyGlob>,
+    /// 额外需要祖先链保护的路径（通配模式在盘上的现有命中项）。
+    pub guard_paths: Vec<Anchored>,
+    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `anchor` 的祖先链同样不能改名 / 删除。
+    pub policy_dirs: Vec<Anchored>,
 }
 
 impl SandboxSpec {
+    /// 简单形态：只有「不可读路径」与「只读策略目录」，无祖先链、无通配、无例外（单测用）。
     pub fn permissive(deny_read: Vec<PathBuf>, policy_dirs: Vec<PathBuf>) -> Self {
         Self {
             level: SandboxLevel::Permissive,
-            deny_read,
-            policy_dirs,
+            deny_read: deny_read.into_iter().map(DenyRead::plain).collect(),
+            deny_globs: Vec::new(),
+            guard_paths: Vec::new(),
+            policy_dirs: policy_dirs
+                .into_iter()
+                .map(|path| Anchored {
+                    anchor: path.clone(),
+                    path,
+                })
+                .collect(),
         }
     }
 
-    /// 本环 `cli_run` 的 spec：策略文件尚未接入，deny 列表为空，只保护当前 vault 的 `.lumir/`。
-    pub fn for_vault(vault_root: &Path) -> Self {
-        Self::permissive(Vec::new(), vec![vault_root.join(".lumir")])
+    /// 空 spec（无 deny、无策略目录）：`Off` 级别的载体。
+    pub fn empty(level: SandboxLevel) -> Self {
+        Self {
+            level,
+            deny_read: Vec::new(),
+            deny_globs: Vec::new(),
+            guard_paths: Vec::new(),
+            policy_dirs: Vec::new(),
+        }
     }
 }
 
@@ -243,50 +302,178 @@ pub struct SeatbeltRules {
     pub params: Vec<(String, PathBuf)>,
 }
 
+/// 参数池：同一条规范路径只占一个参数（例外路径、祖先链经常重复）。
+#[cfg(any(target_os = "macos", test))]
+struct ParamPool {
+    params: Vec<(String, PathBuf)>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl ParamPool {
+    /// 返回路径对应的参数名；首次出现按 `label` 命名。
+    fn key(&mut self, label: &str, path: PathBuf) -> String {
+        if let Some((key, _)) = self.params.iter().find(|(_, existing)| *existing == path) {
+            return key.clone();
+        }
+        let key = format!("{label}_{}", self.params.len());
+        self.params.push((key.clone(), path));
+        key
+    }
+}
+
+/// 一条 `subpath` 过滤器，可带例外：`(require-all (subpath P) (require-not (subpath X)) …)`。
+#[cfg(any(target_os = "macos", test))]
+fn subpath_filter(
+    pool: &mut ParamPool,
+    label: &str,
+    entry: &DenyRead,
+) -> Result<String, SandboxError> {
+    let base = format!(
+        "(subpath (param \"{}\"))",
+        pool.key(label, canonicalize_lenient(&entry.path)?)
+    );
+    if entry.except.is_empty() {
+        return Ok(base);
+    }
+    let mut nots = String::new();
+    for except in &entry.except {
+        let key = pool.key("EXCEPT", canonicalize_lenient(except)?);
+        nots.push_str(&format!(" (require-not (subpath (param \"{key}\")))"));
+    }
+    Ok(format!("(require-all {base}{nots})"))
+}
+
+/// `Policy` 的模式段翻成 Seatbelt 正则（相对 `root`；`root` 经 `regex-quote` 取自参数，不拼进规则文本）。
+/// 语义与 `Policy::matches` 对齐：命中任一前缀即覆盖其子树，故以 `(/.*)?$` 收尾；`**` 段匹配零段或多段，
+/// 段内 `*` 不跨 `/`；其余字符一律转义（`"` 与控制字符无法安全转义，按「任意一个字符」放宽——只会多拒不会少拒）。
+/// 不使用 `(?i)`：路径过滤本身大小写不敏感。以 `dir_only` 区分「只匹配目录」的细节不翻译（文件与目录同名时多拒）。
+#[cfg(any(target_os = "macos", test))]
+pub fn glob_regex_tail(segments: &[String]) -> Result<String, SandboxError> {
+    let mut out = String::new();
+    for segment in segments {
+        if segment == "**" {
+            out.push_str("(/[^/]+)*");
+            continue;
+        }
+        out.push('/');
+        let mut previous_star = false;
+        for ch in segment.chars() {
+            match ch {
+                '*' => {
+                    if !previous_star {
+                        out.push_str("[^/]*");
+                    }
+                    previous_star = true;
+                    continue;
+                }
+                '"' | '\\' => out.push('.'),
+                c if c.is_control() => out.push('.'),
+                '.' | '^' | '$' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' => {
+                    out.push('\\');
+                    out.push(ch);
+                }
+                c => out.push(c),
+            }
+            previous_star = false;
+        }
+    }
+    out.push_str("(/.*)?$");
+    // 单条正则字面量上限约 1 KB（探针 P2）：留余量，超长按失败处理（fail-closed）。
+    if out.len() > 900 {
+        return Err(SandboxError::new("deny 模式太长，无法翻成沙箱规则"));
+    }
+    Ok(out)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn glob_filter(pool: &mut ParamPool, glob: &DenyGlob) -> Result<String, SandboxError> {
+    let root_key = pool.key("GLOB_ROOT", canonicalize_lenient(&glob.root)?);
+    let tail = glob_regex_tail(&glob.segments)?;
+    // 普通字符串字面量（不是 #"..." 正则字面量）：反斜杠要写成两个。
+    let tail = tail.replace('\\', "\\\\");
+    let base =
+        format!("(regex (string-append \"^\" (regex-quote (param \"{root_key}\")) \"{tail}\"))");
+    if glob.except.is_empty() {
+        return Ok(base);
+    }
+    let mut nots = String::new();
+    for except in &glob.except {
+        let key = pool.key("EXCEPT", canonicalize_lenient(except)?);
+        nots.push_str(&format!(" (require-not (subpath (param \"{key}\")))"));
+    }
+    Ok(format!("(require-all {base}{nots})"))
+}
+
 /// 宽松级别规则：`(allow default)` 打底，所有 deny 追加在后（后写的匹配规则优先）。
 #[cfg(any(target_os = "macos", test))]
 pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> {
     let mut profile = String::from("(version 1)\n(allow default)\n");
-    let mut params: Vec<(String, PathBuf)> = Vec::new();
+    let mut pool = ParamPool { params: Vec::new() };
+    // 需要「不可改名 / 不可删除」的祖先链（去重后各一条 literal 规则）。
+    let mut chain: Vec<PathBuf> = Vec::new();
+    let mut add_chain = |path: &Path, anchor: &Path| -> Result<(), SandboxError> {
+        let path = canonicalize_lenient(path)?;
+        let anchor = canonicalize_lenient(anchor)?;
+        for ancestor in path.ancestors() {
+            if !ancestor.starts_with(&anchor) {
+                break;
+            }
+            if !chain.iter().any(|existing| existing == ancestor) {
+                chain.push(ancestor.to_path_buf());
+            }
+        }
+        Ok(())
+    };
 
     // 1. 不可读路径（当前 vault 的 deny / 其他 vault 根 / 被授权 vault 的 deny，由调用方合并）。
-    for (index, path) in dedup_canonical(&spec.deny_read)?.into_iter().enumerate() {
-        let key = format!("DENY_READ_{index}");
-        profile.push_str(&format!("(deny file-read* (subpath (param \"{key}\")))\n"));
-        params.push((key, path));
+    let mut unlink_filters: Vec<String> = Vec::new();
+    for entry in &spec.deny_read {
+        let filter = subpath_filter(&mut pool, "DENY_READ", entry)?;
+        profile.push_str(&format!("(deny file-read* {filter})\n"));
+        unlink_filters.push(filter);
+        add_chain(&entry.path, &entry.anchor)?;
     }
-    // 2. 策略目录只读：保护策略文件不被命令改写。
-    for (index, path) in dedup_canonical(&spec.policy_dirs)?.into_iter().enumerate() {
-        let key = format!("POLICY_DIR_{index}");
+    for glob in &spec.deny_globs {
+        let filter = glob_filter(&mut pool, glob)?;
+        profile.push_str(&format!("(deny file-read* {filter})\n"));
+        unlink_filters.push(filter);
+    }
+    for guard in &spec.guard_paths {
+        add_chain(&guard.path, &guard.anchor)?;
+    }
+    // 2. 策略目录只读：保护策略文件不被命令改写；它的祖先链（至 vault 根）同样不能改名 / 删除。
+    for dir in &spec.policy_dirs {
+        let key = pool.key("POLICY_DIR", canonicalize_lenient(&dir.path)?);
         profile.push_str(&format!("(deny file-write* (subpath (param \"{key}\")))\n"));
-        params.push((key, path));
+        add_chain(&dir.path, &dir.anchor)?;
     }
-    // 3. 委托执行通道（探针 P5）。`osascript` 走 Apple Events；`open -a` 走 LaunchServices
+    // 3. 不可读路径本身（含子树里的每一项）与祖先链不可改名 / 删除（探针 2026-12-12：改名的源端由
+    //    `file-write-unlink` 管，目的端由 `file-write-create` 管；拦住源端即可）。
+    for filter in &unlink_filters {
+        profile.push_str(&format!("(deny file-write-unlink {filter})\n"));
+    }
+    for path in chain {
+        let key = pool.key("CHAIN", path);
+        profile.push_str(&format!(
+            "(deny file-write-unlink (literal (param \"{key}\")))\n"
+        ));
+    }
+    // 4. 委托执行通道（探针 P5）。`osascript` 走 Apple Events；`open -a` 走 LaunchServices
     //    （不受 appleevent-send 约束），两个 mach 服务一并拦掉，`open` 在启动任何应用之前就失败。
     profile.push_str("(deny appleevent-send)\n");
     profile.push_str(
         "(deny mach-lookup (global-name \"com.apple.lsd.modifydb\") (global-name \"com.apple.lsd.mapdb\"))\n",
     );
-    Ok(SeatbeltRules { profile, params })
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn dedup_canonical(paths: &[PathBuf]) -> Result<Vec<PathBuf>, SandboxError> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    for path in paths {
-        let canonical = canonicalize_lenient(path)?;
-        if !out.contains(&canonical) {
-            out.push(canonical);
-        }
-    }
-    Ok(out)
+    Ok(SeatbeltRules {
+        profile,
+        params: pool.params,
+    })
 }
 
 /// `realpath`，但允许路径尚不存在：对最深的已存在祖先做 `realpath`，再把不存在的尾部原样接回。
 /// 这样「还没创建的 `.lumir/`」「尚不存在的 deny 目录」也能在以后被创建时被规则覆盖
 /// （`subpath` 匹配目录本身，创建动作同样命中）。拒绝相对路径与尾部里的 `..`——
 /// 它们无法被可靠地规范化，宁可让沙箱建不起来也不静默失配。
-#[cfg(any(target_os = "macos", test))]
 pub fn canonicalize_lenient(path: &Path) -> Result<PathBuf, SandboxError> {
     if !path.is_absolute() {
         return Err(SandboxError::new(format!(
@@ -416,7 +603,7 @@ mod tests {
             "{profile}"
         );
         assert!(
-            profile.contains("(deny file-write* (subpath (param \"POLICY_DIR_0\")))"),
+            profile.contains("(deny file-write* (subpath (param \"POLICY_DIR_"),
             "{profile}"
         );
         // 路径只经参数传入：带引号 / 括号的路径不会出现在规则文本里。
@@ -474,14 +661,6 @@ mod tests {
         let got = render_permissive(&spec(&[dotdot.to_str().unwrap()], &[]));
         assert!(got.is_err(), "{got:?}");
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn for_vault_protects_only_the_policy_dir_today() {
-        let spec = SandboxSpec::for_vault(Path::new("/some/vault"));
-        assert_eq!(spec.level, SandboxLevel::Permissive);
-        assert!(spec.deny_read.is_empty());
-        assert_eq!(spec.policy_dirs, vec![PathBuf::from("/some/vault/.lumir")]);
     }
 
     #[test]
