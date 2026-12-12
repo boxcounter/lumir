@@ -43,11 +43,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-add-activatable-registry-gate-dec11`；首版 `86e7cfed`，评审 r1（`0a16357a`）返修后 tip 50121d90；返修依赖的修违规 change 见 `fix-activatable-deviations-dec12`，同分支分开提交） | 分支 tip；合并进 master 后补 merge hash |
+| implemented | 是（合并 `effad8eb`；分支 `impl-add-activatable-registry-gate-dec11`，首版 `86e7cfed`，评审 r1 返修后 tip 50121d90） | 分支 tip |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（r1 返修后，归档前读数，tip 50121d90） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped，含 `activatable-census` 36 条（两引擎）全 ✓。反向必红：单测 24 条（评审的 11 种造法 M0–M11 + 旁路五形态 + 克隆点 + 手势表推导 + 偏离清单）、场景内 7 条常驻变异用例（含命中无手形登记、`:hover` 幽灵）、源码级变异 `fix-mutations.log` / `fix-mutations-2.log` 与首轮 `mutation-readings.log`（首轮 (a) 的假绿与重做见 `readings.md`）。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`。独立 reviewer 复审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
 | native PASS | 不适用 | 本环只加机器判据；WKWebView 原生光标不在判定面内，归第 1 环真机探针与 Alex 手感验收；普查的 WebKit 分支是 Playwright webkit（真机同款 UA），不是真机 |
-| archived | 否：待归档（依赖 `fix-activatable-deviations-dec12` 先于它归档；链序见编排方） | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `42b3c014`；`--archived` PASS） | `--archived` PASS（0 条 MODIFIED / 0 丢段，1 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -61,6 +61,13 @@
 
 DEVIATIONS 里「编辑器图片单击」一条，跟踪 `.local/reviews/dogfood-dec11/pending-for-alex.md`，待 Alex 裁决。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`effad8eb`（`git merge --no-ff`，与第 4 环同一次 merge，五要件指针见提交信息）。
+- 归档提交：`42b3c014`（父提交 `cf1cc58e`，即第 4 环 fix-activatable-deviations-dec12 归档后记录）；归档目录 `openspec/changes/archive/2026-12-12-add-activatable-registry-gate-dec11/`，并入后的 living spec `openspec/specs/activatable-elements/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs add-activatable-registry-gate-dec11`，exit 0）：`Task status: ✓ Complete`；`activatable-elements: update`（`+ 1 added`）；`Totals: + 1, ~ 0, - 0, → 0`；`Change 'add-activatable-registry-gate-dec11' archived as '2026-12-12-add-activatable-registry-gate-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 3 篇 Markdown / 1 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-add-activatable-registry-gate-dec11：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12；1 条 ADDED 已并入）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 `activatable-elements`，无新建 living spec）。
+- 归档顺序核对：第 4 环 `fix-activatable-deviations-dec12` 已先归档 + `--archived` PASS（提交 `7f4a77e9`），本环期望值由修复后行为推导，据此归档。
