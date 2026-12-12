@@ -34,9 +34,6 @@ steps:
         editor: { not: "example.invalid/target12b" }
       - shot: 渲染态
 
-  - name: 记下编辑器与文件的基线（⌘⏎ 之后的「不改文档」逐字节比它们）
-    do: recordEditor
-    as: 编辑器基线
   - name: 记下源文件基线（装饰与激活 MUST NOT 改写磁盘内容）
     do: record
     as: 文件基线
@@ -46,8 +43,13 @@ steps:
     as: 日志基线
     file: "env:logs/*.jsonl"
 
-  - name: 回前台（键盘注入的前台纪律：窗口被遮挡时不落地）
+  # 键盘注入的前台纪律：app 在前台不等于窗口是 key、更不等于 webview/编辑器拿到焦点。启动后焦点停在左栏
+  # 文件行（AXButton）时，⌃A/⌃F 整批不落地——2026-12-12 首跑实测 editor not 装饰仍全部在场、AX 里唯一 focused
+  # 节点是树行。focusWindow click: true 发一次真实正文单击并自校验「唯一 focused 节点就是编辑器 AXTextArea」。
+  - name: 回前台并把焦点交给编辑器（真实正文单击 + 自校验，键盘的前置）
     do: focusWindow
+    click: true
+    retries: 2
     expect:
       - label: 编辑器仍可读（没有 modal 挡住）
         editor: { has: "only12b" }
@@ -59,6 +61,12 @@ steps:
         editor: { not: '/only12b↗/' }
       - label: 正向锚点：URL 原文与方括号仍在场（方括号是正文，从未被隐藏）
         editor: { has: "[https://example.invalid/only12b]" }
+  # 基线必须在「光标已进入 URL、源码显露」之后记：live preview 的光标态本身就会把装饰态换成源码态，
+  # 那不是文档变化。跨两种渲染态做逐字节比会把正常行为判红（2026-12-12 第二轮实测），文档不变由
+  # 文件 sha256 + mtime 判（收尾断言）。
+  - name: 记下编辑器基线（与 ⌘⏎ 后同一个渲染态：光标在 URL 里）
+    do: recordEditor
+    as: 编辑器基线
   - name: ⌘⏎ 打开方括号里的 URL
     do: key
     key: "cmd+return"
@@ -98,7 +106,19 @@ steps:
 
 ## 已知边界（如实登记）
 
-- **反向必红待真机**：本场景的新断言需在真机上对一次「修复前」构建实测判红（`乙↗` 出现、`[甲 ` 缺失），再对修复后构建
-  判绿；两次读数记进 change 的 tasks.md 证据。起草时没有真机时段，由编排方安排。
+- **反向必红（2026-12-12 真机实测）**：修复前构建（`863bc4f9`，上一个 change 的 tip）`FAIL 40.0s`、20 条断言 **5 条判红**，全落在
+  方括号渲染面：首行方括号被隐藏（`[https://…]` → `https://…↗︎`）、`[甲 … 乙]` 的方括号消失且尾标落到 `乙` 之后（`乙↗`）、
+  引用点标签被当成链接（`[https://…][r]` 只剩 URL + `↗︎`）、无目标 `![…]` 渲染成「图片无法显示」占位；四条对照组与 ⌘⏎ 打开链路 /
+  文件不变在修复前同样是绿的（激活与装饰不是同一面）。修复后 `PASS 17.3s`、20/20。证据：
+  `.local/acceptance/2026-12-12/12b-bracket-bare-url-dec12/`、`.local/acceptance/2026-12-12-prefix-863bc4f9/12b-bracket-bare-url-dec12/`。
 - **会真的唤起系统浏览器一次**（保留域 `example.invalid`，不会加载任何页面）。
 - **日志断言的残余风险**与 `12-links` / `54-bare-url-cmd-click` 同款：判据是「先 record 基线、再比 sha256 变化 + 类别」。
+- **oracle 修正两次（2026-12-12 真机分轮实测，均不计产品 FAIL）**：
+  1. 首跑：「回前台」步只写 `do: focusWindow`——它只保证 **app 在前台**，不保证窗口是 key、更不保证 webview/编辑器拿到焦点。
+     AX 里唯一 focused 节点是左栏树行 `AXButton`，⌃A/⌃F 整批没落到编辑器：渲染态断言照绿，而「光标触及 URL 后尾标撤下」
+     与 ⌘⏎ 后的两条日志断言判红。改为 `focusWindow click: true`（真实正文单击 + 自校验「唯一 focused 节点是编辑器 AXTextArea」）。
+  2. 次跑：焦点修好后键盘落地、⌘⏎ 打开链路与两条日志断言全绿；只剩「打开外链不改文档（编辑器文本逐字节不变）」判红——
+     基线记在光标移动**之前**（装饰态），比较发生在光标进入 URL **之后**（源码显露态），跨两种渲染态逐字节比必然不等。
+     把 `recordEditor` 基线移到 keys 步骤之后（与 ⌘⏎ 同一渲染态）；「文档不变」仍由文件 sha256 + mtime 判（收尾断言）。
+  两处都只修前置条件 / 证据时刻，判据本体（断言的期望值）未放宽；原始读数留在
+  `.local/acceptance/2026-12-12/12b-run-history/`。
