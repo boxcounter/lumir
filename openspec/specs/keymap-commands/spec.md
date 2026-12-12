@@ -518,7 +518,7 @@ M795 的一次改判只落在 `←` / `→` 上（理由与证据见下面「文
 
 ### Requirement: 鼠标路径的 ⌘ / ⌃ 拆分
 
-`⌘`-Click SHALL 跟随光标处（点击位置）的**链接**——wikilink、外链、相对路径 md 与 vault 内资产都算——命中链接时阻止选区落点并激活链接；`⌃`-Click SHALL NOT 被当作链接激活——`⌃`-Click 在 macOS 是系统级次级点击（右键等价手势），MUST 让回系统；裸点击 SHALL 不拦截（链接文本可正常落点编辑）。该拆分与 D1 的键盘拆分同源：`⌘` 系归 mac 惯例、`⌃` 系归 Emacs / 系统手势。
+`⌘`-Click SHALL 跟随光标处（点击位置）的**链接**——wikilink、外链、相对路径 md 与 vault 内资产都算——命中链接时阻止选区落点并激活链接；`⌃`-Click SHALL NOT 被当作链接激活——`⌃`-Click 在 macOS 是系统级次级点击（右键等价手势），MUST 让回系统；无修饰的普通点击 SHALL 执行该链接类别的主动作（应用内笔记与纯锚点跟随、外链与 vault 内资产弹出链接菜单，见本 capability 的「链接跟随——⌘⏎ 与 ⌘-Click 同一命令」与 `activatable-elements` 的「主动作与手势表」，ADR 0010）；`⇧` / `⌥` 的普通点击与拖拽 SHALL 不拦截，选区与原生手势照常（链接文本经这些路径与键盘落点编辑）。该拆分与 D1 的键盘拆分同源：`⌘` 系归 mac 惯例、`⌃` 系归 Emacs / 系统手势。
 
 需要 vault 上下文的类别（wikilink 与 vault 内路径类链接——解析基准是当前文件）在没有打开中的 md 文件时 `⌘`-Click 不跟随；外链与纯锚点不需要 vault 上下文，`⌘`-Click 照常生效。
 
@@ -531,6 +531,11 @@ M795 的一次改判只落在 `←` / `→` 上（理由与证据见下面「文
 
 - **WHEN** 没有打开中的 md 文件（无 vault 上下文），在文档里 `⌘`-Click 一条外链
 - **THEN** 外链照常交给系统默认应用打开（外链打开不依赖 vault 上下文）
+
+#### Scenario: ⌃-Click 外链既不打开也不弹菜单
+
+- **WHEN** 在含 `[站点](https://example.invalid/a)` 的文档里 `⌃`-Click 该链接
+- **THEN** 不产生 `open_external_url`、不出现链接菜单；`⌃`-Click 让回系统次级点击
 
 ### Requirement: IPC 与事件通道单一入口
 
@@ -761,11 +766,12 @@ key equivalent，菜单键等价在 NSApplication 分发阶段就被截获，web
 
 指针落点 SHALL 按手势区分（与文件树同一套口径，见 `multi-tabs` 的打开语义）：
 
-- **普通点击**（无修饰主键）：应用内笔记（wikilink / 相对路径 md）落到**当前标签**；当前标签有未保存修改时退回新标签（复用文件树的 dirty 规则）。外链 / vault 内资产 / 纯锚点 MUST NOT 在普通点击上产生打开请求（保持既有安全语义），普通点击对这些形态不消费事件。
+- **普通点击**（无修饰主键）：应用内笔记（wikilink / 相对路径 md）落到**当前标签**；当前标签有未保存修改时退回新标签（复用文件树的 dirty 规则）。纯锚点与 ⌘-点击同结果（见下方第 5 条）。外链 / vault 内资产 SHALL 弹出链接菜单（`activatable-elements` 的「链接菜单」），MUST NOT 在普通点击上直接产生打开请求；普通点击对这些形态消费事件（不放光标、不显露源码）。手势分派依据 ADR 0010；打开许可只由下文的 Rust 侧校验判定，与手势无关。
 - **⌘-点击**：应用内笔记落到**新标签**并激活；外链 / vault 内资产 / 纯锚点照旧激活。
 - **⌘⏎**：与 ⌘-点击同落点（应用内笔记新标签），外链 / 资产 / 锚点的行为不变。
+- **⌥⏎**（命令 `link.actions`）：光标处是外链或 vault 内资产时弹出同一个链接菜单；其余位置不消费（见「链接菜单命令——link.actions」）。
 
-普通点击的导航判定 SHALL 在**抬起时**完成：按下只记录按压位置与命中的链接（MUST NOT `preventDefault`、MUST NOT 预导航），抬起时指针位移不超过点击抖动才算点击；拖拽 MUST 保留原生选段与「第一次 drag 只进入源码」的既有口径，不导航。**抬起时 SHALL 重新检查修饰键**：按下之后才按下的 Shift / Alt / Ctrl / Meta 任一键 MUST 让本次手势不导航（MUST NOT 只看按下那一刻的修饰状态）。**抬起时 SHALL 重新检查源会话身份**：按下之后前台会话或它的路径发生变化（键盘切标签、另一命令换文档）MUST 让本次手势作废。**任何 mouseup（含落在编辑器外的抬起）SHALL 清理按压记录**；过期记录 MUST NOT 参与下一次手势。双击的第二下 MUST NOT 再次导航。导航之后紧邻的 `click` SHALL 被吞掉，MUST NOT 落到新文档的同坐标链接上。普通点击同样 SHALL 落下 `link_open` 诊断事件（与 ⌘ 手势同一组字段，`outcome` 反映实际结果）。
+普通点击的激活判定（导航或弹出链接菜单）SHALL 在**抬起时**完成：按下只记录按压位置与命中的链接（MUST NOT `preventDefault`、MUST NOT 预导航），抬起时指针位移不超过点击抖动才算点击；拖拽 MUST 保留原生选段与「第一次 drag 只进入源码」的既有口径，不导航、不弹菜单。弹出链接菜单的点击抬起时 SHALL 把选区恢复为按下前的选区，按压期间的显露判据取按压快照，链接 MUST NOT 在这次点击里显露源码。**抬起时 SHALL 重新检查修饰键**：按下之后才按下的 Shift / Alt / Ctrl / Meta 任一键 MUST 让本次手势不导航（MUST NOT 只看按下那一刻的修饰状态）。**抬起时 SHALL 重新检查源会话身份**：按下之后前台会话或它的路径发生变化（键盘切标签、另一命令换文档）MUST 让本次手势作废。**任何 mouseup（含落在编辑器外的抬起）SHALL 清理按压记录**；过期记录 MUST NOT 参与下一次手势。双击的第二下 MUST NOT 再次导航。导航之后紧邻的 `click` SHALL 被吞掉，MUST NOT 落到新文档的同坐标链接上。普通点击同样 SHALL 落下 `link_open` 诊断事件（与 ⌘ 手势同一组字段，`outcome` 反映实际结果）；弹出链接菜单本身不是打开，不落该事件，执行菜单的打开项时才落。
 
 跟随 SHALL 按键盘路径的当前选区（head）或鼠标路径的点击位置判定，按链接类别分流（分类口径见 `editor-live-preview` 的链接形态矩阵）：
 
@@ -833,6 +839,16 @@ vault 内资产的路径校验同理 MUST 在 Rust 侧（`link_open_path`）：�
 
 - **WHEN** 光标停在普通正文里按下 `⌘⏎`
 - **THEN** 不打开任何 URL、不弹提示、文档与选区都不变
+
+#### Scenario: 普通点击外链弹菜单、不打开
+
+- **WHEN** 在 `[示例站点](https://example.invalid/site)` 上普通点击（无位移、无修饰）
+- **THEN** 出现链接菜单；`open_external_url` 调用 0 次、无 `link_open` 事件；选区与点击前相同，链接保持渲染态
+
+#### Scenario: 普通点击纯锚点给提示
+
+- **WHEN** 在 `[去标题](#小节)` 上普通点击
+- **THEN** 弹出「暂不支持锚点跳转」提示（与 `⌘⏎` 同一结果）；文档与选区不变
 
 ### Requirement: 折行开关命令（view.toggle-line-wrap / view.toggle-code-block-wrap）
 
@@ -2220,3 +2236,17 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 
 - **WHEN** 遮罩未打开时、或遮罩已打开但表格放得下（无折行钮）时，执行该命令对应的键位
 - **THEN** 事件不被消费（原样留给原生路径），文档与选区不变，折行态不变
+
+### Requirement: 链接菜单命令——link.actions
+
+系统 SHALL 提供命令 `link.actions`，作用域 SHALL 为 `global`，默认绑定 SHALL 为 `⌥⏎`（键位表 token `Alt-Enter`），承担「对光标处或焦点所在的 `↗︎` 类链接弹出链接菜单」（菜单本体见 `activatable-elements` 的「链接菜单」）。命中条件 SHALL 为下列之一：编辑器光标（选区 head）落在外链或 vault 内资产上；焦点在只读面的外链元素上。命中条件不满足时命令 MUST NOT 消费事件（事件原样留给原生路径与其他绑定）。链接判定 SHALL 复用 `link.follow` 的同一份判定（`linkTargetAt` 一类的单一实现），MUST NOT 另写分类。命令的可读名与键位面板来由 SHALL 走文案表。
+
+#### Scenario: ⌥⏎ 在外链上弹菜单
+
+- **WHEN** 光标落在 `[示例站点](https://example.invalid/site)` 的显示文本内按 `⌥⏎`
+- **THEN** 出现链接菜单且焦点在打开项；不产生打开请求
+
+#### Scenario: ⌥⏎ 不在 ↗︎ 类链接上时不消费
+
+- **WHEN** 光标停在普通正文或一条 `[[wikilink]]` 上按 `⌥⏎`
+- **THEN** 不出现菜单，事件 `defaultPrevented` 为假，文档与选区不变

@@ -9,7 +9,7 @@
 
 ## Why
 
-- [ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md) 已 accepted。Alex 2026-12-11 原话：「采纳推荐方案（3）。那组细节我接受。原则要强制执行。」本 change 把编辑器正文与 harness 正文对齐到它；快照遮罩与机器门禁分别在第 2、3 环。
+- [ADR 0010](../../../../docs/adr/0010-activatable-elements-principle.md) 已 accepted。Alex 2026-12-11 原话：「采纳推荐方案（3）。那组细节我接受。原则要强制执行。」本 change 把编辑器正文与 harness 正文对齐到它；快照遮罩与机器门禁分别在第 2、3 环。
 - 现状与 ADR 冲突的地方（读码 + chromium 探针，读数见 ADR 0010 Context）：编辑器外链显示手形，普通点击却只放光标、显露源码（`open_external_url` 0 次）；按住 ⌘ 时真机光标变回箭头（Alex 观察，机制未定位）；vault 外只读文档里不可激活的内部链接照样显示手形（`src/link-follow.ts:85`、`:252`、`:267-269`，读码推断）；harness 外链普通点击直接打开，与编辑器不同义；harness 的 `<a>` 是否能 Tab 到取决于 WebKit 设置（未核实）。
 - `openspec/specs/keymap-commands/spec.md:473` 的「裸点击 SHALL 不拦截（链接文本可正常落点编辑）」是 12-06 改设定后没清扫的旧句，与同文件 `:716` 相矛盾（REVIEW.md「现状断言只读了一句话」条）。`:716` 与 `multi-tabs` 的「既有安全语义」没有出处：安全措施是 Rust 侧白名单与路径校验，与手势无关（`keymap-commands/spec.md:731-735`）。
 
