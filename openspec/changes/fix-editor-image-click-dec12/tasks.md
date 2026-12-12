@@ -23,7 +23,7 @@
 ## 3. 反向必红（逐条断言各造一个必须让它红的输入）
 
 - [x] 3.1 变异实验走 `scripts/visual/mutation-check.sh`（构建失败即中止，变异前 / 后 / 恢复后主包哈希都在日志里）。
-  - **完成**：`04-mutation-*.log`——m1 去掉修饰键判据 → 「⌃ / ⇧ / ⌥…」红；m2 位移判据改成 1e9 → 同一条红（拖拽）；m3 去掉组合期守卫 → 「组合期」红；m4 不装升级监听 → 「双击图片」红；m5 `src/main.ts` 交还焦点改裸 `view.focus()` → webkit-realua 「阅读位置」三条关闭路径红（chromium 看不见，符合 REVIEW 29）；m6 删掉 `⌃` 去手形规则 → 「指针外观」红；m7 去掉 `detail ≥ 2` 判据 → 单测红。每条恢复后主包哈希回到变异前（日志「恢复后」行）。
+  - **完成**：`04-mutation-*.log`——m1 去掉修饰键判据 → 「⌃ / ⇧ / ⌥…」红；m2 位移判据改成 1e9 → 同一条红（拖拽）；m3 去掉组合期守卫 → 「组合期」红；m4 不装升级监听 → 「双击图片」红；m5 `src/main.ts` 交还焦点改裸 `view.focus()` → webkit-realua 「阅读位置」三条关闭路径红；m5b 同一变异在 chromium 上 4 条全绿（`04-mutation-m5b-bare-focus-chromium.log`，证实 chromium 无区分度，符合 REVIEW 29）；m8 去掉图片自身 `dblclick` 兜底 → 「双击兜底」两引擎红；m6 删掉 `⌃` 去手形规则 → 「指针外观」红；m7 去掉 `detail ≥ 2` 判据 → 单测红。每条恢复后主包哈希回到变异前（日志「恢复后」行）。
 
 ## 4. 登记表、普查与既有场景回扫
 
@@ -55,3 +55,14 @@
   - **完成**：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`11-gate-visual.log`；`GATE PASS visual-regression 2882s`，Playwright 2949 passed / 14 skipped，新场景 30 条在内；队列 `/tmp/lumir-visual-gate.queue` 放行后整档，起 17:12 止 18:00，锁已释放、队列行已删；基线零变化）。
 - [x] 7.4 节点 2 记录按 `proposal.md` 五态表填写；失败项按四类归因，不混算。
   - **完成**：已填；失败项仅一例（普查 `worldOf` 把 hidden 遮罩当打开着）= 测试 oracle 缺陷，不计产品 FAIL。
+
+## 8. 评审 r1 返修（changes-requested，`.local/reviews/dogfood-dec11/review-image-click-r1.md`）
+
+- [x] 8.1 P2-1：delta 加 `attachment-display`「放大查看的字节来源与性能边界」MODIFIED（整块复制，打开路径改单击、已知边界补 `⌘⏎` 缺口、两条 scenario 改单击）与 `harness`「harness 图片卡的放大查看」MODIFIED（整块复制，改一句理由）；`scripts/acceptance/fixtures/lightbox.md` 与 `markdown-combo` M209 断言消息、相关注释同批清扫。
+- [x] 8.2 P3-1：REMOVED 的 Reason 改成真实约束（对账门禁按名字配对、不认 RENAMED + MODIFIED；REMOVED 不做逐段对账，人工逐条核对结论写明）；proposal 同步。
+- [x] 8.3 P3-2：m5 变异在 chromium 上补跑，日志 `04-mutation-m5b-bare-focus-chromium.log`（4 条全绿）；design / tasks / proposal 措辞改为有日志支撑的说法。
+- [x] 8.4 P3-3：222g 双击步骤用 editorWitness 读主选区（head 42），前后各一次见证，文档基线不变；头注③写明判据与「什么都没做必判红」。
+- [x] 8.5 P3-4：补「双击兜底」场景（两引擎）与 m8 反向必红（两引擎红，`04-mutation-m8-*`）。
+- [x] 8.6 P3-6：「主动作与手势表」判据口径段补一句双击第二下（`detail` ≥ 2）不激活。
+- [x] 8.7 P3-5：告知项写入 design 第 9 节，随 222g 手感截图报 Alex。
+- [x] 8.8 `git merge master`（REVIEW 第 30 条、门禁负载复核修复，纯 docs / scripts）。

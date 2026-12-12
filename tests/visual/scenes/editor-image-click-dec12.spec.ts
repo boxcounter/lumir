@@ -202,6 +202,41 @@ test("双击图片：大图收起，光标进入该引用的源码区间（左�
   expect(after.doc).toBe(before.doc);
 });
 
+test("双击兜底：第一击带 ⇧（不放大）、第二击无修饰，图片自己的 dblclick 监听仍把光标放进源码区间且不出现遮罩", async ({ page }) => {
+  await openScene(page, SHORT_DOC);
+  const { from, to } = await sourceRange(page);
+  const before = await snapshot(page);
+  await setSelection(page, 2);
+  const box = (await image(page).boundingBox())!;
+  for (const [side, x, expected] of [
+    ["左半", box.x + 12, from + 1],
+    ["右半", box.x + box.width - 12, to - 1],
+  ] as const) {
+    await setSelection(page, 2);
+    const y = box.y + box.height / 2;
+    await page.keyboard.down("Shift");
+    await page.mouse.click(x, y);
+    await page.keyboard.up("Shift");
+    await page.waitForTimeout(80);
+    await expect(overlay(page), "第一击带 ⇧ 不放大").toHaveCount(0);
+    expect((await snapshot(page)).head, "第一击不动选区").toBe(2);
+    // 第二击：detail 2、无修饰，落在图片自己身上（没有遮罩盖着）。
+    // 注意：page.mouse.click(…, { clickCount: 2 }) 会先发一次 detail 1 的完整点击（那会放大、走升级路径），不是这里要测的形态；
+    // 单独发一个 detail 2 的按下 / 抬起，才是「第一击没有放大、第二击直接落在图片上」。
+    await page.mouse.move(x, y);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(120);
+    await expect(overlay(page), "兜底路径不放大").toHaveCount(0);
+    const after = await snapshot(page);
+    expect(after.head, side + "：光标进入源码区间（取按下一侧）").toBe(expected);
+    expect(after.doc).toBe(before.doc);
+    expect(after.focused, "焦点在编辑器").toBe(true);
+  }
+  // 区分度对照：同一张图的普通单击仍放大（上面的「不放大」不是图点不开）。
+  await positiveControl(page, "兜底");
+});
+
 test("方向键进入源码区间的口径不变：从起点右移一步到起点后一格、从终点左移一步到终点前一格，且不放大", async ({ page }) => {
   await openScene(page, SHORT_DOC);
   const { from, to } = await sourceRange(page);

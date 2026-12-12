@@ -52,5 +52,10 @@ ADR 第 4 条：每个可激活元素有键盘路径；编辑面靠光标，`⌘
 ## 8. 不变量与回归面
 
 - 打开与关闭不改文档、不改选区；图片行不显露。
-- 两个引擎各判一次，阅读位置那组只有 webkit-realua 有区分度：把 `src/main.ts` 的交还焦点改回裸 `view.focus()` 后，WebKit 三条关闭路径红（`.local/missions/fix-editor-image-click-dec12/04-mutation-m5-bare-focus-webkit.log`）。
+- 两个引擎各判一次，阅读位置那组只有 webkit-realua 有区分度：把 `src/main.ts` 的交还焦点改回裸 `view.focus()` 后，webkit-realua 三条关闭路径红（`04-mutation-m5-bare-focus-webkit.log`），同一变异在 chromium 上 4 条全绿（`04-mutation-m5b-bare-focus-chromium.log`）——前者有区分度、后者没有，与 REVIEW.md 第 29 条一致。「双击进入源码」那条在 m5 下仍绿是预期：升级路径先把选区放进视口内，再自己调 `focusPreservingReadingPosition`，不经 `main.ts` 的 restoreFocus。
 - `markdown-combo.spec.ts` M184 组原来用 `dblclick` 打开：改为 `click`；原「单击不开、双击才开」的负对照改为「图内拖拽不开、单击才开」（保留配对判据）。
+
+## 9. 图片自身的 `dblclick` 兜底与快速重按
+
+- 兜底分支（`image-activation.ts` 末尾的 img `dblclick` 监听）覆盖「第一击没有放大」的双击（第一击带修饰键 / 组合期）：场景用「第一击 ⇧、第二击单独发 detail 2 的按下与抬起」造这个形态（注意 `page.mouse.click(…, { clickCount: 2 })` 会先发一次 detail 1 的完整点击，那会放大、走升级路径，不是兜底形态），两引擎断言光标进入引用区间且不出现遮罩；m8 变异（兜底改成空操作）两引擎红。
+- 已知边界（评审 r1 P3-5，告知）：系统双击间隔内在原地再按一次，与真双击无法区分，同样升级为进入源码（遮罩关闭，光标不可见地落进引用内部）。「看图后点遮罩关闭」的 detail 是 1，不会误判。双击速度设得慢的用户更容易碰到；手感随 222g 的截图一起报 Alex。

@@ -19,10 +19,10 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 2. **双击进入源码**：单击已经打开了遮罩，双击的第二击因此落在遮罩上。新增「双击升级」：遮罩由这张图的单击打开后，位置相近的无修饰主键第二击（`detail` 2）收起遮罩，并把光标放进该引用的源码区间（进入点取按下位置所在的一侧：左半起点后一格、右半终点前一格，与方向键从该侧进入的第一步同一位置）。图片自己的 `dblclick` 监听兜底「第一击没有放大」的形态。图片行的显露口径不变（图片恒渲染）。方向键进入不变。
 3. **外观**：已接线的终态 `<img>` 悬停 `zoom-in`，按住 `⌘` 保持，按住 `⌃` 退为显式 `default`（沿用 `data-mod-ctrl` 镜像，不新增修饰键监听）。
 4. **焦点与阅读位置**：遮罩关闭后交还焦点走 `focusPreservingReadingPosition`（既有，`src/main.ts` 装配）；双击升级路径同样。WebKit 下光标在视口外一屏以上时，各条打开 / 关闭 / 进入路径前后 `scrollTop` 不变。
-5. **规格**：`attachment-display` 的「图片双击放大查看（lightbox）」改写为「图片单击放大查看（lightbox）」（因 OpenSpec 的 MODIFIED 不允许改场景名，用同批 REMOVED + ADDED 实现，旧段落逐条在新块里有原文或改写）；`activatable-elements` MODIFIED 三条（外观如实补编辑器图片；主动作与手势表改写面差异第 1 点——普通点击在各面一律执行主动作，「编辑优先」类别退役，并补图片手势场景；注册表条补「替代手势」字段与偏离清单可为空）。每个 MODIFIED 块整块复制现行正文，只增改。
+5. **规格**：`attachment-display` 的「图片双击放大查看（lightbox）」改写为「图片单击放大查看（lightbox）」（要改的是 requirement 名：仓内对账门禁 `openspec-archive-check` 按名字配对 MODIFIED，不认 RENAMED + 新名 MODIFIED，所以用同批 REMOVED + ADDED；门禁不对 REMOVED 做逐段对账，旧段落由人工逐条核对，在新块里各有原文或改写）；兄弟 requirement「放大查看的字节来源与性能边界」与 `harness` 的「harness 图片卡的放大查看」各一条 MODIFIED，只改「打开路径只有双击」「双击在编辑器图片上是既有放大手势」这类旧表述（评审 r1 P2-1）；`activatable-elements` MODIFIED 三条（外观如实补编辑器图片；主动作与手势表改写面差异第 1 点——普通点击在各面一律执行主动作，「编辑优先」类别退役，并补图片手势场景；注册表条补「替代手势」字段与偏离清单可为空）。每个 MODIFIED 块整块复制现行正文，只增改。
 6. **ADR 0010**：手势表「编辑器正文 · 图片」一格改为单击放大并注明 Alex 2026-12-12 裁决；第 3 条面差异第 1 点同步改写；裁决记录补这一条。
 7. **登记表与普查收紧**：`tests/unit/activatable-registry.ts` 的编辑器图片登记改为合规值（单击 / ⌘-点击「查看」，hover `zoom-in` / `zoom-in` / 非手形，替代手势 `dblClick` 「进入编辑」，给手形的规则 `.cm-lp-image-zoom`）；`DEVIATIONS` 那一条删除，清单变空；`ElementEntry.editFirst` 字段退役（零消费者，REVIEW.md「值或开关声明了却没有消费者」条）；`expectedOutcomes` 里图片按面区分的分支删去（各面一致），仅留一处带理由的容差（见 Non-goals 的 ⌘⏎ 缺口）。注册表单测增合成偏离的反向输入，证明清单为空时僵尸 / 缺跟踪指针 / 未登记的违反三条判据仍有效。普查场景由登记值驱动，不改遍历逻辑，仅去掉 `editFirst` 的点击偏移。
-8. **测试与真机场景**：新视觉场景 `tests/visual/scenes/editor-image-click-dec12.spec.ts`（chromium + webkit-realua 各 15 条）；既有 `markdown-combo.spec.ts` 的 M184 组把「双击打开」改为「单击打开」，负对照改为「图内拖拽不开、单击才开」；真机场景 `222g-editor-image-click-lightbox-dec12`（既有编号 222 + 字母后缀）只写不跑。
+8. **测试与真机场景**：新视觉场景 `tests/visual/scenes/editor-image-click-dec12.spec.ts`（chromium + webkit-realua 各 16 条，含图片自身 `dblclick` 兜底分支）；既有 `markdown-combo.spec.ts` 的 M184 组把「双击打开」改为「单击打开」，负对照改为「图内拖拽不开、单击才开」；真机场景 `222g-editor-image-click-lightbox-dec12`（既有编号 222 + 字母后缀）只写不跑；双击步骤用 editorWitness 读主选区（head 42 = 引用起点后一格），双击什么都没做时判红。
 
 ## Non-goals
 
@@ -34,7 +34,7 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 
 ## Impact
 
-- specs：`attachment-display`（REMOVED 1 + ADDED 1：单击放大查看）、`activatable-elements`（MODIFIED 3 条）。
+- specs：`attachment-display`（REMOVED 1 + ADDED 1：单击放大查看；MODIFIED 1：字节来源与性能边界）、`activatable-elements`（MODIFIED 3 条）、`harness`（MODIFIED 1 条：图片卡的放大查看，只改一句理由）。
 - code：`src/pointer-gesture.ts`、`src/preview/image-activation.ts`（新）、`src/preview/attachments.ts`、`src/preview/livePreview.ts`、`src/preview/theme.ts`。Rust 不动。
 - docs：`docs/adr/0010-activatable-elements-principle.md`、`docs/specs/replace-widget-contracts.md`（两行措辞）。
 - tests：`tests/unit/pointer-gesture.test.ts`、`tests/unit/activatable-registry.ts` 与 `.test.ts`、`tests/unit/replace-widget-registry.test.ts`（锚点与备注）、新视觉场景、`tests/visual/scenes/markdown-combo.spec.ts`、`tests/visual/scenes/activatable-census.spec.ts`、`tests/visual/playwright.config.ts`（webkit-realua testMatch）。
@@ -66,7 +66,7 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 
 - 红（未改 `src/`）：`01-red-new-spec.log` 新场景两引擎 28 红 2 绿；`02-red-census-editor-body.log` 普查 editor-body 两引擎红；单测 3 红。
 - 绿：`03-green-new-spec.log` 新场景两引擎 30/30。
-- 变异实验（`scripts/visual/mutation-check.sh`，主包哈希变异前 / 后 / 恢复后见各日志）：`04-mutation-m1…m7`，逐条判红；m5（交还焦点改裸 `view.focus()`）只有 webkit-realua 红，chromium 看不见。
+- 变异实验（`scripts/visual/mutation-check.sh`，主包哈希变异前 / 后 / 恢复后见各日志）：`04-mutation-m1…m7`，逐条判红；m5（交还焦点改裸 `view.focus()`）只有 webkit-realua 红；同一变异在 chromium 上补跑（`04-mutation-m5b-bare-focus-chromium.log`）4 条全绿，证实 chromium 对这一缺陷没有区分度；m8（去掉图片自身 `dblclick` 兜底）两引擎红（`04-mutation-m8-*`）。
 - 既有场景回扫：`05-markdown-combo.log`（chromium 18 绿，M184 组改单击）、`06-related.log` + `07-census-rerun.log`、`08-census-reverse-old-click.log`。
 
 ### 给编排方的三条提示（行为 / 排期，非阻塞）

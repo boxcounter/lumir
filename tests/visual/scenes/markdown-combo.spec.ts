@@ -319,7 +319,7 @@ test("加载中状态在终态前始终可见（不留空窗）", async ({ page 
 // - 「遮罩可见」用**几何读数**（放大图渲染盒宽高非零）与「与内联图同一图像源」判，不用 class
 //   是否存在——class 在「遮罩开着但图是 0×0」时同样成立；
 // - 「占位 / 加载态不可点开」与「同一份文档里成功渲染的图能打开」在**同一场景内配对**：只留负向
-//   断言的话，「双击注入没落地」也会让它变绿；
+//   断言的话，「点击注入没落地」也会让它变绿；
 // - 「焦点回到编辑器」用**行为判据**（关闭后 ⌃D 真的删掉一个字符，且 docText 的差异恰好是那一个
 //   字符），不用「调用了 view.focus()」这类机制推断；
 // - 「不重读字节」读的是读桩的**调用计数**（可外部观测），不是代码面 grep。
@@ -418,7 +418,7 @@ test("M184 单击打开遮罩、三条关闭路径与焦点归还", async ({ pag
   await expect(page.locator(".cm-lp-image img")).toHaveCount(6);
 
   const overlay = page.locator(LIGHTBOX_OVERLAY);
-  // 惰性建立（2.5）：一次都没双击时 DOM 里没有遮罩节点。
+  // 惰性建立（2.5）：一次都没点击图片时 DOM 里没有遮罩节点。
   await expect(overlay).toHaveCount(0);
   // 先把光标落到第一行（后面「关闭后 ⌃D 真的删字符」需要一个确定的可删位置；单击不进
   // 图片行，也不在任何显露覆盖集内）。
@@ -662,7 +662,7 @@ test("M184 占位与加载态没有打开路径（同场景配对正观测）", 
     }
   }
 
-  // 配对的正观测：同一份文档里成功渲染出的那张图能打开（否则上面那一组可能只是双击没落地）。
+  // 配对的正观测：同一份文档里成功渲染出的那张图能打开（否则上面那一组可能只是点击没落地）。
   await inlineImage(page, "![ok](assets/sample.svg)").click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
@@ -711,12 +711,12 @@ test("M184 打开遮罩不重读字节、惰性建立不预建", async ({ page }
 // ---------------------------------------------------------------------------
 // 缺口来自 M207 归档对账：delta 的 scenario「三种引用形态都打开遮罩、同一图像源、SVG 与位图同构」
 // 在 lightbox 层零断言——M184 组的 12 次 dblclick 全落在 SVG 标准形态上，方言形态
-//（`![[percent-width.svg]]`）与位图形态一次都没双击过；「遮罩持有焦点期间若干字符键」也没按过
+//（`![[percent-width.svg]]`）与位图形态一次都没点击过；「遮罩持有焦点期间若干字符键」也没按过
 // 字符键（G2 补在 M184 组那条模态循环里）。
 //
 // 判据口径与 M184 组完全同一套（几何读数 + 「与内联那张同一图像源」+ 正/负配对），不新造读数：
 // 每条断言都先给出「目标真的在场上」的正观测，再判要判的那件事——只留 src 相等这类单腿断言时，
-// 「双击没落地」或「图片是坏图」都能让它绿（REVIEW.md 「断言等价于子串 / 读不到当成空」条）。
+// 「点击没落地」或「图片是坏图」都能让它绿（REVIEW.md 「断言等价于子串 / 读不到当成空」条）。
 
 test("M209 方言形态（![[percent-width.svg]]）打开遮罩且图像源一致（G1①）", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
@@ -741,7 +741,7 @@ test("M209 方言形态（![[percent-width.svg]]）打开遮罩且图像源一�
 
   await inlineImage(page, REFS.percentWiki).click();
   const overlay = page.locator(LIGHTBOX_OVERLAY);
-  await expect(overlay, "方言形态双击不得没有打开路径").toHaveCount(1);
+  await expect(overlay, "方言形态单击不得没有打开路径").toHaveCount(1);
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
 

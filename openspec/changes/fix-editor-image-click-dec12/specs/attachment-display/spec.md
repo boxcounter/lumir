@@ -107,10 +107,38 @@ SHALL NOT 改变选区或光标落点、MUST NOT 让图片行进入源码显露�
 - **THEN** 三者都打开遮罩且图片可见；呈现口径、关闭路径与焦点行为完全同形（同一条实现，无扩展名分支）；
   svg 放大图不发起该 svg 内部的外部引用请求、不产生脚本副作用（与内联渲染同一载入上下文）
 
+## MODIFIED Requirements
+
+### Requirement: 放大查看的字节来源与性能边界
+
+放大查看 SHALL 复用内联渲染**已加载的同一图像源**，MUST NOT 因打开遮罩再读一次附件字节（可外部观测的
+判据：`fs_read_attachment` 的调用计数在打开遮罩前后不变）。遮罩的 DOM SHALL 惰性建立（首次打开时建，
+MUST NOT 在文档打开路径上预建、预 decode 或预测量）；打开与关闭 MUST NOT 在键入路径与文档打开路径上
+新增解析或测量工作（ADR 0002 §6 的性能合同不因本能力放宽——打开 1MB Markdown < 100ms 的绝对阈值照旧）。
+
+已知边界（如实记录，本版不做）：打开路径只有单击（鼠标；`⌘`-点击同结果，双击是进入源码，见「图片单击放大查看（lightbox）」）——本 capability 不提供键盘打开路径
+（无命令 id、无默认绑定；键盘路径只覆盖关闭与焦点归还；编辑面图片没有 `⌘⏎` 放大路径是 ADR 0010 第 4 条的已知缺口，见 change `fix-editor-image-click-dec12` 的 design）；文档内没有「上一张 / 下一张」导航；
+没有缩放控件、手势缩放、拖拽平移与「另存为」；50MB 附件上限下的大图放大内存表现按实现期实测记录，
+本 change 不设新上限（上限口径见 fs-io）。这些边界的取舍与备选见 change 的 proposal 裁决点表。
+
+#### Scenario: 打开遮罩不重复读字节
+
+- **WHEN** 单击一张已渲染的图片打开遮罩，比对打开前后的 `fs_read_attachment` 调用计数与放大图的图像源
+- **THEN** 调用计数与打开前相同；放大图与内联图取同一图像源（同一 `data:` URL / 同一 URL 字符串）
+
+#### Scenario: 文档打开路径零新增
+
+- **WHEN** 打开一份含十条图片引用的文档但一次都不点击图片，读 DOM 与读取计数
+- **THEN** 文档的 DOM 里不存在遮罩节点（惰性建立）；**需要读附件字节的每处引用各只读一次**——
+  该文档的十处引用里有一条是外部 `http(s)` 引用，它没有字节来源、不发起请求（经 ImageWidget 的
+  解码失败路径直接落可见占位），不走附件读取通道，因此**按引用形态计的读取是 9 处，不等于引用条数 10**；
+  调用计数 SHALL 以「打开遮罩前后不变」为判据（MUST NOT 因遮罩的准备而多出读取），
+  MUST NOT 写死一个「恒等于引用条数」的等式
+
 ## REMOVED Requirements
 
 ### Requirement: 图片双击放大查看（lightbox）
 
-**Reason**: Alex 2026-12-12 采纳 B：编辑器里图片的打开手势由双击改为单击，双击改为进入源码。requirement 与其下场景名里的「双击打开」字样随之失真，OpenSpec 的 MODIFIED 不允许改场景名，因此以同一批次的 ADDED「图片单击放大查看（lightbox）」整块取代它（逐条核对：既有每个段落都在新 requirement 里有原文或改写，无静默删除）。
+**Reason**: Alex 2026-12-12 采纳 B：编辑器里图片的打开手势由双击改为单击，双击改为进入源码。requirement 名与其下场景名里的「双击打开」字样随之失真，需要改名。OpenSpec 1.12 本身支持 RENAMED（处理顺序 RENAMED → REMOVED → MODIFIED → ADDED），MODIFIED 块内的场景名也可以改；真正的约束在仓内对账门禁：`scripts/openspec-archive-check.mjs` 按名字把 MODIFIED 与 living requirement 配对，不认「RENAMED + 以新名 MODIFIED」（新名字在 living 里找不到，报 modified-missing）。因此改用同一批次的 ADDED「图片单击放大查看（lightbox）」整块取代旧 requirement。代价：门禁不对 REMOVED 块做逐段对账，「无静默丢段」由人工逐条核对——旧块的 5 个场景在新块里各有对应（名字只把「双击」换成「单击」，内容是超集），旧块段落全部保留或改写，有意反转的只有两处（「MUST NOT 借双击把光标送进源码区间」反转为双击进入源码；交还焦点由 `view.focus()` 改为 `focusPreservingReadingPosition`）。
 
 **Migration**: 无数据迁移。引用旧 requirement 名的文字（本仓 `docs/`、`openspec/specs/` 内）随本 change 清扫到新名。
