@@ -107,7 +107,7 @@ Alex 2026-12-12 裁决：确定 bug，直接立项开修。
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0——代码 tip `9f1d7e21`（`.local/missions/fix-bracket-bare-url-link-dec12/gate-quick.log`；首跑 14/15、退出码 1 是新单测 `stateOf` 的类型错误，测试代码缺陷，修后复跑全绿）、r1 返修 `aa06ef53`（`r1-gate-quick.log`）、合并 tip `423c5eea`（`gate-quick-merge-423c5eea.log`）、最终分支 tip `c2cee606`（`gate-quick-final-c2cee606.log`，EXIT=0）。visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0——`023f63fa`（`gate-visual.log`，2634 passed / 14 skipped）与合并 tip `423c5eea`（`gate-visual-merge-423c5eea.log`，`GATE PASS visual-regression 2769s`，含 master `88120b36` 的 127 个文件与前一个 change），均零基线差异、零 `--update` |
 | native PASS | 是：12b 修复后 PASS（20/20 断言），修复前 FAIL（5/20 方括号渲染面断言判红，`863bc4f9`） | `.local/acceptance/2026-12-12/12b-bracket-bare-url-dec12/status.txt` = PASS；`.local/acceptance/2026-12-12-prefix-863bc4f9/12b-bracket-bare-url-dec12/status.txt` = FAIL；oracle 修正史 `.local/acceptance/2026-12-12/12b-run-history/notes.md`。**读数取于评审 r1 返修之前**（`0cc01cea` + 场景 oracle 修正 `02ac36aa`）；其后 `src/` 只改了 `linkOfNode`（只影响标准链接标签内无目标 `![S]` 的激活，12b 不覆盖，由单测 `bracket-link-shape` 守）与注释，评审 r1-delta 已核 |
-| archived | 否：待归档 | 须在 `fix-emphasis-nested-inline-dec12` 归档并 `--archived` PASS 之后；归档提交与读数见「归档后」 |
+| archived | 是（归档提交 `3ac4cfca`；`--archived` PASS） | `--archived` PASS（1 条 MODIFIED / 41 段 / 0 丢段，1 条 ADDED 已并入），读数见「归档后」；前一环 `fix-emphasis-nested-inline-dec12` 归档提交 `1fdaaf10` 先取得 `--archived` PASS |
 
 ### 五要件（归档前）
 
@@ -127,3 +127,13 @@ Alex 2026-12-12 裁决：确定 bug，直接立项开修。
 - quick 首跑 `tsc-unit` 红：测试代码类型错误（不计产品 FAIL），修后复跑全绿。
 - 12b 真机首跑两次 FAIL：测试 oracle 缺陷（回前台未落编辑器焦点、编辑器基线跨渲染态），只修前置与证据时刻、判据未放宽（`12b-run-history/notes.md`）。
 - r1 P2-1：产品缺陷（激活面 `linkOfNode` 沿用旧「凡 Image 即屏障」口径），已修（tasks 6.1）。
+
+### 归档后 — 2026-12-12：
+
+- 合并提交：`7a0beb76`（`git merge --no-ff`，在前一环 `d0b4f2a1` 之后；分支已先合入前一环 tip 与 master，仅 `COVERAGE.md` 冲突，用 `node scripts/acceptance/coverage.mjs --write` 重生成）。
+- 链序：前一环 `fix-emphasis-nested-inline-dec12` 归档提交 `1fdaaf10`、`--archived` PASS（0 条 MODIFIED，1 条 ADDED 已并入）之后才归档本 change，满足评审 r1-delta P3-a。
+- 归档提交：`3ac4cfca`（父提交为前一环归档后记录）；归档目录 `openspec/changes/archive/2026-12-12-fix-bracket-bare-url-link-dec12/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+53 / −4 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-bracket-bare-url-link-dec12`，exit 0）：`Proposal warnings in proposal.md (non-blocking): ⚠ Why section should not exceed 1000 characters`；`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added`、`~ 1 modified`）；`Totals: + 1, ~ 1, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-bracket-bare-url-link-dec12' archived as '2026-12-12-fix-bracket-bare-url-link-dec12'.`；`openspec-links: PASS（校验 767 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-bracket-bare-url-link-dec12：1 条 MODIFIED，对比 41 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12 20:14）。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
