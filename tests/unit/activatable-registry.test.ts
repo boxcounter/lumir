@@ -129,7 +129,7 @@ function scanTs(text: string, file: string): { scanned: Scanned[]; problems: str
           continue;
         }
         if (kind !== "hand") continue;
-        const parent = node.parent;
+        const parent: ts.Node = node.parent;
         if (ts.isPropertyAssignment(parent) && parent.initializer === node) {
           const key = keyOf(parent.name);
           if (key === null) problems.push(at(prop) + " cursor 手形规则的选择器键不是静态字符串（计算键 / 带替换的模板），无法对账");
