@@ -517,6 +517,9 @@ interface HarnessEventEnvelope {
   /** 发出事件的逻辑会话令牌（change add-harness-message-withdraw-nov26）：撤回把 A 换成 B 后，
    *  旧 A 的迟到事件带旧令牌，面板按与 `persistence` 相同的准入丢弃。缺键 = 旧后端（放行）。 */
   session_token?: number;
+  /** cli_run 的 `tool_call done` 在沙箱级别为 off 时带 `"off"`（change add-cli-run-sandbox-dec12）：
+   *  面板据此在该工具行尾标「无沙箱」。缺键 = 级别不是 off。 */
+  sandbox?: string;
 }
 
 /** harness:event 的事件载荷（`type` 判别；每类都带信封字段 `vault`）。
@@ -675,6 +678,23 @@ export function harnessSkillsList(): Promise<import("./bindings/SkillSummary").S
  *  策略文件非法时后端按 true 返回（fail-closed）；命令不可用 reject，调用方按「未保护」降级。 */
 export function harnessPathDenied(path: string): Promise<boolean> {
   return invoke<boolean>("harness_path_denied", { path });
+}
+
+/** 当前 vault 的沙箱状态（change add-cli-run-sandbox-dec12 design §2a / §3）：`off` 时面板常驻「沙箱已关闭」
+ *  提示；`warnings` 是被授权 vault 的策略文件非法等告警。判定在后端（与 `cli_run` 共用同一个装配函数），
+ *  前端只呈现。命令不可用 reject，调用方按「无状态」降级（不显示提示）。 */
+export interface HarnessSandboxWarning {
+  kind: string;
+  vault: string;
+  path: string;
+  reason: string;
+}
+export interface HarnessSandboxState {
+  level: "permissive" | "off" | "invalid" | "unavailable";
+  warnings: HarnessSandboxWarning[];
+}
+export function harnessSandboxState(): Promise<HarnessSandboxState> {
+  return invoke<HarnessSandboxState>("harness_sandbox_state");
 }
 
 /** 失败轮次的显式重试（change add-harness-turn-retry-nov23 design §4.2）：`turn` 是 error 事件 /

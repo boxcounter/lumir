@@ -119,6 +119,7 @@ import {
   harnessListSessions,
   harnessNewSession,
   harnessPathDenied,
+  harnessSandboxState,
   harnessPermissionRuleRemove,
   harnessReadImage,
   harnessResumeSession,
@@ -137,7 +138,7 @@ import {
   openExternalUrl,
   uncoveredEventType,
 } from "./ipc";
-import type { HarnessEvent } from "./ipc";
+import type { HarnessEvent, HarnessSandboxState } from "./ipc";
 import type { SessionWithdrawInfo } from "./bindings/SessionWithdrawInfo";
 import type { WithdrawnComposer } from "./bindings/WithdrawnComposer";
 import type { DecisionReason } from "./bindings/DecisionReason";
@@ -1289,8 +1290,83 @@ export interface PolicyChangeEntry {
   pattern: string;
   matches: number;
 }
+/** 授权条目（change add-cli-run-sandbox-dec12 design §5）：路径 / access / 指向的已登记 vault / 目录里包含的
+ *  vault / 「主目录或其上层」提示——全部由后端算好，前端只呈现。 */
+export interface PolicyGrantEntry {
+  op: "add_grant" | "remove_grant";
+  path: string;
+  access: "read";
+  vault: { name: string; denies: number | null; inside: boolean } | null;
+  containsVaults: string[];
+  broad: boolean;
+}
 export interface PolicyChangePreview {
-  changes: PolicyChangeEntry[];
+  changes: (PolicyChangeEntry | PolicyGrantEntry)[];
+}
+
+/** 沙箱状态的宽容解析（`harness_sandbox_state` 的回包）：形状不合 ⇒ null（不显示任何提示，不伪造）。 */
+export function parseSandboxState(value: unknown): HarnessSandboxState | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const level = raw.level;
+  if (level !== "permissive" && level !== "off" && level !== "invalid" && level !== "unavailable") {
+    return null;
+  }
+  const warnings: HarnessSandboxState["warnings"] = [];
+  if (Array.isArray(raw.warnings)) {
+    for (const item of raw.warnings) {
+      if (typeof item !== "object" || item === null) continue;
+      const w = item as Record<string, unknown>;
+      if (typeof w.kind !== "string" || typeof w.vault !== "string") continue;
+      warnings.push({
+        kind: w.kind,
+        vault: w.vault,
+        path: typeof w.path === "string" ? w.path : "",
+        reason: typeof w.reason === "string" ? w.reason : "",
+      });
+    }
+  }
+  return { level, warnings };
+}
+
+/** 沙箱提示块要显示的行（纯函数）：级别 off ⇒ D1247 常驻提示；被授权 vault 策略非法 ⇒ D1249 告警。
+ *  其余状态（permissive / invalid / unavailable / 未知）不产行——invalid 与 unavailable 已有各自的错误行。 */
+export function sandboxNoteLines(state: HarnessSandboxState | null): string[] {
+  if (state === null) return [];
+  const lines: string[] = [];
+  if (state.level === "off") lines.push(t("D1247"));
+  for (const warning of state.warnings) {
+    if (warning.kind === "granted_vault_invalid") {
+      lines.push(t("D1249", { vault: warning.vault, reason: warning.reason }));
+    }
+  }
+  return lines;
+}
+
+/** cli_run 结果信封（工具行 `text` / 事件）是否带「无沙箱」标记。 */
+export function resultMarksNoSandbox(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && (value as Record<string, unknown>).sandbox === "off";
+  } catch {
+    return false;
+  }
+}
+
+export function isPolicyGrantEntry(change: PolicyChangeEntry | PolicyGrantEntry): change is PolicyGrantEntry {
+  return change.op === "add_grant" || change.op === "remove_grant";
+}
+
+function parseGrantVault(value: unknown): PolicyGrantEntry["vault"] {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.name !== "string" || raw.name === "") return null;
+  return {
+    name: raw.name,
+    denies: typeof raw.denies === "number" && Number.isFinite(raw.denies) ? raw.denies : null,
+    inside: raw.inside === true,
+  };
 }
 
 /** 策略变更预览的宽容解析（事件 / 快照两条入口同一份）：形状不合 ⇒ `undefined`（调用方不建块）；
@@ -1299,10 +1375,25 @@ export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | 
   if (typeof value !== "object" || value === null) return undefined;
   const raw = value as Record<string, unknown>;
   if (!Array.isArray(raw.changes)) return undefined;
-  const changes: PolicyChangeEntry[] = [];
+  const changes: (PolicyChangeEntry | PolicyGrantEntry)[] = [];
   for (const item of raw.changes) {
     if (typeof item !== "object" || item === null) continue;
     const entry = item as Record<string, unknown>;
+    if (entry.op === "add_grant" || entry.op === "remove_grant") {
+      if (typeof entry.path !== "string" || entry.path === "") continue;
+      const vault = parseGrantVault(entry.vault);
+      changes.push({
+        op: entry.op,
+        path: entry.path,
+        access: "read",
+        vault,
+        containsVaults: Array.isArray(entry.contains_vaults)
+          ? entry.contains_vaults.filter((name): name is string => typeof name === "string")
+          : [],
+        broad: entry.broad === true,
+      });
+      continue;
+    }
     const op = entry.op === "add" ? "add" : entry.op === "remove" ? "remove" : undefined;
     if (op === undefined || typeof entry.pattern !== "string" || entry.pattern === "") continue;
     const matches =
@@ -1319,6 +1410,10 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
   const list = document.createElement("ul");
   list.className = "lumir-hp-policy-changes";
   for (const change of preview.changes) {
+    if (isPolicyGrantEntry(change)) {
+      list.append(renderPolicyGrantItem(change));
+      continue;
+    }
     const item = document.createElement("li");
     item.className = change.op === "add" ? "lumir-hp-policy-add" : "lumir-hp-policy-remove";
     item.textContent = tPlural(change.op === "add" ? "D1231" : "D1233", change.matches, {
@@ -1334,6 +1429,30 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
     list.append(item);
   }
   el.replaceChildren(list);
+}
+
+/** 授权条目的一行 + 次级说明行（design §5）：路径 / 指向的已登记 vault（名称与仍然生效的 deny 条数）/
+ *  目录里包含的 vault / 过宽提示。只呈现后端给的事实，不在前端推导。 */
+function renderPolicyGrantItem(grant: PolicyGrantEntry): HTMLElement {
+  const item = document.createElement("li");
+  item.className = grant.op === "add_grant" ? "lumir-hp-policy-grant-add" : "lumir-hp-policy-grant-remove";
+  item.textContent = t(grant.op === "add_grant" ? "D1240" : "D1241", { path: grant.path });
+  const note = (text: string, className = "lumir-hp-policy-hint"): void => {
+    const line = document.createElement("div");
+    line.className = className;
+    line.textContent = text;
+    item.append(line);
+  };
+  if (grant.vault !== null) {
+    const { name, denies, inside } = grant.vault;
+    if (denies === null) note(t("D1243", { name }));
+    else note(tPlural(inside ? "D1244" : "D1242", denies, { name, count: denies }));
+  }
+  if (grant.containsVaults.length > 0) {
+    note(t("D1245", { names: grant.containsVaults.join(" / ") }));
+  }
+  if (grant.broad) note(t("D1246"), "lumir-hp-policy-hint lumir-hp-policy-warn");
+  return item;
 }
 
 /** 任务要素的档位词（design §6.3：键名走文案表，取值按闭集合译成同一张表里的措辞；
@@ -2233,7 +2352,10 @@ export function approvalArgsText(request: {
   // 策略变更：行上给出增删的模式（`+finance/ -people/`），与批准卡逐条列表同源。
   if (request.policyChange !== undefined) {
     return request.policyChange.changes
-      .map((change) => `${change.op === "add" ? "+" : "-"}${change.pattern}`)
+      .map((change) => {
+        const sign = change.op === "add" || change.op === "add_grant" ? "+" : "-";
+        return `${sign}${"path" in change ? change.path : change.pattern}`;
+      })
       .join(" ");
   }
   return "";
@@ -4556,6 +4678,40 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   persistenceNote.hidden = true;
   composerBox.append(composer, ctl);
   composerArea.append(chip, quoteNote, persistenceNote, composerBox);
+  // 沙箱状态常驻块（change add-cli-run-sandbox-dec12 design §2a / §3）：级别 off 时「沙箱已关闭」不可关闭，
+  // 随级别改回自动消失；被授权 vault 的策略非法告警同块显示。样式复用留存健康警示块。
+  const sandboxNote = document.createElement("div");
+  sandboxNote.className = "lumir-hp-persist-warning lumir-hp-sandbox-note";
+  sandboxNote.setAttribute("role", "status");
+  sandboxNote.hidden = true;
+  let sandboxState: HarnessSandboxState | null = null;
+  let sandboxSeq = 0;
+  composerArea.insertBefore(sandboxNote, composerBox);
+
+  function renderSandboxNote(): void {
+    const lines = sandboxNoteLines(sandboxState);
+    sandboxNote.replaceChildren(
+      ...lines.map((text) => {
+        const line = document.createElement("div");
+        line.textContent = text;
+        return line;
+      }),
+    );
+    sandboxNote.hidden = lines.length === 0;
+  }
+
+  /** 向后端重取沙箱状态（异步，回包按序号去陈旧；命令不可用 / 失败 ⇒ 不显示，真正的拦截在后端）。 */
+  function refreshSandboxState(): void {
+    const seq = (sandboxSeq += 1);
+    harnessSandboxState().then(
+      (state) => {
+        if (seq !== sandboxSeq) return;
+        sandboxState = parseSandboxState(state);
+        renderSandboxNote();
+      },
+      () => {},
+    );
+  }
 
   /** 状态行按当前读数重取文案（`applyPersistence` 与语言切换的 relabel 共用这一份）。 */
   function renderPersistenceLine(): void {
@@ -6387,6 +6543,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     relabelToolSummaries();
     relabelThinkingViews();
     relabelWebAuditUnits();
+    renderSandboxNote();
     // M644：浮钮的可访问名随语言重取（无新内容 / 有新内容两串）；态 / 未读取控制器现值——
     // 与 render 走同一个施加函数，不构成第二份状态。
     applyJumpBottomState({ phase: follow.phase(), unread: follow.unread() });
@@ -8432,6 +8589,17 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    * `status === "not_run"` 分支）——两条渲染必须一致（REVIEW.md「恢复渲染与默认渲染一致」）。
    * 行尾注取 D1134「未执行：被你的消息打断」；`is-not-run` 与 `is-fail` / `is-done` 区分。
    */
+  /** 工具行尾标「无沙箱」（change add-cli-run-sandbox-dec12 design §2a）：级别为 off 时每张 cli_run 行都带；
+   *  实况（done 事件的 `sandbox` 键）与恢复（结果信封的 `sandbox` 键）同源。幂等。 */
+  function markNoSandbox(row: HTMLElement): void {
+    if (row.querySelector(".lumir-hp-tool-nosandbox") !== null) return;
+    const host = row.querySelector(".lumir-hp-tool-text") ?? row;
+    const tag = document.createElement("span");
+    tag.className = "lumir-hp-tool-out lumir-hp-tool-nosandbox";
+    tag.textContent = `· ${t("D1248")}`;
+    host.append(document.createTextNode(" "), tag);
+  }
+
   function createNotRunToolRow(name: string, summary: string): HTMLElement {
     const row = document.createElement("div");
     row.className = "lumir-hp-tool-row is-not-run";
@@ -8601,6 +8769,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     for (const btn of transcript.querySelectorAll<HTMLElement>(".lumir-hp-tool-summary")) {
       const label = btn.querySelector(".lumir-hp-tool-text");
       if (label !== null) label.textContent = t("D387", { count: Number(btn.dataset.count ?? "0") });
+    }
+    for (const tag of transcript.querySelectorAll<HTMLElement>(".lumir-hp-tool-nosandbox")) {
+      tag.textContent = `· ${t("D1248")}`;
     }
   }
 
@@ -9076,6 +9247,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     summary: string,
     callId: string | null = null,
     web?: unknown,
+    noSandbox = false,
   ): void {
     // 抢占时未执行的调用（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）：
     // 走**独立**的建行路径——不进 started/done 的配对与幂等机器（它从未执行，没有 started 可配）。
@@ -9181,6 +9353,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             text.append(document.createTextNode(" "), outEl);
           }
         }
+        if (slot.approved && noSandbox && name === "cli_run") markNoSandbox(slot.row);
         if (slot.approved) {
           // 批准执行的 Web 调用与 allow_all 同形：attempts / truncated / provider 错误细节
           // 必须可见（D1024 / D1025）。拒绝没有执行，不建审计块。
@@ -9232,6 +9405,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         createToolIcon(failed ? "fail" : "done"),
         createToolText(name, argsText, failed ? webFailureTail(name, summary) : explicitSkillSuccessTail(name, failed), toolPathTargetsOf(name, args)),
       );
+      if (noSandbox && name === "cli_run") markNoSandbox(row);
     } else {
       // 无 running 行（乱序 done / 桩环境）：没有更早的那份摘要可用，done 原文按形状判定。
       const failed = TOOL_FAILED_SUMMARY.test(summary);
@@ -9246,6 +9420,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           toolPathTargetsOf(name, summary),
         ),
       );
+      if (noSandbox && name === "cli_run") markNoSandbox(row);
       block.el.append(row);
       block.rows.push(row);
     }
@@ -11155,7 +11330,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           typeof event.summary === "string" ? event.summary : "",
           typeof event.call_id === "string" ? event.call_id : null,
           event.web,
+          event.sandbox === "off",
         );
+        // 策略变更（含人手改文件后的下一次工具调用）之后重取沙箱状态。
+        if (event.status === "done" && event.name === "permissions_update") refreshSandboxState();
         return;
       case "approval_request":
         if (typeof event.id === "string") {
@@ -11407,6 +11585,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // `resetView` 以 `vault_changed` 结算，会把刚刚这一步 terminal 产生的未读吃掉
         // （r1 P1-2 的现场：点击 cron → 收起面板 → 完成，指示退回空闲而不是「有新的回复」）。
         if (takeover || adopted || steerReconcileNeeded) fetchSnapshot("content");
+        refreshSandboxState();
         return;
       }
       case "aborted": {
@@ -11770,6 +11949,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         toolPathTargetsOf(name, summary),
       ),
     );
+    if (name === "cli_run" && !failed && resultMarksNoSandbox(record.text)) markNoSandbox(row);
     block.el.append(row);
     block.rows.push(row);
     if (webAudit !== undefined) appendWebAuditToBlock(block, webAudit);
@@ -12203,6 +12383,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     refreshChip();
     fetchSnapshot();
     void restoreDraft();
+    // 沙箱状态属于 vault：先藏旧 vault 的提示，再取新 vault 的。
+    sandboxState = null;
+    renderSandboxNote();
+    refreshSandboxState();
   }
 
   /** 可点路径索引的下发（见 `pathLinkPaths` 的注释）：整表替换，一次建 Set。 */
@@ -12416,6 +12600,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 绑定（那时可能已经切了 vault、用户也可能已经在 composer 里继续输入）。
     const sendDraftVaultId = currentVaultId;
     const sendDraftEditVersion = draft.editVersion();
+    // 发送即重取沙箱状态：本轮命令将按此刻的策略文件执行，提示与之同步（人手改过 sandbox / grants 后的第一次发送）。
+    refreshSandboxState();
     harnessSend(JSON.stringify(parts), block !== null ? serializeHarnessContext(block) : "", skillsJson)
       .then(() => {
         // 成功回执按**发送时**的 vault + 编辑版本清草稿：切走之后 A 的草稿仍要清（否则切回 A
@@ -12582,7 +12768,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (pos !== null) composerView.dispatch({ selection: { anchor: pos } });
     insertComposerText(composerView, text, "input.drop");
   }, true);
-  composer.addEventListener("focusin", () => refreshChip());
+  composer.addEventListener("focusin", () => {
+    refreshChip();
+    // 人手改了策略文件（`sandbox` / `grants`）后回到输入框：提示随之更新。
+    refreshSandboxState();
+  });
+  // 人手在别处（外部编辑器）改了策略文件后切回应用窗口：同样重取。
+  window.addEventListener("focus", () => refreshSandboxState());
   composer.addEventListener("focusout", () => {
     closeSkillMenu();
     flushDraft();
