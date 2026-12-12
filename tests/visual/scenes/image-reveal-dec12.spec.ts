@@ -99,9 +99,14 @@ test("光标走进引用：原文在上、图片在下，宽度不变；回到�
   await settle(page);
   expect(await visibleText(page), "起点（端点）不显露").not.toContain(SRC);
   const rendered = await geometry(page, to);
+  // 进出显露态是同一个 <img> 节点、不重读附件（评审 r1 P3-2）：先给节点打标记，进出后标记仍在、读取计数不变。
+  await page.locator(".cm-lp-image img").evaluate((el) => el.setAttribute("data-probe-same", "1"));
+  const reads0 = (await attachmentReads(page)).length;
   await page.keyboard.press("ArrowRight");
   await settle(page);
   expect((await state(page)).head).toBe(from + 1);
+  await expect(page.locator(".cm-lp-image img[data-probe-same]"), "进入显露态：同一个 <img> 节点").toHaveCount(1);
+  expect((await attachmentReads(page)).length, "进入显露态不重读附件").toBe(reads0);
   expect(await visibleText(page), "进入内部后原文可见").toContain(SRC);
   await expect(page.locator(".cm-lp-image img"), "图片仍在场").toHaveCount(1);
   const revealed = await geometry(page, to);
@@ -112,6 +117,8 @@ test("光标走进引用：原文在上、图片在下，宽度不变；回到�
   await settle(page);
   expect(await visibleText(page), "回到起点恢复渲染态").not.toContain(SRC);
   await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
+  await expect(page.locator(".cm-lp-image img[data-probe-same]"), "离开显露态：同一个 <img> 节点").toHaveCount(1);
+  expect((await attachmentReads(page)).length, "离开显露态不重读附件").toBe(reads0);
   expect((await state(page)).doc).toBe(text);
 });
 
@@ -416,6 +423,111 @@ test("命令名：键位查看面板里 ⌘⏎ 的标签是「打开链接 / 查
   await expect(page.locator(".lumir-bindings-panel")).toBeVisible();
   await page.locator("#lumir-bindings-input").fill("查看图片");
   await expect(page.locator("#lumir-bindings-list")).toContainText("打开链接 / 查看图片");
+});
+
+// ── 评审 r1 返修 ───────────────────────────────────────────────────────────────
+
+for (const [label, body, needle, caretOf] of [
+  ["粗体里的图片", "**" + SRC + "**", SRC, (t: string) => t.indexOf(SRC) + 3],
+  ["粗体里套链接的图片", "**" + LINKED + "**", LINKED, (t: string) => t.indexOf("example.invalid")],
+] as const) {
+  test("强调里的图片（" + label + "）：强调显露时原文可见、图片保留在原文下方、不重读附件（评审 r1 P2-1）", async ({ page }) => {
+    const text = doc(body);
+    await openScene(page, text);
+    expect(await visibleText(page), "前提：渲染态原文不可见").not.toContain(needle);
+    await page.locator(".cm-lp-image img").evaluate((el) => el.setAttribute("data-probe-same", "1"));
+    const reads0 = (await attachmentReads(page)).length;
+    await setSel(page, caretOf(text));
+    await settle(page);
+    expect(await visibleText(page), "强调显露：原文可见").toContain(needle);
+    await expect(page.locator(".cm-lp-image img"), "图片保留").toHaveCount(1);
+    await expect(page.locator(".cm-lp-image img[data-probe-same]"), "同一个 <img> 节点").toHaveCount(1);
+    expect((await attachmentReads(page)).length, "不重读附件").toBe(reads0);
+    const g = await geometry(page, rangeOf(text, needle).to);
+    expect(g.img!.top, "图片在原文下方").toBeGreaterThanOrEqual(g.srcBottom! - 1);
+    // 移出后恢复渲染态（正向对照：判据不是恒显露）。
+    await setSel(page, 2);
+    await settle(page);
+    expect(await visibleText(page)).not.toContain(needle);
+    await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
+  });
+}
+
+test("首尾紧贴的两张相同图片：光标在第一张里 ⌘⏎ 打开、双击第一张左半落在第一张起点后一格（评审 r1 P3-1）", async ({ page }) => {
+  const text = doc(SRC + SRC);
+  await openScene(page, text, { images: 2 });
+  const first = text.indexOf(SRC);
+  const second = first + SRC.length;
+  expect(await cmdEnterOpens(page, first + 3), "第一张内部 ⌘⏎ 打开").toBe(true);
+  expect(await cmdEnterOpens(page, second + 3), "对照：第二张内部 ⌘⏎ 打开").toBe(true);
+  // 第一张处于显露态（光标在其内部）时双击它的左半：光标落在第一张起点后一格，不是第二张。
+  await setSel(page, first + 6);
+  await settle(page);
+  const img = page.locator(".cm-lp-image img").first();
+  const box = (await img.boundingBox())!;
+  await img.dblclick({ position: { x: 12, y: box.height / 2 } });
+  await expect(lightbox(page)).toHaveCount(0);
+  expect((await state(page)).head, "落在第一张起点后一格").toBe(first + 1);
+});
+
+test("显露态下在替代文字里组合输入（合成 composition）：组合期图片不重建、不重读，提交后文档正确（评审 r1 P3-3）", async ({ page }) => {
+  const text = doc(SRC);
+  await openScene(page, text);
+  const altEnd = text.indexOf("](assets/sample.svg)");
+  await setSel(page, altEnd);
+  await settle(page);
+  expect(await visibleText(page), "前提：显露态").toContain(SRC);
+  await page.locator(".cm-lp-image img").evaluate((el) => el.setAttribute("data-probe-same", "1"));
+  const reads0 = (await attachmentReads(page)).length;
+  await page.evaluate(() => {
+    document.querySelector(".cm-content")!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+  });
+  expect(await page.evaluate((v) => (0, eval)(v).compositionStarted, viewJs), "前提：组合期").toBe(true);
+  await page.keyboard.insertText("中文");
+  await settle(page);
+  await expect(page.locator(".cm-lp-image img[data-probe-same]"), "组合期图片不重建（同一 <img> 节点）").toHaveCount(1);
+  expect((await attachmentReads(page)).length, "组合期不重读附件").toBe(reads0);
+  await page.evaluate(() => {
+    document.querySelector(".cm-content")!.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "中文" }));
+  });
+  await settle(page);
+  const after = await state(page);
+  expect(after.doc, "提交后文档正确").toBe(text.replace("![示例图]", "![示例图中文]"));
+  await expect(page.locator(".cm-lp-image img"), "图片仍在场").toHaveCount(1);
+  expect(await page.locator(".cm-lp-image img").getAttribute("alt"), "alt 随原文更新").toBe("![示例图中文](assets/sample.svg)");
+});
+
+test("跨图片的非空选区：引用原文显露、图片在场、选中底色覆盖引用行，复制内容等于选区原文（评审 r1 P3-3）", async ({ page }) => {
+  const text = doc(SRC);
+  await openScene(page, text);
+  const a = text.indexOf("前言段落") + 2;
+  const b = text.indexOf("后记段落") + 2;
+  await page.evaluate(([v, a, b]) => {
+    const view = (0, eval)(v as string);
+    view.dispatch({ selection: { anchor: a, head: b } });
+    view.focus();
+  }, [viewJs, a, b] as const);
+  await settle(page);
+  expect(await visibleText(page), "选区盖住引用：原文显露").toContain(SRC);
+  await expect(page.locator(".cm-lp-image img"), "图片在场").toHaveCount(1);
+  const covered = await page.evaluate(([v, f]) => {
+    const view = (0, eval)(v as string);
+    const c = view.coordsAtPos(f as number, 1);
+    const mid = c === null ? -1 : (c.top + c.bottom) / 2;
+    return [...document.querySelectorAll(".cm-selectionBackground")].some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.top <= mid && r.bottom >= mid;
+    });
+  }, [viewJs, rangeOf(text, SRC).from + 3] as const);
+  expect(covered, "引用原文所在行有选中底色").toBe(true);
+  await page.evaluate(() => {
+    window.addEventListener("copy", (e) => {
+      (window as unknown as { __copied: string }).__copied = (e as ClipboardEvent).clipboardData?.getData("text/plain") ?? "";
+    });
+  });
+  await page.keyboard.press("Meta+c");
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => (window as unknown as { __copied?: string }).__copied), "复制内容等于选区原文").toBe(text.slice(a, b));
 });
 
 // ── 像素断言：并显态（候选图 lead 2026-12-12 依 Alex 授权代过目放行）────────────────────────────────
