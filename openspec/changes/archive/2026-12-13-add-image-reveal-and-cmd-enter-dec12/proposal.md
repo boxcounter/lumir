@@ -53,7 +53,7 @@
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（整档 visual 17/17） | `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/add-image-reveal-and-cmd-enter-dec12/28-gate-visual-r1.log`，`51f973a7`，3008 passed；`e01f9446` 只改 proposal / tasks 3 行）；quick 15/15（合 master 后） |
 | native PASS | 是：222h / 222g / 12m 3/3 PASS（`e01f9446`）+ 首轮 222h + 6 回扫 7/7（`48c0e05e`） | `.local/acceptance/2026-12-12/image-reveal-r2/`（3 场景）；`.local/acceptance/2026-12-12/image-reveal/`（7 场景） |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `581b078f`；`--archived` PASS） | `--archived` PASS（6 条 MODIFIED / 138 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -63,6 +63,12 @@
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 4 张候选 + 2 张像素基线，lead 依 Alex 授权代过目。
 5. **规格对账（归档前读数）**：activatable-elements 1 条 MODIFIED、attachment-display 1 条 MODIFIED + 1 条 ADDED、editor-live-preview 1 条 MODIFIED + 1 条 ADDED、keymap-commands 1 条 MODIFIED；`validate --all --strict` PASS；`docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-13：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`e6a9f945`（`git merge --no-ff`，分支基于 master `660ef916` + 2 条 ime 测试修复，无冲突）。
+- 归档提交：`581b078f`（父提交 `dcad7e96`）；归档目录 `openspec/changes/archive/2026-12-13-add-image-reveal-and-cmd-enter-dec12/`，并入后的 living spec `openspec/specs/{activatable-elements,attachment-display,editor-live-preview,keymap-commands}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs add-image-reveal-and-cmd-enter-dec12`，exit 0）：`Task status: ✓ Complete`；`activatable-elements: update`（`~ 1`）、`attachment-display: update`（`+ 1 added`、`~ 2`）、`editor-live-preview: update`（`+ 1 added`、`~ 2`）、`keymap-commands: update`（`~ 1`）；`Totals: + 2, ~ 6, - 0, → 0`；`Change 'add-image-reveal-and-cmd-enter-dec12' archived as '2026-12-13-add-image-reveal-and-cmd-enter-dec12'`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 7 篇 Markdown / 2 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-13-add-image-reveal-and-cmd-enter-dec12：6 条 MODIFIED，对比 138 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-13）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-13）。
+- 新建 capability Purpose 核对：不适用（只改既有 `activatable-elements` / `attachment-display` / `editor-live-preview` / `keymap-commands`，无新建 living spec）。
