@@ -9,7 +9,7 @@
 
 ## Why
 
-[ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md) 第 3 条手势表规定：`⌃`-点击让回系统、MUST NOT 激活；`⇧` / `⌥`-点击与拖拽让回原生选区、MUST NOT 激活；第 1 条规定按住 `⌃` 时 MUST NOT 显示手形。`activatable-elements` 的「主动作与手势表」与「可激活元素的外观如实」已把这些写成规格。
+[ADR 0010](../../../../docs/adr/0010-activatable-elements-principle.md) 第 3 条手势表规定：`⌃`-点击让回系统、MUST NOT 激活；`⇧` / `⌥`-点击与拖拽让回原生选区、MUST NOT 激活；第 1 条规定按住 `⌃` 时 MUST NOT 显示手形。`activatable-elements` 的「主动作与手势表」与「可激活元素的外观如实」已把这些写成规格。
 
 第 3 环（`add-activatable-registry-gate-dec11`）建登记表与普查场景时，逐元素实测了手势，读到三处产品实况与上述条款不符（读数：`.local/missions/impl-add-activatable-registry-gate-dec11/readings.md`「与 ADR 0010 手势表不一致的实况」；该目录在 git 外，随清理轮换）。第 3 环按「不改产品行为」的口径把实况原样登记，所以首跑为绿。三处都是对已批 ADR 的违反，ADR 没有留白：
 
