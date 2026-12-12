@@ -67,11 +67,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-add-activatable-registry-gate-dec11`，与第 3 环同分支分开提交：失败测试先行 `6d5a10e3`、实现 `2dc2e9f8`、单测替身 / 真机场景 / 文档随后；评审 tip 50121d90） | 分支 tip；合并进 master 后补 merge hash |
+| implemented | 是（合并 `effad8eb`；分支 `impl-add-activatable-registry-gate-dec11`，与第 3 环同分支分开提交） | 评审 tip 50121d90 |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（归档前读数，tip 50121d90） | `gate.sh quick`：`GATE RESULT: 15/15 PASS（SKIP 0）`，exit 0；`gate.sh visual`（队列放行后整档）：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0，`GATE PASS visual-regression 2667s`，Playwright 2917 passed / 14 skipped；本 change 的新场景 54 条（chromium 27 + webkit-realua 27）、普查 36 条全 ✓；无基线变化。红基线（未改 src）42 红 12 绿，普查对旧 src + 新登记 12 红，源码级变异实验见 `fix-mutations.log` / `fix-mutations-2.log`。证据目录 `.local/missions/impl-add-activatable-registry-gate-dec11/`。独立 reviewer 评审与规格对账（archive-check 门禁模式）由编排方在归档前补记。 |
 | native PASS | 是：161g / 127g / 121g（新）+ 152 / 152t / 127 / 121 / 12m / 40l 9/9 PASS（`fd2249b4`） | `.local/acceptance/2026-12-12/adr10-fixes/` 9 场景 status.txt = PASS |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `7f4a77e9`；`--archived` PASS） | `--archived` PASS（6 条 MODIFIED / 122 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -85,6 +85,12 @@
 
 DEVIATIONS 里「编辑器图片单击」一条（图片单击语义偏离 ADR 0010 手势表推导值），跟踪 `.local/reviews/dogfood-dec11/pending-for-alex.md`，待 Alex 裁决。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`effad8eb`（`git merge --no-ff`，与第 3 环同一次 merge，五要件指针见提交信息）。
+- 归档提交：`7f4a77e9`（父提交 `effad8eb`）；归档目录 `openspec/changes/archive/2026-12-12-fix-activatable-deviations-dec12/`，并入后的 living spec `openspec/specs/{activatable-elements,harness}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-activatable-deviations-dec12`，exit 0）：`Task status: ✓ Complete`；`activatable-elements: update`（`~ 3 modified`）、`harness: update`（`~ 3 modified`）；`Totals: + 0, ~ 6, - 0, → 0`；`Change 'fix-activatable-deviations-dec12' archived as '2026-12-12-fix-activatable-deviations-dec12'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 5 篇 Markdown / 1 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-activatable-deviations-dec12：6 条 MODIFIED，对比 122 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 `activatable-elements` / `harness`，无新建 living spec）。
