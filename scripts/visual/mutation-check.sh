@@ -40,7 +40,7 @@ restore() {
   git checkout -- $files
   if [ "$no_build" -eq 0 ]; then pnpm build > "$logdir/mutation-$label-restore-build.log" 2>&1; rc=$?; else rc="跳过"; fi
   # shellcheck disable=SC2086
-  echo "[$label] 恢复后：build exit $rc，主包 $(bundle_hash)；未恢复的文件数：$(git status --porcelain -- $files | wc -l | tr -d ' ')"
+  echo "[$label] 恢复后：build exit ${rc}，主包 $(bundle_hash)；未恢复的文件数：$(git status --porcelain -- $files | wc -l | tr -d ' ')"
 }
 trap restore EXIT
 

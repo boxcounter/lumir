@@ -24,3 +24,16 @@
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（`gate.sh quick` 的 openspec-validate）。
 - [x] 4.2 `scripts/gate.sh visual` 全绿：`GATE RESULT: 17/17 PASS（SKIP 0）`，exit 0（队列放行后整档，日志 `.local/missions/impl-add-activatable-registry-gate-dec11/gate-visual.log`）。
 - [x] 4.3 节点 2 记录按 `proposal.md` 五态表填写。
+
+## 5. 独立评审 r1 返修（lead 裁定 2026-12-12 11:10；评审：`.local/reviews/dogfood-dec11/review-align-3-r1.md`）
+
+- [x] 5.1 P1-2 机器层：登记加 `category`（note / anchor / out / image / path-file / path-dir / excerpt / inert），面加 `surface`（editor / snapshot / harness）；`expectedOutcomes` / `expectedHover` 由 ADR 0010 手势表按「类别 × 面结构」推导每一格；单测 `derivedProblems` 比对登记值与推导值，不同的格子必须在 `DEVIATIONS`（只收等 Alex 裁决的项，带 `pending-for-alex.md` 跟踪指针；回到期望值即僵尸）。目前只有「编辑器图片单击语义」一条。反向输入：违反手势表的登记值、⌘⏎ 与 ⌘-点击不一致、⌃ 仍显示手形、僵尸偏离、缺跟踪指针、去掉偏离后图片单击立刻红。
+- [x] 5.2 P1-2 修违规：同一分支上实现 change `fix-activatable-deviations-dec12`（路径链接 / 缩略图 / 摘录卡接入共用判据，⌃ 外观，快照 ⌥⏎，缩略图 ⌘⏎），登记值随之改为合规；两个 change 分开提交、tasks 各自勾。
+- [x] 5.3 P1-1：静态扫描**默认全收**——`src/**` 全部 CSS 与全部 TS（含 `src/preview` 之外的主题对象）里的手形规则，要么被登记认领、要么在 `CONTROLS` 写理由（共 81 条控件 + 2 条前缀内控件）；`cursor` 取变量 / 计算键 / 手形写在非选择器键位置记 problem；克隆点（`cloneNode` / `importNode`）登记呈现的面（`CLONE_SITES`）。评审的 11 种造法写成常驻反向用例 M0–M11。
+- [x] 5.4 P2-1：普查对每个手形元素点一次后，命中「无手形」登记判红；补按住 ⌃（内容根下 MUST 零手形）、按住 ⌘、指针悬停到每个可见元素（`:hover` 才出现的手形）三种再遍历；常驻反向用例各一（`inert` 链接被样式回归带上手形、`:hover` 幽灵元素）。
+- [x] 5.5 P2-2：fixture 补 composer 引用卡（文件摘录卡与消息摘录卡，经草稿恢复）、transcript 用户消息图片缩略图、transcript 消息引用卡；内容根支持选择器列表；composer 引用卡与 transcript 引用卡是同一元素族，登记在「摘录引用卡片」一条下（note 写明两态、composer 无键盘路径），按手势表推导值判。
+- [x] 5.6 P3-1：旁路防线补 `cssText` / `Object.assign(el.style, …)` / `setAttribute("style", …)` / `style["cursor"]` / `innerHTML` 内联样式，各一条反向用例。
+- [x] 5.7 P3-2：编辑面（caret 模式）的 ⌃-点击在 chromium 只发 `contextmenu`，该格 chromium 不判（场景里写明理由并留 annotation），WebKit 判；其余模式补发带 `ctrlKey` 的合成 `click` 两引擎都判。
+- [x] 5.8 P3-3：变异实验脚本 `scripts/visual/mutation-check.sh`——构建失败即中止、打印变异前 / 后 / 恢复后的主包哈希；REVIEW.md「断言等价于子串，没有区分度」条补了这条现场。源码级读数 .local/missions/impl-add-activatable-registry-gate-dec11/fix-mutations.log` / `fix-mutations-2.log`。
+- [x] 5.9 delta spec 与 Non-goals 随 P1 改写（扫描口径默认全收、登记值由手势表推导、偏离清单、克隆点；「首跑即绿」改为「前面各环真合规后才归档」）。
+- [ ] 5.10 重跑 `gate.sh quick` 与整档 `gate.sh visual`（队列），照抄 `GATE RESULT` 行——见节点 2 记录。
