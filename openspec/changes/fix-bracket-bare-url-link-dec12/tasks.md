@@ -64,7 +64,7 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因。
+- [x] 5.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因。
 
 ## 6. 评审 r1 返修（报告 `.local/reviews/fix-bracket-bare-url-link-dec12-r1.md`）
 

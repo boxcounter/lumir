@@ -3,8 +3,11 @@
 - Change ID: `fix-bracket-bare-url-link-dec12`
 - 日期: 2026-12-12
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 依赖：叠在 change `fix-emphasis-nested-inline-dec12` 之上（该 change 尚未合并 master；本 change 的实现与条款以它的
-  「方括号文本继续下钻」「字面 URL 只排除标准链接祖先」为前提），两者按链序串行归档。
+- 依赖：叠在 change `fix-emphasis-nested-inline-dec12` 之上（本 change 的实现与条款以它的
+  「方括号文本继续下钻」「字面 URL 只排除标准链接祖先」为前提；它先合并 master，合并 `d0b4f2a1`，本 change 后合并，合并 `7a0beb76`）。
+  **归档顺序 MUST 是：`fix-emphasis-nested-inline-dec12` 合并 → 本 change 合并 → `fix-emphasis-nested-inline-dec12` 归档并取得
+  `--archived` PASS → 本 change 归档并 `--archived` PASS**（评审 r1-delta P3-a：本 change 改写了前者 delta 的措辞，
+  前者先归档才能让 living spec 描述的行为与 master 一致，且归档件不回改）。
 
 ## Why
 
@@ -100,13 +103,27 @@ Alex 2026-12-12 裁决：确定 bug，直接立项开修。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待合并 | 实现分支 `impl-fix-bracket-link-dec12`（提交见 tasks.md） |
-| released | 否 | 本批不打包 |
-| machine PASS | 待填 | 见 tasks.md 门禁读数；合并后由编排方按 tip 复跑并填写 |
-| native PASS | 否：待真机 | 场景 `12b-bracket-bare-url-dec12`，真机时段由编排方协调 |
-| archived | 否：待归档 | 须在 `fix-emphasis-nested-inline-dec12` 归档并 `--archived` PASS 之后 |
+| implemented | 是（合并 `7a0beb76`；分支 `impl-fix-bracket-link-dec12`） | 实现 `b050b85c` / `2f5cc20f`、评审 r1 返修 `4fd31bb9` / `920f049e` / `194201fd` / `aa06ef53`、分支 tip `12b03549`、合并 `fix-emphasis-nested-inline-dec12` + master `423c5eea` / `c2cee606` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0——代码 tip `9f1d7e21`（`.local/missions/fix-bracket-bare-url-link-dec12/gate-quick.log`；首跑 14/15、退出码 1 是新单测 `stateOf` 的类型错误，测试代码缺陷，修后复跑全绿）、r1 返修 `aa06ef53`（`r1-gate-quick.log`）、合并 tip `423c5eea`（`gate-quick-merge-423c5eea.log`）、最终分支 tip `c2cee606`（`gate-quick-final-c2cee606.log`，EXIT=0）。visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0——`023f63fa`（`gate-visual.log`，2634 passed / 14 skipped）与合并 tip `423c5eea`（`gate-visual-merge-423c5eea.log`，`GATE PASS visual-regression 2769s`，含 master `88120b36` 的 127 个文件与前一个 change），均零基线差异、零 `--update` |
+| native PASS | 是：12b 修复后 PASS（20/20 断言），修复前 FAIL（5/20 方括号渲染面断言判红，`863bc4f9`） | `.local/acceptance/2026-12-12/12b-bracket-bare-url-dec12/status.txt` = PASS；`.local/acceptance/2026-12-12-prefix-863bc4f9/12b-bracket-bare-url-dec12/status.txt` = FAIL；oracle 修正史 `.local/acceptance/2026-12-12/12b-run-history/notes.md`。**读数取于评审 r1 返修之前**（`0cc01cea` + 场景 oracle 修正 `02ac36aa`）；其后 `src/` 只改了 `linkOfNode`（只影响标准链接标签内无目标 `![S]` 的激活，12b 不覆盖，由单测 `bracket-link-shape` 守）与注释，评审 r1-delta 已核 |
+| archived | 否：待归档 | 须在 `fix-emphasis-nested-inline-dec12` 归档并 `--archived` PASS 之后；归档提交与读数见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 五要件（归档前）
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+1. **方案已批准**：节点 1 = Alex 2026-12-12「确定 bug，直接立项开修」（该缺陷由 `fix-emphasis-nested-inline-dec12` Non-goals 提议立项，Alex 同意立项）；实现期没有静默扩 scope。
+2. **独立 reviewer**：review-bracket，r1 needs-changes（`.local/reviews/fix-bracket-bare-url-link-dec12-r1.md`，绑 `0cc01cea`，一条 P2 + 三条 P3）→ r1-delta clean-with-nits（`…-r1-delta.md`，**绑分支 tip `12b03549`**，无 P1 / P2；P3-a 的归档顺序约束已写入本 proposal 依赖行与 backlog 条目）。合并 master 与前一个 change 后的 tip（`c2cee606`）相对 `12b03549` 只多 merge 提交与 `COVERAGE.md` 重生成，本 change 的 `src/` 零改动。
+3. **tasks**：24 项全勾（23 项已勾 + 5.1 随本记录勾选）。
+4. **门禁与真机证据**：见上表，machine 与 native 分列；动过视觉相关代码（`src/preview/**`），整档 visual 在合并后的 tip 上绿。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 77 段，无静默丢段）`（合并后 master 读数）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；归档跟踪队列有且仅有一条条目（docs-check 门禁）。
+
+### 节点 2 告知项（不阻塞）
+
+- 归档顺序见依赖行：`fix-emphasis-nested-inline-dec12` 先归档并 `--archived` PASS，本 change 后归档。
+- r1 P3-2（`links.ts` / `inline-render-state.ts` 两处 Image 层 wikilink 排除）保留为防御性冗余，已由单测钉住语法形状，tasks 6.3 明说不算已验判据面。
+
+### 失败与归类
+
+- quick 首跑 `tsc-unit` 红：测试代码类型错误（不计产品 FAIL），修后复跑全绿。
+- 12b 真机首跑两次 FAIL：测试 oracle 缺陷（回前台未落编辑器焦点、编辑器基线跨渲染态），只修前置与证据时刻、判据未放宽（`12b-run-history/notes.md`）。
+- r1 P2-1：产品缺陷（激活面 `linkOfNode` 沿用旧「凡 Image 即屏障」口径），已修（tasks 6.1）。

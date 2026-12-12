@@ -57,13 +57,27 @@ Alex 2026-12-12 裁决：确定 bug 直接立项开修。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待提交 | 改动留在 worktree，由编排方统一提交 |
-| released | 否 | 本批不打包 |
-| machine PASS | 待填 | 见 tasks.md 第 4 节读数；提交后由编排方按 tip 复跑并填写 |
-| native PASS | 否：待真机 | 场景 `12e-emphasis-link-dec12`，真机时段由编排方协调 |
-| archived | 否：待归档 | — |
+| implemented | 是（合并 `d0b4f2a1`；分支 `impl-fix-emphasis-nested-inline-dec12`） | 实现 `863bc4f9`、真机读数入场景 `47b0618b`、两次 merge master `9756835f` / `58e2742d`（只带进 master 的改动与 `COVERAGE.md` 重生成，本 change 的 `src/` 零改动） |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是（实现 `863bc4f9`；合并后的 tip 另复跑，见下） | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`——`863bc4f9` 非沙箱（`.local/missions/fix-emphasis-nested-inline-dec12/gate-quick-863bc4f9.log`，日志无 EXIT 行）；合并 tip `9756835f` 退出码 0（`gate-quick-merge-9756835f.log`）；最终分支 tip `58e2742d` 退出码 0（`gate-quick-final-58e2742d.log`）。visual：合并后整档取自含本 change 的 `impl-fix-bracket-link-dec12` 合并 tip `423c5eea`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-bracket-bare-url-link-dec12/gate-visual-merge-423c5eea.log`，`GATE PASS visual-regression 2769s`，零基线差异、零 `--update`）。本 change 自己的沙箱内整档 visual（r3 返修态，`r3-gate-visual.log`）：`GATE RESULT: 15/17 PASS（SKIP 0）`，退出码 1，FAIL 只有 cargo-test / perf-fixture-tests（沙箱拒绝 `ps`，环境 INVALID，不计产品 FAIL），`visual-regression` PASS（2628 passed / 14 skipped） |
+| native PASS | 是：12e 修复后 PASS（20/20 断言，`863bc4f9`），修复前 FAIL（6/20 渲染态断言判红，master `1944e4f8`） | `.local/acceptance/2026-12-12/12e-emphasis-link-dec12/status.txt` = PASS；`.local/acceptance/2026-12-12-prefix-1944e4f8/12e-emphasis-link-dec12/status.txt` = FAIL（修复前反向必红） |
+| archived | 否：待归档 | 须排在 `fix-bracket-bare-url-link-dec12` 合并之后（后者改写了本 change 的 delta 措辞）；归档提交与 `--archived` 读数见「归档后」 |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 五要件（归档前）
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+1. **方案已批准**：节点 1 = Alex 2026-12-12「确定 bug 直接立项开修」；实现期扩 scope 的一项（What Changes 第 5 条，方括号文本里的行内构造）按同一裁决并入；Non-goals 里「方括号里含裸 URL」另行立项，Alex 已同意立项（即 `fix-bracket-bare-url-link-dec12`）。
+2. **独立 reviewer**：review-emphasis，评审链 r1 needs-changes（`.local/reviews/fix-emphasis-nested-inline-dec12-r1.md`）→ r1-delta needs-changes（`…-r1-delta.md`）→ r1-delta2 clean-with-nits（`…-r1-delta2.md`，审的是 r3 返修后的未提交态，未绑 tip）→ r1-delta3 clean-with-nits（`.local/reviews/fix-emphasis-nested-inline-dec12-r1-delta3.md`，**绑 `47b0618b`**，核过 tasks §7 全部增量含 7.4 的 src 缓存；其后分支只有 merge master `9756835f` / `58e2742d`，评审核过合并增量与本 change 判定段无重叠）。无 P1 / P2。
+3. **tasks**：33 项全勾（32 项已勾 + 8.1 随本记录勾选）。
+4. **门禁与真机证据**：见上表，machine 与 native 分列；动过视觉相关代码（`src/preview/**`），整档像素层 visual 在合并后的 tip 上绿。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 77 段，无静默丢段）`（本 change 的 delta 只有 ADDED，不进逐段对账）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；归档跟踪队列有且仅有一条条目（docs-check 门禁）。
+
+### 节点 2 告知项（不阻塞）
+
+- r1-delta3 P3-1：12e 首步的 `editor: { not: "**[粗体外链]" }` 修复前也判绿（修复前外层 `**` 已被隐藏），无区分度；区分度由同步骤其余 5 条渲染断言承担、场景整体仍能判红。评审建议改成 `not: "[粗体外链]("` 或删掉并注明，下次真机时段顺带补红 / 绿读数；本次不改场景（编排方裁定）。
+- 归档顺序：`fix-bracket-bare-url-link-dec12` 先合并，本 change 随后归档并取得 `--archived` PASS，再归档后者（评审 P3-a）。
+
+### 失败与归类
+
+- 本 change 沙箱内 quick / visual 的 cargo-test、perf-fixture-tests 红：环境 INVALID（沙箱拒绝 `ps`），非沙箱复跑全绿。
+- 12e 真机场景无 FAIL 重跑；修复前 FAIL 是反向必红（预期）。
+- 评审 r1 / r1-delta 的 P2：产品缺陷（落点判据与装饰层不同源 / 漏链接祖先），已在 tasks §5 / §6 修复。
