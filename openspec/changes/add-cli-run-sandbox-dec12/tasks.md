@@ -1,0 +1,34 @@
+# Tasks: add-cli-run-sandbox-dec12
+
+## 0. 探针（前置，design §4）
+
+- [x] 0.1 P1–P7 逐条实测，读数落 `.local/probes/cli-run-sandbox-dec12/`；据结论定稿规则写法（design §2）
+- [x] 0.2 P5 任一委托通道拦不住且无可行规则时停下，报编排方转 Alex（proposal 裁决点 2）
+
+## 1. 沙箱后端
+
+- [ ] 1.1 沙箱端口与 macOS Seatbelt 适配；其他平台适配返回 `cli_sandbox_unavailable`；`cfg(test)` 直通适配并断言 release 构建不可达
+- [ ] 1.2 规则生成：当前 vault deny、其他已登记 vault 根、被授权 vault 的 deny、策略目录只读、委托通道拦截；路径一律经 `-D` 传入
+- [ ] 1.3 `tools.rs:1553` spawn 点改经 `sandbox-exec`；cwd / env / PATH 注入 / 进程组 / 超时不变（既有单测全绿）
+- [ ] 1.4 规则生成或启动失败时返回 `cli_sandbox_unavailable`，不执行命令
+- [ ] 1.5a 策略文件 `sandbox` 字段（`permissive` / `off`）；`off` 时不经沙箱 spawn；常驻提示与工具卡「无沙箱」标记（copy-data 中英文）；`permissions_update` 拒绝 `off`
+- [ ] 1.5 仓库根新增 `NOTICE`，保留 Codex 基础策略的署名与 Apache-2.0 声明
+
+## 2. 授权
+
+- [ ] 2.1 策略文件 `grants` 字段（本环只接受 `read`）与校验
+- [ ] 2.2 授权指向已登记 vault 时读取其 deny；其策略文件非法时该 vault 整体不可读并告警
+- [ ] 2.3 `permissions_update` 新增 `add_grant` / `remove_grant` 与批准卡要素（design §5）
+
+## 3. 验收场景
+
+- [ ] 3.1 逃逸用例进 `cargo test`（macOS），P1–P5 每条拦截一条必败用例
+- [ ] 3.2 新增真机场景：两个合成 vault 的互不可见、授权后可读、被授权 vault 的 deny 仍拦
+- [ ] 3.3 回扫既有验收场景里用 `cli_run` 访问 vault 外路径或其他 vault 的期望，逐条改准
+
+## 4. 验证
+
+- [ ] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 4.2 macOS 本机 `scripts/gate.sh quick` 全绿（逃逸用例只在 macOS 运行）
+- [ ] 4.3 新增断言逐条做反向必红实测（例：从规则里去掉一条 deny，对应逃逸用例必须转红），红绿两次读数记进证据
+- [ ] 4.4 节点 2 记录按 `proposal.md` 五态表填写

@@ -138,8 +138,8 @@ md 模式 SHALL 按 [GFM spec §4.10](https://github.github.com/gfm/#tables-exte
 
 md 模式下的链接判定 SHALL 取自 lezer 语法树（`src/editor.ts` 的 `markdownConfig` = `markdownLanguage` + `GFM`）里的 `URL` 节点，判定面 SHALL 覆盖四种节点形态：
 
-1. **标准链接** `[title](target)`：`Link` 节点的 `URL` 子节点（M144 / M145 落地，本 change 后逐条不变）。
-2. **裸 URL**：正文流里的 `http:` / `https:` / `mailto:` 字面 URL——GFM 的 `Autolink` 扩展把它直接产出为一个 `URL` 节点（父节点既不是 `Link` 也不是 `Image`），段落、列表项与引用块内一视同仁；表格 cell 内同样装饰是裁决点 D4 的推荐项（取备选时按 `openspec/changes/archive/2026-09-28-bare-url-cmd-click/proposal.md` 的改写指引收窄）。
+1. **标准链接** `[title](target)`：`Link` 节点里 `]` 之后**紧跟** `(` 的形态——两个直接子 `LinkMark` 首尾相接，目标是 `(` 之后的那个 `URL` 子节点（M144 / M145 落地；判据由 change `fix-bracket-bare-url-link-dec12` 收紧为「`]` 紧跟 `(target)`」）。「有没有 `URL` 子节点」MUST NOT 作为判据：lezer 把方括号文本里的裸 URL 也挂成该 `Link` 的 `URL` 子节点（`[甲 https://… 乙]`、引用点 `[https://…][ref]`），`[https://a](https://b)` 则有两个 `URL` 子节点、第一个在标签里。不满足本形态的 `Link` 节点是方括号文本，按「方括号文本不构成链接」requirement 处理。
+2. **裸 URL**：正文流里的 `http:` / `https:` / `mailto:` 字面 URL——GFM 的 `Autolink` 扩展把它直接产出为一个 `URL` 节点（不在标准链接内、也不在图片内；方括号文本里的裸 URL 即便被挂成该 `Link` 的 `URL` 子节点，也属于本形态），段落、列表项与引用块内一视同仁；表格 cell 内同样装饰是裁决点 D4 的推荐项（取备选时按 `openspec/changes/archive/2026-09-28-bare-url-cmd-click/proposal.md` 的改写指引收窄）。
 3. **链接定义行** `[tag]: url`：`LinkReference` 节点的 `URL` 子节点（`[tag]: ` 前缀是同一节点的 `LinkLabel` 与 `LinkMark`）。
 4. **角括号自动链接** `<https://…>`：`Autolink` 节点的 `URL` 子节点（尖括号是同一节点的两个 `LinkMark`）。判据与形态 2 同一条——这是裁决点 D1 的推荐项，取备选（排除本形态）时本款整条删除。
 
@@ -161,7 +161,7 @@ md 模式下的链接判定 SHALL 取自 lezer 语法树（`src/editor.ts` 的 `
 
 **裸 URL 的文本边界（change `fix-bare-url-cjk-boundary-nov21`）**：形态 2 的 `URL` 节点在 GFM 词法里没有定界符，其路径段 `[^\s<]*` 会把紧跟的中文与全角标点吞进节点。因此链接层 SHALL 把**裸 URL** 的目标区间收窄到**首个 CJK / 全角字符之前**：CJK 字符（Han / 假名 / 谚文等）与全角字符 SHALL 作为正文保留，MUST NOT 进入链接目标、装饰区间、`title` 属性或打开路径。café / 西里尔 / 希腊等其它 Unicode 路径字符 MUST NOT 触发截断——本条不是「裸 URL 仅支持 ASCII」。该收窄 MUST NOT 作用于显式定界语法（形态 3 定义行、形态 4 角括号自动链接）与形态 1 标准链接——那些位置的中文可以是 URL 的一部分。百分号编码的中文路径 / 查询是 ASCII，SHALL 完整保留；收窄只决定「目标到哪结束」，MUST NOT 改写文档、MUST NOT 重新编码 URL。链接层是这条边界的唯一实现点（装饰与激活共用 `literalLinkOfNode`），MUST NOT 在装饰层与激活层各判一次。
 
-**保持原文（不装饰、无打开入口、语法树上下文天然排除——前端 MUST NOT 另写一套上下文判定）的形态**（逐条为不变量）：引用式链接的**引用点** `[text][ref]` / `[ref]`（lezer 不把定义处的 URL 挂到引用点，拿不到目标就不该猜——本 change 只装饰定义行那一侧的 URL）；白名单外 scheme（`javascript:` / `file:` / 应用自定义协议，含 GFM 字面形态能产出的 `xmpp:`）；**大写字面的 scheme**（`HTTPS://…`——GFM 的字面自动链接只认小写 `http://` / `https://` / `mailto:`，那种写法根本不产出 `URL` 节点，因此同样保持原文；这是上游语法树的结论，不是本 change 的收窄，分类实现本身仍是大小写不敏感的，`[x](HTTPS://…)` 照旧可点）；行内代码、围栏代码块与缩进代码块（这些上下文里的节点是 `CodeText` / `InlineCode`，没有 `URL` 节点）；HTML 块与 HTML 注释（同样没有 `URL` 节点）；frontmatter 块（由既有的 frontmatter 剪枝排除——语法树本身不认识 frontmatter，这一条是剪枝顺序的产物，MUST NOT 依赖「语法树会排除它」）。
+**保持原文（不装饰、无打开入口、语法树上下文天然排除——前端 MUST NOT 另写一套上下文判定）的形态**（逐条为不变量）：引用式链接的**引用点** `[text][ref]` / `[ref]`（lezer 不把定义处的 URL 挂到引用点，拿不到目标就不该猜——本 change 只装饰定义行那一侧的 URL；引用点本身保持原文，引用点标签里的字面 URL 按「方括号文本不构成链接」requirement 作为字面 URL 装饰）；白名单外 scheme（`javascript:` / `file:` / 应用自定义协议，含 GFM 字面形态能产出的 `xmpp:`）；**大写字面的 scheme**（`HTTPS://…`——GFM 的字面自动链接只认小写 `http://` / `https://` / `mailto:`，那种写法根本不产出 `URL` 节点，因此同样保持原文；这是上游语法树的结论，不是本 change 的收窄，分类实现本身仍是大小写不敏感的，`[x](HTTPS://…)` 照旧可点）；行内代码、围栏代码块与缩进代码块（这些上下文里的节点是 `CodeText` / `InlineCode`，没有 `URL` 节点）；HTML 块与 HTML 注释（同样没有 `URL` 节点）；frontmatter 块（由既有的 frontmatter 剪枝排除——语法树本身不认识 frontmatter，这一条是剪枝顺序的产物，MUST NOT 依赖「语法树会排除它」）。
 
 目标 SHALL 经被装饰的链接元素的 `title` 属性保留可取（悬停可见、读屏可取）——外链接解码后的 URL，其余类别给目标原文；源码里的目标被隐藏后，信息 MUST NOT 丢失。标记自身 SHALL 是装饰性元素（`aria-hidden`），MUST NOT 成为无名的可读内容。
 
@@ -169,7 +169,7 @@ md 模式下的链接判定 SHALL 取自 lezer 语法树（`src/editor.ts` 的 `
 
 光标或选区触及该链接时，系统 SHALL 显露整条链接的源码（含括号、目标与显示文本内的强调标记），显露口径与既有 callout 首行的源码显露一致：编辑态下作者看到的仍是原文，且长目标被隐藏后 MUST NOT 在链接中间产生「按键而光标不动」的死区。显露由选区驱动的装饰重建实现，MUST NOT 改写文档。对形态 2 / 3 / 4 而言「源码」就是 URL 原文本身（形态 4 含尖括号），显露的实际效果是撤下链接样式与尾标——判据与标准链接同款（严格重叠），MUST NOT 另立一套编辑态语义。
 
-wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]` 在语法树里是一个不带 `URL` 子节点的 `Link` 节点，本 requirement 的判据天然不命中它。普通 wikilink 的编辑态显露与指针入口由 wikilink-navigation 的「链接 span 定位与三态显示」规定，本 requirement MUST NOT 复制其判据；`![[…]]` 的附件 / 嵌入分流不属于这两个 requirement 的本次变更。
+wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]` 的内层在语法树里是一个没有 `(target)` 的 `Link` 节点（`[[https://…]]` 与别名形态里的 URL 也会被挂成它的 `URL` 子节点），形态 1 的判据不命中它；落在 wikilink 词法区间内的 `URL` 节点 MUST NOT 作为形态 2 装饰或激活。普通 wikilink 的编辑态显露与指针入口由 wikilink-navigation 的「链接 span 定位与三态显示」规定，本 requirement MUST NOT 复制其判据；`![[…]]` 的附件 / 嵌入分流不属于这两个 requirement 的本次变更。
 
 标准链接（形态 1）的五类分类、`title` 属性、三段源码隐藏、尾标、光标 / 选区的源码显露、表格 cell 内照常渲染、未转义管道符处保持原文 SHALL 保持不变，并由既有断言（`tests/visual/scenes/render-link.spec.ts`、`scripts/acceptance/scenarios/12-links.md`）守。**指针激活语义**（普通点击 / ⌘-点击各落到哪个标签、普通点击是否导航）不在本 requirement 内定义：它归 `keymap-commands` 的「链接跟随——⌘⏎ 与 ⌘-Click 同一命令」与 `multi-tabs` 的「打开语义」。change unify-document-navigation-dec06 起，普通点击在应用内笔记上是「当前标签跟随」（dirty 退回新标签），与本段的渲染与显露口径互不影响。
 
@@ -237,6 +237,11 @@ wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]`
 
 - **WHEN** 链接标题里出现**未转义**的管道符（`| [x | y](https://example.invalid) |`）
 - **THEN** 该行被管道符切成两个 cell、该处不再是一个链接（词法层面即不成立），因此保持原文不装饰；系统 MUST NOT 猜测修复这条链接，表格自身按表格合同处置（cell 数多于表头 → 整块降级）
+
+#### Scenario: 标签是 URL 的标准链接取 `(` 之后的目标
+
+- **WHEN** 文档里有 `[https://example.invalid/label](https://example.invalid/target)` 与 `[甲 https://example.invalid/label 乙](note.md)`
+- **THEN** 两条都是标准链接：显示文本分别是 `https://example.invalid/label` 与 `甲 https://example.invalid/label 乙`，`title`、尾标类别与 ⌘-点击 / ⌘⏎ 的打开目标取 `(` 之后的目标（`https://example.invalid/target` / `note.md`），MUST NOT 取标签里的 URL；标签里的 URL 不另叠一层字面链接装饰
 
 ### Requirement: Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
 
@@ -3047,3 +3052,102 @@ IME 组合提交后紧接的拉丁键入的分组 SHALL 与现状（master）相
 
 - **WHEN** 在列表项键入后立即开始 IME 组合（组合与刚键入的 marker 时间相邻）
 - **THEN** 组合的首拍 `input.type.compose.start` 不与刚键入的列表 marker 并进同一历史事件——一次 ⌘Z 回到该段组合之前，不连列表 marker 一起撤掉；行为与本 change 之前逐值相同
+
+### Requirement: 强调系祖先内的行内构造渲染不变量
+
+本条的 N 是下列**封闭列表**中的一种行内构造：标准链接 `[title](target)`、裸 URL、角括号自动链接、行内代码、图片 `![alt](path)`、wikilink `[[…]]`、另一层强调范围（`Emphasis` / `StrongEmphasis` / `Strikethrough`）。列表之外的行内构造（如行内公式）不在本条范围内，按各自的 requirement。C 为 N 的任意强调系祖先链（`Emphasis` / `StrongEmphasis` / `Strikethrough` 的任意组合与任意嵌套深度），B 为 N 所在的块上下文（段落、列表项、引用、callout 内容行、标题、表格 cell）。
+
+**C 的显露判据**：C 的某一层强调范围与选区含端点相接（「live preview 装饰层」的节点范围级口径，M168），或 C 位于 callout 内容行且选区严格触及该范围所跨的行（同一 requirement 的行级口径，M119）——任一成立即 C 显露；都不成立时 C 处于渲染态。外层显露时内层一并显露（显露的强调范围整段是源码）。
+
+C 处于渲染态时，N 在渲染态的装饰 SHALL 与「同一个 N 在同一种块上下文 B 里、不在任何强调范围内」时相同：同一组可见字符、同一组装饰（链接样式与 `title`、尾标、行内代码样式、图片 widget、wikilink 显示形态）、同一组被隐藏的源码段；C 的每一层强调样式 SHALL 叠加在 N 的可见字符上，N 为强调范围时它自身的样式保留。C 的各层 SHALL 只隐藏各自的定界符，MUST NOT 让 N 的任何语法源码（链接的 `[` 与 `](target)`、角括号、内层强调的定界符）出现在渲染态，也 MUST NOT 重复隐藏或吞掉 N 的可见字符。
+
+**方括号文本**：N 位于方括号文本内时——语法树里不构成标准链接（`]` 之后没有紧跟 `(target)`，判据见「方括号文本不构成链接」requirement，change `fix-bracket-bare-url-link-dec12`）的 `Link` 节点，即 `[甲 … 乙]` 这类普通方括号、引用式链接的引用点 `[正文][ref]` 与未闭合形态，方括号外可再有或没有强调链——方括号本身 SHALL 保持原文，N 与方括号内的强调链 SHALL 按「去掉这两个方括号」时的同一份规则渲染（N 不在任何强调内时即其普通渲染，在强调链内时即上段）。落在 wikilink 词法区间内的无 `(target)` 的 `Link`（`[[x]]` 的内层）不在本款：wikilink 由独立的词法层整体定位与装饰（wikilink-navigation「链接 span 定位与三态显示」），装饰层 MUST NOT 再进入其内部，避免同一区间被两层重复装饰。「标准 Markdown 链接的形态分类与 live preview 渲染」requirement 对引用式链接引用点的「保持原文」，指引用点本身不作为链接装饰、不产生打开入口；引用点内的行内构造按本款渲染与激活（例如其中的角括号自动链接照常带链接样式与尾标、可 ⌘⏎），两条不冲突。
+
+块上下文自身的规则 SHALL 照旧作用于 N，强调链 MUST NOT 改变它：表格 cell 内只渲染行内白名单内的构造（cell 外渲染为 widget 的图片在 cell 内保持原文），N 在 cell 内的对照因此是「同一个 cell 里不在强调内的 N」。
+
+**C 显露时整段显露、无混合态**：C 显露时，C 的最外层强调范围 SHALL 整段显露源码；N 为标准链接、裸 URL、角括号自动链接、行内代码、图片或内层强调时 SHALL 一并显露（不再有链接样式、尾标、行内代码样式、图片 widget 或强调样式，源码逐字可见），MUST NOT 出现外层已显露而 N 仍是渲染态的混合态——与标准链接「显露连同显示文本内的强调标记」同一口径。**wikilink 不在本子句内**：它由独立的词法层定位与装饰，显露只按它自身与选区的严格重叠判定（wikilink-navigation 的「链接 span 定位与三态显示」），外层强调显露而 wikilink 未被触及时它保持自身的显示形态；行内公式同理（不在 N 内，由其自身的显露口径决定）。改成随外层强调一并显露是行为变化，须另行裁决。
+
+激活不随强调链变化：N 为可激活的链接（标准链接、裸 URL、角括号自动链接、wikilink）时，⌘-点击与 ⌘⏎ SHALL 打开 N 自己的目标，判定只取语法树与链接层的同一份实现（`src/preview/links.ts`），MUST NOT 因 N 位于强调范围内而失效或改判。
+
+**指针落点修正与装饰层同一判据**：「live preview 装饰层」的「指针落在渲染内容末字之后」条判定「某构造是否处于渲染态」时，MUST 与装饰层使用同一份判据，覆盖装饰层会让该构造保持原文的**全部**条件，任一成立即视为非渲染态：该构造完全落在 frontmatter 块内或降级表格内；强调范围自身按本条的显露判据显露（含端点相接、callout 内容行行级口径）；任一强调祖先显露；有目标的链接祖先（标准链接，含 blocked 形态）被选区严格触及；标准图片祖先（有 `(target)` 的图片）；落在 wikilink 词法区间内。标准链接自身另需「未被严格触及」。方括号文本（含无 `(target)` 的 `![…]`，它不是图片）与未被触及的 blocked 链接不构成剪枝条件（装饰层照常进入其内部）。落点在渲染态 N 的收尾隐藏段内时修正到 N 之后；修正后的位置若仍落在 C 某一层的收尾隐藏段内，SHALL 继续修正到 C 最外层收尾标记之后。C 显露时（`](target)` 与定界符都可见）落点是合法精确位，MUST NOT 修正。
+
+装饰 MUST NOT 改写文档（ADR 0003 §3）；本条不改变装饰层的视口增量纪律。
+
+#### Scenario: 强调链内的行内构造与它不在强调内时渲染相同
+
+- **WHEN** 在段落、列表项、引用、callout 内容行、标题与表格 cell 里各自放入一个封闭列表内的行内构造，再把同一个构造放进一条强调链（粗体 / 斜体 / 删除线的任意组合，嵌套一到三层）里，光标停在两者所在行之外
+- **THEN** 两处的可见字符与装饰逐项相同（链接的显示文本、链接样式、`title`、尾标；行内代码样式；图片与 wikilink 的显示形态），强调链里那一处的每个可见字符额外带上链上每一层的强调样式；任何链接源码、角括号与定界符都不出现在渲染态，`EditorState.doc` 逐字节不变
+
+#### Scenario: 方括号文本里的行内构造按普通文本渲染
+
+- **WHEN** 在各类块上下文里放入 `[甲 N 乙]` 形态的方括号文本（N 为角括号自动链接、行内代码、图片或强调范围，方括号里可再套强调链），光标停在该行之外
+- **THEN** 两个方括号保持原文，方括号之间的内容与去掉方括号后的同一段内容逐字符渲染相同（自动链接带链接样式与尾标、行内代码带样式、图片为 widget、强调定界符隐藏并带样式）；`[[…]]` wikilink 内部的强调不被装饰层另行装饰
+
+#### Scenario: 外层强调显露时整段显露
+
+- **WHEN** 强调链里含标准链接、裸 URL、角括号自动链接、行内代码、图片或内层强调，光标放在最外层强调范围的端点上、放进其内容，或（链位于 callout 内容行时）放在同一内容行里强调范围之外
+- **THEN** 最外层强调范围整段显露源码：强调定界符与内层构造的源码（链接的 `[`、`](target)`，角括号，反引号，图片引用原文）一并可见，链接、行内代码、图片与强调的样式都撤下；光标移开后整段恢复渲染态
+
+#### Scenario: 强调里的链接可激活
+
+- **WHEN** 对强调范围（含两层嵌套）里的标准链接按住 ⌘ 点击其显示文本，或把光标放进强调范围里的裸 URL 后按 ⌘⏎
+- **THEN** 打开的是该链接自己的目标，与它不在强调里时同一条激活路径；文档不变
+
+#### Scenario: 点击强调里链接的末字之后，光标落在最外层收尾标记之后
+
+- **WHEN** 强调范围处于渲染态、其内容恰好以一条渲染态链接结尾，指针点在链接显示文本末字之后
+- **THEN** 空光标落在最外层强调收尾标记之后，MUST NOT 停在链接尾 `)` 与收尾定界符之间
+
+#### Scenario: 强调显露时点击其中链接的末字之后，光标不动
+
+- **WHEN** 按下前的选区已使外层强调显露（光标在强调范围内或端点上，或同一 callout 内容行里），指针点在其中链接显示文本末字之后（紧挨可见的 `]`）
+- **THEN** 空光标停在点击处，MUST NOT 被修正到 `](target)` 或收尾定界符之后（显露态下这些字符可见，落点是精确位）
+
+#### Scenario: 装饰层保持原文的位置，落点不修正
+
+- **WHEN** 按下前的选区已使某条标准链接整条显露（光标在链接内），或强调范围位于显露的 frontmatter 块内、降级表格内，指针点在其中强调范围末字之后（紧挨可见的收尾定界符）
+- **THEN** 空光标停在点击处，MUST NOT 被修正到收尾定界符之后；同一文档里处于渲染态的强调范围照常修正
+
+### Requirement: 方括号文本不构成链接
+
+本条的**方括号文本**是语法树里不构成标准链接的 `Link` 节点——`]` 之后没有紧跟 `(target)`（判据见「标准 Markdown 链接的形态分类与 live preview 渲染」的形态 1）——且不落在 wikilink 词法区间内。输入分布：任意内容 S 的 `[S]`；方括号之后可以什么都没有，可以是引用式链接的标签（`[S][ref]`、`[S][]`），可以是与 `]` 不相接的括号（`[S] (x)`）、未闭合的 `(x` 或转义的 `\(x)`；所在块不限（段落、列表项、引用、callout 内容行、标题、表格 cell），外层可套任意强调链。lezer 是否把 S 里的裸 URL 挂成该 `Link` 的 `URL` 子节点，不影响本条。
+
+方括号文本里的字符 SHALL 按正文渲染：两个方括号 SHALL 以原文可见，MUST NOT 被隐藏，MUST NOT 带链接样式、`title` 或尾标。S 的渲染 SHALL 与「同一个 S 在同一块上下文、同一外层强调链下、不在方括号里」时逐字符相同；特别地，S 里的裸 URL 与角括号自动链接 SHALL 按「标准 Markdown 链接的形态分类与 live preview 渲染」的形态 2 / 形态 4 装饰（链接样式与 `title` 只落在 URL 本身，尾标紧跟 URL、在 `]` 之前；角括号隐藏；裸 URL 的 CJK 文本边界照旧），S 里其余字符没有链接样式。方括号之后的后缀同样按正文。外层强调链的样式叠加在方括号与后缀上，与同一范围里的其余正文相同。
+
+激活 SHALL 与渲染同源：S 里的字面 URL 经 ⌘-点击、⌘⏎、⌥⏎ 链接菜单、表格全屏快照里的点击激活时，打开目标与菜单首行 SHALL 是该 URL 自己，MUST NOT 是整段方括号；方括号正文与后缀上 MUST NOT 产生打开入口。指针落点修正 MUST NOT 把方括号文本当作带隐藏尾标的链接：`]` 前后的落点原样保留（落在外层强调自身的收尾隐藏段内时按强调的既有口径修正）。语法包裹外扩 MUST NOT 把方括号文本当作可外扩构造：完整覆盖 S 不把方括号吞进选区。装饰、激活、落点修正、外扩四处 MUST 取自同一份「是否标准链接」判据（`src/preview/links.ts`），MUST NOT 各判一次。
+
+标准链接 `[S](target)`（含 `[S](<target>)`、`[S]( target )`、空标签 `[](target)`、带 title 的写法）的渲染、显露与激活 SHALL 不变；S 本身是或含 URL 时目标仍取 `(` 之后的那个。引用式链接的引用点本身保持原文（既有口径），引用点标签里的构造按本条渲染与激活。落在 wikilink 词法区间内的 `Link`（`[[…]]` 的内层，含 `[[https://…]]` 与别名形态）不在本条：归 wikilink 层整体处理，其中的 URL MUST NOT 作为字面 URL 装饰或激活。
+
+**图片同一判据**：语法树里的 `Image` 节点 SHALL 按同一份判据区分——`]` 之后紧跟 `(target)` 的是标准图片 `![alt](target)`，其图片源 SHALL 取 `(` 之后的 `URL`（`![https://a](b.png)` 的源是 `b.png`，MUST NOT 取标签里的 URL）；没有 `(target)` 的 `![S]`（lezer 同样会把 S 里的裸 URL / 字面域名挂成它的 `URL` 子节点）按 CommonMark 不是图片：MUST NOT 渲染为图片 widget 或占位，`!` 与两个方括号 SHALL 是正文，S 按本条方括号文本的同一规则渲染与激活。落在 wikilink 词法区间内的 `![[…]]` 嵌入不在本款（attachment-display 的既有口径）。图片引用的派生面——选区图片枚举（图片引用钮、引用进对话）与摘录原文的图片引用计数——SHALL 用同一份判据，无 `(target)` 的 `![S]` MUST NOT 被枚举或计数。
+
+装饰 MUST NOT 改写文档（ADR 0003 §3）；本条不改变装饰层的视口增量纪律。
+
+#### Scenario: 方括号里的裸 URL 按字面 URL 装饰，方括号可见
+
+- **WHEN** 在段落、列表项、引用、callout 内容行、标题与表格 cell 里各放入 `前 [甲 https://example.invalid/bare 乙] 后`（外层可再套粗体或删除线），光标停在该行之外
+- **THEN** 上屏为 `前 [甲 https://example.invalid/bare↗︎ 乙] 后`：两个方括号与 `甲` / `乙` 是正文，只有 URL 带链接样式与 `title`，尾标紧跟 URL；与同一块里不带方括号的 `前 甲 https://example.invalid/bare 乙 后` 逐字符渲染相同（多出的只有两个方括号）；`EditorState.doc` 逐字节不变
+
+#### Scenario: 只有 URL 的方括号与非链接后缀
+
+- **WHEN** 文档里有 `[https://example.invalid/x]`、引用点 `[https://example.invalid/x][r]` 与 `[https://example.invalid/x][]`、`[https://example.invalid/x] (note.md)`、未闭合的 `[https://example.invalid/x](note.md`
+- **THEN** 每处的方括号与后缀都是正文，方括号里的 URL 是字面链接（尾标在 `]` 之前）；没有一处被渲染成「显示文本为 URL」的标准链接
+
+#### Scenario: 方括号里的字面 URL 可激活，方括号正文上没有入口
+
+- **WHEN** 对 `[甲 https://example.invalid/bare 乙]` 里的 URL 按住 ⌘ 点击、把光标放进它后按 ⌘⏎ 或 ⌥⏎，或在表格全屏快照里点击 cell 中的同一形态；随后把光标放在 `甲` 上按 ⌘⏎
+- **THEN** 前几种都打开 / 在菜单首行给出 `https://example.invalid/bare` 本身；光标在 `甲` 上时不产生打开请求；文档不变
+
+#### Scenario: 方括号文本的落点与外扩
+
+- **WHEN** 指针点在 `[甲 https://example.invalid/bare 乙]` 的 `乙` 之后（紧挨 `]`），或拖选完整覆盖方括号之间的全部内容后松开
+- **THEN** 空光标停在点击处，MUST NOT 被推过 `]`；拖选的选区保持在方括号之内，MUST NOT 外扩到方括号
+
+#### Scenario: wikilink 内的 URL 不是字面链接
+
+- **WHEN** 文档里有 `[[https://example.invalid/w]]` 与 `[[笔记|https://example.invalid/alias]]`
+- **THEN** 两处按 wikilink 层的口径显示与激活，其中的 URL 不带字面链接装饰，⌘⏎ 不经字面 URL 路径打开它们
+
+#### Scenario: 无 `(target)` 的 `![…]` 不是图片，标签是 URL 的标准图片取 `(` 之后的源
+
+- **WHEN** 文档里有 `前 ![甲 https://example.invalid/x 乙] 后`、`![www.example.invalid/a.png]` 与 `![https://example.invalid/label](assets/b.png)`，光标停在这些行之外
+- **THEN** 前两处没有图片 widget 或占位：`!` 与方括号是正文，第一处的 URL 是字面链接（尾标在 `]` 之前）、可 ⌘⏎ 打开；第三处渲染为图片，读取的附件是 `assets/b.png`；选区图片枚举与摘录图片计数只算第三处

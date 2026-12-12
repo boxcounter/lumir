@@ -92,3 +92,13 @@ test("svg 照样计数（角标说的是摘录里有什么，与能不能引用�
   assert.equal(countExcerptImageRefs("![[logo.svg]]"), 1);
   assert.equal(countExcerptImageRefs("![](attachments/logo.svg)"), 1);
 });
+
+test("目标判据与渲染层同一份（change fix-bracket-bare-url-link-dec12）：无 `(target)` 的 `![…]` 不算；标签是 URL 时取 `(` 之后的目标", () => {
+  // `![www.example.invalid/a.png]`：GFM 把方括号里的字面域名挂成 Image 的 URL 子节点，旧判据据此把它当图片（解析成
+  // vault 内 `www.example.invalid/a.png`）；按 CommonMark 它不是图片。
+  assert.equal(countExcerptImageRefs("前 ![www.example.invalid/a.png] 后"), 0);
+  // 标签是 URL 的标准图片：目标是 `(` 之后的 vault 内路径（旧判据取到标签里的远程 URL、跳过不算）。
+  assert.equal(countExcerptImageRefs("![https://example.invalid/label](attachments/b.png)"), 1);
+  // 正观测：同一文本里的标准图片照常计数
+  assert.equal(countExcerptImageRefs("![www.example.invalid/a.png] 与 ![b](attachments/b.png)"), 1);
+});
