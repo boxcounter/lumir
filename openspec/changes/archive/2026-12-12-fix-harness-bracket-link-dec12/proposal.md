@@ -76,7 +76,7 @@ Alex 2026-12-12 裁决：确定 bug，另立小 change 直接修；节点 1 视�
 | machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0——代码 tip `63f0a356`（`.local/missions/fix-harness-bracket-link-dec12/gate-quick2.log`）、合并 tip `23622120`（`gate-quick-merge-23622120.log`，EXIT=0）。单测 `harness-bracket-link` 反向必红读数见 tasks 3.2；评审复跑全量单测 `tests 2804 / pass 2804 / fail 0`。visual 档不触发（tasks 4.4，评审已核：不动 `src/style.css` / `src/preview/**` / `tests/visual/scenes/**`，视觉输入扫描无方括号文本） |
 | native PASS | 是（修 oracle 后） | 场景 152b 修复后 `PASS 12.5s`，15 条 PASS（前置 2 条 + settle 步 12 条断言 + 截图 1 张）：`.local/acceptance/2026-12-12/152b-harness-bracket-link-dec12/status.txt` = PASS；修复前面板 `FAIL`：settle 步 12 条断言里 **9 条判红**，3 条（`[r]` 后缀、`![`、`not help=标签 URL`）修复前同样绿，两条前置与截图同样 PASS：`.local/acceptance/2026-12-12-prefix-63f0a356-panel-master/152b-harness-bracket-link-dec12/status.txt` = FAIL。首跑 2 条 oracle 缺陷（AX 值裁首尾空白）已修，见 tasks 4.5 |
 | 独立评审 | 是：r1 clean-with-nits，绑 `20a8f08e` | `.local/reviews/fix-harness-bracket-link-dec12-r1.md`（review-bracket，无 P1 / P2；两条 P3 已在本记录收口；合并 origin/master 后的 tip `23622120` 相对 `20a8f08e` 只多 merge 提交，评审已核 master 新增提交不碰本 change 文件、`git merge-tree` 无冲突） |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `94f878eb`；`--archived` PASS） | `--archived` PASS（0 条 MODIFIED / 0 段对比，1 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -91,3 +91,13 @@ Alex 2026-12-12 裁决：确定 bug，另立小 change 直接修；节点 1 视�
 - **P3-1（计数与标签）**：已更正。152b 修复前读数改为 settle 步 12 条断言里 9 条判红（`[甲`、`乙]`、mid152b、only152b、ref152b、img152b、cell152b、lab152b、`help=tgt152b`），修复后口径写明 15 条 PASS 的构成（前置 2 + settle 12 + 截图 1）；tasks 4.5 与 proposal 同步改准。`/\[r\]/` 与 `/!\[/` 两条在场锚点修复前同样绿，登记为「修复前恒绿、不承担区分度」，`![` 一条的场景标签收窄为「`![` 在场」；URL 成锚由其后的 `= "…img152b"` 一条承担。断言本身未改。
 - **P3-2（尾随空格）**：已登记进上文「影响」的产品可见变化。
 - **观察**：`[x](<https://…>)` 的锚 `title` 与链接菜单首行显示带尖括号的原文，存量行为（Rust 侧打开时剥尖括号），编辑器与面板展示口径不同，不在本 change 范围。
+
+### 归档后 — 2026-12-12：
+
+- 合并提交：`59d6e21c`（`git merge --no-ff`，五要件指针见提交信息；分支先合入 origin/master `61425e7f`，无冲突，合并 tip `23622120` 上 quick 15/15）。
+- 归档提交：`94f878eb`（父提交为归档前记录）；归档目录 `openspec/changes/archive/2026-12-12-fix-harness-bracket-link-dec12/`，并入后的 living spec `openspec/specs/harness/spec.md`（+51 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-harness-bracket-link-dec12`，exit 0）：`Proposal warnings in proposal.md (non-blocking): ⚠ Why section should not exceed 1000 characters`；`Task status: ✓ Complete`；`harness: update`（`+ 1 added`）；`Totals: + 1, ~ 0, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-harness-bracket-link-dec12' archived as '2026-12-12-fix-harness-bracket-link-dec12'.`；`openspec-links: PASS（校验 770 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-harness-bracket-link-dec12：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12 21:53）；delta 只有 ADDED，living spec 已含新 requirement「harness 面板里的方括号文本不构成链接」。
+- 归档后 `validate --all --strict` `Totals: 36 passed, 0 failed (36 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `harness`）。

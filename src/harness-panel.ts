@@ -118,6 +118,7 @@ import {
   harnessDraftPut,
   harnessListSessions,
   harnessNewSession,
+  harnessPathDenied,
   harnessPermissionRuleRemove,
   harnessReadImage,
   harnessResumeSession,
@@ -1011,6 +1012,8 @@ export function parseDecisionReason(value: unknown): DecisionReason | undefined 
         : undefined;
     case "dangerous_command":
       return { kind: "dangerous_command" };
+    case "policy_change":
+      return { kind: "policy_change" };
     case "mode_default":
       return PERMISSION_MODES.find((mode) => mode === raw.mode) !== undefined
         ? { kind: "mode_default", mode: raw.mode as PermissionMode }
@@ -1040,6 +1043,8 @@ export function approvalReasonText(reason: DecisionReason | undefined): string |
       });
     case "web_access_policy":
       return t("D1013");
+    case "policy_change":
+      return t("D1234");
     default:
       return null;
   }
@@ -1274,6 +1279,61 @@ export function parseCronTaskPreview(value: unknown): CronTaskPreview | undefine
     prompt: typeof raw.prompt === "string" ? raw.prompt : undefined,
     skip_today: typeof raw.skip_today === "boolean" ? raw.skip_today : undefined,
   };
+}
+
+/** 策略变更批准预览（change add-vault-permission-policy-dec12 design §5.2）：形状由 Rust 侧批准载荷
+ *  给出（事件与快照同源同形）。`matches` 是后端按**当前磁盘**算好的文件数——新增条目 = 当前匹配数，
+ *  移除条目 = 移除后将对 agent 可见的数；前端只呈现、不重算。 */
+export interface PolicyChangeEntry {
+  op: "add" | "remove";
+  pattern: string;
+  matches: number;
+}
+export interface PolicyChangePreview {
+  changes: PolicyChangeEntry[];
+}
+
+/** 策略变更预览的宽容解析（事件 / 快照两条入口同一份）：形状不合 ⇒ `undefined`（调用方不建块）；
+ *  非法的单条逐条丢弃，不整体伪造。 */
+export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const raw = value as Record<string, unknown>;
+  if (!Array.isArray(raw.changes)) return undefined;
+  const changes: PolicyChangeEntry[] = [];
+  for (const item of raw.changes) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    const op = entry.op === "add" ? "add" : entry.op === "remove" ? "remove" : undefined;
+    if (op === undefined || typeof entry.pattern !== "string" || entry.pattern === "") continue;
+    const matches =
+      typeof entry.matches === "number" && Number.isFinite(entry.matches) ? entry.matches : 0;
+    changes.push({ op, pattern: entry.pattern, matches });
+  }
+  if (changes.length === 0) return undefined;
+  return { changes };
+}
+
+/** 策略变更批准块：逐条一行「变更 + 效果」；新增条目匹配数为 0 时附一行拼写提示。纯呈现——
+ *  数字只来自批准载荷；随语言重绘由 `relabelApproval` 重跑本函数（元素不重建）。 */
+function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview): void {
+  const list = document.createElement("ul");
+  list.className = "lumir-hp-policy-changes";
+  for (const change of preview.changes) {
+    const item = document.createElement("li");
+    item.className = change.op === "add" ? "lumir-hp-policy-add" : "lumir-hp-policy-remove";
+    item.textContent = tPlural(change.op === "add" ? "D1231" : "D1233", change.matches, {
+      pattern: change.pattern,
+      count: change.matches,
+    });
+    if (change.op === "add" && change.matches === 0) {
+      const hint = document.createElement("div");
+      hint.className = "lumir-hp-policy-hint";
+      hint.textContent = t("D1232");
+      item.append(hint);
+    }
+    list.append(item);
+  }
+  el.replaceChildren(list);
 }
 
 /** 任务要素的档位词（design §6.3：键名走文案表，取值按闭集合译成同一张表里的措辞；
@@ -2159,6 +2219,7 @@ export function approvalArgsText(request: {
   diff?: string | undefined;
   argv?: readonly string[] | undefined;
   cronTask?: CronTaskPreview | undefined;
+  policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
 }): string {
   if (request.web?.operation === "search") return request.web.query ?? "";
@@ -2168,6 +2229,12 @@ export function approvalArgsText(request: {
   if (request.cronTask !== undefined) {
     const { id, at } = request.cronTask;
     return at !== undefined && at !== "" ? `${id} ${at}` : id;
+  }
+  // 策略变更：行上给出增删的模式（`+finance/ -people/`），与批准卡逐条列表同源。
+  if (request.policyChange !== undefined) {
+    return request.policyChange.changes
+      .map((change) => `${change.op === "add" ? "+" : "-"}${change.pattern}`)
+      .join(" ");
   }
   return "";
 }
@@ -3043,6 +3110,9 @@ interface PendingApproval {
   /** 定时任务预览（change add-cron-conversational-registration §6.3，可缺席）：任务要素块的
    *  数据源，随语言重绘时按它重跑 `renderCronTaskBlock`。 */
   cronTask?: CronTaskPreview | undefined;
+  /** 策略变更预览（change add-vault-permission-policy-dec12，可缺席）：随语言重绘时按它重跑
+   *  `renderPolicyChangeBlock`。 */
+  policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
   /** 会话记忆粒度 / 持久规则原文（change harness-permission-rules-oct23）：随语言重上按钮
    *  文案时的插值素材；缺键 = 该按钮不存在。 */
@@ -3124,6 +3194,8 @@ export interface TaskApprovalRequest {
   reason?: DecisionReason | undefined;
   /** 定时任务预览（change add-cron-conversational-registration §6.3；子运行不可达这类工具）。 */
   cronTask?: CronTaskPreview | undefined;
+  /** 策略变更预览（子运行不可达策略工具，只有交互主会话的卡带它）。 */
+  policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
   /** 会话记忆粒度（change harness-permission-rules-oct23 design §5；缺键 = 不渲染该按钮）。 */
   remember?: string | undefined;
@@ -4789,6 +4861,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  段为空时整段不渲染。 */
   let permissionRules: string[] = [];
   let lastChip: HarnessContextBlock | null | "none" = null;
+  /** 已由后端确认「受 vault 权限策略 deny 保护」的当前文件路径（change add-vault-permission-policy-dec12）：
+   *  与 `lastChip.path` 相等时 chip 显示「未注入」。判定在后端（`harness_path_denied` 与发送闸共用
+   *  `policy::rel_denied`），前端只缓存结果、不匹配路径。 */
+  let chipDeniedPath: string | null = null;
+  let chipDeniedSeq = 0;
   /** 当前逻辑会话的首条用户消息原文（会话名回落口径：截断约 20 字上屏；null = 未发消息，
    *  显示「新会话」）。自动压缩开新逻辑会话后归 null，按同口径重算（design §3）。 */
   let firstUserText: string | null = null;
@@ -6362,15 +6439,45 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
   }
 
+  /** 向后端核对当前 chip 路径是否受策略保护（异步；回包按序号去陈旧）。结果变化时重画 chip。
+   *  命令不可用 / 失败按「未保护」降级——真正的拦截在发送闸，chip 只是呈现。 */
+  function refreshChipProtection(path: string | null): void {
+    const seq = (chipDeniedSeq += 1);
+    if (path === null) {
+      if (chipDeniedPath !== null) {
+        chipDeniedPath = null;
+        applyChip();
+      }
+      return;
+    }
+    const settle = (denied: boolean): void => {
+      if (seq !== chipDeniedSeq) return;
+      const next = denied ? path : null;
+      if (next === chipDeniedPath) return;
+      chipDeniedPath = next;
+      applyChip();
+    };
+    harnessPathDenied(path).then(settle, () => settle(false));
+  }
+
   function applyChip(): void {
     if (lastChip === null || lastChip === "none") {
       chip.textContent = t("D333");
       chip.classList.add("is-none");
+      chip.classList.remove("is-protected");
       // 「无」态没有路径：清掉上一条文件的 hover 提示，否则会挂着一个已不存在的路径（M606）。
       chip.removeAttribute("title");
       return;
     }
     chip.classList.remove("is-none");
+    // 当前文件受权限策略保护：整段上下文（路径与视口行范围）后端都不注入，chip 如实说明。
+    if (chipDeniedPath === lastChip.path) {
+      chip.classList.add("is-protected");
+      chip.textContent = t("D1235");
+      chip.title = t("D1235");
+      return;
+    }
+    chip.classList.remove("is-protected");
     // 可见面折叠中间目录（M606，Alex 2026-10-19 裁决）：文件名恒完整显示、目录只是消歧
     // 辅助；完整 vault 相对路径落 title 承接 hover 消歧。折叠口径的唯一实现是
     // collapseMiddleDirs（本文件只消费，不再算第二份）。
@@ -6404,6 +6511,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const block = assembleHarnessContext(editor, { skipViewport: composerHasCards() });
     lastChip = block ?? "none";
     applyChip();
+    refreshChipProtection(block?.path ?? null);
   }
 
   /** 会话身份看守的拍函数（400ms 定时器驱动）：**引用或路径**变了才重取 chip——重取内
@@ -9360,6 +9468,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const ask =
       tool === "cli_run"
         ? t("D340")
+        : tool === "permissions_update"
+          ? t("D1230")
         : tool === "web_search"
           ? t("D1014")
           : tool === "web_fetch"
@@ -9395,6 +9505,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const cronEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-cron");
     if (cronEl !== null && pending.cronTask !== undefined) {
       renderCronTaskBlock(cronEl, pending.cronTask);
+    }
+    const policyEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-policy");
+    if (policyEl !== null && pending.policyChange !== undefined) {
+      renderPolicyChangeBlock(policyEl, pending.policyChange);
     }
     const webEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-web");
     if (webEl !== null && pending.web !== undefined) {
@@ -9655,6 +9769,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     reason?: DecisionReason | undefined;
     /** 定时任务预览（change add-cron-conversational-registration §6.3；其它工具缺键）。 */
     cronTask?: CronTaskPreview | undefined;
+    /** 策略变更预览（change add-vault-permission-policy-dec12；其它工具缺键）。 */
+    policyChange?: PolicyChangePreview | undefined;
     web?: WebApprovalPayload | undefined;
     /** 会话记忆粒度（change harness-permission-rules-oct23；缺键 = 不渲染该按钮）。 */
     remember?: string | undefined;
@@ -9737,6 +9853,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       cronEl.className = "lumir-hp-approval-cron";
       renderCronTaskBlock(cronEl, request.cronTask);
       el.append(cronEl);
+    }
+    // 策略变更块（change add-vault-permission-policy-dec12 design §5.2）：逐条「变更 + 效果」，
+    // 紧跟判定依据行；下方的用途句即模型自述的 `reason`。没有「本会话不再问」「以后都允许」。
+    if (request.policyChange !== undefined) {
+      const policyEl = document.createElement("div");
+      policyEl.className = "lumir-hp-approval-policy";
+      renderPolicyChangeBlock(policyEl, request.policyChange);
+      el.append(policyEl);
     }
     // 模型自述的用途句（M407 契约 purpose 字段）：有则在命令 / diff 上方显眼位置展示——
     // 信任边界：purpose 只是阅读辅助，命令原文永远完整可见、不被替代或截断。
@@ -9824,6 +9948,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       purpose: request.purpose,
       reason: request.reason,
       cronTask: request.cronTask,
+      policyChange: request.policyChange,
       web: request.web,
       remember: request.remember,
       persistRule: request.persistRule,
@@ -11044,6 +11169,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             reason: parseDecisionReason(event.reason),
             // 定时任务预览（§6.3 契约）：形状不合 / 缺键 = undefined ⇒ 不建要素块。
             cronTask: parseCronTaskPreview(event.cron_task),
+            policyChange: parsePolicyChangePreview(event.policy_change),
             web: parseWebApprovalPreview(event.web),
             // 两枚次级动作（change harness-permission-rules-oct23）：与事件 / 快照入口同一份
             // 宽容解析（缺键 / 非字符串 = 不渲染该按钮——D3 翻转后的缺键语义）。
@@ -11780,6 +11906,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         reason: parseDecisionReason(pending.reason),
         // 定时任务预览（§6.3）：与事件入口同一份解析（快照缺键 = 旧载荷，不建块）。
         cronTask: parseCronTaskPreview(pending.cron_task),
+        policyChange: parsePolicyChangePreview(pending.policy_change),
         web: parseWebApprovalPreview(pending.web),
         // 两枚次级动作（change harness-permission-rules-oct23）：与事件入口同一份宽容解析
         // （快照缺键 = 不渲染按钮——D3 翻转后的缺键语义，危险卡因此不会被复活死按钮）。
@@ -12232,6 +12359,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const block = assembleHarnessContext(editor, { skipViewport: hasCards });
     lastChip = block ?? "none";
     applyChip();
+    refreshChipProtection(block?.path ?? null);
     if (steerMode) {
       // 视图世代 / vault / 草稿归属在**发出时**定格（与普通发送同一条纪律）。
       const steerViewGeneration = viewGeneration;

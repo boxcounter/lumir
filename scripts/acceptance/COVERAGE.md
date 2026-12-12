@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：374
-- 验收项（不同 item 编号）：314
-- 分档：core 39 / full 318 / bundle 5 / evidence 12（full 批 = 全部 374 个，含其余各档）
+- 场景：378
+- 验收项（不同 item 编号）：317
+- 分档：core 39 / full 322 / bundle 5 / evidence 12（full 批 = 全部 378 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -201,7 +201,7 @@
 | 218 | `218-harness-bubble-and-scrollbar` | harness 用户气泡与代码块滚动条（M628）：三主题下消息与代码块同屏上屏、切主题不丢内容、截图证据 | full |
 | 219 | `219-image-file-preview` | 左栏点开图片文件 → 内容区图片标签（M629）：查看面 / 双击放大 / ⌘S 无写入 / 重启恢复 / PDF 仍是 D25 | full |
 | 220 | `220-sidebar-resize-hide-root-create` | 左栏拖宽 / ⌘B 收起 / vault 根右键新建（M631）：拖宽重启保持、收起不跨启动且焦点回到文档、根右键建文件自动打开与建目录不展开 | full |
-| 222 | `222-image-quote-to-chat`<br>`222g-editor-image-click-lightbox-dec12` | 图片摘录到对话：悬停引用钮 / 跨图选区 / 一次 ⌘Z / svg 栅格化引用<br>编辑器图片：单击放大 / ⌃⌥⇧-点击不放大 / 双击进入源码区间 / 关闭后焦点回编辑器 | full<br>full |
+| 222 | `222-image-quote-to-chat`<br>`222g-editor-image-click-lightbox-dec12`<br>`222h-editor-image-reveal-cmd-enter-dec12` | 图片摘录到对话：悬停引用钮 / 跨图选区 / 一次 ⌘Z / svg 栅格化引用<br>编辑器图片：单击放大 / ⌃⌥⇧-点击不放大 / 双击进入源码区间 / 关闭后焦点回编辑器<br>编辑器图片：光标进入引用时原文与图片并显 / ⌘⏎ 打开大图 / 关闭后焦点与光标不变 | full<br>full<br>full |
 | 223 | `223-harness-block-fullscreen` | harness 面板里的代码块与表格全屏：hover 钮打开遮罩、内容只含该块、Esc 退出、焦点回到面板 | full |
 | 224 | `224-harness-scroll-lock` | harness 流式输出期间的跟随滚动与回到底部（M644）：上滚后视口不被拽回、浮钮浮现/保持/退场 | core |
 | 225 | `225-app-splash-screen` | 启动态：大 vault 冷启的首帧 / 撤下读数，与未打开终态的撤下原因 | full |
@@ -328,6 +328,9 @@
 | 915 | `915-harness-anthropic-wire-stub` | anthropic_messages 方言端到端（本地桩端点）：思考块 + 并行工具往返、stop_reason 与 cache usage 留存、cache_control 被拒时的用户文案点名 prompt_cache | full |
 | 916 | `916-harness-cli-run-stop` | cli_run 停止即时性：长命令在途点停止立即终止整个进程组、回合快速收口、工具行读命令 | full |
 | 920 | `920-image-quote-jpeg` | 引用 JPEG 图片：.jpg 原样入库 + 卡片真实宽高 + 留存引用无 base64 | full |
+| 930 | `930-vault-policy-deny-read-dec12` | vault 权限策略 · deny 目录后读取被拦、列表与搜索不出现、无内容泄露（change add-vault-permission-policy-dec12 task 5.1，mock provider） | full |
+| 931 | `931-vault-policy-update-dec12` | vault 权限策略 · 经对话新增 deny：批准卡要素齐全 → 采纳后文件改变 → 下一次读取被拦（change add-vault-permission-policy-dec12 task 5.2，mock provider） | full |
+| 932 | `932-vault-policy-invalid-fail-closed-dec12` | vault 权限策略 · 策略文件非法时拒绝发起新回合（错误行点名文件与第一处错误），改正后下一次发送恢复（change add-vault-permission-policy-dec12 task 1.3，mock provider） | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

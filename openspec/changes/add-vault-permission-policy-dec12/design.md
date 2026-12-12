@@ -40,28 +40,30 @@ ADR 0011 的改动面横跨 harness、harness-subagents、cron、settings、keym
 
 - 模式相对 vault 根，`/` 分隔：`*` 匹配段内任意字符，`**` 跨段；以 `/` 结尾或不含通配且指向目录的条目覆盖整个子树。
 - 匹配对象是 canonicalize 之后的 vault 相对路径，大小写不敏感（APFS 默认大小写折叠，`src-tauri/src/fs_io.rs:1006-1012` 已按此处理写侧）。符号链接按解析后的目标判定：vault 内一个链接指向 deny 路径，同样不可读。
-- 判定入口只有一个函数（`policy::is_denied(root, canonical_rel)`）。所有调用点都经它，MUST NOT 各自实现匹配。
+- 匹配语义只有一个实现（`policy::Policy::matches(rel, is_dir)`）。所有调用点都经它，MUST NOT 各自实现匹配；路径折回 vault 相对串（canonicalize、符号链接、大小写、尚不存在的目标）只在 `policy::path_denied` / `rel_denied` / `entry_denied` 三个汇聚函数里做一次，调用点只选其一。
 
 ## 3. deny 的接入点
 
 | 通道 | 接入方式 | 依据 |
 |---|---|---|
-| `vault_read` / `vault_patch`（含批准预览读全文） | `resolve_in_vault` canonicalize 之后、返回之前判 deny；命中返回 `fs_not_found`，文案与真不存在一致 | `src-tauri/src/fs_io.rs:889-934`；`tools.rs:600-604` |
-| `vault_create` / `vault_move` 目的地 | `resolve_new_in_vault` 同样判 deny；命中返回 `policy_denied_path`（「该路径受权限策略保护」），不区分目标是否已存在。deny 模式本身不保密（agent 可读策略文件），要保密的是 deny 区域里具体文件的存在与内容 | `fs_io.rs:1062` |
-| `vault_move` 源、`vault_delete` | 经 `resolve_in_vault`，同第一行 | — |
-| `vault_list` / `vault_search` | 在 `scan_workspace` 结果上过滤 deny 路径（目录命中则整棵子树不出现） | `tools.rs:909`、`:1041` |
-| AGENTS 三层中 vault 内的两层 | `read_agents_md` 前判 deny，命中按不存在（`exists:false`） | `context.rs:217-257`、`:326-331` |
-| skill 索引与 `skill_load` | vault skill 根下命中 deny 的 skill 不进索引；`skill_load` 改为 canonicalize + 根内判定 + deny 判定 | `context.rs:258-290`、`:427-436`；`tools.rs:1296-1336` |
-| 子代理定义 | `<vault>/.lumir/agents/**` 命中 deny 的定义不进清单，执行期 `body()` 重读前再判一次 | `agents.rs:150-196`、`:388-422` |
-| 图片语义命名 | 后端收到命名请求时，若来源文件命中 deny 则返回 `skipped`，不发模型请求 | `src-tauri/src/commands.rs:1041-1066`、`src-tauri/src/attachment_naming.rs:248-275` |
-| 编辑器上下文 | 当前 TAB 文件命中 deny 时，整段上下文（路径与视口行范围）都不注入，chip 显示「当前文件受权限策略保护，未注入」 | `src-tauri/src/harness/turn.rs:104-129` |
+| `vault_read` / `vault_patch`（含批准预览读全文） | 经 `fs_io::resolve_in_vault_for_agent`（agent 专用闸）。**先判词法 / 折平路径，再解析，再判真身**：① 解析之前，路径任一前缀命中 deny（含穿过 deny 文件的 `finance/q3.md/x`、穿过 deny 区里外链符号链接的 `finance/ext/x`）即返回 `fs_not_found`——真实解析会对这些形态报 ENOTDIR / 逃逸，错误码与「不存在」不同，等于按错误码枚举 deny 区里的文件名；② `resolve_in_vault` 之后对 canonicalize 的真身再判一次（符号链接、大小写）。命中一律返回 `fs_not_found`，与真不存在共用同一个构造函数（`fs_io::fs_not_found`），错误码、文案模板、参数键逐字节同形 | `src-tauri/src/fs_io.rs`（`resolve_in_vault_for_agent`）；`tools.rs`（`approval_preview` 与各工具入口） |
+| `vault_create` / `vault_move` 目的地 | 经 `fs_io::gate_new_for_agent`：目标可能还不存在，已存在的前缀按 canonical 真身、其余段按词法拼接后判 deny；命中返回 `policy_denied_path`（「该路径受权限策略保护」），不区分目标是否已存在，且**在任何副作用之前**判定（`vault_create` 会自动补建父目录，闸放在补建之后就会在 deny 区域里建出目录）。deny 模式本身不保密（agent 可读策略文件），要保密的是 deny 区域里具体文件的存在与内容。`vault_move` 的目的地是一条新路径（已存在即 `fs_already_exists`），没有子树可检；移入后才被 deny 覆盖的条目照常允许（那只会让更多内容对 agent 不可见） | `src-tauri/src/fs_io.rs`（`gate_new_for_agent`） |
+| `vault_move` 源、`vault_delete` | 先经 `resolve_in_vault_for_agent`（同第一行），再经 `fs_io::gate_subtree_for_agent`：目标是目录且**子树里有任一条目当前命中 deny** 时返回 `policy_denied_path`，不区分是哪一条。理由：deny 是按路径锚定的模式（`a/finance/`、`finance/q3.md`、`**/secret/`），移动祖先目录会把受保护内容搬出模式的锚点（`a` → `b` 之后 `b/finance/s.md` 不再被 `a/finance/` 覆盖，agent 随后即可读到，`full_access` / `vault_write` 档下移动不问人，批准卡也只显示 `a → b`）；删除祖先目录会把 agent 看不见的内容一并移入废纸篓。子树遍历不跟随符号链接目录，条目逐个经同一个 `entry_denied`（词法 + 符号链接真身）；读不出目录或策略一律按「有」处理。没有任何 deny 模式时不遍历。批准预览同样先判（不让人批准一件注定被拒的事） | `src-tauri/src/fs_io.rs`（`gate_subtree_for_agent`）；`src-tauri/src/policy.rs`（`subtree_has_denied`） |
+| `vault_list` / `vault_search` | 在 `scan_workspace` 结果上过滤 deny 路径（目录命中则整棵子树不出现；符号链接条目按真身判） | `tools.rs`（`DenyFilter`） |
+| AGENTS 三层中 vault 内的两层 | `read_vault_agents_md` 读前判 deny，命中按不存在（`exists:false`） | `context.rs` |
+| skill 索引与 `skill_load` | vault skill 根下命中 deny 的 skill 不进索引；`skill_load` 改为 canonicalize + 根内判定 + deny 判定 | `context.rs`（`discover_skills`）；`tools.rs`（`load_skill_file`） |
+| 子代理定义 | `<vault>/.lumir/agents/**` 命中 deny 的定义不进清单，执行期 `body()` 重读前再判一次 | `agents.rs` |
+| 图片语义命名 | `attachment_naming::run_with_client` 入口判来源文件（笔记路径或图片路径）命中 deny 则返回 `skipped`，不发模型请求 | `src-tauri/src/attachment_naming.rs` |
+| 编辑器上下文 | `send_preflight`（`harness_send` / `harness_steer` 共用）判当前文件命中 deny 时，整段上下文（路径与视口行范围）都不注入；输入区上方 chip 经 `harness_path_denied`（同一判据）显示「当前文件受权限策略保护，未注入」 | `src-tauri/src/harness.rs` |
+
+**为什么闸不放进 `resolve_in_vault` / `resolve_new_in_vault` 本身**：这两个函数同时被用户自己的文件操作调用（编辑器打开 / 保存、文件树重命名 / 删除 / 新建等二十余处，`fs_io.rs`、`commands.rs`）。把 deny 判在它们里面，用户自己也打不开 deny 文件——而 deny 约束的是 **agent**（ADR 0011 不变量 1：「agent 的任何工具、任何子进程」），不是用户。因此 `resolve_in_vault` 保持不判 deny，harness 工具一律经 `fs_io` 里的 agent 专用闸（`resolve_in_vault_for_agent` / `gate_new_for_agent` / `gate_subtree_for_agent` / `gate_policy_file_for_agent`）；匹配语义仍只有 `policy::Policy::matches` 一处。
 
 - 用户 vault 外的 `~/.agents/AGENTS.md`、user-wide skill、`<config_dir>/agents/**` 不在 deny 的作用范围内（deny 只描述 vault 内路径）。
 - 摘录卡片：用户在 deny 文件里选中文字并显式摘录到对话，照常进入消息。这是用户本人的策展动作，不属于「agent 读取」。
 
 ## 4. 策略文件自保护
 
-- 七件 vault 写类工具以 `.lumir/permissions.json` 为目标或目的地时返回 `policy_file_protected`，文案提示「请用 permissions_update 提出变更」。读不受限，agent 可以 `vault_read` 它来回答「你能访问哪些地方」。
+- 四件 vault 写类工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）以 `.lumir/permissions.json` 为目标或目的地时，经 `fs_io::gate_policy_file_for_agent` 返回 `policy_file_protected`，文案提示「请用 permissions_update 提出变更」。判定按 canonical 有效路径、大小写不敏感，因此指向它的符号链接、`.LUMIR/Permissions.json` 这类变体都命中；目标是它所在的 `.lumir` 目录时同样拒绝（移动或删除目录等于移动或删除策略文件）。读不受限，agent 可以 `vault_read` 它来回答「你能访问哪些地方」。
 - `cli_run` 对它的写保护在第 2 环由沙箱提供。本环期间，被分类为写且目标在 vault 内的 `cli_run` 已由既有重定向层改道 vault 工具（`openspec/specs/harness/spec.md`「cli_run 命令分类与 vault 写重定向」），分类不出写目标的脚本仍可能写到它，作为本环的已知缺口写进 Non-goals 的「隐私保证在第 2 环合入后成立」。
 
 ## 5. `permissions_update` 工具
@@ -93,6 +95,6 @@ ADR 0011 的改动面横跨 harness、harness-subagents、cron、settings、keym
 
 ## 6. 验证
 
-- 单测：`policy::is_denied` 的匹配表（通配、子树、大小写变体、符号链接指向 deny 目标）；每个接入点一条「deny 命中 → 与不存在同形态」的用例；`vault_list` / `vault_search` 结果过滤；四处裸读；策略文件非法的 fail-closed；`permissions_update` 的校验、并发写冲突与原子写。
+- 单测：`policy::Policy::matches` 的匹配表（通配、子树、大小写变体、符号链接指向 deny 目标）；每个接入点一条「deny 命中 → 与不存在同形态」的用例；`vault_list` / `vault_search` 结果过滤；四处裸读；策略文件非法的 fail-closed；`permissions_update` 的校验、并发写冲突与原子写。
 - 真机验收场景（合成 vault `/tmp/lumir-m102-acceptance`）：deny 一个目录后让模型读其中文件，回送不存在、面板无内容泄露；经对话请求新增 deny，批准卡出现且要素齐全，采纳后文件内容改变、下一次读取即被拦。
 - 回扫既有验收场景：本环不改既有闸语义（只新增），预计无过期期望；仍逐条核对 `vault_list` / `vault_search` 相关场景的结果数断言。

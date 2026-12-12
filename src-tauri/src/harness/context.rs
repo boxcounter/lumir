@@ -229,7 +229,7 @@ fn assemble_with_identity(
         );
     }
     let vault_agents_path = vault_root.join("AGENTS.md");
-    let vault_agents = read_agents_md(&vault_agents_path);
+    let vault_agents = read_vault_agents_md(vault_root, &vault_agents_path);
     manifest.push(AssemblySource::file(
         "agents_vault_root",
         vault_agents_path,
@@ -242,7 +242,7 @@ fn assemble_with_identity(
     // 排 vault 根 AGENTS.md 之后注入——「后位为准」的覆盖语义由位置 + 标题共同表达，系统不解析
     // 两层内容（不引入 merge）。
     let vault_local_path = vault_root.join("AGENTS.local.md");
-    let vault_local = read_agents_md(&vault_local_path);
+    let vault_local = read_vault_agents_md(vault_root, &vault_local_path);
     manifest.push(AssemblySource::file(
         "agents_vault_root_local",
         vault_local_path,
@@ -325,6 +325,20 @@ fn home_dir() -> PathBuf {
 /// 读 AGENTS.md：不存在 / 非文件 / 读失败 ⇒ None（静默跳过是 spec 口径，不是缺陷）。
 fn read_agents_md(path: &Path) -> Option<String> {
     if !path.is_file() {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
+/// vault 内的 AGENTS 层（`AGENTS.md` / `AGENTS.local.md`）：命中 deny 按不存在处理（change
+/// add-vault-permission-policy-dec12 design §3；装配清单因此记 `exists:false`）。user-wide 层在
+/// vault 之外，不经本函数、不受 deny 约束。
+fn read_vault_agents_md(vault_root: &Path, path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let canon = path.canonicalize().ok()?;
+    if crate::policy::path_denied_if_inside(vault_root, &canon) {
         return None;
     }
     fs::read_to_string(path).ok()
@@ -448,6 +462,14 @@ pub fn discover_skills(vault_root: &Path) -> Vec<SkillEntry> {
             };
             let skill_md = dir.join("SKILL.md");
             if !skill_md.is_file() {
+                continue;
+            }
+            // deny 命中的 skill 不进索引、元数据也不读（design §3）；符号链接按真身判，
+            // user-wide 根在 vault 之外，只有真身落进 vault 内 deny 区时才命中。
+            let Ok(canon_md) = skill_md.canonicalize() else {
+                continue;
+            };
+            if crate::policy::path_denied_if_inside(vault_root, &canon_md) {
                 continue;
             }
             let (description, invocation) = fs::read_to_string(&skill_md)
@@ -1299,6 +1321,145 @@ mod tests {
         assert!(
             system.contains("- invalid: invalid [调用元数据非法]"),
             "{system}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod deny_tests {
+    //! vault 权限策略对提示词装配与 skill 索引的 deny（change add-vault-permission-policy-dec12
+    //! tasks 2.4 / 2.5；design §3 的「AGENTS 三层」「skill 索引」两行）。
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lumir-ctx-deny-{tag}-{}-{:016x}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn set_deny(vault: &Path, deny: &str) {
+        fs::create_dir_all(vault.join(".lumir")).unwrap();
+        fs::write(
+            vault.join(".lumir/permissions.json"),
+            format!(r#"{{"deny": {deny}}}"#),
+        )
+        .unwrap();
+    }
+
+    fn manifest_exists(assembled: &AssembledSystem, source: &str) -> bool {
+        assembled
+            .manifest
+            .iter()
+            .find(|entry| entry.source == source)
+            .unwrap_or_else(|| panic!("装配清单缺 {source}"))
+            .exists
+    }
+
+    /// vault 内两层 AGENTS 命中 deny：系统上下文不含内容，装配清单该层 exists:false；
+    /// user-wide 层（vault 之外）不受影响。
+    #[test]
+    fn denied_agents_layers_are_treated_as_absent() {
+        let _lock = crate::test_support::xdg_test_lock();
+        let home = tmp("home-agents");
+        let vault = tmp("vault-agents");
+        _lock.set_home(&home);
+        fs::create_dir_all(home.join(".agents")).unwrap();
+        fs::write(home.join(".agents/AGENTS.md"), "USER-WIDE-RULES").unwrap();
+        fs::write(vault.join("AGENTS.md"), "VAULT-ROOT-RULES").unwrap();
+        fs::write(vault.join("AGENTS.local.md"), "VAULT-LOCAL-RULES").unwrap();
+
+        // 对照：无策略文件时三层都在。
+        let open = assemble_system(&vault);
+        assert!(open.text.contains("VAULT-ROOT-RULES") && open.text.contains("VAULT-LOCAL-RULES"));
+        assert!(manifest_exists(&open, "agents_vault_root"));
+        assert!(manifest_exists(&open, "agents_vault_root_local"));
+
+        set_deny(&vault, r#"["AGENTS.local.md"]"#);
+        let local_denied = assemble_system(&vault);
+        assert!(
+            !local_denied.text.contains("VAULT-LOCAL-RULES"),
+            "{}",
+            local_denied.text
+        );
+        assert!(local_denied.text.contains("VAULT-ROOT-RULES"));
+        assert!(!manifest_exists(&local_denied, "agents_vault_root_local"));
+        assert!(manifest_exists(&local_denied, "agents_vault_root"));
+
+        set_deny(&vault, r#"["AGENTS.md", "agents.local.md"]"#);
+        let both = assemble_system(&vault);
+        assert!(!both.text.contains("VAULT-ROOT-RULES"));
+        assert!(!both.text.contains("VAULT-LOCAL-RULES"), "大小写不敏感");
+        assert!(!manifest_exists(&both, "agents_vault_root"));
+        assert!(!manifest_exists(&both, "agents_vault_root_local"));
+        assert!(
+            both.text.contains("USER-WIDE-RULES"),
+            "user-wide 层不在 deny 作用范围"
+        );
+        assert!(manifest_exists(&both, "agents_user_wide"));
+    }
+
+    /// 命中 deny 的 vault skill 不进索引（名字与描述都不出现），也不进 discover 结果；
+    /// 同名的 user-wide skill 与未命中的 vault skill 不受影响。
+    #[test]
+    fn denied_vault_skills_are_not_indexed() {
+        let _lock = crate::test_support::xdg_test_lock();
+        let home = tmp("home-skills");
+        let vault = tmp("vault-skills");
+        _lock.set_home(&home);
+        for (root, name, description) in [
+            (&vault, "open-skill", "公开技能"),
+            (&vault, "private-skill", "私密技能说明"),
+            (&home, "user-skill", "用户级技能"),
+        ] {
+            let dir = root.join(".agents/skills").join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\ndescription: {description}\n---\nbody"),
+            )
+            .unwrap();
+        }
+        // 对照：无 deny 时三条都在。
+        assert_eq!(discover_skills(&vault).len(), 3);
+
+        set_deny(&vault, r#"[".agents/skills/private-skill/"]"#);
+        let names: Vec<String> = discover_skills(&vault)
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names, vec!["open-skill", "user-skill"], "{names:?}");
+        let system = assemble_system(&vault).text;
+        assert!(
+            !system.contains("private-skill") && !system.contains("私密技能说明"),
+            "{system}"
+        );
+        assert!(system.contains("- open-skill: 公开技能"), "{system}");
+
+        // 符号链接：vault skill 指向 deny 区里的真身，同样不进索引。
+        fs::create_dir_all(vault.join("vault-private/linked-skill")).unwrap();
+        fs::write(
+            vault.join("vault-private/linked-skill/SKILL.md"),
+            "---\ndescription: 链接技能\n---\nbody",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            vault.join("vault-private/linked-skill"),
+            vault.join(".agents/skills/linked-skill"),
+        )
+        .unwrap();
+        assert!(discover_skills(&vault)
+            .iter()
+            .any(|s| s.name == "linked-skill"));
+        set_deny(&vault, r#"["vault-private/"]"#);
+        assert!(
+            !discover_skills(&vault)
+                .iter()
+                .any(|s| s.name == "linked-skill"),
+            "按真身判 deny"
         );
     }
 }

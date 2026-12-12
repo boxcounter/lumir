@@ -62,6 +62,8 @@ steps:
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"tool_names":\[("[^"]*"(,"[^"]*")*)?\]/' }
       - label: 暴露面只在请求侧（llm_response 行不带 tool_names，无第二份真源）
         file: { path: "env:harness/sessions/*/*.jsonl", count: { pattern: '/"kind":"llm_response".*"tool_names"/', exact: 0 } }
+      - label: 交互发送路径含策略工具 permissions_update（change add-vault-permission-policy-dec12 task 4.5；与子运行缺席配对）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: '/"tool_names":\[[^\]]*"permissions_update"/' }
 
   - name: 子运行审计流水：暴露面是定义白名单，task 恒缺席
     expect:
@@ -71,6 +73,8 @@ steps:
         file: { path: "env:harness/subruns/*/*.jsonl", has: '/"tool_names":\[[^\]]*"vault_search"/' }
       - label: 深度 1 层不暴露 task（tool_names 里 task 恒缺席）
         file: { path: "env:harness/subruns/*/*.jsonl", count: { pattern: '/"tool_names":\[[^\]]*"task"/', exact: 0 } }
+      - label: 子运行不暴露策略工具（permissions_update 恒缺席；正向对照是上面的 vault_search 在场）
+        file: { path: "env:harness/subruns/*/*.jsonl", count: { pattern: '/"tool_names":\[[^\]]*"permissions_update"/', exact: 0 } }
       - shot: 01-暴露面
 ---
 

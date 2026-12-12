@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我提出把 finance 目录设为不可读。",
+      "tool_calls": [
+        {
+          "id": "call_pu_update",
+          "name": "permissions_update",
+          "arguments": "{\"add_deny\":[\"finance/\"],\"reason\":\"POLICYREASON 用户要求不再读取财务目录\"}"
+        }
+      ]
+    },
+    {
+      "text": "策略已改，我再试读一次确认。",
+      "tool_calls": [
+        { "id": "call_pu_read_after", "name": "vault_read", "arguments": "{\"path\":\"finance/q3.md\"}" }
+      ]
+    },
+    {
+      "text": "POLICY 变更已生效：finance 目录读不到了。"
+    }
+  ]
+}
