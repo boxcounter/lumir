@@ -271,26 +271,53 @@ async function caretX(page: Page): Promise<number> {
   return page.locator(".cm-cursor-primary").first().evaluate((el) => el.getBoundingClientRect().left);
 }
 
-test("L5：⌃F / ⌃B 与 ← / → 逐字符走过行首空白（无原子步），光标 x 单调逐格；行首 ⌃D 可见地左移一格且一次撤销复原", async ({ page }) => {
-  test.setTimeout(240_000);
+test("L5：⌃F / ⌃B 与 ← / → 逐字符走过行首空白（无原子步），光标画在 X(j)（assoc = ±1 都对拍）；行首 ⌃D 可见地左移一格且一次撤销复原", async ({ page, browserName }) => {
+  test.setTimeout(300_000);
   await openDoc(page, 1280);
+  // 光标横向取 .cm-cursor-primary 元素矩形的中线（CM 光标 margin-left −0.6px），相对正文左缘；WebKit 的
+  // coordsAtPos 截断误差上限 1.05px（评审 r1-delta P3-a）。
+  const tol = browserName === "webkit" ? 1.05 : 0.5;
+  const caretAt = async () => page.evaluate(() => {
+    const c = document.querySelector(".cm-cursor-primary")!.getBoundingClientRect();
+    const ref = Array.from(document.querySelectorAll<HTMLElement>(".cm-line")).find((el) => (el.textContent ?? "").includes("wsref"))!.getBoundingClientRect().left;
+    return c.left + c.width / 2 - ref;
+  });
   for (const row of ROWS.filter((r) => r.tag.startsWith("r-") && r.c > 0 && /^r-(ul|ol|task|ultab)-d[12]-/.test(r.tag) && (r.c === r.k || /\t/.test(r.lead)))) {
     const from = await lineFromOf(page, row.tag);
+    const B = (await readRows(page, [row.markerTag]))[row.markerTag].markerRight;
+    const u = B / row.bodyUnits;
+    const X = (j: number) => (j <= row.k ? (j * B) / row.k : B + (j - row.k) * u);
+    const colAt: number[] = [0];
+    for (const ch of row.lead) colAt.push(colAt[colAt.length - 1] + (ch === "\t" ? 4 - (colAt[colAt.length - 1] % 4) : 1));
+    // 每个位置分别以 assoc = −1 / +1 放光标，光标都必须画在该位置的列边界上。
+    for (let i = 0; i <= row.lead.length; i++) {
+      for (const assoc of [-1, 1]) {
+        await page.evaluate(({ p, a }) => {
+          const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+          view.focus();
+          const ES = view.state.selection.constructor;
+          view.dispatch({ selection: ES.create([ES.cursor(p, a)]) });
+        }, { p: from + i, a: assoc });
+        await page.waitForTimeout(25);
+        const x = await caretAt();
+        expect(Math.abs(x - X(colAt[i])), row.tag + " 第 " + i + " 个位置 assoc=" + assoc + "：光标 " + x.toFixed(2) + " vs X(" + colAt[i] + ") = " + X(colAt[i]).toFixed(2)).toBeLessThanOrEqual(tol);
+      }
+    }
     for (const [fwd, back] of [["Control+f", "Control+b"], ["ArrowRight", "ArrowLeft"]] as const) {
       await setHead(page, from);
-      let prevX = await caretX(page);
       for (let i = 1; i <= row.lead.length; i++) {
         await page.keyboard.press(fwd);
         await page.waitForTimeout(30);
         expect(await headPos(page), row.tag + " " + fwd + " 第 " + i + " 次只前进一个字符").toBe(from + i);
-        const x = await caretX(page);
-        expect(x, row.tag + " " + fwd + " 第 " + i + " 次光标右移一格").toBeGreaterThan(prevX + 1);
-        prevX = x;
+        const x = await caretAt();
+        expect(Math.abs(x - X(colAt[i])), row.tag + " " + fwd + " 第 " + i + " 次：光标画在 X(" + colAt[i] + ")").toBeLessThanOrEqual(tol);
       }
       for (let i = row.lead.length - 1; i >= 0; i--) {
         await page.keyboard.press(back);
         await page.waitForTimeout(30);
         expect(await headPos(page), row.tag + " " + back + " 逐字符后退").toBe(from + i);
+        const x = await caretAt();
+        expect(Math.abs(x - X(colAt[i])), row.tag + " " + back + " 后退到第 " + i + " 个位置：光标画在 X(" + colAt[i] + ")").toBeLessThanOrEqual(tol);
       }
     }
   }

@@ -9,7 +9,7 @@
 // POST /__lumir-acceptance-layout/report。报告不含真实 vault 内容；fixture 是合成文本。
 //
 // 可选 `indent`（change show-list-leading-whitespace-dec12，docs/specs/lists.md L1）：目标行是项内段落行时，
-// 按场景给的 k / bodyUnits / markerLine 把行首空白装饰段 `.cm-lp-ws` 的**元素矩形**与 X(j) 逐段对照，并读
+// 按场景给的 k / bodyUnits / markerLine 把行首空白字符两侧间隙 widget `.cm-lp-ws-gap` 的**元素矩形**（列边界）与 X(j) 逐个对照，并读
 // 绘制光标的元素矩形。只用元素矩形、不用 `coordsAtPos`：WKWebView 对文本 run 的 `coordsAtPos` / Range 矩形
 // 做整数截断（探针实测 407 vs 元素矩形 407.17）。判定只算偏差、不改任何状态。
 

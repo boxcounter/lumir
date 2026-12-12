@@ -14,14 +14,14 @@
 
 ## 2. 探针先行（IME）
 
-- [ ] 2.1 **待 Alex 人工**（2026-12-12 Alex 已睡，lead 约早上）：真机 + 真实输入法（系统拼音，及 Alex 日常输入法）在探针构建或实现首版上跑一次带 `editorWitness` 事务序记录的探针：项内段落行 c = k 的正文起点、行首空白内部（第 1 列）、c < k 的 lazy 行各做「首字符 → 删空 → 起点再退格 → 候选提交 → 一次撤销」。记录：候选所在 DOM 节点（是否落进 `cm-lp-ws` 段）、提交前后正文首字符 x 与 advance、事务序。把真实顺序写进 design §3 第 6 条，标明哪些是记录到的、哪些是推断（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。候选带字距若成立，先定处理办法再进 3.x。
+- [ ] 2.1 **待 Alex 人工**（2026-12-12 Alex 已睡，lead 约早上）：真机 + 真实输入法（系统拼音，及 Alex 日常输入法）在探针构建或实现首版上跑一次带 `editorWitness` 事务序记录的探针：项内段落行 c = k 的正文起点、行首空白内部（第 1 列）、c < k 的 lazy 行各做「首字符 → 删空 → 起点再退格 → 候选提交 → 一次撤销」。记录：组合中候选的宽度对同字体自然宽、候选起点对 X(c)（layoutProbe 的 `head_natural_ok` / `head_at_xc` / `composing`）、提交后列映射、事务序。把真实顺序写进 design §3 第 6 条，标明哪些是记录到的、哪些是推断（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。候选带字距若成立，先定处理办法再进 3.x。
   - 现状：原生 IME 无机器通道（README「native WKWebView IME 不可达」），实现未等该探针先行——这是对 REVIEW.md 第 28 条顺序的偏离，理由：本 change 只去掉这些行上的 L6 闸门、不新增组合期逻辑，chromium CDP 真引擎组合（4.3）已证提交字符不进字距段、一次撤销复原。人工现场已备：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/999m-ime-manual-tmp.md`（四个人工窗口：P1 正文起点 / P2 行首空白第 1 列各「键入 shi 不提交 → 空格提交」，组合中与提交后由 layoutProbe 读 `indent_ws_text` / `indent_ws_clean` / `composing`，editorWitness 录事务序），跑法见该文件头。
 
 ## 3. 实现
 
 - [x] 3.1 `src/preview/lists.ts` 的 `listLineRender`：项内段落行（design §2.1）不再返回 `hidden`，改返回 `indent`（行首空白区间）；引用边界（行首越过 `>` 或祖先有 `Blockquote`）保持原 `hidden`。`listHiddenRangeAt` / `listContentStartAt` 不改代码，随之在这些行上不命中。
 - [x] 3.2 k 的计算：对所属项 marker 行调用同一份 `listLineRender` 取 `hidden.to` 的列宽（tab 按 4 列制表位），marker 行无正文时 + 1；不另写 marker 宽度规则。
-- [x] 3.3 `build()`：按 X(j) 产出 `cm-lp-ws` 字距段（同宽空格合并、tab 单独一段）与行装饰 `cm-lp-list-ws`（`--lp-ws-indent = X(c)`）；这些行不挂 `cm-lp-list-line`。实现期修订：tab 改用长度型 `tab-size = X(终点列)`（chromium 不对 tab 施加字距，对照实验 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/``tab-size-experiment.md`；design §3「实现期修订」）。
+- [x] 3.3 `build()`：按 X(j) 产出行首空白装饰（第一版为 `cm-lp-ws` 字距段；评审 r1 后改为字符两侧的 `cm-lp-ws-gap` 间隙 widget，见 8.1）与行装饰 `cm-lp-list-ws`（`--lp-ws-indent = X(c)`）；这些行不挂 `cm-lp-list-line`。实现期修订：tab 改用长度型 `tab-size = X(终点列)`（chromium 不对 tab 施加字距，对照实验 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/``tab-size-experiment.md`；design §3「实现期修订」）。
 - [x] 3.4 测量：同一次 `requestMeasure` 的 read 段里，在 `scrollDOM` 下用隐藏 span 实测空格与 `tab-size:0` tab 的页面自然宽（各 20 个取平均），随字体 / 字号 / 主题变化重测；不用 canvas 值。（tab 已不需要自然宽，见 3.3。）
 - [x] 3.5 `src/preview/theme.ts`：`.cm-line.cm-lp-list-ws { padding-inline-start: calc(var(--lp-quote-inset, 0px) + var(--lp-ws-indent)); text-indent: calc(-1 * var(--lp-ws-indent)) }` （tab 宽由行内样式的 `tab-size` 承担，无单独 CSS 规则）。
 - [x] 3.6 不改 `src/enter-indent.ts`、`src/editor.ts` 命令层与 `src/keys.ts`；若 2.1 要求组合期处理，改动落在 `lists.ts` 的组合冻结路径并回写 design。
@@ -55,6 +55,13 @@
 - [x] 8.5 P3-2 行首空白内部 Enter / Backspace：保留上游行为，写进 lists.md L1 (g) 与 delta，单测钉住实测结果（Backspace：第 2 列一次删 2 个、第 3 列删 1 个、第 1 列不接管；Enter：插空行并重写本行缩进，4 列行第 1 列 → 5 列、k 列行第 1 列 → 3 列）。P3-3 旧 L2 用例名与 quote-list-geometry「隐藏缩进」注释改为新口径（`766ab5ee`）。P3-4 量具 read 段只读、字体同步移到 write 段（`fef518ff`）。
 - [x] 8.6 反向必红（`scripts/visual/mutation-check.sh`，变异前后主包哈希不同、恢复后复原，日志 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/visual-reverse-red-R*.log`）：R1 退回第一版实现（`6e0fc171` 的 lists.ts + theme.ts）⇒ L1 1280 与 L6 均红；R2 indent 改回 \S 口径（含 U+3000）⇒ L1 红；R3 去掉 1/64px 量化 ⇒ L1 红（c = k 偏 0.11–0.16px）；R4 给空白字符加回字距 ⇒ L6（组合候选拉宽）红；R5 tab 跨列不按 4 列制表位算 ⇒ L1 红；R6（webkit-realua）不扣 tab 自然宽 ⇒ L1 红。真机 120w 对第一版实现（`6e0fc171`）跑：`FAIL`、14 条判红（`acceptance-120w-prevtip-reverse-red.log`）。
 - [x] 8.7 复跑：单测 `pass 2803 / fail 0`（`unit-r2-2.log`）；新属性测试两引擎 `15 passed / 1 skipped`（`visual-r2-both-5.log`）；相关 17 个视觉 spec + 新 spec `473 passed / 11 skipped`（`visual-related-r3.log`）；零容差比对与 master 失败集合、69 条像素差读数逐条相同（`visual-stale-check-r2.log` vs `visual-stale-check-master.log`）；真机 120w `PASS 29.8s`（`acceptance-120w-r6.log`，证据 `acceptance/120w-fixed-r2/`，逐行读数 `acceptance/120w-fixed-r2-layout-reports.jsonl`）；14 个回扫场景 `14/14 PASS`（`acceptance-rescan-r2.log`，`acceptance/rescan-r2/`）。前两轮 120w FAIL 归类为**测试 oracle 缺陷**：fixture 新增的 tab 列表与上方任务列表连成同一组（正文列单位数写错）、并把任务续行后的 Enter 变成松散列表续行——加一段隔开后复跑 PASS。
+
+## 9. 评审 r1-delta 收尾（报告 `.local/reviews/show-list-leading-whitespace-dec12-r1-delta.md`，绑 `f3e1e4d7`，clean-with-nits）
+
+- [x] 9.1 P3-a：L5 用例每个行首空白位置分别以 assoc = −1 / +1 放光标、并在 ⌃F / ⌃B / ← / → 每一步对拍 |光标中线 − X(j)| ≤ 0.5px（WebKit 1.05px）；两引擎 `2 passed`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/visual-r3-L5.log`）。反向必红：R7 间隙 widget 的 side 对调 ⇒ L5 红（`visual-reverse-red-R7-chromium.log`）；R8 只改 `WhitespaceGap.coordsAt` 取反侧边（间隙几何不变、光标画错）⇒ L5 红，首条「r-ul-d1-2 第 0 个位置 assoc=-1：光标 2.11 vs X(0) = 0.00」（`visual-reverse-red-R8-chromium.log`、`visual-reverse-red-R8-detail.log`）；恢复后主包哈希复原。
+- [x] 9.2 P3-b：`src/preview/theme.ts`、`scripts/acceptance/driver/layout-probe-driver.mjs` 头注释、本文件 2.1 与 3.3、人工现场文件 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/999m-ime-manual-tmp.md` 里的旧 `.cm-lp-ws` 字距口径改为间隙 widget / `head_*` 读数。
+- [x] 9.3 P3-c（lead 代裁：接受现状）：lists.md L1 (a) 与 delta 补「列中点 ±1px 内落到任一侧都算」的容差。
+- [x] 9.4 范围外：`tests/unit/ime-collapse-settle.test.ts` 负载下偶发红（gate-quick-r2 一次），评审 r1-delta 已归因为既有 flaky（依赖闭包不含 lists.ts / theme.ts；增量解析时间预算），建议另立 finding，不归本 change。
 
 ## 7. 验证
 
