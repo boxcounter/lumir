@@ -76,7 +76,8 @@ const STATE = {
       tool: "cli_run",
       argv: ["python3", "-c", "print('APPROVAL-PROBE-01 ' + 'long-command-argument/' * 12)"],
       purpose: "批准卡用途：运行一条合成命令，检查理由、对象、后果与动作在窄 pane 中是否仍然分层。",
-      reason: { kind: "mode_default", mode: "read_only" },
+      reason: { kind: "tier_ask", cause: "rule", rule: "python3 -c" },
+      // 旧版后端载荷里的次级动作字段：前端 MUST NOT 渲染（change replace-permission-modes-with-review-tiers-dec12）。
       remember: "cli_run:python3",
       persist_rule: "cli_run(python3 *)",
     },
@@ -418,18 +419,12 @@ for (const viewport of VIEWPORTS) {
       await expectElementWithin(harness, approval);
       await expectElementWithin(approval, approve);
       await expectElementWithin(approval, approval.locator('button[data-act="reject"]'));
-      const secondaryActions = approval.locator(".lumir-hp-remember");
-      await expect(secondaryActions).toHaveCount(2);
-      for (let index = 0; index < 2; index += 1) await expectElementWithin(approval, secondaryActions.nth(index));
+      // 次级动作已退役：载荷里带着旧字段也不渲染，批准卡只有采纳 / 拒绝两个决策钮（不以置灰形态残留）。
+      await expect(approval.locator(".lumir-hp-remember, .lumir-hp-approval-remember, [data-act=\"approve-remember\"], [data-act=\"approve-persist\"]")).toHaveCount(0);
+      await expect(approval.locator(".lumir-hp-approval-actions button")).toHaveCount(2);
       if (viewport.name === "narrow") {
         await expectLocalHorizontalScroll(wideTableScroll);
         await expectLocalHorizontalScroll(approval.locator(".lumir-hp-argv"));
-        const lines = await secondaryActions.first().evaluate((el) => {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
-        });
-        expect(lines).toBeGreaterThan(1);
       } else {
         const wideDimensions = await wideTableScroll.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
         expect(wideDimensions.scrollWidth).toBe(wideDimensions.clientWidth);
@@ -451,13 +446,13 @@ for (const kind of ["patch-sub", "delete-note"] as const) {
           id: "approval-patch-sub",
           tool: "vault_patch",
           diff: "--- a/synthetic.md\n+++ b/synthetic.md\n@@ -1 +1 @@\n-old\n+new",
-          reason: { kind: "mode_default", mode: "read_only" },
+          reason: { kind: "user_requested" },
         }
       : {
           id: "approval-delete-note",
           tool: "vault_delete",
           path: "synthetic.md",
-          reason: { kind: "mode_default", mode: "read_only" },
+          reason: { kind: "tier_ask", cause: "delete" },
         };
     await openPanel(page, "light", {
       messages: [],

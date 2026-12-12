@@ -346,7 +346,7 @@ function diagnosticSettingsSnapshot(): SnapshotJson<SettingsSnapshot> {
       approval: { kind: "absent" },
       backend: { kind: "absent" },
       tavily_key: { state: "unset" },
-      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid", origin_deny: [] },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "missing" },
       origins: [],

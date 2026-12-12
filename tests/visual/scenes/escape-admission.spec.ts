@@ -11,8 +11,9 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 //   `installEscapeRouter`、`src/harness-panel.ts` 里挂的 seg / panel 监听、各浮层自己的
 //   keydown 监听，全部照生产路径装配（Tauri 后端用 tauri-stub 打桩）。
 //
-// 判据组（对应设计 §5.1 的五条）：
-//   ① 权限浮层持焦时 ⇧/⌘/⌃/⌥+Escape 各不关层、焦点不动；随后裸 Escape 才收起浮层并回焦 chip；
+// 判据组（对应设计 §5.1 的五条；档位与沙箱浮层 = change replace-permission-modes-with-review-tiers-dec12
+// 取代原权限浮层，项 id 为 review / ask / full 与 strict / permissive / off）：
+//   ① 档位与沙箱浮层持焦时 ⇧/⌘/⌃/⌥+Escape 各不关层、焦点不动；随后裸 Escape 才收起浮层并回焦 chip；
 //   ② 向持焦项派发 `KeyboardEvent{ key:"Escape", isComposing:true }`（以及旧口径 keyCode 229）
 //      不关层、不消费；
 //   ③ 会话浮层的 **seg 监听器**重复 ①②（段在标题栏、不在 panel 子树里，是另一处现场）；
@@ -44,7 +45,7 @@ const VAULT: VaultFixture = {
  *   - `thinking.supported = false` + 一个合法档位 ⇒ effort 读数置灰、hover 提示可打开（④ 的前提）；
  *   - 会话清单非空 ⇒ 会话浮层能真正揭示（③ 的前提；空清单按 O5 不揭示）。
  */
-async function stubHarness(page: Page, opts: { configWrite?: "ok" | "fail" } = {}): Promise<void> {
+async function stubHarness(page: Page, opts: { policyWrite?: "ok" | "fail" } = {}): Promise<void> {
   await page.addInitScript((spec) => {
     const w = window as unknown as Record<string, any>;
     const invoke = w.__TAURI_INTERNALS__.invoke as (cmd: string, args: unknown) => unknown;
@@ -63,10 +64,10 @@ async function stubHarness(page: Page, opts: { configWrite?: "ok" | "fail" } = {
           { session_id: "s1759912345678-k3x9ab", first_user_text: "帮我整理这份笔记", ts: 1759912345 },
         ]);
       }
-      // 写回通道：成功路径与「写回失败回滚」路径都要能造（重建保焦的两条分支）。
-      if (cmd === "config_set_value") {
-        if (spec.configWrite === "fail") throw new Error("config_write_failed");
-        return null;
+      // 写回通道：成功路径与「写回失败回滚」路径都要能造（重建保焦的两条分支）。档位 / 沙箱写回是
+      // 后端直写策略文件的两条命令；失败信封与真后端同形（code + params，经 ERROR_COPY 上屏）。
+      if ((cmd === "harness_set_tier" || cmd === "harness_set_sandbox") && spec.policyWrite === "fail") {
+        throw { code: "policy_write_failed", message: "写入权限策略文件失败：桩", params: { reason: "桩" } };
       }
       return invoke(cmd, args);
     };
@@ -86,7 +87,7 @@ async function openPane(page: Page): Promise<void> {
 const permPop = (page: Page) => page.locator(".lumir-hp-permpop");
 const permChip = (page: Page) => page.locator(".lumir-hp-perm");
 
-/** 展开权限浮层并把焦点落到指定档位项上（真实 DOM 焦点，不是 AX 按下）。 */
+/** 展开档位与沙箱浮层并把焦点落到指定项上（真实 DOM 焦点，不是 AX 按下；只聚焦、不选定，不触发确认框）。 */
 async function focusPermItem(page: Page, id: string): Promise<void> {
   await permChip(page).click();
   await expect(permPop(page)).toBeVisible();
@@ -116,19 +117,19 @@ async function dispatchEscape(
   }, init);
 }
 
-test("权限浮层：修饰键与组合期不关层，裸 Escape 只收浮层并回焦 chip", async ({ page }) => {
+test("档位与沙箱浮层：修饰键与组合期不关层，裸 Escape 只收浮层并回焦 chip", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarness(page);
   await page.goto("/");
   await openPane(page);
-  await focusPermItem(page, "full_access");
+  await focusPermItem(page, "full");
 
   // ① 四个修饰键组合：浮层保持、焦点不动（就地处理器走共享准入）。
   for (const chord of ["Shift+Escape", "Meta+Escape", "Control+Escape", "Alt+Escape"]) {
     await page.keyboard.press(chord);
     await expect(permPop(page), `${chord} 不得关层`).toBeVisible();
     await expect(
-      page.locator('.lumir-hp-permpop-item[data-id="full_access"]'),
+      page.locator('.lumir-hp-permpop-item[data-id="full"]'),
       `${chord} 不得移动焦点`,
     ).toBeFocused();
     await expect(page.locator(".lumir-harness"), `${chord} 不得收面板`).toBeVisible();
@@ -137,7 +138,7 @@ test("权限浮层：修饰键与组合期不关层，裸 Escape 只收浮层并
   // ② 输入法组合期：不关层、不消费（默认行为留给输入法取消组合）。
   expect(await dispatchEscape(page, { isComposing: true }), "组合期不 preventDefault").toBe(false);
   await expect(permPop(page)).toBeVisible();
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="full_access"]')).toBeFocused();
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="full"]')).toBeFocused();
   // 旧引擎口径的 keyCode 229 同样归输入法。
   expect(await dispatchEscape(page, { keyCode: 229 }), "keyCode 229 不 preventDefault").toBe(false);
   await expect(permPop(page)).toBeVisible();
@@ -206,7 +207,7 @@ test("层栈：两层打开时一次只收栈顶；焦点在 body 且无层时�
   await openPane(page);
 
   // 两层：面板 + 权限浮层。第一拍只收浮层。
-  await focusPermItem(page, "vault_write");
+  await focusPermItem(page, "review");
   await page.keyboard.press("Escape");
   await expect(permPop(page)).toBeHidden();
   await expect(page.locator(".lumir-harness")).toBeVisible();
@@ -263,30 +264,100 @@ test("重建保焦：点选一档后重建，焦点仍落在同一语义项（�
   const item = (id: string) => page.locator(`.lumir-hp-permpop-item[data-id="${id}"]`);
   await permChip(page).click();
   await expect(permPop(page)).toBeVisible();
-  await item("full_access").click();
+  await item("ask").click();
   // 重建后：新选中项仍在、且焦点落在它上面（不是 body、不是 chip）。
   // 这一步判的是「重建窗口内焦点不丢」——持焦项被摘除时引擎的焦点修复会把它送回 body
   //（docs/specs/overlay-visibility.md O6 的两个引擎分叉），实现必须先把焦点停到不重建的容器上。
-  await expect(item("full_access")).toHaveAttribute("aria-checked", "true");
-  await expect(item("full_access")).toBeFocused();
+  await expect(item("ask")).toHaveAttribute("aria-checked", "true");
+  await expect(item("ask")).toBeFocused();
   await expect(permPop(page)).toBeVisible();
+  // 沙箱组同理（另一段，另一个语义键）：选「宽松」后焦点落在宽松项上，档位组的勾不动。
+  await item("permissive").click();
+  await expect(item("permissive")).toHaveAttribute("aria-checked", "true");
+  await expect(item("permissive")).toBeFocused();
+  await expect(item("ask")).toHaveAttribute("aria-checked", "true");
 });
 
 test("重建保焦：写回失败回滚后，焦点落在回滚项（不是失败的新项、不是 body）", async ({ page }) => {
   await stubTauri(page, VAULT);
-  await stubHarness(page, { configWrite: "fail" });
+  await stubHarness(page, { policyWrite: "fail" });
   await page.goto("/");
   await openPane(page);
 
   const item = (id: string) => page.locator(`.lumir-hp-permpop-item[data-id="${id}"]`);
   await permChip(page).click();
   await expect(permPop(page)).toBeVisible();
-  // 默认档 vault_write → 点 full_access → 写回失败 → 回滚到 vault_write 并重建。
-  await item("full_access").click();
-  await expect(item("full_access")).toHaveAttribute("aria-checked", "false");
-  await expect(item("vault_write")).toHaveAttribute("aria-checked", "true");
-  await expect(item("vault_write")).toBeFocused();
+  // 默认档 review → 点 ask → 写回失败 → 回滚到 review 并重建。
+  await item("ask").click();
+  await expect(item("ask")).toHaveAttribute("aria-checked", "false");
+  await expect(item("review")).toHaveAttribute("aria-checked", "true");
+  await expect(item("review")).toBeFocused();
   await expect(permPop(page)).toBeVisible();
+  // 错误行可见（人话，不是 code）。
+  await expect(page.locator(".lumir-harness")).toContainText("写入权限策略文件失败");
+});
+
+test("切到完全放开：确认框焦点在「取消」，Enter 后档位与写入都不变，Esc 只收确认框", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.goto("/");
+  await openPane(page);
+
+  const item = (id: string) => page.locator(`.lumir-hp-permpop-item[data-id="${id}"]`);
+  const dialog = page.locator(".ft-confirm-overlay:not([hidden]) .ft-confirm");
+  await permChip(page).click();
+  await item("full").click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("完全放开后，必审命令、提权写入与删除都将直接执行，不经审查也不问你。确定吗？");
+  await expect(dialog.locator(".ft-confirm-cancel")).toBeFocused();
+  // 浮层在确认框打开期间不被「焦点离开」被动关闭。
+  await expect(permPop(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(permPop(page)).toBeVisible();
+  await expect(item("review")).toHaveAttribute("aria-checked", "true");
+  await expect(item("full")).toHaveAttribute("aria-checked", "false");
+  await expect(item("full")).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { __harnessPolicyWrites: unknown[] }).__harnessPolicyWrites)).toEqual([]);
+
+  // Esc 同样只收确认框：浮层保持，档位不变，仍无写入。
+  await item("full").click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(permPop(page)).toBeVisible();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __harnessPolicyWrites: unknown[] }).__harnessPolicyWrites)).toEqual([]);
+});
+
+test("选择档位后 Escape 只收浮层：确认「完全放开」后浮层按新档重建，Escape 只收浮层并回焦 chip", async ({ page }) => {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.goto("/");
+  await openPane(page);
+  const before = await page.locator('.editor-pane:not(:has(.lumir-harness)) .cm-content').innerText();
+
+  const item = (id: string) => page.locator(`.lumir-hp-permpop-item[data-id="${id}"]`);
+  await permChip(page).click();
+  await item("full").click();
+  const dialog = page.locator(".ft-confirm-overlay:not([hidden]) .ft-confirm");
+  await expect(dialog).toBeVisible();
+  await dialog.locator(".ft-confirm-ok").click();
+  await expect(dialog).toBeHidden();
+  // 浮层保持打开并按新档重建；焦点在新选中的那一项上。
+  await expect(permPop(page)).toBeVisible();
+  await expect(item("full")).toHaveAttribute("aria-checked", "true");
+  await expect(item("full")).toBeFocused();
+  await expect(permChip(page).locator(".lumir-hp-perm-name")).toHaveText("放开");
+  expect(await page.evaluate(() => (window as unknown as { __harnessPolicyWrites: unknown[] }).__harnessPolicyWrites)).toEqual([
+    { cmd: "harness_set_tier", tier: "full" },
+  ]);
+
+  await page.keyboard.press("Escape");
+  await expect(permPop(page)).toBeHidden();
+  await expect(permChip(page)).toBeFocused();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  expect(await page.locator('.editor-pane:not(:has(.lumir-harness)) .cm-content').innerText()).toBe(before);
 });
 
 test("同一条路由：已被上游消费的 Escape 不关层（组件就地处理器与 harness 面板同口径）", async ({ page }) => {
@@ -326,11 +397,11 @@ test("同一条路由：已被上游消费的 Escape 不关层（组件就地处
   await expect(page.locator('.editor-pane:not(:has(.lumir-harness)) .cm-content')).toBeFocused();
   await page.keyboard.press("Meta+Shift+A");
   await expect(page.locator(".lumir-harness")).toBeVisible();
-  await focusPermItem(page, "full_access");
+  await focusPermItem(page, "full");
   await consumeNextKeydown();
   await page.keyboard.press("Escape");
   await expect(permPop(page), "已消费的 Escape 不得关浮层").toBeVisible();
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="full_access"]')).toBeFocused();
+  await expect(page.locator('.lumir-hp-permpop-item[data-id="full"]')).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(permPop(page)).toBeHidden();
   await expect(permChip(page)).toBeFocused();
@@ -489,12 +560,12 @@ test("键位面板：已消费的 Escape 不跑级联（面板栈顶 / 后开 ho
 // 三个焦点位置：权限浮层持焦、composer 无浮层、候选（Skill）打开时焦点在 composer。真实监听链。
 // ---------------------------------------------------------------------------
 
-test("⌃G：权限浮层持焦时只收浮层、回焦 chip；带修饰键与组合期不关层", async ({ page }) => {
+test("⌃G：档位与沙箱浮层持焦时只收浮层、回焦 chip；带修饰键与组合期不关层", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarness(page);
   await page.goto("/");
   await openPane(page);
-  await focusPermItem(page, "full_access");
+  await focusPermItem(page, "full");
 
   for (const chord of ["Shift+Control+g", "Meta+Control+g", "Alt+Control+g"]) {
     await page.keyboard.press(chord);
@@ -552,25 +623,29 @@ test("⌃G：Skill 候选打开时先关候选，面板与 composer 文本不变
   await expect(page.locator(".lumir-hp-composer .cm-content")).toContainText("/s");
 });
 
-test("重建保焦 × 键盘游标：真实点选一档后重建，再按 ↓ / ↑ 从该项继续移动（焦点即游标）", async ({ page }) => {
+test("重建保焦 × 键盘游标：真实点选一项后重建，再按 ↓ / ↑ 从该项继续移动（焦点即游标，跨「审批」「沙箱」两组连续）", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarness(page);
   await page.goto("/");
   await openPane(page);
+  const focused = (id: string) => expect(page.locator(`.lumir-hp-permpop-item[data-id="${id}"]`)).toBeFocused();
   await permChip(page).click();
   await expect(permPop(page)).toBeVisible();
-  // 打开即持焦于当前档（vault_write，三档里居中）
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="vault_write"]')).toBeFocused();
-  // 真实点击「只读」：选定后浮层重建，焦点留在同一语义项（只读）
-  await page.locator('.lumir-hp-permpop-item[data-id="read_only"]').click();
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="read_only"]')).toBeFocused();
+  // 打开即持焦于当前档位（review，审批组第一项）
+  await focused("review");
+  // 真实点击「逐个问我」：选定后浮层重建，焦点留在同一语义项
+  await page.locator('.lumir-hp-permpop-item[data-id="ask"]').click();
+  await focused("ask");
   await expect(permPop(page)).toBeVisible();
   await page.keyboard.press("ArrowDown");
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="vault_write"]')).toBeFocused();
+  await focused("full");
+  // 跨组：审批组末项之后是沙箱组首项（游标不在组边界断开）。
   await page.keyboard.press("Control+n");
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="full_access"]')).toBeFocused();
+  await focused("strict");
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press("ArrowDown");
+  await focused("off");
   await page.keyboard.press("Control+n");
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="full_access"]'), "到端钳制").toBeFocused();
+  await focused("off"); // 到端钳制
   await page.keyboard.press("Control+p");
-  await expect(page.locator('.lumir-hp-permpop-item[data-id="vault_write"]')).toBeFocused();
+  await focused("permissive");
 });
