@@ -1,0 +1,54 @@
+# Design: add-image-reveal-and-cmd-enter-dec12
+
+探针读数全文：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/add-image-reveal-and-cmd-enter-dec12/probe.md`（chromium 与真机同款 UA 的 WebKit 各跑一遍，读数 JSON 同目录）。
+
+## 1. 探针结论（决定方案的读数）
+
+- **`↑` / `↓` 只停在引用两端**：独占一段、紧贴段落、行中、`![[…]]` 四种形态，两引擎都只落在引用起点或终点，从不落进内部。严格重叠口径下两端不显露，所以纵向移动不会让图片行跳动。
+- **并显的排版**：临时补丁（显露时不替换，改在引用末尾挂同一个 widget）下，原文单独占一行（top 276–294），图片排到下一行（top 305），宽 672px 与渲染态相同，行高 100 → 125（+25px，一行字）。行中形态行高不变（图片本就独占一个视觉行）。
+- **套在链接里的图片**：单击弹链接菜单、`⌘`-点击打开链接，从不开大图（链接跟随在编辑器捕获段 mousedown 先判到外层链接，抬起时吞掉 click）。光标进入这种链接时整条链接显露、图片整张消失（链接分支在显露时 `return false`，不再访问图片子节点）。备忘 2「单击这张图会打开大图」的假设被推翻，Alex 据此裁「外层链接优先」。
+
+## 2. 显露判据：严格重叠，与链接同一份
+
+取 `touchesSource`（`src/preview/reveal-gate.ts`，M259 按压快照 + 选区形状裁剪）。不取强调范围的「含端点」：强调范围含端点是因为两端紧邻的都是隐藏定界符、caret 无处可放；图片引用的两端外侧是可见正文或行首 / 行尾，且探针证实纵向移动恰好停在两端，含端点会让每次 `↑` / `↓` 经过都跳一下。
+
+## 3. 并显的实现：同一个 widget 换挂载方式
+
+- 既有的四个构造（`buildStandardImage` 的三个出口、嵌入分支的 `ImageWidget`、无解析器的 `buildWikiEmbedWidget`）不动，仍然产出 `Decoration.replace`（替换装饰责任登记的站点不变）。
+- 调用处多一个落装饰的小函数（单一实现）：未显露时照旧 `deco.range(from, to)`；显露且 widget 是 `ImageWidget` 时改推两条——原文区间一条 `Decoration.mark({ class: "cm-lp-image-source" })`，引用末尾一条 `Decoration.widget({ widget, side: 1 })`。提示类 widget（`AttachmentNoticeWidget`）不走并显。
+- 排版不新增样式：`.cm-lp-image` 本就是 `inline-block` + `width: 100%`，挂在原文之后自然换到下一行。
+- 套在链接里的图片：链接分支显露时（`touchesSelection` 为真、`return false` 之前）遍历该链接下的 Image 节点，对每张图调用同一个落装饰函数（显露态）；表格 cell 里跳过（cell 里的标准图片本就不渲染）。
+- 改原文时跟随：`ImageWidget.eq` 比 `key`（解析后路径）与 `rawRef`（引用原文），任何一个变了 widget 就重建，所以改路径、改说明文字都会当场重建。
+
+**代价（如实记录）**：显露态切换（替换 ↔ 末尾挂载）是两种装饰，CM 会重建 widget DOM，图片重新 `load()` 一次（会话几何缓存预留终态尺寸，加载态不改变高度）；显露态下每次键入改动引用原文也会重建一次。这是**渲染读取**，不是放大查看的读取，`⌘⏎` / 单击打开遮罩前后读取计数不变的判据不受影响。实现期按实测补读数（见 tasks 4.x）。
+
+## 4. `⌘⏎`：链接先于图片，取图复用单击的句柄
+
+`link.follow` 的 `followAt(pos)` 次序：
+
+1. 链接（既有 `linkTargetAt`）：`src/preview/links.ts` 的 `linkOfNode` 向上找链接时遇到 `Image` 不再返回 null，而是继续向外找——套在链接里的图片因此判到外层链接（外层链接优先）。不在链接里的图片向上找不到 `Link`，结果照旧是 null。影响面：`standardLinkAt` 的唯一调用方是 `linkTargetAt`，后者同时服务 `⌘⏎`、`⌥⏎`（`hasMenuAt` / `menuAt`）与鼠标点击判定，三者因此一致取外层链接；鼠标在套链接图片上的结果本来就是外层链接（探针），不变。
+2. 图片：`src/preview/links.ts` 新增 `imageRefAt(state, pos)`，给出光标处的图片引用区间（标准 `Image` 节点，或 `![[…]]` 的嵌入 span；`from <= pos < to`）。`src/preview/image-activation.ts` 新增 `openImageAt(view, ref)`：在编辑器 DOM 里找这条引用的终态 `<img>`——widget 的位置是 `from`（渲染态）或 `to`（并显态），且 `img.alt` 等于引用原文（区分首尾相接的两张图）——再交给 `wireImageActivation` 登记在这张 `<img>` 上的同一个 viewer 打开。找不到（加载中 / 失败 / 远程占位 / 行不在渲染视口 / cell 源码）即无操作。组合期（`view.compositionStarted`）无操作。
+3. 都不是：无操作（既有）。
+
+放大图因此是同一个 `<img>`、同一个 `src`；关闭后焦点交还走装配层既有的 `restoreFocus`（`focusActiveDocPaneEntry`，内部是 `focusPreservingReadingPosition`）。DOM 查找只在按 `⌘⏎` 时发生，不进文档打开与键入路径。
+
+## 5. 双击进入源码在并显态下
+
+`enterSource` 今天用 `posAtDOM(wrap)` 当引用起点。并显态 widget 挂在引用末尾，`posAtDOM` 给的是终点：先按「起点 = 位置」核对原文，不符再按「终点 = 位置」核对，两者都不符才不动选区（防陈旧 widget）。
+
+## 6. 表格全屏快照
+
+快照是编辑器渲染 DOM 的深克隆。并显态下 cell 里 `![[…]]` 的原文是 `.cm-lp-image-source` 标记内的文本，`cleanSnapshot` 的摘除清单加上这个类，克隆里只剩图片。可激活元素配对在清理之前按 `.cm-lp-image img` 进行，不受影响。
+
+## 7. 文案
+
+D632「打开链接」→「打开链接 / 查看图片」（en「Follow link / view image」）；D302 绑定来由末尾补一句。改原条目文字，编号不变，没有调用点需要改（REVIEW.md「文案改号」条不触发）。
+
+## 8. 登记表
+
+- 可激活登记：编辑器图片 `cmdEnter` 由「不激活」改「查看」；`expectedOutcomes` 删掉编辑器图片 `⌘⏎` 的特例分支与理由注释；普查场景按登记值驱动（光标放进引用后按 `⌘⏎`），不改遍历逻辑。
+- 替换装饰登记：`image-remote` / `image-local` / `wikilink-image` / `wikilink-embed-fallback` 的显露策略由 `always-rendered` 改 `selection-node`（锚点 `touchesSource`，备注写明「并显：撤下替换、原文可见、同一 widget 挂到引用末尾」）；提示类条目不变。人读版 `docs/specs/replace-widget-contracts.md` 同步。
+
+## 9. 测试计划
+
+新场景 `tests/visual/scenes/image-reveal-dec12.spec.ts`，chromium + webkit-realua：并显几何（原文在上、图片在下、宽度不变）、端点不显露、`↑` / `↓` 不显露、方言嵌入、改路径跟随、套链接图片的并显、快照不混入原文、`⌘⏎` 起点 / 内部 / 终点、无终态图片无操作（带正向对照）、套链接图片跟随外层链接、组合期不打开、打开不重复读字节、阅读位置（光标在视口外一屏以上、图片 DOM 仍在场）。单测：`imageRefAt` 与 `standardLinkAt` 的图片穿透。每条新断言做反向必红（`scripts/visual/mutation-check.sh`）。
