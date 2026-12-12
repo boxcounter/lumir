@@ -1241,6 +1241,27 @@
   font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
   color: var(--text-3);
 }
+/* 策略变更批准卡（change add-vault-permission-policy-dec12 design §5.2）：判定依据行之后的逐条
+   「变更 + 效果」列表。一条一行（模式原样等宽，长模式软换行不撑出横向滚动）；零匹配的拼写提示
+   是次级灰一行。**不新增配色、不引入 overflow 容器**。 */
+.lumir-hp-approval-policy {
+  margin: 0 0 var(--sp-4);
+}
+.lumir-hp-policy-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+  overflow-wrap: anywhere;
+}
+.lumir-hp-policy-changes li + li {
+  margin-top: var(--sp-2);
+}
+.lumir-hp-policy-hint {
+  font-family: var(--font-sans, inherit);
+  color: var(--text-3);
+}
 /* vault_delete 的后果说明（M414，design §5.1）：路径之下的次级灰一行——「移入系统废纸篓、
    可恢复」是这次批准的真实后果，让人知道批准不等于不可恢复。 */
 .lumir-hp-approval-note {
@@ -1471,6 +1492,11 @@
   border-color: var(--border);
 }
 .lumir-hp-chip.is-none {
+  color: var(--text-3);
+}
+/* 当前文件受权限策略（deny）保护、未注入（change add-vault-permission-policy-dec12）：次级灰同 .is-none，
+   不新增配色；文案较长，全文在 title（chip 本身单行省略）。 */
+.lumir-hp-chip.is-protected {
   color: var(--text-3);
 }
 

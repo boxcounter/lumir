@@ -626,7 +626,7 @@ const COPY_TABLE = {
   D299: { zh: "缩进光标 / 选区触及的列表行（TAB，Alex 点名）：操作对象是行不是项——选区触及的每一行行首加一层结构空白（项首行按上一同级项的内容列取步长；父项 marker 行也在选区内时改按父项移动后的内容列，父子同选整族保持层级；续行按所属项的内容列宽），未触及的行不缩进、不带子树；受影响的 ordered 组按最终结构重排源码编号（新建缩进子列表首项为 1，其余组保留对应旧组的 start、组内连续；未受影响的组与其它文本逐字节不动）。父项 marker 行未在选区内的首项（没有上一同级项）无操作；非列表行 / 代码块 / 表格内无操作（D4a）——命中即消费，焦点不跳出编辑器。接管了编辑器内 TAB 的原生焦点遍历，这是 D1a 知情接受的代价；焦点在浮层 / 搜索框的原生输入框里时本绑定不命中（editor 作用域），Tab 照旧走原生焦点遍历", en: "Indent the list lines touched by the cursor / selection (TAB, asked for by Alex): the object is a line, not an item — every line the selection touches gets one structural level of leading whitespace (an item's first line uses the previous sibling's content column as its target; when the parent item's marker line is also selected it uses the parent's content column after this move instead, so a parent and its children keep their nesting; a continuation line uses its item's content-column width); untouched lines are not indented and no subtree is carried along; affected ordered groups are renumbered against the final structure (a new nested sublist starts at 1, other groups keep their old group's start and stay consecutive; unaffected groups and other text stay byte-identical). No-op on a list's first item whose parent marker line is not selected (no previous sibling to nest under), on non-list lines and inside code blocks / tables (D4a) — a hit is consumed and focus never leaves the editor. This takes over TAB's native focus traversal inside the editor, the cost D1a knowingly accepted; with focus in a popover or a search box the binding doesn't fire (editor scope), so Tab keeps its native traversal" },
   D300: { zh: "凸排光标 / 选区触及的列表行（⇧TAB）：逐行删除该行行首已有的结构空白（项首行凸到最近祖先列表项所在层；父项 marker 行也在选区内时子项跟随父项本次的实际位移，父项无位移则子项不动，父子同选整族保持层级；续行删一层内容列宽；删除量不超过该行已有空白，不越过引用前缀的 `>` 与其分隔空格），未触及的行不凸排；受影响的 ordered 组按最终结构重排源码编号（并入祖先组时按祖先组 start 连续，旧组首项离开后由新首项承接组 start；未受影响的组与其它文本逐字节不动）。项已在顶层 / 非列表行 / 代码块内无操作（D3a/D4a）：文档逐字节不变、不进撤销栈", en: "Outdent the list lines touched by the cursor / selection (⇧TAB): remove each line's existing structural leading whitespace (an item's first line moves back to its nearest ancestor item's level; when the parent item's marker line is also selected the child follows the parent's actual shift this time — no shift means the child stays put, so a parent and its children keep their nesting; a continuation line loses one content-column width; never more than the line actually has, never across the quote prefix's `>` and its separating space); untouched lines are not outdented; affected ordered groups are renumbered against the final structure (joining an ancestor group continues from that group's start; when the old group's first item leaves, the new first item inherits the group start; unaffected groups and other text stay byte-identical). No-op when the item is already top-level, on non-list lines and inside code blocks (D3a/D4a): the document stays byte-identical and nothing enters the undo stack" },
   D301: { zh: "D3 裁决：⌘S 是唯一保存键；⌃S 解绑（预留给 isearch），不再触发保存", en: "D3 ruling: ⌘S is the only save key; ⌃S is unbound (reserved for isearch) and no longer triggers a save" },
-  D302: { zh: "轨道 A 原样迁入（键位与作用域不变，迁移前挂在 window 上）；M144 起命令跟随光标/选区处的**链接**：外链经 Rust 交给系统浏览器，wikilink 走既有跳转链路——同一条命令，不再只管 wikilink", en: "Carried over from track A unchanged (same keys, same scopes — it used to hang off window); since M144 the command follows the **link** at the cursor or in the selection: external links go through Rust to the system browser and wikilinks take the existing follow path — one command, no longer wikilink-only" },
+  D302: { zh: "轨道 A 原样迁入（键位与作用域不变，迁移前挂在 window 上）；M144 起命令跟随光标/选区处的**链接**：外链经 Rust 交给系统浏览器，wikilink 走既有跳转链路——同一条命令，不再只管 wikilink；change add-image-reveal-and-cmd-enter-dec12 起光标停在已渲染的图片引用上时打开这张图的大图（链接先于图片：套在链接里的图片跟随外层链接）", en: "Carried over from track A unchanged (same keys, same scopes — it used to hang off window); since M144 the command follows the **link** at the cursor or in the selection: external links go through Rust to the system browser and wikilinks take the existing follow path — one command, no longer wikilink-only; since change add-image-reveal-and-cmd-enter-dec12, with the cursor on a rendered image reference it opens that image enlarged (links first: an image wrapped in a link follows the outer link)" },
   D303: { zh: "键位查看面板（M133）：mac 帮助惯例的简化形态——系统「帮助」菜单的 accelerator 实为 ⇧⌘?（Cmd-?），该键在本应用的原生菜单下会先被系统 Help 菜单截获，故取 ⌘/；Emacs 的 C-h b（describe-bindings）不可用——⌃H 已被后删字符占用", en: "The key-binding panel (M133): a simplified form of the mac help convention — the system Help menu's accelerator is really ⇧⌘? (Cmd-?), that key is intercepted by the system Help menu first under this app's native menu, hence ⌘/; Emacs's C-h b (describe-bindings) is unavailable because ⌃H is already taken by delete-backward" },
   D304: { zh: "文件内搜索（M139）：mac 惯例的查找键；取 global 而非 editor——焦点在文件树或已打开的搜索框里时同样要能开（已打开则把焦点移回输入框）。⌃F 已被 Emacs C-f（前移字符）占用，故沿用 ⌘ 系", en: "In-file search (M139): the mac convention for find; scope is global rather than editor so it also opens with focus in the file tree or in an already-open search box (when it is open, focus moves back to the input). ⌃F is taken by Emacs C-f (forward char), hence the ⌘ family" },
   D305: { zh: "轻量大纲（M148）：⌘⇧O 展开/收起 modeline 左段的标题路径浮层（M211 前它挂在已删除的标题区）。取 global 而非 editor——浮层打开时焦点在浮层里（不在 contentDOM 内），再按要能收起；空标题文档也要能走到提示。冲突已核（零冲突）：表内 ⌘⇧ 系只有 ⇧⌘Z（重做），原生菜单的 accelerator 集合里 ⌘⇧ 系也只有 ⇧⌘Z（muda predefined：Redo），macOS 的 Help 子菜单在 tauri 默认菜单里为空", en: "The lightweight outline (M148): ⌘⇧O opens/collapses the heading-path popover on the left of the modeline (before M211 it hung off the deleted heading bar). Scope is global rather than editor — with the popover open focus is in the popover (not inside contentDOM) and pressing again must close it; a document with no headings must still reach its notice. Conflicts checked (none): the only ⌘⇧ binding in the table is ⇧⌘Z (redo) and the only ⌘⇧ entry among the native menu accelerators is ⇧⌘Z (the muda predefined Redo); the macOS Help submenu is empty in tauri's default menu" },
@@ -1898,7 +1898,7 @@ const COPY_TABLE = {
   D629: { zh: "块滚动到末尾", en: "Scroll the block to the end" },
   D630: { zh: "退出块滚动区", en: "Leave the block scroll area" },
   D631: { zh: "保存文件", en: "Save file" },
-  D632: { zh: "打开链接", en: "Follow link" },
+  D632: { zh: "打开链接 / 查看图片", en: "Follow link / view image" },
   D633: { zh: "键位速查", en: "Keyboard shortcuts" },
   D634: { zh: "文件内查找", en: "Find in file" },
   D635: { zh: "快速打开文件", en: "Quick open file" },
@@ -3369,6 +3369,42 @@ const COPY_TABLE = {
   // D1183–D1197 由并行 change 取用（eink 错误标记 / align 链 / 表格全屏换行），本 change 取 D1198 起。
   D1198: { zh: "↑↓ ⌃N⌃P 选择 · Enter 打开 · Esc ⌃G 关闭", en: "↑↓ or ⌃N/⌃P to move · Enter to open · Esc or ⌃G to close" },
   D1199: { zh: "↑↓ ⌃N⌃P 选择 · Enter 切换 · Delete 移除 · Esc ⌃G 关闭", en: "↑↓ or ⌃N/⌃P to move · Enter to switch · Delete to remove · Esc or ⌃G to close" },
+  // -------------------------------------------------------------------------
+  // vault 权限策略（change add-vault-permission-policy-dec12，D1230–D1238）
+  // -------------------------------------------------------------------------
+  // 批准卡（permissions_update）：标题 + 逐条「变更 + 效果」+ 判定依据。卡上没有「本会话不再问」
+  // 「以后都允许」两枚次级动作（后端不下发 remember / persist_rule）。
+  D1230: { zh: "修改权限策略", en: "Change the permission policy" },
+  D1231: {
+    zh: "新增 deny：{pattern}（当前匹配 {count} 个文件）",
+    en: "Add deny: {pattern} (currently matches {count} files)",
+    enOne: "Add deny: {pattern} (currently matches {count} file)",
+  },
+  D1232: { zh: "当前没有匹配的文件，请确认拼写", en: "No files match right now. Check the spelling." },
+  D1233: {
+    zh: "移除 deny：{pattern}（移除后 {count} 个文件将对 agent 可见）",
+    en: "Remove deny: {pattern} ({count} files will become visible to the agent)",
+    enOne: "Remove deny: {pattern} ({count} file will become visible to the agent)",
+  },
+  D1234: {
+    zh: "修改权限策略在任何权限档位下都需要你确认",
+    en: "Changing the permission policy needs your confirmation in every permission mode",
+  },
+  // 上下文 chip：当前文件命中 deny 时整段不注入（路径与视口行范围都不进消息）。
+  D1235: {
+    zh: "当前文件受权限策略保护，未注入",
+    en: "The current file is protected by the permission policy and was not injected",
+  },
+  // 后端错误码（ERROR_COPY）：策略文件非法 / 写类目标受保护 / 策略文件自保护。
+  D1236: {
+    zh: "权限策略文件 {file} 不可用：{reason}。修正该文件后再发送。",
+    en: "The permission policy file {file} is unusable: {reason}. Fix the file, then send again.",
+  },
+  D1237: { zh: "该路径受权限策略保护：{rel}", en: "This path is protected by the permission policy: {rel}" },
+  D1238: {
+    zh: "{rel} 是权限策略文件（或其所在目录），写类工具不能改动它；请用 permissions_update 提出变更",
+    en: "{rel} is the permission policy file (or its directory) and write tools cannot change it; propose the change with permissions_update",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
@@ -3516,6 +3552,10 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_compact_failed: "D359",
   harness_compact_empty: "D360",
   harness_busy: "D361",
+  // vault 权限策略（change add-vault-permission-policy-dec12）。
+  policy_invalid: "D1236",
+  policy_denied_path: "D1237",
+  policy_file_protected: "D1238",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",

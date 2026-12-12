@@ -547,7 +547,10 @@ export type HarnessEvent = HarnessEventEnvelope &
     // cron_task 是 change add-cron-conversational-registration 的可选字段（定时任务要素预览；
     // 形状由 Rust `ApprovalPreview.cron_task` 给出，前端按宽容解析消费——此处只声明键在场，
     // 不复制第二份形状定义，见 harness-panel.ts 的 `parseCronTaskPreview`）。
-    | { type: "approval_request"; id: string; tool: string; diff?: string; argv?: string[]; purpose?: string; reason?: DecisionReason; cron_task?: Record<string, unknown>; web?: WebApprovalPayload; remember?: string; persist_rule?: string; source?: ApprovalSource }
+    // policy_change 是 change add-vault-permission-policy-dec12 的可选字段（`permissions_update` 的
+    // 逐条「变更 + 效果」预览；形状由 Rust `ApprovalPreview.policy_change` 给出，前端宽容解析，
+    // 见 harness-panel.ts 的 `parsePolicyChangePreview`）。
+    | { type: "approval_request"; id: string; tool: string; diff?: string; argv?: string[]; purpose?: string; reason?: DecisionReason; cron_task?: Record<string, unknown>; policy_change?: Record<string, unknown>; web?: WebApprovalPayload; remember?: string; persist_rule?: string; source?: ApprovalSource }
     // usage（M443，change harness-cache-metrics §4.1）：cache 侧口径拆成会话累计与单回合两个
     // 投影——`cache_pct_session` = 控制行主读数（本逻辑会话 Σcached÷Σinput）、`cache_pct_turn`
     // = hover 气泡里的单回合值、`cache_write_tokens[_session]` = 本回合 / 本会话累计的缓存写入、
@@ -664,6 +667,14 @@ export type { PendingSteerSnapshot };
 
 export function harnessSkillsList(): Promise<import("./bindings/SkillSummary").SkillSummary[]> {
   return invoke("harness_skills_list");
+}
+
+/** 当前文件是否被 vault 权限策略（`.lumir/permissions.json` 的 deny）保护（change
+ *  add-vault-permission-policy-dec12）：上下文 chip 据此显示「未注入」。判定在后端
+ *  （`harness_path_denied` 与发送闸共用 `policy::rel_denied`），前端不自己匹配路径。
+ *  策略文件非法时后端按 true 返回（fail-closed）；命令不可用 reject，调用方按「未保护」降级。 */
+export function harnessPathDenied(path: string): Promise<boolean> {
+  return invoke<boolean>("harness_path_denied", { path });
 }
 
 /** 失败轮次的显式重试（change add-harness-turn-retry-nov23 design §4.2）：`turn` 是 error 事件 /
@@ -795,7 +806,7 @@ export function harnessSetThinkingEffort(effort: ThinkingEffort): Promise<void> 
  * 缓存写入两值 + 成因标注；旧 `cache_pct` 单回合键退役。M526 的五个绝对值键与事件侧同属一份
  * 载荷——同键同值不变量见 HarnessEvent 的 usage 成员注：两侧键集合由同一份 `UsageSnapshot`
  * 序列化产出，改一侧即须同改另一侧）、
- * `pending_approvals[]{id,tool,diff?,argv?,purpose?,reason?,cron_task?,web?,remember?,persist_rule?,source}`（列表，change
+ * `pending_approvals[]{id,tool,diff?,argv?,purpose?,reason?,cron_task?,policy_change?,web?,remember?,persist_rule?,source}`（列表，change
  * add-harness-subagents §8.3 起替代单槽 `pending_approval`：并行时多个子运行可以同时等批准；
  * `source` 是发起者，`kind: "subrun"` 的卡渲染在任务面板该 run 的行内。argv 是**字符串数组**，
  * M406 起与事件侧同型——此前前端按 string 读，快照恢复把数组整段丢弃；purpose 是 M413 契约

@@ -2849,6 +2849,21 @@ pub(crate) fn session_open_payload(
 // Tauri commands（契约由 tower 钉死，与 m303 面板共用，MUST NOT 改名/改签名）
 // ---------------------------------------------------------------------------
 
+/// 策略文件有效性闸（change add-vault-permission-policy-dec12 design §2.2）：每个发起新回合的入口
+/// 共用这一处——非法即 `policy_invalid`（写明文件路径与第一处错误，面板错误行直出）。
+fn ensure_policy_valid(root: &std::path::Path) -> Result<(), CommandError> {
+    crate::policy::Policy::load(root)
+        .map(|_| ())
+        .map_err(|error| {
+            CommandError::new(
+                "policy_invalid",
+                format!("权限策略文件不可用，无法发起对话：{error}"),
+            )
+            .param("file", crate::policy::POLICY_REL)
+            .param("reason", error.message)
+        })
+}
+
 /// 从 VaultState 解析 harness 作用域（command 层唯一依赖 commands 类型的点；
 /// `root_and_policy` 的 pub 可见性由 M302 申请、tower 批准）。
 fn vault_scope(vault: &crate::commands::VaultState) -> Result<VaultScope, CommandError> {
@@ -2858,6 +2873,19 @@ fn vault_scope(vault: &crate::commands::VaultState) -> Result<VaultScope, Comman
         policy,
         vault_id,
     })
+}
+
+/// 当前文件是否被权限策略的 deny 保护（change add-vault-permission-policy-dec12 design §3）：
+/// 输入区上方的上下文 chip 据此显示「当前文件受权限策略保护，未注入」。判定与 `harness_send` 的
+/// 注入闸同一个函数（[`crate::policy::rel_denied`]），前端不自己判。策略文件非法时返回 `true`
+///（fail-closed；发送本来也会被拒）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_path_denied(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+    path: String,
+) -> Result<bool, CommandError> {
+    let scope = vault_scope(&vault)?;
+    Ok(crate::policy::rel_denied(&scope.root, &path))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -2905,6 +2933,7 @@ fn send_preflight(
     context_json: &str,
     skills_json: &str,
     config: &HarnessConfig,
+    vault_root: &std::path::Path,
 ) -> Result<SendPayload, CommandError> {
     let skill_names = parse_explicit_skill_names(skills_json)?;
     let parts = attachments::parse_delivery_parts(parts_json)?;
@@ -2915,7 +2944,16 @@ fn send_preflight(
     if let Some(error) = image_gate_error(&parts, config) {
         return Err(error);
     }
-    let context = turn::parse_context(context_json)?;
+    let mut context = turn::parse_context(context_json)?;
+    // 编辑器上下文的 deny 闸（design §3，权威判定在这里；前端 chip 只是同判据的呈现）：当前文件命中
+    // deny 时整段不注入——路径与视口行范围都不进消息。
+    if context
+        .path
+        .as_deref()
+        .is_some_and(|path| crate::policy::rel_denied(vault_root, path))
+    {
+        context = turn::ContextBlock::default();
+    }
     let context_section = turn::context_section(&context);
     Ok(SendPayload {
         parts,
@@ -2935,7 +2973,13 @@ pub fn harness_send<R: tauri::Runtime>(
 ) -> Result<(), CommandError> {
     let scope = vault_scope(&vault)?;
     let config = config::load()?.config.harness;
-    let payload = send_preflight(&parts_json, &context_json, &skills_json, &config)?;
+    let payload = send_preflight(
+        &parts_json,
+        &context_json,
+        &skills_json,
+        &config,
+        &scope.root,
+    )?;
     // `harness_send` 的 busy 语义**保持不变**（`acquire_turn` 仍回 `harness_busy`）：
     // 在途注入走独立的 `harness_steer`，MUST NOT 让普通发送悄悄变成注入（design §2.2）。
     start_turn(
@@ -2976,7 +3020,13 @@ pub fn harness_steer<R: tauri::Runtime>(
 ) -> Result<session::SteerOutcome, CommandError> {
     let scope = vault_scope(&vault)?;
     let config = config::load()?.config.harness;
-    let payload = send_preflight(&parts_json, &context_json, &skills_json, &config)?;
+    let payload = send_preflight(
+        &parts_json,
+        &context_json,
+        &skills_json,
+        &config,
+        &scope.root,
+    )?;
     let arrived_ts = jsonl::unix_secs_now();
     let runtime_ref = runtime.inner().clone();
     let enqueue = |runtime: &Runtime, scope: &VaultScope| {
@@ -3121,6 +3171,9 @@ pub fn harness_retry(
     turn: u64,
 ) -> Result<(), CommandError> {
     let scope = vault_scope(&vault)?;
+    // 策略文件非法 ⇒ 不重发失败轮次（与 `start_turn` 同一判据；放在 `begin_retry` 之前，
+    // 不消费可重试状态——文件修好后「重试」钮照常可用）。
+    ensure_policy_valid(&scope.root)?;
     // 配置快照只读一次：vision 前置闸与重试线程 MUST 使用同一份（不在检查后重新 load）。
     let config = config::load()?.config.harness;
     let failed = runtime.inner().begin_retry(&scope, &config, turn)?;
@@ -3167,6 +3220,9 @@ fn start_turn<R: tauri::Runtime>(
     completion: Option<Box<dyn FnOnce() + Send>>,
     origin: turn::TurnOrigin,
 ) -> Result<(), CommandError> {
+    // 策略文件非法 ⇒ 不发起新回合（fail-closed，change add-vault-permission-policy-dec12 design §2.2）：
+    // 在 `acquire_turn` 之前拒绝，不占 busy、不建会话状态；文件修好后的下一次发送即恢复。
+    ensure_policy_valid(&scope.root)?;
     runtime.acquire_turn(&scope, &config)?;
     if let Some(policy) = tool_policy {
         // 契约在拿到 busy 之后才挂上：acquire 失败（busy）不得留下本轮策略。
@@ -3230,6 +3286,8 @@ pub(crate) fn acquire_steer_handover(
     if !has_pending {
         return Ok(None);
     }
+    // 同 `start_turn`：策略文件非法时不转新一轮，收件箱原样保留。
+    ensure_policy_valid(&scope.root)?;
     runtime.acquire_turn(scope, config)?;
     let items = runtime
         .with_session(scope, |session| session.take_pending_steer())
@@ -3827,6 +3885,102 @@ mod withdraw_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn policy_vault(tag: &str, policy_text: Option<&str>) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lumir-harness-policy-{tag}-{}-{:016x}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(dir.join("finance")).unwrap();
+        std::fs::write(dir.join("finance/q3.md"), "x").unwrap();
+        std::fs::write(dir.join("open.md"), "x").unwrap();
+        if let Some(text) = policy_text {
+            std::fs::create_dir_all(dir.join(".lumir")).unwrap();
+            std::fs::write(dir.join(".lumir/permissions.json"), text).unwrap();
+        }
+        dir
+    }
+
+    /// 策略文件非法 ⇒ 不发起新回合（start_turn / steer 收口共用这一判据）：错误码 `policy_invalid`，
+    /// 带文件路径与第一处错误两个参数；改正后下一次即恢复（change add-vault-permission-policy-dec12 task 1.3）。
+    #[test]
+    fn ensure_policy_valid_blocks_new_turns_until_the_file_is_fixed() {
+        let vault = policy_vault("valid", Some(r#"{"deyn": []}"#));
+        let error = ensure_policy_valid(&vault).expect_err("未知键必须 fail-closed");
+        assert_eq!(error.code, "policy_invalid");
+        assert!(
+            error.message.contains(".lumir/permissions.json"),
+            "{}",
+            error.message
+        );
+        assert!(error.message.contains("未知字段 deyn"), "{}", error.message);
+        assert_eq!(
+            error.params.get("file").map(String::as_str),
+            Some(".lumir/permissions.json")
+        );
+        assert!(error
+            .params
+            .get("reason")
+            .unwrap()
+            .contains("未知字段 deyn"));
+        // 其余非法形态同样挡住。
+        for text in [
+            "{oops",
+            "[]",
+            r#"{"deny": "x"}"#,
+            r#"{"deny": ["/abs"]}"#,
+            r#"{"deny": [""]}"#,
+        ] {
+            std::fs::write(vault.join(".lumir/permissions.json"), text).unwrap();
+            assert!(ensure_policy_valid(&vault).is_err(), "{text}");
+        }
+        // 修好 / 删掉都恢复。
+        std::fs::write(
+            vault.join(".lumir/permissions.json"),
+            r#"{"deny": ["finance/"]}"#,
+        )
+        .unwrap();
+        assert!(ensure_policy_valid(&vault).is_ok());
+        std::fs::remove_file(vault.join(".lumir/permissions.json")).unwrap();
+        assert!(ensure_policy_valid(&vault).is_ok());
+        std::fs::remove_dir_all(&vault).ok();
+    }
+
+    /// 编辑器上下文：当前文件命中 deny 时整段不注入（路径与视口行范围都不进消息）；
+    /// 未命中或无策略文件时照旧（change add-vault-permission-policy-dec12 task 2.8）。
+    #[test]
+    fn send_preflight_drops_the_editor_context_of_a_denied_file() {
+        let _xdg = crate::test_support::xdg_test_lock();
+        let vault = policy_vault("context", Some(r#"{"deny": ["finance/"]}"#));
+        _xdg.set_config_home(vault.join("xdg"));
+        let config = config::test_mock(Some("/tmp/fixture.json"));
+        let parts = r#"[{"kind":"text","text":"问一句"}]"#;
+        let denied = serde_json::json!({
+            "path": "finance/q3.md",
+            "viewport_range": {"from_line": 3, "to_line": 7}
+        })
+        .to_string();
+        let payload = send_preflight(parts, &denied, "[]", &config, &vault).expect("预检");
+        assert_eq!(payload.context_section, None, "命中 deny：整段不注入");
+        // 大小写变体同样按真身 / 折叠判。
+        let variant = serde_json::json!({"path": "Finance/Q3.md"}).to_string();
+        let payload = send_preflight(parts, &variant, "[]", &config, &vault).expect("预检");
+        assert_eq!(payload.context_section, None);
+        // 对照：未命中的文件照常注入路径与视口行范围。
+        let open = serde_json::json!({
+            "path": "open.md",
+            "viewport_range": {"from_line": 3, "to_line": 7}
+        })
+        .to_string();
+        let payload = send_preflight(parts, &open, "[]", &config, &vault).expect("预检");
+        let section = payload.context_section.expect("未命中必须注入");
+        assert!(
+            section.contains("open.md") && section.contains("3-7"),
+            "{section}"
+        );
+        std::fs::remove_dir_all(&vault).ok();
+    }
 
     /// M398：恢复重建的面板消息映射——wire 项按序映射成面板视角（user / assistant /
     /// tool），reasoning 明文挂其后的 assistant；空正文轮与工具结果项不落消息；不带时间

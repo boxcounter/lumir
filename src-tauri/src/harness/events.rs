@@ -189,7 +189,7 @@ pub fn approval_request_with_purpose(
     reason: Option<&super::permissions::DecisionReason>,
 ) -> serde_json::Value {
     approval_request_full(
-        id, tool, diff, argv, purpose, reason, None, None, None, None, None,
+        id, tool, diff, argv, purpose, reason, None, None, None, None, None, None,
     )
 }
 
@@ -212,6 +212,7 @@ pub fn approval_request_full(
     remember: Option<&str>,
     persist_rule: Option<&str>,
     web: Option<&super::web::output::WebApprovalPayload>,
+    policy_change: Option<&serde_json::Value>,
 ) -> serde_json::Value {
     let mut value = serde_json::json!({"type": "approval_request", "id": id, "tool": tool});
     if let Some(diff) = diff {
@@ -244,6 +245,9 @@ pub fn approval_request_full(
     }
     if let Some(web) = web {
         value["web"] = serde_json::to_value(web).unwrap_or_default();
+    }
+    if let Some(policy_change) = policy_change {
+        value["policy_change"] = policy_change.clone();
     }
     value
 }
@@ -795,6 +799,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(with_cron["cron_task"], cron_task);
         assert!(with_cron.get("diff").is_none());
@@ -815,9 +820,35 @@ mod tests {
             Some("tvly search"),
             Some("cli(tvly search *)"),
             None,
+            None,
         );
         assert_eq!(with_actions["remember"], "tvly search");
         assert_eq!(with_actions["persist_rule"], "cli(tvly search *)");
+
+        // 策略变更预览（change add-vault-permission-policy-dec12 design §5.2）：有值原样进载荷，
+        // 缺省时键整体缺席。
+        assert!(plain.get("policy_change").is_none());
+        let policy_change = serde_json::json!({
+            "file": ".lumir/permissions.json",
+            "changes": [{"op": "add", "pattern": "finance/", "matches": 12}],
+        });
+        let with_policy = approval_request_full(
+            "ap-6",
+            "permissions_update",
+            None,
+            None,
+            Some("用户要求不再读取财务目录"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&policy_change),
+        );
+        assert_eq!(with_policy["policy_change"], policy_change);
+        assert!(with_policy.get("remember").is_none());
+        assert!(with_policy.get("persist_rule").is_none());
     }
 
     /// 标识来自**包装时的作用域**，不是全局态：两个 sink 各盖各的，互不串。

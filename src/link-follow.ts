@@ -24,7 +24,8 @@ import {
   openExternalUrl,
   wikilinkCreate,
 } from "./ipc";
-import { literalLinkAt, standardLinkAt } from "./preview/links";
+import { imageRefAt, literalLinkAt, standardLinkAt } from "./preview/links";
+import { openImageAt } from "./preview/image-activation";
 import { pointerClickOutcome } from "./pointer-gesture";
 import { focusPreservingReadingPosition } from "./scroll-position-view";
 import type { LinkMenuHandle, LinkMenuRect, LinkOpenKind } from "./link-menu";
@@ -418,10 +419,20 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
 
   /** 键位路径（⌘⏎ / link.follow）：判定 + 跟随。change unify-document-navigation-dec06 起
    *  与 ⌘-点击同义——应用内笔记打开到**新标签**（不再让键盘与鼠标落点相反）；外链 / 资产 /
-   *  锚点的语义不变。不在链接上无操作（不假装有反馈）。 */
+   *  锚点的语义不变。
+   *
+   *  图片（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳）：光标处不是链接、而是一条已渲染出终态
+   *  `<img>` 的图片引用（起点或内部）时打开它的大图——与单击同一个查看句柄、同一图像源（openImageAt）。次序是
+   *  **链接先于图片**：套在链接里的图片在 linkTargetAt 里就判到外层链接（links.ts 的 linkOfNode 不在图片节点处停），
+   *  键鼠一致取外层链接。都不是则无操作（不假装有反馈）。 */
   function followAt(pos: number): void {
     const target = linkTargetAt(pos);
-    if (target !== null) followLink(target, "new");
+    if (target !== null) {
+      followLink(target, "new");
+      return;
+    }
+    const image = imageRefAt(editor.view.state, pos);
+    if (image !== null) openImageAt(editor.view, image);
   }
 
   // ── 链接菜单（change align-link-activation-dec11；ADR 0010 裁决点 1）──────────────────
@@ -449,7 +460,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     const win = view.dom.ownerDocument.defaultView;
     const editable = editor.activeSession().editable === true;
     deps.linkMenu.open({
-      key: menuKeyOf(target),
+      key: menuKeyOf(view, target),
       target: target.kind === "external" ? target.url : target.target,
       openKind: openKindOf(target),
       anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
@@ -478,9 +489,24 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     });
   }
 
-  /** 菜单的链接身份：类别 + 显示文本区间（同一份文档内唯一）。 */
-  function menuKeyOf(target: MenuLinkTarget): string {
-    return target.kind + ":" + target.menu.labelFrom + ":" + target.menu.labelTo;
+  /** 对象身份 → 序号（弱引用：视图 / 文档被回收后条目自动消失）。key 是字符串，身份靠序号编进去。 */
+  const identityIds = new WeakMap<object, number>();
+  let nextIdentityId = 0;
+  function identityOf(owner: object): number {
+    let id = identityIds.get(owner);
+    if (id === undefined) {
+      id = nextIdentityId++;
+      identityIds.set(owner, id);
+    }
+    return id;
+  }
+
+  /** 菜单的链接身份：所在编辑视图 + 文档引用（`state.doc` 的对象身份）+ 类别 + 显示文本区间，**四项全同**才算同一个链接
+   *  （change fix-link-menu-identity-and-registry-gaps-dec12）。只用「类别 + 区间」时，两个 pane 里同区间的链接、或菜单开着
+   *  期间文档被改动（外部重载 / agent 写入 / 程序化改动）后落在原区间上的另一条链接，都被判成「同一个」，再点只关菜单不弹新菜单。
+   *  文档是不可变值：任何改动都换新的 `state.doc`，选区 / 滚动等非文档状态变化不换，所以「菜单开着、文档没动、再点同一条」仍是同一个。 */
+  function menuKeyOf(view: EditorView, target: MenuLinkTarget): string {
+    return [identityOf(view), identityOf(view.state.doc), target.kind, target.menu.labelFrom, target.menu.labelTo].join(":");
   }
 
   function openKindOf(target: MenuLinkTarget): LinkOpenKind {
@@ -631,7 +657,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           session,
           path: session.path,
           action: menuTargetOf(target) !== null ? "menu" : "follow",
-          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(m))(menuTargetOf(target)),
+          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(view, m))(menuTargetOf(target)),
           selection: view.state.selection,
         };
       },

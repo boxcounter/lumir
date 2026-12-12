@@ -195,6 +195,10 @@ export const OPENERS: Record<string, Opener> = {
       await page.locator(".lumir-qo").waitFor({ state: "visible" });
       await page.keyboard.type("a");
       await expect(page.locator(".lumir-qo-item").first()).toBeVisible();
+      // 等游标落定再返回：输入后先同步渲染一次（判决未定时游标 -1），120ms 去抖 + 异步存在探测之后补帧才把游标放到首行。
+      // 只等到首行可见就返回，调用方读到的 `before` 是补帧之前的 -1，随后补帧把它改成 0——「组合期不得移动游标」会被这次自发的
+      // 游标落定误判（评审实测 open() 5–16ms 返回、补帧在 125–138ms；把后续等待改 130ms 即 10/10 红）。
+      await expect(page.locator(".lumir-qo-item[aria-selected=true]")).toHaveCount(1);
     },
     returnsFocus: inEditor,
   },

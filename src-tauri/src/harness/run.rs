@@ -349,6 +349,13 @@ pub trait RunContext {
         None
     }
 
+    /// 策略工具 `permissions_update` 是否对本次运行存在（change add-vault-permission-policy-dec12
+    /// design §5.3）：**只有交互主会话**为 true——与 [`Self::cron_port`] 同口径，交接契约槽位
+    /// （cron）与子运行恒 false，那些运行的注册表里本来就没有它。
+    fn policy_tool_enabled(&self) -> bool {
+        false
+    }
+
     /// 用户回合开始（在 user 消息入队**之前**调用）：交互上下文借此把排队中的后台完成
     /// 通知并入本回合输入、取消待起唤醒并清零链计数（design §12.6.2）。
     fn begin_user_turn(&mut self) {}
@@ -577,6 +584,7 @@ impl RunContext for SessionContext<'_> {
         // design §2.2）：交接契约槽位（cron 定时 / 点击）与子运行拿到的定义里没有它们。
         if self.is_interactive() {
             definitions.extend(tools::cron_definitions());
+            definitions.extend(tools::policy_definitions());
             if self.config.web_access.is_valid_and_enabled() {
                 definitions.extend(super::web::definitions());
             }
@@ -589,6 +597,10 @@ impl RunContext for SessionContext<'_> {
             return None;
         }
         self.cron.clone()
+    }
+
+    fn policy_tool_enabled(&self) -> bool {
+        self.is_interactive()
     }
 
     fn web_port(&self) -> Option<std::sync::Arc<dyn super::web::WebToolPort>> {
@@ -652,6 +664,7 @@ impl RunContext for SessionContext<'_> {
         let purpose = request.purpose.clone();
         let reason = request.reason.clone();
         let cron_task = request.cron_task.clone();
+        let policy_change = request.policy_change.clone();
         let web = request.web.clone();
         let remember = request.remember.clone();
         let persist_rule = request.persist_rule.clone();
@@ -671,6 +684,7 @@ impl RunContext for SessionContext<'_> {
             remember.as_deref(),
             persist_rule.as_deref(),
             web.as_ref(),
+            policy_change.as_ref(),
         ));
         // 未决批准项不自动超时通过：通道失效（会话重置 / vault 切换）⇒ 判过期，不执行。
         match rx.recv() {
@@ -1068,6 +1082,7 @@ mod tests {
             definitions.len(),
             tools::TOOL_NAMES.len()
                 + tools::CRON_TOOL_NAMES.len()
+                + tools::policy_definitions().len()
                 + crate::harness::web::WEB_TOOL_NAMES.len()
         );
         let names: Vec<&str> = definitions
@@ -1080,6 +1095,10 @@ mod tests {
                 "交互路径应注册 {cron_tool}：{names:?}"
             );
         }
+        assert!(
+            names.contains(&tools::POLICY_TOOL_NAME),
+            "交互路径应注册策略工具：{names:?}"
+        );
         assert!(
             !names.contains(&"task"),
             "子代理关闭时 task 必须缺席：{names:?}"
@@ -1127,6 +1146,7 @@ mod tests {
             tools::definitions().len()
                 + 1
                 + tools::CRON_TOOL_NAMES.len()
+                + tools::policy_definitions().len()
                 + crate::harness::web::WEB_TOOL_NAMES.len()
         );
         let task = definitions
@@ -1210,6 +1230,12 @@ mod tests {
                 .contains(&defined["name"].as_str().unwrap_or_default())),
             "交接契约槽位不得看见三件调度工具：{definitions:?}"
         );
+        assert!(
+            !definitions
+                .iter()
+                .any(|defined| defined["name"] == tools::POLICY_TOOL_NAME),
+            "交接契约槽位不得看见策略工具：{definitions:?}"
+        );
 
         // 白名单随 busy 一起撤销：下一轮交互发送回到完整注册表（task 与三件调度工具重新可见）。
         runtime.release_turn(&scope);
@@ -1220,6 +1246,7 @@ mod tests {
             tools::definitions().len()
                 + 1
                 + tools::CRON_TOOL_NAMES.len()
+                + tools::policy_definitions().len()
                 + crate::harness::web::WEB_TOOL_NAMES.len()
         );
         let _ = std::fs::remove_dir_all(&root);

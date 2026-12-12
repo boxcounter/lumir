@@ -227,6 +227,11 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 - **WHEN** `review` 档下审查模型放行一条命中必审规则的 `cli_run`
 - **THEN** 工具卡显示一行「已由审查模型放行：<理由首句>」，不出现采纳 / 拒绝按钮，调用照常执行
 
+#### Scenario: 策略变更批准卡的依据与次级动作
+
+- **WHEN** 模型调用 `permissions_update` 进入批准闸
+- **THEN** 批准卡的判定依据行写明「修改权限策略在任何权限档位下都需要你确认」（`policy_change`，不是档位释义）；卡上只有「采纳」「拒绝」两枚按钮，没有任何次级动作；事件与快照两条通道的载荷都不带 `remember` / `persist_rule`
+
 ### Requirement: 配置节 [harness]
 
 `config.json` SHALL 支持 `[harness]` 节：`provider`（当前使用项的 provider id 字符串；键可省，
