@@ -220,9 +220,10 @@ function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
  *
  * 三条前提缺一不可：
  * 1. **命中 `URL` 节点**（自节点或它最近的 `URL` 祖先）；
- * 2. **祖先链里既没有 `Link` 也没有 `Image`**——`[title](target)` 的目标与
- *    `[**https://x**](u)` 这类标签内的 URL 都归 standardLinkParts 管，这里再接一手
- *    会让同一处叠出两层链接样式；`Image` 同款（既有分支在 `Image` 上剪枝）；
+ * 2. **祖先链里既没有标准链接（`standardLinkParts` 非空的 `Link`）也没有 `Image`**——`[title](target)`
+ *    的目标与 `[**https://x**](u)` 这类标签内的 URL 都归 standardLinkParts 管，这里再接一手
+ *    会让同一处叠出两层链接样式；`Image` 同款（既有分支在 `Image` 上剪枝）。无 URL 的方括号文本
+ *    （同样是 `Link` 节点）不排除，里面的角括号自动链接照常入选；
  * 3. **原文按 classifyLinkTarget 归入外链**——这一条同时挡掉两类不该点开的字面：
  *    白名单外 scheme（`xmpp:` / `javascript:` 字面，分类是 blocked）与 GFM 字面形态里
  *    **没有 scheme** 的 `www.example.com` / 裸邮箱（分类是 vault 内资产，按资产处理就要把
@@ -243,7 +244,11 @@ export function literalLinkOfNode(node: SyntaxNode, doc: DocText): LiteralLink |
   }
   if (url === null) return null;
   for (let n = url.parent; n; n = n.parent) {
-    if (n.name === "Link" || n.name === "Image") return null;
+    if (n.name === "Image") return null;
+    // 只排除**标准链接**（有 `(target)` 的 `Link`）：无 URL 的方括号文本 `[甲 <https://x> 乙]` 在语法树里
+    // 也是 `Link`，里面的角括号自动链接按普通文本里的同一形态处理（change fix-emphasis-nested-inline-dec12，
+    // 评审 r1-delta P3-1）。判据与装饰层的 Link 分支同一份：`standardLinkParts` 为空 = 不是标准链接。
+    if (n.name === "Link" && standardLinkParts(n, doc) !== null) return null;
   }
   const parent = url.parent;
   // 显式定界语法（角括号 / 定义行）保留完整 URL；只有裸 URL 走文本边界。

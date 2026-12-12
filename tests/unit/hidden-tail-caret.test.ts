@@ -24,6 +24,7 @@ import {
   adjustHiddenInlineTailCaret,
   hiddenInlineTailCaretFilter,
 } from "../../src/preview/hidden-tail-caret.ts";
+import { frontmatterBlockField } from "../../src/preview/frontmatter.ts";
 import { completeTree } from "./syntax-tree.ts";
 
 const MD = [markdown({ base: markdownLanguage, extensions: [GFM] })];
@@ -132,6 +133,119 @@ test("标签内的粗体：落点归粗体自己的收尾标记管（闭合 ** �
   assert.equal(adjust(doc, boldTail), boldTo);
   assert.equal(boldTo, doc.indexOf("]", 4), "修正点是闭合 ** 之后、] 之前（仍在标签内）");
   assert.ok(boldTo < doc.indexOf("(https"), "绝不跳到链接尾标之外");
+});
+
+test("强调里的链接：显示文本末字之后的落点越过链接尾、再越过外层强调的收尾标记（取最外层）", () => {
+  // change fix-emphasis-nested-inline-dec12：`**[x](u)**` 的链接自此渲染，链接尾 `](u)` 之后紧跟外层
+  // 强调的收尾隐藏 run；只修到链接尾会让光标停在 `)` 与 `**` 之间（仍在零宽隐藏段里）。
+  for (const [raw, label] of [
+    ["**[粗体链接](https://example.invalid/a)**", "粗体链接"],
+    ["_**[两层链接](https://example.invalid/b)**_", "两层链接"],
+    ["~~[删除线链接](note.md)~~", "删除线链接"],
+  ] as const) {
+    const doc = `看 ${raw} 谢谢\n`;
+    const labelTo = doc.indexOf(label) + label.length;
+    const [, to] = rangeOf(doc, raw);
+    assert.equal(adjust(doc, labelTo), to, raw);
+    // 区分度：链接尾（外层收尾标记之前）不是终点
+    assert.notEqual(adjust(doc, labelTo), doc.indexOf(")", labelTo) + 1, raw);
+  }
+});
+
+// 显露态 → 不动（评审 r1 P2-1 / P3-3）：判据与装饰层同一份（src/preview/inline-render-state.ts）。
+// 每条负向用例旁边配同一份文档、快照在渲染态时的正向对照（REVIEW.md「读不到当成空」条）。
+test("强调显露态里的链接：快照在外层收尾标记之后 / 在强调内容里，点链接末字之后不动（`](url)` 可见）", () => {
+  {
+    const doc = "看 **[xy](https://example.invalid/u)** 谢\n";
+    const [, to] = rangeOf(doc, "**[xy](https://example.invalid/u)**");
+    const labelTo = doc.indexOf("xy") + 2;
+    assert.equal(click(doc, to, labelTo).selection.main.head, labelTo, "快照在外层 ** 之后：强调整段显露，落点是精确位");
+    assert.equal(click(doc, 0, labelTo).selection.main.head, to, "对照：快照在强调外（渲染态）时修正到最外层之后");
+  }
+  {
+    const doc = "看 **a [xy](https://example.invalid/u) b**\n";
+    const labelTo = doc.indexOf("xy") + 2;
+    const linkTo = doc.indexOf(")") + 1;
+    assert.equal(click(doc, doc.indexOf("a "), labelTo).selection.main.head, labelTo, "快照在强调内容里：不动");
+    assert.equal(click(doc, 0, labelTo).selection.main.head, linkTo, "对照：渲染态修正到链接尾（强调中间的链接不越过 ` b**`）");
+  }
+});
+
+test("外层强调显露时内层强调一并显露：点内层收尾标记之前不动（装饰层在显露的强调上剪枝）", () => {
+  const doc = "看 **a *b* c** 谢\n";
+  const innerTail = doc.indexOf("b*") + 1; // 内层 `*` 之前
+  const innerTo = innerTail + 1;
+  assert.equal(click(doc, doc.indexOf("a "), innerTail).selection.main.head, innerTail, "快照在外层强调内容里：内层 * 可见，不动");
+  assert.equal(click(doc, 0, innerTail).selection.main.head, innerTo, "对照：渲染态修正到内层 * 之后");
+});
+
+test("callout 内容行被触及时（M119 行级显露）：强调与强调里的链接都不修正", () => {
+  const doc = "> [!note] 标题\n> 前文 **粗体** 后文 **[xy](https://example.invalid/u)** 尾\n";
+  const [, boldTo] = rangeOf(doc, "**粗体**");
+  const boldTail = boldTo - 2;
+  const [, outerTo] = rangeOf(doc, "**[xy](https://example.invalid/u)**");
+  const labelTo = doc.indexOf("xy") + 2;
+  const sameLine = doc.indexOf("前文") + 1; // 同一内容行、不触及任一强调范围
+  const titleLine = doc.indexOf("标题") + 1; // callout 首行（另一行）
+  assert.equal(click(doc, sameLine, boldTail).selection.main.head, boldTail, "同行被触及：** 可见，不动");
+  assert.equal(click(doc, sameLine, labelTo).selection.main.head, labelTo, "同行被触及：链接源码可见，不动");
+  assert.equal(click(doc, titleLine, boldTail).selection.main.head, boldTo, "对照：快照在另一行时修正到 ** 之后");
+  assert.equal(click(doc, titleLine, labelTo).selection.main.head, outerTo, "对照：快照在另一行时修正到最外层之后");
+});
+
+// 装饰层在**链接 / 图片 / 块上下文**上的剪枝同样算「显露 / 原文」（评审 r1-delta P2-1）：判据出自
+// src/preview/inline-render-state.ts 的同一份祖先与上下文检查。
+test("链接被触及（整条显露含标签内的 `**`）：点标签里粗体的末字之后不动；对照：链接未被触及时修正到 `**` 之后", () => {
+  const doc = "看 [a **xy** b](https://example.invalid/u) 谢\n";
+  const boldTail = doc.indexOf("xy") + 2;
+  assert.equal(click(doc, doc.indexOf("a "), boldTail).selection.main.head, boldTail, "快照在链接里：** 可见，不动");
+  assert.equal(click(doc, doc.indexOf("谢"), boldTail).selection.main.head, boldTail + 2, "对照：渲染态修正到 ** 之后");
+});
+
+test("无 URL 的方括号文本按普通文本（P3-1）：里面的粗体照常修正；wikilink 区间里的不修正", () => {
+  {
+    const doc = "看 [a **xy** b] 谢\n";
+    const boldTail = doc.indexOf("xy") + 2;
+    assert.equal(click(doc, doc.indexOf("谢"), boldTail).selection.main.head, boldTail + 2, "方括号不剪枝：粗体处于渲染态");
+    assert.equal(click(doc, doc.indexOf("a "), boldTail).selection.main.head, boldTail + 2, "光标在方括号里但不触及粗体：仍是渲染态");
+  }
+  {
+    const doc = "看 [[a **xy** b]] 谢\n";
+    const boldTail = doc.indexOf("xy") + 2;
+    assert.equal(click(doc, doc.indexOf("a "), boldTail).selection.main.head, boldTail, "wikilink 归 wikilink 层整体处理：不修正");
+  }
+});
+
+test("块上下文剪枝：显露的 frontmatter 块与降级表格里的 `**` 是原文，不修正；对照：普通段落修正", () => {
+  const fmDoc = "---\ntitle: a **xy** b\n---\n\n正文 **xy** 尾\n";
+  const fmTail = fmDoc.indexOf("xy") + 2;
+  const bodyTail = fmDoc.lastIndexOf("xy") + 2;
+  const fmState = (snap: number, pos: number) => {
+    let state = EditorState.create({
+      doc: fmDoc,
+      selection: EditorSelection.cursor(snap),
+      extensions: [...MD, pointerPressField, frontmatterBlockField, hiddenInlineTailCaretFilter],
+    });
+    state = completeTree(state);
+    state = state.update({ effects: pointerPressFrame.of(state.selection) }).state;
+    return state.update({ selection: EditorSelection.cursor(pos), userEvent: "select.pointer" }).state.selection.main.head;
+  };
+  assert.equal(fmState(fmDoc.indexOf("title"), fmTail), fmTail, "frontmatter 显露：不修正");
+  assert.equal(fmState(fmDoc.indexOf("尾"), bodyTail), bodyTail + 2, "对照：正文粗体修正");
+
+  const tableDoc = "| h |\n| --- |\n| a **xy** b | 多出的格 |\n\n尾\n";
+  const tableTail = tableDoc.indexOf("xy") + 2;
+  assert.equal(click(tableDoc, tableDoc.indexOf("尾"), tableTail).selection.main.head, tableTail, "降级表格保持原文：不修正");
+  const okTable = "| h |\n| --- |\n| a **xy** b |\n\n尾\n";
+  const okTail = okTable.indexOf("xy") + 2;
+  assert.equal(click(okTable, okTable.indexOf("尾"), okTail).selection.main.head, okTail + 2, "对照：grid 表格的 cell 里修正");
+});
+
+test("blocked 链接：被触及时整条显露（不修正），未被触及时标签里的粗体照常渲染（修正）", () => {
+  const doc = "看 [a **xy** b](javascript:x) 谢\n";
+  const boldTail = doc.indexOf("xy") + 2;
+  assert.equal(click(doc, doc.indexOf("a "), boldTail).selection.main.head, boldTail, "被触及：不修正");
+  assert.equal(click(doc, doc.indexOf("谢"), boldTail).selection.main.head, boldTail + 2, "未被触及：修正");
 });
 
 test("行内 code 无本形态问题：反引号渲染态可见，落点原样返回", () => {

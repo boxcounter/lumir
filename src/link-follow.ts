@@ -258,7 +258,8 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
    * wikilink 优先且路径逐字未动：`[[x]]` 在语法树里也是一个没有 URL 子节点的 `Link`
    * 节点，标准链接判定天然不命中它，两者不会互相抢；顺序写死仍是有意的——wikilink 的
    * 语义只有 Rust link_graph 一份，先问它。第三段（字面 URL）与标准链接互斥：
-   * `literalLinkAt` 只认祖先链里没有 `Link` / `Image` 的 `URL` 节点。
+   * `literalLinkAt` 只认祖先链里没有标准链接（有 `(target)` 的 `Link`）/ `Image` 的 `URL` 节点——无 URL
+   * 的方括号文本也是 `Link`，里面的角括号自动链接照常入选（change fix-emphasis-nested-inline-dec12）。
    *
    * 判定次序：wikilink → 标准链接 → 字面 URL（前一条命中即返回，三条互不重叠）。
    *
