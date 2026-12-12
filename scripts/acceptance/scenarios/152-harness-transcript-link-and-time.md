@@ -168,9 +168,12 @@ Alex 2026-10-12 dogfood 的两条反馈：
   `src-tauri/src/harness.rs` 的单测（`restored_messages_ts_walks_the_record_sequence` /
   `restored_panel_messages_carries_envelope_ts_per_item`）与 `jsonl.rs` 的
   `read_session_file_keeps_per_record_envelope_ts`。本场景只判「有读数」这一层。
-- **链接点击不在这里判**：`click` 动作不带修饰键、面板链接也不要求修饰键（与编辑器 ⌘-Click 不同），
-  但真机点击会真的呼起系统浏览器（本套件不开这个口）。点击→`open_external_url` 的接线判在
-  `tests/visual/scenes/m460-harness-transcript-link-and-time.spec.ts`（桩记录被交给后端的 URL）。
+- **链接点击不在这里判**：面板外链的手势与编辑器同义（change align-link-activation-dec11，ADR 0010）——
+  **普通点击 / Enter 弹链接菜单**（只读面无「编辑链接」项），**⌘-点击 / ⌘⏎ 才直达打开**，⌃-点击让开。
+  真机的 ⌘-点击会真的呼起系统浏览器（本套件不开这个口）；普通点击只弹菜单、不打开，但本场景仍不判它。
+  点击→菜单→`open_external_url` 的接线判在
+  `tests/visual/scenes/m460-harness-transcript-link-and-time.spec.ts` 与 `activatable-link-menu-dec11.spec.ts`（桩记录被交给后端的 URL）；
+  「Tab 到外链 + Enter」的真机项待真机时段（`scripts/acceptance/probes/link-activation.md` P4）。
 - **无 scheme 字面 URL（`www.` / 裸邮箱）不在本场景**：它们同样被修复（GFM 同一种节点），
   但点击必被后端白名单拒绝且面板静默（既有边界），真机判它们只添噪声；判据在单测里。
 

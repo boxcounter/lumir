@@ -468,18 +468,20 @@ test("焦点在左栏文件树上：⌘= 同样命中（作用域 global）", as
   expect(await contentFontSize(page)).toBe(BASE_FONT_SIZE);
 });
 
-test("键位通路职责闭合：统一分发 + Escape 安全消费 + Meta 瞬态视觉 + 链接指针清理（恰好四条）", async ({ page }) => {
+test("键位通路职责闭合：统一分发 + Escape 安全消费 + Meta 瞬态视觉 + 链接指针清理 + ⌃ 状态镜像（恰好五条）", async ({ page }) => {
   await countWindowKeydownListeners(page);
   await open(page);
   const listeners = await page.evaluate(() => [...((window as never as { __windowKeydownListeners: string[] }).__windowKeydownListeners ?? [])]);
   // Tauri 的 webview 缩放热键（zoom_hotkeys_enabled）正是 window 级 keydown 监听：启用它，
   // 这里是「同一物理键两条**分发**路径」。
   //
-  // 四条职责互不替代：统一分发器、最后挂的 Escape 安全消费者、按住 Meta 的瞬态视觉状态、
-  // 链接指针在修饰键中途变化时作废本次按压。Escape 监听来自 `installEscapeRouter`（非 Escape
+  // 五条职责互不替代：统一分发器、最后挂的 Escape 安全消费者、按住 Meta 的瞬态视觉状态、
+  // 链接指针在修饰键中途变化时作废本次按压、⌃ 按住状态镜像。Escape 监听来自 `installEscapeRouter`（非 Escape
   // 立刻返回；只在没人消费时关最上层）；Meta 监听来自 `subscribeCommandInput`；第四条来自
-  // `link-follow` 的按压清理，不分发命令。精确等于 4：任何额外监听都会在这里判红。
-  expect(listeners.length, `窗口级 keydown 监听：${listeners.join(", ")}`).toBe(4);
+  // `link-follow` 的按压清理，不分发命令；第五条来自 `installModifierState`（change
+  // align-link-activation-dec11，捕获段、只把 ctrlKey 镜像成根上的 `data-mod-ctrl`，不消费、不分发）。
+  // 精确等于 5：任何额外监听都会在这里判红。
+  expect(listeners.length, `窗口级 keydown 监听：${listeners.join(", ")}`).toBe(5);
 
   // ① 分发仍唯一：⌘= 只放大一档（15 → 17）。若第二条监听也分发键位，这里会变成两档（19）。
   await page.locator(".cm-content").click();

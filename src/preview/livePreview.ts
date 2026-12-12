@@ -273,6 +273,18 @@ const EXTERNAL_LINK_MARK = "\u2197\uFE0E";
 const INTERNAL_LINK_MARK = "\u2192";
 
 /**
+ * 标准链接的装饰类（change align-link-activation-dec11，ADR 0010 第 1 条「外观如实」）。
+ * 链接色与尾标是**类别标识**，在不可激活处保留；手形只属于「点了会动作」的元素。vault 内的
+ * 应用内笔记与资产需要解析基准（打开中的 vault 内 md 文件）——没有基准（vault 外只读文档、
+ * 空工作区）时点击什么也不会发生，加 `cm-lp-link-inert` 让样式去掉手形。外链与纯锚点不需要
+ * 基准，恒可激活。判据与激活路径（src/link-follow.ts 的 linkTargetAt）同源：都是「有没有基准」。
+ */
+function linkClassFor(kind: "external" | "internal" | "asset" | "anchor", ctx: PreviewContext): string {
+  const needsBase = kind === "internal" || kind === "asset";
+  return needsBase && ctx.currentFilePath() === undefined ? "cm-lp-link cm-lp-link-inert" : "cm-lp-link";
+}
+
+/**
  * 链接渲染的尾部标记：`[title](target)` 渲染为 `title` + 标记，括号与目标源码隐藏
  *（隐藏走调用方的 replace 装饰，本 widget 只出标记）。标记是纯装饰——链接的
  * 可读文本是 title 本身，目标经 mark 的 `title` 属性给出（悬停可见、读屏可取），
@@ -1853,7 +1865,10 @@ function collectSyntaxDecorations(
         if (parts.labelFrom < parts.labelTo) {
           const title = form.kind === "external" ? form.url : parts.target;
           decos.push(
-            Decoration.mark({ class: "cm-lp-link", attributes: { title } }).range(parts.labelFrom, parts.labelTo),
+            Decoration.mark({ class: linkClassFor(form.kind, ctx), attributes: { title } }).range(
+              parts.labelFrom,
+              parts.labelTo,
+            ),
           );
         }
         // 隐藏 span 的单一出处：syntax-envelope（与「标准链接」的外扩目标同一份判据）。
@@ -1988,6 +2003,11 @@ function collectWikilinks(
   }
 }
 
+/** wikilink 是否不可激活：没有解析基准（与 `linkClassFor` 同一判据，激活路径的 resolveBase 同源）。 */
+function wikilinkInert(ctx: PreviewContext): boolean {
+  return ctx.currentFilePath() === undefined;
+}
+
 /** 显示文本：alias 或 target（spec §2.1：alias 为空串时回落为按 target 显示）。 */
 function wikilinkLabel(raw: string, embed: boolean): string {
   const inner = raw.slice(embed ? 3 : 2, -2);
@@ -2010,12 +2030,18 @@ function buildWikilink(
     if (embed) {
       return Decoration.replace({ widget: buildWikiEmbedWidget(raw, raw.slice(3, -2), ctx) });
     }
-    return Decoration.mark({ class: "cm-lp-wikilink" });
+    return Decoration.mark({ class: wikilinkInert(ctx) ? "cm-lp-wikilink cm-lp-wikilink-inert" : "cm-lp-wikilink" });
   }
 
   const result = resolver.resolve(raw);
   if (!result) {
-    return Decoration.mark({ class: "cm-lp-wikilink cm-lp-wikilink-pending" });
+    // 没有解析基准（vault 外只读文档 / 空工作区）时它永远是 pending 且点不了：加 inert 去掉手形，
+    // 药丸与链接色照旧（类别标识）。有基准的 pending 只是解析在途，仍可点。
+    return Decoration.mark({
+      class: wikilinkInert(ctx)
+        ? "cm-lp-wikilink cm-lp-wikilink-pending cm-lp-wikilink-inert"
+        : "cm-lp-wikilink cm-lp-wikilink-pending",
+    });
   }
   // spec §6：块引用不支持，显示原文与提示。
   if (result.status === "unsupported") {

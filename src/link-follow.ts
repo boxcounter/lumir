@@ -9,6 +9,7 @@
 //   - 装配侧只注入三样它才知道的事实：编辑器句柄（活读前台会话 + 重建装饰）、打开文档的落点
 //     （main 的 openFile：含模式裁决、保存链路登记与标签意图）、人话提示出口。
 
+import type { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { logEvent } from "./diagnostics";
 import { errorText, t } from "./copy";
@@ -25,6 +26,8 @@ import {
 } from "./ipc";
 import { literalLinkAt, standardLinkAt } from "./preview/links";
 import { pointerClickOutcome } from "./pointer-gesture";
+import { focusPreservingReadingPosition } from "./scroll-position-view";
+import type { LinkMenuHandle, LinkOpenKind } from "./link-menu";
 import { findWikilinkSpans } from "./preview/wikilinks";
 import type { WikilinkResolver } from "./preview/livePreview";
 import { openKind } from "./tree";
@@ -52,6 +55,8 @@ export interface LinkFollowDeps {
    *  不先翻活跃指针，`resolveBase()` 解析到的会是别的 pane 的前台文档（Emacs 里点选窗口
    *  即选中该窗口）。缺省时无操作。 */
   activateView?(view: EditorView): void;
+  /** 链接菜单（change align-link-activation-dec11；装配层创建，harness 面板共用同一个实例）。 */
+  linkMenu: LinkMenuHandle;
 }
 
 export interface LinkFollowHandle {
@@ -63,6 +68,10 @@ export interface LinkFollowHandle {
   resetForVault(): void;
   /** 跟随给定位置（光标 / 选区 head / 点击坐标换算的位置）上的链接；不在链接上无操作。 */
   followAt(pos: number): void;
+  /** 命令 link.actions 的命中判定：位置上是外链 / vault 内资产（↗︎ 类）吗？不是则命令不消费事件。 */
+  hasMenuAt(pos: number): boolean;
+  /** 命令 link.actions：对位置上的 ↗︎ 类链接弹出链接菜单；返回是否弹出。 */
+  menuAt(pos: number): boolean;
 }
 
 export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
@@ -240,11 +249,18 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
    *
    * 键盘路径（选区 head）与鼠标路径（点击坐标）共用本判定，跟随逻辑只有一份。
    */
+  /** ↗︎ 类（外链 / 资产）带上菜单要用的源码位置：显示文本区间决定锚点，editAt 是「编辑链接」
+   *  落光标的位置（目标源码区间内）。位置由 links.ts 的同一次判定给出，不在这里另算一遍。 */
+  interface MenuSource {
+    labelFrom: number;
+    labelTo: number;
+    editAt: number;
+  }
   type LinkTarget =
     | { kind: "wikilink"; raw: string }
-    | { kind: "external"; url: string }
+    | { kind: "external"; url: string; menu: MenuSource }
     | { kind: "note"; target: string }
-    | { kind: "asset"; target: string }
+    | { kind: "asset"; target: string; menu: MenuSource }
     | { kind: "anchor" };
 
   function linkTargetAt(pos: number, view: EditorView = editor.view): LinkTarget | null {
@@ -259,15 +275,27 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       // links.ts 的查询阶段就返回 null，与渲染层的「保持原文」自洽。键盘路径（⌘⏎）与
       // 鼠标路径（⌘-Click）共用本次判定，两条路径因此同时覆盖新形态。
       const literal = literalLinkAt(view.state, pos);
-      return literal === null ? null : { kind: "external", url: literal.form.url };
+      return literal === null
+        ? null
+        : {
+            kind: "external",
+            url: literal.form.url,
+            menu: { labelFrom: literal.from, labelTo: literal.to, editAt: literal.to },
+          };
     }
+    // 空显示文本的链接（`[](url)`）没有可见文字：锚点退到整条链接的起点。
+    const menu: MenuSource = {
+      labelFrom: link.labelFrom < link.labelTo ? link.labelFrom : link.from,
+      labelTo: link.labelFrom < link.labelTo ? link.labelTo : link.from,
+      editAt: link.urlTo,
+    };
     switch (link.form.kind) {
       case "external":
-        return { kind: "external", url: link.form.url };
+        return { kind: "external", url: link.form.url, menu };
       case "internal":
         return resolveBase() === undefined ? null : { kind: "note", target: link.form.target };
       case "asset":
-        return resolveBase() === undefined ? null : { kind: "asset", target: link.form.target };
+        return resolveBase() === undefined ? null : { kind: "asset", target: link.form.target, menu };
       case "anchor":
         return { kind: "anchor" };
       case "blocked":
@@ -375,9 +403,86 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     if (target !== null) followLink(target, "new");
   }
 
-  // 点击跟随（change unify-document-navigation-dec06）：普通点击在 mouseup 落到当前标签
-  //（按下不导航，widget 的按压进入源码 / 原生拖选照旧可达），⌘-点击在 mousedown 立即落到
-  // 新标签。Ctrl / Shift / Alt 的普通点击让回原生手势——⌃-Click 归 macOS 的系统级次级点击
+  // ── 链接菜单（change align-link-activation-dec11；ADR 0010 裁决点 1）──────────────────
+  // ↗︎ 类（外链 / vault 内资产）的主动作。菜单本体在 src/link-menu.ts；这里只负责**编辑面**的
+  // 三件事：判定哪些目标进菜单（与 followLink 同一份 linkTargetAt，不另分类）、给菜单锚点与
+  // 面的可视区、把三个菜单项接到编辑面的动作上（打开 = 同一条 followLink；编辑 = 光标进目标源码）。
+  type MenuLinkTarget = Extract<LinkTarget, { kind: "external" | "asset" }>;
+  function menuTargetOf(target: LinkTarget | null): MenuLinkTarget | null {
+    return target !== null && (target.kind === "external" || target.kind === "asset") ? target : null;
+  }
+
+  function openLinkMenuFor(view: EditorView, target: MenuLinkTarget, clickPos?: number): void {
+    const { menu } = target;
+    // 锚点 = 渲染态链接的第一个字形盒；链接折行且点在后续行时，锚到被点的那一行（菜单不盖住被点处）。
+    const measure = (): { left: number; top: number; bottom: number } | null => {
+      let box = view.coordsAtPos(menu.labelFrom, 1);
+      if (clickPos !== undefined) {
+        const clicked = view.coordsAtPos(clickPos);
+        if (clicked !== null && (box === null || clicked.top >= box.bottom - 1)) box = clicked;
+      }
+      return box === null ? null : { left: box.left, top: box.top, bottom: box.bottom };
+    };
+    const host = view.dom.getBoundingClientRect();
+    const anchor = measure() ?? { left: host.left, top: host.top, bottom: host.top };
+    const win = view.dom.ownerDocument.defaultView;
+    const editable = editor.activeSession().editable === true;
+    deps.linkMenu.open({
+      key: menuKeyOf(target),
+      target: target.kind === "external" ? target.url : target.target,
+      openKind: openKindOf(target),
+      anchor: { left: anchor.left, top: anchor.top, bottom: anchor.bottom },
+      currentAnchor: measure,
+      // 面 = 该 pane 的滚动区，再与窗口求交：菜单整体钳制在可视区内。
+      bounds: () => {
+        const r = view.scrollDOM.getBoundingClientRect();
+        return {
+          left: Math.max(r.left, 0),
+          top: Math.max(r.top, 0),
+          right: Math.min(r.right, win?.innerWidth ?? r.right),
+          bottom: Math.min(r.bottom, win?.innerHeight ?? r.bottom),
+        };
+      },
+      open: () => followLink(target, "new"),
+      edit: editable
+        ? () => {
+            const at = Math.min(target.menu.editAt, view.state.doc.length);
+            view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+          }
+        : undefined,
+      // 主动关闭后焦点回编辑器（选区由按下前恢复，菜单从不改选区）。**交还焦点走
+      // focusPreservingReadingPosition，MUST NOT 写成裸 view.focus()**（M280）：点击前光标在视口之外时，
+      // 裸 focus 会让引擎把视口拽回旧光标处（Alex 真机缺陷：复制链接 / 再点链接后视口跳到另一段）。
+      restoreFocus: () => focusPreservingReadingPosition(view),
+    });
+  }
+
+  /** 菜单的链接身份：类别 + 显示文本区间（同一份文档内唯一）。 */
+  function menuKeyOf(target: MenuLinkTarget): string {
+    return target.kind + ":" + target.menu.labelFrom + ":" + target.menu.labelTo;
+  }
+
+  function openKindOf(target: MenuLinkTarget): LinkOpenKind {
+    if (target.kind === "asset") return "default-app";
+    return /^mailto:/i.test(target.url) ? "mail" : "browser";
+  }
+
+  function hasMenuAt(pos: number): boolean {
+    return menuTargetOf(linkTargetAt(pos)) !== null;
+  }
+
+  function menuAt(pos: number): boolean {
+    const target = menuTargetOf(linkTargetAt(pos));
+    if (target === null) return false;
+    openLinkMenuFor(editor.view, target);
+    return true;
+  }
+
+  // 点击跟随（change unify-document-navigation-dec06；change align-link-activation-dec11 起按
+  // 类别分派，ADR 0010）：普通点击在 mouseup 执行该类别的**主动作**——应用内笔记落到当前标签、
+  // 纯锚点给提示、外链 / vault 内资产弹链接菜单（不打开、不放光标、不显露源码）；
+  //（按下不导航，widget 的按压进入源码 / 原生拖选照旧可达），⌘-点击在 mousedown 立即直达
+  // （应用内笔记新标签、外链 / 资产直接打开）。Ctrl / Shift / Alt 的普通点击让回原生手势——⌃-Click 归 macOS 的系统级次级点击
   //（右键等价手势），不再被当作链接激活；键位表只管键盘，鼠标路径就地判定。
   // M144：鼠标路径同样覆盖外链——外链不需要 vault 上下文，故不再以 currentPath 提前返回。
   // M145：同一条路径覆盖全部可激活形态（应用内跳转类仍要求 vault 上下文，判定在 linkTargetAt）。
@@ -398,6 +503,12 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       y: number;
       session: ReturnType<typeof deps.editor.activeSession>;
       path: string | undefined;
+      /** 按下前的选区：菜单 / 锚点两条「消费这次点击」的路径在抬起时把它恢复回去。 */
+      selection: EditorSelection;
+      /** 主动作：应用内笔记 / 纯锚点 "follow"，↗︎ 类 "menu"（pointerClickOutcome 原样带回）。 */
+      action: "follow" | "menu";
+      /** 按下时菜单正开着、且开的就是被点的这一个链接：这次点击是「关闭菜单」（切换语义），抬起时不再弹开。 */
+      toggleClose: boolean;
     } | null = null;
     let suppressClickUntil = 0;
     // 任何一次新的按下 / 抬起 / 失焦都结束上一次指针手势：mouseup 落在编辑器外时 view.dom
@@ -406,6 +517,10 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       pressed = null;
     };
     const win = view.dom.ownerDocument.defaultView;
+    // 按下那一刻菜单开着的是哪一个链接：window 捕获段先于 link-menu 的 document 捕获监听（那个监听会把菜单
+    // 被动关闭），所以只有在这里才读得到「按下之前菜单是不是开着」。
+    let menuKeyAtDown: string | null = null;
+    win?.addEventListener("mousedown", () => (menuKeyAtDown = deps.linkMenu.openKey()), true);
     win?.addEventListener("mousedown", clearPressed, true);
     win?.addEventListener("mouseup", clearPressed);
     win?.addEventListener("blur", clearPressed);
@@ -442,11 +557,22 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
           suppressClickUntil = performance.now() + 400;
           return;
         }
-        const internal = target.kind === "wikilink" || target.kind === "note";
-        // Shift / Alt / Ctrl 的普通点击保留原生手势（选区 / 次级点击），不导航。
-        if (!internal || e.shiftKey || e.altKey || e.ctrlKey) return;
+        // Shift / Alt / Ctrl 的普通点击保留原生手势（选区 / 次级点击），不导航、不弹菜单。
+        if (e.shiftKey || e.altKey || e.ctrlKey) return;
+        // 全部类别都记按压、抬起时按类别分派（ADR 0010 的主动作）：应用内笔记 / 纯锚点跟随，
+        // ↗︎ 类弹菜单。按下 MUST NOT preventDefault、MUST NOT 预导航——原生拖选与「按压期显露取
+        // 按压快照」（M259）照旧；放光标的那一拍留给 CM，抬起时再把选区恢复。
         const session = deps.editor.activeSession();
-        pressed = { target, x: e.clientX, y: e.clientY, session, path: session.path };
+        pressed = {
+          target,
+          x: e.clientX,
+          y: e.clientY,
+          session,
+          path: session.path,
+          action: menuTargetOf(target) !== null ? "menu" : "follow",
+          toggleClose: ((m) => m !== null && menuKeyAtDown !== null && menuKeyAtDown === menuKeyOf(m))(menuTargetOf(target)),
+          selection: view.state.selection,
+        };
       },
       true,
     );
@@ -458,8 +584,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         pressed = null;
         const active = deps.editor.activeSession();
         // 修饰键 / 位移 / 源会话身份三条都在纯函数里判（tests/unit/pointer-gesture.test.ts）。
-        if (
-          pointerClickOutcome(
+        const outcome = pointerClickOutcome(
             start,
             {
               x: e.clientX,
@@ -471,14 +596,49 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
               ctrlKey: e.ctrlKey,
             },
             { session: active, path: active.path },
-          ) === "ignore"
-        ) {
+          );
+        if (outcome === "ignore") return;
+        e.preventDefault();
+        suppressClickUntil = performance.now() + 400;
+        // 分派取 pointerClickOutcome 的结果（"menu" 由按下时的类别带进来），不在这里重判一次类别。
+        const menuTarget = outcome === "menu" ? menuTargetOf(start.target) : null;
+        if (outcome === "follow" && start.target.kind !== "anchor") {
+          // 应用内笔记：导航（换文档），选区随文档换掉，不需要恢复。
+          e.stopPropagation();
+          followLink(start.target, "current");
           return;
         }
-        e.preventDefault();
-        e.stopPropagation();
-        suppressClickUntil = performance.now() + 400;
-        followLink(start.target, "current");
+        // 菜单 / 纯锚点：消费这次点击——选区恢复为按下前，链接不显露源码。
+        // 时序：mousedown 时 CM 已把光标放进链接（显露判据在按压窗口内取快照，所以屏幕上没动）；
+        // 若在这里立刻恢复，CM 挂在 document 上的 mouseup（点在已有选区内时会重新落点）与 window 上
+        // 关按压窗口的监听还在后面。故把「恢复 + 弹菜单」排到 window 冒泡段**最后**：mouseup 监听在
+        // 派发途中追加，会排在已登记的监听之后，同一个任务内完成，不会有一帧显露态落到屏幕上。
+        // 兜底：事件被中途截停时，下一个宏任务补跑，保证选区一定恢复。
+        let done = false;
+        const finish = (): void => {
+          if (done) return;
+          done = true;
+          const docLength = view.state.doc.length;
+          // 菜单路径先让编辑器失焦、再把选区恢复为按下前的位置：持焦时恢复到视口之外的旧光标，CM 会把它写进
+          // 原生 DOM 选区并留在那里；之后编辑器下一次拿到焦点（菜单关闭交还焦点 / 再点一次链接 / 点别处），
+          // 真机同款 UA 的 WebKit 会为揭示这个陈旧的原生选区把视口拽回旧光标处（Alex 真机缺陷；webkit-realua 实测
+          // scrollTop 1396 → 0）。失焦期间 CM 不写 DOM 选区，陈旧选区就不存在。菜单随后接管焦点。
+          if (menuTarget !== null && view.hasFocus) view.contentDOM.blur();
+          if (start.selection.ranges.every((r) => r.to <= docLength) && !start.selection.eq(view.state.selection)) {
+            view.dispatch({ selection: start.selection });
+          }
+          if (menuTarget !== null && start.toggleClose) {
+            // 菜单开着时再点同一个链接 = 关闭（菜单已在按下时被动关闭）：不再弹开，免得关了又开的闪动；
+            // 编辑器此刻失焦，交还焦点走 focusPreservingReadingPosition（陈旧选区不存在，不会跳段）。
+            focusPreservingReadingPosition(view);
+          } else if (menuTarget !== null) {
+            openLinkMenuFor(view, menuTarget, view.posAtCoords({ x: start.x, y: start.y }) ?? undefined);
+          } else {
+            followLink(start.target, "current");
+          }
+        };
+        win?.addEventListener("mouseup", finish, { once: true });
+        setTimeout(finish, 0);
       },
       true,
     );
@@ -495,5 +655,5 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
   if (deps.eachView) deps.eachView(bindClick);
   else bindClick(editor.view);
 
-  return { resolver: wikilinkResolver, invalidate, resetForVault, followAt };
+  return { resolver: wikilinkResolver, invalidate, resetForVault, followAt, hasMenuAt, menuAt };
 }

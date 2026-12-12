@@ -51,15 +51,29 @@
 3. 「复制链接」成功后弹一条成功提示「已复制链接」，与行号复制、块复制的既有反馈同族。
 4. 按住 `⌃` 时去掉手形（ADR 第 1 条的直接推论），需要一个全局的修饰键状态；若觉得没必要可删掉这一款。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
 五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔待实现〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现〕 |
-| archived | 否：待归档 | 〔待实现〕 |
+| implemented | 是（分支 `impl-align-link-activation-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r2-delta clean 绑 `8eb33f18` |
+| released | 否：本批不打包（dogfood 批次，发布另起） | — |
+| machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-align-link-activation-dec11/gate-visual-lead-r2.log`，跑在 `8eb33f18`） |
+| native PASS | 是：12 / 12m / 152 / 152t PASS + 12v 四条关闭路径 PASS + 反向必红 FAIL | `.local/acceptance/2026-12-12/align-1/`、`align-1-r2/`（12/12m/152/152t）；`align-1-r3/`（12v PASS、12v-red55f1fd35 反向必红 FAIL） |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-12「同意。」×3 + 补充点同意 + 菜单键位要求（`↑``↓``⌃N``⌃P``Enter`），记录于 proposal「节点 1」节。实现期无静默扩 scope——diff 只含链接菜单模块、普通点击分派、`link.actions` 命令、harness 手势、inert 外观与修饰键镜像，与「What Changes / Non-goals」一致（独立评审 r1→r2-delta 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-align-1-r1.md`）→ r1-delta clean（`-r1-delta.md`）→ r2 clean（`-r2.md`，视口跳段修复）→ r2-delta clean（`-r2-delta.md`），绑定 tip `8eb33f18`。
+3. **tasks 完成**：tasks.md 全勾（0.1/1.4 按 Alex 05:50「按住 ⌘ 光标为手形、原『变箭头』未复现」不再改 ⌘ 光标；0.2 附 Alex 06:00「没有闪一下」「能接受」（双击）；5.2 附 Alex 06:00「没有显示手形」（vault 外只读）；7.3 节点 2 记录已填）。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。5 张链接菜单新基线经 lead 按 Alex 22:10 授权代为过目准许（decision-log 01:05）。
+5. **规格对账（归档前读数）**：multi-tabs 1 条 MODIFIED、harness 1 条 MODIFIED、keymap-commands 1 条 MODIFIED + 1 条 ADDED、activatable-elements 1 条 ADDED；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。本 change 是 ADR 0010 对齐有序链第 1 环：align-snapshot-link-activation-dec11 → add-activatable-registry-gate-dec11 排在本环之后。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）

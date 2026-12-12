@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：359
+- 场景：362
 - 验收项（不同 item 编号）：311
-- 分档：core 39 / full 303 / bundle 5 / evidence 12（full 批 = 全部 359 个，含其余各档）
+- 分档：core 39 / full 306 / bundle 5 / evidence 12（full 批 = 全部 362 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -49,7 +49,7 @@
 | 9 | `09-emacs-keys`<br>`09b-keys-config` | Emacs 键位行为 + ⌘Z 真机路径 + ⌘/ 键位面板<br>「keys」配置实操——重绑与解绑 | core<br>full |
 | 10 | `render-markdown`<br>`search-01-find`<br>`search-02-binding` | Markdown 渲染三件套：分隔线 / 代码块着色 / 引用内列表（M138）<br>文件内搜索（⌘F）：panel 出现、匹配计数、上一个/下一个导航、Esc 还原焦点<br>搜索键位可重绑（config.json 的 keys 表） | core<br>full<br>full |
 | 11 | `render-table-degrade` | 表格降级文案带上出错行号与原因（M138）/ 短行补空列不再降级（M142） | core |
-| 12 | `12-links` | 链接渲染与激活（外链 / 相对 md / 资产 / 锚点 / 不可用） | full |
+| 12 | `12-links`<br>`12m-link-menu-dec11`<br>`12v-link-menu-viewport` | 链接渲染与激活（外链 / 相对 md / 资产 / 锚点 / 不可用）<br>链接菜单：⌥⏎ 在外链上弹出、↑↓ ⌃N ⌃P 移动、Enter 执行、Esc 归还焦点<br>链接菜单四条关闭路径不改变滚动位置（.cm-scroller scrollTop 漂移 ≤1px） | full<br>full<br>full |
 | 13 | `13-toc` | 轻量大纲：位置指示 / 浮层条目 / 键盘（↑↓ / ⌃N⌃P）与鼠标跳转 / 关闭 / 空标题与 frontmatter 边界 | full |
 | 14 | `14-tabs` | 多标签——动态序号 / 序号直达 / 循环切换 / 关闭确认 / 外部变更点名后台标签 | full |
 | 16 | `16-startup-restore` | 启动自动恢复 last_vault（终态与失效路径） | full |
@@ -168,7 +168,7 @@
 | 148 | `148-harness-image-mention` | composer 图片编号与 @ 引用：卡片编号 = 投递标签同源 + 留存文本面无标签 + 恢复后编号一致 + 移除位序重编 | full |
 | 150 | `150-harness-composer-line-start-and-caret-geometry` | composer 卡片后空行：⌃B 落前一行行末 + ⌃A 回行首（M457） | full |
 | 151 | `151-harness-approval-reason` | 批准卡判定依据行（M459）：危险黑名单 / 模式默认分层 / deny 规则原文三类拦截各说得出理由（mock provider） | full |
-| 152 | `152-harness-transcript-link-and-time` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数 | full |
+| 152 | `152-harness-transcript-link-and-time`<br>`152t-harness-link-tab` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数<br>harness 外链 Tab 可达：合成回复里的外链可被 Tab 聚焦、Enter 弹链接菜单、Esc 归还焦点到该链接 | full<br>full |
 | 153 | `153-ordered-list-auto-mode` | 列表自动模式（M461）——进入列表编辑、Enter 续行 / 空项退出、裸 marker 第一次 Backspace 删除 | full |
 | 154 | `154-harness-composer-prev-line-end` | composer 末段空行行首 ⌃B 落上一行行末（M465，HC4 第 1 条） | full |
 | 155 | `155-harness-ctxpop-tokens` | Harness 气泡读数：上下文已用/上限 tokens（k/m 单位）+ 会话命中率（只百分比）；本回合 / 写入行不渲染；空会话无假读数 | full |

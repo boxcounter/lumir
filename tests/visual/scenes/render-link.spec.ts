@@ -367,15 +367,14 @@ pageTest("⌘⏎ 与 ⌘-Click 打开外链：目标取自正文，非链接处�
   await page.keyboard.press("Meta+Enter");
   await expect.poll(async () => openedUrls(page)).toEqual([SITE, MAIL, WRAPPED]);
 
-  // 裸点击不跟随（链接文本照常可落点编辑），也不再产生打开请求
+  // 普通点击不直接打开：弹出链接菜单（change align-link-activation-dec11，ADR 0010；菜单的完整行为
+  // 钉在 activatable-link-menu-dec11.spec.ts），不产生打开请求。选区留在编辑器内（菜单消费这次点击，
+  // 选区恢复为按下前）。
   await page.locator(".cm-lp-link", { hasText: "示例站点" }).click();
-  const selectionInEditor = await page.evaluate(() => {
-    const selection = window.getSelection();
-    const content = document.querySelector(".cm-content");
-    return selection !== null && content !== null && content.contains(selection.anchorNode);
-  });
-  expect(selectionInEditor).toBe(true);
+  await expect(page.locator(".lumir-link-menu")).toBeVisible();
   expect(await openedUrls(page)).toEqual([SITE, MAIL, WRAPPED]);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lumir-link-menu")).toHaveCount(0);
 });
 
 pageTest("字面 URL 的激活：⌘⏎ 与 ⌘-Click 各自可单独触发（键盘 / 鼠标两条路径）", async (page) => {

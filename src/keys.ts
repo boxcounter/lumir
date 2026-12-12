@@ -422,6 +422,10 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // M144：`wikilink.follow` → `link.follow`——命令现在跟随光标/点击处的**链接**，
   // 外链交给系统浏览器、wikilink 走既有跳转链路。名字不再只覆盖 wikilink。
   "link.follow",
+  // change align-link-activation-dec11：⌥⏎ 对光标处的 ↗︎ 类链接（外链 / vault 内资产）弹出链接菜单
+  // （ADR 0010 裁决点 1）。global 作用域、命中才消费——命中条件需要编辑器状态，落在 main.ts 的
+  // commandGate（同 table.toggle-fullscreen）；只读面（harness）的焦点所在由元素自己的 keydown 处理。
+  "link.actions",
   // change unify-document-navigation-dec06：当前标签的文档访问历史。取 `nav.` 前缀
   // （不需要编辑器内核状态，操作对象是当前标签的文档访问栈），作用域由本清单派生为 global
   // ——文件树 / 浮层 / harness composer 持焦时也要能按。两条都有默认绑定，MUST NOT 登记进
@@ -863,6 +867,7 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   // ── 全局
   { key: "Cmd-s", command: "document.save", scope: "global", docKey: "D301" },
   { key: "Cmd-Enter", command: "link.follow", scope: "global", docKey: "D302" },
+  { key: "Alt-Enter", command: "link.actions", scope: "global", docKey: "D1181" },
   // change unify-document-navigation-dec06：当前标签的 Back / Forward。token 写**未 Shift**
   // 的 `Cmd-[` / `Cmd-]`；物理 ⌘⇧[ / ⌘⇧] 由 SHIFTED_SYMBOLS 归一为 `Cmd-{` / `Cmd-}`，
   // 仍命中下方既有的 tab.prev / tab.next——两条绑定互不抢占（单测 `key-token` 逐对判）。

@@ -124,6 +124,14 @@ const REGISTRY: RegistryEntry[] = [
   {
     tier: "list",
     shape: "em-capped",
+    selectors: [".lumir-link-menu"],
+    note:
+      "链接菜单（change align-link-activation-dec11）：内容驱动 + 26em 上限（与 selpop 同上限）+ 240px 下限；" +
+      "目标行按字符换行不截断，所以宽度只受 26em 与 placeLinkMenu 的面内钳制约束。",
+  },
+  {
+    tier: "list",
+    shape: "em-capped",
     selectors: [".lumir-link-suggest"],
     note: "行内 wikilink 候选：内容驱动 + 26em 上限，placeOverlay 的 list 档负责视口夹取。",
   },
@@ -325,7 +333,7 @@ test("浮层宽度注册表与源码双向对齐，且各档声明实际成立",
   );
 });
 
-test("注册表覆盖盘点出的全部浮层壳（16 个选择器）", () => {
+test("注册表覆盖盘点出的全部浮层壳（17 个选择器）", () => {
   const detected = [...floatingSelectors(rulesOf(realWorld()))].sort();
   assert.deepEqual(
     detected,
@@ -340,6 +348,7 @@ test("注册表覆盖盘点出的全部浮层壳（16 个选择器）", () => {
       ".lumir-hp-selpop",
       ".lumir-hp-sesspop",
       ".lumir-hp-skill-menu",
+      ".lumir-link-menu",
       ".lumir-link-suggest",
       ".lumir-qo",
       ".lumir-toc",

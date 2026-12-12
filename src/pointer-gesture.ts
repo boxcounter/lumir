@@ -5,7 +5,8 @@
 // 换文档）。放在独立模块里是为了让判定可单测——DOM 手势测试只能覆盖其中一部分。
 //
 // 交互层（link-follow）负责：mousedown 记录、按下后的修饰键 keydown 作废、window 级过期清理；
-// 本模块只回答「这次抬手该不该跟随」。
+// 本模块只回答「这次抬手该跟随、弹链接菜单还是忽略」（结果三选一，change align-link-activation-dec11；
+// 「跟随还是菜单」由按下时的类别带进来，修饰键 / 位移 / 源会话三条判定对两者完全相同）。
 
 /** 一次按下记录的、与文档身份有关的快照。 */
 export interface GestureStart {
@@ -13,6 +14,9 @@ export interface GestureStart {
   y: number;
   session: object;
   path: string | undefined;
+  /** 按下时命中的链接类别决定的**主动作**（ADR 0010）：应用内笔记 / 纯锚点 = "follow"，
+   *  外链 / vault 内资产 = "menu"（弹链接菜单）。缺省视为 "follow"。 */
+  action?: "follow" | "menu";
 }
 
 /** 抬起事件的判定面（只取需要的字段，测试不必造 MouseEvent）。 */
@@ -39,10 +43,10 @@ export function pointerClickOutcome(
   start: GestureStart,
   release: GestureRelease,
   active: GestureActive,
-): "follow" | "ignore" {
+): "follow" | "menu" | "ignore" {
   if (release.button !== 0) return "ignore";
   if (release.metaKey || release.shiftKey || release.altKey || release.ctrlKey) return "ignore";
   if (Math.hypot(release.x - start.x, release.y - start.y) > CLICK_JITTER_PX) return "ignore";
   if (active.session !== start.session || active.path !== start.path) return "ignore";
-  return "follow";
+  return start.action ?? "follow";
 }

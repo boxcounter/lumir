@@ -37,6 +37,20 @@ test("源会话对象或路径变化都不跟随", () => {
   assert.equal(pointerClickOutcome(start, release(), active({ path: "c.md" })), "ignore");
 });
 
+test("按下时带进来的主动作原样返回：menu 与 follow 共用同一套修饰键 / 位移 / 会话判定", () => {
+  const menuStart: GestureStart = { ...start, action: "menu" };
+  assert.equal(pointerClickOutcome(menuStart, release(), active()), "menu");
+  // 缺省视为 follow（既有应用内笔记路径不受影响）。
+  assert.equal(pointerClickOutcome({ ...start, action: undefined }, release(), active()), "follow");
+  // 三条判定对 menu 同样成立：任一不满足即 ignore，不会误弹菜单。
+  for (const modifier of ["metaKey", "shiftKey", "altKey", "ctrlKey"] as const) {
+    assert.equal(pointerClickOutcome(menuStart, release({ [modifier]: true }), active()), "ignore", modifier);
+  }
+  assert.equal(pointerClickOutcome(menuStart, release({ x: menuStart.x + CLICK_JITTER_PX + 1 }), active()), "ignore");
+  assert.equal(pointerClickOutcome(menuStart, release(), active({ session: sessionB })), "ignore");
+  assert.equal(pointerClickOutcome(menuStart, release({ button: 2 }), active()), "ignore");
+});
+
 test("非左键不跟随", () => {
   assert.equal(pointerClickOutcome(start, release({ button: 2 }), active()), "ignore");
 });

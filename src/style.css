@@ -3819,3 +3819,86 @@ body {
 :root[data-theme="eink"] .lumir-quit-btn-danger {
   border-width: 1.4px;
 }
+
+
+/* ===========================================================================
+   链接菜单（change align-link-activation-dec11，src/link-menu.ts；ADR 0010 裁决点 1 方案 (3)）：
+   `↗︎` 类链接的普通点击 / Enter / ⌥⏎ 弹出的小菜单，编辑面与 harness 共用同一份皮肤。
+   形态与 harness 模型选择浮层（.lumir-hp-selpop）同族：--preview-bg + 1px --border + r8 +
+   --shadow-raise；零新 token、零新色值。挂在 body 上用视口坐标放置（面板 / 编辑器容器都会裁掉
+   挂进去的浮层），z-index 40 高于全屏遮罩（20）——Escape 层栈保证先关菜单再关遮罩。
+   宽度内容驱动：下限 240px，上限 26em（与模型选择浮层同上限）。
+   =========================================================================== */
+.lumir-link-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 240px;
+  max-width: 26em;
+  box-sizing: border-box;
+  padding: var(--sp-2);
+  background: var(--preview-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r8);
+  box-shadow: var(--shadow-raise);
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  outline: none;
+}
+/* eink 规则⑧：边框加粗到 1.4px；--shadow-raise 在 eink 本身是 none。 */
+:root[data-theme="eink"] .lumir-link-menu {
+  border-width: 1.4px;
+}
+/* 完整目标：等宽、正文色、按字符换行（MUST NOT 截断 / 省略），可选中；与项之间一条 hairline。 */
+.lumir-link-menu-target {
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border-soft);
+  font-family: var(--font-mono);
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+:root[data-theme="eink"] .lumir-link-menu-target {
+  border-bottom-color: var(--border);
+}
+.lumir-link-menu-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-4);
+  border: none;
+  border-radius: var(--r4);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lumir-link-menu-item:hover,
+.lumir-link-menu-item.is-current {
+  background: var(--hover);
+  color: var(--text);
+}
+/* 焦点即游标：当前项的底色就是焦点表达，不再叠浏览器焦点环。 */
+.lumir-link-menu-item:focus-visible {
+  outline: none;
+}
+.lumir-link-menu-hint {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+:root[data-theme="eink"] .lumir-link-menu-item:hover,
+:root[data-theme="eink"] .lumir-link-menu-item.is-current {
+  background: var(--sel);
+  color: var(--sel-text);
+}
+:root[data-theme="eink"] .lumir-link-menu-item:hover .lumir-link-menu-hint,
+:root[data-theme="eink"] .lumir-link-menu-item.is-current .lumir-link-menu-hint {
+  color: inherit;
+}

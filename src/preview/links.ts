@@ -60,6 +60,9 @@ export interface StandardLinkParts {
   labelTo: number;
   /** URL 原文（未解码转义、未去尖括号）。 */
   target: string;
+  /** URL 子节点的 [from, to)（链接菜单「编辑链接」把光标放进这段目标源码，change align-link-activation-dec11）。 */
+  urlFrom: number;
+  urlTo: number;
 }
 
 /** 光标位置上的一条标准链接：三段位置 + 形态分类。 */
@@ -128,6 +131,8 @@ export function standardLinkParts(node: SyntaxNode, doc: DocText): StandardLinkP
     labelFrom: marks[0].to,
     labelTo: marks[1].from,
     target: doc.sliceString(url.from, url.to),
+    urlFrom: url.from,
+    urlTo: url.to,
   };
 }
 

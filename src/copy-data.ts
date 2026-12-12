@@ -3341,6 +3341,16 @@ const COPY_TABLE = {
   // 引用卡与消息摘录卡的 × 仍用 D371（「移除摘录」/ "Remove quote"）。× 钮没有可见文字标签（可见的是
   // × 字形），读屏名按界面语言，不适用 D447 的固定英文口径。
   D1169: { zh: "移除图片", en: "Remove image" },
+  D1173: { zh: "链接操作", en: "Link actions" },
+  D1174: { zh: "在浏览器打开", en: "Open in browser" },
+  D1175: { zh: "用邮件应用打开", en: "Open in Mail" },
+  D1176: { zh: "用默认应用打开", en: "Open with default app" },
+  D1177: { zh: "复制链接", en: "Copy link" },
+  D1178: { zh: "编辑链接", en: "Edit link" },
+  D1179: { zh: "已复制链接", en: "Copied link" },
+  D1180: { zh: "链接操作菜单", en: "Link actions menu" },
+  D1181: { zh: "⌥⏎ 对光标处（只读面取焦点所在）的外链或 vault 内资产弹出链接菜单；不在这类链接上时不消费按键。⌥ 在本仓是 Emacs 的 Meta，⌥⏎ 此前没有绑定；与 ⌘⏎（直达打开）互补：⌘⏎ 不经菜单，⌥⏎ 先看地址再决定", en: "⌥⏎ pops up the link menu for an external link or a vault asset at the caret (focus on read-only surfaces); the key is not consumed anywhere else. ⌥ is Emacs's Meta in this app and ⌥⏎ had no binding; it complements ⌘⏎ (open directly, no menu): ⌥⏎ lets you see the address first" },
+  D1182: { zh: "⌘-点击", en: "⌘-click" },
   // D1183–D1186：设置面板保存被挡 / 写盘失败的指引（change add-eink-error-markers-dec11）。D1170–D1182
   // 已由并行在途分支占用（链接激活对齐、表格全屏折行），本 change 让位到 D1183 起。
   // D1183：保存调用抛错后的底栏错误态（MUST NOT 仍显示「有未保存的修改」）。
