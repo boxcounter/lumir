@@ -5231,7 +5231,6 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// 批准卡挂起期间文件被人手改过：放弃写入并回 policy_changed_concurrently，文件保持手改后的内容。
     // ---- permissions_update：grants 与 sandbox（change add-cli-run-sandbox-dec12）----
 
     fn grant_args(add: &[&str], remove: &[&str]) -> serde_json::Value {
@@ -5534,6 +5533,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// 批准卡挂起期间文件被人手改过：放弃写入并回 policy_changed_concurrently，文件保持手改后的内容。
     #[test]
     fn permissions_update_refuses_to_write_over_a_concurrent_edit() {
         let (root, policy) = policy_vault("pu-conflict", &["finance/"]);

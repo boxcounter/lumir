@@ -1065,7 +1065,7 @@ fn a_current_vault_nested_in_another_registered_vault_keeps_working() {
 fn off_level_runs_without_a_sandbox_and_flags_the_result() {
     let fx = Fx::new("off");
     fx.set_policy("{\"sandbox\": \"off\", \"deny\": [\"finance/\"]}\n");
-    let plan = fx.plan(&[fx.other.clone()]);
+    let plan = fx.plan(std::slice::from_ref(&fx.other));
     assert_eq!(plan.spec.level, SandboxLevel::Off);
     // 级别 off：命令能读到 deny 文件、能读到其他 vault，工具结果带「无沙箱」标记。
     let out = fx.run_with(&plan.spec, "cat", &["finance/q3.md"]);

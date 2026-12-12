@@ -2902,14 +2902,12 @@ pub async fn harness_sandbox_state(
     vault: tauri::State<'_, crate::commands::VaultState>,
 ) -> Result<serde_json::Value, CommandError> {
     let scope = vault_scope(&vault)?;
-    tauri::async_runtime::spawn_blocking(move || sandbox_state_value(&scope.root))
-        .await
-        .map_err(|e| {
-            CommandError::new(
-                "harness_sandbox_state_failed",
-                format!("读取沙箱状态失败：{e}"),
-            )
-        })
+    // 闭包 panic / 运行时 join 失败：按「状态未知」回（面板不显示任何提示，真正的拦截在后端 `cli_run`）。
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || sandbox_state_value(&scope.root))
+            .await
+            .unwrap_or_else(|_| serde_json::json!({ "level": "unavailable", "warnings": [] })),
+    )
 }
 
 fn sandbox_state_value(root: &std::path::Path) -> serde_json::Value {
