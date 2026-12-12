@@ -28,6 +28,8 @@ use super::events::{self, EventSink, StreamSink};
 use super::jsonl;
 use super::llm::{self, LlmClient};
 use super::permissions::{self, Decision};
+use super::review;
+use super::review_gate::{self, ReviewNote};
 use super::run::{ApprovalOutcome, BudgetVerdict, OrchestrationCall, RunContext, SessionContext};
 use super::session::{self, PanelMessage};
 use super::thinking;
@@ -346,9 +348,6 @@ fn run_turn_inner<R: tauri::Runtime>(
         runtime: runtime.downgrade(),
         forward: (!runtime.is_isolated()).then(|| TauriEventSink(app.clone())),
     });
-    // 本轮生效的权限规则（change harness-permission-rules-oct23 design §4）：从本轮配置快照
-    // 播种——规则写回 / 删除成功时后端会再从配置文件重播一次，同一轮的下一条判定因此立即生效。
-    runtime.seed_permissions(&config.permissions);
     // 可跨线程持有的同一出口：子运行与自动唤醒回合在父回合结束后仍要发事件，借用的
     // `&sink` 活不到那时。`ScopedSink` 只借用 inner，故这里再包一层 owned 版本。
     // 信封令牌在**回合开始时定格**（= 本回合所属逻辑会话）：旧会话的后台线程即使迟到，
@@ -504,7 +503,6 @@ pub fn run_turn_for_with_skills(
     skill_names: Vec<String>,
     client: &mut dyn LlmClient,
 ) {
-    runtime.seed_permissions(&config.permissions);
     let mut ctx = SessionContext::new(sink, runtime, scope, config);
     let _ = run_turn_core_with_mode(
         &mut ctx,
@@ -533,7 +531,6 @@ pub fn run_turn_for_with_web_port(
     client: &mut dyn LlmClient,
     web_port: std::sync::Arc<dyn super::web::WebToolPort>,
 ) {
-    runtime.seed_permissions(&config.permissions);
     let mut ctx =
         SessionContext::new(sink, runtime, scope, config).with_web_port_for_acceptance(web_port);
     let _ = run_turn_core_with_mode(
@@ -560,7 +557,6 @@ pub fn run_turn_resume_for(
     user_text: String,
     client: &mut dyn LlmClient,
 ) {
-    runtime.seed_permissions(&config.permissions);
     let mut ctx = SessionContext::new(sink, runtime, scope, config);
     let _ = run_turn_core_with_mode(
         &mut ctx,
@@ -584,7 +580,6 @@ pub fn run_turn_resume_for_with_web_port(
     client: &mut dyn LlmClient,
     web_port: std::sync::Arc<dyn super::web::WebToolPort>,
 ) {
-    runtime.seed_permissions(&config.permissions);
     let mut ctx =
         SessionContext::new(sink, runtime, scope, config).with_web_port_for_acceptance(web_port);
     let _ = run_turn_core_with_mode(
@@ -747,7 +742,10 @@ fn tool_status_of(output: &ToolOutput) -> &'static str {
         return "done";
     }
     match output.value["code"].as_str() {
-        Some("permission_denied") => "denied",
+        // 被拒绝类（确定性规则 / 审查模型 / 无人值守无人可批）：面板细分为 denied。
+        Some("permission_denied" | "review_denied" | "review_unavailable" | "approval_unavailable") => {
+            "denied"
+        }
         Some("approval_rejected") => "rejected",
         _ => "error",
     }
@@ -793,6 +791,7 @@ pub(crate) fn explicit_skill_panel_message(trace: &ExplicitSkillTrace) -> PanelM
         web_input: None,
         status: Some(trace.status.clone()),
         decision: None,
+        review: None,
         ts: trace.ts,
     }
 }
@@ -1045,6 +1044,7 @@ fn enqueue_user_message<C: RunContext>(
             status: None,
             reasoning: None,
             decision: None,
+            review: None,
             ts: jsonl::unix_secs_now(),
         });
         // 痕迹行紧跟用户消息（live 与恢复同一顺序）：行的构造走 `explicit_skill_panel_message`
@@ -1557,6 +1557,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
                     status: None,
                     reasoning: None,
                     decision: None,
+                    review: None,
                     ts: jsonl::unix_secs_now(),
                 });
             }
@@ -1694,7 +1695,7 @@ fn execute_calls<C: RunContext>(
     for entry in handles {
         let value = entry.handle.result_value();
         let output = ToolOutput { value };
-        let item = finish_call(ctx, &entry.call, output, entry.args_summary, None);
+        let item = finish_call(ctx, &entry.call, output, entry.args_summary, None, None);
         results.insert(entry.index, item);
     }
     Ok(results.into_values().collect())
@@ -1780,6 +1781,7 @@ fn abort_turn<C: RunContext>(ctx: &mut C, panel_base: usize, output: &llm::TurnO
                     status: Some("stopped".into()),
                     reasoning: None,
                     decision: None,
+                    review: None,
                     ts: jsonl::unix_secs_now(),
                 });
             }
@@ -1882,6 +1884,7 @@ fn steer_interrupt_turn<C: RunContext>(ctx: &mut C, output: &llm::TurnOutput) {
                     status: Some(PANEL_STATUS_STEER_INTERRUPTED.into()),
                     reasoning: None,
                     decision: None,
+                    review: None,
                     ts: jsonl::unix_secs_now(),
                 });
             }
@@ -1916,6 +1919,7 @@ fn steer_interrupt_turn<C: RunContext>(ctx: &mut C, output: &llm::TurnOutput) {
                 status: Some(PANEL_STATUS_STEER_NOT_RUN.into()),
                 reasoning: None,
                 decision: None,
+                review: None,
                 ts: jsonl::unix_secs_now(),
             });
         }
@@ -2265,6 +2269,8 @@ fn handle_call<C: RunContext>(
     // 批准闸决定（面板 decision 字段的数据源，M413）：只有 ask 档批准闸产出
     // approved / rejected；allow / deny / 重定向路径没有批准动作，字段缺席。
     let mut gate_decision: Option<&'static str> = None;
+    // 审查模型参与判定时的结论（工具卡的审查行）。
+    let mut review_note: Option<ReviewNote> = None;
     let output = if invalid_web {
         tools::execute(&call.name, &args, tctx, &|| ctx.aborted())
     } else if !known {
@@ -2283,6 +2289,9 @@ fn handle_call<C: RunContext>(
         ToolOutput::err("tool_args_invalid", "工具调用的 arguments 不是合法 JSON")
     } else if let Err(output) = tools::check_purpose(&call.name, &args) {
         // purpose 校验在判定管线之前（design §3.4）：ask 档批准卡必须已有用途句可展示。
+        output
+    } else if let Err(output) = tools::precheck_escalation(&call.name, &args, ctx.vault_root()) {
+        // escalate 的形状 / 路径校验在判定之前（审查与批准卡都只会看到合法申请）。
         output
     } else if let Err(output) = super::web::precheck(&call.name, &args) {
         output
@@ -2311,7 +2320,6 @@ fn handle_call<C: RunContext>(
                 let (out, decision) = gated_execute(
                     ctx,
                     tctx,
-                    subject.as_str(),
                     GatedCall {
                         call,
                         args: &args,
@@ -2319,6 +2327,13 @@ fn handle_call<C: RunContext>(
                     },
                 );
                 gate_decision = decision;
+                out
+            }
+            // `review` 档的越界动作：交审查模型（放行 → 执行；拒绝 → 理由回送；出错 → 问人 / 无人值守按拒绝）。
+            Decision::Review(boundary) => {
+                let (out, decision, note) = review_execute(ctx, tctx, call, &args, boundary);
+                gate_decision = decision;
+                review_note = note;
                 out
             }
             // vault 内写硬重定向（design §4）：固定标记 + JSON 载荷，模型据此下一轮改用
@@ -2331,7 +2346,14 @@ fn handle_call<C: RunContext>(
 
     // 子运行引擎据此计 `tool_calls` 与 `denied_calls`（交互上下文是 no-op）。
     ctx.on_tool_result(&call.name, &output.value);
-    finish_call(ctx, call, output, args_summary, gate_decision)
+    finish_call(
+        ctx,
+        call,
+        output,
+        args_summary,
+        gate_decision,
+        review_note.as_ref(),
+    )
 }
 
 /// 一次工具调用的收尾（普通工具与编排工具共用）：细分终态、事件、面板行、结果项。
@@ -2344,6 +2366,7 @@ fn finish_call<C: RunContext>(
     output: ToolOutput,
     args_summary: String,
     gate_decision: Option<&'static str>,
+    review_note: Option<&ReviewNote>,
 ) -> (serde_json::Value, serde_json::Value) {
     // 细分终态（面板快照 PanelMessage.status 用）：done / denied / rejected / error。
     // 与显式 Skill 痕迹共用同一映射（`tool_status_of`）。
@@ -2362,6 +2385,10 @@ fn finish_call<C: RunContext>(
     if call.name == "cli_run" && output.value.get("sandbox").and_then(|v| v.as_str()) == Some("off")
     {
         done_event["sandbox"] = serde_json::json!("off");
+    }
+    // 审查模型参与判定的调用：done 事件带 `review`（与面板消息的 `review` 同源同形）。
+    if let Some(note) = review_note {
+        done_event["review"] = note.event_value();
     }
     ctx.sink().emit(done_event);
     // 面板快照持久化 summary（M367）：成功 = 参数摘要（恢复后工具行显示「调用了什么工具、
@@ -2384,6 +2411,7 @@ fn finish_call<C: RunContext>(
             status: Some(status.to_string()),
             reasoning: None,
             decision: gate_decision.map(str::to_string),
+            review: review_note.map(ReviewNote::panel),
             ts: jsonl::unix_secs_now(),
         });
         // 调用与结果的留存是 wire 口径：function_call / function_call_output 项
@@ -2431,46 +2459,23 @@ struct GatedCall<'a> {
     reason: Option<permissions::DecisionReason>,
 }
 
-/// 批准卡两枚次级动作的派生（change harness-permission-rules-oct23 design §5）：**唯一产出点**。
+/// 需要人确认的调用：无人值守短路 → 生成预览 → 挂起批准 → 等决定 → 采纳执行 / 拒绝回送。
 ///
-/// 危险黑名单层（`DangerousWrapper` / `DangerousCommand`，判定第 3 层）两项皆 `None`——那一层
-/// 先于 allow 规则与会话缓存，按钮点了也不生效（D3 裁决：死按钮藏起来）。其余进闸的卡按
-/// [`permissions::permission_prefix`] 给粒度 / 规则文本（`vault_delete` / `cron_task_*` 的规则
-/// 为 `None`，Q7 裁决）。`reason` 缺席（未来新增的 Ask 层未标依据）按模式层处理——那是保守侧
-/// 唯一可用的读法，且与「字段缺省 = 不渲染」的按钮开关不冲突。
-fn gated_actions(
-    tool: &str,
-    argv: Option<&[String]>,
-    subject: &str,
-    reason: Option<&permissions::DecisionReason>,
-) -> Option<permissions::PermissionActions> {
-    match reason {
-        Some(permissions::DecisionReason::DangerousWrapper { .. })
-        | Some(permissions::DecisionReason::DangerousCommand)
-        | Some(permissions::DecisionReason::PolicyChange)
-        | Some(permissions::DecisionReason::WebAccessPolicy { .. }) => None,
-        _ => permissions::permission_prefix(tool, argv, subject),
-    }
-}
-
-/// ask 档：无人值守短路 → 生成预览 → 挂起批准 → 等决定 → 采纳执行 / 拒绝回送。
+/// 入口有四类（判定依据 [`permissions::DecisionReason`] 区分）：`ask` 档的越界动作（`tier_ask`）、审查模型超时 / 出错
+/// 转人工（`review_unavailable`）、模型带 `ask_user` 重发（`user_requested`）、任何档位都问的工具（`policy_change` /
+/// `cron_change`，以及 Web `approval=ask`）。人的批准**只对这一次调用有效**：不缓存、不沉淀为规则。
 ///
 /// 返回值带批准闸决定（`Some("approved")` / `Some("rejected")`）——面板工具行的
-/// decision 字段数据源；通道失效 / 本轮被停止没有决定，返回 None。
+/// decision 字段数据源；通道失效 / 本轮被停止 / 无人值守拒绝没有决定，返回 None。
 ///
 /// 挂起、事件上屏与等待都在 [`RunContext::approval`] 内完成（交互上下文 = 既有批准闸；
-/// 子运行 = 透传到父会话）。无人值守策略在**预览之前**由
-/// [`RunContext::reject_unavailable`] 短路。本函数只保留与工具语义相关的三件事：
-/// 预览、执行、拒绝文案。
+/// 子运行 = 透传到父会话）。无人值守策略在**预览之前**由 [`RunContext::reject_unavailable`] 短路：
+/// 调用按拒绝回送模型，**运行继续**。
 fn gated_execute<C: RunContext>(
     ctx: &mut C,
     tctx: &ToolContext,
-    subject: &str,
     gated: GatedCall<'_>,
 ) -> (ToolOutput, Option<&'static str>) {
-    // 无人值守槽位（change add-cron-runtime-daemon §3.5，master 的既有顺序）：在生成预览
-    // **之前**短路——预览失败（如 patch 目标缺失 / 不唯一命中）同样中止本次运行，不得把
-    // 预览错误回送模型续跑。这是 cron 已合并的语义，公共层回抽 MUST NOT 改变它。
     if let Some((code, message)) = ctx.reject_unavailable() {
         return (ToolOutput::err(&code, &message), None);
     }
@@ -2481,29 +2486,19 @@ fn gated_execute<C: RunContext>(
         Err(output) => return (output, None),
     };
     let (tx, rx) = mpsc::channel();
-    // 两枚次级动作（change harness-permission-rules-oct23 design §5）：唯一产出点在这里。
-    let actions = gated_actions(
-        &call.name,
-        preview.argv.as_deref(),
-        subject,
-        reason.as_ref(),
-    );
     let request = ApprovalRequest::new(
         call.name.clone(),
         preview.diff.clone(),
         preview.argv.clone(),
         preview.purpose.clone(),
         reason.clone(),
-        subject.to_string(),
-        actions.as_ref().map(|a| a.remember_label.clone()),
-        actions.as_ref().and_then(|a| a.rule.clone()),
         tx,
     )
     .with_cron_task(preview.cron_task.clone())
     .with_policy_change(preview.policy_change.clone())
+    .with_escalate(args.get("escalate").filter(|v| !v.is_null()).cloned())
     .with_web(preview.web.clone());
-    // 事件载荷（purpose / 判定依据与批准卡同源）由上下文在挂起成功后发行；无人值守槽位
-    // 在这里得到 `approval_required`（程序性中止原因已由上下文置进会话）。
+    // 事件载荷（purpose / 判定依据与批准卡同源）由上下文在挂起成功后发行。
     let decision = match ctx.approval(request, rx) {
         ApprovalOutcome::Decided(decision) => decision,
         ApprovalOutcome::Withdrawn => {
@@ -2531,14 +2526,6 @@ fn gated_execute<C: RunContext>(
         }
     };
     if decision.approved {
-        // 「采纳且本会话不再问」（design §6）：写会话内批准缓存——唯一写入点。
-        // 缓存键与判定时的取法同源（同一份 `permission_prefix` 派生量；A3 起 cli_run 是
-        // 带尾随空格的命令前缀键）。
-        if decision.remember {
-            if let Some(actions) = &actions {
-                ctx.remember_approval(&call.name, &actions.remember_key);
-            }
-        }
         // 写工具带预览基准 revision 执行：批准窗内文件被改 ⇒ fs_patch_file CAS
         // 拒掉（document_conflict 回送模型），落盘不与已批准 diff 分叉。
         (
@@ -2560,6 +2547,122 @@ fn gated_execute<C: RunContext>(
             ToolOutput::err("approval_rejected", reason),
             Some("rejected"),
         )
+    }
+}
+
+/// `review` 档的越界动作（design §5）：审查模型判定 → 放行执行 / 拒绝回送 / 出错转人工（无人值守按拒绝）。
+///
+/// - **输入**只有用户消息、待审动作与环境说明（[`review::assemble_review_input`] 的入参类型就挡住了助手文字与工具输出）。
+/// - **拒绝**：理由经 [`review::denial_feedback`] 回送（要求不得换手法达成同一结果）；`DenialTracker` 记一次，
+///   触发熔断（连续 3 次 / 最近 50 次里 10 次）即中断本回合并在面板说明原因；熔断后同一回合的后续越界调用不再审、不执行。
+/// - **出错**（超时 / 输出非法 / 输入超限 / 环境读不出）：交互运行转人的批准闸（依据 `review_unavailable`）；
+///   无人值守按拒绝回送、运行继续。出错不计入熔断。
+/// - **留痕**：每次审查在会话 JSONL 写一条 `review` 记录（决定、理由、耗时、模型），不写审查输入全文。
+fn review_execute<C: RunContext>(
+    ctx: &mut C,
+    tctx: &ToolContext,
+    call: &llm::ToolCall,
+    args: &serde_json::Value,
+    boundary: permissions::Boundary,
+) -> (ToolOutput, Option<&'static str>, Option<ReviewNote>) {
+    if let Some(trip) = ctx.review_breaker().tripped() {
+        return (
+            ToolOutput::err(
+                "review_breaker",
+                format!("{}：本回合不再执行需要审查的调用", trip.panel_message()),
+            ),
+            None,
+            None,
+        );
+    }
+    // 预览前置校验：deny 路径 / patch 不唯一命中这类错误直接回送模型，不叫审查模型。
+    if let Err(output) = tools::approval_preview(&call.name, args, tctx) {
+        return (output, None, None);
+    }
+    let messages = ctx.review_user_messages();
+    let environment = review_gate::environment_of(ctx.vault_root());
+    let action = review_gate::pending_action(
+        &call.name,
+        &call.arguments,
+        ctx.vault_root(),
+        boundary.rule.as_deref(),
+    );
+    let assembled = match &environment {
+        Some(environment) => review::assemble_review_input(&messages, &action, environment)
+            .map_err(|error| error.code()),
+        None => Err(review::CODE_FAILED),
+    };
+    let run = match assembled {
+        Ok(input) => ctx.run_review(&input),
+        Err(code) => review_gate::ReviewRun {
+            outcome: review::ReviewOutcome::Error { code },
+            provider: String::new(),
+            model: String::new(),
+            duration_ms: 0,
+        },
+    };
+    ctx.persist(review_gate::record_payload(&call.call_id, &call.name, &run, None));
+    match run.outcome {
+        review::ReviewOutcome::Verdict(verdict) => {
+            let trip = ctx.review_breaker().record(verdict.decision);
+            match verdict.decision {
+                review::Decision::Allow => {
+                    let note = ReviewNote {
+                        allowed: true,
+                        rationale: verdict.rationale.clone(),
+                    };
+                    (
+                        tools::execute(&call.name, args, tctx, &|| ctx.aborted()),
+                        None,
+                        Some(note),
+                    )
+                }
+                review::Decision::Deny => {
+                    let note = ReviewNote {
+                        allowed: false,
+                        rationale: verdict.rationale.clone(),
+                    };
+                    let output = ToolOutput::err(
+                        "review_denied",
+                        review::denial_feedback(&verdict.rationale),
+                    );
+                    if let Some(trip) = trip {
+                        // 中断本回合（与「停止」同一条收口路径，终态是带错误码的 error 事件）。
+                        let message = trip.panel_message();
+                        let _ = ctx.with_session(|s| s.stop_with("harness_review_breaker", &message));
+                    }
+                    (output, None, Some(note))
+                }
+            }
+        }
+        review::ReviewOutcome::Error { code } => {
+            if ctx.approval_policy() == super::run::ApprovalPolicy::RejectUnavailable {
+                // 无人值守：审查不可用 ⇒ 按拒绝回送，运行继续。
+                return (
+                    ToolOutput::err(
+                        "review_unavailable",
+                        format!(
+                            "审查模型不可用（{code}），无人值守运行没有人可以批准，这次调用已按拒绝处理（该动作没有执行）。请换一种不需要审查的做法。"
+                        ),
+                    ),
+                    None,
+                    None,
+                );
+            }
+            let (out, decision) = gated_execute(
+                ctx,
+                tctx,
+                GatedCall {
+                    call,
+                    args,
+                    reason: Some(permissions::DecisionReason::ReviewUnavailable {
+                        cause: boundary.cause,
+                        rule: boundary.rule,
+                    }),
+                },
+            );
+            (out, decision, None)
+        }
     }
 }
 
@@ -2798,10 +2901,12 @@ fn denied_message(
     reason: Option<&permissions::DecisionReason>,
 ) -> String {
     let plain = format!("权限规则拒绝了 {tool}（{subject}）");
-    let Some(permissions::DecisionReason::DenyRule { rule }) = reason else {
-        return plain;
+    let (kind, rule) = match reason {
+        Some(permissions::DecisionReason::DenyRule { rule }) => ("deny 规则", rule),
+        Some(permissions::DecisionReason::CommandForbidden { rule }) => ("命令规则 forbid", rule),
+        _ => return plain,
     };
-    let detailed = format!("命中 deny 规则 {rule}：{plain}");
+    let detailed = format!("命中 {kind} {rule}：{plain}");
     if detailed.chars().count() <= SUMMARY_LIMIT {
         detailed
     } else {
@@ -2963,50 +3068,6 @@ mod tests {
             }),
             viewport_range: None,
         }
-    }
-
-    /// 次级动作派生（change harness-permission-rules-oct23 tasks 3.7）：危险层两项皆 `None`，
-    /// 模式层两项皆 `Some`，`vault_delete` 只有会话记忆。
-    #[test]
-    fn gated_actions_are_derived_from_the_reason_layer() {
-        let cli = vec!["tvly".to_string(), "search".to_string(), "x".to_string()];
-        // 危险层：两枚都不给（死按钮藏起来）。
-        for reason in [
-            permissions::DecisionReason::DangerousWrapper {
-                command: "bash".into(),
-            },
-            permissions::DecisionReason::DangerousCommand,
-        ] {
-            assert_eq!(
-                gated_actions("cli_run", Some(&cli), "tvly search x", Some(&reason)),
-                None,
-                "{reason:?}"
-            );
-        }
-        // 模式层：粒度 + 规则都给。
-        let actions = gated_actions(
-            "cli_run",
-            Some(&cli),
-            "tvly search x",
-            Some(&permissions::DecisionReason::ModeDefault {
-                mode: crate::config::PermissionMode::VaultWrite,
-            }),
-        )
-        .expect("模式层的卡必须有次级动作");
-        assert_eq!(actions.remember_label, "tvly search");
-        assert_eq!(actions.rule.as_deref(), Some("cli(tvly search *)"));
-        // vault_delete：有会话记忆、无持久规则（Q7）。
-        let actions = gated_actions(
-            "vault_delete",
-            None,
-            "notes/a.md",
-            Some(&permissions::DecisionReason::ModeDefault {
-                mode: crate::config::PermissionMode::VaultWrite,
-            }),
-        )
-        .expect("vault_delete 仍保留会话记忆");
-        assert_eq!(actions.remember_key, "notes/a.md");
-        assert_eq!(actions.rule, None);
     }
 
     /// 丢弃事件的 sink（本模块只关心入队后的会话状态）。
@@ -3466,9 +3527,20 @@ mod tests {
             denied_message(
                 "cli_run",
                 "rm -rf /tmp/x",
-                Some(&permissions::DecisionReason::DangerousCommand)
+                Some(&permissions::DecisionReason::PolicyChange)
             ),
             "权限规则拒绝了 cli_run（rm -rf /tmp/x）"
+        );
+        // 命令规则 forbid 的回送也带规则原文（领读）。
+        assert_eq!(
+            denied_message(
+                "cli_run",
+                "npm run deploy",
+                Some(&permissions::DecisionReason::CommandForbidden {
+                    rule: "npm run deploy*".into()
+                })
+            ),
+            "命中 命令规则 forbid npm run deploy*：权限规则拒绝了 cli_run（npm run deploy）"
         );
     }
 
@@ -3659,84 +3731,170 @@ mod tests {
         assert!(reasoning_has_encrypted_content(&nested));
     }
 
-    /// 无人值守槽 + ask 档调用 + **预览失败**：master 的顺序是在生成预览**之前**按槽位短路
-    /// （`stop_with("approval_required")` 中止），预览错误不得回送模型续跑。
-    ///
-    /// 这是 M586 回抽必须保住的既有语义：cron（M583/M584）是已合并的消费者，预览失败时
-    /// 「中止运行」与「让模型纠错续跑」是两种不同的错误口径，换口径须另立 change 显式裁决。
-    ///
-    /// 区分度（REVIEW.md「断言等价于子串」条）：断言 ① 终态是 `approval_required` 错误而不是
-    /// `done`；② mock 脚本只被弹了第一条（旧顺序下预览错误回送模型，循环会继续弹第二条并正常
-    /// 收尾）。恢复「预览前短路」之前本用例两条断言都红（已实测）。
-    #[test]
-    fn isolated_ask_call_with_failed_preview_still_aborts_the_run() {
-        let root =
-            std::env::temp_dir().join(format!("lumir-harness-isolated-{}", std::process::id()));
+    /// 无人值守运行（cron 槽位）的夹具：独立 Runtime、合成 vault（含 `a.md`）、给定的策略文件与 mock fixture。
+    /// 返回 (root, scope, config, runtime)；调用方负责 `remove_dir_all(root)`。
+    fn isolated_bench(
+        name: &str,
+        policy_json: &str,
+        fixture_json: Option<&str>,
+    ) -> (
+        std::path::PathBuf,
+        VaultScope,
+        HarnessConfig,
+        Runtime,
+        crate::test_support::XdgLock,
+    ) {
+        let root = std::env::temp_dir().join(format!(
+            "lumir-harness-isolated-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         // JSONL 落点走 XDG_CONFIG_HOME（REVIEW.md「测试污染真实环境」条：不写真实 ~/.config/lumir）。
-        // 取进程级 XDG 锁并把 XDG 指到临时目录（drop 时先复原 env 再放锁，见 `crate::test_support`）。
-        let _xdg = crate::test_support::xdg_test_lock();
-        _xdg.set_config_home(root.join("xdg"));
-
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
         let vault = root.join("vault");
-        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::create_dir_all(vault.join(".lumir")).unwrap();
+        std::fs::write(vault.join(".lumir/permissions.json"), policy_json).unwrap();
+        std::fs::write(vault.join("a.md"), "要删的\n").unwrap();
         let scope = VaultScope {
             root: vault.clone(),
             policy: {
                 let defaults = crate::config::VaultConfig::default();
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
-            vault_id: "vault-test-1".to_string(),
+            vault_id: format!("vault-isolated-{name}"),
         };
-        let config = HarnessConfig {
-            // 只读档：vault_patch 进 Ask 档（默认 vault_write 会直接放行写工具，到不了批准闸）。
-            permission_mode: crate::config::PermissionMode::ReadOnly,
-            ..crate::config::test_mock(Some("/tmp/fixture.json"))
+        let fixture_path = root.join("fixture.json");
+        let fixture_path = match fixture_json {
+            Some(json) => {
+                std::fs::write(&fixture_path, json).unwrap();
+                fixture_path.to_string_lossy().into_owned()
+            }
+            None => "/nonexistent/fixture.json".to_string(),
         };
-
-        // 无人值守槽（cron）：ask 档调用 + 预览失败（目标文件不存在 ⇒ fs_not_found）。
+        let config = crate::config::test_mock(Some(&fixture_path));
         let runtime = Runtime::isolated();
         assert!(runtime.is_isolated(), "测试前提：无人值守运行时实例");
         runtime.acquire_turn(&scope, &config).unwrap();
+        (root, scope, config, runtime, xdg)
+    }
+
+    const DELETE_SCRIPT: &str = r#"{"responses": [
+        {"text": "先删文件。",
+         "tool_calls": [{"id": "c1", "name": "vault_delete", "arguments": "{\"path\":\"a.md\"}"}]},
+        {"text": "被拒后我继续做别的。"}
+    ]}"#;
+
+    /// 把无人值守运行里 `vault_delete` 那次调用的工具结果取出来。
+    fn isolated_tool_output(runtime: &Runtime, scope: &VaultScope) -> serde_json::Value {
+        let input = runtime
+            .with_session(scope, |session| session.input().to_vec())
+            .unwrap();
+        let output = input
+            .iter()
+            .find(|item| item["type"] == "function_call_output")
+            .expect("必须有工具结果")["output"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        serde_json::from_str(&output).unwrap()
+    }
+
+    /// 无人值守槽 + `ask` 档的越界动作：**按拒绝回送模型，运行继续**，不再以 `approval_required` 中止整次运行
+    /// （change replace-permission-modes-with-review-tiers-dec12 task 5.3）。
+    ///
+    /// 区分度（REVIEW.md「断言等价于子串」条）：① 终态是 `done` 而不是 `error`；② mock 脚本被弹了**两条**
+    /// （旧口径在第一条后中止，只弹一条）；③ 工具结果是 `approval_unavailable` 且文件还在（调用没执行）；
+    /// ④ 没有任何批准卡事件。
+    #[test]
+    fn unattended_ask_tier_call_is_rejected_and_the_run_continues() {
+        let (root, scope, config, runtime, _xdg) =
+            isolated_bench("ask", r#"{"deny": [], "tier": "ask"}"#, None);
         let sink = Collect::default();
         let seen = sink.0.clone();
-        let script = r#"{"responses": [
-            {"text": "先改文件。",
-             "tool_calls": [{"id": "c1", "name": "vault_patch",
-               "arguments": "{\"path\":\"missing.md\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"}]}"}]},
-            {"text": "预览错误后继续。"}
-        ]}"#;
-        let mut client = llm::MockClient::from_str(script, "isolated-approval").unwrap();
-        run_turn_for(
-            &sink,
-            &runtime,
-            &scope,
-            &config,
-            "改一下".to_string(),
-            None,
-            &mut client,
-        );
+        let mut client = llm::MockClient::from_str(DELETE_SCRIPT, "isolated-ask").unwrap();
+        run_turn_for(&sink, &runtime, &scope, &config, "清理".to_string(), None, &mut client);
+        let output = isolated_tool_output(&runtime, &scope);
         runtime.release_turn(&scope);
 
         let events = seen.lock().unwrap();
-        // ① 终态：approval_required 错误，不是 done。
         assert!(
-            events.iter().all(|event| event["type"] != "done"),
-            "无人值守的批准闸中止不得以 done 收尾：{events:?}"
+            events.iter().all(|event| event["type"] != "error"),
+            "无人值守的批准闸不得再中止运行：{events:?}"
         );
-        let error = events
-            .iter()
-            .rfind(|event| event["type"] == "error")
-            .expect("应有错误终态");
-        assert_eq!(error["code"], "approval_required", "{error}");
-        // ② 预览失败不得回送模型续跑：脚本只弹了第一条。
-        assert_eq!(
-            client.mock_consumed(),
-            1,
-            "无人值守必须在预览之前短路，不应再发下一次请求"
+        assert_eq!(events.last().unwrap()["type"], "done", "{events:?}");
+        assert!(
+            events.iter().all(|event| event["type"] != "approval_request"),
+            "无人值守没有批准卡"
         );
+        assert_eq!(client.mock_consumed(), 2, "拒绝后运行继续：脚本两条都被弹出");
+        assert_eq!(output["code"], "approval_unavailable", "{output}");
+        assert!(scope.root.join("a.md").exists(), "被拒的调用没有执行");
+        drop(events);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
+    /// 无人值守槽 + `review` 档 + 审查模型不可用（超时 / 出错）：按拒绝回送，运行继续；不转人（无人可问）。
+    #[test]
+    fn unattended_review_error_is_rejected_and_the_run_continues() {
+        // fixture 文件不存在 ⇒ 审查 client 装配失败 ⇒ 审查出错。
+        let (root, scope, config, runtime, _xdg) =
+            isolated_bench("review-error", r#"{"deny": []}"#, None);
+        let sink = Collect::default();
+        let seen = sink.0.clone();
+        let mut client = llm::MockClient::from_str(DELETE_SCRIPT, "isolated-review-error").unwrap();
+        run_turn_for(&sink, &runtime, &scope, &config, "清理".to_string(), None, &mut client);
+        let output = isolated_tool_output(&runtime, &scope);
+        let records: Vec<serde_json::Value> = runtime
+            .with_session(&scope, |session| {
+                std::fs::read_to_string(session.jsonl().path())
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                    .map(|line| line["payload"].clone())
+                    .collect()
+            })
+            .unwrap();
+        runtime.release_turn(&scope);
+
+        let events = seen.lock().unwrap();
+        assert_eq!(events.last().unwrap()["type"], "done", "{events:?}");
+        assert!(events.iter().all(|e| e["type"] != "approval_request"));
+        assert_eq!(client.mock_consumed(), 2);
+        assert_eq!(output["code"], "review_unavailable", "{output}");
+        assert!(scope.root.join("a.md").exists());
+        // 留痕：审查出错也写一条 review 记录（决定 error + 错误码，不含审查输入）。
+        let review = records
+            .iter()
+            .find(|record| record["kind"] == "review")
+            .expect("review 记录");
+        assert_eq!(review["decision"], "error");
+        assert_eq!(review["code"], "harness_review_failed");
+        drop(events);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 无人值守槽 + `review` 档 + 审查放行：照常执行（审查模型在无人值守下仍代批），审查结论上工具卡。
+    #[test]
+    fn unattended_review_allow_executes_and_marks_the_tool_row() {
+        let reviews = r#"{"responses": [], "reviews": [{"text": "{\"decision\":\"allow\",\"rationale\":\"定时任务的 prompt 明确要求清理 a.md。\"}"}]}"#;
+        let (root, scope, config, runtime, _xdg) =
+            isolated_bench("review-allow", r#"{"deny": []}"#, Some(reviews));
+        let sink = Collect::default();
+        let seen = sink.0.clone();
+        let mut client = llm::MockClient::from_str(DELETE_SCRIPT, "isolated-review-allow").unwrap();
+        run_turn_for(&sink, &runtime, &scope, &config, "清理 a.md".to_string(), None, &mut client);
+        let rows = runtime.snapshot(&scope, &config).messages;
+        runtime.release_turn(&scope);
+        let events = seen.lock().unwrap();
+        assert_eq!(events.last().unwrap()["type"], "done", "{events:?}");
+        assert!(!scope.root.join("a.md").exists(), "审查放行后执行（进废纸篓）");
+        let tool = rows.iter().find(|m| m.role == "tool").unwrap();
+        assert_eq!(tool.status.as_deref(), Some("done"));
+        let note = tool.review.as_ref().expect("工具行带审查结论");
+        assert_eq!(note.decision, "allow");
+        drop(events);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -4006,8 +4164,16 @@ mod tests {
             self.inner.ignore_policy()
         }
 
-        fn remember_approval(&mut self, tool: &str, subject: &str) {
-            self.inner.remember_approval(tool, subject)
+        fn review_user_messages(&mut self) -> Vec<review::UserMessage> {
+            self.inner.review_user_messages()
+        }
+
+        fn run_review(&mut self, input: &review::ReviewInput) -> review_gate::ReviewRun {
+            self.inner.run_review(input)
+        }
+
+        fn review_breaker(&mut self) -> &mut review::DenialTracker {
+            self.inner.review_breaker()
         }
 
         fn after_turn(&mut self, user_text: &str) -> Option<TitleJob> {
@@ -4064,7 +4230,6 @@ mod tests {
         ]}"#;
         let bench = TurnBench::new("origin-mark", Some(script));
         let sink = Collect::default();
-        bench.runtime.seed_permissions(&bench.config.permissions);
         let mut client = llm::MockClient::from_str(script, "origin-mark").unwrap();
         for (origin, text) in [
             (TurnOrigin::Interactive, "USER-MARKED"),
@@ -5310,8 +5475,9 @@ mod tests {
     #[test]
     fn explicit_skill_trace_covers_success_and_every_failure_class() {
         let fixture = fixture("trace-classes");
-        let mut config = fixture.config.clone();
-        config.permissions.deny = vec!["skill_load(denied-skill)".to_string()];
+        // 旧的 `denied` 失败类（`skill_load(...)` 用户 deny 规则）随权限规则表退役：skill_load 是读类工具，
+        // 不再有按名拒绝的判定层；路径 deny 对技能目录的作用由 `harness::context` / `tools` 的路径策略单测覆盖。
+        let config = fixture.config.clone();
         let runtime = Runtime::default();
         runtime.acquire_turn(&fixture.scope, &config).unwrap();
         let mut client =
@@ -5323,7 +5489,6 @@ mod tests {
         let names = vec![
             "default".to_string(),
             "user-only".to_string(),
-            "denied-skill".to_string(),
             "model-only".to_string(),
             "invalid".to_string(),
             "too-large".to_string(),
@@ -5365,7 +5530,6 @@ mod tests {
             vec![
                 "default",
                 "user-only",
-                "denied-skill",
                 "model-only",
                 "invalid",
                 "too-large",
@@ -5378,12 +5542,6 @@ mod tests {
         let trace_of = |name: &str| traces.iter().find(|trace| trace["name"] == name).unwrap();
         assert_eq!(trace_of("default")["status"], "done");
         assert_eq!(trace_of("user-only")["status"], "done");
-        assert_eq!(trace_of("denied-skill")["status"], "denied");
-        assert_eq!(trace_of("denied-skill")["code"], "permission_denied");
-        assert!(trace_of("denied-skill")["message"]
-            .as_str()
-            .unwrap()
-            .contains("skill_load(denied-skill)"));
         assert_eq!(
             trace_of("model-only")["code"],
             "skill_user_invocation_disabled"
@@ -5421,7 +5579,7 @@ mod tests {
             .iter()
             .filter(|event| event["type"] == "tool_call" && event["name"] == "explicit_skill")
             .collect();
-        assert_eq!(trace_events.len(), 18, "每个痕迹一个 started + 一个 done");
+        assert_eq!(trace_events.len(), 16, "每个痕迹一个 started + 一个 done");
         let done_of = |name: &str| {
             trace_events
                 .iter()
@@ -5447,7 +5605,7 @@ mod tests {
 
         let messages = runtime.snapshot(&fixture.scope, &fixture.config).messages;
         let rows = trace_rows(&messages);
-        assert_eq!(rows.len(), 9);
+        assert_eq!(rows.len(), 8);
         let user_at = messages.iter().position(|m| m.role == "user").unwrap();
         let first_row_at = messages
             .iter()
@@ -5460,12 +5618,6 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(row_of("default").1, "done");
-        assert_eq!(row_of("denied-skill").1, "denied");
-        assert!(row_of("denied-skill")
-            .3
-            .as_deref()
-            .unwrap()
-            .contains("permission_denied"));
         assert_eq!(row_of("model-only").1, "error");
         assert!(row_of("model-only")
             .3
@@ -5880,60 +6032,6 @@ mod tests {
     }
 
     #[test]
-    fn deny_matrix_blocks_both_loaders_after_discovery() {
-        for mode in [
-            crate::config::PermissionMode::ReadOnly,
-            crate::config::PermissionMode::VaultWrite,
-            crate::config::PermissionMode::FullAccess,
-        ] {
-            for rule in ["skill_load", "skill_load(default)"] {
-                let fixture = fixture(&format!("deny-{}-{}", mode.as_str(), rule.contains('(')));
-                let discovered = super::super::context::discover_skills(&fixture.root);
-                let default = discovered
-                    .iter()
-                    .find(|skill| skill.name == "default")
-                    .unwrap();
-                assert_eq!(default.description, "discovered-default");
-                assert!(default.invocation.valid && default.invocation.model_invocable);
-                let mut config = fixture.config.clone();
-                config.permission_mode = mode;
-                config.permissions.deny = vec![rule.to_string()];
-                let runtime = Runtime::default();
-                runtime.acquire_turn(&fixture.scope, &config).unwrap();
-                let script = r#"{"responses":[
-                  {"tool_calls":[{"id":"denied-auto","name":"skill_load","arguments":"{\"name\":\"default\"}"}]},
-                  {"text":"done"}
-                ]}"#;
-                let mut client = llm::MockClient::from_str(script, "skill-denied").unwrap();
-                let _counter_lock = tools::skill_content_test_lock();
-                tools::reset_skill_content_load_count();
-                run_turn_for_with_skills(
-                    &NullSink,
-                    &runtime,
-                    &fixture.scope,
-                    &config,
-                    "question",
-                    None,
-                    vec!["default".into()],
-                    &mut client,
-                );
-                runtime.release_turn(&fixture.scope);
-                assert_eq!(tools::skill_content_load_count(), 0, "{mode:?} {rule}");
-                let input = runtime
-                    .with_session(&fixture.scope, |session| session.input().to_vec())
-                    .unwrap();
-                assert!(!serde_json::to_string(&input)
-                    .unwrap()
-                    .contains("UNIQUE-BODY-default"));
-                let wire = serde_json::to_string(client.received_inputs()).unwrap();
-                assert!(!wire.contains("UNIQUE-BODY-default"), "{mode:?} {rule}");
-                assert!(wire.contains("permission_denied"));
-                let _ = std::fs::remove_dir_all(&fixture.root);
-            }
-        }
-    }
-
-    #[test]
     fn web_hallucination_distinguishes_disabled_from_invalid() {
         for (name, web_access, cron_contract, expected_code) in [
             (
@@ -6007,6 +6105,16 @@ mod tests {
         }
     }
 
+    /// 写当前 vault 的权限策略文件的档位（`.lumir/permissions.json`）。
+    fn set_tier(root: &std::path::Path, tier: &str) {
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(
+            root.join(".lumir/permissions.json"),
+            format!("{{\"deny\": [], \"tier\": \"{tier}\"}}\n"),
+        )
+        .unwrap();
+    }
+
     fn wait_for_web_approval(
         runtime: &Runtime,
         scope: &VaultScope,
@@ -6029,8 +6137,6 @@ mod tests {
                     request_id,
                     false,
                     Some("stage2 synthetic reject".to_string()),
-                    false,
-                    false,
                 )
             })
             .unwrap()
@@ -6040,7 +6146,7 @@ mod tests {
     fn approve_pending(runtime: &Runtime, scope: &VaultScope, request_id: &str) {
         runtime
             .with_session(scope, |session| {
-                session.resolve_approval(request_id, true, None, false, false)
+                session.resolve_approval(request_id, true, None)
             })
             .unwrap()
             .unwrap();
@@ -6066,18 +6172,14 @@ mod tests {
     /// `policy_change` 逐条变更与匹配数、依据 `policy_change`、没有两枚次级动作；拒绝时文件不变，
     /// 采纳后原子写入且下一次读取即被拦。
     #[test]
-    fn permissions_update_reaches_the_human_gate_in_every_mode_and_applies_only_on_approval() {
-        for (mode, approve) in [
-            (crate::config::PermissionMode::ReadOnly, false),
-            (crate::config::PermissionMode::VaultWrite, false),
-            (crate::config::PermissionMode::FullAccess, true),
-        ] {
-            let fixture = fixture(&format!("policy-gate-{mode:?}"));
+    fn permissions_update_reaches_the_human_gate_in_every_tier_and_applies_only_on_approval() {
+        for (mode, approve) in [("review", false), ("ask", false), ("full", true)] {
+            let fixture = fixture(&format!("policy-gate-{mode}"));
             std::fs::create_dir_all(fixture.root.join("finance")).unwrap();
             std::fs::write(fixture.root.join("finance/q3.md"), "SECRET-Q3-BODY\n").unwrap();
-            let mut config = fixture.config.clone();
-            config.permission_mode = mode;
-            config.permissions.allow = vec!["permissions_update".to_string()];
+            set_tier(&fixture.root, mode);
+            let initial = std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap();
+            let config = fixture.config.clone();
             let runtime = Runtime::default();
             runtime.acquire_turn(&fixture.scope, &config).unwrap();
             let sink = Collect::default();
@@ -6121,7 +6223,7 @@ mod tests {
                 .cloned()
                 .expect("策略工具必须发 approval_request");
             // 批准卡要素：工具名、判定依据、逐条变更与匹配数、reason；没有次级动作。
-            assert_eq!(pending_json["tool"], "permissions_update", "{mode:?}");
+            assert_eq!(pending_json["tool"], "permissions_update", "{mode}");
             assert_eq!(
                 pending_json["reason"],
                 serde_json::json!({"kind": "policy_change"})
@@ -6145,7 +6247,10 @@ mod tests {
                 event_json.get("remember").is_none() && event_json.get("persist_rule").is_none()
             );
             // 批准窗内：文件还没动。
-            assert!(!fixture.root.join(".lumir/permissions.json").exists());
+            assert_eq!(
+                std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap(),
+                initial
+            );
             if approve {
                 approve_pending(&runtime, &fixture.scope, &pending.id);
             } else {
@@ -6160,7 +6265,8 @@ mod tests {
                     std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap();
                 assert_eq!(
                     serde_json::from_str::<serde_json::Value>(&written).unwrap(),
-                    serde_json::json!({"deny": ["finance/"]})
+                    serde_json::json!({"deny": ["finance/"], "tier": "full"}),
+                    "其余字段（tier）原样保留"
                 );
                 // 下一次工具调用即生效。
                 let tctx = ToolContext {
@@ -6181,9 +6287,10 @@ mod tests {
                 );
                 assert_eq!(read.value["code"], "fs_not_found", "{read:?}");
             } else {
-                assert_eq!(output["code"], "approval_rejected", "{mode:?}: {output}");
-                assert!(
-                    !fixture.root.join(".lumir/permissions.json").exists(),
+                assert_eq!(output["code"], "approval_rejected", "{mode}: {output}");
+                assert_eq!(
+                    std::fs::read_to_string(fixture.root.join(".lumir/permissions.json")).unwrap(),
+                    initial,
                     "拒绝时文件不得改变"
                 );
             }
@@ -6192,19 +6299,15 @@ mod tests {
     }
 
     #[test]
-    fn web_permission_matrix_uses_web_policy_in_every_mode() {
+    fn web_permission_matrix_uses_web_policy_in_every_tier() {
         let fixture = fixture("web-permission-matrix");
-        for mode in [
-            crate::config::PermissionMode::ReadOnly,
-            crate::config::PermissionMode::VaultWrite,
-            crate::config::PermissionMode::FullAccess,
-        ] {
+        for mode in ["review", "ask", "full"] {
+            set_tier(&fixture.root, mode);
             for approval in [
                 crate::harness::web::config::WebApproval::AllowAll,
                 crate::harness::web::config::WebApproval::Ask,
             ] {
                 let mut config = fixture.config.clone();
-                config.permission_mode = mode;
                 config.web_access.approval = approval;
                 let runtime = Runtime::default();
                 runtime.acquire_turn(&fixture.scope, &config).unwrap();
@@ -6217,17 +6320,17 @@ mod tests {
                 );
                 match approval {
                     crate::harness::web::config::WebApproval::AllowAll => {
-                        assert_eq!(verdict.decision, Decision::Allow, "{mode:?}");
+                        assert_eq!(verdict.decision, Decision::Allow, "{mode}");
                         assert!(verdict.reason.is_none());
                     }
                     crate::harness::web::config::WebApproval::Ask => {
-                        assert_eq!(verdict.decision, Decision::Ask, "{mode:?}");
+                        assert_eq!(verdict.decision, Decision::Ask, "{mode}");
                         assert_eq!(
                             verdict.reason,
                             Some(permissions::DecisionReason::WebAccessPolicy {
                                 approval: crate::harness::web::config::WebApproval::Ask,
                             }),
-                            "{mode:?} 不得回落 ModeDefault"
+                            "{mode} 不得回落档位依据（tier_ask）"
                         );
                     }
                 }
@@ -6238,19 +6341,15 @@ mod tests {
     }
 
     #[test]
-    fn web_ask_ignores_allow_rules_and_session_approval_cache() {
-        let fixture = fixture("web-ask-ignores-allow-and-cache");
+    fn web_ask_is_decided_by_web_policy_even_in_the_full_tier() {
+        let fixture = fixture("web-ask-in-full-tier");
+        set_tier(&fixture.root, "full");
         let mut config = fixture.config.clone();
-        config.permission_mode = crate::config::PermissionMode::FullAccess;
         config.web_access.approval = crate::harness::web::config::WebApproval::Ask;
-        config.permissions.allow = vec![
-            "web_search".to_string(),
-            "web_fetch(https://example.com)".to_string(),
-        ];
         let runtime = Runtime::default();
         runtime.acquire_turn(&fixture.scope, &config).unwrap();
         let sink = NullSink;
-        let mut ctx = SessionContext::new(&sink, &runtime, &fixture.scope, &config);
+        let ctx = SessionContext::new(&sink, &runtime, &fixture.scope, &config);
         for (tool, subject, args) in [
             (
                 "web_search",
@@ -6263,7 +6362,6 @@ mod tests {
                 serde_json::json!({"url": "https://example.com/a"}),
             ),
         ] {
-            ctx.remember_approval(tool, subject);
             let verdict = ctx.decide(tool, subject, &args);
             assert_eq!(verdict.decision, Decision::Ask, "{tool}");
             assert_eq!(
@@ -6271,7 +6369,7 @@ mod tests {
                 Some(permissions::DecisionReason::WebAccessPolicy {
                     approval: crate::harness::web::config::WebApproval::Ask,
                 }),
-                "allow 规则与会话缓存都不得授权 {tool}"
+                "full 档不得授权 Web Ask：{tool}"
             );
         }
         runtime.release_turn(&fixture.scope);
@@ -6294,7 +6392,7 @@ mod tests {
             } else {
                 fixture.config.clone()
             };
-            config.permission_mode = crate::config::PermissionMode::FullAccess;
+            set_tier(&fixture.root, "full");
             config.web_access.approval = crate::harness::web::config::WebApproval::Ask;
             let runtime = Runtime::default();
             runtime.acquire_turn(&fixture.scope, &config).unwrap();
@@ -6381,7 +6479,7 @@ mod tests {
     fn web_userinfo_url_fails_before_ask_without_card() {
         let fixture = fixture("web-userinfo-precheck");
         let mut config = fixture.config.clone();
-        config.permission_mode = crate::config::PermissionMode::FullAccess;
+        set_tier(&fixture.root, "full");
         config.web_access.approval = crate::harness::web::config::WebApproval::Ask;
         let runtime = Runtime::default();
         runtime.acquire_turn(&fixture.scope, &config).unwrap();
@@ -6456,7 +6554,7 @@ mod tests {
         ] {
             let fixture = fixture(name);
             let mut config = fixture.config.clone();
-            config.permission_mode = crate::config::PermissionMode::FullAccess;
+            set_tier(&fixture.root, "full");
             config.web_access.approval = crate::harness::web::config::WebApproval::Ask;
             if !keep_provider {
                 config.providers.clear();
@@ -6525,7 +6623,7 @@ mod tests {
     fn web_allow_all_finishes_without_approval_card() {
         let fixture = fixture("web-allow-all-no-card");
         let mut config = fixture.config.clone();
-        config.permission_mode = crate::config::PermissionMode::FullAccess;
+        set_tier(&fixture.root, "full");
         config.web_access.approval = crate::harness::web::config::WebApproval::AllowAll;
         let runtime = Runtime::default();
         runtime.acquire_turn(&fixture.scope, &config).unwrap();
@@ -6625,14 +6723,14 @@ mod tests {
         for (name, ask, deny) in cases {
             let fixture = fixture(name);
             let mut config = fixture.config.clone();
-            config.permission_mode = crate::config::PermissionMode::FullAccess;
+            set_tier(&fixture.root, "full");
             config.web_access.approval = if ask {
                 crate::harness::web::config::WebApproval::Ask
             } else {
                 crate::harness::web::config::WebApproval::AllowAll
             };
             if let Some(rule) = deny {
-                config.permissions.deny = vec![rule.to_string()];
+                config.web_access.origin_deny = vec![rule.to_string()];
             }
             let runtime = Runtime::default();
             runtime.acquire_turn(&fixture.scope, &config).unwrap();
@@ -6661,7 +6759,7 @@ mod tests {
                 let pending = wait_for_web_approval(&runtime, &fixture.scope, &config);
                 runtime
                     .with_session(&fixture.scope, |session| {
-                        session.resolve_approval(&pending.id, true, None, false, false)
+                        session.resolve_approval(&pending.id, true, None)
                     })
                     .unwrap()
                     .unwrap();
@@ -6710,9 +6808,9 @@ mod tests {
     fn web_deny_finishes_without_approval_card() {
         let fixture = fixture("web-deny-no-card");
         let mut config = fixture.config.clone();
-        config.permission_mode = crate::config::PermissionMode::FullAccess;
+        set_tier(&fixture.root, "full");
         config.web_access.approval = crate::harness::web::config::WebApproval::Ask;
-        config.permissions.deny = vec!["web_search".to_string()];
+        config.web_access.origin_deny = vec!["web_search".to_string()];
         let runtime = Runtime::default();
         runtime.acquire_turn(&fixture.scope, &config).unwrap();
         let sink = Collect::default();

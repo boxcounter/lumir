@@ -7,7 +7,6 @@ use reqwest::blocking::Client;
 use reqwest::header::{CONTENT_TYPE, LOCATION, RANGE};
 use reqwest::{StatusCode, Url};
 
-use crate::config::HarnessPermissions;
 
 use super::output::{WebEnvelope, WebErrorCode, WebOperation};
 use super::url::{blocked_host, globally_routable, Origin};
@@ -257,7 +256,7 @@ impl WebTransport for ReqwestWebTransport {
 
 pub fn run_preflight(
     raw_url: &str,
-    permissions: &HarnessPermissions,
+    origin_deny: &[String],
     resolver: Arc<dyn WebDnsResolver>,
     transport: Arc<dyn WebTransport>,
     aborted: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -278,7 +277,7 @@ pub fn run_preflight(
         }
         let origin = Origin::from_url(current.as_str())
             .map_err(|error| PreflightError::new(WebErrorCode::WebUrlBlocked, error))?;
-        if let Some(rule) = matching_rule(&permissions.deny, "web_fetch", &origin.as_str()) {
+        if let Some(rule) = matching_rule(origin_deny, "web_fetch", &origin.as_str()) {
             return Err(PreflightError::new(
                 WebErrorCode::PermissionDenied,
                 format!("命中 deny 规则 {rule}"),

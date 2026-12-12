@@ -806,52 +806,6 @@ pub const DEFAULT_ANTHROPIC_MAX_TOKENS: u32 = 32_000;
 pub const ANTHROPIC_MAX_TOKENS_MIN: u32 = 1;
 pub const ANTHROPIC_MAX_TOKENS_MAX: u32 = 128_000;
 
-/// harness 权限模式三档（change add-harness-permission-modes，design §2）。**闭集合**：取值
-/// 校验在 Rust 侧完成（与 [`ProviderPreset`] / `UiTheme` 同一形态），运行时拿到的必是三档之一。
-///
-/// 档位只替换判定管线**最底层**的「默认分层」（design §1：前四层——deny 规则 / vault 内写
-/// 重定向 / 危险黑名单 / allow 规则——与模式无关），不是一道独立闸门。默认档 `vault_write`：
-/// 相对既有行为只多两处差分（vault 写工具免闸、cli_run 经分类后只读白名单免闸），
-/// 不引入任何迁移或过渡层（REVIEW.md 「变更默认直接切断」条：旧默认分层直接替换）。
-///
-/// `read_only` 自 2026-10-09 Alex 裁决起是 **Always Ask**（Kimi Code 语义：读自动放行、一切写
-/// 逐个问）——**模式层只产出 Allow / Ask，不产出 Deny**。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../../src/bindings/")]
-pub enum PermissionMode {
-    /// 只读（**Always Ask**，Alex 2026-10-09 裁决）：读类工具自动放行，一切写逐个问——模式层
-    /// 不产出「拒绝」（deny 规则与黑名单仍优先）。
-    ReadOnly,
-    /// 保险库写入（默认）：vault 写工具放行（vault_delete 仍逐个问）；cli_run 经分类。
-    #[default]
-    VaultWrite,
-    /// 完全访问：cli_run 写命令自动放行（vault 内写仍走 §1 第 2 层重定向）。
-    FullAccess,
-}
-
-impl PermissionMode {
-    /// 配置字面量（config.json 的 `[harness].permission_mode` 取值；也是校验 warning 文案的
-    /// 取值表来源，避免第二处真源）。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PermissionMode::ReadOnly => "read_only",
-            PermissionMode::VaultWrite => "vault_write",
-            PermissionMode::FullAccess => "full_access",
-        }
-    }
-
-    /// 闭集合解析：未知取值返回 `None`（由 [`validate_harness`] 回落默认 + 人话 warning）。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "read_only" => Some(PermissionMode::ReadOnly),
-            "vault_write" => Some(PermissionMode::VaultWrite),
-            "full_access" => Some(PermissionMode::FullAccess),
-            _ => None,
-        }
-    }
-}
-
 /// `[harness].attachment_naming` 表（change add-semantic-image-naming，2026-10-18 配置面重塑
 /// 后落在 harness 域）：图片语义命名的开关与模型选择。
 ///
@@ -1035,11 +989,6 @@ pub struct HarnessConfig {
     /// 照旧保留（切回即恢复）。被装载期判为非法的条目**不在**本映射里（只存在于 raw JSON，
     /// 设置面以「装载期已忽略」行呈现）。
     pub providers: BTreeMap<String, HarnessProviderConfig>,
-    /// 权限规则表（design §6）：deny > allow > 默认分层（读 allow / 写与 CLI ask）。
-    pub permissions: HarnessPermissions,
-    /// 权限模式（change add-harness-permission-modes，design §2/§7）：`read_only` /
-    /// `vault_write`（默认）/ `full_access`。切换对下一个判定生效，不打断进行中的轮次。
-    pub permission_mode: PermissionMode,
     /// 工具循环上限（默认 50，合法区间见 [`LOOP_MAX_MIN`] / [`LOOP_MAX_MAX`]）。
     pub loop_max: u32,
     /// 上下文用量警示阈值（百分比，默认 85，合法区间见 [`WARN_CTX_PCT_MIN`] / [`WARN_CTX_PCT_MAX`]）。
@@ -1067,8 +1016,6 @@ impl Default for HarnessConfig {
             // 出厂不内置任何 provider——首次接入走设置面板，不靠内置替身。
             provider: String::new(),
             providers: BTreeMap::new(),
-            permissions: HarnessPermissions::default(),
-            permission_mode: PermissionMode::default(),
             loop_max: DEFAULT_LOOP_MAX,
             warn_ctx_pct: DEFAULT_WARN_CTX_PCT,
             auto_compact: true,
@@ -1548,18 +1495,6 @@ pub struct AttachmentNamingTarget {
     pub base_url: Option<String>,
 }
 
-/// `[harness].permissions` 表（design §6）：规则语法 `tool` 或 `tool(模式)` 的字符串清单。
-///
-/// 配置层只保形状（非空字符串、按原顺序去空白），**匹配语义**（前缀 + `*`、deny > allow >
-/// 默认分层）归 harness 运行时（M302）——与 `keys` 表「形状在此、语义在外」同一分层，
-/// 两边各判一半必然漂移（REVIEW.md 「同一语义两处真源」条）。
-#[derive(Debug, Clone, PartialEq, Default, Serialize, TS)]
-#[ts(export, export_to = "../../src/bindings/")]
-pub struct HarnessPermissions {
-    pub allow: Vec<String>,
-    pub deny: Vec<String>,
-}
-
 /// 触达策略三档（change add-cron-runtime-daemon，design §5）：到点后做什么。
 ///
 /// **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`PermissionMode`] 同一形态），
@@ -2014,10 +1949,12 @@ struct RawHarnessConfig {
     /// 其余配置，把一次形状笔误伪装成合法状态。
     #[serde(default, deserialize_with = "deserialize_providers")]
     providers: Option<serde_json::Map<String, serde_json::Value>>,
-    permissions: RawHarnessPermissions,
-    /// 权限模式（change add-harness-permission-modes，design §7）：闭集合取值，非法值到不了
-    /// 这里——在 `validate()` 里回落默认 + warning；类型不符在 serde 解析期失败 → 整文件回落。
-    permission_mode: Option<String>,
+    /// 已退役的旧权限键（change replace-permission-modes-with-review-tiers-dec12）：**只探测是否出现**，
+    /// 任何取值（含类型不符）都不报错、不整文件回落，装载期各给一条人话 warning 后忽略，不迁移。
+    #[serde(default, deserialize_with = "deserialize_present")]
+    permissions: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    permission_mode: Option<serde_json::Value>,
     loop_max: Option<u32>,
     warn_ctx_pct: Option<f64>,
     auto_compact: Option<bool>,
@@ -2121,15 +2058,12 @@ struct RawAttachmentNamingConfig {
     model: Option<String>,
 }
 
-/// `[harness].permissions` 表的解析镜像：`allow` / `deny` 收成 `Vec<serde_json::Value>` 再
-/// **逐项**校验——直接写成 `Vec<String>` 会让一个非字符串元素在解析期失败，把整份配置（含
-/// `last_vault`）打回默认。与 `[vault].rule_files` 完全同形（含「整个字段给错类型
-/// （`"allow": "cli(ls)"`）仍走整文件回落」这条边界，单测钉住）。
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct RawHarnessPermissions {
-    allow: Option<Vec<serde_json::Value>>,
-    deny: Option<Vec<serde_json::Value>>,
+/// 「键是否出现」的探测反序列化：显式 `null` 也算出现（`Option<Value>` 默认会把 null 折成 `None`）。
+fn deserialize_present<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 /// 配置目录（ADR 0002 §5 路径规则）。无法确定 home 是唯一的致命错误。
@@ -2628,63 +2562,6 @@ pub(crate) fn read_config_json(path: &Path) -> serde_json::Value {
     let mut value = serde_json::json!({});
     read_config_json_into(&mut value, path);
     value
-}
-
-/// 追加一条持久权限规则到 `[harness].permissions.allow`（change
-/// harness-permission-rules-oct23 A1 / design §4）：全局作用域、去重按字符串全等、
-/// 读—改—写同锁（与 `[harness].permission_mode` 的写回共用 [`CONFIG_WRITE_LOCK`]，因此
-/// 不会被权限档写回顶掉）。
-///
-/// 规则文本由调用方从待决请求现算（后端单一真源），本函数只做出入形状与去重。
-pub(crate) fn append_permission_rule_to(path: &Path, rule: &str) -> Result<(), CommandError> {
-    let rule = rule.trim();
-    if rule.is_empty() {
-        return Err(CommandError::new(
-            "permission_rule_invalid",
-            "权限规则不能为空".to_string(),
-        ));
-    }
-    update_json_atomic(path, |value| {
-        let allow = permission_rules_mut(value);
-        if !allow.iter().any(|entry| entry.as_str() == Some(rule)) {
-            allow.push(serde_json::json!(rule));
-        }
-        Ok(())
-    })
-}
-
-/// 删除一条持久权限规则（第一条全等匹配）。返回是否确实删掉了——不存在即安静成功
-/// （幂等，change harness-permission-rules-oct23 design §4）。
-pub(crate) fn remove_permission_rule_to(path: &Path, rule: &str) -> Result<bool, CommandError> {
-    let rule = rule.trim();
-    let mut removed = false;
-    update_json_atomic(path, |value| {
-        let allow = permission_rules_mut(value);
-        if let Some(index) = allow.iter().position(|entry| entry.as_str() == Some(rule)) {
-            allow.remove(index);
-            removed = true;
-        }
-        Ok(())
-    })?;
-    Ok(removed)
-}
-
-/// `[harness].permissions.allow` 的可变数组槽：缺失 / 错形状就地重置为空数组（与
-/// [`update_json_atomic`] 的宽容口径同路——一份错形状的配置不该让规则写回整条失败）。
-fn permission_rules_mut(value: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
-    for section in ["harness", "permissions"] {
-        if !value.get(section).is_some_and(serde_json::Value::is_object) {
-            value[section] = serde_json::json!({});
-        }
-    }
-    let permissions = &mut value["harness"]["permissions"];
-    if !permissions
-        .get("allow")
-        .is_some_and(serde_json::Value::is_array)
-    {
-        permissions["allow"] = serde_json::json!([]);
-    }
-    permissions["allow"].as_array_mut().expect("刚刚填过")
 }
 
 /// 原子替换写的失败阶段：只决定错误文案（沿用既有的「写入 / 落盘」两句），错误码不随之变。
@@ -3572,9 +3449,13 @@ fn validate_ignore_name(name: &str) -> Result<(), &'static str> {
 fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnostic>) {
     let defaults = HarnessConfig::default();
     let mut sink = DiagnosticSink::default();
-    let (web_access, web_diagnostic) =
+    let (mut web_access, web_diagnostic) =
         crate::harness::web::config::validate_web_access(raw.web_access.as_ref());
     sink.extend(web_diagnostic.into_iter().collect());
+    web_access.origin_deny = validate_origin_deny(
+        raw.web_access.as_ref().and_then(|web| web.get("origin_deny")),
+        &mut sink,
+    );
 
     // provider 映射：**逐条**解析——一个手写条目的笔误只丢它自己 + warning，MUST NOT 拖垮
     // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`permissions.allow`
@@ -3589,23 +3470,20 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
     // 生效 provider：按「显式 → configured 优先 → 预设顺序 → 空」解析（design §2.5）。
     let provider = resolve_active_provider(&providers, raw.provider.as_deref(), &mut sink);
 
-    let permissions = HarnessPermissions {
-        allow: validate_harness_rules(raw.permissions.allow, "allow", &mut sink),
-        deny: validate_harness_rules(raw.permissions.deny, "deny", &mut sink),
-    };
-
-    // 权限模式（change add-harness-permission-modes）：闭集合，缺字段 ⇒ 默认 `vault_write`
-    // （不告警）；闭集合外取值 ⇒ 回落默认 + 人话 warning（与 `harness.provider` 同模板）。
-    let mut permission_mode = defaults.permission_mode;
-    if let Some(raw_mode) = raw.permission_mode.as_deref() {
-        match PermissionMode::parse(raw_mode) {
-            Some(mode) => permission_mode = mode,
-            None => sink.warn_at(
-                "harness_permission_mode_invalid",
-                "harness.permission_mode",
-                format!("配置项 harness.permission_mode 取值 \"{raw_mode}\" 非法（可选：read_only、vault_write、full_access），已回退为 vault_write"),
-            ),
-        }
+    // 旧权限键退役（ADR 0011，按「变更默认直接切断」）：出现即各给一条 warning，值忽略，不迁移。
+    if raw.permission_mode.is_some() {
+        sink.warn_at(
+            "harness_permission_mode_retired",
+            "harness.permission_mode",
+            "配置项 harness.permission_mode 已退役，档位改在各 vault 的权限策略（.lumir/permissions.json 的 tier）里设置；该键的值已被忽略".to_string(),
+        );
+    }
+    if raw.permissions.is_some() {
+        sink.warn_at(
+            "harness_permissions_retired",
+            "harness.permissions",
+            "配置项 harness.permissions 已退役：命令规则改在各 vault 的权限策略（commands）里设置，网页 origin 例外移到 harness.web_access.origin_deny；该键的值已被忽略".to_string(),
+        );
     }
 
     let mut loop_max = defaults.loop_max;
@@ -3659,8 +3537,6 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
         HarnessConfig {
             provider,
             providers,
-            permissions,
-            permission_mode,
             loop_max,
             warn_ctx_pct,
             auto_compact,
@@ -4639,24 +4515,28 @@ fn validate_harness_model_specs(
     specs
 }
 
-/// 权限规则清单的**逐项**校验（与 `vault.rule_files` 同形）：非字符串 / 空串逐项丢弃并各给一条
-/// warning，其余项按原顺序保留。规则的**匹配语义**不在这里判定（见 [`HarnessPermissions`]）。
-fn validate_harness_rules(
-    items: Option<Vec<serde_json::Value>>,
-    key: &str,
-    sink: &mut DiagnosticSink,
-) -> Vec<String> {
-    let Some(items) = items else {
-        return Vec::new(); // 缺键 ⇒ 空规则表（= 只有默认分层），不告警
+/// `web_access.origin_deny` 的**逐项**校验（与 `vault.rule_files` 同形）：非数组 ⇒ 空清单 + warning；非字符串 / 空串的项
+/// 逐项丢弃并各给一条 warning，其余项按原顺序保留。规则的**匹配语义**不在这里判定（见 `harness::permissions`）。
+fn validate_origin_deny(raw: Option<&serde_json::Value>, sink: &mut DiagnosticSink) -> Vec<String> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let Some(items) = raw.as_array() else {
+        sink.warn_at(
+            "harness_origin_deny_invalid",
+            "harness.web_access.origin_deny",
+            "配置项 harness.web_access.origin_deny 不是数组，已按空清单处理（文件里的原值保持不动）".to_string(),
+        );
+        return Vec::new();
     };
     let mut rules = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let Some(text) = item.as_str() else {
             sink.warn_at(
-                "harness_permission_rule_invalid",
-                "harness.permissions",
+                "harness_origin_deny_invalid",
+                "harness.web_access.origin_deny",
                 format!(
-                    "配置项 harness.permissions.{key} 的第 {} 项不是字符串，已忽略",
+                    "配置项 harness.web_access.origin_deny 的第 {} 项不是字符串，已忽略",
                     index + 1
                 ),
             );
@@ -4665,10 +4545,10 @@ fn validate_harness_rules(
         let trimmed = text.trim();
         if trimmed.is_empty() {
             sink.warn_at(
-                "harness_permission_rule_invalid",
-                "harness.permissions",
+                "harness_origin_deny_invalid",
+                "harness.web_access.origin_deny",
                 format!(
-                    "配置项 harness.permissions.{key} 的第 {} 项为空，已忽略",
+                    "配置项 harness.web_access.origin_deny 的第 {} 项为空，已忽略",
                     index + 1
                 ),
             );
@@ -8295,90 +8175,87 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // 持久权限规则的追加 / 删除（change harness-permission-rules-oct23 tasks 2.3 / 2.6）
+    // 旧权限键退役（change replace-permission-modes-with-review-tiers-dec12 task 1.4）
     // -----------------------------------------------------------------------
 
-    /// 追加去重：同一条规则写两次仍只有一条；其它键逐键保留。
+    /// 旧键出现（任意取值，含类型不符与显式 null）：各一条人话 warning、值忽略、不整文件回落、不动文件。
     #[test]
-    fn append_permission_rule_dedupes_and_keeps_other_keys() {
-        let dir = TempDir::new("perm-rules-append");
+    fn retired_permission_keys_only_warn_and_are_ignored() {
+        let dir = TempDir::new("retired-permission-keys");
+        let path = dir.config_path();
+        for (mode, permissions) in [
+            (serde_json::json!("full_access"), serde_json::json!({"allow": ["cli(ls *)"], "deny": ["cli(rm *)"]})),
+            (serde_json::json!("bogus_mode"), serde_json::json!({"allow": "not-a-list"})),
+            (serde_json::json!(7), serde_json::json!(null)),
+            (serde_json::json!(null), serde_json::json!([1, 2])),
+        ] {
+            let raw = serde_json::json!({
+                "last_vault": "/tmp/synthetic-vault",
+                "harness": {
+                    "permission_mode": mode,
+                    "permissions": permissions,
+                    "loop_max": 12
+                }
+            });
+            let before = serde_json::to_vec(&raw).unwrap();
+            std::fs::write(&path, &before).unwrap();
+            let snapshot = load_from(&path);
+            assert!(!snapshot.fallback, "旧键不得拖成整文件回落：{raw}");
+            assert_eq!(snapshot.config.harness.loop_max, 12, "其余键不受影响：{raw}");
+            assert!(
+                snapshot.warnings.iter().any(|w| w.contains("harness.permission_mode") && w.contains("已退役")),
+                "{raw} -> {:?}",
+                snapshot.warnings
+            );
+            assert!(
+                snapshot.warnings.iter().any(|w| w.contains("harness.permissions") && w.contains("已退役")),
+                "{raw} -> {:?}",
+                snapshot.warnings
+            );
+            // 值被忽略：既不进 origin_deny，也没有任何迁移。
+            assert!(snapshot.config.harness.web_access.origin_deny.is_empty());
+            assert_eq!(std::fs::read(&path).unwrap(), before, "装载不得改写原文件");
+        }
+        // 两个键都没有时没有退役 warning。
+        std::fs::write(&path, r#"{"harness":{"loop_max":12}}"#).unwrap();
+        let snapshot = load_from(&path);
+        assert!(snapshot.warnings.iter().all(|w| !w.contains("已退役")));
+    }
+
+    /// origin deny 的新位置 `harness.web_access.origin_deny`：逐项校验，非字符串 / 空串丢弃并 warning，非数组按空清单。
+    #[test]
+    fn origin_deny_lives_under_web_access_and_is_validated_per_item() {
+        let dir = TempDir::new("origin-deny-location");
         let path = dir.config_path();
         std::fs::write(
             &path,
-            r#"{"harness":{"permission_mode":"read_only"},"unknown_top":{"keep":true}}"#,
+            r#"{"harness":{"web_access":{"origin_deny":[" web_fetch(https://example.com) ", 3, "", "web_fetch(http://other.test)"]}}}"#,
         )
         .unwrap();
-
-        append_permission_rule_to(&path, "cli(tvly search *)").expect("第一次追加");
-        append_permission_rule_to(&path, "cli(tvly search *)").expect("重复追加");
-        append_permission_rule_to(&path, "vault_patch(notes/*)").expect("第二条");
-
-        let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let snapshot = load_from(&path);
+        assert!(!snapshot.fallback);
         assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(tvly search *)", "vault_patch(notes/*)"]),
-            "去重按字符串全等，顺序按追加"
+            snapshot.config.harness.web_access.origin_deny,
+            vec![
+                "web_fetch(https://example.com)".to_string(),
+                "web_fetch(http://other.test)".to_string()
+            ]
         );
         assert_eq!(
-            value["harness"]["permission_mode"],
-            serde_json::json!("read_only"),
-            "同一张 [harness] 表的其它键逐键保留"
+            snapshot
+                .warnings
+                .iter()
+                .filter(|w| w.contains("harness.web_access.origin_deny"))
+                .count(),
+            2,
+            "{:?}",
+            snapshot.warnings
         );
-        assert_eq!(value["unknown_top"], serde_json::json!({"keep": true}));
-    }
-
-    /// 空规则拒绝（后端单写者的入参校验）：文件不落盘。
-    #[test]
-    fn append_permission_rule_rejects_empty_rule() {
-        let dir = TempDir::new("perm-rules-empty");
-        let path = dir.config_path();
-        let before = std::fs::read(&path).ok();
-        let error = append_permission_rule_to(&path, "   ").expect_err("空规则必须报错");
-        assert_eq!(error.code, "permission_rule_invalid");
-        assert_eq!(std::fs::read(&path).ok(), before);
-    }
-
-    /// 删除幂等：第一条全等匹配被移除；不存在时安静成功（`false`）且不落盘改内容。
-    #[test]
-    fn remove_permission_rule_is_idempotent() {
-        let dir = TempDir::new("perm-rules-remove");
-        let path = dir.config_path();
-        std::fs::write(
-            &path,
-            r#"{"harness":{"permissions":{"allow":["cli(a *)","cli(b *)"]}}}"#,
-        )
-        .unwrap();
-
-        assert!(
-            remove_permission_rule_to(&path, "cli(a *)").expect("删除"),
-            "存在即 true"
-        );
-        assert!(
-            !remove_permission_rule_to(&path, "cli(a *)").expect("重复删除"),
-            "不存在即 false（幂等）"
-        );
-        let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(b *)"])
-        );
-    }
-
-    /// 错形状宽容：缺 `[harness].permissions` 时追加会建出结构；`allow` 不是数组时重置为空数组。
-    #[test]
-    fn append_permission_rule_tolerates_bad_shapes() {
-        let dir = TempDir::new("perm-rules-shape");
-        let path = dir.config_path();
-        std::fs::write(&path, r#"{"harness":{"permissions":{"allow":"nope"}}}"#).unwrap();
-        append_permission_rule_to(&path, "cli(x *)").expect("错形状也要能写");
-        let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(x *)"])
-        );
+        std::fs::write(&path, r#"{"harness":{"web_access":{"origin_deny":"nope"}}}"#).unwrap();
+        let snapshot = load_from(&path);
+        assert!(!snapshot.fallback);
+        assert!(snapshot.config.harness.web_access.origin_deny.is_empty());
+        assert!(snapshot.warnings.iter().any(|w| w.contains("origin_deny 不是数组")));
     }
 
     #[test]
@@ -8428,10 +8305,6 @@ mod tests {
                         "preset": "deepseek", "api_key": "stage1-secret",
                         "models": [{"id": "ds", "effort": false, "vision": false, "window": 1024}]
                     }},
-                    "permissions": {
-                        "allow": ["cli(ls *)"],
-                        "deny": ["web_fetch(https://example.com)", "cli(rm *)"]
-                    },
                     "auto_compact": false,
                     "web_access": raw_web
                 }
@@ -8457,17 +8330,6 @@ mod tests {
             assert_eq!(
                 snapshot.config.harness.providers["deepseek-work"].api_key,
                 "stage1-secret"
-            );
-            assert_eq!(
-                snapshot.config.harness.permissions.allow,
-                vec!["cli(ls *)".to_string()]
-            );
-            assert_eq!(
-                snapshot.config.harness.permissions.deny,
-                vec![
-                    "web_fetch(https://example.com)".to_string(),
-                    "cli(rm *)".to_string()
-                ]
             );
             assert!(!snapshot.config.harness.auto_compact);
             assert_eq!(std::fs::read(&path).unwrap(), before, "装载不得改写原文件");

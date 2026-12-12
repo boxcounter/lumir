@@ -3,7 +3,7 @@
 //! 结构是一个端口 + 三个适配：
 //! - [`SandboxBackend`]：把「要跑的命令」包成「真正 spawn 的命令」（[`LaunchPlan`]）。
 //! - macOS 适配 [`SeatbeltBackend`]：经系统自带 `/usr/bin/sandbox-exec` 启动，规则由
-//!   [`render_permissive`] 生成。
+//!   [`render_permissive`]（宽松）/ [`render_strict`]（严格，Codex 基础策略为底稿，见仓库根 `NOTICE`）生成。
 //! - 其他平台适配 [`UnavailableBackend`]：恒返回「不可用」，调用方据此回 `cli_sandbox_unavailable`
 //!   （fail-closed，命令不执行）。
 //! - 直通适配 `Passthrough`：**只存在于 `cfg(test)`**，让与沙箱无关的既有 `cli_run` 单测在
@@ -23,16 +23,18 @@
 //! - 规则里 MUST NOT 出现 `(allow job-creation)`：放行后 `launchctl submit` 提交的 launchd 任务
 //!   不在沙箱里，能读出 deny 文件。
 //! - 不用 `(?i)`（Seatbelt 正则里是语法错误；路径过滤本身大小写不敏感，`subpath` 即可拦大小写变体）。
-//! - 本环没有 Codex 的 `seatbelt_base_policy.sbpl` 衍生内容（宽松规则是我们自己的 `allow default` +
-//!   deny），因此不需要 NOTICE；严格级别（第 3 环）才会派生它，NOTICE 随之加入。
+//! - 宽松规则是我们自己的 `allow default` + deny；严格规则（change replace-permission-modes-with-review-tiers-dec12）
+//!   以 Codex 的 `seatbelt_base_policy.sbpl`（Apache-2.0，原文存于 `prompts/seatbelt_base_policy.sbpl`）为
+//!   「默认拒绝」底稿，署名见 `NOTICE`。严格级别另需：放行 `com.apple.TrustEvaluationAgent` 的 mach-lookup（否则
+//!   `curl` 的 TLS 校验失败，第 2 环探针 P6）；`.git` 目录只读（提交须带 `escalate`）。
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
-/// 沙箱级别。本环只有这两个：`Permissive`（缺省）与 `Off`（只能由人手改策略文件设置，
-/// 该字段由后续任务接入）。第 3 环增加 `Strict`。
+/// 沙箱级别：`Strict`（缺省，默认拒绝）、`Permissive`（写盘不限）、`Off`（只能由人设置）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SandboxLevel {
+    Strict,
     Permissive,
     Off,
 }
@@ -83,6 +85,11 @@ pub struct SandboxSpec {
     pub guard_paths: Vec<PathBuf>,
     /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `/` 的祖先链（含 vault 根）同样不能改名 / 删除。
     pub policy_dirs: Vec<PathBuf>,
+    /// 严格级别的可写根：当前 vault 根与 `write` 授权路径（宽松 / 关闭级别忽略）。每个根下的 `.git` 目录（任意深度）只读。
+    pub write_roots: Vec<PathBuf>,
+    /// 严格级别的**单次**提权写路径（`cli_run` 的 `escalate.write_paths`，已批准）：只放宽写，排在 deny 块之前的
+    /// 最后一组 allow，因此 deny 读取、`.lumir/` 只读与祖先保护仍然盖过它。
+    pub escalate_write: Vec<PathBuf>,
 }
 
 impl SandboxSpec {
@@ -94,6 +101,8 @@ impl SandboxSpec {
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
             policy_dirs,
+            write_roots: Vec::new(),
+            escalate_write: Vec::new(),
         }
     }
 
@@ -105,7 +114,21 @@ impl SandboxSpec {
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
             policy_dirs: Vec::new(),
+            write_roots: Vec::new(),
+            escalate_write: Vec::new(),
         }
+    }
+
+    /// 严格级别的简单形态（单测用）：可写根 + 不可读路径 + 只读策略目录。
+    pub fn strict(
+        write_roots: Vec<PathBuf>,
+        deny_read: Vec<PathBuf>,
+        policy_dirs: Vec<PathBuf>,
+    ) -> Self {
+        let mut spec = Self::permissive(deny_read, policy_dirs);
+        spec.level = SandboxLevel::Strict;
+        spec.write_roots = write_roots;
+        spec
     }
 }
 
@@ -170,7 +193,7 @@ pub fn plan_launch(
 ) -> Result<LaunchPlan, SandboxError> {
     match spec.level {
         SandboxLevel::Off => Ok(LaunchPlan::direct(program, args)),
-        SandboxLevel::Permissive => backend.wrap(spec, program, args),
+        SandboxLevel::Permissive | SandboxLevel::Strict => backend.wrap(spec, program, args),
     }
 }
 
@@ -263,7 +286,10 @@ impl SandboxBackend for SeatbeltBackend {
         if !Path::new(self.exec).is_file() {
             return Err(SandboxError::new(format!("{} 不存在", self.exec)));
         }
-        let rules = render_permissive(spec)?;
+        let rules = match spec.level {
+            SandboxLevel::Strict => render_strict(spec)?,
+            _ => render_permissive(spec)?,
+        };
         let mut launch_args: Vec<OsString> = vec!["-p".into(), rules.profile.into()];
         for (key, value) in &rules.params {
             let mut arg = OsString::from(format!("-D{key}="));
@@ -396,6 +422,108 @@ fn glob_filter(pool: &mut ParamPool, glob: &DenyGlob) -> Result<String, SandboxE
 pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> {
     let mut profile = String::from("(version 1)\n(allow default)\n");
     let mut pool = ParamPool { params: Vec::new() };
+    append_deny_block(&mut profile, &mut pool, spec)?;
+    Ok(SeatbeltRules {
+        profile,
+        params: pool.params,
+    })
+}
+
+/// 严格级别的基础策略：Codex `seatbelt_base_policy.sbpl`（Apache-2.0）原文，以 `(deny default)` 起头。
+#[cfg(any(target_os = "macos", test))]
+const STRICT_BASE_POLICY: &str = include_str!("prompts/seatbelt_base_policy.sbpl");
+
+/// 严格级别的 Lumir 增补（改写自 Codex `seatbelt_network_policy.sbpl`，署名见 `NOTICE`）：
+/// 全盘可读；写入只放行 `write_roots` 与临时目录；网络全开（ADR 0011 第 4 节）；
+/// `TrustEvaluationAgent` 的 mach-lookup 必须放行，否则 `curl` 的 TLS 校验失败（第 2 环探针 P6）。
+/// 固定部分里**不出现** `(allow job-creation)`（放行后 `launchctl submit` 能起沙箱外的任务）。
+#[cfg(any(target_os = "macos", test))]
+const STRICT_ADDITIONS: &str = r#"
+; ---- Lumir additions (strict level) ----
+; read: the whole filesystem; deny entries are appended at the very end (last matching rule wins).
+(allow file-read*)
+
+; network: unrestricted in phase 1 (ADR 0011 section 4); adapted from Codex seatbelt_network_policy.sbpl.
+(allow network-outbound)
+(allow network-inbound)
+(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
+(allow mach-lookup
+  (global-name "com.apple.bsd.dirhelper")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.SecurityServer")
+  (global-name "com.apple.networkd")
+  (global-name "com.apple.ocspd")
+  (global-name "com.apple.trustd.agent")
+  (global-name "com.apple.TrustEvaluationAgent")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.SystemConfiguration.configd"))
+(allow sysctl-read (sysctl-name-regex #"^net.routetable"))
+"#;
+
+/// 严格级别规则：Codex 基础策略（默认拒绝）+ 全盘读 + 只写 `write_roots` 与临时目录 + 网络 + `.git` 只读 +
+/// 单次提权写路径 + 与宽松级别共用的 deny 块（不可读路径、`.lumir/` 只读、祖先链、委托通道）。
+///
+/// 规则顺序即语义（后写的匹配规则优先）：基础 allow → 可写根 → 各可写根下任意深度的 `.git` 只读 →
+/// 提权 allow（**可以**重新放开 `.git`，这是 `git commit` 的路径）→ 共用 deny 块（盖过提权）。
+#[cfg(any(target_os = "macos", test))]
+pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> {
+    let mut profile = String::from(STRICT_BASE_POLICY);
+    profile.push_str(STRICT_ADDITIONS);
+    let mut pool = ParamPool { params: Vec::new() };
+    // 可写根：写授权 / 当前 vault / 临时目录。
+    let mut writable: Vec<PathBuf> = Vec::new();
+    for root in &spec.write_roots {
+        writable.push(canonicalize_lenient(root)?);
+    }
+    writable.push(canonicalize_lenient(Path::new("/tmp"))?);
+    writable.push(canonicalize_lenient(Path::new("/var/tmp"))?);
+    writable.push(canonicalize_lenient(&std::env::temp_dir())?);
+    writable.dedup();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    profile.push_str("\n; write: vault root, write grants and temp dirs only.\n");
+    for root in &writable {
+        if seen.contains(root) {
+            continue;
+        }
+        seen.push(root.clone());
+        let key = pool.key("WRITE_ROOT", root.clone());
+        profile.push_str(&format!(
+            "(allow file-write* (subpath (param \"{key}\")))\n"
+        ));
+    }
+    // `.git` 只读：只对 vault 根与写授权（不含临时目录）生效，任意深度；大小写不敏感（APFS）。
+    profile.push_str("\n; .git is read-only under every writable project root (Codex precedent).\n");
+    for root in &spec.write_roots {
+        let key = pool.key("WRITE_ROOT", canonicalize_lenient(root)?);
+        profile.push_str(&format!(
+            "(deny file-write* (regex (string-append \"^\" (regex-quote (param \"{key}\")) \"(/.*)?/[.]git(/.*)?$\")))\n"
+        ));
+    }
+    if !spec.escalate_write.is_empty() {
+        profile.push_str("\n; one-call write escalation (approved): writes only, never reads.\n");
+    }
+    for path in &spec.escalate_write {
+        let key = pool.key("ESCALATE", canonicalize_lenient(path)?);
+        profile.push_str(&format!(
+            "(allow file-write* (subpath (param \"{key}\")))\n"
+        ));
+    }
+    profile.push_str("\n; ---- generated deny block (appended last) ----\n");
+    append_deny_block(&mut profile, &mut pool, spec)?;
+    Ok(SeatbeltRules {
+        profile,
+        params: pool.params,
+    })
+}
+
+/// 两个级别共用的收尾 deny 块（**必须追加在全部 allow 之后**）：不可读路径、策略目录只读、祖先链不可改名 / 删除、
+/// 委托执行通道。
+#[cfg(any(target_os = "macos", test))]
+fn append_deny_block(
+    profile: &mut String,
+    pool: &mut ParamPool,
+    spec: &SandboxSpec,
+) -> Result<(), SandboxError> {
     // 需要「不可改名 / 不可删除」的祖先链（去重后各一条 literal 规则）。
     let mut chain: Vec<PathBuf> = Vec::new();
     let mut add_chain = |path: &Path| -> Result<(), SandboxError> {
@@ -412,13 +540,13 @@ pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxErr
     // 1. 不可读路径（当前 vault 的 deny / 其他 vault 根 / 被授权 vault 的 deny，由调用方合并）。
     let mut unlink_filters: Vec<String> = Vec::new();
     for entry in &spec.deny_read {
-        let filter = subpath_filter(&mut pool, "DENY_READ", entry)?;
+        let filter = subpath_filter(pool, "DENY_READ", entry)?;
         profile.push_str(&format!("(deny file-read* {filter})\n"));
         unlink_filters.push(filter);
         add_chain(&entry.path)?;
     }
     for glob in &spec.deny_globs {
-        let filter = glob_filter(&mut pool, glob)?;
+        let filter = glob_filter(pool, glob)?;
         profile.push_str(&format!("(deny file-read* {filter})\n"));
         unlink_filters.push(filter);
         add_chain(&glob.root)?;
@@ -449,10 +577,7 @@ pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxErr
     profile.push_str(
         "(deny mach-lookup (global-name \"com.apple.lsd.modifydb\") (global-name \"com.apple.lsd.mapdb\"))\n",
     );
-    Ok(SeatbeltRules {
-        profile,
-        params: pool.params,
-    })
+    Ok(())
 }
 
 /// `realpath`，但允许路径尚不存在：对最深的已存在祖先做 `realpath`，再把不存在的尾部原样接回。

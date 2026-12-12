@@ -155,7 +155,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       approval: { kind: "absent" },
       backend: { kind: "absent" },
       tavily_key: { state: "unset" },
-      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid", origin_deny: [] },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "missing" },
       origins: [],
@@ -1558,7 +1558,7 @@ test("Web 后端恢复默认：patch 发 reset（删键），不写默认值", (
     web_access: {
       ...snapshot().web_access,
       backend: { kind: "present", value: { kind: "string", text: "tavily" } },
-      effective: { enabled: true, approval: "allow_all", backend: "tavily", status: "valid" },
+      effective: { enabled: true, approval: "allow_all", backend: "tavily", status: "valid", origin_deny: [] },
     },
   });
   const draft = createDraft(base);
@@ -1602,7 +1602,7 @@ test("页级还原：backend 与 Tavily Key 同笔发出 reset / clear（删键�
       ...snapshot().web_access,
       backend: { kind: "present", value: { kind: "string", text: "tavily" } },
       tavily_key: { state: "set", hint: "9f2a" },
-      effective: { enabled: true, approval: "ask", backend: "tavily", status: "valid" },
+      effective: { enabled: true, approval: "ask", backend: "tavily", status: "valid", origin_deny: [] },
     },
   });
   const draft = createDraft(base);
@@ -1618,7 +1618,7 @@ test("非法 backend 在文件里：点同名单选不发 patch（沿用 enabled
     web_access: {
       ...snapshot().web_access,
       backend: { kind: "present", value: { kind: "string", text: "browser" } },
-      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid", origin_deny: [] },
     },
   });
   const draft = createDraft(base);

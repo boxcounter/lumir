@@ -3443,6 +3443,31 @@ const COPY_TABLE = {
     zh: "被授权的 vault「{vault}」的权限策略文件不可用，它整体不可读：{reason}",
     en: "The permission policy file of the granted vault “{vault}” is unusable, so the whole vault is unreadable: {reason}",
   },
+  // -------------------------------------------------------------------------
+  // 审批档位 / 沙箱级别写入口的后端错误码（change replace-permission-modes-with-review-tiers-dec12，D1250–D1254；
+  // 本 change 的后端 worker 取四条错误码与一条装载期诊断，D1255 起留给界面 worker）
+  // -------------------------------------------------------------------------
+  D1250: {
+    zh: "权限策略文件刚被改动，本次切换没有写入；请再试一次。",
+    en: "The permission policy file was just changed, so this switch was not written. Try again.",
+  },
+  D1251: {
+    zh: "写入权限策略文件失败：{reason}",
+    en: "Could not write the permission policy file: {reason}",
+  },
+  D1252: {
+    zh: "审批档位「{tier}」无效（可选：review / ask / full）。",
+    en: "Approval tier “{tier}” is not valid (choose review / ask / full).",
+  },
+  D1253: {
+    zh: "沙箱级别「{sandbox}」无效（可选：strict / permissive / off）。",
+    en: "Sandbox level “{sandbox}” is not valid (choose strict / permissive / off).",
+  },
+  // 装载期诊断（无 params 通道，模板不带占位）：origin 例外清单里有无法识别的项。
+  D1254: {
+    zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
+    en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
@@ -3594,6 +3619,11 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   policy_invalid: "D1236",
   policy_denied_path: "D1237",
   policy_file_protected: "D1238",
+  policy_changed_concurrently: "D1250",
+  policy_write_failed: "D1251",
+  harness_tier_invalid: "D1252",
+  harness_sandbox_invalid: "D1253",
+  harness_origin_deny_invalid: "D1254",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",
@@ -3610,10 +3640,8 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   // `vault_remove_current` 不带占位；`vault_remove_failed` 带 path + reason（同 D421 的形）。
   vault_remove_current: "D562",
   vault_remove_failed: "D563",
-  // 持久权限规则写回（change harness-permission-rules-oct23 A1）：两条都只在越权 / 竞态
-  // 调用时出现（界面对不可持久化的卡不渲染「以后都允许」）。
-  permission_rule_unavailable: "D568",
-  permission_rule_invalid: "D569",
+  // TODO(impl-c-ui): 「以后都允许」写回的两条错误码（permission_rule_unavailable / permission_rule_invalid，
+  // D568 / D569）随后端退役，ERROR_COPY 映射已删；D568 / D569 文案条目本身由界面 worker 随次级动作一并清理。
   open_url_rejected: "D78",
   open_url_failed: "D79",
   url_title_failed: "D948",

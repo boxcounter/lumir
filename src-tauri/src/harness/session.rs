@@ -70,6 +70,11 @@ pub struct PanelMessage {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
+    /// 审查模型的结论（tool 消息）：审查参与判定的调用带它（工具卡据此显示「已由审查模型放行 / 审查未通过」一行）。
+    /// 与 `done` 事件的 `review` 键同源同形；没有审查参与的调用缺席。
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<PanelReview>,
     /// 消息入会话的时刻（UNIX 秒）；面板据它显示时间读数（0 = 无读数，前端不显示、不伪造）。
     // 打戳点是 `Session::push_panel` 的每个构造处，取时用 `super::jsonl::unix_secs_now`——
     // 与留存记录的 `ts` 同一取时点（两处各自取时会漂）。**恢复重建的消息**（M460）的戳不是
@@ -78,6 +83,14 @@ pub struct PanelMessage {
     // ts-rs 默认把 u64 映成 bigint，而 JSON.parse 出来的是 number：与 FsEntry::size 同处理。
     #[ts(type = "number")]
     pub ts: u64,
+}
+
+/// 审查模型对一次越界动作的结论（工具卡的审查行）：`decision` = `allow` / `deny`，`rationale` = 模型给的理由全文。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct PanelReview {
+    pub decision: String,
+    pub rationale: String,
 }
 
 /// 本回合缓存命中率的**成因标注**（M443，design §3.4）：仅针对最近一次往返，由后端一处判定
@@ -625,15 +638,9 @@ pub struct PendingApprovalSnapshot {
     pub policy_change: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<super::web::output::WebApprovalPayload>,
-    /// 该卡支持「采纳且本会话不再问（记住 `<粒度>`）」次级动作：`Some(粒度)` = 面板显示该
-    /// 按钮，`None` = 不显示（危险黑名单层恒 `None`）。与 `approval_request.remember`
-    /// 同源同形（都取自 `ApprovalRequest.remember`）。
+    /// 提权申请（`cli_run` 的 `escalate`）：与 `approval_request.escalate` 同源同形。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub remember: Option<String>,
-    /// 该卡支持「以后都允许 `<规则>`」次级动作：`Some(规则原文)` = 显示，`None` = 不显示。
-    /// 与 `approval_request.persist_rule` 同源同形（都取自 `ApprovalRequest.persist_rule`）。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub persist_rule: Option<String>,
+    pub escalate: Option<serde_json::Value>,
     /// 发起者（change add-harness-subagents design §8.3）：父会话自己的调用恒 `Interactive`，
     /// 子运行透传的请求带 agent / run_id / description。
     pub source: super::approval::ApprovalSource,
@@ -651,8 +658,7 @@ impl PendingApprovalSnapshot {
             cron_task: r.cron_task.clone(),
             policy_change: r.policy_change.clone(),
             web: r.web.clone(),
-            remember: r.remember.clone(),
-            persist_rule: r.persist_rule.clone(),
+            escalate: r.escalate.clone(),
             source: r.source.clone(),
         }
     }
@@ -1035,6 +1041,8 @@ pub struct Session {
     /// mock 标题队列的会话级游标（本会话已弹过的 `titles` 条数，design D12）：与 `mock_cursor`
     /// 同路——client 每次调用重建，游标存在会话上才能「依次取 initial、keep」。
     title_cursor: usize,
+    /// mock 审查队列的会话级游标（本会话已弹过的 `reviews` 条数）。
+    review_cursor: usize,
     /// 会话实例令牌（change add-harness-subagents）：每次 `Session::new` 铸一个新值。
     /// 子运行用它判「父会话是否还是当初那一个」——重置 / 恢复 / 切 vault 会丢弃并重建
     /// 会话对象，令牌随之改变，仍在跑的后台 run 在下个检查点收敛为已中止。
@@ -1131,6 +1139,7 @@ impl Session {
             title: None,
             title_schedule: TitleSchedule::default(),
             title_cursor: 0,
+            review_cursor: 0,
             subagent_token,
             subagent_hub: None,
             subrun_usage: BTreeMap::new(),
@@ -1373,6 +1382,15 @@ impl Session {
         self.title_cursor = cursor;
     }
 
+    /// 本会话已弹过的 mock `reviews` 条数（审查调用的会话级游标，与 `title_cursor` 同路）。
+    pub fn review_cursor(&self) -> usize {
+        self.review_cursor
+    }
+
+    pub fn set_review_cursor(&mut self, cursor: usize) {
+        self.review_cursor = cursor;
+    }
+
     /// 协议读（`is_busy`）：轮次占用会话即真——`Running` 与 `Finishing` 都为真。
     ///
     /// 定义是 `phase != Idle`，因此与升级前的一位 `busy` **语义逐字相同**；
@@ -1607,25 +1625,13 @@ impl Session {
         self.pending.push(request);
     }
 
-    /// 按 id 取挂起请求（只读）：`harness_approve` 持久化规则时从这里取 argv / 主体串现算
-    /// 规则文本——**MUST NOT** 采信前端传入的文本（change harness-permission-rules-oct23
-    /// Q5 裁决）。找不到返回 `None`（调用方随后按既有 `approval_not_found` 报错）。
-    pub fn pending_request(&self, request_id: &str) -> Option<&ApprovalRequest> {
-        self.pending.iter().find(|pending| pending.id == request_id)
-    }
-
-    /// `harness_approve` 的落点：按 id 找到挂起请求并把决定（含「采纳且本会话不再问」
-    /// 标志与「以后都允许」标志，change harness-permission-rules-oct23 A1）发回工具循环线程。
-    /// remember 随决定走通道，由 turn.rs 的 gated_execute 在 approved && remember 时写会话内
-    /// 批准缓存——缓存写入只在那一处；持久规则由 `harness_approve` 在调用本函数**之前**写回
-    /// （写失败则本函数不被调用，批准保持待决）。
+    /// `harness_approve` 的落点：按 id 找到挂起请求并把决定发回工具循环线程。人的决定只对那一次调用有效，
+    /// 不缓存、不沉淀为规则（ADR 0011 第 5 节）。
     pub fn resolve_approval(
         &mut self,
         request_id: &str,
         approved: bool,
         reason: Option<String>,
-        remember: bool,
-        persist_rule: bool,
     ) -> Result<(), CommandError> {
         let index = self
             .pending
@@ -1639,24 +1645,15 @@ impl Session {
             })?;
         let pending = self.pending.remove(index);
         let tx: Sender<ApprovalSignal> = pending.tx;
-        // `remember` 现在是按钮的粒度标签（Option<String>）；留存口径仍记布尔语义
-        // （「这次决定是否带会话记忆」），不把粒度文本写进 JSONL（那是 UI 面）。
         self.jsonl.record(&serde_json::json!({
             "kind": "approval",
             "id": pending.id,
             "tool": pending.tool,
             "decision": if approved { "approved" } else { "rejected" },
-            "remember": remember,
-            "persist_rule": persist_rule,
             "reason": reason,
         }));
         // 发送失败 = 等待线程已不在（会话被重置等），人话报错即可，不 panic。
-        tx.send(ApprovalSignal::Decided(ApprovalDecision {
-            approved,
-            reason,
-            remember,
-            persist_rule,
-        }))
+        tx.send(ApprovalSignal::Decided(ApprovalDecision { approved, reason }))
         .map_err(|_| {
             CommandError::new(
                 "approval_stale",
@@ -2051,6 +2048,7 @@ mod tests {
             web_input: None,
             status: status.map(str::to_string),
             decision: None,
+            review: None,
             ts: 0,
         }
     }

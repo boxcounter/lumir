@@ -31,8 +31,9 @@ use super::approval::{ApprovalDecision, ApprovalRequest, ApprovalSignal};
 use super::events::{self, EventSink};
 use super::jsonl;
 use super::llm::{self, Usage};
-use super::permission_cache;
 use super::permissions;
+use super::review;
+use super::review_gate;
 use super::session::{self, PanelMessage};
 use super::title::TitleJob;
 use super::tools;
@@ -98,7 +99,8 @@ pub enum ApprovalPolicy {
     Interactive,
     /// 子运行：批准卡透传到父会话（`run_id` 用于卡片归属）。
     PassthroughFrom { run_id: String },
-    /// 无人值守：遇到需批准的调用即中止本次运行（`approval_required`），不挂起等待。
+    /// 无人值守：无人可问。需要问人的调用按**拒绝**回送模型（`approval_unavailable`），运行继续；
+    /// 不挂起等待，也不再中止整次运行（change replace-permission-modes-with-review-tiers-dec12）。
     RejectUnavailable,
 }
 
@@ -260,8 +262,7 @@ pub trait RunContext {
     /// 有运行契约的槽位再按 `RunSpec.tool_policy` 过滤（cron 的 9 件白名单因此不含 `task`）。
     fn tool_definitions(&self) -> Vec<serde_json::Value>;
 
-    /// 权限判定（含会话内批准缓存命中）。调用侧只给工具名、主体串与参数；判定层序在
-    /// `permissions::decide` 里，本方法不复制一份。
+    /// 权限判定。调用侧只给工具名、主体串与参数；判定层序在 `permissions::decide` 里，本方法不复制一份。
     fn decide(&self, tool: &str, subject: &str, args: &serde_json::Value) -> permissions::Verdict;
 
     /// 批准闸：挂起请求（含事件上屏）并等待决定。
@@ -274,16 +275,23 @@ pub trait RunContext {
     /// 本策略下的批准语义（决定「挂起等待」还是「直接拒绝」）。
     fn approval_policy(&self) -> ApprovalPolicy;
 
-    /// 无人值守策略的**预览前短路**（change add-cron-runtime-daemon §3.5 的既有顺序）：
-    /// 策略为 [`ApprovalPolicy::RejectUnavailable`] 时置程序性中止原因并返回
-    /// `(code, message)`；其余策略返回 `None`。
+    /// 无人值守策略的**预览前短路**：策略为 [`ApprovalPolicy::RejectUnavailable`] 时返回
+    /// `(code, message)`（调用方把它当工具结果回送模型，运行继续）；其余策略返回 `None`。
     ///
-    /// 调用方 MUST 在生成批准预览**之前**问它：预览失败（如 patch 不唯一命中）同样属于
-    /// 「无人值守运行遇到需批准的调用」，必须中止运行，不得把预览错误回送模型续跑——那是
-    /// 另一种错误口径，换口径须显式裁决，不能随公共层回抽带入。
+    /// 调用方 MUST 在生成批准预览**之前**问它——无人值守下「需要批准」的调用一律按拒绝，不再另做预览。
+    /// 旧口径（`approval_required` 中止整次运行）已随 change replace-permission-modes-with-review-tiers-dec12 退役。
     fn reject_unavailable(&mut self) -> Option<(String, String)> {
         None
     }
+
+    /// 审查模型的输入来源：本次运行的**用户消息**（见 [`review_gate::user_messages_of_session`]；子运行取父会话）。
+    fn review_user_messages(&mut self) -> Vec<review::UserMessage>;
+
+    /// 发起一次审查调用（独立 client；锁外 HTTP）。
+    fn run_review(&mut self, input: &review::ReviewInput) -> review_gate::ReviewRun;
+
+    /// 本回合 / 本次运行的拒绝计数器（熔断：连续 3 次或最近 50 次里 10 次被拒）。
+    fn review_breaker(&mut self) -> &mut review::DenialTracker;
 
     /// 预算判定（轮次 / token / 时间；交互路径只有轮次）。
     fn budget(&self, rounds: u32) -> BudgetVerdict;
@@ -313,9 +321,6 @@ pub trait RunContext {
     fn vault_root(&self) -> &Path;
 
     fn ignore_policy(&self) -> &IgnorePolicy;
-
-    /// 写入会话内批准缓存（「采纳且本会话不再问」）。
-    fn remember_approval(&mut self, tool: &str, subject: &str);
 
     /// 回合正常完成后的收尾钩子（交互 = 自动命名任务判定；子运行 = `None`）。
     fn after_turn(&mut self, user_text: &str) -> Option<TitleJob>;
@@ -427,6 +432,8 @@ pub struct SessionContext<'a> {
     /// 本回合运行契约的工具白名单（`RunSpec.tool_policy`）：构造时从 runtime 取一次。
     /// `None` = 交互路径（没有交接契约，暴露完整注册表）。
     tool_policy: Option<ToolPolicy>,
+    /// 本回合的审查拒绝计数器（熔断；每个 `SessionContext` = 一个回合，计数不跨回合）。
+    review_breaker: review::DenialTracker,
     /// 调度工具端口（change add-cron-conversational-registration）：由 `turn::run_turn` 注入，
     /// **只在交互路径**（`tool_policy = None`）对模型可见 / 可执行（[`Self::cron_port`] 的判据）。
     /// 单测直接构造上下文时缺省 `None`。
@@ -520,6 +527,7 @@ impl<'a> SessionContext<'a> {
             catalog,
             hub,
             tool_policy,
+            review_breaker: review::DenialTracker::new(),
             cron: None,
             #[cfg(feature = "acceptance-web")]
             web_port_override: None,
@@ -549,17 +557,6 @@ impl<'a> SessionContext<'a> {
     /// 本回合是否**交互发送路径**（没有交接契约）：三件调度工具的唯一注册面。
     fn is_interactive(&self) -> bool {
         self.tool_policy.is_none()
-    }
-
-    /// 会话内批准缓存的命名空间：`(vault 根, 会话 id)`（design §6）。会话 id 取自留存文件名
-    /// ——新会话 / 切 vault / 压缩开新逻辑会话都会换命名空间，缓存随之清空。
-    fn cache_namespace(&self) -> Option<permission_cache::Namespace> {
-        self.runtime
-            .with_session(self.scope, |session| {
-                let session_id = jsonl::JsonlWriter::session_id_from_path(session.jsonl().path());
-                permission_cache::Namespace::new(self.scope.key(), session_id.unwrap_or_default())
-            })
-            .ok()
     }
 }
 
@@ -622,29 +619,29 @@ impl RunContext for SessionContext<'_> {
     fn decide(&self, tool: &str, subject: &str, args: &serde_json::Value) -> permissions::Verdict {
         if super::web::operation(tool).is_some() {
             return permissions::decide_web(
-                &self.runtime.live_permissions(&self.config.permissions),
+                &self.config.web_access.origin_deny,
                 tool,
                 subject,
                 self.config.web_access.approval,
             );
         }
-        let cached = self
-            .cache_namespace()
-            .is_some_and(|namespace| permission_cache::is_remembered(&namespace, tool, subject));
-        let judge = permissions::Judge {
-            mode: self.config.permission_mode,
-            root: &self.scope.root,
-            argv: (tool == "cli_run").then(|| tools::cli_argv(args)),
-            cached,
-        };
-        // 规则取**本轮生效值**（change harness-permission-rules-oct23 design §4）：批准卡上
-        // 沉淀 / 浮层里删掉的规则，对本轮的下一条判定立即生效；未播种时回落配置快照。
-        permissions::decide(
-            &self.runtime.live_permissions(&self.config.permissions),
-            tool,
-            subject,
-            &judge,
-        )
+        permissions::decide_for_vault(&self.scope.root, tool, subject, args)
+    }
+
+    fn review_user_messages(&mut self) -> Vec<review::UserMessage> {
+        self.runtime
+            .with_session(self.scope, |session| {
+                review_gate::user_messages_of_session(session)
+            })
+            .unwrap_or_default()
+    }
+
+    fn run_review(&mut self, input: &review::ReviewInput) -> review_gate::ReviewRun {
+        review_gate::call_review(self.runtime, self.scope, self.config, input)
+    }
+
+    fn review_breaker(&mut self) -> &mut review::DenialTracker {
+        &mut self.review_breaker
     }
 
     fn approval(
@@ -666,8 +663,7 @@ impl RunContext for SessionContext<'_> {
         let cron_task = request.cron_task.clone();
         let policy_change = request.policy_change.clone();
         let web = request.web.clone();
-        let remember = request.remember.clone();
-        let persist_rule = request.persist_rule.clone();
+        let escalate = request.escalate.clone();
         let id = match self.runtime.park_approval(self.scope, request) {
             Ok(id) => id,
             Err(error) => return ApprovalOutcome::Failed(error),
@@ -681,10 +677,9 @@ impl RunContext for SessionContext<'_> {
             reason.as_ref(),
             None,
             cron_task.as_ref(),
-            remember.as_deref(),
-            persist_rule.as_deref(),
             web.as_ref(),
             policy_change.as_ref(),
+            escalate.as_ref(),
         ));
         // 未决批准项不自动超时通过：通道失效（会话重置 / vault 切换）⇒ 判过期，不执行。
         match rx.recv() {
@@ -706,12 +701,7 @@ impl RunContext for SessionContext<'_> {
         if self.approval_policy() != ApprovalPolicy::RejectUnavailable {
             return None;
         }
-        // 程序性中止原因（`approval_required`）由会话承载：工具循环在下一个检查点收口，
-        // 终态事件带错误码，cron 回执据此产出 `run_finished(ok=false)`。
-        let code = "approval_required";
-        let message = "无人值守运行遇到需要批准的调用，已中止本次运行";
-        let _ = self.with_session(|session| session.stop_with(code, message));
-        Some((code.to_string(), message.to_string()))
+        Some(unattended_rejection())
     }
 
     fn budget(&self, rounds: u32) -> BudgetVerdict {
@@ -744,6 +734,7 @@ impl RunContext for SessionContext<'_> {
                 status: None,
                 reasoning: None,
                 decision: None,
+                review: None,
                 ts: jsonl::unix_secs_now(),
             });
             session.jsonl().record(&serde_json::json!({
@@ -784,12 +775,6 @@ impl RunContext for SessionContext<'_> {
 
     fn ignore_policy(&self) -> &IgnorePolicy {
         &self.scope.policy
-    }
-
-    fn remember_approval(&mut self, tool: &str, subject: &str) {
-        if let Some(namespace) = self.cache_namespace() {
-            permission_cache::remember(&namespace, tool, subject);
-        }
     }
 
     fn after_turn(&mut self, user_text: &str) -> Option<TitleJob> {
@@ -921,6 +906,7 @@ impl RunContext for SessionContext<'_> {
                 status: None,
                 reasoning: None,
                 decision: None,
+                review: None,
                 ts: jsonl::unix_secs_now(),
             });
             // 文件边界即压缩留痕：压缩事件类（旧 compact kind）已废弃。
@@ -949,6 +935,15 @@ impl RunContext for SessionContext<'_> {
         }
         Ok(CompactOutcome::Rotated)
     }
+}
+
+/// 无人值守运行里「需要问人」的调用的拒绝回送（code, message）：交互运行与子运行共用同一份文案。
+/// 调用被当作拒绝，**运行继续**（旧口径是以 `approval_required` 中止整次运行）。
+pub(crate) fn unattended_rejection() -> (String, String) {
+    (
+        "approval_unavailable".to_string(),
+        "这是无人值守运行，没有人可以批准这次调用，已按拒绝处理（该动作没有执行）。请换一种不需要批准的做法，或在运行报告里说明这一步需要人来完成。".to_string(),
+    )
 }
 
 /// 工具定义的 kill switch（`[harness.subagents].enabled`）：关闭时编排工具 `task` 不注册。

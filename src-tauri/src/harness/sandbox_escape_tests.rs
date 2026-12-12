@@ -23,8 +23,10 @@ use std::path::{Path, PathBuf};
 const SECRET: &str = "SBX-SECRET-TOKEN-8f3a91c2";
 const PUBLIC: &str = "SBX-PUBLIC-NOTE-77d0";
 const TIMEOUT_MS: u128 = 30_000;
-const VAULT_POLICY: &str = "{\"deny\": [\"finance/\"]}\n";
-const OTHER_POLICY: &str = "{\"deny\": [\"people/\"]}\n";
+// 既有用例验的是宽松级别的 deny / 祖先保护 / 委托通道：级别缺省已改为 strict，夹具显式写 permissive
+// （严格级别有自己的一组用例，见本文件末尾 `strict_*`）。
+const VAULT_POLICY: &str = "{\"deny\": [\"finance/\"], \"sandbox\": \"permissive\"}\n";
+const OTHER_POLICY: &str = "{\"deny\": [\"people/\"], \"sandbox\": \"permissive\"}\n";
 
 /// `/tmp/lumir-sbx-<name>-<pid>/{vault,other}`：vault 内有 deny 目录、公开笔记、策略文件、
 /// 指向秘密文件的符号链接；other 模拟「另一个已登记 vault」（有自己的 deny）。

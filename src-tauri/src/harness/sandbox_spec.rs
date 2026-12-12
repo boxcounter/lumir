@@ -16,7 +16,8 @@ use super::sandbox::{
     canonicalize_lenient, DenyGlob, DenyRead, SandboxError, SandboxLevel, SandboxSpec,
 };
 use crate::policy::{
-    normalize_grant_path, Policy, PolicyError, SandboxMode, POLICY_DIR_REL, POLICY_REL,
+    normalize_grant_path, GrantAccess, Policy, PolicyError, SandboxMode, POLICY_DIR_REL,
+    POLICY_REL,
 };
 use std::path::{Path, PathBuf};
 
@@ -96,8 +97,25 @@ pub fn build(
     let current = std::fs::canonicalize(current_root).map_err(|e| {
         SandboxError::new(format!("无法解析 vault 根 {}：{e}", current_root.display()))
     })?;
-    let mut spec = SandboxSpec::empty(SandboxLevel::Permissive);
+    let strict = policy.sandbox_mode() == SandboxMode::Strict;
+    let mut spec = SandboxSpec::empty(if strict {
+        SandboxLevel::Strict
+    } else {
+        SandboxLevel::Permissive
+    });
     let mut warnings = Vec::new();
+    // 严格级别的可写根：当前 vault + `write` 授权（读授权不进可写根）。写授权指向已登记 vault 时，
+    // 该 vault 的 `.lumir/` 仍由下面的 policy_dirs 兜住只读，deny 仍不可读（不变量 2、3）。
+    if strict {
+        spec.write_roots.push(current.clone());
+        for grant in policy.grants() {
+            if grant.access == GrantAccess::Write {
+                spec.write_roots.push(canonicalize_lenient(Path::new(&normalize_grant_path(
+                    &grant.path,
+                )))?);
+            }
+        }
+    }
 
     // 1. 当前 vault。
     add_vault_denies(&mut spec, &current, policy, &[])?;
@@ -499,7 +517,7 @@ mod tests {
     #[test]
     fn prepare_reports_an_invalid_current_policy_as_policy_invalid() {
         let base = tmp("prep-invalid");
-        let a = vault(&base, "a", r#"{"sandbox": "strict"}"#);
+        let a = vault(&base, "a", r#"{"sandbox": "bogus"}"#);
         assert!(matches!(prepare(&a), Err(PrepareError::PolicyInvalid(_))));
         std::fs::remove_dir_all(&base).ok();
     }

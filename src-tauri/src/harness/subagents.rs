@@ -31,7 +31,6 @@ use super::approval::{ApprovalRequest, ApprovalSignal, ApprovalSource};
 use super::events::{self, EventSink};
 use super::jsonl::{self, JsonlWriter};
 use super::llm::{self, Usage};
-use super::permission_cache;
 use super::permissions;
 use super::run::{ApprovalOutcome, BudgetVerdict, RunContext, StopReason, UsageDelta};
 use super::scheduler::{
@@ -1279,6 +1278,7 @@ pub(crate) fn insert_notice_message(session: &mut Session, text: &str, batch: Op
         status: None,
         reasoning: None,
         decision: None,
+        review: None,
         ts: jsonl::unix_secs_now(),
     });
 }
@@ -2554,8 +2554,9 @@ pub(crate) struct ChildContext {
     runtime: Runtime,
     scope: VaultScope,
     parent_token: u64,
-    namespace: Option<permission_cache::Namespace>,
     config: HarnessConfig,
+    /// 本次运行的审查拒绝计数器（熔断；一次子运行段 = 一个回合）。
+    review_breaker: super::review::DenialTracker,
     run_id: String,
     segment: u32,
     agent_name: String,
@@ -2586,16 +2587,6 @@ pub(crate) struct ChildContext {
 impl ChildContext {
     fn new(seed: &SegmentSeed, hub: &SubagentHub, session: Session) -> Self {
         let parent_token = hub.inner.parent_token;
-        let namespace = hub
-            .inner
-            .runtime
-            .with_session(&hub.inner.scope, |parent| {
-                jsonl::JsonlWriter::session_id_from_path(parent.jsonl().path()).map(|session_id| {
-                    permission_cache::Namespace::new(hub.inner.scope.key(), session_id)
-                })
-            })
-            .ok()
-            .flatten();
         // 只取一次事件出口：同一把锁在同一个结构体字面量里取两次会自锁（临时 guard 活到
         // 语句结束）。
         let parent_sink = hub
@@ -2617,8 +2608,8 @@ impl ChildContext {
             runtime: seed.runtime.clone(),
             scope: hub.inner.scope.clone(),
             parent_token,
-            namespace,
             config: hub.config(),
+            review_breaker: super::review::DenialTracker::new(),
             run_id: seed.run_id.clone(),
             segment: seed.segment,
             agent_name: seed.definition.name.clone(),
@@ -2842,24 +2833,25 @@ impl RunContext for ChildContext {
     }
 
     fn decide(&self, tool: &str, subject: &str, args: &serde_json::Value) -> permissions::Verdict {
-        let cached = self
-            .namespace
-            .as_ref()
-            .is_some_and(|namespace| permission_cache::is_remembered(namespace, tool, subject));
-        let judge = permissions::Judge {
-            mode: self.config.permission_mode,
-            root: &self.scope.root,
-            argv: (tool == "cli_run").then(|| tools::cli_argv(args)),
-            cached,
-        };
-        // 与父会话同一份「本轮生效规则」（change harness-permission-rules-oct23 design §4）：
-        // 父会话批准卡上沉淀的规则对子运行的后续判定同样立即生效。
-        permissions::decide(
-            &self.runtime.live_permissions(&self.config.permissions),
-            tool,
-            subject,
-            &judge,
-        )
+        // 与父会话同一份判定（子运行共用同一个 vault 的策略文件与档位）。
+        permissions::decide_for_vault(&self.scope.root, tool, subject, args)
+    }
+
+    /// 子运行的审查输入用**父会话**的用户消息（子运行自己的 prompt 是父模型写的，不是用户授权）。
+    fn review_user_messages(&mut self) -> Vec<super::review::UserMessage> {
+        self.runtime
+            .with_session(&self.scope, |parent| {
+                super::review_gate::user_messages_of_session(parent)
+            })
+            .unwrap_or_default()
+    }
+
+    fn run_review(&mut self, input: &super::review::ReviewInput) -> super::review_gate::ReviewRun {
+        super::review_gate::call_review(&self.runtime, &self.scope, &self.config, input)
+    }
+
+    fn review_breaker(&mut self) -> &mut super::review::DenialTracker {
+        &mut self.review_breaker
     }
 
     fn approval(
@@ -2868,13 +2860,8 @@ impl RunContext for ChildContext {
         rx: mpsc::Receiver<ApprovalSignal>,
     ) -> ApprovalOutcome {
         if self.approval_policy() == super::run::ApprovalPolicy::RejectUnavailable {
-            let code = "approval_required";
-            let message = "无人值守运行遇到需要批准的调用，已中止本次运行";
-            self.session.stop_with(code, message);
-            return ApprovalOutcome::Unavailable {
-                code: code.to_string(),
-                message: message.to_string(),
-            };
+            let (code, message) = super::run::unattended_rejection();
+            return ApprovalOutcome::Unavailable { code, message };
         }
         let id = self.hub.next_approval_id();
         let source = ApprovalSource::Subrun {
@@ -2888,8 +2875,7 @@ impl RunContext for ChildContext {
         let purpose = request.purpose.clone();
         let reason = request.reason.clone();
         let web = request.web.clone();
-        let remember = request.remember.clone();
-        let persist_rule = request.persist_rule.clone();
+        let escalate = request.escalate.clone();
         let request = request.with_id(id.clone()).with_source(source.clone());
         let parked = self.runtime.with_session(&self.scope, |parent| {
             if parent.subagent_token() != self.parent_token {
@@ -2916,11 +2902,10 @@ impl RunContext for ChildContext {
                 Some(&source),
                 // 调度工具不在子运行的注册表里，子运行透传的卡永远没有定时任务预览。
                 None,
-                remember.as_deref(),
-                persist_rule.as_deref(),
                 web.as_ref(),
                 // 策略工具同样不在子运行的注册表里（design §5.3）。
                 None,
+                escalate.as_ref(),
             ));
         }
         let wait_start = Instant::now();
@@ -2949,10 +2934,7 @@ impl RunContext for ChildContext {
         if self.approval_policy() != super::run::ApprovalPolicy::RejectUnavailable {
             return None;
         }
-        let code = "approval_required";
-        let message = "无人值守运行遇到需要批准的调用，已中止本次运行";
-        self.session.stop_with(code, message);
-        Some((code.to_string(), message.to_string()))
+        Some(super::run::unattended_rejection())
     }
 
     fn budget(&self, rounds: u32) -> BudgetVerdict {
@@ -3001,23 +2983,6 @@ impl RunContext for ChildContext {
 
     fn ignore_policy(&self) -> &IgnorePolicy {
         &self.scope.policy
-    }
-
-    fn remember_approval(&mut self, tool: &str, subject: &str) {
-        if self.namespace.is_none() {
-            self.namespace = self
-                .runtime
-                .with_session(&self.scope, |parent| {
-                    jsonl::JsonlWriter::session_id_from_path(parent.jsonl().path()).map(
-                        |session_id| permission_cache::Namespace::new(self.scope.key(), session_id),
-                    )
-                })
-                .ok()
-                .flatten();
-        }
-        if let Some(namespace) = &self.namespace {
-            permission_cache::remember(namespace, tool, subject);
-        }
     }
 
     fn after_turn(&mut self, _user_text: &str) -> Option<super::title::TitleJob> {
@@ -3128,7 +3093,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::config::{self, PermissionMode};
+    use crate::config::{self};
 
     /// 事件收集器（与 `event_sink` 的测试替身同形）。
     #[derive(Default)]
@@ -3214,6 +3179,13 @@ mod tests {
                 hub,
                 _xdg: lock,
             }
+        }
+
+        /// 写当前 vault 的权限策略文件（`.lumir/permissions.json`）。
+        fn set_policy(&self, json: &str) {
+            let dir = self.scope.root.join(".lumir");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("permissions.json"), json).unwrap();
         }
 
         fn write_agent(&self, file: &str, body: &str) {
@@ -3876,8 +3848,9 @@ mod tests {
                 {"tool_calls":[{"id":"c1","name":"vault_delete","arguments":"{\"path\":\"a.md\"}"}]},
                 {"text":"处理完毕"}
             ]}"#,
-            |config| config.permission_mode = PermissionMode::VaultWrite,
+            |_| {},
         );
+        f.set_policy(r#"{"tier": "ask"}"#);
         f.write_agent(
             "deleter.md",
             "---\nname: deleter\ndescription: 删文件\ntools: [vault_delete]\n---\n正文\n",
@@ -3913,7 +3886,7 @@ mod tests {
         // 拒绝：文件保留、子运行继续完成。
         f.runtime
             .with_session(&f.scope, |session| {
-                session.resolve_approval(&request.id, false, Some("先别删".into()), false, false)
+                session.resolve_approval(&request.id, false, Some("先别删".into()))
             })
             .unwrap()
             .unwrap();
@@ -3935,10 +3908,10 @@ mod tests {
                 {"text":"删除完成"}
             ]}"#,
             |config| {
-                config.permission_mode = PermissionMode::VaultWrite;
                 config.subagents.timeout_secs = 1;
             },
         );
+        f.set_policy(r#"{"tier": "ask"}"#);
         f.write_agent(
             "deleter.md",
             "---\nname: deleter\ndescription: 删文件\ntools: [vault_delete]\ntimeout_secs: 1\n---\n正文\n",
@@ -3967,7 +3940,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1300));
         f.runtime
             .with_session(&f.scope, |session| {
-                session.resolve_approval(&id, true, None, false, false)
+                session.resolve_approval(&id, true, None)
             })
             .unwrap()
             .unwrap();
@@ -4818,7 +4791,6 @@ mod tests {
                 {"id":"c2","name":"vault_read","arguments":"{\"path\":\"a.md\"}"}
             ]}]}"#,
             |config| {
-                config.permission_mode = PermissionMode::FullAccess;
                 config.subagents.timeout_secs = 1;
             },
         );
@@ -5013,8 +4985,9 @@ mod tests {
                 {"tool_calls":[{"id":"c1","name":"vault_delete","arguments":"{\"path\":\"a.md\"}"}]},
                 {"text":"完成"}
             ]}"#,
-            |config| config.permission_mode = PermissionMode::VaultWrite,
+            |_| {},
         );
+        f.set_policy(r#"{"tier": "ask"}"#);
         f.write_agent(
             "deleter.md",
             "---\nname: deleter\ndescription: 删文件\ntools: [vault_delete]\n---\n正文\n",
@@ -5049,7 +5022,7 @@ mod tests {
             .clone();
         f.runtime
             .with_session(&f.scope, |session| {
-                session.resolve_approval(&id, true, None, false, false)
+                session.resolve_approval(&id, true, None)
             })
             .unwrap()
             .unwrap();

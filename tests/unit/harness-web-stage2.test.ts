@@ -102,7 +102,7 @@ function snapshot(overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
       approval: { kind: "absent" },
       backend: { kind: "absent" },
       tavily_key: { state: "unset" },
-      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid", origin_deny: [] },
       invalid: null,
       provider: { provider: "deepseek", provider_id: "deepseek-work", status: "ready" },
       origins: ["https://example.com"],
@@ -150,7 +150,7 @@ test("页级还原后再改 Web enabled/approval 优先于 reset，再恢复默�
       approval: { kind: "present", value: { kind: "string", text: "ask" } },
       backend: { kind: "absent" },
       tavily_key: { state: "unset" },
-      effective: { enabled: false, approval: "ask", backend: "deepseek", status: "valid" },
+      effective: { enabled: false, approval: "ask", backend: "deepseek", status: "valid", origin_deny: [] },
       invalid: null,
       provider: { provider: null, provider_id: null, status: "not_evaluated" },
       origins: ["https://example.com"],
@@ -226,7 +226,7 @@ test("页级还原的 Web 显示值与字段级还原同取 snapshot defaults", 
   const base = snapshot();
   base.defaults.web_access_enabled = false;
   base.defaults.web_access_approval = "ask";
-  base.web_access.effective = { enabled: false, approval: "ask", backend: "deepseek", status: "valid" };
+  base.web_access.effective = { enabled: false, approval: "ask", backend: "deepseek", status: "valid", origin_deny: [] };
   const draft = createDraft(base);
   pageResetDraft(draft, base);
   assert.deepEqual(draft.web.enabled, { value: false, explicit: false });
@@ -261,7 +261,7 @@ test("WebAccessPolicy 与完整 Ask 载荷可解析，且不产 remember/persist
   const reason = parseDecisionReason({ kind: "web_access_policy", approval: "ask" });
   assert.deepEqual(reason, { kind: "web_access_policy", approval: "ask" });
   assert.equal(approvalReasonText(reason), "网页访问策略 = Ask");
-  assert.equal(approvalReasonText({ kind: "mode_default", mode: "full_access" })?.includes("网页访问策略"), false);
+  assert.equal(approvalReasonText({ kind: "tier_ask", cause: "rule" })?.includes("网页访问策略") ?? false, false);
 
   const raw = {
     operation: "fetch",

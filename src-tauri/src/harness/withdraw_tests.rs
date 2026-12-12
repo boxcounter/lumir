@@ -32,6 +32,7 @@ fn panel(role: &str, text: &str) -> session::PanelMessage {
         web_input: None,
         status: None,
         decision: None,
+        review: None,
         ts: jsonl::unix_secs_now(),
     }
 }
@@ -412,9 +413,6 @@ fn withdraw_refuses_while_waiting_for_approval() {
         "vault_patch".into(),
         None,
         None,
-        None,
-        None,
-        "a.md".into(),
         None,
         None,
         tx,

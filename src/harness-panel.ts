@@ -1005,20 +1005,28 @@ export function permissionDescription(mode: PermissionMode): string {
  *  `undefined`——调用方据此不出该行，MUST NOT 伪造依据（旧载荷 / 未来新增 kind 的降级面）。 */
 export function parseDecisionReason(value: unknown): DecisionReason | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const raw = value as { kind?: unknown; command?: unknown; mode?: unknown; approval?: unknown };
+  const raw = value as { kind?: unknown; cause?: unknown; rule?: unknown; approval?: unknown };
+  // TODO(impl-c-ui): 判定依据的新集合（change replace-permission-modes-with-review-tiers-dec12）由 UI worker 接文案
+  // 与渲染；这里只做最小的类型解析，保证后端新载荷不被丢成 undefined。
+  const cause =
+    raw.cause === "rule" ||
+    raw.cause === "unsegmentable" ||
+    raw.cause === "escalate" ||
+    raw.cause === "delete"
+      ? raw.cause
+      : undefined;
+  const rule = typeof raw.rule === "string" && raw.rule !== "" ? raw.rule : undefined;
   switch (raw.kind) {
-    case "dangerous_wrapper":
-      return typeof raw.command === "string" && raw.command !== ""
-        ? { kind: "dangerous_wrapper", command: raw.command }
-        : undefined;
-    case "dangerous_command":
-      return { kind: "dangerous_command" };
+    case "tier_ask":
+    case "review_unavailable":
+      if (cause === undefined) return undefined;
+      return rule === undefined ? { kind: raw.kind, cause } : { kind: raw.kind, cause, rule };
+    case "user_requested":
+      return { kind: "user_requested" };
+    case "cron_change":
+      return { kind: "cron_change" };
     case "policy_change":
       return { kind: "policy_change" };
-    case "mode_default":
-      return PERMISSION_MODES.find((mode) => mode === raw.mode) !== undefined
-        ? { kind: "mode_default", mode: raw.mode as PermissionMode }
-        : undefined;
     case "web_access_policy":
       return raw.approval === "ask" ? { kind: "web_access_policy", approval: "ask" } : undefined;
     default:
@@ -1033,19 +1041,12 @@ export function parseDecisionReason(value: unknown): DecisionReason | undefined 
 export function approvalReasonText(reason: DecisionReason | undefined): string | null {
   if (reason === undefined) return null;
   switch (reason.kind) {
-    case "dangerous_wrapper":
-      return t("D459", { command: reason.command });
-    case "dangerous_command":
-      return t("D460");
-    case "mode_default":
-      return t("D458", {
-        mode: permissionFullName(reason.mode),
-        desc: permissionDescription(reason.mode),
-      });
     case "web_access_policy":
       return t("D1013");
     case "policy_change":
       return t("D1234");
+    // TODO(impl-c-ui): tier_ask / review_unavailable / user_requested / cron_change 的判定依据文案（copy-data
+    // 中英文）由 UI worker 补；旧的 dangerous_wrapper / dangerous_command / mode_default 依据已随后端退役。
     default:
       return null;
   }

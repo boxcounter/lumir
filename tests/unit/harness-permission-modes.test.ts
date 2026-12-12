@@ -180,40 +180,8 @@ test("humanizeToolArgs：vault_delete 的行内参数 = 路径；缺路径回落
 
 // ── 批准卡判定依据行与 chip 悬停提示（M459，change add-approval-decision-reason） ──
 
-test("approvalReasonText：危险黑名单·shell 包装器点名包装器命令名", () => {
-  inLanguage("zh", () => {
-    const text = approvalReasonText({ kind: "dangerous_wrapper", command: "zsh" });
-    assert.equal(text, "shell 包装器命令（zsh）：内容不可知，任何权限档都需逐个确认");
-  });
-  inLanguage("en", () => {
-    const text = approvalReasonText({ kind: "dangerous_wrapper", command: "zsh" });
-    assert.ok(text !== null && text.includes("zsh"), `包装器名必须在场：${text}`);
-  });
-});
-
-test("approvalReasonText：其余危险命令走统一句（不点名——点名会写出错误主词）", () => {
-  inLanguage("zh", () => {
-    assert.equal(approvalReasonText({ kind: "dangerous_command" }), "命中安全黑名单：任何权限档都需逐个确认");
-  });
-  inLanguage("en", () => {
-    const text = approvalReasonText({ kind: "dangerous_command" });
-    assert.ok(text !== null && text.includes("blacklist"), `英文句在场：${text}`);
-  });
-});
-
-test("approvalReasonText：模式默认分层带当时档位与该档释义（档名 / 释义同源 D427–D432）", () => {
-  inLanguage("zh", () => {
-    for (const mode of PERMISSION_MODES) {
-      const text = approvalReasonText({ kind: "mode_default", mode });
-      assert.equal(text, `当前为 ${permissionFullName(mode)} 档：${permissionDescription(mode)}`);
-    }
-  });
-  inLanguage("en", () => {
-    const text = approvalReasonText({ kind: "mode_default", mode: "vault_write" });
-    assert.ok(text !== null && text.includes("Vault Write"), `档全名在场：${text}`);
-    assert.ok(text !== null && text.includes(permissionDescription("vault_write")), `档释义在场：${text}`);
-  });
-});
+// TODO(impl-c-ui): 旧的三条依据文案断言（dangerous_wrapper / dangerous_command / mode_default）随后端退役；
+// 新依据（tier_ask / review_unavailable / user_requested / cron_change）的文案与断言由 UI worker 补。
 
 test("approvalReasonText：无依据 / 不可上卡的 kind 返回 null（调用方据此不出该行，不伪造）", () => {
   assert.equal(approvalReasonText(undefined), null);
@@ -221,31 +189,38 @@ test("approvalReasonText：无依据 / 不可上卡的 kind 返回 null（调用
   assert.equal(approvalReasonText({ kind: "deny_rule", rule: "cli(npm run deploy*)" }), null);
 });
 
-test("parseDecisionReason：三个可上卡的 kind 逐形状接受（事件与快照两条入口同一份判据）", () => {
-  assert.deepEqual(parseDecisionReason({ kind: "dangerous_wrapper", command: "zsh" }), {
-    kind: "dangerous_wrapper",
-    command: "zsh",
+test("parseDecisionReason：新判定依据集合逐形状接受（事件与快照两条入口同一份判据）", () => {
+  assert.deepEqual(parseDecisionReason({ kind: "tier_ask", cause: "rule", rule: "git push" }), {
+    kind: "tier_ask",
+    cause: "rule",
+    rule: "git push",
   });
-  assert.deepEqual(parseDecisionReason({ kind: "dangerous_command" }), { kind: "dangerous_command" });
-  assert.deepEqual(parseDecisionReason({ kind: "mode_default", mode: "full_access" }), {
-    kind: "mode_default",
-    mode: "full_access",
+  assert.deepEqual(parseDecisionReason({ kind: "tier_ask", cause: "delete" }), {
+    kind: "tier_ask",
+    cause: "delete",
   });
+  assert.deepEqual(parseDecisionReason({ kind: "review_unavailable", cause: "escalate" }), {
+    kind: "review_unavailable",
+    cause: "escalate",
+  });
+  assert.deepEqual(parseDecisionReason({ kind: "user_requested" }), { kind: "user_requested" });
+  assert.deepEqual(parseDecisionReason({ kind: "policy_change" }), { kind: "policy_change" });
+  assert.deepEqual(parseDecisionReason({ kind: "cron_change" }), { kind: "cron_change" });
 });
 
 test("parseDecisionReason：形状不合一律 undefined（坏载荷降级成「不出该行」，不放行猜测）", () => {
-  // 坏载荷：缺键 / 类型错 / 闭集合外的档 / 空命令名 / 未知 kind / deny_rule（不上卡）/ 非对象。
+  // 坏载荷：缺键 / 类型错 / 闭集合外的成因 / 已退役的旧 kind / deny_rule（不上卡）/ 非对象。
   for (const bad of [
     undefined,
     null,
-    "dangerous_wrapper",
+    "tier_ask",
     {},
-    { kind: "dangerous_wrapper" },
-    { kind: "dangerous_wrapper", command: "" },
-    { kind: "dangerous_wrapper", command: 7 },
-    { kind: "mode_default" },
-    { kind: "mode_default", mode: "always_ask" },
-    { kind: "mode_default", mode: null },
+    { kind: "tier_ask" },
+    { kind: "tier_ask", cause: "mystery" },
+    { kind: "review_unavailable", cause: 7 },
+    { kind: "dangerous_wrapper", command: "zsh" },
+    { kind: "dangerous_command" },
+    { kind: "mode_default", mode: "vault_write" },
     { kind: "deny_rule", rule: "cli(npm run deploy*)" },
     { kind: "unknown_kind" },
   ]) {

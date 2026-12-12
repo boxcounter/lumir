@@ -405,8 +405,8 @@ const LOG_ONLY_DIAGNOSTIC_CODES = new Set([
   // `harness.subagents.enabled`）、权限与轮次 / 上下文阈值（设置面板不渲染这三类）。
   "harness_subagents_clamped",
   "harness_subagents_invalid",
-  "harness_permission_mode_invalid",
-  "harness_permission_rule_invalid",
+  "harness_permission_mode_retired",
+  "harness_permissions_retired",
   "harness_loop_max_range",
   "harness_warn_ctx_pct_range",
   // 审查模型配置（change replace-permission-modes-with-review-tiers-dec12，tasks 4.1）：`harness.review`
