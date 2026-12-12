@@ -27,8 +27,8 @@ REVIEW.md 第 1 条（断言等价于子串，没有区分度）与第 29 条（
 ## What Changes
 
 1. **链接菜单身份 key** 同时含：所在 `EditorView`、打开菜单那一刻的文档引用（`view.state.doc` 的对象身份）、链接类别、显示文本区间。四项任一不同即视为另一个链接，普通点击弹新菜单。视图成分是防御性的第二道：在现行产品里同一文档不会同时出现在两个视图里，两个 pane 的情形已被文档成分分开；它让「同一份 `EditorState` 被两个视图持有」这种将来可能出现的形态不会重新撞上这个缺陷。菜单开着、文档未改动时再点同一 pane 的同一链接仍然关闭菜单（既有切换语义不变）。对应 delta：`链接菜单` requirement 补「同一个」的定义与一条场景。
-2. **旁路扫描补三种写法**：样式对象别名赋值（含 `setProperty` / `["cursor"]` / `Object.assign` 经别名、别名的别名）、`attributeStyleMap.set("cursor", …)`（含别名）、`index.html` 纳入扫描（`<style>` 规则进静态对账，内联 `style` 属性与内联脚本进旁路判据）。每种写法一条常驻反向用例。
-3. **`DEVIATIONS` 跟踪指针改验文件存在**：指针必须指向当下实际存在的文件（先按仓库根，再按主检出根解析，因为 `.local/` 在 git 外，worktree 里没有）；本地文件不存在时给出可读失败信息（路径、查找过的根、补救办法）；CI 上清单非空一律判红并提示「偏离不得进入 master」；清单为空时不触发。`assert.equal(DEVIATIONS.length, 0)` 那一条硬断言由这套判据取代。每条判据一条常驻反向用例。对应 delta：`可激活面的声明注册表与普查门禁` requirement 补相应条款与场景。
+2. **旁路扫描补三种写法**：样式对象别名赋值（含 `setProperty` / `["cursor"]` / `Object.assign` 经别名、别名的别名；别名可经 `<T>` / `as` / `satisfies`、三元 / `||` / `??` 回退、链式赋值、解构传递；`Object.assign` 的 `cursor` 键含字符串键与计算键）、`attributeStyleMap.set("cursor", …)`（含别名）、`index.html` 纳入扫描（`<style>` 规则进静态对账，内联 `style` 属性与内联脚本进旁路判据）。每种写法一条常驻反向用例。
+3. **`DEVIATIONS` 跟踪指针改验文件存在**：指针必须指向当下实际存在、位于 `.local/` 之下的普通文件（先按仓库根，再按主检出根解析，因为 `.local/` 在 git 外，worktree 里没有；目录、仓内已有文件、仓库外路径、经 `..` 穿出的路径都不算）；本地文件不存在时给出可读失败信息（路径、查找过的根、补救办法）；CI 上清单非空一律判红并提示「偏离不得进入 master」；当前检出是 master（分支 master，或 detached 且 HEAD 等于本地 master tip）时清单非空同样判红，使非空清单进不了本地 master，等裁决期间的任务分支本地可绿；清单为空时不触发。`assert.equal(DEVIATIONS.length, 0)` 那一条硬断言由这套判据取代。每条判据一条常驻反向用例。对应 delta：`可激活面的声明注册表与普查门禁` requirement 补相应条款与场景。
 
 两个 requirement 都按 MODIFIED 整块替换书写：delta 里的正文与全部既有 scenario 逐字取自 living spec，只在上述位置增补。
 
@@ -38,6 +38,7 @@ REVIEW.md 第 1 条（断言等价于子串，没有区分度）与第 29 条（
 - 不新增手形规则、不改登记表的任何登记值、不改普查场景。
 - 不把 `.local` 里的裁决记录搬进 git，也不给 CI 造一份假文件。
 - 不做真机操作：本 change 无真机场景（行为判据在 chromium + 真机同款 UA 的 WebKit 视觉场景里，单测在 node）。
+- 旁路扫描的已知边界（函数参数别名、`||=` / `??=`、`attributeStyleMap.append`、大写 `CURSOR:` 等）不在本 change 内补，见 `design.md`。
 
 ## Impact
 
@@ -57,7 +58,7 @@ Alex 2026-12-12「采纳你的建议。」（建议内容即上节「What Change
 |---|---|---|
 | implemented | 是（分支 `fix-link-menu-identity-and-registry-gaps-dec12`，未合并） | 实现提交 `e773831d`（link-follow）、`7a19ac34`（登记表门禁）；失败测试先行提交 `e8b169d7`、`0657788f` |
 | released | 否：本批不打包 | — |
-| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/00-quick.log`）；整档 visual（第二次）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/07-visual-run2-gate.log`）。第一次整档为 `GATE RESULT: 16/17 PASS（SKIP 0）`、退出码 1，唯一失败是 webkit-realua 的 popup-nav-matrix「quick-open：组合期让路」（2956 passed / 1 failed，机器 load 约 10），该 spec 空闲端口单跑 ×4（chromium + webkit）768/768 全绿，第二次整档全绿；归类「待归因（疑负载）」，不计产品缺陷（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/05-*.log`、`06-*.log`） |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/00-quick.log`）；整档 visual（第二次）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/07-visual-run2-gate.log`）。第一次整档为 `GATE RESULT: 16/17 PASS（SKIP 0）`、退出码 1，唯一失败是 webkit-realua 的 popup-nav-matrix「quick-open：组合期让路」（2956 passed / 1 failed，机器 load 约 10），该 spec 空闲端口单跑 ×4（chromium + webkit）768/768 全绿，第二次整档全绿；归类「已归因：测试竞态，已修」（评审 r1：open() 在游标仍为 -1 时返回，120ms 去抖后的补帧才把游标放到 0；已由单独提交 `5f06ca66` 修测试），不计产品缺陷（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/05-*.log`、`06-*.log`） |
 | native PASS | 不适用 | 本 change 无真机场景（见 Non-goals） |
 | archived | 否：待归档 | — |
 

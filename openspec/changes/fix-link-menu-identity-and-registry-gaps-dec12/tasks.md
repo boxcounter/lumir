@@ -21,3 +21,13 @@
 - 说明：`DEVIATIONS.length === 0` 的硬断言已删除（2.2），由「指针存在 + CI 非空判红」取代；`tests/unit/node-env.d.ts` 补了 `node:child_process` 与 `path.basename` 两条类型声明（单测层不装 @types/node）。
 - [x] 3.5 无新增验收场景：本 change 无真机行为变化（AGENTS.md 真机验收套件一节「新功能 mission 附验收场景」不适用，原因：只改切换判据的同一性定义，视觉场景已在 WebKit 真引擎里判）。
 - [x] 3.6 节点 2 记录按 `proposal.md` 的五态表填写。
+
+## 4. 独立评审 r1 返修（lead 2026-12-12 裁定；评审卷 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/review-small-fixes-r1.md`）
+
+- [x] 4.1 P2-1：跟踪指针须是 `.local/` 下的普通文件（目录、仓内已有文件、仓库外路径、`..` 穿越都判红），两条反向用例 + 变异读数（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/12-review-r1-registry-mutations.log` G、H；修前红 `11-review-r1-registry-tests-red.log`）。
+- [x] 4.2 P2-2（回补）：当前检出是 master（分支 master，或 detached 且 HEAD 等于本地 master tip）时非空 DEVIATIONS 判红；其他分支本地可绿，CI 照旧；三种情形各有用例，变异 I、J、K 判红。
+- [x] 4.3 P3-1：对照用例补「菜单开着时只改选区 / 空 effect 事务，再点同一条链接仍关闭」；`identityOf(view.state.doc)` → `identityOf(view.state)` 的变异在 chromium 与 webkit-realua 都红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/10-link-menu-state-identity-mutation.log`）。
+- [x] 4.4 P3-2：旁路扫描补 `<T>` / `satisfies` / 三元 / `||` / 链式赋值取别名与 `Object.assign` 字符串键、计算键；变异 L–P 判红；范围外写法写进 `design.md`「已知边界」。
+- [x] 4.5 P3：proposal / delta / 注释删去「另一个 pane 的编辑」这一改动来源。
+- [x] 4.6 popup-nav-matrix「quick-open 组合期让路」竞态：单独一个提交（`5f06ca66`）让 quick-open 的 `open()` 等到恰好 1 个 `aria-selected` 项再返回；等待改 130ms 的变异 ×10（两引擎）240/240 全绿（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/09-popup-nav-quickopen-race.log`；修前 130ms 变异 10/10 红为评审 r1 的读数）。第一次整档那条失败归类改为「已归因：测试竞态，已修」。
+- [ ] 4.7 `git merge master` 后 quick + 相关单 spec + 持锁整档 visual 全绿，节点 2 记录更新。

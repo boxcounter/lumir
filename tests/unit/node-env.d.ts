@@ -42,7 +42,11 @@ declare module "node:fs" {
   export function existsSync(path: URL | string): boolean;
   export function readFileSync(path: URL | string, encoding: "utf8"): string;
   export function readdirSync(path: URL | string): string[];
-  export function statSync(path: URL | string): { isDirectory(): boolean };
+  export function statSync(path: URL | string): { isDirectory(): boolean; isFile(): boolean };
+  export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
+  export function mkdtempSync(prefix: string): string;
+  export function writeFileSync(path: string, data: string): void;
+  export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
 }
 
 declare module "node:path" {
@@ -51,12 +55,14 @@ declare module "node:path" {
   export function relative(from: string, to: string): string;
   export function dirname(p: string): string;
   export function basename(p: string): string;
+  export function isAbsolute(p: string): boolean;
   const path: {
     join: typeof join;
     resolve: typeof resolve;
     relative: typeof relative;
     dirname: typeof dirname;
     basename: typeof basename;
+    isAbsolute: typeof isAbsolute;
   };
   export default path;
 }
@@ -68,6 +74,10 @@ declare module "node:child_process" {
     args: string[],
     options: { cwd?: string; encoding: "utf8"; stdio?: Array<"ignore" | "pipe"> },
   ): string;
+}
+
+declare module "node:os" {
+  export function tmpdir(): string;
 }
 
 declare module "node:url" {

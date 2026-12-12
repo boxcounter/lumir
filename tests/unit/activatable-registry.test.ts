@@ -224,7 +224,10 @@ function bypassHits(text: string, file: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const hits: string[] = [];
   const at = (node: ts.Node): string => file + ":" + (source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-  const unwrap = (expr: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr) || ts.isAsExpression(expr) ? unwrap(expr.expression) : expr);
+  const unwrap = (expr: ts.Expression): ts.Expression =>
+    ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr) || ts.isAsExpression(expr) || ts.isTypeAssertionExpression(expr) || ts.isSatisfiesExpression(expr)
+      ? unwrap(expr.expression)
+      : expr;
   /** el.<name> 或 el["<name>"]。 */
   const hasMember = (expr: ts.Expression, name: string): boolean =>
     (ts.isPropertyAccessExpression(expr) && expr.name.text === name) ||
@@ -238,6 +241,14 @@ function bypassHits(text: string, file: string): string[] {
     if (hasMember(expr, "style")) return "style";
     if (hasMember(expr, "attributeStyleMap")) return "map";
     if (ts.isIdentifier(expr)) return aliases.get(expr.text) ?? null;
+    // 三元 / || / ?? / &&：任一支是样式对象，结果就可能是样式对象（宁可误报）。
+    if (ts.isConditionalExpression(expr)) return kindOf(expr.whenTrue) ?? kindOf(expr.whenFalse);
+    if (ts.isBinaryExpression(expr)) {
+      const op = expr.operatorToken.kind;
+      if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.AmpersandAmpersandToken) return kindOf(expr.left) ?? kindOf(expr.right);
+      // 链式赋值 a = b = el.style：整个赋值表达式的值就是右侧。
+      if (op === ts.SyntaxKind.EqualsToken) return kindOf(expr.right);
+    }
     return null;
   };
   const collect = (node: ts.Node): void => {
@@ -266,6 +277,12 @@ function bypassHits(text: string, file: string): string[] {
     collect(source);
   }
   const isStyle = (expr: ts.Expression): boolean => kindOf(expr) === "style";
+  /** 属性键的静态文本：标识符 / 字符串字面量 / 计算键里的字面量（["cursor"]）。 */
+  const staticKey = (name: ts.PropertyName): string | null => {
+    if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+    if (ts.isComputedPropertyName(name) && ts.isStringLiteralLike(name.expression)) return name.expression.text;
+    return null;
+  };
   const visit = (node: ts.Node): void => {
     // el.style.cursor = … / el.style["cursor"] = … / st.cursor = …（st 是 style 的别名）
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
@@ -312,7 +329,7 @@ function bypassHits(text: string, file: string): string[] {
       node.expression.name.text === "assign" &&
       node.arguments.length > 1 &&
       isStyle(node.arguments[0]) &&
-      node.arguments.slice(1).some((arg) => ts.isObjectLiteralExpression(arg) && arg.properties.some((p) => p.name !== undefined && ts.isIdentifier(p.name) && p.name.text === "cursor"))
+      node.arguments.slice(1).some((arg) => ts.isObjectLiteralExpression(arg) && arg.properties.some((p) => p.name !== undefined && staticKey(p.name) === "cursor"))
     ) {
       hits.push(at(node) + " Object.assign(…style, { cursor })");
     }
@@ -496,6 +513,8 @@ function entryProblems(registry: readonly RegistryEntry[], pointerExists: (point
 interface TrackingEnv {
   exists(pointer: string): boolean;
   ci: boolean;
+  /** 当前检出是 master（分支 master，或 detached 且 HEAD 等于 master tip）：非空偏离清单不得进入本地 master。 */
+  onMaster: boolean;
   /** 解析指针时查过的根目录（失败信息里列出，便于补建文件）。 */
   searched: readonly string[];
 }
@@ -517,16 +536,59 @@ function mainCheckoutRoot(): string | null {
   }
 }
 
+/** 当前检出的 git 读数：分支名（detached 时为空串）、HEAD、本地 master 的 tip（没有 master 引用时为 null）。读不到整体返回 null。 */
+interface GitHead {
+  branch: string;
+  head: string;
+  masterTip: string | null;
+}
+
+function readGitHead(): GitHead | null {
+  const git = (...args: string[]): string | null => {
+    try {
+      return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return null;
+    }
+  };
+  const head = git("rev-parse", "HEAD");
+  const branch = git("branch", "--show-current");
+  if (head === null || head === "" || branch === null) return null;
+  const masterTip = git("rev-parse", "--verify", "-q", "refs/heads/master");
+  return { branch, head, masterTip: masterTip === "" ? null : masterTip };
+}
+
+/** 当前检出算不算 master：分支就是 master，或 detached 且 HEAD 等于本地 master 的 tip。（任务分支恰好指向 master tip 不算：它还不是 master。） */
+function isMasterHead(git: GitHead): boolean {
+  if (git.branch === "master") return true;
+  return git.branch === "" && git.masterTip !== null && git.head === git.masterTip;
+}
+
+/** 解析跟踪指针：MUST 落在某个根的 .local/ 之下、且是普通文件（目录、仓内已有文件、仓库外路径、经 .. 穿出 .local/ 的路径都不算）。 */
+function trackingFileExists(roots: readonly string[], pointer: string): boolean {
+  return roots.some((base) => {
+    const resolved = path.resolve(base, pointer);
+    const inside = path.relative(path.join(base, ".local"), resolved);
+    if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) return false;
+    return existsSync(resolved) && statSync(resolved).isFile();
+  });
+}
+
+function makeTrackingEnv(searched: readonly string[], flags: { ci: boolean; onMaster: boolean }): TrackingEnv {
+  return { exists: (pointer) => trackingFileExists(searched, pointer), ci: flags.ci, onMaster: flags.onMaster, searched };
+}
+
 function realTrackingEnv(): TrackingEnv {
   const main = mainCheckoutRoot();
   const searched = main === null || main === root ? [root] : [root, main];
-  return { exists: (pointer) => searched.some((base) => existsSync(path.resolve(base, pointer))), ci: isCiEnv(process.env), searched };
+  const git = readGitHead();
+  return makeTrackingEnv(searched, { ci: isCiEnv(process.env), onMaster: git !== null && isMasterHead(git) });
 }
 
 /** 测试用环境：指针总是存在、不在 CI（合成偏离的反向输入只关心别的判据）。 */
-const TRACKING_PRESENT: TrackingEnv = { exists: () => true, ci: false, searched: [] };
+const TRACKING_PRESENT: TrackingEnv = { exists: () => true, ci: false, onMaster: false, searched: [] };
 
-/** 偏离跟踪指针的判据：指针 MUST 指向当下实际存在的文件（等 Alex 裁决的记录，位于 git 之外）；清单非空时 CI 上一律判红（git 外文件在 CI 上
+/** 偏离跟踪指针的判据：指针 MUST 指向当下实际存在、位于 .local/ 下的普通文件（等 Alex 裁决的记录，位于 git 之外）；清单非空时 master 上与 CI 上一律判红（git 外文件在 CI 上
  *  必然不存在，偏离不能静默进 master）；清单为空时不触发。 */
 function trackingProblems(deviations: readonly Deviation[], env: TrackingEnv): string[] {
   const errors: string[] = [];
@@ -536,13 +598,19 @@ function trackingProblems(deviations: readonly Deviation[], env: TrackingEnv): s
       errors.push(tag + " 缺跟踪指针（MUST 指向等 Alex 裁决的记录文件，如 .local/reviews/<批次>/pending-for-alex.md）");
       continue;
     }
-    if (env.ci) continue; // CI 上由下面的整体判红承担，不对每条再报一次「文件不存在」。
+    if (env.ci || env.onMaster) continue; // CI / master 上由下面的整体判红承担，不对每条再报一次「文件不存在」。
     if (!env.exists(deviation.tracking)) {
       errors.push(
         tag + " 的跟踪指针指向的文件不存在：" + deviation.tracking + "（已在 " + (env.searched.join("、") || "（无）") + " 下查找）。" +
           "这是 git 外的裁决记录：补建该记录文件，或修正指针；已经裁决的偏离应从 DEVIATIONS 里删掉，不要留着。",
       );
     }
+  }
+  if (deviations.length > 0 && env.onMaster && !env.ci) {
+    errors.push(
+      "偏离清单非空（" + deviations.length + " 条）而当前检出是 master（分支 master，或 detached 且 HEAD 等于 master 的 tip）：" +
+        "非空清单不得进入本地 master——先取得 Alex 裁决，按裁决改产品或改登记，把 DEVIATIONS 清空后再合并（等裁决期间留在任务分支上，那里本地可绿）。",
+    );
   }
   if (deviations.length > 0 && env.ci) {
     errors.push(
@@ -878,7 +946,7 @@ test("反向输入 M12：样式对象取别名再赋 cursor（别名 / 别名的
     "M12j <T> 类型断言取别名": 'const st = <CSSStyleDeclaration>el.style; st.cursor = "pointer";',
     "M12k satisfies 取别名": 'const st = el.style satisfies CSSStyleDeclaration; st.cursor = "pointer";',
     "M12l 三元取别名": 'const st = flag ? el.style : other.style; st.cursor = "pointer";',
-    "M12m 链式赋值": 'let a, b; a = b = el.style; b.cursor = "pointer";',
+    "M12m 链式赋值": 'let a, b; a = b = el.style; a.cursor = "pointer";',
     "M12n || 回退取别名": 'const st = fallback || el.style; st.cursor = "pointer";',
     "M12o Object.assign 字符串键 + 非字面量值": 'Object.assign(el.style, { "cursor": v });',
     "M12p Object.assign 计算键 + 非字面量值": 'Object.assign(el.style, { ["cursor"]: v });',
