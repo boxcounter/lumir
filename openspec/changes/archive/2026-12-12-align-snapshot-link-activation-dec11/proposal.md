@@ -11,7 +11,7 @@
 
 - Alex 2026-12-11 dogfood 发现表格全屏里的链接点击无反应。chromium 探针读数：快照里的链接 `cursor` 为 `pointer`、颜色与编辑器相同，普通点击与 ⌘-点击的 `open_external_url` 都是 0 次（ADR 0010 Context）。成因是快照为深克隆，规格只要求「克隆不带事件监听」（`openspec/specs/editor-live-preview/spec.md:991-994`），链接怎么点没有定义；主题 scope 被镜像进快照（`src/overlay-scope.ts:26-39`），手形规则随之生效。
 - harness 块全屏的表格快照同一机制（`openspec/specs/harness/spec.md:2572-2574`），读码推断同样无反应，未探针。
-- 修复方向由 [ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md) 推出（Consequences 第一项）：快照是只读面，所在标签是下方的编辑器标签，链接与编辑器里同义。
+- 修复方向由 [ADR 0010](../../../../docs/adr/0010-activatable-elements-principle.md) 推出（Consequences 第一项）：快照是只读面，所在标签是下方的编辑器标签，链接与编辑器里同义。
 
 ## What Changes
 
