@@ -34,7 +34,7 @@ import {
 import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
-import { classifyLinkTarget, literalLinkOfNode, standardLinkParts } from "./links";
+import { classifyLinkTarget, literalLinkOfNode, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
@@ -58,6 +58,14 @@ import {
   standardLinkEnvelope,
 } from "./syntax-envelope";
 import { hiddenInlineTailCaretFilter } from "./hidden-tail-caret";
+import {
+  calloutLineRevealsSource,
+  emphasisRendered,
+  imagePrunesSubtree,
+  linkRendered,
+  linkWithoutTargetPrunes,
+  prunedByBlockContext,
+} from "./inline-render-state";
 import { enterReplacedSource } from "./replaced-source";
 import { docTitleForFrontmatter, docTitleTop } from "./doc-title";
 import { sampleCallback } from "../diagnostics";
@@ -1624,14 +1632,11 @@ function collectSyntaxDecorations(
     }
     return hit;
   };
-  const insideCallout = (node: SyntaxNode): boolean => {
-    for (let p = node.parent; p; p = p.parent) {
-      if (p.name === "Blockquote" && calloutOf(p) !== null) return true;
-    }
-    return false;
-  };
-  const revealInlineSource = (ref: { from: number; to: number; node: SyntaxNode }): boolean =>
-    touchesSelection(doc.lineAt(ref.from).from, doc.lineAt(ref.to).to) && insideCallout(ref.node);
+  // 判据本身（callout 内容行行级显露、强调范围含端点相接、链接严格重叠，以及「强调祖先显露 ⇒ 子树
+  // 整段显露」）的单一出处是 ./inline-render-state——指针落点修正（hidden-tail-caret.ts）调用同一份，
+  // 装饰层隐藏什么、落点修正才修什么（change fix-emphasis-nested-inline-dec12，评审 r1 P2-1）。
+  const revealInlineSource = (ref: { node: SyntaxNode }): boolean =>
+    calloutLineRevealsSource(view.state, ref.node, calloutOf);
   // 选区与节点范围相接即该范围整段显露源码（M168 真实桌面缺陷：光标放在 `**粗体**`
   // 的内容里仍是渲染态，`**` 被隐藏、进不了编辑态）。与链接整条显露同族（M145），
   // 区别是**含端点**：范围两端邻接位两侧都是隐藏标记（端点左是隐藏的定界符、右是
@@ -1643,18 +1648,20 @@ function collectSyntaxDecorations(
   // `**` 的重新占宽把光标下的文字右移，按压期间的落点重算因此偏移 1–2 字符）。
   const revealRangeSource = (from: number, to: number): boolean =>
     rangeRevealsSource(view.state, from, to);
+  // 块上下文剪枝（frontmatter 块内 / 降级表格内一律原文）的判据同样出自 ./inline-render-state，
+  // 这里传入本次重建已算好的 fm 与表格模型，落点修正侧按需现算同一份。
+  const blockCtx = { frontmatter: fm, tables };
   syntaxTree(view.state).iterate({
     from: vrFrom,
     to: vrTo,
     enter(ref) {
-      if (inFrontmatter(fm, ref.from, ref.to)) return false;
+      if (prunedByBlockContext(blockCtx, ref.from, ref.to)) return false;
       // 表格内放行 inline 装饰（InlineCode / 强调系，cell 里的 `code`、**粗体**
       // 应有 live preview 样式）；块级与 replace 型装饰仍跳过，避免干扰 grid
       // 布局。降级表格整棵剪枝，保留原始 Markdown。
       // `URL`（M272 的裸 URL / 定义行 / 角括号自动链接）与 `Link` 同档放行：cell 内外
       // 的同一串 URL 行为必须一致（D4）。
       const table = tableAt(tables, ref.from, ref.to);
-      if (table?.degraded) return false;
       const name = ref.name;
       if (table && name !== "InlineCode" && name !== "Emphasis" &&
           name !== "StrongEmphasis" && name !== "Strikethrough" && name !== "Link" &&
@@ -1694,10 +1701,10 @@ function collectSyntaxDecorations(
       }
 
       if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough") {
-        // 光标落在该范围内（含端点）即整段显露源码（M168）。
-        if (revealRangeSource(ref.from, ref.to)) return false;
-        // callout 内容行选区显露：跳过样式与标记隐藏，该行显示 `**加粗**` 源码（M119）。
-        if (revealInlineSource(ref)) return false;
+        // 显露态整段显露源码、不进入子树：光标落在该范围内（含端点，M168），或 callout 内容行被触及
+        //（M119，该行显示 `**加粗**` 源码）。判据出自 ./inline-render-state（祖先显露的情形在这里
+        // 天然不可达——显露的祖先已在本分支剪枝，判据里的祖先检查与剪枝同义）。
+        if (!emphasisRendered(view.state, ref.node, calloutOf, blockCtx)) return false;
         const cls =
           name === "StrongEmphasis"
             ? "cm-lp-strong"
@@ -1708,7 +1715,14 @@ function collectSyntaxDecorations(
         // 隐藏定界标记（单一出处：syntax-envelope；EmphasisMark / StrikethroughMark 同源判定）。
         const env = emphasisEnvelope(ref.node);
         if (env !== null) for (const h of env.hidden) decos.push(Decoration.replace({}).range(h.from, h.to));
-        return false;
+        // 渲染态继续进入子树（change fix-emphasis-nested-inline-dec12）：强调范围内的行内构造
+        //（标准链接 / 裸 URL / 角括号自动链接 / 行内代码 / 图片 / 内层强调）走它不在强调内时的
+        // 同一个分支，外层强调的 mark 叠加其上。此前这里 `return false` 剪掉子树，`**[x](u)**`
+        // 的 `[` / `](u)` 与 `***x***` 的内层 `**` 原文全部可见。上面两处显露态的 `return false`
+        // 是有意保留的：光标触及强调范围即整段显露源码，内层构造一并显露（与 Link 分支「显露连同
+        // label 内的强调标记」同一口径）。envelope 只取**直接子节点**的 `*Mark`，内外层各隐藏各自的
+        // 定界符，不会重复隐藏；表格 cell 内的白名单（本函数开头）对子节点照常生效。
+        return;
       }
 
       if (name === "Blockquote") {
@@ -1829,25 +1843,39 @@ function collectSyntaxDecorations(
       }
 
       if (name === "Image") {
+        // 标准图片的判据与标准链接同一份（links.ts 的 inlineTargetOf：`]` 紧跟 `(target)`，目标取 `(` 之后的 URL；
+        // change fix-bracket-bare-url-link-dec12）。此前只看「有没有 URL 子节点」：`![https://x]` 被渲染成远程图片占位，
+        // `![https://a](b)` 取标签里的 `a` 当图片源。
         // 显露 C（change add-image-reveal-and-cmd-enter-dec12）：选区严格重叠即原文与图片并显（pushImageRef）。
         const deco = standardImageDecoration(ref.node, doc, ctx);
-        if (deco !== null) pushImageRef(deco, ref.from, ref.to, touchesSelection(ref.from, ref.to), decos);
-        return false;
+        if (deco !== null) {
+          pushImageRef(deco, ref.from, ref.to, touchesSelection(ref.from, ref.to), decos);
+          return false;
+        }
+        // 无 `(target)` 的 `![S]` 不是图片：`!` 与方括号是正文，S 按方括号文本继续下钻（字面 URL、强调照常装饰）；
+        // `![[x]]` 嵌入归 wikilink 层，不进入。判据与落点修正同源（./inline-render-state 的 imagePrunesSubtree）。
+        return imagePrunesSubtree(doc, ref.node) ? false : undefined;
       }
 
       if (name === "Link") {
+        const parts = standardLinkParts(ref.node, doc);
+        // 无 `(target)` 的方括号文本（`[甲 **粗体** 乙]`、`[甲 https://x 乙]`、引用式链接的引用点、未闭合形态；
+        // 判据是 links.ts 的「`]` 紧跟 `(target)`」，change fix-bracket-bare-url-link-dec12）：方括号本身保持
+        // 原文，里面的行内构造按普通文本继续下钻装饰（change fix-emphasis-nested-inline-dec12，评审
+        // r1-delta P3-1；此前这里 `return false` 剪掉了子树）。wikilink `[[x]]` 的内层也是这种节点，
+        // 它归 collectWikilinks 整体处理，不进入（判据出自 ./inline-render-state，落点修正同源）。
+        if (!parts) return linkWithoutTargetPrunes(doc, ref.node) ? false : undefined;
         // 光标/选区落在链接上即整条显露源码（连同 label 内的强调标记），编辑态与
         // 渲染前一致；同时避免长 URL 被隐藏后在中间产生大段「按键光标不动」的死区
         //（隐藏区间里的位置只能靠 CM 映射跨过）。口径与 callout 首行的显露同款。
-        if (touchesSelection(ref.from, ref.to)) {
+        if (!linkRendered(view.state, ref.node, calloutOf, blockCtx)) {
           // 链接里的图片随链接显露并显（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12：C 覆盖套在链接里的图片）：
-          // 这里 return false 不再访问子节点，Image 分支走不到，故就地按显露态落同一份 pushImageRef。表格 cell 里的标准图片本就
-          // 保持源码（上方 table 放行清单不含 Image），这里同样跳过。
-          if (!table) revealLinkImages(ref.node, doc, ctx, decos);
+          // 这里 return false 不再访问子节点，Image 分支走不到，故就地按显露态落同一份 pushImageRef。只在链接**自身被选区触及**时
+          // 做（能走到这个节点说明祖先没有剪枝、块上下文也没剪）；表格 cell 里的标准图片本就保持源码（上方 table 放行清单不含
+          // Image），这里同样跳过。
+          if (!table && touchesSelection(ref.from, ref.to)) revealLinkImages(ref.node, doc, ctx, decos);
           return false;
         }
-        const parts = standardLinkParts(ref.node, doc);
-        if (!parts) return false; // 引用式链接 / 未闭合形态：原样
         // 防御性收窄（不是可达路径）：Link 节点跨不到 cell 边界——标题里出现**未转义**
         // 管道符时那一行会被切成两个 cell，lezer 至此不再产出 Link 节点（实测
         // `| [x | y](u) |` 只剩 URL 节点），因此该形态自然保持原文。留着这条是因为
@@ -1891,7 +1919,8 @@ function collectSyntaxDecorations(
       // 链接（形态 4）。URL 本身就是原文，因此**不隐藏任何字符**——装饰只有链接样式与尾标；
       // 唯一的隐藏是形态 4 的两个尖括号（语法定界符，按标准链接隐藏 `[` / `(` 同款）。
       // 白名单外 scheme 与无 scheme 的字面（`www.` / 裸邮箱）由 literalLinkOfNode 挡在
-      // 门外，保持原文；`Link` / `Image` 内的 `URL` 节点同样由它排除（那些归 Link 分支）。
+      // 门外，保持原文；标准链接（有 `(target)` 的 `Link`）/ `Image` 内的 `URL` 节点同样由它排除（那些归
+      // Link / Image 分支），无 `(target)` 的方括号文本里的裸 URL 与角括号自动链接不排除（wikilink 区间内的除外）。
       if (name === "URL") {
         const literal = literalLinkOfNode(ref.node, doc);
         if (!literal) return false;
@@ -1956,11 +1985,12 @@ function pushImageRef(
   decos.push(deco.range(from, to));
 }
 
-/** 标准 `![alt](path)` 节点的图片装饰（没有 URL 子节点的引用式图片不渲染，返回 null）。 */
+/** 标准 `![alt](path)` 节点的图片装饰（没有 `(target)` 的形态不是图片，返回 null）。 */
 function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext): Decoration | null {
-  const url = node.getChild("URL");
-  if (!url) return null;
-  return buildStandardImage(doc.sliceString(url.from, url.to), doc.sliceString(node.from, node.to), ctx);
+  // 判据与链接同一份（links.ts 的 standardImageTarget，change fix-bracket-bare-url-link-dec12）：无 `(target)` 的 `![S]` 不是图片。
+  const image = standardImageTarget(node, (from, to) => doc.sliceString(from, to));
+  if (image === null) return null;
+  return buildStandardImage(image.target, doc.sliceString(node.from, node.to), ctx);
 }
 
 /** 显露态链接里的每张标准图片按显露态并显（与 Image 分支同一份 pushImageRef）：图片挂在链接末尾，链接原文整条在上、图片在下。 */

@@ -256,10 +256,12 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
    * 光标/点击处的链接（M144 起外链，M145 扩到全形态，M272 扩到字面 URL）：wikilink、
    * 标准 Markdown 链接，或裸 URL / 链接定义行的 URL / 角括号自动链接。
    *
-   * wikilink 优先且路径逐字未动：`[[x]]` 在语法树里也是一个没有 URL 子节点的 `Link`
+   * wikilink 优先且路径逐字未动：`[[x]]` 的内层在语法树里也是一个没有 `(target)` 的 `Link`
    * 节点，标准链接判定天然不命中它，两者不会互相抢；顺序写死仍是有意的——wikilink 的
    * 语义只有 Rust link_graph 一份，先问它。第三段（字面 URL）与标准链接互斥：
-   * `literalLinkAt` 只认祖先链里没有 `Link` / `Image` 的 `URL` 节点。
+   * `literalLinkAt` 只认祖先链里没有标准链接（`]` 后紧跟 `(target)` 的 `Link`）/ `Image` 的 `URL` 节点——无
+   * `(target)` 的方括号文本也是 `Link`，里面的裸 URL 与角括号自动链接照常入选（change fix-emphasis-nested-inline-dec12
+   * 放开角括号、fix-bracket-bare-url-link-dec12 放开裸 URL；wikilink 区间内的除外）。
    *
    * 判定次序：wikilink → 标准链接 → 字面 URL（前一条命中即返回，三条互不重叠）。
    *

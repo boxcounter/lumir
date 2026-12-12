@@ -74,6 +74,13 @@ test("imageRefAt：套在链接里的图片也给出图片区间（取图是否�
   assert.equal(imageRefAt(state, at(doc, "example")), null);
 });
 
+test("imageRefAt：无 (target) 的 ![S] 不是图片（与 fix-bracket-bare-url-link-dec12 同一判据）", () => {
+  const doc = "![https://example.invalid/x] 与 ![y](b.png)\n";
+  const state = stateOf(doc);
+  assert.equal(imageRefAt(state, 3), null);
+  assert.ok(imageRefAt(state, at(doc, "![y]", 2)), "对照：标准图片命中");
+});
+
 test("imageRefAt：代码里的图片语法不算", () => {
   const doc = "`![x](a.png)`\n\n```\n![[a.png]]\n```\n\n![y](b.png)\n";
   const state = stateOf(doc);

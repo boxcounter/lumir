@@ -20,13 +20,14 @@
 //    扩展名 = vault 内资产（`↗︎`，交系统默认应用）。
 //
 // 引用式链接的**引用点**（`[text][ref]`、`[ref]`）不在范围内：lezer 不把链接定义里的
-// URL 挂到引用处，拿不到目标就不该猜，一律当普通文本。定义行那一侧的 URL 在范围内
+// URL 挂到引用处，拿不到目标就不该猜，一律当普通文本。「是不是标准链接」只认 `]` 后紧跟 `(target)`
+//（inlineTargetOf），不认「有没有 URL 子节点」——方括号文本里的裸 URL 也会被挂成 `URL` 子节点。定义行那一侧的 URL 在范围内
 //（形态 3，M272）——它是独立的 `URL` 子节点，取得到。
 
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { codeContextAt } from "./code-context";
-import { findWikilinkSpans } from "./wikilinks";
+import { findWikilinkSpans, withinWikilinkSpan } from "./wikilinks";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 type DocText = EditorState["doc"];
@@ -113,29 +114,74 @@ const PUNCT_ESCAPE = /\\([!-/:-@[-`{-~])/g;
 // 控制字符：目标里混进它说明我们对这条目标的还原不可信（见 classifyLinkTarget）。
 const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
 
+/** `inlineTargetOf` 的结果：首个 `LinkMark`（`[` / `![`）、紧贴 `(` 之前的 `]`、`(` 之后的目标 `URL` 节点。 */
+export interface InlineTarget {
+  open: SyntaxNode;
+  close: SyntaxNode;
+  url: SyntaxNode;
+}
+
 /**
- * 分解一个 `Link` 节点：显示文本区间与 URL 原文。
- * 非标准形态（引用式链接、未闭合）返回 null——调用方据此保持原文。
+ * 行内链接 / 图片的 `(target)` 判定（change fix-bracket-bare-url-link-dec12）：CommonMark 的行内形态是
+ * `]` 之后**紧跟** `(`——两个直接子 `LinkMark` 首尾相接，目标是 `(` 之后的那个 `URL` 子节点。
+ *
+ * 只看「有没有 `URL` 子节点」是错的：lezer 把方括号文本里的裸 URL 也挂成该节点的 `URL` 子节点——
+ * `[甲 https://x 乙]` = `Link > LinkMark"[", URL, LinkMark"]"`，引用点 `[https://x][r]` 与 `![https://x]`
+ * 同形，CommonMark 下它们都不是链接 / 图片；`[https://x](https://y)` 则有两个 `URL` 子节点，第一个是标签里的
+ * 字面 URL、不是目标。`Link` 与 `Image` 共用这一处判据（装饰、外扩、落点修正、激活、图片枚举都经它）。
+ *
+ * 不成立（无 `(target)` 的方括号文本、引用点、未闭合、`[x]()` 空目标）返回 null。`slice` 取源码原文：
+ * EditorState 侧传 `doc.sliceString`，独立 parser 侧（摘录卡片）传字符串切片。
+ */
+export function inlineTargetOf(node: SyntaxNode, slice: (from: number, to: number) => string): InlineTarget | null {
+  // 直接子节点里的 LinkMark：首个是 `[` / `![`；label 内部的强调 / 自动链接的定界符属于孙节点，不会混进来。
+  const open = node.getChild("LinkMark");
+  if (open === null) return null;
+  for (let paren: SyntaxNode | null = open.nextSibling; paren; paren = paren.nextSibling) {
+    if (paren.name !== "LinkMark" || slice(paren.from, paren.to) !== "(") continue;
+    const close = paren.prevSibling;
+    if (close === null || close.name !== "LinkMark" || close.to !== paren.from || slice(close.from, close.to) !== "]") {
+      return null;
+    }
+    let url: SyntaxNode | null = paren.nextSibling;
+    while (url !== null && url.name !== "URL") url = url.nextSibling;
+    return url === null ? null : { open, close, url };
+  }
+  return null;
+}
+
+/**
+ * 分解一个 `Link` 节点：显示文本区间与 URL 原文。判据是 `inlineTargetOf`（`]` 后紧跟 `(target)`）。
+ * 非标准形态（无 `(target)` 的方括号文本、引用式链接的引用点、未闭合、空目标）返回 null——调用方据此按
+ * 方括号文本处理：方括号保持原文，里面的字面 URL 归 literalLinkOfNode。
  */
 export function standardLinkParts(node: SyntaxNode, doc: DocText): StandardLinkParts | null {
-  const url = node.getChild("URL");
-  if (!url) return null;
-  // 子节点顺序固定为 `[`、label、`]`、`(`、URL、`)`；取前两个 LinkMark 即定出
-  // 显示文本区间（label 内部的强调标记不是 LinkMark，不会混进来）。
-  const marks: { from: number; to: number }[] = [];
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name === "LinkMark") marks.push({ from: child.from, to: child.to });
-  }
-  if (marks.length < 2) return null;
+  const t = inlineTargetOf(node, (from, to) => doc.sliceString(from, to));
+  if (t === null) return null;
   return {
     from: node.from,
     to: node.to,
-    labelFrom: marks[0].to,
-    labelTo: marks[1].from,
-    target: doc.sliceString(url.from, url.to),
-    urlFrom: url.from,
-    urlTo: url.to,
+    labelFrom: t.open.to,
+    labelTo: t.close.from,
+    target: doc.sliceString(t.url.from, t.url.to),
+    urlFrom: t.url.from,
+    urlTo: t.url.to,
   };
+}
+
+/**
+ * 标准图片 `![alt](target)` 的目标（change fix-bracket-bare-url-link-dec12）：与标准链接同一份 `inlineTargetOf` 判据。
+ * `![https://x]` 这类没有 `(target)` 的 `Image` 节点（lezer 同样把方括号里的裸 URL 挂成它的 `URL` 子节点）按 CommonMark
+ * 不是图片——`!` 与方括号是正文——返回 null；`![https://a](b)` 的目标是 `b`，不是标签里的 `a`。装饰层的图片 widget、
+ * 字面 URL 的祖先排除、落点修正的剪枝判据与图片引用枚举（引用计数 / 引用钮）都经这一处。`slice` 口径同 inlineTargetOf。
+ */
+export function standardImageTarget(
+  node: SyntaxNode,
+  slice: (from: number, to: number) => string,
+): { target: string; urlFrom: number; urlTo: number } | null {
+  const t = inlineTargetOf(node, slice);
+  if (t === null) return null;
+  return { target: slice(t.url.from, t.url.to), urlFrom: t.url.from, urlTo: t.url.to };
 }
 
 /**
@@ -206,7 +252,9 @@ export function standardLinkAt(state: EditorState, pos: number): StandardLink | 
  *  图片节点**不挡路**（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳「外层链接优先」）：
  *  `[![徽章](b.svg)](https://…)` 里光标在图片部分时继续向外找，判到外层链接——键盘（⌘⏎ / ⌥⏎）与鼠标
  *  （单击弹菜单、⌘-点击打开，探针读数）因此落在同一层。不在链接里的图片向上找不到 `Link`，结果照旧是 null，
- *  光标处的图片交给 `imageRefAt` + 编辑器的图片查看（链接先于图片，见 src/link-follow.ts 的 followAt）。 */
+ *  光标处的图片交给 `imageRefAt` + 编辑器的图片查看（链接先于图片，见 src/link-follow.ts 的 followAt）。
+ *  这也覆盖了 change fix-bracket-bare-url-link-dec12 的「标签里无目标的 `![S]` 不是激活死区」（评审 r1 P2-1）：
+ *  标准图片与无目标的 `![S]` 都不截断。 */
 function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
   for (let n: SyntaxNode | null = node; n; n = n.parent) {
     if (n.name !== "Link") continue;
@@ -226,9 +274,13 @@ function linkOfNode(node: SyntaxNode, doc: DocText): StandardLink | null {
  *
  * 三条前提缺一不可：
  * 1. **命中 `URL` 节点**（自节点或它最近的 `URL` 祖先）；
- * 2. **祖先链里既没有 `Link` 也没有 `Image`**——`[title](target)` 的目标与
- *    `[**https://x**](u)` 这类标签内的 URL 都归 standardLinkParts 管，这里再接一手
- *    会让同一处叠出两层链接样式；`Image` 同款（既有分支在 `Image` 上剪枝）；
+ * 2. **祖先链里既没有标准链接（`standardLinkParts` 非空的 `Link`）也没有标准图片（`standardImageTarget` 非空的 `Image`）**
+ *    ——`[title](target)` 的目标与 `[**https://x**](u)` 这类标签内的 URL 都归 standardLinkParts 管，这里再接一手
+ *    会让同一处叠出两层链接样式；标准图片同款（整体换成 widget）。无 `(target)` 的 `![…]` 不是图片，同下一句处理。无 `(target)` 的方括号文本
+ *    （同样是 `Link` 节点，lezer 还会把其中的裸 URL 挂成它的 `URL` 子节点：`[甲 https://x 乙]`）不排除，
+ *    里面的裸 URL 与角括号自动链接按正文里的同一形态入选（change fix-bracket-bare-url-link-dec12）；
+ *    唯一的例外是 wikilink 词法区间（`[[https://x]]` 的内层也是这种 `Link`）——它归 wikilink 层，
+ *    装饰层不进入，这里同样不入选；
  * 3. **原文按 classifyLinkTarget 归入外链**——这一条同时挡掉两类不该点开的字面：
  *    白名单外 scheme（`xmpp:` / `javascript:` 字面，分类是 blocked）与 GFM 字面形态里
  *    **没有 scheme** 的 `www.example.com` / 裸邮箱（分类是 vault 内资产，按资产处理就要把
@@ -249,7 +301,24 @@ export function literalLinkOfNode(node: SyntaxNode, doc: DocText): LiteralLink |
   }
   if (url === null) return null;
   for (let n = url.parent; n; n = n.parent) {
-    if (n.name === "Link" || n.name === "Image") return null;
+    // 只排除**标准图片**（有 `(target)`，整体换成 widget）：`![https://x]` 没有目标、不是图片，里面的字面 URL 按方括号
+    // 文本处理（change fix-bracket-bare-url-link-dec12）；`![[…]]` 嵌入落在 wikilink 区间里，照旧不入选。
+    if (n.name === "Image") {
+      if (standardImageTarget(n, (from, to) => doc.sliceString(from, to)) !== null) return null;
+      // 防御性冗余（评审 r1 P3-2，有意保留）：现行 lezer 把 `![[x]]` 解析成 `Image > LinkMark, Link"[x]", LinkMark`，嵌入里的
+      // URL 先被下面 Link 分支的 wikilink 区间排除截住，这一行走不到、也没有测试能区分它。保留它是为了不让「嵌入归 wikilink 层」
+      // 依赖那个内层 `Link` 的存在：语法形状一旦变化（parser 升级），没有它嵌入里的 URL 会被叠一层字面链接。形状假设由单测
+      //「`![[…]]` 嵌入的语法形状」钉住，形状变了那条先红。
+      if (withinWikilinkSpan(doc, n.from, n.to)) return null;
+    }
+    // 只排除**标准链接**（有 `(target)` 的 `Link`）：方括号文本 `[甲 https://x 乙]` / `[甲 <https://x> 乙]` 在
+    // 语法树里也是 `Link`，里面的字面 URL 按普通文本里的同一形态处理（change fix-emphasis-nested-inline-dec12
+    // 评审 r1-delta P3-1 放开角括号，change fix-bracket-bare-url-link-dec12 放开裸 URL）。判据与装饰层的
+    // Link 分支同一份：`standardLinkParts` 为空 = 不是标准链接；落在 wikilink 词法区间里的照旧不入选。
+    if (n.name === "Link") {
+      if (standardLinkParts(n, doc) !== null) return null;
+      if (withinWikilinkSpan(doc, n.from, n.to)) return null;
+    }
   }
   const parent = url.parent;
   // 显式定界语法（角括号 / 定义行）保留完整 URL；只有裸 URL 走文本边界。
@@ -336,7 +405,10 @@ export interface ImageRef {
 export function imageRefAt(state: EditorState, pos: number): ImageRef | null {
   const tree = ensureSyntaxTree(state, pos, 25) ?? syntaxTree(state);
   for (let n: SyntaxNode | null = tree.resolveInner(pos, 1); n; n = n.parent) {
-    if (n.name === "Image" && n.from <= pos && pos < n.to) return { from: n.from, to: n.to };
+    // 只认标准图片（有 `(target)`，change fix-bracket-bare-url-link-dec12）：无目标的 `![S]` 不是图片、不渲染成 widget。
+    if (n.name === "Image" && n.from <= pos && pos < n.to && standardImageTarget(n, (a, b) => state.doc.sliceString(a, b)) !== null) {
+      return { from: n.from, to: n.to };
+    }
   }
   if (pos >= state.doc.length) return null;
   const line = state.doc.lineAt(pos);
