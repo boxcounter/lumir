@@ -26,4 +26,14 @@
 - [ ] task item
       task cont six
 
+Tab nesting paragraph.
+
+- outer tab item
+	- nested tab item
+	  nested tab cont
+		cont two tabs
+
+1. fw item
+   　　fw cont
+
 End paragraph.

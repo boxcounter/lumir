@@ -78,6 +78,30 @@ steps:
         file:
           path: "env:acceptance/layout/*.jsonl"
           jsonl: { line: 27, indent_cols: 6, indent_ok: true }
+  - name: 几何读数：第 33 行（所属项 marker 在第 32 行，k = 6，正文列 5 单位）
+    do: layoutProbe
+    layout: { line: 33, indent: { markerLine: 32, k: 6, bodyUnits: 5 } }
+    expect:
+      - label: 'tab 缩进嵌套（marker 行 \t- ，k = 6）下 c = k 的续行（\t + 2 空格）对齐项正文列（评审 r1 P1-1）'
+        file:
+          path: "env:acceptance/layout/*.jsonl"
+          jsonl: { line: 33, indent_cols: 6, indent_ok: true }
+  - name: 几何读数：第 34 行（所属项 marker 在第 32 行，k = 6，正文列 5 单位）
+    do: layoutProbe
+    layout: { line: 34, indent: { markerLine: 32, k: 6, bodyUnits: 5 } }
+    expect:
+      - label: '两个 tab（8 列 > k）：多出的 2 列每列 1 个单位'
+        file:
+          path: "env:acceptance/layout/*.jsonl"
+          jsonl: { line: 34, indent_cols: 8, indent_ok: true }
+  - name: 几何读数：第 37 行（所属项 marker 在第 36 行，k = 3，正文列 3 单位）
+    do: layoutProbe
+    layout: { line: 37, indent: { markerLine: 36, k: 3, bodyUnits: 3 } }
+    expect:
+      - label: 'U+3000 全角空格是正文：只有其前 3 个 ASCII 空格进列映射，全角空格从 X(3) 起按自然宽（评审 r1 P2-1）'
+        file:
+          path: "env:acceptance/layout/*.jsonl"
+          jsonl: { line: 37, indent_cols: 3, indent_ok: true, head_at_xc: true, head_natural_ok: true }
   - name: 光标到第 4 行行首（⌃N × 3、⌃A）
     do: keys
     keys: ["ctrl+n", "ctrl+n", "ctrl+n", "ctrl+a"]

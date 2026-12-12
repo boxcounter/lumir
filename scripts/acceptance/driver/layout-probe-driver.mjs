@@ -70,19 +70,52 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     const u = B / spec.bodyUnits;
     const X = (j) => (j <= k ? (j * B) / k : B + (j - k) * u);
     const lead = /^[ \t]*/.exec(line.text)[0];
-    const spans = [...lineEl.querySelectorAll(".cm-lp-ws")];
-    let col = 0;
-    let covered = 0;
+    // 行首空白字符两侧的间隙 widget（.cm-lp-ws-gap）：前半左缘 = 起始列边界，后半右缘 = 终止列边界，
+    // data-col 是列号（change show-list-leading-whitespace-dec12 评审 r1 后的实现）。
+    const gaps = [...lineEl.querySelectorAll(".cm-lp-ws-gap")];
     let maxDev = 0;
     let end = 0;
-    for (const span of spans) {
-      const rect = span.getBoundingClientRect();
-      const start = col;
-      const text = span.textContent ?? "";
-      for (const ch of text) col += ch === "\t" ? 4 - (col % 4) : 1;
-      covered += text.length;
-      maxDev = Math.max(maxDev, Math.abs(rect.left - origin - X(start)), Math.abs(rect.right - origin - X(col)));
-      end = rect.right - origin;
+    let order = gaps.length === 2 * lead.length;
+    let walk = 0;
+    gaps.forEach((gap, i) => {
+      const rect = gap.getBoundingClientRect();
+      const isLead = gap.classList.contains("cm-lp-ws-gap-lead");
+      const col = Number(gap.dataset.col);
+      const x = (isLead ? rect.left : rect.right) - origin;
+      maxDev = Math.max(maxDev, Math.abs(x - X(col)));
+      if (!isLead) end = x;
+      const ch = lead[Math.floor(i / 2)];
+      const want = isLead ? walk : walk + (ch === "\t" ? 4 - (walk % 4) : 1);
+      if (col !== want || isLead !== (i % 2 === 0)) order = false;
+      if (!isLead) walk = want;
+    });
+    // 正文前几个字符（组合期即候选）的宽度对照同字体下的自然宽：候选不得被拉宽（评审 r1 P2-2）。
+    let headText = "";
+    let headWidth = null;
+    let headNatural = null;
+    let headLeft = null;
+    const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement?.closest(".cm-lp-ws-gap, .cm-lp-list-marker")) continue;
+      const i = n.data.search(/[^ \t]/);
+      if (i < 0) continue;
+      const len = Math.min(3, n.data.length - i);
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + len);
+      const box = r.getBoundingClientRect();
+      headText = n.data.slice(i, i + len);
+      headWidth = box.width;
+      headLeft = box.left - origin;
+      const ref = document.createElement("span");
+      const cs = getComputedStyle(n.parentElement);
+      ref.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+      for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"]) ref.style[prop] = cs[prop];
+      ref.textContent = headText;
+      document.body.appendChild(ref);
+      headNatural = ref.getBoundingClientRect().width;
+      ref.remove();
+      break;
     }
     const head = view.state.selection.main.head;
     const onLead = head >= line.from && head <= line.from + lead.length;
@@ -99,14 +132,18 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
       indent_b: round(B),
       indent_end: round(end),
       indent_x_end: round(X(cols(lead))),
-      indent_spans: spans.length,
-      // 装饰段里的原文：只应是空格 / tab——IME 候选或新键入的字符落进字距段时这里会出现非空白字符。
-      indent_ws_text: spans.map((span) => span.textContent ?? "").join(""),
-      indent_ws_clean: spans.every((span) => /^[ \t]*$/.test(span.textContent ?? "")),
-      composing: view.composing === true,
+      indent_gaps: gaps.length,
       indent_max_dev: round(maxDev),
-      // 行首空白全部落在装饰段里（不隐藏、不漏装饰）且每段两缘与 X 相差 ≤ 0.5px；c = 0 时没有装饰段。
-      indent_ok: covered === lead.length && (lead.length === 0 ? spans.length === 0 : maxDev <= 0.5),
+      // 每个行首空白字符两侧各一个间隙、列号连续，且每个列边界与 X 相差 ≤ 0.5px；c = 0 时没有间隙。
+      indent_ok: order && maxDev <= 0.5,
+      composing: view.composing === true,
+      head_text: headText,
+      head_left: round(headLeft),
+      head_width: round(headWidth),
+      head_natural: round(headNatural),
+      // 正文头部（组合期即候选）按自然宽显示、从 X(c) 起（偏差 ≤ 0.5px / 截断误差 1.05px）。
+      head_natural_ok: headWidth !== null && headNatural !== null && Math.abs(headWidth - headNatural) <= 1.05,
+      head_at_xc: headLeft !== null && Math.abs(headLeft - X(cols(lead))) <= 1.05,
       caret_col: caretCol,
       caret_left: round(caretLeft),
       caret_dev: round(caretDev),
