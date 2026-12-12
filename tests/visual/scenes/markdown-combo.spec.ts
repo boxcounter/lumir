@@ -313,7 +313,7 @@ test("加载中状态在终态前始终可见（不留空窗）", async ({ page 
 });
 
 // ---------------------------------------------------------------------------
-// M184：图片双击放大查看（change open-image-lightbox 的实现期断言组）
+// M184：图片放大查看（change open-image-lightbox 的实现期断言组；fix-editor-image-click-dec12 起打开手势由双击改为单击）
 // ---------------------------------------------------------------------------
 // 判据口径（REVIEW.md 「断言等价于子串 / 读不到当成空」条）：
 // - 「遮罩可见」用**几何读数**（放大图渲染盒宽高非零）与「与内联图同一图像源」判，不用 class
@@ -329,7 +329,7 @@ test("加载中状态在终态前始终可见（不留空窗）", async ({ page 
 
 const LIGHTBOX_OVERLAY = ".lumir-lightbox-overlay";
 
-/** 双击某条引用渲染出的内联图片（双击只挂在这一张 `<img>` 上，见 preview/attachments.ts）。 */
+/** 某条引用渲染出的内联图片（点击监听只挂在这一张 `<img>` 上，见 preview/image-activation.ts）。 */
 const inlineImage = (page: Page, ref: string) => page.locator(`.cm-lp-image img[alt=${JSON.stringify(ref)}]`);
 
 /** 读桩记下的 `fs_read_attachment` 调用次数。 */
@@ -409,7 +409,7 @@ async function waitForLightboxImage(page: Page) {
   await expect.poll(async () => (await lightboxReading(page)).box?.width ?? 0).toBeGreaterThan(0);
 }
 
-test("M184 双击打开遮罩、三条关闭路径与焦点归还", async ({ page }) => {
+test("M184 单击打开遮罩、三条关闭路径与焦点归还", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   // M472 起远程 http(s) 引用不再直连（直接落占位），本用例不产生这条请求；这行留着防「直连被加回来」时慢等——abort 让它快而确定。
   await page.route("**/example.invalid/**", (route) => route.abort());
@@ -426,8 +426,8 @@ test("M184 双击打开遮罩、三条关闭路径与焦点归还", async ({ pag
   const before = await editorState(page);
   const readsBefore = await attachmentReads(page);
 
-  // 打开：双击终态渲染出的那张图。
-  await inlineImage(page, REFS.fixed).dblclick();
+  // 打开：单击终态渲染出的那张图。
+  await inlineImage(page, REFS.fixed).click();
   await expect(overlay).toHaveCount(1);
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
@@ -458,7 +458,7 @@ test("M184 双击打开遮罩、三条关闭路径与焦点归还", async ({ pag
   await deletesAtCaretAfterClose(page, before);
 
   // 关闭路径二：点击遮罩（图片以外的区域）。
-  await inlineImage(page, REFS.fixed).dblclick();
+  await inlineImage(page, REFS.fixed).click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
   await overlay.click({ position: { x: 4, y: 4 } });
@@ -467,7 +467,7 @@ test("M184 双击打开遮罩、三条关闭路径与焦点归还", async ({ pag
   await deletesAtCaretAfterClose(page, before);
 
   // 关闭路径三：遮罩内再次双击放大图。
-  await inlineImage(page, REFS.fixed).dblclick();
+  await inlineImage(page, REFS.fixed).click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
   // 放大图的 alt 与内联图相同（同一引用原文），因此按「遮罩里那一张」定位。
@@ -477,7 +477,7 @@ test("M184 双击打开遮罩、三条关闭路径与焦点归还", async ({ pag
   await deletesAtCaretAfterClose(page, before);
 
   // 再次打开不会建出第二个遮罩节点（惰性建立 + 单实例）。
-  await inlineImage(page, REFS.fixed).dblclick();
+  await inlineImage(page, REFS.fixed).click();
   await expect(overlay).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
@@ -486,24 +486,27 @@ test("M184 双击打开遮罩、三条关闭路径与焦点归还", async ({ pag
   expect(await readDocument(page)).toBe(images);
 });
 
-test("M184 负对照：单击内联图不打开遮罩，同一张图双击才打开（配对判据）", async ({ page }) => {
-  // 原真机场景 33 的第一步就是这条负对照：先单击、断言遮罩没开，再双击。没有它，
-  // 「双击打开」无法排除「任何一次点击都会开」——把监听从 dblclick 错挂到 click 上，
-  // 上面那组双击用例仍可能全绿。
+test("M184 负对照：拖拽内联图不打开遮罩，同一张图单击才打开（配对判据；fix-editor-image-click-dec12 起单击放大）", async ({ page }) => {
+  // 没有这条负对照，「单击打开」无法排除「任何一次鼠标操作都会开」：先在图内拖拽、断言遮罩没开，再单击同一张图。
   await page.route("**/example.invalid/**", (route) => route.abort());
   await open(page, images, "images.md", undefined, imageAssets);
   await expect(page.locator(".cm-lp-image-status")).toHaveCount(0);
 
   const overlay = page.locator(LIGHTBOX_OVERLAY);
   const target = inlineImage(page, REFS.fixed);
-  // 遮罩是惰性建立：没双击过时 DOM 里连节点都没有 ⇒ count 0 就是「没开」，不是「开了又隐藏」。
+  // 遮罩是惰性建立：没打开过时 DOM 里连节点都没有 ⇒ count 0 就是「没开」，不是「开了又隐藏」。
   await expect(overlay).toHaveCount(0);
-  await target.click();
-  await expect(overlay, "单击内联图 MUST NOT 打开遮罩").toHaveCount(0);
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 48, box.y + box.height / 2 + 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  await expect(overlay, "图内拖拽 MUST NOT 打开遮罩").toHaveCount(0);
 
-  // 同一张图、同一位置的双击正对照：上一条不是「图根本点不开」的空转。
-  await target.dblclick();
-  await expect(overlay, "双击同一张图应打开遮罩").toHaveCount(1);
+  // 同一张图、同一位置的单击正对照：上一条不是「图根本点不开」的空转。
+  await target.click();
+  await expect(overlay, "单击同一张图应打开遮罩").toHaveCount(1);
   await expect(overlay).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
@@ -515,7 +518,7 @@ test("M246 lightbox 元素级基线：遮罩 + 放大图的形态钉住", async 
   // M472 起远程 http(s) 引用不再直连（直接落占位），本用例不产生这条请求；这行留着防「直连被加回来」时慢等——abort 让它快而确定。
   await page.route("**/example.invalid/**", (route) => route.abort());
   await open(page, images, "images.md", undefined, imageAssets);
-  await inlineImage(page, REFS.fixed).dblclick();
+  await inlineImage(page, REFS.fixed).click();
   const overlay = page.locator(LIGHTBOX_OVERLAY);
   await expect(overlay).toBeVisible();
   // 等放大图真的画出来再拍（否则把「还没布局」拍进基线）
@@ -567,7 +570,7 @@ test("M184 放大口径：宽图与高图都不越出遮罩、小图不放大", 
   ] as const;
 
   for (const item of cases) {
-    await inlineImage(page, item.ref).dblclick();
+    await inlineImage(page, item.ref).click();
     await expect(overlay).toBeVisible();
     await waitForLightboxImage(page);
     const big = await lightboxReading(page);
@@ -585,7 +588,7 @@ test("M184 放大口径：宽图与高图都不越出遮罩、小图不放大", 
   }
 
   // 小图（240×80）：按自然尺寸显示，不放大（MUST NOT 写 width: 100%，那会把它拉成可用宽度）。
-  await inlineImage(page, "![fixed](assets/sample.svg)").dblclick();
+  await inlineImage(page, "![fixed](assets/sample.svg)").click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
   const small = await lightboxReading(page);
@@ -654,13 +657,13 @@ test("M184 占位与加载态没有打开路径（同场景配对正观测）", 
     const count = await page.locator(selector).count();
     expect(count, `${selector} 未就位，负向断言会空转`).toBeGreaterThan(0);
     for (let i = 0; i < count; i++) {
-      await page.locator(selector).nth(i).dblclick();
+      await page.locator(selector).nth(i).click();
       await expect(overlay, `${selector} 第 ${i + 1} 处不得有打开路径`).toHaveCount(0);
     }
   }
 
   // 配对的正观测：同一份文档里成功渲染出的那张图能打开（否则上面那一组可能只是双击没落地）。
-  await inlineImage(page, "![ok](assets/sample.svg)").dblclick();
+  await inlineImage(page, "![ok](assets/sample.svg)").click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
   expect((await lightboxReading(page)).box!.width).toBeGreaterThan(0);
@@ -676,12 +679,12 @@ test("M184 加载中状态块没有打开路径", async ({ page }) => {
   const statuses = page.locator(".cm-lp-image-status");
   await expect(statuses.first()).toBeVisible();
   expect(await statuses.count(), "加载中窗口内应有多处状态块（一次也没采到说明断言没落在窗口里）").toBeGreaterThan(0);
-  await statuses.first().dblclick();
+  await statuses.first().click();
   await expect(page.locator(LIGHTBOX_OVERLAY)).toHaveCount(0);
 
   // 配对的正观测：终态之后同一位置的图能打开。
   await expect(statuses).toHaveCount(0, { timeout: 20000 });
-  await inlineImage(page, REFS.fixed).dblclick();
+  await inlineImage(page, REFS.fixed).click();
   await expect(page.locator(LIGHTBOX_OVERLAY)).toBeVisible();
 });
 
@@ -698,7 +701,7 @@ test("M184 打开遮罩不重读字节、惰性建立不预建", async ({ page }
   expect(settled, "文档打开路径上的读取次数不得多于引用条数").toBeLessThanOrEqual(10);
   await expect(page.locator(LIGHTBOX_OVERLAY)).toHaveCount(0);
 
-  await inlineImage(page, REFS.wide).dblclick();
+  await inlineImage(page, REFS.wide).click();
   await expect(page.locator(LIGHTBOX_OVERLAY)).toBeVisible();
   expect(await attachmentReads(page), "打开遮罩前后调用计数必须不变").toBe(settled);
 });
@@ -736,7 +739,7 @@ test("M209 方言形态（![[percent-width.svg]]）打开遮罩且图像源一�
   });
   const inlineSrc = await inlineImage(page, REFS.percentWiki).evaluate((el) => (el as HTMLImageElement).src);
 
-  await inlineImage(page, REFS.percentWiki).dblclick();
+  await inlineImage(page, REFS.percentWiki).click();
   const overlay = page.locator(LIGHTBOX_OVERLAY);
   await expect(overlay, "方言形态双击不得没有打开路径").toHaveCount(1);
   await expect(overlay).toBeVisible();
@@ -771,7 +774,7 @@ test("M209 位图形态打开遮罩且图像源一致（G1②）", async ({ page
   expect(await imageReadings(page, BITMAP_REF), "位图内联图读数").toEqual({ box: "96x32", natural: "96x32", complete: true });
   const inlineSrc = await inlineImage(page, BITMAP_REF).evaluate((el) => (el as HTMLImageElement).src);
 
-  await inlineImage(page, BITMAP_REF).dblclick();
+  await inlineImage(page, BITMAP_REF).click();
   const overlay = page.locator(LIGHTBOX_OVERLAY);
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
@@ -806,7 +809,7 @@ test("M209 放大层不发起外链请求、无脚本副作用（G1③）", asyn
   const requestsBeforeOverlay = [...requests];
 
   const overlay = page.locator(LIGHTBOX_OVERLAY);
-  await inlineImage(page, REFS.externalRef).dblclick();
+  await inlineImage(page, REFS.externalRef).click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
   expect((await lightboxReading(page)).natural, "放大的是同一张 svg（含外链那张）").toEqual({ width: 240, height: 80 });
@@ -820,7 +823,7 @@ test("M209 放大层不发起外链请求、无脚本副作用（G1③）", asyn
   // 与 document.title，后者若被改写说明脚本在放大层里真的跑了）。
   await page.keyboard.press("Escape");
   await expect(overlay).toBeHidden();
-  await inlineImage(page, REFS.script).dblclick();
+  await inlineImage(page, REFS.script).click();
   await expect(overlay).toBeVisible();
   await waitForLightboxImage(page);
   expect((await lightboxReading(page)).natural, "放大的是含脚本那张 svg").toEqual({ width: 240, height: 80 });

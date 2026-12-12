@@ -1,0 +1,55 @@
+# Proposal: 编辑器里单击图片打开大图，进源码改用方向键或双击
+
+- Change ID: fix-editor-image-click-dec12
+- 日期: 2026-12-12
+- 角色: Alex Lee（评审/裁决），AI agent（起草）
+- 链位置：ADR 0010 对齐有序链第 5 环（前四环 `align-link-activation-dec11`、`align-snapshot-link-activation-dec11`、`add-activatable-registry-gate-dec11`、`fix-activatable-deviations-dec12` 均已归档）。本 change 是第 4 环 Non-goals 点名的「第 4 处」：编辑器正文图片的单击语义。
+
+> 节点 1：**通过**。Alex 2026-12-12「采纳 B。」（对编排方提出的三选一：A 改实现让单击进源码 / B 单击打开大图、进源码改用方向键或双击 / C 改 ADR 承认现状）。批准范围为本 proposal 的 What Changes；实现期细节（双击怎样与单击共存、进入点取哪里、⌘⏎ 缺口）是起草时的设计取舍，写在 [design.md](design.md)，随本批准一并过目。
+
+## Why
+
+[ADR 0010](../../../docs/adr/0010-activatable-elements-principle.md) 手势表写「图片：单击进源码、双击放大」（Alex 既有裁决 M111 / M112）。第 3 环建登记表与普查场景时读到的实况与它不符：终态 `<img>` 的 `mousedown` 被 `preventDefault`（`src/preview/attachments.ts`，为的是不让原生 caret 滞留进被替换的 widget DOM），单击既不放光标也不激活；只有双击能放大。登记表把它记成一条偏离（`DEVIATIONS`「编辑器图片单击」），等 Alex 在 A / B / C 里裁决。
+
+Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图片卡、表格全屏快照里的图片都是单击放大（`harness/spec.md` 图片卡、`editor-live-preview` 快照条款），编辑器里单击无反应是唯一的例外；ADR 第 2 条也把图片与附件引用的主动作定为「查看」。进源码改用方向键（既有）或双击（新增）。
+
+## What Changes
+
+1. **单击 / ⌘-点击放大**：编辑器正文里终态 `<img>` 的普通点击与 `⌘`-点击打开放大遮罩（复用 `src/lightbox.ts`，放大图取内联 `<img>` 的同一图像源）。判据复用 `src/pointer-gesture.ts` 的 `elementClickOutcome`：仅主键、位移不超过点击抖动、`⌃` / `⇧` / `⌥` 任一在场不放大、双击的第二下不放大；`elementClickOutcome` 因此增一条 `detail ≥ 2 → ignore`（对 harness 缩略图 / 路径链接等既有调用方同样适用：第二下本就不是新的点击）。IME 组合期不放大。单击不改选区、不改文档、不显露源码。
+2. **双击进入源码**：单击已经打开了遮罩，双击的第二击因此落在遮罩上。新增「双击升级」：遮罩由这张图的单击打开后，位置相近的无修饰主键第二击（`detail` 2）收起遮罩，并把光标放进该引用的源码区间（进入点取按下位置所在的一侧：左半起点后一格、右半终点前一格，与方向键从该侧进入的第一步同一位置）。图片自己的 `dblclick` 监听兜底「第一击没有放大」的形态。图片行的显露口径不变（图片恒渲染）。方向键进入不变。
+3. **外观**：已接线的终态 `<img>` 悬停 `zoom-in`，按住 `⌘` 保持，按住 `⌃` 退为显式 `default`（沿用 `data-mod-ctrl` 镜像，不新增修饰键监听）。
+4. **焦点与阅读位置**：遮罩关闭后交还焦点走 `focusPreservingReadingPosition`（既有，`src/main.ts` 装配）；双击升级路径同样。WebKit 下光标在视口外一屏以上时，各条打开 / 关闭 / 进入路径前后 `scrollTop` 不变。
+5. **规格**：`attachment-display` 的「图片双击放大查看（lightbox）」改写为「图片单击放大查看（lightbox）」（因 OpenSpec 的 MODIFIED 不允许改场景名，用同批 REMOVED + ADDED 实现，旧段落逐条在新块里有原文或改写）；`activatable-elements` MODIFIED 三条（外观如实补编辑器图片；主动作与手势表改写面差异第 1 点——普通点击在各面一律执行主动作，「编辑优先」类别退役，并补图片手势场景；注册表条补「替代手势」字段与偏离清单可为空）。每个 MODIFIED 块整块复制现行正文，只增改。
+6. **ADR 0010**：手势表「编辑器正文 · 图片」一格改为单击放大并注明 Alex 2026-12-12 裁决；第 3 条面差异第 1 点同步改写；裁决记录补这一条。
+7. **登记表与普查收紧**：`tests/unit/activatable-registry.ts` 的编辑器图片登记改为合规值（单击 / ⌘-点击「查看」，hover `zoom-in` / `zoom-in` / 非手形，替代手势 `dblClick` 「进入编辑」，给手形的规则 `.cm-lp-image-zoom`）；`DEVIATIONS` 那一条删除，清单变空；`ElementEntry.editFirst` 字段退役（零消费者，REVIEW.md「值或开关声明了却没有消费者」条）；`expectedOutcomes` 里图片按面区分的分支删去（各面一致），仅留一处带理由的容差（见 Non-goals 的 ⌘⏎ 缺口）。注册表单测增合成偏离的反向输入，证明清单为空时僵尸 / 缺跟踪指针 / 未登记的违反三条判据仍有效。普查场景由登记值驱动，不改遍历逻辑，仅去掉 `editFirst` 的点击偏移。
+8. **测试与真机场景**：新视觉场景 `tests/visual/scenes/editor-image-click-dec12.spec.ts`（chromium + webkit-realua 各 15 条）；既有 `markdown-combo.spec.ts` 的 M184 组把「双击打开」改为「单击打开」，负对照改为「图内拖拽不开、单击才开」；真机场景 `222g-editor-image-click-lightbox-dec12`（既有编号 222 + 字母后缀）只写不跑。
+
+## Non-goals
+
+- **不改图片行的显露口径**：图片恒渲染、不随选区显露（`docs/backlog.md`「图片行显露口径」Alex 裁 A = 维持现状）。因此**双击进入源码后光标在被替换区间内不可见**，方向键进入同样如此；这是既有口径的后果，本 change 不为双击新增显露。是否让图片行随选区显露是另立的待办。
+- **不做 `⌘⏎` 键盘放大**：ADR 第 4 条要求「每个可激活元素有键盘路径」，编辑面靠 `⌘⏎`；图片在编辑面没有这条路径（规格原就写「未定义」）。放大图 MUST 取内联 `<img>` 的同一图像源，不得为键盘路径新增第二条字节读取路径；光标在图片源码区间里时内联 `<img>` 仍在 DOM 中，可行，但取源与光标 / 图片的对应规则要另行设计与评审。已知缺口，见 design.md 第 7 节；登记表对这一格保留带理由的容差（接受「不激活」），不进 `DEVIATIONS`（它不是等 Alex 裁决的项，是待排期的缺口）。
+- 不改放大遮罩本身（形态、缩放、模态、三条关闭路径、焦点兜底），不改独立图片查看面（`image-viewer`，双击放大那条是另一个 requirement）。
+- 不改 harness 图片卡与表格快照里图片的单击放大（本就单击）；唯一波及它们的是 `elementClickOutcome` 的 `detail ≥ 2` 判据。
+- 不新增可见文案，不新增视觉元素，不产生新像素，无视觉基线变化。本 change 不使用文案号（本批剩余的 D1170–D1172 原样留空）。
+
+## Impact
+
+- specs：`attachment-display`（REMOVED 1 + ADDED 1：单击放大查看）、`activatable-elements`（MODIFIED 3 条）。
+- code：`src/pointer-gesture.ts`、`src/preview/image-activation.ts`（新）、`src/preview/attachments.ts`、`src/preview/livePreview.ts`、`src/preview/theme.ts`。Rust 不动。
+- docs：`docs/adr/0010-activatable-elements-principle.md`、`docs/specs/replace-widget-contracts.md`（两行措辞）。
+- tests：`tests/unit/pointer-gesture.test.ts`、`tests/unit/activatable-registry.ts` 与 `.test.ts`、`tests/unit/replace-widget-registry.test.ts`（锚点与备注）、新视觉场景、`tests/visual/scenes/markdown-combo.spec.ts`、`tests/visual/scenes/activatable-census.spec.ts`、`tests/visual/playwright.config.ts`（webkit-realua testMatch）。
+- 真机验收：`222g-editor-image-click-lightbox-dec12`（只写不跑）。
+- 关联约束：ADR 0010 第 1、3、4、6 条；REVIEW.md「同一语义两处真源」（点击判据只一份）、「浮层 / 菜单关闭后交还焦点」（WebKit 必测）、「断言等价于子串，没有区分度」（每条负向断言配正向对照）、「值或开关声明了却没有消费者」（editFirst 退役）。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；
+五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 否：待填 | 〔commit hash；已合并写 merge hash〕 |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 待填 | 〔GATE RESULT 原文行 + 退出码〕 |
+| native PASS | 不适用：真机场景 222g 只写不跑（本 mission 不操作真机），待真机时段执行 | `scripts/acceptance/scenarios/222g-editor-image-click-lightbox-dec12.md` |
+| archived | 否：待归档 | 无 |

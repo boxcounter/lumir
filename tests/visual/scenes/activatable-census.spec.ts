@@ -403,6 +403,15 @@ test("反向必红 · 声明与实际不符（把「查看」改成「新标签�
   expect(violations.some((v) => v.includes("click") && v.includes("声明「新标签」") && v.includes("实测「查看」")), "声明不符没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
 });
 
+test("反向必红 · 编辑器图片单击声明回旧口径「进入编辑」（change fix-editor-image-click-dec12 之前的偏离）判红", async ({ page }) => {
+  test.setTimeout(240_000);
+  const old = REGISTRY.map((entry) =>
+    entry.kind === "element" && entry.face === "editor-body" && entry.category === "image" ? { ...entry, gestures: { ...entry.gestures, click: "进入编辑" as const } } : entry,
+  );
+  const violations = await mutatedCensus(page, "editor-body", old, async () => {});
+  expect(violations.some((v) => v.includes("click") && v.includes("声明「进入编辑」") && v.includes("实测「查看」")), "旧口径声明没有判红；实际违规：\n" + violations.join("\n")).toBe(true);
+});
+
 test("反向必红 · 命中「无手形」登记的手形元素（vault 外只读文档里 inert 链接被样式回归带上手形）判红", async ({ page }) => {
   test.setTimeout(240_000);
   const violations = await mutatedCensus(page, "readonly-doc", REGISTRY, async (p) => {

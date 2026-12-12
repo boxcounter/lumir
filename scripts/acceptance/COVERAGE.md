@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：370
+- 场景：371
 - 验收项（不同 item 编号）：314
-- 分档：core 39 / full 314 / bundle 5 / evidence 12（full 批 = 全部 370 个，含其余各档）
+- 分档：core 39 / full 315 / bundle 5 / evidence 12（full 批 = 全部 371 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -201,7 +201,7 @@
 | 218 | `218-harness-bubble-and-scrollbar` | harness 用户气泡与代码块滚动条（M628）：三主题下消息与代码块同屏上屏、切主题不丢内容、截图证据 | full |
 | 219 | `219-image-file-preview` | 左栏点开图片文件 → 内容区图片标签（M629）：查看面 / 双击放大 / ⌘S 无写入 / 重启恢复 / PDF 仍是 D25 | full |
 | 220 | `220-sidebar-resize-hide-root-create` | 左栏拖宽 / ⌘B 收起 / vault 根右键新建（M631）：拖宽重启保持、收起不跨启动且焦点回到文档、根右键建文件自动打开与建目录不展开 | full |
-| 222 | `222-image-quote-to-chat` | 图片摘录到对话：悬停引用钮 / 跨图选区 / 一次 ⌘Z / svg 栅格化引用 | full |
+| 222 | `222-image-quote-to-chat`<br>`222g-editor-image-click-lightbox-dec12` | 图片摘录到对话：悬停引用钮 / 跨图选区 / 一次 ⌘Z / svg 栅格化引用<br>编辑器图片：单击放大 / ⌃⌥⇧-点击不放大 / 双击进入源码区间 / 关闭后焦点回编辑器 | full<br>full |
 | 223 | `223-harness-block-fullscreen` | harness 面板里的代码块与表格全屏：hover 钮打开遮罩、内容只含该块、Esc 退出、焦点回到面板 | full |
 | 224 | `224-harness-scroll-lock` | harness 流式输出期间的跟随滚动与回到底部（M644）：上滚后视口不被拽回、浮钮浮现/保持/退场 | core |
 | 225 | `225-app-splash-screen` | 启动态：大 vault 冷启的首帧 / 撤下读数，与未打开终态的撤下原因 | full |
