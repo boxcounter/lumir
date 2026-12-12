@@ -579,7 +579,10 @@ pageTest("相对路径非 md 被拒（越出 vault / 不存在）：按真后端
   // 人话文案仍逐字钉住，钉的对象是**真后端信封实际渲染出的那一句**：用 `toHaveText` 精确匹配，
   // 不用 `hasText`——回落文本以这句为前缀，子串口径分不出「按模板上屏」与「回落 message」
   //（REVIEW.md「断言等价于子串」条）。
-  await expect(page.locator(".lumir-toast")).toHaveText("打不开这个目标：../outside.pdf");
+  // 后端错误信封经 errorText 的失败出口 → error 语气（change add-eink-error-markers-dec11）：提示条带
+  // aria-hidden 的 ✕ 节点与关闭钮，逐字比对取文案节点本身（整条 textContent 会带上两个字形）。
+  await expect(page.locator(".lumir-toast")).toHaveAttribute("data-tone", "error");
+  await expect(page.locator(".lumir-toast .toast-glyph + span")).toHaveText("打不开这个目标：../outside.pdf");
   expect(warns.filter((line) => line.includes("错误文案缺参")), "缺参回落会在控制台留线索").toEqual([]);
   // 拒绝发生在后端：请求真的发出去过（调用记录在场），不是前端自己拦下的
   expect(await invokes(page)).toContain("link_open_path");

@@ -38,6 +38,7 @@ import {
   wikilinkCreate,
 } from "./ipc";
 import { errorText, t } from "./copy";
+import type { ToastTone } from "./toast-stack";
 import type { CopyKey } from "./copy-data";
 import { extensionOf, fileClass } from "./preview/attachments";
 
@@ -75,7 +76,7 @@ export type ToastFn = (
   text: string,
   actions?: ToastAction[],
   sticky?: boolean,
-  tone?: "neutral" | "success",
+  tone?: ToastTone,
 ) => HTMLElement;
 
 /** 切换 vault 的 dirty 前置判据（M149 判据，M163 起只给判据、不给提示）。 */
@@ -691,7 +692,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       } else if (isCommandError(e) && e.code === "fs_not_found") {
         showNotFoundPrompt(path);
       } else {
-        toast(saveErrorWithPath(e, path));
+        toast(saveErrorWithPath(e, path), [], false, "error");
       }
       return false;
     } finally {
@@ -780,7 +781,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
         // 冲突处置期间文件又被外部删除：同样走另存出口。
         showNotFoundPrompt(path);
       } else {
-        toast(saveErrorWithPath(e, path));
+        toast(saveErrorWithPath(e, path), [], false, "error");
       }
     } finally {
       endSave(ticket);
@@ -829,7 +830,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       } catch (e) {
         // 撞名重试：md 链路与通用创建链路各有一个「已存在」错误码（其余错误直接报）。
         if (isCommandError(e) && (e.code === "wikilink_target_exists" || e.code === "create_file_exists")) continue;
-        toast(errorText(e));
+        toast(errorText(e), [], false, "error");
         return;
       }
     }
@@ -882,7 +883,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       return true;
     } catch (e) {
       if (request !== serial) return false;
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
       return false;
     }
   }
@@ -1113,7 +1114,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       }
       baseRevision = await recoveryBaseRevision(path).catch(() => null);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
       return;
     }
     await deps.openFile(path, "current");
@@ -1136,7 +1137,7 @@ export function createSaveController(deps: SaveControllerDeps): SaveController {
       await recoveryDiscard(path);
       toast(t("D61"), [], false, "success");
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 

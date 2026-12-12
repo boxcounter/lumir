@@ -418,7 +418,8 @@ test("同步拒绝（非忙 / 非能力闸）：统一回滚 + D347 错误行", 
   assert.match(tail, /if \(errorCodeOf\(e\) === "harness_image_unsupported"\)/, "能力闸保留专属出口（卡片错误态 + toast）");
   const rollbacks = tail.match(/rollbackRejectedSend\(/g) ?? [];
   assert.equal(rollbacks.length, 2, "能力闸与其后的一般拒绝都走同一份回滚（各一处）");
-  assert.match(tail, /deps\.toast\(errorText\(e\)\)/, "能力闸的人话出口是 toast");
+  // change add-eink-error-markers-dec11：能力闸拒绝是后端错误信封经 errorText 的失败出口 → error 语气。
+  assert.match(tail, /deps\.toast\(errorText\(e\), "error"\)/, "能力闸的人话出口是 error 语气的 toast");
   assert.match(tail, /appendError\(t\("D347", \{ reason: errorText\(e\) \}\)\)/, "其余同步拒绝保留 D347 错误行");
 });
 

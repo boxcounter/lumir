@@ -1035,11 +1035,15 @@
 }
 
 /* ── 错误行（M351 起同文案就地替换不堆叠，行为见 harness-panel.ts appendError） ──── */
+/* 非色彩标记（change add-eink-error-markers-dec11，harness「错误行的非色彩可辨认」）：3px --danger
+   左条、圆角 0、左内边距 10；✕ 前缀与字重 600 在 style.css 共享层。标记挂在错误行本身，不依赖它在
+   transcript 末尾；light / dark 的 --danger-tint 底色保留。 */
 .lumir-hp-error {
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 10px;
   background: var(--danger-tint);
   color: var(--danger);
-  border-radius: var(--r4);
+  border-left: 3px solid var(--danger);
+  border-radius: 0;
   font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
 }
 
@@ -2586,6 +2590,9 @@
    可移除后重发。 */
 .lumir-hp-imgcard.is-error {
   border-color: var(--danger);
+  /* 错态边线 2px（与错态输入框同口径，change add-eink-error-markers-dec11）：eink 下边框色与普通
+     卡片同为黑，只靠线宽区分。 */
+  border-width: 2px;
   background: var(--danger-tint);
 }
 /* transcript 内用户消息的卡片（body 体里，M351 起选择器走后代）：同构交错呈现
