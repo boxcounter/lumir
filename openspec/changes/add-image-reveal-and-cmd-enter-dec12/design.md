@@ -18,6 +18,7 @@
 - 调用处多一个落装饰的小函数（单一实现）：未显露时照旧 `deco.range(from, to)`；显露且 widget 是 `ImageWidget` 时改推两条——原文区间一条 `Decoration.mark({ class: "cm-lp-image-source" })`，引用末尾一条 `Decoration.widget({ widget, side: 1 })`。提示类 widget（`AttachmentNoticeWidget`）不走并显。
 - 排版不新增样式：`.cm-lp-image` 本就是 `inline-block` + `width: 100%`，挂在原文之后自然换到下一行。
 - 套在链接里的图片：链接分支显露时（`touchesSelection` 为真、`return false` 之前）遍历该链接下的 Image 节点，对每张图调用同一个落装饰函数（显露态），widget 挂在**链接**末尾，所以整条链接原文在上、图片在下；表格 cell 里跳过（cell 里的标准图片本就不渲染）。
+- **既有现象，不在本 change 范围**：套在链接里的图片在渲染态下，外层链接的 `↗︎` 尾标单独排到图片下一行（图片盒占满栏宽，尾标 widget 挂在链接末尾，只能换行）。基线 `d513c958`（本 change 开工前的 master）与本分支读数逐值相同：图片底边 359px、尾标顶边 379px、左缘 384px（`.local/missions/add-image-reveal-and-cmd-enter-dec12/06-markpos-base.log`）；本 change 只改显露态，渲染态的装饰路径未动。
 - 改原文时跟随：`ImageWidget.eq` 比 `key`（解析后路径）与 `rawRef`（引用原文），任何一个变了 widget 就重建，所以改路径、改说明文字都会当场重建。
 
 **代价（实测，tasks 4.3）**：进出显露态**不**重读字节——两引擎读数一致，打开后 1 次，光标走进引用、在引用内移动、移出引用都仍是 1 次（CM 按 `ImageWidget.eq` 复用了 widget DOM，读数 `.local/missions/add-image-reveal-and-cmd-enter-dec12/05-reveal-reads-{chromium,webkit-realua}.json`）。显露态下每次键入改动引用原文（改说明文字或路径）会重建 widget、重读一次（键入 1 字 +1、删 1 字 +1）：这是「改原文时图片当场跟随」的直接后果，属于**渲染读取**，异步、不在键入路径上同步执行，会话几何缓存预留终态尺寸，加载态不改变高度。放大查看不在这条路径上，`⌘⏎` / 单击打开遮罩前后读取计数不变的判据不受影响。

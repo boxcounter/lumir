@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { attachmentReads, openedUrls, stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, RESOLVED_EMBED, SVG, base64Of, openDocument } from "./activatable-support";
+import { expectScreenshot } from "./expect-screenshot";
 
 // 编辑器图片行「原文与图片并显」与图片的 ⌘⏎ 查看（change add-image-reveal-and-cmd-enter-dec12；Alex 2026-12-12 采纳 C + ⌘⏎ 合并立项，
 // 套链接图片外层链接优先、C 覆盖）。两个引擎各判一次（chromium 与 webkit-realua，见 playwright.config.ts）：阅读位置那条只有
@@ -416,3 +417,21 @@ test("命令名：键位查看面板里 ⌘⏎ 的标签是「打开链接 / 查
   await page.locator("#lumir-bindings-input").fill("查看图片");
   await expect(page.locator("#lumir-bindings-list")).toContainText("打开链接 / 查看图片");
 });
+
+// ── 像素断言：并显态（候选图 lead 2026-12-12 依 Alex 授权代过目放行）────────────────────────────────
+// 元素级（图片所在的那一行），只在 chromium：基线是 1200×800 CSS 像素的 chromium 口径（tests/visual/README.md），webkit 不另立基线。
+
+for (const [label, ref, caret] of [
+  ["普通图片", SRC, (text: string) => rangeOf(text, SRC).from + 3],
+  ["套链接图片", LINKED, (text: string) => text.indexOf("example.invalid")],
+] as const) {
+  test("像素：并显态（" + label + "）——原文一行在上、图片在下、宽度不变", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "像素基线只在 chromium 口径（元素级）");
+    const text = doc(ref);
+    await openScene(page, text);
+    await setSel(page, caret(text));
+    await settle(page);
+    expect(await visibleText(page), "前提：处于并显态").toContain(ref);
+    await expectScreenshot(page.locator(".cm-line:has(.cm-lp-image)"), "image-reveal-" + (label === "普通图片" ? "standard" : "linked") + ".png");
+  });
+}

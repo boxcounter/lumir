@@ -29,16 +29,17 @@
 - 不改鼠标在套链接图片上的行为（外层链接优先维持现状），不改普通图片的单击 / 双击手势。
 - 不改表格 cell 里标准图片 `![](…)` 保持源码的既有边界。
 - 不改放大遮罩本身（形态、缩放、关闭路径、焦点兜底）；不新增命令 id 与绑定（`⌘⏎` 是既有命令的扩展）。
-- 不改 ADR 0010（`⌘⏎` 本就是原则，本 change 是落地）。注意：ADR 现状表「编辑器正文 · 图片」一格写着「编辑面没有键盘放大路径（已知缺口）」，本 change 落地后这句过时；是否改那一格留编排方定，本 change 不动 ADR。
+- 不改 ADR 0010 的规则条文（`⌘⏎` 本就是原则，本 change 是落地）。只改现状表「编辑器正文 · 图片」一格的现状描述为落地后的事实（单击放大、双击 / 方向键进源码、`⌘⏎` 查看、套链接图片按外层链接），注明 Alex 2026-12-12 两次裁决（编排方 2026-12-12 指示）。
 - 终点是否也算「在图片上」（光标停在图片引用之后按 `⌘⏎`）：本 change 取「起点算、终点不算」（与 wikilink 同口径），手感归 Alex dogfood。
 
 ## Impact
 
-- specs：`editor-live-preview`（MODIFIED 1、ADDED 1）、`attachment-display`（MODIFIED 2、ADDED 1）、`activatable-elements`（MODIFIED 1）、`keymap-commands`（MODIFIED 1）。MODIFIED 块均整块复制现行正文后增改。
+- specs：`editor-live-preview`（MODIFIED 1、ADDED 1）、`attachment-display`（MODIFIED 2、ADDED 1）、`activatable-elements`（MODIFIED 1）、`keymap-commands`（MODIFIED 1）。MODIFIED 块均整块复制现行正文后增改。`keymap-commands` 那一条超出最初任务单的 delta 清单，编排方 2026-12-12 接受：`⌘⏎` 的命令就定义在「链接跟随——⌘⏎ 与 ⌘-Click 同一命令」里，原文写着「光标不在链接上时同样无操作」、判定只认链接，不改就与「⌘⏎ 查看图片」新旧并存（REVIEW.md「设定类现状断言只读了一句」条：一句过时旧话就是下一次误引用的入口）。
+- docs：`docs/adr/0010-activatable-elements-principle.md` 现状表一格（只改现状列，不动规则条文）。
 - code：`src/preview/livePreview.ts`（Image 分支、链接分支、嵌入分支）、`src/preview/links.ts`、`src/preview/image-activation.ts`、`src/link-follow.ts`、`src/table-fullscreen.ts`（快照清理）、`src/copy-data.ts`。Rust 不动。
 - docs：`文案-Copy.md`（D632 / D302）、`docs/specs/replace-widget-contracts.md`、`docs/backlog.md`（删一条）。
 - tests：新视觉场景、`tests/visual/playwright.config.ts`（webkit-realua 名单）、两份登记表、受影响的既有场景回扫。
-- 视觉：图片显露态是新像素（原文一行 + 图片下移）；候选截图先交 Alex 过目，不自行 `--update`。
+- 视觉：图片显露态是新像素（原文一行 + 图片下移）。候选截图由编排方 2026-12-12 依 Alex 授权（已裁方案的基线由编排方代过目）过目放行，新增两张 chromium 元素级基线 `tests/visual/baselines/image-reveal-dec12.spec.ts-snapshots/image-reveal-{standard,linked}-chromium-darwin.png`。
 - 关联约束：ADR 0010 第 4 条；ADR 0003 §3（不改写文档）；ADR 0002 §6（文档打开与键入路径零新增工作：取图只在 `⌘⏎` 时扫描该引用附近的 DOM）；REVIEW.md「浮层 / 菜单关闭后交还焦点」（WebKit 必测）、「同一语义两处真源」（打开句柄只一份）、「设定类现状断言只读了一句」（旧表述同批清扫）、「文案改号只改了文案表」（本 change 不改号）。
 
 ## 节点 2：归档记录（实现完成后填写）

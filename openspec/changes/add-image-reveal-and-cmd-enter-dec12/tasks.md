@@ -23,10 +23,12 @@
 
 ## 4. 验证
 
+- [x] 4.0 合并本地 master（`f64bbe7b`，含 fix-bracket-bare-url-link-dec12 / fix-emphasis-nested-inline-dec12）：冲突两处按「外层链接优先」与 master 的 `standardImageTarget` 判据合并，单测 2800 全过
+
 - [x] 4.1 新场景两引擎全绿（`.local/missions/add-image-reveal-and-cmd-enter-dec12/02-green.log`，32 passed）；受影响既有场景回扫（图片 / 链接 / 普查 / 快照相关 13 份 spec，`03-related.log`，284 passed / 1 skipped）
 - [x] 4.2 新增 / 修改的断言逐条做**反向必红**实测（`scripts/visual/mutation-check.sh`），红 / 绿两次读数进证据（汇总 `.local/missions/add-image-reveal-and-cmd-enter-dec12/04-mutations-readings.md`；m10 只在 webkit-realua 红，符合预期）
 - [x] 4.3 显露态切换的渲染读取次数实测（design 第 3 节的代价），读数写回 design 第 3 节（进出显露 0 次重读；显露态每次改原文 +1）
-- [ ] 4.4 新像素候选截图放 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/baselines/add-image-reveal-and-cmd-enter-dec12/`，停下报编排方过目（不自行 `--update`）
+- [x] 4.4 新像素候选截图放 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/dogfood-dec11/baselines/add-image-reveal-and-cmd-enter-dec12/`，编排方 2026-12-12 依 Alex 授权过目放行后 `--update` 生成两张元素级基线（普通 / 套链接图片的并显态，chromium）；反向必红：widget 挂回引用起点 → 两条像素断言红（`07-pixel-reverse.log`），恢复后绿（`07-pixel-green.log`）
 - [ ] 4.5 真机场景 `222h-editor-image-reveal-cmd-enter-dec12` 已写（`--check` PASS、COVERAGE.md 已重生成），**未跑**：按编排方要求只写不跑，待真机时段
 - [x] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [ ] 4.7 门禁：`scripts/gate.sh quick` 与 `scripts/gate.sh visual`，照抄 `GATE RESULT` 原文与退出码
