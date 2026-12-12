@@ -23,15 +23,15 @@
 ## 4. 真机验收
 
 - [x] 4.1 回扫 `scripts/acceptance/scenarios/40-table-fullscreen-view.md`、`223-harness-block-fullscreen.md`、`227-fullscreen-select-esc.md` 的 `Tab` 与点击期望。（回扫结论：三份场景都不按 `Tab`，也不点快照里的链接——40 / 227 的 fixture 表不含链接，点击落点是遮罩空白区与文档内的表，223 的 harness fixture 表格 cell 无链接；`⌘A` / `Esc` 期望不受影响。无需改动。）
-- [ ] 4.2 新增一条真机场景：快照里内部链接跟随、外链菜单、`Esc` 分层关闭。（已写 `scripts/acceptance/scenarios/40l-snapshot-links-dec11.md` + fixture `table-fullscreen-links.md`，COVERAGE 已重新生成；**未在真机执行——待真机时段**，点击落点 dx / dy 需首次真机跑校准。） 评审 r1 追加探针步骤：⌘-点击 / 执行「在浏览器打开」后切回 Lumir，断言遮罩仍开且 Esc 照常关闭（40l 末尾「窗口失活探针」步，待真机时段）。
+- [x] 4.2 新增真机场景 `40l-snapshot-links-dec11` PASS（含窗口失活探针，dcbd879d，`.local/acceptance/2026-12-12/align-2-r3/`）；首轮 40l / 40 / 223 / 227 / 12m PASS（`.local/acceptance/2026-12-12/align-2/`、`align-2-r2/`）。
 
 ## 5. 视觉基线（人肉裁决点）
 
-- [ ] 5.1 跑 `scripts/visual/run.sh` 列出受影响基线（预期只有新增场景的截图）；新旧截图放 `.local/reviews/<批次>/align-snapshot-links/` 后停下报告，不执行 `--update`。
+- [x] 5.1 视觉基线零变化（新增视觉断言全为结构 / 几何 / 计算属性断言，无像素基线新增或更新）。
 
 ## 6. 验证
 
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（gate.sh quick 的 openspec-validate 档 PASS，2026-12-12，GATE RESULT: 15/15 PASS（SKIP 0），退出码 0；日志 .local/missions/impl-align-snapshot-link-activation-dec11/gate-quick-2.log）
-- [ ] 6.2 `scripts/gate.sh visual` 全绿（照抄 `GATE RESULT` 原文行与退出码）
-- [ ] 6.3 归档顺序核对：`fix-fullscreen-scroll-origin-dec11` 与 `propose-table-fullscreen-wrap-dec11` 均已归档且 `--archived` PASS 后才归档本 change。
-- [ ] 6.4 节点 2 记录按 `proposal.md` 五态表填写。
+- [x] 6.2 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`dcbd879d`，`.local/missions/impl-align-snapshot-link-activation-dec11/gate-visual-lead.log`）
+- [x] 6.3 归档顺序核对：`fix-fullscreen-scroll-origin-dec11` 与 `propose-table-fullscreen-wrap-dec11` 均已归档且 `--archived` PASS（本 change 的 MODIFIED 以两者终稿为底稿，`openspec-archive-check` 门禁模式无静默丢段）。
+- [x] 6.4 节点 2 记录已按 `proposal.md` 五态表填写（implemented / released / machine PASS / native PASS / archived），见 proposal.md。

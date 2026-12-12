@@ -130,11 +130,14 @@ export default defineConfig({
     // change align-snapshot-link-activation-dec11 起表格全屏快照里的链接 / 图片可激活（m240-table-fullscreen-links）同行：
     // 判据是焦点去向（放大层被动关闭后遮罩是否持焦、窗口失活时遮罩是否保持打开、WebKit 拖选后的首次点击），
     // 缺陷只在真机 WKWebView 的焦点 / 选区行为下暴露，chromium 看不见（评审 r1 的 P2-1 / P3-1 现场）。
+    // change add-activatable-registry-gate-dec11 起可激活元素普查（activatable-census）同行：判据含点击后的焦点 / 选区
+    // 去向（快照遮罩、链接菜单、放大层）与按下—抬起的合成 click，缺陷现场是真机 WKWebView（REVIEW.md「浮层 / 菜单关闭后
+    // 交还焦点」条：只跑 chromium 等于没测），两个引擎各判一次。
     ...(webkitRealuaPresent
       ? [
           {
             name: "webkit-realua",
-            testMatch: /m280-overlay-esc-scroll\.spec\.ts|m361-harness-ime-enter\.spec\.ts|skill-visible-selection-nov25\.spec\.ts|m642-overlay-select-all\.spec\.ts|m668-vault-remove-focus\.spec\.ts|m815-composer-selection-highlight\.spec\.ts|editing-oracle\.spec\.ts|m831-harness-composer-codemirror\.spec\.ts|logical-line-selection-nov30\.spec\.ts|markdown-editing-stability\.spec\.ts|text-clipboard-adversarial\.spec\.ts|persistence-adversarial\.spec\.ts|harness-async-adversarial\.spec\.ts|first-run-empty-state\.spec\.ts|first-run-error-copy\.spec\.ts|quit-dialog-escape-nov27\.spec\.ts|composer-midline-caret-dec02\.spec\.ts|quote-list-geometry\.spec\.ts|harness-image-click-view-keyboard-dec08\.spec\.ts|m634-harness-block-fullscreen\.spec\.ts|m240-table-fullscreen-links\.spec\.ts|table-selection-shape-dec10\.spec\.ts|table-selection-keys-dec10\.spec\.ts|table-empty-cell-caret-dec10\.spec\.ts|url-paste-title\.spec\.ts|link-menu-viewport-dec11\.spec\.ts|ime-undo-grouping-dec11\.spec\.ts|harness-table-fullscreen-wrap-dec11\.spec\.ts|table-fullscreen-wrap-dec11\.spec\.ts|activatable-census\.spec\.ts/,
+            testMatch: /m280-overlay-esc-scroll\.spec\.ts|m361-harness-ime-enter\.spec\.ts|skill-visible-selection-nov25\.spec\.ts|m642-overlay-select-all\.spec\.ts|m668-vault-remove-focus\.spec\.ts|m815-composer-selection-highlight\.spec\.ts|editing-oracle\.spec\.ts|m831-harness-composer-codemirror\.spec\.ts|logical-line-selection-nov30\.spec\.ts|markdown-editing-stability\.spec\.ts|text-clipboard-adversarial\.spec\.ts|persistence-adversarial\.spec\.ts|harness-async-adversarial\.spec\.ts|first-run-empty-state\.spec\.ts|first-run-error-copy\.spec\.ts|quit-dialog-escape-nov27\.spec\.ts|composer-midline-caret-dec02\.spec\.ts|quote-list-geometry\.spec\.ts|harness-image-click-view-keyboard-dec08\.spec\.ts|m634-harness-block-fullscreen\.spec\.ts|table-selection-shape-dec10\.spec\.ts|table-selection-keys-dec10\.spec\.ts|table-empty-cell-caret-dec10\.spec\.ts|ime-undo-grouping-dec11\.spec\.ts|url-paste-title\.spec\.ts|link-menu-viewport-dec11\.spec\.ts|harness-table-fullscreen-wrap-dec11\.spec\.ts|table-fullscreen-wrap-dec11\.spec\.ts|m240-table-fullscreen-links\.spec\.ts|activatable-census\.spec\.ts/,
             use: { browserName: "webkit" as const, userAgent: REAL_WEBKIT_UA },
           },
         ]

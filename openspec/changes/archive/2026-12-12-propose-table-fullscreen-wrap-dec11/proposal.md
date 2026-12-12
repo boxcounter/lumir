@@ -94,16 +94,36 @@ Alex 原话（2026-12-11 22:00，对修订后的提案文本）：「批准。�
 
 依 AGENTS.md「已裁决事项不等开工口令」，实现随本 change 立项（排在 `fix-fullscreen-scroll-origin-dec11` 之后归档）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
 口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
 
+### 状态分列
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码；或命令 + 计数 + 日志〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt；无真机项写原因〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数；归档前写「否：待归档」〕 |
+| implemented | 是（合并 `ca5217b2`；分支 `impl-table-fullscreen-wrap-dec11`） | 实现面评审 r1-delta clean 绑 `e0a4796f`；`bf825fd6` 为 P3-a 收口 |
+| released | 否：本批不打包（dogfood 批次，发布另起） | — |
+| machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-table-fullscreen-wrap-dec11/gate-visual-final.txt`，跑在 `bf825fd6`） |
+| native PASS | 是：40w PASS（bf825fd6，wrap-r3）+ 首轮 40w/40/40o/223 PASS（wrap） | `.local/acceptance/2026-12-12/wrap-r3/40w-table-fullscreen-wrap/status.txt` = PASS；`.local/acceptance/2026-12-12/wrap/` 首轮 4 场景 = PASS；Alex 看过真机列宽截图「合适。」 |
+| archived | 是（归档提交 `de54f348`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 38 段 / 0 丢段），读数见「归档后」 |
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节。
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-11「采纳 F1。」「同意并入。」「批准。」，记录于 proposal「节点 1」节。实现期无静默扩 scope——diff 只含求解模块 `src/table-wrap-widths.ts`、全屏遮罩折行钮、命令 `table.toggle-fullscreen-wrap`、场景与文档，与「What Changes / Non-goals」一致（独立评审 r1 / r1-delta 逐项核对）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-wrap-r1.md`）→ r1-delta clean / merge（无 P1/P2，3 条 P3 不阻塞，`.local/reviews/dogfood-dec11/review-wrap-r1-delta.md`），绑定 tip `e0a4796f`。tip 之后 `bf825fd6`（lead 要求的 P3-a 收口：短列下限取默认真实宽 + M7 反向必红，纯求解逻辑收口）。
+3. **tasks 完成**：tasks.md 全勾（4.4 真机耗时 / 画布一致率无读数通道，写明放弃理由——需另写 dev-only 探针，不阻塞；5.2 归档前核对完成；6.4 节点 2 记录已填）。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线零变化（新增视觉断言全是结构 / 计算属性 / 几何断言，未执行 `--update`）。
+5. **规格对账（归档前读数）**：editor-live-preview 1 条 MODIFIED、harness 1 条 MODIFIED、keymap-commands 1 条 ADDED；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段，editor-live-preview MODIFIED 含 fs-scroll 增量）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。本 change 是有序链第 2 环：前一环 `fix-fullscreen-scroll-origin-dec11` 已归档，本环 MODIFIED 以其全文为底稿。
+
+### 归档后 — 2026-12-12：
+
+- 合并提交：`ca5217b2`（`git merge --no-ff`，五要件指针见提交信息）。
+- 归档提交：`de54f348`（父提交 `ca5217b2`）；归档目录 `openspec/changes/archive/2026-12-12-propose-table-fullscreen-wrap-dec11/`，并入后的 living spec `openspec/specs/{editor-live-preview,harness,keymap-commands}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs propose-table-fullscreen-wrap-dec11`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 1 modified`）、`harness: update`（`~ 1 modified`）、`keymap-commands: update`（`+ 1 added`）；`Totals: + 1, ~ 2, - 0, → 0`；`Change 'propose-table-fullscreen-wrap-dec11' archived as '2026-12-12-propose-table-fullscreen-wrap-dec11'`；`openspec-links: PASS（校验 762 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 6 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-propose-table-fullscreen-wrap-dec11：2 条 MODIFIED，对比 38 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 合并 master 的冲突解决：`src/copy-data.ts` / `文案-Copy.md` 的 D 编号（wrap D1195–D1197 与 eink D1183–D1186 无碰撞，合并为 D1183–D1186 → D1195–D1197）；`tests/visual/playwright.config.ts` 的 webkit-realua testMatch 合并（wrap 两 spec + ime-undo-grouping spec）；`scripts/acceptance/COVERAGE.md` 重生成（359 场景 / 311 item）。单元测试 2662 pass / 0 fail 复核 D 编号漂移门禁。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 有序链第 2 环完成：下一环 `align-snapshot-link-activation-dec11`（以本 change 终稿为底稿）可据此归档。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview` / `harness` / `keymap-commands`，无新建 living spec）。

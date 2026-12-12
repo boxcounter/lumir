@@ -28,6 +28,7 @@ import {
   keyEditForInput,
   emptyFieldErrors,
   errorCount,
+  fieldErrorEntries,
   fileInvalidBody,
   fileInvalidReason,
   localizeModelNotes,
@@ -1633,4 +1634,29 @@ test("非法 backend 在文件里：点同名单选不发 patch（沿用 enabled
   });
   draft.web.backend = { value: base.defaults.web_access_backend, explicit: false };
   assert.deepEqual(buildPatch(draft, base, base.revision!).web_access?.backend, { kind: "reset" });
+});
+
+// change add-eink-error-markers-dec11：汇总横幅条目与底栏「需要修正（N 项）」同源。
+test("fieldErrorEntries：逐条列出全部错误、次序跟视觉次序，N 恒等于条目数（含网页访问）", () => {
+  const errors = mapFieldErrors([
+    { path: "", code: "settings_patch_invalid", message: "文件级" },
+    { path: "web_access.origins", code: "web_access_origin_invalid", message: "网页访问" },
+    { path: "harness.provider", code: "settings_active_provider_missing", message: "当前使用" },
+    { path: "harness.providers.kimi-work.models[1].window", code: "harness_model_window_range", message: "窗口" },
+    { path: "harness.providers.kimi-work.models[1].id", code: "harness_model_id_duplicate", message: "同行 id" },
+    { path: "harness.providers.kimi-work.models[0].id", code: "harness_model_id_duplicate", message: "首行 id" },
+    { path: "harness.providers.kimi-work.api_key", code: "harness_api_key_empty", message: "Key" },
+    { path: "providers[0].id", code: "settings_provider_id_invalid", message: "新增 id" },
+  ]);
+  const entries = fieldErrorEntries(errors);
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["addId", "apiKey", "model", "model", "active", "web", "file"],
+  );
+  // 模型行按行计一条，原因取 id（先于 window）
+  const models = entries.filter((entry) => entry.kind === "model");
+  assert.deepEqual(models.map((entry) => (entry.kind === "model" ? [entry.index, entry.field] : null)), [[0, "id"], [1, "id"]]);
+  assert.equal(errorCount(errors), entries.length);
+  // 反向：空错误 = 零条
+  assert.equal(fieldErrorEntries(emptyFieldErrors()).length, 0);
 });

@@ -31,16 +31,16 @@
 - [x] 4.1 新增视觉场景覆盖 design §7 列出的断言，落 `tests/visual/scenes/` 新文件（不改既有 m240 场景的判据，只引用其几何读数）。
 - [x] 4.2 扩展真机验收：新场景 `40w-table-fullscreen-wrap`（跨分支编号约定：既有编号 + 字母后缀，未直接改 `40-table-fullscreen-view.md`）。**40w 已真机 PASS（19ed6e4d）；折行后的列宽观感与钮位置只留截图，归 Alex 手感裁决**。真机首跑发现的「行 1」折行缺陷见 design §3.7，修复后需 device-runner 复跑并重截折行前 / 后。
 - [x] 4.3 视觉基线：新增态的基线截图 Alex 过目后再 `--update`（人肉裁决点）；动过 `src/style.css` 后本地跑一次 `scripts/gate.sh visual`。 （本 change 的新增视觉断言全部是结构 / 计算属性 / 几何断言，没有新增像素基线，**未执行任何 --update**；`gate.sh visual` 整档 17/17 PASS，既有基线零变化，读数 `.local/missions/impl-table-fullscreen-wrap-dec11/gate-visual-final.txt`）
-- [ ] 4.4 〔待真机时段〕真机补测：求解 + 测量耗时（目标单次任务 ≤16ms）、画布估计与真实折行的一致率；读数写进证据。
+- [x] 4.4 真机补测放弃：求解 + 测量耗时（目标单次任务 ≤16ms）与画布估计 / 真实折行一致率无读数通道——真机套件无对应通道，需另写 dev-only 探针，不阻塞本 change；40w 真机 PASS 与列宽观感截图归 Alex 手感裁决（Alex「合适。」）。
 
 ## 5. 文档与规格
 
 - [x] 5.1 `docs/specs/table-reading.md` §3 末尾加指针句（见 design §5）；同批 `rg` 确认没有「全屏一律不折行」的旧句遗留。
-- [ ] 5.2 〔归档前由编排方核对；fs-scroll 已归档，本 change 的 editor-live-preview 块以其全文为底稿，docs-check 的 MODIFIED 对账已绿；align-snapshot-link-activation-dec11 排在本 change 之后，以本 change 终稿为底稿〕 `editor-live-preview`、`harness` 与 `keymap-commands` 的 specs 增量与实现合同一致；归档前核对 `harness` 的 MODIFIED 块仍包含现行全文（`rg` 确认期间没有别的 change 动过那条 requirement）、`editor-live-preview` 的 MODIFIED 块仍包含 `fix-fullscreen-scroll-origin-dec11` 的增量（归档顺序：先它、后本 change）。
+- [x] 5.2 归档前核对完成：fs-scroll 已归档，本 change 的 editor-live-preview MODIFIED 以其全文为底稿（含 fix-fullscreen-scroll-origin-dec11 的「每次打开的初始滚动位置为原点」scenario）；harness MODIFIED 含现行全文；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；align-snapshot-link-activation-dec11 排在本 change 之后。
 
 ## 6. 验证
 
 - [x] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 6.2 `scripts/docs-check.sh` 通过（含 MODIFIED 对账门禁）
 - [x] 6.3 新增 / 修改的断言逐条做**反向必红**实测（design §7 的四个反例），两次读数记进证据 （读数在 `.local/missions/impl-table-fullscreen-wrap-dec11/reverse-red-M1…M4*.txt`（红）与 `green-readings.txt`（绿）；M1 在单测与视觉层都判红，M2 首版变异体是空操作、已改为有效变异体后判红，M3 / M4 判红；真机后补 M5「放得下的列被压窄」（chromium + webkit 判红）与 M6「保序第三遍」（多种子随机表判红））
-- [ ] 6.4 〔归档阶段由编排方填写〕节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按四类归因，不混算。
+- [x] 6.4 节点 2 记录已按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），见 proposal.md

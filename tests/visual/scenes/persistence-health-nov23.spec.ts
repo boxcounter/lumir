@@ -739,10 +739,18 @@ test("V4c 横幅：写失败与枚举失败同时在场（同一横幅两段、�
   //   900 宽：两段折成两行——第二段从第一段下缘之后开始，横幅不被内容撑破。
   // 这里不强制 1200 宽就换行（flex-wrap 的语义是「放不下才换」），但两行形态必须有
   // 可观测的几何判据，不能只查文案与按钮。
+  // 1200 宽「并排还是折行」取决于字体度量：错误标记（✕ + 600 字重，add-eink-error-markers-dec11）
+  // 让第一段变宽后，本机字体仍并排，CI runner（macos-26）的字体度量下折成两行（2026-12-12 CI run
+  // 48903674167 读数：两段 top 差 29.5px）。两种形态都合法，判据是 flex-wrap 的不变量本身：
+  // 同一行时第二段在第一段右侧、不重叠；折行时第二段从第一段下缘之后开始。
   const wide = await recoveryBannerGeometry(page);
   expect(wide.rects).toHaveLength(2);
-  expect(Math.abs(wide.rects[0]!.top - wide.rects[1]!.top)).toBeLessThanOrEqual(0.5);
-  expect(wide.rects[1]!.left).toBeGreaterThanOrEqual(wide.rects[0]!.right - 0.5);
+  const sameRow = Math.abs(wide.rects[0]!.top - wide.rects[1]!.top) <= 0.5;
+  if (sameRow) {
+    expect(wide.rects[1]!.left).toBeGreaterThanOrEqual(wide.rects[0]!.right - 0.5);
+  } else {
+    expect(wide.rects[1]!.top).toBeGreaterThanOrEqual(wide.rects[0]!.bottom - 0.5);
+  }
   for (const rect of wide.rects) {
     expect(rect.bottom).toBeLessThanOrEqual(wide.banner.bottom + 0.5);
     expect(rect.left).toBeGreaterThanOrEqual(wide.banner.left - 0.5);
