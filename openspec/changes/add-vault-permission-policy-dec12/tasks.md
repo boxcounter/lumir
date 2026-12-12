@@ -2,7 +2,7 @@
 
 ## 0. 前置
 
-- [ ] 0.1 节点 1 通过后修订 ADR 0007 Decision 7 为「9 + 1 + 3 + 1」（新增第四类「策略工具」，首件 `permissions_update`），抄录 Alex 裁决原话，更新修订行与 Revisit 第三分支的消费记录
+- [x] 0.1 节点 1 通过后修订 ADR 0007 Decision 7 为「9 + 1 + 3 + 1」（新增第四类「策略工具」，首件 `permissions_update`），抄录 Alex 裁决原话，更新修订行与 Revisit 第三分支的消费记录
 
 ## 1. 策略文件
 
