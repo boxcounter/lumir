@@ -54,7 +54,7 @@ living spec 的「对话面板」requirement 只规定了 `[文字](url)`、`<ur
 - 影响的 specs：`harness`（ADDED「harness 面板里的方括号文本不构成链接」）。
 - 影响的代码：`src/harness-panel.ts`（`renderInlineNode` 的 `Link` / `Autolink` / `URL` / `Image` 分支与三个小函数）。
 - 影响的测试：新增 `tests/unit/harness-bracket-link.test.ts`（内容 × 后缀 × 强调 × 块的属性测试 + 标准链接 / 图片对照 + 与编辑器判据的对照）；
-  新增真机验收场景 `scripts/acceptance/scenarios/152b-harness-bracket-link-dec12.md` 与 mock fixture `harness-mock-bracket-link.json`（合成内容，`example.invalid`；本 change 不跑真机，由编排方安排）。
+  新增真机验收场景 `scripts/acceptance/scenarios/152b-harness-bracket-link-dec12.md` 与 mock fixture `harness-mock-bracket-link.json`（合成内容，`example.invalid`；真机读数见 tasks 4.5）。
   回扫既有场景：`152-harness-transcript-link-and-time`、`tests/visual/scenes/m460-harness-transcript-link-and-time.spec.ts` 及其余含 `lumir-hp-link` 的视觉 spec 只用裸 URL 与 `[文字](url)`，期望不变。
 - 产品可见变化：面板里的方括号文本重新显示方括号（修复前被隐藏并渲染成锚）；方括号里的 URL 是独立的链接；标签是 URL 的标准链接显示该 URL 文字、打开 `(` 之后的目标；引用点、`[x]()` 与 wikilink 形态不再产生空 href 的死锚。
   路径候选在方括号文本里与正文同口径（`[src/a.md]` 若 `src/a.md` 在文件索引里，则与正文里的 `src/a.md` 一样成为路径链接；修复前方括号里不链接化）。
@@ -74,5 +74,5 @@ Alex 2026-12-12 裁决：确定 bug，另立小 change 直接修；节点 1 视�
 | implemented | 是（未合并；分支 `fix-harness-bracket-link-dec12`） | 实现 + 属性测试 + 场景 + 文档 `63f0a356`；合并后写 merge hash |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（代码 tip `63f0a356`，`.local/missions/fix-harness-bracket-link-dec12/gate-quick2.log`）；单测 `harness-bracket-link` 12/12，反向必红读数见 tasks 3.2；visual 档不触发（tasks 4.4） |
-| native PASS | 否：待真机 | 场景 152b 由编排方安排，未跑 |
+| native PASS | 是（修 oracle 后） | 场景 152b：修复后 `PASS 12.5s`（13/13）`.local/acceptance/2026-12-12/152b-harness-bracket-link-dec12/status.txt`；修复前面板 `FAIL`（10/13 判红）`.local/acceptance/2026-12-12-prefix-63f0a356-panel-master/152b-harness-bracket-link-dec12/status.txt`；首跑 2 条 oracle 缺陷（AX 值裁空白）已修，见 tasks 4.5 |
 | archived | 否：待归档 | 无 |

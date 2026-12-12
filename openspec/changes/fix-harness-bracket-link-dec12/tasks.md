@@ -41,11 +41,17 @@
 ## 4. 验收场景与门禁
 
 - [x] 4.1 真机验收场景 `scripts/acceptance/scenarios/152b-harness-bracket-link-dec12.md` + mock fixture `harness-mock-bracket-link.json`（合成内容，`example.invalid`）；
-  `coverage.mjs --write` 重生成 `COVERAGE.md`，`run.mjs --check` 静态校验 `CHECK PASS 152b-harness-bracket-link-dec12`。**未真机跑**（由编排方安排；断言形态沿用场景 152 的 AX 形态，见场景头注记）。
+  `coverage.mjs --write` 重生成 `COVERAGE.md`，`run.mjs --check` 静态校验 `CHECK PASS 152b-harness-bracket-link-dec12`。真机读数见 4.5。
 - [x] 4.2 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：`Totals: 34 passed, 0 failed (34 items)`；`validate fix-harness-bracket-link-dec12 --strict`：`Change 'fix-harness-bracket-link-dec12' is valid`。
 - [x] 4.3 `scripts/gate.sh quick`（非沙箱，代码 tip `63f0a356`，日志 `gate-quick2.log`）：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0。
   首跑（`gate-quick.log`）为 `GATE RESULT: 14/14 PASS（SKIP 1）`，退出码 0：`tsc-visual` 因 `tests/visual` 依赖未装 SKIP（环境，非产品；`pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile` 后复跑 `tsc-visual` 为 PASS）。
 - [x] 4.4 视觉档：未触发。`src/style.css`、`src/preview/**`、`tests/visual/scenes/**` 零改动（AGENTS.md「视觉门禁分层」的触发面），既有 harness 视觉场景的面板输入逐一回扫（2.4）不含方括号文本，`Link` 标准形态 / 裸 URL / 路径的 DOM 与修复前逐节点相同。
+
+- [x] 4.5 真机场景 152b（编排方 2026-12-12 夜间授权，起跑前 `/tmp/lumir-acceptance-rmachine.lock`、`/tmp/lumir-device.lock` 不存在、无在场 Lumir 实例；驱动 `LUMIR_CU_BIN=scripts/acceptance/drivers/dsh/bin.mjs`，dev flavour，隔离配置与合成 vault）：
+  - 首跑（代码 tip `63f0a356`）`FAIL 32.0s`：13 条断言 11 PASS、2 FAIL——`[甲 ` / ` 乙]` 两条是**测试 oracle 缺陷**（AX 静态文本值裁首尾空白，实测 `= "方括号一 [甲"` / `= "乙] 收尾。"`，断言误带空格），产品渲染读数正确（AXLink 文本为 URL 原文、方括号在场、标准链接 `AXLink URL` 与 `help` 都是 `(` 之后的目标）。不计产品 FAIL；只改断言形态、未放宽判据。
+  - 修 oracle 后复跑（本分支代码）`PASS 12.5s`、13/13 断言：`.local/acceptance/2026-12-12/152b-harness-bracket-link-dec12/status.txt` = PASS。
+  - 反向必红：同一场景在修复前的面板（`src/harness-panel.ts` 还原为 `origin/master` 版本，其余同分支）`FAIL`，13 条里 10 条判红（方括号 `[甲` / `乙]` 可见、方括号里 / 引用点 / `![…]` / 表格 cell 里的 URL 文字、标签是 URL 的链接的标签文字与 `help` 目标）；3 条在修复前同样绿（`[r]` 后缀可见、`![` 可见、`not help=标签 URL`：修复前标签文本为空的锚不进 AX 树，该反向断言在修复前恒绿，属弱断言，由前面的正向断言承担区分度）。证据：`.local/acceptance/2026-12-12-prefix-63f0a356-panel-master/152b-harness-bracket-link-dec12/`（status.txt = FAIL）。修复前的 AX 里 `[甲 U 乙]` 只有一个吞掉方括号的锚，与修复后 `AXStaticText "方括号一 [甲"` + `AXLink(URL)` + `AXStaticText "乙] 收尾。"` 三段对比成立。
+  - 真机后 `src/harness-panel.ts` 已还原并 `diff` 核对与实现 tip 逐字一致；套件结束后无 stray Lumir 实例（`STRAY-SCAN none`），跑批锁已释放。
 
 ## 5. 收尾
 
