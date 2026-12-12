@@ -56,11 +56,11 @@ Alex 2026-12-12「采纳你的建议。」（建议内容即上节「What Change
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `fix-link-menu-identity-and-registry-gaps-dec12`；合并 master 的 merge hash 见「归档后」） | 实现提交 `e773831d`（link-follow）、`7a19ac34`（登记表门禁）；失败测试先行提交 `e8b169d7`、`0657788f` |
+| implemented | 是（合并 `1dbd39cc`；分支 `fix-link-menu-identity-and-registry-gaps-dec12`） | 实现提交 `e773831d`（link-follow）、`7a19ac34`（登记表门禁）；失败测试先行提交 `e8b169d7`、`0657788f` |
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | 评审 r1 返修后（含 `git merge master`）：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-link-menu-identity-and-registry-gaps-dec12/13-quick-after-merge.log`）；相关单 spec（link-menu-identity / link-menu-viewport / activatable-link-menu / popup-nav-matrix / activatable-census，chromium + webkit-realua）279 passed（`14-*.log`）；持锁整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`15-visual-run3-gate.log`，14 skipped   2972 passed (46.9m)）。返修前的两次整档：第一次 `GATE RESULT: 16/17 PASS（SKIP 0）`、退出码 1，唯一失败是 popup-nav-matrix「quick-open 组合期让路」，归类「已归因：测试竞态，已修」（评审 r1：`open()` 在游标仍为 -1 时返回，120ms 去抖后的补帧才把游标放到 0；单独提交 `5f06ca66` 修测试，把后续等待改 130ms 的变异 ×10 两引擎全绿），不计产品缺陷；第二次 `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0 |
 | native PASS | 是：回扫 12 / 12m / 12v / 152t 4/4 PASS（`4dcd300e`） | `.local/acceptance/2026-12-12/small-fixes/` 4 场景 status.txt = PASS |
-| archived | 否：待归档 | — |
+| archived | 是（归档提交 `3a6dc7b5`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 47 段 / 0 丢段），读数见「归档后」 |
 
 未发生项写「否」/「不适用」+ 原因；失败项按四类归因，不混算。
 
@@ -71,3 +71,13 @@ Alex 2026-12-12「采纳你的建议。」（建议内容即上节「What Change
 3. tasks：`tasks.md` 3.3 之外全勾；3.3 随本记录勾选。
 4. 门禁：见上表 machine PASS；无真机项。
 5. 规格对账：`node scripts/openspec-archive-check.mjs` PASS（含在 docs-check 里）；`validate --all --strict` 含在 `openspec-validate` 门禁里 PASS；归档队列条目待归档时处理。
+
+### 归档后 — 2026-12-13：
+
+- 合并提交：`1dbd39cc`（`git merge --no-ff`；分支基于 master `660ef916`，合并时解 `tests/visual/playwright.config.ts` testMatch 冲突——link-menu-identity 与 image-reveal 取并集）。
+- 归档提交：`3a6dc7b5`（父提交 `1dbd39cc`）；归档目录 `openspec/changes/archive/2026-12-13-fix-link-menu-identity-and-registry-gaps-dec12/`，并入后的 living spec `openspec/specs/activatable-elements/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-link-menu-identity-and-registry-gaps-dec12`，exit 0）：`Task status: ✓ Complete`；`activatable-elements: update`（`~ 2 modified`）；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'fix-link-menu-identity-and-registry-gaps-dec12' archived as '2026-12-13-fix-link-menu-identity-and-registry-gaps-dec12'`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-13-fix-link-menu-identity-and-registry-gaps-dec12：2 条 MODIFIED，对比 47 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-13）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-13）。
+- 新建 capability Purpose 核对：不适用（只改既有 `activatable-elements`，无新建 living spec）。
