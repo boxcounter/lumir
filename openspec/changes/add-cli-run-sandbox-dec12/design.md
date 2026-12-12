@@ -19,7 +19,7 @@
 (deny file-read* (subpath (param "OTHER_VAULT_0")))
 ; 3. 被授权 vault 自己的 deny
 (deny file-read* (subpath (param "GRANTED_DENY_0")))
-; 3b. deny 路径的各级祖先目录不可改名、不可删除（防「移动祖先目录」绕过，第 1 环评审 r1 P1-1 的同类缺口）
+; 3b. deny 路径的各级祖先目录（一直到 /）不可改名、不可删除（防「移动祖先目录」绕过，第 1 环评审 r1 P1-1 的同类缺口）
 (deny file-write-unlink file-write-rename? (literal (param "DENY_ANCESTOR_0")))
 ; 4. 策略目录只读
 (deny file-write* (subpath (param "POLICY_DIR_0")))
@@ -34,7 +34,7 @@
 
 ### 2.1 实现期实测（2026-12-12，落在 `src-tauri/src/harness/sandbox.rs` / `sandbox_spec.rs`）
 
-- **祖先目录保护的操作名**：改名 / 删除的**源端**由 `file-write-unlink` 管（`mv a b` 对 `a` 触发它；`rmdir` / `rm -r` 同），目的端由 `file-write-create` 管，所以只需拒绝源端。规则：对每条 deny 路径的 `subpath`（含子树里的每一项，防「把子树里的文件搬出来」）与 `deny 路径 → 所在 vault 根` 的每一级祖先（含根本身）各一条 `(deny file-write-unlink …)`；策略目录同样带「到 vault 根」的祖先链，否则 `mv vault vault2` 会把 `.lumir/` 连同策略文件搬到不受保护的路径下。祖先链只到 vault 根（设计范围）；vault 根之上的目录（例如 `~/Documents`）可被改名，已知限制（改名后真实路径变了，旧路径参数不再匹配），是否扩到更高层祖先留待裁决。
+- **祖先目录保护的操作名**：改名 / 删除的**源端**由 `file-write-unlink` 管（`mv a b` 对 `a` 触发它；`rmdir` / `rm -r` 同），目的端由 `file-write-create` 管，所以只需拒绝源端。规则：对每条 deny 路径的 `subpath`（含子树里的每一项，防「把子树里的文件搬出来」）与 `deny 路径 → /` 的每一级祖先（含 vault 根、含 `/` 本身，literal，去重）各一条 `(deny file-write-unlink …)`；其他已登记 vault 的根、被授权 vault 的 deny 路径、通配命中项、通配模式的 vault 根与策略目录也各自带到 `/` 的祖先链。**为什么到 `/`（lead 裁定，2026-12-13）**：规则按路径生成，同一次命令里 `mv ~/Documents ~/Docs2 && cat ~/Docs2/<vault>/finance/q3.md` 会让旧路径的规则失配；vault 的父目录、更高层目录、其他 vault 的祖先都是同类通道。代价：这些目录不能被 `cli_run` 改名 / 删除（里面的内容照常读写），实测 git、python 写临时文件、vault 内新建 / 改名 / 删除普通文件、祖先目录的兄弟项的改名 / 新建都不受影响（`common_toolchains_and_plain_file_operations_keep_working…`）。
 - **deny 展开**：策略里无通配符的条目按真实路径（保留原文大小写）写 `subpath`；带通配符的条目译成 Seatbelt 正则，根路径经 `(regex-quote (param …))` 取自参数，不拼进规则文本；`*` → `[^/]*`、`**` 段 → `(/[^/]+)*`、命中即覆盖子树（`(/.*)?# Design: add-cli-run-sandbox-dec12
 
 ## 1. 启动方式

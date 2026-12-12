@@ -13,7 +13,7 @@
 //! 照样生效（不变量 3）。当前 vault 嵌在被拒的 vault 里时同样挖掉当前 vault。
 
 use super::sandbox::{
-    canonicalize_lenient, Anchored, DenyGlob, DenyRead, SandboxError, SandboxLevel, SandboxSpec,
+    canonicalize_lenient, DenyGlob, DenyRead, SandboxError, SandboxLevel, SandboxSpec,
 };
 use crate::policy::{
     normalize_grant_path, Policy, PolicyError, SandboxMode, POLICY_DIR_REL, POLICY_REL,
@@ -101,10 +101,7 @@ pub fn build(
 
     // 1. 当前 vault。
     add_vault_denies(&mut spec, &current, policy, &[])?;
-    spec.policy_dirs.push(Anchored {
-        path: current.join(POLICY_DIR_REL),
-        anchor: current.clone(),
-    });
+    spec.policy_dirs.push(current.join(POLICY_DIR_REL));
 
     // 2. 授权路径（规范化；vault 外的路径在宽松级别本来就可读，只有它与其他 vault 的关系有意义）。
     let grants: Vec<PathBuf> = policy
@@ -144,15 +141,11 @@ pub fn build(
                         hole.extend(inside);
                         spec.deny_read.push(DenyRead {
                             path: vault.clone(),
-                            anchor: vault.clone(),
                             except: hole,
                         });
                     }
                     add_vault_denies(&mut spec, vault, &other_policy, &current_inside)?;
-                    spec.policy_dirs.push(Anchored {
-                        path: vault.join(POLICY_DIR_REL),
-                        anchor: vault.clone(),
-                    });
+                    spec.policy_dirs.push(vault.join(POLICY_DIR_REL));
                     continue;
                 }
                 Err(error) => warnings.push(SandboxWarning::GrantedVaultInvalid {
@@ -163,7 +156,6 @@ pub fn build(
         }
         spec.deny_read.push(DenyRead {
             path: vault.clone(),
-            anchor: vault.clone(),
             except: current_inside,
         });
     }
@@ -196,17 +188,13 @@ fn add_vault_denies(
             }
             spec.deny_read.push(DenyRead {
                 path,
-                anchor: root.to_path_buf(),
                 except: except.clone(),
             });
         }
     }
     if has_wildcard {
         for path in matched_entries(root, policy)? {
-            spec.guard_paths.push(Anchored {
-                path,
-                anchor: root.to_path_buf(),
-            });
+            spec.guard_paths.push(path);
         }
     }
     Ok(())
@@ -366,7 +354,6 @@ mod tests {
         let literal: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
         // 字面路径保留原文大小写（按真实路径写 subpath）。
         assert_eq!(literal, vec![v.join("Finance"), v.join("a/b.md")]);
-        assert!(plan.spec.deny_read.iter().all(|d| d.anchor == v));
         // 策略文件挖出例外：Policy::matches 对它恒为 false。
         assert!(plan.spec.deny_read[0]
             .except
@@ -378,14 +365,8 @@ mod tests {
             .spec
             .guard_paths
             .iter()
-            .any(|g| g.path == v.join("deep/er/s.key")));
-        assert_eq!(
-            plan.spec.policy_dirs,
-            vec![Anchored {
-                path: v.join(".lumir"),
-                anchor: v.clone()
-            }]
-        );
+            .any(|g| *g == v.join("deep/er/s.key")));
+        assert_eq!(plan.spec.policy_dirs, vec![v.join(".lumir")]);
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -440,11 +421,7 @@ mod tests {
         let plan = built(&a, &[a.clone(), b.clone(), c.clone()]);
         let denied: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
         assert_eq!(denied, vec![b.join("people"), c.clone()]);
-        assert!(plan
-            .spec
-            .policy_dirs
-            .iter()
-            .any(|d| d.path == b.join(".lumir") && d.anchor == b));
+        assert!(plan.spec.policy_dirs.iter().any(|d| *d == b.join(".lumir")));
         std::fs::remove_dir_all(&base).ok();
     }
 

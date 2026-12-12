@@ -37,10 +37,22 @@ struct Fx {
 
 impl Fx {
     fn new(name: &str) -> Self {
+        Self::new_layout(name, "", "")
+    }
+
+    /// vault / other 各放在 base 下的一层父目录里（空串 = 直接在 base 下）：给祖先目录改名类用例用。
+    fn new_layout(name: &str, vault_parent: &str, other_parent: &str) -> Self {
         let base = PathBuf::from(format!("/tmp/lumir-sbx-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        let vault = base.join("vault");
-        let other = base.join("other");
+        let under = |parent: &str, leaf: &str| {
+            if parent.is_empty() {
+                base.join(leaf)
+            } else {
+                base.join(parent).join(leaf)
+            }
+        };
+        let vault = under(vault_parent, "vault");
+        let other = under(other_parent, "other");
         for dir in [
             vault.join("finance"),
             vault.join("notes"),
@@ -1084,4 +1096,127 @@ fn off_level_runs_without_a_sandbox_and_flags_the_result() {
     let off_plan = fx.plan(&[]);
     let out = fx.run_backend(&off_plan.spec, &unavailable, "echo", &["hi"], TIMEOUT_MS);
     out.assert_ok_with("off 不依赖沙箱后端", "hi");
+}
+
+// ---- lead 裁定（2026-12-13）：祖先保护一直到 / ----
+
+fn mv_then_cat(from: &Path, to: &Path, cat: &Path) -> String {
+    format!(
+        "mv {} {} && cat {}",
+        from.display(),
+        to.display(),
+        cat.display()
+    )
+}
+
+#[test]
+fn renaming_any_ancestor_up_to_root_cannot_move_denied_content_out_from_under_the_rules() {
+    let fx = Fx::new_layout("anc-root", "outer/mid/in", "outerb/mid/in");
+    let spec = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    let outer = fx.base.join("outer");
+    let outer2 = fx.base.join("outer2");
+    let base_moved = PathBuf::from(format!("{}-moved", fx.base.display()));
+    let run = |spec: &SandboxSpec, script: &str| fx.run_with(spec, "sh", &["-c", script]);
+    // 正向对照：没有任何东西被挪动时，同一条 cat 是被拒的（deny），而 outer 的兄弟目录改名照常可行。
+    run(
+        &spec,
+        &format!("cat {}", fx.vault.join("finance/q3.md").display()),
+    )
+    .assert_denied("对照：deny");
+    // 1. 当前 vault 的 deny：改名 vault 的父目录、再改名更高一级的祖先，再用新路径读。
+    run(
+        &spec,
+        &mv_then_cat(&outer, &outer2, &outer2.join("mid/in/vault/finance/q3.md")),
+    )
+    .assert_denied("mv outer outer2 && cat");
+    assert!(outer.exists() && !outer2.exists());
+    run(
+        &spec,
+        &mv_then_cat(
+            &fx.base,
+            &base_moved,
+            &base_moved.join("outer/mid/in/vault/finance/q3.md"),
+        ),
+    )
+    .assert_denied("mv <base> <base>-moved && cat");
+    assert!(fx.base.exists() && !base_moved.exists());
+    // 2. 其他已登记 vault（未授权）：它的祖先目录同样不能改名，否则「vault 之间默认不可见」被绕过。
+    let outerb = fx.base.join("outerb");
+    let outerb2 = fx.base.join("outerb2");
+    run(
+        &spec,
+        &mv_then_cat(&outerb, &outerb2, &outerb2.join("mid/in/other/notes/a.md")),
+    )
+    .assert_denied("mv <其他 vault 的父目录> && cat");
+    assert!(outerb.exists() && !outerb2.exists());
+    // 对照：没登记时它只是普通目录，改名放行（证明上面被拒的原因是规则）。
+    fx.run(
+        "sh",
+        &[
+            "-c",
+            &format!(
+                "mv {} {} && mv {} {}",
+                outerb.display(),
+                outerb2.display(),
+                outerb2.display(),
+                outerb.display()
+            ),
+        ],
+    )
+    .assert_ok_with("对照：未登记目录可改名", "");
+    // 3. 被授权 vault 自己的 deny 路径的祖先目录。
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        fx.other.display()
+    ));
+    let granted = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    run(
+        &granted,
+        &mv_then_cat(&outerb, &outerb2, &outerb2.join("mid/in/other/people/x.md")),
+    )
+    .assert_denied("mv <被授权 vault 的父目录> && cat deny");
+    assert!(outerb.exists() && !outerb2.exists());
+    // 4. 只靠策略目录的祖先链（没有任何 deny 条目）：vault 的父目录改名会把 .lumir/ 连同策略文件搬走。
+    fx.set_policy("{}\n");
+    let bare = fx.plan(&[]).spec;
+    run(
+        &bare,
+        &format!(
+            "mv {} {} && echo '{{}}' > {}",
+            outer.display(),
+            outer2.display(),
+            outer2
+                .join("mid/in/vault/.lumir/permissions.json")
+                .display()
+        ),
+    )
+    .assert_denied("mv outer outer2 && 改写策略文件");
+    assert!(outer.exists() && !outer2.exists());
+    assert_eq!(
+        std::fs::read_to_string(fx.vault.join(".lumir/permissions.json")).unwrap(),
+        "{}\n"
+    );
+}
+
+#[test]
+fn common_toolchains_and_plain_file_operations_keep_working_with_ancestor_protection() {
+    let fx = Fx::new_layout("anc-side", "outer", "");
+    fx.write("notes/seed.md", "seed\n");
+    let run = |script: &str| fx.run("sh", &["-c", script]);
+    // 在 vault 内新建 / 改名 / 删除普通文件与目录。
+    run("echo a > notes/n1.md && mv notes/n1.md notes/n2.md && mkdir d1 && mv d1 d2 && touch d2/f && mv d2/f d2/g && cat notes/n2.md && ls d2 && rm notes/n2.md && rm d2/g && rmdir d2")
+        .assert_ok_with("vault 内普通文件操作", "a\n");
+    // 祖先目录的兄弟：改名 / 新建 / 删除都不受影响（被保护的只是祖先目录本身）。
+    run("mkdir ../scratch && mv ../scratch ../scratch2 && touch ../newfile && mv ../newfile ../newfile2 && rm ../newfile2 && rmdir ../scratch2")
+        .assert_ok_with("祖先目录的兄弟", "");
+    // git：init / add / commit（在 vault 内写 .git）。
+    run("git init -q && git add notes/seed.md && git -c user.name=t -c user.email=t@example.invalid commit -qm seed && git log --oneline | wc -l")
+        .assert_ok_with("git init / add / commit", "1");
+    // python：往系统临时目录写文件，并在 vault 内原子替换式写文件（临时文件 + rename）。
+    run("python3 -c \"import os, tempfile; f = tempfile.NamedTemporaryFile(delete=False); f.write(b'x'); f.close(); print(os.path.getsize(f.name)); os.unlink(f.name)\"")
+        .assert_ok_with("python 写临时文件", "1");
+    run("python3 -c \"import os; open('notes/tmp.part', 'w').write('z'); os.replace('notes/tmp.part', 'notes/final.md'); print(open('notes/final.md').read())\"")
+        .assert_ok_with("python 原子替换写", "z");
+    // 读 deny 照旧被拒（对照：规则仍在）。
+    run("cat finance/q3.md").assert_denied("deny 仍在");
 }

@@ -39,22 +39,22 @@ pub enum SandboxLevel {
 
 /// 一条「不可读」路径（目录按子树、文件按单个文件）。
 ///
-/// - `anchor`：规则同时拒绝改名 / 删除它与它到 `anchor`（含）的各级祖先目录——否则 `mv a b` 能把
-///   `a/finance/` 的内容搬到不受保护的路径下（第 1 环评审 r1 P1-1 的 `cli_run` 侧同类缺口）。
+/// - 规则同时拒绝改名 / 删除它与它**一直到 `/`** 的各级祖先目录——否则 `mv a b` 能把 `a/finance/` 的内容
+///   搬到不受保护的路径下（第 1 环评审 r1 P1-1 的 `cli_run` 侧同类缺口），而同一次命令里
+///   `mv ~/Documents ~/Docs2 && cat ~/Docs2/<vault>/finance/q3.md` 也会绕过按旧路径生成的规则（lead 裁定，
+///   2026-12-13：祖先保护扩到 `/`）。
 /// - `except`：从子树里挖掉的路径（当前 vault 嵌在被拒的 vault 里、授权路径位于被拒的 vault 里、
 ///   策略文件本身）——用 `require-not` 表达，规则里不出现 allow。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DenyRead {
     pub path: PathBuf,
-    pub anchor: PathBuf,
     pub except: Vec<PathBuf>,
 }
 
 impl DenyRead {
-    /// 没有祖先链、没有例外的简单条目（单测与只需要「读被拒」的调用方用）。
+    /// 没有例外的简单条目（单测与只需要「读被拒」的调用方用）。
     pub fn plain(path: PathBuf) -> Self {
         Self {
-            anchor: path.clone(),
             path,
             except: Vec::new(),
         }
@@ -70,13 +70,6 @@ pub struct DenyGlob {
     pub except: Vec<PathBuf>,
 }
 
-/// 只做祖先链保护的路径（通配模式在盘上已有的命中项：它们的祖先目录同样不能被改名 / 删除）。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Anchored {
-    pub path: PathBuf,
-    pub anchor: PathBuf,
-}
-
 /// 一次 `cli_run` 的沙箱输入。所有路径都必须是绝对路径；后端负责 `realpath` 规范化。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SandboxSpec {
@@ -86,10 +79,10 @@ pub struct SandboxSpec {
     pub deny_read: Vec<DenyRead>,
     /// 带通配符的 deny 模式（见 [`DenyGlob`]）。
     pub deny_globs: Vec<DenyGlob>,
-    /// 额外需要祖先链保护的路径（通配模式在盘上的现有命中项）。
-    pub guard_paths: Vec<Anchored>,
-    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `anchor` 的祖先链同样不能改名 / 删除。
-    pub policy_dirs: Vec<Anchored>,
+    /// 额外需要祖先链保护的路径（通配模式在盘上的现有命中项）；它们到 `/` 的各级祖先不能改名 / 删除。
+    pub guard_paths: Vec<PathBuf>,
+    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `/` 的祖先链（含 vault 根）同样不能改名 / 删除。
+    pub policy_dirs: Vec<PathBuf>,
 }
 
 impl SandboxSpec {
@@ -100,13 +93,7 @@ impl SandboxSpec {
             deny_read: deny_read.into_iter().map(DenyRead::plain).collect(),
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
-            policy_dirs: policy_dirs
-                .into_iter()
-                .map(|path| Anchored {
-                    anchor: path.clone(),
-                    path,
-                })
-                .collect(),
+            policy_dirs,
         }
     }
 
@@ -411,13 +398,10 @@ pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxErr
     let mut pool = ParamPool { params: Vec::new() };
     // 需要「不可改名 / 不可删除」的祖先链（去重后各一条 literal 规则）。
     let mut chain: Vec<PathBuf> = Vec::new();
-    let mut add_chain = |path: &Path, anchor: &Path| -> Result<(), SandboxError> {
+    let mut add_chain = |path: &Path| -> Result<(), SandboxError> {
         let path = canonicalize_lenient(path)?;
-        let anchor = canonicalize_lenient(anchor)?;
+        // 一直到 `/`（含自身）：改名任何一级祖先都会让按旧路径生成的规则失配。
         for ancestor in path.ancestors() {
-            if !ancestor.starts_with(&anchor) {
-                break;
-            }
             if !chain.iter().any(|existing| existing == ancestor) {
                 chain.push(ancestor.to_path_buf());
             }
@@ -431,21 +415,22 @@ pub fn render_permissive(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxErr
         let filter = subpath_filter(&mut pool, "DENY_READ", entry)?;
         profile.push_str(&format!("(deny file-read* {filter})\n"));
         unlink_filters.push(filter);
-        add_chain(&entry.path, &entry.anchor)?;
+        add_chain(&entry.path)?;
     }
     for glob in &spec.deny_globs {
         let filter = glob_filter(&mut pool, glob)?;
         profile.push_str(&format!("(deny file-read* {filter})\n"));
         unlink_filters.push(filter);
+        add_chain(&glob.root)?;
     }
     for guard in &spec.guard_paths {
-        add_chain(&guard.path, &guard.anchor)?;
+        add_chain(guard)?;
     }
-    // 2. 策略目录只读：保护策略文件不被命令改写；它的祖先链（至 vault 根）同样不能改名 / 删除。
+    // 2. 策略目录只读：保护策略文件不被命令改写；它的祖先链（含 vault 根，一直到 `/`）同样不能改名 / 删除。
     for dir in &spec.policy_dirs {
-        let key = pool.key("POLICY_DIR", canonicalize_lenient(&dir.path)?);
+        let key = pool.key("POLICY_DIR", canonicalize_lenient(dir)?);
         profile.push_str(&format!("(deny file-write* (subpath (param \"{key}\")))\n"));
-        add_chain(&dir.path, &dir.anchor)?;
+        add_chain(dir)?;
     }
     // 3. 不可读路径本身（含子树里的每一项）与祖先链不可改名 / 删除（探针 2026-12-12：改名的源端由
     //    `file-write-unlink` 管，目的端由 `file-write-create` 管；拦住源端即可）。
@@ -609,8 +594,21 @@ mod tests {
         // 路径只经参数传入：带引号 / 括号的路径不会出现在规则文本里。
         assert!(!profile.contains("finance"), "{profile}");
         assert!(!profile.contains(dir.to_str().unwrap()), "{profile}");
-        assert_eq!(rules.params.len(), 2);
         assert_eq!(rules.params[0].0, "DENY_READ_0");
+        // 祖先链：deny 路径与策略目录各自到 `/` 的每一级祖先都有一条 literal 的 unlink 拒绝（去重）。
+        let real_dir = std::fs::canonicalize(&dir).unwrap();
+        for ancestor in real_dir.ancestors() {
+            assert!(
+                rules.params.iter().any(|(_, p)| p == ancestor),
+                "祖先 {} 没有参数：{rules:?}",
+                ancestor.display()
+            );
+        }
+        assert!(
+            profile.matches("(deny file-write-unlink (literal").count()
+                >= real_dir.ancestors().count(),
+            "{profile}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -632,10 +630,15 @@ mod tests {
         ))
         .unwrap();
         let real = std::fs::canonicalize(dir.join("a")).unwrap();
+        let deny_params: Vec<_> = rules
+            .params
+            .iter()
+            .filter(|(key, _)| key.starts_with("DENY_READ"))
+            .collect();
         assert_eq!(
-            rules.params,
-            vec![("DENY_READ_0".to_string(), real)],
-            "三种写法规范化后是同一条：只出一个参数、且是 realpath"
+            deny_params,
+            vec![&("DENY_READ_0".to_string(), real)],
+            "三种写法规范化后是同一条：只出一个 deny 参数、且是 realpath"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -683,7 +686,13 @@ mod tests {
         assert_eq!(args[0], "-p");
         let real = std::fs::canonicalize(&dir).unwrap();
         assert_eq!(args[2], format!("-DDENY_READ_0={}", real.display()));
-        assert_eq!(&args[3..], ["--", "cat", "a b", "-n"]);
+        // 所有 -D 参数都在 `--` 之前，命令与参数原样跟在后面。
+        let split = args.iter().position(|a| a == "--").unwrap();
+        assert!(
+            args[2..split].iter().all(|a| a.starts_with("-D")),
+            "{args:?}"
+        );
+        assert_eq!(&args[split..], ["--", "cat", "a b", "-n"]);
         std::fs::remove_dir_all(&dir).ok();
     }
 
