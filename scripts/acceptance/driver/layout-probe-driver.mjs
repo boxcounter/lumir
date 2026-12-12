@@ -88,7 +88,10 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     const onLead = head >= line.from && head <= line.from + lead.length;
     const caretCol = onLead ? cols(line.text.slice(0, head - line.from)) : null;
     const caret = view.dom.querySelector(".cm-cursor-primary");
-    const caretLeft = caret ? caret.getBoundingClientRect().left - origin : null;
+    // 光标的绘制位置取元素矩形的**中线**：CM 的光标是 1.2px 宽、margin-left −0.6px 的竖条，中线才是它画的 x
+    //（左缘恒比落点小 0.6px，真机首轮读数即此）。
+    const caretRect = caret ? caret.getBoundingClientRect() : null;
+    const caretLeft = caretRect ? caretRect.left + caretRect.width / 2 - origin : null;
     const caretDev = caretCol === null || caretLeft === null ? null : Math.abs(caretLeft - X(caretCol));
     return {
       indent_cols: cols(lead),

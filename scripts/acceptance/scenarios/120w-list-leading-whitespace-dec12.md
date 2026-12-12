@@ -20,7 +20,7 @@ steps:
       - label: 打开成功（渲染态可读）
         editor: { has: "cont three spaces" }
       - label: 续行的行首空白在编辑器文本里可见（修订前被隐藏，AX 值里没有这 3 个空格）
-        editor: { has: "/^   cont three spaces$/m" }
+        editor: { has: "/^   cont three spaces$/" }
       - shot: 01-渲染态
   - name: 几何读数：第 4 行（所属项 marker 在第 3 行，k = 3，正文列 3 单位）
     do: layoutProbe
@@ -143,7 +143,7 @@ steps:
     keys: ["cmd+s", "cmd+s"]
   - name: 等落盘：行首少一个空格
     do: waitForFile
-    waitForFile: { path: "list-leading-whitespace.md", has: '/^  cont three spaces$/m' }
+    waitForFile: { path: "list-leading-whitespace.md", has: '/^  cont three spaces$/' }
     timeoutMs: 15000
   - name: 几何读数：第 4 行（所属项 marker 在第 3 行，k = 3，正文列 3 单位）
     do: layoutProbe
@@ -161,7 +161,7 @@ steps:
     keys: ["cmd+s", "cmd+s"]
   - name: 等落盘：撤销后 3 个空格回来
     do: waitForFile
-    waitForFile: { path: "list-leading-whitespace.md", has: '/^   cont three spaces$/m' }
+    waitForFile: { path: "list-leading-whitespace.md", has: '/^   cont three spaces$/' }
     timeoutMs: 15000
   - name: 几何读数：第 4 行（所属项 marker 在第 3 行，k = 3，正文列 3 单位）
     do: layoutProbe
@@ -180,7 +180,7 @@ steps:
     keys: ["cmd+s", "cmd+s"]
   - name: 等落盘：源码成了「 C」（行首 1 个空格）
     do: waitForFile
-    waitForFile: { path: "list-leading-whitespace.md", has: '/^ C$/m' }
+    waitForFile: { path: "list-leading-whitespace.md", has: '/^ C$/' }
     timeoutMs: 15000
   - name: 几何读数：第 19 行（所属项 marker 在第 18 行，k = 6，正文列 7 单位）
     do: layoutProbe
@@ -207,7 +207,7 @@ steps:
     keys: ["cmd+s", "cmd+s"]
   - name: 等落盘：Enter 续行写出 6 个空格（= k），x 在其后
     do: waitForFile
-    waitForFile: { path: "list-leading-whitespace.md", has: '/^      x$/m' }
+    waitForFile: { path: "list-leading-whitespace.md", has: '/^      x$/' }
     timeoutMs: 15000
   - name: 几何读数：第 28 行（所属项 marker 在第 26 行，k = 6，正文列 5.5 单位）
     do: layoutProbe
@@ -224,7 +224,7 @@ steps:
       - shot: 03-收尾
 teardown:
   - label: 收尾：文档里其余行逐字未动（标准续行仍是 3 个空格）
-    file: { path: list-leading-whitespace.md, has: '/^   cont three spaces$/m' }
+    file: { path: list-leading-whitespace.md, has: '/^   cont three spaces$/' }
 ---
 
 # 120w · 列表续行的行首空白可见与列映射（change show-list-leading-whitespace-dec12）
