@@ -40,4 +40,6 @@
 - [x] 5.2 P3-1：widget → 引用的反查改按 CM 位置映射 + `imageRevealAnchor`（design 第 5 节）；首尾紧贴相同图片的 ⌘⏎ 与双击断言，反向必红 r2（先按文本认渲染态）两引擎红（`22-mutation-r2-text-match-first.log`）
 - [x] 5.3 P3-2：`pushImageRef` 注释按实测改准；「光标走进引用」补「进出显露同一 `<img>`、读取计数不变」，反向必红 r4（eq 恒假 + 不原地更新）两引擎红（`22-mutation-r4-always-rebuild.log`）
 - [x] 5.4 P3-3：显露态 alt 内合成组合输入（`ImageWidget.updateDOM` 原地更新，组合期不重建不重读），反向必红 r3（updateDOM 恒 false）两引擎红；跨图片非空选区（原文显露、选中底色、复制内容），反向必红 r5（并显判据恒假）两引擎红、期望值改一字两引擎红（`23-copy-reverse.log`）；真机 222h 加「跨图片拖选」一步（起止点待首次真机校准）；真实输入法手感已在编排方的 Alex 清单（`.local/reviews/dogfood-dec11/pending-for-alex.md`）
-- [ ] 5.5 合并本地 master 后 quick、相关单 spec、整档 visual（读数见下）
+- [x] 5.5 合并本地 master（`660ef916`，无冲突）；delta 补「强调系祖先内的行内构造渲染不变量」MODIFIED（图片随强调显露时并显）；master 的 `emphasis-nested-inline-dec12.spec.ts` 显露矩阵图片用例按新口径改判（理由写在提交 `63ed85ad`），反向必红 r1b 红（`26-mutation-r1b-emphasis-matrix.log`）
+- [x] 5.6 quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`24-gate-quick-r1.log`）；相关 15 份 spec 两引擎 330 passed / 1 failed（显露矩阵，改判后单跑绿 `26-emphasis-matrix.log`）/ 2 skipped（`25-related-r1.log`）
+- [ ] 5.7 整档 visual（排队 + 持锁，读数见最终报告）

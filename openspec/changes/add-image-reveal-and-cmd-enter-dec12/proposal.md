@@ -15,7 +15,7 @@
 ## What Changes
 
 1. **原文与图片并显（显露 C）**：渲染成图片 widget 的引用（`![alt](path)`，含外部 `http(s)` 的占位终态；`![[file]]` 附件嵌入，含无解析器时的降级渲染），在选区与引用区间严格重叠时显露原文、图片保留：原文可见可编辑，同一个图片 widget 改挂在引用末尾，因为图片占满栏宽，它排在原文的下一行。端点不显露（与链接同口径）；探针证实 `↑` / `↓` 经过图片行只停在两端，所以纵向移动不跳动，`←` / `→` 走进内部才显露，跳动只有一行字高。改路径时图片当场跟着变。→ `editor-live-preview` 新增「图片引用的原文与图片并显」，MODIFIED「live preview 装饰层」的显露清单。
-2. **套在链接里的图片同样并显**：链接显露原文时（光标进入 `[![徽章](b.svg)](https://…)`），链接里的图片保留，排在原文下一行（今天图片会整张消失）；复用第 1 条的同一份实现。
+2. **套在链接里、强调里的图片同样并显**（强调一条是评审 r1 P2-1 补的）：链接显露原文时（光标进入 `[![徽章](b.svg)](https://…)`），链接里的图片保留，排在原文下一行（今天图片会整张消失）；复用第 1 条的同一份实现。
 3. **`⌘⏎` 查看图片**：光标在图片引用的起点或内部、该图已渲染出终态 `<img>` 时，`⌘⏎`（既有命令 `link.follow`）打开这张图的放大遮罩，与单击同一个遮罩、同一图像源，不读第二次字节；加载中 / 失败 / 远程占位 / cell 里的源码形态按键无操作；组合期不打开。→ `attachment-display` 新增「编辑器图片的键盘查看（⌘⏎）」，MODIFIED「放大查看的字节来源与性能边界」（删掉「已知缺口」那句）与「图片单击放大查看（lightbox）」（双击进入源码后的显露口径改为并显）；`keymap-commands` MODIFIED「链接跟随」（链接先于图片、命令标签、「无操作」的条件）。
 4. **套在链接里的图片外层链接优先**：光标在这类图片的任何位置按 `⌘⏎` 都跟随外层链接（`src/preview/links.ts` 向上找链接时不再在图片节点处停下），`⌥⏎` 同样按外层链接弹菜单；鼠标保持现状（单击弹链接菜单、`⌘`-点击打开链接，不开大图）。探针读数：鼠标今天就是外层优先，键盘取同一层后键鼠一致。→ `activatable-elements` MODIFIED「主动作与手势表」。
 5. **表格全屏快照不混入原文**：光标停在 cell 里 `![[…]]` 的源码中打开全屏时，快照里只有图片、没有原文（显露的原文带标记类，克隆清理时摘掉）。
@@ -34,7 +34,7 @@
 
 ## Impact
 
-- specs：`editor-live-preview`（MODIFIED 1、ADDED 1）、`attachment-display`（MODIFIED 2、ADDED 1）、`activatable-elements`（MODIFIED 1）、`keymap-commands`（MODIFIED 1）。MODIFIED 块均整块复制现行正文后增改。`keymap-commands` 那一条超出最初任务单的 delta 清单，编排方 2026-12-12 接受：`⌘⏎` 的命令就定义在「链接跟随——⌘⏎ 与 ⌘-Click 同一命令」里，原文写着「光标不在链接上时同样无操作」、判定只认链接，不改就与「⌘⏎ 查看图片」新旧并存（REVIEW.md「设定类现状断言只读了一句」条：一句过时旧话就是下一次误引用的入口）。
+- specs：`editor-live-preview`（MODIFIED 2、ADDED 1；第 2 条 MODIFIED 是合并 master 后的「强调系祖先内的行内构造渲染不变量」——评审 r1 P2-1 编排方裁「强调显露时其中的图片并显」，原文「图片 widget 一并撤下」不改就新旧并存）、`attachment-display`（MODIFIED 2、ADDED 1）、`activatable-elements`（MODIFIED 1）、`keymap-commands`（MODIFIED 1）。MODIFIED 块均整块复制现行正文后增改。`keymap-commands` 那一条超出最初任务单的 delta 清单，编排方 2026-12-12 接受：`⌘⏎` 的命令就定义在「链接跟随——⌘⏎ 与 ⌘-Click 同一命令」里，原文写着「光标不在链接上时同样无操作」、判定只认链接，不改就与「⌘⏎ 查看图片」新旧并存（REVIEW.md「设定类现状断言只读了一句」条：一句过时旧话就是下一次误引用的入口）。
 - docs：`docs/adr/0010-activatable-elements-principle.md` 现状表一格（只改现状列，不动规则条文）。
 - code：`src/preview/livePreview.ts`（Image 分支、链接分支、嵌入分支）、`src/preview/links.ts`、`src/preview/image-activation.ts`、`src/link-follow.ts`、`src/table-fullscreen.ts`（快照清理）、`src/copy-data.ts`。Rust 不动。
 - docs：`文案-Copy.md`（D632 / D302）、`docs/specs/replace-widget-contracts.md`、`docs/backlog.md`（删一条）。
