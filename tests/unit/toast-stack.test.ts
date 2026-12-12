@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   TRANSIENT_CAP,
+  isClosable,
   lifetimeMs,
   mergeKey,
   pickEviction,
@@ -25,6 +26,37 @@ test("时长映射：无动作 3500、有动作 8000，两种语气一致", () =
     assert.equal(lifetimeMs(tone, false), 3500);
     assert.equal(lifetimeMs(tone, true), 8000);
   }
+});
+
+test("时长映射：error 无论有无动作都是 8000（change add-eink-error-markers-dec11）", () => {
+  assert.equal(lifetimeMs("error", false), 8000);
+  assert.equal(lifetimeMs("error", true), 8000);
+});
+
+test("关闭钮：error 语气恒有；其余语气只有 sticky 且 dismissible 才有", () => {
+  assert.equal(isClosable("error", false, false), true);
+  assert.equal(isClosable("error", true, false), true);
+  for (const tone of ["neutral", "success"] as const) {
+    assert.equal(isClosable(tone, false, false), false);
+    assert.equal(isClosable(tone, false, true), false);
+    assert.equal(isClosable(tone, true, false), false);
+    assert.equal(isClosable(tone, true, true), true);
+  }
+});
+
+test("收起次序：error 后于 neutral / success 被收起，即使它剩余时间最短", () => {
+  const list = [
+    entry(1, "transient", "error", 200),
+    entry(2, "transient", "neutral", 3000),
+    entry(3, "transient", "success", 2500),
+  ];
+  assert.equal(pickEviction(list), 3);
+  const allError = [
+    entry(4, "transient", "error", 7000),
+    entry(5, "transient", "error", 300),
+    entry(6, "transient", "error", 5000),
+  ];
+  assert.equal(pickEviction(allError), 5);
 });
 
 test("分类：常驻优先，其次看动作按钮", () => {

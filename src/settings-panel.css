@@ -438,9 +438,12 @@
   outline-color: #000;
 }
 
+/* 错态输入框（change add-eink-error-markers-dec11）：2px 实心 --danger，粗于普通输入框的 1px；
+   聚焦时边线保持 2px，外加既有 2px 轮廓（eink 下聚焦环与错误边因此不同形）。 */
 .lumir-set-input[aria-invalid="true"],
 .lumir-set-select[aria-invalid="true"] {
   border-color: var(--danger);
+  border-width: 2px;
 }
 
 .lumir-set-hint {
@@ -483,8 +486,12 @@
   color: var(--text-3);
 }
 
+/* 字段错误句（含行级 .lumir-set-row-error，两类同挂）：3px --danger 左条 + 左内边距 8、上下 2；
+   ✕ 前缀与半粗字重在 style.css 的共享层（change add-eink-error-markers-dec11）。 */
 .lumir-set-field-error {
   margin: 0;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid var(--danger);
   font-size: 11.5px;
   color: var(--danger);
 }
@@ -745,6 +752,7 @@
 
 .lumir-set-mi[aria-invalid="true"] {
   border-color: var(--danger);
+  border-width: 2px;
 }
 
 .lumir-set-cb {
@@ -1068,9 +1076,65 @@
   margin-top: 12px;
 }
 
+/* 错误横幅：5px --danger 左条、其余边 1px；首行前缀 ✕ 在 style.css 共享层
+   （change add-eink-error-markers-dec11）。warn 档（冲突）不变。 */
 .lumir-set-banner.is-danger {
   border-color: var(--danger);
+  border-left-width: 5px;
   background: var(--danger-tint);
+}
+
+/* 保存被挡的汇总横幅 / 写盘失败的说明横幅粘在正文滚动容器顶部（settings「保存被挡与保存失败的
+   指引」）。粘的是横幅槽（横幅的父级只有它自己那么高，粘横幅本身不会动）；槽给不透明的面板底色，
+   eink 的 --danger-tint 是 transparent，不垫底的话下面滚过的正文会透出来。flow-root 把横幅的
+   margin-top 收进槽内，让那 12px 也被底色盖住。 */
+.lumir-set-banner-slot.is-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flow-root;
+  background: var(--preview-bg);
+}
+
+/* 条目多时（实测 11 条、900×700 窗：横幅槽 260px 高，跳转目标被粘顶横幅盖住，评审 r1 P3-6）列表限高、
+   内部纵向滚动，标题行不随列表滚走。滚动条档位：原生 overlay（tests/unit/scrollbar-registry.test.ts）——
+   右缘是 12px 内边距 + 1px 边框，没有常驻可点件。 */
+.lumir-set-summary-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  max-height: 22vh;
+  overflow-y: auto;
+}
+
+.lumir-set-summary-item {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+/* 列表限高后成了滚动容器（BFC），首条的上外边距不再与列表的 4px 合并：清掉它，几何与限高前逐值相等
+  （既有像素基线不因限高漂移）。 */
+.lumir-set-summary-item:first-child {
+  margin-top: 0;
+}
+
+/* 汇总条目里的字段名：原生按钮（Tab 可达），下划线表达可点；点击滚到并聚焦对应控件。 */
+.lumir-set-summary-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lumir-set-summary-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+:root[data-theme="eink"] .lumir-set-summary-link:focus-visible {
+  outline-color: #000;
 }
 
 .lumir-set-banner.is-warn {
@@ -1126,6 +1190,15 @@
 
 .lumir-set-status[data-tone="error"] {
   color: var(--danger);
+}
+
+/* 底栏错误态旁的「转到第一处 / 转到说明」：沿用 .lumir-set-btn 次级钮，不压缩。 */
+.lumir-set-status-jump {
+  flex: none;
+}
+
+.lumir-set-status-jump[hidden] {
+  display: none;
 }
 
 .lumir-set-status[data-tone="warn"] {

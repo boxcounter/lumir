@@ -6,9 +6,12 @@
 // （actioned）= 带动作按钮、会自动消失的提示条（撤销类：可用窗口就是它的可见期）；**瞬态**
 // （transient）= 会自动消失且没有动作按钮的提示条。
 
-/** 提示条的语气。`success` 带 ✓ 前缀（只用于「用户动作已成功完成」的确认），`neutral` 不带。
+/** 提示条的语气。`success` 带 ✓ 前缀（只用于「用户动作已成功完成」的确认），`neutral` 不带；
+ *  `error`（change add-eink-error-markers-dec11）带 ✕ 前缀、提示条内竖条与关闭钮，只用于**后端失败**
+ *  （命令拒绝、错误信封、后端事件携带的失败码；文案经 `errorText` 取表或经 `errorMessage` 套模板都算）；
+ *  前端本地判定的一次性轻提示（含浏览器剪贴板失败）保持原语气。
  *  这是语气集合的唯一真源：时长映射与收起次序都按它派生，新增语气时编译器会在这里报缺项。 */
-export type ToastTone = "neutral" | "success";
+export type ToastTone = "neutral" | "success" | "error";
 
 export type ToastKind = "persistent" | "actioned" | "transient";
 
@@ -20,11 +23,19 @@ export const TRANSIENT_CAP = 3;
 const LIFETIME_MS: Record<ToastTone, { plain: number; actioned: number }> = {
   neutral: { plain: 3500, actioned: 8000 },
   success: { plain: 3500, actioned: 8000 },
+  // error 无论有无动作按钮都停 8 秒（Alex 2026-12-11 21:10 裁决「8秒」；与带动作的提示条同档）。
+  error: { plain: 8000, actioned: 8000 },
 };
 
 export function lifetimeMs(tone: ToastTone, hasActions: boolean): number {
   const entry = LIFETIME_MS[tone];
   return hasActions ? entry.actioned : entry.plain;
+}
+
+/** 是否追加关闭钮与 Escape 关闭：显式 dismissible 的常驻提示，或 error 语气（会自动消失，但用户
+ *  MAY 提前关）。判据只在这一处，`showToast` 的关闭钮、Escape 监听与焦点回还都读它。 */
+export function isClosable(tone: ToastTone, sticky: boolean, dismissible: boolean): boolean {
+  return (sticky && dismissible) || tone === "error";
 }
 
 /** 分类：常驻（sticky）优先，其次看有无动作按钮。 */

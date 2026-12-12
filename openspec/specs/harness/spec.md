@@ -31,11 +31,11 @@ wire 留存 / 最小恢复口径；change `harness-composer-image-paste` 与 `ha
 
 系统 SHALL 提供对话面板，位于**旁侧 pane**（pane 容器的内容件，见 `pane-layout` 的「harness pane」；不再位于骨架右栏 dock 列——dock 列随 `move-harness-to-pane-chat-frame` 移除），可经 `harness.toggle` 命令（⌘⇧A）与标题栏 toggle 钮唤起与收起。面板 SHALL 支持多轮对话并以流式增量呈现模型输出；模型输出 SHALL 按 Markdown 渲染（GFM 基本面含代码块高亮），一切模型输出 MUST 经转义后注入（零 HTML 直插）。全部可见文案 SHALL 走文案表（zh/en 双档），样式 SHALL 只消费 token 层取值。流式渲染与网络处理 MUST NOT 进入编辑器 keypress-to-paint 路径（ADR 0002 §6）。
 
-模型输出里的链接 SHALL 上屏为可点锚元素：`[文字](url)` 按显示文本呈现、`<url>` 自动链接按 URL 呈现，**裸 URL**（GFM 直接产 `URL` 节点的三种形态：`https://…`、无 scheme 的 `www.…`、邮箱字面量）SHALL 以 URL 原文为上屏文本渲染为同一形态的锚——**MUST NOT 整段跳过**（跳过 = URL 在面板里隐身；表格 cell 里的裸 URL 同样在列）。锚的 `href` 只作展示与 `title`，一切点击 SHALL 被拦下交给既有的外链打开命令（scheme 白名单在 Rust 侧判定，前端 MUST NOT 自行判定能不能开）；`[文字](url)` 的 URL 部分 MUST NOT 作为可见文本二次上屏。代码块与行内代码里的 URL SHALL 保持代码原文（不产锚）。
+模型输出里的链接 SHALL 上屏为可点锚元素：`[文字](url)` 按显示文本呈现、`<url>` 自动链接按 URL 呈现，**裸 URL**（GFM 直接产 `URL` 节点的三种形态：`https://…`、无 scheme 的 `www.…`、邮箱字面量）SHALL 以 URL 原文为上屏文本渲染为同一形态的锚——**MUST NOT 整段跳过**（跳过 = URL 在面板里隐身；表格 cell 里的裸 URL 同样在列）。锚的 `href` 只作展示与 `title`，浏览器默认导航 SHALL 一律被拦下；激活手势 SHALL 按 `activatable-elements` 的「主动作与手势表」：普通点击与焦点所在时的 `Enter` 弹出链接菜单（只读面，无「编辑链接」项），`⌘`-点击与焦点所在时的 `⌘⏎` 直接交给既有的外链打开命令，`⌃`-点击显式让开；菜单的打开项同样交给该命令（scheme 白名单在 Rust 侧判定，前端 MUST NOT 自行判定能不能开）。锚 SHALL 显式可聚焦（`tabIndex = 0`）；`[文字](url)` 的 URL 部分 MUST NOT 作为可见文本二次上屏。代码块与行内代码里的 URL SHALL 保持代码原文（不产锚）。
 
 composer（输入区）与控制行 SHALL 收进同一个圆角卡片容器（内容底色 + 边框 + focus-within 强调框）；控制行位于容器底部，自左向右为模型 chip、ctx 读数、弹性间隔、发送钮。发送钮 SHALL 为图标钮（↑ / ■ 两态 glyph），配色 SHALL 按原型中性实心取值（浅色深灰近黑 + 白 glyph、深色浅灰 + 深 glyph、eink 纯黑，经组件级变量落账，不改全局 accent 一族）；处理中（busy）态 SHALL 显示脉冲环（box-shadow 呼吸动画，环色为与按钮同族的中性 tint；eink 下环不可见、状态由 glyph 承担；prefers-reduced-motion 下不脉冲）。其可读名称与悬停提示 SHALL 沿用文案表两态文案（发送 / 停止），行为口径（Enter 发送、处理中点击停止、stopping 幂等）不变。
 
-模型输出里的 GFM 表格 SHALL 按**源码槽位矩形呈现**：每格的列位由它落在第几个与第几个分隔符之间决定，空槽占住自己的列位（补一个空 `th`/`td`），MUST NOT 让后续格子左移；格数少于 delimiter 行的行在尾部补空 cell；整表每行的格数相同，且以 delimiter 行的列数为下界。**MUST NOT 以「语法树里有没有 cell 节点」判空槽**——解析器对空单元格不产 cell 节点、只产相邻的两个分隔符，按节点缺失判空槽会把空格吃掉并把后续格子整体左移（三列渲染成两列）。某行的格数多于 delimiter 行时整表按更宽的那个列数呈现，MUST NOT 静默丢格。矩形性口径与编辑器侧 [Foundation Table Reading 质量合同](../../../docs/specs/table-reading.md) §2 同源，差异只在「多于 delimiter 行」这一侧：编辑器整块降级为源码，面板是无源码可降的只读呈现，故取「不丢格」。
+模型输出里的 GFM 表格 SHALL 按**源码槽位矩形呈现**：每格的列位由它落在第几个与第几个分隔符之间决定，空槽占住自己的列位（补一个空 `th`/`td`），MUST NOT 让后续格子左移；格数少于 delimiter 行的行在尾部补空 cell；整表每行的格数相同，且以 delimiter 行的列数为下界。**MUST NOT 以「语法树里有没有 cell 节点」判空槽**——解析器对空单元格不产 cell 节点、只产相邻的两个分隔符，按节点缺失判空槽会把空格吃掉并把后续格子整体左移（三列渲染成两列）。某行的格数多于 delimiter 行时整表按更宽的那个列数呈现，MUST NOT 静默丢格。矩形性口径与编辑器侧 Foundation Table Reading 质量合同（`docs/specs/table-reading.md` §2）同源，差异只在「多于 delimiter 行」这一侧：编辑器整块降级为源码，面板是无源码可降的只读呈现，故取「不丢格」。
 
 #### Scenario: 唤起与流式对话
 
@@ -55,7 +55,7 @@ composer（输入区）与控制行 SHALL 收进同一个圆角卡片容器（�
 #### Scenario: 裸 URL 上屏为链接
 
 - **WHEN** 模型输出的正文（含表格 cell 内）出现裸 URL（`https://…`、`www.…`、邮箱字面量）
-- **THEN** 该 URL 以原文为上屏文本渲染为可点锚元素（与 `[文字](url)` 同一个样式与同一个打开入口），MUST NOT 在面板里缺席；点击把 URL 原文交给外链打开命令（能不能开由后端 scheme 白名单判定），导航被拦下
+- **THEN** 该 URL 以原文为上屏文本渲染为可点锚元素（与 `[文字](url)` 同一个样式与同一个打开入口），MUST NOT 在面板里缺席；普通点击弹出链接菜单、菜单首行为该 URL 原文，执行打开项（或直接 `⌘`-点击）把 URL 原文交给外链打开命令（能不能开由后端 scheme 白名单判定），导航被拦下
 
 #### Scenario: 标准链接的 URL 不二次上屏
 
@@ -2561,6 +2561,24 @@ harness 面板里**终态渲染出的**围栏 / 缩进代码块与表格 SHALL �
 - **代码块**：按 content pane 代码块全屏的同一口径呈现（整块源码按行 + 头部条 + 着色 token；超过既有
   单块着色上限时降级为单块纯文本，阈值 MUST NOT 另立）。
 
+**表格的折行态**：面板表格的全屏 SHALL 与 content pane 的表格全屏**共用同一份折行能力**（`editor-live-preview`
+「表格放大全屏查看」的折行段）——同一个折行钮（形态、位置、eink 样式、读屏名）、同一出现条件（快照表自然宽
+**超过**遮罩内容区可用宽才出钮，放得下时没有钮且保持自然宽度）、同一默认态（不折行）、同一不记忆口径
+（每次打开回到不折行）、同一命令入口 `table.toggle-fullscreen-wrap`、同一个求解函数与同一组可测不变量（填满、
+保序、可读下限、文本不变、只在点击时测量、窗口宽度变化重新求解）。MUST NOT 为面板另立一套折行规则、
+另写一份求解常数或第二个钮（REVIEW.md「同一语义两处真源」条）。**只有两处按 DOM 形态各有一个适配**：
+
+- **输入读取**：从快照克隆的 `<table>` 读 `thead` / `tbody` 里每行的 `th` / `td` 的 `textContent`，按行内次序定列；
+- **宽度写回**：在克隆的 `<table>` 上插入一个 `<colgroup>`（每列一个 `<col>`，宽度为求解给出的整列宽，含单元格
+  内边距），并令该表 `table-layout: fixed`、表宽等于各列之和、单元格 `overflow-wrap: anywhere`；关闭折行 =
+  移除 `<colgroup>` 与折行 class，回到既有的 `width: max-content` 固有宽。内边距取该单元格的计算样式
+  （面板表为 `--sp-3` / `--sp-5`，与 content pane grid 的右内边距不同），MUST NOT 写死一份常量。
+
+折行态 MUST NOT 改变面板 transcript 内的表格：**「对话表格的固有宽与局部横滚」requirement 只管 transcript
+里的表**（固有宽、局部横滚容器、定位容器与横滚容器的层级、快照源仍是 `<table>` 本身），不受影响；折行只
+发生在遮罩里的克隆上，克隆里不出现横滚容器层的既有口径不变。该 requirement 中「MUST NOT 用 JS 测量回写宽度」
+的约束同样只作用于 transcript，不作用于全屏遮罩的折行态（折行态的测量只在点击时发生）。
+
 关闭路径 SHALL 与既有遮罩完全一致：`Esc`、点击遮罩、再次触发（toggle 语义）、焦点离开兜底，以及**内容
 换代**（会话切换 / 面板重载 / 快照恢复导致消息被整体替换）时的显式关闭。关闭后焦点 SHALL 回到发起它的
 harness 面板（触发钮仍在 DOM 时回到该钮，否则回到输入区），MUST NOT 交给编辑器。
@@ -2604,6 +2622,26 @@ harness 面板（触发钮仍在 DOM 时回到该钮，否则回到输入区）�
 
 - **WHEN** 打开并关闭代码块 / 表格全屏
 - **THEN** 消息文本、会话留存与配置逐字节不变；不产生任何发送、复制或文件写入
+
+#### Scenario: 面板表格放不下才出折行钮，默认不折行
+
+- **WHEN** 面板里一条回复含一张窄表、一条含一张自然宽超过遮罩内容区可用宽的宽表，分别打开其表格全屏
+- **THEN** 窄表的遮罩里没有折行钮、表保持自然宽度；宽表的遮罩里有折行钮且 `aria-pressed="false"`，表按自然宽度呈现（双向滚动，与本条款引入前逐值一致）
+
+#### Scenario: 面板表格折行后填满、保序、文本不变
+
+- **WHEN** 对一张「第 2 列多数 2 到 3 个字、仅一格 80 字；第 3 列每格约 40 字」且自然宽超过可用宽的面板表打开遮罩，点击折行钮
+- **THEN** 表格宽度等于可用宽度（差 ≤1px）、遮罩内容器无横向滚动；第 2 列宽度不大于第 3 列宽度（保序，容差 1px）且不低于可读下限；折行前后快照可见文本逐字节相同；克隆的 `<table>` 带 `<colgroup>`，`aria-pressed="true"`
+
+#### Scenario: 面板表格的折行开关不记忆，关闭折行回到固有宽
+
+- **WHEN** 对面板里的宽表点击折行钮后再点一次；关闭遮罩后再次打开同一张表
+- **THEN** 再点一次后 `<colgroup>` 被移除、表回到 `width: max-content` 的自然宽几何；重新打开时折行钮 `aria-pressed="false"`、表为不折行态
+
+#### Scenario: 折行不改变 transcript 内的表格
+
+- **WHEN** 记录面板 transcript 里一张宽表的横滚容器几何（`scrollWidth` / `clientWidth`）与表格宽度，打开遮罩、点击折行钮、关闭遮罩，再次记录
+- **THEN** transcript 内表格的宽度、横滚容器与 transcript 的 `scrollWidth === clientWidth` 逐值不变；消息文本、会话留存与配置逐字节不变
 
 ### Requirement: 引用路径解码失败的文案
 
@@ -6836,3 +6874,17 @@ Fetch 映射 SHALL 为：`POST /extract`，`urls:[url]`、`format:"markdown"`、
 
 - **WHEN** 面板被拖窄到文字行被省略号截断
 - **THEN** 缩略图、编号徽标、`@` 与 `×` 钮仍可见可点；文字行是否完整不作要求
+
+### Requirement: 错误行的非色彩可辨认
+
+transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误态的非色彩标记」规定的标记：前缀字形「✕」、半粗字重、3px 实心 `--danger` 左条；light 与 dark 的 `--danger-tint` 底色保留。标记 SHALL 属于错误行本身，MUST NOT 依赖该行位于 transcript 末尾：错误之后追加了新消息、工具调用或流式正文时，错误行 SHALL 仍带同样的标记。重试动作（下划线文本钮）SHALL 保持原位与原样式。工具调用失败行的「✕」图标语义 SHALL 不变。
+
+#### Scenario: 错误之后又有新内容时错误行仍可辨认
+
+- **WHEN** 三个主题下 transcript 先出现一条额度用完的错误行，随后用户又发了一条消息、助手回复并出现一次失败的工具调用
+- **THEN** 该错误行的计算样式仍带 3px 左条、字重 600、前缀「✕」；同一 transcript 里的助手正文与用户气泡不带这些标记
+
+#### Scenario: 同文案错误不堆叠且标记不重复
+
+- **WHEN** 同一文案的错误连续发生多次
+- **THEN** transcript 中仍只有一条错误行，且该行只有一个「✕」前缀

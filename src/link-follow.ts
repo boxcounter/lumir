@@ -13,6 +13,7 @@ import type { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { logEvent } from "./diagnostics";
 import { errorText, t } from "./copy";
+import type { ToastTone } from "./toast-stack";
 import type { EditorHandle } from "./editor";
 import {
   errorMessage,
@@ -44,7 +45,7 @@ export interface LinkFollowDeps {
     text: string,
     actions?: Array<{ label: string; run(): void }>,
     sticky?: boolean,
-    tone?: "neutral" | "success",
+    tone?: ToastTone,
   ) => void;
   /** 把链接跟随的指针监听挂到**每个 pane** 的视图上（M317 tasks 2.3）：双 pane 下左右两栏
    *  各自可跟随链接——构造期只挂单例视图的写法会让非 root pane 的点击完全失效。装配层保证
@@ -187,7 +188,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
         result = await linkGraphResolve(from, raw);
         resolveCache.set(`${from}\n${raw}`, result);
       } catch (e) {
-        toast(errorText(e));
+        toast(errorText(e), [], false, "error");
         return;
       }
     }
@@ -233,7 +234,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       // 目标已存在 = 索引过期（spec §4.4）：清缓存重解析而非覆盖
       invalidate();
       editor.refreshPreview();
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -371,7 +372,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     try {
       await openExternalUrl(url);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -397,7 +398,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
       logEvent("link_open", { category: "internal-md", outcome: "opened" });
       await openFile(path, openKind(path), intent);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
@@ -409,7 +410,7 @@ export function createLinkFollow(deps: LinkFollowDeps): LinkFollowHandle {
     try {
       await linkOpenPath(from, target);
     } catch (e) {
-      toast(errorText(e));
+      toast(errorText(e), [], false, "error");
     }
   }
 
