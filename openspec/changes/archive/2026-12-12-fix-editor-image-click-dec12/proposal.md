@@ -52,7 +52,7 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是（实现 tip `6ebace1a`；其后只改 tasks / proposal / backlog 文档） | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-editor-image-click-dec12/10-gate-quick.log`）；visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`11-gate-visual.log`，`GATE PASS visual-regression 2882s`，Playwright 2949 passed / 14 skipped） |
 | native PASS | 是：222g（新，含 editorWitness）+ 222 / 127 / 135 / 148 5/5 PASS（`0f50cf0e`） | `.local/acceptance/2026-12-12/image-click/` 5 场景 status.txt = PASS |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `52d17531`；`--archived` PASS） | `--archived` PASS（5 条 MODIFIED / 79 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -85,3 +85,13 @@ Alex 裁决 B：**单击打开大图**。理由与现状一致——harness 图�
 3. **编辑面图片没有 ⌘⏎ 键盘放大路径**（ADR 第 4 条缺口）：design 第 7 节给出可行性读数，建议另立 change；登记表对该格有一处带理由的容差。
 
 分支 tip：见最终回复（本表写入后再有一次提交，hash 以 `git log` 为准）。
+
+### 归档后 — 2026-12-12：
+
+- 合并提交：`13b049e5`（`git merge --no-ff`，五要件指针见提交信息；分支基于 master `96038dff`，无冲突）。
+- 归档提交：`52d17531`（父提交 `3e1d183e`）；归档目录 `openspec/changes/archive/2026-12-12-fix-editor-image-click-dec12/`，并入后的 living spec `openspec/specs/{activatable-elements,attachment-display,harness}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-editor-image-click-dec12`，exit 0）：`Task status: ✓ Complete`；`activatable-elements: update`（`~ 3 modified`）、`attachment-display: update`（`+ 1 added`、`~ 1 modified`、`- 1 removed`）、`harness: update`（`~ 1 modified`）；`Totals: + 1, ~ 5, - 1, → 0`；`Change 'fix-editor-image-click-dec12' archived as '2026-12-12-fix-editor-image-click-dec12'`；`openspec-links: PASS（校验 767 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 6 篇 Markdown / 5 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-fix-editor-image-click-dec12：5 条 MODIFIED，对比 79 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12；attachment-display 的 REMOVED 1 条不做逐段对账，评审已人工逐条核对旧 5 个 scenario）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 `activatable-elements` / `attachment-display` / `harness`，无新建 living spec）。
