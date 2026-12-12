@@ -103,11 +103,11 @@ Alex 2026-12-11 22:05 原话：「同意。立提案。」「^G 在所有浮层�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-popup-nav-contract-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta2 clean 绑（lead 57f11a4a 收口 P3-D） |
+| implemented | 是（合并 `26c88869`；分支 `impl-popup-nav-contract-dec11`） | 实现面评审 r1-delta2 clean（lead 57f11a4a 收口 P3-D） |
 | released | 否：本批不打包（dogfood 批次，发布另起） | — |
 | machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-popup-nav-contract-dec11/gate-visual-r2.log`，跑在 `c5a8c31d`；之后只改 tasks / design 文字与验收场景 109b） |
 | native PASS | 是：13b/50b/109b（含 ⇧Tab）/238b/13-toc/12m 6/6 PASS + 首轮 9/9 | `.local/acceptance/2026-12-12/popup-nav-r2/`（`2a836794`，6/6）；`.local/acceptance/2026-12-12/popup-nav/`（`4fcd68ed`，首轮 9/9） |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `f8891749`；`--archived` PASS） | `--archived` PASS（15 条 MODIFIED / 382 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -117,6 +117,13 @@ Alex 2026-12-11 22:05 原话：「同意。立提案。」「^G 在所有浮层�
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 toc-popover / toc-popover-long / vault-popover / code-outline-popover 4 张，lead 依 Alex 预先授权过目。未验：真实输入法组字期让路（已列入 Alex 手感清单，非归档阻塞）。
 5. **规格对账（归档前读数）**：9 个 capability（multi-tabs / toc-outline / in-file-search / harness / quick-open / wikilink-suggestion / vault-workspace / file-tree / keymap-commands）的 MODIFIED / ADDED 增量；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`26c88869`（`git merge --no-ff`，五要件指针见提交信息）。
+- 归档提交：`f8891749`（父提交 `26c88869`）；归档目录 `openspec/changes/archive/2026-12-12-propose-popup-nav-contract-dec11/`，并入后的 living spec `openspec/specs/{file-tree,harness,in-file-search,keymap-commands,multi-tabs,quick-open,toc-outline,vault-workspace,wikilink-suggestion}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs propose-popup-nav-contract-dec11`，exit 0）：`Task status: ✓ Complete`；`file-tree: update`（`~ 2`）、`harness: update`（`~ 1`）、`in-file-search: update`（`~ 1`）、`keymap-commands: update`（`+ 1`、`~ 2`）、`multi-tabs: update`（`~ 1`）、`quick-open: update`（`~ 1`）、`toc-outline: update`（`~ 4`）、`vault-workspace: update`（`~ 2`）、`wikilink-suggestion: update`（`~ 1`）；`Totals: + 1, ~ 15, - 0, → 0`；`Change 'propose-popup-nav-contract-dec11' archived as '2026-12-12-propose-popup-nav-contract-dec11'`；`openspec-links: PASS（校验 761 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 12 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-propose-popup-nav-contract-dec11：15 条 MODIFIED，对比 382 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 合并 master 的冲突解决：`src/copy-data.ts` / `文案-Copy.md` 的 D 编号（popup-nav D1198–D1199 与 eink D1183–D1186、wrap D1195–D1197 无碰撞，顺序合并）；`tests/visual/playwright.config.ts` webkit-realua testMatch 补 `popup-nav-matrix`（本 change 新增）；`scripts/acceptance/COVERAGE.md` 重生成（367 场景 / 312 item）。单元测试 2734 pass / 0 fail；受影响视觉 spec chromium 171 passed、webkit-realua popup-nav-matrix 96 passed。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 新建 capability Purpose 核对：不适用（只改既有 9 个 capability，无新建 living spec）。
