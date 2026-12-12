@@ -734,12 +734,13 @@ fn deny_path_ancestors_cannot_be_renamed_or_deleted() {
 #[test]
 fn glob_deny_matches_are_hidden_and_their_ancestors_are_protected() {
     let fx = Fx::new("glob");
-    fx.set_policy("{\"deny\": [\"**/*.secret.md\", \"notes/*.priv\"]}\n");
+    fx.set_policy("{\"deny\": [\"**/*.secret.md\", \"notes/*.priv\", \"**/*.box/\"]}\n");
     fx.write("x/y/z.secret.md", &format!("{SECRET}\n"));
     fx.write("x/y/z.public.md", &format!("{PUBLIC}\n"));
     fx.write("top.secret.md", &format!("{SECRET}\n"));
     fx.write("notes/a.priv", &format!("{SECRET}\n"));
     fx.write("notes/sub/b.priv", &format!("{PUBLIC}\n"));
+    fx.write("x/z.box/inner.md", &format!("{SECRET}\n"));
     fx.run("cat", &["x/y/z.public.md"])
         .assert_ok_with("对照", PUBLIC);
     fx.run("cat", &["notes/sub/b.priv"])
@@ -766,6 +767,11 @@ fn glob_deny_matches_are_hidden_and_their_ancestors_are_protected() {
         .assert_denied("改名 vault 根");
     assert!(fx.vault.join("x/y/z.secret.md").exists());
     assert!(fx.vault.join("notes/a.priv").exists());
+    // 命中的是目录（**/*.box/）：目录里的条目也读不了、也不能被搬出子树。
+    fx.run("cat", &["x/z.box/inner.md"]).assert_denied("命中目录里的文件");
+    fx.run("mv", &["x/z.box/inner.md", "x/inner.md"]).assert_denied("把命中目录里的文件搬出来");
+    fx.run("mv", &["x/z.box", "x/z.plain"]).assert_denied("改名命中目录");
+    assert!(fx.vault.join("x/z.box/inner.md").exists());
     // 之后新建的命中项同样读不了（正则是动态的）：写允许，读被拒。
     fx.run(
         "sh",
