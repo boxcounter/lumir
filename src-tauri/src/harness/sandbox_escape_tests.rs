@@ -2312,10 +2312,17 @@ fn strict_git_escalation_outside_the_vault_protects_hooks_and_config_for_both_pa
     fx.set_policy("{\"deny\": [\"finance/\"]}\n"); // 缺省 strict
     let repo = real(&fx.base).join("proj");
     std::fs::create_dir_all(&repo).unwrap();
-    let init = std::process::Command::new("git").args(["init", "-q"]).current_dir(&repo).status().unwrap();
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
     assert!(init.success());
     let spec = fx.plan(&[]).spec;
-    for (shape, escalated) in [("仓库根", repo.clone()), (".git 目录本身", repo.join(".git"))] {
+    for (shape, escalated) in [
+        ("仓库根", repo.clone()),
+        (".git 目录本身", repo.join(".git")),
+    ] {
         let run = |script: String| {
             fx.run_json(
                 &spec,

@@ -32,8 +32,12 @@ pub(crate) static CAPTURED_REQUESTS: std::sync::Mutex<Vec<String>> =
 
 /// 测试专用：审查调用返回之前按 vault id 触发的钩子（让「审查放行之后、执行之前用户按了停止」这个窗口可确定地复现）。
 #[cfg(test)]
-pub(crate) static AFTER_REVIEW_HOOKS: std::sync::Mutex<Vec<(String, Box<dyn Fn() + Send>)>> =
+pub(crate) static AFTER_REVIEW_HOOKS: std::sync::Mutex<Vec<ReviewHook>> =
     std::sync::Mutex::new(Vec::new());
+
+/// （vault id，钩子）。
+#[cfg(test)]
+pub(crate) type ReviewHook = (String, Box<dyn Fn() + Send>);
 
 /// 一次审查调用的结果与读数。
 #[derive(Debug, Clone)]

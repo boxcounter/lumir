@@ -349,11 +349,11 @@ fn strip_transparent_prefix(argv: &[String]) -> Strip {
             if let Some(arg) = args.first() {
                 if arg == "-n" || arg == "--adjustment" {
                     index = 2;
-                } else if arg.starts_with("-n") || arg.starts_with("--adjustment=") {
-                    index = 1;
-                } else if arg.len() > 1
-                    && arg.starts_with('-')
-                    && arg[1..].chars().all(|c| c.is_ascii_digit())
+                } else if arg.starts_with("-n")
+                    || arg.starts_with("--adjustment=")
+                    || (arg.len() > 1
+                        && arg.starts_with('-')
+                        && arg[1..].chars().all(|c| c.is_ascii_digit()))
                 {
                     index = 1;
                 }
