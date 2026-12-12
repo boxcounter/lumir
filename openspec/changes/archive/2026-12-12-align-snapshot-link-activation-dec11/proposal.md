@@ -45,11 +45,11 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `impl-align-snapshot-link-activation-dec11`；合并 master 的 merge hash 见「归档后」） | 实现面评审 r1-delta2 clean（代码 / 测试）绑 `dcbd879d` |
+| implemented | 是（合并 `35e1c5cd`；分支 `impl-align-snapshot-link-activation-dec11`） | 实现面评审 r1-delta2 clean（代码 / 测试）绑 `dcbd879d` |
 | released | 否：本批不打包（dogfood 批次，发布另起） | — |
 | machine PASS | 是（整档 visual 17/17） | 整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`.local/missions/impl-align-snapshot-link-activation-dec11/gate-visual-lead.log`，跑在 `dcbd879d`） |
 | native PASS | 是：40l（含窗口失活）PASS + 40l/40/223/227/12m PASS | `.local/acceptance/2026-12-12/align-2-r3/40l-snapshot-links-dec11/status.txt` = PASS；`align-2/`、`align-2-r2/`（40l/40/223/227/12m） |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `cd5931fb`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 75 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -59,6 +59,14 @@
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线零变化（新增视觉断言全为结构 / 几何 / 计算属性断言，无像素基线）。
 5. **规格对账（归档前读数）**：harness 1 条 MODIFIED、editor-live-preview 1 条 MODIFIED（editor-live-preview MODIFIED 以 `fix-fullscreen-scroll-origin-dec11` 与 `propose-table-fullscreen-wrap-dec11` 终稿为底稿）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` PASS；`scripts/docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。本 change 是 ADR 0010 对齐链第 2 环：下一环 `add-activatable-registry-gate-dec11` 排在本环之后。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-12：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`35e1c5cd`（`git merge --no-ff`，五要件指针见提交信息）。
+- 归档提交：`cd5931fb`（父提交 `35e1c5cd`）；归档目录 `openspec/changes/archive/2026-12-12-align-snapshot-link-activation-dec11/`，并入后的 living spec `openspec/specs/{editor-live-preview,harness}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs align-snapshot-link-activation-dec11`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 1 modified`）、`harness: update`（`~ 1 modified`）；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'align-snapshot-link-activation-dec11' archived as '2026-12-12-align-snapshot-link-activation-dec11'`；`openspec-links: PASS（校验 761 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 1 处（扫过 4 篇 Markdown / 1 条相对链接）`——proposal.md:14 的 `../../../docs/adr/...` → `../../../../docs/adr/...`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-12-align-snapshot-link-activation-dec11：2 条 MODIFIED，对比 75 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-12）。
+- 合并 master 的冲突解决：`src/copy-data.ts` / `文案-Copy.md` 的 D 编号（align D1173–D1182 已在 master，本 change 零新增 D 编号，取 master 侧 eink D1183–D1186 / wrap D1195–D1197）；`tests/visual/playwright.config.ts` webkit-realua testMatch 补 `m240-table-fullscreen-links`（本 change 新增，WebKit 独有判据，勿漏）；`tests/visual/scenes/m133-describe-bindings.spec.ts` 注释措辞取 master 侧（计数 40 不变）；`scripts/acceptance/COVERAGE.md` 重生成（363 场景 / 311 item）。单元测试 2675 pass / 0 fail；受影响视觉 spec chromium 69 passed / 1 skipped、webkit-realua m240-table-fullscreen-links 11 passed。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-12）。
+- 有序链第 2 环完成：下一环 `add-activatable-registry-gate-dec11`（登记表门禁）可据此归档。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview` / `harness`，无新建 living spec）。
