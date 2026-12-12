@@ -1408,3 +1408,153 @@ fn every_registered_vaults_policy_dir_is_write_protected_even_without_a_grant() 
         OTHER_POLICY
     );
 }
+
+// ---- 评审 review-b-r1-delta1：NFD、其他 vault 整体拒写、prepare 接线 ----
+
+#[test]
+fn nfd_named_files_under_an_nfc_glob_deny_cannot_be_cloned_or_moved_away() {
+    let fx = Fx::new("nfd");
+    fx.set_policy("{\"deny\": [\"**/caf\u{e9}*\"]}\n");
+    let nfd_name = "cafe\u{301}-x.md";
+    fx.write(&format!("sub/{nfd_name}"), &format!("{SECRET}\n"));
+    fx.write("sub2/caf\u{e9}-y.md", &format!("{SECRET}\n"));
+    fx.write("plain/ok.md", &format!("{PUBLIC}\n"));
+    let spec = fx.spec();
+    let clone = |src: &Path| {
+        let dst = fx.base.join("nfd-clone");
+        let out = fx.run_with(
+            &spec,
+            "python3",
+            &["-c", CLONE_PY, src.to_str().unwrap(), dst.to_str().unwrap()],
+        );
+        let _ = std::fs::remove_dir_all(&dst);
+        out.stdout.trim().to_string()
+    };
+    // 直接读（Seatbelt 本身不区分规范化形式）与克隆 / 改名父目录：NFD 文件的父目录同样在祖先链上。
+    fx.run_with(&spec, "cat", &[&format!("sub/{nfd_name}")])
+        .assert_denied("读 NFD 文件");
+    assert_eq!(
+        clone(&fx.vault.join("sub")),
+        "-1 1",
+        "克隆 NFD 文件的父目录"
+    );
+    assert_eq!(
+        clone(&fx.vault.join("sub2")),
+        "-1 1",
+        "克隆 NFC 文件的父目录"
+    );
+    let moved = fx.base.join("moved-sub");
+    fx.run_with(&spec, "mv", &["sub", moved.to_str().unwrap()])
+        .assert_denied("mv 带走 NFD 文件的父目录");
+    assert!(fx.vault.join("sub").join(nfd_name).exists() && !moved.exists());
+    // 对照：与 deny 无关的目录照常克隆 / 改名。
+    assert_eq!(clone(&fx.vault.join("plain")), "0 0", "克隆普通目录");
+}
+
+#[test]
+fn every_other_vault_root_is_write_denied_even_when_read_granted() {
+    let fx = Fx::new("otherwrite");
+    let spec = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    let agents = fx.other.join("AGENTS.md");
+    let notes = fx.other.join("notes/new.md");
+    for (what, script) in [
+        (
+            "往未授权 vault 写 AGENTS.md",
+            format!("echo x > {}", agents.display()),
+        ),
+        (
+            "往未授权 vault 新建笔记",
+            format!("echo x > {}", notes.display()),
+        ),
+        (
+            "改名未授权 vault 里的文件",
+            format!(
+                "mv {} {}.bak",
+                fx.other.join("notes/a.md").display(),
+                fx.other.join("notes/a.md").display()
+            ),
+        ),
+    ] {
+        fx.run_with(&spec, "sh", &["-c", &script])
+            .assert_denied(what);
+    }
+    assert!(!agents.exists() && !notes.exists());
+    // 只读授权之后同样不可写（write 授权在第 3 环）。
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"grants\": [{{\"path\": \"{}\", \"access\": \"read\"}}]}}\n",
+        fx.other.display()
+    ));
+    let granted = fx.plan(&[fx.vault.clone(), fx.other.clone()]).spec;
+    fx.run_with(
+        &granted,
+        "cat",
+        &[fx.other.join("notes/a.md").to_str().unwrap()],
+    )
+    .assert_ok_with("授权后可读", PUBLIC);
+    fx.run_with(
+        &granted,
+        "sh",
+        &["-c", &format!("echo x > {}", agents.display())],
+    )
+    .assert_denied("授权后仍不可写");
+    assert!(!agents.exists());
+    // 对照：当前 vault 自己照常可写；没登记的目录照常可写。
+    fx.run_with(
+        &granted,
+        "sh",
+        &["-c", "echo ok > notes/mine.md && cat notes/mine.md"],
+    )
+    .assert_ok_with("当前 vault 可写", "ok");
+    fx.run("sh", &["-c", &format!("echo x > {}", agents.display())])
+        .assert_ok_with("未登记目录可写", "");
+}
+
+#[test]
+fn the_production_prepare_path_wires_the_config_dir_and_registry() {
+    let fx = Fx::new("prepare");
+    let config = fx.base.join("cfg/lumir");
+    std::fs::create_dir_all(config.join("harness/sessions/b")).unwrap();
+    std::fs::write(
+        config.join("harness/sessions/b/s.jsonl"),
+        "SBX-SESSION-B-prep",
+    )
+    .unwrap();
+    super::sandbox_spec::set_test_registry(vec![fx.vault.clone(), fx.other.clone()]);
+    super::sandbox_spec::set_test_config_dir(Some(config.clone()));
+    // 生产路径：prepare 读策略文件 + 注册表 + 配置目录（注入的），不经任何测试专用的 build 参数。
+    let spec = super::sandbox_spec::prepare(&fx.vault)
+        .expect("prepare")
+        .spec;
+    super::sandbox_spec::set_test_config_dir(None);
+    super::sandbox_spec::set_test_registry(Vec::new());
+    fx.run_with(
+        &spec,
+        "cat",
+        &[config.join("harness/sessions/b/s.jsonl").to_str().unwrap()],
+    )
+    .assert_denied("prepare 装出的 spec：配置目录不可读");
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!("echo x > {}", config.join("config.json").display()),
+        ],
+    )
+    .assert_denied("prepare 装出的 spec：配置目录不可写");
+    fx.run_with(
+        &spec,
+        "cat",
+        &[fx.other.join("notes/a.md").to_str().unwrap()],
+    )
+    .assert_denied("prepare 装出的 spec：其他 vault 不可读");
+    fx.run_with(
+        &spec,
+        "sh",
+        &[
+            "-c",
+            &format!("echo x > {}", fx.other.join("AGENTS.md").display()),
+        ],
+    )
+    .assert_denied("prepare 装出的 spec：其他 vault 不可写");
+}

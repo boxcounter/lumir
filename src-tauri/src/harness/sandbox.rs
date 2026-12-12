@@ -81,7 +81,7 @@ pub struct SandboxSpec {
     pub deny_globs: Vec<DenyGlob>,
     /// 额外需要祖先链保护的路径（通配模式在盘上的现有命中项）；它们到 `/` 的各级祖先不能改名 / 删除。
     pub guard_paths: Vec<PathBuf>,
-    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `/` 的祖先链（含 vault 根）同样不能改名 / 删除。
+    /// 命令不可写的目录子树（当前 vault 的 `.lumir/`、其他已登记 vault 的整个根、Lumir 配置目录），不影响读；它们到 `/` 的祖先链同样不能改名 / 删除。
     pub policy_dirs: Vec<PathBuf>,
 }
 

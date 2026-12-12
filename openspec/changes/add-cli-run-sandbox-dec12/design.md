@@ -40,7 +40,8 @@
 - **策略文件例外**：`Policy::matches` 对 `.lumir/permissions.json` 恒为 false（读取不受限），所以当前 vault 的每条 deny 都用 `require-not (subpath 策略文件)` 挖出它。
 - **克隆（clonefile）**：Seatbelt 对目录克隆只检查**源目录本身**，克隆 vault 根或其他 vault 的父目录会把整棵子树带到规则覆盖不到的新路径下（评审 review-b-r1 P1-1，python ctypes 一行复现）。按路径收窄实测有效：对祖先链上的每个目录加 `(deny file-clone (literal …))`（`subpath` 对「源」无效）；不在链上的目录 / 文件的 `cp -c` 照常，链上目录（vault 根、其父目录直到 `/`）的 `cp -c` 会失败，普通 `cp -R` 不受影响（逐项复制仍受读拒绝约束）。
 - **Lumir 配置目录**（`config::config_dir()`，按 XDG / HOME 解析）：整体拒绝读写并带祖先链保护。理由：注册表每次 `cli_run` 现读，命令删 / 改 B 的注册项，下一次装配时 B 就不再是「其他已登记 vault」（评审 review-b-r1 P1-2）；其他 vault 的会话留存含它们的 agent 读过的正文；`config.json` 里有 provider 密钥与权限档位（命令改它等于自我提权）。agent 的任务用不到这里的任何东西。
-- **所有已登记 vault 的 `.lumir/`** 都拒绝写入，不限于当前与被授权者（不变量 2；评审 review-b-r1 P1-3）。`grants` 不授予写。
+- **其他已登记 vault 整个根拒绝写入**（lead 代裁：「互不可见」= 不可读也不可写；评审 review-b-r1 P1-3 → delta1 N-P3-2）：含只读授权者，`grants` 不授予写（write 授权在第 3 环）。当前 vault 嵌在某个已登记 vault 里时没法整体拒写（cwd 在里面），对那一个只拒写 `.lumir/`。当前 vault 自己的 `.lumir/` 仍单独拒写。
+- **NFC / NFD**（评审 review-b-r1-delta1 N-P2-1）：`Policy::matches` 比较前统一做 NFC 再小写（新增依赖 `unicode-normalization`，许可证 (MIT OR Apache-2.0) AND Unicode-3.0；传递依赖只有已在锁文件里的 `tinyvec`）。模式多半是 NFC、盘上文件名可能是 NFD（HFS+ / 压缩包 / 部分应用）；APFS 与 Seatbelt 都不区分，匹配这一侧也必须不区分，否则 vault 工具放行读取、`matched_entries` 找不到命中项而漏掉祖先链保护（克隆 / 改名其父目录即可带出内容）。同一处修复了第 1 环 vault 工具的同一缺口。
 - **已知限制（与硬链接并列）**：
   - deny 只保护**该路径本身**：已进 git 历史、备份、同步盘、Spotlight 索引里的既有副本不受保护（`git show HEAD:<deny 文件>` 能读出内容）。加 deny 前先确认文件是否已入 git 历史；批准卡与 `permissions_update` 的说明里写了这一句（D1250）。
   - 沙箱外已在运行的服务（tmux / screen 的 socket、docker、ssh-agent 等）与宽松级别可写的自动执行位置（LaunchAgents、shell rc）这类**延迟 / 间接委托**未覆盖，已按裁决点 2 上报 Alex；探针读数在本机 `.local/probes/cli-run-sandbox-dec12/delegation-sockets.md`。

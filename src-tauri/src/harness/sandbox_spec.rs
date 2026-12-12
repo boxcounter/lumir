@@ -182,11 +182,17 @@ pub fn build_with_config_dir(
         }
     }
     for vault in &others {
-        // 所有已登记 vault（含未授权的）的策略目录都拒绝写入（不变量 2；评审 review-b-r1 P1-3）：
-        // 否则 A 的命令能把 B 的策略改成 `sandbox: off`、删掉 B 的 deny。
-        let policy_dir = vault.join(POLICY_DIR_REL);
-        if !spec.policy_dirs.contains(&policy_dir) {
-            spec.policy_dirs.push(policy_dir);
+        // 「互不可见」= 不可读也不可写（lead 代裁，评审 review-b-r1-delta1 N-P3-2）：沙箱级别非 off 时，其他已登记
+        // vault 的**整个根**拒绝写入（只读授权者同样不可写，write 授权在第 3 环）——否则 A 的命令能往 B 里植入
+        // 文件 / 改它的策略（不变量 2，评审 review-b-r1 P1-3）。当前 vault 嵌在该 vault 里面时没法整体拒写
+        // （cwd 在里面），退而求其次只拒写它的策略目录。
+        let write_denied = if current.starts_with(vault) {
+            vault.join(POLICY_DIR_REL)
+        } else {
+            vault.clone()
+        };
+        if !spec.policy_dirs.contains(&write_denied) {
+            spec.policy_dirs.push(write_denied);
         }
         let covered = grants.iter().any(|grant| vault.starts_with(grant));
         let inside: Vec<PathBuf> = grants
@@ -487,7 +493,12 @@ mod tests {
         let plan = built(&a, &[a.clone(), b.clone(), c.clone()]);
         let denied: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
         assert_eq!(denied, vec![b.join("people"), c.clone()]);
-        assert!(plan.spec.policy_dirs.iter().any(|d| *d == b.join(".lumir")));
+        // 其他已登记 vault（含只读授权者）的整个根都拒绝写入。
+        assert!(plan.spec.policy_dirs.contains(&b) && plan.spec.policy_dirs.contains(&c));
+        assert!(
+            !plan.spec.policy_dirs.contains(&a),
+            "当前 vault 自己不整体拒写"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -586,6 +597,32 @@ mod tests {
             assert!(err.reason.contains("无法枚举"), "{err:?}");
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn prepare_wires_the_lumir_config_dir_and_registry_into_the_spec() {
+        let base = tmp("prepare-wiring");
+        let a = vault(&base, "a", "{}");
+        let b = vault(&base, "b", "{}");
+        let config = base.join("cfg/lumir");
+        std::fs::create_dir_all(&config).unwrap();
+        set_test_registry(vec![a.clone(), b.clone()]);
+        set_test_config_dir(Some(config.clone()));
+        let plan = prepare(&a).unwrap();
+        let real_config = std::fs::canonicalize(&config).unwrap();
+        // 走生产接线（prepare → sandbox_config_dir → build）：配置目录读写都拒绝、其他 vault 的根拒读拒写。
+        assert!(
+            plan.spec.deny_read.iter().any(|d| d.path == real_config),
+            "{plan:?}"
+        );
+        assert!(plan.spec.policy_dirs.contains(&real_config), "{plan:?}");
+        assert!(plan.spec.deny_read.iter().any(|d| d.path == b), "{plan:?}");
+        assert!(plan.spec.policy_dirs.contains(&b), "{plan:?}");
+        // 配置目录没注入（取不到）时规格里没有它：证明上面的断言确实来自 prepare 的接线。
+        set_test_config_dir(None);
+        let plain = prepare(&a).unwrap();
+        assert!(!plain.spec.deny_read.iter().any(|d| d.path == real_config));
         std::fs::remove_dir_all(&base).ok();
     }
 }

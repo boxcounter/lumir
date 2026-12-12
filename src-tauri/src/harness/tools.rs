@@ -5231,6 +5231,28 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// NFD 文件名与 NFC 模式（评审 review-b-r1-delta1 N-P2-1）：vault 工具读它回 fs_not_found、列表里没有它。
+    #[test]
+    fn deny_pattern_in_nfc_hides_a_nfd_named_file_from_vault_tools() {
+        let (root, policy) = policy_vault("deny-nfd", &["**/caf\u{e9}*"]);
+        let nfd_name = "cafe\u{301}-x.md";
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub").join(nfd_name), "NFD-SECRET-BODY\n").unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        for path in [format!("sub/{nfd_name}"), "sub/caf\u{e9}-x.md".to_string()] {
+            let out = vault_read(&serde_json::json!({"path": path}), &ctx);
+            assert_eq!(code_of(&out), "fs_not_found", "{path:?}: {out:?}");
+            assert!(!out.value.to_string().contains("NFD-SECRET-BODY"));
+        }
+        let listed = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+        assert!(listed.succeeded(), "{listed:?}");
+        assert!(
+            !listed.value.to_string().contains("x.md"),
+            "NFD 文件不该出现在列表里：{listed:?}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     // ---- permissions_update：grants 与 sandbox（change add-cli-run-sandbox-dec12）----
 
     fn grant_args(add: &[&str], remove: &[&str]) -> serde_json::Value {
