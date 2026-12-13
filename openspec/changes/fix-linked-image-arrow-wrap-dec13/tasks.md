@@ -13,6 +13,7 @@
 - [x] 2.4 `src/preview/attachments.ts` `ImageWidget`：尾标贯穿加载中 / 终态 / 占位三种形态；窄图挂载盒钉宽复用引用钮的钉宽逻辑；几何缓存按带尾标另记一键；`eq` 计入尾标、`updateDOM` 原地增删（进出显露态不重建、不重读）
 - [x] 2.5 `src/preview/theme.ts`：带尾标的挂载盒与预留块让出 1em，尾标绝对定位在挂载盒右下角外侧
 - [x] 2.6 套在可激活链接里的图片显示链接手形（`.cm-lp-image-linked-active .cm-lp-image-zoom`，按住 ⌃ 时 default）；不可激活的链接保留放大光标（lead 2026-12-13 并入）
+- [x] 2.7 评审 r1 P2-1：手形扩到可激活链接里的任何图片（Image 分支经 `enclosingImageLink` 取外层标准链接的可激活与否；文字 + 图片、多张图等形态不画尾标、只带手形）
 
 ## 3. 规格与登记
 
@@ -21,6 +22,8 @@
 - [x] 3.3 `tests/unit/replace-widget-registry.test.ts` 与 `docs/specs/replace-widget-contracts.md` 的 `image-local` / `image-remote` 两条同步；`tests/unit/activatable-registry.ts` 新增「套在外链里的图片」一条、编辑器图片一条排除它；普查 fixture 加入套外链的徽章（修前判红读数 `.local/missions/fix-linked-image-arrow-wrap-dec13/50-red-cursor-census.log`），普查全绿
 
 ## 4. 测试与验证
+
+- [x] 4.0 评审 r1 返修：混合形态用例 + 普查 fixture 加「外链图文 + 图片」（修前判红 `60-red-r1-census.log`）；vault 外文档不可激活分支用例 + 普查 readonly-doc 新增一条图片登记；反向必红 m9a / m9b / m10d / m10e 全红（`30-mutations-readings.md` 末节）
 
 - [x] 4.1 失败测试先行：`tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua），修前判红读数 `.local/missions/fix-linked-image-arrow-wrap-dec13/10-red.log`
 - [x] 4.2 单测：`tests/unit/image-widget.test.ts`（尾标参与相等性）、`tests/unit/bracket-link-shape.test.ts`（`soleImageOfLink` 正反例）
