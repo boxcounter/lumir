@@ -870,6 +870,8 @@ test("compositionend：DOM 已是最终候选而 state 仍旧，pending flush �
   // 就用 textContent 毁掉 DOM，measurePlace 的 coordsAtPos 读到空坐标 → writePlace 走 close()，
   // 建议行清空（CPU 繁忙 / rAF 延迟时偶发，2026-12-13 gate visual 与 8 路空载 × repeat 复现）。
   // 等「已放置」的明确状态（内联 left 由 applyOverlayPlacement 在 writePlace 写回）再进组合模拟。
+  // 注意：close() 不清 style.left，此判据表示「曾经放置过」，不表示「本次放置已完成」；本用例是
+  // 新页面首次打开（left 初值为空串）所以成立，勿照搬到「关闭后重开浮层」的用例（旧值残留会假绿）。
   await expect
     .poll(() => page.locator(OVERLAY).evaluate((el) => (el as HTMLElement).style.left !== ""))
     .toBe(true);
@@ -881,11 +883,8 @@ test("compositionend：DOM 已是最终候选而 state 仍旧，pending flush �
     const dispatch = view.dispatch.bind(view);
     const list = document.querySelector(".lumir-link-suggest-list") as HTMLElement;
     const replaceChildren = list.replaceChildren;
-    const probe = window.__wikilinkIme = { pending: true, dispatches: 0, refreshes: 0, pendingChecks: 0 };
-    observer.pendingRecords = () => {
-      probe.pendingChecks += 1;
-      return probe.pending ? [{}] : [];
-    };
+    const probe = window.__wikilinkIme = { pending: true, dispatches: 0, refreshes: 0 };
+    observer.pendingRecords = () => probe.pending ? [{}] : [];
     observer.flush = () => {
       if (!probe.pending) return flush();
     };
@@ -913,10 +912,11 @@ test("compositionend：DOM 已是最终候选而 state 仍旧，pending flush �
     return { prevented: event.defaultPrevented, doc: view.state.doc.toString() };
   });
   expect(confirmingEnter).toEqual({ prevented: false, doc });
-  // 组合结算（scheduleCompositionSettle）每 8ms 重试一次 pendingRecords：等它至少跑过一次 hold 判据
-  // （compositionend 自身也算一次，故 ≥2 即「结算定时器已触发过一次」），再断言期间零 dispatch /
-  // 零刷新——用明确状态替代固定的 32ms 睡眠，不放宽断言本身。
-  await expect.poll(() => page.evaluate(() => window.__wikilinkIme.pendingChecks)).toBeGreaterThanOrEqual(2);
+  // 组合结算（scheduleCompositionSettle）每 8ms 重试一次 pendingRecords，link-suggest 的 settled
+  // 只在 pending 归零时才触发。这里的 32ms 是「观察下限」——覆盖至少 3~4 次重试（0ms/8ms/16ms/24ms），
+  // 用于抓「第 N 次检查起无视 pending 直接结算刷新」这类 oracle 变异；它不是等某个状态出现的固定时长
+  // 睡眠（pending 期间多等只会更严，不会假红），所以保留固定 32ms 而不改成「读到第 2 次即断言」。
+  await page.waitForTimeout(32);
   expect(await rows(page)).toEqual(before);
   expect(await page.evaluate(() => window.__wikilinkIme.dispatches)).toBe(0);
   expect(await page.evaluate(() => window.__wikilinkIme.refreshes)).toBe(0);
@@ -938,7 +938,7 @@ test("compositionend：DOM 已是最终候选而 state 仍旧，pending flush �
 
 declare global {
   interface Window {
-    __wikilinkIme: { pending: boolean; dispatches: number; refreshes: number; pendingChecks: number };
+    __wikilinkIme: { pending: boolean; dispatches: number; refreshes: number };
     __wikilinkMeasure: { reads: number; writes: number; readMutations: number };
   }
 }
