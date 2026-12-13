@@ -46,6 +46,6 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 |---|---|---|
 | implemented | 是（分支，未合并） | 分支 `fix-linked-image-arrow-wrap-dec13`，评审 r1 返修后 tip 见 git log |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是 | 整档 visual 在 `9e71ab09`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-linked-image-arrow-wrap-dec13/67-gate-visual.log`）；合入 master 后 quick `d5716709`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0 |
+| machine PASS | 是 | 整档 visual 在 `cab43727`（评审 r1-delta 返修 + 合入 master 后）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-linked-image-arrow-wrap-dec13/80-gate-visual.log`）；同 tip quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`78-gate-quick.log`） |
 | native PASS | 否：场景已写，待 device-runner 跑 | 待填 |
 | archived | 否：待归档 | 待填 |
