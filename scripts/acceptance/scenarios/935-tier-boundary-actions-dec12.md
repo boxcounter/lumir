@@ -88,7 +88,7 @@ steps:
               {
                 "id": "call_tier_e_cp",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"cp\",\"args\":[\"notes/out.csv\",\"$outside/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
+                "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"cp notes/out.csv $outside/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
               }
             ]
           },
