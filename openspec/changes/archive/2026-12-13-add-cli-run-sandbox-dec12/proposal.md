@@ -11,7 +11,7 @@
 
 ## Why
 
-- [ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 不变量 1：deny 路径对 agent 的任何子进程都不可读；Decision 第 4 节：所有 `cli_run` 子进程在 Seatbelt 里跑，vault 之间默认互不可见（Alex 2026-12-12 采纳）。
+- [ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 不变量 1：deny 路径对 agent 的任何子进程都不可读；Decision 第 4 节：所有 `cli_run` 子进程在 Seatbelt 里跑，vault 之间默认互不可见（Alex 2026-12-12 采纳）。
 - 第 1 环只拦住了 Lumir 进程内的通道。`cli_run` 继承应用的完整权限，`cat finance/q3.md` 或 `cat <另一个 vault>/x.md` 照样能读（`src-tauri/src/harness/tools.rs:1553-1591`）。
 - `cli_run` 只有一个 spawn 点（`tools.rs:1553`），改为经系统自带的 `/usr/bin/sandbox-exec` 启动即可覆盖整棵子进程树。ADR 0011 已排除第三方沙箱运行时库，Codex 的 Seatbelt 基础策略（Apache-2.0）作为底稿。
 
@@ -42,7 +42,7 @@
 | # | 裁决点 | 选项 | 起草倾向 |
 |---|---|---|---|
 | 1 | 沙箱建不起来时的处理 | 已随 ADR 0011 同日修订落定：`cli_run` 拒绝执行，人可把沙箱切到 `off` 作为应急出口（Alex 选「B. 档位 × 沙箱两个独立设置」） | — |
-| 2 | 「委托执行」拦截做不干净时 | A. 本环照常合入，在 ADR 0011 与面板说明里如实写「隐私保证有缺口：可经 xx 通道绕过」；B. 停下回到 Alex 重议 | B。这是隐私保证的核心前提，做不干净意味着 ADR 的不变量 1 不成立，需要你重新决定取舍 |
+| 2 | 「委托执行」拦截做不干净时（实现期触发：沙箱外已在运行的服务与宽松级别的自动执行位置拦不住；Alex 2026-12-13 重议后选「A 维持现状，如实写明限制」；送裁时 A 的原文是「维持现状，在文档里写明这个限制」，不含面板说明，见 ADR 0011 裁决记录） | A. 本环照常合入，在 ADR 0011 与面板说明里如实写「隐私保证有缺口：可经 xx 通道绕过」；B. 停下回到 Alex 重议 | B。这是隐私保证的核心前提，做不干净意味着 ADR 的不变量 1 不成立，需要你重新决定取舍 |
 
 ## Impact
 
@@ -52,10 +52,24 @@
 
 ## 节点 2：归档记录（实现完成后填写）
 
+### 归档前（五要件，2026-12-13）
+
+1. 方案已批准：节点 1 Alex 2026-12-12「需要我裁定的 9 条都“按倾向”」；实现期裁决点 2 触发后 Alex 2026-12-13「我选择 A 维持现状，如实写明限制」（只改文档）。编排方代裁：祖先保护扩到 `/`、「vault 之间互不可见」= 不可读也不可写、Lumir 配置目录对命令整体不可读写、新增依赖 `unicode-normalization`。
+2. 独立评审：`review-b`（claude-opus-5-5，非作者）r1 findings / revise（P1×3：clonefile 克隆、配置目录、未授权 vault 的 `.lumir`）→ delta1（N-P2-1 NFD）→ delta2 clean → delta3（D3-P2-1 面板说明归属）→ **delta4 clean / merge，绑定 tip `285b2996`**。报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/adr0011-chain/review-b-r1*.md`。
+3. tasks：全部勾选；1.5（NOTICE）按「本环未派生 Codex 文件」暂缓到第 3 环，已就地写明理由。
+4. 门禁与真机：见下表；证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-cli-run-sandbox-dec12/`。
+5. 规格对账：`openspec-archive-check` 门禁模式 PASS；`validate --all --strict` 35/35；归档跟踪队列条目唯一。
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt〕 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
+| implemented | 是 | 分支 `impl-add-cli-run-sandbox-dec12` tip `285b2996`（记录提交 `e7a2dd7e`），合并 `70592f9f` |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，tip `b9b5382f`（`gate-quick-final-merged.log`；其后 `285b2996` 只改 ADR，docs-check 与 validate 复跑 PASS）；visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0，tip `bd3ebb97`（`gate-visual-delta1.log`；其后无界面 / 样式 / 测试改动） |
+| native PASS | 是 | 933 / 254 / 916 / 75 / 231 / 930 / 931 共 7/7 PASS（`acceptance-after-delta1.log`）；933 的反向变异场景全红 |
+| archived | 是 | 归档提交 `ec62090d`；`--archived` PASS（见下） |
+
+### 归档后（2026-12-13）
+
+- 归档提交 `ec62090d`。包装器输出：`harness: update`，`+ 4 added`，`Specs updated successfully.`；归档目录 `openspec/changes/archive/2026-12-13-add-cli-run-sandbox-dec12/`。
+- 修链 1 处：`proposal.md:14` 的 `../../../docs/adr/0011-harness-sandbox-and-auto-review.md` → `../../../../docs/adr/0011-harness-sandbox-and-auto-review.md`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`。
+- `node scripts/openspec-archive-check.mjs --archived add-cli-run-sandbox-dec12`：`PASS（…：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`。

@@ -105,7 +105,7 @@ steps:
 
   - name: hover 读数（锚点 = 读数左邻的权限 chip：ctx 读数在 AX 里没有 bbox，见 README 的 hover 条）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/权限模式/" }, offsetX: 24 }
+    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
     expect:
       - label: 气泡第一行 = 上下文已用/上限 tokens + 百分比（M526 起 D463 tokens 形态；M532 起 k/m 单位）
         ax: { has: "/上下文：已用\\s*65\\.5k\\s*\\/\\s*131k\\s*tokens（50%）/" }
@@ -155,7 +155,7 @@ steps:
 
   - name: hover 读数
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/权限模式/" }, offsetX: 24 }
+    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
     expect:
       - label: 命中率行 = 46%（与控制行同一个数，两条通道同源；M533 精简的 D465 只出百分比）
         ax: { has: "/缓存命中率\\s*（会话）\\s*：\\s*46%/" }
@@ -224,7 +224,7 @@ steps:
 
   - name: 恢复后 hover 读数
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/权限模式/" }, offsetX: 24 }
+    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
     expect:
       - label: 命中率行在恢复路径同样跟着快照回来（46% —— 与控制行同一个数；M533 精简的 D465 只出百分比）
         ax: { has: "/缓存命中率\\s*（会话）\\s*：\\s*46%/" }

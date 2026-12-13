@@ -57,6 +57,9 @@ pub struct WebAccessConfig {
     #[ts(skip)]
     pub tavily_api_key: String,
     pub status: WebAccessConfigStatus,
+    /// origin 例外（ADR 0011 裁决点 1：Web 访问是全局设置）：规范的 `web_fetch(origin)` 规则清单，命中即
+    /// 拒绝（不产批准卡）。由 [`crate::config`] 装载期逐项校验后填入；Invalid 状态下同样保留。
+    pub origin_deny: Vec<String>,
 }
 
 impl Default for WebAccessConfig {
@@ -67,6 +70,7 @@ impl Default for WebAccessConfig {
             backend: WebBackend::Deepseek,
             tavily_api_key: String::new(),
             status: WebAccessConfigStatus::Valid,
+            origin_deny: Vec::new(),
         }
     }
 }
@@ -144,6 +148,7 @@ pub fn validate_web_access(raw: Option<&Value>) -> (WebAccessConfig, Option<Conf
                 backend: WebBackend::Deepseek,
                 tavily_api_key: String::new(),
                 status: WebAccessConfigStatus::Invalid,
+                origin_deny: Vec::new(),
             },
             Some(ConfigDiagnostic {
                 code: "web_access_config_invalid".to_string(),
@@ -161,6 +166,7 @@ pub fn validate_web_access(raw: Option<&Value>) -> (WebAccessConfig, Option<Conf
                 backend: WebBackend::Deepseek,
                 tavily_api_key: String::new(),
                 status: WebAccessConfigStatus::Valid,
+                origin_deny: Vec::new(),
             },
             None,
         );
@@ -204,6 +210,7 @@ pub fn validate_web_access(raw: Option<&Value>) -> (WebAccessConfig, Option<Conf
             backend,
             tavily_api_key,
             status: WebAccessConfigStatus::Valid,
+            origin_deny: Vec::new(),
         },
         None,
     )

@@ -189,14 +189,13 @@ pub fn approval_request_with_purpose(
     reason: Option<&super::permissions::DecisionReason>,
 ) -> serde_json::Value {
     approval_request_full(
-        id, tool, diff, argv, purpose, reason, None, None, None, None, None, None,
+        id, tool, diff, argv, purpose, reason, None, None, None, None, None,
     )
 }
 
-/// 完整形态：在既有展示字段之外带**发起者**（change add-harness-subagents design §8.3）、
-/// **定时任务预览**（change add-cron-conversational-registration design §6.3）与**两枚次级
-/// 动作**（change harness-permission-rules-oct23 design §5：`remember` = 会话记忆粒度，
-/// `persist_rule` = 持久规则原文；缺省 = 不显示该按钮）。交互调用传 `None` 的 source
+/// 完整形态：在既有展示字段之外带**发起者**（change add-harness-subagents design §8.3）与
+/// **定时任务预览**（change add-cron-conversational-registration design §6.3）。批准卡只有采纳 / 拒绝两个
+/// 决策动作：载荷里**没有** `remember` / `persist_rule`（ADR 0011 退役）。交互调用传 `None` 的 source
 /// （键缺席 = 父会话自己的卡，旧前端零改动）；`cron_task` 只在调度工具的批准卡上出现，
 /// 形状见 `cron::create_preview` / 删除载荷。
 #[allow(clippy::too_many_arguments)]
@@ -209,10 +208,9 @@ pub fn approval_request_full(
     reason: Option<&super::permissions::DecisionReason>,
     source: Option<&super::approval::ApprovalSource>,
     cron_task: Option<&serde_json::Value>,
-    remember: Option<&str>,
-    persist_rule: Option<&str>,
     web: Option<&super::web::output::WebApprovalPayload>,
     policy_change: Option<&serde_json::Value>,
+    escalate: Option<&serde_json::Value>,
 ) -> serde_json::Value {
     let mut value = serde_json::json!({"type": "approval_request", "id": id, "tool": tool});
     if let Some(diff) = diff {
@@ -237,17 +235,14 @@ pub fn approval_request_full(
     if let Some(cron_task) = cron_task {
         value["cron_task"] = cron_task.clone();
     }
-    if let Some(remember) = remember {
-        value["remember"] = serde_json::json!(remember);
-    }
-    if let Some(persist_rule) = persist_rule {
-        value["persist_rule"] = serde_json::json!(persist_rule);
-    }
     if let Some(web) = web {
         value["web"] = serde_json::to_value(web).unwrap_or_default();
     }
     if let Some(policy_change) = policy_change {
         value["policy_change"] = policy_change.clone();
+    }
+    if let Some(escalate) = escalate {
+        value["escalate"] = escalate.clone();
     }
     value
 }
@@ -740,8 +735,7 @@ mod tests {
     /// 有值时是 internally tagged 的对象，缺省时键整体缺席。
     #[test]
     fn approval_request_argv_is_array_and_purpose_optional() {
-        use crate::config::PermissionMode;
-        use crate::harness::permissions::DecisionReason;
+        use crate::harness::permissions::{BoundaryCause, DecisionReason};
 
         let argv = vec!["git".to_string(), "commit".to_string()];
         let plain = approval_request("ap-1", "cli_run", None, Some(&argv));
@@ -763,8 +757,9 @@ mod tests {
         assert!(with_purpose.get("reason").is_none());
 
         // 判定依据随载荷到达前端（面板按 `kind` 取文案；形状与 permissions.rs 的单测同源）。
-        let reason = DecisionReason::ModeDefault {
-            mode: PermissionMode::VaultWrite,
+        let reason = DecisionReason::TierAsk {
+            cause: BoundaryCause::Rule,
+            rule: Some("git push".to_string()),
         };
         let with_reason = approval_request_with_purpose(
             "ap-3",
@@ -776,7 +771,16 @@ mod tests {
         );
         assert_eq!(
             with_reason["reason"],
-            serde_json::json!({"kind": "mode_default", "mode": "vault_write"})
+            serde_json::json!({"kind": "tier_ask", "cause": "rule", "rule": "git push"})
+        );
+        // 不带规则原文的成因（`rule` 缺省时键整体缺席）。
+        let delete_reason = DecisionReason::TierAsk {
+            cause: BoundaryCause::Delete,
+            rule: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&delete_reason).unwrap(),
+            serde_json::json!({"kind": "tier_ask", "cause": "delete"})
         );
 
         // 定时任务预览（change add-cron-conversational-registration design §6.3）：有值时
@@ -799,31 +803,13 @@ mod tests {
             None,
             None,
             None,
-            None,
         );
         assert_eq!(with_cron["cron_task"], cron_task);
         assert!(with_cron.get("diff").is_none());
 
-        // 两枚次级动作（change harness-permission-rules-oct23 design §5）：有值即进载荷，
-        // 缺省时键整体缺席（前端按「缺键 = 不渲染」的翻转后的语义处理）。
+        // 批准卡只有采纳 / 拒绝两个决策动作：任何载荷都没有 remember / persist_rule（ADR 0011 退役）。
         assert!(plain.get("remember").is_none());
         assert!(plain.get("persist_rule").is_none());
-        let with_actions = approval_request_full(
-            "ap-5",
-            "cli_run",
-            None,
-            None,
-            Some("查资料"),
-            None,
-            None,
-            None,
-            Some("tvly search"),
-            Some("cli(tvly search *)"),
-            None,
-            None,
-        );
-        assert_eq!(with_actions["remember"], "tvly search");
-        assert_eq!(with_actions["persist_rule"], "cli(tvly search *)");
 
         // 策略变更预览（change add-vault-permission-policy-dec12 design §5.2）：有值原样进载荷，
         // 缺省时键整体缺席。
@@ -842,9 +828,8 @@ mod tests {
             None,
             None,
             None,
-            None,
-            None,
             Some(&policy_change),
+            None,
         );
         assert_eq!(with_policy["policy_change"], policy_change);
         assert!(with_policy.get("remember").is_none());

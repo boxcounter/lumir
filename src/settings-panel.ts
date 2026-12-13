@@ -1624,8 +1624,7 @@ export function mapFieldErrors(errors: readonly SettingsFieldError[]): FieldErro
     if (
       path === "web_access" ||
       path.startsWith("web_access.") ||
-      path.startsWith("harness.web_access") ||
-      path.startsWith("harness.permissions")
+      path.startsWith("harness.web_access")
     ) {
       out.web ??= text;
       continue;

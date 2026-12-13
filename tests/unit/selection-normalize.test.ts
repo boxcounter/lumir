@@ -38,10 +38,23 @@ test("同事务路径：⌘⇧→ 落到行尾管道之后，同一事务里归�
 test("同事务归一过的编辑仍可一次撤销", () => {
   let st = fresh();
   const para = DOC.indexOf("段落");
-  st = st.update({ changes: { from: para, insert: "Z" }, selection: { anchor: HE, head: EOL }, userEvent: "input.type" }).state;
-  assert.deepEqual(sel(st), TARGET);
-  assert.equal(undoDepth(st), 1);
-  undo({ state: st, dispatch: (tr) => { st = tr.state; } });
+  // 同事务归一在 transactionFilter 里读被测事务的新 state（tr.state）：`LanguageState.apply` 的增量重解析只有
+  // 20ms 墙钟预算，机器繁忙 / 整文件 stall clock 时预算落空，filter 看到半截树 → 不归一（评审 r1 实测 5/5 红）。
+  // 树是在被测事务内部读的，事务前补 completeTree 没有用（事务改了文档、treeLen 归零重来），所以这里只把
+  // **解析预算**钉住：事务期间把 Date.now 换成不前进的时钟（work 的 deadline 判据只读 Date.now，永不触发，
+  // 解析只受 CPU 限制），结束后恢复原时钟。不写任何 history annotation，撤销分组保持原样（本用例只有一次
+  // 文档变更，undoDepth 仍为 1）。
+  const realNow = Date.now;
+  const frozen = realNow();
+  Date.now = () => frozen;
+  try {
+    st = st.update({ changes: { from: para, insert: "Z" }, selection: { anchor: HE, head: EOL }, userEvent: "input.type" }).state;
+    assert.deepEqual(sel(st), TARGET);
+    assert.equal(undoDepth(st), 1);
+    undo({ state: st, dispatch: (tr) => { st = tr.state; } });
+  } finally {
+    Date.now = realNow;
+  }
   assert.equal(st.doc.toString(), DOC);
 });
 
@@ -62,6 +75,10 @@ test("IME 组合期（StateField 标志）不改写任何事务的选区；结�
   // 组合回读（marked text 落在 cell 内），选区头仍在行尾管道之外
   st = st.update({ changes: { from: HE, insert: "s" }, selection: { anchor: HE, head: EOL + 1 }, userEvent: "input.type.compose" }).state;
   assert.deepEqual(sel(st), { anchor: HE, head: EOL + 1 }, "组合回读事务不被改写");
+  // 组合回读是文档变更事务：紧随其后的负向断言不读树（组合标志在场时 pendingNormalization 第一步就返回 null），
+  // 但「结算后补做」的正向断言要读树——增量重解析的 20ms 预算落空时，半截树会一路留到那条 effect-only 事务
+  // （LanguageState.apply 直接 return this），正向断言偶发红。先过 completeTree 把解析推进到整篇（同 undo 那条用例）。
+  st = completeTree(st);
   assert.equal(pendingNormalization(st), null, "组合期不发单独归一");
   st = st.update({ effects: setComposing.of(false) }).state;
   assert.deepEqual(pendingNormalization(st), { anchor: HE, head: HE + 4 }, "结算后补做");
@@ -75,6 +92,8 @@ test("组合期从折叠光标起步：日文分节选中的非空选区回读�
   st = st.update({ selection: { anchor: HE, head: EOL }, userEvent: "input.type.compose" }).state;
   assert.equal(st.field(composingField), true, "回读事务在 filter 里补写组合标志（同一事务，不多 dispatch）");
   assert.deepEqual(sel(st), { anchor: HE, head: EOL }, "分节选中的非空选区不被归一改写");
+  // 同上（此处回读是纯选区事务、树本该已是整篇）：两条组合期用例同口径，读语法树前统一过 completeTree。
+  st = completeTree(st);
   assert.equal(pendingNormalization(st), null, "组合期不发单独归一");
   st = st.update({ effects: setComposing.of(false) }).state;
   assert.deepEqual(pendingNormalization(st), TARGET, "结算后补做");
@@ -102,6 +121,12 @@ test("撤销到记录了未归一选区的历史点后，单独归一使形状�
   assert.equal(st.field(pointerPressField), null);
   undo({ state: st, dispatch: (tr) => { st = tr.state; } });
   assert.equal(st.doc.toString(), DOC);
+  // 撤销是文档变更事务：`LanguageState.apply` 只给增量重解析 20ms 墙钟预算，机器繁忙时预算落空、快照停在
+  // 半截树（2026-12-13 gate quick 并发跑单测实测：syntaxTreeAvailable 为假 → 形状退化成「表外线性」→
+  // 下面 pendingNormalization 返回 null 的偶发红）。读语法树的断言一律先过共享 helper 把解析推进到整篇并
+  // 刷新快照（tests/unit/syntax-tree.ts；与 ime-collapse-settle 的偶发红同款修法 54c9031b）——只等解析，
+  // 不改文档 / 选区 / 历史，断言本身不动。
+  st = completeTree(st);
   assert.deepEqual(sel(st), { anchor: HE, head: EOL }, "撤销（filter:false）还原出未归一选区");
   const target = pendingNormalization(st);
   assert.deepEqual(target, TARGET);

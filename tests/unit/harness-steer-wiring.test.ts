@@ -530,7 +530,7 @@ test("未执行工具行：live 与快照恢复共用同一处渲染，事件只
   // 事件：tool_call 的 status 联合含 not_run，载荷仍只带元数据（正文不在事件里）。
   assert.match(
     IPC_SOURCE,
-    /\| \{ type: "tool_call"; name: string; status: "started" \| "done" \| "not_run"; summary: string ; call_id: string; web\?: unknown \}/,
+    /\| \{ type: "tool_call"; name: string; status: "started" \| "done" \| "not_run"; summary: string ; call_id: string; web\?: unknown; review\?: unknown \}/,
     "tool_call 的 status 联合必须含 not_run",
   );
   const line = IPC_SOURCE.split("\n").find((l) => l.includes('| { type: "tool_call"'));

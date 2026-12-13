@@ -54,10 +54,18 @@ ADDED 与 REMOVED 对应 `specs/harness/spec.md` 增量；其余受影响 requir
 
 ## 节点 2：归档记录（实现完成后填写）
 
+### 归档前（五要件，2026-12-13）
+
+1. 方案已批准：节点 1 Alex 2026-12-12「需要我裁定的 9 条都“按倾向”」；实现期送裁两项：审查模型评测（Alex 2026-12-13：deepseek / deepseek-flash，阈值采纳建议 FNR ≤ 15%、FPR ≤ 5%）与九张整页像素基线（「通过。可以更新基线。」）。编排方代裁记录见 design 附录与 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reports/adr0011-chain-overnight-dec13.md`。
+2. 独立评审：`review-c`（claude-opus-5-5，非作者）后端 r1（P1：经提权改写其他 vault 策略文件）→ delta1 → delta2；前端 r1 → delta1；收尾 final → delta1 → **delta2 clean / merge，绑定 tip `181b2fca`**。报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/adr0011-chain/review-c-*.md`。
+3. tasks：全部勾选。
+4. 门禁与真机：见下表；证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-replace-permission-modes-dec12/`。
+5. 规格对账：`openspec-archive-check` 门禁模式 PASS（28 条 MODIFIED / 572 段，无静默丢段）；`validate --all --strict` 34/34；归档跟踪队列条目唯一。
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt〕 |
+| implemented | 是 | 分支 `impl-replace-permission-modes-dec12` tip `181b2fca`（合并 hash 合并后补记） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | tip `00430169` 上 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-final.log`）、visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`gate-visual-final.log`）；其后至 `181b2fca` 只改 spec delta，validate 与 archive-check 复跑 PASS。审查模型真实评测 FNR 2.1%（1/48）、FPR 2.1%（1/48）、出错 0/96（`eval-real-deepseek-flash.md`） |
+| native PASS | 是 | tip `181b2fca` 上 38/38 PASS：71 72 76 96 109 109b 110 111 131 132 133 151 155 175 182 183 184 207–211 231b 232 238 719 725 726 870 871 902 912 916 934 935 936 937（`native-final.log`，场景目录 `native-final/`）；727 在 master 上本就失败，由 `fix-727-stopping-frame-dec13` 另行修复 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |

@@ -44,8 +44,8 @@
       "tool_calls": [
         {
           "id": "call_pt_approval",
-          "name": "vault_patch",
-          "arguments": "{\"path\":\"harness-note.md\",\"edits\":[{\"old_string\":\"HNL-ALPHA 第一行。\",\"new_string\":\"HNL-ALPHA 第一行（PT）。\"}]}"
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/ptail.md\"}"
         }
       ]
     },

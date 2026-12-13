@@ -305,8 +305,11 @@ export async function writeConfig({
   // 于是「M180 这类新增的 editor 配置项」不必回来改套件就能构造启动口径。
   editor = undefined,
   // [harness] 节（M304，change add-harness-probe §11）：传了才写。形状：
-  // { provider, fixture, permissions: { allow, deny }, permission_mode, loopMax, warnCtxPct,
+  // { provider, fixture, review: { provider, model }, loopMax, warnCtxPct,
   //   autoCompact, kimiModel, kimiModels, rawProviders }——
+  // （审批档位 / 沙箱级别 / deny / 命令规则不再是全局配置：它们是各 vault 的策略文件，场景用顶层 `policy:`
+  //  声明，由 `writeVaultPolicy` 在起 app 之前写进 `<vault>/.lumir/permissions.json`；旧的 `permissions` /
+  //  `permission_mode` 键已随 change replace-permission-modes-with-review-tiers-dec12 退役。）
   // fixture 路径在场景加载期已被 token 替换为绝对路径（mock 脚本用 $fixtures 只读引用套件
   // fixtures 目录，不拷进 vault——拷进 vault 会留下非 .md 残留，串红场景 28/65 的
   // 「vault 里无 json/tmp 产物」断言）；$vault / $vault2 精确记号仍可经 resolveSeedPath 解析。
@@ -396,13 +399,10 @@ export async function writeConfig({
     if (harness.rawProviders !== undefined) {
       h.providers = { ...(h.providers ?? {}), ...harness.rawProviders };
     }
-    if (harness.permissions !== undefined) h.permissions = harness.permissions;
-    // 权限模式（M481，change add-harness-permission-modes）：三档闭集合 `read_only` / `vault_write`
-    // / `full_access`，缺省 `vault_write`（应用出厂口径，缺省即不写该字段）。键名与配置文件
-    // `[harness].permission_mode` 同形。**为什么场景要显式写**：默认档 `vault_write` 下
-    // `vault_patch` / `vault_create` / `vault_move` 自动放行、无批准闸，而「一切写逐个问」那批
-    // 场景（72/73/74）在 2026-10-09 三档权限落地后从未回扫——显式钉 `read_only` 才能让闸复活。
-    if (harness.permission_mode !== undefined) h.permission_mode = harness.permission_mode;
+    // 审查模型（change replace-permission-modes-with-review-tiers-dec12）：`[harness].review` 的
+    // `{ provider, model }` 原样直落（缺省 = 会话的 provider 与模型）。mock 场景的审查判定来自 fixture 顶层的
+    // `reviews` 队列（与会话 `responses` 互不错位），因此场景一般不需要写这个键。
+    if (harness.review !== undefined) h.review = harness.review;
     // 网页访问（change add-harness-web-fetch-search-nov24）：`web_access: { enabled, approval }`
     // 整表直落 `[harness].web_access`；缺省不写 = 应用出厂 enabled / allow_all。阶段5的场景
     // 869–873 用 enabled=false 与 approval=ask 构造启动口径。
@@ -1153,6 +1153,23 @@ export async function writeHarnessFlatSession({ name, vaultRoot, raw }) {
     })}\n`;
   await writeFile(path.join(dir, name), content);
   return path.join(dir, name);
+}
+
+/**
+ * 验收 vault 的权限策略文件（change replace-permission-modes-with-review-tiers-dec12）：场景顶层 `policy:`
+ * 原样（JSON）写进 `<vault>/.lumir/permissions.json`——档位 `tier`、沙箱级别 `sandbox`、`deny` / `grants` /
+ * `commands` / `review_guidance`。**起 app 之前写**（与 `fixtures` 同一时点：产品在打开 vault 时枚举，晚于它
+ * 的写入会让首帧不是场景声明的起点）。`resetVault` 整目录清空，策略文件因此不会串到下一个场景。
+ * 没有 `policy:` 的场景拿到出厂口径（审查代批 + 严格沙箱）。
+ */
+export async function writeVaultPolicy(policy) {
+  const vault = vaultDir();
+  assertVaultPathAllowed(vault, { label: "验收 vault", peer: secondVaultDir(), peerLabel: "第二个验收 vault" });
+  const dir = path.join(vault, ".lumir");
+  await mkdirp(dir);
+  const file = path.join(dir, "permissions.json");
+  await writeFile(file, `${JSON.stringify(policy, null, 2)}\n`);
+  return file;
 }
 
 export async function copyFixture(name) {
