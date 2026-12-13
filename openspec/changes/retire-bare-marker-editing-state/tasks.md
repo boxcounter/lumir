@@ -25,7 +25,7 @@
 ## 3. 测试与反向必红
 
 - [x] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 F1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
-  - 落地 `tests/unit/reveal-only-guard.test.ts`（取代 `bare-marker-block.test.ts` 与起草期复现单测）：分布 3,600+ 行 × 每个光标位；G1–G3 / I1 / F1 + 定向终态 / 撤销 / 真列表不变 / `>\t` / 多行段落。全量单测 `pass 2821 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/unit-all-r1.log`）。
+  - 落地 `tests/unit/reveal-only-guard.test.ts`（取代 `bare-marker-block.test.ts` 与起草期复现单测）：分布 3,468 行（其中非结构行 962） × 每个光标位；G1–G3 / I1 / F1 + 定向终态 / 撤销 / 真列表不变 / `>\t` / 多行段落。全量单测 `pass 2821 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/unit-all-r1.log`）。
 - [x] 3.2 守门 chromium 层（design §5.2）：新 `tests/visual/scenes/reveal-only-guard.spec.ts`，全部构造 × 每个光标位置，断言一 / 二；独立模型用 `@lezer/markdown` + GFM 在测试进程里解析。
   - 落地 `tests/visual/scenes/reveal-only-guard.spec.ts`（38 个文档 × 每个光标位，读法自检：隐藏字符 / marker / 加粗 / 结构行类累计量均 > 0）：chromium PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/visual-guard-green-r1.log`）。
 - [x] 3.3 转换时刻：chromium CDP 真引擎组合用例（`para\n1. `、`- a\n  1. `、`para\n+ ` 上组合 `s` → 删空 → 提交「是」），断言组合期 marker 数 0、提交后 1、删回空项后 0，一次撤销复原；普通键入首字的同拍转换另判一次。
