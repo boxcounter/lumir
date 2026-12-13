@@ -24,6 +24,14 @@ export function validateLayoutCommand(command) {
   if (!command || typeof command !== "object") return "命令需要对象";
   if (typeof command.id !== "string" || command.id === "") return "命令需要非空 id";
   if (!Number.isInteger(command.line) || command.line < 1) return "line 需要正整数";
+  if (command.indent !== undefined) {
+    const indent = command.indent;
+    if (!indent || typeof indent !== "object") return "indent 需要对象 { markerLine, k, bodyUnits }";
+    for (const key of Object.keys(indent)) if (!["markerLine", "k", "bodyUnits"].includes(key)) return `indent.${key} 未知键（允许：markerLine / k / bodyUnits）`;
+    if (!Number.isInteger(indent.markerLine) || indent.markerLine < 1) return "indent.markerLine 需要正整数";
+    if (!Number.isInteger(indent.k) || indent.k < 1) return "indent.k 需要正整数";
+    if (typeof indent.bodyUnits !== "number" || !(indent.bodyUnits > 0)) return "indent.bodyUnits 需要正数";
+  }
   return null;
 }
 
