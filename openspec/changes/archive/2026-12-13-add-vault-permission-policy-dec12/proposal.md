@@ -11,7 +11,7 @@
 
 ## Why
 
-- [ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md)（2026-12-12 accepted）决定：每个 vault 用一份 vault 内策略文件声明 deny 路径与授权；deny 路径对 agent 的任何工具、任何子进程都不可读，内容不进模型上下文（不变量 1）；agent 不能绕过人改策略（不变量 2）。
+- [ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md)（2026-12-12 accepted）决定：每个 vault 用一份 vault 内策略文件声明 deny 路径与授权；deny 路径对 agent 的任何工具、任何子进程都不可读，内容不进模型上下文（不变量 1）；agent 不能绕过人改策略（不变量 2）。
 - 现状没有任何读边界：读类工具三档都直接放行，`vault_read` / `vault_search` / `vault_list` 能读到 vault 内任何文件（`openspec/specs/harness/spec.md:220`）。
 - ADR 0011 的读码盘点（Decision 第 6 节）列出 vault 工具之外的四处读盘绕过 `resolve_in_vault`：AGENTS 三层、skill 索引与 `skill_load`、子代理定义（`src-tauri/src/harness/context.rs:326-331`、`src-tauri/src/harness/tools.rs:1313-1329`、`src-tauri/src/harness/agents.rs:150-196`），以及图片语义命名会把粘贴点前后正文发给 provider（`src-tauri/src/config.rs:872-896`）。
 - Alex 起草后补充的诉求：「我希望用户能通过 harness 来配置，比如“始终允许你（harness）以只读权限访问项目的代码仓库，请你配置”。」ADR 0011 Decision 第 3 节据此定了策略变更通道：agent 提交结构化变更，人在批准卡上确认，审查模型 MUST NOT 代批。
@@ -65,8 +65,15 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `impl-add-vault-permission-policy-dec12` tip `12523171`（合并 hash 合并后补记） |
+| implemented | 是 | 分支 `impl-add-vault-permission-policy-dec12` tip `12523171`，合并 `76a3a6c4` |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | tip `12523171` 上 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-vault-permission-policy-dec12/gate-quick-final-tip.log`）；visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`gate-visual-final-tip.log`）。827b234f 上两次 16/17 的红项归「环境 INVALID」：`render-link.spec.ts:66` 为浏览器会话中断（`Protocol error … session closed`），`editing-oracle.spec.ts:1099` 为已登记的负载墙钟判据（backlog「IME settle 墙钟断言」条）；两者单跑与后续全量均绿 |
 | native PASS | 是 | 930 / 931 / 932 / 257 在 tip 上 4/4 PASS，5 个反向变异场景全红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-vault-permission-policy-dec12/acceptance-evidence.md`、`acceptance/<场景>/status.txt`）；931 首跑 AX -25202 归环境 INVALID，复跑 PASS；回扫 194 / 254 / 71 / 72 4/4 PASS |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
+| archived | 是 | 归档提交 `385f0d1d`；`--archived` PASS（见下） |
+
+### 归档后（2026-12-13）
+
+- 归档提交 `385f0d1d`。包装器输出：`harness: update`，`+ 3 added`、`~ 3 modified`，`Specs updated successfully.`；归档目录 `openspec/changes/archive/2026-12-13-add-vault-permission-policy-dec12/`。
+- 修链 1 处：`proposal.md:14` 的 `../../../docs/adr/0011-harness-sandbox-and-auto-review.md` → `../../../../docs/adr/0011-harness-sandbox-and-auto-review.md`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`。
+- `node scripts/openspec-archive-check.mjs --archived add-vault-permission-policy-dec12`：`PASS（…：3 条 MODIFIED，对比 76 段；人工恢复 0 段，声明认领 0 段）`。
+- 链序影响：第 3 环 `replace-permission-modes-with-review-tiers-dec12` 的 MODIFIED「批准闸呈现与决策后收敛」随即补入本环新增的 scenario「策略变更批准卡的依据与次级动作」（按第 3 环语义改写为「没有任何次级动作」），`validate --all --strict` 35/35、archive-check PASS。
