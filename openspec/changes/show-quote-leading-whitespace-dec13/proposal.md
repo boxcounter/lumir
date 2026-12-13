@@ -82,10 +82,10 @@ Alex 2026-12-13 裁决（经 lead 转达）原话：「看懂了。同意。」�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `propose-quote-leading-ws-dec13`，最终 tip `ac99edbe`，未合并） | 实现 `e5d095ac` / `9854e829` / `d8b49ee0` / `504a79fa` / `a2a93469` / `42f0cffa`；合入 origin/master `85353fe6` 的合并提交 `5019d571`；评审 r1 返修 `b0b6f438`；r1-delta 之后只有 `ac99edbe`（proposal Non-goal 文字 + 两处注释） |
+| implemented | 是（合并 `19bebb40`；分支 `propose-quote-leading-ws-dec13`，最终 tip `4349256a`，代码 `ac99edbe`） | 实现 `e5d095ac` / `9854e829` / `d8b49ee0` / `504a79fa` / `a2a93469` / `42f0cffa`；合入 origin/master `85353fe6` 的合并提交 `5019d571`；评审 r1 返修 `b0b6f438`；r1-delta 之后只有 `ac99edbe`（proposal Non-goal 文字 + 两处注释） |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是 | 最终 tip `ac99edbe`：`scripts/gate.sh visual` → `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3114 passed / 18 skipped，52.7m；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-visual-final.log`、`gate-visual-final-visual-regression.log`），零基线差异、零 `--update`。返修 tip `84e7d21f` 的 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r1fix.log`） |
-| native PASS | 是 | 新场景 120q PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance/120q-quote-leading-whitespace-dec13/status.txt`），反向（装回旧隐藏）17 条判红（`acceptance-120q-reverse-red-evidence/`）；回扫 120 / 120w / 06 / 36 / 43 / 894 / 261 / 271 / 272 共 9 个 PASS（`acceptance/<id>/status.txt`）；系统拼音人工探针 999v PASS（Alex 操作，`evidence-999v-quote-ws-ime-manual-tmp-20261213-223336/status.txt`）。真机跑在实现 tip `a2a93469` / `42f0cffa`；之后的产品改动只有 r1 返修（非段落块判据，HTML 块 / 标题 / 分隔线回到修订前口径），由两引擎属性测试与整档 visual 覆盖，真机未重跑 |
+| native PASS | 是 | 新场景 120q PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance/120q-quote-leading-whitespace-dec13/status.txt`），反向（装回旧隐藏）17 条判红（`acceptance-120q-reverse-red-evidence/`）；回扫 120 / 120w / 06 / 36 / 43 / 894 / 261 / 271 / 272 共 9 个 PASS（`acceptance/<id>/status.txt`）；系统拼音人工探针 999v PASS（Alex 操作，`evidence-999v-quote-ws-ime-manual-tmp-20261213-223336/status.txt`）。真机第一轮跑在实现 tip `a2a93469` / `42f0cffa`，之后的产品改动是 r1 返修（非段落块判据 `isContainerBlockLine`），所以在 r1 返修后的最终代码上**补跑**（2026-12-14 00:3x，分支 tip `4349256a`，代码 `ac99edbe`，非沙箱，DSH 驱动，起跑前无跑批锁、无在场 Lumir 实例、安装版未在跑）：120q + 回扫 120 / 120w / 06 / 36 / 43 / 894 / 261 / 271 / 272 共 `结论：10/10 PASS`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance-final-ac99edbe.log`，各场景 `acceptance/final-ac99edbe/<id>/status.txt` = PASS；120q 19.3s）。999v 系统拼音人工探针是 r1 返修前的读数（Alex 操作），返修只收窄非段落块行的项缩进隐藏，不碰组合路径，沿用 |
 | archived | 否：待归档 | — |
 
 ### 五要件（归档前）
@@ -94,7 +94,12 @@ Alex 2026-12-13 裁决（经 lead 转达）原话：「看懂了。同意。」�
 2. **独立 reviewer**：review-ws。r1 needs-changes 绑 `a17ee863`（`/Users/boxcounter/Code/Boxcounter/lumir/.wt/propose-quote-leading-ws-dec13/.local/reviews/show-quote-leading-whitespace-dec13-r1.md`：P2 × 1、P3 × 3，返修见 tasks §7）→ r1-delta clean-with-nits 绑 `84e7d21f`（`…-r1-delta.md`：P3 × 2，文字同步，已在 `ac99edbe` 收口）。`84e7d21f` 之后只有 `ac99edbe` 一个提交（proposal Non-goal 文字与 `lists.ts` / `livePreview.ts` 两处注释），origin/master 截至 2026-12-14 00:31 没有新提交，未再合并。
 3. **tasks**：全勾。
 4. **门禁与真机证据**：见上表，machine 与 native 分列；改了 `src/preview/**` 与 `theme.ts`，整档像素层 visual 在最终 tip 上绿。
-5. **规格对账（归档前读数，最终 tip）**：`openspec-archive-check: PASS（扫过 2 份 delta，4 条 MODIFIED，对比 92 段，无静默丢段；…）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；docs-check PASS（随 visual 档）；归档跟踪队列有且仅有一条本 change 条目。两条 MODIFIED 以 `retire-bare-marker-editing-state` 归档后的 living 为底稿，逐行对照只差本 change 的改动行（tasks 0.2）。
+5. **规格对账（归档前读数，合并后的 master，见下文「归档前读数（合并后）」）**：`openspec-archive-check: PASS（扫过 2 份 delta，4 条 MODIFIED，对比 92 段，无静默丢段；…）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；docs-check PASS（随 visual 档）；归档跟踪队列有且仅有一条本 change 条目。两条 MODIFIED 以 `retire-bare-marker-editing-state` 归档后的 living 为底稿，逐行对照只差本 change 的改动行（tasks 0.2）。
+
+
+### 归档前读数（合并后）
+
+合并后的 master（`19bebb40` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，4 条 MODIFIED，对比 92 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`（计数是全部活跃 delta 的合计；本 change 的 delta = 1 ADDED + 2 MODIFIED）；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`。
 
 ### 代裁项（实现期，供节点 2 核对）
 
