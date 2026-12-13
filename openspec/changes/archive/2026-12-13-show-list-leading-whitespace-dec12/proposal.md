@@ -85,7 +85,7 @@ Alex 2026-12-12 裁决（经 lead 转达）：两个裁决点都采纳推荐—�
 | machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0——`e118d662`（`.local/missions/show-list-leading-whitespace-dec12/gate-quick-r4.log`）、合并 tip `03b767b2`（`gate-quick-merge-03b767b2.log`，EXIT=0）、合并 tip `cf28f578`（`gate-quick-merge-cf28f578.log`，EXIT=0）。visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0——`e118d662`（`gate-visual-r3.log`，`GATE PASS visual-regression 2950s`，2979 passed / 15 skipped）与合并 tip `03b767b2`（`gate-visual-merge-03b767b2.log`，`GATE PASS visual-regression 3234s`），零基线差异、零 `--update`。`03b767b2` 之后 master 只新增 harness 沙箱 / 授权卡（`src-tauri/**`、`src/harness-panel.*`）与一处单测修复，不碰 `src/preview/**`、`src/style.css`、列表视觉场景，合并 tip `cf28f578` / `3ae34d6a` 上 visual 未重跑（偏差，理由：无文件重叠，且整档 visual 一轮 54 分钟、master 并行推进）。单测 `pass 2803 / fail 0`（`unit-r2-2.log`）。tasks 6.1 的 18 个 PNG 基线零容差比对：本机 23 条既有漂移，与修订前 master 逐条相同，非本 change 引入 |
 | native PASS | 是 | 真机 120w：实现构建 `PASS 29.8s`（`.local/missions/show-list-leading-whitespace-dec12/acceptance/120w-fixed-r2/status.txt` = PASS）；修订前 master 构建 `FAIL`、17 条判红（`acceptance/120w-master-reverse-red/`）；评审 r1 前的第一版实现（`6e0fc171`）`FAIL`、14 条判红（`acceptance/120w-prevtip-reverse-red/`）。回扫既有场景 14/14 PASS（`acceptance/rescan-r2/`，tasks 5.4）。人工输入法（tasks 2.1，WKWebView 系统拼音）：P1 正文起点组合 / 提交 / 一次撤销全 PASS（run2，`.local/acceptance/2026-12-13/999m-ime-manual-tmp-run2-p1pass-p2-late/`），P2 行首空白第 1 列组合 / 提交 PASS（run3，`.local/acceptance/2026-12-13/999n-ime-manual-p2-tmp/status.txt` = PASS）；run1 与 run2 的 P2 提交窗口为环境 INVALID（Alex 操作时序），不计产品 FAIL |
 | 独立评审 | 是：r1 needs-changes（绑 `6e0fc171`）→ r1-delta clean-with-nits（绑 `f3e1e4d7`）→ r1-delta2 clean-with-nits（绑 `cff05c81`） | `.local/reviews/show-list-leading-whitespace-dec12-r1.md`（P1 × 1、P2 × 2、P3 × 5，已返修，见 tasks §8）、`…-r1-delta.md`（P3 × 3 已收口，tasks §9）、`…-r1-delta2.md`（无 P1 / P2；3 条 P3 文字残留不要求修）；review-ws。`cff05c81` 之后分支只多 merge master 提交，不改本 change 文件 |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `d1ddea48`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 41 段 / 0 丢段，1 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -108,3 +108,13 @@ Alex 2026-12-12 裁决（经 lead 转达）：两个裁决点都采纳推荐—�
 - 评审 r1 P1-1（tab 非末位停位错）/ P2-2（候选被拉宽）：产品缺陷，已修（tasks 8.1 / 8.3）。
 - 人工输入法 run1、run2 的 P2 提交窗口：环境 INVALID（操作时序），不计产品 FAIL；run3 补跑 PASS。
 - tasks 6.1 的 23 条零容差漂移、tasks 9.4 的 flaky 单测：既有，与本 change 无关。
+
+### 归档后 — 2026-12-13：
+
+- 合并提交：`17f495bc`（`git merge --no-ff`，五要件指针见提交信息；分支先后三次合入 origin/master / master，仅 `COVERAGE.md` 重生成与 `playwright.config.ts` 的 webkit testMatch 并集两处冲突）。
+- 归档提交：`d1ddea48`（父提交为归档前记录）；归档目录 `openspec/changes/archive/2026-12-13-show-list-leading-whitespace-dec12/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+63 / −5 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs show-list-leading-whitespace-dec12`，exit 0）：`Proposal warnings in proposal.md (non-blocking): ⚠ Why section should not exceed 1000 characters`；`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added`、`~ 2 modified`）；`Totals: + 1, ~ 2, - 0, → 0`；`Specs updated successfully.`；`Change 'show-list-leading-whitespace-dec12' archived as '2026-12-13-show-list-leading-whitespace-dec12'.`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-13-show-list-leading-whitespace-dec12：2 条 MODIFIED，对比 41 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-13 10:12）。
+- 归档后 `validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
