@@ -20,11 +20,11 @@ steps:
       - label: 打开成功（渲染态可读）
         editor: { has: "q std body" }
       - label: 列表项里的引用行，项缩进可见（修订前 AX 值里没有这两个空格）
-        editor: { has: '/^  q std body$/m' }
+        editor: { has: '/^  q std body$/' }
       - label: 引用里的列表续行，分隔符之后的空白可见
-        editor: { has: '/^  cont std body$/m' }
+        editor: { has: '/^  cont std body$/' }
       - label: 引用段落的 lazy 行，行首空白可见
-        editor: { has: '/^  lazy two body$/m' }
+        editor: { has: '/^  lazy two body$/' }
       - shot: 01-渲染态
   - name: 几何读数：第 4 行
     do: layoutProbe
@@ -141,7 +141,7 @@ steps:
     key: "ctrl+d"
     expect:
       - label: 删掉的是可见空白（3 列 → 2 列）
-        editor: { has: '/^  cont three body$/m' }
+        editor: { has: '/^  cont three body$/' }
   - name: 几何读数：第 12 行（删后）
     do: layoutProbe
     layout: { line: 12, container: { markerLine: 9, quoteList: true, k: 2, bodyUnits: 2 } }
@@ -155,7 +155,7 @@ steps:
     key: "cmd+z"
     expect:
       - label: 一次撤销恢复 3 列
-        editor: { has: '/^   cont three body$/m' }
+        editor: { has: '/^   cont three body$/' }
 ---
 
 # 120q · 引用 / callout 容器链的行首空白
