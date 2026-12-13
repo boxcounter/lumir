@@ -36,7 +36,7 @@
 ## 3. 验证与门禁
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`；`node scripts/openspec-archive-check.mjs` 门禁模式：`PASS（扫过 10 份 delta，27 条 MODIFIED，对比 618 段，无静默丢段；归档队列 0 项已完成 change 均有唯一条目）`（读数含本 change 的 1 条 MODIFIED；tasks 全勾后的归档队列条目见 5.1）。
-- [ ] 3.2 `scripts/gate.sh quick`（最终 tip）：`GATE RESULT` 原文 + 退出码。（第一轮读数：代码 tip `dd3fc3dc` 上 `GATE RESULT: 15/15 PASS（SKIP 0）`、退出码 0，日志 `gate-quick.log`；加尾随标点后须在最终 tip 重跑，读数见下。）
+- [x] 3.2 `scripts/gate.sh quick`（非沙箱）：第一轮（代码 tip `dd3fc3dc`，评审 r1 绑定的实现）`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`gate-quick.log`）；加尾随标点与 spec 返修后在**代码 tip `f193eca4`** 重跑：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`EXIT=0`，`gate-quick-r2.log`）。本 worktree 先 `pnpm install --frozen-lockfile` 与 `pnpm --dir tests/visual install --ignore-workspace`，`tsc-visual` 为 PASS 而非 SKIP。
 - [x] 3.4 真机场景 152c（编排方授权；起跑前 `/tmp/lumir-acceptance-rmachine.lock`、`/tmp/lumir-device.lock` 不存在，`ps` 无在场 Lumir 实例，安装版未运行，因此未用 `--pause-installed`；驱动 `LUMIR_CU_BIN=scripts/acceptance/drivers/dsh/bin.mjs`，dev flavour，隔离配置与合成 vault；每次跑后 `STRAY-SCAN none`、跑批锁已释放）。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-panel-bare-url-cjk-dec13/native/`：
   - run1（修复后代码，`run1-postfix-oracle-defect`）`FAIL 29.6s`：1 条断言 FAIL、其余 PASS——**测试 oracle 缺陷，不计产品 FAIL**：我把裸 URL 锚的目标写成 `help="…abc152c"`，真机 AX 里 title 与可访问名相同的锚没有 `help`，该断言恒红、配对的反向断言（help 不含中文）修复前也恒绿。产品读数正确（AXLink 文本与 `URL:` 都止于 `abc152c`、`中文说明 尾152c。` 是锚后独立静态文本）。改判 AXLink 的 `URL:` 属性（中文被 AX 百分号编码，修复前为 `…abc152c%E4%B8%AD%E6%96%87…`）。
   - run2（修复后代码，改 oracle 后，`run2-postfix`）**PASS**：`status.txt` = PASS，15 条 PASS（前置 2 + settle 步 12 条断言 + 截图 1）。
