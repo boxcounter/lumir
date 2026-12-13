@@ -42,7 +42,7 @@
 | # | 裁决点 | 选项 | 起草倾向 |
 |---|---|---|---|
 | 1 | 沙箱建不起来时的处理 | 已随 ADR 0011 同日修订落定：`cli_run` 拒绝执行，人可把沙箱切到 `off` 作为应急出口（Alex 选「B. 档位 × 沙箱两个独立设置」） | — |
-| 2 | 「委托执行」拦截做不干净时（实现期触发：沙箱外已在运行的服务与宽松级别的自动执行位置拦不住；Alex 2026-12-13 重议后选「A 维持现状，如实写明限制」） | A. 本环照常合入，在 ADR 0011 与面板说明里如实写「隐私保证有缺口：可经 xx 通道绕过」；B. 停下回到 Alex 重议 | B。这是隐私保证的核心前提，做不干净意味着 ADR 的不变量 1 不成立，需要你重新决定取舍 |
+| 2 | 「委托执行」拦截做不干净时（实现期触发：沙箱外已在运行的服务与宽松级别的自动执行位置拦不住；Alex 2026-12-13 重议后选「A 维持现状，如实写明限制」；送裁时 A 的原文是「维持现状，在文档里写明这个限制」，不含面板说明，见 ADR 0011 裁决记录） | A. 本环照常合入，在 ADR 0011 与面板说明里如实写「隐私保证有缺口：可经 xx 通道绕过」；B. 停下回到 Alex 重议 | B。这是隐私保证的核心前提，做不干净意味着 ADR 的不变量 1 不成立，需要你重新决定取舍 |
 
 ## Impact
 
@@ -52,10 +52,18 @@
 
 ## 节点 2：归档记录（实现完成后填写）
 
+### 归档前（五要件，2026-12-13）
+
+1. 方案已批准：节点 1 Alex 2026-12-12「需要我裁定的 9 条都“按倾向”」；实现期裁决点 2 触发后 Alex 2026-12-13「我选择 A 维持现状，如实写明限制」（只改文档）。编排方代裁：祖先保护扩到 `/`、「vault 之间互不可见」= 不可读也不可写、Lumir 配置目录对命令整体不可读写、新增依赖 `unicode-normalization`。
+2. 独立评审：`review-b`（claude-opus-5-5，非作者）r1 findings / revise（P1×3：clonefile 克隆、配置目录、未授权 vault 的 `.lumir`）→ delta1（N-P2-1 NFD）→ delta2 clean → delta3（D3-P2-1 面板说明归属）→ **delta4 clean / merge，绑定 tip `285b2996`**。报告 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/adr0011-chain/review-b-r1*.md`。
+3. tasks：全部勾选；1.5（NOTICE）按「本环未派生 Codex 文件」暂缓到第 3 环，已就地写明理由。
+4. 门禁与真机：见下表；证据目录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/adr0011-chain/impl-add-cli-run-sandbox-dec12/`。
+5. 规格对账：`openspec-archive-check` 门禁模式 PASS；`validate --all --strict` 35/35；归档跟踪队列条目唯一。
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔commit hash；已合并写 merge hash〕 |
-| released | 否 | 〔版本号 + release index；本批不打包写原因〕 |
-| machine PASS | 否 | 〔GATE RESULT 原文行 + 退出码〕 |
-| native PASS | 否 | 〔场景 id + .local/acceptance/... 的 status.txt〕 |
+| implemented | 是 | 分支 `impl-add-cli-run-sandbox-dec12` tip `285b2996`（合并 hash 合并后补记） |
+| released | 否 | 本批不打包 |
+| machine PASS | 是 | quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，tip `b9b5382f`（`gate-quick-final-merged.log`；其后 `285b2996` 只改 ADR，docs-check 与 validate 复跑 PASS）；visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0，tip `bd3ebb97`（`gate-visual-delta1.log`；其后无界面 / 样式 / 测试改动） |
+| native PASS | 是 | 933 / 254 / 916 / 75 / 231 / 930 / 931 共 7/7 PASS（`acceptance-after-delta1.log`）；933 的反向变异场景全红 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
