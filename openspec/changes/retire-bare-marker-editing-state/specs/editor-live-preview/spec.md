@@ -295,7 +295,7 @@ Non-goal。
 
 渲染稳定后，每个可见列表项 MUST 恰有一个 marker widget；其显示 glyph / 有序编号、计算样式与正文起点 x MUST 保持输入前同合同，普通输入、组合更新 / 删除与组合提交 MUST NOT 造成 marker 丢失、重复、相邻行 DOM 清空或正文悬挂位置漂移。marker widget 与正文在 DOM/AX 中可序列化为无空格的拼接文本（例如源码 `7. a` 呈现为 `7.a`）；该形状是渲染结果，MUST NOT 被用作改写文档、拒收输入或恢复旧吞弃护栏的依据。专项不变量与证伪口径见 `docs/specs/lists.md` L6。
 
-组合中 Backspace SHALL 只删除组合起点之后、光标之前的一个完整字素；marked text 已空时 MUST 消费事件且不改文档，MUST NOT 删除组合前正文、marker 或相邻行。组合期判定 SHALL 使用覆盖完整组合窗口的 `view.compositionStarted`，MUST NOT 只依赖会在组合中删除时错报 false 的 `event.isComposing`；删除类型 SHALL 覆盖 Chromium 的 `deleteContentBackward` 与 WKWebView 实测的 `deleteCompositionText`。该接管 MUST 只发生在上述列表内容起点（含段落后 `- ` 的 setext 候选）；普通段落、表格 cell、代码块等非列表位置的组合删除 SHALL 交回原生 IME。从 compositionstart 到 compositionend，列表装饰 SHALL 保持组合前的 DOM 形态，不得在输入法持有原始文本节点时插入或替换 marker widget；组合结束后 MUST 最终恢复为当前源码对应形态。到达 compositionend 时若 DOM 已有最终候选而 `EditorState` 尚未更新，MUST 等 CM 的 pending MutationRecord flush 后再唤醒重建，MUST NOT 在事件 handler 内同步 dispatch。恢复链 SHALL 以有界工作分片推进，解析未覆盖提交行时以有界重试 / 低频重试继续，MUST NOT 以同步解析整篇文档作为刷新前提，也 MUST NOT 在截止后放弃目标或依赖下一次用户编辑。
+组合中 Backspace SHALL 只删除组合起点之后、光标之前的一个完整字素；marked text 已空时 MUST 消费事件且不改文档，MUST NOT 删除组合前正文、marker 或相邻行。组合期判定 SHALL 使用覆盖完整组合窗口的 `view.compositionStarted`，MUST NOT 只依赖会在组合中删除时错报 false 的 `event.isComposing`；删除类型 SHALL 覆盖 Chromium 的 `deleteContentBackward` 与 WKWebView 实测的 `deleteCompositionText`。该接管 MUST 只发生在上述列表内容起点（含段落后 `- ` 的 setext 候选）；普通段落、表格 cell、代码块等非列表位置的组合删除 SHALL 交回原生 IME。**任意位置**的输入法组合删空时，组合起点之前的源码 MUST 逐字节不变：WebKit 的 pending composition 删除不可取消，可能在删掉 marked text 之后连带删掉组合前紧邻的可编辑文本（2026-12-13 真机实测：段落或列表项里的 marker 形文本 `1. ` 被吞，普通文字不被吞）；编辑器 SHALL 在状态层把组合期删到组合起点之前的纯删除收窄到起点之后，并保证 DOM 与 state 一致（被删掉的 DOM 文字重绘回来），MUST NOT 为此改变渲染（不得重新隐藏这类行的源码）。从 compositionstart 到 compositionend，列表装饰 SHALL 保持组合前的 DOM 形态，不得在输入法持有原始文本节点时插入或替换 marker widget；组合结束后 MUST 最终恢复为当前源码对应形态。到达 compositionend 时若 DOM 已有最终候选而 `EditorState` 尚未更新，MUST 等 CM 的 pending MutationRecord flush 后再唤醒重建，MUST NOT 在事件 handler 内同步 dispatch。恢复链 SHALL 以有界工作分片推进，解析未覆盖提交行时以有界重试 / 低频重试继续，MUST NOT 以同步解析整篇文档作为刷新前提，也 MUST NOT 在截止后放弃目标或依赖下一次用户编辑。
 
 单次普通输入或一段完整组合（含更新、删除与提交）SHALL 是一个可撤销编辑：一次 undo 恢复精确输入前文档与选区，一次 redo 恢复精确输入后文档与选区。`input.type.compose.start` MUST NOT 因与前一笔普通输入时间相邻而并入同一历史事件。dirty MUST 继续按当前文档与 `cleanDoc` 逐字比较；显式保存的内容 MUST 逐字等于当前 `EditorState.doc`，保存后该文档成为 dirty 比较基线。语法树判为段落的列表 marker 形文本行（非结构行，见「Markdown 结构的显示与按键共用语法树判定」）不是列表内容起点，其上的普通输入与 IME 走普通文本路径。本 requirement MUST NOT 改变 Enter/Backspace 的既有分派、L5 原子导航或 C1 光标几何。
 
@@ -320,6 +320,12 @@ Non-goal。
 - **WHEN** 通过浏览器引擎组合输入 `s`，按 Backspace 删空，在组合起点再按一次 Backspace，随后组合输入并提交候选 `是`
 - **THEN** 首字符后只新增 `s`；删空后精确恢复组合前文档与选区；组合起点的额外 Backspace 为 no-op，marker、组合前正文与相邻行源码逐字不变，相邻行 DOM 文本 MUST NOT 被清空
 - **AND** 候选提交后文档只新增 `是`，显式保存载荷逐字等于该文档；一次 undo 恢复完整组合前的文档与选区
+
+#### Scenario: 组合删空不越过组合起点
+
+- **GIVEN** 光标在 `- a` 下的 `  1. `、`  ab `，段落后的 `1. `，或引用内 `> 1. ` 的行尾
+- **WHEN** 用输入法组合 `pingguo` 后逐个退格删空，WebKit 在删掉最后一个 marked 字符后又删掉了组合前的可编辑文本
+- **THEN** 组合结束后文档逐字节等于组合前，光标在组合起点，该行 DOM 文本与源码一致；之后普通键入落在组合起点
 
 #### Scenario: 组合期列表装饰不提前重建
 

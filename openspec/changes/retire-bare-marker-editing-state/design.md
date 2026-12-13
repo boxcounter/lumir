@@ -94,6 +94,13 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 - 组合起点前再按 Backspace（marked text 已空）：该位置不是列表内容起点，走原生 / 普通文本路径，删的是 `1. ` 里那个看得见的空格（与 §3 的 Backspace 一致）。
 - 实现期读数（2026-12-13）：chromium CDP 真引擎组合在 `para\n1. `、`para\n+ `、`- a\n  1. ` 上组合 `s` 期间目标行 marker 数恒 0、`Input.insertText` 提交「是」后为 1、一次撤销回 0（`tests/visual/scenes/list-semantics-dec05.spec.ts`，PASS）。验收套件的合成序列驱动 `imeDrive` 在同形上 INVALID：插入首字后语法树从段落变成列表，CM 重绘该行，驱动手里的合成文本节点被换掉（合成事件不受 CM 的组合期 DOM 保护，不是产品判据）；因此 WKWebView 侧只能靠真机系统拼音人工探针（tasks 4.1）确认。
 
+### 4.1 实现期发现：WebKit 吞掉组合前的 marker 形文本（2026-12-13）
+
+- **现场**：真机 999r P2（Alex，系统拼音）——`- a` 下的 `  1. ` 行尾组合 pingguo 后逐个退格删空，只按了一次退格删最后的 p，`1. ` 一起没了（`  1. ` → `  `）。witness 事务序：`beforeinput deleteCompositionText` → 回读 tx 删 p → `input` → 回读 tx 删 `[16,19]`（`1. `）→ `compositionend` → 尾随 `keydown Backspace keyCode 229`（无文档变更）。两条删除都是组合期内 CM 的 DOM 回读（`input.type.compose`），不是任何按键命令。
+- **对照**（999t，同一构建）：`- a` 下的 `  ab ` 删空后逐字节不变；`  1. ` 被吞。WebKit 只吞 marker 形可编辑文本。撤销编辑态之前这类行光标驻留时 `1. ` 是不可编辑的 marker widget，吞不到——本 change 暴露的回归，并入修复（编排方 2026-12-13 定 B：状态层修，不动渲染）。
+- **修法**：`src/composition-prefix-guard.ts`，compositionstart 记组合起点；组合期（到 compositionend 之后同一任务）任何把删除延伸到起点之前的纯删除，由 transaction filter 收窄到起点之后；带插入的变更不改写；`compositionStarted` 为假时兜底清空起点。chromium 探针证实 CM 的回读脏标记会把 DOM 重绘回 state（state 行与 DOM 行逐字相同），无需额外恢复事务。
+- **证伪**：单元 `tests/unit/composition-prefix-guard.test.ts`（14 种行形态 × 3 种组合文本 × 被吞 1..行内可编辑字符数 × 一条 / 两条回读，按真机事务序重放）；chromium + WebKit `tests/visual/scenes/composition-prefix-guard.spec.ts`（8 种形态 × 真回读 + 之后普通键入）。反向必红：让 `clampCompositionPrefix` 恒不改写（`mutation-check.sh` 主包 DUjEy84V → BZaw8PJO → DUjEy84V）⇒ 单元 3 条红、chromium 8/8 红。原生终判：修复后请 Alex 重跑 999t。
+
 ## 5. 守门测试（ADR 0012 第 7 条）
 
 两层，期望值都由只读 `@lezer/markdown`（+ GFM）语法树的独立模型算出，不 import 生产判定。

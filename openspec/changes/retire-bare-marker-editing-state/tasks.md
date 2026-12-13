@@ -45,6 +45,14 @@
 - [x] 4.4 回扫：`100`、`120`、`120w`、`153`、`255`、`260`、`271`、`272`、`894`、`895`，按改后语义核对期望，改过的写明原因，全部重跑取 PASS。
   - 2026-12-13 r2：`结论：10/10 PASS`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance/rescan-r2/`）。改过期望的：153（用例 4，S3）、272（反向删除改逐字符三次，S3）；894 / 895 / 260 只改文字口径，期望不变。
 
+## 6. 实现期发现：组合删空吞掉组合前的 marker 形文本（999r P2）
+
+- [x] 6.1 定位：witness 事务序证明删除来自组合期 DOM 回读，不是尾随 keyCode 229 keydown；999t 对照（Alex 真机）确认普通文字不被吞、marker 形被吞——本 change 暴露的回归（design §4.1；证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999r-ime-convert-manual-tmp-20261213-175208/`、`evidence-999t-ime-swallow-compare-tmp-20261213-183248/`）。
+- [x] 6.2 合同：lists.md L6 补「组合删除不越过组合起点」；delta MODIFIED「列表内容起点输入的跨层一致性」补同一不变量与场景。
+- [x] 6.3 实现：`src/composition-prefix-guard.ts`（transaction filter，编排方定 B）+ `src/editor.ts` md 扩展装配。
+- [x] 6.4 属性测试 + 回读层用例 + 反向必红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-G1-guard-off.log`：单元 3 红、chromium 8/8 红，恢复后主包哈希回到变异前）；chromium + WebKit 16 passed。
+- [ ] 6.5 原生终判：修复构建上请 Alex 重跑 999t（编排方约时段并起跑），c1 / c2 删空后 doc 都逐字节不变。
+
 ## 5. 验证
 
 - [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过

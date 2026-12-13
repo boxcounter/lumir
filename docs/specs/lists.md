@@ -197,6 +197,13 @@ tab 即恢复既有 marker widget 与悬挂缩进（NBSP、全角空格不算）
   Chromium 的 `deleteContentBackward` 与 WKWebView 实测的 `deleteCompositionText`。
   本闸门 MUST 只在上述列表内容起点接管；普通段落、表格 cell、代码块等非列表位置的组合删除
   MUST 交回原生 IME，不得按「任意 Markdown 正文」扩大接管面。
+- **组合删除不越过组合起点**（change retire-bare-marker-editing-state）：**任意**位置的输入法组合删空时，组合起点之前的
+  源码 MUST 逐字节不变。WebKit 的 pending composition 删除不可取消，删掉 marked text 后可能连带删掉组合前紧邻的可编辑文本
+  （2026-12-13 真机 999r / 999t：列表项或段落里的 marker 形文本 `1. ` 被吞成空，普通文字 `ab ` 不被吞；撤销裸 marker
+  编辑态前这类行的 `1. ` 被不可编辑的 marker widget 替换，吞不到）。防线在状态层（`src/composition-prefix-guard.ts`）：
+  组合期把删到组合起点之前的纯删除收窄到起点之后，CM 的回读脏标记把 DOM 重绘回 state；MUST NOT 为此重新隐藏源码
+  （S2）。证伪：`tests/unit/composition-prefix-guard.test.ts`（按真机事务序重放，形态 × 组合长度 × 被吞字符数 × 回读次数）与
+  `tests/visual/scenes/composition-prefix-guard.spec.ts`（真 EditorView 回读，chromium + WebKit）；去掉收窄后两层 MUST 判红。
 - **组合期装饰稳定**：从 compositionstart 到 compositionend，列表装饰（含 L1 的行首空白间隙 widget 与
   行级悬挂）SHALL 保持组合前的 DOM 形态；候选与提交的字符按自然宽显示（L1 (f)）；不得在输入法持有原始文本节点时插入或替换 marker widget；组合结束后 MUST 最终
   恢复为当前源码对应的形态。到达 compositionend 时若 DOM 已有最终候选而 `EditorState` 尚未
