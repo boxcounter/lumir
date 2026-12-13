@@ -26,12 +26,20 @@
   - M9 标准图片分支改为产锚 → 仅图片 / 代码一条红。M10 无路径形态用例的期望改为把后继 URL 当正文 → 仅该条红。M11 生成器自检期望改为「GFM 不吞 CJK」→ 仅自检一条红。
   - 恢复后 `pass 12 / fail 0`（`reverse-red/final-green.log`）。
   - 测试自身缺陷登记（不计产品 FAIL）：模型首版把「仅主机 / 邮箱 + 中文 + 另一个 URL」当成同一节点（实际是两个 `URL` 节点，第二个照常成锚），改为按形态区分并另写一条用例；路径候选对照首版把 `中文https://…` 当对照正文（正文里它本身会成锚），改为排除该类。
-- [ ] 2.6 真机验收场景 `152c-harness-bare-url-cjk-dec13` + mock fixture `harness-mock-bare-url-cjk.json`（合成内容）；`coverage.mjs --write` 重生成 `COVERAGE.md`；`run.mjs --check` 静态校验 `CHECK PASS`；真机读数见 3.4。
+- [x] 2.6 真机验收场景 `152c-harness-bare-url-cjk-dec13` + mock fixture `harness-mock-bare-url-cjk.json`（合成内容，`example.invalid`）；`coverage.mjs --write` 重生成 `COVERAGE.md`；`run.mjs --check` 得 `CHECK PASS 152c-harness-bare-url-cjk-dec13`、`coverage.mjs --check` 得 `COVERAGE PASS（379 个场景 / 317 个 item）`。真机读数见 3.4。
 
 ## 3. 验证与门禁
 
-- [ ] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 与 `node scripts/openspec-archive-check.mjs` 门禁模式
-- [ ] 3.2 `scripts/gate.sh quick`：`GATE RESULT` 原文 + 退出码
+- [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`：`Totals: 36 passed, 0 failed (36 items)`；`node scripts/openspec-archive-check.mjs` 门禁模式：`PASS（扫过 10 份 delta，27 条 MODIFIED，对比 618 段，无静默丢段；归档队列 0 项已完成 change 均有唯一条目）`（读数含本 change 的 1 条 MODIFIED；tasks 全勾后的归档队列条目见 5.1）。
+- [x] 3.2 `scripts/gate.sh quick`（非沙箱，代码 tip `dd3fc3dc`，docs 提交 `30733507` 之后；日志 `gate-quick.log`）：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`EXIT=0`）。本 worktree 先 `pnpm install --frozen-lockfile` 与 `pnpm --dir tests/visual install --ignore-workspace`，`tsc-visual` 为 PASS 而非 SKIP。
 - [ ] 3.3 视觉档：`src/preview/links.ts` 在 `src/preview/**` 的触发面内（虽然改动是等价重构，视觉输出不应变），按 AGENTS.md 本地跑 `scripts/gate.sh visual`（按 `/tmp/lumir-visual-gate.queue` 排队）；`src/style.css`、`tests/visual/scenes/**`、基线零改动
-- [ ] 3.4 真机场景 152c：修复后 PASS 与修复前判红
-- [ ] 3.5 节点 2 记录按 `proposal.md` 五态表填写
+- [x] 3.4 真机场景 152c（编排方授权；起跑前 `/tmp/lumir-acceptance-rmachine.lock`、`/tmp/lumir-device.lock` 不存在，`ps` 无在场 Lumir 实例，安装版未运行，因此未用 `--pause-installed`；驱动 `LUMIR_CU_BIN=scripts/acceptance/drivers/dsh/bin.mjs`，dev flavour，隔离配置与合成 vault；每次跑后 `STRAY-SCAN none`、跑批锁已释放）。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-panel-bare-url-cjk-dec13/native/`：
+  - run1（修复后代码，`run1-postfix-oracle-defect`）`FAIL 29.6s`：1 条断言 FAIL、其余 PASS——**测试 oracle 缺陷，不计产品 FAIL**：我把裸 URL 锚的目标写成 `help="…abc152c"`，真机 AX 里 title 与可访问名相同的锚没有 `help`，该断言恒红、配对的反向断言（help 不含中文）修复前也恒绿。产品读数正确（AXLink 文本与 `URL:` 都止于 `abc152c`、`中文说明 尾152c。` 是锚后独立静态文本）。改判 AXLink 的 `URL:` 属性（中文被 AX 百分号编码，修复前为 `…abc152c%E4%B8%AD%E6%96%87…`）。
+  - run2（修复后代码，改 oracle 后，`run2-postfix`）**PASS**：`status.txt` = PASS，15 条 PASS（前置 2 + settle 步 12 条断言 + 截图 1）。
+  - run3（`src/harness-panel.ts` 与 `src/preview/links.ts` 还原为 `e50ae3a8` 版，`run3-prefix`）**FAIL**：settle 步 12 条断言里 **8 条判红**（段落 / café / 百分号编码 / 方括号文本 / 表格 cell 的锚文本、目标 URL 属性、反向「URL 属性不含百分号编码的中文」、锚后独立静态文本）；4 条修复前同样绿，登记为「不承担区分度」：方括号在场锚点、角括号自动链接不收窄 ×2、标准链接目标不收窄（它们是 I3 不收窄的对照，修复前后都应绿）。两条前置与截图同样 PASS。还原后 `git diff HEAD` 对 `src/**` 为空。
+  - 跑批前后 `ls` 两把锁均不存在，`ps` 无 `target/debug/lumir` / `tauri dev`。
+
+## 4. 收尾
+
+- [ ] 4.1 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived），失败项按四类归因，不混算；独立评审、合并与归档后部分由编排方补。
+- [ ] 4.2 `docs/backlog.md` 归档跟踪队列落本 change 一条记录（tasks 全勾后 docs-check 强制）。
