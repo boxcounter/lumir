@@ -124,11 +124,11 @@ steps:
     as: 日志基线2
     file: "env:logs/*.jsonl"
 
-  - name: ⌘-点击宽图右下角外侧的尾标
+  - name: ⌘-点击宽图本体中部
     do: click
     target: { role: AXImage, any: "image-width-probe-wide.svg", modifiers: ["meta"] }
-    dx: 1.09
-    dy: 0.88
+    dx: 0.5
+    dy: 0.5
     settleMs: 800
     expect:
       - label: 打开链路没有报错
