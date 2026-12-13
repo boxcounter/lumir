@@ -794,12 +794,19 @@ head-prepend 先于 app boot 执行，记录首次 load 事务、树覆盖事务
 `harness`（M304，change add-harness-probe §11）是唯一的**嵌套**键：
 
 `rawProviders`（change add-model-automation-settings-oct24 tasks §7.8）是 `config.harness` 下的一个**原样透传**入口：`{ <id>: { ...条目 } }` 直接并入 `providers` 表、放在具名键（`kimiModel` / `kimiModels` / `fixture`）之后，因此可以写**旧格式条目**（不带 `preset`）来验一次性迁移——具名键会先替条目补好 `preset`，构造不出迁移现场。**只验迁移时才省 `preset`**：新场景写条目一律显式声明 `preset`（`kimi` / `deepseek` / `generic` / `mock`），缺键会被装载期按 `generic` 处理并给 warning（条目仍在，但行为已不是你以为的那个预设）。
-`{ provider, fixture, permissions: { allow, deny }, permission_mode, loopMax, warnCtxPct, autoCompact, kimiModel, kimiModels, rawProviders }` → `[harness]` 节
-（另有 `subagents` / `attachment_naming` 两个整表键，见下文各条；camelCase 键名映射到配置文件的 snake_case；`permission_mode` 与配置文件同形，不是多词驼峰）。
-`permission_mode`（M481，change add-harness-permission-modes）是三档**闭集合**——`read_only`
-= 读自动放行、一切写逐个问（写类批准闸场景 72/73/74 显式钉它），`vault_write`（缺省）= 库内写
-自动放行，`full_access` = 全自动（仅危险命令仍问）；非法值在应用侧会**静默**回落 `vault_write`
-（只发一条 warning），故 `--check` 按闭集合挡拼错。`fixture` 写 `$fixtures/...` 只读引用套件 fixtures
+`{ provider, fixture, review: { provider, model }, loopMax, warnCtxPct, autoCompact, kimiModel, kimiModels, rawProviders }` → `[harness]` 节
+（另有 `subagents` / `attachment_naming` / `web_access` 三个整表键，见下文各条；camelCase 键名映射到配置文件的 snake_case）。
+**审批档位 / 沙箱级别 / deny / 命令规则不再是全局配置**（change replace-permission-modes-with-review-tiers-dec12 起，旧的
+`permission_mode` / `permissions` 键随旧三档退役，`--check` 对它们出现即报错并点名新位置）：它们是**各 vault 的策略文件**
+`<vault>/.lumir/permissions.json`，场景用**顶层** `policy:` 声明——`policy: { tier: review|ask|full, sandbox: strict|permissive|off,
+deny: [...], grants: [...], commands: [{ pattern, decision: forbid|review|allow }], review_guidance: {...} }` 整表原样（JSON）写进策略文件，
+**起 app 之前**（与 `fixtures` 同一时点，`resetVault` 整目录清空因此不串场景）。缺省不写 = 出厂口径（审查代批 + 严格沙箱）。
+场景中途要换档（三档对照）就用 `do: vaultWrite` 写 `.lumir/permissions.json`（下一次判定即生效），与 chip 控件写同一份文件。
+**怎么让一张人的批准卡出现**：vault 写工具（patch / create / move）属免审层、任何档位都直接执行；越界动作是命中必审规则的 `cli_run`
+（`git push`、`curl -X POST` …，或 vault `commands` 里的 `review` 规则）与 `vault_delete`——`ask` 档直接进卡，`review` 档先交审查模型
+（mock 的判定来自 fixture 顶层的 `reviews` 队列，元素形如 `{ "text": "{\"decision\":\"allow\",\"rationale\":\"…\"}" }`，与会话 `responses` 互不错位）。
+**用 `sh` / `bash` 当桩命令名会被判「无法切段」**（非 `-c` 形态的包装器整条按必审处理）：本地桩请用 `python3 tools/x.py …` 这类非包装器命令。
+`fixture` 写 `$fixtures/...` 只读引用套件 fixtures
 目录（见下文「占位符」），mock provider 场景（70–77、87–98）是样例。**fixture 里的时刻记号**
 （M616）：mock 脚本的字符串里可写 `$nextMinute` / `$nowMinute` / `$pastMinute`——与 `[cron]` 表
 同名记号**同一份换算、同一个写入时刻**（`app.mjs` 的 `cronAtTokens`），写入配置前把记号换成

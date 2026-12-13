@@ -171,14 +171,18 @@ pub fn policy_definitions() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "type": "function",
         "name": POLICY_TOOL_NAME,
-        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到（deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，用户要藏的文件如果已入 git，请提醒用户另行处理）。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删「只读授权」：让你的 cli_run 命令能读 vault 之外的某个绝对路径（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 仍然生效）。沙箱级别无法通过本工具修改。只在用户明确提出要调整可见范围或授权访问时调用，并在 reason 里说明理由。",
+        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到（deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，用户要藏的文件如果已入 git，请提醒用户另行处理）。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删授权：access 为 read 时让你的 cli_run 命令能读 vault 之外的某个绝对路径，为 write 时还能写它（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 与 .lumir 只读仍然生效）。set_tier 切换审批档位（review 审查代批 / ask 逐个问我 / full 完全放开，切到 full 时批准卡会附警示）；set_sandbox 切换沙箱级别（strict / permissive；off 只能由用户在界面上直接操作，本工具拒绝）。add_command / remove_command 增删命令规则：pattern 是命令前缀（星号前是空格时，无参数形态同样命中，如 git push *），decision 为 forbid（直接拒绝）/ review（按越界动作处理）/ allow（免掉默认必审清单里的条目）。只在用户明确提出要调整可见范围、授权访问、档位或命令规则时调用，并在 reason 里说明理由。",
         "parameters": {
             "type": "object",
             "properties": {
                 "add_deny": {"type": "array", "items": {"type": "string"}, "description": "要新增的 deny 模式，例如 finance/ 或 **/*.secret.md"},
                 "remove_deny": {"type": "array", "items": {"type": "string"}, "description": "要移除的 deny 模式（必须与现行列表里的原文一致）"},
-                "add_grant": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string", "description": "vault 外的绝对路径（不含 ..）"}, "access": {"type": "string", "enum": ["read"]}}, "required": ["path", "access"]}, "description": "要新增的只读授权，例如 [{\"path\": \"/Users/me/code/app\", \"access\": \"read\"}]"},
-                "remove_grant": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "access": {"type": "string", "enum": ["read"]}}, "required": ["path", "access"]}, "description": "要移除的授权（path 必须与现行 grants 里的一致）"},
+                "add_grant": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string", "description": "vault 外的绝对路径（不含 ..）"}, "access": {"type": "string", "enum": ["read", "write"]}}, "required": ["path", "access"]}, "description": "要新增的授权，例如 [{\"path\": \"/Users/me/code/app\", \"access\": \"read\"}]"},
+                "remove_grant": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "access": {"type": "string", "enum": ["read", "write"]}}, "required": ["path", "access"]}, "description": "要移除的授权（path 必须与现行 grants 里的一致）"},
+                "set_tier": {"type": "string", "enum": ["review", "ask", "full"], "description": "切换审批档位"},
+                "set_sandbox": {"type": "string", "enum": ["strict", "permissive"], "description": "切换沙箱级别（不接受 off）"},
+                "add_command": {"type": "array", "items": {"type": "object", "properties": {"pattern": {"type": "string", "description": "命令前缀，例如 git push *"}, "decision": {"type": "string", "enum": ["forbid", "review", "allow"]}}, "required": ["pattern", "decision"]}, "description": "要新增的命令规则"},
+                "remove_command": {"type": "array", "items": {"type": "string"}, "description": "要移除的命令规则（pattern 必须与现行 commands 里的一致）"},
                 "reason": {"type": "string", "description": "用一句话说明为什么要改（用户在批准卡上会看到）"}
             },
             "required": ["reason"]
@@ -284,11 +288,12 @@ pub fn definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "vault_delete",
-            "description": "删除 vault 内条目：移入系统废纸篓（可经 Finder 恢复），不提供永久删除。",
+            "description": "删除 vault 内条目：移入系统废纸篓（可经 Finder 恢复），不提供永久删除。属越界动作：按当前档位由审查模型判断、先问用户或直接执行。被审查拒绝后不要换手法达成同一结果；用户明确要求时才带 ask_user 重新发起。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "vault 相对路径"}
+                    "path": {"type": "string", "description": "vault 相对路径"},
+                    "ask_user": {"type": "boolean", "description": "true = 直接交给用户批准（跳过审查模型）。仅在审查被拒后用户明确要求执行、或你需要用户亲自确认时使用"}
                 },
                 "required": ["path"]
             }
@@ -309,13 +314,23 @@ pub fn definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "cli_run",
-            "description": "执行命令行工具（argv 直传，无 shell 展开；默认需用户批准）。默认 60 秒超时，输出截断会标注。写 vault 内路径会被闸门改道到 vault 工具（vault_patch / vault_create / vault_move / vault_delete），不要用 cli_run 写 vault。",
+            "description": "在沙箱里执行命令行工具（argv 直传，无 shell 展开）。默认 60 秒超时，输出截断会标注。沙箱内的命令直接执行；命中必审规则（如 git push、rm、向远端写数据的 curl）的命令是越界动作，按当前档位由审查模型判断、先问用户或直接执行。写 vault 内路径会被闸门改道到 vault 工具（vault_patch / vault_create / vault_move / vault_delete），不要用 cli_run 写 vault。严格沙箱下只能写 vault、已授权路径和临时目录（.git 与 .lumir 只读）；确需写到别处（或提交 git）时带 escalate 申请，它按越界动作处理，只对这一次调用有效。被审查拒绝后不要换手法达成同一结果。严格沙箱下 ps / pgrep 只能看到沙箱内的进程。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": {"type": "string"},
                     "args": {"type": "array", "items": {"type": "string"}},
-                    "purpose": {"type": "string", "description": "一句人话说明这条命令是干什么的（用户批准时先看它，再核对命令原文）"}
+                    "purpose": {"type": "string", "description": "一句人话说明这条命令是干什么的（用户批准时先看它，再核对命令原文）"},
+                    "escalate": {
+                        "type": "object",
+                        "description": "仅严格沙箱级别有效：申请本次调用额外可写的路径（只放宽写，不放宽读，不能涉及 deny 路径与 .lumir）",
+                        "properties": {
+                            "write_paths": {"type": "array", "items": {"type": "string"}, "description": "额外可写的绝对路径（目录按子树）"},
+                            "justification": {"type": "string", "description": "为什么需要写这些路径"}
+                        },
+                        "required": ["write_paths", "justification"]
+                    },
+                    "ask_user": {"type": "boolean", "description": "true = 直接交给用户批准（跳过审查模型）。仅在审查被拒后用户明确要求执行、或你需要用户亲自确认时使用"}
                 },
                 "required": ["command", "purpose"]
             }
@@ -589,7 +604,7 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
     }
 }
 
-/// `days` 数组 → 规范化串（非字符串元素丢弃；规范化交给 `permission_cache::normalize_subject`）。
+/// `days` 数组 → 规范化串（非字符串元素丢弃；空白由调用方的主体串归一）。
 fn join_days(items: &[serde_json::Value]) -> String {
     items
         .iter()
@@ -658,6 +673,18 @@ pub fn execute_with_revision(
 ///
 /// 返回的错误走既有统一信封（`tool_args_invalid` 家族的独立码 `cli_purpose_missing`），
 /// 模型补填后重发即可。purpose 的内容**不进任何判定层**（信任边界：模型自述、阅读辅助）。
+/// `cli_run` 的 `escalate` 入参在判定之前的预检（形状 / 路径 / deny / `.lumir`）；非 cli_run 恒 Ok。
+pub fn precheck_escalation(
+    name: &str,
+    args: &serde_json::Value,
+    root: &Path,
+) -> Result<(), ToolOutput> {
+    if name != "cli_run" {
+        return Ok(());
+    }
+    cli_escalation(args, root).map(|_| ())
+}
+
 pub fn check_purpose(name: &str, args: &serde_json::Value) -> Result<(), ToolOutput> {
     if name != "cli_run" {
         return Ok(());
@@ -890,6 +917,10 @@ fn policy_update_error_output(error: &crate::policy::UpdateError) -> ToolOutput 
     ToolOutput::err(error.code, error.message.clone())
 }
 
+/// 切到 `full` 档的警示句（批准卡与用户在控件上切换时的确认框同一句，design §2）。
+pub const FULL_TIER_WARNING: &str =
+    "完全放开后，必审命令、提权写入与删除都将直接执行，不经审查也不问你。";
+
 /// `permissions_update` 的批准预览（design §5.2）：校验入参、算出变更后的策略，逐条给出
 /// 「变更 + 效果」——新增 deny 写当前匹配的文件数，移除 deny 写移除后将对 agent 可见的文件数。
 /// 校验失败直接回送模型（不进批准闸）。`revision` 是策略文件当前指纹：采纳后写入前复读比对。
@@ -948,7 +979,7 @@ fn policy_update_preview(
             serde_json::json!({
                 "op": op,
                 "path": grant.path,
-                "access": "read",
+                "access": grant.access.as_str(),
                 "vault": info.vault.map(|vault| serde_json::json!({
                     "name": vault.name,
                     "denies": vault.denies,
@@ -964,6 +995,39 @@ fn policy_update_preview(
         for grant in &plan.remove_grant {
             changes.push(describe("remove_grant", grant));
         }
+    }
+    // 档位 / 沙箱级别切换：写明切换前后的值；切到 full 附警示句（批准卡逐字显示）。
+    if let Some((from, to)) = plan.tier_change {
+        let mut change = serde_json::json!({
+            "op": "set_tier",
+            "from": from.as_str(),
+            "to": to.as_str(),
+        });
+        if to == crate::policy::Tier::Full {
+            change["warning"] = serde_json::json!(FULL_TIER_WARNING);
+        }
+        changes.push(change);
+    }
+    if let Some((from, to)) = plan.sandbox_change {
+        changes.push(serde_json::json!({
+            "op": "set_sandbox",
+            "from": from.as_str(),
+            "to": to.as_str(),
+        }));
+    }
+    for rule in &plan.add_command {
+        changes.push(serde_json::json!({
+            "op": "add_command",
+            "pattern": rule.pattern,
+            "decision": rule.decision.as_str(),
+        }));
+    }
+    for rule in &plan.remove_command {
+        changes.push(serde_json::json!({
+            "op": "remove_command",
+            "pattern": rule.pattern,
+            "decision": rule.decision.as_str(),
+        }));
     }
     Ok(ApprovalPreview {
         diff: None,
@@ -1012,9 +1076,12 @@ fn permissions_update(
             "deny": plan.after.deny(),
             "added": plan.add,
             "removed": plan.remove,
-            "grants": plan.after.grants().iter().map(|g| serde_json::json!({"path": g.path, "access": "read"})).collect::<Vec<_>>(),
+            "grants": plan.after.grants().iter().map(|g| serde_json::json!({"path": g.path, "access": g.access.as_str()})).collect::<Vec<_>>(),
             "added_grants": plan.add_grant.iter().map(|g| g.path.clone()).collect::<Vec<_>>(),
             "removed_grants": plan.remove_grant.iter().map(|g| g.path.clone()).collect::<Vec<_>>(),
+            "tier": plan.after.tier().as_str(),
+            "sandbox": plan.after.sandbox_mode().as_str(),
+            "commands": plan.after.commands().iter().map(|r| serde_json::json!({"pattern": r.pattern, "decision": r.decision.as_str()})).collect::<Vec<_>>(),
         })),
         Err(crate::policy::WriteError::ChangedConcurrently) => policy_changed_output(),
         Err(crate::policy::WriteError::Failed(message)) => ToolOutput::err(
@@ -1916,6 +1983,123 @@ fn merge_paths(resolved: Option<&str>, inherited: Option<&str>) -> Option<String
     Some(segments.join(":"))
 }
 
+/// 提权路径与 vault 注册表的关系检查（见 [`super::sandbox_spec::escalation_conflict`]）。读不到注册表 ⇒ fail-closed 拒绝；
+/// 当前 vault 的策略读不出时按「没有写授权」处理（更严）。
+fn escalation_vs_registry(canonical: &Path, root: &Path) -> Option<String> {
+    let registry = match super::sandbox_spec::registered_roots() {
+        Ok(registry) => registry,
+        Err(_) => return Some("读不到 vault 注册表，无法确认这条路径不属于其他 vault".to_string()),
+    };
+    let current = std::fs::canonicalize(root).ok()?;
+    let grants: Vec<std::path::PathBuf> = crate::policy::Policy::load(root)
+        .map(|policy| {
+            policy
+                .grants()
+                .iter()
+                .filter(|g| g.access == crate::policy::GrantAccess::Write)
+                .filter_map(|g| {
+                    super::sandbox::canonicalize_lenient(Path::new(
+                        &crate::policy::normalize_grant_path(&g.path),
+                    ))
+                    .ok()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    super::sandbox_spec::escalation_conflict(canonical, &current, &registry, &grants)
+}
+
+/// `cli_run` 的 `escalate` 申请（已通过 [`cli_escalation`] 校验）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Escalation {
+    /// 规范化后的绝对路径（目录按子树）。
+    pub write_paths: Vec<std::path::PathBuf>,
+    pub justification: String,
+}
+
+/// 解析并校验 `cli_run` 的 `escalate` 入参：缺省 / `null` ⇒ `Ok(None)`。形状错误回 `cli_escalate_invalid`
+/// （人话说明，模型修正后重发）。校验项：对象、`write_paths` 非空绝对路径数组（不含 `..`）、`justification` 非空；
+/// 路径 MUST NOT 落在任何 `.lumir/` 目录里，也 MUST NOT 落在当前 vault 的 deny 路径里（提权只放宽写，
+/// 不解除 deny——ADR 0011 不变量 1）。其他已登记 vault 的 deny 在 spawn 时再按 spec 复核。
+pub fn cli_escalation(
+    args: &serde_json::Value,
+    root: &Path,
+) -> Result<Option<Escalation>, ToolOutput> {
+    let Some(raw) = args.get("escalate").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let invalid = |message: String| ToolOutput::err("cli_escalate_invalid", message);
+    let Some(object) = raw.as_object() else {
+        return Err(invalid(
+            "escalate 必须是对象：{ write_paths: [绝对路径…], justification: 理由 }".to_string(),
+        ));
+    };
+    let justification = object
+        .get("justification")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    if justification.is_empty() {
+        return Err(invalid(
+            "escalate.justification 必填：用一句话说明为什么要写这些路径（审查模型与用户都会看到）"
+                .to_string(),
+        ));
+    }
+    let Some(items) = object.get("write_paths").and_then(|v| v.as_array()) else {
+        return Err(invalid(
+            "escalate.write_paths 必须是绝对路径数组".to_string(),
+        ));
+    };
+    if items.is_empty() {
+        return Err(invalid("escalate.write_paths 不能为空".to_string()));
+    }
+    let mut paths = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(text) = item.as_str() else {
+            return Err(invalid(
+                "escalate.write_paths 的每一项必须是字符串".to_string(),
+            ));
+        };
+        if let Err(reason) = crate::policy::validate_grant_path(text) {
+            return Err(invalid(format!(
+                "escalate.write_paths 的路径 {text} 非法：{reason}"
+            )));
+        }
+        let normalized = crate::policy::normalize_grant_path(text);
+        let canonical =
+            super::sandbox::canonicalize_lenient(Path::new(&normalized)).map_err(|e| {
+                invalid(format!(
+                    "escalate.write_paths 的路径 {text} 无法规范化：{}",
+                    e.reason
+                ))
+            })?;
+        if canonical.components().any(|c| {
+            c.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(crate::policy::POLICY_DIR_REL)
+        }) {
+            return Err(invalid(format!(
+                "escalate.write_paths 不能涉及 .lumir/（{text}）：策略目录对命令永远只读"
+            )));
+        }
+        if crate::policy::path_denied_if_inside(root, &canonical) {
+            return Err(invalid(format!(
+                "escalate.write_paths 不能涉及 vault 的 deny 路径（{text}）：提权只放宽写，不解除 deny"
+            )));
+        }
+        if let Some(reason) = escalation_vs_registry(&canonical, root) {
+            return Err(invalid(format!(
+                "escalate.write_paths 的路径 {text} 不能提权：{reason}"
+            )));
+        }
+        paths.push(canonical);
+    }
+    Ok(Some(Escalation {
+        write_paths: paths,
+        justification: justification.to_string(),
+    }))
+}
+
 fn cli_run(args: &serde_json::Value, ctx: &ToolContext, aborted: &dyn Fn() -> bool) -> ToolOutput {
     cli_run_within(args, ctx, CLI_TIMEOUT_MS, aborted)
 }
@@ -1968,6 +2152,59 @@ pub(crate) fn cli_run_sandboxed(
     if input.command.trim().is_empty() {
         return ToolOutput::err("cli_command_empty", "command 为空");
     }
+    // 提权申请（change replace-permission-modes-with-review-tiers-dec12 design §3）：形状与 deny / `.lumir` 校验在
+    // 判定之前后也要在这里复核一次（执行层不信任调用链）。只在严格级别生效，且**只对这一次调用**：
+    // 放宽后的 spec 是本函数里的局部副本，不回写、不缓存。
+    let escalation = match cli_escalation(args, ctx.root) {
+        Ok(escalation) => escalation,
+        Err(output) => return output,
+    };
+    let mut escalated_spec: Option<super::sandbox::SandboxSpec> = None;
+    let mut escalate_note: Option<&'static str> = None;
+    // 判定时读到的沙箱级别（`permissions::stamp_judged_sandbox` 盖章）：判定读到非 strict 时 escalate 是被忽略、
+    // 免审放行的；此时即便执行时策略已变成 strict，提权也不得生效——否则它没经过审查 / 批准（P3-5）。
+    let judged_non_strict = args
+        .get(super::permissions::JUDGED_SANDBOX_FIELD)
+        .and_then(|v| v.as_str())
+        .is_some_and(|level| level != "strict");
+    if let Some(escalation) = &escalation {
+        if judged_non_strict {
+            escalate_note = Some(
+                "判定时沙箱级别不是 strict，这次 escalate 没有经过审查 / 批准，已忽略；请重新发起",
+            );
+        } else if spec.level == super::sandbox::SandboxLevel::Strict {
+            // 其他已登记 vault（未授权者）与被授权 vault 的 deny 在 spec 里：提权路径落进去即拒绝。
+            for path in &escalation.write_paths {
+                let hit = spec.deny_read.iter().any(|entry| {
+                    super::sandbox::canonicalize_lenient(&entry.path)
+                        .map(|deny| {
+                            path.starts_with(&deny)
+                                && !entry.except.iter().any(|except| {
+                                    super::sandbox::canonicalize_lenient(except)
+                                        .map(|e| path.starts_with(e))
+                                        .unwrap_or(false)
+                                })
+                        })
+                        .unwrap_or(true)
+                });
+                if hit {
+                    return ToolOutput::err(
+                        "cli_escalate_invalid",
+                        format!(
+                            "escalate.write_paths 不能涉及 deny 路径或未授权的其他 vault（{}）：提权只放宽写，不解除 deny",
+                            path.display()
+                        ),
+                    );
+                }
+            }
+            let mut owned = spec.clone();
+            owned.escalate_write = escalation.write_paths.clone();
+            escalated_spec = Some(owned);
+        } else {
+            escalate_note = Some("沙箱级别不是 strict（写入不受沙箱限制），escalate 已忽略");
+        }
+    }
+    let spec = escalated_spec.as_ref().unwrap_or(spec);
     // 沙箱包装（change add-cli-run-sandbox-dec12 design §1）：规则生成 / 启动器缺失都在这里 fail-closed。
     // 登录 shell PATH 解析（下方 [`cli_path`]）不受模型控制，留在沙箱外。
     let plan = match super::sandbox::plan_launch(
@@ -2156,7 +2393,81 @@ pub(crate) fn cli_run_sandboxed(
     if spec.level == super::sandbox::SandboxLevel::Off {
         result["sandbox"] = serde_json::json!("off");
     }
+    if let Some(note) = escalate_note {
+        result["escalate_ignored"] = serde_json::json!(note);
+    }
+    if !spec.escalate_write.is_empty() {
+        result["escalated"] = serde_json::json!(spec
+            .escalate_write
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>());
+    }
+    // 严格级别下写入被沙箱拒绝：提示被拒路径与「可带 escalate 重新发起」（design §3）。
+    if spec.level == super::sandbox::SandboxLevel::Strict && exit_code != Some(0) {
+        if let Some(hint) = sandbox_write_denied_hint(&stderr_text, spec, ctx.root) {
+            result["sandbox_hint"] = serde_json::json!(hint);
+        }
+    }
     ToolOutput::ok(result)
+}
+
+/// 严格级别下命令写盘被沙箱拒绝时的提示行：从 stderr 里找「Operation not permitted」行里的绝对路径，
+/// 取第一个**不在可写范围内、也不是 deny 路径**的（读 deny 路径同样报 EPERM，但那不是提权能解决的）。
+/// 找不到路径时不提示（宁可不说，也不指向错误的路径）。
+pub(crate) fn sandbox_write_denied_hint(
+    stderr: &str,
+    spec: &super::sandbox::SandboxSpec,
+    root: &Path,
+) -> Option<String> {
+    let writable: Vec<std::path::PathBuf> = spec
+        .write_roots
+        .iter()
+        .chain(spec.escalate_write.iter())
+        .filter_map(|p| super::sandbox::canonicalize_lenient(p).ok())
+        .collect();
+    for line in stderr.lines() {
+        if !line
+            .to_ascii_lowercase()
+            .contains("operation not permitted")
+        {
+            continue;
+        }
+        for token in line.split_whitespace() {
+            let token =
+                token.trim_matches(|c: char| matches!(c, '\'' | '"' | ':' | ',' | '(' | ')' | '`'));
+            if !token.starts_with('/') || token.len() < 2 {
+                continue;
+            }
+            let Ok(path) = super::sandbox::canonicalize_lenient(Path::new(token)) else {
+                continue;
+            };
+            let component_is = |name: &str| {
+                path.components()
+                    .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(name))
+            };
+            // `.lumir/` 提权也放不开（永远只读），不指向 escalate；`.git/` 在可写根里仍只读，提示可以申请。
+            if component_is(crate::policy::POLICY_DIR_REL) {
+                continue;
+            }
+            if writable.iter().any(|w| path.starts_with(w)) && !component_is(".git") {
+                continue;
+            }
+            if crate::policy::path_denied_if_inside(root, &path)
+                || spec.deny_read.iter().any(|entry| {
+                    super::sandbox::canonicalize_lenient(&entry.path)
+                        .map(|d| path.starts_with(d))
+                        .unwrap_or(false)
+                })
+            {
+                continue;
+            }
+            return Some(format!(
+                "写入 {token} 被沙箱拒绝；如确有必要，带 escalate 重新发起"
+            ));
+        }
+    }
+    None
 }
 
 /// 读线程回传的数据属于哪条流。
@@ -3525,12 +3836,9 @@ mod tests {
             "改时间必须换缓存键"
         );
         assert_eq!(
-            crate::harness::permission_cache::normalize_subject(&permission_subject(
-                "cron_task_remove",
-                &serde_json::json!({"id": "daily-log"})
-            )),
+            permission_subject("cron_task_remove", &serde_json::json!({"id": "daily-log"})).trim(),
             "daily-log",
-            "remove 只有 id；空白由 permission_cache::normalize_subject 归一（缓存键口径）"
+            "remove 只有 id"
         );
         assert_eq!(
             permission_subject("cron_task_list", &serde_json::json!({})),
@@ -5283,9 +5591,30 @@ mod tests {
                 "不在现行 grants",
             ),
             (
-                serde_json::json!({"add_grant": [{"path": "/x", "access": "write"}], "reason": "r"}),
+                serde_json::json!({"add_grant": [{"path": "/x", "access": "delete"}], "reason": "r"}),
                 "policy_update_invalid",
-                "只接受 read",
+                "只接受 read / write",
+            ),
+            // set_sandbox 只接受 strict / permissive：off 一律拒绝（只有人能关沙箱），不出批准卡。
+            (
+                serde_json::json!({"set_sandbox": "off", "reason": "r"}),
+                "policy_sandbox_not_settable",
+                "不接受 off",
+            ),
+            (
+                serde_json::json!({"set_sandbox": "bogus", "reason": "r"}),
+                "policy_update_invalid",
+                "只接受 strict / permissive",
+            ),
+            (
+                serde_json::json!({"set_tier": "yolo", "reason": "r"}),
+                "policy_update_invalid",
+                "只接受 review / ask / full",
+            ),
+            (
+                serde_json::json!({"add_command": [{"pattern": "git push *", "decision": "maybe"}], "reason": "r"}),
+                "policy_update_invalid",
+                "只接受 forbid / review / allow",
             ),
             (
                 serde_json::json!({"add_grant": [{"path": "/x"}], "reason": "r"}),
@@ -5321,7 +5650,7 @@ mod tests {
             (
                 serde_json::json!({"sandbox": "permissive", "reason": "r"}),
                 "policy_sandbox_not_settable",
-                "手动编辑",
+                "set_sandbox",
             ),
         ];
         for (args, code, needle) in cases {
@@ -5540,7 +5869,7 @@ mod tests {
         let out = run("echo ran > marker.txt");
         assert_eq!(code_of(&out), "policy_invalid", "{out:?}");
         assert!(!root.join("marker.txt").exists());
-        write_grants_policy(&root, r#"{"sandbox": "strict"}"#);
+        write_grants_policy(&root, r#"{"sandbox": "bogus"}"#);
         assert_eq!(code_of(&run("true")), "policy_invalid");
         // sandbox: off：照常执行，结果带标记。
         write_grants_policy(&root, r#"{"sandbox": "off"}"#);
@@ -5552,6 +5881,127 @@ mod tests {
         let out = run("echo hi");
         assert!(out.succeeded(), "{out:?}");
         assert!(out.value.get("sandbox").is_none(), "{out:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 档位 / 沙箱级别 / 命令规则的切换（change replace-permission-modes-with-review-tiers-dec12）：批准卡写明
+    /// 「切换前 → 切换后」，切到 full 附警示句；采纳后原子写入且其余字段（deny / grants）原样保留。
+    #[test]
+    fn permissions_update_switches_tier_sandbox_and_commands_with_before_after_on_the_card() {
+        let (root, policy) = policy_vault("pu-tier", &["finance/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        let args = serde_json::json!({
+            "set_tier": "full",
+            "set_sandbox": "permissive",
+            "add_command": [{"pattern": "git push *", "decision": "allow"}],
+            "reason": "用户要求"
+        });
+        let preview = approval_preview("permissions_update", &args, &ctx).expect("合法");
+        let changes = preview.policy_change.as_ref().unwrap()["changes"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let find = |op: &str| {
+            changes
+                .iter()
+                .find(|c| c["op"] == op)
+                .unwrap_or_else(|| panic!("缺 {op}：{changes:?}"))
+        };
+        assert_eq!(find("set_tier")["from"], "review");
+        assert_eq!(find("set_tier")["to"], "full");
+        assert_eq!(
+            find("set_tier")["warning"],
+            FULL_TIER_WARNING,
+            "切到 full 带警示句"
+        );
+        assert_eq!(find("set_sandbox")["from"], "strict");
+        assert_eq!(find("set_sandbox")["to"], "permissive");
+        assert_eq!(find("add_command")["pattern"], "git push *");
+        // 切到 ask 不带警示。
+        let ask = approval_preview(
+            "permissions_update",
+            &serde_json::json!({"set_tier": "ask", "reason": "r"}),
+            &ctx,
+        )
+        .unwrap();
+        assert!(ask.policy_change.as_ref().unwrap()["changes"][0]
+            .get("warning")
+            .is_none());
+        // 采纳（带预览指纹）：写盘，deny 与其余字段保留，结果回显新值。
+        let out = execute_with_revision(
+            "permissions_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["tier"], "full");
+        assert_eq!(out.value["sandbox"], "permissive");
+        let written: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join(".lumir/permissions.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(written["tier"], "full");
+        assert_eq!(written["sandbox"], "permissive");
+        assert_eq!(written["deny"], serde_json::json!(["finance/"]));
+        assert_eq!(
+            written["commands"],
+            serde_json::json!([{"pattern": "git push *", "decision": "allow"}])
+        );
+        // 再移除这条规则（批准卡显示被移除规则原来的 decision）。
+        let remove = serde_json::json!({"remove_command": ["git push *"], "reason": "r"});
+        let preview = approval_preview("permissions_update", &remove, &ctx).unwrap();
+        let change = &preview.policy_change.as_ref().unwrap()["changes"][0];
+        assert_eq!(
+            (change["op"].as_str(), change["decision"].as_str()),
+            (Some("remove_command"), Some("allow"))
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 带 escalate 的 cli_run 的预检：形状 / deny / `.lumir` 在判定之前拒绝；合法的申请进批准卡载荷（`escalate` 键）。
+    #[test]
+    fn cli_escalate_is_prechecked_before_judgement() {
+        let (root, _policy) = policy_vault("escalate-precheck", &["finance/"]);
+        let ok = serde_json::json!({"command": "cp", "args": [], "purpose": "x",
+            "escalate": {"write_paths": ["/tmp/lumir-escalate-ok"], "justification": "导出"}});
+        assert!(precheck_escalation("cli_run", &ok, &root).is_ok());
+        assert!(
+            precheck_escalation("vault_read", &ok, &root).is_ok(),
+            "非 cli_run 恒 Ok"
+        );
+        assert!(
+            precheck_escalation("cli_run", &serde_json::json!({"command": "ls"}), &root).is_ok(),
+            "缺省 / null = 不提权"
+        );
+        let bad = |escalate: serde_json::Value| {
+            precheck_escalation(
+                "cli_run",
+                &serde_json::json!({"command": "cp", "escalate": escalate}),
+                &root,
+            )
+            .err()
+            .map(|o| code_of(&o))
+        };
+        let vault = std::fs::canonicalize(&root).unwrap();
+        for escalate in [
+            serde_json::json!({"write_paths": [vault.join("finance/x").to_str().unwrap()], "justification": "j"}),
+            serde_json::json!({"write_paths": [vault.join(".lumir").to_str().unwrap()], "justification": "j"}),
+            serde_json::json!({"write_paths": [vault.join("a/.LUMIR/b").to_str().unwrap()], "justification": "j"}),
+            serde_json::json!({"write_paths": ["/tmp/x"], "justification": "  "}),
+            serde_json::json!({"write_paths": [], "justification": "j"}),
+            serde_json::json!({"write_paths": ["rel"], "justification": "j"}),
+            serde_json::json!({"write_paths": ["/a/../b"], "justification": "j"}),
+            serde_json::json!({"write_paths": [3], "justification": "j"}),
+            serde_json::json!(7),
+        ] {
+            assert_eq!(
+                bad(escalate.clone()).as_deref(),
+                Some("cli_escalate_invalid"),
+                "{escalate}"
+            );
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

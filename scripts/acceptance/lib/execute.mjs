@@ -972,13 +972,42 @@ export function checkScenario(scenario) {
   if (lang !== undefined && lang !== "zh" && lang !== "en") {
     push(`config.language 只能是 zh/en（实际 ${JSON.stringify(lang)}）——写错会静默落回产品出厂口径`);
   }
-  // harness 权限模式（M481，change add-harness-permission-modes）：三档**闭集合**，非法值在
-  // Rust 侧只发一条人话 warning 并回落 `vault_write`（不失败）。回落是静默的：写类批准闸场景
-  // （72/73/74）若把档名拼错，会拿到默认档的自动放行、断言对着没有闸的界面判红，归因指向别处。
-  // 与 `language` 同一条口径——声明了就必须是合法档（缺省不写 = 走 vault_write 出厂口径）。
-  const pm = scenario.config?.harness?.permission_mode;
-  if (pm !== undefined && !["read_only", "vault_write", "full_access"].includes(pm)) {
-    push(`config.harness.permission_mode 只能是 read_only/vault_write/full_access（实际 ${JSON.stringify(pm)}）——写错会静默回落 vault_write`);
+  // 权限旧键（change replace-permission-modes-with-review-tiers-dec12 起退役）：`config.harness.permission_mode` /
+  // `config.harness.permissions` 在应用侧只剩一条「已退役」warning、值被忽略——场景若还写它们，会拿到默认的
+  // 「审查代批」而断言对着没有闸的界面判红，归因指向别处。静态层直接点名新位置。
+  for (const retired of ["permission_mode", "permissions"]) {
+    if (scenario.config?.harness?.[retired] !== undefined) {
+      push(`config.harness.${retired} 已随旧三档权限模式退役（值会被应用忽略）——审批档位 / 沙箱级别 / deny / 命令规则写进顶层 policy:（写进 <vault>/.lumir/permissions.json）`);
+    }
+  }
+  // 顶层 `policy:`：整表落 `<vault>/.lumir/permissions.json`。档位 / 沙箱级别写错在应用侧是装载期 fail-closed
+  //（策略文件非法 ⇒ 回合被拒）或静默取缺省——静态层按闭集合挡拼错。
+  const policy = scenario.policy;
+  if (policy !== undefined) {
+    if (!isPlainTable(policy)) {
+      push(`policy 需要对象（{ tier, sandbox, deny, grants, commands, review_guidance }），实际 ${JSON.stringify(policy)}`);
+    } else {
+      const allowedKeys = ["tier", "sandbox", "deny", "grants", "commands", "review_guidance"];
+      for (const k of Object.keys(policy)) {
+        if (!allowedKeys.includes(k)) push(`policy 未知键 ${k}（拼错即静默不生效或整文件被拒，允许：${allowedKeys.join(" / ")}）`);
+      }
+      if (policy.tier !== undefined && !["review", "ask", "full"].includes(policy.tier)) {
+        push(`policy.tier 只能是 review/ask/full（实际 ${JSON.stringify(policy.tier)}）`);
+      }
+      if (policy.sandbox !== undefined && !["strict", "permissive", "off"].includes(policy.sandbox)) {
+        push(`policy.sandbox 只能是 strict/permissive/off（实际 ${JSON.stringify(policy.sandbox)}）`);
+      }
+      for (const [k, v] of Object.entries({ deny: policy.deny, grants: policy.grants, commands: policy.commands })) {
+        if (v !== undefined && !Array.isArray(v)) push(`policy.${k} 需要数组（实际 ${JSON.stringify(v)}）`);
+      }
+      if (Array.isArray(policy.commands)) {
+        for (const [i, c] of policy.commands.entries()) {
+          if (!isPlainTable(c) || typeof c.pattern !== "string" || c.pattern === "" || !["forbid", "review", "allow"].includes(c.decision)) {
+            push(`policy.commands[${i}] 需要 { pattern: 非空字符串, decision: forbid/review/allow }（实际 ${JSON.stringify(c)}）`);
+          }
+        }
+      }
+    }
   }
   // 子代理运行（change add-harness-subagents §14 / M590 验收批）：`config.harness.subagents`
   // 整表直落 `[harness].subagents`——键名 / 类型写错在 Rust 侧是「整节回落 + warning」的
@@ -1968,6 +1997,10 @@ async function appMetaTokens() {
     // 在 launchApp 里先被读一遍，运行期才写的模板会让干净 env 直接 INVALID），再由
     // `do: mockFill` 就地替换占位；仓库里的 fixture 原文不被改写（场景可重复跑）。
     $env: path.join(envHome(), "lumir"),
+    // 「vault、临时目录、Lumir 配置目录之外」的合成目录（change replace-permission-modes-with-review-tiers-dec12）：
+    // `<envHome>/../outside`。严格沙箱的可写根只有 vault / write 授权 / 临时目录，**Lumir 配置目录（$env）任何级别都不可写**，
+    // 所以「宽松级别不限写」「严格级别写沙箱外被拒」这类判据的目标路径必须落在这里，不能用 /tmp（严格本就可写）也不能用 $env。
+    $outside: path.join(path.dirname(envHome()), "outside"),
     // 本次运行唯一的记号（M752）：cron 任务的 `id` 就是系统通知标题，跨运行必须不同——
     // 否则上一次运行留在通知中心里的同标题通知会让「新鲜度基线」失效（见 [`runTag`]）。
     $runTag: runTag(),
@@ -6163,7 +6196,17 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const removed = [];
       for (const f of files) {
         const target = path.isAbsolute(f) ? f : path.join(vaultDir(), f);
-        await rm(target, { force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
+        if (step.recursive === true) {
+          // 递归删除只放行隔离配置目录（$env = <envHome>/lumir）与合成目录（$outside）之下的**子路径**：场景自己造的合成目录（如 935 的沙箱外导出目标）
+          // 测完要清掉，但套件 MUST NOT 给任意绝对路径递归删除的能力。
+          const roots = [path.join(envHome(), "lumir"), path.join(path.dirname(envHome()), "outside")].map((r) => r + path.sep);
+          if (!roots.some((root) => path.resolve(target).startsWith(root))) {
+            throw new StepError(`vaultRm recursive 只允许 ${roots.join(" 或 ")} 之下的路径（实际 ${target}）`);
+          }
+          await rm(target, { recursive: true, force: false });
+        } else {
+          await rm(target, { force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
+        }
         removed.push(path.basename(target));
       }
       return removed.join(", ");
@@ -6246,7 +6289,18 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       );
     }
     case "vaultWrite": {
-      const file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      // 绝对路径只放行 `$outside`（`<envHome>/../outside`，vault 之外的合成目录）之下：造「沙箱外」的预置目录用；
+      // 其余绝对路径一律拒绝（套件 MUST NOT 获得任意绝对路径写入的能力）。
+      let file;
+      if (path.isAbsolute(step.file)) {
+        const outsideRoot = path.join(path.dirname(envHome()), "outside") + path.sep;
+        if (!path.resolve(step.file).startsWith(outsideRoot)) {
+          throw new StepError(`vaultWrite 的绝对路径只允许 ${outsideRoot} 之下（实际 ${step.file}）`);
+        }
+        file = step.file;
+      } else {
+        file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      }
       await mkdirp(path.dirname(file)); // 嵌套路径（M221 场景 36 起）：目录行的 chevron 对齐需要真目录
       await writeFile(file, step.content ?? "");
       return file;

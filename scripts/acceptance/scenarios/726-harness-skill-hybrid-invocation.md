@@ -9,11 +9,13 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-skill-hybrid.json"
-    permissions:
-      deny: ["skill_load(default)"]
     # 本场景不验证 Web；显式关闭以固定工具面（阶段5回扫）。
     web_access:
       enabled: false
+# 「deny 对照 Skill」：旧的全局 deny 规则 skill_load(default) 已退役——改用 vault 策略 deny 路径让 default 的
+# SKILL.md 对 agent 不可读（change replace-permission-modes-with-review-tiers-dec12；期望的错误形态待真机复验）。
+policy:
+  deny: [".agents/skills/default/"]
 seed:
   registry:
     - { id: acc-hybrid, path: $vault, lastOpenedAt: 1757000002000 }
@@ -143,8 +145,8 @@ steps:
         ax: { has: "/explicit_skill acc-background · error · skill_user_invocation_disabled/" }
       - label: 非法工具行同时绑定 acc-invalid 与专用错误
         ax: { has: "/explicit_skill acc-invalid · error · skill_invocation_invalid/" }
-      - label: deny 的显式行绑定 default 与权限错误
-        ax: { has: "/explicit_skill default · denied · permission_denied/" }
+      - label: deny 的显式行绑定 default 与「技能不存在」（策略 deny 路径让该 Skill 对 agent 不可见，fail closed）
+        ax: { has: "/explicit_skill default · error · skill_not_found/" }
 
   - name: 自动入口逐项调用（普通文本，不生成 refs）
     do: typeInNode
@@ -168,8 +170,8 @@ steps:
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", jsonlOutput: { tool: skill_load, has: { code: skill_invocation_invalid } } }
       - label: 非法正文未回送
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", not: "ACC-INVALID-BODY" }
-      - label: deny 自动入口回送权限错误且无正文
-        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", jsonlOutput: { tool: skill_load, has: { code: permission_denied } } }
+      - label: deny 自动入口回送「技能不存在」且无正文
+        file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", jsonlOutput: { tool: skill_load, has: { code: skill_not_found } } }
       - label: deny 正文仍未出现
         file: { path: "env:harness/sessions/acc-hybrid/*.jsonl", not: "ACC-DENY-BODY" }
 
@@ -323,8 +325,8 @@ steps:
         ax: { has: "/explicit_skill tmp-acc · 已加载/" }
       - label: 恢复后的禁手动失败行仍带原因（恢复尾注 = failureTextOf 的 code + message，无 live 的 error 前缀，见场景 96）
         ax: { has: "/explicit_skill acc-background · skill_user_invocation_disabled: /" }
-      - label: 恢复后的权限拒绝行仍带原因（同上，无 denied 前缀；规则原文仍在）
-        ax: { has: "/explicit_skill default · permission_denied: /" }
+      - label: 恢复后的 deny 行仍带原因（同上，无 error 前缀）
+        ax: { has: "/explicit_skill default · skill_not_found: /" }
       - label: 恢复后的痕迹行不含正文
         ax: { not: "ACC-TMP-BODY" }
   # 恢复会话的首次真实请求才**发布**新文件（spec「会话本地留存」条）；在此之前目录里最新的一份

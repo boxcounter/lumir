@@ -61,10 +61,11 @@ struct Pattern {
     dir_only: bool,
 }
 
-/// 沙箱级别（change add-cli-run-sandbox-dec12）：本环只有 `permissive`（缺省）与 `off`。
-/// 第 3 环增加 `strict`。
+/// 沙箱级别（change add-cli-run-sandbox-dec12 / replace-permission-modes-with-review-tiers-dec12）：
+/// `strict`（本环起缺省）、`permissive`（第 2 环的缺省）、`off`（只能由人设置）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxMode {
+    Strict,
     Permissive,
     Off,
 }
@@ -72,16 +73,128 @@ pub enum SandboxMode {
 impl SandboxMode {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Strict => "strict",
             Self::Permissive => "permissive",
             Self::Off => "off",
         }
     }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "strict" => Some(Self::Strict),
+            "permissive" => Some(Self::Permissive),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
 }
 
-/// 授权访问级别：本环只接受 `read`（`write` 在第 3 环加入）。
+/// 审批档位（ADR 0011 第 5 节）：只决定越界动作由谁决定，与 [`SandboxMode`] 相互独立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tier {
+    /// 审查代批（缺省）。
+    #[default]
+    Review,
+    /// 逐个问我。
+    Ask,
+    /// 完全放开。
+    Full,
+}
+
+impl Tier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Review => "review",
+            Self::Ask => "ask",
+            Self::Full => "full",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "review" => Some(Self::Review),
+            "ask" => Some(Self::Ask),
+            "full" => Some(Self::Full),
+            _ => None,
+        }
+    }
+}
+
+/// 授权访问级别：`read` 或 `write`（`write` 随严格沙箱级别加入，写授权同时包含读）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantAccess {
     Read,
+    Write,
+}
+
+impl GrantAccess {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+        }
+    }
+}
+
+/// 命令规则的结论（design §4）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandDecision {
+    /// 确定性拒绝，不经审查也不问人。
+    Forbid,
+    /// 越界动作，按档位处理。
+    Review,
+    /// 免掉默认必审清单中的条目。
+    Allow,
+}
+
+impl CommandDecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Forbid => "forbid",
+            Self::Review => "review",
+            Self::Allow => "allow",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "forbid" => Some(Self::Forbid),
+            "review" => Some(Self::Review),
+            "allow" => Some(Self::Allow),
+            _ => None,
+        }
+    }
+}
+
+/// 一条 vault 命令规则：命令前缀模式 + 结论。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandRule {
+    pub pattern: String,
+    pub decision: CommandDecision,
+}
+
+/// 命令规则模式的合法性：非空、无换行与 NUL。
+pub fn validate_command_pattern(pattern: &str) -> Result<(), String> {
+    if pattern.trim().is_empty() {
+        return Err("pattern 为空".to_string());
+    }
+    if pattern.contains('\n') || pattern.contains('\r') || pattern.contains('\0') {
+        return Err("pattern 不能含换行或 NUL".to_string());
+    }
+    Ok(())
+}
+
+/// 审查指引（白话句子，追加在审查模型默认策略之后；ADR 0011 第 3 节）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewGuidance {
+    pub allow: Vec<String>,
+    pub block: Vec<String>,
+}
+
+impl ReviewGuidance {
+    pub fn is_empty(&self) -> bool {
+        self.allow.is_empty() && self.block.is_empty()
+    }
 }
 
 /// 一条授权（change add-cli-run-sandbox-dec12）：vault 外的绝对路径 + 访问级别。
@@ -119,14 +232,19 @@ pub fn normalize_grant_path(path: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
-/// 已解析的策略：`deny`（第 1 环）+ `grants` / `sandbox`（第 2 环）。
+/// 已解析的策略：`deny`（第 1 环）+ `grants` / `sandbox`（第 2 环）+ `tier` / `commands` /
+/// `review_guidance`（第 3 环）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Policy {
     deny: Vec<String>,
     compiled: Vec<Pattern>,
     grants: Vec<Grant>,
-    /// 文件里显式写了才有值（写回时原样保留；缺省按 `permissive`）。
+    /// 文件里显式写了才有值（写回时原样保留；缺省按 `strict`）。
     sandbox: Option<SandboxMode>,
+    /// 同上（缺省按 `review`）。
+    tier: Option<Tier>,
+    commands: Vec<CommandRule>,
+    review_guidance: Option<ReviewGuidance>,
 }
 
 /// 编译后的一条 deny 模式的只读视图（沙箱规则生成用；模式语法只在本模块定义）。
@@ -213,8 +331,7 @@ impl Policy {
         Ok(Self {
             deny,
             compiled,
-            grants: Vec::new(),
-            sandbox: None,
+            ..Self::default()
         })
     }
 
@@ -223,6 +340,9 @@ impl Policy {
         let mut next = Self::from_deny(deny)?;
         next.grants = grants;
         next.sandbox = self.sandbox;
+        next.tier = self.tier;
+        next.commands = self.commands.clone();
+        next.review_guidance = self.review_guidance.clone();
         Ok(next)
     }
 
@@ -239,7 +359,10 @@ impl Policy {
         let mut keys: Vec<&String> = object.keys().collect();
         keys.sort();
         for key in keys {
-            if !matches!(key.as_str(), "deny" | "grants" | "sandbox") {
+            if !matches!(
+                key.as_str(),
+                "deny" | "grants" | "sandbox" | "tier" | "commands" | "review_guidance"
+            ) {
                 return Err(PolicyError {
                     message: format!("未知字段 {key}"),
                 });
@@ -274,26 +397,63 @@ impl Policy {
         }
         let sandbox = match object.get("sandbox") {
             None => None,
-            Some(serde_json::Value::String(mode)) => match mode.as_str() {
-                "permissive" => Some(SandboxMode::Permissive),
-                "off" => Some(SandboxMode::Off),
-                other => {
+            Some(serde_json::Value::String(mode)) => match SandboxMode::parse(mode) {
+                Some(mode) => Some(mode),
+                None => {
                     return Err(PolicyError {
                         message: format!(
-                            "sandbox 取值 {other} 非法（本版本只接受 permissive / off）"
+                            "sandbox 取值 {mode} 非法（只接受 strict / permissive / off）"
                         ),
                     })
                 }
             },
             Some(_) => {
                 return Err(PolicyError {
-                    message: "sandbox 必须是字符串（permissive / off）".to_string(),
+                    message: "sandbox 必须是字符串（strict / permissive / off）".to_string(),
                 })
             }
+        };
+        let tier = match object.get("tier") {
+            None => None,
+            Some(serde_json::Value::String(text)) => match Tier::parse(text) {
+                Some(tier) => Some(tier),
+                None => {
+                    return Err(PolicyError {
+                        message: format!("tier 取值 {text} 非法（只接受 review / ask / full）"),
+                    })
+                }
+            },
+            Some(_) => {
+                return Err(PolicyError {
+                    message: "tier 必须是字符串（review / ask / full）".to_string(),
+                })
+            }
+        };
+        let commands = match object.get("commands") {
+            None => Vec::new(),
+            Some(serde_json::Value::Array(items)) => {
+                let mut rules = Vec::with_capacity(items.len());
+                for (index, item) in items.iter().enumerate() {
+                    rules.push(parse_command_rule(index, item)?);
+                }
+                rules
+            }
+            Some(_) => {
+                return Err(PolicyError {
+                    message: "commands 必须是对象数组".to_string(),
+                })
+            }
+        };
+        let review_guidance = match object.get("review_guidance") {
+            None => None,
+            Some(value) => Some(parse_review_guidance(value)?),
         };
         let mut policy = Self::from_deny(deny)?;
         policy.grants = grants;
         policy.sandbox = sandbox;
+        policy.tier = tier;
+        policy.commands = commands;
+        policy.review_guidance = review_guidance;
         Ok(policy)
     }
 
@@ -345,9 +505,24 @@ impl Policy {
         &self.grants
     }
 
-    /// 生效的沙箱级别（文件里没写 ⇒ `permissive`）。
+    /// 生效的沙箱级别（文件里没写 ⇒ `strict`）。
     pub fn sandbox_mode(&self) -> SandboxMode {
-        self.sandbox.unwrap_or(SandboxMode::Permissive)
+        self.sandbox.unwrap_or(SandboxMode::Strict)
+    }
+
+    /// 生效的审批档位（文件里没写 ⇒ `review`）。
+    pub fn tier(&self) -> Tier {
+        self.tier.unwrap_or_default()
+    }
+
+    /// vault 命令规则（文件序）。
+    pub fn commands(&self) -> &[CommandRule] {
+        &self.commands
+    }
+
+    /// vault 审查指引（没写 ⇒ 空）。
+    pub fn review_guidance(&self) -> ReviewGuidance {
+        self.review_guidance.clone().unwrap_or_default()
     }
 
     /// 编译后的 deny 模式（沙箱规则生成用）。
@@ -370,9 +545,7 @@ impl Policy {
                     .map(|grant| {
                         serde_json::json!({
                             "path": grant.path,
-                            "access": match grant.access {
-                                GrantAccess::Read => "read",
-                            },
+                            "access": grant.access.as_str(),
                         })
                     })
                     .collect(),
@@ -381,13 +554,118 @@ impl Policy {
         if let Some(mode) = self.sandbox {
             value["sandbox"] = serde_json::json!(mode.as_str());
         }
+        if let Some(tier) = self.tier {
+            value["tier"] = serde_json::json!(tier.as_str());
+        }
+        if !self.commands.is_empty() {
+            value["commands"] = serde_json::Value::Array(
+                self.commands
+                    .iter()
+                    .map(|rule| {
+                        serde_json::json!({
+                            "pattern": rule.pattern,
+                            "decision": rule.decision.as_str(),
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        if let Some(guidance) = &self.review_guidance {
+            value["review_guidance"] =
+                serde_json::json!({ "allow": guidance.allow, "block": guidance.block });
+        }
         let mut text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
         text.push('\n');
         text
     }
 }
 
-/// 解析一条授权：只认 `path` 与 `access` 两个键，`access` 本环只接受 `read`。
+/// 解析一条命令规则：只认 `pattern` 与 `decision`。
+fn parse_command_rule(index: usize, item: &serde_json::Value) -> Result<CommandRule, PolicyError> {
+    let Some(object) = item.as_object() else {
+        return Err(PolicyError {
+            message: format!("commands[{index}] 不是对象"),
+        });
+    };
+    let mut keys: Vec<&String> = object.keys().collect();
+    keys.sort();
+    for key in keys {
+        if !matches!(key.as_str(), "pattern" | "decision") {
+            return Err(PolicyError {
+                message: format!("commands[{index}] 含未知字段 {key}"),
+            });
+        }
+    }
+    let Some(pattern) = object.get("pattern").and_then(|v| v.as_str()) else {
+        return Err(PolicyError {
+            message: format!("commands[{index}].pattern 必须是字符串"),
+        });
+    };
+    validate_command_pattern(pattern).map_err(|reason| PolicyError {
+        message: format!("commands[{index}]（{pattern}）非法：{reason}"),
+    })?;
+    let decision = match object.get("decision").and_then(|v| v.as_str()) {
+        Some(text) => CommandDecision::parse(text).ok_or_else(|| PolicyError {
+            message: format!(
+                "commands[{index}].decision 取值 {text} 非法（只接受 forbid / review / allow）"
+            ),
+        })?,
+        None => {
+            return Err(PolicyError {
+                message: format!(
+                    "commands[{index}].decision 必须是字符串（forbid / review / allow）"
+                ),
+            })
+        }
+    };
+    Ok(CommandRule {
+        pattern: pattern.to_string(),
+        decision,
+    })
+}
+
+/// 解析 `review_guidance`：对象，只认 `allow` / `block` 两个字符串数组（都可省）。
+fn parse_review_guidance(value: &serde_json::Value) -> Result<ReviewGuidance, PolicyError> {
+    let Some(object) = value.as_object() else {
+        return Err(PolicyError {
+            message: "review_guidance 必须是对象".to_string(),
+        });
+    };
+    let mut keys: Vec<&String> = object.keys().collect();
+    keys.sort();
+    for key in keys {
+        if !matches!(key.as_str(), "allow" | "block") {
+            return Err(PolicyError {
+                message: format!("review_guidance 含未知字段 {key}"),
+            });
+        }
+    }
+    let list = |key: &str| -> Result<Vec<String>, PolicyError> {
+        match object.get(key) {
+            None => Ok(Vec::new()),
+            Some(serde_json::Value::Array(items)) => items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    item.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| PolicyError {
+                            message: format!("review_guidance.{key}[{index}] 不是字符串"),
+                        })
+                })
+                .collect(),
+            Some(_) => Err(PolicyError {
+                message: format!("review_guidance.{key} 必须是字符串数组"),
+            }),
+        }
+    };
+    Ok(ReviewGuidance {
+        allow: list("allow")?,
+        block: list("block")?,
+    })
+}
+
+/// 解析一条授权：只认 `path` 与 `access` 两个键，`access` 取 `read` / `write`。
 fn parse_grant(index: usize, item: &serde_json::Value) -> Result<Grant, PolicyError> {
     let Some(object) = item.as_object() else {
         return Err(PolicyError {
@@ -413,14 +691,15 @@ fn parse_grant(index: usize, item: &serde_json::Value) -> Result<Grant, PolicyEr
     })?;
     let access = match object.get("access").and_then(|v| v.as_str()) {
         Some("read") => GrantAccess::Read,
+        Some("write") => GrantAccess::Write,
         Some(other) => {
             return Err(PolicyError {
-                message: format!("grants[{index}].access 取值 {other} 非法（本版本只接受 read）"),
+                message: format!("grants[{index}].access 取值 {other} 非法（只接受 read / write）"),
             })
         }
         None => {
             return Err(PolicyError {
-                message: format!("grants[{index}].access 必须是字符串（read）"),
+                message: format!("grants[{index}].access 必须是字符串（read / write）"),
             })
         }
     };
@@ -720,6 +999,13 @@ pub struct UpdateRequest {
     /// 授权增删（change add-cli-run-sandbox-dec12）：每项 `{path, access}`。
     pub add_grant: Vec<Grant>,
     pub remove_grant: Vec<Grant>,
+    /// 档位切换（change replace-permission-modes-with-review-tiers-dec12）。
+    pub set_tier: Option<Tier>,
+    /// 沙箱级别切换：只接受 `strict` / `permissive`，`off` 在解析处就被拒绝。
+    pub set_sandbox: Option<SandboxMode>,
+    /// 命令规则增删：新增整条规则，移除按模式原文。
+    pub add_command: Vec<CommandRule>,
+    pub remove_command: Vec<String>,
     pub reason: String,
 }
 
@@ -768,14 +1054,66 @@ impl UpdateRequest {
                 ))),
             }
         };
-        // 沙箱级别只能由人手改策略文件（design §2a）：任何形态的 sandbox 入参都拒绝，不出批准卡。
+        // 沙箱级别 off 只能由人直接设置（ADR 0011 第 4 节）：旧形态的 sandbox 入参一律拒绝；
+        // `set_sandbox` 只接受 strict / permissive。拒绝都发生在批准卡之前。
         if args.get("sandbox").is_some() {
             return Err(UpdateError {
                 code: "policy_sandbox_not_settable",
-                message: "permissions_update 不能设置 sandbox：沙箱级别只能由用户手动编辑 .lumir/permissions.json 修改"
+                message: "permissions_update 没有 sandbox 参数：切换沙箱级别用 set_sandbox（strict / permissive）；关闭沙箱只能由用户在界面上直接操作"
                     .to_string(),
             });
         }
+        let set_sandbox = match args.get("set_sandbox") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(text)) => match SandboxMode::parse(text) {
+                Some(SandboxMode::Off) => {
+                    return Err(UpdateError {
+                        code: "policy_sandbox_not_settable",
+                        message: "set_sandbox 不接受 off：关闭沙箱只能由用户在界面上直接操作，或手改 .lumir/permissions.json"
+                            .to_string(),
+                    })
+                }
+                Some(mode) => Some(mode),
+                None => {
+                    return Err(UpdateError::invalid(format!(
+                        "set_sandbox 取值 {text} 非法（只接受 strict / permissive）"
+                    )))
+                }
+            },
+            Some(_) => {
+                return Err(UpdateError::invalid(
+                    "set_sandbox 必须是字符串（strict / permissive）",
+                ))
+            }
+        };
+        let set_tier = match args.get("set_tier") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(text)) => match Tier::parse(text) {
+                Some(tier) => Some(tier),
+                None => {
+                    return Err(UpdateError::invalid(format!(
+                        "set_tier 取值 {text} 非法（只接受 review / ask / full）"
+                    )))
+                }
+            },
+            Some(_) => {
+                return Err(UpdateError::invalid(
+                    "set_tier 必须是字符串（review / ask / full）",
+                ))
+            }
+        };
+        let add_command = match args.get("add_command") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(serde_json::Value::Array(items)) => items
+                .iter()
+                .map(parse_update_command)
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => {
+                return Err(UpdateError::invalid(
+                    "add_command 必须是 {pattern, decision} 对象数组",
+                ))
+            }
+        };
         let reason = match args.get("reason") {
             Some(serde_json::Value::String(text)) => text.trim().to_string(),
             _ => String::new(),
@@ -785,12 +1123,55 @@ impl UpdateRequest {
             remove_deny: list("remove_deny")?,
             add_grant: grants("add_grant")?,
             remove_grant: grants("remove_grant")?,
+            set_tier,
+            set_sandbox,
+            add_command,
+            remove_command: list("remove_command")?,
             reason,
         })
     }
 }
 
-/// 解析 `add_grant` / `remove_grant` 的一项：只认 `path` 与 `access`，`access` 本版本只接受 `read`。
+/// 解析 `add_command` 的一项：只认 `pattern` 与 `decision`。
+fn parse_update_command(item: &serde_json::Value) -> Result<CommandRule, UpdateError> {
+    let Some(object) = item.as_object() else {
+        return Err(UpdateError::invalid(
+            "add_command 的每一项必须是 {pattern, decision} 对象",
+        ));
+    };
+    if let Some(unknown) = object
+        .keys()
+        .find(|k| !matches!(k.as_str(), "pattern" | "decision"))
+    {
+        return Err(UpdateError::invalid(format!(
+            "add_command 的项含未知字段 {unknown}（只有 pattern 与 decision）"
+        )));
+    }
+    let Some(pattern) = object.get("pattern").and_then(|v| v.as_str()) else {
+        return Err(UpdateError::invalid("add_command 的项缺少字符串 pattern"));
+    };
+    validate_command_pattern(pattern).map_err(|reason| {
+        UpdateError::invalid(format!("add_command 的模式 {pattern} 非法：{reason}"))
+    })?;
+    let decision = match object.get("decision").and_then(|v| v.as_str()) {
+        Some(text) => CommandDecision::parse(text).ok_or_else(|| {
+            UpdateError::invalid(format!(
+                "add_command 的 decision {text} 非法（只接受 forbid / review / allow）"
+            ))
+        })?,
+        None => {
+            return Err(UpdateError::invalid(
+                "add_command 的项缺少 decision（forbid / review / allow）",
+            ))
+        }
+    };
+    Ok(CommandRule {
+        pattern: pattern.to_string(),
+        decision,
+    })
+}
+
+/// 解析 `add_grant` / `remove_grant` 的一项：只认 `path` 与 `access`，`access` 取 `read` / `write`。
 fn parse_update_grant(key: &str, item: &serde_json::Value) -> Result<Grant, UpdateError> {
     let Some(object) = item.as_object() else {
         return Err(UpdateError::invalid(format!(
@@ -815,11 +1196,15 @@ fn parse_update_grant(key: &str, item: &serde_json::Value) -> Result<Grant, Upda
             path: path.to_string(),
             access: GrantAccess::Read,
         }),
+        Some("write") => Ok(Grant {
+            path: path.to_string(),
+            access: GrantAccess::Write,
+        }),
         Some(other) => Err(UpdateError::invalid(format!(
-            "{key} 的 access {other} 非法（本版本只接受 read）"
+            "{key} 的 access {other} 非法（只接受 read / write）"
         ))),
         None => Err(UpdateError::invalid(format!(
-            "{key} 的项缺少 access（read）"
+            "{key} 的项缺少 access（read / write）"
         ))),
     }
 }
@@ -833,6 +1218,12 @@ pub struct UpdatePlan {
     pub remove: Vec<String>,
     pub add_grant: Vec<Grant>,
     pub remove_grant: Vec<Grant>,
+    /// 档位 / 沙箱级别切换的「前 → 后」（都是生效值，缺省已折算）；未切换为 `None`。
+    pub tier_change: Option<(Tier, Tier)>,
+    pub sandbox_change: Option<(SandboxMode, SandboxMode)>,
+    pub add_command: Vec<CommandRule>,
+    /// 被移除的命令规则（取现行文件里的原规则，批准卡显示其 decision）。
+    pub remove_command: Vec<CommandRule>,
 }
 
 /// 校验并计划（不落盘）：至少一项非空、`reason` 必填、模式合法、`remove_deny` 里的条目必须在
@@ -847,9 +1238,13 @@ pub fn plan_update(current: &Policy, request: &UpdateRequest) -> Result<UpdatePl
         && request.remove_deny.is_empty()
         && request.add_grant.is_empty()
         && request.remove_grant.is_empty()
+        && request.set_tier.is_none()
+        && request.set_sandbox.is_none()
+        && request.add_command.is_empty()
+        && request.remove_command.is_empty()
     {
         return Err(UpdateError::invalid(
-            "add_deny / remove_deny / add_grant / remove_grant 至少要有一项非空",
+            "add_deny / remove_deny / add_grant / remove_grant / set_tier / set_sandbox / add_command / remove_command 至少要有一项非空",
         ));
     }
     for pattern in request.add_deny.iter().chain(request.remove_deny.iter()) {
@@ -941,9 +1336,93 @@ pub fn plan_update(current: &Policy, request: &UpdateRequest) -> Result<UpdatePl
         .cloned()
         .collect();
     grants.extend(request.add_grant.iter().cloned());
-    let after = current
+    let mut after = current
         .with_lists(deny, grants)
         .map_err(|e| UpdateError::invalid(e.message))?;
+    // 档位与沙箱级别：切到当前生效值属于空操作，直接指出（不出批准卡）。
+    let tier_change = match request.set_tier {
+        Some(tier) if tier == current.tier() => {
+            return Err(UpdateError::invalid(format!(
+                "set_tier：当前档位已经是 {}",
+                tier.as_str()
+            )))
+        }
+        Some(tier) => {
+            after.tier = Some(tier);
+            Some((current.tier(), tier))
+        }
+        None => None,
+    };
+    let sandbox_change = match request.set_sandbox {
+        Some(mode) if mode == current.sandbox_mode() => {
+            return Err(UpdateError::invalid(format!(
+                "set_sandbox：当前沙箱级别已经是 {}",
+                mode.as_str()
+            )))
+        }
+        Some(mode) => {
+            after.sandbox = Some(mode);
+            Some((current.sandbox_mode(), mode))
+        }
+        None => None,
+    };
+    // 命令规则：按模式原文判重 / 判存在（同一模式的结论要改就先移除再新增，分两次调用）。
+    let mut removed_rules = Vec::new();
+    for pattern in &request.remove_command {
+        match current
+            .commands
+            .iter()
+            .find(|rule| &rule.pattern == pattern)
+        {
+            Some(rule) => removed_rules.push(rule.clone()),
+            None => {
+                return Err(UpdateError::invalid(format!(
+                    "remove_command 里的 {pattern} 不在现行 commands 列表中（现行：{}）",
+                    if current.commands.is_empty() {
+                        "空".to_string()
+                    } else {
+                        current
+                            .commands
+                            .iter()
+                            .map(|rule| rule.pattern.as_str())
+                            .collect::<Vec<_>>()
+                            .join("、")
+                    }
+                )))
+            }
+        }
+    }
+    for (index, rule) in request.add_command.iter().enumerate() {
+        if request.remove_command.contains(&rule.pattern) {
+            return Err(UpdateError::invalid(format!(
+                "{} 同时出现在 add_command 与 remove_command 里",
+                rule.pattern
+            )));
+        }
+        if current.commands.iter().any(|r| r.pattern == rule.pattern) {
+            return Err(UpdateError::invalid(format!(
+                "add_command 里的 {} 已在 commands 列表中",
+                rule.pattern
+            )));
+        }
+        if request.add_command[..index]
+            .iter()
+            .any(|r| r.pattern == rule.pattern)
+        {
+            return Err(UpdateError::invalid(format!(
+                "add_command 里的 {} 重复出现",
+                rule.pattern
+            )));
+        }
+    }
+    let mut commands: Vec<CommandRule> = current
+        .commands
+        .iter()
+        .filter(|rule| !request.remove_command.contains(&rule.pattern))
+        .cloned()
+        .collect();
+    commands.extend(request.add_command.iter().cloned());
+    after.commands = commands;
     Ok(UpdatePlan {
         before: current.clone(),
         after,
@@ -951,7 +1430,29 @@ pub fn plan_update(current: &Policy, request: &UpdateRequest) -> Result<UpdatePl
         remove: request.remove_deny.clone(),
         add_grant: request.add_grant.clone(),
         remove_grant: request.remove_grant.clone(),
+        tier_change,
+        sandbox_change,
+        add_command: request.add_command.clone(),
+        remove_command: removed_rules,
     })
+}
+
+/// 用户本人在控件上的切换（design §2）：由 Lumir 进程直接写策略文件，不出批准卡。文件不存在时新建
+/// （只带用到的字段）；文件非法时拒绝（不覆盖人手写坏的内容）。其余字段原样保留。
+/// `sandbox` 可取 `off`（只有人能设置；`permissions_update` 通道不接受）。
+pub fn write_user_setting(
+    root: &Path,
+    tier: Option<Tier>,
+    sandbox: Option<SandboxMode>,
+) -> Result<(), WriteError> {
+    let (mut current, revision) = snapshot(root).map_err(|e| WriteError::Failed(e.to_string()))?;
+    if let Some(tier) = tier {
+        current.tier = Some(tier);
+    }
+    if let Some(mode) = sandbox {
+        current.sandbox = Some(mode);
+    }
+    write_atomic(root, &revision, &current)
 }
 
 /// 单进程内串行化策略文件写入（读—改—写窗口的进程内部分；跨进程靠指纹复读）。
@@ -1098,7 +1599,41 @@ mod tests {
             ("[]", "顶层必须是对象"),
             ("\"x\"", "顶层必须是对象"),
             (r#"{"deyn": []}"#, "未知字段 deyn"),
-            (r#"{"deny": [], "tier": "x"}"#, "未知字段 tier"),
+            (r#"{"deny": [], "tier": "x"}"#, "tier 取值 x 非法"),
+            (r#"{"tier": 1}"#, "tier 必须是字符串"),
+            (r#"{"tier": "Review"}"#, "tier 取值 Review 非法"),
+            (r#"{"commands": {}}"#, "commands 必须是对象数组"),
+            (r#"{"commands": ["git push"]}"#, "commands[0] 不是对象"),
+            (
+                r#"{"commands": [{"pattern": "git push *"}]}"#,
+                "decision 必须是字符串",
+            ),
+            (
+                r#"{"commands": [{"pattern": "git push *", "decision": "ask"}]}"#,
+                "decision 取值 ask 非法",
+            ),
+            (
+                r#"{"commands": [{"pattern": "", "decision": "review"}]}"#,
+                "pattern 为空",
+            ),
+            (
+                r#"{"commands": [{"pattern": "a\nb", "decision": "review"}]}"#,
+                "不能含换行",
+            ),
+            (
+                r#"{"commands": [{"pattern": "x", "decision": "review", "why": 1}]}"#,
+                "未知字段 why",
+            ),
+            (r#"{"review_guidance": []}"#, "review_guidance 必须是对象"),
+            (r#"{"review_guidance": {"warn": []}}"#, "未知字段 warn"),
+            (
+                r#"{"review_guidance": {"allow": "x"}}"#,
+                "allow 必须是字符串数组",
+            ),
+            (
+                r#"{"review_guidance": {"block": [1]}}"#,
+                "block[0] 不是字符串",
+            ),
             (r#"{"deny": "finance/"}"#, "deny 必须是字符串数组"),
             (r#"{"deny": {"a": 1}}"#, "deny 必须是字符串数组"),
             (r#"{"deny": [1]}"#, "deny[0] 不是字符串"),
@@ -1365,13 +1900,17 @@ mod tests {
         assert_eq!(policy.grants()[0].path, "/opt/x");
         // 写回不丢字段，且再解析一致。
         assert_eq!(Policy::parse(&policy.render()).unwrap(), policy);
-        // 缺省 = permissive；没写 sandbox 时写回也不凭空加。
+        // 缺省 = strict（第 3 环起）、档位缺省 = review；没写 sandbox / tier 时写回也不凭空加。
         let plain = Policy::parse("{}").unwrap();
-        assert_eq!(plain.sandbox_mode(), SandboxMode::Permissive);
+        assert_eq!(plain.sandbox_mode(), SandboxMode::Strict);
+        assert_eq!(plain.tier(), Tier::Review);
         assert_eq!(plain.render(), "{\n  \"deny\": []\n}\n");
-        // 显式 permissive 也保留。
+        // 显式 permissive / strict 都保留。
         let explicit = Policy::parse(r#"{"sandbox": "permissive"}"#).unwrap();
+        assert_eq!(explicit.sandbox_mode(), SandboxMode::Permissive);
         assert!(explicit.render().contains("\"sandbox\": \"permissive\""));
+        let strict = Policy::parse(r#"{"sandbox": "strict"}"#).unwrap();
+        assert!(strict.render().contains("\"sandbox\": \"strict\""));
         // 第 1 环形态逐字节不变（只有 deny 的文件）。
         assert_eq!(
             policy_of(&["a/"]).render(),
@@ -1386,15 +1925,15 @@ mod tests {
     #[test]
     fn invalid_sandbox_and_grants_are_fail_closed() {
         let cases: &[(&str, &str)] = &[
-            (r#"{"sandbox": "strict"}"#, "sandbox 取值 strict 非法"),
+            (r#"{"sandbox": "Strict"}"#, "sandbox 取值 Strict 非法"),
             (r#"{"sandbox": "OFF"}"#, "sandbox 取值 OFF 非法"),
             (r#"{"sandbox": true}"#, "sandbox 必须是字符串"),
             (r#"{"grants": "/x"}"#, "grants 必须是对象数组"),
             (r#"{"grants": ["/x"]}"#, "grants[0] 不是对象"),
             (r#"{"grants": [{"path": "/x"}]}"#, "access 必须是字符串"),
             (
-                r#"{"grants": [{"path": "/x", "access": "write"}]}"#,
-                "access 取值 write 非法",
+                r#"{"grants": [{"path": "/x", "access": "rw"}]}"#,
+                "access 取值 rw 非法",
             ),
             (
                 r#"{"grants": [{"path": "rel", "access": "read"}]}"#,
@@ -1419,6 +1958,173 @@ mod tests {
             let err = Policy::parse(text).expect_err(text);
             assert!(err.message.contains(needle), "{text}: {err}");
         }
+    }
+
+    #[test]
+    fn tier_commands_guidance_and_write_grants_parse_and_round_trip() {
+        let text = r#"{
+          "deny": ["a/"],
+          "tier": "ask",
+          "sandbox": "strict",
+          "grants": [{"path": "/w", "access": "write"}, {"path": "/r", "access": "read"}],
+          "commands": [
+            {"pattern": "git push *", "decision": "allow"},
+            {"pattern": "npm run deploy*", "decision": "forbid"},
+            {"pattern": "warehouse-cli write *", "decision": "review"}
+          ],
+          "review_guidance": {"allow": ["可以读 ~/code"], "block": ["不要碰生产库"]}
+        }"#;
+        let policy = Policy::parse(text).expect("合法");
+        assert_eq!(policy.tier(), Tier::Ask);
+        assert_eq!(policy.sandbox_mode(), SandboxMode::Strict);
+        assert_eq!(policy.grants()[0].access, GrantAccess::Write);
+        assert_eq!(policy.grants()[1].access, GrantAccess::Read);
+        assert_eq!(policy.commands().len(), 3);
+        assert_eq!(policy.commands()[1].decision, CommandDecision::Forbid);
+        assert_eq!(
+            policy.review_guidance(),
+            ReviewGuidance {
+                allow: vec!["可以读 ~/code".into()],
+                block: vec!["不要碰生产库".into()]
+            }
+        );
+        // 写回不丢任何字段，且再解析一致。
+        let rendered = policy.render();
+        assert_eq!(Policy::parse(&rendered).unwrap(), policy);
+        assert!(rendered.contains("\"access\": \"write\""), "{rendered}");
+    }
+
+    #[test]
+    fn plan_update_switches_tier_and_sandbox_and_edits_commands() {
+        let current = Policy::parse(
+            r#"{"tier": "ask", "commands": [{"pattern": "git push *", "decision": "allow"}]}"#,
+        )
+        .unwrap();
+        let rule = |p: &str, d: CommandDecision| CommandRule {
+            pattern: p.to_string(),
+            decision: d,
+        };
+        let request = UpdateRequest {
+            set_tier: Some(Tier::Full),
+            set_sandbox: Some(SandboxMode::Permissive),
+            add_command: vec![rule("wh write *", CommandDecision::Review)],
+            remove_command: vec!["git push *".to_string()],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        let plan = plan_update(&current, &request).expect("合法");
+        assert_eq!(plan.tier_change, Some((Tier::Ask, Tier::Full)));
+        assert_eq!(
+            plan.sandbox_change,
+            Some((SandboxMode::Strict, SandboxMode::Permissive))
+        );
+        assert_eq!(plan.after.tier(), Tier::Full);
+        assert_eq!(plan.after.sandbox_mode(), SandboxMode::Permissive);
+        assert_eq!(
+            plan.after.commands(),
+            &[rule("wh write *", CommandDecision::Review)]
+        );
+        assert_eq!(
+            plan.remove_command,
+            vec![rule("git push *", CommandDecision::Allow)],
+            "批准卡要显示被移除规则原来的 decision"
+        );
+        // 空操作与冲突一律拒绝（不出批准卡）。
+        let noop_tier = UpdateRequest {
+            set_tier: Some(Tier::Ask),
+            reason: "r".into(),
+            ..Default::default()
+        };
+        assert!(plan_update(&current, &noop_tier)
+            .unwrap_err()
+            .message
+            .contains("已经是 ask"));
+        let noop_sandbox = UpdateRequest {
+            set_sandbox: Some(SandboxMode::Strict),
+            reason: "r".into(),
+            ..Default::default()
+        };
+        assert!(
+            plan_update(&current, &noop_sandbox).is_err(),
+            "缺省已是 strict"
+        );
+        for request in [
+            UpdateRequest {
+                remove_command: vec!["nope *".into()],
+                reason: "r".into(),
+                ..Default::default()
+            },
+            UpdateRequest {
+                add_command: vec![rule("git push *", CommandDecision::Review)],
+                reason: "r".into(),
+                ..Default::default()
+            },
+            UpdateRequest {
+                add_command: vec![
+                    rule("x *", CommandDecision::Review),
+                    rule("x *", CommandDecision::Forbid),
+                ],
+                reason: "r".into(),
+                ..Default::default()
+            },
+        ] {
+            assert!(plan_update(&current, &request).is_err(), "{request:?}");
+        }
+    }
+
+    /// 只改 deny / grants 的变更不得丢掉 tier / commands / review_guidance / sandbox（`with_lists` 的保留面）。
+    #[test]
+    fn plan_update_on_deny_only_keeps_tier_commands_guidance_and_sandbox() {
+        let current = Policy::parse(
+            r#"{"tier": "ask", "sandbox": "permissive",
+                "commands": [{"pattern": "git push *", "decision": "allow"}],
+                "review_guidance": {"allow": ["a"], "block": ["b"]}}"#,
+        )
+        .unwrap();
+        let request = UpdateRequest {
+            add_deny: vec!["finance/".to_string()],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        let after = plan_update(&current, &request).unwrap().after;
+        assert_eq!(after.deny(), ["finance/"]);
+        assert_eq!(after.tier(), Tier::Ask);
+        assert_eq!(after.sandbox_mode(), SandboxMode::Permissive);
+        assert_eq!(after.commands(), current.commands());
+        assert_eq!(after.review_guidance(), current.review_guidance());
+        assert_eq!(
+            Policy::parse(&after.render()).unwrap(),
+            after,
+            "落盘往返一致"
+        );
+    }
+
+    #[test]
+    fn write_user_setting_creates_updates_and_refuses_invalid_files() {
+        let root = vault("user-setting");
+        // 文件不存在：新建，只带用到的字段。
+        write_user_setting(&root, Some(Tier::Ask), None).unwrap();
+        let created = Policy::load(&root).unwrap();
+        assert_eq!(created.tier(), Tier::Ask);
+        assert_eq!(created.sandbox_mode(), SandboxMode::Strict, "没动沙箱级别");
+        // 沙箱 off 只能经这条用户通道设置；其余字段原样保留。
+        set(
+            &root,
+            r#"{"deny": ["f/"], "commands": [{"pattern": "x", "decision": "review"}]}"#,
+        );
+        write_user_setting(&root, None, Some(SandboxMode::Off)).unwrap();
+        let updated = Policy::load(&root).unwrap();
+        assert_eq!(updated.sandbox_mode(), SandboxMode::Off);
+        assert_eq!(updated.deny(), ["f/"]);
+        assert_eq!(updated.commands().len(), 1);
+        // 非法文件：拒绝覆盖，内容原样。
+        set(&root, r#"{"deyn": []}"#);
+        assert!(write_user_setting(&root, Some(Tier::Full), None).is_err());
+        assert_eq!(
+            std::fs::read_to_string(policy_path(&root)).unwrap(),
+            r#"{"deyn": []}"#
+        );
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

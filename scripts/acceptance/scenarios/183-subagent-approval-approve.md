@@ -12,7 +12,9 @@ config:
     web_access:
       enabled: false
     fixture: "$fixtures/harness-subagent-approve.json"
-    permission_mode: read_only
+# 越界动作 vault_delete 在 ask 档直接进人的批准卡（子运行的批准透传到父会话）；原 read_only 档随旧三档退役。
+policy:
+  tier: ask
 steps:
   - name: 写入子代理定义 .lumir/agents/scriber.md
     do: vaultWrite
@@ -89,7 +91,7 @@ steps:
 
 # 183 —— 8.3 批准透传（采纳）
 
-子代理声明 `vault_delete`；`read_only` 档下一切写逐个问。批准卡渲染在**任务面板该 run 的
+子代理声明 `vault_delete`；`ask` 档下越界动作逐个问。批准卡渲染在**任务面板该 run 的
 行内**并点名发起者（design §19.2），采纳后子运行继续、文件真被删除。
 
 判据三处独立：界面（卡与点名）、盘（文件不存在）、留存（approval sidecar + 终态）。
