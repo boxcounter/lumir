@@ -11,29 +11,34 @@
 
 ## 1. 合同
 
-- [ ] 1.1 `docs/specs/lists.md`：删「裸 marker 行条款」B1–B4 及其证伪方式；「真空列表无空格空项的活动呈现」移入新节（显露）；新增「非结构行」一节（F1–F3、§3.3 已知边界、转换时刻）；L5 / L6 / L7 / L8 / L10 删去裸行句子；文件头状态行补本 change。
-- [ ] 1.2 `docs/specs/editor-caret.md` C6 与纯判定表、`docs/specs/replace-widget-contracts.md`（删 `list-marker-bare` 行，`list-marker-first` 的例外指针改到新节）。
-- [ ] 1.3 `rg` 清扫旧表述（REVIEW.md「设定类现状断言只读了一句话」条）：`裸 marker`、`裸行`、`bareListMarkerLine`、`M461` 在 `src/`、`docs/specs/`、`tests/`、`scripts/acceptance/` 的残留逐处改准或删去；归档目录不动。
+- [x] 1.1 `docs/specs/lists.md`：删「裸 marker 行条款」B1–B4 及其证伪方式；「真空列表无空格空项的活动呈现」移入新节（显露）；新增「非结构行」一节（F1–F3、§3.3 已知边界、转换时刻）；L5 / L6 / L7 / L8 / L10 删去裸行句子；文件头状态行补本 change。
+- [x] 1.2 `docs/specs/editor-caret.md` C6 与纯判定表、`docs/specs/replace-widget-contracts.md`（删 `list-marker-bare` 行，`list-marker-first` 的例外指针改到新节）。
+- [x] 1.3 `rg` 清扫旧表述（REVIEW.md「设定类现状断言只读了一句话」条）：`裸 marker`、`裸行`、`bareListMarkerLine`、`M461` 在 `src/`、`docs/specs/`、`tests/`、`scripts/acceptance/` 的残留逐处改准或删去；归档目录不动。
 
 ## 2. 实现
 
-- [ ] 2.1 `src/preview/lists.ts`：删 `bareListMarkerLine`、`bareMarkerBlockDegraded`、`markerLineText`、`paragraphAt`（若无其他消费者）、`listLineRender` 的裸行分支、`ListLayout.build()` 的 `render.bare` 分支与 `cm-lp-bare` 行类、`readTarget` 的 `bare` 取值；`ListLineRender.bare` 字段删去；`BARE_MARKER_RE` 改名并改注释。
-- [ ] 2.2 `src/enter-indent.ts`：删 `enterBareMarkerLine`、`backspaceBareMarkerLine` 与分派链里的裸行一环，改文件头口径第 0 条与尾部 M461 一节。
-- [ ] 2.3 `src/editor.ts`：删 markupKeymap 的 `Backspace` 条目与 import；改第 984 行 L6 范围注释。`src/keys.ts` 第 98 行注释同步。
-- [ ] 2.4 核对 `markerTextAt` 的保留消费者（重编号缩进同步、setext 隔离、`listContentStartAt` 的 setext 分支、`targetExpectsList`）都只在树已认定的结构内部使用，结论写进 `lists.ts` 注释（design §1）。
+- [x] 2.1 `src/preview/lists.ts`：删 `bareListMarkerLine`、`bareMarkerBlockDegraded`、`markerLineText`、`paragraphAt`（若无其他消费者）、`listLineRender` 的裸行分支、`ListLayout.build()` 的 `render.bare` 分支与 `cm-lp-bare` 行类、`readTarget` 的 `bare` 取值；`ListLineRender.bare` 字段删去；`BARE_MARKER_RE` 改名并改注释。
+- [x] 2.2 `src/enter-indent.ts`：删 `enterBareMarkerLine`、`backspaceBareMarkerLine` 与分派链里的裸行一环，改文件头口径第 0 条与尾部 M461 一节。
+- [x] 2.3 `src/editor.ts`：删 markupKeymap 的 `Backspace` 条目与 import；改第 984 行 L6 范围注释。`src/keys.ts` 第 98 行注释同步。
+- [x] 2.4 核对 `markerTextAt` 的保留消费者（重编号缩进同步、setext 隔离、`listContentStartAt` 的 setext 分支、`targetExpectsList`）都只在树已认定的结构内部使用，结论写进 `lists.ts` 注释（design §1）。
 
 ## 3. 测试与反向必红
 
-- [ ] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 F1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
-- [ ] 3.2 守门 chromium 层（design §5.2）：新 `tests/visual/scenes/reveal-only-guard.spec.ts`，全部构造 × 每个光标位置，断言一 / 二；独立模型用 `@lezer/markdown` + GFM 在测试进程里解析。
-- [ ] 3.3 转换时刻：chromium CDP 真引擎组合用例（`para\n1. `、`- a\n  1. `、`para\n+ ` 上组合 `s` → 删空 → 提交「是」），断言组合期 marker 数 0、提交后 1、删回空项后 0，一次撤销复原；普通键入首字的同拍转换另判一次。
-- [ ] 3.4 改写钉住旧行为的断言（design §6 清单）：`bare-marker-block`、`list-marker-separator-dec05`、`ordered-list-auto-mode`、`list-content-start`、`list-lazy-continuation`、`list-marker-width`、`editing-oracle-model` / `editing-oracle`（单测）；`list-semantics-dec05`、`lists`（M461 用例）、`editing-oracle`（裸 marker Backspace、IME 裸 marker 格）、`markdown-editing-stability`（裸 marker 行盒格）、`quote-list-geometry`（容器内裸候选格）（视觉）。每处写明对应的新条款；覆盖面只改期望、不删形态。
-- [ ] 3.5 反向必红：恢复裸 marker 编辑态（渲染分支 + 两个命令）⇒ 3.1 的 G1 / G2 / G3 / F1 与 3.2 的断言一 / 二各自变红；「未闭合 `**` 也加粗」变异 ⇒ 3.2 断言一红；视觉变异走 `scripts/visual/mutation-check.sh`。红 / 绿两次读数进证据目录。
+- [x] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 F1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
+  - 落地 `tests/unit/reveal-only-guard.test.ts`（取代 `bare-marker-block.test.ts` 与起草期复现单测）：分布 3,600+ 行 × 每个光标位；G1–G3 / I1 / F1 + 定向终态 / 撤销 / 真列表不变 / `>\t` / 多行段落。全量单测 `pass 2821 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/unit-all-r1.log`）。
+- [x] 3.2 守门 chromium 层（design §5.2）：新 `tests/visual/scenes/reveal-only-guard.spec.ts`，全部构造 × 每个光标位置，断言一 / 二；独立模型用 `@lezer/markdown` + GFM 在测试进程里解析。
+  - 落地 `tests/visual/scenes/reveal-only-guard.spec.ts`（38 个文档 × 每个光标位，读法自检：隐藏字符 / marker / 加粗 / 结构行类累计量均 > 0）：chromium PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/visual-guard-green-r1.log`）。
+- [x] 3.3 转换时刻：chromium CDP 真引擎组合用例（`para\n1. `、`- a\n  1. `、`para\n+ ` 上组合 `s` → 删空 → 提交「是」），断言组合期 marker 数 0、提交后 1、删回空项后 0，一次撤销复原；普通键入首字的同拍转换另判一次。
+  - `list-semantics-dec05.spec.ts`：「转换时刻（S4）」键入同拍 + CDP 组合期 marker 0 / 提交后 1 / 一次撤销回 0（`para\n1. `、`para\n+ `、`- a\n  1. `），PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/visual-affected-r2.log`、`r4.log`）。
+- [x] 3.4 改写钉住旧行为的断言（design §6 清单）：`bare-marker-block`、`list-marker-separator-dec05`、`ordered-list-auto-mode`、`list-content-start`、`list-lazy-continuation`、`list-marker-width`、`editing-oracle-model` / `editing-oracle`（单测）；`list-semantics-dec05`、`lists`（M461 用例）、`editing-oracle`（裸 marker Backspace、IME 裸 marker 格）、`markdown-editing-stability`（裸 marker 行盒格）、`quote-list-geometry`（容器内裸候选格）（视觉）。每处写明对应的新条款；覆盖面只改期望、不删形态。
+  - 受影响 6 个 spec 两引擎复跑：`350 passed / 5 failed / 9 skipped`（r2：editing-oracle IME 作用面新格 fixture 错——`+ s` 会变成真列表，改 `2. `；stability 反向删除序列与 marker 期望按 S3 / S2 改；webkit 大文档 settle 62ms > 60ms 一次，复跑绿，归环境负载）→ 修后 `267 passed / 9 skipped`（r4，editing-oracle + stability）。前两类归**测试 oracle 缺陷**（期望按旧语义 / fixture 选错），不计产品 FAIL。
+- [x] 3.5 反向必红：恢复裸 marker 编辑态（渲染分支 + 两个命令）⇒ 3.1 的 G1 / G2 / G3 / F1 与 3.2 的断言一 / 二各自变红；「未闭合 `**` 也加粗」变异 ⇒ 3.2 断言一红；视觉变异走 `scripts/visual/mutation-check.sh`。红 / 绿两次读数进证据目录。
+  - 单元 R1（恢复 `9354b71b` 的 lists.ts + enter-indent.ts，测试链补回裸行 Backspace）：G1–G3 6243 处、I1 878 处、F1 2886 处、期望终态 / 撤销步 / `>\t` 三条均红；恢复后 `pass 9 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-R1-unit-*.log`）。chromium V1（恢复旧 lists.ts，`scripts/visual/mutation-check.sh` 主包哈希 DyvzPGMy → BGJbPjzi → DyvzPGMy）：守门 158 处违例（隐藏树外字符 / 非列表 marker / 签名随光标变）；V2（未闭合 `**` 行加 font-weight 700）：15 处「加粗但不在 StrongEmphasis」；恢复后绿（`visual-reverse-red-V1*.log`、`V2-detail.log`）。
 
 ## 4. 真机验收
 
 - [ ] 4.1 输入法探针先行（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）：真机 + 系统拼音，在 `para\n1. `、`- a\n  1. ` 上组合「苹果」→ 删空 → 提交，`editorWitness` 记事务序，`layoutProbe` 记组合中 / 提交后的 marker 在场性；把真实顺序写回 design §4 并标明记录到的与推断的。需 Alex 人工操作输入法时由编排方协调时段。
-- [ ] 4.2 改写真机场景 `153-ordered-list-auto-mode` 为改后语义（段落后 `1. ` 原样显示、Enter 换行、Backspace 删一个字符、首字后成为列表、精确落盘字节与一次撤销）；`node scripts/acceptance/coverage.mjs` 重生成、`node scripts/acceptance/run.mjs --check` 通过。
+- [x] 4.2 改写真机场景 `153-ordered-list-auto-mode` 为改后语义（段落后 `1. ` 原样显示、Enter 换行、Backspace 删一个字符、首字后成为列表、精确落盘字节与一次撤销）；`node scripts/acceptance/coverage.mjs` 重生成、`node scripts/acceptance/run.mjs --check` 通过。
 - [ ] 4.3 跑 4.2 场景（实现构建 PASS；修订前构建跑一次作反向必红）。真机纪律：先查锁与在场实例，属他人就等；安装版只用 `--pause-installed`。
 - [ ] 4.4 回扫：`100`、`120`、`120w`、`153`、`255`、`260`、`271`、`272`、`894`、`895`，按改后语义核对期望，改过的写明原因，全部重跑取 PASS。
 

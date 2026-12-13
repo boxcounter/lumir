@@ -111,7 +111,7 @@ function modelListShape(tree: Tree, doc: TextType, line: Line): { first: boolean
 }
 
 /** 模型算出的活动行呈现：text（不是 marker 行）/ raw（marker 原文）/ true-raw（真列表
- *  无空格真空项的原文例外）/ candidate（裸候选）/ list（真列表 marker 渲染）。 */
+ *  无空格真空项的原文例外）/ list（真列表 marker 渲染）。段落后的 marker 形文本（有无分隔空白）都是 raw。 */
 type ModelPresentation =
   | { readonly kind: "text" }
   | { readonly kind: "continuation"; readonly hidden: { from: number; to: number } | null; readonly indent: { from: number; to: number } | null }

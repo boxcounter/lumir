@@ -74,7 +74,7 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 ### 3.3 已知例外：上游的「是否缩进不足」启发式
 
-上游 `insertNewlineContinueMarkupCommand`（`@codemirror/lang-markdown` 6.5.2，`dist/index.cjs` 第 267 行）判断续行是否缩进不足时，用 `/^[\s\d.)\-+*>]*/` 量行首长度——把 marker 形字符也算作前缀。于是列表项里 0 ≤ c < W 的非结构行（`- a\n 2. x`、lazy 的 `- a\n2. x`）按 Enter 得到带项内容列缩进的新行，而同位置的普通字母得到无缩进的新行。两种新行都留在同一项的段落里（结构相同），差别只在新行的行首空白。
+上游 `insertNewlineContinueMarkupCommand`（`@codemirror/lang-markdown` 6.5.2，`dist/index.cjs` 第 267 行）判断续行是否缩进不足时，用 `/^[\s\d.)\-+*>]*/` 量行首长度——把 marker 形字符也算作前缀。于是列表项里 0 ≤ c < W 的非结构行（`- a\n 2. x`、lazy 的 `- a\n2. x`；W 按上游口径，任务项含 `[ ] `，即 6；引用内 `> - a\n> 2. x` 同理）按 Enter 得到带项内容列前缀的新行（引用内是 `>   `），而同位置的普通字母得到无前缀的新行。两种新行都留在同一项的段落里（结构相同），差别只在新行的行首前缀。实现期守门单测 F1 实测：这一格在 3,600+ 行分布里覆盖顶层、任务项与引用三种形态。
 
 处置（编排方 2026-12-13 代裁）：沿用上游，不修；登记 `docs/specs/lists.md` 已知边界；F1 的属性测试对这一格只断言「新行属于同一列表项段落」。理由：分派类别与结构判定都来自语法树，差异只是上游命令写出的新行缩进；修它要在 Lumir 侧复写上游续行的上下文计算或对掩码文档重跑上游命令，代价与风险大于收益。F1 的属性测试对这一格只断言「新行属于同一列表项段落」，在 lists.md 已知边界登记。
 
@@ -92,6 +92,7 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 - **输入法组合**：`ListLayout.update()` 在 `view.compositionStarted` 为真时整体跳过 `build()`（`src/preview/lists.ts` 第 1159 行），组合结束后由 compositionend 恢复链按当前树重建（L6「组合期装饰稳定」）。因此 `para\n1. ` 上用拼音敲「苹果」，组合期间该行保持字面 `1. p…`，**提交候选时**才变成列表。这是由代码路径推出的结论（推断）；同一机制在 chromium 下已有 CDP 真引擎用例佐证：段落后 `- ` 在组合 `s` 期间 marker 数恒 0、提交「是」后为 1（`tests/visual/scenes/editing-oracle.spec.ts`「IME 组合期间冻结列表装饰，提交后再刷新」，现行门禁内）。本 change 对新形态补 chromium CDP 用例，并按 REVIEW.md「输入法（IME）相关设计从合成事件出发」条在真机 + 系统拼音上跑一次带 `editorWitness` 事务序记录的探针，把真实顺序写回本节，标明哪些是记录到的。
 - 组合中途取消（Esc）回到 `1. `：没有发生过结构变化，无需恢复。
 - 组合起点前再按 Backspace（marked text 已空）：该位置不是列表内容起点，走原生 / 普通文本路径，删的是 `1. ` 里那个看得见的空格（与 §3 的 Backspace 一致）。
+- 实现期读数（2026-12-13）：chromium CDP 真引擎组合在 `para\n1. `、`para\n+ `、`- a\n  1. ` 上组合 `s` 期间目标行 marker 数恒 0、`Input.insertText` 提交「是」后为 1、一次撤销回 0（`tests/visual/scenes/list-semantics-dec05.spec.ts`，PASS）。验收套件的合成序列驱动 `imeDrive` 在同形上 INVALID：插入首字后语法树从段落变成列表，CM 重绘该行，驱动手里的合成文本节点被换掉（合成事件不受 CM 的组合期 DOM 保护，不是产品判据）；因此 WKWebView 侧只能靠真机系统拼音人工探针（tasks 4.1）确认。
 
 ## 5. 守门测试（ADR 0012 第 7 条）
 

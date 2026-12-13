@@ -177,7 +177,7 @@ test("对照：上游列表续行 / 代码块 / 引用的缩进照旧（矩阵�
   await page.keyboard.press("Enter");
   await expect.poll(() => readDocument(page)).toBe("- a\n  text\n  ");
 
-  // `  * a` 是能打断段落的真列表项（first=true），走上游续行而非裸行分派。
+  // `  * a` 是能打断段落的真列表项（first=true），走上游续行。
   const realList = "alpha\n  * a";
   await openFile(page, "indent-real-list.md", realList);
   await cursorAfter(page, realList, "* a");
