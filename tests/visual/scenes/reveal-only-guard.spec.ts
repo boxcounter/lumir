@@ -96,10 +96,11 @@ function modelOf(doc: string): Model {
         if (/^\d{1,9}[.)]$/.test(text) && (to >= lineEnd(n) || !/[ \t]/.test(doc[to]))) revealLines.add(n);
       }
       if (name === "ListItem") {
-        // 引用里的项内段落行：容器前缀与缩进（lists.md 已知边界 1）。
+        // 引用里的项内段落行：只有容器前缀的语法字符（每层 `>` 与其后一个空格）可隐藏，其后空白可见
+        // （change show-quote-leading-whitespace-dec13；此前模型含 `>` 后的全部缩进）。
         for (let n = lineOf(from) + 1; n <= lineOf(Math.max(from, to - 1)); n += 1) {
           const text = doc.slice(starts[n], lineEnd(n));
-          const m = /^((?: {0,3}>[ \t]?)+[ \t]*)/.exec(text);
+          const m = /^((?: {0,3}> ?)+)/.exec(text);
           if (m) { addRange(hidden, starts[n], starts[n] + m[1].length); lineKinds[n].add("cm-lp-list"); }
         }
       }

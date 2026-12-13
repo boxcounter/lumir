@@ -97,7 +97,7 @@ test("嵌套：子项内的 lazy 行按顶层段落渲染，子项内的真续�
 });
 
 /** 容器前缀（引用 / 嵌套引用 / callout / 列表项内的引用）：修订前的 lazy / 真续行口径平移进容器（change
- *  fix-quote-nesting-layout-dec08；容器内不走 lists.md L1，见已知边界「容器内的列表续行」）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
+ *  fix-quote-nesting-layout-dec08；容器内的行首空白可见、按列带几何显示，change show-quote-leading-whitespace-dec13）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
 const CONTAINER_PREFIXES: ReadonlyArray<{ head: string; prefix: string }> = [
   { head: "", prefix: "> " },
   { head: "", prefix: ">" },
@@ -121,14 +121,14 @@ test("L1（容器内）：引用前缀之后无缩进的 lazy 行按容器段落
   }
 });
 
-test("容器内（lists.md 已知边界「容器内的列表续行」）：引用前缀之后带缩进的真续行仍按项内渲染（反向用例）", () => {
+test("容器内：引用前缀之后带缩进的真续行仍按项内渲染（反向用例；行首空白可见，change show-quote-leading-whitespace-dec13）", () => {
   for (const { head, prefix } of CONTAINER_PREFIXES) {
     for (const marker of MARKERS) {
       const indent = " ".repeat(marker.replace(/ \[ \]$/, "").length + 1);
       const doc = `${head}${prefix}${marker} alpha\n${prefix}${indent}x`;
       const info = atLine(doc, doc.split("\n").length);
       assert.ok(info.item !== null, `${JSON.stringify(doc)} 的末行应被解析进 ListItem`);
-      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：容器内带缩进的续行 MUST 保持项内渲染（已知边界「容器内的列表续行」）`);
+      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：容器内带缩进的续行 MUST 保持项内渲染`);
     }
   }
 });

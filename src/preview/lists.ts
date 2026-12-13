@@ -34,8 +34,9 @@ export interface ListLineInfo {
    *  非首行 + 容器前缀之后无源码缩进 + 解析进项内段落 = c = 0 的项内段落行：不装饰，落在容器
    *  内容左缘（合同 docs/specs/lists.md L1 的 X(0) = 0；与 Obsidian live preview 编辑层一致）。
    *  带缩进的非首行按容器分流（`listLineRender`）：顶层的项内段落行保留可见行首空白、按列映射
-   *  显示（L1，change show-list-leading-whitespace-dec12）；引用 / callout 里的仍隐藏容器前缀
-   *  与缩进、落在项正文列（已知边界「容器内的列表续行」，change fix-quote-nesting-layout-dec08）。 */
+   *  显示（L1，change show-list-leading-whitespace-dec12）；引用 / callout 里的只隐藏容器前缀的语法字符
+   *  （每层 `>` 与分隔空格），其后空白同样可见、按同一份 X(j) 从引用内容左缘起映射（change
+   *  show-quote-leading-whitespace-dec13）。 */
   readonly rendered: boolean;
 }
 
@@ -209,8 +210,8 @@ export interface ListLineRender {
    *  隐藏源码、创建 marker widget、施加悬挂缩进或提供原子导航；光标离开后回到真列表渲染。
    *  `info` 仍保留该行的解析归属，结构命令不因呈现 reveal 降格。 */
   readonly emptyMarkerReveal: boolean;
-  /** 被 replace 掉的源码区间（项首行的缩进 + marker + 尾随空白、引用内续行的容器前缀与缩进、
-   *  setext 候选的标记段）；null = 本行不隐藏源码。 */
+  /** 被 replace 掉的源码区间（项首行的缩进 + marker + 尾随空白、setext 候选的标记段；引用内只含前缀与空白、
+   *  切分不出正文的续行沿用旧的「容器前缀与缩进」）；null = 本行不隐藏源码。引用内项内段落行的语法字符段见 `prefix`。 */
   readonly hidden: { readonly from: number; readonly to: number } | null;
   /** 项内段落行的行首空白区间（合同 docs/specs/lists.md L1）：保留为可见、可编辑的文本，
    *  由 `ListLayout.build()` 按列映射调整显示宽度；没有隐藏区间，因此没有原子步（L5）、也不是
@@ -225,7 +226,7 @@ export interface ListLineRender {
 
 /** 项内段落行（合同 docs/specs/lists.md L1，change show-list-leading-whitespace-dec12）：非首行、
  *  不在引用 / callout 里（行首到内容之间没有 `>`，所属项的祖先链上没有 `Blockquote`）的项内段落
- *  行。引用里的同形行属已知边界「容器内的列表续行」，仍走隐藏路径。 */
+ *  行。引用里的同形行走 `listLineRender` 的容器链分支（change show-quote-leading-whitespace-dec13）。 */
 function plainItemParagraphLine(line: Line, info: ListLineInfo): boolean {
   if (info.item === null || info.first || info.offset <= 0) return false;
   if (line.text.slice(0, info.offset).includes(">")) return false;
@@ -349,7 +350,7 @@ export function listLineRender(tree: Tree, doc: Text, line: Line, editing: boole
       return { info, shield: null, emptyMarkerReveal: false, hidden: { from: line.from, to: end }, indent: null };
     }
     // 项内段落行（L1）：行首空白是非语法字符，保留为可见文本，不隐藏（change
-    // show-list-leading-whitespace-dec12）。引用 / callout 里的同形行仍隐藏容器前缀与缩进。
+    // show-list-leading-whitespace-dec12）。引用 / callout 里的同形行见下方容器链分支。
     if (plainItemParagraphLine(line, info)) {
       // 行首空白只认 CommonMark 的空白（U+0020 与 tab，CommonMark §2.1）：U+3000 全角空格、NBSP 等是正文
       // 字符，按自然宽显示、MUST NOT 进列映射（评审 r1 P2-1；`listLineInfo.offset` 用 \S 判，会把它们算进去）。

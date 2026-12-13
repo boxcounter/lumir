@@ -285,10 +285,9 @@ function violationsG(row: Row): string[] {
       const start = listContentStartAt(state, pos);
       const allowed =
         (model.kind === "item-first" && !render.emptyMarkerReveal && render.hidden !== null && pos === render.hidden.to) ||
-        (model.kind === "setext" && pos === fx.contentFrom) ||
-        // 引用 / callout 内的项内段落行：容器前缀与缩进隐藏、终点算内容起点（lists.md 已知边界 1，
-        // 与同位置普通文字相同，不因 marker 形文本而变）。
-        (model.kind === "non-structural" && model.inItemParagraph && quoteEnd !== null && render.hidden !== null && pos === render.hidden.to && render.hidden.to <= fx.markerFrom);
+        (model.kind === "setext" && pos === fx.contentFrom);
+      // 引用 / callout 内的项内段落行不再有整段 hidden、也不是内容起点（change show-quote-leading-whitespace-dec13：只隐藏
+      // 容器前缀的语法字符 `prefix`，其后空白可见）；此前这里放行「容器前缀 + 缩进」的终点。
       if (start && !allowed) out.push("G3：listContentStartAt(" + pos + ") 命中 " + model.kind + " 行的非法位置（caret " + caret + "）");
       if (model.kind === "non-structural" && pos >= fx.markerFrom) {
         if (listHiddenRangeAt(state, pos, true) !== null || listHiddenRangeAt(state, pos, false) !== null) out.push("G3：非结构行 marker 段 pos " + pos + " 有原子步");
