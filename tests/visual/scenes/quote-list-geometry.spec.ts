@@ -38,7 +38,7 @@ const CONTAINERS: readonly Container[] = [
   { tag: "C", name: "callout", prefix: "> ", head: "> [!note] Callout head" },
   { tag: "K", name: "引用内 callout", prefix: "> > ", head: "> > [!tip] Nested callout head" },
   // 嵌在列表项内的容器（change fix-quote-nesting-layout-dec08）：容器内容左缘落在项正文列上，
-  // 容器内的列表与裸行照样是顶层几何的平移（本场景只判相对容器内容左缘的偏移；内容左缘本身
+  // 容器内的列表照样是顶层几何的平移（本场景只判相对容器内容左缘的偏移；内容左缘本身
   // 落在哪由下方容器链用例的 N1 / N2 判）。
   { tag: "L", name: "列表项内的引用", prefix: "  > ", head: "- L-head outer list item" },
   { tag: "M", name: "列表项内的 callout", prefix: "  > ", head: "- M-head outer list item\n  > [!tip] Callout in a list item" },
@@ -76,8 +76,9 @@ function buildFixture(): string {
     const blank = c.prefix.trimEnd();
     if (c.head) out.push(c.head);
     out.push(`${c.prefix}${paraId(c)} paragraph inside the container.`);
-    // 裸 marker 候选行（非 1 起号的有序行不能打断段落 ⇒ 语法树不接管，光标驻留时按列表项
-    // 首行渲染）：第二个用例的输入。
+    // 段落后的非 1 起号有序行（不能打断段落 ⇒ 语法树判为段落，非结构行，lists.md S2）：第二个用例的
+    // 输入——它按段落文字显示，光标驻留时也不变（change retire-bare-marker-editing-state）。fixture 文本
+    // 保留旧措辞，避免牵动整页基线。
     out.push(blank);
     out.push(`${c.prefix}${c.tag}-lead paragraph before a bare marker line.`);
     out.push(`${c.prefix}2. ${bareId(c)} bare candidate`);
@@ -241,46 +242,51 @@ test("引用 / callout / 嵌套引用内的列表几何 = 顶层列表几何平�
   assertInvariant(await readAll(page), "字号 +1 档");
   expect(await readDocument(page), "字号变化不改写文档字节").toBe(FIXTURE);
 });
-test("容器内的裸 marker 候选行同样平移容器内距（与顶层裸行同一偏移）", async ({ page }) => {
+test("容器内段落后的非 1 起号有序行按段落文字显示：首字符 x 等于容器段落首字符 x，光标驻留时不变（S2）", async ({ page }) => {
   await open(page);
-  const reads: Record<string, { edge: number; markerLeft: number; bodyX: number }> = {};
   for (const c of CONTAINERS) {
     const line = page.locator(".cm-content .cm-line", { hasText: `${bareId(c)} ` });
-    await line.click();
-    await page.keyboard.press("End");
-    await expect(page.locator(".cm-lp-bare"), `${c.name}：光标驻留后裸行进入列表编辑态`).toHaveCount(1);
-    await expect(page.locator(".cm-lp-bare")).toContainText(bareId(c));
-    reads[c.tag] = await page.evaluate(([para, bare]) => {
-      const all = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")];
-      const firstGlyph = (el: HTMLElement) => {
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-          const node = walker.currentNode;
-          if (node.parentElement?.closest(".cm-lp-list-marker, .cm-lp-callout-type")) continue;
-          const text = node.textContent ?? "";
-          for (let i = 0; i < text.length; i++) {
-            if (/\s/.test(text[i])) continue;
-            const range = document.createRange();
-            range.setStart(node, i);
-            range.setEnd(node, i + 1);
-            const rect = range.getBoundingClientRect();
-            if (rect.width > 0) return rect.left;
+    for (const dwell of [false, true]) {
+      if (dwell) {
+        await line.click();
+        await page.keyboard.press("End");
+        await page.waitForTimeout(80);
+      }
+      const r = await page.evaluate(([para, bare]) => {
+        const all = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")];
+        const firstGlyph = (el: HTMLElement) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.parentElement?.closest(".cm-lp-list-marker, .cm-lp-callout-type")) continue;
+            const text = node.textContent ?? "";
+            for (let i = 0; i < text.length; i++) {
+              if (/\s/.test(text[i]) || text[i] === ">") continue;
+              const range = document.createRange();
+              range.setStart(node, i);
+              range.setEnd(node, i + 1);
+              const rect = range.getBoundingClientRect();
+              if (rect.width > 0) return { left: rect.left, char: text[i] };
+            }
           }
-        }
-        throw new Error(`量不到正文字符：${el.textContent}`);
-      };
-      const paraEl = all.find((el) => (el.textContent ?? "").includes(`${para} `));
-      const bareEl = document.querySelector<HTMLElement>(".cm-lp-bare");
-      const marker = bareEl?.querySelector<HTMLElement>(".cm-lp-list-marker");
-      if (!paraEl || !bareEl || !marker || !(bareEl.textContent ?? "").includes(bare)) throw new Error(`读不到 ${bare}`);
-      return { edge: firstGlyph(paraEl), markerLeft: marker.getBoundingClientRect().left, bodyX: firstGlyph(bareEl) };
-    }, [paraId(c), bareId(c)] as const);
-  }
-  const ref = reads.T;
-  for (const c of CONTAINERS) {
-    const r = reads[c.tag];
-    expect.soft(Math.abs((r.markerLeft - r.edge) - (ref.markerLeft - ref.edge)), `${c.name}：裸行 (marker − 容器内容左缘) == 顶层裸行（实测 ${(r.markerLeft - r.edge).toFixed(2)}，顶层 ${(ref.markerLeft - ref.edge).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
-    expect.soft(Math.abs((r.bodyX - r.markerLeft) - (ref.bodyX - ref.markerLeft)), `${c.name}：裸行 (正文 − marker) == 顶层裸行`).toBeLessThanOrEqual(TOL);
+          throw new Error(`量不到正文字符：${el.textContent}`);
+        };
+        const paraEl = all.find((el) => (el.textContent ?? "").includes(`${para} `));
+        const bareEl = all.find((el) => (el.textContent ?? "").includes(`${bare} `));
+        if (!paraEl || !bareEl) throw new Error(`读不到 ${bare}`);
+        return {
+          edge: firstGlyph(paraEl).left,
+          first: firstGlyph(bareEl),
+          markers: bareEl.querySelectorAll(".cm-lp-list-marker").length,
+          listLine: bareEl.classList.contains("cm-lp-list-line"),
+        };
+      }, [paraId(c), bareId(c)] as const);
+      const label = `${c.name}${dwell ? "（光标驻留）" : ""}`;
+      expect(r.markers, `${label}：没有 marker widget`).toBe(0);
+      expect(r.listLine, `${label}：不是列表行`).toBe(false);
+      expect(r.first.char, `${label}：首字符是源码里的 2`).toBe("2");
+      expect.soft(Math.abs(r.first.left - r.edge), `${label}：首字符 x == 容器段落首字符 x（实测差 ${(r.first.left - r.edge).toFixed(2)}）`).toBeLessThanOrEqual(TOL);
+    }
   }
   expect(await readDocument(page), "渲染不改写文档字节").toBe(FIXTURE);
 });

@@ -9,7 +9,7 @@
 //    的任何一个字节、MUST NOT 触发落盘、MUST NOT 把文档标脏，也 MUST NOT 新增 history 步
 //    ——编辑之后无论做多少轮光标 / 选区 / 焦点循环，**一次** undo 仍回到编辑前那一态
 //   （doc 与选区都回，见「编辑后光标 / 选区 / 焦点循环」用例）。
-// C2 **行盒稳定**（active↔inactive）：对未列入 C3 合法重排的行（含链接与裸 marker 行），
+// C2 **行盒稳定**（active↔inactive）：对未列入 C3 合法重排的行（含链接与段落后的 marker 形文本行），
 //    `.cm-line` 的行盒高度、行内首段文本的字形 rect 高度与基线（top）在两种状态下逐像素相同
 //    （≤0.5px），其后各行的 top 也随之相同；链接目标显露与 marker widget 切换只许改变横向排版。
 // C3 **合法重排有界且只落在本行**：源码显露（标题 `#`、强调 `**`、行内公式）允许改变**本行**
@@ -315,14 +315,15 @@ function probesFor(doc: string): Probe[] {
     { label: "标题行（显露 #）", pos: posOf(doc, "# 一级标题", 3), allow: [line("# 一级标题")], reflowLine: line("# 一级标题") },
     { label: "强调（显露 **）", pos: posOf(doc, "加粗文本", 1), allow: [line("加粗文本")], reflowLine: line("加粗文本") },
     { label: "行内公式（显露 $…$）", pos: posOf(doc, "a^2", 2), allow: [line("行内公式")], reflowLine: line("行内公式") },
-    // 链接与裸 marker 仍真实切换渲染态，但纵向几何必须稳定。
+    // 链接仍真实切换渲染态，但纵向几何必须稳定。段落后的 marker 形文本行是非结构行（lists.md S2，change
+    // retire-bare-marker-editing-state）：光标进出不再切换渲染态，归稳定项。
     { label: "标准链接（显露 ](target)）", pos: posOf(doc, "链接 [示例]", 5), allow: [], reflowLine: line("链接 [示例]") },
-    { label: "裸 marker 行（进入列表渲染）", pos: doc.indexOf("para\n1. ") + "para\n".length, allow: [], reflowLine: line("para") + 1 },
+    { label: "段落后 marker 形文本行（原文，不切换）", pos: doc.indexOf("para\n1. ") + "para\n".length, allow: [] },
   ];
 }
 
 /** 渲染态切换的区分度：文本右缘 / 行高 / 基线变化，或 marker widget 出现 / 消失均可作证。
- *  链接与裸 marker 修复后只剩横向变化或 widget 切换，不能再靠历史上的 2px 行高差判绿。 */
+ *  链接修复后只剩横向变化或 widget 切换，不能再靠历史上的 2px 行高差判绿。 */
 function reflowed(a: LineBox, b: LineBox): boolean {
   if (Math.abs(b.height - a.height) > TOL) return true;
   if (a.textRight !== null && b.textRight !== null && Math.abs(b.textRight - a.textRight) > TOL) return true;
@@ -398,7 +399,7 @@ test("光标反复进出 + 焦点进出 12 轮：几何零累积漂移，文档�
     expect(await bodyState(page).then((s) => s.doc)).toBe(doc);
   }
 
-  // 焦点：失焦再聚焦，几何同样不变（光标位置保持）；链接与裸 marker 都必须经过这一条。
+  // 焦点：失焦再聚焦，几何同样不变（光标位置保持）；链接与段落后的 marker 形文本行都必须经过这一条。
   for (const target of targets) {
     await setCaret(page, target);
     const focused = await readGeometry(page);
@@ -460,7 +461,7 @@ test("编辑后光标 / 选区 / 焦点循环：一次 undo 回到编辑前（�
 // ---------------------------------------------------------------------------
 
 for (const theme of ["light", "eink"] as const) {
-  test(`主题 ${theme}：列表 / 表格 / 链接 / 裸 marker 在光标与焦点循环下不漂移`, async ({ page }) => {
+  test(`主题 ${theme}：列表 / 表格 / 链接 / 段落后 marker 形文本在光标与焦点循环下不漂移`, async ({ page }) => {
     const doc = [
       "- 项目一", "- 项目二", "", "| a | b |", "| --- | --- |", "| c | d |", "",
       "链接 [示例](https://example.com)。", "", "para", "1. ", "", "尾段。",
@@ -1003,6 +1004,9 @@ test("块边界逐帧：有序 marker 歧义前缀与反向删除保持行盒和
     { key: "Space", doc: "词汇\n1. \n后续" },
     { key: "项", doc: "词汇\n1. 项\n后续" },
     { key: "Backspace", doc: "词汇\n1. \n后续" },
+    // 段落后的 `1. ` 是非结构行（lists.md S3，change retire-bare-marker-editing-state）：Backspace 逐字符删。
+    { key: "Backspace", doc: "词汇\n1.\n后续" },
+    { key: "Backspace", doc: "词汇\n1\n后续" },
     { key: "Backspace", doc: "词汇\n\n后续" },
   ];
   await typeSequence(page, steps);
@@ -1021,7 +1025,9 @@ test("块边界逐帧：有序 marker 歧义前缀与反向删除保持行盒和
       if (firstGlyphBottom !== null && currentGlyphBottom !== null) {
         expect(Math.abs(currentGlyphBottom - firstGlyphBottom - 25.5), `${step.key}：当前行首字符基线不得跳动`).toBeLessThanOrEqual(TOL);
       }
-      if (step.doc === "词汇\n1. \n后续") expect(frame.lines[1].markerText).toBe("1.");
+      // 段落后的 `1. ` 是非结构行（lists.md S2）：按原文显示，没有 marker widget；敲下首字才是真列表。
+      if (step.doc === "词汇\n1. \n后续") expect(frame.lines[1].markerText).toBeNull();
+      if (step.doc === "词汇\n1. 项\n后续") expect(frame.lines[1].markerText).toBe("1.");
     }
   }
 });

@@ -39,6 +39,7 @@ const SEEDS = (() => {
 })();
 
 const LIST_DOC = "para\n1. \n";
+/** 段落后的 marker 形文本行（非结构行，docs/specs/lists.md S2 / S3）。 */
 const BARE_DOC = "para\n1. ";
 const MIXED_DOC = "alpha\nbeta\n- item\n- \n";
 
@@ -211,16 +212,16 @@ test("列表 Enter 两态：续 marker → 连续空项各删一行；一次 und
   if (afterUndo.doc !== model.doc) fail(0, step, "undo", beforeUndo, model.reading(), afterUndo);
 });
 
-test("裸 marker 行 Backspace：一拍删掉 marker（真原生删除路径）", async ({ page }) => {
+test("段落后的 marker 形文本行 Backspace：只删光标前一个字符（真原生删除路径，lists.md S3）", async ({ page }) => {
   await openBody(page, "oracle.md", BARE_DOC);
   const model = new BodyOracle(BARE_DOC, BARE_DOC.length);
   await setBodyCaret(page, BARE_DOC.length);
   const before = await bodyState(page);
   await page.keyboard.press("Backspace");
-  await expect.poll(async () => (await bodyState(page)).doc).toBe("para\n");
-  applyBodyOp(model, { kind: "bareBackspace" });
+  await expect.poll(async () => (await bodyState(page)).doc).toBe("para\n1.");
+  applyBodyOp(model, { kind: "deleteBackward" });
   const actual = await bodyState(page);
-  if (actual.doc !== model.doc || actual.head !== model.head) fail(0, 0, "bareBackspace", before, model.reading(), actual);
+  if (actual.doc !== model.doc || actual.head !== model.head) fail(0, 0, "deleteBackward", before, model.reading(), actual);
 
   await page.waitForTimeout(600);
   await page.keyboard.press("Meta+z");
@@ -909,7 +910,6 @@ const IME_LIST_CASES = [
   { name: "真 bullet 空项", doc: "- ", lines: null, marker: "–", compareTarget: "before", reference: null },
   { name: "真有序空项", doc: "1. ", lines: null, marker: "1.", compareTarget: "before", reference: null },
   { name: "嵌套空项", doc: "- parent\n  - ", lines: null, marker: "◦", compareTarget: "before", reference: null },
-  { name: "非 setext 裸 marker", doc: "para\n+ ", lines: null, marker: "–", compareTarget: "before", reference: null },
 ] as const;
 
 for (const fixture of IME_LIST_CASES) {
@@ -1019,6 +1019,9 @@ const IME_SCOPE_CASES = [
   { name: "普通段落", doc: "alpha beta", pos: 5 },
   { name: "围栏代码块内的 marker 形文本", doc: "```\n- alpha\n```", pos: 6 },
   { name: "表格 cell", doc: "| a | b |\n|---|---|\n| c | d |", pos: 22 },
+  // 段落后的 marker 形文本行（非结构行，lists.md S2）不是列表内容起点：组合删除交回原生 IME。取非 1 起号的
+  // 有序形态——插入 marked 字符后仍不能打断段落（`+ s` 会变成真列表，内容起点归 L6）。
+  { name: "段落后的 marker 形文本行", doc: "para\n2. ", pos: 8 },
 ] as const;
 
 for (const scope of IME_SCOPE_CASES) {
@@ -1420,9 +1423,6 @@ for (const seed of SEEDS) {
       } else if (op.kind === "enter") {
         if (op.at !== undefined) await setBodyCaret(page, op.at);
         await page.keyboard.press("Enter");
-      } else if (op.kind === "bareBackspace") {
-        if (op.at !== undefined) await setBodyCaret(page, op.at);
-        await page.keyboard.press("Backspace");
       } else if (op.kind === "undo") {
         await page.keyboard.press("Meta+z");
       } else if (op.kind === "redo") {
@@ -1440,7 +1440,7 @@ for (const seed of SEEDS) {
       if (op.kind === "save") {
         await expect.poll(async () => fileText(page, "oracle.md")).toBe(model.doc);
       }
-      lastWasEdit = op.kind === "insert" || op.kind === "deleteBackward" || op.kind === "deleteForward" || op.kind === "deleteLineBackward" || op.kind === "enter" || op.kind === "bareBackspace";
+      lastWasEdit = op.kind === "insert" || op.kind === "deleteBackward" || op.kind === "deleteForward" || op.kind === "deleteLineBackward" || op.kind === "enter";
       step += 1;
     }
   });
