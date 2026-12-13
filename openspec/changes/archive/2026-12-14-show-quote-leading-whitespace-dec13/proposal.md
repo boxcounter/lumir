@@ -86,7 +86,7 @@ Alex 2026-12-13 裁决（经 lead 转达）原话：「看懂了。同意。」�
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是 | 最终 tip `ac99edbe`：`scripts/gate.sh visual` → `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3114 passed / 18 skipped，52.7m；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-visual-final.log`、`gate-visual-final-visual-regression.log`），零基线差异、零 `--update`。返修 tip `84e7d21f` 的 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r1fix.log`） |
 | native PASS | 是 | 新场景 120q PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance/120q-quote-leading-whitespace-dec13/status.txt`），反向（装回旧隐藏）17 条判红（`acceptance-120q-reverse-red-evidence/`）；回扫 120 / 120w / 06 / 36 / 43 / 894 / 261 / 271 / 272 共 9 个 PASS（`acceptance/<id>/status.txt`）；系统拼音人工探针 999v PASS（Alex 操作，`evidence-999v-quote-ws-ime-manual-tmp-20261213-223336/status.txt`）。真机第一轮跑在实现 tip `a2a93469` / `42f0cffa`，之后的产品改动是 r1 返修（非段落块判据 `isContainerBlockLine`），所以在 r1 返修后的最终代码上**补跑**（2026-12-14 00:3x，分支 tip `4349256a`，代码 `ac99edbe`，非沙箱，DSH 驱动，起跑前无跑批锁、无在场 Lumir 实例、安装版未在跑）：120q + 回扫 120 / 120w / 06 / 36 / 43 / 894 / 261 / 271 / 272 共 `结论：10/10 PASS`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance-final-ac99edbe.log`，各场景 `acceptance/final-ac99edbe/<id>/status.txt` = PASS；120q 19.3s）。999v 系统拼音人工探针是 r1 返修前的读数（Alex 操作），返修只收窄非段落块行的项缩进隐藏，不碰组合路径，沿用 |
-| archived | 否：待归档 | — |
+| archived | 是（归档提交 `94d5fc35`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 56 段 / 0 丢段，1 条 ADDED 已并入），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -119,5 +119,10 @@ Alex 2026-12-13 裁决（经 lead 转达）原话：「看懂了。同意。」�
 - 6.3 的 5 张零容差漂移：既有，与 base 逐张相同，不计。
 
 ### 归档后（归档时填写）
-
-- 归档提交、包装器输出、修链读数与 `--archived` 读数待归档后补。
+- 合并提交：`19bebb40`（`git merge --no-ff`，五要件指针见提交信息；分支已含 origin/master `85353fe6`，合并无冲突）。
+- 归档提交：`94d5fc35`（父提交为归档前记录）；归档目录 `openspec/changes/archive/2026-12-14-show-quote-leading-whitespace-dec13/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+59 / −6 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs show-quote-leading-whitespace-dec13`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 1 added`、`~ 2 modified`）；`Totals: + 1, ~ 2, - 0, → 0`；`Specs updated successfully.`；`Change 'show-quote-leading-whitespace-dec13' archived as '2026-12-14-show-quote-leading-whitespace-dec13'.`；`openspec-links: PASS（校验 776 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-show-quote-leading-whitespace-dec13：2 条 MODIFIED，对比 56 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 00:43）；living spec 已含新 requirement「引用与 callout 容器链里的行首空白可见与列带几何」。
+- 归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
