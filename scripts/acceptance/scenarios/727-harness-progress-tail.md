@@ -16,8 +16,7 @@ config:
     web_access:
       enabled: false
     fixture: "$fixtures/harness-mock-progress-tail.json"
-# ask 档：待批尾行需要一张人的批准卡——vault_delete 是越界动作，ask 档直接进卡（vault_patch 属免审层不再进闸）；
-# `sleep` 之类沙箱内命令任何档位都直接执行，不再需要 allow 规则。
+# ask 档：待批尾行需要一张人的批准卡——vault_delete 是越界动作，ask 档直接进卡（vault_patch 属免审层不再进闸）。
 policy:
   tier: ask
 steps:
@@ -181,6 +180,21 @@ steps:
     do: waitFor
     waitFor:
       has: ["PT-STOP-A 第一片已到达。", "正在生成回复…"]
+    timeoutMs: 20000
+  # stopping 帧的可观测窗口：fixture 里 PT-STOP-A 之后是一条空响应 + `delay_ms: 6000`
+  # （mock 的 **不可中断** 睡眠，见 src-tauri/src/harness/llm.rs 模块头）。点击停止后相位停在
+  # stopping，直到它睡满、turn 在检查点收口——窗口是秒级而非毫秒级。
+  # 历史与判据（测试 oracle 缺陷，2026-12-12）：本轮原用 `cli_run sleep 2` 撑窗口；change
+  # fix-cli-run-stop-dec09 让停止在 20ms 内杀掉 cli_run 后，stopping 只存活几十毫秒，点击 →
+  # AX 读回的往返（百毫秒级）会稳定漏掉它（真机 2026-12-12 两跑判红、2026-12-09 一次偶然
+  # 判绿 = 竞态）。stop 点击到相位渲染是同步的，缺的是**可观测的宽窗**，故不再靠运气撞帧。
+  # 下一步等停止轮的工具行上屏再点停止（P3-1：不拿 sleep 猜时长，等真实事件）。工具用
+  # vault_read foo.md——与工具先行轮的 harness-note.md 不同参数，避免 waitFor 被旧行满足。
+  # 工具执行毫秒级，随后下一次 complete（6 秒延迟）接管；点击发生在读回往返（百毫秒级）之后。
+  - name: 等停止轮工具行上屏
+    do: waitFor
+    waitFor:
+      has: ['/vault_read"\n[^\n]*AXButton \(foo\.md\)/']
     timeoutMs: 20000
   - name: 点击停止并记录 stopping 冻结帧
     do: click
