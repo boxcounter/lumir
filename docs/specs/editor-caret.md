@@ -58,7 +58,8 @@ C1–C4 的显露、光标移动与装饰重建 MUST NOT 改写文档：`EditorS
 - **有显露判据的构造**（强调、标准链接、公式、普通 wikilink）：落点进入源码区间时 SHALL 触发该构造
   既有显露判据，完整源码 MUST 上屏；随后移动 SHALL 按字素簇在源码内逐位进行，MUST NOT 钳到区间边界，
   MUST NOT 把整条构造作为一个原子步。反向移动对称，跨行不跳字。
-- **无显露判据的构造**（列表 marker 及其尾随空白、引用 / callout 内列表续行的容器前缀与缩进；范围见
+- **无显露判据的构造**（列表 marker 及其尾随空白、引用 / callout 内列表行的容器前缀语法字符——每层 `>` 与其分隔空格，
+  其后的缩进可见、逐字符通行，change show-quote-leading-whitespace-dec13；范围见
   `docs/specs/lists.md` L5）：落点 SHALL NOT 停在区间内部；前进落到区间右端，后退落到区间左端。
   两个边界本身 MUST 保持可达，从可见行首一次前进恰好落到正文起点，再一次前进一个字素簇，反向对称。
 - 区间是否隐藏、是否有显露判据 SHALL 以渲染层同一份判定为准，MUST NOT 在移动层另建一份构造分类或
@@ -77,7 +78,7 @@ C1–C4 的显露、光标移动与装饰重建 MUST NOT 改写文档：`EditorS
 | 主题 | light · dark · eink |
 | 字号 | 15px（出厂）· 32px（配置上限） |
 | 文档位置 | fm 在文档首（唯一合法位置）；长文档滚动到中段后回到篇首；只有 fm 的短文档 |
-| 列表行（C6） | 列表类型：ul（`-` / `*` / `+`）· ol（`1.` / `2)`）· 任务项（`- [ ]` / `- [x]`）；嵌套深度 1–3；marker 宽度 1 位 / 2 位 / 6 位编号与任务框；行形态：项首行 · 项内段落行（行首空白逐字符，无原子步；c ∈ {0, 1, k, k + 1, tab}，change show-list-leading-whitespace-dec12）· 非结构行（形似 marker、语法树判为段落，无原子步；`docs/specs/lists.md` S2）· 引用内列表（`> -`）· 空项行（`- `）；正文字素：ASCII · CJK · emoji ZWJ 组合序列 |
+| 列表行（C6） | 列表类型：ul（`-` / `*` / `+`）· ol（`1.` / `2)`）· 任务项（`- [ ]` / `- [x]`）；嵌套深度 1–3；marker 宽度 1 位 / 2 位 / 6 位编号与任务框；行形态：项首行 · 项内段落行（行首空白逐字符，无原子步；c ∈ {0, 1, k, k + 1, tab}，change show-list-leading-whitespace-dec12）· 非结构行（形似 marker、语法树判为段落，无原子步；`docs/specs/lists.md` S2）· 引用内列表（`> -`；项内段落行只有 `> ` 一个原子步，其后空白逐字符）· 空项行（`- `）；正文字素：ASCII · CJK · emoji ZWJ 组合序列 |
 | 入口（C6） | 可见行首（marker 之前）· 隐藏区间内部（程序化落点）· 正文起点 · 正文第 2 字；`←` / `→` 与 `⌃B` / `⌃F` 两组键各一遍 |
 | wikilink（C6） | resolved · ambiguous · unresolved；`[[target]]` · `[[target\|alias]]` · `[[target#heading]]`；ASCII · CJK · 组合字符 · emoji ZWJ；从左 `→` / `⌃F` 与从右 `←` / `⌃B` 及 Shift 扩选；首个内部落点显露完整源码，之后逐字素，移出后恢复三态，文档不变 |
 

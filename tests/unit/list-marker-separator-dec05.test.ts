@@ -104,7 +104,7 @@ function modelListShape(tree: Tree, doc: TextType, line: Line): { first: boolean
   }
   const mark = node.getChild("ListMark");
   const first = mark !== null && doc.lineAt(mark.from).from === line.from;
-  // 引用 / callout 容器（行首有 `>` 或所属项在 Blockquote 里）：lists.md 已知边界「容器内的列表续行」。
+  // 引用 / callout 容器（行首有 `>` 或所属项在 Blockquote 里）：只隐藏容器前缀的语法字符（change show-quote-leading-whitespace-dec13）。
   let quoted = line.text.slice(0, offset).includes(">");
   for (let up: TreeNode | null = node.parent; up && !quoted; up = up.parent) quoted = up.name === "Blockquote";
   return { first, continuation: !first && body && offset > 0, quoted };
@@ -129,7 +129,7 @@ function modelPresentation(tree: Tree, doc: TextType, line: Line, active: boolea
     return { kind: "list", hidden: { from: line.from, to: marker.contentFrom } };
   }
   // 项内续行：顶层的行首空白保持可见（lists.md L1，change show-list-leading-whitespace-dec12），
-  // 引用 / callout 里的仍隐藏容器前缀与缩进；marker 形文本是续行正文，不构成候选。
+  // 引用 / callout 里只隐藏 `>` 与分隔空格、其后空白可见；marker 形文本是续行正文，不构成候选。
   if (shape.continuation) {
     const span = { from: line.from, to: line.from + modelOffset(line) };
     return shape.quoted ? { kind: "continuation", hidden: span, indent: null } : { kind: "continuation", hidden: null, indent: span };
@@ -159,7 +159,7 @@ function assertPresentation(doc: string, lineNumber: number, active: boolean): v
     // 不是 marker 行：不得有候选 / reveal；结构缩进隐藏（嵌套续行）仍归既有 L2。
     assert.equal(actual.emptyMarkerReveal, false, `${label}：普通文本不是真空项 reveal`);
   } else if (expected.kind === "continuation") {
-    // 项内续行：顶层行首空白可见（L1，`indent`），引用内仍只隐藏容器前缀与缩进；没有 marker / 候选 / reveal。
+    // 项内续行：顶层行首空白可见（L1，`indent`），引用内只隐藏容器前缀的语法字符；没有 marker / 候选 / reveal。
     assert.equal(actual.emptyMarkerReveal, false, `${label}：续行不是真空项 reveal`);
     assert.deepEqual(actual.hidden, expected.hidden, `${label}：续行的隐藏区间（顶层为 null）`);
     assert.deepEqual(actual.indent, expected.indent, `${label}：续行的可见行首空白区间`);

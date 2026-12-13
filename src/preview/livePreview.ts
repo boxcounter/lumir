@@ -41,7 +41,7 @@ import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
 import type { CalloutInfo } from "./callout";
-import { containerChainAt, containerPrefixLength, hasQuoteAncestor } from "./containers";
+import { containerBlockLine, containerChainAt, containerPrefixLength, hasQuoteAncestor, isContainerBlockLine } from "./containers";
 import type { ContainerChain } from "./containers";
 import {
   beginPointerPress,
@@ -829,6 +829,17 @@ export function livePreview(ctx: PreviewContext) {
     }),
     frontmatterDecorations,
     mathBlockDecorations,
+    // 块级公式行不归列表层的列带装饰（change show-quote-leading-whitespace-dec13）：与块级容器包装同读这一份 field。
+    containerBlockLine.of((state, pos) => {
+      let hit = false;
+      state.field(mathBlockDecorations, false)?.between(pos, pos, (from, to) => {
+        if (from <= pos && pos <= to) {
+          hit = true;
+          return false;
+        }
+      });
+      return hit;
+    }),
     mermaidBlockDecorations,
     mermaidSettleBridge,
     blockGeometry,
@@ -1768,12 +1779,14 @@ function collectSyntaxDecorations(
             } else {
               decos.push(quoteLineDecoration(chain, calloutOf, ref.node, line).range(l.from));
             }
-            // 列表项内的引用：每个 `>` 之前的源码缩进（列表项的内容缩进）不是内容，与 `>` 一起隐藏；
-            // 本行的 `>` 比所在引用层数少（段落 lazy 续行，CommonMark §5.1 Laziness）时，前缀之后的
-            // 缩进同样只是被省掉的容器前缀（评审 r1 P3-1：`- a` / `  > b` / `  c`）。光标驻留时与
-            // QuoteMark 同口径显露（同一条 touchesSelection 判据）。
+            // 行首空白是非语法字符，始终可见（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
+            // 「引用与 callout 容器链里的行首空白可见与列带几何」）：列表项缩进与 lazy 行的空白由 ListLayout 的列带
+            // 装饰按 X(j) 画出，这里不再隐藏。非段落块的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式、
+            // ATX 与 setext 标题、分隔线）
+            // 沿用修订前的「隐藏 + 光标驻留时显露」（合同 (j)）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
             const lazy = quoteMarkCount(line.text) < chain.quotes.length;
-            if ((lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
+            const blockLine = isContainerBlockLine(view.state, tree, line);
+            if (blockLine && (lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
               hideQuoteIndent(line, decos, lazy);
             }
           }

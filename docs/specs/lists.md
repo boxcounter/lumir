@@ -1,6 +1,8 @@
 # 列表渲染归属合同（list rendering attribution）
 
-> 状态：新增（M421，2026-10-10）；L1 / L2 合并、L5 / L6 改写（change show-list-leading-whitespace-dec12，2026-12-12）；裸 marker 行条款 B1–B4 撤销、改为「显露与非结构行」S1–S4（change retire-bare-marker-editing-state，2026-12-13，ADR 0012）。本文档是**列表行在 live preview 里的渲染归属**的质量合同：
+> 状态：新增（M421，2026-10-10）；L1 / L2 合并、L5 / L6 改写（change show-list-leading-whitespace-dec12，2026-12-12）；裸 marker 行条款 B1–B4 撤销、改为「显露与非结构行」S1–S4（change retire-bare-marker-editing-state，2026-12-13，ADR 0012）；引用 / callout 容器链里的行首空白
+> 改为可见、L1 的列映射平移进容器（change show-quote-leading-whitespace-dec13，2026-12-13；合同住 `editor-live-preview`「引用与
+> callout 容器链里的行首空白可见与列带几何」）。本文档是**列表行在 live preview 里的渲染归属**的质量合同：
 > 可被测试证伪的不变量条款。渲染/交互缺陷修复的「合同先行」规则见
 > [../process/rendering-defect-contract-first.md](../process/rendering-defect-contract-first.md)——
 > 定位到本文件某一条、配不变量级属性测试，两者与修复同 PR。
@@ -23,7 +25,8 @@
 - **该行与项之间**：紧邻（无空行）vs 隔一个空行；
 - **该行的行首**：行首空白列数 c 从 0 到 ≥ k + n（k 见术语），含纯空格、单个 tab 与空格 / tab 混排
   （tab 按 CommonMark §2.2 从行首展开到 4 列制表位）；
-- **容器**：顶层 vs 引用 / callout 内（后者不在 L1 内，见已知边界）；
+- **容器**：顶层 vs 引用 / callout 内（后者按 `openspec/specs/editor-live-preview`「引用与 callout 容器链里的行首空白
+  可见与列带几何」：同一份 k、B、u 与 X(j)，原点平移到引用内容左缘；见已知边界 1）；
 - **行长**：单屏行 vs 软折行；
 - **语法树归属**：该行被解析为**列表项内的段落**（CommonMark lazy continuation）vs 顶层段落。
 
@@ -115,8 +118,8 @@ tab 即恢复既有 marker widget 与悬挂缩进（NBSP、全角空格不算）
 
 **任意**非结构行（marker 种类 × 编号 × 行首空白列数 × 前一行是段落 / 列表项 / 引用 × 有无引用前缀 ×
 光标是否驻留），live preview SHALL 按字面显示：MUST NOT 创建 marker widget、隐藏源码、施加
-`cm-lp-list-line` 悬挂缩进或提供原子导航区间（`listLineRender` 对它不返回项首行判定，`hidden` 只可能是
-引用续行的容器前缀，见已知边界 1），其上任何位置都不是 L6 的列表内容起点。该行若是项内段落行，按 L1
+`cm-lp-list-line` 悬挂缩进或提供原子导航区间（`listLineRender` 对它不返回项首行判定；引用里的这类行只隐藏
+容器前缀的语法字符 `prefix`，见已知边界 1），其上任何位置都不是 L6 的列表内容起点。该行若是项内段落行，按 L1
 显示行首空白。同一容器内相邻多行的非结构行同样逐行字面显示（原 B4 的「整块字面降级」成为通则，不再
 需要单独判定）。setext 候选 `para\n- ` 的源码隔离 widget 只把 `- ` 换成同样字形的非可编辑字面文本
 （为挡住 WebKit 组合期删除，见 L6），不呈现任何结构，保留不变。
@@ -164,7 +167,8 @@ tab 即恢复既有 marker widget 与悬挂缩进（NBSP、全角空格不算）
 
 ## L5 — 列表的隐藏源码区间是水平导航的一个原子步（M795；change show-list-leading-whitespace-dec12 改写）
 
-**任意**带隐藏源码区间的列表行——项首行（行首缩进 + marker + 任务框 + 尾随空白）、引用 / callout 内的列表续行（容器前缀与其后缩进，见已知边界）——渲染层隐藏的
+**任意**带隐藏源码区间的列表行——项首行（行首缩进 + marker + 任务框 + 尾随空白）、引用 / callout 内的项内段落行（容器前缀的
+语法字符：每层 `>` 与其分隔空格，`listLineRender` 的 `prefix`；其后的空白可见、逐字符通行，change show-quote-leading-whitespace-dec13）——渲染层隐藏的
 源码区间 MUST 恰好是水平导航当作**原子步**跨过的区间，两者 MUST 取自同一份判定（`src/preview/lists.ts`
 的 `listLineRender`）。活动无空格真空项是 S1 的原文例外：没有 hidden 区间，也没有原子步。
 
@@ -534,14 +538,14 @@ wikilink、行内公式、链接尾标、任务项以及隐藏的源码标记（
 
 ## 已知边界（如实登记）
 
-1. **容器内的列表续行**：引用 / callout 里的列表行与列表项里的引用 / callout 行仍按修订前口径隐藏
-   行首缩进（带 1–3 个空格的 lazy 行、缩进不等于项内容列的真续行都落在正文列），不满足 L1。原因：
-   `>` 前后的空白在同一行上耦合，`>` 后哪一列算标记由后续引用 / callout 空白 change 统一定义。容器内
-   的几何判据仍住 `openspec/specs/editor-live-preview`「Markdown 渲染保真」的容器平移不变量（属性测试
-   `tests/visual/scenes/quote-list-geometry.spec.ts` 的 N4）：`>` 后无缩进的 lazy 行落在容器内容左缘，带缩进的
-   续行落在项正文列。
+1. **容器内的列表行**（change show-quote-leading-whitespace-dec13 起不再是缺口，条目号保留作引用锚）：引用 / callout 里的项内段落行与
+   列表项里的引用 / callout 行，行首空白可见、按列带几何显示，合同住 `openspec/specs/editor-live-preview`「引用与 callout 容器链里的
+   行首空白可见与列带几何」（属性测试 `tests/visual/scenes/quote-leading-whitespace-dec13.spec.ts` 与
+   `tests/unit/quote-leading-whitespace-dec13.test.ts`）。容器平移几何仍住「Markdown 渲染保真」（`tests/visual/scenes/quote-list-geometry.spec.ts`）。
+   余下的边界：容器里只含前缀与空白的续行沿用旧隐藏；项首行 marker 之前的空白（含 `>   - a`）同 L2 随 marker widget 替换。
 2. **列表项里的非段落块**：围栏 / 缩进代码块、表格、块级公式、HTML 块、标题行的项缩进按
-   「Markdown 渲染保真」(j) 的容器前缀口径处理，不在 L1 内。
+   「Markdown 渲染保真」(j) 的容器前缀口径处理，不在 L1 内；引用 / callout 里的同类块（含分隔线）同属此条，判据是
+   `src/preview/containers.ts` 的 `isContainerBlockLine`（渲染层保留隐藏与列表层跳过列带读同一份）。
 3. **只含空白的行**：没有所属项（lezer 不把它归进 `ListItem`），按自然宽显示。续行行尾 Enter 后的新行
    在键入第一个字符前光标停在自然宽位置，键入后落到 X(k)；修订前同样如此。
 4. **所属项为空的普通段落**：见 L1 末段。

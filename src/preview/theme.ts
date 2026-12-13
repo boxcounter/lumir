@@ -227,6 +227,10 @@ export const livePreviewTheme = EditorView.theme({
   // 与 fam 类）与嵌套时的外层竖线（下方 `.cm-lp-quote-nest`，livePreview.ts 的 quoteLineDecoration
   // 只引用这些变量名）读同一份。挂在 `.cm-content`：变量在这里代换，`:root` 上覆写 token
   // （m293 的归属探针）照样跟随。
+  // callout 正文字号的单一写值（co-body 13px，见下方 callout 行）：挂在编辑器根上，列表层的行首空白量具（在
+  // scrollDOM 里、不在 .cm-content 里）也按它量 callout 字号下的空白自然宽（change show-quote-leading-whitespace-dec13）。
+  // em 在使用处代换：callout 行取父级正文字号的 13/15，与修订前逐值相同。
+  "&": { "--lp-callout-font-size": "calc(13em / 15)" },
   ".cm-content": {
     "--lp-quote-bar": "2px",
     "--lp-inset-quote": "var(--sp-7)",
@@ -360,7 +364,7 @@ export const livePreviewTheme = EditorView.theme({
     paddingRight: "var(--sp-6)",
     // co-body 13px（index.html:656）：callout 正文比正文面小一档，行内子元素的字号
     // 按父级 13px 折算（见下方 .cm-lp-inline-code 的补偿与本文件的折算约定）。
-    fontSize: "calc(13em / 15)",
+    fontSize: "var(--lp-callout-font-size)",
     // callout 正文必须是正文色（M110，M109 review 边角 2）：引用内嵌 callout 的行只带最内层
     // 的 callout 类（fix-quote-nesting-layout-dec08 起外层不再叠 quote-line），这里仍显式写正文色。
     color: "var(--text)",
@@ -530,6 +534,11 @@ export const livePreviewTheme = EditorView.theme({
   // 行首空白字符旁的定宽间隙（零高、不可编辑，不改变行高）；tab 自身宽度归零后由间隙补足。
   ".cm-lp-ws-gap": { display: "inline-block", height: "0", verticalAlign: "baseline", textIndent: "0" },
   ".cm-lp-ws-tab": { tabSize: "0" },
+  // 容器链行的列带（change show-quote-leading-whitespace-dec13）：列表项里的引用行与 lazy 续行，项缩进是可见文本、
+  // 由间隙补到项正文列，引用带由 `>` 前的定宽间隙承担；负首行缩进 = 本行 margin + 竖线 + 内距，把首屏行拉回容器
+  // 左缘（行盒几何与竖线不动，软折行屏行仍落在内容左缘）。叠在列表 ws 行上时再加 X(c)。
+  ".cm-line.cm-lp-quote-pull": { textIndent: "calc(-1 * (var(--lp-quote-margin, 0px) + var(--lp-quote-bar) + var(--lp-quote-inset, 0px)))" },
+  ".cm-line.cm-lp-list-ws.cm-lp-quote-pull": { textIndent: "calc(-1 * (var(--lp-ws-indent) + var(--lp-quote-margin, 0px) + var(--lp-quote-bar) + var(--lp-quote-inset, 0px)))" },
   ".cm-lp-list-marker": { display: "inline-flex", inlineSize: "var(--lp-list-marker)", boxSizing: "border-box", paddingInlineEnd: "1ch", justifyContent: "flex-end", gap: ".5ch", textIndent: "0", whiteSpace: "pre", color: "var(--text-3)", fontFamily: "var(--editor-font-family)", fontVariantNumeric: "tabular-nums" },
   ".cm-lp-list-marker-d1": { fontSize: "calc(13.5em / 15)" },
   ".cm-lp-list-marker-d2": { fontSize: "calc(13em / 15)" },

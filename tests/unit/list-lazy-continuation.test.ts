@@ -97,7 +97,7 @@ test("嵌套：子项内的 lazy 行按顶层段落渲染，子项内的真续�
 });
 
 /** 容器前缀（引用 / 嵌套引用 / callout / 列表项内的引用）：修订前的 lazy / 真续行口径平移进容器（change
- *  fix-quote-nesting-layout-dec08；容器内不走 lists.md L1，见已知边界「容器内的列表续行」）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
+ *  fix-quote-nesting-layout-dec08；容器内的行首空白可见、按列带几何显示，change show-quote-leading-whitespace-dec13）。lazy = 容器前缀（每层 `>` 加至多一个分隔空白）之后没有缩进。 */
 const CONTAINER_PREFIXES: ReadonlyArray<{ head: string; prefix: string }> = [
   { head: "", prefix: "> " },
   { head: "", prefix: ">" },
@@ -121,14 +121,14 @@ test("L1（容器内）：引用前缀之后无缩进的 lazy 行按容器段落
   }
 });
 
-test("容器内（lists.md 已知边界「容器内的列表续行」）：引用前缀之后带缩进的真续行仍按项内渲染（反向用例）", () => {
+test("容器内：引用前缀之后带缩进的真续行仍按项内渲染（反向用例；行首空白可见，change show-quote-leading-whitespace-dec13）", () => {
   for (const { head, prefix } of CONTAINER_PREFIXES) {
     for (const marker of MARKERS) {
       const indent = " ".repeat(marker.replace(/ \[ \]$/, "").length + 1);
       const doc = `${head}${prefix}${marker} alpha\n${prefix}${indent}x`;
       const info = atLine(doc, doc.split("\n").length);
       assert.ok(info.item !== null, `${JSON.stringify(doc)} 的末行应被解析进 ListItem`);
-      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：容器内带缩进的续行 MUST 保持项内渲染（已知边界「容器内的列表续行」）`);
+      assert.equal(info.rendered, true, `${JSON.stringify(doc)}：容器内带缩进的续行 MUST 保持项内渲染`);
     }
   }
 });
@@ -225,7 +225,6 @@ const HIDDEN_CASES: { doc: string; line: number; from: number; to: number; why: 
   { doc: "- [x] a", line: 1, from: 0, to: 6, why: "已勾选任务项同形" },
   { doc: "1.   a", line: 1, from: 0, to: 5, why: "marker 后多个空格一并藏（否则光标会落到不可见空白里）" },
   { doc: "- a\n  - b", line: 2, from: 0, to: 4, why: "嵌套项：缩进 + 子项 marker 一起藏" },
-  { doc: "> - a\n>   b", line: 2, from: 0, to: 4, why: "引用内续行：容器前缀与缩进一起藏（lists.md 已知边界「容器内的列表续行」）" },
   { doc: "> - a", line: 1, from: 0, to: 4, why: "引用内列表：引用前缀 + marker 一起藏" },
 ];
 
@@ -298,12 +297,16 @@ test("C6 / L5：项内段落行的行首空白没有原子步（L1：空白可�
       assert.equal(listHiddenRangeAt(state, pos, false), null, `${JSON.stringify(doc)} 位置 ${pos - line.from} 不钳制（后退）`);
     }
   }
-  // 引用内（已知边界「容器内的列表续行」）：容器前缀 + 缩进仍一步跨过。
+  // 引用内（change show-quote-leading-whitespace-dec13）：只有容器前缀的语法段 `> ` 一步跨过，其后的缩进逐字符通行。
   const doc = "> - a\n>   bcd";
   const line = Text.of(doc.split("\n")).line(2);
   const state = stateAt(doc, line.from);
-  assert.equal(listHiddenRangeAt(state, line.from + 2, true), line.from + 4, "引用内：缩进内部前进 → 正文起点");
-  assert.equal(listHiddenRangeAt(state, line.from + 2, false), line.from, "引用内：缩进内部后退 → 可见行首");
+  assert.equal(listHiddenRangeAt(state, line.from + 1, true), line.from + 2, "引用内：前缀内部前进 → 分隔符之后");
+  assert.equal(listHiddenRangeAt(state, line.from + 1, false), line.from, "引用内：前缀内部后退 → 可见行首");
+  for (const pos of [2, 3, 4]) {
+    assert.equal(listHiddenRangeAt(state, line.from + pos, true), null, `引用内：缩进位置 ${pos} 不钳制（前进）`);
+    assert.equal(listHiddenRangeAt(state, line.from + pos, false), null, `引用内：缩进位置 ${pos} 不钳制（后退）`);
+  }
 });
 
 test("C6 / S2：段落后的 marker 形文本行没有原子步，光标在不在该行都逐字符通行", () => {
