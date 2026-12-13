@@ -233,10 +233,19 @@ test("外观如实：套在链接里的图片显示链接的手形（按住 ⌃ 
     await page.keyboard.up("Control");
     await page.mouse.move(0, 0);
   }
-  // 显露态（光标进链接）不再带尾标、也不再是渲染态链接：回到图片自己的放大光标。
+  // 显露态（光标进链接）：不带尾标，但单击图片仍按外层链接（弹菜单、不开大图）——指针照样是链接手形（评审 r1-delta P2-C）。
   await setSel(page, LINKED_DOC.indexOf(url("badge")) + 8);
   await settle(page);
-  expect(await cursorOf(0), "显露态回到放大光标").toBe("zoom-in");
+  expect(await page.locator(".cm-content .cm-lp-image").nth(0).evaluate((w) => w.querySelector(".cm-lp-link-mark") === null), "前提：显露态不带尾标").toBe(true);
+  expect(await cursorOf(0), "显露态仍是链接手形").toBe("pointer");
+  await page.keyboard.down("Control");
+  await page.mouse.move(3, 3);
+  expect(await cursorOf(0), "显露态按住 ⌃ 时 default").toBe("default");
+  await page.keyboard.up("Control");
+  const box = (await page.locator(".cm-content .cm-lp-image img").nth(0).boundingBox())!;
+  await page.mouse.click(box.x + 10, box.y + box.height / 2);
+  await expect(page.locator(".lumir-link-menu:not([hidden])"), "显露态单击图片弹外层链接菜单（指针与结果一致）").toHaveCount(1);
+  await expect(page.locator(".lumir-lightbox-overlay:not([hidden])"), "显露态单击图片不开大图").toHaveCount(0);
 });
 
 // 评审 r1 P2-1：外层链接可激活的**任何**图片都按外层链接（单击弹菜单、从不放大），指针一律取链接手形——不只「图片是链接全部内容」那一种。
@@ -272,6 +281,11 @@ test("外观如实：链接里还有文字 / 多张图时，每张图同样取�
     inImage: l.querySelectorAll(".cm-lp-image .cm-lp-link-mark").length,
   })));
   expect(perLine).toEqual([{ marks: 1, inImage: 0 }, { marks: 1, inImage: 0 }, { marks: 1, inImage: 0 }]);
+  // 显露态（光标进第一条混合链接）：同样是链接手形。
+  const mixedDoc = docOf(MIXED);
+  await setSel(page, mixedDoc.indexOf(url("badge")) + 8);
+  await settle(page);
+  expect(await imgs.nth(0).evaluate((el) => getComputedStyle(el).cursor), "混合链接显露态：链接手形").toBe("pointer");
 });
 
 // 评审 r1 P2-2：外层链接不可激活（vault 外文档里的应用内笔记 / 资产链接没有解析基准）时，链接不拦截点击，单击照旧放大——图片保留放大光标；

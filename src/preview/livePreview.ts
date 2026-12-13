@@ -2032,7 +2032,9 @@ function revealImagesIn(root: SyntaxNode, doc: Text, ctx: PreviewContext, decos:
   const cursor = root.cursor();
   while (cursor.next() && cursor.from < root.to) {
     if (cursor.name !== "Image") continue;
-    const deco = standardImageDecoration(cursor.node, doc, ctx);
+    // 显露态同样把外层链接的可激活与否交给图片（评审 r1-delta P2-C，ADR 0010 第 1 条外观如实）：显露态单击图片仍按外层链接（弹菜单），
+    // 指针随之取链接手形；不画尾标（mark 为 null，渲染态画过的尾标由 updateDOM 原地撤下，同一个 <img>）。
+    const deco = standardImageDecoration(cursor.node, doc, ctx, enclosingImageLink(cursor.node, doc, ctx));
     if (deco !== null) pushImageRef(deco, cursor.from, cursor.to, true, decos, imageRevealAnchorOfNode(cursor.node, doc));
   }
 }
