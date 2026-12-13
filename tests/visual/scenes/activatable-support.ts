@@ -111,7 +111,8 @@ export const EDITOR_DRIVER: FaceDriver = {
   async enter(page) {
     await openDocument(page, "editor.md");
     await expect(page.locator(".cm-lp-wikilink-resolved")).toHaveCount(1);
-    await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
+    // 三张：`![[sample.svg]]`、套在外链里的徽章、外链里文字 + 图片的混合形态（change fix-linked-image-arrow-wrap-dec13 起普查覆盖套链接的图片）。
+    await expect(page.locator(".cm-lp-image img")).toHaveCount(3);
     await page.waitForTimeout(80);
   },
 };
@@ -126,6 +127,8 @@ export const READONLY_DRIVER: FaceDriver = {
       files: { "anchor.md": "# a\n" },
       links: {},
       externalFiles: { [READONLY_PATH]: fixture("readonly.md") },
+      // 套在应用内笔记链接里的徽章（change fix-linked-image-arrow-wrap-dec13）：vault 外文档没有解析基准，外层链接不可激活，图片照旧放大。
+      attachments: { "assets/sample.svg": base64Of(SVG) },
     });
   },
   async enter(page) {
@@ -139,6 +142,8 @@ export const READONLY_DRIVER: FaceDriver = {
     await expect(page.locator(".lumir-qo")).toBeHidden();
     await expect(page.locator(".modeline-path")).toContainText("外部文档.md");
     await expect(page.locator(".cm-lp-link").first()).toBeVisible();
+    // 徽章图片异步加载：等到终态 <img> 在场再普查（普查要读它的光标、点它）。
+    await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
   },
 };
 

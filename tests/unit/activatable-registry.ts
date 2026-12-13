@@ -382,13 +382,26 @@ export const REGISTRY: readonly RegistryEntry[] = [
     face: "editor-body",
     category: "image",
     element: "图片 / 附件（终态 <img>）",
-    selector: ".cm-lp-image img",
+    // 套在可激活链接里的图片按外层链接激活、显示链接手形，另登一条（下一条）；这里排除它，两条选择器不重叠。
+    selector: ".cm-lp-image:not(.cm-lp-image-linked-active) img",
     cursorRules: [".cm-lp-image-zoom"],
     gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看" },
     hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
     dblClick: "进入编辑",
     tests: [T.editorImage, T.census],
-    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；光标在引用起点或内部按 ⌘⏎ 打开大图（change add-image-reveal-and-cmd-enter-dec12，复用同一张 <img> 的同一查看句柄；套在链接里的图片按外层链接激活）",
+    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；光标在引用起点或内部按 ⌘⏎ 打开大图（change add-image-reveal-and-cmd-enter-dec12，复用同一张 <img> 的同一查看句柄；套在链接里的图片按外层链接激活）。套在链接里的图片：外层链接的尾标画在图片右下角外侧（change fix-linked-image-arrow-wrap-dec13），尾标与图片的单击 / ⌘-点击都按外层链接，尾标不另设手形（与正文链接的尾标同口径）",
+  },
+  {
+    kind: "element",
+    face: "editor-body",
+    category: "out",
+    element: "套在外链里的图片（终态 <img>：README 徽章形态、链接里文字 + 图片等）",
+    selector: ".cm-lp-image-linked-active img",
+    cursorRules: [".cm-lp-image-linked-active .cm-lp-image-zoom"],
+    gestures: EDITOR_OUT,
+    hover: HAND,
+    tests: ["tests/visual/scenes/linked-image-arrow-dec13.spec.ts", T.census],
+    note: "外层链接优先（change add-image-reveal-and-cmd-enter-dec12）：单击弹链接菜单、⌘-点击 / ⌘⏎ 直接打开、⌥⏎ 弹菜单，从不放大；指针取链接手形（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条外观如实）——外层链接可激活的任何图片都如此（链接全部内容是一张图时尾标另画在图片右下角外侧）",
   },
   // ── vault 外只读文档 ──────────────────────────────────────────────────────
   {
@@ -442,6 +455,19 @@ export const REGISTRY: readonly RegistryEntry[] = [
     hover: HAND,
     tests: [T.menu, T.census],
     note: "外链不需要 vault 上下文，仍可激活；菜单没有「编辑链接」项",
+  },
+  {
+    kind: "element",
+    face: "readonly-doc",
+    category: "image",
+    element: "套在无解析基准链接里的图片（终态 <img>）",
+    selector: ".cm-lp-image:not(.cm-lp-image-linked-active) img",
+    cursorRules: [".cm-lp-image-zoom"],
+    gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看" },
+    hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
+    dblClick: "进入编辑",
+    tests: ["tests/visual/scenes/linked-image-arrow-dec13.spec.ts", T.census],
+    note: "外层链接（应用内笔记 / 资产）没有解析基准、不可激活，链接不拦截点击：单击 / ⌘-点击放大，保留放大光标（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条外观如实）；尾标是类别标识，照旧画在图片右下角外侧",
   },
   // ── frontmatter 属性盒 ────────────────────────────────────────────────────
   {
