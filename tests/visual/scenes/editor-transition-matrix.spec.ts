@@ -165,8 +165,18 @@ async function contextDecoration(page: Page, fixture: ContextFixture): Promise<{
   });
 }
 
+/** 带 widget 的格等装饰就绪的上限（慢帧 / 慢机下 units 就绪可晚数百 ms；真缺席时超时即交给断言判红）。 */
+const WIDGET_READY_MS = 4_000;
+
 /** 装饰重建在 `setState` / 选区事务之后是异步的（下一次绘制帧）；读两拍一致再断言。 */
 async function settledContextDecoration(page: Page, fixture: ContextFixture): Promise<{ count: number; lineText: string | null; anchor: number; focus: boolean; lines: string }> {
+  // 带 widget 的格：先等 widget 数 ≥ widgetMin（或超时）再判「两拍一致」。`setState` 复位会重建装饰层，units 等测量就绪才产出
+  // marker，这段空窗里连续两拍都是 0 个 widget，会被误当成「已稳定」（CI 慢帧下 list-marker 格的红，见 change
+  // fix-list-marker-ci-timing-dec13）。真缺席时超时后照样落到下面的断言判红，不放宽判据。
+  if (fixture.widget !== null) {
+    const deadline = Date.now() + WIDGET_READY_MS;
+    while ((await contextDecoration(page, fixture)).count < fixture.widgetMin && Date.now() < deadline) await page.waitForTimeout(16);
+  }
   let previous = await contextDecoration(page, fixture);
   for (let index = 0; index < 40; index += 1) {
     await page.waitForTimeout(16);

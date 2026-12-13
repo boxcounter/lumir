@@ -285,6 +285,12 @@ test("L5：⌃F / ⌃B 与 ← / → 逐字符走过行首空白（无原子步�
     const ref = Array.from(document.querySelectorAll<HTMLElement>(".cm-line")).find((el) => (el.textContent ?? "").includes("wsref"))!.getBoundingClientRect().left;
     return c.left + c.width / 2 - ref;
   });
+  // 光标落位：轮询到 ≤ tol，再等两帧复读一次仍 ≤ tol（防「一瞬间正确」的读数；慢帧下光标层重画晚于事务，见 CARET_POLL_MS）。
+  const caretSettlesAt = async (target: number, message: string) => {
+    await expect.poll(async () => Math.abs((await caretAt()) - target), { message, timeout: CARET_POLL_MS, intervals: [25, 50, 100] }).toBeLessThanOrEqual(tol);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(Math.abs((await caretAt()) - target), message + "（复读：落位后又被挪走）").toBeLessThanOrEqual(tol);
+  };
   for (const row of ROWS.filter((r) => r.tag.startsWith("r-") && r.c > 0 && /^r-(ul|ol|task|ultab)-d[12]-/.test(r.tag) && (r.c === r.k || /\t/.test(r.lead)))) {
     const from = await lineFromOf(page, row.tag);
     const B = (await readRows(page, [row.markerTag]))[row.markerTag].markerRight;
@@ -303,11 +309,7 @@ test("L5：⌃F / ⌃B 与 ← / → 逐字符走过行首空白（无原子步�
         }, { p: from + i, a: assoc });
         // 光标层随 CM 测量周期（rAF）重画：慢帧下固定睡眠读到上一位置的旧光标（CI 首跑实测 8.30 vs X(2) = 16.78，
         // 重试才绿）。改为轮询到光标落位或超时——真偏差持续存在，轮询超时照样判红（反向必红不受影响）。
-        await expect.poll(async () => Math.abs((await caretAt()) - X(colAt[i])), {
-          message: row.tag + " 第 " + i + " 个位置 assoc=" + assoc + "：光标应画在 X(" + colAt[i] + ") = " + X(colAt[i]).toFixed(2),
-          timeout: CARET_POLL_MS,
-          intervals: [25, 50, 100],
-        }).toBeLessThanOrEqual(tol);
+        await caretSettlesAt(X(colAt[i]), row.tag + " 第 " + i + " 个位置 assoc=" + assoc + "：光标应画在 X(" + colAt[i] + ") = " + X(colAt[i]).toFixed(2));
       }
     }
     for (const [fwd, back] of [["Control+f", "Control+b"], ["ArrowRight", "ArrowLeft"]] as const) {
@@ -316,21 +318,13 @@ test("L5：⌃F / ⌃B 与 ← / → 逐字符走过行首空白（无原子步�
         await page.keyboard.press(fwd);
         await page.waitForTimeout(30);
         expect(await headPos(page), row.tag + " " + fwd + " 第 " + i + " 次只前进一个字符").toBe(from + i);
-        await expect.poll(async () => Math.abs((await caretAt()) - X(colAt[i])), {
-          message: row.tag + " " + fwd + " 第 " + i + " 次：光标画在 X(" + colAt[i] + ")",
-          timeout: CARET_POLL_MS,
-          intervals: [25, 50, 100],
-        }).toBeLessThanOrEqual(tol);
+        await caretSettlesAt(X(colAt[i]), row.tag + " " + fwd + " 第 " + i + " 次：光标画在 X(" + colAt[i] + ")");
       }
       for (let i = row.lead.length - 1; i >= 0; i--) {
         await page.keyboard.press(back);
         await page.waitForTimeout(30);
         expect(await headPos(page), row.tag + " " + back + " 逐字符后退").toBe(from + i);
-        await expect.poll(async () => Math.abs((await caretAt()) - X(colAt[i])), {
-          message: row.tag + " " + back + " 后退到第 " + i + " 个位置：光标画在 X(" + colAt[i] + ")",
-          timeout: CARET_POLL_MS,
-          intervals: [25, 50, 100],
-        }).toBeLessThanOrEqual(tol);
+        await caretSettlesAt(X(colAt[i]), row.tag + " " + back + " 后退到第 " + i + " 个位置：光标画在 X(" + colAt[i] + ")");
       }
     }
   }
