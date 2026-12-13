@@ -94,10 +94,18 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `retire-bare-marker-editing-state`，起草 `1785bace`…最终代码 tip `6d7ef37a`（未合并） |
+| implemented | 是（合并 `3521106f`；分支 `retire-bare-marker-editing-state`） | 起草 `1785bace`…最终代码 tip `6d7ef37a`；评审 r1-delta 绑 `9e94406a`；其后 `19c1e2f0`（tasks 6.5 读数）与 merge origin/master `2ff2ca0c`（含 ADR 0012 accepted 后勘误口径，`f15acabc`） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | tip `6d7ef37a`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3070 passed / 17 skipped，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/gate-visual-r3.log`）；tip `bd520c9a`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0 |
-| native PASS | 是 | 回扫 10/10 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，含改写后的 153）；999r P1 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999r-ime-convert-manual-tmp-20261213-174611/`、`-175208/`）；999t 修复后 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999t-ime-swallow-compare-tmp-20261213-184755/`） |
-| archived | 否 | 待归档（待独立评审） |
+| machine PASS | 是 | 最终代码 tip `6d7ef37a`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3070 passed / 17 skipped，`.local/missions/retire-bare-marker-editing-state/gate-visual-r3.log`）；tip `bd520c9a`：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0。**合并 tip `2ff2ca0c`**：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`gate-quick-merge-r1.log`，EXIT=0）；整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`gate-visual-merge-r1.log`，visual-regression 3098 passed / 18 skipped，52.3m，零基线变更、未 `--update`） |
+| native PASS | 是 | 回扫 10/10 PASS（`.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，含改写后的 153）；271 在最终代码（HEAD `361de5ad`，代码 `6d7ef37a`）上 `PASS 17.9s`（`acceptance-271-final-r1.log`，评审 r1 P2-1）；999r P1 PASS（`evidence-999r-ime-convert-manual-tmp-20261213-174611/`、`-175208/`）；999t 修复后 PASS（Alex 操作，`evidence-999t-ime-swallow-compare-tmp-20261213-184755/`），最终代码 `9e94406a` 上再跑 PASS（`evidence-999t-ime-swallow-compare-tmp-20261213-213601/`）。run 目录残留与说明见 `.local/acceptance/2026-12-13-retire-bare-marker-runs/README.md` |
+| 独立评审 | 是：r1 needs-changes（绑 `361de5ad`，唯一 P2 = 最终代码上的真机证据）→ r1-delta clean（绑 `9e94406a`，代码与文档；P3-1…P3-5 全收口、P2-1 的 271 与 999t 两项真机已补） | `.local/reviews/retire-bare-marker-editing-state-r1.md`、`…-r1-delta.md`；`9e94406a` 之后分支只多 tasks 读数提交 `19c1e2f0` 与 merge origin/master `2ff2ca0c`（`git diff 9e94406a HEAD -- src` 的变动全部来自 master 其他 change，非本 change 文件） |
+| archived | 否：待归档 | 无 |
 
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-13「那我对提案没有异议，通过，采纳选项 P。」；实现期的新增面（组合删空不越过组合起点的守卫，tasks §6）由 999r / 999t 真机暴露，作为本 change 引入的回归在同一 change 内修复，合同与 delta 同步（lists.md L6、MODIFIED「列表内容起点输入的跨层一致性」），不属新增产品语义。
+2. **独立 reviewer**：r1 needs-changes（绑 `361de5ad`）→ r1-delta clean（绑 `9e94406a`），见五态表「独立评审」行。
+3. **tasks**：31 项全勾，无放弃项。
+4. **门禁与真机证据**：见五态表 machine / native 两行；改了 `src/preview/**`，整档像素层 visual 在合并 tip `2ff2ca0c` 上绿。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，8 条 MODIFIED，对比 160 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条条目。
 失败与归因（不混算）：真机回扫 r1 中止 = 环境 INVALID（让出机器）；999r 首轮两次提交窗口空格未送达 = 环境 INVALID（操作时序）；999s 自测 r1 INVALID = 测试基础设施（imeDrive 合成节点失联）、r2 FAIL = 测试 oracle 缺陷（AX 序列化）；visual r1 m264 = 测试 oracle 缺陷；999r P2 吞字 = 产品回归（本 change 暴露，6.x 修复）；visual r2 matrix 五格 = 产品回归（守卫过度约束，`4860dd63` 修复）。
