@@ -119,10 +119,10 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 Node 层不能 import `src/preview/livePreview.ts`（参数属性，见 `src/enter-indent.ts` 文件头），标题 / 强调 / 链接 / 表格 / wikilink / 公式的装饰只能在真 EditorView 上读。输入分布取 ADR 0012 第 7 条：列表各形态 × 前一行；`**` / `*` / `~~` / `` ` `` 闭合与未闭合；`#` 后有无空格；围栏闭合与未闭合；表格有无分隔行；`[a](b)` / `[a](` / `[a]`；`[[a` / `[[a]]`；`$a` / `$a$`；每个文档对目标行的每个字符边界与「不在该行」各放一次光标。读法：
 
-- 从 `.cm-content` 的 `cmTile.root.view` 取 view（既有场景同口径），遍历 `EditorView.decorations` facet 的全部装饰集，记录每个 replace / widget 装饰的区间与 widget 类，以及每行的结构行类（`cm-lp-list-line`、标题、引用、代码块、表格包装）。
+- 从 `.cm-content` 的 `cmTile.root.view` 取 view（既有场景同口径），逐个 `.cm-line` 用 `view.posAtDOM` 把每个可见可编辑文本字符映射回源码位置，得到「被隐藏的源码字符」；同时记每行的结构行类（`cm-lp-list-line`、标题、引用、代码块、表格包装）、列表 marker widget 数与加粗字形。（实现期改为读 DOM，没有遍历 `EditorView.decorations` facet：DOM 读法同时覆盖 replace 装饰与 widget，且不依赖装饰集的内部结构。）
 - **断言一**：每个结构行类与每个 marker / 表格 / 分隔线 widget 都能在模型树里指名对应节点（`ListItem` 首行、`ATXHeading`、`Blockquote`、`FencedCode` / `CodeBlock`、`Table`、`HorizontalRule`）或树外识别区间（wikilink、公式、callout、frontmatter 的生产识别函数输出由场景另读，不在模型里重写）；每个隐藏区间落在对应节点的语法字符内（`ListMark` 段、`HeaderMark`、`EmphasisMark`、`CodeMark`、`LinkMark` / `URL`、`QuoteMark`）。
 - **断言二**：同一文档在不同选区下的「结构行类 + 结构 widget」集合相同；随选区变化的只有 `docs/specs/replace-widget-contracts.md` 登记为显露的项（源码显露 / 并显）。
-- 断言三（按键同判）由 5.1 承担；本层另抽 Enter / Backspace 代表格经真键盘复核一次文档终态。
+- 断言三（按键同判）：全分布由 5.1 承担；本层另有「守门 F1（真键盘）」一格——7 种非结构行（已知边界 8 之外）× 行尾 / 内容起点 × Enter / Backspace，走真 keymap 分派链，与字母对照逐字节相同。单元层的 Backspace 链是手工拼的上游命令，keymap 里若重新加回按 marker 分派的条目，只有这一格拦得住（反向必红见 tasks 3.5）。
 - 反向必红走 `scripts/visual/mutation-check.sh`：恢复裸 marker 编辑态 ⇒ 断言一、二红；另造一处「未闭合 `**` 也加粗」的变异 ⇒ 断言一红。
 
 守门两层进 `scripts/gate.sh quick`（单元）与 visual 档（chromium），不另开开关。
