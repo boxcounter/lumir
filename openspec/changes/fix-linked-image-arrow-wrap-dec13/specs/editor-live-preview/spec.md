@@ -25,13 +25,13 @@ md 模式下的链接判定 SHALL 取自 lezer 语法树（`src/editor.ts` 的 `
 
 **形态 2 / 3 / 4 的可装饰前提是「节点原文带白名单 scheme」**（`http` / `https` / `mailto`，大小写不敏感）：GFM 的字面 URL 形态里 `www.example.com` 与裸邮箱 `a@b.example.com` **没有 scheme**，`classifyLinkTarget` 会把它们判成 vault 内资产（末段带 `.com` 一类的扩展名），而按资产处理意味着把这两个串当 vault 内相对路径交给 Rust 校验——那是错误的语义。因此这类无 scheme 的字面 URL SHALL 保持原文，MUST NOT 装饰、MUST NOT 产生打开入口（判据是「有没有 scheme」这条硬事实，不是「像不像 URL」的猜测）。
 
-**裸 URL 的文本边界（change `fix-bare-url-cjk-boundary-nov21`）**：形态 2 的 `URL` 节点在 GFM 词法里没有定界符，其路径段 `[^\s<]*` 会把紧跟的中文与全角标点吞进节点。因此链接层 SHALL 把**裸 URL** 的目标区间收窄到**首个 CJK / 全角字符之前**：CJK 字符（Han / 假名 / 谚文等）与全角字符 SHALL 作为正文保留，MUST NOT 进入链接目标、装饰区间、`title` 属性或打开路径。café / 西里尔 / 希腊等其它 Unicode 路径字符 MUST NOT 触发截断——本条不是「裸 URL 仅支持 ASCII」。该收窄 MUST NOT 作用于显式定界语法（形态 3 定义行、形态 4 角括号自动链接）与形态 1 标准链接——那些位置的中文可以是 URL 的一部分。百分号编码的中文路径 / 查询是 ASCII，SHALL 完整保留；收窄只决定「目标到哪结束」，MUST NOT 改写文档、MUST NOT 重新编码 URL。链接层是这条边界的唯一实现点（装饰与激活共用 `literalLinkOfNode`），MUST NOT 在装饰层与激活层各判一次。
+**裸 URL 的文本边界（change `fix-bare-url-cjk-boundary-nov21`）**：形态 2 的 `URL` 节点在 GFM 词法里没有定界符，其路径段 `[^\s<]*` 会把紧跟的中文与全角标点吞进节点。因此链接层 SHALL 把**裸 URL** 的目标区间收窄到**首个 CJK / 全角字符之前**：CJK 字符（Han / 假名 / 谚文等）与全角字符 SHALL 作为正文保留，MUST NOT 进入链接目标、装饰区间、`title` 属性或打开路径。café / 西里尔 / 希腊等其它 Unicode 路径字符 MUST NOT 触发截断——本条不是「裸 URL 仅支持 ASCII」。该收窄 MUST NOT 作用于显式定界语法（形态 3 定义行、形态 4 角括号自动链接）与形态 1 标准链接——那些位置的中文可以是 URL 的一部分。百分号编码的中文路径 / 查询是 ASCII，SHALL 完整保留；收窄处的**尾随标点** SHALL 再按 GFM 扩展自动链接的规则剔除（change `fix-panel-bare-url-cjk-dec13`）：收窄后前缀末尾的 `? ! . , : * _ ~`、不配对的 `)`、形如实体引用的 `&…;` 不属于目标，与其后的中文同为正文——`@lezer/markdown` 只在 `URL` 节点末尾修剪这些标点，节点被中文延长后紧贴中文之前的标点不在末尾，收窄时 SHALL 补做同一步，使「后面是中文」与「后面没有中文」得到同一个目标（`https://example.invalid/abc.中文` 的目标是 `https://example.invalid/abc`）；配对的括号与其它 ASCII 字符（`- = / # %41`）MUST NOT 被剔除，该规则只在真的发生收窄时补做且 MUST NOT 另造（与 lezer 自身是同一套）；收窄只决定「目标到哪结束」，MUST NOT 改写文档、MUST NOT 重新编码 URL。链接层是这条边界的唯一实现点（装饰与激活共用 `literalLinkOfNode`），MUST NOT 在装饰层与激活层各判一次。
 
 **保持原文（不装饰、无打开入口、语法树上下文天然排除——前端 MUST NOT 另写一套上下文判定）的形态**（逐条为不变量）：引用式链接的**引用点** `[text][ref]` / `[ref]`（lezer 不把定义处的 URL 挂到引用点，拿不到目标就不该猜——本 change 只装饰定义行那一侧的 URL；引用点本身保持原文，引用点标签里的字面 URL 按「方括号文本不构成链接」requirement 作为字面 URL 装饰）；白名单外 scheme（`javascript:` / `file:` / 应用自定义协议，含 GFM 字面形态能产出的 `xmpp:`）；**大写字面的 scheme**（`HTTPS://…`——GFM 的字面自动链接只认小写 `http://` / `https://` / `mailto:`，那种写法根本不产出 `URL` 节点，因此同样保持原文；这是上游语法树的结论，不是本 change 的收窄，分类实现本身仍是大小写不敏感的，`[x](HTTPS://…)` 照旧可点）；行内代码、围栏代码块与缩进代码块（这些上下文里的节点是 `CodeText` / `InlineCode`，没有 `URL` 节点）；HTML 块与 HTML 注释（同样没有 `URL` 节点）；frontmatter 块（由既有的 frontmatter 剪枝排除——语法树本身不认识 frontmatter，这一条是剪枝顺序的产物，MUST NOT 依赖「语法树会排除它」）。
 
 目标 SHALL 经被装饰的链接元素的 `title` 属性保留可取（悬停可见、读屏可取）——外链接解码后的 URL，其余类别给目标原文；源码里的目标被隐藏后，信息 MUST NOT 丢失。标记自身 SHALL 是装饰性元素（`aria-hidden`），MUST NOT 成为无名的可读内容。
 
-**显示内容恰好是一张图片的链接：尾标贴在图片右下角外侧**（change `fix-linked-image-arrow-wrap-dec13`，Alex 2026-12-13 选 A）：形态 1 的显示文本区间与一个标准图片 `Image` 子节点（有 `(target)`）首尾逐位相同时——README 徽章 `[![徽章](b.svg)](https://…)` 即此形态——渲染态下该链接的尾标 SHALL 由图片 widget 画在图片右下角外侧：尾标底边与图片底边对齐、左缘紧贴图片右缘，与图片同一行框；链接 MUST NOT 再在末尾另出一个尾标 widget（图片包装盒占满栏宽，挂在链接末尾的尾标只能掉到图片下一行）。尾标的字符、类别、`aria-hidden` 与本节其余尾标同一份实现；图片加载中、远程图片与读取失败的占位同样带尾标，跟在占位之后同一行。为放下尾标，带尾标的图片宽度让出 1em（口径见 attachment-display「图片显示宽度的时序无关性」）。单击 / `⌘`-点击尾标与图片的结果与其余部分相同（按外层链接，见 activatable-elements 与 keymap-commands），尾标不进阅读顺序、图片 alt 不变。外层链接可激活时，链接里的**任何**图片（本款的形态，以及下文不在本款的文字 + 图片、多张图等形态）的指针 SHALL 取链接的手形（按住 `⌃` 时退为 default），MUST NOT 显示放大光标——单击与 `⌘`-点击都按外层链接、从不放大（activatable-elements 的「外观如实」）；外层链接不可激活（没有解析基准）时链接不拦截点击、单击照旧放大，图片保留放大光标。光标或选区触及该链接时照本节显露口径整条显露源码、图片按「图片引用的原文与图片并显」排在原文下一行且不带尾标，宽度回到不套链接时；渲染态因此比显露态矮约一行字高，光标进入时下方内容下移约 25px，是已知代价。显示文本里除图片外还有文字、有多张图片、图片被强调包着时不在本款：尾标仍挂在链接末尾。
+**显示内容恰好是一张图片的链接：尾标贴在图片右下角外侧**（change `fix-linked-image-arrow-wrap-dec13`，Alex 2026-12-13 选 A）：形态 1 的显示文本区间与一个标准图片 `Image` 子节点（有 `(target)`）首尾逐位相同时——README 徽章 `[![徽章](b.svg)](https://…)` 即此形态——渲染态下该链接的尾标 SHALL 由图片 widget 画在图片右下角外侧：尾标底边与图片底边对齐、左缘紧贴图片右缘，与图片同一行框；链接 MUST NOT 再在末尾另出一个尾标 widget（图片包装盒占满栏宽，挂在链接末尾的尾标只能掉到图片下一行）。尾标的字符、类别、`aria-hidden` 与本节其余尾标同一份实现；图片加载中、远程图片与读取失败的占位同样带尾标，跟在占位之后同一行。为放下尾标，带尾标的图片宽度让出 1em（口径见 attachment-display「图片显示宽度的时序无关性」）。单击 / `⌘`-点击尾标与图片的结果与其余部分相同（按外层链接，见 activatable-elements 与 keymap-commands），尾标不进阅读顺序、图片 alt 不变。外层链接可激活时，链接里的**任何**图片（本款的形态，以及下文不在本款的文字 + 图片、多张图等形态）的指针 SHALL 取链接的手形（按住 `⌃` 时退为 default），MUST NOT 显示放大光标——单击与 `⌘`-点击都按外层链接、从不放大（activatable-elements 的「外观如实」）；外层链接不可激活（没有解析基准）时链接不拦截点击、单击照旧放大，图片保留放大光标。光标或选区触及该链接时照本节显露口径整条显露源码、图片按「图片引用的原文与图片并显」排在原文下一行且不带尾标，宽度回到不套链接时；显露态下单击图片仍按外层链接，图片的指针 SHALL 同样取链接手形（外层链接可激活时）；渲染态因此比显露态矮约一行字高，光标进入时下方内容下移约 25px，是已知代价。显示文本里除图片外还有文字、有多张图片、图片被强调包着时不在本款：尾标仍挂在链接末尾。
 
 **分类判据只看目标原文，不看文件是否存在**（装饰与激活解耦）：解析得到吗、能不能打开，都是激活时才问的问题。因此「目标不存在」的链接照常装饰，代价由激活路径的人话提示承担，而不是让渲染层去猜。
 
@@ -55,6 +55,11 @@ wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]`
 
 - **WHEN** 打开一份含 `正文里的 https://example.invalid/abc中文说明 是裸 URL。` 的 Markdown
 - **THEN** `https://example.invalid/abc` 上屏为链接并带 `↗︎` 尾标，紧随的 `中文说明` 作为普通正文保留；该链接的 `title` 与 ⌘⏎ / ⌘-Click 的打开目标都是 ASCII 前缀，光标落在中文内部时 ⌘⏎ MUST NOT 打开该链接；`EditorState.doc` 与磁盘文件逐字节不变。对照：`<https://example.invalid/中文>` 与 `[home]: https://example.invalid/中文` 仍以完整中文目标装饰与打开；百分号编码的 `https://example.invalid/%E4%B8%AD` 完整保留
+
+#### Scenario: 紧贴中文之前的尾随标点不进入链接
+
+- **WHEN** 文档含 `正文 https://example.invalid/abc.中文说明`、`https://example.invalid/abc)中文`、`https://example.invalid/a(b)中文`
+- **THEN** 链接目标分别是 `https://example.invalid/abc`、`https://example.invalid/abc`、`https://example.invalid/a(b)`；被剔除的标点与中文一样是正文，装饰区间、`title` 与打开路径都不含它们；同样的后缀后面没有中文时目标相同
 
 #### Scenario: 非 CJK Unicode 路径不裁
 
@@ -119,4 +124,4 @@ wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]`
 #### Scenario: 链接里的图片按外层链接显示指针
 
 - **WHEN** 文档含 `[说明 ![图](assets/a.svg)](https://example.invalid/m)` 与 `[![甲](assets/a.svg)![乙](assets/b.svg)](https://example.invalid/t)`，另在一份 vault 外文档里含 `[![徽章](assets/badge.svg)](note.md)`（应用内笔记、没有解析基准）
-- **THEN** 前两条链接里的每张图都显示链接手形（按住 `⌃` 时 default），单击弹出外层链接的菜单、不开大图，尾标仍挂在链接末尾；vault 外文档里那张图显示放大光标、单击打开大图、不弹菜单，`→` 尾标仍画在图片右下角外侧
+- **THEN** 前两条链接里的每张图都显示链接手形（按住 `⌃` 时 default），单击弹出外层链接的菜单、不开大图，尾标仍挂在链接末尾；光标移进其中一条链接（显露态）后那几张图仍是链接手形、单击仍弹菜单；vault 外文档里那张图显示放大光标、单击打开大图、不弹菜单，`→` 尾标仍画在图片右下角外侧

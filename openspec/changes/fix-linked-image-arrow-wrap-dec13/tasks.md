@@ -23,6 +23,7 @@
 
 ## 4. 测试与验证
 
+- [x] 4.0a 评审 r1-delta 返修：delta 按合入 master（b0a84db3 起）后的 living spec 整块重抄再增改（`openspec-archive-check --change` PASS）；显露态图片同取链接手形（修前判红 `72-red-revealed.log`）；普查逐个点击改按「登记选择器 + 文档序」现取元素——WebKit 失败时诊断读到被打标的链接 mark 元素属性被移除（`71-diag-readonly.log`），改后 readonly-doc 两引擎 ×20 与 inert 反向必红 ×20 全绿（`74-` / `75-*.log`）
 - [x] 4.0 评审 r1 返修：混合形态用例 + 普查 fixture 加「外链图文 + 图片」（修前判红 `60-red-r1-census.log`）；vault 外文档不可激活分支用例 + 普查 readonly-doc 新增一条图片登记；反向必红 m9a / m9b / m10d / m10e 全红（`30-mutations-readings.md` 末节）
 
 - [x] 4.1 失败测试先行：`tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua），修前判红读数 `.local/missions/fix-linked-image-arrow-wrap-dec13/10-red.log`
