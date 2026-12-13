@@ -7,4 +7,9 @@ export type WebAccessConfig = { enabled: boolean, approval: WebApproval,
 /**
  * 选中的 Web 后端；缺省 DeepSeek（键缺席 = 现行为）。
  */
-backend: WebBackend, status: WebAccessConfigStatus, };
+backend: WebBackend, status: WebAccessConfigStatus, 
+/**
+ * origin 例外（ADR 0011 裁决点 1：Web 访问是全局设置）：规范的 `web_fetch(origin)` 规则清单，命中即
+ * 拒绝（不产批准卡）。由 [`crate::config`] 装载期逐项校验后填入；Invalid 状态下同样保留。
+ */
+origin_deny: Array<string>, };

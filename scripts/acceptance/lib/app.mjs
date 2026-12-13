@@ -306,8 +306,11 @@ export async function writeConfig({
   // 于是「M180 这类新增的 editor 配置项」不必回来改套件就能构造启动口径。
   editor = undefined,
   // [harness] 节（M304，change add-harness-probe §11）：传了才写。形状：
-  // { provider, fixture, permissions: { allow, deny }, permission_mode, loopMax, warnCtxPct,
+  // { provider, fixture, review: { provider, model }, loopMax, warnCtxPct,
   //   autoCompact, kimiModel, kimiModels, rawProviders }——
+  // （审批档位 / 沙箱级别 / deny / 命令规则不再是全局配置：它们是各 vault 的策略文件，场景用顶层 `policy:`
+  //  声明，由 `writeVaultPolicy` 在起 app 之前写进 `<vault>/.lumir/permissions.json`；旧的 `permissions` /
+  //  `permission_mode` 键已随 change replace-permission-modes-with-review-tiers-dec12 退役。）
   // fixture 路径在场景加载期已被 token 替换为绝对路径（mock 脚本用 $fixtures 只读引用套件
   // fixtures 目录，不拷进 vault——拷进 vault 会留下非 .md 残留，串红场景 28/65 的
   // 「vault 里无 json/tmp 产物」断言）；$vault / $vault2 精确记号仍可经 resolveSeedPath 解析。
@@ -397,13 +400,10 @@ export async function writeConfig({
     if (harness.rawProviders !== undefined) {
       h.providers = { ...(h.providers ?? {}), ...harness.rawProviders };
     }
-    if (harness.permissions !== undefined) h.permissions = harness.permissions;
-    // 权限模式（M481，change add-harness-permission-modes）：三档闭集合 `read_only` / `vault_write`
-    // / `full_access`，缺省 `vault_write`（应用出厂口径，缺省即不写该字段）。键名与配置文件
-    // `[harness].permission_mode` 同形。**为什么场景要显式写**：默认档 `vault_write` 下
-    // `vault_patch` / `vault_create` / `vault_move` 自动放行、无批准闸，而「一切写逐个问」那批
-    // 场景（72/73/74）在 2026-10-09 三档权限落地后从未回扫——显式钉 `read_only` 才能让闸复活。
-    if (harness.permission_mode !== undefined) h.permission_mode = harness.permission_mode;
+    // 审查模型（change replace-permission-modes-with-review-tiers-dec12）：`[harness].review` 的
+    // `{ provider, model }` 原样直落（缺省 = 会话的 provider 与模型）。mock 场景的审查判定来自 fixture 顶层的
+    // `reviews` 队列（与会话 `responses` 互不错位），因此场景一般不需要写这个键。
+    if (harness.review !== undefined) h.review = harness.review;
     // 网页访问（change add-harness-web-fetch-search-nov24）：`web_access: { enabled, approval }`
     // 整表直落 `[harness].web_access`；缺省不写 = 应用出厂 enabled / allow_all。阶段5的场景
     // 869–873 用 enabled=false 与 approval=ask 构造启动口径。
@@ -1154,6 +1154,23 @@ export async function writeHarnessFlatSession({ name, vaultRoot, raw }) {
     })}\n`;
   await writeFile(path.join(dir, name), content);
   return path.join(dir, name);
+}
+
+/**
+ * 验收 vault 的权限策略文件（change replace-permission-modes-with-review-tiers-dec12）：场景顶层 `policy:`
+ * 原样（JSON）写进 `<vault>/.lumir/permissions.json`——档位 `tier`、沙箱级别 `sandbox`、`deny` / `grants` /
+ * `commands` / `review_guidance`。**起 app 之前写**（与 `fixtures` 同一时点：产品在打开 vault 时枚举，晚于它
+ * 的写入会让首帧不是场景声明的起点）。`resetVault` 整目录清空，策略文件因此不会串到下一个场景。
+ * 没有 `policy:` 的场景拿到出厂口径（审查代批 + 严格沙箱）。
+ */
+export async function writeVaultPolicy(policy) {
+  const vault = vaultDir();
+  assertVaultPathAllowed(vault, { label: "验收 vault", peer: secondVaultDir(), peerLabel: "第二个验收 vault" });
+  const dir = path.join(vault, ".lumir");
+  await mkdirp(dir);
+  const file = path.join(dir, "permissions.json");
+  await writeFile(file, `${JSON.stringify(policy, null, 2)}\n`);
+  return file;
 }
 
 export async function copyFixture(name) {
@@ -2161,17 +2178,22 @@ export function canonicalGuardPath(p, depth = 0) {
 
 /** 套件自有的**非 vault** 绝对路径根（路径闸门的**唯一扩展点**）。
  *
- *  finding-727 P3-2：先返回 `[]`——当前没有任何场景用绝对路径写 / 删 vault 之外的套件自有
- *  目录（全场景盘点 0 条）。`envHome()` 更不能放进来：`envWrite` / `mockFill` / `envChmod`
- *  的写入判定点是 `util.mjs::envRelPath`（只收相对 `<envHome>/lumir` 的路径、拒绝对路径与
- *  `..`），把它同时放进本闸门会开第二条写 / 删通道（REVIEW.md「同一语义两处真源」条）。
+ *  finding-727 P3-2 原本先返回 `[]`（当时零消费者）；change
+ *  replace-permission-modes-with-review-tiers-dec12 带来第一个消费者：场景 token `$outside`
+ *  （`<envHome>/../outside`）。三档权限场景要在 vault / 临时目录 / Lumir 配置目录之外造合成
+ *  目录（沙箱外导出目标、本地裸远端），测完再删——这些路径只能是绝对路径，故在这里放行**这一个
+ *  根**（见 {@link resolveVaultActionPath} 的绝对路径分支）。
  *
- *  将来确有一个具体消费者（例如另一 change 的合成目录 token）时，只改这一个函数；不要在动作
- *  里各写一份前缀比较。两个合成 vault 不是「额外根」，它们是绝对路径的默认放行面，
- *  见 {@link resolveVaultActionPath}。
+ *  `envHome()` 仍不能放进来：`envWrite` / `mockFill` / `envChmod` 的写入判定点是
+ *  `util.mjs::envRelPath`（只收相对 `<envHome>/lumir` 的路径、拒绝对路径与 `..`），把它同时
+ *  放进本闸门会开第二条写 / 删通道（REVIEW.md「同一语义两处真源」条）。
+ *
+ *  将来再有新的套件自有根，只改这一个函数；不要在动作里各写一份前缀比较。两个合成 vault
+ *  不是「额外根」，它们是绝对路径的默认放行面。
  */
 function suiteOwnedRoots() {
-  return [];
+  // 与 execute.mjs 的 `$outside` token 同源（`path.join(path.dirname(envHome()), "outside")`）。
+  return [path.join(path.dirname(envHome()), "outside")];
 }
 
 /** `canonical` 是否**严格**位于 `root` 之下（不等于根本身）。 */
@@ -2190,9 +2212,10 @@ function isInsideOrEqual(canonical, root) {
  *  判据（三条，缺一条就是一条逃逸路径）：
  *  1. 相对路径 → 相对**本步的**合成 vault（`vault: second` 用第二个），规范化后必须严格落在
  *     该 vault 内；`../../x` 这类 `..` 逃逸被拒。
- *  2. 绝对路径 → 只允许两个合成 vault 之下（同样严格在根内，根本身拒绝；`suiteOwnedRoots()`
- *     当前为空，见其注释）。场景里 `$vault-b/beta.md` 这类合法写法（场景 263 删第二 vault 的
- *     唯一文件）在此放行；用户 HOME / `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。
+ *  2. 绝对路径 → 只允许两个合成 vault 与 {@link suiteOwnedRoots}（当前唯一一项是 `$outside`，
+ *     见其注释）之下（同样严格在根内，根本身拒绝）。场景里 `$vault-b/beta.md`（场景 263 删第二
+ *     vault 的唯一文件）与 `$outside/...`（935 / 937 的沙箱外合成目录）在此放行；用户 HOME /
+ *     `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。
  *  3. 符号链接逃逸 → 用 `canonicalGuardPath`（真实路径 + 悬空链接展开）规范化后再判，链接
  *     指向 root 之外即拒；`vault/${链接}/${文件}` 与 `vault/${悬空链接}` 两种形态都覆盖。
  *
@@ -2237,8 +2260,8 @@ export function resolveVaultActionPath(arg, { vault, label = "vault 动作", fol
     }
     if (!canonicalRoots.some((root) => isStrictlyInside(canonical, root))) {
       throw new StepError(
-        `${label} 的绝对路径只允许两个合成 vault 之下（无任何根包含 ${arg} -> ${canonical}）：` +
-          `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
+        `${label} 的绝对路径只允许套件自有根（两个合成 vault + suiteOwnedRoots 里的 $outside 类根）之下` +
+          `（无任何根包含 ${arg} -> ${canonical}）：允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
       );
     }
     return canonical;
@@ -2267,8 +2290,8 @@ export function resolveVaultActionPath(arg, { vault, label = "vault 动作", fol
   }
   if (!canonicalRoots.some((root) => isInsideOrEqual(parent, root))) {
     throw new StepError(
-      `${label} 的绝对路径只允许两个合成 vault 之下（无任何根包含 ${arg} -> ${target}）：` +
-        `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
+      `${label} 的绝对路径只允许套件自有根（两个合成 vault + suiteOwnedRoots 里的 $outside 类根）之下` +
+        `（无任何根包含 ${arg} -> ${target}）：允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
     );
   }
   return target;

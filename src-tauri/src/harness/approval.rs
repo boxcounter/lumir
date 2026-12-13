@@ -1,4 +1,4 @@
-//! 批准闸（design §6-§7）：ask 档工具调用的挂起 / 采纳 / 拒绝。
+//! 批准闸（design §6-§7）：需要人确认的工具调用的挂起 / 采纳 / 拒绝。人的批准只对那一次调用有效。
 //!
 //! 一次一轮至多一个挂起请求：工具循环线程把请求（含回传通道）park 进会话后
 //! 阻塞在 `rx.recv()` 上；`harness_approve` 按 id 找到请求、记录 JSONL、经通道发回决定。
@@ -37,13 +37,6 @@ pub struct ApprovalDecision {
     pub approved: bool,
     /// 拒绝原因（可选），随工具结果回送模型。
     pub reason: Option<String>,
-    /// 「采纳且本会话不再问」（design §6 次级动作）：true 时由 gated_execute 把该调用的
-    /// 会话记忆键写入会话内批准缓存（[`super::permission_cache`]）。点普通采纳是 false
-    /// ——显式逐次记忆，不自动记（裁决点 4 落 A）。
-    pub remember: bool,
-    /// 「以后都允许 `<规则>`」（change harness-permission-rules-oct23 A1）：true 且采纳时
-    /// 由 `harness_approve` 在 resolve **之前**把规则写回全局配置——写失败则批准保持待决。
-    pub persist_rule: bool,
 }
 
 /// 批准通道上的一次性信号：采纳 / 拒绝决定，或「本轮被停止」的收回。
@@ -81,23 +74,12 @@ pub struct ApprovalRequest {
     pub cron_task: Option<serde_json::Value>,
     /// 策略变更预览（`permissions_update`，change add-vault-permission-policy-dec12 design §5.2）：
     /// 逐条「变更 + 效果」。事件载荷键 `policy_change` 与 `PendingApprovalSnapshot.policy_change`
-    /// 同源同形（都取自本字段）。该卡没有任何次级动作（`remember` / `persist_rule` 恒 `None`）。
+    /// 同源同形（都取自本字段）。批准卡只有采纳 / 拒绝两个决策动作。
     pub policy_change: Option<serde_json::Value>,
     pub web: Option<super::web::output::WebApprovalPayload>,
-    /// 该批准卡支持「采纳且本会话不再问（记住 `<粒度>`）」次级动作：`Some(粒度)` = 显示，
-    /// `None` = 不显示。粒度由 [`super::permissions::permission_prefix`] 从 argv / 路径现算
-    /// （单一真源）；危险黑名单层恒 `None`——那一层先于 allow 规则与会话缓存，按钮点了也不
-    /// 生效（D3 裁决：死按钮藏起来）。是面板动作可见性的唯一开关——`PendingApprovalSnapshot`
-    /// 原样镜像给前端。
-    pub remember: Option<String>,
-    /// 该批准卡支持「以后都允许 `<规则>`」次级动作：`Some(规则原文)` = 显示，`None` = 不显示。
-    /// 规则文本同样由 [`super::permissions::permission_prefix`] 生成（后端单一真源，按钮逐字
-    /// 显示）；`vault_delete` / `cron_task_*` 不给（Q7 裁决）。
-    pub persist_rule: Option<String>,
-    /// 模式匹配的主体串（规则文本的现算输入之一；`harness_approve` 持久化时**不采信前端**
-    /// 传入的任何文本，从本字段 + `argv` 重算）。`PendingApprovalSnapshot` 不含它——
-    /// 前端没有消费者。
-    pub subject: String,
+    /// 提权申请（`cli_run` 的 `escalate` 入参原样：`{write_paths, justification}`）：批准卡逐条列出要额外写的路径。
+    /// 事件载荷键 `escalate` 与 `PendingApprovalSnapshot.escalate` 同源同形。
+    pub escalate: Option<serde_json::Value>,
     /// 发起者（design §8.3）：交互调用是 `Interactive`，子运行透传的请求带来源三件。
     pub source: ApprovalSource,
     /// 决定回传通道（harness_approve 发 Decided；停止本轮发 Withdrawn）。
@@ -112,9 +94,6 @@ impl ApprovalRequest {
         argv: Option<Vec<String>>,
         purpose: Option<String>,
         reason: Option<DecisionReason>,
-        subject: String,
-        remember: Option<String>,
-        persist_rule: Option<String>,
         tx: Sender<ApprovalSignal>,
     ) -> Self {
         Self {
@@ -127,9 +106,7 @@ impl ApprovalRequest {
             cron_task: None,
             policy_change: None,
             web: None,
-            remember,
-            persist_rule,
-            subject,
+            escalate: None,
             source: ApprovalSource::Interactive,
             tx,
         }
@@ -149,6 +126,12 @@ impl ApprovalRequest {
     /// 附带策略变更预览（`permissions_update` 的批准卡载荷）。
     pub fn with_policy_change(mut self, policy_change: Option<serde_json::Value>) -> Self {
         self.policy_change = policy_change;
+        self
+    }
+
+    /// 附带提权申请（带 `escalate` 的 `cli_run` 批准卡载荷）。
+    pub fn with_escalate(mut self, escalate: Option<serde_json::Value>) -> Self {
+        self.escalate = escalate;
         self
     }
 

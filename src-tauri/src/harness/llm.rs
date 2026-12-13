@@ -156,7 +156,7 @@
 use std::io::BufRead;
 
 use crate::commands::CommandError;
-use crate::config::{AttachmentNamingTarget, HarnessConfig, TitleTarget, WireApi};
+use crate::config::{AttachmentNamingTarget, HarnessConfig, ReviewTarget, TitleTarget, WireApi};
 
 use super::events::StreamSink;
 use super::thinking::{self, ThinkingEffort};
@@ -725,6 +725,10 @@ const SESSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300)
 /// 命名调用的独立超时（change add-session-auto-naming，design D8：便宜档的调用形态之一，
 /// **不复用**会话请求的 300 秒——超时即 `harness_title_failed`，失败静默）。
 pub const TITLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+/// 审查模型调用的独立超时（change replace-permission-modes-with-review-tiers-dec12，design §5：
+/// 30 秒）：与命名调用同形（一次性、无工具、不共用会话请求的 300 秒），但审查要读完整动作与
+/// 用户消息再下判断，比起标题给更宽的预算。超时即错误，交互会话转问人、无人值守按拒绝。
+pub const REVIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// reqwest blocking client 的唯一构造口（会话请求与命名调用共用 TLS 口径，只有超时不同）。
 fn http_client(timeout: std::time::Duration) -> Result<reqwest::blocking::Client, CommandError> {
@@ -965,10 +969,62 @@ pub fn title_client(
     vault_id: &str,
     mock_start: usize,
 ) -> Result<Box<dyn LlmClient>, CommandError> {
+    aux_client(config, target, vault_id, title_call(mock_start))
+}
+
+/// 审查模型调用的 client（change replace-permission-modes-with-review-tiers-dec12，ADR 0011
+/// 第 7 节）：与 [`title_client`] **同一份装配**（[`aux_client`]）——只消费
+/// [`HarnessConfig::review_target`] 解析出的五字段、无工具（工具由 [`Request`] 决定，审查请求
+/// 恒空）、独立 [`REVIEW_TIMEOUT`]；mock 走 fixture 顶层独立的 `reviews` 队列（与会话
+/// `responses`、`titles`、`naming` 互不错位）。`mock_start` = 本会话已弹过的 `reviews` 条数。
+pub fn review_client(
+    config: &HarnessConfig,
+    target: &ReviewTarget,
+    vault_id: &str,
+    mock_start: usize,
+) -> Result<Box<dyn LlmClient>, CommandError> {
+    aux_client(config, target, vault_id, review_call(mock_start))
+}
+
+fn title_call(mock_start: usize) -> AuxCall {
+    AuxCall {
+        label: "命名调用",
+        timeout: TITLE_TIMEOUT,
+        mock_queue: "titles",
+        mock_start,
+    }
+}
+
+fn review_call(mock_start: usize) -> AuxCall {
+    AuxCall {
+        label: "审查调用",
+        timeout: REVIEW_TIMEOUT,
+        mock_queue: "reviews",
+        mock_start,
+    }
+}
+
+/// 一次性后台辅助调用（命名 / 审查）在装配上的差异面：文案里的称呼、独立超时、mock 队列名。
+struct AuxCall {
+    label: &'static str,
+    timeout: std::time::Duration,
+    mock_queue: &'static str,
+    mock_start: usize,
+}
+
+/// [`title_client`] 与 [`review_client`] 共用的装配：校验顺序、错误码与 `network_client` 口径
+/// 只此一份（REVIEW.md 「同一语义两处真源」条）。
+fn aux_client(
+    config: &HarnessConfig,
+    target: &TitleTarget,
+    vault_id: &str,
+    call: AuxCall,
+) -> Result<Box<dyn LlmClient>, CommandError> {
+    let label = call.label;
     if target.provider.is_empty() {
         return Err(CommandError::new(
             "harness_provider_missing",
-            "命名调用没有可用的 provider：请在设置面板添加一个 provider",
+            format!("{label}没有可用的 provider：请在设置面板添加一个 provider"),
         ));
     }
     if target.preset == crate::config::ProviderPreset::Mock {
@@ -981,16 +1037,19 @@ pub fn title_client(
                     "provider 为 mock 但 harness.providers.mock.fixture 未配置",
                 )
             })?;
-        return MockClient::titles_from_file(std::path::Path::new(&fixture)).map(|client| {
-            Box::new(client.for_vault(vault_id).with_title_start(mock_start)) as Box<dyn LlmClient>
-        });
+        return MockClient::queue_from_file(std::path::Path::new(&fixture), call.mock_queue).map(
+            |client| {
+                Box::new(client.for_vault(vault_id).with_title_start(call.mock_start))
+                    as Box<dyn LlmClient>
+            },
+        );
     }
     let name = target.provider.as_str();
     if target.preset.requires_api_key() && target.api_key.trim().is_empty() {
         return Err(CommandError::new(
             "harness_api_key_missing",
             format!(
-                "命名调用所用 provider（{name}）的 api_key 未配置：请在设置面板填写 API Key（或检查 config.json 的 harness.providers.{name}.api_key）"
+                "{label}所用 provider（{name}）的 api_key 未配置：请在设置面板填写 API Key（或检查 config.json 的 harness.providers.{name}.api_key）"
             ),
         )
         .param("provider", name));
@@ -999,7 +1058,7 @@ pub fn title_client(
         return Err(CommandError::new(
             "harness_model_missing",
             format!(
-                "命名调用所用 provider（{name}）未配置任何模型：请在设置面板的模型清单里声明（或检查 config.json 的 harness.providers.{name}.models）"
+                "{label}所用 provider（{name}）未配置任何模型：请在设置面板的模型清单里声明（或检查 config.json 的 harness.providers.{name}.models）"
             ),
         )
         .param("provider", name));
@@ -1014,14 +1073,14 @@ pub fn title_client(
         return Err(CommandError::new(
             "harness_base_url_missing",
             format!(
-                "命名调用所用 provider（{name}）是兼容端点预设，必须先填写 Base URL：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
+                "{label}所用 provider（{name}）是兼容端点预设，必须先填写 Base URL：请在设置面板填写（或检查 config.json 的 harness.providers.{name}.base_url）"
             ),
         )
         .param("provider", name));
     };
     let preset = protocol_preset(target.preset);
     let base = base.trim_end_matches('/');
-    let http = http_client(TITLE_TIMEOUT)?;
+    let http = http_client(call.timeout)?;
     Ok(network_client(
         config,
         &target.provider,
@@ -2573,6 +2632,18 @@ impl MockClient {
         Self::queue_from_str(text, "titles", source)
     }
 
+    /// 审查模型的 mock client（change replace-permission-modes-with-review-tiers-dec12）：读 fixture
+    /// 顶层**可选 `reviews` 数组**——与会话 `responses`、`titles`、`naming` 互不错位。缺失 / 空 ⇒
+    /// 空队列（每次调用得到空正文 ⇒ 解析侧判输出非法 ⇒ 按审查出错处理）。
+    pub fn reviews_from_file(path: &std::path::Path) -> Result<Self, CommandError> {
+        Self::queue_from_file(path, "reviews")
+    }
+
+    /// [`Self::reviews_from_file`] 的文本形态（单测直接用）。
+    pub fn reviews_from_str(text: &str, source: &str) -> Result<Self, CommandError> {
+        Self::queue_from_str(text, "reviews", source)
+    }
+
     /// 图片语义命名的 mock client（change add-semantic-image-naming，design §4 / §9）：读 fixture
     /// 顶层**可选 `naming` 数组**——与会话 `responses`、标题 `titles` 两条队列互不错位。
     /// 缺失 / 空 ⇒ 空队列（每次调用得到空正文 ⇒ 解析侧判「输出不可用」⇒ 保留暂存名）。
@@ -2585,7 +2656,7 @@ impl MockClient {
         Self::queue_from_str(text, "naming", source)
     }
 
-    /// 一次性后台队列的统一装配（`queue` = `titles` / `naming`）：两条队列的元素形状与
+    /// 一次性后台队列的统一装配（`queue` = `titles` / `naming` / `reviews`）：两条队列的元素形状与
     /// `responses` 相同，只是键不同、各自独立计数。
     fn queue_from_file(path: &std::path::Path, queue: &str) -> Result<Self, CommandError> {
         let text = std::fs::read_to_string(path).map_err(|e| {
@@ -2900,6 +2971,22 @@ impl StreamSink for DiscardStreamSink {
 
 #[cfg(test)]
 mod tests {
+    /// 辅助调用的装配差异面（审查 / 命名）：超时、称呼、mock 队列各走各的，不串（change
+    /// replace-permission-modes-with-review-tiers-dec12）。
+    #[test]
+    fn aux_calls_keep_their_own_timeout_label_and_mock_queue() {
+        let review = super::review_call(3);
+        assert_eq!(review.timeout, std::time::Duration::from_secs(30));
+        assert_eq!(
+            (review.label, review.mock_queue, review.mock_start),
+            ("审查调用", "reviews", 3)
+        );
+        let title = super::title_call(0);
+        assert_eq!(title.timeout, std::time::Duration::from_secs(20));
+        assert_eq!((title.label, title.mock_queue), ("命名调用", "titles"));
+        assert_ne!(review.timeout, title.timeout);
+    }
+
     use super::*;
 
     const FIXTURE: &str = r#"{

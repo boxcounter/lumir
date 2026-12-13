@@ -11,8 +11,12 @@ import assert from "node:assert/strict";
 import {
   approvalArgsText,
   approvalReasonText,
+  isPolicyGrantEntry,
   parseDecisionReason,
   parsePolicyChangePreview,
+  parseSandboxState,
+  resultMarksNoSandbox,
+  sandboxNoteLines,
 } from "../../src/harness-panel.ts";
 import { ERROR_COPY } from "../../src/copy-data.ts";
 import { setLanguageRoot, t, tPlural } from "../../src/copy.ts";
@@ -133,4 +137,154 @@ test("错误码映射：policy_invalid / policy_denied_path / policy_file_protec
   assert.equal(ERROR_COPY.policy_invalid, "D1236");
   assert.equal(ERROR_COPY.policy_denied_path, "D1237");
   assert.equal(ERROR_COPY.policy_file_protected, "D1238");
+});
+
+// ---- change add-cli-run-sandbox-dec12：授权批准卡 / 沙箱状态 / 无沙箱标记 ----
+
+test("parsePolicyChangePreview：授权条目的事实（vault / 包含的 vault / 过宽）原样保留，非法条目丢弃", () => {
+  const preview = parsePolicyChangePreview({
+    changes: [
+      { op: "add", pattern: "a/", matches: 1 },
+      {
+        op: "add_grant",
+        path: "/code/app",
+        access: "read",
+        vault: { name: "app", denies: 2, inside: false },
+        contains_vaults: [],
+        broad: false,
+      },
+      {
+        op: "remove_grant",
+        path: "/home",
+        access: "read",
+        vault: null,
+        contains_vaults: ["a", "b", 3],
+        broad: true,
+      },
+      { op: "add_grant", path: "", access: "read" },
+      { op: "add_grant", access: "read" },
+    ],
+  });
+  assert.ok(preview !== undefined);
+  assert.equal(preview.changes.length, 3);
+  const [deny, add, remove] = preview.changes;
+  assert.ok(deny !== undefined && !isPolicyGrantEntry(deny));
+  assert.ok(add !== undefined && isPolicyGrantEntry(add));
+  assert.deepEqual(add, {
+    op: "add_grant",
+    path: "/code/app",
+    access: "read",
+    vault: { name: "app", denies: 2, inside: false },
+    containsVaults: [],
+    broad: false,
+  });
+  assert.ok(remove !== undefined && isPolicyGrantEntry(remove));
+  assert.deepEqual(remove.containsVaults, ["a", "b"]);
+  assert.equal(remove.broad, true);
+  assert.equal(remove.vault, null);
+  // 只有授权条目也能成卡；vault.denies 缺失 = 策略非法（null）。
+  const only = parsePolicyChangePreview({
+    changes: [{ op: "add_grant", path: "/x", vault: { name: "v" } }],
+  });
+  const entry = only?.changes[0];
+  assert.ok(entry !== undefined && isPolicyGrantEntry(entry));
+  assert.deepEqual(entry.vault, { name: "v", denies: null, inside: false });
+});
+
+test("approvalArgsText：授权条目在工具行上以 +路径 / -路径 呈现", () => {
+  const policyChange = parsePolicyChangePreview({
+    changes: [
+      { op: "add", pattern: "finance/", matches: 1 },
+      { op: "add_grant", path: "/code/app", access: "read" },
+      { op: "remove_grant", path: "/old", access: "read" },
+    ],
+  });
+  assert.equal(approvalArgsText({ policyChange }), "+finance/ +/code/app -/old");
+});
+
+test("parseSandboxState：只收闭集合级别，告警逐条宽容解析", () => {
+  assert.equal(parseSandboxState(undefined), null);
+  assert.equal(parseSandboxState({ level: "loose" }), null);
+  assert.equal(parseSandboxState("off"), null);
+  // `tier` 同载：缺键（旧后端）/ null（策略文件非法）/ 闭集合外 ⇒ null（控件隐藏，不伪造档位）。
+  assert.deepEqual(parseSandboxState({ level: "off" }), { level: "off", warnings: [], tier: null });
+  assert.deepEqual(parseSandboxState({ level: "strict", tier: "ask" }), { level: "strict", warnings: [], tier: "ask" });
+  assert.equal(parseSandboxState({ level: "strict", tier: "yolo" })?.tier, null);
+  assert.equal(parseSandboxState({ level: "invalid", tier: null })?.tier, null);
+  const state = parseSandboxState({
+    level: "permissive",
+    warnings: [
+      { kind: "granted_vault_invalid", vault: "b", path: "/x/b", reason: "未知字段 deyn" },
+      { kind: "granted_vault_invalid" },
+      "junk",
+    ],
+  });
+  assert.deepEqual(state?.warnings, [
+    { kind: "granted_vault_invalid", vault: "b", path: "/x/b", reason: "未知字段 deyn" },
+  ]);
+});
+
+test("sandboxNoteLines：off 才有常驻提示，被授权 vault 策略非法有告警，其余态不产行", () => {
+  inLanguage("zh", () => {
+    assert.deepEqual(sandboxNoteLines(null), []);
+    for (const level of ["strict", "permissive", "invalid", "unavailable"] as const) {
+      assert.deepEqual(sandboxNoteLines({ level, warnings: [], tier: null }), [], level);
+    }
+    assert.deepEqual(sandboxNoteLines({ level: "off", warnings: [], tier: null }), [
+      "沙箱已关闭：命令能读到 deny 路径，隐私不保证",
+    ]);
+    assert.deepEqual(
+      sandboxNoteLines({
+        level: "permissive",
+        tier: null,
+        warnings: [{ kind: "granted_vault_invalid", vault: "b", path: "/x/b", reason: "r" }],
+      }),
+      ["被授权的 vault「b」的权限策略文件不可用，它整体不可读：r"],
+    );
+  });
+  inLanguage("en", () => {
+    assert.match(sandboxNoteLines({ level: "off", warnings: [], tier: null })[0] ?? "", /Sandbox is off/);
+  });
+});
+
+test("resultMarksNoSandbox：只认结果信封里 sandbox === 'off'", () => {
+  assert.equal(resultMarksNoSandbox('{"ok":true,"sandbox":"off"}'), true);
+  assert.equal(resultMarksNoSandbox('{"ok":true}'), false);
+  assert.equal(resultMarksNoSandbox('{"sandbox":"permissive"}'), false);
+  assert.equal(resultMarksNoSandbox("not json"), false);
+  assert.equal(resultMarksNoSandbox(undefined), false);
+});
+
+test("文案：授权批准卡 / 沙箱提示 / 标记的中英双档与复数档", () => {
+  inLanguage("zh", () => {
+    assert.equal(t("D1240", { path: "/a" }), "新增只读授权：/a");
+    assert.equal(t("D1241", { path: "/a" }), "移除只读授权：/a");
+    assert.equal(tPlural("D1242", 3, { name: "app", count: 3 }), "这是 vault「app」，它自己的 3 条 deny 仍然生效");
+    assert.match(t("D1243", { name: "app" }), /整体仍不可读/);
+    assert.match(tPlural("D1244", 1, { name: "app", count: 1 }), /位于 vault「app」内/);
+    assert.match(t("D1245", { names: "a / b" }), /都将对 agent 可读：a \/ b/);
+    assert.match(t("D1246"), /所有已登记 vault/);
+    assert.equal(t("D1248"), "无沙箱");
+  });
+  inLanguage("en", () => {
+    assert.equal(
+      tPlural("D1242", 1, { name: "app", count: 1 }),
+      "This is the vault “app”. Its own 1 deny entry still applies.",
+    );
+    assert.equal(
+      tPlural("D1242", 2, { name: "app", count: 2 }),
+      "This is the vault “app”. Its own 2 deny entries still apply.",
+    );
+    assert.equal(t("D1248"), "No sandbox");
+  });
+});
+
+test("文案：新增 deny 脚注（D1250）提醒 git 历史等既有副本需另行处理", () => {
+  inLanguage("zh", () => {
+    assert.match(t("D1250"), /git 历史/);
+    assert.match(t("D1250"), /需另行处理/);
+  });
+  inLanguage("en", () => {
+    assert.match(t("D1250"), /git history/);
+  });
 });

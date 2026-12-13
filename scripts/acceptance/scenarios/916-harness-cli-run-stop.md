@@ -5,7 +5,7 @@ tier: full
 title: cli_run 停止即时性：长命令在途点停止立即终止整个进程组、回合快速收口、工具行读命令
 open: harness-note.md
 marker: "HNL-ALPHA"
-# 第 1 条响应带正文 + cli_run sleep 30（allow 规则免批准闸）。正文先上屏、随后工具行读 sleep 30——
+# 第 1 条响应带正文 + cli_run sleep 30（沙箱内、不命中必审规则 ⇒ 直接执行，无批准闸）。正文先上屏、随后工具行读 sleep 30——
 # 点停止落在 sleep 30 执行期间。时长上界断言 = 点停止后 3 秒内「已停止」上屏且停止钮离场：
 #   - 旧实现（忽略 aborted）会等满 30 秒（sleep 退完 + 检查点收口）→ 必超 3 秒上界（区分度自证）；
 #   - 新实现 cli_run 循环里 20ms 一问 aborted()、翻真即 killpg 整组 → 亚秒级收口。
@@ -13,8 +13,6 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-cli-run-stop.json"
-    permissions:
-      allow: ["cli_run(sleep *)"]
 steps:
   - name: ⌘⇧A 打开 harness pane（旁侧分栏）
     do: keys

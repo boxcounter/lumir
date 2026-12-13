@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：378
-- 验收项（不同 item 编号）：317
-- 分档：core 39 / full 322 / bundle 5 / evidence 12（full 批 = 全部 378 个，含其余各档）
+- 场景：380
+- 验收项（不同 item 编号）：319
+- 分档：core 39 / full 324 / bundle 5 / evidence 12（full 批 = 全部 380 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -99,10 +99,8 @@
 | 68 | `68-selection-contrast` | 三主题编辑器选区带可辨（含 eink 选中区文字可读） | full |
 | 69 | `69-tab-reveal-in-tree` | TAB 右键菜单定位项（需求原话「在左栏中定位到此文件」，上屏 Reveal in File Tree）——展开祖先、目标行现身（真实 WKWebView + 真实右键通道） | full |
 | 71 | `71-harness-tool-loop-read` | Harness ② 工具循环：vault_read 读文件并回答（change add-harness-probe，mock provider） | core |
-| 72 | `72-harness-patch-approve` | Harness ③ patch 批准闸：采纳落盘、未触及部分逐字节不变、打开中会话同步（change add-harness-probe，mock provider） | core |
-| 73 | `73-harness-patch-reject` | Harness ④ patch 批准闸：拒绝不落盘（change add-harness-probe，mock provider） | full |
-| 74 | `74-harness-create-oexcl` | Harness ⑤ vault_create O_EXCL：撞名不覆盖、新名落盘（change add-harness-probe，mock provider） | full |
-| 75 | `75-harness-permissions` | Harness ⑥ 权限规则：deny 命中直接拒绝（deny > allow）、allow 命中免闸（change add-harness-probe，mock provider） | full |
+| 72 | `72-harness-patch-approve` | Harness ③ 免审 vault_patch：无批准卡直接落盘、只换命中段（未触及部分逐字节不变）、打开中会话同步、JSONL 留痕（change add-harness-probe；change replace-permission-modes-with-review-tiers-dec12 起 vault_patch 属免审层，mock provider） | core |
+| 74 | `74-harness-create-oexcl` | Harness ⑤ vault_create O_EXCL：撞名不覆盖、新名落盘（免审层：无批准闸；change add-harness-probe，mock provider） | full |
 | 76 | `76-harness-usage` | Harness ⑦ 上下文读数：usage → 控制行「ctx% · cache%」双读数（M370 起，分隔符小圆点与 modeline 同款） | full |
 | 77 | `77-harness-skill-load` | Harness ⑧ Skill：索引发现 + skill_load 按需加载 + 根外名拒绝（change add-harness-probe，mock provider） | full |
 | 78 | `78-harness-vault-scope` | 切 vault 后 harness 显示当前 vault 的会话（另一 vault 的对话不串台） | full |
@@ -133,8 +131,8 @@
 | 106 | `106-harness-session-restore` | 会话恢复：会话浮层选择器列出历史会话 → 选中恢复续聊 → 新会话 JSONL 的 system/input 与原会话衔接 | core |
 | 107 | `107-harness-send-no-doc` | 无文件打开时 harness 发送成功：无上下文纯对话不发 error（context_json 恒为 string） | full |
 | 108 | `108-harness-session-delete` | 会话删除（M406）：活跃会话拒删（harness_session_active 错误行）→ 历史会话行内两步确认删除（取消还原 / 确认删文件） | full |
-| 109 | `109-harness-permission-chip`<br>`109b-permission-pop-keyboard-dec11` | 权限 chip（M414）：短名读数 / 三档浮层（全名 + 每档一行释义）/ 档位写回 config（change add-harness-permission-modes）<br>权限浮层的键盘游标：打开即持焦于当前档，↓ + Enter 选定，⌃G 收浮层且不收面板（change propose-popup-nav-contract-dec11） | full<br>full |
-| 110 | `110-harness-approval-purpose-remember` | 批准卡（M414）：purpose 用途句 + 组合命令拆段 + 「采纳且本会话不再问」免闸（change add-harness-permission-modes，mock provider） | core |
+| 109 | `109-harness-permission-chip`<br>`109b-permission-pop-keyboard-dec11` | 档位与沙箱 chip：读数 / 两组浮层（全名 + 一行释义）/ 选择写回 vault 策略文件 / 切到完全放开与关闭沙箱先过确认框（change replace-permission-modes-with-review-tiers-dec12 取代 M414 的权限 chip）<br>档位与沙箱浮层的键盘游标：打开即持焦于当前档，↓ + Enter 选定，⌃G 收浮层且不收面板（change propose-popup-nav-contract-dec11；档位控件 change replace-permission-modes-with-review-tiers-dec12） | full<br>full |
+| 110 | `110-harness-approval-purpose-remember` | 批准卡：purpose 用途句 + 组合命令拆段 + 没有次级动作——同一条命令再来仍要问（会话批准缓存已退役；change replace-permission-modes-with-review-tiers-dec12，mock provider） | core |
 | 111 | `111-harness-vault-move-delete` | vault 写重定向链 + vault_move / vault_delete 的面板呈现与批准卡（M414 验收面，mock provider） | full |
 | 112 | `112-paste-image-to-vault` | 贴剪贴板图片入 vault（落盘笔记同目录 + 转码 + 内容寻址命名 + 引用 + 渲染） | core |
 | 113 | `113-paste-image-dedupe-across-notes` | 同图跨笔记再贴不产生副本（全 vault 内容寻址去重，首贴位置赢） | full |
@@ -143,7 +141,7 @@
 | 117 | `117-harness-composer-soft-break` | composer 一次 ⇧Enter 即换行：第二行落在下一行的行位（M419，HC1） | core |
 | 118 | `118-harness-composer-autoscroll` | composer 断行后视口自动滚到光标行：最下一行带 = 新断出的空行（M419，HC2） | full |
 | 119 | `119-toast-anchor-pane`<br>`119s-toast-stack-two-sticky` | toast 锚定发起 pane 右下角（分栏态不跨 pane）<br>同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达） | full<br>full |
-| 120 | `120-list-lazy-continuation-indent` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进） | full |
+| 120 | `120-list-lazy-continuation-indent`<br>`120w-list-leading-whitespace-dec12` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进）<br>列表续行的行首空白可见、按列映射显示（标准缩进对齐正文、非标准缩进如实显示），光标逐格经过行首空白，⌃D 可见地左移 | full<br>full |
 | 121 | `121g-harness-excerpt-card-gestures` | 摘录引用卡片：卡内拖拽 / ⌃-点击 / ⌥-点击不跳回，末步普通点击跳回（对照） | full |
 | 123 | `123-harness-agents-local-md` | vault 根 AGENTS.local.md 自动装配为第三层（本地覆盖层排在 vault 根 AGENTS.md 之后） | full |
 | 124 | `124-harness-sessions-per-vault` | 会话留存按 vault 分目录：两 vault 各落各目录（目录名 = 注册表 id），浮层只见当前 vault 的会话，根下零平铺 | full |
@@ -168,7 +166,7 @@
 | 147 | `147-harness-composer-family-outside` | composer 族外键（⌥G / ⌃V / Tab）不回退（M447） | full |
 | 148 | `148-harness-image-mention` | composer 图片编号与 @ 引用：卡片编号 = 投递标签同源 + 留存文本面无标签 + 恢复后编号一致 + 移除位序重编 | full |
 | 150 | `150-harness-composer-line-start-and-caret-geometry` | composer 卡片后空行：⌃B 落前一行行末 + ⌃A 回行首（M457） | full |
-| 151 | `151-harness-approval-reason` | 批准卡判定依据行（M459）：危险黑名单 / 模式默认分层 / deny 规则原文三类拦截各说得出理由（mock provider） | full |
+| 151 | `151-harness-approval-reason` | 批准卡判定依据行（M459；新集合 change replace-permission-modes-with-review-tiers-dec12）：ask 档下命中必审规则的两类越界动作各说得出理由、vault 命令规则 forbid 的原文落工具行（mock provider） | full |
 | 152 | `152-harness-transcript-link-and-time`<br>`152b-harness-bracket-link-dec12`<br>`152t-harness-link-tab` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数<br>harness 面板：方括号文本按正文可见、里面的裸 URL 是只含 URL 的锚；标签是 URL 的标准链接取 `(` 之后的目标<br>harness 外链 Tab 可达：合成回复里的外链可被 Tab 聚焦、Enter 弹链接菜单、Esc 归还焦点到该链接 | full<br>full<br>full |
 | 153 | `153-ordered-list-auto-mode` | 列表自动模式（M461）——进入列表编辑、Enter 续行 / 空项退出、裸 marker 第一次 Backspace 删除 | full |
 | 154 | `154-harness-composer-prev-line-end` | composer 末段空行行首 ⌃B 落上一行行末（M465，HC4 第 1 条） | full |
@@ -188,7 +186,7 @@
 | 172 | `172-cron-silent-run` | silent-run：静默运行、全程零通知、会话留存可查（§7.4） | full |
 | 173 | `173-cron-invalid-task` | 配置非法项只丢弃该项：at=25:00 落 cron_task_invalid、合法任务照常触发（§7.5） | full |
 | 174 | `174-cron-daily-dedup` | 当日去重：通知一次后重启 + 多次切前台不再投递（§7.6） | full |
-| 175 | `175-cron-approval-abort` | 无人值守运行遇批准闸即中止（approval_required），不挂起、不放行（§3.5 / §6.4） | full |
+| 175 | `175-cron-approval-abort` | 无人值守运行遇到该问人的越界动作按拒绝回送模型、运行继续收尾，不挂起、不放行、不再中止整次运行（cron spec「运行装配与会话形态」；change replace-permission-modes-with-review-tiers-dec12） | full |
 | 207 | `207-cron-conversational-register` | 对话注册定时任务：批准卡（任务要素）→ 采纳落盘 → 注册即生效 → 过点通知、未点击零运行（tasks §8.1） | full |
 | 208 | `208-cron-register-skip-today` | 注册日不补触发：已过点注册写当日种子，切前台 / 重启都不投递（tasks §8.2） | full |
 | 209 | `209-cron-register-reject` | 拒绝注册不落盘：同一轮里另一条已采纳的任务必须在文件里（正观测）（tasks §8.3） | full |
@@ -208,13 +206,12 @@
 | 226 | `226-vault-remove` | vault 列表移除（M646）：当前项无移除入口 / 行内两步确认 / 只删注册表项 / 8s 撤销 | full |
 | 227 | `227-fullscreen-select-esc` | 全屏遮罩内的选中动作不改变退出路径：遮罩内尝试 ⌘A 之后 Esc 仍关闭、焦点回编辑器、文档与磁盘零写入 | full |
 | 228 | `228-caret-visibility` | 光标可见性——属性盒按下即进 YAML 源码（不再出现贯穿整块的竖线）、doc-title / 正文按下不改文档、光标为 CM 默认线宽且以约 1.2s 周期闪烁（light + eink 截图证据） | evidence |
-| 229 | `229-harness-permission-rules` | 权限规则入口与包装器解包（change harness-permission-rules-oct23）：持久放行 / 删规则后重新问 / bash -lc 全只读免问 / 危险包装卡无次级动作（mock provider） | full |
-| 231 | `231-harness-readonly-write-forms`<br>`231b-harness-hidden-write-refusal` | 只读白名单收紧：写形态进闸、执行形态在完全访问档仍问（change readonly-allowlist-tightening-oct23，mock provider）<br>hidden 档写入口拒绝（M656 前提）：vault_patch 指名 .git/config 被 fs_name_invalid 拒绝且文件逐字节不变（mock provider） | full<br>full |
+| 231 | `231b-harness-hidden-write-refusal` | hidden 档写入口拒绝（M656 前提）：vault_patch 指名 .git/config 被 fs_name_invalid 拒绝且文件逐字节不变（mock provider） | full |
 | 232 | `232-quote-decode-error-copy` | 引用坏图：解码失败读 D588（不含「剪贴板」）+ 持久状态行、零卡片 | full |
 | 233 | `233-semantic-selection-release-snap` | 双击粗体词松开后外扩到 `**…**` → 摘录卡片原文含定界符；文档逐字节不变 | core |
 | 235 | `235-keybindings-lookup-query` | 键位速查——每命令一行的内容模型、文本查询（标签 / 别名 / id）、来由零命中与查询空态 | full |
 | 236 | `236-keybindings-capture` | 键位速查——按键捕获（Home → 真实 when 绑定、被捕获的键不执行命令、⌃G 例外、无绑定空态） | full |
-| 238 | `238-escape-overlay-close`<br>`238b-ctrl-g-keeps-harness-pane-dec11` | Escape 只收最上层浮层且永不退出应用（change fix-escape-overlay-close-oct24）：权限浮层重建失焦后按 Esc、修饰键准入、焦点回还<br>harness 面板里按 ⌃G 不收面板（pane 层豁免）；有浮层时只收浮层，Esc 才收面板（change propose-popup-nav-contract-dec11） | full<br>full |
+| 238 | `238-escape-overlay-close`<br>`238b-ctrl-g-keeps-harness-pane-dec11` | Escape 只收最上层浮层且永不退出应用（change fix-escape-overlay-close-oct24）：档位与沙箱浮层重建失焦后按 Esc、修饰键准入、焦点回还（档位切换写 vault 策略文件，切到完全放开先过确认框）<br>harness 面板里按 ⌃G 不收面板（pane 层豁免）；有浮层时只收浮层，Esc 才收面板（change propose-popup-nav-contract-dec11） | full<br>full |
 | 239 | `239-escape-quit-guard` | Escape 不削弱退出守卫（change fix-escape-overlay-close-oct24 + add-quit-save-all-dialog-nov27）：dirty 文档按 Esc 不退出且不弹退出确认、⌘Q 被拦下并弹居中确认、取消后保存、干净 ⌘Q 正常放行 | core |
 | 250 | `250-settings-panel-provider-crud` | 设置面板：⌘, 打开、增删 provider、重复 id 被拒且文件不变、删除保护与空清单 | core |
 | 251 | `251-settings-panel-legacy-preset-migration` | 设置面板：旧格式 provider（无 preset）首次启动补齐迁移，二次启动不再写盘（mtime 不变） | full |
@@ -331,6 +328,11 @@
 | 930 | `930-vault-policy-deny-read-dec12` | vault 权限策略 · deny 目录后读取被拦、列表与搜索不出现、无内容泄露（change add-vault-permission-policy-dec12 task 5.1，mock provider） | full |
 | 931 | `931-vault-policy-update-dec12` | vault 权限策略 · 经对话新增 deny：批准卡要素齐全 → 采纳后文件改变 → 下一次读取被拦（change add-vault-permission-policy-dec12 task 5.2，mock provider） | full |
 | 932 | `932-vault-policy-invalid-fail-closed-dec12` | vault 权限策略 · 策略文件非法时拒绝发起新回合（错误行点名文件与第一处错误），改正后下一次发送恢复（change add-vault-permission-policy-dec12 task 1.3，mock provider） | full |
+| 933 | `933-cli-run-sandbox-dec12` | cli_run 沙箱 · deny / 其他 vault 默认互不可见 / 策略文件与祖先目录不可改 / 授权后只读可见且对方 deny 仍拦 / 沙箱关闭提示（change add-cli-run-sandbox-dec12 tasks 3.2，mock provider） | full |
+| 934 | `934-dwh-session-review-tier-dec12` | 数据仓库查询会话形态：review 档下十条 bash -lc 只读查询零次进入批准闸、零次调用审查模型；两条必审写入交审查模型（放行一条 / 拒绝一条）（change replace-permission-modes-with-review-tiers-dec12 tasks 6.2，mock provider + 本地桩） | full |
+| 935 | `935-tier-boundary-actions-dec12` | 三档各一条越界动作（审查放行 / 问我 / 完全放开直接执行）与「审查 + 宽松」组合（change replace-permission-modes-with-review-tiers-dec12 tasks 6.3，mock provider） | full |
+| 936 | `936-review-reject-ask-user-dec12` | 审查拒绝后 agent 带 ask_user 重发进入人的批准卡（change replace-permission-modes-with-review-tiers-dec12 tasks 6.4，mock provider） | full |
+| 937 | `937-vault-allow-rule-dec12` | vault 命令规则 allow 免掉默认必审清单：review 档下 git push 命中 allow 规则直接执行、不送审（本地裸仓库作远端；change replace-permission-modes-with-review-tiers-dec12 tasks 6.1，mock provider） | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

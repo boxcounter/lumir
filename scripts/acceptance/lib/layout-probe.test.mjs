@@ -40,6 +40,16 @@ test("layoutProbe 命令校验：id 与正整数 line", () => {
   assert.match(validateLayoutCommand({ id: "x", line: 1.5 }), /line/);
 });
 
+test("layoutProbe 命令校验：可选 indent { markerLine, k, bodyUnits }（change show-list-leading-whitespace-dec12）", () => {
+  assert.equal(validateLayoutCommand({ id: "x", line: 3, indent: { markerLine: 2, k: 3, bodyUnits: 3 } }), null);
+  assert.equal(validateLayoutCommand({ id: "x", line: 3, indent: { markerLine: 2, k: 6, bodyUnits: 5.5 } }), null);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, indent: null }), /indent/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, indent: { markerLine: 2, k: 3 } }), /bodyUnits/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, indent: { markerLine: 0, k: 3, bodyUnits: 3 } }), /markerLine/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, indent: { markerLine: 2, k: 2.5, bodyUnits: 3 } }), /indent\.k/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, indent: { markerLine: 2, k: 3, bodyUnits: 3, tol: 1 } }), /未知键/);
+});
+
 test("layoutProbe 客户端：ready / command / report 的 HTTP 形状", async () => {
   await withEnv(async () => {
     const calls = [];

@@ -275,13 +275,21 @@ test("pickRebuildFocus：语义键不存在时落回该段的当前项（切 pro
 test("pickRebuildFocus：整段不在 → null（调用方回落触发钮）", () => {
   const list = items(["effort", "high", true]);
   assert.equal(pickRebuildFocus(list, { seg: "model", id: "k3" }), null);
-  assert.equal(pickRebuildFocus([], { seg: "perm", id: "full_access" }), null);
+  assert.equal(pickRebuildFocus([], { seg: "tier", id: "full" }), null);
 });
 
-test("pickRebuildFocus：权限段（perm）与合并选择器三段共用同一份算式", () => {
-  const list = items(["perm", "read_only", false], ["perm", "full_access", true]);
-  assert.equal(pickRebuildFocus(list, { seg: "perm", id: "full_access" })?.id, "full_access");
-  assert.equal(pickRebuildFocus(list, { seg: "perm", id: "vault_write" })?.id, "full_access");
+test("pickRebuildFocus：档位段（tier）、沙箱段（sandbox）与合并选择器三段共用同一份算式，两组互不串段", () => {
+  const list = items(
+    ["tier", "review", false],
+    ["tier", "full", true],
+    ["sandbox", "strict", true],
+    ["sandbox", "off", false],
+  );
+  assert.equal(pickRebuildFocus(list, { seg: "tier", id: "full" })?.id, "full");
+  assert.equal(pickRebuildFocus(list, { seg: "tier", id: "ask" })?.id, "full", "键不在该段 ⇒ 落该段当前项");
+  assert.equal(pickRebuildFocus(list, { seg: "sandbox", id: "off" })?.id, "off");
+  // 两组的 id 集合不相交，但段仍是键的一半：沙箱段的键不得命中档位段的项。
+  assert.equal(pickRebuildFocus(list, { seg: "sandbox", id: "full" })?.id, "strict");
 });
 
 test("pickRebuildFocus：写回失败回滚后的重建落回回滚项（MUST NOT 用点击目标当键）", () => {

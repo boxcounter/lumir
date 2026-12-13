@@ -64,7 +64,7 @@ import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, secondVaul
 import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.mjs";
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
-import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
+import { sendLayoutCommand, validateLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
 import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { takeFsScrollSnapshot, waitFsScrollReady } from "./fs-scroll-origin.mjs";
@@ -988,13 +988,42 @@ export function checkScenario(scenario) {
   if (lang !== undefined && lang !== "zh" && lang !== "en") {
     push(`config.language 只能是 zh/en（实际 ${JSON.stringify(lang)}）——写错会静默落回产品出厂口径`);
   }
-  // harness 权限模式（M481，change add-harness-permission-modes）：三档**闭集合**，非法值在
-  // Rust 侧只发一条人话 warning 并回落 `vault_write`（不失败）。回落是静默的：写类批准闸场景
-  // （72/73/74）若把档名拼错，会拿到默认档的自动放行、断言对着没有闸的界面判红，归因指向别处。
-  // 与 `language` 同一条口径——声明了就必须是合法档（缺省不写 = 走 vault_write 出厂口径）。
-  const pm = scenario.config?.harness?.permission_mode;
-  if (pm !== undefined && !["read_only", "vault_write", "full_access"].includes(pm)) {
-    push(`config.harness.permission_mode 只能是 read_only/vault_write/full_access（实际 ${JSON.stringify(pm)}）——写错会静默回落 vault_write`);
+  // 权限旧键（change replace-permission-modes-with-review-tiers-dec12 起退役）：`config.harness.permission_mode` /
+  // `config.harness.permissions` 在应用侧只剩一条「已退役」warning、值被忽略——场景若还写它们，会拿到默认的
+  // 「审查代批」而断言对着没有闸的界面判红，归因指向别处。静态层直接点名新位置。
+  for (const retired of ["permission_mode", "permissions"]) {
+    if (scenario.config?.harness?.[retired] !== undefined) {
+      push(`config.harness.${retired} 已随旧三档权限模式退役（值会被应用忽略）——审批档位 / 沙箱级别 / deny / 命令规则写进顶层 policy:（写进 <vault>/.lumir/permissions.json）`);
+    }
+  }
+  // 顶层 `policy:`：整表落 `<vault>/.lumir/permissions.json`。档位 / 沙箱级别写错在应用侧是装载期 fail-closed
+  //（策略文件非法 ⇒ 回合被拒）或静默取缺省——静态层按闭集合挡拼错。
+  const policy = scenario.policy;
+  if (policy !== undefined) {
+    if (!isPlainTable(policy)) {
+      push(`policy 需要对象（{ tier, sandbox, deny, grants, commands, review_guidance }），实际 ${JSON.stringify(policy)}`);
+    } else {
+      const allowedKeys = ["tier", "sandbox", "deny", "grants", "commands", "review_guidance"];
+      for (const k of Object.keys(policy)) {
+        if (!allowedKeys.includes(k)) push(`policy 未知键 ${k}（拼错即静默不生效或整文件被拒，允许：${allowedKeys.join(" / ")}）`);
+      }
+      if (policy.tier !== undefined && !["review", "ask", "full"].includes(policy.tier)) {
+        push(`policy.tier 只能是 review/ask/full（实际 ${JSON.stringify(policy.tier)}）`);
+      }
+      if (policy.sandbox !== undefined && !["strict", "permissive", "off"].includes(policy.sandbox)) {
+        push(`policy.sandbox 只能是 strict/permissive/off（实际 ${JSON.stringify(policy.sandbox)}）`);
+      }
+      for (const [k, v] of Object.entries({ deny: policy.deny, grants: policy.grants, commands: policy.commands })) {
+        if (v !== undefined && !Array.isArray(v)) push(`policy.${k} 需要数组（实际 ${JSON.stringify(v)}）`);
+      }
+      if (Array.isArray(policy.commands)) {
+        for (const [i, c] of policy.commands.entries()) {
+          if (!isPlainTable(c) || typeof c.pattern !== "string" || c.pattern === "" || !["forbid", "review", "allow"].includes(c.decision)) {
+            push(`policy.commands[${i}] 需要 { pattern: 非空字符串, decision: forbid/review/allow }（实际 ${JSON.stringify(c)}）`);
+          }
+        }
+      }
+    }
   }
   // 子代理运行（change add-harness-subagents §14 / M590 验收批）：`config.harness.subagents`
   // 整表直落 `[harness].subagents`——键名 / 类型写错在 Rust 侧是「整节回落 + warning」的
@@ -1193,12 +1222,17 @@ export function checkScenario(scenario) {
     if (step.do === "layoutProbe") {
       const spec = step.layout;
       if (!isPlainTable(spec)) {
-        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows? }`);
+        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent? }`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["line", "minRows"].includes(key)) {
-            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows）`);
+          if (!["line", "minRows", "indent"].includes(key)) {
+            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent）`);
           }
+        }
+        // indent 与 runner / driver 同一份校验（validateLayoutCommand），这里静态先挡一次。
+        if (spec.indent !== undefined) {
+          const problem = validateLayoutCommand({ id: "check", line: 1, indent: spec.indent });
+          if (problem) push(`${at} do=layoutProbe 的 layout.${problem}`);
         }
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
         if (spec.minRows !== undefined && (!Number.isInteger(spec.minRows) || spec.minRows < 1)) {
@@ -2006,6 +2040,10 @@ async function appMetaTokens() {
     // 在 launchApp 里先被读一遍，运行期才写的模板会让干净 env 直接 INVALID），再由
     // `do: mockFill` 就地替换占位；仓库里的 fixture 原文不被改写（场景可重复跑）。
     $env: path.join(envHome(), "lumir"),
+    // 「vault、临时目录、Lumir 配置目录之外」的合成目录（change replace-permission-modes-with-review-tiers-dec12）：
+    // `<envHome>/../outside`。严格沙箱的可写根只有 vault / write 授权 / 临时目录，**Lumir 配置目录（$env）任何级别都不可写**，
+    // 所以「宽松级别不限写」「严格级别写沙箱外被拒」这类判据的目标路径必须落在这里，不能用 /tmp（严格本就可写）也不能用 $env。
+    $outside: path.join(path.dirname(envHome()), "outside"),
     // 本次运行唯一的记号（M752）：cron 任务的 `id` 就是系统通知标题，跨运行必须不同——
     // 否则上一次运行留在通知中心里的同标题通知会让「新鲜度基线」失效（见 [`runTag`]）。
     $runTag: runTag(),
@@ -5501,7 +5539,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       await waitLayoutReady(10_000);
       const tag = vars.$runTag ?? runTag();
       const id = `${tag}-layout-${Date.now().toString(36)}`;
-      await sendLayoutCommand({ id, line: spec.line });
+      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}) });
       const report = await waitLayoutReport(id, 20_000);
       if (report.fatal) {
         throw new InfraError(`layoutProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
@@ -5509,7 +5547,9 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const file = await writeLayoutReport(id, report);
       evidence.record({
         kind: "note",
-        text: `layoutProbe 第 ${report.line} 行：${report.row_count} 屏（行高 ${report.line_height}，文本 ${report.text_len} 字符，报告 ${path.relative(ctx.repoRoot, file)}）`,
+        text: `layoutProbe 第 ${report.line} 行：${report.row_count} 屏（行高 ${report.line_height}，文本 ${report.text_len} 字符` +
+          (spec.indent ? `；行首 ${report.indent_cols} 列、B ${report.indent_b}、终点 ${report.indent_end} / X(c) ${report.indent_x_end}、最大偏差 ${report.indent_max_dev}、光标列 ${report.caret_col} 偏差 ${report.caret_dev}` : "") +
+          `，报告 ${path.relative(ctx.repoRoot, file)}）`,
       });
       const minRows = spec.minRows ?? 1;
       if (!(report.row_count >= minRows)) {

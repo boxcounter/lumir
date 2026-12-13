@@ -8,7 +8,7 @@
 //! 因为 env 是进程全局。
 
 use lumir_lib::commands::CommandError;
-use lumir_lib::config::{self, HarnessConfig, HarnessModelSpec, HarnessPermissions};
+use lumir_lib::config::{self, HarnessConfig, HarnessModelSpec};
 use lumir_lib::fs_io::IgnorePolicy;
 use lumir_lib::harness::events::EventSink;
 use lumir_lib::harness::llm::{LlmClient, MockClient};
@@ -145,6 +145,16 @@ impl CollectSink {
 
 fn mock_config() -> HarnessConfig {
     config::test_mock(None)
+}
+
+/// 写当前 vault 的权限策略文件（`.lumir/permissions.json`）。
+fn set_policy(f: &Fixture, json: &str) {
+    f.write(".lumir/permissions.json", json);
+}
+
+/// 逐个问我档：越界动作（必审命令 / vault_delete）直接进人的批准闸。
+fn ask_tier(f: &Fixture) {
+    set_policy(f, "{\"deny\": [], \"tier\": \"ask\"}\n");
 }
 
 /// 给 Fixture 挂一个 Runtime（默认不建，谁用谁挂）。
@@ -652,23 +662,22 @@ fn loop_max_terminates_with_notice() {
     assert_eq!(sink.types().last().unwrap(), "done");
 }
 
+/// 命令规则 `forbid`（vault 策略文件）：确定性拒绝，**不进批准闸、不叫审查模型**；拒绝回送带命中的规则原文。
 #[test]
-fn deny_beats_allow_and_default_layering() {
-    let f = Fixture::new("deny");
-    f.write("a.md", "old\n");
-    let mut config = mock_config();
-    // deny 一条同时命中 allow 的规则：deny 赢，不进展批准闸。
-    config.permissions = HarnessPermissions {
-        allow: vec!["vault_patch".into()],
-        deny: vec!["vault_patch".into()],
-    };
+fn command_forbid_rule_denies_without_gate_or_review() {
+    let f = Fixture::new("forbid");
+    set_policy(
+        &f,
+        "{\"deny\": [], \"commands\": [{\"pattern\": \"npm run deploy*\", \"decision\": \"forbid\"}]}\n",
+    );
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
     let sink = CollectSink::default();
     let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "vault_patch",
-            "arguments": "{\"path\":\"a.md\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}"}]},
-        {"text": "好的，那我不改了。"}
+        {"tool_calls": [{"id": "c1", "name": "cli_run",
+            "arguments": "{\"command\":\"npm\",\"args\":[\"run\",\"deploy\"],\"purpose\":\"部署\"}"}]},
+        {"text": "好的，那我不部署了。"}
     ]}"#;
     let mut client = MockClient::from_str(script, "deny").unwrap();
     drive_turn(
@@ -676,26 +685,30 @@ fn deny_beats_allow_and_default_layering() {
         &runtime,
         &f.scope(),
         &config,
-        "改一下".into(),
+        "部署一下".into(),
         &mut client,
     );
     runtime.release_turn(&f.scope());
 
-    // 无 approval_request 事件；工具消息 status=denied；磁盘未变。
     assert!(!sink.types().contains(&"approval_request".to_string()));
     let snapshot = runtime.snapshot(&f.scope(), &config);
     let tool = snapshot.messages.iter().find(|m| m.role == "tool").unwrap();
     assert_eq!(tool.status.as_deref(), Some("denied"));
-    // 事件终态 status 必须是契约内的 "done"（细分状态放 summary，r1 P1-1）。
-    let event = last_tool_call_event(&sink, "vault_patch");
+    assert!(tool.review.is_none(), "forbid 不经审查模型");
+    assert!(
+        tool.text
+            .as_deref()
+            .unwrap()
+            .contains("命令规则 forbid npm run deploy*"),
+        "{:?}",
+        tool.text
+    );
+    // 事件终态 status 必须是契约内的 "done"（r1 P1-1：细分状态放 summary）。
+    let event = last_tool_call_event(&sink, "cli_run");
     assert_eq!(event["status"], "done", "{event}");
     assert!(
         event["summary"].as_str().unwrap().contains("denied"),
         "{event}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(f.vault().join("a.md")).unwrap(),
-        "old\n"
     );
 }
 
@@ -709,6 +722,7 @@ fn ask_gate_approve_executes_and_reject_leaves_disk() {
     {
         let f = Fixture::new(if approve { "approve" } else { "reject" });
         f.write("a.md", "old\n");
+        ask_tier(&f);
         let config = mock_config();
         let runtime = f.runtime();
         runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
@@ -758,13 +772,7 @@ fn ask_gate_approve_executes_and_reject_leaves_disk() {
         // 采纳 / 拒绝（拒绝带原因，随结果回送模型）。
         runtime
             .with_session(&f.scope(), |s| {
-                s.resolve_approval(
-                    &id,
-                    approve,
-                    (!approve).then(|| "先别删".to_string()),
-                    false,
-                    false,
-                )
+                s.resolve_approval(&id, approve, (!approve).then(|| "先别删".to_string()))
             })
             .expect("resolve ok")
             .expect("resolve ok");
@@ -846,12 +854,8 @@ fn patch_not_unique_error_feeds_back_without_gate() {
 fn create_o_excl_refuses_overwrite() {
     let f = Fixture::new("oexcl");
     f.write("a.md", "old\n");
-    let mut config = mock_config();
-    // allow 命中免闸，直接撞 O_EXCL。
-    config.permissions = HarnessPermissions {
-        allow: vec!["vault_create".into()],
-        deny: vec![],
-    };
+    // vault_create 免审直接执行，直接撞 O_EXCL。
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
     let sink = CollectSink::default();
@@ -1359,14 +1363,10 @@ fn vault_patch_bypasses_gate_and_writes_immediately_in_default_mode() {
 }
 
 #[test]
-fn cli_run_gated_and_allow_rule_executes() {
-    // allow 规则：cli(echo *) 免闸直执行。
+fn cli_run_outside_the_must_review_list_executes_without_gate() {
+    // 不命中必审规则的 cli_run（沙箱内）免审直接执行，任何档位都不进批准闸。
     let f = Fixture::new("cliallow");
-    let mut config = mock_config();
-    config.permissions = HarnessPermissions {
-        allow: vec!["cli(echo *)".into()],
-        deny: vec![],
-    };
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
     let sink = CollectSink::default();
@@ -1772,39 +1772,36 @@ fn snapshot_thinking_capability_follows_provider_and_model() {
 // 三档权限模式 + cli_run 分类闸门（change add-harness-permission-modes，M407）
 // ---------------------------------------------------------------------------
 
-/// 判定矩阵的三档 × 五类调用面（design §2）走**判定管线**逐格核验（mock provider 的整链路
-/// 只覆盖代表性几格，逐格矩阵在 `permissions.rs` 单测里；这条额外钉一件事：**模式来自配置**，
-/// 运行时真的读它——config 字段接不上判定管线时本用例必红）。
-///
-/// 只读档按 2026-10-09 Alex 裁决的 **Always Ask** 语义（design §2 修订）：vault_patch 进批准闸、
-/// 拒绝后磁盘不变；vault_write / full_access 两档免闸直执行。用例对只读档的那一格**拒绝**掉，
-/// 从而额外钉住「批准闸挂了、拒绝生效」这条链。
+/// 档位来自**策略文件**，运行时每次判定都读它（design §2）：同一条越界动作（`vault_delete`）在三档下的去向——
+/// `ask` 进人的批准闸（这里拒绝掉，磁盘不变）、`full` 直接执行、`review` 交审查模型（mock 脚本放行）并在工具卡留痕。
+/// 策略文件的 `tier` 接不上判定时本用例必红。
 #[test]
-fn permission_mode_is_read_from_config_per_call_face() {
-    use lumir_lib::config::PermissionMode;
-
-    let f = Fixture::new("mode-matrix");
-    f.write("a.md", "old\n");
+fn tier_is_read_from_the_policy_file_per_call_face() {
+    let f = Fixture::new("tier-matrix");
     let runtime = f.runtime();
-
-    for (mode, expect_gate, expect_status, expect_disk) in [
-        (PermissionMode::ReadOnly, true, "rejected", "old\n"),
-        (PermissionMode::VaultWrite, false, "done", "new\n"),
-        (PermissionMode::FullAccess, false, "done", "new\n"),
+    let fixture_path = f.root.join("review-fixture.json");
+    std::fs::write(
+        &fixture_path,
+        r#"{"responses": [], "reviews": [{"text": "{\"decision\":\"allow\",\"rationale\":\"用户明确要求删除 a.md。\"}"}]}"#,
+    )
+    .unwrap();
+    for (tier, expect_gate, expect_status, expect_exists, expect_review) in [
+        ("ask", true, "rejected", true, false),
+        ("full", false, "done", false, false),
+        ("review", false, "done", false, true),
     ] {
         f.write("a.md", "old\n");
-        let mut config = mock_config();
-        config.permission_mode = mode;
+        set_policy(&f, &format!("{{\"deny\": [], \"tier\": \"{tier}\"}}\n"));
+        let config = config::test_mock(Some(fixture_path.to_str().unwrap()));
         runtime.acquire_turn(&f.scope(), &config).unwrap();
         let sink = CollectSink::default();
         let script = r#"{"responses": [
-            {"tool_calls": [{"id": "c1", "name": "vault_patch",
-                "arguments": "{\"path\":\"a.md\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}"}]},
+            {"tool_calls": [{"id": "c1", "name": "vault_delete",
+                "arguments": "{\"path\":\"a.md\"}"}]},
             {"text": "好。"}
         ]}"#;
-        let mut client = MockClient::from_str(script, "mode-matrix").unwrap();
+        let mut client = MockClient::from_str(script, "tier-matrix").unwrap();
         if expect_gate {
-            // 只读档要等批准：在工作线程里跑轮次，主线程挂起-拒绝。
             let worker = {
                 let sink = sink.clone();
                 let runtime = runtime.clone();
@@ -1816,7 +1813,7 @@ fn permission_mode_is_read_from_config_per_call_face() {
                         &runtime,
                         &scope,
                         &config,
-                        "改一下".into(),
+                        "删掉 a.md".into(),
                         &mut client,
                     );
                 })
@@ -1827,17 +1824,22 @@ fn permission_mode_is_read_from_config_per_call_face() {
                         .iter()
                         .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
                 },
-                "只读档的批准请求",
+                "ask 档的批准请求",
             );
-            let id = sink
+            let request = sink
                 .events()
                 .into_iter()
                 .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-                .and_then(|e| e["id"].as_str().map(str::to_string))
-                .expect("批准请求 id");
+                .unwrap();
+            // 依据：逐个问我档的越界动作（vault_delete）。
+            assert_eq!(
+                request["reason"],
+                serde_json::json!({"kind": "tier_ask", "cause": "delete"})
+            );
+            let id = request["id"].as_str().unwrap().to_string();
             runtime
                 .with_session(&f.scope(), |s| {
-                    s.resolve_approval(&id, false, Some("先别改".into()), false, false)
+                    s.resolve_approval(&id, false, Some("先别删".into()))
                 })
                 .unwrap()
                 .unwrap();
@@ -1848,7 +1850,7 @@ fn permission_mode_is_read_from_config_per_call_face() {
                 &runtime,
                 &f.scope(),
                 &config,
-                "改一下".into(),
+                "删掉 a.md".into(),
                 &mut client,
             );
         }
@@ -1857,7 +1859,7 @@ fn permission_mode_is_read_from_config_per_call_face() {
         assert_eq!(
             sink.types().contains(&"approval_request".to_string()),
             expect_gate,
-            "{mode:?} 的批准闸与否"
+            "{tier} 档的批准闸与否"
         );
         let tool = runtime
             .snapshot(&f.scope(), &config)
@@ -1866,95 +1868,23 @@ fn permission_mode_is_read_from_config_per_call_face() {
             .rev()
             .find(|m| m.role == "tool")
             .unwrap();
-        assert_eq!(tool.status.as_deref(), Some(expect_status), "{mode:?}");
+        assert_eq!(tool.status.as_deref(), Some(expect_status), "{tier}");
         assert_eq!(
-            std::fs::read_to_string(f.vault().join("a.md")).unwrap(),
-            expect_disk,
-            "{mode:?} 的落盘结果"
+            f.vault().join("a.md").exists(),
+            expect_exists,
+            "{tier} 的落盘结果"
         );
+        // 审查留痕只出现在 review 档（tool 消息的 review 字段与 done 事件的 review 键同源）。
+        assert_eq!(tool.review.is_some(), expect_review, "{tier}");
+        if expect_review {
+            let note = tool.review.as_ref().unwrap();
+            assert_eq!(note.decision, "allow");
+            assert_eq!(note.rationale, "用户明确要求删除 a.md。");
+            let event = last_tool_call_event(&sink, "vault_delete");
+            assert_eq!(event["review"]["decision"], "allow", "{event}");
+        }
+        let _ = std::fs::remove_file(f.vault().join("a.md"));
     }
-}
-
-/// 只读档重新拥有批准闸 ⇒ `vault_patch` 的**批准窗 CAS** 在整合层复活（M407 r1 时该路径因
-/// 三档全不 gate 而不可达；Alex 2026-10-09 把 read_only 改成 Always Ask 后又可达）。
-///
-/// 场景（原 `patch_conflict_when_file_changes_during_approval`）：批准窗内文件被外部修改，
-/// old_string 在新内容里仍唯一命中——若无 CAS 基准，patch 会静默应用到新内容上。采纳执行必须
-/// 以预览基准 revision 走 CAS，变了就 `document_conflict` 回送模型，落盘不与已批准 diff 分叉。
-#[test]
-fn read_only_patch_approval_window_cas_conflict() {
-    use lumir_lib::config::PermissionMode;
-
-    let f = Fixture::new("approval-cas");
-    f.write("a.md", "old\n");
-    let mut config = mock_config();
-    config.permission_mode = PermissionMode::ReadOnly;
-    let runtime = f.runtime();
-    runtime.acquire_turn(&f.scope(), &config).unwrap();
-    let sink = CollectSink::default();
-    let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "vault_patch",
-            "arguments": "{\"path\":\"a.md\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"patched\"}]}"}]},
-        {"text": "文件被改了，我需要重新生成 diff。"}
-    ]}"#;
-    let mut client = MockClient::from_str(script, "cas").unwrap();
-    let worker = {
-        let sink = sink.clone();
-        let runtime = runtime.clone();
-        let scope = f.scope();
-        let config = config.clone();
-        std::thread::spawn(move || {
-            drive_turn(
-                &sink,
-                &runtime,
-                &scope,
-                &config,
-                "改成 patched".into(),
-                &mut client,
-            );
-        })
-    };
-    sink.wait_for(
-        |events| {
-            events
-                .iter()
-                .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        },
-        "approval_request 事件",
-    );
-    // 批准卡在只读档也带 diff 预览（写工具的预览不因档位而变）。
-    let request = sink
-        .events()
-        .into_iter()
-        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        .unwrap();
-    let diff = request["diff"].as_str().expect("patch 附 diff 预览");
-    assert!(diff.contains("-old") && diff.contains("+patched"), "{diff}");
-    // 批准窗内：文件被外部修改。
-    std::fs::write(f.vault().join("a.md"), "old\n用户手改的一行\n").unwrap();
-    let id = request["id"].as_str().unwrap().to_string();
-    runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, true, None, false, false)
-        })
-        .expect("resolve ok")
-        .expect("resolve ok");
-    worker.join().unwrap();
-    runtime.release_turn(&f.scope());
-
-    // 结果：document_conflict 回送模型；磁盘保持用户改后的内容（无分叉、无覆盖）。
-    let snapshot = runtime.snapshot(&f.scope(), &config);
-    let tool = snapshot.messages.iter().find(|m| m.role == "tool").unwrap();
-    assert_eq!(tool.status.as_deref(), Some("error"));
-    assert!(
-        tool.text.as_deref().unwrap().contains("document_conflict"),
-        "{}",
-        tool.text.as_deref().unwrap()
-    );
-    assert_eq!(
-        std::fs::read_to_string(f.vault().join("a.md")).unwrap(),
-        "old\n用户手改的一行\n"
-    );
 }
 
 /// purpose 链（design §3.4 + 5.1 任务）：
@@ -1963,12 +1893,8 @@ fn read_only_patch_approval_window_cas_conflict() {
 #[test]
 fn cli_purpose_required_and_never_widens_permission() {
     let f = Fixture::new("purpose");
-    let mut config = mock_config();
-    // allow 规则让 echo 免闸：这样「缺 purpose 被拒」只可能来自 purpose 校验，不是权限层。
-    config.permissions = HarnessPermissions {
-        allow: vec!["cli(echo *)".into()],
-        deny: vec![],
-    };
+    // echo 不命中必审规则、免审直接执行：这样「缺 purpose 被拒」只可能来自 purpose 校验，不是权限层。
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
@@ -2021,12 +1947,9 @@ fn cli_purpose_required_and_never_widens_permission() {
     // allow 规则生效路径上没出现过批准闸。
     assert!(!sink.types().contains(&"approval_request".to_string()));
 
-    // ② 粉饰性 purpose 不放宽任何判定：黑名单命令在 allow 规则 + vault_write 档下仍进批准闸。
-    let mut deny_config = mock_config();
-    deny_config.permissions = HarnessPermissions {
-        allow: vec!["cli(rm *)".into()],
-        deny: vec![],
-    };
+    // ② 粉饰性 purpose 不放宽任何判定：必审命令（rm）在逐个问我档下仍进批准闸，purpose 只影响阅读。
+    ask_tier(&f);
+    let deny_config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &deny_config).unwrap();
     let sink = CollectSink::default();
@@ -2062,7 +1985,7 @@ fn cli_purpose_required_and_never_widens_permission() {
         .expect("有批准请求 id");
     runtime
         .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, Some("不许删".into()), false, false)
+            s.resolve_approval(&id, false, Some("不许删".into()))
         })
         .unwrap()
         .unwrap();
@@ -2074,13 +1997,14 @@ fn cli_purpose_required_and_never_widens_permission() {
 #[test]
 fn cli_purpose_reaches_approval_card_payload_with_full_command() {
     let f = Fixture::new("purpose-payload");
-    let config = mock_config(); // vault_write 档：写命令逐个问
+    ask_tier(&f); // 逐个问我档：必审命令（git push）进批准闸
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
     let script = r#"{"responses": [
         {"tool_calls": [{"id": "c1", "name": "cli_run",
-            "arguments": "{\"command\":\"npm\",\"args\":[\"install\",\"--save\",\"lodash\"],\"purpose\":\"装一个依赖\"}"}]},
+            "arguments": "{\"command\":\"git\",\"args\":[\"push\",\"--force\",\"origin\"],\"purpose\":\"装一个依赖\"}"}]},
         {"text": "算了。"}
     ]}"#;
     let mut client = MockClient::from_str(script, "purpose-payload").unwrap();
@@ -2118,12 +2042,12 @@ fn cli_purpose_reaches_approval_card_payload_with_full_command() {
     // 命令原文完整在场（不被 purpose 替代或截断）。
     assert_eq!(
         request["argv"],
-        serde_json::json!(["npm", "install", "--save", "lodash"])
+        serde_json::json!(["git", "push", "--force", "origin"])
     );
     let id = request["id"].as_str().unwrap().to_string();
     runtime
         .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, Some("先不装".into()), false, false)
+            s.resolve_approval(&id, false, Some("先不装".into()))
         })
         .unwrap()
         .unwrap();
@@ -2204,12 +2128,13 @@ fn cli_write_into_vault_redirects_to_vault_tool() {
     );
 }
 
-/// vault_delete（design §5.1/§5.3）：vault_write 档仍逐个问（裁决点 1 落 B）、批准预览带路径；
+/// vault_delete（design §5.1/§5.3）：逐个问我档下进批准闸、批准预览带路径；
 /// 批准后条目进废纸篓（vault 内消失）。工具集里**没有永久删除路径**（底层只有 trash_entry）。
 #[test]
-fn vault_delete_asks_in_vault_write_and_trashes_on_approve() {
+fn vault_delete_asks_in_ask_tier_and_trashes_on_approve() {
     let f = Fixture::new("vault-delete");
     f.write("notes/a.md", "要删的\n");
+    ask_tier(&f);
     let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
@@ -2254,331 +2179,11 @@ fn vault_delete_asks_in_vault_write_and_trashes_on_approve() {
     assert_eq!(request["argv"], serde_json::json!(["notes/a.md"]));
     let id = request["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, true, None, false, false)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, true, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
     assert!(!f.vault().join("notes/a.md").exists(), "批准后进废纸篓");
-}
-
-/// 会话内批准缓存（design §6）：命中即第 5 层短路（同一 `(工具, 主体串)` 不再问）；
-/// 三层模式无关的判定永远先于缓存（黑名单不受缓存放行）。
-///
-/// 本条直接按运行时命名空间写缓存，钉的是「写进去之后判定管线确实会免问」这条语义；
-/// 写入 transport 本身（harness_approve 的 remember → gated_execute）由
-/// `approval_remember_writes_cache_and_decision_visible` 承担。
-#[test]
-fn session_approval_cache_skips_gate_for_same_subject_only() {
-    use lumir_lib::harness::permission_cache;
-
-    let f = Fixture::new("cache");
-    f.write("notes/a.md", "一\n");
-    f.write("notes/b.md", "二\n");
-    let config = mock_config();
-    let runtime = f.runtime();
-    runtime.acquire_turn(&f.scope(), &config).unwrap();
-    // 命名空间 = (vault 根, 会话 id)——与 turn.rs 的取法同源（留存文件名的 id 段）。
-    let namespace = runtime
-        .with_session(&f.scope(), |s| {
-            let id = lumir_lib::harness::jsonl::JsonlWriter::session_id_from_path(s.jsonl().path())
-                .expect("会话 id");
-            permission_cache::Namespace::new(f.scope().key(), id)
-        })
-        .unwrap();
-    permission_cache::remember(&namespace, "vault_delete", "notes/a.md");
-
-    let sink = CollectSink::default();
-    let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "vault_delete",
-            "arguments": "{\"path\":\"notes/a.md\"}"}]},
-        {"text": "删掉了。"}
-    ]}"#;
-    let mut client = MockClient::from_str(script, "cache-hit").unwrap();
-    drive_turn(
-        &sink,
-        &runtime,
-        &f.scope(),
-        &config,
-        "删 a.md".into(),
-        &mut client,
-    );
-    runtime.release_turn(&f.scope());
-    // 命中缓存 ⇒ vault_delete 不问（vault_write 档本来要问）且直接执行。
-    assert!(
-        !sink.types().contains(&"approval_request".to_string()),
-        "缓存命中不该再问：{:?}",
-        sink.types()
-    );
-    assert!(!f.vault().join("notes/a.md").exists());
-
-    // 另一主体串（b.md）不受影响，仍逐个问。
-    runtime.acquire_turn(&f.scope(), &config).unwrap();
-    let sink = CollectSink::default();
-    let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "vault_delete",
-            "arguments": "{\"path\":\"notes/b.md\"}"}]},
-        {"text": "好。"}
-    ]}"#;
-    let mut client = MockClient::from_str(script, "cache-miss").unwrap();
-    let worker = {
-        let sink = sink.clone();
-        let runtime = runtime.clone();
-        let scope = f.scope();
-        let config = config.clone();
-        std::thread::spawn(move || {
-            drive_turn(
-                &sink,
-                &runtime,
-                &scope,
-                &config,
-                "删 b.md".into(),
-                &mut client,
-            );
-        })
-    };
-    sink.wait_for(
-        |events| {
-            events
-                .iter()
-                .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        },
-        "未缓存主体串仍要问",
-    );
-    let id = sink
-        .events()
-        .into_iter()
-        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        .and_then(|e| e["id"].as_str().map(str::to_string))
-        .unwrap();
-    runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, Some("先留着".into()), false, false)
-        })
-        .unwrap()
-        .unwrap();
-    worker.join().unwrap();
-    runtime.release_turn(&f.scope());
-
-    // 黑名单成员即使被缓存也不放行（第 3 层先于缓存）——用 cli_run 的 rm 写一条缓存再调用。
-    let mut config2 = mock_config();
-    config2.permissions = HarnessPermissions {
-        allow: vec![],
-        deny: vec![],
-    };
-    runtime.acquire_turn(&f.scope(), &config2).unwrap();
-    permission_cache::remember(&namespace, "cli_run", "rm -rf /tmp/lumir-m407-cache");
-    let sink = CollectSink::default();
-    let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "cli_run",
-            "arguments": "{\"command\":\"rm\",\"args\":[\"-rf\",\"/tmp/lumir-m407-cache\"],\"purpose\":\"清理\"}"}]},
-        {"text": "好。"}
-    ]}"#;
-    let mut client = MockClient::from_str(script, "cache-black").unwrap();
-    let worker = {
-        let sink = sink.clone();
-        let runtime = runtime.clone();
-        let scope = f.scope();
-        let config = config2.clone();
-        std::thread::spawn(move || {
-            drive_turn(&sink, &runtime, &scope, &config, "清理".into(), &mut client);
-        })
-    };
-    sink.wait_for(
-        |events| {
-            events
-                .iter()
-                .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        },
-        "黑名单命令不受缓存影响",
-    );
-    let id = sink
-        .events()
-        .into_iter()
-        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        .and_then(|e| e["id"].as_str().map(str::to_string))
-        .unwrap();
-    runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, Some("不许".into()), false, false)
-        })
-        .unwrap()
-        .unwrap();
-    worker.join().unwrap();
-}
-
-/// 「采纳且本会话不再问」transport 整合用例（tasks 4.2 前半句的后端半边，M413）：
-/// 批准时 remember=true ⇒ `(工具, 主体串)` 写入会话内批准缓存，同会话同主体串后续调用免闸；
-/// 工具行 decision 字段如实带 approved / rejected，批准卡事件与快照带 purpose 与 remember。
-#[test]
-fn approval_remember_writes_cache_and_decision_visible() {
-    use lumir_lib::harness::permission_cache;
-
-    let f = Fixture::new("remember");
-    f.write("a.md", "一\n");
-    f.write("b.md", "二\n");
-    let config = mock_config();
-    let runtime = f.runtime();
-    runtime.acquire_turn(&f.scope(), &config).unwrap();
-    let sink = CollectSink::default();
-    let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "vault_delete",
-            "arguments": "{\"path\":\"a.md\"}"}]},
-        {"tool_calls": [{"id": "c2", "name": "vault_delete",
-            "arguments": "{\"path\":\"b.md\"}"}]},
-        {"text": "收到。"}
-    ]}"#;
-    let mut client = MockClient::from_str(script, "remember").unwrap();
-    let worker = {
-        let sink = sink.clone();
-        let runtime = runtime.clone();
-        let scope = f.scope();
-        let config = config.clone();
-        std::thread::spawn(move || {
-            drive_turn(
-                &sink,
-                &runtime,
-                &scope,
-                &config,
-                "删掉这两个文件".into(),
-                &mut client,
-            );
-        })
-    };
-    // 第一张批准卡（a.md）：采纳且本会话不再问。
-    sink.wait_for(
-        |events| {
-            events
-                .iter()
-                .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        },
-        "第一张批准卡",
-    );
-    let first = sink
-        .events()
-        .into_iter()
-        .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        .unwrap();
-    assert_eq!(first["tool"], "vault_delete");
-    assert_eq!(first["argv"], serde_json::json!(["a.md"]));
-    let first_id = first["id"].as_str().unwrap().to_string();
-    // 快照镜像：purpose 缺席（非 cli_run）、remember 恒 true（次级动作可见性）。
-    let pending = runtime
-        .snapshot(&f.scope(), &config)
-        .pending_approvals
-        .first()
-        .cloned()
-        .expect("第一张卡在快照里");
-    assert_eq!(pending.id, first_id);
-    assert!(pending.purpose.is_none());
-    // 次级动作的粒度 / 规则文本由后端生成（vault_delete 有会话记忆、无持久规则，Q7）。
-    assert_eq!(pending.remember.as_deref(), Some("a.md"));
-    assert!(pending.persist_rule.is_none());
-
-    runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&first_id, true, None, true, false)
-        })
-        .unwrap()
-        .unwrap();
-    // 第二张批准卡（b.md）：普通采纳（remember=false）——b.md 不得被记住。
-    sink.wait_for(
-        |events| {
-            events
-                .iter()
-                .filter(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-                .count()
-                >= 2
-        },
-        "第二张批准卡",
-    );
-    let second = sink
-        .events()
-        .into_iter()
-        .filter(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
-        .nth(1)
-        .unwrap();
-    let second_id = second["id"].as_str().unwrap().to_string();
-    runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&second_id, true, None, false, false)
-        })
-        .unwrap()
-        .unwrap();
-    worker.join().unwrap();
-    runtime.release_turn(&f.scope());
-
-    // 两张卡都采纳执行（a.md / b.md 都进废纸篓）。
-    assert!(!f.vault().join("a.md").exists());
-    assert!(!f.vault().join("b.md").exists());
-
-    // 工具行 decision：approved（两张卡都过闸采纳）；allow 路径无 decision 的反面由
-    // harness.rs 单测 restored_tool_decision_backfilled_from_approval_sidecars 承担。
-    let snapshot = runtime.snapshot(&f.scope(), &config);
-    let tools: Vec<_> = snapshot
-        .messages
-        .iter()
-        .filter(|m| m.role == "tool")
-        .collect();
-    assert_eq!(tools.len(), 2);
-    assert_eq!(tools[0].decision.as_deref(), Some("approved"));
-    assert_eq!(tools[1].decision.as_deref(), Some("approved"));
-
-    // 会话内批准缓存只记了 remember=true 的那条：a.md 免闸、b.md 仍问。
-    let namespace = runtime
-        .with_session(&f.scope(), |s| {
-            let id = lumir_lib::harness::jsonl::JsonlWriter::session_id_from_path(s.jsonl().path())
-                .expect("会话 id");
-            permission_cache::Namespace::new(f.scope().key(), id)
-        })
-        .unwrap();
-    assert!(permission_cache::is_remembered(
-        &namespace,
-        "vault_delete",
-        "a.md"
-    ));
-    assert!(
-        !permission_cache::is_remembered(&namespace, "vault_delete", "b.md"),
-        "普通采纳 MUST NOT 记缓存"
-    );
-
-    // a.md 同主体串再调：缓存命中 ⇒ 免闸直执行（无第二张批准卡）。
-    // 注：与既有 cache 用例同口径——判定前显式重写一次缓存键（并行用例的命名空间
-    // 整表互换可能清掉本表的中间态；重写的是同一条记忆，语义等价）。
-    runtime.acquire_turn(&f.scope(), &config).unwrap();
-    let namespace = runtime
-        .with_session(&f.scope(), |s| {
-            let id = lumir_lib::harness::jsonl::JsonlWriter::session_id_from_path(s.jsonl().path())
-                .expect("会话 id");
-            permission_cache::Namespace::new(f.scope().key(), id)
-        })
-        .unwrap();
-    permission_cache::remember(&namespace, "vault_delete", "a.md");
-    f.write("a.md", "三\n");
-    let sink = CollectSink::default();
-    let script = r#"{"responses": [
-        {"tool_calls": [{"id": "c3", "name": "vault_delete",
-            "arguments": "{\"path\":\"a.md\"}"}]},
-        {"text": "好。"}
-    ]}"#;
-    let mut client = MockClient::from_str(script, "remember-hit").unwrap();
-    drive_turn(
-        &sink,
-        &runtime,
-        &f.scope(),
-        &config,
-        "再删一次".into(),
-        &mut client,
-    );
-    runtime.release_turn(&f.scope());
-    assert!(
-        !sink.types().contains(&"approval_request".to_string()),
-        "缓存命中不该再问：{:?}",
-        sink.types()
-    );
-    assert!(!f.vault().join("a.md").exists());
-    permission_cache::clear();
 }
 
 /// 进程 PATH 的临时前缀（只在持锁的用例里生效，别的用例看不见）：让 `sudo` 这类裸命令名
@@ -2659,20 +2264,20 @@ exit 0
     }
 }
 
-/// 黑名单 wrapper 递归的整合用例（backlog 2026-10-10 Alex 裁决「堵」）：full_access 档下
-/// `sudo rm` 仍进批准闸（自动放行被黑名单递归层拦住）；`sudo ls` 不误伤（只读放行）。
+/// wrapper 递归的整合用例（backlog 2026-10-10 Alex 裁决「堵」）：逐个问我档下
+/// `sudo rm` 进批准闸（`sudo` 无条件必审）；full 档下 `sudo ls` 直接执行。
 ///
 /// 用例里的 sudo 一律先命中 PATH 最前的合成替身（M741）：M734 现场是有 TTY 时 `sudo ls`
 /// 真的起了一次提权进程，密码提示把用例拖到 60 秒超时（无 TTY / CI 才绿）。替身不提权、
 /// 不读 stdin，用例因此与终端形态无关；`sudo rm` 那条若闸门将来回归成放行，执行的也是替身，
 /// 系统 sudo 在本用例里没有任何一条路径能被执行到。
 #[test]
-fn wrapper_recursion_gates_sudo_rm_in_full_access() {
+fn wrapper_recursion_gates_sudo_rm_in_ask_tier() {
     let f = Fixture::new("wrapper-sudo");
     let stand_in = SudoStandIn::install(&f.root);
     let _path = PathPrefix::new(&stand_in.dir);
-    let mut config = mock_config();
-    config.permission_mode = lumir_lib::config::PermissionMode::FullAccess;
+    ask_tier(&f);
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
@@ -2691,14 +2296,14 @@ fn wrapper_recursion_gates_sudo_rm_in_full_access() {
             drive_turn(&sink, &runtime, &scope, &config, "清理".into(), &mut client);
         })
     };
-    // full_access 档：裸 rm 本免闸，sudo rm 必须仍问（裁决「堵」的判据）。
+    // sudo rm 必须进闸（裁决「堵」的判据：外层是 sudo 不能让 rm 逃过必审清单）。
     sink.wait_for(
         |events| {
             events
                 .iter()
                 .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
         },
-        "sudo rm 在 full_access 档仍进批准闸",
+        "sudo rm 在逐个问我档进批准闸",
     );
     let id = sink
         .events()
@@ -2708,7 +2313,7 @@ fn wrapper_recursion_gates_sudo_rm_in_full_access() {
         .unwrap();
     runtime
         .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, Some("不许".into()), false, false)
+            s.resolve_approval(&id, false, Some("不许".into()))
         })
         .unwrap()
         .unwrap();
@@ -2723,7 +2328,8 @@ fn wrapper_recursion_gates_sudo_rm_in_full_access() {
     assert_eq!(tool.status.as_deref(), Some("rejected"));
     assert_eq!(tool.decision.as_deref(), Some("rejected"));
 
-    // sudo ls：ReadOnly 分类，full_access（与任何档）直接放行——不误伤。
+    // `sudo` 无条件必审（design §4），`sudo ls` 在 full 档直接执行；执行的必须是 PATH 上的替身。
+    set_policy(&f, "{\"deny\": [], \"tier\": \"full\"}\n");
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
     let script = r#"{"responses": [
@@ -3018,6 +2624,7 @@ fn session_cache_reading_restarts_after_auto_compact() {
 #[test]
 fn approval_reason_reaches_event_and_snapshot_alike() {
     let f = Fixture::new("approval-reason-wrapper");
+    ask_tier(&f);
     let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
@@ -3060,10 +2667,10 @@ fn approval_reason_reaches_event_and_snapshot_alike() {
         .find(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
         .unwrap();
     assert_eq!(request["tool"], "cli_run");
-    // 包装器类点名（`zsh`）——「`zsh -lc …` 看起来无害」正是现场疑惑的原点。
+    // 依据点名命中的必审规则（脚本里的那一段 `rm`）——「`zsh -lc …` 看起来无害」正是现场疑惑的原点。
     assert_eq!(
         request["reason"],
-        serde_json::json!({"kind": "dangerous_wrapper", "command": "zsh"})
+        serde_json::json!({"kind": "tier_ask", "cause": "rule", "rule": "rm"})
     );
     let id = request["id"].as_str().unwrap().to_string();
     // 快照面同值（同一个 Verdict 喂两条通道）。
@@ -3076,40 +2683,38 @@ fn approval_reason_reaches_event_and_snapshot_alike() {
     assert_eq!(pending.id, id);
     assert_eq!(
         pending.reason,
-        Some(
-            lumir_lib::harness::permissions::DecisionReason::DangerousWrapper {
-                command: "zsh".into()
-            }
-        )
+        Some(lumir_lib::harness::permissions::DecisionReason::TierAsk {
+            cause: lumir_lib::harness::permissions::BoundaryCause::Rule,
+            rule: Some("rm".into())
+        })
     );
-    // 两枚次级动作在危险卡上**两条通道都缺席**（change harness-permission-rules-oct23
-    // design §5 / D3）：事件载荷缺键、快照字段 None——点了也不生效的死按钮不显示。
+    // 批准卡只有采纳 / 拒绝：事件与快照两条通道都没有 remember / persist_rule（ADR 0011 退役）。
     assert!(request.get("remember").is_none(), "{request:?}");
     assert!(request.get("persist_rule").is_none(), "{request:?}");
-    assert!(pending.remember.is_none());
-    assert!(pending.persist_rule.is_none());
+    let pending_json = serde_json::to_value(&pending).unwrap();
+    assert!(pending_json.get("remember").is_none(), "{pending_json}");
+    assert!(pending_json.get("persist_rule").is_none(), "{pending_json}");
     // 拒绝掉收口本轮（危险命令绝不落盘）。
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, None, false, false)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, false, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
 }
 
-/// 模式默认分层层的依据：`vault_write` 档下的库外写命令进闸时带**当时判定的档位**——
-/// 「已是 Write 档为何还问」在卡上自洽可读（档位取自判定输入，不让前端读自己那份读数）。
+/// 逐个问我档的依据：命中默认必审清单的命令进闸时带**越界成因与命中的规则原文**——
+/// 「为什么这条要问」在卡上自洽可读（依据由后端判定产出，不让前端推导层级）。
 #[test]
-fn approval_reason_carries_mode_default_layer() {
+fn approval_reason_carries_the_tier_and_matched_rule() {
     let f = Fixture::new("approval-reason-mode");
+    ask_tier(&f);
     let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
     let script = r#"{"responses": [
         {"tool_calls": [{"id": "c1", "name": "cli_run",
-            "arguments": "{\"command\":\"npm\",\"args\":[\"install\"],\"purpose\":\"装依赖\"}"}]},
+            "arguments": "{\"command\":\"git\",\"args\":[\"push\"],\"purpose\":\"推送\"}"}]},
         {"text": "那算了。"}
     ]}"#;
     let mut client = MockClient::from_str(script, "approval-reason-mode").unwrap();
@@ -3135,7 +2740,7 @@ fn approval_reason_carries_mode_default_layer() {
                 .iter()
                 .any(|e| e.get("type").and_then(|t| t.as_str()) == Some("approval_request"))
         },
-        "npm install 的批准请求",
+        "git push 的批准请求",
     );
     let request = sink
         .events()
@@ -3144,28 +2749,26 @@ fn approval_reason_carries_mode_default_layer() {
         .unwrap();
     assert_eq!(
         request["reason"],
-        serde_json::json!({"kind": "mode_default", "mode": "vault_write"})
+        serde_json::json!({"kind": "tier_ask", "cause": "rule", "rule": "git push"})
     );
     let id = request["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, false, None, false, false)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, false, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
 }
 
-/// deny 规则命中：拒绝对话**不进批准闸**（无批准请求事件），回送模型的消息带上**命中的规则原文**
+/// 命令规则 forbid 命中：拒绝对话**不进批准闸**（无批准请求事件），回送模型的消息带上**命中的规则原文**
 /// ——「是哪条规则拦的」不必回配置文件核对（M459，change design §3/§4.3）。
 #[test]
-fn deny_rule_text_reaches_the_tool_result_message() {
+fn forbid_rule_text_reaches_the_tool_result_message() {
     let f = Fixture::new("deny-rule-text");
-    let mut config = mock_config();
-    config.permissions = HarnessPermissions {
-        allow: vec![],
-        deny: vec!["cli(npm run deploy*)".into()],
-    };
+    set_policy(
+        &f,
+        "{\"deny\": [], \"commands\": [{\"pattern\": \"npm run deploy*\", \"decision\": \"forbid\"}]}\n",
+    );
+    let config = mock_config();
     let runtime = f.runtime();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
     let sink = CollectSink::default();
@@ -3200,7 +2803,7 @@ fn deny_rule_text_reaches_the_tool_result_message() {
     assert_eq!(tool.status.as_deref(), Some("denied"));
     let text = tool.text.clone().unwrap_or_default();
     assert!(
-        text.contains("命中 deny 规则 cli(npm run deploy*)"),
+        text.contains("命中 命令规则 forbid npm run deploy*"),
         "规则原文随拒绝回送：{text}"
     );
 }
@@ -3215,6 +2818,7 @@ fn deny_rule_text_reaches_the_tool_result_message() {
 #[test]
 fn retry_requires_fresh_approval_for_new_write_tool() {
     let f = Fixture::new("retry-approval");
+    ask_tier(&f);
     f.write("a.md", "旧 A\n");
     f.write("b.md", "旧 B\n");
     let config = mock_config();
@@ -3266,9 +2870,7 @@ fn retry_requires_fresh_approval_for_new_write_tool() {
     assert_eq!(first["argv"], serde_json::json!(["a.md"]));
     let first_id = first["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&first_id, true, None, false, false)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&first_id, true, None))
         .unwrap()
         .unwrap();
     worker.join().unwrap();
@@ -3331,9 +2933,7 @@ fn retry_requires_fresh_approval_for_new_write_tool() {
     );
     let second_id = second["id"].as_str().unwrap().to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&second_id, true, None, false, false)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&second_id, true, None))
         .unwrap()
         .unwrap();
     retry_worker.join().unwrap();
