@@ -70,7 +70,7 @@
 | machine PASS | 是 | 分支 tip `0747bbf8`：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/rename-historical-scenarios-dec14/gate-quick-0747bbf8.log`；首跑因 worktree 缺 `tests/visual` 依赖是 `14/14 PASS（SKIP 1）`，环境，补链接后重跑 15/15）。`node --test scripts/openspec-archive-check.test.mjs`：`tests 27 / pass 27 / fail 0`（评审记录的反向必红：24 pass / 3 fail 后恢复）。`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`validate rename-historical-scenarios-dec14 --strict` `valid`；`docs-check` PASS。不触渲染面（零 `src/` / `tests/visual` / `style.css` 改动），不需要 visual |
 | native PASS | 不适用 | 纯文档与门禁脚本，无真机项 |
 | 独立评审 | 是：r1 clean-with-nits，绑 `2b5dacd3` | `.local/reviews/rename-historical-scenarios-dec14-r1.md`（无 P1 / P2；P3-1「豁免面比桥接本身略宽（RENAMED→REMOVED 不 ADDED 回来、RENAMED TO 撞 living 两种形态）」与 P3-2「单测漏这两种形态」已在 `0747bbf8` 收口）；`0747bbf8` 只改门禁脚本与其单测 |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `cfc8732d`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 49 段 / 声明认领 3 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -81,5 +81,10 @@
 5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，4 条 MODIFIED，对比 85 段，无静默丢段；…）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；归档跟踪队列有且仅有一条本 change 条目（`docs/backlog.md`）。归档按 tasks 3.2 的事前对账结论，预期 `+ 2 added / - 2 removed / → 2 renamed`，`--archived` 预期 `声明认领 3 段`。
 
 ### 归档后（归档时填写）
-
-- 归档提交、包装器输出、修链读数与 `--archived` 读数待归档后补。
+- 合并提交：`caee9ef0`（`git merge --no-ff`；分支基于 master `cc20dbca`，合并时 origin/master 未前进，无冲突）。
+- 归档提交：`cfc8732d`（父提交为归档前记录）；并入后的 living spec `openspec/specs/editor-live-preview/spec.md`；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs rename-historical-scenarios-dec14`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 2 added`、`- 2 removed`、`→ 2 renamed`）；`Totals: + 2, ~ 0, - 2, → 2`；`Specs updated successfully.`；`Change 'rename-historical-scenarios-dec14' archived as '2026-12-14-rename-historical-scenarios-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 2 处（扫过 3 篇 Markdown / 2 条相对链接）`——`proposal.md:10`、`proposal.md:59` 各一条 `../../../docs/adr/0012-editing-reveal-only.md` → `../../../../docs/adr/0012-editing-reveal-only.md`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-rename-historical-scenarios-dec14：2 条 MODIFIED，对比 49 段；人工恢复 0 段，声明认领 3 段）`（退出码 0，2026-12-14 01:11）；三条 INFO 正是被删的三行「历史场景名」说明（120 / 77 / 93 字）。
+- 归档后 living spec 核对：三个旧场景标题与「历史场景名」说明在 `openspec/specs/editor-live-preview/spec.md` 里零处，三个新标题各 1 处，requirement 总数 58（与归档前相同）；`validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
