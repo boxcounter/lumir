@@ -39,8 +39,11 @@
 
 - [ ] 4.1 输入法探针先行（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）：真机 + 系统拼音，在 `para\n1. `、`- a\n  1. ` 上组合「苹果」→ 删空 → 提交，`editorWitness` 记事务序，`layoutProbe` 记组合中 / 提交后的 marker 在场性；把真实顺序写回 design §4 并标明记录到的与推断的。需 Alex 人工操作输入法时由编排方协调时段。
 - [x] 4.2 改写真机场景 `153-ordered-list-auto-mode` 为改后语义（段落后 `1. ` 原样显示、Enter 换行、Backspace 删一个字符、首字后成为列表、精确落盘字节与一次撤销）；`node scripts/acceptance/coverage.mjs` 重生成、`node scripts/acceptance/run.mjs --check` 通过。
-- [ ] 4.3 跑 4.2 场景（实现构建 PASS；修订前构建跑一次作反向必红）。真机纪律：先查锁与在场实例，属他人就等；安装版只用 `--pause-installed`。
-- [ ] 4.4 回扫：`100`、`120`、`120w`、`153`、`255`、`260`、`271`、`272`、`894`、`895`，按改后语义核对期望，改过的写明原因，全部重跑取 PASS。
+- [x] 4.3 跑 4.2 场景（实现构建 PASS；修订前构建跑一次作反向必红）。真机纪律：先查锁与在场实例，属他人就等；安装版只用 `--pause-installed`。
+  - 2026-12-13 实现构建（tip `1b5bc0bf`，DSH 驱动）：153 `PASS 42.9s`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance/rescan-r2/153-ordered-list-auto-mode/`）。修订前代码（`9354b71b` 的 `lists.ts` / `enter-indent.ts` / `editor.ts` 临时装回，跑完即恢复）反向必红：153 `FAIL`（「只删一个字符」判红：实际 `普通段落\n\n`，旧口径一次删掉整个 `1. `）、272 `FAIL`（反向删除终态 `词\n后续`）、999s `FAIL`（`marker_count: 0` 三条判红——旧口径光标驻留时补画 marker）（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-reverse-red-oldcode.log`、`acceptance/reverse-red-oldcode/`）。
+  - 首轮回扫（r1）在场景 100 中途按编排方要求 SIGINT 中止让出机器，归类**环境 INVALID**，不计产品。
+- [x] 4.4 回扫：`100`、`120`、`120w`、`153`、`255`、`260`、`271`、`272`、`894`、`895`，按改后语义核对期望，改过的写明原因，全部重跑取 PASS。
+  - 2026-12-13 r2：`结论：10/10 PASS`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance/rescan-r2/`）。改过期望的：153（用例 4，S3）、272（反向删除改逐字符三次，S3）；894 / 895 / 260 只改文字口径，期望不变。
 
 ## 5. 验证
 
