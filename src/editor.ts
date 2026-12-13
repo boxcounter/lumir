@@ -50,6 +50,7 @@ import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
+import { compositionPrefixGuard } from "./composition-prefix-guard";
 import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
 import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
 import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
@@ -2843,6 +2844,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           markupKeymap,
           // M836 / M854 / M855：原生删除与键入的回读闸门（见函数组注释；只 md 有 replace 装饰）。
           nativeEditGate,
+          // 输入法组合删空时组合起点之前的源码不变（WebKit 不可取消的 pending composition 删除会吞掉组合前的
+          // marker 形可编辑文本；change retire-bare-marker-editing-state，见 src/composition-prefix-guard.ts）。
+          compositionPrefixGuard(),
           // 选区形状的归一（ADR 0009，change propose-table-selection-shape-dec09 tasks 2.2c）：钳后的线性选区
           // 归一进 state.selection（同事务 / 单独事务 / 组合期与按压期不归一，见 src/selection-normalize.ts）。
           // 编辑入口前置排在最前：按压窗口内的编辑先关窗归一、再交给后面的闸门按归一后的选区执行。
