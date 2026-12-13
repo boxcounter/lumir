@@ -15,11 +15,12 @@ import { clickNativeMenuItem } from "./native-menu.mjs";
 import {
   attachRelaunchedBundle,
   bundleBinary,
-  canonicalGuardPath,
   fixturesDir,
   listOtherBundleInstances,
   quitBundleApp,
   quiesceStrayBundleInstances,
+  resolveFixtureEntry,
+  resolveVaultActionPath,
   SCENARIO_CONFIG_KEYS,
   substituteSeedTokens,
   waitForAppExit,
@@ -798,6 +799,20 @@ export function checkScenario(scenario) {
   }
   for (const [i, e] of (scenario.seed?.registry ?? []).entries()) {
     if (!e?.id || !e?.path) push(`seed.registry[${i}] 需要 id 与 path`);
+  }
+  // front-matter `fixtures:` 的路径闸门（finding-727 P2-3）：与运行期 `copyFixture` 共用
+  // `app.mjs::resolveFixtureEntry` / `resolveVaultActionPath`。此前 `..` 条目能把 fixture 拷到
+  // vault 外而 `--check` 零问题——静态层必须同口径挡下。
+  if (scenario.fixtures !== undefined && !Array.isArray(scenario.fixtures)) {
+    push("fixtures 需要数组");
+  } else {
+    for (const [i, name] of (scenario.fixtures ?? []).entries()) {
+      try {
+        resolveFixtureEntry(name, { label: `fixtures[${i}]` });
+      } catch (e) {
+        push(e.message);
+      }
+    }
   }
   // 旧名注册表（M248）：迁移场景 48 用它构造「升级前现场」，校验口径与现名同一条。
   for (const [i, e] of (scenario.seed?.legacyRegistry ?? []).entries()) {
@@ -2471,31 +2486,6 @@ async function globFiles(full) {
   return out;
 }
 
-/** 套件自有的**非 vault** 绝对路径根（路径闸门的**唯一扩展点**）。
- *
- *  finding-727 P3-2：先返回 `[]`——当前没有任何场景用绝对路径写 / 删 vault 之外的套件自有
- *  目录（全场景盘点 0 条）。`envHome()` 更不能放进来：`envWrite` / `mockFill` / `envChmod`
- *  的写入判定点是 `util.mjs::envRelPath`（只收相对 `<envHome>/lumir` 的路径、拒绝对路径与
- *  `..`），把它同时放进本闸门会开第二条写 / 删通道（REVIEW.md「同一语义两处真源」条）。
- *
- *  将来确有一个具体消费者（例如另一 change 的合成目录 token）时，只改这一个函数；不要在动作
- *  里各写一份前缀比较。两个合成 vault 不是「额外根」，它们是绝对路径的默认放行面，
- *  见 {@link resolveVaultActionPath}。
- */
-function suiteOwnedRoots() {
-  return [];
-}
-
-/** `canonical` 是否**严格**位于 `root` 之下（不等于根本身）。 */
-function isStrictlyInside(canonical, root) {
-  return canonical !== root && canonical.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
-}
-
-/** `canonical` 是否等于 `root` 或严格位于其下。 */
-function isInsideOrEqual(canonical, root) {
-  return canonical === root || isStrictlyInside(canonical, root);
-}
-
 /**
  * vault 类动作认识的键（finding-727 P3-1）：动作对不认识的键**报错**，不静默忽略——写错键名
  * （如把 `vault` 写在 `vaultRm` 上）原本会静默落回主 vault，场景作者却以为写进了第二 vault。
@@ -2520,95 +2510,6 @@ function vaultActionUnknownKeysProblem(step) {
   return `do=${step.do} 不认识的键 ${unknown.join(", ")}（允许：${[...VAULT_ACTION_KEYS[step.do]].join(" / ")}）`;
 }
 
-/**
- * vault 类场景动作的**路径闸门**（finding-727，唯一判定点；静态 `--check` 与运行期共用）。
- *
- *  判据（三条，缺一条就是一条逃逸路径）：
- *  1. 相对路径 → 相对**本步的**合成 vault（`vault: second` 用第二个），规范化后必须严格落在
- *     该 vault 内；`../../x` 这类 `..` 逃逸被拒。
- *  2. 绝对路径 → 只允许两个合成 vault 之下（同样严格在根内，根本身拒绝；`suiteOwnedRoots()`
- *     当前为空，见其注释）。场景里 `$vault-b/beta.md` 这类合法写法（场景 263 删第二 vault 的
- *     唯一文件）在此放行；用户 HOME / `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。
- *  3. 符号链接逃逸 → 用 `canonicalGuardPath`（真实路径 + 悬空链接展开）规范化后再判，链接
- *     指向 root 之外即拒；`vault/${链接}/${文件}` 与 `vault/${悬空链接}` 两种形态都覆盖。
- *
- *  两条口径上的选择：
- *  - **根目录本身一律拒绝**：vaultRm 递归删 vault 根等于清空整个合成 vault（reset 的活），
- *    vaultWrite 写目录也会失败；统一在这里给出可读的错误，而不是依赖后面的 EISDIR / ENOTEMPTY。
- *  - **`followFinal: false`（vaultRm 用）**：最后一段**不跟随符号链接**，只校验它所在的目录；
- *    返回「真实父目录 + 原文件名」，于是 `rm` 删的是链接本身、不是链接目标（P3-4）。写盘类
- *    保持 `followFinal: true`——写盘会跟随最后一段，链外目标必须被展开后拒绝。
- *  - **vaultRm 的 recursive 只影响 `rm` 的 flag，不放松落点**：递归与非递归共用本函数，
- *    不会出现「非递归有闸门、递归没有」的第二条路径。
- *
- *  拒绝时抛 `StepError`（动作 FAIL，不是 InfraError）：路径写错是场景缺陷，不是本次运行无效。
- */
-export function resolveVaultActionPath(arg, { vault, label = "vault 动作", followFinal = true } = {}) {
-  if (typeof arg !== "string" || arg === "") {
-    throw new StepError(`${label} 需要非空的 file 路径（收到 ${JSON.stringify(arg)}）`);
-  }
-  const vaultRoot = vault === "second" ? secondVaultDir() : vaultDir();
-  const canonicalVault = canonicalGuardPath(vaultRoot);
-  const canonicalRoots = [
-    ...new Set([vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => canonicalGuardPath(root))),
-  ];
-
-  if (followFinal) {
-    if (!path.isAbsolute(arg)) {
-      const canonical = canonicalGuardPath(path.resolve(vaultRoot, arg));
-      if (canonical === canonicalVault) {
-        throw new StepError(`${label} 拒绝 vault 根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
-      }
-      if (!isStrictlyInside(canonical, canonicalVault)) {
-        throw new StepError(
-          `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
-            `（拒绝 .. 与符号链接逃逸）：${arg} -> ${canonical}`,
-        );
-      }
-      return canonical;
-    }
-    const canonical = canonicalGuardPath(arg);
-    if (canonicalRoots.includes(canonical)) {
-      throw new StepError(`${label} 拒绝根目录本身（${arg} -> ${canonical}）：只允许写 / 删它下面的子路径`);
-    }
-    if (!canonicalRoots.some((root) => isStrictlyInside(canonical, root))) {
-      throw new StepError(
-        `${label} 的绝对路径只允许两个合成 vault 之下（无任何根包含 ${arg} -> ${canonical}）：` +
-          `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
-      );
-    }
-    return canonical;
-  }
-
-  // followFinal: false —— 删链接本身。先按字面归一判「根本身」（`.` / `vault/` / `sub/..`），
-  // 再只对**父目录**做真实路径解析；最后一段保留原名，交给 rm 删链接。
-  const lexical = path.isAbsolute(arg) ? path.resolve(arg) : path.resolve(vaultRoot, arg);
-  const lexicalRoots = [vaultRoot, vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => path.resolve(root));
-  if (lexicalRoots.includes(lexical)) {
-    throw new StepError(`${label} 拒绝根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
-  }
-  const parent = canonicalGuardPath(path.dirname(lexical));
-  const target = path.join(parent, path.basename(lexical));
-  if (canonicalRoots.includes(target)) {
-    throw new StepError(`${label} 拒绝根目录本身（${arg} -> ${target}）：只允许写 / 删它下面的子路径`);
-  }
-  if (!path.isAbsolute(arg)) {
-    if (!isInsideOrEqual(parent, canonicalVault)) {
-      throw new StepError(
-        `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
-          `（拒绝 .. 与符号链接逃逸）：${arg} 的父目录 -> ${parent}`,
-      );
-    }
-    return target;
-  }
-  if (!canonicalRoots.some((root) => isInsideOrEqual(parent, root))) {
-    throw new StepError(
-      `${label} 的绝对路径只允许两个合成 vault 之下（无任何根包含 ${arg} -> ${target}）：` +
-        `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
-    );
-  }
-  return target;
-}
 
 /**
  * 读系统剪贴板（M244）：**只有这一条固定命令**——套件刻意不引入通用 shell 通道

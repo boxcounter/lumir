@@ -20,7 +20,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, resolveVaultActionPath, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { copyFixture, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
@@ -5107,7 +5108,29 @@ test("vault 动作运行期闸门：四个动作的逃逸各自判红且不产�
   assert.ok(fs.existsSync(victim), "链接指向的 vault 外文件不得被删");
   assert.equal(fs.existsSync(path.join(outside, "rm-dangling-target.md")), false);
 
-  // ⑪ 未知键 fail-loud：vaultRm 上写 vault 不得静默落回主 vault（P3-1）。
+  // ⑪ recursive 与非 recursive 共用同一道闸门（r1 用例原样补回，评审 delta1 P2-2）：
+  //    vault 内目录允许递归删；链外绝对目录即使 recursive: true 也拒绝，且内容不被碰。
+  fs.mkdirSync(path.join(vault, "sub", "deep"), { recursive: true });
+  fs.writeFileSync(path.join(vault, "sub", "deep", "x.md"), "x\n");
+  const recIn = await drive(root, { steps: [{ name: "递归删 vault 内目录", do: "vaultRm", file: "sub/deep", recursive: true }] });
+  assert.equal(recIn.status, "PASS", JSON.stringify(recIn.records));
+  assert.equal(fs.existsSync(path.join(vault, "sub", "deep")), false);
+  const recOut = await drive(root, { steps: [{ name: "递归删链外目录", do: "vaultRm", file: outside, recursive: true }] });
+  assert.equal(recOut.status, "FAIL");
+  assert.ok(fs.existsSync(victim), "递归删除同样不得越过闸门");
+
+  // ⑫ 递归删指向外部目录的 vault 内链接：只删链接，外部目录内容仍在（followFinal: false ×
+  //    recursive，评审 delta1 P2-2 建议的补充用例）。
+  const outsideDir = path.join(outside, "keep-dir");
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, "keep.md"), "keep\n");
+  fs.symlinkSync(outsideDir, path.join(vault, "rm-rec-link"), "dir");
+  const recLink = await drive(root, { steps: [{ name: "递归删外部链接", do: "vaultRm", file: "rm-rec-link", recursive: true }] });
+  assert.equal(recLink.status, "PASS", JSON.stringify(recLink.records));
+  assert.equal(fs.existsSync(path.join(vault, "rm-rec-link")), false, "链接本身应被删除");
+  assert.equal(fs.readFileSync(path.join(outsideDir, "keep.md"), "utf8"), "keep\n", "递归删除不得跟进链接删外部目录");
+
+  // ⑬ 未知键 fail-loud：vaultRm 上写 vault 不得静默落回主 vault（P3-1）。
   const unknownKey = await drive(root, {
     steps: [{ name: "vaultRm 写 vault", do: "vaultRm", file: "sub/a.md", vault: "second" }],
   });
@@ -5143,4 +5166,42 @@ test("vault 动作静态校验：逃逸 / 越界 / 未知键 / 递归类型 / �
     ),
   );
   assert.ok(problems({ name: "rm files 类型", do: "vaultRm", files: "a.md" }).some((p) => p.includes("非空的 files 数组")));
+});
+
+// finding-727 P2-3：front-matter `fixtures:` 此前绕过所有路径闸门（`copyFixture` 直接
+// `path.join`），`..` 条目能把 fixture 拷到 vault 外，而 `--check` 零问题。现在静态与运行期
+// 共用 `resolveFixtureEntry` → `resolveVaultActionPath`；用例同时钉住「源真实存在时旧实现
+// 会写出去」这一区分度。
+test("front-matter fixtures 路径闸门：--check 与 copyFixture 共用 vault 闸门（finding-727 P2-3）", async () => {
+  const root = tmpRoot("fixtures-fence");
+  useTmpEnv(root);
+  const vault = process.env.LUMIR_ACCEPTANCE_VAULT;
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(outside, { recursive: true });
+  const scenario = (fixtures) => ({ id: "fixtures-fence", item: 0, fixtures, steps: [{ name: "x", do: "sleep", ms: 1 }] });
+
+  // 允许面：普通 fixture（含子目录形态）照常拷进验收 vault。真实运行里 resetVault 已铺好目录，
+  // 这里自建 notes/ 只是为了在临时 vault 里复现同一前置。
+  await copyFixture("plain.md");
+  assert.ok(fs.existsSync(path.join(vault, "plain.md")));
+  fs.mkdirSync(path.join(vault, "notes"), { recursive: true });
+  await copyFixture("notes/Alpha.md");
+  assert.ok(fs.existsSync(path.join(vault, "notes", "Alpha.md")));
+  assert.deepEqual(checkScenario(scenario(["plain.md"])), []);
+
+  // 拒绝面①：`..` 越界。源用真实存在的仓内文件（`fixtures/../check-suite.sh`），旧实现会把它
+  // 拷到 vault 外的 <root>/check-suite.sh——因此断言「vault 外没有落地文件」有真实区分度。
+  assert.ok(checkScenario(scenario(["../check-suite.sh"])).some((p) => p.includes("fixtures[0]")));
+  await assert.rejects(() => copyFixture("../check-suite.sh"), /拒绝绝对路径与 \.\./);
+  assert.equal(fs.existsSync(path.join(root, "check-suite.sh")), false, "fixtures 越界不得落地");
+
+  // 拒绝面②：绝对路径（静态 + 运行期）。
+  assert.ok(checkScenario(scenario(["/etc/hosts"])).some((p) => p.includes("fixtures[0]")));
+  await assert.rejects(() => copyFixture("/etc/hosts"), /拒绝绝对路径与 \.\./);
+
+  // 拒绝面③：目标经 vault 内符号链接目录指向 vault 外——与 vault 动作共用同一条目标闸门。
+  fs.symlinkSync(outside, path.join(vault, "d"), "dir");
+  assert.ok(checkScenario(scenario(["d/Alpha.md"])).some((p) => p.includes("fixtures[0]")));
+  await assert.rejects(() => copyFixture("d/Alpha.md"), /必须落在/);
+  assert.equal(fs.existsSync(path.join(outside, "Alpha.md")), false, "fixtures 链接逃逸不得落地");
 });

@@ -964,10 +964,11 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 
 ### vault 类动作的路径闸门（finding-727）
 
-**覆盖面**：本次闸门只管 `vaultWrite` / `vaultAppend` / `vaultSparse` / `vaultRm` 四个动作——
-它们是套件里仅有的「按场景参数写 / 删任意路径」的动作。其余写盘动作的落点不是场景给的自由
-路径，各自的约束见本节末表。四个动作的路径判定收在**唯一一处** `execute.mjs` 的
-`resolveVaultActionPath`（静态 `--check` 与运行期共用同一函数、同一组参数与同一份键表）：
+**覆盖面**：本次闸门覆盖两类「场景可指定落点」的写通道——(a) `vaultWrite` / `vaultAppend` /
+`vaultSparse` / `vaultRm` 四个动作（按场景参数写 / 删路径）；(b) front-matter `fixtures:` 的
+拷贝目标。前者走 `app.mjs` 的 `resolveVaultActionPath`（静态 `--check` 与运行期共用同一函数、
+同一组参数与同一份键表）；后者走 `resolveFixtureEntry`（内部调同一闸门，另加「源限
+`fixturesDir()` 内」）。其余写盘动作的落点不是场景给的自由路径，各自的约束见本节末表。
 
 - **相对路径**：相对本步的合成 vault（`vault: second` 用第二个），规范化后必须严格落在该
   vault 内；`../../x` 这类 `..` 逃逸拒绝。
@@ -982,6 +983,9 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
   同一道闸门。
 - **未知键 fail-loud**：四个动作只接受各自键表（如 `vaultRm` 不接受 `vault`），写错键名在
   `--check` 与运行期都报错，不静默落回主 vault。
+- **`fixtures:` 拷贝**：条目 MUST 是相对验收 vault、不含 `..` 的路径（绝对路径同样拒绝）；目标
+  经同一条 `resolveVaultActionPath`（相对验收 vault、符号链接逃逸同拒），源经真实路径规范化后
+  MUST 位于 `fixturesDir()` 内。静态 `--check` 与运行期 `copyFixture` 共用 `resolveFixtureEntry`。
 
 闸门自己的用例见 `lib/execute.test.mjs`：允许面 PASS + 逃逸面 FAIL 且**盘面无副作用**的双向
 判据，四个动作各有独立逃逸用例（反向必红可逐个动作回退验证）。
@@ -989,6 +993,8 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 其余写盘动作的落点约束（现状，不归本闸门管）：`envWrite` / `mockFill` / `seed.envFiles` /
 `envChmod` 只收相对 `<envHome>/lumir` 的路径（`envRelPath`，拒绝对路径与 `..`）；`configWrite` /
 `cronStateEdit` / `cronTaskEdit` / `restart.windowState` 的落点都是隔离配置目录下的固定文件；
+`seed.generatedFixtures` 走 `vaultRelPath`（字面拒绝绝对路径与 `..`，不做符号链接规范化——它在
+vault 重置之后、起 app 之前执行，fixtures 目录里没有链接，这是已知的低风险边界）；
 `migrateHarnessSessions` 只以隔离配置目录为入参跑仓内一次性脚本。
 
 ### `do: settle` 的真实语义与「外部写入后先留一拍」（M249）
