@@ -90,6 +90,7 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 - **普通键入**：敲下 `x` 的同一次 update 重建装饰，`1. ` 换成 marker widget、正文落到项正文列；删掉 `x` 时同一拍换回字面 `1. `。
 - **输入法组合**：`ListLayout.update()` 在 `view.compositionStarted` 为真时整体跳过 `build()`（`src/preview/lists.ts` 第 1159 行），组合结束后由 compositionend 恢复链按当前树重建（L6「组合期装饰稳定」）。因此 `para\n1. ` 上用拼音敲「苹果」，组合期间该行保持字面 `1. p…`，**提交候选时**才变成列表。这是由代码路径推出的结论（推断）；同一机制在 chromium 下已有 CDP 真引擎用例佐证：段落后 `- ` 在组合 `s` 期间 marker 数恒 0、提交「是」后为 1（`tests/visual/scenes/editing-oracle.spec.ts`「IME 组合期间冻结列表装饰，提交后再刷新」，现行门禁内）。本 change 对新形态补 chromium CDP 用例，并按 REVIEW.md「输入法（IME）相关设计从合成事件出发」条在真机 + 系统拼音上跑一次带 `editorWitness` 事务序记录的探针，把真实顺序写回本节，标明哪些是记录到的。
+- **真机记录（2026-12-13，Alex，系统拼音，999r）**：段落后 `1. ` 上组合期间该行保持原文 `1. ping'guo`、marker 0；提交「苹果」的同一次更新后成为列表项；一次撤销回到原文 `1. `。以上为记录到的事实（layoutProbe `marker_count` / `composing_now` + editorWitness 事务序），与上文推断一致。
 - 组合中途取消（Esc）回到 `1. `：没有发生过结构变化，无需恢复。
 - 组合起点前再按 Backspace（marked text 已空）：该位置不是列表内容起点，走原生 / 普通文本路径，删的是 `1. ` 里那个看得见的空格（与 §3 的 Backspace 一致）。
 - 实现期读数（2026-12-13）：chromium CDP 真引擎组合在 `para\n1. `、`para\n+ `、`- a\n  1. ` 上组合 `s` 期间目标行 marker 数恒 0、`Input.insertText` 提交「是」后为 1、一次撤销回 0（`tests/visual/scenes/list-semantics-dec05.spec.ts`，PASS）。验收套件的合成序列驱动 `imeDrive` 在同形上 INVALID：插入首字后语法树从段落变成列表，CM 重绘该行，驱动手里的合成文本节点被换掉（合成事件不受 CM 的组合期 DOM 保护，不是产品判据）；因此 WKWebView 侧只能靠真机系统拼音人工探针（tasks 4.1）确认。
