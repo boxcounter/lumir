@@ -18,4 +18,4 @@
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 与 `bash scripts/docs-check.sh` 通过（原文行与退出码见编排方报告）。
 - [x] 3.2 归档前 requirement 级对账：在临时 clone 里跑 `node scripts/openspec-archive.mjs rename-historical-scenarios-dec14`，对 living spec 前后做 requirement 级比较（脚本 `.local/missions/rename-historical-scenarios-dec14/living-diff-check.mjs`）：两条换名 requirement 仅三个场景标题与三行说明不同，其余 requirement 逐字节不变，名集合相同。
-- [ ] 3.3 （归档时执行）独立评审 clean / merge；`node scripts/openspec-archive.mjs rename-historical-scenarios-dec14`，提交归档结果后跑 `node scripts/openspec-archive-check.mjs --archived rename-historical-scenarios-dec14` 取得 PASS；`docs/backlog.md` 归档跟踪条目随归档核销。
+- [x] 3.3 （归档时执行；随归档提交勾选，--archived 读数见 proposal 节点 2「归档后」）独立评审 clean / merge；`node scripts/openspec-archive.mjs rename-historical-scenarios-dec14`，提交归档结果后跑 `node scripts/openspec-archive-check.mjs --archived rename-historical-scenarios-dec14` 取得 PASS；`docs/backlog.md` 归档跟踪条目随归档核销。

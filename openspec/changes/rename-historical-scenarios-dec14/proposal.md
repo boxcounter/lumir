@@ -65,8 +65,21 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `rename-historical-scenarios-dec14`，提交 hash 见编排方报告） | 纯文档，无代码 |
+| implemented | 是（合并 `caee9ef0`；分支 `rename-historical-scenarios-dec14`） | 门禁脚本与单测 `76e96fea`、change 本体与 `lists.md` `2b5dacd3`、评审 r1 返修 `0747bbf8`（P3-1 收窄 RENAMED 豁免、P3-2 补反例单测）；基于 master `cc20dbca` |
 | released | 不适用 | 无产物变化，不打包 |
-| machine PASS | 待编排方合并后复跑 | 起草期读数见 tasks §3：`validate --all --strict` 与 `scripts/docs-check.sh` 原文行与退出码 |
-| native PASS | 不适用 | 纯文档，无真机项 |
-| archived | 否：待归档 | 归档前须取得独立评审 clean / merge；归档用 `node scripts/openspec-archive.mjs rename-historical-scenarios-dec14`，提交后跑 `--archived` 审计 |
+| machine PASS | 是 | 分支 tip `0747bbf8`：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/rename-historical-scenarios-dec14/gate-quick-0747bbf8.log`；首跑因 worktree 缺 `tests/visual` 依赖是 `14/14 PASS（SKIP 1）`，环境，补链接后重跑 15/15）。`node --test scripts/openspec-archive-check.test.mjs`：`tests 27 / pass 27 / fail 0`（评审记录的反向必红：24 pass / 3 fail 后恢复）。`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`validate rename-historical-scenarios-dec14 --strict` `valid`；`docs-check` PASS。不触渲染面（零 `src/` / `tests/visual` / `style.css` 改动），不需要 visual |
+| native PASS | 不适用 | 纯文档与门禁脚本，无真机项 |
+| 独立评审 | 是：r1 clean-with-nits，绑 `2b5dacd3` | `.local/reviews/rename-historical-scenarios-dec14-r1.md`（无 P1 / P2；P3-1「豁免面比桥接本身略宽（RENAMED→REMOVED 不 ADDED 回来、RENAMED TO 撞 living 两种形态）」与 P3-2「单测漏这两种形态」已在 `0747bbf8` 收口）；`0747bbf8` 只改门禁脚本与其单测 |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 属 `retire-bare-marker-editing-state` 已获 Alex 批准的后续项（该 change proposal「后续项」，Alex 2026-12-13「那我对提案没有异议，通过，采纳选项 P。」覆盖）；纯文档与门禁脚本，没有静默扩 scope。
+2. **独立 reviewer**：r1 clean-with-nits 绑 `2b5dacd3`；其后只有 `0747bbf8`（r1 的两条 P3 返修，门禁脚本与单测）。
+3. **tasks**：全勾（3.3 随归档提交勾选，`--archived` 读数见「归档后」）。
+4. **门禁证据**：见上表；无真机项、不触渲染面。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，4 条 MODIFIED，对比 85 段，无静默丢段；…）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；归档跟踪队列有且仅有一条本 change 条目（`docs/backlog.md`）。归档按 tasks 3.2 的事前对账结论，预期 `+ 2 added / - 2 removed / → 2 renamed`，`--archived` 预期 `声明认领 3 段`。
+
+### 归档后（归档时填写）
+
+- 归档提交、包装器输出、修链读数与 `--archived` 读数待归档后补。
