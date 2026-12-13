@@ -180,6 +180,10 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
       wrapped: starts.length > 1 && (height === null || height > lineHeight * 1.5),
       doc_len: doc.length,
       head: view.state.selection.main.head,
+      // 目标行上的列表 marker widget 数与组合态（change retire-bare-marker-editing-state 的转换时刻探针：
+      // 段落后的 `1. ` 在组合期应为 0、提交后为 1，docs/specs/lists.md S4）。只读 DOM。
+      marker_count: lineElementAt(view, line.from)?.querySelectorAll(".cm-lp-list-marker").length ?? null,
+      composing_now: view.composing === true,
     };
   };
 
