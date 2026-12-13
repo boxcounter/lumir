@@ -40,7 +40,7 @@ import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
 import type { CalloutInfo } from "./callout";
-import { containerChainAt, containerPrefixLength, hasQuoteAncestor } from "./containers";
+import { containerBlockLine, containerChainAt, containerPrefixLength, hasQuoteAncestor } from "./containers";
 import type { ContainerChain } from "./containers";
 import {
   beginPointerPress,
@@ -828,6 +828,17 @@ export function livePreview(ctx: PreviewContext) {
     }),
     frontmatterDecorations,
     mathBlockDecorations,
+    // 块级公式行不归列表层的列带装饰（change show-quote-leading-whitespace-dec13）：与块级容器包装同读这一份 field。
+    containerBlockLine.of((state, pos) => {
+      let hit = false;
+      state.field(mathBlockDecorations, false)?.between(pos, pos, (from, to) => {
+        if (from <= pos && pos <= to) {
+          hit = true;
+          return false;
+        }
+      });
+      return hit;
+    }),
     mermaidBlockDecorations,
     mermaidSettleBridge,
     blockGeometry,
@@ -1479,6 +1490,16 @@ function hideCodeLinePrefix(line: Line, from: number, to: number, decos: Range<D
   if (to > from) decos.push(Decoration.replace({}).range(line.from + from, line.from + to));
 }
 
+/** 本行正文是否落在 GFM 表格节点里（含降级为文本显示的表格行）。 */
+function inTable(tree: ReturnType<typeof syntaxTree>, line: Line): boolean {
+  const offset = line.text.search(/[^\s>]/);
+  if (offset < 0) return false;
+  for (let node: SyntaxNode | null = tree.resolveInner(line.from + offset, 1); node; node = node.parent) {
+    if (node.name === "Table") return true;
+  }
+  return false;
+}
+
 function hideQuoteIndent(line: Line, decos: Range<Decoration>[], lazy: boolean): void {
   for (const run of quotePrefixIndent(line.text, lazy)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
 }
@@ -1767,12 +1788,13 @@ function collectSyntaxDecorations(
             } else {
               decos.push(quoteLineDecoration(chain, calloutOf, ref.node, line).range(l.from));
             }
-            // 列表项内的引用：每个 `>` 之前的源码缩进（列表项的内容缩进）不是内容，与 `>` 一起隐藏；
-            // 本行的 `>` 比所在引用层数少（段落 lazy 续行，CommonMark §5.1 Laziness）时，前缀之后的
-            // 缩进同样只是被省掉的容器前缀（评审 r1 P3-1：`- a` / `  > b` / `  c`）。光标驻留时与
-            // QuoteMark 同口径显露（同一条 touchesSelection 判据）。
+            // 行首空白是非语法字符，始终可见（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
+            // 「引用与 callout 容器链里的行首空白可见与列带几何」）：列表项缩进与 lazy 行的空白由 ListLayout 的列带
+            // 装饰按 X(j) 画出，这里不再隐藏。只剩两类行沿用修订前的「隐藏 + 光标驻留时显露」：容器里代码块的首行
+            // （块级结构，合同 (j)），以及 GFM 表格的行（降级为文本的表格同样归块级口径，不进列带）。
             const lazy = quoteMarkCount(line.text) < chain.quotes.length;
-            if ((lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
+            const blockLine = (block !== undefined && block.kind === "code") || inTable(tree, line);
+            if (blockLine && (lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
               hideQuoteIndent(line, decos, lazy);
             }
           }

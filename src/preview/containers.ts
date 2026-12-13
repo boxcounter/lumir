@@ -1,5 +1,6 @@
 import type { syntaxTree } from "@codemirror/language";
-import type { Line, Text } from "@codemirror/state";
+import { Facet } from "@codemirror/state";
+import type { EditorState, Line, Text } from "@codemirror/state";
 
 // @lezer/common 不是直接依赖（见 lists.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
 type Node = ReturnType<typeof syntaxTree>["topNode"];
@@ -95,6 +96,151 @@ export function containerPrefixLength(doc: Text, line: Line, chain: ContainerCha
     while (pos < text.length && ws() && col < target) advance();
   }
   return pos;
+}
+
+/** 容器里的块级结构（块级公式等由 livePreview 判定、不在语法树里的块）的行判据：列带装饰（lists.ts 的
+ *  `containerBandDecorations`）对这些行不生效，与 livePreview 的块级容器包装同一份判定（change
+ *  show-quote-leading-whitespace-dec13）。提供方是 livePreview（读它的块级公式 StateField），消费方只读不写。 */
+export const containerBlockLine = Facet.define<(state: EditorState, pos: number) => boolean>();
+
+/** 一行的容器前缀里，第 n 层引用标记（及其分隔符）之后的列（制表位展开）：逐层跳过空白与 `>`，
+ *  `>` 后的空格是分隔符；`>` 后紧跟 tab 时分隔符是该 tab 的第一列（CommonMark §5.1 的 tab 例子），
+ *  返回值落在 tab 内部。不足 n 层（遇到非 `>`）时停在那里。给列表项 marker 行求「项所在容器的内容
+ *  起点列」用（change show-quote-leading-whitespace-dec13）：marker 行不可能是 lazy 行，n 层 `>` 都在。 */
+export function quoteContentColumn(text: string, n: number): number {
+  let pos = 0;
+  let col = 0;
+  let origin = 0;
+  for (let k = 0; k < n; k++) {
+    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) {
+      col += text[pos] === "\t" ? 4 - (col % 4) : 1;
+      pos++;
+    }
+    if (text[pos] !== ">") return origin;
+    pos++;
+    col++;
+    origin = col;
+    if (text[pos] === " ") {
+      pos++;
+      col++;
+      origin = col;
+    } else if (text[pos] === "\t") {
+      origin = col + 1;
+    }
+  }
+  return origin;
+}
+
+/** 容器链行的一段行首源码（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
+ *  「引用与 callout 容器链里的行首空白可见与列带几何」）。列一律是从行首起的绝对列（tab 按 4 列制表位展开）。
+ *  - `item`：第 `layer` 层引用之前、被该层外侧列表项吃掉的行首空白（非语法字符，按该项的 X(j) 画在列表项带里）；
+ *  - `pre`：`>` 之前、列表项没吃掉的 0–3 个空格（非语法字符，画在该层竖线之后）；
+ *  - `mark`：`>` 与其后的分隔空格（语法字符；分隔符落在 tab 里时 tab 不在此段，见 `content`）；
+ *  - `content`：最后一层前缀之后（或 lazy 停止处之后）、正文之前的空白（非语法字符）。 */
+export interface ContainerSegment {
+  readonly kind: "item" | "pre" | "mark" | "content";
+  readonly from: number;
+  readonly to: number;
+  readonly startCol: number;
+  readonly endCol: number;
+  /** `item` / `pre` / `mark`：所属引用层号；`content`：-1。 */
+  readonly layer: number;
+  /** `item`：吃掉这段空白的列表项；其余 null。 */
+  readonly item: Node | null;
+  /** `item`：该项带的起点列（列映射的原点）；`content`：内容带的原点列（最后一个分隔符之后的列）。 */
+  readonly originCol: number;
+  /** `item`：该项的正文起点列 k（相对 originCol）。 */
+  readonly bodyCol: number;
+}
+
+export interface ContainerLine {
+  readonly chain: ContainerChain;
+  readonly segments: readonly ContainerSegment[];
+  /** 每层引用带在本行上的落点：带宽（竖线 + 内距）画在这个位置之前（lazy 缺席的层落在停止处）。 */
+  readonly bands: readonly { readonly layer: number; readonly at: number }[];
+  /** 第一层缺席的 `>`（lazy 续行）的层号；null = 各层 `>` 都在。 */
+  readonly lazyLayer: number | null;
+}
+
+/** 容器链行的行首切分（纯函数，只读行文本与解析树）：按 CommonMark 的容器匹配沿容器链由外向内，每层列表项
+ *  吃掉至多 k_I 列空白（k_I 由调用方按「列表项段落行的行首空白可见与列映射几何」的 k 给出，相对该段起点列），
+ *  每层引用吃掉至多 3 个空格、`>` 与一列分隔符；某层 `>` 缺席时停下。tab 横跨列表项带边界时整个归该带
+ *  （字符不可拆，与 `containerPrefixLength` 同口径）。
+ *
+ *  与 `containerPrefixLength` 的分工：后者给块级结构做源码切片，项缩进按 CommonMark 内容列剥；本函数给行的
+ *  显示几何用，列表项吃到的列数取显示用的 k（任务项取任务框之后），两者语义不同，各自一份。
+ *  不在引用里的行返回 null。 */
+export function containerLineSegments(
+  doc: Text,
+  tree: Tree,
+  line: Line,
+  bodyColumn: (item: Node) => number | null,
+): ContainerLine | null {
+  const chain = containerChainAt(tree, line);
+  if (chain.quotes.length === 0) return null;
+  const text = line.text;
+  let pos = 0;
+  let col = 0;
+  const ws = () => text[pos] === " " || text[pos] === "\t";
+  const width = () => (text[pos] === "\t" ? 4 - (col % 4) : 1);
+  const segments: ContainerSegment[] = [];
+  const bands: { layer: number; at: number }[] = [];
+  let lazyLayer: number | null = null;
+  let origin = 0;
+  for (let k = 0; k < chain.quotes.length; k++) {
+    const item = chain.items[k];
+    if (item) {
+      const body = bodyColumn(item);
+      const start = pos;
+      const startCol = col;
+      if (body !== null) {
+        while (pos < text.length && ws() && col - origin < body) {
+          col += width();
+          pos++;
+        }
+      }
+      segments.push({ kind: "item", from: line.from + start, to: line.from + pos, startCol, endCol: col, layer: k, item, originCol: origin, bodyCol: body ?? 0 });
+    }
+    const bandAt = pos;
+    const bandCol = col;
+    let spaces = 0;
+    let scan = pos;
+    while (scan < text.length && text[scan] === " " && spaces < 3) {
+      scan++;
+      spaces++;
+    }
+    if (text[scan] !== ">") {
+      lazyLayer = k;
+      for (let j = k; j < chain.quotes.length; j++) bands.push({ layer: j, at: line.from + bandAt });
+      origin = bandCol;
+      break;
+    }
+    bands.push({ layer: k, at: line.from + bandAt });
+    if (spaces > 0) segments.push({ kind: "pre", from: line.from + pos, to: line.from + scan, startCol: col, endCol: col + spaces, layer: k, item: null, originCol: col, bodyCol: 0 });
+    col += spaces;
+    pos = scan;
+    const markFrom = pos;
+    const markCol = col;
+    pos++;
+    col++;
+    origin = col;
+    if (text[pos] === " ") {
+      pos++;
+      col++;
+      origin = col;
+    } else if (text[pos] === "\t") {
+      origin = col + 1;
+    }
+    segments.push({ kind: "mark", from: line.from + markFrom, to: line.from + pos, startCol: markCol, endCol: origin, layer: k, item: null, originCol: markCol, bodyCol: 0 });
+  }
+  const start = pos;
+  const startCol = col;
+  while (pos < text.length && ws()) {
+    col += width();
+    pos++;
+  }
+  if (pos > start) segments.push({ kind: "content", from: line.from + start, to: line.from + pos, startCol, endCol: col, layer: -1, item: null, originCol: origin, bodyCol: 0 });
+  return { chain, segments, bands, lazyLayer };
 }
 
 /** 列表项内容列（绝对列，制表位展开）：项首行 marker 之后 1–4 个空白之后的那一列；marker 后
