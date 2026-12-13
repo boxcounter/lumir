@@ -44,8 +44,8 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：实现中 | 分支 `fix-linked-image-arrow-wrap-dec13` |
+| implemented | 是（分支，未合并） | 分支 `fix-linked-image-arrow-wrap-dec13`，评审 r1 返修后 tip 见 git log |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是（待评审绑定 tip） | 整档 visual `91eb89a7`：`GATE RESULT: 16/17 PASS（SKIP 0）` 退出码 1，唯一 FAIL tsc-unit 由 `57a0a7a5` 修掉；`57a0a7a5` quick `GATE RESULT: 15/15 PASS（SKIP 0）` 退出码 0 |
+| machine PASS | 是 | 整档 visual 在 `9e71ab09`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-linked-image-arrow-wrap-dec13/67-gate-visual.log`）；合入 master 后 quick `d5716709`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0 |
 | native PASS | 否：场景已写，待 device-runner 跑 | 待填 |
 | archived | 否：待归档 | 待填 |
