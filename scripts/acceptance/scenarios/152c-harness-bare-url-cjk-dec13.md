@@ -6,7 +6,7 @@
 #（tests/unit/harness-bare-url-cjk.test.ts）；本场景只验真实 WKWebView 下的上屏形态。
 #
 # 断言形态沿用场景 152 / 152b 已验证的 AX 形态——可见文本取 AXStaticText 的值形态 `= "…"`（等号 + 空格 + 引号；值裁首尾空白），
-# href 经 title 映射为 help="…" 属性。
+# href 在 AXLink 上以 `URL: …` 属性给出（中文会被百分号编码）；title 映射的 `help="…"` 只在 title 与可访问名不同时才出现（文本 = href 的裸 URL 锚没有 help，首跑实测）。
 id: "152c-harness-bare-url-cjk-dec13"
 item: 152
 tier: full
@@ -48,10 +48,10 @@ steps:
     expect:
       - label: 段落里的裸 URL：锚的可见文本止于 CJK 之前（修复前锚文本含「中文说明」，此值形态不存在）
         ax: { has: '/= "https:\/\/example\.invalid\/abc152c"/' }
-      - label: 同一锚的目标（title 映射成 help）止于 CJK 之前
-        ax: { has: '/help="https:\/\/example\.invalid\/abc152c"/' }
-      - label: 反向：目标不含紧随的中文（修复前 help 含「中文说明」）
-        ax: { not: '/help="https:\/\/example\.invalid\/abc152c中文/' }
+      - label: 同一锚的目标（AXLink 的 URL 属性）止于 CJK 之前
+        ax: { has: '/AXLink \(https:\/\/example\.invalid\/abc152c\) URL: https:\/\/example\.invalid\/abc152c @/' }
+      - label: 反向：目标不含紧随的中文（修复前 URL 属性是 …abc152c%E4%B8%AD%E6%96%87…，AX 把 href 里的中文百分号编码）
+        ax: { not: '/URL: https:\/\/example\.invalid\/abc152c%E4%B8%AD/' }
       - label: 紧随的中文是锚后的正文（独立的静态文本，值裁首尾空白）
         ax: { has: '/= "中文说明 尾152c。"/' }
       - label: 非 CJK Unicode 路径（café）留在锚里、中文被截（修复后锚文本含 café 而不含中文）
@@ -66,6 +66,8 @@ steps:
         ax: { has: '/= "https:\/\/example\.invalid\/cell152c"/' }
       - label: 对照：角括号自动链接不收窄（锚文本含中文）
         ax: { has: '/= "https:\/\/example\.invalid\/ang152c中文"/' }
+      - label: 对照：角括号自动链接的目标不收窄（URL 属性含百分号编码的中文）
+        ax: { has: '/URL: https:\/\/example\.invalid\/ang152c%E4%B8%AD%E6%96%87/' }
       - label: 对照：标准链接的目标不收窄（help 含中文）
         ax: { has: '/help="https:\/\/example\.invalid\/std152c中文"/' }
       - shot: 01-bare-url-cjk
@@ -81,7 +83,7 @@ steps:
 
 ## 断言口径
 
-- 判据取**可见文本形态**与 `help="…"`，不取裸 URL 串子串（title 映射成 help 属性，裸串会被属性值误命中，见场景 152）。
+- 判据取**可见文本形态**与 AXLink 的 `URL: …` 属性，不取裸 URL 串子串（场景 152 的口径）。**`help="…"` 只在 title 与可访问名不同时出现**——文本即 href 的裸 URL 锚没有 `help`，所以对它写「help 止于 CJK 之前」是恒红、写「help 不含中文」是恒绿（首跑 oracle 缺陷，见下）；目标一律判 `URL:` 属性。标准链接 `[文字](…)` 的文本与目标不同，`help` 在场，保留作对照。
 - 「锚文本止于 CJK 之前」用 `= "…"` 的**整值**判（值的尾引号紧贴 URL 末字符）：修复前锚文本是 `…abc152c中文说明`，整值形态不存在。
 - 唯一后缀 `152c` 让每个 URL 串在 AX 里只可能来自本回答。合成域名 `example.invalid`。
 
@@ -89,6 +91,10 @@ steps:
 
 - 链接点击（菜单 / ⌘-点击）不在这里判：手势与目标交接归场景 152 / `activatable-link-menu-dec11`，本 change 不改手势。
 - 全部紧随字符类别（假名 / 谚文 / 全角标点 / 全角字母）与块上下文（列表 / 引用 / 标题 / 强调内）由单测属性测试守，真机只取 Han、café、百分号编码三类代表。
+
+## 首跑 oracle 缺陷（2026-12-13，不计产品 FAIL）
+
+首版把裸 URL 锚的目标写成 `help="…abc152c"`：真机 AX 里这类锚没有 `help`（title = 可访问名），断言恒红；配对的反向断言 `not help=…中文` 因此在修复前也恒绿。产品渲染读数正确（AXLink 文本与 `URL:` 都止于 `abc152c`）。已改为判 `URL:` 属性，并用修复前的面板重跑核对其区分度。
 
 ## 环境与副作用
 
