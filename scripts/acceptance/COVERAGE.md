@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：379
-- 验收项（不同 item 编号）：317
-- 分档：core 39 / full 323 / bundle 5 / evidence 12（full 批 = 全部 379 个，含其余各档）
+- 场景：380
+- 验收项（不同 item 编号）：318
+- 分档：core 39 / full 324 / bundle 5 / evidence 12（full 批 = 全部 380 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -331,6 +331,7 @@
 | 930 | `930-vault-policy-deny-read-dec12` | vault 权限策略 · deny 目录后读取被拦、列表与搜索不出现、无内容泄露（change add-vault-permission-policy-dec12 task 5.1，mock provider） | full |
 | 931 | `931-vault-policy-update-dec12` | vault 权限策略 · 经对话新增 deny：批准卡要素齐全 → 采纳后文件改变 → 下一次读取被拦（change add-vault-permission-policy-dec12 task 5.2，mock provider） | full |
 | 932 | `932-vault-policy-invalid-fail-closed-dec12` | vault 权限策略 · 策略文件非法时拒绝发起新回合（错误行点名文件与第一处错误），改正后下一次发送恢复（change add-vault-permission-policy-dec12 task 1.3，mock provider） | full |
+| 933 | `933-cli-run-sandbox-dec12` | cli_run 沙箱 · deny / 其他 vault 默认互不可见 / 策略文件与祖先目录不可改 / 授权后只读可见且对方 deny 仍拦 / 沙箱关闭提示（change add-cli-run-sandbox-dec12 tasks 3.2，mock provider） | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

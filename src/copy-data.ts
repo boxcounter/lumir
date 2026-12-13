@@ -3405,6 +3405,49 @@ const COPY_TABLE = {
     zh: "{rel} 是权限策略文件（或其所在目录），写类工具不能改动它；请用 permissions_update 提出变更",
     en: "{rel} is the permission policy file (or its directory) and write tools cannot change it; propose the change with permissions_update",
   },
+  // -------------------------------------------------------------------------
+  // cli_run 沙箱与只读授权（change add-cli-run-sandbox-dec12，D1240–D1250）
+  // -------------------------------------------------------------------------
+  // 批准卡（permissions_update 的授权条目）：逐条一行 + 次级说明行（指向的 vault / 包含的 vault / 过宽提示）。
+  D1240: { zh: "新增只读授权：{path}", en: "Add read-only access: {path}" },
+  D1241: { zh: "移除只读授权：{path}", en: "Remove read-only access: {path}" },
+  D1242: {
+    zh: "这是 vault「{name}」，它自己的 {count} 条 deny 仍然生效",
+    en: "This is the vault “{name}”. Its own {count} deny entries still apply.",
+    enOne: "This is the vault “{name}”. Its own {count} deny entry still applies.",
+  },
+  D1243: {
+    zh: "这是 vault「{name}」，但它的权限策略文件不可用，授权后它整体仍不可读",
+    en: "This is the vault “{name}”, but its permission policy file is unusable, so it stays fully unreadable after the grant.",
+  },
+  D1244: {
+    zh: "位于 vault「{name}」内；该 vault 的其余部分仍不可读，它自己的 {count} 条 deny 仍然生效",
+    en: "Inside the vault “{name}”. The rest of that vault stays unreadable, and its own {count} deny entries still apply.",
+    enOne: "Inside the vault “{name}”. The rest of that vault stays unreadable, and its own {count} deny entry still applies.",
+  },
+  D1245: {
+    zh: "该目录包含这些 vault，它们都将对 agent 可读：{names}（各 vault 自己的 deny 仍然生效）",
+    en: "This directory contains these vaults, and all of them become readable to the agent: {names} (each vault's own deny entries still apply)",
+  },
+  D1246: {
+    zh: "这会让 agent 读到该目录下所有已登记 vault 的内容（各 vault 自己的 deny 仍然生效）",
+    en: "This lets the agent read every registered vault under that directory (each vault's own deny entries still apply)",
+  },
+  // 沙箱级别为 off：面板常驻提示 + 每张 cli_run 工具行的标记。
+  D1247: {
+    zh: "沙箱已关闭：命令能读到 deny 路径，隐私不保证",
+    en: "Sandbox is off: commands can read deny paths, privacy is not guaranteed",
+  },
+  D1248: { zh: "无沙箱", en: "No sandbox" },
+  D1249: {
+    zh: "被授权的 vault「{vault}」的权限策略文件不可用，它整体不可读：{reason}",
+    en: "The permission policy file of the granted vault “{vault}” is unusable, so the whole vault is unreadable: {reason}",
+  },
+  // 批准卡 · 新增 deny 的脚注：deny 只保护路径本身，既有历史副本不在其内（评审 review-b-r1 P2-2）。
+  D1250: {
+    zh: "deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，需另行处理",
+    en: "A deny only protects the path itself: copies already in git history, backups or synced folders stay readable and need separate handling",
+  },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

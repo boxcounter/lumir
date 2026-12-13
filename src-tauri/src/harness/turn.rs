@@ -2355,13 +2355,15 @@ fn finish_call<C: RunContext>(
         let input = serde_json::from_str(&call.arguments).unwrap_or(serde_json::Value::Null);
         super::web::output::audit_metadata(operation, &output.value, &input)
     });
-    ctx.sink().emit(events::tool_call_with_web(
-        &call.name,
-        "done",
-        &result_summary,
-        &call.call_id,
-        web,
-    ));
+    let mut done_event =
+        events::tool_call_with_web(&call.name, "done", &result_summary, &call.call_id, web);
+    // cli_run 在沙箱级别为 off 时执行（结果信封带 `sandbox: "off"`）：done 事件同步带上，面板据此在工具行
+    // 尾标「无沙箱」（change add-cli-run-sandbox-dec12 design §2a；恢复路径读同一个结果信封键）。
+    if call.name == "cli_run" && output.value.get("sandbox").and_then(|v| v.as_str()) == Some("off")
+    {
+        done_event["sandbox"] = serde_json::json!("off");
+    }
+    ctx.sink().emit(done_event);
     // 面板快照持久化 summary（M367）：成功 = 参数摘要（恢复后工具行显示「调用了什么工具、
     // 带了什么参数」）；失败 = 结果摘要（含细分状态与错误码）。修前 summary 恒 None，面板
     // 重载（快照恢复路径）后工具行摘要全丢。
