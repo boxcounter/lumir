@@ -388,7 +388,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
     dblClick: "进入编辑",
     tests: [T.editorImage, T.census],
-    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；光标在引用起点或内部按 ⌘⏎ 打开大图（change add-image-reveal-and-cmd-enter-dec12，复用同一张 <img> 的同一查看句柄；套在链接里的图片按外层链接激活）",
+    note: "单击 / ⌘-点击放大（Alex 2026-12-12 采纳 B）；双击收起大图并把光标放进该引用的源码区间；⌃ / ⇧ / ⌥-点击、右键、拖拽、组合期不放大，按住 ⌃ 时指针退为 default；光标在引用起点或内部按 ⌘⏎ 打开大图（change add-image-reveal-and-cmd-enter-dec12，复用同一张 <img> 的同一查看句柄；套在链接里的图片按外层链接激活）。套在链接里的图片：外层链接的尾标画在图片右下角外侧（change fix-linked-image-arrow-wrap-dec13），尾标与图片的单击 / ⌘-点击都按外层链接，尾标不另设手形（与正文链接的尾标同口径）",
   },
   // ── vault 外只读文档 ──────────────────────────────────────────────────────
   {

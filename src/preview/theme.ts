@@ -796,6 +796,21 @@ export const livePreviewTheme = EditorView.theme({
   // （inline width，max-width 在这里兜住窗口变窄）。零内外边距，不影响 M182 的宽度判据面。
   ".cm-lp-image-box": { display: "block", position: "relative", maxWidth: "100%" },
   ".cm-lp-image img": { maxWidth: "100%", borderRadius: "var(--r4)", display: "block" },
+  // 套在链接里的图片的尾标（change fix-linked-image-arrow-wrap-dec13，Alex 2026-12-13 选 A）：图片恰好是链接全部显示内容时，外层链接的
+  // 尾标由图片 widget 画在挂载盒里，贴图片右下角外侧、底边与图片底边对齐（与图片同一行框，不再掉到占满栏宽的包装盒下一行）。
+  // 挂载盒（与加载中的预留块）给尾标让出 1em——尾标本体是 0.8em 的一个字形加 2px 左内边距，1em 恒放得下——所以带尾标的图片宽度
+  // = min(固有宽, 栏宽 − 1em)，满栏宽 / 固有尺寸不确定的图片右缘到栏宽右缘之间正好放尾标；包装盒本身仍是 width: 100%（M182 的判据面）。
+  // 窄图的挂载盒由 attachments.ts 的 settle 钉在实测宽度上（与图片引用钮同一份钉宽逻辑），尾标因此贴图片右缘而不是栏宽右缘。
+  ".cm-lp-image-linked .cm-lp-image-box, .cm-lp-image-linked .cm-lp-image-reserve": { maxWidth: "calc(100% - 1em)" },
+  ".cm-lp-image-linked .cm-lp-image-reserve": { position: "relative" },
+  ".cm-lp-image-box > .cm-lp-image-link-mark, .cm-lp-image-reserve > .cm-lp-image-link-mark": {
+    position: "absolute",
+    left: "100%",
+    bottom: "0",
+    margin: "0",
+    paddingLeft: "2px",
+    lineHeight: "1",
+  },
   // 单击放大的承诺（change fix-editor-image-click-dec12，ADR 0010 第 1 条）：只有接了放大句柄的终态 <img> 带 `cm-lp-image-zoom`
   // （src/preview/image-activation.ts），⌘-点击与普通点击同结果故按住 ⌘ 保持 zoom-in；按住 ⌃ 时 ⌃-点击让回系统，指针退为
   // 显式 default（MUST NOT 写 auto / inherit：编辑器内容区的继承值是文本光标）。`data-mod-ctrl` 由 src/modifier-state.ts 维护在根节点上。

@@ -170,6 +170,21 @@ export function standardLinkParts(node: SyntaxNode, doc: DocText): StandardLinkP
 }
 
 /**
+ * 标准链接的显示内容是否**恰好**是一张标准图片（`[![徽章](b.svg)](https://…)`；change fix-linked-image-arrow-wrap-dec13）：
+ * 返回那个 `Image` 子节点，否则 null。判据是语法事实——显示文本区间与某个直接子 `Image` 节点首尾逐位相同，且该节点是标准图片
+ * （有 `(target)`，standardImageTarget 非空）；显示文本里另有文字、强调包着图片、多张图片时都不命中。装饰层据此把外层链接的尾标交给
+ * 图片 widget 去画（贴在图片右下角外侧），避免尾标掉到占满栏宽的图片下一行。
+ */
+export function soleImageOfLink(node: SyntaxNode, parts: StandardLinkParts, doc: DocText): SyntaxNode | null {
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+    if (child.name !== "Image") continue;
+    if (child.from !== parts.labelFrom || child.to !== parts.labelTo) return null;
+    return standardImageTarget(child, (from, to) => doc.sliceString(from, to)) === null ? null : child;
+  }
+  return null;
+}
+
+/**
  * 标准图片 `![alt](target)` 的目标（change fix-bracket-bare-url-link-dec12）：与标准链接同一份 `inlineTargetOf` 判据。
  * `![https://x]` 这类没有 `(target)` 的 `Image` 节点（lezer 同样把方括号里的裸 URL 挂成它的 `URL` 子节点）按 CommonMark
  * 不是图片——`!` 与方括号是正文——返回 null；`![https://a](b)` 的目标是 `b`，不是标签里的 `a`。装饰层的图片 widget、

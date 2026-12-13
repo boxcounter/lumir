@@ -34,7 +34,8 @@ import {
 import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
-import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, standardImageTarget, standardLinkParts } from "./links";
+import { createLinkMarkElement } from "./link-mark";
+import { classifyLinkTarget, imageRevealAnchorOfNode, literalLinkOfNode, soleImageOfLink, standardImageTarget, standardLinkParts } from "./links";
 import { collectInlineMath, mathBlockSet } from "./math";
 import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
@@ -309,11 +310,7 @@ class LinkMarkWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const el = document.createElement("span");
-    el.className = "cm-lp-link-mark";
-    el.setAttribute("aria-hidden", "true");
-    el.textContent = this.mark;
-    return el;
+    return createLinkMarkElement(this.mark);
   }
 }
 
@@ -1912,12 +1909,20 @@ function collectSyntaxDecorations(
         // 隐藏 span 的单一出处：syntax-envelope（与「标准链接」的外扩目标同一份判据）。
         const env = standardLinkEnvelope(ref.node, doc);
         if (env !== null) for (const h of env.hidden) decos.push(Decoration.replace({}).range(h.from, h.to));
-        decos.push(
-          Decoration.widget({
-            widget: new LinkMarkWidget(internal ? INTERNAL_LINK_MARK : EXTERNAL_LINK_MARK),
-            side: 1,
-          }).range(ref.to),
-        );
+        const mark = internal ? INTERNAL_LINK_MARK : EXTERNAL_LINK_MARK;
+        // 图片恰好是链接的全部显示内容（README 徽章 `[![徽章](b.svg)](https://…)`；change fix-linked-image-arrow-wrap-dec13，Alex 2026-12-13
+        // 选 A）：尾标改由图片 widget 画在挂载盒右下角外侧、与图片同一行框——图片包装盒占满栏宽，挂在链接末尾的尾标 widget 只能掉到
+        // 图片下一行。这里就地落图片装饰并剪掉子树（Image 分支不再执行），链接不再单独出尾标。只在渲染态的图片上做：图片被选区严格
+        // 触及时链接必然也被触及、已在上面显露；表格 cell 里的标准图片保持原文（cell 放行清单不含 Image），同样不走这里。
+        const sole = table ? null : soleImageOfLink(ref.node, parts, doc);
+        if (sole !== null && !touchesSelection(sole.from, sole.to)) {
+          const image = standardImageDecoration(sole, doc, ctx, mark);
+          if (image !== null && image.spec.widget instanceof ImageWidget) {
+            decos.push(image.range(sole.from, sole.to));
+            return false;
+          }
+        }
+        decos.push(Decoration.widget({ widget: new LinkMarkWidget(mark), side: 1 }).range(ref.to));
         return;
       }
 
@@ -1994,11 +1999,11 @@ function pushImageRef(
 }
 
 /** 标准 `![alt](path)` 节点的图片装饰（没有 `(target)` 的形态不是图片，返回 null）。 */
-function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext): Decoration | null {
+function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext, linkMark?: string): Decoration | null {
   // 判据与链接同一份（links.ts 的 standardImageTarget，change fix-bracket-bare-url-link-dec12）：无 `(target)` 的 `![S]` 不是图片。
   const image = standardImageTarget(node, (from, to) => doc.sliceString(from, to));
   if (image === null) return null;
-  return buildStandardImage(image.target, doc.sliceString(node.from, node.to), ctx);
+  return buildStandardImage(image.target, doc.sliceString(node.from, node.to), ctx, linkMark);
 }
 
 /** 显露态构造（链接 / 强调）子树里的每张标准图片按显露态并显（与 Image 分支同一份 pushImageRef）：挂载位置取
@@ -2044,9 +2049,10 @@ function buildStandardImage(
   target: string,
   rawRef: string,
   ctx: PreviewContext,
+  linkMark?: string,
 ): Decoration {
   if (/^https?:\/\//.test(target)) {
-    return Decoration.replace({ widget: new ImageWidget(target, REMOTE_IMAGE_SRC, rawRef) });
+    return Decoration.replace({ widget: new ImageWidget(target, REMOTE_IMAGE_SRC, rawRef, undefined, undefined, linkMark) });
   }
   const provider = ctx.attachmentProvider();
   if (!provider) {
@@ -2062,6 +2068,7 @@ function buildStandardImage(
       rawRef,
       imageOpenHandler(ctx),
       imageQuoteHandler(ctx),
+      linkMark,
     ),
   });
 }

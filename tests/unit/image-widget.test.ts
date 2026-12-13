@@ -92,6 +92,20 @@ test("widget 相等性：同一目标的两条引用原文不同时不得互认"
   assert.equal(standard.eq(new ImageWidget("assets/b.svg", load, "![alt](assets/a.svg)")), false);
 });
 
+test("widget 相等性：外层链接的尾标参与（change fix-linked-image-arrow-wrap-dec13）", () => {
+  const load = () => Promise.resolve("data:image/svg+xml;base64,");
+  const ref = "![徽章](assets/a.svg)";
+  const plain = new ImageWidget("assets/a.svg", load, ref);
+  const linked = new ImageWidget("assets/a.svg", load, ref, undefined, undefined, "\u2197\uFE0E");
+  // 渲染态带尾标、显露态不带：两态不互认，CM 才会调 updateDOM 原地增删尾标（同一个 <img>，不重读）。
+  assert.equal(linked.eq(plain), false);
+  assert.equal(plain.eq(linked), false);
+  assert.equal(linked.eq(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, "\u2197\uFE0E")), true);
+  assert.equal(linked.eq(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, "\u2192")), false, "外链与应用内链接的尾标不同");
+  assert.equal(linked.linkMark, "\u2197\uFE0E");
+  assert.equal(plain.linkMark, undefined);
+});
+
 test("widget 的引用文本与加载函数按构造入参原样持有", () => {
   const load = () => Promise.resolve("data:image/png;base64,");
   const widget = new ImageWidget("assets/a.png", load, "![alt](assets/a.png)");
