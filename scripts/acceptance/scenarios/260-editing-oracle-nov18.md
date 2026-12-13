@@ -182,7 +182,7 @@ steps:
 - **native IME 不在此场景**：真机 WKWebView 的原始拼音候选窗 / marked-text 生命周期
   不能由 CGEvent 进入（M461/M529 的通道探针已逐条证明），本场景不拿合成事件冒充。
   该边界在任务报告里单列 `NATIVE_IME_UNREACHED`，不并入 PASS。
-- **裸 marker Backspace** 的真机回归仍在既有场景（M461/100/255 一族）；本场景不重复，
+- **段落后 marker 形文本的 Backspace**（change retire-bare-marker-editing-state 起逐字符删）的真机回归在场景 153；本场景不重复，
   其模型对拍在 `tests/unit/editing-oracle.test.ts` 与浏览器场景
   `tests/visual/scenes/editing-oracle.spec.ts`。
 - **本次发现的产品缺陷**：换行后紧跟 `- ` 列表行时按 forward Delete 会把 marker 字形

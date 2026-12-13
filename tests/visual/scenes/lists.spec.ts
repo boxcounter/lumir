@@ -390,8 +390,8 @@ test('lazy continuation 行按顶层段落渲染在行首（M421；合同 docs/s
   expect(await readDocument(page)).toBe(text);
 });
 
-/** M461 专用打开助手：裸行 fixture 里没有真列表 marker，`open()` 的
- *  marker 等待门不适用；只等编辑器就位。 */
+/** 非结构行 fixture 的打开助手：fixture 里可能没有真列表 marker，`open()` 的 marker 等待门不适用；
+ *  只等编辑器就位。 */
 async function openBare(page: Page, text: string) {
   await stubTauri(page, { entries: [{ path: 'lists.md', kind: 'file', size: text.length, mtime_ms: 0 }], files: { 'lists.md': text } });
   await page.goto('/');
@@ -399,97 +399,91 @@ async function openBare(page: Page, text: string) {
   await expect(page.locator('.cm-content')).toBeVisible();
 }
 
-test('裸 marker 行光标驻留进入列表编辑态、离开还原（M461；合同 docs/specs/lists.md 的 B1/B2）', async ({ page }) => {
-  // 缺陷现场（Alex 2026-10-12 dogfood）：`para\n1. ` 的行是段落 lazy continuation，
-  // 树驱动渲染不认。本 change 按文本模式特判：判据选区与行相接（含端点）时按列表
-  // 项首行渲染，离开即还原；B2：全程不改文档。
+// 段落后的 marker 形文本行（非结构行，docs/specs/lists.md S2 / S3）。沿革：这里原是 M461（Alex 2026-10-12
+// dogfood 裁决「输入『1. 』即进入列表编辑模式」）的用例，钉住光标驻留时补画 marker、Enter 两态与内容起点
+// Backspace；ADR 0012「编辑层只显露、不预演」取代了那项裁决，change retire-bare-marker-editing-state 起
+// 这类行一律按原文显示，Enter / Backspace 与普通文字相同。
+
+test('段落后的 marker 形文本行：光标在段落行尾、该行、行首与离开时都按原文（S2）', async ({ page }) => {
   const text = 'ordinary paragraph\n1. \n';
   await openBare(page, text);
-  // 光标在段落行尾（= 裸行行首前一字符，B1 的负侧）：不触发。
+  const markers = page.locator('.cm-line').nth(1).locator('.cm-lp-list-marker');
   await page.locator('.cm-line').filter({ hasText: 'ordinary paragraph' }).click();
   await page.keyboard.press('End');
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(0);
-  // 光标移上裸行：进入编辑态（cm-lp-bare 行 + 字面标记 widget）。
+  await expect(markers).toHaveCount(0);
   await page.locator('.cm-line').nth(1).click();
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(1);
-  await expect(page.locator('.cm-lp-bare .cm-lp-list-marker')).toHaveText('1.');
-  // B1 正侧：光标回到行首（marker 之前）仍算驻留。
+  await page.waitForTimeout(80);
+  await expect(markers).toHaveCount(0);
+  await expect(page.locator('.cm-line').nth(1)).toHaveText('1. ');
   await page.keyboard.press('Home');
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(1);
-  // 光标离开：还原字面文本。
+  await page.waitForTimeout(80);
+  await expect(markers).toHaveCount(0);
   await page.locator('.cm-line').filter({ hasText: 'ordinary paragraph' }).click();
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(0);
-  // B2：三种门控状态下文档逐字节不变。
+  await expect(markers).toHaveCount(0);
   expect(await readDocument(page)).toBe(text);
 });
 
-test('裸 marker 行 Enter 两态：非 1 起号续行、空项退出、单步撤销（M461）', async ({ page }) => {
+test('段落后的 marker 形文本行 Enter 按普通文字：非 1 起号不续号、空项不退出、单步撤销（S3）', async ({ page }) => {
   const text = 'ordinary paragraph\n';
   await openBare(page, text);
   await page.locator('.cm-line').filter({ hasText: 'ordinary paragraph' }).click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
-  // 非 1 起号（5.）不能打断段落 → 裸行编辑态。
+  // 非 1 起号（5.）不能打断段落：仍是段落文字。
   await page.keyboard.type('5. abc');
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(1);
-  // 有内容 Enter = 续行：字面序号 +1、光标落在新 marker 后。
-  // 每步之间留一拍：CM 历史按 500ms 静默分组，快键连发会把多条编辑并进一个撤销组，
-  // 干扰下一条「一次撤销一步」的判据（单事务本身由单测层钉）。
-  await page.waitForTimeout(600);
-  await page.keyboard.press('Enter');
-  expect(await readDocument(page)).toBe('ordinary paragraph\n5. abc\n6. \n');
-  // 新行仍是裸空项 → 再 Enter = 退出：删标记留空行、不新增行。
+  await expect(page.locator('.cm-lp-list-marker')).toHaveCount(0);
+  // 每步之间留一拍：CM 历史按 500ms 静默分组。
   await page.waitForTimeout(600);
   await page.keyboard.press('Enter');
   expect(await readDocument(page)).toBe('ordinary paragraph\n5. abc\n\n');
-  // 一次撤销一步：回到退出前。
   await page.waitForTimeout(600);
   await page.keyboard.press('Meta+z');
-  expect(await readDocument(page)).toBe('ordinary paragraph\n5. abc\n6. \n');
-  // 1. 起号有内容时语法树接管（真列表），回上游续行——cm-lp-bare 退场。
+  expect(await readDocument(page)).toBe('ordinary paragraph\n5. abc\n');
+  // 空 marker 形文本：Enter 平换行，`1. ` 原样留在上一行。
+  await openBare(page, 'ordinary paragraph\n1. ');
+  await page.locator('.cm-line').nth(1).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  expect(await readDocument(page)).toBe('ordinary paragraph\n1. \n');
+  // 1. 起号有内容时语法树接管（真列表），上游续行照旧。
   await openBare(page, text);
   await page.locator('.cm-line').filter({ hasText: 'ordinary paragraph' }).click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('1. first');
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(0);
+  await expect(page.locator('.cm-lp-list-marker')).toHaveCount(1);
   await page.keyboard.press('Enter');
   expect(await readDocument(page)).toBe('ordinary paragraph\n1. first\n2. \n');
 });
 
-test('裸 marker 行第一次 Backspace 即删标记，真列表对照与撤销不变', async ({ page }) => {
-  const bareText = 'ordinary paragraph\n1. \n';
-  await openBare(page, bareText);
+test('段落后的 marker 形文本行 Backspace 删一个字符，真列表对照与撤销不变（S3）', async ({ page }) => {
+  const text = 'ordinary paragraph\n1. \n';
+  await openBare(page, text);
   await page.locator('.cm-line').nth(1).click();
   await page.keyboard.press('End');
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(1);
   await page.keyboard.press('Backspace');
-  expect(await readDocument(page), '第一次 Backspace MUST 删除裸 marker，不得空吞').toBe('ordinary paragraph\n\n');
+  expect(await readDocument(page), 'Backspace 只删光标前的空格').toBe('ordinary paragraph\n1.\n');
   await page.waitForTimeout(600);
   await page.keyboard.press('Meta+z');
-  expect(await readDocument(page), '一次撤销恢复删除前').toBe(bareText);
+  expect(await readDocument(page), '一次撤销恢复删除前').toBe(text);
 
   const realListText = 'ordinary paragraph\n\n1. \n';
   await openBare(page, realListText);
   await page.locator('.cm-line').nth(2).click();
   await page.keyboard.press('End');
   await page.keyboard.press('Backspace');
-  expect(await readDocument(page), '真列表仍走上游删除，第一次 Backspace 即生效').toBe('ordinary paragraph\n\n\n');
+  expect(await readDocument(page), '真列表仍走上游删除，第一次 Backspace 即删 marker').toBe('ordinary paragraph\n\n\n');
 });
 
-test('setext 下线不进入裸行编辑态（M461）', async ({ page }) => {
-  // `- ` 紧接段落是 setext 标题下线（Obsidian 同口径）——MUST NOT 进裸行编辑态。
-  await openBare(page, 'para\n- \n');
-  await page.locator('.cm-line').nth(1).click();
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(0);
-  // `+ ` 同族 lazy 形态则进入（无序 glyph）。
-  await openBare(page, 'para\n+ \n');
-  await page.locator('.cm-line').nth(1).click();
-  await expect(page.locator('.cm-lp-bare')).toHaveCount(1);
-  await expect(page.locator('.cm-lp-bare .cm-lp-list-marker')).toHaveText('–');
-  expect(await readDocument(page)).toBe('para\n+ \n');
+test('段落后的 - （setext 下线）与 + 都不显示列表 marker（S2）', async ({ page }) => {
+  for (const text of ['para\n- \n', 'para\n+ \n']) {
+    await openBare(page, text);
+    await page.locator('.cm-line').nth(1).click();
+    await page.waitForTimeout(80);
+    await expect(page.locator('.cm-lp-list-marker'), text).toHaveCount(0);
+    expect(await readDocument(page)).toBe(text);
+  }
 });
-
 
 interface ListInputCase {
   name: string;
@@ -544,15 +538,6 @@ const listInputCases: ListInputCase[] = [
     route: 'model',
     markers: [{ line: 1, source: '1. ' }, { line: 2, source: '   1. ' }, { line: 3, source: '   2. ' }],
     target: 1,
-  },
-  {
-    name: '代表样本：裸 marker 行编辑态',
-    before: 'ordinary paragraph\n1. \n',
-    after: 'ordinary paragraph\n1. bare\n',
-    inserted: 'bare',
-    route: 'model',
-    markers: [{ line: 2, source: '1. ' }],
-    target: 0,
   },
 ];
 
@@ -668,7 +653,7 @@ for (const fixture of listInputCases) {
 // ---------------------------------------------------------------------------
 // 段首 marker 后 Enter：下一行文本左缘 = 顶层段落左缘（Alex 2026-11-21 现场）
 // ---------------------------------------------------------------------------
-// 修复前：`alpha\n  + ` 的空项退出留 `  `、`alpha\n  - `（setext 下线）的回落照抄 `  `
+// 修复前：`alpha\n  + ` 的回落留 `  `、`alpha\n  - `（setext 下线）的回落照抄 `  `
 // ⇒ 在新行键入的字符落在普通段落左边 + 两个空格，而不是顶层段落左缘。
 // 对照（MUST NOT 被本修复改动）：`- a\n  text` 的项内段落续行、`alpha\n  * a` 的真列表项、
 // 代码块与引用——它们的缩进是结构，新行文本落点照旧在各自结构列上。
@@ -697,8 +682,9 @@ async function enterThenType(page: Page, before: string, needle: string, witness
 test('段首 marker 后 Enter：下一行按顶层段落渲染（第 7/12 行）', async ({ page }) => {
   const baseline = await paragraphLeft(page);
 
+  // `alpha\n  + ` 是段落里的 marker 形文本（非结构行，lists.md S3）：Enter 平换行，`  + ` 留在上一行。
   const bareEmpty = await enterThenType(page, `alpha\n  + \n\n${INDENT_PARAGRAPH}`, '+ ', 'zzindentbare');
-  expect(bareEmpty, '裸空项退出后的新行文本必须落到顶层段落左缘').toBeGreaterThan(0);
+  expect(bareEmpty, '非结构行 Enter 后的新行文本必须落到顶层段落左缘').toBeGreaterThan(0);
   expect(Math.abs(bareEmpty - baseline), '第 7 行：新行 MUST 按顶层段落渲染').toBeLessThanOrEqual(1);
 
   const setext = await enterThenType(page, `alpha\n  - \n\n${INDENT_PARAGRAPH}`, '- ', 'zzindentsetext');

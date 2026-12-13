@@ -94,20 +94,25 @@ test("L1：无缩进 lazy 行（c = 0）不装饰；项首行隐藏区间不变�
   }
 });
 
-test("已知边界：引用 / callout 内的续行仍隐藏容器前缀与缩进（与修订前逐值相同）", () => {
-  for (const [doc, lineNumber, to] of [
-    ["> - a\n>   b", 2, 4],
-    ["> - a\n>  b", 2, 3],
-    ["> - a\n>     b", 2, 6],
-    ["> [!note] t\n> - a\n>   b", 3, 4],
-    ["> > - a\n> >   b", 2, 6],
-    ["> - a\n  b", 2, 2],
+test("引用 / callout 里的项内段落行：只隐藏容器前缀语法段，分隔符之后的空白进 indent（change show-quote-leading-whitespace-dec13）", () => {
+  // [文档, 行号, 语法段（相对行首）, indent（相对行首）, indent 起点绝对列, 映射原点列]
+  for (const [doc, lineNumber, prefix, indent, start, origin] of [
+    ["> - a\n>   b", 2, [[0, 2]], [2, 4], 2, 2],
+    ["> - a\n>  b", 2, [[0, 2]], [2, 3], 2, 2],
+    ["> - a\n>     b", 2, [[0, 2]], [2, 6], 2, 2],
+    ["> - a\n>\tb", 2, [[0, 1]], [1, 2], 1, 2],
+    ["> [!note] t\n> - a\n>   b", 3, [[0, 2]], [2, 4], 2, 2],
+    ["> > - a\n> >   b", 2, [[0, 2], [2, 4]], [4, 6], 4, 4],
+    ["> - a\n  b", 2, [], [0, 2], 0, 0],
   ] as const) {
     const text = Text.of(doc.split("\n"));
     const line = text.line(lineNumber);
     const render = listLineRender(parser.parse(doc), text, line, false);
-    assert.equal(render.indent, null, `${JSON.stringify(doc)}：引用内不走 L1`);
-    assert.deepEqual(render.hidden, { from: line.from, to: line.from + to }, `${JSON.stringify(doc)}：引用内隐藏区间`);
+    const at = (r: readonly number[]) => ({ from: line.from + r[0], to: line.from + r[1] });
+    assert.equal(render.hidden, null, `${JSON.stringify(doc)}：没有整段隐藏区间（不是 L6 内容起点）`);
+    assert.deepEqual(render.prefix, prefix.map(at), `${JSON.stringify(doc)}：语法段`);
+    assert.deepEqual(render.indent, at(indent), `${JSON.stringify(doc)}：indent`);
+    assert.deepEqual(render.indentColumns, { start, origin }, `${JSON.stringify(doc)}：列口径`);
   }
 });
 

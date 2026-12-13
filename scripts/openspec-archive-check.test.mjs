@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { checkDelta, parseSpec, taskProgress, archiveQueueEntries, queueProblems, listActiveChanges } from './openspec-archive-check.mjs';
+import { checkDelta, parseRenames, parseSpec, taskProgress, archiveQueueEntries, queueProblems, listActiveChanges } from './openspec-archive-check.mjs';
 
 const LIVING = `# demo Specification
 
@@ -221,6 +221,126 @@ test('delta 的 requirement 归属按 ## 段解析（ADDED 不参与对账）', 
   const result = checkDelta(delta, LIVING);
   assert.equal(result.checked, 1);
   assert.equal(result.problems.length, 0);
+});
+
+// --- RENAMED 桥接：RENAMED 腾名 → REMOVED 临时名 → ADDED 原名（给 requirement 的场景换名的唯一写法） ---
+
+const bridge = ({ added, declare = '', removed = '临时名', renamedFrom = '演示条' }) => `# demo 增量规格
+${declare}
+## RENAMED Requirements
+
+- FROM: \`### Requirement: ${renamedFrom}\`
+- TO: \`### Requirement: 临时名\`
+
+## REMOVED Requirements
+
+### Requirement: ${removed}
+
+## ADDED Requirements
+
+${added}`;
+
+const BRIDGE_FULL = `### Requirement: 演示条
+
+第一段：系统 SHALL 做甲。
+
+第二段：系统 SHALL 做乙；MUST NOT 做丙。这一段的长度足够长，用来测试是否被静默删除。
+
+第三段：系统 SHALL 做丁。
+
+#### Scenario: 换了名的场景
+
+- **WHEN** 发生甲
+- **THEN** 得到甲结果
+`;
+
+test('桥接：RENAMED 腾名 + REMOVED 临时名 + ADDED 原名，场景改名其余逐字 ⇒ 放行，且按整块替换计账', () => {
+  const result = checkDelta(bridge({ added: BRIDGE_FULL }), LIVING);
+  assert.deepEqual(result.problems, []);
+  assert.equal(result.checked, 1);
+  assert.ok(result.rewrites.some((r) => /场景甲/.test(r.dropped) && /换了名的场景/.test(r.added)));
+});
+
+test('桥接：ADDED 块少抄一段 ⇒ 静默丢段照报（与 MODIFIED 同一判据）；声明认领后放行', () => {
+  const short = BRIDGE_FULL.replace('第三段：系统 SHALL 做丁。\n\n', '');
+  const bad = silentDrops(checkDelta(bridge({ added: short }), LIVING));
+  assert.equal(bad.length, 1);
+  assert.match(bad[0].paragraph, /第三段：系统 SHALL 做丁/);
+  const ok = checkDelta(bridge({ added: short, declare: '\n> 归档对账声明：删除「第三段：系统 SHALL 做丁」\n' }), LIVING);
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.declaredDrops.length, 1);
+});
+
+test('桥接的区分度：没有 RENAMED 腾名时，同名 ADDED 与指向临时名的 REMOVED 仍然报红', () => {
+  const noRename = `# demo 增量规格
+
+## REMOVED Requirements
+
+### Requirement: 临时名
+
+## ADDED Requirements
+
+${BRIDGE_FULL}`;
+  const kinds = checkDelta(noRename, LIVING).problems.map((p) => p.kind).sort();
+  assert.deepEqual(kinds, ['added-exists', 'removed-missing']);
+});
+
+test('桥接：REMOVED 指向的不是 RENAMED 的 TO 名 ⇒ 仍报 removed-missing；RENAMED 的 FROM 不存在 ⇒ renamed-missing', () => {
+  const wrongRemoved = checkDelta(bridge({ added: BRIDGE_FULL, removed: '另一个不存在的条' }), LIVING).problems.map((p) => p.kind);
+  assert.deepEqual(wrongRemoved, ['removed-missing']);
+  const ghost = checkDelta(bridge({ added: BRIDGE_FULL, renamedFrom: '不存在的条' }), LIVING).problems.map((p) => p.kind).sort();
+  // FROM 不存在 ⇒ 没有 ADDED 回来的那一对，REMOVED 临时名也不再放行
+  assert.deepEqual(ghost, ['added-exists', 'removed-missing', 'renamed-missing']);
+});
+
+test('桥接收窄：RENAMED + REMOVED 但没有 ADDED 回来 ⇒ 真删除，报 removed-missing（去掉收窄则会被放行）', () => {
+  const noAdd = `# demo 增量规格
+
+## RENAMED Requirements
+
+- FROM: \`### Requirement: 演示条\`
+- TO: \`### Requirement: 临时名\`
+
+## REMOVED Requirements
+
+### Requirement: 临时名
+`;
+  const kinds = checkDelta(noAdd, LIVING).problems.map((p) => p.kind);
+  assert.deepEqual(kinds, ['removed-missing']);
+});
+
+test('桥接收窄：RENAMED 的 TO 撞 living 已有名 ⇒ 报 renamed-target-exists（归档会撞名）', () => {
+  const living2 = `${LIVING}
+### Requirement: 另一条
+
+另一条 SHALL 存在。
+
+#### Scenario: 场景戊
+
+- **WHEN** 发生戊
+- **THEN** 得到戊结果
+`;
+  const delta = `# demo 增量规格
+
+## RENAMED Requirements
+
+- FROM: \`### Requirement: 演示条\`
+- TO: \`### Requirement: 另一条\`
+
+## ADDED Requirements
+
+${BRIDGE_FULL}`;
+  const kinds = checkDelta(delta, living2).problems.map((p) => p.kind);
+  assert.deepEqual(kinds, ['renamed-target-exists']);
+  // 对照：TO 是 living 里没有的临时名时同一结构放行
+  assert.deepEqual(checkDelta(bridge({ added: BRIDGE_FULL }), living2).problems, []);
+});
+
+test('parseRenames 只认 RENAMED 段里的 FROM / TO 对', () => {
+  const text = bridge({ added: BRIDGE_FULL }) + '\n- FROM: `### Requirement: 乙`\n- TO: `### Requirement: 丙`\n';
+  assert.deepEqual(parseRenames(bridge({ added: BRIDGE_FULL })), [{ from: '演示条', to: '临时名' }]);
+  // ADDED 段末尾的 FROM / TO 文字不是 RENAMED
+  assert.deepEqual(parseRenames(text), [{ from: '演示条', to: '临时名' }]);
 });
 
 // --- 归档队列面（tasks 全勾的活跃 change 必须有且仅有一条 backlog 条目） ---

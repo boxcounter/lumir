@@ -427,7 +427,13 @@ function acceptanceLayoutProbe() {
               }
               // 可选 indent（change show-list-leading-whitespace-dec12）：形状由 runner 的 validateLayoutCommand 与
               // driver 两处判，这里只原样转交对象。
-              command = { id: body.id, line: body.line, ...(body.indent && typeof body.indent === "object" ? { indent: body.indent } : {}) };
+              command = {
+                id: body.id,
+                line: body.line,
+                ...(body.indent && typeof body.indent === "object" ? { indent: body.indent } : {}),
+                // 容器链行的列带读数（change show-quote-leading-whitespace-dec13）：与 indent 同一转发口径。
+                ...(body.container && typeof body.container === "object" ? { container: body.container } : {}),
+              };
               return json(res, 202, { accepted: true });
             },
             (error) => json(res, 400, { error: String(error?.message ?? error) }),

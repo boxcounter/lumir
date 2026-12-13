@@ -344,7 +344,7 @@ const CASES: Case[] = [
     firstItemLine: "1.    ",
   },
   {
-    name: "引用前缀含 tab：真列表不被裸行分派抢占，保留同一 Blockquote 与重编号",
+    name: "引用前缀含 tab：真列表按语法树处理，保留同一 Blockquote 与重编号",
     doc: ">\taaaa\n>\t1. bbbbbbb\n>\t2. ccccccc",
     caret: at("bbbbbbb"),
     expected: ">\taaaa\n>\n>\t1. \n>\t2. bbbbbbb\n>\t3. ccccccc",

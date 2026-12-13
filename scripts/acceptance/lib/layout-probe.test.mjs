@@ -124,3 +124,13 @@ test("layoutProbe 报告落隔离 env：<envHome>/lumir/acceptance/layout/<id>.j
     assert.equal(await readFile(file, "utf8"), `${JSON.stringify(report)}\n`);
   });
 });
+
+test("layoutProbe 命令校验：可选 container（change show-quote-leading-whitespace-dec13）", () => {
+  assert.equal(validateLayoutCommand({ id: "x", line: 3, container: { markerLine: 1, bar: true, band: true } }), null);
+  assert.equal(validateLayoutCommand({ id: "x", line: 3, container: { extra: 2 } }), null);
+  assert.equal(validateLayoutCommand({ id: "x", line: 3, container: { markerLine: 2, quoteList: true, k: 2, bodyUnits: 2 } }), null);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, container: { bar: true } }), /markerLine/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, container: { markerLine: 2, quoteList: true } }), /quoteList/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, container: { extra: -1 } }), /extra/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, container: { markerline: 2 } }), /未知键/);
+});

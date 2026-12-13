@@ -405,7 +405,7 @@ test("共享 markerTextAt 的渲染消费者：` > 1.` 按引用内列表渲染�
   assert.ok(info.item, "语法树归属 ListItem");
   const render = listLineRender(syntaxTree(quoted), quoted.doc, quotedLine, true);
   assert.equal(render.hidden?.from, 0, "渲染层隐藏区间从行首（含前导空格）开始");
-  assert.equal(render.bare, null, "真列表项不走裸 marker 分支");
+  assert.equal(render.info?.first, true, "真列表项按项首行渲染");
 
   const code = completeTree(EditorState.create({ doc: "    > 1. abc", extensions: MD }));
   const codeLine = code.doc.line(1);

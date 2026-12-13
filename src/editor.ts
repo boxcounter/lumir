@@ -8,7 +8,7 @@ import type { ViewUpdate } from "@codemirror/view";
 export type ScrollSnapshot = ReturnType<EditorView["scrollSnapshot"]>;
 import { history, isolateHistory, undoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { backspaceBareMarkerLine, DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
+import { DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
 // M447：词 / 字素簇扫描与 kill 槽的**共用**实现（两侧只有一份）住在叶子模块 src/quote-card.ts
 // ——composer 侧的模块图必须能进零 DOM 单测，而本模块的 import 图里有参数属性，两侧不能直接互
 // import（同 src/enter-indent.ts / src/list-indent.ts 的模块头所述）。
@@ -50,6 +50,7 @@ import type { MathSpan } from "./preview/math";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
+import { compositionPrefixGuard } from "./composition-prefix-guard";
 import { cancelCompositionSettle, scheduleCompositionSettle } from "./composition-settle";
 import { selectionPaintExtensions, shapeRevealEffect } from "./selection-paint";
 import { tableCollapseTarget, tableHorizontalStep, tableLineBoundaryStep } from "./table-extend";
@@ -981,7 +982,7 @@ const compositionStarts = new WeakMap<EditorView, number>();
 const COMPOSITION_BACKSPACE_INPUTS = new Set(["deleteContentBackward", "deleteCompositionText"]);
 
 /** 组合中 Backspace 只在即将删空 marked text 时改走显式事务；起点处消费事件、不改文档。
- *  L6 范围收窄：只有列表内容起点（真列表项 / 裸 marker / 段落后 `- ` 的 setext 候选）才接管；
+ *  L6 范围收窄：只有列表内容起点（真列表项 / 段落后 `- ` 的 setext 候选）才接管；
  *  普通段落、表格、代码块交回原生 IME（P2-1，合同 docs/specs/lists.md L6）。 */
 function absorbCompositionBackspace(event: InputEvent, view: EditorView): boolean {
   if (!COMPOSITION_BACKSPACE_INPUTS.has(event.inputType)) return false;
@@ -2635,8 +2636,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     editable: boolean,
     structuralReadOnly: boolean,
   ): Extension[] {
-    // 编辑器内核键位：Enter 走自动缩进 / markup 续行；裸 marker 行的 Backspace 先于上游
-    // 删除命令接管。命令体在 `src/enter-indent.ts`（单独模块的理由见那里），这里只装配。
+    // 编辑器内核键位：Enter 走自动缩进 / markup 续行。命令体在 `src/enter-indent.ts`（单独模块的
+    // 理由见那里），这里只装配。Backspace 不在这里接管（裸 marker 行的内容起点 Backspace 已由 change
+    // retire-bare-marker-editing-state 撤销）：上游 markdown 键位的 deleteMarkupBackward 与字素删除照旧。
     const markupKeymap = Prec.highest(
       keymap.of([
         {
@@ -2653,10 +2655,6 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           // 「裸换行」的既有行为（code 模式的知情不对称照旧）。
           key: "Shift-Enter",
           run: (view) => mode === "md" && enterGridTableCell(view),
-        },
-        {
-          key: "Backspace",
-          run: (view) => mode === "md" && backspaceBareMarkerLine(view),
         },
       ]),
     );
@@ -2846,6 +2844,9 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
           markupKeymap,
           // M836 / M854 / M855：原生删除与键入的回读闸门（见函数组注释；只 md 有 replace 装饰）。
           nativeEditGate,
+          // 输入法组合删空时组合起点之前的源码不变（WebKit 不可取消的 pending composition 删除会吞掉组合前的
+          // marker 形可编辑文本；change retire-bare-marker-editing-state，见 src/composition-prefix-guard.ts）。
+          compositionPrefixGuard(),
           // 选区形状的归一（ADR 0009，change propose-table-selection-shape-dec09 tasks 2.2c）：钳后的线性选区
           // 归一进 state.selection（同事务 / 单独事务 / 组合期与按压期不归一，见 src/selection-normalize.ts）。
           // 编辑入口前置排在最前：按压窗口内的编辑先关窗归一、再交给后面的闸门按归一后的选区执行。

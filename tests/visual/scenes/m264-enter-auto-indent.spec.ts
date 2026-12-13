@@ -155,7 +155,9 @@ test("md 散文 / 段首 marker 的回落：新行不带行首空白（矩阵第
   await openFile(page, "indent-bare.md", bareEmpty);
   await cursorAfter(page, bareEmpty, "+ ");
   await page.keyboard.press("Enter");
-  await expect.poll(() => readDocument(page)).toBe("alpha\n");
+  // `  + ` 是段落里的 marker 形文本（非结构行，docs/specs/lists.md S3，change retire-bare-marker-editing-state）：
+  // 与普通文字同样平换行，`  + ` 原样留在上一行、新行不带行首空白（旧口径按裸空项退出得到 `alpha\n`）。
+  await expect.poll(() => readDocument(page)).toBe("alpha\n  + \n");
 
   const setext = "alpha\n  - ";
   await openFile(page, "indent-setext.md", setext);
@@ -177,7 +179,7 @@ test("对照：上游列表续行 / 代码块 / 引用的缩进照旧（矩阵�
   await page.keyboard.press("Enter");
   await expect.poll(() => readDocument(page)).toBe("- a\n  text\n  ");
 
-  // `  * a` 是能打断段落的真列表项（first=true），走上游续行而非裸行分派。
+  // `  * a` 是能打断段落的真列表项（first=true），走上游续行。
   const realList = "alpha\n  * a";
   await openFile(page, "indent-real-list.md", realList);
   await cursorAfter(page, realList, "* a");

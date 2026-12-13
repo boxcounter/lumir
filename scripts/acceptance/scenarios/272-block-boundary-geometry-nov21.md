@@ -204,7 +204,19 @@ steps:
     channel: cgevent
     gapMs: 150
 
-  - name: 内容起点 Backspace 删除完整裸 marker
+  # 段落后的「1. 」是非结构行（docs/specs/lists.md S3，change retire-bare-marker-editing-state）：
+  # Backspace 与普通文字相同，逐字符删去「 」「.」「1」三个字符。
+  - name: 逐字符删除段落后的 marker 形文本（第 1 次 Backspace）
+    do: key
+    key: "backspace"
+    channel: cgevent
+    gapMs: 200
+  - name: 逐字符删除段落后的 marker 形文本（第 2 次 Backspace）
+    do: key
+    key: "backspace"
+    channel: cgevent
+    gapMs: 200
+  - name: 逐字符删除段落后的 marker 形文本（第 3 次 Backspace）
     do: key
     key: "backspace"
     channel: cgevent

@@ -79,7 +79,7 @@ function buildDoc(kinds: Kind[] = KINDS, filler = FILLER): { doc: string; rows: 
     }
   }
   lines.push("1. A", "   1. a", "2. B", "   1. b", "   2. bbfield", " Cfield", "4. D", "");
-  lines.push("> - qa quoted", ">   qb quoted", ">  qc quoted", "", "- na", "", " nb outside", "", "tail paragraph");
+  lines.push("> - qa quoted", ">   qb quoted", ">  qc quoted", "", "> qz plainquote", "", "- na", "", " nb outside", "", "tail paragraph");
   return { doc: lines.join("\n"), rows };
 }
 
@@ -213,11 +213,15 @@ for (const width of [1280, 640, 320]) {
     const f = await readRows(page, ["bbfield", "Cfield"]);
     expect(f["Cfield"].spans.length, "Alex 现场：行首 1 个空格两侧各一个间隙").toBe(2);
     expect(Math.abs(f["Cfield"].spans[1].right - f["bbfield"].markerRight / 6), "Alex 现场 C = X(1) = B_bb / 6").toBeLessThanOrEqual(0.5);
-    // 已知边界：引用内续行仍隐藏、落在正文列；列表外普通段落按自然宽（裁决 1 = A）。
-    const q = await readRows(page, ["qa quoted", "qb quoted", "qc quoted", "nb outside"]);
-    expect(Math.abs(q["qb quoted"].textX - q["qa quoted"].textX), "引用内 3 空格续行落在正文列（修订前口径）").toBeLessThanOrEqual(1.05);
-    expect(Math.abs(q["qc quoted"].textX - q["qa quoted"].textX), "引用内 2 空格续行落在正文列（修订前口径）").toBeLessThanOrEqual(1.05);
-    expect(q["qb quoted"].wsSpans + q["qc quoted"].wsSpans, "引用内不挂 cm-lp-ws").toBe(0);
+    // 引用内的同形行（change show-quote-leading-whitespace-dec13）：分隔符之后的空白按同一份 X(j) 从引用内容左缘起映射——
+    // `>   qb`（c = k = 2）与 `qa` 正文同 x，`>  qc`（c = 1）落在 X(1) = B / 2；列表外普通段落按自然宽（裁决 1 = A）。
+    // 细则与分布级断言见 quote-leading-whitespace-dec13.spec.ts。
+    const q = await readRows(page, ["qa quoted", "qb quoted", "qc quoted", "qz plainquote", "nb outside"]);
+    expect(Math.abs(q["qb quoted"].textX - q["qa quoted"].textX), "引用内 c = k 续行与项正文同 x").toBeLessThanOrEqual(1.05);
+    const half = (q["qa quoted"].textX - q["qz plainquote"].textX) / 2;
+    expect(Math.abs(q["qa quoted"].textX - q["qc quoted"].textX - half), "引用内 c = 1 续行落在 X(1) = B / 2").toBeLessThanOrEqual(1.05);
+    expect(q["qb quoted"].wsSpans, "引用内 c = 2：两个空白各两半间隙").toBe(4);
+    expect(q["qc quoted"].wsSpans, "引用内 c = 1：一个空白两半间隙").toBe(2);
     expect(q["nb outside"].wsSpans, "列表外普通段落不挂 cm-lp-ws").toBe(0);
     expect(q["nb outside"].textX, "列表外普通段落 1 个空格按自然宽（< 6px）").toBeLessThan(6);
     expect(q["nb outside"].textX).toBeGreaterThan(1);

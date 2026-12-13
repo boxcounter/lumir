@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：382
+- 场景：383
 - 验收项（不同 item 编号）：319
-- 分档：core 39 / full 326 / bundle 5 / evidence 12（full 批 = 全部 382 个，含其余各档）
+- 分档：core 39 / full 327 / bundle 5 / evidence 12（full 批 = 全部 383 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -141,7 +141,7 @@
 | 117 | `117-harness-composer-soft-break` | composer 一次 ⇧Enter 即换行：第二行落在下一行的行位（M419，HC1） | core |
 | 118 | `118-harness-composer-autoscroll` | composer 断行后视口自动滚到光标行：最下一行带 = 新断出的空行（M419，HC2） | full |
 | 119 | `119-toast-anchor-pane`<br>`119s-toast-stack-two-sticky` | toast 锚定发起 pane 右下角（分栏态不跨 pane）<br>同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达） | full<br>full |
-| 120 | `120-list-lazy-continuation-indent`<br>`120w-list-leading-whitespace-dec12` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进）<br>列表续行的行首空白可见、按列映射显示（标准缩进对齐正文、非标准缩进如实显示），光标逐格经过行首空白，⌃D 可见地左移 | full<br>full |
+| 120 | `120-list-lazy-continuation-indent`<br>`120q-quote-leading-whitespace-dec13`<br>`120w-list-leading-whitespace-dec12` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进）<br>引用 / callout 容器链的行首空白可见（列表项里的引用缩进画在竖线左侧、引用里的列表续行按列映射、lazy 行空白按自然宽），竖线不动<br>列表续行的行首空白可见、按列映射显示（标准缩进对齐正文、非标准缩进如实显示），光标逐格经过行首空白，⌃D 可见地左移 | full<br>full<br>full |
 | 121 | `121g-harness-excerpt-card-gestures` | 摘录引用卡片：卡内拖拽 / ⌃-点击 / ⌥-点击不跳回，末步普通点击跳回（对照） | full |
 | 123 | `123-harness-agents-local-md` | vault 根 AGENTS.local.md 自动装配为第三层（本地覆盖层排在 vault 根 AGENTS.md 之后） | full |
 | 124 | `124-harness-sessions-per-vault` | 会话留存按 vault 分目录：两 vault 各落各目录（目录名 = 注册表 id），浮层只见当前 vault 的会话，根下零平铺 | full |
@@ -168,7 +168,7 @@
 | 150 | `150-harness-composer-line-start-and-caret-geometry` | composer 卡片后空行：⌃B 落前一行行末 + ⌃A 回行首（M457） | full |
 | 151 | `151-harness-approval-reason` | 批准卡判定依据行（M459；新集合 change replace-permission-modes-with-review-tiers-dec12）：ask 档下命中必审规则的两类越界动作各说得出理由、vault 命令规则 forbid 的原文落工具行（mock provider） | full |
 | 152 | `152-harness-transcript-link-and-time`<br>`152b-harness-bracket-link-dec12`<br>`152c-harness-bare-url-cjk-dec13`<br>`152t-harness-link-tab` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数<br>harness 面板：方括号文本按正文可见、里面的裸 URL 是只含 URL 的锚；标签是 URL 的标准链接取 `(` 之后的目标<br>harness 面板：裸 URL 止于首个 CJK / 全角字符之前，紧随的中文是正文，非 CJK 路径与百分号编码留在锚里<br>harness 外链 Tab 可达：合成回复里的外链可被 Tab 聚焦、Enter 弹链接菜单、Esc 归还焦点到该链接 | full<br>full<br>full<br>full |
-| 153 | `153-ordered-list-auto-mode` | 列表自动模式（M461）——进入列表编辑、Enter 续行 / 空项退出、裸 marker 第一次 Backspace 删除 | full |
+| 153 | `153-ordered-list-auto-mode` | 列表自动模式——段落后「1. 」原文、首字后成为列表、Enter 续行 / 空项退出、段落后 marker 形文本 Backspace 逐字符删（change retire-bare-marker-editing-state） | full |
 | 154 | `154-harness-composer-prev-line-end` | composer 末段空行行首 ⌃B 落上一行行末（M465，HC4 第 1 条） | full |
 | 155 | `155-harness-ctxpop-tokens` | Harness 气泡读数：上下文已用/上限 tokens（k/m 单位）+ 会话命中率（只百分比）；本回合 / 写入行不渲染；空会话无假读数 | full |
 | 156 | `156-harness-composer-ime-composition-freeze` | composer IME：CM 持有组合状态，原生 WKWebView 拼音与 Backspace 人工终判 | evidence |

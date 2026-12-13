@@ -58,7 +58,8 @@ C1–C4 的显露、光标移动与装饰重建 MUST NOT 改写文档：`EditorS
 - **有显露判据的构造**（强调、标准链接、公式、普通 wikilink）：落点进入源码区间时 SHALL 触发该构造
   既有显露判据，完整源码 MUST 上屏；随后移动 SHALL 按字素簇在源码内逐位进行，MUST NOT 钳到区间边界，
   MUST NOT 把整条构造作为一个原子步。反向移动对称，跨行不跳字。
-- **无显露判据的构造**（列表 marker 及其尾随空白、裸 marker 行的编辑态标记、引用 / callout 内列表续行的容器前缀与缩进；范围见
+- **无显露判据的构造**（列表 marker 及其尾随空白、引用 / callout 内列表行的容器前缀语法字符——每层 `>` 与其分隔空格，
+  其后的缩进可见、逐字符通行，change show-quote-leading-whitespace-dec13；范围见
   `docs/specs/lists.md` L5）：落点 SHALL NOT 停在区间内部；前进落到区间右端，后退落到区间左端。
   两个边界本身 MUST 保持可达，从可见行首一次前进恰好落到正文起点，再一次前进一个字素簇，反向对称。
 - 区间是否隐藏、是否有显露判据 SHALL 以渲染层同一份判定为准，MUST NOT 在移动层另建一份构造分类或
@@ -77,7 +78,7 @@ C1–C4 的显露、光标移动与装饰重建 MUST NOT 改写文档：`EditorS
 | 主题 | light · dark · eink |
 | 字号 | 15px（出厂）· 32px（配置上限） |
 | 文档位置 | fm 在文档首（唯一合法位置）；长文档滚动到中段后回到篇首；只有 fm 的短文档 |
-| 列表行（C6） | 列表类型：ul（`-` / `*` / `+`）· ol（`1.` / `2)`）· 任务项（`- [ ]` / `- [x]`）；嵌套深度 1–3；marker 宽度 1 位 / 2 位 / 6 位编号与任务框；行形态：项首行 · 项内段落行（行首空白逐字符，无原子步；c ∈ {0, 1, k, k + 1, tab}，change show-list-leading-whitespace-dec12）· 裸 marker 行（编辑态 / 非编辑态）· 引用内列表（`> -`）· 空项行（`- `）；正文字素：ASCII · CJK · emoji ZWJ 组合序列 |
+| 列表行（C6） | 列表类型：ul（`-` / `*` / `+`）· ol（`1.` / `2)`）· 任务项（`- [ ]` / `- [x]`）；嵌套深度 1–3；marker 宽度 1 位 / 2 位 / 6 位编号与任务框；行形态：项首行 · 项内段落行（行首空白逐字符，无原子步；c ∈ {0, 1, k, k + 1, tab}，change show-list-leading-whitespace-dec12）· 非结构行（形似 marker、语法树判为段落，无原子步；`docs/specs/lists.md` S2）· 引用内列表（`> -`；项内段落行只有 `> ` 一个原子步，其后空白逐字符）· 空项行（`- `）；正文字素：ASCII · CJK · emoji ZWJ 组合序列 |
 | 入口（C6） | 可见行首（marker 之前）· 隐藏区间内部（程序化落点）· 正文起点 · 正文第 2 字；`←` / `→` 与 `⌃B` / `⌃F` 两组键各一遍 |
 | wikilink（C6） | resolved · ambiguous · unresolved；`[[target]]` · `[[target\|alias]]` · `[[target#heading]]`；ASCII · CJK · 组合字符 · emoji ZWJ；从左 `→` / `⌃F` 与从右 `←` / `⌃B` 及 Shift 扩选；首个内部落点显露完整源码，之后逐字素，移出后恢复三态，文档不变 |
 
@@ -113,7 +114,7 @@ infinite`（半程 `opacity: 0`，周期取 `EditorView.cursorBlinkRate` 的默�
 |---|---|---|
 | 纯判定矩阵 | `tests/unit/frontmatter-caret.test.ts` | `firstBodyLineStart` 的输入网格；`frontmatterCaretSpecs` 的分流（边界 / 块内 / 块外 × 空 / 非空选区 × 垂直移动 / 普通事务 / 装载事务） |
 | 几何 / 计算样式 | `tests/visual/scenes/m647-caret-geometry.spec.ts` | 光标矩形高度 = 所在可见行行盒 ±1px，且小于 `.cm-lp-frontmatter-outer` 高度（区分度对照）；宽度的级联声明 = CM 基础主题的 `1.2px`（`marginLeft` = -0.6px；计算样式在 Chromium DPR=1 下取整为 `1px`，故渲染读数只钉「非 2px」）、颜色 = `--text`、`animationName` ∈ {`cm-blink`, `cm-blink2`}、`animationDuration` = 1.2s 且动画运行中；暂停在 0ms / 700ms 时 `opacity` = 1 / 0（亮 / 灭相位） |
-| 纯判定（C6） | `tests/unit/list-lazy-continuation.test.ts` | `listLineRender` 的隐藏区间端点矩阵（列表类型 × marker 宽度 × 嵌套 × 引用前缀 × 任务项）；`listHiddenRangeAt` 的钳制与边界不移动；裸行编辑态门控 |
+| 纯判定（C6） | `tests/unit/list-lazy-continuation.test.ts` | `listLineRender` 的隐藏区间端点矩阵（列表类型 × marker 宽度 × 嵌套 × 引用前缀 × 任务项）；`listHiddenRangeAt` 的钳制与边界不移动；非结构行恒无隐藏区间（另见 `tests/unit/reveal-only-guard.test.ts`） |
 | 几何 / 按键落点（C1 列表行 + C6） | `tests/visual/scenes/m647-caret-geometry.spec.ts`、`tests/visual/scenes/cursor-motion.spec.ts` | m647：列表行四个光标入口的高度 = 正文文本行盒 ±1px（主题 × 类型 × 嵌套 × marker 宽度，含空项行与 32px 档），marker 盒高比行盒高 ≥ 2px（区分度）；cursor-motion：`←` / `→` 与 `⌃B` / `⌃F` 两组键的行首一次到位、再一次一个字素簇、反向对称、跨行不跳字、文档字节不变 |
 | 显露 / 指针入口（C6 wikilink） | `tests/visual/scenes/wikilink-caret-reveal.spec.ts`、`tests/visual/scenes/wikilink.spec.ts`、`tests/visual/scenes/markdown-editing-stability.spec.ts` | 三态 × 左右方向与 Emacs 水平键的首个内部落点显露、之后逐字素；点击与两次拖选；Meta / Ctrl / Shift / Alt 不先经过编辑入口；pending 延迟迁移、只读、undo / save、离开恢复；选区与文档逐值断言 |
 | 真机 | `scripts/acceptance/scenarios/228-caret-visibility.md`、`scripts/acceptance/scenarios/255-list-caret-navigation-oct29.md` | 228：点击 properties / doc-title 后 properties 撤下、标题让位、文档字节不变（光标高度归手感项）；255：列表行上 `→` 与 `⌃F` 的落点一致、文档字节不变（光标高度同样归手感项） |
