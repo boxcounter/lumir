@@ -26,7 +26,7 @@
 - [x] 4.2 单测：`tests/unit/image-widget.test.ts`（尾标参与相等性）、`tests/unit/bracket-link-shape.test.ts`（`soleImageOfLink` 正反例）
 - [x] 4.3 新增断言逐条反向必红（`scripts/visual/mutation-check.sh`）：读数 `.local/missions/fix-linked-image-arrow-wrap-dec13/30-mutations-readings.md`
 - [x] 4.4 像素基线：候选 `.local/reviews/dogfood-dec11/baselines/fix-linked-image-arrow-wrap-dec13/linked-image-arrow-rendered-chromium-darwin.candidate.png` 经 lead 代过目放行（2026-12-13，依 Alex 授权）后 `--update`，入库文件与候选 sha256 相同（8593ea53…）
-- [ ] 4.5 `scripts/gate.sh quick` 与整档 `scripts/gate.sh visual` 全绿
-- [ ] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 4.5 门禁：整档 visual 在 `91eb89a7` 上 `GATE RESULT: 16/17 PASS（SKIP 0）`、退出码 1（唯一 FAIL 是 tsc-unit：单测文件引用了 tests/unit 不可解析的 `@lezer/common` 类型；visual-regression PASS，3035 passed / 17 skipped）；`57a0a7a5` 只改这一处类型后 quick `GATE RESULT: 15/15 PASS（SKIP 0）`、退出码 0。日志 `.local/missions/fix-linked-image-arrow-wrap-dec13/42-gate-visual.log`、`42-gate-visual-regression.log`、`43-gate-quick.log`
+- [x] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（36 passed，quick 的 openspec-validate 项同读数）
 - [ ] 4.7 真机场景（222i：小徽章 / 满栏宽两种套链接图片——渲染态尾标与图片同一行、悬停徽章截图留证光标形态、单击尾标弹链接菜单、⌘-点击打开外链、光标进入后显露原文）：场景已写、`run.mjs --check` 通过，待 device-runner 跑
 - [ ] 4.8 节点 2 记录按 `proposal.md` 的五态表填写
