@@ -102,6 +102,12 @@ test("撤销到记录了未归一选区的历史点后，单独归一使形状�
   assert.equal(st.field(pointerPressField), null);
   undo({ state: st, dispatch: (tr) => { st = tr.state; } });
   assert.equal(st.doc.toString(), DOC);
+  // 撤销是文档变更事务：`LanguageState.apply` 只给增量重解析 20ms 墙钟预算，机器繁忙时预算落空、快照停在
+  // 半截树（2026-12-13 gate quick 并发跑单测实测：syntaxTreeAvailable 为假 → 形状退化成「表外线性」→
+  // 下面 pendingNormalization 返回 null 的偶发红）。读语法树的断言一律先过共享 helper 把解析推进到整篇并
+  // 刷新快照（tests/unit/syntax-tree.ts；与 ime-collapse-settle 的偶发红同款修法 54c9031b）——只等解析，
+  // 不改文档 / 选区 / 历史，断言本身不动。
+  st = completeTree(st);
   assert.deepEqual(sel(st), { anchor: HE, head: EOL }, "撤销（filter:false）还原出未归一选区");
   const target = pendingNormalization(st);
   assert.deepEqual(target, TARGET);
