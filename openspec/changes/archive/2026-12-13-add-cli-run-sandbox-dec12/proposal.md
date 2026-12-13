@@ -62,8 +62,14 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `impl-add-cli-run-sandbox-dec12` tip `285b2996`（合并 hash 合并后补记） |
+| implemented | 是 | 分支 `impl-add-cli-run-sandbox-dec12` tip `285b2996`（记录提交 `e7a2dd7e`），合并 `70592f9f` |
 | released | 否 | 本批不打包 |
 | machine PASS | 是 | quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0，tip `b9b5382f`（`gate-quick-final-merged.log`；其后 `285b2996` 只改 ADR，docs-check 与 validate 复跑 PASS）；visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0，tip `bd3ebb97`（`gate-visual-delta1.log`；其后无界面 / 样式 / 测试改动） |
 | native PASS | 是 | 933 / 254 / 916 / 75 / 231 / 930 / 931 共 7/7 PASS（`acceptance-after-delta1.log`）；933 的反向变异场景全红 |
-| archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
+| archived | 是 | 归档提交 `ec62090d`；`--archived` PASS（见下） |
+
+### 归档后（2026-12-13）
+
+- 归档提交 `ec62090d`。包装器输出：`harness: update`，`+ 4 added`，`Specs updated successfully.`；归档目录 `openspec/changes/archive/2026-12-13-add-cli-run-sandbox-dec12/`。
+- 修链 1 处：`proposal.md:14` 的 `../../../docs/adr/0011-harness-sandbox-and-auto-review.md` → `../../../../docs/adr/0011-harness-sandbox-and-auto-review.md`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`。
+- `node scripts/openspec-archive-check.mjs --archived add-cli-run-sandbox-dec12`：`PASS（…：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`。
