@@ -12,7 +12,7 @@
 ## Why
 
 - Alex 的核心诉求：「彻底改进目前的3档权限（实际上只有full access档勉强可用，前2档因频繁要求授权已彻底弃用，而full access在稍微复杂一点的场景里依然存在很大的干扰）」。现场是连云端数据仓库的会话里，每条 `bash -lc` 包装的命令在 `full_access` 下仍逐条弹卡，因为 shell 包装器在「任何档都问」的危险黑名单里（`openspec/specs/harness/spec.md:220`、`src-tauri/src/harness/permissions.rs:1-30`）。
-- [ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md)（accepted）定了替代方案：沙箱内的命令免审直接执行；越出沙箱或命中必审规则的动作交给审查模型；三档（审查代批 / 逐个问我 / 完全放开）只决定越界动作由谁决定；退役旧三档、黑名单绝对层、会话批准缓存与持久 allow 规则。
+- [ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md)（accepted）定了替代方案：沙箱内的命令免审直接执行；越出沙箱或命中必审规则的动作交给审查模型；三档（审查代批 / 逐个问我 / 完全放开）只决定越界动作由谁决定；退役旧三档、黑名单绝对层、会话批准缓存与持久 allow 规则。
 - 前两环已交付策略文件、deny 不可读与沙箱。本环把审批流程整体换掉。
 
 ## What Changes
