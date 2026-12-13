@@ -58,10 +58,10 @@
 ## 6. 验证
 
 - [x] 6.1 `validate --all --strict` 与 docs-check 通过（随 6.2 的 quick 一起跑：`GATE PASS docs-check`、`GATE PASS openspec-validate`）。
-- [ ] 6.2 门禁：`scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-quick-r1.log`）。整档 visual 按 Alex 2026-12-13 的口径只在最终合并 tip 上跑一次，待 0.2 之后执行。
+- [x] 6.2 门禁：`scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-quick-r1.log`；合并后与返修后各复跑一次，见 0.2 / 7.6）。整档 visual 按 Alex 2026-12-13 的口径只在最终 tip `ac99edbe` 上跑一次（排队持锁 23:35–00:31）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0，visual-regression 3114 passed / 18 skipped（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-visual-final.log`）。
 - [x] 6.3 含引用的 PNG 基线零容差比对（callout / render-quote-list / markdown-combo / block-boundary-geometry）：5 张过期（block-boundary 四张 + markdown-combo lightbox），在 base `361de5ad` 上同一命令得到逐张相同的 5 张（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/stale-check-r1.log` vs `stale-check-base.log`），属既有漂移，与本 change 无关；callout / render-quote-list 零差异；未 `--update`。
 - [x] 6.4 新增 / 修改断言的反向必红见 4.6 与 5.1。
-- [ ] 6.5 节点 2 记录按 `proposal.md` 五态表填写（归档前执行）。
+- [x] 6.5 节点 2 记录按 `proposal.md` 五态表填写（归档前部分；归档后部分随归档补）。
 - [x] 6.6 `docs/backlog.md` 归档跟踪队列落一条本 change 的条目。
 
 ## 7. 评审 r1 返修（needs-changes，绑 `a17ee863`；报告 `/Users/boxcounter/Code/Boxcounter/lumir/.wt/propose-quote-leading-ws-dec13/.local/reviews/show-quote-leading-whitespace-dec13-r1.md`）

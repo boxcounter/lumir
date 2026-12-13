@@ -82,8 +82,37 @@ Alex 2026-12-13 裁决（经 lead 转达）原话：「看懂了。同意。」�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔待实现〕 |
-| released | 否 | 〔待定〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现〕 |
-| archived | 否：待归档 | 〔待归档〕 |
+| implemented | 是（分支 `propose-quote-leading-ws-dec13`，最终 tip `ac99edbe`，未合并） | 实现 `e5d095ac` / `9854e829` / `d8b49ee0` / `504a79fa` / `a2a93469` / `42f0cffa`；合入 origin/master `85353fe6` 的合并提交 `5019d571`；评审 r1 返修 `b0b6f438`；r1-delta 之后只有 `ac99edbe`（proposal Non-goal 文字 + 两处注释） |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 最终 tip `ac99edbe`：`scripts/gate.sh visual` → `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3114 passed / 18 skipped，52.7m；`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-visual-final.log`、`gate-visual-final-visual-regression.log`），零基线差异、零 `--update`。返修 tip `84e7d21f` 的 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-r1fix.log`） |
+| native PASS | 是 | 新场景 120q PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance/120q-quote-leading-whitespace-dec13/status.txt`），反向（装回旧隐藏）17 条判红（`acceptance-120q-reverse-red-evidence/`）；回扫 120 / 120w / 06 / 36 / 43 / 894 / 261 / 271 / 272 共 9 个 PASS（`acceptance/<id>/status.txt`）；系统拼音人工探针 999v PASS（Alex 操作，`evidence-999v-quote-ws-ime-manual-tmp-20261213-223336/status.txt`）。真机跑在实现 tip `a2a93469` / `42f0cffa`；之后的产品改动只有 r1 返修（非段落块判据，HTML 块 / 标题 / 分隔线回到修订前口径），由两引擎属性测试与整档 visual 覆盖，真机未重跑 |
+| archived | 否：待归档 | — |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-13「看懂了。同意。」（经 lead 转达），design §7 的取舍一并认可。实现期代裁见下方「代裁项」，都是范围收窄或手段选择，没有扩 scope。
+2. **独立 reviewer**：review-ws。r1 needs-changes 绑 `a17ee863`（`/Users/boxcounter/Code/Boxcounter/lumir/.wt/propose-quote-leading-ws-dec13/.local/reviews/show-quote-leading-whitespace-dec13-r1.md`：P2 × 1、P3 × 3，返修见 tasks §7）→ r1-delta clean-with-nits 绑 `84e7d21f`（`…-r1-delta.md`：P3 × 2，文字同步，已在 `ac99edbe` 收口）。`84e7d21f` 之后只有 `ac99edbe` 一个提交（proposal Non-goal 文字与 `lists.ts` / `livePreview.ts` 两处注释），origin/master 截至 2026-12-14 00:31 没有新提交，未再合并。
+3. **tasks**：全勾。
+4. **门禁与真机证据**：见上表，machine 与 native 分列；改了 `src/preview/**` 与 `theme.ts`，整档像素层 visual 在最终 tip 上绿。
+5. **规格对账（归档前读数，最终 tip）**：`openspec-archive-check: PASS（扫过 2 份 delta，4 条 MODIFIED，对比 92 段，无静默丢段；…）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；docs-check PASS（随 visual 档）；归档跟踪队列有且仅有一条本 change 条目。两条 MODIFIED 以 `retire-bare-marker-editing-state` 归档后的 living 为底稿，逐行对照只差本 change 的改动行（tasks 0.2）。
+
+### 代裁项（实现期，供节点 2 核对）
+
+- `>` 前多出的空格画在竖线右侧（O2），依据不变量 (e)；Alex 节点 1 一并认可。
+- `hideQuoteIndent` 不删除，只留给非段落块行；列表项里引用行保留原行盒几何，用负首行缩进拉回（design §3）。
+- 非段落块补入 ATX / setext 标题与分隔线（编排方代裁，范围收窄）：依据 12-12 Non-goal (c) 与 lists.md 已知边界 2，实测标题进列带偏 0.94px（tasks 7.1）。
+- (d) 的 0.1px 不放宽，补断言（lead 代裁，tasks 7.3）。
+- 公式在光标驻留时项缩进显露、x 不变，属驻留显露，接受（tasks 7.4）。
+- lists.md 已知边界 1 改指针、不重编号（tasks 2.1）；999v 提示音按组内步序（tasks 1.1）。
+
+### 失败与归类
+
+- 首轮受影响 spec 17 条红（`visual-subset-r1.log`）：编码旧口径的断言（需求迭代，改写）、WebKit 负偏移截断与同行多 marker 的 k（产品缺陷，已修，tasks 3.2）。
+- 120q 首跑 FAIL：测试 oracle 缺陷（vite 中间件未转发 `container`、正则多写 `/m`），不计产品 FAIL。
+- 评审 r1 P2-1：产品缺陷（HTML 块行），已修；复核时的标题偏移同属此类，一并修。
+- 变异实验两次作废重做（m2 首版 tsc 失败、m8 首版 perl 未生效）：测试 oracle 缺陷，读数作废后重做。
+- 6.3 的 5 张零容差漂移：既有，与 base 逐张相同，不计。
+
+### 归档后（归档时填写）
+
+- 归档提交、包装器输出、修链读数与 `--archived` 读数待归档后补。
