@@ -90,6 +90,7 @@ tab 占它在 4 列制表位上展开的全部列，跨越 [X(j), X(j + n)]，n 
 4. **测量**：量具在构造时挂到 `scrollDOM` 下（不在 `contentDOM` 里），内容是 20 组「零宽 inline-block + 空格」与 20 组「零宽 inline-block + `tab-size: 0` 的 tab」，量的是与渲染同一上下文、逐盒取整后的自然宽。`requestMeasure` 的 read 段只读；量具字体与正文不一致时由 write 段同步并重测（评审 r1 P3-4）。
 5. **首帧**：`units` 未就绪时 `build()` 整行跳过，与修订前一致。
 6. **IME**：组合期列表装饰冻结（L6）照旧覆盖间隙 widget。正文起点组合：候选从 X(c) 起、按自然宽（chromium CDP 已证）；行首空白内部组合：候选写进其后一个空白字符的文本节点，起点在该列前半间隙之后，提交后按新的行首空白重排（lists.md 已知边界 7）。WKWebView 原生 IME 的读数归 tasks 2.1 人工现场。
+   - **WKWebView 系统拼音真实顺序（2026-12-13，tasks 2.1，P2 行首空白第 1 列，`editorWitness` 记录，`.local/acceptance/2026-12-13/999n-ime-manual-p2-tmp/editor-witness/`）**：记录到的——组合期每个字母一次 `compositionupdate` + `insertCompositionText`，事务 `input.type.compose.start` / `input.type.compose` 逐字符增文，选区覆盖候选；提交是 `deleteCompositionText`（删空整段候选）→ `insertFromComposition`「是」→ `compositionend`，其后事务无文档改动；候选按自然宽、提交后「是」从 X(1) 起。P1 正文起点的组合 / 提交 / 一次撤销只有 `layoutProbe` 与 AX 读数留存（事务序报告未留存），其事务序按同路径**推断**与 P2 相同。
 7. **性能**：每个行首空白字符 2 个 widget（加 CM 的 widgetBuffer），只在可见区构建（ADR 0002 §6）。
 8. 不改 `src/enter-indent.ts`、`src/editor.ts` 的命令层与 `src/keys.ts`。
 

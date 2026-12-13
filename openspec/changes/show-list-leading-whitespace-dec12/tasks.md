@@ -14,8 +14,15 @@
 
 ## 2. 探针先行（IME）
 
-- [ ] 2.1 **待 Alex 人工**（2026-12-12 Alex 已睡，lead 约早上）：真机 + 真实输入法（系统拼音，及 Alex 日常输入法）在探针构建或实现首版上跑一次带 `editorWitness` 事务序记录的探针：项内段落行 c = k 的正文起点、行首空白内部（第 1 列）、c < k 的 lazy 行各做「首字符 → 删空 → 起点再退格 → 候选提交 → 一次撤销」。记录：组合中候选的宽度对同字体自然宽、候选起点对 X(c)（layoutProbe 的 `head_natural_ok` / `head_at_xc` / `composing`）、提交后列映射、事务序。把真实顺序写进 design §3 第 6 条，标明哪些是记录到的、哪些是推断（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。候选带字距若成立，先定处理办法再进 3.x。
+- [x] 2.1 **Alex 人工已完成（2026-12-13，结果见本条末「人工结果」）**（原要求）：真机 + 真实输入法（系统拼音，及 Alex 日常输入法）在探针构建或实现首版上跑一次带 `editorWitness` 事务序记录的探针：项内段落行 c = k 的正文起点、行首空白内部（第 1 列）、c < k 的 lazy 行各做「首字符 → 删空 → 起点再退格 → 候选提交 → 一次撤销」。记录：组合中候选的宽度对同字体自然宽、候选起点对 X(c)（layoutProbe 的 `head_natural_ok` / `head_at_xc` / `composing`）、提交后列映射、事务序。把真实顺序写进 design §3 第 6 条，标明哪些是记录到的、哪些是推断（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。候选带字距若成立，先定处理办法再进 3.x。
   - 现状：原生 IME 无机器通道（README「native WKWebView IME 不可达」），实现未等该探针先行——这是对 REVIEW.md 第 28 条顺序的偏离，理由：本 change 只去掉这些行上的 L6 闸门、不新增组合期逻辑，chromium CDP 真引擎组合（4.3）已证提交字符不进字距段、一次撤销复原。人工现场已备：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-list-leading-whitespace-dec12/999m-ime-manual-tmp.md`（四个人工窗口：P1 正文起点 / P2 行首空白第 1 列各「键入 shi 不提交 → 空格提交」，组合中与提交后由 layoutProbe 读 `indent_ws_text` / `indent_ws_clean` / `composing`，editorWitness 录事务序），跑法见该文件头。
+  - **人工结果**（2026-12-13，Alex 真机 + 系统拼音，DSH 驱动 + `layoutProbe` / `editorWitness`；临时场景 999m / 999n 用后已删、未入库，证据留在下列目录）：
+    - run1 `.local/acceptance/2026-12-13/999m-ime-manual-tmp-run1-operator-timing/`（`status.txt` = FAIL）：Alex 的操作时序与探针读数时点错位，整轮作废；归类**环境 INVALID（操作时序）**，不计产品 FAIL。
+    - run2 `.local/acceptance/2026-12-13/999m-ime-manual-tmp-run2-p1pass-p2-late/`（`status.txt` = FAIL，仅因 P2 提交窗口）：**P1 正文起点组合全 PASS**——组合中候选按自然宽、从 X(3) 起、列映射不变（`composing` / `head_natural_ok` / `head_at_xc` / `indent_ok` 同行命中第 4 行）；提交后列映射复位（3 列，偏差 ≤ 0.5px）、「是」从 X(3) 起；提交后源码 = 3 空格 + 是 + 原文；一次撤销回到原文。P2 组合中候选按自然宽 PASS（第 6 行）；P2 提交窗口 Alex 操作晚、无按键送达，该段作废，归类**环境 INVALID（操作时序）**。
+    - run3 `.local/acceptance/2026-12-13/999n-ime-manual-p2-tmp/`（`status.txt` = PASS，窗口 15s / 10s）：P2 单独补跑 PASS——组合中候选按自然宽；提交后行首只剩 1 列空白、「是」从 X(1) 起；提交后源码 = 1 空格 + 是 + 5 空格 + 原文。`editorWitness` 事务序留存于 `…/999n-ime-manual-p2-tmp/editor-witness/ws-ime-p2-{start,composing,commit}.jsonl`（P1 的 witness 报告随驱动环境重置未留存，P1 只有 layoutProbe 与 AX 读数）。
+    - 记录到的真实事务序（P2，WKWebView 系统拼音，已写入 design §3 第 6 条）：组合期每个字母一次 `compositionupdate` + `beforeinput` / `input` `insertCompositionText`，事务 `input.type.compose.start` / `input.type.compose` 逐字符增文；提交是 `beforeinput` `deleteCompositionText`（整段候选删空）→ `beforeinput` `insertFromComposition`「是」→ `compositionend`，其后事务无文档改动；撤销栈深度 2 → 3。与 chromium CDP 组合（4.3）的顺序形态一致。
+    - Alex 确认：行首空白内组合时，插入点之后的文字右移恰等于候选宽度，是正常插入行为（lead 撤回「跳动」表述）；候选带字距不成立。
+    - 偏离登记：实现未等探针先行（见上「现状」），以本次人工结果补；结果与首版推断一致，未触发返工。
 
 ## 3. 实现
 
@@ -68,4 +75,4 @@
 - [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（`Totals: 34 passed, 0 failed (34 items)`，退出码 0）
 - [x] 7.2 `bash scripts/docs-check.sh` 通过；`scripts/gate.sh quick` 照抄 `GATE RESULT` 原文行与退出码（tip `e118d662`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0，`gate-quick-r4.log`；docs-check 退出码 0）
 - [x] 7.3 新增 / 修改的断言逐条做**反向必红**实测（汇总见 4.5、5.3、8.6、9.1）（4.5、5.3 汇总），两次读数记进证据；无断言变化写「无新增断言」。
-- [ ] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS / native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
+- [x] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS / native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。

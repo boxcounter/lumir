@@ -80,8 +80,31 @@ Alex 2026-12-12 裁决（经 lead 转达）：两个裁决点都采纳推荐—�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待实现 | — |
-| released | 否：待实现 | — |
-| machine PASS | 否：待实现 | — |
-| native PASS | 否：待实现 | — |
-| archived | 否：待归档 | — |
+| implemented | 是（合并 `17f495bc`；分支 `propose-list-visible-leading-ws-dec12`） | 首版实现 `afd00697`、评审 r1 返修 `fef518ff` / `766ab5ee` / `c450295f` / `786fbc02`、r1-delta 收尾 `e118d662`、分支 tip `cff05c81`；合并 origin/master / master `03b767b2` / `cf28f578` / `3ae34d6a`（冲突仅 `COVERAGE.md` 重生成与 `playwright.config.ts` 的 webkit testMatch 并集） |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0——`e118d662`（`.local/missions/show-list-leading-whitespace-dec12/gate-quick-r4.log`）、合并 tip `03b767b2`（`gate-quick-merge-03b767b2.log`，EXIT=0）、合并 tip `cf28f578`（`gate-quick-merge-cf28f578.log`，EXIT=0）。visual：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0——`e118d662`（`gate-visual-r3.log`，`GATE PASS visual-regression 2950s`，2979 passed / 15 skipped）与合并 tip `03b767b2`（`gate-visual-merge-03b767b2.log`，`GATE PASS visual-regression 3234s`），零基线差异、零 `--update`。`03b767b2` 之后 master 只新增 harness 沙箱 / 授权卡（`src-tauri/**`、`src/harness-panel.*`）与一处单测修复，不碰 `src/preview/**`、`src/style.css`、列表视觉场景，合并 tip `cf28f578` / `3ae34d6a` 上 visual 未重跑（偏差，理由：无文件重叠，且整档 visual 一轮 54 分钟、master 并行推进）。单测 `pass 2803 / fail 0`（`unit-r2-2.log`）。tasks 6.1 的 18 个 PNG 基线零容差比对：本机 23 条既有漂移，与修订前 master 逐条相同，非本 change 引入 |
+| native PASS | 是 | 真机 120w：实现构建 `PASS 29.8s`（`.local/missions/show-list-leading-whitespace-dec12/acceptance/120w-fixed-r2/status.txt` = PASS）；修订前 master 构建 `FAIL`、17 条判红（`acceptance/120w-master-reverse-red/`）；评审 r1 前的第一版实现（`6e0fc171`）`FAIL`、14 条判红（`acceptance/120w-prevtip-reverse-red/`）。回扫既有场景 14/14 PASS（`acceptance/rescan-r2/`，tasks 5.4）。人工输入法（tasks 2.1，WKWebView 系统拼音）：P1 正文起点组合 / 提交 / 一次撤销全 PASS（run2，`.local/acceptance/2026-12-13/999m-ime-manual-tmp-run2-p1pass-p2-late/`），P2 行首空白第 1 列组合 / 提交 PASS（run3，`.local/acceptance/2026-12-13/999n-ime-manual-p2-tmp/status.txt` = PASS）；run1 与 run2 的 P2 提交窗口为环境 INVALID（Alex 操作时序），不计产品 FAIL |
+| 独立评审 | 是：r1 needs-changes（绑 `6e0fc171`）→ r1-delta clean-with-nits（绑 `f3e1e4d7`）→ r1-delta2 clean-with-nits（绑 `cff05c81`） | `.local/reviews/show-list-leading-whitespace-dec12-r1.md`（P1 × 1、P2 × 2、P3 × 5，已返修，见 tasks §8）、`…-r1-delta.md`（P3 × 3 已收口，tasks §9）、`…-r1-delta2.md`（无 P1 / P2；3 条 P3 文字残留不要求修）；review-ws。`cff05c81` 之后分支只多 merge master 提交，不改本 change 文件 |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-12 两个裁决点采纳推荐（裁决 1 = A、裁决 2 = T1，经 lead 转达）；实现期的代裁（行首空白只认空格与 tab、点击容差、组合期候选自然宽等）都写进 tasks §8 / §9 与合同，评审 r1 / r1-delta 逐项核过。
+2. **独立 reviewer**：review-ws，评审链见上表，最终 r1-delta2 clean-with-nits 绑 `cff05c81`，无 P1 / P2。
+3. **tasks**：全勾（2.1 人工输入法 2026-12-13 完成，7.4 随本记录勾选）。
+4. **门禁与真机证据**：见上表，machine 与 native 分列；改了 `src/preview/**` 与 `theme.ts`，整档像素层 visual 在合并 tip 上绿。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 9 份 delta，28 条 MODIFIED，对比 641 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条条目。
+
+### 节点 2 告知项（不阻塞）
+
+- r1-delta2 的 3 条 P3 文字残留不要求修（修了会改变评审绑定的 tip）：`list-leading-whitespace-dec12.spec.ts:220-221` 的断言文案仍写「不挂 cm-lp-ws」（实际计数 `.cm-lp-ws-gap`）、同文件 `:270` 的 `caretX` 死代码、`design.md` 第 148 行「原计划」一段的 `cm-lp-ws` 旧口径（历史描述）。
+- tasks 9.4：`tests/unit/ime-collapse-settle.test.ts` 负载下偶发红，评审 r1-delta 归因既有 flaky、不归本 change，建议另立 finding（评审 r1-delta 已提）。
+- tasks 6.1：本机零容差比对 23 条既有漂移，与修订前 master 逐条相同，未 `--update`；基线更新是人肉裁决点，本 change 无。
+- 探针分支 `probe-list-whitespace-grid-dec12`（永不合并）随本批清理，证据在 `.local/probes/list-whitespace-grid-dec12/`。
+
+### 失败与归类
+
+- 120w 前三轮 FAIL（正则多写 `/m`、vite 中间件丢 indent、光标取左缘）与 r1 后两轮 FAIL（fixture 列表连组）：测试 oracle 缺陷，不计产品 FAIL（tasks 5.3 / 8.7）。
+- 评审 r1 P1-1（tab 非末位停位错）/ P2-2（候选被拉宽）：产品缺陷，已修（tasks 8.1 / 8.3）。
+- 人工输入法 run1、run2 的 P2 提交窗口：环境 INVALID（操作时序），不计产品 FAIL；run3 补跑 PASS。
+- tasks 6.1 的 23 条零容差漂移、tasks 9.4 的 flaky 单测：既有，与本 change 无关。
