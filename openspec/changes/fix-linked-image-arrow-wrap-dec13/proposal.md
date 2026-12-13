@@ -17,14 +17,15 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 3. **显露态不变**：光标进入链接后，链接整条显露原文、图片排在原文下一行、不带尾标、宽度回到不套链接时，与修前逐值相同；进出显露态仍是同一个 `<img>`、不重读字节（尾标原地增删）。
 4. **点击与读屏不变**：单击尾标或图片弹出外层链接的菜单，`⌘`-点击直接打开外层链接，与修前相同（尾标的命中范围从图片下一行移到图片右侧）；尾标照旧不进阅读顺序，图片 alt 不变。
 5. **登记表与人读文档**：`tests/unit/replace-widget-registry.test.ts` 与 `docs/specs/replace-widget-contracts.md` 的 `image-local` / `image-remote` 两条补尾标与宽度口径、测试指针；`tests/unit/activatable-registry.ts` 编辑器图片一条的说明补一句。
-6. **测试与真机场景**：新视觉场景 `tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua，失败测试先行、反向必红）；新增 chromium 元素级像素基线一张（候选待过目）；真机场景两份（小徽章 / 满栏宽），只写、过 `--check`、不跑。
+6. **套链接图片的指针外观如实**（lead 2026-12-13 并入本 change：修前就有的偏差，违反 ADR 0010 第 1 条「外观如实」，无新裁决点）：外层链接可激活时，图片的指针取链接的手形（按住 `⌃` 时退为 default），不再显示放大光标——单击弹链接菜单、`⌘`-点击打开链接，从不放大。外层链接不可激活（没有解析基准）时链接不拦截点击、单击照旧放大，保留放大光标。普查 `activatable-census` 的编辑器 fixture 加入一枚套外链的徽章，`tests/unit/activatable-registry.ts` 为它新增一条登记（类别 ↗︎、手势同外链），编辑器图片一条的选择器排除它；修前普查判红「点击声明『查看』、实测『弹出链接菜单』」。→ 同一条 MODIFIED 补一句。
+7. **测试与真机场景**：新视觉场景 `tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua，失败测试先行、反向必红）；新增 chromium 元素级像素基线一张（候选待过目）；真机场景两份（小徽章 / 满栏宽），只写、过 `--check`、不跑。
 
 ## Non-goals
 
 - 不改普通图片（不在链接里）的任何口径：宽度、挂载盒、引用钮、单击放大。
 - 不改显示文本里除图片外还有文字、有多张图片、或图片被强调包着的链接：尾标仍挂在链接末尾（文字之后本就在同一行；多图 / 强调形态少见，留待需要时另立）。
 - 不改 `![[…]]` 嵌入放在链接里的形态（它归 wikilink 词法层，不是标准 `Image` 节点）。
-- 不改尾标的光标形状：尾标沿用正文链接尾标的口径，不另设手形。套链接图片的 `<img>` 仍显示放大光标（`zoom-in`）而单击弹链接菜单，是修前就有的外观偏差，不在本 change 范围（另报编排方）。
+- 不改尾标的光标形状：尾标沿用正文链接尾标的口径，不另设手形。
 - 不改显露态本身；渲染态比显露态矮约 25px（尾标不再占一行），光标进入时下方内容下移约 25px，与独立图片进入显露态的跳动相同——这是选 A 的已知代价，接受。
 
 ## Impact
@@ -32,7 +33,7 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 - 影响的 specs：`editor-live-preview`（MODIFIED 1）、`attachment-display`（MODIFIED 1）。两块均整块复制现行正文后增改。
 - 影响的代码：`src/preview/livePreview.ts`（链接分支、图片装饰入参）、`src/preview/attachments.ts`（`ImageWidget` 的尾标、几何缓存键、钉宽）、`src/preview/links.ts`（`soleImageOfLink`）、新 `src/preview/link-mark.ts`（尾标元素单一出处）、`src/preview/theme.ts`（尾标定位与让宽）。Rust 不动；无新文案（尾标字符沿用 D77 / D80 对应常量）。
 - docs：`docs/specs/image-reading.md` §2、`docs/specs/replace-widget-contracts.md` 两行。
-- tests：新视觉场景、`tests/visual/playwright.config.ts`（webkit-realua 名单）、两份登记表、`tests/unit/image-widget.test.ts` 与 `tests/unit/bracket-link-shape.test.ts` 各补一条。
+- tests：新视觉场景、`tests/visual/fixtures/activatable-census/editor.md` 与 `tests/visual/scenes/activatable-support.ts`（普查 fixture 加徽章、图片计数 1 → 2）、`tests/visual/playwright.config.ts`（webkit-realua 名单）、两份登记表、`tests/unit/image-widget.test.ts` 与 `tests/unit/bracket-link-shape.test.ts` 各补一条。
 - 视觉：新增 `tests/visual/baselines/linked-image-arrow-dec13.spec.ts-snapshots/linked-image-arrow-rendered-chromium-darwin.png`（候选待 lead / Alex 过目后才 `--update`）；既有基线不变（既有基线里没有渲染态的套链接图片，并显态基线 `image-reveal-linked` 是显露态，不受影响——以整档 visual 读数为准）。
 - 关联约束：M182 图片宽度不变量（宽度仍只由固有尺寸与栏宽决定，公式对带尾标的图片减 1em）；M187 会话内尺寸一致（带尾标的图片几何另记一键）；ADR 0003 §3（不改写文档）；REVIEW.md「同一语义两处真源」（尾标元素一处产出）、「设定类现状断言只读了一句」（`image-reading.md` 同批改准）。
 

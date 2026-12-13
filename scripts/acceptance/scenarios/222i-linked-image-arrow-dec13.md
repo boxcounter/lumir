@@ -13,6 +13,8 @@
 #   ③ 进入链接用 ⌃N / ⌃F（focusWindow 的正文单击把光标放在首行；⌃N ×4 到徽章行首 = 链接起点，端点不显露；⌃F ×3 进到图片引用内部）。
 #      AXTextArea 的 value 是渲染窗口的可见文字（REVIEW.md「断言等价于子串」条的读数），显露后链接原文进入 value，渲染态时不在。
 #   ④ ⌘-点击会唤起系统浏览器打开 example.invalid（与 12e 同口径），之后先 focusWindow 拿回前台。
+#   ⑤ 光标形态（套链接的图片应为链接手形、不是放大镜）不在 AX 树里，hover 后截图 01b 留证；截图是否带系统光标随截图通道而定，
+#      拍不到光标时该项转人工手感（机器判据在 chromium + WebKit 场景的「外观如实」用例与 activatable-census）。
 id: "222i-linked-image-arrow-dec13"
 item: 222
 tier: full
@@ -30,6 +32,13 @@ steps:
       - label: 两张图都渲染成图片（渲染态，链接源码不在可见文字里）
         editor: { not: "example.invalid/badge222i" }
       - shot: 01-渲染态（↗ 贴徽章与宽图右下角、没有单独一行）
+
+  - name: 悬停在徽章上——截图留证光标形态（应为链接手形，不是放大镜；AX 读不到光标，只截图）
+    do: hover
+    target: { role: AXImage, any: "linked-badge.svg" }
+    settleMs: 400
+    expect:
+      - shot: 01b-悬停徽章（光标应为手形）
 
   - name: 记下文件基线（装饰与激活 MUST NOT 改写磁盘内容）
     do: record
@@ -159,6 +168,7 @@ steps:
 | 要判的东西 | 通道 | 说明 |
 |---|---|---|
 | ↗︎ 与图片同一行、贴右下角 | 截图 01（人看） | 尾标 aria-hidden、不进 AX；几何判据在 chromium + WebKit 场景 |
+| 套链接图片的光标是手形 | 截图 01b（hover 后；头注⑤） | 机器判据：computed cursor = pointer、按住 ⌃ = default（两引擎）与普查 |
 | 单击尾标弹链接菜单 | AX：菜单读屏名 + 首行目标 | 落点按 AXImage bbox 外推（头注②）；落到图片上也会弹同一个菜单，截图复核落点 |
 | ⌘-点击打开外链 | 诊断日志 `link_open`（external / opened）+ 日志 sha256 变化 | 真机日志不含 URL 原文（隐私边界），「开的是哪个 URL」由 chromium 场景的 `__openedUrls` 断言承担 |
 | 光标进入后显露原文 | 编辑器可见文字含链接原文 + 截图 04 | 显露态与修前相同（不带尾标、图片在原文下一行） |
