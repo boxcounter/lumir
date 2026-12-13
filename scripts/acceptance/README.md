@@ -989,7 +989,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
   相对目标）再判，绝对路径写盘的**最后一段**同样跟随——链接指向 root 之外即拒，链接目标不会被
   改写；`vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种形态都覆盖。`vaultRm` 不跟随最后一段：
   删链接本身，链接目标不受影响。
-- **`$outside` 入口护栏（P3-6，fail-closed）**：`suiteOwnedRoots()` 的根 MUST 是真实目录——根本身
+- **`$outside` 入口护栏（fail-closed，`InfraError` ⇒ 整场 INVALID）**：`suiteOwnedRoots()` 的根 MUST 是真实目录——根本身
   是符号链接、不是目录、或真实路径不是「envHome 父目录真实路径 + outside」（缺省即
   `<repo>/.local/acceptance/outside`）时拒绝；它跨运行持久、宽松沙箱下被测产品会往里写，
   不能只靠路径前缀。
@@ -1007,7 +1007,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 其余写盘动作的落点约束（现状，不归本闸门管）：`envWrite` / `mockFill` / `seed.envFiles` /
 `envChmod` 只收相对 `<envHome>/lumir` 的路径（`envRelPath`，拒绝对路径与 `..`）；`configWrite` /
 `cronStateEdit` / `cronTaskEdit` / `restart.windowState` 的落点都是隔离配置目录下的固定文件；
-顶层 `policy:`（第 3 环的 `writeVaultPolicy`）落点是固定文件 `<vault>/.lumir/permissions.json`，
+顶层 `policy:`（change `replace-permission-modes-with-review-tiers-dec12` 的 `writeVaultPolicy`）落点是固定文件 `<vault>/.lumir/permissions.json`，
 先过 `assertVaultPathAllowed`，不是场景给的自由路径；
 `seed.generatedFixtures` 走 `vaultRelPath`（字面拒绝绝对路径与 `..`，不做符号链接规范化——它在
 vault 重置之后、起 app 之前执行，fixtures 目录里没有链接，这是已知的低风险边界）；
@@ -1251,7 +1251,7 @@ AX 照样暴露浮层项、报的还是**未裁的完整包围盒**（证据 `.l
 （每次运行唯一的短记号，进程内恒定、无空白）：给「同一场景反复跑时不能与上一次重名」的场合用
 ——典型是 cron 任务的 `id`，而它同时就是**系统通知标题**；写死 `id` 时，上一次运行留在通知中心
 里的同标题通知会满足 `waitForNotification` 的新鲜度基线，被当成这次投递的横幅（场景 170 的现场）。
-**第 3 环新增 `$env` / `$outside`**：`$env` = 隔离配置目录下的场景工作区（`<envHome>/lumir`），
+**`$env`（M590，2026-10-19）/ `$outside`（change `replace-permission-modes-with-review-tiers-dec12`）**：`$env` = 隔离配置目录下的场景工作区（`<envHome>/lumir`），
 给起 app 之前预置 / 运行期改写的 mock fixture 副本用（模板由 `seed.envFiles` 预置、`mockFill` 就地
 替换；`envWrite` / `envChmod` 仍只收相对 `<envHome>/lumir` 的路径）；`$outside` = vault / 临时目录 /
 Lumir 配置目录之外的合成目录（`<envHome>/../outside`），给「沙箱外」预置与导出目标用——它是路径闸门

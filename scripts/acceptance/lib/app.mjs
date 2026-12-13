@@ -2212,17 +2212,19 @@ function resolveSuiteOwnedRoot(dir, label = "套件自有根") {
     st = lstatSync(dir);
   } catch (e) {
     if (e.code === "ENOENT") return expected; // 尚未创建：落点仍由父真实路径唯一决定，安全
-    throw new StepError(`${label} 无法检查（${dir}）：${e.message}`);
+    throw new InfraError(`${label} 无法检查（${dir}）：${e.message}`);
   }
+  // 三处拒绝都抛 InfraError（评审 r1-delta4 P3-8）：根目录异常是**本次运行的环境不可用**
+  // （退出码 2 / 整场 INVALID、提示复跑），不是场景路径写错——后者才是 StepError（动作 FAIL）。
   if (st.isSymbolicLink()) {
-    throw new StepError(`${label} 是符号链接，拒绝（fail-closed）：${dir} -> ${readlinkSync(dir)}`);
+    throw new InfraError(`${label} 是符号链接，拒绝（fail-closed）：${dir} -> ${readlinkSync(dir)}`);
   }
   if (!st.isDirectory()) {
-    throw new StepError(`${label} 不是目录，拒绝（fail-closed）：${dir}`);
+    throw new InfraError(`${label} 不是目录，拒绝（fail-closed）：${dir}`);
   }
   const real = realpathSync(dir);
   if (real !== expected) {
-    throw new StepError(
+    throw new InfraError(
       `${label} 的真实路径不是「父目录真实路径 + ${path.basename(dir)}」，拒绝（fail-closed）：${dir} -> ${real}`,
     );
   }
@@ -2266,7 +2268,8 @@ function isInsideOrEqual(canonical, root) {
  *  - **vaultRm 的 recursive 只影响 `rm` 的 flag，不放松落点**：递归与非递归共用本函数，
  *    不会出现「非递归有闸门、递归没有」的第二条路径。
  *
- *  拒绝时抛 `StepError`（动作 FAIL，不是 InfraError）：路径写错是场景缺陷，不是本次运行无效。
+ *  拒绝时按失败类别分开：路径写错抛 `StepError`（动作 FAIL，是场景缺陷）；套件自有根
+ *  （`$outside`）的入口护栏抛 `InfraError`（本次运行环境不可用 ⇒ 整场 INVALID / 退出码 2）。
  */
 export function resolveVaultActionPath(arg, { vault, label = "vault 动作", followFinal = true } = {}) {
   if (typeof arg !== "string" || arg === "") {

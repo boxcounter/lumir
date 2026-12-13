@@ -5309,7 +5309,7 @@ test("退役的 config.harness.permission_mode / permissions 被点名到新位�
 
 // finding-727 P3-6：$outside 是跨运行持久目录，且宽松沙箱下被测产品会往里写。它若是符号链接，
 // 整个链接目标就会变成可写 / 可删根——入口必须 fail-closed（与两个合成 vault 的白名单同族）。
-test("$outside 根入口护栏：根是符号链接时写 / 删都 fail-closed（finding-727 P3-6）", async () => {
+test("$outside 根入口护栏：根是符号链接时写 / 删都抛 InfraError（整场 INVALID，finding-727 P3-6/P3-8）", async () => {
   const root = tmpRoot("outside-root-guard");
   useTmpEnv(root);
   const suiteOutside = path.join(root, "outside");
@@ -5326,19 +5326,20 @@ test("$outside 根入口护栏：根是符号链接时写 / 删都 fail-closed�
   });
   assert.ok(problems.some((p) => p.includes("符号链接")), JSON.stringify(problems));
 
-  // 运行期写：FAIL，且链接目标里没有新文件。
-  const write = await drive(root, {
-    steps: [{ name: "写外部根", do: "vaultWrite", file: path.join(suiteOutside, "new.md"), content: "x\n" }],
-  });
-  assert.equal(write.status, "FAIL");
-  assert.match(write.records.at(-1)?.detail ?? "", /符号链接/);
+  // 运行期：根异常是**本次运行环境不可用**，按 InfraError 上抛（runner 记 INVALID / 退出码 2），
+  // 不是场景 FAIL——runScenario 只把 InfraError 上抛，drive() 因此直接 reject。
+  await assert.rejects(
+    () =>
+      drive(root, {
+        steps: [{ name: "写外部根", do: "vaultWrite", file: path.join(suiteOutside, "new.md"), content: "x\n" }],
+      }),
+    (e) => e instanceof InfraError && /符号链接/.test(e.message),
+  );
   assert.equal(fs.existsSync(path.join(external, "new.md")), false, "不得写进符号链接目标");
 
-  // 运行期删：FAIL，链接目标里的文件仍在。
-  const rm = await drive(root, {
-    steps: [{ name: "删外部根", do: "vaultRm", file: path.join(suiteOutside, "keep.md") }],
-  });
-  assert.equal(rm.status, "FAIL");
-  assert.match(rm.records.at(-1)?.detail ?? "", /符号链接/);
+  await assert.rejects(
+    () => drive(root, { steps: [{ name: "删外部根", do: "vaultRm", file: path.join(suiteOutside, "keep.md") }] }),
+    (e) => e instanceof InfraError && /符号链接/.test(e.message),
+  );
   assert.ok(fs.existsSync(path.join(external, "keep.md")), "不得删符号链接目标里的文件");
 });
