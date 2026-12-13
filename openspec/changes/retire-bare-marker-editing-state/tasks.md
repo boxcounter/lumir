@@ -34,6 +34,7 @@
   - 受影响 6 个 spec 两引擎复跑：`350 passed / 5 failed / 9 skipped`（r2：editing-oracle IME 作用面新格 fixture 错——`+ s` 会变成真列表，改 `2. `；stability 反向删除序列与 marker 期望按 S3 / S2 改；webkit 大文档 settle 62ms > 60ms 一次，复跑绿，归环境负载）→ 修后 `267 passed / 9 skipped`（r4，editing-oracle + stability）。前两类归**测试 oracle 缺陷**（期望按旧语义 / fixture 选错），不计产品 FAIL。
 - [x] 3.5 反向必红：恢复裸 marker 编辑态（渲染分支 + 两个命令）⇒ 3.1 的 G1 / G2 / G3 / F1 与 3.2 的断言一 / 二各自变红；「未闭合 `**` 也加粗」变异 ⇒ 3.2 断言一红；视觉变异走 `scripts/visual/mutation-check.sh`。红 / 绿两次读数进证据目录。
   - 单元 R1（恢复 `9354b71b` 的 lists.ts + enter-indent.ts，测试链补回裸行 Backspace）：G1–G3 6243 处、F1-D（当时名 I1）878 处、F1 2886 处、期望终态 / 撤销步 / `>\t` 三条均红；恢复后 `pass 9 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-R1-unit-*.log`）。chromium V1（恢复旧 lists.ts，`scripts/visual/mutation-check.sh` 主包哈希 DyvzPGMy → BGJbPjzi → DyvzPGMy）：守门 158 处违例（隐藏树外字符 / 非列表 marker / 签名随光标变）；V2（未闭合 `**` 行加 font-weight 700）：15 处「加粗但不在 StrongEmphasis」；恢复后绿（`visual-reverse-red-V1*.log`、`V2-detail.log`）。
+  - 评审 r1 P3-3 补的「守门 F1（真键盘）」格：在 `src/editor.ts` markupKeymap 里重新加回按 marker 分派的 Backspace 条目（`mutation-check.sh` 主包 BMutCPRp → odHdK3Yz → BMutCPRp，未恢复文件数 0）⇒ 该格判红，4 格不同（`para\n1. `、`para\n+ `、`- a\n  1. `、`> para\n> 1. ` 的行尾 Backspace 一次删掉整个 marker，而字母对照只删一个字符）；恢复后两格全绿（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-K1-keymap.log`、`-detail.log`）。
 
 ## 4. 真机验收
 
@@ -45,6 +46,7 @@
   - 首轮回扫（r1）在场景 100 中途按编排方要求 SIGINT 中止让出机器，归类**环境 INVALID**，不计产品。
 - [x] 4.4 回扫：`100`、`120`、`120w`、`153`、`255`、`260`、`271`、`272`、`894`、`895`，按改后语义核对期望，改过的写明原因，全部重跑取 PASS。
   - 2026-12-13 r2：`结论：10/10 PASS`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance/rescan-r2/`）。改过期望的：153（用例 4，S3）、272（反向删除改逐字符三次，S3）；894 / 895 / 260 只改文字口径，期望不变。
+  - 评审 r1 P2-1：最终代码 tip（HEAD `361de5ad`，代码 `6d7ef37a`，含收窄后的组合前缀守卫）上真机补跑 271：`PASS 17.9s`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-271-final-r1.log`，证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance/271-final/`）。
 
 ## 6. 实现期发现：组合删空吞掉组合前的 marker 形文本（999r P2）
 
