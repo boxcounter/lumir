@@ -103,6 +103,25 @@ export function containerPrefixLength(doc: Text, line: Line, chain: ContainerCha
  *  show-quote-leading-whitespace-dec13）。提供方是 livePreview（读它的块级公式 StateField），消费方只读不写。 */
 export const containerBlockLine = Facet.define<(state: EditorState, pos: number) => boolean>();
 
+/** 语法树里的非段落块节点：其中的行按修订前的块级口径处理（容器前缀与项缩进隐藏、光标驻留时显露），不进列带几何
+ *  （change show-quote-leading-whitespace-dec13）。代码块 / 表格 / HTML 块是「Markdown 渲染保真」(j) 的块级结构（评审 r1 P2-1：
+ *  HTML 块曾只在列表层被排除、隐藏侧漏判）；标题与分隔线是非段落块（与 lists.md 已知边界「列表项里的非段落块」同口径），
+ *  标题按自己的字号排版，列带的空白自然宽按正文量，进列带会让正文偏开约 1px（评审 r1 同一探针复核时实测）。 */
+const CONTAINER_BLOCK_NODES = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "Table", "HorizontalRule", "SetextHeading1", "SetextHeading2", "ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5", "ATXHeading6"]);
+
+/** 本行是不是容器里的块级结构行（含标题与分隔线这两种非段落块）——列表层的列带装饰（lists.ts `containerBandDecorations`，跳过）与渲染层的项缩进隐藏
+ *  （livePreview.ts，保留隐藏）读这同一份判据（REVIEW.md「同一语义两处真源」条）。判定点 = 本行第一个既非空白也非 `>` 的字符：
+ *  语法树把它归进 `CONTAINER_BLOCK_NODES` 之一，或 `containerBlockLine` 的提供方（块级公式）认它。只含空白与 `>` 的行不是。 */
+export function isContainerBlockLine(state: EditorState, tree: Tree, line: Line): boolean {
+  const offset = line.text.search(/[^ \t>]/);
+  if (offset < 0) return false;
+  const pos = line.from + offset;
+  for (let node: Node | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+    if (CONTAINER_BLOCK_NODES.has(node.name)) return true;
+  }
+  return state.facet(containerBlockLine).some((test) => test(state, pos));
+}
+
 /** 容器链行的一段行首源码（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
  *  「引用与 callout 容器链里的行首空白可见与列带几何」）。列一律是从行首起的绝对列（tab 按 4 列制表位展开）。
  *  - `item`：第 `layer` 层引用之前、被该层外侧列表项吃掉的行首空白（非语法字符，按该项的 X(j) 画在列表项带里）；

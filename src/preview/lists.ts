@@ -7,7 +7,7 @@ import { EDITOR_FONT_FAMILY_TOKEN } from "../typography";
 import { pointerPressFrame, revealSelection } from "./reveal-gate";
 import { t } from "../copy";
 import { scheduleCompositionSettle } from "../composition-settle";
-import { containerBlockLine, containerChainAt, containerLineSegments } from "./containers";
+import { containerChainAt, containerLineSegments, isContainerBlockLine } from "./containers";
 import type { ContainerLine } from "./containers";
 import { detectCallout } from "./callout";
 
@@ -1605,10 +1605,8 @@ class ListLayout {
     const last = segs.segments[segs.segments.length - 1];
     const textFrom = last ? last.to : line.from;
     if (textFrom >= line.to) return;
-    for (let node: Node | null = this.tree.resolveInner(textFrom, 1); node; node = node.parent) {
-      if (["FencedCode", "CodeBlock", "HTMLBlock", "Table"].includes(node.name)) return;
-    }
-    if (view.state.facet(containerBlockLine).some((test) => test(view.state, textFrom))) return;
+    // 块级结构行（代码块 / 表格 / HTML 块 / 块级公式）不进列带：与渲染层保留隐藏的判据是同一份（containers.ts）。
+    if (isContainerBlockLine(view.state, this.tree, line)) return;
     const local: Range<Decoration>[] = [];
     const quotes = segs.chain.quotes;
     const callout = detectCallout(doc, quotes[quotes.length - 1]) !== null;

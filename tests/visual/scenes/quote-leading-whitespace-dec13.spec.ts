@@ -97,6 +97,9 @@ function build(): { doc: string; rows: Row[] } {
     }
     lines.push("");
   }
+  // 列表项里引用中的非段落块（评审 r1 P2-1）：HTML 块、围栏代码块首行、ATX / setext 标题、分隔线前后——这些行的项缩进
+  // 仍按修订前口径隐藏、正文落在引用内容左缘（合同「不在本 requirement 内」）。
+  lines.push("- bkmk item", "  > <div data-k=\"x\" title=bkhtml >", "  > bkhtmlbody inside", "  > </div>", "", "- bkmk2 item", "  > # bkatx heading", "  > bksetext title", "  > ---", "");
   lines.push("tail paragraph");
   return { doc: lines.join("\n"), rows };
 }
@@ -131,8 +134,10 @@ async function readAll(page: Page, tags: string[]): Promise<Record<string, Read>
         if ((n as Text).parentElement?.closest("[contenteditable=false]")) continue;
         const at = (n as Text).data.indexOf(tag);
         if (at < 0) continue;
+        // 文本节点从标识起（列带装饰把行首空白切成独立节点）时取节点矩形：WebKit 下也是分数精度，0.1px 的回归判据（d）
+        // 才有意义；否则退到单字符 Range（WebKit 截断 ≤ 1px）。
         const r = document.createRange();
-        r.setStart(n, at); r.setEnd(n, at + 1);
+        if (at === 0) r.selectNodeContents(n); else { r.setStart(n, at); r.setEnd(n, at + 1); }
         textX = r.getBoundingClientRect().left - origin;
         let lastTop = -1;
         for (let i = at; i < (n as Text).data.length; i++) {
@@ -194,6 +199,48 @@ function check(read: Record<string, Read>, webkit: boolean): string[] {
   }
   return fail;
 }
+
+/** (d) 的标准形态：c = k 的引用里项内段落行、缩进恰为 k 的列表项里的引用行、无多余空白的 lazy 行。 */
+function standard(row: Row): boolean {
+  const e = row.exp;
+  if (row.wrap) return false;
+  if (e.kind === "listPara") return e.c === e.k;
+  if (e.kind === "quoteInItem") return e.c === e.k && !row.lead.includes("\t");
+  if (e.kind === "lazyInItem") return e.extra === 0 && row.lead.length > 0 && !row.lead.includes("\t");
+  return e.c === 0;
+}
+
+test("(d) 回归：标准写法的正文首字符与修订前逐值相同（≤ 0.1px，评审 r1 P3-1）", async ({ page }) => {
+  await open(page, 1280);
+  const rows = ROWS.filter(standard);
+  const tags = [...new Set(["natqa", "natwide", ...rows.map((r) => r.tag), ...rows.flatMap((r) => "marker" in r.exp ? [r.exp.marker] : []), ...rows.flatMap((r) => "ref" in r.exp ? [r.exp.ref, r.exp.natRef] : [])])];
+  const read = await readAll(page, tags);
+  const fail: string[] = [];
+  for (const row of rows) {
+    const r = read[row.tag];
+    const e = row.exp;
+    // 修订前这些行的正文落点：引用里项内段落行 = 该项正文列（marker 盒右缘）；列表项里的引用行 = 行盒 + 竖线 + 内距；
+    // lazy 行 = 同一段落 `>` 行的正文 x。三者都是元素 / 节点矩形，两引擎都是分数精度。
+    const want = e.kind === "listPara" ? read[e.marker].markerRight : e.kind === "quoteInItem" ? r.content : read[(e as { ref: string }).ref].textX;
+    if (!(Math.abs(r.textX - want) <= 0.1)) fail.push(row.tag + "：正文 " + r.textX.toFixed(3) + " ≠ 修订前落点 " + want.toFixed(3));
+  }
+  expect(rows.length, "分布自检：标准形态行数").toBeGreaterThanOrEqual(15);
+  expect(fail, fail.join("\n")).toEqual([]);
+});
+
+test("列表项里引用中的非段落块行（HTML 块 / ATX 与 setext 标题）保持修订前口径：项缩进隐藏，正文在引用内容左缘（评审 r1 P2-1）", async ({ page, browserName }) => {
+  await open(page, 1280);
+  const tol = browserName === "webkit" ? 1.05 : 0.5;
+  const read = await readAll(page, ["bkhtml", "bkhtmlbody", "bkatx", "bksetext"]);
+  for (const tag of ["bkhtmlbody", "bkatx", "bksetext"]) {
+    const r = read[tag];
+    expect(r, tag + "：行未渲染").toBeTruthy();
+    expect(r.text.startsWith(tag), tag + "：项缩进不可见（修订前口径，实测 " + JSON.stringify(r.text.slice(0, 8)) + "）").toBe(true);
+    expect(/\bcm-lp-quote-pull\b/.test(r.cls), tag + "：不进列带").toBe(false);
+    expect(Math.abs(r.textX - r.content), tag + "：正文 " + r.textX.toFixed(2) + " 落在引用内容左缘 " + r.content.toFixed(2)).toBeLessThanOrEqual(tol);
+  }
+  expect(read["bkhtml"].text.startsWith("<div"), "HTML 块首行同样隐藏项缩进").toBe(true);
+});
 
 for (const width of [1280, 640]) {
   test("W1–W5：容器链 × 行首空白 × 软折行 " + width, async ({ page, browserName }) => {

@@ -41,7 +41,7 @@ import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
 import type { CalloutInfo } from "./callout";
-import { containerBlockLine, containerChainAt, containerPrefixLength, hasQuoteAncestor } from "./containers";
+import { containerBlockLine, containerChainAt, containerPrefixLength, hasQuoteAncestor, isContainerBlockLine } from "./containers";
 import type { ContainerChain } from "./containers";
 import {
   beginPointerPress,
@@ -1491,16 +1491,6 @@ function hideCodeLinePrefix(line: Line, from: number, to: number, decos: Range<D
   if (to > from) decos.push(Decoration.replace({}).range(line.from + from, line.from + to));
 }
 
-/** 本行正文是否落在 GFM 表格节点里（含降级为文本显示的表格行）。 */
-function inTable(tree: ReturnType<typeof syntaxTree>, line: Line): boolean {
-  const offset = line.text.search(/[^\s>]/);
-  if (offset < 0) return false;
-  for (let node: SyntaxNode | null = tree.resolveInner(line.from + offset, 1); node; node = node.parent) {
-    if (node.name === "Table") return true;
-  }
-  return false;
-}
-
 function hideQuoteIndent(line: Line, decos: Range<Decoration>[], lazy: boolean): void {
   for (const run of quotePrefixIndent(line.text, lazy)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
 }
@@ -1791,10 +1781,10 @@ function collectSyntaxDecorations(
             }
             // 行首空白是非语法字符，始终可见（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
             // 「引用与 callout 容器链里的行首空白可见与列带几何」）：列表项缩进与 lazy 行的空白由 ListLayout 的列带
-            // 装饰按 X(j) 画出，这里不再隐藏。只剩两类行沿用修订前的「隐藏 + 光标驻留时显露」：容器里代码块的首行
-            // （块级结构，合同 (j)），以及 GFM 表格的行（降级为文本的表格同样归块级口径，不进列带）。
+            // 装饰按 X(j) 画出，这里不再隐藏。块级结构的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式）
+            // 沿用修订前的「隐藏 + 光标驻留时显露」（合同 (j)）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
             const lazy = quoteMarkCount(line.text) < chain.quotes.length;
-            const blockLine = (block !== undefined && block.kind === "code") || inTable(tree, line);
+            const blockLine = isContainerBlockLine(view.state, tree, line);
             if (blockLine && (lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
               hideQuoteIndent(line, decos, lazy);
             }
