@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：379
+- 场景：380
 - 验收项（不同 item 编号）：318
-- 分档：core 39 / full 323 / bundle 5 / evidence 12（full 批 = 全部 379 个，含其余各档）
+- 分档：core 39 / full 324 / bundle 5 / evidence 12（full 批 = 全部 380 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -143,7 +143,7 @@
 | 117 | `117-harness-composer-soft-break` | composer 一次 ⇧Enter 即换行：第二行落在下一行的行位（M419，HC1） | core |
 | 118 | `118-harness-composer-autoscroll` | composer 断行后视口自动滚到光标行：最下一行带 = 新断出的空行（M419，HC2） | full |
 | 119 | `119-toast-anchor-pane`<br>`119s-toast-stack-two-sticky` | toast 锚定发起 pane 右下角（分栏态不跨 pane）<br>同一 pane 的两条常驻提示纵向堆叠、互不遮盖（外部修改提示 + 保存冲突提示，按钮都可达） | full<br>full |
-| 120 | `120-list-lazy-continuation-indent` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进） | full |
+| 120 | `120-list-lazy-continuation-indent`<br>`120w-list-leading-whitespace-dec12` | 列表末尾退出后的行键入字符落在行首（M421）——Enter 造空项 → 再 Enter 删标记 → 键入字符，源码落在第 1 列、渲染在行首（lazy continuation 不按列表项缩进）<br>列表续行的行首空白可见、按列映射显示（标准缩进对齐正文、非标准缩进如实显示），光标逐格经过行首空白，⌃D 可见地左移 | full<br>full |
 | 121 | `121g-harness-excerpt-card-gestures` | 摘录引用卡片：卡内拖拽 / ⌃-点击 / ⌥-点击不跳回，末步普通点击跳回（对照） | full |
 | 123 | `123-harness-agents-local-md` | vault 根 AGENTS.local.md 自动装配为第三层（本地覆盖层排在 vault 根 AGENTS.md 之后） | full |
 | 124 | `124-harness-sessions-per-vault` | 会话留存按 vault 分目录：两 vault 各落各目录（目录名 = 注册表 id），浮层只见当前 vault 的会话，根下零平铺 | full |

@@ -3,7 +3,7 @@
 9. Alpha ordinary item with enough words to wrap across multiple screen lines without losing its hanging alignment.
 10. [ ] Beta pending item with enough words to wrap across multiple screen lines without losing its hanging alignment.
 100. [x] Gamma completed item with enough words to wrap across multiple screen lines without losing its hanging alignment.
-     Physical continuation belongs to Gamma and has a hanging body start.
+         Physical continuation belongs to Gamma and has a hanging body start.
      - Nested ordinary
      - [X] Nested completed
        - Third level
@@ -15,7 +15,7 @@
 - Bullet ordinary
 - [ ] Bullet pending
 - [x] Bullet completed
-  physical bullet continuation
+      physical bullet continuation
 
 + Plus ordinary
 + [ ] Plus pending
