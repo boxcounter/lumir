@@ -5,7 +5,7 @@
 ## 0. 前置
 
 - [x] 0.1 节点 1 通过后，把 Alex 的裁决原话写进 `proposal.md`「节点 1」（2026-12-13「看懂了。同意。」，design §7 取舍一并认可）。
-- [ ] 0.2 等 `retire-bare-marker-editing-state` 合并进 master 并归档后，本分支 rebase / merge 到 master。核对两条 MODIFIED 的底稿与归档后的 living 逐字一致（只差本 change 的改动），再跑 `node scripts/openspec-archive-check.mjs` 与 `validate --all --strict`。
+- [x] 0.2 `retire-bare-marker-editing-state` 已合入并归档（master `85353fe6`）；本分支 `git merge origin/master` 得合并提交 `5019d571`。冲突三处：`docs/backlog.md`（master 已删 retire 条目，本 change 条目保留并改写状态）、`tests/visual/playwright.config.ts`（webkit-realua 的 testMatch 取两边并集、两段注释都留）、`scripts/acceptance/COVERAGE.md`（`coverage.mjs --write` 重生成）。两条 MODIFIED 与归档后的 living 逐行对照，只差本 change 的改动行（「Markdown 渲染保真」第 8 / 10 / 57 / 72 行，「列表项段落行…」第 10 / 55 行）。读数：`openspec-archive-check: PASS（扫过 2 份 delta，4 条 MODIFIED，对比 92 段，无静默丢段；…）` exit 0；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)` exit 0；`docs-check: PASS` exit 0；`scripts/gate.sh quick` `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-quick-merge.log`）。
 
 ## 1. 探针先行（输入法）
 
