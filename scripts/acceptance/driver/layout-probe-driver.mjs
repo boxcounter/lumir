@@ -13,6 +13,10 @@
 // 绘制光标的元素矩形。只用元素矩形、不用 `coordsAtPos`：WKWebView 对文本 run 的 `coordsAtPos` / Range 矩形
 // 做整数截断（探针实测 407 vs 元素矩形 407.17）。判定只算偏差、不改任何状态。
 
+// 可选 `container`（change show-quote-leading-whitespace-dec13，editor-live-preview「引用与 callout 容器链里的行首空白可见与列带几何」）：
+// 目标行在引用 / callout 容器链里时，读竖线（行盒左缘）、内容左缘（行盒 + 竖线 + 内距）、列表项带右缘（项缩进最后一个间隙的
+// 元素矩形右缘）与正文首字符 x，按场景给的期望（`markerLine` 的 marker 盒右缘 = 项正文列 B；`quoteList` 时按 X(c) 从引用内容
+// 左缘起量；否则正文 = 内容左缘 + `extra` 个空格的自然宽）判偏差。坐标一律相对正文左缘（.cm-content 内容边）。
 const ENDPOINT = "/__lumir-acceptance-layout";
 const POLL_MS = 150;
 
@@ -152,6 +156,79 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     };
   };
 
+  /** 容器链行的列带读数（见文件头 `container`）。正文首字符取它所在文本节点的 Range：节点从正文首字符起（列带
+   *  装饰把行首空白切成独立节点）时取节点矩形（WebKit 下也是分数精度），否则退到单字符 Range（WebKit 截断 ≤ 1px）。 */
+  const containerReport = (view, line, spec) => {
+    const doc = view.state.doc;
+    const lineEl = lineElementAt(view, line.from);
+    if (!lineEl) fatal(`第 ${line.number} 行未渲染`);
+    const content = view.contentDOM;
+    const origin = content.getBoundingClientRect().left + parseFloat(getComputedStyle(content).paddingLeft);
+    const cs = getComputedStyle(lineEl);
+    const box = lineEl.getBoundingClientRect().left - origin;
+    const contentLeft = box + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+    const prefix = /^[ \t>]*/.exec(line.text)[0];
+    let textX = null;
+    const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement?.closest("[contenteditable=false]")) continue;
+      const i = n.data.search(/[^ \t>]/);
+      if (i < 0) continue;
+      const r = document.createRange();
+      if (i === 0) r.selectNodeContents(n); else { r.setStart(n, i); r.setEnd(n, i + 1); }
+      textX = r.getBoundingClientRect().left - origin;
+      break;
+    }
+    const trails = [...lineEl.querySelectorAll(".cm-lp-ws-gap-trail")].filter((g) => g.dataset.col !== "-1");
+    const band = trails.length ? Math.max(...trails.map((g) => g.getBoundingClientRect().right)) - origin : null;
+    let B = null;
+    let markerLeft = null;
+    if (Number.isInteger(spec.markerLine)) {
+      const markerLineEl = lineElementAt(view, doc.line(spec.markerLine).from);
+      const marker = markerLineEl?.querySelector(".cm-lp-list-marker") ?? null;
+      if (!marker) fatal(`第 ${spec.markerLine} 行没有 marker widget`);
+      B = marker.getBoundingClientRect().right - origin;
+      markerLeft = marker.getBoundingClientRect().left - origin;
+    }
+    const ref = document.createElement("span");
+    ref.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+    for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"]) ref.style[prop] = cs[prop];
+    ref.textContent = " ".repeat(20);
+    document.body.appendChild(ref);
+    const natural = ref.getBoundingClientRect().width / 20;
+    ref.remove();
+    let want;
+    if (spec.quoteList) {
+      const q = /^((?: {0,3}> ?)+)/.exec(line.text)?.[1] ?? "";
+      const c = cols(prefix) - cols(q);
+      const b = B - markerLeft;
+      const u = b / spec.bodyUnits;
+      want = markerLeft + (c <= spec.k ? (c * b) / spec.k : b + (c - spec.k) * u);
+    } else {
+      want = contentLeft + natural * (spec.extra ?? 0);
+    }
+    const head = view.state.selection.main.head;
+    const caret = view.dom.querySelector(".cm-cursor-primary");
+    const caretRect = caret ? caret.getBoundingClientRect() : null;
+    return {
+      container_prefix: JSON.stringify(prefix),
+      container_box: round(box),
+      container_content: round(contentLeft),
+      container_text: round(textX),
+      container_want: round(want),
+      container_band: round(band),
+      container_b: round(B),
+      container_natural: round(natural),
+      // 正文首字符落点（WebKit 单字符 Range 截断 ≤ 1px，容差 1.05）。
+      container_text_ok: textX !== null && Math.abs(textX - want) <= 1.05,
+      // 列表项里的引用行：竖线（行盒左缘）落在项正文列 B；列表项带右缘 = B（只在本行有项缩进时）。
+      container_bar_ok: spec.bar === true ? B !== null && Math.abs(box - B) <= 0.5 : null,
+      container_band_ok: spec.band === true ? band !== null && B !== null && Math.abs(band - B) <= 0.5 : null,
+      container_caret_col: head >= line.from && head <= line.to ? cols(line.text.slice(0, head - line.from)) : null,
+      container_caret_left: caretRect ? round(caretRect.left + caretRect.width / 2 - origin) : null,
+    };
+  };
+
   const runProbe = (cmd) => {
     const view = findView();
     if (!view) fatal("找不到编辑器 EditorView（.editor-pane .cm-content 无 cmTile）");
@@ -166,8 +243,10 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     const height = element ? element.getBoundingClientRect().height : null;
     const lineHeight = view.defaultLineHeight;
     const indent = cmd.indent ? indentReport(view, line, cmd.indent) : {};
+    const container = cmd.container ? containerReport(view, line, cmd.container) : {};
     return {
       ...indent,
+      ...container,
       id: cmd.id,
       line: lineNo,
       from: line.from,

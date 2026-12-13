@@ -32,6 +32,17 @@ export function validateLayoutCommand(command) {
     if (!Number.isInteger(indent.k) || indent.k < 1) return "indent.k 需要正整数";
     if (typeof indent.bodyUnits !== "number" || !(indent.bodyUnits > 0)) return "indent.bodyUnits 需要正数";
   }
+  // 容器链行的列带读数（change show-quote-leading-whitespace-dec13）：{ markerLine?, bar?, band?, extra? }（项里的引用行 / lazy 行），
+  // 或 { markerLine, quoteList: true, k, bodyUnits }（引用里的项内段落行）。
+  if (command.container !== undefined) {
+    const c = command.container;
+    if (!c || typeof c !== "object") return "container 需要对象";
+    for (const key of Object.keys(c)) if (!["markerLine", "bar", "band", "extra", "quoteList", "k", "bodyUnits"].includes(key)) return `container.${key} 未知键（允许：markerLine / bar / band / extra / quoteList / k / bodyUnits）`;
+    if (c.markerLine !== undefined && (!Number.isInteger(c.markerLine) || c.markerLine < 1)) return "container.markerLine 需要正整数";
+    if ((c.bar || c.band || c.quoteList) && c.markerLine === undefined) return "container.bar / band / quoteList 需要 markerLine";
+    if (c.extra !== undefined && (!Number.isInteger(c.extra) || c.extra < 0)) return "container.extra 需要非负整数";
+    if (c.quoteList && (!Number.isInteger(c.k) || c.k < 1 || typeof c.bodyUnits !== "number" || !(c.bodyUnits > 0))) return "container.quoteList 需要 k（正整数）与 bodyUnits（正数）";
+  }
   return null;
 }
 
