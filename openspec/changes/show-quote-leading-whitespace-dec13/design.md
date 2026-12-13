@@ -123,7 +123,8 @@ c 按 CommonMark §2.2 从**行首**的绝对列展开 tab，再减去原点列�
 | `> > a` / `>__\|_q`（lazy） | `> > a\n>\n> >_\|_q` | `> > a\n>_\|_q` |
 
   这些都是上游命令对任意正文的既有行为，与 12-12 L1 (g) 同类，由单测钉住，不另设分派。另记一个发现：今天 `> - a` / `>___b` 的正文起点被 `listContentStartAt` 判为列表内容起点（L6 闸门会接管），因为隐藏区间的终点恰好在那里。改后这些行与顶层项内段落行一样不是内容起点（L1 同款）。实现时须把「容器前缀隐藏区间」与「项首行的 `hidden.to`」分开，否则闸门会移到分隔符之后。
-- 输入法：组合前缀守卫（`src/composition-prefix-guard.ts`）是一个按位置工作的 transaction filter，对任何行的组合都生效。它只约束 `input.type.compose` 回读事务，把删到组合起点之前的纯删除收窄到起点之后，不读行类型、不读装饰。所以它覆盖本 change 的全部新可达位置，包括 WebKit 在组合删空时连带吞掉组合起点前紧邻的可编辑空白这一类。需要补的是证据，不是逻辑：chromium 组合用例 + 真机系统拼音探针（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。组合期列表装饰冻结（L6「组合期装饰稳定」）照旧覆盖引用里的列表行。`hideQuoteIndent` 撤掉后，列表项里的引用行在组合期不再有随光标出现的显露切换，组合期 DOM 变化反而更少。
+- 输入法：组合前缀守卫（`src/composition-prefix-guard.ts`）是一个按位置工作的 transaction filter，对任何行的组合都生效。它只约束 `input.type.compose` 回读事务，把删到组合起点之前的纯删除收窄到起点之后，不读行类型、不读装饰。所以它覆盖本 change 的全部新可达位置，包括 WebKit 在组合删空时连带吞掉组合起点前紧邻的可编辑空白这一类。需要补的是证据，不是逻辑：chromium 组合用例 + 真机系统拼音探针（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。组合期列表装饰冻结（L6「组合期装饰稳定」）照旧覆盖引用里的列表行。
+  - **WKWebView 系统拼音真实顺序（2026-12-13，tasks 1.1，`editorWitness` 记录）**：记录到的——形态 9（项缩进第 1 列）、形态 7（引用里列表续行正文起点）、形态 5（lazy 行正文起点）三组同形：组合期逐字母 `compositionupdate` + `insertCompositionText`，事务 `input.type.compose.start` / `input.type.compose`；退格删空是逐字回删，最后一个字母 `deleteCompositionText` → `compositionend`，没有一笔删到组合起点之前；提交是 `deleteCompositionText` → `insertFromComposition`；一次撤销回原文。推断的——其他输入法（Alex 日常输入法未单独测）按同一事务序处理。`hideQuoteIndent` 撤掉后，列表项里的引用行在组合期不再有随光标出现的显露切换，组合期 DOM 变化反而更少。
 
 ### 2.8 不做的备选
 
@@ -131,14 +132,17 @@ c 按 CommonMark §2.2 从**行首**的绝对列展开 tab，再减去原点列�
 - **引用里的段落行也按网格单位映射**（多余空格每列 u 而不是自然宽）：违反 12-12 裁决 1 = A 的口径（非列表段落按自然宽），还会改动大量今天已可见的普通引用行。不选。
 - **O1 原位**：见 §2.3。
 
-## 3. 实现方案（实现期可细化，几何以合同为准）
+## 3. 实现方案（实现期落地口径，几何以合同为准）
 
-1. **判定（单一真源）**：在 `src/preview/containers.ts` 新增纯函数 `containerLineSegments(doc, tree, line)`，按 §2.2 返回逐带的源码区间：每层项缩进区间 + 该项、每层 `>` + 分隔符区间、内容带空白区间，以及是否 lazy。`lists.ts`（引用里的列表行）与 `livePreview.ts`（引用行装饰）都读它。`containerPrefixLength` 留给块级结构做源码切片：它按 CommonMark 内容列剥前缀，语义不同（任务项不取 T1），在注释里写明两者分工（REVIEW.md「同一语义两处真源」条）。
-2. **`lists.ts`**：引用里的项内段落行，`listLineRender` 改为返回容器前缀语法字符段（隐藏、原子步）与内容带空白（`indent`，按 X_T 映射）。`listContentStartAt` 只认项首行的内容起点（§2.7）。原点取最内层内容左缘：行装饰把 `--lp-ws-indent` 叠加在容器的 `padding-inline-start` 上，与今天 `.cm-lp-list-ws` 的 `calc(var(--lp-quote-inset, 0px) + var(--lp-ws-indent))` 同一写法。
-3. **`livePreview.ts`**：删掉 `hideQuoteIndent`（`quote-indent` 登记项随之删除）。含列表项带的引用行改为「行盒不再整体 margin 到竖线」：行盒从容器左缘起，项缩进作为可见文本加 `WhitespaceGap` 补宽到 X_I(c)。自层竖线从 `border-left` 改为与外层竖线同一套 `::before` 背景层（`chainColumns` 已给出每层 x），引用带的宽度由 `>` 之前的零长度定宽间隙承担（`>` 与分隔符的 replace 照旧随光标显露）。正文与软折行用 `padding-inline-start` + 负 `text-indent` 悬挂到内容左缘。不在列表项里、也不是 lazy 行的单层引用 / callout 行，装饰逐字节不变（不变量的「单层引用逐值相同」条）。
-4. **lazy 行**：缺席的 `>` 位置插零长度定宽间隙（宽 = 引用带），列表项带内留空部分同样用间隙补到带边界。
-5. **IME**：不新增组合期逻辑。组合期装饰冻结与组合前缀守卫照旧。
-6. **性能**：每个可见的非语法空白字符 2 个间隙 widget，只在视口内构建（ADR 0002 §6），与 12-12 同量级；引用行多 0–2 个间隙。
+1. **判定（单一真源）**：`src/preview/containers.ts` 的纯函数 `containerLineSegments(doc, tree, line, bodyColumn)` 按 §2.2 返回逐段的源码区间（`item` / `pre` / `mark` / `content`）、每层引用带的落点 `bands` 与 lazy 层号。列表项吃多少列由调用方传入的 `bodyColumn` 给出（`lists.ts` 的 `itemBandColumn`：`itemBodyColumn` 减去 marker 行上该项之前最后一个 `>` 分隔符之后的列，读树里的 `QuoteMark`），所以 containers.ts 不反向依赖 lists.ts。`containerPrefixLength` 留给块级结构做源码切片（CommonMark 内容列，任务项不取 T1），两者语义不同，注释里写明分工。
+   - 实现期发现：`itemBodyColumn` 原来借 marker 行的 `listLineRender` 取隐藏区间终点；同一行上有两个 marker（`1. > - a`：外层项的 marker 行同时是内层项的 marker 行）时它只认外层项，内层项的 k 因此算错（quote-list-geometry B 链第 8 批 O > Q > L 判红，差 5.59px）。改为：本项就是该行渲染的项时取渲染区间，否则按同一公式（`markerHiddenEnd`，项首行分支也改用它）就地算。
+2. **`lists.ts`（引用里的列表行）**：引用里的项内段落行，`listLineRender` 返回 `hidden: null`、`prefix`（每层 `>` 与分隔空格，恒隐藏、L5 原子步）与内容带的 `indent` + `indentColumns`（起点绝对列、映射原点列）。`listHiddenRangeAt` 同时认 `prefix`；`listContentStartAt` 只认 `hidden.to`，这些行因此不再是内容起点（§2.7）。`build()` 对这些行按 X_T 产出间隙，行装饰仍是 `cm-lp-list-ws`（`padding-inline-start = 内距 + X(c)`，负首行缩进）。切分拿不到正文前空白的续行（只含前缀与空白）沿用旧隐藏，登记为 `list-continuation-indent` #2。
+3. **列带装饰（列表项里的引用行与其 lazy 行）放在 ListLayout**（`containerBandDecorations`）：它持有空白自然宽的量具与各组的 B，就绪与否由它自己判。行盒几何（margin = 自层竖线 x、border、内距）完全不动；项缩进按 X_I 补宽到 B（不足 k 时补一个尾隙），每层引用带用一个定宽间隙（`calc(var(--lp-quote-bar) + var(--lp-inset-quote|callout))`，callout 判定读同一个 `detectCallout`）放在该层 `>` 之前（有 `>` 前多余空格时放在它们之前，§2.3 的 O2）；行级 `cm-lp-quote-pull` 的负首行缩进 = 本行 margin + 竖线 + 内距，把首屏行拉回容器左缘，软折行屏行仍落在内容左缘。只在本行有被列表项吃掉的空白时启用；项首行、只含空白的行、代码块 / 表格 / HTML 块与块级公式的行不进（块级公式经 `containers.ts` 的 facet `containerBlockLine` 读 livePreview 的同一份 `mathBlockDecorations`）；任一层组未就绪整行不装饰。
+4. **`livePreview.ts`**：`hideQuoteIndent` 只在两类行上保留：容器里代码块的首行（合同 (j)）与 GFM 表格的行（含降级为文本的表格，归块级口径）。其余引用行的行首空白不再隐藏；`>` 与分隔空格仍由 `QuoteMark` 的 `hideMark` 按原判据隐藏 / 显露。
+5. **callout 字号**：callout 正文字号抽成编辑器根上的 `--lp-callout-font-size`（`calc(13em / 15)`，em 在使用处代换，与修订前逐值相同）；量具多两段按它量空格与 tab 的自然宽，callout 行的间隙扣的是 callout 字号下的自然宽。
+6. **WebKit 取整**（实现期发现，属性测试与 quote-list-geometry webkit 项目判红后定位）：WebKit 把文本 run 相对行内容边的负偏移截成 −1px（字符 Range 与 `coordsAtPos` 都受影响）。两处让间隙之和略小于负首行缩进：`--lp-ctx<k>` 不在布局单位上（16.7827 vs 间隙和 16.78125），以及后半间隙不在格上时 inline-block 宽度被截短（callout 字号自然宽 3.580078px）。处理：`--lp-ctx<k>` 与 `--lp-ws-indent` 都写 1/64px 量化值；后半间隙向上取整、按实际累计修正下一个字符，末端至多比目标多 1/64px。
+7. **IME**：不新增组合期逻辑。组合期装饰冻结与组合前缀守卫照旧（tasks 1.1 真机读数见 §2.7）。
+8. **性能**：每个可见的非语法空白字符 2 个间隙 widget，加每层引用一个带间隙，只在视口内构建（ADR 0002 §6），与 12-12 同量级。
 
 ## 4. 风险面与验证方式
 
@@ -162,9 +166,9 @@ c 按 CommonMark §2.2 从**行首**的绝对列展开 tab，再减去原点列�
 
 ## 6. 专项合同修订稿（随实现提交）
 
-- `docs/specs/lists.md`：适用范围「容器」一条改为「顶层 / 引用 / callout 内（后者按 `editor-live-preview`「引用与 callout 容器链里的行首空白可见与列带几何」，同一份 X(j) 平移到容器内容左缘）」；L5 第一段「引用 / callout 内的列表续行（容器前缀与其后缩进）」改为「引用 / callout 内的列表行（容器前缀的语法字符：每层 `>` 与分隔符）」；证伪方式「顶层 / 引用内」一维改为引用内同样断言 L1 几何；已知边界 1 删除，改为一句指针，2–8 重新编号（2「列表项里的非段落块」保留，并注明容器里的非段落块同属）。
+- `docs/specs/lists.md`：适用范围「容器」一条改为「顶层 / 引用 / callout 内（后者按 `editor-live-preview`「引用与 callout 容器链里的行首空白可见与列带几何」，同一份 X(j) 平移到容器内容左缘）」；L5 第一段「引用 / callout 内的列表续行（容器前缀与其后缩进）」改为「引用 / callout 内的列表行（容器前缀的语法字符：每层 `>` 与分隔符）」；证伪方式「顶层 / 引用内」一维改为引用内同样断言 L1 几何；已知边界 1 改为一句指针（条目号保留作引用锚，S3 F1 等处引用「已知边界 8」，不重新编号）；2「列表项里的非段落块」注明引用里的同类块同属。
 - `docs/specs/editor-caret.md` C6：「引用 / callout 内列表续行的容器前缀与缩进」改为「引用 / callout 内列表行的容器前缀语法字符（每层 `>` 与分隔符）」。
-- `docs/specs/replace-widget-contracts.md` 与 `tests/unit/replace-widget-registry.test.ts`：`list-continuation-indent` 改述为「引用里列表行的容器前缀语法段」；`quote-indent` 删除。
+- `docs/specs/replace-widget-contracts.md` 与 `tests/unit/replace-widget-registry.test.ts`：新增 `list-quote-prefix`（#1，引用里项内段落行的容器前缀语法段），`list-continuation-indent` 降为 #2 兜底；`quote-indent` 保留，改述为「只剩代码块首行与表格行」。
 - `rg` 清扫旧表述：`src/preview/lists.ts` 第 30–36、210、221、306、1532–1533 行附近注释，`livePreview.ts` 第 1770–1777 行注释（REVIEW.md「设定类现状断言只读了一句话」条）。
 
 ## 7. 裁决点

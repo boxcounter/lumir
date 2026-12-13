@@ -29,7 +29,7 @@ Alex 会看到的不同：标准写法完全不变，包括编辑器按 Enter �
 3. **改写「列表项段落行的行首空白可见与列映射几何」**（MODIFIED）：「不在本 requirement 内」一段把引用内列表行与列表项内引用行改指向新不变量；末条 Scenario 改为新口径。
 4. **语法字符的显露口径不变**（design §2.6）：普通引用行与列表项里的引用行，光标严格进入时显露 `> `；引用里的列表行不显露，隐藏区间收窄为容器前缀的语法字符段，仍是一个原子步。
 5. **按键与输入**：不改 Enter / Backspace / Tab 的任何命令，新可达位置沿用上游结果，由单测钉住（design §2.7 的表）。这些行不是列表内容起点。组合前缀守卫按位置工作，已覆盖这些位置，补测试与真机证据。
-6. **实现手段**（design §3）：容器前缀切分抽成 `containers.ts` 里的单一纯函数，`lists.ts` 与 `livePreview.ts` 都读它；删 `hideQuoteIndent`；列表项里的引用行改为「项缩进可见 + 背景层竖线 + 悬挂缩进」；间隙 widget 沿用 12-12 的 `WhitespaceGap`。专项合同 `docs/specs/lists.md`、`editor-caret.md`、`replace-widget-contracts.md` 随实现提交，修订稿在 design §6。
+6. **实现手段**（design §3，实现期落地口径）：容器前缀切分抽成 `containers.ts` 里的单一纯函数 `containerLineSegments`，列表层（`lists.ts`）按它画列带；`hideQuoteIndent` 只留给容器里代码块首行与表格行；列表项里的引用行保留原行盒几何（竖线不动），项缩进作可见文本补宽到项正文列、引用带用定宽间隙承担、负首行缩进把首屏行拉回容器左缘；间隙 widget 沿用 12-12 的 `WhitespaceGap`。专项合同 `docs/specs/lists.md`、`editor-caret.md`、`replace-widget-contracts.md` 随实现提交，修订稿在 design §6。
 
 ## Non-goals
 
@@ -67,7 +67,7 @@ Alex 会看到的不同：标准写法完全不变，包括编辑器按 Enter �
 
 - 影响的 specs：`editor-live-preview`（ADDED「引用与 callout 容器链里的行首空白可见与列带几何」；MODIFIED「Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）」「列表项段落行的行首空白可见与列映射几何」）。专项合同 `docs/specs/lists.md`、`docs/specs/editor-caret.md` C6、`docs/specs/replace-widget-contracts.md` 随实现提交（design §6）。
 - 有序链：两条 MODIFIED 以在途 change `retire-bare-marker-editing-state` 的 delta 为底稿（它也改这两条 requirement）。该 change 须先归档；本 change 在它合并进 master 后 rebase，复跑归档对账与 validate。
-- 影响的代码：`src/preview/containers.ts`（新增容器前缀切分）、`src/preview/lists.ts`（引用里列表行的隐藏区间与 indent）、`src/preview/livePreview.ts`（删 `hideQuoteIndent`，列表项里的引用行改几何手段）、`src/preview/theme.ts`。不改 `src/enter-indent.ts`、`src/keys.ts`、`src/editor.ts` 命令层、`src/composition-prefix-guard.ts`。
+- 影响的代码：`src/preview/containers.ts`（容器前缀切分、块级公式行的 facet）、`src/preview/lists.ts`（引用里列表行的隐藏区间与 indent、列带装饰、量具加 callout 档）、`src/preview/livePreview.ts`（`hideQuoteIndent` 收窄到块级行）、`src/preview/theme.ts`（`cm-lp-quote-pull`、`--lp-callout-font-size`）；验收套件 `layoutProbe` 新增 `container` 读数。不改 `src/enter-indent.ts`、`src/keys.ts`、`src/editor.ts` 命令层、`src/composition-prefix-guard.ts`。
 - 影响的测试：`quote-list-geometry.spec.ts`（原样绿是回归判据）、`reveal-only-guard` 单测与 spec、`composition-prefix-guard.spec.ts`、`replace-widget-registry.test.ts`、`list-lazy-continuation.test.ts`、`list-content-start.test.ts`；新增单测与属性测试、真机场景。PNG 基线预计不变，以 `--stale-check` 证实。
 - 关联约束：ADR 0003 §3（不改写文档）、ADR 0002 §6（视口增量构建）、ADR 0012、AGENTS.md「基线更新是人肉裁决点」。
 

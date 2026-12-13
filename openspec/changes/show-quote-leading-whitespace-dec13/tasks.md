@@ -9,41 +9,57 @@
 
 ## 1. 探针先行（输入法）
 
-- [ ] 1.1 真机 + 系统拼音（及 Alex 日常输入法），在实现首版上带 `editorWitness` 事务序记录：形态 7（`> - a` / `>   b` 正文起点）、形态 9（`- a` / `  > q` 缩进第 1 列）、形态 5（`> a` / `  q` 正文起点）各做「首字 → 删空 → 起点再退格 → 提交 → 一次撤销」。把记录到的顺序写进 design §2.7，标明哪些是记录到的、哪些是推断（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。若发现组合删空吞掉起点前空白而守卫没挡住，先停下回写 design。
+- [x] 1.1 真机 + 系统拼音，在实现首版上带 `editorWitness` 事务序记录：形态 7（`> - a` / `>   b` 正文起点）、形态 9（`- a` / `  > q` 缩进第 1 列）、形态 5（`> a` / `  q` 正文起点）各做「首字 → 删空 → 提交 → 一次撤销」。把记录到的顺序写进 design §2.7，标明哪些是记录到的、哪些是推断（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）。
+  - 实际步骤（与原文的差异）：每组 4 个人工窗口——键入 shi 不提交 → 逐个退格删到候选窗消失 → 再键入 shi 按空格提交 → ⌘Z 撤销一次；原文的「起点再退格」是显式编辑命令、不是组合路径，改由单测 Q4 钉住，没有放进人工窗口。
+  - 骨架自测：999w（键盘代替人工，窗口 3 秒）`status.txt` = PASS（102.7s），三组光标落点 = 文档位置 5 / 25 / 38（与 fixture 逐一对上）。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/evidence-999w-quote-ws-ime-synth-tmp-20261213-222859/`。
+  - **人工结果**（2026-12-13 22:33–22:38，Alex 操作系统拼音，lead 起跑；临时场景 999v 用后已删、未入库）：`status.txt` = PASS（260.6s），run-manual.sh 退出码 0。证据 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/evidence-999v-quote-ws-ime-manual-tmp-20261213-223336/`（`witness/qws-c{1,2,3}-{start,composing,emptied,commit,undo}.jsonl`）。按 witness 的 `doc` 与事务序逐组终判，三组都满足：
+    - 删空不吞：三组 `emptied` 的 `doc` 与原文逐字节相同。删空的事务全是 `input.type.compose` 逐字回删（c1 `[7,8] [6,7] [5,6]`，c2 `[27,28] [26,27] [25,26]`，c3 `[40,41] [39,40] [38,39]`），没有一笔落到组合起点之前；组合前缀守卫没有出手（WebKit 这次没有连带删组合起点前的空白）。
+    - 提交位置：三组 `commit` 都只在组合起点插入「是」（c1 位置 5 = 项缩进第 1 列，c2 位置 25 = 引用里列表续行正文起点，c3 位置 38 = lazy 行正文起点），其余字节不变。
+    - 一次撤销：三组 `undo` 的 `doc` 与原文逐字节相同（一笔 `undo`，撤销栈深度 +1 → 回落）。
+    - 记录到的真实事务序（三组同形）：组合期每个字母一次 `compositionupdate` + `beforeinput` / `input` `insertCompositionText`，事务 `input.type.compose.start` / `input.type.compose` 逐字符增文；退格删空是逐字回删的 `insertCompositionText`，最后一个字母走 `beforeinput` `deleteCompositionText` → `compositionend`；提交是 `deleteCompositionText`（删整段候选）→ `insertFromComposition`「是」。与 12-12 的 P2 记录（design §3 第 6 条）同形。
 
 ## 2. 合同
 
-- [ ] 2.1 `docs/specs/lists.md` 按 design §6 改：适用范围、L5、证伪方式、已知边界；文件头状态行补本 change。
-- [ ] 2.2 `docs/specs/editor-caret.md` C6 与输入分布表；`docs/specs/replace-widget-contracts.md` 的 `list-continuation-indent` / `quote-indent` 两行。
-- [ ] 2.3 `rg` 清扫旧表述（「容器内的列表续行」「容器前缀与缩进」「缩进随光标显露」），按 design §6 末条逐处改准（REVIEW.md「设定类现状断言只读了一句话」条）。
+- [x] 2.1 `docs/specs/lists.md`：文件头状态行、适用范围「容器」、S2 的 `prefix` 句、L5 第一段、已知边界 1（改为指针，条目号保留作引用锚——S3 F1 等处引用「已知边界 8」，没有重新编号，与 design §6 原稿不同）、已知边界 2 注明引用里的同类块同属（提交 `504a79fa`）。
+- [x] 2.2 `docs/specs/editor-caret.md` C6 与输入分布表；`docs/specs/replace-widget-contracts.md` 新增 `list-quote-prefix` 行、`list-continuation-indent` 降为 #2、`quote-indent` 改述（同一提交；登记表单测 `replace-widget-registry.test.ts` 同步，提交 `e5d095ac`）。
+- [x] 2.3 `rg` 清扫旧表述：`src/preview/lists.ts` 四处注释、`tests/unit/{reveal-only-guard,list-lazy-continuation,list-marker-separator-dec05}.test.ts`、`tests/visual/scenes/reveal-only-guard.spec.ts`。复扫 `rg "容器内的列表续行|容器前缀与缩进|缩进随光标显露"` 只剩 living spec（归档时由本 delta 替换）与本 change 的制品。
 
 ## 3. 实现
 
-- [ ] 3.1 `src/preview/containers.ts`：新增纯函数 `containerLineSegments`（design §3 第 1 条），注释写明与 `containerPrefixLength` 的分工。
-- [ ] 3.2 `src/preview/lists.ts`：引用里的项内段落行返回「容器前缀语法段」隐藏区间 + 内容带 `indent`；`listContentStartAt` 只认项首行内容起点；`build()` 按 X_T 产出间隙与行级悬挂（原点 = 最内层内容左缘）。
-- [ ] 3.3 `src/preview/livePreview.ts`：删 `hideQuoteIndent` / `quotePrefixIndent` 的隐藏用途；含列表项带的引用行与 lazy 行改为可见项缩进 + 间隙 + 背景层竖线 + 悬挂（design §3 第 3、4 条）；单层顶层引用装饰逐字节不变；代码块首行前缀改走 `hideCodeLinePrefix`。
-- [ ] 3.4 `src/preview/theme.ts`：新增行样式；竖线宽 / 内距 / 色值仍只引用既有变量。
-- [ ] 3.5 不改 `src/enter-indent.ts`、`src/keys.ts`、`src/editor.ts` 命令层、`src/composition-prefix-guard.ts`。
+- [x] 3.1 `src/preview/containers.ts`：`containerLineSegments`（逐段切分 + 引用带落点 + lazy 层）与 facet `containerBlockLine`。列表项吃多少列由调用方传 `bodyColumn`（`lists.ts` 的 `itemBandColumn`），containers.ts 不反向依赖 lists.ts（与 design 原稿「k 在 containers.ts 里算」不同，理由见 design §3 第 1 条）。
+- [x] 3.2 `src/preview/lists.ts`：引用里的项内段落行返回 `prefix` + `indent` + `indentColumns`，`hidden` 为 null；`listHiddenRangeAt` 认 `prefix`；`itemBodyColumn` 修同行多 marker（design §3 第 1 条的实现期发现）；列带装饰 `containerBandDecorations`；量具加 callout 档；`--lp-ctx<k>` / `--lp-ws-indent` 量化、后半间隙向上取整（design §3 第 6 条）。
+- [x] 3.3 `src/preview/livePreview.ts`：`hideQuoteIndent` 只留给容器里代码块首行与 GFM 表格行（与原稿「删掉」不同：两类块级行仍归合同 (j)，删掉会改动块级口径，超出本 change）；提供 `containerBlockLine`（读 `mathBlockDecorations`）。列表项里的引用行没有改成背景层竖线：行盒几何（margin / border / 内距）原样保留，改用负首行缩进把首屏行拉回容器左缘，竖线因此逐值不动（比原稿少动一层绘制，风险面 1 更小）。
+- [x] 3.4 `src/preview/theme.ts`：`cm-lp-quote-pull` 两条规则、`--lp-callout-font-size`（callout 行字号改读它，值不变）。
+- [x] 3.5 不改 `src/enter-indent.ts`、`src/keys.ts`、`src/editor.ts` 命令层、`src/composition-prefix-guard.ts`（`git diff 361de5ad -- <这四个文件>` 为空）。另改了 `vite.config.ts` 的验收中间件：只在验收实例里把 `layoutProbe` 的 `container` 参数转发给探针（不进生产构建）。
 
 ## 4. 测试与反向必红
 
-- [ ] 4.1 单测 `tests/unit/quote-leading-whitespace-dec13.test.ts`：design §5 第 1 条的分布与五类断言；独立模型算期望。
-- [ ] 4.2 改 `tests/unit/reveal-only-guard.test.ts`、`list-lazy-continuation.test.ts`、`list-content-start.test.ts`、`replace-widget-registry.test.ts` 里「引用内续行隐藏容器前缀与缩进」的期望。
-- [ ] 4.3 新 chromium + webkit-realua 属性测试 `tests/visual/scenes/quote-leading-whitespace-dec13.spec.ts`（design §5 第 2 条），并加入 `playwright.config.ts` 的 webkit testMatch。
-- [ ] 4.4 `tests/visual/scenes/composition-prefix-guard.spec.ts` 补形态 7、9、10 的组合删空用例。
-- [ ] 4.5 `quote-list-geometry.spec.ts`、`render-quote-list.spec.ts`、`callout.spec.ts`、`list-semantics-dec05.spec.ts` 原样绿；「列表项内引用的缩进随光标显露」对应用例按新 Scenario 改写。
-- [ ] 4.6 反向必红：design §5 第 3 条逐条，变异走 `scripts/visual/mutation-check.sh`，两次读数进证据。
+- [x] 4.1 新单测 `tests/unit/quote-leading-whitespace-dec13.test.ts`（5 条：Q1–Q3 分布级 + 两条 k 口径 + Q4 命令表 + 模型反例自检）；分布自检阈值（被测形态 ≥ 150、带列表项缩进 ≥ 30、引用里的项内段落行 ≥ 20）在断言里。全量单测 `tests 2833 / pass 2833 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/unit-r2.log`）。
+- [x] 4.2 改 `list-lazy-continuation.test.ts`（HIDDEN_CASES 删引用内续行一格；原子步只在 `> ` 内）、`list-leading-whitespace-dec12.test.ts`（引用内同形行改断言 `prefix` / `indent` / `indentColumns`）、`replace-widget-registry.test.ts`、`reveal-only-guard.test.ts`（删掉放行「容器前缀 + 缩进终点」的分支，断言更严）。
+- [x] 4.3 新属性测试 `tests/visual/scenes/quote-leading-whitespace-dec13.spec.ts`（W1–W5 × 1280 / 640、W4 光标进出），已加入 webkit-realua：两引擎 `6 passed`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/visual-new-r2.log`）。
+- [x] 4.4 `composition-prefix-guard.spec.ts` 补 3 格（引用里的列表续行、列表项里的引用行、引用 lazy 行），oracle 改为两侧剥 `>` 段再比：`23 passed / 1 skipped`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/visual-guard-r2.log`）。
+- [x] 4.5 回归：quote-list-geometry + list-leading-whitespace-dec12 两引擎 `63 passed / 1 skipped`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/visual-subset-r2.log`）；reveal-only-guard / list-semantics-dec05 / markdown-editing-stability / editing-oracle / callout / render-quote-list 通过（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/visual-subset-r3.log`）；首轮 `visual-subset-r1.log` 的 17 条红全部归因并处理（编码旧口径的断言改写、WebKit 取整、同行多 marker 的 k）。「列表项内引用的缩进随光标显露」用例改为「始终可见，只显露 `>`」。
+- [x] 4.6 反向必红（`scripts/visual/mutation-check.sh`，读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/mutations/`，恢复后主包哈希回到 `main-C8WCByGa.js`，未恢复文件 0）：
+  - m1 恢复 `hideQuoteIndent` 全量隐藏 → 新属性测试 W1–W5 `2 failed`；
+  - m2 引用内续行退回旧隐藏区间 → 单测 Q1–Q3 红 + W1–W5 `2 failed`（首次变异写法让 tsc 失败、构建中止，读数作废后用 `m2-old-hidden-r2` 重做）；
+  - m3 k 不减容器前缀列 → 单测 Q2 红 + W1–W5 `2 failed`；
+  - m4 去掉 `cm-lp-quote-pull` → W1–W5 `2 failed`；
+  - m5 负首行缩进置 0 → W1–W5 `2 failed`；
+  - m6 这些行仍给 `hidden`（内容起点闸门）→ 单测 Q1–Q3 红；
+  - m7 后半间隙不取整 → quote-list-geometry G1–G4（webkit-realua）`1 failed`；
+  - m8 `--lp-ctx` 不量化 → 同上 `1 failed`（首次 perl 写法未生效、脚本中止，`m8-ctx-unquantized-r2` 重做）。
+  - 没做：O1（竖线跟随本行空白）的变异。实现里没有可单点回退成 O1 的分支，W3 的竖线判据在 m4 / m5 下已判红。
 
 ## 5. 真机
 
-- [ ] 5.1 新增真机场景（编号实现期核对不撞号）+ 合成 fixture（形态 5–11、软折行长行、中文正文），读 `layoutProbe` 元素矩形、⌃F / ⌃B 逐格、⌃D 后落盘字节、⌘Z 复原。
-- [ ] 5.2 回扫既有场景：`120-list-lazy-continuation-indent`、12-12 的 `120w`、`271-ime-list-composition-wkwebview`、`261-native-widget-deletion`，以及所有 `editor: has/not` 断言覆盖引用行 AX 文本的场景，按「AX 文本含行首空白」改准。
+- [x] 5.1 新场景 `120q-quote-leading-whitespace-dec13` + fixture `quote-leading-whitespace.md`；`layoutProbe` 新增只读的 `container` 读数（`scripts/acceptance/driver/layout-probe-driver.mjs`、`lib/layout-probe.mjs` 校验 + 单测）。首跑 FAIL 是测试 oracle 缺陷（vite 中间件没转发 `container`、正则多写 `/m`），修后 PASS 16.8s：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance/120q-quote-leading-whitespace-dec13/status.txt`。反向：把 m1 + m2 + m4 一起装回去跑同一场景 FAIL（17 条判红，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance-120q-reverse-red-evidence/`），恢复后复跑 PASS。
+- [x] 5.2 回扫 9 个既有场景全 PASS：120、120w、06、36、43、894、261、271、272（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/acceptance/<id>/status.txt`）。引用相关的 `editor: has/not` 断言没有落在本 change 改动的行形态上，没有需要改准的期望。
 
 ## 6. 验证
 
-- [ ] 6.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过；`bash scripts/docs-check.sh` 通过。
-- [ ] 6.2 `scripts/gate.sh quick` 与 `scripts/gate.sh visual`（动了 `src/preview/**`）全绿，照抄 `GATE RESULT` 行与退出码。
-- [ ] 6.3 含引用的 PNG 基线 spec 逐个跑 `scripts/visual/run.sh --stale-check`；任何差异不 `--update`，截图交 Alex 过目。
-- [ ] 6.4 新增 / 修改的断言逐条做反向必红实测，两次读数记进证据。
-- [ ] 6.5 节点 2 记录按 `proposal.md` 五态表填写；失败项按四类归因。
-- [ ] 6.6 实现 PR 在 `docs/backlog.md` 归档跟踪队列落一条本 change 的条目。
+- [x] 6.1 `validate --all --strict` 与 docs-check 通过（随 6.2 的 quick 一起跑：`GATE PASS docs-check`、`GATE PASS openspec-validate`）。
+- [ ] 6.2 门禁：`scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/gate-quick-r1.log`）。整档 visual 按 Alex 2026-12-13 的口径只在最终合并 tip 上跑一次，待 0.2 之后执行。
+- [x] 6.3 含引用的 PNG 基线零容差比对（callout / render-quote-list / markdown-combo / block-boundary-geometry）：5 张过期（block-boundary 四张 + markdown-combo lightbox），在 base `361de5ad` 上同一命令得到逐张相同的 5 张（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/stale-check-r1.log` vs `stale-check-base.log`），属既有漂移，与本 change 无关；callout / render-quote-list 零差异；未 `--update`。
+- [x] 6.4 新增 / 修改断言的反向必红见 4.6 与 5.1。
+- [ ] 6.5 节点 2 记录按 `proposal.md` 五态表填写（归档前执行）。
+- [x] 6.6 `docs/backlog.md` 归档跟踪队列落一条本 change 的条目。
