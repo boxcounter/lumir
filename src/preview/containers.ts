@@ -103,34 +103,6 @@ export function containerPrefixLength(doc: Text, line: Line, chain: ContainerCha
  *  show-quote-leading-whitespace-dec13）。提供方是 livePreview（读它的块级公式 StateField），消费方只读不写。 */
 export const containerBlockLine = Facet.define<(state: EditorState, pos: number) => boolean>();
 
-/** 一行的容器前缀里，第 n 层引用标记（及其分隔符）之后的列（制表位展开）：逐层跳过空白与 `>`，
- *  `>` 后的空格是分隔符；`>` 后紧跟 tab 时分隔符是该 tab 的第一列（CommonMark §5.1 的 tab 例子），
- *  返回值落在 tab 内部。不足 n 层（遇到非 `>`）时停在那里。给列表项 marker 行求「项所在容器的内容
- *  起点列」用（change show-quote-leading-whitespace-dec13）：marker 行不可能是 lazy 行，n 层 `>` 都在。 */
-export function quoteContentColumn(text: string, n: number): number {
-  let pos = 0;
-  let col = 0;
-  let origin = 0;
-  for (let k = 0; k < n; k++) {
-    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) {
-      col += text[pos] === "\t" ? 4 - (col % 4) : 1;
-      pos++;
-    }
-    if (text[pos] !== ">") return origin;
-    pos++;
-    col++;
-    origin = col;
-    if (text[pos] === " ") {
-      pos++;
-      col++;
-      origin = col;
-    } else if (text[pos] === "\t") {
-      origin = col + 1;
-    }
-  }
-  return origin;
-}
-
 /** 容器链行的一段行首源码（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
  *  「引用与 callout 容器链里的行首空白可见与列带几何」）。列一律是从行首起的绝对列（tab 按 4 列制表位展开）。
  *  - `item`：第 `layer` 层引用之前、被该层外侧列表项吃掉的行首空白（非语法字符，按该项的 X(j) 画在列表项带里）；

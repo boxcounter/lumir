@@ -726,7 +726,18 @@ const lineText = (page: Page, needle: string) =>
     return el.textContent ?? "";
   }, needle);
 
-test("列表项内引用的 > 前缩进：光标 / 选区驻留时显露、离开后隐藏，缩进里键入的字节与无隐藏时相同", async ({ page }) => {
+/** 本行行首两个项缩进空白之后那个间隙（= 列表项带右缘）与本行正文首字符的 x：缩进常驻可见后，光标进出只允许
+ *  `>` 与分隔符显露，这两个 x 中前者 MUST NOT 变（change show-quote-leading-whitespace-dec13）。 */
+const bandEdge = (page: Page, needle: string) =>
+  page.evaluate((needle) => {
+    const el = [...document.querySelectorAll<HTMLElement>(".cm-content .cm-line")].find((line) => (line.textContent ?? "").includes(needle));
+    if (!el) throw new Error(`读不到 ${needle}`);
+    const gaps = [...el.querySelectorAll<HTMLElement>(".cm-lp-ws-gap")].filter((g) => g.dataset.col === "2" && g.classList.contains("cm-lp-ws-gap-trail"));
+    if (gaps.length === 0) throw new Error(`${needle}：缺列表项带的间隙（项缩进不可见）`);
+    return gaps[0].getBoundingClientRect().right;
+  }, needle);
+
+test("列表项内引用的 > 前缩进：始终可见，光标 / 选区驻留时只显露 `>`，缩进里键入的字节与源码位置一致", async ({ page }) => {
   await stubTauri(page, {
     entries: [{ path: "reveal.md", kind: "file", size: REVEAL_DOC.length, mtime_ms: 0 }],
     files: { "reveal.md": REVEAL_DOC },
@@ -739,24 +750,26 @@ test("列表项内引用的 > 前缩进：光标 / 选区驻留时显露、离�
   const lineFrom = (n: number) => REVEAL_DOC.split("\n").slice(0, n - 1).reduce((sum, l) => sum + l.length + 1, 0);
   const tail = REVEAL_DOC.indexOf("Tail paragraph");
 
-  // 光标在别处：缩进与 `>` 都不在行内文本里。
+  // 光标在别处：缩进可见（行内文本以两个空格开头），`>` 与分隔空格隐藏。
   await select(page, tail);
-  expect(await lineText(page, "rq quote"), "离开时缩进与 > 隐藏").toMatch(/^rq quote/);
-  expect(await lineText(page, "nq nested"), "嵌套引用行离开时同样隐藏").toMatch(/^nq nested/);
+  expect(await lineText(page, "rq quote"), "离开时缩进可见、> 隐藏").toMatch(/^ {2}rq quote/);
+  expect(await lineText(page, "nq nested"), "嵌套引用行离开时同样只藏 >").toMatch(/^ {2}nq nested/);
+  const away = await bandEdge(page, "rq quote");
 
-  // 光标落在行中部：整条前缀（缩进 + `>` + 分隔空格）显露。
+  // 光标落在行中部：显露 `>` 与分隔空格；缩进的列边界不动。
   await select(page, lineFrom(2) + 10);
-  expect(await lineText(page, "rq quote"), "驻留时显露缩进与 >").toMatch(/^ {2}> rq quote/);
+  expect(await lineText(page, "rq quote"), "驻留时显露 >").toMatch(/^ {2}> rq quote/);
+  expect(Math.abs((await bandEdge(page, "rq quote")) - away), "驻留时缩进的列边界与离开时相同").toBeLessThanOrEqual(0.5);
   await select(page, lineFrom(3) + 12);
   expect(await lineText(page, "nq nested"), "嵌套引用行驻留时显露").toMatch(/^ {2}> > nq nested/);
 
-  // 选区跨过该行（不只是空光标）：同样显露；离开后恢复隐藏。
+  // 选区跨过该行（不只是空光标）：同样显露；离开后恢复。
   await select(page, lineFrom(2) + 3, lineFrom(3) + 3);
   expect(await lineText(page, "rq quote")).toMatch(/^ {2}> rq quote/);
   await select(page, tail);
-  expect(await lineText(page, "rq quote")).toMatch(/^rq quote/);
+  expect(await lineText(page, "rq quote")).toMatch(/^ {2}rq quote/);
 
-  // 在缩进内部键入：字节与「不隐藏缩进」时的插入结果相同（插入点就是源码里的第 1 列）。
+  // 在缩进内部键入：字节落在源码第 1 列。
   await select(page, lineFrom(2) + 1);
   await page.keyboard.type("Z");
   const at = lineFrom(2) + 1;
