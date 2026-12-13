@@ -29,6 +29,10 @@
 //      （findings 的 847 字符段现场就落在第一档：delta 漏抄、但归档提交里已恢复）。同时核对 delta
 //      自身的段落是否完整落进了归档后的 living spec（CLI 少并 / 并错即报红）。
 //
+// RENAMED 桥接（2026-12-14，change rename-historical-scenarios-dec14）：给 requirement 的场景换名时，MODIFIED 与
+// 「同名 REMOVED + ADDED」都过不了 1.12 的 validate，只能 RENAMED（腾名）→ REMOVED（临时名）→ ADDED（原名）。
+// 本脚本把「ADDED 恰为本 delta 某条 RENAMED 的 FROM 名」当整块替换，与 MODIFIED 同一判据对账。
+//
 // 已知边界（诚实标注，不当判据用）：删增段落在**同一 gap 里数目相等**时按位置配对判「改写」，故
 // 「删一段、同位置增一段无关内容」会被当作改写放行；这类改动在 PR diff 里是可见的，不属本脚本守的
 // 静默丢失面。
@@ -223,23 +227,83 @@ export function silentDrops(livingParagraphs, deltaParagraphs) {
   return { silent, rewrites };
 }
 
+// 解析 delta 里的 RENAMED 对：`- FROM: \`### Requirement: X\`` 紧接 `- TO: \`### Requirement: Y\``。
+// 只在 RENAMED 段内认（其它段落里碰巧写了 FROM / TO 的文字不算）。
+export function parseRenames(deltaText) {
+  const pairs = [];
+  let inRenamed = false;
+  let from = null;
+  for (const line of deltaText.split('\n')) {
+    const sec = /^##\s+(.+?)\s*$/.exec(line);
+    if (sec) {
+      const kind = DELTA_SECTIONS.exec(sec[1]);
+      inRenamed = !!kind && kind[1].toUpperCase() === 'RENAMED';
+      from = null;
+      continue;
+    }
+    if (!inRenamed) continue;
+    const f = /^\s*-\s*FROM:\s*`###\s*Requirement:\s*(.+?)`\s*$/.exec(line);
+    if (f) {
+      from = f[1].trim();
+      continue;
+    }
+    const t = /^\s*-\s*TO:\s*`###\s*Requirement:\s*(.+?)`\s*$/.exec(line);
+    if (t && from !== null) {
+      pairs.push({ from, to: t[1].trim() });
+      from = null;
+    }
+  }
+  return pairs;
+}
+
+// 同名 requirement 整块替换的对账：living 的每个段落在 delta 块里必须有同字或改写的替代，
+// 否则算静默删除（除非声明认领）。MODIFIED 与「RENAMED 腾名 + ADDED 原名」两种写法共用。
+function compareReplacement(block, living, snippets, acc) {
+  acc.checked++;
+  const livingParas = paragraphs(living.lines);
+  const deltaParas = paragraphs(block.lines);
+  acc.compared += livingParas.length;
+  const { silent, rewrites: rw } = silentDrops(livingParas, deltaParas);
+  acc.rewrites.push(...rw.map((r) => ({ name: block.name, ...r })));
+  for (const para of silent) {
+    if (isDeclared(para, snippets)) {
+      acc.declaredDrops.push({ name: block.name, paragraph: normalize(para) });
+      continue;
+    }
+    acc.problems.push({ kind: 'silent-drop', name: block.name, paragraph: normalize(para) });
+  }
+}
+
 export function checkDelta(deltaText, livingText) {
   const livingByName = new Map(parseSpec(livingText).map((b) => [b.name, b]));
   const snippets = declaredSnippets(deltaText);
-  const problems = [];
-  const rewrites = [];
-  const declaredDrops = [];
-  let checked = 0;
-  let compared = 0;
+  const acc = { problems: [], rewrites: [], declaredDrops: [], checked: 0, compared: 0 };
+  const { problems } = acc;
+  // OpenSpec 1.12 的 validate 拒绝「MODIFIED 少场景」与「同名既 REMOVED 又 ADDED」，要给 requirement 的场景换名只能
+  // 走 RENAMED（腾名到临时名）→ REMOVED（临时名）→ ADDED（原名）。归档按 RENAMED → REMOVED → MODIFIED → ADDED 应用，
+  // 所以：被 RENAMED 腾出的 FROM 名可以被 ADDED 重新加入（此时按整块替换对账，与 MODIFIED 同一判据）；
+  // REMOVED 可以指向本 delta 的 RENAMED TO 名（临时名只在 delta 里存在）。其余情形照旧报红。
+  const renames = parseRenames(deltaText);
+  const vacated = new Set(renames.map((r) => r.from));
+  const renamedTo = new Set(renames.map((r) => r.to));
+  for (const r of renames) {
+    if (!livingByName.has(r.from)) {
+      problems.push({ kind: 'renamed-missing', name: r.from, text: 'RENAMED 的 FROM 不在 living spec 里' });
+    }
+  }
   for (const block of parseSpec(deltaText)) {
     if (block.section === 'ADDED') {
       if (livingByName.has(block.name)) {
-        problems.push({ kind: 'added-exists', name: block.name, text: 'ADDED requirement 与 living spec 同名（归档会静默覆盖整条既有 requirement）' });
+        if (vacated.has(block.name)) {
+          compareReplacement(block, livingByName.get(block.name), snippets, acc);
+        } else {
+          problems.push({ kind: 'added-exists', name: block.name, text: 'ADDED requirement 与 living spec 同名（归档会静默覆盖整条既有 requirement）' });
+        }
       }
       continue;
     }
     if (block.section === 'REMOVED') {
-      if (!livingByName.has(block.name)) {
+      if (!livingByName.has(block.name) && !renamedTo.has(block.name)) {
         problems.push({ kind: 'removed-missing', name: block.name, text: 'REMOVED 指向的 requirement 不在 living spec 里（归档时是空操作）' });
       }
       continue;
@@ -250,21 +314,9 @@ export function checkDelta(deltaText, livingText) {
       problems.push({ kind: 'modified-missing', name: block.name, text: 'MODIFIED 指向的 requirement 不在 living spec 里' });
       continue;
     }
-    checked++;
-    const livingParas = paragraphs(living.lines);
-    const deltaParas = paragraphs(block.lines);
-    compared += livingParas.length;
-    const { silent, rewrites: rw } = silentDrops(livingParas, deltaParas);
-    rewrites.push(...rw.map((r) => ({ name: block.name, ...r })));
-    for (const para of silent) {
-      if (isDeclared(para, snippets)) {
-        declaredDrops.push({ name: block.name, paragraph: normalize(para) });
-        continue;
-      }
-      problems.push({ kind: 'silent-drop', name: block.name, paragraph: normalize(para) });
-    }
+    compareReplacement(block, living, snippets, acc);
   }
-  return { problems, rewrites, declaredDrops, checked, compared };
+  return acc;
 }
 
 // delta 的每个 requirement 块（MODIFIED / ADDED）都应逐段落进归档后的 living spec。
