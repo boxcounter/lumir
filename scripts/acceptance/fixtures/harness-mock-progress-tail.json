@@ -58,7 +58,7 @@
         {
           "id": "call_pt_stop_read",
           "name": "vault_read",
-          "arguments": "{\"path\":\"harness-note.md\"}"
+          "arguments": "{\"path\":\"foo.md\"}"
         }
       ]
     },
