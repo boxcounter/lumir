@@ -19,6 +19,7 @@ ADR 只有一个评审节点：**`proposed` → `accepted`**。
 - 起草新 ADR：复制 `docs/adr/README.md` 的模板骨架，编号取当前最大编号 +1，文件名 `NNNN-kebab-case-title.md`，初始状态 `proposed`。
 - 同 PR 内必须更新 `docs/adr/README.md` 索引表（新增行或更新状态列），CI 会校验索引与文件的一致性。
 - 变更既有决策：不修改已 accepted 的 ADR 正文，新增一份 supersede 它的 ADR，并把旧 ADR 状态改为 `superseded by ADR-NNNN`。
+- accepted 后勘误（2026-12-13 Alex 裁决补入）：Decision 不变、只更正 Context / Consequences 等处的事实性错误或措辞，或按 Alex 已批准的裁决改准相关表述时，可以直接改正文，不另立 supersede ADR。条件：(1) 勘误内容经 Alex 批准（可以是批准某个提案时其中写明的勘误）；(2) 头字段加一行 `- 修订: YYYY-MM-DD（改了什么、依据哪次裁决）`，多次修订按日期追加在同一行；(3) 裁决记录处追加批准原话。凡改动 Decision 条目本身的，仍走 supersede。先例：ADR 0011（2026-12-12、2026-12-13 两次修订）、ADR 0012（2026-12-13 按选项 P 更正 Consequences）。
 - 状态字段合法值：`proposed` / `accepted` / `deprecated` / `deferred` / `superseded by ADR-NNNN`（CI 硬校验；`deferred` 的语义与注解格式见下节）。
 
 ## `deferred`（搁置）的语义与注解格式

@@ -8,6 +8,8 @@
 - 资产：[手册](files/manual.pdf)
 - 锚点：[去小节](#小节)
 - 图片：![[sample.svg]]
+- 徽章：[![徽章](assets/sample.svg)](https://example.invalid/census/badge)
+- 混合：[外链图文 ![混合图](assets/sample.svg)](https://example.invalid/census/mixed)
 
 ## 小节
 

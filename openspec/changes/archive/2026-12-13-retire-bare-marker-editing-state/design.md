@@ -1,6 +1,6 @@
 # Design: retire-bare-marker-editing-state
 
-上位依据：[ADR 0012](../../../docs/adr/0012-editing-reveal-only.md)（Alex 2026-12-13「我批准。」）。本文只写落地口径；「为什么不预演」见 ADR，不复述。
+上位依据：[ADR 0012](../../../../docs/adr/0012-editing-reveal-only.md)（Alex 2026-12-13「我批准。」）。本文只写落地口径；「为什么不预演」见 ADR，不复述。
 
 ## 1. 现状：唯一的预演点与它的消费者
 
@@ -43,7 +43,7 @@
 - **F2（结果）**，由 F1 与现有分派链推出：
   - Enter：列表项外的段落按 `enterMarkdownNewline` 平换行（新行不带缩进、光标右侧空白并入删除区间、光标左侧空白保留）；列表项里的段落与引用里的段落由上游续行命令续写容器前缀（列表项续写项内容列缩进、引用续写 `> `），并删去光标左侧的行尾空白——与该容器里任何一行普通文字按 Enter 相同。
   - Backspace：光标紧跟容器标记（引用 `> `、项内缩进）时按上游 `deleteMarkupBackward` 删一级标记；其余位置删光标前一个字素。marker 形文本里的空格、`.`、数字都是普通字符，一次删一个。
-- **F3（不补字节）**：MUST NOT 为了让结构成立而插入用户没敲的字节（如段落下敲 `1. ` 时自动插空行），也 MUST NOT 按 marker 形态猜测「用户想退出列表」而一次删掉 marker（ADR 0012 第 8 条与 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md) 第 8 条）。
+- **F3（不补字节）**：MUST NOT 为了让结构成立而插入用户没敲的字节（如段落下敲 `1. ` 时自动插空行），也 MUST NOT 按 marker 形态猜测「用户想退出列表」而一次删掉 marker（ADR 0012 第 8 条与 [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md) 第 8 条）。
 
 ### 3.2 逐形态期望终态（`|` 为光标；实测：关掉裸行分派后跑生产 `enterWithAutoIndent` 与「`deleteMarkupBackward` → 单字符删除」，2026-12-13）
 
@@ -100,6 +100,10 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 - **现场**：真机 999r P2（Alex，系统拼音）——`- a` 下的 `  1. ` 行尾组合 pingguo 后逐个退格删空，只按了一次退格删最后的 p，`1. ` 一起没了（`  1. ` → `  `）。witness 事务序：`beforeinput deleteCompositionText` → 回读 tx 删 p → `input` → 回读 tx 删 `[16,19]`（`1. `）→ `compositionend` → 尾随 `keydown Backspace keyCode 229`（无文档变更）。两条删除都是组合期内 CM 的 DOM 回读（`input.type.compose`），不是任何按键命令。
 - **对照**（999t，同一构建）：`- a` 下的 `  ab ` 删空后逐字节不变；`  1. ` 被吞。WebKit 只吞 marker 形可编辑文本。撤销编辑态之前这类行光标驻留时 `1. ` 是不可编辑的 marker widget，吞不到——本 change 暴露的回归，并入修复（编排方 2026-12-13 定 B：状态层修，不动渲染）。
 - **修法**：`src/composition-prefix-guard.ts`，compositionstart 记组合起点；组合期（到 compositionend 之后同一任务）任何把删除延伸到起点之前的纯删除，由 transaction filter 收窄到起点之后；带插入的变更不改写；`compositionStarted` 为假时兜底清空起点。chromium 探针证实 CM 的回读脏标记会把 DOM 重绘回 state（state 行与 DOM 行逐字相同），无需额外恢复事务。
+- **已知边界（未验证，评审 r1 P3-4 登记）**：
+  - 输入法**重转换**（如日文「再変換」）若把「删除组合前文字」与「插入 marked text」拆成两次回读，删除那次会被收窄，文字会重复（推断，未在真机或 chromium 复现）。同一 change 里既删到起点之前又带插入时不改写（`mixed`），只覆盖了合在一次回读里的情形。
+  - WebKit 原生下 CM `findDiff` 的删除位置归因（`lastKey` 为 229 时 preferredPos 取 `sel.from`）未验证：chromium CDP 下六种「起点前文字与组合文字重叠」形态守卫开 / 关逐项相同（评审 r1 探针），WebKit 原生只验了 999t 的两种形态。
+  - 改写只保留 changes、主选区、effects、`scrollIntoView`、`userEvent`（前提写在 `clampCompositionPrefix` 注释里）。
 - **证伪**：单元 `tests/unit/composition-prefix-guard.test.ts`（14 种行形态 × 3 种组合文本 × 被吞 1..行内可编辑字符数 × 一条 / 两条回读，按真机事务序重放）；chromium + WebKit `tests/visual/scenes/composition-prefix-guard.spec.ts`（8 种形态 × 真回读 + 之后普通键入）。反向必红：让 `clampCompositionPrefix` 恒不改写（`mutation-check.sh` 主包 DUjEy84V → BZaw8PJO → DUjEy84V）⇒ 单元 3 条红、chromium 8/8 红。原生终判：修复后请 Alex 重跑 999t。
 
 ## 5. 守门测试（ADR 0012 第 7 条）
@@ -112,6 +116,7 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 - **G1 显示不越过树**：`listLineRender` 返回的 marker（项首行判定）只出现在模型判为 `ListItem` 首行的行；`hidden` 区间落在该项的「行首缩进 + `ListMark` + 任务框 + 尾随空白」或引用续行的容器前缀内。
 - **G2 结构与光标无关**：同一行在全部选区下的 `info`（item / first）相同；随选区变化的只有「真列表无空格空项的活动呈现」这一项显露。
+- **F1-D（F1 对照的区分度，原 I1）**：真列表项首行上行尾 Enter 与字母对照必不同、非结构行必相同；撤销前它叫 I1「渲染与命令同判」，撤销后裸行分派不复存在，实际检验的是 F1 的区分度。
 - **G3 按键同判**：`listContentStartAt` 与 `listHiddenRangeAt` 只在 G1 允许的区间命中；非结构行上 Enter / Backspace 满足 F1（与字母对照逐字节同形；§3.3 的格只断言新行仍在同一项段落）。
 - 反向必红：把裸 marker 编辑态装回去（恢复 `listLineRender` 的裸行分支与两个裸行命令），G1、G2、G3 MUST 各自变红。
 
@@ -119,10 +124,10 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 Node 层不能 import `src/preview/livePreview.ts`（参数属性，见 `src/enter-indent.ts` 文件头），标题 / 强调 / 链接 / 表格 / wikilink / 公式的装饰只能在真 EditorView 上读。输入分布取 ADR 0012 第 7 条：列表各形态 × 前一行；`**` / `*` / `~~` / `` ` `` 闭合与未闭合；`#` 后有无空格；围栏闭合与未闭合；表格有无分隔行；`[a](b)` / `[a](` / `[a]`；`[[a` / `[[a]]`；`$a` / `$a$`；每个文档对目标行的每个字符边界与「不在该行」各放一次光标。读法：
 
-- 从 `.cm-content` 的 `cmTile.root.view` 取 view（既有场景同口径），遍历 `EditorView.decorations` facet 的全部装饰集，记录每个 replace / widget 装饰的区间与 widget 类，以及每行的结构行类（`cm-lp-list-line`、标题、引用、代码块、表格包装）。
+- 从 `.cm-content` 的 `cmTile.root.view` 取 view（既有场景同口径），逐个 `.cm-line` 用 `view.posAtDOM` 把每个可见可编辑文本字符映射回源码位置，得到「被隐藏的源码字符」；同时记每行的结构行类（`cm-lp-list-line`、标题、引用、代码块、表格包装）、列表 marker widget 数与加粗字形。（实现期改为读 DOM，没有遍历 `EditorView.decorations` facet：DOM 读法同时覆盖 replace 装饰与 widget，且不依赖装饰集的内部结构。）
 - **断言一**：每个结构行类与每个 marker / 表格 / 分隔线 widget 都能在模型树里指名对应节点（`ListItem` 首行、`ATXHeading`、`Blockquote`、`FencedCode` / `CodeBlock`、`Table`、`HorizontalRule`）或树外识别区间（wikilink、公式、callout、frontmatter 的生产识别函数输出由场景另读，不在模型里重写）；每个隐藏区间落在对应节点的语法字符内（`ListMark` 段、`HeaderMark`、`EmphasisMark`、`CodeMark`、`LinkMark` / `URL`、`QuoteMark`）。
 - **断言二**：同一文档在不同选区下的「结构行类 + 结构 widget」集合相同；随选区变化的只有 `docs/specs/replace-widget-contracts.md` 登记为显露的项（源码显露 / 并显）。
-- 断言三（按键同判）由 5.1 承担；本层另抽 Enter / Backspace 代表格经真键盘复核一次文档终态。
+- 断言三（按键同判）：全分布由 5.1 承担；本层另有「守门 F1（真键盘）」一格——7 种非结构行（已知边界 8 之外）× 行尾 / 内容起点 × Enter / Backspace，走真 keymap 分派链，与字母对照逐字节相同。单元层的 Backspace 链是手工拼的上游命令，keymap 里若重新加回按 marker 分派的条目，只有这一格拦得住（反向必红见 tasks 3.5）。
 - 反向必红走 `scripts/visual/mutation-check.sh`：恢复裸 marker 编辑态 ⇒ 断言一、二红；另造一处「未闭合 `**` 也加粗」的变异 ⇒ 断言一红。
 
 守门两层进 `scripts/gate.sh quick`（单元）与 visual 档（chromium），不另开开关。

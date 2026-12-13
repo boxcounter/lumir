@@ -92,6 +92,30 @@ test("widget 相等性：同一目标的两条引用原文不同时不得互认"
   assert.equal(standard.eq(new ImageWidget("assets/b.svg", load, "![alt](assets/a.svg)")), false);
 });
 
+test("widget 相等性：外层链接的尾标参与（change fix-linked-image-arrow-wrap-dec13）", () => {
+  const load = () => Promise.resolve("data:image/svg+xml;base64,");
+  const ref = "![徽章](assets/a.svg)";
+  const plain = new ImageWidget("assets/a.svg", load, ref);
+  const OUT = { mark: "\u2197\uFE0E", active: true };
+  const linked = new ImageWidget("assets/a.svg", load, ref, undefined, undefined, OUT);
+  // 渲染态带尾标、显露态不带：两态不互认，CM 才会调 updateDOM 原地增删尾标（同一个 <img>，不重读）。
+  assert.equal(linked.eq(plain), false);
+  assert.equal(plain.eq(linked), false);
+  assert.equal(linked.eq(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, { mark: "\u2197\uFE0E", active: true })), true);
+  assert.equal(linked.eq(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, { mark: "\u2192", active: true })), false, "外链与应用内链接的尾标不同");
+  // 可激活与否决定图片的光标（手形 / 放大），两态不得互认，否则基准出现 / 消失时光标不跟着变。
+  assert.equal(linked.eq(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, { mark: "\u2197\uFE0E", active: false })), false, "可激活与不可激活不互认");
+  assert.equal(linked.link?.mark, "\u2197\uFE0E");
+  assert.equal(plain.link, undefined);
+  // 混合内容链接里的图片：不画尾标、只带可激活与否；与「画尾标」的同一张图不互认（尾标与让宽只属于后者）。
+  const inMixed = new ImageWidget("assets/a.svg", load, ref, undefined, undefined, { mark: null, active: true });
+  assert.equal(inMixed.eq(linked), false);
+  assert.equal(inMixed.eq(plain), false, "可激活链接里的图片与不在链接里的图片不互认（光标不同）");
+  assert.equal(inMixed.eq(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, { mark: null, active: true })), true);
+  // 不可激活链接里的、不画尾标的图片与不在链接里的图片同形（放大光标、单击放大）
+  assert.equal(new ImageWidget("assets/a.svg", load, ref, undefined, undefined, { mark: null, active: false }).eq(plain), true);
+});
+
 test("widget 的引用文本与加载函数按构造入参原样持有", () => {
   const load = () => Promise.resolve("data:image/png;base64,");
   const widget = new ImageWidget("assets/a.png", load, "![alt](assets/a.png)");

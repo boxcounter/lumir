@@ -98,6 +98,38 @@ test("裸 URL 的 CJK / 全角边界矩阵：Han / 假名 / 谚文 / 全角标�
   }
 });
 
+// 收窄处再按 GFM 的尾随标点规则剔除（change fix-panel-bare-url-cjk-dec13）：lezer 只在 URL 节点末尾修剪 `? ! . , : * _ ~`、
+// 不配对的 `)`、实体引用 `&…;`；节点被 CJK 延长后紧贴 CJK 之前的这些标点不在末尾，收窄后补剔，使「后面没有中文时被剔除的标点，
+// 后面是中文时同样被剔除」。配对括号与其它 ASCII 字符不受影响。
+test("裸 URL 紧贴 CJK 之前的尾随标点：GFM 会剔除的不进目标，配对括号与其它字符留在目标里", () => {
+  const prefix = "https://example.invalid/abc";
+  const trimmed = [".", ",", "!", "?", ":", "*", "_", "~", ".,!?", ")", ").", "&amp;", "&#38;", "&#x26;"];
+  for (const suffix of trimmed) {
+    const doc = `正文 ${prefix}${suffix}中文说明 后续\n`;
+    const link = hit(doc, prefix);
+    assert.ok(link, `${JSON.stringify(suffix)}：ASCII 前缀应入选`);
+    assert.equal(link.target, prefix, `${JSON.stringify(suffix)}：尾随标点不得留在目标里`);
+    assert.equal(link.to, doc.indexOf(prefix) + prefix.length, `${JSON.stringify(suffix)}：装饰区间止于标点之前`);
+    assert.equal(literalLinkAt(stateOf(doc), link.to + 1), null, `${JSON.stringify(suffix)}：被剔除的标点不是链接`);
+  }
+  const kept: [string, string][] = [
+    ["(b)", "(b)"], ["(b).", "(b)"], ["(b)).", "(b)"], ["-", "-"], ["=", "="], ["/", "/"], ["#", "#"], ["%41", "%41"],
+  ];
+  for (const [suffix, keep] of kept) {
+    const doc = `正文 ${prefix}${suffix}中文说明 后续\n`;
+    const link = hit(doc, prefix);
+    assert.ok(link, `${suffix}：应入选`);
+    assert.equal(link.target, prefix + keep, `${suffix}：配对括号 / 其它 ASCII 字符留在目标里`);
+  }
+  // 对照：同样的后缀后面没有中文时，lezer 自己的修剪给出同一个目标（规则与 GFM 自身一致，不是另造一套）。
+  for (const suffix of [...trimmed, ...kept.map(([s]) => s)]) {
+    const plain = hit(`正文 ${prefix}${suffix} 后续\n`, prefix);
+    const cjk = hit(`正文 ${prefix}${suffix}中文 后续\n`, prefix);
+    assert.ok(plain && cjk, `${JSON.stringify(suffix)}：两种写法都应入选`);
+    assert.equal(cjk.target, plain.target, `${JSON.stringify(suffix)}：后面是中文与后面没有中文，目标一致`);
+  }
+});
+
 test("裸 URL 的 Unicode 路径：重音拉丁 / 西里尔 / 希腊等非 CJK 字符完整保留", () => {
   for (const path of ["café", "naïve", "über", "путь", "δοκιμή"]) {
     const url = `https://example.invalid/${path}`;

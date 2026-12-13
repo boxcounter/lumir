@@ -131,6 +131,7 @@ MUST NOT 在占位里丢失）。替换区 MUST NOT 出现零高度空白；MUST
 矢量图）宽度 = 栏宽、高度按固有比例。显示宽度 MUST NOT 依赖字节加载快慢、图片缓存命中、打开次序、
 以及加载中状态块的在否与其文本宽度；同一引用首次打开与重开（切走再切回）SHALL 收敛到同一宽度。
 判据 SHALL 落在替换区自身的布局盒上，MUST NOT 用 `naturalWidth` 一类内在尺寸信号推断显示宽度。
+**带外层链接尾标的图片**（change `fix-linked-image-arrow-wrap-dec13`）：图片恰好是一条渲染态标准链接的全部显示内容、外层链接的尾标画在图片右下角外侧时（editor-live-preview「标准 Markdown 链接的形态分类与 live preview 渲染」），上式里的「栏宽」SHALL 换成「栏宽 − 1em」（尾标位）：固有尺寸确定者宽度 = min(固有宽, 栏宽 − 1em)，不确定者 = 栏宽 − 1em；其余条款（两个量决定、时序无关、首开与重开收敛、判据落在布局盒上）照旧适用。显露态不带尾标，宽度回到上式。
 权威条款、输入分布与机制说明见 [docs/specs/image-reading.md](../../../docs/specs/image-reading.md)
 §1–§3，本 requirement 只写 capability 级口径、不复制全文。
 
@@ -146,6 +147,11 @@ MUST NOT 在占位里丢失）。替换区 MUST NOT 出现零高度空白；MUST
 - **WHEN** 引用的 svg 只给百分比宽或只声明 `viewBox`（无固有像素尺寸），栏宽在渲染前后不变
 - **THEN** 该替换区的显示宽度等于栏宽（高度按固有比例），MUST NOT 出现与栏宽无关的固定像素宽度
   （如引擎的默认对象尺寸 300px）
+
+#### Scenario: 带外层链接尾标的图片让出尾标位，仍时序无关
+
+- **WHEN** 文档含 `[![宽图](assets/wide.svg)](https://example.invalid/w)`（固有宽于栏宽）与 `[![不定](assets/percent.svg)](https://example.invalid/p)`（`width="100%"` + `viewBox`），首次打开后读取图片布局盒，再切到另一篇文档、切回后重读，随后把窗口收窄到栏宽受限、再恢复
+- **THEN** 两张图的宽度在每一态都等于当时的栏宽减去尾标位，首开与重开相同，MUST NOT 锁在任何一次渲染的像素宽度上；外层链接的尾标在图片右缘与栏宽右缘之间
 
 ### Requirement: 图片替换区尺寸的会话内一致性
 

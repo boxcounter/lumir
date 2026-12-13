@@ -17,7 +17,9 @@
 //   模型树里指名对应节点；加粗字形只出现在 StrongEmphasis / 标题 / 表头里。
 // 断言二（结构与光标无关）：同一文档在全部光标位置下的结构签名（结构行类 + 列表 marker 数）相同；
 //   唯一允许变的是 S1（活动无空格真空项显示原文）。
-// 断言三（按键同判）由单元层承担。
+// 断言三（按键同判）：单元层对生产命令体做全分布 F1；本层另抽代表格走**真键盘**（真 keymap 分派链）复核 F1——
+//   非结构行上 Enter / Backspace 的文档与光标终态，与把 marker 形文本换成同长字母后同位置同键的终态逐字节相同。
+//   单元层的 Backspace 链是手工拼的上游命令，keymap 里若有人重新加回按 marker 分派的条目，只有这一格拦得住。
 
 import { expect, test, type Page } from "@playwright/test";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -237,4 +239,59 @@ test("守门：结构装饰只来自语法树，与光标无关（全部构造 �
   expect(seen.bold, "读到的加粗字形总数").toBeGreaterThan(0);
   for (const kind of ["cm-lp-list-line", "cm-lp-h"]) expect([...seen.kinds], "读到的结构行类").toContain(kind);
   expect(failures.slice(0, 12), failures.length + " 处违例").toEqual([]);
+});
+
+/** F1 的真键盘格：非结构行（已知边界 8 之外的形态）× 光标在行尾 / 内容起点 × Enter / Backspace。 */
+const F1_DOCS = ["para\n1. ", "para\n2. x", "para\n+ ", "- a\n  1. ", "- a\n  2. x", "> para\n> 1. ", "> - a\n>   2. x"] as const;
+
+function letterTwin(doc: string): string {
+  const lineFrom = doc.lastIndexOf("\n") + 1;
+  const line = doc.slice(lineFrom);
+  const m = /^((?:> ?)*[ \t]*)(\d+[.)]|[-+*])/.exec(line);
+  if (!m) throw new Error("fixture 不是 marker 形文本：" + JSON.stringify(doc));
+  const from = lineFrom + m[1].length;
+  return doc.slice(0, from) + "a".repeat(m[2].length) + doc.slice(from + m[2].length);
+}
+
+async function readState(page: Page): Promise<{ doc: string; head: number }> {
+  return page.locator(".cm-content").evaluate((el) => {
+    const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    return { doc: view.state.doc.toString(), head: view.state.selection.main.head };
+  });
+}
+
+test("守门 F1（真键盘）：非结构行上 Enter / Backspace 与同位置普通字母逐字节相同", async ({ page }) => {
+  test.setTimeout(180_000);
+  const failures: string[] = [];
+  let compared = 0;
+  for (const doc of F1_DOCS) {
+    const twin = letterTwin(doc);
+    const lineFrom = doc.lastIndexOf("\n") + 1;
+    const content = lineFrom + (/^((?:> ?)*[ \t]*(?:\d+[.)]|[-+*])[ \t])/.exec(doc.slice(lineFrom))?.[1].length ?? 0);
+    for (const caret of [...new Set([doc.length, content])]) {
+      for (const key of ["Enter", "Backspace"] as const) {
+        const results: Array<{ doc: string; head: number }> = [];
+        for (const source of [doc, twin]) {
+          await open(page, source);
+          await setCaret(page, caret);
+          await page.keyboard.press(key);
+          await page.waitForTimeout(30);
+          results.push(await readState(page));
+        }
+        compared += 1;
+        const [real, other] = results;
+        // 字母对照的结果把字母换回 marker 后应与真实结果逐字节相同。
+        const markerText = /^((?:> ?)*[ \t]*)(\d+[.)]|[-+*])/.exec(doc.slice(lineFrom))![2];
+        const restore = (text: string) => {
+          const at = text.indexOf("a".repeat(markerText.length), lineFrom);
+          return at < 0 ? text : text.slice(0, at) + markerText + text.slice(at + markerText.length);
+        };
+        if (real.doc !== restore(other.doc) || real.head !== other.head) {
+          failures.push(JSON.stringify(doc) + " " + key + "@" + caret + "：" + JSON.stringify(real) + " vs 字母 " + JSON.stringify(other));
+        }
+      }
+    }
+  }
+  expect(compared, "对拍格数（7 种形态，行尾与内容起点重合时去重）").toBe(20);
+  expect(failures, failures.length + " 格不同").toEqual([]);
 });

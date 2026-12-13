@@ -135,6 +135,9 @@ tab 即恢复既有 marker widget 与悬挂缩进（NBSP、全角空格不算）
   删一级标记，其余位置删光标前一个字素（`editor-live-preview`「折叠光标的字素步长前删」）。例：
   `- a\n  1. |` + Enter → `- a\n  1.\n  |`；`- a\n  2. |x` + Backspace → `- a\n  2.|x`；`para\n1. |` + Enter →
   `para\n1. \n|`（Alex 2026-12-13 采纳选项 P，ADR 0012 勘误）。
+- **历史场景名**：living spec `editor-live-preview` 里「裸 marker 行空项 Enter 退出（M461，Obsidian 惯例）」「裸 marker 行有内容
+  Enter 续行（M461）」「裸 marker 切换 widget 不推动后续行」三个场景名是历史名，正文已是本节的新合同（OpenSpec 1.12 的
+  MODIFIED 不许改名；归档后另行换名，见 change retire-bare-marker-editing-state 的 proposal「后续项」）。读场景以正文为准。
 - **F3（不补字节、不猜意图）**：MUST NOT 为了让结构成立而插入用户没敲的字节，MUST NOT 按 marker 形态一次删
   去 marker、续出下一序号或「退出列表」。
 

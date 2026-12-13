@@ -4,7 +4,7 @@
 - 日期: 2026-12-13
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 节点 1：2026-12-13 Alex 原话「那我对提案没有异议，通过，采纳选项 P。」（编排方转送；裁决点 1 = P）。编排方代裁：上游续行缩进启发式沿用上游、登记 lists.md 已知边界（见下文「编排方代裁」与 design §3.3）。
-- 上位依据：[ADR 0012](../../../docs/adr/0012-editing-reveal-only.md)「编辑层只显露、不预演」（Alex 2026-12-13「我批准。」）。本 change 是该 ADR 第 6 条指定的后续 change；前身是在途 change `fix-bare-marker-true-continuation-dec13`（推荐取向与 ADR 相反，已停止推进），其复现单测与属性测试骨架在本 change 沿用。
+- 上位依据：[ADR 0012](../../../../docs/adr/0012-editing-reveal-only.md)「编辑层只显露、不预演」（Alex 2026-12-13「我批准。」）。本 change 是该 ADR 第 6 条指定的后续 change；前身是在途 change `fix-bare-marker-true-continuation-dec13`（推荐取向与 ADR 相反，已停止推进），其复现单测与属性测试骨架在本 change 沿用。
 
 ## 一句话先看懂
 
@@ -75,6 +75,10 @@
 - 不拦截或改写 WebKit 原生 `insertOrderedList` 的既有处理（2026-10-15 change 的 What Changes 第 4 条，不是预演，保留）。
 - 不改写源文件（ADR 0003 §3），不改视口增量构建（ADR 0002 §6）。
 
+## 后续项（归档后，评审 r1 P3-2 登记）
+
+- living spec「Enter 换行与自动缩进」里的「裸 marker 行空项 Enter 退出（M461，Obsidian 惯例）」「裸 marker 行有内容 Enter 续行（M461）」与「光标与焦点切换时的行盒稳定」里的「裸 marker 切换 widget 不推动后续行」三个场景，归档后标题与正文相反（正文已是新合同）。原因是 OpenSpec 1.12 的 MODIFIED 不许删除或改名场景（评审实测：改名即报 `omits scenario(s) the current spec still has`）。归档后另开一个小 change，用 REMOVED + ADDED 整条换名；在那之前 `docs/specs/lists.md` S3 有一句指针说明这三个是历史名。
+
 ## Impact
 
 - 影响的 specs：`editor-live-preview`（REMOVED「裸 marker 行的 Backspace 删除」「有序空 marker 与裸 marker 行的列表编辑态（分隔空白门控）」；ADDED「Markdown 结构的显示与按键共用语法树判定」「真列表无空格空项的活动呈现」；MODIFIED「Enter 换行与自动缩进」「列表内容起点输入的跨层一致性」「光标与焦点切换时的行盒稳定」「嵌套列表悬挂缩进的内容列递推」「Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）」「列表项段落行的行首空白可见与列映射几何」）；专项合同 `docs/specs/lists.md`、`docs/specs/editor-caret.md`、`docs/specs/replace-widget-contracts.md`。
@@ -90,10 +94,28 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 分支 `retire-bare-marker-editing-state`，起草 `1785bace`…最终代码 tip `6d7ef37a`（未合并） |
+| implemented | 是（合并 `3521106f`；分支 `retire-bare-marker-editing-state`） | 起草 `1785bace`…最终代码 tip `6d7ef37a`；评审 r1-delta 绑 `9e94406a`；其后 `19c1e2f0`（tasks 6.5 读数）与 merge origin/master `2ff2ca0c`（含 ADR 0012 accepted 后勘误口径，`f15acabc`） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | tip `6d7ef37a`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3070 passed / 17 skipped，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/gate-visual-r3.log`）；tip `bd520c9a`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0 |
-| native PASS | 是 | 回扫 10/10 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，含改写后的 153）；999r P1 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999r-ime-convert-manual-tmp-20261213-174611/`、`-175208/`）；999t 修复后 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999t-ime-swallow-compare-tmp-20261213-184755/`） |
-| archived | 否 | 待归档（待独立评审） |
+| machine PASS | 是 | 最终代码 tip `6d7ef37a`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3070 passed / 17 skipped，`.local/missions/retire-bare-marker-editing-state/gate-visual-r3.log`）；tip `bd520c9a`：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0。**合并 tip `2ff2ca0c`**：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`gate-quick-merge-r1.log`，EXIT=0）；整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`gate-visual-merge-r1.log`，visual-regression 3098 passed / 18 skipped，52.3m，零基线变更、未 `--update`） |
+| native PASS | 是 | 回扫 10/10 PASS（`.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，含改写后的 153）；271 在最终代码（HEAD `361de5ad`，代码 `6d7ef37a`）上 `PASS 17.9s`（`acceptance-271-final-r1.log`，评审 r1 P2-1）；999r P1 PASS（`evidence-999r-ime-convert-manual-tmp-20261213-174611/`、`-175208/`）；999t 修复后 PASS（Alex 操作，`evidence-999t-ime-swallow-compare-tmp-20261213-184755/`），最终代码 `9e94406a` 上再跑 PASS（`evidence-999t-ime-swallow-compare-tmp-20261213-213601/`）。run 目录残留与说明见 `.local/acceptance/2026-12-13-retire-bare-marker-runs/README.md` |
+| 独立评审 | 是：r1 needs-changes（绑 `361de5ad`，唯一 P2 = 最终代码上的真机证据）→ r1-delta clean（绑 `9e94406a`，代码与文档；P3-1…P3-5 全收口、P2-1 的 271 与 999t 两项真机已补） | `.local/reviews/retire-bare-marker-editing-state-r1.md`、`…-r1-delta.md`；`9e94406a` 之后分支只多 tasks 读数提交 `19c1e2f0` 与 merge origin/master `2ff2ca0c`（`git diff 9e94406a HEAD -- src` 的变动全部来自 master 其他 change，非本 change 文件） |
+| archived | 是（归档提交 `a39eabec`；`--archived` PASS） | `--archived` PASS（6 条 MODIFIED / 124 段 / 0 丢段；2 ADDED 已并入、2 REMOVED 已移出 living，见「归档后」），读数见「归档后」 |
 
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-13「那我对提案没有异议，通过，采纳选项 P。」；实现期的新增面（组合删空不越过组合起点的守卫，tasks §6）由 999r / 999t 真机暴露，作为本 change 引入的回归在同一 change 内修复，合同与 delta 同步（lists.md L6、MODIFIED「列表内容起点输入的跨层一致性」），不属新增产品语义。
+2. **独立 reviewer**：r1 needs-changes（绑 `361de5ad`）→ r1-delta clean（绑 `9e94406a`），见五态表「独立评审」行。
+3. **tasks**：31 项全勾，无放弃项。
+4. **门禁与真机证据**：见五态表 machine / native 两行；改了 `src/preview/**`，整档像素层 visual 在合并 tip `2ff2ca0c` 上绿。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，8 条 MODIFIED，对比 160 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条条目。
 失败与归因（不混算）：真机回扫 r1 中止 = 环境 INVALID（让出机器）；999r 首轮两次提交窗口空格未送达 = 环境 INVALID（操作时序）；999s 自测 r1 INVALID = 测试基础设施（imeDrive 合成节点失联）、r2 FAIL = 测试 oracle 缺陷（AX 序列化）；visual r1 m264 = 测试 oracle 缺陷；999r P2 吞字 = 产品回归（本 change 暴露，6.x 修复）；visual r2 matrix 五格 = 产品回归（守卫过度约束，`4860dd63` 修复）。
+
+### 归档后 — 2026-12-13：
+
+- 合并提交：`3521106f`（`git merge --no-ff`，五要件指针见提交信息；分支已含 origin/master `f15acabc`，合并无冲突）。
+- 归档提交：`a39eabec`（父提交为归档前记录）；归档目录 `openspec/changes/archive/2026-12-13-retire-bare-marker-editing-state/`，并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+114 / −107 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账），其「后续项」（三个历史场景名换名）保留在本 change proposal「后续项」。
+- 包装器输出（`node scripts/openspec-archive.mjs retire-bare-marker-editing-state`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 2 added`、`~ 6 modified`、`- 2 removed`）；`Totals: + 2, ~ 6, - 2, → 0`；`Specs updated successfully.`；`Change 'retire-bare-marker-editing-state' archived as '2026-12-13-retire-bare-marker-editing-state'.`；`openspec-links: PASS（校验 776 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 3 处（扫过 4 篇 Markdown / 3 条相对链接）`——`design.md:3`、`design.md:46`、`proposal.md:7` 各一条 `../../../docs/adr/…` → `../../../../docs/adr/…`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-13-retire-bare-marker-editing-state：6 条 MODIFIED，对比 124 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-13 22:50）。REMOVED 不进逐段对账：living spec 里 4 条 requirement 核对——被 REMOVED 的「裸 marker 行的 Backspace 删除」「有序空 marker 与裸 marker 行的列表编辑态（分隔空白门控）」已不在，新增的「Markdown 结构的显示与按键共用语法树判定」「真列表无空格空项的活动呈现」各 1 条在场。
+- 归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。

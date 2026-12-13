@@ -35,6 +35,7 @@ import type { ImageViewer } from "./image-activation";
 import { BLOCK_TRIGGER_CLASS, IMAGE_QUOTE_TRIGGER_CLASS, QUOTE_ICON } from "./block-trigger";
 import { codeContextAt } from "./code-context";
 import { detectFrontmatter } from "./frontmatter";
+import { createLinkMarkElement, IMAGE_LINK_MARK_CLASS } from "./link-mark";
 import { standardImageTarget } from "./links";
 import { findTables, tableAt } from "./table";
 import { findWikilinkSpans } from "./wikilinks";
@@ -709,6 +710,16 @@ export type ImageOpenHandler = ImageViewer;
  *  未接线时不渲染钮（与 onDoubleClick 同一口径：能力没装配是结构性表现，不是一条开关）。 */
 export type ImageQuoteHandler = (key: string, rawRef: string) => void;
 
+/** 图片所在的渲染态标准链接（change fix-linked-image-arrow-wrap-dec13）。
+ *  - `mark`：外层链接交给图片画的尾标字符（`↗︎` / `→`）——只在图片恰好是链接全部显示内容时给；其余（链接里还有文字、多张图、
+ *    强调包着图片）为 null，尾标照旧挂在链接末尾。
+ *  - `active`：外层链接是否可激活（不是 blocked、不缺解析基准；与 livePreview 的 linkClassFor 同一判据）。可激活时单击 / ⌘-点击
+ *    按外层链接、从不放大，图片显示链接手形；不可激活时链接不拦截点击、单击照旧放大，保留放大光标（ADR 0010 第 1 条外观如实）。 */
+export interface ImageLink {
+  readonly mark: string | null;
+  readonly active: boolean;
+}
+
 /** 引用钮贴图片右下角内侧的留白（px；与 style.css 的 `.lumir-image-quote-trigger` 同值）。 */
 const IMAGE_QUOTE_INSET = 6;
 
@@ -752,6 +763,12 @@ export class ImageWidget extends WidgetType {
   readonly onOpen: ImageOpenHandler | undefined;
   /** 图片引用钮的回调（未接线时为 undefined——钮不渲染）。 */
   readonly onQuote: ImageQuoteHandler | undefined;
+  /**
+   * 外层链接的尾标（change fix-linked-image-arrow-wrap-dec13）：图片恰好是一条渲染态标准链接的全部显示内容时，装饰层把该链接的
+   * 尾标字符交给这里，画在挂载盒右下角外侧、与图片同一行框（链接自己不再单独出尾标 widget）；其余图片为 undefined。
+   * 带尾标的图片给尾标让出宽度（theme.ts 的 `.cm-lp-image-linked`），宽度公式因此是 min(固有宽, 栏宽 − 尾标宽)。
+   */
+  readonly link: ImageLink | undefined;
 
   constructor(
     key: string,
@@ -759,6 +776,7 @@ export class ImageWidget extends WidgetType {
     rawRef: string,
     onOpen?: ImageOpenHandler,
     onQuote?: ImageQuoteHandler,
+    link?: ImageLink,
   ) {
     super();
     this.key = key;
@@ -766,6 +784,12 @@ export class ImageWidget extends WidgetType {
     this.rawRef = rawRef;
     this.onOpen = onOpen;
     this.onQuote = onQuote;
+    this.link = link;
+  }
+
+  /** 几何缓存的键：带尾标的图片可用宽度少一个尾标宽，与不带尾标的同一张图分开记，互不拿对方的几何预留。 */
+  private get geometryKey(): string {
+    return (this.link?.mark ?? null) === null ? this.key : this.key + "\u0000linked";
   }
 
   eq(other: ImageWidget): boolean {
@@ -777,7 +801,9 @@ export class ImageWidget extends WidgetType {
     return (
       other.key === this.key &&
       other.rawRef === this.rawRef &&
-      (other.onQuote === undefined) === (this.onQuote === undefined)
+      (other.onQuote === undefined) === (this.onQuote === undefined) &&
+      (other.link?.mark ?? null) === (this.link?.mark ?? null) &&
+      (other.link?.active ?? false) === (this.link?.active ?? false)
     );
   }
 
@@ -795,6 +821,9 @@ export class ImageWidget extends WidgetType {
     img.alt = this.rawRef;
     dom.dataset.rawRef = this.rawRef;
     retargetImageActivation(img, this.rawRef);
+    // 外层链接进出显露态（change fix-linked-image-arrow-wrap-dec13）：渲染态带尾标、显露态不带，两态是同一个 <img>——原地增删尾标，
+    // 不重建、不重读（与「进出显露态不重建」同一口径）。挂载盒的钉宽不动：窄图两态宽度相同，宽图本就没钉。
+    syncLinkMark(dom, img.parentElement as HTMLElement, this.link);
     return true;
   }
 
@@ -812,13 +841,18 @@ export class ImageWidget extends WidgetType {
     // 预留样式挂在**子元素**上而不是包装盒上：包装盒的布局盒是 M182 宽度不变量的判据面
     //（首开 / 重开两态必须逐项一致），把 `max-width` 加到包装盒上会让窄图的两态宽度不同
     //（首开按栏宽、重开按自身宽度）。占位元素与图片同尺寸，包装盒的盒子两态一致。
-    const known = knownGeometry(this.key);
+    const known = knownGeometry(this.geometryKey);
     const reserve = known ? imageReserve(known) : null;
     const status = document.createElement("span");
     status.className = "cm-lp-image-status";
     status.textContent = imageLoadingText(this.rawRef);
     const placeholder = document.createElement("span");
     placeholder.className = IMAGE_RESERVE_CLASS;
+    // 外层链接的尾标（change fix-linked-image-arrow-wrap-dec13）：一个元素贯穿全部形态——加载中跟在状态文字或预留块之后、
+    // 终态挂进挂载盒（贴图片右下角外侧）、占位终态跟在占位块之后，始终与图片（或其占位）同一行框。
+    const markText = this.link?.mark ?? null;
+    const linkMark = markText === null ? null : createLinkMarkElement(markText, IMAGE_LINK_MARK_CLASS);
+    applyLinkedClasses(wrap, this.link);
     if (reserve) {
       applyReserve(placeholder, reserve);
       // 加载中状态移出正常流：留在流里会给包装盒塞进行盒、把 inline-block 的基线挪到文本
@@ -832,6 +866,7 @@ export class ImageWidget extends WidgetType {
     // 加载中状态先落地、直到终态确认才撤：整条源码已被 replace 装饰藏起来，任何
     // 「先清空、再插入」的中间态都会让替换区出现可见空窗（spec 的可见回退不变量）。
     wrap.append(status);
+    if (linkMark !== null) (reserve ? placeholder : wrap).append(linkMark);
 
     const boxOf = (el: Element): ImageBox => {
       const rect = el.getBoundingClientRect();
@@ -840,8 +875,8 @@ export class ImageWidget extends WidgetType {
     // 终态不是图片（读取失败 / 解码不可见 / 零尺寸）时，预留随之作废：预留元素与状态块一并
     // 撤掉（占位块要紧凑），并失效缓存（那张图可能已被换掉，留着会按旧尺寸预留）。
     const fallback = () => {
-      forgetGeometry(this.key);
-      wrap.replaceChildren(errorChip(imageFallbackText(this.rawRef)));
+      forgetGeometry(this.geometryKey);
+      wrap.replaceChildren(errorChip(imageFallbackText(this.rawRef)), ...(linkMark === null ? [] : [linkMark]));
     };
 
     this.load().then(
@@ -857,6 +892,7 @@ export class ImageWidget extends WidgetType {
         boxEl.className = IMAGE_BOX_CLASS;
         if (reserve !== null && reserve.maxWidth !== null) boxEl.style.width = `${reserve.maxWidth}px`;
         boxEl.append(img);
+        if (linkMark !== null) boxEl.append(linkMark);
         // 引用钮（D370 文案，与文本选区钮同一份）：只挂在**终态 `<img>`** 旁边——加载中 /
         // 读取失败 / 终态不可见三类占位没有 `<img>`，因此「占位不可引用」是结构性事实。
         // mousedown / click 都阻止默认与冒泡：不让钮抢走编辑器选区，也不触发图片放大。
@@ -923,12 +959,13 @@ export class ImageWidget extends WidgetType {
           placeholder.remove();
           const box = boxOf(img);
           if (imageVisible(box)) {
-            // 记下这次渲染的几何（含当时的栏宽），供本次会话内后续重建预留空间（M187）。
-            const column = columnOf(wrap, box.width);
-            rememberGeometry(this.key, { box, column });
-            // 窄图把引用钮的挂载盒钉在本次渲染出的宽度上（判据与 imageReserve 同一条：
-            // 窄于栏宽的图不拉伸，钮必须贴图片右缘而不是栏宽右缘）。
-            if (this.onQuote !== undefined && box.width < column - 1) {
+            // 记下这次渲染的几何（含当时的栏宽），供本次会话内后续重建预留空间（M187）。带尾标的图片的「栏宽」是让出尾标后的
+            // 可用宽度（挂载盒不钉宽时的宽度），窄图判据因此与不带尾标时同一条。
+            const column = linkMark === null ? columnOf(wrap, box.width) : unpinnedWidth(boxEl);
+            rememberGeometry(this.geometryKey, { box, column });
+            // 窄图把挂载盒钉在本次渲染出的宽度上（判据与 imageReserve 同一条：窄于栏宽的图不拉伸）——引用钮要贴图片右缘、外层链接的
+            // 尾标要贴图片右缘外侧，而不是栏宽右缘。宽图不钉：它的宽度随栏宽变（M182），尾标随挂载盒右缘走。
+            if ((this.onQuote !== undefined || linkMark !== null) && box.width < column - 1) {
               boxEl.style.width = `${box.width}px`;
             }
             return;
@@ -953,8 +990,8 @@ export class ImageWidget extends WidgetType {
         }
       },
       (e: unknown) => {
-        forgetGeometry(this.key);
-        wrap.replaceChildren(errorChip(imageReadErrorText(this.rawRef, errorMessage(e))));
+        forgetGeometry(this.geometryKey);
+        wrap.replaceChildren(errorChip(imageReadErrorText(this.rawRef, errorMessage(e))), ...(linkMark === null ? [] : [linkMark]));
       },
     );
     return wrap;
@@ -974,6 +1011,45 @@ function applyReserve(placeholder: HTMLElement, reserve: ImageReserve): void {
 function columnOf(wrap: HTMLElement, fallback: number): number {
   const line = wrap.parentElement?.getBoundingClientRect().width ?? 0;
   return line > 0 ? line : fallback;
+}
+
+/** 挂载盒不钉宽时的宽度（带尾标的图片 = 栏宽减尾标宽，见 theme.ts 的 `.cm-lp-image-linked`）：临时撤掉内联宽度量一次再恢复。
+ *  只在终态 settle 时调用一次；JS 不另记尾标宽，宽度的唯一出处是样式。 */
+function unpinnedWidth(boxEl: HTMLElement): number {
+  const pinned = boxEl.style.width;
+  boxEl.style.width = "";
+  const width = boxEl.getBoundingClientRect().width;
+  boxEl.style.width = pinned;
+  return width;
+}
+
+/** 带外层链接尾标的图片包装盒类名（change fix-linked-image-arrow-wrap-dec13；样式在 theme.ts）。 */
+const IMAGE_LINKED_CLASS = "cm-lp-image-linked";
+
+/** 包装盒类：画尾标时 `cm-lp-image-linked`（让宽与尾标定位）；外层链接可激活时 `cm-lp-image-linked-active`（手形，theme.ts）。 */
+function applyLinkedClasses(wrap: HTMLElement, link: ImageLink | undefined): void {
+  wrap.classList.toggle(IMAGE_LINKED_CLASS, (link?.mark ?? null) !== null);
+  wrap.classList.toggle(IMAGE_LINKED_ACTIVE_CLASS, link?.active === true);
+}
+
+/** 外层链接可激活（图片显示链接手形，单击按外层链接）的包装盒类名（样式在 theme.ts）。 */
+const IMAGE_LINKED_ACTIVE_CLASS = "cm-lp-image-linked-active";
+
+/** 终态图片原地同步外层链接（updateDOM 用）：包装盒的两个类按 `link` 改；不画尾标（`link` 为 undefined 或 `mark` 为 null）时撤掉尾标，
+ *  否则确保挂载盒里恰有一个、字符一致。 */
+function syncLinkMark(wrap: HTMLElement, boxEl: HTMLElement, link: ImageLink | undefined): void {
+  const existing = wrap.querySelector<HTMLElement>(`.${IMAGE_LINK_MARK_CLASS}`);
+  applyLinkedClasses(wrap, link);
+  const mark = link?.mark ?? null;
+  if (mark === null) {
+    existing?.remove();
+    return;
+  }
+  if (existing !== null) {
+    existing.textContent = mark;
+    return;
+  }
+  boxEl.append(createLinkMarkElement(mark, IMAGE_LINK_MARK_CLASS));
 }
 
 /** 预留占位元素的类名（样式全部内联：尺寸逐引用不同，theme.ts 里不设规则；类名留给
