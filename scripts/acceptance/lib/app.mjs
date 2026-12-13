@@ -2122,7 +2122,9 @@ export function canonicalGuardPath(p, depth = 0) {
         /* 该段确实不存在（悬空链的目标路径即此） */
       }
       if (st?.isSymbolicLink()) {
-        const target = path.resolve(path.dirname(current), readlinkSync(current));
+        // 父目录先 realpath 再拼相对目标（P3-3）：`current` 的父路径本身可能经过符号链接，
+        // 直接按字面 dirname 解析会把 `../x` 在**字面层**抵消，得到与操作系统不同的落点。
+        const target = path.resolve(realpathSync(path.dirname(current)), readlinkSync(current));
         return path.join(canonicalGuardPath(target, depth + 1), ...tail);
       }
       const parent = path.dirname(current);

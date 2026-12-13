@@ -59,7 +59,7 @@ import {
   typeInNode,
   waitUntil,
 } from "./drive.mjs";
-import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, resultsRoot, secondVaultDir, sleep, vaultDir } from "./util.mjs";
+import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, secondVaultDir, sleep, vaultDir } from "./util.mjs";
 import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.mjs";
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
@@ -1546,11 +1546,15 @@ export function checkScenario(scenario) {
       push(`${at} do=resizeWindow 需要数值 width（height 缺省保持当前）`);
     if (step.do === "vaultSparse" && (!Number.isInteger(step.size) || step.size <= 0))
       push(`${at} do=vaultSparse 需要正整数 size（字节）`);
-    // vault 类动作的路径闸门（finding-727）：静态层与运行期共用 resolveVaultActionPath。
-    // 真机跑批不重跑 checkScenario，所以这里只是「写错路径别等到真机才发现」的第一道；
-    // 逃逸判定本体在动作里，同一函数，不各写一份。
+    // vault 类动作的路径闸门（finding-727）：静态层与运行期共用 resolveVaultActionPath / 同一份
+    // 参数与键表。真机跑批不重跑 checkScenario，所以这里只是「写错路径别等到真机才发现」的
+    // 第一道；逃逸判定本体在动作里，同一函数，不各写一份。
+    if (VAULT_ACTION_KEYS[step.do]) {
+      const unknownKeyProblem = vaultActionUnknownKeysProblem(step);
+      if (unknownKeyProblem) push(`${at} ${unknownKeyProblem}`);
+    }
     if (["vaultWrite", "vaultAppend", "vaultSparse"].includes(step.do)) {
-      if (step.vault !== undefined && step.vault !== "second" && step.do !== "vaultAppend")
+      if (step.vault !== undefined && step.vault !== "second")
         push(`${at} do=${step.do} 的 vault 只能是 "second"（缺省 = 验收 vault）`);
       try {
         resolveVaultActionPath(step.file, { vault: step.vault, label: `do=${step.do}` });
@@ -1562,11 +1566,15 @@ export function checkScenario(scenario) {
       if (step.recursive !== undefined && typeof step.recursive !== "boolean")
         push(`${at} do=vaultRm 的 recursive 需要布尔值，实际 ${JSON.stringify(step.recursive)}`);
       const files = step.files ?? [step.file];
-      for (const [j, f] of files.entries()) {
-        try {
-          resolveVaultActionPath(f, { label: "do=vaultRm" });
-        } catch (e) {
-          push(`${at} ${files.length > 1 ? `files[${j}] ` : ""}${e.message}`);
+      if (!Array.isArray(files) || files.length === 0) {
+        push(`${at} do=vaultRm 需要 file 或非空的 files 数组，实际 ${JSON.stringify(step.files)}`);
+      } else {
+        for (const [j, f] of files.entries()) {
+          try {
+            resolveVaultActionPath(f, { label: "do=vaultRm", followFinal: false });
+          } catch (e) {
+            push(`${at} ${files.length > 1 ? `files[${j}] ` : ""}${e.message}`);
+          }
         }
       }
     }
@@ -2463,24 +2471,53 @@ async function globFiles(full) {
   return out;
 }
 
-/** 套件自有的**非 vault** 绝对路径根（路径闸门的唯一扩展点）。
+/** 套件自有的**非 vault** 绝对路径根（路径闸门的**唯一扩展点**）。
  *
- *  finding-727：场景动作（vaultWrite / vaultAppend / vaultSparse / vaultRm）可以接收绝对路径，
- *  但 MUST NOT 获得「任意绝对路径」的写 / 删能力。允许的非 vault 根只有套件自己的运行期目录：
- *  - `resultsRoot()`：本次运行的证据目录（`.local/acceptance/<日期>` 或 env 覆写值）；
- *  - `envHome()`：本次运行的隔离配置目录（XDG_CONFIG_HOME，与证据目录同级）。
+ *  finding-727 P3-2：先返回 `[]`——当前没有任何场景用绝对路径写 / 删 vault 之外的套件自有
+ *  目录（全场景盘点 0 条）。`envHome()` 更不能放进来：`envWrite` / `mockFill` / `envChmod`
+ *  的写入判定点是 `util.mjs::envRelPath`（只收相对 `<envHome>/lumir` 的路径、拒绝对路径与
+ *  `..`），把它同时放进本闸门会开第二条写 / 删通道（REVIEW.md「同一语义两处真源」条）。
  *
- *  以后要新增一个套件自有根（例如另一 change 的合成目录 token），**只改这里**，不要在动作里
- *  各写一份前缀比较（REVIEW.md「同一语义两处真源」条）。两个合成 vault 不是「额外根」，
- *  它们是绝对路径的默认放行面，见 {@link resolveVaultActionPath}。
+ *  将来确有一个具体消费者（例如另一 change 的合成目录 token）时，只改这一个函数；不要在动作
+ *  里各写一份前缀比较。两个合成 vault 不是「额外根」，它们是绝对路径的默认放行面，
+ *  见 {@link resolveVaultActionPath}。
  */
 function suiteOwnedRoots() {
-  return [resultsRoot(), envHome()];
+  return [];
 }
 
 /** `canonical` 是否**严格**位于 `root` 之下（不等于根本身）。 */
 function isStrictlyInside(canonical, root) {
   return canonical !== root && canonical.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
+/** `canonical` 是否等于 `root` 或严格位于其下。 */
+function isInsideOrEqual(canonical, root) {
+  return canonical === root || isStrictlyInside(canonical, root);
+}
+
+/**
+ * vault 类动作认识的键（finding-727 P3-1）：动作对不认识的键**报错**，不静默忽略——写错键名
+ * （如把 `vault` 写在 `vaultRm` 上）原本会静默落回主 vault，场景作者却以为写进了第二 vault。
+ * 静态 `--check` 与运行期共用本表。
+ */
+const VAULT_ACTION_KEYS = {
+  vaultWrite: new Set(["name", "do", "expect", "file", "content", "vault"]),
+  vaultAppend: new Set(["name", "do", "expect", "file", "content", "vault"]),
+  vaultSparse: new Set(["name", "do", "expect", "file", "size", "vault"]),
+  vaultRm: new Set(["name", "do", "expect", "file", "files", "recursive"]),
+};
+
+function vaultActionUnknownKeys(step) {
+  const allowed = VAULT_ACTION_KEYS[step?.do];
+  if (!allowed) return [];
+  return Object.keys(step).filter((key) => !allowed.has(key));
+}
+
+function vaultActionUnknownKeysProblem(step) {
+  const unknown = vaultActionUnknownKeys(step);
+  if (unknown.length === 0) return null;
+  return `do=${step.do} 不认识的键 ${unknown.join(", ")}（允许：${[...VAULT_ACTION_KEYS[step.do]].join(" / ")}）`;
 }
 
 /**
@@ -2489,55 +2526,88 @@ function isStrictlyInside(canonical, root) {
  *  判据（三条，缺一条就是一条逃逸路径）：
  *  1. 相对路径 → 相对**本步的**合成 vault（`vault: second` 用第二个），规范化后必须严格落在
  *     该 vault 内；`../../x` 这类 `..` 逃逸被拒。
- *  2. 绝对路径 → 只允许 {@link suiteOwnedRoots} 与两个合成 vault 之下（同样严格在根内，根本身
- *     拒绝）。场景里 `$vault-b/beta.md` 这类合法写法（场景 263 删第二 vault 的唯一文件）在此
- *     放行；用户 HOME / /etc / 别的仓目录一律拒绝。
+ *  2. 绝对路径 → 只允许两个合成 vault 之下（同样严格在根内，根本身拒绝；`suiteOwnedRoots()`
+ *     当前为空，见其注释）。场景里 `$vault-b/beta.md` 这类合法写法（场景 263 删第二 vault 的
+ *     唯一文件）在此放行；用户 HOME / `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。
  *  3. 符号链接逃逸 → 用 `canonicalGuardPath`（真实路径 + 悬空链接展开）规范化后再判，链接
  *     指向 root 之外即拒；`vault/${链接}/${文件}` 与 `vault/${悬空链接}` 两种形态都覆盖。
  *
  *  两条口径上的选择：
  *  - **根目录本身一律拒绝**：vaultRm 递归删 vault 根等于清空整个合成 vault（reset 的活），
  *    vaultWrite 写目录也会失败；统一在这里给出可读的错误，而不是依赖后面的 EISDIR / ENOTEMPTY。
+ *  - **`followFinal: false`（vaultRm 用）**：最后一段**不跟随符号链接**，只校验它所在的目录；
+ *    返回「真实父目录 + 原文件名」，于是 `rm` 删的是链接本身、不是链接目标（P3-4）。写盘类
+ *    保持 `followFinal: true`——写盘会跟随最后一段，链外目标必须被展开后拒绝。
  *  - **vaultRm 的 recursive 只影响 `rm` 的 flag，不放松落点**：递归与非递归共用本函数，
  *    不会出现「非递归有闸门、递归没有」的第二条路径。
  *
  *  拒绝时抛 `StepError`（动作 FAIL，不是 InfraError）：路径写错是场景缺陷，不是本次运行无效。
  */
-export function resolveVaultActionPath(arg, { vault, label = "vault 动作" } = {}) {
+export function resolveVaultActionPath(arg, { vault, label = "vault 动作", followFinal = true } = {}) {
   if (typeof arg !== "string" || arg === "") {
     throw new StepError(`${label} 需要非空的 file 路径（收到 ${JSON.stringify(arg)}）`);
   }
   const vaultRoot = vault === "second" ? secondVaultDir() : vaultDir();
   const canonicalVault = canonicalGuardPath(vaultRoot);
-  const canonicalRoots = [...new Set([vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => canonicalGuardPath(root)))];
+  const canonicalRoots = [
+    ...new Set([vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => canonicalGuardPath(root))),
+  ];
 
-  if (!path.isAbsolute(arg)) {
-    const canonical = canonicalGuardPath(path.resolve(vaultRoot, arg));
-    if (canonical === canonicalVault) {
-      throw new StepError(`${label} 拒绝 vault 根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
+  if (followFinal) {
+    if (!path.isAbsolute(arg)) {
+      const canonical = canonicalGuardPath(path.resolve(vaultRoot, arg));
+      if (canonical === canonicalVault) {
+        throw new StepError(`${label} 拒绝 vault 根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
+      }
+      if (!isStrictlyInside(canonical, canonicalVault)) {
+        throw new StepError(
+          `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
+            `（拒绝 .. 与符号链接逃逸）：${arg} -> ${canonical}`,
+        );
+      }
+      return canonical;
     }
-    if (!isStrictlyInside(canonical, canonicalVault)) {
+    const canonical = canonicalGuardPath(arg);
+    if (canonicalRoots.includes(canonical)) {
+      throw new StepError(`${label} 拒绝根目录本身（${arg} -> ${canonical}）：只允许写 / 删它下面的子路径`);
+    }
+    if (!canonicalRoots.some((root) => isStrictlyInside(canonical, root))) {
       throw new StepError(
-        `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
-          `（拒绝 .. 与符号链接逃逸）：${arg} -> ${canonical}`,
+        `${label} 的绝对路径只允许两个合成 vault 之下（无任何根包含 ${arg} -> ${canonical}）：` +
+          `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
       );
     }
     return canonical;
   }
 
-  const canonical = canonicalGuardPath(arg);
-  if (canonicalRoots.includes(canonical)) {
-    throw new StepError(
-      `${label} 拒绝根目录本身（${arg} -> ${canonical}）：只允许写 / 删它下面的子路径`,
-    );
+  // followFinal: false —— 删链接本身。先按字面归一判「根本身」（`.` / `vault/` / `sub/..`），
+  // 再只对**父目录**做真实路径解析；最后一段保留原名，交给 rm 删链接。
+  const lexical = path.isAbsolute(arg) ? path.resolve(arg) : path.resolve(vaultRoot, arg);
+  const lexicalRoots = [vaultRoot, vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => path.resolve(root));
+  if (lexicalRoots.includes(lexical)) {
+    throw new StepError(`${label} 拒绝根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
   }
-  if (!canonicalRoots.some((root) => isStrictlyInside(canonical, root))) {
+  const parent = canonicalGuardPath(path.dirname(lexical));
+  const target = path.join(parent, path.basename(lexical));
+  if (canonicalRoots.includes(target)) {
+    throw new StepError(`${label} 拒绝根目录本身（${arg} -> ${target}）：只允许写 / 删它下面的子路径`);
+  }
+  if (!path.isAbsolute(arg)) {
+    if (!isInsideOrEqual(parent, canonicalVault)) {
+      throw new StepError(
+        `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
+          `（拒绝 .. 与符号链接逃逸）：${arg} 的父目录 -> ${parent}`,
+      );
+    }
+    return target;
+  }
+  if (!canonicalRoots.some((root) => isInsideOrEqual(parent, root))) {
     throw new StepError(
-      `${label} 的绝对路径只允许套件自有根之下（无任何根包含 ${arg} -> ${canonical}）：` +
+      `${label} 的绝对路径只允许两个合成 vault 之下（无任何根包含 ${arg} -> ${target}）：` +
         `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
     );
   }
-  return canonical;
+  return target;
 }
 
 /**
@@ -4611,6 +4681,10 @@ function notificationSpec(step, action) {
 
 async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
   const p = pid();
+  // finding-727 P3-1：vault 动作的未知键在运行期同样 fail-loud（run.mjs 正常路径不复跑
+  // checkScenario）；`vaultRm` 上误写 `vault: second` 这类错误不得静默落回主 vault。
+  const vaultKeyProblem = vaultActionUnknownKeysProblem(step);
+  if (vaultKeyProblem) throw new StepError(vaultKeyProblem);
   switch (step.do) {
     case undefined:
     case "none":
@@ -6253,9 +6327,16 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // `rm` 的 flag，不放松落点。旧实现里非递归分支直接 `path.isAbsolute(f) ? f : …`，任意绝对
       // 路径都能删（只差一个 recursive 就把「删一个文件」升级成「删一棵目录」）。
       const files = step.files ?? [step.file];
+      if (!Array.isArray(files) || files.length === 0) {
+        throw new StepError(`do=vaultRm 需要 file 或非空的 files 数组，实际 ${JSON.stringify(step.files)}`);
+      }
+      if (step.recursive !== undefined && typeof step.recursive !== "boolean") {
+        throw new StepError(`do=vaultRm 的 recursive 需要布尔值，实际 ${JSON.stringify(step.recursive)}`);
+      }
       const removed = [];
       for (const f of files) {
-        const target = resolveVaultActionPath(f, { label: "do=vaultRm" });
+        // followFinal: false —— 最后一段是符号链接时删链接本身、不删目标（只校验链接所在位置）。
+        const target = resolveVaultActionPath(f, { label: "do=vaultRm", followFinal: false });
         await rm(target, { recursive: step.recursive === true, force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
         removed.push(path.basename(target));
       }
@@ -6396,7 +6477,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     }
     case "vaultAppend": {
       // finding-727：与 vaultWrite 同一道闸门（同族逃逸路径，只修 write 会留下 append 这个口子）。
-      const file = resolveVaultActionPath(step.file, { label: "do=vaultAppend" });
+      // P3-1：与 --check 传同一组参数——`vault: second` 在运行期同样落到第二合成 vault。
+      const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultAppend" });
       await appendFile(file, step.content ?? "");
       return file;
     }

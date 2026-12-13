@@ -4941,8 +4941,9 @@ test("window.moved 静态校验：moved:true 必带 control、control 与 target
 // finding-727：vault 类动作（vaultWrite / vaultAppend / vaultSparse / vaultRm）此前允许
 // 「相对路径 ../../x 写穿合成 vault」与「绝对路径删任意文件」。下面的用例把闸门的两面都钉住：
 // 允许面（合法相对 / 绝对路径）必须 PASS，逃逸面（.. / 链外绝对路径 / 符号链接）必须 FAIL
-// **且不产生副作用**——只看错误文案不看盘面会漏掉「先写后判」这类假红绿。
-test("vault 路径闸门：相对限本 vault、绝对限套件自有根，.. / 符号链接 / 根目录一律拒绝（finding-727）", () => {
+// **且不产生副作用**——只看错误文案不看盘面会漏掉「先写后判」这类假红绿。四个动作各有一条
+// 独立逃逸用例：反向必红按**单个动作**回退即可变红（评审 r1 P2-1 的缺口）。
+test("vault 路径闸门：相对限本 vault、绝对限两个合成 vault，.. / 符号链接 / 根目录一律拒绝（finding-727）", () => {
   const root = tmpRoot("vault-path-fence");
   useTmpEnv(root);
   const vault = process.env.LUMIR_ACCEPTANCE_VAULT;
@@ -4953,46 +4954,69 @@ test("vault 路径闸门：相对限本 vault、绝对限套件自有根，.. / 
   fs.mkdirSync(outside, { recursive: true });
   const victim = path.join(outside, "victim.md");
   fs.writeFileSync(victim, "outside\n");
+  fs.writeFileSync(path.join(vault, "real.md"), "real\n");
   fs.symlinkSync(outside, path.join(vault, "escape-dir"), "dir");
   fs.symlinkSync(path.join(outside, "dangling-target.md"), path.join(vault, "escape-dangling"));
+  fs.symlinkSync(path.join(vault, "real.md"), path.join(vault, "link-real.md"));
+  fs.symlinkSync(victim, path.join(vault, "link-out.md"));
+  // 经链接父目录的相对悬空链接（评审 r1 P3-3）：字面 dirname 解析会把它落回 vault 内，
+  // 而操作系统会解析到 vault 外——父目录必须先 realpath。
+  fs.symlinkSync("../escaped-via-rel.md", path.join(outside, "reldangling"));
 
   const realVault = fs.realpathSync(vault);
   const realSecond = fs.realpathSync(second);
-  const realRoot = fs.realpathSync(root);
 
   // 允许面：相对路径落在本步 vault（缺省验收 vault / vault: second），返回规范化绝对路径。
   assert.ok(resolveVaultActionPath("sub/a.md").startsWith(realVault + path.sep));
   assert.ok(resolveVaultActionPath("beta.md", { vault: "second" }).startsWith(realSecond + path.sep));
   // 允许面：绝对路径落在两个合成 vault（场景 263 的 `$vault-b/beta.md` 即此形态）。
   assert.ok(resolveVaultActionPath(path.join(second, "beta.md")).startsWith(realSecond + path.sep));
-  // 允许面：绝对路径落在套件自有根（本次运行的 env 目录 / 证据目录）。
-  assert.equal(resolveVaultActionPath(path.join(root, "env", "suite.md")), path.join(realRoot, "env", "suite.md"));
-  assert.equal(resolveVaultActionPath(path.join(root, "results", "suite.md")), path.join(realRoot, "results", "suite.md"));
+  // 允许面：删除时最后一段不跟随链接（P3-4）——链接本身在 vault 内即可删。
+  assert.equal(resolveVaultActionPath("link-out.md", { followFinal: false }), path.join(realVault, "link-out.md"));
+  assert.equal(resolveVaultActionPath("link-real.md", { followFinal: false }), path.join(realVault, "link-real.md"));
+  // 删除类仍校验**链接所在位置**：链接本身在 vault 内可删（悬空也照删），但链父目录指向
+  // vault 外时（`escape-dir/x.md` 的父目录是链外目录）删除落点也在 vault 外，必须拒绝。
+  assert.equal(resolveVaultActionPath("escape-dangling", { followFinal: false }), path.join(realVault, "escape-dangling"));
+  assert.throws(() => resolveVaultActionPath("escape-dir/x.md", { followFinal: false }), /必须落在/);
+  // 写盘类跟随最后一段：指向 vault 外的链接目标必须被展开后拒绝。
+  assert.throws(() => resolveVaultActionPath("link-out.md"), /必须落在/);
+  assert.equal(resolveVaultActionPath("link-real.md"), path.join(realVault, "real.md"));
 
-  // 拒绝面：.. 逃逸 / 链外绝对路径 / 根目录本身 / 符号链接（含悬空链接）/ 空路径。
+  // 拒绝面：套件自有根（隔离配置 / 证据目录）不再是放行面（P3-2，当前零消费者）。
+  assert.throws(() => resolveVaultActionPath(path.join(root, "env", "suite.md")), /只允许两个合成 vault/);
+  assert.throws(() => resolveVaultActionPath(path.join(root, "results", "suite.md")), /只允许两个合成 vault/);
+
+  // 拒绝面：.. 逃逸 / 链外绝对路径 / 根目录本身 / 符号链接（含悬空链接、经链接父目录的
+  // 相对悬空链接）/ 空路径。
   assert.throws(() => resolveVaultActionPath("../outside/escaped.md"), /必须落在/);
-  assert.throws(() => resolveVaultActionPath(victim), /只允许套件自有根/);
+  assert.throws(() => resolveVaultActionPath(victim), /只允许两个合成 vault/);
   assert.throws(() => resolveVaultActionPath("."), /根目录本身/);
   assert.throws(() => resolveVaultActionPath(vault), /根目录本身/);
   assert.throws(() => resolveVaultActionPath(second), /根目录本身/);
+  assert.throws(() => resolveVaultActionPath(".", { followFinal: false }), /根目录本身/);
+  assert.throws(() => resolveVaultActionPath(vault, { followFinal: false }), /根目录本身/);
   assert.throws(() => resolveVaultActionPath("escape-dir/x.md"), /必须落在/);
   assert.throws(() => resolveVaultActionPath("escape-dangling"), /必须落在/);
+  assert.throws(() => resolveVaultActionPath("escape-dir/reldangling"), /必须落在/, "P3-3：相对链接目标要按父目录真实路径解析");
   assert.throws(() => resolveVaultActionPath(""), /非空/);
   assert.throws(() => resolveVaultActionPath(undefined), /非空/);
 });
 
-test("vault 动作运行期闸门：逃逸动作判红且不产生副作用；递归与非递归共用闸门（finding-727）", async () => {
+test("vault 动作运行期闸门：四个动作的逃逸各自判红且不产生副作用；递归 / 链接 / 未知键同口径（finding-727）", async () => {
   const root = tmpRoot("vault-path-fence-run");
   useTmpEnv(root);
   const vault = process.env.LUMIR_ACCEPTANCE_VAULT;
+  const second = secondVaultDir();
   const outside = path.join(root, "outside");
   fs.mkdirSync(path.join(vault, "sub"), { recursive: true });
   fs.mkdirSync(outside, { recursive: true });
+  fs.mkdirSync(second, { recursive: true });
   const victim = path.join(outside, "victim.md");
   fs.writeFileSync(victim, "outside\n");
   fs.symlinkSync(outside, path.join(vault, "escape-dir"), "dir");
 
-  // ① 相对 .. 逃逸写：动作 FAIL，且 vault 外的目标文件**没有被创建**（只判错误文案会漏「先写后判」）。
+  // ① vaultWrite 相对 .. 逃逸写：动作 FAIL，且 vault 外的目标文件**没有被创建**（只判错误文案
+  //    会漏「先写后判」）。
   const up = await drive(root, {
     steps: [{ name: ".. 逃逸写", do: "vaultWrite", file: "../outside/escaped.md", content: "x\n" }],
   });
@@ -5000,20 +5024,52 @@ test("vault 动作运行期闸门：逃逸动作判红且不产生副作用；�
   assert.match(up.records.at(-1)?.detail ?? "", /必须落在/);
   assert.equal(fs.existsSync(path.join(outside, "escaped.md")), false, "逃逸写入不得落地");
 
-  // ② 绝对路径删链外文件：动作 FAIL，victim 仍在。
+  // ② vaultAppend 相对 .. 逃逸：P2-1 的独立反向必红（回退 append 到旧实现必须变红）。
+  const appendUp = await drive(root, {
+    steps: [{ name: "append .. 逃逸", do: "vaultAppend", file: "../outside/escaped-append.md", content: "x\n" }],
+  });
+  assert.equal(appendUp.status, "FAIL");
+  assert.match(appendUp.records.at(-1)?.detail ?? "", /必须落在/);
+  assert.equal(fs.existsSync(path.join(outside, "escaped-append.md")), false, "append 逃逸不得落地");
+
+  // ③ vaultSparse 经符号链接逃逸：P2-1 的独立反向必红（回退 sparse 到旧实现必须变红）。
+  const sparseLink = await drive(root, {
+    steps: [{ name: "sparse 链接逃逸", do: "vaultSparse", file: "escape-dir/sparse.bin", size: 16 }],
+  });
+  assert.equal(sparseLink.status, "FAIL");
+  assert.match(sparseLink.records.at(-1)?.detail ?? "", /必须落在/);
+  assert.equal(fs.existsSync(path.join(outside, "sparse.bin")), false, "sparse 逃逸不得落地");
+
+  // ④ vaultSparse + vault: second 的相对逃逸：运行期必须按第二 vault 解析（P3-1），
+  //    逃逸目标是第二 vault 的父目录，不是主 vault 内。
+  const sparseSecond = await drive(root, {
+    steps: [{ name: "sparse 第二 vault 逃逸", do: "vaultSparse", vault: "second", file: "../sparse-escape.bin", size: 16 }],
+  });
+  assert.equal(sparseSecond.status, "FAIL");
+  assert.equal(fs.existsSync(path.join(root, "sparse-escape.bin")), false);
+
+  // ⑤ 绝对路径删链外文件：动作 FAIL，victim 仍在。
   const rm = await drive(root, { steps: [{ name: "删链外文件", do: "vaultRm", file: victim }] });
   assert.equal(rm.status, "FAIL");
-  assert.match(rm.records.at(-1)?.detail ?? "", /只允许套件自有根/);
+  assert.match(rm.records.at(-1)?.detail ?? "", /只允许两个合成 vault/);
   assert.ok(fs.existsSync(victim), "链外文件不得被删");
 
-  // ③ 符号链接目录写：动作 FAIL，链接指向的目录里没有新文件。
+  // ⑥ 符号链接目录写：动作 FAIL，链接指向的目录里没有新文件。
   const viaLink = await drive(root, {
     steps: [{ name: "链接逃逸写", do: "vaultWrite", file: "escape-dir/through-link.md", content: "x\n" }],
   });
   assert.equal(viaLink.status, "FAIL");
   assert.equal(fs.existsSync(path.join(outside, "through-link.md")), false, "链接逃逸写入不得落地");
 
-  // ④ 允许面：相对写 + 绝对删同一文件（同一路径的两种合法写法）都必须真的执行。
+  // ⑦ 经链接父目录的相对悬空链接（P3-3）：父目录先 realpath 再展开相对目标，落点必须在 vault 内。
+  fs.symlinkSync("../escaped-via-rel.md", path.join(outside, "reldangling"));
+  const relDangling = await drive(root, {
+    steps: [{ name: "链接父目录 + 相对悬空链接", do: "vaultWrite", file: "escape-dir/reldangling", content: "x\n" }],
+  });
+  assert.equal(relDangling.status, "FAIL");
+  assert.equal(fs.existsSync(path.join(root, "escaped-via-rel.md")), false);
+
+  // ⑧ 允许面：相对写 + 绝对删同一文件（同一路径的两种合法写法）都必须真的执行。
   const ok = await drive(root, {
     steps: [
       { name: "写子路径", do: "vaultWrite", file: "sub/a.md", content: "A\n" },
@@ -5023,30 +5079,68 @@ test("vault 动作运行期闸门：逃逸动作判红且不产生副作用；�
   assert.equal(ok.status, "PASS", JSON.stringify(ok.records));
   assert.equal(fs.existsSync(path.join(vault, "sub", "a.md")), false);
 
-  // ⑤ recursive 与非 recursive 共用同一道闸门：vault 内目录允许递归删；链外绝对路径
-  //    即使写 recursive: true 也拒绝，且目录内容不被碰。
-  fs.mkdirSync(path.join(vault, "sub", "deep"), { recursive: true });
-  fs.writeFileSync(path.join(vault, "sub", "deep", "x.md"), "x\n");
-  const recIn = await drive(root, { steps: [{ name: "递归删 vault 内目录", do: "vaultRm", file: "sub/deep", recursive: true }] });
-  assert.equal(recIn.status, "PASS", JSON.stringify(recIn.records));
-  assert.equal(fs.existsSync(path.join(vault, "sub", "deep")), false);
-  const recOut = await drive(root, { steps: [{ name: "递归删链外目录", do: "vaultRm", file: outside, recursive: true }] });
-  assert.equal(recOut.status, "FAIL");
-  assert.ok(fs.existsSync(victim), "递归删除同样不得越过闸门");
+  // ⑨ vaultAppend + vault: second 真的写进第二 vault（P3-1：运行期与 --check 参数一致）。
+  const appendSecond = await drive(root, {
+    steps: [{ name: "append 第二 vault", do: "vaultAppend", vault: "second", file: "beta.md", content: "B\n" }],
+  });
+  assert.equal(appendSecond.status, "PASS", JSON.stringify(appendSecond.records));
+  assert.equal(fs.readFileSync(path.join(second, "beta.md"), "utf8"), "B\n");
+  assert.equal(fs.existsSync(path.join(vault, "beta.md")), false);
+
+  // ⑩ vaultRm 对符号链接删链接本身、不删目标（P3-4）；指向 vault 外的链接同样只删链接。
+  fs.writeFileSync(path.join(vault, "rm-real.md"), "real\n");
+  fs.symlinkSync(path.join(vault, "rm-real.md"), path.join(vault, "rm-link-real.md"));
+  fs.symlinkSync(victim, path.join(vault, "rm-link-out.md"));
+  fs.symlinkSync(path.join(outside, "rm-dangling-target.md"), path.join(vault, "rm-dangling.md"));
+  const rmLinks = await drive(root, {
+    steps: [
+      { name: "删链接（指向 vault 内）", do: "vaultRm", file: "rm-link-real.md" },
+      { name: "删链接（指向 vault 外）", do: "vaultRm", file: "rm-link-out.md" },
+      { name: "删悬空链接", do: "vaultRm", file: "rm-dangling.md" },
+    ],
+  });
+  assert.equal(rmLinks.status, "PASS", JSON.stringify(rmLinks.records));
+  for (const link of ["rm-link-real.md", "rm-link-out.md", "rm-dangling.md"]) {
+    assert.equal(fs.existsSync(path.join(vault, link)), false, `链接 ${link} 应被删除`);
+  }
+  assert.equal(fs.readFileSync(path.join(vault, "rm-real.md"), "utf8"), "real\n", "链接目标不得被删");
+  assert.ok(fs.existsSync(victim), "链接指向的 vault 外文件不得被删");
+  assert.equal(fs.existsSync(path.join(outside, "rm-dangling-target.md")), false);
+
+  // ⑪ 未知键 fail-loud：vaultRm 上写 vault 不得静默落回主 vault（P3-1）。
+  const unknownKey = await drive(root, {
+    steps: [{ name: "vaultRm 写 vault", do: "vaultRm", file: "sub/a.md", vault: "second" }],
+  });
+  assert.equal(unknownKey.status, "FAIL");
+  assert.match(unknownKey.records.at(-1)?.detail ?? "", /不认识的键 vault/);
 });
 
-test("vault 动作路径闸门静态校验：逃逸 / 越界 / 递归类型 / 空路径各报 problem（finding-727）", () => {
+test("vault 动作静态校验：逃逸 / 越界 / 未知键 / 递归类型 / 空路径各报 problem（finding-727）", () => {
   const root = tmpRoot("vault-path-fence-check");
   useTmpEnv(root);
   const problems = (step) => checkScenario({ id: "fence-check", item: 0, steps: [step] });
   assert.deepEqual(problems({ name: "合法相对", do: "vaultWrite", file: "a.md", content: "a" }), []);
+  assert.deepEqual(problems({ name: "合法 second", do: "vaultAppend", file: "a.md", content: "a", vault: "second" }), []);
   assert.ok(problems({ name: ".. 逃逸", do: "vaultWrite", file: "../x.md", content: "a" }).some((p) => p.includes("必须落在")));
-  assert.ok(problems({ name: "绝对越界", do: "vaultRm", file: "/etc/hosts" }).some((p) => p.includes("只允许套件自有根")));
+  assert.ok(
+    problems({ name: "append 逃逸", do: "vaultAppend", file: "../x.md", content: "a" }).some((p) => p.includes("必须落在")),
+  );
+  assert.ok(
+    problems({ name: "sparse 逃逸", do: "vaultSparse", file: "../x.bin", size: 16 }).some((p) => p.includes("必须落在")),
+  );
+  assert.ok(problems({ name: "绝对越界", do: "vaultRm", file: "/etc/hosts" }).some((p) => p.includes("只允许两个合成 vault")));
   assert.ok(
     problems({ name: "根目录本身", do: "vaultRm", file: process.env.LUMIR_ACCEPTANCE_VAULT }).some((p) => p.includes("根目录本身")),
   );
   assert.ok(problems({ name: "递归类型", do: "vaultRm", file: "a.md", recursive: "yes" }).some((p) => p.includes("recursive 需要布尔值")));
   assert.ok(problems({ name: "空路径", do: "vaultWrite", content: "a" }).some((p) => p.includes("非空")));
   assert.ok(problems({ name: "未知 vault", do: "vaultSparse", file: "a.md", size: 10, vault: "other" }).some((p) => p.includes("second")));
+  // 不认识的键：vaultRm 上的 vault、vaultWrite 上的 recursive，都不得静默接受（P3-1）。
+  assert.ok(problems({ name: "rm 上的 vault", do: "vaultRm", file: "a.md", vault: "second" }).some((p) => p.includes("不认识的键 vault")));
+  assert.ok(
+    problems({ name: "write 上的 recursive", do: "vaultWrite", file: "a.md", content: "a", recursive: true }).some((p) =>
+      p.includes("不认识的键 recursive"),
+    ),
+  );
+  assert.ok(problems({ name: "rm files 类型", do: "vaultRm", files: "a.md" }).some((p) => p.includes("非空的 files 数组")));
 });
-

@@ -952,8 +952,8 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `sleep` | `ms` | 等待。只用于三类口径：①外部写入后留一拍（≥1s，见「`do: settle` 的真实语义」节）；②负向判据的**有界观察窗**（定时任务类场景见「cron 场景的等待口径」节）；③no-op 保存的**缺席窗口**（≥1500ms，见「保存后的磁盘断言」第 4 条，`--check` 强制）。不要拿它猜异步事件的时长 |
 | `record` | `as`、`file` | 记下文件 sha256/mtime，供 `changedSince`/`unchangedSince`/`mtimeNewerThan` 比较。`file` **支持 glob**（与 file 断言同源：取匹配文件里 mtime 最新那一份——诊断日志这类「文件名由 app 决定」的产物要用它）；**目标不存在即报错**，不把基线记成 null（null 基线在 `mtimeNewerThan` 那边会退化成「0 基线」的假绿，M272 补） |
 | `recordEditor` | `as` | 记下编辑器文本，供 `editor.unchangedSince` 做**逐字节**比较。M864 起读数走**稳定读**：连续两次逐字节一致**且不含 U+FFFD** 才记基线；重读上限（默认 6 次 × 200ms）内仍不稳定 ⇒ **InfraError、整场 INVALID，拒记基线**（fail-closed，不拿最后一次残读/抖动值当基线）。KimiCU 的 AX 长值偶发在 UTF-8 边界截断（148 真机 run3/run6 现场） |
-| `vaultWrite` / `vaultAppend` | `file`、`content`；`vaultWrite` 另接受 `vault: "second"` | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录。**路径闸门见下节「vault 类动作的路径闸门」** |
-| `vaultRm` | `file` 或 `files`、`recursive`（布尔，缺省 false） | 从外部**真删除**（不存在即报错）——触发 `fs_not_found` 与「保存冲突」是两条不同分支。`recursive: true` 只用于清场景自己造的目录；**递归与非递归共用同一道路径闸门**（见下节） |
+| `vaultWrite` / `vaultAppend` | `file`、`content`；两者都接受 `vault: "second"`（缺省 = 验收 vault） | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录。**路径闸门见下节「vault 类动作的路径闸门」** |
+| `vaultRm` | `file` 或 `files`、`recursive`（布尔，缺省 false） | 从外部**真删除**（不存在即报错）——触发 `fs_not_found` 与「保存冲突」是两条不同分支。`recursive: true` 只用于清场景自己造的目录；**递归与非递归共用同一道路径闸门**（见下节）。最后一段是符号链接时**删链接本身、不删目标**（只校验链接所在位置） |
 | `vaultSparse` | `file`、`size`（正整数，字节）、`vault?` | `ftruncate` 出一个「大小 = size、内容为零、几乎不占磁盘」的稀疏文件（路径闸门与 `vaultWrite` 同一道）。用途：把 app 的**按大小拒绝**分支（50MB 上限）变成可达，或给**瞬时状态**（装载指示这类）撑开观察窗（场景 49 / 60）。`vault: "second"` 指定写入第二个合成 vault——**撑窗口的放大器必须落在切换目标那一侧**（场景 60：切换目标是 B，窗口就在 B 的装载段）；缺省是验收 vault |
 | `configWrite` | `lastVault`、`keys`、`restart`、`requireVault`、`theme`、`contentWidth`、排版三项、`autoIndent`、`editor` | 改写隔离 config.json（默认重启 app）。`lastVault` **缺省沿用当前值**（显式给才覆盖）——启动恢复的失效路径靠它把 `last_vault` 指向一个不存在的目录；`requireVault: false` 只放宽本步重启的就绪门（见下条）。`theme` / `contentWidth` / 排版三项 / `autoIndent`（M272，`editor.auto_indent`）同样**缺省沿用当前值**（M228 起含 `ui.content_width`）：一次 configWrite MUST NOT 把前面设过的键连表抹掉。**`editor`（M379，早期「`config` 通道只透传 `keys`」缺口）**：给一张 `[editor]` 表（snake_case 键）**整表透传**——当前表整份带过来、这张表覆盖，具名参数仍优先。用于构造「M180 这类新增 editor 配置项」的启动口径，新键不必回来改套件；同一张表也可直接写在 front-matter 的 `config: { editor: … }` 里（起 app 之前生效） |
 | `clipboardImage` | `synth: { width, height, seed }`（三个正整数，全可选） | **合成一张 png 并置入系统剪贴板**（M416，change paste-clipboard-image）：`scripts/acceptance/lib/png.mjs` 手写 PNG 编码器（`node:zlib`，零新增依赖）+ 确定性「类截图」生成器（同 `seed` ⇒ 逐字节相同的图，S2 的跨笔记去重据此可复现）；落盘到临时目录后经 `osascript` 的 `«class PNGf»` 置剪贴板（pasteboard 上同时出现 `public.png` + `public.tiff`，即系统截图的形态）。**二进制 fixture 不落 git**——分辨率是场景参数，能生成的东西不落二进制。动作把合成图的分辨率与**字节数**写进证据（`note`），S5 的体积实证取它做「剪贴板侧」读数 |
@@ -964,22 +964,32 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 
 ### vault 类动作的路径闸门（finding-727）
 
-`vaultWrite` / `vaultAppend` / `vaultSparse` / `vaultRm` 是套件里唯一「场景能写 / 删盘」的动作，
-因此路径判定收在**唯一一处** `execute.mjs` 的 `resolveVaultActionPath`（静态 `--check` 与运行期共用）：
+**覆盖面**：本次闸门只管 `vaultWrite` / `vaultAppend` / `vaultSparse` / `vaultRm` 四个动作——
+它们是套件里仅有的「按场景参数写 / 删任意路径」的动作。其余写盘动作的落点不是场景给的自由
+路径，各自的约束见本节末表。四个动作的路径判定收在**唯一一处** `execute.mjs` 的
+`resolveVaultActionPath`（静态 `--check` 与运行期共用同一函数、同一组参数与同一份键表）：
 
 - **相对路径**：相对本步的合成 vault（`vault: second` 用第二个），规范化后必须严格落在该
   vault 内；`../../x` 这类 `..` 逃逸拒绝。
-- **绝对路径**：只允许两个合成 vault 与**套件自有根**（本次运行的证据目录 `resultsRoot()`、
-  隔离配置目录 `envHome()`）之下；根目录本身一律拒绝。场景 263 的 `$vault-b/beta.md` 这类
-  合法绝对写法因此照常可用，用户 HOME / `/etc` / 别的仓目录一律拒绝。
-- **符号链接**：先按真实路径规范化（含悬空链接的目标展开）再判，链接指向 root 之外即拒；
-  `vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种形态都覆盖。
+- **绝对路径**：只允许两个合成 vault 之下，根目录本身一律拒绝。场景 263 的 `$vault-b/beta.md`
+  这类合法绝对写法因此照常可用；用户 HOME / `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。
+  `suiteOwnedRoots()` 是将来新增放行根的**唯一扩展点**，当前返回空列表（没有消费者；隔离
+  配置目录的写入口径只由 `util.mjs::envRelPath` 定义，不在这里开第二条通道）。
+- **符号链接**：写盘类先按真实路径规范化（含悬空链接的目标展开、链父目录先 realpath 再解析
+  相对目标）再判，链接指向 root 之外即拒；`vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种
+  形态都覆盖。`vaultRm` 不跟随最后一段：删链接本身，链接目标不受影响。
 - **递归删除不放松落点**：`vaultRm` 的 `recursive` 只改 `rm` 的 flag，递归与非递归共用
   同一道闸门。
+- **未知键 fail-loud**：四个动作只接受各自键表（如 `vaultRm` 不接受 `vault`），写错键名在
+  `--check` 与运行期都报错，不静默落回主 vault。
 
-以后要新增一个套件自有根，只改 `execute.mjs` 的 `suiteOwnedRoots()` 一处，不要在动作里各写
-前缀比较（REVIEW.md「同一语义两处真源」条）。闸门自己的用例见 `lib/execute.test.mjs`
-（允许面 PASS + 逃逸面 FAIL 且**盘面无副作用**的双向判据）。
+闸门自己的用例见 `lib/execute.test.mjs`：允许面 PASS + 逃逸面 FAIL 且**盘面无副作用**的双向
+判据，四个动作各有独立逃逸用例（反向必红可逐个动作回退验证）。
+
+其余写盘动作的落点约束（现状，不归本闸门管）：`envWrite` / `mockFill` / `seed.envFiles` /
+`envChmod` 只收相对 `<envHome>/lumir` 的路径（`envRelPath`，拒绝对路径与 `..`）；`configWrite` /
+`cronStateEdit` / `cronTaskEdit` / `restart.windowState` 的落点都是隔离配置目录下的固定文件；
+`migrateHarnessSessions` 只以隔离配置目录为入参跑仓内一次性脚本。
 
 ### `do: settle` 的真实语义与「外部写入后先留一拍」（M249）
 
