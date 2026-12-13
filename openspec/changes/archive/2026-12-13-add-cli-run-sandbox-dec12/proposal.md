@@ -11,7 +11,7 @@
 
 ## Why
 
-- [ADR 0011](../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 不变量 1：deny 路径对 agent 的任何子进程都不可读；Decision 第 4 节：所有 `cli_run` 子进程在 Seatbelt 里跑，vault 之间默认互不可见（Alex 2026-12-12 采纳）。
+- [ADR 0011](../../../../docs/adr/0011-harness-sandbox-and-auto-review.md) 不变量 1：deny 路径对 agent 的任何子进程都不可读；Decision 第 4 节：所有 `cli_run` 子进程在 Seatbelt 里跑，vault 之间默认互不可见（Alex 2026-12-12 采纳）。
 - 第 1 环只拦住了 Lumir 进程内的通道。`cli_run` 继承应用的完整权限，`cat finance/q3.md` 或 `cat <另一个 vault>/x.md` 照样能读（`src-tauri/src/harness/tools.rs:1553-1591`）。
 - `cli_run` 只有一个 spawn 点（`tools.rs:1553`），改为经系统自带的 `/usr/bin/sandbox-exec` 启动即可覆盖整棵子进程树。ADR 0011 已排除第三方沙箱运行时库，Codex 的 Seatbelt 基础策略（Apache-2.0）作为底稿。
 
