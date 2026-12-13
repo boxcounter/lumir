@@ -168,7 +168,7 @@
 | 150 | `150-harness-composer-line-start-and-caret-geometry` | composer 卡片后空行：⌃B 落前一行行末 + ⌃A 回行首（M457） | full |
 | 151 | `151-harness-approval-reason` | 批准卡判定依据行（M459；新集合 change replace-permission-modes-with-review-tiers-dec12）：ask 档下命中必审规则的两类越界动作各说得出理由、vault 命令规则 forbid 的原文落工具行（mock provider） | full |
 | 152 | `152-harness-transcript-link-and-time`<br>`152b-harness-bracket-link-dec12`<br>`152c-harness-bare-url-cjk-dec13`<br>`152t-harness-link-tab` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数<br>harness 面板：方括号文本按正文可见、里面的裸 URL 是只含 URL 的锚；标签是 URL 的标准链接取 `(` 之后的目标<br>harness 面板：裸 URL 止于首个 CJK / 全角字符之前，紧随的中文是正文，非 CJK 路径与百分号编码留在锚里<br>harness 外链 Tab 可达：合成回复里的外链可被 Tab 聚焦、Enter 弹链接菜单、Esc 归还焦点到该链接 | full<br>full<br>full<br>full |
-| 153 | `153-ordered-list-auto-mode` | 列表自动模式（M461）——进入列表编辑、Enter 续行 / 空项退出、裸 marker 第一次 Backspace 删除 | full |
+| 153 | `153-ordered-list-auto-mode` | 列表自动模式——段落后「1. 」原文、首字后成为列表、Enter 续行 / 空项退出、段落后 marker 形文本 Backspace 逐字符删（change retire-bare-marker-editing-state） | full |
 | 154 | `154-harness-composer-prev-line-end` | composer 末段空行行首 ⌃B 落上一行行末（M465，HC4 第 1 条） | full |
 | 155 | `155-harness-ctxpop-tokens` | Harness 气泡读数：上下文已用/上限 tokens（k/m 单位）+ 会话命中率（只百分比）；本回合 / 写入行不渲染；空会话无假读数 | full |
 | 156 | `156-harness-composer-ime-composition-freeze` | composer IME：CM 持有组合状态，原生 WKWebView 拼音与 Backspace 人工终判 | evidence |

@@ -282,11 +282,12 @@ ASCII 空格 / tab：
 
 - 活动无空格真空项（`1.` / `1)` / `2.` / `9)`）显示完整原文——无 marker widget、
   无悬挂缩进、无 marker 原子步；光标离开后恢复正常列表渲染。
-- 段落后无空格 `1.` / `1)` 不再是裸候选，普通字符全程原文，Enter / Backspace 走普通
-  文本路径；首个 `[ \t]` 才恢复既有候选反馈。
+- 段落后的 `1.` / `1)` 是段落文字，普通字符全程原文，Enter / Backspace 走普通文本路径；
+  change retire-bare-marker-editing-state 起加空格后的 `1. ` 同样是原文，敲下首字（以 1 起号、非空）
+  才成为真列表（docs/specs/lists.md S2 / S4）。
 - NBSP / 全角空格不是分隔空白；不自动补字节。
 
 本场景只判 WKWebView 下的输入与保存字节：AX 值用于区分「同一行原文」与「marker + 正文
 换行序列化」，渲染形态（原文 / marker widget / 悬挂缩进）看截图。逐行 marker 数量、行高 /
 padding / 悬挂缩进计算值与逐键矩阵归 `tests/unit/list-marker-separator-dec05.test.ts`、
-`tests/unit/bare-marker-block.test.ts` 与 `tests/visual/scenes/list-semantics-dec05.spec.ts`。
+`tests/unit/reveal-only-guard.test.ts` 与 `tests/visual/scenes/list-semantics-dec05.spec.ts`。

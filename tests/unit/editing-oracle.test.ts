@@ -2,7 +2,7 @@
 //
 // 分工：
 // - 独立期望值全部来自 `./editing-oracle-model.ts`（不 import 生产代码）；
-// - 生产面只当**适配器**：正文用真实 `EditorState` + 真 parser + 生产 Enter / 裸行 Backspace /
+// - 生产面只当**适配器**：正文用真实 `EditorState` + 真 parser + 生产 Enter /
 //   marker 钳制纯函数；composer 用 M831 的 CM `EditorState`（text/caret/cards）与生产事务。
 // - 真 `EditorView`、IME 事件序与真实浏览器接线在 `tests/visual/scenes/editing-oracle.spec.ts`；
 //   真机 witness 在验收场景 260。本层不伪造 DOM。
@@ -23,7 +23,7 @@ import { deleteCharBackward, deleteCharForward, history, isolateHistory, redo, u
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import type { EditorView } from "@codemirror/view";
-import { backspaceBareMarkerLine, enterWithAutoIndent } from "../../src/enter-indent.ts";
+import { enterWithAutoIndent } from "../../src/enter-indent.ts";
 import { listHiddenRangeAt } from "../../src/preview/lists.ts";
 import {
   appendComposerAttachments,
@@ -44,7 +44,6 @@ import {
   ComposerOracle,
   applyBodyOp,
   applyComposerOp,
-  bareBackspacePositions,
   bodyCategory,
   bodyHorizontalStep,
   composerCategory,
@@ -129,18 +128,15 @@ test("模型自检：连续空列表项 Enter 只在空项上删 marker、不新
   assert.equal(model.doc, "- first\n\n- \n- \n");
 });
 
-test("模型自检：裸 marker 行 Backspace 单次删标记；非裸上下文不接管", () => {
-  const bare = "para\n1. ";
-  assert.deepEqual(bareBackspacePositions(bare), [bare.length]);
-  const model = new BodyOracle(bare, bare.length);
-  model.bareMarkerBackspace();
-  assert.equal(model.doc, "para\n");
-  assert.equal(model.head, 5);
-
+test("模型自检：段落后的 marker 形文本行 Enter 按段落平换行（不退出、不续号）", () => {
+  for (const [doc, expected] of [["para\n1. ", "para\n1. \n"], ["para\n2. abc", "para\n2. abc\n"], ["para\n+ ", "para\n+ \n"]] as const) {
+    const model = new BodyOracle(doc, doc.length);
+    model.enter();
+    assert.equal(model.doc, expected, JSON.stringify(doc));
+  }
   const real = new BodyOracle("- a\n- ", 6);
-  assert.deepEqual(bareBackspacePositions("- a\n- "), [], "真实列表空项不是裸行，Backspace 归原生删除");
-  real.bareMarkerBackspace();
-  assert.equal(real.doc, "- a\n- ", "模型不接管时必须逐字节不变");
+  real.enter();
+  assert.equal(real.doc, "- a\n", "真实列表空项仍按 M399 退出");
 });
 
 /** 生产 Enter 的最小驱动（与主体对拍装置同形：真 state + 假 view）。 */
@@ -331,25 +327,6 @@ function bodyAdapter(doc: string, caret: number): BodyAdapter {
           state = completeTree(state);
           return;
         }
-        case "bareBackspace": {
-          if (op.at !== undefined) {
-            state = state.update({
-              selection: EditorSelection.cursor(op.at),
-              annotations: Transaction.addToHistory.of(false),
-            }).state;
-          }
-          settle();
-          const handle = view();
-          const handled = backspaceBareMarkerLine(handle);
-          assert.equal(
-            handled,
-            true,
-            `生产裸 marker Backspace 未接管：${JSON.stringify(op)} doc=${JSON.stringify(state.doc.toString())}`,
-          );
-          state = handle.state;
-          state = completeTree(state);
-          return;
-        }
         case "undo": {
           const handle = view();
           undo(handle);
@@ -379,11 +356,11 @@ interface BodyWorld {
 const BODY_WORLDS: BodyWorld[] = [
   { name: "plain", doc: "alpha beta\n第二行\n" },
   { name: "empty-list", doc: "- first\n- \n- \n" },
-  { name: "bare-marker", doc: "para\n1. \n" },
+  { name: "marker-paragraph", doc: "para\n1. \n" },
   { name: "mixed-list", doc: "intro\n1. one\n- \n\n3) three\n" },
 ];
 
-/** 每个 world 的固定前缀：普通文本 / 替换选区 / 连续空列表 / 裸 marker / undo-redo / 保存。 */
+/** 每个 world 的固定前缀：普通文本 / 替换选区 / 连续空列表 / 段落后的 marker 形文本 / undo-redo / 保存。 */
 function fixedBodyScript(world: BodyWorld): BodyOp[] {
   const scratch = new BodyOracle(world.doc);
   const ops: BodyOp[] = [];
@@ -416,8 +393,9 @@ function fixedBodyScript(world: BodyWorld): BodyOp[] {
     push({ kind: "insert", text: " tail" });
     push({ kind: "enter" });
   }
-  if (world.name === "bare-marker") {
-    push({ kind: "bareBackspace", at: lineEnds(scratch.doc)[1] });
+  if (world.name === "marker-paragraph") {
+    // 段落后的 `1. ` 是非结构行（lists.md S3）：Enter 按段落平换行，marker 原样留在上一行。
+    push({ kind: "enter", at: lineEnds(scratch.doc)[1] });
     push({ kind: "insert", text: "1. " });
     push({ kind: "enter" });
     push({ kind: "insert", text: "1. a" });
@@ -443,7 +421,6 @@ function needsSelection(op: BodyOp | ComposerOp): boolean {
     case "compositionStart":
       return true;
     case "enter":
-    case "bareBackspace":
       return op.at === undefined;
     default:
       return false;
@@ -459,7 +436,6 @@ function writesSelection(op: BodyOp | ComposerOp): boolean {
     case "deleteBackward":
     case "deleteForward":
     case "enter":
-    case "bareBackspace":
     case "softBreak":
     case "compositionUpdate":
     case "compositionDelete":
@@ -537,7 +513,7 @@ test("正文对拍：固定前缀 + 随机序列（4 worlds × seeds），doc / 
       for (const [category, count] of histogram) totals.set(category, (totals.get(category) ?? 0) + count);
     }
   }
-  for (const category of ["plain", "list", "marker", "history", "save"] as const) {
+  for (const category of ["plain", "list", "history", "save"] as const) {
     assert.ok((totals.get(category) ?? 0) > 0, `随机序列空转：${category} 类操作为 0（${JSON.stringify([...totals])}）`);
   }
 });
@@ -634,14 +610,9 @@ test("单项首项正文起点 Enter：结构仍为两 item OrderedList，一次
   );
 });
 
-test("模型自检：无分隔空白的 `1.` / `1)` 不再是裸候选（普通文本命令）", () => {
-  // change require-list-marker-separator-dec05：行尾无空白的 marker 只在真列表里是空项；
-  // 段落后形态既不是候选，也不触发整 marker Backspace / Enter 退出。
+test("模型自检：无分隔空白的 `1.` / `1)` 在段落后是普通文字（Enter 普通换行）", () => {
   for (const doc of ["para\n1.", "para\n1)", "para\n2.", "para\n9)"]) {
-    assert.deepEqual(bareBackspacePositions(doc), [], `${JSON.stringify(doc)}：不再是裸候选`);
     const model = new BodyOracle(doc, doc.length);
-    model.bareMarkerBackspace();
-    assert.equal(model.doc, doc, "模型不接管时逐字节不变");
     model.enter();
     assert.equal(model.doc, `${doc}\n`, "无分隔空白 marker 上的 Enter 是普通换行");
   }
@@ -656,11 +627,10 @@ test("模型自检：无分隔空白的 `1.` / `1)` 不再是裸候选（普通�
   assert.equal(real.doc, "1. a\n", "真列表空第二项 Enter 仍退出");
 });
 
-test("正文对拍：一次 undo 撤销结构步（列表 Enter / 裸 marker Backspace），一次 redo 恢复", () => {
+test("正文对拍：一次 undo 撤销结构步（列表 Enter / 段落后 marker 形文本的 Enter），一次 redo 恢复", () => {
   const cases: Array<{ doc: string; op: BodyOp }> = [
     { doc: "- a\n- ", op: { kind: "enter", at: 6 } },
     { doc: "para\n1. ", op: { kind: "enter", at: 8 } },
-    { doc: "para\n1. ", op: { kind: "bareBackspace", at: 8 } },
     { doc: "1. a\n1. b", op: { kind: "enter", at: 9 } },
   ];
   for (const item of cases) {
@@ -722,15 +692,16 @@ test("marker 水平导航对拍：隐藏区间是一个原子步（生产 listHi
     assert.equal(listHiddenRangeAt(state, range.to, false), null, "内容起点本身不钳制");
   }
 
-  // 裸 marker 行的隐藏区间受「选区与行相接」门控（B1）：光标在别处时生产不隐藏。
-  // `para\n1. x` 是真实列表项（非空项可以打断段落），不是裸行；裸行取空 marker 项。
-  const bare = "para\n1. \n";
-  const bareRange = hiddenMarkerRangeAt(bare, 5)!;
-  const away = completeTree(EditorState.create({ doc: bare, selection: EditorSelection.cursor(0), extensions: MD }));
-  assert.equal(listHiddenRangeAt(away, bareRange.from + 1, true), null, "光标不在裸行时源码可见，不钳制");
-  const on = completeTree(EditorState.create({ doc: bare, selection: EditorSelection.cursor(bare.length - 1), extensions: MD }));
-  assert.equal(listHiddenRangeAt(on, bareRange.from + 1, true), bareRange.to, "光标驻留裸行时按隐藏区间钳制");
-  assert.equal(bodyHorizontalStep(bare, bareRange.from, true), bareRange.to, "模型给出同一步的期望落点");
+  // 段落后的 marker 形文本行（非结构行，lists.md S2）：光标在不在该行都没有隐藏区间，不钳制。
+  // 模型的 hiddenMarkerRangeAt 是纯文本近似，只适用于真列表行，这里只读生产。
+  const literal = "para\n1. \n";
+  for (const caret of [0, literal.length - 1]) {
+    const state = completeTree(EditorState.create({ doc: literal, selection: EditorSelection.cursor(caret), extensions: MD }));
+    for (const pos of [6, 7]) {
+      assert.equal(listHiddenRangeAt(state, pos, true), null, `caret ${caret} pos ${pos}：不钳制`);
+      assert.equal(listHiddenRangeAt(state, pos, false), null, `caret ${caret} pos ${pos}：不钳制`);
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------

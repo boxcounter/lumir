@@ -198,48 +198,8 @@ function nextMarkerText(marker: MarkerText): string {
   return marker.ordered ? `${(marker.number ?? 0) + 1}${marker.delimiter} ` : `${marker.marker} `;
 }
 
-/** 裸 marker 行的文本级近似：**带分隔空白的空 marker 行**且上一行是普通正文（非列表行、
- *  非空行）。
- *
- *  生产侧的裸行判定走语法树（`bareListMarkerLine`）；本模型不重建语法树，只在生成器实际
- *  会产出的形态上给出等价判据：`para\n1. `。真实列表的空项（如 `- a\n- `）上一行是列表行，
- *  不在裸行分支，Backspace 由原生单字符删除接管——本模型不覆盖那一半。
- *
- *  change require-list-marker-separator-dec05 起，行尾无分隔空白的 `1.` / `1)` 不再是候选
- *  （`MARKER_EOL_RE` 只留给真列表空项判定）：活动行显示原文，Enter / Backspace 走普通文本
- *  路径。 */
-export function isBareMarkerLine(doc: string, pos: number): boolean {
-  const line = lineSpanAt(doc, pos);
-  const text = doc.slice(line.from, line.to);
-  const only = MARKER_ONLY_RE.exec(text);
-  // 只认 `1. ` / `+ ` / `* `：`3. ` 紧跟段落时解析器可能接成 setext 等其它形态；
-  // 无分隔空白的 EOL 形态在此彻底退出候选面。
-  if (only === null) return false;
-  if (only[2] !== undefined && Number(only[2]) !== 1) return false;
-  if (only[4] !== undefined && only[4] === "-") return false;
-  if (line.from === 0) return false;
-  const previous = lineSpanAt(doc, line.from - 1);
-  const previousText = doc.slice(previous.from, previous.to);
-  if (previousText.trim() === "") return false;
-  if (MARKER_RE.test(previousText)) return false;
-  if (previousText.startsWith(">") || previousText.startsWith("```")) return false;
-  // `para\n- ` 是 setext 标题下线（生产侧 bareListMarkerLine 的 SetextHeading 排除）。
-  if (/^-([ \t]*)$/.test(text)) return false;
-  // 上一行必须自己是一个块的开头（文档首行 / 空行之后）。否则它可能是某个未闭合列表
-  // 的 lazy continuation——此时 marker 行会被语法树接回那个列表，不是裸行。
-  // 覆盖生成器实际产出的裸行形态 `para\n1. `；更复杂的 open-list 形态不猜。
-  if (previous.from > 0) {
-    const above = lineSpanAt(doc, previous.from - 1);
-    if (doc.slice(above.from, above.to).trim() !== "") return false;
-  }
-  return true;
-}
-
-export function bareBackspacePositions(doc: string): number[] {
-  return lineEnds(doc).filter((pos) => isBareMarkerLine(doc, pos));
-}
-
-/** 行首列表 marker 在渲染层被隐藏的源码区间（合同 docs/specs/lists.md 的 L5 / editor-caret C6）：
+/** 行首列表 marker 在渲染层被隐藏的源码区间（合同 docs/specs/lists.md 的 L5 / editor-caret C6；纯文本近似，
+ *  只适用于真列表行——段落后的 marker 形文本行是非结构行，生产侧没有隐藏区间，见 lists.md S2）：
  *  `from = 行首`，`to = 内容起点`。非 marker 行返回 null。水平移动的期望值由它给出，
  *  不从生产 `listHiddenRangeAt` 反推。 */
 export function hiddenMarkerRangeAt(doc: string, pos: number): { from: number; to: number } | null {
@@ -548,7 +508,7 @@ export class BodyOracle {
     this.replace(from, cutTo, "\n");
   }
 
-  /** 顶层列表行 Enter 的两态口径（见文件头与 docs/specs/lists.md 的 B 条）：
+  /** 顶层真列表行 Enter 的两态口径（docs/specs/lists.md M399 / L10；非结构行按普通文字，S3）：
    *  - marker 后只有空白 ⇒ 删 marker 与其后空白，该行保留为空行、不新增行；
    *  - marker 后有内容 ⇒ 在光标处插 `\n<下一 marker>`（有序 +1 沿用分隔符，无序同标记）。
    *  非列表行 ⇒ 普通换行（不复制行首空白；行首 / 行首空白内的归一化见 `plainEnter`）。
@@ -570,8 +530,7 @@ export class BodyOracle {
     }
     const line = lineSpanAt(this.doc, this.head);
     const marker = markerTextAt(this.doc.slice(line.from, line.to), line.from);
-    // 行尾无空白的 marker（`para\n1.` / `para\n2.`）：无分隔空白不是列表创建反馈，也不是
-    // 裸候选（change require-list-marker-separator-dec05）——普通换行。只有真实列表块里
+    // 行尾无空白的 marker（`para\n1.` / `para\n2.`）：段落文字，普通换行。只有真实列表块里
     // 的空项才继续按 M399 退出（`1.` 空项即使编号为 1 也不能打断段落）。
     const eolMarkerOnly =
       marker !== null && marker.ordered && marker.contentFrom === marker.markerTo && marker.markerTo === line.to;
@@ -579,8 +538,7 @@ export class BodyOracle {
       this.plainEnter(from, to);
       return;
     }
-    // `para\n- ` 是 setext 标题下线：生产侧的裸行判定把它排除（bareListMarkerLine 的
-    // SetextHeading 分支），Enter 落回普通换行。模型只识别这一种文本形态，覆盖生成器
+    // `para\n- ` 是 setext 标题下线（语法树判为 SetextHeading2），Enter 落回普通换行。模型只识别这一种文本形态，覆盖生成器
     // 可能造出的 `- ` 空行。`* ` / `+ ` / 有序 marker 不受 setext 影响。
     const setextUnderline =
       marker !== null &&
@@ -598,16 +556,22 @@ export class BodyOracle {
           !this.isItemContinuation(previous.from)
         );
       })();
+    // 语法树不认作列表的 marker 形文本行（段落里的 `1. ` / `2. abc` 等，docs/specs/lists.md S3）：与同位置
+    // 普通文字相同，按段落平换行（change retire-bare-marker-editing-state 撤销了裸行两态分派）。本模型
+    // 只覆盖顶层（生成器与确定性用例的范围）。
+    if (marker !== null && !setextUnderline && !this.isRealListBlock(line.from)) {
+      this.plainEnter(from, to);
+      return;
+    }
     if (marker !== null && !setextUnderline) {
       // 真实列表 / 重编号判据必须在任何文档改动**之前**求值：空项删掉 marker 之后该行
-      // 不再是 marker 行。裸行（lazy continuation）走字的续行、不套 loose / 重编号规则。
-      const real = this.isRealListBlock(line.from);
-      const renumber = marker.ordered && real;
+      // 不再是 marker 行（到这里的都是真实列表：非结构行已在上面按段落返回）。
+      const renumber = marker.ordered;
       const content = this.doc.slice(marker.contentFrom, line.to);
       if (content.trim() === "") {
-        // 空项退出（M399 的上游分支 + 裸行分支；行尾位置口径）：删 marker 与其后空白，
+        // 空项退出（M399 的上游分支；行尾位置口径）：删 marker 与其后空白，
         // 该行保留为空行、不新增行。真实有序列表项还要把后续同分隔符兄弟项重编号从
-        // 本项号码接上（`1. a\n2. \n3. b` → `1. a\n\n2. b`）；裸行 / 无序不重编号。
+        // 本项号码接上（`1. a\n2. \n3. b` → `1. a\n\n2. b`）；无序不重编号。
         this.push();
         this.doc = this.doc.slice(0, marker.markerFrom) + this.doc.slice(line.to);
         this.anchor = marker.markerFrom;
@@ -620,8 +584,7 @@ export class BodyOracle {
       // 在原容器内补一个最短必要空行（本模型只覆盖顶层：物理空行），保留空首项的分隔空白，
       // 正文下移为新项，后续兄弟项重编号——全部是一步。
       if (
-        real &&
-        marker.number === 1 &&
+                marker.number === 1 &&
         this.head === marker.contentFrom &&
         this.firstItemInterruptsParagraph(line.from, marker)
       ) {
@@ -679,15 +642,14 @@ export class BodyOracle {
         if (renumber) this.renumberFollowingOrdered(marker.delimiter, (marker.number ?? 0) + 2);
         return;
       }
-      const insert = `${real && this.isLooseList(line.from) ? "\n\n" : "\n"}${nextMarkerText(marker)}`;
+      const insert = `${this.isLooseList(line.from) ? "\n\n" : "\n"}${nextMarkerText(marker)}`;
       // 行尾回车：上游先删掉本行尾随空白再续 marker（`1. one ` → `1. one\n2. `）。
       const trailing = this.head === line.to ? /[ \t]+$/.exec(this.doc.slice(line.from, line.to)) : null;
       const cutFrom = trailing === null ? from : line.to - trailing[0].length;
       const cutTo = trailing === null ? to : line.to;
       this.replace(cutFrom, cutTo, insert);
       // 有序列表的后续兄弟项由上游 `insertNewlineContinueMarkup` 连续重编号（`1. a\n2. b`
-      // 在 a 后回车 → 新 `2. `、旧 b 变 `3. b`）。裸 marker 块（lazy continuation）走
-      // `enterBareMarkerLine`，只续字面下一 marker、不重编号——判据是块首能否打断段落。
+      // 在 a 后回车 → 新 `2. `、旧 b 变 `3. b`）。
       if (renumber) this.renumberFollowingOrdered(marker.delimiter, (marker.number ?? 0) + 2);
       return;
     }
@@ -803,13 +765,20 @@ export class BodyOracle {
     if (beforeText.trim() === "") return true;
     // 紧邻上一种是列表 marker（换列表类型 / 不同分隔符）⇒ 新列表真实存在。
     if (markerTextAt(beforeText, before.from) !== null) return true;
-    const first = lineSpanAt(this.doc, top);
-    const firstText = this.doc.slice(first.from, first.to);
-    const firstMarker = markerTextAt(firstText, first.from);
-    if (firstMarker === null) return false;
-    const firstContent = this.doc.slice(firstMarker.contentFrom, first.to).trim();
-    if (!firstMarker.ordered) return firstContent !== "";
-    return firstMarker.number === 1 && firstContent !== "";
+    // 链首紧跟段落：从链首往下找第一条能打断段落的同型 marker 行（非空无序项，或非空且从 1 开始的
+    // 有序项）——它之前的 marker 形文本都是段落文字，从它起才是真列表（`para\n1. \n1. a` 的第 3 行起）。
+    // 本行在那一行或其后 ⇒ 真实。
+    for (let pos = top; pos <= lineFrom; ) {
+      const line = lineSpanAt(this.doc, pos);
+      const marker = markerTextAt(this.doc.slice(line.from, line.to), line.from);
+      if (marker !== null) {
+        const content = this.doc.slice(marker.contentFrom, line.to).trim();
+        if (content !== "" && (!marker.ordered || marker.number === 1)) return true;
+      }
+      if (line.to >= this.doc.length) break;
+      pos = line.to + 1;
+    }
+    return false;
   }
 
   /** 从光标所在的新行之后，把后续同分隔符顶层有序项重编号为 expected 起。
@@ -847,8 +816,8 @@ export class BodyOracle {
   }
 
   /** 折叠 caret 的 Backspace 会不会删掉空 marker 行的尾随空白（把 `2. ` 变成行尾
-   *  `2.`）——裸 marker 行的这个位置由 `backspaceBareMarkerLine` 接管（删整段标记，
-   *  与模型的单字素删除不同口径），生成器绕开这种形态。 */
+   *  `2.`）——真列表空项的这个位置由上游 `deleteMarkupBackward` 接管（删一级标记，与模型的
+   *  单字素删除不同口径），生成器绕开这种形态。 */
   wouldDropMarkerWhitespace(): boolean {
     if (this.anchor !== this.head) return false;
     const line = lineSpanAt(this.doc, this.head);
@@ -923,21 +892,6 @@ export class BodyOracle {
     return this.isSimpleMarkerBlock(line.from);
   }
 
-  canBareBackspaceAt(pos: number): boolean {
-    const line = lineSpanAt(this.doc, pos);
-    return pos === line.to && isBareMarkerLine(this.doc, pos);
-  }
-
-  /** 裸 marker 行内容起点的 Backspace：单次删去 marker 与其后空白，保留该行空行。 */
-  bareMarkerBackspace(): void {
-    if (!this.canBareBackspaceAt(this.head)) return;
-    const line = lineSpanAt(this.doc, this.head);
-    this.push();
-    this.doc = this.doc.slice(0, line.from) + this.doc.slice(line.to);
-    this.anchor = line.from;
-    this.head = line.from;
-  }
-
   undo(): void {
     const before = this.past.pop();
     if (before === undefined) return;
@@ -963,10 +917,6 @@ export class BodyOracle {
   safePositions(): number[] {
     return bodySafePositions(this.doc);
   }
-
-  bareBackspacePositions(): number[] {
-    return lineEnds(this.doc).filter((pos) => this.canBareBackspaceAt(pos));
-  }
 }
 
 export type BodyOp =
@@ -976,7 +926,6 @@ export type BodyOp =
   | { kind: "deleteForward" }
   | { kind: "deleteLineBackward" }
   | { kind: "enter"; at?: number }
-  | { kind: "bareBackspace"; at?: number }
   | { kind: "undo" }
   | { kind: "redo" }
   | { kind: "save" };
@@ -1002,10 +951,6 @@ export function applyBodyOp(model: BodyOracle, op: BodyOp): void {
       if (op.at !== undefined) model.setSelection(op.at);
       model.enter();
       return;
-    case "bareBackspace":
-      if (op.at !== undefined) model.setSelection(op.at);
-      model.bareMarkerBackspace();
-      return;
     case "undo":
       model.undo();
       return;
@@ -1026,14 +971,12 @@ export function describeBodyOp(op: BodyOp): string {
       return `insert(${JSON.stringify(op.text)})`;
     case "enter":
       return `enter(at=${op.at ?? "caret"})`;
-    case "bareBackspace":
-      return `bareBackspace(at=${op.at ?? "caret"})`;
     default:
       return op.kind;
   }
 }
 
-export type BodyCategory = "plain" | "list" | "marker" | "history" | "save";
+export type BodyCategory = "plain" | "list" | "history" | "save";
 
 export function bodyCategory(op: BodyOp): BodyCategory {
   switch (op.kind) {
@@ -1045,8 +988,6 @@ export function bodyCategory(op: BodyOp): BodyCategory {
       return "plain";
     case "enter":
       return "list";
-    case "bareBackspace":
-      return "marker";
     case "undo":
     case "redo":
       return "history";
@@ -1088,9 +1029,7 @@ export function randomBodyOp(rng: Rng, model: BodyOracle): BodyOp {
     return { kind: "insert", text: "e" };
   }
   if (roll < 0.87) {
-    const bare = model.bareBackspacePositions();
-    if (bare.length > 0) return { kind: "bareBackspace", at: pickOne(rng, bare) };
-    return { kind: "deleteBackward" };
+    return model.wouldDropMarkerWhitespace() ? { kind: "insert", text: "d" } : { kind: "deleteBackward" };
   }
   if (roll < 0.93) return model.canUndo ? { kind: "undo" } : { kind: "insert", text: "u" };
   if (roll < 0.97) return model.canRedo ? { kind: "redo" } : { kind: "insert", text: "r" };
