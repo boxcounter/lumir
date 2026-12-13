@@ -355,7 +355,7 @@ test("soleImageOfLink：只在显示文本恰好是一张标准图片时命中",
   for (const c of cases) {
     const state = stateOf(c.src + "\n");
     const doc = state.doc;
-    let link: import("@lezer/common").SyntaxNode | null = null;
+    let link: Parameters<typeof standardLinkParts>[0] | null = null;
     syntaxTree(state).iterate({ enter: (ref) => { if (link === null && ref.name === "Link" && ref.from === 0) link = ref.node; } });
     assert.ok(link, c.src + "：找不到外层 Link");
     const parts = standardLinkParts(link, doc);
