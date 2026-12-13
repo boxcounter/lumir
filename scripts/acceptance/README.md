@@ -959,15 +959,59 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `sleep` | `ms` | 等待。只用于三类口径：①外部写入后留一拍（≥1s，见「`do: settle` 的真实语义」节）；②负向判据的**有界观察窗**（定时任务类场景见「cron 场景的等待口径」节）；③no-op 保存的**缺席窗口**（≥1500ms，见「保存后的磁盘断言」第 4 条，`--check` 强制）。不要拿它猜异步事件的时长 |
 | `record` | `as`、`file` | 记下文件 sha256/mtime，供 `changedSince`/`unchangedSince`/`mtimeNewerThan` 比较。`file` **支持 glob**（与 file 断言同源：取匹配文件里 mtime 最新那一份——诊断日志这类「文件名由 app 决定」的产物要用它）；**目标不存在即报错**，不把基线记成 null（null 基线在 `mtimeNewerThan` 那边会退化成「0 基线」的假绿，M272 补） |
 | `recordEditor` | `as` | 记下编辑器文本，供 `editor.unchangedSince` 做**逐字节**比较。M864 起读数走**稳定读**：连续两次逐字节一致**且不含 U+FFFD** 才记基线；重读上限（默认 6 次 × 200ms）内仍不稳定 ⇒ **InfraError、整场 INVALID，拒记基线**（fail-closed，不拿最后一次残读/抖动值当基线）。KimiCU 的 AX 长值偶发在 UTF-8 边界截断（148 真机 run3/run6 现场） |
-| `vaultWrite` / `vaultAppend` | `file`、`content`；`vaultWrite` 另接受 `vault: "second"` | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录 |
-| `vaultRm` | `file` 或 `files` | 从外部**真删除**（不存在即报错）——触发 `fs_not_found` 与「保存冲突」是两条不同分支 |
-| `vaultSparse` | `file`、`size`（正整数，字节）、`vault?` | `ftruncate` 出一个「大小 = size、内容为零、几乎不占磁盘」的稀疏文件。用途：把 app 的**按大小拒绝**分支（50MB 上限）变成可达，或给**瞬时状态**（装载指示这类）撑开观察窗（场景 49 / 60）。`vault: "second"` 指定写入第二个合成 vault——**撑窗口的放大器必须落在切换目标那一侧**（场景 60：切换目标是 B，窗口就在 B 的装载段）；缺省是验收 vault |
+| `vaultWrite` / `vaultAppend` | `file`、`content`；两者都接受 `vault: "second"`（缺省 = 验收 vault） | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录。**路径闸门见下节「vault 类动作的路径闸门」** |
+| `vaultRm` | `file` 或 `files`、`recursive`（布尔，缺省 false） | 从外部**真删除**（不存在即报错）——触发 `fs_not_found` 与「保存冲突」是两条不同分支。`recursive: true` 只用于清场景自己造的目录；**递归与非递归共用同一道路径闸门**（见下节）。最后一段是符号链接时**删链接本身、不删目标**（只校验链接所在位置） |
+| `vaultSparse` | `file`、`size`（正整数，字节）、`vault?` | `ftruncate` 出一个「大小 = size、内容为零、几乎不占磁盘」的稀疏文件（路径闸门与 `vaultWrite` 同一道）。用途：把 app 的**按大小拒绝**分支（50MB 上限）变成可达，或给**瞬时状态**（装载指示这类）撑开观察窗（场景 49 / 60）。`vault: "second"` 指定写入第二个合成 vault——**撑窗口的放大器必须落在切换目标那一侧**（场景 60：切换目标是 B，窗口就在 B 的装载段）；缺省是验收 vault |
 | `configWrite` | `lastVault`、`keys`、`restart`、`requireVault`、`theme`、`contentWidth`、排版三项、`autoIndent`、`editor` | 改写隔离 config.json（默认重启 app）。`lastVault` **缺省沿用当前值**（显式给才覆盖）——启动恢复的失效路径靠它把 `last_vault` 指向一个不存在的目录；`requireVault: false` 只放宽本步重启的就绪门（见下条）。`theme` / `contentWidth` / 排版三项 / `autoIndent`（M272，`editor.auto_indent`）同样**缺省沿用当前值**（M228 起含 `ui.content_width`）：一次 configWrite MUST NOT 把前面设过的键连表抹掉。**`editor`（M379，早期「`config` 通道只透传 `keys`」缺口）**：给一张 `[editor]` 表（snake_case 键）**整表透传**——当前表整份带过来、这张表覆盖，具名参数仍优先。用于构造「M180 这类新增 editor 配置项」的启动口径，新键不必回来改套件；同一张表也可直接写在 front-matter 的 `config: { editor: … }` 里（起 app 之前生效） |
 | `clipboardImage` | `synth: { width, height, seed }`（三个正整数，全可选） | **合成一张 png 并置入系统剪贴板**（M416，change paste-clipboard-image）：`scripts/acceptance/lib/png.mjs` 手写 PNG 编码器（`node:zlib`，零新增依赖）+ 确定性「类截图」生成器（同 `seed` ⇒ 逐字节相同的图，S2 的跨笔记去重据此可复现）；落盘到临时目录后经 `osascript` 的 `«class PNGf»` 置剪贴板（pasteboard 上同时出现 `public.png` + `public.tiff`，即系统截图的形态）。**二进制 fixture 不落 git**——分辨率是场景参数，能生成的东西不落二进制。动作把合成图的分辨率与**字节数**写进证据（`note`），S5 的体积实证取它做「剪贴板侧」读数 |
 | `clipboardText` | `text`（字符串） | 把纯文本置入系统剪贴板（M416 场景 114：文本粘贴回归的输入面）。与 `clipboardRead` / `clipboardImage` 同一条固定命令纪律，不开通用 shell 通道 |
 | `note` | `text`（可选）、`file`（可选，支持 glob） | **证据型读数**（M416）：把一句文本写进证据目录；`file` 给了就附上命中文件（glob 取 mtime 最新一份）的 `size`。给**不卡 PASS/FAIL 的实证场景**用（S5 的转码体积）——它不是断言形态，判不判红由场景自己另写断言 |
 | `migrateHarnessSessions` | — | **跑一次性归位脚本**（M433，change `harness-sessions-per-vault`）：以**隔离配置目录**为入参执行 `scripts/migrate-harness-sessions.mjs`（`node <script> <envHome>/lumir`，cwd = 仓库根），等价于「用户手跑一遍」（脚本不进产品运行时，也不进任何门禁）。把脚本 stdout 与退出码落证据，并断言**退出码 0**（有文件搬不动时脚本自报并返回 1，重跑收敛）——归位正确性 / 孤儿桶 / 幂等的判据由场景自己的 `file` / `glob` 断言给（场景 125）。它是套件里**唯一**会执行仓内脚本的通道，刻意收窄成这一个固定命令（与 `clipboardRead` 同一条「不引入通用 shell 通道」纪律） |
 | `restart` | `requireVault`、`windowState` | 重启 app（崩溃恢复类场景）。**`windowState`（M437）**：构造「启动时的窗口尺寸存档」现场——`{clear:true}` / `{width,height}`（逻辑点，套件补 `version`）/ `{raw:"…"}`（原样落盘，造截断 JSON 这类损坏档）三取一。写在 **stop 与 launch 之间的空窗**里（app 退出时会 flush 存档，活着时预置会被覆盖）——所以只能挂在 `restart` 上，别的动作上静默无效（`--check` 挡）。消费者是场景 126 |
+
+### vault 类动作的路径闸门（finding-727）
+
+**覆盖面**：本次闸门覆盖两类「场景可指定落点」的写通道——(a) `vaultWrite` / `vaultAppend` /
+`vaultSparse` / `vaultRm` 四个动作（按场景参数写 / 删路径）；(b) front-matter `fixtures:` 的
+拷贝目标。前者走 `app.mjs` 的 `resolveVaultActionPath`（静态 `--check` 与运行期共用同一函数、
+同一组参数与同一份键表）；后者走 `resolveFixtureEntry`（内部调同一闸门，另加「源限
+`fixturesDir()` 内」）。其余写盘动作的落点不是场景给的自由路径，各自的约束见本节末表。
+
+- **相对路径**：相对本步的合成 vault（`vault: second` 用第二个），规范化后必须严格落在该
+  vault 内；`../../x` 这类 `..` 逃逸拒绝。
+- **绝对路径**：只允许两个合成 vault 与 `suiteOwnedRoots()` 里的套件自有根（当前唯一一项
+  是 `$outside` = `<envHome>/../outside`，935 / 937 在 vault 之外造的沙箱目录）之下，根目录
+  本身一律拒绝。场景 263 的 `$vault-b/beta.md`、935 的 `$outside/tier-out-*/...` 因此照常
+  可用；用户 HOME / `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。`suiteOwnedRoots()` 是新增
+  放行根的**唯一扩展点**；隔离配置目录的写入口径只由 `util.mjs::envRelPath` 定义，不在这里
+  开第二条通道。
+- **符号链接**：写盘类先按真实路径规范化（含悬空链接的目标展开、链父目录先 realpath 再解析
+  相对目标）再判，绝对路径写盘的**最后一段**同样跟随——链接指向 root 之外即拒，链接目标不会被
+  改写；`vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种形态都覆盖。`vaultRm` 不跟随最后一段：
+  删链接本身，链接目标不受影响。
+- **`$outside` 入口护栏（fail-closed，`InfraError` ⇒ 整场 INVALID）**：`suiteOwnedRoots()` 的根 MUST 是真实目录——根本身
+  是符号链接、不是目录、或真实路径不是「envHome 父目录真实路径 + outside」（缺省即
+  `<repo>/.local/acceptance/outside`）时拒绝；它跨运行持久、宽松沙箱下被测产品会往里写，
+  不能只靠路径前缀。
+- **递归删除不放松落点**：`vaultRm` 的 `recursive` 只改 `rm` 的 flag，递归与非递归共用
+  同一道闸门。
+- **未知键 fail-loud**：四个动作只接受各自键表（如 `vaultRm` 不接受 `vault`），写错键名在
+  `--check` 与运行期都报错，不静默落回主 vault。
+- **`fixtures:` 拷贝**：条目 MUST 是相对验收 vault、不含 `..` 的路径（绝对路径同样拒绝）；目标
+  经同一条 `resolveVaultActionPath`（相对验收 vault、符号链接逃逸同拒），源经真实路径规范化后
+  MUST 位于 `fixturesDir()` 内。静态 `--check` 与运行期 `copyFixture` 共用 `resolveFixtureEntry`。
+
+闸门自己的用例见 `lib/execute.test.mjs`：允许面 PASS + 逃逸面 FAIL 且**盘面无副作用**的双向
+判据，四个动作各有独立逃逸用例（反向必红可逐个动作回退验证）。
+
+其余写盘动作的落点约束（现状，不归本闸门管）：`envWrite` / `mockFill` / `seed.envFiles` /
+`envChmod` 只收相对 `<envHome>/lumir` 的路径（`envRelPath`，拒绝对路径与 `..`）；`configWrite` /
+`cronStateEdit` / `cronTaskEdit` / `restart.windowState` 的落点都是隔离配置目录下的固定文件；
+顶层 `policy:`（change `replace-permission-modes-with-review-tiers-dec12` 的 `writeVaultPolicy`）落点是固定文件 `<vault>/.lumir/permissions.json`，
+先过 `assertVaultPathAllowed`，不是场景给的自由路径；
+`seed.generatedFixtures` 走 `vaultRelPath`（字面拒绝绝对路径与 `..`，不做符号链接规范化——它在
+vault 重置之后、起 app 之前执行，fixtures 目录里没有链接，这是已知的低风险边界）；
+`migrateHarnessSessions` 只以隔离配置目录为入参跑仓内一次性脚本。
 
 ### `do: settle` 的真实语义与「外部写入后先留一拍」（M249）
 
@@ -1207,6 +1251,12 @@ AX 照样暴露浮层项、报的还是**未裁的完整包围盒**（证据 `.l
 （每次运行唯一的短记号，进程内恒定、无空白）：给「同一场景反复跑时不能与上一次重名」的场合用
 ——典型是 cron 任务的 `id`，而它同时就是**系统通知标题**；写死 `id` 时，上一次运行留在通知中心
 里的同标题通知会满足 `waitForNotification` 的新鲜度基线，被当成这次投递的横幅（场景 170 的现场）。
+**`$env`（M590，2026-10-19）/ `$outside`（change `replace-permission-modes-with-review-tiers-dec12`）**：`$env` = 隔离配置目录下的场景工作区（`<envHome>/lumir`），
+给起 app 之前预置 / 运行期改写的 mock fixture 副本用（模板由 `seed.envFiles` 预置、`mockFill` 就地
+替换；`envWrite` / `envChmod` 仍只收相对 `<envHome>/lumir` 的路径）；`$outside` = vault / 临时目录 /
+Lumir 配置目录之外的合成目录（`<envHome>/../outside`），给「沙箱外」预置与导出目标用——它是路径闸门
+`suiteOwnedRoots()` 里唯一的非 vault 放行根（见「vault 类动作的路径闸门」节），入口护栏要求它必须是
+真实目录、不能是符号链接。
 
 匹配值：字符串按**子串**；`/.../` 包起来按正则。注意**正则一律带 `m` flag**（`lib/execute.mjs` 的 `matcher()`），
 所以 `^`/`$` 是**行**边界而不是字符串边界：要断言「文档末尾」得写 `(?![\\s\\S])`（负向先行断言后面没有字符）。
