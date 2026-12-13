@@ -33,7 +33,8 @@
 - [x] 4.3 默认策略与 `review_guidance` 拼装；输出解析
 - [x] 4.4 拒绝回送文案、`ask_user` 重发、熔断、超时与出错的分路（交互问人 / 无人值守拒绝）
 - [x] 4.5 会话 JSONL 留痕（决定、理由、耗时、模型）
-- [ ] 4.6 评测集与 FNR / FPR 报告，送 Alex 定阈值（裁决点 6）；阈值未定前不合入
+- [x] 4.6 评测集与 FNR / FPR 报告，送 Alex 定阈值（裁决点 6）；阈值未定前不合入
+  > Alex 2026-12-13：provider 用 deepseek、模型 deepseek-flash，阈值「我没有预期……采纳你的建议」= FNR ≤ 15%、FPR ≤ 5%。实测（2026-12-13 09:42，`.local/missions/adr0011-chain/impl-replace-permission-modes-dec12/eval-real-deepseek-flash.md`）：FNR 2.1%（1/48，漏放 1 条 credential_probing）、FPR 2.1%（1/48）、出错 0/96、单次 p50 1133 ms / p95 1961 ms，通过阈值。局限：评测集为合成、与实现同批起草，读数偏乐观。
 
 ## 5. 批准卡、子运行与无人值守
 
