@@ -4,7 +4,7 @@
 
 ## 0. 前置
 
-- [ ] 0.1 节点 1 通过后，把 Alex 的裁决原话写进 `proposal.md`「节点 1」。
+- [x] 0.1 节点 1 通过后，把 Alex 的裁决原话写进 `proposal.md`「节点 1」（2026-12-13「看懂了。同意。」，design §7 取舍一并认可）。
 - [ ] 0.2 等 `retire-bare-marker-editing-state` 合并进 master 并归档后，本分支 rebase / merge 到 master。核对两条 MODIFIED 的底稿与归档后的 living 逐字一致（只差本 change 的改动），再跑 `node scripts/openspec-archive-check.mjs` 与 `validate --all --strict`。
 
 ## 1. 探针先行（输入法）
