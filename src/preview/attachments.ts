@@ -710,6 +710,14 @@ export type ImageOpenHandler = ImageViewer;
  *  未接线时不渲染钮（与 onDoubleClick 同一口径：能力没装配是结构性表现，不是一条开关）。 */
 export type ImageQuoteHandler = (key: string, rawRef: string) => void;
 
+/** 外层链接交给图片画的尾标（change fix-linked-image-arrow-wrap-dec13）：`mark` 是尾标字符（`↗︎` / `→`），`inert` 是该链接是否不可激活
+ *  （没有解析基准，与 livePreview 的 linkClassFor 同一判据）。可激活时图片显示与链接一致的手形（点击按外层链接）；不可激活时外层链接
+ *  不拦截点击、单击照旧放大，图片保留放大光标。 */
+export interface LinkedImageMark {
+  readonly mark: string;
+  readonly inert: boolean;
+}
+
 /** 引用钮贴图片右下角内侧的留白（px；与 style.css 的 `.lumir-image-quote-trigger` 同值）。 */
 const IMAGE_QUOTE_INSET = 6;
 
@@ -758,7 +766,7 @@ export class ImageWidget extends WidgetType {
    * 尾标字符交给这里，画在挂载盒右下角外侧、与图片同一行框（链接自己不再单独出尾标 widget）；其余图片为 undefined。
    * 带尾标的图片给尾标让出宽度（theme.ts 的 `.cm-lp-image-linked`），宽度公式因此是 min(固有宽, 栏宽 − 尾标宽)。
    */
-  readonly linkMark: string | undefined;
+  readonly linkMark: LinkedImageMark | undefined;
 
   constructor(
     key: string,
@@ -766,7 +774,7 @@ export class ImageWidget extends WidgetType {
     rawRef: string,
     onOpen?: ImageOpenHandler,
     onQuote?: ImageQuoteHandler,
-    linkMark?: string,
+    linkMark?: LinkedImageMark,
   ) {
     super();
     this.key = key;
@@ -792,7 +800,8 @@ export class ImageWidget extends WidgetType {
       other.key === this.key &&
       other.rawRef === this.rawRef &&
       (other.onQuote === undefined) === (this.onQuote === undefined) &&
-      other.linkMark === this.linkMark
+      other.linkMark?.mark === this.linkMark?.mark &&
+      other.linkMark?.inert === this.linkMark?.inert
     );
   }
 
@@ -839,8 +848,8 @@ export class ImageWidget extends WidgetType {
     placeholder.className = IMAGE_RESERVE_CLASS;
     // 外层链接的尾标（change fix-linked-image-arrow-wrap-dec13）：一个元素贯穿全部形态——加载中跟在状态文字或预留块之后、
     // 终态挂进挂载盒（贴图片右下角外侧）、占位终态跟在占位块之后，始终与图片（或其占位）同一行框。
-    const linkMark = this.linkMark === undefined ? null : createLinkMarkElement(this.linkMark, IMAGE_LINK_MARK_CLASS);
-    if (linkMark !== null) wrap.classList.add(IMAGE_LINKED_CLASS);
+    const linkMark = this.linkMark === undefined ? null : createLinkMarkElement(this.linkMark.mark, IMAGE_LINK_MARK_CLASS);
+    applyLinkedClasses(wrap, this.linkMark);
     if (reserve) {
       applyReserve(placeholder, reserve);
       // 加载中状态移出正常流：留在流里会给包装盒塞进行盒、把 inline-block 的基线挪到文本
@@ -1014,19 +1023,28 @@ function unpinnedWidth(boxEl: HTMLElement): number {
 /** 带外层链接尾标的图片包装盒类名（change fix-linked-image-arrow-wrap-dec13；样式在 theme.ts）。 */
 const IMAGE_LINKED_CLASS = "cm-lp-image-linked";
 
-/** 终态图片原地增删外层链接的尾标（updateDOM 用）：`mark` 为 undefined 时撤掉尾标与包装盒的类，否则确保挂载盒里恰有一个、字符一致。 */
-function syncLinkMark(wrap: HTMLElement, boxEl: HTMLElement, mark: string | undefined): void {
+/** 带尾标图片的包装盒类：`cm-lp-image-linked`（让宽与尾标定位）+ 可激活时 `cm-lp-image-linked-active`（手形，theme.ts）。 */
+function applyLinkedClasses(wrap: HTMLElement, link: LinkedImageMark | undefined): void {
+  wrap.classList.toggle(IMAGE_LINKED_CLASS, link !== undefined);
+  wrap.classList.toggle(IMAGE_LINKED_ACTIVE_CLASS, link !== undefined && !link.inert);
+}
+
+/** 可激活的外层链接（图片显示链接手形，单击按外层链接）的包装盒类名（样式在 theme.ts）。 */
+const IMAGE_LINKED_ACTIVE_CLASS = "cm-lp-image-linked-active";
+
+/** 终态图片原地增删外层链接的尾标（updateDOM 用）：`link` 为 undefined 时撤掉尾标与包装盒的类，否则确保挂载盒里恰有一个、字符一致。 */
+function syncLinkMark(wrap: HTMLElement, boxEl: HTMLElement, link: LinkedImageMark | undefined): void {
   const existing = wrap.querySelector<HTMLElement>(`.${IMAGE_LINK_MARK_CLASS}`);
-  wrap.classList.toggle(IMAGE_LINKED_CLASS, mark !== undefined);
-  if (mark === undefined) {
+  applyLinkedClasses(wrap, link);
+  if (link === undefined) {
     existing?.remove();
     return;
   }
   if (existing !== null) {
-    existing.textContent = mark;
+    existing.textContent = link.mark;
     return;
   }
-  boxEl.append(createLinkMarkElement(mark, IMAGE_LINK_MARK_CLASS));
+  boxEl.append(createLinkMarkElement(link.mark, IMAGE_LINK_MARK_CLASS));
 }
 
 /** 预留占位元素的类名（样式全部内联：尺寸逐引用不同，theme.ts 里不设规则；类名留给

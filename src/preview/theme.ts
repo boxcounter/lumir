@@ -816,6 +816,10 @@ export const livePreviewTheme = EditorView.theme({
   // 显式 default（MUST NOT 写 auto / inherit：编辑器内容区的继承值是文本光标）。`data-mod-ctrl` 由 src/modifier-state.ts 维护在根节点上。
   ".cm-lp-image-zoom": { cursor: "zoom-in" },
   [`:root[data-mod-ctrl] & .cm-lp-image-zoom`]: { cursor: "default" },
+  // 套在可激活链接里的图片（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条「外观如实」）：单击 / ⌘-点击按外层链接（弹链接菜单 /
+  // 直接打开），从不放大——指针取链接的手形，不是 zoom-in。按住 ⌃ 时仍是上一条的 default（那条的特异性更高）。不可激活的链接（没有解析基准）
+  // 不拦截点击、单击照旧放大，包装盒不带 `-active`，保留 zoom-in。
+  ".cm-lp-image-linked-active .cm-lp-image-zoom": { cursor: "pointer" },
   ".cm-lp-image-status": { color: "var(--text-3)", fontSize: "calc(12.5em / 15)" },
   // 失败 / 不支持态：否定语义取 --danger 文字（旧 token 层的 --accent 在旧色板里同时兼任
   // 「链接」与「错误态」，新色板把两者拆开——accent 只留给链接），底取 code 表面档。

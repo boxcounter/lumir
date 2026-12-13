@@ -215,6 +215,30 @@ test("显露态：光标进入链接后原文整条显露、图片在下、不�
   }
 });
 
+test("外观如实：套在链接里的图片显示链接的手形（按住 ⌃ 时 default），不是放大光标；不套链接的图片仍是放大光标", async ({ page }) => {
+  // ADR 0010 第 1 条：手形只承诺「点了会动作」，而且要和动作一致——套链接的图片单击弹链接菜单、⌘-点击打开链接、从不放大（见上面的点击用例）。
+  await openScene(page, { "plain.md": PLAIN_DOC, "linked.md": LINKED_DOC }, "plain.md", 4);
+  const cursorOf = (i: number) => page.locator(".cm-content .cm-lp-image img").nth(i).evaluate((el) => getComputedStyle(el).cursor);
+  expect(await cursorOf(0), "对照：不套链接的图片是放大光标").toBe("zoom-in");
+  await page.locator('.ft-row[title="linked.md"]').click();
+  await expect(page.locator(".cm-lp-image img")).toHaveCount(4);
+  await settle(page);
+  for (const k of ["badge", "wide"] as const) {
+    const i = KINDS.indexOf(k);
+    await page.locator(".cm-content .cm-lp-image img").nth(i).scrollIntoViewIfNeeded();
+    expect(await cursorOf(i), k + "：套链接的图片显示链接手形").toBe("pointer");
+    await page.keyboard.down("Control");
+    await page.mouse.move(3, 3);
+    expect(await cursorOf(i), k + "：按住 ⌃ 时退为 default（⌃-点击让回系统）").toBe("default");
+    await page.keyboard.up("Control");
+    await page.mouse.move(0, 0);
+  }
+  // 显露态（光标进链接）不再带尾标、也不再是渲染态链接：回到图片自己的放大光标。
+  await setSel(page, LINKED_DOC.indexOf(url("badge")) + 8);
+  await settle(page);
+  expect(await cursorOf(0), "显露态回到放大光标").toBe("zoom-in");
+});
+
 // ── 像素断言：渲染态（候选图待 lead / Alex 过目）────────────────────────────────
 test("像素：四种套链接图片的渲染态（尾标贴右下角外侧）", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "像素基线只在 chromium 口径（元素级）");

@@ -111,7 +111,8 @@ export const EDITOR_DRIVER: FaceDriver = {
   async enter(page) {
     await openDocument(page, "editor.md");
     await expect(page.locator(".cm-lp-wikilink-resolved")).toHaveCount(1);
-    await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
+    // 两张：`![[sample.svg]]` 与套在外链里的徽章（change fix-linked-image-arrow-wrap-dec13 起普查覆盖套链接的图片）。
+    await expect(page.locator(".cm-lp-image img")).toHaveCount(2);
     await page.waitForTimeout(80);
   },
 };

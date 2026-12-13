@@ -31,7 +31,7 @@ import {
   isImageName,
   resolveImagePath,
 } from "./attachments";
-import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler } from "./attachments";
+import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler, LinkedImageMark } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
 import { createLinkMarkElement } from "./link-mark";
@@ -290,8 +290,12 @@ const INTERNAL_LINK_MARK = "\u2192";
  * 基准，恒可激活。判据与激活路径（src/link-follow.ts 的 linkTargetAt）同源：都是「有没有基准」。
  */
 function linkClassFor(kind: "external" | "internal" | "asset" | "anchor", ctx: PreviewContext): string {
-  const needsBase = kind === "internal" || kind === "asset";
-  return needsBase && ctx.currentFilePath() === undefined ? "cm-lp-link cm-lp-link-inert" : "cm-lp-link";
+  return linkInert(kind, ctx) ? "cm-lp-link cm-lp-link-inert" : "cm-lp-link";
+}
+
+/** 链接是否不可激活（需要解析基准而没有）：linkClassFor 与套链接图片的尾标（ImageWidget 的 link.inert）共用这一条判据。 */
+function linkInert(kind: "external" | "internal" | "asset" | "anchor", ctx: PreviewContext): boolean {
+  return (kind === "internal" || kind === "asset") && ctx.currentFilePath() === undefined;
 }
 
 /**
@@ -1916,7 +1920,7 @@ function collectSyntaxDecorations(
         // 触及时链接必然也被触及、已在上面显露；表格 cell 里的标准图片保持原文（cell 放行清单不含 Image），同样不走这里。
         const sole = table ? null : soleImageOfLink(ref.node, parts, doc);
         if (sole !== null && !touchesSelection(sole.from, sole.to)) {
-          const image = standardImageDecoration(sole, doc, ctx, mark);
+          const image = standardImageDecoration(sole, doc, ctx, { mark, inert: linkInert(form.kind, ctx) });
           if (image !== null && image.spec.widget instanceof ImageWidget) {
             decos.push(image.range(sole.from, sole.to));
             return false;
@@ -1999,7 +2003,7 @@ function pushImageRef(
 }
 
 /** 标准 `![alt](path)` 节点的图片装饰（没有 `(target)` 的形态不是图片，返回 null）。 */
-function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext, linkMark?: string): Decoration | null {
+function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext, linkMark?: LinkedImageMark): Decoration | null {
   // 判据与链接同一份（links.ts 的 standardImageTarget，change fix-bracket-bare-url-link-dec12）：无 `(target)` 的 `![S]` 不是图片。
   const image = standardImageTarget(node, (from, to) => doc.sliceString(from, to));
   if (image === null) return null;
@@ -2049,7 +2053,7 @@ function buildStandardImage(
   target: string,
   rawRef: string,
   ctx: PreviewContext,
-  linkMark?: string,
+  linkMark?: LinkedImageMark,
 ): Decoration {
   if (/^https?:\/\//.test(target)) {
     return Decoration.replace({ widget: new ImageWidget(target, REMOTE_IMAGE_SRC, rawRef, undefined, undefined, linkMark) });
