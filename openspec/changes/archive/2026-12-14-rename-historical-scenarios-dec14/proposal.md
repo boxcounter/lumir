@@ -7,7 +7,7 @@
 
 ## Why
 
-`retire-bare-marker-editing-state`（已归档，`openspec/changes/archive/2026-12-13-retire-bare-marker-editing-state/`）按 [ADR 0012](../../../docs/adr/0012-editing-reveal-only.md) 选项 P 撤销了「裸 marker 行」这一编辑态：形似列表项、语法树却判为段落的行，Enter / Backspace 与同位置的普通文字同判。该 change 当时把 living spec `openspec/specs/editor-live-preview/spec.md` 里三个场景的正文改成了新合同，但场景标题没能改：OpenSpec 1.12 的 `validate` 对 MODIFIED requirement 报 `omits scenario(s) the current spec still has`，不许删除或更名场景。结果 living spec 里标题与正文相反（标题下各带一行「历史场景名」说明），`docs/specs/lists.md` S3 也留了一条同义指针。
+`retire-bare-marker-editing-state`（已归档，`openspec/changes/archive/2026-12-13-retire-bare-marker-editing-state/`）按 [ADR 0012](../../../../docs/adr/0012-editing-reveal-only.md) 选项 P 撤销了「裸 marker 行」这一编辑态：形似列表项、语法树却判为段落的行，Enter / Backspace 与同位置的普通文字同判。该 change 当时把 living spec `openspec/specs/editor-live-preview/spec.md` 里三个场景的正文改成了新合同，但场景标题没能改：OpenSpec 1.12 的 `validate` 对 MODIFIED requirement 报 `omits scenario(s) the current spec still has`，不许删除或更名场景。结果 living spec 里标题与正文相反（标题下各带一行「历史场景名」说明），`docs/specs/lists.md` S3 也留了一条同义指针。
 
 三个场景（旧名 → 新名）：
 
@@ -56,7 +56,7 @@
 
 - 影响的 specs：`editor-live-preview`（两条 requirement 以 RENAMED + REMOVED + ADDED 整条换文本；净增量只有三个场景标题与三行说明的删除）。
 - 影响的代码/系统：无产品代码。文档面：`docs/specs/lists.md` S3 删一条指针；`docs/process/openspec-workflow.md` 补 RENAMED 桥接口径。工具面：`scripts/openspec-archive-check.mjs` 与其单测 `scripts/openspec-archive-check.test.mjs`（门禁识别 RENAMED 桥接）。
-- 关联约束：[ADR 0012](../../../docs/adr/0012-editing-reveal-only.md)；OpenSpec 1.12 的场景集校验（见「方案选择」）。
+- 关联约束：[ADR 0012](../../../../docs/adr/0012-editing-reveal-only.md)；OpenSpec 1.12 的场景集校验（见「方案选择」）。
 
 ## 节点 2：归档记录（实现完成后填写）
 
