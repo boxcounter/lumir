@@ -234,14 +234,42 @@ pnpm --dir tests/visual test
 服务的是 dist 构建产物而不是 src 编译结果——改了 `src/` 不重建则改动不生效，反向验证会假绿
 （REVIEW.md「测试污染真实环境」条的现场）。`run.sh` 与 `gate.sh visual` 自带构建，只有手动迭代才踩。
 
-失败时 diff 制品在 `tests/visual/test-results/`（actual / expected / diff 三张图），
-CI 会将其作为 artifact 上传。
+失败时 diff 制品在 `tests/visual/test-results/`（actual / expected / diff 三张图；`run.sh` 按跑道分
+`test-results/parallel/` 与 `test-results/serial/` 两个子目录），CI 会将其作为 artifact 上传。
 
 复现 CI 现场（结构断言 + 跳过像素）用同一开关：
 
 ```bash
 LUMIR_VISUAL_STRUCTURAL=1 LUMIR_VISUAL_PORT=4273 scripts/visual/run.sh
 ```
+
+### 跑道：parallel 段 + serial 段
+
+`scripts/visual/run.sh`（以及调用它的 `scripts/gate.sh visual`）把整库拆成两段**先后**执行：
+
+- **parallel 段**：判据既不读像素也不读墙钟的 spec 文件，按文件并行（同一文件内的用例仍按声明顺序
+  串行）。worker 数取 `LUMIR_VISUAL_WORKERS`，缺省为核数的一半。
+- **serial 段**：判据读像素或墙钟的 spec 文件，workers 1，在 parallel 段跑完后单独执行。机器上此时只有
+  这一个浏览器，像素判据与墙钟判据所处的环境与改动前的整库串行相同。收录规则（`playwright.config.ts`
+  跑道注释处为准）：spec 正文有 `.screenshot(` 或 `toHaveScreenshot(`（自己解码截图像素的也算）；
+  或 import 了正文含这两种调用的 scenes 辅助模块（`expect-screenshot.ts` 等）；或列在
+  `SERIAL_TIMING_SPECS`。
+
+两段都跑完才合并退出码：parallel 段红不会跳过 serial 段。两段的 JSON 报告由
+`scripts/visual/merge-reports.mjs` 合成一份，`gate.sh` 的 IME settle 复核照旧只读一份报告。
+`LUMIR_VISUAL_LANES=0` 回到整库单次串行（做对照读数时用）；CI 的 `visual.yml` 直接调
+`pnpm --dir tests/visual test`、不置 `LUMIR_VISUAL_LANE`，与改动前逐项相同。
+
+分道判据只读源码：新增截图 / 像素断言的文件自动进 serial 段，不需要登记。两段合计零用例（过滤器
+写错、文件改名）退出码 3：单段允许零用例，合并报告时再核对总数。`SERIAL_TIMING_SPECS` 只收
+**判据本身是墙钟或负载读数**的文件（例：`editing-oracle.spec.ts` 的 settle < 60ms 断言）。用例在
+parallel 段里因为「等固定时长」「读两次相同即稳定」而偶发红，应改成等明确的状态，不靠挪进
+serial 段掩盖。
+
+并行负载对判据的另一个影响方向是**变弱**而不是变红：「`waitForTimeout(n)` 之后断言某事没有发生」
+这类用例，在慢机器上 n 毫秒内本来就可能什么都没来得及发生，于是缺陷在也照样绿。新写这类断言时
+要配一条正向对照（同一等待窗口内，触发条件成立时该事确实发生），或改成等一个明确的「已处理完」
+状态再断言。
 
 多 worktree 并行跑场景时默认端口 4173 会撞车（`reuseExistingServer` 可能错用别的
 worktree 的 dist）：用 `LUMIR_VISUAL_PORT=<端口>` 指定独立端口隔离，例如

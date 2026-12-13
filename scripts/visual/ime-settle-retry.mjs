@@ -107,9 +107,20 @@ export function settleMaxFromReport(report) {
   return null;
 }
 
+/**
+ * 报告顶层 errors 非空（跑道报告缺失 / 无法解析、Playwright 全局错误、worker 崩溃前的配置错误等）
+ * 时不复核：失败集只反映「跑到了的」用例，单跑复核转绿也证明不了没跑到的那部分
+ * （scripts/visual/merge-reports.mjs 把缺失的跑道报告记成顶层 error）。
+ */
 export function decideFromReport(report) {
   const failedSpecs = collectFailedSpecs(report);
-  return { retry: isOnlyImeSettle(failedSpecs), failedSpecs, reading: settleMaxFromReport(report) };
+  const topLevelErrors = (report?.errors ?? []).length;
+  return {
+    retry: topLevelErrors === 0 && isOnlyImeSettle(failedSpecs),
+    failedSpecs,
+    topLevelErrors,
+    reading: settleMaxFromReport(report),
+  };
 }
 
 function fmtMs(value) {

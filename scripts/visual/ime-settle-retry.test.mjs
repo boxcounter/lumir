@@ -85,6 +85,15 @@ test("混有其它失败 → isOnlyImeSettle=false（不复核，照常 FAIL）"
   assert.equal(decideFromReport(report(imeSpec(false, { errorMessage: RED_MSG }), otherSpec())).retry, false);
 });
 
+test("报告顶层 errors 非空（如某条跑道报告缺失）→ 即使失败集只含名单一条也不复核", () => {
+  const only = report(imeSpec(false, { errorMessage: RED_MSG }));
+  assert.equal(decideFromReport(only).retry, true);
+  const withError = { ...only, errors: [{ message: "[merge-reports] 跑道报告缺失或无法解析：/tmp/x" }] };
+  const d = decideFromReport(withError);
+  assert.equal(d.retry, false);
+  assert.equal(d.topLevelErrors, 1);
+});
+
 test("失败集为空或只含别条 → 不复核", () => {
   assert.equal(isOnlyImeSettle([]), false);
   assert.equal(isOnlyImeSettle(collectFailedSpecs(report(otherSpec()))), false);

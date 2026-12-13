@@ -11,12 +11,22 @@
 #   scripts/gate.sh all      # visual + 性能合同（release 构建，首次分钟级；本地无滚动基线时
 #                            # 相对回归比较自动跳过，只 enforce 绝对阈值）
 #
+# visual 档的整档视觉回归走 scripts/visual/run.sh 的两条跑道：parallel 段（无像素断言、非时序
+# 敏感的 spec 文件，按文件并行）跑完再跑 serial 段（像素断言与时序敏感文件，workers 1）。分道判据
+# 在 tests/visual/playwright.config.ts，口径见 tests/visual/README.md「跑道」节。
+#
+# visual 档的整档结果沿用：构建输入指纹（排除名单外所有入库文件 + 运行环境）与某次全绿整档相同
+# 时，visual-regression 记 PASS 并写明「沿用 <提交>」与原日志，不重跑——只改 docs/、openspec/、
+# src-tauri/（视觉回归只构建前端）、顶层 AGENTS.md / README.md / REVIEW.md 的提交因此不再触发整档。工作区有未提交的构建输入时
+# 不沿用。LUMIR_GATE_VISUAL_REUSE=0 强制重跑。判据见 scripts/visual/visual-fingerprint.mjs。
+#
 # visual 档的 IME settle 复核口径：visual-regression 失败集恰好只含 editing-oracle.spec.ts:1099
 # 一条时，先等 1 分钟负载 < LOAD_AVG_THRESHOLD（最多 LOAD_WAIT_MAX_SECONDS），再单跑复核 3 次，
 # 3 次都红才判红、任一次绿判绿；等负载超时**照样复核**（不再直接判红），每次复核前后的 1/5/15
 # 分钟负载写进日志与 INFO 行。失败集含名单外用例则不复核。细节见下方常量处与 ime-settle-retry.mjs。
 #
-# 输出：每门禁一行 GATE PASS|FAIL|SKIP <名> <耗时>s；结尾 GATE RESULT: x/y PASS。
+# 输出：每门禁一行 GATE PASS|FAIL|SKIP <名> <耗时>s；结尾 GATE RESULT: x/y PASS（SKIP s，沿用 r）。
+# 沿用的项（行内标「（沿用）」）计入 PASS 的 x，同时在 r 里单列：它没有实跑，凭据是被沿用那次的日志副本。
 # 任一 FAIL 退出码 1；每一行（PASS 与 FAIL）都印出该门禁的完整日志路径。
 # PASS 也留日志（2026-09-26 Alex 裁决，原 backlog「PASS 也留日志」条）：只有一行 GATE PASS 时看不到用例数
 # 与逐用例读数，复盘要用「34 张逐张比对通过」这类可 grep 的证据就得重跑一次。日志落在系统
@@ -53,6 +63,8 @@ done
 pass=0
 fail=0
 skip=0
+# 沿用：计入 PASS，但在 GATE RESULT 里单列——汇总行必须看得出哪几项本次没有实跑。
+reused=0
 
 run_gate() {
   local name="$1"
@@ -100,10 +112,50 @@ load_triple() {
   [ -n "$out" ] && printf '%s' "$out" || printf 'NA'
 }
 
+# --- 整档结果沿用（scripts/visual/visual-fingerprint.mjs） ---
+# 当前提交的构建输入指纹（排除名单外所有入库文件 + 运行环境）与某次全绿整档相同时，GATE 行照常
+# 记 PASS，但写明「沿用」、被沿用的提交与原日志，不重跑；工作区不干净（排除名单外有未提交改动）
+# 时既不沿用也不记录。只有全量比对（非 LUMIR_VISUAL_STRUCTURAL）的全绿才记录，且跑前跑后指纹
+# 必须一致（跑的过程中工作区被改过就不记）。LUMIR_GATE_VISUAL_REUSE=0 强制重跑。
+# 排除名单与判据见 visual-fingerprint.mjs 头部注释；反向必红自测在 visual-fingerprint.test.mjs。
+visual_fp=""
+visual_fingerprint_enabled() {
+  [ "${LUMIR_GATE_VISUAL_REUSE:-1}" != "0" ] && [ "${LUMIR_VISUAL_STRUCTURAL:-0}" != "1" ]
+}
+visual_record_pass() {
+  local log="$1" after
+  [ -n "$visual_fp" ] || return 0
+  after=$(node scripts/visual/visual-fingerprint.mjs compute 2>/dev/null) || after=""
+  if [ "$after" = "$visual_fp" ]; then
+    node scripts/visual/visual-fingerprint.mjs record "$visual_fp" "$log" >/dev/null 2>&1 || true
+  else
+    echo "INFO visual-regression 本次全绿未记入沿用记录：跑的过程中构建输入变了（跑前 ${visual_fp}，跑后 ${after:-不干净}）"
+  fi
+}
+
 run_visual_regression() {
   local port="${LUMIR_VISUAL_PORT:-4273}"
   local start=$SECONDS
   local log report status
+  visual_fp=""
+  if visual_fingerprint_enabled; then
+    local fp_out fp_status=0 hit hit_commit hit_time hit_log
+    fp_out=$(node scripts/visual/visual-fingerprint.mjs compute 2>/dev/null) || fp_status=$?
+    if [ "$fp_status" -eq 0 ] && [[ "$fp_out" =~ ^[0-9a-f]{32}$ ]]; then
+      visual_fp="$fp_out"
+      if hit=$(node scripts/visual/visual-fingerprint.mjs lookup "$visual_fp" 2>/dev/null); then
+        IFS=$'\t' read -r _ hit_commit hit_time hit_log <<<"$hit"
+        echo "GATE PASS visual-regression 0s（沿用）— ${hit_commit}（${hit_time}）的整档 PASS（含经 IME settle 复核判 PASS 的）与本次构建输入指纹 ${visual_fp} 相同，未重跑；原日志副本：${hit_log}"
+        pass=$((pass + 1))
+        reused=$((reused + 1))
+        return 0
+      fi
+    elif [ "$fp_status" -eq 3 ]; then
+      echo "INFO visual-regression 不沿用、本次结果也不记录：工作区有未提交的构建输入（${fp_out}）"
+    else
+      echo "INFO visual-regression 不沿用、本次结果也不记录：指纹计算失败（退出码 ${fp_status}；手动运行 node scripts/visual/visual-fingerprint.mjs compute 查看原因）"
+    fi
+  fi
   log=$(mktemp -t "lumir-gate-visual-regression")
   report=$(mktemp -t "lumir-gate-visual-regression-report")
   status=0
@@ -113,6 +165,7 @@ run_visual_regression() {
     echo "GATE PASS visual-regression $((SECONDS - start))s — 完整日志：$log"
     pass=$((pass + 1))
     rm -f "$report"
+    visual_record_pass "$log"
     return 0
   fi
   # 失败：读 JSON 报告判定失败集是否恰好只含 IME settle 墙钟用例（名单一条、不做通配）。
@@ -186,6 +239,7 @@ run_visual_regression() {
   if [ "$verdict_line" = "PASS" ]; then
     echo "GATE PASS visual-regression $((SECONDS - start))s — 完整日志：$log"
     pass=$((pass + 1))
+    visual_record_pass "$log"
   else
     echo "GATE FAIL visual-regression $((SECONDS - start))s — 完整日志：$log"
     tail -n 30 "$log"
@@ -265,6 +319,9 @@ run_gate visual-cli-tests node --test scripts/visual/run.test.mjs
 # 仍重跑（rerun-plan）、settle 读数（红跑 Received / 绿跑附件）与 verdict（RETRY_COUNT 次全红才
 # FAIL、任一次绿即 PASS、INFO 带逐次 1/5/15 分钟负载）。纯 node:test，不构建、不起浏览器。
 run_gate visual-retry-tests node --test scripts/visual/ime-settle-retry.test.mjs
+# 整档结果沿用的指纹自测（反向必红：改任一构建输入 / 运行环境 / 工作区不干净都不得沿用；
+# 只改排除名单内的文档才沿用）。临时 git 仓库里跑，不碰本仓记录。
+run_gate visual-fingerprint-tests node --test scripts/visual/visual-fingerprint.test.mjs
 # perf 脚本的机器夹具层，一条 gate 跑五个文件：
 #   - memory.test.mjs：常驻内存归因污染判定（resident-memory 门禁读数可信度的前提）；
 #   - check-thresholds.test.mjs：阈值比较的读数有效性（零 / 缺失读数必须 fail 而不是 0 < 阈值假绿）；
@@ -305,5 +362,5 @@ if [ "$tier" = all ]; then
   run_gate perf-thresholds node scripts/perf/check-thresholds.mjs
 fi
 
-echo "GATE RESULT: ${pass}/$((pass + fail)) PASS（SKIP ${skip}）"
+echo "GATE RESULT: ${pass}/$((pass + fail)) PASS（SKIP ${skip}，沿用 ${reused}）"
 [ "$fail" -eq 0 ]

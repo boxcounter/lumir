@@ -40,11 +40,76 @@ function plan(args, env = {}) {
 
 // --- 参数处理 ---
 
-test("默认模式：位置过滤器透传给 playwright test，不带任何 update 开关", () => {
+test("默认模式：两条跑道先 parallel 后 serial，位置过滤器透传给两段，不带任何 update 开关", () => {
   const result = plan([SPEC]);
   assert.equal(result.status, 0);
-  assert.ok(result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
+  const par = result.stdout.indexOf(
+    `[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/parallel ${SPEC}`,
+  );
+  const ser = result.stdout.indexOf(
+    `[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/serial ${SPEC}`,
+  );
+  const merge = result.stdout.indexOf("[plan] node scripts/visual/merge-reports.mjs --require-tests");
+  assert.ok(par >= 0 && ser > par && merge > ser, result.stdout);
   assert.ok(!result.stdout.includes("--update-snapshots"), result.stdout);
+  // 必须拒绝的同型输入：默认模式不得再出现不带跑道的整库单次调用。
+  assert.ok(!result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
+});
+
+test("LUMIR_VISUAL_LANES=0：回到整库单次串行调用（对照读数用），不出现跑道", () => {
+  const result = plan([SPEC], { LUMIR_VISUAL_LANES: "0" });
+  assert.equal(result.status, 0);
+  assert.ok(result.stdout.includes(`[plan] pnpm --dir tests/visual test ${SPEC}`), result.stdout);
+  assert.ok(!result.stdout.includes("LUMIR_VISUAL_LANE="), result.stdout);
+});
+
+test("merge-reports：两段报告拼接 suites、计数相加；缺一段报告退出码 1 且留顶层 error", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-merge-"));
+  const a = path.join(dir, "a.json");
+  const b = path.join(dir, "b.json");
+  const out = path.join(dir, "out.json");
+  fs.writeFileSync(a, JSON.stringify({ suites: [{ title: "a" }], errors: [], stats: { expected: 2, unexpected: 1, flaky: 0, skipped: 0, duration: 10, startTime: "2026-12-13T02:00:00Z" } }));
+  fs.writeFileSync(b, JSON.stringify({ suites: [{ title: "b" }], errors: [], stats: { expected: 3, unexpected: 0, flaky: 1, skipped: 2, duration: 5, startTime: "2026-12-13T01:00:00Z" } }));
+  const merge = path.join(ROOT, "scripts/visual/merge-reports.mjs");
+  const ok = spawnSync("node", [merge, out, a, b], { encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stderr);
+  const merged = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.deepEqual(merged.suites.map((s) => s.title), ["a", "b"]);
+  assert.equal(merged.stats.expected, 5);
+  assert.equal(merged.stats.unexpected, 1);
+  assert.equal(merged.stats.flaky, 1);
+  assert.equal(merged.stats.skipped, 2);
+  assert.equal(merged.stats.duration, 15);
+  assert.equal(merged.stats.startTime, "2026-12-13T01:00:00Z");
+
+  const missing = spawnSync("node", [merge, out, a, path.join(dir, "nope.json")], { encoding: "utf8" });
+  assert.equal(missing.status, 1);
+  const partial = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.ok(partial.errors.some((e) => e.message.includes("nope.json")), JSON.stringify(partial.errors));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("merge-reports --require-tests：两段合计 0 条用例退出码 3；任一段有用例（含 skipped）即 0", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-merge-"));
+  const empty = { suites: [], errors: [], stats: { expected: 0, unexpected: 0, flaky: 0, skipped: 0, duration: 1 } };
+  const one = { suites: [{ title: "x" }], errors: [], stats: { expected: 0, unexpected: 0, flaky: 0, skipped: 1, duration: 1 } };
+  const a = path.join(dir, "a.json");
+  const b = path.join(dir, "b.json");
+  const c = path.join(dir, "c.json");
+  const out = path.join(dir, "out.json");
+  fs.writeFileSync(a, JSON.stringify(empty));
+  fs.writeFileSync(b, JSON.stringify(empty));
+  fs.writeFileSync(c, JSON.stringify(one));
+  const merge = path.join(ROOT, "scripts/visual/merge-reports.mjs");
+  const zero = spawnSync("node", [merge, "--require-tests", out, a, b], { encoding: "utf8" });
+  assert.equal(zero.status, 3, zero.stderr);
+  assert.match(zero.stderr, /0 条用例/);
+  const some = spawnSync("node", [merge, "--require-tests", out, a, c], { encoding: "utf8" });
+  assert.equal(some.status, 0, some.stderr);
+  // 不带开关时零用例照旧 0（只合并，不判定）。
+  const plain = spawnSync("node", [merge, out, a, b], { encoding: "utf8" });
+  assert.equal(plain.status, 0, plain.stderr);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("--update：钉死 changed 语义，且不要求过滤器（既有行为不变）", () => {
