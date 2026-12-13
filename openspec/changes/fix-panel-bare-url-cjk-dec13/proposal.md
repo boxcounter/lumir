@@ -21,7 +21,7 @@ harness 面板渲染裸 URL 时（`src/harness-panel.ts` 的 `appendLiteralUrl`�
 - **面板里其它链接化逻辑的核对**：`createLinkEl`（唯一出锚点）恰有三个调用点——`appendLiteralUrl`（裸 URL，本缺陷）、`Autolink` 分支（角括号，定界符明确，不应收窄）、`Link` 标准链接分支（目标取 `(` 之后，不应收窄）。
   **路径候选**（`src/harness-path-link.ts` 的 `findPathCandidates`）**没有同类吞字问题**：它只扫面板已落地的**正文文本段**，不碰 `URL` 节点；`PATH_CHAR` 故意含 CJK（文件名可含中文），但可点范围只取「命中文件索引 / 目录模型」的那一段，且先从两端剥掉 CJK 与句末点号再试——中文连接两条路径时不拆，是该模块头注释已登记的已知边界，与「URL 吞字」不同类（判据是索引存在性，不是词法）。结论：不改路径候选。本 change 与它的唯一交点是：裸 URL 收窄后的**尾部**按正文落地，会像任何正文一样被路径候选扫描（见 What Changes 第 3 条）。
 - **GFM 尾随标点规则核对**：GFM spec 扩展自动链接一节规定 URL 末尾的 `? ! . , : * _ ~` 不属于链接、不配对的 `)` 不属于链接、形如实体引用的 `&…;` 不属于链接。`@lezer/markdown` 1.8.1 的 `autolinkURLEnd`（`node_modules/@lezer/markdown/dist/index.js`）在 `urlRE` 匹配之后循环做这一步，**只对匹配到的整段节点的末尾**；节点被 CJK 延长后它看不见中间的标点。因此补做是**对收窄后前缀**重复同一个循环，不与 lezer 重复（未收窄时不补做）；两者一致由单测「与 GFM 自身尾随标点规则对拍」守住（lezer 升级后规则漂移，那条先红）。
-- **复用判断**：边界判据 `CJK_BOUNDARY` 与 `bareUrlTarget` 原是 `links.ts` 的模块私有函数，「显式（`Autolink` / `LinkReference`）不裁、其余裁」的判别写在 `literalLinkOfNode` 里。把这两步抽成导出的 `urlNodeTarget(url, raw)`（只依赖 lezer 节点的父名，不碰 `EditorState` / 视图 / 装饰；`literalLinkOfNode` 改为经它取目标，编辑器行为逐字不变），面板直接 import。`harness-panel.ts` 本就依赖 `./preview/links`（`inlineTargetOf`，上一个 change 引入），不增加新的依赖方向。
+- **复用判断**：边界判据 `CJK_BOUNDARY` 与 `bareUrlTarget` 原是 `links.ts` 的模块私有函数，「显式（`Autolink` / `LinkReference`）不裁、其余裁」的判别写在 `literalLinkOfNode` 里。把这两步抽成导出的 `urlNodeTarget(url, raw)`（只依赖 lezer 节点的父名，不碰 `EditorState` / 视图 / 装饰；`literalLinkOfNode` 改为经它取目标，抽取本身是等价重构、编辑器行为逐字不变；之后加的「收窄后补剔尾随标点」才是编辑器侧的行为变化，见 What Changes 第 4 条），面板直接 import。`harness-panel.ts` 本就依赖 `./preview/links`（`inlineTargetOf`，上一个 change 引入），不增加新的依赖方向。
 
 ## What Changes
 
@@ -36,16 +36,16 @@ harness 面板渲染裸 URL 时（`src/harness-panel.ts` 的 `appendLiteralUrl`�
 
 ## Non-goals
 
-- 不改编辑器行为：`literalLinkOfNode` 的输入输出不变（抽函数是等价重构，`literal-link.test.ts` 全绿佐证）。
+- 编辑器侧只改「裸 URL 收窄后的尾随标点」这一件事（What Changes 第 4 条，lead 代裁并入）：抽出 `urlNodeTarget` 本身是等价重构（评审 r1 对拍 1287 份文档逐字节相同），除尾随标点外，`literalLinkOfNode` 的输入输出不变。
 - 不改字面 URL 的其它口径：面板里 `www.` / 邮箱字面量上屏为锚、`href` 白名单交后端判定，均不动。
 - 不对**未被收窄**的节点另做修剪：节点末尾的尾随标点 lezer 已经剔除过，补剔只在收窄时发生。
 - 不引入「悬空查询也删掉」一类 GFM 没有的规则：`https://x/p?q=中文` 的目标是 `https://x/p?q=`（`=` 不在剔除集合里；`https://x/p?中文` 的 `?` 在集合里，目标是 `https://x/p`）。
 - 不动路径候选的规则、链接菜单与手势表、锚样式（零新 class、零新色值）、块全屏与表格矩形性。
 - 不处理 `_https://…_` 这类下划线紧贴 URL 起点时 GFM 不产 `URL` 节点的现象：与 CJK 无关，修复前后一致，编辑器侧同样。
 
-## 待裁事项（代裁，供编排方过目）
+## 代裁事项（已裁）与说明
 
-1. 紧贴 CJK 之前的 ASCII 标点：本稿初版选「与编辑器逐字一致、留在锚里」并列为待裁；评审 r1 指出这是两侧共有的边缘缺陷，编排方按 Alex「确定 bug 直接修」代裁**并入本 change**，在 `urlNodeTarget` 单点两侧同修（What Changes 第 4 条）。该项编辑器行为变化（`https://x/abc.中文` 的装饰区间、`title` 与打开目标不再含 `.`）属编排方代裁，供过目。
+1. **已裁**（lead 2026-12-13 代裁，依据 Alex「确定 bug 直接修」口径，并已当面知会 Alex）：紧贴 CJK 之前的 ASCII 标点。本稿初版选「与编辑器逐字一致、留在锚里」并列为待裁；评审 r1 指出这是两侧共有的边缘缺陷，改为**并入本 change**，在 `urlNodeTarget` 单点两侧同修（What Changes 第 4 条）。编辑器行为变化（`https://x/abc.中文` 的装饰区间、`title` 与 ⌘⏎ 打开目标不再含 `.`）保留在 Impact 的行为变化清单里。
 2. 没有路径段的形态（仅主机、邮箱）之后的「中文 + `https://…`」里，第二个 `https://…` 是语法树里独立的 `URL` 节点，照常成锚（带路径形态则整段并入同一节点、作为正文）。这是 lezer 的节点划分决定的，不是本 change 的取舍，已写进 spec scenario。
 
 ## Impact
