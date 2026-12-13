@@ -142,7 +142,7 @@ ignore = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
 # Unicode 规范化（change add-cli-run-sandbox-dec12，评审 review-b-r1-delta1 N-P2-1）：deny 模式与路径比较前统一 NFC，
 # 否则 NFD 文件名（HFS+ / 压缩包常见）逃过 `Policy::matches`，通配 deny 的祖先链保护与 vault 工具的拒读都漏。
-# 许可证 MIT OR Apache-2.0（传递依赖 tinyvec：Zlib OR Apache-2.0 OR MIT；tinyvec_macros：MIT OR Apache-2.0 OR Zlib）。
+# 许可证 (MIT OR Apache-2.0) AND Unicode-3.0（传递依赖 tinyvec：Zlib OR Apache-2.0 OR MIT；tinyvec_macros：MIT OR Apache-2.0 OR Zlib）。
 unicode-normalization = { version = "0.1.26", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
