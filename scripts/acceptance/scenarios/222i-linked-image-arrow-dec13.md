@@ -8,9 +8,9 @@
 #      （01 渲染态），由人看「↗ 紧贴徽章 / 宽图右下角、没有单独一行」；机器判据（尾标底边 = 图片底边、左缘贴图片右缘、不越出栏宽、
 #      行高不多一行）在 tests/visual/scenes/linked-image-arrow-dec13.spec.ts（chromium + webkit-realua）。
 #   ② 点尾标的落点按 AXImage 的 bbox 比例外推（尾标没有 AX 节点）：小徽章 88×20 → dx 1.07 / dy 0.75（图片右缘外 6pt、下半部）；
-#      宽图尾标真机实测落在**栏右缘**（窗口 x≈1098，即 bbox 右缘外 ~59pt，dx≈1.09 / dy≈0.88），不是图片右缘外 6pt；
-#      且该尾标点击的 flake 根因是**前一步 badge 菜单的 Esc 走了默认通道**（KimiCU press_key 不投真 escape、菜单未真正关，
-#      残留状态吞掉后续宽图点击），badge Esc 改 channel: cgevent 后稳定命中；落点走 CGEvent 单点（doubleClick mode:1）。
+#      宽图尾标真机实测落在**栏右缘**（窗口 x≈1098，即 bbox 右缘外 ~59pt），不是图片右缘外 6pt；
+#      尾标是 ~10px 字形，左键单点走元素命中、要求精确落在字形上（~50% flake），⌘-点击走位置解析、偏几像素也归链接（稳定）；
+#      按 Alex 裁决：套链接图片**任意位置**单击都弹菜单，宽图单点/⌘-点击都改点**图片本体中部**（dx 0.5），尾标位置只由截图 01 留证。
 #      点偏到图片上同样弹菜单 / 打开链接（图片本体也按外层链接），所以 PASS 不单独证明「点中了尾标」——落点由截图 02 / 04 复核。
 #   ③ 进入链接用 ⌃N / ⌃F（focusWindow 的正文单击把光标放在首行；⌃N ×4 到徽章行首 = 链接起点，端点不显露；⌃F ×3 进到图片引用内部）。
 #      AXTextArea 的 value 是渲染窗口的可见文字（REVIEW.md「断言等价于子串」条的读数），显露后链接原文进入 value，渲染态时不在。
@@ -68,19 +68,18 @@ steps:
       - label: 焦点回到编辑器正文
         ax: { focused: "AXTextArea" }
 
-  - name: 单击宽图尾标（CGEvent 单点通道，见头注②；放在 ⌘-点击之前避开浏览器唤起）
-    do: doubleClick
+  - name: 单击宽图本体中部（套链接图片任意位置都弹菜单；尾标 ~10px 字形单点命中不稳，按 Alex 裁决点图片本体）
+    do: clickInNode
     target: { role: AXImage, any: "image-width-probe-wide.svg" }
-    dx: 1.10
-    dy: 0.85
-    mode: 1
+    dx: 0.5
+    dy: 0.5
     settleMs: 600
     expect:
       - label: 链接菜单出现
         ax: { has: "链接操作" }
       - label: 菜单首行是宽图外链的完整目标
         ax: { has: "https://example.invalid/wide222i" }
-      - shot: 03-单击宽图尾标弹菜单
+      - shot: 03-单击宽图本体弹菜单
 
   - name: Esc 关菜单
     do: key
@@ -125,11 +124,11 @@ steps:
     as: 日志基线2
     file: "env:logs/*.jsonl"
 
-  - name: ⌘-点击宽图右下角外侧的尾标
+  - name: ⌘-点击宽图本体中部
     do: click
     target: { role: AXImage, any: "image-width-probe-wide.svg", modifiers: ["meta"] }
-    dx: 1.09
-    dy: 0.88
+    dx: 0.5
+    dy: 0.5
     settleMs: 800
     expect:
       - label: 打开链路没有报错
