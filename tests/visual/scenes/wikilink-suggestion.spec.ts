@@ -866,6 +866,15 @@ test("compositionend：DOM 已是最终候选而 state 仍旧，pending flush �
   const doc = "[[";
   await openExperiment(page, doc, ["notes/Alpha.md", "notes/Beta.md"]);
   await expect(page.locator(OVERLAY)).toBeVisible();
+  // 首次 render 的 schedulePlace 是跨拍 requestMeasure（下一帧 read+write）：若在 writePlace 落地前
+  // 就用 textContent 毁掉 DOM，measurePlace 的 coordsAtPos 读到空坐标 → writePlace 走 close()，
+  // 建议行清空（CPU 繁忙 / rAF 延迟时偶发，2026-12-13 gate visual 与 8 路空载 × repeat 复现）。
+  // 等「已放置」的明确状态（内联 left 由 applyOverlayPlacement 在 writePlace 写回）再进组合模拟。
+  // 注意：close() 不清 style.left，此判据表示「曾经放置过」，不表示「本次放置已完成」；本用例是
+  // 新页面首次打开（left 初值为空串）所以成立，勿照搬到「关闭后重开浮层」的用例（旧值残留会假绿）。
+  await expect
+    .poll(() => page.locator(OVERLAY).evaluate((el) => (el as HTMLElement).style.left !== ""))
+    .toBe(true);
   const before = await rows(page);
   const atEnd = await page.locator(".cm-content").evaluate((content) => {
     const view = (content as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
@@ -903,6 +912,10 @@ test("compositionend：DOM 已是最终候选而 state 仍旧，pending flush �
     return { prevented: event.defaultPrevented, doc: view.state.doc.toString() };
   });
   expect(confirmingEnter).toEqual({ prevented: false, doc });
+  // 组合结算（scheduleCompositionSettle）每 8ms 重试一次 pendingRecords，link-suggest 的 settled
+  // 只在 pending 归零时才触发。这里的 32ms 是「观察下限」——覆盖至少 3~4 次重试（0ms/8ms/16ms/24ms），
+  // 用于抓「第 N 次检查起无视 pending 直接结算刷新」这类 oracle 变异；它不是等某个状态出现的固定时长
+  // 睡眠（pending 期间多等只会更严，不会假红），所以保留固定 32ms 而不改成「读到第 2 次即断言」。
   await page.waitForTimeout(32);
   expect(await rows(page)).toEqual(before);
   expect(await page.evaluate(() => window.__wikilinkIme.dispatches)).toBe(0);
