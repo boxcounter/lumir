@@ -58,6 +58,16 @@ steps:
         ax: { has: '/= "https:\/\/example\.invalid\/café152c"/' }
       - label: 百分号编码留在锚里（ASCII），中文被截
         ax: { has: '/= "https:\/\/example\.invalid\/%E4%B8%AD152c"/' }
+      - label: 紧贴 CJK 之前的尾随标点被剔除：锚文本止于 pun152c（只做 CJK 收窄不剔标点会是 …pun152c.，此整值形态不存在）
+        ax: { has: '/= "https:\/\/example\.invalid\/pun152c"/' }
+      - label: 被剔除的标点与中文同为锚后的正文（两个锚之间的静态文本，值裁首尾空白）
+        ax: { has: '/= "\.中文 与"/' }
+      - label: 反向：该锚的目标不含被剔除的标点与中文（URL 属性不是 …pun152c.%E4%B8%AD…）
+        ax: { not: '/URL: https:\/\/example\.invalid\/pun152c\./' }
+      - label: 配对括号不剔除：锚文本含 (b)，中文是锚后的正文
+        ax: { has: '/= "https:\/\/example\.invalid\/par152c\(b\)"/' }
+      - label: 配对括号那一处的紧随正文
+        ax: { has: '/= "中文 收尾。"/' }
       - label: 方括号文本里的裸 URL 同口径：锚文本止于 CJK 之前
         ax: { has: '/= "https:\/\/example\.invalid\/brk152c"/' }
       - label: 方括号文本里的方括号仍是正文（在场锚点：修复前同样绿，不承担区分度）
@@ -90,7 +100,7 @@ steps:
 ## 覆盖边界
 
 - 链接点击（菜单 / ⌘-点击）不在这里判：手势与目标交接归场景 152 / `activatable-link-menu-dec11`，本 change 不改手势。
-- 全部紧随字符类别（假名 / 谚文 / 全角标点 / 全角字母）与块上下文（列表 / 引用 / 标题 / 强调内）由单测属性测试守，真机只取 Han、café、百分号编码三类代表。
+- 全部紧随字符类别（假名 / 谚文 / 全角标点 / 全角字母）、尾随标点后缀（`? ! . , : * _ ~`、`)`、实体引用）与块上下文（列表 / 引用 / 标题 / 强调内）由单测属性测试守，真机只取 Han、café、百分号编码、`.` + 中文、配对括号 + 中文五类代表。
 
 ## 首跑 oracle 缺陷（2026-12-13，不计产品 FAIL）
 

@@ -99,15 +99,50 @@ export interface LiteralLink {
 const URL_SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 // 裸 URL 的文本边界（change fix-bare-url-cjk-boundary-nov21）：GFM 的 `urlRE` 把路径段写成
 // `[^\s<]*`，CJK / 全角字符会被吞进 `URL` 节点。裸 URL 没有定界符，这类字符只能按正文处理；
-// 目标在首个 **CJK / 全角**字符前结束。**不是**「首个非 ASCII」：café、西里尔、希腊等其它
+// 目标在首个 **CJK / 全角**字符前结束（结束处再按 GFM 的尾随标点规则剔除，见下 trimTrailingPunctuation）。**不是**「首个非 ASCII」：café、西里尔、希腊等其它
 // Unicode 路径仍是合法 URL，必须完整保留。显式语法（角括号 / 定义行）**不裁**——那里的 URL
 // 有定界符，CJK 可以是 URL 的一部分。百分号编码的中文路径 / 查询是 ASCII，照旧完整保留。
 const CJK_BOUNDARY =
   /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|[\u3000-\u303F\uFE30-\uFE6F\uFF00-\uFFEF]/u;
 
+// 收窄之后的**尾随标点剔除**（change fix-panel-bare-url-cjk-dec13，Alex「确定 bug 直接修」口径由编排方代裁）：GFM 扩展自动链接
+// 规定 URL 末尾的 `? ! . , : * _ ~`、不配对的 `)`、形如实体引用的 `&…;` 不属于链接。@lezer/markdown 只在**节点末尾**做这一步
+//（autolinkURLEnd）；节点被 CJK / 全角字符延长后，紧贴 CJK 之前的标点（`abc.中文`、`abc)中文`）不在节点末尾，lezer 不修剪，
+// 收窄后它们就成了链接目标的尾巴。这里对**收窄后的前缀**补做同一步，使「后面没有中文时 GFM 会剔除的标点，后面是中文时同样被剔除」。
+// lezer 不导出该函数，规则按其 1.8.1 版 autolinkURLEnd 的循环逐条复刻（含实体正则 `[a-f\d]` 的小写口径）；与 lezer 的一致由
+// tests/unit/harness-bare-url-cjk.test.ts 的「与 GFM 自身尾随标点规则对拍」守住（lezer 升级后规则漂移时那条先红）。
+const TRAILING_PUNCT = /[?!.,:*_~]/;
+const TRAILING_ENTITY = /&(?:#\d+|#x[a-f\d]+|\w+);$/;
+
+function countChar(text: string, ch: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) if (text[i] === ch) n++;
+  return n;
+}
+
+function trimTrailingPunctuation(url: string): string {
+  let end = url.length;
+  for (;;) {
+    const last = url[end - 1];
+    if (last === undefined) break;
+    if (TRAILING_PUNCT.test(last) || (last === ")" && countChar(url.slice(0, end), ")") > countChar(url.slice(0, end), "("))) {
+      end--;
+    } else if (last === ";") {
+      const entity = TRAILING_ENTITY.exec(url.slice(0, end));
+      if (entity === null) break;
+      end = entity.index;
+    } else {
+      break;
+    }
+  }
+  return url.slice(0, end);
+}
+
 function bareUrlTarget(raw: string): string {
   const match = CJK_BOUNDARY.exec(raw);
-  return match === null ? raw : raw.slice(0, match.index);
+  if (match === null) return raw;
+  // 只有真的被收窄时才补剔：未收窄的节点末尾已由 lezer 自己修剪过（再剔是幂等的，但不扩大改动面）。
+  return trimTrailingPunctuation(raw.slice(0, match.index));
 }
 
 /**

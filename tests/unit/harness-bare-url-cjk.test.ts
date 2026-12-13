@@ -10,6 +10,8 @@
 //   I1  裸 URL 的锚（文本与 href）止于首个 CJK / 全角字符之前；该字符及其后同一 URL 节点里的全部字符是紧随的正文，不入锚、
 //       不另成锚（含其中的 ASCII 路径字符与另一个 URL）。
 //   I2  非 CJK Unicode（café / путь / δοκιμή）、ASCII 路径字符、百分号编码完整留在锚里，不触发截断。
+//   I2' 收窄处再按 GFM 扩展自动链接的尾随标点规则剔除（? ! . , : * _ ~、不配对的 )、实体引用 &…;）：紧贴 CJK 之前的这些标点
+//       是紧随的正文，不在锚里；配对的括号与其它 ASCII 字符（- = / # %41）留在锚里。
 //   I3  收窄只作用于裸 URL：角括号自动链接、标准链接目标、标准链接的显示文本、标准图片原文、代码里的 URL 不变。
 //   I4  收窄之后的尾部按正文渲染（路径候选照常扫描）。
 //   I5  与编辑器同判据：同一输入上面板锚的 href 恒等于编辑器 literalLinkOfNode 的目标；面板源码不另写 CJK 判据。
@@ -25,7 +27,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import { GFM, parser } from "@lezer/markdown";
 import { renderMarkdownInto } from "../../src/harness-panel.ts";
-import { literalLinkOfNode } from "../../src/preview/links.ts";
+import { literalLinkOfNode, urlNodeTarget } from "../../src/preview/links.ts";
 import { completeTree } from "./syntax-tree.ts";
 import type { PathLinkRenderContext } from "../../src/harness-panel.ts";
 
@@ -310,6 +312,89 @@ test("裸 URL 紧贴强调闭合定界符：锚止于 CJK 之前，紧随字符�
 });
 
 // ---------------------------------------------------------------------------
+// I2'：紧贴 CJK 之前的 ASCII 尾随标点按 GFM 规则剔除（收窄后补做；lezer 只修剪节点末尾）
+// ---------------------------------------------------------------------------
+
+/** 紧贴 CJK 之前的 ASCII 后缀：keep = 留在锚里的部分，rest = 剔除后落到锚后正文里的部分。 */
+const PUNCT_SUFFIXES: { s: string; keep: string; rest: string }[] = [
+  { s: ".", keep: "", rest: "." },
+  { s: ",", keep: "", rest: "," },
+  { s: "!", keep: "", rest: "!" },
+  { s: "?", keep: "", rest: "?" },
+  { s: ":", keep: "", rest: ":" },
+  { s: "*", keep: "", rest: "*" },
+  { s: "_", keep: "", rest: "_" },
+  { s: "~", keep: "", rest: "~" },
+  { s: ".,!?", keep: "", rest: ".,!?" },
+  { s: ")", keep: "", rest: ")" },
+  { s: ").", keep: "", rest: ")." },
+  { s: "&amp;", keep: "", rest: "&amp;" },
+  { s: "&#38;", keep: "", rest: "&#38;" },
+  { s: "&#x26;", keep: "", rest: "&#x26;" },
+  { s: "(b)", keep: "(b)", rest: "" },
+  { s: "(b).", keep: "(b)", rest: "." },
+  { s: "(b)).", keep: "(b)", rest: ")." },
+  { s: "-", keep: "-", rest: "" },
+  { s: "=", keep: "=", rest: "" },
+  { s: "/", keep: "/", rest: "" },
+  { s: "#", keep: "#", rest: "" },
+  { s: "%41", keep: "%41", rest: "" },
+];
+
+test("紧贴 CJK 之前的 ASCII 标点：GFM 会剔除的进锚后正文，配对括号与其它字符留在锚里（形态 × 后缀 × 紧随字符 × 块）", () => {
+  const bases = [...PREFIXES, "www.example.invalid/abc", HOST_ONLY, EMAIL];
+  const cases: Case[] = [];
+  for (const base of bases)
+    for (const suffix of PUNCT_SUFFIXES)
+      for (const tail of CUT_TAILS.filter((t) => swallowsOtherUrl(base, t)))
+        for (const block of BLOCKS) {
+          // 没有路径段的形态（仅主机 / 邮箱）：节点止于域名，后缀整个不在节点里，全部是锚后的正文。例外：
+          //   - 仅主机后的 / 是路径起点（节点含 /），与带路径形态同口径；
+          //   - - 与 _ 是域名字符（\w / -），会改变域名本身甚至让 lezer 判定不是 URL，不属于「标点紧贴 CJK」这条分布，跳过。
+          const noPath = base === HOST_ONLY || base === EMAIL;
+          if (noPath && (suffix.s === "-" || suffix.s === "_")) continue;
+          const slashIsPath = base === HOST_ONLY && suffix.s === "/";
+          const keep = noPath && !slashIsPath ? "" : suffix.keep;
+          const rest = noPath && !slashIsPath ? suffix.s : suffix.rest;
+          cases.push({
+            label: "尾随标点 / " + base + " / 后缀 " + JSON.stringify(suffix.s) + " / 紧随 " + tail.name + " / " + block.name,
+            doc: block.wrap(lineOf(base + suffix.s + tail.text, EMPHASES[0])),
+            control: block.wrap(lineOf(MARK, EMPHASES[0])),
+            expected: anchor(base + keep) + rest + tail.text,
+          });
+        }
+  const violations = violationsOf(cases);
+  assert.equal(violations.length, 0, report(violations, cases.length));
+});
+
+test("与 GFM 自身尾随标点规则对拍：同一后缀，后面是中文时收窄 + 补剔的目标 === 后面没有中文时 lezer 自己修剪出的 URL 节点", () => {
+  const bases = [...PREFIXES, "www.example.invalid/abc"];
+  const diffs: string[] = [];
+  let lezerTrimmed = 0;
+  let lezerKept = 0;
+  for (const base of bases)
+    for (const suffix of PUNCT_SUFFIXES) {
+      const plain = firstUrlNodeText("前 " + base + suffix.s + " 后");
+      const withCjk = "前 " + base + suffix.s + "中文 后";
+      let narrowed: string | null = null;
+      mdParser.parse(withCjk).iterate({
+        enter(node) {
+          if (narrowed === null && node.name === "URL") narrowed = urlNodeTarget(node.node as never, withCjk.slice(node.from, node.to));
+        },
+      });
+      if (plain === null || narrowed === null) {
+        diffs.push(base + " / " + JSON.stringify(suffix.s) + "：取不到 URL 节点");
+        continue;
+      }
+      if (plain.length < (base + suffix.s).length) lezerTrimmed += 1;
+      else lezerKept += 1;
+      if (plain !== narrowed) diffs.push(base + " / " + JSON.stringify(suffix.s) + "：lezer 自己修剪得 " + JSON.stringify(plain) + "，收窄后得 " + JSON.stringify(narrowed));
+    }
+  assert.deepEqual(diffs, []);
+  assert.ok(lezerTrimmed > 20 && lezerKept > 10, "对照组两侧都在场（lezer 剔除 " + lezerTrimmed + " / 保留 " + lezerKept + "），否则规则漂移时本条不会红");
+});
+
+// ---------------------------------------------------------------------------
 // 方括号文本内（change fix-harness-bracket-link-dec12 的方括号文本：里面的裸 URL 同样走边界）
 // ---------------------------------------------------------------------------
 
@@ -446,8 +531,8 @@ function editorTarget(source: string): string | null {
 }
 
 test("与编辑器同判据：同一输入上面板锚的 href 恒等于编辑器 literalLinkOfNode 的目标（含 ASCII 标点紧贴 CJK 的边缘形态）", () => {
-  // ASCII 标点紧贴 CJK：GFM 只修剪 URL 节点末尾的标点，节点中间（CJK 之前）的标点留在目标里——编辑器与面板同口径，不在本 change 另判。
-  const punctMids = ["", ".", ",", ")", ";", "!", "-", "/"];
+  // ASCII 标点紧贴 CJK（含会被尾随标点规则剔除的与不会被剔除的）：两侧共用 urlNodeTarget，口径必须逐字相同。
+  const punctMids = ["", ".", ",", ")", ";", "!", "-", "/", "?", "(b)", "(b).", "&amp;", "_"];
   const diffs: string[] = [];
   let compared = 0;
   for (const prefix of PREFIXES)
