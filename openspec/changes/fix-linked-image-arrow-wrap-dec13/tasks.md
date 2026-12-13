@@ -1,0 +1,31 @@
+# Tasks: fix-linked-image-arrow-wrap-dec13
+
+## 1. 探针与外观
+
+- [x] 1.1 探针定位换行原因并测三种图片（小徽章 / 中等 / 满栏宽），两引擎读数：`.local/missions/fix-linked-image-arrow-wrap-dec13/probe-{chromium,webkit-realua}.json`
+- [x] 1.2 两个候选外观截图（A 右下角外侧 / B 右上角内侧）交 lead 与 Alex 选定：Alex 2026-12-13 选 A
+
+## 2. 实现
+
+- [x] 2.1 `src/preview/links.ts` 新增 `soleImageOfLink`（显示内容恰好是一张标准图片的语法判据）
+- [x] 2.2 `src/preview/link-mark.ts`：尾标元素单一出处，`LinkMarkWidget` 与 `ImageWidget` 共用
+- [x] 2.3 `src/preview/livePreview.ts` 链接分支：命中时就地落带尾标的图片装饰、剪掉子树、不再出链接尾标 widget；表格 cell 与被选区触及的图片不走这里
+- [x] 2.4 `src/preview/attachments.ts` `ImageWidget`：尾标贯穿加载中 / 终态 / 占位三种形态；窄图挂载盒钉宽复用引用钮的钉宽逻辑；几何缓存按带尾标另记一键；`eq` 计入尾标、`updateDOM` 原地增删（进出显露态不重建、不重读）
+- [x] 2.5 `src/preview/theme.ts`：带尾标的挂载盒与预留块让出 1em，尾标绝对定位在挂载盒右下角外侧
+
+## 3. 规格与登记
+
+- [x] 3.1 delta：`editor-live-preview` MODIFIED「标准 Markdown 链接的形态分类与 live preview 渲染」、`attachment-display` MODIFIED「图片显示宽度的时序无关性」（整块复制现行正文后增改）
+- [x] 3.2 `docs/specs/image-reading.md` §2 补带尾标的宽度口径
+- [x] 3.3 `tests/unit/replace-widget-registry.test.ts` 与 `docs/specs/replace-widget-contracts.md` 的 `image-local` / `image-remote` 两条同步；`tests/unit/activatable-registry.ts` 编辑器图片一条说明同步；普查 `activatable-census` 仍全绿
+
+## 4. 测试与验证
+
+- [x] 4.1 失败测试先行：`tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua），修前判红读数 `.local/missions/fix-linked-image-arrow-wrap-dec13/10-red.log`
+- [x] 4.2 单测：`tests/unit/image-widget.test.ts`（尾标参与相等性）、`tests/unit/bracket-link-shape.test.ts`（`soleImageOfLink` 正反例）
+- [ ] 4.3 新增断言逐条反向必红（`scripts/visual/mutation-check.sh`），读数记进 `.local/missions/fix-linked-image-arrow-wrap-dec13/`
+- [ ] 4.4 像素基线：候选 `.local/reviews/dogfood-dec11/baselines/fix-linked-image-arrow-wrap-dec13/linked-image-arrow-rendered-chromium-darwin.candidate.png` 经 lead / Alex 过目后 `--update`
+- [ ] 4.5 `scripts/gate.sh quick` 与整档 `scripts/gate.sh visual` 全绿
+- [ ] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 4.7 真机场景（小徽章 / 满栏宽两种套链接图片：渲染态尾标与图片同一行、单击尾标弹链接菜单、⌘-点击打开外链、光标进入后显露原文）：场景已写、`run.mjs --check` 通过，待 device-runner 跑
+- [ ] 4.8 节点 2 记录按 `proposal.md` 的五态表填写
