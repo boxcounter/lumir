@@ -63,3 +63,11 @@
 - [x] 6.4 新增 / 修改断言的反向必红见 4.6 与 5.1。
 - [ ] 6.5 节点 2 记录按 `proposal.md` 五态表填写（归档前执行）。
 - [x] 6.6 `docs/backlog.md` 归档跟踪队列落一条本 change 的条目。
+
+## 7. 评审 r1 返修（needs-changes，绑 `a17ee863`；报告 `/Users/boxcounter/Code/Boxcounter/lumir/.wt/propose-quote-leading-ws-dec13/.local/reviews/show-quote-leading-whitespace-dec13-r1.md`）
+
+- [x] 7.1 P2-1：非段落块行的判据抽成 `containers.ts` 的 `isContainerBlockLine`，`livePreview.ts` 保留隐藏与 `lists.ts` 跳过列带读同一份，补上 HTML 块（提交 `b0b6f438`）。同一探针对比 base（master `85353fe6`）与修复后：HTML 块、围栏 / 缩进代码块、mermaid、表格、块级公式、标题、分隔线逐值相同（`/Users/boxcounter/Code/Boxcounter/lumir/.local/probes/quote-ws-dec13/block-{base,tip2}.json`）。复核时另发现 ATX 标题进列带后正文偏开 0.94px（标题字号的空白自然宽与正文不同），标题与分隔线一并归入非段落块（代裁：与 lists.md 已知边界 2「列表项里的非段落块」同口径）；frontmatter 不会出现在容器里，不适用。delta 的「不在本 requirement 内」同步补上标题与分隔线，并写明判据只有一份。
+- [x] 7.2 新用例「列表项里引用中的非段落块行保持修订前口径」：HTML 块首行与正文行、ATX 标题、setext 标题的项缩进不可见、不进列带、正文在引用内容左缘。两引擎通过。反向必红：mB1 去掉 HTMLBlock 判红；mB2 把渲染层判据退回首版（只认代码块首行），即复现 P2-1，判红。读数在 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/mutations/mB{1,2}-*.log`，恢复后主包哈希回到 `main-BTvNcE1u.js`。
+- [x] 7.3 P3-1（lead 代裁：补断言，delta 的 0.1px 不放宽）：新用例「(d) 回归：标准写法的正文首字符与修订前逐值相同（≤ 0.1px）」，取引用里 c = k 的项内段落行、缩进恰为 k 的列表项里的引用行、无多余空白的 lazy 行。修订前落点由元素 / 节点矩形给出（marker 盒右缘、行盒 + 竖线 + 内距、同段 `>` 行正文 x），两引擎都是分数精度；读数函数在文本节点从标识起时改取节点矩形。反向必红：mD 给引用带间隙加 0.2px，(d) 判红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/show-quote-leading-whitespace-dec13/mutations/mD-drift-02.log`）。
+- [x] 7.4 P3-2：design §2.6 登记「光标进入块级公式行时项缩进显露、正文 x 不变」，属驻留显露，接受。
+- [x] 7.5 P3-3：返修落在合并提交 `5019d571` 之后，以新 tip 送 r1-delta。

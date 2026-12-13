@@ -544,7 +544,8 @@ wikilink、行内公式、链接尾标、任务项以及隐藏的源码标记（
    `tests/unit/quote-leading-whitespace-dec13.test.ts`）。容器平移几何仍住「Markdown 渲染保真」（`tests/visual/scenes/quote-list-geometry.spec.ts`）。
    余下的边界：容器里只含前缀与空白的续行沿用旧隐藏；项首行 marker 之前的空白（含 `>   - a`）同 L2 随 marker widget 替换。
 2. **列表项里的非段落块**：围栏 / 缩进代码块、表格、块级公式、HTML 块、标题行的项缩进按
-   「Markdown 渲染保真」(j) 的容器前缀口径处理，不在 L1 内；引用 / callout 里的同类块同属此条。
+   「Markdown 渲染保真」(j) 的容器前缀口径处理，不在 L1 内；引用 / callout 里的同类块（含分隔线）同属此条，判据是
+   `src/preview/containers.ts` 的 `isContainerBlockLine`（渲染层保留隐藏与列表层跳过列带读同一份）。
 3. **只含空白的行**：没有所属项（lezer 不把它归进 `ListItem`），按自然宽显示。续行行尾 Enter 后的新行
    在键入第一个字符前光标停在自然宽位置，键入后落到 X(k)；修订前同样如此。
 4. **所属项为空的普通段落**：见 L1 末段。
