@@ -337,6 +337,57 @@ test("不可激活的外层链接（vault 外文档）：图片保留放大光�
   }
 });
 
+// 真机 222i（2026-12-13）：⌘-点击宽图本体中部不再打开外链。这里按图片本体中心点 ⌘-点击三种宽度，断言打开外层链接一次、不开大图、不弹菜单；
+// 另按真机的步骤序列（先 ⌘-点击徽章、再在首行正文单击、再 ⌘-点击宽图中部）再判一次。读数（posAtCoords 落点与链接区间）写进附注。
+for (const k of ["badge", "medium", "wide"] as const) {
+  test("⌘-点击套链接图片本体中心打开外层链接（" + k + "）", async ({ page }, info) => {
+    await openScene(page, { "linked.md": LINKED_DOC }, "linked.md", 4);
+    const i = KINDS.indexOf(k);
+    const im = page.locator(".cm-content .cm-lp-image img").nth(i);
+    await im.scrollIntoViewIfNeeded();
+    await settle(page);
+    const box = (await im.boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const link = { from: LINKED_DOC.indexOf(linked(k)), to: LINKED_DOC.indexOf(linked(k)) + linked(k).length };
+    const pos = await page.evaluate(([v, x, y]) => (0, eval)(v as string).posAtCoords({ x, y }), [viewJs, at.x, at.y] as const);
+    info.annotations.push({ type: "posAtCoords", description: k + "：中心 (" + Math.round(at.x) + "," + Math.round(at.y) + ") → " + pos + "，链接区间 [" + link.from + "," + link.to + ")" });
+    const before = (await openedUrls(page)).length;
+    await page.keyboard.down("Meta");
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.up("Meta");
+    await expect.poll(async () => (await openedUrls(page)).slice(before), { message: k + "：⌘-点击图片中心打开外层链接一次" }).toEqual([url(k)]);
+    await expect(page.locator(".lumir-lightbox-overlay:not([hidden])"), k + "：不开大图").toHaveCount(0);
+    await expect(page.locator(".lumir-link-menu:not([hidden])"), k + "：不弹菜单").toHaveCount(0);
+  });
+}
+
+test("⌘-点击套链接图片中心：按真机 222i 的步骤序列（⌘-点击徽章 → 首行正文单击 → ⌘-点击宽图中心）", async ({ page }) => {
+  await openScene(page, { "linked.md": LINKED_DOC }, "linked.md", 4);
+  const center = async (i: number) => {
+    const im = page.locator(".cm-content .cm-lp-image img").nth(i);
+    await im.scrollIntoViewIfNeeded();
+    const b = (await im.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  let at = await center(0);
+  let before = (await openedUrls(page)).length;
+  await page.keyboard.down("Meta");
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up("Meta");
+  await expect.poll(async () => (await openedUrls(page)).slice(before)).toEqual([url("badge")]);
+  await page.waitForTimeout(700);
+  const first = (await page.locator(".cm-content .cm-line").first().boundingBox())!;
+  await page.mouse.click(first.x + 40, first.y + first.height / 2);
+  await page.waitForTimeout(700);
+  at = await center(2);
+  before = (await openedUrls(page)).length;
+  await page.keyboard.down("Meta");
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up("Meta");
+  await expect.poll(async () => (await openedUrls(page)).slice(before), { message: "序列末步：⌘-点击宽图中心打开外层链接" }).toEqual([url("wide")]);
+  await expect(page.locator(".lumir-lightbox-overlay:not([hidden])")).toHaveCount(0);
+});
+
 // ── 像素断言：渲染态（候选图待 lead / Alex 过目）────────────────────────────────
 test("像素：四种套链接图片的渲染态（尾标贴右下角外侧）", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "像素基线只在 chromium 口径（元素级）");
