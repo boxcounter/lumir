@@ -37,7 +37,8 @@
 
 ## 4. 真机验收
 
-- [ ] 4.1 输入法探针先行（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）：真机 + 系统拼音，在 `para\n1. `、`- a\n  1. ` 上组合「苹果」→ 删空 → 提交，`editorWitness` 记事务序，`layoutProbe` 记组合中 / 提交后的 marker 在场性；把真实顺序写回 design §4 并标明记录到的与推断的。需 Alex 人工操作输入法时由编排方协调时段。
+- [x] 4.1 输入法探针先行（REVIEW.md「输入法（IME）相关设计从合成事件出发」条）：真机 + 系统拼音，在 `para\n1. `、`- a\n  1. ` 上组合「苹果」→ 删空 → 提交，`editorWitness` 记事务序，`layoutProbe` 记组合中 / 提交后的 marker 在场性；把真实顺序写回 design §4 并标明记录到的与推断的。需 Alex 人工操作输入法时由编排方协调时段。
+  - 2026-12-13 真机 999r（Alex，系统拼音，`run-manual.sh manual`，编排方起跑）：P1（段落后 `1. `）组合期 `1. ping'guo` 保持原文、marker 0，提交「苹果」即转成列表、一次撤销回原文——PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999r-ime-convert-manual-tmp-20261213-174611/`、`-175208/`）。首轮两次提交窗口里空格未送达，归**环境 INVALID（操作时序）**。P2 删空时发现吞字回归，转第 6 节；修复后 999t 复跑 PASS。真实顺序已写回 design §4 / §4.1：组合期装饰冻结，转换发生在提交候选时（记录到的），WebKit 的 pending composition 删除先删 marked text、再删组合前 marker 形可编辑文本（记录到的）。
 - [x] 4.2 改写真机场景 `153-ordered-list-auto-mode` 为改后语义（段落后 `1. ` 原样显示、Enter 换行、Backspace 删一个字符、首字后成为列表、精确落盘字节与一次撤销）；`node scripts/acceptance/coverage.mjs` 重生成、`node scripts/acceptance/run.mjs --check` 通过。
 - [x] 4.3 跑 4.2 场景（实现构建 PASS；修订前构建跑一次作反向必红）。真机纪律：先查锁与在场实例，属他人就等；安装版只用 `--pause-installed`。
   - 2026-12-13 实现构建（tip `1b5bc0bf`，DSH 驱动）：153 `PASS 42.9s`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance/rescan-r2/153-ordered-list-auto-mode/`）。修订前代码（`9354b71b` 的 `lists.ts` / `enter-indent.ts` / `editor.ts` 临时装回，跑完即恢复）反向必红：153 `FAIL`（「只删一个字符」判红：实际 `普通段落\n\n`，旧口径一次删掉整个 `1. `）、272 `FAIL`（反向删除终态 `词\n后续`）、999s `FAIL`（`marker_count: 0` 三条判红——旧口径光标驻留时补画 marker）（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-reverse-red-oldcode.log`、`acceptance/reverse-red-oldcode/`）。
@@ -51,7 +52,8 @@
 - [x] 6.2 合同：lists.md L6 补「组合删除不越过组合起点」；delta MODIFIED「列表内容起点输入的跨层一致性」补同一不变量与场景。
 - [x] 6.3 实现：`src/composition-prefix-guard.ts`（transaction filter，编排方定 B）+ `src/editor.ts` md 扩展装配。
 - [x] 6.4 属性测试 + 回读层用例 + 反向必红（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-G1-guard-off.log`：单元 3 红、chromium 8/8 红，恢复后主包哈希回到变异前）；chromium + WebKit 16 passed。
-- [ ] 6.5 原生终判：修复构建上请 Alex 重跑 999t（编排方约时段并起跑），c1 / c2 删空后 doc 都逐字节不变。
+- [x] 6.5 原生终判：修复构建 `bd520c9a` 上 Alex 重跑 999t PASS——c1 `  ab `、c2 `  1. ` 删空后 doc 都逐字节不变（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999t-ime-swallow-compare-tmp-20261213-184755/`；修复前同一现场 c2 被吞，`evidence-999t-ime-swallow-compare-tmp-20261213-183248/`）。
+- [x] 6.6 999r P2 后半（删空后再组合提交 → 嵌套有序列表）：修复前因吞字未能判定；修复后由 999t c2 的真机读数（`  1. ` 保留）+ chromium CDP 真引擎用例「删空后再组合并提交」（`tests/visual/scenes/composition-prefix-guard.spec.ts`：组合期 marker 0、提交「苹果」后该行 marker 1 且为 `cm-lp-list-line`）覆盖；WKWebView 上「提交即转列表」已由 999r P1 真机 PASS 证明，同一机制。
 
 ## 5. 验证
 

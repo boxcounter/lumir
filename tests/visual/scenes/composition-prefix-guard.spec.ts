@@ -19,61 +19,66 @@ async function open(page: Page, text: string) {
   await expect(page.locator(".modeline-path")).toHaveText("guard.md");
 }
 
+/** 重放 999r P2 的 WKWebView 组合删空事务序（含 WebKit 吞前缀的默认动作），返回读数。 */
+async function swallowSequence(page: Page, doc: string) {
+return page.locator(".cm-content").evaluate(async (el, docLen) => {
+    const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
+    view.focus();
+    view.dispatch({ selection: { anchor: docLen } });
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    const task = () => new Promise((r) => setTimeout(r, 0));
+    await frame(); await frame();
+    const lineFrom = view.state.doc.lineAt(docLen).from;
+    const lineEl = [...el.querySelectorAll<HTMLElement>(".cm-line")].find((l) => view.posAtDOM(l, 0) === lineFrom)!;
+    const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+    let node: Text | null = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement?.closest('[contenteditable="false"]')) node = n as Text;
+    if (!node) throw new Error("目标行没有可编辑文本节点");
+    const compositionEvent = (type: string) => new CompositionEvent(type, { bubbles: true, data: "" });
+    const inputEvent = (type: string, inputType: string, data: string | null, cancelable = true) =>
+      new InputEvent(type, { bubbles: true, cancelable, inputType, data, isComposing: true });
+    const caretAt = (n: Text, offset: number) => {
+      const sel = getSelection()!;
+      const range = document.createRange();
+      range.setStart(n, offset);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    };
+    const before = node.nodeValue ?? "";
+    el.dispatchEvent(compositionEvent("compositionstart"));
+    el.dispatchEvent(inputEvent("beforeinput", "insertCompositionText", "p"));
+    node.nodeValue = before + "p";
+    caretAt(node, node.nodeValue.length);
+    el.dispatchEvent(inputEvent("input", "insertCompositionText", "p"));
+    await frame(); await frame();
+    const during = view.state.doc.toString();
+    el.dispatchEvent(inputEvent("beforeinput", "deleteCompositionText", null, false));
+    node.nodeValue = before;
+    caretAt(node, before.length);
+    await task();
+    el.dispatchEvent(inputEvent("input", "deleteCompositionText", null));
+    // WebKit 的默认动作：连带删掉组合前紧邻的可编辑文本（999r P2 / 999t c2 实测删到不可编辑边界为止）。
+    node.nodeValue = "";
+    caretAt(node, 0);
+    await task();
+    el.dispatchEvent(compositionEvent("compositionend"));
+    for (let i = 0; i < 10; i += 1) await frame();
+    const state = view.state;
+    const line = state.doc.lineAt(Math.min(docLen, state.doc.length));
+    const domLine = [...el.querySelectorAll<HTMLElement>(".cm-line")].find((l) => view.posAtDOM(l, 0) === line.from)!;
+    const clone = domLine.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('[contenteditable="false"]').forEach((n) => n.remove());
+    return { before, during, doc: state.doc.toString(), head: state.selection.main.head, stateLine: line.text, domLine: clone.textContent ?? "" };
+}, doc.length);
+}
+
 const DOCS = ["- a\n  1. ", "- a\n  ab ", "- [ ] a\n  1. ", "- a\n  2. x", "para\n1. ", "para\nab ", "> para\n> 1. ", "> - a\n>   2. x"] as const;
 
 for (const doc of DOCS) {
   test("组合删空不越过组合起点：" + JSON.stringify(doc), async ({ page }) => {
     await open(page, doc);
-    const out = await page.locator(".cm-content").evaluate(async (el, docLen) => {
-      const view = (el as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
-      view.focus();
-      view.dispatch({ selection: { anchor: docLen } });
-      const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-      const task = () => new Promise((r) => setTimeout(r, 0));
-      await frame(); await frame();
-      const lineFrom = view.state.doc.lineAt(docLen).from;
-      const lineEl = [...el.querySelectorAll<HTMLElement>(".cm-line")].find((l) => view.posAtDOM(l, 0) === lineFrom)!;
-      const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
-      let node: Text | null = null;
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!n.parentElement?.closest('[contenteditable="false"]')) node = n as Text;
-      if (!node) throw new Error("目标行没有可编辑文本节点");
-      const compositionEvent = (type: string) => new CompositionEvent(type, { bubbles: true, data: "" });
-      const inputEvent = (type: string, inputType: string, data: string | null, cancelable = true) =>
-        new InputEvent(type, { bubbles: true, cancelable, inputType, data, isComposing: true });
-      const caretAt = (n: Text, offset: number) => {
-        const sel = getSelection()!;
-        const range = document.createRange();
-        range.setStart(n, offset);
-        range.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(range);
-      };
-      const before = node.nodeValue ?? "";
-      el.dispatchEvent(compositionEvent("compositionstart"));
-      el.dispatchEvent(inputEvent("beforeinput", "insertCompositionText", "p"));
-      node.nodeValue = before + "p";
-      caretAt(node, node.nodeValue.length);
-      el.dispatchEvent(inputEvent("input", "insertCompositionText", "p"));
-      await frame(); await frame();
-      const during = view.state.doc.toString();
-      el.dispatchEvent(inputEvent("beforeinput", "deleteCompositionText", null, false));
-      node.nodeValue = before;
-      caretAt(node, before.length);
-      await task();
-      el.dispatchEvent(inputEvent("input", "deleteCompositionText", null));
-      // WebKit 的默认动作：连带删掉组合前紧邻的可编辑文本（999r P2 / 999t c2 实测删到不可编辑边界为止）。
-      node.nodeValue = "";
-      caretAt(node, 0);
-      await task();
-      el.dispatchEvent(compositionEvent("compositionend"));
-      for (let i = 0; i < 10; i += 1) await frame();
-      const state = view.state;
-      const line = state.doc.lineAt(Math.min(docLen, state.doc.length));
-      const domLine = [...el.querySelectorAll<HTMLElement>(".cm-line")].find((l) => view.posAtDOM(l, 0) === line.from)!;
-      const clone = domLine.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll('[contenteditable="false"]').forEach((n) => n.remove());
-      return { before, during, doc: state.doc.toString(), head: state.selection.main.head, stateLine: line.text, domLine: clone.textContent ?? "" };
-    }, doc.length);
+    const out = await swallowSequence(page, doc);
     expect(out.during, "组合文本进入 state（序列真的发生了）").toBe(doc + "p");
     expect(out.doc, "组合删空后组合起点之前的源码逐字节不变").toBe(doc);
     expect(out.head, "光标落在组合起点").toBe(doc.length);
@@ -84,3 +89,22 @@ for (const doc of DOCS) {
     await expect.poll(() => readDocument(page)).toBe(doc + "x");
   });
 }
+
+test("删空后再组合并提交：`- a` 下的 `  1. ` 成为嵌套有序列表（999r P2 的后半，Chromium CDP 真引擎组合）", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "CDP 只存在于 Chromium；WKWebView 原生组合归真机 999r / 999t");
+  const doc = "- a\n  1. ";
+  await open(page, doc);
+  const out = await swallowSequence(page, doc);
+  expect(out.doc, "删空后 `  1. ` 保留（本 change 的防线）").toBe(doc);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "pingguo", selectionStart: 7, selectionEnd: 7 });
+  await expect.poll(() => readDocument(page)).toBe(doc + "pingguo");
+  const line = page.locator(".cm-line").nth(1);
+  await page.waitForTimeout(80);
+  await expect(line.locator(".cm-lp-list-marker"), "组合期间仍是原文").toHaveCount(0);
+  await cdp.send("Input.insertText", { text: "苹果" });
+  await expect.poll(() => readDocument(page)).toBe(doc + "苹果");
+  await expect(line.locator(".cm-lp-list-marker"), "提交后成为嵌套有序列表项").toHaveCount(1);
+  await expect(line).toHaveClass(/cm-lp-list-line/);
+  await expect(line.locator(".cm-lp-list-marker")).toHaveText("1.");
+});
