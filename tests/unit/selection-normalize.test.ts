@@ -62,6 +62,9 @@ test("IME 组合期（StateField 标志）不改写任何事务的选区；结�
   // 组合回读（marked text 落在 cell 内），选区头仍在行尾管道之外
   st = st.update({ changes: { from: HE, insert: "s" }, selection: { anchor: HE, head: EOL + 1 }, userEvent: "input.type.compose" }).state;
   assert.deepEqual(sel(st), { anchor: HE, head: EOL + 1 }, "组合回读事务不被改写");
+  // 组合回读也是文档变更事务：半截树会让下面「不归一」的负向断言真空绿（pendingNormalization 因树不可用
+  // 同样返回 null），结算后的正向断言也会偶发红——先过 completeTree 把解析推进到整篇（同 undo 那条用例）。
+  st = completeTree(st);
   assert.equal(pendingNormalization(st), null, "组合期不发单独归一");
   st = st.update({ effects: setComposing.of(false) }).state;
   assert.deepEqual(pendingNormalization(st), { anchor: HE, head: HE + 4 }, "结算后补做");
@@ -75,6 +78,8 @@ test("组合期从折叠光标起步：日文分节选中的非空选区回读�
   st = st.update({ selection: { anchor: HE, head: EOL }, userEvent: "input.type.compose" }).state;
   assert.equal(st.field(composingField), true, "回读事务在 filter 里补写组合标志（同一事务，不多 dispatch）");
   assert.deepEqual(sel(st), { anchor: HE, head: EOL }, "分节选中的非空选区不被归一改写");
+  // 同上（此处回读是纯选区事务、树本该已是整篇）：两条组合期用例同口径，读语法树前统一过 completeTree。
+  st = completeTree(st);
   assert.equal(pendingNormalization(st), null, "组合期不发单独归一");
   st = st.update({ effects: setComposing.of(false) }).state;
   assert.deepEqual(pendingNormalization(st), TARGET, "结算后补做");
