@@ -68,7 +68,7 @@ harness 面板渲染裸 URL 时（`src/harness-panel.ts` 的 `appendLiteralUrl`�
 | machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（代码 tip `f193eca4`，`.local/missions/fix-panel-bare-url-cjk-dec13/gate-quick-r2.log`；首轮 `dd3fc3dc` 同读数 `gate-quick.log`；合并 tip `3145fe7d` 同读数，`gate-quick-merge-3145fe7d.log`，EXIT=0）。合并后整档 visual（合并 tip `3145fe7d`，按队列，`gate-visual-merge-3145fe7d.log`）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0，`GATE PASS visual-regression 3208s`，零基线差异、零 `--update`。代码 tip 上的两次整档见下。visual：第一次 `GATE RESULT: 16/17 PASS（SKIP 0）` 退出码 1（唯一红 `wikilink-suggestion.spec.ts:865` 负载 flake，环境类、不计产品 FAIL，归因见 tasks 3.3；`gate-visual-run1.log`）→ 第二次整档 `GATE RESULT: 17/17 PASS（SKIP 0）` 退出码 0（`3020 passed / 16 skipped`，`gate-visual-run2.log`）。单测：面板 `harness-bare-url-cjk` 14 条、编辑器 `literal-link` 20 条，反向必红读数见 tasks 2.5 |
 | native PASS | 是 | 场景 `152c-harness-bare-url-cjk-dec13`：修复后 run4 `PASS`（20 条 PASS = 前置 2 + settle 17 + 截图 1）；修复前（面板与 `links.ts` 还原为 `e50ae3a8`）run3 `FAIL`，settle 12 条断言里 8 条判红；只收窄 CJK 不补剔尾随标点的变异 run5 `FAIL`，新增 3 条判红。证据 `.local/missions/fix-panel-bare-url-cjk-dec13/native/`（各 run 的 `status.txt`、`steps.md`、`ax/`、`shots/`）；首跑 run1 的 1 条 FAIL 是测试 oracle 缺陷（裸 URL 锚无 `help`），不计产品 FAIL |
 | 独立评审 | 是：r1 clean-with-nits（绑 `21845b78`，条件 visual PASS 已满足）→ r1-delta needs-changes（绑 `27ceb72e`，findings 均为文档）→ r1-delta2 clean-with-nits（绑 `ffb0e461`） | `.local/reviews/fix-panel-bare-url-cjk-dec13-r1.md`、`…-r1-delta.md`、`…-r1-delta2.md`；r1-delta 评审的是 `f193eca4` 的代码改动（尾随标点剔除），结论 needs-changes 只因 findings 全在文档；`ffb0e461` 之后分支只多 merge origin/master 提交 |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `ff9da29f`；`--archived` PASS） | `--archived` PASS（3 条 MODIFIED / 77 段 / 0 丢段，1 条 ADDED 已并入），读数见「归档后」 |
 
 未发生项写「否」/「不适用」+ 原因；失败项按四类归因，不混算（本 change：首跑真机 1 条 = 测试 oracle 缺陷；visual 第一次 1 条 = 环境负载 flake；均非产品缺陷）。
 
@@ -79,3 +79,13 @@ harness 面板渲染裸 URL 时（`src/harness-panel.ts` 的 `appendLiteralUrl`�
 3. **tasks**：全部勾选（`grep -c '^- \[x\]'` 与总数一致，无放弃项）。
 4. **门禁与真机证据**：见上表，machine 与 native 分列。
 5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，5 条 MODIFIED，对比 113 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目（`docs/backlog.md`）。
+
+### 归档后 — 2026-12-13：
+
+- 合并提交：`8fdc5c58`（`git merge --no-ff`，五要件指针见提交信息；分支先后两次合入 origin/master，仅 `COVERAGE.md` 一次冲突，用 `node scripts/acceptance/coverage.mjs --write` 重生成）。
+- 归档提交：`ff9da29f`（父提交为归档前记录）；归档目录 `openspec/changes/archive/2026-12-13-fix-panel-bare-url-cjk-dec13/`，并入后的 living spec `openspec/specs/{harness,editor-live-preview}/spec.md`（+62 / −5 行）一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-panel-bare-url-cjk-dec13`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 1 modified`）、`harness: update`（`+ 1 added`、`~ 2 modified`）；`Totals: + 1, ~ 3, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-panel-bare-url-cjk-dec13' archived as '2026-12-13-fix-panel-bare-url-cjk-dec13'.`；`openspec-links: PASS（校验 772 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-13-fix-panel-bare-url-cjk-dec13：3 条 MODIFIED，对比 77 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-13 16:30）。
+- 归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `harness` / `editor-live-preview`）。
