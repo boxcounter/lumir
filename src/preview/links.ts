@@ -109,6 +109,21 @@ function bareUrlTarget(raw: string): string {
   const match = CJK_BOUNDARY.exec(raw);
   return match === null ? raw : raw.slice(0, match.index);
 }
+
+/**
+ * 一个 `URL` 节点的链接目标 = 节点原文按文本边界收窄后的前缀（可为空串）：显式定界语法（父节点是 `Autolink` 角括号
+ * 自动链接或 `LinkReference` 定义行）完整保留，其余（裸 URL，含方括号文本里的）在首个 CJK / 全角字符前结束。
+ *
+ * 这是「裸 URL 到哪结束」的**唯一判据**：编辑器的 `literalLinkOfNode` 与 harness 面板的 `appendLiteralUrl`
+ * 共用它（change fix-panel-bare-url-cjk-dec13；REVIEW.md「同一语义两处真源」条）——面板 MUST NOT 另写一份
+ * CJK 判据或「显式 / 裸」判据。`raw` 是该节点的原文；调用方负责把目标之后的尾部（`raw.slice(target.length)`）当正文。
+ * 只依赖 lezer 节点的父名，不碰 EditorState / 视图 / 装饰，故面板的独立 parser 也能用。
+ */
+export function urlNodeTarget(url: SyntaxNode, raw: string): string {
+  const parent = url.parent;
+  const explicit = parent !== null && (parent.name === "Autolink" || parent.name === "LinkReference");
+  return explicit ? raw : bareUrlTarget(raw);
+}
 // CommonMark 链接目标里的反斜杠转义（§2.4）：`\)` 表示字面 `)`，`\\` 表示 `\`。
 const PUNCT_ESCAPE = /\\([!-/:-@[-`{-~])/g;
 // 控制字符：目标里混进它说明我们对这条目标的还原不可信（见 classifyLinkTarget）。
@@ -321,10 +336,9 @@ export function literalLinkOfNode(node: SyntaxNode, doc: DocText): LiteralLink |
     }
   }
   const parent = url.parent;
-  // 显式定界语法（角括号 / 定义行）保留完整 URL；只有裸 URL 走文本边界。
-  const explicit = parent !== null && (parent.name === "Autolink" || parent.name === "LinkReference");
+  // 显式定界语法（角括号 / 定义行）保留完整 URL；只有裸 URL 走文本边界（判据在 urlNodeTarget，面板共用）。
   const raw = doc.sliceString(url.from, url.to);
-  const target = explicit ? raw : bareUrlTarget(raw);
+  const target = urlNodeTarget(url, raw);
   if (target === "") return null;
   const to = url.from + target.length;
   const form = classifyLinkTarget(target);

@@ -237,7 +237,7 @@ import {
 } from "./message-quote-fragment";
 import { highlightCode } from "./preview/code";
 import { attachmentMimeOfName, countExcerptImageRefs } from "./preview/attachments";
-import { inlineTargetOf } from "./preview/links";
+import { inlineTargetOf, urlNodeTarget } from "./preview/links";
 import type { InlineTarget } from "./preview/links";
 import { BLOCK_TRIGGER_CLASS, CODEBLOCK_FS_TRIGGER_LABEL, CORNERS_ICON_SVG } from "./preview/block-trigger";
 import { TABLE_TRIGGER_LABEL } from "./preview/table-trigger";
@@ -2410,16 +2410,31 @@ function inlineTargetIn(node: MdSyntaxNode, doc: string): InlineTarget | null {
   return inlineTargetOf(node, (from, to) => doc.slice(from, to));
 }
 
-/** 裸 URL 上屏为锚（文本 = URL 原文）；锚内部（`inAnchor`）只落文本。 */
-function appendLiteralUrl(container: HTMLElement, node: MdSyntaxNode, doc: string, inAnchor: boolean): void {
-  const url = textOf(doc, node);
+/** 裸 URL 上屏为锚（文本 = URL 原文）；锚内部（`inAnchor`）只落文本。
+ *
+ *  **文本边界**（change fix-panel-bare-url-cjk-dec13）：GFM 的 `URL` 节点会把紧跟的 CJK / 全角字符吞进来（路径段
+ *  `[^\s<]*`）。锚的目标与文本只取节点原文里**首个 CJK / 全角字符之前**的前缀，之后的尾部按正文落地（与正文里的
+ *  文字同口径：路径候选照常扫描）。判据是编辑器同一份（src/preview/links.ts 的 `urlNodeTarget`）——面板 MUST NOT
+ *  另写一份。锚内部（标准链接的显示文本）里的 URL 本来就只是文本，整段原样落地，收窄与否文本都一样。 */
+function appendLiteralUrl(
+  container: HTMLElement,
+  node: MdSyntaxNode,
+  doc: string,
+  inAnchor: boolean,
+  ctx?: PathLinkRenderContext,
+): void {
+  const raw = textOf(doc, node);
   if (inAnchor) {
-    container.append(document.createTextNode(url));
+    container.append(document.createTextNode(raw));
     return;
   }
-  const el = createLinkEl(url);
-  el.textContent = url; // 裸 URL 的可见文本就是 URL 原文（没有「显示文本」之说）
-  container.append(el);
+  const url = urlNodeTarget(node, raw);
+  if (url !== "") {
+    const el = createLinkEl(url);
+    el.textContent = url; // 裸 URL 的可见文本就是 URL（没有「显示文本」之说）
+    container.append(el);
+  }
+  if (url.length < raw.length) appendText(container, raw.slice(url.length), ctx);
 }
 
 /** 方括号文本（`Link` / `Image` 节点里 `]` 后没有紧跟 `(target)` 的那些：`[S]`、引用点 `[S][r]`、`![S]`……）：
@@ -2438,7 +2453,7 @@ function renderBracketText(
     if (child.name === "LinkMark" || child.name === "LinkLabel" || child.name === "LinkTitle") {
       appendText(container, textOf(doc, child), ctx);
     } else if (child.name === "URL") {
-      appendLiteralUrl(container, child, doc, inAnchor);
+      appendLiteralUrl(container, child, doc, inAnchor, ctx);
     } else {
       renderInlineNode(container, child, doc, ctx, inAnchor);
     }
@@ -2675,7 +2690,7 @@ function renderInlineNode(
       if (node.parent !== null && (node.parent.name === "Link" || node.parent.name === "Autolink" || node.parent.name === "Image")) {
         return;
       }
-      appendLiteralUrl(container, node, doc, inAnchor);
+      appendLiteralUrl(container, node, doc, inAnchor, ctx);
       return;
     }
     case "Image": {
