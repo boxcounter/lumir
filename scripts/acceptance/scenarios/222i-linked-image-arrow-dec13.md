@@ -9,7 +9,8 @@
 #      行高不多一行）在 tests/visual/scenes/linked-image-arrow-dec13.spec.ts（chromium + webkit-realua）。
 #   ② 点尾标的落点按 AXImage 的 bbox 比例外推（尾标没有 AX 节点）：小徽章 88×20 → dx 1.07 / dy 0.75（图片右缘外 6pt、下半部）；
 #      宽图尾标真机实测落在**栏右缘**（窗口 x≈1098，即 bbox 右缘外 ~59pt，dx≈1.09 / dy≈0.88），不是图片右缘外 6pt；
-#      且该尾标的普通左键点击在完整流程里 flaky（探针干净态可命中，badge ⌘-点击唤起浏览器后 miss），⌘-点击通道稳定。
+#      且该尾标点击的 flake 根因是**前一步 badge 菜单的 Esc 走了默认通道**（KimiCU press_key 不投真 escape、菜单未真正关，
+#      残留状态吞掉后续宽图点击），badge Esc 改 channel: cgevent 后稳定命中；落点走 CGEvent 单点（doubleClick mode:1）。
 #      点偏到图片上同样弹菜单 / 打开链接（图片本体也按外层链接），所以 PASS 不单独证明「点中了尾标」——落点由截图 02 / 04 复核。
 #   ③ 进入链接用 ⌃N / ⌃F（focusWindow 的正文单击把光标放在首行；⌃N ×4 到徽章行首 = 链接起点，端点不显露；⌃F ×3 进到图片引用内部）。
 #      AXTextArea 的 value 是渲染窗口的可见文字（REVIEW.md「断言等价于子串」条的读数），显露后链接原文进入 value，渲染态时不在。
@@ -61,6 +62,28 @@ steps:
   - name: Esc 关菜单，焦点回编辑器
     do: key
     key: escape
+    channel: cgevent
+    expect:
+      - label: 焦点回到编辑器正文
+        ax: { focused: "AXTextArea" }
+
+  - name: 单击宽图尾标（CGEvent 单点通道，见头注②；放在 ⌘-点击之前避开浏览器唤起）
+    do: doubleClick
+    target: { role: AXImage, any: "image-width-probe-wide.svg" }
+    dx: 1.10
+    dy: 0.85
+    mode: 1
+    settleMs: 600
+    expect:
+      - label: 链接菜单出现
+        ax: { has: "链接操作" }
+      - label: 菜单首行是宽图外链的完整目标
+        ax: { has: "https://example.invalid/wide222i" }
+      - shot: 03-单击宽图尾标弹菜单
+
+  - name: Esc 关菜单
+    do: key
+    key: escape
     expect:
       - label: 焦点回到编辑器正文
         ax: { focused: "AXTextArea" }
@@ -92,26 +115,6 @@ steps:
   - name: 重新拿回前台（上一步唤起了系统浏览器）
     do: focusWindow
     click: true
-    expect:
-      - label: 焦点回到编辑器正文
-        ax: { focused: "AXTextArea" }
-
-  - name: 单击宽图右下角外侧的尾标（落点见头注②，估计值）
-    do: clickInNode
-    target: { role: AXImage, any: "image-width-probe-wide.svg" }
-    dx: 1.09
-    dy: 0.88
-    settleMs: 600
-    expect:
-      - label: 链接菜单出现
-        ax: { has: "链接操作" }
-      - label: 菜单首行是宽图外链的完整目标
-        ax: { has: "https://example.invalid/wide222i" }
-      - shot: 03-单击宽图尾标弹菜单
-
-  - name: Esc 关菜单
-    do: key
-    key: escape
     expect:
       - label: 焦点回到编辑器正文
         ax: { focused: "AXTextArea" }
