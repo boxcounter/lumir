@@ -242,7 +242,7 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 
 ### Requirement: cli_run 沙箱
 
-沙箱级别（见「沙箱级别与关闭出口」）不是 `off` 时，每次 `cli_run` SHALL 在 macOS Seatbelt 沙箱内执行：系统 SHALL 按当前 vault 的权限策略生成规则，经 `/usr/bin/sandbox-exec` 启动命令，限制 SHALL 覆盖命令派生的整棵进程树。规则 SHALL 拒绝读取：当前 vault 的 `deny` 路径；其他已登记 vault 的根目录（被 `grants` 授权者除外）；被授权 vault 自己策略文件里的 `deny` 路径。规则 SHALL 拒绝写入当前 vault 的 `.lumir/` 目录与**其他每个已登记 vault 的整个根目录**（含只读授权者：「互不可见」= 不可读也不可写；否则一个 vault 的命令能把另一个 vault 的沙箱关掉、把它的 deny 删掉、往里植入文件。例外：沙箱级别为 `strict` 且 `grants` 以 `write` 授权的范围内，普通文件可写，但该 vault 的 `.lumir/` 与它自己的 deny 路径仍拒绝读写；当前 vault 嵌在某个已登记 vault 里时，对后者只拒写其 `.lumir/`）；SHALL 拒绝读取与写入 Lumir 的配置目录（注册表、其他 vault 的会话留存与 provider 密钥都在里面），并对它同样做祖先目录保护；SHALL 拒绝以祖先目录为源的 `clonefile`（它只检查源目录本身，克隆 vault 根或其父目录会把整棵子树带到规则覆盖不到的新路径下）。规则 SHALL 拒绝改名或删除每条 deny 路径、每个其他已登记 vault 的根、每个被授权 vault 的 deny 路径的各级祖先目录（一直到 `/`），使 deny 内容与 vault 之间的隔离不能经移动祖先目录（含 vault 的父目录与更高层目录）换到按旧路径生成的规则覆盖不到的位置下，同一次命令里也不行。规则 SHALL 拦截借助沙箱外程序代为执行的通道（至少包括向其他应用发送 Apple Events、经 LaunchServices 打开应用、提交 launchd 任务）。沙箱外已在运行、经 unix socket 或 TCP 接受命令的服务，以及宽松级别下写入以后会在沙箱外运行的位置，不在本 requirement 的拦截范围内，是已知限制（Alex 2026-12-13 裁决）。路径 SHALL 以参数形式传入规则，MUST NOT 拼接进规则文本。`cli_run` 的工作目录、环境变量处理、登录 shell PATH 注入、进程组与整体超时保持既有口径。沙箱无法建立时（`sandbox-exec` 不存在、规则生成失败、非 macOS 平台），`cli_run` SHALL 返回 `cli_sandbox_unavailable` 且 MUST NOT 执行命令，错误文案 SHALL 提示可由人把沙箱级别设为 `off`；任何批准、规则或档位都 MUST NOT 让命令在级别不是 `off` 时无沙箱执行。网络访问与上述拒绝项以外的读写不在本 requirement 限制之内。
+沙箱级别（见「沙箱级别与关闭出口」）不是 `off` 时，每次 `cli_run` SHALL 在 macOS Seatbelt 沙箱内执行：系统 SHALL 按当前 vault 的权限策略生成规则，经 `/usr/bin/sandbox-exec` 启动命令，限制 SHALL 覆盖命令派生的整棵进程树。规则 SHALL 拒绝读取：当前 vault 的 `deny` 路径；其他已登记 vault 的根目录（被 `grants` 授权者除外）；被授权 vault 自己策略文件里的 `deny` 路径。规则 SHALL 拒绝写入当前 vault 的 `.lumir/` 目录与**其他每个已登记 vault 的整个根目录**（含只读授权者：「互不可见」= 不可读也不可写；否则一个 vault 的命令能把另一个 vault 的沙箱关掉、把它的 deny 删掉、往里植入文件。例外：`grants` 以 `write` 授权的范围内（沙箱级别非 `off` 时），普通文件可写，但该 vault 的 `.lumir/` 与它自己的 deny 路径仍拒绝读写；当前 vault 嵌在某个已登记 vault 里时，对后者只拒写其 `.lumir/`）；SHALL 拒绝读取与写入 Lumir 的配置目录（注册表、其他 vault 的会话留存与 provider 密钥都在里面），并对它同样做祖先目录保护；SHALL 拒绝以祖先目录为源的 `clonefile`（它只检查源目录本身，克隆 vault 根或其父目录会把整棵子树带到规则覆盖不到的新路径下）。规则 SHALL 拒绝改名或删除每条 deny 路径、每个其他已登记 vault 的根、每个被授权 vault 的 deny 路径的各级祖先目录（一直到 `/`），使 deny 内容与 vault 之间的隔离不能经移动祖先目录（含 vault 的父目录与更高层目录）换到按旧路径生成的规则覆盖不到的位置下，同一次命令里也不行。规则 SHALL 拦截借助沙箱外程序代为执行的通道（至少包括向其他应用发送 Apple Events、经 LaunchServices 打开应用、提交 launchd 任务）。沙箱外已在运行、经 unix socket 或 TCP 接受命令的服务，以及宽松级别下写入以后会在沙箱外运行的位置，不在本 requirement 的拦截范围内，是已知限制（Alex 2026-12-13 裁决）。路径 SHALL 以参数形式传入规则，MUST NOT 拼接进规则文本。`cli_run` 的工作目录、环境变量处理、登录 shell PATH 注入、进程组与整体超时保持既有口径。沙箱无法建立时（`sandbox-exec` 不存在、规则生成失败、非 macOS 平台），`cli_run` SHALL 返回 `cli_sandbox_unavailable` 且 MUST NOT 执行命令，错误文案 SHALL 提示可由人把沙箱级别设为 `off`；任何批准、规则或档位都 MUST NOT 让命令在级别不是 `off` 时无沙箱执行。网络访问与上述拒绝项以外的读写不在本 requirement 限制之内。
 
 #### Scenario: deny 文件经命令也读不到
 
@@ -338,7 +338,7 @@ vault 权限策略文件 SHALL 支持 `sandbox` 字段，取值 `strict`（缺�
 
 ### Requirement: 跨 vault 只读授权
 
-vault 权限策略文件 SHALL 支持 `grants` 字段：数组，每项含绝对路径 `path`（MUST NOT 含 `..`）与 `access`（`read`，或沙箱级别为 `strict` 时生效的 `write`，见「严格沙箱级别与提权」；requirement 名沿用第 2 环的「只读授权」，以免改名牵动引用它的其他 requirement）。被授权的路径对当前 vault 的 `cli_run` SHALL 可读。授权指向或位于一个已登记 vault 时，该 vault 自己策略文件里的 `deny` SHALL 仍然生效；该 vault 的策略文件非法时，被授权的 vault SHALL 整体不可读，面板 SHALL 给出警告，当前 vault 的回合不受阻断。`grants` 非法时按「vault 权限策略文件」的 fail-closed 口径处理。vault 工具（`vault_*`）的作用范围 SHALL 仍只限当前 vault。
+vault 权限策略文件 SHALL 支持 `grants` 字段：数组，每项含绝对路径 `path`（MUST NOT 含 `..`）与 `access`（`read` 或 `write`；`write` 授权让被授权范围内的普通文件可写，严格级别下另见「严格沙箱级别与提权」；requirement 名沿用第 2 环的「只读授权」，以免改名牵动引用它的其他 requirement）。被授权的路径对当前 vault 的 `cli_run` SHALL 可读。授权指向或位于一个已登记 vault 时，该 vault 自己策略文件里的 `deny` SHALL 仍然生效；该 vault 的策略文件非法时，被授权的 vault SHALL 整体不可读，面板 SHALL 给出警告，当前 vault 的回合不受阻断。`grants` 非法时按「vault 权限策略文件」的 fail-closed 口径处理。vault 工具（`vault_*`）的作用范围 SHALL 仍只限当前 vault。
 
 #### Scenario: 授权后可读、对方的 deny 仍拦
 
@@ -632,7 +632,7 @@ harness 的**菜单型浮层**（模型 chip 的 provider 浮层、权限浮层�
 #### Scenario: 只读脚本解包放行
 
 - **WHEN** 档位为 `review`、沙箱为 `strict` 时模型调用 `cli_run("bash", ["-lc", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"])`
-- **THEN** 调用直接执行、不进批准闸——全部子命令（`ls` / `echo` / `ls` / `tail`）都在只读白名单、分隔符与重定向都在安全集内
+- **THEN** 调用在沙箱内直接执行、不进批准闸、不送审查——全部子命令（`ls` / `echo` / `ls` / `tail`）都不命中必审规则、脚本可以可靠切段（只读白名单只用于 vault 写重定向的写目标识别，不再是放行依据）
 
 #### Scenario: 混合脚本仍按危险处理
 
