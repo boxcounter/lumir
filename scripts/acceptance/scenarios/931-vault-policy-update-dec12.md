@@ -9,13 +9,12 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-policy-update.json"
-    # 最宽的档 + allow 规则：任何档都问人的判据在这里最有区分度——full_access 与 allow 规则
-    # 都放不过 permissions_update。
-    permission_mode: full_access
-    permissions:
-      allow: ["permissions_update"]
     web_access:
       enabled: false
+# 最宽的档：任何档都问人的判据在这里最有区分度——完全放开（越界动作都不审不问）也放不过 permissions_update
+# （change replace-permission-modes-with-review-tiers-dec12：档位写在 vault 策略文件里；旧的全局 allow 规则已退役）。
+policy:
+  tier: full
 steps:
   - name: 造合成现场——finance/ 下一份带标记的文件；此刻没有策略文件
     do: vaultWrite
@@ -24,10 +23,12 @@ steps:
   - name: 外部写入后留一拍
     do: sleep
     ms: 1500
-  - name: 前置：策略文件尚不存在
+  - name: 前置：策略文件只有档位、没有 deny
     expect:
-      - label: 批准前策略文件不存在
-        file: { path: ".lumir/permissions.json", exists: false }
+      - label: 批准前策略文件在场（场景预置了 tier）
+        file: { path: ".lumir/permissions.json", has: "/\"tier\":\\s*\"full\"/" }
+      - label: 批准前没有 finance/ 这条 deny
+        file: { path: ".lumir/permissions.json", not: "finance/" }
 
   - name: ⌘⇧A 打开 harness pane（旁侧分栏）
     do: keys
@@ -50,7 +51,7 @@ steps:
     do: key
     key: enter
 
-  - name: 等批准卡出现（full_access + allow 规则也问人）
+  - name: 等批准卡出现（完全放开档也问人）
     do: waitFor
     waitFor:
       has: ["修改权限策略"]
@@ -67,8 +68,8 @@ steps:
         ax: { not: "采纳且本会话不再问" }
       - label: 没有「以后都允许」次级动作
         ax: { not: "以后都允许" }
-      - label: 批准窗内策略文件仍不存在（未采纳不落盘）
-        file: { path: ".lumir/permissions.json", exists: false }
+      - label: 批准窗内策略文件仍没有 deny（未采纳不落盘）
+        file: { path: ".lumir/permissions.json", not: "finance/" }
       - shot: 01-策略变更批准卡
 
   - name: 点击采纳
@@ -82,8 +83,10 @@ steps:
     expect:
       - label: 策略文件已写入且 deny 含 finance/
         file: { path: ".lumir/permissions.json", has: "finance/" }
-      - label: 写入的是落盘规范形态（整篇逐字：缩进 JSON、deny 恰为 finance/、末尾换行）
-        file: { path: ".lumir/permissions.json", exact: "{\n  \"deny\": [\n    \"finance/\"\n  ]\n}\n" }
+      - label: 写入保留了用户原有的档位（只改 deny，其余字段原样）
+        file: { path: ".lumir/permissions.json", has: "/\"tier\":\\s*\"full\"/" }
+      - label: deny 恰为 finance/（缩进 JSON 的规范形态）
+        file: { path: ".lumir/permissions.json", has: "/\"deny\":\\s*\\[\\s*\"finance\\/\"\\s*\\]/" }
       - label: 工具结果 ok（permissions_update 执行成功）
         file:
           path: "env:harness/sessions/*/*.jsonl"
@@ -111,13 +114,12 @@ steps:
 
 模型调用 `permissions_update`（`add_deny: ["finance/"]`）→ 批准卡出现且要素齐全（标题、
 逐条变更与匹配数、判定依据、reason、**没有**两枚次级动作）→ 用户采纳 → Lumir 进程把策略文件
-写成 `{"deny": ["finance/"]}` → 同一轮里模型再读 `finance/q3.md` 即被拦（下一次工具调用生效，
+在保留 `tier: full` 的前提下新增 `deny: ["finance/"]` → 同一轮里模型再读 `finance/q3.md` 即被拦（下一次工具调用生效，
 不需要重开会话）。
 
 ## 区分度
 
-- 配置用 `full_access` + `allow: ["permissions_update"]`：最宽的档与 allow 规则同时在场，
-  卡仍然出现——「任何档都问人」的判据在这里才有区分度（默认档下问人不足以说明绝对层）；
+- 策略文件预置 `tier: full`（完全放开）：最宽的档在场，卡仍然出现——「任何档都问人」的判据在这里才有区分度；
 - 批准窗内策略文件不存在、采纳后才出现——「写入发生在采纳之后」有前后两次读数；
 - 「标记不在留存里」配前面的正读数（策略文件含 `finance/`、读取回 `fs_not_found`）。
 

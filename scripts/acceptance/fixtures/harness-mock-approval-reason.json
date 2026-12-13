@@ -12,12 +12,12 @@
       ]
     },
     {
-      "text": "那装个依赖。",
+      "text": "那把改动推上去。",
       "tool_calls": [
         {
           "id": "call_mode1",
           "name": "cli_run",
-          "arguments": "{\"command\":\"npm\",\"args\":[\"install\"],\"purpose\":\"装一个依赖\"}"
+          "arguments": "{\"command\":\"git\",\"args\":[\"push\",\"origin\",\"main\"],\"purpose\":\"把改动推送上去\"}"
         }
       ]
     },

@@ -24,8 +24,6 @@ config:
     web_access:
       enabled: false
     fixture: "$fixtures/harness-mock-hidden-write.json"
-    permissions:
-      allow: []
 steps:
   - name: 在合成 vault 里造出 hidden 档命中的目标（.git 在默认 hidden 档，树里没有这一行）
     do: vaultWrite
@@ -47,7 +45,7 @@ steps:
     do: focusWindow
     retries: 4
 
-  - name: 输入提问并发送（vault_write 档下 vault_patch 自动放行，判据落在写入口而不是批准闸）
+  - name: 输入提问并发送（vault_patch 属免审层、任何档位都自动放行，判据落在写入口而不是批准闸）
     do: typeInNode
     target: { role: AXTextArea, name: "问点什么|hidden" }
     text: "hidden"
@@ -65,7 +63,7 @@ steps:
         ax: { has: "/fs_name_invalid/" }
       - label: 失败原因点名 hidden 档（人话，不伪造成「文件不存在」这类别的错因）
         ax: { has: "在忽略集内（hidden 档），不能修改、移动或删除" }
-      - label: 没有卡在批准闸（vault_write 档的 vault_patch 免闸；有卡则收尾文本到不了）
+      - label: 没有卡在批准闸（vault_patch 免审层免闸；有卡则收尾文本到不了）
         ax: { not: "要运行这条命令吗？" }
       - label: 工具结果回送模型（JSONL 里同一 call_id 带 fs_name_invalid）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/"call_id":"call_hidden1".*fs_name_invalid/' }
@@ -99,7 +97,7 @@ change `readonly-allowlist-tightening-oct23` 的 1.11 把「git 只读子命令�
 
 ## 断言口径与已知边界
 
-- **为什么不是批准闸判据**：`vault_write`（缺省档）对 `vault_patch` 是自动放行，路径在 vault
+- **为什么不是批准闸判据**：免审层（任何档位）对 `vault_patch` 是自动放行，路径在 vault
   字符串面内、权限层没有 hidden 特判（hidden 闸在 `fs_io` 的写入口）。因此本场景的判据必须落在
   **写入口的错误码 + 磁盘事实**上；如果实现把 hidden 闸搬到权限层，本场景会以「收尾文本等不到」
   的形态红，那是实现形态变化、不是判据失效。

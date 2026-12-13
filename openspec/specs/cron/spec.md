@@ -175,9 +175,10 @@ warning，MUST NOT 丢弃任务。
 布局落会话留存。**用户点击发起的运行**（`notify-then-run`）SHALL 落在交互会话槽位，使用户看见运行
 过程。
 
-同一任务同一时刻 MUST NOT 有多个在途运行。无人值守运行遇到需要用户批准的工具调用时 MUST NOT 无限
-挂起：SHALL 中止本次运行、以 `approval_required` 记录诊断，并按触达策略通知失败（`silent-run` 只
-落诊断）；MUST NOT 自动放行，也 MUST NOT 自动拒绝。
+同一任务同一时刻 MUST NOT 有多个在途运行。无人值守运行（`run-then-notify` / `silent-run`）遇到越界动作时
+MUST NOT 无限挂起，SHALL 按当前 vault 的档位处理：`review` 档由审查模型代批；`ask` 档、审查模型超时或
+出错、以及策略变更与定时任务的创建 / 删除 SHALL 按拒绝回送模型且本次运行继续——MUST NOT 中止整次运行、
+MUST NOT 自动放行（`full` 档按该档语义直接执行）。
 
 目标 vault 不是当前打开的 vault 时，无人值守运行 MUST NOT 切换用户当前 vault：SHALL 延后到当日
 下一次拉取触发重试，当日始终未打开则当日不运行并落诊断，MUST NOT 跨日补。
@@ -206,9 +207,9 @@ warning，MUST NOT 丢弃任务。
 
 #### Scenario: 需批准时中止而不是挂起
 
-- **WHEN** 无人值守运行发起一个需要用户批准的工具调用
-- **THEN** 本次运行以 `approval_required` 中止并落诊断（`run-then-notify` 另投递失败通知）；不自动
-  放行、不自动拒绝、不无限等待
+- **WHEN** 无人值守运行（`silent-run` / `run-then-notify`）在 `ask` 档发起一次越界动作，或 `review` 档下审查模型超时
+- **THEN** 该调用按拒绝回送模型（`approval_denied` 语义），本次运行继续跑完并按触达策略收尾；
+  MUST NOT 无限挂起等批准，也 MUST NOT 以 `approval_required` 中止整次运行、MUST NOT 自动放行
 
 #### Scenario: 目标 vault 未打开时延后
 
@@ -501,7 +502,7 @@ SHALL 以结构化错误回执模型（错误码 `cron_task_invalid`，并给出
 新增第二套配置写入实现。工具的 `list` 只读：MUST NOT 写配置文件，MUST NOT 写去重状态文件。
 
 三件工具 SHALL 只在**交互发送路径**注册；无人值守运行（cron 交接的工具白名单）与子运行（定义
-白名单）MUST NOT 看见它们——定时运行不能给自己排新任务，子代理也不能。任务的创建、修改与删除
+白名单）MUST NOT 看见它们——定时运行不能给自己排新任务，子代理也不能；无人值守运行里即使出现这三件工具的调用（模型幻觉），也 SHALL 按拒绝回送模型且运行继续，MUST NOT 挂起等批准。任务的创建、修改与删除
 SHALL 不需要改机制代码；`remove` + `create` 即「改一条任务」的唯一通道（本 capability 不提供
 `update` 操作）。
 

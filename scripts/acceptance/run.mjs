@@ -28,6 +28,7 @@ import {
   assertSafeTargets,
   bundleBinary,
   copyFixture,
+  writeVaultPolicy,
   launchApp,
   listLumirInstances,
   localProviderEndpoints,
@@ -973,6 +974,9 @@ async function main() {
       // 同族：同一件事两处实现、口径不一致）；挪回声明的位置后，场景的首帧就是它声明的起点
       // ——与 `config:` 折叠进 `launchApp`（M284）同一取向。
       if (scenario.fixtures) for (const f of scenario.fixtures) await copyFixture(f);
+      // 顶层 `policy:`（change replace-permission-modes-with-review-tiers-dec12）：审批档位 / 沙箱级别 / deny / 命令规则
+      // 是 vault 里的策略文件，起 app 之前与 fixtures 同一时点写好（见 writeVaultPolicy）。
+      if (scenario.policy !== undefined) await writeVaultPolicy(scenario.policy);
       await resetSecondVault(); // 第二个合成 vault：多 vault 场景的切换目标
       await resetRecovery(); // 备份目录在隔离配置下，不清会让上一场景的备份串场
       await resetHarness(); // 对话面板 JSONL 同因：在隔离配置下，不清会跨场景串记录（M304 实证）

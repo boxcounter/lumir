@@ -46,7 +46,7 @@ steps:
     do: key
     key: enter
 
-  - name: 等批准卡出现（vault_write 档下 cron_task_create 逐个问）
+  - name: 等批准卡出现（cron_task_create 在任何档位都问人）
     do: waitFor
     waitFor:
       has: ["要执行这次 cron_task_create 调用吗？"]

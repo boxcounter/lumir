@@ -7,6 +7,11 @@
 //
 // 协议：GET /__lumir-acceptance-layout/command（runner 下发的单条命令）→ 执行 →
 // POST /__lumir-acceptance-layout/report。报告不含真实 vault 内容；fixture 是合成文本。
+//
+// 可选 `indent`（change show-list-leading-whitespace-dec12，docs/specs/lists.md L1）：目标行是项内段落行时，
+// 按场景给的 k / bodyUnits / markerLine 把行首空白字符两侧间隙 widget `.cm-lp-ws-gap` 的**元素矩形**（列边界）与 X(j) 逐个对照，并读
+// 绘制光标的元素矩形。只用元素矩形、不用 `coordsAtPos`：WKWebView 对文本 run 的 `coordsAtPos` / Range 矩形
+// 做整数截断（探针实测 407 vs 元素矩形 407.17）。判定只算偏差、不改任何状态。
 
 const ENDPOINT = "/__lumir-acceptance-layout";
 const POLL_MS = 150;
@@ -41,6 +46,112 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     return starts;
   };
 
+  const cols = (text) => { let c = 0; for (const ch of text) c += ch === "\t" ? 4 - (c % 4) : 1; return c; };
+  const round = (v) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);
+  const lineElementAt = (view, pos) => {
+    let node = view.domAtPos(pos).node;
+    while (node && !(node.classList && node.classList.contains("cm-line"))) node = node.parentNode;
+    return node ?? null;
+  };
+
+  /** 项内段落行的列映射读数：X(j) = j·B/k（j ≤ k），B + (j − k)·u（j > k）；B = 所属项 marker 盒右缘 −
+   *  行盒左缘，u = B / bodyUnits（场景按 fixture 给出 k 与本项正文列的单位数，独立于生产判定）。 */
+  const indentReport = (view, line, spec) => {
+    const doc = view.state.doc;
+    if (!Number.isInteger(spec.markerLine) || spec.markerLine < 1 || spec.markerLine > doc.lines) fatal(`indent.markerLine ${spec.markerLine} 不在文档里`);
+    const lineEl = lineElementAt(view, line.from);
+    const markerLine = doc.line(spec.markerLine);
+    const markerLineEl = lineElementAt(view, markerLine.from);
+    const marker = markerLineEl?.querySelector(".cm-lp-list-marker") ?? null;
+    if (!lineEl || !markerLineEl || !marker) fatal(`第 ${line.number} 行或其 marker 行（第 ${spec.markerLine} 行）未渲染 / 无 marker widget`);
+    const origin = lineEl.getBoundingClientRect().left;
+    const B = marker.getBoundingClientRect().right - markerLineEl.getBoundingClientRect().left;
+    const k = spec.k;
+    const u = B / spec.bodyUnits;
+    const X = (j) => (j <= k ? (j * B) / k : B + (j - k) * u);
+    const lead = /^[ \t]*/.exec(line.text)[0];
+    // 行首空白字符两侧的间隙 widget（.cm-lp-ws-gap）：前半左缘 = 起始列边界，后半右缘 = 终止列边界，
+    // data-col 是列号（change show-list-leading-whitespace-dec12 评审 r1 后的实现）。
+    const gaps = [...lineEl.querySelectorAll(".cm-lp-ws-gap")];
+    let maxDev = 0;
+    let end = 0;
+    let order = gaps.length === 2 * lead.length;
+    let walk = 0;
+    gaps.forEach((gap, i) => {
+      const rect = gap.getBoundingClientRect();
+      const isLead = gap.classList.contains("cm-lp-ws-gap-lead");
+      const col = Number(gap.dataset.col);
+      const x = (isLead ? rect.left : rect.right) - origin;
+      maxDev = Math.max(maxDev, Math.abs(x - X(col)));
+      if (!isLead) end = x;
+      const ch = lead[Math.floor(i / 2)];
+      const want = isLead ? walk : walk + (ch === "\t" ? 4 - (walk % 4) : 1);
+      if (col !== want || isLead !== (i % 2 === 0)) order = false;
+      if (!isLead) walk = want;
+    });
+    // 正文前几个字符（组合期即候选）的宽度对照同字体下的自然宽：候选不得被拉宽（评审 r1 P2-2）。
+    let headText = "";
+    let headWidth = null;
+    let headNatural = null;
+    let headLeft = null;
+    const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement?.closest(".cm-lp-ws-gap, .cm-lp-list-marker")) continue;
+      const i = n.data.search(/[^ \t]/);
+      if (i < 0) continue;
+      const len = Math.min(3, n.data.length - i);
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + len);
+      const box = r.getBoundingClientRect();
+      headText = n.data.slice(i, i + len);
+      headWidth = box.width;
+      headLeft = box.left - origin;
+      const ref = document.createElement("span");
+      const cs = getComputedStyle(n.parentElement);
+      ref.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+      for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "fontKerning"]) ref.style[prop] = cs[prop];
+      ref.textContent = headText;
+      document.body.appendChild(ref);
+      headNatural = ref.getBoundingClientRect().width;
+      ref.remove();
+      break;
+    }
+    const head = view.state.selection.main.head;
+    const onLead = head >= line.from && head <= line.from + lead.length;
+    const caretCol = onLead ? cols(line.text.slice(0, head - line.from)) : null;
+    const caret = view.dom.querySelector(".cm-cursor-primary");
+    // 光标的绘制位置取元素矩形的**中线**：CM 的光标是 1.2px 宽、margin-left −0.6px 的竖条，中线才是它画的 x
+    //（左缘恒比落点小 0.6px，真机首轮读数即此）。
+    const caretRect = caret ? caret.getBoundingClientRect() : null;
+    const caretLeft = caretRect ? caretRect.left + caretRect.width / 2 - origin : null;
+    const caretDev = caretCol === null || caretLeft === null ? null : Math.abs(caretLeft - X(caretCol));
+    return {
+      indent_cols: cols(lead),
+      indent_k: k,
+      indent_b: round(B),
+      indent_end: round(end),
+      indent_x_end: round(X(cols(lead))),
+      indent_gaps: gaps.length,
+      indent_max_dev: round(maxDev),
+      // 每个行首空白字符两侧各一个间隙、列号连续，且每个列边界与 X 相差 ≤ 0.5px；c = 0 时没有间隙。
+      indent_ok: order && maxDev <= 0.5,
+      composing: view.composing === true,
+      head_text: headText,
+      head_left: round(headLeft),
+      head_width: round(headWidth),
+      head_natural: round(headNatural),
+      // 正文头部（组合期即候选）按自然宽显示、从 X(c) 起（偏差 ≤ 0.5px / 截断误差 1.05px）。
+      head_natural_ok: headWidth !== null && headNatural !== null && Math.abs(headWidth - headNatural) <= 1.05,
+      head_at_xc: headLeft !== null && Math.abs(headLeft - X(cols(lead))) <= 1.05,
+      caret_col: caretCol,
+      caret_left: round(caretLeft),
+      caret_dev: round(caretDev),
+      // 绘制光标允许 WKWebView 的整数截断误差（≤ 1.1px，修订前同样存在，探针 44/45 ≤ 1px、最大 −1.04px）。
+      caret_ok: caretDev !== null && caretDev <= 1.1,
+    };
+  };
+
   const runProbe = (cmd) => {
     const view = findView();
     if (!view) fatal("找不到编辑器 EditorView（.editor-pane .cm-content 无 cmTile）");
@@ -54,7 +165,9 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     const element = view.contentDOM.querySelectorAll(".cm-line")[lineNo - 1] ?? null;
     const height = element ? element.getBoundingClientRect().height : null;
     const lineHeight = view.defaultLineHeight;
+    const indent = cmd.indent ? indentReport(view, line, cmd.indent) : {};
     return {
+      ...indent,
       id: cmd.id,
       line: lineNo,
       from: line.from,

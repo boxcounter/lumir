@@ -489,7 +489,7 @@ pub struct WebAccessPatch {
 pub struct SettingsPatch {
     /// 设置面 revision（覆盖 provider 条目、active、四个开关、两个命名目标的 provider/model、
     /// `web_access.enabled` / `.approval` / `.backend` / `.tavily` 与
-    /// `permissions.allow` / `.deny`；**不含** `providers.<id>.model`）。
+    /// `web_access.origin_deny`；**不含** `providers.<id>.model`）。
     pub base_revision: String,
     #[ts(optional)]
     pub active_provider: Option<FieldEdit<String>>,
@@ -802,7 +802,6 @@ fn in_settings_scope(path: &str) -> bool {
         || under(path, "harness.attachment_naming")
         || path == "harness.subagents.enabled"
         || under(path, "harness.web_access")
-        || under(path, "harness.permissions")
 }
 
 fn build_providers(
@@ -1130,10 +1129,8 @@ fn build_web_access(
             hint: api_key_hint(&tavily_key_text),
         }
     };
-    let origins = raw
-        .and_then(|object| object.get("permissions"))
-        .and_then(Value::as_object)
-        .and_then(|permissions| permissions.get("deny"))
+    let origins = raw_table
+        .and_then(|object| object.get("origin_deny"))
         .and_then(Value::as_array)
         .map(|rules| canonical_web_fetch_origins(rules))
         .unwrap_or_default();
@@ -1403,7 +1400,7 @@ const PROVIDER_REVISION_KEYS: [&str; 6] = [
 
 /// 设置面 revision（design §6.2）：sha256 over 规范化后的设置面键集合。覆盖 provider 条目、
 /// active、四个开关、两个命名目标的 provider **与** model（面板可编辑、删除也会清它们）、
-/// Web 两键与 permissions.allow / deny；`Missing` 按空对象算、`Invalid` 不给 revision（调用方不计算）。
+/// Web 两键与 `web_access.origin_deny`；`Missing` 按空对象算、`Invalid` 不给 revision（调用方不计算）。
 fn revision_of(value: &Value) -> String {
     let harness = raw_harness(value);
     let mut canonical = Map::new();
@@ -1454,19 +1451,6 @@ fn revision_of(value: &Value) -> String {
         "web_access".to_string(),
         revision_web_access_section(harness),
     );
-    let mut permissions = Map::new();
-    for key in ["allow", "deny"] {
-        permissions.insert(
-            key.to_string(),
-            harness
-                .and_then(|object| object.get("permissions"))
-                .and_then(Value::as_object)
-                .and_then(|object| object.get(key))
-                .cloned()
-                .unwrap_or(Value::Null),
-        );
-    }
-    canonical.insert("permissions".to_string(), Value::Object(permissions));
     let serialized =
         serde_json::to_string(&Value::Object(canonical)).expect("规范化 patch 一定可序列化");
     format!("{:x}", Sha256::digest(serialized.as_bytes()))
@@ -1493,7 +1477,7 @@ fn revision_web_access_section(harness: Option<&Map<String, Value>>) -> Value {
         .and_then(|object| object.get("web_access"))
         .and_then(Value::as_object);
     let mut section = Map::new();
-    for key in ["enabled", "approval", "backend", "tavily"] {
+    for key in ["enabled", "approval", "backend", "tavily", "origin_deny"] {
         section.insert(
             key.to_string(),
             raw.and_then(|object| object.get(key))
@@ -2864,11 +2848,13 @@ fn apply_web_origins(
         return Ok(());
     }
 
+    // 存放位置：`harness.web_access.origin_deny`（change replace-permission-modes-with-review-tiers-dec12 裁决点 1：
+    // Web 访问是全局设置，不进 vault 策略）。旧位置 `harness.permissions.deny` 随该键退役，不再读写、不迁移。
     let malformed = || {
         ApplyStop::Blocked(vec![field_error(
-            "harness.permissions",
+            "harness.web_access.origin_deny",
             "settings_patch_invalid",
-            "harness.permissions / deny 形状非法；不会重置或覆盖原值",
+            "harness.web_access / origin_deny 形状非法；不会重置或覆盖原值",
         )])
     };
     if value
@@ -2879,15 +2865,15 @@ fn apply_web_origins(
     }
     if value
         .get("harness")
-        .and_then(|harness| harness.get("permissions"))
-        .is_some_and(|permissions| !permissions.is_object())
+        .and_then(|harness| harness.get("web_access"))
+        .is_some_and(|web| !web.is_object())
     {
         return Err(malformed());
     }
     if value
         .get("harness")
-        .and_then(|harness| harness.get("permissions"))
-        .and_then(|permissions| permissions.get("deny"))
+        .and_then(|harness| harness.get("web_access"))
+        .and_then(|web| web.get("origin_deny"))
         .is_some_and(|deny| !deny.is_array())
     {
         return Err(malformed());
@@ -2895,21 +2881,14 @@ fn apply_web_origins(
 
     if let Some(origin) = add {
         let rule = origin.deny_rule();
-        let harness = harness_object_mut(value);
-        if !harness.get("permissions").is_some_and(Value::is_object) {
-            harness.insert("permissions".to_string(), Value::Object(Map::new()));
+        let web = web_table_for_set(value);
+        if !web.get("origin_deny").is_some_and(Value::is_array) {
+            web.insert("origin_deny".to_string(), Value::Array(Vec::new()));
         }
-        let permissions = harness
-            .get_mut("permissions")
-            .and_then(Value::as_object_mut)
-            .expect("上面刚填过 permissions 对象");
-        if !permissions.get("deny").is_some_and(Value::is_array) {
-            permissions.insert("deny".to_string(), Value::Array(Vec::new()));
-        }
-        let deny = permissions
-            .get_mut("deny")
+        let deny = web
+            .get_mut("origin_deny")
             .and_then(Value::as_array_mut)
-            .expect("上面刚填过 deny 数组");
+            .expect("上面刚填过 origin_deny 数组");
         if !deny.iter().any(|entry| entry.as_str() == Some(&rule)) {
             deny.push(Value::String(rule));
         }
@@ -2917,8 +2896,8 @@ fn apply_web_origins(
     if let Some(origin) = remove {
         if let Some(deny) = value
             .get_mut("harness")
-            .and_then(|harness| harness.get_mut("permissions"))
-            .and_then(|permissions| permissions.get_mut("deny"))
+            .and_then(|harness| harness.get_mut("web_access"))
+            .and_then(|web| web.get_mut("origin_deny"))
             .and_then(Value::as_array_mut)
         {
             let rule = origin.deny_rule();
@@ -2928,8 +2907,8 @@ fn apply_web_origins(
     if clear {
         if let Some(deny) = value
             .get_mut("harness")
-            .and_then(|harness| harness.get_mut("permissions"))
-            .and_then(|permissions| permissions.get_mut("deny"))
+            .and_then(|harness| harness.get_mut("web_access"))
+            .and_then(|web| web.get_mut("origin_deny"))
             .and_then(Value::as_array_mut)
         {
             deny.retain(|entry| {
@@ -2940,7 +2919,7 @@ fn apply_web_origins(
             });
         }
     }
-    changes.field("harness.permissions.deny");
+    changes.field("harness.web_access.origin_deny");
     Ok(())
 }
 
@@ -4814,9 +4793,11 @@ mod tests {
             "providers": {"deepseek-work": {
                 "preset": "deepseek", "api_key": "stage1-secret", "models": []
             }},
-            "permissions": {
-                "allow": ["cli(ls *)"],
-                "deny": [
+            "web_access": {
+                "enabled": true,
+                "approval": "ask",
+                "future_web_key": "keep",
+                "origin_deny": [
                     "web_fetch(https://example.com)",
                     "web_fetch(https://example.org:8443)",
                     "cli(rm *)",
@@ -4825,13 +4806,18 @@ mod tests {
                     "web_fetch(https://example.com/path)",
                     17,
                     "unknown_rule"
-                ],
-                "future_permission_key": {"keep": true}
-            },
-            "web_access": {"enabled": true, "approval": "ask", "future_web_key": "keep"}
+                ]
+            }
         },
         "future_top_key": {"keep": true}
     }"#;
+
+    /// WEB_BASE 的变体：解析成 JSON、改一处、再序列化（origin_deny 在 web_access 表里，字符串替换不再够用）。
+    fn web_base_with(edit: impl FnOnce(&mut Value)) -> String {
+        let mut value: Value = serde_json::from_str(WEB_BASE).unwrap();
+        edit(&mut value);
+        serde_json::to_string(&value).unwrap()
+    }
 
     #[test]
     fn web_snapshot_has_raw_effective_provider_and_canonical_origins_without_key() {
@@ -4887,10 +4873,9 @@ mod tests {
     #[test]
     fn web_invalid_snapshot_does_not_resolve_provider_and_keeps_deny() {
         let dir = TempDir::new("web-invalid-snapshot");
-        dir.write(&WEB_BASE.replace(
-            r#"{"enabled": true, "approval": "ask", "future_web_key": "keep"}"#,
-            r#"{"enabled": "yes", "approval": "ask", "future_web_key": "keep"}"#,
-        ));
+        dir.write(&web_base_with(|value| {
+            value["harness"]["web_access"]["enabled"] = serde_json::json!("yes");
+        }));
         let snapshot = snapshot(&dir);
         assert!(!snapshot.web_access.effective.enabled);
         assert_eq!(
@@ -4912,9 +4897,10 @@ mod tests {
         assert_eq!(snapshot.web_access.provider.provider_id, None);
         assert_eq!(snapshot.web_access.origins.len(), 2);
         assert_eq!(
-            file_json(&dir)["harness"]["permissions"]["deny"],
+            file_json(&dir)["harness"]["web_access"]["origin_deny"],
             serde_json::from_str::<Value>(
-                &serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["permissions"]["deny"]
+                &serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["web_access"]
+                    ["origin_deny"]
                     .to_string()
             )
             .unwrap()
@@ -4940,7 +4926,7 @@ mod tests {
             "{:?}",
             outcome.errors
         );
-        let deny = file_json(&dir)["harness"]["permissions"]["deny"]
+        let deny = file_json(&dir)["harness"]["web_access"]["origin_deny"]
             .as_array()
             .unwrap()
             .clone();
@@ -4967,7 +4953,7 @@ mod tests {
         assert_eq!(outcome.status, SettingsApplyStatus::Applied);
         let value = file_json(&dir);
         assert_eq!(
-            value["harness"]["permissions"]["deny"],
+            value["harness"]["web_access"]["origin_deny"],
             serde_json::json!([
                 "cli(rm *)",
                 "web_fetch(HTTPS://EXAMPLE.COM)",
@@ -4978,12 +4964,9 @@ mod tests {
             ])
         );
         assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(ls *)"])
-        );
-        assert_eq!(
-            value["harness"]["permissions"]["future_permission_key"],
-            serde_json::json!({"keep": true})
+            value["harness"].get("permissions"),
+            None,
+            "旧键 harness.permissions 不再被读写、也不凭空出现"
         );
         assert_eq!(
             value["harness"]["web_access"]["future_web_key"],
@@ -5078,7 +5061,7 @@ mod tests {
         assert_ne!(revision(&dir), before_revision);
         let value = file_json(&dir);
         assert_eq!(
-            value["harness"]["permissions"]["deny"],
+            value["harness"]["web_access"]["origin_deny"],
             serde_json::json!([
                 "web_fetch(https://example.org:8443)",
                 "cli(rm *)",
@@ -5157,10 +5140,10 @@ mod tests {
     #[test]
     fn web_invalid_config_can_be_repaired_without_touching_provider_or_deny() {
         let dir = TempDir::new("web-repair");
-        dir.write(&WEB_BASE.replace(
-            r#"{"enabled": true, "approval": "ask", "future_web_key": "keep"}"#,
-            r#""on""#,
-        ));
+        // 整表错形状（`"on"`）：origin_deny 本来就不在里面；修复写之后 web_access 只剩被写的两键。
+        dir.write(&web_base_with(|value| {
+            value["harness"]["web_access"] = serde_json::json!("on");
+        }));
         let before = file_json(&dir);
         let outcome = apply(
             &dir,
@@ -5184,39 +5167,77 @@ mod tests {
             before["harness"]["providers"]
         );
         assert_eq!(
-            after["harness"]["permissions"],
-            before["harness"]["permissions"]
-        );
-        assert_eq!(
             after["harness"]["web_access"],
             serde_json::json!({"enabled": true, "approval": "ask"})
         );
     }
 
+    /// 局部非法（`enabled` 类型不符）时的修复写：只改被写的两键，**origin_deny 与未知键原样保留**（不得顺手清空 deny）。
     #[test]
-    fn web_malformed_permission_table_is_not_reset() {
-        let dir = TempDir::new("web-malformed-permissions");
-        dir.write(r#"{"harness":{"permissions":{"allow":["cli(ls *)"],"deny":"bad"}}}"#);
-        let before = dir.read();
+    fn web_invalid_enabled_repair_keeps_origin_deny_and_unknown_keys() {
+        let dir = TempDir::new("web-repair-keeps-deny");
+        dir.write(&web_base_with(|value| {
+            value["harness"]["web_access"]["enabled"] = serde_json::json!("yes");
+        }));
+        let before = file_json(&dir);
         let outcome = apply(
             &dir,
-            serde_json::json!({"base_revision": "irrelevant", "web_access": {"clear_origins": true}}),
+            patch_with(
+                &dir,
+                serde_json::json!({"web_access": {
+                    "enabled": {"kind": "set", "value": true},
+                    "approval": {"kind": "set", "value": "ask"}
+                }}),
+            ),
         );
-        assert_eq!(outcome.status, SettingsApplyStatus::FileInvalid);
-        assert_eq!(dir.read(), before);
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Applied,
+            "{:?}",
+            outcome.errors
+        );
+        let after = file_json(&dir);
+        assert_eq!(after["harness"]["web_access"]["enabled"], true);
+        assert_eq!(
+            after["harness"]["web_access"]["origin_deny"],
+            before["harness"]["web_access"]["origin_deny"]
+        );
+        assert_eq!(after["harness"]["web_access"]["future_web_key"], "keep");
     }
 
     #[test]
-    fn web_revision_covers_raw_allow_and_deny_changes() {
-        for key in ["allow", "deny"] {
+    fn web_malformed_origin_deny_is_not_reset() {
+        let dir = TempDir::new("web-malformed-origin-deny");
+        dir.write(r#"{"harness":{"web_access":{"origin_deny":"bad"}}}"#);
+        let before = dir.read();
+        let base_revision = revision(&dir);
+        let outcome = apply(
+            &dir,
+            serde_json::json!({"base_revision": base_revision, "web_access": {"clear_origins": true}}),
+        );
+        assert_eq!(
+            outcome.status,
+            SettingsApplyStatus::Blocked,
+            "{:?}",
+            outcome.errors
+        );
+        assert_eq!(dir.read(), before, "错形状的 origin_deny 不得被重置或覆盖");
+    }
+
+    #[test]
+    fn web_revision_covers_origin_deny_changes() {
+        {
+            let key = "origin_deny";
             let dir = TempDir::new("web-revision-permissions");
             dir.write(WEB_BASE);
             let base_revision = revision(&dir);
             let mut changed = file_json(&dir);
-            changed["harness"]["permissions"][key]
+            changed["harness"]["web_access"][key]
                 .as_array_mut()
                 .unwrap()
-                .push(Value::String("cli(external-change *)".to_string()));
+                .push(Value::String(
+                    "web_fetch(https://external-change.test)".to_string(),
+                ));
             dir.write(&serde_json::to_string(&changed).unwrap());
             let before = dir.read();
             let outcome = apply(
@@ -5300,15 +5321,11 @@ mod tests {
             serde_json::json!(if approval_won { "allow_all" } else { "ask" })
         );
         assert_eq!(
-            value["harness"]["permissions"]["deny"]
+            value["harness"]["web_access"]["origin_deny"]
                 .as_array()
                 .unwrap()
                 .contains(&Value::String("web_fetch(https://example.net)".to_string())),
             !approval_won
-        );
-        assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(ls *)"])
         );
     }
 
@@ -5341,14 +5358,15 @@ mod tests {
             value["harness"]["web_access"]["tavily"]["api_key"],
             serde_json::json!("tvly-canary-9999")
         );
-        // 另一后端与权限表逐字保留。
+        // 另一后端与 origin_deny 逐字保留。
         assert_eq!(
             value["harness"]["providers"]["deepseek-work"]["api_key"],
             serde_json::json!("stage1-secret")
         );
         assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(ls *)"])
+            value["harness"]["web_access"]["origin_deny"],
+            serde_json::from_str::<Value>(WEB_BASE).unwrap()["harness"]["web_access"]
+                ["origin_deny"]
         );
         let snapshot = &outcome.snapshot;
         assert_eq!(snapshot.web_access.effective.backend, WebBackend::Tavily);
@@ -5475,10 +5493,9 @@ mod tests {
     #[test]
     fn web_backend_invalid_in_file_fails_closed_and_keeps_snapshot_readable() {
         let dir = TempDir::new("web-backend-invalid-file");
-        dir.write(&WEB_BASE.replace(
-            r#""future_web_key": "keep"}"#,
-            r#""future_web_key": "keep", "backend": "browser"}"#,
-        ));
+        dir.write(&web_base_with(|value| {
+            value["harness"]["web_access"]["backend"] = serde_json::json!("browser");
+        }));
         let snapshot = snapshot(&dir);
         assert_eq!(
             snapshot

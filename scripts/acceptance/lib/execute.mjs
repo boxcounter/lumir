@@ -19,6 +19,8 @@ import {
   listOtherBundleInstances,
   quitBundleApp,
   quiesceStrayBundleInstances,
+  resolveFixtureEntry,
+  resolveVaultActionPath,
   SCENARIO_CONFIG_KEYS,
   substituteSeedTokens,
   waitForAppExit,
@@ -62,7 +64,7 @@ import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, secondVaul
 import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.mjs";
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
-import { sendLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
+import { sendLayoutCommand, validateLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
 import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { takeFsScrollSnapshot, waitFsScrollReady } from "./fs-scroll-origin.mjs";
@@ -798,6 +800,20 @@ export function checkScenario(scenario) {
   for (const [i, e] of (scenario.seed?.registry ?? []).entries()) {
     if (!e?.id || !e?.path) push(`seed.registry[${i}] 需要 id 与 path`);
   }
+  // front-matter `fixtures:` 的路径闸门（finding-727 P2-3）：与运行期 `copyFixture` 共用
+  // `app.mjs::resolveFixtureEntry` / `resolveVaultActionPath`。此前 `..` 条目能把 fixture 拷到
+  // vault 外而 `--check` 零问题——静态层必须同口径挡下。
+  if (scenario.fixtures !== undefined && !Array.isArray(scenario.fixtures)) {
+    push("fixtures 需要数组");
+  } else {
+    for (const [i, name] of (scenario.fixtures ?? []).entries()) {
+      try {
+        resolveFixtureEntry(name, { label: `fixtures[${i}]` });
+      } catch (e) {
+        push(e.message);
+      }
+    }
+  }
   // 旧名注册表（M248）：迁移场景 48 用它构造「升级前现场」，校验口径与现名同一条。
   for (const [i, e] of (scenario.seed?.legacyRegistry ?? []).entries()) {
     if (!e?.id || !e?.path) push(`seed.legacyRegistry[${i}] 需要 id 与 path`);
@@ -972,13 +988,42 @@ export function checkScenario(scenario) {
   if (lang !== undefined && lang !== "zh" && lang !== "en") {
     push(`config.language 只能是 zh/en（实际 ${JSON.stringify(lang)}）——写错会静默落回产品出厂口径`);
   }
-  // harness 权限模式（M481，change add-harness-permission-modes）：三档**闭集合**，非法值在
-  // Rust 侧只发一条人话 warning 并回落 `vault_write`（不失败）。回落是静默的：写类批准闸场景
-  // （72/73/74）若把档名拼错，会拿到默认档的自动放行、断言对着没有闸的界面判红，归因指向别处。
-  // 与 `language` 同一条口径——声明了就必须是合法档（缺省不写 = 走 vault_write 出厂口径）。
-  const pm = scenario.config?.harness?.permission_mode;
-  if (pm !== undefined && !["read_only", "vault_write", "full_access"].includes(pm)) {
-    push(`config.harness.permission_mode 只能是 read_only/vault_write/full_access（实际 ${JSON.stringify(pm)}）——写错会静默回落 vault_write`);
+  // 权限旧键（change replace-permission-modes-with-review-tiers-dec12 起退役）：`config.harness.permission_mode` /
+  // `config.harness.permissions` 在应用侧只剩一条「已退役」warning、值被忽略——场景若还写它们，会拿到默认的
+  // 「审查代批」而断言对着没有闸的界面判红，归因指向别处。静态层直接点名新位置。
+  for (const retired of ["permission_mode", "permissions"]) {
+    if (scenario.config?.harness?.[retired] !== undefined) {
+      push(`config.harness.${retired} 已随旧三档权限模式退役（值会被应用忽略）——审批档位 / 沙箱级别 / deny / 命令规则写进顶层 policy:（写进 <vault>/.lumir/permissions.json）`);
+    }
+  }
+  // 顶层 `policy:`：整表落 `<vault>/.lumir/permissions.json`。档位 / 沙箱级别写错在应用侧是装载期 fail-closed
+  //（策略文件非法 ⇒ 回合被拒）或静默取缺省——静态层按闭集合挡拼错。
+  const policy = scenario.policy;
+  if (policy !== undefined) {
+    if (!isPlainTable(policy)) {
+      push(`policy 需要对象（{ tier, sandbox, deny, grants, commands, review_guidance }），实际 ${JSON.stringify(policy)}`);
+    } else {
+      const allowedKeys = ["tier", "sandbox", "deny", "grants", "commands", "review_guidance"];
+      for (const k of Object.keys(policy)) {
+        if (!allowedKeys.includes(k)) push(`policy 未知键 ${k}（拼错即静默不生效或整文件被拒，允许：${allowedKeys.join(" / ")}）`);
+      }
+      if (policy.tier !== undefined && !["review", "ask", "full"].includes(policy.tier)) {
+        push(`policy.tier 只能是 review/ask/full（实际 ${JSON.stringify(policy.tier)}）`);
+      }
+      if (policy.sandbox !== undefined && !["strict", "permissive", "off"].includes(policy.sandbox)) {
+        push(`policy.sandbox 只能是 strict/permissive/off（实际 ${JSON.stringify(policy.sandbox)}）`);
+      }
+      for (const [k, v] of Object.entries({ deny: policy.deny, grants: policy.grants, commands: policy.commands })) {
+        if (v !== undefined && !Array.isArray(v)) push(`policy.${k} 需要数组（实际 ${JSON.stringify(v)}）`);
+      }
+      if (Array.isArray(policy.commands)) {
+        for (const [i, c] of policy.commands.entries()) {
+          if (!isPlainTable(c) || typeof c.pattern !== "string" || c.pattern === "" || !["forbid", "review", "allow"].includes(c.decision)) {
+            push(`policy.commands[${i}] 需要 { pattern: 非空字符串, decision: forbid/review/allow }（实际 ${JSON.stringify(c)}）`);
+          }
+        }
+      }
+    }
   }
   // 子代理运行（change add-harness-subagents §14 / M590 验收批）：`config.harness.subagents`
   // 整表直落 `[harness].subagents`——键名 / 类型写错在 Rust 侧是「整节回落 + warning」的
@@ -1177,12 +1222,17 @@ export function checkScenario(scenario) {
     if (step.do === "layoutProbe") {
       const spec = step.layout;
       if (!isPlainTable(spec)) {
-        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows? }`);
+        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent? }`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["line", "minRows"].includes(key)) {
-            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows）`);
+          if (!["line", "minRows", "indent"].includes(key)) {
+            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent）`);
           }
+        }
+        // indent 与 runner / driver 同一份校验（validateLayoutCommand），这里静态先挡一次。
+        if (spec.indent !== undefined) {
+          const problem = validateLayoutCommand({ id: "check", line: 1, indent: spec.indent });
+          if (problem) push(`${at} do=layoutProbe 的 layout.${problem}`);
         }
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
         if (spec.minRows !== undefined && (!Number.isInteger(spec.minRows) || spec.minRows < 1)) {
@@ -1545,11 +1595,38 @@ export function checkScenario(scenario) {
       push(`${at} do=resizeWindow 需要数值 width（height 缺省保持当前）`);
     if (step.do === "vaultSparse" && (!Number.isInteger(step.size) || step.size <= 0))
       push(`${at} do=vaultSparse 需要正整数 size（字节）`);
-    if (step.do === "vaultSparse" && !step.file) push(`${at} do=vaultSparse 需要 file`);
-    if (step.do === "vaultSparse" && step.vault !== undefined && step.vault !== "second")
-      push(`${at} do=vaultSparse 的 vault 只能是 "second"（缺省 = 验收 vault）`);
-    if (step.do === "vaultWrite" && step.vault !== undefined && step.vault !== "second")
-      push(`${at} do=vaultWrite 的 vault 只能是 "second"（缺省 = 验收 vault）`);
+    // vault 类动作的路径闸门（finding-727）：静态层与运行期共用 resolveVaultActionPath / 同一份
+    // 参数与键表。真机跑批不重跑 checkScenario，所以这里只是「写错路径别等到真机才发现」的
+    // 第一道；逃逸判定本体在动作里，同一函数，不各写一份。
+    if (VAULT_ACTION_KEYS[step.do]) {
+      const unknownKeyProblem = vaultActionUnknownKeysProblem(step);
+      if (unknownKeyProblem) push(`${at} ${unknownKeyProblem}`);
+    }
+    if (["vaultWrite", "vaultAppend", "vaultSparse"].includes(step.do)) {
+      if (step.vault !== undefined && step.vault !== "second")
+        push(`${at} do=${step.do} 的 vault 只能是 "second"（缺省 = 验收 vault）`);
+      try {
+        resolveVaultActionPath(step.file, { vault: step.vault, label: `do=${step.do}` });
+      } catch (e) {
+        push(`${at} ${e.message}`);
+      }
+    }
+    if (step.do === "vaultRm") {
+      if (step.recursive !== undefined && typeof step.recursive !== "boolean")
+        push(`${at} do=vaultRm 的 recursive 需要布尔值，实际 ${JSON.stringify(step.recursive)}`);
+      const files = step.files ?? [step.file];
+      if (!Array.isArray(files) || files.length === 0) {
+        push(`${at} do=vaultRm 需要 file 或非空的 files 数组，实际 ${JSON.stringify(step.files)}`);
+      } else {
+        for (const [j, f] of files.entries()) {
+          try {
+            resolveVaultActionPath(f, { label: "do=vaultRm", followFinal: false });
+          } catch (e) {
+            push(`${at} ${files.length > 1 ? `files[${j}] ` : ""}${e.message}`);
+          }
+        }
+      }
+    }
     // 合成图片置剪贴板（M416）：只有 width/height/seed 三个正整数参数。键名写错会静默走缺省
     // （合成出不是场景以为的那张图），因此在静态检查里挡掉。
     if (step.do === "clipboardImage") {
@@ -1963,6 +2040,10 @@ async function appMetaTokens() {
     // 在 launchApp 里先被读一遍，运行期才写的模板会让干净 env 直接 INVALID），再由
     // `do: mockFill` 就地替换占位；仓库里的 fixture 原文不被改写（场景可重复跑）。
     $env: path.join(envHome(), "lumir"),
+    // 「vault、临时目录、Lumir 配置目录之外」的合成目录（change replace-permission-modes-with-review-tiers-dec12）：
+    // `<envHome>/../outside`。严格沙箱的可写根只有 vault / write 授权 / 临时目录，**Lumir 配置目录（$env）任何级别都不可写**，
+    // 所以「宽松级别不限写」「严格级别写沙箱外被拒」这类判据的目标路径必须落在这里，不能用 /tmp（严格本就可写）也不能用 $env。
+    $outside: path.join(path.dirname(envHome()), "outside"),
     // 本次运行唯一的记号（M752）：cron 任务的 `id` 就是系统通知标题，跨运行必须不同——
     // 否则上一次运行留在通知中心里的同标题通知会让「新鲜度基线」失效（见 [`runTag`]）。
     $runTag: runTag(),
@@ -2442,6 +2523,31 @@ async function globFiles(full) {
   }
   return out;
 }
+
+/**
+ * vault 类动作认识的键（finding-727 P3-1）：动作对不认识的键**报错**，不静默忽略——写错键名
+ * （如把 `vault` 写在 `vaultRm` 上）原本会静默落回主 vault，场景作者却以为写进了第二 vault。
+ * 静态 `--check` 与运行期共用本表。
+ */
+const VAULT_ACTION_KEYS = {
+  vaultWrite: new Set(["name", "do", "expect", "file", "content", "vault"]),
+  vaultAppend: new Set(["name", "do", "expect", "file", "content", "vault"]),
+  vaultSparse: new Set(["name", "do", "expect", "file", "size", "vault"]),
+  vaultRm: new Set(["name", "do", "expect", "file", "files", "recursive"]),
+};
+
+function vaultActionUnknownKeys(step) {
+  const allowed = VAULT_ACTION_KEYS[step?.do];
+  if (!allowed) return [];
+  return Object.keys(step).filter((key) => !allowed.has(key));
+}
+
+function vaultActionUnknownKeysProblem(step) {
+  const unknown = vaultActionUnknownKeys(step);
+  if (unknown.length === 0) return null;
+  return `do=${step.do} 不认识的键 ${unknown.join(", ")}（允许：${[...VAULT_ACTION_KEYS[step.do]].join(" / ")}）`;
+}
+
 
 /**
  * 读系统剪贴板（M244）：**只有这一条固定命令**——套件刻意不引入通用 shell 通道
@@ -4514,6 +4620,10 @@ function notificationSpec(step, action) {
 
 async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
   const p = pid();
+  // finding-727 P3-1：vault 动作的未知键在运行期同样 fail-loud（run.mjs 正常路径不复跑
+  // checkScenario）；`vaultRm` 上误写 `vault: second` 这类错误不得静默落回主 vault。
+  const vaultKeyProblem = vaultActionUnknownKeysProblem(step);
+  if (vaultKeyProblem) throw new StepError(vaultKeyProblem);
   switch (step.do) {
     case undefined:
     case "none":
@@ -5429,7 +5539,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       await waitLayoutReady(10_000);
       const tag = vars.$runTag ?? runTag();
       const id = `${tag}-layout-${Date.now().toString(36)}`;
-      await sendLayoutCommand({ id, line: spec.line });
+      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}) });
       const report = await waitLayoutReport(id, 20_000);
       if (report.fatal) {
         throw new InfraError(`layoutProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
@@ -5437,7 +5547,9 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const file = await writeLayoutReport(id, report);
       evidence.record({
         kind: "note",
-        text: `layoutProbe 第 ${report.line} 行：${report.row_count} 屏（行高 ${report.line_height}，文本 ${report.text_len} 字符，报告 ${path.relative(ctx.repoRoot, file)}）`,
+        text: `layoutProbe 第 ${report.line} 行：${report.row_count} 屏（行高 ${report.line_height}，文本 ${report.text_len} 字符` +
+          (spec.indent ? `；行首 ${report.indent_cols} 列、B ${report.indent_b}、终点 ${report.indent_end} / X(c) ${report.indent_x_end}、最大偏差 ${report.indent_max_dev}、光标列 ${report.caret_col} 偏差 ${report.caret_dev}` : "") +
+          `，报告 ${path.relative(ctx.repoRoot, file)}）`,
       });
       const minRows = spec.minRows ?? 1;
       if (!(report.row_count >= minRows)) {
@@ -6152,11 +6264,21 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return `${reading.text.length} 字节`;
     }
     case "vaultRm": {
+      // finding-727：非递归与递归 MUST 共用同一道路径闸门（resolveVaultActionPath）——递归只改
+      // `rm` 的 flag，不放松落点。旧实现里非递归分支直接 `path.isAbsolute(f) ? f : …`，任意绝对
+      // 路径都能删（只差一个 recursive 就把「删一个文件」升级成「删一棵目录」）。
       const files = step.files ?? [step.file];
+      if (!Array.isArray(files) || files.length === 0) {
+        throw new StepError(`do=vaultRm 需要 file 或非空的 files 数组，实际 ${JSON.stringify(step.files)}`);
+      }
+      if (step.recursive !== undefined && typeof step.recursive !== "boolean") {
+        throw new StepError(`do=vaultRm 的 recursive 需要布尔值，实际 ${JSON.stringify(step.recursive)}`);
+      }
       const removed = [];
       for (const f of files) {
-        const target = path.isAbsolute(f) ? f : path.join(vaultDir(), f);
-        await rm(target, { force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
+        // followFinal: false —— 最后一段是符号链接时删链接本身、不删目标（只校验链接所在位置）。
+        const target = resolveVaultActionPath(f, { label: "do=vaultRm", followFinal: false });
+        await rm(target, { recursive: step.recursive === true, force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
         removed.push(path.basename(target));
       }
       return removed.join(", ");
@@ -6239,7 +6361,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       );
     }
     case "vaultWrite": {
-      const file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      // finding-727：相对路径限本 vault、绝对路径限套件自有根、`..` 与符号链接逃逸一律拒。
+      const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultWrite" });
       await mkdirp(path.dirname(file)); // 嵌套路径（M221 场景 36 起）：目录行的 chevron 对齐需要真目录
       await writeFile(file, step.content ?? "");
       return file;
@@ -6294,7 +6417,9 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return target;
     }
     case "vaultAppend": {
-      const file = path.join(vaultDir(), step.file);
+      // finding-727：与 vaultWrite 同一道闸门（同族逃逸路径，只修 write 会留下 append 这个口子）。
+      // P3-1：与 --check 传同一组参数——`vault: second` 在运行期同样落到第二合成 vault。
+      const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultAppend" });
       await appendFile(file, step.content ?? "");
       return file;
     }
@@ -6307,7 +6432,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // `step.vault: "second"` 指定第二个合成 vault（M283 场景 60 需要给**切换目标**撑窗口
       // ——指示那条断言追的是「切到目标 vault 的装载窗口」，放大器必须落在目标一侧）；
       // 缺省仍是验收 vault（既有场景逐字不变）。
-      const file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      // finding-727：与 vaultWrite 同一道闸门（稀疏文件同样是写盘能力）。
+      const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultSparse" });
       if (!Number.isInteger(step.size) || step.size <= 0) {
         throw new Error(`do=vaultSparse 需要正整数 size（字节），收到 ${JSON.stringify(step.size)}`);
       }

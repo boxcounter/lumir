@@ -12,10 +12,11 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-web-fetch.json"
-    permissions:
-      deny: ["web_fetch(https://example.com)"]
     web_access:
       approval: allow_all
+      # origin 例外清单迁到全局 web_access.origin_deny（change replace-permission-modes-with-review-tiers-dec12
+      # 裁决点 1；原 `harness.permissions.deny` 已退役）。
+      origin_deny: ["web_fetch(https://example.com)"]
 steps:
   - name: ⌘⇧A 打开 harness pane
     do: keys

@@ -88,9 +88,9 @@ function modelOffset(line: Line): number {
 }
 
 /** 该行在语法树里的列表归属：项首行 / 项内续行（L2）/ 非列表。独立向上遍历。 */
-function modelListShape(tree: Tree, doc: TextType, line: Line): { first: boolean; continuation: boolean } {
+function modelListShape(tree: Tree, doc: TextType, line: Line): { first: boolean; continuation: boolean; quoted: boolean } {
   const offset = modelOffset(line);
-  if (offset < 0) return { first: false, continuation: false };
+  if (offset < 0) return { first: false, continuation: false, quoted: false };
   let node: TreeNode | null = tree.resolveInner(line.from + offset, 1);
   let body = false;
   while (node && node.name !== "ListItem") {
@@ -98,13 +98,16 @@ function modelListShape(tree: Tree, doc: TextType, line: Line): { first: boolean
     if (node.name === "Paragraph" || node.name === "Task") body = true;
     node = node.parent;
   }
-  if (!node || node.name !== "ListItem" || !node.parent) return { first: false, continuation: false };
+  if (!node || node.name !== "ListItem" || !node.parent) return { first: false, continuation: false, quoted: false };
   if (node.parent.name !== "BulletList" && node.parent.name !== "OrderedList") {
-    return { first: false, continuation: false };
+    return { first: false, continuation: false, quoted: false };
   }
   const mark = node.getChild("ListMark");
   const first = mark !== null && doc.lineAt(mark.from).from === line.from;
-  return { first, continuation: !first && body && offset > 0 };
+  // 引用 / callout 容器（行首有 `>` 或所属项在 Blockquote 里）：lists.md 已知边界「容器内的列表续行」。
+  let quoted = line.text.slice(0, offset).includes(">");
+  for (let up: TreeNode | null = node.parent; up && !quoted; up = up.parent) quoted = up.name === "Blockquote";
+  return { first, continuation: !first && body && offset > 0, quoted };
 }
 
 /** 非列表上下文（代码块 / 表格 / 标题等）不参与候选。 */
@@ -126,7 +129,7 @@ function modelExcluded(tree: Tree, marker: ModelMarker): boolean {
  *  无空格真空项的原文例外）/ candidate（裸候选）/ list（真列表 marker 渲染）。 */
 type ModelPresentation =
   | { readonly kind: "text" }
-  | { readonly kind: "continuation"; readonly hidden: { from: number; to: number } }
+  | { readonly kind: "continuation"; readonly hidden: { from: number; to: number } | null; readonly indent: { from: number; to: number } | null }
   | { readonly kind: "raw"; readonly markerFrom: number; readonly markerTo: number }
   | { readonly kind: "true-raw" }
   | { readonly kind: "candidate"; readonly hidden: { from: number; to: number } }
@@ -141,9 +144,11 @@ function modelPresentation(tree: Tree, doc: TextType, line: Line, active: boolea
     if (active && !marker.spaced) return { kind: "true-raw" };
     return { kind: "list", hidden: { from: line.from, to: marker.contentFrom } };
   }
-  // 项内续行（L2）：行首源码缩进恒隐藏；marker 形文本是续行正文，不构成候选。
+  // 项内续行：顶层的行首空白保持可见（lists.md L1，change show-list-leading-whitespace-dec12），
+  // 引用 / callout 里的仍隐藏容器前缀与缩进；marker 形文本是续行正文，不构成候选。
   if (shape.continuation) {
-    return { kind: "continuation", hidden: { from: line.from, to: line.from + modelOffset(line) } };
+    const span = { from: line.from, to: line.from + modelOffset(line) };
+    return shape.quoted ? { kind: "continuation", hidden: span, indent: null } : { kind: "continuation", hidden: null, indent: span };
   }
   if (active && marker.spaced && !modelExcluded(tree, marker)) {
     return { kind: "candidate", hidden: { from: line.from, to: marker.contentFrom } };
@@ -173,10 +178,11 @@ function assertPresentation(doc: string, lineNumber: number, active: boolean): v
     assert.equal(actual.bare, null, `${label}：普通文本不得成为候选`);
     assert.equal(actual.emptyMarkerReveal, false, `${label}：普通文本不是真空项 reveal`);
   } else if (expected.kind === "continuation") {
-    // 项内续行：行首缩进仍隐藏（L2），但没有 marker / 候选 / reveal。
+    // 项内续行：顶层行首空白可见（L1，`indent`），引用内仍只隐藏容器前缀与缩进；没有 marker / 候选 / reveal。
     assert.equal(actual.bare, null, `${label}：续行不得成为候选`);
     assert.equal(actual.emptyMarkerReveal, false, `${label}：续行不是真空项 reveal`);
-    assert.deepEqual(actual.hidden, expected.hidden, `${label}：续行只隐藏行首缩进`);
+    assert.deepEqual(actual.hidden, expected.hidden, `${label}：续行的隐藏区间（顶层为 null）`);
+    assert.deepEqual(actual.indent, expected.indent, `${label}：续行的可见行首空白区间`);
   } else if (expected.kind === "raw") {
     // marker 原文可见：隐藏区间至多覆盖行首缩进 / 引用前缀，MUST NOT 覆盖 marker 本身。
     assert.ok(

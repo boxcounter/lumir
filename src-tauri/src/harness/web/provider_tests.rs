@@ -8,7 +8,7 @@ use super::preflight::{
 use super::provider::{DeepSeekWebProvider, WebBackoff, WebProviderRequest};
 use super::ConfiguredWebToolPort;
 use super::WebToolPort;
-use crate::config::{HarnessConfig, HarnessPermissions};
+use crate::config::HarnessConfig;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -674,7 +674,7 @@ fn executor_preflights_redirect_and_submits_only_b_url_without_permission_change
         })
         .to_string(),
     )]);
-    let permissions = HarnessPermissions::default();
+    let permissions: Vec<String> = Vec::new();
     let executor = WebExecutor::with_dependencies_for_test(
         provider(&api),
         permissions.clone(),
@@ -701,7 +701,7 @@ fn executor_preflights_redirect_and_submits_only_b_url_without_permission_change
     let source = envelope.source.as_ref().unwrap();
     assert_eq!(source.url, expected);
     assert!(source.content.as_deref().unwrap().contains("自动批准"));
-    assert_eq!(permissions, HarnessPermissions::default());
+    assert!(permissions.is_empty());
     assert_eq!(a.records().len(), 1);
     assert_eq!(b.records().len(), 1);
     let api_records = api.records();
@@ -736,7 +736,7 @@ fn executor_preflight_failure_has_null_provider_zero_attempts_and_no_deepseek_re
     let api = TestServer::start(Vec::new());
     let executor = WebExecutor::with_dependencies_for_test(
         provider(&api),
-        HarnessPermissions::default(),
+        Vec::new(),
         Arc::new(ExecutorDns::new([("target.test", target.port())])),
         Arc::new(ReqwestWebTransport::with_test_mapping(|addr| {
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port())
@@ -781,7 +781,7 @@ fn executor_preflight_failure_message_is_budgeted_and_marked() {
     let message = format!("connect failed for {long_url}");
     let executor = WebExecutor::with_dependencies_for_test(
         provider(&TestServer::start(Vec::new())),
-        HarnessPermissions::default(),
+        Vec::new(),
         Arc::new(ExecutorDns::new([("target.test", 443)])),
         Arc::new(LongErrorTransport {
             message: message.clone(),
@@ -830,7 +830,7 @@ fn executor_total_deadline_includes_preflight_and_never_reaches_provider_after_e
     ));
     let executor = WebExecutor::with_dependencies_for_test(
         provider,
-        HarnessPermissions::default(),
+        Vec::new(),
         Arc::new(ExecutorDns::new([("target.test", target.port())])),
         Arc::new(ReqwestWebTransport::with_test_mapping(|addr| {
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port())
@@ -1187,7 +1187,7 @@ fn search_then_fetch_second_hop_uses_the_result_url_and_markdown() {
     ]);
     let executor = WebExecutor::with_dependencies_for_test(
         provider(&api),
-        HarnessPermissions::default(),
+        Vec::new(),
         Arc::new(ExecutorDns::new([("target.test", target.port())])),
         Arc::new(ReqwestWebTransport::with_test_mapping(|addr| {
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port())
@@ -1712,7 +1712,7 @@ fn executor_preflight_failure_has_local_precheck_and_null_provenance() {
     let api = TestServer::start(Vec::new());
     let executor = WebExecutor::with_dependencies_for_test(
         provider(&api),
-        HarnessPermissions::default(),
+        Vec::new(),
         Arc::new(ExecutorDns::new([])),
         Arc::new(ReqwestWebTransport::with_test_mapping(|addr| {
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port())

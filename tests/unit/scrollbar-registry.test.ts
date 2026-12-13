@@ -53,11 +53,10 @@ const REGISTRY: RegistryEntry[] = [
       ".tabstrip",
       ".vault-list",
       ".lumir-hp-sesspop-list",
-      ".lumir-hp-permpop-rules",
       ".lumir-tp-list",
     ],
     note:
-      "标签栏（M257）+ 右缘 0 留白且逐行有常驻钮的三处浮层列表（M660）+ 子代理控制区列表" +
+      "标签栏（M257）+ 右缘 0 留白且逐行有常驻钮的两处浮层列表（M660；第三处权限规则段已随 change replace-permission-modes-with-review-tiers-dec12 退役）+ 子代理控制区列表" +
       "（M822：每行右缘有「停止 / 知道了」常驻钮）。隐藏档的准入判据：容器右缘 12px 内有常驻" +
       "可交互件——4px 细条仍会盖住 20px 钮的右缘，只有 0px 才彻底解决。",
   },
@@ -387,7 +386,7 @@ test("滚动条注册表与源码双向对齐，且各档声明实际成立", ()
   );
 });
 
-test("注册表覆盖盘点出的全部滚动容器（25 个面 = 26 个选择器）", () => {
+test("注册表覆盖盘点出的全部滚动容器（24 个面 = 25 个选择器）", () => {
   const scanned = scrollContainers(realWorld());
   assert.deepEqual(
     [...scanned.keys()].sort(),
@@ -403,7 +402,6 @@ test("注册表覆盖盘点出的全部滚动容器（25 个面 = 26 个选择�
       ".lumir-hp-codeblock",
       ".lumir-hp-composer",
       ".lumir-hp-diff",
-      ".lumir-hp-permpop-rules",
       ".lumir-hp-sesspop-list",
       ".lumir-hp-skill-menu",
       ".lumir-hp-table-scroll",

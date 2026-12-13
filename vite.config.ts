@@ -421,11 +421,13 @@ function acceptanceLayoutProbe() {
         if (req.method === "POST" && pathname === "/command") {
           void readJson(req).then(
             (payload) => {
-              const body = payload as { id?: unknown; line?: unknown } | null;
+              const body = payload as { id?: unknown; line?: unknown; indent?: unknown } | null;
               if (!body || typeof body.id !== "string" || !Number.isInteger(body.line) || (body.line as number) < 1) {
                 return json(res, 400, { error: "命令需要 id 与正整数 line" });
               }
-              command = { id: body.id, line: body.line };
+              // 可选 indent（change show-list-leading-whitespace-dec12）：形状由 runner 的 validateLayoutCommand 与
+              // driver 两处判，这里只原样转交对象。
+              command = { id: body.id, line: body.line, ...(body.indent && typeof body.indent === "object" ? { indent: body.indent } : {}) };
               return json(res, 202, { accepted: true });
             },
             (error) => json(res, 400, { error: String(error?.message ?? error) }),

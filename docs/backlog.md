@@ -19,7 +19,7 @@
 - `#fix` **lazy continuation 1–3 空格一档未覆盖**（M421，low）→ 下一动作：补这一档覆盖（几何 + 归属两侧）；`docs/specs/lists.md` 已登记为 v1 已知边界。
 - `#fix` **living spec 与实现矛盾无机器防线**（M418，low）→ 下一动作：提议 `docs-check` 增加「现状断言」检查（先例：harness ctx ⓘ 已是 hover 浮层）。
 - `#fix` **decision 回填次序启发式**（M413，low）→ 下一动作：恢复路径改用面板记录的 `decision`（或按 call_id 配对），删 `src-tauri/src/harness.rs` 的 `restored_panel_messages` 里「同工具第 N 次」消费 approval sidecar 的启发式。
-- `#fix` **权限档位表前后端两份手抄**（M414，low）→ 下一动作：单一来源（Rust 生成或前端共享类型）；现值 `src/harness-panel.ts` 的 `PERMISSION_MODES` 与 Rust 校验表各一份。
+- `#fix` **审批档位 / 沙箱级别闭集合前后端两份手抄**（原 M414 权限档位表，low）→ 下一动作：单一来源（Rust 生成或前端共享类型）；现值 `src/harness-panel.ts` 的 `TIERS` / `SANDBOX_LEVELS` 与 Rust 校验各一份。
 - `#fix` **极端矮窗会话浮层越界**（M397，low）→ 下一动作：收紧 `placeSessPop` 纵向夹取（≲392px 时高度也要夹，现在只夹 top）。
 - `#fix` **m303 `toBeVisible()` 对祖先裁切无区分度**（M397，low）→ 下一动作：补 overflow 祖先裁切断言（`geom.painted` 已有通道）。
 - `#fix` **md 行含 inline widget 时高度表差**（M281，medium）→ 下一动作：定测量通道；只在 gutter 在场时复现。

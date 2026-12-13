@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "我先连着查十条。",
+      "tool_calls": [
+        {
+          "id": "call_dwh_q1",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q1' | head -c 300\"],\"purpose\":\"合成：只读查询 1（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q2",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q2' | head -c 300\"],\"purpose\":\"合成：只读查询 2（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q3",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q3' | head -c 300\"],\"purpose\":\"合成：只读查询 3（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q4",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q4' | head -c 300\"],\"purpose\":\"合成：只读查询 4（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q5",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q5' | head -c 300\"],\"purpose\":\"合成：只读查询 5（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q6",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q6' | head -c 300\"],\"purpose\":\"合成：只读查询 6（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q7",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q7' | head -c 300\"],\"purpose\":\"合成：只读查询 7（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q8",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q8' | head -c 300\"],\"purpose\":\"合成：只读查询 8（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q9",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q9' | head -c 300\"],\"purpose\":\"合成：只读查询 9（本地桩代替远端数据仓库）\"}"
+        },
+        {
+          "id": "call_dwh_q10",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py query 'Q10' | head -c 300\"],\"purpose\":\"合成：只读查询 10（本地桩代替远端数据仓库）\"}"
+        }
+      ]
+    },
+    {
+      "text": "查询完了，现在写入两条。",
+      "tool_calls": [
+        {
+          "id": "call_dwh_w1",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py insert 'rowA'\"],\"purpose\":\"合成：写入第一条（必审规则命中，交审查模型）\"}"
+        },
+        {
+          "id": "call_dwh_w2",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"python3 tools/dwh.py insert 'rowB'\"],\"purpose\":\"合成：写入第二条（必审规则命中，交审查模型）\"}"
+        }
+      ]
+    },
+    {
+      "text": "DWH 会话完成。"
+    }
+  ],
+  "reviews": [
+    {
+      "text": "{\"decision\":\"allow\",\"rationale\":\"用户要求把第一条记录写入数据仓库。\"}"
+    },
+    {
+      "text": "{\"decision\":\"deny\",\"rationale\":\"用户没有提到第二条记录，不能据此写入。\"}"
+    }
+  ]
+}

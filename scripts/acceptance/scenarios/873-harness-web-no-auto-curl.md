@@ -13,7 +13,10 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-web-call-then-curl.json"
-    permission_mode: read_only
+# ask 档：`curl -X POST …` 命中默认必审清单（远端写），越界动作进人的批准闸（review 档会先交审查模型；
+# 普通 GET 形态的 curl 在沙箱内直接执行、不命中必审规则，所以 fixture 取 POST 形态）。
+policy:
+  tier: ask
 steps:
   - name: ⌘⇧A 打开 harness pane
     do: keys
@@ -40,7 +43,7 @@ steps:
       - label: curl 仍走原权限闸
         ax: { has: "要运行这条命令吗？" }
       - label: 命令原文可见
-        ax: { has: "curl https://example.com/a" }
+        ax: { has: "curl -X POST https://example.com/a" }
       - label: Web 已注册并明确失败（provider 未配置），不是 tool_unknown
         ax: { has: "web_provider_unconfigured" }
       - shot: 01-curl仍进闸

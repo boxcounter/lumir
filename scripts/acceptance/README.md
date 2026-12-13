@@ -794,12 +794,19 @@ head-prepend 先于 app boot 执行，记录首次 load 事务、树覆盖事务
 `harness`（M304，change add-harness-probe §11）是唯一的**嵌套**键：
 
 `rawProviders`（change add-model-automation-settings-oct24 tasks §7.8）是 `config.harness` 下的一个**原样透传**入口：`{ <id>: { ...条目 } }` 直接并入 `providers` 表、放在具名键（`kimiModel` / `kimiModels` / `fixture`）之后，因此可以写**旧格式条目**（不带 `preset`）来验一次性迁移——具名键会先替条目补好 `preset`，构造不出迁移现场。**只验迁移时才省 `preset`**：新场景写条目一律显式声明 `preset`（`kimi` / `deepseek` / `generic` / `mock`），缺键会被装载期按 `generic` 处理并给 warning（条目仍在，但行为已不是你以为的那个预设）。
-`{ provider, fixture, permissions: { allow, deny }, permission_mode, loopMax, warnCtxPct, autoCompact, kimiModel, kimiModels, rawProviders }` → `[harness]` 节
-（另有 `subagents` / `attachment_naming` 两个整表键，见下文各条；camelCase 键名映射到配置文件的 snake_case；`permission_mode` 与配置文件同形，不是多词驼峰）。
-`permission_mode`（M481，change add-harness-permission-modes）是三档**闭集合**——`read_only`
-= 读自动放行、一切写逐个问（写类批准闸场景 72/73/74 显式钉它），`vault_write`（缺省）= 库内写
-自动放行，`full_access` = 全自动（仅危险命令仍问）；非法值在应用侧会**静默**回落 `vault_write`
-（只发一条 warning），故 `--check` 按闭集合挡拼错。`fixture` 写 `$fixtures/...` 只读引用套件 fixtures
+`{ provider, fixture, review: { provider, model }, loopMax, warnCtxPct, autoCompact, kimiModel, kimiModels, rawProviders }` → `[harness]` 节
+（另有 `subagents` / `attachment_naming` / `web_access` 三个整表键，见下文各条；camelCase 键名映射到配置文件的 snake_case）。
+**审批档位 / 沙箱级别 / deny / 命令规则不再是全局配置**（change replace-permission-modes-with-review-tiers-dec12 起，旧的
+`permission_mode` / `permissions` 键随旧三档退役，`--check` 对它们出现即报错并点名新位置）：它们是**各 vault 的策略文件**
+`<vault>/.lumir/permissions.json`，场景用**顶层** `policy:` 声明——`policy: { tier: review|ask|full, sandbox: strict|permissive|off,
+deny: [...], grants: [...], commands: [{ pattern, decision: forbid|review|allow }], review_guidance: {...} }` 整表原样（JSON）写进策略文件，
+**起 app 之前**（与 `fixtures` 同一时点，`resetVault` 整目录清空因此不串场景）。缺省不写 = 出厂口径（审查代批 + 严格沙箱）。
+场景中途要换档（三档对照）就用 `do: vaultWrite` 写 `.lumir/permissions.json`（下一次判定即生效），与 chip 控件写同一份文件。
+**怎么让一张人的批准卡出现**：vault 写工具（patch / create / move）属免审层、任何档位都直接执行；越界动作是命中必审规则的 `cli_run`
+（`git push`、`curl -X POST` …，或 vault `commands` 里的 `review` 规则）与 `vault_delete`——`ask` 档直接进卡，`review` 档先交审查模型
+（mock 的判定来自 fixture 顶层的 `reviews` 队列，元素形如 `{ "text": "{\"decision\":\"allow\",\"rationale\":\"…\"}" }`，与会话 `responses` 互不错位）。
+**用 `sh` / `bash` 当桩命令名会被判「无法切段」**（非 `-c` 形态的包装器整条按必审处理）：本地桩请用 `python3 tools/x.py …` 这类非包装器命令。
+`fixture` 写 `$fixtures/...` 只读引用套件 fixtures
 目录（见下文「占位符」），mock provider 场景（70–77、87–98）是样例。**fixture 里的时刻记号**
 （M616）：mock 脚本的字符串里可写 `$nextMinute` / `$nowMinute` / `$pastMinute`——与 `[cron]` 表
 同名记号**同一份换算、同一个写入时刻**（`app.mjs` 的 `cronAtTokens`），写入配置前把记号换成
@@ -925,7 +932,7 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `waitForFile` | `waitForFile: { path, has?, jsonl?, count?, exact?, changedSince? }`（至少一项判据）、`timeoutMs`（缺省 120000） | **轮询磁盘事实直到成立**（M616）：路径口径与 `file` 断言同源（`env:` / vault 相对 / 绝对 / `*` 取 mtime 最新一份），`has` / `exact` / `changedSince` / `jsonl` / `count` 写多个时**同时成立**才返回（`exact` 是整篇逐字、`changedSince` 引用 `record` 基线比 sha256，语义与 `file` 断言同源）；文件不存在 = 未成立（继续轮询，每 500ms 一次）。超时**抛错判 FAIL**，成立时把「第几次读取成立 / 耗时」记进证据。**为什么需要它**：等日志事件（`cron_notified` 这类投递成功后才写的事件）此前只能靠 `sleep` 猜时长，或借 `waitForNotification`——而那时的通知等待还没有新鲜度判据，横幅会被**更早一次 run 的同标题通知**满足（2026-10-20 M616 实测：到点前 56s 就命中了上一批的横幅），拿它当「本次事件已发生」的等待条件会让随后的日志断言抢跑（场景 207/210 的假红现场）。M617 已给通知等待补上新鲜度基线（见 `waitForNotification` 条），但**等日志事件仍应直接读那份日志**：等待与判定同源，判据就是最终要断言的文件内容。**保存后的正向 `file` 断言也必须先用它等同一个事实**（`⌘S` / save-all 的写盘是异步的，直接读盘会抢跑；口径见「保存后的磁盘断言」节）；**保存类等待 MUST 显式写 `timeoutMs`（统一 15000）**，等待条件还必须在保存前字节上有区分度（`--check` 强制）；保存窗口里的 no-op 判据（`unchangedSince` / `mtimeUnchangedSince`）另需 ≥1500ms 缺席窗口或有区分度的正向等待屏障（见「保存后的磁盘断言」第 4 条，`--check` 强制） |
 | `expectAppGone` | `timeoutMs`（缺省 15000） | **断言 runner 当前实例的 app 进程已退出**（change quit-discard-all-dec06）：pid 只取 `ctx.pid`（`launchApp` 的当前实例，`restart` 成功后更新），场景 YAML **不能**传 pid / shell / command（`--check` 拒绝这些键）；动作用 `kill(pid, 0)` 每 100ms 轮询，进程消失即返回并把 pid / 等待时长写进证据，仍存活则超时抛错判 FAIL。**为什么需要它**：`do: restart` 会先 `stopApp`，重启后的读数区分不了「受控命令真的退出」与「命令没退出、随后被 stopApp 收掉」；本动作必须在 `restart` 之前调用。只发信号 0（探测），不杀任何进程 |
 | `imeDrive` | `ime: { case, line?, selector?, sequence?, timeoutMs? }`（编辑器 case ∈ `compose` / `delete-empty` / `commit`，line 正整数；原生 case = `native-input`，需 `selector` + `sequence` ∈ `composing-229` / `resolved-229` / `end-first` / `plain-enter` / `composing-escape` / `plain-escape`） | **WKWebView 合成 IME 序列**（change `fix-ime-list-composition-nov20` 收尾）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/ime-driver.mjs` 并开 `/__lumir-ime/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_IME=1`，`apply:"serve"`）；驱动按真实 WKWebView 日志的 `deleteCompositionText` → `insertFromComposition` → compositionend 序列派发 `isTrusted:false` 的 CompositionEvent/InputEvent，DOM 默认动作用 Range/文本节点执行，报告写 `<envHome>/lumir/acceptance/ime/<case>.jsonl`。**是合成事件，不是原生 IME**：不证明 TSM / 候选窗 / marked text；原生终判仍归 156 / 262。bundle 实例直接 `InfraError`。报告判据（`doc_final` / `marker_*` / `prev_*` / `settle_timeout`）全部来自驱动。`native-input`（change `fix-input-face-ime-keys-dec02`）按选择器在原生 input / textarea 上派发同一组合成序列，报告读 DOM 事实（`element_present_after` / `value_after` / `focused_after` / `search_count` / `status_text` / `editor_head`），落 `native-input-<sequence>.jsonl`，消费者 = 场景 892 |
-| `layoutProbe` | `layout: { line, minRows? }`（line 正整数；minRows 正整数，缺省 1） | **只读编辑器屏行几何探针**（change fix-logical-line-selection-nov30）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/layout-probe-driver.mjs` 并开 `/__lumir-acceptance-layout/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_LAYOUT=1`，`apply:"serve"`）；驱动只读 `EditorView.moveToLineBoundary(includeWrap)` 与行元素高度，报告 `row_starts` / `row_count` / `wrapped` / `line_height` / `line_element_height`，写 `<envHome>/lumir/acceptance/layout/<id>.jsonl`。**不改选区 / 不 dispatch / 不改文档**；`minRows` 不满足即 StepError（场景排版前提失败，不是产品缺陷）。bundle 实例直接 `InfraError`。源文件里的长文本 / 无硬换行 MUST NOT 被当成折行证据 |
+| `layoutProbe` | `layout: { line, minRows?, indent? }`（line 正整数；minRows 正整数，缺省 1；indent = `{ markerLine, k, bodyUnits }`，均由场景按 fixture 给出） | **只读编辑器屏行几何探针**（change fix-logical-line-selection-nov30）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/layout-probe-driver.mjs` 并开 `/__lumir-acceptance-layout/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_LAYOUT=1`，`apply:"serve"`）；驱动只读 `EditorView.moveToLineBoundary(includeWrap)` 与行元素高度，报告 `row_starts` / `row_count` / `wrapped` / `line_height` / `line_element_height`，写 `<envHome>/lumir/acceptance/layout/<id>.jsonl`。**不改选区 / 不 dispatch / 不改文档**；`minRows` 不满足即 StepError（场景排版前提失败，不是产品缺陷）。bundle 实例直接 `InfraError`。源文件里的长文本 / 无硬换行 MUST NOT 被当成折行证据。**`indent`（change show-list-leading-whitespace-dec12，`docs/specs/lists.md` L1）**：目标行是项内段落行时，驱动取行首空白字符两侧的间隙 widget `.cm-lp-ws-gap`（前半左缘 = 起始列边界、后半右缘 = 终止列边界，`data-col` 为列号）与所属项 marker 盒（第 `markerLine` 行）的**元素矩形**，按 X(j) = j·B/k（j ≤ k）、B + (j − k)·B/bodyUnits（j > k）算每个列边界的偏差；报告增 `indent_cols` / `indent_b` / `indent_end` / `indent_x_end` / `indent_gaps` / `indent_max_dev` / `indent_ok`（每个行首空白字符两侧各一个间隙、列号连续、偏差 ≤ 0.5px；c = 0 时无间隙）、`head_text` / `head_left` / `head_width` / `head_natural` / `head_natural_ok`（正文头 3 个字符——组合期即候选——的宽度与同字体自然宽相差 ≤ 1.05px）/ `head_at_xc`（正文头从 X(c) 起，≤ 1.05px）/ `composing`，以及 `caret_col`（光标在行首空白或正文起点时的列，否则 null）/ `caret_dev` / `caret_ok`（绘制光标 `.cm-cursor-primary` 元素矩形中线与 X(caret_col) 相差 ≤ 1.1px，WKWebView 整数截断上限；CM 光标 margin-left −0.6px，左缘恒偏 0.6px，所以取中线）。只用元素矩形、不用 `coordsAtPos`（WKWebView 会截成整数）；场景用 `file.jsonl` 断言这些布尔 / 整数字段 |
 | `quoteProbe` | `quote: { cardIndex?, kind?, fullyVisible? }`（cardIndex 非负整数，缺省取 transcript 最后一张、无则 composer 最后一张；kind ∈ unique / ambiguous / missing；fullyVisible 布尔） | **只读消息摘录片段几何探针**（change fix-message-quote-fragment-dec02）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/quote-probe-driver.mjs` 并开 `/__lumir-acceptance-quote/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_QUOTE_PROBE=1`，`apply:"serve"`）；驱动在页面里独立投影 **transcript 中最后一张** msgquote 卡（发送后的跳回入口；composer 草稿卡仅作回退）的摘录文本（`data-excerpt`，transcript 卡退回 `textContent`），建 Range，读引文相对 `.lumir-hp-transcript` 客户盒的 `quote_top` / `quote_bottom` / `quote_fully_visible` / `quote_visible` / `scroll_top`，写 `<envHome>/lumir/acceptance/quote/<id>.jsonl`。**不改 DOM / 选区 / 滚动**；场景期望不满足即 StepError。bundle 实例直接 `InfraError` |
 | `editorWitness` | `witness: { tag, declaredRoute }`（tag 非空字符串 = 报告文件名 `<tag>.jsonl`，须匹配安全字符集、场景内唯一；declaredRoute ∈ cgevent / press_key / type_text，是**场景作者声明的**输入通道标签、未经运行期对账） | **只读编辑器文档见证探针**（dev-only）：只在验收实例的 Vite dev server 注入 `scripts/acceptance/driver/editor-witness-driver.mjs` 并开 `/__lumir-acceptance-editor-witness/*`（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_EDITOR_WITNESS=1`，`apply:"serve"`）；驱动只读 `EditorView.state.doc` 全文（⌘S 保存链读的同一份 source of truth）+ 主选区 + FNV-1a 哈希 + declaredRoute，写 `<envHome>/lumir/acceptance/editor-witness/<tag>.jsonl`。**不 dispatch / 不改选区 / 不改文档 / 不改焦点**。给「视图 / 源码发散」缺陷（AX 显示新文本、⌘S 写旧内容、dirty 标记缺席）的三类根因判别用。bundle 实例直接 `InfraError` |
 | `vaultOpenPath` | `vault?: "main" \| "second"`（缺省 main）、`timeoutMs?` | **首启验收专用**：把「用户在原生选择器里选中了一个已有 vault」的终态交给页面侧桥，桥内部调用 `main.ts` 的 `switchToVault` 完整链路（`loadUserVault → vaultOpenPath → applyVault`），不重启、不 reload，保留本次启动的 `firstRunPending`。桥只在验收实例的 Vite dev server 注入（`LUMIR_ACCEPTANCE_PORT` + `LUMIR_ACCEPTANCE_VAULT_OPEN=1`，`apply:"serve"`）；普通 1420 dev 无端点 / 无全局桥，bundle 实例直接 `InfraError`。原生 `NSOpenPanel` 仍不驱动 |
@@ -952,15 +959,59 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 | `sleep` | `ms` | 等待。只用于三类口径：①外部写入后留一拍（≥1s，见「`do: settle` 的真实语义」节）；②负向判据的**有界观察窗**（定时任务类场景见「cron 场景的等待口径」节）；③no-op 保存的**缺席窗口**（≥1500ms，见「保存后的磁盘断言」第 4 条，`--check` 强制）。不要拿它猜异步事件的时长 |
 | `record` | `as`、`file` | 记下文件 sha256/mtime，供 `changedSince`/`unchangedSince`/`mtimeNewerThan` 比较。`file` **支持 glob**（与 file 断言同源：取匹配文件里 mtime 最新那一份——诊断日志这类「文件名由 app 决定」的产物要用它）；**目标不存在即报错**，不把基线记成 null（null 基线在 `mtimeNewerThan` 那边会退化成「0 基线」的假绿，M272 补） |
 | `recordEditor` | `as` | 记下编辑器文本，供 `editor.unchangedSince` 做**逐字节**比较。M864 起读数走**稳定读**：连续两次逐字节一致**且不含 U+FFFD** 才记基线；重读上限（默认 6 次 × 200ms）内仍不稳定 ⇒ **InfraError、整场 INVALID，拒记基线**（fail-closed，不拿最后一次残读/抖动值当基线）。KimiCU 的 AX 长值偶发在 UTF-8 边界截断（148 真机 run3/run6 现场） |
-| `vaultWrite` / `vaultAppend` | `file`、`content`；`vaultWrite` 另接受 `vault: "second"` | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录 |
-| `vaultRm` | `file` 或 `files` | 从外部**真删除**（不存在即报错）——触发 `fs_not_found` 与「保存冲突」是两条不同分支 |
-| `vaultSparse` | `file`、`size`（正整数，字节）、`vault?` | `ftruncate` 出一个「大小 = size、内容为零、几乎不占磁盘」的稀疏文件。用途：把 app 的**按大小拒绝**分支（50MB 上限）变成可达，或给**瞬时状态**（装载指示这类）撑开观察窗（场景 49 / 60）。`vault: "second"` 指定写入第二个合成 vault——**撑窗口的放大器必须落在切换目标那一侧**（场景 60：切换目标是 B，窗口就在 B 的装载段）；缺省是验收 vault |
+| `vaultWrite` / `vaultAppend` | `file`、`content`；两者都接受 `vault: "second"`（缺省 = 验收 vault） | 从外部改写验收 vault（模拟外部修改）；`second` 只写第二合成 vault，供 Quick Open 外部目录场景使用，不得写真实目录。**路径闸门见下节「vault 类动作的路径闸门」** |
+| `vaultRm` | `file` 或 `files`、`recursive`（布尔，缺省 false） | 从外部**真删除**（不存在即报错）——触发 `fs_not_found` 与「保存冲突」是两条不同分支。`recursive: true` 只用于清场景自己造的目录；**递归与非递归共用同一道路径闸门**（见下节）。最后一段是符号链接时**删链接本身、不删目标**（只校验链接所在位置） |
+| `vaultSparse` | `file`、`size`（正整数，字节）、`vault?` | `ftruncate` 出一个「大小 = size、内容为零、几乎不占磁盘」的稀疏文件（路径闸门与 `vaultWrite` 同一道）。用途：把 app 的**按大小拒绝**分支（50MB 上限）变成可达，或给**瞬时状态**（装载指示这类）撑开观察窗（场景 49 / 60）。`vault: "second"` 指定写入第二个合成 vault——**撑窗口的放大器必须落在切换目标那一侧**（场景 60：切换目标是 B，窗口就在 B 的装载段）；缺省是验收 vault |
 | `configWrite` | `lastVault`、`keys`、`restart`、`requireVault`、`theme`、`contentWidth`、排版三项、`autoIndent`、`editor` | 改写隔离 config.json（默认重启 app）。`lastVault` **缺省沿用当前值**（显式给才覆盖）——启动恢复的失效路径靠它把 `last_vault` 指向一个不存在的目录；`requireVault: false` 只放宽本步重启的就绪门（见下条）。`theme` / `contentWidth` / 排版三项 / `autoIndent`（M272，`editor.auto_indent`）同样**缺省沿用当前值**（M228 起含 `ui.content_width`）：一次 configWrite MUST NOT 把前面设过的键连表抹掉。**`editor`（M379，早期「`config` 通道只透传 `keys`」缺口）**：给一张 `[editor]` 表（snake_case 键）**整表透传**——当前表整份带过来、这张表覆盖，具名参数仍优先。用于构造「M180 这类新增 editor 配置项」的启动口径，新键不必回来改套件；同一张表也可直接写在 front-matter 的 `config: { editor: … }` 里（起 app 之前生效） |
 | `clipboardImage` | `synth: { width, height, seed }`（三个正整数，全可选） | **合成一张 png 并置入系统剪贴板**（M416，change paste-clipboard-image）：`scripts/acceptance/lib/png.mjs` 手写 PNG 编码器（`node:zlib`，零新增依赖）+ 确定性「类截图」生成器（同 `seed` ⇒ 逐字节相同的图，S2 的跨笔记去重据此可复现）；落盘到临时目录后经 `osascript` 的 `«class PNGf»` 置剪贴板（pasteboard 上同时出现 `public.png` + `public.tiff`，即系统截图的形态）。**二进制 fixture 不落 git**——分辨率是场景参数，能生成的东西不落二进制。动作把合成图的分辨率与**字节数**写进证据（`note`），S5 的体积实证取它做「剪贴板侧」读数 |
 | `clipboardText` | `text`（字符串） | 把纯文本置入系统剪贴板（M416 场景 114：文本粘贴回归的输入面）。与 `clipboardRead` / `clipboardImage` 同一条固定命令纪律，不开通用 shell 通道 |
 | `note` | `text`（可选）、`file`（可选，支持 glob） | **证据型读数**（M416）：把一句文本写进证据目录；`file` 给了就附上命中文件（glob 取 mtime 最新一份）的 `size`。给**不卡 PASS/FAIL 的实证场景**用（S5 的转码体积）——它不是断言形态，判不判红由场景自己另写断言 |
 | `migrateHarnessSessions` | — | **跑一次性归位脚本**（M433，change `harness-sessions-per-vault`）：以**隔离配置目录**为入参执行 `scripts/migrate-harness-sessions.mjs`（`node <script> <envHome>/lumir`，cwd = 仓库根），等价于「用户手跑一遍」（脚本不进产品运行时，也不进任何门禁）。把脚本 stdout 与退出码落证据，并断言**退出码 0**（有文件搬不动时脚本自报并返回 1，重跑收敛）——归位正确性 / 孤儿桶 / 幂等的判据由场景自己的 `file` / `glob` 断言给（场景 125）。它是套件里**唯一**会执行仓内脚本的通道，刻意收窄成这一个固定命令（与 `clipboardRead` 同一条「不引入通用 shell 通道」纪律） |
 | `restart` | `requireVault`、`windowState` | 重启 app（崩溃恢复类场景）。**`windowState`（M437）**：构造「启动时的窗口尺寸存档」现场——`{clear:true}` / `{width,height}`（逻辑点，套件补 `version`）/ `{raw:"…"}`（原样落盘，造截断 JSON 这类损坏档）三取一。写在 **stop 与 launch 之间的空窗**里（app 退出时会 flush 存档，活着时预置会被覆盖）——所以只能挂在 `restart` 上，别的动作上静默无效（`--check` 挡）。消费者是场景 126 |
+
+### vault 类动作的路径闸门（finding-727）
+
+**覆盖面**：本次闸门覆盖两类「场景可指定落点」的写通道——(a) `vaultWrite` / `vaultAppend` /
+`vaultSparse` / `vaultRm` 四个动作（按场景参数写 / 删路径）；(b) front-matter `fixtures:` 的
+拷贝目标。前者走 `app.mjs` 的 `resolveVaultActionPath`（静态 `--check` 与运行期共用同一函数、
+同一组参数与同一份键表）；后者走 `resolveFixtureEntry`（内部调同一闸门，另加「源限
+`fixturesDir()` 内」）。其余写盘动作的落点不是场景给的自由路径，各自的约束见本节末表。
+
+- **相对路径**：相对本步的合成 vault（`vault: second` 用第二个），规范化后必须严格落在该
+  vault 内；`../../x` 这类 `..` 逃逸拒绝。
+- **绝对路径**：只允许两个合成 vault 与 `suiteOwnedRoots()` 里的套件自有根（当前唯一一项
+  是 `$outside` = `<envHome>/../outside`，935 / 937 在 vault 之外造的沙箱目录）之下，根目录
+  本身一律拒绝。场景 263 的 `$vault-b/beta.md`、935 的 `$outside/tier-out-*/...` 因此照常
+  可用；用户 HOME / `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。`suiteOwnedRoots()` 是新增
+  放行根的**唯一扩展点**；隔离配置目录的写入口径只由 `util.mjs::envRelPath` 定义，不在这里
+  开第二条通道。
+- **符号链接**：写盘类先按真实路径规范化（含悬空链接的目标展开、链父目录先 realpath 再解析
+  相对目标）再判，绝对路径写盘的**最后一段**同样跟随——链接指向 root 之外即拒，链接目标不会被
+  改写；`vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种形态都覆盖。`vaultRm` 不跟随最后一段：
+  删链接本身，链接目标不受影响。
+- **`$outside` 入口护栏（fail-closed，`InfraError` ⇒ 整场 INVALID）**：`suiteOwnedRoots()` 的根 MUST 是真实目录——根本身
+  是符号链接、不是目录、或真实路径不是「envHome 父目录真实路径 + outside」（缺省即
+  `<repo>/.local/acceptance/outside`）时拒绝；它跨运行持久、宽松沙箱下被测产品会往里写，
+  不能只靠路径前缀。
+- **递归删除不放松落点**：`vaultRm` 的 `recursive` 只改 `rm` 的 flag，递归与非递归共用
+  同一道闸门。
+- **未知键 fail-loud**：四个动作只接受各自键表（如 `vaultRm` 不接受 `vault`），写错键名在
+  `--check` 与运行期都报错，不静默落回主 vault。
+- **`fixtures:` 拷贝**：条目 MUST 是相对验收 vault、不含 `..` 的路径（绝对路径同样拒绝）；目标
+  经同一条 `resolveVaultActionPath`（相对验收 vault、符号链接逃逸同拒），源经真实路径规范化后
+  MUST 位于 `fixturesDir()` 内。静态 `--check` 与运行期 `copyFixture` 共用 `resolveFixtureEntry`。
+
+闸门自己的用例见 `lib/execute.test.mjs`：允许面 PASS + 逃逸面 FAIL 且**盘面无副作用**的双向
+判据，四个动作各有独立逃逸用例（反向必红可逐个动作回退验证）。
+
+其余写盘动作的落点约束（现状，不归本闸门管）：`envWrite` / `mockFill` / `seed.envFiles` /
+`envChmod` 只收相对 `<envHome>/lumir` 的路径（`envRelPath`，拒绝对路径与 `..`）；`configWrite` /
+`cronStateEdit` / `cronTaskEdit` / `restart.windowState` 的落点都是隔离配置目录下的固定文件；
+顶层 `policy:`（change `replace-permission-modes-with-review-tiers-dec12` 的 `writeVaultPolicy`）落点是固定文件 `<vault>/.lumir/permissions.json`，
+先过 `assertVaultPathAllowed`，不是场景给的自由路径；
+`seed.generatedFixtures` 走 `vaultRelPath`（字面拒绝绝对路径与 `..`，不做符号链接规范化——它在
+vault 重置之后、起 app 之前执行，fixtures 目录里没有链接，这是已知的低风险边界）；
+`migrateHarnessSessions` 只以隔离配置目录为入参跑仓内一次性脚本。
 
 ### `do: settle` 的真实语义与「外部写入后先留一拍」（M249）
 
@@ -1200,6 +1251,12 @@ AX 照样暴露浮层项、报的还是**未裁的完整包围盒**（证据 `.l
 （每次运行唯一的短记号，进程内恒定、无空白）：给「同一场景反复跑时不能与上一次重名」的场合用
 ——典型是 cron 任务的 `id`，而它同时就是**系统通知标题**；写死 `id` 时，上一次运行留在通知中心
 里的同标题通知会满足 `waitForNotification` 的新鲜度基线，被当成这次投递的横幅（场景 170 的现场）。
+**`$env`（M590，2026-10-19）/ `$outside`（change `replace-permission-modes-with-review-tiers-dec12`）**：`$env` = 隔离配置目录下的场景工作区（`<envHome>/lumir`），
+给起 app 之前预置 / 运行期改写的 mock fixture 副本用（模板由 `seed.envFiles` 预置、`mockFill` 就地
+替换；`envWrite` / `envChmod` 仍只收相对 `<envHome>/lumir` 的路径）；`$outside` = vault / 临时目录 /
+Lumir 配置目录之外的合成目录（`<envHome>/../outside`），给「沙箱外」预置与导出目标用——它是路径闸门
+`suiteOwnedRoots()` 里唯一的非 vault 放行根（见「vault 类动作的路径闸门」节），入口护栏要求它必须是
+真实目录、不能是符号链接。
 
 匹配值：字符串按**子串**；`/.../` 包起来按正则。注意**正则一律带 `m` flag**（`lib/execute.mjs` 的 `matcher()`），
 所以 `^`/`$` 是**行**边界而不是字符串边界：要断言「文档末尾」得写 `(?![\\s\\S])`（负向先行断言后面没有字符）。

@@ -337,7 +337,7 @@ impl WebToolPort for ConfiguredWebToolPort {
                     )),
                     WebBackend::Tavily => Arc::new(TavilyWebProvider::official(resolved.api_key)),
                 };
-                WebExecutor::new(provider, self.config.permissions.clone())
+                WebExecutor::new(provider, self.config.web_access.origin_deny.clone())
                     .execute(request, aborted)
             }
             Err(_) => unconfigured_envelope(operation, self.config.web_access.backend),
@@ -1070,7 +1070,7 @@ mod tests {
     }
 
     fn configured_port(modes: Vec<WebFetchMode>) -> ConfiguredWebToolPort {
-        use crate::config::{test_harness, test_provider, HarnessPermissions, ProviderPreset};
+        use crate::config::{test_harness, test_provider, ProviderPreset};
         let config = test_harness(
             "deepseek-work",
             test_provider(ProviderPreset::Deepseek, "synthetic-key", &[]),
@@ -1085,7 +1085,7 @@ mod tests {
         );
         let executor = WebExecutor::with_dependencies_for_test(
             provider,
-            HarnessPermissions::default(),
+            Vec::new(),
             Arc::new(PanicDns),
             Arc::new(PanicTransport),
             Arc::new(super::provider::SystemWebBackoff),

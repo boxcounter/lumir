@@ -70,6 +70,16 @@ pub struct PanelMessage {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
+    /// 审查模型的结论（tool 消息）：审查参与判定的调用带它（工具卡据此显示「已由审查模型放行 / 审查未通过」一行）。
+    /// 与 `done` 事件的 `review` 键同源同形；没有审查参与的调用缺席。
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<PanelReview>,
+    /// 这一行是**用户亲手发出**的消息（发送路径入队时置位；恢复时按 `USER_ORIGIN_FIELD` 来源标记重建）：审查模型的输入只认
+    /// 它（评审 review-c-r1 P2-2）。压缩摘要、后台通知、恢复期重建出的摘要 user 行都不带它。仅后端内部使用，不上线。
+    #[serde(skip)]
+    #[ts(skip)]
+    pub user_authored: bool,
     /// 消息入会话的时刻（UNIX 秒）；面板据它显示时间读数（0 = 无读数，前端不显示、不伪造）。
     // 打戳点是 `Session::push_panel` 的每个构造处，取时用 `super::jsonl::unix_secs_now`——
     // 与留存记录的 `ts` 同一取时点（两处各自取时会漂）。**恢复重建的消息**（M460）的戳不是
@@ -78,6 +88,14 @@ pub struct PanelMessage {
     // ts-rs 默认把 u64 映成 bigint，而 JSON.parse 出来的是 number：与 FsEntry::size 同处理。
     #[ts(type = "number")]
     pub ts: u64,
+}
+
+/// 审查模型对一次越界动作的结论（工具卡的审查行）：`decision` = `allow` / `deny`，`rationale` = 模型给的理由全文。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct PanelReview {
+    pub decision: String,
+    pub rationale: String,
 }
 
 /// 本回合缓存命中率的**成因标注**（M443，design §3.4）：仅针对最近一次往返，由后端一处判定
@@ -625,15 +643,9 @@ pub struct PendingApprovalSnapshot {
     pub policy_change: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<super::web::output::WebApprovalPayload>,
-    /// 该卡支持「采纳且本会话不再问（记住 `<粒度>`）」次级动作：`Some(粒度)` = 面板显示该
-    /// 按钮，`None` = 不显示（危险黑名单层恒 `None`）。与 `approval_request.remember`
-    /// 同源同形（都取自 `ApprovalRequest.remember`）。
+    /// 提权申请（`cli_run` 的 `escalate`）：与 `approval_request.escalate` 同源同形。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub remember: Option<String>,
-    /// 该卡支持「以后都允许 `<规则>`」次级动作：`Some(规则原文)` = 显示，`None` = 不显示。
-    /// 与 `approval_request.persist_rule` 同源同形（都取自 `ApprovalRequest.persist_rule`）。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub persist_rule: Option<String>,
+    pub escalate: Option<serde_json::Value>,
     /// 发起者（change add-harness-subagents design §8.3）：父会话自己的调用恒 `Interactive`，
     /// 子运行透传的请求带 agent / run_id / description。
     pub source: super::approval::ApprovalSource,
@@ -651,8 +663,7 @@ impl PendingApprovalSnapshot {
             cron_task: r.cron_task.clone(),
             policy_change: r.policy_change.clone(),
             web: r.web.clone(),
-            remember: r.remember.clone(),
-            persist_rule: r.persist_rule.clone(),
+            escalate: r.escalate.clone(),
             source: r.source.clone(),
         }
     }
@@ -779,7 +790,8 @@ pub struct SessionSummary {
 }
 
 /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：`code` 进诊断事件与回执
-///（`approval_required`），`message` 是人话说明。
+///（现行：审查熔断 `harness_review_breaker`；旧的无人值守 `approval_required` 已退役——无人可批的调用按拒绝回送、运行继续），
+/// `message` 是人话说明。
 #[derive(Debug, Clone)]
 pub struct StopReason {
     pub code: &'static str,
@@ -1013,8 +1025,8 @@ pub struct Session {
     /// 本轮被请求停止（M348）：`harness_abort` 置位、工具循环在检查点收口；
     /// `acquire_turn` 开新一轮时清零。中断语义是「不再继续」，不回滚已产出内容。
     abort_requested: bool,
-    /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：无人值守运行遇到需批准的
-    /// 调用时以 `approval_required` 中止，终态必须如实带错误码，不能伪装成用户主动停止。
+    /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：审查熔断
+    /// （`harness_review_breaker`）这类程序性中止，终态必须如实带错误码，不能伪装成用户主动停止。
     /// `None` = 普通中断（`aborted` 事件）。
     stop_reason: Option<StopReason>,
     /// 最近一次提问注入的「当前编辑器上下文」节（压缩续聊时原样重注入）。
@@ -1035,6 +1047,11 @@ pub struct Session {
     /// mock 标题队列的会话级游标（本会话已弹过的 `titles` 条数，design D12）：与 `mock_cursor`
     /// 同路——client 每次调用重建，游标存在会话上才能「依次取 initial、keep」。
     title_cursor: usize,
+    /// mock 审查队列的会话级游标（本会话已弹过的 `reviews` 条数）。
+    review_cursor: usize,
+    /// 审查熔断计数器（同一回合内；父回合与它派出的子运行**共用这一份**，评审 review-c-r1 P3-6）：每个新回合
+    /// （`clear_abort`）重置。
+    review_breaker: super::review::DenialTracker,
     /// 会话实例令牌（change add-harness-subagents）：每次 `Session::new` 铸一个新值。
     /// 子运行用它判「父会话是否还是当初那一个」——重置 / 恢复 / 切 vault 会丢弃并重建
     /// 会话对象，令牌随之改变，仍在跑的后台 run 在下个检查点收敛为已中止。
@@ -1131,6 +1148,8 @@ impl Session {
             title: None,
             title_schedule: TitleSchedule::default(),
             title_cursor: 0,
+            review_cursor: 0,
+            review_breaker: super::review::DenialTracker::new(),
             subagent_token,
             subagent_hub: None,
             subrun_usage: BTreeMap::new(),
@@ -1373,6 +1392,28 @@ impl Session {
         self.title_cursor = cursor;
     }
 
+    /// 记一次审查结论（父回合与子运行共用）；返回熔断触发情况。
+    pub fn review_record(
+        &mut self,
+        decision: super::review::Decision,
+    ) -> Option<super::review::BreakerTrip> {
+        self.review_breaker.record(decision)
+    }
+
+    /// 本回合的审查熔断是否已触发。
+    pub fn review_tripped(&self) -> Option<super::review::BreakerTrip> {
+        self.review_breaker.tripped()
+    }
+
+    /// 本会话已弹过的 mock `reviews` 条数（审查调用的会话级游标，与 `title_cursor` 同路）。
+    pub fn review_cursor(&self) -> usize {
+        self.review_cursor
+    }
+
+    pub fn set_review_cursor(&mut self, cursor: usize) {
+        self.review_cursor = cursor;
+    }
+
     /// 协议读（`is_busy`）：轮次占用会话即真——`Running` 与 `Finishing` 都为真。
     ///
     /// 定义是 `phase != Idle`，因此与升级前的一位 `busy` **语义逐字相同**；
@@ -1607,25 +1648,13 @@ impl Session {
         self.pending.push(request);
     }
 
-    /// 按 id 取挂起请求（只读）：`harness_approve` 持久化规则时从这里取 argv / 主体串现算
-    /// 规则文本——**MUST NOT** 采信前端传入的文本（change harness-permission-rules-oct23
-    /// Q5 裁决）。找不到返回 `None`（调用方随后按既有 `approval_not_found` 报错）。
-    pub fn pending_request(&self, request_id: &str) -> Option<&ApprovalRequest> {
-        self.pending.iter().find(|pending| pending.id == request_id)
-    }
-
-    /// `harness_approve` 的落点：按 id 找到挂起请求并把决定（含「采纳且本会话不再问」
-    /// 标志与「以后都允许」标志，change harness-permission-rules-oct23 A1）发回工具循环线程。
-    /// remember 随决定走通道，由 turn.rs 的 gated_execute 在 approved && remember 时写会话内
-    /// 批准缓存——缓存写入只在那一处；持久规则由 `harness_approve` 在调用本函数**之前**写回
-    /// （写失败则本函数不被调用，批准保持待决）。
+    /// `harness_approve` 的落点：按 id 找到挂起请求并把决定发回工具循环线程。人的决定只对那一次调用有效，
+    /// 不缓存、不沉淀为规则（ADR 0011 第 5 节）。
     pub fn resolve_approval(
         &mut self,
         request_id: &str,
         approved: bool,
         reason: Option<String>,
-        remember: bool,
-        persist_rule: bool,
     ) -> Result<(), CommandError> {
         let index = self
             .pending
@@ -1639,23 +1668,17 @@ impl Session {
             })?;
         let pending = self.pending.remove(index);
         let tx: Sender<ApprovalSignal> = pending.tx;
-        // `remember` 现在是按钮的粒度标签（Option<String>）；留存口径仍记布尔语义
-        // （「这次决定是否带会话记忆」），不把粒度文本写进 JSONL（那是 UI 面）。
         self.jsonl.record(&serde_json::json!({
             "kind": "approval",
             "id": pending.id,
             "tool": pending.tool,
             "decision": if approved { "approved" } else { "rejected" },
-            "remember": remember,
-            "persist_rule": persist_rule,
             "reason": reason,
         }));
         // 发送失败 = 等待线程已不在（会话被重置等），人话报错即可，不 panic。
         tx.send(ApprovalSignal::Decided(ApprovalDecision {
             approved,
             reason,
-            remember,
-            persist_rule,
         }))
         .map_err(|_| {
             CommandError::new(
@@ -1709,7 +1732,7 @@ impl Session {
 
     /// 程序性中止（change add-cron-runtime-daemon §3.5）：置中断标志并记录原因。与用户主动
     /// 停止走同一条收口路径，区别只在终态事件：有原因时发 `error(code, message)`，不是
-    /// `aborted`——回执因此能带 `approval_required` 而不是笼统的「被停止」。
+    /// `aborted`——回执因此能带 `harness_review_breaker` 这类具体原因而不是笼统的「被停止」。
     pub fn stop_with(&mut self, code: &'static str, message: &str) {
         self.abort_requested = true;
         self.stop_reason = Some(StopReason {
@@ -1727,6 +1750,7 @@ impl Session {
     pub fn clear_abort(&mut self) {
         self.abort_requested = false;
         self.stop_reason = None;
+        self.review_breaker = super::review::DenialTracker::new();
     }
 
     /// 中断收口（M348）：把**本轮最后一条可见** assistant 面板消息标注为「已停止」
@@ -2051,6 +2075,8 @@ mod tests {
             web_input: None,
             status: status.map(str::to_string),
             decision: None,
+            review: None,
+            user_authored: false,
             ts: 0,
         }
     }

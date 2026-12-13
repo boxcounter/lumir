@@ -22,9 +22,9 @@
 //! - [`context`]：系统上下文装配（固定身份段 + AGENTS.md 三层 + Skill 索引）与 Skill 双根发现
 //! - [`llm`]：provider 预设表、OpenAI Responses API client（reqwest blocking + SSE）、mock provider
 //! - [`tools`]：9 件 vault 操作工具（+ 编排 / 调度工具）的定义与执行
-//! - [`permissions`]：五层判定管线（deny > vault 内写重定向 > 危险黑名单 > allow > 三档模式
-//!   默认分层）与 cli_run 命令分类
-//! - [`permission_cache`]：会话内批准缓存（design §6：「采纳且本会话不再问」的免问索引）
+//! - [`permissions`]：六层权限判定流程（命令规则 forbid > 路径策略 > vault 内写重定向 > 必问人 > 免审执行 >
+//!   越界动作按档位处理）与 cli_run 命令分类；[`command_rules`]：必审命令规则；[`review`] /
+//!   [`review_gate`]：审查模型与它的接线
 //! - [`approval`]：批准闸的挂起请求结构
 //! - [`diff`]：edits → unified diff 预览
 //! - [`jsonl`]：会话留存（配置目录，append-only，MUST NOT 写入 vault）
@@ -42,15 +42,19 @@ pub mod agents;
 pub mod anthropic;
 pub mod approval;
 pub mod attachments;
+pub mod command_rules;
 pub mod context;
 pub mod diff;
 pub mod draft;
 pub mod events;
 pub mod jsonl;
 pub mod llm;
-pub mod permission_cache;
 pub mod permissions;
+pub mod review;
+pub mod review_gate;
 pub mod run;
+pub mod sandbox;
+pub mod sandbox_spec;
 pub mod scheduler;
 pub mod session;
 pub mod subagents;
@@ -66,7 +70,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::commands::CommandError;
-use crate::config::{self, HarnessConfig, HarnessPermissions};
+use crate::config::{self, HarnessConfig};
 use crate::fs_io::IgnorePolicy;
 
 /// 当前 vault 的运行时作用域：根 + 装载时编译的忽略规则表。
@@ -117,13 +121,6 @@ struct RuntimeInner {
     /// 拿到 busy 之后写入、`release_turn` 清掉；`SessionContext` 构造时读取一次。
     /// 交互路径没有交接契约 ⇒ 该 vault 无条目 ⇒ 完整注册表。
     tool_policies: Mutex<HashMap<String, run::ToolPolicy>>,
-    /// 本轮运行的**生效权限规则**（change harness-permission-rules-oct23 design §4）：
-    /// 每轮开始时从本轮配置快照播种；后端单写者（`harness_approve` /
-    /// `harness_permission_rule_remove`）写回配置成功后**重读配置文件**再播种一次——
-    /// 「点一次以后都允许，同一轮的下一条查询就免问」与「删掉规则后下一次判定重新问」由这一份
-    /// 生效值保证。它只是配置文件在本轮内的镜像（判定语义仍只有 `permissions.rs` 一份），
-    /// 不是第二个配置真源。
-    permissions: Mutex<Option<HarnessPermissions>>,
     /// 留存健康跃迁的事件出口（change add-persistence-health-status-nov23 design §4.5）：
     /// 写失败可能发生在轮次之外（批准 / 标题 / 继承 / 恢复），因此出口挂在 Runtime 而不是轮次
     /// 私有的 `TauriEventSink` 上。`lib.rs` 在 setup 里装配；隔离运行（`Runtime::isolated()`）
@@ -206,7 +203,6 @@ impl Default for Runtime {
                 isolated: false,
                 terminal: Mutex::new(None),
                 tool_policies: Mutex::new(HashMap::new()),
-                permissions: Mutex::new(None),
                 persistence_forward: Mutex::new(None),
             }),
         }
@@ -263,29 +259,6 @@ impl Runtime {
             events::stamp_vault(&mut payload, &vault);
             sink.emit(payload);
         }))
-    }
-
-    /// 播种本轮生效的权限规则（change harness-permission-rules-oct23 design §4）：每轮开始时
-    /// 从本轮配置快照播一次，规则写回 / 删除成功后再从**配置文件**重播一次。判定层只读它
-    /// （[`Self::live_permissions`]），因此「点一次以后都允许」对同一轮的下一条查询立即生效。
-    pub fn seed_permissions(&self, permissions: &HarnessPermissions) {
-        let mut guard = self
-            .inner
-            .permissions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        *guard = Some(permissions.clone());
-    }
-
-    /// 本轮生效的权限规则：有镜像用它，没有则回落到调用方的配置快照（无镜像 = 未播种，
-    /// 等价于改动前「每轮一份配置快照」的语义）。
-    pub fn live_permissions(&self, fallback: &HarnessPermissions) -> HarnessPermissions {
-        let guard = self
-            .inner
-            .permissions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        guard.clone().unwrap_or_else(|| fallback.clone())
     }
 
     /// 记录本轮终态（`turn::run_turn` 的 sink 在 `done` / `error` / `aborted` 时调用）。
@@ -927,8 +900,10 @@ impl Runtime {
         // 文件的已恢复历史）∪ 本文件 sidecar 投影（本文件发生的轮次）——live 的「已停止」/
         // 「已按你的消息转向」因此跨任意次数重启存活；两者都没有时为空（不报错、不推断）。
         let marks = merged_panel_marks(&file.records, &system, &restored, &restored_origins);
-        let (mut messages, user_panel_index, _) =
+        let (mut messages, user_panel_index, row_input) =
             restored_panel_messages_with_users(&restored, &restored_origins, &approvals, &marks);
+        // 审查结论随恢复回到工具卡（`review` sidecar 按 call_id 配对，精确，不像 approval 靠次序）。
+        apply_review_sidecars(&mut messages, &row_input, &restored, &file.records);
         // 恢复期重建撤回目标（change withdraw-restored-user-message-nov27）：在追加恢复通知
         // **之前**算——通知是系统注入的 user 项，不是用户发出去的那一句，永远不参与目标。
         let restored_target = restored_withdraw_target(&restored, &user_panel_index);
@@ -945,6 +920,8 @@ impl Runtime {
                 status: None,
                 reasoning: None,
                 decision: None,
+                review: None,
+                user_authored: false,
                 ts: jsonl::unix_secs_now(),
             });
         }
@@ -2114,6 +2091,50 @@ fn message_content_text(message: &serde_json::Value) -> Option<String> {
     }
 }
 
+/// 把留存里的 `review` 记录（kind=review，带 call_id / decision / rationale）回填到对应的工具行上。
+/// 只认 allow / deny 两种结论（`error` 没有结论、工具卡没有审查行）；找不到配对的行不推断。
+fn apply_review_sidecars(
+    messages: &mut [session::PanelMessage],
+    row_input: &[usize],
+    restored: &[serde_json::Value],
+    records: &[serde_json::Value],
+) {
+    let mut by_call: std::collections::HashMap<&str, session::PanelReview> =
+        std::collections::HashMap::new();
+    for record in records.iter().filter(|r| r["kind"] == "review") {
+        let (Some(call_id), Some(decision), Some(rationale)) = (
+            record["call_id"].as_str(),
+            record["decision"].as_str(),
+            record["rationale"].as_str(),
+        ) else {
+            continue;
+        };
+        if decision == "allow" || decision == "deny" {
+            by_call.insert(
+                call_id,
+                session::PanelReview {
+                    decision: decision.to_string(),
+                    rationale: rationale.to_string(),
+                },
+            );
+        }
+    }
+    if by_call.is_empty() {
+        return;
+    }
+    for (row, message) in messages.iter_mut().enumerate() {
+        if message.role != "tool" {
+            continue;
+        }
+        let Some(item) = row_input.get(row).and_then(|index| restored.get(*index)) else {
+            continue;
+        };
+        if let Some(review) = item["call_id"].as_str().and_then(|id| by_call.get(id)) {
+            message.review = Some(review.clone());
+        }
+    }
+}
+
 /// 工具输出 JSON → 面板细分终态（done / denied / rejected / error，M406 恢复回填用）：
 /// 与 turn.rs `handle_call` 的 live 持久化是同一张映射表——turn.rs 现归 M407，收编成
 /// 单一真源是两个分支合并后的后续项，先在这里镜像（本注释是唯一的指针；turn.rs 侧的
@@ -2123,7 +2144,13 @@ fn panel_status_of(output: &serde_json::Value) -> Option<&'static str> {
     match output["ok"].as_bool() {
         Some(true) => Some("done"),
         Some(false) => Some(match output["code"].as_str() {
-            Some("permission_denied") => "denied",
+            // 与 turn.rs `tool_status_of` 同一张表：被拒绝类（规则 / 审查 / 无人值守无人可批）都是 denied。
+            Some(
+                "permission_denied"
+                | "review_denied"
+                | "review_unavailable"
+                | "approval_unavailable",
+            ) => "denied",
             Some("approval_rejected") => "rejected",
             _ => "error",
         }),
@@ -2513,6 +2540,14 @@ fn restored_panel_messages(
     restored_panel_messages_with_users(restored, &origins, approvals, &[]).0
 }
 
+/// 测试入口：只给恢复项、不带时间读数 / 审批 sidecar / 标注（面板行来源标记等断言用）。
+#[cfg(test)]
+pub(crate) fn restored_panel_messages_with_users_for_test(
+    restored: &[serde_json::Value],
+) -> (Vec<session::PanelMessage>, Vec<(usize, usize)>, Vec<usize>) {
+    restored_panel_messages_with_users(restored, &[], &[], &[])
+}
+
 /// [`restored_panel_messages`] 的唯一实现：另返回「input 下标 → 该 user 项在面板里的行下标」
 /// 的映射（change withdraw-restored-user-message-nov27 用它重建恢复件的撤回目标）。
 /// 只有真正产出面板行的 user 项进映射——没有行的项不能当目标（撤回会取空截断点）。
@@ -2592,6 +2627,8 @@ fn restored_panel_messages_with_users(
                     web_input,
                     status: status.map(str::to_string),
                     decision,
+                    review: None,
+                    user_authored: false,
                     ts: at,
                 });
                 row_input.push(index);
@@ -2620,6 +2657,8 @@ fn restored_panel_messages_with_users(
                             web_input: None,
                             status: None,
                             decision: None,
+                            review: None,
+                            user_authored: turn::is_interactive_user_item(item),
                             ts: at,
                         });
                         row_input.push(index);
@@ -2667,6 +2706,8 @@ fn restored_panel_messages_with_users(
                             web_input: None,
                             status,
                             decision: None,
+                            review: None,
+                            user_authored: false,
                             ts: at,
                         });
                         row_input.push(index);
@@ -2885,6 +2926,133 @@ pub fn harness_path_denied(
 ) -> Result<bool, CommandError> {
     let scope = vault_scope(&vault)?;
     Ok(crate::policy::rel_denied(&scope.root, &path))
+}
+
+/// 当前 vault 的沙箱状态（change add-cli-run-sandbox-dec12 design §2a / §3）：面板据此在级别为 `off` 时
+/// 常驻「沙箱已关闭」提示、给被授权 vault 的策略非法告警。判定与 `cli_run` 共用 [`sandbox_spec::prepare`]
+/// （同一个装配函数，前端不自己判）。形状：`{ level: "permissive" | "off" | "invalid" | "unavailable",
+/// warnings: [{ kind: "granted_vault_invalid", vault: <名称>, path, reason }] }`；`invalid` = 当前 vault
+/// 的策略文件非法（发起回合本来就会被拒），`unavailable` = 沙箱建不起来（`cli_run` 会报错）。
+///
+/// **线程语义**：`async fn` + `spawn_blocking`——装配要读策略文件与注册表，带通配 deny 时还会枚举 vault，
+/// 不能占主线程（面板每次发送 / 回合收尾 / 输入框获焦都会重取）。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harness_sandbox_state(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+) -> Result<serde_json::Value, CommandError> {
+    let scope = vault_scope(&vault)?;
+    // 闭包 panic / 运行时 join 失败：按「状态未知」回（面板不显示任何提示，真正的拦截在后端 `cli_run`）。
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || sandbox_state_value(&scope.root))
+            .await
+            .unwrap_or_else(|_| serde_json::json!({ "level": "unavailable", "warnings": [] })),
+    )
+}
+
+fn sandbox_state_value(root: &std::path::Path) -> serde_json::Value {
+    let mut value = sandbox_state_core(root);
+    // 审批档位与沙箱级别同属输入框旁的一个控件（change replace-permission-modes-with-review-tiers-dec12）：
+    // `tier` 取当前 vault 策略文件的生效值（缺省 `review`）；策略文件非法时为 null（`level` 同时是 `invalid`）。
+    value["tier"] = match crate::policy::Policy::load(root) {
+        Ok(policy) => serde_json::json!(policy.tier().as_str()),
+        Err(_) => serde_json::Value::Null,
+    };
+    value
+}
+
+fn sandbox_state_core(root: &std::path::Path) -> serde_json::Value {
+    use sandbox_spec::{PrepareError, SandboxWarning};
+    match sandbox_spec::prepare(root) {
+        Ok(plan) => {
+            let level = match plan.spec.level {
+                sandbox::SandboxLevel::Off => "off",
+                sandbox::SandboxLevel::Permissive => "permissive",
+                sandbox::SandboxLevel::Strict => "strict",
+            };
+            let warnings: Vec<serde_json::Value> = plan
+                .warnings
+                .iter()
+                .map(|warning| match warning {
+                    SandboxWarning::GrantedVaultInvalid { vault, reason } => serde_json::json!({
+                        "kind": "granted_vault_invalid",
+                        "vault": vault.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| vault.display().to_string()),
+                        "path": vault.display().to_string(),
+                        "reason": reason,
+                    }),
+                })
+                .collect();
+            serde_json::json!({ "level": level, "warnings": warnings })
+        }
+        Err(PrepareError::PolicyInvalid(_)) => {
+            serde_json::json!({ "level": "invalid", "warnings": [] })
+        }
+        Err(PrepareError::Unavailable(_)) => {
+            serde_json::json!({ "level": "unavailable", "warnings": [] })
+        }
+    }
+}
+
+/// 把用户在输入框旁控件上的切换写进当前 vault 的策略文件（用户本人的动作，**不出批准卡**；文件不存在时新建）。
+/// 策略文件非法时拒绝（不覆盖人手写坏的内容）。写入走 `policy::write_atomic`（进程内锁 + 写前复读 + 原子替换）。
+fn write_user_policy_setting(
+    root: &std::path::Path,
+    tier: Option<crate::policy::Tier>,
+    sandbox: Option<crate::policy::SandboxMode>,
+) -> Result<(), CommandError> {
+    if let Err(error) = crate::policy::Policy::load(root) {
+        return Err(CommandError::new(
+            "policy_invalid",
+            format!("权限策略文件不可用（{error}），未写入；请先修正该文件"),
+        )
+        .param("file", crate::policy::POLICY_REL)
+        .param("reason", error.message));
+    }
+    crate::policy::write_user_setting(root, tier, sandbox).map_err(|error| match error {
+        crate::policy::WriteError::ChangedConcurrently => CommandError::new(
+            "policy_changed_concurrently",
+            "权限策略文件刚被改动，本次切换未写入；请重试",
+        ),
+        crate::policy::WriteError::Failed(message) => CommandError::new(
+            "policy_write_failed",
+            format!("写入权限策略文件失败：{message}"),
+        )
+        .param("reason", message),
+    })
+}
+
+/// 切换当前 vault 的审批档位（`review` / `ask` / `full`）。对下一次判定生效。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_set_tier(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+    tier: String,
+) -> Result<(), CommandError> {
+    let scope = vault_scope(&vault)?;
+    let tier = crate::policy::Tier::parse(&tier).ok_or_else(|| {
+        CommandError::new(
+            "harness_tier_invalid",
+            format!("审批档位 {tier} 非法（可选：review / ask / full）"),
+        )
+        .param("tier", tier.clone())
+    })?;
+    write_user_policy_setting(&scope.root, Some(tier), None)
+}
+
+/// 切换当前 vault 的沙箱级别（`strict` / `permissive` / `off`）。这是**用户**的入口：`off` 只能经这里或手改策略文件
+///（`permissions_update` 的 `set_sandbox` 拒绝 `off`）；确认框由前端负责。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_set_sandbox(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+    sandbox: String,
+) -> Result<(), CommandError> {
+    let scope = vault_scope(&vault)?;
+    let mode = crate::policy::SandboxMode::parse(&sandbox).ok_or_else(|| {
+        CommandError::new(
+            "harness_sandbox_invalid",
+            format!("沙箱级别 {sandbox} 非法（可选：strict / permissive / off）"),
+        )
+        .param("sandbox", sandbox.clone())
+    })?;
+    write_user_policy_setting(&scope.root, None, Some(mode))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -3640,15 +3808,10 @@ pub async fn harness_read_image(
         })?
 }
 
-/// 批准 / 拒绝一个挂起的批准请求。`reason` 为拒绝原因（可选），随工具结果回送模型；
-/// `remember` = 「采纳且本会话不再问」（可选，缺省 false）——true 且采纳时把该调用的会话
-/// 记忆键写入会话内批准缓存（design §6）；`persist_rule` = 「以后都允许 `<规则>`」（可选，
-/// 缺省 false）——true 且采纳时把规则写回 `[harness].permissions.allow`（全局）。
+/// 批准 / 拒绝一个挂起的批准请求。`reason` 为拒绝原因（可选），随工具结果回送模型。
 ///
-/// 持久规则是**单一写者**（change harness-permission-rules-oct23 Q5 裁决）：规则文本由后端
-/// 从待决请求的 argv / 主体串现算，MUST NOT 采信前端传入的文本。写回在 resolve **之前**：
-/// 写失败直接返回错误、批准保持待决，MUST NOT 出现「调用执行了、规则没写」或「规则写了、
-/// 调用没批准」的半态。
+/// 人对越界动作的批准**只对那一次调用有效**（ADR 0011 第 5 节）：没有「本会话不再问」，也没有「以后都允许」——
+/// 前端旧版随请求带来的 `remember` / `persist_rule` 参数不再被读取（tauri 会忽略多余的入参）。
 #[tauri::command(rename_all = "snake_case")]
 pub fn harness_approve(
     vault: tauri::State<'_, crate::commands::VaultState>,
@@ -3656,66 +3819,11 @@ pub fn harness_approve(
     request_id: String,
     approved: bool,
     reason: Option<String>,
-    remember: Option<bool>,
-    persist_rule: Option<bool>,
 ) -> Result<(), CommandError> {
     let scope = vault_scope(&vault)?;
-    let persist = approved && persist_rule == Some(true);
-    if persist {
-        let rule = runtime.with_session(&scope, |session| {
-            let Some(pending) = session.pending_request(&request_id) else {
-                return Err(CommandError::new(
-                    "approval_not_found",
-                    format!("批准请求 {request_id} 不存在或已被处理"),
-                ));
-            };
-            permissions::permission_prefix(&pending.tool, pending.argv.as_deref(), &pending.subject)
-                .and_then(|actions| actions.rule)
-                .ok_or_else(|| {
-                    CommandError::new(
-                        "permission_rule_unavailable",
-                        "该批准卡没有可持久化的权限规则",
-                    )
-                })
-        })??;
-        let path = config::config_dir()?.join("config.json");
-        // 写失败 ⇒ 提前返回，批准保持待决（用户可重试或普通采纳）。
-        config::append_permission_rule_to(&path, &rule)?;
-        // 写成功即把**本轮生效规则**从配置文件重播（design §4）：同一轮的下一条同类调用
-        // 因此直接命中新规则，不必等到下一轮。重读失败只影响即时性——规则已落盘，下一轮
-        // 播种时照样生效，因此不把本次批准判成失败（不制造「规则写了、调用没批准」的半态）。
-        if let Ok(snapshot) = config::load() {
-            runtime.seed_permissions(&snapshot.config.harness.permissions);
-        }
-    }
     runtime.with_session(&scope, |s| {
-        s.resolve_approval(
-            &request_id,
-            approved,
-            reason,
-            remember.unwrap_or(false),
-            persist,
-        )
+        s.resolve_approval(&request_id, approved, reason)
     })?
-}
-
-/// 删除一条已记住的持久权限规则（权限浮层的删除钮，change
-/// harness-permission-rules-oct23 A1）：写回 `[harness].permissions.allow` 并返回是否删掉了。
-/// 幂等——规则不存在时安静成功（`false`）。删除在**下一次权限判定**生效：写回成功后从配置文件
-/// 重播本轮生效规则（design §4），同一轮里随后发生的判定就不再命中该规则。
-#[tauri::command(rename_all = "snake_case")]
-pub fn harness_permission_rule_remove(
-    runtime: tauri::State<'_, Runtime>,
-    rule: String,
-) -> Result<bool, CommandError> {
-    let path = config::config_dir()?.join("config.json");
-    let removed = config::remove_permission_rule_to(&path, &rule)?;
-    if removed {
-        if let Ok(snapshot) = config::load() {
-            runtime.seed_permissions(&snapshot.config.harness.permissions);
-        }
-    }
-    Ok(removed)
 }
 
 /// 停止当前在途轮次（M348，发送钮停止态点击；design §5：中断 = 「不再继续」，非回滚）。
@@ -3877,6 +3985,8 @@ pub fn harness_withdraw(
 
 #[cfg(test)]
 mod lazy_restore_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod sandbox_escape_tests;
 #[cfg(test)]
 mod steer_tests;
 #[cfg(test)]
@@ -4432,6 +4542,50 @@ mod tests {
     }
 
     /// M413：decision 回填——工具行经批准闸的 approved / rejected 终态从 JSONL approval
+    /// 审查结论随恢复回到工具卡：按 call_id 精确配对；`error`（没有结论）与无配对的行不推断；被拒类错误码的行状态是 denied。
+    #[test]
+    fn restored_tool_rows_get_review_notes_by_call_id_and_denied_status_for_review_codes() {
+        let call = |id: &str, name: &str| serde_json::json!({"type": "function_call", "call_id": id, "name": name, "arguments": "{}"});
+        let output = |id: &str, body: serde_json::Value| serde_json::json!({"type": "function_call_output", "call_id": id, "output": body.to_string()});
+        let restored = vec![
+            call("c1", "vault_delete"),
+            call("c2", "vault_delete"),
+            call("c3", "vault_delete"),
+            output("c1", serde_json::json!({"ok": true})),
+            output(
+                "c2",
+                serde_json::json!({"ok": false, "code": "review_denied", "message": "审查未通过"}),
+            ),
+            output(
+                "c3",
+                serde_json::json!({"ok": false, "code": "review_unavailable", "message": "x"}),
+            ),
+        ];
+        let (mut messages, _, row_input) =
+            restored_panel_messages_with_users(&restored, &[], &[], &[]);
+        let records = vec![
+            serde_json::json!({"kind": "review", "call_id": "c1", "decision": "allow", "rationale": "用户要求。"}),
+            serde_json::json!({"kind": "review", "call_id": "c2", "decision": "deny", "rationale": "没授权。"}),
+            serde_json::json!({"kind": "review", "call_id": "c3", "decision": "error", "code": "harness_review_failed"}),
+        ];
+        apply_review_sidecars(&mut messages, &row_input, &restored, &records);
+        assert_eq!(
+            messages[0]
+                .review
+                .as_ref()
+                .map(|r| (r.decision.as_str(), r.rationale.as_str())),
+            Some(("allow", "用户要求。"))
+        );
+        assert_eq!(
+            messages[1].review.as_ref().map(|r| r.decision.as_str()),
+            Some("deny")
+        );
+        assert!(messages[2].review.is_none(), "error 没有结论");
+        assert_eq!(messages[0].status.as_deref(), Some("done"));
+        assert_eq!(messages[1].status.as_deref(), Some("denied"));
+        assert_eq!(messages[2].status.as_deref(), Some("denied"));
+    }
+
     /// sidecar 按工具名次序回填（「已采纳」可见性随恢复保留）；免闸工具行（allow 路径，
     /// 无 sidecar）与 sidecar 耗尽的行缺席，不推断。已知错配面（同工具闸内/闸外混合调用
     /// 次序对不齐）见 `restored_panel_messages` 的 doc comment 与 backlog，本条不覆盖。

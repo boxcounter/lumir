@@ -89,8 +89,6 @@ async function stubHarness(page: Page): Promise<void> {
         result.config.harness = {
           provider: "kimi",
           providers: (window as unknown as Record<string, any>).__VISUAL_PROVIDERS,
-          permissions: { allow: [], deny: [] },
-          permission_mode: "vault_write",
           loop_max: 8,
           warn_ctx_pct: 85,
           auto_compact: false,

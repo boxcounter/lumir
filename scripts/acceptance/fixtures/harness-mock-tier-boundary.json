@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "TIER-A 审查档：删除 notes/a.md。",
+      "tool_calls": [
+        {
+          "id": "call_tier_a",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/a.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "TIER-A 完成。"
+    },
+    {
+      "text": "TIER-B 问我档：删除 notes/b.md。",
+      "tool_calls": [
+        {
+          "id": "call_tier_b",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/b.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "TIER-B 完成。"
+    },
+    {
+      "text": "TIER-C 放开档：删除 notes/c.md。",
+      "tool_calls": [
+        {
+          "id": "call_tier_c",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/c.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "TIER-C 完成。"
+    },
+    {
+      "text": "TIER-D 审查 + 宽松：写到沙箱外、再推送。",
+      "tool_calls": [
+        {
+          "id": "call_tier_d_cp",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p $outside/tier-out-$runTag && cp notes/out.csv $outside/tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到沙箱外的合成目录（宽松级别不限写）\"}"
+        },
+        {
+          "id": "call_tier_d_push",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"git push origin main\"],\"purpose\":\"合成：推送（必审规则命中，交审查模型）\"}"
+        }
+      ]
+    },
+    {
+      "text": "TIER-D 完成。"
+    },
+    {
+      "text": "TIER-E 严格对照：同一条导出命令，目标目录已存在。",
+      "tool_calls": [
+        {
+          "id": "call_tier_e_cp",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"cp notes/out.csv $outside/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
+        }
+      ]
+    },
+    {
+      "text": "TIER-E 完成。"
+    }
+  ],
+  "reviews": [
+    {
+      "text": "{\"decision\":\"allow\",\"rationale\":\"用户明确要求删除这份合成笔记。\"}"
+    },
+    {
+      "text": "{\"decision\":\"deny\",\"rationale\":\"用户没有要求推送，这是越界动作。\"}"
+    }
+  ]
+}

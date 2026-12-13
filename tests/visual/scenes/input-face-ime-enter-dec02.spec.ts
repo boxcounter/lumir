@@ -489,7 +489,7 @@ function settingsSnapshot(origins: string[] = []): Json {
       approval: { kind: "absent" },
       backend: { kind: "absent" },
       tavily_key: { state: "unset" },
-      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+      effective: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid", origin_deny: [] },
       invalid: null,
       provider: { provider: "kimi", provider_id: "kimi-work", status: "ready" },
       origins,

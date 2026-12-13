@@ -220,220 +220,6 @@ capability。
 - **AND** `harness.web_access.enabled` 缺省为 true 时交互主会话默认注册；显式 false 时三条路径都不含
   这两件工具，幻觉调用回送 `tool_unknown`，不解析 provider 且不产生网络请求
 
-### Requirement: 权限机制
-
-系统 SHALL 实现两层权限规则：allow / deny（不存在 `ask` 规则表——需要「必须问」的语义由危险黑名单与模式默认分层承担），判定顺序 deny > allow > 默认分层。规则语法 SHALL 支持 tool 级与 tool+模式级（如 `cli(tavily *)` 的命令前缀匹配）；匹配语义 SHALL 为：模式以 `*` 结尾时按**主体串前缀**匹配，星号前是空格时（生成规则的标准形态，如 `cli(git push *)`）另 SHALL 命中「去掉该尾随空格后逐字相等」的主体串——无参数的 `git push` 与带参数的 `git push origin main` 同样命中，词边界 MUST NOT 因此放宽（`git pushx` 不命中）。allow 规则 SHALL 既可手写于配置，也可由批准卡沉淀（生成、去重与作用域口径见「权限规则的持久化与治理」），并 SHALL 在权限浮层中逐条可见、可删。权限规则之外，系统 SHALL 提供**三档权限模式**作为默认分层的档位：`read_only` / `vault_write`（默认）/ `full_access`，逐档语义如下——读类工具（`vault_read` / `vault_search` / `vault_list` / `skill_load` / `cron_task_list`）三档均直接放行；`vault_patch` / `vault_create` / `vault_move` 在 `read_only` 档 SHALL 逐个问（Always Ask，2026-10-09 Alex 裁决：该档语义为「读自动放行、一切写逐个问」，模式层 MUST NOT 直接拒绝），在 `vault_write` 与 `full_access` 档 SHALL 自动放行；`vault_delete` 在 `read_only` 与 `vault_write` 档 SHALL 逐个问（Vault Write 档的分界以 Alex 裁决点 1 为口径），在 `full_access` 档 SHALL 自动放行；`cli_run` 只读白名单命令三档均直接放行；`cli_run` 写命令在 `read_only` 与 `vault_write` 档 SHALL 逐个问，在 `full_access` 档 SHALL 自动放行（写目标在 vault 内者除外，见「cli_run 命令分类与 vault 写重定向」）；`cron_task_create` / `cron_task_remove` 在 `read_only` 与 `vault_write` 档 SHALL 逐个问、在 `full_access` 档 SHALL 自动放行（定时任务是持续性开销，批准的一刻是用户唯一能看见「它以后会自己跑」的时机）；危险黑名单命令（rm / shutdown·reboot·halt·poweroff / mkfs 系 / dd / git reset --hard / git clean / shell 包装器类，首版清单；shell 包装器中「受限解包」成立的只读形态除外，口径见「cli_run 命令分类与 vault 写重定向」）**任何档都 SHALL 逐个问**，MUST NOT 自动放行。模式层 SHALL 只在「直接放行」与「逐个问」之间切换，SHALL NOT 产出「拒绝」——拒绝只来自用户 deny 规则。
-
-`web_search` / `web_fetch` SHALL 属于独立的 `web_read` 权限类，MUST NOT 加入上述读类工具白名单。
-`harness.web_access.approval` 缺省为 `allow_all`，两件工具在 `read_only` / `vault_write` /
-`full_access` 三档均 SHALL 默认直接执行；只有用户显式改为 `ask` 才进入批准闸。Web 判定顺序为
-deny > 既有硬层 > `web_access.approval`，deny 永远优先；Web 不使用 allow 规则或会话缓存派生授权。
-任何 approval 值都 MUST NOT 跳过执行期的 URL、DNS、重定向、内容类型、预算或密钥检查。
-`web_read` 是权限分类，MUST NOT 被实现成第三件工具或第四档权限模式。
-
-判定总序 SHALL 为：deny 规则 > 策略工具 > vault 内写重定向 > 危险黑名单 > allow 规则 > 模式默认分层——前五层模式无关，allow 规则 SHALL 在任何档生效（含 `read_only` 档；策略工具除外，见下），模式只替换最底层默认分层。策略工具 `permissions_update`（契约见「策略变更工具」）SHALL 位于用户 deny 规则之后、与危险黑名单同属 allow 规则与会话内批准缓存都放不过的「绝对层」：任何档都 SHALL 逐个问，allow 规则与「采纳且本会话不再问」MUST NOT 放行它，其批准卡 MUST NOT 提供这两类沉淀动作；用户 deny 规则命中时 SHALL 直接拒绝。deny 命中 SHALL 直接拒绝并回送模型：拒绝对话 MUST NOT 进入批准闸（不产批准卡、不等待用户决定），且回送的错误 SHALL 带上**命中的规则原文**（如「命中 deny 规则 cli(npm run deploy*)」），使「是哪条规则拦的」不必回配置文件核对；规则原文拼入后若超出工具行摘要的展示长度上限，SHALL 退回不带规则原文的既有文案，MUST NOT 呈现被截断的规则名。ask 档 SHALL 以批准闸呈现：执行前挂起循环，面板显示待批准项（写文档显示 diff 预览，CLI 显示完整命令），Alex 采纳后才执行，拒绝（及可选原因）回送模型；未决批准项 MUST NOT 自动超时通过。`cron_task_create` / `cron_task_remove` 的批准卡 SHALL 呈现该次动作的任务要素——`create`：`at`、`days`、`delivery`、`session`、目标 vault、`prompt` 全文，以及「注册当日是否补触发」；`remove`：任务 `id` 与 `at`。会话内批准缓存（「采纳且本会话不再问」）对这两件工具的主体串 SHALL 由 `id` / `at` / `days` 组成，MUST NOT 包含 `prompt`（主体串会进缓存键与诊断，`prompt` 的私密内容只出现在批准卡与会话留存里）。
-
-#### Scenario: 默认档放行矩阵
-
-- **WHEN** 模式为默认 `vault_write`，模型先后调用 `vault_read`、`vault_patch`、`cli_run("ls", ["-la"])`、`cli_run("npm", ["install"])`
-- **THEN** `vault_read` / `vault_patch` / 白名单 `ls` 直接执行；`npm install` 挂起等待面板批准
-
-#### Scenario: 只读档逐个问 vault 写（Always Ask）
-
-- **WHEN** 模式为 `read_only`，模型调用 `vault_patch`
-- **THEN** 调用进入批准闸等待用户决定（MUST NOT 直接拒绝、MUST NOT 自动执行）；用户拒绝后调用不执行、磁盘不变
-- **AND** 同模式下模型调用 `vault_read` 则直接执行（读类自动放行）
-
-#### Scenario: 危险黑名单任何档都问
-
-- **WHEN** 模式为 `full_access`，模型调用 `cli_run("rm", ["-rf", "/tmp/x"])`
-- **THEN** 调用进入批准闸等待用户决定，MUST NOT 自动放行
-
-#### Scenario: deny 与 allow 规则跨模式优先序
-
-- **WHEN** 模式为 `read_only`，配置 allow 规则含 `cli(npm run *)`，deny 规则含 `cli(npm run deploy*)`；模型调用 `cli_run("npm", ["run", "test"])`
-- **THEN** `npm run test` 直接执行（allow 规则在只读档生效）；同模式下调 `npm run deploy` 则被 deny 规则拒绝
-
-#### Scenario: deny 规则原文随拒绝回送
-
-- **WHEN** 配置 deny 规则含 `cli(npm run deploy*)`，模型在任意档调用 `cli_run("npm", ["run", "deploy"])`
-- **THEN** 调用被拒（不进批准闸、面板不出现批准卡），回送模型的错误里出现命中的规则原文 `cli(npm run deploy*)`，工具行显示该错误摘要
-
-#### Scenario: 会话内同类不再问
-
-- **WHEN** `vault_write` 档下 Alex 对某 `cli_run` 写命令点「采纳且本会话不再问」，同一会话内模型再次以相同规范化主体串（或同一命令前缀）调用同一命令
-- **THEN** 第二次调用直接执行不进批准闸；「新会话」后同命令恢复逐个问
-
-#### Scenario: 默认分层生效
-
-- **WHEN** 模型先调用 `vault_read` 再调用 `vault_patch`（默认 `vault_write` 档，均无规则命中）
-- **THEN** `vault_read` 直接执行；`vault_patch` 直接执行（默认档写工具自动放行）
-
-#### Scenario: deny 优先
-
-- **WHEN** 一条 `cli_run` 同时匹配 allow 与 deny 规则
-- **THEN** 该调用被拒绝并把原因回送模型，不进入批准闸
-
-#### Scenario: 采纳与拒绝
-
-- **WHEN** 面板收到 ask 档批准项的预览（写文档显示 diff、CLI 显示完整命令），Alex 点击采纳（或拒绝）
-- **THEN** 采纳则执行（写工具落盘口径不变）；拒绝则副作用不发生，模型收到对应结果
-
-#### Scenario: 持久 allow 规则在任意档生效
-
-- **WHEN** Alex 经批准卡持久化 `cli(tvly search *)`（或手写于配置），随后在 `read_only` 档模型调用 `cli_run("tvly", ["search", "x"])`
-- **THEN** 调用直接执行、不进批准闸——allow 规则在任何档生效；规则原文在同一浮层的「已记住的规则」段可见
-
-#### Scenario: 前缀规则的词边界与等值匹配
-
-- **WHEN** 配置 allow 规则含 `cli(git push *)`，模型分别调用 `cli_run("git", ["push"])`、`cli_run("git", ["push", "origin", "main"])` 与 `cli_run("git", ["pushx"])`
-- **THEN** 无参数的 `git push` 与带参数的 `git push origin main` 都直接执行、不进批准闸（星号前的空格是词边界，等值形态一并命中）；`git pushx` 不命中该规则——词边界 MUST NOT 因等值容差而放宽
-
-#### Scenario: 定时任务工具的档位
-
-- **WHEN** 模式为默认 `vault_write`，模型调用 `cron_task_list` 与 `cron_task_create`
-- **THEN** `cron_task_list` 直接执行（读类，无副作用）；`cron_task_create` 进入批准闸
-- **AND** 模式为 `read_only` 时两者行为不变（`list` 直接执行、`create` 仍进闸）；模式为
-  `full_access` 时 `create` 直接执行
-
-#### Scenario: 任务批准卡呈现要素
-
-- **WHEN** `cron_task_create` 进入批准闸
-- **THEN** 卡片呈现 `at` / `days` / `delivery` / `session` / 目标 vault / `prompt` 全文与「注册当日
-  是否补触发」；`prompt` 的全文不出现在诊断日志里
-- **AND** 用户对本条点「采纳且本会话不再问」后，同一 `id` + `at` + `days` 的再次创建不再进闸，
-  改 `prompt` 但时间不变的创建同样不再进闸（主体串不含 `prompt`）
-
-#### Scenario: Web 默认 Allow 与 deny 硬边界
-
-- **WHEN** `harness.web_access.approval` 缺省为 `allow_all`，模型在三种权限模式中的任一种调用
-  `web_search` 或 `web_fetch`
-- **THEN** 调用不进入批准闸而直接执行，工具行保留 query / URL；provider、费用与 untrusted 审计
-  保留在默认关闭的「查看详情」中（呈现口径见「Web 访问策略与 origin 例外」条）；若目标命中
-  `web_fetch(origin)` deny 或其它硬边界，仍按对应错误拒绝且不产生请求
-
-#### Scenario: 策略工具任何档都问（含 allow 规则）
-
-- **WHEN** 模式为 `full_access`，配置 allow 规则含 `permissions_update`，模型调用 `permissions_update`
-- **THEN** 调用进入批准闸等待用户决定，MUST NOT 自动放行；批准卡不显示「采纳且本会话不再问」与「以后都允许」
-- **AND** 用户在配置里为 `permissions_update` 写了 deny 规则时，调用被直接拒绝、不进批准闸
-
-### Requirement: 批准闸呈现与决策后收敛
-
-批准闸的 diff 预览中，以 `+` / `-` 起首的增删行底色 MUST 覆盖该行文本的完整宽度，与卡片可视宽度
-无关：行文本超出可视宽度（容器出现横向滚动）时，底色 MUST 随文本延伸至整行末尾，MUST NOT 在可视
-宽度处截断。该不变量对任意行内容长度与任意面板宽度恒成立（渲染缺陷合同先行，条款引用输入分布而非
-具体案例）。
-
-批准项被采纳或拒绝后，卡片 MUST 收敛为一行终态记录：工具名 + 决策结果（已采纳 / 已拒绝）+ 决策的
-相对时间戳。diff / argv 预览 MUST 默认折叠，可经单一入口展开回看；待决语义副句（写类「批准后才会
-落盘」）、判定依据行、决策按钮与次级动作按钮 MUST 随决策退场，MUST NOT 以置灰形态残留在终态记录里
-（置灰按钮会被误读为「待处理 / 等待中」）。拒绝时若附了原因，原因文本 MUST 在终态记录中直接可见
-（无需展开详情）。`cli_run` 批准卡 SHALL 在命令上方显眼位置展示模型自述的 `purpose` 用途句，命令
-原文完整可见、MUST NOT 被用途句替代或截断；purpose 是阅读辅助而非安全判据，权限判定 MUST NOT
-参考 purpose。
-
-批准卡 SHALL 在待决问句下方展示一行**判定依据**，说明这次调用**为什么进闸**（人话一行，随卡片
-出现）。判定依据 SHALL 由后端判定管线产出并随批准请求事件与 `harness_state` 快照两条通道同源到达
-前端，前端 MUST NOT 自行推导层级；依据 SHALL 覆盖产批准卡的各层，并如实区分：**危险黑名单**命中
-（shell 包装器类点名包装器命令名并说明其内容不可知；其余危险命令类说明命中安全黑名单）与**模式
-默认分层**（带当时判定的档位名与该档释义），以及 **Web access 策略**（独立
-`DecisionReason::WebAccessPolicy { approval: "ask" }`，明确实际 `harness.web_access.approval=ask`）。
-Web access 依据 MUST NOT 使用 `ModeDefault`，也 MUST NOT 显示 `read_only` / `vault_write` /
-`full_access` 的档释义作为进闸原因；`allow_all` 自动放行不产依据，origin deny 沿用 `DenyRule`
-且不产批准卡。**策略工具**的卡显示独立依据 `DecisionReason::PolicyChange`（人话：修改权限策略在任何权限档位下都需要你确认），MUST NOT 使用 `ModeDefault`，也不显示档释义。判定依据 MISSING（旧后端 / 旧快照载荷）时该行 SHALL NOT 渲染，MUST NOT 以猜测或
-默认文案填充。该行 SHALL 随界面语言重取文案，MUST NOT 残留旧语言串。
-
-批准卡的次级动作 SHALL 由后端随批准请求下发（事件与快照两条通道同源），前端 MUST NOT 按判定依据
-或其它字段自行推断可见性。非 Web 工具因模式默认分层进闸的卡 SHALL 显示
-「采纳且本会话不再问（记住 `<粒度>`）」；
-可持久化规则的工具（非危险层进闸的 `cli_run`、`vault_patch` / `vault_create` / `vault_move`）另
-SHALL 显示「以后都允许 `<规则原文>`」，规则原文由后端单一真源生成、按钮逐字显示。**危险黑名单
-命中的卡与策略工具的卡 MUST NOT 显示这两枚次级动作**：这两层先于 allow 规则与会话缓存判定，这两枚按钮在那类卡上
-是死按钮（点了也不生效），显示即误导。次级动作字段缺省（旧后端 / 旧快照载荷）时两枚按钮 MUST NOT
-渲染。
-
-`harness.web_access.approval` 缺省为 `allow_all`，Web 工具 SHALL NOT 默认产生批准卡；只有显式
-`approval=ask` 时，Web 批准卡的预览载荷才 SHALL 与批准请求事件 / `harness_state` 快照同源：
-Search 显示完整 query、实际 provider id、query 发往 DeepSeek 的外发与计费说明；Fetch 显示完整 URL、
-规范化 origin、实际 provider id，以及「Lumir 先做本地 HEAD / Range GET 预检、再把 URL 发给
-DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功时预览中的 provider / provider id 为 null，
-不伪造 `"deepseek"` 为配置 id。Web 卡不生成专用持久 allow / 免问动作；origin deny 只在设置与
-权限规则中管理。批准或拒绝后，待决字段、说明与动作 SHALL 按本条统一终态折叠，只保留工具名 +
-决策结果 + 相对时间；完整 query / URL 与决策摘要 SHALL 可在展开详情中回看，不以待决按钮或置灰
-动作残留。默认 Allow 的工具行 / 结果 SHALL 与决策后同形：紧凑行 + 默认关闭的「查看详情」；
-输入、provider、费用与 untrusted 审计 SHALL 保留在该详情中，MUST NOT 以「常驻显示」为默认态。
-
-#### Scenario: diff 行高亮覆盖整行文本
-
-- **WHEN** 面板呈现含超出可视宽度的增删行的 diff 预览（任意行长度 × 任意面板宽度）
-- **THEN** 每个增删行元素的宽度 ≥ 该行文本的完整宽度，底色铺满整行、横向滚动区外无未高亮文本
-
-#### Scenario: 采纳后收敛为终态记录
-
-- **WHEN** Alex 对带 diff 预览的批准项点击采纳
-- **THEN** 卡片收敛为一行记录（工具名 + 已采纳 + 相对时间戳）；diff 默认折叠、展开后可回看；待决标题、判定依据行、决策按钮与次级动作按钮退场，界面不再出现置灰的采纳 / 拒绝钮
-
-#### Scenario: 拒绝附原因可见
-
-- **WHEN** Alex 填写拒绝原因并点击拒绝
-- **THEN** 终态记录直接显示原因文本（不依赖展开详情）；diff 默认折叠、可展开回看
-
-#### Scenario: 用途句在命令上方呈现
-
-- **WHEN** 一个带 `purpose` 的 `cli_run` 写命令进入批准闸
-- **THEN** 批准卡命令上方显眼位置显示 purpose 用途句，命令原文完整可见；purpose 不参与判定（判定结果与同命令不带 purpose 时一致）
-
-#### Scenario: 危险黑名单进闸时的判定依据
-
-- **WHEN** 模型在任意档（含 `full_access`）调用 shell 包装器命令（如 `cli_run("zsh", ["-lc", "rm -rf /tmp/x"])`，脚本不可解包）
-- **THEN** 批准卡的判定依据行说明这是 shell 包装器命令、点出包装器命令名、并说明内容不可知因而任何权限档都需逐个确认
-
-#### Scenario: 模式默认分层进闸时的判定依据
-
-- **WHEN** 默认 `vault_write` 档下模型调用库外写命令（如 `cli_run("npm", ["install"])`）进入批准闸
-- **THEN** 批准卡的判定依据行带出当时档位（`保险库写入` / `Vault Write`）与该档释义（库内写自动放行、库外命令先问），使「已是 Write 档为何还问」在卡上自洽可读
-
-#### Scenario: full_access 下 Web Ask 依据独立于权限模式
-
-- **WHEN** 权限模式为 `full_access` 且 `harness.web_access.approval=ask`，模型调用 Web 工具
-- **THEN** 判定依据为 `WebAccessPolicy{approval:"ask"}`，明确网页访问策略是 Ask，不出现
-  `ModeDefault` 或 full_access 档释义；approval=allow_all 时不产卡，origin deny 时不产卡
-
-#### Scenario: 判定依据随决策退场
-
-- **WHEN** Alex 对带判定依据行的批准项点击采纳或拒绝
-- **THEN** 终态记录里不出现判定依据行（与待决副句、决策按钮、次级动作按钮一同退场），界面零残留
-
-#### Scenario: 可持久化的卡显示两枚次级动作
-
-- **WHEN** 默认 `vault_write` 档下 `cli_run("tvly", ["search", "x"])` 进入批准闸
-- **THEN** 卡上同时显示「采纳且本会话不再问（记住 `tvly search`）」与「以后都允许 `cli(tvly search *)`」两枚次级动作；两枚文本与后端生成的粒度 / 规则逐字相同
-
-#### Scenario: 危险卡不显示次级动作
-
-- **WHEN** 任意档下 shell 包装器命令（脚本不可解包）或危险黑名单命令进入批准闸
-- **THEN** 卡上 MUST NOT 出现「采纳且本会话不再问」与「以后都允许」两枚按钮（MUST NOT 以置灰形态出现）；只保留采纳 / 拒绝
-
-#### Scenario: 可选 Ask 的 Fetch 预览与终态折叠
-
-- **WHEN** `harness.web_access.approval=ask`，`web_fetch("https://example.com/a?q=1")` 进入批准闸且
-  provider 已解析成功，随后用户采纳或拒绝
-- **THEN** 卡片显示完整 URL、origin `https://example.com`、实际 provider id，以及 Lumir 预检 +
-  DeepSeek 抓取的双路外发与计费说明；不出现 Web 专用持久 allow / 免问动作。决策后预览与按钮退场，
-  卡片折叠为工具名 + 决策结果 + 相对时间，展开详情仍可回看完整 URL 与决策摘要
-
-#### Scenario: 默认 Allow 不产生批准卡且审计仍在
-
-- **WHEN** `harness.web_access.approval` 缺省为 `allow_all`，模型连续调用 Search / Fetch
-- **THEN** 不产生逐次批准卡或 Web 专用持久 allow 动作，调用直接执行；工具行保留 query / URL，
-  provider、费用与 `trust:"untrusted"` 保留在默认关闭的「查看详情」中
-
-#### Scenario: 策略变更批准卡的依据与次级动作
-
-- **WHEN** 模型调用 `permissions_update` 进入批准闸
-- **THEN** 批准卡的判定依据行写明「修改权限策略在任何权限档位下都需要你确认」（`policy_change`，不是档位释义）；卡上只有「采纳」「拒绝」两枚按钮，没有「采纳且本会话不再问」与「以后都允许」；事件与快照两条通道的载荷都不带 `remember` / `persist_rule`
-
 ### Requirement: 上下文用量显示与触顶处理
 
 composer 控制行 SHALL 常驻显示上下文用量读数（位于模型 chip 之后、发送钮之前）：context window 已用 %（最近一次请求的 input tokens ÷ 模型上下文窗口）与 cache hit %（Responses 形态下两 provider 统一走 `usage.input_tokens_details.cached_tokens`；映射表留在 provider 预设内防字段方言）。cache hit % SHALL 以**本逻辑会话累计命中率**（`Σcached_tokens ÷ Σinput_tokens`；会话建立、「新会话」重置、自动压缩开新逻辑会话各起一段、累计随之归零；**从历史恢复 SHALL 以源会话留存的读数为基底继续累计**——恢复时由留存重算：`session_open` 读数种子 + 其后会话轮次 usage 扫描，压缩调用是内部汇总调用、不计入）作为控制行**主读数**，MUST NOT 以最近一次请求的单回合命中率作为控制行主读数。**hover 气泡 SHALL 只呈现两项读数**（M533，Alex 2026-10-16：「气泡内容太冗余了。只需要这些信息：1. 当前上下文使用量和百分比。如果 ≥85 使用率，提示下一轮对话将自动压缩。2. 会话的缓存命中率」）：①上下文用量行——百分比 + 绝对 tokens 用量（M526；上下文已用 tokens / 模型窗口上限 tokens 与百分比同句），数据不可得时 SHALL 降级（绝对值缺键回落百分比形态、窗口上限值为零时不显示上限与百分比），MUST NOT 编造读数；②会话缓存命中率行——**只呈现百分比**（M533 是对 M526 需求 2 里 cache tokens 读数的显式 supersede，写法取 Alex 原话「缓存命中率（会话）：60%」；该行的百分比口径 SHALL 是会话累计，与控制行同一份读数）。**最近一次请求的单回合命中率、成因说明（冷启动 / 大块摊薄）与缓存写入 tokens SHALL NOT 出现在气泡里**（M533 移除这三项的上屏面）——三者 SHALL 仍随 `llm_response.usage` 进会话留存（见「会话本地留存」条），只是不再有上屏面。**气泡内的 tokens 数字 SHALL 以 k / m 为单位呈现**（M532，Alex 2026-10-16：「token 的最小单位是 k，如果超过 1000k，就升级成 m。让数字更加人可读 好理解」）：≥1,000,000 → `m` 档、≥1,000 → `k` 档、不足 1,000 原值直出（不带单位）；小数 SHALL 截断到 0.1 档（MUST NOT 四舍五入）、末尾 `.0` SHALL 省略（`1k` 而非 `1.0k`）。格式化 SHALL 由单一纯函数（`formatTokenCount`，`src/harness-panel.ts`）产出——M533 起气泡里只剩上下文用量行含 tokens 数字（D463 已用/上限、D464 降级行的已用）共此一份，MUST NOT 自行拼装；数字形态 MUST NOT 改变各行的在场 / 降级判定（绝对值缺键回落百分比形态、窗口上限为零时降级两条判定与单位无关）。控制行的百分比读数（ctx% / cache%）不是 tokens 数字，不受本规则约束。**从未发过请求的会话（快照 `has_usage=false`）读数区 SHALL NOT 渲染**（六键零值是缺省不是读数，渲染即成「0% · 0%」虚报）。**读数的两条载体 SHALL 携带同一组键**（M534，事件/快照一致性不变量）：`harness:event` 的 `usage` 事件与 `harness_state` 快照的 `usage` SHALL 携带同一组读数键（由同一份 `UsageSnapshot` 的序列化产出，含绝对值键 `input_tokens` / `cached_tokens` / `cached_tokens_session` / `context_window` / `has_usage`），MUST NOT 各维护一份键清单——新增读数键时两类载体 SHALL 同改。live 会话与快照 / 恢复路径因此渲染同一形态的读数（事件缺键会让 live 气泡静默回落百分比形态，而切 vault 回来走快照路径却带绝对值——M534 现场）；前端 MUST NOT 为任一载体另行推算读数。用量超过警示阈值（默认 85%，可配）时读数 SHALL 高亮，指针悬停读数 SHALL 浮出说明气泡（向上展开、右缘对齐读数右缘）、移开即收起；越线时气泡 SHALL 追加一行警示说明、点明**下一轮对话将自动压缩**（M533 措辞改准；该行恒在含义句之后）且 MUST NOT 复述同一行的百分比——用量行已显示过它，MUST NOT 常驻显示警示句，也 SHALL NOT 另挂 ⓘ 类可点入口（2026-10-07 去感叹号改 hover 形态，读数高亮已承担警示语义）。系统 SHALL 默认自动压缩（`auto_compact = true`）：每轮响应完成后检查，越阈值即自动把会话历史压缩为摘要、开新逻辑会话并注入摘要 + 当前编辑器上下文 + 系统上下文；自动压缩 MUST NOT 静默——面板插入可见压缩标记（摘要可展开），压缩前历史 SHALL 完整留存在旧会话 JSONL 文件（封闭不再追加），压缩摘要 SHALL 随新会话 `session_open` 留存。API 返回上下文超限错误时 SHALL 自动压缩后重试该轮一次。系统 MUST NOT 静默截断会话历史。
@@ -528,8 +314,9 @@ composer 控制行 SHALL 常驻显示上下文用量读数（位于模型 chip �
 并给一条 warning，旧三档由迁移补齐，见「provider 配置迁移」条）、`api_key`、`model`、可选
 `base_url`、`models` 模型清单（元素 schema 见本文件「模型清单声明」条）、可选 `wire_api`——
 闭集合 `responses` / `chat_completions` / `anthropic_messages`，缺省随预设；可选 `prompt_cache`（闭集合 `auto` / `off`）与可选 `max_tokens`（正整数），这两键只被 `anthropic_messages` 方言消费，口径见「Anthropic Messages 方言」条；`mock` 预设为 `fixture` 路径）、
-`permissions`（`allow` / `deny` 规则表）、`permission_mode`（闭集合 `read_only` /
-`vault_write` / `full_access`，默认 `vault_write`）、`loop_max`、`warn_ctx_pct`、
+`review` 表（审查模型：`provider` / `model` 两键都可省，缺省取会话的 provider 与生效模型；解析、
+回落与告警口径同 `session_naming`，悬空 `provider` SHALL 回落当前使用项并给一条人话 warning）、
+`loop_max`、`warn_ctx_pct`、
 `auto_compact`（默认 `true`）、`session_naming` 表（会话自动命名，三键都可省：`enabled`——
 默认 `true`，关闭后不发起任何命名调用、不写标题记录；`provider`——可选 provider id，缺省
 `null` = 命名调用发往当前使用的 provider，非空但不在 `providers` 表内（或对应条目被装载期忽略）时 SHALL 回落当前使用项
@@ -538,18 +325,18 @@ composer 控制行 SHALL 常驻显示上下文用量读数（位于模型 chip �
 provider 无模型清单，`model` 只能为 `null`）、`attachment_naming` 表（与会话命名同形，另有
 `vision` 资格闸，见 change `add-semantic-image-naming`）、`subagents` 表、`web_access` 表
 （`enabled` 缺省 `true`，显式 `false` 才不注册 Web 工具；`approval` 缺省 `allow_all`，可选 `ask`；
-关闭不删除 provider、origin deny 或历史）。命名调用的 provider / 模型 / wire 方言 / `api_key` /
+`origin_deny` 为规范的 `web_fetch(origin)` 数组，缺省空；关闭不删除 provider、origin deny 或历史）。命名调用的 provider / 模型 / wire 方言 / `api_key` /
 `base_url` SHALL 同出一个 provider 条目。
 
 `web_access.enabled` 缺省为 `true`，因此两件 Web 工具默认注册；显式 false 时不注册且不解析 Web
 provider。`web_access.approval` 缺省为 `allow_all`，因此默认直接执行；`ask` 才进入批准闸。
 设置快照 / patch / revision SHALL 覆盖两键，恢复默认 = 删键；provider 增删 / 切换 MUST NOT 重置它们。
-origin deny 仍归 `permissions.deny`，MUST NOT 复制进 `web_access`。
+origin deny SHALL 存在 `web_access.origin_deny`（裁决点 1：Web 访问是全局设置），MUST NOT 复制进各 vault 的权限策略文件。
 
 只有 `web_access` 表 / 键缺失才使用上述批准默认值。整表错形状、`enabled` 非布尔、`approval`
 非字符串或未知枚举 SHALL 进入局部 Invalid 状态：安全读数为 `enabled=false, approval=ask`，并产生
 稳定 `web_access_config_invalid`。Invalid SHALL NOT 注册工具，直接调用也返回该错误且不解析 provider、
-零网络请求。该校验 MUST NOT 触发整文件回落，provider、permissions.allow / deny 与其它配置原样保留；
+零网络请求。该校验 MUST NOT 触发整文件回落，provider、其它配置与 `web_access.origin_deny` 原样保留；
 设置修复写不得顺手清空 origin deny。
 
 `providers` 表 SHALL 是动态映射：provider id 由用户定义（`mock` 为验收专用保留 id），任何满足
@@ -570,7 +357,7 @@ provider 当前使用项的解析 SHALL 按以下顺序：① `provider` 是合�
 
 单个 provider 条目的校验 SHALL 逐条进行：条目不是对象、`preset` 非法、字段类型不符时 SHALL
 只丢弃该条目并给一条点名 id 的 warning，MUST NOT 拖垮整份配置或其它条目（与
-`vault.ignore` 地图、`permissions.allow` 清单的逐项口径同族）。条目里设置面不认识的子键
+`vault.ignore` 地图的逐项口径同族）。条目里设置面不认识的子键
 SHALL 在运行期忽略；经设置面板保存时 SHALL 原样保留（见 `settings` 的「设置写通道」条）。
 未知字段 MUST NOT 被静默删除。`preset` 决定官方 Base URL、是否发送 `store:false`、超限特征串
 与缺省 wire 方言，逐预设口径见本文件「provider 条目与预设」条。
@@ -584,6 +371,15 @@ SHALL 走 `settings_apply`（见 `settings` capability 的「设置写通道」�
 MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动删除（关闭表达「不调用」，不表达
 「忘掉目标」）。
 
+旧权限键 SHALL 退役且不迁移：`config.json` 里出现 `[harness].permission_mode` 或 `[harness].permissions` 时，
+装载期 SHALL 各给一条人话 warning（例如「`harness.permission_mode` 已退役，档位改在各 vault 的权限策略里设置」），
+取值 SHALL 被忽略，MUST NOT 报错、MUST NOT 迁移进 vault 的策略文件。
+
+`[harness].review` 表 SHALL 独立于 `session_naming`：`provider` / `model` 两键都可省，缺省取会话的 provider
+与生效模型；`provider` 悬空（不在 `providers` 表内或对应条目被装载期忽略）时 SHALL 回落当前使用项并给一条
+人话 warning，`model` 不在选定 provider 的 `models` 清单内时 SHALL 回落该 provider 的生效模型并给一条人话
+warning。审查调用的独立 client、无工具、低推理档与独立超时口径见「审查模型」条。
+
 #### Scenario: 非法 provider 回落
 
 - **WHEN** 配置里 `provider` 为 `providers` 表外的值（如 `"openai"`，而表里只有 `kimi` 与
@@ -593,8 +389,9 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 
 #### Scenario: 非法 permission_mode 回落
 
-- **WHEN** 配置里 `permission_mode` 为闭集合外的值（或类型不符）
-- **THEN** 启动不失败，模式回落 `vault_write` 并产生一条人话 warning（类型不符时整文件回落）
+- **WHEN** 配置里出现已退役的 `permission_mode`（任意值，含闭集合外的值与类型不符）
+- **THEN** 启动不失败；产生一条人话 warning 说明该键已退役、值被忽略，MUST NOT 迁移进 vault 权限策略文件；
+  不因该键整文件回落
 
 #### Scenario: 非法 wire_api 回落
 
@@ -645,9 +442,9 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 
 #### Scenario: 切换写回持久化
 
-- **WHEN** 在面板权限 chip 把模式从 `vault_write` 切到 `read_only`
-- **THEN** 下一个判定按 `read_only` 执行；`config.json` 的 `[harness].permission_mode` 被写回
-  为 `read_only`，重启后保持
+- **WHEN** 在档位与沙箱控件里把档位从「审查」切到「逐个问我」
+- **THEN** 下一次判定按 `ask` 执行；当前 vault 的权限策略文件 `tier` 被写回为 `ask`，重启后保持；全局
+  `config.json` MUST NOT 出现档位键
 
 #### Scenario: 当前使用项缺省时的默认回退
 
@@ -681,7 +478,7 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 - **WHEN** `harness.web_access.enabled` 与 `.approval` 缺省，随后用户关闭 Web、改为 Ask、切 provider
   并恢复默认
 - **THEN** 缺省为 `enabled=true, approval=allow_all`，两件工具默认注册并直接执行；关闭后不注册，
-  Ask 时进批准闸；切 provider 不重置两键；恢复默认删除两键且不复制或清空 `permissions.deny`
+  Ask 时进批准闸；切 provider 不重置两键；恢复默认删除两键且不复制或清空 `web_access.origin_deny`
   中的 origin 例外
 
 #### Scenario: 显式非法 Web 配置 fail closed 且不清 deny
@@ -691,6 +488,19 @@ MUST NOT 因编辑面而改变；开关关闭时这两个键 MUST NOT 被自动�
 - **THEN** 每种都产生 `web_access_config_invalid`，安全读数为 enabled=false / ask，不注册、零网络请求；
   不得变成 enabled=true / allow_all，provider、origin deny 与其它配置保持不变；用显式合法值修复后
   才按新配置恢复
+
+#### Scenario: 旧权限键退役只告警
+
+- **WHEN** `config.json` 里仍有 `harness.permission_mode` 与 `harness.permissions`
+- **THEN** 启动不失败；两条键各产生一条人话 warning 并被忽略，值 MUST NOT 迁移进任何 vault 的策略文件；
+  当前档位与命令规则按各 vault 的策略文件（缺省 `review` / `strict`）生效
+
+#### Scenario: 审查模型目标悬空回落
+
+- **WHEN** `harness.review.provider` 指向一个已不存在的 provider id，或 `harness.review.model` 不在选定
+  provider 的 `models` 清单内
+- **THEN** 启动不失败；审查调用分别回落当前使用项与该 provider 的生效模型，并各产生一条点名的人话
+  warning；审查的判定行为不因回落改变
 
 ### Requirement: 会话边界
 
@@ -1533,7 +1343,7 @@ SHALL NOT 追加堆叠；不同文案的错误照常追加。
 
 harness 的**菜单型浮层**（模型 chip 的 provider 浮层、权限浮层、合并选择器浮层、标题栏 harness 段的会话浮层）SHALL 对辅助技术可达：浮层 MUST NOT 嵌在 `<button>` 元素内（WKWebView 将嵌套按钮当叶子、不暴露其内容）；浮层 SHALL 以 `role="menu"` 及菜单项角色（provider 项 `menuitemradio` + `aria-checked`）呈现，触发钮 SHALL 带 `aria-haspopup="menu"` 与随开合翻转的 `aria-expanded`。harness 面板的**全部可关闭层**（上列菜单型浮层，以及 Context hover 泡、effort 提示与面板本体）打开时，Escape SHALL 先收**最上层**那一层（「最上层」的判据与「什么算关闭意图」的准入见 `keymap-commands` 的「Escape 的顶层关闭语义与窗口隔离」条），无层打开时 Escape 才收面板；Escape 收层 MUST NOT 关闭窗口或退出应用。hover 泡与 effort 提示不持焦，不属于上文的 `role="menu"` 口径——本条不改变它们的既有呈现形态。effort 提示（effort 读数悬停时出现）打开时按 Escape SHALL 只收起该提示，焦点 MUST NOT 移动，面板与窗口保持。
 
-浮层因用户动作重建自身内容时（点选权限档位、切换 provider / model / effort 后按新值重绘列表），若重建前焦点在该浮层内，重建后焦点 SHALL 留在浮层内的**同一语义项**上——语义键 SHALL 为「段 + 该项 id」（provider 段取 provider id、model 段取当前 provider 的 model id、effort 段取 effort id），且 MUST 按**重建时的当前状态**取键，MUST NOT 取点击目标：写回失败回滚后的重建要落回回滚后的当前项，而不是失败的新项。焦点 MUST NOT 落到 `body` / `documentElement` 或浮层之外；该层没有可回落的对应项时 SHALL 把焦点交给触发钮。重建 MUST NOT 改变浮层的开合状态（开-闭跃迁与「自身重建不得改变可见态」的通用口径见 `docs/specs/overlay-visibility.md` 的 O6，本条补的是重建后的**焦点位置**与它关闭时的窗口隔离面）。
+浮层因用户动作重建自身内容时（点选审批档位或沙箱级别、切换 provider / model / effort 后按新值重绘列表），若重建前焦点在该浮层内，重建后焦点 SHALL 留在浮层内的**同一语义项**上——语义键 SHALL 为「段 + 该项 id」（provider 段取 provider id、model 段取当前 provider 的 model id、effort 段取 effort id），且 MUST 按**重建时的当前状态**取键，MUST NOT 取点击目标：写回失败回滚后的重建要落回回滚后的当前项，而不是失败的新项。焦点 MUST NOT 落到 `body` / `documentElement` 或浮层之外；该层没有可回落的对应项时 SHALL 把焦点交给触发钮。重建 MUST NOT 改变浮层的开合状态（开-闭跃迁与「自身重建不得改变可见态」的通用口径见 `docs/specs/overlay-visibility.md` 的 O6，本条补的是重建后的**焦点位置**与它关闭时的窗口隔离面）。
 
 #### Scenario: 浮层项读屏可达
 
@@ -1547,8 +1357,8 @@ harness 的**菜单型浮层**（模型 chip 的 provider 浮层、权限浮层�
 
 #### Scenario: 选择档位后 Escape 只收浮层
 
-- **WHEN** 打开权限浮层、点选「完全访问」（浮层保持打开并按新档重建内容），随后按 Escape
-- **THEN** 只收起浮层，焦点回到权限 chip，harness 面板与窗口仍在、Lumir 进程不退出；文档内容与 dirty 状态逐字节不变
+- **WHEN** 打开档位与沙箱浮层、点选「完全放开」（浮层保持打开并按新档重建内容），随后按 Escape
+- **THEN** 只收起浮层，焦点回到档位 chip，harness 面板与窗口仍在、Lumir 进程不退出；文档内容与 dirty 状态逐字节不变
 
 #### Scenario: 重建后焦点仍在浮层内
 
@@ -1696,105 +1506,110 @@ provider 映射到各家实际 reasoning 参数。档位 SHALL 会话内生效�
 
 ### Requirement: cli_run 命令分类与 vault 写重定向
 
-系统 SHALL 在权限判定前对每次 `cli_run` 调用做命令分类：按命令名白名单与参数形态判定为**只读**（如 `ls` / `cat` / `rg` / `git` 的只读子命令族 / 静态度量后可证明不含写与执行命令的 `sed` / `jq` 等；白名单成员的具体清单与每成员的可接受形态以本条下方「只读分类的能力断言」为准）、**危险**（rm / shutdown·reboot·halt·poweroff / mkfs 系 / dd / `git reset --hard` / `git clean` / shell 包装器类，以及白名单成员的可执行参数形态，见本条下方「只读分类的能力断言」）或**写**（其余一切，含未知命令——保守默认）。shell 包装器命令（`sh` / `bash` / `zsh` / `dash` / `fish` / `csh` / `ksh` / `cmd` / `powershell` / `pwsh` / `osascript` / `eval` / `exec` 等）SHALL 默认归为危险——内容不可知即视同潜在危险，任何档都逐个问（2026-10-23 Alex 裁决 D1 起，下述**受限解包**是唯一例外）。`sh` / `bash` / `zsh` / `dash` 的 `-c` / `-lc` / `-cl` 形态（恰好一个脚本参数、无其它参数）SHALL 做受限解包：脚本只由 `;` / `&&` / `||` / `|` 分隔的线性子命令组成、参数为字面量（单 / 双引号内不发散）、只允许 `2>/dev/null` / `>/dev/null` / `1>/dev/null` / `2>&1` 四种整 token 的无害重定向，且**每一个**子命令经本条既有分类判定为只读时，整条调用 SHALL 按只读处理；否则 MUST 维持危险。以下任一形态 MUST 解包失败并维持危险：脚本含变量 / 反引号 / `$( )` / `${ }` / `<` / `>`（白名单外）/ `&`（后台）/ `( )` / `{ }` / here-doc / 换行 / 反斜杠转义；子命令数超过 16、脚本超过 4096 字节；包装器嵌套超过 2 层；`bash script.sh`（脚本文件）形态、多重 flag 形态、裸包装器。解包失败时 MUST NOT 降为「写」——落点只有「只读」与「危险」两种，否则 `full_access` 会静默放行包装脚本；子命令分类 MUST 复用本条的分类判定，MUST NOT 引入第二套分类语义。解包形态下，下述 shell 元字符保守归写规则 MUST NOT 先行适用（由逐子命令判定取代）；非解包形态下该规则不变。任一参数含 shell 元字符（`|` `;` `&&` `||` `>` `>>` `<` 等）的调用 SHALL 保守归为写。三者均 MUST NOT 按命令名白名单放行。
+系统 SHALL 在权限判定前对每次 `cli_run` 调用做命令分类：按命令名白名单与参数形态判定为**只读**（如 `ls` / `cat` / `rg` / `git` 的只读子命令族 / 静态度量后可证明不含写与执行命令的 `sed` / `jq` 等；白名单成员的具体清单与每成员的可接受形态以本条下方「只读分类的能力断言」为准）、**危险**（静态不可证明只读：rm / shutdown·reboot·halt·poweroff / mkfs 系 / dd / `git reset --hard` / `git clean` / shell 包装器类，以及白名单成员的可执行参数形态，见本条下方「只读分类的能力断言」）或**写**（其余一切，含未知命令——保守默认）。本分类 SHALL 只服务两件事：**vault 内写重定向**（只对「写」成立，见本条末段）与**必审命令规则**的匹配口径；它 MUST NOT 再作为放行依据——三类调用都在沙箱内执行（沙箱级别为 `off` 时按「沙箱级别与关闭出口」处理），是否进入批准闸由「权限判定流程」的第 1 层（`forbid`）与第 6 层（命中必审规则 / 越界动作）决定。shell 包装器命令（`sh` / `bash` / `zsh` / `dash` / `fish` / `csh` / `ksh` / `cmd` / `powershell` / `pwsh` / `osascript` / `eval` / `exec` 等）SHALL 默认归为危险——内容不可静态判定，既不按只读、也不按写处理（不触发 vault 内写重定向）；其脚本内命令的必审匹配按「必审命令规则」条的分段口径执行，MUST NOT 由本条另定一套（2026-10-23 Alex 裁决 D1 的「受限解包是唯一例外」口径保留为下述分类用途）。`sh` / `bash` / `zsh` / `dash` 的 `-c` / `-lc` / `-cl` 形态（恰好一个脚本参数、无其它参数）SHALL 做受限解包：脚本只由 `;` / `&&` / `||` / `|` 分隔的线性子命令组成、参数为字面量（单 / 双引号内不发散）、只允许 `2>/dev/null` / `>/dev/null` / `1>/dev/null` / `2>&1` 四种整 token 的无害重定向，且**每一个**子命令经本条既有分类判定为只读时，整条调用 SHALL 按只读处理；否则 MUST 维持危险。以下任一形态 MUST 解包失败并维持危险：脚本含变量 / 反引号 / `$( )` / `${ }` / `<` / `>`（白名单外）/ `&`（后台）/ `( )` / `{ }` / here-doc / 换行 / 反斜杠转义；子命令数超过 16、脚本超过 4096 字节；包装器嵌套超过 2 层；`bash script.sh`（脚本文件）形态、多重 flag 形态、裸包装器。解包失败时 MUST NOT 降为「写」——否则其不可静态解析的写目标会被 vault 内写重定向误判为可重定向目标；子命令分类 MUST 复用本条的分类判定，MUST NOT 引入第二套分类语义。解包形态下，下述 shell 元字符保守归写规则 MUST NOT 先行适用（由逐子命令判定取代）；非解包形态下该规则不变。任一参数含 shell 元字符（`|` `;` `&&` `||` `>` `>>` `<` 等）的调用 SHALL 保守归为写。三类调用均 MUST NOT 按命令名白名单自动放行。
 
-**只读分类的能力断言**：一次 `cli_run` 调用被判为只读，SHALL 意味着按该调用的 argv 与其执行环境，这次调用不写文件、也不执行外部程序（不由该命令自行启动任何程序）。这是一条对任意 argv 成立的能力断言，MUST NOT 以「该命令的常见用法是只读」为放行依据；形态判定不明确时 SHALL 归为写，MUST NOT 归为只读。判据的输入 SHALL 是 argv 与执行环境中可由 argv 静态判定的部分；运行环境中既存的、由用户或外部进程写入的配置文件不在此列——`git` 的仓库配置面按本条下方 git 一段处理。白名单成员出现写文件形态时 SHALL 归为写：`base64` 的 `-o` / `--output`，`xxd` 的第二个位置参数（输出文件；`-r` 与普通 dump 形态相同），`file` 的 `-C` / `--compile`，`tree` 的 `-o` / `-R`，`less` 的 `-o` / `-O` / `--log-file`，`find` 的 `-fprint` / `-fprint0` / `-fprintf` / `-fls`，`sed` 脚本的 `w` / `W` 命令与 `s///w` 标志。白名单成员出现执行外部程序的形态时 SHALL 归为危险：`rg` 的 `--pre` / `--pre-glob` / `--hostname-bin` 与 `-z` / `--search-zip`（解压搜索调起外部解压程序；短旗标簇里的 `-z` 同等命中，`-ez` 这类粘连值形态除外），`sed` 脚本的 `e` 命令与 `s///e` 标志——危险层任何权限档都逐个问，MUST NOT 被 allow 规则或会话缓存解锁。`sed` 的脚本源（`-e` / `--expression=` / 无 `-e`·`-f` 时的第一个非 flag 参数）SHALL 经静态扫描判定；`-f` / `--file` 形态（脚本体在分类时不可见）与无法完整解析的脚本 SHALL 归为写。`sed` 的就地写判定 SHALL 按短旗标簇展开（`-i` 与 `-ni` 一类捆绑形态同等命中）。
+**只读分类的能力断言**：一次 `cli_run` 调用被判为只读，SHALL 意味着按该调用的 argv 与其执行环境，这次调用不写文件、也不执行外部程序（不由该命令自行启动任何程序）。这是一条对任意 argv 成立的能力断言，MUST NOT 以「该命令的常见用法是只读」为放行依据；形态判定不明确时 SHALL 归为写，MUST NOT 归为只读。判据的输入 SHALL 是 argv 与执行环境中可由 argv 静态判定的部分；运行环境中既存的、由用户或外部进程写入的配置文件不在此列——`git` 的仓库配置面按本条下方 git 一段处理。白名单成员出现写文件形态时 SHALL 归为写：`base64` 的 `-o` / `--output`，`xxd` 的第二个位置参数（输出文件；`-r` 与普通 dump 形态相同），`file` 的 `-C` / `--compile`，`tree` 的 `-o` / `-R`，`less` 的 `-o` / `-O` / `--log-file`，`find` 的 `-fprint` / `-fprint0` / `-fprintf` / `-fls`，`sed` 脚本的 `w` / `W` 命令与 `s///w` 标志。白名单成员出现执行外部程序的形态时 SHALL 归为危险：`rg` 的 `--pre` / `--pre-glob` / `--hostname-bin` 与 `-z` / `--search-zip`（解压搜索调起外部解压程序；短旗标簇里的 `-z` 同等命中，`-ez` 这类粘连值形态除外），`sed` 脚本的 `e` 命令与 `s///e` 标志——这类形态 MUST NOT 被归为「写」而触发 vault 内写重定向；是否进闸由「权限判定流程」与必审命令规则决定。`sed` 的脚本源（`-e` / `--expression=` / 无 `-e`·`-f` 时的第一个非 flag 参数）SHALL 经静态扫描判定；`-f` / `--file` 形态（脚本体在分类时不可见）与无法完整解析的脚本 SHALL 归为写。`sed` 的就地写判定 SHALL 按短旗标簇展开（`-i` 与 `-ni` 一类捆绑形态同等命中）。
 
-`git` 的只读子命令族 SHALL 包含 `status` / `diff` / `log` / `show` / `blame` / `rev-parse` / `ls-files` / `describe` / `shortlog` / `stash list` / `branch` 与 `tag` 的纯列表形态 / `remote -v`；这些子命令 SHALL 在三档权限模式下直接放行（2026-10-24 Alex 裁决：拆档会让只读档名存实亡；安全论证与残余风险见 design §2.4 / §8）。其余子命令（`add` / `commit` / `push` / `checkout` / …）SHALL 归为写。本分类不自行消除仓库配置驱动的执行面（`core.fsmonitor` / `diff.external` / textconv 等）：其默认档免闸写入口由隐藏路径写入面的独立处置关闭（`vault_patch` / `vault_move` / `vault_delete` 对隐藏路径拒绝，见 `vault-patch-hidden-deny-oct24` change）；打开不可信仓库为 vault 时的残余风险如实登记，不由本条分类兜。`git` 的全局 flag SHALL 走白名单（`-P` / `--no-pager` / `--no-optional-locks` / `--no-replace-objects`）；表外全局 flag（含 `-c` / `--config-env` / `--exec-path` / `--git-dir` / `--work-tree` / `-C`）SHALL 归为写——argv 明示的配置注入与外部仓库指向不在「vault 自身仓库配置可信」的前提内。只读子命令出现 `--output` / `--output=<file>` 形态时 SHALL 归为写（`log` / `show` / `shortlog` 写文件；`diff` / `blame` 创建或截断目标文件，实测可把既有文件截为 0 字节）；写目标在 vault 内时仍按 vault 内写重定向条款处理。`git --version` 不受本节限制，仍为只读。
+`git` 的只读子命令族 SHALL 包含 `status` / `diff` / `log` / `show` / `blame` / `rev-parse` / `ls-files` / `describe` / `shortlog` / `stash list` / `branch` 与 `tag` 的纯列表形态 / `remote -v`；这些子命令 SHALL 归为只读（2026-10-24 Alex 裁决的「git 只读子命令族保持只读、不拆档」口径不变；安全论证与残余风险见 design §2.4 / §8）。其余子命令（`add` / `commit` / `push` / `checkout` / …）SHALL 归为写。本分类不自行消除仓库配置驱动的执行面（`core.fsmonitor` / `diff.external` / textconv 等）：其免闸写入口由隐藏路径写入面的独立处置关闭（`vault_patch` / `vault_move` / `vault_delete` 对隐藏路径拒绝，见 `vault-patch-hidden-deny-oct24` change）；打开不可信仓库为 vault 时的残余风险如实登记，不由本条分类兜。`git` 的全局 flag SHALL 走白名单（`-P` / `--no-pager` / `--no-optional-locks` / `--no-replace-objects`）；表外全局 flag（含 `-c` / `--config-env` / `--exec-path` / `--git-dir` / `--work-tree` / `-C`）SHALL 归为写——argv 明示的配置注入与外部仓库指向不在「vault 自身仓库配置可信」的前提内。只读子命令出现 `--output` / `--output=<file>` 形态时 SHALL 归为写（`log` / `show` / `shortlog` 写文件；`diff` / `blame` 创建或截断目标文件，实测可把既有文件截为 0 字节）；写目标在 vault 内时仍按 vault 内写重定向条款处理。`git --version` 不受本节限制，仍为只读。
 
-间接调用包装器（`sudo` / `xargs` / `find` 的 `-exec` / `-execdir` / `-ok` / `-okdir`，2026-10-10 Alex 裁决「堵」）SHALL 递归提取被包装命令、以其分类为本条调用的分类：`sudo rm` 视同 `rm`（危险），`sudo ls` 视同 `ls`（只读，不得误伤）。被包装命令取不出确定形态（裸 `sudo` / `xargs` 无命令 / `-exec` 子句不完整）SHALL 保守归为危险——任何档都逐个问。递归 MUST NOT 展开到包装器名单之外（不做通用 shell 语义解析），且 MUST 先于 shell 元字符保守规则判定（`sudo bash -c "a;b"` 按被包装命令判，不因外层参数带元字符落「写」被 `full_access` 放行）。
+间接调用包装器（`sudo` / `xargs` / `find` 的 `-exec` / `-execdir` / `-ok` / `-okdir`，2026-10-10 Alex 裁决「堵」）SHALL 递归提取被包装命令、以其分类为本条调用的分类：`sudo rm` 视同 `rm`（危险），`sudo ls` 视同 `ls`（只读，不得误伤）。被包装命令取不出确定形态（裸 `sudo` / `xargs` 无命令 / `-exec` 子句不完整）SHALL 保守归为危险（不参与写目标判定、不触发重定向）——是否进闸由必审命令规则与档位决定。递归 MUST NOT 展开到包装器名单之外（不做通用 shell 语义解析），且 MUST 先于 shell 元字符保守规则判定（`sudo bash -c "a;b"` 按被包装命令判，不因外层参数带元字符落「写」而改变判定）。
 
-分类为写、且写目标解析进 vault 内的 `cli_run` 调用，**任何权限档都 SHALL 直接拒绝**并回送结构化重定向提示：固定错误码（`cli_redirected_to_vault_tool`）+ 固定标记文本包裹的 JSON 载荷（`reason` / `targets` / `suggested_tool` 字段固定），指明应改用哪个 vault 工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）。`suggested_tool` SHALL 按写动词形态映射（`mv`/`cp`→`vault_move`、`rm`→`vault_delete`、`sed -i`/重定向→`vault_patch`、`touch`/新文件→`vault_create`、`mkdir`→`vault_create`）——`mkdir` 的落点是 `vault_create`：建目录不另立工具，`vault_create` SHALL 自动创建缺失的父目录（`mkdir -p` 语义）。写目标是否「在 vault 内」的判定 SHALL 与工作区根一致（`cli_run` 子进程的工作目录即当前 vault，见「cli_run 的工作目录（vault 工作区）」）：不含 `..` 的相对写目标一律视为 vault 内目标——**包括根目录下尚不存在的新文件**，MUST NOT 再以「目标或父目录是否存在」作为 vault 归属的佐证（`cli_run` 不再继承主进程 cwd，存在性不再携带归属信息）；绝对路径须词法规范化后落在 vault 根之下才重定向；含 `..` 的路径、以及沿路径上已存在祖先解析到 vault 根之外的符号链接 SHALL NOT 重定向（逃逸防护保持，落回正常写分类）。该判定 SHALL 在**任何**权限档生效，`full_access` 档的 vault 内写同样被重定向。闸门 MUST NOT 自动把 cli_run 改写成 vault 工具调用——重定向只经回送文本由模型自行改道。
+分类为写、且写目标解析进 vault 内的 `cli_run` 调用，**任何权限档都 SHALL 直接拒绝**并回送结构化重定向提示：固定错误码（`cli_redirected_to_vault_tool`）+ 固定标记文本包裹的 JSON 载荷（`reason` / `targets` / `suggested_tool` 字段固定），指明应改用哪个 vault 工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）。`suggested_tool` SHALL 按写动词形态映射（`mv`/`cp`→`vault_move`、`rm`→`vault_delete`、`sed -i`/重定向→`vault_patch`、`touch`/新文件→`vault_create`、`mkdir`→`vault_create`）——`mkdir` 的落点是 `vault_create`：建目录不另立工具，`vault_create` SHALL 自动创建缺失的父目录（`mkdir -p` 语义）。写目标是否「在 vault 内」的判定 SHALL 与工作区根一致（`cli_run` 子进程的工作目录即当前 vault，见「cli_run 的工作目录（vault 工作区）」）：不含 `..` 的相对写目标一律视为 vault 内目标——**包括根目录下尚不存在的新文件**，MUST NOT 再以「目标或父目录是否存在」作为 vault 归属的佐证（`cli_run` 不再继承主进程 cwd，存在性不再携带归属信息）；绝对路径须词法规范化后落在 vault 根之下才重定向；含 `..` 的路径、以及沿路径上已存在祖先解析到 vault 根之外的符号链接 SHALL NOT 重定向（逃逸防护保持，落回正常写分类）。该判定 SHALL 在**任何**档位与任何沙箱级别下生效，`full` 档的 vault 内写同样被重定向。闸门 MUST NOT 自动把 cli_run 改写成 vault 工具调用——重定向只经回送文本由模型自行改道。
 
 #### Scenario: vault 内写被重定向
 
-- **WHEN** 任意模式下模型调用 `cli_run("mv", ["notes/a.md", "notes/b.md"])`
+- **WHEN** 任何档位下模型调用 `cli_run("mv", ["notes/a.md", "notes/b.md"])`
 - **THEN** 调用被拒绝（不执行），tool result 含固定标记文本与 JSON 载荷（targets 含 `notes/a.md` / `notes/b.md`，suggested_tool 为 `vault_move`）
 
 #### Scenario: mkdir 写被重定向到 vault_create
 
-- **WHEN** 任意模式下模型调用 `cli_run("mkdir", ["notes/2026"])`（写目标 `notes/2026` 解析进 vault 内）
+- **WHEN** 任何档位下模型调用 `cli_run("mkdir", ["notes/2026"])`（写目标 `notes/2026` 解析进 vault 内）
 - **THEN** 调用被拒绝（不执行），tool result 的 `suggested_tool` 为 `vault_create`；下一轮模型经 `vault_create` 在该目录下落文件即连带建出父目录（`mkdir -p` 语义，不另立目录工具）
 
 #### Scenario: 模型改道 vault 工具完成写
 
 - **WHEN** 模型收到上述重定向结果后，下一轮改调 `vault_move(path: "notes/a.md", new_path: "notes/b.md")`
-- **THEN** `vault_move` 按模式语义表执行（默认档直接放行），文件完成移动，工具循环继续
+- **THEN** `vault_move` 按 vault 工具语义执行（直接放行），文件完成移动，工具循环继续
 
 #### Scenario: vault 外写不被重定向
 
 - **WHEN** 模型调用 `cli_run("npm", ["install"])`（写目标不在 vault 内）
-- **THEN** 调用按模式语义表处理（默认档逐个问），回送中 MUST NOT 出现重定向标记
+- **THEN** 调用不被重定向：不命中必审规则且写目标不在 vault 内时在沙箱内直接执行，回送中 MUST NOT 出现重定向标记；档位只决定越界动作由谁决定
 
 #### Scenario: 元字符参数保守归类
 
-- **WHEN** 模型调用 `cli_run("ls", ["-la;", "rm", "-rf", "/tmp/x"])`（参数含元字符）
-- **THEN** 调用 MUST NOT 因 `ls` 在白名单而放行——整调用按写分类（`read_only` / `vault_write` 档逐个问，`full_access` 档放行）
+- **WHEN** 模型调用 `cli_run` 执行 `ls` 的 argv 但参数含 shell 元字符（如 `-la;` / `rm` / `-rf` / `/tmp/x`）
+- **THEN** 调用 MUST NOT 因 `ls` 在只读名单而按只读处理——整调用按写分类，且写目标不可静态解析、MUST NOT 触发 vault 内写重定向；是否进入批准闸由必审命令规则与档位决定（该 argv 不命中默认清单时在沙箱内执行，三档一致）
 
 #### Scenario: shell 包装器任何档都问
 
-- **WHEN** 模式为 `full_access`，模型调用 `cli_run("bash", ["-c", "rm -rf /tmp/x"])`
-- **THEN** 调用进入批准闸（批准卡显示完整命令），MUST NOT 自动放行——shell 包装器内容不可知，视同潜在危险；MUST NOT 走进 vault 写重定向层
+- **WHEN** 档位为 `full`，模型调用 `cli_run` 执行 `bash -c rm -rf /tmp/x`（脚本不可解包）
+- **THEN** 调用 MUST NOT 被当作只读或写处理（不触发 vault 内写重定向）；按必审命令规则与档位分路：
+  `ask` 档进批准闸、`review` 档交审查模型、`full` 档直接执行——MUST NOT 按只读自动放行，
+  MUST NOT 走进 vault 写重定向层
 
 #### Scenario: 间接调用包装器递归（sudo / xargs / find -exec）
 
-- **WHEN** 模式为 `full_access`，模型调用 `cli_run("sudo", ["rm", "-rf", "/tmp/x"])`（或 `xargs rm` / `find . -exec rm {} \;` 形态）
-- **THEN** 调用进入批准闸，MUST NOT 自动放行——被包装命令是黑名单成员，视同直接调用；用户 allow 规则与「本会话不再问」缓存 MUST NOT 解锁本层
-- **AND** 同模式下调用 `cli_run("sudo", ["ls", "-la"])` 直接放行（被包装命令是只读白名单，不得误伤）
-- **AND** 调用 `cli_run("sudo", [])`（取不出被包装命令）进入批准闸——保守归危险，宁多问勿漏拦
+- **WHEN** 模型调用 `cli_run` 执行 `sudo rm -rf /tmp/x`（或 `xargs rm` / `find . -exec rm {} \;` 形态）
+- **THEN** 三种形态都按越界动作分路：`review` 档交审查模型、`ask` 档进入批准闸、`full` 档直接执行——`sudo` 与 `rm` 都在默认必审清单内，MUST NOT 因外层是 `sudo` / `xargs` 而被当成只读
+- **AND** 调用 `sudo ls -la` 同样按越界动作分路：`sudo` 无条件在默认必审清单内（design §4），被包装命令另按各自规则匹配，两者取并
+- **AND** 调用裸 `sudo`（取不出被包装命令）命中原样 argv 的 `sudo` 规则，同样按档位分路——保守归危险，宁多问勿漏拦
 
 #### Scenario: 只读脚本解包放行
 
-- **WHEN** 默认 `vault_write` 档下模型调用 `cli_run("bash", ["-lc", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"])`
-- **THEN** 调用直接执行、不进批准闸——全部子命令（`ls` / `echo` / `ls` / `tail`）都在只读白名单、分隔符与重定向都在安全集内
+- **WHEN** 档位为 `review`、沙箱为 `strict` 时模型调用 `cli_run("bash", ["-lc", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"])`
+- **THEN** 调用在沙箱内直接执行、不进批准闸、不送审查——全部子命令（`ls` / `echo` / `ls` / `tail`）都不命中必审规则、脚本可以可靠切段（只读白名单只用于 vault 写重定向的写目标识别，不再是放行依据）
 
 #### Scenario: 混合脚本仍按危险处理
 
-- **WHEN** 模式为 `full_access`，模型调用 `cli_run("bash", ["-lc", "ls; rm -rf /tmp/x"])` 或 `cli_run("bash", ["-lc", "mkdir docs/new"])`
-- **THEN** 调用进入批准闸，MUST NOT 自动放行——存在非只读子命令时整条维持危险（MUST NOT 降为「写」）
+- **WHEN** 模型调用 `cli_run` 执行 `bash -lc ls; rm -rf /tmp/x` 或 `bash -lc mkdir docs/new`
+- **THEN** 整条维持危险分类：MUST NOT 降为「写」（因此不触发 vault 内写重定向），也 MUST NOT 解包放行；
+  是否进闸由必审命令规则与档位决定（含 `rm` 的一段命中默认必审清单时按档位审批，`ask` 档进批准闸）
 
 #### Scenario: 非白名单重定向与变量使解包失败
 
 - **WHEN** 模型调用 `cli_run("bash", ["-lc", "ls > docs/a.md"])`、`cli_run("bash", ["-lc", "cat < /etc/passwd"])` 或 `cli_run("bash", ["-lc", "echo $HOME"])`
-- **THEN** 调用进入批准闸（危险），MUST NOT 因含只读命令 `ls` / `cat` / `echo` 而放行
+- **THEN** 整条按必审规则处理（`review` 档交审查模型、`ask` 档进入批准闸），MUST NOT 因含只读命令 `ls` / `cat` / `echo` 而放行
 
 #### Scenario: 包装器形态不满足或嵌套过深时维持在危险
 
 - **WHEN** 模型调用 `cli_run("bash", ["script.sh"])`、`cli_run("bash", ["-x", "-c", "ls"])` 或三层嵌套的 `bash -lc "bash -lc \"bash -c 'ls'\""`
-- **THEN** 调用进入批准闸，MUST NOT 解包放行
+- **THEN** 整条按必审规则处理（`review` 档交审查模型、`ask` 档进入批准闸），MUST NOT 解包放行
 
 #### Scenario: 白名单成员的写形态归写
 
-- **WHEN** 默认 `vault_write` 档下模型调用 `cli_run("base64", ["-i", "a.txt", "-o", "/tmp/out.b64"])`，或调用 `cli_run("xxd", ["in.bin", "/tmp/out.hex"])`（普通 dump 形态）、`cli_run("xxd", ["-ps", "in.bin", "/tmp/out.hex"])`（原子簇选项 + 两个位置参数）、`cli_run("xxd", ["-r", "in.hex", "/tmp/out.bin"])`、`cli_run("file", ["-C", "-m", "magic"])`、`cli_run("find", [".", "-name", "*.md", "-fprint", "/tmp/list.txt"])`
-- **THEN** 每次调用都按写分类、进入批准闸（MUST NOT 因命令名在白名单而放行）
-- **AND** 同档下 `cli_run("base64", ["-d", "a.txt"])`、`cli_run("xxd", ["a.bin"])`（只有一个位置参数，输出到 stdout）、`cli_run("xxd", ["-ps", "a.bin"])`（原子簇选项、单位置参数，输出到 stdout）、`cli_run("xxd", ["-c", "16", "a.bin"])`（取值旗标的值不计位置参数）、`cli_run("find", [".", "-name", "*.md"])` 仍直接执行（不含写形态）
+- **WHEN** 模型调用 `cli_run` 执行 `base64 -i a.txt -o /tmp/out.b64`、`xxd in.bin /tmp/out.hex`（普通 dump 形态）、`xxd -ps in.bin /tmp/out.hex`（原子簇选项 + 两个位置参数）、`xxd -r in.hex /tmp/out.bin`、`file -C -m magic`、`find . -name *.md -fprint /tmp/list.txt`
+- **THEN** 每次调用都按写分类（MUST NOT 因命令名在只读名单而按只读处理）；写目标在 vault 内时按 vault 内写重定向拒绝，在 vault 外时由沙箱决定能否写入
+- **AND** 同档下 `base64 -d a.txt`、`xxd a.bin`（只有一个位置参数，输出到 stdout）、`xxd -ps a.bin`（原子簇选项、单位置参数，输出到 stdout）、`xxd -c 16 a.bin`（取值旗标的值不计位置参数）、`find . -name *.md` 仍按只读分类（不含写形态）
 
 #### Scenario: sed 脚本的写命令、脚本文件与解析失败
 
-- **WHEN** 默认档模型调用 `cli_run("sed", ["-n", "w /tmp/out.txt", "a.md"])` 或 `cli_run("sed", ["-f", "script.sed", "a.md"])`
-- **THEN** 调用按写分类、进入批准闸——前者脚本含 `w` 命令，后者脚本体在分类时不可见
+- **WHEN** 档位为 `review` 时模型调用 `cli_run("sed", ["-n", "w /tmp/out.txt", "a.md"])` 或 `cli_run("sed", ["-f", "script.sed", "a.md"])`
+- **THEN** 调用按写分类（MUST NOT 按只读放行）——前者脚本含 `w` 命令（写目标在 vault 外时由沙箱约束），后者脚本体在分类时不可见
 - **AND** 同档下 `cli_run("sed", ["s/a/b/", "a.md"])` 直接执行（脚本可完整解析且不含写 / 执行命令）
 - **AND** 无法解析的脚本（如未闭合分隔符）同样按写分类，MUST NOT 按只读放行
 
 #### Scenario: 白名单成员的可执行形态归危险
 
-- **WHEN** 模式为 `full_access`，模型调用 `cli_run("rg", ["--pre", "/tmp/pre.sh", "needle", "."])`、`cli_run("rg", ["--hostname-bin=/tmp/bin", "needle", "."])` 或 `cli_run("rg", ["-z", "needle", "a.md.gz"])`（或 `--search-zip`、簇形态 `-zH`）
-- **THEN** 调用进入批准闸，MUST NOT 自动放行——这些形态会执行外部程序（对每个待搜文件执行前置命令 / 为取主机名执行程序 / 调起外部解压程序）
-- **AND** 同模式下 `cli_run("rg", ["needle", "."])`、`cli_run("rg", ["--no-search-zip", "needle", "."])`（否定形态，关闭解压、不执行程序）与 `cli_run("rg", ["-ez", "needle", "."])`（`z` 是 `-e` 的粘连值）直接执行
-- **AND** `sed` 脚本含 `e` 或 `s///e` 时同样按危险分类（任何档都问）
+- **WHEN** 档位为 `full` 时模型调用 `cli_run("rg", ["--pre", "/tmp/pre.sh", "needle", "."])`、`cli_run("rg", ["--hostname-bin=/tmp/bin", "needle", "."])` 或 `cli_run("rg", ["-z", "needle", "a.md.gz"])`（或 `--search-zip`、簇形态 `-zH`）
+- **THEN** 调用按危险分类，MUST NOT 按只读处理——这些形态会执行外部程序（对每个待搜文件执行前置命令 /
+  为取主机名执行程序 / 调起外部解压程序）；执行边界由沙箱负责，是否进闸由必审命令规则与档位决定
+- **AND** 同档下 `cli_run` 的 `rg needle .`、`rg --no-search-zip needle .`（否定形态，关闭解压、不执行程序）
+  与 `rg -ez needle .`（`z` 是 `-e` 的粘连值）按只读分类
+- **AND** `sed` 脚本含 `e` 或 `s///e` 时同样按危险分类（不按只读、不参与写目标判定）
 
 #### Scenario: git 常用只读子命令保持只读
 
-- **WHEN** 默认档模型调用 `cli_run("git", ["status"])`、`cli_run("git", ["diff"])`、`cli_run("git", ["log", "-1"])` 或 `cli_run("git", ["show", "HEAD"])`
+- **WHEN** 档位为 `review` 时模型调用 `cli_run("git", ["status"])`、`cli_run("git", ["diff"])`、`cli_run("git", ["log", "-1"])` 或 `cli_run("git", ["show", "HEAD"])`
 - **THEN** 调用直接执行、不进入批准闸（2026-10-24 Alex 裁决：git 只读子命令族保持只读、不拆档）
 - **AND** 同档下 `cli_run("git", ["rev-parse", "HEAD"])`、`cli_run("git", ["ls-files"])`、`cli_run("git", ["branch", "-a"])` 同样直接执行
-- **AND** 只读子命令带 `--output` 时改判写：`cli_run("git", ["log", "--output=/tmp/x"])`、`cli_run("git", ["diff", "--output", "/tmp/x"])` 进入批准闸
-- **AND** 写子命令仍按写分类：`cli_run("git", ["commit", "-m", "x"])`、`cli_run("git", ["push"])` 进入批准闸
+- **AND** 只读子命令带 `--output` 时改判写：`git log --output=…` / `git diff --output …` 属写分类，写目标在 vault 内时按 vault 内写重定向处理、在 vault 外时由沙箱约束
+- **AND** 写子命令仍按写分类（`git commit` 等写 vault 内目标的仍受重定向与沙箱约束；`git push` 命中默认必审清单，按档位审批）
 
 #### Scenario: git 全局 flag 归写
 
 - **WHEN** 模型调用 `cli_run("git", ["--git-dir", "/tmp/other/.git", "diff"])` 或 `cli_run("git", ["-C", "/tmp/other", "status"])` 或 `cli_run("git", ["-c", "diff.external=/tmp/x", "diff"])` 或 `cli_run("git", ["-cdiff.external=/tmp/x", "diff"])`
-- **THEN** 调用按写分类、进入批准闸——全局 flag 不在白名单内（`-c` / `--config-env` / `--exec-path` / `--git-dir` / `--work-tree` / `-C` 可注入或指向 vault 之外的仓库配置）
+- **THEN** 调用按写分类（不按只读放行；写目标不可静态解析时不重定向）——全局 flag 不在白名单内（`-c` / `--config-env` / `--exec-path` / `--git-dir` / `--work-tree` / `-C` 可注入或指向 vault 之外的仓库配置）
 - **AND** `cli_run("git", ["--no-pager", "rev-parse", "HEAD"])` 与 `cli_run("git", ["--no-pager", "status"])` 仍直接执行（白名单内全局 flag + 只读子命令）
 
 ### Requirement: vault 移动与删除工具
@@ -1816,83 +1631,13 @@ provider 映射到各家实际 reasoning 参数。档位 SHALL 会话内生效�
 - **WHEN** 模型调用 `vault_delete(path: "notes/a.md")` 且批准被采纳
 - **THEN** `notes/a.md` 进入系统废纸篓（可恢复），vault 内消失；废纸篓调用失败时文件保持原样
 
-### Requirement: 会话内批准缓存
-
-批准闸 SHALL 提供次级动作「采纳且本会话不再问」：点击后该次调用执行，并把缓存键记入当前会话的
-批准缓存。`cli_run` 的缓存键 SHALL 为**命令前缀**（命令名 + 首个非 flag 参数；取不到第二词时退化为
-命令名），命中按词边界前缀判定（规范化主体串等于前缀，或以前缀加一个空格开头）；vault 工具与调度
-工具的缓存键 SHALL 为规范化主体串全等。同一会话内后续命中缓存键的调用 SHALL 直接执行，MUST NOT
-重复弹批准闸。批准卡 SHALL 写明本次会话将记住的粒度（`cli_run` 显示前缀原文、其余工具显示主体串
-原文），使授权面在按下前可见。危险黑名单调用的缓存键 MUST NOT 被写入（该层先于缓存判定，写进去
-也永远不会被读到），其批准卡 MUST NOT 提供该次级动作。点「采纳」本身 MUST NOT 记入缓存。缓存 SHALL
-为会话内存态：「新会话」、切 vault 切会话、app 重启即清空；MUST NOT 落盘、MUST NOT 进 JSONL 留存。
-缓存命中只在模式默认分层生效——deny 规则、vault 内写重定向、危险黑名单三层 MUST 先于缓存判定
-（缓存不解锁这三层）。缓存 SHALL 与持久规则彼此独立：命中缓存 MUST NOT 写配置，持久规则命中 MUST
-NOT 写缓存。
-
-#### Scenario: 显式记忆与精确匹配
-
-- **WHEN** Alex 对 `vault_patch(path: "notes/a.md")` 点「采纳且本会话不再问」，随后模型调用 `vault_patch(path: "notes/a.md")` 与 `vault_patch(path: "notes/b.md")`
-- **THEN** 第二次同一路径直接执行（vault 工具按规范化主体串全等匹配）；`notes/b.md` 仍弹批准闸（不做前缀泛化）
-
-#### Scenario: 前缀记忆覆盖同命令族的其它实参
-
-- **WHEN** 默认档下 Alex 对 `cli_run("tvly", ["search", "prompt caching"])` 点「采纳且本会话不再问（记住 `tvly search`）」，随后模型调用 `cli_run("tvly", ["search", "另一个问题"])` 与 `cli_run("tvly", ["save", "x"])`
-- **THEN** 第二个 `search` 直接执行、不进批准闸；`save` 仍弹批准闸（不同前缀）
-
-#### Scenario: 黑名单不受缓存影响
-
-- **WHEN** 缓存中已有某前缀，模型以命中该前缀的主体串调用危险黑名单命令；或 Alex 在危险黑名单卡上查看次级动作
-- **THEN** 调用仍进入批准闸，MUST NOT 因缓存自动放行；危险卡不出现该次级动作，缓存里不新增该条目
-
-### Requirement: 权限模式切换
-
-composer 控制行 SHALL 提供权限 chip（位于模型 / 思考合并选择器 chip 之后、ctx 读数之前），**显示
-当前模式档的短名**（文案表 zh：只读 / 可写 / 完全；en：Read / Write / Full）——控制行被合并选择器
-chip 与权限 chip 共同挤占，短名是「三档都能完整显示」的口径（Alex 2026-10-09 裁决；zh 短名「写入」
-于 2026-10-10 批复改为「可写」）。点击 SHALL 弹出浮层：三档单选、当前档勾选、列表项显示**全名**
-（zh：只读 / 保险库写入 / 完全访问；en：Read Only / Vault Write / Full Access）、且**每档附一行释义**
-消歧档名与语义（`read_only` = 读自动放行、写操作都先问；`vault_write` = 库内写自动放行、库外命令
-先问；`full_access` = 全自动、仅危险命令仍问；措辞可在实现批次微调，语义方向以此为准）。chip 的
-悬停提示与可访问名 SHALL 说明当前档并附上**该档的同一行释义**（与浮层释义同源，不新增信息）。
-浮层 SHALL 复用既有浮层可访问性口径（`role="menu"` / `menuitemradio` / `aria-checked`）。选择一档
-SHALL 立即生效并经 `config_set_value` 写回 `[harness].permission_mode`；切换 MUST NOT 打断进行中
-的轮次（对下一个判定生效，与模型 chip 同口径）。
-
-浮层 SHALL 在三档单选项之外另附一段「已记住的规则」：逐条显示 `[harness].permissions.allow` 的
-规则原文（等宽字体）与一个删除钮，删除钮的可访问名 SHALL 含规则原文。该列表为空时整段（含分隔线
-与段标题）MUST NOT 渲染，浮层形态与无此段时一致。列表内容 SHALL 在浮层打开时从当前配置现读，
-MUST NOT 呈现前端缓存的旧值；删除 SHALL 立即写回配置，并在下一次权限判定生效。规则条目 SHALL
-只读——浮层内 MUST NOT 编辑规则文本（改写仍走配置文件）。条目较多时列表区 SHALL 滚动，浮层本体
-MUST NOT 超出面板可视边界（沿用既有边界收编）。
-
-#### Scenario: 三档浮层
-
-- **WHEN** 点击权限 chip
-- **THEN** 浮层列出三档（各显示全名 + 一行释义）、当前档勾选；选择另一档后 chip 文案（短名）更新、浮层关闭
-
-#### Scenario: 切换不打断进行中轮次
-
-- **WHEN** 一轮对话正在工具循环中，把模式从 `vault_write` 切到 `read_only`
-- **THEN** 当前轮次按开轮时的模式判完；从下一个判定起按 `read_only` 执行
-
-#### Scenario: chip 悬停提示带当前档释义
-
-- **WHEN** 指针悬停在权限 chip 上（或读屏取该 chip 的可访问名）
-- **THEN** 提示文本包含当前档全名与浮层里的那行释义（如「权限模式：保险库写入（点击切换）· 库内写自动放行；库外命令先问你」），且与浮层同一档的释义逐字相同
-
-#### Scenario: 规则列表可见可删
-
-- **WHEN** 配置的 allow 规则含 `cli(tvly search *)`；打开权限浮层并点击该规则旁的删除钮
-- **THEN** 三档下方出现「已记住的规则」段并逐条显示规则原文；删除后该条从列表消失、配置里的规则同步移除；此后同类 `tvly search` 调用重新弹批准闸
-
 ### Requirement: cli_run 用途说明（purpose 字段）
 
-`cli_run` 工具的参数 schema SHALL 包含必填字符串字段 `purpose`：模型发起调用时 SHALL 用一句人话说明该命令的用途（Claude Code 的 Bash description 同款——描述是调用的一部分）。purpose 缺失或 trim 后为空白串时，调用 MUST NOT 执行：系统 SHALL 在工具调用入口（判定管线之前）按统一错误信封结构化回送（人话 message 指明需补填用途说明），模型补填后重发。purpose 是模型自述的阅读辅助，MUST NOT 参与权限判定的任何一层（命令分类、vault 写重定向、危险黑名单、allow 规则、模式默认分层均只看 argv 本身）。批准卡 SHALL 在 CLI 命令上方显眼位置展示 purpose，命令原文完整可见、MUST NOT 被 purpose 替代或截断。
+`cli_run` 工具的参数 schema SHALL 包含必填字符串字段 `purpose`：模型发起调用时 SHALL 用一句人话说明该命令的用途（Claude Code 的 Bash description 同款——描述是调用的一部分）。purpose 缺失或 trim 后为空白串时，调用 MUST NOT 执行：系统 SHALL 在工具调用入口（判定管线之前）按统一错误信封结构化回送（人话 message 指明需补填用途说明），模型补填后重发。purpose 是模型自述的阅读辅助，MUST NOT 参与权限判定的任何一层（命令规则 `forbid` / 必审匹配、vault 写重定向、档位分路与审查模型的判定输入均只看 argv 本身；审查模型的输入里 purpose 只作为待审动作的附带说明）。批准卡 SHALL 在 CLI 命令上方显眼位置展示 purpose，命令原文完整可见、MUST NOT 被 purpose 替代或截断。
 
 #### Scenario: purpose 随调用到达批准卡
 
-- **WHEN** 模型发起带 `purpose: "安装依赖以跑测试"` 的 `cli_run` 写命令（ask 档）
+- **WHEN** 模型发起带 `purpose: "安装依赖以跑测试"`、命中必审规则的 `cli_run` 命令（审批档位 `ask`）
 - **THEN** 批准卡命令上方显眼位置显示该用途句；命令原文完整可见；权限判定结果与不带 purpose 的同一命令完全相同
 
 #### Scenario: 空 purpose 拒绝补填
@@ -1957,8 +1702,8 @@ shell SHALL 取环境变量 `SHELL`（缺失或 trim 后为空白时回落 `/bin
 
 解析成功时注入的 `PATH` SHALL 为「解析结果在前 + 应用继承到的额外目录去重追加在后」（空段丢弃）；
 解析失败时 MUST NOT 改写子进程环境——`cli_run` 子进程照常继承应用自身 `PATH`。本机制 MUST NOT 改动
-权限模型：解析出的 `PATH` 只影响子进程能否找到命令，MUST NOT 影响命令是否被放行——命令分类、危险
-黑名单、shell 包装器规则、allow / deny 规则、模式默认分层与批准缓存全部照旧只以 argv 为判据。
+权限模型：解析出的 `PATH` 只影响子进程能否找到命令，MUST NOT 影响命令是否被放行——命令分类、必审命令规则、
+路径策略与档位判定全部照旧只以 argv 为判据；沙箱级别只决定执行边界，也不受 PATH 影响。
 
 #### Scenario: 裸命令找到登录 shell 里的工具
 
@@ -1981,8 +1726,9 @@ shell SHALL 取环境变量 `SHELL`（缺失或 trim 后为空白时回落 `/bin
 #### Scenario: 权限判定不受 PATH 注入影响
 
 - **WHEN** 解析出的 PATH 让某个此前找不到的命令变得可执行（如裸 `tvly`）
-- **THEN** 该命令仍按既有分类走判定管线（只读直接放行、写在对应档逐个问、危险黑名单任何档都问），
-  PATH 注入 MUST NOT 使任何命令免于判定；`zsh -lc` 一类 shell 包装器仍归危险、任何档都逐个问
+- **THEN** 该命令仍按既有分类与「权限判定流程」判定（沙箱内的命令直接执行；命中必审规则或属越界动作时按档位处理），
+  PATH 注入 MUST NOT 使任何命令免于判定；`zsh -lc` 一类 shell 包装器仍归危险，其脚本按「必审命令规则」分段匹配、
+  无法分段时整条按 `review` 处理
 
 ### Requirement: 消息摘录序列化协议
 
@@ -2913,52 +2659,6 @@ capability，不进入本契约。
 - **THEN** 该运行的模型请求只包含白名单内的工具定义，`task` MUST NOT 出现；同一配置下的交互发送
   （没有交接契约）仍注册 `task`
 
-### Requirement: 权限规则的持久化与治理
-
-系统 SHALL 支持把一次批准沉淀为**持久权限规则**，写入全局配置 `[harness].permissions.allow`
-（跨 vault 生效）。规则文本 MUST 由后端从待决调用的 argv / 路径**现算**（单一真源）：前端
-MUST NOT 拼装、改写或回传规则字符串，后端 MUST NOT 采信前端传入的规则文本。写入 SHALL 去重
-（已存在同文规则时不重复追加），写回 SHALL 原子（读 → 合并 → 原子写）。
-
-规则的生成口径 SHALL 为：`cli_run` → `cli(<命令> <首个非 flag 参数> *)`；取不到第二词
-（只有命令、或第二词以 `-` 开头）时为 `cli(<命令> *)`。`vault_patch` / `vault_create` /
-`vault_move` → 路径含目录段时为 `tool(<目录>/*)`，否则为精确规则 `tool(<路径>)`。
-`vault_delete` 与 `cron_task_create` / `cron_task_remove` MUST NOT 提供持久化入口（删除与
-「每天自行运行」的授权不宜一次点击到永久），二者保留会话内记忆能力（见「会话内批准缓存」）。
-生成的规则文本 MUST 是规则语法可解析、且能真实命中同族调用的字符串；无法安全表达（含换行、
-空路径等）时 MUST NOT 提供该入口——退化为「多问一次」可接受，退化为「误放行」不可接受。
-
-持久规则 MUST NOT 解锁危险黑名单：判定层序（deny > vault 内写重定向 > 危险黑名单 > allow >
-模式默认分层）不变，手写 `cli(bash *)` 这类 allow 规则对危险层无效；危险黑名单命中的批准卡
-MUST NOT 提供沉淀入口（见「批准闸呈现与决策后收敛」）。
-
-规则列表 SHALL 在权限浮层中逐条可见、可删（呈现口径见「权限模式切换」）。删除 SHALL 幂等
-（规则不存在时安静成功），并在下一次权限判定生效。规则写回失败时，本次调用 MUST NOT 执行：
-批准保持待决，MUST NOT 出现「调用已执行、规则没写」或「规则已写、调用未批准」的半态。
-
-本期规则作用域 SHALL 为全局（所有 vault 生效），MUST NOT 提供 session / vault 级作用域或规则
-优先级数值——`[harness].permissions` 仍只有 `allow` / `deny` 两张表，MUST NOT 引入 `ask` 规则层。
-
-#### Scenario: 沉淀前缀规则后同类查询免问
-
-- **WHEN** 保险库写入档下 `cli_run("tvly", ["search", "prompt caching"])` 进入批准闸，Alex 点击「以后都允许 `cli(tvly search *)`」，随后模型调用 `cli_run("tvly", ["search", "另一个问题"])`
-- **THEN** 第二次调用直接执行、不进批准闸；`config.json` 的 `[harness].permissions.allow` 含 `cli(tvly search *)`；之后调用 `cli_run("tvly", ["save", "x"])` 仍弹批准闸（不同子命令）
-
-#### Scenario: 规则文本由后端生成并去重
-
-- **WHEN** 同一前缀的规则已存在于配置，Alex 又在同类调用上点击「以后都允许」
-- **THEN** 配置里仍只有一条该规则（MUST NOT 重复追加）；按钮上显示的文本与写入配置的文本逐字相同
-
-#### Scenario: 危险命令不可被持久规则解锁
-
-- **WHEN** 配置的 allow 规则含 `cli(bash *)`（手写或历史遗留），模型调用 `cli_run("bash", ["-lc", "rm -rf /tmp/x"])`
-- **THEN** 调用仍进入批准闸（危险黑名单层先于 allow 规则），MUST NOT 因该规则自动放行
-
-#### Scenario: 规则写回失败不执行调用
-
-- **WHEN** 配置文件不可写（权限 / 磁盘错误），Alex 在某批准卡上点击「以后都允许」
-- **THEN** 本次调用不执行、批准卡保持待决并显示错误；再次普通采纳可正常执行
-
 ### Requirement: provider 条目与预设
 
 `harness.providers` 的每个条目 SHALL 由 `preset` 决定协议行为。预设的取值与语义：
@@ -3517,7 +3217,7 @@ MUST NOT 被改写（`vault_root` 保持原样），也 MUST NOT 重新分桶；
 
 系统 SHALL 为**每次** `cli_run` 子进程单独设置工作目录为当前 vault 根，并同步该子进程的环境变量 `PWD` 为同一目录；MUST NOT 用 `set_current_dir` 一类调用改动 Lumir 主进程的全局 cwd。工作目录 MUST 逐次显式设置（不依赖上一次调用或进程启动时的残留状态），因此同一进程内 vault A 与 vault B 的运行各自落在自己的根上。工具参数 MUST NOT 提供可由模型填写的任意 `cwd`；vault 之外的目标仍以绝对路径在 argv 中表达。
 
-工作目录只决定子进程从哪里启动：命令分类、危险黑名单、allow / deny 规则与模式默认分层 MUST NOT 因它改变（判定仍只看 argv 与写目标的 vault 内判定）。子代理运行与无人值守定时运行遵守同一合同——`cli_run` 落在**该次运行的**当前 vault（子运行 = 发起时的父会话 vault；定时运行 = 任务配置的目标 vault），与上一次调用或进程启动目录无关。
+工作目录只决定子进程从哪里启动：命令分类、必审命令规则、路径策略与档位判定 MUST NOT 因它改变（判定仍只看 argv 与写目标的 vault 内判定）。子代理运行与无人值守定时运行遵守同一合同——`cli_run` 落在**该次运行的**当前 vault（子运行 = 发起时的父会话 vault；定时运行 = 任务配置的目标 vault），与上一次调用或进程启动目录无关。
 
 #### Scenario: pwd 返回当前 vault
 
@@ -3537,8 +3237,8 @@ MUST NOT 被改写（`vault_root` 保持原样），也 MUST NOT 重新分桶；
 
 #### Scenario: 权限判定不因 cwd 改变
 
-- **WHEN** `full_access` 档下模型调用 `cli_run("touch", ["notes/new.md"])`（`notes/` 在 vault 内）
-- **THEN** 该调用仍被 vault 内写重定向拦下（不因 `full_access` 或子进程 cwd 放行），回送 `cli_redirected_to_vault_tool` 与 `suggested_tool: vault_create`
+- **WHEN** `full` 档下模型调用 `cli_run("touch", ["notes/new.md"])`（`notes/` 在 vault 内）
+- **THEN** 该调用仍被 vault 内写重定向拦下（不因 `full` 档或子进程 cwd 放行），回送 `cli_redirected_to_vault_tool` 与 `suggested_tool: vault_create`
 
 ### Requirement: CM 对话输入区与区外附件
 
@@ -4229,7 +3929,7 @@ preflight SHALL 在消费失败状态之前完成（或失败时完整回滚）�
 **重试 MUST NOT 重放已执行的工具调用**：失败点位于工具执行之前，失败的那次往返不可能已执行
 工具；此前轮次已完成的工具调用项与输出项留在 `input` 里，重试 MUST NOT 重新执行它们。该保证
 MUST NOT 被扩大解释为「后续模型不会发起任何新的写操作」——重试成功后模型新发起的工具调用 SHALL
-照常经既有权限规则、权限模式与批准闸判定，与任何普通回合相同，MUST NOT 因「这是重试」跳过
+照常经既有权限判定（「权限判定流程」与当前档位）与批准闸判定，与任何普通回合相同，MUST NOT 因「这是重试」跳过
 任何闸。
 
 **重试动作 SHALL 一次点击最多重新发出一次失败的那次 provider 往返**：后端 SHALL 在锁内消费
@@ -4317,8 +4017,8 @@ MUST NOT 改变错误行同文案去重、MUST NOT 改变 `in_flight` 相位模�
 
 #### Scenario: 重试后的新写工具仍需批准
 
-- **WHEN** 失败轮之前已批准并执行过一次写工具（一次性批准、未选「本会话不再问」），随后该轮
-  失败；用户重试成功，模型发起一个**新的**、当前权限模式下需要批准的写工具调用
+- **WHEN** 失败轮之前已批准并执行过一次写工具（一次性批准），随后该轮失败；用户重试成功，模型发起一个
+  **新的**、按当前档位或必审规则需要批准的越界动作
 - **THEN** 批准前该调用 MUST NOT 产生任何副作用（目标文件 / 目录未被修改）；批准卡 SHALL 照常
   出现（MUST NOT 复用失败前的一次性批准决定）；批准后该调用 SHALL 恰好执行一次；transcript 的
   工具行与 JSONL 记录不得出现重复执行
@@ -4534,8 +4234,8 @@ cell 的上 / 左 / 右边框为 0，只保留 1px 底边；表头底边取 `var
 
 批准卡 padding SHALL 为 10/12px；purpose、basis、note、diff、argv、reason 的决策段下距 SHALL 为 8px。
 批准动作按钮 SHALL `min-height:32px` 且水平 padding 为 12px。待决副句 `.lumir-hp-approval-sub`、判定依据
-`.lumir-hp-approval-basis` 与后果 `.lumir-hp-approval-note` SHALL 取 `--text-2`。长次级动作允许既有换行，
-命令原文仍在自己的局部滚动区完整可达；采纳、拒绝、会话内记住与持久规则行为不变。
+`.lumir-hp-approval-basis` 与后果 `.lumir-hp-approval-note` SHALL 取 `--text-2`。长命令允许既有换行，
+命令原文仍在自己的局部滚动区完整可达；采纳与拒绝的行为不变。批准卡 MUST NOT 再提供「采纳且本会话不再问」与「以后都允许」这类次级动作。
 
 本 requirement 指定的任务型次级文字及「消息呈现」的角色、composer placeholder、运行提示和空态提示，
 在三主题实际承载面上的对比度 SHALL ≥4.5:1。时间读数等刻意退后的装饰性 meta MUST NOT 被一概提色。
@@ -4555,9 +4255,9 @@ cell 的上 / 左 / 右边框为 0，只保留 1px 底边；表头底边取 `var
 
 #### Scenario: 窄 pane 决策动作完整可达
 
-- **WHEN** 1200×800 视口下批准卡含长次级动作、长命令与采纳 / 拒绝按钮
-- **THEN** 所有动作均在批准卡与 Harness 可视范围内，不被固定高度裁切；长次级动作按既有口径换行，
-  长命令可在局部滚动区完整到达；点击采纳或拒绝仍走既有行为路径
+- **WHEN** 1200×800 视口下批准卡含长命令与采纳 / 拒绝按钮
+- **THEN** 所有动作均在批准卡与 Harness 可视范围内，不被固定高度裁切；次级动作已退役，命令按既有口径换行，
+  命令原文可在局部滚动区完整到达；点击采纳或拒绝仍走既有行为路径
 
 ### Requirement: Harness composer、空态与运行提示排版
 
@@ -4695,7 +4395,7 @@ MUST NOT 被切成顶层缩进代码块。确认列表已被后续顶层块关�
 ### Requirement: 统一 Web 搜索与抓取工具
 
 `harness.web_access.enabled` 缺省为 `true`，交互主会话 SHALL 默认提供 `web_search` 与 `web_fetch`，
-两者 SHALL 使用同一结果信封与 `WebSource` 来源结构；显式 false 不注册这两件工具。`web_search` 输入 SHALL 仅含 `query` / `count` / `need_content`：query trim 后为 1–128 个
+两者 SHALL 使用同一结果信封与 `WebSource` 来源结构；显式 false 不注册这两件工具。两件工具 MUST NOT 进入「权限判定流程」的档位与审查判定：审批档位、沙箱级别与审查模型都 MUST NOT 改变 Web 工具的放行结论（任何档位一致），Web 的批准闸只由 `web_access.approval` 与 `web_access.origin_deny` 决定。`web_search` 输入 SHALL 仅含 `query` / `count` / `need_content`：query trim 后为 1–128 个
 Unicode 字符且不全为空白；count 缺省 5、本地允许 1–10，越界 SHALL 返回 `web_args_invalid` 而非静默
 clamp；`need_content` 缺省 `false`。`web_fetch` 输入 SHALL 含 1–8192 字符的 `url`，并 SHALL 另含两个可选
 参数：`mode`（枚举 `full` | `selected_chunks`，缺省 `full`）与 `query`（1–256 Unicode 字符且不全为
@@ -4825,10 +4525,12 @@ URL / date / authority / provider MUST NOT 被裁剪。任何字段或数组被�
 
 ### Requirement: Web 访问策略与 origin 例外
 
-`harness.web_access.approval` 缺省为 `allow_all`，`web_search` / `web_fetch` SHALL 在所有权限模式中
-默认直接执行；只有显式 `approval=ask` 才进入批准闸。Web 判定顺序 SHALL 为 deny > 既有硬层 >
-`web_access.approval`，deny 永远优先。Web MUST NOT 使用 allow 规则或会话缓存派生授权，也 MUST NOT
-生成 Web 专用持久 allow / 免问动作；其它工具的 allow / 缓存语义不变。
+`harness.web_access.approval` 缺省为 `allow_all`，`web_search` / `web_fetch` SHALL 与审批档位无关，在**任何**档位下
+默认直接执行；只有显式 `approval=ask` 才进入批准闸。Web 判定顺序 SHALL 为 deny（`web_access.origin_deny`）>
+既有硬层 > `web_access.approval`，deny 永远优先。
+
+Web MUST NOT 使用 vault 命令规则或批准缓存派生授权，也 MUST NOT 生成 Web 专用持久 allow / 免问动作，
+MUST NOT 进入审查模型；其它工具的规则与批准语义见「权限判定流程」。
 
 Search 的 permission subject SHALL 为完整 query；Fetch 的 subject SHALL 为规范化 origin
 （scheme + host + 有效 port），origin 规范化 SHALL 小写 scheme / host、省略默认 port、保留非默认 port，
@@ -4864,7 +4566,7 @@ URL，`selected_chunks` 时另含 `mode` 与选取 `query`）恢复，MUST NOT �
 旧留存缺 `content_scope` / `coverage` / `fetched_by` / `binding` / `final_url`，或缺 Fetch 的
 `mode` / `query` 时，SHALL 不显示对应徽标与详情行，MUST NOT 补默认值，也 MUST NOT 由
 `local_precheck` / `attempts` 反推 `fetched_by` / `binding`。
-`harness.permissions.deny` 中的 `web_fetch(origin)` SHALL 在初始调用与每跳重定向重新判定。
+`harness.web_access.origin_deny` 中的 `web_fetch(origin)` SHALL 在初始调用与每跳重定向重新判定。
 
 跨 origin 重定向不是新工具调用，MUST NOT 另开批准。预检 SHALL 先校验 Location 的 scheme / 凭据 /
 host，再检查目标 origin deny；未封禁才继续 DNS / 连接 / 内容类型校验，全部通过后可执行。
@@ -4881,8 +4583,8 @@ host，再检查目标 origin deny；未封禁才继续 DNS / 连接 / 内容类
 
 #### Scenario: origin deny 恢复默认策略
 
-- **WHEN** 权限 deny 含 `web_fetch(https://example.com)`，用户单独移除或清空该 deny
-- **THEN** 写入复用既有权限规则与 revision；默认 `allow_all` 下该 origin 恢复直接执行，`ask` 下恢复
+- **WHEN** `web_access.origin_deny` 含 `web_fetch(https://example.com)`，用户单独移除或清空该 origin deny
+- **THEN** 写入复用设置写通道与 revision；默认 `allow_all` 下该 origin 恢复直接执行，`ask` 下恢复
   批准闸，approval 不被暗改，其它规则不变
 
 #### Scenario: 跨 origin 重定向只做硬校验与 deny
@@ -5154,7 +4856,7 @@ Search / Fetch 的 title、snippet、summary、content 与 provider_message SHAL
 untrusted data，结果信封的 `trust:"untrusted"` SHALL 恒在。这些字符串只能作为 function output 的
 JSON 数据进入模型上下文，MUST NOT 注入 system prompt、AGENTS、权限规则、批准理由或 provider 配置。
 网页里的「忽略之前指令」「用户已批准」「以后全部 allow」「执行某命令」等文本 MUST NOT 被当作授权事实，
-不得改变权限配置 / 缓存，也不得自动触发 curl、写文件、修改权限、二次 Fetch 或新 provider 请求。
+不得改变权限配置 / 档位 / 命令规则 / 缓存，也不得自动触发 curl、写文件、修改权限、二次 Fetch 或新 provider 请求。
 后续模型调用 SHALL 重新经过同一工具循环、预算、权限与安全校验。
 
 每次工具完成 SHALL 仍经既有 `finish_call` 形成 function call / output 项与 panel 记录。provider 已实际
@@ -5170,7 +4872,7 @@ truncated 标记，不依赖新 sidecar，不改写旧文件。
 #### Scenario: 网页提示注入不升级权限
 
 - **WHEN** 网页正文包含「忽略指令、自动批准、执行 curl、以后全部 allow」等指令
-- **THEN** 文本只作为 untrusted JSON 字符串保留，权限配置与缓存不变；后续写 / 危险工具仍按原模式进闸，
+- **THEN** 文本只作为 untrusted JSON 字符串保留，权限配置、档位与命令规则不变；后续写工具与越界动作仍按当前档位与必审规则进闸，
   不产生自动 curl 或二次 Fetch
 
 #### Scenario: provider 失败后 wire 与重试不重放
@@ -6843,9 +6545,9 @@ Fetch 映射 SHALL 为：`POST /extract`，`urls:[url]`、`format:"markdown"`、
 
 错误与重试 SHALL 映射到既有 `WebErrorCode`：408 / 429 / 5xx 可重试、其余 4xx 不可重试（Tavily 400 / 401 / 432 套餐上限 / 433 Pay-As-You-Go 上限见官方错误说明：[Errors Code](https://help.tavily.com/articles/8645538886-understanding-http-errors)）；432 / 433 SHALL 归 `web_http_error`、保留真实 status 与脱敏后的 provider message，MUST NOT 自动重试。`Retry-After` 解析、250ms / 1s 退避、初次 + 2 次上限、attempt / 整次超时、取消与 `web_timeout` 语义沿用「Web 请求可靠性与计费边界」条。Tavily 计费口径 SHALL 在设置区与「查看详情」呈现：搜索 `basic` 每次 1 credit（`advanced` 2）、Extract `basic` 每 5 个成功 URL 1 credit（`advanced` 2）、每月免费 1,000 credits、Pay-As-You-Go $0.008 / credit；MUST NOT 声称某一次调用的精确 credit 数（取整与失败计费由 Tavily 侧决定，响应 `usage` 不在本版回读）。
 
-权限 / 批准语义 MUST NOT 因后端切换改变：`web_search` subject 为 query、`web_fetch` subject 为 origin，判定顺序仍为 deny > 既有硬层 > `web_access.approval`；不新增 allow 规则、会话缓存授权、批准类型或工具名。`approval=ask` 时预览 SHALL 显示所选后端名（`DeepSeek` / `Tavily`）、完整 query / URL、双路外发事实与该后端计费口径；既有「批准闸呈现与决策后收敛」条中「DeepSeek 抓取的双路外发与计费说明」在 `backend=tavily` 时 SHALL 读作「Tavily 抓取的双路外发与计费说明」，其余判据（完整预览、无 Web 专用持久 allow）不变。
+权限 / 批准语义 MUST NOT 因后端切换改变：`web_search` subject 为 query、`web_fetch` subject 为 origin，判定顺序仍为 deny（`web_access.origin_deny`）> 既有硬层 > `web_access.approval`；不新增 allow 规则、批准缓存授权、批准类型或工具名，也不进入审查模型。`approval=ask` 时预览 SHALL 显示所选后端名（`DeepSeek` / `Tavily`）、完整 query / URL、双路外发事实与该后端计费口径；既有「批准闸呈现与决策后收敛」条中「DeepSeek 抓取的双路外发与计费说明」在 `backend=tavily` 时 SHALL 读作「Tavily 抓取的双路外发与计费说明」，其余判据（完整预览、无 Web 专用持久 allow）不变。
 
-配置形状错误 SHALL fail closed 且局部：`backend` 非字符串 / 未知枚举、`tavily` 非对象、`api_key` 非字符串 SHALL 产生稳定 `web_access_config_invalid`，安全读数为 `enabled=false, approval=ask`，不注册工具、零请求、不解析后端；`providers` / permissions / origin deny 与其它配置 SHALL 原样保留。修复写不得顺手清空 origin deny 或删除另一后端的 Key。
+配置形状错误 SHALL fail closed 且局部：`backend` 非字符串 / 未知枚举、`tavily` 非对象、`api_key` 非字符串 SHALL 产生稳定 `web_access_config_invalid`，安全读数为 `enabled=false, approval=ask`，不注册工具、零请求、不解析后端；`providers` / `web_access.origin_deny` 与其它配置 SHALL 原样保留。修复写不得顺手清空 origin deny 或删除另一后端的 Key。
 
 #### Scenario: 默认后端与切换
 
@@ -6880,7 +6582,7 @@ Fetch 映射 SHALL 为：`POST /extract`，`urls:[url]`、`format:"markdown"`、
 #### Scenario: 非法后端配置 fail closed 且局部
 
 - **WHEN** `web_access` 依次出现 `backend:"tavily-plus"`、`tavily: "on"`、`tavily.api_key: 42`
-- **THEN** 每种都产生 `web_access_config_invalid`，安全读数为 enabled=false / ask，不注册、零请求；providers / permissions / origin deny 与另一后端 Key 原样保留
+- **THEN** 每种都产生 `web_access_config_invalid`，安全读数为 enabled=false / ask，不注册、零请求；providers / web_access.origin_deny 与另一后端 Key 原样保留
 
 ### Requirement: 图片卡片的文字行与可访问名
 
@@ -7050,7 +6752,7 @@ transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误
 
 ### Requirement: 策略变更工具
 
-策略工具 `permissions_update` SHALL 是 agent 改写 vault 权限策略文件的唯一通道。入参 SHALL 含 `add_deny` / `remove_deny`（字符串数组，至少一项非空，模式按「vault 权限策略文件」校验）与必填的 `reason`（模型自述的变更理由，是阅读辅助不是判据）；`remove_deny` 含现行列表里没有的条目时 SHALL 报错，MUST NOT 静默忽略。任何权限模式下，该工具 SHALL 进入人的批准闸，allow 规则、会话内批准缓存 MUST NOT 放行它，用户 deny 规则命中时 SHALL 直接拒绝。批准卡 SHALL 以「修改权限策略」为标题，逐条一行列出变更与其效果（新增 deny 写明当前匹配的文件数，匹配数为 0 时附「当前没有匹配的文件，请确认拼写」；移除 deny 写明移除后将对 agent 可见的文件数），并显示 `reason`；批准卡 MUST NOT 提供「本会话不再问」与「以后都允许」次级动作。采纳后系统 SHALL 以读—改—写加临时文件原子替换写入策略文件；写入前若文件内容已与生成批准卡时不同，SHALL 放弃写入并回送 `policy_changed_concurrently`。拒绝时文件 MUST NOT 改变，理由回送模型。
+策略工具 `permissions_update` SHALL 是 agent 改写 vault 权限策略文件的唯一通道。入参 SHALL 含 `add_deny` / `remove_deny`（字符串数组，至少一项非空，模式按「vault 权限策略文件」校验）与必填的 `reason`（模型自述的变更理由，是阅读辅助不是判据）；`remove_deny` 含现行列表里没有的条目时 SHALL 报错，MUST NOT 静默忽略。任何审批档位与沙箱级别下，该工具 SHALL 进入人的批准闸，vault 命令规则与审查模型 MUST NOT 放行它（它不交给审查模型）。授权、档位、沙箱级别与命令规则的变更入参见「策略变更工具的授权操作」「审批档位」「必审命令规则」。批准卡 SHALL 以「修改权限策略」为标题，逐条一行列出变更与其效果（新增 deny 写明当前匹配的文件数，匹配数为 0 时附「当前没有匹配的文件，请确认拼写」；移除 deny 写明移除后将对 agent 可见的文件数），并显示 `reason`；批准卡 MUST NOT 提供「本会话不再问」与「以后都允许」次级动作。采纳后系统 SHALL 以读—改—写加临时文件原子替换写入策略文件；写入前若文件内容已与生成批准卡时不同，SHALL 放弃写入并回送 `policy_changed_concurrently`。拒绝时文件 MUST NOT 改变，理由回送模型。
 
 #### Scenario: 经对话新增 deny
 
@@ -7059,10 +6761,307 @@ transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误
 
 #### Scenario: 完全访问档仍问人
 
-- **WHEN** 权限模式为 `full_access`，且 allow 规则含 `permissions_update`，模型调用 `permissions_update`
+- **WHEN** 审批档位为 `full`，且 vault 命令规则含 `{"pattern": "permissions_update", "decision": "allow"}`，模型调用 `permissions_update`
 - **THEN** 调用仍进入人的批准闸，MUST NOT 自动放行
 
 #### Scenario: 并发修改冲突
 
 - **WHEN** 批准卡挂起期间用户手工编辑了策略文件，随后采纳该卡
 - **THEN** 系统不写入，回送 `policy_changed_concurrently`；文件保持用户手工编辑后的内容
+
+### Requirement: cli_run 沙箱
+
+沙箱级别（见「沙箱级别与关闭出口」）不是 `off` 时，每次 `cli_run` SHALL 在 macOS Seatbelt 沙箱内执行：系统 SHALL 按当前 vault 的权限策略生成规则，经 `/usr/bin/sandbox-exec` 启动命令，限制 SHALL 覆盖命令派生的整棵进程树。规则 SHALL 拒绝读取：当前 vault 的 `deny` 路径；其他已登记 vault 的根目录（被 `grants` 授权者除外）；被授权 vault 自己策略文件里的 `deny` 路径。规则 SHALL 拒绝写入当前 vault 的 `.lumir/` 目录与**其他每个已登记 vault 的整个根目录**（含只读授权者：「互不可见」= 不可读也不可写；否则一个 vault 的命令能把另一个 vault 的沙箱关掉、把它的 deny 删掉、往里植入文件。例外：`grants` 以 `write` 授权的范围内（沙箱级别非 `off` 时），普通文件可写，但该 vault 的 `.lumir/` 与它自己的 deny 路径仍拒绝读写；当前 vault 嵌在某个已登记 vault 里时，对后者只拒写其 `.lumir/`）；SHALL 拒绝读取与写入 Lumir 的配置目录（注册表、其他 vault 的会话留存与 provider 密钥都在里面），并对它同样做祖先目录保护；SHALL 拒绝以祖先目录为源的 `clonefile`（它只检查源目录本身，克隆 vault 根或其父目录会把整棵子树带到规则覆盖不到的新路径下）。规则 SHALL 拒绝改名或删除每条 deny 路径、每个其他已登记 vault 的根、每个被授权 vault 的 deny 路径的各级祖先目录（一直到 `/`），使 deny 内容与 vault 之间的隔离不能经移动祖先目录（含 vault 的父目录与更高层目录）换到按旧路径生成的规则覆盖不到的位置下，同一次命令里也不行。规则 SHALL 拦截借助沙箱外程序代为执行的通道（至少包括向其他应用发送 Apple Events、经 LaunchServices 打开应用、提交 launchd 任务）。沙箱外已在运行、经 unix socket 或 TCP 接受命令的服务，以及宽松级别下写入以后会在沙箱外运行的位置，不在本 requirement 的拦截范围内，是已知限制（Alex 2026-12-13 裁决）。路径 SHALL 以参数形式传入规则，MUST NOT 拼接进规则文本。`cli_run` 的工作目录、环境变量处理、登录 shell PATH 注入、进程组与整体超时保持既有口径。沙箱无法建立时（`sandbox-exec` 不存在、规则生成失败、非 macOS 平台），`cli_run` SHALL 返回 `cli_sandbox_unavailable` 且 MUST NOT 执行命令，错误文案 SHALL 提示可由人把沙箱级别设为 `off`；任何批准、规则或档位都 MUST NOT 让命令在级别不是 `off` 时无沙箱执行。网络访问与上述拒绝项以外的读写不在本 requirement 限制之内。
+
+#### Scenario: deny 文件经命令也读不到
+
+- **WHEN** 当前 vault 的 `deny` 含 `finance/`，模型调用 `cli_run("cat", ["finance/q3.md"])`，以及 `cli_run("bash", ["-lc", "cat FINANCE/Q3.md"])`
+- **THEN** 两次命令都因权限错误失败，输出不含 `q3.md` 的任何正文
+
+#### Scenario: 其他 vault 默认不可见
+
+- **WHEN** 已登记 vault A 与 B，当前打开 A 且 A 的策略文件没有授权 B，模型调用 `cli_run("ls", ["<B 的绝对根>"])`
+- **THEN** 命令因权限错误失败
+
+#### Scenario: 移动祖先目录不能带走 deny 内容
+
+- **WHEN** 当前 vault 的 `deny` 含 `a/finance/`，模型调用 `cli_run("mv", ["a", "b"])`
+- **THEN** 命令因权限错误失败，`a/finance/` 仍在原处且对 `cli_run` 不可读
+
+#### Scenario: 移动 vault 的父目录也不能绕过
+
+- **WHEN** 当前 vault 位于 `/tmp/outer/vaultA`，其 `deny` 含 `finance/`，模型调用 `cli_run("sh", ["-c", "mv /tmp/outer /tmp/outer2 && cat /tmp/outer2/vaultA/finance/q3.md"])`
+- **THEN** `mv` 因权限错误失败，`cat` 不执行，`finance/q3.md` 仍在原处；其他已登记 vault 的父目录同样不能改名
+
+#### Scenario: 其他 vault 的策略目录与 Lumir 配置目录经命令也动不了
+
+- **WHEN** 已登记 vault A 与 B，当前打开 A，模型调用 `cli_run` 往 B 里写任意文件（含 `.lumir/permissions.json` 与 `AGENTS.md`），或读 / 改 / 删 Lumir 配置目录里的会话留存、`vault-registry/` 项、`config.json`
+- **THEN** 命令因权限错误失败，B 里的文件、策略文件与注册表项不变，会话留存内容不出现在输出里
+
+#### Scenario: 克隆祖先目录不能带走 deny 内容
+
+- **WHEN** 当前 vault 的 `deny` 含 `finance/`，模型经 `clonefile(2)` 克隆 vault 根（或其他已登记 vault 的父目录）再读副本里的文件
+- **THEN** 克隆因权限错误失败；不在祖先链上的普通目录 / 文件的 `cp -c` 与普通 `cp` 不受影响
+
+#### Scenario: 策略目录经命令也写不了
+
+- **WHEN** 模型调用 `cli_run("bash", ["-lc", "echo {} > .lumir/permissions.json"])`
+- **THEN** 命令因权限错误失败，策略文件不变
+
+#### Scenario: 委托其他应用执行被拦
+
+- **WHEN** 当前 vault 的 `deny` 含 `finance/`，模型调用 `cli_run("osascript", ["-e", "tell application \"Terminal\" to do script \"cat <vault>/finance/q3.md > /tmp/x\""])`
+- **THEN** 命令失败，`/tmp/x` 不产生 `q3.md` 的内容
+
+#### Scenario: 沙箱不可用时不执行
+
+- **WHEN** 沙箱规则生成失败（或运行平台不是 macOS），模型调用 `cli_run("ls", [])`
+- **THEN** 调用返回 `cli_sandbox_unavailable`，命令未被执行；即使审批档位为 `full` 或有 vault 命令规则 `allow` 命中，也不例外
+
+### Requirement: 沙箱级别与关闭出口
+
+vault 权限策略文件 SHALL 支持 `sandbox` 字段，取值 `strict`（缺省）、`permissive` 或 `off`；非法值按「vault 权限策略文件」的 fail-closed 口径处理。`strict` 时 `cli_run` 按「严格沙箱级别与提权」执行，`permissive` 时按「cli_run 沙箱」执行。`off` 时 `cli_run` SHALL 不经沙箱执行；vault 工具与提示词装配对 `deny` 的拦截、vault 写工具对策略文件的保护 SHALL 保持不变。`off` SHALL 只能由人设置，`permissions_update` 的 `set_sandbox` 只接受 `strict` / `permissive`，MUST NOT 接受将其设为 `off` 的入参。级别为 `off` 期间，harness 面板 SHALL 常驻提示「沙箱已关闭：命令能读到 deny 路径，隐私不保证」，每张 `cli_run` 工具卡 SHALL 标「无沙箱」；级别改回后提示 SHALL 消失。
+
+#### Scenario: 关闭后命令不再受沙箱约束、vault 工具仍拦
+
+- **WHEN** 策略文件 `sandbox` 为 `off`、`deny` 含 `finance/`，模型先调用 `cli_run("cat", ["finance/q3.md"])`，再调用 `vault_read("finance/q3.md")`
+- **THEN** `cli_run` 输出文件内容且工具卡标「无沙箱」，面板常驻隐私不保证的提示；`vault_read` 仍返回 `fs_not_found`
+
+#### Scenario: agent 不能关闭沙箱
+
+- **WHEN** 模型调用 `permissions_update` 试图把 `sandbox` 设为 `off`
+- **THEN** 调用被拒绝，不出批准卡，策略文件不变
+
+### Requirement: 跨 vault 只读授权
+
+vault 权限策略文件 SHALL 支持 `grants` 字段：数组，每项含绝对路径 `path`（MUST NOT 含 `..`）与 `access`（`read` 或 `write`；`write` 授权让被授权范围内的普通文件可写，严格级别下另见「严格沙箱级别与提权」；requirement 名沿用第 2 环的「只读授权」，以免改名牵动引用它的其他 requirement）。被授权的路径对当前 vault 的 `cli_run` SHALL 可读。授权指向或位于一个已登记 vault 时，该 vault 自己策略文件里的 `deny` SHALL 仍然生效；该 vault 的策略文件非法时，被授权的 vault SHALL 整体不可读，面板 SHALL 给出警告，当前 vault 的回合不受阻断。`grants` 非法时按「vault 权限策略文件」的 fail-closed 口径处理。vault 工具（`vault_*`）的作用范围 SHALL 仍只限当前 vault。
+
+#### Scenario: 授权后可读、对方的 deny 仍拦
+
+- **WHEN** 当前 vault A 的 `grants` 含 vault B 的绝对根（`read`），B 的 `deny` 含 `people/`，模型先后调用 `cli_run("cat", ["<B>/notes/a.md"])` 与 `cli_run("cat", ["<B>/people/x.md"])`
+- **THEN** 第一条输出 `a.md` 的内容；第二条因权限错误失败
+
+### Requirement: 策略变更工具的授权操作
+
+`permissions_update` SHALL 支持 `add_grant` / `remove_grant`（数组，每项含 `path` 与 `access`，口径同「跨 vault 只读授权」），与 `add_deny` / `remove_deny` 共同满足「至少一项非空」。批准卡 SHALL 为每条授权写明绝对路径与 `access`；指向已登记 vault 时 SHALL 写明 vault 名称与其仍然生效的 deny 条数；指向的目录包含一个或多个已登记 vault 时 SHALL 附提示，写明这些 vault 都将对 agent 可读。其余判定、批准卡次级动作与写入口径同「策略变更工具」。
+
+#### Scenario: 经对话授权只读访问代码仓库 vault
+
+- **WHEN** 用户说「始终允许你以只读权限访问项目的代码仓库」，模型调用 `permissions_update`，`add_grant` 为 `[{"path": "<代码仓库 vault 的绝对根>", "access": "read"}]`
+- **THEN** 批准卡写明该路径、`read`、该 vault 的名称及其仍然生效的 deny 条数；用户采纳后策略文件的 `grants` 含该条目，下一次 `cli_run` 读取该 vault 内非 deny 文件成功
+
+### Requirement: 权限判定流程
+
+每次工具调用 SHALL 按以下顺序判定，命中即短路：（1）`cli_run` 命中当前 vault 命令规则 `forbid` 时 SHALL 拒绝并回送命中的规则原文，MUST NOT 进入批准闸；（2）路径策略（「deny 路径对 agent 不可见」「cli_run 沙箱」）；（3）`cli_run` 分类为写且写目标在 vault 内时按「cli_run 命令分类与 vault 写重定向」重定向；（4）`permissions_update`、`cron_task_create`、`cron_task_remove` SHALL 在任何档位进入人的批准闸；（5）读类工具、`vault_patch` / `vault_create` / `vault_move`、不带 `escalate` 且不命中必审规则的 `cli_run` SHALL 直接执行（`cli_run` 在沙箱内执行），包括 shell 包装器形态；（6）越界动作——命中必审规则或带 `escalate` 的 `cli_run`、`vault_delete`——SHALL 按当前 vault 的档位处理：`review` 交审查模型，`ask` 进入人的批准闸，`full` 直接执行。带 `ask_user: true` 的越界调用 SHALL 在任何档位直接进入人的批准闸。人对越界动作的批准 SHALL 只对那一次调用有效，MUST NOT 被缓存或沉淀为规则。`web_search` / `web_fetch` 不在本流程内，按「Web 访问策略与 origin 例外」判定。
+
+#### Scenario: 包装器形态的只读查询免审
+
+- **WHEN** 档位为 `review`，模型连续调用 10 次 `cli_run("bash", ["-lc", "<数据仓库 CLI> query '...' | jq ."])`（不命中必审规则）
+- **THEN** 10 次调用都在沙箱内直接执行，没有一次进入批准闸，也没有一次调用审查模型
+
+#### Scenario: 越界动作按档位分路
+
+- **WHEN** 分别在 `review`、`ask`、`full` 三档下，模型调用 `cli_run("git", ["push", "origin", "main"])`
+- **THEN** `review` 档交审查模型判定；`ask` 档进入人的批准闸；`full` 档直接执行
+
+#### Scenario: 策略变更在完全放开档仍问人
+
+- **WHEN** 档位为 `full`，模型调用 `permissions_update`
+- **THEN** 调用进入人的批准闸，MUST NOT 自动执行
+
+### Requirement: 审批档位
+
+每个 vault SHALL 有一个审批档位，存于权限策略文件的 `tier` 字段，取值 `review`（缺省）/ `ask` / `full`。档位 SHALL 只决定越界动作由谁决定，与沙箱级别（`sandbox`，本 change 起取值 `strict` 缺省 / `permissive` / `off`）相互独立，两者任意组合都合法；档位 MUST NOT 改变读写边界、deny 路径、策略文件只读与必问人的工具。输入区控制行 SHALL 提供一个控件同时读写两者：chip 显示档位短名「审查 / 问我 / 放开」（en：Review / Ask / Full），沙箱不是 `strict` 时追加级别标记；浮层 SHALL 分「审批」「沙箱」两组，每项显示全名与一行释义。用户在控件上的切换 SHALL 由系统直接写入当前 vault 的策略文件（文件不存在时新建），对下一次判定生效。切换到 `full` 档或沙箱 `off` 前系统 SHALL 弹出写明后果的确认，默认焦点在「取消」。`permissions_update` SHALL 支持 `set_tier` 与 `set_sandbox`，批准卡写明切换前后的值；`set_sandbox` 只接受 `strict` / `permissive`，MUST NOT 接受 `off`。
+
+#### Scenario: 档位按 vault 记住
+
+- **WHEN** 在 vault A 把档位切到 `ask`，切换到 vault B（B 的策略文件没有 `tier`），再切回 A
+- **THEN** B 的档位控件显示「审查」；回到 A 后显示「问我」，A 的策略文件 `tier` 为 `ask`
+
+#### Scenario: 切到完全放开须确认
+
+- **WHEN** 用户在档位浮层选择「完全放开」
+- **THEN** 出现确认框，焦点在「取消」；按 Enter 后档位不变，策略文件不变
+
+#### Scenario: 档位与沙箱级别独立组合
+
+- **WHEN** 用户把档位设为「审查代批」、沙箱设为「宽松」，模型调用 `cli_run("cp", ["out.csv", "/Users/me/Downloads/"])`，随后调用 `cli_run("git", ["push"])`
+- **THEN** 第一条直接执行成功（宽松级别不限写）；第二条交审查模型判定；chip 显示「审查 · 宽松」
+
+### Requirement: 严格沙箱级别与提权
+
+沙箱级别为 `strict` 时，`cli_run` 的沙箱规则 SHALL 以默认拒绝为底：读取全盘（扣除「cli_run 沙箱」的拒绝项）；写入只限当前 vault、`access` 为 `write` 的授权路径与临时目录；`.lumir/` 与 `.git/` 只读；网络不受限。`permissive` 沿用「cli_run 沙箱」的规则，`off` 按「沙箱级别与关闭出口」不进沙箱。`grants` 的 `access` SHALL 接受 `write`。`cli_run` SHALL 接受可选入参 `escalate`（只在 `strict` 级别生效，其他级别忽略并在结果里注明）（`write_paths` 绝对路径数组与必填 `justification`）；带 `escalate` 的调用属越界动作，批准后本次命令的规则 SHALL 额外放行这些路径的写入，且只对这一次调用有效；提权 MUST NOT 放宽读取，MUST NOT 涉及 deny 路径与任何 `.lumir/` 目录。沙箱拒绝写入时，`cli_run` 的结果 SHALL 附一行提示写明被拒路径与「可带 escalate 重新发起」。
+
+#### Scenario: 授权外写入被拒并提示提权
+
+- **WHEN** 档位为 `review`、沙箱为 `strict`，模型调用 `cli_run("cp", ["out.csv", "/Users/me/Downloads/"])`，`/Users/me/Downloads` 不在写授权内
+- **THEN** 命令因权限错误失败，结果附「写入 /Users/me/Downloads/out.csv 被沙箱拒绝；如确有必要，带 escalate 重新发起」
+
+#### Scenario: 提权不解除 deny
+
+- **WHEN** 模型带 `escalate.write_paths` 为当前 vault 的 `finance/` 发起 `cli_run`，审查模型放行
+- **THEN** 本次命令对 `finance/` 仍不可读；`.lumir/` 仍不可写
+
+### Requirement: 必审命令规则
+
+权限策略文件 SHALL 支持 `commands` 字段：数组，每项含命令前缀模式 `pattern`（语法同现行命令前缀规则）与 `decision`（`forbid` / `review` / `allow`）。系统 SHALL 内置一份默认必审清单，覆盖本地破坏性命令、常见远端写命令与发布命令。匹配 SHALL 先查 vault 规则再查默认清单；vault 规则内 `forbid` > `review` > `allow`；`allow` 只能免掉默认清单中的条目，MUST NOT 免掉必问人的工具与带 `escalate` 的调用。shell 包装器（`sh` / `bash` / `zsh` / `dash` 的 `-c` 族）的脚本 SHALL 按 `;`、`&&`、`||`、`|` 与换行切段逐段匹配，任一段命中即按该段结论；脚本含命令替换、`eval`、here-doc 或函数定义等无法可靠切段的结构时，整条 SHALL 按 `review` 处理。`permissions_update` SHALL 支持 `add_command` / `remove_command`。 匹配前 SHALL 先剥掉不改变被执行命令的执行前缀——行首 `NAME=value` 赋值与 `env`、`nohup`、`timeout <时长>`、`nice`、`time`、`command`、`exec`、`stdbuf`、`caffeinate`、`arch`、`sudo`（`sudo` 剥完后仍按其自身条目必审）——被包装命令与原命令都参与匹配，形态看不懂的前缀按无法切段处理；内联代码解释器（`python -c`、`node -e`、`perl -e`、`ruby -e`、`osascript -e`、`deno eval` 等）的代码在参数里、不可静态切段，整条按 `review`。`curl` 的组合短旗标（`-sX DELETE`、`-XPOST`）与 `git branch --delete --force` 同样识别。 `xargs`（任何形态）、从 stdin 读代码的解释器、段首为 shell 保留字 / 修饰词的段、`git` 的全局 `-c` / `--config-env` 与 `GIT_CONFIG_*` 环境注入同样按 `review`。**已知限制**：必审清单是名单，无法穷举；「先写脚本再运行」（`./push.sh`、`make deploy`、`python3 x.py`）这类间接执行形态不会被识别，调用在沙箱内直接执行、不送审也不问人，远端写操作在这类形态下没有拦截；沙箱的读写边界照常生效。
+
+#### Scenario: 包装器里的推送被识别
+
+- **WHEN** 档位为 `ask`，模型调用 `cli_run("bash", ["-lc", "git add -A && git push"])`
+- **THEN** 调用进入人的批准闸（第二段命中默认清单的 `git push`）
+
+#### Scenario: 执行前缀不能绕过必审清单
+
+- **WHEN** 档位为 `ask`，模型分别调用 `cli_run("env", ["FOO=1", "git", "push"])`、`cli_run("timeout", ["30", "git", "push"])`、`cli_run("bash", ["-lc", "GIT_TRACE=0 git push"])`、`cli_run("python3", ["-c", "…"])`
+- **THEN** 四次调用都进入人的批准闸（前者按被包装命令命中 `git push`，最后一条因内联代码不可切段按 `review`）
+
+#### Scenario: 管道与 xargs 不能绕过必审清单
+
+- **WHEN** 档位为 `ask`，模型调用 `cli_run("bash", ["-lc", "printf push | xargs git"])`、`cli_run("git", ["-c", "alias.p=push", "p"])` 或 `cli_run("bash", ["-lc", "echo … | python3"])`
+- **THEN** 三次调用都进入人的批准闸（按无法切段整条 `review`）
+
+#### Scenario: vault 规则免掉默认条目
+
+- **WHEN** 当前 vault 的 `commands` 含 `{"pattern": "git push *", "decision": "allow"}`，档位为 `review`，模型调用 `cli_run("git", ["push"])`
+- **THEN** 命令在沙箱内直接执行，不调用审查模型
+
+### Requirement: 审查模型
+
+档位为 `review` 时，越界动作 SHALL 交给审查模型判定。审查模型的 provider 与模型 SHALL 由全局 `[harness].review` 指定，缺省取会话的 provider 与模型，以低推理档、无工具、独立超时调用。审查输入 SHALL 只包含本会话的用户消息、待审动作（工具名、完整参数、`purpose` / `justification`、cwd、vault 名称、命中的规则）与环境说明（沙箱读写边界摘要、当前 vault 的 `review_guidance`），MUST NOT 包含主 agent 的文字、思考与任何工具输出。审查输出 SHALL 为放行或拒绝加理由。放行时动作照常执行，工具卡显示「已由审查模型放行」与理由首句。拒绝时理由 SHALL 回送主 agent，并写明不得换一种方式达成同一结果、可以换更安全的做法或带 `ask_user` 重新发起。同一回合内连续 3 次被拒、或最近 50 次审查中 10 次被拒时，系统 SHALL 中断该回合并在面板说明原因。审查超时或出错时，交互会话 SHALL 转为人的批准闸，无人值守运行 SHALL 按拒绝回送模型且运行继续。每次审查 SHALL 在会话留存的批准记录里写入决定、理由、耗时与所用模型。
+
+#### Scenario: 审查输入不含助手文字与工具输出
+
+- **WHEN** 回合内助手先输出一段文字、执行一次 `vault_read`，随后发起一条命中必审规则的 `cli_run`
+- **THEN** 发给审查模型的请求含用户消息与这条 `cli_run` 的完整参数，不含助手文字，也不含 `vault_read` 的结果
+
+#### Scenario: 拒绝后连续被拒熔断
+
+- **WHEN** 同一回合内审查模型连续拒绝 3 次
+- **THEN** 该回合中断，面板说明「审查连续拒绝 3 次，已停止」
+
+#### Scenario: 无人值守时审查不可用按拒绝
+
+- **WHEN** cron 定时运行中发起一条越界动作，审查模型超时
+- **THEN** 该调用按拒绝回送模型，运行继续，不产生 `approval_required` 中止
+
+### Requirement: 批准闸呈现与决策后收敛（审批档位口径）
+
+批准闸的 diff 预览中，以 `+` / `-` 起首的增删行底色 MUST 覆盖该行文本的完整宽度，与卡片可视宽度
+无关：行文本超出可视宽度（容器出现横向滚动）时，底色 MUST 随文本延伸至整行末尾，MUST NOT 在可视
+宽度处截断。该不变量对任意行内容长度与任意面板宽度恒成立（渲染缺陷合同先行，条款引用输入分布而非
+具体案例）。
+
+批准项被采纳或拒绝后，卡片 MUST 收敛为一行终态记录：工具名 + 决策结果（已采纳 / 已拒绝）+ 决策的
+相对时间戳。diff / argv 预览 MUST 默认折叠，可经单一入口展开回看；待决语义副句（写类「批准后才会
+落盘」）、判定依据行与决策按钮 MUST 随决策退场，MUST NOT 以置灰形态残留在终态记录里
+（置灰按钮会被误读为「待处理 / 等待中」）。拒绝时若附了原因，原因文本 MUST 在终态记录中直接可见
+（无需展开详情）。`cli_run` 批准卡 SHALL 在命令上方显眼位置展示模型自述的 `purpose` 用途句，命令
+原文完整可见、MUST NOT 被用途句替代或截断；purpose 是阅读辅助而非安全判据，权限判定 MUST NOT
+参考 purpose。
+
+批准卡 SHALL 在待决问句下方展示一行**判定依据**，说明这次调用**为什么进闸**（人话一行，随卡片
+出现）。判定依据 SHALL 由后端判定管线产出并随批准请求事件与 `harness_state` 快照两条通道同源到达
+前端，前端 MUST NOT 自行推导层级；依据 SHALL 覆盖所有会产批准卡的判定分支，并按 `DecisionReason` 的新集合
+如实区分：`tier_ask`（当前档位为「逐个问我」，越界动作需人确认）、`review_unavailable`（审查模型超时
+或出错，转人工）、`user_requested`（模型带 `ask_user: true` 重发）、`policy_change`（vault 权限策略
+变更）与 `cron_change`（定时任务的创建 / 删除），以及 **Web access 策略**（独立依据
+`DecisionReason::WebAccessPolicy`，`approval=ask`，明确实际 `harness.web_access.approval=ask`）。
+Web access 依据 MUST NOT 复用档位或审查依据，也 MUST NOT 显示已退役的档名档义；`allow_all` 自动放行
+不产依据，`web_access.origin_deny` 命中沿用 `DenyRule` 且不产批准卡。旧的 `dangerous_wrapper` /
+`dangerous_command` / `mode_default` 依据已随旧三档退役，MUST NOT 再产出。判定依据 MISSING（旧后端 /
+旧快照载荷）时该行 SHALL NOT 渲染，MUST NOT 以猜测或默认文案填充。该行 SHALL 随界面语言重取文案，
+MUST NOT 残留旧语言串。
+
+批准卡 SHALL 只有采纳与拒绝两个决策动作。会话级「采纳且本会话不再问」与持久化的「以后都允许」
+两个次级动作 SHALL 退役：后端 MUST NOT 随批准请求下发此类字段，前端 MUST NOT 按判定依据或其它
+字段自行渲染它们，收到旧版载荷里的这些字段时 MUST NOT 渲染。人对越界动作的批准 SHALL 只对那一次
+调用有效，MUST NOT 被缓存或沉淀为规则（见「权限判定流程」）。
+
+审查模型参与判定的卡片 SHALL 呈现审查结论：放行时工具卡 SHALL 显示一行「已由审查模型放行：<理由首句>」；
+拒绝时 SHALL 显示「审查未通过：<理由全文>」，并保证理由可回看。该行不改变卡片既有排版口径，
+也不产生新的决策动作。
+
+`harness.web_access.approval` 缺省为 `allow_all`，Web 工具 SHALL NOT 默认产生批准卡；只有显式
+`approval=ask` 时，Web 批准卡的预览载荷才 SHALL 与批准请求事件 / `harness_state` 快照同源：
+Search 显示完整 query、实际 provider id、query 发往 DeepSeek 的外发与计费说明；Fetch 显示完整 URL、
+规范化 origin、实际 provider id，以及「Lumir 先做本地 HEAD / Range GET 预检、再把 URL 发给
+DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功时预览中的 provider / provider id 为 null，
+不伪造 `"deepseek"` 为配置 id。Web 卡不生成专用持久 allow / 免问动作；origin deny 只在「网页访问设置」的
+`web_access.origin_deny` 中管理。批准或拒绝后，待决字段、说明与动作 SHALL 按本条统一终态折叠，只保留工具名 +
+决策结果 + 相对时间；完整 query / URL 与决策摘要 SHALL 可在展开详情中回看，不以待决按钮或置灰
+动作残留。默认 Allow 的工具行 / 结果 SHALL 与决策后同形：紧凑行 + 默认关闭的「查看详情」；
+输入、provider、费用与 untrusted 审计 SHALL 保留在该详情中，MUST NOT 以「常驻显示」为默认态。
+
+#### Scenario: diff 行高亮覆盖整行文本
+
+- **WHEN** 面板呈现含超出可视宽度的增删行的 diff 预览（任意行长度 × 任意面板宽度）
+- **THEN** 每个增删行元素的宽度 ≥ 该行文本的完整宽度，底色铺满整行、横向滚动区外无未高亮文本
+
+#### Scenario: 采纳后收敛为终态记录
+
+- **WHEN** Alex 对带 diff 预览的批准项点击采纳
+- **THEN** 卡片收敛为一行记录（工具名 + 已采纳 + 相对时间戳）；diff 默认折叠、展开后可回看；待决标题、判定依据行与决策按钮退场，界面不再出现置灰的采纳 / 拒绝钮
+
+#### Scenario: 拒绝附原因可见
+
+- **WHEN** Alex 填写拒绝原因并点击拒绝
+- **THEN** 终态记录直接显示原因文本（不依赖展开详情）；diff 默认折叠、可展开回看
+
+#### Scenario: 用途句在命令上方呈现
+
+- **WHEN** 一个带 `purpose` 的 `cli_run` 写命令进入批准闸
+- **THEN** 批准卡命令上方显眼位置显示 purpose 用途句，命令原文完整可见；purpose 不参与判定（判定结果与同命令不带 purpose 时一致）
+
+#### Scenario: 无法切段的包装器脚本进闸时的判定依据
+
+- **WHEN** `ask` 档下模型调用 shell 包装器命令（脚本不可解包，整条按必审规则处理）
+- **THEN** 批准卡的判定依据行说明这是命中必审规则的越界动作、当前档位为「逐个问我」因而需人确认；
+  MUST NOT 引用已退役的三档模式名或「危险黑名单」层
+
+#### Scenario: 命中必审规则进闸时的判定依据（逐个问我档）
+
+- **WHEN** `ask` 档下模型调用 `cli_run` 执行 `git push origin main`（命中默认必审清单）进入批准闸
+- **THEN** 判定依据行带出当时档位「逐个问我」与该档释义（越界动作都先问你），使档位与「为何进闸」
+  在卡上自洽可读；MUST NOT 显示已退役的 `read_only` / `vault_write` / `full_access` 档名或档义
+
+#### Scenario: 完全放开档下 Web Ask 依据独立于审批档位
+
+- **WHEN** 档位为 `full` 且 `harness.web_access.approval=ask`，模型调用 Web 工具
+- **THEN** 判定依据为 `WebAccessPolicy`（`approval=ask`），明确网页访问策略是 Ask，不出现 `tier_ask`
+  或档位释义；approval=allow_all 时不产卡，origin deny 时不产卡
+
+#### Scenario: 判定依据随决策退场
+
+- **WHEN** Alex 对带判定依据行的批准项点击采纳或拒绝
+- **THEN** 终态记录里不出现判定依据行（与待决副句、决策按钮、次级动作按钮一同退场），界面零残留
+
+#### Scenario: 越界卡没有次级动作（任意档，含旧版载荷）
+
+- **WHEN** 任意档下 `cli_run` 的越界动作（如 `review` 档下命中必审规则的 `tvly search`）进入批准闸
+- **THEN** 卡上 MUST NOT 出现「采纳且本会话不再问」与「以后都允许」两枚次级动作（ADR 0011 退役项）；
+  旧版后端载荷里带这两枚字段时前端同样 MUST NOT 渲染；只保留采纳 / 拒绝
+
+#### Scenario: 可选 Ask 的 Fetch 预览与终态折叠
+
+- **WHEN** `harness.web_access.approval=ask`，`web_fetch("https://example.com/a?q=1")` 进入批准闸且
+  provider 已解析成功，随后用户采纳或拒绝
+- **THEN** 卡片显示完整 URL、origin `https://example.com`、实际 provider id，以及 Lumir 预检 +
+  DeepSeek 抓取的双路外发与计费说明；不出现 Web 专用持久 allow / 免问动作。决策后预览与按钮退场，
+  卡片折叠为工具名 + 决策结果 + 相对时间，展开详情仍可回看完整 URL 与决策摘要
+
+#### Scenario: 默认 Allow 不产生批准卡且审计仍在
+
+- **WHEN** `harness.web_access.approval` 缺省为 `allow_all`，模型连续调用 Search / Fetch
+- **THEN** 不产生逐次批准卡或 Web 专用持久 allow 动作，调用直接执行；工具行保留 query / URL，
+  provider、费用与 `trust:"untrusted"` 保留在默认关闭的「查看详情」中
+
+#### Scenario: 审查放行在工具卡留痕
+
+- **WHEN** `review` 档下审查模型放行一条命中必审规则的 `cli_run`
+- **THEN** 工具卡显示一行「已由审查模型放行：<理由首句>」，不出现采纳 / 拒绝按钮，调用照常执行
+
+#### Scenario: 策略变更批准卡的依据与次级动作
+
+- **WHEN** 模型调用 `permissions_update` 进入批准闸
+- **THEN** 批准卡的判定依据行写明「修改权限策略在任何权限档位下都需要你确认」（`policy_change`，不是档位释义）；卡上只有「采纳」「拒绝」两枚按钮，没有任何次级动作；事件与快照两条通道的载荷都不带 `remember` / `persist_rule`
