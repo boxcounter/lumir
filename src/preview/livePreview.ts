@@ -31,7 +31,7 @@ import {
   isImageName,
   resolveImagePath,
 } from "./attachments";
-import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler, LinkedImageMark } from "./attachments";
+import type { AttachmentProvider, ImageOpenHandler, ImageQuoteHandler, ImageLink } from "./attachments";
 import type { ImageLightbox } from "../lightbox";
 import { findWikilinkSpans } from "./wikilinks";
 import { createLinkMarkElement } from "./link-mark";
@@ -1854,7 +1854,10 @@ function collectSyntaxDecorations(
         // change fix-bracket-bare-url-link-dec12）。此前只看「有没有 URL 子节点」：`![https://x]` 被渲染成远程图片占位，
         // `![https://a](b)` 取标签里的 `a` 当图片源。
         // 显露 C（change add-image-reveal-and-cmd-enter-dec12）：选区严格重叠即原文与图片并显（pushImageRef）。
-        const deco = standardImageDecoration(ref.node, doc, ctx);
+        // 外层渲染态标准链接（图片之外还有文字、多张图、强调包着图片等形态；图片恰好是全部显示内容的那种在 Link 分支就地处理）：
+        // 不画尾标，只把「外层链接可不可激活」交给图片——可激活时单击按外层链接、图片取链接手形（change fix-linked-image-arrow-wrap-dec13，
+        // ADR 0010 第 1 条外观如实）。能走到这里说明祖先链接没有因显露而剪枝。
+        const deco = standardImageDecoration(ref.node, doc, ctx, enclosingImageLink(ref.node, doc, ctx));
         if (deco !== null) {
           pushImageRef(deco, ref.from, ref.to, touchesSelection(ref.from, ref.to), decos, imageRevealAnchorOfNode(ref.node, doc));
           return false;
@@ -1920,7 +1923,7 @@ function collectSyntaxDecorations(
         // 触及时链接必然也被触及、已在上面显露；表格 cell 里的标准图片保持原文（cell 放行清单不含 Image），同样不走这里。
         const sole = table ? null : soleImageOfLink(ref.node, parts, doc);
         if (sole !== null && !touchesSelection(sole.from, sole.to)) {
-          const image = standardImageDecoration(sole, doc, ctx, { mark, inert: linkInert(form.kind, ctx) });
+          const image = standardImageDecoration(sole, doc, ctx, { mark, active: !linkInert(form.kind, ctx) });
           if (image !== null && image.spec.widget instanceof ImageWidget) {
             decos.push(image.range(sole.from, sole.to));
             return false;
@@ -2002,12 +2005,25 @@ function pushImageRef(
   decos.push(deco.range(from, to));
 }
 
+/** 图片所在的标准链接（最近的、有 `(target)` 的 `Link` 祖先）给图片的口径：不画尾标，只给可激活与否；不在标准链接里时 undefined。
+ *  可激活的判据与 linkClassFor / link-follow 的 linkTargetAt 同源：blocked 形态与缺解析基准的应用内笔记 / 资产不可激活（点击不被链接拦截）。 */
+function enclosingImageLink(node: SyntaxNode, doc: Text, ctx: PreviewContext): ImageLink | undefined {
+  for (let p = node.parent; p !== null; p = p.parent) {
+    if (p.name !== "Link") continue;
+    const parts = standardLinkParts(p, doc);
+    if (parts === null) continue;
+    const form = classifyLinkTarget(parts.target);
+    return { mark: null, active: form.kind !== "blocked" && !linkInert(form.kind, ctx) };
+  }
+  return undefined;
+}
+
 /** 标准 `![alt](path)` 节点的图片装饰（没有 `(target)` 的形态不是图片，返回 null）。 */
-function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext, linkMark?: LinkedImageMark): Decoration | null {
+function standardImageDecoration(node: SyntaxNode, doc: Text, ctx: PreviewContext, link?: ImageLink): Decoration | null {
   // 判据与链接同一份（links.ts 的 standardImageTarget，change fix-bracket-bare-url-link-dec12）：无 `(target)` 的 `![S]` 不是图片。
   const image = standardImageTarget(node, (from, to) => doc.sliceString(from, to));
   if (image === null) return null;
-  return buildStandardImage(image.target, doc.sliceString(node.from, node.to), ctx, linkMark);
+  return buildStandardImage(image.target, doc.sliceString(node.from, node.to), ctx, link);
 }
 
 /** 显露态构造（链接 / 强调）子树里的每张标准图片按显露态并显（与 Image 分支同一份 pushImageRef）：挂载位置取
@@ -2053,10 +2069,10 @@ function buildStandardImage(
   target: string,
   rawRef: string,
   ctx: PreviewContext,
-  linkMark?: LinkedImageMark,
+  link?: ImageLink,
 ): Decoration {
   if (/^https?:\/\//.test(target)) {
-    return Decoration.replace({ widget: new ImageWidget(target, REMOTE_IMAGE_SRC, rawRef, undefined, undefined, linkMark) });
+    return Decoration.replace({ widget: new ImageWidget(target, REMOTE_IMAGE_SRC, rawRef, undefined, undefined, link) });
   }
   const provider = ctx.attachmentProvider();
   if (!provider) {
@@ -2072,7 +2088,7 @@ function buildStandardImage(
       rawRef,
       imageOpenHandler(ctx),
       imageQuoteHandler(ctx),
-      linkMark,
+      link,
     ),
   });
 }

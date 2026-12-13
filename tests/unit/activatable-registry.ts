@@ -395,13 +395,13 @@ export const REGISTRY: readonly RegistryEntry[] = [
     kind: "element",
     face: "editor-body",
     category: "out",
-    element: "套在外链里的图片（终态 <img>，README 徽章形态）",
+    element: "套在外链里的图片（终态 <img>：README 徽章形态、链接里文字 + 图片等）",
     selector: ".cm-lp-image-linked-active img",
     cursorRules: [".cm-lp-image-linked-active .cm-lp-image-zoom"],
     gestures: EDITOR_OUT,
     hover: HAND,
     tests: ["tests/visual/scenes/linked-image-arrow-dec13.spec.ts", T.census],
-    note: "外层链接优先（change add-image-reveal-and-cmd-enter-dec12）：单击弹链接菜单、⌘-点击 / ⌘⏎ 直接打开、⌥⏎ 弹菜单，从不放大；指针取链接手形（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条外观如实）。外层链接不可激活（无解析基准）时不带 -active，单击照旧放大、保留 zoom-in，归上一条",
+    note: "外层链接优先（change add-image-reveal-and-cmd-enter-dec12）：单击弹链接菜单、⌘-点击 / ⌘⏎ 直接打开、⌥⏎ 弹菜单，从不放大；指针取链接手形（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条外观如实）——外层链接可激活的任何图片都如此（链接全部内容是一张图时尾标另画在图片右下角外侧）",
   },
   // ── vault 外只读文档 ──────────────────────────────────────────────────────
   {
@@ -455,6 +455,19 @@ export const REGISTRY: readonly RegistryEntry[] = [
     hover: HAND,
     tests: [T.menu, T.census],
     note: "外链不需要 vault 上下文，仍可激活；菜单没有「编辑链接」项",
+  },
+  {
+    kind: "element",
+    face: "readonly-doc",
+    category: "image",
+    element: "套在无解析基准链接里的图片（终态 <img>）",
+    selector: ".cm-lp-image:not(.cm-lp-image-linked-active) img",
+    cursorRules: [".cm-lp-image-zoom"],
+    gestures: { ...INERT, click: "查看", cmdClick: "查看", cmdEnter: "查看" },
+    hover: { plain: "zoom-in", cmd: "zoom-in", ctrl: "非手形" },
+    dblClick: "进入编辑",
+    tests: ["tests/visual/scenes/linked-image-arrow-dec13.spec.ts", T.census],
+    note: "外层链接（应用内笔记 / 资产）没有解析基准、不可激活，链接不拦截点击：单击 / ⌘-点击放大，保留放大光标（change fix-linked-image-arrow-wrap-dec13，ADR 0010 第 1 条外观如实）；尾标是类别标识，照旧画在图片右下角外侧",
   },
   // ── frontmatter 属性盒 ────────────────────────────────────────────────────
   {

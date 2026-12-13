@@ -17,8 +17,8 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 3. **显露态不变**：光标进入链接后，链接整条显露原文、图片排在原文下一行、不带尾标、宽度回到不套链接时，与修前逐值相同；进出显露态仍是同一个 `<img>`、不重读字节（尾标原地增删）。
 4. **点击与读屏不变**：单击尾标或图片弹出外层链接的菜单，`⌘`-点击直接打开外层链接，与修前相同（尾标的命中范围从图片下一行移到图片右侧）；尾标照旧不进阅读顺序，图片 alt 不变。
 5. **登记表与人读文档**：`tests/unit/replace-widget-registry.test.ts` 与 `docs/specs/replace-widget-contracts.md` 的 `image-local` / `image-remote` 两条补尾标与宽度口径、测试指针；`tests/unit/activatable-registry.ts` 编辑器图片一条的说明补一句。
-6. **套链接图片的指针外观如实**（lead 2026-12-13 并入本 change：修前就有的偏差，违反 ADR 0010 第 1 条「外观如实」，无新裁决点）：外层链接可激活时，图片的指针取链接的手形（按住 `⌃` 时退为 default），不再显示放大光标——单击弹链接菜单、`⌘`-点击打开链接，从不放大。外层链接不可激活（没有解析基准）时链接不拦截点击、单击照旧放大，保留放大光标。普查 `activatable-census` 的编辑器 fixture 加入一枚套外链的徽章，`tests/unit/activatable-registry.ts` 为它新增一条登记（类别 ↗︎、手势同外链），编辑器图片一条的选择器排除它；修前普查判红「点击声明『查看』、实测『弹出链接菜单』」。→ 同一条 MODIFIED 补一句。
-7. **测试与真机场景**：新视觉场景 `tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua，失败测试先行、反向必红）；新增 chromium 元素级像素基线一张（候选待过目）；真机场景两份（小徽章 / 满栏宽），只写、过 `--check`、不跑。
+6. **套链接图片的指针外观如实**（lead 2026-12-13 并入本 change：修前就有的偏差，违反 ADR 0010 第 1 条「外观如实」，无新裁决点；评审 r1 P2-1 后扩到全部形态）：外层链接可激活时，链接里的**任何**图片（图片恰好是全部显示内容、链接里还有文字、多张图、alt 为空等）的指针取链接的手形（按住 `⌃` 时退为 default），不再显示放大光标——单击弹链接菜单、`⌘`-点击打开链接，从不放大。外层链接不可激活（没有解析基准）时链接不拦截点击、单击照旧放大，保留放大光标。普查 `activatable-census` 的编辑器 fixture 加入一枚套外链的徽章与一条「文字 + 图片」的外链，`tests/unit/activatable-registry.ts` 为它新增一条登记（类别 ↗︎、手势同外链），编辑器图片一条的选择器排除它；修前普查判红「点击声明『查看』、实测『弹出链接菜单』」。→ 同一条 MODIFIED 补一句。
+7. **测试与真机场景**：新视觉场景 `tests/visual/scenes/linked-image-arrow-dec13.spec.ts`（chromium + webkit-realua，失败测试先行、反向必红）；新增 chromium 元素级像素基线一张（lead 依 Alex 授权代过目放行）；一个真机场景 `222i` 覆盖小徽章与满栏宽两种形态，只写、过 `--check`、由 device-runner 跑。
 
 ## Non-goals
 

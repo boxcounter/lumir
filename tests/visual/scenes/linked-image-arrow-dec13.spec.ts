@@ -239,6 +239,90 @@ test("外观如实：套在链接里的图片显示链接的手形（按住 ⌃ 
   expect(await cursorOf(0), "显露态回到放大光标").toBe("zoom-in");
 });
 
+// 评审 r1 P2-1：外层链接可激活的**任何**图片都按外层链接（单击弹菜单、从不放大），指针一律取链接手形——不只「图片是链接全部内容」那一种。
+const MIXED = [
+  "[前缀 ![混合甲](assets/badge.svg)](" + url("badge") + ")",
+  "[![混合乙](assets/badge.svg) 后缀](" + url("medium") + ")",
+  "[![两张甲](assets/badge.svg)![两张乙](assets/medium.svg)](" + url("wide") + ")",
+];
+test("外观如实：链接里还有文字 / 多张图时，每张图同样取链接手形、单击弹外层链接菜单，尾标仍挂在链接末尾", async ({ page }) => {
+  await openScene(page, { "mixed.md": docOf(MIXED) }, "mixed.md", 4);
+  const imgs = page.locator(".cm-content .cm-lp-image img");
+  const menu = page.locator(".lumir-link-menu:not([hidden])");
+  for (let i = 0; i < 4; i++) {
+    const im = imgs.nth(i);
+    await im.scrollIntoViewIfNeeded();
+    const alt = await im.getAttribute("alt");
+    expect(await im.evaluate((el) => getComputedStyle(el).cursor), alt + "：链接手形").toBe("pointer");
+    await page.keyboard.down("Control");
+    await page.mouse.move(3, 3);
+    expect(await im.evaluate((el) => getComputedStyle(el).cursor), alt + "：按住 ⌃ 时 default").toBe("default");
+    await page.keyboard.up("Control");
+    const box = (await im.boundingBox())!;
+    await page.mouse.click(box.x + Math.min(10, box.width / 2), box.y + box.height / 2);
+    await expect(menu, alt + "：单击弹外层链接的菜单").toHaveCount(1);
+    await expect(page.locator(".lumir-lightbox-overlay:not([hidden])"), alt + "：不开大图").toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await page.waitForTimeout(700);
+  }
+  // 尾标位置不变：不画进图片，仍是链接末尾的那一个（每行一个）。
+  const perLine = await page.evaluate(() => [...document.querySelectorAll(".cm-content .cm-line")].filter((l) => l.querySelector(".cm-lp-image")).map((l) => ({
+    marks: l.querySelectorAll(".cm-lp-link-mark").length,
+    inImage: l.querySelectorAll(".cm-lp-image .cm-lp-link-mark").length,
+  })));
+  expect(perLine).toEqual([{ marks: 1, inImage: 0 }, { marks: 1, inImage: 0 }, { marks: 1, inImage: 0 }]);
+});
+
+// 评审 r1 P2-2：外层链接不可激活（vault 外文档里的应用内笔记 / 资产链接没有解析基准）时，链接不拦截点击，单击照旧放大——图片保留放大光标；
+// 尾标是类别标识，照旧画在图片右下角外侧。同一份文档里的外链徽章作对照（可激活：手形、弹菜单）。
+const EXT_PATH = "/tmp/lumir-linked-image-arrow/外部文档.md";
+const EXT_DOC = "外部文档。\n\n[![外部笔记徽章](assets/badge.svg)](note.md)\n\n[![外部资产徽章](assets/badge.svg)](files/a.pdf)\n\n[![外部外链徽章](assets/badge.svg)](https://example.invalid/ext)\n\n结尾。\n";
+test("不可激活的外层链接（vault 外文档）：图片保留放大光标、单击打开大图、不弹菜单，尾标仍在图片右下角；外链徽章对照", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await stubTauri(page, {
+    entries: [...Object.keys(IMAGES).map((p) => ({ path: p, kind: "file" as const, size: IMAGES[p].length, mtime_ms: 0 })), ...BASE_ENTRIES],
+    files: { ...IMAGES, ...BASE_FILES },
+    attachments: Object.fromEntries(Object.entries(IMAGES).map(([p, s]) => [p, base64Of(s)])),
+    externalFiles: { [EXT_PATH]: EXT_DOC },
+    config: { keys: {} },
+  });
+  await page.goto("/");
+  await expect(page.locator(".ft-row").first()).toBeVisible();
+  await page.keyboard.press("Meta+p");
+  await expect(page.locator(".lumir-qo-input")).toBeFocused();
+  await page.locator(".lumir-qo-input").fill(EXT_PATH);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".modeline-path")).toContainText("外部文档.md");
+  await expect(page.locator(".cm-lp-image img")).toHaveCount(3);
+  await settle(page);
+  const got = await readings(page);
+  const wraps = page.locator(".cm-content .cm-lp-image");
+  const imgs = page.locator(".cm-content .cm-lp-image img");
+  const menu = page.locator(".lumir-link-menu:not([hidden])");
+  const lightbox = page.locator(".lumir-lightbox-overlay:not([hidden])");
+  for (const [i, mark, active] of [[0, "\u2192", false], [1, "\u2197\uFE0E", false], [2, "\u2197\uFE0E", true]] as const) {
+    const alt = (await imgs.nth(i).getAttribute("alt")) ?? "";
+    expectSameRow(got[i], alt);
+    expect(await wraps.nth(i).evaluate((w) => w.querySelector(".cm-lp-image-link-mark")?.textContent ?? null), alt + "：尾标类别").toBe(mark);
+    expect(await wraps.nth(i).evaluate((w) => w.classList.contains("cm-lp-image-linked-active")), alt + "：可激活类").toBe(active);
+    expect(await imgs.nth(i).evaluate((el) => getComputedStyle(el).cursor), alt + "：指针").toBe(active ? "pointer" : "zoom-in");
+    const box = (await imgs.nth(i).boundingBox())!;
+    await page.mouse.click(box.x + 10, box.y + box.height / 2);
+    if (active) {
+      await expect(menu, alt + "：单击弹菜单").toHaveCount(1);
+      await expect(lightbox, alt + "：不开大图").toHaveCount(0);
+    } else {
+      await expect(lightbox, alt + "：单击打开大图").toHaveCount(1);
+      await expect(menu, alt + "：不弹菜单").toHaveCount(0);
+    }
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(lightbox).toHaveCount(0);
+    await page.waitForTimeout(700);
+  }
+});
+
 // ── 像素断言：渲染态（候选图待 lead / Alex 过目）────────────────────────────────
 test("像素：四种套链接图片的渲染态（尾标贴右下角外侧）", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "像素基线只在 chromium 口径（元素级）");
