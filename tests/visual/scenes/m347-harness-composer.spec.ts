@@ -136,9 +136,6 @@ async function stubHarnessComposer(page: Page): Promise<void> {
         result.config.harness = {
           provider: "mock",
           providers: (window as unknown as Record<string, any>).__VISUAL_PROVIDERS,
-          permissions: { allow: [], deny: [] },
-          // M414：权限 chip 的读数来自 `permission_mode`（闭集合；控制行第三位）。
-          permission_mode: "vault_write",
           loop_max: 8,
           warn_ctx_pct: 85,
           auto_compact: true,
@@ -526,13 +523,13 @@ test("composer 控制行：合并选择器三维写回 / 形态合同 / ctx 读�
   expect(copied).toEqual(["初步回答", "这段会触发压缩吗"]);
 });
 
-test("权限 chip（M414）：短名读数 / 三档浮层全名 + 释义 / 档位写回 config / 选定不关浮层", async ({
+test("档位与沙箱 chip：短名 + 级别标记 / 两组浮层全名 + 释义 / 写回策略文件 / 确认框 / 选定不关浮层", async ({
   page,
 }) => {
-  // design §7 的呈现口径（Alex 2026-10-09 裁决）：chip 面 = **短名**（控制行空间紧），
-  // 浮层列表项 = **全名 + 每档一行释义**（全名只在那里出现一次）。写入面 = 配置键
-  // `[harness].permission_mode`（与模型 chip 同一条 config_set_value 通道；切换对下一个
-  // 判定生效，前端不碰在途轮次）。
+  // design §2 的呈现口径（change replace-permission-modes-with-review-tiers-dec12；短名 / 全名两级沿用 M414
+  // 的 Alex 2026-10-09 裁决）：chip 面 = 档位**短名**，沙箱不是严格时追加标记（「· 宽松」；「· 无沙箱」醒目色）；
+  // 浮层分「审批」「沙箱」两组，每项 = 全名 + 一行释义。写入面 = 后端直写 vault 策略文件的两条命令
+  // （`harness_set_tier` / `harness_set_sandbox`，桩的 `__harnessPolicyWrites` 记账），不再经配置键。
   await stubTauri(page, VAULT);
   await stubHarnessComposer(page);
   await page.goto("/");
@@ -541,14 +538,16 @@ test("权限 chip（M414）：短名读数 / 三档浮层全名 + 释义 / 档�
   await page.locator(".lumir-hp-toggle").click();
   await expect(page.locator(".lumir-harness")).toBeVisible();
 
-  // ── chip 读数 = 短名（D424 = 可写）+ 读屏名 / title = D426（{mode} 取全名、{desc} 取该档释义
-  // ——M459 改形：提示里补上浮层释义，档名不足以说明这一档的承诺）──
+  // ── chip 读数 = 短名（D1255 = 审查）+ 读屏名 / title = D1261 + D1262（档位全名、该档释义、级别全名）──
   const permChip = page.locator(".lumir-hp-perm");
+  const mark = permChip.locator(".lumir-hp-perm-mark");
   await expect(permChip).toBeVisible();
   await expect(permChip).toHaveAttribute("aria-haspopup", "menu");
-  await expect(permChip.locator(".lumir-hp-perm-name")).toHaveText("可写");
-  await expect(permChip).toHaveAttribute("title", "权限模式：保险库写入（点击切换）· 库内写自动放行；库外命令先问你");
-  await expect(permChip).toHaveAttribute("aria-label", "权限模式：保险库写入（点击切换）· 库内写自动放行；库外命令先问你");
+  await expect(permChip.locator(".lumir-hp-perm-name")).toHaveText("审查");
+  await expect(mark, "严格是缺省级别：不追加标记").toBeHidden();
+  const label1 = "审批档位：审查代批（点击切换）· 越界动作由审查模型判断，必要时问你 · 沙箱：严格";
+  await expect(permChip).toHaveAttribute("title", label1);
+  await expect(permChip).toHaveAttribute("aria-label", label1);
   // 形态合同（computed-style）：与合并 chip 同一份配方（24px / r5 / 11.5px）。
   const permStyle = await permChip.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -556,44 +555,85 @@ test("权限 chip（M414）：短名读数 / 三档浮层全名 + 释义 / 档�
   });
   expect(permStyle).toEqual({ height: "24px", borderRadius: "5px", fontSize: "11.5px" });
 
-  // ── 点开浮层：三档单选，项 = 全名 + 释义；当前档 .is-current + aria-checked ──
+  // ── 点开浮层：两组，项 = 全名 + 释义；当前项 .is-current + aria-checked ──
   await permChip.click();
   const permPop = page.locator(".lumir-hp-permpop");
   await expect(permPop).toBeVisible();
-  await expect(permPop).toHaveAttribute("aria-label", "权限模式");
+  await expect(permPop).toHaveAttribute("aria-label", "审批档位与沙箱");
+  const groups = permPop.locator('[role="group"]');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toHaveAccessibleName("审批");
+  await expect(groups.nth(1)).toHaveAccessibleName("沙箱");
   const items = permPop.locator(".lumir-hp-permpop-item");
-  await expect(items).toHaveCount(3);
-  await expect(items.nth(0).locator(".lumir-hp-permpop-name")).toHaveText("只读");
-  await expect(items.nth(0).locator(".lumir-hp-permpop-desc")).toHaveText("读自动放行；写操作都先问你");
-  await expect(items.nth(1).locator(".lumir-hp-permpop-name")).toHaveText("保险库写入");
-  await expect(items.nth(1).locator(".lumir-hp-permpop-desc")).toHaveText("库内写自动放行；库外命令先问你");
-  await expect(items.nth(2).locator(".lumir-hp-permpop-name")).toHaveText("完全访问");
-  await expect(items.nth(2).locator(".lumir-hp-permpop-desc")).toHaveText("全自动；仅危险命令仍问你");
-  await expect(items.nth(1)).toHaveClass(/is-current/);
-  await expect(items.nth(1)).toHaveAttribute("aria-checked", "true");
-  await expect(items.nth(0)).toHaveAttribute("aria-checked", "false");
-  // 当前档 check 格有勾选图形、非当前档留空（纵对齐靠固定宽格）。
-  await expect(items.nth(1).locator(".lumir-hp-permpop-check svg")).toHaveCount(1);
-  await expect(items.nth(0).locator(".lumir-hp-permpop-check svg")).toHaveCount(0);
+  await expect(items).toHaveCount(6);
+  const expectedItems: Array<[string, string, string]> = [
+    ["review", "审查代批", "越界动作由审查模型判断，必要时问你"],
+    ["ask", "逐个问我", "越界动作都先问你"],
+    ["full", "完全放开", "越界动作直接执行，不审不问"],
+    ["strict", "严格", "deny 与其他 vault 读不到；只能写本 vault、授权路径与临时目录，写到别处要提权"],
+    ["permissive", "宽松", "deny 与其他 vault 读不到；写盘不限"],
+    ["off", "关闭", "命令不进沙箱，能读到 deny 路径，隐私不保证"],
+  ];
+  for (const [index, [id, name, desc]] of expectedItems.entries()) {
+    const item = items.nth(index);
+    await expect(item).toHaveAttribute("data-id", id);
+    await expect(item).toHaveAttribute("role", "menuitemradio");
+    await expect(item.locator(".lumir-hp-permpop-name")).toHaveText(name);
+    await expect(item.locator(".lumir-hp-permpop-desc")).toHaveText(desc);
+  }
+  for (const id of ["review", "strict"]) {
+    const current = permPop.locator(`.lumir-hp-permpop-item[data-id="${id}"]`);
+    await expect(current).toHaveClass(/is-current/);
+    await expect(current).toHaveAttribute("aria-checked", "true");
+    await expect(current.locator(".lumir-hp-permpop-check svg")).toHaveCount(1);
+  }
+  await expect(permPop.locator('.lumir-hp-permpop-item[data-id="ask"]')).toHaveAttribute("aria-checked", "false");
+  await expect(permPop.locator('.lumir-hp-permpop-item[data-id="ask"] .lumir-hp-permpop-check svg')).toHaveCount(0);
+  // 不再有「已记住的规则」段与它的滚动容器（change 退役项）。
+  await expect(permPop.locator(".lumir-hp-permpop-rules, .lumir-hp-permpop-rule, .lumir-hp-permpop-ruledel")).toHaveCount(0);
 
-  // ── 选「完全访问」：chip 读数先翻（选择先行），写回随后；浮层不自动关 ──
-  await items.nth(2).click();
-  await expect(permChip.locator(".lumir-hp-perm-name")).toHaveText("完全");
-  await expect(permChip).toHaveAttribute("title", "权限模式：完全访问（点击切换）· 全自动；仅危险命令仍问你");
-  await expect(items.nth(2)).toHaveClass(/is-current/);
+  const writes = () =>
+    page.evaluate(() => (window as unknown as { __harnessPolicyWrites: Array<Record<string, unknown>> }).__harnessPolicyWrites);
+
+  // ── 选「逐个问我」：chip 读数先翻（选择先行），写回随后；浮层不自动关；不弹确认 ──
+  await permPop.locator('.lumir-hp-permpop-item[data-id="ask"]').click();
+  await expect(permChip.locator(".lumir-hp-perm-name")).toHaveText("问我");
+  await expect(permChip).toHaveAttribute("title", /^审批档位：逐个问我（点击切换）· 越界动作都先问你 · 沙箱：严格$/);
+  await expect(permPop.locator('.lumir-hp-permpop-item[data-id="ask"]')).toHaveClass(/is-current/);
   await expect(permPop).toBeVisible(); // 选定不自动关（三条关闭路径见下）
-  // 写回判据：config_set_value("harness", "permission_mode", …)（桩的 __providerWrites
-  // 记录全部 config_set_value 调用，键值逐字对账）。
-  const permWrites = await page.evaluate(
-    () => (window as unknown as { __providerWrites: { section: string; key: string; value: unknown }[] }).__providerWrites,
-  );
-  expect(permWrites).toContainEqual({
-    section: "harness",
-    key: "permission_mode",
-    value: "full_access",
-  });
+  await expect(page.locator(".ft-confirm-overlay:not([hidden])")).toHaveCount(0);
+  expect(await writes()).toEqual([{ cmd: "harness_set_tier", tier: "ask" }]);
 
-  // ── 合并 chip 与权限浮层互斥：开一个即收另一个 ──
+  // ── 选「宽松」：chip 追加标记「· 宽松」（常规色），写回沙箱级别 ──
+  await permPop.locator('.lumir-hp-permpop-item[data-id="permissive"]').click();
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveText("· 宽松");
+  await expect(mark).not.toHaveClass(/is-off/);
+  await expect(permChip).toHaveAttribute("title", /沙箱：宽松$/);
+  expect(await writes()).toEqual([
+    { cmd: "harness_set_tier", tier: "ask" },
+    { cmd: "harness_set_sandbox", sandbox: "permissive" },
+  ]);
+  const permissiveColor = await mark.evaluate((el) => getComputedStyle(el).color);
+
+  // ── 选「关闭」：先弹确认框（默认焦点「取消」），确认后 chip 追加醒目色「· 无沙箱」 ──
+  const dialog = page.locator(".ft-confirm-overlay:not([hidden]) .ft-confirm");
+  await permPop.locator('.lumir-hp-permpop-item[data-id="off"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("关闭沙箱后，命令能读到 deny 路径和其他 vault，隐私不保证。确定吗？");
+  await expect(dialog.locator(".ft-confirm-cancel")).toBeFocused();
+  expect((await writes()).length, "确认之前不写策略文件").toBe(2);
+  await dialog.locator(".ft-confirm-ok").click();
+  await expect(dialog).toBeHidden();
+  await expect(mark).toHaveText("· 无沙箱");
+  await expect(mark).toHaveClass(/is-off/);
+  expect(await mark.evaluate((el) => getComputedStyle(el).color), "「无沙箱」取醒目色，与「宽松」的常规色不同").not.toBe(permissiveColor);
+  await expect(permPop).toBeVisible();
+  expect((await writes()).at(-1)).toEqual({ cmd: "harness_set_sandbox", sandbox: "off" });
+  // 沙箱关闭的常驻提示（既有口径）随状态重取出现。
+  await expect(page.locator(".lumir-hp-sandbox-note")).toContainText("沙箱已关闭");
+
+  // ── 合并 chip 与浮层互斥：开一个即收另一个 ──
   await page.locator(".lumir-hp-model").click();
   await expect(page.locator(".lumir-hp-selpop")).toBeVisible();
   await expect(permPop).toBeHidden();
@@ -805,91 +845,45 @@ test("字号是**一套设置**：⌘+/-/0 让编辑器与 harness 面板一起�
   await expect.poll(composerFontPx).toBe(15);
 });
 
-test("权限规则段滚动条：隐藏档，溢出态下删除钮不被压住（M660 #1 追加）", async ({ page }) => {
-  // 同一缺陷类的第三处（M658 滚动条盘点 P1，较轻）：规则段的 6px 行右留白 − 16px 删除钮，
-  // overlay 条覆盖约 5px、半遮删除钮。按 tower 2026-10-24 追加，与 vault / 会话浮层同档（隐藏）。
-  // 规则列表只在 `[harness].permissions.allow` 非空时渲染，且超过 6 行才滚动——本用例先造
-  // 10 条合成规则把列表顶出滚动，再断言声明与实际占位（先溢出、后断言，同 M658 的判据要求）。
-  const RULES = Array.from({ length: 10 }, (_, i) => `cli(tool-${i + 1} search *)`);
+test("档位与沙箱浮层不再渲染权限规则段：配置里残留的 permissions.allow 不上屏，浮层内没有可滚动容器", async ({ page }) => {
+  // 原用例（M660 #1 追加）断言规则段的滚动条走隐藏档；规则段与它的滚动容器 `.lumir-hp-permpop-rules`
+  // 随「以后都允许」一起退役（change replace-permission-modes-with-review-tiers-dec12，滚动条注册表同步删条目）。
+  // 本用例钉住退役后的两件事：① 即使配置里还躺着旧的 `permissions.allow`（消费者只有 Alex，不迁移），浮层也不渲染；
+  // ② 浮层是一个固定的两组六项，里面没有任何 overflow:auto/scroll 的后代（不再产生需要归档的滚动条）。
   await stubTauri(page, VAULT);
   await stubHarnessComposer(page);
-  // 在既有桩链最外层改写 config_get 的应答：只补规则表，其余形状原样透传。
-  await page.addInitScript((rules) => {
+  await page.addInitScript(() => {
     const internals = (window as unknown as Record<string, any>).__TAURI_INTERNALS__;
     const orig = internals.invoke as (cmd: string, args: unknown) => Promise<unknown>;
     internals.invoke = async (cmd: string, args: unknown) => {
       const out = await orig(cmd, args);
       if (cmd !== "config_get") return out;
-      // 桩链的返回形态可能是对象（invoke 桥已解析）或 JSON 串，两种都接住。
       const snap = (typeof out === "string" ? JSON.parse(out) : out) as {
-        config: { harness: { permissions: { allow: string[]; deny: string[] } } };
+        config: { harness: Record<string, unknown> };
       };
-      snap.config.harness.permissions = { ...snap.config.harness.permissions, allow: rules };
+      snap.config.harness.permissions = {
+        allow: Array.from({ length: 10 }, (_, i) => `cli(tool-${i + 1} search *)`),
+        deny: [],
+      };
       return typeof out === "string" ? JSON.stringify(snap) : snap;
     };
-  }, RULES);
+  });
 
   await page.goto("/");
   await page.locator('.ft-row[title="harness-note.md"]').click();
   await page.locator(".lumir-hp-toggle").click();
   await expect(page.locator(".lumir-harness")).toBeVisible();
   await page.locator(".lumir-hp-perm").click();
-  await expect(page.locator(".lumir-hp-permpop")).toBeVisible();
-  await expect(page.locator(".lumir-hp-permpop-rule")).toHaveCount(10);
-
-  const reading = await page.evaluate(() => {
-    const list = document.querySelector<HTMLElement>(".lumir-hp-permpop-rules");
-    if (list === null) throw new Error("权限规则段不在场");
-    const cs = getComputedStyle(list);
-    list.scrollTop = list.scrollHeight;
-    let webkitDisplay = "";
-    const walk = (ruleList: CSSRuleList) => {
-      for (const rule of Array.from(ruleList)) {
-        const anyRule = rule as unknown as {
-          selectorText?: string;
-          style?: CSSStyleDeclaration;
-          cssRules?: CSSRuleList;
-        };
-        if (anyRule.cssRules !== undefined) walk(anyRule.cssRules);
-        if (anyRule.selectorText === ".lumir-hp-permpop-rules::-webkit-scrollbar") {
-          webkitDisplay = anyRule.style?.display ?? "";
-        }
-      }
-    };
-    for (const sheet of Array.from(document.styleSheets)) {
-      let sheetRules: CSSRuleList;
-      try {
-        sheetRules = sheet.cssRules;
-      } catch {
-        continue;
-      }
-      walk(sheetRules);
-    }
-    return {
-      scrollbarWidth: cs.scrollbarWidth,
-      overflowY: cs.overflowY,
-      scrollHeight: list.scrollHeight,
-      clientHeight: list.clientHeight,
-      offsetWidth: list.offsetWidth,
-      clientWidth: list.clientWidth,
-      scrolledTop: list.scrollTop,
-      rules: list.querySelectorAll(".lumir-hp-permpop-rule").length,
-      dels: list.querySelectorAll(".lumir-hp-permpop-ruledel").length,
-      webkitDisplay,
-    };
-  });
-
-  // 区分度前提：规则段真的溢出（10 行 > 6 行上限）。
-  expect(reading.overflowY).toBe("auto");
-  expect(reading.scrollHeight).toBeGreaterThan(reading.clientHeight + 40);
-  expect(reading.scrolledTop).toBeGreaterThan(0);
-  expect(reading.rules).toBe(10);
-  expect(reading.dels).toBe(10);
-
-  // 隐藏档：标准通道 + 经典通道 + 实测零占位。
-  expect(reading.scrollbarWidth).toBe("none");
-  expect(reading.webkitDisplay).toBe("none");
-  expect(reading.offsetWidth - reading.clientWidth).toBe(0);
+  const pop = page.locator(".lumir-hp-permpop");
+  await expect(pop).toBeVisible();
+  await expect(pop.locator(".lumir-hp-permpop-item")).toHaveCount(6);
+  await expect(pop.locator(".lumir-hp-permpop-rule, .lumir-hp-permpop-rules, .lumir-hp-permpop-heading:has-text('已记住')")).toHaveCount(0);
+  const scrollables = await pop.evaluate((root) =>
+    [root, ...root.querySelectorAll<HTMLElement>("*")]
+      .filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) || /auto|scroll/.test(getComputedStyle(el).overflowX))
+      .map((el) => el.className),
+  );
+  expect(scrollables, "浮层内不应再有滚动容器").toEqual([]);
 });
 
 // ── 待批可见性（change fix-harness-approval-visibility-nov23 tasks 1.3）──────────────

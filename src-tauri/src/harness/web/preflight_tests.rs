@@ -1,6 +1,5 @@
 use super::output::WebErrorCode;
 use super::preflight::*;
-use crate::config::HarnessPermissions;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -81,16 +80,13 @@ fn html() -> TestResponse {
     TestResponse::html()
 }
 
-fn permissions(deny: &[&str]) -> HarnessPermissions {
-    HarnessPermissions {
-        allow: Vec::new(),
-        deny: deny.iter().map(|rule| rule.to_string()).collect(),
-    }
+fn permissions(deny: &[&str]) -> Vec<String> {
+    deny.iter().map(|rule| rule.to_string()).collect()
 }
 
 fn check(
     raw_url: &str,
-    permissions: &HarnessPermissions,
+    permissions: &[String],
     resolver: impl WebDnsResolver + 'static,
     transport: impl WebTransport + 'static,
     aborted: impl Fn() -> bool + Send + Sync + 'static,

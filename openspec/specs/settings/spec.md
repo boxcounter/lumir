@@ -304,7 +304,7 @@ provider 条目本身（id 与预设是身份，不是设置值）；还原后�
 键缺席（跟随默认）与键显式存在、raw 文件值与装载后的生效值（`wire_api` 的 raw SHALL 是文件里
 的原 JSON 值，生效方言另给 `effective.wire_api`）、API Key 的「已配置」状态（不含完整值）、
 当前使用项、两个命名目标的解析结果、`harness.web_access.enabled` / `.approval` 的 raw 与生效值、
-Web Invalid 诊断及实际 provider 状态、`harness.permissions.deny` 中规范 `web_fetch(origin)` 列表、
+Web Invalid 诊断及实际 provider 状态、`harness.web_access.origin_deny` 中规范 `web_fetch(origin)` 列表、
 文件状态（缺失 / 可解析 / 不可解析）。快照 SHALL 在顶层携带 `revision`：所有非 Invalid 快照都有
 （文件缺失把文件视为空对象、按同一 revision 算法计算，首次接入也能填 `base_revision`），
 Invalid 时为空、保存禁用。快照 SHALL 同时下发前端需要的默认值与能力矩阵（预设的官方 Base URL /
@@ -322,8 +322,8 @@ patch SHALL 只携带本次改动的字段，MUST NOT 携带整份配置。patch
 键。同一笔 patch 中，添加项的 id MUST NOT 等于本笔删除项的 id（id 复用 SHALL 拆成两次保存，
 MUST NOT 依赖处理顺序）。patch SHALL 支持 `harness.web_access.enabled` 与 `.approval` 的写入 /
 删键（删键分别回到 true / allow_all），并支持 `add_origin` / `remove_origin` / `clear_origins`
-操作既有 `harness.permissions.deny` 中规范 `web_fetch(origin)`；origin 操作 MUST NOT 改 allow、
-其它 deny 或未知 / 非规范规则，权限表错形状 MUST NOT 被静默重置为空。`clear_origins=true` MUST NOT
+操作既有 `harness.web_access.origin_deny` 中规范 `web_fetch(origin)`；origin 操作 MUST NOT 改其它配置、
+命令规则或未知 / 非规范规则，`web_access.origin_deny` 错形状 MUST NOT 被静默重置为空。`clear_origins=true` MUST NOT
 与 `add_origin` / `remove_origin` 同 patch；同一规范 origin MUST NOT 同时 add / remove，是否相同 SHALL
 在 origin 规范化后判定，仅大小写、默认 port、path 等字面差异不构成不同 origin。不同 origin 的 add /
 remove 可以同 patch。两类冲突 SHALL 返回 `settings_patch_invalid`，文件逐字节不变且 revision 不推进，
@@ -335,8 +335,8 @@ MUST NOT 依赖 add / remove / clear 的处理顺序。校验 SHALL 以 Rust 的
 重定向 / active / 命名目标 / 开关 / Web 两键 / origin deny）→ 以装载同一路径重新解析并校验 →
 原子写」这一整段，MUST NOT 出现 check-then-write 窗口。文件缺失按空对象处理；文件不是合法 JSON、
 或结构解析在装载期会触发整文件回落时，保存 SHALL 被拒绝（面板只读并给出解析错误位置），
-MUST NOT 在不可 round-trip 的文件上写入。权限 writer SHALL 支持 deny 的新增、精确删除与定向清空；
-`clear_origins` 只清规范 `web_fetch(origin)`，不得把整个 deny 数组清空。
+MUST NOT 在不可 round-trip 的文件上写入。Web 访问 writer SHALL 支持 origin deny 的新增、精确删除与定向清空；
+`clear_origins` 只清规范 `web_fetch(origin)`，不得把整个 `origin_deny` 数组清空。
 
 保存 SHALL 满足**非回归**判据：把 patch 合并到当前 raw JSON 后，以装载同一路径解析并校验；
 **任何**与 patch 改动路径相交的阻断级诊断 SHALL 拒绝整笔保存（不看 baseline 是否已有同一条；
@@ -347,7 +347,7 @@ MUST NOT 在不可 round-trip 的文件上写入。权限 writer SHALL 支持 de
 
 patch SHALL 携带设置面 revision（覆盖 provider 条目、`harness.provider`、四个自动化开关与
 两个命名目标的 provider / model 键、`harness.web_access.enabled` / `.approval`，以及
-`harness.permissions.allow` / `deny`；不覆盖由 chip 写回的 `providers.<id>.model`）；锁内现读的
+`harness.web_access.origin_deny`；不覆盖由模型 chip 写回的 `providers.<id>.model`）；锁内现读的
 revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字节不变，由用户选择重新载入或
 以本页为准。以本页为准 SHALL 在当前文件上重新应用同一 patch，MUST NOT 用打开时的旧快照整份覆盖。
 
@@ -376,7 +376,7 @@ revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字�
 #### Scenario: 不同 origin 可在同一 patch 添加与移除
 
 - **WHEN** 同一 patch 以可规范化的非规范字面输入 add 一个 origin、remove 另一个 origin
-- **THEN** 保存成功，add 按规范 origin 去重追加，remove 精确删除对应规范 deny；其它 deny、allow 与
+- **THEN** 保存成功，add 按规范 origin 去重追加，remove 精确删除对应规范 origin deny；`origin_deny` 里的其它项与
   非规范规则保持原样，revision 正常推进
 
 #### Scenario: 越界窗口被拒绝且文件不变
@@ -469,10 +469,10 @@ revision 不一致时 SHALL 返回 `settings_revision_conflict`，文件逐字�
 
 #### Scenario: deny 单项删除与定向清空保留其它规则
 
-- **WHEN** deny 含两个规范 `web_fetch(origin)`、其它工具 deny 与未知 / 非规范项，allow 非空，
+- **WHEN** `web_access.origin_deny` 含两个规范 `web_fetch(origin)` 与未知 / 非规范项，
   用户先 `remove_origin` 再 `clear_origins`
-- **THEN** 第一次只删目标 origin，第二次只清剩余规范 Fetch origin；allow、其它 deny 与未知 / 非规范项
-  原样保留，权限表不被重置为空，成功快照带新 revision
+第一次只删目标 origin，第二次只清剩余规范 Fetch origin；`origin_deny` 里的其它项与未知 / 非规范项
+  原样保留，成功快照带新 revision
 
 #### Scenario: 非法 Web 配置合法修复与非法 patch 拒绝
 
@@ -704,11 +704,11 @@ MUST NOT 只给一个笼统的「需重启」标记。两个命名目标的失�
 
 网页访问区 SHALL 提供后端选择（DeepSeek / Tavily 两项，单选、带缺省徽标），并复用 Web provider 的同一解析口只读显示当前后端的解析状态：DeepSeek 下显示实际 provider id、官方 / 未配置 / 配置歧义 / 自定义 base URL；Tavily 下显示「Key 已配置 / 未配置」两态（Tavily 没有用户自定义 id 或 base URL，MUST NOT 伪造这些状态）。选中 DeepSeek 时 SHALL 提供「前往模型接入」动作并选中对应 provider 表单，未解析出条目时跳回模型接入的 DeepSeek 管理面；选中 Tavily 时该区 SHALL 就地提供 Tavily Key 的编辑（替换 / 清除），不得要求先建一个 LLM provider。该区 MUST NOT 回送或复制完整 API Key（Tavily 与 provider 同口径：只显示已设置 / 未设置 + 提示串）、MUST NOT 显示 endpoint、MUST NOT 复制 provider 配置；后端选择器 MUST NOT 被实现成第二个 LLM provider 条目（不写 `providers` 表、不要求 models / base_url）。
 
-网页访问区 SHALL 列出既有 `harness.permissions.deny` 中规范的 `web_fetch(origin)`，默认空，
+网页访问区 SHALL 列出既有 `harness.web_access.origin_deny` 中规范的 `web_fetch(origin)`，默认空，
 并支持新增封禁、单独移除 deny 与「全部清空」。这些操作 SHALL 统一走 `settings_apply` patch 的
 `add_origin` / `remove_origin` / `clear_origins`，与 Web 两键共用 snapshot / revision 和同一写锁，
-MUST NOT 另建 origin 表、复制规则到 `web_access` 或误改 allow / 其它 deny / 非规范规则。
-清空只清规范 `web_fetch(origin)`；权限表错形状不得被静默重置为空。revision 冲突 SHALL 返回
+MUST NOT 另建 origin 表、MUST NOT 把 origin 规则复制进 vault 权限策略文件，或误改其它配置 / 非规范项。
+清空只清规范 `web_fetch(origin)`；`web_access.origin_deny` 错形状不得被静默重置为空。revision 冲突 SHALL 返回
 `settings_revision_conflict` 且文件逐字节不变。移除 / 清空只影响 deny：在默认 `allow_all` 下恢复允许，
 在 `ask` 下恢复 Ask，MUST NOT 暗中重置 approval 或重写会话历史。
 
@@ -719,7 +719,7 @@ origin 新增输入框的就地 `Enter` SHALL 经 `src/ime-keys.ts` 的共享 IM
 保留。非组合期、确认窗外的无修饰 `Enter` SHALL 照常新增（与点击「添加」等价），并
 `preventDefault`。
 
-默认 Allow SHALL NOT 被表述为网页可以修改授权。该区与工具结果 SHALL 持续显示 query / URL、provider、所选后端的计费口径、Lumir 预检 + 所选后端双路外发与 untrusted 提示；只有 `approval=ask` 时才显示批准卡，其依据 SHALL 为独立 `WebAccessPolicy{approval:"ask"}`，不得复用 `ModeDefault` 或 full_access 档释义。Web 专用持久 allow / 免问动作 MUST NOT 作为本区状态生成，origin 例外只来自上述 deny 规则。
+默认 Allow SHALL NOT 被表述为网页可以修改授权。该区与工具结果 SHALL 持续显示 query / URL、provider、所选后端的计费口径、Lumir 预检 + 所选后端双路外发与 untrusted 提示；只有 `approval=ask` 时才显示批准卡，其依据 SHALL 为独立 `WebAccessPolicy{approval:"ask"}`，不得复用档位或审查依据。Web 专用持久 allow / 免问动作 MUST NOT 作为本区状态生成，origin 例外只来自上述 `web_access.origin_deny` 规则。
 
 #### Scenario: 默认启用与全局关闭
 
@@ -746,9 +746,9 @@ origin 新增输入框的就地 `Enter` SHALL 经 `src/ime-keys.ts` 的共享 IM
 
 #### Scenario: origin deny 单独移除与全部清空
 
-- **WHEN** 权限 deny 含两个 `web_fetch(origin)` 规则及其它工具规则，用户先移除一个 origin，
+- **WHEN** `web_access.origin_deny` 含两个 `web_fetch(origin)` 规则，用户先移除一个 origin，
   随后清空剩余 origin
-- **THEN** 两次都经既有权限写通道精确删除目标 deny，其它规则不变；默认 `allow_all` 下恢复允许，
+- **THEN** 两次都经设置写通道精确删除目标 origin deny，其它项不变；默认 `allow_all` 下恢复允许，
   `ask` 下恢复 Ask，approval 不被暗改，且不产生第二份 origin 状态
 
 #### Scenario: 默认无批准卡但审计完整
@@ -783,7 +783,7 @@ origin 新增输入框的就地 `Enter` SHALL 经 `src/ime-keys.ts` 的共享 IM
 
 应用 SHALL 提供一个模态设置面板，经命令 `app.settings-open` 打开。面板 SHALL 是打开后覆盖在既有内容之上、关闭即消失的浮层类弹出物，适用 `docs/specs/overlay-visibility.md` 的 O1–O5：打开即完整可见、完整落在视口内、不被祖先裁切、不先开后收。
 
-面板 SHALL 只包含三节，顺序固定：**阅读**、**模型接入**与**自动化**。阅读节 SHALL 只含“内容区域宽度”原生 range、当前像素读数与说明；它读取并提交同一个 `ui.content_width`，与 modeline 入口交叉一致。模型接入 SHALL 含 provider 列表（可添加 / 选择 / 删除）与选中项的编辑表单；表单含基础区（API Key、模型清单与 Base URL）与默认折叠的高级区（预设与 Wire 方言），危险区提供删除该 provider。自动化 SHALL 含四个自动 LLM 开关、两个命名调用各自内联的目标选择与一行生效说明，另含独立的「网页访问」网络授权区。其余配置键（主题、语言、字号、折行、权限模式与规则、vault 忽略规则、键位、cron、日志等级、`editor.*`）MUST NOT 在本面板渲染、MUST NOT 在本面板写回。唯一例外是「网页访问」区展示与管理既有 `web_fetch(origin)` deny；其它权限模式与规则仍不得在本面板渲染或写回。
+面板 SHALL 只包含三节，顺序固定：**阅读**、**模型接入**与**自动化**。阅读节 SHALL 只含“内容区域宽度”原生 range、当前像素读数与说明；它读取并提交同一个 `ui.content_width`，与 modeline 入口交叉一致。模型接入 SHALL 含 provider 列表（可添加 / 选择 / 删除）与选中项的编辑表单；表单含基础区（API Key、模型清单与 Base URL）与默认折叠的高级区（预设与 Wire 方言），危险区提供删除该 provider。自动化 SHALL 含四个自动 LLM 开关、两个命名调用各自内联的目标选择与一行生效说明，另含独立的「网页访问」网络授权区。其余配置项（主题、语言、字号、折行、各 vault 的权限策略（档位、沙箱级别、`deny`、`grants`、命令规则、审查指引）、vault 忽略规则、键位、cron、日志等级、`editor.*`）MUST NOT 在本面板渲染、MUST NOT 在本面板写回。唯一例外是「网页访问」区展示与管理 `web_access.origin_deny`；其它权限策略仍不得在本面板渲染或写回。
 
 面板 SHALL 是**单页三节**：三节自上而下排布，MUST NOT 引入 TAB、分段导航或侧边栏；MUST NOT 渲染编辑器 / 权限设置页，也 MUST NOT 为未做的设置留空壳入口。
 
@@ -806,7 +806,7 @@ provider 集合 SHALL 是动态集合：用户可以添加任意数量的合法 
 #### Scenario: 打开只看到三节
 
 - **WHEN** 按 `⌘,` 打开设置面板
-- **THEN** 面板内依次只有「阅读」「模型接入」「自动化」三节；阅读节有“内容区域宽度”原生 range，模型接入里能看到 provider 列表与选中项的编辑表单，自动化节能看到四个自动 LLM 开关、其内联目标选择与独立的「网页访问」区；主题、语言、字号、折行、权限、忽略规则、键位、cron 等配置 MUST NOT 出现在面板里，除 `web_fetch(origin)` deny 外不渲染权限规则；面板没有 TAB / 侧边导航，也没有编辑器 / 权限设置页或点不开的空壳入口
+- **THEN** 面板内依次只有「阅读」「模型接入」「自动化」三节；阅读节有“内容区域宽度”原生 range，模型接入里能看到 provider 列表与选中项的编辑表单，自动化节能看到四个自动 LLM 开关、其内联目标选择与独立的「网页访问」区；主题、语言、字号、折行、档位与沙箱级别、权限策略、忽略规则、键位、cron 等配置 MUST NOT 出现在面板里，除 `web_access.origin_deny` 外不渲染权限策略；面板没有 TAB / 侧边导航，也没有编辑器 / 权限策略设置页或点不开的空壳入口
 
 #### Scenario: 阅读栏宽即时预览、松手提交且不变脏
 

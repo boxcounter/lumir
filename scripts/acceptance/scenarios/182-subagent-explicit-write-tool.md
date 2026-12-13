@@ -50,7 +50,7 @@ steps:
         ax: { has: "SGB-WRITER-PARENT" }
       - label: 子代理的写入走既有工具语义（文件内容真的改了）
         file: { path: "harness-note.md", has: "SGB-WRITTEN 第二行已由子代理修改。" }
-      - label: 默认档（vault_write）下库内写自动放行 ⇒ 无批准卡
+      - label: 默认审查档下库内写（vault_patch）属免审层、直接执行 ⇒ 无批准卡
         ax: { not: "等待批准" }
       - shot: 01-显式写工具
 

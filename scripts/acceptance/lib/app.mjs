@@ -8,13 +8,14 @@
 //      用户真实 vault（真实路径按信息卫生纪律不落库）永不写入。
 //   3. 端口隔离：dev server 走独立端口，绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420。
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createConnection } from "node:net";
 import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CuError } from "./cu.mjs";
 import { envHome, envRelPath, exists, InfraError, log, mkdirp, readText, repoRoot, secondVaultDir, sleep, stripAnsi, vaultDir } from "./util.mjs";
+import { StepError } from "./drive.mjs";
 import { generateFixture } from "./generated-fixtures.mjs";
 
 /**
@@ -305,8 +306,11 @@ export async function writeConfig({
   // 于是「M180 这类新增的 editor 配置项」不必回来改套件就能构造启动口径。
   editor = undefined,
   // [harness] 节（M304，change add-harness-probe §11）：传了才写。形状：
-  // { provider, fixture, permissions: { allow, deny }, permission_mode, loopMax, warnCtxPct,
+  // { provider, fixture, review: { provider, model }, loopMax, warnCtxPct,
   //   autoCompact, kimiModel, kimiModels, rawProviders }——
+  // （审批档位 / 沙箱级别 / deny / 命令规则不再是全局配置：它们是各 vault 的策略文件，场景用顶层 `policy:`
+  //  声明，由 `writeVaultPolicy` 在起 app 之前写进 `<vault>/.lumir/permissions.json`；旧的 `permissions` /
+  //  `permission_mode` 键已随 change replace-permission-modes-with-review-tiers-dec12 退役。）
   // fixture 路径在场景加载期已被 token 替换为绝对路径（mock 脚本用 $fixtures 只读引用套件
   // fixtures 目录，不拷进 vault——拷进 vault 会留下非 .md 残留，串红场景 28/65 的
   // 「vault 里无 json/tmp 产物」断言）；$vault / $vault2 精确记号仍可经 resolveSeedPath 解析。
@@ -396,13 +400,10 @@ export async function writeConfig({
     if (harness.rawProviders !== undefined) {
       h.providers = { ...(h.providers ?? {}), ...harness.rawProviders };
     }
-    if (harness.permissions !== undefined) h.permissions = harness.permissions;
-    // 权限模式（M481，change add-harness-permission-modes）：三档闭集合 `read_only` / `vault_write`
-    // / `full_access`，缺省 `vault_write`（应用出厂口径，缺省即不写该字段）。键名与配置文件
-    // `[harness].permission_mode` 同形。**为什么场景要显式写**：默认档 `vault_write` 下
-    // `vault_patch` / `vault_create` / `vault_move` 自动放行、无批准闸，而「一切写逐个问」那批
-    // 场景（72/73/74）在 2026-10-09 三档权限落地后从未回扫——显式钉 `read_only` 才能让闸复活。
-    if (harness.permission_mode !== undefined) h.permission_mode = harness.permission_mode;
+    // 审查模型（change replace-permission-modes-with-review-tiers-dec12）：`[harness].review` 的
+    // `{ provider, model }` 原样直落（缺省 = 会话的 provider 与模型）。mock 场景的审查判定来自 fixture 顶层的
+    // `reviews` 队列（与会话 `responses` 互不错位），因此场景一般不需要写这个键。
+    if (harness.review !== undefined) h.review = harness.review;
     // 网页访问（change add-harness-web-fetch-search-nov24）：`web_access: { enabled, approval }`
     // 整表直落 `[harness].web_access`；缺省不写 = 应用出厂 enabled / allow_all。阶段5的场景
     // 869–873 用 enabled=false 与 approval=ask 构造启动口径。
@@ -1155,9 +1156,49 @@ export async function writeHarnessFlatSession({ name, vaultRoot, raw }) {
   return path.join(dir, name);
 }
 
+/**
+ * 验收 vault 的权限策略文件（change replace-permission-modes-with-review-tiers-dec12）：场景顶层 `policy:`
+ * 原样（JSON）写进 `<vault>/.lumir/permissions.json`——档位 `tier`、沙箱级别 `sandbox`、`deny` / `grants` /
+ * `commands` / `review_guidance`。**起 app 之前写**（与 `fixtures` 同一时点：产品在打开 vault 时枚举，晚于它
+ * 的写入会让首帧不是场景声明的起点）。`resetVault` 整目录清空，策略文件因此不会串到下一个场景。
+ * 没有 `policy:` 的场景拿到出厂口径（审查代批 + 严格沙箱）。
+ */
+export async function writeVaultPolicy(policy) {
+  const vault = vaultDir();
+  assertVaultPathAllowed(vault, { label: "验收 vault", peer: secondVaultDir(), peerLabel: "第二个验收 vault" });
+  const dir = path.join(vault, ".lumir");
+  await mkdirp(dir);
+  const file = path.join(dir, "permissions.json");
+  await writeFile(file, `${JSON.stringify(policy, null, 2)}\n`);
+  return file;
+}
+
 export async function copyFixture(name) {
-  await cp(path.join(fixturesDir(), name), path.join(vaultDir(), name));
-  return path.join(vaultDir(), name);
+  const { source, target } = resolveFixtureEntry(name, { label: "fixtures" });
+  await cp(source, target);
+  return target;
+}
+
+/**
+ * front-matter `fixtures:` 条目的**路径闸门**（finding-727 P2-3，唯一判定点；静态 `--check` 与
+ * 运行期共用）。此前 `copyFixture` 直接 `path.join(fixturesDir(), name)` / `path.join(vaultDir(),
+ * name)`：`name` 里的 `..` 会在字面层被消掉，场景就能把 fixture 拷到 vault 外（源还在仓内、
+ * 容易提交）。判据：
+ *  1. `name` MUST 是相对路径且不含 `..` 段（与 `envRelPath` / `vaultRelPath` 同形的字面纪律）；
+ *  2. 目标经 {@link resolveVaultActionPath} 解析——相对验收 vault、符号链接逃逸同拒；
+ *  3. 源经真实路径规范化后 MUST 严格位于 `fixturesDir()` 内（防链接源读出仓外文件）。
+ */
+export function resolveFixtureEntry(name, { label = "fixtures" } = {}) {
+  if (typeof name !== "string" || name === "" || path.isAbsolute(name) || name.split(/[\\/]/).includes("..")) {
+    throw new StepError(`${label} 需要相对验收 vault 的 fixture 路径（拒绝绝对路径与 ..），收到 ${JSON.stringify(name)}`);
+  }
+  const target = resolveVaultActionPath(name, { label });
+  const source = canonicalGuardPath(path.join(fixturesDir(), name));
+  const sourceRoot = canonicalGuardPath(fixturesDir());
+  if (!isStrictlyInside(source, sourceRoot)) {
+    throw new StepError(`${label} 的源不在 fixtures 目录内（符号链接逃逸？）：${name} -> ${source}`);
+  }
+  return { source, target };
 }
 
 /**
@@ -2099,14 +2140,34 @@ export async function attachRelaunchedBundle({
  *
  * 不存在的尾段按「最深的已存在祖先 realpath + 剩余相对段」规范化，因此可以**在 `mkdirp` 之前**
  * 判：护栏拒绝时不会先创建目录。
+ *
+ * **悬空符号链接**（2026-12-13 finding-727）：`realpath` 会跟随链接、链接目标不存在时抛 ENOENT，
+ * 旧实现把链接名当成「不存在的尾段」原样拼回，于是 `vault/dangling -> /外部/未建文件` 通过
+ * 护栏、写盘时被跟随，内容落到 vault 外。这里在 ENOENT 时补一次 lstat：若该段是符号链接，
+ * 按 readlink 展开目标再规范化，逃逸的链接目标因此同样被拒。
  */
-function canonicalGuardPath(p) {
+export function canonicalGuardPath(p, depth = 0) {
+  if (depth > 32) throw new CuError(`拒绝：符号链接层级过深，无法解析路径（${p}）`);
   let current = path.resolve(p);
   const tail = [];
   for (;;) {
     try {
       return path.join(realpathSync(current), ...tail);
-    } catch {
+    } catch (e) {
+      // 非「不存在」的失败（ELOOP / EACCES …）一律 fail-closed：解析不出来的路径不放进白名单。
+      if (e.code !== "ENOENT") throw new CuError(`拒绝：无法解析路径（${p}）：${e.message}`);
+      let st = null;
+      try {
+        st = lstatSync(current);
+      } catch {
+        /* 该段确实不存在（悬空链的目标路径即此） */
+      }
+      if (st?.isSymbolicLink()) {
+        // 父目录先 realpath 再拼相对目标（P3-3）：`current` 的父路径本身可能经过符号链接，
+        // 直接按字面 dirname 解析会把 `../x` 在**字面层**抵消，得到与操作系统不同的落点。
+        const target = path.resolve(realpathSync(path.dirname(current)), readlinkSync(current));
+        return path.join(canonicalGuardPath(target, depth + 1), ...tail);
+      }
       const parent = path.dirname(current);
       if (parent === current) throw new CuError(`拒绝：无法解析 vault 路径（${p}）`);
       tail.unshift(path.basename(current));
@@ -2115,6 +2176,167 @@ function canonicalGuardPath(p) {
   }
 }
 
+/** 套件自有的**非 vault** 绝对路径根（路径闸门的**唯一扩展点**）。
+ *
+ *  finding-727 P3-2 原本先返回 `[]`（当时零消费者）；change
+ *  replace-permission-modes-with-review-tiers-dec12 带来第一个消费者：场景 token `$outside`
+ *  （`<envHome>/../outside`）。三档权限场景要在 vault / 临时目录 / Lumir 配置目录之外造合成
+ *  目录（沙箱外导出目标、本地裸远端），测完再删——这些路径只能是绝对路径，故在这里放行**这一个
+ *  根**（见 {@link resolveVaultActionPath} 的绝对路径分支）。
+ *
+ *  `envHome()` 仍不能放进来：`envWrite` / `mockFill` / `envChmod` 的写入判定点是
+ *  `util.mjs::envRelPath`（只收相对 `<envHome>/lumir` 的路径、拒绝对路径与 `..`），把它同时
+ *  放进本闸门会开第二条写 / 删通道（REVIEW.md「同一语义两处真源」条）。
+ *
+ *  将来再有新的套件自有根，只改这一个函数；不要在动作里各写一份前缀比较。两个合成 vault
+ *  不是「额外根」，它们是绝对路径的默认放行面。
+ */
+/**
+ * 套件自有根（当前 `$outside`）的**入口护栏**（finding-727 P3-6，fail-closed）。
+ *
+ * `$outside` 是跨运行持久的目录，且宽松沙箱下**被测产品**会往里写（935 / 937 的 `cli_run`）。
+ * 它一旦被换成指向别处（例如 HOME）的符号链接，整个链接目标就会成为可写 / 可删根——而套件
+ * 自己的动作造不出链接，残留现场却会跨运行继承。因此放行前先钉住「它就是这个真实目录」：
+ *   - 根本身是符号链接 ⇒ 拒；
+ *   - 根存在但不是目录 ⇒ 拒；
+ *   - 根的真实路径 MUST 恰为「父目录真实路径 + 根名」——缺省即
+ *     `<repo>/.local/acceptance/outside`（父目录 = envHome 的父目录，随
+ *     `LUMIR_ACCEPTANCE_RESULTS` 覆写而移动，与 vault 的白名单同族）。
+ * 与两个合成 vault 的 `assertVaultPathAllowed` 同一取向：入口不成立时不把根放进白名单。
+ */
+function resolveSuiteOwnedRoot(dir, label = "套件自有根") {
+  const parent = canonicalGuardPath(path.dirname(dir));
+  const expected = path.join(parent, path.basename(dir));
+  let st = null;
+  try {
+    st = lstatSync(dir);
+  } catch (e) {
+    if (e.code === "ENOENT") return expected; // 尚未创建：落点仍由父真实路径唯一决定，安全
+    throw new InfraError(`${label} 无法检查（${dir}）：${e.message}`);
+  }
+  // 三处拒绝都抛 InfraError（评审 r1-delta4 P3-8）：根目录异常是**本次运行的环境不可用**
+  // （退出码 2 / 整场 INVALID、提示复跑），不是场景路径写错——后者才是 StepError（动作 FAIL）。
+  if (st.isSymbolicLink()) {
+    throw new InfraError(`${label} 是符号链接，拒绝（fail-closed）：${dir} -> ${readlinkSync(dir)}`);
+  }
+  if (!st.isDirectory()) {
+    throw new InfraError(`${label} 不是目录，拒绝（fail-closed）：${dir}`);
+  }
+  const real = realpathSync(dir);
+  if (real !== expected) {
+    throw new InfraError(
+      `${label} 的真实路径不是「父目录真实路径 + ${path.basename(dir)}」，拒绝（fail-closed）：${dir} -> ${real}`,
+    );
+  }
+  return real;
+}
+
+function suiteOwnedRoots() {
+  // 与 execute.mjs 的 `$outside` token 同源（`path.join(path.dirname(envHome()), "outside")`）。
+  return [resolveSuiteOwnedRoot(path.join(path.dirname(envHome()), "outside"), "$outside")];
+}
+
+/** `canonical` 是否**严格**位于 `root` 之下（不等于根本身）。 */
+function isStrictlyInside(canonical, root) {
+  return canonical !== root && canonical.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
+/** `canonical` 是否等于 `root` 或严格位于其下。 */
+function isInsideOrEqual(canonical, root) {
+  return canonical === root || isStrictlyInside(canonical, root);
+}
+
+/**
+ * vault 类场景动作的**路径闸门**（finding-727，唯一判定点；静态 `--check` 与运行期共用）。
+ *
+ *  判据（三条，缺一条就是一条逃逸路径）：
+ *  1. 相对路径 → 相对**本步的**合成 vault（`vault: second` 用第二个），规范化后必须严格落在
+ *     该 vault 内；`../../x` 这类 `..` 逃逸被拒。
+ *  2. 绝对路径 → 只允许两个合成 vault 与 {@link suiteOwnedRoots}（当前唯一一项是 `$outside`，
+ *     见其注释）之下（同样严格在根内，根本身拒绝）。场景里 `$vault-b/beta.md`（场景 263 删第二
+ *     vault 的唯一文件）与 `$outside/...`（935 / 937 的沙箱外合成目录）在此放行；用户 HOME /
+ *     `/etc` / 别的仓目录 / 隔离配置目录一律拒绝。
+ *  3. 符号链接逃逸 → 用 `canonicalGuardPath`（真实路径 + 悬空链接展开）规范化后再判，链接
+ *     指向 root 之外即拒；`vault/${链接}/${文件}` 与 `vault/${悬空链接}` 两种形态都覆盖。
+ *
+ *  两条口径上的选择：
+ *  - **根目录本身一律拒绝**：vaultRm 递归删 vault 根等于清空整个合成 vault（reset 的活），
+ *    vaultWrite 写目录也会失败；统一在这里给出可读的错误，而不是依赖后面的 EISDIR / ENOTEMPTY。
+ *  - **`followFinal: false`（vaultRm 用）**：最后一段**不跟随符号链接**，只校验它所在的目录；
+ *    返回「真实父目录 + 原文件名」，于是 `rm` 删的是链接本身、不是链接目标（P3-4）。写盘类
+ *    保持 `followFinal: true`——写盘会跟随最后一段，链外目标必须被展开后拒绝。
+ *  - **vaultRm 的 recursive 只影响 `rm` 的 flag，不放松落点**：递归与非递归共用本函数，
+ *    不会出现「非递归有闸门、递归没有」的第二条路径。
+ *
+ *  拒绝时按失败类别分开：路径写错抛 `StepError`（动作 FAIL，是场景缺陷）；套件自有根
+ *  （`$outside`）的入口护栏抛 `InfraError`（本次运行环境不可用 ⇒ 整场 INVALID / 退出码 2）。
+ */
+export function resolveVaultActionPath(arg, { vault, label = "vault 动作", followFinal = true } = {}) {
+  if (typeof arg !== "string" || arg === "") {
+    throw new StepError(`${label} 需要非空的 file 路径（收到 ${JSON.stringify(arg)}）`);
+  }
+  const vaultRoot = vault === "second" ? secondVaultDir() : vaultDir();
+  const canonicalVault = canonicalGuardPath(vaultRoot);
+  const canonicalRoots = [
+    ...new Set([vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => canonicalGuardPath(root))),
+  ];
+
+  if (followFinal) {
+    if (!path.isAbsolute(arg)) {
+      const canonical = canonicalGuardPath(path.resolve(vaultRoot, arg));
+      if (canonical === canonicalVault) {
+        throw new StepError(`${label} 拒绝 vault 根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
+      }
+      if (!isStrictlyInside(canonical, canonicalVault)) {
+        throw new StepError(
+          `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
+            `（拒绝 .. 与符号链接逃逸）：${arg} -> ${canonical}`,
+        );
+      }
+      return canonical;
+    }
+    const canonical = canonicalGuardPath(arg);
+    if (canonicalRoots.includes(canonical)) {
+      throw new StepError(`${label} 拒绝根目录本身（${arg} -> ${canonical}）：只允许写 / 删它下面的子路径`);
+    }
+    if (!canonicalRoots.some((root) => isStrictlyInside(canonical, root))) {
+      throw new StepError(
+        `${label} 的绝对路径只允许套件自有根（两个合成 vault + suiteOwnedRoots 里的 $outside 类根）之下` +
+          `（无任何根包含 ${arg} -> ${canonical}）：允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
+      );
+    }
+    return canonical;
+  }
+
+  // followFinal: false —— 删链接本身。先按字面归一判「根本身」（`.` / `vault/` / `sub/..`），
+  // 再只对**父目录**做真实路径解析；最后一段保留原名，交给 rm 删链接。
+  const lexical = path.isAbsolute(arg) ? path.resolve(arg) : path.resolve(vaultRoot, arg);
+  const lexicalRoots = [vaultRoot, vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => path.resolve(root));
+  if (lexicalRoots.includes(lexical)) {
+    throw new StepError(`${label} 拒绝根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
+  }
+  const parent = canonicalGuardPath(path.dirname(lexical));
+  const target = path.join(parent, path.basename(lexical));
+  if (canonicalRoots.includes(target)) {
+    throw new StepError(`${label} 拒绝根目录本身（${arg} -> ${target}）：只允许写 / 删它下面的子路径`);
+  }
+  if (!path.isAbsolute(arg)) {
+    if (!isInsideOrEqual(parent, canonicalVault)) {
+      throw new StepError(
+        `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
+          `（拒绝 .. 与符号链接逃逸）：${arg} 的父目录 -> ${parent}`,
+      );
+    }
+    return target;
+  }
+  if (!canonicalRoots.some((root) => isInsideOrEqual(parent, root))) {
+    throw new StepError(
+      `${label} 的绝对路径只允许套件自有根（两个合成 vault + suiteOwnedRoots 里的 $outside 类根）之下` +
+        `（无任何根包含 ${arg} -> ${target}）：允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
+    );
+  }
+  return target;
+}
 function allowedVaultRoots() {
   const roots = [
     // 临时根必须**真实存在**才算白名单：不存在的基根若也被收进来，会凭空放行它下面的路径。

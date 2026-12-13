@@ -534,26 +534,27 @@ export type HarnessEvent = HarnessEventEnvelope &
     // status 的 `not_run`（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）：
     // steer 抢占流式输出时，该响应里已完整解析但尚未执行的 tool call —— 后端保留调用项并合成
     // 配对输出，这一条只带元数据（仍不含正文），前端据此渲染「未执行」工具行。
-    | { type: "tool_call"; name: string; status: "started" | "done" | "not_run"; summary: string ; call_id: string; web?: unknown }
+    // review（change replace-permission-modes-with-review-tiers-dec12）：审查模型参与判定的调用，`done` 事件带
+    // 它（`decision` = allow / deny，`rationale` = 理由全文；与面板消息的 `review` 同源同形，ts-rs 导出
+    // `PanelReview`）；没有审查参与的调用缺席。形状不合一律当缺席（宽容解析）。
+    | { type: "tool_call"; name: string; status: "started" | "done" | "not_run"; summary: string ; call_id: string; web?: unknown; review?: unknown }
     // approval_request 的 argv 是**数组**（后端 events.rs 发完整 argv 的 JSON 数组；
     // M406 修类型错配——此前这里声明 string，live 渲染成逗号拼接、快照恢复整段丢弃）。
     // purpose 是 M407 契约的可选字段（模型自述的用途句，阅读辅助——卡片展示用，
     // 命令原文永远完整可见）；缺字段 = 旧后端，不展示。
-    // remember / persist_rule 是 change harness-permission-rules-oct23 的可选字段（两枚次级
-    // 动作的开关与文案素材）：`remember` = 会话记忆粒度（`tvly search` 这类前缀 / 路径原文），
-    // `persist_rule` = 持久规则原文（`cli(tvly search *)`）。**缺键 = 不渲染该按钮**（M413 的
-    // 「缺键按可见处理」契约已按 D3 裁决翻转——危险卡经快照恢复不得复活死按钮）。
-    // reason 是 M459 契约的可选字段（判定依据：哪一层让这次调用进闸，面板「判定依据」行据它渲染）；
+    // reason 是 M459 契约的可选字段（判定依据：这次调用为什么进闸，面板「判定依据」行据它渲染）；
     // 类型取 Rust 侧的 ts-rs 导出（`src/bindings/DecisionReason.ts`，单一来源）。注意该联合里的
-    // `deny_rule` 变体**不会到达前端**（deny 不产批准卡，规则原文走工具行的错误文案）——
-    // 前端处理三个既有 kind 与 Web 策略 kind（见 harness-panel.ts 的 parseDecisionReason）。
+    // `deny_rule` / `command_forbidden` 变体**不会到达前端**（它们不产批准卡，规则原文走工具行的
+    // 错误文案）——前端只认 `tier_ask` / `review_unavailable` / `user_requested` / `policy_change` /
+    // `cron_change` 与 Web 策略 kind（见 harness-panel.ts 的 parseDecisionReason）。批准卡只有采纳 / 拒绝：
+    // 旧版载荷里的 `remember` / `persist_rule` 一律不读（change replace-permission-modes-with-review-tiers-dec12）。
     // cron_task 是 change add-cron-conversational-registration 的可选字段（定时任务要素预览；
     // 形状由 Rust `ApprovalPreview.cron_task` 给出，前端按宽容解析消费——此处只声明键在场，
     // 不复制第二份形状定义，见 harness-panel.ts 的 `parseCronTaskPreview`）。
     // policy_change 是 change add-vault-permission-policy-dec12 的可选字段（`permissions_update` 的
     // 逐条「变更 + 效果」预览；形状由 Rust `ApprovalPreview.policy_change` 给出，前端宽容解析，
     // 见 harness-panel.ts 的 `parsePolicyChangePreview`）。
-    | { type: "approval_request"; id: string; tool: string; diff?: string; argv?: string[]; purpose?: string; reason?: DecisionReason; cron_task?: Record<string, unknown>; policy_change?: Record<string, unknown>; web?: WebApprovalPayload; remember?: string; persist_rule?: string; source?: ApprovalSource }
+    | { type: "approval_request"; id: string; tool: string; diff?: string; argv?: string[]; purpose?: string; reason?: DecisionReason; cron_task?: Record<string, unknown>; policy_change?: Record<string, unknown>; web?: WebApprovalPayload; source?: ApprovalSource }
     // usage（M443，change harness-cache-metrics §4.1）：cache 侧口径拆成会话累计与单回合两个
     // 投影——`cache_pct_session` = 控制行主读数（本逻辑会话 Σcached÷Σinput）、`cache_pct_turn`
     // = hover 气泡里的单回合值、`cache_write_tokens[_session]` = 本回合 / 本会话累计的缓存写入、
@@ -680,21 +681,38 @@ export function harnessPathDenied(path: string): Promise<boolean> {
   return invoke<boolean>("harness_path_denied", { path });
 }
 
-/** 当前 vault 的沙箱状态（change add-cli-run-sandbox-dec12 design §2a / §3）：`off` 时面板常驻「沙箱已关闭」
- *  提示；`warnings` 是被授权 vault 的策略文件非法等告警。判定在后端（与 `cli_run` 共用同一个装配函数），
- *  前端只呈现。命令不可用 reject，调用方按「无状态」降级（不显示提示）。 */
+/** 当前 vault 的沙箱状态与审批档位（change add-cli-run-sandbox-dec12 design §2a / §3；change
+ *  replace-permission-modes-with-review-tiers-dec12 起同载 `tier`）：`off` 时面板常驻「沙箱已关闭」
+ *  提示；`warnings` 是被授权 vault 的策略文件非法等告警；`tier` 是策略文件的生效档位
+ *  （缺省 `review`；策略文件非法时为 null，`level` 同时是 `invalid`）。判定在后端（与 `cli_run`
+ *  共用同一个装配函数），前端只呈现。命令不可用 reject，调用方按「无状态」降级（不显示提示、不显示控件）。 */
 export interface HarnessSandboxWarning {
   kind: string;
   vault: string;
   path: string;
   reason: string;
 }
+export type HarnessTier = "review" | "ask" | "full";
+export type HarnessSandboxLevel = "strict" | "permissive" | "off";
 export interface HarnessSandboxState {
-  level: "permissive" | "off" | "invalid" | "unavailable";
+  level: HarnessSandboxLevel | "invalid" | "unavailable";
   warnings: HarnessSandboxWarning[];
+  tier: HarnessTier | null;
 }
 export function harnessSandboxState(): Promise<HarnessSandboxState> {
   return invoke<HarnessSandboxState>("harness_sandbox_state");
+}
+
+/** 切换当前 vault 的审批档位（用户在 chip 浮层上的动作，不出批准卡；后端直接写策略文件，对下一次判定生效）。
+ *  写入失败 reject（`policy_invalid` / `policy_changed_concurrently` / `policy_write_failed` / `harness_tier_invalid`）。 */
+export function harnessSetTier(tier: HarnessTier): Promise<void> {
+  return invoke<void>("harness_set_tier", { tier });
+}
+
+/** 切换当前 vault 的沙箱级别（`strict` / `permissive` / `off`）。`off` 只能经这里（或手改策略文件）进入——
+ *  `permissions_update` 的 `set_sandbox` 拒绝它；确认框由调用方负责（后端不再问一次）。 */
+export function harnessSetSandbox(sandbox: HarnessSandboxLevel): Promise<void> {
+  return invoke<void>("harness_set_sandbox", { sandbox });
 }
 
 /** 失败轮次的显式重试（change add-harness-turn-retry-nov23 design §4.2）：`turn` 是 error 事件 /
@@ -747,35 +765,15 @@ export function harnessDraftPut(vault_id: string | null, draft_json: string): Pr
   return invoke<void>("harness_draft_put", { vault_id, draft_json });
 }
 
-/** 对一条待批准项给出采纳 / 拒绝（reason 可选，拒绝原因回送模型）。`remember` = 「采纳且
- *  本会话不再问」（可选，缺省 false；M413 落 transport、M414 落按钮）：true 且采纳时后端把
- *  该次调用的会话记忆键（`cli_run` 是命令前缀、vault 工具是路径）记入**会话内**批准缓存，
- *  同会话同前缀后续免闸——缓存不落盘、新会话 / 切 vault / 重启即清，且不解锁 deny /
- *  vault 内写重定向 / 危险黑名单三层。
- *
- *  `persist_rule` = 「以后都允许 <规则>」（change harness-permission-rules-oct23 A1，可选，
- *  缺省 false）：true 且采纳时后端**从待决请求现算**规则文本并写回全局配置（前端不传文本）；
- *  写失败则调用保持待决。未决项不自动超时。 */
-export function harnessApprove(
-  request_id: string,
-  approved: boolean,
-  reason?: string,
-  remember?: boolean,
-  persist_rule?: boolean,
-): Promise<void> {
+/** 对一条待批准项给出采纳 / 拒绝（reason 可选，拒绝原因回送模型）。人的批准**只对那一次调用有效**
+ *  （change replace-permission-modes-with-review-tiers-dec12，ADR 0011 第 5 节）：没有「本会话不再问」
+ *  也没有「以后都允许」，后端不再接收这两个入参。未决项不自动超时。 */
+export function harnessApprove(request_id: string, approved: boolean, reason?: string): Promise<void> {
   return invoke<void>("harness_approve", {
     request_id,
     approved,
     reason: reason ?? null,
-    remember: remember ?? null,
-    persist_rule: persist_rule ?? null,
   });
-}
-
-/** 删除一条已记住的持久权限规则（权限浮层的删除钮，change harness-permission-rules-oct23
- *  A1）：幂等——规则不存在时安静成功（返回 false）。删除下一次权限判定即生效。 */
-export function harnessPermissionRuleRemove(rule: string): Promise<boolean> {
-  return invoke<boolean>("harness_permission_rule_remove", { rule });
 }
 
 /** 停止当前在途轮次（M348，发送钮停止态点击；design §5：中断 = 「不再继续」，非回滚）。
@@ -826,13 +824,12 @@ export function harnessSetThinkingEffort(effort: ThinkingEffort): Promise<void> 
  * 缓存写入两值 + 成因标注；旧 `cache_pct` 单回合键退役。M526 的五个绝对值键与事件侧同属一份
  * 载荷——同键同值不变量见 HarnessEvent 的 usage 成员注：两侧键集合由同一份 `UsageSnapshot`
  * 序列化产出，改一侧即须同改另一侧）、
- * `pending_approvals[]{id,tool,diff?,argv?,purpose?,reason?,cron_task?,policy_change?,web?,remember?,persist_rule?,source}`（列表，change
+ * `pending_approvals[]{id,tool,diff?,argv?,purpose?,reason?,cron_task?,policy_change?,web?,source}`（列表，change
  * add-harness-subagents §8.3 起替代单槽 `pending_approval`：并行时多个子运行可以同时等批准；
  * `source` 是发起者，`kind: "subrun"` 的卡渲染在任务面板该 run 的行内。argv 是**字符串数组**，
  * M406 起与事件侧同型——此前前端按 string 读，快照恢复把数组整段丢弃；purpose 是 M413 契约
- * 字段（批准卡展示用途句）；`remember` / `persist_rule` 是 change harness-permission-rules-oct23
- * 起的两个次级动作开关（会话记忆粒度 / 持久规则原文，**缺键 = 不渲染该按钮**——M413 的「缺键按
- * 可见处理」已按 D3 裁决翻转）；cron_task 是 change add-cron-conversational-registration 的可选
+ * 字段（批准卡展示用途句）；旧版载荷里的 `remember` / `persist_rule` 一律不读（批准卡只有采纳 / 拒绝，
+ * change replace-permission-modes-with-review-tiers-dec12）；cron_task 是 change add-cron-conversational-registration 的可选
  * 字段，与事件侧同源同形）、
  * `auto_wake{chain,max,blocked}` / `subrun_usage{<model>:{…}}`（change add-harness-subagents：
  * 自动唤醒链读数与子运行按模型分桶）、`warn_ctx_pct`（缺省 85）、`thinking{level,supported}`

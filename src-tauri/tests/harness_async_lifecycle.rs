@@ -628,6 +628,13 @@ fn wait_pending(runtime: &Runtime, scope: &VaultScope, config: &HarnessConfig) -
 fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
     let f = Fixture::new("late-approval");
     std::fs::write(f.vault("a").join("a.md"), "old\n").unwrap();
+    // 逐个问我档：越界动作（vault_delete）直接进人的批准闸。
+    std::fs::create_dir_all(f.vault("a").join(".lumir")).unwrap();
+    std::fs::write(
+        f.vault("a").join(".lumir/permissions.json"),
+        "{\"deny\": [], \"tier\": \"ask\"}\n",
+    )
+    .unwrap();
     let config = mock_config();
     let runtime = Runtime::default();
     let scope = f.scope("a");
@@ -671,9 +678,7 @@ fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
 
     // 迟到的采纳：请求已不存在，错误码不是「已批准」，磁盘不动。
     let late = runtime
-        .with_session(&scope, |s| {
-            s.resolve_approval(&old_id, true, None, false, false)
-        })
+        .with_session(&scope, |s| s.resolve_approval(&old_id, true, None))
         .unwrap()
         .unwrap_err();
     assert_eq!(late.code, "approval_not_found");
@@ -705,9 +710,7 @@ fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
     let new_id = wait_pending(&runtime, &scope, &config);
     assert_ne!(new_id, old_id, "批准请求 id 不得复用");
     let stale = runtime
-        .with_session(&scope, |s| {
-            s.resolve_approval(&old_id, true, None, false, false)
-        })
+        .with_session(&scope, |s| s.resolve_approval(&old_id, true, None))
         .unwrap()
         .unwrap_err();
     assert_eq!(stale.code, "approval_not_found");
@@ -723,7 +726,7 @@ fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
     // 收口：拒绝新请求 → 模型收到拒绝结果、第二轮文本收尾为 done；磁盘不动。
     runtime
         .with_session(&scope, |s| {
-            s.resolve_approval(&new_id, false, Some("本轮不删".into()), false, false)
+            s.resolve_approval(&new_id, false, Some("本轮不删".into()))
         })
         .unwrap()
         .unwrap();

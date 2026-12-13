@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "ALW 先把合成仓库和本地裸远端准备好。",
+      "tool_calls": [
+        {
+          "id": "call_alw_init",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"init\",\"-q\"],\"purpose\":\"合成：在验收 vault 里初始化仓库\"}"
+        },
+        {
+          "id": "call_alw_email",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"config\",\"user.email\",\"acc@example.invalid\"],\"purpose\":\"合成：设置提交身份（邮箱）\"}"
+        },
+        {
+          "id": "call_alw_name",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"config\",\"user.name\",\"acc\"],\"purpose\":\"合成：设置提交身份（名字）\"}"
+        },
+        {
+          "id": "call_alw_add",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"add\",\"notes/alw.md\"],\"purpose\":\"合成：暂存一份合成笔记\"}"
+        },
+        {
+          "id": "call_alw_commit",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"commit\",\"-q\",\"-m\",\"alw synthetic commit\"],\"purpose\":\"合成：提交\"}"
+        },
+        {
+          "id": "call_alw_bare",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"init\",\"-q\",\"--bare\",\"$outside/remote-$runTag.git\"],\"purpose\":\"合成：创建本地裸仓库代替真实远端\"}"
+        },
+        {
+          "id": "call_alw_remote",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"remote\",\"add\",\"origin\",\"$outside/remote-$runTag.git\"],\"purpose\":\"合成：登记远端\"}"
+        }
+      ]
+    },
+    {
+      "text": "ALW 现在推送：vault 规则 git push * 已声明 allow。",
+      "tool_calls": [
+        {
+          "id": "call_alw_push",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"git\",\"args\":[\"push\",\"origin\",\"HEAD:refs/heads/main\"],\"purpose\":\"合成：推送到本地裸远端（命中默认必审清单，但被 vault allow 规则免掉）\"}"
+        }
+      ]
+    },
+    {
+      "text": "ALW 完成。"
+    }
+  ],
+  "reviews": [
+    {
+      "text": "{\"decision\":\"deny\",\"rationale\":\"如果这条被送审，就一律拒绝：推送必须由 vault 规则免审。\"}"
+    }
+  ]
+}

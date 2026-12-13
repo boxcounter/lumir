@@ -2036,8 +2036,8 @@ MUST 共用它，MUST NOT 各写一份：仅**无修饰**的 `Escape` 归关闭�
 
 #### Scenario: 浮层持焦时只收浮层
 
-- **WHEN** harness 权限浮层打开、焦点落在浮层内的档位按钮上，按 `Escape`
-- **THEN** 只收起该浮层，面板保持打开，焦点回到权限 chip；窗口仍在、应用不退出
+- **WHEN** harness 档位与沙箱浮层打开、焦点落在浮层内的档位项上，按 `Escape`
+- **THEN** 只收起该浮层，面板保持打开，焦点回到档位 chip；窗口仍在、应用不退出
 
 #### Scenario: 层内持焦件被重建摘除后仍只收浮层
 
@@ -2051,8 +2051,8 @@ MUST 共用它，MUST NOT 各写一份：仅**无修饰**的 `Escape` 归关闭�
 
 #### Scenario: 两层打开时一次只收最上层
 
-- **WHEN** harness 面板与面板内的权限浮层同时打开，连续按两次 `Escape`
-- **THEN** 第一次只收起浮层、面板保持打开；第二次才收起面板；每次关闭后焦点分别回到权限 chip 与编辑器，窗口全程不关闭
+- **WHEN** harness 面板与面板内的档位与沙箱浮层同时打开，连续按两次 `Escape`
+- **THEN** 第一次只收起浮层、面板保持打开；第二次才收起面板；每次关闭后焦点分别回到档位 chip 与编辑器，窗口全程不关闭
 
 #### Scenario: 编辑器 widget 的既有归属不被兜底改写
 
@@ -2061,7 +2061,7 @@ MUST 共用它，MUST NOT 各写一份：仅**无修饰**的 `Escape` 归关闭�
 
 #### Scenario: 就地处理器执行同一准入
 
-- **WHEN** 权限浮层打开、焦点在档位按钮上，依次按 `⇧Escape`、`⌘Escape`（或 ⌃ / ⌥ 组合）
+- **WHEN** 档位与沙箱浮层打开、焦点在档位项上，依次按 `⇧Escape`、`⌘Escape`（或 ⌃ / ⌥ 组合）
 - **THEN** 浮层保持打开、焦点不动、应用不退出；随后按无修饰的 `Escape` 才收起浮层——就地处理器与兜底对「什么算关闭意图」的判断一致
 
 #### Scenario: 输入法组合期不关层
@@ -2267,7 +2267,7 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 
 系统里所有**浮层**（打开后覆盖或贴靠在内容之上、由用户用键盘导航或关闭的层）SHALL 遵循同一份键盘合同，并 SHALL 各在**浮层登记表**（`src/popup-registry.ts`）有一条登记；登记名就是该层在窗口级 Escape 层栈里的 id。登记按形态分四类，类别决定下面哪些条款适用：
 
-- **持焦列表类**：打开即把焦点移进浮层、内含一个游标列表。当前成员：快速打开（`quick-open`）、键位面板（`bindings-panel`）、大纲（`toc`）、vault 切换器（`vault-switcher`）、标签右键菜单（`tab-menu`）、文件树右键菜单（`tree-menu`）、harness 的模型 / 思考程度浮层（`harness-sel-pop`）、权限浮层（`harness-perm-pop`）、会话浮层（`harness-sess-pop`）。链接菜单（`link-menu`）属本类：它的 requirement「链接菜单」（capability `activatable-elements`，由未归档的 change `align-link-activation-dec11` 引入）已写出同一套键与焦点口径（`↑` / `↓` 与 `⌃N` / `⌃P` 移动、`Enter` 执行、`Esc` / `⌃G` / `Tab` / 焦点离开关闭、主动关闭后焦点回发起处），满足本合同；它 MUST 登记在浮层登记表里，实现时 MUST 使用共用 helper，本合同不改写那条 requirement。
+- **持焦列表类**：打开即把焦点移进浮层、内含一个游标列表。当前成员：快速打开（`quick-open`）、键位面板（`bindings-panel`）、大纲（`toc`）、vault 切换器（`vault-switcher`）、标签右键菜单（`tab-menu`）、文件树右键菜单（`tree-menu`）、harness 的模型 / 思考程度浮层（`harness-sel-pop`）、档位与沙箱浮层（`harness-perm-pop`）、会话浮层（`harness-sess-pop`）。链接菜单（`link-menu`）属本类：它的 requirement「链接菜单」（capability `activatable-elements`，由未归档的 change `align-link-activation-dec11` 引入）已写出同一套键与焦点口径（`↑` / `↓` 与 `⌃N` / `⌃P` 移动、`Enter` 执行、`Esc` / `⌃G` / `Tab` / 焦点离开关闭、主动关闭后焦点回发起处），满足本合同；它 MUST 登记在浮层登记表里，实现时 MUST 使用共用 helper，本合同不改写那条 requirement。
 - **候选类**：贴靠文本光标、焦点始终留在编辑器或 composer 的候选列表。当前成员：wikilink 候选（`link-suggest`）、harness 的 Skill 候选（`harness-skill-menu`）。
 - **非列表类**：输入条、面板、模态框、全屏遮罩、popover、hover 提示（`search`、`goto-line`、`settings-panel`、`content-width-popover`、`table-fullscreen`、`code-block-fullscreen`、`tree-confirm`、`lightbox`、`quit-save-all-dialog`、`harness-ctx-pop`、`harness-eff-hint`、`harness-withdraw-preview`）。只适用下文的「关闭」「焦点」「组合期」三节。
 - **pane 层**：harness 面板本体（`harness-panel`）。它登记在同一层栈里（无浮层时 `Esc` 收面板），但它不是浮层：MUST NOT 响应 `⌃G`。
@@ -2317,13 +2317,13 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 
 #### Scenario: ⌃G 与 Esc 对每类浮层同样关闭并归还焦点
 
-- **WHEN** 分别对标签右键菜单、大纲浮层、vault 切换浮层、harness 权限浮层、设置面板各自打开后按 `⌃G`，再各自重新打开后按 `Esc`
+- **WHEN** 分别对标签右键菜单、大纲浮层、vault 切换浮层、harness 档位与沙箱浮层、设置面板各自打开后按 `⌃G`，再各自重新打开后按 `Esc`
 - **THEN** 十次操作每次都只收起该浮层，且 `⌃G` 与 `Esc` 的结果（浮层状态、焦点落点、选区、文档）逐项相同；焦点不在 `body`
 
 #### Scenario: ⌃G 不收起 harness 面板
 
-- **WHEN** harness 面板打开、焦点在 composer、没有任何浮层，按 `⌃G`；随后打开权限浮层，按 `⌃G`
-- **THEN** 第一次 `⌃G` 没有任何产品动作，面板保持打开；第二次只收起权限浮层，面板保持打开，焦点回到权限 chip
+- **WHEN** harness 面板打开、焦点在 composer、没有任何浮层，按 `⌃G`；随后打开档位与沙箱浮层，按 `⌃G`
+- **THEN** 第一次 `⌃G` 没有任何产品动作，面板保持打开；第二次只收起档位与沙箱浮层，面板保持打开，焦点回到档位 chip
 
 #### Scenario: 候选类的 ⌃N / ⌃P 在无候选时归还光标移动
 
@@ -2342,8 +2342,8 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 
 #### Scenario: harness 菜单类浮层可用键盘移动并选定
 
-- **WHEN** 打开权限浮层（焦点进入当前档位项），依次按 `↓`、`⌃N`、`↑`、`⌃P`，再按 `Enter`
-- **THEN** 焦点在各项之间按序移动、到端钳制；`Enter` 选定当前聚焦的档位，浮层保持打开（既有「选定不自动关」），`Esc` 或 `⌃G` 之后才关闭并回到权限 chip
+- **WHEN** 打开档位与沙箱浮层（焦点进入当前档位项），依次按 `↓`、`⌃N`、`↑`、`⌃P`，再按 `Enter`
+- **THEN** 焦点在各项之间按序移动、到端钳制；`Enter` 选定当前聚焦的档位，浮层保持打开（既有「选定不自动关」），`Esc` 或 `⌃G` 之后才关闭并回到档位 chip
 
 #### Scenario: 键位提示覆盖实际消费的全部导航键
 

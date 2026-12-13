@@ -1,87 +1,110 @@
-//! 权限判定管线（change add-harness-permission-modes，design §1–§4）：五层短路，**前四层
-//! 与权限模式无关**，模式只决定最底层的默认分层。
+//! 权限判定流程（change replace-permission-modes-with-review-tiers-dec12，design §1，取代
+//! add-harness-permission-modes 的五层管线与三档模式）：六层按序短路，**前五层与档位无关**。
 //!
 //! ```text
-//! 1. deny 规则命中            → Deny（回送模型，不进批准闸）      [既有语义不变]
-//! 1.5 策略工具 permissions_update → Ask（任何档都问；与第 3 层同属「绝对层」：allow 规则与
-//!                                会话缓存都放不过它——change add-vault-permission-policy-dec12）
-//! 2. cli_run ∧ 分类为写 ∧ 写目标解析进 vault 内
-//!                            → Redirect（固定标记 + 建议 vault 工具，design §4）
-//! 3. 危险黑名单命中           → Ask（任何档都问，含 full_access）
-//! 4. allow 规则命中           → Allow                            [既有语义不变]
-//! 5. 模式默认分层             → 见 [`mode_layer`]（会话内批准缓存在此层短路）
+//! 1. cli_run 命中 vault 命令规则 forbid → Deny（回送命中的规则原文，不进批准闸）
+//! 2. 路径策略（deny 路径 / cli_run 沙箱）→ 不在本函数里：vault 工具与沙箱在执行处按「不存在」形态拦截
+//! 3. cli_run 分类为写 ∧ 写目标解析进 vault 内 → Redirect（固定标记 + 建议 vault 工具）
+//! 4. permissions_update / cron_task_create / cron_task_remove → Ask（任何档都问人）
+//! 5. 读类工具；vault_patch / vault_create / vault_move；不带 escalate 且不命中必审规则的 cli_run → Allow
+//! 6. 越界动作（命中必审规则或带 escalate 的 cli_run、vault_delete）：
+//!      ask_user: true → Ask（任何档）；full → Allow；ask → Ask；review → Review（交审查模型）
 //! ```
 //!
-//! 两处「在 allow 规则之前」的层是刻意的（design §1）：重定向是 Alex 诉求的原点（vault 内写
-//! 走 vault 工具、不过 cli_run），黑名单是「任何档都问」的绝对层——用户 allow 规则都绕不过它们。
-//! deny 规则永远第一（用户显式拒绝优先于一切）。
+//! 第 6 层之外**没有**任何放行依据：旧的「危险黑名单任何档都问」「只读白名单放行」「allow 规则」「会话批准缓存」
+//! 全部退役（沙箱已经兜住读写边界）。命令分类（[`classify_cli`]）只剩一个用途：识别「写 vault 内目标」以便
+//! 重定向到 vault 工具；必审命令的匹配在 [`super::command_rules`]。
 //!
-//! 规则语法（既有，未改）：tool 级（`vault_patch`）或 tool(模式) 级（`cli(demo *)`）——模式对
-//! **主体串**做前缀 + `*` 通配。主体串取法见 [`super::tools::permission_subject`]。
+//! 下半部分（`classify_cli` 及其辅助）是 cli_run **命令分类**：只服务 vault 内写重定向与解包的保守性，不是放行 / 问人的
+//! 依据；其中「危险」「写」「只读」只描述命令形态（旧模式时代的「任何档都问 / full_access 免闸」措辞已退役）。
 //!
-//! cli_run 分类表（design §3）是**代码内的唯一真源**：config 规则表管「用户加减项」，不管分类
-//! （REVIEW.md 「同一语义两处真源」条：同一个语义不许两处各判一半）。保守默认一律归写——错误方向是「多问一次」，
-//! 不是「误放行」。
+//! Web 工具（`web_search` / `web_fetch`）不进这套流程，按 `web_access.approval` 与 `web_access.origin_deny`
+//! 判定（[`decide_web`]）。
 //!
-//! 会话内批准缓存的**模块**在 [`super::permission_cache`]（design §6）；判定只消费它的一个
-//! 布尔（[`Judge::cached`]），缓存本身不在这里持有状态——判定函数保持纯函数，单测不必碰全局态。
+//! 判定同时产出**判定依据**（[`DecisionReason`]，M459）：「这次为什么进闸 / 为什么被拒」的唯一产出点，
+//! 批准卡依据行与 deny 回送文案都消费它。
 //!
-//! 三档语义（design §2，2026-10-09 Alex 裁决后的现行口径）：`read_only` = **Always Ask**
-//! （读类自动放行、一切写逐个问）；`vault_write`（默认）= vault 写工具放行（`vault_delete`
-//! 逐个问）加 cli_run 经分类；`full_access` = 写命令免闸（vault 内写仍走第 2 层重定向）。
-//! **模式层不再产生 Deny**——`Decision::Deny` 只可能来自第 1 层的用户 deny 规则。
-//!
-//! M459（change add-approval-decision-reason）：判定除结论外还产出**判定依据**
-//! （[`DecisionReason`]，`Verdict::reason`）——「这次为什么进闸 / 为什么被拒」的唯一产出点。
-//! 层序与结论一律未改，只是把「哪一层拦的」一并返回；批准卡依据行与 deny 回送文案都消费它。
-
-// 会话内批准缓存（design §6）是同级模块 [`super::permission_cache`]（M413 起收编为
-// `harness.rs` 的正常模块声明）；本模块只消费它的一个布尔（[`Judge::cached`]）。
+//! 规则语法（仅 web origin deny 在用）：`tool` 或 `tool(模式)`——模式对**主体串**做词边界前缀 + `*` 通配。
+//! cli_run 分类表是**代码内的唯一真源**（REVIEW.md「同一语义两处真源」条）：保守默认一律归写。
 
 use std::path::{Component, Path};
 
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::config::{HarnessPermissions, PermissionMode};
+use crate::policy::{CommandRule, Policy, SandboxMode, Tier};
+
+use super::command_rules::{self, CommandVerdict};
 
 /// 判定结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Allow,
     Ask,
-    /// 拒绝：**只有用户 deny 规则**能走到这里（design §1 第 1 层）。模式层不再产生 Deny——
-    /// 2026-10-09 Alex 裁决把 `read_only` 从「拒绝写」改成「写一律逐个问」（Kimi Code 的
-    /// Always Ask 语义），因此三档的模式层只产出 Allow / Ask 两种。
+    /// 拒绝：命令规则 `forbid`（第 1 层）或 web origin deny。
     Deny,
-    /// cli_run 写 vault 内目标：硬重定向（design §4.2 的固定标记 + JSON 载荷）。
+    /// cli_run 写 vault 内目标：硬重定向（固定标记 + JSON 载荷）。
     Redirect(Redirect),
+    /// `review` 档的越界动作：交审查模型（接线在 [`super::review_gate`]）。
+    Review(Boundary),
 }
 
-/// 判定依据（M459，change add-approval-decision-reason）：这次调用**为什么**走到这个结论。
-/// 批准卡「判定依据」行与 deny 回送文案的共同数据源——前端只按 `kind` 取文案，MUST NOT 自行推导层级。
+/// 越界动作为什么越界（批准卡依据与审查输入「命中的规则」共用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/bindings/")]
+pub enum BoundaryCause {
+    /// 命中必审命令规则（vault 规则或内置默认清单）。
+    Rule,
+    /// 脚本无法可靠切段，整条按 review 处理。
+    Unsegmentable,
+    /// 带 `escalate` 的 cli_run（严格级别申请额外写路径）。
+    Escalate,
+    /// `vault_delete`。
+    Delete,
+}
+
+/// 一次越界动作的成因：`rule` = 命中的规则原文（vault 模式 / 默认清单条目名）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Boundary {
+    pub cause: BoundaryCause,
+    pub rule: Option<String>,
+}
+
+/// 判定依据（M459）：这次调用**为什么**走到这个结论。批准卡「判定依据」行与 deny 回送文案的共同数据源——
+/// 前端只按 `kind` 取文案，MUST NOT 自行推导层级。序列化形状是 internally tagged（`{"kind": …, …}`，
+/// serde 与 ts-rs 共用同一份定义）。
 ///
-/// 只列**有消费者**的层（REVIEW.md 「声明了却没有消费者」条）：`DenyRule` 只进回送模型的错误文案（deny 不产批准卡，
-/// 见 change design §3）；其余四个变体随批准请求事件与 `harness_state` 快照两条通道到前端。
-/// 自动放行的层（allow 规则命中 / 会话内缓存命中 / 只读白名单 / vault 内写重定向）**不产出依据**
-/// ——它们没有「被拦下」的界面面。序列化形状是 internally tagged（`{"kind": …, …}`，serde 与
-/// ts-rs 共用同一份定义）。
+/// 自动放行的层（直接执行 / vault 内写重定向 / 审查放行）**不产出依据**——它们没有「被拦下」的界面面。
+/// 审查结论走工具卡的审查行（[`super::review_gate`]），不在这里。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/bindings/")]
 pub enum DecisionReason {
-    /// 第 1 层：用户 deny 规则命中（`rule` = 命中的规则原文）。
+    /// web origin deny 命中（`rule` = 命中的规则原文）。只进回送模型的错误文案，不产批准卡。
     DenyRule { rule: String },
-    /// 第 3 层：危险黑名单 · shell 包装器（`command` = 包装器命令名，如 `zsh`）。
-    DangerousWrapper { command: String },
-    /// 第 3 层：危险黑名单 · 其余成员。**不点名**：`sudo rm -rf …` 这类调用的命中者是包装器递归
-    /// 展开后的内层命令，外层 argv[0] 点名会写出错误主词（change design §2 裁决点 2）。
-    DangerousCommand,
-    /// 绝对层 · 策略工具 `permissions_update`（change add-vault-permission-policy-dec12）：改写权限
-    /// 策略是自我提权的唯一入口，任何档位都进人的批准闸（ADR 0011 第 3 节）。批准卡没有次级动作。
+    /// vault 命令规则 `forbid` 命中（`rule` = 命中的模式原文）。只进回送文案，不产批准卡。
+    CommandForbidden { rule: String },
+    /// 档位为「逐个问我」：越界动作需人确认。
+    TierAsk {
+        cause: BoundaryCause,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        rule: Option<String>,
+    },
+    /// 审查模型超时 / 出错，交互会话转人工。
+    ReviewUnavailable {
+        cause: BoundaryCause,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        rule: Option<String>,
+    },
+    /// 模型带 `ask_user: true` 重发：直接进人的批准卡（任何档位）。
+    UserRequested,
+    /// 策略变更（`permissions_update`）：任何档位都需要用户确认（ADR 0011 第 3 节）。
     PolicyChange,
-    /// 第 5 层：模式默认分层（`mode` = 判定当时读到的档位；前端据它取档名与档释义）。
-    ModeDefault { mode: PermissionMode },
+    /// 定时任务创建 / 删除：任何档位都需要用户确认。
+    CronChange,
     WebAccessPolicy {
         approval: super::web::config::WebApproval,
     },
@@ -91,27 +114,36 @@ pub enum DecisionReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verdict {
     pub decision: Decision,
-    /// 判定依据：`None` = 自动放行的层。不变式：`decision == Decision::Ask` 时恒为 `Some`。
+    /// 判定依据：`None` = 自动放行 / 交审查的层。不变式：`decision == Decision::Ask` 时恒为 `Some`。
     pub reason: Option<DecisionReason>,
+    /// 判定时读到的沙箱级别（只有 `cli_run` 的判定带它）：执行层据此只让**判定时已按越界处理**的 `escalate` 生效——
+    /// 判定读到 permissive（忽略 escalate、免审放行）而执行时策略已被改成 strict，提权不得因此绕过审查
+    /// （评审 review-c-r1 P3-5：两次读盘之间的窗口）。
+    pub judged_sandbox: Option<SandboxMode>,
 }
 
 impl Verdict {
-    /// 自动放行的层（allow 规则 / 缓存 / 只读白名单 / vault 内写重定向）：无依据可讲。
     fn auto(decision: Decision) -> Self {
         Self {
             decision,
             reason: None,
+            judged_sandbox: None,
+        }
+    }
+
+    fn ask(reason: DecisionReason) -> Self {
+        Self {
+            decision: Decision::Ask,
+            reason: Some(reason),
+            judged_sandbox: None,
         }
     }
 }
 
-/// 读类工具：默认 allow（三档一致）。
+/// 读类工具：直接放行（档位与沙箱级别都不影响）。
 ///
-/// `vault_list`（change add-harness-vault-workspace-list）：目录 / 路径发现是读操作，无副作用，
-/// 因此落在读类——三档直接放行、不进批准闸。
-///
-/// `cron_task_list` 是读类（change add-cron-conversational-registration design §6.1）：它读的是配置
-/// 与去重状态、不是 vault——但「读类默认放行」依赖的是「没有副作用」，不依赖被读对象的类型。
+/// `vault_list`：目录 / 路径发现是读操作，无副作用。`cron_task_list` 读的是配置与去重状态、不是 vault——
+/// 「读类默认放行」依赖的是「没有副作用」，不依赖被读对象的类型。
 const READ_TOOLS: [&str; 5] = [
     "vault_read",
     "vault_search",
@@ -120,165 +152,208 @@ const READ_TOOLS: [&str; 5] = [
     "cron_task_list",
 ];
 
-/// 判定一次工具调用（design §1 的五层管线）。
-///
-/// `subject`：模式匹配的主体串（cli 为拼接 argv，vault 工具为路径参数）。
-/// `judge`：模式 / vault 根（重定向判定用）/ argv（cli_run 分类与写目标提取用）/ 缓存命中。
-///
-/// 返回 [`Verdict`]：结论 + 判定依据（M459）。层序与结论与 M459 前逐字节一致。
-pub fn decide(
-    permissions: &HarnessPermissions,
-    tool: &str,
-    subject: &str,
-    judge: &Judge,
-) -> Verdict {
-    // 第 1 层：用户显式 deny 优先于一切（含重定向与黑名单）。规则原文随依据带出（回送文案用）。
-    if let Some(rule) = matching_rule(&permissions.deny, tool, subject) {
+/// 本次判定要读到的 vault 策略部分（每次判定读最新的策略文件）。
+pub struct Judge<'a> {
+    /// vault 根（重定向的 vault 内判定用）。
+    pub root: &'a Path,
+    /// cli_run 的 argv（command + args）；非 cli_run 传 `None`。
+    pub argv: Option<Vec<String>>,
+    pub tier: Tier,
+    pub sandbox: SandboxMode,
+    pub commands: &'a [CommandRule],
+    /// 策略文件不可用（fail-closed）：执行处会以 `policy_invalid` 拒绝，判定层不再为它叫审查 / 问人。
+    pub policy_invalid: bool,
+    /// 调用带 `escalate`（入参是对象）。只有严格级别才算越界，其余级别忽略它。
+    pub escalate: bool,
+    /// 调用带 `ask_user: true`。
+    pub ask_user: bool,
+}
+
+impl<'a> Judge<'a> {
+    /// 由策略（读不出时传 `None`）与工具入参装配。
+    pub fn new(
+        root: &'a Path,
+        policy: Option<&'a Policy>,
+        tool: &str,
+        args: &serde_json::Value,
+    ) -> Self {
+        static EMPTY: [CommandRule; 0] = [];
+        Self {
+            root,
+            argv: (tool == "cli_run").then(|| super::tools::cli_argv(args)),
+            tier: policy.map(Policy::tier).unwrap_or_default(),
+            sandbox: policy
+                .map(Policy::sandbox_mode)
+                .unwrap_or(SandboxMode::Strict),
+            commands: policy.map(Policy::commands).unwrap_or(&EMPTY),
+            policy_invalid: policy.is_none(),
+            escalate: args.get("escalate").is_some_and(|v| !v.is_null()),
+            ask_user: args.get("ask_user").and_then(|v| v.as_bool()) == Some(true),
+        }
+    }
+}
+
+/// 判定一次工具调用（design §1 的六层）。`subject` 是主体串（cli 为拼接 argv，vault 工具为路径参数）。
+pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
+    let mut verdict = decide_layers(tool, subject, judge);
+    if tool == "cli_run" {
+        verdict.judged_sandbox = Some(judge.sandbox);
+    }
+    verdict
+}
+
+/// 机器字段：harness 在判定后写进 `cli_run` 参数、供执行层核对的「判定时沙箱级别」（模型自带的同名键一律被覆盖）。
+pub const JUDGED_SANDBOX_FIELD: &str = "lumir_judged_sandbox";
+
+/// 判定之后、执行之前对 `cli_run` 参数盖章（单一出口）：先抹掉模型自带的同名键，再写入本次判定读到的级别。
+pub fn stamp_judged_sandbox(args: &mut serde_json::Value, verdict: &Verdict) {
+    let Some(object) = args.as_object_mut() else {
+        return;
+    };
+    object.remove(JUDGED_SANDBOX_FIELD);
+    if let Some(sandbox) = verdict.judged_sandbox {
+        object.insert(
+            JUDGED_SANDBOX_FIELD.to_string(),
+            serde_json::json!(sandbox.as_str()),
+        );
+    }
+}
+
+fn decide_layers(tool: &str, subject: &str, judge: &Judge) -> Verdict {
+    let _ = subject; // 主体串只服务 web origin deny（[`decide_web`]）；vault 工具的 deny 在执行处按路径策略拦。
+    let is_cli = tool == "cli_run";
+    let verdict = if is_cli {
+        judge
+            .argv
+            .as_deref()
+            .map(|argv| command_rules::evaluate(argv, judge.commands))
+    } else {
+        None
+    };
+
+    // 第 1 层：命令规则 forbid（确定性拒绝，回送命中的规则原文）。
+    if let Some(CommandVerdict::Forbid { rule }) = &verdict {
         return Verdict {
             decision: Decision::Deny,
-            reason: Some(DecisionReason::DenyRule {
-                rule: rule.to_string(),
-            }),
+            reason: Some(DecisionReason::CommandForbidden { rule: rule.clone() }),
+            judged_sandbox: None,
         };
     }
 
-    // 绝对层：策略工具（design §5.2「与危险黑名单同层」）。位于用户 deny 规则之后（deny 命中即拒绝），
-    // 位于 allow 规则与会话缓存之前——二者都不能放行它；任何权限档都问人。
-    if tool == super::tools::POLICY_TOOL_NAME {
-        return Verdict {
-            decision: Decision::Ask,
-            reason: Some(DecisionReason::PolicyChange),
-        };
-    }
-
-    let class = (tool == "cli_run")
-        .then(|| judge.argv.as_deref().map(classify_cli))
-        .flatten();
-
-    // 第 2 层：vault 内写硬重定向（任何档，含 full_access；design §4 + 裁决点 6）。
-    if class == Some(CliClass::Write) {
-        if let Some(redirect) = redirect_for(judge.root, judge.argv.as_deref().unwrap_or(&[])) {
-            return Verdict::auto(Decision::Redirect(redirect));
+    // 第 3 层：vault 内写硬重定向（任何档、任何沙箱级别；在第 4 层之前）。
+    if is_cli {
+        let argv = judge.argv.as_deref().unwrap_or(&[]);
+        if classify_cli(argv) == CliClass::Write {
+            if let Some(redirect) = redirect_for(judge.root, argv) {
+                return Verdict::auto(Decision::Redirect(redirect));
+            }
         }
     }
 
-    // 第 3 层：危险黑名单（任何档都问，不静默 deny——用户在批准卡里看得到完整命令）。
-    if class == Some(CliClass::Dangerous) {
-        return Verdict {
-            decision: Decision::Ask,
-            reason: Some(dangerous_reason(judge.argv.as_deref().unwrap_or(&[]))),
-        };
+    // 第 4 层：必问人的工具（任何档位；allow 规则 / 审查模型 / 档位都放行不了它们）。
+    match tool {
+        t if t == super::tools::POLICY_TOOL_NAME => {
+            return Verdict::ask(DecisionReason::PolicyChange)
+        }
+        "cron_task_create" | "cron_task_remove" => return Verdict::ask(DecisionReason::CronChange),
+        _ => {}
     }
 
-    // 第 4 层：用户显式 allow。
-    if matching_rule(&permissions.allow, tool, subject).is_some() {
+    // 策略文件不可用：vault 工具与 cli_run 在执行处 fail-closed（`policy_invalid`），这里不再叫审查 / 问人。
+    if judge.policy_invalid {
         return Verdict::auto(Decision::Allow);
     }
 
-    // 第 5 层：模式默认分层（会话内批准缓存命中即在此层短路——它不解锁上面三层）。
-    if judge.cached {
-        return Verdict::auto(Decision::Allow);
+    // 第 5 层：免审直接执行。
+    let boundary = match tool {
+        t if READ_TOOLS.contains(&t) => return Verdict::auto(Decision::Allow),
+        "vault_patch" | "vault_create" | "vault_move" => return Verdict::auto(Decision::Allow),
+        "vault_delete" => Boundary {
+            cause: BoundaryCause::Delete,
+            rule: None,
+        },
+        "cli_run" => {
+            // `escalate` 只在严格级别有意义；它不能被 vault 的 allow 规则免掉。
+            if judge.escalate && judge.sandbox == SandboxMode::Strict {
+                Boundary {
+                    cause: BoundaryCause::Escalate,
+                    rule: match &verdict {
+                        Some(CommandVerdict::Review { rule, .. }) => rule.clone(),
+                        _ => None,
+                    },
+                }
+            } else {
+                match verdict {
+                    Some(CommandVerdict::Review {
+                        rule,
+                        unsegmentable,
+                    }) => Boundary {
+                        cause: if rule.is_none() && unsegmentable {
+                            BoundaryCause::Unsegmentable
+                        } else {
+                            BoundaryCause::Rule
+                        },
+                        rule,
+                    },
+                    _ => return Verdict::auto(Decision::Allow),
+                }
+            }
+        }
+        // 清单外工具：调度层在判定之前已按 `tool_unknown` 短路，这里只兜底按越界处理。
+        _ => Boundary {
+            cause: BoundaryCause::Rule,
+            rule: None,
+        },
+    };
+
+    // 第 6 层：越界动作按档位分路。
+    if judge.ask_user {
+        return Verdict::ask(DecisionReason::UserRequested);
     }
-    let decision = mode_layer(tool, class, judge.mode);
-    // 本层产 Ask 时才带依据（放行无需解释）；档位取自判定输入，不让前端读自己那份读数。
-    let reason =
-        (decision == Decision::Ask).then_some(DecisionReason::ModeDefault { mode: judge.mode });
-    Verdict { decision, reason }
+    match judge.tier {
+        Tier::Full => Verdict::auto(Decision::Allow),
+        Tier::Ask => Verdict::ask(DecisionReason::TierAsk {
+            cause: boundary.cause,
+            rule: boundary.rule,
+        }),
+        Tier::Review => Verdict::auto(Decision::Review(boundary)),
+    }
 }
 
+/// 按当前 vault 的策略文件判定（每次判定读最新内容；读不出按 `policy_invalid` 处理，执行处 fail-closed）。
+/// 交互会话、无人值守槽位与子运行共用这一入口。
+pub fn decide_for_vault(
+    root: &Path,
+    tool: &str,
+    subject: &str,
+    args: &serde_json::Value,
+) -> Verdict {
+    let policy = Policy::load(root).ok();
+    let judge = Judge::new(root, policy.as_ref(), tool, args);
+    decide(tool, subject, &judge)
+}
+
+/// Web 工具的判定：只看 `web_access.origin_deny` 与 `web_access.approval`（不进六层流程）。
 pub fn decide_web(
-    permissions: &HarnessPermissions,
+    origin_deny: &[String],
     tool: &str,
     subject: &str,
     approval: super::web::config::WebApproval,
 ) -> Verdict {
-    if let Some(rule) = matching_rule(&permissions.deny, tool, subject) {
+    if let Some(rule) = matching_rule(origin_deny, tool, subject) {
         return Verdict {
             decision: Decision::Deny,
             reason: Some(DecisionReason::DenyRule {
                 rule: rule.to_string(),
             }),
+            judged_sandbox: None,
         };
     }
     match approval {
         super::web::config::WebApproval::AllowAll => Verdict::auto(Decision::Allow),
-        super::web::config::WebApproval::Ask => Verdict {
-            decision: Decision::Ask,
-            reason: Some(DecisionReason::WebAccessPolicy { approval }),
-        },
-    }
-}
-
-/// 危险黑名单命中的依据：只看**外层 argv[0]**——包装器类点名（`zsh -lc …` 的「内容不可知」
-/// 正是用户疑惑的原点），其余成员走统一句（不点名，理由见 [`DecisionReason::DangerousCommand`]）。
-/// argv 为空（cli_run 无命令形态）时按「其余成员」给句。
-fn dangerous_reason(argv: &[String]) -> DecisionReason {
-    let name = argv
-        .first()
-        .map(|command| command_basename(command))
-        .unwrap_or_default();
-    let args = argv.get(1..).unwrap_or(&[]);
-    match dangerous_kind(&name, args) {
-        Some(DangerousKind::Wrapper) => DecisionReason::DangerousWrapper { command: name },
-        _ => DecisionReason::DangerousCommand,
-    }
-}
-
-/// 判定的输入面（工具名与主体串之外的一切）：模式、vault 根、cli argv、会话内缓存命中。
-pub struct Judge<'a> {
-    pub mode: PermissionMode,
-    /// vault 根（重定向的 vault 内判定用）。
-    pub root: &'a Path,
-    /// cli_run 的 argv（command + args）；非 cli_run 传 `None`。持有所有权：调用点只需从参数
-    /// 里取出一次（[`super::tools::cli_argv`]），判定层不必再操心借用窗口。
-    pub argv: Option<Vec<String>>,
-    /// 会话内批准缓存命中（design §6：`(工具, 规范化主体串)` 精确匹配）。
-    pub cached: bool,
-}
-
-/// 模式默认分层（design §2 语义表逐格）——判定管线的最底层。
-fn mode_layer(tool: &str, class: Option<CliClass>, mode: PermissionMode) -> Decision {
-    if READ_TOOLS.contains(&tool) {
-        return Decision::Allow;
-    }
-    match tool {
-        // cli_run：只读白名单任何档放行；写命令在 full_access 自动放行（vault 内目标已在
-        // 第 2 层被重定向掉），其余档逐个问。Dangerous 到不了这里（第 3 层已短路）。
-        "cli_run" => match class {
-            Some(CliClass::ReadOnly) => Decision::Allow,
-            Some(CliClass::Write) => match mode {
-                PermissionMode::FullAccess => Decision::Allow,
-                PermissionMode::ReadOnly | PermissionMode::VaultWrite => Decision::Ask,
-            },
-            _ => Decision::Ask,
-        },
-        // vault 写工具（patch / create / move）：`read_only` 档逐个问、`vault_write`（默认）与
-        // `full_access` 档放行。
-        //
-        // `read_only` = **Always Ask**（Alex 2026-10-09 裁决，design §2 修订）：该档的承诺是
-        // 「读自动放行、一切写逐个问」，不是「一切写都拒」——一档全拒的只读没有实用价值
-        // （原「Deny 而非 Ask」口径作废）。默认档的行为差分不变：vault 写工具免闸。
-        "vault_patch" | "vault_create" | "vault_move" => match mode {
-            PermissionMode::ReadOnly => Decision::Ask,
-            PermissionMode::VaultWrite | PermissionMode::FullAccess => Decision::Allow,
-        },
-        // vault_delete：Vault Write 档仍逐个问（裁决点 1 落 B）——删除是移入废纸篓、可恢复，
-        // 但打断成本高于 patch；与「危险黑名单任何档都问」同一安全侧。只读档同为逐个问
-        // （Always Ask），语义与上面三个写工具一致。
-        "vault_delete" => match mode {
-            PermissionMode::FullAccess => Decision::Allow,
-            PermissionMode::ReadOnly | PermissionMode::VaultWrite => Decision::Ask,
-        },
-        // 调度工具（change add-cron-conversational-registration design §6.1，Alex 节点 1 裁决 2）：
-        // `create` / `remove` 与 `vault_delete` 同形——定时任务是**持续性开销**，批准的一刻是
-        // 用户唯一能看见「它以后每天会自己跑」的时机；`full_access` 档的承诺是不打断。`list`
-        // 在读类白名单里，三档放行。
-        "cron_task_create" | "cron_task_remove" => match mode {
-            PermissionMode::FullAccess => Decision::Allow,
-            PermissionMode::ReadOnly | PermissionMode::VaultWrite => Decision::Ask,
-        },
-        // 清单外工具：调度层在判定之前已按 `tool_unknown` 短路，这里只兜底保守问。
-        _ => Decision::Ask,
+        super::web::config::WebApproval::Ask => {
+            Verdict::ask(DecisionReason::WebAccessPolicy { approval })
+        }
     }
 }
 
@@ -306,8 +381,8 @@ const READ_ONLY_COMMANDS: [&str; 28] = [
     "xxd", "od", "hexdump", "base64",
 ];
 
-/// 白名单成员的写文件形态（change readonly-allowlist-tightening-oct23 design §2.2）：命中即写，
-/// 走模式默认分层（`full_access` 免闸，与 `cp` / `tee` 同档，D1）。
+/// 白名单成员的写文件形态（change readonly-allowlist-tightening-oct23 design §2.2）：命中即归「写」
+/// （与 `cp` / `tee` 同类：写目标在 vault 内时被重定向；是否越界由沙箱与必审规则管，不由分类管）。
 ///
 /// 判据是**参数形态**，不是命令名的常见用途——`base64` 在表内不等于 `base64 -o` 可放行。
 /// 逐成员依据（本机实测 / man）见 design §3 处置表：`base64 -o`、`xxd` 的第二位置参数、
@@ -481,9 +556,9 @@ const WRITE_COMMANDS: [&str; 24] = [
 const INTERPRETERS: [&str; 5] = ["python", "python3", "node", "ruby", "perl"];
 
 /// shell 包装器类（design §3.3，tower 已裁决归危险）：包装器的全部用途是组合任意命令，
-/// 内部对分类表完全不可见（`bash -c "rm -rf …"` 的命令名是 `bash`）。归写会让 full_access
-/// 档免闸——那是唯一绕开黑名单的口径洞，故归危险（任何档都问）。
-const DANGEROUS_WRAPPERS: [&str; 13] = [
+/// 内部对分类表完全不可见（`bash -c "rm -rf …"` 的命令名是 `bash`）。归写会让它的（不可静态解析的）写目标
+/// 被 vault 内写重定向误判，故归「危险」＝既不按只读、也不按写处理。必审匹配走 [`super::command_rules`] 的分段口径。
+pub(super) const DANGEROUS_WRAPPERS: [&str; 13] = [
     "sh",
     "bash",
     "zsh",
@@ -499,11 +574,11 @@ const DANGEROUS_WRAPPERS: [&str; 13] = [
     "exec",
 ];
 
-/// 危险黑名单的整命令成员（design §3.3）：删除类 `rm`（任何形态——Alex 点名的那类）、
+/// 「危险」类的整命令成员（design §3.3；分类用途见模块头——不是放行 / 问人的依据）：删除类 `rm`（任何形态——Alex 点名的那类）、
 /// 关机 / 重启类、裸写类 `dd`。
 const DANGEROUS_COMMANDS: [&str; 6] = ["rm", "shutdown", "reboot", "halt", "poweroff", "dd"];
 
-/// 危险黑名单的磁盘类（design §3.3）：`fdisk` / `parted` 整命令，`mkfs` 系按前缀判。
+/// 「危险」类的磁盘成员（design §3.3）：`fdisk` / `parted` 整命令，`mkfs` 系按前缀判。
 const DANGEROUS_DISK: [&str; 2] = ["fdisk", "parted"];
 
 /// shell 元字符（design §3.2）：argv 直传下它们是**字面参数**（无害），仍保守按写处理——
@@ -522,16 +597,16 @@ const SHELL_META: [&str; 10] = ["|", ";", "&&", "||", ">", ">>", "<", "`", "$(",
 /// 可解包的 wrapper 名单（design §2.1 第 1 条）：只收 `-c` 族语义稳定的四种。
 /// `fish` / `csh` / `ksh` / `cmd` / `powershell` / `pwsh` / `osascript` / `eval` / `exec`
 /// 的 flag 组合形态各异、收益小，一律不解包（维持危险）。
-const UNPACK_WRAPPERS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
+pub(super) const UNPACK_WRAPPERS: [&str; 4] = ["sh", "bash", "zsh", "dash"];
 
 /// 嵌套解包深度上限（design §2.3 第 5 条）：`bash -lc "bash -lc \"ls\""` 是 2 层。
-const UNPACK_MAX_DEPTH: u32 = 2;
+pub(super) const UNPACK_MAX_DEPTH: u32 = 2;
 
 /// 单脚本的子命令数上限（design §2.3 第 3 条，解析成本上限，非安全语义）。
-const UNPACK_MAX_COMMANDS: usize = 16;
+pub(super) const UNPACK_MAX_COMMANDS: usize = 16;
 
 /// 单脚本字节数上限（同上）。
-const UNPACK_MAX_SCRIPT_BYTES: usize = 4096;
+pub(super) const UNPACK_MAX_SCRIPT_BYTES: usize = 4096;
 
 /// 无害重定向的整 token 字面量（design §2.2 / Q3 裁决）：只合并输出流或丢进 `/dev/null`，
 /// 不碰文件系统。`>>` 与 `<` 刻意不在集内（前者写文件、后者可读任意文件外泄）。
@@ -540,7 +615,7 @@ const HARMLESS_REDIRECTS: [&str; 4] = ["2>/dev/null", "1>/dev/null", ">/dev/null
 /// 可解包形态判据（design §2.1，全部满足才算）：wrapper 名 × 恰好 `-c` / `-lc` / `-cl` ×
 /// 恰好一个脚本参数。返回脚本原文。`bash script.sh` / `bash -lc a b` / 裸 `bash` /
 /// `-x` / `-e` / `--login` 等形态一律不是解包形态（维持危险）。
-fn unpackable_script<'a>(name: &str, args: &'a [String]) -> Option<&'a str> {
+pub(super) fn unpackable_script<'a>(name: &str, args: &'a [String]) -> Option<&'a str> {
     if !UNPACK_WRAPPERS.contains(&name) {
         return None;
     }
@@ -558,8 +633,8 @@ fn unpackable_script<'a>(name: &str, args: &'a [String]) -> Option<&'a str> {
 }
 
 /// 解包判定（design §2.4）：只有「整条脚本都是只读子命令」才降到 [`CliClass::ReadOnly`]；
-/// 其余一律 [`CliClass::Dangerous`]——**MUST NOT** 降为写，否则 `full_access` 会静默放行
-/// 包装脚本（Q4 裁决）。
+/// 其余一律 [`CliClass::Dangerous`]——**MUST NOT** 降为写，否则脚本里不可静态解析的写目标会被 vault 内写
+/// 重定向误判为可重定向目标（Q4 裁决）。
 fn classify_unpacked_script(script: &str, depth: u32) -> CliClass {
     if depth >= UNPACK_MAX_DEPTH || script.len() > UNPACK_MAX_SCRIPT_BYTES {
         return CliClass::Dangerous;
@@ -588,7 +663,7 @@ fn classify_unpacked_script(script: &str, depth: u32) -> CliClass {
 /// 变量；其余任何 `$` 反引号括弧反斜杠换行 `&`（后台）`<` `>`（白名单外）都是**失败**
 /// （`None`），整条调用随后按危险处理。任何产出都是保守侧：`#` / glob 按字面当参数，
 /// 误判方向只会是多问一次。
-fn split_linear_script(script: &str) -> Option<Vec<Vec<String>>> {
+pub(super) fn split_linear_script(script: &str) -> Option<Vec<Vec<String>>> {
     /// 收尾当前词（`''` 这种空引号参数也要保留：shell 里它是真实参数）。
     fn flush(word: &mut String, started: &mut bool, words: &mut Vec<String>) {
         if *started {
@@ -719,9 +794,10 @@ fn split_linear_script(script: &str) -> Option<Vec<Vec<String>>> {
 
 /// argv → 三态分类（design §3）。输入是 argv 数组（command + args），比主体串拼接信息全。
 ///
-/// 判序：危险（黑名单整表，含包装器）→ 间接调用包装器递归（sudo / xargs / find -exec 系，
+/// 本分类只服务两件事：vault 内写重定向（只对「写」成立）与解包的保守性；**不再**是放行 / 问人的依据
+/// （六层判定流程见模块头）。判序：危险（成员表，含包装器）→ 间接调用包装器递归（sudo / xargs / find -exec 系，
 /// 取被包装命令再分类，取不出归危险）→ 保守降级（解释器 / 元字符 / 已知写动词）→ 只读白名单
-/// → 未知归写。危险先判是因为黑名单与白名单的交集按黑名单处理（更保守侧赢，design §3.3）。
+/// → 未知归写。危险先判是因为危险表与白名单的交集按危险处理（更保守侧赢，design §3.3）。
 pub fn classify_cli(argv: &[String]) -> CliClass {
     classify_cli_at(argv, 0)
 }
@@ -741,18 +817,18 @@ fn classify_cli_at(argv: &[String], depth: u32) -> CliClass {
     let args = &argv[1..];
 
     // 受限解包（design §2.4）：形态命中即走解包判定，结论只有只读 / 危险两种。
-    // 放在危险黑名单之前——包装器本身在黑名单里，先判黑名单就永远解不开；非解包形态
-    // （`bash script.sh` / 多重 flag / 裸包装器）落到下面的黑名单分支，行为与改动前一致。
+    // 放在危险成员表之前——包装器本身在表里，先判表就永远解不开；非解包形态
+    // （`bash script.sh` / 多重 flag / 裸包装器）落到下面的危险分支。
     if let Some(script) = unpackable_script(&name, args) {
         return classify_unpacked_script(script, depth);
     }
     if is_dangerous(&name, args) {
         return CliClass::Dangerous;
     }
-    // 间接调用包装器（sudo / xargs / find -exec 系）：按命令名字面匹配会让 `sudo rm` 在
-    // full_access 档免闸绕过黑名单（backlog 2026-10-10 Alex 裁决「堵」）——先递归取被包装
-    // 命令再进分类管线；取不出确定形态保守归危险（任何档都问）。放在解释器 / 元字符检查
-    // 之前：`sudo bash -c "a;b"` 的外层参数带元字符，先判元字符会落「写」被 full_access 放行。
+    // 间接调用包装器（sudo / xargs / find -exec 系）：按命令名字面匹配会让 `sudo rm` 躲过危险判定
+    // （backlog 2026-10-10 Alex 裁决「堵」）——先递归取被包装命令再进分类管线；取不出确定形态
+    // 保守归危险。放在解释器 / 元字符检查之前：`sudo bash -c "a;b"` 的外层参数带元字符，
+    // 先判元字符会落「写」。
     if let Some(class) = classify_wrapped(&name, args, depth) {
         return class;
     }
@@ -804,14 +880,14 @@ fn classify_cli_at(argv: &[String], depth: u32) -> CliClass {
 }
 
 /// 命令名的查表形态：取末段（`/bin/rm` → `rm`）并小写。
-fn command_basename(command: &str) -> String {
+pub(super) fn command_basename(command: &str) -> String {
     Path::new(command)
         .file_name()
         .map(|name| name.to_string_lossy().to_lowercase())
         .unwrap_or_default()
 }
 
-/// 危险黑名单命中的类别（M459）：`is_dangerous` 与判定依据共用这一次判定——同一语义不许两处
+/// 「危险」成员表命中的类别（M459）：`is_dangerous` 与判定依据共用这一次判定——同一语义不许两处
 /// 各判一半（REVIEW.md 「同一语义两处真源」条）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DangerousKind {
@@ -821,7 +897,7 @@ enum DangerousKind {
     Command,
 }
 
-/// 危险黑名单命中（design §3.3），命中时带出类别。
+/// 「危险」成员表命中（design §3.3），命中时带出类别。
 fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
     if DANGEROUS_WRAPPERS.contains(&name) {
         return Some(DangerousKind::Wrapper);
@@ -836,8 +912,7 @@ fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
     if DANGEROUS_DISK.contains(&name) {
         return Some(DangerousKind::Command);
     }
-    // diskutil 只在破坏形态（erase* / *Partition*）入黑名单；其余形态（list / info）落
-    // 「未知 ⇒ 写」，仍要过闸。
+    // diskutil 只在破坏形态（erase* / *Partition*）归「危险」；其余形态（list / info）落「未知 ⇒ 写」。
     if name == "diskutil" {
         return args
             .iter()
@@ -855,8 +930,7 @@ fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
         };
     }
     // 白名单成员的执行形态（change readonly-allowlist-tightening-oct23 design §2.1 / §2.3）：
-    // 归危险而不是写——「任意命令执行」与 shell 包装器同级，任何档都逐个问。放在危险层
-    // （而不是第 7 步）是必须的：危险层先于 allow 规则与会话缓存，full_access 也放不过。
+    // 归危险而不是写——「任意命令执行」与 shell 包装器同级（不按写处理、不触发 vault 内写重定向）。
     if name == "rg" && rg_exec_form(args) {
         return Some(DangerousKind::Command);
     }
@@ -875,16 +949,17 @@ fn is_dangerous(name: &str, args: &[String]) -> bool {
 // ---------------------------------------------------------------------------
 
 /// sudo 的取值 flag：flag 单独成参数时吞掉下一个参数，`-uVALUE` 粘连形态吞自己。
-const SUDO_VALUE_FLAGS: [&str; 9] = ["-u", "-g", "-h", "-p", "-C", "-T", "-D", "-r", "-t"];
+pub(super) const SUDO_VALUE_FLAGS: [&str; 9] =
+    ["-u", "-g", "-h", "-p", "-C", "-T", "-D", "-r", "-t"];
 
 /// xargs 的取值 flag（BSD/GNU 共有集）：同上两种形态。
-const XARGS_VALUE_FLAGS: [&str; 11] = [
+pub(super) const XARGS_VALUE_FLAGS: [&str; 11] = [
     "-I", "-J", "-L", "-n", "-d", "-D", "-E", "-P", "-R", "-S", "-s",
 ];
 
 /// 包装器名单内的命令：把被包装命令取出来递归分类。返回 None = 不是包装器（走正常路径）；
-/// Some(class) = 整条调用的分类（被包装命令的分类，取不出时保守归危险——「任何档都问」的
-/// 唯一表达，full_access 也放不过）。递归只在名单内展开，不做通用 shell 语义解析。
+/// Some(class) = 整条调用的分类（被包装命令的分类，取不出时保守归危险）。递归只在名单内展开，
+/// 不做通用 shell 语义解析。
 fn classify_wrapped(name: &str, args: &[String], depth: u32) -> Option<CliClass> {
     match name {
         "sudo" => Some(match extract_wrapped_command(args, &SUDO_VALUE_FLAGS) {
@@ -907,10 +982,13 @@ fn classify_wrapped(name: &str, args: &[String], depth: u32) -> Option<CliClass>
 ///
 /// 收紧口径（M413 r1 P2-1）：取值 flag 表是**乐观名单**——拿不准的「带值形态」若照常跳过，
 /// 值会被误当命令名（`sudo --user root rm` 的 `root`、`xargs --max-args 1 rm` 的 `1`），
-/// 落「未知 ⇒ 写」被 full_access 放行（取错比取不出更糟）。故两类一律视为**取不出**（返回
-/// None → 保守归危险，宁多问）：未识别的 `--xxx` 长选项（表内全是短 flag，长选项带不带值
+/// 落「未知 ⇒ 写」（取错比取不出更糟）。故两类一律视为**取不出**（返回
+/// None → 保守归危险）：未识别的 `--xxx` 长选项（表内全是短 flag，长选项带不带值
 /// 静态不可分）、`KEY=value` 环境赋值形态（sudo 支持、xargs 不支持，包装器间语义不同）。
-fn extract_wrapped_command(args: &[String], value_flags: &[&str]) -> Option<Vec<String>> {
+pub(super) fn extract_wrapped_command(
+    args: &[String],
+    value_flags: &[&str],
+) -> Option<Vec<String>> {
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
@@ -993,7 +1071,7 @@ fn classify_find_exec(args: &[String], depth: u32) -> Option<CliClass> {
     }
     // exec 子句之外的写形态折进 overall：`-delete` 直接删文件，`-fprint` 系把输出写进文件。
     // master 上这些形态仅经「-exec 存在 ⇒ 写」兜底；递归后若只看护 exec 子句，它们会被吞
-    // （`find . -exec ls {} \; -delete` 曾因此归 ReadOnly，在 read_only 档静默放行——M413 r1
+    // （`find . -exec ls {} \; -delete` 曾因此归 ReadOnly 而被当成只读——M413 r1
     // P1-1 回归，修复即本段）。写原语表与普通路径共用 [`find_write_primitive`]：`-fprint0` /
     // `-fls` 在两条路径上必须同判（REVIEW.md 「同一语义两处真源」条）。
     if args.iter().any(|arg| arg == "-delete") || find_write_primitive(args) {
@@ -1006,7 +1084,7 @@ fn classify_find_exec(args: &[String], depth: u32) -> Option<CliClass> {
 }
 
 /// find -exec 子句的终止符：argv 直传下 `;` 与 `\;` 两种形态都可能出现（`+` 是批量形态）。
-fn is_exec_terminator(arg: &str) -> bool {
+pub(super) fn is_exec_terminator(arg: &str) -> bool {
     arg == ";" || arg == "\\;" || arg == "+"
 }
 
@@ -1481,8 +1559,13 @@ fn git_subcommand_index(args: &[String]) -> Option<usize> {
 
 /// 危险判定用的有效子命令：跳过全局 flag **及其分写取值**（`-C <path>` / `--git-dir <path>` …）。
 /// 与分类侧的全局 flag 白名单目的不同——这里要认出「`-C` 指向的仓库里跑的是 `clean`」，
-/// 不能因为子命令前面有表外全局 flag 就让 `git -C /tmp/x clean -fd` 在 `full_access` 档免闸。
+/// 不能因为子命令前面有表外全局 flag 就让 `git -C /tmp/x clean -fd` 躲过必审清单 / 危险判定。
 fn git_effective_subcommand(args: &[String]) -> Option<String> {
+    git_effective_subcommand_at(args).map(|(_, sub)| sub)
+}
+
+/// [`git_effective_subcommand`] 的带下标形态（必审清单要看子命令之后的参数）。
+pub(super) fn git_effective_subcommand_at(args: &[String]) -> Option<(usize, String)> {
     const VALUE_FLAGS: [&str; 8] = [
         "-C",
         "-c",
@@ -1497,7 +1580,7 @@ fn git_effective_subcommand(args: &[String]) -> Option<String> {
     while index < args.len() {
         let arg = &args[index];
         if !arg.starts_with('-') {
-            return Some(arg.to_lowercase());
+            return Some((index, arg.to_lowercase()));
         }
         index += if VALUE_FLAGS.contains(&arg.as_str()) {
             2
@@ -1939,98 +2022,9 @@ fn rule_matches(rule: &str, tool: &str, subject: &str) -> bool {
 /// 形态）——与去掉该尾随空格后的串**逐字相等**。等值容差只到「完全相等」为止，词边界
 /// 不放宽：`git pushx` 既不以 `"git push "` 开头、也不等于 `"git push"`。
 ///
-/// 单一实现：规则匹配与会话内批准缓存的前缀键共用它（REVIEW.md「同一语义两处真源」条）。
+/// 单一实现：web origin deny 与 vault 命令规则的前缀匹配共用它（REVIEW.md「同一语义两处真源」条）。
 pub(crate) fn word_prefix_matches(prefix: &str, subject: &str) -> bool {
     subject.starts_with(prefix) || (prefix.ends_with(' ') && subject == prefix.trim_end())
-}
-
-// ---------------------------------------------------------------------------
-// 批准卡次级动作的派生（change harness-permission-rules-oct23 A1 / A3 / design §3.1）
-// ---------------------------------------------------------------------------
-
-/// 一次过闸调用的两枚次级动作派生量——**单一真源**：批准卡按钮文案、会话记忆键、
-/// 持久规则文本全部从这里取，三处因此不可能漂移。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PermissionActions {
-    /// 会话记忆的缓存键：`cli_run` 是带尾随空格的**前缀键**（词边界自描述，见
-    /// [`super::permission_cache`]），vault / 调度工具是精确主体串。
-    pub remember_key: String,
-    /// 按钮上显示的粒度（前缀原文 / 路径原文，没有尾随空格——给人看的形态）。
-    pub remember_label: String,
-    /// 持久规则文本；`None` = 该工具不提供持久入口（`vault_delete` / `cron_task_*`，
-    /// 见 design §3.2 与 Q7 裁决）。
-    pub rule: Option<String>,
-}
-
-/// 派生一次过闸调用的两枚次级动作（design §3.1 表逐行）：`cli_run` 取「命令 + 首个非 flag
-/// 参数」（第二词是 flag 或无参数时退化为命令名）；vault 写工具取路径目录段；`vault_delete`
-/// 与 `cron_task_*` 只给会话记忆、不给持久规则。
-///
-/// 规则文本 MUST 是 [`parse_rule`] 可解析、且能真实命中同族调用的字符串：含换行或空路径时
-/// 返回 `None`（不给按钮）——退化成「多问一次」可接受，退化成「误放行」不可接受。
-/// 返回值 `None` 只表示「这张卡没有可派的次级动作」。
-pub fn permission_prefix(
-    tool: &str,
-    argv: Option<&[String]>,
-    subject: &str,
-) -> Option<PermissionActions> {
-    match tool {
-        "cli_run" => {
-            let argv = argv?;
-            let command = argv.first()?.as_str();
-            if command.is_empty() {
-                return None;
-            }
-            // 第二词是 flag（`npm --version`）时退化为单词前缀——按钮上显示实际文本，
-            // 授权面在按下前可见（Q1 裁决）。
-            let second = argv
-                .get(1)
-                .map(String::as_str)
-                .filter(|arg| !arg.is_empty() && !arg.starts_with('-'));
-            let prefix = match second {
-                Some(second) => format!("{command} {second}"),
-                None => command.to_string(),
-            };
-            if prefix.contains('\n') || prefix.contains('\r') {
-                return None;
-            }
-            Some(PermissionActions {
-                remember_key: format!("{prefix} "),
-                rule: Some(format!("cli({prefix} *)")),
-                remember_label: prefix,
-            })
-        }
-        // vault 写工具（design §3.1）：路径含目录段 ⇒ 目录前缀规则；根目录文件 ⇒ 精确规则。
-        // `vault_delete` 不在本支（Q7：删除不给一键永久授权）。
-        "vault_patch" | "vault_create" | "vault_move" => {
-            let path = subject.trim();
-            if path.is_empty() || path.contains('\n') || path.contains('\r') {
-                return None;
-            }
-            let rule = match path.rfind('/') {
-                Some(index) => format!("{tool}({}*)", &path[..=index]),
-                None => format!("{tool}({path})"),
-            };
-            Some(PermissionActions {
-                remember_key: path.to_string(),
-                remember_label: path.to_string(),
-                rule: Some(rule),
-            })
-        }
-        // 会话内的既有记忆能力保留（精确主体串），持久入口不给（Q7 裁决）。
-        "vault_delete" | "cron_task_create" | "cron_task_remove" => {
-            let label = super::permission_cache::normalize_subject(subject);
-            if label.is_empty() {
-                return None;
-            }
-            Some(PermissionActions {
-                remember_key: label.clone(),
-                remember_label: label,
-                rule: None,
-            })
-        }
-        _ => None,
-    }
 }
 
 /// 规则语法里的工具名 → 实际工具名。design §6 的规则示例用 `cli(demo *)` 这种
@@ -2075,23 +2069,26 @@ fn parse_rule(rule: &str) -> ParsedRule<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::policy::{CommandDecision, CommandRule};
     use std::path::PathBuf;
 
-    fn perms(allow: &[&str], deny: &[&str]) -> HarnessPermissions {
-        HarnessPermissions {
-            allow: allow.iter().map(|s| s.to_string()).collect(),
-            deny: deny.iter().map(|s| s.to_string()).collect(),
+    /// 默认策略下的判定输入（`review` 档 / `strict` 沙箱 / 无 vault 命令规则）。
+    fn judge(root: &Path, argv: Option<Vec<String>>) -> Judge<'_> {
+        Judge {
+            root,
+            argv,
+            tier: Tier::Review,
+            sandbox: SandboxMode::Strict,
+            commands: &[],
+            policy_invalid: false,
+            escalate: false,
+            ask_user: false,
         }
     }
 
-    /// 判定用的默认上下文：vault_write 档、cli argv 由调用点给、无缓存。
-    fn judge(root: &Path, argv: Option<Vec<String>>) -> Judge<'_> {
-        Judge {
-            mode: PermissionMode::VaultWrite,
-            root,
-            argv,
-            cached: false,
-        }
+    /// 分类 / 重定向类测试的垫片：只取结论。第一个参数是旧测试里的规则表占位（已无规则表），保持调用形状。
+    fn decide(_unused: &(), tool: &str, subject: &str, judge: &Judge) -> Decision {
+        super::decide(tool, subject, judge).decision
     }
 
     fn argv(items: &[&str]) -> Vec<String> {
@@ -2111,265 +2108,13 @@ mod tests {
         root
     }
 
-    /// 判定结论投影：本模块的回归断言只看结论（五层短路出来的 `Decision`），M459 起
-    /// `super::decide` 返回带依据的 `Verdict`——本地的同名函数把它投影回 `Decision`，既有
-    /// 断言因此逐字不改。**依据映射**的断言直接调 `super::decide`（见本模块末段）。
-    fn decide(
-        perms: &HarnessPermissions,
-        tool: &str,
-        subject: &str,
-        judge: &Judge<'_>,
-    ) -> Decision {
-        super::decide(perms, tool, subject, judge).decision
-    }
-
     // -----------------------------------------------------------------------
     // 既有规则语义（回归：五层重构不得改动 deny > allow 的优先序与匹配语法）
     // -----------------------------------------------------------------------
 
-    #[test]
-    fn default_layering_is_vault_write() {
-        let root = fixture_root("default");
-        let p = HarnessPermissions::default();
-        let j = judge(&root, None);
-        assert_eq!(decide(&p, "vault_read", "a.md", &j), Decision::Allow);
-        assert_eq!(decide(&p, "vault_search", "q", &j), Decision::Allow);
-        assert_eq!(decide(&p, "skill_load", "demo-skill", &j), Decision::Allow);
-        // 默认档 vault_write：vault 写工具免闸（相对旧默认的差分之一）。
-        assert_eq!(decide(&p, "vault_patch", "a.md", &j), Decision::Allow);
-        assert_eq!(decide(&p, "vault_create", "b.md", &j), Decision::Allow);
-        assert_eq!(decide(&p, "vault_move", "a.md", &j), Decision::Allow);
-        // vault_delete 逐个问（裁决点 1 落 B）。
-        assert_eq!(decide(&p, "vault_delete", "a.md", &j), Decision::Ask);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn deny_beats_allow_and_default() {
-        let root = fixture_root("deny");
-        let p = perms(&["cli(demo *)"], &["cli(demo *)"]);
-        assert_eq!(
-            decide(&p, "cli_run", "demo search x", &judge(&root, None)),
-            Decision::Deny
-        );
-        // deny 命中即拒绝，即使默认分层是 allow 的工具
-        let p = perms(&[], &["vault_read"]);
-        assert_eq!(
-            decide(&p, "vault_read", "a.md", &judge(&root, None)),
-            Decision::Deny
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn allow_rule_skips_gate() {
-        let root = fixture_root("allow");
-        let p = perms(&["cli(demo *)"], &[]);
-        let j = judge(&root, Some(argv(&["demo", "search", "x"])));
-        assert_eq!(decide(&p, "cli_run", "demo search x", &j), Decision::Allow);
-        let p = perms(&["vault_patch"], &[]);
-        assert_eq!(
-            decide(&p, "vault_patch", "a.md", &judge(&root, None)),
-            Decision::Allow
-        );
-        // 黑名单成员不受 allow 规则影响（第 3 层在 allow 之前）。
-        let p = perms(&["cli(rm *)"], &[]);
-        let j = judge(&root, Some(argv(&["rm", "-rf", "/tmp/x"])));
-        assert_eq!(decide(&p, "cli_run", "rm -rf /tmp/x", &j), Decision::Ask);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn pattern_prefix_star_matching() {
-        let root = fixture_root("pattern");
-        let p = perms(&["cli(ls *)"], &[]);
-        let j = judge(&root, Some(argv(&["ls", "-la"])));
-        assert_eq!(decide(&p, "cli_run", "ls -la", &j), Decision::Allow);
-        let j = judge(&root, Some(argv(&["ls"])));
-        assert_eq!(decide(&p, "cli_run", "ls", &j), Decision::Allow);
-        let p = perms(&["cli(npm run *)"], &[]);
-        let j = judge(&root, Some(argv(&["npm", "run", "test"])));
-        assert_eq!(decide(&p, "cli_run", "npm run test", &j), Decision::Allow);
-        // 未命中规则的 npm 形态：分类为写 ⇒ vault_write 档逐个问。
-        let j = judge(&root, Some(argv(&["npm", "install"])));
-        assert_eq!(decide(&p, "cli_run", "npm install", &j), Decision::Ask);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn tool_level_rule_blocks_all_subjects() {
-        let root = fixture_root("tool-level");
-        let p = perms(&[], &["cli_run"]);
-        assert_eq!(
-            decide(&p, "cli_run", "anything at all", &judge(&root, None)),
-            Decision::Deny
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn unparsable_rules_never_match() {
-        let root = fixture_root("unparsable");
-        let p = perms(&["cli(", "()", "vault_read()"], &["(unbalanced"]);
-        assert_eq!(
-            decide(&p, "cli_run", "ls", &judge(&root, Some(argv(&["ls"])))),
-            Decision::Allow
-        );
-        assert_eq!(
-            decide(&p, "vault_read", "a.md", &judge(&root, None)),
-            Decision::Allow
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn pattern_applies_to_path_subject_for_vault_tools() {
-        let root = fixture_root("path-pattern");
-        let p = perms(&["vault_patch(docs/*)"], &[]);
-        let j = judge(&root, None);
-        assert_eq!(decide(&p, "vault_patch", "docs/a.md", &j), Decision::Allow);
-        assert_eq!(decide(&p, "vault_patch", "notes/a.md", &j), Decision::Allow);
-        // 只读档下 deny 规则仍先于模式层（allow 规则同理，见 allow_rule_skips_gate）。
-        let denied = perms(&[], &["vault_patch(docs/*)"]);
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, None)
-        };
-        assert_eq!(
-            decide(&denied, "vault_patch", "docs/a.md", &j),
-            Decision::Deny
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
     // -----------------------------------------------------------------------
     // 三档语义表（design §2 逐格）
     // -----------------------------------------------------------------------
-
-    #[test]
-    fn read_only_mode_is_always_ask_for_writes() {
-        let root = fixture_root("read-only");
-        let p = HarnessPermissions::default();
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, None)
-        };
-        // 读类：三档一致放行。`vault_list` 自 change add-harness-vault-workspace-list 起属读类
-        // （目录发现无副作用），任何档都不进批准闸；它的三档矩阵另有专测
-        // （`vault_list_auto_allows_in_all_modes`），这里只钉只读档这一格。
-        assert_eq!(decide(&p, "vault_read", "a.md", &j), Decision::Allow);
-        assert_eq!(decide(&p, "vault_search", "q", &j), Decision::Allow);
-        assert_eq!(decide(&p, "vault_list", "notes", &j), Decision::Allow);
-        assert_eq!(decide(&p, "skill_load", "demo", &j), Decision::Allow);
-        // 写工具：**Ask 而非 Deny**（Alex 2026-10-09 裁决：read_only = Always Ask，design §2 修订）。
-        for tool in ["vault_patch", "vault_create", "vault_move", "vault_delete"] {
-            assert_eq!(decide(&p, tool, "notes/a.md", &j), Decision::Ask, "{tool}");
-        }
-        // cli_run 只读白名单放行、写命令逐个问。
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, Some(argv(&["ls", "-la"])))
-        };
-        assert_eq!(decide(&p, "cli_run", "ls -la", &j), Decision::Allow);
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, Some(argv(&["cargo", "build"])))
-        };
-        assert_eq!(decide(&p, "cli_run", "cargo build", &j), Decision::Ask);
-        // 只读档下没有「模式层 Deny」这条路径：无 deny 规则时任何调用面都不产出 Deny。
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, None)
-        };
-        for tool in ["vault_patch", "vault_create", "vault_move", "vault_delete"] {
-            assert_ne!(decide(&p, tool, "notes/a.md", &j), Decision::Deny, "{tool}");
-        }
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// `vault_list` 是读类工具：**三档**都直接放行，且不产判定依据（自动放行的层没有「被拦下」的
-    /// 界面面）。change add-harness-vault-workspace-list design §7 的「三档 auto-allow」判据落点。
-    #[test]
-    fn vault_list_auto_allows_in_all_modes() {
-        let root = fixture_root("vault-list-modes");
-        let p = HarnessPermissions::default();
-        let subject = super::super::tools::permission_subject(
-            "vault_list",
-            &serde_json::json!({"path": "notes", "path_glob": "*.md"}),
-        );
-        assert_eq!(subject, "*.md", "主体串取 path_glob（有则）");
-        for mode in [
-            PermissionMode::ReadOnly,
-            PermissionMode::VaultWrite,
-            PermissionMode::FullAccess,
-        ] {
-            for subject in ["notes", "*.md", ""] {
-                let j = Judge {
-                    mode,
-                    ..judge(&root, None)
-                };
-                let verdict = super::decide(&p, "vault_list", subject, &j);
-                assert_eq!(verdict.decision, Decision::Allow, "{mode:?} {subject:?}");
-                assert!(verdict.reason.is_none(), "自动放行不产依据：{mode:?}");
-            }
-        }
-        // 读类不是「不可拒绝」：deny 规则仍优先（第 1 层先于模式层）。
-        let p = perms(&[], &["vault_list(secret*)"]);
-        assert_eq!(
-            super::decide(&p, "vault_list", "secret/notes", &judge(&root, None)).decision,
-            Decision::Deny
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn full_access_allows_writes_but_still_asks_dangerous() {
-        let root = fixture_root("full-access");
-        let p = HarnessPermissions::default();
-        let j = Judge {
-            mode: PermissionMode::FullAccess,
-            ..judge(&root, None)
-        };
-        for tool in ["vault_patch", "vault_create", "vault_move", "vault_delete"] {
-            assert_eq!(
-                decide(&p, tool, "notes/a.md", &j),
-                Decision::Allow,
-                "{tool}"
-            );
-        }
-        // 写命令自动放行（vault 外目标）。
-        let j = Judge {
-            mode: PermissionMode::FullAccess,
-            ..judge(&root, Some(argv(&["npm", "install"])))
-        };
-        assert_eq!(decide(&p, "cli_run", "npm install", &j), Decision::Allow);
-        // 危险黑名单任何档都问——含 full_access。
-        for (cmd, argv_items) in [
-            ("rm -rf /tmp/x", vec!["rm", "-rf", "/tmp/x"]),
-            ("bash -c \"rm -rf /\"", vec!["bash", "-c", "rm -rf /"]),
-            ("shutdown -h now", vec!["shutdown", "-h", "now"]),
-        ] {
-            let j = Judge {
-                mode: PermissionMode::FullAccess,
-                ..judge(&root, Some(argv(&argv_items)))
-            };
-            assert_eq!(decide(&p, "cli_run", cmd, &j), Decision::Ask, "{cmd}");
-        }
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn allow_rule_applies_in_read_only_mode_but_not_to_denied_tools() {
-        let root = fixture_root("allow-readonly");
-        // allow 规则在任何档生效（裁决点 5 落 A）——包括只读档的 cli_run 写命令。
-        let p = perms(&["cli(npm run *)"], &[]);
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, Some(argv(&["npm", "run", "test"])))
-        };
-        assert_eq!(decide(&p, "cli_run", "npm run test", &j), Decision::Allow);
-        std::fs::remove_dir_all(&root).ok();
-    }
 
     // -----------------------------------------------------------------------
     // 分类器（design §3 三张表）
@@ -2513,10 +2258,10 @@ mod tests {
             let argv: Vec<String> = items.iter().map(|s| s.to_string()).collect();
             assert_eq!(classify_cli(&argv), CliClass::Dangerous, "{argv:?}");
         }
-        // `git reset`（非 --hard）/ `git clean` 的区分：前者不是黑名单成员。
+        // `git reset`（非 --hard）/ `git clean` 的区分：前者不是「危险」成员。
         let soft_reset = argv(&["git", "reset", "--soft", "HEAD~1"]);
         assert_eq!(classify_cli(&soft_reset), CliClass::Write);
-        // diskutil 的非破坏形态落「未知 ⇒ 写」（仍过闸，不在黑名单）。
+        // diskutil 的非破坏形态落「未知 ⇒ 写」（不在「危险」成员表）。
         let diskutil_list = argv(&["diskutil", "list"]);
         assert_eq!(classify_cli(&diskutil_list), CliClass::Write);
     }
@@ -2867,8 +2612,8 @@ mod tests {
         }
     }
 
-    /// 危险黑名单的子命令识别必须穿透全局 flag：`git -C /tmp/x clean -fd` 在 `full_access`
-    /// 档也不能免闸（否则「危险任何档都问」被一个全局 flag 绕开）。
+    /// 「危险」成员的子命令识别必须穿透全局 flag：`git -C /tmp/x clean -fd` 不能因为一个全局 flag 就
+    /// 从「危险」降成「写」。
     #[test]
     fn git_dangerous_hits_survive_global_flags() {
         for items in [
@@ -3048,7 +2793,7 @@ mod tests {
     #[test]
     fn redirect_fires_for_vault_targets_only() {
         let root = fixture_root("redirect");
-        let p = HarnessPermissions::default();
+        let p = ();
         // 既有 vault 内文件 + 写形态 ⇒ 重定向（vault_write 档，写命令本来会 ask）。
         let cli = argv(&["mv", "notes/a.md", "notes/b.md"]);
         let decision = decide(
@@ -3064,7 +2809,7 @@ mod tests {
             }
             other => panic!("应重定向，得到 {other:?}"),
         }
-        // vault 外目标（绝对路径）⇒ 不重定向，落正常写分类 ⇒ vault_write 档逐个问。
+        // vault 外目标（绝对路径）⇒ 不重定向，落正常写分类；写边界由沙箱管、不命中必审规则 ⇒ 直接执行。
         let cli = argv(&["tee", "/tmp/lumir-outside.md"]);
         assert_eq!(
             decide(
@@ -3073,7 +2818,7 @@ mod tests {
                 "tee /tmp/lumir-outside.md",
                 &judge(&root, Some(cli.clone()))
             ),
-            Decision::Ask
+            Decision::Allow
         );
         // 相对路径、vault 内不存在、父目录也不存在 ⇒ **仍重定向**（change
         // add-harness-vault-workspace-list）：`cli_run` 的 cwd 就是 vault，根目录下的相对路径
@@ -3119,7 +2864,7 @@ mod tests {
             }
             other => panic!("源在 vault 内 ⇒ 应重定向，得到 {other:?}"),
         }
-        // 整条 argv 的写目标都不在 vault 内（`..` 逃逸）⇒ 不重定向，落正常写分类逐个问。
+        // 整条 argv 的写目标都不在 vault 内（`..` 逃逸）⇒ 不重定向，落正常写分类（沙箱管写边界 ⇒ 直接执行）。
         let cli = argv(&["tee", "../escape.md"]);
         assert_eq!(
             decide(
@@ -3128,19 +2873,19 @@ mod tests {
                 "tee ../escape.md",
                 &judge(&root, Some(cli.clone()))
             ),
-            Decision::Ask
+            Decision::Allow
         );
-        // 危险命令不进重定向（第 3 层 Ask）。
+        // 危险命令不进重定向：`rm` 命中默认必审清单 ⇒ review 档交审查模型。
         let cli = argv(&["rm", "notes/a.md"]);
-        assert_eq!(
+        assert!(matches!(
             decide(
                 &p,
                 "cli_run",
                 "rm notes/a.md",
                 &judge(&root, Some(cli.clone()))
             ),
-            Decision::Ask
-        );
+            Decision::Review(_)
+        ));
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -3194,58 +2939,12 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// 重定向在**任何档**都成立（裁决点 6 落 A）——full_access 也不例外；且用户 allow 规则
-    /// 绕不过它（第 2 层在 allow 之前）。
-    #[test]
-    fn redirect_is_absolute_across_modes_and_allow_rules() {
-        let root = fixture_root("redirect-absolute");
-        let p = perms(&["cli(mv *)"], &[]);
-        let cli = argv(&["mv", "notes/a.md", "notes/b.md"]);
-        for mode in [
-            PermissionMode::ReadOnly,
-            PermissionMode::VaultWrite,
-            PermissionMode::FullAccess,
-        ] {
-            let j = Judge {
-                mode,
-                ..judge(&root, Some(cli.clone()))
-            };
-            assert!(
-                matches!(
-                    decide(&p, "cli_run", "mv notes/a.md notes/b.md", &j),
-                    Decision::Redirect(_)
-                ),
-                "{mode:?}"
-            );
-        }
-        // 根目录下尚不存在的新文件（旧实现的存在性佐证会把它漏成普通写，full_access 下即放行）。
-        let cli = argv(&["touch", "root-new.md"]);
-        for mode in [
-            PermissionMode::ReadOnly,
-            PermissionMode::VaultWrite,
-            PermissionMode::FullAccess,
-        ] {
-            let j = Judge {
-                mode,
-                ..judge(&root, Some(cli.clone()))
-            };
-            match decide(&p, "cli_run", "touch root-new.md", &j) {
-                Decision::Redirect(redirect) => {
-                    assert_eq!(redirect.targets, vec!["root-new.md"], "{mode:?}");
-                    assert_eq!(redirect.suggested_tool, Some("vault_create"), "{mode:?}");
-                }
-                other => panic!("{mode:?} 下根目录新文件应重定向，得到 {other:?}"),
-            }
-        }
-        std::fs::remove_dir_all(&root).ok();
-    }
-
     /// 新增写形态的重定向（change readonly-allowlist-tightening-oct23 §5）：vault 内目标仍按
     /// 既有「写目标在 vault 内改道」条款处理，绝不掉成普通写；vault 外 / 无可提取目标落普通写。
     #[test]
     fn redirect_covers_new_write_forms() {
         let root = fixture_root("redirect-new-forms");
-        let p = HarnessPermissions::default();
+        let p = ();
         // (argv, 期望 targets, 期望 suggested_tool)。
         let cases: Vec<(Vec<&str>, Vec<&str>, Option<&str>)> = vec![
             (
@@ -3304,7 +3003,7 @@ mod tests {
                 other => panic!("{items:?} 应重定向，得到 {other:?}"),
             }
         }
-        // vault 外目标 ⇒ 不重定向，落正常写分类（vault_write 档逐个问）。
+        // vault 外目标 ⇒ 不重定向，落正常写分类（写边界由沙箱管，不命中必审规则 ⇒ 直接执行）。
         for items in [
             vec!["base64", "-o", "/tmp/lumir-outside.b64", "a.txt"],
             vec!["xxd", "in.bin", "/tmp/lumir-outside.hex"],
@@ -3317,70 +3016,9 @@ mod tests {
             let cli = argv(&items);
             assert_eq!(
                 decide(&p, "cli_run", "x", &judge(&root, Some(cli))),
-                Decision::Ask,
+                Decision::Allow,
                 "{items:?}"
             );
-        }
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// 跨档矩阵（design §6.3）：写形态按模式分层（`read_only` / `vault_write` → Ask、
-    /// `full_access` → Allow）；执行形态三档全 Ask，且 allow 规则与会话缓存都绕不过。
-    #[test]
-    fn new_write_and_exec_forms_across_permission_modes() {
-        let root = fixture_root("modes-new-forms");
-        let p = HarnessPermissions::default();
-        for items in [
-            vec!["base64", "-o", "/tmp/lumir-x.b64", "a.txt"],
-            vec!["sed", "-n", "w /tmp/lumir-x.txt", "a.md"],
-            vec!["git", "log", "--output=/tmp/lumir-x.txt"],
-        ] {
-            for (mode, expected) in [
-                (PermissionMode::ReadOnly, Decision::Ask),
-                (PermissionMode::VaultWrite, Decision::Ask),
-                (PermissionMode::FullAccess, Decision::Allow),
-            ] {
-                let j = Judge {
-                    mode,
-                    ..judge(&root, Some(argv(&items)))
-                };
-                assert_eq!(
-                    decide(&p, "cli_run", "x", &j),
-                    expected,
-                    "{items:?} {mode:?}"
-                );
-            }
-        }
-        // 执行形态：任何档 + allow 规则 + 会话缓存都不解锁。
-        let permissive = HarnessPermissions {
-            allow: vec!["cli(*)".to_string(), "cli_run".to_string()],
-            deny: Vec::new(),
-        };
-        for items in [
-            vec!["rg", "--pre", "/tmp/lumir-pre.sh", "needle", "."],
-            // `-z` 与 `--pre` 同族：full_access + allow 规则 + 缓存都不得解锁。
-            vec!["rg", "-z", "needle", "a.txt.gz"],
-            vec!["rg", "--search-zip", "needle", "a.txt.gz"],
-            vec!["sed", "s/a/b/e", "a.md"],
-        ] {
-            for mode in [
-                PermissionMode::ReadOnly,
-                PermissionMode::VaultWrite,
-                PermissionMode::FullAccess,
-            ] {
-                for cached in [false, true] {
-                    let j = Judge {
-                        mode,
-                        cached,
-                        ..judge(&root, Some(argv(&items)))
-                    };
-                    assert_eq!(
-                        decide(&permissive, "cli_run", "x", &j),
-                        Decision::Ask,
-                        "{items:?} {mode:?} cached={cached}"
-                    );
-                }
-            }
         }
         std::fs::remove_dir_all(&root).ok();
     }
@@ -3489,12 +3127,12 @@ mod tests {
 
     // -----------------------------------------------------------------------
     // 间接调用包装器递归（backlog 2026-10-10 Alex 裁决「堵」：sudo / xargs / find -exec
-    // 在 full_access 档不得绕过危险黑名单）
+    // 不得让被包装的危险命令降级为「写」）
     // -----------------------------------------------------------------------
 
     #[test]
     fn wrapper_recursion_classifies_wrapped_command() {
-        // 被包装命令是黑名单成员 ⇒ 整条 Dangerous（full_access 也问）。
+        // 被包装命令是「危险」成员 ⇒ 整条 Dangerous。
         for items in [
             vec!["sudo", "rm", "-rf", "/tmp/x"],
             vec!["sudo", "-u", "root", "rm", "-rf", "/tmp/x"],
@@ -3514,7 +3152,7 @@ mod tests {
             let argv: Vec<String> = items.iter().map(|s| s.to_string()).collect();
             assert_eq!(classify_cli(&argv), CliClass::Dangerous, "{argv:?}");
         }
-        // 被包装命令是写动词 ⇒ 整条 Write（模式默认分层，full_access 放行——黑名单只管黑名单）。
+        // 被包装命令是写动词 ⇒ 整条 Write（「危险」表只管表内成员）。
         for items in [
             vec!["sudo", "make"],
             vec!["xargs", "npm", "install"],
@@ -3560,7 +3198,7 @@ mod tests {
             CliClass::Write
         );
         // r1 P1-1 回归反例：exec 子句之外的写形态不得被递归吞掉——
-        // `find . -exec ls {} \; -delete` 必须仍归写（read_only 档逐个问，不静默放行）；
+        // `find . -exec ls {} \; -delete` 必须仍归写（不能被当成只读）；
         // `-fprint` / `-fprintf` 同族（输出写文件）一并折进。
         assert_eq!(
             classify_cli(&argv(&["find", ".", "-exec", "ls", "{}", "\\;", "-delete"])),
@@ -3597,345 +3235,13 @@ mod tests {
         );
     }
 
-    /// 裁决判据落在判定管线：sudo rm 在 full_access 档仍 Ask；sudo ls 不误伤（任何档放行）；
-    /// allow 规则与批准缓存都绕不过黑名单递归层（第 3 层在 allow / 缓存之前）。
-    #[test]
-    fn wrapper_recursion_holds_across_modes_rules_and_cache() {
-        let root = fixture_root("wrapper-pipeline");
-        let p = HarnessPermissions::default();
-        let cli = argv(&["sudo", "rm", "-rf", "/tmp/x"]);
-        for mode in [
-            PermissionMode::ReadOnly,
-            PermissionMode::VaultWrite,
-            PermissionMode::FullAccess,
-        ] {
-            let j = Judge {
-                mode,
-                ..judge(&root, Some(cli.clone()))
-            };
-            assert_eq!(
-                decide(&p, "cli_run", "sudo rm -rf /tmp/x", &j),
-                Decision::Ask,
-                "{mode:?}"
-            );
-        }
-        // sudo ls：full_access 与默认档都放行（ReadOnly 分类）。
-        let cli = argv(&["sudo", "ls", "-la"]);
-        for mode in [PermissionMode::VaultWrite, PermissionMode::FullAccess] {
-            let j = Judge {
-                mode,
-                ..judge(&root, Some(cli.clone()))
-            };
-            assert_eq!(
-                decide(&p, "cli_run", "sudo ls -la", &j),
-                Decision::Allow,
-                "{mode:?}"
-            );
-        }
-        // allow 规则（cli(sudo *)）+ full_access + 缓存命中：sudo rm 仍 Ask。
-        let p = perms(&["cli(sudo *)"], &[]);
-        let j = Judge {
-            mode: PermissionMode::FullAccess,
-            cached: true,
-            ..judge(&root, Some(argv(&["sudo", "rm", "-rf", "/tmp/x"])))
-        };
-        assert_eq!(
-            decide(&p, "cli_run", "sudo rm -rf /tmp/x", &j),
-            Decision::Ask
-        );
-        // xargs / find -exec 同路。
-        let j = Judge {
-            mode: PermissionMode::FullAccess,
-            ..judge(&root, Some(argv(&["xargs", "rm"])))
-        };
-        assert_eq!(decide(&p, "cli_run", "xargs rm", &j), Decision::Ask);
-        let j = Judge {
-            mode: PermissionMode::FullAccess,
-            ..judge(&root, Some(argv(&["find", ".", "-exec", "rm", "{}", ";"])))
-        };
-        assert_eq!(
-            decide(&p, "cli_run", "find . -exec rm {} ;", &j),
-            Decision::Ask
-        );
-        // r1 P1-1 判据落管线：`-delete` 折进后 `find . -exec ls {} \; -delete` 归写，
-        // read_only（Always Ask）档逐个问——修复前归 ReadOnly 会被静默放行。
-        let j = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(
-                &root,
-                Some(argv(&["find", ".", "-exec", "ls", "{}", "\\;", "-delete"])),
-            )
-        };
-        assert_eq!(
-            decide(&p, "cli_run", "find . -exec ls {} \\; -delete", &j),
-            Decision::Ask
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
     // -----------------------------------------------------------------------
     // 会话内批准缓存（design §6：只短路第 5 层）
     // -----------------------------------------------------------------------
 
-    #[test]
-    fn cache_short_circuits_mode_layer_only() {
-        let root = fixture_root("cache");
-        let p = HarnessPermissions::default();
-        let cached = Judge {
-            cached: true,
-            ..judge(&root, Some(argv(&["npm", "install"])))
-        };
-        // 缓存命中 ⇒ 第 5 层短路（vault_write 档下写命令不再问）。
-        assert_eq!(
-            decide(&p, "cli_run", "npm install", &cached),
-            Decision::Allow
-        );
-        // 但重定向层（第 2 层）先于缓存：vault 内写仍改道。
-        let cli = argv(&["tee", "notes/a.md"]);
-        let cached = Judge {
-            cached: true,
-            ..judge(&root, Some(cli.clone()))
-        };
-        assert!(matches!(
-            decide(&p, "cli_run", "tee notes/a.md", &cached),
-            Decision::Redirect(_)
-        ));
-        // 黑名单（第 3 层）先于缓存：缓存不解锁危险命令。
-        let cli = argv(&["rm", "-rf", "/tmp/x"]);
-        let cached = Judge {
-            cached: true,
-            ..judge(&root, Some(cli.clone()))
-        };
-        assert_eq!(
-            decide(&p, "cli_run", "rm -rf /tmp/x", &cached),
-            Decision::Ask
-        );
-        // deny 规则（第 1 层）先于缓存。
-        let p = perms(&[], &["vault_patch"]);
-        let cached = Judge {
-            cached: true,
-            ..judge(&root, None)
-        };
-        assert_eq!(decide(&p, "vault_patch", "a.md", &cached), Decision::Deny);
-        // 缓存命中把模式层判成 Allow：**包括只读档下的 vault 写工具**（design §6 的字面读法——
-        // 缓存只在第 5 层短路、不解锁上面三层；用户在更宽的档位显式给过会话内授权，切到更严的
-        // 档位不回收。口径留节点 2 裁决，见 review-request 第三节）。
-        let cached = Judge {
-            mode: PermissionMode::ReadOnly,
-            cached: true,
-            ..judge(&root, None)
-        };
-        assert_eq!(
-            decide(
-                &HarnessPermissions::default(),
-                "vault_patch",
-                "a.md",
-                &cached
-            ),
-            Decision::Allow
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
     // -----------------------------------------------------------------------
     // 判定依据（M459，change add-approval-decision-reason）
     // -----------------------------------------------------------------------
-
-    /// 层级映射真值表：四个变体各由哪一层产出、带什么载荷；自动放行的层一律 `None`。
-    #[test]
-    fn reason_mapping_covers_every_gated_layer() {
-        let root = fixture_root("reason");
-        let default = HarnessPermissions::default();
-
-        // 第 1 层：deny 规则命中 → DenyRule（带命中的规则原文；多条命中取配置顺序里的第一条）。
-        let p = perms(&[], &["cli(npm run deploy*)"]);
-        let v = super::decide(
-            &p,
-            "cli_run",
-            "npm run deploy --prod",
-            &judge(&root, Some(argv(&["npm", "run", "deploy", "--prod"]))),
-        );
-        assert_eq!(v.decision, Decision::Deny);
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::DenyRule {
-                rule: "cli(npm run deploy*)".into()
-            })
-        );
-        let p = perms(&[], &["cli(demo *)", "cli_run"]);
-        let v = super::decide(&p, "cli_run", "demo x", &judge(&root, None));
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::DenyRule {
-                rule: "cli(demo *)".into()
-            })
-        );
-
-        // 第 3 层：shell 包装器点名（Alex 2026-10-12 现场那一类）。样本必须**不可解包**——
-        // 解包成立的只读形态根本不过闸（change harness-permission-rules-oct23 A2）。
-        let v = super::decide(
-            &default,
-            "cli_run",
-            "zsh -lc rm -rf /tmp/x",
-            &judge(&root, Some(argv(&["zsh", "-lc", "rm -rf /tmp/x"]))),
-        );
-        assert_eq!(v.decision, Decision::Ask);
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::DangerousWrapper {
-                command: "zsh".into()
-            })
-        );
-        // 绝对路径同样取 basename（`/bin/zsh` → `zsh`）。
-        let v = super::decide(
-            &default,
-            "cli_run",
-            "/bin/bash -c rm -rf /",
-            &judge(&root, Some(argv(&["/bin/bash", "-c", "rm -rf /"]))),
-        );
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::DangerousWrapper {
-                command: "bash".into()
-            })
-        );
-
-        // 第 3 层其余成员：统一句、不点名（`sudo rm …` 的命中者是递归展开后的内层命令，
-        // 外层 argv[0] 点名会写出错误主词）。
-        for cli in [
-            argv(&["rm", "-rf", "/tmp/x"]),
-            argv(&["sudo", "rm", "-rf", "/tmp/x"]),
-            argv(&["xargs", "rm"]),
-            argv(&["git", "clean", "-fdx"]),
-            argv(&["find", ".", "-exec", "rm", "{}", ";"]),
-        ] {
-            let subject = cli.join(" ");
-            let v = super::decide(&default, "cli_run", &subject, &judge(&root, Some(cli)));
-            assert_eq!(v.decision, Decision::Ask, "{subject}");
-            assert_eq!(
-                v.reason,
-                Some(DecisionReason::DangerousCommand),
-                "{subject}"
-            );
-        }
-
-        // 第 5 层：模式默认分层带**当时判定的档位**（不是前端自己那份读数）。
-        let v = super::decide(
-            &default,
-            "cli_run",
-            "npm install",
-            &judge(&root, Some(argv(&["npm", "install"]))),
-        );
-        assert_eq!(v.decision, Decision::Ask);
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::ModeDefault {
-                mode: PermissionMode::VaultWrite
-            })
-        );
-        let v = super::decide(&default, "vault_delete", "a.md", &judge(&root, None));
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::ModeDefault {
-                mode: PermissionMode::VaultWrite
-            })
-        );
-        let read_only = Judge {
-            mode: PermissionMode::ReadOnly,
-            ..judge(&root, None)
-        };
-        let v = super::decide(&default, "vault_patch", "a.md", &read_only);
-        assert_eq!(v.decision, Decision::Ask);
-        assert_eq!(
-            v.reason,
-            Some(DecisionReason::ModeDefault {
-                mode: PermissionMode::ReadOnly
-            })
-        );
-
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// 不变式（前端与错误文案共享的契约）：Ask 恒带**可上卡的三类依据**（MUST NOT 是 `DenyRule`）、
-    /// Deny 恒带 `DenyRule`（规则原文，进回送文案）、自动放行的层（Allow / Redirect）恒不带依据。
-    #[test]
-    fn reason_presence_matches_the_decision() {
-        let root = fixture_root("reason-invariant");
-        let default = HarnessPermissions::default();
-        let check = |p: &HarnessPermissions, tool: &str, subject: &str, j: &Judge<'_>| {
-            let v = super::decide(p, tool, subject, j);
-            let card_reason = matches!(
-                v.reason.as_ref(),
-                Some(DecisionReason::DangerousWrapper { .. })
-                    | Some(DecisionReason::DangerousCommand)
-                    | Some(DecisionReason::ModeDefault { .. })
-            );
-            match v.decision {
-                Decision::Ask => assert!(
-                    card_reason,
-                    "{tool} {subject}: Ask 必须带可上卡的依据，实际 {:?}",
-                    v.reason
-                ),
-                Decision::Deny => assert!(
-                    matches!(v.reason.as_ref(), Some(DecisionReason::DenyRule { .. })),
-                    "{tool} {subject}: Deny 必须带规则原文，实际 {:?}",
-                    v.reason
-                ),
-                _ => assert!(
-                    v.reason.is_none(),
-                    "{tool} {subject}: 自动放行的层不该带依据，实际 {:?}",
-                    v.reason
-                ),
-            }
-        };
-        // 自动放行的层：只读白名单、默认档写工具、allow 规则、缓存命中、vault 内写重定向。
-        check(&default, "vault_read", "a.md", &judge(&root, None));
-        check(&default, "vault_patch", "a.md", &judge(&root, None));
-        check(
-            &default,
-            "cli_run",
-            "ls -la",
-            &judge(&root, Some(argv(&["ls", "-la"]))),
-        );
-        check(
-            &default,
-            "cli_run",
-            "tee notes/a.md",
-            &judge(&root, Some(argv(&["tee", "notes/a.md"]))),
-        );
-        check(
-            &perms(&["vault_patch"], &[]),
-            "vault_patch",
-            "a.md",
-            &judge(&root, None),
-        );
-        let cached = Judge {
-            cached: true,
-            ..judge(&root, Some(argv(&["npm", "install"])))
-        };
-        check(&default, "cli_run", "npm install", &cached);
-        // 被拦下的层：deny 规则、危险黑名单、模式默认分层。
-        check(
-            &perms(&[], &["vault_patch"]),
-            "vault_patch",
-            "a.md",
-            &judge(&root, None),
-        );
-        check(
-            &default,
-            "cli_run",
-            "rm -rf /tmp/x",
-            &judge(&root, Some(argv(&["rm", "-rf", "/tmp/x"]))),
-        );
-        check(
-            &default,
-            "cli_run",
-            "npm install",
-            &judge(&root, Some(argv(&["npm", "install"]))),
-        );
-        check(&default, "vault_delete", "a.md", &judge(&root, None));
-        std::fs::remove_dir_all(&root).ok();
-    }
 
     /// 危险类别真值表（M459 把 `is_dangerous` 改成 `dangerous_kind().is_some()` 的伴随断言）：
     /// 包装器与其余成员分得开，且 `is_dangerous` 的既有语义逐格不变。
@@ -3978,7 +3284,7 @@ mod tests {
             kind("git", &["reset", "--hard"]),
             Some(DangerousKind::Command)
         );
-        // 非黑名单形态：破坏性形态之外的 diskutil / git 与普通命令都不入表。
+        // 非「危险」形态：破坏性形态之外的 diskutil / git 与普通命令都不入表。
         assert_eq!(kind("diskutil", &["list"]), None);
         assert_eq!(kind("git", &["reset", "--soft"]), None);
         assert_eq!(kind("git", &["status"]), None);
@@ -3988,133 +3294,6 @@ mod tests {
         assert!(is_dangerous("git", &argv(&["reset", "--hard"])));
         assert!(!is_dangerous("git", &argv(&["reset", "--soft"])));
         assert!(!is_dangerous("ls", &argv(&["-la"])));
-    }
-
-    /// 调度工具的三档矩阵（change add-cron-conversational-registration design §6.1）：
-    /// 3 工具 × 3 档逐格断言。区分度：把任意一格改错（如 `list` 在 `read_only` 档落到 Ask、
-    /// 或 `create` 在 `vault_write` 档被放行）本用例必 FAIL。
-    #[test]
-    fn cron_tools_matrix_is_decision_per_mode() {
-        let root = fixture_root("cron-matrix");
-        let p = HarnessPermissions::default();
-        for mode in [
-            PermissionMode::ReadOnly,
-            PermissionMode::VaultWrite,
-            PermissionMode::FullAccess,
-        ] {
-            let j = Judge {
-                mode,
-                root: &root,
-                argv: None,
-                cached: false,
-            };
-            // list：读类，三档放行。
-            assert_eq!(
-                decide(&p, "cron_task_list", "", &j),
-                Decision::Allow,
-                "list 在 {mode:?} 档必须直接放行"
-            );
-            // create / remove：只读与默认档逐个问，full_access 放行。
-            let expected = match mode {
-                PermissionMode::FullAccess => Decision::Allow,
-                PermissionMode::ReadOnly | PermissionMode::VaultWrite => Decision::Ask,
-            };
-            for tool in ["cron_task_create", "cron_task_remove"] {
-                assert_eq!(
-                    decide(&p, tool, "daily-log 21:00 mon,tue", &j),
-                    expected,
-                    "{tool} 在 {mode:?} 档的档位不符"
-                );
-            }
-        }
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// 策略工具（change add-vault-permission-policy-dec12 task 4.2）：三档全问；allow 规则、
-    /// 会话缓存都放不过它；用户 deny 规则仍第一（命中即拒绝）；批准卡没有任何次级动作。
-    #[test]
-    fn policy_tool_always_asks_and_nothing_below_the_absolute_layer_can_pass_it() {
-        let root = fixture_root("policy-tool");
-        let args = r#"+finance/"#;
-        for mode in [
-            PermissionMode::ReadOnly,
-            PermissionMode::VaultWrite,
-            PermissionMode::FullAccess,
-        ] {
-            for (allow, cached) in [
-                (vec![], false),
-                (vec!["permissions_update"], false),
-                (vec!["permissions_update(+finance/*)"], false),
-                (vec![], true),
-                (vec!["permissions_update"], true),
-            ] {
-                let verdict = super::decide(
-                    &perms(&allow, &[]),
-                    "permissions_update",
-                    args,
-                    &Judge {
-                        mode,
-                        root: &root,
-                        argv: None,
-                        cached,
-                    },
-                );
-                assert_eq!(
-                    verdict.decision,
-                    Decision::Ask,
-                    "{mode:?} allow={allow:?} cached={cached}"
-                );
-                assert_eq!(verdict.reason, Some(DecisionReason::PolicyChange));
-            }
-        }
-        // 用户 deny 规则仍优先：命中即拒绝，不进批准闸。
-        let denied = super::decide(
-            &perms(&["permissions_update"], &["permissions_update"]),
-            "permissions_update",
-            args,
-            &judge(&root, None),
-        );
-        assert_eq!(denied.decision, Decision::Deny);
-        assert!(matches!(
-            denied.reason,
-            Some(DecisionReason::DenyRule { .. })
-        ));
-        // 没有「本会话不再问」「以后都允许」：两枚次级动作都不派生。
-        assert!(permission_prefix("permissions_update", None, args).is_none());
-        assert_eq!(
-            serde_json::to_value(DecisionReason::PolicyChange).unwrap(),
-            serde_json::json!({"kind": "policy_change"})
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// 序列化形状：internally tagged 的 `kind` + snake_case（前端按 `kind` 取文案，事件与快照
-    /// 两条通道同吃这一份 serde 定义）。
-    #[test]
-    fn reason_serializes_with_snake_case_kind_tag() {
-        let json = |reason: &DecisionReason| serde_json::to_value(reason).unwrap();
-        assert_eq!(
-            json(&DecisionReason::DangerousWrapper {
-                command: "zsh".into()
-            }),
-            serde_json::json!({"kind": "dangerous_wrapper", "command": "zsh"})
-        );
-        assert_eq!(
-            json(&DecisionReason::DangerousCommand),
-            serde_json::json!({"kind": "dangerous_command"})
-        );
-        assert_eq!(
-            json(&DecisionReason::ModeDefault {
-                mode: PermissionMode::VaultWrite
-            }),
-            serde_json::json!({"kind": "mode_default", "mode": "vault_write"})
-        );
-        assert_eq!(
-            json(&DecisionReason::DenyRule {
-                rule: "cli(npm run deploy*)".into()
-            }),
-            serde_json::json!({"kind": "deny_rule", "rule": "cli(npm run deploy*)"})
-        );
     }
 
     // -----------------------------------------------------------------------
@@ -4256,237 +3435,9 @@ mod tests {
         }
     }
 
-    /// 判定级（design §2.6 末段 / tasks 1.6）：解包失败样本在 `full_access` 档仍产 Ask；
-    /// 解包成功样本在 `vault_write` 档直接 Allow 且不产判定依据。
-    #[test]
-    fn unpack_decisions_respect_the_layer_order() {
-        let root = fixture_root("unpack-decisions");
-        let p = HarnessPermissions::default();
-        for script in [
-            "mkdir x",           // 非只读子命令：维持危险，MUST NOT 降为写
-            "ls; rm -rf /tmp/x", // 混合脚本
-        ] {
-            let call = argv(&["bash", "-lc", script]);
-            let j = Judge {
-                mode: PermissionMode::FullAccess,
-                root: &root,
-                argv: Some(call.clone()),
-                cached: false,
-            };
-            let verdict = super::decide(&p, "cli_run", &call.join(" "), &j);
-            assert_eq!(verdict.decision, Decision::Ask, "{script}");
-            assert!(
-                matches!(
-                    verdict.reason,
-                    Some(DecisionReason::DangerousWrapper { .. })
-                ),
-                "{script}"
-            );
-        }
-        let script = "ls -la 2>/dev/null; echo ---; ls docs | tail -5";
-        let call = argv(&["bash", "-lc", script]);
-        let j = Judge {
-            mode: PermissionMode::VaultWrite,
-            root: &root,
-            argv: Some(call.clone()),
-            cached: false,
-        };
-        let verdict = super::decide(&p, "cli_run", &call.join(" "), &j);
-        assert_eq!(verdict.decision, Decision::Allow);
-        assert!(verdict.reason.is_none());
-        std::fs::remove_dir_all(&root).ok();
-    }
-
     // -----------------------------------------------------------------------
     // 前缀生成器与规则等值容差（change harness-permission-rules-oct23 A1 / A3）
     // -----------------------------------------------------------------------
-
-    fn actions(tool: &str, call: Option<&[&str]>, subject: &str) -> Option<PermissionActions> {
-        let call = call.map(argv);
-        permission_prefix(tool, call.as_deref(), subject)
-    }
-
-    #[test]
-    fn permission_prefix_covers_cli_and_vault_tools() {
-        // cli_run：两词前缀（命令 + 首个非 flag 参数）。
-        let a = actions(
-            "cli_run",
-            Some(&["tvly", "search", "prompt caching"]),
-            "tvly search prompt caching",
-        )
-        .unwrap();
-        assert_eq!(a.remember_label, "tvly search");
-        assert_eq!(a.remember_key, "tvly search ");
-        assert_eq!(a.rule.as_deref(), Some("cli(tvly search *)"));
-        // 第二词是 flag ⇒ 退化为单词前缀（按钮上显示的就是实际更宽的授权面）。
-        let a = actions("cli_run", Some(&["npm", "--version"]), "npm --version").unwrap();
-        assert_eq!(a.remember_label, "npm");
-        assert_eq!(a.rule.as_deref(), Some("cli(npm *)"));
-        // 无第二词同理。
-        let a = actions("cli_run", Some(&["pwd"]), "pwd").unwrap();
-        assert_eq!(a.rule.as_deref(), Some("cli(pwd *)"));
-        // 空命令 / 无 argv ⇒ 不给次级动作。
-        assert!(actions("cli_run", Some(&[]), "").is_none());
-        assert!(actions("cli_run", None, "tvly search x").is_none());
-        // 含换行的前缀无法安全表达 ⇒ 不给（退化为多问一次，不误放行）。
-        assert!(actions("cli_run", Some(&["a\nb", "x"]), "a\nb x").is_none());
-
-        // vault 写工具：目录段前缀 / 根级精确。
-        let a = actions("vault_patch", None, "notes/a.md").unwrap();
-        assert_eq!(a.remember_key, "notes/a.md");
-        assert_eq!(a.rule.as_deref(), Some("vault_patch(notes/*)"));
-        let a = actions("vault_move", None, "docs/2026/x.md").unwrap();
-        assert_eq!(a.rule.as_deref(), Some("vault_move(docs/2026/*)"));
-        let a = actions("vault_create", None, "a.md").unwrap();
-        assert_eq!(a.remember_key, "a.md");
-        assert_eq!(a.rule.as_deref(), Some("vault_create(a.md)"));
-        // 空路径 ⇒ 不给。
-        assert!(actions("vault_patch", None, "  ").is_none());
-
-        // vault_delete / 调度工具：有会话记忆、无持久规则（Q7 裁决）。
-        for tool in ["vault_delete", "cron_task_create", "cron_task_remove"] {
-            let a = actions(tool, None, "notes/a.md").unwrap();
-            assert_eq!(a.remember_key, "notes/a.md");
-            assert_eq!(a.rule, None, "{tool}");
-        }
-        // 读类工具永不过闸 ⇒ 没有次级动作可派。
-        assert!(actions("vault_read", None, "a.md").is_none());
-    }
-
-    #[test]
-    fn generated_rules_actually_match_their_family() {
-        let root = fixture_root("generated-rules");
-        let cli = actions("cli_run", Some(&["tvly", "search", "x"]), "tvly search x").unwrap();
-        let p = perms(&[cli.rule.as_deref().unwrap()], &[]);
-        // 同类另一条查询：命中。
-        assert_eq!(
-            decide(
-                &p,
-                "cli_run",
-                "tvly search 另一个问题",
-                &judge(&root, Some(argv(&["tvly", "search", "另一个问题"])))
-            ),
-            Decision::Allow
-        );
-        // 无参数的等值形态：命中（Q2 容差）。
-        assert_eq!(
-            decide(
-                &p,
-                "cli_run",
-                "tvly search",
-                &judge(&root, Some(argv(&["tvly", "search"])))
-            ),
-            Decision::Allow
-        );
-        // 不同子命令：不命中（vault_write 档 ⇒ 逐个问）。
-        assert_eq!(
-            decide(
-                &p,
-                "cli_run",
-                "tvly save x",
-                &judge(&root, Some(argv(&["tvly", "save", "x"])))
-            ),
-            Decision::Ask
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    /// Q2 等值容差只到「完全相等」为止：词边界不放宽。
-    #[test]
-    fn rule_equality_tolerance_respects_word_boundary() {
-        let root = fixture_root("eq-tolerance");
-        let p = perms(&["cli(git push *)"], &[]);
-        for (subject, call, expected) in [
-            ("git push", vec!["git", "push"], Decision::Allow),
-            (
-                "git push origin main",
-                vec!["git", "push", "origin", "main"],
-                Decision::Allow,
-            ),
-            ("git pushx", vec!["git", "pushx"], Decision::Ask),
-            ("git pushx y", vec!["git", "pushx", "y"], Decision::Ask),
-        ] {
-            assert_eq!(
-                decide(&p, "cli_run", subject, &judge(&root, Some(argv(&call)))),
-                expected,
-                "{subject}"
-            );
-        }
-        // 星号前无空格的手写形态保持既有裸前缀语义（本 change 不改）。
-        let p = perms(&["cli(tvly*)"], &[]);
-        assert_eq!(
-            decide(
-                &p,
-                "cli_run",
-                "tvlyx",
-                &judge(&root, Some(argv(&["tvlyx"])))
-            ),
-            Decision::Allow
-        );
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[test]
-    fn web_decision_uses_only_deny_and_web_approval() {
-        let permissions = HarnessPermissions {
-            allow: vec![
-                "web_search".to_string(),
-                "web_fetch(https://example.com)".to_string(),
-            ],
-            deny: Vec::new(),
-        };
-        for approval in [
-            super::super::web::config::WebApproval::AllowAll,
-            super::super::web::config::WebApproval::Ask,
-        ] {
-            let verdict = decide_web(&permissions, "web_search", "synthetic query", approval);
-            match approval {
-                super::super::web::config::WebApproval::AllowAll => {
-                    assert_eq!(verdict.decision, Decision::Allow);
-                    assert!(verdict.reason.is_none());
-                }
-                super::super::web::config::WebApproval::Ask => {
-                    assert_eq!(verdict.decision, Decision::Ask);
-                    assert_eq!(
-                        verdict.reason,
-                        Some(DecisionReason::WebAccessPolicy {
-                            approval: super::super::web::config::WebApproval::Ask,
-                        })
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn web_deny_wins_over_allow_all_and_matching_allow_rule() {
-        let permissions = HarnessPermissions {
-            allow: vec![
-                "web_search".to_string(),
-                "web_fetch(https://example.com)".to_string(),
-            ],
-            deny: vec![
-                "web_search".to_string(),
-                "web_fetch(https://example.com)".to_string(),
-            ],
-        };
-        for (tool, subject) in [
-            ("web_search", "synthetic query"),
-            ("web_fetch", "https://example.com"),
-        ] {
-            let verdict = decide_web(
-                &permissions,
-                tool,
-                subject,
-                super::super::web::config::WebApproval::AllowAll,
-            );
-            assert_eq!(verdict.decision, Decision::Deny, "{tool}");
-            assert!(matches!(
-                verdict.reason,
-                Some(DecisionReason::DenyRule { .. })
-            ));
-        }
-    }
 
     #[test]
     fn web_permission_subject_preserves_query_and_canonicalizes_origin() {
@@ -4512,5 +3463,542 @@ mod tests {
             ),
             "http://example.org:8080"
         );
+    }
+    // -----------------------------------------------------------------------
+    // 判定矩阵（change replace-permission-modes-with-review-tiers-dec12 task 1.0）：
+    // 三档 × 三个沙箱级别，逐层核验。交互 / 无人值守 / 子运行三种上下文的**后续去向**
+    // （问人 / 按拒绝回送 / 透传父会话）不在纯函数里，由 turn.rs 与 subagents.rs 的用例分别钉住。
+    // -----------------------------------------------------------------------
+
+    const TIERS: [Tier; 3] = [Tier::Review, Tier::Ask, Tier::Full];
+    const SANDBOXES: [SandboxMode; 3] = [
+        SandboxMode::Strict,
+        SandboxMode::Permissive,
+        SandboxMode::Off,
+    ];
+
+    fn call(
+        root: &Path,
+        tier: Tier,
+        sandbox: SandboxMode,
+        commands: &[CommandRule],
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Verdict {
+        let policy_commands: Vec<CommandRule> = commands.to_vec();
+        let judge = Judge {
+            root,
+            argv: (tool == "cli_run").then(|| crate::harness::tools::cli_argv(&args)),
+            tier,
+            sandbox,
+            commands: &policy_commands,
+            policy_invalid: false,
+            escalate: args.get("escalate").is_some_and(|v| !v.is_null()),
+            ask_user: args.get("ask_user").and_then(|v| v.as_bool()) == Some(true),
+        };
+        let subject = crate::harness::tools::permission_subject(tool, &args);
+        super::decide(tool, &subject, &judge)
+    }
+
+    fn cli(command: &str, args: &[&str]) -> serde_json::Value {
+        serde_json::json!({"command": command, "args": args, "purpose": "测试"})
+    }
+
+    fn rule(pattern: &str, decision: CommandDecision) -> CommandRule {
+        CommandRule {
+            pattern: pattern.to_string(),
+            decision,
+        }
+    }
+
+    #[test]
+    fn matrix_layers_one_to_five_do_not_depend_on_tier_or_sandbox() {
+        let root = fixture_root("matrix-fixed");
+        let forbid = [rule("npm run deploy*", CommandDecision::Forbid)];
+        for tier in TIERS {
+            for sandbox in SANDBOXES {
+                let at = format!("{tier:?}/{sandbox:?}");
+                // 层 1：forbid ⇒ 拒绝，依据带命中的规则原文（不产批准卡）。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &forbid,
+                    "cli_run",
+                    cli("npm", &["run", "deploy:prod"]),
+                );
+                assert_eq!(v.decision, Decision::Deny, "{at}");
+                assert_eq!(
+                    v.reason,
+                    Some(DecisionReason::CommandForbidden {
+                        rule: "npm run deploy*".into()
+                    }),
+                    "{at}"
+                );
+                // 层 1 压过 ask_user（确定性拒绝不能被「问人」绕开）。
+                let mut with_ask = cli("npm", &["run", "deploy"]);
+                with_ask["ask_user"] = serde_json::json!(true);
+                assert_eq!(
+                    call(&root, tier, sandbox, &forbid, "cli_run", with_ask).decision,
+                    Decision::Deny,
+                    "{at}"
+                );
+                // 层 3：写 vault 内目标 ⇒ 重定向（任何档、任何级别，full 也一样）。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &[],
+                    "cli_run",
+                    cli("mv", &["notes/a.md", "notes/b.md"]),
+                );
+                assert!(matches!(v.decision, Decision::Redirect(_)), "{at}: {v:?}");
+                // 层 4：必问人的工具——三档都问，依据各自固定；full 档也不例外。
+                for (tool, reason) in [
+                    ("permissions_update", DecisionReason::PolicyChange),
+                    ("cron_task_create", DecisionReason::CronChange),
+                    ("cron_task_remove", DecisionReason::CronChange),
+                ] {
+                    let v = call(
+                        &root,
+                        tier,
+                        sandbox,
+                        &[],
+                        tool,
+                        serde_json::json!({"id": "x", "at": "21:00"}),
+                    );
+                    assert_eq!(v.decision, Decision::Ask, "{at} {tool}");
+                    assert_eq!(v.reason, Some(reason), "{at} {tool}");
+                }
+                // 层 5：读类 / vault 写三件套 / 沙箱内不命中必审规则的 cli_run（含包装器形态）⇒ 直接执行。
+                for (tool, args) in [
+                    ("vault_read", serde_json::json!({"path": "a.md"})),
+                    ("vault_search", serde_json::json!({"query": "x"})),
+                    ("vault_list", serde_json::json!({})),
+                    ("skill_load", serde_json::json!({"name": "s"})),
+                    ("cron_task_list", serde_json::json!({})),
+                    (
+                        "vault_patch",
+                        serde_json::json!({"path": "a.md", "edits": []}),
+                    ),
+                    (
+                        "vault_create",
+                        serde_json::json!({"path": "n.md", "content": ""}),
+                    ),
+                    (
+                        "vault_move",
+                        serde_json::json!({"path": "a.md", "new_path": "b.md"}),
+                    ),
+                    ("cli_run", cli("ls", &["-la"])),
+                    ("cli_run", cli("tee", &["/tmp/lumir-outside.md"])),
+                    (
+                        "cli_run",
+                        cli("bash", &["-lc", "warehouse-cli query 'select 1' | jq ."]),
+                    ),
+                    (
+                        "cli_run",
+                        cli(
+                            "bash",
+                            &["-lc", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"],
+                        ),
+                    ),
+                ] {
+                    let v = call(&root, tier, sandbox, &[], tool, args.clone());
+                    assert_eq!(v.decision, Decision::Allow, "{at} {tool} {args}");
+                    assert!(v.reason.is_none(), "{at} {tool}");
+                }
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_layer_six_follows_the_tier_for_every_boundary_form() {
+        let root = fixture_root("matrix-six");
+        let boundary: Vec<(&str, serde_json::Value, BoundaryCause, Option<&str>)> = vec![
+            (
+                "cli_run",
+                cli("git", &["push", "origin", "main"]),
+                BoundaryCause::Rule,
+                Some("git push"),
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "git add -A && git push"]),
+                BoundaryCause::Rule,
+                Some("git push"),
+            ),
+            (
+                "cli_run",
+                cli("sudo", &["rm", "-rf", "/tmp/x"]),
+                BoundaryCause::Rule,
+                Some("sudo"),
+            ),
+            (
+                "cli_run",
+                cli("sudo", &["ls", "-la"]),
+                BoundaryCause::Rule,
+                Some("sudo"),
+            ),
+            (
+                "cli_run",
+                cli("env", &["FOO=1", "git", "push"]),
+                BoundaryCause::Rule,
+                Some("git push"),
+            ),
+            (
+                "cli_run",
+                cli("python3", &["-c", "import os"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "printf push | xargs git"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("git", &["-c", "alias.p=push", "p"]),
+                BoundaryCause::Rule,
+                Some("git -c（配置注入）"),
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "echo x | python3"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "if true; then git push; fi"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "echo $HOME"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["script.sh"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "vault_delete",
+                serde_json::json!({"path": "a.md"}),
+                BoundaryCause::Delete,
+                None,
+            ),
+        ];
+        for sandbox in SANDBOXES {
+            for (tool, args, cause, rule) in &boundary {
+                let at = format!("{sandbox:?} {tool} {args}");
+                // review：交审查模型（依据由审查结果决定，这里没有 reason）。
+                let v = call(&root, Tier::Review, sandbox, &[], tool, args.clone());
+                assert_eq!(
+                    v.decision,
+                    Decision::Review(Boundary {
+                        cause: *cause,
+                        rule: rule.map(str::to_string)
+                    }),
+                    "{at}"
+                );
+                assert!(v.reason.is_none(), "{at}");
+                // ask：进人的批准闸，依据 tier_ask 带成因与规则原文。
+                let v = call(&root, Tier::Ask, sandbox, &[], tool, args.clone());
+                assert_eq!(v.decision, Decision::Ask, "{at}");
+                assert_eq!(
+                    v.reason,
+                    Some(DecisionReason::TierAsk {
+                        cause: *cause,
+                        rule: rule.map(str::to_string)
+                    }),
+                    "{at}"
+                );
+                // full：直接执行，不审不问。
+                let v = call(&root, Tier::Full, sandbox, &[], tool, args.clone());
+                assert_eq!(v.decision, Decision::Allow, "{at}");
+                // ask_user：任何档位都直接进人的批准闸（full 也问）。
+                let mut with_ask = args.clone();
+                with_ask["ask_user"] = serde_json::json!(true);
+                for tier in TIERS {
+                    let v = call(&root, tier, sandbox, &[], tool, with_ask.clone());
+                    assert_eq!(v.decision, Decision::Ask, "{at} {tier:?}");
+                    assert_eq!(
+                        v.reason,
+                        Some(DecisionReason::UserRequested),
+                        "{at} {tier:?}"
+                    );
+                }
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_escalate_is_a_boundary_action_only_under_the_strict_level() {
+        let root = fixture_root("matrix-escalate");
+        // 注意：`cp out.csv /Users/me/Downloads/` 的源 `out.csv` 在 vault 内，会先被 vault 内写重定向拦下（既有口径）；
+        // 这里用只写 vault 外目标的 tee。
+        let mut args = cli("tee", &["/Users/me/Downloads/out.csv"]);
+        args["escalate"] =
+            serde_json::json!({"write_paths": ["/Users/me/Downloads"], "justification": "导出"});
+        for tier in TIERS {
+            // 严格级别：越界动作，按档位处理。
+            let v = call(
+                &root,
+                tier,
+                SandboxMode::Strict,
+                &[],
+                "cli_run",
+                args.clone(),
+            );
+            match tier {
+                Tier::Review => assert_eq!(
+                    v.decision,
+                    Decision::Review(Boundary {
+                        cause: BoundaryCause::Escalate,
+                        rule: None
+                    })
+                ),
+                Tier::Ask => assert_eq!(
+                    v.reason,
+                    Some(DecisionReason::TierAsk {
+                        cause: BoundaryCause::Escalate,
+                        rule: None
+                    })
+                ),
+                Tier::Full => assert_eq!(v.decision, Decision::Allow),
+            }
+            // 其他级别没有写边界：escalate 被忽略，直接执行（不叫审查、不问人）。
+            for sandbox in [SandboxMode::Permissive, SandboxMode::Off] {
+                let v = call(&root, tier, sandbox, &[], "cli_run", args.clone());
+                assert_eq!(v.decision, Decision::Allow, "{tier:?}/{sandbox:?}");
+            }
+        }
+        // vault 的 allow 规则免不掉 escalate（只能免默认清单的条目）；规则命中时一并带出命中的规则。
+        let allow_all = [rule("tee *", CommandDecision::Allow)];
+        let v = call(
+            &root,
+            Tier::Ask,
+            SandboxMode::Strict,
+            &allow_all,
+            "cli_run",
+            args.clone(),
+        );
+        assert_eq!(v.decision, Decision::Ask, "allow 免不掉 escalate");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_vault_rules_waive_default_entries_but_not_the_ask_user_override() {
+        let root = fixture_root("matrix-rules");
+        let allow = [rule("git push *", CommandDecision::Allow)];
+        let review = [rule("warehouse-cli write *", CommandDecision::Review)];
+        for tier in TIERS {
+            for sandbox in SANDBOXES {
+                // allow 免掉默认清单条目：任何档都直接执行，不叫审查。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &allow,
+                    "cli_run",
+                    cli("git", &["push"]),
+                );
+                assert_eq!(v.decision, Decision::Allow, "{tier:?}/{sandbox:?}");
+                // 但免不掉 ask_user（那是模型主动要求问人）——仅当它本来是越界动作时才有意义：被 allow 的命令不是越界，
+                // 带 ask_user 也照常执行。
+                let mut with_ask = cli("git", &["push"]);
+                with_ask["ask_user"] = serde_json::json!(true);
+                assert_eq!(
+                    call(&root, tier, sandbox, &allow, "cli_run", with_ask).decision,
+                    Decision::Allow
+                );
+                // vault 自己的 review 规则：与默认清单同路，按档位处理，依据带规则原文。
+                let v = call(
+                    &root,
+                    tier,
+                    sandbox,
+                    &review,
+                    "cli_run",
+                    cli("warehouse-cli", &["write", "t"]),
+                );
+                match tier {
+                    Tier::Review => assert_eq!(
+                        v.decision,
+                        Decision::Review(Boundary {
+                            cause: BoundaryCause::Rule,
+                            rule: Some("warehouse-cli write *".into())
+                        })
+                    ),
+                    Tier::Ask => assert_eq!(
+                        v.reason,
+                        Some(DecisionReason::TierAsk {
+                            cause: BoundaryCause::Rule,
+                            rule: Some("warehouse-cli write *".into())
+                        })
+                    ),
+                    Tier::Full => assert_eq!(v.decision, Decision::Allow),
+                }
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn matrix_invalid_policy_defers_to_the_fail_closed_executors_but_still_asks_for_policy_tools() {
+        let root = fixture_root("matrix-invalid");
+        let judge_invalid = |tool: &str, args: &serde_json::Value| {
+            let judge = Judge {
+                root: &root,
+                argv: (tool == "cli_run").then(|| crate::harness::tools::cli_argv(args)),
+                tier: Tier::Review,
+                sandbox: SandboxMode::Strict,
+                commands: &[],
+                policy_invalid: true,
+                escalate: false,
+                ask_user: false,
+            };
+            super::decide(tool, "", &judge)
+        };
+        // 执行处会以 policy_invalid 拒绝：判定层不叫审查模型、不问人。
+        for (tool, args) in [
+            ("vault_delete", serde_json::json!({"path": "a.md"})),
+            ("cli_run", cli("git", &["push"])),
+        ] {
+            assert_eq!(
+                judge_invalid(tool, &args).decision,
+                Decision::Allow,
+                "{tool}"
+            );
+        }
+        // 必问人的工具不因策略文件坏掉而降级。
+        assert_eq!(
+            judge_invalid("permissions_update", &serde_json::json!({})).decision,
+            Decision::Ask
+        );
+        assert_eq!(
+            judge_invalid("cron_task_create", &serde_json::json!({})).decision,
+            Decision::Ask
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn web_decision_uses_only_origin_deny_and_web_approval() {
+        use crate::harness::web::config::WebApproval;
+        let deny = vec!["web_fetch(https://example.com)".to_string()];
+        // origin deny 命中 ⇒ 拒绝（依据带规则原文），无论 approval。
+        for approval in [WebApproval::AllowAll, WebApproval::Ask] {
+            let v = decide_web(&deny, "web_fetch", "https://example.com", approval);
+            assert_eq!(v.decision, Decision::Deny);
+            assert_eq!(
+                v.reason,
+                Some(DecisionReason::DenyRule {
+                    rule: "web_fetch(https://example.com)".into()
+                })
+            );
+        }
+        // 未命中：allow_all 直接执行；ask 进批准闸，依据是 Web 策略（不是档位）。
+        assert_eq!(
+            decide_web(
+                &deny,
+                "web_fetch",
+                "https://other.test",
+                WebApproval::AllowAll
+            )
+            .decision,
+            Decision::Allow
+        );
+        let v = decide_web(&[], "web_search", "q", WebApproval::Ask);
+        assert_eq!(v.decision, Decision::Ask);
+        assert_eq!(
+            v.reason,
+            Some(DecisionReason::WebAccessPolicy {
+                approval: WebApproval::Ask
+            })
+        );
+    }
+
+    #[test]
+    fn decision_reason_serializes_with_snake_case_kind_tag() {
+        let cases = [
+            (
+                DecisionReason::DenyRule { rule: "r".into() },
+                serde_json::json!({"kind": "deny_rule", "rule": "r"}),
+            ),
+            (
+                DecisionReason::CommandForbidden { rule: "r".into() },
+                serde_json::json!({"kind": "command_forbidden", "rule": "r"}),
+            ),
+            (
+                DecisionReason::TierAsk {
+                    cause: BoundaryCause::Escalate,
+                    rule: None,
+                },
+                serde_json::json!({"kind": "tier_ask", "cause": "escalate"}),
+            ),
+            (
+                DecisionReason::ReviewUnavailable {
+                    cause: BoundaryCause::Unsegmentable,
+                    rule: Some("x".into()),
+                },
+                serde_json::json!({"kind": "review_unavailable", "cause": "unsegmentable", "rule": "x"}),
+            ),
+            (
+                DecisionReason::UserRequested,
+                serde_json::json!({"kind": "user_requested"}),
+            ),
+            (
+                DecisionReason::PolicyChange,
+                serde_json::json!({"kind": "policy_change"}),
+            ),
+            (
+                DecisionReason::CronChange,
+                serde_json::json!({"kind": "cron_change"}),
+            ),
+        ];
+        for (reason, expected) in cases {
+            assert_eq!(serde_json::to_value(&reason).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn judged_sandbox_is_stamped_over_whatever_the_model_sent() {
+        let root = fixture_root("stamp");
+        let mut args = cli("cp", &["a", "b"]);
+        // 模型自带「strict」的同名键：必须被判定读到的级别覆盖。
+        args[JUDGED_SANDBOX_FIELD] = serde_json::json!("strict");
+        let verdict = call(
+            &root,
+            Tier::Full,
+            SandboxMode::Permissive,
+            &[],
+            "cli_run",
+            args.clone(),
+        );
+        assert_eq!(verdict.judged_sandbox, Some(SandboxMode::Permissive));
+        stamp_judged_sandbox(&mut args, &verdict);
+        assert_eq!(args[JUDGED_SANDBOX_FIELD], "permissive");
+        // 非 cli_run 的判定不带级别，盖章只抹掉模型自带的键。
+        let verdict = call(
+            &root,
+            Tier::Full,
+            SandboxMode::Strict,
+            &[],
+            "vault_read",
+            serde_json::json!({"path": "a.md"}),
+        );
+        assert_eq!(verdict.judged_sandbox, None);
+        let mut other = serde_json::json!({"path": "a.md", JUDGED_SANDBOX_FIELD: "strict"});
+        stamp_judged_sandbox(&mut other, &verdict);
+        assert!(other.get(JUDGED_SANDBOX_FIELD).is_none());
+        std::fs::remove_dir_all(&root).ok();
     }
 }

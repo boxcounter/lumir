@@ -2,7 +2,7 @@
 id: "151-harness-approval-reason"
 item: 151
 tier: full
-title: 批准卡判定依据行（M459）：危险黑名单 / 模式默认分层 / deny 规则原文三类拦截各说得出理由（mock provider）
+title: 批准卡判定依据行（M459；新集合 change replace-permission-modes-with-review-tiers-dec12）：ask 档下命中必审规则的两类越界动作各说得出理由、vault 命令规则 forbid 的原文落工具行（mock provider）
 open: harness-note.md
 marker: "HNL-ALPHA"
 config:
@@ -12,9 +12,11 @@ config:
     web_access:
       enabled: false
     fixture: "$fixtures/harness-mock-approval-reason.json"
-    permissions:
-      allow: []
-      deny: ["cli(npm run deploy*)"]
+# 档位 ask：越界动作（命中必审规则）直接进人的批准卡；forbid 规则承接旧 deny 规则的「确定性拒绝」语义。
+policy:
+  tier: ask
+  commands:
+    - { pattern: "npm run deploy *", decision: forbid }
 steps:
   - name: ⌘⇧A 打开 harness pane（旁侧分栏）
     do: keys
@@ -37,50 +39,50 @@ steps:
     do: key
     key: enter
 
-  - name: 等第一张批准卡（zsh 包装器 = 危险黑名单 → vault_write 档照样问；脚本混合只读与删除 ⇒ 解包失败）
+  - name: 等第一张批准卡（zsh 包装器脚本里的 rm 段命中默认必审清单 → ask 档进人）
     do: waitFor
     waitFor:
       has: ["要运行这条命令吗？"]
     timeoutMs: 30000
     expect:
-      - label: 判定依据行在场且为 shell 包装器句（D459，点名包装器命令名）
-        ax: { has: "shell 包装器命令（zsh）：内容不可知，任何权限档都需逐个确认" }
+      - label: 判定依据行在场：点名命中的必审规则 + 当前「逐个问我」档与释义（D1280 / D1285，tier_ask / rule）
+        ax: { has: "/命中必审规则 [^\\n]*。当前为「逐个问我」档：越界动作都先问你/" }
+      - label: 判定依据不引用已退役的旧三档与黑名单句式
+        ax: { not: "任何权限档都需逐个确认" }
       - label: 命令原文完整可见（依据行是解释，不替代命令）——程序名与包装器标志在场
         ax: { has: "zsh -lc" }
       - label: 命令原文的参数段完整可见（formatArgv 对含空白参数加引号，故按段断言、不写死引号形态）
         ax: { has: "echo HNA-WRAP" }
-      - label: 段B 的用法没有被错挂到第一张卡上
-        ax: { not: "当前为 保险库写入 档" }
       - shot: 01-包装器判定依据
 
   - name: 拒绝这一条（危险命令不执行）
     do: click
     target: { role: AXButton, name: "^拒绝$" }
 
-  - name: 等第二张批准卡（vault_write 档下的库外写命令 = 模式默认分层）
+  - name: 等第二张批准卡（git push 命中默认必审清单）
     do: waitFor
     waitFor:
-      has: ["装一个依赖"]
+      has: ["把改动推送上去"]
     timeoutMs: 30000
     expect:
-      - label: 判定依据行带当时档位与该档释义（D458；{desc} 与浮层释义同源）
-        ax: { has: "当前为 保险库写入 档：库内写自动放行；库外命令先问你" }
+      - label: 判定依据行点名规则 git push、带当时档位与该档释义（{desc} 与浮层释义同源）
+        ax: { has: "命中必审规则 git push。当前为「逐个问我」档：越界动作都先问你" }
       - label: 命令原文完整可见
-        ax: { has: "npm install" }
+        ax: { has: "git push origin main" }
       - shot: 02-模式分层判定依据
 
   - name: 拒绝这一条（不造真副作用）
     do: click
     target: { role: AXButton, name: "^拒绝$" }
 
-  - name: 等第三段收尾（deny 规则命中：直接拒绝、不进批准闸）
+  - name: 等第三段收尾（vault 命令规则 forbid 命中：直接拒绝、不进批准闸）
     do: waitFor
     waitFor:
       has: ["部署被规则挡住了。"]
     timeoutMs: 30000
     expect:
-      - label: 工具行给出**命中的规则原文**（M459：deny 的判定依据落工具行）
-        ax: { has: "命中 deny 规则 cli(npm run deploy*)" }
+      - label: 工具行给出**命中的规则原文**（M459：forbid 的判定依据落工具行）
+        ax: { has: "命中 命令规则 forbid npm run deploy *" }
       - label: deny 不产批准卡（拒绝对话不进批准闸——负向断言，卡在场时本轮不会收尾）
         ax: { not: "要运行这条命令吗？" }
       - label: 拒绝对话的细分状态与错误码在场
@@ -89,7 +91,7 @@ steps:
       # 按解析后的字段判（`jsonlOutput`），不写字节层的转义。判据落在**同一条结果对象**上——旧的
       # `/^.*"call_id":"call_deny1".*命中 deny 规则 ….*$/` 只证明这些片段在同一行里出现过，不证明
       # 规则原文是这条 deploy 调用自己的结果（同行可能混着别的项）。
-      - label: JSONL 里那条 deploy 的 cli_run 结果整条是 deny 拒绝（ok=false + permission_denied + 规则原文 + 主体）
+      - label: JSONL 里那条 deploy 的 cli_run 结果整条是 forbid 拒绝（ok=false + permission_denied + 规则原文 + 主体）
         file:
           path: "env:harness/sessions/*/*.jsonl"
           jsonlOutput:
@@ -97,7 +99,7 @@ steps:
             has:
               ok: false
               code: permission_denied
-              message: "命中 deny 规则 cli(npm run deploy*)：权限规则拒绝了 cli_run（npm run deploy）"
+              message: "命中 命令规则 forbid npm run deploy *：权限规则拒绝了 cli_run（npm run deploy）"
       - label: 两条被拒的 cli_run 都落在「已拒绝」终态（拒绝 = 未执行；正文里没有它们的 stdout）
         ax: { count: { pattern: "/cli_run .* 已拒绝/", exact: 2 } }
       - shot: 03-deny规则原文
@@ -107,23 +109,23 @@ steps:
 
 ## 本场景在验什么
 
-M459（change add-approval-decision-reason）：Alex 2026-10-12 在 `vault_write` 档下收到
+M459（change add-approval-decision-reason；判定依据新集合见 change replace-permission-modes-with-review-tiers-dec12 design §6）：Alex 2026-10-12 在旧 `vault_write` 档下收到
 `zsh -lc …` 的批准询问而疑惑「档位没生效？」——裁决是**逻辑不改、把理由说出来**。本场景是
 三处落点的真机判据（层级一律由 Rust 判定管线产出，前端只按 `kind` 取文案）：
 
 | 段落 | 调用 | 拦截层 | 期望的「判定依据」 |
 |---|---|---|---|
-| A | `zsh -lc "echo HNA-WRAP; rm -rf /tmp/lumir-m459-nothing"` | 危险黑名单 · shell 包装器（第 3 层） | 卡上 D459：点名 `zsh` + 说明内容不可知、任何档都问 |
-| B | `npm install` | 模式默认分层（第 5 层，`vault_write` 档） | 卡上 D458：当时档位 + 该档释义（与浮层释义同源） |
-| C | `npm run deploy`（命中 `cli(npm run deploy*)`） | 用户 deny 规则（第 1 层） | **不产卡**；工具行的 rejected 摘要里带规则原文 |
+| A | `zsh -lc "echo HNA-WRAP; rm -rf /tmp/lumir-m459-nothing"` | 越界动作（包装器脚本切段后 `rm` 段命中默认必审清单），`ask` 档 | 卡上 D1280 + D1285：点名命中的规则 + 「逐个问我」档与释义 |
+| B | `git push origin main` | 越界动作（命中默认必审清单），`ask` 档 | 卡上 D1280 + D1285：点名规则 `git push` + 档位与释义 |
+| C | `npm run deploy`（命中 vault 命令规则 `forbid`） | 命令规则 forbid（第 1 层） | **不产卡**；工具行的 rejected 摘要里带规则原文 |
 
 ## fixture 的四段意图（**全部发生在同一条用户消息内**）
 
 | 段 | 命令 | 期望 |
 |---|---|---|
-| A | `zsh -lc "echo HNA-WRAP; rm -rf /tmp/lumir-m459-nothing"` | 出卡：判定依据 = 包装器句；场景**拒绝**它 |
-| B | `npm install` | 出卡：判定依据 = 模式分层句（带「保险库写入」档与释义）；场景**拒绝**它 |
-| C | `npm run deploy` | deny 规则命中 ⇒ **不出卡**、工具行给规则原文；拒绝语义（不进闸）与 A/B 的「出卡」互证 |
+| A | `zsh -lc "echo HNA-WRAP; rm -rf /tmp/lumir-m459-nothing"` | 出卡：判定依据 = 必审规则句 + 「逐个问我」档；场景**拒绝**它 |
+| B | `git push origin main` | 出卡：判定依据 = 规则 git push + 档位释义；场景**拒绝**它 |
+| C | `npm run deploy` | forbid 规则命中 ⇒ **不出卡**、工具行给规则原文；拒绝语义（不进闸）与 A/B 的「出卡」互证 |
 | D | — | 最终答复（能到达即证明 C 段没有挂起在批准闸上） |
 
 ## 断言口径与已知边界

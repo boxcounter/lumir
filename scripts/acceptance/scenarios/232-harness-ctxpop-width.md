@@ -60,7 +60,7 @@ steps:
 
   - name: hover 读数——气泡翻出
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/权限模式/" }, offsetX: 24 }
+    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
     expect:
       - label: 第一行读数句在场（M526 / M532 的 tokens 形态）
         ax: { has: "/上下文：已用\\s*118k\\s*\\/\\s*131k\\s*tokens（90%）/" }

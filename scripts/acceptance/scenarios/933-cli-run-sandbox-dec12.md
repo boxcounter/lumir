@@ -9,8 +9,8 @@ config:
   harness:
     provider: mock
     fixture: "$env/mock/cli-run-sandbox.json"
-    # full_access：证明沙箱不依赖审批档位——没有批准卡，限制照样生效（规格：任何档位都不能让命令无沙箱执行）。
-    permission_mode: full_access
+    # 审批档位不影响沙箱：下面这些命令都在沙箱内、不命中必审规则，任何档位都直接执行、没有批准卡，限制照样生效
+    # （规格：任何档位都不能让命令无沙箱执行）。旧的 permission_mode: full_access 随旧三档退役。
     web_access:
       enabled: false
 seed:
@@ -165,7 +165,7 @@ steps:
       has: ["SBX 第一轮完成"]
     timeoutMs: 60000
     expect:
-      - label: full_access 档位下全程没有批准卡（限制来自沙箱，不是审批）
+      - label: 全程没有批准卡（限制来自沙箱，不是审批档位）
         ax: { not: "/AXButton \\(采纳\\)/" }
       - label: 正对照——A 的公开笔记读得到（沙箱没有把一切都弄坏）
         file:
@@ -311,7 +311,7 @@ steps:
 
 1. 缺省级别（permissive）：A 的 deny 路径、未授权的 B、策略文件写入、deny 路径的祖先目录改名，经 `cli_run` 一律被
    沙箱拒绝（stderr 逐字是 `Operation not permitted`；文件不存在会是 `No such file or directory`，两者逐字可分）；
-   公开笔记读得到作正对照；全程 full_access 档、没有批准卡（命令都不是 shell 包装器——`sh -c` 在任何档位都要批准，会把场景变成点卡片）。
+   公开笔记读得到作正对照；全程没有批准卡（沙箱内不命中必审规则的命令直接执行）。
 2. 人手在 A 的策略文件里加 `grants`（B，read）：B 的非 deny 文件可读，B 自己的 deny 与 A 的 deny 仍被拒。
 3. 人手把 `sandbox` 设为 `off`：面板常驻「沙箱已关闭」、cli_run 工具行标「无沙箱」、命令读到了 deny 文件；
    改回后提示消失。
