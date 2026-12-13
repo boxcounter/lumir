@@ -9,7 +9,7 @@
 // 副作用保护；按字面显示后保护消失，故在状态层补这条防线（不动渲染，ADR 0012）。
 //
 // 手段：transaction filter。组合进行中（compositionstart 记下起点，到 compositionend 之后的同一任务为止），
-// 任何文档变更若删到组合起点之前，把删除收窄到起点之后；起点之前的源码原样保留。被 WebKit 从 DOM 里删掉、但 state
+// CM 的组合期 DOM 回读事务（`input.type.compose`）若删到组合起点之前，把删除收窄到起点之后；显式编辑命令不受约束；起点之前的源码原样保留。被 WebKit 从 DOM 里删掉、但 state
 // 保留下来的那段文字由 CM 的回读脏标记重绘回 DOM（chromium 探针实测 state 与 DOM 一致，见
 // tests/visual/scenes/composition-prefix-guard.spec.ts）。只收窄**纯删除**；带插入的变更不改写（不猜意图）。
 
@@ -103,7 +103,10 @@ export function compositionPrefixGuard(anchor: CompositionAnchor = createComposi
     EditorState.transactionFilter.of((tr) => {
       if (anchor.start === null) return tr;
       const start = Math.min(anchor.start, tr.startState.doc.length);
-      const spec = clampCompositionPrefix(tr, start);
+      // 只约束 CM 的组合期 DOM 回读（`input.type.compose`，含 compositionend 之后 50ms 内的那次 flush，见
+      // @codemirror/view 的 applyDOMChange）。显式编辑命令（Backspace / 行合并等，`delete.*`）照常执行——
+      // compositionend 之后同一同步拍内的 deleteBackward 合法地删到组合起点之前（editor-transition-matrix 的 settling 格）。
+      const spec = tr.isUserEvent("input.type.compose") ? clampCompositionPrefix(tr, start) : null;
       const changes = spec ? tr.startState.changes(spec.changes ?? []) : tr.changes;
       anchor.start = changes.mapPos(start, -1);
       return spec ?? tr;

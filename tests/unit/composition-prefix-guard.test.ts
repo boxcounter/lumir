@@ -89,6 +89,14 @@ test("组合删除本身照常生效：marked text 逐字删、未删空时组�
   assert.equal(state.doc.toString(), "- a\n  1. 苹果");
 });
 
+test("显式编辑命令不受约束：组合起点仍在（compositionend 之后同一拍）时 delete.backward 照常越过起点", () => {
+  const anchor = createCompositionAnchor();
+  let state = EditorState.create({ doc: "alpha beta\ngamma", extensions: [...MD, compositionPrefixGuard(anchor)], selection: EditorSelection.cursor(11) });
+  anchor.start = 11;
+  state = state.update({ changes: { from: 10, to: 11 }, selection: { anchor: 10 }, userEvent: "delete.backward" }).state;
+  assert.equal(state.doc.toString(), "alpha betagamma", "行合并的 Backspace 不被收窄（editor-transition-matrix settling 格）");
+});
+
 test("组合之外不约束：组合结束后普通删除照常越过任意位置", () => {
   const anchor = createCompositionAnchor();
   let state = EditorState.create({ doc: "- a\n  1. ", extensions: [...MD, compositionPrefixGuard(anchor)], selection: EditorSelection.cursor(9) });
@@ -101,7 +109,7 @@ test("组合期起点之前的带插入变更不改写（不猜意图），起�
   const anchor = createCompositionAnchor();
   let state = EditorState.create({ doc: "ab cd", extensions: [...MD, compositionPrefixGuard(anchor)], selection: EditorSelection.cursor(5) });
   anchor.start = 5;
-  state = state.update({ changes: { from: 0, to: 2, insert: "XYZ" } }).state;
+  state = state.update({ changes: { from: 0, to: 2, insert: "XYZ" }, userEvent: "input.type.compose" }).state;
   assert.equal(state.doc.toString(), "XYZ cd", "带插入的变更原样通过");
   assert.equal(anchor.start, 6, "组合起点随前方变更映射");
   state = state.update({ changes: { from: 4, to: 6 }, userEvent: "input.type.compose" }).state;
