@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：378
+- 场景：379
 - 验收项（不同 item 编号）：317
-- 分档：core 39 / full 322 / bundle 5 / evidence 12（full 批 = 全部 378 个，含其余各档）
+- 分档：core 39 / full 323 / bundle 5 / evidence 12（full 批 = 全部 379 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -169,7 +169,7 @@
 | 148 | `148-harness-image-mention` | composer 图片编号与 @ 引用：卡片编号 = 投递标签同源 + 留存文本面无标签 + 恢复后编号一致 + 移除位序重编 | full |
 | 150 | `150-harness-composer-line-start-and-caret-geometry` | composer 卡片后空行：⌃B 落前一行行末 + ⌃A 回行首（M457） | full |
 | 151 | `151-harness-approval-reason` | 批准卡判定依据行（M459）：危险黑名单 / 模式默认分层 / deny 规则原文三类拦截各说得出理由（mock provider） | full |
-| 152 | `152-harness-transcript-link-and-time`<br>`152b-harness-bracket-link-dec12`<br>`152t-harness-link-tab` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数<br>harness 面板：方括号文本按正文可见、里面的裸 URL 是只含 URL 的锚；标签是 URL 的标准链接取 `(` 之后的目标<br>harness 外链 Tab 可达：合成回复里的外链可被 Tab 聚焦、Enter 弹链接菜单、Esc 归还焦点到该链接 | full<br>full<br>full |
+| 152 | `152-harness-transcript-link-and-time`<br>`152b-harness-bracket-link-dec12`<br>`152c-harness-bare-url-cjk-dec13`<br>`152t-harness-link-tab` | harness transcript：裸 URL 在段落与表格里上屏为链接、恢复重放的消息带时间读数<br>harness 面板：方括号文本按正文可见、里面的裸 URL 是只含 URL 的锚；标签是 URL 的标准链接取 `(` 之后的目标<br>harness 面板：裸 URL 止于首个 CJK / 全角字符之前，紧随的中文是正文，非 CJK 路径与百分号编码留在锚里<br>harness 外链 Tab 可达：合成回复里的外链可被 Tab 聚焦、Enter 弹链接菜单、Esc 归还焦点到该链接 | full<br>full<br>full<br>full |
 | 153 | `153-ordered-list-auto-mode` | 列表自动模式（M461）——进入列表编辑、Enter 续行 / 空项退出、裸 marker 第一次 Backspace 删除 | full |
 | 154 | `154-harness-composer-prev-line-end` | composer 末段空行行首 ⌃B 落上一行行末（M465，HC4 第 1 条） | full |
 | 155 | `155-harness-ctxpop-tokens` | Harness 气泡读数：上下文已用/上限 tokens（k/m 单位）+ 会话命中率（只百分比）；本回合 / 写入行不渲染；空会话无假读数 | full |

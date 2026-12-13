@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "段落 见 https://example.invalid/abc152c中文说明 尾152c。\n\n非 CJK 路径 https://example.invalid/café152c中文 与百分号编码 https://example.invalid/%E4%B8%AD152c中文 收尾。\n\n方括号 [甲 https://example.invalid/brk152c中文 乙] 收尾。\n\n| 列 |\n|---|\n| 格内 https://example.invalid/cell152c中文 |\n\n对照 <https://example.invalid/ang152c中文> 与 [文字](https://example.invalid/std152c中文) 不收窄。"
+    }
+  ]
+}
