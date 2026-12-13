@@ -31,7 +31,7 @@ wire 留存 / 最小恢复口径；change `harness-composer-image-paste` 与 `ha
 
 系统 SHALL 提供对话面板，位于**旁侧 pane**（pane 容器的内容件，见 `pane-layout` 的「harness pane」；不再位于骨架右栏 dock 列——dock 列随 `move-harness-to-pane-chat-frame` 移除），可经 `harness.toggle` 命令（⌘⇧A）与标题栏 toggle 钮唤起与收起。面板 SHALL 支持多轮对话并以流式增量呈现模型输出；模型输出 SHALL 按 Markdown 渲染（GFM 基本面含代码块高亮），一切模型输出 MUST 经转义后注入（零 HTML 直插）。全部可见文案 SHALL 走文案表（zh/en 双档），样式 SHALL 只消费 token 层取值。流式渲染与网络处理 MUST NOT 进入编辑器 keypress-to-paint 路径（ADR 0002 §6）。
 
-模型输出里的链接 SHALL 上屏为可点锚元素：`[文字](url)` 按显示文本呈现、`<url>` 自动链接按 URL 呈现，**裸 URL**（GFM 直接产 `URL` 节点的三种形态：`https://…`、无 scheme 的 `www.…`、邮箱字面量）SHALL 以 URL 原文为上屏文本渲染为同一形态的锚——**MUST NOT 整段跳过**（跳过 = URL 在面板里隐身；表格 cell 里的裸 URL 同样在列）。锚的 `href` 只作展示与 `title`，浏览器默认导航 SHALL 一律被拦下；激活手势 SHALL 按 `activatable-elements` 的「主动作与手势表」：普通点击与焦点所在时的 `Enter` 弹出链接菜单（只读面，无「编辑链接」项），`⌘`-点击与焦点所在时的 `⌘⏎` 直接交给既有的外链打开命令，`⌃`-点击显式让开；菜单的打开项同样交给该命令（scheme 白名单在 Rust 侧判定，前端 MUST NOT 自行判定能不能开）。锚 SHALL 显式可聚焦（`tabIndex = 0`）；`[文字](url)` 的 URL 部分 MUST NOT 作为可见文本二次上屏。代码块与行内代码里的 URL SHALL 保持代码原文（不产锚）。
+模型输出里的链接 SHALL 上屏为可点锚元素：`[文字](url)` 按显示文本呈现、`<url>` 自动链接按 URL 呈现，**裸 URL**（GFM 直接产 `URL` 节点的三种形态：`https://…`、无 scheme 的 `www.…`、邮箱字面量）SHALL 以该 URL（裸 URL 的取值边界见「harness 面板里裸 URL 的文本边界」：止于首个 CJK / 全角字符之前，边界之后是锚后的正文）为上屏文本渲染为同一形态的锚——**MUST NOT 整段跳过**（跳过 = URL 在面板里隐身；表格 cell 里的裸 URL 同样在列）。锚的 `href` 只作展示与 `title`，浏览器默认导航 SHALL 一律被拦下；激活手势 SHALL 按 `activatable-elements` 的「主动作与手势表」：普通点击与焦点所在时的 `Enter` 弹出链接菜单（只读面，无「编辑链接」项），`⌘`-点击与焦点所在时的 `⌘⏎` 直接交给既有的外链打开命令，`⌃`-点击显式让开；菜单的打开项同样交给该命令（scheme 白名单在 Rust 侧判定，前端 MUST NOT 自行判定能不能开）。锚 SHALL 显式可聚焦（`tabIndex = 0`）；`[文字](url)` 的 URL 部分 MUST NOT 作为可见文本二次上屏。代码块与行内代码里的 URL SHALL 保持代码原文（不产锚）。
 
 composer（输入区）与控制行 SHALL 收进同一个圆角卡片容器（内容底色 + 边框 + focus-within 强调框）；控制行位于容器底部，自左向右为模型 chip、ctx 读数、弹性间隔、发送钮。发送钮 SHALL 为图标钮（↑ / ■ 两态 glyph），配色 SHALL 按原型中性实心取值（浅色深灰近黑 + 白 glyph、深色浅灰 + 深 glyph、eink 纯黑，经组件级变量落账，不改全局 accent 一族）；处理中（busy）态 SHALL 显示脉冲环（box-shadow 呼吸动画，环色为与按钮同族的中性 tint；eink 下环不可见、状态由 glyph 承担；prefers-reduced-motion 下不脉冲）。其可读名称与悬停提示 SHALL 沿用文案表两态文案（发送 / 停止），行为口径（Enter 发送、处理中点击停止、stopping 幂等）不变。
 
@@ -55,7 +55,7 @@ composer（输入区）与控制行 SHALL 收进同一个圆角卡片容器（�
 #### Scenario: 裸 URL 上屏为链接
 
 - **WHEN** 模型输出的正文（含表格 cell 内）出现裸 URL（`https://…`、`www.…`、邮箱字面量）
-- **THEN** 该 URL 以原文为上屏文本渲染为可点锚元素（与 `[文字](url)` 同一个样式与同一个打开入口），MUST NOT 在面板里缺席；普通点击弹出链接菜单、菜单首行为该 URL 原文，执行打开项（或直接 `⌘`-点击）把 URL 原文交给外链打开命令（能不能开由后端 scheme 白名单判定），导航被拦下
+- **THEN** 该 URL（取值边界见「harness 面板里裸 URL 的文本边界」）以其文字为上屏文本渲染为可点锚元素（与 `[文字](url)` 同一个样式与同一个打开入口），MUST NOT 在面板里缺席；普通点击弹出链接菜单、菜单首行为该 URL，执行打开项（或直接 `⌘`-点击）把该 URL 交给外链打开命令（能不能开由后端 scheme 白名单判定），导航被拦下
 
 #### Scenario: 标准链接的 URL 不二次上屏
 
@@ -6650,8 +6650,8 @@ transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误
 输入分布：任意内容 S × 上述后缀 × 任意外层强调链 × 所在块（段落、列表项、引用、标题、表格 cell）。lezer 是否把 S 里的裸 URL 挂成该 `Link` 的 `URL` 子节点，不影响本条。
 
 方括号文本 SHALL 按正文渲染：两个方括号与后缀 SHALL 以原文可见，MUST NOT 被隐藏，MUST NOT 渲染成锚（含 `href` 为空的锚）。S SHALL 按它不在方括号里时同样的规则渲染：S 里的裸 URL（`https://…`、`www.…`、邮箱字面量）
-与角括号自动链接 SHALL 按「对话面板」requirement 的既有口径渲染成一个**只含 URL 的锚**（锚的可见文本与 `href` 都是该 URL 原文，不含方括号与 S 的其余文字），S 的其余字符与强调样式不受影响；
-路径候选 SHALL 与正文同口径。本条不新增面板语义：裸 URL 的文本边界、`href` 白名单交后端判定均照旧。
+与角括号自动链接 SHALL 按「对话面板」requirement 的既有口径渲染成一个**只含 URL 的锚**（锚的可见文本与 `href` 都是该 URL，不含方括号与 S 的其余文字；裸 URL 的取值边界见「harness 面板里裸 URL 的文本边界」），S 的其余字符与强调样式不受影响；
+路径候选 SHALL 与正文同口径。本条不新增面板语义：裸 URL 的文本边界按「harness 面板里裸 URL 的文本边界」requirement 判定（方括号文本里的裸 URL 与正文同一条边界），`href` 白名单交后端判定照旧。
 
 标准链接 `[S](target)`（含 `[S](<target>)`、`[S]( target )`、空标签 `[](target)`、带 title 的写法）的 `href` SHALL 取 `(` 之后的目标；锚的可见文本 SHALL 是 `[` 与 `]` 之间的全部内容，
 其中的 URL、角括号自动链接与强调内的 URL 按文本落地（MUST NOT 从可见文本里丢失，MUST NOT 在锚内再嵌一个锚）；`(target)` 部分 MUST NOT 作为可见文本二次上屏。
@@ -7065,3 +7065,55 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 
 - **WHEN** 模型调用 `permissions_update` 进入批准闸
 - **THEN** 批准卡的判定依据行写明「修改权限策略在任何权限档位下都需要你确认」（`policy_change`，不是档位释义）；卡上只有「采纳」「拒绝」两枚按钮，没有任何次级动作；事件与快照两条通道的载荷都不带 `remember` / `persist_rule`
+
+### Requirement: harness 面板里裸 URL 的文本边界
+
+面板的 Markdown 渲染里，**裸 URL**（GFM 直接产出 `URL` 节点的三种字面形态：`https://…`、无 scheme 的 `www.…`、邮箱字面量；位置不限：段落、列表项、引用、标题、表格 cell、强调内、方括号文本 `[S]` / `![S]` / 引用点之内）的**锚**——可见文本与 `href`——SHALL 止于该 `URL` 节点原文里**首个 CJK / 全角字符之前**。CJK 字符（Han / 平假名 / 片假名 / 谚文）与全角字符（CJK 符号与标点 `U+3000–303F`、全角兼容形式 `U+FF00–FFEF`、竖排兼容标点 `U+FE30–FE6F`）MUST NOT 进入锚的文本、`href` 与 `title`；该字符与同一 `URL` 节点里它之后的全部字符是**紧随的正文**，SHALL 紧接在锚之后按正文渲染：原文可见，不另成锚（含其中的 ASCII 路径字符与另一个 `https://…`），路径候选与正文同口径。GFM 的路径段 `[^\s<]*` 会把紧跟的 CJK / 全角字符吞进 `URL` 节点，这条边界是对该词法的收窄，不是对 URL 合法字符集的重新定义。
+
+**判据与编辑器是同一份实现**：「裸 URL 到哪结束」的唯一判据是 `src/preview/links.ts` 的 `urlNodeTarget`（编辑器的 `literalLinkOfNode` 同样经它取目标，见 `editor-live-preview`「标准 Markdown 链接的形态分类与 live preview 渲染」的「裸 URL 的文本边界」段），面板 MUST NOT 另写一套 CJK / 全角字符类或「显式 / 裸」判别（REVIEW.md「同一语义两处真源」条）。对编辑器入选为字面链接的裸 URL（带白名单 scheme 的 `http` / `https` / `mailto` 形态），面板锚的 `href` 与文本 SHALL 等于编辑器 `literalLinkOfNode` 的目标。编辑器不入选、面板照旧出锚的三种位置是**有意的例外**，它们的边界仍取自同一个 `urlNodeTarget`：`www.…` 与邮箱字面量（编辑器要求白名单 scheme；面板既有口径是它们也上屏为锚）、`[[https://…]]` wikilink 区间内（编辑器的 wikilink 层排除；面板没有 wikilink 语义）、标准链接显示文本内的 URL（编辑器归标准链接；面板整段按文本落地、不成锚）。
+
+边界之内不截断：非 CJK 的 Unicode 路径字符（café、naïve、西里尔、希腊字母等）、ASCII 路径与查询字符（`_ - . ~ / ? = & # %`，只要不是下面「尾随标点」规则剔除的收窄后末尾字符）、**百分号编码**（`%E4%B8%AD`，ASCII）SHALL 完整留在锚里，百分号编码 MUST NOT 被解码或重新编码——本条不是「裸 URL 仅支持 ASCII」。收窄处的**尾随标点**：锚 SHALL 再按 GFM 扩展自动链接的规则剔除收窄后前缀末尾的 `? ! . , : * _ ~`、不配对的 `)`、形如实体引用的 `&…;`（循环剔除，直到末字符不再命中），被剔除的字符与其后的 CJK 同为紧随的正文。`@lezer/markdown` 只在 `URL` 节点**末尾**做这一步；节点被 CJK 延长后，紧贴 CJK 之前的标点（`abc.中文`、`abc)中文`）不在末尾，所以收窄时 SHALL 补做同一步，使「后面是中文」与「后面没有中文」两种写法得到同一个锚（`https://example.invalid/abc.中文` 的锚是 `https://example.invalid/abc`，`.中文` 是正文）。配对的括号（`https://example.invalid/a(b)中文` 的锚含 `(b)`）与其它 ASCII 字符（`- = / # %41`）MUST NOT 被剔除。该规则只在**真的发生收窄时**补做，且 MUST NOT 另造——它与 lezer 自身的规则是同一套，由 `urlNodeTarget` 单点实现，编辑器与面板共用。
+
+**收窄只作用于裸 URL**：角括号自动链接 `<https://…/中文>`（`Autolink`）、标准链接 `[S](target)` 的目标、标准链接的显示文本（整段原样落地，不成锚）、标准图片 `![alt](target)` 的转义原文、行内代码与围栏代码里的 URL 保持现状——这些位置的 URL 有显式定界或本就不是裸 URL，中文可以是 URL 的一部分，MUST NOT 被截。引用定义行 `[ref]: https://…/中文` 面板照旧整段不上屏。
+
+输入分布：URL 形态（带路径 / 仅主机 / 带端口 / 带查询与片段 / `www.` / 邮箱）× 紧随字符类别（无 / Han / 平假名 / 片假名 / 谚文 / 全角标点 / 全角字母数字 / 非 CJK Unicode / ASCII 标点后接 CJK（含会被剔除的 `? ! . , : * _ ~`、不配对与配对的括号、实体引用，与不会被剔除的 `- = / # %41`）/ 百分号编码，及 CJK 之后再接 ASCII 路径字符或另一个 URL）× 所在块（段落、列表项、引用、标题、表格 cell）× 外层强调（无 / 粗体 / 删除线 / 斜体，含紧贴强调闭合定界符）× 方括号文本（`[S]` / `[S][r]` / `![S]`）。渲染 MUST NOT 改写消息原文，MUST NOT 引入 `innerHTML` 一类的非转义注入路径（既有的零 HTML 直插纪律不变）。
+
+#### Scenario: 裸 URL 后紧跟中文，中文是锚后的正文
+
+- **WHEN** 模型输出 `见 https://example.invalid/abc中文说明 尾`（段落、列表项、引用、标题、表格 cell 与粗体 / 删除线 / 斜体内各一份）
+- **THEN** 只有 `https://example.invalid/abc` 是锚，锚的文本与 `href` 都是它；`中文说明` 紧接在锚之后作为正文可见，不在锚内、不在 `title` 里
+
+#### Scenario: 各类紧随字符都在首个 CJK / 全角字符处截止
+
+- **WHEN** `https://example.invalid/abc` 之后紧跟假名 `かな`、谚文 `한국어`、全角逗号 `，`、全角句号 `。`、全角字母 `ＡＢＣ`、全角数字 `１２３`，或 `中文说明abc/def.html`、`中文https://example.invalid/other`
+- **THEN** 每一种的锚都止于 `abc`；其后的全部字符（含 `abc/def.html` 与另一个 URL 的文字）是正文，不另成锚；仅主机或邮箱形态之后再出现的独立 `https://…` 是语法树里另一个裸 URL，照常成锚
+
+#### Scenario: 非 CJK Unicode 与百分号编码留在锚里
+
+- **WHEN** 模型输出 `https://example.invalid/café中文`、`https://example.invalid/путь中文`、`https://example.invalid/%E4%B8%AD中文`
+- **THEN** 锚分别是 `https://example.invalid/café`、`https://example.invalid/путь`、`https://example.invalid/%E4%B8%AD`（百分号编码保持原样，不解码）；`中文` 是锚后的正文
+
+#### Scenario: 紧贴中文之前的尾随标点不进入锚
+
+- **WHEN** 模型输出 `见 https://example.invalid/abc.中文`、`https://example.invalid/abc)中文`、`https://example.invalid/a(b)中文`、`https://example.invalid/abc?!中文`
+- **THEN** 锚分别是 `https://example.invalid/abc`、`https://example.invalid/abc`、`https://example.invalid/a(b)`、`https://example.invalid/abc`；被剔除的标点（`.`、`)`、`?!`）与中文一样紧接在锚之后作为正文；同样的后缀后面没有中文时（`https://example.invalid/abc. 后`）锚与上面相同
+
+#### Scenario: 方括号文本与强调里的裸 URL 同一条边界
+
+- **WHEN** 模型输出 `[甲 https://example.invalid/abc中文 乙]`、`![https://example.invalid/abc中文]` 与 `**https://example.invalid/abc中文**`
+- **THEN** 方括号与 `!` 仍按「方括号文本不构成链接」原文可见；三处的锚都止于 `abc`，`中文` 在锚后作为正文，仍处在原来的方括号 / 粗体里
+
+#### Scenario: 收窄不作用于显式语法
+
+- **WHEN** 模型输出 `<https://example.invalid/abc中文>`、`[文字](https://example.invalid/abc中文)`、`[甲 https://example.invalid/abc中文 乙](https://example.invalid/target)`、`![alt](https://example.invalid/abc中文)` 与行内代码里的 `https://example.invalid/abc中文`
+- **THEN** 角括号自动链接的文本与 `href` 是完整的 `https://example.invalid/abc中文`；标准链接的 `href` 是完整目标，第二条的显示文本 `甲 https://example.invalid/abc中文 乙` 整段落地且不嵌套成锚；标准图片按转义原文展示、不产锚；行内代码保持代码原文
+
+#### Scenario: 收窄之后的尾部按正文渲染
+
+- **WHEN** 文件索引里有 `src/a.md`，模型输出里有 `见 https://example.invalid/abc中文src/a.md 后`
+- **THEN** 锚止于 `abc`；`中文` 与其后的 `src/a.md` 按与「同一段文字不接在 URL 后面」时相同的规则渲染（`src/a.md` 与正文里一样成为路径链接）
+
+#### Scenario: 与编辑器同判据
+
+- **WHEN** 同一文本 `前 https://example.invalid/abc中文 后` 分别在编辑器与对话面板里渲染
+- **THEN** 编辑器链接层给出的目标与面板锚的 `href` 是同一个字符串 `https://example.invalid/abc`
