@@ -1,0 +1,37 @@
+# Tasks: fix-panel-bare-url-cjk-dec13
+
+证据目录（git 外）：`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/fix-panel-bare-url-cjk-dec13/`（`probes/` 修复前后的面板渲染探针、`reverse-red/` 反向必红日志、其余见各项）。
+
+## 1. 合同
+
+- [x] 1.1 根因复核：探针 `probes/probe.mts`（修复前 `probes/probe-before-fix.txt`）实测面板对 `见 https://example.invalid/abc中文说明` 渲染出 `<a href="…/abc中文说明">…/abc中文说明</a>`；粗体 / 斜体 / 删除线内、表格 cell、方括号文本、`www.`、百分号编码、café 后接中文同形。机理 = GFM 路径段 `[^\s<]*` 吞入（与编辑器同源）。
+- [x] 1.2 复用判断：边界判据原是 `src/preview/links.ts` 的模块私有函数；抽成导出的 `urlNodeTarget(url, raw)`（含「显式 `Autolink` / `LinkReference` 不裁」判别），`literalLinkOfNode` 与面板 `appendLiteralUrl` 共用。理由与依赖方向见 proposal「根因复核」。
+- [x] 1.3 核对面板其它链接化逻辑：`createLinkEl` 三个调用点（裸 URL / 角括号 / 标准链接）与路径候选。结论：**路径候选没有同类吞字问题**（只扫正文文本段、可点范围取索引命中的一段、CJK 只在两端剥离；中文连接两条路径是其模块头注释已登记的已知边界）；角括号与标准链接按合同不收窄。详见 proposal「根因复核」。
+- [x] 1.4 合同：ADDED「harness 面板里裸 URL 的文本边界」（输入分布 URL 形态 × 紧随字符类别 × 块 × 强调 × 方括号文本）；MODIFIED「harness 面板里的方括号文本不构成链接」两处措辞（整块复制现行正文）。`openspec validate --strict` 与 `openspec-archive-check.mjs` 门禁模式见 3.1。
+
+## 2. 实现与测试
+
+- [x] 2.1 `src/preview/links.ts`：导出 `urlNodeTarget`，`literalLinkOfNode` 改经它取目标（等价重构）。
+- [x] 2.2 `src/harness-panel.ts`：`appendLiteralUrl` 经 `urlNodeTarget` 取锚的目标与文本，边界之后的尾部交 `appendText`（路径候选与正文同口径）；锚内部（标准链接显示文本）照旧整段落地；`ctx` 经 `renderBracketText` / `URL` 分支透传。
+- [x] 2.3 回扫既有面板链接相关期望（只读核对，无需改）：`tests/unit/harness-bracket-link.test.ts`、`harness-transcript-render.test.ts`、`harness-path-link.test.ts`、`literal-link.test.ts` 修复后全绿（128 / 128）；全仓 `rg` 「裸 URL / www 紧跟 CJK / 全角」在 `tests/`、`scripts/acceptance/`、`src/` 里只命中编辑器侧的 `url-cjk-boundary-nov21.spec.ts`、`literal-link.test.ts`、`paste-url.test.ts`、场景 269 与 `render-link/links.md`——**没有任何面板侧的既有期望含此形态**；面板视觉 / 场景（`m460-harness-transcript-link-and-time`、`m634-harness-block-fullscreen`、`activatable-*`、`fix-activatable-deviations-dec12`、场景 152 / 152b / 152t）的输入只有 ASCII 裸 URL、`[文字](url)`、路径，DOM 与修复前逐节点相同。
+- [x] 2.4 属性测试 `tests/unit/harness-bare-url-cjk.test.ts`（12 条）：模型法（控制文档占位符 + 按构造给出的期望，不引用被测渲染器）——URL 形态 31 种（4 种带路径主干 × 8 种非 CJK 延续 + 仅主机 / www / 邮箱）× 紧随字符 13 类 × 强调 4 × 块 5 = 9 080 用例；紧贴强调闭合 6 285 用例；方括号文本（`[甲 X 乙]` / `[X]` / `[X][r]` / `![甲 X 乙]`）× 块 × 形态 × 紧随字符；角括号 / 标准链接目标与显示文本 / 标准图片与代码不收窄；尾部路径候选与正文同口径；绝对判据（锚不含任何 CJK / 全角，且 café 等非 CJK 确在锚里）；生成器自检（带路径形态的 CJK 确被 GFM 吞进同一 URL 节点）；与编辑器 `literalLinkOfNode` 同判据对照（含 ASCII 标点紧贴 CJK 的边缘形态）；单一真源守卫（面板源码引入 `urlNodeTarget`、不自带 CJK 判据）。
+- [x] 2.5 反向必红（读数；日志在 `reverse-red/`；每次变异后 `git checkout -- <文件>` 恢复并核对 `git status` 干净；单测层读源码即跑，不经 build，无陈旧产物风险）：
+  - M1 面板还原到修复前（`git show e50ae3a8:src/harness-panel.ts` 直写）→ 新测试 `pass 5 / fail 7`：主分布 `共 7920 条违例 / 9060 个用例`、紧贴闭合 `5940 / 6270`、尾部路径候选 `363 / 385`，另绝对判据、方括号文本、编辑器同判据对照、单一真源守卫红。（首次变异用的是被截断的 `git show` 输出，文件加载失败、不是有效红，弃用重做；日志 `M1-panel-prefix.log` 为废读数、`M1-panel-prefix-r2.log` 为有效读数。）
+  - M2 `urlNodeTarget` 恒返回原文（两侧同时退化）→ 新测试 `共 7920 / 9060`、`5940 / 6270`、`363 / 385`，编辑器 `literal-link.test.ts` 的 CJK 用例同红（`fail 8`）；编辑器同判据对照在 M2 下**不红**（两侧一致地错），这一条只拦分叉——M1 才是它的反向必红。
+  - M3 `CJK_BOUNDARY` 改成「任意非 ASCII」（过度收窄）→ `共 4160 / 9060`、`2880 / 6270`、`176 / 385`，绝对判据红（café 等不再留在锚里）、编辑器 Unicode 路径用例红（`fail 6`）。
+  - M4 面板丢掉尾部（锚后文字不落地）→ `363 / 385`、`5940 / 6270`、`7920 / 9060`，方括号文本用例红（`fail 4`）。
+  - M5 `Autolink` 分支也收窄 → 仅「角括号不收窄」一条红（`共 825 / 1980`）。M6 标准链接目标也收窄 → 仅「标准链接」一条红（`825 / 3960`）。（两条变异首版用的字符类含 `U+3000–303F`，同时触发单一真源守卫，读数被污染；改用 Han + 少量全角后重做，日志 `-r2`。）
+  - M7 面板内自带一份等价的 CJK 判据（行为与编辑器逐字相同）→ **只有单一真源守卫红**（`pass 30 / fail 1`），行为用例全绿——证明守卫对「悄悄复制第二份真源」有区分度。
+  - M8 方括号文本里的 URL 不走收窄 → 方括号文本一条红（`共 9060 / 9060`），其余绿。
+  - M9 标准图片分支改为产锚 → 仅图片 / 代码一条红。M10 无路径形态用例的期望改为把后继 URL 当正文 → 仅该条红。M11 生成器自检期望改为「GFM 不吞 CJK」→ 仅自检一条红。
+  - 恢复后 `pass 12 / fail 0`（`reverse-red/final-green.log`）。
+  - 测试自身缺陷登记（不计产品 FAIL）：模型首版把「仅主机 / 邮箱 + 中文 + 另一个 URL」当成同一节点（实际是两个 `URL` 节点，第二个照常成锚），改为按形态区分并另写一条用例；路径候选对照首版把 `中文https://…` 当对照正文（正文里它本身会成锚），改为排除该类。
+- [ ] 2.6 真机验收场景 `152c-harness-bare-url-cjk-dec13` + mock fixture `harness-mock-bare-url-cjk.json`（合成内容）；`coverage.mjs --write` 重生成 `COVERAGE.md`；`run.mjs --check` 静态校验 `CHECK PASS`；真机读数见 3.4。
+
+## 3. 验证与门禁
+
+- [ ] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 与 `node scripts/openspec-archive-check.mjs` 门禁模式
+- [ ] 3.2 `scripts/gate.sh quick`：`GATE RESULT` 原文 + 退出码
+- [ ] 3.3 视觉档：`src/preview/links.ts` 在 `src/preview/**` 的触发面内（虽然改动是等价重构，视觉输出不应变），按 AGENTS.md 本地跑 `scripts/gate.sh visual`（按 `/tmp/lumir-visual-gate.queue` 排队）；`src/style.css`、`tests/visual/scenes/**`、基线零改动
+- [ ] 3.4 真机场景 152c：修复后 PASS 与修复前判红
+- [ ] 3.5 节点 2 记录按 `proposal.md` 五态表填写
