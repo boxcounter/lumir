@@ -16,6 +16,10 @@
 
 整条移除，由本 change 新增的「必审命令规则」承接：全局 `[harness].permissions` 与「以后都允许」入口退役，命令规则改存各 vault 的权限策略文件，经 `permissions_update` 由人确认后写入；存量规则不迁移。
 
+### Requirement: 批准闸呈现与决策后收敛
+
+整条移除，由本 change 新增的「批准闸呈现与决策后收敛（审批档位口径）」整条承接（正文逐字保留、已按新语义改写）：原 requirement 的 scenario 名与新正文相互矛盾——「可持久化的卡显示两枚次级动作」（正文是 MUST NOT 显示）、「危险黑名单进闸时的判定依据」「模式默认分层进闸时的判定依据」（引用已退役的三档与黑名单层）、「full_access 下 Web Ask 依据独立于权限模式」——而 MODIFIED 不能改 scenario 名，故改用 REMOVED + ADDED；承接条里这四条改为与正文一致的新名，并删去与「越界卡没有次级动作」重复的「危险卡不显示次级动作」。
+
 ## ADDED Requirements
 
 ### Requirement: 权限判定流程
@@ -113,9 +117,7 @@
 - **WHEN** cron 定时运行中发起一条越界动作，审查模型超时
 - **THEN** 该调用按拒绝回送模型，运行继续，不产生 `approval_required` 中止
 
-## MODIFIED Requirements
-
-### Requirement: 批准闸呈现与决策后收敛
+### Requirement: 批准闸呈现与决策后收敛（审批档位口径）
 
 批准闸的 diff 预览中，以 `+` / `-` 起首的增删行底色 MUST 覆盖该行文本的完整宽度，与卡片可视宽度
 无关：行文本超出可视宽度（容器出现横向滚动）时，底色 MUST 随文本延伸至整行末尾，MUST NOT 在可视
@@ -183,19 +185,19 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 - **WHEN** 一个带 `purpose` 的 `cli_run` 写命令进入批准闸
 - **THEN** 批准卡命令上方显眼位置显示 purpose 用途句，命令原文完整可见；purpose 不参与判定（判定结果与同命令不带 purpose 时一致）
 
-#### Scenario: 危险黑名单进闸时的判定依据
+#### Scenario: 无法切段的包装器脚本进闸时的判定依据
 
 - **WHEN** `ask` 档下模型调用 shell 包装器命令（脚本不可解包，整条按必审规则处理）
 - **THEN** 批准卡的判定依据行说明这是命中必审规则的越界动作、当前档位为「逐个问我」因而需人确认；
   MUST NOT 引用已退役的三档模式名或「危险黑名单」层
 
-#### Scenario: 模式默认分层进闸时的判定依据
+#### Scenario: 命中必审规则进闸时的判定依据（逐个问我档）
 
 - **WHEN** `ask` 档下模型调用 `cli_run` 执行 `git push origin main`（命中默认必审清单）进入批准闸
 - **THEN** 判定依据行带出当时档位「逐个问我」与该档释义（越界动作都先问你），使档位与「为何进闸」
   在卡上自洽可读；MUST NOT 显示已退役的 `read_only` / `vault_write` / `full_access` 档名或档义
 
-#### Scenario: full_access 下 Web Ask 依据独立于权限模式
+#### Scenario: 完全放开档下 Web Ask 依据独立于审批档位
 
 - **WHEN** 档位为 `full` 且 `harness.web_access.approval=ask`，模型调用 Web 工具
 - **THEN** 判定依据为 `WebAccessPolicy`（`approval=ask`），明确网页访问策略是 Ask，不出现 `tier_ask`
@@ -206,17 +208,11 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 - **WHEN** Alex 对带判定依据行的批准项点击采纳或拒绝
 - **THEN** 终态记录里不出现判定依据行（与待决副句、决策按钮、次级动作按钮一同退场），界面零残留
 
-#### Scenario: 可持久化的卡显示两枚次级动作
+#### Scenario: 越界卡没有次级动作（任意档，含旧版载荷）
 
 - **WHEN** 任意档下 `cli_run` 的越界动作（如 `review` 档下命中必审规则的 `tvly search`）进入批准闸
 - **THEN** 卡上 MUST NOT 出现「采纳且本会话不再问」与「以后都允许」两枚次级动作（ADR 0011 退役项）；
   旧版后端载荷里带这两枚字段时前端同样 MUST NOT 渲染；只保留采纳 / 拒绝
-
-#### Scenario: 危险卡不显示次级动作
-
-- **WHEN** 任意档下命中必审规则或带 `escalate` 的越界调用进入批准闸
-- **THEN** 卡上 MUST NOT 出现「采纳且本会话不再问」与「以后都允许」两枚按钮（MUST NOT 以置灰形态出现）；
-  只保留采纳 / 拒绝
 
 #### Scenario: 可选 Ask 的 Fetch 预览与终态折叠
 
@@ -241,6 +237,8 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 
 - **WHEN** 模型调用 `permissions_update` 进入批准闸
 - **THEN** 批准卡的判定依据行写明「修改权限策略在任何权限档位下都需要你确认」（`policy_change`，不是档位释义）；卡上只有「采纳」「拒绝」两枚按钮，没有任何次级动作；事件与快照两条通道的载荷都不带 `remember` / `persist_rule`
+
+## MODIFIED Requirements
 
 ### Requirement: 配置节 [harness]
 

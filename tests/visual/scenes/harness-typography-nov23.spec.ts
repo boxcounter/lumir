@@ -102,6 +102,9 @@ async function stubHarness(page: Page, state: unknown): Promise<void> {
     const internals = w.__TAURI_INTERNALS__;
     const origInvoke = internals.invoke;
     w.__harnessEventHandlerIds = [];
+    // 档位 chip 与夹具里的 tier_ask 判定依据同口径：夹具的批准卡写「当前为『逐个问我』档」，chip 也必须是「问我」，
+    // 基线里才不会留下自相矛盾的状态（review-c-ui-r1 P3；桩的缺省是 review）。
+    w.__harnessPolicy.tier = "ask";
     internals.invoke = async (cmd: string, args: any) => {
       if (cmd === "harness_send" || cmd === "harness_abort") return null;
       if (cmd === "harness_state") return JSON.stringify(snapshot);

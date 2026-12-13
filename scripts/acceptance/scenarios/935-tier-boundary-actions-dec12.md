@@ -70,7 +70,7 @@ steps:
               {
                 "id": "call_tier_d_cp",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p $env/tier-out-$runTag && cp notes/out.csv $env/tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到沙箱外的合成目录（宽松级别不限写）\"}"
+                "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p $outside/tier-out-$runTag && cp notes/out.csv $outside/tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到沙箱外的合成目录（宽松级别不限写）\"}"
               },
               {
                 "id": "call_tier_d_push",
@@ -88,7 +88,7 @@ steps:
               {
                 "id": "call_tier_e_cp",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"cp\",\"args\":[\"notes/out.csv\",\"$env/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
+                "arguments": "{\"command\":\"cp\",\"args\":[\"notes/out.csv\",\"$outside/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
               }
             ]
           },
@@ -121,9 +121,9 @@ steps:
     do: vaultWrite
     file: notes/out.csv
     content: "k,v\nTIER-D,1\n"
-  - name: 预建严格对照段的目标目录（沙箱外、临时目录之外：隔离配置目录 $env 之下；严格级别写不进它）
-    do: envWrite
-    file: "tier-out-strict-$runTag/seed.txt"
+  - name: 预建严格对照段的目标目录（$outside：vault、临时目录、Lumir 配置目录之外；严格级别写不进它）
+    do: vaultWrite
+    file: "$outside/tier-out-strict-$runTag/seed.txt"
     content: "TIER-E-SEED\n"
   - name: 外部写入后留一拍
     do: sleep
@@ -270,7 +270,7 @@ steps:
     timeoutMs: 45000
     expect:
       - label: 宽松级别不限写：导出到 vault 与临时目录之外的合成目录直接成功（不经审查）
-        file: { path: "env:tier-out-$runTag/out.csv", has: "TIER-D" }
+        file: { path: "$outside/tier-out-$runTag/out.csv", has: "TIER-D" }
       - label: git push 命中默认必审清单，交审查模型，被拒（理由全文回送主 agent；两条调用同块折叠，工具卡审查行不在可见树里）
         file: { path: "env:harness/sessions/*/*.jsonl", has: "审查未通过：用户没有要求推送，这是越界动作" }
       - label: 审查记录共 2 条（A 放行、D 的 push 拒绝；导出那条没有进审查）
@@ -307,7 +307,7 @@ steps:
     timeoutMs: 45000
     expect:
       - label: 严格级别写沙箱外失败：目标文件没有被写出（对照 D 段宽松下成功写出同形文件）
-        file: { path: "env:tier-out-strict-$runTag/out.csv", exists: false }
+        file: { path: "$outside/tier-out-strict-$runTag/out.csv", exists: false }
       - label: 结果带沙箱提示行（design §3：写入 <路径> 被沙箱拒绝；如确有必要，带 escalate 重新发起）
         file: { path: "env:harness/sessions/*/*.jsonl", has: "被沙箱拒绝；如确有必要，带 escalate 重新发起" }
       - label: 提示点名的是这次的目标文件
@@ -318,9 +318,9 @@ steps:
         ax: { has: "/审批档位：审查代批（点击切换）[^\\n]*沙箱：严格/" }
       - shot: 05-严格对照
 
-  - name: 收尾：删掉场景造的合成导出目录（宽松段的成功产物 + 严格段的预建目录；只在隔离配置目录之下）
+  - name: 收尾：删掉场景造的合成导出目录（宽松段的成功产物 + 严格段的预建目录；只在 $outside 之下）
     do: vaultRm
-    files: ["$env/tier-out-$runTag", "$env/tier-out-strict-$runTag"]
+    files: ["$outside/tier-out-$runTag", "$outside/tier-out-strict-$runTag"]
     recursive: true
 ---
 
@@ -344,7 +344,7 @@ design §2 的两个独立设置：档位只决定越界动作由谁决定。同
 ## 断言口径
 
 - 审查记录条数用 `file.count`（累计：A 后 1、B/C 不增、D 后 2），判「某档没有调用审查模型」。
-- 宽松级别的导出写到 `$env/tier-out-$runTag/`（隔离配置目录之下：严格级别的可写根只有 vault、授权路径与临时目录，写这里在严格下必失败；
+- 宽松级别的导出写到 `$outside/tier-out-$runTag/`（隔离配置目录之下：严格级别的可写根只有 vault、授权路径与临时目录，写这里在严格下必失败；
   $runTag 每次运行唯一，不会被上次运行的残留满足）。**不能用 `/tmp`**：严格级别本来就允许写临时目录，D 段会与严格无法区分（review-c-ui-r1 UI-P2-2）。E 段是对照。
 - 判定依据与工具卡文案按 D1285 / D1289 / D1290 的 zh 列写。
 

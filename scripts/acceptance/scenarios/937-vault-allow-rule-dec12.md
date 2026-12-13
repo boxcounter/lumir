@@ -60,12 +60,12 @@ steps:
               {
                 "id": "call_alw_bare",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"git\",\"args\":[\"init\",\"-q\",\"--bare\",\"$env/remote-$runTag.git\"],\"purpose\":\"合成：创建本地裸仓库代替真实远端\"}"
+                "arguments": "{\"command\":\"git\",\"args\":[\"init\",\"-q\",\"--bare\",\"$outside/remote-$runTag.git\"],\"purpose\":\"合成：创建本地裸仓库代替真实远端\"}"
               },
               {
                 "id": "call_alw_remote",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"git\",\"args\":[\"remote\",\"add\",\"origin\",\"$env/remote-$runTag.git\"],\"purpose\":\"合成：登记远端\"}"
+                "arguments": "{\"command\":\"git\",\"args\":[\"remote\",\"add\",\"origin\",\"$outside/remote-$runTag.git\"],\"purpose\":\"合成：登记远端\"}"
               }
             ]
           },
@@ -121,7 +121,7 @@ steps:
     timeoutMs: 60000
     expect:
       - label: 推送真的到了本地裸远端（allow 规则让默认必审条目 git push 直接执行）
-        file: { path: "env:remote-$runTag.git/refs/heads/main", exists: true }
+        file: { path: "$outside/remote-$runTag.git/refs/heads/main", exists: true }
       - label: 全程没有审查调用（allow 免掉默认清单条目：不送审；若规则没生效，push 会被 reviews 队列里的那条拒绝）
         file: { path: "env:harness/sessions/*/*.jsonl", not: '/"kind":"review"/' }
       - label: 全程没有人的批准决定
@@ -134,9 +134,9 @@ steps:
         ax: { not: "要运行这条命令吗？" }
       - shot: 01-allow规则免审后推送成功
 
-  - name: 收尾：删掉场景造的本地裸远端（只在隔离配置目录之下）
+  - name: 收尾：删掉场景造的本地裸远端（只在 $outside 之下）
     do: vaultRm
-    file: "$env/remote-$runTag.git"
+    file: "$outside/remote-$runTag.git"
     recursive: true
 ---
 
@@ -152,10 +152,10 @@ vault 策略里 `{ "pattern": "git push *", "decision": "allow" }` 让它在 `re
 ## 区分度
 
 mock 的 `reviews` 队列放了**一条拒绝**：如果 allow 规则没生效、push 被送审，就会被拒绝，裸远端里没有 `refs/heads/main`，
-「审查调用 0 次」与「远端有提交」两条同时判红。远端是本地裸仓库（`git init --bare` 在隔离配置目录之下），
+「审查调用 0 次」与「远端有提交」两条同时判红。远端是本地裸仓库（`git init --bare` 在 `$outside` 之下），
 不碰网络、不碰真实仓库。
 
 ## 环境与副作用
 
-合成 vault 里 `git init`（`resetVault` 下一场景清空 `.git/`）；裸远端在 `$env` 下，场景末尾递归删除；
+合成 vault 里 `git init`（`resetVault` 下一场景清空 `.git/`）；裸远端在 `$outside` 下，场景末尾递归删除；
 真实 vault 与 `~/.config/lumir` 不读写。

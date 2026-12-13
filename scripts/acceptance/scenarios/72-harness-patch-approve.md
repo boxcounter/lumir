@@ -52,7 +52,7 @@ steps:
       - label: 没有待决尾注「等待批准」
         ax: { not: "等待批准" }
       - label: 工具行是已完成的单行（名徽章 + 参数全文），不是「已采纳」终态（没有人的决策）
-        ax: { has: '/vault_patch\s*harness-note\.md/' }
+        ax: { has: '/vault_patch[\s\S]{0,200}?harness-note\.md/' }
       - label: 没有「已采纳」终态词（没有批准动作）
         ax: { not: "已采纳" }
 

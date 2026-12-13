@@ -32,12 +32,12 @@
         {
           "id": "call_alw_bare",
           "name": "cli_run",
-          "arguments": "{\"command\":\"git\",\"args\":[\"init\",\"-q\",\"--bare\",\"$env/remote-$runTag.git\"],\"purpose\":\"合成：创建本地裸仓库代替真实远端\"}"
+          "arguments": "{\"command\":\"git\",\"args\":[\"init\",\"-q\",\"--bare\",\"$outside/remote-$runTag.git\"],\"purpose\":\"合成：创建本地裸仓库代替真实远端\"}"
         },
         {
           "id": "call_alw_remote",
           "name": "cli_run",
-          "arguments": "{\"command\":\"git\",\"args\":[\"remote\",\"add\",\"origin\",\"$env/remote-$runTag.git\"],\"purpose\":\"合成：登记远端\"}"
+          "arguments": "{\"command\":\"git\",\"args\":[\"remote\",\"add\",\"origin\",\"$outside/remote-$runTag.git\"],\"purpose\":\"合成：登记远端\"}"
         }
       ]
     },

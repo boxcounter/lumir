@@ -134,7 +134,7 @@
 
 ## 附：第 0 步补齐时的代裁记录（编排方，2026-12-12，Alex 授权自主推进期间）
 
-- 失效前提的 9 个 scenario 保留原名、按新语义重写正文（MODIFIED 不允许改 scenario 名）；独立 reviewer 须逐个核对名与正文是否仍相符，不相符的改为 REMOVED + ADDED 承接条。
+- 失效前提的 9 个 scenario 保留原名、按新语义重写正文（MODIFIED 不允许改 scenario 名）；独立 reviewer 须逐个核对名与正文是否仍相符，不相符的改为 REMOVED + ADDED 承接条。（review-c-ui-r1 核对结果：「批准闸呈现与决策后收敛」里四条 scenario 名与正文相反，已改为 REMOVED 旧 requirement + ADDED「批准闸呈现与决策后收敛（审批档位口径）」承接，四条改名并删去一条重复；`openspec validate --all --strict` 与 `scripts/openspec-archive-check.mjs` 均通过。）
 - 「危险」分类保留为「静态不可证明只读」，只用于避免误重定向，不承担放行语义。
 - shell 包装器里的 vault 内写不做重定向，与现行口径一致；严格级别下由沙箱兜住写边界。
 - `[harness].review` 悬空 provider / model 的回落沿用 `session_naming` 的口径。

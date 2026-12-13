@@ -1992,6 +1992,10 @@ async function appMetaTokens() {
     // 在 launchApp 里先被读一遍，运行期才写的模板会让干净 env 直接 INVALID），再由
     // `do: mockFill` 就地替换占位；仓库里的 fixture 原文不被改写（场景可重复跑）。
     $env: path.join(envHome(), "lumir"),
+    // 「vault、临时目录、Lumir 配置目录之外」的合成目录（change replace-permission-modes-with-review-tiers-dec12）：
+    // `<envHome>/../outside`。严格沙箱的可写根只有 vault / write 授权 / 临时目录，**Lumir 配置目录（$env）任何级别都不可写**，
+    // 所以「宽松级别不限写」「严格级别写沙箱外被拒」这类判据的目标路径必须落在这里，不能用 /tmp（严格本就可写）也不能用 $env。
+    $outside: path.join(path.dirname(envHome()), "outside"),
     // 本次运行唯一的记号（M752）：cron 任务的 `id` 就是系统通知标题，跨运行必须不同——
     // 否则上一次运行留在通知中心里的同标题通知会让「新鲜度基线」失效（见 [`runTag`]）。
     $runTag: runTag(),
@@ -6186,11 +6190,11 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       for (const f of files) {
         const target = path.isAbsolute(f) ? f : path.join(vaultDir(), f);
         if (step.recursive === true) {
-          // 递归删除只放行隔离配置目录（$env = <envHome>/lumir）之下的**子路径**：场景自己造的合成目录（如 935 的沙箱外导出目标）
+          // 递归删除只放行隔离配置目录（$env = <envHome>/lumir）与合成目录（$outside）之下的**子路径**：场景自己造的合成目录（如 935 的沙箱外导出目标）
           // 测完要清掉，但套件 MUST NOT 给任意绝对路径递归删除的能力。
-          const envRoot = path.join(envHome(), "lumir") + path.sep;
-          if (!path.resolve(target).startsWith(envRoot)) {
-            throw new StepError(`vaultRm recursive 只允许 ${envRoot} 之下的路径（实际 ${target}）`);
+          const roots = [path.join(envHome(), "lumir"), path.join(path.dirname(envHome()), "outside")].map((r) => r + path.sep);
+          if (!roots.some((root) => path.resolve(target).startsWith(root))) {
+            throw new StepError(`vaultRm recursive 只允许 ${roots.join(" 或 ")} 之下的路径（实际 ${target}）`);
           }
           await rm(target, { recursive: true, force: false });
         } else {
@@ -6278,7 +6282,18 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       );
     }
     case "vaultWrite": {
-      const file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      // 绝对路径只放行 `$outside`（`<envHome>/../outside`，vault 之外的合成目录）之下：造「沙箱外」的预置目录用；
+      // 其余绝对路径一律拒绝（套件 MUST NOT 获得任意绝对路径写入的能力）。
+      let file;
+      if (path.isAbsolute(step.file)) {
+        const outsideRoot = path.join(path.dirname(envHome()), "outside") + path.sep;
+        if (!path.resolve(step.file).startsWith(outsideRoot)) {
+          throw new StepError(`vaultWrite 的绝对路径只允许 ${outsideRoot} 之下（实际 ${step.file}）`);
+        }
+        file = step.file;
+      } else {
+        file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      }
       await mkdirp(path.dirname(file)); // 嵌套路径（M221 场景 36 起）：目录行的 chevron 对齐需要真目录
       await writeFile(file, step.content ?? "");
       return file;
