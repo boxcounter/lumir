@@ -12,7 +12,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
-import type { Extension } from "@codemirror/state";
+import type { Extension, TransactionSpec } from "@codemirror/state";
 import { history, undo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
@@ -35,7 +35,7 @@ function replay(doc: string, marked: string, swallow: number, split: boolean, gu
   const start = doc.length;
   anchor.start = start; // compositionstart
   anchor.generation += 1;
-  const apply = (spec: Parameters<EditorState["update"]>[0]) => { state = state.update(spec).state; };
+  const apply = (spec: TransactionSpec) => { state = state.update(spec).state; };
   apply({ changes: { from: start, insert: marked }, selection: { anchor: start + marked.length }, userEvent: "input.type.compose.start" });
   // 逐字删 marked text（每次一条回读事务）。
   for (let n = marked.length; n > 1; n -= 1) {
