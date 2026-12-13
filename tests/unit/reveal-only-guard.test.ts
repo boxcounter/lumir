@@ -17,7 +17,10 @@
 //   G2 结构与光标无关：同一行在全部选区下的 info 相同；随选区变化的只有 S1（活动无空格真空项）与
 //      setext 候选的源码隔离。
 //   G3 按键同判：listContentStartAt / listHiddenRangeAt 只在 G1 允许的区间命中，非结构行上恒不命中。
-//   I1 同判：行尾 Enter 的结果与「marker 换成同长字母」的对照结果相同，当且仅当该行不是项首行。
+//   F1-D（F1 对照的区分度）：真列表项首行上行尾 Enter 的结果与字母对照**必不同**，非结构行上必相同——证明「换成同长
+//      字母」确实能区分「按列表分派」与「按普通文字」，F1 不是在两个恒等的输入上空转。沿革：撤销裸 marker 编辑态前这条
+//      叫 I1「渲染与命令同判」（命令按裸行分派 ⟺ 编辑态按裸候选渲染）；撤销后不存在裸行分派，原语义随之消失，它实际
+//      检验的就是 F1 对照的区分度，故改名（评审 r1 P3-5）。
 //   F1 形态无关：非结构行上 Enter / Backspace 的事务（changes + 选区）与字母对照逐项相同；唯一例外是
 //      lists.md 已知边界 8（上游续行的缩进启发式）：两侧只差新行插入的行首前缀（空白，引用内含 >）。
 
@@ -318,7 +321,7 @@ function sameOutcome(real: Outcome, other: Outcome, relax: boolean): boolean {
   return real.changes === other.changes && real.head === other.head && real.handled === other.handled;
 }
 
-test("I1：行尾 Enter 与字母对照相同，当且仅当该行不是项首行", () => {
+test("F1-D（F1 对照的区分度）：真列表项首行与字母对照必不同，非结构行必相同（行尾 Enter）", () => {
   const failures: string[] = [];
   for (const row of ROWS) {
     if (row.model.kind !== "item-first" && row.model.kind !== "non-structural") continue;

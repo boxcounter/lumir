@@ -24,8 +24,8 @@
 
 ## 3. 测试与反向必红
 
-- [x] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 F1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
-  - 落地 `tests/unit/reveal-only-guard.test.ts`（取代 `bare-marker-block.test.ts` 与起草期复现单测）：分布 3,468 行（其中非结构行 962） × 每个光标位；G1–G3 / I1 / F1 + 定向终态 / 撤销 / 真列表不变 / `>\t` / 多行段落。全量单测 `pass 2821 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/unit-all-r1.log`）。
+- [x] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留（评审 r1 P3-5 后改名 F1-D「F1 对照的区分度」：撤销后不存在裸行分派，它实际检验的是字母对照能区分列表分派）；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 F1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
+  - 落地 `tests/unit/reveal-only-guard.test.ts`（取代 `bare-marker-block.test.ts` 与起草期复现单测）：分布 3,468 行（其中非结构行 962） × 每个光标位；G1–G3 / F1-D（原 I1） / F1 + 定向终态 / 撤销 / 真列表不变 / `>\t` / 多行段落。全量单测 `pass 2821 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/unit-all-r1.log`）。
 - [x] 3.2 守门 chromium 层（design §5.2）：新 `tests/visual/scenes/reveal-only-guard.spec.ts`，全部构造 × 每个光标位置，断言一 / 二；独立模型用 `@lezer/markdown` + GFM 在测试进程里解析。
   - 落地 `tests/visual/scenes/reveal-only-guard.spec.ts`（38 个文档 × 每个光标位，读法自检：隐藏字符 / marker / 加粗 / 结构行类累计量均 > 0）：chromium PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/visual-guard-green-r1.log`）。
 - [x] 3.3 转换时刻：chromium CDP 真引擎组合用例（`para\n1. `、`- a\n  1. `、`para\n+ ` 上组合 `s` → 删空 → 提交「是」），断言组合期 marker 数 0、提交后 1、删回空项后 0，一次撤销复原；普通键入首字的同拍转换另判一次。
@@ -33,7 +33,7 @@
 - [x] 3.4 改写钉住旧行为的断言（design §6 清单）：`bare-marker-block`、`list-marker-separator-dec05`、`ordered-list-auto-mode`、`list-content-start`、`list-lazy-continuation`、`list-marker-width`、`editing-oracle-model` / `editing-oracle`（单测）；`list-semantics-dec05`、`lists`（M461 用例）、`editing-oracle`（裸 marker Backspace、IME 裸 marker 格）、`markdown-editing-stability`（裸 marker 行盒格）、`quote-list-geometry`（容器内裸候选格）（视觉）。每处写明对应的新条款；覆盖面只改期望、不删形态。
   - 受影响 6 个 spec 两引擎复跑：`350 passed / 5 failed / 9 skipped`（r2：editing-oracle IME 作用面新格 fixture 错——`+ s` 会变成真列表，改 `2. `；stability 反向删除序列与 marker 期望按 S3 / S2 改；webkit 大文档 settle 62ms > 60ms 一次，复跑绿，归环境负载）→ 修后 `267 passed / 9 skipped`（r4，editing-oracle + stability）。前两类归**测试 oracle 缺陷**（期望按旧语义 / fixture 选错），不计产品 FAIL。
 - [x] 3.5 反向必红：恢复裸 marker 编辑态（渲染分支 + 两个命令）⇒ 3.1 的 G1 / G2 / G3 / F1 与 3.2 的断言一 / 二各自变红；「未闭合 `**` 也加粗」变异 ⇒ 3.2 断言一红；视觉变异走 `scripts/visual/mutation-check.sh`。红 / 绿两次读数进证据目录。
-  - 单元 R1（恢复 `9354b71b` 的 lists.ts + enter-indent.ts，测试链补回裸行 Backspace）：G1–G3 6243 处、I1 878 处、F1 2886 处、期望终态 / 撤销步 / `>\t` 三条均红；恢复后 `pass 9 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-R1-unit-*.log`）。chromium V1（恢复旧 lists.ts，`scripts/visual/mutation-check.sh` 主包哈希 DyvzPGMy → BGJbPjzi → DyvzPGMy）：守门 158 处违例（隐藏树外字符 / 非列表 marker / 签名随光标变）；V2（未闭合 `**` 行加 font-weight 700）：15 处「加粗但不在 StrongEmphasis」；恢复后绿（`visual-reverse-red-V1*.log`、`V2-detail.log`）。
+  - 单元 R1（恢复 `9354b71b` 的 lists.ts + enter-indent.ts，测试链补回裸行 Backspace）：G1–G3 6243 处、F1-D（当时名 I1）878 处、F1 2886 处、期望终态 / 撤销步 / `>\t` 三条均红；恢复后 `pass 9 / fail 0`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/reverse-red-R1-unit-*.log`）。chromium V1（恢复旧 lists.ts，`scripts/visual/mutation-check.sh` 主包哈希 DyvzPGMy → BGJbPjzi → DyvzPGMy）：守门 158 处违例（隐藏树外字符 / 非列表 marker / 签名随光标变）；V2（未闭合 `**` 行加 font-weight 700）：15 处「加粗但不在 StrongEmphasis」；恢复后绿（`visual-reverse-red-V1*.log`、`V2-detail.log`）。
 
 ## 4. 真机验收
 

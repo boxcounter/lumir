@@ -75,6 +75,10 @@
 - 不拦截或改写 WebKit 原生 `insertOrderedList` 的既有处理（2026-10-15 change 的 What Changes 第 4 条，不是预演，保留）。
 - 不改写源文件（ADR 0003 §3），不改视口增量构建（ADR 0002 §6）。
 
+## 后续项（归档后，评审 r1 P3-2 登记）
+
+- living spec「Enter 换行与自动缩进」里的「裸 marker 行空项 Enter 退出（M461，Obsidian 惯例）」「裸 marker 行有内容 Enter 续行（M461）」与「光标与焦点切换时的行盒稳定」里的「裸 marker 切换 widget 不推动后续行」三个场景，归档后标题与正文相反（正文已是新合同）。原因是 OpenSpec 1.12 的 MODIFIED 不许删除或改名场景（评审实测：改名即报 `omits scenario(s) the current spec still has`）。归档后另开一个小 change，用 REMOVED + ADDED 整条换名；在那之前 `docs/specs/lists.md` S3 有一句指针说明这三个是历史名。
+
 ## Impact
 
 - 影响的 specs：`editor-live-preview`（REMOVED「裸 marker 行的 Backspace 删除」「有序空 marker 与裸 marker 行的列表编辑态（分隔空白门控）」；ADDED「Markdown 结构的显示与按键共用语法树判定」「真列表无空格空项的活动呈现」；MODIFIED「Enter 换行与自动缩进」「列表内容起点输入的跨层一致性」「光标与焦点切换时的行盒稳定」「嵌套列表悬挂缩进的内容列递推」「Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）」「列表项段落行的行首空白可见与列映射几何」）；专项合同 `docs/specs/lists.md`、`docs/specs/editor-caret.md`、`docs/specs/replace-widget-contracts.md`。

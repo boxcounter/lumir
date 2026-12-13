@@ -31,7 +31,12 @@ export function createCompositionAnchor(): CompositionAnchor {
   return { start: null, generation: 0, ending: false };
 }
 
-/** 纯判定：把 `tr` 中删到 `start` 之前的纯删除收窄到 `start` 之后；不需要改写时返回 null。 */
+/** 纯判定：把 `tr` 中删到 `start` 之前的纯删除收窄到 `start` 之后；不需要改写时返回 null。
+ *
+ *  **前提**：被改写的是 CM 的 DOM 回读事务（`@codemirror/view` 的 applyDOMChange），它今天只携带 changes、主选区、
+ *  `userEvent` 与 `scrollIntoView`。改写后的 spec 只复制 changes、主选区、effects、`scrollIntoView` 与 `userEvent`——
+ *  其余 annotation 与次选区会被丢掉。若以后有别的 transactionFilter 先给 compose 回读事务加 annotation（filter 按注册
+ *  逆序执行，后注册的先跑），或 CM 的回读开始携带多选区，必须在这里一并复制，否则会被静默丢掉。 */
 export function clampCompositionPrefix(tr: Transaction, start: number): TransactionSpec | null {
   if (!tr.docChanged) return null;
   let touches = false;
