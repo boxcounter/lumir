@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, resolveVaultActionPath, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
@@ -4937,3 +4937,116 @@ test("window.moved 静态校验：moved:true 必带 control、control 与 target
   });
   assert.ok(movedFalse.some((p) => p.includes("只在 moved=true 时有效")), `moved:false 带 control 必须判红：${JSON.stringify(movedFalse)}`);
 });
+
+// finding-727：vault 类动作（vaultWrite / vaultAppend / vaultSparse / vaultRm）此前允许
+// 「相对路径 ../../x 写穿合成 vault」与「绝对路径删任意文件」。下面的用例把闸门的两面都钉住：
+// 允许面（合法相对 / 绝对路径）必须 PASS，逃逸面（.. / 链外绝对路径 / 符号链接）必须 FAIL
+// **且不产生副作用**——只看错误文案不看盘面会漏掉「先写后判」这类假红绿。
+test("vault 路径闸门：相对限本 vault、绝对限套件自有根，.. / 符号链接 / 根目录一律拒绝（finding-727）", () => {
+  const root = tmpRoot("vault-path-fence");
+  useTmpEnv(root);
+  const vault = process.env.LUMIR_ACCEPTANCE_VAULT;
+  const second = secondVaultDir();
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(path.join(vault, "sub"), { recursive: true });
+  fs.mkdirSync(second, { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+  const victim = path.join(outside, "victim.md");
+  fs.writeFileSync(victim, "outside\n");
+  fs.symlinkSync(outside, path.join(vault, "escape-dir"), "dir");
+  fs.symlinkSync(path.join(outside, "dangling-target.md"), path.join(vault, "escape-dangling"));
+
+  const realVault = fs.realpathSync(vault);
+  const realSecond = fs.realpathSync(second);
+  const realRoot = fs.realpathSync(root);
+
+  // 允许面：相对路径落在本步 vault（缺省验收 vault / vault: second），返回规范化绝对路径。
+  assert.ok(resolveVaultActionPath("sub/a.md").startsWith(realVault + path.sep));
+  assert.ok(resolveVaultActionPath("beta.md", { vault: "second" }).startsWith(realSecond + path.sep));
+  // 允许面：绝对路径落在两个合成 vault（场景 263 的 `$vault-b/beta.md` 即此形态）。
+  assert.ok(resolveVaultActionPath(path.join(second, "beta.md")).startsWith(realSecond + path.sep));
+  // 允许面：绝对路径落在套件自有根（本次运行的 env 目录 / 证据目录）。
+  assert.equal(resolveVaultActionPath(path.join(root, "env", "suite.md")), path.join(realRoot, "env", "suite.md"));
+  assert.equal(resolveVaultActionPath(path.join(root, "results", "suite.md")), path.join(realRoot, "results", "suite.md"));
+
+  // 拒绝面：.. 逃逸 / 链外绝对路径 / 根目录本身 / 符号链接（含悬空链接）/ 空路径。
+  assert.throws(() => resolveVaultActionPath("../outside/escaped.md"), /必须落在/);
+  assert.throws(() => resolveVaultActionPath(victim), /只允许套件自有根/);
+  assert.throws(() => resolveVaultActionPath("."), /根目录本身/);
+  assert.throws(() => resolveVaultActionPath(vault), /根目录本身/);
+  assert.throws(() => resolveVaultActionPath(second), /根目录本身/);
+  assert.throws(() => resolveVaultActionPath("escape-dir/x.md"), /必须落在/);
+  assert.throws(() => resolveVaultActionPath("escape-dangling"), /必须落在/);
+  assert.throws(() => resolveVaultActionPath(""), /非空/);
+  assert.throws(() => resolveVaultActionPath(undefined), /非空/);
+});
+
+test("vault 动作运行期闸门：逃逸动作判红且不产生副作用；递归与非递归共用闸门（finding-727）", async () => {
+  const root = tmpRoot("vault-path-fence-run");
+  useTmpEnv(root);
+  const vault = process.env.LUMIR_ACCEPTANCE_VAULT;
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(path.join(vault, "sub"), { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+  const victim = path.join(outside, "victim.md");
+  fs.writeFileSync(victim, "outside\n");
+  fs.symlinkSync(outside, path.join(vault, "escape-dir"), "dir");
+
+  // ① 相对 .. 逃逸写：动作 FAIL，且 vault 外的目标文件**没有被创建**（只判错误文案会漏「先写后判」）。
+  const up = await drive(root, {
+    steps: [{ name: ".. 逃逸写", do: "vaultWrite", file: "../outside/escaped.md", content: "x\n" }],
+  });
+  assert.equal(up.status, "FAIL");
+  assert.match(up.records.at(-1)?.detail ?? "", /必须落在/);
+  assert.equal(fs.existsSync(path.join(outside, "escaped.md")), false, "逃逸写入不得落地");
+
+  // ② 绝对路径删链外文件：动作 FAIL，victim 仍在。
+  const rm = await drive(root, { steps: [{ name: "删链外文件", do: "vaultRm", file: victim }] });
+  assert.equal(rm.status, "FAIL");
+  assert.match(rm.records.at(-1)?.detail ?? "", /只允许套件自有根/);
+  assert.ok(fs.existsSync(victim), "链外文件不得被删");
+
+  // ③ 符号链接目录写：动作 FAIL，链接指向的目录里没有新文件。
+  const viaLink = await drive(root, {
+    steps: [{ name: "链接逃逸写", do: "vaultWrite", file: "escape-dir/through-link.md", content: "x\n" }],
+  });
+  assert.equal(viaLink.status, "FAIL");
+  assert.equal(fs.existsSync(path.join(outside, "through-link.md")), false, "链接逃逸写入不得落地");
+
+  // ④ 允许面：相对写 + 绝对删同一文件（同一路径的两种合法写法）都必须真的执行。
+  const ok = await drive(root, {
+    steps: [
+      { name: "写子路径", do: "vaultWrite", file: "sub/a.md", content: "A\n" },
+      { name: "绝对路径删同文件", do: "vaultRm", file: path.join(vault, "sub", "a.md") },
+    ],
+  });
+  assert.equal(ok.status, "PASS", JSON.stringify(ok.records));
+  assert.equal(fs.existsSync(path.join(vault, "sub", "a.md")), false);
+
+  // ⑤ recursive 与非 recursive 共用同一道闸门：vault 内目录允许递归删；链外绝对路径
+  //    即使写 recursive: true 也拒绝，且目录内容不被碰。
+  fs.mkdirSync(path.join(vault, "sub", "deep"), { recursive: true });
+  fs.writeFileSync(path.join(vault, "sub", "deep", "x.md"), "x\n");
+  const recIn = await drive(root, { steps: [{ name: "递归删 vault 内目录", do: "vaultRm", file: "sub/deep", recursive: true }] });
+  assert.equal(recIn.status, "PASS", JSON.stringify(recIn.records));
+  assert.equal(fs.existsSync(path.join(vault, "sub", "deep")), false);
+  const recOut = await drive(root, { steps: [{ name: "递归删链外目录", do: "vaultRm", file: outside, recursive: true }] });
+  assert.equal(recOut.status, "FAIL");
+  assert.ok(fs.existsSync(victim), "递归删除同样不得越过闸门");
+});
+
+test("vault 动作路径闸门静态校验：逃逸 / 越界 / 递归类型 / 空路径各报 problem（finding-727）", () => {
+  const root = tmpRoot("vault-path-fence-check");
+  useTmpEnv(root);
+  const problems = (step) => checkScenario({ id: "fence-check", item: 0, steps: [step] });
+  assert.deepEqual(problems({ name: "合法相对", do: "vaultWrite", file: "a.md", content: "a" }), []);
+  assert.ok(problems({ name: ".. 逃逸", do: "vaultWrite", file: "../x.md", content: "a" }).some((p) => p.includes("必须落在")));
+  assert.ok(problems({ name: "绝对越界", do: "vaultRm", file: "/etc/hosts" }).some((p) => p.includes("只允许套件自有根")));
+  assert.ok(
+    problems({ name: "根目录本身", do: "vaultRm", file: process.env.LUMIR_ACCEPTANCE_VAULT }).some((p) => p.includes("根目录本身")),
+  );
+  assert.ok(problems({ name: "递归类型", do: "vaultRm", file: "a.md", recursive: "yes" }).some((p) => p.includes("recursive 需要布尔值")));
+  assert.ok(problems({ name: "空路径", do: "vaultWrite", content: "a" }).some((p) => p.includes("非空")));
+  assert.ok(problems({ name: "未知 vault", do: "vaultSparse", file: "a.md", size: 10, vault: "other" }).some((p) => p.includes("second")));
+});
+

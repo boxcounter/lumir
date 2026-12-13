@@ -15,6 +15,7 @@ import { clickNativeMenuItem } from "./native-menu.mjs";
 import {
   attachRelaunchedBundle,
   bundleBinary,
+  canonicalGuardPath,
   fixturesDir,
   listOtherBundleInstances,
   quitBundleApp,
@@ -58,7 +59,7 @@ import {
   typeInNode,
   waitUntil,
 } from "./drive.mjs";
-import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, secondVaultDir, sleep, vaultDir } from "./util.mjs";
+import { envHome, envRelPath, InfraError, mkdirp, readText, repoRoot, resultsRoot, secondVaultDir, sleep, vaultDir } from "./util.mjs";
 import { applyEnvChmod, restoreEnvChmods, validateEnvChmod } from "./env-chmod.mjs";
 import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver.mjs";
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
@@ -1545,11 +1546,30 @@ export function checkScenario(scenario) {
       push(`${at} do=resizeWindow 需要数值 width（height 缺省保持当前）`);
     if (step.do === "vaultSparse" && (!Number.isInteger(step.size) || step.size <= 0))
       push(`${at} do=vaultSparse 需要正整数 size（字节）`);
-    if (step.do === "vaultSparse" && !step.file) push(`${at} do=vaultSparse 需要 file`);
-    if (step.do === "vaultSparse" && step.vault !== undefined && step.vault !== "second")
-      push(`${at} do=vaultSparse 的 vault 只能是 "second"（缺省 = 验收 vault）`);
-    if (step.do === "vaultWrite" && step.vault !== undefined && step.vault !== "second")
-      push(`${at} do=vaultWrite 的 vault 只能是 "second"（缺省 = 验收 vault）`);
+    // vault 类动作的路径闸门（finding-727）：静态层与运行期共用 resolveVaultActionPath。
+    // 真机跑批不重跑 checkScenario，所以这里只是「写错路径别等到真机才发现」的第一道；
+    // 逃逸判定本体在动作里，同一函数，不各写一份。
+    if (["vaultWrite", "vaultAppend", "vaultSparse"].includes(step.do)) {
+      if (step.vault !== undefined && step.vault !== "second" && step.do !== "vaultAppend")
+        push(`${at} do=${step.do} 的 vault 只能是 "second"（缺省 = 验收 vault）`);
+      try {
+        resolveVaultActionPath(step.file, { vault: step.vault, label: `do=${step.do}` });
+      } catch (e) {
+        push(`${at} ${e.message}`);
+      }
+    }
+    if (step.do === "vaultRm") {
+      if (step.recursive !== undefined && typeof step.recursive !== "boolean")
+        push(`${at} do=vaultRm 的 recursive 需要布尔值，实际 ${JSON.stringify(step.recursive)}`);
+      const files = step.files ?? [step.file];
+      for (const [j, f] of files.entries()) {
+        try {
+          resolveVaultActionPath(f, { label: "do=vaultRm" });
+        } catch (e) {
+          push(`${at} ${files.length > 1 ? `files[${j}] ` : ""}${e.message}`);
+        }
+      }
+    }
     // 合成图片置剪贴板（M416）：只有 width/height/seed 三个正整数参数。键名写错会静默走缺省
     // （合成出不是场景以为的那张图），因此在静态检查里挡掉。
     if (step.do === "clipboardImage") {
@@ -2441,6 +2461,83 @@ async function globFiles(full) {
     if (info && !info.isDir) out.push(candidate);
   }
   return out;
+}
+
+/** 套件自有的**非 vault** 绝对路径根（路径闸门的唯一扩展点）。
+ *
+ *  finding-727：场景动作（vaultWrite / vaultAppend / vaultSparse / vaultRm）可以接收绝对路径，
+ *  但 MUST NOT 获得「任意绝对路径」的写 / 删能力。允许的非 vault 根只有套件自己的运行期目录：
+ *  - `resultsRoot()`：本次运行的证据目录（`.local/acceptance/<日期>` 或 env 覆写值）；
+ *  - `envHome()`：本次运行的隔离配置目录（XDG_CONFIG_HOME，与证据目录同级）。
+ *
+ *  以后要新增一个套件自有根（例如另一 change 的合成目录 token），**只改这里**，不要在动作里
+ *  各写一份前缀比较（REVIEW.md「同一语义两处真源」条）。两个合成 vault 不是「额外根」，
+ *  它们是绝对路径的默认放行面，见 {@link resolveVaultActionPath}。
+ */
+function suiteOwnedRoots() {
+  return [resultsRoot(), envHome()];
+}
+
+/** `canonical` 是否**严格**位于 `root` 之下（不等于根本身）。 */
+function isStrictlyInside(canonical, root) {
+  return canonical !== root && canonical.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
+/**
+ * vault 类场景动作的**路径闸门**（finding-727，唯一判定点；静态 `--check` 与运行期共用）。
+ *
+ *  判据（三条，缺一条就是一条逃逸路径）：
+ *  1. 相对路径 → 相对**本步的**合成 vault（`vault: second` 用第二个），规范化后必须严格落在
+ *     该 vault 内；`../../x` 这类 `..` 逃逸被拒。
+ *  2. 绝对路径 → 只允许 {@link suiteOwnedRoots} 与两个合成 vault 之下（同样严格在根内，根本身
+ *     拒绝）。场景里 `$vault-b/beta.md` 这类合法写法（场景 263 删第二 vault 的唯一文件）在此
+ *     放行；用户 HOME / /etc / 别的仓目录一律拒绝。
+ *  3. 符号链接逃逸 → 用 `canonicalGuardPath`（真实路径 + 悬空链接展开）规范化后再判，链接
+ *     指向 root 之外即拒；`vault/${链接}/${文件}` 与 `vault/${悬空链接}` 两种形态都覆盖。
+ *
+ *  两条口径上的选择：
+ *  - **根目录本身一律拒绝**：vaultRm 递归删 vault 根等于清空整个合成 vault（reset 的活），
+ *    vaultWrite 写目录也会失败；统一在这里给出可读的错误，而不是依赖后面的 EISDIR / ENOTEMPTY。
+ *  - **vaultRm 的 recursive 只影响 `rm` 的 flag，不放松落点**：递归与非递归共用本函数，
+ *    不会出现「非递归有闸门、递归没有」的第二条路径。
+ *
+ *  拒绝时抛 `StepError`（动作 FAIL，不是 InfraError）：路径写错是场景缺陷，不是本次运行无效。
+ */
+export function resolveVaultActionPath(arg, { vault, label = "vault 动作" } = {}) {
+  if (typeof arg !== "string" || arg === "") {
+    throw new StepError(`${label} 需要非空的 file 路径（收到 ${JSON.stringify(arg)}）`);
+  }
+  const vaultRoot = vault === "second" ? secondVaultDir() : vaultDir();
+  const canonicalVault = canonicalGuardPath(vaultRoot);
+  const canonicalRoots = [...new Set([vaultDir(), secondVaultDir(), ...suiteOwnedRoots()].map((root) => canonicalGuardPath(root)))];
+
+  if (!path.isAbsolute(arg)) {
+    const canonical = canonicalGuardPath(path.resolve(vaultRoot, arg));
+    if (canonical === canonicalVault) {
+      throw new StepError(`${label} 拒绝 vault 根目录本身（${arg}）：只允许写 / 删它下面的子路径`);
+    }
+    if (!isStrictlyInside(canonical, canonicalVault)) {
+      throw new StepError(
+        `${label} 的相对路径必须落在${vault === "second" ? "第二个" : "验收"}合成 vault 内` +
+          `（拒绝 .. 与符号链接逃逸）：${arg} -> ${canonical}`,
+      );
+    }
+    return canonical;
+  }
+
+  const canonical = canonicalGuardPath(arg);
+  if (canonicalRoots.includes(canonical)) {
+    throw new StepError(
+      `${label} 拒绝根目录本身（${arg} -> ${canonical}）：只允许写 / 删它下面的子路径`,
+    );
+  }
+  if (!canonicalRoots.some((root) => isStrictlyInside(canonical, root))) {
+    throw new StepError(
+      `${label} 的绝对路径只允许套件自有根之下（无任何根包含 ${arg} -> ${canonical}）：` +
+        `允许 ${canonicalRoots.join(" / ")}；相对路径请相对场景 vault 写`,
+    );
+  }
+  return canonical;
 }
 
 /**
@@ -6152,11 +6249,14 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return `${reading.text.length} 字节`;
     }
     case "vaultRm": {
+      // finding-727：非递归与递归 MUST 共用同一道路径闸门（resolveVaultActionPath）——递归只改
+      // `rm` 的 flag，不放松落点。旧实现里非递归分支直接 `path.isAbsolute(f) ? f : …`，任意绝对
+      // 路径都能删（只差一个 recursive 就把「删一个文件」升级成「删一棵目录」）。
       const files = step.files ?? [step.file];
       const removed = [];
       for (const f of files) {
-        const target = path.isAbsolute(f) ? f : path.join(vaultDir(), f);
-        await rm(target, { force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
+        const target = resolveVaultActionPath(f, { label: "do=vaultRm" });
+        await rm(target, { recursive: step.recursive === true, force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
         removed.push(path.basename(target));
       }
       return removed.join(", ");
@@ -6239,7 +6339,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       );
     }
     case "vaultWrite": {
-      const file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      // finding-727：相对路径限本 vault、绝对路径限套件自有根、`..` 与符号链接逃逸一律拒。
+      const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultWrite" });
       await mkdirp(path.dirname(file)); // 嵌套路径（M221 场景 36 起）：目录行的 chevron 对齐需要真目录
       await writeFile(file, step.content ?? "");
       return file;
@@ -6294,7 +6395,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       return target;
     }
     case "vaultAppend": {
-      const file = path.join(vaultDir(), step.file);
+      // finding-727：与 vaultWrite 同一道闸门（同族逃逸路径，只修 write 会留下 append 这个口子）。
+      const file = resolveVaultActionPath(step.file, { label: "do=vaultAppend" });
       await appendFile(file, step.content ?? "");
       return file;
     }
@@ -6307,7 +6409,8 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // `step.vault: "second"` 指定第二个合成 vault（M283 场景 60 需要给**切换目标**撑窗口
       // ——指示那条断言追的是「切到目标 vault 的装载窗口」，放大器必须落在目标一侧）；
       // 缺省仍是验收 vault（既有场景逐字不变）。
-      const file = path.join(step.vault === "second" ? secondVaultDir() : vaultDir(), step.file);
+      // finding-727：与 vaultWrite 同一道闸门（稀疏文件同样是写盘能力）。
+      const file = resolveVaultActionPath(step.file, { vault: step.vault, label: "do=vaultSparse" });
       if (!Number.isInteger(step.size) || step.size <= 0) {
         throw new Error(`do=vaultSparse 需要正整数 size（字节），收到 ${JSON.stringify(step.size)}`);
       }

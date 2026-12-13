@@ -8,7 +8,7 @@
 //      用户真实 vault（真实路径按信息卫生纪律不落库）永不写入。
 //   3. 端口隔离：dev server 走独立端口，绝不与 Alex 手头的 `pnpm tauri dev` 抢 1420。
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createConnection } from "node:net";
 import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -2099,14 +2099,32 @@ export async function attachRelaunchedBundle({
  *
  * 不存在的尾段按「最深的已存在祖先 realpath + 剩余相对段」规范化，因此可以**在 `mkdirp` 之前**
  * 判：护栏拒绝时不会先创建目录。
+ *
+ * **悬空符号链接**（2026-12-13 finding-727）：`realpath` 会跟随链接、链接目标不存在时抛 ENOENT，
+ * 旧实现把链接名当成「不存在的尾段」原样拼回，于是 `vault/dangling -> /外部/未建文件` 通过
+ * 护栏、写盘时被跟随，内容落到 vault 外。这里在 ENOENT 时补一次 lstat：若该段是符号链接，
+ * 按 readlink 展开目标再规范化，逃逸的链接目标因此同样被拒。
  */
-function canonicalGuardPath(p) {
+export function canonicalGuardPath(p, depth = 0) {
+  if (depth > 32) throw new CuError(`拒绝：符号链接层级过深，无法解析路径（${p}）`);
   let current = path.resolve(p);
   const tail = [];
   for (;;) {
     try {
       return path.join(realpathSync(current), ...tail);
-    } catch {
+    } catch (e) {
+      // 非「不存在」的失败（ELOOP / EACCES …）一律 fail-closed：解析不出来的路径不放进白名单。
+      if (e.code !== "ENOENT") throw new CuError(`拒绝：无法解析路径（${p}）：${e.message}`);
+      let st = null;
+      try {
+        st = lstatSync(current);
+      } catch {
+        /* 该段确实不存在（悬空链的目标路径即此） */
+      }
+      if (st?.isSymbolicLink()) {
+        const target = path.resolve(path.dirname(current), readlinkSync(current));
+        return path.join(canonicalGuardPath(target, depth + 1), ...tail);
+      }
       const parent = path.dirname(current);
       if (parent === current) throw new CuError(`拒绝：无法解析 vault 路径（${p}）`);
       tail.unshift(path.basename(current));
