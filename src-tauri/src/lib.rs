@@ -223,13 +223,13 @@ pub fn run() {
             harness::harness_skills_list,
             harness::harness_path_denied,
             harness::harness_sandbox_state,
+            // 输入框旁「审批 / 沙箱」控件的写入口（用户本人的切换，不出批准卡）。
+            harness::harness_set_tier,
+            harness::harness_set_sandbox,
             // 失败轮次的显式重试（change add-harness-turn-retry-nov23）：只重发失败的那一次
             // provider 往返；守卫与 vision 前置闸在 `Runtime::begin_retry`。
             harness::harness_retry,
             harness::harness_approve,
-            // 权限浮层的「已记住的规则」删除钮（change harness-permission-rules-oct23 A1）：
-            // 规则写回走后端单写者（Q5 裁决），前端不做数组读改写。
-            harness::harness_permission_rule_remove,
             harness::harness_abort,
             harness::harness_new_session,
             harness::harness_state,

@@ -16,14 +16,13 @@ marker: "HNL-ALPHA"
 # **恢复路径按消息边界切块**（工具行各挂各自的 assistant 消息、带参数摘要、消息数 = 面板记录数），
 # 不是 live/recovery 的折叠对比（该对比随 M383 退场，见正文「断言口径」；M406 起「参数摘要」
 # 改为人话化参数，JSON 原文不上屏）。
-# `allow: [vault_create]` 免批准闸——默认 `vault_write` 档下 `vault_create` 本已自动放行（三档
-# 权限 2026-10-09 落地后，写类工具不再「默认 ask」），这条 `allow` 保留为**显式免闸声明**
-# （本场景判的不是闸，是恢复渲染；闸的判据在场景 72/73/74）。
+# 无批准闸：`vault_create` 在任何审批档位都是直接执行（change replace-permission-modes-with-review-tiers-dec12
+# 的免审层；此前这里靠 `allow: [vault_create]` 声明免闸，全局 allow 规则随旧三档退役）。本场景判的不是闸，
+# 是恢复渲染。
 config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-create.json"
-    permissions: { allow: ["vault_create"] }
 seed:
   # 两个 vault 都预注册（`$vault` / `$vault2` 记号见套件 README）：本场景走的是**切换**
   # 而不是「首次把目录加进列表」（那条链路真机未覆盖，见 README 已知边界）。

@@ -993,14 +993,23 @@ class ListLayout {
         : [NaN, NaN];
       return { units: [...units, ...natural], font };
     },
-    write: ({ units: value, font }) => queueMicrotask(() => {
+    write: ({ units: read, font }) => queueMicrotask(() => {
       if (this.destroyed) return;
       const ruler = this.ruler;
+      let value = read;
       if (ruler && WHITESPACE_FONT_PROPS.some((prop, i) => ruler.style[prop] !== font[i])) {
-        // 量具字体与正文不一致：本轮读数作废，同步后重测（只在启动与字体 / 主题变化时发生）。
+        // 量具字体与正文不一致（只在启动与字体 / 主题变化时发生）：同步字体后**同一拍**重读两个自然宽，
+        // 不再另排一轮 requestMeasure——多一轮 rAF 会让首批 marker 装饰（units 就绪才产出）晚一帧出现，
+        // CI 慢帧下 editor-transition-matrix 的 list-marker 格「marker 必须至少 1 个」因此判红
+        // （change fix-list-marker-ci-timing-dec13；rAF 延迟 8ms 即可复现，修前 b31fdba6 判红、fa82d258 绿）。
+        // 这里在 microtask 里（CM 测量周期之外）读一次布局，只付一次强制 reflow。
         WHITESPACE_FONT_PROPS.forEach((prop, i) => { ruler.style[prop] = font[i]; });
-        this.measure();
-        return;
+        const [spaces, tabs] = Array.from(ruler.children) as HTMLElement[];
+        value = [
+          ...read.slice(0, MARKER_FONT_RATIOS.length),
+          spaces ? spaces.getBoundingClientRect().width / WHITESPACE_RULER_COUNT : NaN,
+          tabs ? tabs.getBoundingClientRect().width / WHITESPACE_RULER_COUNT : NaN,
+        ];
       }
       const changed = this.units === null || value.some((v, i) => Math.abs(v - (this.units?.[i] ?? 0)) > .01);
       if (changed) this.view.dispatch({ effects: measured.of(value) });

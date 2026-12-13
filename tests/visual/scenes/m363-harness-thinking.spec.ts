@@ -71,9 +71,6 @@ async function stubHarnessThinking(page: Page, thinking?: unknown): Promise<void
         result.config.harness = {
           provider: "mock",
           providers: (window as unknown as Record<string, any>).__VISUAL_PROVIDERS,
-          permissions: { allow: [], deny: [] },
-          // M414：权限 chip 在场（本场景只断言控制行顺序，档位取默认档）。
-          permission_mode: "vault_write",
           loop_max: 8,
           warn_ctx_pct: 85,
           auto_compact: true,

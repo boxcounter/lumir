@@ -1242,68 +1242,6 @@ const COPY_TABLE = {
     zh: "移动失败：{rel} → {newPath}（{reason}）——未覆盖任何既有内容",
     en: "Couldn't move {rel} to {newPath} ({reason}) — nothing existing was overwritten",
   },
-  // M414（权限前端批，change add-harness-permission-modes 的 design §7 / §8）：权限 chip、
-  // 三档浮层、批准卡次级动作。文案**分两级**（Alex 2026-10-09 裁决）——D423–D425 是 chip
-  // 上的**短名**（控制行要被模型 / 权限两个 chip 与 ctx 读数共同挤占，短名才保证三档都完整
-  // 显示）；D427–D429 是浮层列表项的**全名**（只在浮层里出现一次，宽度不受控制行约束）；
-  // D430–D432 是每档一行的释义（Kimi 风格：档名短、语义易混，一行释义消歧档名与实际行为的
-  // 偏差）。D426 = chip 的读屏名 / 悬停提示（{mode} = 当前档全名，占位在运行时取 D427–D429）。
-  D423: {
-    zh: "只读",
-    en: "Read",
-  },
-  D424: {
-    zh: "可写",
-    en: "Write",
-  },
-  D425: {
-    zh: "完全",
-    en: "Full",
-  },
-  // 权限 chip 的读屏名 / 悬停提示（M414 落地；**M459 改形**，编号沿用：在「点击切换」之后附上
-  // 当前档的一行释义——与浮层释义同源（D430–D432），不新增信息。悬停与读屏同一份文本：
-  // 只把释义补进悬停面会让读屏用户拿不到同样的解释。消费点 src/harness-panel.ts 的 applyPermChip。
-  D426: {
-    zh: "权限模式：{mode}（点击切换）· {desc}",
-    en: "Permission mode: {mode} (click to switch) · {desc}",
-  },
-  D427: {
-    zh: "只读",
-    en: "Read Only",
-  },
-  D428: {
-    zh: "保险库写入",
-    en: "Vault Write",
-  },
-  D429: {
-    zh: "完全访问",
-    en: "Full Access",
-  },
-  // 三档释义（措辞可按实现批次微调，语义方向以 design §7 为准）：read_only 是 Always Ask
-  // 而不是「拒绝写」——「写操作都先问你」如实说闸在，不承诺「不会写」。
-  D430: {
-    zh: "读自动放行；写操作都先问你",
-    en: "Auto-approve reads; asks before every write",
-  },
-  D431: {
-    zh: "库内写自动放行；库外命令先问你",
-    en: "Auto-approves vault writes; asks before shell commands",
-  },
-  D432: {
-    zh: "全自动；仅危险命令仍问你",
-    en: "Fully automatic; only dangerous commands still ask",
-  },
-  // 权限浮层的读屏名（role=menu 的可读身份；浮层本体是裸的三项单选列表）。
-  D433: {
-    zh: "权限模式",
-    en: "Permission mode",
-  },
-  // 批准卡的次级动作（design §6 裁决点 4 倾向 A：**显式逐次记忆**——点「采纳」不自动记，
-  // 免问由用户逐次显式给出；判据键 = (工具名, 规范化主体串) 精确匹配，不落盘）。
-  D434: {
-    zh: "采纳且本会话不再问",
-    en: "Approve and don't ask again this session",
-  },
   // vault_delete 批准卡的后果说明（design §5.1：「批准预览（ask 档）：显示路径 + 一句
   // 『将移入系统废纸篓，可恢复』」——后端 approval_preview 只给路径，这句按契约归面板侧）。
   D435: {
@@ -1402,23 +1340,6 @@ const COPY_TABLE = {
   D457: {
     zh: "插入图片引用",
     en: "Insert image reference",
-  },
-  // 批准卡判定依据行（change add-approval-decision-reason，design §4.1）：D458 = 模式默认分层层、
-  // D459 = 危险黑名单·shell 包装器（点名包装器命令名）、D460 = 危险黑名单·其余成员（不点名——
-  // `sudo rm …` 的命中者是递归展开后的内层命令）。层级由 Rust 判定管线产出（`DecisionReason`，
-  // 随批准请求事件与快照两条通道到达），前端只按 `kind` 取模板，MUST NOT 自行推导。
-  // 消费点 src/harness-panel.ts 的 approvalReasonText。
-  D458: {
-    zh: "当前为 {mode} 档：{desc}",
-    en: "Currently in {mode} mode — {desc}",
-  },
-  D459: {
-    zh: "shell 包装器命令（{command}）：内容不可知，任何权限档都需逐个确认",
-    en: "Shell wrapper command ({command}): its contents are opaque, so it always asks in every permission mode",
-  },
-  D460: {
-    zh: "命中安全黑名单：任何权限档都需逐个确认",
-    en: "On the safety blacklist: it always asks in every permission mode",
   },
   // 窗口底色同步（M525，app-window「窗口底色跟随主题」）：D462 = window_set_background_color
   // 失败的人话。该失败只走 console 降级（合同 MUST NOT 上屏报错），本条永不实际渲染——
@@ -1737,37 +1658,6 @@ const COPY_TABLE = {
   D563: {
     zh: "移除失败：{reason}",
     en: "Couldn't remove the vault: {reason}",
-  },
-  // D564–D567：change harness-permission-rules-oct23 的两枚次级动作与权限浮层规则列表。
-  // D564 = 「以后都允许 <规则>」（规则原文由后端从 argv / 路径现算，按钮上逐字显示授权面）；
-  // D565 = 带前缀的会话记忆按钮（M414 的 D434 保留作无粒度可显示时的回退）；D566 = 浮层
-  // 规则段标题；D567 = 规则条目删除钮的可访问名（带规则原文）。
-  D564: {
-    zh: "以后都允许 {rule}",
-    en: "Always allow {rule}",
-  },
-  D565: {
-    zh: "采纳且本会话不再问（记住 {prefix}）",
-    en: "Approve and don't ask again this session (remember {prefix})",
-  },
-  D566: {
-    zh: "已记住的规则",
-    en: "Remembered rules",
-  },
-  D567: {
-    zh: "删除规则 {rule}",
-    en: "Delete rule {rule}",
-  },
-  // D568–D569：change harness-permission-rules-oct23 的规则写回错误（后端错误信封，经
-  // ERROR_COPY 按 code 取值）。两条都只在前端越权调用时出现——界面不会给不可持久化的卡
-  // 发「以后都允许」；错误说清楚即可，不引导用户做什么。
-  D568: {
-    zh: "该批准卡没有可持久化的权限规则",
-    en: "This approval card has no permission rule that can be persisted",
-  },
-  D569: {
-    zh: "权限规则不能为空",
-    en: "A permission rule can't be empty",
   },
   // D570–D583：按路径快速打开（change quick-open-file-oct23；消费点见 文案-Copy.md 的
   // 「D 区间 → 归属文件 / 常量」表）。
@@ -3448,6 +3338,131 @@ const COPY_TABLE = {
     zh: "deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，需另行处理",
     en: "A deny only protects the path itself: copies already in git history, backups or synced folders stay readable and need separate handling",
   },
+  // -------------------------------------------------------------------------
+  // 审批档位 / 沙箱级别写入口的后端错误码（change replace-permission-modes-with-review-tiers-dec12，D1301–D1305；
+  // 本 change 的后端 worker 取四条错误码与一条装载期诊断，D1255–D1300 留给界面 worker；D1251–D1254 留空）
+  // -------------------------------------------------------------------------
+  D1301: {
+    zh: "权限策略文件刚被改动，本次切换没有写入；请再试一次。",
+    en: "The permission policy file was just changed, so this switch was not written. Try again.",
+  },
+  D1302: {
+    zh: "写入权限策略文件失败：{reason}",
+    en: "Could not write the permission policy file: {reason}",
+  },
+  D1303: {
+    zh: "审批档位「{tier}」无效（可选：review / ask / full）。",
+    en: "Approval tier “{tier}” is not valid (choose review / ask / full).",
+  },
+  D1304: {
+    zh: "沙箱级别「{sandbox}」无效（可选：strict / permissive / off）。",
+    en: "Sandbox level “{sandbox}” is not valid (choose strict / permissive / off).",
+  },
+  // 装载期诊断（无 params 通道，模板不带占位）：origin 例外清单里有无法识别的项。
+  D1305: {
+    zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
+    en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
+  },
+  // -------------------------------------------------------------------------
+  // 审批档位与沙箱级别控件、批准卡新判定依据、工具卡审查结论行
+  // （change replace-permission-modes-with-review-tiers-dec12，D1255–D1300；D1250–D1254 是后端 worker 的号段）
+  // -------------------------------------------------------------------------
+  // chip 面 = 档位短名（控制行空间紧，Alex 2026-10-09 裁决沿用）：D1255–D1257；沙箱不是严格时追加级别标记，
+  // 标记文本取沙箱全名 D1259（宽松）与 D1248（无沙箱，与 cli_run 工具行尾注同一条）。
+  D1255: { zh: "审查", en: "Review" },
+  D1256: { zh: "问我", en: "Ask" },
+  D1257: { zh: "放开", en: "Full" },
+  // 沙箱级别全名（浮层「沙箱」组的项名；D1259 同时是 chip 标记「· 宽松」）。
+  D1258: { zh: "严格", en: "Strict" },
+  D1259: { zh: "宽松", en: "Permissive" },
+  D1260: { zh: "关闭", en: "Off" },
+  // chip 读屏名 / 悬停提示：档位全名 + 该档释义 + 级别全名（同一份文本，悬停与读屏一致）。
+  D1261: {
+    zh: "审批档位：{tier}（点击切换）· {desc}",
+    en: "Approval tier: {tier} (click to switch) · {desc}",
+  },
+  D1262: { zh: "沙箱：{sandbox}", en: "Sandbox: {sandbox}" },
+  D1263: { zh: "审批档位与沙箱", en: "Approval tier and sandbox" },
+  D1264: { zh: "审批", en: "Approval" },
+  D1265: { zh: "沙箱", en: "Sandbox" },
+  // 档位全名与一行释义（design §2；释义 D1270 同时是 tier_ask 判定依据里的 {desc}）。
+  D1266: { zh: "审查代批", en: "Review for me" },
+  D1267: { zh: "逐个问我", en: "Ask me each time" },
+  D1268: { zh: "完全放开", en: "Fully open" },
+  D1269: {
+    zh: "越界动作由审查模型判断，必要时问你",
+    en: "Out-of-bounds actions are judged by the review model, which asks you when needed",
+  },
+  D1270: { zh: "越界动作都先问你", en: "Out-of-bounds actions always ask you first" },
+  D1271: {
+    zh: "越界动作直接执行，不审不问",
+    en: "Out-of-bounds actions run directly, with no review and no question",
+  },
+  // 沙箱级别一行释义（design §2）。
+  D1272: {
+    zh: "deny 与其他 vault 读不到；只能写本 vault、授权路径与临时目录，写到别处要提权",
+    en: "Deny paths and other vaults are unreadable; writes only reach this vault, granted paths and temp folders, anywhere else needs escalation",
+  },
+  D1273: {
+    zh: "deny 与其他 vault 读不到；写盘不限",
+    en: "Deny paths and other vaults are unreadable; writes are not restricted",
+  },
+  D1274: {
+    zh: "命令不进沙箱，能读到 deny 路径，隐私不保证",
+    en: "Commands run outside the sandbox and can read deny paths; privacy is not guaranteed",
+  },
+  // 确认框（切到完全放开 / 关闭沙箱之前；默认焦点在「取消」D136）。D1291 是同一句警示，批准卡上也逐字用它。
+  D1275: { zh: "切换到完全放开？", en: "Switch to fully open?" },
+  D1276: { zh: "{warning}确定吗？", en: "{warning} Continue?" },
+  D1277: { zh: "关闭沙箱？", en: "Turn the sandbox off?" },
+  D1278: {
+    zh: "关闭沙箱后，命令能读到 deny 路径和其他 vault，隐私不保证。确定吗？",
+    en: "With the sandbox off, commands can read deny paths and other vaults, and privacy is not guaranteed. Continue?",
+  },
+  D1279: { zh: "关闭沙箱", en: "Turn off sandbox" },
+  // 批准卡判定依据（DecisionReason 的新集合）：成因句 D1280–D1284 + 模板 D1285–D1288。
+  D1280: { zh: "命中必审规则 {rule}", en: "It matches the review rule {rule}" },
+  D1281: { zh: "命中必审规则", en: "It matches a review rule" },
+  D1282: {
+    zh: "命令里有无法逐段判断的结构，整条按必审处理",
+    en: "The command has a structure that can't be checked piece by piece, so all of it needs review",
+  },
+  D1283: { zh: "命令申请了沙箱外的写入", en: "The command asks to write outside the sandbox" },
+  D1284: { zh: "删除属于越界动作", en: "Deleting is an out-of-bounds action" },
+  D1285: {
+    zh: "{cause}。当前为「{tier}」档：{desc}",
+    en: "{cause}. Current tier: “{tier}” — {desc}",
+  },
+  D1286: {
+    zh: "{cause}。审查模型超时或出错，转交你确认",
+    en: "{cause}. The review model timed out or failed, so it is handed to you",
+  },
+  D1287: {
+    zh: "模型带 ask_user 重新发起：由你直接决定，不再交审查模型",
+    en: "The model re-issued this with ask_user, so you decide directly and the review model is skipped",
+  },
+  D1288: {
+    zh: "创建或删除定时任务在任何审批档位下都需要你确认",
+    en: "Creating or deleting a scheduled task needs your confirmation in every approval tier",
+  },
+  // 工具卡上的审查结论行（放行：理由首句；拒绝：理由全文）。
+  D1289: { zh: "已由审查模型放行：{rationale}", en: "Allowed by the review model: {rationale}" },
+  D1290: { zh: "审查未通过：{rationale}", en: "Rejected by the review model: {rationale}" },
+  // 切到完全放开的警示句（确认框 D1276 与 permissions_update 批准卡共用）。
+  D1291: {
+    zh: "完全放开后，必审命令、提权写入与删除都将直接执行，不经审查也不问你。",
+    en: "In fully open mode, commands that need review, escalated writes and deletions run directly, without review and without asking you.",
+  },
+  // permissions_update 批准卡的新增条目：档位 / 沙箱切换（写明前后值）、命令规则、可写授权。
+  D1292: { zh: "审批档位：{from} → {to}", en: "Approval tier: {from} → {to}" },
+  D1293: { zh: "沙箱级别：{from} → {to}", en: "Sandbox level: {from} → {to}" },
+  D1294: { zh: "新增命令规则：{pattern}（{decision}）", en: "Add command rule: {pattern} ({decision})" },
+  D1295: { zh: "移除命令规则：{pattern}（原为{decision}）", en: "Remove command rule: {pattern} (was {decision})" },
+  D1296: { zh: "禁止", en: "forbid" },
+  D1297: { zh: "必审", en: "review" },
+  D1298: { zh: "免审", en: "allow" },
+  D1299: { zh: "新增可写授权：{path}", en: "Add write access: {path}" },
+  D1300: { zh: "移除可写授权：{path}", en: "Remove write access: {path}" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
@@ -3599,6 +3614,11 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   policy_invalid: "D1236",
   policy_denied_path: "D1237",
   policy_file_protected: "D1238",
+  policy_changed_concurrently: "D1301",
+  policy_write_failed: "D1302",
+  harness_tier_invalid: "D1303",
+  harness_sandbox_invalid: "D1304",
+  harness_origin_deny_invalid: "D1305",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",
@@ -3615,10 +3635,6 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   // `vault_remove_current` 不带占位；`vault_remove_failed` 带 path + reason（同 D421 的形）。
   vault_remove_current: "D562",
   vault_remove_failed: "D563",
-  // 持久权限规则写回（change harness-permission-rules-oct23 A1）：两条都只在越权 / 竞态
-  // 调用时出现（界面对不可持久化的卡不渲染「以后都允许」）。
-  permission_rule_unavailable: "D568",
-  permission_rule_invalid: "D569",
   open_url_rejected: "D78",
   open_url_failed: "D79",
   url_title_failed: "D948",

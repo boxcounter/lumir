@@ -42,7 +42,7 @@ MUST NOT 出现「描述声称能列目录、工具集里却没有列目录工�
 （`vault_read` / `vault_search` / `vault_list` / `vault_patch` / `vault_create` / `vault_move` /
 `vault_delete` / `skill_load` / `cli_run`），`model` = `inherit`，三闸取 `[harness.subagents]` 缺省，
 描述其用途为「通用执行：按任务说明读写 vault、改文件、跑命令；不预设任务类型，一切由 prompt 决定」。
-`general` MUST NOT 获得 `task` 与三件 cron 工具（闭集合之外，派生深度仍恰好 1 层）；ask 级调用照
+`general` MUST NOT 获得 `task` 与三件 cron 工具（闭集合之外，派生深度仍恰好 1 层）；需问人的越界调用照
 既有批准透传语义执行并点名 `general`；同名定义覆盖与 `explore` 同规则（覆盖产 warning，清单只出现
 一份）。`general` 的存在不改变「子运行工具集来自定义白名单」与「缺省集仍是只读三件」两条口径。
 
@@ -302,10 +302,10 @@ sidecar 重建一条自动化通知并上屏（agent / description / 终态 / `s
 **缺省收紧只是缺省值，不是能力上限**：`tools` SHALL 接受上述 9 件工具的任意子集（含写类与
 `cli_run`），声明后的可见性不受额外限制。工具集里 MUST NOT 包含 `web_search` / `web_fetch`；交互主会话
 新增这两件 Web 工具 MUST NOT 被解释为子运行同步扩权。子运行需要特殊站点或非 HTML 内容时，仍只能经
-`cli_run` 调用外部 CLI，并受既有权限管线与批准闸约束。
+`cli_run` 调用外部 CLI，并受「权限判定流程」、沙箱级别与批准闸约束。
 
-工具是否可见（白名单）与是否放行（权限管线）SHALL 是两道独立的闸：白名单只决定子运行的工具定义，
-放行仍走既有五层权限管线与三档权限模式，MUST NOT 因「子 agent」而放松或额外收紧用户选定的档位。
+工具是否可见（白名单）与是否放行（「权限判定流程」）SHALL 是两道独立的闸：白名单只决定子运行的工具定义，
+放行仍走「权限判定流程」，MUST NOT 因「子 agent」而放松或额外收紧当前 vault 的档位与沙箱级别。
 执行层 SHALL 对白名单做二次校验：白名单外的调用 MUST NOT 执行，回送 `tool_not_allowed`。
 
 #### Scenario: 缺省只读
@@ -316,8 +316,8 @@ sidecar 重建一条自动化通知并上屏（agent / description / 终态 / `s
 
 #### Scenario: 显式声明写工具
 
-- **WHEN** 定义声明 `tools: [vault_patch]`，且权限档为 `vault_write`
-- **THEN** 子运行可调用 `vault_patch`，写入仍经既有工具语义与权限管线，MUST NOT 出现第二套写入通道
+- **WHEN** 定义声明 `tools: [vault_patch]`，且当前 vault 档位为 `review`（`vault_patch` 直接放行）
+- **THEN** 子运行可调用 `vault_patch`，写入仍经既有工具语义与「权限判定流程」，MUST NOT 出现第二套写入通道
 
 #### Scenario: 模型幻觉未声明工具
 
@@ -425,24 +425,26 @@ SHALL 不受影响、继续各自的运行。
 
 ### Requirement: 子运行的批准策略（透传父会话）
 
-子运行 SHALL 继承用户选定的权限档与同一条权限判定管线，MUST NOT 拥有独立权限档。判定为 ask 的调用
-SHALL 进入批准闸并把请求透传到父会话：请求 SHALL 携带来源（`kind=subrun`、`agent`、`run_id`、
+子运行 SHALL 继承当前 vault 的档位与沙箱级别，以及同一条权限判定流程，MUST NOT 拥有独立档位或独立沙箱级别。
+判定为越界的调用 SHALL 按档位处理：`review` 档交审查模型（审查输入里的用户消息取**父会话**的用户消息，
+见「审查模型」条）；`ask` 档、审查超时或出错、以及带 `ask_user: true` 的调用 SHALL 进入批准闸并把请求
+透传到父会话：请求 SHALL 携带来源（`kind=subrun`、`agent`、`run_id`、
 `description`），面板 SHALL 点名是哪个子代理在请求批准。批准后该次调用 SHALL 执行；拒绝（可附原因）
 SHALL 回送子模型 `approval_denied`、不执行该调用、计入 `denied_calls`，且子运行 SHALL 继续——MUST NOT
 因一次拒绝终止整个运行。
 
-会话级「本会话不再问」SHALL 写入同一份会话批准缓存（命名空间 = vault 根 + 父会话 id），对父会话与
-所有子运行同时生效；子运行 MUST NOT 拥有独立缓存或独立命名空间。多个子运行同时等待批准时，待批请求
+人对越界动作的批准 SHALL 只对那一次调用有效，MUST NOT 被缓存、MUST NOT 沉淀为规则；子运行 MUST NOT
+拥有独立的批准缓存或独立的规则来源（会话级「本会话不再问」已退役）。多个子运行同时等待批准时，待批请求
 SHALL 并存并按 ask 时间排序，一个未决请求 MUST NOT 阻塞其它 run 的其它工作。停止回合 SHALL 收回全部
 待决请求（含子运行挂起的），等待方如实记「已停止」而非「被拒绝」。
 
-deny 规则、危险黑名单命令与 vault 内写重定向三层 MUST 照常生效并先于批准闸，MUST NOT 因透传而放松。
-定义文件 MUST NOT 携带权限模式字段来改变用户选定的档位（本版本不采纳 `permissionMode`）；子运行
+路径策略（deny）、必审命令规则与 vault 内写重定向 MUST 照常生效并先于批准闸，MUST NOT 因透传而放松。
+定义文件 MUST NOT 携带档位或沙箱级别字段来改变 vault 的选定值（本版本不采纳 `permissionMode`）；子运行
 MUST NOT 自动批准。
 
 #### Scenario: 需批准的删除透传并批准
 
-- **WHEN** 定义声明 `vault_delete` 且权限档为 `vault_write`（该档删除需批准），子运行调用它
+- **WHEN** 定义声明 `vault_delete` 且当前 vault 档位为 `ask`（该档的越界动作一律先问人），子运行调用它
 - **THEN** 父会话出现批准卡且带 `source.agent` / `source.run_id`；批准后文件按既有语义删除
 
 #### Scenario: 拒绝只废掉这一次调用
@@ -453,8 +455,9 @@ MUST NOT 自动批准。
 
 #### Scenario: 会话记忆跨父与子生效
 
-- **WHEN** 用户在子运行的批准卡上勾「本会话不再问」并批准一次
-- **THEN** 同一会话内父会话与其它子运行的同类调用都不再弹卡（同一份会话批准缓存）
+- **WHEN** 用户在子运行的批准卡上批准一次
+- **THEN** 该批准只对那一次调用有效；父会话与其它子运行的同类越界调用 SHALL 仍按档位重新判定 /
+  重新审批，MUST NOT 被会话级记忆或规则沉淀免问（`review` 档交审查模型、`ask` 档再进批准闸）
 
 #### Scenario: 多个待批并存
 

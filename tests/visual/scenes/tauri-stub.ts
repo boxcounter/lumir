@@ -332,7 +332,7 @@ export async function stubTauri(
             ? v.lastVault
             : v.root ?? "/Users/alex/demo-vault";
 
-    type Args = { path?: string; from?: string; rel?: string; new_name?: string; parent_rel?: string; name?: string; link?: string; target?: string; id?: string; title?: string; vault_id?: string; expected_revision?: string; content?: string; dirty?: boolean; force_new?: boolean; event?: string; fields?: Record<string, string>; url?: string; tabs?: string[]; active?: string | null; panes?: Array<{ tabs: string[]; active: string | null }>; pane_split_ratio?: number; entries?: Record<string, { pos: number; y: number; x: number; at: number }>; key?: string; value?: unknown; r?: number; g?: number; b?: number; data_base64?: string; source_mime?: string; entry?: { id: string; path: string; last_opened_at: number | null; missing_since: number | null; archived_at: number | null } };
+    type Args = { path?: string; from?: string; rel?: string; new_name?: string; parent_rel?: string; name?: string; link?: string; target?: string; id?: string; title?: string; vault_id?: string; expected_revision?: string; content?: string; dirty?: boolean; force_new?: boolean; event?: string; fields?: Record<string, string>; url?: string; tabs?: string[]; active?: string | null; panes?: Array<{ tabs: string[]; active: string | null }>; pane_split_ratio?: number; entries?: Record<string, { pos: number; y: number; x: number; at: number }>; key?: string; value?: unknown; r?: number; g?: number; b?: number; data_base64?: string; source_mime?: string; tier?: string; sandbox?: string; entry?: { id: string; path: string; last_opened_at: number | null; missing_since: number | null; archived_at: number | null } };
     const checkVault = (args: Args) => {
       if (args.vault_id !== (current?.vault_id ?? "fixture-vault")) throw { code: "fixture_contract", message: "vault_id mismatch" };
     };
@@ -689,10 +689,7 @@ export async function stubTauri(
             keys: current?.config?.keys ?? {},
             // `[log]` / `[vault]` / `[harness]` / `[cron]` 四张表当前都没有被视觉场景的断言
             // 直接消费，但都是 `AppConfig` 的必填项（Rust 侧非 Option）：给出与 Rust `Default`
-            // 同值的整表，保持「桩 = 真后端契约形状」这条前提。`harness` 在场还有一个可见后果：
-            // 面板控制行的权限 chip 按「`harness` 段是否在场」决定显隐（harness-panel.ts 的
-            // `permissionConfigured`），真后端恒在场——m303 的整页基线里没有该 chip（旧桩缺表
-            // 时代截的），但它与基线的像素差低于容差，故不触发基线更新（另行记入 finding）。
+            // 同值的整表，保持「桩 = 真后端契约形状」这条前提。档位与沙箱 chip 不读本表：它的读数来自 `harness_sandbox_state`（下面的路由，真后端同载 `tier`）。
             log: { level: "info" },
             vault: {
               rule_files: [".gitignore", ".git/info/exclude"],
@@ -724,12 +721,11 @@ export async function stubTauri(
                 deepseek: defaultProviders.deepseek,
                 mock: defaultProviders.mock,
               },
-              permissions: { allow: [], deny: [] },
-              permission_mode: "vault_write",
               loop_max: 50,
               warn_ctx_pct: 85,
               auto_compact: true,
               session_naming: { enabled: true, provider: null, model: null },
+              review: { provider: null, model: null },
               // M577 起 `src/main.ts` 的启动装配链**非可选**读取本表（`harness.attachment_naming`）；
               // 它就是 M597 的断链点，值取 Rust `Default`（enabled = true）。
               attachment_naming: { enabled: true, provider: null, model: null },
@@ -741,7 +737,7 @@ export async function stubTauri(
                 max_subruns_per_turn: 8,
                 max_concurrent: 4,
               },
-              web_access: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid" },
+              web_access: { enabled: true, approval: "allow_all", backend: "deepseek", status: "valid", origin_deny: [] },
             },
             cron: { tasks: [] },
           },
@@ -1003,6 +999,28 @@ export async function stubTauri(
       // 应答：读回 null（无从盘上恢复的草稿）、写入收下（不报错）。
       harness_draft_get: () => null,
       harness_draft_put: () => null,
+      // 档位与沙箱控件（change replace-permission-modes-with-review-tiers-dec12）：真后端的 `harness_sandbox_state`
+      // 同载 `tier`（策略文件是唯一真源）。桩把它存在 `window.__harnessPolicy`（缺省 review + strict，与策略文件
+      // 缺省同值），`harness_set_tier` / `harness_set_sandbox` 写进去并记账（`__harnessPolicyWrites`，场景断言参数用）。
+      // 失败注入走 fixture 的 `failures`（按命令名整份抛出，与别的命令同一通道）。
+      harness_sandbox_state: () => {
+        const policy = w.__harnessPolicy as { tier: string; sandbox: string; invalid: boolean };
+        return {
+          level: policy.invalid ? "invalid" : policy.sandbox,
+          warnings: [],
+          tier: policy.invalid ? null : policy.tier,
+        };
+      },
+      harness_set_tier: (args) => {
+        (w.__harnessPolicyWrites as Array<Record<string, unknown>>).push({ cmd: "harness_set_tier", tier: args.tier });
+        (w.__harnessPolicy as { tier: unknown }).tier = args.tier;
+        return null;
+      },
+      harness_set_sandbox: (args) => {
+        (w.__harnessPolicyWrites as Array<Record<string, unknown>>).push({ cmd: "harness_set_sandbox", sandbox: args.sandbox });
+        (w.__harnessPolicy as { sandbox: unknown }).sandbox = args.sandbox;
+        return null;
+      },
       // 粘贴 URL 取标题（change add-url-paste-title-nov21）：记录请求的 URL，按 fixture
       // 应答标题或 null。延迟是场景造「等待期间编辑」现场的唯一入口。
       fetch_url_title: async (args) => {
@@ -1017,6 +1035,9 @@ export async function stubTauri(
     w.__fsMutations = [];
     // 取标题请求的调用记录（URL 按调用顺序）。
     w.__urlTitleRequests = [];
+    // 策略文件里的档位 / 沙箱级别（缺省同真后端：review + strict）与控件写入的调用记录。
+    w.__harnessPolicy = { tier: "review", sandbox: "strict", invalid: false };
+    w.__harnessPolicyWrites = [];
 
     w.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
       unregisterListener: (_event: string, id: number) => callbacks.delete(id),

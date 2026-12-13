@@ -56,6 +56,8 @@
   - 本地破坏：`rm`、`git reset --hard`、`git clean`、`git branch -D`、`git stash drop` / `clear`、`dd`、`mkfs*`、`diskutil erase*`、`shutdown` / `reboot` / `halt` / `poweroff`、`sudo`、`chmod -R`、`chown -R`、`launchctl`、`crontab`。
   - 远端写：`git push`；`curl` 带 `-d` / `--data*` / `-F` / `--form` / `-T` / `--upload-file`，或 `-X` 为 `POST` / `PUT` / `PATCH` / `DELETE`；`wget` 带 `--post-*` / `--method`；`scp`；目的地含 `:` 的 `rsync`；`sftp`；`ssh`；`gh` 除 `view` / `list` / `status` / `search` / `diff` 外的子命令；`kubectl` 的 `apply` / `delete` / `patch` / `edit` / `scale`；`terraform apply` / `destroy`。
   - 发布：`npm publish`、`cargo publish`、`twine upload`。
+- 匹配前先剥执行前缀（`env` / 行首 `VAR=` / `nohup` / `timeout` / `nice` / `time` / `command` / `exec` / `stdbuf` / `caffeinate` / `arch` / `xcrun` / `script` / `sudo`），被包装命令与原命令都参与匹配。下列形态静态上不可判，**整条按 `review`**：形态看不懂的前缀；`xargs`（任何形态，参数来自 stdin）；内联代码解释器（`python -c`、`node -e` 等）与从 stdin 读代码的解释器（`… | python3`、`| sh`、`| bash`）；段首是 shell 保留字 / 修饰词（`then` / `do` / `!` / `noglob` / `builtin` …）；`git` 带全局 `-c` / `--config-env` 或环境里有 `GIT_CONFIG_*` 等注入变量。
+- **已知限制**：必审清单是名单，无法穷举。「先写脚本再运行」（`./push.sh`、`make deploy`、`python3 x.py`）与其他间接执行形态不会被识别；这类调用不命中任何规则，在沙箱内直接执行，既不送审也不问人；审查模型看不到它们（输入里也没有工具历史，无法知道脚本是刚写下的），按文件名前缀写的 `forbid` 也可以被改名绕过。因此远端写操作在这类形态下没有拦截，这与 ADR 0011「命令规则不可能列全」的代价一致；隐私边界不受影响（沙箱照常生效）。同类的还有尚未入册的单行执行形态（如 `awk 'BEGIN{system(…)}'`、`expect -c`、`| tclsh`、`vim -c '!…'`、`swift -e`）。
 - 用户自己的远端工具（如数据仓库 CLI 的写子命令）经对话由 `permissions_update` 的 `add_command` / `remove_command` 追加到 vault 规则。
 
 ## 5. 审查模型
@@ -132,7 +134,7 @@
 
 ## 附：第 0 步补齐时的代裁记录（编排方，2026-12-12，Alex 授权自主推进期间）
 
-- 失效前提的 9 个 scenario 保留原名、按新语义重写正文（MODIFIED 不允许改 scenario 名）；独立 reviewer 须逐个核对名与正文是否仍相符，不相符的改为 REMOVED + ADDED 承接条。
+- 失效前提的 9 个 scenario 保留原名、按新语义重写正文（MODIFIED 不允许改 scenario 名）；独立 reviewer 须逐个核对名与正文是否仍相符，不相符的改为 REMOVED + ADDED 承接条。（review-c-ui-r1 核对结果：「批准闸呈现与决策后收敛」里四条 scenario 名与正文相反，已改为 REMOVED 旧 requirement + ADDED「批准闸呈现与决策后收敛（审批档位口径）」承接，四条改名并删去一条重复；`openspec validate --all --strict` 与 `scripts/openspec-archive-check.mjs` 均通过。）
 - 「危险」分类保留为「静态不可证明只读」，只用于避免误重定向，不承担放行语义。
 - shell 包装器里的 vault 内写不做重定向，与现行口径一致；严格级别下由沙箱兜住写边界。
 - `[harness].review` 悬空 provider / model 的回落沿用 `session_naming` 的口径。

@@ -10,7 +10,7 @@
 //! 环境隔离与 harness_runtime.rs 同口径：XDG_CONFIG_HOME + HOME 指向临时目录，
 //! 多测串行（静态锁，env 是进程全局；REVIEW.md 「测试污染真实环境」条）。
 
-use lumir_lib::config::{self, HarnessConfig, HarnessPermissions, ProviderPreset, WireApi};
+use lumir_lib::config::{self, HarnessConfig, ProviderPreset, WireApi};
 use lumir_lib::fs_io::IgnorePolicy;
 use lumir_lib::harness::events::EventSink;
 use lumir_lib::harness::jsonl;
@@ -915,6 +915,10 @@ fn compact_closes_old_file_and_opens_summary_file() {
 fn sidecar_records_approval_decision() {
     let f = Fixture::new("sidecar-approval");
     f.write("a.md", "old\n");
+    f.write(
+        ".lumir/permissions.json",
+        "{\"deny\": [], \"tier\": \"ask\"}\n",
+    );
     let config = mock_config();
     let runtime = Runtime::default();
     runtime.acquire_turn(&f.scope(), &config).unwrap();
@@ -964,9 +968,7 @@ fn sidecar_records_approval_decision() {
         .unwrap()
         .to_string();
     runtime
-        .with_session(&f.scope(), |s| {
-            s.resolve_approval(&id, true, None, true, false)
-        })
+        .with_session(&f.scope(), |s| s.resolve_approval(&id, true, None))
         .expect("resolve ok")
         .expect("resolve ok");
     worker.join().unwrap();
@@ -981,8 +983,8 @@ fn sidecar_records_approval_decision() {
         .expect("approval sidecar 在列");
     assert_eq!(approval["tool"], "vault_delete");
     assert_eq!(approval["decision"], "approved");
-    // M413：「采纳且本会话不再问」的终态随 sidecar 落盘（true）；普通采纳为 false。
-    assert_eq!(approval["remember"], true);
+    // 人的批准只对那一次调用有效：sidecar 里没有「本会话不再问 / 以后都允许」的终态字段。
+    assert!(approval.get("remember").is_none() && approval.get("persist_rule").is_none());
     // sidecar 不打断配对：会话轮次对完整。
     assert_eq!(conversation_pairs(&file).len(), 2);
     check_recovery_sufficient(&files[0]).expect("恢复充分性成立");
@@ -1069,18 +1071,19 @@ fn sidecar_records_loop_max() {
 fn sidecar_deny_result_lives_in_next_request() {
     let f2 = Fixture::new("sidecar-deny");
     f2.write("a.md", "old\n");
-    let mut config2 = mock_config();
-    config2.permissions = HarnessPermissions {
-        allow: vec![],
-        deny: vec!["vault_patch".into()],
-    };
+    // 确定性拒绝：vault 命令规则 forbid（旧的用户 deny 规则表已退役）。
+    f2.write(
+        ".lumir/permissions.json",
+        "{\"deny\": [], \"commands\": [{\"pattern\": \"npm run deploy*\", \"decision\": \"forbid\"}]}\n",
+    );
+    let config2 = mock_config();
     let runtime2 = Runtime::default();
     runtime2.acquire_turn(&f2.scope(), &config2).unwrap();
     let sink2 = CollectSink::default();
     let script2 = r#"{"responses": [
-        {"tool_calls": [{"id": "c1", "name": "vault_patch",
-            "arguments": "{\"path\":\"a.md\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}"}]},
-        {"text": "好的，那我不改了。"}
+        {"tool_calls": [{"id": "c1", "name": "cli_run",
+            "arguments": "{\"command\":\"npm\",\"args\":[\"run\",\"deploy\"],\"purpose\":\"部署\"}"}]},
+        {"text": "好的，那我不部署了。"}
     ]}"#;
     let mut client2 = MockClient::from_str(script2, "deny").unwrap();
     drive_turn(

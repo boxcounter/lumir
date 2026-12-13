@@ -1,8 +1,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::config::HarnessPermissions;
-
 use super::budget;
 use super::output::{WebEnvelope, WebErrorCode, WebFetchMode, WebOperation, WebProviderIdentity};
 use super::preflight::{
@@ -19,17 +17,18 @@ const PREFLIGHT_HOP_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 pub struct WebExecutor {
     provider: Arc<dyn ProviderPlan>,
-    permissions: HarnessPermissions,
+    /// `web_access.origin_deny` 的规则清单。
+    origin_deny: Vec<String>,
     resolver: Arc<dyn WebDnsResolver>,
     preflight_transport: Arc<dyn WebTransport>,
     backoff: Arc<dyn WebBackoff>,
 }
 
 impl WebExecutor {
-    pub fn new(provider: Arc<dyn ProviderPlan>, permissions: HarnessPermissions) -> Self {
+    pub fn new(provider: Arc<dyn ProviderPlan>, origin_deny: Vec<String>) -> Self {
         Self {
             provider,
-            permissions,
+            origin_deny,
             resolver: Arc::new(SystemDnsResolver),
             preflight_transport: Arc::new(ReqwestWebTransport::new()),
             backoff: Arc::new(SystemWebBackoff),
@@ -39,14 +38,14 @@ impl WebExecutor {
     #[cfg(any(test, feature = "acceptance-web"))]
     pub fn with_dependencies_for_test(
         provider: Arc<dyn ProviderPlan>,
-        permissions: HarnessPermissions,
+        origin_deny: Vec<String>,
         resolver: Arc<dyn WebDnsResolver>,
         preflight_transport: Arc<dyn WebTransport>,
         backoff: Arc<dyn WebBackoff>,
     ) -> Self {
         Self {
             provider,
-            permissions,
+            origin_deny,
             resolver,
             preflight_transport,
             backoff,
@@ -98,7 +97,7 @@ impl WebExecutor {
                 }
                 let preflight = run_preflight(
                     &url,
-                    &self.permissions,
+                    &self.origin_deny,
                     self.resolver.clone(),
                     self.preflight_transport.clone(),
                     aborted.clone(),

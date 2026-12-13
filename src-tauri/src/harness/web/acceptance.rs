@@ -159,7 +159,7 @@ pub fn from_env(config: &HarnessConfig) -> Option<ConfiguredWebToolPort> {
     };
     let executor = WebExecutor::with_dependencies_for_test(
         provider,
-        config.permissions.clone(),
+        config.web_access.origin_deny.clone(),
         Arc::new(AcceptanceDns { answers }),
         Arc::new(transport),
         Arc::new(SystemWebBackoff),

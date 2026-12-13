@@ -32,6 +32,8 @@ fn panel(role: &str, text: &str) -> session::PanelMessage {
         web_input: None,
         status: None,
         decision: None,
+        review: None,
+        user_authored: false,
         ts: jsonl::unix_secs_now(),
     }
 }
@@ -408,17 +410,8 @@ fn withdraw_refuses_while_waiting_for_approval() {
         .acquire_turn(&fixture.scope, &fixture.config)
         .unwrap();
     let (tx, _rx) = std::sync::mpsc::channel();
-    let request = super::approval::ApprovalRequest::new(
-        "vault_patch".into(),
-        None,
-        None,
-        None,
-        None,
-        "a.md".into(),
-        None,
-        None,
-        tx,
-    );
+    let request =
+        super::approval::ApprovalRequest::new("vault_patch".into(), None, None, None, None, tx);
     fixture
         .runtime
         .park_approval(&fixture.scope, request)

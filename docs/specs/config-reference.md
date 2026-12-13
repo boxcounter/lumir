@@ -492,6 +492,32 @@ Tavily Key 归本表的 `tavily.api_key`（Tavily 不是 LLM provider），origi
   revision 写入；每次 Fetch 的权限判定与预检现场读取，改动**下一次判定**生效。本表只提供
   「查看 / 新增 / 移除 / 清空」的只读投影与写入口，MUST NOT 建立第二份 origin 状态。
 
+### 1.11 `harness.review` 表（审查模型）
+
+审查模型的 provider / model 选择（change `replace-permission-modes-with-review-tiers-dec12`，
+[ADR 0011](../adr/0011-harness-sandbox-and-auto-review.md) 第 7 节；规范正文见该 change 的
+「审查模型」「配置节 [harness]」两条，归档后进 living spec）。**位置在 `[harness]` 表内**，与 §1.7
+的 `session_naming` 同域同口径、**独立成表**（审查调用不复用命名表）。没有 `enabled`：审查是否发生由
+各 vault 策略文件里的审批档位决定，不由本表决定。
+
+| 键 | 类型 | 默认 | 取值范围 | 生效时机 | 真源 |
+|---|---|---|---|---|---|
+| `harness.review.provider` | string \| null | `null` | `providers` 表内的任意 provider id；`null` = 会话当前 provider | 每次审查取配置快照 ⇒ 改动**下一次审查**生效；id 不在映射内（含条目被装载期忽略）⇒ 装载期回落 `null` + 人话 warning | `config.rs` 的 `ReviewConfig`、`validate_review`、`HarnessConfig::review_target` |
+| `harness.review.model` | string \| null | `null` | 非空字符串，且须在**选定 provider** 的 `harness.providers.<id>.models` 清单内声明；`null` = 该 provider 的生效模型 | 同上 | 同上 |
+
+口径：
+
+- **缺省即默认**（proposal 裁决点 5）：整表缺席 / 单键缺席 = 跟随会话的 provider 与生效模型，零配置可用。
+  表内类型不符（`"model": 3`、整表写成字符串）走整文件回落（与 §1.7 同路）。
+- **回落规则同 §1.7**：悬空 `provider` ⇒ 回落 `null` + warning；`model` 不在选定 provider 的清单内 ⇒ 回落
+  `null`（= 生效模型）+ warning；空串按「未配置」归一 + warning；mock 下 `model` 只能是 `null`。
+  `model` 对照的是**审查自己选定**的 provider，不是会话的。
+- **调用形态**：独立 client（五字段同出一个 provider 条目，不混用会话 provider 的 key）、无工具、低推理档、
+  **30 秒**独立超时（`llm::REVIEW_TIMEOUT`；命名调用是 20 秒）；mock provider 走 fixture 顶层的 `reviews`
+  队列。**选便宜、快、不强制思考的型号**：审查在越界动作的关键路径上，延迟直接是等待时间。
+- **隐私面**：审查输入（用户消息 + 待审动作 + 环境说明）发往选定 provider。默认（`provider: null`）发往会话当前
+  provider，不引入新的数据接收方；显式指向其他 provider 即把这份输入交给该 provider。
+
 ## 2. 解析与容错口径
 
 - **未知键忽略**：新版写入的字段旧版读取不报错（向前兼容）。未知键在应用回写时**原样保留**（见 §3）。

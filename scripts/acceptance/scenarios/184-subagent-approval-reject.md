@@ -9,7 +9,9 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-subagent-reject.json"
-    permission_mode: read_only
+# 越界动作 vault_delete 在 ask 档直接进人的批准卡（子运行的批准透传到父会话）；原 read_only 档随旧三档退役。
+policy:
+  tier: ask
 steps:
   - name: 写入子代理定义 .lumir/agents/scriber.md
     do: vaultWrite

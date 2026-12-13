@@ -350,8 +350,7 @@ WebKit 一旦为某容器自绘 `::-webkit-scrollbar`，就把它两条轴一起
   公式 `.cm-lp-math-block`、mermaid 图 `.cm-lp-mermaid`（M663）。
 - **隐藏档**：`scrollbar-width: none` + `::-webkit-scrollbar { display: none }`。滚动能力保留（触控板手势 /
   程序化对齐），只是不占位、不上屏。现行消费者：标签栏（M257，与浏览器标签条同形态）、右缘 0 留白且
-  逐行有常驻钮的三处浮层列表——vault 切换浮层 `.vault-list`、harness 会话浮层 `.lumir-hp-sesspop-list`、
-  权限规则段 `.lumir-hp-permpop-rules`（M660）。
+  逐行有常驻钮的两处浮层列表——vault 切换浮层 `.vault-list`、harness 会话浮层 `.lumir-hp-sesspop-list`。
 - **原生 overlay 豁免档（白名单，逐条枚举）**：保留平台 overlay 条，MUST NOT 为该容器声明
   `scrollbar-width`（含 `thin` / `auto`），MUST NOT 为它写任何 `::-webkit-scrollbar` 规则——写了就把该
   容器翻成占位经典条，与本档的「不占宽」前提相悖。准入判据（三条同时成立）：静止态不占宽、右缘 8px 以上
@@ -419,8 +418,8 @@ overlay 环境为 0）。浮层 / 列表类滚动容器的验收场景 SHALL 先
 
 #### Scenario: 右缘带常驻钮的浮层列表归隐藏档
 
-- **WHEN** vault 切换浮层 / harness 会话浮层 / 权限规则段的列表长到纵向溢出（每行右侧有 20×20 常驻钮）
-- **THEN** 三个列表先满足 `scrollHeight > clientHeight`，且都不显示滚动条（隐藏档），滚动期间行尾的 ✕ / × / 删除钮始终完整可点
+- **WHEN** vault 切换浮层 / harness 会话浮层的列表长到纵向溢出（每行右侧有 20×20 常驻钮）
+- **THEN** 两个列表先满足 `scrollHeight > clientHeight`，且都不显示滚动条（隐藏档），滚动期间行尾的 ✕ / × / 删除钮始终完整可点
 
 #### Scenario: 新增滚动容器未登记即红
 
