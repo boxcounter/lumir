@@ -44,11 +44,11 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `fix-linked-image-arrow-wrap-dec13`；合并 master 的 merge hash 见「归档后」） | 评审 r1-delta2 clean 绑 `3e8e3a05` |
+| implemented | 是（合并 `860071c1`；分支 `fix-linked-image-arrow-wrap-dec13`） | 评审 r1-delta2 clean 绑 `3e8e3a05` |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是 | 整档 visual 在 `cab43727`（评审 r1-delta 返修 + 合入 master 后）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-linked-image-arrow-wrap-dec13/80-gate-visual.log`）；同 tip quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`78-gate-quick.log`） |
 | native PASS | 是：222i PASS（`3e8e3a05`）+ 222h / 12m PASS（`35b800bc`） | `.local/acceptance/2026-12-13/badge-arrow-final2/`（222i）、`.local/acceptance/2026-12-13/badge-arrow-final/`（222h / 12m，其后 src 未变） |
-| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+| archived | 是（归档提交 `619f37e5`；`--archived` PASS） | `--archived` PASS（2 条 MODIFIED / 50 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -58,6 +58,12 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 1 张像素基线，lead 依 Alex 选定的 A 代过目。
 5. **规格对账（归档前读数）**：attachment-display 1 条 MODIFIED（图片显示宽度的时序无关性）、editor-live-preview 1 条 MODIFIED（标准 Markdown 链接的形态分类）；`validate --all --strict` PASS；`docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
 
-### 归档后（归档完成后补）
+### 归档后 — 2026-12-13：
 
-（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）
+- 合并提交：`860071c1`（`git merge --no-ff`，分支基于 master `b0a84db3`，无冲突）。
+- 归档提交：`619f37e5`（父提交 `860071c1`）；归档目录 `openspec/changes/archive/2026-12-13-fix-linked-image-arrow-wrap-dec13/`，并入后的 living spec `openspec/specs/{attachment-display,editor-live-preview}/spec.md` 一并提交；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-linked-image-arrow-wrap-dec13`，exit 0）：`Task status: ✓ Complete`；`attachment-display: update`（`~ 1 modified`）、`editor-live-preview: update`（`~ 1 modified`）；`Totals: + 0, ~ 2, - 0, → 0`；`Change 'fix-linked-image-arrow-wrap-dec13' archived as '2026-12-13-fix-linked-image-arrow-wrap-dec13'`；`openspec-links: PASS（校验 773 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 4 篇 Markdown / 1 条相对链接）`（attachment-display 一条 `../../../docs/specs/image-reading.md` 标注「未修——规则不覆盖，留给链接门禁判」，链接门禁 `openspec-links: PASS`）。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-13-fix-linked-image-arrow-wrap-dec13：2 条 MODIFIED，对比 50 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-13）。
+- 归档后门禁：`CARGO_TARGET_DIR=/tmp/lumir-target-archivist scripts/gate.sh quick` → `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（2026-12-13）。
+- 新建 capability Purpose 核对：不适用（只改既有 `attachment-display` / `editor-live-preview`，无新建 living spec）。
