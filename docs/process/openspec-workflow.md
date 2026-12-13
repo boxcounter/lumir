@@ -135,6 +135,8 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 
 已知边界：同一 gap 里删一段、增一段时按位置配对判「改写」，故「删一段、原地写一段无关内容」会被当作改写放行——这类改动在 PR diff 里是可见的，不属本判据守的静默丢失面。
 
+**给 requirement 里的场景换名**（2026-12-14，change `rename-historical-scenarios-dec14`）：1.12 的 `validate` 对 MODIFIED 报 `omits scenario(s) the current spec still has`（不许删除或更名场景），对「同名 requirement 既 REMOVED 又 ADDED」报 `present in both ADDED and REMOVED`。要换场景名，delta 写 RENAMED 把该 requirement 腾到临时名、REMOVED 临时名、ADDED 原名整条新文本（归档按 RENAMED → REMOVED → MODIFIED → ADDED 应用，临时名不会进 living）。副作用：ADDED 追加在 living spec 末尾，该 requirement 的位置移到文件末（先后顺序无语义，不手工挪回）。`openspec-archive-check.mjs` 对「ADDED 恰为本 delta 某条 RENAMED 的 FROM 名」按整块替换逐段对账（与 MODIFIED 同一判据，被删段落同样要声明认领）；REMOVED 临时名只在「该 RENAMED 的 FROM 被本 delta ADDED 回来」时放行（RENAMED 后 REMOVED 而不 ADDED 回来是真删除，报红）；RENAMED 的 TO 已在 living 里（会撞名）、其它 ADDED 同名 / REMOVED 指向不存在的名字照旧报红。
+
 **活跃 change 的 MODIFIED 内容 MUST NOT 提前写进 living spec**（2026-10-18 Alex 裁决，2026-10-25 口径延续；原话：「如果只是需要两个字，不需要我做什么，那真的有必要等我回一句吗？」——归档默认放行的前提就是 delta 必须留下可对账的增量，不能先写进 living 把判据掏空）：living spec 只由 `archive` 从 delta 并入；change 仍活跃时直接改写 living，会让 delta 与 living 逐字相同——归档退化为纯目录移动，独立 reviewer 与「节点 2 五要件」的要件 5 都没有增量可核，上面的对账门禁也同样判不出任何东西（delta == living ⇒ 无段落可丢）。现场：change `trim-ignore-default-names` 的 delta 在活跃期被直接写进 `openspec/specs/{fs-io,file-tree}/spec.md`，沉淀为 finding `.tower/comms/findings/20261018-worker-m569-improve-change-trim-ignore-default-names-delta-living-spec-living.md`，M571 以「直接归档」处置。特例：行为随实现合并立即生效、living spec 必须描述现状（读者拿 living 当现状读）时允许提前改写，但须编排方在 mission 里**显式授权**并写明理由；授权只针对该 change，不构成后续 change 的先例。
 
 ## 有原型时的设计合同：视觉保真必填（2026-10-06）
