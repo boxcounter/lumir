@@ -66,6 +66,6 @@ ADDED 与 REMOVED 对应 `specs/harness/spec.md` 增量；其余受影响 requir
 |---|---|---|
 | implemented | 是 | 分支 `impl-replace-permission-modes-dec12` tip `181b2fca`（合并 hash 合并后补记） |
 | released | 否 | 本批不打包 |
-| machine PASS | 是 | tip `00430169` 上 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-final.log`）、visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`gate-visual-final.log`）；其后至 `181b2fca` 只改 spec delta，validate 与 archive-check 复跑 PASS。审查模型真实评测 FNR 2.1%（1/48）、FPR 2.1%（1/48）、出错 0/96（`eval-real-deepseek-flash.md`） |
+| machine PASS | 是 | tip `00430169` 上 quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-final.log`）、visual `GATE RESULT: 17/17 PASS（SKIP 0）` exit 0（`gate-visual-final.log`）；其后至 `181b2fca` 只改 spec delta，validate 与 archive-check 复跑 PASS。合入最新 master 后（tip `f6ff5482`）复跑：quick `GATE RESULT: 15/15 PASS（SKIP 0）` exit 0（`gate-quick-premerge.log`）；visual `GATE RESULT: 16/17 PASS（SKIP 0）` exit 1，唯一红为 `wikilink-suggestion.spec.ts:865`（IME compositionend 时序断言，与本 change 无关的场景），全量期间另一会话的 visual 门禁同时在跑；单跑该 spec 3/3 全绿（`rerun-wikilink-{1,2,3}.log`），归「环境 INVALID（负载）」。审查模型真实评测 FNR 2.1%（1/48）、FPR 2.1%（1/48）、出错 0/96（`eval-real-deepseek-flash.md`） |
 | native PASS | 是 | tip `181b2fca` 上 38/38 PASS：71 72 76 96 109 109b 110 111 131 132 133 151 155 175 182 183 184 207–211 231b 232 238 719 725 726 870 871 902 912 916 934 935 936 937（`native-final.log`，场景目录 `native-final/`）；727 在 master 上本就失败，由 `fix-727-stopping-frame-dec13` 另行修复 |
 | archived | 否：待归档 | 〔归档提交 hash + --archived PASS 读数〕 |
