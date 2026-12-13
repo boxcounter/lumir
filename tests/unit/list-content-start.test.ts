@@ -47,12 +47,9 @@ test("L6 正向：真列表 / 嵌套 / 有序的内容起点接管", () => {
   }
 });
 
-test("L6 正向：裸 marker 行编辑态与段落后 `- ` 的 setext 候选接管", () => {
-  // 非 setext 裸 marker（`+` 不能作 setext 下线）：编辑态由 listLineRender 的 bare 分支判定。
-  let doc = "para\n+ ";
-  assert.equal(listContentStartAt(stateAt(doc, doc.length), doc.length), true);
+test("L6 正向：语法树已接管的真空项与段落后 `- ` 的 setext 候选接管", () => {
   // 语法树已接管的真空项（`- ` 独占文档）走 hidden.to 分支。
-  doc = "- ";
+  let doc = "- ";
   assert.equal(listContentStartAt(stateAt(doc, doc.length), doc.length), true);
   // 段落后 `- `：树里是 SetextHeading2，渲染按标题语义不建 widget，但 L6 明确覆盖这一格。
   doc = "词汇\n- ";
@@ -60,7 +57,6 @@ test("L6 正向：裸 marker 行编辑态与段落后 `- ` 的 setext 候选接�
   doc = "para\n- ";
   assert.equal(listContentStartAt(stateAt(doc, doc.length), doc.length), true);
 });
-
 test("L6 反向：普通段落 / 行内非起点 / 表格 / 代码块 MUST NOT 接管", () => {
   const cases: [string, string, number][] = [
     ["普通段落中间", "alpha beta", 5],
@@ -78,9 +74,14 @@ test("L6 反向：普通段落 / 行内非起点 / 表格 / 代码块 MUST NOT �
   }
 });
 
-test("L6 裸 marker 行的编辑态门控：选区不在该行时不接管", () => {
-  const doc = "para\n+ ";
-  const id = (text: string, selection: number) => completeTree(EditorState.create({ doc: text, selection: { anchor: selection }, extensions: MD }));
-  assert.equal(listContentStartAt(id(doc, doc.length), doc.length), true, "光标驻留时裸 marker 行属 L6");
-  assert.equal(listContentStartAt(id(doc, 2), doc.length), false, "光标在上一行时裸 marker 行尚未进入编辑态");
+test("L6 / S2：语法树判为段落的 marker 形文本行（非结构行）不是内容起点，与光标无关", () => {
+  // change retire-bare-marker-editing-state 撤销裸 marker 编辑态：`para\n+ ` 等行按字面显示，其上的
+  // 普通输入与 IME 走普通文本路径（docs/specs/lists.md S2）。旧口径下光标驻留时归 L6。
+  for (const doc of ["para\n+ ", "para\n1. ", "para\n2. abc", "- a\n  1. ", "- a\n  2. x", "> para\n> 1. "]) {
+    const line = stateAt(doc, 0).doc.line(2);
+    const content = line.from + (line.text.search(/[.)+*-] /) + 2);
+    for (const caret of [0, content, doc.length]) {
+      assert.equal(listContentStartAt(stateAt(doc, caret), content), false, `${JSON.stringify(doc)} caret ${caret}：MUST NOT 归 L6`);
+    }
+  }
 });

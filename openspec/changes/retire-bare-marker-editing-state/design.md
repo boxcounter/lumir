@@ -39,11 +39,11 @@
 
 ### 3.1 规则
 
-- **N1（形态无关）**：非结构行上的 Enter 与 Backspace，结果 SHALL 等于把该行的 marker 形文本换成同长普通字母（`2.` → `ab`）后、在同一位置按同一键的结果（换回字母后再逐字节对应）。marker 形文本 MUST NOT 让按键走另一条分派。唯一的已知例外见 §3.3。
-- **N2（结果）**，由 N1 与现有分派链推出：
+- **F1（形态无关）**：非结构行上的 Enter 与 Backspace，结果 SHALL 等于把该行的 marker 形文本换成同长普通字母（`2.` → `ab`）后、在同一位置按同一键的结果（换回字母后再逐字节对应）。marker 形文本 MUST NOT 让按键走另一条分派。唯一的已知例外见 §3.3。
+- **F2（结果）**，由 F1 与现有分派链推出：
   - Enter：列表项外的段落按 `enterMarkdownNewline` 平换行（新行不带缩进、光标右侧空白并入删除区间、光标左侧空白保留）；列表项里的段落与引用里的段落由上游续行命令续写容器前缀（列表项续写项内容列缩进、引用续写 `> `），并删去光标左侧的行尾空白——与该容器里任何一行普通文字按 Enter 相同。
   - Backspace：光标紧跟容器标记（引用 `> `、项内缩进）时按上游 `deleteMarkupBackward` 删一级标记；其余位置删光标前一个字素。marker 形文本里的空格、`.`、数字都是普通字符，一次删一个。
-- **N3（不补字节）**：MUST NOT 为了让结构成立而插入用户没敲的字节（如段落下敲 `1. ` 时自动插空行），也 MUST NOT 按 marker 形态猜测「用户想退出列表」而一次删掉 marker（ADR 0012 第 8 条与 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md) 第 8 条）。
+- **F3（不补字节）**：MUST NOT 为了让结构成立而插入用户没敲的字节（如段落下敲 `1. ` 时自动插空行），也 MUST NOT 按 marker 形态猜测「用户想退出列表」而一次删掉 marker（ADR 0012 第 8 条与 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md) 第 8 条）。
 
 ### 3.2 逐形态期望终态（`|` 为光标；实测：关掉裸行分派后跑生产 `enterWithAutoIndent` 与「`deleteMarkupBackward` → 单字符删除」，2026-12-13）
 
@@ -76,7 +76,7 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 上游 `insertNewlineContinueMarkupCommand`（`@codemirror/lang-markdown` 6.5.2，`dist/index.cjs` 第 267 行）判断续行是否缩进不足时，用 `/^[\s\d.)\-+*>]*/` 量行首长度——把 marker 形字符也算作前缀。于是列表项里 0 ≤ c < W 的非结构行（`- a\n 2. x`、lazy 的 `- a\n2. x`）按 Enter 得到带项内容列缩进的新行，而同位置的普通字母得到无缩进的新行。两种新行都留在同一项的段落里（结构相同），差别只在新行的行首空白。
 
-处置（编排方 2026-12-13 代裁）：沿用上游，不修；登记 `docs/specs/lists.md` 已知边界；N1 的属性测试对这一格只断言「新行属于同一列表项段落」。理由：分派类别与结构判定都来自语法树，差异只是上游命令写出的新行缩进；修它要在 Lumir 侧复写上游续行的上下文计算或对掩码文档重跑上游命令，代价与风险大于收益。N1 的属性测试对这一格只断言「新行属于同一列表项段落」，在 lists.md 已知边界登记。
+处置（编排方 2026-12-13 代裁）：沿用上游，不修；登记 `docs/specs/lists.md` 已知边界；F1 的属性测试对这一格只断言「新行属于同一列表项段落」。理由：分派类别与结构判定都来自语法树，差异只是上游命令写出的新行缩进；修它要在 Lumir 侧复写上游续行的上下文计算或对掩码文档重跑上游命令，代价与风险大于收益。F1 的属性测试对这一格只断言「新行属于同一列表项段落」，在 lists.md 已知边界登记。
 
 ### 3.4 不变的相邻形态
 
@@ -103,7 +103,7 @@ ADR 0012 Consequences 初稿把两种结果称为「不合格」（已随本 cha
 
 - **G1 显示不越过树**：`listLineRender` 返回的 marker（项首行判定）只出现在模型判为 `ListItem` 首行的行；`hidden` 区间落在该项的「行首缩进 + `ListMark` + 任务框 + 尾随空白」或引用续行的容器前缀内。
 - **G2 结构与光标无关**：同一行在全部选区下的 `info`（item / first）相同；随选区变化的只有「真列表无空格空项的活动呈现」这一项显露。
-- **G3 按键同判**：`listContentStartAt` 与 `listHiddenRangeAt` 只在 G1 允许的区间命中；非结构行上 Enter / Backspace 满足 N1（与字母对照逐字节同形；§3.3 的格只断言新行仍在同一项段落）。
+- **G3 按键同判**：`listContentStartAt` 与 `listHiddenRangeAt` 只在 G1 允许的区间命中；非结构行上 Enter / Backspace 满足 F1（与字母对照逐字节同形；§3.3 的格只断言新行仍在同一项段落）。
 - 反向必红：把裸 marker 编辑态装回去（恢复 `listLineRender` 的裸行分支与两个裸行命令），G1、G2、G3 MUST 各自变红。
 
 ### 5.2 Chromium 层（全部构造，`tests/visual/scenes/reveal-only-guard.spec.ts`）
@@ -120,9 +120,9 @@ Node 层不能 import `src/preview/livePreview.ts`（参数属性，见 `src/ent
 
 ## 6. 合同与测试的清扫面
 
-- `docs/specs/lists.md`：删「裸 marker 行条款」B1–B4 与其证伪方式；「真空列表无空格空项的活动呈现」一段移到新节（显露）；L5 / L6 / L7 / L8 / L10 中裸行句子删去；新增「非结构行」一节写 N1–N3 与 §3.3 的已知边界；文件头状态行补本 change。
+- `docs/specs/lists.md`：删「裸 marker 行条款」B1–B4 与其证伪方式；「真空列表无空格空项的活动呈现」一段移到新节（显露）；L5 / L6 / L7 / L8 / L10 中裸行句子删去；新增「非结构行」一节写 F1–F3 与 §3.3 的已知边界；文件头状态行补本 change。
 - `docs/specs/editor-caret.md` C6 的「裸 marker 行的编辑态标记」与纯判定表的「裸行编辑态门控」；`docs/specs/replace-widget-contracts.md` 删 `list-marker-bare` 行，`list-marker-first` 的「唯一例外」指针改到新节；`tests/unit/replace-widget-registry.test.ts` 同步。
 - living spec `editor-live-preview`：见本 change 的 spec 增量（REMOVED 两条、ADDED 两条、MODIFIED 六条）。
 - 代码注释：`src/enter-indent.ts` 文件头第 0 条与尾部 M461 一节、`src/keys.ts` 第 98 行、`src/editor.ts` 第 984 行与 2638 行、`src/preview/lists.ts` 的裸行注释。
-- 测试改写（它们钉的正是被推翻的行为）：`tests/unit/bare-marker-block.test.ts`、`list-marker-separator-dec05.test.ts`、`ordered-list-auto-mode.test.ts`、`list-content-start.test.ts`、`list-lazy-continuation.test.ts`、`list-marker-width.test.ts`、`editing-oracle-model.ts` / `editing-oracle.test.ts` 的裸行模型；`tests/visual/scenes/list-semantics-dec05.spec.ts`、`lists.spec.ts`（M461 用例）、`editing-oracle.spec.ts`（裸 marker Backspace 与 IME 裸 marker 格）、`markdown-editing-stability.spec.ts`（裸 marker 行盒格）、`quote-list-geometry.spec.ts`（容器内裸候选格）。原则：断言改成「按字面显示 + N1 按键」，不删覆盖面。
+- 测试改写（它们钉的正是被推翻的行为）：`tests/unit/bare-marker-block.test.ts`、`list-marker-separator-dec05.test.ts`、`ordered-list-auto-mode.test.ts`、`list-content-start.test.ts`、`list-lazy-continuation.test.ts`、`list-marker-width.test.ts`、`editing-oracle-model.ts` / `editing-oracle.test.ts` 的裸行模型；`tests/visual/scenes/list-semantics-dec05.spec.ts`、`lists.spec.ts`（M461 用例）、`editing-oracle.spec.ts`（裸 marker Backspace 与 IME 裸 marker 格）、`markdown-editing-stability.spec.ts`（裸 marker 行盒格）、`quote-list-geometry.spec.ts`（容器内裸候选格）。原则：断言改成「按字面显示 + F1 按键」，不删覆盖面。
 - 真机场景：`153-ordered-list-auto-mode` 改写为改后语义；回扫 `100`、`120`、`120w`、`153`、`255`、`260`、`271`、`272`、`894`、`895`。

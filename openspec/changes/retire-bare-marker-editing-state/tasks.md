@@ -11,7 +11,7 @@
 
 ## 1. 合同
 
-- [ ] 1.1 `docs/specs/lists.md`：删「裸 marker 行条款」B1–B4 及其证伪方式；「真空列表无空格空项的活动呈现」移入新节（显露）；新增「非结构行」一节（N1–N3、§3.3 已知边界、转换时刻）；L5 / L6 / L7 / L8 / L10 删去裸行句子；文件头状态行补本 change。
+- [ ] 1.1 `docs/specs/lists.md`：删「裸 marker 行条款」B1–B4 及其证伪方式；「真空列表无空格空项的活动呈现」移入新节（显露）；新增「非结构行」一节（F1–F3、§3.3 已知边界、转换时刻）；L5 / L6 / L7 / L8 / L10 删去裸行句子；文件头状态行补本 change。
 - [ ] 1.2 `docs/specs/editor-caret.md` C6 与纯判定表、`docs/specs/replace-widget-contracts.md`（删 `list-marker-bare` 行，`list-marker-first` 的例外指针改到新节）。
 - [ ] 1.3 `rg` 清扫旧表述（REVIEW.md「设定类现状断言只读了一句话」条）：`裸 marker`、`裸行`、`bareListMarkerLine`、`M461` 在 `src/`、`docs/specs/`、`tests/`、`scripts/acceptance/` 的残留逐处改准或删去；归档目录不动。
 
@@ -24,11 +24,11 @@
 
 ## 3. 测试与反向必红
 
-- [ ] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 N1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
+- [ ] 3.1 守门单元层（design §5.1）：在起草期骨架上改写——不变量 I1（渲染与命令同判）保留；模型期望改为「按语法树：c = 0 与 c ≥ 1 都不是候选」，即任何非结构行都不按 marker 渲染、不被列表分派；加入 G1–G3 与 F1（形态无关，§3.3 的格只断言新行在同一项段落）；分布扩到前一行 × 引用 × 选区位置。文件按新 change 改名。
 - [ ] 3.2 守门 chromium 层（design §5.2）：新 `tests/visual/scenes/reveal-only-guard.spec.ts`，全部构造 × 每个光标位置，断言一 / 二；独立模型用 `@lezer/markdown` + GFM 在测试进程里解析。
 - [ ] 3.3 转换时刻：chromium CDP 真引擎组合用例（`para\n1. `、`- a\n  1. `、`para\n+ ` 上组合 `s` → 删空 → 提交「是」），断言组合期 marker 数 0、提交后 1、删回空项后 0，一次撤销复原；普通键入首字的同拍转换另判一次。
 - [ ] 3.4 改写钉住旧行为的断言（design §6 清单）：`bare-marker-block`、`list-marker-separator-dec05`、`ordered-list-auto-mode`、`list-content-start`、`list-lazy-continuation`、`list-marker-width`、`editing-oracle-model` / `editing-oracle`（单测）；`list-semantics-dec05`、`lists`（M461 用例）、`editing-oracle`（裸 marker Backspace、IME 裸 marker 格）、`markdown-editing-stability`（裸 marker 行盒格）、`quote-list-geometry`（容器内裸候选格）（视觉）。每处写明对应的新条款；覆盖面只改期望、不删形态。
-- [ ] 3.5 反向必红：恢复裸 marker 编辑态（渲染分支 + 两个命令）⇒ 3.1 的 G1 / G2 / G3 / N1 与 3.2 的断言一 / 二各自变红；「未闭合 `**` 也加粗」变异 ⇒ 3.2 断言一红；视觉变异走 `scripts/visual/mutation-check.sh`。红 / 绿两次读数进证据目录。
+- [ ] 3.5 反向必红：恢复裸 marker 编辑态（渲染分支 + 两个命令）⇒ 3.1 的 G1 / G2 / G3 / F1 与 3.2 的断言一 / 二各自变红；「未闭合 `**` 也加粗」变异 ⇒ 3.2 断言一红；视觉变异走 `scripts/visual/mutation-check.sh`。红 / 绿两次读数进证据目录。
 
 ## 4. 真机验收
 

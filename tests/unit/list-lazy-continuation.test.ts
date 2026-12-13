@@ -249,20 +249,21 @@ test("L5 反向用例：lazy continuation 行不隐藏任何源码（L1 的渲�
     const text = Text.of(doc.split("\n"));
     const render = listLineRender(parser.parse(doc), text, text.line(2), false);
     assert.equal(render.hidden, null, `${JSON.stringify(doc)}：lazy 行按顶层段落渲染，MUST NOT 隐藏行首字符`);
-    assert.equal(render.bare, null, "语法树已接管的项内段落不是裸 marker 行");
+    assert.equal(render.info?.first ?? false, false, "语法树已接管的项内段落不是项首行");
   }
 });
 
-test("L5 门控：裸 marker 行只在判据选区与该行相接时隐藏源码（B1 的编辑态）", () => {
+test("L5 / S2：段落后的 marker 形文本行（非结构行）在两种选区状态下都不隐藏源码", () => {
+  // change retire-bare-marker-editing-state 撤销裸 marker 编辑态：`para\n1. ` 按字面渲染，与光标无关
+  // （docs/specs/lists.md S2）。旧口径下编辑态会藏起 `1. `。
   const doc = "para\n1. ";
   const text = Text.of(doc.split("\n"));
   const line = text.line(2);
-  const off = listLineRender(parser.parse(doc), text, line, false);
-  assert.equal(off.hidden, null, "光标不在该行：仍是字面文本，没有隐藏区间（否则水平移动会跳过看得见的字符）");
-  assert.equal(off.bare, null, "非编辑态不给裸行判定");
-  const on = listLineRender(parser.parse(doc), text, line, true);
-  assert.ok(on.bare !== null, "编辑态给出裸行判定（M461）");
-  assert.deepEqual(on.hidden, { from: line.from, to: line.from + 3 }, "编辑态藏 marker + 空格");
+  for (const editing of [false, true]) {
+    const render = listLineRender(parser.parse(doc), text, line, editing);
+    assert.equal(render.hidden, null, `editing=${editing}：MUST NOT 隐藏 marker 形文本`);
+    assert.equal(render.info, null, `editing=${editing}：不是列表项`);
+  }
 });
 
 /** 与生产同一份语言配置的 state（`listHiddenRangeAt` 读 `syntaxTree(state)`，必须先过 completeTree）。 */
@@ -305,16 +306,16 @@ test("C6 / L5：项内段落行的行首空白没有原子步（L1：空白可�
   assert.equal(listHiddenRangeAt(state, line.from + 2, false), line.from, "引用内：缩进内部后退 → 可见行首");
 });
 
-test("C6：裸 marker 行的原子步跟随编辑态门控（光标不在该行时逐字符通行）", () => {
-  // `2. ` 起号的空列表项按 CommonMark 不能打断段落（能打断的只有 `1. `）——这才是裸行形态；
-  // `1. abc` 会被解析成真列表，门控不参与。
+test("C6 / S2：段落后的 marker 形文本行没有原子步，光标在不在该行都逐字符通行", () => {
+  // `2. ` 起号不能打断段落（能打断的只有 `1.`），语法树判为段落：change retire-bare-marker-editing-state
+  // 之后它按字面显示，没有隐藏区间，也就没有原子步（旧口径下编辑态会一步跨过 `2. `）。
   const doc = "para\n2. abc";
   const line = Text.of(doc.split("\n")).line(2);
-  // 光标在段落行：该行是字面文本（`1. ` 可见），区间内部的位置没有隐藏语义。
-  const away = stateAt(doc, 0);
-  assert.equal(listHiddenRangeAt(away, line.from + 1, true), null, "非编辑态：看不见的源码不存在，不钳制");
-  // 光标在该行行首（B1：行首算驻留）：进入编辑态，marker 藏起来，内部位置一步跨过。
-  const on = stateAt(doc, line.from);
-  assert.equal(listHiddenRangeAt(on, line.from + 1, true), line.from + 3, "编辑态：钳到正文起点");
-  assert.equal(listHiddenRangeAt(on, line.from + 2, false), line.from, "编辑态：钳到可见行首");
+  for (const caret of [0, line.from, line.to]) {
+    const state = stateAt(doc, caret);
+    for (const pos of [line.from + 1, line.from + 2]) {
+      assert.equal(listHiddenRangeAt(state, pos, true), null, `caret ${caret} pos ${pos}：不钳制（前进）`);
+      assert.equal(listHiddenRangeAt(state, pos, false), null, `caret ${caret} pos ${pos}：不钳制（后退）`);
+    }
+  }
 });

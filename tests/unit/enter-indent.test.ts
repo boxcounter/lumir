@@ -281,10 +281,12 @@ test("行首 Enter 的命令层钉固（M399 问题 1）：换行确实发生、
 // 上游 `insertNewlineContinueMarkupCommand`，其缩进是结构的一部分——下面成对钉住。
 
 test("md 散文 / 段首 marker 的回落：不再产生带行首空白的下一行（矩阵第 7/12 行）", () => {
+  // `  + ` 是空 bullet 形文本，按 CommonMark 不能打断段落，语法树判为段落——非结构行（docs/specs/lists.md
+  // S3，change retire-bare-marker-editing-state）：与普通文字同样平换行，MUST NOT 当空项删去 marker。
   const bareEmpty = pressEnterAt("alpha\n  + ", 10, "md", true, MD);
   assert.equal(bareEmpty.handled, true);
-  assert.equal(bareEmpty.doc, "alpha\n", "裸空项退出：marker 与无意义缩进一并删去");
-  assert.equal(bareEmpty.cursor, 6, "光标落在第 2 行列 0");
+  assert.equal(bareEmpty.doc, "alpha\n  + \n", "非结构行平换行，`  + ` 原样留在上一行");
+  assert.equal(bareEmpty.cursor, 11, "光标落在新行列 0");
 
   const setext = pressEnterAt("alpha\n  - ", 10, "md", true, MD);
   assert.equal(setext.doc, "alpha\n  - \n", "setext 下线后的新行 MUST NOT 照抄 `  `");
@@ -314,11 +316,11 @@ test("对照：上游列表续行、代码块与引用的缩进照旧（矩阵�
   }
 });
 
-test("裸空项退出保留合法 `>` 引用前缀、丢掉纯空白缩进（光标列 = 前缀宽）", () => {
+test("引用内的空 bullet 形段落行：上游续写引用前缀、删光标左侧行尾空白（非结构行，lists.md S3）", () => {
   const result = pressEnterAt("> para\n>   + ", 13, "md", true, MD);
   assert.equal(result.handled, true);
-  assert.equal(result.doc, "> para\n> ", "引用前缀保留；引用内的多余缩进是空白，一并删去");
-  assert.equal(result.cursor, 9, "光标落在引用前缀之后（第 2 行列 2）");
+  assert.equal(result.doc, "> para\n>   +\n> ", "与 `>   a ` 同形：续写 `> `，MUST NOT 当空项删去 marker");
+  assert.equal(result.cursor, result.doc.length, "光标落在新行引用前缀之后");
 });
 
 test("只读会话里的 md 散文：回落分支 MUST NOT 改文档（统一守卫在入口）", () => {
