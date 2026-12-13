@@ -6,7 +6,8 @@
 
 - [x] 0.1 复现：真 lezer + 生产函数逐形态读数；属性测试骨架 3,182 行，c ≥ 1 的项内段落行 482 / 578 行分叉（`tests/unit/bare-marker-true-continuation-dec13.test.ts`，起草期提交 `1785bace`）。
 - [x] 0.2 非结构行 Enter / Backspace 的「今天 / 改后 / 普通字母对照」三列实测（design §3.2）。
-- [ ] 0.3 节点 1：proposal 送 Alex；裁决点 1（P / Q）的裁决原话与日期写进 proposal 头部。选 Q 时重写 design §3 与 spec 增量的非结构行一节。
+- [x] 0.3 节点 1：Alex 2026-12-13「那我对提案没有异议，通过，采纳选项 P。」写进 proposal 头部与裁决点 1；编排方代裁 §3.3 写进 design。
+- [x] 0.4 ADR 0012 Consequences「非结构行上的按键」一条按选项 P 勘误（头部「修订」行、正文更正、裁决记录追加原话；先例 ADR 0011）。
 
 ## 1. 合同
 
