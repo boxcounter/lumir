@@ -73,7 +73,9 @@ return page.locator(".cm-content").evaluate(async (el, docLen) => {
 }, doc.length);
 }
 
-const DOCS = ["- a\n  1. ", "- a\n  ab ", "- [ ] a\n  1. ", "- a\n  2. x", "para\n1. ", "para\nab ", "> para\n> 1. ", "> - a\n>   2. x"] as const;
+// 末三格（change show-quote-leading-whitespace-dec13）：容器链行的行首空白改为可见文本后，组合起点前紧邻的是可编辑空白——
+// 引用里的列表续行（`>` 之后）、列表项里的引用行（`>` 之前的项缩进）、引用段落的 lazy 行；同一道守卫按位置约束，不读行类型。
+const DOCS = ["- a\n  1. ", "- a\n  ab ", "- [ ] a\n  1. ", "- a\n  2. x", "para\n1. ", "para\nab ", "> para\n> 1. ", "> - a\n>   2. x", "> - a\n>   b ", "- a\n  > q ", "> a\n  q "] as const;
 
 for (const doc of DOCS) {
   test("组合删空不越过组合起点：" + JSON.stringify(doc), async ({ page }) => {
@@ -83,7 +85,9 @@ for (const doc of DOCS) {
     expect(out.doc, "组合删空后组合起点之前的源码逐字节不变").toBe(doc);
     expect(out.head, "光标落在组合起点").toBe(doc.length);
     // 引用前缀 / 列表 marker 在非编辑行上会被装饰替换；目标行是光标所在行，比较去掉不可编辑节点后的可见文本与源码尾部。
-    expect(out.stateLine.endsWith(out.domLine.replace(/^\s*>\s?/, "")) || out.domLine === out.stateLine, "DOM 行与 state 行一致（被删的那段已重绘）：" + JSON.stringify(out)).toBe(true);
+    // 引用标记 `>` 与其分隔空格可能被隐藏，其余行首空白（列表项缩进等）可见（change show-quote-leading-whitespace-dec13）：两侧都剥掉 `>` 段再比。
+    const unquote = (text: string) => text.replace(/>[ ]?/g, "");
+    expect(unquote(out.stateLine).endsWith(unquote(out.domLine)) || out.domLine === out.stateLine, "DOM 行与 state 行一致（被删的那段已重绘）：" + JSON.stringify(out)).toBe(true);
     expect(out.domLine.trimEnd().length, "DOM 行没有丢字：" + JSON.stringify(out)).toBeGreaterThanOrEqual(out.before.trimEnd().length);
     await page.keyboard.type("x");
     await expect.poll(() => readDocument(page)).toBe(doc + "x");
