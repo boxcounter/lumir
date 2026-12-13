@@ -58,8 +58,10 @@
 
 ## 5. 验证
 
-- [ ] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 5.2 `scripts/gate.sh quick` 照抄 `GATE RESULT` 原文行与退出码
-- [ ] 5.3 改了 `src/preview/**`：按 `/tmp/lumir-visual-gate.queue` 排队，在最终 tip 跑 `scripts/gate.sh visual`，照抄 `GATE RESULT` 与退出码；不得 `--update`（如有基线差异，截图交 Alex 过目）
-- [ ] 5.4 新增 / 修改的断言逐条做**反向必红**实测（汇总 3.5、4.3），两次读数记进证据。
-- [ ] 5.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS / native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。
+- [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（`Totals: 34 passed, 0 failed (34 items)`；随整档门禁的 openspec-validate 项 PASS）
+- [x] 5.2 `scripts/gate.sh quick` 照抄 `GATE RESULT` 原文行与退出码：tip `bd520c9a` 上 `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/gate-quick-r3.log`）；最终 tip 的 quick 各项随 5.3 的 visual 档一并 PASS
+- [x] 5.3 改了 `src/preview/**`：按 `/tmp/lumir-visual-gate.queue` 排队，在最终 tip 跑 `scripts/gate.sh visual`，照抄 `GATE RESULT` 与退出码；不得 `--update`（如有基线差异，截图交 Alex 过目）
+  - 最终代码 tip `6d7ef37a`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0；visual-regression `3070 passed / 17 skipped`（50.2m），无基线变更、未 `--update`（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/gate-visual-r3.log`）。
+  - 前两轮：r1（tip `f15a3225`）`16/17 PASS`，m264 一条旧期望未改（测试 oracle 缺陷，`13831e21` 修）；r2（tip `802276ec`）`16/17 PASS`，editor-transition-matrix settling/deleteBackward 五格被组合前缀守卫误收窄（产品回归，`4860dd63` 修，见 6.4）。
+- [x] 5.4 新增 / 修改的断言逐条做**反向必红**实测（汇总 3.2 起草期骨架、3.5、4.3、6.4 r2），两次读数记进证据。
+- [x] 5.5 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（口径见 `docs/process/openspec-workflow.md`「状态分列」）implemented / released / machine PASS / native PASS / archived；失败项按「失败与 finding 归类」四类归因，不混算。

@@ -90,8 +90,10 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待实现 |
+| implemented | 是 | 分支 `retire-bare-marker-editing-state`，起草 `1785bace`…最终代码 tip `6d7ef37a`（未合并） |
 | released | 否 | 本批不打包 |
-| machine PASS | 否 | 待实现 |
-| native PASS | 否 | 待实现 |
-| archived | 否 | 待归档 |
+| machine PASS | 是 | tip `6d7ef37a`：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（visual-regression 3070 passed / 17 skipped，`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/gate-visual-r3.log`）；tip `bd520c9a`：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0 |
+| native PASS | 是 | 回扫 10/10 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/acceptance-rescan-r2.log`，含改写后的 153）；999r P1 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999r-ime-convert-manual-tmp-20261213-174611/`、`-175208/`）；999t 修复后 PASS（`/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/retire-bare-marker-editing-state/evidence-999t-ime-swallow-compare-tmp-20261213-184755/`） |
+| archived | 否 | 待归档（待独立评审） |
+
+失败与归因（不混算）：真机回扫 r1 中止 = 环境 INVALID（让出机器）；999r 首轮两次提交窗口空格未送达 = 环境 INVALID（操作时序）；999s 自测 r1 INVALID = 测试基础设施（imeDrive 合成节点失联）、r2 FAIL = 测试 oracle 缺陷（AX 序列化）；visual r1 m264 = 测试 oracle 缺陷；999r P2 吞字 = 产品回归（本 change 暴露，6.x 修复）；visual r2 matrix 五格 = 产品回归（守卫过度约束，`4860dd63` 修复）。
