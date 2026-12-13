@@ -51,7 +51,7 @@ steps:
 
   - name: hover 读数——口径文本（M443 改准后气泡的命中率行点明会话口径）
     do: hover
-    target: { anchor: { role: AXPopUpButton, any: "/权限模式/" }, offsetX: 24 }
+    target: { anchor: { role: AXPopUpButton, any: "/审批档位/" }, offsetX: 24 }
     expect:
       - label: 气泡在场（本次读取真的读到了翻出的气泡；M526 起 D463 tokens 形态 + M532 起 k/m 单位）
         ax: { has: "/上下文：已用\\s*65\\.5k\\s*\\/\\s*131k\\s*tokens（50%）/" }

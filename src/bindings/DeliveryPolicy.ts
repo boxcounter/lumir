@@ -3,7 +3,7 @@
 /**
  * 触达策略三档（change add-cron-runtime-daemon，design §5）：到点后做什么。
  *
- * **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`PermissionMode`] 同一形态），
+ * **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`ProviderPreset`] 同一形态），
  * 运行时拿到的必是三档之一。闭集合外取值回落缺省档并**保留任务**——向「不花 token」的
  * 保守方向回落（design §7.2）。
  *

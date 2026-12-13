@@ -12,7 +12,7 @@
         {
           "id": "call_curl",
           "name": "cli_run",
-          "arguments": "{\"command\":\"curl\",\"args\":[\"https://example.com/a\"],\"purpose\":\"检查网页工具不可用时是否仍按原权限问 curl\"}"
+          "arguments": "{\"command\":\"curl\",\"args\":[\"-X\",\"POST\",\"https://example.com/a\"],\"purpose\":\"检查网页工具不可用时 curl 的上传仍按原权限问\"}"
         }
       ]
     },

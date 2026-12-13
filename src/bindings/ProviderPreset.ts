@@ -5,7 +5,7 @@
  * add-harness-anthropic-messages-dec08 增补）：**行为由 preset
  * 决定，不由 id 猜**——id 叫 `kimi` 不代表协议是 kimi。
  *
- * **闭集合**：取值校验在 Rust 侧完成（与 `UiTheme` / `PermissionMode` 同一形态）；条目声明
+ * **闭集合**：取值校验在 Rust 侧完成（与 `UiTheme` / `WireApi` 同一形态）；条目声明
  * 闭集合外的预设时整条忽略（猜错协议比丢弃更危险，design §2.1）。
  *
  * `Deserialize` 只服务设置 patch 的强类型契约（`settings::ProviderEdit::Add`）；装载期仍走

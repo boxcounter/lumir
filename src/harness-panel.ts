@@ -119,12 +119,14 @@ import {
   harnessListSessions,
   harnessNewSession,
   harnessPathDenied,
-  harnessPermissionRuleRemove,
+  harnessSandboxState,
   harnessReadImage,
   harnessResumeSession,
   harnessRetry,
   harnessSend,
+  harnessSetSandbox,
   harnessSetThinkingEffort,
+  harnessSetTier,
   harnessSkillsList,
   harnessState,
   harnessSteer,
@@ -137,7 +139,9 @@ import {
   openExternalUrl,
   uncoveredEventType,
 } from "./ipc";
-import type { HarnessEvent } from "./ipc";
+import type { HarnessEvent, HarnessSandboxState } from "./ipc";
+import { createConfirmDialog } from "./tree-menu";
+import type { ConfirmDialogHandle } from "./tree-menu";
 import type { SessionWithdrawInfo } from "./bindings/SessionWithdrawInfo";
 import type { WithdrawnComposer } from "./bindings/WithdrawnComposer";
 import type { DecisionReason } from "./bindings/DecisionReason";
@@ -507,9 +511,10 @@ export function inCurrentVault(payloadVault: unknown, currentVault: string | nul
   return typeof payloadVault !== "string" || payloadVault === currentVault;
 }
 
-/** 重建保焦的「段」：权限档、provider、model、effort（change fix-escape-overlay-close-oct24
- *  design §3.3 / 裁决 D3）。 */
-export type RebuildSegment = "perm" | "provider" | "model" | "effort";
+/** 重建保焦的「段」：审批档位、沙箱级别、provider、model、effort（change fix-escape-overlay-close-oct24
+ *  design §3.3 / 裁决 D3；档位与沙箱浮层的两组由 change replace-permission-modes-with-review-tiers-dec12
+ *  取代原先的单段 `perm`）。 */
+export type RebuildSegment = "tier" | "sandbox" | "provider" | "model" | "effort";
 
 /** 重建后的一项（纯值）：段名、该项 id、是否为该段的当前项。 */
 export interface RebuildItem {
@@ -532,7 +537,7 @@ export interface RebuildKey {
  *    （`aria-checked` / `is-current` 的同一读数）；
  * 3. 整段都不在（没有这个段）时返回 `null`——调用方回落触发钮。
  *
- * 键 MUST 由**重建时的当前状态**产出（`permMode` / `selSelection.provider` /
+ * 键 MUST 由**重建时的当前状态**产出（`permState.tier` / `permState.sandbox` / `selSelection.provider` /
  * `models[provider].current` / `thinkLevel`），MUST NOT 用点击目标：写回失败回滚后的重建要落回
  * 回滚项，用点击目标会把焦点留在失败的新项上——正是本 change 要修的那种形态。
  */
@@ -904,120 +909,144 @@ export function chipModelReading(selection: HarnessSelection): string {
   return current.isMock ? current.id : "";
 }
 
-// ── 权限模式的纯模型层（M414，change add-harness-permission-modes design §7）──────────
-// 与合并选择器同一条分层纪律：档位映射与读数抽取是纯函数（零 DOM，tests/unit 直接驱动），
-// DOM 只是渲染面。三档的**判定语义**在 Rust 侧（src-tauri/src/harness/permissions.rs），
-// 前端只管「读当前档 / 显示 / 写回」，不复制任何判定。
+// ── 审批档位与沙箱级别的纯模型层（change replace-permission-modes-with-review-tiers-dec12 design §2；
+//    前身是 M414 的三档权限模式）──────────────────────────────────────────────────────────
+// 与合并选择器同一条分层纪律：映射与读数抽取是纯函数（零 DOM，tests/unit 直接驱动），DOM 只是渲染面。
+// 判定语义（谁决定越界动作、沙箱的读写边界）全在 Rust 侧（permissions.rs / sandbox_spec.rs），
+// 前端只管「读当前档与级别 / 显示 / 写回」，不复制任何判定。两个设置**相互独立**：9 种组合都合法。
 
-/** 权限模式三档闭集合（与 src/bindings/PermissionMode.ts 的同值域——ts-rs 生成的是编译期
- *  别名，运行期判定要一份可遍历的表；取值校验在 Rust 侧完成）。 */
-export const PERMISSION_MODES = ["read_only", "vault_write", "full_access"] as const;
-export type PermissionMode = (typeof PERMISSION_MODES)[number];
+/** 审批档位闭集合（与策略文件 `tier` 同值域；取值校验在 Rust 侧完成）。 */
+export const TIERS = ["review", "ask", "full"] as const;
+export type Tier = (typeof TIERS)[number];
+
+/** 沙箱级别闭集合（与策略文件 `sandbox` 同值域）。 */
+export const SANDBOX_LEVELS = ["strict", "permissive", "off"] as const;
+export type SandboxLevel = (typeof SANDBOX_LEVELS)[number];
+
+/** 控件读数：档位与级别。`sandbox === null` = 级别未知（策略文件非法 / 沙箱建不起来）：chip 不追加标记、
+ *  浮层「沙箱」组没有选中项——不伪造一个级别。 */
+export interface PermissionControlState {
+  tier: Tier;
+  sandbox: SandboxLevel | null;
+}
 
 /**
- * 权限 chip 的读数（`config.harness` 的宽容提取）：闭集合外取值 / 缺键 / 坏形状一律回落
- * **默认档 `vault_write`**——后端 validate 对非法值的处置就是「回落默认 + 人话 warning」，
- * 界面读的是**生效档**而不是配置文件里那一行，回落与后端同一处语义（不显示「未知」：
- * 生效档在任何配置下都确定）。
- *
- * 与模型 chip 的分工：那里「读不到就不显示」（model 名没有缺省可言）；这里档位有明确
- * 缺省，故 chip 的隐藏判据不落本函数，而由调用方按「harness 段是否在场」决定。
+ * 控件读数的宽容提取（`harness_sandbox_state` 的回包，档位与级别同一来源、同一次装配）：`tier` 不是闭集合内的
+ * 取值（旧后端缺键 / 策略文件非法时的 null / 坏形状）⇒ `null`，chip 隐藏——档位没有「未知」可显示，
+ * 读不到就不伪造（与模型 chip 的「读不到就不显示」同口径）。
  */
-export function harnessPermissionMode(harness: unknown): PermissionMode {
-  if (typeof harness !== "object" || harness === null) return "vault_write";
-  const value = (harness as { permission_mode?: unknown }).permission_mode;
-  return PERMISSION_MODES.find((mode) => mode === value) ?? "vault_write";
+export function permissionControlOf(state: HarnessSandboxState | null): PermissionControlState | null {
+  if (state === null) return null;
+  const tier = TIERS.find((candidate) => candidate === state.tier);
+  if (tier === undefined) return null;
+  const sandbox = SANDBOX_LEVELS.find((candidate) => candidate === state.level) ?? null;
+  return { tier, sandbox };
 }
 
-/** chip 上的短名（D423–D425；Alex 2026-10-09 裁决：控制行空间紧，chip 只放短名）。 */
-export function permissionShortName(mode: PermissionMode): string {
-  return t(mode === "read_only" ? "D423" : mode === "vault_write" ? "D424" : "D425");
+/** chip 上的档位短名（D1255–D1257；控制行空间紧，chip 只放短名，全名与释义在浮层里）。 */
+export function tierShortName(tier: Tier): string {
+  return t(tier === "review" ? "D1255" : tier === "ask" ? "D1256" : "D1257");
 }
 
-/** `[harness].permissions.allow` 的宽容提取（change harness-permission-rules-oct23）：非字符串 /
- *  空串逐项丢弃（与后端 `validate_harness_rules` 同口径），缺表 / 错形状按空列表——浮层据此
- *  决定「已记住的规则」段渲不渲染。规则的匹配语义不在这里判定（后端单一真源）。 */
-export function harnessPermissionRules(harness: unknown): string[] {
-  if (typeof harness !== "object" || harness === null) return [];
-  const permissions = (harness as { permissions?: unknown }).permissions;
-  if (typeof permissions !== "object" || permissions === null) return [];
-  const allow = (permissions as { allow?: unknown }).allow;
-  if (!Array.isArray(allow)) return [];
-  return allow
-    .filter((rule): rule is string => typeof rule === "string")
-    .map((rule) => rule.trim())
-    .filter((rule) => rule !== "");
+/** 浮层里的档位全名（D1266–D1268）——同时是 chip 读屏名（D1261）的 {tier} 取值。 */
+export function tierFullName(tier: Tier): string {
+  return t(tier === "review" ? "D1266" : tier === "ask" ? "D1267" : "D1268");
 }
 
-/** 批准卡两枚次级动作的**纯模型层**（change harness-permission-rules-oct23 design §5）：
- *  把事件 / 快照 / 子运行载荷解析成「要渲染哪几枚按钮」。
- *
- *  字段是渲染的唯一开关：缺键 / null / 非字符串一律 `undefined`（不渲染）——**M413 的「缺键按
- *  可见处理」契约已按 D3 裁决翻转**，否则危险黑名单卡经快照恢复会复活两枚死按钮。
- *  前端 MUST NOT 按 `reason.kind` 自行推断（层级判断在 Rust 判定管线）。
- *
- *  单一实现：事件入口、父会话待决快照、子运行快照三处归一化都调它（REVIEW.md「同一语义两处
- *  真源」条——三处各写一遍 `typeof … === "string"` 必然漂移一处）。线格式是 snake_case
- *  （`persist_rule`），内部形状是 camelCase（`persistRule`）。 */
-export function approvalActionsFromPayload(raw: {
-  remember?: unknown;
-  persist_rule?: unknown;
-}): { remember?: string; persistRule?: string } {
-  return {
-    remember: typeof raw.remember === "string" ? raw.remember : undefined,
-    persistRule: typeof raw.persist_rule === "string" ? raw.persist_rule : undefined,
-  };
+/** 浮层里每档一行的释义（D1269–D1271）。也是 chip 悬停提示（D1261）与批准卡判定依据（D1285）的
+ *  `{desc}` 取值——同一档的承诺只写一份（REVIEW.md「同一语义两处真源」条）。 */
+export function tierDescription(tier: Tier): string {
+  return t(tier === "review" ? "D1269" : tier === "ask" ? "D1270" : "D1271");
 }
 
-/** 构建侧的同一条判据（`approvalActionsFromPayload` 的输出原样进门）：两枚都没有 ⇒ 整行不建。 */
-export function approvalSecondaryActions(actions: {
-  remember?: string | undefined;
-  persistRule?: string | undefined;
-}): { remember?: string; persistRule?: string } {
-  return {
-    remember: typeof actions.remember === "string" ? actions.remember : undefined,
-    persistRule:
-      typeof actions.persistRule === "string" ? actions.persistRule : undefined,
-  };
+/** 浮层里的沙箱级别全名（D1258–D1260）。`permissive` 的全名同时是 chip 标记（「· 宽松」）。 */
+export function sandboxFullName(level: SandboxLevel): string {
+  return t(level === "strict" ? "D1258" : level === "permissive" ? "D1259" : "D1260");
 }
 
-/** 会话记忆按钮文案：有粒度 ⇒ D565（授权面在按下前可见）；粒度为空串 ⇒ D434 回退
- *  （D434 保留的唯一用途；理论上前端不会收到空粒度——后端生成器不产空串）。 */
-export function approvalRememberText(label: string): string {
-  return label.trim() === "" ? t("D434") : t("D565", { prefix: label });
+/** 浮层里每个级别一行的释义（D1272–D1274）。 */
+export function sandboxDescription(level: SandboxLevel): string {
+  return t(level === "strict" ? "D1272" : level === "permissive" ? "D1273" : "D1274");
 }
 
-/** 浮层里的全名（D427–D429）——同时是 chip 读屏名（D426）的 {mode} 取值。 */
-export function permissionFullName(mode: PermissionMode): string {
-  return t(mode === "read_only" ? "D427" : mode === "vault_write" ? "D428" : "D429");
+/**
+ * chip 在档位短名之后追加的级别标记（design §2）：`strict`（缺省）与未知 ⇒ `null`（不追加）；
+ * `permissive` ⇒ 「宽松」；`off` ⇒ 「无沙箱」（D1248，与 cli_run 工具行的「无沙箱」尾注同一条文案，
+ * 呈现为醒目色——见 `.lumir-hp-perm-mark.is-off`）。
+ */
+export function sandboxMarker(level: SandboxLevel | null): { text: string; attention: boolean } | null {
+  if (level === "permissive") return { text: t("D1259"), attention: false };
+  if (level === "off") return { text: t("D1248"), attention: true };
+  return null;
 }
 
-/** 浮层里的每档一行释义（D430–D432）。M459 起也是 chip 悬停提示（D426）与批准卡判定依据行
- *  （D458）的 `{desc}` 取值——同一档的承诺只写一份（REVIEW.md 「同一语义两处真源」条）。 */
-export function permissionDescription(mode: PermissionMode): string {
-  return t(mode === "read_only" ? "D430" : mode === "vault_write" ? "D431" : "D432");
+/** chip 的读屏名 / 悬停提示：当前档全名 + 该档释义 +（级别已知时）级别全名。悬停与读屏同一份文本。 */
+export function permissionChipLabel(state: PermissionControlState): string {
+  const head = t("D1261", { tier: tierFullName(state.tier), desc: tierDescription(state.tier) });
+  return state.sandbox === null ? head : `${head} · ${t("D1262", { sandbox: sandboxFullName(state.sandbox) })}`;
 }
 
-/** 判定依据的宽容解析（M459，事件与快照两条入口同一份判据）：只认三个**可上卡**的 kind
- *  （Rust `DecisionReason` 的 `deny_rule` 不产批准卡、不会到前端，故不认）；Web 策略另认
- * `web_access_policy`。形状不合一律
+/** 选择这一项是否须先弹确认（design §2）：切到 `full` 档、切到沙箱 `off`（已经在该值上则不弹——那是空操作）。 */
+export function permissionSwitchNeedsConfirm(
+  target: { seg: "tier"; id: Tier } | { seg: "sandbox"; id: SandboxLevel },
+  current: PermissionControlState,
+): boolean {
+  if (target.seg === "tier") return target.id === "full" && current.tier !== "full";
+  return target.id === "off" && current.sandbox !== "off";
+}
+
+/** 工具卡审查结论行的数据（`done` 事件与面板消息的 `review` 键同源同形）。形状不合 / 缺键 ⇒ `null`（不出该行）。 */
+export interface ReviewVerdict {
+  allowed: boolean;
+  rationale: string;
+}
+export function parseReviewVerdict(value: unknown): ReviewVerdict | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as { decision?: unknown; rationale?: unknown };
+  if (raw.decision !== "allow" && raw.decision !== "deny") return null;
+  return { allowed: raw.decision === "allow", rationale: typeof raw.rationale === "string" ? raw.rationale.trim() : "" };
+}
+
+/** 理由首句：到第一个句末标点（。！？ 或后随空白 / 结尾的 . ! ?）为止；没有句末标点时取全文。 */
+export function firstSentence(text: string): string {
+  const match = /^[\s\S]*?(?:[。！？]|[.!?](?=\s|$))/.exec(text.trim());
+  return (match === null ? text.trim() : match[0]).trim();
+}
+
+/** 审查结论行的文案：放行 = 「已由审查模型放行：<理由首句>」，拒绝 = 「审查未通过：<理由全文>」（design §6）。 */
+export function reviewLineText(verdict: ReviewVerdict): string {
+  return verdict.allowed
+    ? t("D1289", { rationale: firstSentence(verdict.rationale) })
+    : t("D1290", { rationale: verdict.rationale });
+}
+
+/** 判定依据的宽容解析（M459，事件与快照两条入口同一份判据）：只认**可上卡**的 kind——`tier_ask` /
+ *  `review_unavailable`（带成因）、`user_requested`、`policy_change`、`cron_change`，外加 Web 策略
+ *  `web_access_policy`（Rust `DecisionReason` 的 `deny_rule` / `command_forbidden` 只进回送文案、不产批准卡，
+ *  故不认；已退役的 `dangerous_wrapper` / `dangerous_command` / `mode_default` 同理）。形状不合一律
  *  `undefined`——调用方据此不出该行，MUST NOT 伪造依据（旧载荷 / 未来新增 kind 的降级面）。 */
 export function parseDecisionReason(value: unknown): DecisionReason | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const raw = value as { kind?: unknown; command?: unknown; mode?: unknown; approval?: unknown };
+  const raw = value as { kind?: unknown; cause?: unknown; rule?: unknown; approval?: unknown };
+  const cause =
+    raw.cause === "rule" ||
+    raw.cause === "unsegmentable" ||
+    raw.cause === "escalate" ||
+    raw.cause === "delete"
+      ? raw.cause
+      : undefined;
+  const rule = typeof raw.rule === "string" && raw.rule !== "" ? raw.rule : undefined;
   switch (raw.kind) {
-    case "dangerous_wrapper":
-      return typeof raw.command === "string" && raw.command !== ""
-        ? { kind: "dangerous_wrapper", command: raw.command }
-        : undefined;
-    case "dangerous_command":
-      return { kind: "dangerous_command" };
+    case "tier_ask":
+    case "review_unavailable":
+      if (cause === undefined) return undefined;
+      return rule === undefined ? { kind: raw.kind, cause } : { kind: raw.kind, cause, rule };
+    case "user_requested":
+      return { kind: "user_requested" };
+    case "cron_change":
+      return { kind: "cron_change" };
     case "policy_change":
       return { kind: "policy_change" };
-    case "mode_default":
-      return PERMISSION_MODES.find((mode) => mode === raw.mode) !== undefined
-        ? { kind: "mode_default", mode: raw.mode as PermissionMode }
-        : undefined;
     case "web_access_policy":
       return raw.approval === "ask" ? { kind: "web_access_policy", approval: "ask" } : undefined;
     default:
@@ -1025,26 +1054,43 @@ export function parseDecisionReason(value: unknown): DecisionReason | undefined 
   }
 }
 
-/** 判定依据行的文案（M459，change add-approval-decision-reason design §4.1）：层级由 Rust 判定
- *  管线产出、前端只做「kind → 模板」映射（MUST NOT 自行推导层级）。`{mode}` / `{desc}` 取
- *  D427–D429 / D430–D432 的读数（与浮层、chip 悬停提示同源）。无依据（`undefined` / 不可上卡的
- *  kind）返回 `null`——调用方不出该行。 */
+/** 越界动作的成因句（D1280–D1284）：`rule` 带规则原文时点名规则，缺席时不点名（不伪造）。 */
+function boundaryCauseText(cause: "rule" | "unsegmentable" | "escalate" | "delete", rule: string | undefined): string {
+  switch (cause) {
+    case "rule":
+      return rule === undefined ? t("D1281") : t("D1280", { rule });
+    case "unsegmentable":
+      return t("D1282");
+    case "escalate":
+      return t("D1283");
+    case "delete":
+      return t("D1284");
+  }
+}
+
+/** 判定依据行的文案（M459，change add-approval-decision-reason design §4.1；新集合见 change
+ *  replace-permission-modes-with-review-tiers-dec12 design §6）：层级由 Rust 判定管线产出、前端只做
+ *  「kind → 模板」映射（MUST NOT 自行推导层级）。`tier_ask` 带出当时档位与该档释义（与浮层、chip 悬停提示同源）。
+ *  无依据（`undefined` / 不可上卡的 kind）返回 `null`——调用方不出该行。 */
 export function approvalReasonText(reason: DecisionReason | undefined): string | null {
   if (reason === undefined) return null;
   switch (reason.kind) {
-    case "dangerous_wrapper":
-      return t("D459", { command: reason.command });
-    case "dangerous_command":
-      return t("D460");
-    case "mode_default":
-      return t("D458", {
-        mode: permissionFullName(reason.mode),
-        desc: permissionDescription(reason.mode),
-      });
     case "web_access_policy":
       return t("D1013");
     case "policy_change":
       return t("D1234");
+    case "tier_ask":
+      return t("D1285", {
+        cause: boundaryCauseText(reason.cause, reason.rule),
+        tier: tierFullName("ask"),
+        desc: tierDescription("ask"),
+      });
+    case "review_unavailable":
+      return t("D1286", { cause: boundaryCauseText(reason.cause, reason.rule) });
+    case "user_requested":
+      return t("D1287");
+    case "cron_change":
+      return t("D1288");
     default:
       return null;
   }
@@ -1289,8 +1335,116 @@ export interface PolicyChangeEntry {
   pattern: string;
   matches: number;
 }
+/** 授权条目（change add-cli-run-sandbox-dec12 design §5）：路径 / access / 指向的已登记 vault / 目录里包含的
+ *  vault / 「主目录或其上层」提示——全部由后端算好，前端只呈现。 */
+export interface PolicyGrantEntry {
+  op: "add_grant" | "remove_grant";
+  path: string;
+  access: "read" | "write";
+  vault: { name: string; denies: number | null; inside: boolean } | null;
+  containsVaults: string[];
+  broad: boolean;
+}
+/** 档位 / 沙箱级别切换条目（change replace-permission-modes-with-review-tiers-dec12 design §2）：写明切换前后的
+ *  值；切到 `full` 档时 `warning` 为 true（卡上附 D1291 警示句——文案由前端按界面语言取，后端的中文原句不上屏）。 */
+export interface PolicySwitchEntry {
+  op: "set_tier" | "set_sandbox";
+  from: string;
+  to: string;
+  warning: boolean;
+}
+/** 命令规则条目（`add_command` / `remove_command`）：模式原文 + 结论。 */
+export interface PolicyCommandEntry {
+  op: "add_command" | "remove_command";
+  pattern: string;
+  decision: string;
+}
+export type PolicyChange = PolicyChangeEntry | PolicyGrantEntry | PolicySwitchEntry | PolicyCommandEntry;
 export interface PolicyChangePreview {
-  changes: PolicyChangeEntry[];
+  changes: PolicyChange[];
+}
+
+/** 沙箱状态的宽容解析（`harness_sandbox_state` 的回包，同载审批档位）：形状不合 ⇒ null（不显示任何提示 / 控件，不伪造）。 */
+export function parseSandboxState(value: unknown): HarnessSandboxState | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const level = raw.level;
+  if (
+    level !== "strict" &&
+    level !== "permissive" &&
+    level !== "off" &&
+    level !== "invalid" &&
+    level !== "unavailable"
+  ) {
+    return null;
+  }
+  // `tier`：缺键（旧后端）/ null（策略文件非法）/ 闭集合外 ⇒ null（控件隐藏，不伪造档位）。
+  const tier = TIERS.find((candidate) => candidate === raw.tier) ?? null;
+  const warnings: HarnessSandboxState["warnings"] = [];
+  if (Array.isArray(raw.warnings)) {
+    for (const item of raw.warnings) {
+      if (typeof item !== "object" || item === null) continue;
+      const w = item as Record<string, unknown>;
+      if (typeof w.kind !== "string" || typeof w.vault !== "string") continue;
+      warnings.push({
+        kind: w.kind,
+        vault: w.vault,
+        path: typeof w.path === "string" ? w.path : "",
+        reason: typeof w.reason === "string" ? w.reason : "",
+      });
+    }
+  }
+  return { level, warnings, tier };
+}
+
+/** 沙箱提示块要显示的行（纯函数）：级别 off ⇒ D1247 常驻提示；被授权 vault 策略非法 ⇒ D1249 告警。
+ *  其余状态（permissive / invalid / unavailable / 未知）不产行——invalid 与 unavailable 已有各自的错误行。 */
+export function sandboxNoteLines(state: HarnessSandboxState | null): string[] {
+  if (state === null) return [];
+  const lines: string[] = [];
+  if (state.level === "off") lines.push(t("D1247"));
+  for (const warning of state.warnings) {
+    if (warning.kind === "granted_vault_invalid") {
+      lines.push(t("D1249", { vault: warning.vault, reason: warning.reason }));
+    }
+  }
+  return lines;
+}
+
+/** cli_run 结果信封（工具行 `text` / 事件）是否带「无沙箱」标记。 */
+export function resultMarksNoSandbox(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && (value as Record<string, unknown>).sandbox === "off";
+  } catch {
+    return false;
+  }
+}
+
+export function isPolicySwitchEntry(change: PolicyChange): change is PolicySwitchEntry {
+  return change.op === "set_tier" || change.op === "set_sandbox";
+}
+export function isPolicyCommandEntry(change: PolicyChange): change is PolicyCommandEntry {
+  return change.op === "add_command" || change.op === "remove_command";
+}
+/** deny 条目（`add` / `remove`）：其余三类之外的那一类。 */
+export function isPolicyDenyEntry(change: PolicyChange): change is PolicyChangeEntry {
+  return change.op === "add" || change.op === "remove";
+}
+export function isPolicyGrantEntry(change: PolicyChange): change is PolicyGrantEntry {
+  return change.op === "add_grant" || change.op === "remove_grant";
+}
+
+function parseGrantVault(value: unknown): PolicyGrantEntry["vault"] {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.name !== "string" || raw.name === "") return null;
+  return {
+    name: raw.name,
+    denies: typeof raw.denies === "number" && Number.isFinite(raw.denies) ? raw.denies : null,
+    inside: raw.inside === true,
+  };
 }
 
 /** 策略变更预览的宽容解析（事件 / 快照两条入口同一份）：形状不合 ⇒ `undefined`（调用方不建块）；
@@ -1299,10 +1453,35 @@ export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | 
   if (typeof value !== "object" || value === null) return undefined;
   const raw = value as Record<string, unknown>;
   if (!Array.isArray(raw.changes)) return undefined;
-  const changes: PolicyChangeEntry[] = [];
+  const changes: PolicyChange[] = [];
   for (const item of raw.changes) {
     if (typeof item !== "object" || item === null) continue;
     const entry = item as Record<string, unknown>;
+    if (entry.op === "set_tier" || entry.op === "set_sandbox") {
+      if (typeof entry.from !== "string" || typeof entry.to !== "string") continue;
+      changes.push({ op: entry.op, from: entry.from, to: entry.to, warning: typeof entry.warning === "string" && entry.warning !== "" });
+      continue;
+    }
+    if (entry.op === "add_command" || entry.op === "remove_command") {
+      if (typeof entry.pattern !== "string" || entry.pattern === "" || typeof entry.decision !== "string") continue;
+      changes.push({ op: entry.op, pattern: entry.pattern, decision: entry.decision });
+      continue;
+    }
+    if (entry.op === "add_grant" || entry.op === "remove_grant") {
+      if (typeof entry.path !== "string" || entry.path === "") continue;
+      const vault = parseGrantVault(entry.vault);
+      changes.push({
+        op: entry.op,
+        path: entry.path,
+        access: entry.access === "write" ? "write" : "read",
+        vault,
+        containsVaults: Array.isArray(entry.contains_vaults)
+          ? entry.contains_vaults.filter((name): name is string => typeof name === "string")
+          : [],
+        broad: entry.broad === true,
+      });
+      continue;
+    }
     const op = entry.op === "add" ? "add" : entry.op === "remove" ? "remove" : undefined;
     if (op === undefined || typeof entry.pattern !== "string" || entry.pattern === "") continue;
     const matches =
@@ -1319,6 +1498,19 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
   const list = document.createElement("ul");
   list.className = "lumir-hp-policy-changes";
   for (const change of preview.changes) {
+    if (isPolicyGrantEntry(change)) {
+      list.append(renderPolicyGrantItem(change));
+      continue;
+    }
+    if (isPolicySwitchEntry(change)) {
+      list.append(renderPolicySwitchItem(change));
+      continue;
+    }
+    if (isPolicyCommandEntry(change)) {
+      list.append(renderPolicyCommandItem(change));
+      continue;
+    }
+    if (!isPolicyDenyEntry(change)) continue;
     const item = document.createElement("li");
     item.className = change.op === "add" ? "lumir-hp-policy-add" : "lumir-hp-policy-remove";
     item.textContent = tPlural(change.op === "add" ? "D1231" : "D1233", change.matches, {
@@ -1333,7 +1525,72 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
     }
     list.append(item);
   }
-  el.replaceChildren(list);
+  const nodes: Node[] = [list];
+  // 新增 deny 的脚注：deny 只保护路径本身，已入 git 历史 / 备份的副本需另行处理。
+  if (preview.changes.some((change) => change.op === "add")) {
+    const note = document.createElement("div");
+    note.className = "lumir-hp-policy-hint lumir-hp-policy-footnote";
+    note.textContent = t("D1250");
+    nodes.push(note);
+  }
+  el.replaceChildren(...nodes);
+}
+
+/** 档位 / 沙箱切换条目：「审批档位：A → B」（取值按闭集合译成全名，闭集合外原样上屏）；切到 `full` 附警示句。 */
+function renderPolicySwitchItem(change: PolicySwitchEntry): HTMLElement {
+  const item = document.createElement("li");
+  item.className = "lumir-hp-policy-switch";
+  const name = (value: string): string =>
+    change.op === "set_tier"
+      ? (TIERS.find((tier) => tier === value) ?? null) !== null
+        ? tierFullName(value as Tier)
+        : value
+      : (SANDBOX_LEVELS.find((level) => level === value) ?? null) !== null
+        ? sandboxFullName(value as SandboxLevel)
+        : value;
+  item.textContent = t(change.op === "set_tier" ? "D1292" : "D1293", { from: name(change.from), to: name(change.to) });
+  if (change.warning) {
+    const warn = document.createElement("div");
+    warn.className = "lumir-hp-policy-hint lumir-hp-policy-warn";
+    warn.textContent = t("D1291");
+    item.append(warn);
+  }
+  return item;
+}
+
+/** 命令规则条目：「新增命令规则：<模式>（必审）」；结论按闭集合译成词，闭集合外原样上屏。 */
+function renderPolicyCommandItem(change: PolicyCommandEntry): HTMLElement {
+  const item = document.createElement("li");
+  item.className = change.op === "add_command" ? "lumir-hp-policy-add" : "lumir-hp-policy-remove";
+  const word =
+    change.decision === "forbid" ? t("D1296") : change.decision === "review" ? t("D1297") : change.decision === "allow" ? t("D1298") : change.decision;
+  item.textContent = t(change.op === "add_command" ? "D1294" : "D1295", { pattern: change.pattern, decision: word });
+  return item;
+}
+
+/** 授权条目的一行 + 次级说明行（design §5）：路径 / 指向的已登记 vault（名称与仍然生效的 deny 条数）/
+ *  目录里包含的 vault / 过宽提示。只呈现后端给的事实，不在前端推导。 */
+function renderPolicyGrantItem(grant: PolicyGrantEntry): HTMLElement {
+  const item = document.createElement("li");
+  item.className = grant.op === "add_grant" ? "lumir-hp-policy-grant-add" : "lumir-hp-policy-grant-remove";
+  const add = grant.op === "add_grant";
+  item.textContent = t(grant.access === "write" ? (add ? "D1299" : "D1300") : add ? "D1240" : "D1241", { path: grant.path });
+  const note = (text: string, className = "lumir-hp-policy-hint"): void => {
+    const line = document.createElement("div");
+    line.className = className;
+    line.textContent = text;
+    item.append(line);
+  };
+  if (grant.vault !== null) {
+    const { name, denies, inside } = grant.vault;
+    if (denies === null) note(t("D1243", { name }));
+    else note(tPlural(inside ? "D1244" : "D1242", denies, { name, count: denies }));
+  }
+  if (grant.containsVaults.length > 0) {
+    note(t("D1245", { names: grant.containsVaults.join(" / ") }));
+  }
+  if (grant.broad) note(t("D1246"), "lumir-hp-policy-hint lumir-hp-policy-warn");
+  return item;
 }
 
 /** 任务要素的档位词（design §6.3：键名走文案表，取值按闭集合译成同一张表里的措辞；
@@ -2233,7 +2490,11 @@ export function approvalArgsText(request: {
   // 策略变更：行上给出增删的模式（`+finance/ -people/`），与批准卡逐条列表同源。
   if (request.policyChange !== undefined) {
     return request.policyChange.changes
-      .map((change) => `${change.op === "add" ? "+" : "-"}${change.pattern}`)
+      .map((change) => {
+        if (isPolicySwitchEntry(change)) return `${change.op === "set_tier" ? "tier" : "sandbox"}=${change.to}`;
+        const sign = change.op === "add" || change.op === "add_grant" || change.op === "add_command" ? "+" : "-";
+        return `${sign}${"path" in change ? change.path : change.pattern}`;
+      })
       .join(" ");
   }
   return "";
@@ -3129,10 +3390,6 @@ interface PendingApproval {
    *  `renderPolicyChangeBlock`。 */
   policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
-  /** 会话记忆粒度 / 持久规则原文（change harness-permission-rules-oct23）：随语言重上按钮
-   *  文案时的插值素材；缺键 = 该按钮不存在。 */
-  remember?: string | undefined;
-  persistRule?: string | undefined;
   argsText: string;
   /** 参数里取到的路径目标（change harness-path-link）：行内重渲 / 终态行复用，不在重渲时重解析。 */
   targets: readonly ToolPathTarget[];
@@ -3212,10 +3469,6 @@ export interface TaskApprovalRequest {
   /** 策略变更预览（子运行不可达策略工具，只有交互主会话的卡带它）。 */
   policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
-  /** 会话记忆粒度（change harness-permission-rules-oct23 design §5；缺键 = 不渲染该按钮）。 */
-  remember?: string | undefined;
-  /** 持久规则原文（同上；缺键 = 不渲染该按钮）。 */
-  persistRule?: string | undefined;
 }
 
 /** 任务行已建的 DOM 骨架（就地更新用：重建会丢批准卡里正在输入的原因）。 */
@@ -4437,14 +4690,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   modelChip.append(modelName, modelSep, effReading, modelChev);
   modelWrap.append(modelChip, selPop, effHint);
 
-  // 权限 chip（M414，change add-harness-permission-modes design §7）：控制行**第三位**
-  //（合并选择器 chip 之后、ctx 读数之前）。chip 面 = **短名**（D423–D425：只读 / 可写 / 完全），
-  // 点开的浮层里才是**全名 + 每档一行释义**（Alex 2026-10-09 裁决：控制行要被两个 chip 与
-  // ctx 读数共同挤占，短名才保证三档都完整显示）。形态逐值沿用合并 chip 配方（无边框小标签、
-  // 24px 高、r5、fs-label-s、text-2、hover 给底、chevron ▾），chip + 浮层同挂 wrapper
-  //（M351 的 a11y 修复口径：浮层 MUST NOT 嵌在 <button> 内，WKWebView 才暴露浮层项）。
-  // chip 隐藏判据 = harness 段不在场（config_get 失败 / 桩环境）——档位本身有明确缺省
-  //（vault_write），故「读到什么」不构成隐藏理由。
+  // 档位与沙箱控件（change replace-permission-modes-with-review-tiers-dec12 design §2；取代 M414 的权限
+  // chip）：控制行**第三位**（合并选择器 chip 之后、ctx 读数之前）。chip 面 = 档位**短名**（D1255–D1257：
+  // 审查 / 问我 / 放开）+ 沙箱不是严格时的级别标记（「· 宽松」；「· 无沙箱」醒目色），点开的浮层分「审批」
+  //「沙箱」两组，每项全名 + 一行释义（Alex 2026-10-09 裁决沿用：控制行要被两个 chip 与 ctx 读数共同挤占，
+  // 短名才保证完整显示）。形态逐值沿用合并 chip 配方（无边框小标签、24px 高、r5、fs-label-s、text-2、
+  // hover 给底、chevron ▾），chip + 浮层同挂 wrapper（M351 的 a11y 修复口径：浮层 MUST NOT 嵌在 <button>
+  // 内，WKWebView 才暴露浮层项）。
+  // chip 隐藏判据 = 后端没有给出档位（`harness_sandbox_state` 失败 / 策略文件非法 / 桩环境）——档位不伪造。
   const permWrap = document.createElement("span");
   permWrap.className = "lumir-hp-permwrap";
   const permChip = document.createElement("button");
@@ -4452,22 +4705,26 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   permChip.className = "lumir-hp-perm";
   permChip.setAttribute("aria-haspopup", "menu");
   permChip.setAttribute("aria-expanded", "false");
-  permChip.hidden = true; // 配置到达前不显示（config_get 的 then 里翻）
+  permChip.hidden = true; // 状态到达前不显示（harness_sandbox_state 的回包里翻）
   const permName = document.createElement("span");
   permName.className = "lumir-hp-perm-name";
+  // 级别标记（「· 宽松」/「· 无沙箱」）：与档位短名同一个 chip、不同 span，醒目色只落在 off 的标记上。
+  const permMark = document.createElement("span");
+  permMark.className = "lumir-hp-perm-mark";
+  permMark.hidden = true;
   const permChev = document.createElement("span");
   permChev.className = "lumir-hp-perm-chev";
   permChev.setAttribute("aria-hidden", "true");
   permChev.textContent = "▾"; // i18n-exempt: glyph（下指 chevron 图形，非文案）
-  // 权限浮层：单浮层三档单选（与合并浮层同一视觉语言——项 = menuitemradio + check 格 +
-  // 当前档 accent-tint 底），每档一行释义挂全名之下。
+  // 档位与沙箱浮层：单浮层两组单选（与合并浮层同一视觉语言——项 = menuitemradio + check 格 +
+  // 当前项 accent-tint 底），每项一行释义挂全名之下。
   const permPop = document.createElement("div");
   permPop.className = "lumir-hp-permpop";
   permPop.setAttribute("role", "menu");
   // 可聚焦但不在 Tab 序里（-1）：重建窗口内的焦点停靠点，见 rebuildFocusKey 的说明。
   permPop.tabIndex = -1;
   permPop.hidden = true;
-  permChip.append(permName, permChev);
+  permChip.append(permName, permMark, permChev);
   permWrap.append(permChip, permPop);
 
   // 不定态进度条 + 阶段指示一行（M347）：只在处理中态可见；无百分比——本轮剩余工作量
@@ -4571,6 +4828,50 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   persistenceNote.hidden = true;
   composerBox.append(composer, ctl);
   composerArea.append(chip, quoteNote, persistenceNote, composerBox);
+  // 沙箱状态常驻块（change add-cli-run-sandbox-dec12 design §2a / §3）：级别 off 时「沙箱已关闭」不可关闭，
+  // 随级别改回自动消失；被授权 vault 的策略非法告警同块显示。样式复用留存健康警示块。
+  const sandboxNote = document.createElement("div");
+  sandboxNote.className = "lumir-hp-persist-warning lumir-hp-sandbox-note";
+  sandboxNote.setAttribute("role", "status");
+  sandboxNote.hidden = true;
+  let sandboxState: HarnessSandboxState | null = null;
+  let sandboxSeq = 0;
+  composerArea.insertBefore(sandboxNote, composerBox);
+
+  function renderSandboxNote(): void {
+    const lines = sandboxNoteLines(sandboxState);
+    sandboxNote.replaceChildren(
+      ...lines.map((text) => {
+        const line = document.createElement("div");
+        line.textContent = text;
+        return line;
+      }),
+    );
+    sandboxNote.hidden = lines.length === 0;
+  }
+
+  /** 向后端重取沙箱状态（异步，回包按序号去陈旧；命令不可用 / 失败 ⇒ 不显示，真正的拦截在后端）。 */
+  function refreshSandboxState(): void {
+    const seq = (sandboxSeq += 1);
+    harnessSandboxState().then(
+      (state) => {
+        if (seq !== sandboxSeq) return;
+        setSandboxState(parseSandboxState(state));
+      },
+      () => {},
+    );
+  }
+
+  /** 沙箱状态的唯一落点：常驻提示块与档位 / 沙箱控件读同一份回包（同一次装配，不会一个已变一个未变）。
+   *  有写回在途时不覆盖控件读数（乐观更新优先；全部写回结束后会再重取一次）。 */
+  function setSandboxState(next: HarnessSandboxState | null): void {
+    sandboxState = next;
+    renderSandboxNote();
+    if (permWritesInFlight > 0) return;
+    permState = permissionControlOf(next);
+    applyPermChip();
+    rebuildPermPopIfOpen();
+  }
 
   /** 状态行按当前读数重取文案（`applyPersistence` 与语言切换的 relabel 共用这一份）。 */
   function renderPersistenceLine(): void {
@@ -4866,15 +5167,16 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   let thinkConfigured = false;
   let thinkLevel = "";
   let thinkSupported = false;
-  /** 权限模式状态（M414）：permissionConfigured = harness 段是否在场（不在场 = 桩环境 /
-   *  config_get 失败，chip 隐藏，不显示一个读不到的档）；permMode = 当前生效档（闭集合外
-   *  取值 / 缺键按后端同款口径回落默认 `vault_write`）。写回失败回滚本值。 */
-  let permissionConfigured = false;
-  let permMode: PermissionMode = "vault_write";
-  /** 已记住的持久权限规则（change harness-permission-rules-oct23）：权限浮层底部那段的数据
-   *  源。**打开浮层时从配置现读**（`refreshPermissionRules`），MUST NOT 用前端旧值呈现；
-   *  段为空时整段不渲染。 */
-  let permissionRules: string[] = [];
+  /** 审批档位与沙箱级别状态（change replace-permission-modes-with-review-tiers-dec12）：读自
+   *  `harness_sandbox_state`（与 `cli_run` 共用同一个装配函数，策略文件是唯一真源）；`null` = 后端没有给出
+   *  档位（chip 隐藏，不显示一个读不到的档）。写回失败回滚本值。 */
+  let permState: PermissionControlState | null = null;
+  /** 在途写回的个数：非零时 `harness_sandbox_state` 的回包不覆盖读数（先发的重取回包不得盖掉后发的选择）。 */
+  let permWritesInFlight = 0;
+  /** vault 代际：每次切 vault +1。写回 / 确认框都在发起时记下代际，回来时代际已变 ⇒ 整条 no-op——后端按**当前**
+   *  VaultState 写策略文件，旧 vault 上弹出的确认框若在切换后才被确认，会把 full / off 写到新 vault 上
+   *  （review-c-ui-r1 UI-P3-2）；在途计数也按代际收口，不会被切换清零后再减成负数。 */
+  let permEpoch = 0;
   let lastChip: HarnessContextBlock | null | "none" = null;
   /** 已由后端确认「受 vault 权限策略 deny 保护」的当前文件路径（change add-vault-permission-policy-dec12）：
    *  与 `lastChip.path` 相等时 chip 显示「未注入」。判定在后端（`harness_path_denied` 与发送闸共用
@@ -6402,6 +6704,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     relabelToolSummaries();
     relabelThinkingViews();
     relabelWebAuditUnits();
+    renderSandboxNote();
     // M644：浮钮的可访问名随语言重取（无新内容 / 有新内容两串）；态 / 未读取控制器现值——
     // 与 render 走同一个施加函数，不构成第二份状态。
     applyJumpBottomState({ phase: follow.phase(), unread: follow.unread() });
@@ -6866,138 +7169,111 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (key !== null) focusRebuiltItem(selPop, key, modelChip);
   }
 
-  // ── 权限 chip 与浮层（M414）────────────────────────────────────────────────
+  // ── 档位与沙箱 chip 与浮层（change replace-permission-modes-with-review-tiers-dec12；前身是 M414 的权限 chip）──
 
-  /** 权限 chip 重渲（长驻元素：读数 / 读屏名 / 悬停提示都从已存状态取，relabel 可重跑）。
-   *  可见文本 = 短名（D423–D425）；读屏名与 title = D426（{mode} 取当前档全名、{desc} 取该档释义
-   *  D430–D432）——与合并 chip 同一条「可见面短、可访问名说全」的分工。M459 起提示里补上档释义
-   *  （Alex 2026-10-12：档名不足以说明这一档的承诺），与浮层释义同源、不新增信息。 */
+  /** chip 重渲（长驻元素：读数 / 读屏名 / 悬停提示都从已存状态取，relabel 可重跑）。可见文本 = 档位短名
+   *  （D1255–D1257）+ 沙箱不是严格时的级别标记（「· 宽松」；「· 无沙箱」带 `is-off` 醒目色）；读屏名与
+   *  `title` 是同一份文本（D1261：档位全名 + 该档释义，级别已知时再附级别全名 D1262）——与合并 chip 同一条
+   *  「可见面短、可访问名说全」的分工。 */
   function applyPermChip(): void {
-    permChip.hidden = !permissionConfigured;
-    if (!permissionConfigured) return;
-    permName.textContent = permissionShortName(permMode);
-    const label = t("D426", {
-      mode: permissionFullName(permMode),
-      desc: permissionDescription(permMode),
-    });
+    permChip.hidden = permState === null;
+    if (permState === null) return;
+    permName.textContent = tierShortName(permState.tier);
+    const marker = sandboxMarker(permState.sandbox);
+    permMark.hidden = marker === null;
+    permMark.textContent = marker === null ? "" : `· ${marker.text}`;
+    permMark.classList.toggle("is-off", marker !== null && marker.attention);
+    const label = permissionChipLabel(permState);
     permChip.title = label;
     permChip.setAttribute("aria-label", label);
   }
 
-  /** 权限浮层：每次打开现建（读数随当前语言与选中档，懒建不囤旧串）。三档单选
-   *  （menuitemradio + check 格 + 当前档 accent-tint 底——M373 浮层配方），项 = 全名
-   *  （D427–D429）+ 一行释义（D430–D432）。
-   *
-   *  change harness-permission-rules-oct23 A1 / Q6：三档下方另附「已记住的规则」段——分隔线 +
-   *  段标题 + 逐条规则（等宽原文 + 删除钮）。列表为空时整段不渲染（浮层形态与无此段时一致）；
-   *  规则来自后端现读（打开浮层时取），MUST NOT 用前端缓存的旧值呈现。 */
+  /** 浮层的一项：menuitemradio + check 格 + 当前项 accent-tint 底（M373 浮层配方）；语义键 = 段 + 该项 id
+   *  （`data-seg` / `data-id`，不再另立第二份属性，REVIEW.md「同一语义两处真源」条）。 */
+  function createPermItem(
+    seg: "tier" | "sandbox",
+    id: string,
+    checked: boolean,
+    nameText: string,
+    descText: string,
+    onPick: () => void,
+  ): HTMLButtonElement {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "lumir-hp-permpop-item";
+    item.tabIndex = -1;
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", String(checked));
+    item.dataset.seg = seg;
+    item.dataset.id = id;
+    appendCheck(item, checked, "lumir-hp-permpop-check");
+    const body = document.createElement("span");
+    body.className = "lumir-hp-permpop-body";
+    const name = document.createElement("span");
+    name.className = "lumir-hp-permpop-name";
+    name.textContent = nameText;
+    const desc = document.createElement("span");
+    desc.className = "lumir-hp-permpop-desc";
+    desc.textContent = descText;
+    body.append(name, desc);
+    item.append(body);
+    if (checked) item.classList.add("is-current");
+    // stopPropagation：选择后同步重建会把本项摘出 DOM（与合并浮层同一处防误判）。
+    item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      onPick();
+    });
+    return item;
+  }
+
+  /** 档位与沙箱浮层：每次打开现建（读数随当前语言与选中项，懒建不囤旧串）。两组单选——「审批」三档、
+   *  「沙箱」三级——每项 = 全名（D1266–D1268 / D1258–D1260）+ 一行释义（D1269–D1271 / D1272–D1274）。
+   *  组是 `role="group"`（名取组标题），项仍是 `menuitemradio`，键盘游标跨组连续（↑↓ 在两组之间不断开）。 */
   function buildPermPop(): void {
     permPop.replaceChildren();
-    permPop.setAttribute("aria-label", t("D433"));
-    for (const mode of PERMISSION_MODES) {
-      const checked = mode === permMode;
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "lumir-hp-permpop-item";
-      item.tabIndex = -1;
-      item.setAttribute("role", "menuitemradio");
-      item.setAttribute("aria-checked", String(checked));
-      // 语义键 = 段 + 该项 id；权限段里「id」就是权限档（read_only / vault_write / full_access），
-      // 不再另立一个 `data-mode`（同一值两个属性 = 两份真源，REVIEW.md「同一语义两处真源」条）。
-      item.dataset.seg = "perm";
-      item.dataset.id = mode;
-      appendCheck(item, checked, "lumir-hp-permpop-check");
-      const body = document.createElement("span");
-      body.className = "lumir-hp-permpop-body";
-      const name = document.createElement("span");
-      name.className = "lumir-hp-permpop-name";
-      name.textContent = permissionFullName(mode);
-      const desc = document.createElement("span");
-      desc.className = "lumir-hp-permpop-desc";
-      desc.textContent = permissionDescription(mode);
-      body.append(name, desc);
-      item.append(body);
-      if (checked) item.classList.add("is-current");
-      // stopPropagation：选择后同步重建会把本项摘出 DOM（与合并浮层同一处防误判）。
-      item.addEventListener("click", (event) => {
-        event.stopPropagation();
-        selectPermissionMode(mode);
-      });
-      permPop.append(item);
-    }
-    if (permissionRules.length === 0) return;
-    const divider = document.createElement("div");
-    divider.className = "lumir-hp-permpop-divider";
-    const heading = document.createElement("div");
-    heading.className = "lumir-hp-permpop-heading";
-    heading.textContent = t("D566");
-    const list = document.createElement("div");
-    list.className = "lumir-hp-permpop-rules";
-    for (const rule of permissionRules) {
-      const row = document.createElement("div");
-      row.className = "lumir-hp-permpop-rule";
-      row.dataset.rule = rule;
-      const text = document.createElement("code");
-      text.className = "lumir-hp-permpop-ruletext";
-      text.textContent = rule;
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "lumir-hp-permpop-ruledel";
-      del.dataset.act = "permission-rule-remove";
-      const label = t("D567", { rule });
-      del.title = label;
-      del.setAttribute("aria-label", label);
-      const svg = document.createElementNS(SVG_NS, "svg");
-      svg.setAttribute("width", "16");
-      svg.setAttribute("height", "16");
-      svg.setAttribute("viewBox", "0 0 16 16");
-      svg.setAttribute("fill", "none");
-      svg.setAttribute("stroke", "currentColor");
-      svg.setAttribute("stroke-width", "1.4");
-      svg.setAttribute("stroke-linecap", "round");
-      svg.setAttribute("aria-hidden", "true");
-      for (const d of ["M4 4 12 12", "M12 4 4 12"]) {
-        const path = document.createElementNS(SVG_NS, "path");
-        path.setAttribute("d", d);
-        svg.append(path);
-      }
-      del.append(svg);
-      // 删除钮是浮层内的独立动作：不让点击冒泡到「浮层外点击即关」的判据之外。
-      del.addEventListener("click", (event) => {
-        event.stopPropagation();
-        removePermissionRule(rule);
-      });
-      row.append(text, del);
-      list.append(row);
-    }
-    permPop.append(divider, heading, list);
+    permPop.setAttribute("aria-label", t("D1263"));
+    if (permState === null) return;
+    const state = permState;
+    const group = (seg: "tier" | "sandbox", headingText: string, items: HTMLElement[]): void => {
+      const wrap = document.createElement("div");
+      wrap.className = "lumir-hp-permpop-group";
+      wrap.setAttribute("role", "group");
+      const heading = document.createElement("div");
+      heading.className = "lumir-hp-permpop-heading";
+      heading.id = `lumir-hp-permpop-heading-${seg}`;
+      heading.textContent = headingText;
+      wrap.setAttribute("aria-labelledby", heading.id);
+      wrap.append(heading, ...items);
+      permPop.append(wrap);
+    };
+    group(
+      "tier",
+      t("D1264"),
+      TIERS.map((tier) =>
+        createPermItem("tier", tier, tier === state.tier, tierFullName(tier), tierDescription(tier), () =>
+          requestPermSwitch({ seg: "tier", id: tier }),
+        ),
+      ),
+    );
+    group(
+      "sandbox",
+      t("D1265"),
+      SANDBOX_LEVELS.map((level) =>
+        createPermItem(
+          "sandbox",
+          level,
+          level === state.sandbox,
+          sandboxFullName(level),
+          sandboxDescription(level),
+          () => requestPermSwitch({ seg: "sandbox", id: level }),
+        ),
+      ),
+    );
   }
 
-  /** 已记住的持久规则（浮层底部那段）。打开浮层时从配置现读——不用前端旧值。 */
-  function refreshPermissionRules(): void {
-    configGet()
-      .then((snapshot) => {
-        permissionRules = harnessPermissionRules(snapshot.config.harness);
-        rebuildPermPopIfOpen();
-      })
-      .catch(() => {});
-  }
-
-  /** 删除一条规则：后端单写者写回（幂等），随后重取列表（MUST NOT 本地数组读改写）。 */
-  function removePermissionRule(rule: string): void {
-    harnessPermissionRuleRemove(rule)
-      .then(() => refreshPermissionRules())
-      .catch((e: unknown) => appendError(t("D348", { message: errorMessage(e) })));
-  }
-
-  /** 权限浮层开合（与合并浮层同一条开合语义：选定不自动关——关闭只走 chip 再点 /
-   *  浮层外点击 / Esc 三条路）。打开时清掉上一份规则再现取（MUST NOT 用前端旧值呈现）。 */
+  /** 浮层开合（与合并浮层同一条开合语义：选定不自动关——关闭只走 chip 再点 / 浮层外点击 / Esc 三条路）。 */
   function setPermPop(open: boolean): void {
-    if (open) {
-      permissionRules = [];
-      refreshPermissionRules();
-      buildPermPop();
-    }
+    if (open) buildPermPop();
     permPop.hidden = !open;
     permChip.setAttribute("aria-expanded", String(open));
     // 层栈登记与开合同源（change fix-escape-overlay-close-oct24 design §3.2）。
@@ -7009,17 +7285,25 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
   }
 
-  /** 权限浮层关闭的唯一实现（就地键处理器与窗口级兜底共用，E5）：收起 + 焦点回权限 chip。 */
+  /** 浮层关闭的唯一实现（就地键处理器与窗口级兜底共用，E5）：收起 + 焦点回 chip。 */
   function closePermPop(): void {
     setPermPop(false);
     if (permChip.isConnected) permChip.focus();
   }
 
-  /** 权限浮层重建（选定一档 / 规则列表刷新 / 写回失败回滚都走这里）：重建前记焦点语义键
-   *  （段 perm + 当前档 id），重建后落回同一项——设计 §3.3 的根因面修复。 */
-  function rebuildPermPopIfOpen(): void {
+  /** 重建保焦的状态键（「段 + 该项 id」的 id 那一半；按**重建时的当前状态**取，见 `pickRebuildFocus`）。 */
+  function permSegmentKey(seg: RebuildSegment): string | null {
+    if (permState === null) return null;
+    if (seg === "tier") return permState.tier;
+    if (seg === "sandbox") return permState.sandbox;
+    return null;
+  }
+
+  /** 浮层重建（选定一项 / 状态重取 / 写回失败回滚都走这里）：重建前记焦点语义键，重建后落回同一项——
+   *  设计 §3.3 的根因面修复。`seg` 是刚被用户改动的那一段（档位 / 沙箱）。 */
+  function rebuildPermPopIfOpen(seg?: RebuildSegment): void {
     if (permPop.hidden) return;
-    const key = rebuildFocusKey(permPop, "perm", () => permMode);
+    const key = rebuildFocusKey(permPop, seg, permSegmentKey);
     buildPermPop();
     clampPermPop();
     if (key !== null) focusRebuiltItem(permPop, key, permChip);
@@ -7088,21 +7372,106 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     placePop(effHint, { tier: "prose", host: "pane", preferred: "left" });
   }
 
-  /** 选择权限档：chip 先更新读数（chip = 人侧可见面），写回失败则回滚——与 selectProvider
-   *  同口径（运行期态不与文件态分叉 + 错误行）。写回 `[harness].permission_mode`：**对下一个
-   *  判定生效，不打断进行中的轮次**（后端每轮现读配置，前端只落盘，不做任何在途轮次的干预）。 */
-  function selectPermissionMode(mode: PermissionMode): void {
-    if (mode === permMode) return;
-    const previous = permMode;
-    permMode = mode;
-    applyPermChip();
-    rebuildPermPopIfOpen();
-    configSetValue("harness", "permission_mode", mode).catch((e: unknown) => {
-      permMode = previous;
-      applyPermChip();
-      rebuildPermPopIfOpen();
-      appendError(t("D348", { message: errorMessage(e) }));
+  /** 档位 / 沙箱的一次选择（浮层项的点击与 Enter 都落到这里）。 */
+  type PermTarget = { seg: "tier"; id: Tier } | { seg: "sandbox"; id: SandboxLevel };
+
+  /** 确认框（切到 full 档 / 沙箱 off 之前，design §2）：复用文件树删除确认的同一个模态（层栈 id
+   *  `tree-confirm`，焦点陷阱 / Esc 取消 / 遮罩点击取消都现成），初始焦点在「取消」——Enter 不会误确认。
+   *  懒建（面板不弹框时零 DOM）。 */
+  let permConfirm: ConfirmDialogHandle | null = null;
+  let permConfirmTarget: PermTarget | null = null;
+  let permConfirmEpoch = 0;
+
+  /** 确认框关闭后的焦点：浮层还开着就回到触发它的那一项（浮层保持打开，Esc 仍只收浮层），否则回 chip。 */
+  function restorePermFocus(): void {
+    const target = permConfirmTarget;
+    if (!permPop.hidden && target !== null) {
+      const item = permPop.querySelector<HTMLElement>(
+        `[data-seg="${target.seg}"][data-id="${target.id}"]`,
+      );
+      if (item !== null) {
+        item.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (permChip.isConnected) permChip.focus({ preventScroll: true });
+  }
+
+  function permConfirmOpen(): boolean {
+    return permConfirm !== null && permConfirm.isOpen();
+  }
+
+  function openPermConfirm(target: PermTarget): void {
+    permConfirmTarget = target;
+    permConfirmEpoch = permEpoch;
+    permConfirm ??= createConfirmDialog({
+      mount: document.body,
+      onConfirm: () => {
+        const confirmed = permConfirmTarget;
+        const epoch = permConfirmEpoch;
+        permConfirmTarget = null;
+        // 代际守卫：确认框是在旧 vault 上弹出的 ⇒ 不写（切 vault 时本该已被关闭，这是第二道）。
+        if (confirmed !== null && epoch === permEpoch) applyPermSwitch(confirmed);
+      },
+      restoreFocus: restorePermFocus,
     });
+    const toFull = target.seg === "tier";
+    permConfirm.open({
+      title: t(toFull ? "D1275" : "D1277"),
+      body: toFull ? t("D1276", { warning: t("D1291") }) : t("D1278"),
+      confirmLabel: toFull ? tierFullName("full") : t("D1279"),
+      cancelLabel: t("D136"),
+    });
+  }
+
+  /** 选择入口：切到 `full` 档 / 沙箱 `off` 先弹确认（默认焦点「取消」），其余直接写回。 */
+  function requestPermSwitch(target: PermTarget): void {
+    if (permState === null) return;
+    if (permissionSwitchNeedsConfirm(target, permState)) {
+      openPermConfirm(target);
+      return;
+    }
+    applyPermSwitch(target);
+  }
+
+  /** 写回一次选择：chip 先更新读数（chip = 人侧可见面），失败则**按字段**回滚并报错误行——与 selectProvider
+   *  同口径（运行期态不与文件态分叉）。后端直接写当前 vault 的策略文件（用户本人的动作，不出批准卡），对
+   *  **下一次判定生效，不打断进行中的轮次**；全部在途写回结束后重取一次状态，让读数回到策略文件的真值。 */
+  function applyPermSwitch(target: PermTarget): void {
+    if (permState === null) return;
+    const previous = permState;
+    if (target.seg === "tier") {
+      if (target.id === previous.tier) return;
+      permState = { ...previous, tier: target.id };
+    } else {
+      if (target.id === previous.sandbox) return;
+      permState = { ...previous, sandbox: target.id };
+    }
+    applyPermChip();
+    rebuildPermPopIfOpen(target.seg);
+    permWritesInFlight += 1;
+    const epoch = permEpoch;
+    const write = target.seg === "tier" ? harnessSetTier(target.id) : harnessSetSandbox(target.id);
+    write
+      .catch((e: unknown) => {
+        if (epoch !== permEpoch) return; // 写回发起后切了 vault：旧 vault 的失败不回滚新 vault 的读数
+        if (permState !== null) {
+          // 按字段回滚：另一个字段此间的乐观更新不受影响。
+          permState =
+            target.seg === "tier"
+              ? { ...permState, tier: previous.tier }
+              : { ...permState, sandbox: previous.sandbox };
+          applyPermChip();
+          // 回滚后的重建：键取回滚后的当前项（不是失败的新项）——焦点因此落回旧项。
+          rebuildPermPopIfOpen(target.seg);
+        }
+        appendError(t("D348", { message: errorMessage(e) }));
+      })
+      .finally(() => {
+        if (epoch !== permEpoch) return; // 切换时计数已按新代际重置
+        permWritesInFlight -= 1;
+        if (permWritesInFlight === 0) refreshSandboxState();
+      });
   }
 
   /** 选择 provider：chip 先更新读数（chip = 人侧可见面，模型与用量对人同源同值），
@@ -7223,7 +7592,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     bindFocusLeave(pop, passiveClose, { trigger });
   }
   bindMenuCursor(selPop, modelChip, SEL_ITEMS, () => setSelPop(false));
-  bindMenuCursor(permPop, permChip, PERM_ITEMS, () => setPermPop(false));
+  // 确认框打开期间焦点在浮层之外属正常（模态接管），被动关闭 MUST 让路——否则选「完全放开」一弹确认浮层就没了。
+  bindMenuCursor(permPop, permChip, PERM_ITEMS, () => {
+    if (permConfirmOpen()) return;
+    setPermPop(false);
+  });
   bindMenuCursor(sessPop, sessionButton, SESS_ITEMS, () => setSessPop(false));
 
   // effort 不支持的 hover hint：mouseenter 读数翻出（仅置灰态），mouseleave 收回——
@@ -7238,16 +7611,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     setEffHintVisible(false);
   });
 
-  // 控制行数据装载：config_get 宽容提取——合并选择器（harness 段缺失 / providers 不合形
-  // → chip 隐藏，不伪造读数）与权限档（harness 段在场即显示；档位本身有缺省，见
-  // harnessPermissionMode）。两条独立判据：providers 不合形不该连带隐藏权限 chip。
+  // 控制行数据装载：config_get 宽容提取合并选择器（harness 段缺失 / providers 不合形 → chip 隐藏，不伪造读数）。
+  // 档位与沙箱控件不读配置：两者存在 vault 策略文件里，读数来自 `harness_sandbox_state`（refreshSandboxState），
+  // 两条判据独立——providers 不合形不该连带隐藏档位 chip。
   function loadConfigSelection(): Promise<void> {
     return configGet()
       .then((snapshot) => {
         const harness = snapshot.config.harness;
-        permissionConfigured = typeof harness === "object" && harness !== null;
-        permMode = harnessPermissionMode(harness);
-        applyPermChip();
         const selection = harnessSelection(harness);
         if (selection === null) {
           selSelection = null;
@@ -8447,6 +8817,32 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    * `status === "not_run"` 分支）——两条渲染必须一致（REVIEW.md「恢复渲染与默认渲染一致」）。
    * 行尾注取 D1134「未执行：被你的消息打断」；`is-not-run` 与 `is-fail` / `is-done` 区分。
    */
+  /** 工具行尾标「无沙箱」（change add-cli-run-sandbox-dec12 design §2a）：级别为 off 时每张 cli_run 行都带；
+   *  实况（done 事件的 `sandbox` 键）与恢复（结果信封的 `sandbox` 键）同源。幂等。 */
+  function markNoSandbox(row: HTMLElement): void {
+    if (row.querySelector(".lumir-hp-tool-nosandbox") !== null) return;
+    const host = row.querySelector(".lumir-hp-tool-text") ?? row;
+    const tag = document.createElement("span");
+    tag.className = "lumir-hp-tool-out lumir-hp-tool-nosandbox";
+    tag.textContent = `· ${t("D1248")}`;
+    host.append(document.createTextNode(" "), tag);
+  }
+
+  /** 工具行下方的审查结论行（design §6）：放行「已由审查模型放行：<理由首句>」、拒绝「审查未通过：<理由全文>」。
+   *  **live 与快照恢复共用这一处**（两条渲染必须一致）；是块的附属单元（随组折叠显隐，不计入组摘要行数），
+   *  不产生新的决策动作，也不改变既有排版——紧跟在工具行之后的一行次要文字。理由全文存在 dataset 里供语言切换重取。 */
+  function appendReviewLine(block: ToolsBlock, row: HTMLElement, verdict: ReviewVerdict): void {
+    const line = document.createElement("div");
+    line.className = `lumir-hp-tool-review ${verdict.allowed ? "is-allow" : "is-deny"}`;
+    line.dataset.decision = verdict.allowed ? "allow" : "deny";
+    line.dataset.rationale = verdict.rationale;
+    line.textContent = reviewLineText(verdict);
+    line.hidden = block.collapsed;
+    if (row.parentElement !== null) row.after(line);
+    else block.el.append(line);
+    block.extras.push(line);
+  }
+
   function createNotRunToolRow(name: string, summary: string): HTMLElement {
     const row = document.createElement("div");
     row.className = "lumir-hp-tool-row is-not-run";
@@ -8616,6 +9012,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     for (const btn of transcript.querySelectorAll<HTMLElement>(".lumir-hp-tool-summary")) {
       const label = btn.querySelector(".lumir-hp-tool-text");
       if (label !== null) label.textContent = t("D387", { count: Number(btn.dataset.count ?? "0") });
+    }
+    for (const tag of transcript.querySelectorAll<HTMLElement>(".lumir-hp-tool-nosandbox")) {
+      tag.textContent = `· ${t("D1248")}`;
+    }
+    for (const line of transcript.querySelectorAll<HTMLElement>(".lumir-hp-tool-review")) {
+      line.textContent = reviewLineText({
+        allowed: line.dataset.decision === "allow",
+        rationale: line.dataset.rationale ?? "",
+      });
     }
   }
 
@@ -9091,6 +9496,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     summary: string,
     callId: string | null = null,
     web?: unknown,
+    noSandbox = false,
+    review: ReviewVerdict | null = null,
   ): void {
     // 抢占时未执行的调用（change add-harness-steer-message-dec06，Alex 2026-12-06 裁决 (b)）：
     // 走**独立**的建行路径——不进 started/done 的配对与幂等机器（它从未执行，没有 started 可配）。
@@ -9196,6 +9603,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             text.append(document.createTextNode(" "), outEl);
           }
         }
+        if (slot.approved && noSandbox && name === "cli_run") markNoSandbox(slot.row);
+        if (review !== null) appendReviewLine(slot.block, slot.row, review);
         if (slot.approved) {
           // 批准执行的 Web 调用与 allow_all 同形：attempts / truncated / provider 错误细节
           // 必须可见（D1024 / D1025）。拒绝没有执行，不建审计块。
@@ -9247,6 +9656,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         createToolIcon(failed ? "fail" : "done"),
         createToolText(name, argsText, failed ? webFailureTail(name, summary) : explicitSkillSuccessTail(name, failed), toolPathTargetsOf(name, args)),
       );
+      if (noSandbox && name === "cli_run") markNoSandbox(row);
+      if (review !== null) appendReviewLine(block, row, review);
     } else {
       // 无 running 行（乱序 done / 桩环境）：没有更早的那份摘要可用，done 原文按形状判定。
       const failed = TOOL_FAILED_SUMMARY.test(summary);
@@ -9261,8 +9672,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           toolPathTargetsOf(name, summary),
         ),
       );
+      if (noSandbox && name === "cli_run") markNoSandbox(row);
       block.el.append(row);
       block.rows.push(row);
+      if (review !== null) appendReviewLine(block, row, review);
     }
     // 审计块排在工具行之后（行已在上一分支落位）：无 running 行的乱序 done 也保持
     // 「工具行 → 审计」顺序，不能把审计先追加到块尾再建行。
@@ -9547,16 +9960,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const reject = pending.element.querySelector("button[data-act=reject]");
     if (approve !== null) approve.textContent = t("D336");
     if (reject !== null) reject.textContent = t("D337");
-    const remember = pending.element.querySelector("button[data-act=approve-remember]");
-    if (remember !== null) {
-      const label = pending.remember;
-      remember.textContent = label === undefined ? t("D434") : approvalRememberText(label);
-    }
-    // 「以后都允许 <规则>」同口径重取（规则原文是后端算出来的数据，插值进 chrome 句式）。
-    const persist = pending.element.querySelector("button[data-act=approve-persist]");
-    if (persist !== null && pending.persistRule !== undefined) {
-      persist.textContent = t("D564", { rule: pending.persistRule });
-    }
   }
 
   /** 终态记录随语言重渲（M384）：结果词 / 原因句 / 详情摘要重取文案；工具名与原因正文
@@ -9731,49 +10134,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     refreshApprovalSignal();
   }
 
-  /** 批准卡的两枚次级动作（change harness-permission-rules-oct23 design §5 / §6.1）。
-   *  **唯一构建点**：transcript 卡片与任务区卡片共用同一段（禁止各写一份）。
-   *
-   *  - `remember` = 会话记忆粒度（D565，带 `{prefix}`；空串回退 D434）；
-   *  - `persistRule` = 持久规则原文（D564，带 `{rule}`）。
-   *
-   *  两字段缺省 / null 一律不渲染该按钮——字段是渲染的唯一开关，前端 MUST NOT 按
-   *  `reason.kind` 自行推断（危险层两项皆缺省，快照恢复因此不会复活死按钮，D3 裁决）。 */
-  function createApprovalSecondaryActions(
-    actions: { remember?: string | undefined; persistRule?: string | undefined },
-    onPick: (remember: boolean, persistRule: boolean) => void,
-  ): {
-    row: HTMLElement;
-    rememberButton: HTMLButtonElement | null;
-    persistButton: HTMLButtonElement | null;
-  } | null {
-    const { remember, persistRule } = approvalSecondaryActions(actions);
-    if (remember === undefined && persistRule === undefined) return null;
-    const row = document.createElement("div");
-    row.className = "lumir-hp-approval-remember";
-    let rememberButton: HTMLButtonElement | null = null;
-    let persistButton: HTMLButtonElement | null = null;
-    if (remember !== undefined) {
-      rememberButton = document.createElement("button");
-      rememberButton.type = "button";
-      rememberButton.className = "lumir-hp-remember";
-      rememberButton.dataset.act = "approve-remember";
-      rememberButton.textContent = approvalRememberText(remember);
-      rememberButton.addEventListener("click", () => onPick(true, false));
-      row.append(rememberButton);
-    }
-    if (persistRule !== undefined) {
-      persistButton = document.createElement("button");
-      persistButton.type = "button";
-      persistButton.className = "lumir-hp-remember";
-      persistButton.dataset.act = "approve-persist";
-      persistButton.textContent = t("D564", { rule: persistRule });
-      persistButton.addEventListener("click", () => onPick(false, true));
-      row.append(persistButton);
-    }
-    return { row, rememberButton, persistButton };
-  }
-
   function appendApproval(request: {
     id: string;
     tool: string;
@@ -9787,10 +10147,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     /** 策略变更预览（change add-vault-permission-policy-dec12；其它工具缺键）。 */
     policyChange?: PolicyChangePreview | undefined;
     web?: WebApprovalPayload | undefined;
-    /** 会话记忆粒度（change harness-permission-rules-oct23；缺键 = 不渲染该按钮）。 */
-    remember?: string | undefined;
-    /** 持久规则原文（同上；缺键 = 不渲染该按钮）。 */
-    persistRule?: string | undefined;
   }): void {
     // 陈旧守卫（change fix-harness-approval-visibility-nov23 design §2.1）：相位空闲时没有在途
     // 轮次可依附——旧快照缺在途读数而带待决列表、或终态之后迟到的 live 请求，都按陈旧项丢弃：
@@ -9940,13 +10296,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     actions.append(approve, reject);
     el.append(reason, actions);
 
-    // 次级动作（change harness-permission-rules-oct23）：最多两枚并列的次级按钮——「采纳且本
-    // 会话不再问（记住 <粒度>）」与「以后都允许 <规则>」。独立一行、弱化样式（次级动作不抢
-    // 「采纳 / 拒绝」这对主决策的视觉重心）；可见性完全由后端下发的两个字段决定。
-    const secondary = createApprovalSecondaryActions(request, (remember, persistRule) => {
-      decide(true, remember, persistRule);
-    });
-    if (secondary !== null) el.append(secondary.row);
+    // 批准卡只有采纳 / 拒绝两个决策动作（change replace-permission-modes-with-review-tiers-dec12）：
+    // 「采纳且本会话不再问」与「以后都允许」随旧三档退役；人对越界动作的批准只对这一次调用有效。
 
     const wrap = document.createElement("div");
     wrap.className = "lumir-hp-pend";
@@ -9965,8 +10316,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       cronTask: request.cronTask,
       policyChange: request.policyChange,
       web: request.web,
-      remember: request.remember,
-      persistRule: request.persistRule,
       argsText,
       targets: pathTargets,
       element: el,
@@ -9981,8 +10330,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 未决项不自动超时：唯一的出口是 Alex 点击 / ⌘Enter。决策幂等——重复触发不会向后端
     // 发第二次（pendingApprovals.delete 只兑现一次）；决策后同一行就地收敛为终态记录
     // （settleApprovalRecord），元素留在 transcript 里作决策记录。
-    // 两枚次级动作各自带一个布尔：remember = 会话记忆；persistRule = 持久规则写回。
-    const decide = (approved: boolean, remember = false, persistRule = false): void => {
+    const decide = (approved: boolean): void => {
       if (!pendingApprovals.delete(request.id)) return;
       const reasonText = reason.value.trim();
       settleApprovalRecord(pending, approved, reasonText === "" ? undefined : reasonText, Date.now());
@@ -9992,8 +10340,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         request.id,
         approved,
         reasonText === "" ? undefined : reasonText,
-        remember ? true : undefined,
-        persistRule ? true : undefined,
       ).catch((e: unknown) => appendError(t("D348", { message: errorMessage(e) })));
     };
     approve.addEventListener("click", () => decide(true));
@@ -10552,21 +10898,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     reject.textContent = t("D337");
     actions.append(approve, reject);
     card.append(reason, actions);
-    // 两枚次级动作与 transcript 卡共用同一段构建（change harness-permission-rules-oct23
-    // design §6.1：两处渲染点共用同一段构建函数）。
-    const secondary = createApprovalSecondaryActions(request, (remember, persistRule) => {
-      decide(true, remember, persistRule);
-    });
-    if (secondary !== null) card.append(secondary.row);
-    const decide = (approved: boolean, remember = false, persistRule = false): void => {
+    const decide = (approved: boolean): void => {
       const reasonText = reason.value.trim();
-      decideTaskApproval(
-        request.id,
-        approved,
-        reasonText === "" ? undefined : reasonText,
-        remember,
-        persistRule,
-      );
+      decideTaskApproval(request.id, approved, reasonText === "" ? undefined : reasonText);
     };
     approve.addEventListener("click", () => decide(true));
     reject.addEventListener("click", () => decide(false));
@@ -10588,8 +10922,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     id: string,
     approved: boolean,
     reasonText: string | undefined,
-    remember: boolean,
-    persistRule: boolean,
   ): void {
     const entry = taskApprovals.get(id);
     if (entry === undefined) return; // 幂等：重复点击不向后端发第二次
@@ -10601,13 +10933,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     list.push({ tool: entry.request.tool, approved, reason: reasonText });
     taskDecisions.set(entry.runId, list);
     subruns = detachRunApproval(subruns, id);
-    harnessApprove(
-      id,
-      approved,
-      reasonText,
-      remember ? true : undefined,
-      persistRule ? true : undefined,
-    ).catch((e: unknown) => appendError(t("D348", { message: errorMessage(e) })));
+    harnessApprove(id, approved, reasonText).catch((e: unknown) =>
+      appendError(t("D348", { message: errorMessage(e) })),
+    );
     renderTaskArea();
   }
 
@@ -10929,10 +11257,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         argv: argv !== undefined && argv.length > 0 ? argv : undefined,
         purpose: typeof value.purpose === "string" ? value.purpose : undefined,
         reason: parseDecisionReason(value.reason),
-        // 两枚次级动作的字段（change harness-permission-rules-oct23）：形状不合 / 缺键 =
-        // 不渲染该按钮——**M413 的「缺键按可见处理」契约已翻转**（D3：危险卡经快照恢复
-        // 不得复活死按钮）。解析口径与事件 / 父会话快照同出一处。
-        ...approvalActionsFromPayload(value),
+        // 旧版载荷里的 remember / persist_rule 一律不读：批准卡只有采纳 / 拒绝。
       },
       source: { agent: source.agent, description: source.description, run_id: source.run_id },
     };
@@ -11170,7 +11495,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           typeof event.summary === "string" ? event.summary : "",
           typeof event.call_id === "string" ? event.call_id : null,
           event.web,
+          event.sandbox === "off",
+          parseReviewVerdict(event.review),
         );
+        // 策略变更（含人手改文件后的下一次工具调用）之后重取沙箱状态。
+        if (event.status === "done" && event.name === "permissions_update") refreshSandboxState();
         return;
       case "approval_request":
         if (typeof event.id === "string") {
@@ -11186,9 +11515,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             cronTask: parseCronTaskPreview(event.cron_task),
             policyChange: parsePolicyChangePreview(event.policy_change),
             web: parseWebApprovalPreview(event.web),
-            // 两枚次级动作（change harness-permission-rules-oct23）：与事件 / 快照入口同一份
-            // 宽容解析（缺键 / 非字符串 = 不渲染该按钮——D3 翻转后的缺键语义）。
-            ...approvalActionsFromPayload(event),
           };
           const source = parseApprovalSource(event.source);
           if (source !== null && source.kind === "subrun") {
@@ -11422,6 +11748,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // `resetView` 以 `vault_changed` 结算，会把刚刚这一步 terminal 产生的未读吃掉
         // （r1 P1-2 的现场：点击 cron → 收起面板 → 完成，指示退回空闲而不是「有新的回复」）。
         if (takeover || adopted || steerReconcileNeeded) fetchSnapshot("content");
+        refreshSandboxState();
         return;
       }
       case "aborted": {
@@ -11785,8 +12112,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         toolPathTargetsOf(name, summary),
       ),
     );
+    if (name === "cli_run" && !failed && resultMarksNoSandbox(record.text)) markNoSandbox(row);
     block.el.append(row);
     block.rows.push(row);
+    // 审查模型参与判定的调用（快照 `review` 键，与 live done 事件同源同形）：与 live 同一处建行。
+    const restoredReview = parseReviewVerdict(record.review);
+    if (restoredReview !== null) appendReviewLine(block, row, restoredReview);
     if (webAudit !== undefined) appendWebAuditToBlock(block, webAudit);
   }
 
@@ -11923,9 +12254,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         cronTask: parseCronTaskPreview(pending.cron_task),
         policyChange: parsePolicyChangePreview(pending.policy_change),
         web: parseWebApprovalPreview(pending.web),
-        // 两枚次级动作（change harness-permission-rules-oct23）：与事件入口同一份宽容解析
-        // （快照缺键 = 不渲染按钮——D3 翻转后的缺键语义，危险卡因此不会被复活死按钮）。
-        ...approvalActionsFromPayload(pending),
+        // 旧版快照里的 remember / persist_rule 一律不读：批准卡只有采纳 / 拒绝。
       };
       const source = parseApprovalSource(pending.source);
       if (source !== null && source.kind === "subrun") {
@@ -12218,6 +12547,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     refreshChip();
     fetchSnapshot();
     void restoreDraft();
+    // 沙箱状态属于 vault：先藏旧 vault 的提示，再取新 vault 的。
+    // 档位与沙箱控件同理：档位按 vault 记住，切走的瞬间不显示旧 vault 的读数。
+    permEpoch += 1;
+    permWritesInFlight = 0;
+    permConfirm?.close();
+    permConfirmTarget = null;
+    setSandboxState(null);
+    refreshSandboxState();
   }
 
   /** 可点路径索引的下发（见 `pathLinkPaths` 的注释）：整表替换，一次建 Set。 */
@@ -12431,6 +12768,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 绑定（那时可能已经切了 vault、用户也可能已经在 composer 里继续输入）。
     const sendDraftVaultId = currentVaultId;
     const sendDraftEditVersion = draft.editVersion();
+    // 发送即重取沙箱状态：本轮命令将按此刻的策略文件执行，提示与之同步（人手改过 sandbox / grants 后的第一次发送）。
+    refreshSandboxState();
     harnessSend(JSON.stringify(parts), block !== null ? serializeHarnessContext(block) : "", skillsJson)
       .then(() => {
         // 成功回执按**发送时**的 vault + 编辑版本清草稿：切走之后 A 的草稿仍要清（否则切回 A
@@ -12597,7 +12936,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (pos !== null) composerView.dispatch({ selection: { anchor: pos } });
     insertComposerText(composerView, text, "input.drop");
   }, true);
-  composer.addEventListener("focusin", () => refreshChip());
+  composer.addEventListener("focusin", () => {
+    refreshChip();
+    // 人手改了策略文件（`sandbox` / `grants`）后回到输入框：提示随之更新。
+    refreshSandboxState();
+  });
+  // 人手在别处（外部编辑器）改了策略文件后切回应用窗口：同样重取。
+  window.addEventListener("focus", () => refreshSandboxState());
   composer.addEventListener("focusout", () => {
     closeSkillMenu();
     flushDraft();
@@ -13022,6 +13367,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     setSelPop(false);
     if (event.target instanceof Node && permPop.contains(event.target)) return;
     if (event.target instanceof Node && permChip.contains(event.target)) return;
+    // 确认框（挂在 body 上的模态）内的点击不算浮层外交互：确认 / 取消之后浮层仍保持打开。
+    if (permConfirm !== null && event.target instanceof Node && permConfirm.element().parentElement?.contains(event.target) === true) return;
     setPermPop(false);
     if (event.target instanceof Node && ctxWrap.contains(event.target)) return;
     setCtxPopVisible(false);
@@ -13093,6 +13440,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       unregisterEscapeLayer("harness-panel");
       setSessPop(false);
       setSelPop(false);
+      permConfirm?.close();
       setPermPop(false);
       setEffHintVisible(false);
       setCtxPopVisible(false);

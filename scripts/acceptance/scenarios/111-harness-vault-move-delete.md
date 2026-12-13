@@ -9,6 +9,10 @@ config:
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-vault-move-redirect.json"
+# 档位写在 vault 策略文件里（change replace-permission-modes-with-review-tiers-dec12）：越界动作（vault_delete）在
+# 「逐个问我」档直接进人的批准卡；默认的审查代批档会先交审查模型，本场景判的是人的批准闸。
+policy:
+  tier: ask
 steps:
   - name: ⌘⇧A 打开 harness pane（旁侧分栏）
     do: keys
@@ -82,7 +86,7 @@ steps:
         ax: { has: '/AXButton \(harness-note\.md\)[\s\S]{0,200}?→ harness-renamed\.md/' }
       - shot: 01-改道链与-vault_move
 
-  - name: 等 vault_delete 的批准卡（vault_write 档下删除逐个问）
+  - name: 等 vault_delete 的批准卡（ask 档下越界动作 vault_delete 逐个问）
     do: waitFor
     waitFor:
       has: ["要执行这次 vault_delete 调用吗？"]
@@ -94,8 +98,8 @@ steps:
         ax: { has: "harness-renamed.md" }
       - label: 后果说明在卡上（D435：移入废纸篓、可恢复——design §5.1 的面板半边）
         ax: { has: "将移入系统废纸篓，可恢复" }
-      - label: 次级动作统一在场（D434）
-        ax: { has: "采纳且本会话不再问" }
+      - label: 次级动作已退役（卡上只有采纳 / 拒绝）
+        ax: { not: "采纳且本会话不再问" }
       - shot: 03-vault_delete-批准卡
 
   - name: 采纳删除（进系统废纸篓）
@@ -134,9 +138,9 @@ change `add-harness-permission-modes` 的验收面（tasks 6.7 的后两条）�
    写目标解析进 vault ⇒ 闸门**改道**（错误码 `cli_redirected_to_vault_tool` + 固定标记
    `<<<LUMIR_REDIRECT_VAULT_TOOL>>>` 包裹的 JSON 载荷，含 `suggested_tool`）。闸门**不做自动
    翻译**——模型读到标记后自己改调 `vault_move`（§4.3）。
-2. **vault_move 的面板呈现（M414）**：`vault_write` 档下 vault 写工具自动放行，工具行的行内参数
+2. **vault_move 的面板呈现（M414）**：默认的审查代批档下 vault 写工具（patch / create / move）免审、自动放行，工具行的行内参数
    = 「源 → 目标」路径对（`src/harness-panel.ts` 的 `keyArgOf`）。
-3. **vault_delete 的批准卡（design §5.1）**：`vault_write` 档下删除**逐个问**（裁决点 1 的落 B），
+3. **vault_delete 的批准卡（design §5.1）**：`ask` 档下删除（越界动作）**逐个问**（裁决点 1 的落 B；`review` 档则先交审查模型），
    卡上 = 待删路径（批准预览的 argv）+ 一句后果说明「将移入系统废纸篓，可恢复」（D435，后端
    `approval_preview` 只给路径，这句按 design 的口径归面板侧）。工具底层只有 `trash_entry`——
    永久删除路径不存在。

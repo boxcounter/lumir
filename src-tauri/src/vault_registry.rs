@@ -291,6 +291,25 @@ fn find_by_path(ps: &str) -> Result<Option<VaultWorkspace>, CommandError> {
     Ok(None)
 }
 
+/// 全部已登记 vault 的根路径（只读；沙箱据此给每个 vault 默认「互不可见」）。注册表目录不存在 =
+/// 空；目录存在但读不了是错误（调用方 fail-closed）；单个损坏项跳过（与列表同一容错口径）。
+pub fn registered_vault_paths() -> Result<Vec<PathBuf>, CommandError> {
+    let d = registry_dir()?;
+    if !d.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&d)
+        .map_err(|_| CommandError::new("workspace_read", "无法读取 vault 注册表"))?
+        .flatten()
+    {
+        if let Some(v) = read_entry_file(&entry.path()) {
+            out.push(PathBuf::from(v.path));
+        }
+    }
+    Ok(out)
+}
+
 /// 目标路径是否已注册（只读）。open_vault 的 remap 门须先作此判断：
 /// reconcile_vault 对未注册路径有注册 side effect，不能用作探测。
 pub fn is_registered(path: &std::path::Path) -> Result<bool, CommandError> {

@@ -108,6 +108,10 @@ test("策略变更批准卡：标题、逐条变更与效果、判定依据、re
   await expect(items.nth(2).locator(".lumir-hp-policy-hint")).toHaveCount(0);
   await expect(items.nth(3)).toContainText("移除 deny：people/（移除后 3 个文件将对 agent 可见）");
   await expect(items.nth(3)).toHaveClass(/lumir-hp-policy-remove/);
+  // 新增 deny 的脚注（只在有新增条目时出现；列表项里没有它）。
+  await expect(card.locator(".lumir-hp-policy-footnote")).toHaveText(
+    "deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，需另行处理",
+  );
   // reason（模型自述）在卡上。
   await expect(card.locator(".lumir-hp-approval-purpose")).toHaveText(
     "POLICYREASON 用户要求不再读取财务目录",

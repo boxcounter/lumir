@@ -258,18 +258,20 @@ async function openApprovalPanel(page: Page) {
   return { card, basis: card.locator(".lumir-hp-approval-basis") };
 }
 
-test("判定依据行：危险黑名单·shell 包装器点名包装器名，位置在问句之下", async ({ page }) => {
-  // 载荷与管线自洽：cli_run 的 zsh 包装器 → 第 3 层危险黑名单 → Ask（任何档都问）。
+test("判定依据行：无法切段的包装器脚本按必审处理，点明成因与「逐个问我」档，位置在问句之下", async ({ page }) => {
+  // 载荷与管线自洽（change replace-permission-modes-with-review-tiers-dec12 design §4 / §6）：ask 档下 shell 包装器
+  // 脚本含无法可靠切段的结构 → 整条按必审 → 越界动作 → tier_ask / unsegmentable。不再引用旧三档模式名与「危险黑名单」。
   await stubPendingApproval(page, {
     id: "call_w1",
     tool: "cli_run",
-    argv: ["zsh", "-lc", "echo hi"],
+    argv: ["zsh", "-lc", "echo $(date)"],
     purpose: "看一眼环境",
-    reason: { kind: "dangerous_wrapper", command: "zsh" },
+    reason: { kind: "tier_ask", cause: "unsegmentable" },
   });
   const { card, basis } = await openApprovalPanel(page);
   await expect(basis).toHaveCount(1);
-  await expect(basis).toHaveText("shell 包装器命令（zsh）：内容不可知，任何权限档都需逐个确认");
+  await expect(basis).toHaveText("命令里有无法逐段判断的结构，整条按必审处理。当前为「逐个问我」档：越界动作都先问你");
+  await expect(basis).not.toContainText(/黑名单|只读|保险库写入|完全访问/);
   // 位置契约：先回答「为什么问我」（问句 → 依据行），再看要批准什么（用途句 / 命令）。
   const order = await card.evaluate((el) =>
     [...el.children].map((child) => (child.className.split(" ")[0] ?? "")),
@@ -290,17 +292,51 @@ test("判定依据行：危险黑名单·shell 包装器点名包装器名，位
   await expect(page.locator(".lumir-hp-approval-basis")).toHaveCount(0);
 });
 
-test("判定依据行：模式默认分层带当时档位与该档释义（read_only 档的写工具卡）", async ({ page }) => {
-  // 载荷与管线自洽：read_only 档下 vault_patch 走第 5 层模式默认分层 → Ask。
+test("判定依据行：命中必审规则的越界动作带规则原文、当时档位与该档释义", async ({ page }) => {
+  // 载荷与管线自洽：ask 档下 `git push` 命中默认必审清单 → tier_ask / rule（规则原文随载荷来，前端不推导）。
   await stubPendingApproval(page, {
     id: "call_p2",
-    tool: "vault_patch",
-    diff: DIFF,
-    reason: { kind: "mode_default", mode: "read_only" },
+    tool: "cli_run",
+    argv: ["git", "push", "origin", "main"],
+    reason: { kind: "tier_ask", cause: "rule", rule: "git push" },
   });
   const { basis } = await openApprovalPanel(page);
   await expect(basis).toHaveCount(1);
-  await expect(basis).toHaveText("当前为 只读 档：读自动放行；写操作都先问你");
+  await expect(basis).toHaveText("命中必审规则 git push。当前为「逐个问我」档：越界动作都先问你");
+});
+
+const REASON_CASES: Array<{ name: string; reason: Record<string, unknown>; text: string | null }> = [
+  { name: "审查不可用（review_unavailable）", reason: { kind: "review_unavailable", cause: "rule", rule: "git push" }, text: "命中必审规则 git push。审查模型超时或出错，转交你确认" },
+  { name: "用户亲自决定（user_requested）", reason: { kind: "user_requested" }, text: "模型带 ask_user 重新发起：由你直接决定，不再交审查模型" },
+  { name: "定时任务变更（cron_change）", reason: { kind: "cron_change" }, text: "创建或删除定时任务在任何审批档位下都需要你确认" },
+  { name: "策略变更（policy_change）", reason: { kind: "policy_change" }, text: "修改权限策略在任何权限档位下都需要你确认" },
+  // 已随旧三档退役的 kind：载荷里即使还带，也不伪造依据（不出该行）。
+  { name: "退役 kind dangerous_wrapper", reason: { kind: "dangerous_wrapper", command: "zsh" }, text: null },
+  { name: "退役 kind dangerous_command", reason: { kind: "dangerous_command" }, text: null },
+  { name: "退役 kind mode_default", reason: { kind: "mode_default", mode: "read_only" }, text: null },
+];
+for (const [index, { name, reason, text }] of REASON_CASES.entries()) {
+  test(`判定依据行：${name}${text === null ? "不出该行（不伪造依据）" : "有独立文案"}`, async ({ page }) => {
+    await stubPendingApproval(page, { id: `call_r${index}`, tool: "cli_run", argv: ["git", "push"], reason });
+    const { basis } = await openApprovalPanel(page);
+    if (text === null) await expect(basis).toHaveCount(0);
+    else await expect(basis).toHaveText(text);
+  });
+}
+
+test("批准卡只有采纳 / 拒绝：旧版载荷里的 remember / persist_rule 不渲染任何次级动作", async ({ page }) => {
+  await stubPendingApproval(page, {
+    id: "call_old",
+    tool: "cli_run",
+    argv: ["tvly", "search", "x"],
+    reason: { kind: "tier_ask", cause: "rule", rule: "tvly search" },
+    remember: "tvly search",
+    persist_rule: "cli(tvly search *)",
+  });
+  const { card } = await openApprovalPanel(page);
+  await expect(card.locator(".lumir-hp-approval-actions button")).toHaveCount(2);
+  await expect(card.locator('[data-act="approve-remember"], [data-act="approve-persist"], .lumir-hp-remember, .lumir-hp-approval-remember')).toHaveCount(0);
+  await expect(card).not.toContainText(/本会话不再问|以后都允许/);
 });
 
 test("判定依据行：缺 reason 的旧载荷不出该行（不伪造依据）", async ({ page }) => {

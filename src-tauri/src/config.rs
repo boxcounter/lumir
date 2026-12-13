@@ -63,7 +63,6 @@
 //! ## harness 表（change add-harness-probe §11，M301）
 //!
 //! `{"harness": {"provider": "<provider id>", "providers": {…},` +
-//! `"permissions": {"allow": [], "deny": []}, "permission_mode": "vault_write",` +
 //! `"loop_max": 50, "warn_ctx_pct": 85, "auto_compact": true}}`——对话运行时（harness）的配置面，
 //! 取值模板与 `editor` / `ui` 同路：表内字段缺失 → 默认（不告警）；闭集合取值非法 → 回落
 //! 默认 + 人话 warning（ADR 0002 §5：非法配置不导致启动失败）；表内字段**类型不符**
@@ -77,10 +76,12 @@
 //! 整键不是对象才走整文件回落）。active 解析 / 默认回退见 [`resolve_active_provider`]：
 //! 显式优先（未配置也不换）→ 第一个 configured → 预设顺序 → 空；`mock` 不参与缺省回退。
 //!
-//! `permissions.allow` / `deny` 是**逐项**校验的例外（与 `vault.rule_files` 同形）：清单元素
+//! 旧权限键 `permissions` / `permission_mode` 已退役（change replace-permission-modes-with-review-tiers-dec12）：
+//! 出现时只给装载期 warning、值被忽略、不迁移（档位与命令规则改存各 vault 的 `.lumir/permissions.json`）。
+//! `web_access.origin_deny` 是**逐项**校验的例外（与 `vault.rule_files` 同形）：清单元素
 //! 收成 `serde_json::Value` 再逐项判定，非法项丢弃并各给一条 warning，其余项照常生效——一项
-//! 笔误不该让整份配置（含 `last_vault`）回退默认。规则**语义**（`tool(模式)` 的匹配）不在
-//! 这里判定：那是 harness 运行时的知识（M302），配置层只管形状（「形状在此、语义在外」的既有
+//! 笔误不该让整份配置（含 `last_vault`）回退默认。规则**语义**（`web_fetch(origin)` 的匹配）不在
+//! 这里判定：那是 harness 运行时的知识，配置层只管形状（「形状在此、语义在外」的既有
 //! 分层，与 `keys` 表同口径）。
 //!
 //! `api_key` 明文（Alex 裁决点 2）：自用探针期威胁模型低（单机、本人），配置即数据要求人可读
@@ -612,7 +613,7 @@ pub const RETIRED_KIMI_MODEL: &str = "kimi-k2";
 /// add-harness-anthropic-messages-dec08 增补）：**行为由 preset
 /// 决定，不由 id 猜**——id 叫 `kimi` 不代表协议是 kimi。
 ///
-/// **闭集合**：取值校验在 Rust 侧完成（与 `UiTheme` / `PermissionMode` 同一形态）；条目声明
+/// **闭集合**：取值校验在 Rust 侧完成（与 `UiTheme` / `WireApi` 同一形态）；条目声明
 /// 闭集合外的预设时整条忽略（猜错协议比丢弃更危险，design §2.1）。
 ///
 /// `Deserialize` 只服务设置 patch 的强类型契约（`settings::ProviderEdit::Add`）；装载期仍走
@@ -720,7 +721,7 @@ impl ProviderPreset {
 
 /// harness 的 wire 方言三档（change add-harness-chat-completions-dialect，design D1；第三档
 /// `anthropic_messages` 由 change add-harness-anthropic-messages-dec08 增补）。
-/// **闭集合**：取值校验在 Rust 侧完成（与 [`ProviderPreset`] / [`PermissionMode`] 同一形态），
+/// **闭集合**：取值校验在 Rust 侧完成（与 [`ProviderPreset`] / [`WireApi`] 同一形态），
 /// 运行时拿到的必是三档之一。`Responses` 是缺省档——未写该键的既有配置行为逐字节不变。
 ///
 /// `ChatCompletions` 由 kimi 与 generic 消费（generic 的缺省档就是它）；deepseek 配该档
@@ -806,52 +807,6 @@ pub const DEFAULT_ANTHROPIC_MAX_TOKENS: u32 = 32_000;
 pub const ANTHROPIC_MAX_TOKENS_MIN: u32 = 1;
 pub const ANTHROPIC_MAX_TOKENS_MAX: u32 = 128_000;
 
-/// harness 权限模式三档（change add-harness-permission-modes，design §2）。**闭集合**：取值
-/// 校验在 Rust 侧完成（与 [`ProviderPreset`] / `UiTheme` 同一形态），运行时拿到的必是三档之一。
-///
-/// 档位只替换判定管线**最底层**的「默认分层」（design §1：前四层——deny 规则 / vault 内写
-/// 重定向 / 危险黑名单 / allow 规则——与模式无关），不是一道独立闸门。默认档 `vault_write`：
-/// 相对既有行为只多两处差分（vault 写工具免闸、cli_run 经分类后只读白名单免闸），
-/// 不引入任何迁移或过渡层（REVIEW.md 「变更默认直接切断」条：旧默认分层直接替换）。
-///
-/// `read_only` 自 2026-10-09 Alex 裁决起是 **Always Ask**（Kimi Code 语义：读自动放行、一切写
-/// 逐个问）——**模式层只产出 Allow / Ask，不产出 Deny**。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../../src/bindings/")]
-pub enum PermissionMode {
-    /// 只读（**Always Ask**，Alex 2026-10-09 裁决）：读类工具自动放行，一切写逐个问——模式层
-    /// 不产出「拒绝」（deny 规则与黑名单仍优先）。
-    ReadOnly,
-    /// 保险库写入（默认）：vault 写工具放行（vault_delete 仍逐个问）；cli_run 经分类。
-    #[default]
-    VaultWrite,
-    /// 完全访问：cli_run 写命令自动放行（vault 内写仍走 §1 第 2 层重定向）。
-    FullAccess,
-}
-
-impl PermissionMode {
-    /// 配置字面量（config.json 的 `[harness].permission_mode` 取值；也是校验 warning 文案的
-    /// 取值表来源，避免第二处真源）。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PermissionMode::ReadOnly => "read_only",
-            PermissionMode::VaultWrite => "vault_write",
-            PermissionMode::FullAccess => "full_access",
-        }
-    }
-
-    /// 闭集合解析：未知取值返回 `None`（由 [`validate_harness`] 回落默认 + 人话 warning）。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "read_only" => Some(PermissionMode::ReadOnly),
-            "vault_write" => Some(PermissionMode::VaultWrite),
-            "full_access" => Some(PermissionMode::FullAccess),
-            _ => None,
-        }
-    }
-}
-
 /// `[harness].attachment_naming` 表（change add-semantic-image-naming，2026-10-18 配置面重塑
 /// 后落在 harness 域）：图片语义命名的开关与模型选择。
 ///
@@ -936,6 +891,27 @@ impl Default for SessionNamingConfig {
     }
 }
 
+/// `[harness].review` 表（change replace-permission-modes-with-review-tiers-dec12，ADR 0011
+/// 第 7 节）：审查模型的 provider / model 选择。
+///
+/// 与 [`SessionNamingConfig`] **同口径**（Alex 2026-12-12 裁决点 5：缺省取会话的 provider 与
+/// 生效模型，零配置可用）：两键都可省，`None` = 跟随会话当前 provider / 选定 provider 的生效
+/// 模型；悬空 provider id、未声明的 model 在校验期回落 `None` + 人话 warning（见
+/// [`validate_review`]）。**独立于 `session_naming`**：审查调用不复用命名表（ADR 0011 第 7 节），
+/// 也没有 `enabled`——审查是否发生由审批档位决定，不由本表决定。
+///
+/// **生效时点**：每次审查发起时由配置快照解析（[`HarnessConfig::review_target`]），改动下一次
+/// 审查生效。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct ReviewConfig {
+    /// 审查调用发往哪个 provider id（`None` = 会话当前 provider）。悬空 id 校验期回落 `None`。
+    pub provider: Option<String>,
+    /// 审查调用使用的模型 id（`None` = 选定 provider 的生效模型）。非空值须在选定 provider 的
+    /// `models` 清单内声明，未声明时校验期回落 `None`；mock 没有模型清单，该键只能是 null。
+    pub model: Option<String>,
+}
+
 /// `[harness.subagents]` 表（change add-harness-subagents design §14）：子代理运行的开关与上限。
 ///
 /// **生效时点**：**每个回合**发送时由命令入口现场重读配置（`harness_send` / `harness_cron_run`
@@ -1014,11 +990,6 @@ pub struct HarnessConfig {
     /// 照旧保留（切回即恢复）。被装载期判为非法的条目**不在**本映射里（只存在于 raw JSON，
     /// 设置面以「装载期已忽略」行呈现）。
     pub providers: BTreeMap<String, HarnessProviderConfig>,
-    /// 权限规则表（design §6）：deny > allow > 默认分层（读 allow / 写与 CLI ask）。
-    pub permissions: HarnessPermissions,
-    /// 权限模式（change add-harness-permission-modes，design §2/§7）：`read_only` /
-    /// `vault_write`（默认）/ `full_access`。切换对下一个判定生效，不打断进行中的轮次。
-    pub permission_mode: PermissionMode,
     /// 工具循环上限（默认 50，合法区间见 [`LOOP_MAX_MIN`] / [`LOOP_MAX_MAX`]）。
     pub loop_max: u32,
     /// 上下文用量警示阈值（百分比，默认 85，合法区间见 [`WARN_CTX_PCT_MIN`] / [`WARN_CTX_PCT_MAX`]）。
@@ -1028,6 +999,9 @@ pub struct HarnessConfig {
     /// 会话自动命名（change add-session-auto-naming，2026-10-18 配置面重塑）：开关 +
     /// provider / model 选择。
     pub session_naming: SessionNamingConfig,
+    /// 审查模型（change replace-permission-modes-with-review-tiers-dec12）：provider / model
+    /// 选择，与 `session_naming` 同一解析口径、独立成表。
+    pub review: ReviewConfig,
     /// 图片语义命名（change add-semantic-image-naming，2026-10-18 配置面重塑）：开关 +
     /// provider / model 选择。与会话自动命名（`session_naming`）同一资源域、同一解析口径。
     pub attachment_naming: AttachmentNamingConfig,
@@ -1043,12 +1017,11 @@ impl Default for HarnessConfig {
             // 出厂不内置任何 provider——首次接入走设置面板，不靠内置替身。
             provider: String::new(),
             providers: BTreeMap::new(),
-            permissions: HarnessPermissions::default(),
-            permission_mode: PermissionMode::default(),
             loop_max: DEFAULT_LOOP_MAX,
             warn_ctx_pct: DEFAULT_WARN_CTX_PCT,
             auto_compact: true,
             session_naming: SessionNamingConfig::default(),
+            review: ReviewConfig::default(),
             attachment_naming: AttachmentNamingConfig::default(),
             subagents: SubagentsConfig::default(),
             web_access: crate::harness::web::config::WebAccessConfig {
@@ -1077,6 +1050,10 @@ pub struct TitleTarget {
     /// `None` = 该 provider 的官方地址（与 [`HarnessProviderConfig::base_url`] 同义）。
     pub base_url: Option<String>,
 }
+
+/// 审查调用的完整目标：与 [`TitleTarget`] 同一结构（五字段同出一个 provider 条目，
+/// 单一真源，不另抄一份字段表）。
+pub type ReviewTarget = TitleTarget;
 
 /// 单个模型声明（M373，schema 暴露的 model 维度）：思考程度能力 + 上下文窗口。
 ///
@@ -1379,11 +1356,35 @@ impl HarnessConfig {
     /// 目标 id 查不到条目（无 active provider / active 在装载期被忽略）时返回一个空目标：
     /// `provider` 为空串、各字段为零值，由 `llm::title_client` 给出 `harness_provider_missing`。
     pub fn title_target(&self, session_provider: &str) -> TitleTarget {
-        let provider = self
-            .session_naming
-            .provider
-            .as_deref()
-            .unwrap_or(session_provider);
+        self.aux_target(
+            self.session_naming.provider.as_deref(),
+            self.session_naming.model.as_deref(),
+            session_provider,
+        )
+    }
+
+    /// 审查调用的唯一解析口（change replace-permission-modes-with-review-tiers-dec12，ADR 0011
+    /// 第 7 节）：与 [`HarnessConfig::title_target`] **同一份解析**（[`HarnessConfig::aux_target`]），
+    /// 只是读 `[harness].review` 的两键——五字段同出一个 provider 条目，MUST NOT 混用会话
+    /// provider 与审查 provider 的字段。目标查不到条目时返回空目标（`provider` 为空串），由
+    /// `llm::review_client` 给出 `harness_provider_missing`。
+    pub fn review_target(&self, session_provider: &str) -> ReviewTarget {
+        self.aux_target(
+            self.review.provider.as_deref(),
+            self.review.model.as_deref(),
+            session_provider,
+        )
+    }
+
+    /// 辅助调用（会话命名 / 审查）的目标解析：`provider` 缺省取会话当前 provider，`model` 缺省取
+    /// 该条目的生效模型，其余字段同出该条目；mock 没有模型维度与凭据。
+    fn aux_target(
+        &self,
+        override_provider: Option<&str>,
+        override_model: Option<&str>,
+        session_provider: &str,
+    ) -> TitleTarget {
+        let provider = override_provider.unwrap_or(session_provider);
         let Some(entry) = self.provider_entry(provider) else {
             return TitleTarget {
                 provider: String::new(),
@@ -1407,10 +1408,8 @@ impl HarnessConfig {
         TitleTarget {
             provider: provider.to_string(),
             preset: entry.preset,
-            model: self
-                .session_naming
-                .model
-                .clone()
+            model: override_model
+                .map(str::to_string)
                 .unwrap_or_else(|| entry.model.clone()),
             wire_api: entry.wire_api,
             api_key: entry.api_key.clone(),
@@ -1497,21 +1496,9 @@ pub struct AttachmentNamingTarget {
     pub base_url: Option<String>,
 }
 
-/// `[harness].permissions` 表（design §6）：规则语法 `tool` 或 `tool(模式)` 的字符串清单。
-///
-/// 配置层只保形状（非空字符串、按原顺序去空白），**匹配语义**（前缀 + `*`、deny > allow >
-/// 默认分层）归 harness 运行时（M302）——与 `keys` 表「形状在此、语义在外」同一分层，
-/// 两边各判一半必然漂移（REVIEW.md 「同一语义两处真源」条）。
-#[derive(Debug, Clone, PartialEq, Default, Serialize, TS)]
-#[ts(export, export_to = "../../src/bindings/")]
-pub struct HarnessPermissions {
-    pub allow: Vec<String>,
-    pub deny: Vec<String>,
-}
-
 /// 触达策略三档（change add-cron-runtime-daemon，design §5）：到点后做什么。
 ///
-/// **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`PermissionMode`] 同一形态），
+/// **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`ProviderPreset`] 同一形态），
 /// 运行时拿到的必是三档之一。闭集合外取值回落缺省档并**保留任务**——向「不花 token」的
 /// 保守方向回落（design §7.2）。
 ///
@@ -1854,8 +1841,8 @@ struct RawConfig {
     vault: RawVaultConfig,
     /// `[harness]` 表（change add-harness-probe §11）：结构化镜像，与 `editor` / `ui` 同路——
     /// 表内字段**类型不符**（`"loop_max": "50"`、`"auto_compact": "yes"`）或整表错形状
-    /// （`"harness": "kimi"`）都在解析期失败 → 整文件回落。`permissions.allow` / `deny`
-    /// 是逐项校验的例外（收成 `Vec<Value>` 逐项判定，见 [`RawHarnessPermissions`]）。
+    /// （`"harness": "kimi"`）都在解析期失败 → 整文件回落。`web_access.origin_deny`
+    /// 是逐项校验的例外（收成 `Vec<Value>` 逐项判定，见 [`validate_origin_deny`]）。
     harness: RawHarnessConfig,
     /// `[cron]` 表（change add-cron-runtime-daemon）：结构化镜像，整表错形状（`"cron":
     /// "wrong-shape"`）或 `tasks` 非数组在解析期失败 → 整文件回落（design §7.2）。`tasks` 的
@@ -1963,10 +1950,12 @@ struct RawHarnessConfig {
     /// 其余配置，把一次形状笔误伪装成合法状态。
     #[serde(default, deserialize_with = "deserialize_providers")]
     providers: Option<serde_json::Map<String, serde_json::Value>>,
-    permissions: RawHarnessPermissions,
-    /// 权限模式（change add-harness-permission-modes，design §7）：闭集合取值，非法值到不了
-    /// 这里——在 `validate()` 里回落默认 + warning；类型不符在 serde 解析期失败 → 整文件回落。
-    permission_mode: Option<String>,
+    /// 已退役的旧权限键（change replace-permission-modes-with-review-tiers-dec12）：**只探测是否出现**，
+    /// 任何取值（含类型不符）都不报错、不整文件回落，装载期各给一条人话 warning 后忽略，不迁移。
+    #[serde(default, deserialize_with = "deserialize_present")]
+    permissions: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    permission_mode: Option<serde_json::Value>,
     loop_max: Option<u32>,
     warn_ctx_pct: Option<f64>,
     auto_compact: Option<bool>,
@@ -1974,6 +1963,10 @@ struct RawHarnessConfig {
     /// provider / model 三键。表内类型不符（`"enabled": "yes"`、`"model": 3`）或整表错形状
     /// （`"session_naming": "on"`）在解析期失败 → 整文件回落（与 `[harness]` 其余字段同路）。
     session_naming: RawSessionNamingConfig,
+    /// 审查模型（change replace-permission-modes-with-review-tiers-dec12）：provider / model
+    /// 两键。表内类型不符（`"model": 3`）或整表错形状（`"review": "on"`）在解析期失败 →
+    /// 整文件回落（与 `session_naming` 同路）。
+    review: RawReviewConfig,
     /// 图片语义命名（change add-semantic-image-naming，2026-10-18 配置面重塑）：开关 +
     /// provider / model 三键。表内类型不符（`"enabled": "yes"`、`"model": 3`）或整表错形状
     /// （`"attachment_naming": "on"`）在解析期失败 → 整文件回落（与 `[harness]` 其余字段同路）。
@@ -2048,6 +2041,14 @@ struct RawSessionNamingConfig {
     model: Option<String>,
 }
 
+/// `harness.review` 的解析镜像：两个字段都是「缺席 → `None` → 跟随会话；显式给出 → 校验」。
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawReviewConfig {
+    provider: Option<String>,
+    model: Option<String>,
+}
+
 /// `harness.attachment_naming` 的解析镜像：三个字段都是「缺席 → `None` → 用默认；
 /// 显式给出 → 校验」。
 #[derive(Debug, Default, Deserialize)]
@@ -2058,15 +2059,12 @@ struct RawAttachmentNamingConfig {
     model: Option<String>,
 }
 
-/// `[harness].permissions` 表的解析镜像：`allow` / `deny` 收成 `Vec<serde_json::Value>` 再
-/// **逐项**校验——直接写成 `Vec<String>` 会让一个非字符串元素在解析期失败，把整份配置（含
-/// `last_vault`）打回默认。与 `[vault].rule_files` 完全同形（含「整个字段给错类型
-/// （`"allow": "cli(ls)"`）仍走整文件回落」这条边界，单测钉住）。
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct RawHarnessPermissions {
-    allow: Option<Vec<serde_json::Value>>,
-    deny: Option<Vec<serde_json::Value>>,
+/// 「键是否出现」的探测反序列化：显式 `null` 也算出现（`Option<Value>` 默认会把 null 折成 `None`）。
+fn deserialize_present<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 /// 配置目录（ADR 0002 §5 路径规则）。无法确定 home 是唯一的致命错误。
@@ -2565,63 +2563,6 @@ pub(crate) fn read_config_json(path: &Path) -> serde_json::Value {
     let mut value = serde_json::json!({});
     read_config_json_into(&mut value, path);
     value
-}
-
-/// 追加一条持久权限规则到 `[harness].permissions.allow`（change
-/// harness-permission-rules-oct23 A1 / design §4）：全局作用域、去重按字符串全等、
-/// 读—改—写同锁（与 `[harness].permission_mode` 的写回共用 [`CONFIG_WRITE_LOCK`]，因此
-/// 不会被权限档写回顶掉）。
-///
-/// 规则文本由调用方从待决请求现算（后端单一真源），本函数只做出入形状与去重。
-pub(crate) fn append_permission_rule_to(path: &Path, rule: &str) -> Result<(), CommandError> {
-    let rule = rule.trim();
-    if rule.is_empty() {
-        return Err(CommandError::new(
-            "permission_rule_invalid",
-            "权限规则不能为空".to_string(),
-        ));
-    }
-    update_json_atomic(path, |value| {
-        let allow = permission_rules_mut(value);
-        if !allow.iter().any(|entry| entry.as_str() == Some(rule)) {
-            allow.push(serde_json::json!(rule));
-        }
-        Ok(())
-    })
-}
-
-/// 删除一条持久权限规则（第一条全等匹配）。返回是否确实删掉了——不存在即安静成功
-/// （幂等，change harness-permission-rules-oct23 design §4）。
-pub(crate) fn remove_permission_rule_to(path: &Path, rule: &str) -> Result<bool, CommandError> {
-    let rule = rule.trim();
-    let mut removed = false;
-    update_json_atomic(path, |value| {
-        let allow = permission_rules_mut(value);
-        if let Some(index) = allow.iter().position(|entry| entry.as_str() == Some(rule)) {
-            allow.remove(index);
-            removed = true;
-        }
-        Ok(())
-    })?;
-    Ok(removed)
-}
-
-/// `[harness].permissions.allow` 的可变数组槽：缺失 / 错形状就地重置为空数组（与
-/// [`update_json_atomic`] 的宽容口径同路——一份错形状的配置不该让规则写回整条失败）。
-fn permission_rules_mut(value: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
-    for section in ["harness", "permissions"] {
-        if !value.get(section).is_some_and(serde_json::Value::is_object) {
-            value[section] = serde_json::json!({});
-        }
-    }
-    let permissions = &mut value["harness"]["permissions"];
-    if !permissions
-        .get("allow")
-        .is_some_and(serde_json::Value::is_array)
-    {
-        permissions["allow"] = serde_json::json!([]);
-    }
-    permissions["allow"].as_array_mut().expect("刚刚填过")
 }
 
 /// 原子替换写的失败阶段：只决定错误文案（沿用既有的「写入 / 落盘」两句），错误码不随之变。
@@ -3499,8 +3440,8 @@ fn validate_ignore_name(name: &str) -> Result<(), &'static str> {
 /// 回落默认（不告警），闭集合取值非法回落默认 + 人话 warning，数值越界回落默认 + warning；
 /// 类型不符到不了这里（解析期整文件回落，见 [`RawHarnessConfig`]）。
 ///
-/// 两处**逐项**校验的例外（与 `vault.rule_files` 同形）：`permissions.allow` / `deny` 的
-/// 非法项逐项丢弃并各给一条 warning，其余项照常生效。空 `api_key` 是「未配置」的出厂状态，
+/// 两处**逐项**校验的例外（与 `vault.rule_files` 同形）：`web_access.origin_deny` 的
+/// 非法项逐项丢弃并各给一条 warning，其余项照常生效；旧权限键只给退役 warning。空 `api_key` 是「未配置」的出厂状态，
 /// **不告警**（理由见模块头）。
 ///
 /// `attachment_naming`（图片语义命名）与 `session_naming`（会话自动命名）都在 2026-10-18
@@ -3509,12 +3450,18 @@ fn validate_ignore_name(name: &str) -> Result<(), &'static str> {
 fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnostic>) {
     let defaults = HarnessConfig::default();
     let mut sink = DiagnosticSink::default();
-    let (web_access, web_diagnostic) =
+    let (mut web_access, web_diagnostic) =
         crate::harness::web::config::validate_web_access(raw.web_access.as_ref());
     sink.extend(web_diagnostic.into_iter().collect());
+    web_access.origin_deny = validate_origin_deny(
+        raw.web_access
+            .as_ref()
+            .and_then(|web| web.get("origin_deny")),
+        &mut sink,
+    );
 
     // provider 映射：**逐条**解析——一个手写条目的笔误只丢它自己 + warning，MUST NOT 拖垮
-    // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`permissions.allow`
+    // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`web_access.origin_deny`
     // 清单的逐项口径同族）。被丢弃的条目只存在于 raw JSON，不参与 active / 命名 / wire 解析。
     let mut providers: BTreeMap<String, HarnessProviderConfig> = BTreeMap::new();
     for (id, value) in raw.providers.unwrap_or_default() {
@@ -3526,23 +3473,20 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
     // 生效 provider：按「显式 → configured 优先 → 预设顺序 → 空」解析（design §2.5）。
     let provider = resolve_active_provider(&providers, raw.provider.as_deref(), &mut sink);
 
-    let permissions = HarnessPermissions {
-        allow: validate_harness_rules(raw.permissions.allow, "allow", &mut sink),
-        deny: validate_harness_rules(raw.permissions.deny, "deny", &mut sink),
-    };
-
-    // 权限模式（change add-harness-permission-modes）：闭集合，缺字段 ⇒ 默认 `vault_write`
-    // （不告警）；闭集合外取值 ⇒ 回落默认 + 人话 warning（与 `harness.provider` 同模板）。
-    let mut permission_mode = defaults.permission_mode;
-    if let Some(raw_mode) = raw.permission_mode.as_deref() {
-        match PermissionMode::parse(raw_mode) {
-            Some(mode) => permission_mode = mode,
-            None => sink.warn_at(
-                "harness_permission_mode_invalid",
-                "harness.permission_mode",
-                format!("配置项 harness.permission_mode 取值 \"{raw_mode}\" 非法（可选：read_only、vault_write、full_access），已回退为 vault_write"),
-            ),
-        }
+    // 旧权限键退役（ADR 0011，按「变更默认直接切断」）：出现即各给一条 warning，值忽略，不迁移。
+    if raw.permission_mode.is_some() {
+        sink.warn_at(
+            "harness_permission_mode_retired",
+            "harness.permission_mode",
+            "配置项 harness.permission_mode 已退役，档位改在各 vault 的权限策略（.lumir/permissions.json 的 tier）里设置；该键的值已被忽略".to_string(),
+        );
+    }
+    if raw.permissions.is_some() {
+        sink.warn_at(
+            "harness_permissions_retired",
+            "harness.permissions",
+            "配置项 harness.permissions 已退役：命令规则改在各 vault 的权限策略（commands）里设置，网页 origin 例外移到 harness.web_access.origin_deny；该键的值已被忽略".to_string(),
+        );
     }
 
     let mut loop_max = defaults.loop_max;
@@ -3584,6 +3528,7 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
     // **选定 provider** 的模型清单，因此排在 providers 校验之后。
     let session_naming =
         validate_session_naming(raw.session_naming, &provider, &providers, &mut sink);
+    let review = validate_review(raw.review, &provider, &providers, &mut sink);
     let attachment_naming =
         validate_attachment_naming(raw.attachment_naming, &provider, &providers, &mut sink);
 
@@ -3595,12 +3540,11 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
         HarnessConfig {
             provider,
             providers,
-            permissions,
-            permission_mode,
             loop_max,
             warn_ctx_pct,
             auto_compact,
             session_naming,
+            review,
             attachment_naming,
             subagents,
             web_access,
@@ -4249,6 +4193,81 @@ fn validate_naming_provider(
     None
 }
 
+/// `harness.review` 的校验（change replace-permission-modes-with-review-tiers-dec12）：与
+/// [`validate_session_naming`] 的 provider / model 两键**同口径**（provider 键共用
+/// [`validate_naming_provider`]；model 的分支与 `validate_session_naming` 逐支对应，只换诊断码与
+/// 文案——两处分支结构改动须同步）：
+/// - 缺键 ⇒ `None`（跟随会话，不告警）；
+/// - `provider` 悬空（不在 `providers` 映射内 / 条目被装载期忽略）⇒ 回落 `None` + 人话 warning；
+/// - `model` 不在选定 provider 的 `models` 清单内（或 mock 下非空）⇒ 回落 `None`（= 生效模型）
+///   + 人话 warning——审查没有资格闸，回落生效模型是唯一诚实的可执行解；
+/// - 类型不符到不了这里（解析期整文件回落，见 [`RawReviewConfig`]）。
+fn validate_review(
+    raw: RawReviewConfig,
+    session_provider: &str,
+    providers: &BTreeMap<String, HarnessProviderConfig>,
+    sink: &mut DiagnosticSink,
+) -> ReviewConfig {
+    let provider = validate_naming_provider(
+        raw.provider.as_deref(),
+        "harness.review.provider",
+        "审查",
+        providers,
+        sink,
+    );
+    let model = match raw.model.as_deref().map(str::trim) {
+        None => None,
+        Some("") => {
+            sink.warn_at(
+                "harness_review_model_empty",
+                "harness.review.model",
+                "配置项 harness.review.model 为空，已按 null（跟随该 provider 的生效模型）处理"
+                    .to_string(),
+            );
+            None
+        }
+        Some(value) => {
+            let target = provider.as_deref().unwrap_or(session_provider);
+            match providers.get(target) {
+                Some(entry) if entry.preset == ProviderPreset::Mock => {
+                    sink.warn_at(
+                        "harness_review_model_invalid",
+                        "harness.review.model",
+                        format!(
+                            "配置项 harness.review.model 的值 \"{value}\" 无效：mock provider 没有模型清单，该键只能是 null；已按 null（跟随该 provider 的生效模型）处理"
+                        ),
+                    );
+                    None
+                }
+                Some(entry) if entry.models.iter().any(|spec| spec.id == value) => {
+                    Some(value.to_string())
+                }
+                Some(_) => {
+                    sink.warn_at(
+                        "harness_review_model_invalid",
+                        "harness.review.model",
+                        format!(
+                            "配置项 harness.review.model 的值 \"{value}\" 不在 provider（{target}）的 models 清单内：审查调用已回落为 {target} 的生效模型；请在 harness.providers.{target}.models 中声明该模型"
+                        ),
+                    );
+                    None
+                }
+                None => {
+                    sink.warn_at(
+                        "harness_review_model_invalid",
+                        "harness.review.model",
+                        format!(
+                            "配置项 harness.review.model 的值 \"{value}\" 没有可用的目标 provider（会话当前 provider 为空），已按 null 处理"
+                        ),
+                    );
+                    None
+                }
+            }
+        }
+    };
+    ReviewConfig { provider, model }
+}
+
 /// `harness.attachment_naming` 的校验（change add-semantic-image-naming，2026-10-18 配置面
 /// 重塑）：照 `[harness]` 的模板——缺键回落默认（不告警）；`provider` 闭集合外取值回落
 /// `None` + 一条人话 warning；类型不符到不了这里（解析期整文件回落，见
@@ -4499,24 +4518,28 @@ fn validate_harness_model_specs(
     specs
 }
 
-/// 权限规则清单的**逐项**校验（与 `vault.rule_files` 同形）：非字符串 / 空串逐项丢弃并各给一条
-/// warning，其余项按原顺序保留。规则的**匹配语义**不在这里判定（见 [`HarnessPermissions`]）。
-fn validate_harness_rules(
-    items: Option<Vec<serde_json::Value>>,
-    key: &str,
-    sink: &mut DiagnosticSink,
-) -> Vec<String> {
-    let Some(items) = items else {
-        return Vec::new(); // 缺键 ⇒ 空规则表（= 只有默认分层），不告警
+/// `web_access.origin_deny` 的**逐项**校验（与 `vault.rule_files` 同形）：非数组 ⇒ 空清单 + warning；非字符串 / 空串的项
+/// 逐项丢弃并各给一条 warning，其余项按原顺序保留。规则的**匹配语义**不在这里判定（见 `harness::permissions`）。
+fn validate_origin_deny(raw: Option<&serde_json::Value>, sink: &mut DiagnosticSink) -> Vec<String> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let Some(items) = raw.as_array() else {
+        sink.warn_at(
+            "harness_origin_deny_invalid",
+            "harness.web_access.origin_deny",
+            "配置项 harness.web_access.origin_deny 不是数组，已按空清单处理（文件里的原值保持不动）".to_string(),
+        );
+        return Vec::new();
     };
     let mut rules = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let Some(text) = item.as_str() else {
             sink.warn_at(
-                "harness_permission_rule_invalid",
-                "harness.permissions",
+                "harness_origin_deny_invalid",
+                "harness.web_access.origin_deny",
                 format!(
-                    "配置项 harness.permissions.{key} 的第 {} 项不是字符串，已忽略",
+                    "配置项 harness.web_access.origin_deny 的第 {} 项不是字符串，已忽略",
                     index + 1
                 ),
             );
@@ -4525,10 +4548,10 @@ fn validate_harness_rules(
         let trimmed = text.trim();
         if trimmed.is_empty() {
             sink.warn_at(
-                "harness_permission_rule_invalid",
-                "harness.permissions",
+                "harness_origin_deny_invalid",
+                "harness.web_access.origin_deny",
                 format!(
-                    "配置项 harness.permissions.{key} 的第 {} 项为空，已忽略",
+                    "配置项 harness.web_access.origin_deny 的第 {} 项为空，已忽略",
                     index + 1
                 ),
             );
@@ -7448,6 +7471,173 @@ mod tests {
         assert_eq!(target.preset, ProviderPreset::Mock);
     }
 
+    /// 审查模型（change replace-permission-modes-with-review-tiers-dec12）：整表缺席 ⇒ 全缺省、
+    /// 不告警；目标跟随会话 provider 与其生效模型。
+    #[test]
+    fn review_defaults_follow_the_session() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]}}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review, ReviewConfig::default());
+        assert!(snap.warnings.iter().all(|w| !w.contains("harness.review")));
+        let target = snap.config.harness.review_target("kimi");
+        assert_eq!(target.provider, "kimi");
+        assert_eq!(target.model, "k3-256k");
+        assert_eq!(target.api_key, "sk");
+    }
+
+    /// 审查模型：显式 provider + model 同出一个条目；与 session_naming 互不影响。
+    #[test]
+    fn review_target_comes_from_one_entry_and_is_independent_of_session_naming() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{
+                    "kimi":{"preset":"kimi","api_key":"sk-kimi","model":"k3-256k","models":[{"id":"k3-256k"}]},
+                    "ds":{"preset":"deepseek","api_key":"sk-ds","model":"ds-chat","models":[{"id":"ds-chat"},{"id":"ds-flash"}]}},
+                    "session_naming":{"provider":"kimi"},
+                    "review":{"provider":"ds","model":"ds-flash"}}}"#,
+            )
+            .0,
+        );
+        assert!(snap.warnings.iter().all(|w| !w.contains("harness.review")));
+        let review = snap.config.harness.review_target("kimi");
+        assert_eq!(
+            (
+                review.provider.as_str(),
+                review.model.as_str(),
+                review.api_key.as_str()
+            ),
+            ("ds", "ds-flash", "sk-ds")
+        );
+        let title = snap.config.harness.title_target("kimi");
+        assert_eq!(
+            (
+                title.provider.as_str(),
+                title.model.as_str(),
+                title.api_key.as_str()
+            ),
+            ("kimi", "k3-256k", "sk-kimi"),
+            "命名目标不受 review 影响"
+        );
+    }
+
+    /// 审查模型：悬空 provider ⇒ 回落会话 provider + 人话 warning（点名键与原值）。
+    #[test]
+    fn review_dangling_provider_falls_back_with_warning() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]}},"review":{"provider":"deleted-one"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.provider, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("harness.review.provider")
+                && w.contains("deleted-one")
+                && w.contains("审查已回退为会话当前 provider")));
+        assert_eq!(snap.config.harness.review_target("kimi").provider, "kimi");
+    }
+
+    /// 审查模型：model 不在选定 provider 的清单内 ⇒ 回落该 provider 的生效模型 + warning。
+    #[test]
+    fn review_undeclared_model_falls_back_with_warning() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]}},"review":{"model":"not-declared"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("harness.review.model")
+                && w.contains("不在 provider（kimi）的 models 清单内")));
+        assert_eq!(snap.config.harness.review_target("kimi").model, "k3-256k");
+    }
+
+    /// 审查模型：model 校验对照的是**审查自己选定**的 provider，不是会话的。
+    #[test]
+    fn review_model_is_checked_against_the_review_provider() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{
+                    "kimi":{"preset":"kimi","api_key":"sk","model":"k3-256k","models":[{"id":"k3-256k"}]},
+                    "ds":{"preset":"deepseek","api_key":"sk","model":"ds-chat","models":[{"id":"ds-chat"}]}},
+                    "review":{"provider":"ds","model":"k3-256k"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.provider.as_deref(), Some("ds"));
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("不在 provider（ds）的 models 清单内")));
+    }
+
+    /// 审查模型：mock 下 model 只能是 null；空串按「未配置」+ warning。
+    #[test]
+    fn review_rejects_non_null_model_for_mock_and_empty_model() {
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"mock","providers":{"mock":{"preset":"mock","fixture":"/tmp/f"}},"review":{"model":"anything"}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap.warnings.iter().any(
+            |w| w.contains("harness.review.model") && w.contains("mock provider 没有模型清单")
+        ));
+        let target = snap.config.harness.review_target("mock");
+        assert_eq!(
+            (target.provider.as_str(), target.model.as_str()),
+            ("mock", "")
+        );
+
+        let snap = load_from(
+            &TempFile::new(
+                r#"{"harness":{"provider":"kimi","providers":{"kimi":{"preset":"kimi","api_key":"sk","models":[{"id":"k3"}]}},"review":{"model":"  "}}}"#,
+            )
+            .0,
+        );
+        assert_eq!(snap.config.harness.review.model, None);
+        assert!(snap
+            .warnings
+            .iter()
+            .any(|w| w.contains("harness.review.model 为空")));
+    }
+
+    /// 审查模型：类型不符（整表错形状 / 字段非字符串）⇒ 整文件回落（ADR 0002 §5，与 session_naming 同路）。
+    #[test]
+    fn review_wrong_types_fall_back_the_whole_file() {
+        for body in [r#""on""#, r#"{"model":3}"#, r#"{"provider":["kimi"]}"#] {
+            let snap = load_from(
+                &TempFile::new(&format!(
+                    r#"{{"ui":{{"theme":"dark"}},"harness":{{"provider":"kimi","providers":{{"kimi":{{"preset":"kimi","api_key":"sk","models":[{{"id":"k3"}}]}}}},"review":{body}}}}}"#
+                ))
+                .0,
+            );
+            assert_eq!(
+                snap.config.harness,
+                HarnessConfig::default(),
+                "review = {body} 应整文件回落"
+            );
+        }
+    }
+
+    /// 无可用 provider ⇒ 空目标（由 review_client 给 harness_provider_missing）。
+    #[test]
+    fn review_target_without_provider_is_empty() {
+        let target = HarnessConfig::default().review_target("");
+        assert_eq!(target.provider, "");
+    }
+
     /// 图片命名：覆盖模型不在清单 / 未声明 vision ⇒ **原样保留** + 只点名（不回落）。
     #[test]
     fn attachment_naming_keeps_undeclared_model_and_names_the_gate() {
@@ -7988,90 +8178,109 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // 持久权限规则的追加 / 删除（change harness-permission-rules-oct23 tasks 2.3 / 2.6）
+    // 旧权限键退役（change replace-permission-modes-with-review-tiers-dec12 task 1.4）
     // -----------------------------------------------------------------------
 
-    /// 追加去重：同一条规则写两次仍只有一条；其它键逐键保留。
+    /// 旧键出现（任意取值，含类型不符与显式 null）：各一条人话 warning、值忽略、不整文件回落、不动文件。
     #[test]
-    fn append_permission_rule_dedupes_and_keeps_other_keys() {
-        let dir = TempDir::new("perm-rules-append");
+    fn retired_permission_keys_only_warn_and_are_ignored() {
+        let dir = TempDir::new("retired-permission-keys");
+        let path = dir.config_path();
+        for (mode, permissions) in [
+            (
+                serde_json::json!("full_access"),
+                serde_json::json!({"allow": ["cli(ls *)"], "deny": ["cli(rm *)"]}),
+            ),
+            (
+                serde_json::json!("bogus_mode"),
+                serde_json::json!({"allow": "not-a-list"}),
+            ),
+            (serde_json::json!(7), serde_json::json!(null)),
+            (serde_json::json!(null), serde_json::json!([1, 2])),
+        ] {
+            let raw = serde_json::json!({
+                "last_vault": "/tmp/synthetic-vault",
+                "harness": {
+                    "permission_mode": mode,
+                    "permissions": permissions,
+                    "loop_max": 12
+                }
+            });
+            let before = serde_json::to_vec(&raw).unwrap();
+            std::fs::write(&path, &before).unwrap();
+            let snapshot = load_from(&path);
+            assert!(!snapshot.fallback, "旧键不得拖成整文件回落：{raw}");
+            assert_eq!(
+                snapshot.config.harness.loop_max, 12,
+                "其余键不受影响：{raw}"
+            );
+            assert!(
+                snapshot
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains("harness.permission_mode") && w.contains("已退役")),
+                "{raw} -> {:?}",
+                snapshot.warnings
+            );
+            assert!(
+                snapshot
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains("harness.permissions") && w.contains("已退役")),
+                "{raw} -> {:?}",
+                snapshot.warnings
+            );
+            // 值被忽略：既不进 origin_deny，也没有任何迁移。
+            assert!(snapshot.config.harness.web_access.origin_deny.is_empty());
+            assert_eq!(std::fs::read(&path).unwrap(), before, "装载不得改写原文件");
+        }
+        // 两个键都没有时没有退役 warning。
+        std::fs::write(&path, r#"{"harness":{"loop_max":12}}"#).unwrap();
+        let snapshot = load_from(&path);
+        assert!(snapshot.warnings.iter().all(|w| !w.contains("已退役")));
+    }
+
+    /// origin deny 的新位置 `harness.web_access.origin_deny`：逐项校验，非字符串 / 空串丢弃并 warning，非数组按空清单。
+    #[test]
+    fn origin_deny_lives_under_web_access_and_is_validated_per_item() {
+        let dir = TempDir::new("origin-deny-location");
         let path = dir.config_path();
         std::fs::write(
             &path,
-            r#"{"harness":{"permission_mode":"read_only"},"unknown_top":{"keep":true}}"#,
+            r#"{"harness":{"web_access":{"origin_deny":[" web_fetch(https://example.com) ", 3, "", "web_fetch(http://other.test)"]}}}"#,
         )
         .unwrap();
-
-        append_permission_rule_to(&path, "cli(tvly search *)").expect("第一次追加");
-        append_permission_rule_to(&path, "cli(tvly search *)").expect("重复追加");
-        append_permission_rule_to(&path, "vault_patch(notes/*)").expect("第二条");
-
-        let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let snapshot = load_from(&path);
+        assert!(!snapshot.fallback);
         assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(tvly search *)", "vault_patch(notes/*)"]),
-            "去重按字符串全等，顺序按追加"
+            snapshot.config.harness.web_access.origin_deny,
+            vec![
+                "web_fetch(https://example.com)".to_string(),
+                "web_fetch(http://other.test)".to_string()
+            ]
         );
         assert_eq!(
-            value["harness"]["permission_mode"],
-            serde_json::json!("read_only"),
-            "同一张 [harness] 表的其它键逐键保留"
+            snapshot
+                .warnings
+                .iter()
+                .filter(|w| w.contains("harness.web_access.origin_deny"))
+                .count(),
+            2,
+            "{:?}",
+            snapshot.warnings
         );
-        assert_eq!(value["unknown_top"], serde_json::json!({"keep": true}));
-    }
-
-    /// 空规则拒绝（后端单写者的入参校验）：文件不落盘。
-    #[test]
-    fn append_permission_rule_rejects_empty_rule() {
-        let dir = TempDir::new("perm-rules-empty");
-        let path = dir.config_path();
-        let before = std::fs::read(&path).ok();
-        let error = append_permission_rule_to(&path, "   ").expect_err("空规则必须报错");
-        assert_eq!(error.code, "permission_rule_invalid");
-        assert_eq!(std::fs::read(&path).ok(), before);
-    }
-
-    /// 删除幂等：第一条全等匹配被移除；不存在时安静成功（`false`）且不落盘改内容。
-    #[test]
-    fn remove_permission_rule_is_idempotent() {
-        let dir = TempDir::new("perm-rules-remove");
-        let path = dir.config_path();
         std::fs::write(
             &path,
-            r#"{"harness":{"permissions":{"allow":["cli(a *)","cli(b *)"]}}}"#,
+            r#"{"harness":{"web_access":{"origin_deny":"nope"}}}"#,
         )
         .unwrap();
-
-        assert!(
-            remove_permission_rule_to(&path, "cli(a *)").expect("删除"),
-            "存在即 true"
-        );
-        assert!(
-            !remove_permission_rule_to(&path, "cli(a *)").expect("重复删除"),
-            "不存在即 false（幂等）"
-        );
-        let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(b *)"])
-        );
-    }
-
-    /// 错形状宽容：缺 `[harness].permissions` 时追加会建出结构；`allow` 不是数组时重置为空数组。
-    #[test]
-    fn append_permission_rule_tolerates_bad_shapes() {
-        let dir = TempDir::new("perm-rules-shape");
-        let path = dir.config_path();
-        std::fs::write(&path, r#"{"harness":{"permissions":{"allow":"nope"}}}"#).unwrap();
-        append_permission_rule_to(&path, "cli(x *)").expect("错形状也要能写");
-        let value: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            value["harness"]["permissions"]["allow"],
-            serde_json::json!(["cli(x *)"])
-        );
+        let snapshot = load_from(&path);
+        assert!(!snapshot.fallback);
+        assert!(snapshot.config.harness.web_access.origin_deny.is_empty());
+        assert!(snapshot
+            .warnings
+            .iter()
+            .any(|w| w.contains("origin_deny 不是数组")));
     }
 
     #[test]
@@ -8121,10 +8330,6 @@ mod tests {
                         "preset": "deepseek", "api_key": "stage1-secret",
                         "models": [{"id": "ds", "effort": false, "vision": false, "window": 1024}]
                     }},
-                    "permissions": {
-                        "allow": ["cli(ls *)"],
-                        "deny": ["web_fetch(https://example.com)", "cli(rm *)"]
-                    },
                     "auto_compact": false,
                     "web_access": raw_web
                 }
@@ -8150,17 +8355,6 @@ mod tests {
             assert_eq!(
                 snapshot.config.harness.providers["deepseek-work"].api_key,
                 "stage1-secret"
-            );
-            assert_eq!(
-                snapshot.config.harness.permissions.allow,
-                vec!["cli(ls *)".to_string()]
-            );
-            assert_eq!(
-                snapshot.config.harness.permissions.deny,
-                vec![
-                    "web_fetch(https://example.com)".to_string(),
-                    "cli(rm *)".to_string()
-                ]
             );
             assert!(!snapshot.config.harness.auto_compact);
             assert_eq!(std::fs::read(&path).unwrap(), before, "装载不得改写原文件");

@@ -15,6 +15,9 @@ config:
     # 本场景不验证 Web；显式关闭以固定工具面（阶段5回扫）。
     web_access:
       enabled: false
+# vault_delete 是越界动作：ask 档直接进人的批准卡（review 档会先交审查模型，本场景判人的批准闸）。
+policy:
+  tier: ask
 steps:
   - name: 准备两份待删文件
     do: vaultWrite
