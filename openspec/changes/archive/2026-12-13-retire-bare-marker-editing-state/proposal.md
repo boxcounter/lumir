@@ -4,7 +4,7 @@
 - 日期: 2026-12-13
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
 - 节点 1：2026-12-13 Alex 原话「那我对提案没有异议，通过，采纳选项 P。」（编排方转送；裁决点 1 = P）。编排方代裁：上游续行缩进启发式沿用上游、登记 lists.md 已知边界（见下文「编排方代裁」与 design §3.3）。
-- 上位依据：[ADR 0012](../../../docs/adr/0012-editing-reveal-only.md)「编辑层只显露、不预演」（Alex 2026-12-13「我批准。」）。本 change 是该 ADR 第 6 条指定的后续 change；前身是在途 change `fix-bare-marker-true-continuation-dec13`（推荐取向与 ADR 相反，已停止推进），其复现单测与属性测试骨架在本 change 沿用。
+- 上位依据：[ADR 0012](../../../../docs/adr/0012-editing-reveal-only.md)「编辑层只显露、不预演」（Alex 2026-12-13「我批准。」）。本 change 是该 ADR 第 6 条指定的后续 change；前身是在途 change `fix-bare-marker-true-continuation-dec13`（推荐取向与 ADR 相反，已停止推进），其复现单测与属性测试骨架在本 change 沿用。
 
 ## 一句话先看懂
 

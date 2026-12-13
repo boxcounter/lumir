@@ -1,6 +1,6 @@
 # Design: retire-bare-marker-editing-state
 
-上位依据：[ADR 0012](../../../docs/adr/0012-editing-reveal-only.md)（Alex 2026-12-13「我批准。」）。本文只写落地口径；「为什么不预演」见 ADR，不复述。
+上位依据：[ADR 0012](../../../../docs/adr/0012-editing-reveal-only.md)（Alex 2026-12-13「我批准。」）。本文只写落地口径；「为什么不预演」见 ADR，不复述。
 
 ## 1. 现状：唯一的预演点与它的消费者
 
@@ -43,7 +43,7 @@
 - **F2（结果）**，由 F1 与现有分派链推出：
   - Enter：列表项外的段落按 `enterMarkdownNewline` 平换行（新行不带缩进、光标右侧空白并入删除区间、光标左侧空白保留）；列表项里的段落与引用里的段落由上游续行命令续写容器前缀（列表项续写项内容列缩进、引用续写 `> `），并删去光标左侧的行尾空白——与该容器里任何一行普通文字按 Enter 相同。
   - Backspace：光标紧跟容器标记（引用 `> `、项内缩进）时按上游 `deleteMarkupBackward` 删一级标记；其余位置删光标前一个字素。marker 形文本里的空格、`.`、数字都是普通字符，一次删一个。
-- **F3（不补字节）**：MUST NOT 为了让结构成立而插入用户没敲的字节（如段落下敲 `1. ` 时自动插空行），也 MUST NOT 按 marker 形态猜测「用户想退出列表」而一次删掉 marker（ADR 0012 第 8 条与 [ADR 0009](../../../docs/adr/0009-selection-shape-principle.md) 第 8 条）。
+- **F3（不补字节）**：MUST NOT 为了让结构成立而插入用户没敲的字节（如段落下敲 `1. ` 时自动插空行），也 MUST NOT 按 marker 形态猜测「用户想退出列表」而一次删掉 marker（ADR 0012 第 8 条与 [ADR 0009](../../../../docs/adr/0009-selection-shape-principle.md) 第 8 条）。
 
 ### 3.2 逐形态期望终态（`|` 为光标；实测：关掉裸行分派后跑生产 `enterWithAutoIndent` 与「`deleteMarkupBackward` → 单字符删除」，2026-12-13）
 
