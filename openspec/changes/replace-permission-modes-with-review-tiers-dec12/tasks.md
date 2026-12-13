@@ -44,14 +44,14 @@
 
 ## 6. 验收场景
 
-- [ ] 6.1 全量回扫既有验收场景与视觉场景里对旧档位、旧闸的期望，逐条改准（design 附表 B，`docs/process/openspec-workflow.md`「改权限 / 闸语义的 change」）
-- [ ] 6.2 新增真机场景：数据仓库查询会话形态，`review` 档下只读查询零次进入批准闸
-- [ ] 6.3 新增真机场景：三档各一条越界动作（审查放行 / 问人 / 直接执行）；切到 `full` 与沙箱 `off` 的确认框；「审查 + 宽松」组合
-- [ ] 6.4 新增真机场景：审查拒绝后 agent 带 `ask_user` 重发进入批准卡
+- [x] 6.1 全量回扫既有验收场景与视觉场景里对旧档位、旧闸的期望，逐条改准（design 附表 B，`docs/process/openspec-workflow.md`「改权限 / 闸语义的 change」）
+- [x] 6.2 新增真机场景：数据仓库查询会话形态，`review` 档下只读查询零次进入批准闸
+- [x] 6.3 新增真机场景：三档各一条越界动作（审查放行 / 问人 / 直接执行）；切到 `full` 与沙箱 `off` 的确认框；「审查 + 宽松」组合
+- [x] 6.4 新增真机场景：审查拒绝后 agent 带 `ask_user` 重发进入批准卡
 
 ## 7. 验证
 
-- [ ] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 7.2 `scripts/gate.sh visual` 全绿（动到档位控件与批准卡）
-- [ ] 7.3 新增与修改的断言逐条做反向必红实测，红绿两次读数记进证据
-- [ ] 7.4 节点 2 记录按 `proposal.md` 五态表填写
+- [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 7.2 `scripts/gate.sh visual` 全绿（动到档位控件与批准卡）
+- [x] 7.3 新增与修改的断言逐条做反向必红实测，红绿两次读数记进证据
+- [x] 7.4 节点 2 记录按 `proposal.md` 五态表填写
