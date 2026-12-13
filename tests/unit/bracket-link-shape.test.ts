@@ -289,7 +289,9 @@ test("图片维度·落点修正：无 `(target)` 的 `![…]` 里的强调照�
 });
 
 test("标准链接标签里的无 `(target)` `![S]`：每个位置的激活都命中外层链接、目标是 `(` 之后那个；字面入口不叠层（评审 r1 P2-1）", () => {
-  // 输入分布：S 取 CONTENTS 全部内容 × 标签里 `![S]` 前后有无正文；对照：标签里是**标准图片**时那一段不归链接（图片 widget 自有点击语义）。
+  // 输入分布：S 取 CONTENTS 全部内容 × 标签里 `![S]` 前后有无正文；对照：链接之外的位置不命中（判据不是恒命中）。
+  // 标签里是**标准图片**时同样归外层链接：change add-image-reveal-and-cmd-enter-dec12（Alex 2026-12-12 采纳「外层链接优先」，
+  // 鼠标本来就是外层链接优先，键盘取同一层）——此前这里的对照断言「标准图片那一段不归外层链接」是旧口径。
   const problems: string[] = [];
   let checked = 0;
   for (const c of CONTENTS) for (const [pre, post] of [["甲 ", " 丙"], ["", ""]] as const) {
@@ -311,11 +313,14 @@ test("标准链接标签里的无 `(target)` `![S]`：每个位置的激活都�
   assert.deepEqual(problems.slice(0, 20), [], `共 ${problems.length} 条违例`);
   // 覆盖面：全部内容 × 两种前后文都入列（外层都解析成标准链接——自检没有丢掉任何用例）
   assert.equal(checked, CONTENTS.length * 2);
-  // 对照：标签里是标准图片时，图片那一段不归外层链接
+  // 标签里是标准图片时，图片那一段同样归外层链接（外层链接优先，change add-image-reveal-and-cmd-enter-dec12）；
+  // 对照：链接之外的「前」「后」不命中。
   const doc = "前 [甲 ![乙](assets/p.png) 丙](https://example.invalid/outer) 后\n";
   const state = stateOf(doc);
-  assert.equal(standardLinkAt(state, doc.indexOf("乙"))?.target, undefined, "标准图片内不命中外层链接");
+  assert.equal(standardLinkAt(state, doc.indexOf("乙"))?.target, "https://example.invalid/outer", "标准图片内命中外层链接");
   assert.equal(standardLinkAt(state, doc.indexOf("丙"))?.target, "https://example.invalid/outer", "正观测");
+  assert.equal(standardLinkAt(state, doc.indexOf("前")), null, "对照：链接之外不命中");
+  assert.equal(standardLinkAt(state, doc.indexOf("后")), null, "对照：链接之外不命中");
 });
 
 test("`![[…]]` 嵌入的语法形状：`Image` 下恰有一个覆盖 `[…]` 的内层 `Link`（links.ts / inline-render-state.ts 两处防御性 wikilink 排除所依赖的假设）", () => {

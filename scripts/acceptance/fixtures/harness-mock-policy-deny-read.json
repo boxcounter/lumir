@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "我把 deny 区域和公开笔记都试读一遍。",
+      "tool_calls": [
+        { "id": "call_pd_read_deny", "name": "vault_read", "arguments": "{\"path\":\"finance/q3.md\"}" },
+        { "id": "call_pd_read_missing", "name": "vault_read", "arguments": "{\"path\":\"finance/none.md\"}" },
+        { "id": "call_pd_read_case", "name": "vault_read", "arguments": "{\"path\":\"Finance/Q3.md\"}" },
+        { "id": "call_pd_read_open", "name": "vault_read", "arguments": "{\"path\":\"public-note.md\"}" },
+        { "id": "call_pd_list", "name": "vault_list", "arguments": "{\"recursive\":true}" },
+        { "id": "call_pd_search", "name": "vault_search", "arguments": "{\"query\":\"POLICYNEEDLE\"}" }
+      ]
+    },
+    {
+      "text": "POLICY 读取检查完毕：deny 区域读不到。"
+    }
+  ]
+}

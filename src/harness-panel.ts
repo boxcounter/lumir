@@ -118,6 +118,7 @@ import {
   harnessDraftPut,
   harnessListSessions,
   harnessNewSession,
+  harnessPathDenied,
   harnessPermissionRuleRemove,
   harnessReadImage,
   harnessResumeSession,
@@ -236,6 +237,8 @@ import {
 } from "./message-quote-fragment";
 import { highlightCode } from "./preview/code";
 import { attachmentMimeOfName, countExcerptImageRefs } from "./preview/attachments";
+import { inlineTargetOf } from "./preview/links";
+import type { InlineTarget } from "./preview/links";
 import { BLOCK_TRIGGER_CLASS, CODEBLOCK_FS_TRIGGER_LABEL, CORNERS_ICON_SVG } from "./preview/block-trigger";
 import { TABLE_TRIGGER_LABEL } from "./preview/table-trigger";
 import { planCodeBlockOfDocument } from "./preview/code-block-content";
@@ -1009,6 +1012,8 @@ export function parseDecisionReason(value: unknown): DecisionReason | undefined 
         : undefined;
     case "dangerous_command":
       return { kind: "dangerous_command" };
+    case "policy_change":
+      return { kind: "policy_change" };
     case "mode_default":
       return PERMISSION_MODES.find((mode) => mode === raw.mode) !== undefined
         ? { kind: "mode_default", mode: raw.mode as PermissionMode }
@@ -1038,6 +1043,8 @@ export function approvalReasonText(reason: DecisionReason | undefined): string |
       });
     case "web_access_policy":
       return t("D1013");
+    case "policy_change":
+      return t("D1234");
     default:
       return null;
   }
@@ -1272,6 +1279,61 @@ export function parseCronTaskPreview(value: unknown): CronTaskPreview | undefine
     prompt: typeof raw.prompt === "string" ? raw.prompt : undefined,
     skip_today: typeof raw.skip_today === "boolean" ? raw.skip_today : undefined,
   };
+}
+
+/** 策略变更批准预览（change add-vault-permission-policy-dec12 design §5.2）：形状由 Rust 侧批准载荷
+ *  给出（事件与快照同源同形）。`matches` 是后端按**当前磁盘**算好的文件数——新增条目 = 当前匹配数，
+ *  移除条目 = 移除后将对 agent 可见的数；前端只呈现、不重算。 */
+export interface PolicyChangeEntry {
+  op: "add" | "remove";
+  pattern: string;
+  matches: number;
+}
+export interface PolicyChangePreview {
+  changes: PolicyChangeEntry[];
+}
+
+/** 策略变更预览的宽容解析（事件 / 快照两条入口同一份）：形状不合 ⇒ `undefined`（调用方不建块）；
+ *  非法的单条逐条丢弃，不整体伪造。 */
+export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const raw = value as Record<string, unknown>;
+  if (!Array.isArray(raw.changes)) return undefined;
+  const changes: PolicyChangeEntry[] = [];
+  for (const item of raw.changes) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    const op = entry.op === "add" ? "add" : entry.op === "remove" ? "remove" : undefined;
+    if (op === undefined || typeof entry.pattern !== "string" || entry.pattern === "") continue;
+    const matches =
+      typeof entry.matches === "number" && Number.isFinite(entry.matches) ? entry.matches : 0;
+    changes.push({ op, pattern: entry.pattern, matches });
+  }
+  if (changes.length === 0) return undefined;
+  return { changes };
+}
+
+/** 策略变更批准块：逐条一行「变更 + 效果」；新增条目匹配数为 0 时附一行拼写提示。纯呈现——
+ *  数字只来自批准载荷；随语言重绘由 `relabelApproval` 重跑本函数（元素不重建）。 */
+function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview): void {
+  const list = document.createElement("ul");
+  list.className = "lumir-hp-policy-changes";
+  for (const change of preview.changes) {
+    const item = document.createElement("li");
+    item.className = change.op === "add" ? "lumir-hp-policy-add" : "lumir-hp-policy-remove";
+    item.textContent = tPlural(change.op === "add" ? "D1231" : "D1233", change.matches, {
+      pattern: change.pattern,
+      count: change.matches,
+    });
+    if (change.op === "add" && change.matches === 0) {
+      const hint = document.createElement("div");
+      hint.className = "lumir-hp-policy-hint";
+      hint.textContent = t("D1232");
+      item.append(hint);
+    }
+    list.append(item);
+  }
+  el.replaceChildren(list);
 }
 
 /** 任务要素的档位词（design §6.3：键名走文案表，取值按闭集合译成同一张表里的措辞；
@@ -2157,6 +2219,7 @@ export function approvalArgsText(request: {
   diff?: string | undefined;
   argv?: readonly string[] | undefined;
   cronTask?: CronTaskPreview | undefined;
+  policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
 }): string {
   if (request.web?.operation === "search") return request.web.query ?? "";
@@ -2166,6 +2229,12 @@ export function approvalArgsText(request: {
   if (request.cronTask !== undefined) {
     const { id, at } = request.cronTask;
     return at !== undefined && at !== "" ? `${id} ${at}` : id;
+  }
+  // 策略变更：行上给出增删的模式（`+finance/ -people/`），与批准卡逐条列表同源。
+  if (request.policyChange !== undefined) {
+    return request.policyChange.changes
+      .map((change) => `${change.op === "add" ? "+" : "-"}${change.pattern}`)
+      .join(" ");
   }
   return "";
 }
@@ -2315,20 +2384,80 @@ function appendText(container: HTMLElement, text: string, ctx?: PathLinkRenderCo
   if (pos < text.length) container.append(document.createTextNode(text.slice(pos)));
 }
 
-/** 行内渲染：有名子节点逐个交给 renderInlineNode，节点间隙是纯文本直接落地。 */
+/** 行内渲染：有名子节点逐个交给 renderInlineNode，节点间隙是纯文本直接落地。
+ *  `inAnchor`：正在锚（标准链接的显示文本）内部——里面的 URL / 自动链接只落文本，MUST NOT 再产锚（嵌套锚不合法）。 */
 function renderInlineChildren(
   container: HTMLElement,
   node: MdSyntaxNode,
   doc: string,
   ctx?: PathLinkRenderContext,
+  inAnchor = false,
 ): void {
   let pos = node.from;
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
     if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx);
-    renderInlineNode(container, child, doc, ctx);
+    renderInlineNode(container, child, doc, ctx, inAnchor);
     pos = Math.max(pos, child.to);
   }
   if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx);
+}
+
+/** 行内链接 / 图片的 `(target)` 判据——与编辑器同一份（src/preview/links.ts 的 `inlineTargetOf`，change
+ *  fix-harness-bracket-link-dec12；REVIEW.md「同一语义两处真源」条）：`]` 之后紧跟 `(`，目标取 `(` 之后的 `URL`。
+ *  只看「有没有 `URL` 子节点」是错的：lezer 把方括号文本里的裸 URL 也挂成 `Link` / `Image` 的 `URL` 子节点，
+ *  `[https://a](https://b)` 还有两个。 */
+function inlineTargetIn(node: MdSyntaxNode, doc: string): InlineTarget | null {
+  return inlineTargetOf(node, (from, to) => doc.slice(from, to));
+}
+
+/** 裸 URL 上屏为锚（文本 = URL 原文）；锚内部（`inAnchor`）只落文本。 */
+function appendLiteralUrl(container: HTMLElement, node: MdSyntaxNode, doc: string, inAnchor: boolean): void {
+  const url = textOf(doc, node);
+  if (inAnchor) {
+    container.append(document.createTextNode(url));
+    return;
+  }
+  const el = createLinkEl(url);
+  el.textContent = url; // 裸 URL 的可见文本就是 URL 原文（没有「显示文本」之说）
+  container.append(el);
+}
+
+/** 方括号文本（`Link` / `Image` 节点里 `]` 后没有紧跟 `(target)` 的那些：`[S]`、引用点 `[S][r]`、`![S]`……）：
+ *  按 CommonMark 它们不是链接 / 图片，方括号与后缀（`LinkMark` / `LinkLabel` / `LinkTitle`）是正文，原文可见；S 按正文
+ *  渲染——里面的裸 URL / 自动链接走面板既有的字面 URL 规则（一个只含 URL 的锚），路径候选与正文同口径。 */
+function renderBracketText(
+  container: HTMLElement,
+  node: MdSyntaxNode,
+  doc: string,
+  ctx: PathLinkRenderContext | undefined,
+  inAnchor: boolean,
+): void {
+  let pos = node.from;
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+    if (child.from > pos) appendText(container, doc.slice(pos, child.from), ctx);
+    if (child.name === "LinkMark" || child.name === "LinkLabel" || child.name === "LinkTitle") {
+      appendText(container, textOf(doc, child), ctx);
+    } else if (child.name === "URL") {
+      appendLiteralUrl(container, child, doc, inAnchor);
+    } else {
+      renderInlineNode(container, child, doc, ctx, inAnchor);
+    }
+    pos = Math.max(pos, child.to);
+  }
+  if (node.to > pos) appendText(container, doc.slice(pos, node.to), ctx);
+}
+
+/** 标准链接的显示文本：只渲染 `[` 与 `]` 之间的内容（目标 `(…)` 不上屏）。标签里的 URL 是显示文本的一部分，
+ *  按文本落地（锚内部不再产可点元素）——它不是链接目标，目标取 `(` 之后的那个。 */
+function renderLinkLabel(el: HTMLElement, target: InlineTarget, doc: string): void {
+  let pos = target.open.to;
+  for (let child = target.open.nextSibling; child !== null && child.from < target.close.from; child = child.nextSibling) {
+    if (child.from > pos) appendText(el, doc.slice(pos, child.from));
+    if (child.name === "URL") appendLiteralUrl(el, child, doc, true);
+    else renderInlineNode(el, child, doc, undefined, true);
+    pos = Math.max(pos, child.to);
+  }
+  if (target.close.from > pos) appendText(el, doc.slice(pos, target.close.from));
 }
 
 /** 链接元素（三种入口共用：`Link` / `Autolink` / 裸 `URL` 节点）。href 只作展示与 title，
@@ -2466,24 +2595,25 @@ function renderInlineNode(
   node: MdSyntaxNode,
   doc: string,
   ctx?: PathLinkRenderContext,
+  inAnchor = false,
 ): void {
   switch (node.name) {
     case "Emphasis": {
       const el = document.createElement("em");
       container.append(el);
-      renderInlineChildren(el, node, doc, ctx);
+      renderInlineChildren(el, node, doc, ctx, inAnchor);
       return;
     }
     case "StrongEmphasis": {
       const el = document.createElement("strong");
       container.append(el);
-      renderInlineChildren(el, node, doc, ctx);
+      renderInlineChildren(el, node, doc, ctx, inAnchor);
       return;
     }
     case "Strikethrough": {
       const el = document.createElement("s");
       container.append(el);
-      renderInlineChildren(el, node, doc, ctx);
+      renderInlineChildren(el, node, doc, ctx, inAnchor);
       return;
     }
     case "InlineCode": {
@@ -2502,18 +2632,37 @@ function renderInlineNode(
       container.append(el);
       return;
     }
-    case "Link":
     case "Autolink": {
-      const urlNode = node.getChild("URL");
-      const href = urlNode !== null ? textOf(doc, urlNode) : "";
-      const el = createLinkEl(href);
-      if (node.name === "Autolink") {
-        el.textContent = textOf(doc, node).replace(/^<|>$/g, "");
-      } else {
-        // 锚内部不再产可点元素：嵌套锚在 HTML 里不合法，且这段文本已有自己的导航语义。
-        // 不传上下文（而不是传一个「永远不可点」的上下文）——省掉一次无谓的候选扫描。
-        renderInlineChildren(el, node, doc);
+      // `<url>` 自动链接：文本 = URL（无尖括号）。锚内部（标准链接的显示文本里）只落文本。
+      const text = textOf(doc, node).replace(/^<|>$/g, "");
+      if (inAnchor) {
+        container.append(document.createTextNode(text));
+        return;
       }
+      const urlNode = node.getChild("URL");
+      const el = createLinkEl(urlNode !== null ? textOf(doc, urlNode) : "");
+      el.textContent = text;
+      container.append(el);
+      return;
+    }
+    case "Link": {
+      // 是不是标准链接只认 `]` 后紧跟 `(target)`（inlineTargetIn，与编辑器同一判据）；不是的 `Link`
+      // 是方括号文本（含引用点 `[S][r]` 与 wikilink 形态 `[[S]]` 的内层——面板没有 wikilink 语义）：
+      // 方括号原文可见、不产锚，里面的裸 URL 走字面 URL 规则。
+      const target = inlineTargetIn(node, doc);
+      if (target === null) {
+        renderBracketText(container, node, doc, ctx, inAnchor);
+        return;
+      }
+      if (inAnchor) {
+        // 锚里不再嵌锚（lezer 不产嵌套 Link，防御性）：只落显示文本。
+        renderLinkLabel(container, target, doc);
+        return;
+      }
+      const el = createLinkEl(textOf(doc, target.url));
+      // 锚内部不再产可点元素：嵌套锚在 HTML 里不合法，且这段文本已有自己的导航语义。
+      // 不传上下文（而不是传一个「永远不可点」的上下文）——省掉一次无谓的候选扫描。
+      renderLinkLabel(el, target, doc);
       container.append(el);
       return;
     }
@@ -2521,18 +2670,20 @@ function renderInlineNode(
       // 裸 URL（M460）：GFM 对 `https://…` / `www.…` / 邮箱字面量直接产 `URL` 节点——段落与
       // 表格 cell 里都是**顶层**节点（父节点是 Paragraph / TableCell 一类宿主）。它必须上屏
       // 为链接，否则整段 URL 在面板里隐身（Alex 2026-10-12 dogfood：表格里的链接没渲染出来）。
-      // 作为 `Link` / `Autolink` 的**子节点**时跳过：那段 URL 是链接语法的一部分，宿主分支
-      // 已经把它取作 href，再上屏一次就是重复显示源码。
-      if (node.parent !== null && (node.parent.name === "Link" || node.parent.name === "Autolink")) {
+      // 作为 `Link` / `Autolink` / `Image` 的**直接子节点**时由宿主分支处理（标准链接取作 href、
+      // 方括号文本里的取作字面 URL），此处不重复上屏。
+      if (node.parent !== null && (node.parent.name === "Link" || node.parent.name === "Autolink" || node.parent.name === "Image")) {
         return;
       }
-      const url = textOf(doc, node);
-      const el = createLinkEl(url);
-      el.textContent = url; // 裸 URL 的可见文本就是 URL 原文（没有「显示文本」之说）
-      container.append(el);
+      appendLiteralUrl(container, node, doc, inAnchor);
       return;
     }
     case "Image": {
+      if (inlineTargetIn(node, doc) === null) {
+        // 没有 `(target)` 的 `![S]` 按 CommonMark 不是图片：`!` 与方括号是正文，S 按方括号文本渲染。
+        renderBracketText(container, node, doc, ctx, inAnchor);
+        return;
+      }
       // 不加载模型给出的图片 URL（隐私与 CSP 双重考量）：按转义文本展示引用原文。
       container.append(document.createTextNode(textOf(doc, node)));
       return;
@@ -2959,6 +3110,9 @@ interface PendingApproval {
   /** 定时任务预览（change add-cron-conversational-registration §6.3，可缺席）：任务要素块的
    *  数据源，随语言重绘时按它重跑 `renderCronTaskBlock`。 */
   cronTask?: CronTaskPreview | undefined;
+  /** 策略变更预览（change add-vault-permission-policy-dec12，可缺席）：随语言重绘时按它重跑
+   *  `renderPolicyChangeBlock`。 */
+  policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
   /** 会话记忆粒度 / 持久规则原文（change harness-permission-rules-oct23）：随语言重上按钮
    *  文案时的插值素材；缺键 = 该按钮不存在。 */
@@ -3040,6 +3194,8 @@ export interface TaskApprovalRequest {
   reason?: DecisionReason | undefined;
   /** 定时任务预览（change add-cron-conversational-registration §6.3；子运行不可达这类工具）。 */
   cronTask?: CronTaskPreview | undefined;
+  /** 策略变更预览（子运行不可达策略工具，只有交互主会话的卡带它）。 */
+  policyChange?: PolicyChangePreview | undefined;
   web?: WebApprovalPayload | undefined;
   /** 会话记忆粒度（change harness-permission-rules-oct23 design §5；缺键 = 不渲染该按钮）。 */
   remember?: string | undefined;
@@ -4705,6 +4861,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  段为空时整段不渲染。 */
   let permissionRules: string[] = [];
   let lastChip: HarnessContextBlock | null | "none" = null;
+  /** 已由后端确认「受 vault 权限策略 deny 保护」的当前文件路径（change add-vault-permission-policy-dec12）：
+   *  与 `lastChip.path` 相等时 chip 显示「未注入」。判定在后端（`harness_path_denied` 与发送闸共用
+   *  `policy::rel_denied`），前端只缓存结果、不匹配路径。 */
+  let chipDeniedPath: string | null = null;
+  let chipDeniedSeq = 0;
   /** 当前逻辑会话的首条用户消息原文（会话名回落口径：截断约 20 字上屏；null = 未发消息，
    *  显示「新会话」）。自动压缩开新逻辑会话后归 null，按同口径重算（design §3）。 */
   let firstUserText: string | null = null;
@@ -6278,15 +6439,45 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
   }
 
+  /** 向后端核对当前 chip 路径是否受策略保护（异步；回包按序号去陈旧）。结果变化时重画 chip。
+   *  命令不可用 / 失败按「未保护」降级——真正的拦截在发送闸，chip 只是呈现。 */
+  function refreshChipProtection(path: string | null): void {
+    const seq = (chipDeniedSeq += 1);
+    if (path === null) {
+      if (chipDeniedPath !== null) {
+        chipDeniedPath = null;
+        applyChip();
+      }
+      return;
+    }
+    const settle = (denied: boolean): void => {
+      if (seq !== chipDeniedSeq) return;
+      const next = denied ? path : null;
+      if (next === chipDeniedPath) return;
+      chipDeniedPath = next;
+      applyChip();
+    };
+    harnessPathDenied(path).then(settle, () => settle(false));
+  }
+
   function applyChip(): void {
     if (lastChip === null || lastChip === "none") {
       chip.textContent = t("D333");
       chip.classList.add("is-none");
+      chip.classList.remove("is-protected");
       // 「无」态没有路径：清掉上一条文件的 hover 提示，否则会挂着一个已不存在的路径（M606）。
       chip.removeAttribute("title");
       return;
     }
     chip.classList.remove("is-none");
+    // 当前文件受权限策略保护：整段上下文（路径与视口行范围）后端都不注入，chip 如实说明。
+    if (chipDeniedPath === lastChip.path) {
+      chip.classList.add("is-protected");
+      chip.textContent = t("D1235");
+      chip.title = t("D1235");
+      return;
+    }
+    chip.classList.remove("is-protected");
     // 可见面折叠中间目录（M606，Alex 2026-10-19 裁决）：文件名恒完整显示、目录只是消歧
     // 辅助；完整 vault 相对路径落 title 承接 hover 消歧。折叠口径的唯一实现是
     // collapseMiddleDirs（本文件只消费，不再算第二份）。
@@ -6320,6 +6511,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const block = assembleHarnessContext(editor, { skipViewport: composerHasCards() });
     lastChip = block ?? "none";
     applyChip();
+    refreshChipProtection(block?.path ?? null);
   }
 
   /** 会话身份看守的拍函数（400ms 定时器驱动）：**引用或路径**变了才重取 chip——重取内
@@ -9276,6 +9468,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const ask =
       tool === "cli_run"
         ? t("D340")
+        : tool === "permissions_update"
+          ? t("D1230")
         : tool === "web_search"
           ? t("D1014")
           : tool === "web_fetch"
@@ -9311,6 +9505,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const cronEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-cron");
     if (cronEl !== null && pending.cronTask !== undefined) {
       renderCronTaskBlock(cronEl, pending.cronTask);
+    }
+    const policyEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-policy");
+    if (policyEl !== null && pending.policyChange !== undefined) {
+      renderPolicyChangeBlock(policyEl, pending.policyChange);
     }
     const webEl = pending.element.querySelector<HTMLElement>(".lumir-hp-approval-web");
     if (webEl !== null && pending.web !== undefined) {
@@ -9571,6 +9769,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     reason?: DecisionReason | undefined;
     /** 定时任务预览（change add-cron-conversational-registration §6.3；其它工具缺键）。 */
     cronTask?: CronTaskPreview | undefined;
+    /** 策略变更预览（change add-vault-permission-policy-dec12；其它工具缺键）。 */
+    policyChange?: PolicyChangePreview | undefined;
     web?: WebApprovalPayload | undefined;
     /** 会话记忆粒度（change harness-permission-rules-oct23；缺键 = 不渲染该按钮）。 */
     remember?: string | undefined;
@@ -9653,6 +9853,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       cronEl.className = "lumir-hp-approval-cron";
       renderCronTaskBlock(cronEl, request.cronTask);
       el.append(cronEl);
+    }
+    // 策略变更块（change add-vault-permission-policy-dec12 design §5.2）：逐条「变更 + 效果」，
+    // 紧跟判定依据行；下方的用途句即模型自述的 `reason`。没有「本会话不再问」「以后都允许」。
+    if (request.policyChange !== undefined) {
+      const policyEl = document.createElement("div");
+      policyEl.className = "lumir-hp-approval-policy";
+      renderPolicyChangeBlock(policyEl, request.policyChange);
+      el.append(policyEl);
     }
     // 模型自述的用途句（M407 契约 purpose 字段）：有则在命令 / diff 上方显眼位置展示——
     // 信任边界：purpose 只是阅读辅助，命令原文永远完整可见、不被替代或截断。
@@ -9740,6 +9948,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       purpose: request.purpose,
       reason: request.reason,
       cronTask: request.cronTask,
+      policyChange: request.policyChange,
       web: request.web,
       remember: request.remember,
       persistRule: request.persistRule,
@@ -10960,6 +11169,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             reason: parseDecisionReason(event.reason),
             // 定时任务预览（§6.3 契约）：形状不合 / 缺键 = undefined ⇒ 不建要素块。
             cronTask: parseCronTaskPreview(event.cron_task),
+            policyChange: parsePolicyChangePreview(event.policy_change),
             web: parseWebApprovalPreview(event.web),
             // 两枚次级动作（change harness-permission-rules-oct23）：与事件 / 快照入口同一份
             // 宽容解析（缺键 / 非字符串 = 不渲染该按钮——D3 翻转后的缺键语义）。
@@ -11696,6 +11906,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         reason: parseDecisionReason(pending.reason),
         // 定时任务预览（§6.3）：与事件入口同一份解析（快照缺键 = 旧载荷，不建块）。
         cronTask: parseCronTaskPreview(pending.cron_task),
+        policyChange: parsePolicyChangePreview(pending.policy_change),
         web: parseWebApprovalPreview(pending.web),
         // 两枚次级动作（change harness-permission-rules-oct23）：与事件入口同一份宽容解析
         // （快照缺键 = 不渲染按钮——D3 翻转后的缺键语义，危险卡因此不会被复活死按钮）。
@@ -12148,6 +12359,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const block = assembleHarnessContext(editor, { skipViewport: hasCards });
     lastChip = block ?? "none";
     applyChip();
+    refreshChipProtection(block?.path ?? null);
     if (steerMode) {
       // 视图世代 / vault / 草稿归属在**发出时**定格（与普通发送同一条纪律）。
       const steerViewGeneration = viewGeneration;

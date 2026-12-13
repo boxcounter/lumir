@@ -109,4 +109,4 @@ steps:
 # 222g-editor-image-click-lightbox-dec12 —— 编辑器图片的单击 / 双击手势（change fix-editor-image-click-dec12）
 
 负向判据（修饰点击不放大）与遮罩有无以截图留证，遮罩的 AX 读数待首次真机跑校准（见头部注释①）；末步单击放大是正向对照。
-按住 ⌃ 的指针外观与双击时遮罩闪现的手感归 Alex。图片行的显露口径不变：双击进入源码区间后图片仍渲染、光标不可见。
+按住 ⌃ 的指针外观与双击时遮罩闪现的手感归 Alex。双击进入源码区间后按 change add-image-reveal-and-cmd-enter-dec12 的「原文与图片并显」显露原文、图片保留在原文下方（并显与 ⌘⏎ 的真机步骤见 222h）。

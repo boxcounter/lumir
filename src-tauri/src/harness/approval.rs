@@ -79,6 +79,10 @@ pub struct ApprovalRequest {
     /// `cron_task_remove` 的五要素快照（`prompt` 全文只在这里出现，不进诊断日志）。
     /// 事件载荷键 `cron_task` 与 `PendingApprovalSnapshot.cron_task` 同源（都取自本字段）。
     pub cron_task: Option<serde_json::Value>,
+    /// 策略变更预览（`permissions_update`，change add-vault-permission-policy-dec12 design §5.2）：
+    /// 逐条「变更 + 效果」。事件载荷键 `policy_change` 与 `PendingApprovalSnapshot.policy_change`
+    /// 同源同形（都取自本字段）。该卡没有任何次级动作（`remember` / `persist_rule` 恒 `None`）。
+    pub policy_change: Option<serde_json::Value>,
     pub web: Option<super::web::output::WebApprovalPayload>,
     /// 该批准卡支持「采纳且本会话不再问（记住 `<粒度>`）」次级动作：`Some(粒度)` = 显示，
     /// `None` = 不显示。粒度由 [`super::permissions::permission_prefix`] 从 argv / 路径现算
@@ -121,6 +125,7 @@ impl ApprovalRequest {
             purpose,
             reason,
             cron_task: None,
+            policy_change: None,
             web: None,
             remember,
             persist_rule,
@@ -138,6 +143,12 @@ impl ApprovalRequest {
     /// 附带定时任务预览（`cron_task_create` / `cron_task_remove` 的批准卡载荷）。
     pub fn with_cron_task(mut self, cron_task: Option<serde_json::Value>) -> Self {
         self.cron_task = cron_task;
+        self
+    }
+
+    /// 附带策略变更预览（`permissions_update` 的批准卡载荷）。
+    pub fn with_policy_change(mut self, policy_change: Option<serde_json::Value>) -> Self {
+        self.policy_change = policy_change;
         self
     }
 

@@ -1183,6 +1183,45 @@ fn close_out_with_non_empty_inbox_starts_the_handover_turn() {
     fx.runtime.release_turn(&fx.scope);
 }
 
+/// 策略文件非法 ⇒ 收口也不转新一轮（change add-vault-permission-policy-dec12 design §2.2：任何
+/// 发起新回合的入口共用同一判据）：返回 `policy_invalid`、收件箱原样保留、不占 busy；
+/// 文件修好后同一收件箱照常起轮。
+#[test]
+fn close_out_is_refused_while_the_policy_file_is_invalid() {
+    let fx = Fixture::new("close-out-policy-invalid");
+    fx.runtime.acquire_turn(&fx.scope, &fx.config).unwrap();
+    let (steer_id, _) = fx.enqueue("req-policy", "STEER-POLICY");
+    fx.runtime.release_turn(&fx.scope);
+    std::fs::create_dir_all(fx.scope.root.join(".lumir")).unwrap();
+    std::fs::write(
+        fx.scope.root.join(".lumir/permissions.json"),
+        r#"{"deyn": []}"#,
+    )
+    .unwrap();
+    let refused = super::acquire_steer_handover(&fx.runtime, &fx.scope, &fx.config);
+    let error = refused.expect_err("非法策略文件必须挡住收口转新一轮");
+    assert_eq!(error.code, "policy_invalid", "{error:?}");
+    assert!(error.message.contains("未知字段 deyn"), "{}", error.message);
+    // 收件箱原样保留、没有占 busy。
+    let still_queued = fx
+        .runtime
+        .with_session(&fx.scope, |session| session.pending_steer().len())
+        .unwrap();
+    assert_eq!(still_queued, 1);
+    // 修好之后同一条消息照常起轮。
+    std::fs::write(
+        fx.scope.root.join(".lumir/permissions.json"),
+        r#"{"deny": []}"#,
+    )
+    .unwrap();
+    let items = match super::acquire_steer_handover(&fx.runtime, &fx.scope, &fx.config) {
+        Ok(Some(items)) => items,
+        other => panic!("修好后必须起轮：{other:?}"),
+    };
+    assert_eq!(items[0].steer_id, steer_id);
+    fx.runtime.release_turn(&fx.scope);
+}
+
 /// `steer_consumed` 的 `withdraw_target` 判别键（评审 F2）：仅「收口转新一轮的批次**第一条**」为真；
 /// 轮首消费 / 抢占消费 / 批次其余条目恒为假（撤回目标仍是本轮那条交互用户消息）。
 #[test]

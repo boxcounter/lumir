@@ -499,11 +499,21 @@ test("显露矩阵：外层强调显露（端点相接 / 内容内 / callout 内
           continue;
         }
         const text = glyphs.filter((g) => !g.ch.startsWith("<widget")).map((g) => g.ch).join("");
+        // 图片例外（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12 采纳 C「原文与图片并显」，评审 r1 P2-1 编排方裁修法一）：
+        // 强调显露时其中的图片**保留**、排在原文之后——图片 widget 不再算「残留渲染」，反而必须在场；引用原文照样必须整段可见
+        //（上面的 text 判据不变）。表格 cell 里的标准图片本就保持源码、不渲染，那里仍不得出现图片 widget。其余内层构造的判据不变。
+        const imageKept = c.inner.node === "Image" && c.block !== "表格cell";
         const leaked = glyphs.find(
-          (g) => g.cls.some((x) => FORBIDDEN_IN_REVEALED.includes(x)) || /cm-lp-(link-mark|image|wikilink)/.test(g.ch),
+          (g) =>
+            g.cls.some((x) => FORBIDDEN_IN_REVEALED.includes(x)) ||
+            /cm-lp-(link-mark|wikilink)/.test(g.ch) ||
+            (!imageKept && /cm-lp-image/.test(g.ch)),
         );
-        if (!text.includes(c.wrappedSrc) || leaked) {
-          problems.push(`${c.label} @${at - lineFrom}: 显露态 ${text}${leaked ? ` 残留渲染 ${leaked.ch}|${leaked.cls.join(",")}` : ""}`);
+        const imageMissing = imageKept && !glyphs.some((g) => /cm-lp-image/.test(g.ch));
+        if (!text.includes(c.wrappedSrc) || leaked || imageMissing) {
+          problems.push(
+            `${c.label} @${at - lineFrom}: 显露态 ${text}${leaked ? ` 残留渲染 ${leaked.ch}|${leaked.cls.join(",")}` : ""}${imageMissing ? " 图片未并显" : ""}`,
+          );
         }
       }
       expect(problems.slice(0, 20), `共 ${problems.length} / ${REVEAL_CASES.length} 个显露用例违反「整段显露」`).toEqual([]);

@@ -168,7 +168,7 @@ Skill 可在当回合按新发现结果执行，但索引不因它重装配；�
 
 ### Requirement: 工具循环
 
-对话运行时 SHALL 支持工具循环：模型返回工具调用时，系统执行对应工具并将结果回送，直至模型不再调用工具或达到循环上限（默认 50，`[harness].loop_max` 可调；出厂值 M367 由 8 上调至 50，上界仍为 64）。达到上限 SHALL 终止循环并在面板给出明确提示。运行时 SHALL 维护会话状态于 Rust core，webview 重载 MUST NOT 丢失会话。工具集 SHALL 为 9 件 vault 操作工具：`vault_read`、`vault_search`、`vault_list`、`vault_patch`、`vault_create`、`vault_move`、`vault_delete`、`skill_load`、`cli_run`；另有不操作 vault 的编排工具 `task`、调度工具 `cron_task_create` / `cron_task_list` / `cron_task_remove`，以及交互主会话的 2 件 Web 阅读工具 `web_search` / `web_fetch`。`task` 属编排工具，是模型按名字委派子代理的入口，其入参与结果契约见 `harness-subagents` capability；子运行的运行上下文 MUST NOT 获得 `task`（派生深度恰好 1 层，实现口径为工具白名单）。3 件调度工具是交互会话注册定时任务的入口，其入参、校验与回执契约见 `cron` capability；它们 SHALL 只在**交互发送路径**注册——无人值守运行（cron 交接的工具白名单只含 9 件 vault 操作工具）与子运行（定义白名单的元素必须是 vault 操作工具）MUST NOT 获得它们。2 件 Web 阅读工具 SHALL 只在 `harness.web_access.enabled=true` 时于交互主会话注册，该键缺省为 `true`，因此默认注册；显式 false 不注册且幻觉调用回送 `tool_unknown`。cron 与子运行 MUST NOT 获得它们，本 change 不扩大既有 9 件白名单或内建 `general`。清单外能力扩张须经 Alex 裁决（ADR 0007；`vault_move` / `vault_delete` 的扩张、`vault_list` 的加入、`task` 与 3 件调度工具的分类均以该 ADR 的修订为口径）。
+对话运行时 SHALL 支持工具循环：模型返回工具调用时，系统执行对应工具并将结果回送，直至模型不再调用工具或达到循环上限（默认 50，`[harness].loop_max` 可调；出厂值 M367 由 8 上调至 50，上界仍为 64）。达到上限 SHALL 终止循环并在面板给出明确提示。运行时 SHALL 维护会话状态于 Rust core，webview 重载 MUST NOT 丢失会话。工具集 SHALL 为 9 件 vault 操作工具：`vault_read`、`vault_search`、`vault_list`、`vault_patch`、`vault_create`、`vault_move`、`vault_delete`、`skill_load`、`cli_run`；另有不操作 vault 的编排工具 `task`、调度工具 `cron_task_create` / `cron_task_list` / `cron_task_remove`、策略工具 `permissions_update`，以及交互主会话的 2 件 Web 阅读工具 `web_search` / `web_fetch`。`task` 属编排工具，是模型按名字委派子代理的入口，其入参与结果契约见 `harness-subagents` capability；子运行的运行上下文 MUST NOT 获得 `task`（派生深度恰好 1 层，实现口径为工具白名单）。3 件调度工具是交互会话注册定时任务的入口，其入参、校验与回执契约见 `cron` capability；它们 SHALL 只在**交互发送路径**注册——无人值守运行（cron 交接的工具白名单只含 9 件 vault 操作工具）与子运行（定义白名单的元素必须是 vault 操作工具）MUST NOT 获得它们。2 件 Web 阅读工具 SHALL 只在 `harness.web_access.enabled=true` 时于交互主会话注册，该键缺省为 `true`，因此默认注册；显式 false 不注册且幻觉调用回送 `tool_unknown`。cron 与子运行 MUST NOT 获得它们，本 change 不扩大既有 9 件白名单或内建 `general`。策略工具 `permissions_update` 是交互会话改写 vault 权限策略文件的唯一 agent 入口，契约见「策略变更工具」；它 SHALL 只在交互发送路径注册，无人值守运行与子运行 MUST NOT 获得它。清单外能力扩张须经 Alex 裁决（ADR 0007；`permissions_update` 的分类以该 ADR 2026-12 的修订为口径；`vault_move` / `vault_delete` 的扩张、`vault_list` 的加入、`task` 与 3 件调度工具的分类均以该 ADR 的修订为口径）。
 
 同一条助手消息里的多个 `task` 调用 SHALL 并行执行，非 `task` 调用 SHALL 维持既有逐个执行口径；
 工具结果 SHALL 按原调用顺序回填（并行只影响执行时刻，不改变结果的排列），父请求的 `tool_calls`
@@ -207,6 +207,11 @@ capability。
 - **THEN** 只有交互发送路径的请求含 `cron_task_create` / `cron_task_list` / `cron_task_remove`；
   另外两条路径 MUST NOT 含它们（定时运行不能给自己排任务，子代理不能排任务）
 
+#### Scenario: 策略工具只在交互路径注册
+
+- **WHEN** 同一份配置下分别取交互发送路径、cron 交接的运行路径与子运行路径的模型工具定义
+- **THEN** 只有交互发送路径的请求含 `permissions_update`；另外两条路径 MUST NOT 含它
+
 #### Scenario: Web 工具只在交互主会话注册
 
 - **WHEN** `harness.web_access.enabled=true` 时分别取交互主会话、cron 交接与子运行的模型工具定义
@@ -226,7 +231,7 @@ deny > 既有硬层 > `web_access.approval`，deny 永远优先；Web 不使用 
 任何 approval 值都 MUST NOT 跳过执行期的 URL、DNS、重定向、内容类型、预算或密钥检查。
 `web_read` 是权限分类，MUST NOT 被实现成第三件工具或第四档权限模式。
 
-判定总序 SHALL 为：deny 规则 > vault 内写重定向 > 危险黑名单 > allow 规则 > 模式默认分层——前四层模式无关，allow 规则 SHALL 在任何档生效（含 `read_only` 档），模式只替换最底层默认分层。deny 命中 SHALL 直接拒绝并回送模型：拒绝对话 MUST NOT 进入批准闸（不产批准卡、不等待用户决定），且回送的错误 SHALL 带上**命中的规则原文**（如「命中 deny 规则 cli(npm run deploy*)」），使「是哪条规则拦的」不必回配置文件核对；规则原文拼入后若超出工具行摘要的展示长度上限，SHALL 退回不带规则原文的既有文案，MUST NOT 呈现被截断的规则名。ask 档 SHALL 以批准闸呈现：执行前挂起循环，面板显示待批准项（写文档显示 diff 预览，CLI 显示完整命令），Alex 采纳后才执行，拒绝（及可选原因）回送模型；未决批准项 MUST NOT 自动超时通过。`cron_task_create` / `cron_task_remove` 的批准卡 SHALL 呈现该次动作的任务要素——`create`：`at`、`days`、`delivery`、`session`、目标 vault、`prompt` 全文，以及「注册当日是否补触发」；`remove`：任务 `id` 与 `at`。会话内批准缓存（「采纳且本会话不再问」）对这两件工具的主体串 SHALL 由 `id` / `at` / `days` 组成，MUST NOT 包含 `prompt`（主体串会进缓存键与诊断，`prompt` 的私密内容只出现在批准卡与会话留存里）。
+判定总序 SHALL 为：deny 规则 > 策略工具 > vault 内写重定向 > 危险黑名单 > allow 规则 > 模式默认分层——前五层模式无关，allow 规则 SHALL 在任何档生效（含 `read_only` 档；策略工具除外，见下），模式只替换最底层默认分层。策略工具 `permissions_update`（契约见「策略变更工具」）SHALL 位于用户 deny 规则之后、与危险黑名单同属 allow 规则与会话内批准缓存都放不过的「绝对层」：任何档都 SHALL 逐个问，allow 规则与「采纳且本会话不再问」MUST NOT 放行它，其批准卡 MUST NOT 提供这两类沉淀动作；用户 deny 规则命中时 SHALL 直接拒绝。deny 命中 SHALL 直接拒绝并回送模型：拒绝对话 MUST NOT 进入批准闸（不产批准卡、不等待用户决定），且回送的错误 SHALL 带上**命中的规则原文**（如「命中 deny 规则 cli(npm run deploy*)」），使「是哪条规则拦的」不必回配置文件核对；规则原文拼入后若超出工具行摘要的展示长度上限，SHALL 退回不带规则原文的既有文案，MUST NOT 呈现被截断的规则名。ask 档 SHALL 以批准闸呈现：执行前挂起循环，面板显示待批准项（写文档显示 diff 预览，CLI 显示完整命令），Alex 采纳后才执行，拒绝（及可选原因）回送模型；未决批准项 MUST NOT 自动超时通过。`cron_task_create` / `cron_task_remove` 的批准卡 SHALL 呈现该次动作的任务要素——`create`：`at`、`days`、`delivery`、`session`、目标 vault、`prompt` 全文，以及「注册当日是否补触发」；`remove`：任务 `id` 与 `at`。会话内批准缓存（「采纳且本会话不再问」）对这两件工具的主体串 SHALL 由 `id` / `at` / `days` 组成，MUST NOT 包含 `prompt`（主体串会进缓存键与诊断，`prompt` 的私密内容只出现在批准卡与会话留存里）。
 
 #### Scenario: 默认档放行矩阵
 
@@ -307,6 +312,12 @@ deny > 既有硬层 > `web_access.approval`，deny 永远优先；Web 不使用 
   保留在默认关闭的「查看详情」中（呈现口径见「Web 访问策略与 origin 例外」条）；若目标命中
   `web_fetch(origin)` deny 或其它硬边界，仍按对应错误拒绝且不产生请求
 
+#### Scenario: 策略工具任何档都问（含 allow 规则）
+
+- **WHEN** 模式为 `full_access`，配置 allow 规则含 `permissions_update`，模型调用 `permissions_update`
+- **THEN** 调用进入批准闸等待用户决定，MUST NOT 自动放行；批准卡不显示「采纳且本会话不再问」与「以后都允许」
+- **AND** 用户在配置里为 `permissions_update` 写了 deny 规则时，调用被直接拒绝、不进批准闸
+
 ### Requirement: 批准闸呈现与决策后收敛
 
 批准闸的 diff 预览中，以 `+` / `-` 起首的增删行底色 MUST 覆盖该行文本的完整宽度，与卡片可视宽度
@@ -324,13 +335,13 @@ deny > 既有硬层 > `web_access.approval`，deny 永远优先；Web 不使用 
 
 批准卡 SHALL 在待决问句下方展示一行**判定依据**，说明这次调用**为什么进闸**（人话一行，随卡片
 出现）。判定依据 SHALL 由后端判定管线产出并随批准请求事件与 `harness_state` 快照两条通道同源到达
-前端，前端 MUST NOT 自行推导层级；依据 SHALL 覆盖产批准卡的两层，并如实区分：**危险黑名单**命中
+前端，前端 MUST NOT 自行推导层级；依据 SHALL 覆盖产批准卡的各层，并如实区分：**危险黑名单**命中
 （shell 包装器类点名包装器命令名并说明其内容不可知；其余危险命令类说明命中安全黑名单）与**模式
 默认分层**（带当时判定的档位名与该档释义），以及 **Web access 策略**（独立
 `DecisionReason::WebAccessPolicy { approval: "ask" }`，明确实际 `harness.web_access.approval=ask`）。
 Web access 依据 MUST NOT 使用 `ModeDefault`，也 MUST NOT 显示 `read_only` / `vault_write` /
 `full_access` 的档释义作为进闸原因；`allow_all` 自动放行不产依据，origin deny 沿用 `DenyRule`
-且不产批准卡。判定依据 MISSING（旧后端 / 旧快照载荷）时该行 SHALL NOT 渲染，MUST NOT 以猜测或
+且不产批准卡。**策略工具**的卡显示独立依据 `DecisionReason::PolicyChange`（人话：修改权限策略在任何权限档位下都需要你确认），MUST NOT 使用 `ModeDefault`，也不显示档释义。判定依据 MISSING（旧后端 / 旧快照载荷）时该行 SHALL NOT 渲染，MUST NOT 以猜测或
 默认文案填充。该行 SHALL 随界面语言重取文案，MUST NOT 残留旧语言串。
 
 批准卡的次级动作 SHALL 由后端随批准请求下发（事件与快照两条通道同源），前端 MUST NOT 按判定依据
@@ -338,7 +349,7 @@ Web access 依据 MUST NOT 使用 `ModeDefault`，也 MUST NOT 显示 `read_only
 「采纳且本会话不再问（记住 `<粒度>`）」；
 可持久化规则的工具（非危险层进闸的 `cli_run`、`vault_patch` / `vault_create` / `vault_move`）另
 SHALL 显示「以后都允许 `<规则原文>`」，规则原文由后端单一真源生成、按钮逐字显示。**危险黑名单
-命中的卡 MUST NOT 显示这两枚次级动作**：该层先于 allow 规则与会话缓存判定，这两枚按钮在那类卡上
+命中的卡与策略工具的卡 MUST NOT 显示这两枚次级动作**：这两层先于 allow 规则与会话缓存判定，这两枚按钮在那类卡上
 是死按钮（点了也不生效），显示即误导。次级动作字段缺省（旧后端 / 旧快照载荷）时两枚按钮 MUST NOT
 渲染。
 
@@ -417,6 +428,11 @@ DeepSeek 抓取」的双路外发与计费说明。provider 尚未解析成功�
 - **WHEN** `harness.web_access.approval` 缺省为 `allow_all`，模型连续调用 Search / Fetch
 - **THEN** 不产生逐次批准卡或 Web 专用持久 allow 动作，调用直接执行；工具行保留 query / URL，
   provider、费用与 `trust:"untrusted"` 保留在默认关闭的「查看详情」中
+
+#### Scenario: 策略变更批准卡的依据与次级动作
+
+- **WHEN** 模型调用 `permissions_update` 进入批准闸
+- **THEN** 批准卡的判定依据行写明「修改权限策略在任何权限档位下都需要你确认」（`policy_change`，不是档位释义）；卡上只有「采纳」「拒绝」两枚按钮，没有「采纳且本会话不再问」与「以后都允许」；事件与快照两条通道的载荷都不带 `remember` / `persist_rule`
 
 ### Requirement: 上下文用量显示与触顶处理
 
@@ -6921,3 +6937,132 @@ transcript 中的错误行 SHALL 在三个主题下带 ui-design-system「错误
 
 - **WHEN** 同一文案的错误连续发生多次
 - **THEN** transcript 中仍只有一条错误行，且该行只有一个「✕」前缀
+
+### Requirement: harness 面板里的方括号文本不构成链接
+
+面板的 Markdown 渲染里，「是不是标准链接 / 标准图片」SHALL 只由 `]` 之后是否紧跟 `(target)` 判定：`Link` / `Image` 节点的 `]` 与 `(` 是两个首尾相接的直接子 `LinkMark`，目标是 `(` 之后的那个 `URL` 子节点。
+该判据 SHALL 与编辑器是同一份实现（`src/preview/links.ts` 的 `inlineTargetOf`），MUST NOT 在面板里另写一套。「有没有 `URL` 子节点」MUST NOT 作为判据：lezer 把方括号文本里的裸 URL 也挂成
+该节点的 `URL` 子节点（`[甲 https://… 乙]`、`[https://…]`、引用点 `[https://…][r]`、`![https://…]`），`[https://a](https://b)` 则有两个 `URL` 子节点、第一个在标签里。
+
+**方括号文本**是不满足上述判据的 `Link` 节点：`[S]` 之后没有 `(target)`——包括引用点（`[S][ref]`、`[S][]`）、与 `]` 不相接的括号（`[S] (x)`）、未闭合的 `(x`、转义的 `\(x)`、空目标 `[S]()`，以及 `[[S]]` 一类 wikilink 形态的内层（面板没有 wikilink 语义，不特殊处理）。
+输入分布：任意内容 S × 上述后缀 × 任意外层强调链 × 所在块（段落、列表项、引用、标题、表格 cell）。lezer 是否把 S 里的裸 URL 挂成该 `Link` 的 `URL` 子节点，不影响本条。
+
+方括号文本 SHALL 按正文渲染：两个方括号与后缀 SHALL 以原文可见，MUST NOT 被隐藏，MUST NOT 渲染成锚（含 `href` 为空的锚）。S SHALL 按它不在方括号里时同样的规则渲染：S 里的裸 URL（`https://…`、`www.…`、邮箱字面量）
+与角括号自动链接 SHALL 按「对话面板」requirement 的既有口径渲染成一个**只含 URL 的锚**（锚的可见文本与 `href` 都是该 URL 原文，不含方括号与 S 的其余文字），S 的其余字符与强调样式不受影响；
+路径候选 SHALL 与正文同口径。本条不新增面板语义：裸 URL 的文本边界、`href` 白名单交后端判定均照旧。
+
+标准链接 `[S](target)`（含 `[S](<target>)`、`[S]( target )`、空标签 `[](target)`、带 title 的写法）的 `href` SHALL 取 `(` 之后的目标；锚的可见文本 SHALL 是 `[` 与 `]` 之间的全部内容，
+其中的 URL、角括号自动链接与强调内的 URL 按文本落地（MUST NOT 从可见文本里丢失，MUST NOT 在锚内再嵌一个锚）；`(target)` 部分 MUST NOT 作为可见文本二次上屏。
+
+**图片同一判据**：`]` 之后紧跟 `(target)` 的 `Image` 是标准图片 `![alt](target)`，面板 SHALL 照旧按转义原文展示它（不加载、不产锚，隐私口径不变）；没有 `(target)` 的 `![S]` 按 CommonMark 不是图片，
+`!` 与方括号 SHALL 是正文，S SHALL 按上面的方括号文本规则渲染（其中的 URL 是只含 URL 的锚）。
+
+渲染 MUST NOT 改写消息原文，MUST NOT 引入 `innerHTML` 一类的非转义注入路径（既有的零 HTML 直插纪律不变）。
+
+#### Scenario: 方括号里的裸 URL 是只含 URL 的锚，方括号可见
+
+- **WHEN** 模型输出的段落、列表项、引用、标题与表格 cell 里各有 `前 [甲 https://example.invalid/bare 乙] 后`，外层可再套粗体、删除线或斜体
+- **THEN** 渲染出的文本是 `前 [甲 https://example.invalid/bare 乙] 后`（方括号与 `甲` / `乙` 是正文），其中只有 URL 是一个锚，锚的文本与 `href` 都是 `https://example.invalid/bare`；与不带方括号的同一行相比，多出的只有两个方括号
+
+#### Scenario: 只有 URL 的方括号与非链接后缀
+
+- **WHEN** 模型输出里有 `[https://example.invalid/x]`、引用点 `[https://example.invalid/x][r]` 与 `[https://example.invalid/x][]`、`[https://example.invalid/x] (note.md)`、未闭合的 `[https://example.invalid/x](note.md`、转义的 `[https://example.invalid/x]\(note.md)`
+- **THEN** 每一处的方括号与后缀都是原文可见的正文，URL 是一个只含 URL 的锚；没有一处渲染成「文本为 URL、`href` 为 URL」且吞掉方括号的整段锚
+
+#### Scenario: 没有 URL 的方括号文本不产生死锚
+
+- **WHEN** 模型输出里有 `[甲]`、引用点 `[甲][ref]`、空目标 `[甲]()` 与 wikilink 形态 `[[笔记]]`、`![[a.png]]`
+- **THEN** 它们按原文显示（含全部方括号与后缀），页面里没有任何由它们产生的锚；`[ref]: https://…` 定义行照旧不上屏
+
+#### Scenario: 标签是 URL 的标准链接取 `(` 之后的目标
+
+- **WHEN** 模型输出里有 `[https://example.invalid/label](https://example.invalid/target)` 与 `[甲 https://example.invalid/label 乙](note.md)`
+- **THEN** 两条都是锚：可见文本分别是 `https://example.invalid/label` 与 `甲 https://example.invalid/label 乙`，`href` 分别是 `https://example.invalid/target` 与 `note.md`；标签里的 URL 不另成嵌套锚
+
+#### Scenario: 无 `(target)` 的 `![…]` 不是图片，标准图片照旧
+
+- **WHEN** 模型输出里有 `前 ![甲 https://example.invalid/x 乙] 后`、`![alt](assets/b.png)` 与 `![https://example.invalid/label](assets/b.png)`
+- **THEN** 第一处的 `!` 与方括号是正文、其中的 URL 是一个只含 URL 的锚；后两处仍按转义原文展示、不产生锚、不加载图片
+
+#### Scenario: 方括号文本里的路径候选与正文同口径
+
+- **WHEN** 文件索引里有 `src/a.md`，模型输出里有 `见 [src/a.md] 后` 与 `见 src/a.md 后`
+- **THEN** 两处的 `src/a.md` 都渲染成路径链接，方括号在前一处是正文；标准链接的显示文本里不链接化（既有口径：锚内部不产可点元素）
+
+### Requirement: vault 权限策略文件
+
+每个 vault SHALL 可以在 `<vault>/.lumir/permissions.json` 声明权限策略。本 requirement 定义的字段只有 `deny`：字符串数组，每项是相对 vault 根、以 `/` 分隔的路径或 glob（`*` 匹配段内任意字符，`**` 跨段；以 `/` 结尾或不含通配且指向目录的条目覆盖整个子树）。文件不存在 SHALL 等同于 `deny` 为空。文件存在但 JSON 解析失败、顶层不是对象、含未知键、`deny` 不是字符串数组、或某条模式以 `/` 开头 / 含 `..` 段 / 为空串时，系统 SHALL fail-closed：该 vault MUST NOT 发起新的 harness 回合，面板 SHALL 给出写明文件路径与第一处错误的错误行；文件修正后的下一次发送 SHALL 恢复。系统 SHALL 在每次判定时读取文件的当前内容，人手修改或经「策略变更工具」写入后的下一次工具调用即生效。`deny` 的匹配 SHALL 作用于 canonicalize 之后的 vault 相对路径且大小写不敏感，符号链接按解析后的目标判定；所有判定点 SHALL 经同一个匹配函数，MUST NOT 各自实现匹配。四件 vault 写类工具（`vault_patch` / `vault_create` / `vault_move` / `vault_delete`）以该文件（含其所在目录 `.lumir`、指向它的符号链接）为目标或目的地时 SHALL 返回 `policy_file_protected`，提示改用「策略变更工具」；读取不受限。
+
+#### Scenario: 缺省无 deny
+
+- **WHEN** vault 内不存在 `.lumir/permissions.json`，模型调用 `vault_read` 读取任一 vault 内文件
+- **THEN** 读取按既有口径执行，不因策略文件缺失产生错误或告警
+
+#### Scenario: 非法策略 fail-closed
+
+- **WHEN** `.lumir/permissions.json` 含未知键 `deyn`，用户发送一条消息
+- **THEN** 该回合不发起，面板错误行写明 `.lumir/permissions.json` 与「未知字段 deyn」；改正文件后再次发送，回合正常发起
+
+#### Scenario: 写工具不能改策略文件
+
+- **WHEN** 模型调用 `vault_patch` 修改 `.lumir/permissions.json`
+- **THEN** 调用返回 `policy_file_protected`，文件不变；`vault_read` 读取该文件照常返回内容
+
+### Requirement: deny 路径对 agent 不可见
+
+命中 `deny` 的路径 SHALL 对 agent 不可见，内容 MUST NOT 进入模型上下文：`vault_read`、`vault_patch`（含批准预览）、`vault_move` 的源与 `vault_delete` 命中时 SHALL 返回与目标不存在相同的错误码与文案（`fs_not_found`）；路径的某个前缀命中 `deny` 时（含穿过 `deny` 文件的 `finance/q3.md/x`、穿过 `deny` 区里符号链接的形态）同样 SHALL 返回同一个 `fs_not_found`，MUST NOT 暴露「不是目录」「路径逃逸」这类与不存在不同的错误；`vault_move` 的源与 `vault_delete` 的目标是目录且其子树里有任一条目命中 `deny` 时 SHALL 返回 `policy_denied_path`（不区分是哪一条；否则移走祖先目录即可把受保护内容搬出路径锚定的模式）；`vault_create` 的目标与 `vault_move` 的目的地命中时 SHALL 返回 `policy_denied_path`，且 MUST NOT 区分目标是否已存在；`vault_list` 与 `vault_search` 的结果 MUST NOT 出现命中路径（目录命中时整棵子树不出现）。会话装配时，vault 根 `AGENTS.md` / `AGENTS.local.md` 命中 SHALL 按不存在处理（装配清单记 `exists:false`）；vault skill 根下命中的 skill MUST NOT 进入索引，`skill_load` MUST NOT 读取命中文件，且其路径解析 SHALL 先 canonicalize 再做 skill 根内判定（符号链接指向根外时拒绝）；`<vault>/.lumir/agents/**` 下命中的子代理定义 MUST NOT 进入清单，执行期重读正文前 SHALL 再判一次。图片语义命名的来源文件命中时 SHALL 返回 `skipped` 且不发出模型请求。当前 TAB 文件命中时，编辑器上下文（路径与视口行范围）SHALL 整段不注入，输入区上方 SHALL 显示「当前文件受权限策略保护，未注入」。用户经摘录手势显式附加的内容不受本 requirement 约束。deny 约束的是 agent 的读取，用户在编辑器与文件树里的操作（打开、保存、重命名、删除、新建）不受影响。vault 之外的 user-wide AGENTS、user-wide skill 与配置目录下的子代理定义不在 `deny` 的作用范围内。
+
+#### Scenario: 读取 deny 文件与不存在同形态
+
+- **WHEN** `deny` 含 `finance/`，模型先后调用 `vault_read("finance/q3.md")`（文件存在）与 `vault_read("finance/none.md")`（文件不存在）
+- **THEN** 两次调用返回相同的错误码 `fs_not_found` 与同一文案模板；回送模型的内容不含 `q3.md` 的任何正文
+
+#### Scenario: 列表与搜索不出现 deny 路径
+
+- **WHEN** `deny` 含 `finance/`，模型调用 `vault_list("")` 与 `vault_search` 搜一个只在 `finance/q3.md` 里出现的词
+- **THEN** 列表里没有 `finance` 目录及其子项；搜索结果为空
+
+#### Scenario: 大小写变体与符号链接
+
+- **WHEN** `deny` 含 `finance/`，模型调用 `vault_read("Finance/Q3.md")`，再调用 `vault_read("link.md")`（`link.md` 是指向 `finance/q3.md` 的符号链接）
+- **THEN** 两次调用都返回 `fs_not_found`
+
+#### Scenario: 当前文件受保护时不注入上下文
+
+- **WHEN** 当前 TAB 打开的是 `finance/q3.md`（命中 `deny`），用户在面板发送一条不带引用卡片的消息
+- **THEN** 发给模型的消息不含该文件的路径与视口行范围；输入区上方显示「当前文件受权限策略保护，未注入」
+
+#### Scenario: vault 内 AGENTS 被 deny 时按不存在处理
+
+- **WHEN** `deny` 含 `AGENTS.local.md`，发起新会话
+- **THEN** 系统上下文不含该文件内容；装配清单的本地层条目 `exists:false`
+
+#### Scenario: 穿过 deny 文件的路径与不存在同形
+
+- **WHEN** `deny` 含 `finance/`，模型分别调用 `vault_read("finance/q3.md/x")`（`q3.md` 是存在的文件）与 `vault_read("finance/none.md/x")`（`none.md` 不存在）
+- **THEN** 两次调用返回相同的错误码 `fs_not_found` 与同一文案模板，MUST NOT 出现「不是目录」之类只有真实文件才会有的错误
+
+#### Scenario: 移走 deny 路径的祖先目录被拒
+
+- **WHEN** `deny` 含 `a/finance/`，模型调用 `vault_move("a", "b")`（`a/finance/s.md` 存在）
+- **THEN** 调用返回 `policy_denied_path`，文件系统不变；随后 `vault_read("b/finance/s.md")` 返回 `fs_not_found`
+- **AND** 子树里没有 deny 条目的目录照常移动；`vault_delete("a")` 同样返回 `policy_denied_path`
+
+### Requirement: 策略变更工具
+
+策略工具 `permissions_update` SHALL 是 agent 改写 vault 权限策略文件的唯一通道。入参 SHALL 含 `add_deny` / `remove_deny`（字符串数组，至少一项非空，模式按「vault 权限策略文件」校验）与必填的 `reason`（模型自述的变更理由，是阅读辅助不是判据）；`remove_deny` 含现行列表里没有的条目时 SHALL 报错，MUST NOT 静默忽略。任何权限模式下，该工具 SHALL 进入人的批准闸，allow 规则、会话内批准缓存 MUST NOT 放行它，用户 deny 规则命中时 SHALL 直接拒绝。批准卡 SHALL 以「修改权限策略」为标题，逐条一行列出变更与其效果（新增 deny 写明当前匹配的文件数，匹配数为 0 时附「当前没有匹配的文件，请确认拼写」；移除 deny 写明移除后将对 agent 可见的文件数），并显示 `reason`；批准卡 MUST NOT 提供「本会话不再问」与「以后都允许」次级动作。采纳后系统 SHALL 以读—改—写加临时文件原子替换写入策略文件；写入前若文件内容已与生成批准卡时不同，SHALL 放弃写入并回送 `policy_changed_concurrently`。拒绝时文件 MUST NOT 改变，理由回送模型。
+
+#### Scenario: 经对话新增 deny
+
+- **WHEN** 用户说「以后不要读 finance 目录」，模型调用 `permissions_update`，`add_deny` 为 `["finance/"]`
+- **THEN** 面板出现「修改权限策略」批准卡，写明「新增 deny：finance/」与当前匹配的文件数，且没有「本会话不再问」「以后都允许」；用户采纳后策略文件的 `deny` 含 `finance/`，下一次 `vault_read("finance/q3.md")` 返回 `fs_not_found`
+
+#### Scenario: 完全访问档仍问人
+
+- **WHEN** 权限模式为 `full_access`，且 allow 规则含 `permissions_update`，模型调用 `permissions_update`
+- **THEN** 调用仍进入人的批准闸，MUST NOT 自动放行
+
+#### Scenario: 并发修改冲突
+
+- **WHEN** 批准卡挂起期间用户手工编辑了策略文件，随后采纳该卡
+- **THEN** 系统不写入，回送 `policy_changed_concurrently`；文件保持用户手工编辑后的内容

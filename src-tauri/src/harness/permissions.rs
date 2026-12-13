@@ -3,6 +3,8 @@
 //!
 //! ```text
 //! 1. deny 规则命中            → Deny（回送模型，不进批准闸）      [既有语义不变]
+//! 1.5 策略工具 permissions_update → Ask（任何档都问；与第 3 层同属「绝对层」：allow 规则与
+//!                                会话缓存都放不过它——change add-vault-permission-policy-dec12）
 //! 2. cli_run ∧ 分类为写 ∧ 写目标解析进 vault 内
 //!                            → Redirect（固定标记 + 建议 vault 工具，design §4）
 //! 3. 危险黑名单命中           → Ask（任何档都问，含 full_access）
@@ -75,6 +77,9 @@ pub enum DecisionReason {
     /// 第 3 层：危险黑名单 · 其余成员。**不点名**：`sudo rm -rf …` 这类调用的命中者是包装器递归
     /// 展开后的内层命令，外层 argv[0] 点名会写出错误主词（change design §2 裁决点 2）。
     DangerousCommand,
+    /// 绝对层 · 策略工具 `permissions_update`（change add-vault-permission-policy-dec12）：改写权限
+    /// 策略是自我提权的唯一入口，任何档位都进人的批准闸（ADR 0011 第 3 节）。批准卡没有次级动作。
+    PolicyChange,
     /// 第 5 层：模式默认分层（`mode` = 判定当时读到的档位；前端据它取档名与档释义）。
     ModeDefault { mode: PermissionMode },
     WebAccessPolicy {
@@ -134,6 +139,15 @@ pub fn decide(
             reason: Some(DecisionReason::DenyRule {
                 rule: rule.to_string(),
             }),
+        };
+    }
+
+    // 绝对层：策略工具（design §5.2「与危险黑名单同层」）。位于用户 deny 规则之后（deny 命中即拒绝），
+    // 位于 allow 规则与会话缓存之前——二者都不能放行它；任何权限档都问人。
+    if tool == super::tools::POLICY_TOOL_NAME {
+        return Verdict {
+            decision: Decision::Ask,
+            reason: Some(DecisionReason::PolicyChange),
         };
     }
 
@@ -4013,6 +4027,64 @@ mod tests {
                 );
             }
         }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 策略工具（change add-vault-permission-policy-dec12 task 4.2）：三档全问；allow 规则、
+    /// 会话缓存都放不过它；用户 deny 规则仍第一（命中即拒绝）；批准卡没有任何次级动作。
+    #[test]
+    fn policy_tool_always_asks_and_nothing_below_the_absolute_layer_can_pass_it() {
+        let root = fixture_root("policy-tool");
+        let args = r#"+finance/"#;
+        for mode in [
+            PermissionMode::ReadOnly,
+            PermissionMode::VaultWrite,
+            PermissionMode::FullAccess,
+        ] {
+            for (allow, cached) in [
+                (vec![], false),
+                (vec!["permissions_update"], false),
+                (vec!["permissions_update(+finance/*)"], false),
+                (vec![], true),
+                (vec!["permissions_update"], true),
+            ] {
+                let verdict = super::decide(
+                    &perms(&allow, &[]),
+                    "permissions_update",
+                    args,
+                    &Judge {
+                        mode,
+                        root: &root,
+                        argv: None,
+                        cached,
+                    },
+                );
+                assert_eq!(
+                    verdict.decision,
+                    Decision::Ask,
+                    "{mode:?} allow={allow:?} cached={cached}"
+                );
+                assert_eq!(verdict.reason, Some(DecisionReason::PolicyChange));
+            }
+        }
+        // 用户 deny 规则仍优先：命中即拒绝，不进批准闸。
+        let denied = super::decide(
+            &perms(&["permissions_update"], &["permissions_update"]),
+            "permissions_update",
+            args,
+            &judge(&root, None),
+        );
+        assert_eq!(denied.decision, Decision::Deny);
+        assert!(matches!(
+            denied.reason,
+            Some(DecisionReason::DenyRule { .. })
+        ));
+        // 没有「本会话不再问」「以后都允许」：两枚次级动作都不派生。
+        assert!(permission_prefix("permissions_update", None, args).is_none());
+        assert_eq!(
+            serde_json::to_value(DecisionReason::PolicyChange).unwrap(),
+            serde_json::json!({"kind": "policy_change"})
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
