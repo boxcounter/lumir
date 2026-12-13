@@ -23,8 +23,7 @@
 //! 模式与目标路径都按 `/` 分段、小写比较（APFS 默认大小写折叠）。`*` 匹配段内任意字符，`**`
 //! 作为独立段匹配零段或多段；`**` 夹在段内按 `*` 处理。命中一个目录即覆盖整个子树；以 `/`
 //! 结尾的模式只匹配目录；`X/**` 等价于 `X/`（连同目录自身一起覆盖——更私密的读法）。
-//! 只支持 `*` 与 `**`，`?`、`[]`、`{}` 按字面字符。不做 Unicode 归一化（已知限制：NFC / NFD
-//! 不同形态的同名路径不会互相命中）。
+//! 只支持 `*` 与 `**`，`?`、`[]`、`{}` 按字面字符。路径与模式比较前统一做 NFC 归一再小写（NFC / NFD 不同形态的同名路径互相命中）。
 //!
 //! 策略文件本身不受 deny 约束（design §4：「读取不受限，agent 可以读它来回答『你能访问哪些
 //! 地方』」），[`Policy::matches`] 对它恒返回 false。
@@ -56,15 +55,89 @@ impl std::fmt::Display for PolicyError {
 struct Pattern {
     /// 非空段（已小写）；`**` 段独立表示。
     segments: Vec<String>,
+    /// 与 `segments` 同形、保留原文大小写（沙箱规则按真实路径写字面段用）。
+    raw_segments: Vec<String>,
     /// 以 `/` 结尾（或 `X/**` 归一而来）：命中的必须是目录。
     dir_only: bool,
 }
 
-/// 已解析的策略（本环只有 `deny`）。
+/// 沙箱级别（change add-cli-run-sandbox-dec12）：本环只有 `permissive`（缺省）与 `off`。
+/// 第 3 环增加 `strict`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxMode {
+    Permissive,
+    Off,
+}
+
+impl SandboxMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Permissive => "permissive",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// 授权访问级别：本环只接受 `read`（`write` 在第 3 环加入）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantAccess {
+    Read,
+}
+
+/// 一条授权（change add-cli-run-sandbox-dec12）：vault 外的绝对路径 + 访问级别。
+/// `path` 保持文件里的原文；比较与匹配用 [`normalize_grant_path`] 的结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub path: String,
+    pub access: GrantAccess,
+}
+
+/// 授权路径的合法性：非空、绝对路径、不含 `..` 段、不含 NUL。返回人话原因（不含路径本身）。
+pub fn validate_grant_path(path: &str) -> Result<(), String> {
+    if path.is_empty() {
+        return Err("path 为空串".to_string());
+    }
+    if path.contains('\0') {
+        return Err("path 含 NUL 字符".to_string());
+    }
+    if !path.starts_with('/') {
+        return Err("path 必须是绝对路径（以 / 开头）".to_string());
+    }
+    if path.split('/').any(|segment| segment == "..") {
+        return Err("path 不能含 .. 段".to_string());
+    }
+    Ok(())
+}
+
+/// 授权路径的词法归一（折叠重复的 `/`、去掉 `.` 段与尾斜杠）：同一路径的不同写法判重 /
+/// 按键移除时用它比较。不碰文件系统。
+pub fn normalize_grant_path(path: &str) -> String {
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
+    format!("/{}", parts.join("/"))
+}
+
+/// 已解析的策略：`deny`（第 1 环）+ `grants` / `sandbox`（第 2 环）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Policy {
     deny: Vec<String>,
     compiled: Vec<Pattern>,
+    grants: Vec<Grant>,
+    /// 文件里显式写了才有值（写回时原样保留；缺省按 `permissive`）。
+    sandbox: Option<SandboxMode>,
+}
+
+/// 编译后的一条 deny 模式的只读视图（沙箱规则生成用；模式语法只在本模块定义）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatternView<'a> {
+    /// 小写的非空段；`**` 段独立表示。
+    pub segments: &'a [String],
+    /// 与 `segments` 同形、保留原文大小写。
+    pub raw_segments: &'a [String],
+    /// 以 `/` 结尾（或 `X/**` 归一而来）：命中的必须是目录。
+    pub dir_only: bool,
 }
 
 /// 一条模式的合法性（与 [`Policy::parse`]、`permissions_update` 入参校验共用）。
@@ -85,10 +158,23 @@ pub fn validate_pattern(pattern: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 模式与路径比较前的统一折叠：**先 NFC 再小写**。macOS 文件名可能是 NFD（HFS+ / 压缩包 / 部分应用），
+/// 模式多半是 NFC；APFS 与 Seatbelt 都不区分规范化形式，匹配这一侧也必须不区分，否则 `**/café*` 对 NFD 的
+/// `cafe\u{301}-x.md` 判「不命中」（评审 review-b-r1-delta1 N-P2-1）：vault 工具放行读取、沙箱的祖先链保护漏掉它。
+fn fold(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfc().collect::<String>().to_lowercase()
+}
+
 fn compile(pattern: &str) -> Option<Pattern> {
-    let lowered = pattern.to_lowercase();
+    let lowered = fold(pattern);
     let mut dir_only = lowered.ends_with('/');
     let mut segments: Vec<String> = lowered
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .map(str::to_string)
+        .collect();
+    let mut raw_segments: Vec<String> = pattern
         .split('/')
         .filter(|segment| !segment.is_empty() && *segment != ".")
         .map(str::to_string)
@@ -96,12 +182,17 @@ fn compile(pattern: &str) -> Option<Pattern> {
     // `X/**` ≡ `X/`：连目录自身一起覆盖（见模块文档）。
     if segments.len() > 1 && segments.last().map(String::as_str) == Some("**") {
         segments.pop();
+        raw_segments.pop();
         dir_only = true;
     }
     if segments.is_empty() {
         return None;
     }
-    Some(Pattern { segments, dir_only })
+    Some(Pattern {
+        segments,
+        raw_segments,
+        dir_only,
+    })
 }
 
 impl Policy {
@@ -119,7 +210,20 @@ impl Policy {
             })?;
             compiled.extend(compile(pattern));
         }
-        Ok(Self { deny, compiled })
+        Ok(Self {
+            deny,
+            compiled,
+            grants: Vec::new(),
+            sandbox: None,
+        })
+    }
+
+    /// 在保留其余字段的前提下换 deny / grants（`permissions_update` 的变更结果）。
+    pub fn with_lists(&self, deny: Vec<String>, grants: Vec<Grant>) -> Result<Self, PolicyError> {
+        let mut next = Self::from_deny(deny)?;
+        next.grants = grants;
+        next.sandbox = self.sandbox;
+        Ok(next)
     }
 
     /// 解析文件文本（第一处错误即返回；字段按字典序检查，结果确定）。
@@ -135,7 +239,7 @@ impl Policy {
         let mut keys: Vec<&String> = object.keys().collect();
         keys.sort();
         for key in keys {
-            if key != "deny" {
+            if !matches!(key.as_str(), "deny" | "grants" | "sandbox") {
                 return Err(PolicyError {
                     message: format!("未知字段 {key}"),
                 });
@@ -157,7 +261,40 @@ impl Policy {
                 deny.push(pattern.to_string());
             }
         }
-        Self::from_deny(deny)
+        let mut grants = Vec::new();
+        if let Some(raw) = object.get("grants") {
+            let Some(items) = raw.as_array() else {
+                return Err(PolicyError {
+                    message: "grants 必须是对象数组".to_string(),
+                });
+            };
+            for (index, item) in items.iter().enumerate() {
+                grants.push(parse_grant(index, item)?);
+            }
+        }
+        let sandbox = match object.get("sandbox") {
+            None => None,
+            Some(serde_json::Value::String(mode)) => match mode.as_str() {
+                "permissive" => Some(SandboxMode::Permissive),
+                "off" => Some(SandboxMode::Off),
+                other => {
+                    return Err(PolicyError {
+                        message: format!(
+                            "sandbox 取值 {other} 非法（本版本只接受 permissive / off）"
+                        ),
+                    })
+                }
+            },
+            Some(_) => {
+                return Err(PolicyError {
+                    message: "sandbox 必须是字符串（permissive / off）".to_string(),
+                })
+            }
+        };
+        let mut policy = Self::from_deny(deny)?;
+        policy.grants = grants;
+        policy.sandbox = sandbox;
+        Ok(policy)
     }
 
     /// 读取并解析 `<root>/.lumir/permissions.json`（每次判定都读最新内容，design §2.2）。
@@ -180,7 +317,7 @@ impl Policy {
         if self.compiled.is_empty() {
             return false;
         }
-        let lowered = rel.to_lowercase();
+        let lowered = fold(rel);
         let path: Vec<&str> = lowered
             .split('/')
             .filter(|segment| !segment.is_empty() && *segment != ".")
@@ -203,13 +340,94 @@ impl Policy {
         })
     }
 
-    /// 序列化为落盘形态（缩进 2 空格 + 末尾换行）。
+    /// 现行授权列表（文件里的原文，顺序保持）。
+    pub fn grants(&self) -> &[Grant] {
+        &self.grants
+    }
+
+    /// 生效的沙箱级别（文件里没写 ⇒ `permissive`）。
+    pub fn sandbox_mode(&self) -> SandboxMode {
+        self.sandbox.unwrap_or(SandboxMode::Permissive)
+    }
+
+    /// 编译后的 deny 模式（沙箱规则生成用）。
+    pub fn patterns(&self) -> impl Iterator<Item = PatternView<'_>> {
+        self.compiled.iter().map(|pattern| PatternView {
+            segments: &pattern.segments,
+            raw_segments: &pattern.raw_segments,
+            dir_only: pattern.dir_only,
+        })
+    }
+
+    /// 序列化为落盘形态（缩进 2 空格 + 末尾换行）。`grants` 为空且 `sandbox` 未显式写过时
+    /// 与第 1 环的形态逐字节相同；写回时不丢任何已有字段（尤其是人手写的 `sandbox: off`）。
     pub fn render(&self) -> String {
-        let value = serde_json::json!({ "deny": self.deny });
+        let mut value = serde_json::json!({ "deny": self.deny });
+        if !self.grants.is_empty() {
+            value["grants"] = serde_json::Value::Array(
+                self.grants
+                    .iter()
+                    .map(|grant| {
+                        serde_json::json!({
+                            "path": grant.path,
+                            "access": match grant.access {
+                                GrantAccess::Read => "read",
+                            },
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        if let Some(mode) = self.sandbox {
+            value["sandbox"] = serde_json::json!(mode.as_str());
+        }
         let mut text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
         text.push('\n');
         text
     }
+}
+
+/// 解析一条授权：只认 `path` 与 `access` 两个键，`access` 本环只接受 `read`。
+fn parse_grant(index: usize, item: &serde_json::Value) -> Result<Grant, PolicyError> {
+    let Some(object) = item.as_object() else {
+        return Err(PolicyError {
+            message: format!("grants[{index}] 不是对象"),
+        });
+    };
+    let mut keys: Vec<&String> = object.keys().collect();
+    keys.sort();
+    for key in keys {
+        if !matches!(key.as_str(), "path" | "access") {
+            return Err(PolicyError {
+                message: format!("grants[{index}] 含未知字段 {key}"),
+            });
+        }
+    }
+    let Some(path) = object.get("path").and_then(|v| v.as_str()) else {
+        return Err(PolicyError {
+            message: format!("grants[{index}].path 必须是字符串"),
+        });
+    };
+    validate_grant_path(path).map_err(|reason| PolicyError {
+        message: format!("grants[{index}]（{path}）非法：{reason}"),
+    })?;
+    let access = match object.get("access").and_then(|v| v.as_str()) {
+        Some("read") => GrantAccess::Read,
+        Some(other) => {
+            return Err(PolicyError {
+                message: format!("grants[{index}].access 取值 {other} 非法（本版本只接受 read）"),
+            })
+        }
+        None => {
+            return Err(PolicyError {
+                message: format!("grants[{index}].access 必须是字符串（read）"),
+            })
+        }
+    };
+    Ok(Grant {
+        path: path.to_string(),
+        access,
+    })
 }
 
 fn segments_match(pattern: &[String], path: &[&str]) -> bool {
@@ -499,6 +717,9 @@ pub fn entry_denied(
 pub struct UpdateRequest {
     pub add_deny: Vec<String>,
     pub remove_deny: Vec<String>,
+    /// 授权增删（change add-cli-run-sandbox-dec12）：每项 `{path, access}`。
+    pub add_grant: Vec<Grant>,
+    pub remove_grant: Vec<Grant>,
     pub reason: String,
 }
 
@@ -535,6 +756,26 @@ impl UpdateRequest {
                 Some(_) => Err(UpdateError::invalid(format!("{key} 必须是字符串数组"))),
             }
         };
+        let grants = |key: &str| -> Result<Vec<Grant>, UpdateError> {
+            match args.get(key) {
+                None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+                Some(serde_json::Value::Array(items)) => items
+                    .iter()
+                    .map(|item| parse_update_grant(key, item))
+                    .collect(),
+                Some(_) => Err(UpdateError::invalid(format!(
+                    "{key} 必须是 {{path, access}} 对象数组"
+                ))),
+            }
+        };
+        // 沙箱级别只能由人手改策略文件（design §2a）：任何形态的 sandbox 入参都拒绝，不出批准卡。
+        if args.get("sandbox").is_some() {
+            return Err(UpdateError {
+                code: "policy_sandbox_not_settable",
+                message: "permissions_update 不能设置 sandbox：沙箱级别只能由用户手动编辑 .lumir/permissions.json 修改"
+                    .to_string(),
+            });
+        }
         let reason = match args.get("reason") {
             Some(serde_json::Value::String(text)) => text.trim().to_string(),
             _ => String::new(),
@@ -542,8 +783,44 @@ impl UpdateRequest {
         Ok(Self {
             add_deny: list("add_deny")?,
             remove_deny: list("remove_deny")?,
+            add_grant: grants("add_grant")?,
+            remove_grant: grants("remove_grant")?,
             reason,
         })
+    }
+}
+
+/// 解析 `add_grant` / `remove_grant` 的一项：只认 `path` 与 `access`，`access` 本版本只接受 `read`。
+fn parse_update_grant(key: &str, item: &serde_json::Value) -> Result<Grant, UpdateError> {
+    let Some(object) = item.as_object() else {
+        return Err(UpdateError::invalid(format!(
+            "{key} 的每一项必须是 {{path, access}} 对象"
+        )));
+    };
+    if let Some(unknown) = object
+        .keys()
+        .find(|k| !matches!(k.as_str(), "path" | "access"))
+    {
+        return Err(UpdateError::invalid(format!(
+            "{key} 的项含未知字段 {unknown}（只有 path 与 access）"
+        )));
+    }
+    let Some(path) = object.get("path").and_then(|v| v.as_str()) else {
+        return Err(UpdateError::invalid(format!("{key} 的项缺少字符串 path")));
+    };
+    validate_grant_path(path)
+        .map_err(|reason| UpdateError::invalid(format!("{key} 的路径 {path} 非法：{reason}")))?;
+    match object.get("access").and_then(|v| v.as_str()) {
+        Some("read") => Ok(Grant {
+            path: path.to_string(),
+            access: GrantAccess::Read,
+        }),
+        Some(other) => Err(UpdateError::invalid(format!(
+            "{key} 的 access {other} 非法（本版本只接受 read）"
+        ))),
+        None => Err(UpdateError::invalid(format!(
+            "{key} 的项缺少 access（read）"
+        ))),
     }
 }
 
@@ -554,6 +831,8 @@ pub struct UpdatePlan {
     pub after: Policy,
     pub add: Vec<String>,
     pub remove: Vec<String>,
+    pub add_grant: Vec<Grant>,
+    pub remove_grant: Vec<Grant>,
 }
 
 /// 校验并计划（不落盘）：至少一项非空、`reason` 必填、模式合法、`remove_deny` 里的条目必须在
@@ -564,9 +843,13 @@ pub fn plan_update(current: &Policy, request: &UpdateRequest) -> Result<UpdatePl
             "缺少 reason：请用一句话说明为什么要改权限策略（用户在批准卡上会看到它）",
         ));
     }
-    if request.add_deny.is_empty() && request.remove_deny.is_empty() {
+    if request.add_deny.is_empty()
+        && request.remove_deny.is_empty()
+        && request.add_grant.is_empty()
+        && request.remove_grant.is_empty()
+    {
         return Err(UpdateError::invalid(
-            "add_deny 与 remove_deny 至少要有一项非空",
+            "add_deny / remove_deny / add_grant / remove_grant 至少要有一项非空",
         ));
     }
     for pattern in request.add_deny.iter().chain(request.remove_deny.iter()) {
@@ -608,12 +891,66 @@ pub fn plan_update(current: &Policy, request: &UpdateRequest) -> Result<UpdatePl
             deny.push(pattern.clone());
         }
     }
-    let after = Policy::from_deny(deny).map_err(|e| UpdateError::invalid(e.message))?;
+    // 授权：按归一路径比较（同一路径的不同写法算同一条）。
+    let key = |grant: &Grant| normalize_grant_path(&grant.path);
+    for grant in &request.remove_grant {
+        if !current.grants.iter().any(|g| key(g) == key(grant)) {
+            return Err(UpdateError::invalid(format!(
+                "remove_grant 里的 {} 不在现行 grants 列表中（现行：{}）",
+                grant.path,
+                if current.grants.is_empty() {
+                    "空".to_string()
+                } else {
+                    current
+                        .grants
+                        .iter()
+                        .map(|g| g.path.as_str())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                }
+            )));
+        }
+    }
+    for (index, grant) in request.add_grant.iter().enumerate() {
+        if request.remove_grant.iter().any(|g| key(g) == key(grant)) {
+            return Err(UpdateError::invalid(format!(
+                "{} 同时出现在 add_grant 与 remove_grant 里",
+                grant.path
+            )));
+        }
+        if current.grants.iter().any(|g| key(g) == key(grant)) {
+            return Err(UpdateError::invalid(format!(
+                "add_grant 里的 {} 已在 grants 列表中",
+                grant.path
+            )));
+        }
+        if request.add_grant[..index]
+            .iter()
+            .any(|g| key(g) == key(grant))
+        {
+            return Err(UpdateError::invalid(format!(
+                "add_grant 里的 {} 重复出现",
+                grant.path
+            )));
+        }
+    }
+    let mut grants: Vec<Grant> = current
+        .grants
+        .iter()
+        .filter(|g| !request.remove_grant.iter().any(|r| key(r) == key(g)))
+        .cloned()
+        .collect();
+    grants.extend(request.add_grant.iter().cloned());
+    let after = current
+        .with_lists(deny, grants)
+        .map_err(|e| UpdateError::invalid(e.message))?;
     Ok(UpdatePlan {
         before: current.clone(),
         after,
         add: request.add_deny.clone(),
         remove: request.remove_deny.clone(),
+        add_grant: request.add_grant.clone(),
+        remove_grant: request.remove_grant.clone(),
     })
 }
 
@@ -893,6 +1230,7 @@ mod tests {
             add_deny: vec!["c/".into()],
             remove_deny: vec!["a/".into()],
             reason: "r".into(),
+            ..Default::default()
         };
         let plan = plan_update(&current, &request).unwrap();
         assert_eq!(plan.after.deny(), ["b/", "c/"]);
@@ -1014,5 +1352,171 @@ mod tests {
         set(&root, r#"{"deyn": []}"#);
         assert!(snapshot(&root).is_err());
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ---- change add-cli-run-sandbox-dec12：sandbox / grants 字段 ----
+
+    #[test]
+    fn sandbox_and_grants_parse_validate_and_round_trip() {
+        let text = r#"{"deny": ["a/"], "grants": [{"path": "/opt/x", "access": "read"}], "sandbox": "off"}"#;
+        let policy = Policy::parse(text).expect("合法");
+        assert_eq!(policy.sandbox_mode(), SandboxMode::Off);
+        assert_eq!(policy.grants().len(), 1);
+        assert_eq!(policy.grants()[0].path, "/opt/x");
+        // 写回不丢字段，且再解析一致。
+        assert_eq!(Policy::parse(&policy.render()).unwrap(), policy);
+        // 缺省 = permissive；没写 sandbox 时写回也不凭空加。
+        let plain = Policy::parse("{}").unwrap();
+        assert_eq!(plain.sandbox_mode(), SandboxMode::Permissive);
+        assert_eq!(plain.render(), "{\n  \"deny\": []\n}\n");
+        // 显式 permissive 也保留。
+        let explicit = Policy::parse(r#"{"sandbox": "permissive"}"#).unwrap();
+        assert!(explicit.render().contains("\"sandbox\": \"permissive\""));
+        // 第 1 环形态逐字节不变（只有 deny 的文件）。
+        assert_eq!(
+            policy_of(&["a/"]).render(),
+            "{\n  \"deny\": [\n    \"a/\"\n  ]\n}\n"
+        );
+    }
+
+    fn policy_of(deny: &[&str]) -> Policy {
+        Policy::from_deny(deny.iter().map(|s| s.to_string()).collect()).unwrap()
+    }
+
+    #[test]
+    fn invalid_sandbox_and_grants_are_fail_closed() {
+        let cases: &[(&str, &str)] = &[
+            (r#"{"sandbox": "strict"}"#, "sandbox 取值 strict 非法"),
+            (r#"{"sandbox": "OFF"}"#, "sandbox 取值 OFF 非法"),
+            (r#"{"sandbox": true}"#, "sandbox 必须是字符串"),
+            (r#"{"grants": "/x"}"#, "grants 必须是对象数组"),
+            (r#"{"grants": ["/x"]}"#, "grants[0] 不是对象"),
+            (r#"{"grants": [{"path": "/x"}]}"#, "access 必须是字符串"),
+            (
+                r#"{"grants": [{"path": "/x", "access": "write"}]}"#,
+                "access 取值 write 非法",
+            ),
+            (
+                r#"{"grants": [{"path": "rel", "access": "read"}]}"#,
+                "绝对路径",
+            ),
+            (
+                r#"{"grants": [{"path": "/a/../b", "access": "read"}]}"#,
+                "..",
+            ),
+            (r#"{"grants": [{"path": "", "access": "read"}]}"#, "为空串"),
+            (
+                r#"{"grants": [{"path": 3, "access": "read"}]}"#,
+                "path 必须是字符串",
+            ),
+            (
+                r#"{"grants": [{"path": "/x", "access": "read", "note": 1}]}"#,
+                "未知字段 note",
+            ),
+            (r#"{"grant": []}"#, "未知字段 grant"),
+        ];
+        for (text, needle) in cases {
+            let err = Policy::parse(text).expect_err(text);
+            assert!(err.message.contains(needle), "{text}: {err}");
+        }
+    }
+
+    #[test]
+    fn grant_paths_normalize_lexically() {
+        assert_eq!(normalize_grant_path("/a//b/./c/"), "/a/b/c");
+        assert_eq!(normalize_grant_path("/"), "/");
+    }
+
+    #[test]
+    fn plan_update_handles_grants_and_keeps_other_fields() {
+        let current = Policy::parse(
+            r#"{"deny": ["a/"], "sandbox": "off", "grants": [{"path": "/old", "access": "read"}]}"#,
+        )
+        .unwrap();
+        let grant = |p: &str| Grant {
+            path: p.to_string(),
+            access: GrantAccess::Read,
+        };
+        let request = UpdateRequest {
+            add_grant: vec![grant("/new")],
+            remove_grant: vec![grant("/old/")],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        let plan = plan_update(&current, &request).unwrap();
+        assert_eq!(plan.after.grants(), [grant("/new")]);
+        assert_eq!(plan.after.deny(), ["a/"]);
+        assert_eq!(
+            plan.after.sandbox_mode(),
+            SandboxMode::Off,
+            "sandbox 原样保留"
+        );
+        // 单独的授权变更满足「至少一项非空」。
+        let only_remove = UpdateRequest {
+            remove_grant: vec![grant("/old")],
+            reason: "r".into(),
+            ..Default::default()
+        };
+        assert!(plan_update(&current, &only_remove).is_ok());
+        // 四个列表都空 ⇒ 拒绝。
+        let empty = UpdateRequest {
+            reason: "r".into(),
+            ..Default::default()
+        };
+        assert!(plan_update(&current, &empty)
+            .unwrap_err()
+            .message
+            .contains("至少"));
+    }
+
+    #[test]
+    fn update_args_reject_any_sandbox_parameter() {
+        for value in [
+            serde_json::json!("off"),
+            serde_json::json!("permissive"),
+            serde_json::json!(null),
+            serde_json::json!(false),
+        ] {
+            let err = UpdateRequest::from_args(
+                &serde_json::json!({"add_deny": ["a/"], "sandbox": value, "reason": "r"}),
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "policy_sandbox_not_settable");
+        }
+    }
+
+    #[test]
+    fn pattern_views_expose_raw_and_lowered_segments() {
+        let policy = policy_of(&["Finance/**", "A/*.Secret"]);
+        let views: Vec<_> = policy.patterns().collect();
+        assert_eq!(views[0].segments, ["finance"]);
+        assert_eq!(views[0].raw_segments, ["Finance"]);
+        assert!(views[0].dir_only);
+        assert_eq!(views[1].segments, ["a", "*.secret"]);
+        assert_eq!(views[1].raw_segments, ["A", "*.Secret"]);
+    }
+
+    /// NFC / NFD 同名路径互相命中（评审 review-b-r1-delta1 N-P2-1）：模式与路径比较前统一 NFC 再小写。
+    #[test]
+    fn nfc_and_nfd_spellings_match_each_other() {
+        let nfc = "caf\u{e9}";
+        let nfd = "cafe\u{301}";
+        assert_ne!(nfc, nfd, "夹具必须真的是两种字节形态");
+        for (pattern, path) in [
+            (format!("**/{nfc}*"), format!("sub/{nfd}-x.md")),
+            (format!("**/{nfd}*"), format!("sub/{nfc}-y.md")),
+            (format!("{nfc}/"), format!("{nfd}/z.md")),
+            (format!("{nfd}/"), format!("{nfc}/z.md")),
+            ("Caf\u{c9}/".to_string(), format!("{nfd}/z.md")),
+        ] {
+            let policy = policy(&[pattern.as_str()]);
+            assert!(policy.matches(&path, false), "{pattern:?} 应命中 {path:?}");
+        }
+        // 区分度：不同的字不会因归一化而误命中。
+        assert!(
+            !policy(&["**/cafe*"]).matches(&format!("sub/{nfd}-x.md"), false),
+            "无重音的 cafe* 不应命中带重音的 café（NFC 之后是不同的字）"
+        );
+        assert!(!policy(&["**/cafx*"]).matches(&format!("sub/{nfd}-x.md"), false));
     }
 }

@@ -222,6 +222,7 @@ pub fn run() {
             harness::harness_steer_cancel,
             harness::harness_skills_list,
             harness::harness_path_denied,
+            harness::harness_sandbox_state,
             // 失败轮次的显式重试（change add-harness-turn-retry-nov23）：只重发失败的那一次
             // provider 往返；守卫与 vision 前置闸在 `Runtime::begin_retry`。
             harness::harness_retry,

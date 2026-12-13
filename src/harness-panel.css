@@ -1262,6 +1262,12 @@
   font-family: var(--font-sans, inherit);
   color: var(--text-3);
 }
+/* 授权批准卡的醒目提示（change add-cli-run-sandbox-dec12 design §5：授权目录是主目录或其上层）：
+   正文色 + 中粗，不新增配色。 */
+.lumir-hp-policy-warn {
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
 /* vault_delete 的后果说明（M414，design §5.1）：路径之下的次级灰一行——「移入系统废纸篓、
    可恢复」是这次批准的真实后果，让人知道批准不等于不可恢复。 */
 .lumir-hp-approval-note {

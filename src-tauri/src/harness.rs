@@ -51,6 +51,8 @@ pub mod llm;
 pub mod permission_cache;
 pub mod permissions;
 pub mod run;
+pub mod sandbox;
+pub mod sandbox_spec;
 pub mod scheduler;
 pub mod session;
 pub mod subagents;
@@ -2887,6 +2889,58 @@ pub fn harness_path_denied(
     Ok(crate::policy::rel_denied(&scope.root, &path))
 }
 
+/// 当前 vault 的沙箱状态（change add-cli-run-sandbox-dec12 design §2a / §3）：面板据此在级别为 `off` 时
+/// 常驻「沙箱已关闭」提示、给被授权 vault 的策略非法告警。判定与 `cli_run` 共用 [`sandbox_spec::prepare`]
+/// （同一个装配函数，前端不自己判）。形状：`{ level: "permissive" | "off" | "invalid" | "unavailable",
+/// warnings: [{ kind: "granted_vault_invalid", vault: <名称>, path, reason }] }`；`invalid` = 当前 vault
+/// 的策略文件非法（发起回合本来就会被拒），`unavailable` = 沙箱建不起来（`cli_run` 会报错）。
+///
+/// **线程语义**：`async fn` + `spawn_blocking`——装配要读策略文件与注册表，带通配 deny 时还会枚举 vault，
+/// 不能占主线程（面板每次发送 / 回合收尾 / 输入框获焦都会重取）。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harness_sandbox_state(
+    vault: tauri::State<'_, crate::commands::VaultState>,
+) -> Result<serde_json::Value, CommandError> {
+    let scope = vault_scope(&vault)?;
+    // 闭包 panic / 运行时 join 失败：按「状态未知」回（面板不显示任何提示，真正的拦截在后端 `cli_run`）。
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || sandbox_state_value(&scope.root))
+            .await
+            .unwrap_or_else(|_| serde_json::json!({ "level": "unavailable", "warnings": [] })),
+    )
+}
+
+fn sandbox_state_value(root: &std::path::Path) -> serde_json::Value {
+    use sandbox_spec::{PrepareError, SandboxWarning};
+    match sandbox_spec::prepare(root) {
+        Ok(plan) => {
+            let level = match plan.spec.level {
+                sandbox::SandboxLevel::Off => "off",
+                sandbox::SandboxLevel::Permissive => "permissive",
+            };
+            let warnings: Vec<serde_json::Value> = plan
+                .warnings
+                .iter()
+                .map(|warning| match warning {
+                    SandboxWarning::GrantedVaultInvalid { vault, reason } => serde_json::json!({
+                        "kind": "granted_vault_invalid",
+                        "vault": vault.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| vault.display().to_string()),
+                        "path": vault.display().to_string(),
+                        "reason": reason,
+                    }),
+                })
+                .collect();
+            serde_json::json!({ "level": level, "warnings": warnings })
+        }
+        Err(PrepareError::PolicyInvalid(_)) => {
+            serde_json::json!({ "level": "invalid", "warnings": [] })
+        }
+        Err(PrepareError::Unavailable(_)) => {
+            serde_json::json!({ "level": "unavailable", "warnings": [] })
+        }
+    }
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn harness_skills_list(
     vault: tauri::State<'_, crate::commands::VaultState>,
@@ -3877,6 +3931,8 @@ pub fn harness_withdraw(
 
 #[cfg(test)]
 mod lazy_restore_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod sandbox_escape_tests;
 #[cfg(test)]
 mod steer_tests;
 #[cfg(test)]
