@@ -3296,7 +3296,7 @@ const COPY_TABLE = {
     en: "{rel} is the permission policy file (or its directory) and write tools cannot change it; propose the change with permissions_update",
   },
   // -------------------------------------------------------------------------
-  // cli_run 沙箱与只读授权（change add-cli-run-sandbox-dec12，D1240–D1249）
+  // cli_run 沙箱与只读授权（change add-cli-run-sandbox-dec12，D1240–D1250）
   // -------------------------------------------------------------------------
   // 批准卡（permissions_update 的授权条目）：逐条一行 + 次级说明行（指向的 vault / 包含的 vault / 过宽提示）。
   D1240: { zh: "新增只读授权：{path}", en: "Add read-only access: {path}" },
@@ -3333,28 +3333,33 @@ const COPY_TABLE = {
     zh: "被授权的 vault「{vault}」的权限策略文件不可用，它整体不可读：{reason}",
     en: "The permission policy file of the granted vault “{vault}” is unusable, so the whole vault is unreadable: {reason}",
   },
-  // -------------------------------------------------------------------------
-  // 审批档位 / 沙箱级别写入口的后端错误码（change replace-permission-modes-with-review-tiers-dec12，D1250–D1254；
-  // 本 change 的后端 worker 取四条错误码与一条装载期诊断，D1255 起留给界面 worker）
-  // -------------------------------------------------------------------------
+  // 批准卡 · 新增 deny 的脚注：deny 只保护路径本身，既有历史副本不在其内（评审 review-b-r1 P2-2）。
   D1250: {
+    zh: "deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，需另行处理",
+    en: "A deny only protects the path itself: copies already in git history, backups or synced folders stay readable and need separate handling",
+  },
+  // -------------------------------------------------------------------------
+  // 审批档位 / 沙箱级别写入口的后端错误码（change replace-permission-modes-with-review-tiers-dec12，D1301–D1305；
+  // 本 change 的后端 worker 取四条错误码与一条装载期诊断，D1255–D1300 留给界面 worker；D1251–D1254 留空）
+  // -------------------------------------------------------------------------
+  D1301: {
     zh: "权限策略文件刚被改动，本次切换没有写入；请再试一次。",
     en: "The permission policy file was just changed, so this switch was not written. Try again.",
   },
-  D1251: {
+  D1302: {
     zh: "写入权限策略文件失败：{reason}",
     en: "Could not write the permission policy file: {reason}",
   },
-  D1252: {
+  D1303: {
     zh: "审批档位「{tier}」无效（可选：review / ask / full）。",
     en: "Approval tier “{tier}” is not valid (choose review / ask / full).",
   },
-  D1253: {
+  D1304: {
     zh: "沙箱级别「{sandbox}」无效（可选：strict / permissive / off）。",
     en: "Sandbox level “{sandbox}” is not valid (choose strict / permissive / off).",
   },
   // 装载期诊断（无 params 通道，模板不带占位）：origin 例外清单里有无法识别的项。
-  D1254: {
+  D1305: {
     zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
     en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
   },
@@ -3609,11 +3614,11 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   policy_invalid: "D1236",
   policy_denied_path: "D1237",
   policy_file_protected: "D1238",
-  policy_changed_concurrently: "D1250",
-  policy_write_failed: "D1251",
-  harness_tier_invalid: "D1252",
-  harness_sandbox_invalid: "D1253",
-  harness_origin_deny_invalid: "D1254",
+  policy_changed_concurrently: "D1301",
+  policy_write_failed: "D1302",
+  harness_tier_invalid: "D1303",
+  harness_sandbox_invalid: "D1304",
+  harness_origin_deny_invalid: "D1305",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",

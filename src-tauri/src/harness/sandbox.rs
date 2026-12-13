@@ -9,9 +9,9 @@
 //! - 直通适配 `Passthrough`：**只存在于 `cfg(test)`**，让与沙箱无关的既有 `cli_run` 单测在
 //!   Linux CI 上照常运行；release / 非测试构建里这个类型根本不存在（见本文件末尾的断言测试）。
 //!
-//! 输入是显式的 [`SandboxSpec`]（deny 读取列表 + 只读策略目录列表）：本环的调用方只传「空 deny +
-//! 当前 vault 的 `.lumir`」，策略文件解析、`grants`、`sandbox` 字段由后续任务接入，
-//! 那时只需要换掉构造 spec 的那一处，规则生成与后端不动。
+//! 输入是显式的 [`SandboxSpec`]（不可读路径与通配 deny、只读策略目录、祖先链保护路径）：由
+//! [`super::sandbox_spec`] 按当前 vault 的策略文件（`deny` / `grants` / `sandbox`）、vault 注册表与 Lumir
+//! 配置目录装配；本模块只负责把它渲染成规则并经 `sandbox-exec` 启动，不读策略。
 //!
 //! 规则写法以探针结论为准（design §4.1，读数在本机 `.local/probes/cli-run-sandbox-dec12/`，不入库）：
 //! - 路径参数一律先 `realpath` 再经 `-D` 传入——Seatbelt 匹配的是解析后的真实路径，参数却按字面匹配，
@@ -83,8 +83,13 @@ pub struct SandboxSpec {
     pub deny_globs: Vec<DenyGlob>,
     /// 额外需要祖先链保护的路径（通配模式在盘上的现有命中项）；它们到 `/` 的各级祖先不能改名 / 删除。
     pub guard_paths: Vec<PathBuf>,
-    /// 命令不可写的目录子树（保护策略文件的 `.lumir/`），仍可读；它到 `/` 的祖先链（含 vault 根）同样不能改名 / 删除。
+    /// 命令不可写的目录子树（当前 vault 的 `.lumir/`、其他已登记 vault 的整个根、Lumir 配置目录），不影响读；它们到 `/` 的祖先链同样不能改名 / 删除。
     pub policy_dirs: Vec<PathBuf>,
+    /// 额外的**写**拒绝（不影响读）：被 `write` 授权覆盖的其他 vault 里，授权范围之外的部分与它自己的 deny 路径
+    /// （授权只放开授权范围，该 vault 的 `.lumir/` 与 deny 仍拒写；评审 review-c-r1-delta1 N-P2-2）。
+    pub deny_write: Vec<DenyRead>,
+    /// 同上，带通配符的 deny 模式。
+    pub deny_write_globs: Vec<DenyGlob>,
     /// 严格级别的可写根：当前 vault 根与 `write` 授权路径（宽松 / 关闭级别忽略）。每个根下的 `.git` 目录（任意深度）只读。
     pub write_roots: Vec<PathBuf>,
     /// 严格级别的**单次**提权写路径（`cli_run` 的 `escalate.write_paths`，已批准）：只放宽写，排在 deny 块之前的
@@ -101,6 +106,8 @@ impl SandboxSpec {
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
             policy_dirs,
+            deny_write: Vec::new(),
+            deny_write_globs: Vec::new(),
             write_roots: Vec::new(),
             escalate_write: Vec::new(),
         }
@@ -114,6 +121,8 @@ impl SandboxSpec {
             deny_globs: Vec::new(),
             guard_paths: Vec::new(),
             policy_dirs: Vec::new(),
+            deny_write: Vec::new(),
+            deny_write_globs: Vec::new(),
             write_roots: Vec::new(),
             escalate_write: Vec::new(),
         }
@@ -509,6 +518,46 @@ pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> 
             "(allow file-write* (subpath (param \"{key}\")))\n"
         ));
     }
+    // 提权放开 `.git` 是为了 `git commit`（写 index / objects / refs / logs / HEAD / COMMIT_EDITMSG），**不是**为了
+    // 写 `hooks/` 与 `config`：用户在终端里运行 git 时它们会在沙箱外执行（`core.hooksPath` / `core.fsmonitor` /
+    // hook 脚本），等于委托沙箱外程序代为执行（评审 review-c-r1 P2-4）。这两处在提权放行**之后**重新拒写。
+    // 覆盖面：各可写根与各提权路径之下任意深度的 `.git`；提权路径自身落在 `.git` 之内时按该 `.git` 目录计。
+    let mut git_scopes: Vec<PathBuf> = Vec::new();
+    for root in spec.write_roots.iter().chain(spec.escalate_write.iter()) {
+        let root = canonicalize_lenient(root)?;
+        if !git_scopes.contains(&root) {
+            git_scopes.push(root);
+        }
+    }
+    if !git_scopes.is_empty() {
+        profile.push_str(
+            "\n; hooks/ and config inside .git stay read-only even when .git is escalated.\n",
+        );
+    }
+    for scope in &git_scopes {
+        let key = pool.key("GIT_SCOPE", scope.clone());
+        profile.push_str(&format!(
+            "(deny file-write* (regex (string-append \"^\" (regex-quote (param \"{key}\")) \"(/.*)?/[.]git/{GIT_PROTECTED}$\")))\n"
+        ));
+    }
+    for path in &spec.escalate_write {
+        let canonical = canonicalize_lenient(path)?;
+        let mut gitdir = PathBuf::new();
+        let mut found = false;
+        for component in canonical.components() {
+            gitdir.push(component.as_os_str());
+            if component.as_os_str().to_string_lossy() == ".git" {
+                found = true;
+                break;
+            }
+        }
+        if found {
+            let key = pool.key("GIT_DIR", gitdir);
+            profile.push_str(&format!(
+                "(deny file-write* (regex (string-append \"^\" (regex-quote (param \"{key}\")) \"/{GIT_PROTECTED}$\")))\n"
+            ));
+        }
+    }
     profile.push_str("\n; ---- generated deny block (appended last) ----\n");
     append_deny_block(&mut profile, &mut pool, spec)?;
     Ok(SeatbeltRules {
@@ -516,6 +565,11 @@ pub fn render_strict(spec: &SandboxSpec) -> Result<SeatbeltRules, SandboxError> 
         params: pool.params,
     })
 }
+
+/// `.git` 里提权也不放开的路径（相对 `.git/`；POSIX ERE 交替，不含 `?:`）：主仓库与子模块 / worktree 的 `hooks/`、
+/// `config`、`config.worktree`。分支名叫 `config` 的 `refs/heads/config` 不在其内（锚在 `.git/` 之后的固定位置）。
+#[cfg(any(target_os = "macos", test))]
+const GIT_PROTECTED: &str = "(hooks(/.*)?|config|config[.]worktree|modules/.+/(hooks(/.*)?|config|config[.]worktree)|worktrees/[^/]+/(hooks(/.*)?|config[.]worktree))";
 
 /// 两个级别共用的收尾 deny 块（**必须追加在全部 allow 之后**）：不可读路径、策略目录只读、祖先链不可改名 / 删除、
 /// 委托执行通道。
@@ -561,6 +615,15 @@ fn append_deny_block(
         profile.push_str(&format!("(deny file-write* (subpath (param \"{key}\")))\n"));
         add_chain(dir)?;
     }
+    // 2b. 额外的写拒绝（被写授权覆盖的其他 vault：授权范围之外的部分与它的 deny 路径）。
+    for entry in &spec.deny_write {
+        let filter = subpath_filter(pool, "DENY_WRITE", entry)?;
+        profile.push_str(&format!("(deny file-write* {filter})\n"));
+    }
+    for glob in &spec.deny_write_globs {
+        let filter = glob_filter(pool, glob)?;
+        profile.push_str(&format!("(deny file-write* {filter})\n"));
+    }
     // 3. 不可读路径本身（含子树里的每一项）与祖先链不可改名 / 删除（探针 2026-12-12：改名的源端由
     //    `file-write-unlink` 管，目的端由 `file-write-create` 管；拦住源端即可）。
     for filter in &unlink_filters {
@@ -571,6 +634,11 @@ fn append_deny_block(
         profile.push_str(&format!(
             "(deny file-write-unlink (literal (param \"{key}\")))\n"
         ));
+        // clonefile(2) 只检查**源目录本身**：克隆一个 deny 路径的祖先（vault 根、其父目录……）会把整棵子树
+        // 带到规则覆盖不到的新路径下（评审 review-b-r1 P1-1，实测 python ctypes 一行即可）。按路径收窄：
+        // 只拒绝以祖先链上的目录为源的克隆（实测 literal 过滤有效，subpath 对「源」无效），
+        // 其余目录 / 文件的 cp -c 照常。
+        profile.push_str(&format!("(deny file-clone (literal (param \"{key}\")))\n"));
     }
     // 4. 委托执行通道（探针 P5）。`osascript` 走 Apple Events；`open -a` 走 LaunchServices
     //    （不受 appleevent-send 约束），两个 mach 服务一并拦掉，`open` 在启动任何应用之前就失败。

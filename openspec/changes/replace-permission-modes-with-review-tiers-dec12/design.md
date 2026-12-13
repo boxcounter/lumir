@@ -56,6 +56,8 @@
   - 本地破坏：`rm`、`git reset --hard`、`git clean`、`git branch -D`、`git stash drop` / `clear`、`dd`、`mkfs*`、`diskutil erase*`、`shutdown` / `reboot` / `halt` / `poweroff`、`sudo`、`chmod -R`、`chown -R`、`launchctl`、`crontab`。
   - 远端写：`git push`；`curl` 带 `-d` / `--data*` / `-F` / `--form` / `-T` / `--upload-file`，或 `-X` 为 `POST` / `PUT` / `PATCH` / `DELETE`；`wget` 带 `--post-*` / `--method`；`scp`；目的地含 `:` 的 `rsync`；`sftp`；`ssh`；`gh` 除 `view` / `list` / `status` / `search` / `diff` 外的子命令；`kubectl` 的 `apply` / `delete` / `patch` / `edit` / `scale`；`terraform apply` / `destroy`。
   - 发布：`npm publish`、`cargo publish`、`twine upload`。
+- 匹配前先剥执行前缀（`env` / 行首 `VAR=` / `nohup` / `timeout` / `nice` / `time` / `command` / `exec` / `stdbuf` / `caffeinate` / `arch` / `xcrun` / `script` / `sudo`），被包装命令与原命令都参与匹配。下列形态静态上不可判，**整条按 `review`**：形态看不懂的前缀；`xargs`（任何形态，参数来自 stdin）；内联代码解释器（`python -c`、`node -e` 等）与从 stdin 读代码的解释器（`… | python3`、`| sh`、`| bash`）；段首是 shell 保留字 / 修饰词（`then` / `do` / `!` / `noglob` / `builtin` …）；`git` 带全局 `-c` / `--config-env` 或环境里有 `GIT_CONFIG_*` 等注入变量。
+- **已知限制**：必审清单是名单，无法穷举。「先写脚本再运行」（`./push.sh`、`make deploy`、`python3 x.py`）与其他间接执行形态不会被识别；这类调用不命中任何规则，在沙箱内直接执行，既不送审也不问人；审查模型看不到它们（输入里也没有工具历史，无法知道脚本是刚写下的），按文件名前缀写的 `forbid` 也可以被改名绕过。因此远端写操作在这类形态下没有拦截，这与 ADR 0011「命令规则不可能列全」的代价一致；隐私边界不受影响（沙箱照常生效）。同类的还有尚未入册的单行执行形态（如 `awk 'BEGIN{system(…)}'`、`expect -c`、`| tclsh`、`vim -c '!…'`、`swift -e`）。
 - 用户自己的远端工具（如数据仓库 CLI 的写子命令）经对话由 `permissions_update` 的 `add_command` / `remove_command` 追加到 vault 规则。
 
 ## 5. 审查模型

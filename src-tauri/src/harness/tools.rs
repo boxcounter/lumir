@@ -171,7 +171,7 @@ pub fn policy_definitions() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "type": "function",
         "name": POLICY_TOOL_NAME,
-        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删授权：access 为 read 时让你的 cli_run 命令能读 vault 之外的某个绝对路径，为 write 时还能写它（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 与 .lumir 只读仍然生效）。set_tier 切换审批档位（review 审查代批 / ask 逐个问我 / full 完全放开，切到 full 时批准卡会附警示）；set_sandbox 切换沙箱级别（strict / permissive；off 只能由用户在界面上直接操作，本工具拒绝）。add_command / remove_command 增删命令规则：pattern 是命令前缀（星号前是空格时，无参数形态同样命中，如 git push *），decision 为 forbid（直接拒绝）/ review（按越界动作处理）/ allow（免掉默认必审清单里的条目）。只在用户明确提出要调整可见范围、授权访问、档位或命令规则时调用，并在 reason 里说明理由。",
+        "description": "修改当前 vault 的权限策略文件（.lumir/permissions.json）：add_deny 新增、remove_deny 移除「对你不可见的路径」（相对 vault 根的路径或 glob，* 段内通配、** 跨段，以 / 结尾只匹配目录）。命中 deny 的路径你读不到、列不出、搜不到（deny 只保护该路径本身：已进 git 历史、备份或同步盘的副本仍可读，用户要藏的文件如果已入 git，请提醒用户另行处理）。这是你改策略的唯一途径（用 vault_patch 等写工具改该文件会被拒绝）；每次调用都会弹出批准卡让用户逐条确认，用户可以拒绝。add_grant / remove_grant 增删授权：access 为 read 时让你的 cli_run 命令能读 vault 之外的某个绝对路径，为 write 时还能写它（其他已登记的 vault 默认互相不可见，授权后可读，但该 vault 自己的 deny 与 .lumir 只读仍然生效）。set_tier 切换审批档位（review 审查代批 / ask 逐个问我 / full 完全放开，切到 full 时批准卡会附警示）；set_sandbox 切换沙箱级别（strict / permissive；off 只能由用户在界面上直接操作，本工具拒绝）。add_command / remove_command 增删命令规则：pattern 是命令前缀（星号前是空格时，无参数形态同样命中，如 git push *），decision 为 forbid（直接拒绝）/ review（按越界动作处理）/ allow（免掉默认必审清单里的条目）。只在用户明确提出要调整可见范围、授权访问、档位或命令规则时调用，并在 reason 里说明理由。",
         "parameters": {
             "type": "object",
             "properties": {
@@ -604,7 +604,7 @@ pub fn permission_subject(name: &str, args: &serde_json::Value) -> String {
     }
 }
 
-/// `days` 数组 → 规范化串（非字符串元素丢弃；规范化交给 `permission_cache::normalize_subject`）。
+/// `days` 数组 → 规范化串（非字符串元素丢弃；空白由调用方的主体串归一）。
 fn join_days(items: &[serde_json::Value]) -> String {
     items
         .iter()
@@ -1983,6 +1983,32 @@ fn merge_paths(resolved: Option<&str>, inherited: Option<&str>) -> Option<String
     Some(segments.join(":"))
 }
 
+/// 提权路径与 vault 注册表的关系检查（见 [`super::sandbox_spec::escalation_conflict`]）。读不到注册表 ⇒ fail-closed 拒绝；
+/// 当前 vault 的策略读不出时按「没有写授权」处理（更严）。
+fn escalation_vs_registry(canonical: &Path, root: &Path) -> Option<String> {
+    let registry = match super::sandbox_spec::registered_roots() {
+        Ok(registry) => registry,
+        Err(_) => return Some("读不到 vault 注册表，无法确认这条路径不属于其他 vault".to_string()),
+    };
+    let current = std::fs::canonicalize(root).ok()?;
+    let grants: Vec<std::path::PathBuf> = crate::policy::Policy::load(root)
+        .map(|policy| {
+            policy
+                .grants()
+                .iter()
+                .filter(|g| g.access == crate::policy::GrantAccess::Write)
+                .filter_map(|g| {
+                    super::sandbox::canonicalize_lenient(Path::new(
+                        &crate::policy::normalize_grant_path(&g.path),
+                    ))
+                    .ok()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    super::sandbox_spec::escalation_conflict(canonical, &current, &registry, &grants)
+}
+
 /// `cli_run` 的 `escalate` 申请（已通过 [`cli_escalation`] 校验）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escalation {
@@ -2061,6 +2087,11 @@ pub fn cli_escalation(
                 "escalate.write_paths 不能涉及 vault 的 deny 路径（{text}）：提权只放宽写，不解除 deny"
             )));
         }
+        if let Some(reason) = escalation_vs_registry(&canonical, root) {
+            return Err(invalid(format!(
+                "escalate.write_paths 的路径 {text} 不能提权：{reason}"
+            )));
+        }
         paths.push(canonical);
     }
     Ok(Some(Escalation {
@@ -2130,8 +2161,18 @@ pub(crate) fn cli_run_sandboxed(
     };
     let mut escalated_spec: Option<super::sandbox::SandboxSpec> = None;
     let mut escalate_note: Option<&'static str> = None;
+    // 判定时读到的沙箱级别（`permissions::stamp_judged_sandbox` 盖章）：判定读到非 strict 时 escalate 是被忽略、
+    // 免审放行的；此时即便执行时策略已变成 strict，提权也不得生效——否则它没经过审查 / 批准（P3-5）。
+    let judged_non_strict = args
+        .get(super::permissions::JUDGED_SANDBOX_FIELD)
+        .and_then(|v| v.as_str())
+        .is_some_and(|level| level != "strict");
     if let Some(escalation) = &escalation {
-        if spec.level == super::sandbox::SandboxLevel::Strict {
+        if judged_non_strict {
+            escalate_note = Some(
+                "判定时沙箱级别不是 strict，这次 escalate 没有经过审查 / 批准，已忽略；请重新发起",
+            );
+        } else if spec.level == super::sandbox::SandboxLevel::Strict {
             // 其他已登记 vault（未授权者）与被授权 vault 的 deny 在 spec 里：提权路径落进去即拒绝。
             for path in &escalation.write_paths {
                 let hit = spec.deny_read.iter().any(|entry| {
@@ -5495,6 +5536,28 @@ mod tests {
         );
         assert!(out.succeeded(), "{out:?}");
         assert!(vault_read(&serde_json::json!({"path": "finance/q3.md"}), &ctx).succeeded());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// NFD 文件名与 NFC 模式（评审 review-b-r1-delta1 N-P2-1）：vault 工具读它回 fs_not_found、列表里没有它。
+    #[test]
+    fn deny_pattern_in_nfc_hides_a_nfd_named_file_from_vault_tools() {
+        let (root, policy) = policy_vault("deny-nfd", &["**/caf\u{e9}*"]);
+        let nfd_name = "cafe\u{301}-x.md";
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub").join(nfd_name), "NFD-SECRET-BODY\n").unwrap();
+        let ctx = ctx(&root, &policy, &[]);
+        for path in [format!("sub/{nfd_name}"), "sub/caf\u{e9}-x.md".to_string()] {
+            let out = vault_read(&serde_json::json!({"path": path}), &ctx);
+            assert_eq!(code_of(&out), "fs_not_found", "{path:?}: {out:?}");
+            assert!(!out.value.to_string().contains("NFD-SECRET-BODY"));
+        }
+        let listed = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+        assert!(listed.succeeded(), "{listed:?}");
+        assert!(
+            !listed.value.to_string().contains("x.md"),
+            "NFD 文件不该出现在列表里：{listed:?}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 

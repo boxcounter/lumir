@@ -64,7 +64,32 @@ pub fn set_test_registry(roots: Vec<PathBuf>) {
     TEST_REGISTRY.with(|cell| *cell.borrow_mut() = Some(roots));
 }
 
-/// 读策略 + 注册表并装配（`cli_run` 与 `harness_sandbox_state` 共用）。
+/// Lumir 的配置目录（`config::config_dir`，按 XDG / HOME 解析；注册表、其他 vault 的会话留存、provider key 都在里面）。
+/// 取不到（HOME 与 XDG 都没有）= `None`，没有可保护的东西。单测里不碰真实配置目录：默认 `None`，可用
+/// [`set_test_config_dir`] 注入。
+pub fn sandbox_config_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        TEST_CONFIG_DIR.with(|cell| cell.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        crate::config::config_dir().ok()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 测试注入：本线程内 [`sandbox_config_dir`] 返回给定目录。
+#[cfg(test)]
+pub fn set_test_config_dir(dir: Option<PathBuf>) {
+    TEST_CONFIG_DIR.with(|cell| *cell.borrow_mut() = dir);
+}
+
+/// 读策略 + 注册表 + 配置目录并装配（`cli_run` 与 `harness_sandbox_state` 共用）。
 pub fn prepare(vault_root: &Path) -> Result<SandboxPlan, PrepareError> {
     let policy = Policy::load(vault_root).map_err(PrepareError::PolicyInvalid)?;
     // 级别 off 时不读注册表：命令本来就不进沙箱。
@@ -75,17 +100,89 @@ pub fn prepare(vault_root: &Path) -> Result<SandboxPlan, PrepareError> {
         });
     }
     let registry = registered_roots().map_err(PrepareError::Unavailable)?;
-    build(vault_root, &policy, &registry).map_err(PrepareError::Unavailable)
+    build_with_config_dir(
+        vault_root,
+        &policy,
+        &registry,
+        sandbox_config_dir().as_deref(),
+    )
+    .map_err(PrepareError::Unavailable)
+}
+
+/// 提权路径与已登记 vault 的关系检查（评审 review-c-r1 P1-1）：返回 `Some(原因)` ⇒ 拒绝这条提权路径。
+///
+/// - 路径是任一已登记 vault 的根（含当前 vault：它本来就可写，不需要提权）；
+/// - 路径**包含**任一已登记 vault（含当前 vault）：一条授权会同时放开其他 vault 的文件与它们的 `.lumir`；
+/// - 路径位于**未被写授权覆盖**的其他 vault 之内（沙箱本来就拒写其他 vault 的整个根，提权不得解除）。
+///
+/// 路径含 `.lumir` 段与当前 vault 的 deny 由调用方先查。`path` / `current` / `registry` / `write_grants`
+/// 都要求已规范化（`registry` 里不存在的路径自行跳过）。
+pub fn escalation_conflict(
+    path: &Path,
+    current: &Path,
+    registry: &[PathBuf],
+    write_grants: &[PathBuf],
+) -> Option<String> {
+    let mut roots: Vec<PathBuf> = vec![current.to_path_buf()];
+    for root in registry {
+        if let Ok(real) = std::fs::canonicalize(root) {
+            if !roots.contains(&real) {
+                roots.push(real);
+            }
+        }
+    }
+    for root in &roots {
+        let is_current = root == current;
+        // 不点名其他 vault（vault 之间默认互相不可见，回送给模型的原因也不泄露它们的名字）。
+        if path == root.as_path() {
+            return Some(if is_current {
+                "它是当前 vault 的根，本来就可写，不需要提权；请只列 vault 之外确需写入的路径"
+                    .to_string()
+            } else {
+                "它是另一个已登记 vault 的根：其他 vault 对命令整体不可写，提权不能解除".to_string()
+            });
+        }
+        if root.starts_with(path) {
+            return Some(if is_current {
+                "它包含当前 vault：请列出更窄的路径（提权不能一次放开整个包含 vault 的目录）"
+                    .to_string()
+            } else {
+                "它包含另一个已登记的 vault：一条提权不能放开其他 vault（含它们的 .lumir 策略目录）；请列出更窄的路径".to_string()
+            });
+        }
+        if !is_current
+            && path.starts_with(root)
+            && !write_grants.iter().any(|grant| path.starts_with(grant))
+        {
+            return Some(
+                "它位于另一个已登记的 vault 之内，而该 vault 没有写授权：其他 vault 对命令整体不可写，提权不能解除"
+                    .to_string(),
+            );
+        }
+    }
+    None
 }
 
 /// 盘上枚举通配模式现有命中项的条目数上限：超出按失败处理（fail-closed）。
 const WALK_LIMIT: usize = 300_000;
 
-/// 装配（纯函数，除读盘外无副作用）。`registry` 是已登记 vault 的根（可含当前 vault 与不存在的路径）。
+/// 装配（不含配置目录保护；单测与只关心 vault 规则的调用方用）。
 pub fn build(
     current_root: &Path,
     policy: &Policy,
     registry: &[PathBuf],
+) -> Result<SandboxPlan, SandboxError> {
+    build_with_config_dir(current_root, policy, registry, None)
+}
+
+/// 装配（纯函数，除读盘外无副作用）。`registry` 是已登记 vault 的根（可含当前 vault 与不存在的路径）；
+/// `config_dir` 是 Lumir 配置目录（整体拒绝读写并带祖先链保护：注册表、其他 vault 的会话留存、provider
+/// key 都在里面，改注册表能解除 vault 隔离，读会话留存能读到其他 vault 的内容——评审 review-b-r1 P1-2）。
+pub fn build_with_config_dir(
+    current_root: &Path,
+    policy: &Policy,
+    registry: &[PathBuf],
+    config_dir: Option<&Path>,
 ) -> Result<SandboxPlan, SandboxError> {
     if policy.sandbox_mode() == SandboxMode::Off {
         return Ok(SandboxPlan {
@@ -118,13 +215,38 @@ pub fn build(
     }
 
     // 1. 当前 vault。
-    add_vault_denies(&mut spec, &current, policy, &[])?;
+    add_vault_denies(&mut spec, &current, policy, &[], false)?;
     spec.policy_dirs.push(current.join(POLICY_DIR_REL));
+
+    // 1b. Lumir 配置目录：读写都拒（读 deny 同时带「不可改名 / 删除 / 克隆」的祖先链保护）。
+    if let Some(config_dir) = config_dir {
+        let config = canonicalize_lenient(config_dir)?;
+        // 当前 vault 恰在配置目录里（只有合成环境才会）：挖掉它，否则连 cwd 都读不了。
+        let except = if current.starts_with(&config) {
+            vec![current.clone()]
+        } else {
+            Vec::new()
+        };
+        spec.deny_read.push(DenyRead {
+            path: config.clone(),
+            except,
+        });
+        if !spec.policy_dirs.contains(&config) {
+            spec.policy_dirs.push(config);
+        }
+    }
 
     // 2. 授权路径（规范化；vault 外的路径在宽松级别本来就可读，只有它与其他 vault 的关系有意义）。
     let grants: Vec<PathBuf> = policy
         .grants()
         .iter()
+        .map(|grant| canonicalize_lenient(Path::new(&normalize_grant_path(&grant.path))))
+        .collect::<Result<_, _>>()?;
+    // 其中 `write` 授权（写授权同时包含读）：对其他已登记 vault 的「整个根拒写」给它让路。
+    let write_grants: Vec<PathBuf> = policy
+        .grants()
+        .iter()
+        .filter(|grant| grant.access == GrantAccess::Write)
         .map(|grant| canonicalize_lenient(Path::new(&normalize_grant_path(&grant.path))))
         .collect::<Result<_, _>>()?;
 
@@ -139,6 +261,34 @@ pub fn build(
         }
     }
     for vault in &others {
+        // 「互不可见」= 不可读也不可写（lead 代裁，评审 review-b-r1-delta1 N-P3-2）：沙箱级别非 off 时，其他已登记
+        // vault 的**整个根**拒绝写入（只读授权者同样不可写，write 授权在第 3 环）——否则 A 的命令能往 B 里植入
+        // 文件 / 改它的策略（不变量 2，评审 review-b-r1 P1-3）。当前 vault 嵌在该 vault 里面时没法整体拒写
+        // （cwd 在里面），退而求其次只拒写它的策略目录。
+        // 写授权让路（评审 review-c-r1-delta1 N-P2-2）：授权覆盖整个 vault ⇒ 只拒写它的 `.lumir/`；授权只覆盖 vault 里的
+        // 子树 ⇒ 拒写 `.lumir/` 加「整个根扣掉授权子树」；授权范围内的普通文件可写。该 vault 自己的 deny 路径在下面按
+        // 「写授权 vault」同样拒写（见 `add_vault_denies` 的 `write_too`）。
+        let write_covered = write_grants.iter().any(|grant| vault.starts_with(grant));
+        let write_inside: Vec<PathBuf> = write_grants
+            .iter()
+            .filter(|grant| grant.starts_with(vault) && *grant != vault)
+            .cloned()
+            .collect();
+        let write_granted = write_covered || !write_inside.is_empty();
+        let write_denied = if current.starts_with(vault) || write_granted {
+            vault.join(POLICY_DIR_REL)
+        } else {
+            vault.clone()
+        };
+        if !spec.policy_dirs.contains(&write_denied) {
+            spec.policy_dirs.push(write_denied);
+        }
+        if !write_covered && !write_inside.is_empty() && !current.starts_with(vault) {
+            spec.deny_write.push(DenyRead {
+                path: vault.clone(),
+                except: write_inside,
+            });
+        }
         let covered = grants.iter().any(|grant| vault.starts_with(grant));
         let inside: Vec<PathBuf> = grants
             .iter()
@@ -162,14 +312,25 @@ pub fn build(
                             except: hole,
                         });
                     }
-                    add_vault_denies(&mut spec, vault, &other_policy, &current_inside)?;
-                    spec.policy_dirs.push(vault.join(POLICY_DIR_REL));
+                    add_vault_denies(
+                        &mut spec,
+                        vault,
+                        &other_policy,
+                        &current_inside,
+                        write_granted,
+                    )?;
                     continue;
                 }
-                Err(error) => warnings.push(SandboxWarning::GrantedVaultInvalid {
-                    vault: vault.clone(),
-                    reason: error.message,
-                }),
+                Err(error) => {
+                    // 被授权 vault 的策略非法：对被授权方 fail-closed，读写都不放（写授权也不让路）。
+                    if write_granted && !current.starts_with(vault) {
+                        spec.policy_dirs.push(vault.clone());
+                    }
+                    warnings.push(SandboxWarning::GrantedVaultInvalid {
+                        vault: vault.clone(),
+                        reason: error.message,
+                    })
+                }
             }
         }
         spec.deny_read.push(DenyRead {
@@ -187,6 +348,7 @@ fn add_vault_denies(
     root: &Path,
     policy: &Policy,
     extra_except: &[PathBuf],
+    write_too: bool,
 ) -> Result<(), SandboxError> {
     let mut except = vec![root.join(POLICY_REL)];
     except.extend(extra_except.iter().cloned());
@@ -194,20 +356,28 @@ fn add_vault_denies(
     for pattern in policy.patterns() {
         if pattern.segments.iter().any(|segment| segment.contains('*')) {
             has_wildcard = true;
-            spec.deny_globs.push(DenyGlob {
+            let glob = DenyGlob {
                 root: root.to_path_buf(),
                 segments: pattern.segments.to_vec(),
                 except: except.clone(),
-            });
+            };
+            if write_too {
+                spec.deny_write_globs.push(glob.clone());
+            }
+            spec.deny_globs.push(glob);
         } else {
             let mut path = root.to_path_buf();
             for segment in pattern.raw_segments {
                 path.push(segment);
             }
-            spec.deny_read.push(DenyRead {
+            let entry = DenyRead {
                 path,
                 except: except.clone(),
-            });
+            };
+            if write_too {
+                spec.deny_write.push(entry.clone());
+            }
+            spec.deny_read.push(entry);
         }
     }
     if has_wildcard {
@@ -439,7 +609,12 @@ mod tests {
         let plan = built(&a, &[a.clone(), b.clone(), c.clone()]);
         let denied: Vec<PathBuf> = plan.spec.deny_read.iter().map(|d| d.path.clone()).collect();
         assert_eq!(denied, vec![b.join("people"), c.clone()]);
-        assert!(plan.spec.policy_dirs.iter().any(|d| *d == b.join(".lumir")));
+        // 其他已登记 vault（含只读授权者）的整个根都拒绝写入。
+        assert!(plan.spec.policy_dirs.contains(&b) && plan.spec.policy_dirs.contains(&c));
+        assert!(
+            !plan.spec.policy_dirs.contains(&a),
+            "当前 vault 自己不整体拒写"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -538,6 +713,32 @@ mod tests {
             assert!(err.reason.contains("无法枚举"), "{err:?}");
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn prepare_wires_the_lumir_config_dir_and_registry_into_the_spec() {
+        let base = tmp("prepare-wiring");
+        let a = vault(&base, "a", "{}");
+        let b = vault(&base, "b", "{}");
+        let config = base.join("cfg/lumir");
+        std::fs::create_dir_all(&config).unwrap();
+        set_test_registry(vec![a.clone(), b.clone()]);
+        set_test_config_dir(Some(config.clone()));
+        let plan = prepare(&a).unwrap();
+        let real_config = std::fs::canonicalize(&config).unwrap();
+        // 走生产接线（prepare → sandbox_config_dir → build）：配置目录读写都拒绝、其他 vault 的根拒读拒写。
+        assert!(
+            plan.spec.deny_read.iter().any(|d| d.path == real_config),
+            "{plan:?}"
+        );
+        assert!(plan.spec.policy_dirs.contains(&real_config), "{plan:?}");
+        assert!(plan.spec.deny_read.iter().any(|d| d.path == b), "{plan:?}");
+        assert!(plan.spec.policy_dirs.contains(&b), "{plan:?}");
+        // 配置目录没注入（取不到）时规格里没有它：证明上面的断言确实来自 prepare 的接线。
+        set_test_config_dir(None);
+        let plain = prepare(&a).unwrap();
+        assert!(!plain.spec.deny_read.iter().any(|d| d.path == real_config));
         std::fs::remove_dir_all(&base).ok();
     }
 }

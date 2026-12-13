@@ -15,6 +15,9 @@
 //! 全部退役（沙箱已经兜住读写边界）。命令分类（[`classify_cli`]）只剩一个用途：识别「写 vault 内目标」以便
 //! 重定向到 vault 工具；必审命令的匹配在 [`super::command_rules`]。
 //!
+//! 下半部分（`classify_cli` 及其辅助）是 cli_run **命令分类**：只服务 vault 内写重定向与解包的保守性，不是放行 / 问人的
+//! 依据；其中「危险」「写」「只读」只描述命令形态（旧模式时代的「任何档都问 / full_access 免闸」措辞已退役）。
+//!
 //! Web 工具（`web_search` / `web_fetch`）不进这套流程，按 `web_access.approval` 与 `web_access.origin_deny`
 //! 判定（[`decide_web`]）。
 //!
@@ -113,6 +116,10 @@ pub struct Verdict {
     pub decision: Decision,
     /// 判定依据：`None` = 自动放行 / 交审查的层。不变式：`decision == Decision::Ask` 时恒为 `Some`。
     pub reason: Option<DecisionReason>,
+    /// 判定时读到的沙箱级别（只有 `cli_run` 的判定带它）：执行层据此只让**判定时已按越界处理**的 `escalate` 生效——
+    /// 判定读到 permissive（忽略 escalate、免审放行）而执行时策略已被改成 strict，提权不得因此绕过审查
+    /// （评审 review-c-r1 P3-5：两次读盘之间的窗口）。
+    pub judged_sandbox: Option<SandboxMode>,
 }
 
 impl Verdict {
@@ -120,6 +127,7 @@ impl Verdict {
         Self {
             decision,
             reason: None,
+            judged_sandbox: None,
         }
     }
 
@@ -127,6 +135,7 @@ impl Verdict {
         Self {
             decision: Decision::Ask,
             reason: Some(reason),
+            judged_sandbox: None,
         }
     }
 }
@@ -186,6 +195,31 @@ impl<'a> Judge<'a> {
 
 /// 判定一次工具调用（design §1 的六层）。`subject` 是主体串（cli 为拼接 argv，vault 工具为路径参数）。
 pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
+    let mut verdict = decide_layers(tool, subject, judge);
+    if tool == "cli_run" {
+        verdict.judged_sandbox = Some(judge.sandbox);
+    }
+    verdict
+}
+
+/// 机器字段：harness 在判定后写进 `cli_run` 参数、供执行层核对的「判定时沙箱级别」（模型自带的同名键一律被覆盖）。
+pub const JUDGED_SANDBOX_FIELD: &str = "lumir_judged_sandbox";
+
+/// 判定之后、执行之前对 `cli_run` 参数盖章（单一出口）：先抹掉模型自带的同名键，再写入本次判定读到的级别。
+pub fn stamp_judged_sandbox(args: &mut serde_json::Value, verdict: &Verdict) {
+    let Some(object) = args.as_object_mut() else {
+        return;
+    };
+    object.remove(JUDGED_SANDBOX_FIELD);
+    if let Some(sandbox) = verdict.judged_sandbox {
+        object.insert(
+            JUDGED_SANDBOX_FIELD.to_string(),
+            serde_json::json!(sandbox.as_str()),
+        );
+    }
+}
+
+fn decide_layers(tool: &str, subject: &str, judge: &Judge) -> Verdict {
     let _ = subject; // 主体串只服务 web origin deny（[`decide_web`]）；vault 工具的 deny 在执行处按路径策略拦。
     let is_cli = tool == "cli_run";
     let verdict = if is_cli {
@@ -202,6 +236,7 @@ pub fn decide(tool: &str, subject: &str, judge: &Judge) -> Verdict {
         return Verdict {
             decision: Decision::Deny,
             reason: Some(DecisionReason::CommandForbidden { rule: rule.clone() }),
+            judged_sandbox: None,
         };
     }
 
@@ -311,6 +346,7 @@ pub fn decide_web(
             reason: Some(DecisionReason::DenyRule {
                 rule: rule.to_string(),
             }),
+            judged_sandbox: None,
         };
     }
     match approval {
@@ -345,8 +381,8 @@ const READ_ONLY_COMMANDS: [&str; 28] = [
     "xxd", "od", "hexdump", "base64",
 ];
 
-/// 白名单成员的写文件形态（change readonly-allowlist-tightening-oct23 design §2.2）：命中即写，
-/// 走模式默认分层（`full_access` 免闸，与 `cp` / `tee` 同档，D1）。
+/// 白名单成员的写文件形态（change readonly-allowlist-tightening-oct23 design §2.2）：命中即归「写」
+/// （与 `cp` / `tee` 同类：写目标在 vault 内时被重定向；是否越界由沙箱与必审规则管，不由分类管）。
 ///
 /// 判据是**参数形态**，不是命令名的常见用途——`base64` 在表内不等于 `base64 -o` 可放行。
 /// 逐成员依据（本机实测 / man）见 design §3 处置表：`base64 -o`、`xxd` 的第二位置参数、
@@ -520,8 +556,8 @@ const WRITE_COMMANDS: [&str; 24] = [
 const INTERPRETERS: [&str; 5] = ["python", "python3", "node", "ruby", "perl"];
 
 /// shell 包装器类（design §3.3，tower 已裁决归危险）：包装器的全部用途是组合任意命令，
-/// 内部对分类表完全不可见（`bash -c "rm -rf …"` 的命令名是 `bash`）。归写会让 full_access
-/// 档免闸——那是唯一绕开黑名单的口径洞，故归危险（任何档都问）。
+/// 内部对分类表完全不可见（`bash -c "rm -rf …"` 的命令名是 `bash`）。归写会让它的（不可静态解析的）写目标
+/// 被 vault 内写重定向误判，故归「危险」＝既不按只读、也不按写处理。必审匹配走 [`super::command_rules`] 的分段口径。
 pub(super) const DANGEROUS_WRAPPERS: [&str; 13] = [
     "sh",
     "bash",
@@ -538,11 +574,11 @@ pub(super) const DANGEROUS_WRAPPERS: [&str; 13] = [
     "exec",
 ];
 
-/// 危险黑名单的整命令成员（design §3.3）：删除类 `rm`（任何形态——Alex 点名的那类）、
+/// 「危险」类的整命令成员（design §3.3；分类用途见模块头——不是放行 / 问人的依据）：删除类 `rm`（任何形态——Alex 点名的那类）、
 /// 关机 / 重启类、裸写类 `dd`。
 const DANGEROUS_COMMANDS: [&str; 6] = ["rm", "shutdown", "reboot", "halt", "poweroff", "dd"];
 
-/// 危险黑名单的磁盘类（design §3.3）：`fdisk` / `parted` 整命令，`mkfs` 系按前缀判。
+/// 「危险」类的磁盘成员（design §3.3）：`fdisk` / `parted` 整命令，`mkfs` 系按前缀判。
 const DANGEROUS_DISK: [&str; 2] = ["fdisk", "parted"];
 
 /// shell 元字符（design §3.2）：argv 直传下它们是**字面参数**（无害），仍保守按写处理——
@@ -597,8 +633,8 @@ pub(super) fn unpackable_script<'a>(name: &str, args: &'a [String]) -> Option<&'
 }
 
 /// 解包判定（design §2.4）：只有「整条脚本都是只读子命令」才降到 [`CliClass::ReadOnly`]；
-/// 其余一律 [`CliClass::Dangerous`]——**MUST NOT** 降为写，否则 `full_access` 会静默放行
-/// 包装脚本（Q4 裁决）。
+/// 其余一律 [`CliClass::Dangerous`]——**MUST NOT** 降为写，否则脚本里不可静态解析的写目标会被 vault 内写
+/// 重定向误判为可重定向目标（Q4 裁决）。
 fn classify_unpacked_script(script: &str, depth: u32) -> CliClass {
     if depth >= UNPACK_MAX_DEPTH || script.len() > UNPACK_MAX_SCRIPT_BYTES {
         return CliClass::Dangerous;
@@ -758,9 +794,10 @@ pub(super) fn split_linear_script(script: &str) -> Option<Vec<Vec<String>>> {
 
 /// argv → 三态分类（design §3）。输入是 argv 数组（command + args），比主体串拼接信息全。
 ///
-/// 判序：危险（黑名单整表，含包装器）→ 间接调用包装器递归（sudo / xargs / find -exec 系，
+/// 本分类只服务两件事：vault 内写重定向（只对「写」成立）与解包的保守性；**不再**是放行 / 问人的依据
+/// （六层判定流程见模块头）。判序：危险（成员表，含包装器）→ 间接调用包装器递归（sudo / xargs / find -exec 系，
 /// 取被包装命令再分类，取不出归危险）→ 保守降级（解释器 / 元字符 / 已知写动词）→ 只读白名单
-/// → 未知归写。危险先判是因为黑名单与白名单的交集按黑名单处理（更保守侧赢，design §3.3）。
+/// → 未知归写。危险先判是因为危险表与白名单的交集按危险处理（更保守侧赢，design §3.3）。
 pub fn classify_cli(argv: &[String]) -> CliClass {
     classify_cli_at(argv, 0)
 }
@@ -780,18 +817,18 @@ fn classify_cli_at(argv: &[String], depth: u32) -> CliClass {
     let args = &argv[1..];
 
     // 受限解包（design §2.4）：形态命中即走解包判定，结论只有只读 / 危险两种。
-    // 放在危险黑名单之前——包装器本身在黑名单里，先判黑名单就永远解不开；非解包形态
-    // （`bash script.sh` / 多重 flag / 裸包装器）落到下面的黑名单分支，行为与改动前一致。
+    // 放在危险成员表之前——包装器本身在表里，先判表就永远解不开；非解包形态
+    // （`bash script.sh` / 多重 flag / 裸包装器）落到下面的危险分支。
     if let Some(script) = unpackable_script(&name, args) {
         return classify_unpacked_script(script, depth);
     }
     if is_dangerous(&name, args) {
         return CliClass::Dangerous;
     }
-    // 间接调用包装器（sudo / xargs / find -exec 系）：按命令名字面匹配会让 `sudo rm` 在
-    // full_access 档免闸绕过黑名单（backlog 2026-10-10 Alex 裁决「堵」）——先递归取被包装
-    // 命令再进分类管线；取不出确定形态保守归危险（任何档都问）。放在解释器 / 元字符检查
-    // 之前：`sudo bash -c "a;b"` 的外层参数带元字符，先判元字符会落「写」被 full_access 放行。
+    // 间接调用包装器（sudo / xargs / find -exec 系）：按命令名字面匹配会让 `sudo rm` 躲过危险判定
+    // （backlog 2026-10-10 Alex 裁决「堵」）——先递归取被包装命令再进分类管线；取不出确定形态
+    // 保守归危险。放在解释器 / 元字符检查之前：`sudo bash -c "a;b"` 的外层参数带元字符，
+    // 先判元字符会落「写」。
     if let Some(class) = classify_wrapped(&name, args, depth) {
         return class;
     }
@@ -850,7 +887,7 @@ pub(super) fn command_basename(command: &str) -> String {
         .unwrap_or_default()
 }
 
-/// 危险黑名单命中的类别（M459）：`is_dangerous` 与判定依据共用这一次判定——同一语义不许两处
+/// 「危险」成员表命中的类别（M459）：`is_dangerous` 与判定依据共用这一次判定——同一语义不许两处
 /// 各判一半（REVIEW.md 「同一语义两处真源」条）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DangerousKind {
@@ -860,7 +897,7 @@ enum DangerousKind {
     Command,
 }
 
-/// 危险黑名单命中（design §3.3），命中时带出类别。
+/// 「危险」成员表命中（design §3.3），命中时带出类别。
 fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
     if DANGEROUS_WRAPPERS.contains(&name) {
         return Some(DangerousKind::Wrapper);
@@ -875,8 +912,7 @@ fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
     if DANGEROUS_DISK.contains(&name) {
         return Some(DangerousKind::Command);
     }
-    // diskutil 只在破坏形态（erase* / *Partition*）入黑名单；其余形态（list / info）落
-    // 「未知 ⇒ 写」，仍要过闸。
+    // diskutil 只在破坏形态（erase* / *Partition*）归「危险」；其余形态（list / info）落「未知 ⇒ 写」。
     if name == "diskutil" {
         return args
             .iter()
@@ -894,8 +930,7 @@ fn dangerous_kind(name: &str, args: &[String]) -> Option<DangerousKind> {
         };
     }
     // 白名单成员的执行形态（change readonly-allowlist-tightening-oct23 design §2.1 / §2.3）：
-    // 归危险而不是写——「任意命令执行」与 shell 包装器同级，任何档都逐个问。放在危险层
-    // （而不是第 7 步）是必须的：危险层先于 allow 规则与会话缓存，full_access 也放不过。
+    // 归危险而不是写——「任意命令执行」与 shell 包装器同级（不按写处理、不触发 vault 内写重定向）。
     if name == "rg" && rg_exec_form(args) {
         return Some(DangerousKind::Command);
     }
@@ -923,8 +958,8 @@ pub(super) const XARGS_VALUE_FLAGS: [&str; 11] = [
 ];
 
 /// 包装器名单内的命令：把被包装命令取出来递归分类。返回 None = 不是包装器（走正常路径）；
-/// Some(class) = 整条调用的分类（被包装命令的分类，取不出时保守归危险——「任何档都问」的
-/// 唯一表达，full_access 也放不过）。递归只在名单内展开，不做通用 shell 语义解析。
+/// Some(class) = 整条调用的分类（被包装命令的分类，取不出时保守归危险）。递归只在名单内展开，
+/// 不做通用 shell 语义解析。
 fn classify_wrapped(name: &str, args: &[String], depth: u32) -> Option<CliClass> {
     match name {
         "sudo" => Some(match extract_wrapped_command(args, &SUDO_VALUE_FLAGS) {
@@ -947,8 +982,8 @@ fn classify_wrapped(name: &str, args: &[String], depth: u32) -> Option<CliClass>
 ///
 /// 收紧口径（M413 r1 P2-1）：取值 flag 表是**乐观名单**——拿不准的「带值形态」若照常跳过，
 /// 值会被误当命令名（`sudo --user root rm` 的 `root`、`xargs --max-args 1 rm` 的 `1`），
-/// 落「未知 ⇒ 写」被 full_access 放行（取错比取不出更糟）。故两类一律视为**取不出**（返回
-/// None → 保守归危险，宁多问）：未识别的 `--xxx` 长选项（表内全是短 flag，长选项带不带值
+/// 落「未知 ⇒ 写」（取错比取不出更糟）。故两类一律视为**取不出**（返回
+/// None → 保守归危险）：未识别的 `--xxx` 长选项（表内全是短 flag，长选项带不带值
 /// 静态不可分）、`KEY=value` 环境赋值形态（sudo 支持、xargs 不支持，包装器间语义不同）。
 pub(super) fn extract_wrapped_command(
     args: &[String],
@@ -1036,7 +1071,7 @@ fn classify_find_exec(args: &[String], depth: u32) -> Option<CliClass> {
     }
     // exec 子句之外的写形态折进 overall：`-delete` 直接删文件，`-fprint` 系把输出写进文件。
     // master 上这些形态仅经「-exec 存在 ⇒ 写」兜底；递归后若只看护 exec 子句，它们会被吞
-    // （`find . -exec ls {} \; -delete` 曾因此归 ReadOnly，在 read_only 档静默放行——M413 r1
+    // （`find . -exec ls {} \; -delete` 曾因此归 ReadOnly 而被当成只读——M413 r1
     // P1-1 回归，修复即本段）。写原语表与普通路径共用 [`find_write_primitive`]：`-fprint0` /
     // `-fls` 在两条路径上必须同判（REVIEW.md 「同一语义两处真源」条）。
     if args.iter().any(|arg| arg == "-delete") || find_write_primitive(args) {
@@ -1524,7 +1559,7 @@ fn git_subcommand_index(args: &[String]) -> Option<usize> {
 
 /// 危险判定用的有效子命令：跳过全局 flag **及其分写取值**（`-C <path>` / `--git-dir <path>` …）。
 /// 与分类侧的全局 flag 白名单目的不同——这里要认出「`-C` 指向的仓库里跑的是 `clean`」，
-/// 不能因为子命令前面有表外全局 flag 就让 `git -C /tmp/x clean -fd` 在 `full_access` 档免闸。
+/// 不能因为子命令前面有表外全局 flag 就让 `git -C /tmp/x clean -fd` 躲过必审清单 / 危险判定。
 fn git_effective_subcommand(args: &[String]) -> Option<String> {
     git_effective_subcommand_at(args).map(|(_, sub)| sub)
 }
@@ -1987,7 +2022,7 @@ fn rule_matches(rule: &str, tool: &str, subject: &str) -> bool {
 /// 形态）——与去掉该尾随空格后的串**逐字相等**。等值容差只到「完全相等」为止，词边界
 /// 不放宽：`git pushx` 既不以 `"git push "` 开头、也不等于 `"git push"`。
 ///
-/// 单一实现：规则匹配与会话内批准缓存的前缀键共用它（REVIEW.md「同一语义两处真源」条）。
+/// 单一实现：web origin deny 与 vault 命令规则的前缀匹配共用它（REVIEW.md「同一语义两处真源」条）。
 pub(crate) fn word_prefix_matches(prefix: &str, subject: &str) -> bool {
     subject.starts_with(prefix) || (prefix.ends_with(' ') && subject == prefix.trim_end())
 }
@@ -2223,10 +2258,10 @@ mod tests {
             let argv: Vec<String> = items.iter().map(|s| s.to_string()).collect();
             assert_eq!(classify_cli(&argv), CliClass::Dangerous, "{argv:?}");
         }
-        // `git reset`（非 --hard）/ `git clean` 的区分：前者不是黑名单成员。
+        // `git reset`（非 --hard）/ `git clean` 的区分：前者不是「危险」成员。
         let soft_reset = argv(&["git", "reset", "--soft", "HEAD~1"]);
         assert_eq!(classify_cli(&soft_reset), CliClass::Write);
-        // diskutil 的非破坏形态落「未知 ⇒ 写」（仍过闸，不在黑名单）。
+        // diskutil 的非破坏形态落「未知 ⇒ 写」（不在「危险」成员表）。
         let diskutil_list = argv(&["diskutil", "list"]);
         assert_eq!(classify_cli(&diskutil_list), CliClass::Write);
     }
@@ -2577,8 +2612,8 @@ mod tests {
         }
     }
 
-    /// 危险黑名单的子命令识别必须穿透全局 flag：`git -C /tmp/x clean -fd` 在 `full_access`
-    /// 档也不能免闸（否则「危险任何档都问」被一个全局 flag 绕开）。
+    /// 「危险」成员的子命令识别必须穿透全局 flag：`git -C /tmp/x clean -fd` 不能因为一个全局 flag 就
+    /// 从「危险」降成「写」。
     #[test]
     fn git_dangerous_hits_survive_global_flags() {
         for items in [
@@ -3092,12 +3127,12 @@ mod tests {
 
     // -----------------------------------------------------------------------
     // 间接调用包装器递归（backlog 2026-10-10 Alex 裁决「堵」：sudo / xargs / find -exec
-    // 在 full_access 档不得绕过危险黑名单）
+    // 不得让被包装的危险命令降级为「写」）
     // -----------------------------------------------------------------------
 
     #[test]
     fn wrapper_recursion_classifies_wrapped_command() {
-        // 被包装命令是黑名单成员 ⇒ 整条 Dangerous（full_access 也问）。
+        // 被包装命令是「危险」成员 ⇒ 整条 Dangerous。
         for items in [
             vec!["sudo", "rm", "-rf", "/tmp/x"],
             vec!["sudo", "-u", "root", "rm", "-rf", "/tmp/x"],
@@ -3117,7 +3152,7 @@ mod tests {
             let argv: Vec<String> = items.iter().map(|s| s.to_string()).collect();
             assert_eq!(classify_cli(&argv), CliClass::Dangerous, "{argv:?}");
         }
-        // 被包装命令是写动词 ⇒ 整条 Write（模式默认分层，full_access 放行——黑名单只管黑名单）。
+        // 被包装命令是写动词 ⇒ 整条 Write（「危险」表只管表内成员）。
         for items in [
             vec!["sudo", "make"],
             vec!["xargs", "npm", "install"],
@@ -3163,7 +3198,7 @@ mod tests {
             CliClass::Write
         );
         // r1 P1-1 回归反例：exec 子句之外的写形态不得被递归吞掉——
-        // `find . -exec ls {} \; -delete` 必须仍归写（read_only 档逐个问，不静默放行）；
+        // `find . -exec ls {} \; -delete` 必须仍归写（不能被当成只读）；
         // `-fprint` / `-fprintf` 同族（输出写文件）一并折进。
         assert_eq!(
             classify_cli(&argv(&["find", ".", "-exec", "ls", "{}", "\\;", "-delete"])),
@@ -3249,7 +3284,7 @@ mod tests {
             kind("git", &["reset", "--hard"]),
             Some(DangerousKind::Command)
         );
-        // 非黑名单形态：破坏性形态之外的 diskutil / git 与普通命令都不入表。
+        // 非「危险」形态：破坏性形态之外的 diskutil / git 与普通命令都不入表。
         assert_eq!(kind("diskutil", &["list"]), None);
         assert_eq!(kind("git", &["reset", "--soft"]), None);
         assert_eq!(kind("git", &["status"]), None);
@@ -3567,7 +3602,6 @@ mod tests {
                             &["-lc", "ls -la 2>/dev/null; echo ---; ls docs | tail -5"],
                         ),
                     ),
-                    ("cli_run", cli("sudo", &["ls", "-la"])),
                 ] {
                     let v = call(&root, tier, sandbox, &[], tool, args.clone());
                     assert_eq!(v.decision, Decision::Allow, "{at} {tool} {args}");
@@ -3598,7 +3632,49 @@ mod tests {
                 "cli_run",
                 cli("sudo", &["rm", "-rf", "/tmp/x"]),
                 BoundaryCause::Rule,
-                Some("rm"),
+                Some("sudo"),
+            ),
+            (
+                "cli_run",
+                cli("sudo", &["ls", "-la"]),
+                BoundaryCause::Rule,
+                Some("sudo"),
+            ),
+            (
+                "cli_run",
+                cli("env", &["FOO=1", "git", "push"]),
+                BoundaryCause::Rule,
+                Some("git push"),
+            ),
+            (
+                "cli_run",
+                cli("python3", &["-c", "import os"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "printf push | xargs git"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("git", &["-c", "alias.p=push", "p"]),
+                BoundaryCause::Rule,
+                Some("git -c（配置注入）"),
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "echo x | python3"]),
+                BoundaryCause::Unsegmentable,
+                None,
+            ),
+            (
+                "cli_run",
+                cli("bash", &["-lc", "if true; then git push; fi"]),
+                BoundaryCause::Unsegmentable,
+                None,
             ),
             (
                 "cli_run",
@@ -3891,5 +3967,38 @@ mod tests {
         for (reason, expected) in cases {
             assert_eq!(serde_json::to_value(&reason).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn judged_sandbox_is_stamped_over_whatever_the_model_sent() {
+        let root = fixture_root("stamp");
+        let mut args = cli("cp", &["a", "b"]);
+        // 模型自带「strict」的同名键：必须被判定读到的级别覆盖。
+        args[JUDGED_SANDBOX_FIELD] = serde_json::json!("strict");
+        let verdict = call(
+            &root,
+            Tier::Full,
+            SandboxMode::Permissive,
+            &[],
+            "cli_run",
+            args.clone(),
+        );
+        assert_eq!(verdict.judged_sandbox, Some(SandboxMode::Permissive));
+        stamp_judged_sandbox(&mut args, &verdict);
+        assert_eq!(args[JUDGED_SANDBOX_FIELD], "permissive");
+        // 非 cli_run 的判定不带级别，盖章只抹掉模型自带的键。
+        let verdict = call(
+            &root,
+            Tier::Full,
+            SandboxMode::Strict,
+            &[],
+            "vault_read",
+            serde_json::json!({"path": "a.md"}),
+        );
+        assert_eq!(verdict.judged_sandbox, None);
+        let mut other = serde_json::json!({"path": "a.md", JUDGED_SANDBOX_FIELD: "strict"});
+        stamp_judged_sandbox(&mut other, &verdict);
+        assert!(other.get(JUDGED_SANDBOX_FIELD).is_none());
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -75,6 +75,11 @@ pub struct PanelMessage {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<PanelReview>,
+    /// 这一行是**用户亲手发出**的消息（发送路径入队时置位；恢复时按 `USER_ORIGIN_FIELD` 来源标记重建）：审查模型的输入只认
+    /// 它（评审 review-c-r1 P2-2）。压缩摘要、后台通知、恢复期重建出的摘要 user 行都不带它。仅后端内部使用，不上线。
+    #[serde(skip)]
+    #[ts(skip)]
+    pub user_authored: bool,
     /// 消息入会话的时刻（UNIX 秒）；面板据它显示时间读数（0 = 无读数，前端不显示、不伪造）。
     // 打戳点是 `Session::push_panel` 的每个构造处，取时用 `super::jsonl::unix_secs_now`——
     // 与留存记录的 `ts` 同一取时点（两处各自取时会漂）。**恢复重建的消息**（M460）的戳不是
@@ -785,7 +790,8 @@ pub struct SessionSummary {
 }
 
 /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：`code` 进诊断事件与回执
-///（`approval_required`），`message` 是人话说明。
+///（现行：审查熔断 `harness_review_breaker`；旧的无人值守 `approval_required` 已退役——无人可批的调用按拒绝回送、运行继续），
+/// `message` 是人话说明。
 #[derive(Debug, Clone)]
 pub struct StopReason {
     pub code: &'static str,
@@ -1019,8 +1025,8 @@ pub struct Session {
     /// 本轮被请求停止（M348）：`harness_abort` 置位、工具循环在检查点收口；
     /// `acquire_turn` 开新一轮时清零。中断语义是「不再继续」，不回滚已产出内容。
     abort_requested: bool,
-    /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：无人值守运行遇到需批准的
-    /// 调用时以 `approval_required` 中止，终态必须如实带错误码，不能伪装成用户主动停止。
+    /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：审查熔断
+    /// （`harness_review_breaker`）这类程序性中止，终态必须如实带错误码，不能伪装成用户主动停止。
     /// `None` = 普通中断（`aborted` 事件）。
     stop_reason: Option<StopReason>,
     /// 最近一次提问注入的「当前编辑器上下文」节（压缩续聊时原样重注入）。
@@ -1043,6 +1049,9 @@ pub struct Session {
     title_cursor: usize,
     /// mock 审查队列的会话级游标（本会话已弹过的 `reviews` 条数）。
     review_cursor: usize,
+    /// 审查熔断计数器（同一回合内；父回合与它派出的子运行**共用这一份**，评审 review-c-r1 P3-6）：每个新回合
+    /// （`clear_abort`）重置。
+    review_breaker: super::review::DenialTracker,
     /// 会话实例令牌（change add-harness-subagents）：每次 `Session::new` 铸一个新值。
     /// 子运行用它判「父会话是否还是当初那一个」——重置 / 恢复 / 切 vault 会丢弃并重建
     /// 会话对象，令牌随之改变，仍在跑的后台 run 在下个检查点收敛为已中止。
@@ -1140,6 +1149,7 @@ impl Session {
             title_schedule: TitleSchedule::default(),
             title_cursor: 0,
             review_cursor: 0,
+            review_breaker: super::review::DenialTracker::new(),
             subagent_token,
             subagent_hub: None,
             subrun_usage: BTreeMap::new(),
@@ -1380,6 +1390,19 @@ impl Session {
 
     pub fn set_title_cursor(&mut self, cursor: usize) {
         self.title_cursor = cursor;
+    }
+
+    /// 记一次审查结论（父回合与子运行共用）；返回熔断触发情况。
+    pub fn review_record(
+        &mut self,
+        decision: super::review::Decision,
+    ) -> Option<super::review::BreakerTrip> {
+        self.review_breaker.record(decision)
+    }
+
+    /// 本回合的审查熔断是否已触发。
+    pub fn review_tripped(&self) -> Option<super::review::BreakerTrip> {
+        self.review_breaker.tripped()
     }
 
     /// 本会话已弹过的 mock `reviews` 条数（审查调用的会话级游标，与 `title_cursor` 同路）。
@@ -1709,7 +1732,7 @@ impl Session {
 
     /// 程序性中止（change add-cron-runtime-daemon §3.5）：置中断标志并记录原因。与用户主动
     /// 停止走同一条收口路径，区别只在终态事件：有原因时发 `error(code, message)`，不是
-    /// `aborted`——回执因此能带 `approval_required` 而不是笼统的「被停止」。
+    /// `aborted`——回执因此能带 `harness_review_breaker` 这类具体原因而不是笼统的「被停止」。
     pub fn stop_with(&mut self, code: &'static str, message: &str) {
         self.abort_requested = true;
         self.stop_reason = Some(StopReason {
@@ -1727,6 +1750,7 @@ impl Session {
     pub fn clear_abort(&mut self) {
         self.abort_requested = false;
         self.stop_reason = None;
+        self.review_breaker = super::review::DenialTracker::new();
     }
 
     /// 中断收口（M348）：把**本轮最后一条可见** assistant 面板消息标注为「已停止」
@@ -2052,6 +2076,7 @@ mod tests {
             status: status.map(str::to_string),
             decision: None,
             review: None,
+            user_authored: false,
             ts: 0,
         }
     }

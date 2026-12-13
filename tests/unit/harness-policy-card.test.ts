@@ -278,3 +278,13 @@ test("文案：授权批准卡 / 沙箱提示 / 标记的中英双档与复数�
     assert.equal(t("D1248"), "No sandbox");
   });
 });
+
+test("文案：新增 deny 脚注（D1250）提醒 git 历史等既有副本需另行处理", () => {
+  inLanguage("zh", () => {
+    assert.match(t("D1250"), /git 历史/);
+    assert.match(t("D1250"), /需另行处理/);
+  });
+  inLanguage("en", () => {
+    assert.match(t("D1250"), /git history/);
+  });
+});

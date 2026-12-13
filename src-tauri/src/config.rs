@@ -63,7 +63,6 @@
 //! ## harness 表（change add-harness-probe §11，M301）
 //!
 //! `{"harness": {"provider": "<provider id>", "providers": {…},` +
-//! `"permissions": {"allow": [], "deny": []}, "permission_mode": "vault_write",` +
 //! `"loop_max": 50, "warn_ctx_pct": 85, "auto_compact": true}}`——对话运行时（harness）的配置面，
 //! 取值模板与 `editor` / `ui` 同路：表内字段缺失 → 默认（不告警）；闭集合取值非法 → 回落
 //! 默认 + 人话 warning（ADR 0002 §5：非法配置不导致启动失败）；表内字段**类型不符**
@@ -77,10 +76,12 @@
 //! 整键不是对象才走整文件回落）。active 解析 / 默认回退见 [`resolve_active_provider`]：
 //! 显式优先（未配置也不换）→ 第一个 configured → 预设顺序 → 空；`mock` 不参与缺省回退。
 //!
-//! `permissions.allow` / `deny` 是**逐项**校验的例外（与 `vault.rule_files` 同形）：清单元素
+//! 旧权限键 `permissions` / `permission_mode` 已退役（change replace-permission-modes-with-review-tiers-dec12）：
+//! 出现时只给装载期 warning、值被忽略、不迁移（档位与命令规则改存各 vault 的 `.lumir/permissions.json`）。
+//! `web_access.origin_deny` 是**逐项**校验的例外（与 `vault.rule_files` 同形）：清单元素
 //! 收成 `serde_json::Value` 再逐项判定，非法项丢弃并各给一条 warning，其余项照常生效——一项
-//! 笔误不该让整份配置（含 `last_vault`）回退默认。规则**语义**（`tool(模式)` 的匹配）不在
-//! 这里判定：那是 harness 运行时的知识（M302），配置层只管形状（「形状在此、语义在外」的既有
+//! 笔误不该让整份配置（含 `last_vault`）回退默认。规则**语义**（`web_fetch(origin)` 的匹配）不在
+//! 这里判定：那是 harness 运行时的知识，配置层只管形状（「形状在此、语义在外」的既有
 //! 分层，与 `keys` 表同口径）。
 //!
 //! `api_key` 明文（Alex 裁决点 2）：自用探针期威胁模型低（单机、本人），配置即数据要求人可读
@@ -612,7 +613,7 @@ pub const RETIRED_KIMI_MODEL: &str = "kimi-k2";
 /// add-harness-anthropic-messages-dec08 增补）：**行为由 preset
 /// 决定，不由 id 猜**——id 叫 `kimi` 不代表协议是 kimi。
 ///
-/// **闭集合**：取值校验在 Rust 侧完成（与 `UiTheme` / `PermissionMode` 同一形态）；条目声明
+/// **闭集合**：取值校验在 Rust 侧完成（与 `UiTheme` / `WireApi` 同一形态）；条目声明
 /// 闭集合外的预设时整条忽略（猜错协议比丢弃更危险，design §2.1）。
 ///
 /// `Deserialize` 只服务设置 patch 的强类型契约（`settings::ProviderEdit::Add`）；装载期仍走
@@ -720,7 +721,7 @@ impl ProviderPreset {
 
 /// harness 的 wire 方言三档（change add-harness-chat-completions-dialect，design D1；第三档
 /// `anthropic_messages` 由 change add-harness-anthropic-messages-dec08 增补）。
-/// **闭集合**：取值校验在 Rust 侧完成（与 [`ProviderPreset`] / [`PermissionMode`] 同一形态），
+/// **闭集合**：取值校验在 Rust 侧完成（与 [`ProviderPreset`] / [`WireApi`] 同一形态），
 /// 运行时拿到的必是三档之一。`Responses` 是缺省档——未写该键的既有配置行为逐字节不变。
 ///
 /// `ChatCompletions` 由 kimi 与 generic 消费（generic 的缺省档就是它）；deepseek 配该档
@@ -1497,7 +1498,7 @@ pub struct AttachmentNamingTarget {
 
 /// 触达策略三档（change add-cron-runtime-daemon，design §5）：到点后做什么。
 ///
-/// **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`PermissionMode`] 同一形态），
+/// **闭集合**：取值校验在 Rust 侧完成（与 [`WireApi`] / [`ProviderPreset`] 同一形态），
 /// 运行时拿到的必是三档之一。闭集合外取值回落缺省档并**保留任务**——向「不花 token」的
 /// 保守方向回落（design §7.2）。
 ///
@@ -1840,8 +1841,8 @@ struct RawConfig {
     vault: RawVaultConfig,
     /// `[harness]` 表（change add-harness-probe §11）：结构化镜像，与 `editor` / `ui` 同路——
     /// 表内字段**类型不符**（`"loop_max": "50"`、`"auto_compact": "yes"`）或整表错形状
-    /// （`"harness": "kimi"`）都在解析期失败 → 整文件回落。`permissions.allow` / `deny`
-    /// 是逐项校验的例外（收成 `Vec<Value>` 逐项判定，见 [`RawHarnessPermissions`]）。
+    /// （`"harness": "kimi"`）都在解析期失败 → 整文件回落。`web_access.origin_deny`
+    /// 是逐项校验的例外（收成 `Vec<Value>` 逐项判定，见 [`validate_origin_deny`]）。
     harness: RawHarnessConfig,
     /// `[cron]` 表（change add-cron-runtime-daemon）：结构化镜像，整表错形状（`"cron":
     /// "wrong-shape"`）或 `tasks` 非数组在解析期失败 → 整文件回落（design §7.2）。`tasks` 的
@@ -3439,8 +3440,8 @@ fn validate_ignore_name(name: &str) -> Result<(), &'static str> {
 /// 回落默认（不告警），闭集合取值非法回落默认 + 人话 warning，数值越界回落默认 + warning；
 /// 类型不符到不了这里（解析期整文件回落，见 [`RawHarnessConfig`]）。
 ///
-/// 两处**逐项**校验的例外（与 `vault.rule_files` 同形）：`permissions.allow` / `deny` 的
-/// 非法项逐项丢弃并各给一条 warning，其余项照常生效。空 `api_key` 是「未配置」的出厂状态，
+/// 两处**逐项**校验的例外（与 `vault.rule_files` 同形）：`web_access.origin_deny` 的
+/// 非法项逐项丢弃并各给一条 warning，其余项照常生效；旧权限键只给退役 warning。空 `api_key` 是「未配置」的出厂状态，
 /// **不告警**（理由见模块头）。
 ///
 /// `attachment_naming`（图片语义命名）与 `session_naming`（会话自动命名）都在 2026-10-18
@@ -3460,7 +3461,7 @@ fn validate_harness(raw: RawHarnessConfig) -> (HarnessConfig, Vec<ConfigDiagnost
     );
 
     // provider 映射：**逐条**解析——一个手写条目的笔误只丢它自己 + warning，MUST NOT 拖垮
-    // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`permissions.allow`
+    // 整份配置（design §2.1 的「条目级宽容」，与 `vault.ignore` 地图、`web_access.origin_deny`
     // 清单的逐项口径同族）。被丢弃的条目只存在于 raw JSON，不参与 active / 命名 / wire 解析。
     let mut providers: BTreeMap<String, HarnessProviderConfig> = BTreeMap::new();
     for (id, value) in raw.providers.unwrap_or_default() {
