@@ -8,7 +8,8 @@
 #      （01 渲染态），由人看「↗ 紧贴徽章 / 宽图右下角、没有单独一行」；机器判据（尾标底边 = 图片底边、左缘贴图片右缘、不越出栏宽、
 #      行高不多一行）在 tests/visual/scenes/linked-image-arrow-dec13.spec.ts（chromium + webkit-realua）。
 #   ② 点尾标的落点按 AXImage 的 bbox 比例外推（尾标没有 AX 节点）：小徽章 88×20 → dx 1.07 / dy 0.75（图片右缘外 6pt、下半部）；
-#      宽图宽度 = 栏宽 − 1em，dx 1.012 / dy 0.93 是按 760pt 窗口栏宽约 500pt 的**估计值**，首次真机跑按 01 截图重取。
+#      宽图尾标真机实测落在**栏右缘**（窗口 x≈1098，即 bbox 右缘外 ~59pt，dx≈1.09 / dy≈0.88），不是图片右缘外 6pt；
+#      且该尾标的普通左键点击在完整流程里 flaky（探针干净态可命中，badge ⌘-点击唤起浏览器后 miss），⌘-点击通道稳定。
 #      点偏到图片上同样弹菜单 / 打开链接（图片本体也按外层链接），所以 PASS 不单独证明「点中了尾标」——落点由截图 02 / 04 复核。
 #   ③ 进入链接用 ⌃N / ⌃F（focusWindow 的正文单击把光标放在首行；⌃N ×4 到徽章行首 = 链接起点，端点不显露；⌃F ×3 进到图片引用内部）。
 #      AXTextArea 的 value 是渲染窗口的可见文字（REVIEW.md「断言等价于子串」条的读数），显露后链接原文进入 value，渲染态时不在。
@@ -86,7 +87,7 @@ steps:
       - label: 诊断日志被追加（与日志基线比 sha256）
         file: { path: "env:logs/*.jsonl", changedSince: 日志基线1 }
       - label: 追加的是外链打开事件（link_open，category=external、outcome=opened）
-        file: { path: "env:logs/*.jsonl", has: '/^.*"event":"link_open".*"category":"external".*"outcome":"opened".*$/' }
+        file: { path: "env:logs/*.jsonl", has: '/^.*"category":"external".*"event":"link_open".*"outcome":"opened".*$/' }
 
   - name: 重新拿回前台（上一步唤起了系统浏览器）
     do: focusWindow
@@ -98,8 +99,9 @@ steps:
   - name: 单击宽图右下角外侧的尾标（落点见头注②，估计值）
     do: clickInNode
     target: { role: AXImage, any: "image-width-probe-wide.svg" }
-    dx: 1.012
-    dy: 0.93
+    dx: 1.09
+    dy: 0.88
+    settleMs: 600
     expect:
       - label: 链接菜单出现
         ax: { has: "链接操作" }
@@ -122,8 +124,8 @@ steps:
   - name: ⌘-点击宽图右下角外侧的尾标
     do: click
     target: { role: AXImage, any: "image-width-probe-wide.svg", modifiers: ["meta"] }
-    dx: 1.012
-    dy: 0.93
+    dx: 1.09
+    dy: 0.88
     settleMs: 800
     expect:
       - label: 打开链路没有报错
@@ -136,7 +138,7 @@ steps:
       - label: 诊断日志再次被追加
         file: { path: "env:logs/*.jsonl", changedSince: 日志基线2 }
       - label: 追加的是外链打开事件
-        file: { path: "env:logs/*.jsonl", has: '/^.*"event":"link_open".*"category":"external".*"outcome":"opened".*$/' }
+        file: { path: "env:logs/*.jsonl", has: '/^.*"category":"external".*"event":"link_open".*"outcome":"opened".*$/' }
 
   - name: 拿回前台，光标回到首行
     do: focusWindow
