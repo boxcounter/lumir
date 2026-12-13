@@ -1781,7 +1781,8 @@ function collectSyntaxDecorations(
             }
             // 行首空白是非语法字符，始终可见（change show-quote-leading-whitespace-dec13；合同 editor-live-preview
             // 「引用与 callout 容器链里的行首空白可见与列带几何」）：列表项缩进与 lazy 行的空白由 ListLayout 的列带
-            // 装饰按 X(j) 画出，这里不再隐藏。块级结构的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式）
+            // 装饰按 X(j) 画出，这里不再隐藏。非段落块的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式、
+            // ATX 与 setext 标题、分隔线）
             // 沿用修订前的「隐藏 + 光标驻留时显露」（合同 (j)）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
             const lazy = quoteMarkCount(line.text) < chain.quotes.length;
             const blockLine = isContainerBlockLine(view.state, tree, line);

@@ -1605,7 +1605,7 @@ class ListLayout {
     const last = segs.segments[segs.segments.length - 1];
     const textFrom = last ? last.to : line.from;
     if (textFrom >= line.to) return;
-    // 块级结构行（代码块 / 表格 / HTML 块 / 块级公式）不进列带：与渲染层保留隐藏的判据是同一份（containers.ts）。
+    // 非段落块行（代码块 / 表格 / HTML 块 / 块级公式 / ATX 与 setext 标题 / 分隔线）不进列带：与渲染层保留隐藏的判据是同一份（containers.ts）。
     if (isContainerBlockLine(view.state, this.tree, line)) return;
     const local: Range<Decoration>[] = [];
     const quotes = segs.chain.quotes;
