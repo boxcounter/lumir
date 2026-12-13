@@ -251,7 +251,8 @@ steps:
         file: { path: list-edit-candidate.md, exact: "aaaa\n1.s" }
       - shot: 无空格候选-落盘
 
-  # ---- 用例 4：段落后 `1.` + 空格 + 普通字符：首个分隔空白恢复列表反馈 ----
+  # ---- 用例 4：段落后 `1.` + 空格 + 普通字符：首字落下才成为列表（`1. s` 以 1 起号、非空，能打断段落；
+  # change retire-bare-marker-editing-state 起空格后的 `1. ` 仍是原文，见 docs/specs/lists.md S4） ----
   - name: 重写候选 fixture 为一段正文
     do: vaultWrite
     file: list-edit-candidate.md
@@ -425,7 +426,7 @@ teardown:
 | `aaaa\n1. bbbbbbb\n2. ccccccc` 首项正文起点 Enter | `aaaa\n1.\n2. bbbbbbb\n3. ccccccc`（整列表降成段落） | `aaaa\n\n1. \n2. bbbbbbb\n3. ccccccc` | `file.exact` 逐字 |
 | 组合容器 `- parent\n   > aaaa\n   > 1. bbbbbbb\n   > 2. ccccccc` 首项正文起点 Enter | 引用内列表降成段落 | 空行 `   >`、引用容器不拆开 | `file.exact` + 无空物理行对照 |
 | 一次 ⌘Z | （修复与上游同事务） | 逐字恢复按键前 | `file.exact` |
-| 段落后输入无空格 `1.` + 普通字符 | 先显示 marker，下一字符跳回原文 | 全程原文；首个空格才恢复列表反馈 | `editor.has: "1.s"`；`file.exact: "aaaa\n1.s"` |
+| 段落后输入无空格 `1.` + 普通字符 | 先显示 marker，下一字符跳回原文 | 全程原文（change retire-bare-marker-editing-state 起加空格后的 `1. ` 也是原文，首字后才成为列表） | `editor.has: "1.s"`；`file.exact: "aaaa\n1.s"` |
 | `1. alpha` 正文起点连续三次 Enter | `1.\n2.\n3.\n4. alpha`（旧空项无分隔） | `1. \n2. \n3. \n4. alpha`（三个旧空项都保留分隔） | `file.exact` 逐字 + 旧空项活动行截图 + 一次 ⌘Z 只撤回第三次 |
 
 ## 判据的写法纪律
@@ -438,7 +439,7 @@ teardown:
    精确选区与一次 undo 的选区恢复由 unit / chromium 层判定。
 3. **解析树与 marker widget 不在本场景**：AX 不暴露列表层级与 widget；容器计数、逐行
    marker 数量、行高与 padding 归 `tests/unit/list-structure-continuity.test.ts`、
-   `tests/unit/bare-marker-block.test.ts` 与 `tests/visual/scenes/list-semantics-dec05.spec.ts`。
+   `tests/unit/reveal-only-guard.test.ts` 与 `tests/visual/scenes/list-semantics-dec05.spec.ts`。
    本场景只守 WKWebView 下真实保存载荷与命令行为。
 
 ## 已知边界
@@ -447,6 +448,6 @@ teardown:
   因此只用 `file.exact` 判源码、`editor.has` 只判唯一正文子串；不把 AX 形状当源码。
   2026-12-05 首次真机 run 的起点 / z FAIL 即误按源码同串判——归因本场景 oracle 缺陷，
   不计产品 FAIL（产品实际 `file.exact` 与一次 undo 均 PASS）。
-- 光标精确列、解析树祖先链、目标列表 tight/loose 与多行裸 marker 的逐行呈现由单测与
+- 光标精确列、解析树祖先链、目标列表 tight/loose 与多行 marker 形段落的逐行呈现由单测与
   Chromium 场景覆盖；真机不复跑矩阵（注入成本与判据增量不成比例）。
 - 用例 3 不保存（只判编辑器文档与零写盘）；保存载荷由用例 1 / 2 的 `file.exact` 负责。

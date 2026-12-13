@@ -2,7 +2,7 @@
 id: "153-ordered-list-auto-mode"
 item: 153
 tier: full
-title: 列表自动模式（M461）——进入列表编辑、Enter 续行 / 空项退出、裸 marker 第一次 Backspace 删除
+title: 列表自动模式——段落后「1. 」原文、首字后成为列表、Enter 续行 / 空项退出、段落后 marker 形文本 Backspace 逐字符删（change retire-bare-marker-editing-state）
 fixtures: [ordered-list-auto.md]
 open: ordered-list-auto.md
 marker: "列表自动模式探针"
@@ -100,18 +100,18 @@ steps:
         file: { path: ordered-list-auto.md, has: '/1\. alpha\n2\. /' }
       - shot: 撤销后-marker回来
 
-  # ── 用例 4（Backspace）：截图同款的段落后裸空标记，第一次退格即删标记。
-  # 必须另造 fixture：前面的「1. alpha」会让后续「2. 」成为真列表空项，上游会按既有行为
-  # 把 marker 替换成空格，不能拿它来验裸行分派。
-  - name: 造一份段落后紧邻裸 marker 的探针文档
+  # ── 用例 4（Backspace）：段落后紧邻的「1. 」是非结构行（语法树判为段落，docs/specs/lists.md S3；
+  # ADR 0012 取代了 2026-10-12「段落后敲 1. 即进入列表编辑」的裁决）：Backspace 与普通文字相同，只删
+  # 光标前的一个字符。必须另造 fixture：前面的「1. alpha」会让后续「2. 」成为真列表空项。
+  - name: 造一份段落后紧邻 marker 形文本的探针文档
     do: vaultWrite
     file: ordered-list-bare-backspace-probe.md
     content: "普通段落\n1. \n"
-  - name: 打开裸 marker 探针文档
+  - name: 打开 marker 形文本探针文档
     do: open
     file: ordered-list-bare-backspace-probe.md
     marker: "普通段落"
-  - name: 建立焦点并移到裸 marker 内容起点
+  - name: 建立焦点
     do: clickEditor
     expect:
       - label: 焦点落在编辑器正文里
@@ -119,22 +119,20 @@ steps:
   - name: 光标移到下一行行尾（即「1. 」之后）
     do: keys
     keys: ["ctrl+n", "ctrl+e"]
-  - name: 在裸「1. 」后按一次 Backspace
+  - name: 在段落后的「1. 」后按一次 Backspace
     do: key
     key: "backspace"
   - name: 落盘
     do: keys
     keys: ["cmd+s", "cmd+s"]
-  - name: 落盘后核对第一次退格即生效
+  - name: 落盘后核对只删一个字符
     do: waitForFile
-    waitForFile: { path: "ordered-list-bare-backspace-probe.md", has: "/普通段落\\n\\n$/" }
+    waitForFile: { path: "ordered-list-bare-backspace-probe.md", exact: "普通段落\n1.\n" }
     timeoutMs: 15000
     expect:
-      - label: 裸 marker 被删去（第一次 Backspace 被空吞时「1. 」仍在，必红）
-        file: { path: ordered-list-bare-backspace-probe.md, not: '/\n1\. /' }
-      - label: 行保留为结尾空行、不新增行且不残留空格
-        file: { path: ordered-list-bare-backspace-probe.md, has: '/普通段落\n\n$/' }
-      - shot: 退格后-裸marker一次删除
+      - label: 只删光标前的空格（旧口径一次删掉整个「1. 」时变成「普通段落\n\n」，必红）
+        file: { path: ordered-list-bare-backspace-probe.md, exact: "普通段落\n1.\n" }
+      - shot: 退格后-只删一个字符
 
   # ── 用例 5（M830 L6）：连续空有序项内容起点输入、精确落盘与单步撤销。
   # 独立 fixture，避免前四例的文档与撤销栈参与。widget 接管后不再点击；先点首项建立焦点，
@@ -187,15 +185,16 @@ steps:
       - shot: 第7项撤销后-完整原文恢复
 ---
 
-# 153 · 列表自动模式三态（M461）
+# 153 · 列表自动模式（M461 → change retire-bare-marker-editing-state）
 
-Alex 2026-10-12 dogfood：「当我输入『1. 』（注意：有空格）……时，没有自动进入列表编辑
-模式，这不符合预期。」根因：空列表项按 CommonMark 不能打断段落，`para\n1. ` 的行是
-lazy continuation，树驱动的渲染与续行都不认它。本 change 按文本模式特判进入列表
-编辑态（渲染证据看截图，行为终态用落盘文件钉死）。
+沿革：Alex 2026-10-12 dogfood 要求段落后敲「1. 」即进入列表编辑（M461 按文本模式特判）。ADR 0012
+「编辑层只显露、不预演」（Alex 2026-12-13 批准）取代了这项裁决：空列表项按 CommonMark 不能打断段落，
+`para\n1. ` 是段落文字，按原文显示、Enter / Backspace 与普通文字相同；敲下首字（`1. alpha`，以 1 起号
+的非空项能打断段落）才成为真列表。用例 1–3 走的正是「首字后成为真列表」的路径，终态不变；用例 4 改为
+「Backspace 只删一个字符」。渲染证据看截图，行为终态用落盘文件钉死。
 
-- **进入态**的判据由用例 1 的续行结果间接钉死：只有「1. 」行被认作列表项，
-  Enter 才会续出「2. 」（旧行为是裸换行）。渲染观感（marker widget、悬挂缩进）归
+- **列表态**的判据由用例 1 的续行结果间接钉死：只有「1. alpha」行被语法树认作列表项，
+  Enter 才会续出「2. 」。渲染观感（marker widget、悬挂缩进）归
   截图证据与 Alex 手感，与套件「不做手感判定」分工一致。
 - **注入通道为什么拆成这三步**（M461 后本场景的标定过期点，2026-10-16 重取）：M461 起「1. 」行
   在光标驻留时按列表项渲染、marker 被 widget 替换，AXTextArea.value 把它序列化成带换行的 widget
