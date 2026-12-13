@@ -18,7 +18,7 @@ import type { SelectionRange } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { syntaxTree } from "@codemirror/language";
-import { literalLinkAt, standardImageTarget, standardLinkAt, standardLinkParts } from "../../src/preview/links.ts";
+import { literalLinkAt, soleImageOfLink, standardImageTarget, standardLinkAt, standardLinkParts } from "../../src/preview/links.ts";
 import { envelopeOf, expandSelectionToSyntax } from "../../src/preview/syntax-envelope.ts";
 import { adjustHiddenInlineTailCaret } from "../../src/preview/hidden-tail-caret.ts";
 import { pointerPressField, pointerPressFrame } from "../../src/preview/reveal-gate.ts";
@@ -334,5 +334,33 @@ test("`![[…]]` 嵌入的语法形状：`Image` 下恰有一个覆盖 `[…]` �
     const inner = node.getChildren("Link");
     assert.equal(inner.length, 1, `${src}: 内层 Link 个数`);
     assert.equal(doc.slice(inner[0].from, inner[0].to), src.slice(2, -1), `${src}: 内层 Link 覆盖 [ … ]`);
+  }
+});
+
+// change fix-linked-image-arrow-wrap-dec13：「图片恰好是链接全部显示内容」的语法判据——命中时装饰层把尾标交给图片 widget 去画。
+test("soleImageOfLink：只在显示文本恰好是一张标准图片时命中", () => {
+  const cases: Array<{ src: string; image: string | null }> = [
+    { src: "[![徽章](b.svg)](https://example.invalid/x)", image: "![徽章](b.svg)" },
+    { src: "[![徽章](b.svg)](note.md)", image: "![徽章](b.svg)" },
+    { src: "[![](b.svg)](https://example.invalid/x)", image: "![](b.svg)" },
+    { src: "[![徽章](https://example.invalid/b.svg)](https://example.invalid/x)", image: "![徽章](https://example.invalid/b.svg)" },
+    // 反例：显示文本里另有文字 / 两张图 / 强调包着图片 / 不是标准图片（无 `(target)`）
+    { src: "[前缀 ![徽章](b.svg)](https://example.invalid/x)", image: null },
+    { src: "[![徽章](b.svg) 后缀](https://example.invalid/x)", image: null },
+    { src: "[![甲](a.svg)![乙](b.svg)](https://example.invalid/x)", image: null },
+    { src: "[**![徽章](b.svg)**](https://example.invalid/x)", image: null },
+    { src: "[![徽章]](https://example.invalid/x)", image: null },
+    { src: "[纯文字](https://example.invalid/x)", image: null },
+  ];
+  for (const c of cases) {
+    const state = stateOf(c.src + "\n");
+    const doc = state.doc;
+    let link: Parameters<typeof standardLinkParts>[0] | null = null;
+    syntaxTree(state).iterate({ enter: (ref) => { if (link === null && ref.name === "Link" && ref.from === 0) link = ref.node; } });
+    assert.ok(link, c.src + "：找不到外层 Link");
+    const parts = standardLinkParts(link, doc);
+    assert.ok(parts, c.src + "：外层应是标准链接");
+    const got = soleImageOfLink(link, parts, doc);
+    assert.equal(got === null ? null : doc.sliceString(got.from, got.to), c.image, c.src);
   }
 });

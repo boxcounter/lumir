@@ -123,7 +123,7 @@ async function censusFace(page: Page, face: FaceId, registry: readonly RegistryE
       violations.push(face + " · " + entry.element + "：手形元素 #" + hand.index + " " + hand.desc + " 命中的登记声明无手形（声明与外观不符）");
       continue;
     }
-    const target = await tagHand(page, face, entries, hand.index);
+    const target = await tagHand(page, face, entries, hand);
     const observed = await perform(page, target, "click", DRIVERS[face].keyboard, opts, undefined);
     if (observed === "skipped") continue;
     const declared = entry.gestures.click;
@@ -140,14 +140,23 @@ interface HandElement {
   desc: string;
   /** 命中的登记序号（entries 下标）；-2 = 没有任何登记的选择器命中（漏登）。 */
   entry: number;
+  /** 稳定身份：在内容根下「命中那条登记的选择器」的全部元素里的文档序序号（-1 = 未命中登记）。逐个点击时按「选择器 + 序号」现取元素，
+   *  不在 DOM 上打标——编辑器正文的链接是 CodeMirror 管理的 mark 元素，打上去的属性会在下一次重绘时随元素重建而丢失（WebKit 实测）。 */
+  nth: number;
 }
 
 /** 页内读数：内容根下「自己声明手形」的元素（排除继承来的后代、控件、面内 chrome），带它命中的登记序号。 */
-function handScan(page: Page, face: FaceId, entries: readonly ElementEntry[], tagIndex: number | null): Promise<HandElement[]> {
+function handScan(page: Page, face: FaceId, entries: readonly ElementEntry[]): Promise<HandElement[]> {
   const info = FACES[face];
   return page.evaluate(
-    ({ rootSel, hand, specs, controls, chrome, tagIndex }) => {
-      const out: { index: number; desc: string; entry: number }[] = [];
+    ({ rootSel, hand, specs, controls, chrome }) => {
+      const out: { index: number; desc: string; entry: number; nth: number }[] = [];
+      const roots = [...document.querySelectorAll(rootSel)];
+      const ordinal = (el: Element, selector: string): number => {
+        const all: Element[] = [];
+        for (const r of roots) for (const m of [r, ...r.querySelectorAll(selector)]) if (m.matches(selector) && !all.includes(m)) all.push(m);
+        return all.indexOf(el);
+      };
       const seen = new Set<Element>();
       for (const rootEl of document.querySelectorAll(rootSel)) {
         for (const el of [rootEl, ...rootEl.querySelectorAll("*")]) {
@@ -169,8 +178,7 @@ function handScan(page: Page, face: FaceId, entries: readonly ElementEntry[], ta
           });
           const entry = byText[0] ?? bySelector[0] ?? -2;
           const index = out.length;
-          if (tagIndex === index) el.setAttribute("data-census-probe", "1");
-          out.push({ index, desc: el.tagName.toLowerCase() + cls + "「" + text.slice(0, 24) + "」", entry });
+          out.push({ index, desc: el.tagName.toLowerCase() + cls + "「" + text.slice(0, 24) + "」", entry, nth: entry >= 0 ? ordinal(el, specs[entry].selector) : -1 });
         }
       }
       return out;
@@ -181,7 +189,6 @@ function handScan(page: Page, face: FaceId, entries: readonly ElementEntry[], ta
       specs: entries.map((e) => ({ selector: e.selector, probeText: e.probeText, exact: e.probeExact === true })),
       controls: CONTROLS.map((c) => c.selector),
       chrome: [...(info.chrome ?? [])],
-      tagIndex,
     },
   );
 }
@@ -229,18 +236,21 @@ async function hoverOnlyHands(page: Page, face: FaceId, entries: readonly Elemen
       },
       { x: c.x, y: c.y, hand: [...HAND_CURSORS], specs: entries.map((e) => ({ selector: e.selector, probeText: e.probeText, exact: e.probeExact === true })) },
     );
-    if (hit !== null) found.push({ index: -1, desc: hit.desc, entry: hit.entry });
+    if (hit !== null) found.push({ index: -1, desc: hit.desc, entry: hit.entry, nth: -1 });
   }
   await page.mouse.move(0, 0);
   return found;
 }
 
-const handElements = (page: Page, face: FaceId, entries: readonly ElementEntry[]): Promise<HandElement[]> => handScan(page, face, entries, null);
+const handElements = (page: Page, face: FaceId, entries: readonly ElementEntry[]): Promise<HandElement[]> => handScan(page, face, entries);
 
-async function tagHand(page: Page, face: FaceId, entries: readonly ElementEntry[], index: number): Promise<Locator> {
-  await page.evaluate(() => document.querySelectorAll("[data-census-probe]").forEach((e) => e.removeAttribute("data-census-probe")));
-  await handScan(page, face, entries, index);
-  return page.locator("[data-census-probe]");
+/** 逐个手形元素点击的目标：按稳定身份（命中登记的选择器 + 文档序序号）现取，Playwright 在动作时重新解析——元素被重建（CodeMirror 重绘
+ *  mark 元素）也能找到同一个位置上的同一类元素。重新进入面后先核对该身份上的元素仍是同一个手形元素（描述一致），不一致即判红，不静默点别处。 */
+async function tagHand(page: Page, face: FaceId, entries: readonly ElementEntry[], hand: HandElement): Promise<Locator> {
+  const now = await handScan(page, face, entries);
+  const same = now.find((h) => h.entry === hand.entry && h.nth === hand.nth);
+  expect(same?.desc, face + "：重新进入面后，第 " + hand.nth + " 个「" + entries[hand.entry].selector + "」仍是同一个手形元素").toBe(hand.desc);
+  return page.locator(FACES[face].contentRoot).locator(entries[hand.entry].selector).nth(hand.nth);
 }
 
 let lastToast = "";
