@@ -1,5 +1,4 @@
-// `Enter` 换行的自动缩进与裸 marker 行 Backspace——**内核键位命令体及其出厂默认**
-//（change enter-auto-indent，M272；裸行 Backspace 见 change fix-bare-list-marker-backspace-oct28）。
+// `Enter` 换行的自动缩进——**内核键位命令体及其出厂默认**（change enter-auto-indent，M272）。
 //
 // 为什么单独一个模块（不是 `src/editor.ts` 里的内联闭包）：判定要能在 `tests/unit` 层被直接
 // 跑到，而 **`src/editor.ts` 在本仓的 Node 类型剥离口径下不可 import**——它的模块图里有若干
@@ -9,7 +8,7 @@
 // 没有 DOM 依赖、没有参数属性，因此单测跑的是**生产那份判定本身**，不是复刻一份
 //（REVIEW.md 「同一语义两处真源」条：同语义不许两处真源）。
 //
-// 装配：`src/editor.ts` 的 `modeExtensions` 把 Enter 与裸行 Backspace 装成 `Prec.highest`
+// 装配：`src/editor.ts` 的 `modeExtensions` 把 Enter 装成 `Prec.highest`
 // keymap，只在编辑器内核里生效。**MUST NOT 进统一键位表**（`src/keys.ts` 的 KEY_BINDINGS）：
 // 表内绑定表达不了「光标在围栏代码块内」这个语法上下文判据，且表内「命中即消费、MUST NOT
 // 放回原生路径」的纪律会与「在列表 / 引用里让位给上游续行」直接冲突（裁决 D1a）。
@@ -20,10 +19,10 @@
 // 起点（表头 → 第一数据行），末行 / 分隔行 / 管道空隙 / 块内其他位置原位；非空选区与 grid
 // 相交时只消费、文档与选区不变。判定在 src/cell-geometry.ts 的 gridEnterTarget /
 // gridTableIntersectsRange；本模块只做命令层分派（见 enterGridTableCell）。
-// 0. md 裸 marker 行（M461，`para\n1. ` 等语法树不接管形态，判定在 src/preview/lists.ts
-//    的 bareListMarkerLine）：Enter 两态分派——空项退出（删标记留空行）、有内容续行
-//    （下一序号 / 同标记），先于下条的树驱动续行检查；详细口径见文件尾部的
-//    enterBareMarkerLine 一节；
+// 0. 结构判定只读语法树（ADR 0012；合同 docs/specs/lists.md S2 / S3）：语法树判为段落的列表 marker
+//    形文本行（`para\n1. `、`- a\n  2. x` 等「非结构行」）没有自己的分派，按所在容器的普通文字走
+//    下列各条（形态无关）。2026-10-12 起的裸 marker 行两态分派（空项退出 / 续下一序号）与内容
+//    起点 Backspace 已由 change retire-bare-marker-editing-state 撤销；
 // 1. md 列表项 / 引用内：**委派上游** `insertNewlineContinueMarkupCommand`（编辑器内核自带的
 //    markdown 语言包以 `Prec.high` 装了同一命令的默认配置版键位），续写标记、保持层级——既有行为，
 //    MUST NOT 改变。**唯一例外（M399，Alex 裁决的主流模式）**：空列表项（marker 后只有空白）上的
@@ -47,7 +46,7 @@
 //    一类无规则的语言走这条）。md 代码块整场交给同一命令（见 enterMarkdownNewline）。本模块
 //    **不自己写缩进表**；
 // 4. `auto_indent = false`：code 模式与 md 代码块内的自动缩进不接管（返回 false），按键落回
-//    浏览器默认 = 本 change 之前的行为。md 的列表 / 引用续行与裸行两态在开关检查之前执行，
+//    浏览器默认 = 本 change 之前的行为。md 的列表 / 引用续行在开关检查之前执行，
 //    不受本标志影响——这是 D5a 的显式不对称，不是漏实现。
 
 import type { EditorView } from "@codemirror/view";
@@ -57,7 +56,6 @@ import { countColumn } from "@codemirror/state";
 import { insertNewlineAndIndent } from "@codemirror/commands";
 import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { IndentContext, getIndentation, indentString, syntaxTree } from "@codemirror/language";
-import { bareListMarkerLine } from "./preview/lists";
 import { gridEnterTarget, gridTableIntersectsRange } from "./cell-geometry";
 import { markerWidthReindentChanges } from "./list-marker-reindent";
 import type { EditorMode } from "./bindings/EditorMode";
@@ -348,7 +346,7 @@ export const DEFAULT_AUTO_INDENT = true;
  * md grid 表格内的 Enter / Shift-Enter 命令体（change fix-grid-table-cell-enter-dec05）。
  *
  * 返回 true = 已消费（不写裸换行、不把按键放回原生路径）；false = 不在矩形 grid 块内，
- * 调用方维持既有行为（Enter 继续走裸 marker / 列表 / 自动缩进 / 回落；Shift-Enter 维持
+ * 调用方维持既有行为（Enter 继续走列表 / 自动缩进 / 回落；Shift-Enter 维持
  * 原生裸换行）。
  *
  * 非空选区与 grid 相交时**只消费不 dispatch**：文档与选区逐字节不变，也不产生撤销步。
@@ -384,7 +382,7 @@ export function enterGridTableCell(view: EditorView): boolean {
  * `Enter` 键位的命令体。返回 true = 已消费（CM 的 keymap 据此不再往下问别的处理器）；
  * 返回 false = 不接管，按键继续走（上游 `markdownKeymap` 或浏览器默认）。
  *
- * 只读会话里本命令返回 false、不产生任何文档变更。守卫在入口**统一**做（早于裸行分派与
+ * 只读会话里本命令返回 false、不产生任何文档变更。守卫在入口**统一**做（早于 grid 表格与
  * 上游列表 / 引用委派）：上游 `insertNewlineContinueMarkupCommand` 自己不查 `readOnly`，
  * 只靠各分支自守会让真实列表 / 引用在只读会话里照旧改文档。
  *
@@ -399,14 +397,13 @@ export function enterWithAutoIndent(
   autoIndent: boolean,
 ): boolean {
   const state = view.state;
-  // 统一只读守卫：裸行分派、上游列表 / 引用委派、自动缩进都在此之后。上游续行命令自己不查
+  // 统一只读守卫：grid 表格、上游列表 / 引用委派、自动缩进都在此之后。上游续行命令自己不查
   // `readOnly`（M399 之前只靠键位层不投递，程序化调用会改文档），契约是「只读会话 MUST NOT
   // 产生任何文档变更」，故在这里挡一次、而不是各分支自守。
   if (state.readOnly) return false;
   // grid 表格分支：在 autoIndent 检查之前——表内导航与缩进开关无关；也不在列表 / 引用
   // 委派之后，表内任何位置都不允许落进上游续行或裸换行。
   if (mode === "md" && enterGridTableCell(view)) return true;
-  if (mode === "md" && enterBareMarkerLine(view)) return true;
   if (mode === "md" && continueMarkupWithReindent(view)) return true;
   if (!autoIndent) return false;
   if (mode !== "md") return insertNewlineAndIndent(view);
@@ -499,76 +496,4 @@ function inCodeBlockAt(state: EditorState, head: number): boolean {
     }
   }
   return false;
-}
-
-// ---------------------------------------------------------------------------
-// M461：裸 marker 行（`para\n1. ` 等语法树不接管形态）的 Enter 两态分派
-// ---------------------------------------------------------------------------
-//
-// 背景（probe 证据见 test-results/m461-probe/readings.md）：空列表项按 CommonMark 不能
-// 打断段落，`para\n1. ` 的行被解析为段落 lazy continuation——既有续行命令（树驱动）不认
-// 它。Alex 2026-10-12 dogfood 裁决：输入「1. + 空格」即进入列表编辑（渲染判定在
-// src/preview/lists.ts 的 bareListMarkerLine，与这里共用同一份纯判定）。
-//
-// 两态口径（tower 告 Alex 的 Obsidian 惯例）：
-// - 空项（marker 后只有空白）Enter = 退出：删 marker 与其后空白，行保留为空行、光标
-//   落在删后位置（合法 `>` 引用前缀保留，行首缩进随 marker 一起删——纯空白缩进不是结构）、
-//   MUST NOT 新增行；
-// - 有内容 Enter = 续行：插 `\n` + 行首前缀原文 + 下一 marker（有序 = 字面序号 +1、分隔符
-//   沿用；无序 = 同标记），光标落在新 marker 之后。这条与 M461 之前逐字节一致——续行落在
-//   同一结构里，前缀（引用 / 缩进）都有意义，不在本 change 的收窄面内。
-// 两态都是**单次 dispatch**（一次 Enter = 一次撤销步）。光标在 marker 之前（行首结构
-// 前缀内）时不接管——回到行首 Enter 的默认行为（该行之前插空行），与 M399 对真实列表
-// 项的钉固同口径。判定与渲染层同源（REVIEW.md 「同一语义两处真源」条），MUST NOT 在此复写一份。
-
-/** 光标所在行是裸 marker 行时的 Enter 分派；非裸行 / 只读 / 光标在 marker 前返回 false。 */
-export function enterBareMarkerLine(view: EditorView): boolean {
-  const state = view.state;
-  if (state.readOnly) return false;
-  const { head } = state.selection.main;
-  const line = state.doc.lineAt(head);
-  const bare = bareListMarkerLine(syntaxTree(state), state.doc, line);
-  if (bare === null || head < bare.markerFrom) return false;
-  const empty = state.doc.sliceString(bare.contentFrom, line.to).trim() === "";
-  if (empty) {
-    // 删到行首缩进之后：引用前缀是行结构（删了会离开引用），缩进只是空白（留着就是
-    // 一行纯空白，违反 src/list-indent.ts 的「纯空白行不写」）。光标落删后位置。
-    const keep = line.from + bare.quote.length;
-    view.dispatch(
-      state.update({
-        changes: { from: keep, to: line.to },
-        selection: { anchor: keep },
-      }),
-    );
-    return true;
-  }
-  const next = bare.ordered ? `${(bare.number ?? 0) + 1}${bare.delimiter} ` : `${bare.marker} `;
-  const insert = `\n${bare.quote}${bare.indent}${next}`;
-  view.dispatch(
-    state.update({
-      changes: { from: head, to: state.selection.main.to, insert },
-      selection: { anchor: head + insert.length },
-    }),
-  );
-  return true;
-}
-
-/** 裸 marker 行内容起点的 Backspace：单次删去 marker 与其后空白，保留结构前缀。
- *  真列表 / 非空选区 / 正文其他位置 / 只读会话返回 false，让回上游或原生删除。 */
-export function backspaceBareMarkerLine(view: EditorView): boolean {
-  const state = view.state;
-  if (state.readOnly) return false;
-  const main = state.selection.main;
-  if (!main.empty) return false;
-  const line = state.doc.lineAt(main.head);
-  const bare = bareListMarkerLine(syntaxTree(state), state.doc, line);
-  if (bare === null || main.head !== bare.contentFrom) return false;
-  view.dispatch(
-    state.update({
-      changes: { from: bare.markerFrom, to: bare.contentFrom },
-      selection: { anchor: bare.markerFrom },
-      userEvent: "delete",
-    }),
-  );
-  return true;
 }

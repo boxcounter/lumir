@@ -95,7 +95,7 @@
 //（`Enter` → `insertNewlineContinueMarkup` 续写列表 / 引用标记、`Backspace` → 删除标记），
 // 而 `editor.ts` 的 `markdownConfig` 没关它。M272 又在内核里加了**唯一一处**本应用自己的
 // `keymap.of`（`Enter` → 先委派上游、未命中才 `insertNewlineAndIndent`，`Prec.highest`）；
-// 裸 marker 行的 `Backspace` 也在这一处先于上游接管，未命中才落回上游 / 原生删除。
+// （裸 marker 行的 `Backspace` 曾在这一处先于上游接管，已由 change retire-bare-marker-editing-state 撤销。）
 // 两处都**不在本表内**（`Enter` 与 `Backspace` 至今不是表内 token）：本表仍是唯一的**可重绑 /
 // 可展示**键位面，`Enter` 因此不进 `[keys]`、不进键位面板——这是 D1a 知情接受的代价，
 // 不是漏登记（理由见 `editor.ts` 的内核 keymap 注释与 change 的 design §1.3）。
