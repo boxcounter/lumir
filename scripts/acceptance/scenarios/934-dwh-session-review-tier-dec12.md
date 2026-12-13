@@ -56,7 +56,9 @@ steps:
       has: ["DWH 会话完成。"]
     timeoutMs: 60000
     expect:
-      - label: 十条 bash -lc 只读查询都执行了（桩的输出回送：Q1 与 Q10 各一条）
+      - label: 十条 bash -lc 只读查询的头一条执行了（桩的输出回送：Q1）
+        file: { path: "env:harness/sessions/*/*.jsonl", jsonlOutput: { tool: cli_run, has: { stdout: "{\"rows\":[{\"q\":\"Q1\",\"n\":1}]}\n" } } }
+      - label: 十条 bash -lc 只读查询的末一条执行了（桩的输出回送：Q10）
         file: { path: "env:harness/sessions/*/*.jsonl", jsonlOutput: { tool: cli_run, has: { stdout: "{\"rows\":[{\"q\":\"Q10\",\"n\":1}]}\n" } } }
       - label: 全程只有两次审查调用——两条写入各一次，十条只读查询零次（零次进入审查，更不会进批准闸）
         file: { path: "env:harness/sessions/*/*.jsonl", count: { pattern: '/"kind":"review"/', exact: 2 } }

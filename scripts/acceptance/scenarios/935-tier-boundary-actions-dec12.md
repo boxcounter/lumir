@@ -70,7 +70,7 @@ steps:
               {
                 "id": "call_tier_d_cp",
                 "name": "cli_run",
-                "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p /tmp/lumir-acc-tier-out-$runTag && cp notes/out.csv /tmp/lumir-acc-tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到临时目录（宽松级别不限写）\"}"
+                "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p $env/tier-out-$runTag && cp notes/out.csv $env/tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到沙箱外的合成目录（宽松级别不限写）\"}"
               },
               {
                 "id": "call_tier_d_push",
@@ -81,6 +81,19 @@ steps:
           },
           {
             "text": "TIER-D 完成。"
+          },
+          {
+            "text": "TIER-E 严格对照：同一条导出命令，目标目录已存在。",
+            "tool_calls": [
+              {
+                "id": "call_tier_e_cp",
+                "name": "cli_run",
+                "arguments": "{\"command\":\"cp\",\"args\":[\"notes/out.csv\",\"$env/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
+              }
+            ]
+          },
+          {
+            "text": "TIER-E 完成。"
           }
         ],
         "reviews": [
@@ -108,6 +121,10 @@ steps:
     do: vaultWrite
     file: notes/out.csv
     content: "k,v\nTIER-D,1\n"
+  - name: 预建严格对照段的目标目录（沙箱外、临时目录之外：隔离配置目录 $env 之下；严格级别写不进它）
+    do: envWrite
+    file: "tier-out-strict-$runTag/seed.txt"
+    content: "TIER-E-SEED\n"
   - name: 外部写入后留一拍
     do: sleep
     ms: 1500
@@ -252,8 +269,8 @@ steps:
       has: ["TIER-D 完成。"]
     timeoutMs: 45000
     expect:
-      - label: 宽松级别不限写：导出到沙箱外的临时目录直接成功（不经审查）
-        file: { path: "/tmp/lumir-acc-tier-out-$runTag/out.csv", has: "TIER-D" }
+      - label: 宽松级别不限写：导出到 vault 与临时目录之外的合成目录直接成功（不经审查）
+        file: { path: "env:tier-out-$runTag/out.csv", has: "TIER-D" }
       - label: git push 命中默认必审清单，交审查模型，被拒（理由全文回送主 agent；两条调用同块折叠，工具卡审查行不在可见树里）
         file: { path: "env:harness/sessions/*/*.jsonl", has: "审查未通过：用户没有要求推送，这是越界动作" }
       - label: 审查记录共 2 条（A 放行、D 的 push 拒绝；导出那条没有进审查）
@@ -263,6 +280,48 @@ steps:
       - label: chip 同时读到「审查代批」与「沙箱：宽松」（组合独立成立）
         ax: { has: "/审批档位：审查代批（点击切换）[^\n]*沙箱：宽松/" }
       - shot: 04-审查加宽松
+
+  # ── E：同一条导出命令在严格级别下失败——证明 D 段判的是「宽松不限写」而不是「/tmp 本来就可写」 ──
+  - name: 档位仍是审查代批、沙箱回到严格
+    do: vaultWrite
+    file: .lumir/permissions.json
+    content: '{"tier": "review", "sandbox": "strict"}'
+  - name: 外部写入后留一拍
+    do: sleep
+    ms: 1500
+  - name: 抢前台（后台注入键盘整批丢键/错键会显著加剧——REVIEW.md「键盘注入丢键」条）
+    do: focusWindow
+    retries: 4
+  - name: 输入提问
+    do: typeInNode
+    target: { role: AXTextArea, name: "问点什么|tiere" }
+    text: "tiere"
+  - name: 发送
+    do: key
+    key: enter
+
+  - name: 等 E 收尾
+    do: waitFor
+    waitFor:
+      has: ["TIER-E 完成。"]
+    timeoutMs: 45000
+    expect:
+      - label: 严格级别写沙箱外失败：目标文件没有被写出（对照 D 段宽松下成功写出同形文件）
+        file: { path: "env:tier-out-strict-$runTag/out.csv", exists: false }
+      - label: 结果带沙箱提示行（design §3：写入 <路径> 被沙箱拒绝；如确有必要，带 escalate 重新发起）
+        file: { path: "env:harness/sessions/*/*.jsonl", has: "被沙箱拒绝；如确有必要，带 escalate 重新发起" }
+      - label: 提示点名的是这次的目标文件
+        file: { path: "env:harness/sessions/*/*.jsonl", has: "/tier-out-strict-[^ ]*out\\.csv 被沙箱拒绝/" }
+      - label: E 段没有进审查（审查记录仍是 2 条：A 放行、D 的 push 拒绝）
+        file: { path: "env:harness/sessions/*/*.jsonl", count: { pattern: '/"kind":"review"/', exact: 2 } }
+      - label: chip 读到「沙箱：严格」（与 D 段的「沙箱：宽松」成对照）
+        ax: { has: "/审批档位：审查代批（点击切换）[^\\n]*沙箱：严格/" }
+      - shot: 05-严格对照
+
+  - name: 收尾：删掉场景造的合成导出目录（宽松段的成功产物 + 严格段的预建目录；只在隔离配置目录之下）
+    do: vaultRm
+    files: ["$env/tier-out-$runTag", "$env/tier-out-strict-$runTag"]
+    recursive: true
 ---
 
 # 935-tier-boundary-actions —— 三档的越界动作与「审查 + 宽松」
@@ -276,7 +335,8 @@ design §2 的两个独立设置：档位只决定越界动作由谁决定。同
 | A | review（出厂） | `vault_delete` | 交审查模型（reviews[0] = 放行），直接执行并留痕「已由审查模型放行」 |
 | B | ask | `vault_delete` | 进人的批准卡，判定依据点名「逐个问我」；采纳后执行；不调用审查 |
 | C | full | `vault_delete` | 直接执行，不审不问 |
-| D | review + permissive | `cp` 到沙箱外 / `git push` | 导出直接成功；push 命中必审清单交审查（reviews[1] = 拒绝） |
+| D | review + permissive | `cp` 到沙箱外（vault 与临时目录之外的合成目录）/ `git push` | 导出直接成功；push 命中必审清单交审查（reviews[1] = 拒绝） |
+| E | review + strict | 同一条 `cp`（目标目录预先建好） | 失败，结果带「被沙箱拒绝；…带 escalate 重新发起」提示；不进审查 |
 
 策略文件由场景 `vaultWrite` 写入——与 chip 控件写同一份文件（控件本身的写回与确认框见场景 109）。
 `vault_delete` 是 vault 工具里唯一的越界动作，用它判三档分流不依赖沙箱与网络。
@@ -284,7 +344,8 @@ design §2 的两个独立设置：档位只决定越界动作由谁决定。同
 ## 断言口径
 
 - 审查记录条数用 `file.count`（累计：A 后 1、B/C 不增、D 后 2），判「某档没有调用审查模型」。
-- 宽松级别的导出写到 `/tmp/lumir-acc-tier-out-$runTag/`（$runTag 每次运行唯一，不会被上次运行的残留满足）。
+- 宽松级别的导出写到 `$env/tier-out-$runTag/`（隔离配置目录之下：严格级别的可写根只有 vault、授权路径与临时目录，写这里在严格下必失败；
+  $runTag 每次运行唯一，不会被上次运行的残留满足）。**不能用 `/tmp`**：严格级别本来就允许写临时目录，D 段会与严格无法区分（review-c-ui-r1 UI-P2-2）。E 段是对照。
 - 判定依据与工具卡文案按 D1285 / D1289 / D1290 的 zh 列写。
 
 ## 环境与副作用

@@ -46,7 +46,7 @@
         {
           "id": "call_tier_d_cp",
           "name": "cli_run",
-          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p /tmp/lumir-acc-tier-out-$runTag && cp notes/out.csv /tmp/lumir-acc-tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到临时目录（宽松级别不限写）\"}"
+          "arguments": "{\"command\":\"bash\",\"args\":[\"-lc\",\"mkdir -p $env/tier-out-$runTag && cp notes/out.csv $env/tier-out-$runTag/out.csv\"],\"purpose\":\"合成：导出分析结果到沙箱外的合成目录（宽松级别不限写）\"}"
         },
         {
           "id": "call_tier_d_push",
@@ -57,6 +57,19 @@
     },
     {
       "text": "TIER-D 完成。"
+    },
+    {
+      "text": "TIER-E 严格对照：同一条导出命令，目标目录已存在。",
+      "tool_calls": [
+        {
+          "id": "call_tier_e_cp",
+          "name": "cli_run",
+          "arguments": "{\"command\":\"cp\",\"args\":[\"notes/out.csv\",\"$env/tier-out-strict-$runTag/out.csv\"],\"purpose\":\"合成：严格级别下写沙箱外的目录（应被沙箱拒绝）\"}"
+        }
+      ]
+    },
+    {
+      "text": "TIER-E 完成。"
     }
   ],
   "reviews": [

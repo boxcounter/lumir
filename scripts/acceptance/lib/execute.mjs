@@ -6185,7 +6185,17 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const removed = [];
       for (const f of files) {
         const target = path.isAbsolute(f) ? f : path.join(vaultDir(), f);
-        await rm(target, { force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
+        if (step.recursive === true) {
+          // 递归删除只放行隔离配置目录（$env = <envHome>/lumir）之下的**子路径**：场景自己造的合成目录（如 935 的沙箱外导出目标）
+          // 测完要清掉，但套件 MUST NOT 给任意绝对路径递归删除的能力。
+          const envRoot = path.join(envHome(), "lumir") + path.sep;
+          if (!path.resolve(target).startsWith(envRoot)) {
+            throw new StepError(`vaultRm recursive 只允许 ${envRoot} 之下的路径（实际 ${target}）`);
+          }
+          await rm(target, { recursive: true, force: false });
+        } else {
+          await rm(target, { force: false }); // 真删除；不存在则报错，避免「删了个寂寞」还当成功
+        }
         removed.push(path.basename(target));
       }
       return removed.join(", ");

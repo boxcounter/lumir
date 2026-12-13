@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：377
-- 验收项（不同 item 编号）：317
-- 分档：core 38 / full 322 / bundle 5 / evidence 12（full 批 = 全部 377 个，含其余各档）
+- 场景：379
+- 验收项（不同 item 编号）：319
+- 分档：core 39 / full 323 / bundle 5 / evidence 12（full 批 = 全部 379 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -99,6 +99,7 @@
 | 68 | `68-selection-contrast` | 三主题编辑器选区带可辨（含 eink 选中区文字可读） | full |
 | 69 | `69-tab-reveal-in-tree` | TAB 右键菜单定位项（需求原话「在左栏中定位到此文件」，上屏 Reveal in File Tree）——展开祖先、目标行现身（真实 WKWebView + 真实右键通道） | full |
 | 71 | `71-harness-tool-loop-read` | Harness ② 工具循环：vault_read 读文件并回答（change add-harness-probe，mock provider） | core |
+| 72 | `72-harness-patch-approve` | Harness ③ 免审 vault_patch：无批准卡直接落盘、只换命中段（未触及部分逐字节不变）、打开中会话同步、JSONL 留痕（change add-harness-probe；change replace-permission-modes-with-review-tiers-dec12 起 vault_patch 属免审层，mock provider） | core |
 | 74 | `74-harness-create-oexcl` | Harness ⑤ vault_create O_EXCL：撞名不覆盖、新名落盘（免审层：无批准闸；change add-harness-probe，mock provider） | full |
 | 76 | `76-harness-usage` | Harness ⑦ 上下文读数：usage → 控制行「ctx% · cache%」双读数（M370 起，分隔符小圆点与 modeline 同款） | full |
 | 77 | `77-harness-skill-load` | Harness ⑧ Skill：索引发现 + skill_load 按需加载 + 根外名拒绝（change add-harness-probe，mock provider） | full |
@@ -331,6 +332,7 @@
 | 934 | `934-dwh-session-review-tier-dec12` | 数据仓库查询会话形态：review 档下十条 bash -lc 只读查询零次进入批准闸、零次调用审查模型；两条必审写入交审查模型（放行一条 / 拒绝一条）（change replace-permission-modes-with-review-tiers-dec12 tasks 6.2，mock provider + 本地桩） | full |
 | 935 | `935-tier-boundary-actions-dec12` | 三档各一条越界动作（审查放行 / 问我 / 完全放开直接执行）与「审查 + 宽松」组合（change replace-permission-modes-with-review-tiers-dec12 tasks 6.3，mock provider） | full |
 | 936 | `936-review-reject-ask-user-dec12` | 审查拒绝后 agent 带 ask_user 重发进入人的批准卡（change replace-permission-modes-with-review-tiers-dec12 tasks 6.4，mock provider） | full |
+| 937 | `937-vault-allow-rule-dec12` | vault 命令规则 allow 免掉默认必审清单：review 档下 git push 命中 allow 规则直接执行、不送审（本地裸仓库作远端；change replace-permission-modes-with-review-tiers-dec12 tasks 6.1，mock provider） | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
