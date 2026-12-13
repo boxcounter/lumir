@@ -21,7 +21,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
-import { copyFixture, resolveVaultActionPath } from "./app.mjs";
+import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
@@ -5180,11 +5180,10 @@ test("front-matter fixtures 路径闸门：--check 与 copyFixture 共用 vault 
   fs.mkdirSync(outside, { recursive: true });
   const scenario = (fixtures) => ({ id: "fixtures-fence", item: 0, fixtures, steps: [{ name: "x", do: "sleep", ms: 1 }] });
 
-  // 允许面：普通 fixture（含子目录形态）照常拷进验收 vault。真实运行里 resetVault 已铺好目录，
-  // 这里自建 notes/ 只是为了在临时 vault 里复现同一前置。
+  // 允许面：普通 fixture（含子目录形态）照常拷进验收 vault。`fs.promises.cp` 会创建缺失的父
+  // 目录，因此这里不预建 notes/（resetVault 只拷 fixtures/ 根下的 .md，并不铺 notes/）。
   await copyFixture("plain.md");
   assert.ok(fs.existsSync(path.join(vault, "plain.md")));
-  fs.mkdirSync(path.join(vault, "notes"), { recursive: true });
   await copyFixture("notes/Alpha.md");
   assert.ok(fs.existsSync(path.join(vault, "notes", "Alpha.md")));
   assert.deepEqual(checkScenario(scenario(["plain.md"])), []);
@@ -5204,4 +5203,33 @@ test("front-matter fixtures 路径闸门：--check 与 copyFixture 共用 vault 
   assert.ok(checkScenario(scenario(["d/Alpha.md"])).some((p) => p.includes("fixtures[0]")));
   await assert.rejects(() => copyFixture("d/Alpha.md"), /必须落在/);
   assert.equal(fs.existsSync(path.join(outside, "Alpha.md")), false, "fixtures 链接逃逸不得落地");
+
+  // 拒绝面④：**源端**符号链接（评审 r1-delta2 P3-5）。在 fixtures/ 下临时建链接指向仓外文件与
+  // 仓外目录——源端不做真实路径判定时，copyFixture 会把仓外内容 / 链接拷进合成 vault（读泄漏）。
+  // fixtures/ 是仓内共享夹具目录，链接用 PID 后缀且 try/finally 保证异常路径也清干净。
+  fs.writeFileSync(path.join(outside, "secret.md"), "secret\n");
+  fs.writeFileSync(path.join(outside, "plain.md"), "outside plain\n");
+  const srcFileLink = path.join(fixturesDir(), `zz-fence-src-${process.pid}.md`);
+  const srcDirLink = path.join(fixturesDir(), `zz-fence-srcdir-${process.pid}`);
+  try {
+    fs.symlinkSync(path.join(outside, "secret.md"), srcFileLink);
+    fs.symlinkSync(outside, srcDirLink, "dir");
+    for (const entry of [path.basename(srcFileLink), `${path.basename(srcDirLink)}/plain.md`]) {
+      const problems = checkScenario(scenario([entry]));
+      assert.ok(
+        problems.some((p) => p.includes("源不在 fixtures 目录内")),
+        `静态检查应报源端越界：${entry} -> ${JSON.stringify(problems)}`,
+      );
+      await assert.rejects(() => copyFixture(entry), /源不在 fixtures 目录内/, `copyFixture 应拒绝源端越界：${entry}`);
+      assert.equal(fs.existsSync(path.join(vault, entry)), false, `源端越界不得拷进 vault：${entry}`);
+    }
+  } finally {
+    fs.rmSync(srcFileLink, { force: true });
+    fs.rmSync(srcDirLink, { force: true, recursive: true });
+  }
+  assert.equal(
+    fs.readdirSync(fixturesDir()).some((n) => n.startsWith("zz-fence-src")),
+    false,
+    "fixtures/ 下不得残留测试链接",
+  );
 });
