@@ -63,6 +63,7 @@ steps:
     do: key
     key: escape
     channel: cgevent
+    settleMs: 800
     expect:
       - label: 焦点回到编辑器正文
         ax: { focused: "AXTextArea" }
