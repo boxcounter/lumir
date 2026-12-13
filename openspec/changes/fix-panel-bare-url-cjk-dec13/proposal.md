@@ -63,18 +63,19 @@ harness 面板渲染裸 URL 时（`src/harness-panel.ts` 的 `appendLiteralUrl`�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `fix-panel-bare-url-cjk-dec13`；合并前） | 代码 tip `f193eca4`（实现 `dd3fc3dc`、尾随标点补剔与 spec 返修 `f193eca4`）；后续只改文档 |
+| implemented | 是（合并 `8fdc5c58`；分支 `fix-panel-bare-url-cjk-dec13`） | 代码 tip `f193eca4`（实现 `dd3fc3dc`、尾随标点补剔与 spec 返修 `f193eca4`）；其后只改文档，文档 tip `ffb0e461`；合并 origin/master `3145fe7d` / `5f95d197`（冲突仅 `COVERAGE.md` 重生成） |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（代码 tip `f193eca4`，`.local/missions/fix-panel-bare-url-cjk-dec13/gate-quick-r2.log`；首轮 `dd3fc3dc` 同读数 `gate-quick.log`）。visual：第一次 `GATE RESULT: 16/17 PASS（SKIP 0）` 退出码 1（唯一红 `wikilink-suggestion.spec.ts:865` 负载 flake，环境类、不计产品 FAIL，归因见 tasks 3.3；`gate-visual-run1.log`）→ 第二次整档 `GATE RESULT: 17/17 PASS（SKIP 0）` 退出码 0（`3020 passed / 16 skipped`，`gate-visual-run2.log`）。单测：面板 `harness-bare-url-cjk` 14 条、编辑器 `literal-link` 20 条，反向必红读数见 tasks 2.5 |
+| machine PASS | 是 | quick：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（代码 tip `f193eca4`，`.local/missions/fix-panel-bare-url-cjk-dec13/gate-quick-r2.log`；首轮 `dd3fc3dc` 同读数 `gate-quick.log`；合并 tip `3145fe7d` 同读数，`gate-quick-merge-3145fe7d.log`，EXIT=0）。合并后整档 visual（合并 tip `3145fe7d`，按队列，`gate-visual-merge-3145fe7d.log`）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0，`GATE PASS visual-regression 3208s`，零基线差异、零 `--update`。代码 tip 上的两次整档见下。visual：第一次 `GATE RESULT: 16/17 PASS（SKIP 0）` 退出码 1（唯一红 `wikilink-suggestion.spec.ts:865` 负载 flake，环境类、不计产品 FAIL，归因见 tasks 3.3；`gate-visual-run1.log`）→ 第二次整档 `GATE RESULT: 17/17 PASS（SKIP 0）` 退出码 0（`3020 passed / 16 skipped`，`gate-visual-run2.log`）。单测：面板 `harness-bare-url-cjk` 14 条、编辑器 `literal-link` 20 条，反向必红读数见 tasks 2.5 |
 | native PASS | 是 | 场景 `152c-harness-bare-url-cjk-dec13`：修复后 run4 `PASS`（20 条 PASS = 前置 2 + settle 17 + 截图 1）；修复前（面板与 `links.ts` 还原为 `e50ae3a8`）run3 `FAIL`，settle 12 条断言里 8 条判红；只收窄 CJK 不补剔尾随标点的变异 run5 `FAIL`，新增 3 条判红。证据 `.local/missions/fix-panel-bare-url-cjk-dec13/native/`（各 run 的 `status.txt`、`steps.md`、`ax/`、`shots/`）；首跑 run1 的 1 条 FAIL 是测试 oracle 缺陷（裸 URL 锚无 `help`），不计产品 FAIL |
+| 独立评审 | 是：r1 clean-with-nits（绑 `21845b78`，条件 visual PASS 已满足）→ r1-delta needs-changes（绑 `27ceb72e`，findings 均为文档）→ r1-delta2 clean-with-nits（绑 `ffb0e461`） | `.local/reviews/fix-panel-bare-url-cjk-dec13-r1.md`、`…-r1-delta.md`、`…-r1-delta2.md`；r1-delta 评审的是 `f193eca4` 的代码改动（尾随标点剔除），结论 needs-changes 只因 findings 全在文档；`ffb0e461` 之后分支只多 merge origin/master 提交 |
 | archived | 否：待归档 | 无 |
 
 未发生项写「否」/「不适用」+ 原因；失败项按四类归因，不混算（本 change：首跑真机 1 条 = 测试 oracle 缺陷；visual 第一次 1 条 = 环境负载 flake；均非产品缺陷）。
 
-### 五要件（归档前，供编排方补全）
+### 五要件（归档前）
 
 1. **方案已批准**：节点 1 = Alex 2026-12-13「确定 bug，安排处理」（编排方转述）。实现期新增的**一项编辑器行为变化**——收窄后补剔 GFM 尾随标点（What Changes 第 4 条）——由 lead 依据 Alex「确定 bug 直接修」口径**代裁并入，并已当面知会 Alex**；其余无静默扩 scope。
-2. **独立 reviewer**：r1 clean-with-nits 绑 `21845b78`（`.local/reviews/fix-panel-bare-url-cjk-dec13-r1.md`）；r1-delta needs-changes（仅文档）已按 tasks 2.8 与本记录返修（`.local/reviews/fix-panel-bare-url-cjk-dec13-r1-delta.md`）；复评由编排方安排。
+2. **独立 reviewer**：r1 clean-with-nits 绑 `21845b78`（visual 条件已满足；`.local/reviews/fix-panel-bare-url-cjk-dec13-r1.md`）→ r1-delta needs-changes 绑 `27ceb72e`（评审对象含 `f193eca4` 的代码改动，findings 均为文档，已按 tasks 2.8 返修；`…-r1-delta.md`）→ r1-delta2 clean-with-nits 绑 `ffb0e461`（`…-r1-delta2.md`，无 P1 / P2）。`ffb0e461` 之后分支只多 merge origin/master 提交。
 3. **tasks**：全部勾选（`grep -c '^- \[x\]'` 与总数一致，无放弃项）。
 4. **门禁与真机证据**：见上表，machine 与 native 分列。
-5. **规格对账**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 11 份 delta，29 条 MODIFIED，对比 677 段，无静默丢段…）`；`validate --all --strict` `Totals: 36 passed, 0 failed (36 items)`；归档跟踪队列有且仅有一条本 change 条目（`docs/backlog.md`）。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，5 条 MODIFIED，对比 113 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目（`docs/backlog.md`）。
