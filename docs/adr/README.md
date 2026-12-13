@@ -44,4 +44,4 @@
 | [0009](0009-selection-shape-principle.md) | 选区形状原则——选区必须有可见形状，编辑只作用于形状覆盖的内容 | accepted |
 | [0010](0010-activatable-elements-principle.md) | 内容里可激活元素的交互原则——外观如实、手势同义、每个面显式声明 | accepted |
 | [0011](0011-harness-sandbox-and-auto-review.md) | harness 权限重做——OS 沙箱定边界、审查模型代批、vault 内策略文件定路径 | accepted |
-| [0012](0012-editing-reveal-only.md) | 编辑层只显露、不预演——屏幕上的结构与按键判定都以解析树为准 | proposed |
+| [0012](0012-editing-reveal-only.md) | 编辑层只显露、不预演——屏幕上的结构与按键判定都以解析树为准 | accepted |
