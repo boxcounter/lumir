@@ -824,13 +824,12 @@ export function harnessSetThinkingEffort(effort: ThinkingEffort): Promise<void> 
  * 缓存写入两值 + 成因标注；旧 `cache_pct` 单回合键退役。M526 的五个绝对值键与事件侧同属一份
  * 载荷——同键同值不变量见 HarnessEvent 的 usage 成员注：两侧键集合由同一份 `UsageSnapshot`
  * 序列化产出，改一侧即须同改另一侧）、
- * `pending_approvals[]{id,tool,diff?,argv?,purpose?,reason?,cron_task?,policy_change?,web?,remember?,persist_rule?,source}`（列表，change
+ * `pending_approvals[]{id,tool,diff?,argv?,purpose?,reason?,cron_task?,policy_change?,web?,source}`（列表，change
  * add-harness-subagents §8.3 起替代单槽 `pending_approval`：并行时多个子运行可以同时等批准；
  * `source` 是发起者，`kind: "subrun"` 的卡渲染在任务面板该 run 的行内。argv 是**字符串数组**，
  * M406 起与事件侧同型——此前前端按 string 读，快照恢复把数组整段丢弃；purpose 是 M413 契约
- * 字段（批准卡展示用途句）；`remember` / `persist_rule` 是 change harness-permission-rules-oct23
- * 起的两个次级动作开关（会话记忆粒度 / 持久规则原文，**缺键 = 不渲染该按钮**——M413 的「缺键按
- * 可见处理」已按 D3 裁决翻转）；cron_task 是 change add-cron-conversational-registration 的可选
+ * 字段（批准卡展示用途句）；旧版载荷里的 `remember` / `persist_rule` 一律不读（批准卡只有采纳 / 拒绝，
+ * change replace-permission-modes-with-review-tiers-dec12）；cron_task 是 change add-cron-conversational-registration 的可选
  * 字段，与事件侧同源同形）、
  * `auto_wake{chain,max,blocked}` / `subrun_usage{<model>:{…}}`（change add-harness-subagents：
  * 自动唤醒链读数与子运行按模型分桶）、`warn_ctx_pct`（缺省 85）、`thinking{level,supported}`

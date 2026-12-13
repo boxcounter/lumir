@@ -5158,6 +5158,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   let permState: PermissionControlState | null = null;
   /** 在途写回的个数：非零时 `harness_sandbox_state` 的回包不覆盖读数（先发的重取回包不得盖掉后发的选择）。 */
   let permWritesInFlight = 0;
+  /** vault 代际：每次切 vault +1。写回 / 确认框都在发起时记下代际，回来时代际已变 ⇒ 整条 no-op——后端按**当前**
+   *  VaultState 写策略文件，旧 vault 上弹出的确认框若在切换后才被确认，会把 full / off 写到新 vault 上
+   *  （review-c-ui-r1 UI-P3-2）；在途计数也按代际收口，不会被切换清零后再减成负数。 */
+  let permEpoch = 0;
   let lastChip: HarnessContextBlock | null | "none" = null;
   /** 已由后端确认「受 vault 权限策略 deny 保护」的当前文件路径（change add-vault-permission-policy-dec12）：
    *  与 `lastChip.path` 相等时 chip 显示「未注入」。判定在后端（`harness_path_denied` 与发送闸共用
@@ -7361,6 +7365,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  懒建（面板不弹框时零 DOM）。 */
   let permConfirm: ConfirmDialogHandle | null = null;
   let permConfirmTarget: PermTarget | null = null;
+  let permConfirmEpoch = 0;
 
   /** 确认框关闭后的焦点：浮层还开着就回到触发它的那一项（浮层保持打开，Esc 仍只收浮层），否则回 chip。 */
   function restorePermFocus(): void {
@@ -7383,12 +7388,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   function openPermConfirm(target: PermTarget): void {
     permConfirmTarget = target;
+    permConfirmEpoch = permEpoch;
     permConfirm ??= createConfirmDialog({
       mount: document.body,
       onConfirm: () => {
         const confirmed = permConfirmTarget;
+        const epoch = permConfirmEpoch;
         permConfirmTarget = null;
-        if (confirmed !== null) applyPermSwitch(confirmed);
+        // 代际守卫：确认框是在旧 vault 上弹出的 ⇒ 不写（切 vault 时本该已被关闭，这是第二道）。
+        if (confirmed !== null && epoch === permEpoch) applyPermSwitch(confirmed);
       },
       restoreFocus: restorePermFocus,
     });
@@ -7427,9 +7435,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     applyPermChip();
     rebuildPermPopIfOpen(target.seg);
     permWritesInFlight += 1;
+    const epoch = permEpoch;
     const write = target.seg === "tier" ? harnessSetTier(target.id) : harnessSetSandbox(target.id);
     write
       .catch((e: unknown) => {
+        if (epoch !== permEpoch) return; // 写回发起后切了 vault：旧 vault 的失败不回滚新 vault 的读数
         if (permState !== null) {
           // 按字段回滚：另一个字段此间的乐观更新不受影响。
           permState =
@@ -7443,6 +7453,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         appendError(t("D348", { message: errorMessage(e) }));
       })
       .finally(() => {
+        if (epoch !== permEpoch) return; // 切换时计数已按新代际重置
         permWritesInFlight -= 1;
         if (permWritesInFlight === 0) refreshSandboxState();
       });
@@ -12523,7 +12534,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     void restoreDraft();
     // 沙箱状态属于 vault：先藏旧 vault 的提示，再取新 vault 的。
     // 档位与沙箱控件同理：档位按 vault 记住，切走的瞬间不显示旧 vault 的读数。
+    permEpoch += 1;
     permWritesInFlight = 0;
+    permConfirm?.close();
+    permConfirmTarget = null;
     setSandboxState(null);
     refreshSandboxState();
   }
