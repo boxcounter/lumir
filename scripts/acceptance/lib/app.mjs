@@ -2191,9 +2191,47 @@ export function canonicalGuardPath(p, depth = 0) {
  *  将来再有新的套件自有根，只改这一个函数；不要在动作里各写一份前缀比较。两个合成 vault
  *  不是「额外根」，它们是绝对路径的默认放行面。
  */
+/**
+ * 套件自有根（当前 `$outside`）的**入口护栏**（finding-727 P3-6，fail-closed）。
+ *
+ * `$outside` 是跨运行持久的目录，且宽松沙箱下**被测产品**会往里写（935 / 937 的 `cli_run`）。
+ * 它一旦被换成指向别处（例如 HOME）的符号链接，整个链接目标就会成为可写 / 可删根——而套件
+ * 自己的动作造不出链接，残留现场却会跨运行继承。因此放行前先钉住「它就是这个真实目录」：
+ *   - 根本身是符号链接 ⇒ 拒；
+ *   - 根存在但不是目录 ⇒ 拒；
+ *   - 根的真实路径 MUST 恰为「父目录真实路径 + 根名」——缺省即
+ *     `<repo>/.local/acceptance/outside`（父目录 = envHome 的父目录，随
+ *     `LUMIR_ACCEPTANCE_RESULTS` 覆写而移动，与 vault 的白名单同族）。
+ * 与两个合成 vault 的 `assertVaultPathAllowed` 同一取向：入口不成立时不把根放进白名单。
+ */
+function resolveSuiteOwnedRoot(dir, label = "套件自有根") {
+  const parent = canonicalGuardPath(path.dirname(dir));
+  const expected = path.join(parent, path.basename(dir));
+  let st = null;
+  try {
+    st = lstatSync(dir);
+  } catch (e) {
+    if (e.code === "ENOENT") return expected; // 尚未创建：落点仍由父真实路径唯一决定，安全
+    throw new StepError(`${label} 无法检查（${dir}）：${e.message}`);
+  }
+  if (st.isSymbolicLink()) {
+    throw new StepError(`${label} 是符号链接，拒绝（fail-closed）：${dir} -> ${readlinkSync(dir)}`);
+  }
+  if (!st.isDirectory()) {
+    throw new StepError(`${label} 不是目录，拒绝（fail-closed）：${dir}`);
+  }
+  const real = realpathSync(dir);
+  if (real !== expected) {
+    throw new StepError(
+      `${label} 的真实路径不是「父目录真实路径 + ${path.basename(dir)}」，拒绝（fail-closed）：${dir} -> ${real}`,
+    );
+  }
+  return real;
+}
+
 function suiteOwnedRoots() {
   // 与 execute.mjs 的 `$outside` token 同源（`path.join(path.dirname(envHome()), "outside")`）。
-  return [path.join(path.dirname(envHome()), "outside")];
+  return [resolveSuiteOwnedRoot(path.join(path.dirname(envHome()), "outside"), "$outside")];
 }
 
 /** `canonical` 是否**严格**位于 `root` 之下（不等于根本身）。 */

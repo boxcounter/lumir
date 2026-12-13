@@ -986,8 +986,13 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
   放行根的**唯一扩展点**；隔离配置目录的写入口径只由 `util.mjs::envRelPath` 定义，不在这里
   开第二条通道。
 - **符号链接**：写盘类先按真实路径规范化（含悬空链接的目标展开、链父目录先 realpath 再解析
-  相对目标）再判，链接指向 root 之外即拒；`vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种
-  形态都覆盖。`vaultRm` 不跟随最后一段：删链接本身，链接目标不受影响。
+  相对目标）再判，绝对路径写盘的**最后一段**同样跟随——链接指向 root 之外即拒，链接目标不会被
+  改写；`vault/<链接>/<文件>` 与 `vault/<悬空链接>` 两种形态都覆盖。`vaultRm` 不跟随最后一段：
+  删链接本身，链接目标不受影响。
+- **`$outside` 入口护栏（P3-6，fail-closed）**：`suiteOwnedRoots()` 的根 MUST 是真实目录——根本身
+  是符号链接、不是目录、或真实路径不是「envHome 父目录真实路径 + outside」（缺省即
+  `<repo>/.local/acceptance/outside`）时拒绝；它跨运行持久、宽松沙箱下被测产品会往里写，
+  不能只靠路径前缀。
 - **递归删除不放松落点**：`vaultRm` 的 `recursive` 只改 `rm` 的 flag，递归与非递归共用
   同一道闸门。
 - **未知键 fail-loud**：四个动作只接受各自键表（如 `vaultRm` 不接受 `vault`），写错键名在
@@ -1002,6 +1007,8 @@ editor 配置项」构造**启动口径**用——不必每加一个键就回来
 其余写盘动作的落点约束（现状，不归本闸门管）：`envWrite` / `mockFill` / `seed.envFiles` /
 `envChmod` 只收相对 `<envHome>/lumir` 的路径（`envRelPath`，拒绝对路径与 `..`）；`configWrite` /
 `cronStateEdit` / `cronTaskEdit` / `restart.windowState` 的落点都是隔离配置目录下的固定文件；
+顶层 `policy:`（第 3 环的 `writeVaultPolicy`）落点是固定文件 `<vault>/.lumir/permissions.json`，
+先过 `assertVaultPathAllowed`，不是场景给的自由路径；
 `seed.generatedFixtures` 走 `vaultRelPath`（字面拒绝绝对路径与 `..`，不做符号链接规范化——它在
 vault 重置之后、起 app 之前执行，fixtures 目录里没有链接，这是已知的低风险边界）；
 `migrateHarnessSessions` 只以隔离配置目录为入参跑仓内一次性脚本。
@@ -1244,6 +1251,12 @@ AX 照样暴露浮层项、报的还是**未裁的完整包围盒**（证据 `.l
 （每次运行唯一的短记号，进程内恒定、无空白）：给「同一场景反复跑时不能与上一次重名」的场合用
 ——典型是 cron 任务的 `id`，而它同时就是**系统通知标题**；写死 `id` 时，上一次运行留在通知中心
 里的同标题通知会满足 `waitForNotification` 的新鲜度基线，被当成这次投递的横幅（场景 170 的现场）。
+**第 3 环新增 `$env` / `$outside`**：`$env` = 隔离配置目录下的场景工作区（`<envHome>/lumir`），
+给起 app 之前预置 / 运行期改写的 mock fixture 副本用（模板由 `seed.envFiles` 预置、`mockFill` 就地
+替换；`envWrite` / `envChmod` 仍只收相对 `<envHome>/lumir` 的路径）；`$outside` = vault / 临时目录 /
+Lumir 配置目录之外的合成目录（`<envHome>/../outside`），给「沙箱外」预置与导出目标用——它是路径闸门
+`suiteOwnedRoots()` 里唯一的非 vault 放行根（见「vault 类动作的路径闸门」节），入口护栏要求它必须是
+真实目录、不能是符号链接。
 
 匹配值：字符串按**子串**；`/.../` 包起来按正则。注意**正则一律带 `m` flag**（`lib/execute.mjs` 的 `matcher()`），
 所以 `^`/`$` 是**行**边界而不是字符串边界：要断言「文档末尾」得写 `(?![\\s\\S])`（负向先行断言后面没有字符）。

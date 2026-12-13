@@ -5126,6 +5126,17 @@ test("vault 动作运行期闸门：四个动作的逃逸各自判红且不产�
   assert.equal(outsideRootRm.status, "FAIL");
   assert.match(outsideRootRm.records.at(-1)?.detail ?? "", /根目录本身/);
 
+  // ⑨c 绝对路径写盘时**最后一段**是链接指向外部：写盘会跟随最后一段 ⇒ 必须 FAIL，且链接目标
+  //     内容不变（评审 r1-delta3 P3-7；变异 O3「绝对路径分支不跟随最后一段」必须变红）。
+  fs.writeFileSync(path.join(escape, "victim.md"), "outside\n");
+  fs.symlinkSync(path.join(escape, "victim.md"), path.join(suiteOutside, "lnk.md"));
+  const outsideLinkWrite = await drive(root, {
+    steps: [{ name: "绝对路径写链接", do: "vaultWrite", file: path.join(suiteOutside, "lnk.md"), content: "HACKED\n" }],
+  });
+  assert.equal(outsideLinkWrite.status, "FAIL");
+  assert.match(outsideLinkWrite.records.at(-1)?.detail ?? "", /只允许套件自有根/);
+  assert.equal(fs.readFileSync(path.join(escape, "victim.md"), "utf8"), "outside\n", "链接目标不得被改写");
+
   // ⑩ vaultRm 对符号链接删链接本身、不删目标（P3-4）；指向 vault 外的链接同样只删链接。
   fs.writeFileSync(path.join(vault, "rm-real.md"), "real\n");
   fs.symlinkSync(path.join(vault, "rm-real.md"), path.join(vault, "rm-link-real.md"));
@@ -5294,4 +5305,40 @@ test("退役的 config.harness.permission_mode / permissions 被点名到新位�
     const problems = checkScenario({ ...POLICY_BASE, config: { harness: { provider: "mock", [key]: key === "permissions" ? { allow: [] } : "read_only" } } });
     assert.ok(problems.some((p) => p.includes(`config.harness.${key} 已随旧三档权限模式退役`) && p.includes("policy:")), problems.join("\n"));
   }
+});
+
+// finding-727 P3-6：$outside 是跨运行持久目录，且宽松沙箱下被测产品会往里写。它若是符号链接，
+// 整个链接目标就会变成可写 / 可删根——入口必须 fail-closed（与两个合成 vault 的白名单同族）。
+test("$outside 根入口护栏：根是符号链接时写 / 删都 fail-closed（finding-727 P3-6）", async () => {
+  const root = tmpRoot("outside-root-guard");
+  useTmpEnv(root);
+  const suiteOutside = path.join(root, "outside");
+  const external = path.join(root, "external");
+  fs.mkdirSync(external, { recursive: true });
+  fs.writeFileSync(path.join(external, "keep.md"), "keep\n");
+  fs.symlinkSync(external, suiteOutside, "dir");
+
+  // 静态层：--check 同样报出（与运行期共用 resolveVaultActionPath → suiteOwnedRoots）。
+  const problems = checkScenario({
+    id: "outside-root-guard",
+    item: 0,
+    steps: [{ name: "写", do: "vaultWrite", file: path.join(suiteOutside, "new.md"), content: "x" }],
+  });
+  assert.ok(problems.some((p) => p.includes("符号链接")), JSON.stringify(problems));
+
+  // 运行期写：FAIL，且链接目标里没有新文件。
+  const write = await drive(root, {
+    steps: [{ name: "写外部根", do: "vaultWrite", file: path.join(suiteOutside, "new.md"), content: "x\n" }],
+  });
+  assert.equal(write.status, "FAIL");
+  assert.match(write.records.at(-1)?.detail ?? "", /符号链接/);
+  assert.equal(fs.existsSync(path.join(external, "new.md")), false, "不得写进符号链接目标");
+
+  // 运行期删：FAIL，链接目标里的文件仍在。
+  const rm = await drive(root, {
+    steps: [{ name: "删外部根", do: "vaultRm", file: path.join(suiteOutside, "keep.md") }],
+  });
+  assert.equal(rm.status, "FAIL");
+  assert.match(rm.records.at(-1)?.detail ?? "", /符号链接/);
+  assert.ok(fs.existsSync(path.join(external, "keep.md")), "不得删符号链接目标里的文件");
 });
