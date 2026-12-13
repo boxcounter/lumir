@@ -15,7 +15,7 @@
 - [x] 1.3 `tools.rs:1553` spawn 点改经 `sandbox-exec`；cwd / env / PATH 注入 / 进程组 / 超时不变（既有单测全绿）
 - [x] 1.4 规则生成或启动失败时返回 `cli_sandbox_unavailable`，不执行命令
 - [x] 1.5a 策略文件 `sandbox` 字段（`permissive` / `off`）；`off` 时不经沙箱 spawn；常驻提示与工具卡「无沙箱」标记（copy-data 中英文）；`permissions_update` 拒绝 `off`（文案 D1247 / D1248 / D1249；`permissions_update` 拒绝任何 `sandbox` 入参、不出卡）
-- [ ] 1.5 仓库根新增 `NOTICE`，保留 Codex 基础策略的署名与 Apache-2.0 声明
+- [x] 1.5 仓库根新增 `NOTICE`，保留 Codex 基础策略的署名与 Apache-2.0 声明（转由第 3 环落地：本环规则未派生 Codex 文件，第 3 环的严格级别派生时已新增 NOTICE）
   > 本环**暂缓**：宽松规则是自写的 `allow default` + deny，没有派生 Codex 的 `seatbelt_base_policy.sbpl`，无署名义务（`sandbox.rs` 模块头同写）；严格级别（第 3 环）派生该文件时随之新增 NOTICE。
 
 ## 2. 授权
@@ -35,4 +35,4 @@
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 4.2 macOS 本机 `scripts/gate.sh quick` 全绿（逃逸用例只在 macOS 运行）
 - [x] 4.3 新增断言逐条做反向必红实测（例：从规则里去掉一条 deny，对应逃逸用例必须转红），红绿两次读数记进证据
-- [ ] 4.4 节点 2 记录按 `proposal.md` 五态表填写
+- [x] 4.4 节点 2 记录按 `proposal.md` 五态表填写

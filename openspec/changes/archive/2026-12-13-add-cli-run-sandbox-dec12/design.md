@@ -44,7 +44,7 @@
 - **NFC / NFD**（评审 review-b-r1-delta1 N-P2-1）：`Policy::matches` 比较前统一做 NFC 再小写（新增依赖 `unicode-normalization`，许可证 (MIT OR Apache-2.0) AND Unicode-3.0；传递依赖只有已在锁文件里的 `tinyvec`）。模式多半是 NFC、盘上文件名可能是 NFD（HFS+ / 压缩包 / 部分应用）；APFS 与 Seatbelt 都不区分，匹配这一侧也必须不区分，否则 vault 工具放行读取、`matched_entries` 找不到命中项而漏掉祖先链保护（克隆 / 改名其父目录即可带出内容）。同一处修复了第 1 环 vault 工具的同一缺口。
 - **已知限制（与硬链接并列）**：
   - deny 只保护**该路径本身**：已进 git 历史、备份、同步盘、Spotlight 索引里的既有副本不受保护（`git show HEAD:<deny 文件>` 能读出内容）。加 deny 前先确认文件是否已入 git 历史；批准卡与 `permissions_update` 的说明里写了这一句（D1250）。
-  - 沙箱外已在运行的服务（tmux / screen 的 socket、docker、ssh-agent 等）与宽松级别可写的自动执行位置（LaunchAgents、shell rc）这类**延迟 / 间接委托**未覆盖，已按裁决点 2 上报 Alex；探针读数在本机 `.local/probes/cli-run-sandbox-dec12/delegation-sockets.md`。
+  - 沙箱外已在运行的服务（tmux / screen 的 socket、docker、ssh-agent 等）与宽松级别可写的自动执行位置（LaunchAgents、shell rc）这类**延迟 / 间接委托**未覆盖。按裁决点 2 上报后，Alex 2026-12-13 裁决「维持现状，如实写明限制」（选项 A），作为隐私保证的已知缺口写入 ADR 0011 第 4、6 节；探针读数在本机 `.local/probes/cli-run-sandbox-dec12/delegation-sockets.md`。
 - **授权的三种位置**：授权路径是被登记 vault 的根或其上层 ⇒ 该 vault 不再整体拒绝，换成它自己的 deny；授权路径**位于**被登记 vault 里面 ⇒ 该 vault 仍整体拒绝，用 `(require-all (subpath V) (require-not (subpath 授权子树)))` 只挖开子树（规则里没有 allow），该 vault 的 deny 照样生效；该 vault 策略非法 ⇒ 整体拒绝、不挖任何洞，面板告警。当前 vault 嵌在被拒的 vault 里时同样挖掉当前 vault（否则连 cwd 都读不了）。
 - **`cli_run` 的 vault 内写改道层**（`cli_redirected_to_vault_tool`）先于沙箱：`touch .lumir/…`、`mv archive …` 这类能静态识别的写命令在 spawn 之前就被改道，不会走到沙箱。沙箱兜的是改道层识别不了的形态（`python3 -c`、`bash -lc`、已启动的后台进程……），真机场景 933 与逃逸用例都用这类形态。
 
