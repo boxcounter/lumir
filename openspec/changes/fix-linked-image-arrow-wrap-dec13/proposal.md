@@ -44,8 +44,20 @@ README 徽章这类写法 `[![徽章](b.svg)](https://…)` 正常显示时，�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支，未合并） | 分支 `fix-linked-image-arrow-wrap-dec13`，评审 r1 返修后 tip 见 git log |
+| implemented | 是（分支 `fix-linked-image-arrow-wrap-dec13`；合并 master 的 merge hash 见「归档后」） | 评审 r1-delta2 clean 绑 `3e8e3a05` |
 | released | 否：本批不打包 | 无 |
 | machine PASS | 是 | 整档 visual 在 `cab43727`（评审 r1-delta 返修 + 合入 master 后）：`GATE RESULT: 17/17 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-linked-image-arrow-wrap-dec13/80-gate-visual.log`）；同 tip quick `GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`78-gate-quick.log`） |
-| native PASS | 否：场景已写，待 device-runner 跑 | 待填 |
-| archived | 否：待归档 | 待填 |
+| native PASS | 是：222i PASS（`3e8e3a05`）+ 222h / 12m PASS（`35b800bc`） | `.local/acceptance/2026-12-13/badge-arrow-final2/`（222i）、`.local/acceptance/2026-12-13/badge-arrow-final/`（222h / 12m，其后 src 未变） |
+| archived | 否：待归档 | 归档提交 hash + `--archived` PASS 读数见「归档后」 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 Alex 2026-12-13「修，请你安排。但先不要安排真机验证。」+「A」（外观 A：套链接图片的 ↗ 尾标与图片同一行）+「可以跑真机了」，记录于 proposal「节点 1」节。实现期 lead 代裁（`.local/reviews/dogfood-dec11/decision-log.md` 2026-12-13 各行：09:45 基线与并入光标修复、12:25、17:40 两行、17:50 与 20:05 更正、19:50）。
+2. **独立 reviewer**：非作者 reviewer，r1 needs-fix（`.local/reviews/dogfood-dec11/review-badge-arrow-r1.md`）→ r1-delta needs-fix（`-r1-delta.md`）→ r1-delta2 clean（`-r1-delta2.md`，绑 `3e8e3a05`）。
+3. **tasks 完成**：tasks.md 全勾（4.7 真机 222i + 222h/12m PASS、4.8 节点 2 记录已填）；无未勾项。
+4. **门禁与真机证据**：见上表 machine PASS / native PASS 两行。基线 1 张像素基线，lead 依 Alex 选定的 A 代过目。
+5. **规格对账（归档前读数）**：attachment-display 1 条 MODIFIED（图片显示宽度的时序无关性）、editor-live-preview 1 条 MODIFIED（标准 Markdown 链接的形态分类）；`validate --all --strict` PASS；`docs-check.sh` `docs-check: PASS`；`openspec-archive-check` 门禁模式 PASS（无静默丢段）；归档跟踪队列 `docs/backlog.md` 已落本 change 一条（唯一）。
+
+### 归档后（归档完成后补）
+
+（待归档后追加归档提交 hash、包装器输出、修链读数与 `--archived` PASS 读数）

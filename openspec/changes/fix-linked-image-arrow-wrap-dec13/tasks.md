@@ -34,5 +34,5 @@
   - 评审 r1 返修并合入 master 后：整档 visual `9e71ab09` `GATE RESULT: 17/17 PASS（SKIP 0）`、退出码 0（`67-gate-visual.log`）；上一轮 `8c679806` 16/17（webkit 普查 readonly-doc 一次探针超时，单跑 8/8 未复现，按时序加固后 10/10）见 `65-gate-visual*.log`
   - 评审 r1-delta 返修并再次合入 master 后：整档 visual `cab43727` `GATE RESULT: 17/17 PASS（SKIP 0）`、退出码 0（持锁，`80-gate-visual.log`）；quick 同 tip 15/15、退出码 0（`78-gate-quick.log`）
 - [x] 4.6 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（36 passed，quick 的 openspec-validate 项同读数）
-- [ ] 4.7 真机场景（222i：小徽章 / 满栏宽两种套链接图片——渲染态尾标与图片同一行、悬停徽章截图留证光标形态、单击尾标弹链接菜单、⌘-点击打开外链、光标进入后显露原文）：场景已写、`run.mjs --check` 通过，待 device-runner 跑
-- [ ] 4.8 节点 2 记录按 `proposal.md` 的五态表填写
+- [x] 4.7 真机场景 222i PASS（`3e8e3a05`，`.local/acceptance/2026-12-13/badge-arrow-final2/`）；222h / 12m PASS（`35b800bc`，`.local/acceptance/2026-12-13/badge-arrow-final/`，其后 src 未变）
+- [x] 4.8 节点 2 记录已按 `proposal.md` 的五态表填写（见 proposal.md）
