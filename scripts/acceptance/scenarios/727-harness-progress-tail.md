@@ -177,6 +177,18 @@ steps:
     waitFor:
       has: ["PT-STOP-A 第一片已到达。", "正在生成回复…"]
     timeoutMs: 20000
+  # stopping 帧的可观测窗口：fixture 里 PT-STOP-A 之后是一条空响应 + `delay_ms: 6000`
+  # （mock 的 **不可中断** 睡眠，见 src-tauri/src/harness/llm.rs 模块头）。点击停止后相位停在
+  # stopping，直到它睡满、turn 在检查点收口——窗口是秒级而非毫秒级。
+  # 历史与判据（测试 oracle 缺陷，2026-12-12）：本轮原用 `cli_run sleep 2` 撑窗口；change
+  # fix-cli-run-stop-dec09 让停止在 20ms 内杀掉 cli_run 后，stopping 只存活几十毫秒，点击 →
+  # AX 读回的往返（百毫秒级）会稳定漏掉它（真机 2026-12-12 两跑判红、2026-12-09 一次偶然
+  # 判绿 = 竞态）。stop 点击到相位渲染是同步的，缺的是**可观测的宽窗**，故不再靠运气撞帧。
+  # `sleep` 那一步只等工具轮（vault_read，毫秒级）返回、延迟响应确实开始睡——之后点击
+  # 一定落在 6 秒窗口里。
+  - name: 等不可中断的收口窗开始
+    do: sleep
+    ms: 1000
   - name: 点击停止并记录 stopping 冻结帧
     do: click
     target: { role: AXButton, name: "^停止$" }
