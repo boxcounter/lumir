@@ -142,6 +142,8 @@ export const READONLY_DRIVER: FaceDriver = {
     await expect(page.locator(".lumir-qo")).toBeHidden();
     await expect(page.locator(".modeline-path")).toContainText("外部文档.md");
     await expect(page.locator(".cm-lp-link").first()).toBeVisible();
+    // 徽章图片异步加载：等到终态 <img> 在场再普查，否则「逐个手形元素点一次」按序号重新标记时图片可能还没出现，序号错位、找不到探针（WebKit 实测）。
+    await expect(page.locator(".cm-lp-image img")).toHaveCount(1);
   },
 };
 
