@@ -289,7 +289,51 @@ test('桥接：REMOVED 指向的不是 RENAMED 的 TO 名 ⇒ 仍报 removed-mis
   const wrongRemoved = checkDelta(bridge({ added: BRIDGE_FULL, removed: '另一个不存在的条' }), LIVING).problems.map((p) => p.kind);
   assert.deepEqual(wrongRemoved, ['removed-missing']);
   const ghost = checkDelta(bridge({ added: BRIDGE_FULL, renamedFrom: '不存在的条' }), LIVING).problems.map((p) => p.kind).sort();
-  assert.deepEqual(ghost, ['added-exists', 'renamed-missing']);
+  // FROM 不存在 ⇒ 没有 ADDED 回来的那一对，REMOVED 临时名也不再放行
+  assert.deepEqual(ghost, ['added-exists', 'removed-missing', 'renamed-missing']);
+});
+
+test('桥接收窄：RENAMED + REMOVED 但没有 ADDED 回来 ⇒ 真删除，报 removed-missing（去掉收窄则会被放行）', () => {
+  const noAdd = `# demo 增量规格
+
+## RENAMED Requirements
+
+- FROM: \`### Requirement: 演示条\`
+- TO: \`### Requirement: 临时名\`
+
+## REMOVED Requirements
+
+### Requirement: 临时名
+`;
+  const kinds = checkDelta(noAdd, LIVING).problems.map((p) => p.kind);
+  assert.deepEqual(kinds, ['removed-missing']);
+});
+
+test('桥接收窄：RENAMED 的 TO 撞 living 已有名 ⇒ 报 renamed-target-exists（归档会撞名）', () => {
+  const living2 = `${LIVING}
+### Requirement: 另一条
+
+另一条 SHALL 存在。
+
+#### Scenario: 场景戊
+
+- **WHEN** 发生戊
+- **THEN** 得到戊结果
+`;
+  const delta = `# demo 增量规格
+
+## RENAMED Requirements
+
+- FROM: \`### Requirement: 演示条\`
+- TO: \`### Requirement: 另一条\`
+
+## ADDED Requirements
+
+${BRIDGE_FULL}`;
+  const kinds = checkDelta(delta, living2).problems.map((p) => p.kind);
+  assert.deepEqual(kinds, ['renamed-target-exists']);
+  // 对照：TO 是 living 里没有的临时名时同一结构放行
+  assert.deepEqual(checkDelta(bridge({ added: BRIDGE_FULL }), living2).problems, []);
 });
 
 test('parseRenames 只认 RENAMED 段里的 FROM / TO 对', () => {

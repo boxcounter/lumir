@@ -31,7 +31,7 @@
 //
 // RENAMED 桥接（2026-12-14，change rename-historical-scenarios-dec14）：给 requirement 的场景换名时，MODIFIED 与
 // 「同名 REMOVED + ADDED」都过不了 1.12 的 validate，只能 RENAMED（腾名）→ REMOVED（临时名）→ ADDED（原名）。
-// 本脚本把「ADDED 恰为本 delta 某条 RENAMED 的 FROM 名」当整块替换，与 MODIFIED 同一判据对账。
+// 本脚本把「ADDED 恰为本 delta 某条 RENAMED 的 FROM 名」当整块替换，与 MODIFIED 同一判据对账；REMOVED 临时名只在其 FROM 被 ADDED 回来时放行。
 //
 // 已知边界（诚实标注，不当判据用）：删增段落在**同一 gap 里数目相等**时按位置配对判「改写」，故
 // 「删一段、同位置增一段无关内容」会被当作改写放行；这类改动在 PR diff 里是可见的，不属本脚本守的
@@ -282,13 +282,18 @@ export function checkDelta(deltaText, livingText) {
   // OpenSpec 1.12 的 validate 拒绝「MODIFIED 少场景」与「同名既 REMOVED 又 ADDED」，要给 requirement 的场景换名只能
   // 走 RENAMED（腾名到临时名）→ REMOVED（临时名）→ ADDED（原名）。归档按 RENAMED → REMOVED → MODIFIED → ADDED 应用，
   // 所以：被 RENAMED 腾出的 FROM 名可以被 ADDED 重新加入（此时按整块替换对账，与 MODIFIED 同一判据）；
-  // REMOVED 可以指向本 delta 的 RENAMED TO 名（临时名只在 delta 里存在）。其余情形照旧报红。
+  // REMOVED 可以指向本 delta 的 RENAMED TO 名，但仅限其 FROM 被本 delta ADDED 回来的那对（临时名只在 delta 里存在；RENAMED 后 REMOVED 而不 ADDED 回来是真删除，照旧报红）；RENAMED 的 TO 撞 living 已有名也报红。其余情形照旧报红。
   const renames = parseRenames(deltaText);
   const vacated = new Set(renames.map((r) => r.from));
-  const renamedTo = new Set(renames.map((r) => r.to));
+  const addedNames = new Set(parseSpec(deltaText).filter((b) => b.section === 'ADDED').map((b) => b.name));
+  // 只有「FROM 被本 delta ADDED 回来」的 TO 才是桥接用的临时名；否则 RENAMED + REMOVED 等于把 requirement 删掉，不能放行。
+  const bridgeTo = new Set(renames.filter((r) => addedNames.has(r.from)).map((r) => r.to));
   for (const r of renames) {
     if (!livingByName.has(r.from)) {
       problems.push({ kind: 'renamed-missing', name: r.from, text: 'RENAMED 的 FROM 不在 living spec 里' });
+    }
+    if (livingByName.has(r.to)) {
+      problems.push({ kind: 'renamed-target-exists', name: r.to, text: 'RENAMED 的 TO 已在 living spec 里（归档会撞名）' });
     }
   }
   for (const block of parseSpec(deltaText)) {
@@ -303,7 +308,7 @@ export function checkDelta(deltaText, livingText) {
       continue;
     }
     if (block.section === 'REMOVED') {
-      if (!livingByName.has(block.name) && !renamedTo.has(block.name)) {
+      if (!livingByName.has(block.name) && !bridgeTo.has(block.name)) {
         problems.push({ kind: 'removed-missing', name: block.name, text: 'REMOVED 指向的 requirement 不在 living spec 里（归档时是空操作）' });
       }
       continue;
