@@ -223,8 +223,8 @@ function lineDelta(
       if (!prev) return null; // 首项：没有可嵌套的父项
       // 同级联动（change fix-tab-sibling-follow-dec14）：上一同级项本次已实际右移时，本项落到它**移动后的
       // marker 列**，两者仍是同级。按它移动前的内容列走时，「内容列 = 新 marker 列」只在 marker 后空白恰等于
-      // 上一层内容列宽时成立；marker 后是 tab（移动后内容列不变）或空白更宽（`-   a`）时本项会多缩一层、成为
-      // 它的子项，SHIFT+TAB 也回不去。上一同级项位移为 0（首项无嵌套目标）时仍按它的内容列嵌套。
+      // 上一层内容列宽时成立：marker 后是 tab（移动后内容列不变）时本项会多缩一层、成为它的子项，SHIFT+TAB 也回不去；
+      // 空白更宽（`-   a`）时层级不变，只是本项 marker 与它不对齐。上一同级项位移为 0（首项无嵌套目标）时仍按它的内容列嵌套。
       const prevShift = shifts.get(prev.from);
       if (prevShift !== undefined && prevShift > 0) {
         const prevMarker = itemMarkerColumn(state, prev);

@@ -77,6 +77,7 @@ function width(s: EditorState, lineNo: number): number {
 test("同级项同选 TAB：a、b 都成 p 的子项且互为同级，续行随项；SHIFT+TAB 回到原结构（全组合）", () => {
   const failures: string[] = [];
   let cases = 0;
+  let pendingMarkFail = 0; // 待裁决样本里最弱断言（marker 列相同）的违反数，反向必红读数用
   let pending = 0; // 缺陷 (1)（行首插空格改变 marker 后 tab 的展开宽度）待裁决，见本文件末尾说明
   for (const quote of QUOTES) for (const [mp, ma, mb] of MARKERS) for (const gapA of GAPS) for (const gapB of B_GAPS) for (const lead of LEADS) for (const contA of CONTS) for (const contB of CONTS) {
     const lines = [quote + lead + mp + " p", quote + lead + ma + gapA + "a"];
@@ -103,7 +104,9 @@ test("同级项同选 TAB：a、b 都成 p 的子项且互为同级，续行随�
     const sAfter = completeTree(s0.update({ changes: edit.changes }).state);
     const bodyIsCode = (n: number): boolean => itemOnLine(sAfter, n)?.getChild("ListMark")?.nextSibling?.name === "CodeBlock";
     const codeBroken = widthMoved && (bodyIsCode(2) || bodyIsCode(bLine));
-    if (codeBroken) { pending++; continue; }
+    // 待裁决样本也保留最弱断言：a、b 移动后的 marker 列相同（同级联动本身与缺陷 (1) 无关，去掉联动应判红）。
+    if (markCol(s1, 2) !== markCol(s1, bLine)) failures.push(label + " TAB 后 a、b 的 marker 列不同 → " + JSON.stringify(s1.doc.toString()));
+    if (codeBroken) { if (markCol(s1, 2) !== markCol(s1, bLine)) pendingMarkFail++; pending++; continue; }
     const before = failures.length;
     cases++;
     const p1 = itemOnLine(s1, 1), a1 = itemOnLine(s1, 2), b1 = itemOnLine(s1, bLine);
@@ -119,7 +122,7 @@ test("同级项同选 TAB：a、b 都成 p 的子项且互为同级，续行随�
     else if (markCol(s2, 2) !== markCol(s0, 2) || markCol(s2, bLine) !== markCol(s0, bLine)) failures.push(label + " SHIFT+TAB 后 marker 列未还原 → " + JSON.stringify(s2.doc.toString()));
     if (widthMoved && failures.length > before) { failures.length = before; pending++; cases--; }
   }
-  if (process.env.LUMIR_PROBE_COUNTS) console.log("COUNTS", cases, pending, failures.length, failures.slice(0, 3));
+  if (process.env.LUMIR_PROBE_COUNTS) console.log("COUNTS", cases, pending, pendingMarkFail, failures.length, failures.slice(0, 3));
   assert.ok(cases >= 3000, "定义域内用例数 " + cases + "（待裁决 " + pending + "）");
   assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
 });
@@ -133,7 +136,7 @@ test("缺陷报告两例（修订前后对照）", () => {
   assert.equal(tab("- p\n-\ta\n\tac\n-\tb\n\tbc"), "- p\n  -\ta\n\t  ac\n  -\tb\n\t  bc");
   const back = ranged("- p\n  -\ta\n\t  ac\n  -\tb\n\t  bc", 2, 5);
   assert.equal(back.update({ changes: listIndentChange(back, "outdent")!.changes }).state.doc.toString(), "- p\n-\ta\n\tac\n-\tb\n\tbc");
-  // 修订前：`-   a` 的内容列是 4，b 同样多缩一层。
+  // 修订前：`-   a` 的内容列是 4，b 写到第 4 列——层级不变（仍与 a 同级），只是 marker 与 a 不对齐。
   assert.equal(tab("- p\n-   a\n- b"), "- p\n  -   a\n  - b");
   // 上一同级项没动（首项）时照旧按它的内容列嵌套。
   assert.equal(tab("- a\n- b"), "- a\n  - b");
