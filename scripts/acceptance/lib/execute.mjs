@@ -1997,7 +1997,7 @@ export function checkScenario(scenario) {
         const spec = exp[kinds[0]] ?? {};
         const judged =
           kinds[0] === "ax"
-            ? { has: spec.has, not: spec.not, focused: spec.focused, "count.pattern": spec.count?.pattern }
+            ? { has: spec.has, not: spec.not, focused: spec.focused, notInValue: spec.notInValue, "count.pattern": spec.count?.pattern }
             : kinds[0] === "metaLine"
               ? { time: spec.time }
               : ["editor", "file", "clipboard"].includes(kinds[0])
@@ -2123,6 +2123,18 @@ export async function loadScenario(file) {
  *  - 末尾是 flag 字母却写了不支持 / 重复的 flag，或正则源码本身非法：报错——**不得**静默降级成子串
  *    （降级后 `not` 恒绿、`has` 恒红：`editor: { not: "/^> /m" }` 曾在旧构建上假绿的根因）。
  *  返回 `{ kind: "substring" | "regex" | "error", ... }`。 */
+function hasUnescapedSlash(source) {
+  let inClass = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === "\\") i++;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) return true;
+  }
+  return false;
+}
+
 export function parsePatternString(s) {
   if (s.length > 1 && s.startsWith("/")) {
     const k = s.lastIndexOf("/");
@@ -2130,6 +2142,9 @@ export function parsePatternString(s) {
       const suffix = s.slice(k + 1);
       if (suffix === "" || /^[dgimsuvy]+$/.test(suffix)) {
         const source = s.slice(1, k);
+        // 带 flag 后缀且源码里有**未转义的 `/`**（类 `[...]` 内除外）⇒ 不可能是正则字面量，按子串
+        // （`/usr/local/sim` 是路径）。无 flag 后缀的 `/a/b/` 保持旧口径（正则源码 `a/b`，866 即此形态）。
+        if (suffix !== "" && hasUnescapedSlash(source)) return { kind: "substring" };
         const bad = [...suffix].filter((c) => !"misu".includes(c));
         if (bad.length) return { kind: "error", reason: `不支持的 flag「${[...new Set(bad)].join("")}」（只收 m i s u）` };
         if (new Set(suffix).size !== suffix.length) return { kind: "error", reason: `flag「${suffix}」重复` };

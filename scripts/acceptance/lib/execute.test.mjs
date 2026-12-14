@@ -5504,3 +5504,24 @@ test("checkScenario：--check 对无法解析的 /…/flags 报 problem，合法
   assert.equal(checkScenario(mk({ not: "/^> /m" })).filter((p) => /无法解析/.test(p)).length, 0);
   assert.equal(checkScenario(mk({ has: "/usr/local" })).filter((p) => /无法解析/.test(p)).length, 0);
 });
+
+test("matcher：源码含未转义 / 的多段路径按子串（/usr/local/sim 不被当 flags=sim）", () => {
+  for (const p of ["/usr/local/sim", "/opt/a/mu", "/tmp/x/is"]) {
+    assert.equal(parsePatternString(p).kind, "substring", p);
+  }
+  assert.equal(matcher("/usr/local/sim").test("cd /usr/local/sim"), true);
+  assert.equal(matcher("/usr/local/sim").test("usr local"), false, "反向必红：不得退化成正则 usr/local");
+  // 转义的 \/ 与类内的 / 仍是正则
+  assert.deepEqual(parsePatternString("/a\\/b/i"), { kind: "regex", source: "a\\/b", flags: "mi" });
+  assert.equal(parsePatternString("/[/]x/m").kind, "regex");
+  // 已知边界：两段路径末段纯 m/i/s/u 字母（/home/sim）无法与「正则 home + flags sim」区分，按正则；路径请写 /\\/home\\/sim/
+  assert.equal(parsePatternString("/home/sim").kind, "regex");
+  // 无 flag 后缀的 /a/b/ 仍是正则源码 a/b（866 的 '/notes/Alpha\\.md|…/' 即此形态）
+  assert.deepEqual(parsePatternString("/notes/a/"), { kind: "regex", source: "notes/a", flags: "m" });
+  assert.equal(matcher("/notes/Alpha\\.md|x/").test("notes/Alpha.md"), true);
+});
+test("checkScenario：ax.notInValue 的 /…/flags 写错在 --check 报 problem", () => {
+  const mk = (ax) => ({ id: "t", item: 1, steps: [{ do: "settle", expect: [{ ax }] }] });
+  const p = checkScenario(mk({ scope: {}, order: ["a"], notInValue: "/x/g" }));
+  assert.ok(p.some((x) => /notInValue.*无法解析/.test(x)), JSON.stringify(p));
+});
