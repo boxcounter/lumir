@@ -56,7 +56,7 @@ Markdown 编辑盘点报告（`.local/reviews/markdown-editing-overview-dec14/re
 | machine PASS | 是 | 最终 tip `b04d32e7`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`.local/missions/heading-spacing-reads-tree-dec14/gate-quick-merge-b04d32e7.log`，EXIT=0）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`.local/reviews/unify-container-predicates-dec14/gate-visual-final.log`，lead 提供读数；master 在合并时仍是 `62da1936`，与该 tip 的基线一致，无需重跑）。等价性与反向必红读数见上文「等价性读数」 |
 | native PASS | 不适用 | 只改标题纵向间距，由视觉门禁覆盖（无真机项） |
 | 独立评审 | 是：r1 needs-changes 绑 `f004174e`（P2 × 2：C2 行为改变缺 change 记录与合同条款、单一真源守卫极易绕开；P3 × 1）→ r1-delta clean-with-nits 绑 `435eb1a5`（P3 × 1：守卫两种写法未覆盖） | `.local/reviews/unify-container-predicates-dec14-r1.md`、`…-r1-delta.md`；其后 `22517cd1`（只改 `tests/unit/single-predicate-guard.test.ts`，补 switch case 与正则交替两种写法，收评审 P3）与 merge `b04d32e7`，lead 已核 |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `98300f89`；`--archived` PASS） | `--archived` PASS（1 条 MODIFIED / 18 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -76,5 +76,10 @@ Markdown 编辑盘点报告（`.local/reviews/markdown-editing-overview-dec14/re
 合并后的 master（`4e253966` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 54 段，无静默丢段；…）`（合计含另两份活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
 
 ### 归档后（归档时填写）
-
-- 待归档后补。
+- 合并提交：`4e253966`（`git merge --no-ff`；分支已含 origin/master `62da1936`，合并时 origin/master 未前进，无冲突）。
+- 归档提交：`98300f89`（父提交为归档前记录）；并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+12 / −1 行）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。只归档本 change；`unify-quote-prefix-reveal-dec14` 保持 active。
+- 包装器输出（`node scripts/openspec-archive.mjs heading-spacing-reads-tree-dec14`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 1 modified`）；`Totals: + 0, ~ 1, - 0, → 0`；`Specs updated successfully.`；`Change 'heading-spacing-reads-tree-dec14' archived as '2026-12-14-heading-spacing-reads-tree-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-heading-spacing-reads-tree-dec14：1 条 MODIFIED，对比 18 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 13:05）。
+- 归档后 `validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
