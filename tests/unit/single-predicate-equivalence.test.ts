@@ -18,7 +18,6 @@ import { listLineInfo, listLineRender, markerTextAt } from "../../src/preview/li
 import { commonMarkItemContentColumn, isContainerBlockLine } from "../../src/preview/containers.ts";
 import { codeContextAt } from "../../src/preview/code-context.ts";
 import { lineShapes } from "../../src/preview/block-geometry.ts";
-import { findMathSpans, mathSpansInWindow } from "../../src/preview/math-lex.ts";
 
 const parser = (markdownLanguage.parser as MarkdownParser).configure(GFM);
 type Tree = ReturnType<typeof parser.parse>;
@@ -380,24 +379,9 @@ test("a1 / a2 / a4 / a7 / a9：读树判定在生成文档的每一行 / 每一�
   for (const [key, value] of Object.entries(counts)) assert.ok(value > (key === "shields" ? 10 : 50), `${key} 只出现 ${value} 次，生成器覆盖不足`);
 });
 
-test("a6：mathSpansInWindow 与收拢前 editor.ts 两处手切窗口逐 span 同值", () => {
-  const r = rng(23);
-  const parts = ["$", "$$", "a", " ", "\n", "\\$", "`", "1", "x"];
-  for (let i = 0; i < 3000; i++) {
-    let src = "";
-    const n = Math.floor(r() * 40);
-    for (let j = 0; j < n; j++) src += parts[Math.floor(r() * parts.length)];
-    const doc = Text.of(src.split("\n"));
-    const from = Math.floor(r() * (doc.length + 1));
-    const to = Math.min(doc.length, from + Math.floor(r() * 5));
-    for (const [before, after] of [[4096, 8192], [4096, 4096], [3, 2], [0, 0]] as const) {
-      const winFrom = Math.max(0, from - before);
-      const winTo = Math.min(doc.length, to + after);
-      const old = findMathSpans(doc.sliceString(winFrom, winTo)).map((s) => ({ from: winFrom + s.from, to: winFrom + s.to, display: s.display }));
-      assert.deepEqual(mathSpansInWindow(doc, from, to, before, after), old);
-    }
-  }
-});
+// a6（mathSpansInWindow）不再与收拢前的手切窗口对拍：手切窗口在 >4KB 的 `$$` 块旁会切进公式中间、
+// 配对错位（评审 r1 (6) 复现的既有缺陷）。窗口版的合同改为「与全文扫描一致」，属性测试在
+// tests/unit/math-window-spans.test.ts（docs/specs/editor-caret.md C7）。
 
 // C2 的解释谓词：旧正则判不出、语法树认定的 ATX 标题——标题行首字符前有 4 列以上缩进、嵌在列表项里
 // （CommonMark 的列表项内容列可以超过 3）。这是冲突 C2 要修的那一类，差异是有意的。

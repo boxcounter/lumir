@@ -20,10 +20,10 @@ import { findTables, tableAt } from "./table";
 import type { TableModel } from "./table";
 import { t } from "../copy";
 import { codeContextAt } from "./code-context";
-import { mathLexFacts, type MathLexFacts } from "./math-lex-cache";
+import { mathLexFacts } from "./math-lex-cache";
 import { containerMathSource } from "./containers";
 import { revealSelection, touchesSource } from "./reveal-gate";
-import { findMathSpans } from "./math-lex";
+import { analyzeMathDocument, findMathSpans } from "./math-lex";
 
 // 公式词法（findMathSpans 与窗口版 mathSpansInWindow）在 ./math-lex（change unify-container-predicates-dec14：
 // 本模块的参数属性构造器挡着零 DOM 单测，词法窗口的等价性属性测试要直接跑它）。原导出面保持不变。
@@ -217,16 +217,8 @@ export function collectInlineMath(
  * 表格单元格内的 $$ 不做 replace（block replace 会拆散表格 grid 行），保留原文；
  * cell 内的行内 $ 公式不受影响，由 collectInlineMath 正常渲染。
  */
-/** 首次遇到某份 Text 时做词法事实：逐行存在性检查，有 `$$` 才读全文 + findMathSpans。 */
-function analyzeMathDocument(doc: Text): MathLexFacts {
-  for (let n = 1; n <= doc.lines; n += 1) {
-    if (doc.line(n).text.includes("$$")) {
-      const text = doc.sliceString(0, doc.length);
-      return { hasDisplay: true, text, spans: findMathSpans(text) };
-    }
-  }
-  return { hasDisplay: false };
-}
+// 词法事实的 analyze 函数（analyzeMathDocument）在 ./math-lex：editor.ts 的移动层经 documentMathSpans
+// 读同一份缓存条目（docs/specs/editor-caret.md C7），两处 MUST 用同一个 analyze。
 
 export function mathBlockSet(state: EditorState): DecorationSet {
   const { doc } = state;
