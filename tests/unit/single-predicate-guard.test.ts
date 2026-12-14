@@ -8,6 +8,8 @@
 // - a3 tab 列换算：任何 `x % 4` / `x % COMMONMARK_TAB_SIZE` / `x & 3` 二元表达式（加不加括号、写成 4 - … 与否都算）。
 // - a1 块边界节点集合：数组字面量（含 new Set([...]) 的参数）里出现 ≥2 个块节点名字符串；或同一条 ||/&& 链里与 ≥2 个块节点名比较。
 //   块节点名 = FencedCode / CodeBlock / HTMLBlock / Table / InlineCode。
+// - a1s 节点集合的 switch 写法：同一 switch 下 ≥2 个块节点名的 case 字面量（单列规则，白名单单独给）。
+// - a1 的正则写法：正则字面量的交替里出现 ≥2 个块节点名（如 /^(FencedCode|CodeBlock|Table)$/）。
 // - a9：任何名为 listItemAt / listItemAbove 的声明（function、const 箭头函数、方法）。
 // - a7 mermaid info string：字符串 "mermaid" 作 ===/!==/==/!= 的操作数或 .includes/.startsWith/.endsWith/.indexOf 的参数；
 //   正则字面量含 mermaid 且被 .test/.exec/.match 使用。
@@ -31,10 +33,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 const BLOCK_NODE_NAMES = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "Table", "InlineCode"]);
 
-type RuleId = "a1" | "a2" | "a3" | "a6" | "a7" | "a9" | "a10" | "a11";
+type RuleId = "a1" | "a1s" | "a2" | "a3" | "a6" | "a7" | "a9" | "a10" | "a11";
 
 const ALLOW: Record<RuleId, Readonly<Record<string, string>>> = {
   a1: { "src/preview/block-nodes.ts": "命名集合的唯一定义" },
+  // harness-panel.ts 的 renderBlock 按节点类型把聊天面板的 Markdown 逐类渲染成 DOM（每个 case 各建一种元素），
+  // 是渲染分派，不是「遇到哪些节点就停」的集合判定，不属本次收拢面。
+  a1s: { "src/harness-panel.ts": "renderBlock 的逐节点类型渲染分派，不是边界集合判定" },
   a2: {
     "src/indent-columns.ts": "文本级引用前缀函数的居所",
     "src/preview/containers.ts": "沿容器链（列表项内容列 + 引用层）逐层剥前缀，要读语法树，是另一个问题",
@@ -53,6 +58,7 @@ const ALLOW: Record<RuleId, Readonly<Record<string, string>>> = {
 
 const RULE_NAMES: Record<RuleId, string> = {
   a1: "a1 块边界节点集合",
+  a1s: "a1s 块边界节点集合（switch case 写法）",
   a2: "a2 行首 > 扫描",
   a3: "a3 tab 列换算",
   a6: "a6 公式词法窗口（findMathSpans）",
@@ -122,6 +128,13 @@ function classify(node: ts.Node): RuleId | null {
     }
     if (isLogicalChainRoot(node) && chainBlockNames(node).size >= 2) return "a1";
   }
+  if (ts.isSwitchStatement(node)) {
+    const names = new Set<string>();
+    for (const clause of node.caseBlock.clauses) {
+      if (ts.isCaseClause(clause) && isStringLit(clause.expression) && BLOCK_NODE_NAMES.has(clause.expression.text)) names.add(clause.expression.text);
+    }
+    if (names.size >= 2) return "a1s";
+  }
   if (ts.isArrayLiteralExpression(node)) {
     const names = new Set(node.elements.filter((e) => isStringLit(e) && BLOCK_NODE_NAMES.has((e as ts.StringLiteral).text)).map((e) => (e as ts.StringLiteral).text));
     if (names.size >= 2) return "a1";
@@ -141,6 +154,8 @@ function classifyRegex(node: ts.RegularExpressionLiteral): RuleId[] {
   const src = node.text.slice(1, node.text.lastIndexOf("/"));
   const rules: RuleId[] = [];
   if (/#(?:\{|\+|\*)/.test(src)) rules.push("a10");
+  const alternated = new Set((src.match(/[A-Za-z]+/g) ?? []).filter((w) => BLOCK_NODE_NAMES.has(w)));
+  if (alternated.size >= 2 && src.includes("|")) rules.push("a1");
   const classes = src.match(/\[[^\]]*\]/g) ?? [];
   if (/\[\.\)\]|\[\)\.\]|\[\\\.\)\]/.test(src) || classes.some((c) => c.includes("-") && c.includes("+") && c.includes("*"))) rules.push("a11");
   // 引用前缀：含 > 且含空白的字符类（[ \t>]），或「空白量词后接 >」「> 后接空白类」。
@@ -221,7 +236,13 @@ test("豁免注释必须带理由，且只豁免所在行 / 下一行", () => {
 // 反向必红：评审 r1 的绕开写法 + 旧式原文，每一条都必须判红。
 const MUST_RED: Record<string, string[]> = {
   a3: ["col += 4 - col % 4;", "col += 4 - (col % 4);", "col += 4 - (col & 3);", "const r = col % COMMONMARK_TAB_SIZE;"],
+  a1s: [
+    "switch (n.name) { case \"FencedCode\": case \"CodeBlock\": return null; }",
+    "switch (n.name) { case \"Table\": stop(); break; default: go(); case \"HTMLBlock\": stop(); }",
+  ],
   a1: [
+    "if (/^(FencedCode|CodeBlock|Table)$/.test(n.name)) return null;",
+    "const STOP = /^(?:HTMLBlock|Table)$/;",
     "const S = new Set([\"CodeBlock\", \"Table\", \"HTMLBlock\"]);",
     "if ([\"FencedCode\", \"CodeBlock\"].includes(n.name)) return;",
     "if (node.name === \"FencedCode\" ||\n\n\n\n  node.name === \"CodeBlock\") return null;",
@@ -248,6 +269,8 @@ test("不误报：与这些判定无关的常见写法保持绿", () => {
     "if (text.startsWith(\">\")) quote();",
     "const lang = \"mermaid\";",
     "const re = /a-b/;",
+    "switch (n.name) { case \"Table\": a(); break; case \"Paragraph\": b(); }",
+    "const one = /^Table$/;",
     "const esc = /[\\\\()<>]/g;",
     "import { findMathSpans as _x } from 'y';".replace("findMathSpans", "other"),
   ]) assert.deepEqual(hits(code), [], code);
