@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -49,6 +49,7 @@ function stubCtx(root, opts = {}) {
     cu: opts.cu ?? {},
     injectModifierCGEvent: opts.injectModifierCGEvent,
     injectDrag: opts.injectDrag,
+    injectPointer: opts.injectPointer,
     tryForeground: opts.tryForeground,
     readFrontmostPid: opts.readFrontmostPid,
     pid: opts.pid ?? 0,
@@ -4021,6 +4022,25 @@ test("modifier：down 已尝试但回执失败时，finally 仍必须尝试同�
     (error) => error instanceof InfraError && /回执缺失/.test(error.message),
   );
   assert.deepEqual(calls, [["right", "down"], ["right", "up"]], "可能已投递的 down MUST 进入 finally 复位");
+});
+
+test("pointer：释放成功才清状态；失败保留落点供 finally 重试，空调用零注入", async () => {
+  const vars = {};
+  assert.equal(await releasePointer(vars, () => { throw new Error("不应调用"); }), null);
+  vars.__heldPointer = { x: 10, y: 20 };
+  await assert.rejects(releasePointer(vars, async () => { throw new Error("swift up"); }), /swift up/);
+  assert.deepEqual(vars.__heldPointer, { x: 10, y: 20 }, "失败时不能假装已抬起");
+  const calls = [];
+  await releasePointer(vars, async (phase, point) => { calls.push([phase, point]); return "pointer-up"; });
+  assert.deepEqual(calls, [["up", { x: 10, y: 20 }]]);
+  assert.equal(vars.__heldPointer, null);
+});
+
+test("pointer：finally 兜底与 down / up 记账的接线（静态钉住，真实 down 需要真机 AX）", () => {
+  const src = fs.readFileSync(new URL("./execute.mjs", import.meta.url), "utf8");
+  assert.match(src, /finally \{\s+if \(vars\.__heldPointer\) \{[\s\S]*?releasePointer\(vars, ctx\.injectPointer \?\? injectPointer\)/);
+  assert.match(src, /if \(step\.phase === "down"\) vars\.__heldPointer = from\.point;/);
+  assert.match(src, /if \(step\.phase === "up"\) vars\.__heldPointer = null;/);
 });
 
 // ── `$runTag`（M752）：跨运行唯一的占位符 ────────────────────────────────────

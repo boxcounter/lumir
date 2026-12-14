@@ -419,6 +419,16 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
   return out;
 }
 
+/** 左键按住兜底（change native-drag-reveal-scenario-dec14，评审 r1 P2-1）：`pointer down` 记 `vars.__heldPointer`，
+ *  `pointer up` 成功才清；场景收尾 finally 若仍置位就补一次 up（与 `releaseModifier` 同口径）。失败时保留状态让 finally 能再试。 */
+export async function releasePointer(vars, inject = injectPointer) {
+  const held = vars.__heldPointer ?? null;
+  if (held === null) return null;
+  const out = await inject("up", held);
+  vars.__heldPointer = null;
+  return out;
+}
+
 /** 保存动作分类（静态 lint 用，2026-12-09）：⌘S / Save All / 保存类对话框按钮 / 设置面板「保存」。
  *  返回 null = 不是保存动作；`settings` 单独标出，供 264 的跟进期豁免使用。 */
 const SAVE_CHORD = /^(?:cmd|command|meta|super)\+s$/i;
@@ -4193,6 +4203,16 @@ export async function runScenario(ctx, scenario) {
     const ax = await readAx(cu, ctx.pid).catch(() => null);
     await fail(`[场景异常] ${e.message}`, String(e.stack ?? "").split("\n").slice(1, 3).join(" | "), ax);
   } finally {
+    if (vars.__heldPointer) {
+      try {
+        const out = await releasePointer(vars, ctx.injectPointer ?? injectPointer);
+        evidence.record({ kind: "note", text: `场景收尾复位左键（pointer 异常安全兜底）｜${out}` });
+      } catch (error) {
+        evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] 左键复位", detail: error.message });
+        evidence.statusOverride = "INVALID";
+        throw new InfraError(`左键在场景收尾仍未抬起：${error.message}`);
+      }
+    }
     if (vars.__heldMetaSide) {
       try {
         const out = releaseModifier(vars, ctx.injectModifierCGEvent ?? injectModifierCGEvent);
@@ -6173,7 +6193,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     // 拆开的按压序列（change native-drag-reveal-scenario-dec14）：phase=down 按住 → move 拖动 → up 抬起，
     // 三段之间场景可以插 layoutProbe 读数（mode 5 的 `drag` 一气呵成，中途无法采样）。落点 = 编辑器
     // AXTextArea bbox 左上角 + (dx,dy)（窗口局部点，与 clickEditor 同一份 contentClickGeometry 换算）。
-    // 场景 MUST 用 up 收尾；动作失败时按键可能仍按住，runner 的 teardown 不替它抬起——复跑前先看现场。
+    // 场景应以 up 收尾；动作失败时按键可能仍按住，场景收尾 finally 会用 `releasePointer` 补一次 up（vars.__heldPointer）。
     case "pointer": {
       const fg = await tryForeground(cu, p, { retries: step.retries ?? 2 });
       if (!fg.frontmost) {
@@ -6183,7 +6203,11 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       const geo = (dx, dy) => contentClickGeometry({ textarea: ax.textarea, bounds: windowBounds(ax.text), shot: screenshotSize(ax.text), dx, dy, label: "pointer" });
       const from = geo(step.dx, step.dy);
       const to = step.phase === "move" ? geo(step.toDx, step.toDy) : null;
-      const out = await injectPointer(step.phase, from.point, to?.point);
+      const inject = ctx.injectPointer ?? injectPointer;
+      // down 可能已投递而回执丢失：先记再注入（多一次 up 无害，漏一次 up 会让左键一直按住）。
+      if (step.phase === "down") vars.__heldPointer = from.point;
+      const out = await inject(step.phase, from.point, to?.point);
+      if (step.phase === "up") vars.__heldPointer = null;
       evidence.record({ kind: "note", text: `pointer ${step.phase} 自报：${out}` });
       await sleep(step.settleMs ?? 150);
       return `pointer ${step.phase}｜${out}`;
