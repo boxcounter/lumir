@@ -115,3 +115,12 @@ test("引用续行行首 Backspace 与 ⌃H：与上一行并行（屏幕必有�
     expect(await leakedLines(page)).toEqual([]);
   }
 });
+
+test("引用里列表的内容起点：⌃H 与 Backspace 同结果（先删列表 marker）", async ({ page }) => {
+  for (const key of ["Backspace", "Control+h"]) {
+    await open(page);
+    await setCaret(page, lineFrom(6) + LINES[5].indexOf("引用里的列表"));
+    await page.keyboard.press(key);
+    expect((await readDocument(page)).split("\n")[5], key).toBe("> 引用里的列表");
+  }
+});

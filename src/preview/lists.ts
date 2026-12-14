@@ -371,18 +371,6 @@ export function lineHiddenPrefixRanges(state: EditorState, line: Line): { from: 
   return merged;
 }
 
-/** 向后删除（⌃H / 物理 Backspace 的字素删除段）的起点：字素步长 `clusterFrom` 落进 `end` 所在行的隐藏前缀区间时，
- *  整段删到区间左端——隐藏区间对删除与对光标一样是一个单位，MUST NOT 删一个看不见的字符（change
- *  unify-quote-prefix-reveal-dec14 评审 r1 P2-1：`- > q` 的内容起点上游 deleteMarkupBackward 不处理，此前删掉隐藏的分隔空格、屏幕无变化）。
- *  判定与水平原子步同一份（`lineHiddenPrefixRanges`），不按层自造分派。 */
-export function backwardDeleteStart(state: EditorState, end: number, clusterFrom: number): number {
-  let from = clusterFrom;
-  for (const range of lineHiddenPrefixRanges(state, state.doc.lineAt(end))) {
-    if (from < range.to && end > range.from && end <= range.to) from = Math.min(from, range.from);
-  }
-  return from;
-}
-
 /** 一行「屏幕上看得见的样子」：去掉恒隐藏前缀后的可见文本、引用层数、是否带列表 marker（删除可见性判据用）。 */
 export function lineScreenKey(state: EditorState, line: Line): string {
   const tree = syntaxTree(state);
@@ -413,7 +401,7 @@ export function leftStepTarget(state: EditorState, pos: number): number {
 
 /** 向后删除的计划（⌃H 与物理 Backspace 同一条删除链，change unify-quote-prefix-reveal-dec14 评审 r1 P2-1，lead 裁 A）：
  *  1. 上游 deleteMarkupBackward 的结果（`upstream`，调用方给出事务后的 state）屏幕有变化即用它；
- *  2. 否则字素删除（起点经 backwardDeleteStart，隐藏区间整段删）屏幕有变化即用它；
+ *  2. 否则字素删除（`clusterFrom`）屏幕有变化即用它（字素落进隐藏前缀时屏幕不变，由第 3 步整段删）；
  *  3. 否则删掉 `←` 从 pos 起会跨过的范围：逐步取 leftStepTarget，直到删掉 [s, pos) 后屏幕有变化（引用续行行首即与上一行并行：
  *     `> abc\n> def` 在 def 行首 → `> abcdef`）。删除与移动同口径，不另写「删到上一行行尾」的规则。
  *  返回 `"upstream"` 或要删的区间；都不产生可见变化时退回第 2 步的区间（文档首行行首等）。 */
@@ -429,7 +417,7 @@ export function planBackwardDelete(
   };
   if (upstream && screenChanged(state, settle(upstream))) return "upstream";
   const tryRange = (from: number) => screenChanged(state, settle(state.update({ changes: { from, to: pos }, selection: { anchor: from } }).state));
-  const grapheme = backwardDeleteStart(state, pos, clusterFrom);
+  const grapheme = clusterFrom;
   if (grapheme < pos && tryRange(grapheme)) return { from: grapheme, to: pos };
   let s = pos;
   for (let step = 0; step < 8 && s > 0; step++) {
