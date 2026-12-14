@@ -60,7 +60,7 @@ Tab 后被缩进的项 SHALL 成为上一项的子项（解析树 ListItem 父�
 | machine PASS | 是 | 分支 tip `e948198f`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`（`19a0af83`），退出码均 0（`.local/missions/fix-list-tab-offset-dec14/`，lead 提供读数）。合并 tip `90feed5e`（合入 origin/master `36f56a90`，无冲突）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-90feed5e.log`）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-visual-merge-90feed5e.log`，`GATE PASS visual-regression 1559s`，按队列取锁，零基线差异、零 `--update`）。合并 tip 重跑 visual 的理由：origin/master 新增的 `fix-math-window-span-dec14` 触及 `src/preview/math-lex.ts` / `math.ts` 渲染面 |
 | native PASS | 是 | 真机 `43-list-tab-indent`、`888-list-line-indent`、`890-logical-line-selection-tab` 3/3 PASS（另跑 `53b-drag-through-constructs-dec14` PASS），在 `e948198f` 上，Alex 批准的 2026-12-14 16:01–16:04 时段；run 目录 `.local/acceptance/2026-12-14-fix-list-tab-offset-runs/`（各场景 `status.txt` = PASS）。合并后未再跑真机（Alex 只批准了该时段，且合并带入的 master 改动不碰列表缩进） |
 | 独立评审 | 是：r1 needs-changes 绑 `81aca188`（P2-1 凸排按字节截、P2-2 backlog 条目缺失、P3-1 属性测试缺维度）→ r1-delta clean-with-nits 绑 `19a0af83` | `.local/reviews/fix-list-tab-offset-dec14-r1.md`、`…-r1-delta.md`；其后 `e948198f` 只改 `tests/unit/list-tab-content-column-dec14.test.ts`（r1-delta P3-2：行首 tab × 续行组加 marker 后空白含 tab 维度与「续行回到原列」断言），lead 核过 diff stat |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `f94fdb33`；`--archived` PASS） | `--archived` PASS（1 条 MODIFIED / 79 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -79,5 +79,10 @@ marker 后紧跟 tab 的两类既有缺陷已另立项；属性测试按定义�
 合并后的 master（`56e80cbb` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 115 段，无静默丢段；…）`（合计含其他活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
 
 ### 归档后（归档时填写）
-
-- 待归档后补。
+- 合并提交：`56e80cbb`（`git merge --no-ff`；分支已含 origin/master `36f56a90`，合并时 origin/master 未前进，无冲突）。
+- 归档提交：`f94fdb33`（父提交为归档前记录）；并入后的 living spec `openspec/specs/keymap-commands/spec.md`（+31 / −6 行）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-list-tab-offset-dec14`，exit 0）：`Task status: ✓ Complete`；`keymap-commands: update`（`~ 1 modified`）；`Totals: + 0, ~ 1, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-list-tab-offset-dec14' archived as '2026-12-14-fix-list-tab-offset-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-fix-list-tab-offset-dec14：1 条 MODIFIED，对比 79 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 16:38）。
+- 归档后 `validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `keymap-commands`）。
