@@ -1,5 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fireMenuCommand, fsMutations, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: docs/specs/text-input-faces.md#T1
+// Guards: docs/specs/text-input-faces.md#T2
+// Guards: docs/specs/text-input-faces.md#T4
+// Guards: docs/specs/text-input-faces.md#T5
+// Guards: docs/specs/text-input-faces.md#原生 input 的类型边界（Chromium 151 真实浏览器实测）
+// Guards: openspec:keymap-commands/⌘A 归文本面——原生菜单全选项让出该加速键（M627）
+// Guards: openspec:file-tree/内联编辑输入框的全选（⌘A）
+// Guards: openspec:quick-open/输入面内的全选（⌘A）
 
 // 文本输入面的 ⌘A 全选（change fix-text-input-select-all-nov26，Alex 2026-11-26：
 // 「Quick Open 等输入框同类问题反复出现，这不是个案而是模式」）。

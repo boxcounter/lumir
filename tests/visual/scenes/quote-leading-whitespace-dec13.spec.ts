@@ -17,6 +17,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/引用与 callout 容器链里的行首空白可见与列带几何
+// Guards: openspec:editor-live-preview/Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
+// Guards: openspec:editor-live-preview/引用前缀 `>` 与 callout 内容行的显露口径
 
 const cols = (text: string): number => { let c = 0; for (const ch of text) c += ch === "\t" ? 4 - (c % 4) : 1; return c; };
 const LONG = " filler words that keep going across the reading column until this continuation must wrap onto a second visual row for sure, then a few more";

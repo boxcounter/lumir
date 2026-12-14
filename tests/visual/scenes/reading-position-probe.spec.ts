@@ -14,6 +14,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stubTauri, readingPositionGets, readingPositionPuts, type VaultFixture } from "./tauri-stub";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
+// Guards: openspec:multi-tabs/打开文档时恢复上次阅读位置
+// Guards: openspec:vault-workspace/按 vault 持久化阅读位置
+// Guards: openspec:content-width/Markdown 不折行时的阅读栏可见窗口
 
 /** 读数落盘：**每条记录立刻写一次**（按测试名分文件）。这样任何一个测试红了都不会丢掉
  *  已经测到的数（证据纪律：跑过就要留得下），也不依赖 worker 的模块状态。 */

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fsMutations, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:file-tree/目录下新建
+// Guards: docs/specs/editor-caret.md#C3 — 装载与聚焦的初始光标
 
 // 新建文件打开成功后的焦点落点（change focus-created-document-nov23）的**事件序列**回归。
 //

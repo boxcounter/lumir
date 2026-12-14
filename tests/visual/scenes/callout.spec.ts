@@ -8,6 +8,9 @@ import { detectCallout } from "../../../src/preview/callout";
 import type { CalloutInfo } from "../../../src/preview/callout";
 import { completeTree } from "../../unit/syntax-tree";
 import { stubTauri } from "./tauri-stub";
+// Guards: docs/specs/foundation-markdown.md#3. 常见 Markdown 覆盖
+// Guards: docs/specs/design-tokens-v1.md#callout 语义收敛（v1.2 增补，2026-09-24）
+// Guards: openspec:ui-design-system/eink 降级规则
 
 // Callout 渲染（foundation-markdown P1，M109）：Obsidian [!type] 语法。
 // Node 侧单测（类型表/别名/标记解析/未知类型降级，不依赖 DOM）+ UI 场景

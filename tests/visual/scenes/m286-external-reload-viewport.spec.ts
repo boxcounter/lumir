@@ -19,6 +19,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { stubTauri, configApplied, externalWrite, fireFsEvent, readingPositionPuts } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/表格放大全屏查看
+// Guards: openspec:multi-tabs/打开文档时恢复上次阅读位置
+// Guards: openspec:fs-io/watch 增量事件流
 
 /** 证据落点（git 外，与门禁日志分开）：每次跑把读数写一份，便于逐条核对。 */
 const EVIDENCE_DIR = new URL("../../../.local/missions/m286/scene-readings/", import.meta.url);

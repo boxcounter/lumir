@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:typography/编辑器排版的 token 层与其配置来源
+// Guards: docs/specs/design-tokens-v1.md#字体（29 个）
+// Guards: docs/specs/design-tokens-v1.md#三主题 token 对照表（色彩 · 33 个）
 
 // 内容类型形态（change restyle-ui-tokens-v1，tasks §6.3 / §6.4）：表格 / 代码块 / 引用 / 列表。
 // 逐项落**计算属性与几何读数**，对应 tokens 文档 §字号阶梯 / §行高 / §层次档 的取值。

@@ -5,6 +5,8 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { GFM } from "@lezer/markdown";
 import { stubTauri, guardPageChannel, openedUrls } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
+// Guards: openspec:editor-live-preview/方括号文本不构成链接
 
 // 强调系祖先内的行内构造渲染不变量（change fix-emphasis-nested-inline-dec12 新增的 requirement
 // 「强调系祖先内的行内构造渲染不变量」，editor-live-preview 的 ADDED delta；归档后并入

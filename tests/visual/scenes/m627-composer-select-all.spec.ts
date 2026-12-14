@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/CM composer 的文本全选
+// Guards: openspec:keymap-commands/⌘A 归文本面——原生菜单全选项让出该加速键（M627）
 
 const DOC = "# 全选基线\n\n第一段用于摘录：先读结论再读论证。\n";
 const QUOTED = "第一段用于摘录：先读结论再读论证。";

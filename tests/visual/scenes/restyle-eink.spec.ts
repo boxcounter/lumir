@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { decodeScreenshot, dominantColor, formatColor } from "../../../scripts/acceptance/lib/pixel.mjs";
+// Guards: openspec:ui-design-system/eink 降级规则
+// Guards: docs/specs/design-tokens-v1.md#eink 规则（显式，不是散落的值）
+// Guards: openspec:ui-design-system/三主题与主题选择
 
 // eink 降级规则逐条落地（change restyle-ui-tokens-v1，tasks §7.1）：
 // tokens 文档 §eink 规则 的 9 条各自至少一条计算属性断言。主题经桩的 `config.theme`

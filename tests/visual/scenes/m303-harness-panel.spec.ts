@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:pane-layout/harness pane
+// Guards: openspec:harness/对话面板
+// Guards: openspec:ui-design-system/滚动条分档与滚动容器注册表
+// Guards: openspec:harness/显式 Skill 加载痕迹
+// Guards: openspec:harness/上下文用量显示与触顶处理
 
 // M303 对话面板（change add-harness-probe）的表面基线；M346/HP1（change
 // move-harness-to-pane-chat-frame）改写为 pane 口径：

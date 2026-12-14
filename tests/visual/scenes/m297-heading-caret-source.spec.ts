@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // M297（Alex 2026-10-01 实测：「Markdown 文件中，光标放在 Headings 行上时，没有出现 #，
 // 导致无法编辑」）：live preview 里标题的 `#` 定界符此前被**无条件**隐藏，光标落在 Headings

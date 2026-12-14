@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: docs/specs/table-reading.md#1. 证据边界与对象分层
+// Guards: docs/specs/table-reading.md#3. 最终呈现与列规则
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // M111 缺陷 3 回归（真实桌面大文档实证，WebKit 引擎复现）：大文档表格
 // 首屏/滚动进入视口时渲染为裸露源码（管道符原文），滚动一段距离后才恢复 grid。

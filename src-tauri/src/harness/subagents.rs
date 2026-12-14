@@ -5178,10 +5178,14 @@ mod tests {
         });
         hub.inner.wake.lock().unwrap().deadline = Some(Instant::now() - Duration::from_millis(1));
         process_wake(&hub.inner);
+        // 先等自动回合真的发起（链计数到 1），再等它跑完：只等「不忙」时，自动回合尚未开始的那一瞬
+        // 同样满足条件，断言会在 0ms 内读到 chain = 0（并行负载下约 1/5 复现）。
         assert!(f.wait(Duration::from_secs(3), || {
-            !f.runtime
-                .with_session(&f.scope, |session| session.is_busy())
-                .unwrap()
+            hub.wake_snapshot().chain == 1
+                && !f
+                    .runtime
+                    .with_session(&f.scope, |session| session.is_busy())
+                    .unwrap()
         }));
         assert_eq!(hub.wake_snapshot().chain, 1, "loop_max 不推进/回退链计数");
         assert_eq!(hub.wake_snapshot().blocked, None);

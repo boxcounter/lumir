@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { expectScreenshot, expectStartupScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:first-run-onboarding/首启判定与作用域
+// Guards: openspec:first-run-onboarding/首启工作区初始构成
+// Guards: openspec:app-startup/启动态的内容与视觉口径
 
 // change add-first-run-onboarding-nov25 的像素层（Alex 2026-11-26 批准候选后新增）：
 //   1. 启动态首启模式（唯一「添加 vault」，整窗居中）：启动面在场即截图对象，走

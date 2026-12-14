@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:activatable-elements/链接菜单
+// Guards: openspec:keymap-commands/链接菜单命令——link.actions
 
 // 链接菜单「再点同一个链接 = 关闭」的同一性判据（change fix-link-menu-identity-and-registry-gaps-dec12）。
 //

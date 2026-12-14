@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { stubTauri } from './tauri-stub';
 import { assertReachable } from './parity-checks';
+// Guards: openspec:file-tree/全类型文件树展示
+// Guards: openspec:ui-design-system/设计 token 层
+// Guards: docs/specs/design-tokens-v1.md#布局尺寸（16 个）
 
 // 长目录下的层级形态（restyle-ui-tokens-v1 后的口径）。
 //

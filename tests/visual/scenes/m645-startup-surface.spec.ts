@@ -3,6 +3,9 @@ import type { Page } from "@playwright/test";
 import { COPY } from "../../../src/copy-data";
 import { expectStartupScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:app-startup/启动态的内容与视觉口径
+// Guards: openspec:app-startup/启动态的上屏与撤下
+// Guards: openspec:app-startup/启动态与启动链路的边界
 
 // M645（change app-splash-screen，tasks 5.1）：启动态的首帧呈现。
 //

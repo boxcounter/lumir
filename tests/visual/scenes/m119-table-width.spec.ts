@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { planTableWidth } from "../../../src/preview/table";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: docs/specs/table-reading.md#3. 最终呈现与列规则
 
 // M119 表格宽度统一合同（docs/specs/table-reading.md §3）双向回归：
 // 表框 = 内容自然宽；可见宽 = min(自然宽, 栏宽)；超宽横滚不裁切。

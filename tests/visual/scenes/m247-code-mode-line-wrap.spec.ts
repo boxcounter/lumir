@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/折行口径与配置来源
+// Guards: openspec:editor-live-preview/折行渲染与代码块横滚容器
+// Guards: openspec:editor-live-preview/折行开关的瞬态口径
 
 // M247（change code-mode-line-wrap）：折行口径的两模式分叉——**md 折 / code 不折**。
 //

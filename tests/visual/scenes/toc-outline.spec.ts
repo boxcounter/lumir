@@ -2,6 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:toc-outline/当前位置指示与标题提取
+// Guards: openspec:toc-outline/大纲浮层
+// Guards: openspec:toc-outline/命令入口与浮层内键位的归属
+// Guards: openspec:keymap-commands/大纲开关——⌘⇧O 与 toc.toggle
 
 // 轻量大纲（M148，toc-outline capability）的视觉与交互回归。
 //

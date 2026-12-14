@@ -3,6 +3,9 @@ import { expectScreenshot } from "./expect-screenshot";
 import { readFileSync } from "node:fs";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
+// Guards: openspec:frontmatter-properties/frontmatter 解析为 properties 区块
+// Guards: docs/specs/design-tokens-v1.md#阴影与 hairline（两档阴影 + 两档 hairline 规则）
 
 // 分隔线（M138）：`---` / `***` / `___` 渲染为横线，文档首部 frontmatter 的
 // `---` 定界符不在此列（Obsidian 口径）。样式取层次档发丝线 --border-soft，与表格 td 底线

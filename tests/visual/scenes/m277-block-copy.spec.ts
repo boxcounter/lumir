@@ -17,6 +17,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { stubTauri, configApplied } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/块级复制触发钮（表格与代码块）
+// Guards: openspec:editor-live-preview/块级复制的内容与反馈
+// Guards: openspec:keymap-commands/块级复制命令——block.copy
 
 /** 基线过目包（M277）：hover 帧的观感截图落 .local/reviews/m277-impl/baseline-review/，等 Alex 过目。
  *  **刻意不写成 `expectScreenshot` 断言**：新增整页 / 元素基线是 Alex 的人肉裁决点（AGENTS.md

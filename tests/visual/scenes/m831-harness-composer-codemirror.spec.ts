@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:harness/CM 对话输入区与区外附件
+// Guards: openspec:harness/CM composer 的单一 history
+// Guards: openspec:harness/CM composer 的 Emacs 文本导航族
+// Guards: openspec:harness/composer 竖直移动的同列位口径
+// Guards: docs/specs/harness-composer.md#HC3 — IME 组合归 CM，插卡 FIFO 与单 pendingSend
 
 const DOC = "# CDP IME\n\n用于组合测试的引用原文。\n";
 const QUOTED = "用于组合测试的引用原文。";

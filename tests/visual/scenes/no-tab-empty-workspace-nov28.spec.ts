@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { configApplied, documentWrites, fsMutations, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/无 Tab 空工作区与 dirty 判定
+// Guards: openspec:pane-layout/无标签文档 pane 的空工作区
+// Guards: openspec:quick-open/空工作区的打开入口与焦点归还
+// Guards: openspec:first-run-onboarding/首启工作区初始构成
 
 // change make-no-tab-empty-workspace-nov28 / Alex 2026-11-28 空态重设计合同（chromium 结构层）。
 //

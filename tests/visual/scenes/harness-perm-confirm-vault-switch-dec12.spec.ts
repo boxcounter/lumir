@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:harness/审批档位
+// Guards: openspec:vault-workspace/vault 切换与整窗上下文替换
 
 // 档位 / 沙箱确认框在切 vault 时的归属（change replace-permission-modes-with-review-tiers-dec12，review-c-ui-r1 UI-P3-2）：
 // 用户在 vault A 的浮层上选「完全放开」→ 确认框打开 → 此时切到 vault B。后端按**当前** VaultState 写策略文件，

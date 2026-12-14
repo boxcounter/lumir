@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: docs/specs/harness-composer.md#HC3 — IME 组合归 CM，插卡 FIFO 与单 pendingSend
+// Guards: openspec:harness/CM 对话输入区与区外附件
+// Guards: openspec:harness/发送与停止
 
 const PROVIDERS = standardProviders();
 

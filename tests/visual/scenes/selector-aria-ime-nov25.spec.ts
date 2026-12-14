@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { invokes, remapCalls, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: docs/specs/selector-contract.md#C1 — 单一游标，ARIA 与它逐拍一致
+// Guards: docs/specs/selector-contract.md#C5 — IME：组合期冻结，结束后按最终文档重算一次
+// Guards: docs/specs/selector-contract.md#C7 — 键盘等价与消费口径
+// Guards: openspec:toc-outline/浮层选择列表的 IME、ARIA 与焦点口径
+// Guards: openspec:vault-workspace/vault 列表浮层的 IME、ARIA 与 Tab 口径
+// Guards: docs/specs/text-input-faces.md#T1 — ⌘A 选中**当前输入面**的全部内容
 
 // 选择器浮层（大纲 / vault）的键盘、ARIA 与焦点口径（change fix-selector-ime-aria-nov25）。
 //

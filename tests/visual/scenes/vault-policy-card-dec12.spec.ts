@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/策略变更工具
+// Guards: openspec:harness/deny 路径对 agent 不可见
+// Guards: openspec:harness/批准闸呈现与决策后收敛（审批档位口径）
 
 // vault 权限策略的两处可见面（change add-vault-permission-policy-dec12，openspec/specs/harness
 // 「策略变更工具」「deny 路径对 agent 不可见」）——全部是**结构断言**（在场性 / 文案 / 几何），

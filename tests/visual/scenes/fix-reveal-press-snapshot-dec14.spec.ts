@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // change fix-reveal-press-snapshot-dec14：公式（行内 / 块级）、mermaid、分隔线的显露走 M259 按压快照。
 //

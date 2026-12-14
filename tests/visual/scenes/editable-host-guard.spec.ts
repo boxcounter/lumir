@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, documentWrites, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:toc-outline/浮层输入筛选的交互（输入框、焦点与退出）
+// Guards: openspec:keymap-commands/键位配置覆盖（[keys]）
 
 // 可编辑宿主守卫（change list-filter，M199 r1 P1-1）的 chromium 断言。
 //

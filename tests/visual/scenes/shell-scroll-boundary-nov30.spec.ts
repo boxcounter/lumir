@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:ui-design-system/壳层滚动边界与 modeline 贴底
 
 // 壳层滚动边界（change fix-editor-overscroll-shell-nov30）：Chromium 结构层。
 //

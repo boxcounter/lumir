@@ -13,6 +13,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+// Guards: openspec:keymap-commands/行号 gutter 的右键复制（`{path}:{line}`，随行号开关在场）
+// Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
 
 /** 路径同时含空格与中文：复制结果必须逐字保留。 */
 const MD_PATH = "日本 旅行.md";

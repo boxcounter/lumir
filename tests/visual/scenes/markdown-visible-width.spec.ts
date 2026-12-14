@@ -3,6 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configApplied, readingPositionPuts, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+// Guards: openspec:content-width/Markdown 不折行时的阅读栏可见窗口
+// Guards: openspec:content-width/内容模式决定 pane 宽度策略
+// Guards: openspec:content-width/宽度变化的测量与重排口径
 
 const END = "VISIBLE-WIDTH-END";
 const LONG_LINE = "Visible window probe: " + "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima. ".repeat(10) + END;

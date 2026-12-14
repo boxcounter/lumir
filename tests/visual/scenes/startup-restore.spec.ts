@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { COPY } from "../../../src/copy-data";
 import { fireVaultRestoreFinished, setBackendVault, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:app-startup/启动态的上屏与撤下
+// Guards: openspec:app-startup/启动态的内容与视觉口径
+// Guards: openspec:vault-workspace/启动恢复的时序与可见性
 
 // M159（change startup-restore-off-main-thread）：启动三态与让位规则的前端侧。
 //

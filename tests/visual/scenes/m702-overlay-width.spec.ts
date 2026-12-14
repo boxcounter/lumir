@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:ui-design-system/浮层宽度分档与可读宽度注册表
+// Guards: docs/specs/overlay-visibility.md#O1
+// Guards: docs/specs/overlay-visibility.md#O2
 
 const PROVIDERS = {
   kimi: providerEntry("kimi", {

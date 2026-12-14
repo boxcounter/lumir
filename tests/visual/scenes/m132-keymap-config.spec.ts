@@ -3,6 +3,11 @@ import { applyKeyOverrides, KEY_BINDINGS, Keymap, normalizeKey } from "../../../
 import { configApplied, fireMenuCommand, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/统一键位分发表
+// Guards: openspec:keymap-commands/键位配置覆盖（[keys]）
+// Guards: openspec:keymap-commands/菜单与命令层一致
+// Guards: openspec:keymap-commands/IPC 与事件通道单一入口
+// Guards: openspec:keymap-commands/鼠标路径的 ⌘ / ⌃ 拆分
 
 // M132：[keys] 配置层的解析与应用、键位表不变量、以及两条「收编」的落点——
 // 菜单事件通道（原 main.ts 直连 listen → ipc.onMenuCommand）与 ⌘/⌃ 的鼠标拆分。

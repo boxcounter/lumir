@@ -26,6 +26,12 @@ import {
   randomBodyOp,
 } from "../../unit/editing-oracle-model";
 import type { BodyOp } from "../../unit/editing-oracle-model";
+// Guards: openspec:editor-live-preview/编辑状态迁移矩阵与独立对照模型
+// Guards: openspec:editor-live-preview/跨 replace 装饰的跨行删除
+// Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
+// Guards: openspec:editor-live-preview/有序列表 Enter 的结构连续性与稳定终态
+// Guards: docs/specs/lists.md#S3 — 非结构行的 Enter / Backspace 形态无关
+// Guards: docs/specs/harness-composer.md#HC2 — 单一 history 与完整可逆映射
 
 const SEEDS = (() => {
   const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env

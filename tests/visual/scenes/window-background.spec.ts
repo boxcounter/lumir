@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri, windowBgCalls } from "./tauri-stub";
+// Guards: openspec:app-window/窗口底色跟随主题
 
 // M525 合同场景（openspec/specs/app-window「窗口底色跟随主题」）：纯结构 / 计算属性断言，
 // 零像素断言——body 底色在稳态下被 .app-shell（--frame）完全覆盖，整页基线天然无感，

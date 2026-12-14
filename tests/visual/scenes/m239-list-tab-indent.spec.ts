@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/列表行缩进键与有序编号重排（TAB / SHIFT+TAB）
 
 // M239 列表行 TAB / SHIFT+TAB 的**按键链路**（change list-tab-indent；行模型见 change
 // rework-list-tab-line-model-nov27 的 D1a / D3a / D4a 与六个裁决点）。

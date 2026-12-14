@@ -12,6 +12,8 @@ import {
   normalizeKey,
   scopeOfCommand,
 } from "../../../src/keys";
+// Guards: openspec:keymap-commands/统一键位分发表
+// Guards: openspec:keymap-commands/⌘ 与 ⌃ 分离
 
 // M131 统一键位层：表本身的不变量（无需页面，直接断言源码导出）。
 // 目的不是复述实现，而是守住三件容易静默退化的事：

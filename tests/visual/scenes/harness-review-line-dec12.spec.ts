@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/批准闸呈现与决策后收敛（审批档位口径）
+// Guards: openspec:harness/审查模型
 
 // 工具卡审查结论行与策略变更批准卡的新条目（change replace-permission-modes-with-review-tiers-dec12 tasks 5.1 / 6.3；
 // harness spec「批准闸呈现与决策后收敛」的「审查结论」段与 design §2 / §6）。全部是**结构断言**，不建像素基线：

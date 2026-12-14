@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/指针选区的语法包裹外扩
+// Guards: adr:0003
 
 // M259（真实桌面缺陷：点击 `**pnpm**` 后字母 p 被选中）的几何不变量。
 //

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { setBackendVault, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness-subagents/任务面板与子代理可见面
+// Guards: openspec:vault-workspace/vault 切换与整窗上下文替换
 
 // M822（change rework-harness-delegation-ux-nov02）的跨 vault 判别性断言：旧实现对「切走再切回」
 // 有两处相反的错误——

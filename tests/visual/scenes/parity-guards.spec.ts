@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { stubTauri } from './tauri-stub';
 import { readDocument, copyFresh, intersection } from './parity-checks';
+// Guards: review:断言等价于子串，没有区分度
+// （本文件自测 parity-checks 断言辅助的区分度：剪贴板副本必须新鲜、CSS 可见但被裁剪的元素必须判为不可达。
+//  这两个辅助被约 60 个 spec 引用，辅助失去区分度时它们会一起假绿。）
 
 test('反例：真实doc突变不会被旧clipboard或恢复后的内容掩盖',async({page,context})=>{
   await context.grantPermissions(['clipboard-read','clipboard-write']);

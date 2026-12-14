@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
+// Guards: openspec:keymap-commands/表格 cell 内的行尾落点与「可停靠」判据
+// Guards: openspec:editor-live-preview/光标可见位置与替换块指针入口
 
 // M118 编辑器光标交互修复回归：
 // 1. 表格内 Ctrl+N/P 逐 cell 行移动（相邻行进入首/末行、末行再按离开、列位保持、两方向对称）

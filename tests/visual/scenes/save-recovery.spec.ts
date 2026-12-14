@@ -7,6 +7,8 @@ import {
   fireFsEvent,
   stubTauri,
 } from "./tauri-stub";
+// Guards: openspec:fs-io/文档保存与冲突恢复
+// Guards: openspec:fs-io/watch 增量事件流
 
 // M124 保存冲突恢复与外部修改重载：dogfood 核心场景是「在 Lumir 和 Obsidian
 // 之间来回」，保存冲突与外部修改是高频路径。错误触发分两路：

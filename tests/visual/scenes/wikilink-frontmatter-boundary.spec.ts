@@ -5,6 +5,9 @@ import { Text } from "@codemirror/state";
 import { MAX_FRONTMATTER_LINES, detectFrontmatter } from "../../../src/preview/frontmatter";
 import { findWikilinkSpans, locateWikilinkSpans } from "../../../src/preview/wikilinks";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:frontmatter-properties/frontmatter 解析为 properties 区块
+// Guards: openspec:wikilink-resolution/wikilink 词法识别与分解
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // 首部 --- 区块的两条边界各钉一次（M152）：上限**之内**两层都说「这是 frontmatter」
 //（properties 区块上屏、块内链接不装饰不查询）；上限**之外**两层都说「这是正文」

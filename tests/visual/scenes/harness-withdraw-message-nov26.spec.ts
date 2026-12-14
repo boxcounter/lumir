@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/撤回最近一条用户消息
+// Guards: openspec:harness/错误呈现
+// Guards: openspec:harness/消息呈现
 
 // 撤回最近一条用户消息（change add-harness-message-withdraw-nov26）的**真面板**路径：
 // 面板拿到 `harness_withdraw` 的真实回执形状后怎么渲染——transcript 是否真的移除、原文是否

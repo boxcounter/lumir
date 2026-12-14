@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { DEMO_VAULT, externalWrite, fileText, fireFsEvent, stubTauri } from "./tauri-stub";
+// Guards: openspec:fs-io/文档保存与冲突恢复
+// Guards: openspec:fs-io/崩溃备份与恢复入口
+// Guards: openspec:fs-io/保存应答的归属与迟到响应
 
 // M127 崩溃备份与 M278 保存链路硬化（本文件原名与自动保存有关，自动保存已整条移除，
 // 文件名保留以免孤立既有的基线快照；内容以崩溃备份为轴）：

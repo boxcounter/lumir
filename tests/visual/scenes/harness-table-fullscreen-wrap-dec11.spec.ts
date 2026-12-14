@@ -10,6 +10,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { readWrap } from "./table-fullscreen-wrap-readings";
+// Guards: openspec:harness/对话里的代码块与表格全屏查看
+// Guards: openspec:editor-live-preview/表格放大全屏查看
+// Guards: openspec:keymap-commands/表格全屏折行命令——table.toggle-fullscreen-wrap
+// Guards: openspec:harness/对话表格的固有宽与局部横滚
 
 const cjkPool = "天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳云腾致雨露结为霜金生丽水玉出昆冈剑号巨阙珠称夜光果珍李柰菜重芥姜";
 function cjkStr(n: number, seed: number): string {

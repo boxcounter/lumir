@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
+// Guards: openspec:harness/留存健康状态
+// Guards: openspec:keymap-commands/Escape 的顶层关闭语义与窗口隔离
 
 // WCAG 2.x 相对亮度 / 对比度（独立评审 P2-1：只断言「颜色等于 token」发现不了 4.443:1
 // 的不足；这里按实际计算样式算真实组合的比值）。

@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { createServer, type ViteDevServer } from "vite";
-import { fileURLToPath } from "node:url";
+import type { ViteDevServer } from "vite";
+import { startFixtureServer } from "./fixture-server";
+// Guards: openspec:editor-live-preview/部分语法树的代码上下文判定
+// Guards: openspec:editor-live-preview/块级数学随语法树推进重算
+// Guards: openspec:editor-live-preview/围栏词法与源文件不变
+// Guards: openspec:editor-live-preview/移动层的公式 span 与全文扫描一致
 
 // Chromium 层回归（change fix-block-math-partial-tree-dec05）：
 // - 首次 load 的 state 快照未覆盖深目标时，缩进 / HTML 代码块内的块公式不发布；
@@ -12,14 +16,8 @@ import { fileURLToPath } from "node:url";
 let server: ViteDevServer;
 let origin: string;
 
-test.beforeAll(async () => {
-  server = await createServer({
-    configFile: fileURLToPath(new URL("../fixtures/partial-tree-math/vite.config.ts", import.meta.url)),
-    root: fileURLToPath(new URL("../../../", import.meta.url)),
-    server: { port: 0, strictPort: false },
-  });
-  await server.listen();
-  origin = server.resolvedUrls!.local[0].replace(/\/$/, "");
+test.beforeAll(async ({}, workerInfo) => {
+  ({ server, origin } = await startFixtureServer("fixtures/partial-tree-math/vite.config.ts", workerInfo.parallelIndex));
 });
 
 test.afterAll(async () => {

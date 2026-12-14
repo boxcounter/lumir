@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { POPUP_REGISTRY, type PopupEntry } from "../../../src/popup-registry";
 import { EDITOR_CONTENT, OPENERS, boot, focusEditor, type Opener } from "./popup-nav-openers";
+// Guards: openspec:keymap-commands/浮层的统一导航合同（Emacs 键位、关闭、焦点与组合期）
+// Guards: docs/specs/selector-contract.md#C5 — IME：组合期冻结，结束后按最终文档重算一次
+// Guards: docs/specs/selector-contract.md#C7 — 键盘等价与消费口径
 
 // 浮层统一导航合同的视觉矩阵场景（change propose-popup-nav-contract-dec11 的 tasks 6.2）。
 //

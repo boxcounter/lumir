@@ -21,6 +21,9 @@
 // m399（空行正常行高）与 m647（caret 几何）**不动**，本 change 落地后仍须原样绿。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/块边界纵向几何的源码同步稳定性
+// Guards: openspec:editor-live-preview/空行渲染不变量
+// Guards: openspec:editor-live-preview/光标与焦点切换时的行盒稳定
 
 interface ViewHandle {
   state: {

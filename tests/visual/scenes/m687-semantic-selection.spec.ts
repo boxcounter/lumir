@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/指针选区的语法包裹外扩
+// Guards: docs/specs/editor-caret.md#C5 — 显露与光标规范化不改写文档
 
 // M687（change semantic-selection-markdown-oct23）：指针选区的语法包裹外扩（release-snap）的
 // 结构层判据。纯函数判定归 tests/unit/syntax-envelope.test.ts；这里守的是**接线与绘制**：

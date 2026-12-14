@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/消息呈现
+// Guards: openspec:ui-design-system/滚动条分档与滚动容器注册表
 
 const PROVIDERS = standardProviders();
 

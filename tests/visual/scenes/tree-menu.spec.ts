@@ -1,6 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, externalWrite, fileText, fireFsEvent, fsMutations, stubTauri } from "./tauri-stub";
+// Guards: openspec:file-tree/条目右键菜单
+// Guards: openspec:file-tree/条目内联重命名
+// Guards: openspec:file-tree/复制完整路径
+// Guards: openspec:file-tree/在系统文件管理器中显示
+// Guards: openspec:file-tree/目录下新建
+// Guards: openspec:file-tree/vault 根的新建入口
+// Guards: openspec:fs-io/文件级操作（删除 / 重命名 / 新建 / 定位）
+// Guards: openspec:fs-io/app 内文件操作的 tab 联动
+// Guards: openspec:fs-io/崩溃备份与恢复入口
 
 // 文件树条目操作的视觉与 DOM 回归（M244，change file-tree-context-menu）。
 //

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { decodeScreenshot, dominantColor, colorDiff, formatColor, lumaSpread } from "../../../scripts/acceptance/lib/pixel.mjs";
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // M288：**代码块底色 MUST NOT 盖住 drawSelection 自绘的选区**（不变量条款）。
 //

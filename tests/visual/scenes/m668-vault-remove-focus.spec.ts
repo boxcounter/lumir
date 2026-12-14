@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, stubTauri, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:vault-workspace/vault 移除
 
 // M668：vault 列表里**移除之后浮层必须还在、焦点必须还在浮层里**（撤销与再次移除可触达）。
 //

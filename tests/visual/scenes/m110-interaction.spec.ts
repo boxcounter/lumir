@@ -3,6 +3,13 @@ import { Text } from "@codemirror/state";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { detectFrontmatter, firstBodyLineStart } from "../../../src/preview/frontmatter";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/光标可见位置与替换块指针入口
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
+// Guards: docs/specs/editor-caret.md#C3 — 装载与聚焦的初始光标
+// Guards: docs/specs/editor-caret.md#C4 — 键盘垂直移动不落在替换块渲染面
+// Guards: docs/specs/editor-caret.md#C6 — 水平移动在隐藏 inline 源码区间保持可见落点
+// Guards: docs/specs/table-reading.md#3. 最终呈现与列规则
 
 // M110 交互缺陷回归（真实桌面用户截图实证）：
 // 2) 光标在 latex 公式附近 Ctrl-N 落到错误位置——moveVertically 跨块级 replace

@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readDocument } from "./parity-checks";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/按住 Command 的标签序号提示
+// Guards: openspec:keymap-commands/标签命令族——关闭 / 循环切换 / 序号直达
 
 const LONG_NAME = "a-very-long-tab-name-that-must-stay-clear-of-the-command-number.md";
 const NAMES = [LONG_NAME, ...Array.from({ length: 11 }, (_, index) => `chapter-${String(index + 1).padStart(2, "0")}-probe.md`)];

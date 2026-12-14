@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/失败轮次显式重试
 
 // 失败轮次显式重试（change add-harness-turn-retry-nov23）的**结构**场景（design §11.2 F1–F12）。
 //

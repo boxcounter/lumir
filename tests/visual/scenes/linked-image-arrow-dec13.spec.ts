@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { attachmentReads, openedUrls, stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, base64Of, openDocument } from "./activatable-support";
 import { expectScreenshot } from "./expect-screenshot";
+// Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
+// Guards: openspec:attachment-display/图片显示宽度的时序无关性
+// Guards: openspec:activatable-elements/可激活元素的外观如实
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:editor-live-preview/图片引用的原文与图片并显
 
 // 套在链接里的图片：外层链接的尾标贴在图片右下角外侧、与图片同一行框（change fix-linked-image-arrow-wrap-dec13，Alex 2026-12-13 选 A）。
 // 修前尾标是排在图片包装盒（`.cm-lp-image` 占满栏宽）之后的另一个 widget，只能掉到图片下一行（两引擎读数：图片底边 299 / 尾标顶边 319）。

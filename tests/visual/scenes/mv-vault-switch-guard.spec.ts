@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, documentWrites, fileText, sessionPuts, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:vault-workspace/vault 切换与整窗上下文替换
+// Guards: openspec:vault-workspace/按 vault 持久化标签列表
+// Guards: openspec:vault-workspace/按 vault 持久化 pane 布局
 
 // 切换 vault 的 dirty 前置门（change multi-vault-workspaces 任务 4.1–4.2 的三条出口）。
 //

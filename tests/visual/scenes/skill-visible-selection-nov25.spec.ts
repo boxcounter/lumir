@@ -19,6 +19,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: docs/specs/selector-contract.md#C1
+// Guards: docs/specs/selector-contract.md#C2
+// Guards: docs/specs/selector-contract.md#C3
+// Guards: docs/specs/selector-contract.md#C6
+// Guards: docs/specs/skill-menu.md#S2
+// Guards: openspec:harness/Skill 候选可见性的机器判据
 
 const VAULT: VaultFixture = {
   entries: [{ path: "note.md", kind: "file", size: 8, mtime_ms: 0 }],
