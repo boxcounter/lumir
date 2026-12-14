@@ -48,3 +48,36 @@ Tab 后被缩进的项 SHALL 成为上一项的子项（解析树 ListItem 父�
 
 - 代码：`src/list-indent.ts`（`itemMarkerColumn` / `itemMarkerContentOffset`）、`src/preview/containers.ts`（注释）。
 - 无配置、无数据迁移。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 `56e80cbb`；分支 `fix-list-tab-offset-dec14`，tip `e948198f`，合入 origin/master `36f56a90` 于 `90feed5e`） | 实现 `351cb865`；评审 r1 返修 `462690e6` / `adca2930` / `19a0af83`；r1-delta P3-2 `e948198f`（只改单测） |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 分支 tip `e948198f`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`（`19a0af83`），退出码均 0（`.local/missions/fix-list-tab-offset-dec14/`，lead 提供读数）。合并 tip `90feed5e`（合入 origin/master `36f56a90`，无冲突）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-90feed5e.log`）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-visual-merge-90feed5e.log`，`GATE PASS visual-regression 1559s`，按队列取锁，零基线差异、零 `--update`）。合并 tip 重跑 visual 的理由：origin/master 新增的 `fix-math-window-span-dec14` 触及 `src/preview/math-lex.ts` / `math.ts` 渲染面 |
+| native PASS | 是 | 真机 `43-list-tab-indent`、`888-list-line-indent`、`890-logical-line-selection-tab` 3/3 PASS（另跑 `53b-drag-through-constructs-dec14` PASS），在 `e948198f` 上，Alex 批准的 2026-12-14 16:01–16:04 时段；run 目录 `.local/acceptance/2026-12-14-fix-list-tab-offset-runs/`（各场景 `status.txt` = PASS）。合并后未再跑真机（Alex 只批准了该时段，且合并带入的 master 改动不碰列表缩进） |
+| 独立评审 | 是：r1 needs-changes 绑 `81aca188`（P2-1 凸排按字节截、P2-2 backlog 条目缺失、P3-1 属性测试缺维度）→ r1-delta clean-with-nits 绑 `19a0af83` | `.local/reviews/fix-list-tab-offset-dec14-r1.md`、`…-r1-delta.md`；其后 `e948198f` 只改 `tests/unit/list-tab-content-column-dec14.test.ts`（r1-delta P3-2：行首 tab × 续行组加 marker 后空白含 tab 维度与「续行回到原列」断言），lead 核过 diff stat |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 由 lead 代裁、不送 Alex（只改变原本出错的两类结果，常规写法逐字节不变），依据 Alex 2026-12-14「采纳，请你安排。」+「确定 bug 直接修」；见「依据」。TAB→Shift-Tab 判据用解析树结构签名也是 lead 代裁，评审核实 47 例文本差异全部来自 `10.` 重排。
+2. **独立 reviewer**：r1 needs-changes 绑 `81aca188` → r1-delta clean-with-nits 绑 `19a0af83`（见上表）。
+3. **tasks**：全勾。
+4. **门禁与真机证据**：见上表，machine 与 native 分列。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 已知边界
+
+marker 后紧跟 tab 的两类既有缺陷已另立项；属性测试按定义域排除并有注释。
+
+### 归档前读数（合并后）
+
+合并后的 master（`56e80cbb` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 115 段，无静默丢段；…）`（合计含其他活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。
