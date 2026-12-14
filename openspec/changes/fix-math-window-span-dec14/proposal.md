@@ -37,4 +37,11 @@ Markdown 编辑盘点报告（`.local/reviews/markdown-editing-overview-dec14/re
 
 ## 节点 2：归档记录（实现完成后填写）
 
-待填。
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（分支 `fix-math-window-span-dec14`，代码 tip `fd31df46`，未合并） | 本提案 What Changes |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | tip `fd31df46`：quick `GATE RESULT: 15/15 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，之后已装）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0；证据 `.local/missions/fix-math-window-span-dec14/` |
+| native PASS | 是 | 真机验收 `02-math-click`、`261-native-widget-deletion` 2/2 PASS（`.local/missions/fix-math-window-span-dec14/acceptance.log`） |
+| 独立评审 | 待安排 | 无 |
+| archived | 否 | 无 |
