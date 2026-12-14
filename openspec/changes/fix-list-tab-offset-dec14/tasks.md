@@ -12,6 +12,6 @@
 ## 3. 验证
 
 - [x] 3.1 `scripts/gate.sh quick`
-- [ ] 3.2 受影响视觉 spec（m239-list-tab-indent）
-- [ ] 3.3 真机回扫场景 43 / 888 / 890
-- [ ] 3.4 最终 tip 整档 `scripts/gate.sh visual`
+- [x] 3.2 受影响视觉 spec（m239-list-tab-indent）
+- [x] 3.3 真机回扫场景 43 / 888 / 890
+- [x] 3.4 最终 tip 整档 `scripts/gate.sh visual`
