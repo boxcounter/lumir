@@ -3,7 +3,7 @@
 - 状态: accepted
 - 日期: 2026-12-13
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 修订: 2026-12-13（accepted 后勘误：Consequences「非结构行上的按键」一条原称撤掉裸行分派后的上游结果「不合格」、要求逐条重新定义；按后续 change `retire-bare-marker-editing-state` 的裁决点 1（Alex 采纳选项 P）更正为「与同位置普通字母逐字节相同，是上游续行对所有列表 / 引用正文的既有行为，定为期望终态」；「先看这里」末句同步。Decision 各条不变）
+- 修订: 2026-12-13（accepted 后勘误：Consequences「非结构行上的按键」一条原称撤掉裸行分派后的上游结果「不合格」、要求逐条重新定义；按后续 change `retire-bare-marker-editing-state` 的裁决点 1（Alex 采纳选项 P）更正为「与同位置普通字母逐字节相同，是上游续行对所有列表 / 引用正文的既有行为，定为期望终态」；「先看这里」末句同步。Decision 各条不变）；2026-12-14（accepted 后勘误：第 6 条表第 1 行原称 What Changes 第 4 条的 `insertOrderedList` 输入入口拦截「保留」，核对源码该拦截已随 `6a510a78`（2026-10-28）移除，改为如实表述；依据 Alex 2026-12-14 对编辑区总体盘点报告的采纳及其第六节 6.4 表第 5 条。Decision 各条不变）
 
 ## 先看这里：改了什么，你会看到什么不同
 
@@ -22,6 +22,7 @@ Lumir 的 md 模式是实时预览：`**`、`#`、列表编号这类 Markdown �
 - 2026-12-13 Alex 确认方向「编辑层只显露、不预演」，本文是该方向的成文稿。
 - 2026-12-13 Alex 评审本文后原话：「我批准。」状态由 proposed 改为 accepted。
 - 2026-12-13 Alex 评审后续 change `retire-bare-marker-editing-state` 的提案原话：「那我对提案没有异议，通过，采纳选项 P。」据此勘误 Consequences「非结构行上的按键」一条（见头部「修订」）。
+- 2026-12-14 Alex 采纳编辑区总体盘点报告（含第六节 6.4 表第 5 条：本文第 6 条表第 1 行「保留」一句与源码不符）原话：「采纳，请你安排。」据此勘误该句（见头部「修订」）。
 
 ## Context
 
@@ -79,7 +80,7 @@ Lumir 的 md 模式是实时预览：`**`、`#`、列表编号这类 Markdown �
 
    | 出处 | 内容 | 处置 |
    |---|---|---|
-   | 2026-10-12 dogfood 裁决，[editor-ordered-list-auto-mode-on-marker 提案](../../openspec/changes/archive/2026-10-15-editor-ordered-list-auto-mode-on-marker/proposal.md) 裁决点 1、3 与 What Changes 第 1–3 条 | 段落后敲 `1. `（带空格）即进入列表编辑态；裸行 Enter 两态分派（空项退出、有内容续行） | 被本 ADR 取代。What Changes 第 4 条（输入入口拦截 WebKit 原生 `insertOrderedList`）不是预演，保留 |
+   | 2026-10-12 dogfood 裁决，[editor-ordered-list-auto-mode-on-marker 提案](../../openspec/changes/archive/2026-10-15-editor-ordered-list-auto-mode-on-marker/proposal.md) 裁决点 1、3 与 What Changes 第 1–3 条 | 段落后敲 `1. `（带空格）即进入列表编辑态；裸行 Enter 两态分派（空项退出、有内容续行） | 被本 ADR 取代。What Changes 第 4 条（输入入口拦截 WebKit 原生 `insertOrderedList`）不是预演；该拦截已随 `6a510a78`（2026-10-28，「移除误报列表护栏」）移除，起草时源码里已不存在，没有可保留的对象 |
    | [lists.md](../specs/lists.md)「裸 marker 行条款」B1–B4（第 90–192 行） | 裸行判定、光标门控、编辑态不改写文档、内容起点 Backspace、多行候选块整块降级 | 删除。B4 的「无法成立的多行候选按字面显示」成为所有非结构行的通则，不再单列；B1 中「真空列表无空格空项的活动呈现」一段按第 5 条保留，移出裸行条款 |
    | [lists.md](../specs/lists.md) L5、L6、L7、L8 中涉及「裸 marker 行编辑态」的句子（第 196–199、216–218、267–268、272、524 行） | 编辑态的隐藏区间、内容起点、纵向几何、删除路径 | 删去裸行分支 |
    | [editor-live-preview](../../openspec/specs/editor-live-preview/spec.md) Requirement「有序空 marker 与裸 marker 行的列表编辑态（分隔空白门控）」（第 2709 行） | 裸候选的渲染与分隔空白门控 | 删除裸候选部分；保留真列表无空格空项的活动呈现与「语法树已接管的形态不受影响」 |
