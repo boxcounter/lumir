@@ -12,13 +12,13 @@
 
 ## 2. 实现
 
-- [ ] 2.1 裁决点 2a：M119 真机探针（场景已备，待编排方申请真机时段后由编排方安排起跑）
+- [x] 2.1 裁决点 2a：M119 真机探针 06c——d628aa6e 上 PASS；origin/master 构建上反向必红（7 条断言 FAIL）
 - [x] 2.2 `livePreview.ts`（QuoteMark / 容器块行前缀恒隐藏）、`containers.ts`（`containerPrefixHiddenRanges`）、`lists.ts`（`lineHiddenPrefixRanges` 原子步）、`inline-render-state.ts`（删 callout 行级显露）
 - [x] 2.3 属性测试 `tests/unit/quote-prefix-reveal-dec14.test.ts` + 视觉 spec `tests/visual/scenes/quote-prefix-reveal-dec14.spec.ts`；旧口径用例改判（m119-callout-source、m110-interaction、quote-list-geometry、emphasis-nested-inline-dec12、hidden-tail-caret）
 
 ## 3. 验证
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 3.2 受影响视觉 spec 本地跑；有基线差异时截图交 Alex 过目（截至目前受影响 spec 无像素差异）；整档 visual 在最终 tip 跑一次
+- [x] 3.2 受影响视觉 spec 本地跑；整档 visual 在 d628aa6e：GATE RESULT: 18/18 PASS（SKIP 0，沿用 0），无基线差异
 - [x] 3.3 新增 / 修改的断言反向必红（scripts/visual/mutation-check.sh 三次变异全红、恢复后哈希回到变异前）
 - [ ] 3.4 节点 2 记录按 `proposal.md` 的五态表填写
