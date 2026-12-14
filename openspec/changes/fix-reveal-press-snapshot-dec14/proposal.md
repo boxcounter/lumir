@@ -60,3 +60,32 @@ living spec「live preview 装饰层」的 M259 段要求：从指针按下到�
 - 代码：`src/preview/math.ts`、`src/preview/mermaid.ts`、`src/preview/reveal-gate.ts`、`src/preview/livePreview.ts`。
 - 测试：`tests/unit/replace-widget-registry.test.ts`、`tests/unit/reveal-press-snapshot-guard.test.ts`（新）、`tests/visual/scenes/fix-reveal-press-snapshot-dec14.spec.ts`（新）。
 - 文档：`docs/backlog.md`、`docs/specs/replace-widget-contracts.md`（如涉及）。
+
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 `dfa96bcf`；分支 `fix-reveal-press-snapshot-dec14`，tip `f46618f4`，基于 master `21d9c9c1`，合并 origin/master `c833bdd6` 于 `c13ab08b`） | 修复 `5de6af20`、守卫补强（评审 r1 P3-1）`f46618f4` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 分支 tip `f46618f4`：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码均 0（`.local/missions/fix-reveal-press-snapshot-dec14/gate-quick-2.log`、`gate-visual.log`，lead 提供读数）。合并 tip `c13ab08b`（合入 origin/master `c833bdd6`，无冲突）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-c13ab08b.log`）。合并后 visual 沿用 `f46618f4` 的读数：origin/master 新增提交在 `src/` 只有 `code-identifiers.ts` / `code-structure.ts` 两处注释，`tests/visual` 只有 README / node-env.d.ts / playwright.config.ts（视觉门禁效率基建），不触渲染面，也与本 change 无文件重叠 |
+| native PASS | 是（既有场景回扫）；真机缺口：无既有公式 / mermaid 拖选场景 | 合并 tip `c13ab08b` 上，DSH 驱动，非沙箱，起跑前无跑批锁与在场 dev 实例，安装版在跑故用 `--pause-installed`：`01-mermaid-click`、`02-math-click`、`261-native-widget-deletion`、`61-block-copy` 共 `结论：4/4 PASS`（`.local/missions/fix-reveal-press-snapshot-dec14/acceptance-rescan-c13ab08b.log`，各场景 `acceptance/native-rescan-c13ab08b/<id>/status.txt` = PASS；STRAY-SCAN none）。**缺口**：`scripts/acceptance/scenarios` 里没有任何场景拖选经过公式或 mermaid，本 change 守的「拖选期间不显露」只由两引擎属性测试覆盖（`tests/visual/scenes/fix-reveal-press-snapshot-dec14.spec.ts`，反向必红见 tasks 3.3），真机层无证据，已报编排方 |
+| 独立评审 | 是：r1 clean-with-nits 绑 `5de6af20` → r1-delta clean 绑 `f46618f4` | `.local/reviews/fix-reveal-press-snapshot-dec14-r1.md`、`…-r1-delta.md` |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 由编排方代裁、不送 Alex（修复既有合同违例），依据 Alex 2026-12-14「采纳，请你安排。」，写在本文件开头。
+2. **独立 reviewer**：r1 clean-with-nits 绑 `5de6af20` → r1-delta clean 绑 `f46618f4`；其后分支只多 merge origin/master 提交。
+3. **tasks**：全勾（4.2、4.3 随本记录与归档勾选）。
+4. **门禁与真机证据**：见上表，machine 与 native 分列；真机缺口如实登记。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 归档前读数（合并后）
+
+合并后的 master（`dfa96bcf` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，3 条 MODIFIED，对比 65 段，无静默丢段；…）`（合计含另一份活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。

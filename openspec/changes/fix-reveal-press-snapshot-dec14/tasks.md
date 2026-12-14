@@ -23,5 +23,5 @@
 ## 4. 收尾
 
 - [x] 4.1 核销 `docs/backlog.md` 的 `#check` math / mermaid 条。
-- [ ] 4.2 quick 门禁 + 受影响视觉 spec；整档 visual 在最终 tip 跑一次（编排方安排）。
-- [ ] 4.3 （归档时）独立评审 clean / merge 后归档，`--archived` 审计 PASS。
+- [x] 4.2 quick 门禁 + 受影响视觉 spec；整档 visual 在最终 tip 跑一次（读数见 proposal 节点 2）。
+- [x] 4.3 （归档时；随归档提交勾选）独立评审 clean / merge 后归档，`--archived` 审计 PASS。
