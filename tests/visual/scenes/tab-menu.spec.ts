@@ -578,8 +578,11 @@ test("vault 外只读标签：切换成功后目标 vault 的树里出现并高�
   await expect(targetRow).toBeVisible();
   await expect(targetRow).toHaveClass(/is-current/);
   await expect(targetRow).toHaveAttribute("aria-current", "true");
-  // 外部标签与内部标签都随整窗上下文替换作废（外部标签 MUST NOT 跨 vault 保留）
-  await expect(page.locator(".tab")).toHaveCount(0);
+  // 外部标签与内部标签都随整窗上下文替换作废（外部标签 MUST NOT 跨 vault 保留）；切换后目标文件
+  // 在目标 vault 里以普通标签打开并成为前台（change open-file-on-vault-reveal-dec14）
+  await expect(page.locator(".tab")).toHaveCount(1);
+  await expect(page.locator(".tab.is-active .tab-name")).toHaveText("draft.md");
+  await expect(page.locator(".tab.is-readonly")).toHaveCount(0);
   // 菜单已收起
   await expect(page.locator(".tab-menu")).toBeHidden();
 });
