@@ -2,7 +2,7 @@
 // scripts/visual/ime-settle-retry.mjs —— editing-oracle「正文 IME 大文档」settle 墙钟断言的
 // 负载复核决策层（纯逻辑 + CLI；side-effect 的负载等待 / 重跑编排在 scripts/gate.sh）。
 //
-// 背景：tests/visual/scenes/editing-oracle.spec.ts:1102「正文 IME 大文档：解析未完成时组合结束
+// 背景：tests/visual/scenes/editing-oracle.spec.ts「正文 IME 大文档：解析未完成时组合结束
 // 走有界恢复并最终补回 marker（Chromium）」里的 settleSliceMaxMs < 60ms 断言只在本地 gate visual
 // 执行（CI 已在 a690f42e 分流），且是环境负载 flake（.local/probes/ime-oracle-dec11/report.md：
 // 负载 ~6 时 webkit-realua 3/5 红 60–69ms，空载 48–51ms）。gate.sh 在 visual-regression 失败且
@@ -22,10 +22,29 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 export const RETRY_COUNT = 3;
 
 // 名单只这一条，不做通配：file 相对 tests/visual、line 为 test 声明行、title 全等。
+// line 不写死，按标题从 spec 源码里现算：写死的行号会随 spec 文件头的任何增删漂移（2026-12-14 两次：
+// 1099→1102 是 master 上的改动，1102→1108 是补 Guards 注释行），漂移后失败集永远对不上名单，
+// 复核静默失效。标题找不到时 line = -1（永不匹配 → 不复核、照常判红），自测同时判红提示改名单。
+const IME_SETTLE_FILE = "scenes/editing-oracle.spec.ts";
+const IME_SETTLE_TITLE = "正文 IME 大文档：解析未完成时组合结束走有界恢复并最终补回 marker（Chromium）";
+
+export function declarationLine(source, title) {
+  const index = source.split("\n").findIndex((line) => line.startsWith(`test(${JSON.stringify(title)}`));
+  return index < 0 ? -1 : index + 1;
+}
+
+function readSpecSource() {
+  try {
+    return readFileSync(fileURLToPath(new URL(`../../tests/visual/${IME_SETTLE_FILE}`, import.meta.url)), "utf8");
+  } catch {
+    return "";
+  }
+}
+
 export const IME_SETTLE_SPEC = {
-  file: "scenes/editing-oracle.spec.ts",
-  line: 1102,
-  title: "正文 IME 大文档：解析未完成时组合结束走有界恢复并最终补回 marker（Chromium）",
+  file: IME_SETTLE_FILE,
+  line: declarationLine(readSpecSource(), IME_SETTLE_TITLE),
+  title: IME_SETTLE_TITLE,
 };
 
 export function collectSpecs(suites, out = []) {

@@ -17,7 +17,7 @@ let server: ViteDevServer;
 let origin: string;
 
 test.beforeAll(async ({}, workerInfo) => {
-  ({ server, origin } = await startFixtureServer("fixtures/partial-tree-math/vite.config.ts", workerInfo.workerIndex));
+  ({ server, origin } = await startFixtureServer("fixtures/partial-tree-math/vite.config.ts", workerInfo.parallelIndex));
 });
 
 test.afterAll(async () => {

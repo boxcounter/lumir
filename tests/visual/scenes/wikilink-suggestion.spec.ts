@@ -749,7 +749,7 @@ test("活动行原本贴底完整可见、视口收缩后被挤出带时必须�
 let fixtureServer: ViteDevServer;
 let fixtureOrigin: string;
 test.beforeAll(async ({}, workerInfo) => {
-  ({ server: fixtureServer, origin: fixtureOrigin } = await startFixtureServer("fixtures/markdown-parser/vite.config.ts", workerInfo.workerIndex));
+  ({ server: fixtureServer, origin: fixtureOrigin } = await startFixtureServer("fixtures/markdown-parser/vite.config.ts", workerInfo.parallelIndex));
 });
 test.afterAll(async () => { await fixtureServer?.close(); });
 

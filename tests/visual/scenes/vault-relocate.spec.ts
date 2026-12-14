@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_VAULT, remapCalls, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+import { DEMO_VAULT, openPathCalls, remapCalls, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
 // Guards: openspec:vault-workspace/失效 vault 的处置与清理
 
 // 失效 vault 的「重新定位…」三条出路（src/main.ts 的 requestRelocate）：成功重映射后打开、选中的目录
@@ -46,6 +46,8 @@ async function relocateGone(page: Page, switchTo: VaultFixture & { root: string 
 test("重新定位成功：vault_remap 绑定失效项的稳定 id 到新路径，随后打开该 vault", async ({ page }) => {
   await relocateGone(page, MOVED);
   await expect.poll(() => remapCalls(page)).toEqual([{ id: "vault-gone", path: NEW_ROOT }]);
+  // 成功路径只打开新位置，不做恢复。
+  await expect.poll(() => openPathCalls(page)).toEqual([NEW_ROOT]);
   await expect(page.locator(".ft-vault-name")).toHaveText("gone");
   await expect(page.locator('.ft-row[title="moved.md"]')).toBeVisible();
 });
@@ -55,6 +57,8 @@ test("重新定位到已被另一个注册项占用的目录：拒绝并点名�
   await relocateGone(page, { ...MOVED, root: NOTES_ROOT, vault_id: "fixture-vault-b", remapCandidates: [] });
   await expect(page.locator(".lumir-toast", { hasText: "这个目录已经是「notes-vault」的路径，不能用来重新定位" })).toBeVisible();
   expect(await remapCalls(page)).toEqual([]);
+  // 后端在选择器那一步已经把被拒的目录打开了，前端必须把它恢复到原 vault（否则相对路径的保存会落到错误的 vault）。
+  expect(await openPathCalls(page)).toEqual(["/Users/alex/demo-vault"]);
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
 });
 
@@ -63,5 +67,6 @@ test("重新定位到没有可映射失效项的目录：拒绝并提示选该 v
   await relocateGone(page, { ...MOVED, root: "/Users/alex/elsewhere", vault_id: "vault-new", remapCandidates: [] });
   await expect(page.locator(".lumir-toast", { hasText: "这个目录没法用来重新定位「gone」" })).toBeVisible();
   expect(await remapCalls(page)).toEqual([]);
+  expect(await openPathCalls(page)).toEqual(["/Users/alex/demo-vault"]);
   await expect(page.locator(".ft-vault-name")).toHaveText("demo-vault");
 });

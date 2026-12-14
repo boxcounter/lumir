@@ -5,7 +5,7 @@ import { startFixtureServer } from './fixture-server';
 let server: ViteDevServer;
 let origin: string;
 test.beforeAll(async ({}, workerInfo) => {
-  ({ server, origin } = await startFixtureServer('fixtures/markdown-parser/vite.config.ts', workerInfo.workerIndex));
+  ({ server, origin } = await startFixtureServer('fixtures/markdown-parser/vite.config.ts', workerInfo.parallelIndex));
 });
 test.afterAll(async () => { await server?.close(); });
 

@@ -20,7 +20,7 @@ const BASE = {
   "openspec/specs/toc-outline/spec.md": "# toc\n\n### Requirement: 大纲浮层\n\n正文\n",
   "openspec/changes/add-x/specs/toc-outline/spec.md": "## ADDED Requirements\n\n### Requirement: 新需求\n",
   "openspec/changes/archive/2026-01-01-old/specs/toc-outline/spec.md": "### Requirement: 已归档的旧需求\n",
-  "docs/specs/lists.md": "# 列表\n\n### L1 — 项内段落行可见\n\n## 术语\n",
+  "docs/specs/lists.md": "# 列表\n\n### L1 — 项内段落行可见\n\n## 术语\n\n## 列表编号\n",
   "REVIEW.md": "## 一、假绿\n\n**1. 断言等价于子串，没有区分度**\n- 症状\n",
   "docs/adr/0012-editing-reveal-only.md": "# ADR\n",
 };
@@ -35,7 +35,7 @@ test("可解析：living requirement、进行中 change 的 delta、docs/specs �
     "review:断言等价于子串，没有区分度",
     "adr:0012",
     "adr:0012#7",
-    "unmapped:行为有价值但合同未成文",
+    "unmapped:行为有价值但合同未写进任何 spec",
   ]) assert.equal(resolveGuard(ix, ref), null, ref);
 });
 
@@ -50,6 +50,8 @@ test("必须解析不到：标题不全等、归档里的旧需求、capability 
     "review:断言等价于子串",
     "adr:0099",
     "unmapped:",
+    "unmapped:x",
+    "docs/specs/lists.md#列",
     "m280",
   ]) assert.notEqual(resolveGuard(ix, ref), null, ref);
 });
@@ -67,7 +69,7 @@ test("整库检查：缺声明与解析失败都判红；unmapped 只列出不�
     "tests/visual/scenes/a.spec.ts": "// Guards: openspec:toc-outline/大纲浮层\n",
     "tests/visual/scenes/b.spec.ts": "// 没有声明\n",
     "tests/visual/scenes/c.spec.ts": "// Guards: openspec:toc-outline/改名后的需求\n",
-    "tests/visual/scenes/d.spec.ts": "// Guards: unmapped:合同未成文\n",
+    "tests/visual/scenes/d.spec.ts": "// Guards: unmapped:合同未写进任何 living spec\n",
     "tests/visual/scenes/helper.ts": "// 辅助模块不要求声明\n",
   });
   const r = checkSuite(dir);
@@ -75,5 +77,5 @@ test("整库检查：缺声明与解析失败都判红；unmapped 只列出不�
   assert.deepEqual(r.missing, ["b.spec.ts"]);
   assert.equal(r.broken.length, 1);
   assert.match(r.broken[0], /^c\.spec\.ts/);
-  assert.deepEqual(r.unmapped, ["d.spec.ts: unmapped:合同未成文"]);
+  assert.deepEqual(r.unmapped, ["d.spec.ts: unmapped:合同未写进任何 living spec"]);
 });

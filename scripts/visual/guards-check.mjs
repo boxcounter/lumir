@@ -7,11 +7,11 @@
 //       openspec:<capability>/<Requirement 标题>   living spec（openspec/specs/<cap>/spec.md）或进行中
 //                                                 change 的 delta spec（openspec/changes/<id>/specs/<cap>/spec.md，
 //                                                 不含 archive）里的 `### Requirement: <标题>`，标题全等；
-//       docs/specs/<文件>.md#<标题或编号>          该文件里的某个 Markdown 标题：全等，或以「<编号> 」/「<编号>—」开头
-//                                                 （如 `#L1` 匹配 `### L1 — 项内段落行…`）；
+//       docs/specs/<文件>.md#<标题或编号>          该文件里的某个 Markdown 标题：全等；编号形态（L1 / C5 / HC2 / 2.）
+//                                                 也可以前缀匹配（如 `#L1` 匹配 `### L1 — 项内段落行…`）；
 //       review:<条目标题>                         REVIEW.md 里的 `**N. <条目标题>**`，标题全等；
 //       adr:<四位编号>                            docs/adr/<编号>-*.md 存在；
-//       unmapped:<原因>                           找不到对应合同时如实声明，原因必填。它不判红，但会逐条列出：
+//       unmapped:<原因>                           找不到对应合同时如实声明，原因必填（≥10 字符）。它不判红，但会逐条列出：
 //                                                 这是退役审视的输入（README「退役与合并」节）。
 //   - 合同改名 / 删除时，引用它的 spec 当场判红，必须在同一个 change 里改引用或退役该 spec。
 //
@@ -87,7 +87,10 @@ export function resolveGuard(index, ref) {
     const heads = docHeadings(index, m[1]);
     if (heads === undefined) return `文件不存在：docs/specs/${m[1]}`;
     const want = m[2].trim();
-    const hit = heads.some((h) => h === want || h.startsWith(`${want} `) || h.startsWith(`${want}—`) || h.startsWith(`${want}：`));
+    // 编号形态（如 L1、C5、HC2、O7、T4，或「2.」这类章节号）才做前缀匹配，其余要求标题全等——
+    // 否则「#1.」这种短串会命中任意文件的第一节。
+    const isId = /^(?:[A-Z]{1,3}\d+|\d+\.)$/.test(want);
+    const hit = heads.some((h) => h === want || (isId && (h.startsWith(`${want} `) || h.startsWith(`${want}—`) || h.startsWith(`${want}：`))));
     return hit ? null : `docs/specs/${m[1]} 里没有标题「${want}」`;
   }
   if ((m = ref.match(/^review:(.+)$/))) {
@@ -97,7 +100,7 @@ export function resolveGuard(index, ref) {
     return index.adrs.has(m[1]) ? null : `ADR ${m[1]} 不存在`;
   }
   if ((m = ref.match(/^unmapped:(.*)$/))) {
-    return m[1].trim().length > 0 ? null : "unmapped 必须写明原因";
+    return m[1].trim().length >= 10 ? null : "unmapped 必须写明原因（至少 10 个字符：说清行为是什么、合同为什么缺）";
   }
   return "无法识别的引用形态（openspec: / docs/specs/…#… / review: / adr: / unmapped:）";
 }
