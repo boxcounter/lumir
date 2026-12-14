@@ -224,6 +224,13 @@ function lineDelta(
     const target = ancestor ? itemMarkerColumn(state, ancestor) ?? 0 : 0;
     return own - target;
   }
+  // 续行：所属项的 marker 行本次已实际移动时，续行跟随同一列位移（评审 fix-list-tab-offset-dec14 r1）。
+  // marker 后是 tab 时，marker 移动会改变 tab 的展开宽度，「内容列宽」在移动前后不相等；按内容列宽走
+  // 会让 TAB → SHIFT+TAB 回不到原样。marker 行不在行集内或本次没动时，仍按内容列宽。
+  const own_shift = shifts.get(item.from);
+  if (own_shift !== undefined && own_shift !== 0) {
+    return dir === "indent" ? own_shift : -own_shift;
+  }
   const content = itemMarkerContentOffset(state, item);
   return content === null ? null : content - own;
 }
@@ -264,18 +271,27 @@ function lineEdit(
   }
 
   const editable = lineEditablePrefix(line.text);
-  const available = editable.to - editable.from;
-  if (available <= 0) {
+  // 删除量是**视觉列**（lineDelta 的口径），可删前缀里可能有 tab：按列重写到目标列，不按字节截
+  //（评审 fix-list-tab-offset-dec14 r1 P2-1：` \t- c` 删 2 字节 = 删 4 列，跳两级）。末尾空格够删时只删空格；
+  // 否则整段可删前缀重写为空格（写入侧不产 tab），与 mergeIndentShift 的「重写到目标列」同法。
+  const startColumn = columnAt(line.text, editable.from);
+  const endColumn = columnAt(line.text, editable.to);
+  const targetColumn = Math.max(startColumn, endColumn - delta);
+  const written = endColumn - targetColumn;
+  if (written <= 0) {
     if (first) shifts.set(item.from, 0);
     return null;
   }
-  const written = Math.min(delta, available);
   if (first) {
     shifts.set(item.from, -written);
     moves.push({ line: line.number, kind: follow ? "follow" : "outdent", item, delta: written });
   }
-  const from = editable.to - written;
-  return { from: line.from + from, to: line.from + editable.to, insert: "" };
+  const segment = line.text.slice(editable.from, editable.to);
+  const trailingSpaces = / *$/.exec(segment)?.[0].length ?? 0;
+  if (trailingSpaces >= written) {
+    return { from: line.from + editable.to - written, to: line.from + editable.to, insert: "" };
+  }
+  return { from: line.from + editable.from, to: line.from + editable.to, insert: " ".repeat(targetColumn - startColumn) };
 }
 
 // ---------------------------------------------------------------------------

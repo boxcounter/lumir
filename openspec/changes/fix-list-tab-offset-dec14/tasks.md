@@ -8,6 +8,7 @@
 
 - [x] 2.1 `src/list-indent.ts` TAB 目标列取 `commonMarkItemContentColumn`，marker 列按制表位展开
 - [x] 2.2 属性测试 + 反向必红（修订前 186/396 红，修订后 0）
+- [x] 2.3 评审 r1 返修：凸排按列删到目标列、续行跟随 marker 位移；属性测试补 tab 行首与续行维度
 
 ## 3. 验证
 

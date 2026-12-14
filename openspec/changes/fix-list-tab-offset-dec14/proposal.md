@@ -31,6 +31,19 @@ Tab 后被缩进的项 SHALL 成为上一项的子项（解析树 ListItem 父�
 
 属性测试 `tests/unit/list-tab-content-column-dec14.test.ts`：marker（- * + 1. 1) 任务框）× marker 后空白（1–7 空格、tab、空格 + tab 混合，11 种）× 嵌套深度 0–2 × 引用前缀有无，全组合穷举，定义域内 396 例。修订前 186 / 396 违反（反向必红），修订后 0。
 
+## 评审 r1 返修（列 / 字节混用）
+
+修订后的位移量是视觉列，但 SHIFT+TAB 与续行的删除原先按字节截：行首空白含 tab 时删多、层级跳级。
+
+| 源码与操作 | r1 前 | 返修后 |
+|---|---|---|
+| `- a` / `  - b` / ` \t- c`，第 3 行 Shift-Tab | `- c`（跳两级到顶层） | `  - c`（回到 `b` 同级） |
+| `  - a` / `    -\tb` / `\t  c`，选第 2–3 行 Shift-Tab | 续行 `c` 被删到第 0 列 | `\tc`（跟随 marker 左移 2 列） |
+
+- 删除改为「删到目标列」：末尾空格够删时只删空格，否则整段可删空白重写为空格（写入侧仍不产 tab）。
+- 续行在所属项 marker 行本次有实际位移时跟随该位移，不再按内容列宽（marker 后是 tab 时，移动前后内容列宽不同，TAB → Shift-Tab 回不到原样）。
+- 属性测试补「行首缩进含 tab」「续行」两维与「直接 Shift-Tab」一组；差分探针（2632 例）按结构口径对拍修前，三项均无新增失败。
+
 ## Impact
 
 - 代码：`src/list-indent.ts`（`itemMarkerColumn` / `itemMarkerContentOffset`）、`src/preview/containers.ts`（注释）。

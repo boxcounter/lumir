@@ -104,3 +104,120 @@ test("评审复现两例（修订前后对照）", () => {
   // 修订前：1 个空格，两项仍同级。
   assert.equal(tab("-\ta\n- b"), "-\ta\n    - b");
 });
+
+// ---- 评审 r1（P2-1 / P3-1）补的两维：行首缩进含 tab（含空格 + tab 混合）与续行 ----
+// 不变量：TAB 后被缩进的项 SHALL 成为上一项的子项，续行仍属于它；紧接着 SHIFT+TAB SHALL 回到原结构
+//（每行所属 ListItem 链与是否缩进代码块相同，忽略编号），被移动项的 marker 列回到原列。
+
+const LEADS = ["  ", " \t", "\t", "\t ", "  \t", "   "];
+const CONTS = [null, "  ", "\t", "    ", " \t", "\t  "];
+
+/** 每行的结构签名：行首结构前缀之后第一个字符所在的 ListItem 链（以项首行号记）+ 是否在缩进代码块里。 */
+function structure(s: EditorState): string {
+  const out: string[] = [];
+  for (let n = 1; n <= s.doc.lines; n++) {
+    const line = s.doc.line(n);
+    const k = line.text.search(/[^ \t>]/);
+    if (k < 0) { out.push("_"); continue; }
+    const chain: number[] = [];
+    let code = false;
+    for (let x: Node | null = syntaxTree(s).resolveInner(line.from + k, 1); x; x = x.parent) {
+      if (x.name === "ListItem") chain.push(s.doc.lineAt(x.from).number);
+      if (x.name === "CodeBlock") code = true;
+    }
+    out.push((code ? "CB" : "") + chain.join(","));
+  }
+  return out.join("|");
+}
+
+function ranged(doc: string, fromLine: number, toLine: number): EditorState {
+  const base = completeTree(EditorState.create({ doc, extensions: MD }));
+  return base.update({ selection: EditorSelection.range(base.doc.line(fromLine).from + 1, base.doc.line(toLine).to) }).state;
+}
+
+function markCol(s: EditorState, lineNo: number): number {
+  const item = itemOnLine(s, lineNo)!;
+  const line = s.doc.line(lineNo);
+  return columnAt(line.text, item.getChild("ListMark")!.from - line.from);
+}
+
+test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB 回到原结构与原 marker 列（全组合）", () => {
+  const failures: string[] = [];
+  let cases = 0;
+  for (const quote of QUOTES) for (const [marker, next] of MARKERS) for (const gap of GAPS) for (const lead of LEADS) for (const cont of CONTS) {
+    const lines = [quote + "- x0", quote + lead + marker + gap + "a", quote + lead + next + " b"];
+    if (cont !== null) lines.push(quote + lead + cont + "c");
+    const doc = lines.join("\n");
+    const last = lines.length;
+    const s0 = ranged(doc, 3, last);
+    const prev = itemOnLine(s0, 2);
+    const cur = itemOnLine(s0, 3);
+    if (!prev || !cur || prev.parent?.from !== cur.parent?.from) continue;
+    const sig0 = structure(s0);
+    if (cont !== null && sig0.split("|")[3] !== sig0.split("|")[2]) continue; // 续行原本不属于 b：不在定义域
+    cases++;
+    const label = JSON.stringify(doc);
+    const edit = listIndentChange(s0, "indent");
+    if (!edit) { failures.push(label + " TAB 无操作"); continue; }
+    const s1 = completeTree(s0.update({ changes: edit.changes }).state);
+    const c1 = itemOnLine(s1, 3);
+    const p1 = itemOnLine(s1, 2);
+    const parent = c1 ? parentItem(c1) : null;
+    if (!c1 || !p1 || !parent || parent.from !== p1.from) { failures.push(label + " TAB 后不是上一项的子项 → " + JSON.stringify(s1.doc.toString())); continue; }
+    const sig1 = structure(s1).split("|");
+    if (cont !== null && sig1[3] !== sig1[2]) failures.push(label + " TAB 后续行脱离 b → " + JSON.stringify(s1.doc.toString()));
+    const back = listIndentChange(ranged(s1.doc.toString(), 3, last), "outdent");
+    const s2 = back ? completeTree(s1.update({ changes: back.changes }).state) : s1;
+    if (structure(s2) !== sig0) failures.push(label + " SHIFT+TAB 未回到原结构 → " + JSON.stringify(s2.doc.toString()));
+    else if (markCol(s2, 3) !== markCol(s0, 3)) failures.push(label + " SHIFT+TAB 后 marker 列 " + markCol(s2, 3) + " ≠ 原列 " + markCol(s0, 3));
+  }
+  assert.ok(cases >= 1000, "定义域内用例数 " + cases);
+  if (process.env.LUMIR_PRINT_CASES) process.stdout.write("CASES " + cases + "\n");
+  assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
+});
+
+test("评审 r1 定点：SHIFT+TAB 按列删到目标列，不按字节截", () => {
+  const out = (doc: string, from: number, to: number): string => {
+    const s = ranged(doc, from, to);
+    return s.update({ changes: listIndentChange(s, "outdent")!.changes }).state.doc.toString();
+  };
+  // 修订前（按字节）：删掉 ` \t` 共 4 列，c 跳到顶层。
+  assert.equal(out("- a\n  - b\n \t- c", 3, 3), "- a\n  - b\n  - c");
+  // 续行跟随 marker 的实际位移（2 列）；修订前（按字节）整段前缀被清空到第 0 列。
+  assert.equal(out("  - a\n    -\tb\n\t  c", 2, 3), "  - a\n  -\tb\n\tc");
+});
+
+// SHIFT+TAB 直接作用于行首含 tab 的子项（不经 TAB 生成）：子项 SHALL 恰好回到父项的同级（同一父 ListItem），
+// marker 列 = 父项 marker 列，续行仍随项。删除按列计，不按字节截（评审 r1 P2-1 的反向必红即此条）。
+const CHILD_LEADS = ["\t", " \t", "  \t", "\t ", "\t  ", " \t ", "    ", "      "];
+test("SHIFT+TAB：行首含 tab 的子项回到父项同级、marker 列对齐父项（全组合）", () => {
+  const failures: string[] = [];
+  let cases = 0;
+  for (const quote of QUOTES) for (const [marker, next] of MARKERS) for (const gap of GAPS) for (const childLead of CHILD_LEADS) for (const cont of CONTS) {
+    for (const parentLead of ["", "  "]) {
+      const lines = [quote + "- x0", quote + parentLead + marker + gap + "a", quote + parentLead + childLead + next + " b"];
+      if (cont !== null) lines.push(quote + parentLead + childLead + cont + "c");
+      const doc = lines.join("\n");
+      const s0 = ranged(doc, 3, lines.length);
+      const a = itemOnLine(s0, 2);
+      const b = itemOnLine(s0, 3);
+      if (!a || !b || parentItem(b)?.from !== a.from) continue; // b 原本须是 a 的子项
+      const sig0 = structure(s0).split("|");
+      if (cont !== null && sig0[3] !== sig0[2]) continue;
+      cases++;
+      const label = JSON.stringify(doc);
+      const edit = listIndentChange(s0, "outdent");
+      if (!edit) { failures.push(label + " SHIFT+TAB 无操作"); continue; }
+      const s1 = completeTree(s0.update({ changes: edit.changes }).state);
+      const a1 = itemOnLine(s1, 2);
+      const b1 = itemOnLine(s1, 3);
+      if (!a1 || !b1 || parentItem(b1)?.from !== parentItem(a1)?.from || b1.from === a1.from) { failures.push(label + " 未回到父项同级 → " + JSON.stringify(s1.doc.toString())); continue; }
+      if (markCol(s1, 3) !== markCol(s1, 2)) failures.push(label + " marker 列 " + markCol(s1, 3) + " ≠ 父项列 " + markCol(s1, 2));
+      const sig1 = structure(s1).split("|");
+      if (cont !== null && sig1[3] !== sig1[2]) failures.push(label + " 续行脱离 b → " + JSON.stringify(s1.doc.toString()));
+    }
+  }
+  assert.ok(cases >= 500, "定义域内用例数 " + cases);
+  if (process.env.LUMIR_PRINT_CASES) process.stdout.write("OUT-CASES " + cases + "\n");
+  assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
+});
