@@ -14,7 +14,8 @@ canonical 路径 SHALL 用于归属解析与跨别名去重；两者 MUST NOT �
 同一个文件时 SHALL 去重到既有标签，MUST NOT 留下第二个外部标签。会话缺 canonical 映射时
 MUST fail closed：MUST NOT 退回 `session.path` 猜归属，只给无归属提示，不切换、不定位。
 
-匹配成功且目标就是当前 vault 时 SHALL 只定位，MUST NOT 重新装载或重置标签。匹配到另一个
+匹配成功且目标就是当前 vault 时 SHALL 只定位，MUST NOT 重新装载或重置标签、MUST NOT 打开文件（外部只读标签仍在，
+用户没有丢失正在看的内容）。匹配到另一个
 已注册 vault 时 SHALL 经既有的 `vault_open_path` / `applyVault` 切换链路切换，MUST NOT
 新增第二条装载通道、MUST NOT 自行新增注册项。
 
@@ -26,10 +27,11 @@ MUST NOT 切走、MUST NOT 定位；当前 vault、标签集合与树 SHALL 原�
 未闭环（冲突 / 写失败 / 无落盘基准）时 MUST NOT 切换、MUST NOT 定位。目标打开失败时
 SHALL 保留当前 vault 与上下文；定位 MUST NOT 发生在切换成功之前。
 
-切换成功后 SHALL 把绝对路径换算成目标 vault 根下的相对路径，先调用文件树的定位入口，再经既有
-用户打开入口（`openFromNavigation`，`new` 意图）在新标签打开该文件并使其成为前台；已在会话里的同一文件
-SHALL 激活既有标签，MUST NOT 开第二个。目标就是当前 vault 时同样先定位、再打开。切换失败或取消时
-MUST NOT 定位、MUST NOT 打开。
+跨 vault 切换成功后 SHALL 把绝对路径换算成目标 vault 根下的相对路径，先调用文件树的定位入口；
+再 SHALL 等目标 vault 的会话恢复收尾（含其对激活项的 activate）之后，经既有用户打开入口
+（`openFromNavigation`，`new` 意图）打开该文件并使其成为前台——MUST NOT 与会话恢复并发，否则恢复
+收尾会把它顶回后台。已在恢复出的会话里的同一文件 SHALL 激活既有标签，MUST NOT 开第二个。打开失败
+SHALL 单独提示，MUST NOT 报成切换失败。切换失败或取消时 MUST NOT 定位、MUST NOT 打开。
 
 #### Scenario: 嵌套注册时按最长根匹配
 

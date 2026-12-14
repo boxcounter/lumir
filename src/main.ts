@@ -207,6 +207,10 @@ import "./harness-panel.css";
 // 设置面板的样式单列一个文件（change add-model-automation-settings-oct24 tasks §5.10）。
 import "./settings-panel.css";
 
+/** 最近一次 applyVault 的会话恢复收尾信号（只 resolve 不 reject；change open-file-on-vault-reveal-dec14）。
+ *  声明在文件顶部：启动期的 applyVault 早于本文件中段的顶层语句执行，放在中段会撞 TDZ。 */
+let vaultRestoreDone: Promise<void> = Promise.resolve();
+
 declare global {
   interface Window {
     /** 仅验收实例：由 vite.config.ts 的 vault-open 驱动调用，内部走 switchToVault 完整链路。
@@ -5168,20 +5172,24 @@ async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
     toast(t("D1117"));
     return;
   }
-  // 定位之后在新标签打开该文件（change open-file-on-vault-reveal-dec14）：切换会复位标签集合，
-  // vault 外的只读标签随之消失；只定位不打开会让用户正在看的文件从 content pane 里消失。
-  // 走 openFromNavigation 的 "new" 意图：不顶掉目标 vault 恢复出来的激活标签，已开则激活既有标签。
-  const revealAndOpen = async (): Promise<void> => {
-    tree.revealPath(plan.relativePath);
-    await openFromNavigation(plan.relativePath, openKind(plan.relativePath), "new");
-  };
   if (plan.kind === "reveal") {
-    await revealAndOpen();
+    // 同 vault：外部只读标签仍在，用户没有丢失正在看的内容——只定位（spec 原条款）。
+    tree.revealPath(plan.relativePath);
     return;
   }
   guardVaultSwitch(async () => {
     await switchToVault(plan.vault.path);
-    await revealAndOpen();
+    tree.revealPath(plan.relativePath);
+    // 跨 vault 切换会复位标签集合，外部只读标签随之消失；只定位不打开会让用户正在看的文件从
+    // content pane 里消失（change open-file-on-vault-reveal-dec14）。先等会话恢复收尾（其末尾的
+    // activate 会重设前台），再经 "new" 意图打开：已在会话里的同一文件激活既有标签。
+    await vaultRestoreDone;
+    try {
+      await openFromNavigation(plan.relativePath, openKind(plan.relativePath), "new");
+    } catch (e) {
+      // 切换已成功：打开失败单独提示，不冒泡成「切换失败」。
+      errorToast(errorText(e));
+    }
   });
 }
 
@@ -5406,7 +5414,10 @@ async function applyVault(
   // 装载完」那一刻 resolve（M283 起恢复段的等待与标签数脱钩，见 design §3.3），那一刻整窗
   // 上下文才真的就绪。启动恢复路径没有开指示，`end()` 在那里是 no-op（引用计数）。
   const restoreAt = performance.now();
-  void switcher.onVaultLoaded(vaultId, entries).finally(() => {
+  // 恢复 Promise 另存一份（change open-file-on-vault-reveal-dec14）：「切换并定位」要等恢复收尾的
+  // activate 跑完再打开目标文件，否则新开的标签会被恢复的激活项顶回后台。
+  vaultRestoreDone = switcher.onVaultLoaded(vaultId, entries).catch(() => undefined);
+  void vaultRestoreDone.finally(() => {
     phaseMs(restoreAt, "vault_load_restore", true);
     vaultLoading.end();
     // 首个 applyVault 的恢复收尾：无论是否恢复出标签都消费资格，后续 vault 不得继承。

@@ -22,6 +22,12 @@ seed:
   registry:
     - { id: acc-a, path: $vault, lastOpenedAt: 1757000002000 }
     - { id: acc-b, path: $vault2, lastOpenedAt: 1757000001000 }
+  # B 预置一个激活标签的会话（change open-file-on-vault-reveal-dec14 r1 P1-1）：切换后的会话恢复
+  # 收尾会 activate beta.md；目标文件 MUST 在恢复之后打开并留在前台，不被恢复顶回后台。
+  sessions:
+    acc-b:
+      panes:
+        - { tabs: [beta.md], active: beta.md }
 steps:
   - name: 铺外部文件——写进第二个合成 vault（它已注册，但不是当前 vault）
     do: vaultWrite
@@ -157,6 +163,8 @@ steps:
         ax: { has: "/AXRadioButton \\(external-vault-nav\\.md\\) Value: true/" }
       - label: content pane 显示目标文件正文
         editor: { has: "EXTERNAL-NAV-898" }
+      - label: B 会话恢复出的 beta.md 标签也在（恢复跑过，目标标签没有被它顶回后台）
+        ax: { has: "/AXRadioButton \\(beta\\.md\\) Value: false/" }
       - shot: 06-切换并定位之后
 
   - name: 目标行确实是当前行（再读一次稳定后的树）
@@ -164,6 +172,8 @@ steps:
     expect:
       - label: 树头部仍是 B
         ax: { has: "vault：lumir-m102-acceptance-b（点击查看全部 vault）" }
+      - label: 恢复收尾之后前台仍是目标文件
+        ax: { has: "/AXRadioButton \\(external-vault-nav\\.md\\) Value: true/" }
       - label: 目标文件行仍在场（定位不是一闪而过的 toast）
         ax: { has: "/AXButton \\(external-vault-nav\\.md\\)/" }
       - label: 目标 vault 自己的 fixture 行也在场（证明树是 B 的树，不是 A 的残留）

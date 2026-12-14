@@ -11,7 +11,7 @@
 
 ## What Changes
 
-- vault-workspace「外部文件所属 vault 的解析与切换」MODIFIED：定位之后经既有用户打开入口在新标签打开该文件并置前台；已开则激活既有标签。删去「定位 MUST NOT 打开文件、MUST NOT 激活目标标签」。新增一个场景。
+- vault-workspace「外部文件所属 vault 的解析与切换」MODIFIED：跨 vault 切换成功并等会话恢复收尾后，经既有用户打开入口在新标签打开该文件并置前台；已开则激活既有标签。删去「定位 MUST NOT 打开文件、MUST NOT 激活目标标签」。新增一个场景。
 - 代码：`src/main.ts` 的 `switchToVaultAndReveal`。
 - attachment-display「图片单击放大查看（lightbox）」MODIFIED：引用的出厂 CSP 字符串改为含 `blob:`。依据：harness 缩略图与放大查看用 `URL.createObjectURL` 的 `blob:` 地址，成品 CSP 不放行时安装版缩略图塌成细线、放大空白（dev 模式不施加成品 CSP，验收未覆盖）。`src-tauri/tauri.conf.json` 同步加 `blob:`。
 - 真机场景 898 增加两条断言：目标标签前台、正文上屏。
