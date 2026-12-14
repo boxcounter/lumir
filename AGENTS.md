@@ -30,7 +30,9 @@ Lumir：本地文本工作台，当前阶段定位为 Emacs keybinding PKM（[AD
 
 统一入口：[scripts/gate.sh](scripts/gate.sh)，输出机器可读（`GATE PASS|FAIL|SKIP` 逐行 + `GATE RESULT` 汇总），任一 FAIL 退出码 1。三档（`quick` / `visual` / `all`）的逐项内容与端口隔离参数以 `scripts/gate.sh` 头部注释为准（canonical 居所），此处不复刻。
 
-与 CI 对应：`rust.yml` / `visual.yml` / `perf.yml` / `docs-check.yml`（PR 与 master push 强制）。本地全绿才允许提交合并请求；基线数字（测试数、场景数）以最近一次全绿输出为准，不背口头值。
+与 CI 对应：`rust.yml` / `visual.yml` / `perf.yml` / `docs-check.yml`（PR 与 master push 强制）。
+
+`visual` 档的跑道（并行 / 串行分段）与整档结果沿用（构建输入指纹相同即不重跑）以 `scripts/gate.sh` 头部注释与 [tests/visual/README.md](tests/visual/README.md)「跑道」节为准。本地全绿才允许提交合并请求；基线数字（测试数、场景数）以最近一次全绿输出为准，不背口头值。
 
 **门禁结果的报告口径**：照抄 `GATE RESULT` 原文行并附退出码，不用「X/Y PASS」式复述——分母含不含 SKIP 只在 `scripts/gate.sh` 里定义，复述会丢掉这个口径（SKIP 必须单列，不得并进 PASS 数）。
 

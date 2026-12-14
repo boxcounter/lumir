@@ -32,6 +32,9 @@
 # 所以动了视觉相关代码后必须跑一次本脚本，「CI 绿」不再代表像素层没回归（依据见 tests/visual/README.md）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# 跑道由本脚本自己按段设置；外部残留的 LUMIR_VISUAL_LANE 会让 --update / --stale-check /
+# LUMIR_VISUAL_LANES=0 只作用于半库（经 gate.sh 跑完还会把半库全绿记成整档），一律清掉。
+unset LUMIR_VISUAL_LANE
 
 mode="compare"
 flag=""
@@ -200,7 +203,15 @@ if [[ "${LUMIR_VISUAL_PLAN_ONLY:-0}" == "1" ]]; then
   # 这行把清后的结果亮出来，供 run.test.mjs 反向验证。
   printf '[plan] LUMIR_VISUAL_EXACT=%s\n' "${LUMIR_VISUAL_EXACT:-0}"
   case "$mode" in
-    compare) printf '[plan] pnpm --dir tests/visual test %s\n' "$*" ;;
+    compare)
+      if [[ "${LUMIR_VISUAL_LANES:-1}" == "0" ]]; then
+        printf '[plan] pnpm --dir tests/visual test %s\n' "$*"
+      else
+        printf '[plan] LUMIR_VISUAL_LANE=parallel pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/parallel %s\n' "$*"
+        printf '[plan] LUMIR_VISUAL_LANE=serial pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests --output test-results/serial %s\n' "$*"
+        printf '[plan] node scripts/visual/merge-reports.mjs --require-tests <合并报告> <parallel> <serial>\n'
+      fi
+      ;;
     update-changed) printf '[plan] pnpm --dir tests/visual exec playwright test --update-snapshots=changed %s\n' "$*" ;;
     update-all) printf '[plan] pnpm --dir tests/visual exec playwright test --update-snapshots=all %s\n' "$*" ;;
     stale-check) printf '[plan] LUMIR_VISUAL_EXACT=1 pnpm --dir tests/visual exec playwright test --update-snapshots=none --reporter=list,json --output <tmp> %s\n' "$*" ;;
@@ -242,6 +253,50 @@ case "$mode" in
 esac
 
 export LUMIR_VISUAL_FRESH_SERVER=1
+
+# 跑道（compare 模式缺省开）：先跑 parallel 段（无像素断言、非时序敏感的文件，按文件并行），
+# 再跑 serial 段（像素断言与时序敏感文件，workers 1，机器上只剩它一个浏览器）。分道判据在
+# tests/visual/playwright.config.ts 的跑道注释处（单一真源）。两段**都跑完**再合并退出码：
+# parallel 段红不跳过 serial 段，像素层的读数不因为别处失败而缺席。
+# LUMIR_VISUAL_LANES=0 回到整库单次串行（与改动前逐项相同；做串行 / 并行对照读数时用）。
+# 每段的 --output 分目录：Playwright 开跑时会清空 outputDir，共用一个目录会让第二段抹掉第一段
+# 的失败制品（diff 图 / trace）。
+run_lane() {
+  local lane="$1" report="$2"
+  shift 2
+  local lane_start=$SECONDS lane_status=0
+  echo "[visual] 跑道 ${lane} 开始"
+  # 每段都写 JSON 报告（合并后据此核对「两段合计至少跑了一条用例」，见下方零用例防线），
+  # 同时保留 list 输出与各段独立的 HTML 报告。
+  LUMIR_VISUAL_LANE="$lane" PLAYWRIGHT_JSON_OUTPUT_FILE="$report" \
+    PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/${lane}" PLAYWRIGHT_HTML_OPEN=never \
+    pnpm --dir tests/visual test --reporter=list,json,html --pass-with-no-tests \
+    --output "test-results/${lane}" "$@" || lane_status=$?
+  echo "[visual] 跑道 ${lane} 结束：exit=${lane_status}，$((SECONDS - lane_start))s"
+  return "$lane_status"
+}
+
+# 零用例防线：单段允许零用例（--pass-with-no-tests：单 spec 过滤器只会落在其中一段），但两段
+# **合计**零用例必须红——过滤器打错 / 文件改名时 Playwright 原本会报 "No tests found" 并退出 1，
+# 拆段后这条防线由 merge-reports.mjs --require-tests 接回（退出码 3）。
+if [[ "$mode" == "compare" && "${LUMIR_VISUAL_LANES:-1}" != "0" ]]; then
+  par_report="$(mktemp -t lumir-visual-lane-parallel)"
+  ser_report="$(mktemp -t lumir-visual-lane-serial)"
+  merged_report="${LUMIR_VISUAL_JSON_REPORT:-$(mktemp -t lumir-visual-lane-merged)}"
+  par_status=0
+  ser_status=0
+  merge_status=0
+  run_lane parallel "$par_report" "$@" || par_status=$?
+  run_lane serial "$ser_report" "$@" || ser_status=$?
+  node scripts/visual/merge-reports.mjs --require-tests "$merged_report" "$par_report" "$ser_report" || merge_status=$?
+  rm -f "$par_report" "$ser_report"
+  [[ -n "${LUMIR_VISUAL_JSON_REPORT:-}" ]] || rm -f "$merged_report"
+  echo "[visual] 跑道汇总：parallel exit=${par_status}，serial exit=${ser_status}，报告合并 exit=${merge_status}"
+  if [[ "$par_status" -ne 0 ]]; then exit "$par_status"; fi
+  if [[ "$ser_status" -ne 0 ]]; then exit "$ser_status"; fi
+  exit "$merge_status"
+fi
+
 case "$mode" in
   compare)
     # 供 scripts/gate.sh 的 IME settle 负载复核读机器可读失败集 / settle 读数
