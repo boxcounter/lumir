@@ -30,7 +30,7 @@ steps:
       - label: 光标在该行（内容起点）时整行仍是渲染态（不再按行显露）
         editor: { has: "前粗体中斜后" }
       - label: 容器前缀不显露
-        editor: { not: "/^> /m" }
+        editor: { not: "> 前" }
   - name: '⌃F：光标到「前」之后，贴着 `**`'
     do: key
     key: "ctrl+f"
@@ -38,7 +38,7 @@ steps:
       - label: 光标触及的加粗显露定界符
         editor: { has: "前**粗体**中斜后" }
       - label: '`>` 仍不显露（容器前缀恒渲染）'
-        editor: { not: "/^> 前/m" }
+        editor: { not: "> 前" }
       - shot: 02-加粗显露
   - name: '⌃F × 2：越过 `**`，光标在定界符与「粗」之间'
     do: keys
@@ -47,12 +47,12 @@ steps:
     expect:
       - label: 同一行的斜体保持渲染态（节点范围级，不整行显露）
         editor: { not: "*斜*" }
-  - name: 在定界符旁键入 X
+  - name: 在定界符旁键入 z
     do: keys
-    keys: ["X"]
+    keys: ["z"]
     expect:
-      - label: 'X 落在 `**` 之后、「粗」之前（光标到达了定界符旁）'
-        editor: { has: "前**X粗体**中斜后" }
+      - label: 'z 落在 `**` 之后、「粗」之前（光标到达了定界符旁）'
+        editor: { has: "前**z粗体**中斜后" }
   - name: 撤销一次
     do: key
     key: "cmd+z"
