@@ -11,9 +11,9 @@
 
 ## 2. 验证
 
-- [ ] 2.1 `validate --all --strict`、`scripts/docs-check.sh` 通过。
-- [ ] 2.2 对账：delta 与 living 逐块比对，只有预期行不同。
+- [x] 2.1 `validate --all --strict`、`scripts/docs-check.sh` 通过。
+- [x] 2.2 对账：delta 与 living 逐块比对，只有预期行不同。
 
 ## 3. 归档
 
-- [ ] 3.1 （归档时执行）独立评审 clean / merge；`node scripts/openspec-archive.mjs fix-stale-editor-contracts-dec14`，提交后 `--archived` PASS。
+- [x] 3.1 （归档时执行；随归档提交勾选）独立评审 clean / merge；`node scripts/openspec-archive.mjs fix-stale-editor-contracts-dec14`，提交后 `--archived` PASS。

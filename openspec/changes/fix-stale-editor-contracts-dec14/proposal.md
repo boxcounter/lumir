@@ -61,6 +61,30 @@
 
 ## 节点 2：归档记录（实现完成后填写）
 
-- living spec Purpose 直接改写一句：delta 无法承载 Purpose；编排方 lead 2026-12-14 授权，依据 Alex「采纳，请你安排。」；评审 r1 已逐字核对只改该短语。
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
 
-待归档。
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 `5ab5b70c`；分支 `fix-stale-editor-contracts-dec14`，tip `04d4ec74`，基于 master `21d9c9c1`） | 提案与 delta `0e5016d7`、文档修订 `a2704aab`、ADR 0013（proposed）`654f38b1`、src 注释同步 `411baeb2`、评审 r1 返修 `04d4ec74` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 分支 tip：quick `GATE RESULT: 14/14 PASS（SKIP 1）`，退出码 0（SKIP 为 tsc-visual：worktree 未装 tests/visual 依赖，环境；lead 提供读数）；合并后主仓 master 的无 SKIP quick 在归档后补跑，读数见「归档后」。`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`validate fix-stale-editor-contracts-dec14 --strict` `valid`；docs-check PASS。不触渲染面（`src/` 仅两处注释，非注释改动行 0，我在合并提交上核过），无需 visual |
+| native PASS | 不适用 | 纯文档与注释，无真机项 |
+| 独立评审 | 是：r1 clean-with-nits，绑 `654f38b1` | `.local/reviews/fix-stale-editor-contracts-dec14-r1.md`（无 P1 / P2；3 条 P3，不阻塞）；其后 `411baeb2`（两处 src 注释）与 `04d4ec74`（proposal 补注释同步与 Purpose 授权记录、delta 两处间距），lead 已核 src 非注释行为 0，评审时的未提交注释改动即 `411baeb2` |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-14 采纳编辑区总体盘点报告，原话「采纳，请你安排。」（报告第六节 6.4 与 6.2 的 B10、B11）。
+2. **独立 reviewer**：r1 clean-with-nits 绑 `654f38b1`（见上表）。
+3. **tasks**：全勾（2.1、2.2 随本记录勾选，3.1 随归档勾选）。
+4. **门禁证据**：见上表；纯文档，无真机；不触渲染面。
+5. **规格对账（归档前读数，合并后的 master）**：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，11 条 MODIFIED，对比 217 段，无静默丢段；…）`（合计含另一份活跃 delta，本 change 为 9 条 MODIFIED）；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 节点 2 记录与授权
+
+- living spec Purpose 直接改写一句：delta 无法承载 Purpose；编排方 lead 2026-12-14 授权，依据 Alex「采纳，请你安排。」；评审 r1 已逐字核对只改该短语。
+- ADR 0013（编辑区上位原则汇编）随本分支进入 master，**状态保持 proposed，等 Alex 审**，归档不改它的状态。
+
+### 归档后（归档时填写）
+
+- 归档提交、包装器输出、修链读数、`--archived` 读数与主仓 quick 读数待归档后补。
