@@ -92,7 +92,7 @@ import {
 } from "./lib/display.mjs";
 import { DEFAULT_BATCH, parseBatchArgs, selectBatch, selectScenarios, summarizeTiers, TIERS } from "./lib/batches.mjs";
 import { checkCoverage } from "./coverage.mjs";
-import { envHome, InfraError, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
+import { envHome, InfraError, infraNoticeLines, log, mkdirp, repoRoot, resultsRoot, sleep, vaultDir } from "./lib/util.mjs";
 import { startStub } from "./stubs/web-stub.mjs";
 // 本地桩的身份判据（P3-2）：只认桩自己导出的 id，不在 runner 里另抄一份字面量（REVIEW.md
 // 「同一语义两处真源」条）。将来新增本地桩时在这里补一条 import。
@@ -1113,7 +1113,7 @@ async function main() {
       // 三档的现行口径见 README 开头「退出码」一节；M282 的残留尾巴在 backlog `#hygiene` 机械收尾组）。
       if (setupPhase || e instanceof InfraError) {
         invalidCount += 1;
-        log(`  ⚠ 运行环境无效（非产品判红，请复跑）：${e.message}`);
+        for (const line of infraNoticeLines(e)) log(line);
         out = await recordInvalid(scenario, e);
       } else {
         log(`  ✗ 场景异常：${e.message}`);

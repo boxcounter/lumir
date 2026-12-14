@@ -25,7 +25,7 @@ import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
-import { InfraError, repoRoot, secondVaultDir } from "./util.mjs";
+import { InfraError, infraNoticeLines, repoRoot, secondVaultDir } from "./util.mjs";
 
 /** 临时根（每个用例一份，跑完不清也无妨——全在 `os.tmpdir()` 下）。 */
 function tmpRoot(name) {
@@ -4115,6 +4115,15 @@ test("复位链：左键补抬失败不跳过 Command 复位；末尾合并抛�
   assert.match(res.rejected.message, /左键在场景收尾仍未抬起：swift up 失败/);
   assert.deepEqual(modCalls, [["left", "down"], ["left", "up"]], "左键复位失败后 Command 仍被复位");
   assert.ok(res.rejected.cause instanceof InfraError && /move 注入失败/.test(res.rejected.cause.message), "原 InfraError 作为 cause 保留");
+});
+
+test("infraNoticeLines：有 cause 时多打一行「原因：…」，无 cause 只有主消息", () => {
+  const plain = infraNoticeLines(new InfraError("单独的错"));
+  assert.equal(plain.length, 1);
+  assert.match(plain[0], /运行环境无效.*单独的错/);
+  const merged = infraNoticeLines(new InfraError("左键在场景收尾仍未抬起：swift up 失败", { cause: new InfraError("原始 move 失败") }));
+  assert.equal(merged.length, 2);
+  assert.match(merged[1], /^\s+原因：原始 move 失败$/);
 });
 
 // ── `$runTag`（M752）：跨运行唯一的占位符 ────────────────────────────────────
