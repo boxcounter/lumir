@@ -2,7 +2,7 @@
 // scripts/visual/ime-settle-retry.mjs —— editing-oracle「正文 IME 大文档」settle 墙钟断言的
 // 负载复核决策层（纯逻辑 + CLI；side-effect 的负载等待 / 重跑编排在 scripts/gate.sh）。
 //
-// 背景：tests/visual/scenes/editing-oracle.spec.ts:1099「正文 IME 大文档：解析未完成时组合结束
+// 背景：tests/visual/scenes/editing-oracle.spec.ts:1102「正文 IME 大文档：解析未完成时组合结束
 // 走有界恢复并最终补回 marker（Chromium）」里的 settleSliceMaxMs < 60ms 断言只在本地 gate visual
 // 执行（CI 已在 a690f42e 分流），且是环境负载 flake（.local/probes/ime-oracle-dec11/report.md：
 // 负载 ~6 时 webkit-realua 3/5 红 60–69ms，空载 48–51ms）。gate.sh 在 visual-regression 失败且
@@ -24,7 +24,7 @@ export const RETRY_COUNT = 3;
 // 名单只这一条，不做通配：file 相对 tests/visual、line 为 test 声明行、title 全等。
 export const IME_SETTLE_SPEC = {
   file: "scenes/editing-oracle.spec.ts",
-  line: 1099,
+  line: 1102,
   title: "正文 IME 大文档：解析未完成时组合结束走有界恢复并最终补回 marker（Chromium）",
 };
 
@@ -107,9 +107,20 @@ export function settleMaxFromReport(report) {
   return null;
 }
 
+/**
+ * 报告顶层 errors 非空（跑道报告缺失 / 无法解析、Playwright 全局错误、worker 崩溃前的配置错误等）
+ * 时不复核：失败集只反映「跑到了的」用例，单跑复核转绿也证明不了没跑到的那部分
+ * （scripts/visual/merge-reports.mjs 把缺失的跑道报告记成顶层 error）。
+ */
 export function decideFromReport(report) {
   const failedSpecs = collectFailedSpecs(report);
-  return { retry: isOnlyImeSettle(failedSpecs), failedSpecs, reading: settleMaxFromReport(report) };
+  const topLevelErrors = (report?.errors ?? []).length;
+  return {
+    retry: topLevelErrors === 0 && isOnlyImeSettle(failedSpecs),
+    failedSpecs,
+    topLevelErrors,
+    reading: settleMaxFromReport(report),
+  };
 }
 
 function fmtMs(value) {
