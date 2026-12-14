@@ -241,8 +241,8 @@ export function containerLineSegments(
  *
  *  回答的问题：解析器认为「续行要缩进到第几列才仍属本项」——容器前缀剥离（源码切片）用它。
  *  与 lists.ts 的 `itemBodyColumn`（显示用的正文起点列 k：marker widget 吞掉其后**全部**空白、任务项取任务框之后）
- *  是不同问题：`-      a` 的 CommonMark 内容列是 2，显示正文起点列是 7。list-indent.ts 的 `itemMarkerContentOffset`
- *  是第三个问题（TAB 写入侧的目标偏移，只认空格）。三者分开命名，不得互相替代（change unify-container-predicates-dec14）。 */
+ *  是不同问题：`-      a` 的 CommonMark 内容列是 2，显示正文起点列是 7，两者分开命名，不得互相替代（change
+ *  unify-container-predicates-dec14）。list-indent.ts 的 TAB 写入目标列也取本函数（change fix-list-tab-offset-dec14）。 */
 export function commonMarkItemContentColumn(doc: Text, item: Node): number {
   const mark = item.getChild("ListMark");
   if (!mark) return 0;

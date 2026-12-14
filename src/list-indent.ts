@@ -15,6 +15,7 @@ import type { Line, Text } from "@codemirror/state";
 import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
 import { columnAt, columnSpan, indentRegion, lineQuoteDepth, quotePrefixEnd, whitespaceToColumn } from "./indent-columns";
 import { listItemAt } from "./preview/block-nodes";
+import { commonMarkItemContentColumn } from "./preview/containers";
 
 // ---------------------------------------------------------------------------
 // 行模型（change rework-list-tab-line-model-nov27）
@@ -34,7 +35,8 @@ import { listItemAt } from "./preview/block-nodes";
 //   `ListItem`；先命中 `FencedCode` / `CodeBlock` / `Table` / `HTMLBlock` 的行不写；不属于任何
 //   列表项的行（段落 / 标题 / 引用正文）不写。纯空白行不写（不留下行尾空白）。
 // - **步长**：项首行的父项（最近的祖先列表项）marker 行**不在行集内**时用结构目标——TAB 的
-//   目标列 = 上一同级项的内容列（marker 位 + marker 宽 + 其后空格），SHIFT+TAB 的目标列 =
+//   目标列 = 上一同级项的 CommonMark 内容列（containers.ts `commonMarkItemContentColumn`，tab 按制表位
+//   展开、marker 后空白超过 4 列时取 marker 后一列；change fix-list-tab-offset-dec14），SHIFT+TAB 的目标列 =
 //   最近祖先列表项的 marker 列（无祖先项即 0）；续行用所属项的内容列宽（marker 宽 + 其后空
 //   格）。列都是**绝对列**：同一列表各项的引用前缀宽度相同，绝对列比较与解析器的判定同义
 //   （实测：`1. a` + `\n   2. b` 嵌套、`\n  2. b` 不嵌套；父项 marker 更宽时按内容列取值，
@@ -47,7 +49,9 @@ import { listItemAt } from "./preview/block-nodes";
 //   这是「没有上一同级项 MUST NOT 写」的**有界例外**（仅父项 marker 行在行集内时成立），不是
 //   「全选区统一步长」——不许拿 head 的步长去套别的行。
 // - **删除**：`min(结构步长, 本行可删空白)`；不越过 `>` 之后的分隔空白（`> - a` 已是该层顶
-//   层），不碰 marker / 正文。行首 tab 读得动（一个 tab 记一个删除单位），写入侧只产空格。
+//   层），不碰 marker / 正文。删除量按视觉列计：末尾空格够删时只删空格，否则把可删空白重写为到目标列的
+//   空格（行首 tab 读得动，写入侧只产空格；change fix-list-tab-offset-dec14 r1 前按字节截，含 tab 时跳级）。
+// - **续行跟随**：续行所属项的 marker 行本次有实际位移时，续行按同一位移移动；否则按内容列宽。
 // - **首项 TAB 无操作**：**父项 marker 行不在行集内**时，没有上一同级项的首项 / 首子项没有可
 //   跟随的位移，写入只会留下渲染态看不见的空白 diff（M239 的 S1b 理由在行模型下仍成立）。首项
 //   的续行照常按内容列宽处理；首项 SHIFT+TAB 照常按祖先层凸排。
@@ -147,22 +151,21 @@ function ancestorListItem(item: ListSyntaxNode): ListSyntaxNode | null {
   return null;
 }
 
-/** 项 marker 的**列**（行内偏移：`ListMark.from` 减本行行首）。 */
+/** 项 marker 的**列**（绝对视觉列，tab 按制表位展开；change fix-list-tab-offset-dec14 前是行内字节偏移，
+ *  marker 前有 tab 时与解析器的列口径不一致）。 */
 function itemMarkerColumn(state: EditorState, item: ListSyntaxNode): number | null {
-  const mark = item.getChild("ListMark");
-  return mark ? mark.from - state.doc.lineAt(mark.from).from : null;
-}
-
-/** 项 marker 之后第一个内容字符的列（marker 宽 + 其后空格，行内偏移）。TAB 写入侧的目标偏移：只认空格、
- *  不按 CommonMark 的「超过 4 列取 marker + 1」封顶——与 containers.ts 的 `commonMarkItemContentColumn`、
- *  lists.ts 的 `itemBodyColumn` 是不同问题（见前者注释），不得互相替代。 */
-function itemMarkerContentOffset(state: EditorState, item: ListSyntaxNode): number | null {
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const line = state.doc.lineAt(mark.from);
-  let column = mark.to - line.from;
-  while (column < line.text.length && line.text[column] === " ") column++;
-  return column;
+  return columnAt(line.text, mark.from - line.from);
+}
+
+/** 项的内容列（绝对视觉列）＝ TAB 写入侧的目标列。直接取 containers.ts 的 `commonMarkItemContentColumn`
+ *（change fix-list-tab-offset-dec14）：此前只数 marker 后的空格、不封顶，`-      a` 下的项被推到 7 列成了缩进代码块，
+ *  `-\ta` 下的项只推 1 列仍同级。不变量：TAB 后的项 SHALL 成为上一项的子项，写入不越过内容列 + 3。 */
+function itemMarkerContentOffset(state: EditorState, item: ListSyntaxNode): number | null {
+  if (!item.getChild("ListMark")) return null;
+  return commonMarkItemContentColumn(state.doc, item);
 }
 
 /** 列表节点的直接 `ListItem` 子节点（组内成员，按文档序）。 */
@@ -223,6 +226,13 @@ function lineDelta(
     const target = ancestor ? itemMarkerColumn(state, ancestor) ?? 0 : 0;
     return own - target;
   }
+  // 续行：所属项的 marker 行本次已实际移动时，续行跟随同一列位移（评审 fix-list-tab-offset-dec14 r1）。
+  // marker 后是 tab 时，marker 移动会改变 tab 的展开宽度，「内容列宽」在移动前后不相等；按内容列宽走
+  // 会让 TAB → SHIFT+TAB 回不到原样。marker 行不在行集内或本次没动时，仍按内容列宽。
+  const own_shift = shifts.get(item.from);
+  if (own_shift !== undefined && own_shift !== 0) {
+    return dir === "indent" ? own_shift : -own_shift;
+  }
   const content = itemMarkerContentOffset(state, item);
   return content === null ? null : content - own;
 }
@@ -263,18 +273,27 @@ function lineEdit(
   }
 
   const editable = lineEditablePrefix(line.text);
-  const available = editable.to - editable.from;
-  if (available <= 0) {
+  // 删除量是**视觉列**（lineDelta 的口径），可删前缀里可能有 tab：按列重写到目标列，不按字节截
+  //（评审 fix-list-tab-offset-dec14 r1 P2-1：` \t- c` 删 2 字节 = 删 4 列，跳两级）。末尾空格够删时只删空格；
+  // 否则整段可删前缀重写为空格（写入侧不产 tab），与 mergeIndentShift 的「重写到目标列」同法。
+  const startColumn = columnAt(line.text, editable.from);
+  const endColumn = columnAt(line.text, editable.to);
+  const targetColumn = Math.max(startColumn, endColumn - delta);
+  const written = endColumn - targetColumn;
+  if (written <= 0) {
     if (first) shifts.set(item.from, 0);
     return null;
   }
-  const written = Math.min(delta, available);
   if (first) {
     shifts.set(item.from, -written);
     moves.push({ line: line.number, kind: follow ? "follow" : "outdent", item, delta: written });
   }
-  const from = editable.to - written;
-  return { from: line.from + from, to: line.from + editable.to, insert: "" };
+  const segment = line.text.slice(editable.from, editable.to);
+  const trailingSpaces = / *$/.exec(segment)?.[0].length ?? 0;
+  if (trailingSpaces >= written) {
+    return { from: line.from + editable.to - written, to: line.from + editable.to, insert: "" };
+  }
+  return { from: line.from + editable.from, to: line.from + editable.to, insert: " ".repeat(targetColumn - startColumn) };
 }
 
 // ---------------------------------------------------------------------------
