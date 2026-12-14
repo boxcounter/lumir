@@ -2065,7 +2065,9 @@ IME 组合期（`view.compositionStarted` 与 `event.isComposing`）、只读会
 md 模式 live preview 下，普通正文、标题与列表项的纵向 padding SHALL 由同步的块边界几何入口统一写入。
 该入口 SHALL 只依赖当前源码行形态、既有语法树的块上下文与 frontmatter 范围，MUST NOT 依赖光标 / 选区、
 DOM 测量或列表组异步扫描结果。**普通正文行、空行与列表项首行的纵向 padding SHALL 恒为 0**；标题
-各级间距 SHALL 保持既有数值；引用、代码、表格与横线 MUST NOT 因该入口获得新的纵向间距。段落之间的纵向
+各级间距 SHALL 保持既有数值；**什么算标题 SHALL 读语法树**：一行取标题间距，当且仅当从该行首个非空白字符
+向上的语法树祖先链上有 `ATXHeading1`–`ATXHeading6` 节点，级别取节点名，含列表项里缩进 4 列及以上的 ATX 标题
+（如 `10. a` 之下的 `    # h`）；MUST NOT 以行首文本正则判定；引用、代码、表格与横线 MUST NOT 因该入口获得新的纵向间距。段落之间的纵向
 间隔 SHALL 只由空行行高与各块自身的间距承担，MUST NOT 由前一正文行的下距或列表项首行的上距承担。
 
 对于紧邻正文的 bullet / 有序 marker 或 setext 下划线输入前缀，前一正文行的纵向 padding SHALL 恒为 0、
@@ -2128,6 +2130,15 @@ SHALL 在语义成立后保持局部，MUST NOT 用过渡动画掩盖输入期�
 - **WHEN** 标题的 `## ` 前缀被删除（heading→text），或普通正文行被加上 `## `（text→heading）
 - **THEN** 未编辑的前一行行盒 MUST 保持不变；标题行自身按标题台阶改变高度；其后的行只整体位移，位移量
   等于标题行的高度变化（±1px）
+
+#### Scenario: 列表项里缩进 4 列以上的 ATX 标题取标题间距
+
+- **GIVEN** 文档为 `a\n\n10. a\n    # h`（第 4 行是 `10. ` 项里的一级标题，行首 4 个空格）
+- **WHEN** 计算块边界纵向几何
+- **THEN** 第 4 行按一级标题取间距（padding-top 24px、padding-bottom 9px）
+- **AND** 属性测试：`tests/unit/single-predicate-equivalence.test.ts` 的 C2 断言在 6000 篇生成文档上逐行判定，
+  读树版与修订前正则版的 padding 只在「列表项里缩进 ≥4 列的 ATX 标题」上不同；单例回归在
+  `tests/unit/block-geometry.test.ts` 的 C2 用例
 
 ### Requirement: replace 装饰构造的责任登记
 

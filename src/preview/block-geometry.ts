@@ -4,6 +4,8 @@ import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { compositionSettled } from "./lists";
 import { frontmatterBlockField } from "./frontmatter";
+import { OPAQUE_BLOCK_NODES } from "./block-nodes";
+import { quotePrefixEnd } from "../indent-columns";
 
 export type BlockLineKind = "blank" | "code/table" | "heading" | "hr" | "quote" | "list-item" | "text";
 
@@ -24,8 +26,7 @@ type Node = Tree["topNode"];
 
 const HEADING_TOP = [24, 20, 16, 14, 12, 10] as const;
 const HEADING_BOTTOM = [9, 6, 5, 5, 4, 4] as const;
-const MARKER_RE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:$|[ \t])/;
-const ATX_RE = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+const ATX_LEVEL = /^ATXHeading([1-6])$/;
 
 function ancestors(tree: Tree, line: Line): Node[] {
   const offset = line.text.search(/\S/);
@@ -40,6 +41,15 @@ function ancestors(tree: Tree, line: Line): Node[] {
 
 function hasNode(chain: readonly Node[], ...names: string[]): boolean {
   return chain.some((node) => names.includes(node.name));
+}
+
+/** 祖先链上的 ATX 标题级别（1–6）；不在 ATX 标题里返回 null。 */
+function atxLevel(chain: readonly Node[]): number | null {
+  for (const node of chain) {
+    const m = ATX_LEVEL.exec(node.name);
+    if (m) return Number(m[1]);
+  }
+  return null;
 }
 
 function firstContentLine(doc: Text, line: Line, fm: GeometryFrontmatter | null): boolean {
@@ -62,16 +72,20 @@ function classifyBoundary(
 ): BoundaryShape | null {
   if (fm !== null && line.from >= fm.from && line.to <= fm.to) return null;
   if (!line.text.trim()) return { kind: "blank" };
+  // 行分类一律读语法树（ADR 0012 第 2 / 4 条；change unify-container-predicates-dec14 收掉冲突 C2：
+  // 此前标题读 `^ {0,3}#` 正则，列表项里 4 列以上缩进的标题拿不到标题间距；列表 / 引用读另一份前缀正则）。
+  // 判定点仍是本行首个非空白字符（与修订前同一锚点）：`> # h` / `- # h` 的首字符是 `>` / marker，不按标题算。
   const chain = ancestors(tree, line);
-  if (hasNode(chain, "FencedCode", "CodeBlock", "HTMLBlock", "Table")) {
+  if (chain.some((node) => OPAQUE_BLOCK_NODES.has(node.name))) {
     return { kind: "code/table" };
   }
-  const heading = ATX_RE.exec(line.text);
-  if (heading) return { kind: "heading", headingLevel: heading[1].length };
+  const level = atxLevel(chain);
+  if (level !== null) return { kind: "heading", headingLevel: level };
   if (hasNode(chain, "HorizontalRule")) return { kind: "hr" };
-  const marker = MARKER_RE.test(line.text);
-  if (!marker && /^[ \t>]*>/.test(line.text)) return { kind: "quote" };
-  if (marker) return { kind: "list-item" };
+  // 列表项首行：引用前缀之后的首字符是该行的 ListMark。
+  const content = quotePrefixEnd(line.text);
+  if (content < line.text.length && tree.resolveInner(line.from + content, 1).name === "ListMark") return { kind: "list-item" };
+  if (hasNode(chain, "Blockquote")) return { kind: "quote" };
   // Setext 下划线行与普通正文同样走 0/0：块类型只影响标题自身的台阶，不影响任何行的
   // 「块末下距」（该概念已随本 change 删除）。
   return { kind: "text" };

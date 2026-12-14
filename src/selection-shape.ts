@@ -9,6 +9,7 @@
 import type { EditorState } from "@codemirror/state";
 import { syntaxTreeAvailable } from "@codemirror/language";
 import { cellContentRange, gridTableOnLine } from "./cell-geometry";
+import { quotePrefixEnd } from "./indent-columns";
 import type { TableModel, TableRow, TableSlot } from "./preview/table";
 
 export interface CellRef {
@@ -136,8 +137,9 @@ export function tableCellAt(state: EditorState, pos: number): { table: TableMode
   return e.table === null ? null : { table: e.table, row: e.row, col: e.col, pos: e.pos };
 }
 
+/** 只有空白与引用前缀的行（indent-columns.ts 的 `quotePrefixEnd` 走到行尾）。 */
 function isBlankLine(text: string): boolean {
-  return /^[ \t>]*$/.test(text);
+  return quotePrefixEnd(text) === text.length;
 }
 
 /** 表格之前最后一个非空行的行尾；越过 floor 或没有则 -1。 */

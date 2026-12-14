@@ -16,8 +16,7 @@
 // 才算覆盖，`pos === tree.length` 是解析前沿，仍属未知。只读语法树，零 DOM。
 
 import { syntaxTree } from "@codemirror/language";
-
-const CODE_NODE_NAMES = new Set(["FencedCode", "CodeBlock", "InlineCode", "HTMLBlock"]);
+import { CODE_CONTEXT_NODES } from "./block-nodes";
 
 export type CodeContext = "inside" | "outside" | "unknown";
 
@@ -42,7 +41,7 @@ export function codeContextAt(
     return "unknown";
   }
   while (node) {
-    if (CODE_NODE_NAMES.has(node.name)) return "inside";
+    if (CODE_CONTEXT_NODES.has(node.name)) return "inside";
     node = node.parent;
   }
   return "outside";

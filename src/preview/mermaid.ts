@@ -28,6 +28,7 @@ import { logEvent } from "../diagnostics";
 import { t } from "../copy";
 import { detectFrontmatter } from "./frontmatter";
 import { enterReplacedSource } from "./replaced-source";
+import { isMermaidFence } from "./block-nodes";
 import { touchesSource } from "./reveal-gate";
 
 /** 渲染结果三态：pending 占位 / ok SVG / error 降级（消息取首行）。
@@ -379,6 +380,7 @@ export function mermaidBlockSet(state: EditorState): DecorationSet {
   const { doc } = state;
   let maybe = false;
   for (let n = 1; n <= doc.lines; n++) {
+    // single-predicate-allow: 全文预筛：文档里有没有 mermaid 字样，不判定某个围栏是不是 mermaid
     if (doc.line(n).text.includes("mermaid")) {
       maybe = true;
       break;
@@ -415,8 +417,7 @@ export function mermaidBlockSet(state: EditorState): DecorationSet {
  * 不在 frontmatter 内、选区未触及该块（选区触及时显露源码，是既有的编辑进入路径）。
  */
 export function isMermaidDiagram(state: EditorState, node: { from: number; to: number; getChild(name: string): { from: number; to: number } | null }): boolean {
-  const info = node.getChild("CodeInfo");
-  if (info === null || state.doc.sliceString(info.from, info.to).trim() !== "mermaid") return false;
+  if (!isMermaidFence(state.doc, node)) return false;
   const fm = detectFrontmatter(state.doc);
   if (fm !== null && node.from >= fm.from && node.to <= fm.to) return false;
   // 选区判据走 reveal-gate（严格重叠 + M259 按压快照），change fix-reveal-press-snapshot-dec14。

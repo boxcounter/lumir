@@ -58,6 +58,7 @@ import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { IndentContext, getIndentation, indentString, syntaxTree } from "@codemirror/language";
 import { gridEnterTarget, gridTableIntersectsRange } from "./cell-geometry";
 import { markerWidthReindentChanges } from "./list-marker-reindent";
+import { CODE_BLOCK_NODES, listItemAt } from "./preview/block-nodes";
 import type { EditorMode } from "./bindings/EditorMode";
 
 /**
@@ -69,18 +70,7 @@ const continueMarkupExitEmptyItem = insertNewlineContinueMarkupCommand({ nonTigh
 
 type Node = ReturnType<typeof syntaxTree>["topNode"];
 
-/** 从 `pos` 向上找最近的列表项；先命中代码块 / 表格等非列表上下文时返回 null。 */
-function listItemAt(tree: ReturnType<typeof syntaxTree>, pos: number): Node | null {
-  let node: Node | null = tree.resolveInner(pos, 1);
-  while (node && node.name !== "Document") {
-    if (node.name === "ListItem") return node;
-    if (node.name === "FencedCode" || node.name === "CodeBlock" || node.name === "Table" || node.name === "HTMLBlock") {
-      return null;
-    }
-    node = node.parent;
-  }
-  return null;
-}
+// 光标所在列表项：./preview/block-nodes.ts 的 `listItemAt`（change unify-container-predicates-dec14 收拢的单一实现）。
 
 /** 节点是否有 Blockquote 祖先（必要空行的容器感知规则按它选前缀）。 */
 function hasBlockquoteAncestor(node: Node): boolean {
@@ -141,6 +131,7 @@ function splitContext(base: Transaction): SplitContext | null {
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const markerText = doc.sliceString(mark.from, mark.to);
+  // single-predicate-allow: 对语法树已认定的 ListMark 文本判有序形态，不认定「是不是列表」
   if (!/^\d{1,9}[.)]$/.test(markerText)) return null;
   const paragraph = item.getChild("Paragraph");
   if (!paragraph) return null;
@@ -244,6 +235,7 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   const context = splitContext(base);
   if (context === null) return null;
   const { doc, item, list, mark, markerText } = context;
+  // single-predicate-allow: 对语法树已认定的 ListMark 文本判是否为 1. / 1)
   if (!/^1[.)]$/.test(markerText)) return null;
 
   // 首项：列表子序列里的第一个非 QuoteMark 节点（引用列表在项之间夹 QuoteMark）。
@@ -491,7 +483,7 @@ function inCodeBlockAt(state: EditorState, head: number): boolean {
   if (lead >= 0) probes.push([line.from + lead, 1]);
   for (const [pos, side] of probes) {
     for (let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
-      if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
+      if (CODE_BLOCK_NODES.has(node.name)) return true;
       if (node.name === "Document") break;
     }
   }
