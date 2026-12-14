@@ -159,6 +159,15 @@ export function degradationNotice(table: TableModel, lineNumberOf: (pos: number)
   return t("D75");
 }
 
+/**
+ * 「这张表渲染为 grid」：矩形且未降级（盘点 a8，ADR 0013 第 3 条的唯一实现）。
+ * 居所在 TableModel 的定义模块：两个字段由 findTables 一并产出，判据随模型走；
+ * 装饰层建容器 / 动作钮 / 块复制范围，以及编辑器的垂直移动路由，问的都是这同一个问题。
+ */
+export function isGridTable(table: Pick<TableModel, "rectangular" | "degraded">): boolean {
+  return table.rectangular && !table.degraded;
+}
+
 export function tableAt(tables: readonly TableModel[], from: number, to = from): TableModel | undefined {
   let low = 0;
   let high = tables.length - 1;
@@ -185,7 +194,7 @@ export function tableAt(tables: readonly TableModel[], from: number, to = from):
  */
 export function fullscreenTableAt(tables: readonly TableModel[], pos: number): TableModel | undefined {
   const table = tableAt(tables, pos);
-  return table !== undefined && table.rectangular && !table.degraded ? table : undefined;
+  return table !== undefined && isGridTable(table) ? table : undefined;
 }
 
 export function tableRowsInRange(table: TableModel, from: number, to: number): TableRow[] {

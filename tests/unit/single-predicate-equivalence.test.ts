@@ -18,6 +18,8 @@ import { listLineInfo, listLineRender, markerTextAt } from "../../src/preview/li
 import { commonMarkItemContentColumn, isContainerBlockLine } from "../../src/preview/containers.ts";
 import { codeContextAt } from "../../src/preview/code-context.ts";
 import { lineShapes } from "../../src/preview/block-geometry.ts";
+import { findTables, isGridTable } from "../../src/preview/table.ts";
+import type { TableModel } from "../../src/preview/table.ts";
 
 const parser = (markdownLanguage.parser as MarkdownParser).configure(GFM);
 type Tree = ReturnType<typeof parser.parse>;
@@ -422,4 +424,54 @@ test("C2：纵向几何读树后，padding 与旧正则版逐行同值，差异�
   //   quote→text / text→list-item / quote→code/table 等：树与行首文本形状不一致的其余情形，同样只换标签。
   const allowed = new Set(["list-item→text", "list-item→quote", "text→quote", "quote→list-item", "quote→text", "text→list-item", "list-item→code/table", "quote→code/table", "text→code/table", "hr→list-item", "list-item→hr"]);
   for (const key of diffs.kindOnly.keys()) assert.ok(allowed.has(key), `未解释的类别改判 ${key}`);
+});
+// ---------------------------------------------------------------------------
+// a8 grid 表 = 矩形且未降级（change 无，纯重构：同 unify-container-predicates 先例）
+// 冻结的旧实现：收拢前 7 处手写（editor.ts ×2、livePreview.ts ×3、cell-geometry.ts ×2）的 4 种写法。
+// ---------------------------------------------------------------------------
+type GridFields = Pick<TableModel, "rectangular" | "degraded">;
+const OLD_GRID: Record<string, (t: GridFields) => boolean> = {
+  // editor.ts ×2、livePreview.ts tableWrappers、cell-geometry.ts 的 full 复核、livePreview 块复制范围
+  rectAndNotDegraded: (t) => t.rectangular && !t.degraded,
+  // livePreview.ts 动作钮群：`if (table.degraded || !table.rectangular) continue` 的补集
+  notSkipped: (t) => !(t.degraded || !t.rectangular),
+  // cell-geometry.ts 候选筛选：`if (!c.rectangular || c.degraded) continue` 的补集
+  notSkipped2: (t) => !(!t.rectangular || t.degraded),
+  // table.ts fullscreenTableAt
+  fullscreen: (t) => t.rectangular && !t.degraded,
+};
+
+test("a8 等价：布尔全组合上新函数与 4 种旧写法逐位一致", () => {
+  let n = 0;
+  for (const rectangular of [true, false]) for (const degraded of [true, false]) {
+    const t = { rectangular, degraded };
+    for (const [name, old] of Object.entries(OLD_GRID)) {
+      assert.equal(isGridTable(t), old(t), name + " @ " + JSON.stringify(t));
+      n++;
+    }
+  }
+  assert.equal(n, 16);
+});
+
+test("a8 等价：生成文档里 findTables 产出的每张表上零差异", () => {
+  const TABLE_LINES = ["| a | b |", "|---|---|", "| 1 | 2 |", "| 1 |", "| 1 | 2 | 3 |", "a | b", "--|--", "|", "text", "", "> | a |", "- | a | b |", "| a | b |  ", "|:-:|--:|"];
+  const r = rng(0xa8);
+  let tables = 0, grid = 0, nonGrid = 0, mismatch = 0;
+  for (let i = 0; i < 4000; i++) {
+    const nLines = 1 + Math.floor(r() * 10);
+    const lines: string[] = [];
+    for (let k = 0; k < nLines; k++) lines.push(TABLE_LINES[Math.floor(r() * TABLE_LINES.length)]);
+    if (r() < 0.05) lines.push("| x | y |\n|---|---|\n".repeat(0) + "|" + " z |".repeat(20000));
+    const src = lines.join("\n");
+    const tree = parser.parse(src);
+    for (const tb of findTables((s, e) => src.slice(s, e), src.length, tree)) {
+      tables++;
+      const g = isGridTable(tb);
+      g ? grid++ : nonGrid++;
+      for (const old of Object.values(OLD_GRID)) if (old(tb) !== g) mismatch++;
+    }
+  }
+  assert.equal(mismatch, 0);
+  assert.ok(grid > 100 && nonGrid > 100, "分布须同时覆盖两侧：grid=" + grid + " 非grid=" + nonGrid);
+  console.log("a8 对拍：tables=" + tables + " grid=" + grid + " 非grid=" + nonGrid + " 差异=" + mismatch);
 });

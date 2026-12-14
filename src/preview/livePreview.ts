@@ -72,7 +72,7 @@ import { sampleCallback } from "../diagnostics";
 import { focusPreservingReadingPosition } from "../scroll-position-view";
 import type { LinkResolveResult } from "../bindings/LinkResolveResult";
 import { BlockWrapper } from "@codemirror/view";
-import { findTables, fullscreenTableAt, tableAt, tableRowsInRange, degradationNotice, type TableModel } from "./table";
+import { findTables, fullscreenTableAt, isGridTable, tableAt, tableRowsInRange, degradationNotice, type TableModel } from "./table";
 import { TABLE_SLOT_CLASS, TableFullscreenTrigger } from "./table-trigger";
 import {
   CODEBLOCK_SLOT_CLASS,
@@ -442,7 +442,7 @@ function tableWrappers(view: EditorView) {
     }, DISCOVERY_RETRY_DELAY);
   }
   const wrappers = models
-    .filter((table) => table.rectangular && !table.degraded)
+    .filter(isGridTable)
     .flatMap((table, index) => {
       const start = view.state.doc.lineAt(table.from).from;
       const label = t("D211", { index: index + 1 });
@@ -1172,7 +1172,7 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
   // 降级表 / 非矩形表天然没有它们：那两类没有 `.cm-lp-table` 子树，装饰也不会走到这里。
   // 组内自左至右「复制 → 放大」——复制钮的偏移因此固定在放大钮左侧（见 style.css）。
   for (const table of tables) {
-    if (table.degraded || !table.rectangular) continue;
+    if (!isGridTable(table)) continue;
     const head = view.state.doc.lineAt(table.from).from;
     const range = { kind: "table", from: table.from, to: table.to } as const;
     decos.push(
@@ -1325,7 +1325,7 @@ function containerBlocks(view: EditorView): ContainerBlock[] {
   };
   for (const block of codeBlocksIn(view)) push(block.from, block.to, "code");
   for (const table of tableModels(view.state, from, to).models) {
-    if (table.rectangular && !table.degraded) push(table.from, table.to, "table");
+    if (isGridTable(table)) push(table.from, table.to, "table");
   }
   view.state.field(mathBlockDecorations, false)?.between(from, to, (start, end) => {
     push(start, end, "math");

@@ -16,9 +16,11 @@
 // - a6：标识符 findMathSpans 的任何引用（含起别名 const scan = findMathSpans）。
 // - C2 / a10 标题文本正则：正则字面量里 # 后跟量词（#{…} / #+ / #*）。
 // - a11 列表 marker 正则：正则字面量里出现 [.)] / [).] 有序分隔符类，或同时含 - + * 的字符类。
+// - a8 grid 表判定：同一条 ||/&& 链里同时读到 `.rectangular` 与 `.degraded` 两个属性（含取反、含 || 写法）。
+//   居所 isGridTable（src/preview/table.ts）；解构后再比较、拆成两条语句的写法拦不住（见下「拦不住」）。
 // - a2 行首 `>` 扫描：与 ">" 字符串的 ===/!== 比较；正则字面量里含 > 的字符类（如 [ \t>]）或 \s*> 。
 //
-// 拦不住的形态（边界，靠评审）：把节点名 / "mermaid" / ">" 先存进变量再比较；动态拼字符串构造正则（new RegExp("...")）；
+// 拦不住的形态（边界，靠评审）：a8 把两个属性先解构 / 存进变量再组合；把节点名 / "mermaid" / ">" 先存进变量再比较；动态拼字符串构造正则（new RegExp("...")）；
 // .startsWith(">") / .indexOf(">") 这类泛化调用（全仓大量用于与引用无关的文本处理，纳入误报过多，故不纳入）。
 // 等价性属性测试（single-predicate-equivalence.test.ts）是行为底线，本守卫只防「再手写一份」。
 
@@ -33,7 +35,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 const BLOCK_NODE_NAMES = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "Table", "InlineCode"]);
 
-type RuleId = "a1" | "a1s" | "a2" | "a3" | "a6" | "a7" | "a9" | "a10" | "a11";
+type RuleId = "a1" | "a1s" | "a2" | "a3" | "a6" | "a7" | "a8" | "a9" | "a10" | "a11";
 
 const ALLOW: Record<RuleId, Readonly<Record<string, string>>> = {
   a1: { "src/preview/block-nodes.ts": "命名集合的唯一定义" },
@@ -51,6 +53,7 @@ const ALLOW: Record<RuleId, Readonly<Record<string, string>>> = {
     "src/preview/math.ts": "全文窗口（块级装饰）与逐行窗口（行内装饰），及原导出面的再导出",
   },
   a7: { "src/preview/block-nodes.ts": "isMermaidFence 的唯一定义" },
+  a8: { "src/preview/table.ts": "isGridTable 的唯一定义（findTables 产出这两个字段）" },
   a9: { "src/preview/block-nodes.ts": "唯一定义" },
   a10: {},
   a11: { "src/preview/lists.ts": "markerTextAt 的 MARKER_TEXT_RE 与树已认定 ListMark 的编号形态" },
@@ -63,6 +66,7 @@ const RULE_NAMES: Record<RuleId, string> = {
   a3: "a3 tab 列换算",
   a6: "a6 公式词法窗口（findMathSpans）",
   a7: "a7 mermaid info string 判定",
+  a8: "a8 grid 表判定（rectangular && !degraded）",
   a9: "a9 listItemAt 手写版",
   a10: "C2 / a10 标题文本正则",
   a11: "a11 列表 marker 文本正则",
@@ -89,6 +93,28 @@ function chainBlockNames(node: ts.Node): Set<string> {
     if (ts.isBinaryExpression(n) && EQ_OPS.has(n.operatorToken.kind)) {
       for (const side of [n.left, n.right]) if (isStringLit(side) && BLOCK_NODE_NAMES.has(side.text)) names.add(side.text);
     }
+  };
+  visit(node);
+  return names;
+}
+
+/** 一条 ||/&& 链里读到的属性名集合（a8）。 */
+function chainPropNames(node: ts.Node): Set<string> {
+  const names = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isParenthesizedExpression(n)) return visit(n.expression);
+    if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) return visit(n.operand);
+    if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.BarBarToken || n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) {
+      visit(n.left);
+      visit(n.right);
+      return;
+    }
+    if (ts.isBinaryExpression(n) && EQ_OPS.has(n.operatorToken.kind)) {
+      visit(n.left);
+      visit(n.right);
+      return;
+    }
+    if (ts.isPropertyAccessExpression(n)) names.add(n.name.text);
   };
   visit(node);
   return names;
@@ -127,6 +153,10 @@ function classify(node: ts.Node): RuleId | null {
       if (isStringLit(node.left, "mermaid") || isStringLit(node.right, "mermaid")) return "a7";
     }
     if (isLogicalChainRoot(node) && chainBlockNames(node).size >= 2) return "a1";
+    if (isLogicalChainRoot(node)) {
+      const props = chainPropNames(node);
+      if (props.has("rectangular") && props.has("degraded")) return "a8";
+    }
   }
   if (ts.isSwitchStatement(node)) {
     const names = new Set<string>();
@@ -248,6 +278,13 @@ const MUST_RED: Record<string, string[]> = {
     "if (node.name === \"FencedCode\" ||\n\n\n\n  node.name === \"CodeBlock\") return null;",
     "if (n.name !== \"Table\" && n.name !== \"HTMLBlock\") go();",
   ],
+  a8: [
+    "const ok = table.rectangular && !table.degraded;",
+    "if (table.degraded || !table.rectangular) continue;",
+    "const g = ms.filter((t) => t.rectangular && !t.degraded);",
+    "if (!c.rectangular || c.degraded) continue;",
+    "return x !== undefined && (x.degraded === false && x.rectangular) ? x : undefined;",
+  ],
   a9: ["function listItemAt(tree, pos) { return null; }", "const listItemAt = (tree, pos) => null;", "class X { listItemAbove() { return null; } }"],
   a7: ["if (info.trim() === \"mermaid\") return true;", "if (info.includes(\"mermaid\")) return true;", "if (/^mermaid$/.test(info)) return true;"],
   a6: ["for (const s of findMathSpans(doc.sliceString(a, b))) {}", "const scan = findMathSpans; scan(text);"],
@@ -271,6 +308,9 @@ test("不误报：与这些判定无关的常见写法保持绿", () => {
     "const re = /a-b/;",
     "switch (n.name) { case \"Table\": a(); break; case \"Paragraph\": b(); }",
     "const one = /^Table$/;",
+    "const grid = ms.filter(isGridTable);",
+    "if (!table || table.degraded) return false;",
+    "const a = t.rectangular && t.columns > 0;",
     "const esc = /[\\\\()<>]/g;",
     "import { findMathSpans as _x } from 'y';".replace("findMathSpans", "other"),
   ]) assert.deepEqual(hits(code), [], code);
