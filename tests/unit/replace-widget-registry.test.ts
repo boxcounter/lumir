@@ -46,6 +46,8 @@ type PointerPolicy =
   | "follow-link"
   | "image-actions"
   | "image-or-notice";
+/** 判据选区是否走 reveal-gate 的按压快照（M259，change fix-reveal-press-snapshot-dec14）。 */
+type PressSnapshot = "reveal-gate" | "not-applicable";
 type ReadonlyPolicy = "same-as-editable" | "restores-selection" | "not-consumed";
 type ImePolicy = "native" | "shared-settle";
 
@@ -68,6 +70,16 @@ const READONLY_POLICIES: ReadonlySet<ReadonlyPolicy> = new Set([
   "same-as-editable",
   "restores-selection",
   "not-consumed",
+]);
+const PRESS_SNAPSHOT_POLICIES: ReadonlySet<PressSnapshot> = new Set(["reveal-gate", "not-applicable"]);
+
+/** 判据选区的唯一入口：取按压快照 + 选区形状。`pressSnapshot: "reveal-gate"` 的条目，显露锚点 MUST 全部落在这里。
+ *  `lineTouchesSelection` 是转调入口（自身经 revealSelection），由「转调入口」用例核实。 */
+const PRESS_GATE_ENTRIES: ReadonlySet<string> = new Set([
+  "src/preview/reveal-gate.ts#revealSelection",
+  "src/preview/reveal-gate.ts#touchesSource",
+  "src/preview/reveal-gate.ts#rangeRevealsSource",
+  "src/preview/lists.ts#lineTouchesSelection",
 ]);
 const IME_POLICIES: ReadonlySet<ImePolicy> = new Set(["native", "shared-settle"]);
 
@@ -96,6 +108,8 @@ interface RegistryEntry {
   /** 同 `(file, owner, widget, span)` 组内的出现序号，从 1 开始。 */
   ordinal: number;
   reveal: Responsibility<RevealPolicy>;
+  /** 显露判据是否走按压快照：选区驱动的显露 MUST 是 reveal-gate；恒渲染的 MUST 是 not-applicable。 */
+  pressSnapshot: PressSnapshot;
   pointerReadonly: PointerReadonly;
   nativeEdit: Responsibility<"shared-gate">;
   geometry: { owner: string; anchors: Anchor[]; note: string };
@@ -414,7 +428,7 @@ const A = {
   hrWidget: symbol("src/preview/livePreview.ts", "HorizontalRuleWidget"),
   frontmatterWidget: symbol("src/preview/frontmatter.ts", "FrontmatterWidget"),
   inlineMath: symbol("src/preview/math.ts", "InlineMathWidget"),
-  mathSelection: text("src/preview/math.ts", "state.selection.ranges.some"),
+  revealSelection: symbol("src/preview/reveal-gate.ts", "revealSelection"),
   mermaidDiagram: symbol("src/preview/mermaid.ts", "isMermaidDiagram"),
   frontmatterOuter: text("src/preview/theme.ts", ".cm-lp-frontmatter-outer"),
   calloutType: text("src/preview/theme.ts", ".cm-lp-callout-type"),
@@ -533,6 +547,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealLine("callout 首行被选区严格重叠即显示 [!type] 源码；标记由 livePreview 的 Blockquote 分支按同一判据撤下"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.calloutType, "widget 不挂指针监听，点击交 CM 原生选区"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-callout-type", [A.calloutType], "类型标签是行内 flex 节点，行盒由 callout 行样式承担"),
@@ -548,6 +563,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: always(A.listLineRender, "真列表项首行恒按列表行渲染；源 marker 的隐藏不看选区（唯一例外：活动无空格真空项显示原文，见 lists.md S1）"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.listMarker, "widget 不挂指针监听；水平移动的原子步由 listHiddenRangeAt 处理"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("lists.ts ListMarker.coordsAt / theme .cm-lp-list-marker", [A.listMarker, A.listMarkerStyle], "marker 宽度进 --lp-list-marker，纵向 coordsAt 对齐正文行盒"),
@@ -568,6 +584,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: always(A.listLineRender, "引用 / callout 里项内段落行的容器前缀语法段（每层 `>` 与分隔空格）恒隐藏，不随选区显露；由 listHiddenRangeAt 作为原子步跨过"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.listLineRender, "纯隐藏范围没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("lists.ts 行样式 cm-lp-list-ws（--lp-ws-indent）", [A.listBodyStyle], "分隔符之后的空白按 X(j) 从引用内容左缘起映射，正文落点由行装饰承担"),
@@ -583,6 +600,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 2,
     reveal: always(A.listLineRender, "引用 / callout 里只有容器前缀与空白、没有可切分正文的续行沿用修订前的隐藏；由 listHiddenRangeAt 作为原子步跨过"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.listLineRender, "纯隐藏范围没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("lists.ts 行样式 --lp-list-body", [A.listBodyStyle], "续行落点由行装饰的 --lp-list-body 悬挂缩进承担"),
@@ -598,6 +616,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealListLine("setext 候选行只在编辑态（行相接）把字面 `- ` 换成不可编辑原子节点；离开编辑态即撤下"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.sourceShield, "SourceShield 是 contenteditable=false 的原子节点，不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("lists.ts SourceShield", [A.sourceShield], "屏蔽节点保持字面文本的 inline 几何，不另加行高"),
@@ -613,6 +632,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "block",
     ordinal: 1,
     reveal: revealOverlap(A.touchesSource, "选区与 frontmatter 块严格重叠即撤下 widget 显示 YAML（touchesSource，按压期取快照）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: enterSource(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-frontmatter-outer", [A.frontmatterOuter], "纵向 padding 由 outer 承载，CM 量 widget 高度"),
@@ -628,6 +648,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: always(A.tableWrappers, "矩形表恒以 grid 渲染；行首到首 cell 的间隙保持隐藏，cell 内容就地可编辑"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.collectTable, "纯隐藏间隙没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("livePreview.ts tableWrappers", [A.tableWrappers], "grid 容器与列宽由 BlockWrapper + CSS grid 决定"),
@@ -643,6 +664,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: always(A.tableWrappers, "cell 里的 \\| 恒渲染为一个可见的 |（裁决点 8：显示仍是竖线），不看选区；是一个 caret 步长"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.escapedPipeWidget, "单字形 widget 不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("livePreview.ts EscapedPipeWidget", [A.escapedPipeWidget, A.expandEscapedPipe], "行内一个字形宽；删除边界由 expandEscapedPipe 扩成整个 \\|"),
@@ -658,6 +680,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 2,
     reveal: always(A.tableWrappers, "矩形表恒以 grid 渲染；末 cell 到行尾的间隙保持隐藏"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.collectTable, "纯隐藏间隙没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("livePreview.ts tableWrappers", [A.tableWrappers], "grid 容器与列宽由 BlockWrapper + CSS grid 决定"),
@@ -673,6 +696,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 3,
     reveal: always(A.tableWrappers, "分隔行整行隐藏；表格恒以 grid 渲染，分隔行由行装饰表达"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.collectTable, "纯隐藏行没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("livePreview.ts tableWrappers", [A.tableWrappers], "分隔行不占 grid 行高（行装饰不生成内容）"),
@@ -688,6 +712,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealLine("引用行被选区严格重叠即显示 `>`（QuoteMark 分支的 touchesSelection）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.hideMark, "纯隐藏范围没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "引用行高由 block-geometry 的 lineShapes 写入"),
@@ -703,6 +728,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealLine("容器里代码块首行与 GFM 表格行被选区严格重叠即显示 `>` 前的缩进（与 QuoteMark 同一条 touchesSelection）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.hideQuoteIndent, "纯隐藏范围没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "行高仍由 block-geometry 统一；横向平移由行装饰的 --lp-quote-margin 承担"),
@@ -718,6 +744,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealLine("容器里代码块首行之后的行被选区严格重叠即显示容器前缀（与 QuoteMark 同一条 touchesSelection）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.hideCodeLinePrefix, "纯隐藏范围没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "行高仍由 block-geometry 统一；横向平移由块级容器包装（containerBlockWrappers）承担"),
@@ -733,6 +760,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealLineInclusive("标题行被选区含端点相接即显示 `#`（整行判据，含缩进标题）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.collectSyntax, "纯隐藏范围没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "标题层级行盒由 block-geometry 的 HEADING_TOP / BOTTOM 写入"),
@@ -748,6 +776,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 2,
     reveal: revealRangeInclusive("强调范围被选区含端点相接即整段显示源码；callout 内容行另有行级显露（revealInlineSource）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.collectSyntax, "纯隐藏定界符没有 widget / 监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "行内标记不改变行盒；行高仍由 block-geometry 统一"),
@@ -763,6 +792,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealLine("分隔线行被选区严格重叠即显示 `---` 源码"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.hrWidget, "widget 不挂指针监听；点击交 CM 原生选区"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-hr", [A.hrStyle], "横线本体 0 高 + border，垂直位置由行样式承担"),
@@ -778,6 +808,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 3,
     reveal: revealNode("标准链接范围被选区严格重叠即整条显示源码（touchesSelection，含 label 内强调）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: followLink(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "链接尾标与 label 都在行内，行盒仍由 block-geometry 统一"),
@@ -793,6 +824,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 4,
     reveal: revealNode("裸 URL / 角括号链接被选区严格重叠即显示原文；URL 本身从不隐藏，只有角括号可隐藏"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: followLink(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("block-geometry.ts lineShapes", [A.blockGeometry], "链接样式不改变行盒；行高仍由 block-geometry 统一"),
@@ -808,6 +840,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealNode("选区严格重叠即并显（change add-image-reveal-and-cmd-enter-dec12）：撤下替换、原文可见，同一 ImageWidget（占位终态）改挂到引用末尾；远程引用没有字节来源，图片位置恒是占位"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: noPointer(A.imageWidget, "远程占位没有 <img>，不挂放大 / 引用路径"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("attachments.ts knownGeometry / imageReserve", [A.knownGeometry, A.imageReserve], "图片几何按会话缓存预留终态尺寸"),
@@ -823,6 +856,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: always(A.attachmentNotice, "附件 provider 未接线时恒显示提示；不随选区显露源码"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.attachmentNotice, "提示 widget 不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-embed-unsupported", [A.noticeStyle], "提示是行内 chip，行盒由正文承担"),
@@ -838,6 +872,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 2,
     reveal: revealNode("选区严格重叠即并显（change add-image-reveal-and-cmd-enter-dec12）：撤下替换、`![...](...)` 原文可见，同一 ImageWidget 改挂到引用末尾、排在原文下一行；套在链接里的图片在链接显露时同样并显"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: imageActions(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("attachments.ts knownGeometry / imageReserve", [A.knownGeometry, A.imageReserve], "首开按栏宽、重开按缓存几何预留，避免 heightmap 突变；带外层链接尾标的图片让出 1em（宽度 = min(固有宽, 栏宽 − 1em)），几何按带尾标另记一键"),
@@ -853,6 +888,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealNode("无解析器时的 ![[...]] 降级：工厂返回 ImageWidget 时选区严格重叠即并显（原文可见、同一 widget 挂到引用末尾），返回提示时恒渲染"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: {
       policy: "image-or-notice",
       readonlyPolicy: "same-as-editable",
@@ -873,6 +909,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: always(A.buildWikilink, "块引用不支持是语义终态，恒显示提示；不随选区显露源码"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.attachmentNotice, "提示 widget 不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-embed-unsupported", [A.noticeStyle], "提示是行内 chip，行盒由正文承担"),
@@ -888,6 +925,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 2,
     reveal: always(A.buildWikilink, "未解析的嵌入是语义终态，恒显示提示；不随选区显露源码"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.attachmentNotice, "提示 widget 不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-embed-unsupported", [A.noticeStyle], "提示是行内 chip，行盒由正文承担"),
@@ -903,6 +941,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 3,
     reveal: always(A.buildWikilink, "笔记内容嵌入不支持（ADR 0003 §2），恒显示提示；不随选区显露源码"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.attachmentNotice, "提示 widget 不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-embed-unsupported", [A.noticeStyle], "提示是行内 chip，行盒由正文承担"),
@@ -918,6 +957,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 4,
     reveal: always(A.buildWikilink, "附件 provider 未接线或路径为空时恒显示提示；不随选区显露源码"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.attachmentNotice, "提示 widget 不挂指针监听"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("theme.ts .cm-lp-embed-unsupported", [A.noticeStyle], "提示是行内 chip，行盒由正文承担"),
@@ -933,6 +973,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealNode("选区严格重叠即并显（change add-image-reveal-and-cmd-enter-dec12）：撤下替换、`![[img]]` 原文可见，同一 ImageWidget 改挂到引用末尾"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: imageActions(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("attachments.ts knownGeometry / imageReserve", [A.knownGeometry, A.imageReserve], "嵌入图片与标准图片共用预留 / 终态几何"),
@@ -948,6 +989,7 @@ const REGISTRY: readonly RegistryEntry[] = [
     span: "inline",
     ordinal: 1,
     reveal: revealNode("普通 wikilink 被选区严格重叠即整条显示源码（collectWikilinks 把 touchesSource 传入 revealSource）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: {
       policy: "follow-link",
       readonlyPolicy: "restores-selection",
@@ -967,7 +1009,8 @@ const REGISTRY: readonly RegistryEntry[] = [
     widget: "InlineMathWidget",
     span: "inline",
     ordinal: 1,
-    reveal: revealOverlap(A.mathSelection, "选区与行内公式范围严格重叠即跳过装饰、显示 $...$（判据取活选区，不用 reveal-gate 快照）"),
+    reveal: revealOverlap(A.revealSelection, "选区与行内公式范围严格重叠即跳过装饰、显示 $...$（判据选区取 revealSelection：按压快照 + 选区形状）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: enterSource(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("math.ts InlineMathWidget", [A.inlineMath], "行内公式是 inline widget，宽度由渲染内容决定，不写行高"),
@@ -982,7 +1025,8 @@ const REGISTRY: readonly RegistryEntry[] = [
     widget: "BlockMathWidget",
     span: "block",
     ordinal: 1,
-    reveal: revealOverlap(A.mathSelection, "选区与块范围严格重叠即跳过装饰、显示 $$...$$（StateField 全文档路径）"),
+    reveal: revealOverlap(A.touchesSource, "选区与块范围严格重叠即跳过装饰、显示 $...$（StateField 全文档路径，touchesSource，按压期取快照）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: enterSource(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("style.css .cm-lp-math-block", [A.blockMathStyle], "块级纵向 padding + 横向滚动容器"),
@@ -997,7 +1041,8 @@ const REGISTRY: readonly RegistryEntry[] = [
     widget: "MermaidBlockWidget",
     span: "block",
     ordinal: 1,
-    reveal: revealOverlap(A.mermaidDiagram, "选区与围栏块范围严格重叠即显示源码（isMermaidDiagram 的选区判据）"),
+    reveal: revealOverlap(A.touchesSource, "选区与围栏块范围严格重叠即显示源码（isMermaidDiagram 经 touchesSource 判，按压期取快照）"),
+    pressSnapshot: "reveal-gate",
     pointerReadonly: enterSource(),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("style.css .cm-lp-mermaid", [A.mermaidStyle], "块级纵向 padding + 横向滚动容器"),
@@ -1060,6 +1105,7 @@ function makeProbeEntry(): RegistryEntry {
     id: "probe",
     ...probe,
     reveal: always(A.buildStandardImage, "probe"),
+    pressSnapshot: "not-applicable",
     pointerReadonly: noPointer(A.imageWidget, "probe"),
     nativeEdit: SHARED_NATIVE_EDIT,
     geometry: geometry("probe", [A.imageWidget], "probe"),
@@ -1093,6 +1139,17 @@ function fieldProblems(entry: RegistryEntry): string[] {
   }
   if (!READONLY_POLICIES.has(entry.pointerReadonly.readonlyPolicy)) {
     problems.push(`${entry.id} 的只读策略不在词表：${entry.pointerReadonly.readonlyPolicy}`);
+  }
+  if (!PRESS_SNAPSHOT_POLICIES.has(entry.pressSnapshot)) {
+    problems.push(`${entry.id} 的按压快照栏不在词表：${entry.pressSnapshot}`);
+  } else if ((entry.reveal.policy === "always-rendered") !== (entry.pressSnapshot === "not-applicable")) {
+    problems.push(`${entry.id} 的按压快照栏与显露策略不符：选区驱动的显露 MUST 走 reveal-gate，恒渲染才是 not-applicable（${entry.reveal.policy} / ${entry.pressSnapshot}）`);
+  } else if (entry.pressSnapshot === "reveal-gate") {
+    for (const anchor of entry.reveal.anchors) {
+      if (anchor.kind !== "symbol" || !PRESS_GATE_ENTRIES.has(`${anchor.file}#${anchor.needle}`)) {
+        problems.push(`${entry.id} 的显露锚点绕开了按压快照闸门：${anchor.file} ${anchor.needle}（MUST 是 ${[...PRESS_GATE_ENTRIES].join(" / ")} 之一）`);
+      }
+    }
   }
   if (!IME_POLICIES.has(entry.ime.policy)) problems.push(`${entry.id} 的 IME 策略不在词表：${entry.ime.policy}`);
   if (entry.nativeEdit.policy !== "shared-gate") {
@@ -1378,6 +1435,39 @@ test("反向输入：空白 geometry.owner / 错误的 nativeEdit 锚点必须�
     fieldProblems(wrongNative).some((problem) => problem.includes("absorbNativeEdit")),
     "nativeEdit 锚点没有精确指向 src/editor.ts / absorbNativeEdit 时没有判红",
   );
+});
+
+test("反向输入：选区驱动的显露绕开按压快照闸门必须判红（change fix-reveal-press-snapshot-dec14）", () => {
+  const entry = makeProbeEntry();
+  const liveSelection: RegistryEntry = {
+    ...entry,
+    reveal: revealOverlap(text("src/preview/math.ts", "revealSelection"), "probe"),
+    pressSnapshot: "reveal-gate",
+  };
+  assert.ok(
+    fieldProblems(liveSelection).some((problem) => problem.includes("绕开了按压快照闸门")),
+    "显露锚点不是 reveal-gate 入口时没有判红",
+  );
+  const mislabeled: RegistryEntry = { ...entry, reveal: revealNode("probe"), pressSnapshot: "not-applicable" };
+  assert.ok(
+    fieldProblems(mislabeled).some((problem) => problem.includes("按压快照栏与显露策略不符")),
+    "选区驱动的显露标成 not-applicable 没有判红",
+  );
+  const gated: RegistryEntry = { ...entry, reveal: revealNode("probe"), pressSnapshot: "reveal-gate" };
+  assert.ok(!fieldProblems(gated).some((problem) => problem.includes("按压快照")), "合规条目不应判红");
+});
+
+test("转调入口：lists.ts lineTouchesSelection 自身经 revealSelection 取判据选区", () => {
+  const source = parse(path.join(root, "src/preview/lists.ts"));
+  let body: string | null = null;
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "lineTouchesSelection") body = node.body?.getText(source) ?? null;
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  assert.ok(body !== null, "找不到 lineTouchesSelection");
+  assert.match(body as string, /\brevealSelection\(state\)/);
+  assert.doesNotMatch(body as string, /state\.selection/);
 });
 
 test("反向输入：注释 / 字符串里的同名符号不能冒充符号锚点", () => {

@@ -18,6 +18,12 @@ declare module "node:fs" {
   /** M280：playwright.config.ts 用它判「本机有没有 Playwright 的 webkit 构建」（CI 只装
    *  chromium，缺构建时那个 project 不挂）。 */
   export function existsSync(path: string | URL): boolean;
+  /** playwright.config.ts 的跑道分道：扫 scenes/ 下的 spec 文件名。 */
+  export function readdirSync(path: string | URL): string[];
+}
+declare module "node:os" {
+  /** playwright.config.ts 的 parallel 段缺省 worker 数（核数的一半）。 */
+  export function availableParallelism(): number;
 }
 declare module "node:path" {
   export function join(...parts: string[]): string;

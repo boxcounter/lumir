@@ -1025,7 +1025,7 @@ const mermaidBlockDecorations = StateField.define<DecorationSet>({
   update(value, tr) {
     return tr.docChanged ||
       tr.selection ||
-      tr.effects.some((e) => e.is(previewRefresh)) ||
+      tr.effects.some((e) => e.is(previewRefresh) || e.is(pointerPressFrame)) ||
       syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ? mermaidBlockSet(tr.state)
       : value;
@@ -1068,7 +1068,12 @@ const mathBlockDecorations = StateField.define<DecorationSet>({
     return mathBlockSet(state);
   },
   update(value, tr) {
-    return tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)
+    // pointerPressFrame：按压窗口开 / 关不改选区，但决定显露判据用快照还是活选区（M259，
+    // change fix-reveal-press-snapshot-dec14）——不监听它，抬起后公式不会补显露。
+    return tr.docChanged ||
+      tr.selection ||
+      tr.effects.some((e) => e.is(pointerPressFrame)) ||
+      syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ? mathBlockSet(tr.state)
       : value;
   },

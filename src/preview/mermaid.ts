@@ -29,6 +29,7 @@ import { t } from "../copy";
 import { detectFrontmatter } from "./frontmatter";
 import { enterReplacedSource } from "./replaced-source";
 import { isMermaidFence } from "./block-nodes";
+import { touchesSource } from "./reveal-gate";
 
 /** 渲染结果三态：pending 占位 / ok SVG / error 降级（消息取首行）。
  * error 带阶段：load = 渲染器（懒加载 chunk / initialize）失败，
@@ -419,5 +420,6 @@ export function isMermaidDiagram(state: EditorState, node: { from: number; to: n
   if (!isMermaidFence(state.doc, node)) return false;
   const fm = detectFrontmatter(state.doc);
   if (fm !== null && node.from >= fm.from && node.to <= fm.to) return false;
-  return !state.selection.ranges.some((r) => r.from < node.to && r.to > node.from);
+  // 选区判据走 reveal-gate（严格重叠 + M259 按压快照），change fix-reveal-press-snapshot-dec14。
+  return !touchesSource(state, node.from, node.to);
 }

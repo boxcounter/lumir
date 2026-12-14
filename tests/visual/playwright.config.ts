@@ -1,5 +1,7 @@
 import { defineConfig, webkit } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 
 // 多 worktree 并行跑场景时 4173 会撞车（reuseExistingServer 会错用别的 worktree
 // 的 dist），LUMIR_VISUAL_PORT 指定独立端口即可隔离；缺省保持 4173 不变。
@@ -53,13 +55,86 @@ export const tolerance = {
 // 消费者是 scenes/expect-screenshot.ts——所有像素断言必须走它，直接写 toHaveScreenshot 会绕开开关。
 export const structuralOnly = process.env.LUMIR_VISUAL_STRUCTURAL === "1";
 
+// 跑道（lane）：本地 scripts/visual/run.sh 把整库拆成两段先后执行，缩短整档墙钟时间。
+// - parallel：其余 spec 文件，按文件并行（同一文件内的用例仍按声明顺序串行，fullyParallel 不开）。
+//   worker 数取 LUMIR_VISUAL_WORKERS，缺省为核数的一半。
+// - serial：判据读像素或墙钟的 spec 文件，workers 1，在 parallel 段**跑完之后**单独执行——机器此时
+//   只剩一个浏览器，像素与墙钟判据所处的环境与改动前的整库串行相同（「截图场景串行执行，避免并发
+//   渲染引入抖动」的原约束照旧成立）。收录规则（只读源码，新增文件自动归类，不靠人维护名单）：
+//     1. spec 正文里有 `.screenshot(` 或 `toHaveScreenshot(`（自己解码截图像素的也算）；
+//     2. spec import 了 scenes 下正文含上述调用的辅助模块（expect-screenshot.ts、
+//        harness-action-targets-nov27.fixture.ts 等）；
+//     3. SERIAL_TIMING_SPECS：判据本身是墙钟 / 负载读数的文件。
+// - 未置 LUMIR_VISUAL_LANE（CI 的 visual.yml、手工 pnpm test）：整库 workers 1，与改动前逐项相同。
+// 时序敏感名单的收录口径见 tests/visual/README.md「跑道」节：只收「判据本身是墙钟 / 负载读数」
+// 的文件；「等时间而不是等状态」的用例应改成等状态，不靠挪进 serial 段掩盖。
+const SERIAL_TIMING_SPECS = [
+  // settleSliceMaxMs < 60ms 墙钟断言（scripts/visual/ime-settle-retry.mjs 的复核对象）：负载 ~6 时
+  // 3/5 红（.local/probes/ime-oracle-dec11/report.md），并行段的负载会直接把它推红。
+  "editing-oracle.spec.ts",
+  // 「刷新后 p95 < 60ms」读数断言（本地才执行，CI 跳过；见该文件 :301 起的注释）。
+  "lists.spec.ts",
+  // 双击翻转的 `elapsed < 500` 墙钟断言。
+  "m115-table-flip-dblclick.spec.ts",
+];
+const scenesDir = fileURLToPath(new URL("./scenes/", import.meta.url));
+const SCREENSHOT_CALL = /\.screenshot\(|toHaveScreenshot\(/;
+const sceneFiles = readdirSync(scenesDir).filter((name) => name.endsWith(".ts"));
+const sceneText = new Map(sceneFiles.map((name) => [name, readFileSync(scenesDir + name, "utf8")]));
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const importRe = (name: string) =>
+  new RegExp(`from\\s+["']\\./${escapeRe(name.replace(/\.ts$/, ""))}(?:\\.ts)?["']`);
+// 辅助模块按 import 链递归收集：直接含截图调用的模块，加上 import 了这些模块的非 spec 模块，直到不动点。
+const helperNames = new Set(
+  sceneFiles.filter((name) => !name.endsWith(".spec.ts") && SCREENSHOT_CALL.test(sceneText.get(name) ?? "")),
+);
+for (let grew = true; grew; ) {
+  grew = false;
+  for (const name of sceneFiles) {
+    if (name.endsWith(".spec.ts") || helperNames.has(name)) continue;
+    const text = sceneText.get(name) ?? "";
+    if ([...helperNames].some((h) => importRe(h).test(text))) {
+      helperNames.add(name);
+      grew = true;
+    }
+  }
+}
+const screenshotHelpers = [...helperNames].map(importRe);
+export const serialLaneSpecs: string[] = sceneFiles
+  .filter((name) => name.endsWith(".spec.ts"))
+  .filter((name) => {
+    const text = sceneText.get(name) ?? "";
+    return (
+      SERIAL_TIMING_SPECS.includes(name) ||
+      SCREENSHOT_CALL.test(text) ||
+      screenshotHelpers.some((re) => re.test(text))
+    );
+  })
+  .sort();
+const lane = process.env.LUMIR_VISUAL_LANE;
+if (lane !== undefined && lane !== "parallel" && lane !== "serial") {
+  throw new Error(`LUMIR_VISUAL_LANE 只接受 parallel / serial，收到 ${lane}`);
+}
+const serialSpecRe = serialLaneSpecs.map((name) => new RegExp(`(^|/)scenes/${escapeRe(name)}$`));
+// testIgnore 写在顶层：projects 没有覆写 testIgnore，webkit-realua 的 testMatch 与它取交集。
+const laneIgnore: RegExp[] =
+  lane === "parallel"
+    ? serialSpecRe
+    : lane === "serial"
+      ? [new RegExp(`(^|/)scenes/(?!(${serialLaneSpecs.map(escapeRe).join("|")})$)[^/]+\\.spec\\.ts$`)]
+      : [];
+const parallelWorkers = Number(
+  process.env.LUMIR_VISUAL_WORKERS ?? Math.max(1, Math.floor(availableParallelism() / 2)),
+);
+
 export default defineConfig({
   testDir: "./scenes",
   snapshotDir: "./baselines",
   outputDir: "./test-results",
-  // 截图场景串行执行，避免并发渲染引入抖动
-  workers: 1,
+  // 截图场景串行执行，避免并发渲染引入抖动；parallel 段只含无像素断言、非时序敏感的文件（见上方跑道说明）
+  workers: lane === "parallel" ? parallelWorkers : 1,
   fullyParallel: false,
+  testIgnore: laneIgnore,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["html", { open: "never", outputFolder: "./playwright-report" }]],
   use: {
