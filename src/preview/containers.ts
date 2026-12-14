@@ -1,7 +1,7 @@
 import type { syntaxTree } from "@codemirror/language";
 import { Facet } from "@codemirror/state";
 import type { EditorState, Line, Text } from "@codemirror/state";
-import { CONTAINER_BLOCK_NODES } from "./block-nodes";
+import { CODE_BLOCK_NODES, CONTAINER_BLOCK_NODES } from "./block-nodes";
 import { charColumns, columnSpan, quotePrefixEnd } from "../indent-columns";
 
 // @lezer/common 不是直接依赖（见 lists.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
@@ -290,4 +290,51 @@ export function containerMathSource(
   }
   const raw = parts.join("\n").slice(0, closeAt);
   return { from: prefixOnly ? first.from : span.from, source: raw.slice(2, -2), raw };
+}
+
+/** 一行上**恒隐藏的引用容器前缀**区间（绝对位，已按文档序合并相邻 / 重叠段；change unify-quote-prefix-reveal-dec14，
+ *  Alex 2026-12-14 裁决 B：容器前缀的语法字符恒渲染，任何选区下都不显露）。只含语法字符——每个 `>` 与其后紧邻的一个空格：
+ *  - 语法树认的每个 `QuoteMark`（livePreview `hideMark(…, eatSpaceAfter)`）；
+ *  - 引用里代码块首行之后的行：容器前缀切片（`containerPrefixLength`）里的每个 `>`（这些行的 `>` 是 CodeText，不是 QuoteMark）。
+ *  `>` 前的列表项缩进是空白、不是语法字符：容器里非段落块行与代码行上它按「Markdown 渲染保真」(j) 隐藏、光标驻留时显露
+ *  （评审 r1 P2-2），不在这里。水平移动与删除把这些区间当作原子单位（lists.ts `lineHiddenPrefixRanges`）。
+ *  不在任何引用里的行返回空数组。纯函数：只读语法树与文档。 */
+export function containerPrefixHiddenRanges(state: EditorState, tree: Tree, line: Line): { from: number; to: number }[] {
+  const chain = containerChainAt(tree, line);
+  if (chain.quotes.length === 0) return [];
+  const doc = state.doc;
+  const raw: { from: number; to: number }[] = [];
+  const mark = (at: number) => raw.push({ from: at, to: doc.sliceString(at + 1, at + 2) === " " ? at + 2 : at + 1 });
+  for (let node: Node | null = tree.resolveInner(line.to, -1); node; node = node.parent) {
+    if (CODE_BLOCK_NODES.has(node.name)) {
+      if (doc.lineAt(node.from).from !== line.from) {
+        const end = containerPrefixLength(doc, line, chain);
+        for (const i of quoteMarksBefore(line.text, end)) mark(line.from + i);
+      }
+      break;
+    }
+  }
+  tree.iterate({
+    from: line.from,
+    to: line.to,
+    enter: (ref) => {
+      if (ref.name === "QuoteMark" && ref.from >= line.from && ref.to <= line.to) mark(ref.from);
+    },
+  });
+  raw.sort((a, b) => a.from - b.from);
+  const merged: { from: number; to: number }[] = [];
+  for (const r of raw) {
+    const last = merged[merged.length - 1];
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+    else merged.push({ ...r });
+  }
+  return merged;
+}
+
+/** 文本前 `end` 个字符里每个 `>` 的偏移（引用里代码行的容器前缀切片里找语法字符用；livePreview 的代码行分支与
+ *  `containerPrefixHiddenRanges` 共用）。 */
+export function quoteMarksBefore(text: string, end: number, start = 0): number[] {
+  const out: number[] = [];
+  for (let i = start; i < end; i++) if (text[i] === ">") out.push(i);
+  return out;
 }

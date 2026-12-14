@@ -58,9 +58,10 @@ C1–C4 的显露、光标移动与装饰重建 MUST NOT 改写文档：`EditorS
 - **有显露判据的构造**（强调、标准链接、公式、普通 wikilink）：落点进入源码区间时 SHALL 触发该构造
   既有显露判据，完整源码 MUST 上屏；随后移动 SHALL 按字素簇在源码内逐位进行，MUST NOT 钳到区间边界，
   MUST NOT 把整条构造作为一个原子步。反向移动对称，跨行不跳字。
-- **无显露判据的构造**（列表 marker 及其尾随空白、引用 / callout 内列表行的容器前缀语法字符——每层 `>` 与其分隔空格，
-  其后的缩进可见、逐字符通行，change show-quote-leading-whitespace-dec13；范围见
-  `docs/specs/lists.md` L5）：落点 SHALL NOT 停在区间内部；前进落到区间右端，后退落到区间左端。
+- **无显露判据的构造**（列表 marker 及其尾随空白；所有引用 / callout 行——含普通引用、嵌套引用、callout、引用里的列表行、
+  列表里的引用——的容器前缀语法字符：每层 `>` 与其分隔空格，容器里非段落块行的 `>` 前缩进与引用里代码行的容器前缀，
+  change unify-quote-prefix-reveal-dec14；其后的缩进可见、逐字符通行，change show-quote-leading-whitespace-dec13；范围见
+  `docs/specs/lists.md` L5）。相邻的隐藏区间（`- > a` 的 marker 与 `>`）合并为一个原子步：落点 SHALL NOT 停在区间内部；前进落到区间右端，后退落到区间左端。
   两个边界本身 MUST 保持可达，从可见行首一次前进恰好落到正文起点，再一次前进一个字素簇，反向对称。
 - 区间是否隐藏、是否有显露判据 SHALL 以渲染层同一份判定为准，MUST NOT 在移动层另建一份构造分类或
   隐藏状态真源。

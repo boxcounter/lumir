@@ -30,6 +30,9 @@ const GATE = "src/preview/reveal-gate.ts";
 /** 不决定显露的直读：key = `文件 · 所属函数`，值 = 次数 + 理由。 */
 const ALLOWED: Record<string, { count: number; reason: string }> = {
   "src/preview/frontmatter.ts · normalizeFrontmatterCaret": { count: 1, reason: "读空光标是否落在块边界以规范化光标位置；是否已显露仍经 touchesSource 判" },
+  "src/preview/lists.ts · screenChanged.a": { count: 1, reason: "删除可见性计划：取删除前光标所在行比较屏幕，不判显露" },
+  "src/preview/lists.ts · screenChanged.b": { count: 1, reason: "同上：删除后光标所在行" },
+  "src/preview/lists.ts · planBackwardDelete.settle": { count: 1, reason: "删除候选状态解析到光标所在行行尾，不判显露" },
   "src/preview/lists.ts · compositionend": { count: 1, reason: "组合结束后把最终 head 交给 compositionSettled 恢复列表，不判显露" },
   "src/preview/livePreview.ts · WikilinkWidget.toDOM": { count: 1, reason: "只读会话点击前记下选区，手势结束后原样还原；不判显露" },
   "src/preview/livePreview.ts · WikilinkWidget.toDOM.restoreSelection": { count: 1, reason: "同上：比较当前选区与按下前选区，决定是否还原" },

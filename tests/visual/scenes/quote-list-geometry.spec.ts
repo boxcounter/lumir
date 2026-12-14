@@ -737,7 +737,7 @@ const bandEdge = (page: Page, needle: string) =>
     return gaps[0].getBoundingClientRect().right;
   }, needle);
 
-test("列表项内引用的 > 前缩进：始终可见，光标 / 选区驻留时只显露 `>`，缩进里键入的字节与源码位置一致", async ({ page }) => {
+test("列表项内引用的 > 前缩进：始终可见，`>` 在任何光标 / 选区下都不显露（容器前缀恒渲染），缩进里键入的字节与源码位置一致", async ({ page }) => {
   await stubTauri(page, {
     entries: [{ path: "reveal.md", kind: "file", size: REVEAL_DOC.length, mtime_ms: 0 }],
     files: { "reveal.md": REVEAL_DOC },
@@ -756,16 +756,16 @@ test("列表项内引用的 > 前缩进：始终可见，光标 / 选区驻留�
   expect(await lineText(page, "nq nested"), "嵌套引用行离开时同样只藏 >").toMatch(/^ {2}nq nested/);
   const away = await bandEdge(page, "rq quote");
 
-  // 光标落在行中部：显露 `>` 与分隔空格；缩进的列边界不动。
+  // 光标落在行中部：`>` 仍不显露（change unify-quote-prefix-reveal-dec14，裁决 B）；缩进的列边界不动。
   await select(page, lineFrom(2) + 10);
-  expect(await lineText(page, "rq quote"), "驻留时显露 >").toMatch(/^ {2}> rq quote/);
+  expect(await lineText(page, "rq quote"), "驻留时 > 仍隐藏").toMatch(/^ {2}rq quote/);
   expect(Math.abs((await bandEdge(page, "rq quote")) - away), "驻留时缩进的列边界与离开时相同").toBeLessThanOrEqual(0.5);
   await select(page, lineFrom(3) + 12);
-  expect(await lineText(page, "nq nested"), "嵌套引用行驻留时显露").toMatch(/^ {2}> > nq nested/);
+  expect(await lineText(page, "nq nested"), "嵌套引用行驻留时同样隐藏").toMatch(/^ {2}nq nested/);
 
-  // 选区跨过该行（不只是空光标）：同样显露；离开后恢复。
+  // 选区跨过该行（不只是空光标）：同样不显露。
   await select(page, lineFrom(2) + 3, lineFrom(3) + 3);
-  expect(await lineText(page, "rq quote")).toMatch(/^ {2}> rq quote/);
+  expect(await lineText(page, "rq quote")).toMatch(/^ {2}rq quote/);
   await select(page, tail);
   expect(await lineText(page, "rq quote")).toMatch(/^ {2}rq quote/);
 
@@ -1104,7 +1104,7 @@ const BLOCK_REVEAL_DOC = [
   "",
 ].join("\n");
 
-test("容器里的块源码随光标显露（B5：代码行前缀、块级公式源码行）", async ({ page }) => {
+test("容器里的块源码（B5）：代码行驻留时只显露 `>` 前的项缩进（`>` 恒隐藏），列表项内代码行的项缩进与块级公式源码随光标显露", async ({ page }) => {
   await stubTauri(page, {
     entries: [{ path: "block-reveal.md", kind: "file", size: BLOCK_REVEAL_DOC.length, mtime_ms: 0 }],
     files: { "block-reveal.md": BLOCK_REVEAL_DOC },
@@ -1120,7 +1120,8 @@ test("容器里的块源码随光标显露（B5：代码行前缀、块级公式
   await select(page, tail);
   expect(await lineText(page, "rcode const"), "离开时代码行的容器前缀隐藏").toMatch(/^rcode const/);
   await select(page, lineFrom(5) + 10);
-  expect(await lineText(page, "rcode const"), "驻留时代码行显露容器前缀").toMatch(/^ {2}> rcode const/);
+  // 驻留时显露 `>` 前的项缩进（空白，合同 (j)），`>` 与分隔空格恒隐藏（change unify-quote-prefix-reveal-dec14 评审 r1 P2-2）。
+  expect(await lineText(page, "rcode const"), "驻留时显露项缩进、> 仍隐藏").toMatch(/^ {2}rcode const/);
 
   // 只在列表项里的代码行：项缩进同样离开隐藏、驻留显露，缩进里键入只插入该字符。
   expect(await lineText(page, "lcode const"), "离开时列表项内代码行的项缩进隐藏").toMatch(/^lcode const/);

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：384
+- 场景：385
 - 验收项（不同 item 编号）：319
-- 分档：core 39 / full 328 / bundle 5 / evidence 12（full 批 = 全部 384 个，含其余各档）
+- 分档：core 39 / full 329 / bundle 5 / evidence 12（full 批 = 全部 385 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -21,7 +21,7 @@
 | 1 | `01-mermaid-click` | Mermaid 图表点击进源码编辑 | full |
 | 2 | `02-math-click` | 公式渲染态与进编辑路径（⌃B 次数仍待判定） | full |
 | 3 | `03-table-ctrl-np` | Ctrl+N/P 表格行为（M118 裁决） | full |
-| 6 | `06-callout-and-width` | Callout 光标行源码显露 / cell 内 $$y$$ / 表格宽度证据 | full |
+| 6 | `06-callout-and-width`<br>`06c-callout-node-reveal-dec14` | Callout 光标行源码显露 / cell 内 $$y$$ / 表格宽度证据<br>callout 内容行按节点显露（M119 真机探针）——键盘到达 `**` 旁并键入，同行斜体保持渲染，`>` 恒不显露 | full<br>full |
 | 7 | `07-recovery-paths`<br>`07c-external-reload` | M124 三条恢复路径（冲突双动作 / 另存为 / 外部修改重载）<br>M124 恢复路径之三——外部修改且缓冲干净时自动重载 | core<br>full |
 | 8 | `08c-crash-recovery`<br>`08d-crash-discard` | 崩溃恢复——启动提示双动作与「恢复内容」<br>崩溃恢复——「丢弃备份」动作 | core<br>full |
 | 8.1 | `180-subagent-delegate-discovery` | 子代理 8.1 委派执行链（fixture 驱动，不证明模型主动选择） | core |

@@ -127,7 +127,7 @@ const CALLOUT_DOC = `> [!note] 标题
 普通段落。
 `;
 
-test("callout 光标所在行显露源码可编辑，其余行保持渲染态", async ({ page }) => {
+test("callout 光标所在行：`>` 恒不显露（容器前缀恒渲染，裁决 B），首行 [!type] 显露可编辑，其余行保持渲染态", async ({ page }) => {
   await stubTauri(page, { entries: [{ path: "c.md", kind: "file", size: CALLOUT_DOC.length, mtime_ms: 0 }], files: { "c.md": CALLOUT_DOC } });
   await page.goto("/");
   await page.locator('.ft-row[title="c.md"]').click();
@@ -137,10 +137,10 @@ test("callout 光标所在行显露源码可编辑，其余行保持渲染态", 
   // 渲染态：所有行不显示 >
   for (let i = 0; i < 3; i++) expect(await lines.nth(i).textContent()).not.toContain(">");
 
-  // 光标进入第二行：该行显露 > 源码，其余行保持渲染
+  // 光标进入第二行：`>` 仍不显露（change unify-quote-prefix-reveal-dec14），其余行保持渲染
   await lines.nth(1).click({ position: { x: 60, y: 8 } });
   expect((await cmSelection(page)).empty).toBeTruthy();
-  expect(await lines.nth(1).textContent()).toContain("> 第一行正文。");
+  expect(await lines.nth(1).textContent()).toBe("第一行正文。");
   expect(await lines.nth(0).textContent()).not.toContain(">");
   expect(await lines.nth(2).textContent()).not.toContain(">");
   await expect(page.locator(".cm-lp-callout-type")).toHaveCount(1);
@@ -151,7 +151,8 @@ test("callout 光标所在行显露源码可编辑，其余行保持渲染态", 
   // livePreview.ts touchesSelection）——必须落在行内文本上才进入编辑态。
   await lines.nth(0).click({ position: { x: 80, y: 8 } });
   await expect(page.locator(".cm-lp-callout-type")).toHaveCount(0);
-  expect(await lines.nth(0).textContent()).toContain("> [!note] 标题");
+  expect(await lines.nth(0).textContent()).toContain("[!note] 标题");
+  expect(await lines.nth(0).textContent()).not.toContain(">");
 
   // 在正文行输入：编辑生效且只动光标行源码。落点 x 不按字面值像素猜（C7 后 callout 正文
   // 13px，字宽随字号档变）——用 CM 的 coordsAtPos 取「第一行」之后的真实坐标再点。

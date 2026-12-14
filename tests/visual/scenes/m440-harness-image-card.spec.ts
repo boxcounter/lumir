@@ -254,6 +254,10 @@ test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名
   await expect(thumb).toHaveAccessibleName("Image 1");
   await expect(card.locator(".lumir-hp-qc-src")).toHaveText(`Image 1 · ${WRITTEN.width}×${WRITTEN.height}`);
   await expect(card.locator(".lumir-hp-qc-img")).toBeVisible();
+  // 已加载缩略图：固定 64×64 正方形，图片铺满裁切（fix-thumb-height-dec14）。
+  const thumbBox = await thumb.boundingBox();
+  expect(thumbBox && [Math.round(thumbBox.width), Math.round(thumbBox.height)]).toEqual([64, 64]);
+  await expect(card.locator(".lumir-hp-qc-img")).toHaveCSS("object-fit", "cover");
   // 交错顺序：图片卡片在问题段落之间。
   const body = page.locator(".lumir-hp-msg-user .lumir-hp-body");
   await expect(body.locator(".lumir-hp-qtext").first()).toHaveText("先看这张图");
@@ -400,7 +404,9 @@ test("加载失败态：读回失败 → 可见占位（.is-broken，无零高�
   await expect(thumb).toBeVisible();
   // 元信息行是编号 + 宽高（8×8 来自写盘桩回值；文件名不上屏）。
   await expect(card.locator(".lumir-hp-qc-src")).toHaveText("Image 1 · 8×8");
-
+  // 失败占位与已加载缩略图同尺寸（固定 64×64，fix-thumb-height-dec14）：不塌成细线，加载完成不跳。
+  const box = await thumb.boundingBox();
+  expect(box && [Math.round(box.width), Math.round(box.height)]).toEqual([64, 64]);
 });
 
 test("投递投影：图片按 caret 锚点落在前后两段文字之间", async ({ page }) => {

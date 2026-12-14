@@ -7,7 +7,7 @@ import type { ViewUpdate } from "@codemirror/view";
  *  所以取方法的返回类型而不是手写泛型参数——类型随 CM 版本走，不会漂。 */
 export type ScrollSnapshot = ReturnType<EditorView["scrollSnapshot"]>;
 import { history, isolateHistory, undoDepth } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { deleteMarkupBackward, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { DEFAULT_AUTO_INDENT, enterGridTableCell, enterWithAutoIndent } from "./enter-indent";
 // M447：词 / 字素簇扫描与 kill 槽的**共用**实现（两侧只有一份）住在叶子模块 src/quote-card.ts
 // ——composer 侧的模块图必须能进零 DOM 单测，而本模块的 import 图里有参数属性，两侧不能直接互
@@ -89,7 +89,7 @@ import type { CellClamp } from "./cell-geometry";
 import { listIndentChange } from "./list-indent";
 import type { ListIndentDirection } from "./list-indent";
 import { logicalLineHead } from "./logical-line";
-import { listContentStartAt, listHiddenRangeAt } from "./preview/lists";
+import { listContentStartAt, listHiddenRangeAt, planBackwardDelete } from "./preview/lists";
 import { createInvokeAttachmentProvider, codeLanguageOfPath, collectImageRefs, fileClassOfPath, isEditablePath } from "./preview/attachments";
 import type { AttachmentProvider, ImageQuoteHandler, ImageRef } from "./preview/attachments";
 import { bindingHighlight } from "./code-identifiers";
@@ -797,7 +797,31 @@ function deleteCharBackward(view: EditorView): void {
   }
   const limits = editLimits(state, main.head);
   const end = Math.min(main.head, limits.to);
-  deleteRange(view, prevCluster(state, end, limits.from), end, "delete.char.backward");
+  // 隐藏的行首前缀对删除与对光标一样是一个单位；屏幕不变时删掉 ← 会跨过的范围（change unify-quote-prefix-reveal-dec14
+  // 评审 r1 P2-1，判定在 lists.ts planBackwardDelete）。
+  const plan = planBackwardDelete(state, end, prevCluster(state, end, limits.from), null);
+  const from = plan === "upstream" ? end : Math.max(plan.from, limits.from);
+  deleteRange(view, from, end, "delete.char.backward");
+}
+
+/** ⌃H（`editor.delete-char-backward`）与物理 Backspace 同一条删除链（评审 r1 P2-1）：先上游 `deleteMarkupBackward`
+ *  （markdown keymap 给物理 Backspace 的那一条，删最内一层列表 / 引用标记），未命中再按字素删除。 */
+function deleteBackwardChain(view: EditorView): void {
+  if (!markupBackspace(view)) deleteCharBackward(view);
+}
+
+/** 删除链的上游段：deleteMarkupBackward 会动手时按 planBackwardDelete 取「有可见变化」的结果并派发，返回 true；
+ *  上游不处理返回 false（调用方走字素删除）。物理 Backspace 的 md keymap 与 ⌃H 共用这一处。 */
+function markupBackspace(view: EditorView): boolean {
+  const state = view.state;
+  if (state.readOnly || view.composing || state.selection.ranges.length !== 1 || !state.selection.main.empty) return false;
+  let tr: Transaction | null = null;
+  if (!deleteMarkupBackward({ state, dispatch: (t) => { tr = t; } }) || tr === null) return false;
+  const head = state.selection.main.head;
+  const plan = planBackwardDelete(state, head, Math.max(0, head - 1), (tr as Transaction).state);
+  if (plan === "upstream") view.dispatch(tr);
+  else deleteRange(view, plan.from, plan.to, "delete.char.backward");
+  return true;
 }
 
 /** 无修饰物理 Backspace 的字素步长（M860）：md 与 code 两个编辑面同一份判定。
@@ -2632,8 +2656,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
     structuralReadOnly: boolean,
   ): Extension[] {
     // 编辑器内核键位：Enter 走自动缩进 / markup 续行。命令体在 `src/enter-indent.ts`（单独模块的
-    // 理由见那里），这里只装配。Backspace 不在这里接管（裸 marker 行的内容起点 Backspace 已由 change
-    // retire-bare-marker-editing-state 撤销）：上游 markdown 键位的 deleteMarkupBackward 与字素删除照旧。
+    // 理由见那里），这里只装配。Backspace 只把上游 deleteMarkupBackward 包进可见性计划（见下），不另写分派。
     const markupKeymap = Prec.highest(
       keymap.of([
         {
@@ -2644,6 +2667,12 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
             if (mode === "md" && acceptLinkSuggestion(view, event)) return true;
             return enterWithAutoIndent(view, mode, autoIndent);
           },
+        },
+        {
+          // 物理 Backspace 的上游段（deleteMarkupBackward）经同一份可见性计划（change unify-quote-prefix-reveal-dec14 评审 r1
+          // P2-1）；上游不处理时返回 false，照旧落到 beforeinput 的字素删除（absorbGraphemeBackspace → deleteCharBackward）。
+          key: "Backspace",
+          run: (view) => mode === "md" && markupBackspace(view),
         },
         {
           // Shift-Enter 只在 md grid 表格内委托同一处理；其余上下文返回 false，维持
@@ -3472,7 +3501,7 @@ export function createEditor(parent: HTMLElement, initialMode: EditorMode = "md"
       deleteCharForward(view);
     },
     "editor.delete-char-backward": () => {
-      deleteCharBackward(view);
+      deleteBackwardChain(view);
     },
     "editor.transpose-chars": () => {
       transposeChars(view);
