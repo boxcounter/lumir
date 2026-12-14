@@ -31,7 +31,6 @@
 - `#check` **会话留存路径两处真源**（M433）→ 下一动作：对照 `src-tauri/src/harness/session.rs` doc 与 `src/ipc.ts` 注释，收一份（两处现都写 `sessions/<vault 稳定 id>/<id>.jsonl`）。
 - `#check` **gutter 1px 右缘**（M281）→ 下一动作：先确认原缺陷指 md 还是 code；`src/preview/theme.ts` 的 `border:none` 是 md 侧有意口径。
 - `#check` **preview-tab 遗留**（M254）→ 下一动作：`rg "预览标签|preview tab"` 逐条确认注释 / 字段说明无旧语义。
-- `#check` **math / mermaid 显露判定**（M259）→ 下一动作：确认是否已接 `pointerPressFrame`（`src/preview/reveal-gate.ts`）。
 - `#check` **M291 in-flow 底色盖住选区带 / 场景 68 标定待判**（M514）→ 下一动作：确认真机是否仍开；finding `20260928-worker-selection-contrast-m291-bug-in-flow-code-callout-frontmatter`。
 - `#check` **历史聚合逐项对账**（M240 表格全屏 / M101–M186 编辑器·键位·shell·系统 / M144 套件表达力与文档指针 / M164 多 vault）→ 下一动作：一个对账 mission，逐子项给三分类（现覆盖 / 失效 / 转独立条目），未分类项不得删；子项明细见 git 历史。
 - `#hygiene` **验收套件 README 的双反斜杠示例** → 下一动作：`scripts/acceptance/README.md` 的 `(?![\\s\\S])` 示例改单反斜杠（代码跨度内无需二次转义），并核对该段其它正则示例的转义层数。

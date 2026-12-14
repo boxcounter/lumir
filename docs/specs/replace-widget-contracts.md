@@ -44,8 +44,14 @@ IME 策略、测试指针。
   `EditorState`，不识别 widget 类型、不读 DOM / AX 形状。`src/preview/**` MUST NOT 出现
   `beforeinput` 监听——给新 widget 补一份局部闸门是禁止形态。
 - 显露策略 MUST 指向既有的显露谓词（`touchesSource` / `rangeRevealsSource` /
-  `touchesSelection` / `lineTouchesSelection` / 构造自己的选区重叠判定），或明确声明
-  「恒渲染、不显露」。注册表 MUST NOT 提供 `shouldReveal()` 之类的第二套判定。
+  `revealSelection` / `lineTouchesSelection`），或明确声明「恒渲染、不显露」。注册表 MUST NOT
+  提供 `shouldReveal()` 之类的第二套判定。
+- **按压快照栏 `pressSnapshot`**（change fix-reveal-press-snapshot-dec14）：选区驱动的显露 MUST 标
+  `reveal-gate`，且显露锚点 MUST 全部是 `src/preview/reveal-gate.ts` 的入口（`revealSelection` /
+  `touchesSource` / `rangeRevealsSource`）或转调入口 `lists.ts` `lineTouchesSelection`——构造
+  自己的选区重叠判定（直读 `state.selection`）不再被接受；恒渲染的 MUST 标 `not-applicable`。
+  `src/preview/**` 里不经闸门的活选区读取另由 `tests/unit/reveal-press-snapshot-guard.test.ts`
+  逐处登记（不决定显露 + 理由），二者共同兑现 living spec M259 段「适用面是全部选区驱动的显露」。
 - 指针入口 MUST 是既有的 `enterReplacedSource` / 链接跟随 / 图片动作，或明确声明不消费。
 - IME 策略 MUST 是共享组合生命周期（`scheduleCompositionSettle` + `compositionSettled`）或
   编辑器的原生组合路径；MUST NOT 出现 widget 自有的组合生命周期。
@@ -109,9 +115,9 @@ IME 策略、测试指针。
 | `wikilink-notice-provider` | `livePreview.ts` · `buildWikilink` · `AttachmentNoticeWidget` · 4 | inline | 恒渲染：附件 provider 未接线提示不显露源码 | 不消费；只读同左 | `theme.ts` `.cm-lp-embed-unsupported` | 原生 | `tests/visual/scenes/wikilink.spec.ts`、`scripts/acceptance/scenarios/865-wikilink-caret-reveal-nov24.md` |
 | `wikilink-image` | `livePreview.ts` · `buildWikilink` · `ImageWidget` · 1 | inline | 节点严格重叠即并显：撤下替换、`![[...]]` 原文可见，同一 widget 挂到引用末尾 | 单击 / ⌘⏎ 放大（双击进源码区间）+ 引用钮；只读同左 | `attachments.ts` `knownGeometry` / `imageReserve` | 原生 | `tests/visual/scenes/wikilink.spec.ts`、`scripts/acceptance/scenarios/865-wikilink-caret-reveal-nov24.md` |
 | `wikilink-link` | `livePreview.ts` · `buildWikilink` · `WikilinkWidget` · 1 | inline | 节点严格重叠：普通 wikilink 被触及即显示源码 | 点击入源；只读点击恢复原选区与焦点 | `theme.ts` `.cm-lp-wikilink` | 原生 | `tests/visual/scenes/wikilink-caret-reveal.spec.ts`、`scripts/acceptance/scenarios/865-wikilink-caret-reveal-nov24.md` |
-| `inline-math` | `math.ts` · `collectInlineMath` · `InlineMathWidget` · 1 | inline | 区严格重叠：选区与公式范围重叠即显示 `$...$` | 点击入源；只读同左 | `math.ts` `InlineMathWidget`（行内固有几何，无额外 CSS） | 原生 | `tests/visual/scenes/math.spec.ts`、`tests/visual/scenes/m111-math-interaction.spec.ts` |
-| `block-math` | `math.ts` · `mathBlockSet` · `BlockMathWidget` · 1 | block | 区严格重叠：选区与块范围重叠即显示 `$$...$$` | 点击入源；只读同左 | `style.css` `.cm-lp-math-block` | 原生 | `tests/visual/scenes/math.spec.ts`、`scripts/acceptance/scenarios/02-math-click.md` |
-| `mermaid-block` | `mermaid.ts` · `mermaidBlockSet` · `MermaidBlockWidget` · 1 | block | 区严格重叠：选区与块范围重叠即显示围栏源码 | 点击入源；只读同左 | `style.css` `.cm-lp-mermaid` | 原生 | `tests/visual/scenes/mermaid.spec.ts`、`tests/visual/scenes/m112-mermaid-click.spec.ts`、`scripts/acceptance/scenarios/01-mermaid-click.md` |
+| `inline-math` | `math.ts` · `collectInlineMath` · `InlineMathWidget` · 1 | inline | 区严格重叠（reveal-gate，按压期取快照）：选区与公式范围重叠即显示 `$...$` | 点击入源；只读同左 | `math.ts` `InlineMathWidget`（行内固有几何，无额外 CSS） | 原生 | `tests/visual/scenes/math.spec.ts`、`tests/visual/scenes/m111-math-interaction.spec.ts` |
+| `block-math` | `math.ts` · `mathBlockSet` · `BlockMathWidget` · 1 | block | 区严格重叠（reveal-gate，按压期取快照）：选区与块范围重叠即显示 `$$...$$` | 点击入源；只读同左 | `style.css` `.cm-lp-math-block` | 原生 | `tests/visual/scenes/math.spec.ts`、`scripts/acceptance/scenarios/02-math-click.md` |
+| `mermaid-block` | `mermaid.ts` · `mermaidBlockSet` · `MermaidBlockWidget` · 1 | block | 区严格重叠（reveal-gate，按压期取快照）：选区与块范围重叠即显示围栏源码 | 点击入源；只读同左 | `style.css` `.cm-lp-mermaid` | 原生 | `tests/visual/scenes/mermaid.spec.ts`、`tests/visual/scenes/m112-mermaid-click.spec.ts`、`scripts/acceptance/scenarios/01-mermaid-click.md` |
 
 ## 块级 replace 消费者的边界
 
