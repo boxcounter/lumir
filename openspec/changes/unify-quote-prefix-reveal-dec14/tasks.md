@@ -2,23 +2,23 @@
 
 ## 0. 裁决
 
-- [ ] 0.1 Alex 裁决 ⚠ 裁决点 1（A / B / C）与 ⚠ 裁决点 2（2a / 2b），按所选选项改写 spec 增量
+- [x] 0.1 Alex 裁决 ⚠ 裁决点 1 = B、⚠ 裁决点 2 = 2a（2026-12-14「采纳。」），spec 增量按所选选项改写
 
 ## 1. 合同
 
-- [ ] 1.1 按裁决改写本 change 的 spec 增量；选 A / B 时把「引用与 callout 容器链里的行首空白可见与列带几何」的显露口径句按 MODIFIED 整块改写
-- [ ] 1.2 同步 `docs/specs/replace-widget-contracts.md`（quote-mark / quote-indent / list-quote-prefix）与 `docs/specs/editor-caret.md` 原子步条款
-- [ ] 1.3 选 B 时补「内容起点 Backspace」的行为条款与场景（新行为点）
+- [x] 1.1 spec 增量：ADDED「引用前缀 `>` 与 callout 内容行的显露口径」；MODIFIED「引用与 callout 容器链里的行首空白可见与列带几何」（显露口径句）、「强调系祖先内的行内构造渲染不变量」「图片引用的原文与图片并显」（去掉 callout 行级口径）；「live preview 装饰层」换场景名走 RENAMED → REMOVED → ADDED
+- [x] 1.2 同步 `docs/specs/replace-widget-contracts.md`（quote-mark / quote-indent / code-line-container-prefix / emphasis-marks）与 `docs/specs/editor-caret.md` C6 原子步条款；replace-widget 登记表单测同步
+- [x] 1.3 内容起点 Backspace：交给上游 `deleteMarkupBackward`，写成场景，不自造分派
 
 ## 2. 实现
 
-- [ ] 2.1 裁决点 2a：实现前跑 WKWebView 真机探针，确认 M119 原缺陷不复发
-- [ ] 2.2 按裁决改 `livePreview.ts` / `lists.ts` / `inline-render-state.ts`
-- [ ] 2.3 属性测试：显露口径不变量在「容器种类 × 嵌套层数 × 光标位置」分布上恒成立；新增 / 更新验收场景
+- [ ] 2.1 裁决点 2a：M119 真机探针（场景已备，待编排方申请真机时段后由编排方安排起跑）
+- [x] 2.2 `livePreview.ts`（QuoteMark / 容器块行前缀恒隐藏）、`containers.ts`（`containerPrefixHiddenRanges`）、`lists.ts`（`lineHiddenPrefixRanges` 原子步）、`inline-render-state.ts`（删 callout 行级显露）
+- [x] 2.3 属性测试 `tests/unit/quote-prefix-reveal-dec14.test.ts` + 视觉 spec `tests/visual/scenes/quote-prefix-reveal-dec14.spec.ts`；旧口径用例改判（m119-callout-source、m110-interaction、quote-list-geometry、emphasis-nested-inline-dec12、hidden-tail-caret）
 
 ## 3. 验证
 
-- [ ] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 3.2 受影响视觉 spec 本地跑；基线 `--update` 前截图交 Alex 过目
-- [ ] 3.3 新增 / 修改的断言逐条做反向必红实测，两次读数记进证据
+- [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [ ] 3.2 受影响视觉 spec 本地跑；有基线差异时截图交 Alex 过目（截至目前受影响 spec 无像素差异）；整档 visual 在最终 tip 跑一次
+- [x] 3.3 新增 / 修改的断言反向必红（scripts/visual/mutation-check.sh 三次变异全红、恢复后哈希回到变异前）
 - [ ] 3.4 节点 2 记录按 `proposal.md` 的五态表填写
