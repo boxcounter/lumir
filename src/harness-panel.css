@@ -2521,12 +2521,11 @@
 .lumir-hp-qc-thumb {
   flex: none;
   position: relative;
-  width: 96px;
-  /* 两行正文高（design §8「一行到三行正文的高度档」）。--lh-ui 是无单位倍数，必须乘一个长度：
-     原写法 calc(var(--lh-ui) * 2) 算出无单位数，整条声明在计算值阶段失效、退回 auto，
-     失败 / 加载中占位因此塌成细线，已加载图则按原图比例撑高。 */
-  height: calc(var(--lh-ui) * var(--fs-ui) * 2);
-  max-height: calc(var(--lh-ui) * var(--fs-ui) * 3);
+  /* 固定 64×64 正方形（Alex 2026-12-14 采纳「仿照 DSH，固定正方形、铺满裁切」）：加载中 / 失败 /
+     已加载同一尺寸，加载完成不跳；竖图不再撑高卡片。原写法 calc(var(--lh-ui) * 2) 是无单位数，
+     整条声明失效退回 auto，占位因此塌成细线。完整图看放大查看。 */
+  width: 64px;
+  height: 64px;
   border-radius: var(--r4);
   border: 1px dashed transparent;
   overflow: hidden;
@@ -2580,7 +2579,7 @@
 .lumir-hp-qc-img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
 }
 /* 图片卡片的元信息行与缩略图纵向居中对齐（卡片主区只有两行：缩略图 + 元信息）。 */
