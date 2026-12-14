@@ -371,7 +371,8 @@ export function lineHiddenPrefixRanges(state: EditorState, line: Line): { from: 
   return merged;
 }
 
-/** 一行「屏幕上看得见的样子」：去掉恒隐藏前缀后的可见文本、引用层数、是否带列表 marker（删除可见性判据用）。 */
+/** 一行「屏幕上看得见的样子」：去掉恒隐藏前缀后的可见文本、引用层数、列表嵌套层数、是否带列表 marker（删除可见性判据用；
+ *  列表凸出一级改变的是嵌套层数与横向位置，可见文本可能不变）。 */
 export function lineScreenKey(state: EditorState, line: Line): string {
   const tree = syntaxTree(state);
   const hidden = lineHiddenPrefixRanges(state, line);
@@ -379,7 +380,9 @@ export function lineScreenKey(state: EditorState, line: Line): string {
   for (let p = line.from; p < line.to; p++) if (!hidden.some((r) => r.from <= p && p < r.to)) visible += state.doc.sliceString(p, p + 1);
   let marker = false;
   tree.iterate({ from: line.from, to: line.to, enter: (ref) => { if (ref.name === "ListMark" && ref.from >= line.from && ref.to <= line.to) marker = true; } });
-  return JSON.stringify([visible, containerChainAt(tree, line).quotes.length, marker]);
+  let listDepth = 0;
+  for (let node: Node | null = tree.resolveInner(line.to, -1); node; node = node.parent) if (node.name === "ListItem") listDepth++;
+  return JSON.stringify([visible, containerChainAt(tree, line).quotes.length, listDepth, marker]);
 }
 
 /** 一次删除后屏幕是否变化：行数变了（并行）即变；否则比较光标所在行的 lineScreenKey。 */

@@ -193,6 +193,14 @@ test("不变量 3：内容起点删除后屏幕必有可见变化（源码变化
 test("场景：引用续行行首 Backspace 与上一行并行（`> abc\\n> def` → `> abcdef`）；`- > q` 内容起点整段删除隐藏前缀", () => {
   const a = state("> abc\n> def", 8);
   assert.equal(backspaceAt(a, 8).doc.toString(), "> abcdef");
+  // 嵌套列表内容起点：上游凸出一级（屏幕上嵌套层数变化），不得被当成「屏幕不变」去并行（视觉 spec markdown-editing-stability 的回归）。
+  for (const doc of ["- a\n  - b", "1. a\n   1. b", "> - a\n>   - b"]) {
+    const at = doc.lastIndexOf("b");
+    const out = backspaceAt(state(doc, at), at).doc.toString();
+    assert.equal(out.split("\n").length, 2, `${JSON.stringify(doc)} 不得并行：${JSON.stringify(out)}`);
+  }
+  // 视觉 spec markdown-editing-stability 的现场：光标在嵌套 marker 之前（缩进之后），上游凸出一级。
+  assert.equal(backspaceAt(state("- a\n  - b\n", 6), 6).doc.toString(), "- a\n- b\n");
   const b = state("- > q", 4);
   assert.notEqual(screenOf(backspaceAt(b, 4), 1), screenOf(b, 1));
 });
