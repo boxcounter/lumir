@@ -660,7 +660,7 @@ export function listIndentChange(state: EditorState, dir: ListIndentDirection): 
   edits.sort((a, b) => a.from - b.from || a.to - b.to);
 
   const structural = moves.filter((move) => move.kind !== "follow");
-  if (structural.length === 0) return { changes: ChangeSet.of(edits, state.doc.length) };
+  if (structural.length === 0) return { changes: preserveColumns(state, ChangeSet.of(edits, state.doc.length)) };
 
   // 行首空白先落到中间文档；重排只解析受影响项所在的顶层块，不解析整篇。
   const whitespace = ChangeSet.of(edits, state.doc.length);
@@ -669,5 +669,79 @@ export function listIndentChange(state: EditorState, dir: ListIndentDirection): 
   const renumber = renumberAfterMove(state, tree, midDoc, structural, edits, movedLines);
   // 后代缩进平移已在 renumber 里合并到该行已有的行首空白编辑上；装配时按行覆盖。
   const changes = assembleChanges(state, edits, renumber.indentByLine, renumber.numbers);
-  return { changes };
+  return { changes: preserveColumns(state, changes) };
+}
+
+// ---------------------------------------------------------------------------
+// 列保持（change tab-shift-preserves-columns-dec14，Alex 2026-12-14 裁决 A）
+// ---------------------------------------------------------------------------
+//
+// TAB / SHIFT+TAB 的定义：把这一行（及跟随移动的续行）的内容整体移动 N 列；移动后，行首到正文之间每个字符的
+// 屏幕位置恰好是原位置 ± N。上面的步长逻辑只写行首空白（与 marker 数字段），写入点之前的字符列不变、写入点处
+// 的列位移恰为 N；写入点之后、正文之前的空白段（marker 后、任务框后）若含 tab，展开宽度会随起始列改变。
+// 本函数按定义把这类空白段重写为与移动前等宽的空格。只有空格的段宽度不随列变，逐字节不动（常规写法零差异）。
+
+/** 行首结构前缀之后、正文之前的结束偏移：依次跳过 marker（`-` / `*` / `+` / `1.` / `1)`）、任务框与其后空白。 */
+function lineBodyStart(text: string): number {
+  let pos = quotePrefixEnd(text);
+  for (;;) {
+    // single-predicate-allow: 列保持只用于界定待重写空白段的右端；重写为等宽空格对任何写法都不改变显示列
+    const hit = /^(?:[-+*]|\d{1,9}[.)]|\[[ xX]\])(?=[ \t]|$)/.exec(text.slice(pos));
+    if (!hit) return pos;
+    pos += hit[0].length;
+    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos += 1;
+  }
+}
+
+/** 按「行首到正文之间每个字符的列位移恰为 N」补写 marker 后含 tab 的空白段；返回合成后的 ChangeSet。 */
+function preserveColumns(state: EditorState, changes: ChangeSet): ChangeSet {
+  const specs: { from: number; to: number; insert: string }[] = [];
+  const byLine = new Map<number, { from: number; to: number; insert: string }[]>();
+  changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const spec = { from: fromA, to: toA, insert: inserted.toString() };
+    specs.push(spec);
+    const lineNo = state.doc.lineAt(fromA).number;
+    const list = byLine.get(lineNo) ?? [];
+    list.push(spec);
+    byLine.set(lineNo, list);
+  });
+  const extra: { from: number; to: number; insert: string }[] = [];
+  for (const [lineNo, edits] of byLine) {
+    const line = state.doc.line(lineNo);
+    const text = line.text;
+    const tailFrom = Math.max(...edits.map((edit) => edit.to)) - line.from;
+    const bodyStart = lineBodyStart(text);
+    if (bodyStart <= tailFrom) continue;
+    // 写入点之后的旧文本在新行里原样保留；新行里它的起始列 = 新行头部的列宽。
+    let head = "";
+    let cursor = 0;
+    for (const edit of [...edits].sort((a, b) => a.from - b.from)) {
+      head += text.slice(cursor, edit.from - line.from) + edit.insert;
+      cursor = edit.to - line.from;
+    }
+    head += text.slice(cursor, tailFrom);
+    let oldCol = columnAt(text, tailFrom);
+    let newCol = columnSpan(head, 0);
+    let pos = tailFrom;
+    while (pos < bodyStart) {
+      if (text[pos] !== " " && text[pos] !== "\t") {
+        pos += 1;
+        oldCol += 1;
+        newCol += 1;
+        continue;
+      }
+      let end = pos;
+      while (end < bodyStart && (text[end] === " " || text[end] === "\t")) end += 1;
+      const run = text.slice(pos, end);
+      const oldWidth = columnSpan(run, oldCol);
+      const newWidth = columnSpan(run, newCol);
+      if (oldWidth !== newWidth) extra.push({ from: line.from + pos, to: line.from + end, insert: " ".repeat(oldWidth) });
+      oldCol += oldWidth;
+      newCol += oldWidth;
+      pos = end;
+    }
+  }
+  if (extra.length === 0) return changes;
+  const all = [...specs, ...extra].sort((a, b) => a.from - b.from || a.to - b.to);
+  return ChangeSet.of(all, state.doc.length);
 }

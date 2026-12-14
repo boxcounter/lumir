@@ -77,8 +77,6 @@ function width(s: EditorState, lineNo: number): number {
 test("同级项同选 TAB：a、b 都成 p 的子项且互为同级，续行随项；SHIFT+TAB 回到原结构（全组合）", () => {
   const failures: string[] = [];
   let cases = 0;
-  let pendingMarkFail = 0; // 待裁决样本里最弱断言（marker 列相同）的违反数，反向必红读数用
-  let pending = 0; // 缺陷 (1)（行首插空格改变 marker 后 tab 的展开宽度）待裁决，见本文件末尾说明
   for (const quote of QUOTES) for (const [mp, ma, mb] of MARKERS) for (const gapA of GAPS) for (const gapB of B_GAPS) for (const lead of LEADS) for (const contA of CONTS) for (const contB of CONTS) {
     const lines = [quote + lead + mp + " p", quote + lead + ma + gapA + "a"];
     if (contA !== null) lines.push(quote + lead + contA + "ac");
@@ -97,22 +95,13 @@ test("同级项同选 TAB：a、b 都成 p 的子项且互为同级，续行随�
     const edit = listIndentChange(s0, "indent");
     if (!edit) { failures.push(label + " TAB 无操作"); continue; }
     const s1 = completeTree(s0.update({ changes: edit.changes }).state);
-    // 缺陷 (1)：a / b 自身「marker 列到内容列」宽度变了。父子 / 同级关系一律严格断言；只有宽度变化引起的续行
-    // 脱离与 SHIFT+TAB 还原失败记 pending、不判失败——裁决前不修（见本文件末尾说明）。
-    const widthMoved = width(s1, 2) !== width(s0, 2) || width(s1, bLine) !== width(s0, bLine);
-    // 缺陷 (1) 的可见症状：a / b 首行正文在 TAB 后落进缩进代码块。此时同级关系也无从谈起，记 pending。
-    const sAfter = completeTree(s0.update({ changes: edit.changes }).state);
-    const bodyIsCode = (n: number): boolean => itemOnLine(sAfter, n)?.getChild("ListMark")?.nextSibling?.name === "CodeBlock";
-    const codeBroken = widthMoved && (bodyIsCode(2) || bodyIsCode(bLine));
-    // 待裁决样本也保留最弱断言：a、b 移动后的 marker 列相同（同级联动本身与缺陷 (1) 无关，去掉联动应判红）。
-    if (markCol(s1, 2) !== markCol(s1, bLine)) failures.push(label + " TAB 后 a、b 的 marker 列不同 → " + JSON.stringify(s1.doc.toString()));
-    if (codeBroken) { if (markCol(s1, 2) !== markCol(s1, bLine)) pendingMarkFail++; pending++; continue; }
-    const before = failures.length;
     cases++;
     const p1 = itemOnLine(s1, 1), a1 = itemOnLine(s1, 2), b1 = itemOnLine(s1, bLine);
     const out = JSON.stringify(s1.doc.toString());
     if (!p1 || !a1 || !b1 || parentItem(a1)?.from !== p1.from) { failures.push(label + " TAB 后 a 不是 p 的子项 → " + out); continue; }
     if (parentItem(b1)?.from !== p1.from || b1.parent?.from !== a1.parent?.from) { failures.push(label + " TAB 后 b 不是 a 的同级 → " + out); continue; }
+    // 列保持（change tab-shift-preserves-columns-dec14）：a、b 的「marker 列到内容列」宽度不变。
+    if (width(s1, 2) !== width(s0, 2) || width(s1, bLine) !== width(s0, bLine)) failures.push(label + " TAB 后 a 或 b 的 marker 到内容列宽度变了 → " + out);
     const sig1 = structure(s1);
     if (contA !== null && sig1[2] !== sig1[1]) failures.push(label + " TAB 后 a 的续行脱离 a → " + out);
     if (contB !== null && sig1[bLine] !== sig1[bLine - 1]) failures.push(label + " TAB 后 b 的续行脱离 b → " + out);
@@ -120,10 +109,9 @@ test("同级项同选 TAB：a、b 都成 p 的子项且互为同级，续行随�
     const s2 = back ? completeTree(s1.update({ changes: back.changes }).state) : s1;
     if (structure(s2).join("|") !== sig0.join("|")) failures.push(label + " SHIFT+TAB 未回到原结构 → " + JSON.stringify(s2.doc.toString()));
     else if (markCol(s2, 2) !== markCol(s0, 2) || markCol(s2, bLine) !== markCol(s0, bLine)) failures.push(label + " SHIFT+TAB 后 marker 列未还原 → " + JSON.stringify(s2.doc.toString()));
-    if (widthMoved && failures.length > before) { failures.length = before; pending++; cases--; }
   }
-  if (process.env.LUMIR_PROBE_COUNTS) console.log("COUNTS", cases, pending, pendingMarkFail, failures.length, failures.slice(0, 3));
-  assert.ok(cases >= 3000, "定义域内用例数 " + cases + "（待裁决 " + pending + "）");
+  if (process.env.LUMIR_PROBE_COUNTS) console.log("COUNTS", cases, failures.length, failures.slice(0, 3));
+  assert.ok(cases >= 3000, "定义域内用例数 " + cases);
   assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
 });
 
@@ -132,15 +120,14 @@ test("缺陷报告两例（修订前后对照）", () => {
     const s = ranged(doc, 1, doc.split("\n").length);
     return s.update({ changes: listIndentChange(s, "indent")!.changes }).state.doc.toString();
   };
-  // 修订前：b 落到 a 移动前的内容列 4，成了 a 的子项（缩了两级）。
-  assert.equal(tab("- p\n-\ta\n\tac\n-\tb\n\tbc"), "- p\n  -\ta\n\t  ac\n  -\tb\n\t  bc");
-  const back = ranged("- p\n  -\ta\n\t  ac\n  -\tb\n\t  bc", 2, 5);
-  assert.equal(back.update({ changes: listIndentChange(back, "outdent")!.changes }).state.doc.toString(), "- p\n-\ta\n\tac\n-\tb\n\tbc");
+  // 修订前：b 落到 a 移动前的内容列 4，成了 a 的子项（缩了两级）。marker 后的 tab 移动后会变窄
+  //（change tab-shift-preserves-columns-dec14）：按列保持重写为等宽空格（3 列），内容列随 marker 平移 2 列。
+  assert.equal(tab("- p\n-\ta\n\tac\n-\tb\n\tbc"), "- p\n  -   a\n\t  ac\n  -   b\n\t  bc");
+  const back = ranged("- p\n  -   a\n\t  ac\n  -   b\n\t  bc", 2, 5);
+  // 结构与列还原；文件不要求逐字节还原（tab 已换成等宽空格）。
+  assert.equal(back.update({ changes: listIndentChange(back, "outdent")!.changes }).state.doc.toString(), "- p\n-   a\n\tac\n-   b\n\tbc");
   // 修订前：`-   a` 的内容列是 4，b 写到第 4 列——层级不变（仍与 a 同级），只是 marker 与 a 不对齐。
   assert.equal(tab("- p\n-   a\n- b"), "- p\n  -   a\n  - b");
   // 上一同级项没动（首项）时照旧按它的内容列嵌套。
   assert.equal(tab("- a\n- b"), "- a\n  - b");
 });
-
-// 说明：`pending` 计数的是缺陷 (1)——行首插空格后 marker 后 tab 的展开宽度变了、项自身内容列跟着动。
-// 修它要改写 marker 后的 tab（合同当前只许写行首空白）：属定义域外，等 Alex 裁决点 1（proposal「待裁决的后续」），裁决前不进本不变量的定义域。
