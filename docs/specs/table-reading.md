@@ -74,7 +74,7 @@ M119 起列宽与表框宽度收敛为统一合同（替代 M98–M110 的逐点
 
 - 鼠标拖选、键盘扩选、局部 cell、整表、跨表与正文、全选复制均输出选择范围对应的原始 Markdown；
 - 复制必须保留首尾 pipe、alignment colon、escaped pipe、空槽、容器前缀和源码换行，不输出 HTML、TSV 或视觉重排文本；
-- 点击、选择、横滚、`Cmd+X`、`Cmd+V`、Delete 和任务标记交互不得在 M1 阅读态修改内存文档或磁盘文件；
+- 点击、选择、横滚和任务标记交互不得在阅读态修改内存文档或磁盘文件；`Cmd+X`、`Cmd+V`、Delete 与键入在 grid 表格 cell 内是编辑动作，不属阅读态：它们按 [ADR 0009](../adr/0009-selection-shape-principle.md) 的选区形状只改被选区覆盖的源码（合同在 `openspec/specs/editor-live-preview` 的「表格 cell 内的原生键入与单字符删除」与「cell 矩形选区上的编辑」）；
 - 验收必须比对 `EditorState.doc` 前后内容与自有匿名 fixture 的磁盘 hash。自有 probe 文件不变只能证明 probe，不等于生产 vault 路径已通过；
 - M2 编辑继续编辑原始 Markdown 源码，并复用源码 range、selection 和保存/冲突保护合同。专用可视 cell 编辑、增删行列、拖拽列宽、公式、合并单元格和 spreadsheet 行为不在本 change。
 

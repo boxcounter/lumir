@@ -11,8 +11,8 @@
 // 也不做任何文本级降级**（正则 / 缩进 / 关键字扫描一律禁止）。
 //
 // 惰性（proposal 裁决点 7）：解析只在 structureEntries 被显式调用时发生。打开文件与光标路径走
-// peekStructureEntries——只读缓存，**不解析**。code 模式只读（M130 方向 A），因此「语言 + 文档原文」
-// 可以当缓存键：文档在打开期间不会变，换文件 / 外部重载 / 切标签都会带来新的键（design §1.6）。
+// peekStructureEntries——只读缓存，**不解析**。缓存身份是「语言 + 文档原文」：code 模式现已可编辑（editable-non-md-files），
+// 文档内容一变键就变，键入 / 撤销重做 / 换文件 / 外部重载 / 切标签都会带来新的键（design §1.6）。
 
 import { parser as javascriptParser } from "@lezer/javascript";
 import { parser as pythonParser } from "@lezer/python";
@@ -349,7 +349,7 @@ const EMPTY: readonly StructureEntry[] = [];
 /** 缓存条数上限（与 preview/code.ts 的着色缓存同量级）：超出即整体清空，不做 LRU。 */
 const CACHE_LIMIT = 32;
 
-/** 「语言 + 文档原文」→ 条目表。code 模式只读，故内容即身份（design §1.6）。 */
+/** 「语言 + 文档原文」→ 条目表。内容即身份，编辑后内容变则键变（design §1.6）。 */
 const cache = new Map<string, readonly StructureEntry[]>();
 let parseCount = 0;
 let keyBuildCount = 0;
@@ -377,7 +377,7 @@ let lastLookup: { language: CodeLanguage; text: string; entries: readonly Struct
  * 同一份文档就要被两套词法读两遍（用户「先 ⌘⇧O 再双击」或反过来的顺序都会踩到）。
  * 单槽而不是容量 32：树是**大对象**（1MB 文档约 40 万节点），entries / 索引才是按文档缓存的派生
  * 数据；保留一棵树的代价可测（见 M198 的 perf 读数），保留 32 棵不可接受。
- * 键含文档原文，因此同键复用永远安全（树不可变；code 模式只读，原文即身份）。
+ * 键含文档原文，因此同键复用永远安全（树不可变；原文即身份，与 code 模式可编辑无关）。
  */
 let lastParse: { language: CodeLanguage; text: string; tree: StructureTree } | null = null;
 
