@@ -42,6 +42,35 @@
 - 代码：`src/list-indent.ts`。无配置、无数据迁移。
 - 视觉 / 真机：m239-list-tab-indent 视觉 spec；真机场景 43 / 888 / 890 回扫（待 lead 申请时段）。
 
+## 节点 2：归档记录（实现完成后填写）
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 `c469d2e8`；分支 `fix-tab-after-marker-dec14`，tip `7a3007f2`，已含 origin/master `63959a3f`） | 实现 `73e6233f`；评审 r1 P3 返修 `4443befa`；tasks / backlog `152e9c2b`、`7a3007f2` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 分支 tip `4443befa`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`；`a3549ccf`：整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码均 0（`.local/missions/fix-tab-sibling-follow-dec14/`，lead 提供读数）。合并 tip `7a3007f2`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-7a3007f2.log`）。合并后 visual 沿用 `a3549ccf`：合并时 origin/master 无新增提交（分支已含 `63959a3f`），`4443befa` 之后只改注释 / 测试 / delta 文字 / tasks / backlog（lead 核过 src 非注释改动 0） |
+| native PASS | 是 | 真机 `43-list-tab-indent`、`888-list-line-indent`、`890-logical-line-selection-tab` 3/3 PASS，在 `4443befa` 上，Alex 2026-12-14 18:49 批准时段；run 目录 `.local/acceptance/2026-12-14-fix-tab-sibling-follow-runs/`（各场景 `status.txt` = PASS）。本次未再跑真机 |
+| 独立评审 | 是：r1 clean-with-nits，绑 `a3549ccf` | `.local/reviews/fix-tab-sibling-follow-dec14-r1.md`；其后 `4443befa`（更正「空白更宽多缩一层」说法、待裁决样本保留 marker 列相同断言，反向必红 1008/2724；src 非注释改动 0，lead 核过）、`152e9c2b` 与 `7a3007f2`（tasks、backlog） |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 由 lead 代裁、不送 Alex（合同精化，只写行首空白），依据 Alex 2026-12-14「采纳，请你安排。」+「确定 bug 直接修」；见「依据」。缺陷 (1) 不在本 change，等 Alex 裁决点 1。
+2. **独立 reviewer**：r1 clean-with-nits 绑 `a3549ccf`（见上表）。
+3. **tasks**：全勾。
+4. **门禁与真机证据**：见上表，machine 与 native 分列。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 归档前读数（合并后）
+
+合并后的 master（`c469d2e8` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 122 段，无静默丢段；…）`（合计含其他活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。
+
 ## 待裁决的后续（不在本 change 范围）
 
 ### 缺陷 (1)：行首插空格改变 marker 后 tab 的展开宽度（未修，待裁决）
