@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, sessionPuts, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:vault-workspace/vault 切换器入口与列表浮层
+// Guards: openspec:vault-workspace/vault 列表浮层的 IME、ARIA 与 Tab 口径
+// Guards: openspec:vault-workspace/vault 切换与整窗上下文替换
+// Guards: openspec:vault-workspace/装载后恢复标签列表
+// Guards: openspec:vault-workspace/vault 移除
 
 // 多 vault 切换器（M163 落地 / M164 补视觉门禁）的元素级回归。
 //

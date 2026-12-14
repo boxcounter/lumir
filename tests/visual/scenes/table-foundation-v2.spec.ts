@@ -4,6 +4,14 @@ import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { degradationNotice } from "../../../src/preview/table";
 import type { TableModel, TableRow } from "../../../src/preview/table";
+// Guards: docs/specs/table-reading.md#1. 证据边界与对象分层
+// Guards: docs/specs/table-reading.md#2. 语法、矩形性与完整源码降级
+// Guards: docs/specs/table-reading.md#3. 最终呈现与列规则
+// Guards: docs/specs/table-reading.md#4. 宽表横滚、键盘、触控板与 AX
+// Guards: docs/specs/table-reading.md#5. 原始 Markdown 选择、复制与只读保护
+// Guards: openspec:editor-live-preview/GFM 短行表格尾部补空列与多列整块降级
+// Guards: openspec:content-width/宽度配置项与校验
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 const fixture = readFileSync(new URL("../fixtures/table-foundation-v2/representative.md", import.meta.url), "utf8");
 

@@ -2,6 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:content-width/内容模式决定 pane 宽度策略
+// Guards: openspec:content-width/code 不消费阅读栏拖拽结果
+// Guards: openspec:content-width/宽度变化的测量与重排口径
+// Guards: openspec:content-width/设置与 modeline 调宽入口
+// Guards: openspec:content-width/宽度持久化与写入纪律
 
 const LONG_CODE = [
   "const short = 1;",

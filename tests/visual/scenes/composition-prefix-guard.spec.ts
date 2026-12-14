@@ -11,6 +11,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/列表内容起点输入的跨层一致性
+// Guards: docs/specs/lists.md#L6 — 列表项内容起点输入的跨层一致性（M830）
 
 async function open(page: Page, text: string) {
   await stubTauri(page, { entries: [{ path: "guard.md", kind: "file", size: text.length, mtime_ms: 0 }], files: { "guard.md": text } });

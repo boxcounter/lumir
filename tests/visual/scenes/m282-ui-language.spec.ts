@@ -17,6 +17,9 @@
 import { expect, test } from "@playwright/test";
 import { COPY } from "../../../src/copy-data";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:ui-language/文案真源与运行时文案表
+// Guards: openspec:ui-language/运行期语言切换与单一施加点
+// Guards: openspec:ui-language/不随语言变化的面
 
 const DOC = "# 语言场景\n\n切换语言后这一段必须仍是同一份内容。\n\n![[不存在的附件.png]]\n";
 

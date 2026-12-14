@@ -19,6 +19,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/面板收起与跨 vault 的活动在场
+// Guards: openspec:harness/发送与停止
+// Guards: openspec:harness-subagents/任务面板与子代理可见面
+// Guards: openspec:harness-subagents/子运行启动事件的段号幂等
+// Guards: openspec:harness-subagents/子运行过程与终态事件的段号守卫
+// Guards: openspec:harness-subagents/子运行终态后的迟到过程事件不改写读数
 
 const PROVIDERS = { mock: providerEntry("mock", { fixture: "f.json" }) };
 

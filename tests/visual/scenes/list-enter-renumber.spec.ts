@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: docs/specs/lists.md#L9
 
 // 有序列表 Enter 自动编号重排后的后代缩进同步——**键位链路**层
 //（change fix-ordered-list-marker-width-dec02；合同 docs/specs/lists.md L9）。

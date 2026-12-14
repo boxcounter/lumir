@@ -6,6 +6,12 @@
 // 真机终审归验收场景 266 / 266p（第 8 组）。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: adr:0009
+// Guards: openspec:editor-live-preview/选区形状：线性范围与 cell 矩形
+// Guards: openspec:editor-live-preview/cell 矩形选区上的编辑
+// Guards: openspec:keymap-commands/shift-extend 扩选
+// Guards: openspec:keymap-commands/表格 cell 的删除边界
+// Guards: openspec:editor-live-preview/指针选区的语法包裹外扩
 
 const PATH = "keys.md";
 

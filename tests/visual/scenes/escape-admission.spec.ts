@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:keymap-commands/Escape 的顶层关闭语义与窗口隔离
+// Guards: openspec:keymap-commands/浮层的统一导航合同（Emacs 键位、关闭、焦点与组合期）
+// Guards: openspec:harness/浮层可访问性
+// Guards: openspec:harness/审批档位
 
 // Escape 的准入与层栈——**真实监听链**（change fix-escape-overlay-close-oct24 的 tasks 3.6）。
 //

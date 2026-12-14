@@ -3,6 +3,9 @@ import type { Page } from "@playwright/test";
 import { test as baseTest } from "@playwright/test";
 import { documentWrites, fireFsEvent, fsMutations, guardPageChannel, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+// Guards: openspec:first-run-onboarding/首启判定与作用域
+// Guards: openspec:first-run-onboarding/首启工作区初始构成
+// Guards: openspec:multi-tabs/无 Tab 空工作区与 dirty 判定
 
 // 首启与空 vault 两态（change add-first-run-onboarding-nov25；M851 的旧口径保留在非首启）：
 //   1. **真正首次启动**（启动快照 last_vault === null）：启动态进入首启模式——只有唯一

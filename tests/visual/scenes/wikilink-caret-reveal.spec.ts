@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createServer, type ViteDevServer } from "vite";
-import { fileURLToPath } from "node:url";
+import type { ViteDevServer } from "vite";
+import { startFixtureServer } from "./fixture-server";
 import { fileText, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:wikilink-navigation/链接 span 定位与三态显示
 
 type Status = "resolved" | "ambiguous" | "unresolved";
 const STATUSES: Status[] = ["resolved", "ambiguous", "unresolved"];
@@ -402,14 +403,8 @@ for (const status of STATUSES) {
 
 let fixtureServer: ViteDevServer;
 let fixtureOrigin: string;
-test.beforeAll(async () => {
-  fixtureServer = await createServer({
-    configFile: fileURLToPath(new URL("../fixtures/markdown-parser/vite.config.ts", import.meta.url)),
-    root: fileURLToPath(new URL("../../../", import.meta.url)),
-    server: { port: 0, strictPort: false },
-  });
-  await fixtureServer.listen();
-  fixtureOrigin = fixtureServer.resolvedUrls!.local[0].replace(/\/$/, "");
+test.beforeAll(async ({}, workerInfo) => {
+  ({ server: fixtureServer, origin: fixtureOrigin } = await startFixtureServer("fixtures/markdown-parser/vite.config.ts", workerInfo.parallelIndex));
 });
 test.afterAll(async () => { await fixtureServer?.close(); });
 

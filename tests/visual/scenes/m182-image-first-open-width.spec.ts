@@ -14,6 +14,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:attachment-display/图片显示宽度的时序无关性
+// Guards: docs/specs/image-reading.md#2. 条款：图片显示宽度的时序无关性（M182）
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/markdown-combo/${name}`, import.meta.url), "utf8");
 

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:harness/Harness Markdown strong 的流式渲染一致性
+// Guards: openspec:harness/消息呈现
+// Guards: openspec:harness/恢复渲染与默认渲染一致
 
 const PROVIDERS = standardProviders();
 const DOC = "# 合成 Markdown 笔记\n\n仅用于 Harness strong 渲染验收。\n";

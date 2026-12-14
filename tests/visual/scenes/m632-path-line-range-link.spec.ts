@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/输出中的 vault 路径可点击
 
 // M632（change add-path-line-range-links）的**渲染面**断言，并经 change
 // add-path-line-target-highlight-nov02 扩展到「点击后的瞬态行高亮」：

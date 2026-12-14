@@ -24,6 +24,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { configApplied, fireMenuCommand, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/全屏遮罩内的文本可选中可复制
+// Guards: openspec:editor-live-preview/表格放大全屏查看
+// Guards: openspec:editor-live-preview/代码块放大全屏查看
 
 const TABLE_SOURCE = readFileSync(new URL("../fixtures/table-fullscreen/scene.md", import.meta.url), "utf8");
 const SVG = readFileSync(new URL("../fixtures/markdown-combo/sample.svg", import.meta.url), "utf8");

@@ -7,6 +7,7 @@
 // 两支（chromium + 真机同款 UA 的 WebKit）同判；真机终审归验收场景 992。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
 
 const PATH = "ime-undo-multiline.md";
 const PDOC = "# probe\n\nline one\nline two\n";

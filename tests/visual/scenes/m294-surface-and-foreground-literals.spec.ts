@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, configApplied } from "./tauri-stub";
+// Guards: openspec:ui-design-system/eink 降级规则
+// Guards: openspec:ui-design-system/CSS token 引用链的静态防线
+// Guards: docs/specs/design-tokens-v1.md#面族与前景区位（v1.5 增补，2026-09-29）
+// Guards: docs/specs/design-tokens-v1.md#字面值归位（eink 反白 → token；v1.4 增补，2026-09-29）
 
 // M294：**「面」族与一处处前景色的 eink 字面值归位 token**（三主题；纯收敛，值不变）。
 //

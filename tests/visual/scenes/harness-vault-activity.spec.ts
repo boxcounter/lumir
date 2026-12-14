@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:harness/面板收起与跨 vault 的活动在场
+// Guards: openspec:harness/失败轮次显式重试
 
 // 跨 vault 活动记录的**行为竞态**场景（change extend-harness-activity-across-vaults-nov23
 // tasks 1.2a / design §14.3b）。判据不是源码结构，而是**真实执行**：

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/对话表格的固有宽与局部横滚
+// Guards: openspec:ui-design-system/滚动条分档与滚动容器注册表
 
 // M703（change harness-table-horizontal-scroll-oct24）的**渲染面**判据：
 //

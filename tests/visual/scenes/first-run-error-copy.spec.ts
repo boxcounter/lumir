@@ -12,6 +12,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type SnapshotJson, type VaultFixture } from "./tauri-stub";
 import type { SettingsSnapshot } from "../../../src/bindings/SettingsSnapshot";
 import { COPY } from "../../../src/copy-data";
+// Guards: openspec:ui-language/Rust 侧错误的文案归属
+// Guards: openspec:ui-language/文案真源与运行时文案表
+// Guards: openspec:ui-language/运行期语言切换与单一施加点
 
 const DOC = "# 首次安装错误文案\n\n第一段，给上下文 chip 一个视口口径。\n";
 

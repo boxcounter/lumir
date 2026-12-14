@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { openedUrls } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
+// Guards: openspec:keymap-commands/链接跟随——⌘⏎ 与 ⌘-Click 同一命令
 
 // 裸 URL 的中文边界（change fix-bare-url-cjk-boundary-nov21）。
 //

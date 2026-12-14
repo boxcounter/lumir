@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/沙箱级别与关闭出口
+// Guards: openspec:harness/策略变更工具的授权操作
+// Guards: openspec:harness/cli_run 沙箱
 
 // cli_run 沙箱与只读授权的三处可见面（change add-cli-run-sandbox-dec12，openspec/specs/harness
 // 「沙箱级别与关闭出口」「策略变更工具的授权操作」）——全部是**结构断言**（在场性 / 文案），不建像素基线：

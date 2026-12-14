@@ -38,6 +38,11 @@
 // 能抓住；抗锯齿 / 子像素取整的抖动在 0.1px 量级，不会误报。
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, fileText, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/光标与焦点切换时的行盒稳定
+// Guards: openspec:editor-live-preview/块边界纵向几何的源码同步稳定性
+// Guards: openspec:editor-live-preview/空行渲染不变量
+// Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
+// Guards: docs/specs/editor-caret.md#C5 — 显露与光标规范化不改写文档
 
 const TOL = 0.5;
 /** 源码显露允许的最大合法重排幅度：一行最多换一次行（正文行高 ≤ 34px，留 1.5 行余量）。

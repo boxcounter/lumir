@@ -20,6 +20,10 @@ import {
   rectsOverlap,
   type RectReading,
 } from "./harness-action-targets-nov27.fixture";
+// Guards: openspec:harness/Harness 次级动作的视觉与指针命中区
+// Guards: docs/specs/pointer-targets.md#2. 三层尺寸分离
+// Guards: docs/specs/pointer-targets.md#3. 几何与布局不变量
+// Guards: docs/specs/pointer-targets.md#4. 显现、状态与可访问名
 
 function expectTarget28(reading: { rect: RectReading; misses: unknown[] }): void {
   expect(reading.rect.width).toBeCloseTo(28, 1);

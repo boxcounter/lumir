@@ -1,13 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
-import { fileURLToPath } from 'node:url';
+import type { ViteDevServer } from 'vite';
+import { startFixtureServer } from './fixture-server';
+// Guards: docs/specs/table-reading.md#7. Parser Worker 的触发条件
 let server: ViteDevServer;
 let origin: string;
-test.beforeAll(async () => {
-  server = await createServer({ configFile: fileURLToPath(new URL('../fixtures/markdown-parser/vite.config.ts', import.meta.url)),
-    root: fileURLToPath(new URL('../../../', import.meta.url)), server: { port: 0, strictPort: false } });
-  await server.listen();
-  origin = server.resolvedUrls!.local[0].replace(/\/$/, '');
+test.beforeAll(async ({}, workerInfo) => {
+  ({ server, origin } = await startFixtureServer('fixtures/markdown-parser/vite.config.ts', workerInfo.parallelIndex));
 });
 test.afterAll(async () => { await server?.close(); });
 

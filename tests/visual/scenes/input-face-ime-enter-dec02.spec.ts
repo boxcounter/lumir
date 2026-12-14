@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fsMutations, invokes, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: docs/specs/text-input-faces.md#T4 — 组合期与 IME 确认拍的就地键归输入法
+// Guards: openspec:file-tree/内联编辑的 Enter / Escape IME 准入
+// Guards: openspec:keymap-commands/浮层的统一导航合同（Emacs 键位、关闭、焦点与组合期）
+// Guards: docs/specs/selector-contract.md#C5 — IME：组合期冻结，结束后按最终文档重算一次
 
 // 文本输入面的就地键 IME 准入（change fix-input-face-ime-keys-dec02）。
 //

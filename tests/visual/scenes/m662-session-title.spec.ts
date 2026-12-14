@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/会话自动命名
+// Guards: openspec:harness/会话名回落口径（首个问题段落）
+// Guards: openspec:harness/会话边界
 
 // M662（change quote-pipeline-consistency-oct24，Alex 2026-10-24 反馈 #2）：会话名的**呈现层**
 // 口径。tower 在真机 JSONL 里核实的结论：自动命名其实成功了（有 `session_title` 记录），

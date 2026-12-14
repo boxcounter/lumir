@@ -9,6 +9,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, configApplied } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { countMeasure, measureCalls, readWrap } from "./table-fullscreen-wrap-readings";
+// Guards: openspec:editor-live-preview/表格放大全屏查看
+// Guards: openspec:keymap-commands/表格全屏折行命令——table.toggle-fullscreen-wrap
+// Guards: openspec:keymap-commands/表格全屏查看命令——table.toggle-fullscreen
 
 const DOC_PATH = "scene.md";
 const OPEN_KEY = "Cmd-j";

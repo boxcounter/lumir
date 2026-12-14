@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:harness/发送与停止
+// Guards: openspec:harness/错误呈现
+// Guards: openspec:harness/模型选择
+// Guards: openspec:harness/会话自动命名
 
 // 发送被同步拒绝时的回滚合同（spec harness「发送与写失败保留语义」/「模型选择」）：
 //

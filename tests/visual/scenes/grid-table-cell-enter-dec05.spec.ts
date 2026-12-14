@@ -11,6 +11,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/Enter 换行与自动缩进
 
 const PATH = "grid-table-cell-enter-dec05.md";
 

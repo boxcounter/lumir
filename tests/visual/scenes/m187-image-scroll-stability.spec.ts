@@ -26,6 +26,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri } from "./tauri-stub";
+// Guards: docs/specs/image-reading.md#5. 条款：替换区尺寸的会话内一致性（M187）
+// Guards: openspec:attachment-display/图片替换区尺寸的会话内一致性
+// Guards: openspec:attachment-display/图片显示宽度的时序无关性
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../fixtures/m187-svg-scroll/${name}`, import.meta.url), "utf8");

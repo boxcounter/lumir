@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/光标可见位置与替换块指针入口
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
+// Guards: docs/specs/editor-caret.md#C2 — 替换块的指针入口
+// Guards: docs/specs/editor-caret.md#C6 — 水平移动在隐藏 inline 源码区间保持可见落点
 
 // M111 交互缺陷回归（真实桌面用户实证）：
 // 1) 点击渲染后的数学公式不进入源码编辑——replace widget 整体隐藏源码，CM 对

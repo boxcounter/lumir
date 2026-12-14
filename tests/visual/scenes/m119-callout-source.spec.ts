@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
 
 // M119 的 callout 内容行行级显露已退役（change unify-quote-prefix-reveal-dec14，Alex 2026-12-14 裁决 B + 2a）：
 // callout 内容行与普通段落同判、按节点显露——光标碰到哪个构造只显露那一个；容器前缀 `>` 在任何选区下都不显露。

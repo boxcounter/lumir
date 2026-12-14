@@ -11,6 +11,10 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
+// Guards: openspec:ui-design-system/应用骨架布局
+// Guards: openspec:keymap-commands/侧栏开关命令与默认键位
+// Guards: openspec:file-tree/vault 根的新建入口
+// Guards: openspec:file-tree/目录下新建
 
 const DOC = "# 侧栏场景\n\n宽度与收起都只改骨架，不改文档。\n";
 

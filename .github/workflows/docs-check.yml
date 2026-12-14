@@ -28,6 +28,10 @@ on:
       - "scripts/openspec-archive-check.test.mjs"
       - "scripts/openspec-archive.mjs"
       - "scripts/openspec-archive.test.mjs"
+      - "REVIEW.md"
+      - "tests/visual/scenes/**"
+      - "scripts/visual/guards-check.mjs"
+      - "scripts/visual/guards-check.test.mjs"
       - ".github/workflows/docs-check.yml"
   push:
     branches: [master]
@@ -48,6 +52,10 @@ on:
       - "scripts/openspec-archive-check.test.mjs"
       - "scripts/openspec-archive.mjs"
       - "scripts/openspec-archive.test.mjs"
+      - "REVIEW.md"
+      - "tests/visual/scenes/**"
+      - "scripts/visual/guards-check.mjs"
+      - "scripts/visual/guards-check.test.mjs"
       - ".github/workflows/docs-check.yml"
 
 permissions:

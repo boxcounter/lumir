@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: docs/specs/harness-composer.md#HC7 — 行中 / 行尾卡片锚点的 caret 归属
+// Guards: docs/specs/harness-composer.md#HC8 — composer 行首标点不悬挂
+// Guards: openspec:harness/CM composer 的 Emacs 文本导航族
 
 // 行中卡片锚点的原生 caret 归属（change fix-composer-midline-card-caret-dec02）。
 //

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // M168 ①：live preview「选区触及范围即显露源码」不变量——强调范围（StrongEmphasis /
 // Emphasis / Strikethrough）纳入同族（此前该显露只覆盖 callout 行的 inline 标记与

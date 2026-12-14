@@ -45,6 +45,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { stubTauri, configApplied, readingPositionPuts } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/表格放大全屏查看
+// Guards: openspec:editor-live-preview/代码块放大全屏查看
+// Guards: openspec:keymap-commands/浮层的统一导航合同（Emacs 键位、关闭、焦点与组合期）
 
 /** 证据落点（git 外，与门禁日志分开）：每次跑都把读数写一份，便于逐条核对。 */
 const EVIDENCE_DIR = new URL("../../../.local/missions/m280/scene-readings/", import.meta.url);

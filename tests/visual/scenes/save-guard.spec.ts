@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_VAULT, dirtyReports, fireQuitBlocked, requestAddVault, stubTauri } from "./tauri-stub";
+// Guards: openspec:fs-io/文档保存与冲突恢复
+// Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
+// Guards: openspec:multi-tabs/退出前的保存全部确认
+// Guards: openspec:multi-tabs/无 Tab 空工作区与 dirty 判定
+// Guards: openspec:fs-io/保存应答的归属与迟到响应
 
 // M101 保存守卫回归：真实桌面验收确认的三类缺陷。
 // 1. 非 Markdown 文件的编辑面——M101 时为「必须在内存层拒绝编辑」（视图层只读，不产生

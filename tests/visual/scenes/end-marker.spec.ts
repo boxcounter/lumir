@@ -4,6 +4,8 @@ import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 import { copyFresh, readDocument } from "./parity-checks";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
+// Guards: openspec:editor-live-preview/正文末尾的结束标记（所有已完成布局的 md 文档）
+// Guards: openspec:editor-live-preview/结束标记的非文档性与几何稳定
 
 // 正文末尾的「END」标记（change document-end-marker；change show-document-end-marker-all-docs-nov27 起
 // 扩大到所有已完成布局的 md 文档）：

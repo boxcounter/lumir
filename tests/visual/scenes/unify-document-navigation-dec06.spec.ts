@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, fileText, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:multi-tabs/每标签的文档访问历史
+// Guards: openspec:keymap-commands/链接跟随——⌘⏎ 与 ⌘-Click 同一命令
+// Guards: openspec:multi-tabs/打开语义
+// Guards: openspec:keymap-commands/文档访问历史键位
 
 // change unify-document-navigation-dec06：文件树 / 正文链接的统一手势 + 每标签文档历史。
 //

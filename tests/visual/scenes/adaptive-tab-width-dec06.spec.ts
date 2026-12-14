@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/标签的紧凑静止态与空间不足时的自适应收缩
 
 // change adaptive-tab-width-dec06（Stage 1 + Stage 2）：
 //   - Stage 1：空间不足时用 flex 收缩到状态下限；空间足够时取自然内容宽。

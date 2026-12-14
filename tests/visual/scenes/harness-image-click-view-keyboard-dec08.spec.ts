@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:harness/harness 图片卡的放大查看
+// Guards: openspec:activatable-elements/只读面可激活元素的键盘路径
 
 // change add-harness-image-click-view-dec08 评审 r1 P1-1 / P3-1：图片卡缩略图的**键盘路径**。
 //

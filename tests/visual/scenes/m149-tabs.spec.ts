@@ -9,6 +9,15 @@ import {
   stubTauri,
   type VaultFixture,
 } from "./tauri-stub";
+// Guards: openspec:multi-tabs/单 EditorView + 每标签留存 EditorState
+// Guards: openspec:multi-tabs/标签栏的显示与形态
+// Guards: openspec:multi-tabs/打开语义
+// Guards: openspec:multi-tabs/标签的关闭操作
+// Guards: openspec:multi-tabs/保存粒度按标签隔离
+// Guards: openspec:multi-tabs/无 Tab 空工作区与 dirty 判定
+// Guards: openspec:multi-tabs/标签的紧凑静止态与空间不足时的自适应收缩
+// Guards: openspec:keymap-commands/⌘W 归标签——原生菜单关闭项让出该加速键
+// Guards: openspec:keymap-commands/标签命令族——关闭 / 循环切换 / 序号直达
 
 // M149 多标签。为什么要有这个场景（判据都是实测结论，不是设想）：
 //

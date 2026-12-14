@@ -374,6 +374,8 @@ export async function stubTauri(
     w.__invokes = [] as string[];
     // vault_remap 的调用记录（场景断言前端把用户确认的映射传给后端）。
     w.__remapCalls = [] as Array<{ id?: string; path?: string }>;
+    // vault_open_path 的调用记录（目标路径，按调用顺序）：重新定位被拒时前端把后端恢复到原 vault 的证据。
+    w.__openPathCalls = [] as string[];
     // log_event 的转发记录（M136）：前端埋点发出的每条诊断事件，按发出顺序。
     w.__logEvents = [] as LogEventRecord[];
     // open_external_url 的调用记录（M144）：外链打开请求的实际目标，按调用顺序。
@@ -788,6 +790,7 @@ export async function stubTauri(
       },
       // 确认后直开（无选择器）：path 即用户刚选中的 root，语义同 force_new 打开。
       vault_open_path: (args) => {
+        (w.__openPathCalls as string[]).push(String(args.path));
         const target = current?.switchTo;
         if (!target || args.path !== target.root) throw { code: "fs_not_found", message: `目录不存在：${args.path}` };
         current = target;
@@ -1269,6 +1272,11 @@ export async function noteResolves(page: Page): Promise<Array<{ from: string; ta
   return page.evaluate(
     () => (window as unknown as { __noteResolves: Array<{ from: string; target: string }> }).__noteResolves,
   );
+}
+
+/** vault_open_path 的调用记录（目标路径，按调用顺序）。 */
+export async function openPathCalls(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __openPathCalls: string[] }).__openPathCalls);
 }
 
 /** vault_remap 的调用记录（前端把用户确认的映射传给后端的证据）。 */

@@ -14,6 +14,11 @@ import {
   setMermaidTimeoutsForTests,
 } from "../../../src/preview/mermaid";
 import { logEvents, stubTauri } from "./tauri-stub";
+// Guards: docs/specs/foundation-markdown.md#2. 首帧与渲染合同
+// Guards: docs/specs/foundation-markdown.md#3. 常见 Markdown 覆盖
+// Guards: docs/specs/replace-widget-contracts.md#登记清单
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:ui-design-system/三主题与主题选择
 
 // Mermaid 图表渲染（foundation-markdown 用户裁决，M105 选型 mermaid 官方包）：
 // Node 侧单测（缓存/降级/块定位，假 mermaid 注入，不依赖 DOM）+ UI 场景

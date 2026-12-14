@@ -12,6 +12,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/列表项段落行的行首空白可见与列映射几何
+// Guards: docs/specs/lists.md#L1 — 项内段落行的行首空白可见，按列映射显示（change show-list-leading-whitespace-dec12）
+// Guards: docs/specs/lists.md#L3 — 几何与光标位置无关
+// Guards: docs/specs/lists.md#L5 — 列表的隐藏源码区间是水平导航的一个原子步（M795；change show-list-leading-whitespace-dec12 改写）
+// Guards: docs/specs/lists.md#L6 — 列表项内容起点输入的跨层一致性（M830）
 
 const cols = (text: string): number => { let c = 0; for (const ch of text) c += ch === "\t" ? 4 - (c % 4) : 1; return c; };
 

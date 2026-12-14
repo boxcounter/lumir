@@ -34,6 +34,11 @@
 #   8. 验收套件语法与自测：scripts/acceptance 入口与 lib/*.mjs 逐文件 `node --check`，并执行
 #      check-suite.sh 清单内的 node:test 自测（清单真源是该脚本本身，这里不抄组数——抄一次漂一次）。
 #      第 6 / 8 条统一走 scripts/acceptance/check-suite.sh；不起 app、不占端口、不碰验收 vault。
+#   9. 视觉 spec 的 Guards 声明：tests/visual/scenes 下每个 *.spec.ts 声明它守的合同，引用必须能解析到
+#      living spec / 进行中 delta 的 Requirement、docs/specs 标题、REVIEW.md 条目或 ADR（实现在
+#      scripts/visual/guards-check.mjs，口径见 tests/visual/README.md「Guards」节）。挂在这里而不是
+#      visual.yml：合同改名 / 删除发生在 openspec / docs 侧，必须由会被这类改动触发的门禁判红。
+#      判据自测 `node --test scripts/visual/guards-check.test.mjs` 同址同跑。
 # 输出：失败时逐条打印问题（CI 上同时是 ::error:: 注解）并以 1 退出。
 #
 # 注意：OpenSpec 的 **结构 / 制品完整性** 校验不在这里——权威实现是 `openspec validate --all
@@ -183,6 +188,15 @@ else
     echo "::error::验收套件契约检查失败（实现 scripts/acceptance/check-suite.sh）"
     fail=1
   fi
+  # 视觉 spec 的 Guards 声明（第 9 条）。
+  if ! node scripts/visual/guards-check.mjs; then
+    echo "::error::视觉 spec 的 Guards 声明缺失或解析不到（实现 scripts/visual/guards-check.mjs）"
+    fail=1
+  fi
+  if ! node --test scripts/visual/guards-check.test.mjs; then
+    echo "::error::Guards 判据自测失败（node --test scripts/visual/guards-check.test.mjs）"
+    fail=1
+  fi
 fi
 
 if [ "$fail" -ne 0 ]; then
@@ -190,4 +204,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过）"
+echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过 + 视觉 spec Guards 声明可解析（含判据自测））"

@@ -20,6 +20,13 @@ import { join } from "node:path";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
 import { COPY } from "../../../src/copy-data";
+// Guards: openspec:settings/设置面板的形态、范围与阅读栏宽例外
+// Guards: openspec:settings/provider 的增删改与稳定 id
+// Guards: openspec:settings/provider 删除的保护与替代目标
+// Guards: openspec:settings/设置面的校验与警告呈现
+// Guards: openspec:settings/自动化开关与命名目标
+// Guards: openspec:settings/网页访问设置
+// Guards: openspec:settings/保存被挡与保存失败的指引
 
 const DOC = "# 设置面板\n\n合成文档，只给面板一个背景。\n";
 

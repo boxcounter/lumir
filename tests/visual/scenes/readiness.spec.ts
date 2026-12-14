@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/打开语义
+// Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
+// Guards: docs/specs/foundation-markdown.md#1. 质量边界
+// Guards: docs/specs/foundation-markdown.md#2. 首帧与渲染合同
 
 const FIXTURE: VaultFixture = {
   entries: [

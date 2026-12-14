@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_VAULT, dirtyReports, documentWrites, fileText, stubTauri } from "./tauri-stub";
+// Guards: openspec:file-tree/点击打开文件与可编辑性裁决
+// Guards: openspec:editor-live-preview/代码文件的结构解析（语言分层注册表）
+// Guards: openspec:editor-live-preview/dotfile 与 JSONC 文件的可编辑性
+// Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
 
 // 非 md 文本文件的可编辑性：M130（只读堵漏）→ editable-non-md-files（裁决 D1/D2/D3）的翻转证据。
 //

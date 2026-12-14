@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:toc-outline/代码文件的符号大纲
+// Guards: openspec:toc-outline/当前位置指示与标题提取
+// Guards: openspec:toc-outline/大纲浮层
+// Guards: openspec:keymap-commands/大纲开关——⌘⇧O 与 toc.toggle
 
 // 代码文件的符号大纲（change code-outline，M197）的视觉与交互回归。
 //

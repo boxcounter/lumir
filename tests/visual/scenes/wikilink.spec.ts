@@ -5,6 +5,11 @@ import { expectScreenshot } from "./expect-screenshot";
 import { locateWikilinkSpans } from "../../../src/preview/wikilinks";
 import { stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+// Guards: openspec:wikilink-navigation/链接 span 定位与三态显示
+// Guards: openspec:wikilink-navigation/跳转与标题定位
+// Guards: openspec:wikilink-navigation/未创建链接一键创建入口
+// Guards: openspec:wikilink-resolution/wikilink 词法识别与分解
+// Guards: openspec:wikilink-resolution/单实现解析纪律
 
 // wikilink 前端纪律（架构复查 P1-4 / fixture README）：前端只断言 parseCases 的
 // span/embed（span 定位是前端唯一持有的逻辑），解析字段与 resolve/create 由 Rust 侧断言。

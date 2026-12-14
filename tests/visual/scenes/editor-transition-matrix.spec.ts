@@ -49,6 +49,7 @@ import {
 import type { EditContext, TransitionExpectation } from "../../unit/editing-oracle-model";
 import { FIXTURES, buildMatrix } from "../../unit/editor-transition-matrix";
 import type { ContextFixture, MatrixCase, MatrixCell } from "../../unit/editor-transition-matrix";
+// Guards: openspec:editor-live-preview/编辑状态迁移矩阵与独立对照模型
 
 const MATRIX = buildMatrix();
 const PATH = "transition-oracle.md";

@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:ui-design-system/应用骨架布局
+// Guards: openspec:ui-design-system/产品名与版本号常显
+// Guards: openspec:toc-outline/当前位置指示与标题提取
+// Guards: openspec:multi-tabs/标签栏的显示与形态
 
 // 应用骨架与信息落位（change restyle-ui-tokens-v1，tasks §4.1–§4.3；HP1 起 dock 预留列
 // 移除——harness 面板归位 pane，骨架回到两列，change move-harness-to-pane-chat-frame）：

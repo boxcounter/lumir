@@ -2,6 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:quick-open/快速打开的唤起与输入面
+// Guards: openspec:quick-open/输入解析——路径优先与行号后缀
+// Guards: openspec:quick-open/候选列表与匹配语义
+// Guards: openspec:quick-open/vault 外文本文件的只读打开
+// Guards: docs/specs/overlay-visibility.md#O7 — 内容更新不得移动持焦输入框
+// Guards: openspec:ui-design-system/浮层宽度分档与可读宽度注册表
 
 const PLAN = "# Plan\n\nQO-DIRECTORY-PLAN\n";
 const DEEP = "# Deep\n\nQO-DIRECTORY-DEEP\n";

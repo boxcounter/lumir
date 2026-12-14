@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:in-file-search/搜索入口与键位归属
+// Guards: openspec:in-file-search/搜索能力集与匹配口径
 
 // 文件内搜索面板（⌘F）的元素级像素基线（M246）：搜索面板 / lightbox / toast 三个周边表面
 // 在既有基线里零覆盖（docs/backlog.md M214 登记项），本场景是搜索面板的真基线化。

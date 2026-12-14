@@ -9,6 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, fsMutations, stubTauri } from "./tauri-stub";
+// Guards: openspec:file-tree/新建文件的默认名预填
 
 const VAULT_ROOT = "/Users/alex/demo-vault";
 

@@ -14,6 +14,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri, configApplied } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/全屏查看的快照与性能边界
+// Guards: openspec:editor-live-preview/表格放大全屏查看
 
 const fixtureDir = new URL("../fixtures/table-fullscreen/", import.meta.url);
 const SOURCE = readFileSync(new URL("scene.md", fixtureDir), "utf8");

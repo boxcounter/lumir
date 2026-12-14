@@ -2,6 +2,15 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/模型选择
+// Guards: openspec:harness/思考程度选择
+// Guards: openspec:harness/上下文用量显示与触顶处理
+// Guards: openspec:harness/发送与停止
+// Guards: openspec:harness/复制消息
+// Guards: openspec:harness/审批档位
+// Guards: openspec:harness/进度呈现
+// Guards: openspec:harness/Harness composer、空态与运行提示排版
+// Guards: openspec:typography/字号步进的运行期口径
 
 const PROVIDERS = {
   kimi: providerEntry("kimi", {

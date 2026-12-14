@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/移动层的公式 span 与全文扫描一致
 
 // M113 交互缺陷回归（pnpm dev:app 真实桌面截图实证，四项相互独立）：
 // 1) Ctrl+N/P 跨表格方向不对称——修复前 Ctrl-N 跳过整张表而 Ctrl-P 逐行穿过。

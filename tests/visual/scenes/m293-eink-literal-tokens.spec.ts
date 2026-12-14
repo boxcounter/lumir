@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, configApplied } from "./tauri-stub";
+// Guards: openspec:ui-design-system/eink 降级规则
+// Guards: openspec:ui-design-system/设计 token 层
+// Guards: docs/specs/design-tokens-v1.md#eink 规则（显式，不是散落的值）
+// Guards: docs/specs/design-tokens-v1.md#字面值归位（eink 反白 → token；v1.4 增补，2026-09-29）
 
 // M293：**eink 实心强调族 / 边框族的字面值归位 token**（三主题；纯收敛，值不变）。
 //

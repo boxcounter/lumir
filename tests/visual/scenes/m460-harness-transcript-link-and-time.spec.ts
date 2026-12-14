@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/对话面板
+// Guards: openspec:harness/消息呈现
+// Guards: openspec:harness/上下文注入与可见性
 
 // M460（Alex 2026-10-12 dogfood 两条反馈）的**渲染面**断言：
 //

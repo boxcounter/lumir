@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: docs/specs/design-tokens-v1.md#字体（29 个）
+// Guards: docs/specs/design-tokens-v1.md#三主题 token 对照表（色彩 · 33 个）
+// Guards: openspec:frontmatter-properties/frontmatter 解析为 properties 区块
 
 // doc-title / doc-meta 块（M218 A1，M216 gap 表 §2.2 缺失项）：定稿 12 张内容屏全部含此块。
 // 判据 = 定稿 24px/680/1.28/-0.012em 标题 + 12px text-3 meta 三要素（路径 · 行数 · 修改于，

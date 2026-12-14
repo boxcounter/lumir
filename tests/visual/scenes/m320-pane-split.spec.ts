@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:pane-layout/pane 容器模型
+// Guards: openspec:pane-layout/pane 命令族——分栏 / 收起 / 切换活跃
+// Guards: openspec:pane-layout/无标签文档 pane 的空工作区
+// Guards: openspec:pane-layout/标签条交互的活跃 pane 落点
 
 // M320 双 pane 视觉基线（pane-system-split-view 的基线波次；M316–M318 落了能力，
 // 视觉基线刻意后置到本 mission——基线更新是 Alex 人肉裁决点，见 tests/visual/README.md）。

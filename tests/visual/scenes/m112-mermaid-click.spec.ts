@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/光标可见位置与替换块指针入口
 
 // M112 交互缺陷回归（真实桌面用户实证，与 M111 公式点击同族）：
 // 1) 点击渲染后的 Mermaid 图表不进入源码编辑——replace widget 整体隐藏源码，CM 对

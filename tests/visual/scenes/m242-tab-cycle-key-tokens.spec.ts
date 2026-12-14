@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:keymap-commands/标签命令族——关闭 / 循环切换 / 序号直达
 
 // M242 标签循环键 `⌘}` / `⌘{` 的**按键链路**（change tab-cycle-keys 的 D1/D2/D3），
 // 以及 change fix-tab-cycle-shift-symbols-nov27 对 token 形态的收口。

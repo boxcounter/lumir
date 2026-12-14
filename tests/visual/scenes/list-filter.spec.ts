@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { invokes, stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
+// Guards: openspec:toc-outline/浮层输入筛选的匹配语义
+// Guards: openspec:toc-outline/浮层输入筛选的交互（输入框、焦点与退出）
+// Guards: openspec:vault-workspace/vault 列表浮层的输入筛选
 
 // 两处列表浮层的输入筛选（change list-filter，M199）的行为回归。
 //

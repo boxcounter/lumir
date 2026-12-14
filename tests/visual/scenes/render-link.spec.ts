@@ -13,6 +13,11 @@ import {
 } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { classifyLinkTarget } from "../../../src/preview/links";
+// Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
+// Guards: openspec:keymap-commands/链接跟随——⌘⏎ 与 ⌘-Click 同一命令
+// Guards: openspec:activatable-elements/链接菜单
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // 链接的 live preview 渲染与激活（M144 引入外链，M145 补齐全形态矩阵，M272 把判定面从
 // `Link` 节点扩到 `URL` 节点：裸 URL / 链接定义行 / 角括号自动链接）。

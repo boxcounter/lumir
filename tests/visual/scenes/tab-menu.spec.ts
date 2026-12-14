@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { configApplied, fileText, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/标签的关闭操作
+// Guards: openspec:file-tree/在树中定位路径
+// Guards: openspec:vault-workspace/外部文件所属 vault 的解析与切换
+// Guards: openspec:ui-design-system/eink 降级规则
 
 // 标签右键菜单（M254，change tab-strip-context-menu；M300 增定位项）。
 //

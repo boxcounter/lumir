@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:ui-design-system/三主题与主题选择
+// Guards: openspec:ui-design-system/设计 token 层
+// Guards: openspec:ui-design-system/应用骨架布局
+// Guards: docs/specs/design-tokens-v1.md#三主题 token 对照表（色彩 · 33 个）
 
 // 三主题与主题选择（change restyle-ui-tokens-v1，tasks §1.2 / §2.4 / §7）：
 // ① 「`data-theme="dark"` 下正文底色为 `#222326`」；② 「masthead 不存在」；

@@ -2,6 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { attachmentReads, openedUrls, stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, RESOLVED_EMBED, SVG, base64Of, openDocument } from "./activatable-support";
 import { expectScreenshot } from "./expect-screenshot";
+// Guards: openspec:editor-live-preview/图片引用的原文与图片并显
+// Guards: openspec:attachment-display/编辑器图片的键盘查看（⌘⏎）
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
+// Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
+// Guards: openspec:keymap-commands/链接跟随——⌘⏎ 与 ⌘-Click 同一命令
 
 // 编辑器图片行「原文与图片并显」与图片的 ⌘⏎ 查看（change add-image-reveal-and-cmd-enter-dec12；Alex 2026-12-12 采纳 C + ⌘⏎ 合并立项，
 // 套链接图片外层链接优先、C 覆盖）。两个引擎各判一次（chromium 与 webkit-realua，见 playwright.config.ts）：阅读位置那条只有

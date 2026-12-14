@@ -4,6 +4,11 @@ import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { configApplied, fileText, stubTauri } from "./tauri-stub";
+// Guards: openspec:content-width/宽度配置项与校验
+// Guards: openspec:content-width/宽度持久化与写入纪律
+// Guards: openspec:content-width/宽度变化的测量与重排口径
+// Guards: openspec:content-width/内容模式决定 pane 宽度策略
+// Guards: openspec:content-width/设置与 modeline 调宽入口
 
 const PARAGRAPH = "Ordinary paragraph with enough words to wrap across the reading column so that the width of the column is measurable and the wrap count changes when the column widens. ";
 const DOC = [PARAGRAPH.repeat(6).trim(), "", ...Array.from({ length: 30 }, (_, i) => `line ${String(i + 1).padStart(2, "0")} filler`), ""].join("\n");

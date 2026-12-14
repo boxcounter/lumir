@@ -2,6 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/摘录引用卡片
+// Guards: openspec:harness/区外消息摘录附件
+// Guards: openspec:harness/消息摘录序列化协议
+// Guards: openspec:harness/摘录失锚降级
+// Guards: openspec:harness/消息摘录跳回的片段定位
 
 const PROVIDERS = standardProviders();
 

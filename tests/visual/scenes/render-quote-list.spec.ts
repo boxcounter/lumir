@@ -3,6 +3,8 @@ import { expectScreenshot } from "./expect-screenshot";
 import { readFileSync } from "node:fs";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
+// Guards: openspec:editor-live-preview/有序列表显示编号遵循 CommonMark
 
 // 引用内的列表（M138）：blockquote 里的有序/无序/嵌套列表按常规列表渲染——同一个
 // 标记 widget、同一套正文起点对齐。此前只有 callout 放开这条路径，

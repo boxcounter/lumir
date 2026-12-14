@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/双击标识符高亮同一变量
+// Guards: openspec:editor-live-preview/高亮呈现与生命周期
+// Guards: openspec:editor-live-preview/代码文件的结构解析（语言分层注册表）
 
 // 代码文件里双击标识符高亮同一变量（change code-variable-highlight，M198）的行为与视觉回归。
 //

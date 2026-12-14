@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/Enter 换行与自动缩进
 
 // M272（change enter-auto-indent）的**按键链路**：真 CM view + 真实 DOM KeyboardEvent
 //（`page.keyboard.press("Enter")`）→ CM keymap（本项目那条 `Prec.highest`）→ 命令 → 文档。

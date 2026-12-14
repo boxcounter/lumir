@@ -18,6 +18,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/有序列表 Enter 的结构连续性与稳定终态
+// Guards: openspec:editor-live-preview/真列表无空格空项的活动呈现
+// Guards: docs/specs/lists.md#S1 — 真列表无空格空项的活动呈现（显露）
+// Guards: docs/specs/lists.md#S2 — 非结构行按字面显示，与光标无关
+// Guards: docs/specs/lists.md#S4 — 转换时刻
+// Guards: docs/specs/lists.md#L10 — 有序列表 Enter 的结构连续性（change stabilize-list-editing-semantics-dec05）
 
 const PATH = "list-semantics-dec05.md";
 

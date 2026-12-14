@@ -10,6 +10,11 @@ import {
 } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { expectScreenshot } from "./expect-screenshot";
+// Guards: openspec:activatable-elements/链接菜单
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:activatable-elements/可激活元素的外观如实
+// Guards: openspec:keymap-commands/链接菜单命令——link.actions
+// Guards: adr:0010
 
 // ADR 0010 对齐链第 1 环（change align-link-activation-dec11）：链接激活的手势与外观。
 //

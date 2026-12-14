@@ -14,6 +14,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { stubTauri, configApplied, openedPaths, openedUrls, noteResolves, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/表格放大全屏查看
+// Guards: openspec:activatable-elements/链接菜单
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:activatable-elements/可激活元素的外观如实
+// Guards: adr:0010
 
 const fixtureDir = new URL("../fixtures/table-fullscreen/", import.meta.url);
 const SVG = readFileSync(new URL("../fixtures/markdown-combo/sample.svg", import.meta.url), "utf8");

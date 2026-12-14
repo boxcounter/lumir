@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { EVENT_DICT_DOC } from "./m115-fixture";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: docs/specs/table-reading.md#3. 最终呈现与列规则
+// Guards: docs/specs/foundation-markdown.md#2. 首帧与渲染合同
 
 // M115 真实桌面缺陷回归（合成事件登记文档配方，结构等价于原始复现文档）：上方
 // 存在未覆盖解析的巨型表格时，双击位于视口底部边缘的表头——raw→grid 翻转若落在

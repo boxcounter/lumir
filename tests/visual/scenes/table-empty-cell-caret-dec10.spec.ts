@@ -20,6 +20,10 @@ import { GFM } from "@lezer/markdown";
 import { emptyCellLanding } from "../../../src/selection-shape";
 import { gridTablesInRange } from "../../../src/cell-geometry";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/选区形状：线性范围与 cell 矩形
+// Guards: openspec:editor-live-preview/cell 矩形选区上的编辑
+// Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
+// Guards: openspec:editor-live-preview/IME 组合范围与作者选区分离
 
 const PATH = "empty-cell.md";
 

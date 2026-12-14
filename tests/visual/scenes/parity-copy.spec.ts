@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: docs/specs/foundation-markdown.md#4. 源码、编辑与失败保护
+// Guards: docs/specs/foundation-markdown.md#1. 质量边界
 
 const plain = "# 标题\n\n读一篇长文，这是首段。\n\n第二段正文。\n";
 const frontmatter = "---\ntitle: 测试属性\ntags: [one, two]\n---\n\n# 正文标题\n\n完整正文不能丢失。\n";
