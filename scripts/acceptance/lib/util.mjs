@@ -23,6 +23,14 @@ export function sleep(ms) {
  */
 export class InfraError extends Error {}
 
+/** 运行环境无效的终端输出行（评审 r1-delta2 P3-1）：主消息一行；有 `cause` 时多一行「原因：…」——
+ *  场景收尾的复位链合并抛错会把 try 里的原 InfraError 放在 cause 里，只打 message 会让根因藏进 steps.md。 */
+export function infraNoticeLines(e) {
+  const lines = [`  ⚠ 运行环境无效（非产品判红，请复跑）：${e.message}`];
+  if (e?.cause) lines.push(`    原因：${e.cause.message ?? String(e.cause)}`);
+  return lines;
+}
+
 export async function mkdirp(dir) {
   await mkdir(dir, { recursive: true });
   return dir;

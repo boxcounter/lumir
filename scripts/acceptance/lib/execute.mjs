@@ -39,6 +39,7 @@ import {
   injectClickWithModifiers,
   injectChordCGEvent,
   injectDrag,
+  injectPointer,
   injectHover,
   injectModifierCGEvent,
   injectWheel,
@@ -164,7 +165,7 @@ async function otherVaultSessionId(current) {
 /** 动作与断言的白名单：`--check` 用它做静态校验，避免写错 key 要等一整轮真机才发现。 */
 export const ACTIONS = new Set([
   "settle", "waitFor", "sleep", "key", "keys", "modifier", "type", "typeInNode", "click", "clickNodeText", "clickInNode", "clickEditor",
-  "doubleClick", "drag", "hover", "scroll", "focusWindow", "frontmost", "open", "configWrite", "restart", "record", "recordEditor",
+  "doubleClick", "drag", "pointer", "hover", "scroll", "focusWindow", "frontmost", "open", "configWrite", "restart", "record", "recordEditor",
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "resizeWindow", "clipboardRead",
   "clipboardImage", "clipboardText", "note", "migrateHarnessSessions", "invalidate", "envWrite", "envChmod", "mockFill",
   "waitForNotification", "clickNotification", "openNotificationCenter", "closeNotificationCenter",
@@ -415,6 +416,16 @@ export function releaseModifier(vars, inject = injectModifierCGEvent) {
   if (side === null) return null;
   const out = inject(side, "up");
   vars.__heldMetaSide = null;
+  return out;
+}
+
+/** 左键按住兜底（change native-drag-reveal-scenario-dec14，评审 r1 P2-1）：`pointer down` 记 `vars.__heldPointer`，
+ *  `pointer up` 成功才清；场景收尾 finally 若仍置位就补一次 up（与 `releaseModifier` 同口径）。失败时保留状态让 finally 能再试。 */
+export async function releasePointer(vars, inject = injectPointer) {
+  const held = vars.__heldPointer ?? null;
+  if (held === null) return null;
+  const out = await inject("up", held);
+  vars.__heldPointer = null;
   return out;
 }
 
@@ -1222,16 +1233,16 @@ export function checkScenario(scenario) {
     if (step.do === "layoutProbe") {
       const spec = step.layout;
       if (!isPlainTable(spec)) {
-        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent?, container? }`);
+        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent?, container?, reveal? }`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["line", "minRows", "indent", "container"].includes(key)) {
-            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent / container）`);
+          if (!["line", "minRows", "indent", "container", "reveal"].includes(key)) {
+            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent / container / reveal）`);
           }
         }
         // indent 与 runner / driver 同一份校验（validateLayoutCommand），这里静态先挡一次。
-        if (spec.indent !== undefined || spec.container !== undefined) {
-          const problem = validateLayoutCommand({ id: "check", line: 1, ...(spec.indent !== undefined ? { indent: spec.indent } : {}), ...(spec.container !== undefined ? { container: spec.container } : {}) });
+        if (spec.indent !== undefined || spec.container !== undefined || spec.reveal !== undefined) {
+          const problem = validateLayoutCommand({ id: "check", line: 1, ...(spec.indent !== undefined ? { indent: spec.indent } : {}), ...(spec.container !== undefined ? { container: spec.container } : {}), ...(spec.reveal !== undefined ? { reveal: spec.reveal } : {}) });
           if (problem) push(`${at} do=layoutProbe 的 layout.${problem}`);
         }
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
@@ -1591,6 +1602,11 @@ export function checkScenario(scenario) {
     // 等一整轮才发现——静态这里按「拼错即静默不生效」的同一口径挡掉。
     if (step.do === "drag" && step.selection !== undefined && (typeof step.selection !== "string" || !step.selection))
       push(`${at} do=drag 的 selection 需要非空字符串（选区正观测，与 ax.has 同一 matcher 口径）`);
+    if (step.do === "pointer") {
+      if (!["down", "move", "up"].includes(step.phase)) push(`${at} do=pointer 需要 phase: down | move | up`);
+      for (const key of ["dx", "dy"]) if (!Number.isFinite(step[key])) push(`${at} do=pointer 的 ${key} 需要数值（相对编辑器 AXTextArea 左上角的窗口局部点，与 clickEditor 同一口径）`);
+      if (step.phase === "move") for (const key of ["toDx", "toDy"]) if (!Number.isFinite(step[key])) push(`${at} do=pointer phase=move 的 ${key} 需要数值（终点，同一口径）`);
+    }
     if (step.do === "resizeWindow" && typeof step.width !== "number")
       push(`${at} do=resizeWindow 需要数值 width（height 缺省保持当前）`);
     if (step.do === "vaultSparse" && (!Number.isInteger(step.size) || step.size <= 0))
@@ -4136,6 +4152,7 @@ export async function runScenario(ctx, scenario) {
   }
 
   let result = null;
+  let primaryInfra = null; // try 里抛出的 InfraError：finally 合并复位失败时作 cause 保留
   try {
     // 场景 front-matter 的 `fixtures:` **不在这里拷贝**（M516）：它是场景的**初始状态**，
     // 必须早于 app 打开 vault（否则产品的首次枚举/会话恢复看到的是缺文件的 vault，见 run.mjs
@@ -4179,6 +4196,7 @@ export async function runScenario(ctx, scenario) {
     // 基建错误：记一条并把终态钉成 INVALID（statusOverride 压过按失败项推出来的 FAIL），
     // 再原样抛给 runner——退出码分档与「请复跑」的措辞归它（M379）。
     if (e instanceof InfraError) {
+      primaryInfra = e;
       evidence.record({ kind: "assert", ok: false, label: "[运行环境无效]", detail: e.message });
       evidence.statusOverride = "INVALID";
       throw e;
@@ -4187,22 +4205,36 @@ export async function runScenario(ctx, scenario) {
     const ax = await readAx(cu, ctx.pid).catch(() => null);
     await fail(`[场景异常] ${e.message}`, String(e.stack ?? "").split("\n").slice(1, 3).join(" | "), ax);
   } finally {
+    // 复位链（评审 r1-delta P3-1′）：左键 → Command → envChmod 依次**全部尝试**，失败只收集；
+    // 末尾合并成一个 InfraError 抛出（try 里原有的 InfraError 作为 cause 保留），任何一环失败都不跳过后面的复位。
+    const resetFailures = [];
+    if (vars.__heldPointer) {
+      try {
+        const out = await releasePointer(vars, ctx.injectPointer ?? injectPointer);
+        evidence.record({ kind: "note", text: `场景收尾复位左键（pointer 异常安全兜底）｜${out}` });
+      } catch (error) {
+        evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] 左键复位", detail: error.message });
+        resetFailures.push(`左键在场景收尾仍未抬起：${error.message}`);
+      }
+    }
     if (vars.__heldMetaSide) {
       try {
         const out = releaseModifier(vars, ctx.injectModifierCGEvent ?? injectModifierCGEvent);
         evidence.record({ kind: "note", text: `场景收尾复位 Command（异常安全兜底）｜${out}` });
       } catch (error) {
         evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] Command 复位", detail: error.message });
-        evidence.statusOverride = "INVALID";
-        throw new InfraError(`Command 在场景收尾仍未复位：${error.message}`);
+        resetFailures.push(`Command 在场景收尾仍未复位：${error.message}`);
       }
     }
     try {
       restoreEnvChmods();
     } catch (error) {
       evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] envChmod 复位", detail: error.message });
+      resetFailures.push(error.message);
+    }
+    if (resetFailures.length) {
       evidence.statusOverride = "INVALID";
-      throw new InfraError(error.message);
+      throw new InfraError(resetFailures.join("；"), primaryInfra ? { cause: primaryInfra } : undefined);
     }
     const fails = evidence.records.filter((r) => r.kind === "assert" && !r.ok);
     if (fails.length && /未取得|中途丢失/.test(ctx.foregroundNote ?? "")) {
@@ -5539,7 +5571,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       await waitLayoutReady(10_000);
       const tag = vars.$runTag ?? runTag();
       const id = `${tag}-layout-${Date.now().toString(36)}`;
-      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}), ...(spec.container ? { container: spec.container } : {}) });
+      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}), ...(spec.container ? { container: spec.container } : {}), ...(spec.reveal ? { reveal: spec.reveal } : {}) });
       const report = await waitLayoutReport(id, 20_000);
       if (report.fatal) {
         throw new InfraError(`layoutProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
@@ -6163,6 +6195,28 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         }
       }
       return `窗口局部 ${Math.round(first.local.x)},${Math.round(first.local.y)} → +${step.dx ?? 0},${step.dy ?? 0}｜${first.out}`;
+    }
+    // 拆开的按压序列（change native-drag-reveal-scenario-dec14）：phase=down 按住 → move 拖动 → up 抬起，
+    // 三段之间场景可以插 layoutProbe 读数（mode 5 的 `drag` 一气呵成，中途无法采样）。落点 = 编辑器
+    // AXTextArea bbox 左上角 + (dx,dy)（窗口局部点，与 clickEditor 同一份 contentClickGeometry 换算）。
+    // 场景应以 up 收尾；动作失败时按键可能仍按住，场景收尾 finally 会用 `releasePointer` 补一次 up（vars.__heldPointer）。
+    case "pointer": {
+      const fg = await (ctx.tryForeground ?? tryForeground)(cu, p, { retries: step.retries ?? 2 });
+      if (!fg.frontmost) {
+        throw new InfraError(`pointer 需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）：${foregroundWhy(fg)}`);
+      }
+      const ax = await readAx(cu, p, { mode: "full" });
+      const geo = (dx, dy) => contentClickGeometry({ textarea: ax.textarea, bounds: windowBounds(ax.text), shot: screenshotSize(ax.text), dx, dy, label: "pointer" });
+      const from = geo(step.dx, step.dy);
+      const to = step.phase === "move" ? geo(step.toDx, step.toDy) : null;
+      const inject = ctx.injectPointer ?? injectPointer;
+      // down 可能已投递而回执丢失：先记再注入（多一次 up 无害，漏一次 up 会让左键一直按住）。
+      if (step.phase === "down") vars.__heldPointer = from.point;
+      const out = await inject(step.phase, from.point, to?.point);
+      if (step.phase === "up") vars.__heldPointer = null;
+      evidence.record({ kind: "note", text: `pointer ${step.phase} 自报：${out}` });
+      await sleep(step.settleMs ?? 150);
+      return `pointer ${step.phase}｜${out}`;
     }
     case "hover": {
       // 悬停（M443）：真机层驱动 hover 类 UI 的唯一通道（此前套件没有 hover 动词，hover 判据

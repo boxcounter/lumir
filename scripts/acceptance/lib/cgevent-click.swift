@@ -19,6 +19,10 @@
 //            造不出任何文本选区**（裸拖 / 前置 hover / 段内短拖三变体 3/3 全败，带修饰 flag 的
 //            点击——mode 6——也不延拓选区）。编辑器侧需要选区只用双击族（mode 2，套件动作
 //            `doubleClick`）或键盘 chord（`⌘A` 本机不可行）——见 REVIEW.md 「编辑器选区双击族」条。
+//   mode 10/11/12 = **拆开的按压序列**（change native-drag-reveal-scenario-dec14；套件动作 `pointer`）：
+//            10 = leftMouseDown at (x,y)（按住，不抬起）；11 = 从 (x,y) 插值 leftMouseDragged 到 (x2,y2)
+//            （不按下不抬起，须在 10 之后调用；按键状态由 window server 持有，跨进程有效）；
+//            12 = leftMouseUp at (x,y)。给「按压中途采样」用——mode 5 一气呵成，中途无法读数。
 //   mode 6 = 修饰键点击（需 mods [count]）：鼠标 down/up 带**修饰键 flags** 投递——DOM 侧因此拿到
 //            `metaKey` / `ctrlKey` / `shiftKey` / `altKey` 为真的点击（与 Playwright 的
 //            `click({ modifiers })` 同形）。**套件动作 `click` 的 `target.modifiers` 用这条**：
@@ -183,6 +187,31 @@ case 5:
     }
     usleep(40_000)
     post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: to, mouseButton: .left))
+case 10:
+    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left))
+    usleep(80_000)
+    print("pointer-down x=\(Int(point.x)) y=\(Int(point.y))")
+case 11:
+    guard args.count >= 6, let x2 = Double(args[4]), let y2 = Double(args[5]) else {
+        FileHandle.standardError.write("mode 11 需要第 5/6 个参数：移动终点 x2 y2\n".data(using: .utf8)!)
+        exit(2)
+    }
+    let to = CGPoint(x: x2, y: y2)
+    let moveSteps = 24
+    for i in 1...moveSteps {
+        let p = CGPoint(
+            x: point.x + (to.x - point.x) * Double(i) / Double(moveSteps),
+            y: point.y + (to.y - point.y) * Double(i) / Double(moveSteps),
+        )
+        post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left))
+        usleep(12_000)
+    }
+    usleep(40_000)
+    print("pointer-move x=\(Int(point.x)) y=\(Int(point.y)) -> x=\(Int(to.x)) y=\(Int(to.y))")
+case 12:
+    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left))
+    usleep(40_000)
+    print("pointer-up x=\(Int(point.x)) y=\(Int(point.y))")
 case 6:
     guard args.count >= 5 else {
         FileHandle.standardError.write("mode 6 需要第 5 个参数：修饰键清单（`,` 分隔的 cmd|shift|ctrl|opt）\n".data(using: .utf8)!)
