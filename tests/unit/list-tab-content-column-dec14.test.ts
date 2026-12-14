@@ -165,11 +165,10 @@ test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB �
     const p1 = itemOnLine(s1, 2);
     const parent = c1 ? parentItem(c1) : null;
     if (!c1 || !p1 || !parent || parent.from !== p1.from) { failures.push(label + " TAB 后不是上一项的子项 → " + JSON.stringify(s1.doc.toString())); continue; }
-    // 定义域外（另报 finding）：TAB 在 marker 前插空格会改变 marker 后 tab 的展开宽度，b 自身的内容列宽随之变化
-    //（如 `\t- \tb` 右移 2 列后 `-` 后空白从 3 列变 5 列，b 的首行正文变成缩进代码）。写回只许动行首空白，
-    // 这一类不在本不变量的定义域里。
+    // 列保持（change tab-shift-preserves-columns-dec14）：b 的「marker 列到内容列」宽度 SHALL 不变（marker 后 tab
+    // 的展开宽度会变时重写为等宽空格；此前这一类不在定义域里）。
     const width = (s: EditorState, n: number): number => commonMarkItemContentColumn(s.doc, itemOnLine(s, n)!) - markCol(s, n);
-    if (width(s1, 3) !== width(s0, 3)) { cases--; continue; }
+    if (width(s1, 3) !== width(s0, 3)) failures.push(label + " TAB 后 b 的 marker 到内容列宽度变了 → " + JSON.stringify(s1.doc.toString()));
     const sig1 = structure(s1).split("|");
     if (cont !== null && sig1[3] !== sig1[2]) failures.push(label + " TAB 后续行脱离 b → " + JSON.stringify(s1.doc.toString()));
     const back = listIndentChange(ranged(s1.doc.toString(), 3, last), "outdent");
@@ -191,8 +190,9 @@ test("评审 r1 定点：SHIFT+TAB 按列删到目标列，不按字节截", () 
   };
   // 修订前（按字节）：删掉 ` \t` 共 4 列，c 跳到顶层。
   assert.equal(out("- a\n  - b\n \t- c", 3, 3), "- a\n  - b\n  - c");
-  // 续行跟随 marker 的实际位移（2 列）；修订前（按字节）整段前缀被清空到第 0 列。
-  assert.equal(out("  - a\n    -\tb\n\t  c", 2, 3), "  - a\n  -\tb\n\tc");
+  // 续行跟随 marker 的实际位移（2 列）；修订前（按字节）整段前缀被清空到第 0 列。marker 后的 tab 左移后会变宽
+  //（从 3 列变成 1 列），按列保持重写为等宽的 3 个空格（change tab-shift-preserves-columns-dec14）。
+  assert.equal(out("  - a\n    -\tb\n\t  c", 2, 3), "  - a\n  -   b\n\tc");
 });
 
 // SHIFT+TAB 直接作用于行首含 tab 的子项（不经 TAB 生成）：子项 SHALL 恰好回到父项的同级（同一父 ListItem），
