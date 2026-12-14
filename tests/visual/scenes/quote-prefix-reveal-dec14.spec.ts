@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/引用前缀 `>` 与 callout 内容行的显露口径
 
 // change unify-quote-prefix-reveal-dec14（Alex 2026-12-14 裁决 B + 2a）的渲染层不变量：
 // 容器前缀 `>` 在任何选区下都不出现在渲染文本里；水平移动跨过它是一个原子步；内容起点 Backspace 删一层标记
