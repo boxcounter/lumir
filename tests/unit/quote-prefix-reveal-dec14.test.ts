@@ -13,7 +13,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { deleteMarkupBackward, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
-import { lineHiddenPrefixRanges, listHiddenRangeAt } from "../../src/preview/lists.ts";
+import { leftStepTarget, lineHiddenPrefixRanges, lineScreenKey, listHiddenRangeAt, planBackwardDelete } from "../../src/preview/lists.ts";
 import { emphasisRendered, isEmphasisNode, linkRendered } from "../../src/preview/inline-render-state.ts";
 import { completeTree } from "./syntax-tree.ts";
 
@@ -133,4 +133,66 @@ test("内容起点 Backspace：上游 deleteMarkupBackward 每次删最内一层
     deleteMarkupBackward({ state: s, dispatch: (tr) => { got = tr.state.doc.toString(); } });
     assert.equal(got, want, JSON.stringify(doc));
   }
+});
+
+function screenOf(s: EditorState, lineNo: number): string {
+  return lineScreenKey(s, s.doc.line(lineNo));
+}
+
+// 删除链（⌃H 与物理 Backspace 同一条，评审 r1 P2-1，lead 裁 A）：生产 planBackwardDelete 决定删什么。
+let lastDeleted: { from: number; to: number } = { from: 0, to: 0 };
+let lastChain: { from: number; to: number } | null = null;
+function backspaceAt(s: EditorState, p: number): EditorState {
+  let up: EditorState | null = null;
+  lastChain = null;
+  deleteMarkupBackward({ state: s, dispatch: (tr) => {
+    up = tr.state;
+    tr.changes.iterChangedRanges((a, b) => { lastChain = { from: a, to: b }; });
+  } });
+  const plan = planBackwardDelete(s, p, Math.max(0, p - 1), up);
+  if (plan === "upstream") { lastDeleted = lastChain!; return completeTree(up!); }
+  lastDeleted = plan;
+  return completeTree(s.update({ changes: plan, selection: { anchor: plan.from } }).state);
+}
+
+test("不变量 3：内容起点删除后屏幕必有可见变化（源码变化落在可见字符或整段隐藏区间上）", () => {
+  const r = rng(47);
+  let probes = 0;
+  let wholeRange = 0;
+  for (let i = 0; i < 2500; i++) {
+    const n = 1 + Math.floor(r() * 4);
+    const parts: string[] = [];
+    for (let k = 0; k < n; k++) parts.push(pick(r, PREFIX) + pick(r, ["q", "b **c**", "x y"]));
+    const doc = parts.join("\n");
+    const base = state(doc, 0);
+    for (let ln = 1; ln <= base.doc.lines; ln++) {
+      const line = base.doc.line(ln);
+      for (const range of lineHiddenPrefixRanges(base, line)) {
+        if (range.to === line.from || range.to > line.to) continue;
+        const s = state(doc, range.to);
+        const before = screenOf(s, ln);
+        const after = backspaceAt(s, range.to);
+        const lineAfter = after.doc.lineAt(after.selection.main.head).number;
+        probes++;
+        if (after.doc.toString() === doc.slice(0, range.from) + doc.slice(range.to)) wholeRange++;
+        const screenAfter = after.doc.toString() === doc ? before : screenOf(after, lineAfter);
+        // 删掉的范围 ⊆ ← 从内容起点逐步跨过的范围 ∪ 删除链原结果（上游或字素段）。
+        let s0 = range.to;
+        let reach = range.to;
+        for (let k = 0; k < 8 && s0 > 0; k++) { s0 = leftStepTarget(s, s0); reach = Math.min(reach, s0); }
+        const inLeft = lastDeleted.from >= reach && lastDeleted.to <= range.to;
+        const inChain = lastChain !== null && lastDeleted.from >= (lastChain as { from: number }).from && lastDeleted.to <= (lastChain as { to: number }).to;
+        assert.ok(inLeft || inChain, `删除范围越界：${JSON.stringify(lastDeleted)} ${JSON.stringify(doc)}`);
+        assert.notEqual(screenAfter, before, `内容起点 @${range.to - line.from} 删除后屏幕无变化：${JSON.stringify(doc)} → ${JSON.stringify(after.doc.toString())}`);
+      }
+    }
+  }
+  assert.ok(probes > 1500 && wholeRange > 50, `覆盖不足：${probes} 次删除 / ${wholeRange} 次整段删除`);
+});
+
+test("场景：引用续行行首 Backspace 与上一行并行（`> abc\\n> def` → `> abcdef`）；`- > q` 内容起点整段删除隐藏前缀", () => {
+  const a = state("> abc\n> def", 8);
+  assert.equal(backspaceAt(a, 8).doc.toString(), "> abcdef");
+  const b = state("- > q", 4);
+  assert.notEqual(screenOf(backspaceAt(b, 4), 1), screenOf(b, 1));
 });

@@ -103,3 +103,15 @@ test("内容起点 Backspace 删最内一层标记（上游 deleteMarkupBackward
   expect(after.replace("> 嵌套 *斜*", "> > 嵌套 *斜*")).toBe(DOC);
   expect(await leakedLines(page)).toEqual([]);
 });
+
+test("引用续行行首 Backspace 与 ⌃H：与上一行并行（屏幕必有变化）", async ({ page }) => {
+  for (const key of ["Backspace", "Control+h"]) {
+    await open(page);
+    const content = lineFrom(2) + LINES[1].indexOf("续行");
+    await setCaret(page, content);
+    await page.keyboard.press(key);
+    const after = await readDocument(page);
+    expect(after.split("\n")[0], key).toBe("> 普通引用 **粗**续行");
+    expect(await leakedLines(page)).toEqual([]);
+  }
+});

@@ -41,7 +41,7 @@ import { codeContextAt } from "./code-context";
 import { isMermaidDiagram, mermaidBlockSet, onMermaidSettled } from "./mermaid";
 import { calloutMarkerDecorations, detectCallout } from "./callout";
 import type { CalloutInfo } from "./callout";
-import { containerBlockLine, containerChainAt, containerPrefixLength, hasQuoteAncestor, isContainerBlockLine } from "./containers";
+import { containerBlockLine, containerChainAt, containerPrefixLength, hasQuoteAncestor, isContainerBlockLine, quoteMarksBefore } from "./containers";
 import type { ContainerChain } from "./containers";
 import {
   beginPointerPress,
@@ -1743,14 +1743,17 @@ function collectSyntaxDecorations(
               decos.push(inBlockLineDecoration(chain, calloutOf, ref.node).range(l.from));
               // 代码块首行之后的行：其 `>` 是代码块节点的子节点（装饰遍历不进代码块），整段容器前缀
               // 在这里一次隐藏；首行的前缀由 QuoteMark 与下方的缩进隐藏承担。表格行的前缀由行首
-              // 间隙的隐藏承担（collectTableDecorations）。容器前缀恒渲染、不随光标显露（change
-              // unify-quote-prefix-reveal-dec14，与 QuoteMark 同口径）；水平原子步见 containers.ts 的 containerPrefixHiddenRanges。
+              // 间隙的隐藏承担（collectTableDecorations）。光标驻留时只显露 `>` 之前的项缩进（空白，合同 (j)）；`>` 与分隔空格
+              // 恒隐藏（change unify-quote-prefix-reveal-dec14，与 QuoteMark 同口径；区间与 containers.ts containerPrefixHiddenRanges 同一份）。
               if (block.kind === "code") {
                 // 首行：`>`（及其前的缩进）由 QuoteMark / 下方的缩进隐藏承担，这里只补最后一个 `>`
                 // 之后、引用里那个列表项的项缩进（块在引用内的列表项里时）。
                 const start = line.from === block.from ? containerPrefixLength(doc, line, block.chain, false) : 0;
                 const prefixEnd = containerPrefixLength(doc, line, block.chain);
-                hideCodeLinePrefix(line, start, prefixEnd, decos);
+                if (!touchesSelection(line.from, line.to)) hideCodeLinePrefix(line, start, prefixEnd, decos);
+                else if (line.from !== block.from) {
+                  for (const i of quoteMarksBefore(line.text, prefixEnd, start)) hideMark(view, line.from + i, line.from + i + 1, decos, true, false);
+                }
                 // 前缀切片在 `>` 前的 tab 处停下时，语法树仍认的 QuoteMark 补隐藏（容器前缀恒渲染；与
                 // containers.ts containerPrefixHiddenRanges 同一份区间）。
                 tree.iterate({ from: line.from + prefixEnd, to: line.to, enter: (m) => {
@@ -1766,10 +1769,11 @@ function collectSyntaxDecorations(
             // 「引用与 callout 容器链里的行首空白可见与列带几何」）：列表项缩进与 lazy 行的空白由 ListLayout 的列带
             // 装饰按 X(j) 画出，这里不再隐藏。非段落块的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式、
             // ATX 与 setext 标题、分隔线）
-            // 隐藏容器前缀里的缩进（合同 (j)），恒隐藏、不随光标显露（change unify-quote-prefix-reveal-dec14）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
+            // 沿用修订前的「隐藏 + 光标驻留时显露」（合同 (j)：这些是 `>` 之前的空白，非语法字符；`>` 本身由 QuoteMark 分支恒隐藏）；
+            // 判据与列表层跳过列带的是同一份（isContainerBlockLine）。
             const lazy = lineQuoteDepth(line.text) < chain.quotes.length;
             const blockLine = isContainerBlockLine(view.state, tree, line);
-            if (blockLine && (lazy || chain.items.some((item) => item !== null))) {
+            if (blockLine && (lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
               hideQuoteIndent(line, decos, lazy);
             }
           }

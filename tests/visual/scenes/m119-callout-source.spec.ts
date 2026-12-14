@@ -48,6 +48,7 @@ test("callout 内容行按节点显露（只显露光标所在的构造），`>`
   // 普通引用行同判：光标进入加粗显露 `**`，`>` 不显露
   await quoteLine.locator(".cm-lp-strong").click();
   await expect(quoteLine).toContainText("**加粗**");
+  await expect(quoteLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(0);
   await expect(quoteLine).not.toContainText(">");
   // 光标仍在该行但落在加粗之外：强调回到渲染态，`>` 仍不显露
   const afterBold = CALLOUT_DOC.indexOf("> 普通引用 **加粗**") + "> 普通引用 **加粗**".length + 1;
@@ -61,6 +62,8 @@ test("callout 内容行按节点显露（只显露光标所在的构造），`>`
   await expect(quoteLine).not.toContainText("**");
   await expect(quoteLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
   await expect(contentLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
+  // 离开后 callout 行恢复渲染：`**` 不裸露
+  await expect(contentLine).not.toContainText("**");
 
   await page.locator(".cm-line", { hasText: "末尾段落" }).click();
   await expect(contentLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
