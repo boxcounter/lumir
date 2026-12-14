@@ -13,7 +13,7 @@
 
 ## 3. 验证
 
-- [ ] 3.1 `scripts/gate.sh quick`
-- [ ] 3.2 受影响视觉 spec（m239-list-tab-indent）
-- [ ] 3.3 真机回扫场景 43 / 888 / 890（需 lead 申请时段）
-- [ ] 3.4 最终 tip 整档 `scripts/gate.sh visual`
+- [x] 3.1 `scripts/gate.sh quick`
+- [x] 3.2 受影响视觉 spec（m239-list-tab-indent）
+- [x] 3.3 真机回扫场景 43 / 888 / 890（2026-12-14，tip 87bdb9cf，3/3 PASS）
+- [x] 3.4 最终 tip 整档 `scripts/gate.sh visual`
