@@ -15,6 +15,7 @@ import type { Line, Text } from "@codemirror/state";
 import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
 import { columnAt, columnSpan, indentRegion, lineQuoteDepth, quotePrefixEnd, whitespaceToColumn } from "./indent-columns";
 import { listItemAt } from "./preview/block-nodes";
+import { commonMarkItemContentColumn } from "./preview/containers";
 
 // ---------------------------------------------------------------------------
 // 行模型（change rework-list-tab-line-model-nov27）
@@ -34,7 +35,8 @@ import { listItemAt } from "./preview/block-nodes";
 //   `ListItem`；先命中 `FencedCode` / `CodeBlock` / `Table` / `HTMLBlock` 的行不写；不属于任何
 //   列表项的行（段落 / 标题 / 引用正文）不写。纯空白行不写（不留下行尾空白）。
 // - **步长**：项首行的父项（最近的祖先列表项）marker 行**不在行集内**时用结构目标——TAB 的
-//   目标列 = 上一同级项的内容列（marker 位 + marker 宽 + 其后空格），SHIFT+TAB 的目标列 =
+//   目标列 = 上一同级项的 CommonMark 内容列（containers.ts `commonMarkItemContentColumn`，tab 按制表位
+//   展开、marker 后空白超过 4 列时取 marker 后一列；change fix-list-tab-offset-dec14），SHIFT+TAB 的目标列 =
 //   最近祖先列表项的 marker 列（无祖先项即 0）；续行用所属项的内容列宽（marker 宽 + 其后空
 //   格）。列都是**绝对列**：同一列表各项的引用前缀宽度相同，绝对列比较与解析器的判定同义
 //   （实测：`1. a` + `\n   2. b` 嵌套、`\n  2. b` 不嵌套；父项 marker 更宽时按内容列取值，
@@ -147,22 +149,21 @@ function ancestorListItem(item: ListSyntaxNode): ListSyntaxNode | null {
   return null;
 }
 
-/** 项 marker 的**列**（行内偏移：`ListMark.from` 减本行行首）。 */
+/** 项 marker 的**列**（绝对视觉列，tab 按制表位展开；change fix-list-tab-offset-dec14 前是行内字节偏移，
+ *  marker 前有 tab 时与解析器的列口径不一致）。 */
 function itemMarkerColumn(state: EditorState, item: ListSyntaxNode): number | null {
-  const mark = item.getChild("ListMark");
-  return mark ? mark.from - state.doc.lineAt(mark.from).from : null;
-}
-
-/** 项 marker 之后第一个内容字符的列（marker 宽 + 其后空格，行内偏移）。TAB 写入侧的目标偏移：只认空格、
- *  不按 CommonMark 的「超过 4 列取 marker + 1」封顶——与 containers.ts 的 `commonMarkItemContentColumn`、
- *  lists.ts 的 `itemBodyColumn` 是不同问题（见前者注释），不得互相替代。 */
-function itemMarkerContentOffset(state: EditorState, item: ListSyntaxNode): number | null {
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const line = state.doc.lineAt(mark.from);
-  let column = mark.to - line.from;
-  while (column < line.text.length && line.text[column] === " ") column++;
-  return column;
+  return columnAt(line.text, mark.from - line.from);
+}
+
+/** 项的内容列（绝对视觉列）＝ TAB 写入侧的目标列。直接取 containers.ts 的 `commonMarkItemContentColumn`
+ *（change fix-list-tab-offset-dec14）：此前只数 marker 后的空格、不封顶，`-      a` 下的项被推到 7 列成了缩进代码块，
+ *  `-\ta` 下的项只推 1 列仍同级。不变量：TAB 后的项 SHALL 成为上一项的子项，写入不越过内容列 + 3。 */
+function itemMarkerContentOffset(state: EditorState, item: ListSyntaxNode): number | null {
+  if (!item.getChild("ListMark")) return null;
+  return commonMarkItemContentColumn(state.doc, item);
 }
 
 /** 列表节点的直接 `ListItem` 子节点（组内成员，按文档序）。 */
