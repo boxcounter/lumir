@@ -19,3 +19,14 @@
 ## Impact
 
 - 无配置、无数据迁移；切换链路、dirty 门、归属解析不变。
+
+## 节点 2：归档记录
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（分支 `dsh-a1631144-ce7c`） | `3f3f339c`、`81f25937`、`c33b9999` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | quick `GATE RESULT: 15/15 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP = tsc-visual 依赖未装） |
+| native PASS | 是 | bundle flavour（成品 CSP）898 / 127 / 127g 3/3 PASS，`.local/acceptance/2026-12-14/` |
+| 独立评审 | r1 changes-requested → r2 clean-with-nits | `.local/reviews/open-file-on-vault-reveal-dec14-r1.md`、`-r2.md` |
+| archived | 否：待归档 | 无 |
