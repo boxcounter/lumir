@@ -29,4 +29,4 @@
 | machine PASS | 是 | quick `GATE RESULT: 15/15 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP = tsc-visual 依赖未装） |
 | native PASS | 是 | bundle flavour（成品 CSP）898 / 127 / 127g 3/3 PASS，`.local/acceptance/2026-12-14/` |
 | 独立评审 | r1 changes-requested → r2 clean-with-nits | `.local/reviews/open-file-on-vault-reveal-dec14-r1.md`、`-r2.md` |
-| archived | 否：待归档 | 无 |
+| archived | 是（合并 `1ec006b3`，归档提交 `e2375289`） | 包装器输出 `Specs updated successfully`（~2）、修链 0 处；`--archived` PASS（2 条 MODIFIED / 47 段 / 0 丢段） |
