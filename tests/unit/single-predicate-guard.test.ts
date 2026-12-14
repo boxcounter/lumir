@@ -102,7 +102,7 @@ export function violations(files: ReadonlyMap<string, string>, rules: readonly P
 function sourceFiles(): Map<string, string> {
   const all: string[] = [];
   walk(path.join(root, "src"), all);
-  return new Map(all.map((f) => [path.relative(root, f).split(path.sep).join("/"), readFileSync(f, "utf8")]));
+  return new Map(all.map((f) => [path.relative(root, f).split("\\").join("/"), readFileSync(f, "utf8")]));
 }
 
 test("单一真源：容器链辅助判定只出现在各自的居所", () => {
