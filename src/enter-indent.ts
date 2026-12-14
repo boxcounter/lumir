@@ -131,6 +131,7 @@ function splitContext(base: Transaction): SplitContext | null {
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const markerText = doc.sliceString(mark.from, mark.to);
+  // single-predicate-allow: 对语法树已认定的 ListMark 文本判有序形态，不认定「是不是列表」
   if (!/^\d{1,9}[.)]$/.test(markerText)) return null;
   const paragraph = item.getChild("Paragraph");
   if (!paragraph) return null;
@@ -234,6 +235,7 @@ export function listSplitContinuityChanges(base: Transaction): ChangeSet | null 
   const context = splitContext(base);
   if (context === null) return null;
   const { doc, item, list, mark, markerText } = context;
+  // single-predicate-allow: 对语法树已认定的 ListMark 文本判是否为 1. / 1)
   if (!/^1[.)]$/.test(markerText)) return null;
 
   // 首项：列表子序列里的第一个非 QuoteMark 节点（引用列表在项之间夹 QuoteMark）。

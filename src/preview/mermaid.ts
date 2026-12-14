@@ -379,6 +379,7 @@ export function mermaidBlockSet(state: EditorState): DecorationSet {
   const { doc } = state;
   let maybe = false;
   for (let n = 1; n <= doc.lines; n++) {
+    // single-predicate-allow: 全文预筛：文档里有没有 mermaid 字样，不判定某个围栏是不是 mermaid
     if (doc.line(n).text.includes("mermaid")) {
       maybe = true;
       break;

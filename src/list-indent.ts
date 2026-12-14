@@ -333,6 +333,7 @@ function collectListGroups(
         const markerTo = clamp(mapPos(mark.to));
         const line = doc.lineAt(markerFrom);
         const text = doc.sliceString(markerFrom, markerTo);
+        // single-predicate-allow: 对语法树已认定的 ListMark 文本取编号数字
         const digits = /^(\d{1,9})[.)]$/.exec(text)?.[1] ?? null;
         memberLines.push(line.number);
         memberByLine.set(line.number, {
@@ -370,6 +371,7 @@ function collectListGroups(
 /** 行首 marker 数字段的兜底定位（旧树没覆盖到该行时用）：引用前缀 + 缩进之后、`\d{1,9}` + `.` / `)`。 */
 function markerDigitsInLine(text: string): { offset: number; digits: string } | null {
   const offset = quotePrefixEnd(text);
+  // single-predicate-allow: 旧树未覆盖该行时的编号兜底定位（前缀扫描已走 quotePrefixEnd）
   const hit = /^(\d{1,9})[.)]/.exec(text.slice(offset));
   return hit ? { offset, digits: hit[1] } : null;
 }
