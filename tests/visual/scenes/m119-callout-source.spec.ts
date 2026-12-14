@@ -4,11 +4,9 @@ import { readDocument } from "./parity-checks";
 // Guards: openspec:editor-live-preview/live preview 装饰层
 // Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
 
-// M119：callout 内容行在光标进入时显露 inline 格式源码标记（真实桌面缺陷：
-// 光标所在行的「加粗」仍是渲染态而非编辑态）。口径同 M110 的行级显露
-//（QuoteMark / [!type]）：选区触及节点所跨行即跳过样式与标记隐藏装饰；
-// 仅 callout（detectCallout 命中的 blockquote）内的节点适用——普通引用
-// 的 inline 格式保持渲染态，不受影响。
+// M119 的 callout 内容行行级显露已退役（change unify-quote-prefix-reveal-dec14，Alex 2026-12-14 裁决 B + 2a）：
+// callout 内容行与普通段落同判、按节点显露——光标碰到哪个构造只显露那一个；容器前缀 `>` 在任何选区下都不显露。
+// 本文件第一条用例钉这两条新口径（M119 原缺陷「光标到不了定界符旁」由节点级显露本身满足：光标进入强调即显露其定界符）。
 
 const CALLOUT_DOC = `# Callout 源码显露
 
@@ -28,7 +26,7 @@ async function openCalloutDoc(page: import("@playwright/test").Page) {
   await expect(page.locator(".cm-lp-callout-type")).toHaveCount(1);
 }
 
-test("光标进入 callout 内容行显露 inline 源码标记，离开恢复；普通引用不受影响", async ({ page }) => {
+test("callout 内容行按节点显露（只显露光标所在的构造），`>` 恒不显露；普通引用同判", async ({ page }) => {
   await openCalloutDoc(page);
   const contentLine = page.locator(".cm-line.cm-lp-callout-line", { hasText: "第一行" });
   const quoteLine = page.locator(".cm-line.cm-lp-quote-line", { hasText: "普通引用" });
@@ -39,28 +37,22 @@ test("光标进入 callout 内容行显露 inline 源码标记，离开恢复；
   await expect(contentLine.locator(".cm-lp-em", { hasText: "斜体" })).toHaveCount(1);
   await expect(contentLine).not.toContainText("**");
 
-  // 光标进入（点击「加粗」词上）：该行显露完整源码标记，样式装饰消失
+  // 光标进入「加粗」：只显露这一个强调的 `**`，同行的斜体与行内代码保持渲染态（节点范围级，裁决 2a）
   await contentLine.locator(".cm-lp-strong").click();
   await expect(contentLine).toContainText("**加粗**");
-  await expect(contentLine).toContainText("`code`");
-  await expect(contentLine).toContainText("*斜体*");
-  await expect(page.locator(".cm-lp-callout-line .cm-lp-strong")).toHaveCount(0);
-  await expect(page.locator(".cm-lp-callout-line .cm-lp-inline-code")).toHaveCount(0);
-  await expect(page.locator(".cm-lp-callout-line .cm-lp-em")).toHaveCount(0);
-  // 行级口径：同一行的 > 引用标记也显露（M110 既有行为，口径一致）
-  await expect(contentLine).toContainText(">");
-  // 普通引用行不受影响：加粗仍渲染，** 不裸露
-  await expect(quoteLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
-  await expect(quoteLine).not.toContainText("**");
+  await expect(contentLine.locator(".cm-lp-strong")).toHaveCount(0);
+  await expect(contentLine.locator(".cm-lp-em", { hasText: "斜体" })).toHaveCount(1);
+  await expect(contentLine.locator(".cm-lp-inline-code", { hasText: "`code`" })).toHaveCount(1);
+  await expect(contentLine).not.toContainText("*斜体*");
+  // 容器前缀恒渲染：光标在该行，`>` 仍不显露（裁决 B）
+  await expect(contentLine).not.toContainText(">");
 
-  // 光标移入普通引用行的加粗范围：> 显露（M110 全引用通用），该强调范围也显露源码
-  //（M168 起强调范围是节点范围级：光标落在范围内即显露该范围，与行级显露互不替代）
+  // 普通引用行同判：光标进入加粗显露 `**`，`>` 不显露
   await quoteLine.locator(".cm-lp-strong").click();
-  await expect(quoteLine).toContainText(">");
   await expect(quoteLine).toContainText("**加粗**");
   await expect(quoteLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(0);
-  // 反例对照：光标仍在这一行、但落在加粗范围之外（"保持渲染" 处）——行级显露照旧（> 可见），
-  // 强调范围回到渲染态（** 不裸露）。这条把「节点范围级」与「行级」分开钉死。
+  await expect(quoteLine).not.toContainText(">");
+  // 光标仍在该行但落在加粗之外：强调回到渲染态，`>` 仍不显露
   const afterBold = CALLOUT_DOC.indexOf("> 普通引用 **加粗**") + "> 普通引用 **加粗**".length + 1;
   await page.evaluate((pos) => {
     const view = (document.querySelector(".cm-content") as unknown as { cmTile: { root: { view: any } } }).cmTile.root.view;
@@ -68,14 +60,13 @@ test("光标进入 callout 内容行显露 inline 源码标记，离开恢复；
     view.focus();
   }, afterBold);
   await page.waitForTimeout(80);
-  await expect(quoteLine).toContainText(">");
+  await expect(quoteLine).not.toContainText(">");
   await expect(quoteLine).not.toContainText("**");
   await expect(quoteLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
-  // callout 行恢复渲染态
   await expect(contentLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
+  // 离开后 callout 行恢复渲染：`**` 不裸露
   await expect(contentLine).not.toContainText("**");
 
-  // 光标移出所有引用：全部恢复渲染
   await page.locator(".cm-line", { hasText: "末尾段落" }).click();
   await expect(contentLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);
   await expect(quoteLine.locator(".cm-lp-strong", { hasText: "加粗" })).toHaveCount(1);

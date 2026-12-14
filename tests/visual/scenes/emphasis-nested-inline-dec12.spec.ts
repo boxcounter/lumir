@@ -469,7 +469,7 @@ async function readOneLine(page: Page, lineNo: number): Promise<Glyph[] | null> 
   return null;
 }
 
-test("显露矩阵：外层强调显露（端点相接 / 内容内 / callout 内容行被触及）时整段显露源码，内层构造不留渲染态", async ({ page }, testInfo) => {
+test("显露矩阵：外层强调显露（端点相接 / 内容内；callout 内容行与普通段落同判，裁决 2a）时整段显露源码，内层构造不留渲染态", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   await guardPageChannel(
     page,
@@ -484,10 +484,9 @@ test("显露矩阵：外层强调显露（端点相接 / 内容内 / callout 内
         const c = REVEAL_CASES[i];
         const line = DOC.split("\n")[c.wrappedLine - 1];
         const lineFrom = DOC.split("\n").slice(0, c.wrappedLine - 1).reduce((n, l) => n + l.length + 1, 0);
+        // callout 内容行不再有行级显露（change unify-quote-prefix-reveal-dec14）：与其它块同样把光标放进外层强调。
         const at =
-          c.block === "callout内容行"
-            ? lineFrom + line.indexOf("前") + 1
-            : i % 2 === 0
+          i % 2 === 0
               ? lineFrom + line.indexOf(c.wrappedSrc)
               : lineFrom + line.indexOf("甲");
         await p.locator(".cm-content").evaluate((el, pos) => {

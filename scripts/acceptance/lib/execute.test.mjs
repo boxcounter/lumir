@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, parsePatternString, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
@@ -5445,4 +5445,83 @@ test("$outside 根入口护栏：根是符号链接时写 / 删都抛 InfraError
     (e) => e instanceof InfraError && /符号链接/.test(e.message),
   );
   assert.ok(fs.existsSync(path.join(external, "keep.md")), "不得删符号链接目标里的文件");
+});
+
+// ── matcher：`/源码/flags` 的 flags 解析（editor.not "/^> /m" 旧构建假绿）──────────────────────
+// 根因：旧 matcher 只认「首尾都是 /」才解正则；`/^> /m` 末尾是 m、不是 /，整串被当**字面子串**——
+// 编辑器文本里永远不含 "/^> /m" ⇒ not 恒绿、has 恒红。
+const quoteDoc = "正文\n> 引用行\n结尾";
+test("matcher flags：/^> /m 命中多行文本的行首（has 判绿、not 判红）", () => {
+  assert.equal(matcher("/^> /m").test(quoteDoc), true);
+  const strippedDoc = "正文\n引用行\n结尾";
+  assert.equal(matcher("/^> /m").test(strippedDoc), false, "反向必红：无引用前缀的文本不得命中");
+});
+test("matcher flags：不再把 /…/flags 整串当子串（旧口径复现）", () => {
+  const legacy = (s) => (s.length > 1 && s.startsWith("/") && s.endsWith("/") ? new RegExp(s.slice(1, -1), "m") : { test: (v) => v.includes(s) });
+  assert.equal(legacy("/^> /m").test(quoteDoc), false, "旧口径对带 > 的文本也判不命中（not 恒绿的根因）");
+  assert.equal(matcher("/^> /m").test(quoteDoc), true, "新口径命中");
+});
+test("matcher flags：i / s / u 各自生效且有区分度", () => {
+  assert.equal(matcher("/abc/i").test("xABCx"), true);
+  assert.equal(matcher("/abc/").test("xABCx"), false, "无 i 时区分大小写");
+  assert.equal(matcher("/a.b/s").test("a\nb"), true);
+  assert.equal(matcher("/a.b/").test("a\nb"), false, "无 s 时 . 不跨行");
+  assert.equal(matcher("/^\\u{1F600}$/u").test("😀"), true);
+  assert.equal(matcher("/^.$/u").test("😀"), true);
+  assert.equal(matcher("/^.$/").test("😀"), false, "无 u 时代理对是两个码元");
+});
+test("matcher flags：flag 组合与恒带 m（无 flag / 只写 i 时 ^ 仍按行锚）", () => {
+  assert.equal(matcher("/^b/").test("a\nb"), true);
+  assert.equal(matcher("/^B/i").test("a\nb"), true);
+  assert.equal(matcher("/^B.c/is").test("a\nb\nc"), true);
+  assert.equal(matcher("/^B.c/im").test("a\nb\nc"), false, "无 s：. 不跨行");
+  assert.deepEqual(parsePatternString("/x/ims"), { kind: "regex", source: "x", flags: "mis" });
+});
+test("matcher flags：not 形态（用 test 取反）有区分度", () => {
+  const m = matcher("/^> /m");
+  assert.equal(!m.test("正文\n> 引用"), false, "有前缀时 not 必红");
+  assert.equal(!m.test("正文\n引用"), true, "无前缀时 not 绿");
+});
+test("matcher：末尾不是纯 flag 字母的串仍是子串（路径不受影响）", () => {
+  assert.equal(parsePatternString("/usr/local").kind, "substring");
+  assert.equal(parsePatternString("/etc/hosts").kind, "substring");
+  assert.equal(parsePatternString("/tmp").kind, "substring");
+  assert.equal(matcher("/usr/local").test("see /usr/local/bin"), true);
+  assert.equal(parsePatternString("/abc/").kind, "regex");
+});
+test("matcher flags：不支持 / 重复的 flag 与非法源码一律报错，不降级成子串", () => {
+  for (const bad of ["/x/g", "/x/y", "/x/d", "/x/v", "/x/mm", "/x/ig", "/(/m", "/(/"]) {
+    assert.equal(parsePatternString(bad).kind, "error", bad);
+    assert.throws(() => matcher(bad), /无法解析/, bad);
+  }
+});
+test("checkScenario：--check 对无法解析的 /…/flags 报 problem，合法写法不报", () => {
+  const mk = (editor) => ({ id: "t", item: 1, steps: [{ do: "settle", expect: [{ editor }] }] });
+  const p1 = checkScenario(mk({ not: "/^> /g" }));
+  assert.ok(p1.some((p) => /无法解析/.test(p)), JSON.stringify(p1));
+  const p2 = checkScenario(mk({ has: "/(/m" }));
+  assert.ok(p2.some((p) => /无法解析/.test(p)), JSON.stringify(p2));
+  assert.equal(checkScenario(mk({ not: "/^> /m" })).filter((p) => /无法解析/.test(p)).length, 0);
+  assert.equal(checkScenario(mk({ has: "/usr/local" })).filter((p) => /无法解析/.test(p)).length, 0);
+});
+
+test("matcher：源码含未转义 / 的多段路径按子串（/usr/local/sim 不被当 flags=sim）", () => {
+  for (const p of ["/usr/local/sim", "/opt/a/mu", "/tmp/x/is"]) {
+    assert.equal(parsePatternString(p).kind, "substring", p);
+  }
+  assert.equal(matcher("/usr/local/sim").test("cd /usr/local/sim"), true);
+  assert.equal(matcher("/usr/local/sim").test("usr local"), false, "反向必红：不得退化成正则 usr/local");
+  // 转义的 \/ 与类内的 / 仍是正则
+  assert.deepEqual(parsePatternString("/a\\/b/i"), { kind: "regex", source: "a\\/b", flags: "mi" });
+  assert.equal(parsePatternString("/[/]x/m").kind, "regex");
+  // 已知边界：两段路径末段纯 m/i/s/u 字母（/home/sim）无法与「正则 home + flags sim」区分，按正则；路径请写 /\\/home\\/sim/
+  assert.equal(parsePatternString("/home/sim").kind, "regex");
+  // 无 flag 后缀的 /a/b/ 仍是正则源码 a/b（866 的 '/notes/Alpha\\.md|…/' 即此形态）
+  assert.deepEqual(parsePatternString("/notes/a/"), { kind: "regex", source: "notes/a", flags: "m" });
+  assert.equal(matcher("/notes/Alpha\\.md|x/").test("notes/Alpha.md"), true);
+});
+test("checkScenario：ax.notInValue 的 /…/flags 写错在 --check 报 problem", () => {
+  const mk = (ax) => ({ id: "t", item: 1, steps: [{ do: "settle", expect: [{ ax }] }] });
+  const p = checkScenario(mk({ scope: {}, order: ["a"], notInValue: "/x/g" }));
+  assert.ok(p.some((x) => /notInValue.*无法解析/.test(x)), JSON.stringify(p));
 });

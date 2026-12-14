@@ -7,7 +7,7 @@ import { EDITOR_FONT_FAMILY_TOKEN } from "../typography";
 import { pointerPressFrame, revealSelection } from "./reveal-gate";
 import { t } from "../copy";
 import { scheduleCompositionSettle } from "../composition-settle";
-import { containerChainAt, containerLineSegments, isContainerBlockLine } from "./containers";
+import { containerChainAt, containerLineSegments, containerPrefixHiddenRanges, isContainerBlockLine } from "./containers";
 import type { ContainerLine } from "./containers";
 import { detectCallout } from "./callout";
 import { LIST_LINE_STOP_NODES, SETEXT_STOP_NODES } from "./block-nodes";
@@ -355,6 +355,84 @@ export function lineTouchesSelection(state: EditorState, line: Line): boolean {
   return revealSelection(state).ranges.some((r) => r.from <= line.to && r.to >= line.from);
 }
 
+/** 一行行首恒隐藏的源码区间（合并后按文档序）：列表层的 marker / 引用列表前缀（`listLineRender`），并上引用容器前缀
+ *  （containers.ts `containerPrefixHiddenRanges`：`>` 与分隔空格等，change unify-quote-prefix-reveal-dec14）。相邻区间合并成一个
+ *  原子步（`- > a` 的 marker 与 `>` 都隐藏，跨过它们是一步）。 */
+export function lineHiddenPrefixRanges(state: EditorState, line: Line): { from: number; to: number }[] {
+  const tree = syntaxTree(state);
+  const render = listLineRender(tree, state.doc, line, lineTouchesSelection(state, line));
+  const raw = [...(render.hidden ? [render.hidden] : render.prefix ?? []), ...containerPrefixHiddenRanges(state, tree, line)].sort((a, b) => a.from - b.from);
+  const merged: { from: number; to: number }[] = [];
+  for (const r of raw) {
+    const last = merged[merged.length - 1];
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+    else merged.push({ from: r.from, to: r.to });
+  }
+  return merged;
+}
+
+/** 一行「屏幕上看得见的样子」：去掉恒隐藏前缀后的可见文本、引用层数、列表嵌套层数、是否带列表 marker（删除可见性判据用；
+ *  列表凸出一级改变的是嵌套层数与横向位置，可见文本可能不变）。
+ *  维护纪律：新增任何会改变行外观的渲染维度（新的隐藏区间、缩进几何、行级样式等）时，MUST 同步补进本判据——漏补的维度会让
+ *  「外观已变」被误判为「屏幕不变」，删除计划随之去删 ← 跨过的范围（嵌套层数即此前漏掉的一维）。判据由
+ *  tests/unit/quote-prefix-reveal-dec14.test.ts 的「不变量 3」属性测试钉住。 */
+export function lineScreenKey(state: EditorState, line: Line): string {
+  const tree = syntaxTree(state);
+  const hidden = lineHiddenPrefixRanges(state, line);
+  let visible = "";
+  for (let p = line.from; p < line.to; p++) if (!hidden.some((r) => r.from <= p && p < r.to)) visible += state.doc.sliceString(p, p + 1);
+  let marker = false;
+  tree.iterate({ from: line.from, to: line.to, enter: (ref) => { if (ref.name === "ListMark" && ref.from >= line.from && ref.to <= line.to) marker = true; } });
+  let listDepth = 0;
+  for (let node: Node | null = tree.resolveInner(line.to, -1); node; node = node.parent) if (node.name === "ListItem") listDepth++;
+  return JSON.stringify([visible, containerChainAt(tree, line).quotes.length, listDepth, marker]);
+}
+
+/** 一次删除后屏幕是否变化：行数变了（并行）即变；否则比较光标所在行的 lineScreenKey。 */
+function screenChanged(before: EditorState, after: EditorState): boolean {
+  if (after.doc.lines !== before.doc.lines) return true;
+  const a = before.doc.lineAt(before.selection.main.head);
+  const b = after.doc.lineAt(after.selection.main.head);
+  return a.number !== b.number || lineScreenKey(before, a) !== lineScreenKey(after, b);
+}
+
+/** `←` 从 `pos` 走一步的落点（纯函数，与水平原子步同一份判定）：退一个字符（含换行；代理对整体退），落进隐藏区间内部时钳到左端。 */
+export function leftStepTarget(state: EditorState, pos: number): number {
+  if (pos <= 0) return 0;
+  let cand = pos - 1;
+  const code = state.doc.sliceString(cand, pos).charCodeAt(0);
+  if (code >= 0xdc00 && code <= 0xdfff && cand > 0) cand -= 1;
+  return listHiddenRangeAt(state, cand, false) ?? cand;
+}
+
+/** 向后删除的计划（⌃H 与物理 Backspace 同一条删除链，change unify-quote-prefix-reveal-dec14 评审 r1 P2-1，lead 裁 A）：
+ *  1. 上游 deleteMarkupBackward 的结果（`upstream`，调用方给出事务后的 state）屏幕有变化即用它；
+ *  2. 否则字素删除（`clusterFrom`）屏幕有变化即用它（字素落进隐藏前缀时屏幕不变，由第 3 步整段删）；
+ *  3. 否则删掉 `←` 从 pos 起会跨过的范围：逐步取 leftStepTarget，直到删掉 [s, pos) 后屏幕有变化（引用续行行首即与上一行并行：
+ *     `> abc\n> def` 在 def 行首 → `> abcdef`）。删除与移动同口径，不另写「删到上一行行尾」的规则。
+ *  返回 `"upstream"` 或要删的区间；都不产生可见变化时退回第 2 步的区间（文档首行行首等）。 */
+export function planBackwardDelete(
+  state: EditorState,
+  pos: number,
+  clusterFrom: number,
+  upstream: EditorState | null,
+): "upstream" | { from: number; to: number } {
+  const settle = (st: EditorState) => {
+    ensureSyntaxTree(st, Math.min(st.doc.length, st.doc.lineAt(st.selection.main.head).to + 1), 50);
+    return st;
+  };
+  if (upstream && screenChanged(state, settle(upstream))) return "upstream";
+  const tryRange = (from: number) => screenChanged(state, settle(state.update({ changes: { from, to: pos }, selection: { anchor: from } }).state));
+  const grapheme = clusterFrom;
+  if (grapheme < pos && tryRange(grapheme)) return { from: grapheme, to: pos };
+  let s = pos;
+  for (let step = 0; step < 8 && s > 0; step++) {
+    s = leftStepTarget(state, s);
+    if (tryRange(s)) return { from: s, to: pos };
+  }
+  return { from: grapheme, to: pos };
+}
+
 /** 水平移动落在列表隐藏区间内部时的钳制落点（合同 docs/specs/editor-caret.md 的 C6：
  *  隐藏源码区间是一个原子步）。`pos` 严格落在区间内部才钳制——与 CM `atomicRanges` 的
  *  `skipAtomicRanges` 同口径（`from < pos < to`）：边界位本身是可见的停靠点，不移动。
@@ -362,8 +440,7 @@ export function lineTouchesSelection(state: EditorState, line: Line): boolean {
 export function listHiddenRangeAt(state: EditorState, pos: number, forward: boolean): number | null {
   const doc = state.doc;
   const line = doc.lineAt(pos);
-  const render = listLineRender(syntaxTree(state), doc, line, lineTouchesSelection(state, line));
-  for (const range of render.hidden ? [render.hidden] : render.prefix ?? []) {
+  for (const range of lineHiddenPrefixRanges(state, line)) {
     if (pos > range.from && pos < range.to) return forward ? range.to : range.from;
   }
   return null;

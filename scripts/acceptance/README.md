@@ -1274,6 +1274,8 @@ M140 r1 评审实证：`/PAUSE-PROBE[\\s\\S]*$/` 在 `m` 下恒真（`[\s\S]*` �
 PASS，只有锚定那条 FAIL）。要锚定这类行，把 `- [\d+] ` 前缀写进模式，或索性只锚在**带括号的项名**上
 （`/AXMenuItem \(Close\)/`——另两项的项名里都不含 `(Close)` 这个子串）。
 
+**`/…/flags` 写法**：`matcher()` 认 `/源码/` 与 `/源码/flags`，flags 只收 `m i s u`（不可重复），恒带 `m`（`^` / `$` 按行锚）。末尾是 flag 字母却写了 `g` / `y` / `d` / `v`、重复 flag，或源码非法，`--check` 报 problem、运行期抛错，**不静默降级成子串**（旧实现只认首尾都是 `/` 的串，`editor: { not: "/^> /m" }` 被当字面子串，`not` 恒绿）。末尾不是纯 flag 字母的串（`/usr/local`）仍按子串。带 flag 后缀、且源码里含**未转义的 `/`**（类 `[…]` 内除外）的串也按子串（真正的正则字面量不可能含它），所以 `/usr/local/sim` 仍是路径；无 flag 后缀的 `/notes/a\.md/`（源码含 `/`）仍按正则。**剩下两段路径边界**：① `/home/sim` 这类「两段、末段恰由不重复的 m/i/s/u 字母组成」的路径无法与「正则 `home` + flags `sim`」区分，会被当正则；② 末段含 `d g v y` 或重复字母的两段路径（`/x/dim`）报错（响亮失败）。路径判据请避开这两种形态，或写成 `/\/home\/sim/` 正则。**`--check` 覆盖的字段**（经 `pushBare`）：`ax.has/not/focused(role,name)/notInValue/count.pattern`、`editor|file|clipboard.has/not`、`file.count.pattern`、`metaLine.time`、`waitFor.has/not`、`waitForFile.has/count.pattern`、`drag.selection`、`verify.pattern/target.any`、步骤级 `target.any/help/anchor.any`、`geom.target.any`；其余走 `matcher()` 的位置写错只在运行期抛错。`node.name` 是裸正则源（不经 `matcher()`），由它自己的「编译不过」检查覆盖。解析单一真源是 `lib/execute.mjs` 的 `parsePatternString`。
+
 **裸串里写正则转义 = 永远命中 0 次**（M556）：`\(` / `\.` / `\d` 这类序列只在 `/…/` 里解成正则；
 不带 `/…/` 时 `matcher()` 按子串搜「反斜杠 + 字符」两字符序列，而被匹配的文本里只有字符本身，
 于是正向断言恒假红、负向断言恒绿（M553 的场景 161/162 首跑即此：AX 证明元素都在、断言假红）。
