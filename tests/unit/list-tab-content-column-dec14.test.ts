@@ -172,7 +172,6 @@ test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB �
     else if (markCol(s2, 3) !== markCol(s0, 3)) failures.push(label + " SHIFT+TAB 后 marker 列 " + markCol(s2, 3) + " ≠ 原列 " + markCol(s0, 3));
   }
   assert.ok(cases >= 1000, "定义域内用例数 " + cases);
-  if (process.env.LUMIR_PRINT_CASES) process.stdout.write("CASES " + cases + "\n");
   assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
 });
 
@@ -218,6 +217,5 @@ test("SHIFT+TAB：行首含 tab 的子项回到父项同级、marker 列对齐�
     }
   }
   assert.ok(cases >= 500, "定义域内用例数 " + cases);
-  if (process.env.LUMIR_PRINT_CASES) process.stdout.write("OUT-CASES " + cases + "\n");
   assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
 });
