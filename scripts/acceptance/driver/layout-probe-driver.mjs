@@ -229,6 +229,39 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     };
   };
 
+  // 可选 `reveal`（change native-drag-reveal-scenario-dec14）：按压期间布局不动的读数。
+  //   anchor：目标行里的参照文字（首次出现处的首字符）；报它的屏幕坐标（`view.coordsAtPos`，视口坐标）。
+  //   widgets：CSS 选择器清单，报各自在场个数（渲染态构造 widget 的在场性）。
+  //   save / against：save 把本次 anchor 坐标存进驱动内存（按名），against 报与已存坐标的差 dx / dy。
+  // 只读 DOM / 几何，不 dispatch。WKWebView 的 coordsAtPos 有 ≤1px 截断，判「不动」按 |Δ| ≤ 1。
+  const saved = (globalThis.__lumirRevealSaved ??= {});
+  const revealReport = (view, line, spec) => {
+    const at = line.text.indexOf(spec.anchor);
+    if (at < 0) fatal(`第 ${line.number} 行里找不到参照文字 ${JSON.stringify(spec.anchor)}`);
+    const rect = view.coordsAtPos(line.from + at, 1);
+    if (!rect) fatal(`参照文字 ${JSON.stringify(spec.anchor)} 不在视口里（coordsAtPos 为 null）`);
+    const x = round(rect.left);
+    const y = round(rect.top);
+    const out = { reveal_anchor_x: x, reveal_anchor_y: y, reveal_widgets: {} };
+    for (const sel of spec.widgets ?? []) out.reveal_widgets[sel] = view.contentDOM.querySelectorAll(sel).length;
+    out.reveal_widget_total = Object.values(out.reveal_widgets).reduce((a, b) => a + b, 0);
+    out.reveal_sel_empty = view.state.selection.main.empty;
+    if (spec.save) saved[spec.save] = { x, y };
+    if (spec.against) {
+      const base = saved[spec.against];
+      if (!base) fatal(`没有名为 ${spec.against} 的已存坐标（先用 save 存基线）`);
+      out.reveal_dx = round(x - base.x);
+      out.reveal_dy = round(y - base.y);
+      out.reveal_still = Math.abs(x - base.x) <= 1 && Math.abs(y - base.y) <= 1;
+    }
+    const cr = view.contentDOM.getBoundingClientRect();
+    out.reveal_content_left = round(cr.left);
+    out.reveal_content_top = round(cr.top);
+    out.reveal_head = view.state.selection.main.head;
+    out.reveal_anchor_sel = view.state.selection.main.anchor;
+    return out;
+  };
+
   const runProbe = (cmd) => {
     const view = findView();
     if (!view) fatal("找不到编辑器 EditorView（.editor-pane .cm-content 无 cmTile）");
@@ -244,9 +277,11 @@ if (!globalThis.__lumirAcceptanceLayoutProbe) {
     const lineHeight = view.defaultLineHeight;
     const indent = cmd.indent ? indentReport(view, line, cmd.indent) : {};
     const container = cmd.container ? containerReport(view, line, cmd.container) : {};
+    const reveal = cmd.reveal ? revealReport(view, line, cmd.reveal) : {};
     return {
       ...indent,
       ...container,
+      ...reveal,
       id: cmd.id,
       line: lineNo,
       from: line.from,

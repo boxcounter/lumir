@@ -20,12 +20,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
+import { channelSpecProblem, checkScenario, classifyWindowDragFailure, clickWithRetry, contentClickGeometry, diffStatTrees, establishEditorFocus, focusedRoleReading, geomBaselineProblem, isStaleIndexError, KEY_CHANNELS, keyChannel, keysTarget, loadScenario, matcher, modifierSpecProblem, modifierTransitionProblem, notificationBaseline, notificationMatches, pickFreshNotification, planNodeIntoView, planWheelFallback, pointToShotPx, readAxForScreenPoint, readOnlyStatTree, readStableEditor, releaseModifier, releasePointer, resolveKeysTarget, runScenario, runTag, sampleWindowPx, scanEmbeddedJson, scopedAxOrder, screenshotSize, settleEditorless } from "./execute.mjs";
 import { copyFixture, fixturesDir, resolveVaultActionPath } from "./app.mjs";
 import { menuClickInvocation } from "./native-menu.mjs";
 import { coordsSpace, findNode, mainWindowPlan, nodeName, parseNodes, uiNodes, windowBounds, windowDirectory } from "./ax.mjs";
 import { injectChordCGEvent, isNamedKeySpec, parseChordSpec, parseKeyWindowState, readAx, SETTLE_SAMPLE_MS, settle, StepError } from "./drive.mjs";
-import { InfraError, repoRoot, secondVaultDir } from "./util.mjs";
+import { InfraError, infraNoticeLines, repoRoot, secondVaultDir } from "./util.mjs";
 
 /** 临时根（每个用例一份，跑完不清也无妨——全在 `os.tmpdir()` 下）。 */
 function tmpRoot(name) {
@@ -49,6 +49,7 @@ function stubCtx(root, opts = {}) {
     cu: opts.cu ?? {},
     injectModifierCGEvent: opts.injectModifierCGEvent,
     injectDrag: opts.injectDrag,
+    injectPointer: opts.injectPointer,
     tryForeground: opts.tryForeground,
     readFrontmostPid: opts.readFrontmostPid,
     pid: opts.pid ?? 0,
@@ -4021,6 +4022,108 @@ test("modifier：down 已尝试但回执失败时，finally 仍必须尝试同�
     (error) => error instanceof InfraError && /回执缺失/.test(error.message),
   );
   assert.deepEqual(calls, [["right", "down"], ["right", "up"]], "可能已投递的 down MUST 进入 finally 复位");
+});
+
+test("pointer：释放成功才清状态；失败保留落点供 finally 重试，空调用零注入", async () => {
+  const vars = {};
+  assert.equal(await releasePointer(vars, () => { throw new Error("不应调用"); }), null);
+  vars.__heldPointer = { x: 10, y: 20 };
+  await assert.rejects(releasePointer(vars, async () => { throw new Error("swift up"); }), /swift up/);
+  assert.deepEqual(vars.__heldPointer, { x: 10, y: 20 }, "失败时不能假装已抬起");
+  const calls = [];
+  await releasePointer(vars, async (phase, point) => { calls.push([phase, point]); return "pointer-up"; });
+  assert.deepEqual(calls, [["up", { x: 10, y: 20 }]]);
+  assert.equal(vars.__heldPointer, null);
+});
+
+/** pointer 场景的合成快照：窗口矩形 + 截图尺寸 + 带 bbox 的编辑器 AXTextArea（contentClickGeometry 需要的三样）。 */
+const POINTER_AX = [
+  "# Lumir App State",
+  "",
+  "- app: Lumir",
+  "- pid: 1",
+  "- element_count: 3",
+  "- captured_bounds: x=8 y=40 w=1200 h=800 (screen points)",
+  "- screenshot: 1200×800 px",
+  "- coords: bbox `@x,y w×h` and click/scroll/drag x,y are screenshot pixels (origin = top-left of the screenshot)",
+  "",
+  "```text",
+  '- [0] AXApplication "Lumir"',
+  '  - [1] AXWindow "Lumir" @0,0 1200×800',
+  '    - [166] AXTextArea = "# 文档正文" (focused) @300,100 600×500',
+  "```",
+].join("\n");
+
+/** 跑一个 pointer 场景：injectPointer 替身按 failOn 在指定 phase 抛错，返回调用序列与证据。 */
+async function runPointerScenario(root, { steps, failOn = {}, injectModifierCGEvent } = {}) {
+  useTmpEnv(root);
+  const calls = [];
+  const cu = { state: async () => ({ text: POINTER_AX, image: null }) };
+  const injectPointer = async (phase, from, to) => {
+    calls.push({ phase, from, to });
+    if (failOn[phase]) throw failOn[phase];
+    return `pointer-${phase}`;
+  };
+  const tryForeground = async () => ({ frontmost: true, frontPid: 0, method: "already-frontmost", attempts: [] });
+  const ctx = stubCtx(root, { cu, injectPointer, tryForeground, injectModifierCGEvent, readFrontmostPid: () => 0 });
+  try {
+    const { status } = await runScenario(ctx, { id: "pointer-held", item: 0, title: "pointer 兜底", file: path.join(root, "pointer-held.md"), steps });
+    return { status, calls, records: ctx.evidence.records };
+  } catch (e) {
+    return { rejected: e, calls, records: ctx.evidence.records };
+  }
+}
+const pointerStep = (phase, extra = {}) => ({ name: `pointer ${phase}`, do: "pointer", phase, dx: 10, dy: 20, ...extra });
+
+test("pointer：down → move，move 抛 InfraError ⇒ 场景收尾补发 up（落在 down 点），证据有复位行", async () => {
+  const res = await runPointerScenario(tmpRoot("pointer-held-move-fail"), {
+    steps: [pointerStep("down"), pointerStep("move", { toDx: 90, toDy: 20 }), pointerStep("up")],
+    failOn: { move: new InfraError("模拟 move 注入失败") },
+  });
+  assert.ok(res.rejected instanceof InfraError && /move 注入失败/.test(res.rejected.message), "原 InfraError 照常上抛");
+  assert.deepEqual(res.calls.map((c) => c.phase), ["down", "move", "up"], "move 失败后 finally 必须补发 up（场景自己的 up 步已被跳过）");
+  assert.deepEqual(res.calls[2].from, res.calls[0].from, "补发的 up 落在 down 的点");
+  assert.ok(res.records.some((r) => r.kind === "note" && /场景收尾复位左键/.test(r.text)), "证据要有左键复位行");
+});
+
+test("pointer：down 本身抛错（回执丢失）⇒ 仍补发 up；正常 down → up 不重复抬起", async () => {
+  const lost = await runPointerScenario(tmpRoot("pointer-held-down-lost"), {
+    steps: [pointerStep("down")],
+    failOn: { down: new InfraError("模拟 down 已投递但回执缺失") },
+  });
+  assert.ok(lost.rejected instanceof InfraError && /回执缺失/.test(lost.rejected.message));
+  assert.deepEqual(lost.calls.map((c) => c.phase), ["down", "up"], "可能已投递的 down MUST 进入 finally 复位（记账在 inject 之前）");
+  const clean = await runPointerScenario(tmpRoot("pointer-held-clean"), {
+    steps: [pointerStep("down"), pointerStep("up")],
+  });
+  assert.equal(clean.status, "PASS");
+  assert.deepEqual(clean.calls.map((c) => c.phase), ["down", "up"], "正常 up 后 finally 不再补抬");
+});
+
+test("复位链：左键补抬失败不跳过 Command 复位；末尾合并抛一个 InfraError 并以原 InfraError 为 cause", async () => {
+  const modCalls = [];
+  const res = await runPointerScenario(tmpRoot("reset-chain"), {
+    steps: [
+      { name: "按住 Command", do: "modifier", side: "left", phase: "down" },
+      pointerStep("down"),
+      pointerStep("move", { toDx: 90, toDy: 20 }),
+    ],
+    failOn: { move: new InfraError("模拟 move 注入失败"), up: new Error("swift up 失败") },
+    injectModifierCGEvent: (side, phase) => { modCalls.push([side, phase]); return `modifier phase=${phase}`; },
+  });
+  assert.ok(res.rejected instanceof InfraError);
+  assert.match(res.rejected.message, /左键在场景收尾仍未抬起：swift up 失败/);
+  assert.deepEqual(modCalls, [["left", "down"], ["left", "up"]], "左键复位失败后 Command 仍被复位");
+  assert.ok(res.rejected.cause instanceof InfraError && /move 注入失败/.test(res.rejected.cause.message), "原 InfraError 作为 cause 保留");
+});
+
+test("infraNoticeLines：有 cause 时多打一行「原因：…」，无 cause 只有主消息", () => {
+  const plain = infraNoticeLines(new InfraError("单独的错"));
+  assert.equal(plain.length, 1);
+  assert.match(plain[0], /运行环境无效.*单独的错/);
+  const merged = infraNoticeLines(new InfraError("左键在场景收尾仍未抬起：swift up 失败", { cause: new InfraError("原始 move 失败") }));
+  assert.equal(merged.length, 2);
+  assert.match(merged[1], /^\s+原因：原始 move 失败$/);
 });
 
 // ── `$runTag`（M752）：跨运行唯一的占位符 ────────────────────────────────────

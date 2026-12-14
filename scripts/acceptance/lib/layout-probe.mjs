@@ -43,6 +43,14 @@ export function validateLayoutCommand(command) {
     if (c.extra !== undefined && (!Number.isInteger(c.extra) || c.extra < 0)) return "container.extra 需要非负整数";
     if (c.quoteList && (!Number.isInteger(c.k) || c.k < 1 || typeof c.bodyUnits !== "number" || !(c.bodyUnits > 0))) return "container.quoteList 需要 k（正整数）与 bodyUnits（正数）";
   }
+  if (command.reveal !== undefined) {
+    const r = command.reveal;
+    if (!r || typeof r !== "object") return "reveal 需要对象 { anchor, widgets?, save?, against? }";
+    for (const key of Object.keys(r)) if (!["anchor", "widgets", "save", "against"].includes(key)) return `reveal.${key} 未知键（允许：anchor / widgets / save / against）`;
+    if (typeof r.anchor !== "string" || r.anchor === "") return "reveal.anchor 需要非空字符串";
+    if (r.widgets !== undefined && (!Array.isArray(r.widgets) || r.widgets.some((s) => typeof s !== "string" || s === ""))) return "reveal.widgets 需要非空字符串数组（CSS 选择器）";
+    for (const key of ["save", "against"]) if (r[key] !== undefined && (typeof r[key] !== "string" || r[key] === "")) return `reveal.${key} 需要非空字符串`;
+  }
   return null;
 }
 
