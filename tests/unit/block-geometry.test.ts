@@ -283,3 +283,12 @@ test("选区 / IME / 视口不是几何输入：同一文档重复求值与视�
   }
   assert.ok(full.size === 57, "全量求值覆盖全部行");
 });
+
+test("C2：列表项里缩进 4 列以上的 ATX 标题按语法树取标题间距（change unify-container-predicates-dec14）", () => {
+  const doc = "a\n\n10. a\n    # h";
+  const shape = shapeAt(doc, 4);
+  assert.equal(shape.kind, "heading");
+  assert.equal(shape.headingLevel, 1);
+  assert.equal(shape.top, 24);
+  assert.equal(shape.bottom, 9);
+});

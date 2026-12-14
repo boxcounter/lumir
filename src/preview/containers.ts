@@ -1,6 +1,8 @@
 import type { syntaxTree } from "@codemirror/language";
 import { Facet } from "@codemirror/state";
 import type { EditorState, Line, Text } from "@codemirror/state";
+import { CONTAINER_BLOCK_NODES } from "./block-nodes";
+import { charColumns, columnSpan, quotePrefixEnd } from "../indent-columns";
 
 // @lezer/common 不是直接依赖（见 lists.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
 type Node = ReturnType<typeof syntaxTree>["topNode"];
@@ -72,13 +74,13 @@ export function containerPrefixLength(doc: Text, line: Line, chain: ContainerCha
   let col = 0;
   const ws = () => text[pos] === " " || text[pos] === "\t";
   const advance = () => {
-    col += text[pos] === "\t" ? 4 - (col % 4) : 1;
+    col += charColumns(text[pos], col);
     pos++;
   };
   for (let k = 0; k < chain.quotes.length; k++) {
     const item = chain.items[k];
     if (item) {
-      const target = itemContentColumn(doc, item);
+      const target = commonMarkItemContentColumn(doc, item);
       while (pos < text.length && ws() && col < target) advance();
     }
     let spaces = 0;
@@ -92,7 +94,7 @@ export function containerPrefixLength(doc: Text, line: Line, chain: ContainerCha
   }
   // 最内层引用之内的列表项：再剥到该项的内容列（`withTail` 为假时只剥到最后一个 `>` 之后）。
   if (withTail && chain.tail) {
-    const target = itemContentColumn(doc, chain.tail);
+    const target = commonMarkItemContentColumn(doc, chain.tail);
     while (pos < text.length && ws() && col < target) advance();
   }
   return pos;
@@ -107,14 +109,14 @@ export const containerBlockLine = Facet.define<(state: EditorState, pos: number)
  *  （change show-quote-leading-whitespace-dec13）。代码块 / 表格 / HTML 块是「Markdown 渲染保真」(j) 的块级结构（评审 r1 P2-1：
  *  HTML 块曾只在列表层被排除、隐藏侧漏判）；标题与分隔线是非段落块（与 lists.md 已知边界「列表项里的非段落块」同口径），
  *  标题按自己的字号排版，列带的空白自然宽按正文量，进列带会让正文偏开约 1px（评审 r1 同一探针复核时实测）。 */
-const CONTAINER_BLOCK_NODES = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "Table", "HorizontalRule", "SetextHeading1", "SetextHeading2", "ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5", "ATXHeading6"]);
+// 节点集合本身在 ./block-nodes.ts 的 `CONTAINER_BLOCK_NODES`（change unify-container-predicates-dec14）。
 
 /** 本行是不是容器里的块级结构行（含标题与分隔线这两种非段落块）——列表层的列带装饰（lists.ts `containerBandDecorations`，跳过）与渲染层的项缩进隐藏
  *  （livePreview.ts，保留隐藏）读这同一份判据（REVIEW.md「同一语义两处真源」条）。判定点 = 本行第一个既非空白也非 `>` 的字符：
  *  语法树把它归进 `CONTAINER_BLOCK_NODES` 之一，或 `containerBlockLine` 的提供方（块级公式）认它。只含空白与 `>` 的行不是。 */
 export function isContainerBlockLine(state: EditorState, tree: Tree, line: Line): boolean {
-  const offset = line.text.search(/[^ \t>]/);
-  if (offset < 0) return false;
+  const offset = quotePrefixEnd(line.text);
+  if (offset >= line.text.length) return false;
   const pos = line.from + offset;
   for (let node: Node | null = tree.resolveInner(pos, 1); node; node = node.parent) {
     if (CONTAINER_BLOCK_NODES.has(node.name)) return true;
@@ -173,7 +175,7 @@ export function containerLineSegments(
   let pos = 0;
   let col = 0;
   const ws = () => text[pos] === " " || text[pos] === "\t";
-  const width = () => (text[pos] === "\t" ? 4 - (col % 4) : 1);
+  const width = () => charColumns(text[pos], col);
   const segments: ContainerSegment[] = [];
   const bands: { layer: number; at: number }[] = [];
   let lazyLayer: number | null = null;
@@ -234,19 +236,23 @@ export function containerLineSegments(
   return { chain, segments, bands, lazyLayer };
 }
 
-/** 列表项内容列（绝对列，制表位展开）：项首行 marker 之后 1–4 个空白之后的那一列；marker 后
- *  没有内容或空白超过 4 列时取 marker 之后一列（CommonMark §5.2 的规则 2 / 3）。 */
-function itemContentColumn(doc: Text, item: Node): number {
+/** 列表项的 **CommonMark 内容列**（绝对列，制表位展开）：项首行 marker 之后 1–4 个空白之后的那一列；marker 后
+ *  没有内容或空白超过 4 列时取 marker 之后一列（CommonMark §5.2 的规则 2 / 3）。
+ *
+ *  回答的问题：解析器认为「续行要缩进到第几列才仍属本项」——容器前缀剥离（源码切片）用它。
+ *  与 lists.ts 的 `itemBodyColumn`（显示用的正文起点列 k：marker widget 吞掉其后**全部**空白、任务项取任务框之后）
+ *  是不同问题：`-      a` 的 CommonMark 内容列是 2，显示正文起点列是 7。list-indent.ts 的 `itemMarkerContentOffset`
+ *  是第三个问题（TAB 写入侧的目标偏移，只认空格）。三者分开命名，不得互相替代（change unify-container-predicates-dec14）。 */
+export function commonMarkItemContentColumn(doc: Text, item: Node): number {
   const mark = item.getChild("ListMark");
   if (!mark) return 0;
   const line = doc.lineAt(mark.from);
   const text = line.text;
-  let col = 0;
-  for (let i = 0; i < mark.to - line.from; i++) col += text[i] === "\t" ? 4 - (col % 4) : 1;
+  let col = columnSpan(text.slice(0, mark.to - line.from));
   const markEnd = col;
   let i = mark.to - line.from;
   while (i < text.length && (text[i] === " " || text[i] === "\t")) {
-    col += text[i] === "\t" ? 4 - (col % 4) : 1;
+    col += charColumns(text[i], col);
     i++;
   }
   if (i >= text.length || col - markEnd > 4) return markEnd + 1;

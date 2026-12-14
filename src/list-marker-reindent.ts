@@ -22,26 +22,13 @@ import { ChangeSet } from "@codemirror/state";
 import type { Transaction } from "@codemirror/state";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { markerTextAt } from "./preview/lists";
+import { listItemAt } from "./preview/block-nodes";
 import { columnAt, indentRegion, lineQuoteDepth, whitespaceToColumn } from "./indent-columns";
 
 type ListItemNode = ReturnType<typeof syntaxTree>["topNode"];
 type SyntaxTree = ReturnType<typeof syntaxTree>;
 
-/** 从 `pos` 向上找最近的列表项；先命中代码块 / 表格等非列表上下文时返回 null。 */
-function listItemAt(tree: SyntaxTree, pos: number): ListItemNode | null {
-  let node: ListItemNode | null = tree.resolveInner(pos, 1);
-  while (node && node.name !== "Document") {
-    if (node.name === "ListItem") {
-      const parent = node.parent;
-      return parent && (parent.name === "BulletList" || parent.name === "OrderedList") ? node : null;
-    }
-    if (node.name === "FencedCode" || node.name === "CodeBlock" || node.name === "Table" || node.name === "HTMLBlock") {
-      return null;
-    }
-    node = node.parent;
-  }
-  return null;
-}
+// 列表项归属：./preview/block-nodes.ts 的 `listItemAt`（change unify-container-predicates-dec14 收拢的单一实现）。
 
 /**
  * 上游事务里由 `renumberList` 引起、且内容列真的变化了的 ordered 项，其后的缩进补丁。

@@ -10,6 +10,8 @@ import { scheduleCompositionSettle } from "../composition-settle";
 import { containerChainAt, containerLineSegments, isContainerBlockLine } from "./containers";
 import type { ContainerLine } from "./containers";
 import { detectCallout } from "./callout";
+import { LIST_LINE_STOP_NODES, SETEXT_STOP_NODES } from "./block-nodes";
+import { columnSpan, indentColumnsAfterQuotePrefix, lineQuoteDepth, quotePrefixEnd, tabWidthAt } from "../indent-columns";
 
 type Node = ReturnType<typeof syntaxTree>["topNode"];
 type Tree = ReturnType<typeof syntaxTree>;
@@ -42,28 +44,24 @@ export interface ListLineInfo {
 
 export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   let offset = line.text.search(/\S/);
-  if (offset >= 0 && line.text[offset] === ">") {
+  if (lineQuoteDepth(line.text) > 0) {
     // 引用内的列表（M138）：行首是引用标记时内容位置在标记之后，扫过全部连续 `>` 与紧随
     // 的空格 / tab 后按常规列表判定——引用内的列表与正文里的列表同一套标记 widget、同一套
     // 等宽序号与正文缩进。此前只有 callout（M109）放开这一路径，普通引用的列表停在源码态；
     // 放开后 callout 与普通引用走同一分支（callout 本就是 blockquote），嵌套引用
     // `> > ` 也自然按最内层内容起点解析。`>` 后的分隔空白必须与 MARKER_TEXT_RE 的
     // `[ \t]?` 同字符面（`>\t1.` 与 `> 1.` 同属引用内列表）。
-    let content = offset;
-    while (line.text[content] === ">") {
-      content++;
-      // 引用标记后的分隔空白按 marker 正则的 `[ \t]?` 识别（change
-      // stabilize-list-editing-semantics-dec05）：只跳空格会让 `>\t1.` 的真列表判不出来。此处与
-      // MARKER_TEXT_RE 的 quote 分组同字符面。
-      while (content < line.text.length && (line.text[content] === " " || line.text[content] === "\t")) content++;
-    }
+    // 引用标记后的分隔空白按 marker 正则的 `[ \t]?` 识别（change
+    // stabilize-list-editing-semantics-dec05）：只跳空格会让 `>\t1.` 的真列表判不出来。前缀扫描取
+    // indent-columns.ts 的 `quotePrefixEnd`（change unify-container-predicates-dec14）。
+    const content = quotePrefixEnd(line.text);
     if (content < line.text.length) offset = content;
   }
   if (offset < 0) return { offset, item: null, first: false, rendered: false };
   let node: Node | null = tree.resolveInner(line.from + offset, 1);
   let body = false;
   while (node && node.name !== "ListItem") {
-    if (["FencedCode", "CodeBlock", "HTMLBlock", "Table", "Blockquote"].includes(node.name)) break;
+    if (LIST_LINE_STOP_NODES.has(node.name)) break;
     if (node.name === "Paragraph" || node.name === "Task") body = true;
     node = node.parent;
   }
@@ -72,38 +70,7 @@ export function listLineInfo(tree: Tree, doc: Text, line: Line): ListLineInfo {
   }
   const mark = node.getChild("ListMark");
   const first = mark !== null && doc.lineAt(mark.from).from === line.from;
-  return { offset, item: node, first, rendered: first || (body && indentAfterQuotePrefix(line.text) > 0) };
-}
-
-/** 行首容器前缀之后的源码缩进宽（**列数**）：跳过行首空白与每一层 `>`，每层 `>` 之后的第一列是
- *  标记自己的分隔符，返回最后一层之后剩下的缩进列数。tab 按 CommonMark §2.2 展开到 4 列制表位：
- *  `>` 后紧跟 tab 时 tab 占 3 列、其中 1 列是分隔符，剩 2 列算缩进（`> - a` / `>\tb` 的第二行
- *  因此是真续行，评审 r1 P3-2）。不在引用里时 = 行首空白的列数（顶层判据的真假逐值不变）。 */
-function indentAfterQuotePrefix(text: string): number {
-  let pos = 0;
-  let col = 0;
-  const advance = () => {
-    col += text[pos] === "\t" ? 4 - (col % 4) : 1;
-    pos++;
-  };
-  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) advance();
-  if (text[pos] !== ">") return col;
-  let indent = 0;
-  while (text[pos] === ">") {
-    advance();
-    // 分隔符只吃一列：空格整个吃掉；tab 吃掉其中一列，余下的列算缩进。
-    let carry = 0;
-    if (text[pos] === " ") advance();
-    else if (text[pos] === "\t") {
-      const before = col;
-      advance();
-      carry = col - before - 1;
-    }
-    const start = col;
-    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) advance();
-    indent = carry + (col - start);
-  }
-  return indent;
+  return { offset, item: node, first, rendered: first || (body && indentColumnsAfterQuotePrefix(line.text) > 0) };
 }
 
 /** 行首列表 marker 的文本级解析结果（纯文本形态，不读语法树）。
@@ -238,9 +205,7 @@ function plainItemParagraphLine(line: Line, info: ListLineInfo): boolean {
 
 /** 文本的列宽：tab 从文本起点按 CommonMark §2.2 展开到 4 列制表位（调用方传行首起的文本）。 */
 export function sourceColumns(text: string): number {
-  let col = 0;
-  for (const ch of text) col += ch === "\t" ? 4 - (col % 4) : 1;
-  return col;
+  return columnSpan(text);
 }
 
 /** 列表项 marker 行的正文起点列 k（合同 docs/specs/lists.md L1 的术语）：该行被 marker widget
@@ -321,18 +286,17 @@ function emptyMarkerWithoutSeparator(doc: Text, line: Line, mark: Node): boolean
 function setextCandidateShield(tree: Tree, doc: Text, line: Line): ListMarkerText | null {
   const marker = markerTextAt(line.text, line.from);
   if (marker === null || marker.marker !== "-" || marker.contentFrom !== line.to) return null;
-  for (let node: Node | null = tree.resolveInner(marker.markerFrom, 1); node; node = node.parent) {
-    const name = node.name;
-    if (name === "SetextHeading2") return marker;
-    if (
-      name === "SetextHeading1" || name.startsWith("ATXHeading") ||
-      name === "FencedCode" || name === "CodeBlock" || name === "HTMLBlock" ||
-      name === "Table" || name === "Document"
-    ) {
-      return null;
-    }
+  return inSetextUnderline(tree, marker.markerFrom) ? marker : null;
+}
+
+/** `pos` 向上先到 SetextHeading2（而不是 `SETEXT_STOP_NODES` 之一）：本行是 setext 标题下划线。
+ *  setext 源码隔离与 L6 内容起点共用这一份（此前逐字两份）。 */
+function inSetextUnderline(tree: Tree, pos: number): boolean {
+  for (let node: Node | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+    if (node.name === "SetextHeading2") return true;
+    if (SETEXT_STOP_NODES.has(node.name)) return false;
   }
-  return null;
+  return false;
 }
 
 export function listLineRender(tree: Tree, doc: Text, line: Line, editing: boolean): ListLineRender {
@@ -424,18 +388,7 @@ export function listContentStartAt(state: EditorState, pos: number): boolean {
   if (marker === null || !marker.spaced || marker.contentFrom !== pos) return false;
   // 只补 setext 候选：本行是 `-` 标记、语法树把它当作 SetextHeading2 的 HeaderMark。
   // 代码块 / 表格 / HTML / ATX 标题与 `=` 下线按树侧排除（与 setextCandidateShield 同一排除面）。
-  for (let node: Node | null = tree.resolveInner(marker.markerFrom, 1); node; node = node.parent) {
-    const name = node.name;
-    if (name === "SetextHeading2") return marker.marker === "-";
-    if (
-      name === "SetextHeading1" || name.startsWith("ATXHeading") ||
-      name === "FencedCode" || name === "CodeBlock" || name === "HTMLBlock" ||
-      name === "Table" || name === "Document"
-    ) {
-      return false;
-    }
-  }
-  return false;
+  return inSetextUnderline(tree, marker.markerFrom) && marker.marker === "-";
 }
 
 /** ol 显示编号（CommonMark）：每组以该组**首项**的源码数字为起始，组内按位置递增——
@@ -1568,7 +1521,7 @@ class ListLayout {
     for (let i = 0; i < text.length; i++) {
       const pos = from + i;
       const isTab = text[i] === "\t";
-      const span = isTab ? 4 - (abs % 4) : 1;
+      const span = isTab ? tabWidthAt(abs) : 1;
       const startRel = rel(abs);
       const end = q(x(rel(abs + span)));
       const natural = isTab ? tab : space;

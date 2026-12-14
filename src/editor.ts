@@ -45,8 +45,9 @@ import type { GotoLinePromptPort } from "./goto-line";
 import type { GutterCopyPort } from "./gutter-copy";
 import { detectFrontmatter, firstBodyLineStart, frontmatterBlockField, normalizeFrontmatterCaret } from "./preview/frontmatter";
 import { appRewrite, trustedLoad } from "./editor-annotations";
-import { findMathSpans } from "./preview/math";
-import type { MathSpan } from "./preview/math";
+import { mathSpansInWindow } from "./preview/math-lex";
+import type { MathSpan } from "./preview/math-lex";
+import { isMermaidFence } from "./preview/block-nodes";
 import { findTables, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
@@ -181,20 +182,17 @@ function blockWidgetBoundaries(state: EditorState, from: number, to: number): { 
     starts.push(fm.from);
     ends.push(fm.to);
   }
-  const sliceFrom = Math.max(0, from - 4096);
-  const sliceTo = Math.min(state.doc.length, to + 8192);
-  for (const span of findMathSpans(state.doc.sliceString(sliceFrom, sliceTo))) {
+  for (const span of mathSpansInWindow(state.doc, from, to, 4096, 8192)) {
     if (!span.display) continue;
-    starts.push(sliceFrom + span.from);
-    ends.push(sliceFrom + span.to);
+    starts.push(span.from);
+    ends.push(span.to);
   }
   syntaxTree(state).iterate({
     from,
     to,
     enter(ref) {
       if (ref.name !== "FencedCode") return;
-      const info = ref.node.getChild("CodeInfo");
-      if (info && state.doc.sliceString(info.from, info.to).trim() === "mermaid") {
+      if (isMermaidFence(state.doc, ref.node)) {
         starts.push(ref.from);
         ends.push(ref.to);
       }
@@ -488,11 +486,8 @@ function closingLineVisible(state: EditorState, s: MathSpan): boolean {
 }
 
 function mathSpanCrossed(state: EditorState, from: number, to: number, forward: boolean): MathSpan | null {
-  const winFrom = Math.max(0, Math.min(from, to) - 4096);
-  const winTo = Math.min(state.doc.length, Math.max(from, to) + 4096);
   let best: MathSpan | null = null;
-  for (const span of findMathSpans(state.doc.sliceString(winFrom, winTo))) {
-    const s: MathSpan = { from: winFrom + span.from, to: winFrom + span.to, display: span.display };
+  for (const s of mathSpansInWindow(state.doc, Math.min(from, to), Math.max(from, to), 4096, 4096)) {
     if (forward) {
       // from 在 span 起点或其左（span 内部意味着已显露、正常逐字符），且落点越过起点
       if (s.from < from || s.from >= to) continue;

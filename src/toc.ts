@@ -146,8 +146,10 @@ export interface TocHandle {
 /** ATX 标题节点名（H1–H6）。 */
 const ATX_HEADING = /^ATXHeading([1-6])$/;
 /** 行首的 `#` 标记串与紧随其后的空白。 */
+// single-predicate-allow: 大纲标题文本的显示清洗（去掉 # 定界符），是否标题由语法树给出
 const LEADING_MARKS = /^\s*#{1,6}[ \t]*/;
 /** 结尾标记：`#` 前必须有空白才算（CommonMark 口径，`## 标题##` 的 `##` 属正文）。 */
+// single-predicate-allow: 同上，大纲文本去掉结尾 # 的显示清洗
 const TRAILING_MARKS = /[ \t]+#+[ \t]*$/;
 
 /** 节流窗口（ms）：光标/滚动后的重算合并到这一档，避免每次按键都遍历语法树。 */
