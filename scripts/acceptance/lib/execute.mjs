@@ -395,7 +395,7 @@ const REGEX_ESCAPE = /\\(?:[(){}[\]|.*+?^$]|[dDwWsSbB])/;
  *  `glob.pattern` 这些**裸正则源**字段——它们不走 `matcher()`，`\.` 在那里是对的。 */
 function barePatternEscape(value) {
   if (typeof value !== "string" || value.length <= 1) return null;
-  if (value.startsWith("/") && value.endsWith("/")) return null;
+  if (parsePatternString(value).kind === "regex") return null;
   return REGEX_ESCAPE.exec(value)?.[0] ?? null;
 }
 
@@ -775,6 +775,11 @@ export function checkScenario(scenario) {
   const push = (m) => problems.push(`${scenario.id}: ${m}`);
   /** 走 `matcher()` 的判据值形态检查（M556）：`where` 是给人看的字段路径（`steps[2](名字) expect[0] ax.has`）。 */
   const pushBare = (where, value) => {
+    const flagProblem = patternFlagProblem(value);
+    if (flagProblem) {
+      push(`${where} 的 /…/flags 写法无法解析：${flagProblem}`);
+      return;
+    }
     const hit = barePatternEscape(value);
     if (!hit) return;
     push(
@@ -2110,12 +2115,52 @@ export async function loadScenario(file) {
   return { ...meta, id, idDeclared, body, bodyStepKeys, file };
 }
 
-/** 断言里的匹配：字符串按子串；/.../ 包起来按正则。 */
+/** 断言判据串的解析（单一真源：`matcher` / `countOccurrences` / `--check` 共用）。
+ *
+ *  - `/源码/` 或 `/源码/flags`：正则。flags 只收 `m i s u`（不可重复），**恒带 `m`**（`^` / `$` 按行锚，
+ *    存量口径）；`g y d v` 等其余 flag 一律报错。
+ *  - 其余（含 `/usr/local` 这类末尾不是纯 flag 字母的串）：子串。
+ *  - 末尾是 flag 字母却写了不支持 / 重复的 flag，或正则源码本身非法：报错——**不得**静默降级成子串
+ *    （降级后 `not` 恒绿、`has` 恒红：`editor: { not: "/^> /m" }` 曾在旧构建上假绿的根因）。
+ *  返回 `{ kind: "substring" | "regex" | "error", ... }`。 */
+export function parsePatternString(s) {
+  if (s.length > 1 && s.startsWith("/")) {
+    const k = s.lastIndexOf("/");
+    if (k > 0) {
+      const suffix = s.slice(k + 1);
+      if (suffix === "" || /^[dgimsuvy]+$/.test(suffix)) {
+        const source = s.slice(1, k);
+        const bad = [...suffix].filter((c) => !"misu".includes(c));
+        if (bad.length) return { kind: "error", reason: `不支持的 flag「${[...new Set(bad)].join("")}」（只收 m i s u）` };
+        if (new Set(suffix).size !== suffix.length) return { kind: "error", reason: `flag「${suffix}」重复` };
+        const flags = [...new Set("m" + suffix)].join("");
+        try {
+          new RegExp(source, flags);
+        } catch (e) {
+          return { kind: "error", reason: `正则源码非法：${e.message}` };
+        }
+        return { kind: "regex", source, flags };
+      }
+    }
+  }
+  return { kind: "substring" };
+}
+
+/** `--check` 用：判据值的 `/…/flags` 形态问题，无问题返回 null。 */
+export function patternFlagProblem(value) {
+  if (typeof value !== "string") return null;
+  const p = parsePatternString(value);
+  return p.kind === "error" ? p.reason : null;
+}
+
+/** 断言里的匹配：字符串按子串；`/.../flags` 按正则（恒带 m，见 `parsePatternString`）。 */
 export function matcher(pattern) {
   if (pattern instanceof RegExp) return { test: (s) => pattern.test(s), show: String(pattern) };
   const s = String(pattern);
-  if (s.length > 1 && s.startsWith("/") && s.endsWith("/")) {
-    const re = new RegExp(s.slice(1, -1), "m");
+  const p = parsePatternString(s);
+  if (p.kind === "error") throw new Error(`判据 ${JSON.stringify(s)} 无法解析：${p.reason}`);
+  if (p.kind === "regex") {
+    const re = new RegExp(p.source, p.flags);
     return { test: (v) => re.test(v), show: s };
   }
   return { test: (v) => String(v).includes(s), show: JSON.stringify(s) };
@@ -2467,8 +2512,10 @@ function countOccurrences(value, pattern) {
     return (s.match(new RegExp(pattern.source, flags)) ?? []).length;
   }
   const p = String(pattern);
-  if (p.length > 1 && p.startsWith("/") && p.endsWith("/")) {
-    return (s.match(new RegExp(p.slice(1, -1), "gm")) ?? []).length;
+  const parsed = parsePatternString(p);
+  if (parsed.kind === "error") throw new Error(`判据 ${JSON.stringify(p)} 无法解析：${parsed.reason}`);
+  if (parsed.kind === "regex") {
+    return (s.match(new RegExp(parsed.source, `${parsed.flags}g`)) ?? []).length;
   }
   return p ? s.split(p).length - 1 : 0;
 }
