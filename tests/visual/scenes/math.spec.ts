@@ -2,6 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { findMathSpans, mathRenderCacheSize, renderMath } from "../../../src/preview/math";
 import { logEvents, stubTauri } from "./tauri-stub";
+// Guards: docs/specs/foundation-markdown.md#3. 常见 Markdown 覆盖
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/移动层的公式 span 与全文扫描一致
+// Guards: openspec:editor-live-preview/部分语法树的代码上下文判定
 
 // Math/LaTeX（foundation-markdown 用户裁决，M105 选型 KaTeX）：
 // 词法 span 定位单测（findMathSpans 是前端持有的词法逻辑）+ 渲染缓存 +

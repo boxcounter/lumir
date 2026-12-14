@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/代码文件的结构解析（语言分层注册表）
+// Guards: openspec:editor-live-preview/JSON 键名与值分色
+// Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
 
 // M120：非 md 只读文件按扩展名获得语法高亮（@codemirror/legacy-modes →
 // StreamLanguage + HighlightStyle，editor.ts LANGUAGES），只读合同

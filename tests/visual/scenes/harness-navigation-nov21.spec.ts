@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/输出中的 vault 路径可点击
+// Guards: openspec:cron/通知的投递与点击唤起
 
 // mission harness-navigation-nov21 的渲染面判据（两个既有路径的缺陷修复）：
 //

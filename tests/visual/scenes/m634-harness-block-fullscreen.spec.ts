@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openedUrls, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/对话里的代码块与表格全屏查看
+// Guards: openspec:harness/面板块级全屏钮的锚点
+// Guards: openspec:harness/Harness 代码块与横线表排版
+// Guards: openspec:activatable-elements/只读面可激活元素的键盘路径
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:activatable-elements/链接菜单
 
 // M634（change add-harness-block-fullscreen）的**渲染面**断言：harness 面板里的代码块与表格
 // 各有全屏入口，遮罩复用 content pane 的那两条（同一壳、同一关闭路径、同一呈现口径）。

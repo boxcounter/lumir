@@ -9,6 +9,8 @@ import {
   type VaultListRow,
 } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:ui-design-system/提示条的纵向堆叠、同文本合并与瞬态数量上限
+// Guards: openspec:ui-design-system/提示条的读屏语义
 
 // change propose-toast-stack-dec11：同一 pane 的提示条纵向堆叠、同文本合并、瞬态上限、读屏语义。
 //

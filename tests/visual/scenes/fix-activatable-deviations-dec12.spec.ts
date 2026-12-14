@@ -32,6 +32,11 @@ import {
   MSG_QUOTE,
   QUOTE_DRAFT_CARD,
 } from "./activatable-support";
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:activatable-elements/可激活元素的外观如实
+// Guards: openspec:activatable-elements/只读面可激活元素的键盘路径
+// Guards: openspec:activatable-elements/链接菜单
+// Guards: adr:0010
 
 // ── 目标 ─────────────────────────────────────────────────────────────────────
 

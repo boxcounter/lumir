@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/⌘ 与 ⌃ 分离
+// Guards: openspec:keymap-commands/撤销与重做
+// Guards: openspec:keymap-commands/统一键位分发表
 
 // M131 键位统一层的行为回归：⌘ / ⌃ 拆分、⌃A 语义变更（行首）、撤销 / 重做、
 // 保存键唯一、以及作用域（global / editor 各自不越界、widget 焦点委托同一命令层）。

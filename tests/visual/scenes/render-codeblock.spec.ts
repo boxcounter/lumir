@@ -7,6 +7,13 @@ import { HighlightStyle } from "@codemirror/language";
 import { highlightTree } from "@lezer/highlight";
 import { highlightCode, LANGUAGES, TOKEN_GROUPS, tokenClassOf } from "../../../src/preview/code";
 import type { CodeLanguage } from "../../../src/preview/attachments";
+// Guards: openspec:editor-live-preview/Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
+// Guards: openspec:editor-live-preview/JSON 键名与值分色
+// Guards: openspec:editor-live-preview/YAML 代码块的键名配色
+// Guards: openspec:editor-live-preview/代码文件的结构解析（语言分层注册表）
+// Guards: openspec:editor-live-preview/折行渲染与代码块横滚容器
+// Guards: openspec:editor-live-preview/折行口径与配置来源
+// Guards: openspec:editor-live-preview/折行开关的瞬态口径
 
 // 代码块着色（M138）：markdown 文档内的围栏代码块按 info string 走 legacy-modes
 // 流式 parser。配色只用四个语法高亮 token（--tk-k/s/n/c，与 editor.ts 的 code 模式

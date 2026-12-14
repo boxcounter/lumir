@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
+// Guards: openspec:editor-live-preview/块边界纵向几何的源码同步稳定性
 
 async function openDoc(page: Page, doc: string): Promise<void> {
   await stubTauri(page, {

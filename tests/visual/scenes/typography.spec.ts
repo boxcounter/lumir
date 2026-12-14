@@ -15,6 +15,12 @@ import type { Page } from "@playwright/test";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:typography/编辑器排版的 token 层与其配置来源
+// Guards: openspec:typography/字号步进的运行期口径
+// Guards: openspec:typography/排版变更后的重测量
+// Guards: openspec:typography/出厂默认口径不变
+// Guards: openspec:editor-live-preview/标题层级阶梯（H1–H6）
+// Guards: openspec:keymap-commands/字号步进命令与默认键位
 
 /** 场景文档：标题（改 sans 字重阶梯，restyle 后不再有独立的标题字族）+ 正文段落 +
  *  短行列表（每行独占一行，供「点击落行」这类几何判据用——行行等高的短行让陈旧 heightmap

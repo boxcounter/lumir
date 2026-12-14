@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:ui-design-system/三主题与主题选择
+// Guards: openspec:ui-design-system/eink 降级规则
+// Guards: openspec:keymap-commands/主题切换命令（view.theme-cycle）
 
 // 主题运行期切换（M237，change live-theme-switch）：命令 / 快捷键 / modeline 钮三个入口
 // 切到同一条实现路径，`data-theme` 即时改写、代表性表面跟随、mermaid 按新主题重渲、

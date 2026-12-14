@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:keymap-commands/kill 与 yank（单槽）
+// Guards: openspec:harness/CM composer 的 Emacs 文本导航族
 
 const PROVIDERS = standardProviders();
 

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/选区形状：线性范围与 cell 矩形
+// Guards: docs/specs/design-tokens-v1.md#选区族（`--sel-band` 与 eink 规则④，v1.3 增补，2026-09-28）
 
 // M285：选区自绘（`drawSelection()`）——「选区可见范围 MUST 等于编辑器选区范围」的结构层判据。
 //

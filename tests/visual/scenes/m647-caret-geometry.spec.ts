@@ -3,6 +3,12 @@ import { Text } from "@codemirror/state";
 import { detectFrontmatter } from "../../../src/preview/frontmatter";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: docs/specs/editor-caret.md#C1
+// Guards: docs/specs/editor-caret.md#C2
+// Guards: docs/specs/editor-caret.md#C3
+// Guards: docs/specs/editor-caret.md#C4
+// Guards: openspec:editor-live-preview/光标可见位置与替换块指针入口
+// Guards: openspec:ui-design-system/编辑器光标视觉（粗细 / 颜色 / 闪烁）
 
 // m647：编辑器光标的几何与样式（change cursor-visibility-oct23，合同 docs/specs/editor-caret.md）。
 //

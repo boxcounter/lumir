@@ -2,6 +2,10 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { SYNTHETIC_PNG_BASE64, attachmentReads, dirtyReports, documentWrites, stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
+// Guards: openspec:attachment-display/独立查看 vault 图片文件
+// Guards: openspec:attachment-display/图片单击放大查看（lightbox）
+// Guards: openspec:attachment-display/解析或读取失败的占位
+// Guards: openspec:attachment-display/放大查看的字节来源与性能边界
 
 // 图片文件 → 内容区图片查看面（M629，change add-image-file-preview）。
 //

@@ -3,6 +3,13 @@ import { stubTauri } from "./tauri-stub";
 import type { VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
+// Guards: openspec:keymap-commands/Emacs 编辑键（档 1 与档 2）
+// Guards: openspec:keymap-commands/kill 与 yank（单槽）
+// Guards: openspec:keymap-commands/shift-extend 扩选
+// Guards: openspec:keymap-commands/表格 cell 的删除边界
+// Guards: openspec:keymap-commands/轨道 D 的 widget 滚动键纳入统一键位表
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
+// Guards: openspec:editor-live-preview/单内核双模式与可编辑性落地
 
 // M132 Emacs 键位包（档 1/2 编辑键 + kill/yank + 翻屏/重定位 + shift-extend + 轨道 D
 // 的 widget 滚动键收编）的行为回归。

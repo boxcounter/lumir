@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:harness/面板收起与跨 vault 的活动在场
+// Guards: openspec:harness/进度呈现
+// Guards: openspec:harness/恢复渲染与默认渲染一致
 
 // M756：harness 活动在场（change add-harness-activity-presence）的**结构**场景。
 //

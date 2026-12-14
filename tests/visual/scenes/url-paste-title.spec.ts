@@ -8,6 +8,8 @@ import {
   type VaultFixture,
 } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:url-paste/粘贴 URL 自动取标题
+// Guards: openspec:url-paste/粘贴 URL 取标题的接管边界
 
 // 粘贴 URL 自动取标题（change add-url-paste-title-nov21）。
 //

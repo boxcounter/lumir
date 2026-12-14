@@ -3,6 +3,9 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { stubTauri } from "./tauri-stub";
 import { decodeScreenshot, dominantColor, colorDiff, formatColor, lumaSpread } from "../../../scripts/acceptance/lib/pixel.mjs";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: docs/specs/design-tokens-v1.md#选中态药丸（v1.6 增补，2026-09-29，M295）
+// Guards: docs/specs/design-tokens-v1.md#选区族（`--sel-band` 与 eink 规则④，v1.3 增补，2026-09-28）
 
 // M295：**行内 code 药丸的选中态可辨性**（Alex 2026-09-29 报告，light + eink 两张截图）。
 //

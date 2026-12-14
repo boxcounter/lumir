@@ -5,6 +5,9 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { GFM } from "@lezer/markdown";
 import { stubTauri, guardPageChannel, openedUrls, configApplied, attachmentReads } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/方括号文本不构成链接
+// Guards: openspec:editor-live-preview/标准 Markdown 链接的形态分类与 live preview 渲染
+// Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
 
 // 方括号文本不是链接（change fix-bracket-bare-url-link-dec12 新增的 requirement「方括号文本不构成链接」，
 // editor-live-preview 的 ADDED delta；归档后并入 openspec/specs/editor-live-preview/spec.md 的同名 requirement）。

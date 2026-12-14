@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/live preview 装饰层
+// Guards: openspec:editor-live-preview/强调系祖先内的行内构造渲染不变量
 
 // M119：callout 内容行在光标进入时显露 inline 格式源码标记（真实桌面缺陷：
 // 光标所在行的「加粗」仍是渲染态而非编辑态）。口径同 M110 的行级显露

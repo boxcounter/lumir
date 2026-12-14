@@ -4,6 +4,11 @@ import path from "node:path";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
 import { decodePng } from "./selection-pixel";
+// Guards: openspec:editor-live-preview/Markdown 渲染保真（分隔线 / 围栏代码着色 / 引用内列表）
+// Guards: openspec:editor-live-preview/引用与 callout 容器链里的行首空白可见与列带几何
+// Guards: openspec:editor-live-preview/嵌套列表悬挂缩进的内容列递推
+// Guards: openspec:editor-live-preview/列表项段落行的行首空白可见与列映射几何
+// Guards: docs/specs/lists.md#S2 — 非结构行按字面显示，与光标无关
 
 // 合同（change fix-quote-list-indent-dec08，`editor-live-preview`「Markdown 渲染保真」第 3 项的
 // 引用内列表几何条款）：引用 / callout / 嵌套引用是**容器**——容器内的列表几何 = 顶层列表几何

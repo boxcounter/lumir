@@ -3,6 +3,14 @@ import { readFileSync } from "node:fs";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:attachment-display/附件图片内联显示
+// Guards: openspec:attachment-display/解析或读取失败的占位
+// Guards: openspec:attachment-display/图片引用的可见回退不变量
+// Guards: openspec:attachment-display/SVG 图片的渲染安全性
+// Guards: openspec:attachment-display/图片单击放大查看（lightbox）
+// Guards: openspec:attachment-display/放大查看的字节来源与性能边界
+// Guards: docs/specs/image-reading.md#2. 条款：图片显示宽度的时序无关性（M182）
+// Guards: openspec:frontmatter-properties/解析失败回退
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/markdown-combo/${name}`, import.meta.url), "utf8");
 

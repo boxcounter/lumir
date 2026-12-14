@@ -18,6 +18,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/思考过程呈现
+// Guards: openspec:harness/思考程度选择
+// Guards: openspec:harness/复制消息
 
 const PROVIDERS = { mock: providerEntry("mock", { fixture: "f.json" }) };
 

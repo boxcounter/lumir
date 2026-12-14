@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness-subagents/任务面板与子代理可见面
 
 // M822（change rework-harness-delegation-ux-nov02）的可见面结构断言：一个相位一个家。
 //

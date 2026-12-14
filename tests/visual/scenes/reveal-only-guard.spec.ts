@@ -25,6 +25,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/Markdown 结构的显示与按键共用语法树判定
+// Guards: openspec:editor-live-preview/真列表无空格空项的活动呈现
+// Guards: docs/specs/lists.md#S2
+// Guards: docs/specs/lists.md#S3
+// Guards: adr:0012
 
 const PARSER = markdown({ base: markdownLanguage, extensions: [GFM] }).language.parser;
 const PATH = "reveal-only-guard.md";

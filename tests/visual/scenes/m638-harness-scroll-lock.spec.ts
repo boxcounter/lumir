@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/transcript 的跟随滚动与回到底部
+// Guards: openspec:harness/进度呈现
 
 const PROVIDERS = standardProviders();
 

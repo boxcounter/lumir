@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:activatable-elements/链接菜单
+// Guards: openspec:keymap-commands/链接菜单命令——link.actions
+// Guards: docs/specs/selector-contract.md#C8 — 打开与关闭不改变阅读位置
 
 // 链接菜单关闭 / 再点击不得改变阅读位置（change align-link-activation-dec11，Alex 2026-12-12 真机手感验收缺陷：
 // 普通点击外链弹出菜单后，再点一下链接或点「复制链接」，视口自动跳到同文件的另一段内容，不稳定复现）。

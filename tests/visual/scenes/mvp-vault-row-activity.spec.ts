@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
+// Guards: openspec:vault-workspace/vault 列表行的活动状态
+// Guards: openspec:harness/面板收起与跨 vault 的活动在场
 
 // vault 切换器行级活动标记的**结构**场景（change extend-harness-activity-across-vaults-nov23
 // tasks 1.4 / design §14.5）。判据只做结构 / 计算属性断言，**不新增整页像素基线**（基线新增

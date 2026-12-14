@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/批准闸呈现与决策后收敛（审批档位口径）
+// Guards: openspec:harness/审批档位
+// Guards: openspec:harness/Web 访问策略与 origin 例外
+// Guards: openspec:harness/工具调用呈现
 
 // M384 批准闸两条合同条款的结构断言（openspec/specs/harness/spec.md「批准闸呈现与决策后收敛」），
 // M406 随「收敛单行生命周期」重写 DOM 锚点（原型 variant B，harness-tool-card-merge）：

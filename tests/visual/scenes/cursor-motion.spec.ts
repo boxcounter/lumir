@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
+// Guards: docs/specs/editor-caret.md#C6
+// Guards: docs/specs/lists.md#L5
 
 // 回归（M103）：修复前编辑器未装 keymap，ArrowUp/Down 与 macOS Ctrl-P/N 全走原生
 // contenteditable 路径——光标越出视口时浏览器延迟揭示，实测 scrollTop 单次跳 ~388px

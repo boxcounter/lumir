@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { decodeScreenshot, dominantColor, colorDiff, formatColor, lumaSpread } from "../../../scripts/acceptance/lib/pixel.mjs";
+// Guards: docs/specs/design-tokens-v1.md#选区族（`--sel-band` 与 eink 规则④，v1.3 增补，2026-09-28）
+// Guards: openspec:ui-design-system/eink 降级规则
+// Guards: openspec:editor-live-preview/live preview 装饰层
 
 // M291：**选区族（编辑器选区带 + chrome 选中态）的对比度合同**，三主题。
 //

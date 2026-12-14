@@ -4,6 +4,9 @@ import type { VaultFixture } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
 import { GOTO_LINE_LABEL, GOTO_LINE_PLACEHOLDER, gotoLineTotalText } from "../../../src/goto-line";
+// Guards: openspec:keymap-commands/跳转到指定行与行号可见面（editor.goto-line）
+// Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
+// Guards: openspec:ui-design-system/行号指示钮
 
 // M281（change goto-line-command）的键位链路 / 浮层形态 / md 行号 gutter 三层回归。
 //

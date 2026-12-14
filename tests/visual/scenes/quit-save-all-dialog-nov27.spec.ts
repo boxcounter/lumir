@@ -17,6 +17,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, fireQuitBlocked, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/退出前的保存全部确认
+// Guards: openspec:multi-tabs/保存全部（document.save-all）
 
 const DOC = "# 退出确认\n\nQDLG-ALPHA 合成文档，只给弹框一个背景。\n";
 const DOC2 = "# 第二份退出确认\n\nQDLG-BETA 合成文档，用来验 dirty 数。\n";

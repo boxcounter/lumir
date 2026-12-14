@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_VAULT, fireQuitBlocked, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:multi-tabs/退出前的保存全部确认
+// Guards: openspec:keymap-commands/Escape 的顶层关闭语义与窗口隔离
 
 // 退出确认弹框的焦点 / Escape 最小回归（change add-quit-save-all-dialog-nov27 的行为面）。
 //

@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { attachmentReads, harnessImageWrites, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/图片摘录到对话
+// Guards: openspec:harness/引用失败的留痕与引用语境反馈
+// Guards: openspec:harness/引用卡片的含图读数
+// Guards: openspec:harness/SVG 引用的栅格化成功路径
+// Guards: openspec:editor-live-preview/图片引用钮的可见性双向跟随指针
+// Guards: openspec:harness/区外图片附件编号与引用
+// Guards: openspec:harness/图片卡片的文字行与可访问名
 
 // M633（change add-image-quote-to-chat）：图片摘录的 DOM / 结构判据。
 //

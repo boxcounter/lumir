@@ -344,9 +344,51 @@ macOS 上真正拦住 Safe Storage 弹窗的是 `--use-mock-keychain`（Apple-on
 3. **不得**输入登录密码，**不得**点「始终允许」。弹窗出现即判定启动配置错误，不是可继续的提示。
 4. 无人值守时直接 kill 进程、修参数重跑，不要等人工授权。
 
+## Guards：每个 spec 声明它守的合同
+
+`scenes/` 下每个 `*.spec.ts` 在文件前 60 行内（惯例：紧跟 import 块）写一行或多行
+`// Guards: <引用>`，声明这个文件的断言守的是哪条合同。引用形态与解析规则：
+
+| 写法 | 必须能解析到 |
+|---|---|
+| `openspec:<capability>/<Requirement 标题>` | `openspec/specs/<cap>/spec.md`（或进行中 change 的 delta spec）里标题全等的 `### Requirement:` |
+| `docs/specs/<文件>.md#<标题或编号>` | 该文件里的一个 Markdown 标题（全等，或以该编号开头，如 `#L1`） |
+| `review:<条目标题>` | `REVIEW.md` 里的 `**N. <条目标题>**` |
+| `adr:<四位编号>` | `docs/adr/<编号>-*.md` |
+| `unmapped:<原因>` | 不解析；原因必填。用于「行为在测、合同没写」或「只守已退役行为」 |
+
+检查实现是 `scripts/visual/guards-check.mjs`，挂在 `scripts/docs-check.sh`（因此 `scripts/gate.sh quick`
+与 CI 的 `docs-check.yml` 都跑它）：缺声明或引用解析不到即判红。合同在 openspec / docs 侧被改名或删除时，
+引用它的 spec 当场变红——必须在同一个 change 里改引用或按下一节退役该 spec。
+`node scripts/visual/guards-check.mjs --list` 打印每个 spec 的引用，是「某条需求由哪些文件守」的反查入口
+（`grep` 需求标题即可）。
+
+挑引用的口径：写断言**实际判定的**行为所属的需求，不写产生这个文件的 mission；优先 living spec，
+其次 `docs/specs` 专项条款与 ADR；`review:` 只用于主要用来守某条踩坑条目的文件。找不到就如实写
+`unmapped:`，不要硬凑一个只沾边的需求。
+
+## 退役与合并
+
+套件只增不减是这里规模问题的根因（`.local/reviews/visual-suite-audit-dec14/report.md`：历史上新增
+223 个 spec、只删过 3 个）。以下规则给存量一个出口：
+
+1. **合同没了，用例跟着处理。** Guards 引用解析不到时（需求被删 / 改名），在同一个 change 里二选一：
+   改成新的引用，或删除只守旧合同的用例。由 `guards-check` 机器强制。
+2. **`unmapped` 不长期挂着。** 每个 `unmapped` 文件在下一次审视时二选一：行为仍是产品行为 → 把合同
+   写进 living spec（走 OpenSpec change），之后改成 `openspec:` 引用；行为已退役或只是早期冒烟 → 删除。
+3. **新增先找家。** 新用例先用 `--list` 找守同一需求的现有文件，能并入就并入；新建文件时在文件头写一句
+   为什么不并入（例如需要独立 fixture、独立 project 或独立跑道）。
+4. **不需要浏览器的判据下放。** 纯逻辑（分类矩阵、边界规则、列位计算）的用例改到 `tests/unit`，
+   浏览器层只留需要真实引擎的部分（键入、IME、滚动、布局几何、焦点）。
+5. **删除的举证。** 删除一个用例前写明：它守的合同在哪里仍有判据（另一个 spec / 单测 / 验收场景），
+   或该合同已退役的出处。没有举证不删。
+
+**审视节奏：** 每次发布版本前跑一次 `guards-check --list`，按上面第 2、4 条出处置清单，随发布批次处理。
+
 ## 新增场景
 
-1. 在 `scenes/` 加一个 `.spec.ts`（或往现有 spec 加断言）；
+1. 在 `scenes/` 加一个 `.spec.ts`（或往现有 spec 加断言），文件头写 `// Guards:`（见上节）；新建文件前
+   按「退役与合并」第 3 条先找守同一需求的现有文件；
 2. 像素断言一律写成 `expectScreenshot(page, "foo.png")`（入口函数在
    `scenes/expect-screenshot.ts`）——**不要直接调 `expect(...).toHaveScreenshot(...)`**：
    开关只在入口函数上生效，直接调会在 CI 里照跑并撞上环境不等价的红；唯一的例外是

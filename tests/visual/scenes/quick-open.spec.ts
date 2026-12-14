@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { externalReads, invokes, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:quick-open/快速打开的唤起与输入面
+// Guards: openspec:quick-open/输入解析——路径优先与行号后缀
+// Guards: openspec:quick-open/候选列表与匹配语义
+// Guards: openspec:quick-open/结果区与 Enter 的判决同源（直接打开行）
+// Guards: openspec:quick-open/打开落点与行跳转
+// Guards: openspec:quick-open/vault 外文本文件的只读打开
+// Guards: openspec:quick-open/输入面内的全选（⌘A）
 
 // 按路径快速打开（M655，change quick-open-file-oct23）的**可见行为**回归。
 //

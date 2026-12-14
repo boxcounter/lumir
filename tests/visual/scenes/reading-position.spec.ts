@@ -16,6 +16,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, readingPositionPuts, type VaultFixture } from "./tauri-stub";
 import { SCROLL_SETTLE_TIMEOUT } from "./poll-budgets";
+// Guards: openspec:multi-tabs/打开文档时恢复上次阅读位置
+// Guards: openspec:vault-workspace/按 vault 持久化阅读位置
 
 const VAULT_ID = "reading-position-vault";
 

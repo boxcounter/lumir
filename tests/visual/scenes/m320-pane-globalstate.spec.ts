@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { configApplied, stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:pane-layout/pane 容器模型
+// Guards: openspec:ui-design-system/三主题与主题选择
+// Guards: openspec:typography/排版变更后的重测量
+// Guards: openspec:editor-live-preview/嵌套列表悬挂缩进的内容列递推
 
 // M320 tasks 7.4：跨实例全局态验证（只验证与登记，不改 src）。pane 化把 EditorView 从一例
 // 变两例，src/preview/mermaid.ts 与 src/preview/lists.ts 里**进程级 / document 级**的全局态

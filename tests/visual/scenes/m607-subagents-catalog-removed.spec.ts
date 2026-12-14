@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness-subagents/任务面板与子代理可见面
 
 // M607（Alex 2026-10-19 裁决「彻底去掉，只留任务区」）+ M610（后端命令退役）的结构断言，
 // M822 起同时钉住「空闲态零占位」：

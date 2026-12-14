@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture, type VaultListRow } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:harness/CM composer 的单一 history
+// Guards: docs/specs/harness-composer.md#HC2 — 单一 history 与完整可逆映射
+// Guards: docs/specs/harness-composer.md#HC6 — 草稿 v3 与全版本共同 CRLF 出口
 
 // 会话切换保留 composer（change preserve-composer-across-sessions-nov26，Alex 2026-11-26「采纳」）：
 //

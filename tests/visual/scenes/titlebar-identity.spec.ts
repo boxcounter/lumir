@@ -20,6 +20,9 @@ import type { Page } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, stubTauri } from "./tauri-stub";
 import type { StubOptions, VaultFixture } from "./tauri-stub";
+// Guards: openspec:ui-design-system/产品名与版本号常显
+// Guards: openspec:ui-design-system/无标签时标题栏动作钮贴右缘
+// Guards: openspec:ui-design-system/应用骨架布局
 
 /** 与桩侧 fixture 同值（桩模拟后端，场景断言前端渲染结果——两边各写一份是刻意的：
  *  场景断言的是「前端把后端给的值如实显示出来」，共享变量会让「桩变了场景跟着变」恒真）。

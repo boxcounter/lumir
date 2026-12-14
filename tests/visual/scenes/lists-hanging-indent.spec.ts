@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { configApplied, stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:editor-live-preview/嵌套列表悬挂缩进的内容列递推
 
 // 合同（change refine-list-hanging-indent-dec02）：嵌套列表的内容列按单位数递推——
 // 顶层 = 本组 marker 宽；嵌套 = **父组内容列 + 1 个 marker 宽度单位 + 本组 marker 宽**。

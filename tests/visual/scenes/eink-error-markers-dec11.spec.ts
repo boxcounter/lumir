@@ -13,6 +13,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_VAULT, stubTauri, type VaultListRow } from "./tauri-stub";
 import { expectScreenshot } from "./expect-screenshot";
+// Guards: openspec:ui-design-system/错误态的非色彩标记
+// Guards: openspec:ui-design-system/错误提示条的语气与停留
+// Guards: openspec:harness/错误行的非色彩可辨认
 const THEMES = ["light", "dark", "eink"] as const;
 type Theme = (typeof THEMES)[number];
 

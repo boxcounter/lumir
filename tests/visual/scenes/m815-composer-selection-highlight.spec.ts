@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ComposerAttachment } from "../../../src/quote-card";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/CM composer 的文本全选
+// Guards: docs/specs/harness-composer.md#HC1 — 单一文本、选区与精确块序
+// Guards: docs/specs/harness-composer.md#HC2 — 单一 history 与完整可逆映射
+// Guards: openspec:keymap-commands/⌘A 归文本面——原生菜单全选项让出该加速键（M627）
 
 const DOC = "# 合成选区文档\n\n只用于打开 harness，不进入 composer 数据。\n";
 const VAULT: VaultFixture = {

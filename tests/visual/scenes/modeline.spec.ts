@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:ui-design-system/应用骨架布局
+// Guards: openspec:keymap-commands/行号开关命令（view.toggle-line-numbers）
+// Guards: openspec:content-width/设置与 modeline 调宽入口
+// Guards: openspec:toc-outline/当前位置指示与标题提取
 
 // modeline 条带的元素级像素基线（M246，「为小元素补元素级基线」Alex 裁决 2026-09-26）。
 //

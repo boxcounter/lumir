@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { expectScreenshot } from "./expect-screenshot";
 import { DEMO_VAULT, fireFsEvent, remapCalls, requestAddVault, stubTauri } from "./tauri-stub";
+// Guards: openspec:file-tree/未打开 vault 空态
+// Guards: openspec:file-tree/全类型文件树展示
+// Guards: openspec:file-tree/watch 驱动的增量刷新
+// Guards: openspec:vault-workspace/新增 vault
+// Guards: openspec:vault-workspace/vault 切换与整窗上下文替换
+// Guards: openspec:vault-workspace/vault 注册表与显式重映射
 
 // 基线场景：主界面（文件树 + 编辑器 + 面板）。截图目标见 README.md 的选型说明——
 // 这是 webview 内容截图，不含原生窗口装饰。Tauri 后端用 __TAURI_INTERNALS__ 桩

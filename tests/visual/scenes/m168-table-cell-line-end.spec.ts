@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/表格 cell 内的行尾落点与「可停靠」判据
+// Guards: openspec:keymap-commands/编辑器光标命令的硬化底座
 
 // M168 ②：grid 表格 cell 内 ^E（Emacs C-e，行尾）的不变量——落点 SHALL 取**当前 cell**
 // 内容区内的最右可停靠位，MUST NOT 落到隐藏管道符边界（那里没有可测坐标：caret 无位置，

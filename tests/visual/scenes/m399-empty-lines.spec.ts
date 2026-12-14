@@ -8,6 +8,8 @@
 // 看似无效 / 空列表项退出后行与光标消失 / 删 marker 后行消失」三连缺陷（命令层均正确）。
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/空行渲染不变量
+// Guards: openspec:editor-live-preview/Enter 换行与自动缩进
 
 async function openDoc(page: import("@playwright/test").Page, source: string, name = "probe.md") {
   await stubTauri(page, { entries: [{ path: name, kind: "file", size: source.length, mtime_ms: 0 }], files: { [name]: source } });

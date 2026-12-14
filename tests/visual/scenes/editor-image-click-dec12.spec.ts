@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { BASE_ENTRIES, BASE_FILES, SVG, base64Of, openDocument } from "./activatable-support";
+// Guards: openspec:attachment-display/图片单击放大查看（lightbox）
+// Guards: openspec:activatable-elements/主动作与手势表
+// Guards: openspec:activatable-elements/可激活元素的外观如实
+// Guards: adr:0010
+// Guards: openspec:editor-live-preview/图片引用的原文与图片并显
 
 // 编辑器里单击图片打开大图（change fix-editor-image-click-dec12；Alex 2026-12-12 采纳 B：单击放大，进源码改用方向键或双击；
 // ADR 0010 第 3 条手势表）。两个引擎各判一次（chromium 与 webkit-realua，见 playwright.config.ts）：

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/输出中的 vault 路径可点击
+// Guards: openspec:multi-tabs/标签的短暂导航高亮
 
 // change harness-path-link-keep-position-nov23 的浏览器层判据：
 //

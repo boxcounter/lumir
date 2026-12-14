@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
+// Guards: openspec:ui-design-system/滚动条分档与滚动容器注册表
 
 // M663（change scrollbar-tiers-oct24）：
 //

@@ -12,6 +12,10 @@ import {
   type VaultFixture,
   type VaultListRow,
 } from "./tauri-stub";
+// Guards: openspec:fs-io/文档保存与冲突恢复
+// Guards: openspec:fs-io/保存应答的归属与迟到响应
+// Guards: openspec:fs-io/崩溃备份与恢复入口
+// Guards: openspec:harness/composer 草稿 v2 与一次性 v1 转换
 
 // 持久化对抗场景（M844）：保存链路与 composer 草稿在**可控故障**下的端到端不变量。
 //

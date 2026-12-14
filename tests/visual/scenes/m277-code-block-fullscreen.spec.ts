@@ -12,6 +12,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { stubTauri, configApplied } from "./tauri-stub";
+// Guards: openspec:editor-live-preview/代码块放大全屏查看
+// Guards: openspec:editor-live-preview/全屏内容的重建与性能边界
+// Guards: openspec:editor-live-preview/全屏浮层窄内容的水平居中
+// Guards: openspec:keymap-commands/代码块全屏查看命令——code-block.toggle-fullscreen
 
 /** 基线过目包（M277）：浮层观感截图落 .local/reviews/m277-impl/baseline-review/，等 Alex 过目
  *  （同 block-copy 场景的口径：新增基线是人肉裁决点，不写成断言）。 */

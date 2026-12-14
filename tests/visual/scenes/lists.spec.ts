@@ -4,6 +4,12 @@ import { stubTauri, dirtyReports, documentWrites, fileText } from './tauri-stub'
 import { copyFresh, readDocument } from './parity-checks';
 import { SCROLL_SETTLE_TIMEOUT } from './poll-budgets';
 import { summarize } from '../../../scripts/perf/lib/stats.mjs';
+// Guards: docs/specs/lists.md#L1
+// Guards: docs/specs/lists.md#L3
+// Guards: docs/specs/lists.md#L6
+// Guards: docs/specs/lists.md#N1
+// Guards: docs/specs/lists.md#S2
+// Guards: docs/specs/lists.md#S3
 
 const source = readFileSync(new URL('../fixtures/lists/mixed.md', import.meta.url), 'utf8');
 async function open(page: Page, text = source) {

@@ -3,6 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { GESTURE_SETTLE_MS } from "../../../src/quote-gesture";
 import { expectScreenshot } from "./expect-screenshot";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/摘录引用卡片
+// Guards: openspec:editor-live-preview/IME 组合范围与作者选区分离
+// Guards: openspec:harness/CM 对话输入区与区外附件
 
 // M345（change add-harness-quote-cards）：摘录引用卡片的新表面基线。
 //

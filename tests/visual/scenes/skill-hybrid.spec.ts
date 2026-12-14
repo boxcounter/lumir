@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:harness/Skill 的混合调用、入口策略与候选接受
+// Guards: openspec:harness/Skill 候选可见性的机器判据
+// Guards: openspec:harness/Skill 候选浮层的表面不变量
+// Guards: docs/specs/skill-menu.md#S1 — 同类导航键只有一个高亮移动语义
+// Guards: docs/specs/skill-menu.md#S5 — 接受 / 发送的边界与异步稳定
+// Guards: docs/specs/selector-contract.md#C5 — IME：组合期冻结，结束后按最终文档重算一次
 
 const VAULT: VaultFixture = {
   entries: [{ path: "note.md", kind: "file", size: 8, mtime_ms: 0 }],

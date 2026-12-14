@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { standardProviders } from "./provider-config";
+// Guards: openspec:harness/CM 对话输入区与区外附件
+// Guards: docs/specs/harness-composer.md#HC1
+// Guards: docs/specs/harness-composer.md#HC4
 
 const QUOTED = "CW-CARD-A";
 const DOC = `# inline cards\n\n${QUOTED}\n`;

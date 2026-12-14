@@ -45,6 +45,11 @@ import {
   pickOne,
   rngInt,
 } from "../../unit/editing-oracle-model";
+// Guards: openspec:editor-live-preview/折叠光标的字素步长前删
+// Guards: openspec:editor-live-preview/跨渲染隐藏区的非空选区编辑
+// Guards: openspec:editor-live-preview/IME 组合与键入的撤销分组
+// Guards: openspec:clipboard-image-paste/非图片剪贴板降级
+// Guards: openspec:editor-live-preview/编辑状态迁移矩阵与独立对照模型
 
 const pageTest = (name: string, body: (page: Page, browserName: BrowserName) => Promise<void>): void => {
   baseTest(name, async ({ page, browserName }, testInfo) => {

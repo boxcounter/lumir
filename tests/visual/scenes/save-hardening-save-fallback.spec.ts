@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { DEMO_VAULT, externalDelete, externalWrite, fileText, stubTauri } from "./tauri-stub";
+// Guards: openspec:fs-io/文档保存与冲突恢复
 
 // M127 恢复动作的覆盖补齐与升级：
 // 1. 「另存为新文件」的撞名重试循环（-2..-5）此前无测试（M124 reviewer 观察）——

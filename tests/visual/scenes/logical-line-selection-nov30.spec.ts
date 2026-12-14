@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:keymap-commands/shift-extend 扩选
+// Guards: openspec:keymap-commands/列表行缩进键与有序编号重排（TAB / SHIFT+TAB）
+// Guards: openspec:harness/composer 竖直移动的同列位口径
 
 // change fix-logical-line-selection-nov30 的真引擎判据：⌃⇧N / ⌃⇧P 的步长单位是**源文档逻辑行**，
 // 软折行屏行不是停靠点；普通 ⌃N / ⌃P 与 composer 的 ⇧⌃N / ⇧⌃P 不动。

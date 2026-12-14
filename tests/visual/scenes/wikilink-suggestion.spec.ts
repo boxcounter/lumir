@@ -1,8 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createServer, type ViteDevServer } from "vite";
-import { fileURLToPath } from "node:url";
+import type { ViteDevServer } from "vite";
+import { startFixtureServer } from "./fixture-server";
 import { fileText, stubTauri, type VaultFixture } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
+// Guards: openspec:wikilink-suggestion/行内 `[[` 候选的触发与关闭
+// Guards: openspec:wikilink-suggestion/候选来源、匹配与稳定分层
+// Guards: openspec:wikilink-suggestion/接受候选与 Rust 唯一往返证书
+// Guards: openspec:wikilink-suggestion/候选的键鼠、焦点与 IME 语义
+// Guards: openspec:wikilink-suggestion/候选浮层的不透明视觉与几何合同
+// Guards: docs/specs/selector-contract.md#C2 — 盒必须先等于真实 clip
+// Guards: docs/specs/selector-contract.md#C3 — 最小揭示：带内不动，越界留一行上下文
 
 const OVERLAY = ".lumir-link-suggest";
 const LIST = ".lumir-link-suggest-list";
@@ -741,14 +748,8 @@ test("活动行原本贴底完整可见、视口收缩后被挤出带时必须�
 
 let fixtureServer: ViteDevServer;
 let fixtureOrigin: string;
-test.beforeAll(async () => {
-  fixtureServer = await createServer({
-    configFile: fileURLToPath(new URL("../fixtures/markdown-parser/vite.config.ts", import.meta.url)),
-    root: fileURLToPath(new URL("../../../", import.meta.url)),
-    server: { port: 0, strictPort: false },
-  });
-  await fixtureServer.listen();
-  fixtureOrigin = fixtureServer.resolvedUrls!.local[0].replace(/\/$/, "");
+test.beforeAll(async ({}, workerInfo) => {
+  ({ server: fixtureServer, origin: fixtureOrigin } = await startFixtureServer("fixtures/markdown-parser/vite.config.ts", workerInfo.workerIndex));
 });
 test.afterAll(async () => { await fixtureServer?.close(); });
 

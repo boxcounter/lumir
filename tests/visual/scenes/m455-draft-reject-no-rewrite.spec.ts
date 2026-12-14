@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubTauri, type VaultFixture } from "./tauri-stub";
 import { providerEntry, standardProviders } from "./provider-config";
+// Guards: openspec:harness/composer 草稿 v2 与一次性 v1 转换
+// Guards: docs/specs/harness-composer.md#HC6 — 草稿 v3 与全版本共同 CRLF 出口
 
 const PROVIDERS = standardProviders();
 
