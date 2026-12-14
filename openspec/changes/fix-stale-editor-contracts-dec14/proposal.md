@@ -44,13 +44,13 @@
 
 - 不改任何行为，不动 `src/**`、测试、验收场景。
 - 不重写 living spec 里其他含「只读」字样的位置（:290、:294、:733 的 fixture 描述，及场景名「只读 code 模式的正文行走文件级口径」；场景不可更名），记为余项。
-- 不处理 `src` 里同样陈旧的注释（`code-structure.ts:14-15、:352、:380`，`code-identifiers.ts:639、:669`），记为 finding 交 lead。
+- 不改 `src` 逻辑。另含一处 src 注释同步（`code-structure.ts`、`code-identifiers.ts` 里「code 模式只读」的旧前提），只改注释，不改逻辑，单独一个提交。
 - 不处理 C1、C2、B1–B9 与 6.3。
 
 ## Impact
 
 - 影响的 specs：`editor-live-preview`（9 条 MODIFIED，文本级）。
-- 文档：见 B 表。ADR 0012 头部加修订字段。
+- 文档：见 B 表。另有 `src/code-structure.ts`、`src/code-identifiers.ts` 的注释同步（不改逻辑）。ADR 0012 头部加修订字段。
 - 关联约束：ADR 0012；`docs/process/adr-lifecycle.md`「accepted 后勘误」。
 
 ## 代裁项
@@ -60,5 +60,7 @@
 3. B11 的 Alex 原话在仓内找不到（`926182c8` 只写「按裁决」），lists.md 以 living spec 转述为准并如实注明，请 Alex 补原话。
 
 ## 节点 2：归档记录（实现完成后填写）
+
+- living spec Purpose 直接改写一句：delta 无法承载 Purpose；编排方 lead 2026-12-14 授权，依据 Alex「采纳，请你安排。」；评审 r1 已逐字核对只改该短语。
 
 待归档。

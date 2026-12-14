@@ -237,7 +237,7 @@ yaml 文档里的**映射键**（`key:` 与 `- key:` 两种形态的键）SHALL 
 
 #### Scenario: .yml 文件与围栏同色
 
-- **WHEN** 打开内容与上述围栏块相同的`.yml`（或 `.yaml`）文件
+- **WHEN** 打开内容与上述围栏块相同的 `.yml`（或 `.yaml`）文件
 - **THEN** 键取属性名色、字符串值取字符串色，与围栏渲染逐 token 相同
 
 #### Scenario: 键形态不影响判定
@@ -303,7 +303,7 @@ MUST NOT 在同一份内容上重复解析；③ 内容相同即命中缓存—�
 
 #### Scenario: 着色与围栏的一致性不受影响
 
-- **WHEN** 同一段 javascript 分别在`.js` 文件（code 模式）与 md 围栏 ```js 代码块里渲染
+- **WHEN** 同一段 javascript 分别在 `.js` 文件（code 模式）与 md 围栏 ```js 代码块里渲染
 - **THEN** 两侧仍得到同一套 tag 与同一组色值（口径同「Markdown 渲染保真」第 2 款）；code 模式的着色来源
   仍是既有语言表上的 `StreamLanguage`，结构解析的引入 MUST NOT 改变任何 token 的取色
 
