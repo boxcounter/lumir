@@ -500,7 +500,7 @@ function fullscreenTargetOf(grid: HTMLElement): TableFullscreenTarget | null {
  * 两个命中入口（spec 的命中条件 ②③）：
  *
  *   ① **表格滚动容器持焦**：容器元素本身就是「这张表当前渲染为 grid」的证据——装饰层只为
- *      `rectangular && !degraded` 的表建容器（同一个 filter，见 tableWrappers），降级表没有
+ *      `isGridTable`（矩形且未降级）的表建容器（同一个 filter，见 tableWrappers），降级表没有
  *      容器可言。这条不看 caret：滑块用户点了容器、或点了触发钮之后 caret 可能还留在原地。
  *   ② **caret 在表内**：先用模型判「落在一张当前渲染为 grid 的表内」（`fullscreenTableAt`
  *      的纯函数，判据与 ① 同源），再用 DOM 定位要克隆的元素——模型说能放大、DOM 里却还没有
@@ -880,7 +880,7 @@ export function livePreview(ctx: PreviewContext) {
         if (pos === null) return false;
         const { from, to } = tableDiscoveryRange(view);
         const table = tableAt(tableModels(view.state, from, to).models, pos);
-        if (!table || table.degraded) return false;
+        if (!table || !isGridTable(table)) return false;
         const slot = tableRowsInRange(table, pos, pos)[0]?.slots.find((s) => pos >= s.from && pos <= s.to);
         if (!slot) return false;
         const text = view.state.doc.sliceString(slot.from, slot.to);
@@ -1096,7 +1096,7 @@ function collectTableDecorations(view: EditorView, tables: readonly TableModel[]
     decos.push(Decoration.mark({ class: CELL_TEXT_SELECTED_CLASS }).range(paint.inCell.from, paint.inCell.to));
   }
   for (const table of tables) {
-    if (table.degraded || table.to < from || table.from > to) continue;
+    if (!isGridTable(table) || table.to < from || table.from > to) continue;
     const wholeTable = enclosed.has(table.from);
     for (const row of tableRowsInRange(table, from, to)) {
       const rowIndex = table.rows.indexOf(row);
@@ -1191,7 +1191,7 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
 
   for (const vr of view.visibleRanges) {
     for (const table of tables) {
-      if (!table.degraded || table.to < vr.from || table.from > vr.to) continue;
+      if (isGridTable(table) || table.to < vr.from || table.from > vr.to) continue;
       const line = view.state.doc.lineAt(table.from);
       // 降级文案带原因与出错行号（M138）：同一句话既上屏（style.css 的 ::after
       // 经 data 属性取用）也进 aria-label，读屏与视觉看到的是同一份归因。
@@ -1213,13 +1213,13 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
       (f, t) => {
         const table = tableAt(tables, f);
         if (!table) return false;
-        if (table.degraded) return true;
+        if (!isGridTable(table)) return true;
         const slot = tableRowsInRange(table, f, f)[0]?.slots.find((s) => f >= s.from && f < s.to);
         return !slot || t > slot.to;
       },
       (f, t) => {
         const table = tableAt(tables, f);
-        if (!table || table.degraded) return false;
+        if (!table || !isGridTable(table)) return false;
         const slot = tableRowsInRange(table, f, f)[0]?.slots.find((s) => f >= s.from && f < s.to);
         return slot !== undefined && t <= slot.to;
       },

@@ -16,11 +16,12 @@
 // - a6：标识符 findMathSpans 的任何引用（含起别名 const scan = findMathSpans）。
 // - C2 / a10 标题文本正则：正则字面量里 # 后跟量词（#{…} / #+ / #*）。
 // - a11 列表 marker 正则：正则字面量里出现 [.)] / [).] 有序分隔符类，或同时含 - + * 的字符类。
-// - a8 grid 表判定：同一条 ||/&& 链里同时读到 `.rectangular` 与 `.degraded` 两个属性（含取反、含 || 写法）。
-//   居所 isGridTable（src/preview/table.ts）；解构后再比较、拆成两条语句的写法拦不住（见下「拦不住」）。
+// - a8 grid 表判定：任何对 `.rectangular` / `.degraded` 的成员访问（含 ["degraded"]、解构）。居所 isGridTable
+//   （src/preview/table.ts）；因 degraded 已含 !rectangular，单读一个字段（如 !t.degraded）也是手写子表达式。
+//   startup-gate / startup-surface 的 StartupState.degraded 同名但不是表，按文件白名单；这两个文件里的 table.degraded 会漏拦。
 // - a2 行首 `>` 扫描：与 ">" 字符串的 ===/!== 比较；正则字面量里含 > 的字符类（如 [ \t>]）或 \s*> 。
 //
-// 拦不住的形态（边界，靠评审）：a8 把两个属性先解构 / 存进变量再组合；把节点名 / "mermaid" / ">" 先存进变量再比较；动态拼字符串构造正则（new RegExp("...")）；
+// 拦不住的形态（边界，靠评审）：a8 用动态属性名读取；把节点名 / "mermaid" / ">" 先存进变量再比较；动态拼字符串构造正则（new RegExp("...")）；
 // .startsWith(">") / .indexOf(">") 这类泛化调用（全仓大量用于与引用无关的文本处理，纳入误报过多，故不纳入）。
 // 等价性属性测试（single-predicate-equivalence.test.ts）是行为底线，本守卫只防「再手写一份」。
 
@@ -33,6 +34,7 @@ import ts from "typescript";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+const GRID_FIELDS = new Set(["rectangular", "degraded"]);
 const BLOCK_NODE_NAMES = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "Table", "InlineCode"]);
 
 type RuleId = "a1" | "a1s" | "a2" | "a3" | "a6" | "a7" | "a8" | "a9" | "a10" | "a11";
@@ -53,7 +55,11 @@ const ALLOW: Record<RuleId, Readonly<Record<string, string>>> = {
     "src/preview/math.ts": "全文窗口（块级装饰）与逐行窗口（行内装饰），及原导出面的再导出",
   },
   a7: { "src/preview/block-nodes.ts": "isMermaidFence 的唯一定义" },
-  a8: { "src/preview/table.ts": "isGridTable 的唯一定义（findTables 产出这两个字段）" },
+  a8: {
+    "src/preview/table.ts": "isGridTable 的唯一定义（findTables 产出这两个字段）",
+    "src/startup-gate.ts": "StartupState.degraded 是启动降级态，不是 TableModel",
+    "src/startup-surface.ts": "StartupState.degraded 是启动降级态，不是 TableModel",
+  },
   a9: { "src/preview/block-nodes.ts": "唯一定义" },
   a10: {},
   a11: { "src/preview/lists.ts": "markerTextAt 的 MARKER_TEXT_RE 与树已认定 ListMark 的编号形态" },
@@ -98,28 +104,6 @@ function chainBlockNames(node: ts.Node): Set<string> {
   return names;
 }
 
-/** 一条 ||/&& 链里读到的属性名集合（a8）。 */
-function chainPropNames(node: ts.Node): Set<string> {
-  const names = new Set<string>();
-  const visit = (n: ts.Node): void => {
-    if (ts.isParenthesizedExpression(n)) return visit(n.expression);
-    if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) return visit(n.operand);
-    if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.BarBarToken || n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) {
-      visit(n.left);
-      visit(n.right);
-      return;
-    }
-    if (ts.isBinaryExpression(n) && EQ_OPS.has(n.operatorToken.kind)) {
-      visit(n.left);
-      visit(n.right);
-      return;
-    }
-    if (ts.isPropertyAccessExpression(n)) names.add(n.name.text);
-  };
-  visit(node);
-  return names;
-}
-
 function isLogicalChainRoot(node: ts.Node): boolean {
   if (!ts.isBinaryExpression(node)) return false;
   const k = node.operatorToken.kind;
@@ -153,10 +137,6 @@ function classify(node: ts.Node): RuleId | null {
       if (isStringLit(node.left, "mermaid") || isStringLit(node.right, "mermaid")) return "a7";
     }
     if (isLogicalChainRoot(node) && chainBlockNames(node).size >= 2) return "a1";
-    if (isLogicalChainRoot(node)) {
-      const props = chainPropNames(node);
-      if (props.has("rectangular") && props.has("degraded")) return "a8";
-    }
   }
   if (ts.isSwitchStatement(node)) {
     const names = new Set<string>();
@@ -176,6 +156,13 @@ function classify(node: ts.Node): RuleId | null {
     if (node.name.text === "listItemAt" || node.name.text === "listItemAbove") return "a9";
   }
   if (ts.isIdentifier(node) && node.text === "findMathSpans") return "a6";
+  // a8：TableModel 的 rectangular / degraded 只能在 table.ts 里读（读它就是在手写 isGridTable 的某个子表达式）。
+  if (ts.isPropertyAccessExpression(node) && GRID_FIELDS.has(node.name.text)) return "a8";
+  if (ts.isElementAccessExpression(node) && isStringLit(node.argumentExpression) && GRID_FIELDS.has(node.argumentExpression.text)) return "a8";
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const key = node.propertyName ?? node.name;
+    if ((ts.isIdentifier(key) || isStringLit(key)) && GRID_FIELDS.has(key.text)) return "a8";
+  }
   return null;
 }
 
@@ -284,6 +271,10 @@ const MUST_RED: Record<string, string[]> = {
     "const g = ms.filter((t) => t.rectangular && !t.degraded);",
     "if (!c.rectangular || c.degraded) continue;",
     "return x !== undefined && (x.degraded === false && x.rectangular) ? x : undefined;",
+    "const g = ms.filter((t) => !t.degraded);",
+    "if (!table || table.degraded) return false;",
+    "const { degraded } = table;",
+    "const d = table[\"degraded\"];",
   ],
   a9: ["function listItemAt(tree, pos) { return null; }", "const listItemAt = (tree, pos) => null;", "class X { listItemAbove() { return null; } }"],
   a7: ["if (info.trim() === \"mermaid\") return true;", "if (info.includes(\"mermaid\")) return true;", "if (/^mermaid$/.test(info)) return true;"],
@@ -309,8 +300,7 @@ test("不误报：与这些判定无关的常见写法保持绿", () => {
     "switch (n.name) { case \"Table\": a(); break; case \"Paragraph\": b(); }",
     "const one = /^Table$/;",
     "const grid = ms.filter(isGridTable);",
-    "if (!table || table.degraded) return false;",
-    "const a = t.rectangular && t.columns > 0;",
+    "const d = table.degradedNotice;",
     "const esc = /[\\\\()<>]/g;",
     "import { findMathSpans as _x } from 'y';".replace("findMathSpans", "other"),
   ]) assert.deepEqual(hits(code), [], code);

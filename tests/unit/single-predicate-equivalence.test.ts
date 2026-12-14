@@ -439,39 +439,63 @@ const OLD_GRID: Record<string, (t: GridFields) => boolean> = {
   notSkipped2: (t) => !(!t.rectangular || t.degraded),
   // table.ts fullscreenTableAt
   fullscreen: (t) => t.rectangular && !t.degraded,
+  // livePreview.ts 原只判 degraded 的站点（:883、:1099、:1222 的取反；因 degraded 已含 !rectangular，与上面等价）
+  notDegradedOnly: (t) => !t.degraded,
+  // :1194 的 `!table.degraded || …` 跳过条件、:1216 的 `if (table.degraded) return true`：新写法是 !isGridTable 的取反
+  degradedOnlyNegated: (t) => !t.degraded,
 };
+/** 旧「只判 degraded」站点在 undefined 表上的答案（`!table || table.degraded`、inline-render-state 的 `?.degraded === true`）。 */
+const OLD_MISSING_OR_DEGRADED = (t: GridFields | undefined): boolean => !t || t.degraded;
+const NEW_MISSING_OR_DEGRADED = (t: GridFields | undefined): boolean => !t || !isGridTable(t);
+const OLD_INLINE_DEGRADED = (t: GridFields | undefined): boolean => t?.degraded === true;
+const NEW_INLINE_DEGRADED = (t: GridFields | undefined): boolean => t !== undefined && !isGridTable(t);
 
-test("a8 等价：布尔全组合上新函数与 4 种旧写法逐位一致", () => {
+test("a8 等价：可达布尔组合上新函数与全部旧写法逐位一致", () => {
   let n = 0;
   for (const rectangular of [true, false]) for (const degraded of [true, false]) {
+    if (!rectangular && !degraded) continue; // 不可达：findTables 保证 degraded = !rectangular || oversize
     const t = { rectangular, degraded };
     for (const [name, old] of Object.entries(OLD_GRID)) {
       assert.equal(isGridTable(t), old(t), name + " @ " + JSON.stringify(t));
       n++;
     }
   }
-  assert.equal(n, 16);
+  assert.equal(n, 18);
+  for (const t of [undefined, { rectangular: true, degraded: false }, { rectangular: false, degraded: true }, { rectangular: true, degraded: true }]) {
+    assert.equal(NEW_MISSING_OR_DEGRADED(t), OLD_MISSING_OR_DEGRADED(t), JSON.stringify(t));
+    assert.equal(NEW_INLINE_DEGRADED(t), OLD_INLINE_DEGRADED(t), JSON.stringify(t));
+  }
 });
 
 test("a8 等价：生成文档里 findTables 产出的每张表上零差异", () => {
   const TABLE_LINES = ["| a | b |", "|---|---|", "| 1 | 2 |", "| 1 |", "| 1 | 2 | 3 |", "a | b", "--|--", "|", "text", "", "> | a |", "- | a | b |", "| a | b |  ", "|:-:|--:|"];
   const r = rng(0xa8);
   let tables = 0, grid = 0, nonGrid = 0, mismatch = 0;
+  const states = { gridOk: 0, nonRectangular: 0, oversize: 0 };
   for (let i = 0; i < 4000; i++) {
     const nLines = 1 + Math.floor(r() * 10);
     const lines: string[] = [];
     for (let k = 0; k < nLines; k++) lines.push(TABLE_LINES[Math.floor(r() * TABLE_LINES.length)]);
-    if (r() < 0.05) lines.push("| x | y |\n|---|---|\n".repeat(0) + "|" + " z |".repeat(20000));
+    // 列数一致、超 64 KiB：矩形但 oversize 降级（degraded = !rectangular || oversize 的第二条腿）
+    if (r() < 0.05) {
+      const wide = " " + "z".repeat(40000) + " ";
+      lines.push("", "|" + wide + "|", "|---|", "|" + wide + "|");
+    }
     const src = lines.join("\n");
     const tree = parser.parse(src);
     for (const tb of findTables((s, e) => src.slice(s, e), src.length, tree)) {
       tables++;
       const g = isGridTable(tb);
       g ? grid++ : nonGrid++;
+      if (tb.rectangular && !tb.degraded) states.gridOk++;
+      else if (!tb.rectangular) states.nonRectangular++;
+      else states.oversize++;
       for (const old of Object.values(OLD_GRID)) if (old(tb) !== g) mismatch++;
+      if (NEW_MISSING_OR_DEGRADED(tb) !== OLD_MISSING_OR_DEGRADED(tb) || NEW_INLINE_DEGRADED(tb) !== OLD_INLINE_DEGRADED(tb)) mismatch++;
     }
   }
   assert.equal(mismatch, 0);
+  assert.ok(states.gridOk > 0 && states.nonRectangular > 0 && states.oversize > 0, "三种可达状态都要出现：" + JSON.stringify(states));
   assert.ok(grid > 100 && nonGrid > 100, "分布须同时覆盖两侧：grid=" + grid + " 非grid=" + nonGrid);
-  console.log("a8 对拍：tables=" + tables + " grid=" + grid + " 非grid=" + nonGrid + " 差异=" + mismatch);
+  console.log("a8 对拍：tables=" + tables + " grid=" + grid + " 非grid=" + nonGrid + " 差异=" + mismatch + " 状态=" + JSON.stringify(states));
 });
