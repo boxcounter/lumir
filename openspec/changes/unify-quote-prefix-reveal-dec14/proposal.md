@@ -3,7 +3,7 @@
 - Change ID: unify-quote-prefix-reveal-dec14
 - 日期: 2026-12-14
 - 角色: Alex Lee（评审/裁决），AI agent（起草）
-- 状态: 节点 1 已通过（见下），实现中。
+- 状态: 已合并并归档（节点 1 Alex 2026-12-14 裁决 B + 2a；合并 `a89634c6`）。
 
 ## 节点 1：裁决记录
 
@@ -105,12 +105,31 @@ Markdown 编辑盘点报告（2026-12-14，Alex 原话「采纳，请你安排�
 - 视觉基线：A、B 都要重截引用相关基线，属人肉裁决点。
 - 关联约束：ADR 0012（结构判定读语法树，本提案不改判定，只改显露）；合同先行规则（实现时配「显露口径」不变量的属性测试 + 反向必红）。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 提案阶段，待裁决 |
-| released | 否 | 提案阶段 |
-| machine PASS | 否 | 提案阶段 |
-| native PASS | 否 | 提案阶段 |
-| archived | 否：待归档 | — |
+| implemented | 是（合并 `a89634c6`；分支 `unify-quote-prefix-reveal-dec14`，tip `212a5256`，合入 origin/master `f4c7de26` 于 `e99ff488`） | 实现 `14dd7496`；节点 1 裁决与 spec 增量 `d2ff10ef`；评审 r1 返修 `4a76978f`、`1b990ffe`；真机 oracle 修 `c7b9d4d8`；删除可见性判据补嵌套层数 `d628aa6e`；tasks `1f13daad`；delta / proposal / 注释 `212a5256` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 分支 tip `212a5256`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`；`d628aa6e`：整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码均 0（`.local/missions/unify-quote-prefix-reveal-dec14/gate-visual-final.log`，lead 提供读数）。合并 tip `c9e5f876`（合入 origin/master `1651c31e`，无冲突）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`gate-quick-merge-c9e5f876.log`）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-visual-merge-c9e5f876.log`；首次 `17/18`：端口 4273 被另一会话的 `vite preview`（fix-thumb-height-dec14 的 worktree）占用，gate 拒跑，visual-regression 0s 即失败，环境冲突、不计产品 FAIL，日志 `…-run1-port4273-conflict.log`；改用 `LUMIR_VISUAL_PORT=4373` 按队列重跑）。最终合并 tip `e99ff488`（再合入 `f4c7de26`）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`gate-quick-merge-e99ff488.log`）；visual 沿用 `c9e5f876`：之后合入的 origin/master 只触 `src/harness-panel.css` 缩略图与两张 harness 基线，与引用前缀、`src/preview/lists.ts` 无文件重叠。视觉基线零差异、零 `--update`，无需 Alex 过目 |
+| native PASS | 是 | 真机 `06c-callout-node-reveal-dec14`、`06-callout-and-width`、`120q-quote-leading-whitespace-dec13` 3/3 PASS，在 `d628aa6e` 上；`06c` 在 master 反向必红 7 FAIL（`.local/missions/unify-quote-prefix-reveal-dec14/native-06c-master-reverse-r2.log`）；run 目录 `.local/acceptance/2026-12-14-unify-quote-prefix-reveal-runs/`（`status.txt` = PASS）与 `.local/acceptance/2026-12-14-unify-quote-prefix-reveal/`。本次未再跑真机 |
+| 独立评审 | 是：r1 needs-changes 绑 `d2ff10ef` → r1-delta clean-with-nits 绑 `1f13daad` | `.local/reviews/unify-quote-prefix-reveal-dec14-r1.md`、`…-r1-delta.md`；其后 `212a5256` 只改 delta / proposal / 一处注释（lead 核过 src 非注释改动 0） |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-14 裁决 B + 2a，原话「采纳。」（见「节点 1：裁决记录」）；实现期行为点由 lead 代裁，记录在 `.local/reviews/findings-dec13-night/decision-log.md`，并已写进「实现期补充」。
+2. **独立 reviewer**：r1 needs-changes 绑 `d2ff10ef` → r1-delta clean-with-nits 绑 `1f13daad`（见上表）。
+3. **tasks**：全勾（3.4 随本记录勾选）。
+4. **门禁与真机证据**：见上表，machine 与 native 分列。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 归档前读数（合并后）
+
+合并后的 master（`a89634c6` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，7 条 MODIFIED，对比 168 段，无静默丢段；…）`（本 change 的 delta 含 MODIFIED、ADDED 与 RENAMED→REMOVED→ADDED 桥接，另一份是 add-cron-notification-relaunch）；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。
