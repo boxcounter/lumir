@@ -5168,13 +5168,20 @@ async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
     toast(t("D1117"));
     return;
   }
-  if (plan.kind === "reveal") {
+  // 定位之后在新标签打开该文件（change open-file-on-vault-reveal-dec14）：切换会复位标签集合，
+  // vault 外的只读标签随之消失；只定位不打开会让用户正在看的文件从 content pane 里消失。
+  // 走 openFromNavigation 的 "new" 意图：不顶掉目标 vault 恢复出来的激活标签，已开则激活既有标签。
+  const revealAndOpen = async (): Promise<void> => {
     tree.revealPath(plan.relativePath);
+    await openFromNavigation(plan.relativePath, openKind(plan.relativePath), "new");
+  };
+  if (plan.kind === "reveal") {
+    await revealAndOpen();
     return;
   }
   guardVaultSwitch(async () => {
     await switchToVault(plan.vault.path);
-    tree.revealPath(plan.relativePath);
+    await revealAndOpen();
   });
 }
 

@@ -1,0 +1,20 @@
+# Proposal: 切换到外部文件所属 vault 并定位后，打开该文件
+
+- Change ID: open-file-on-vault-reveal-dec14
+- 日期: 2026-12-14
+- 角色: Alex Lee（裁决），AI agent（起草与实现）
+- 状态: Alex 2026-12-14 采纳「切换后打开该文件」；实现已落在本分支，待门禁与真机
+
+## Why
+
+用户经 ⌘P 以绝对路径打开另一个 vault 的文件，得到 vault 外只读标签；右键选「Switch to Its Vault and Reveal…」后，切换 vault 会复位标签集合，该只读标签随之消失，而现行 spec 规定定位 MUST NOT 打开文件。结果是用户正在看的文件从 content pane 里消失，只剩树里选中的一行。
+
+## What Changes
+
+- vault-workspace「外部文件所属 vault 的解析与切换」MODIFIED：定位之后经既有用户打开入口在新标签打开该文件并置前台；已开则激活既有标签。删去「定位 MUST NOT 打开文件、MUST NOT 激活目标标签」。新增一个场景。
+- 代码：`src/main.ts` 的 `switchToVaultAndReveal`。
+- 真机场景 898 增加两条断言：目标标签前台、正文上屏。
+
+## Impact
+
+- 无配置、无数据迁移；切换链路、dirty 门、归属解析不变。
