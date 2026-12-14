@@ -70,7 +70,7 @@
 | machine PASS | 是 | 分支 tip：quick `GATE RESULT: 14/14 PASS（SKIP 1）`，退出码 0（SKIP 为 tsc-visual：worktree 未装 tests/visual 依赖，环境；lead 提供读数）；合并后主仓 master 的无 SKIP quick 在归档后补跑，读数见「归档后」。`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`validate fix-stale-editor-contracts-dec14 --strict` `valid`；docs-check PASS。不触渲染面（`src/` 仅两处注释，非注释改动行 0，我在合并提交上核过），无需 visual |
 | native PASS | 不适用 | 纯文档与注释，无真机项 |
 | 独立评审 | 是：r1 clean-with-nits，绑 `654f38b1` | `.local/reviews/fix-stale-editor-contracts-dec14-r1.md`（无 P1 / P2；3 条 P3，不阻塞）；其后 `411baeb2`（两处 src 注释）与 `04d4ec74`（proposal 补注释同步与 Purpose 授权记录、delta 两处间距），lead 已核 src 非注释行为 0，评审时的未提交注释改动即 `411baeb2` |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `f78fe98c`；`--archived` PASS） | `--archived` PASS（9 条 MODIFIED / 181 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -86,5 +86,12 @@
 - ADR 0013（编辑区上位原则汇编）随本分支进入 master，**状态保持 proposed，等 Alex 审**，归档不改它的状态。
 
 ### 归档后（归档时填写）
-
-- 归档提交、包装器输出、修链读数、`--archived` 读数与主仓 quick 读数待归档后补。
+- 合并提交：`5ab5b70c`（`git merge --no-ff`；分支基于 master `21d9c9c1`，合并时 origin/master 未前进，无冲突）。
+- 归档提交：`f78fe98c`（父提交为归档前记录）；并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+20 / −19 行，纯文本修订）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-stale-editor-contracts-dec14`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 9 modified`）；`Totals: + 0, ~ 9, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-stale-editor-contracts-dec14' archived as '2026-12-14-fix-stale-editor-contracts-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-fix-stale-editor-contracts-dec14：9 条 MODIFIED，对比 181 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 09:41）。Purpose 那一句在 living 里已是新表述（旧「仅高亮且只读」0 处、新「仅高亮、可编辑」1 处）。
+- 归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- **主仓 master 无 SKIP 的 quick**（归档提交 `f78fe98c` 上）：`GATE RESULT: 15/15 PASS（SKIP 0）`，退出码 0（`.local/missions/fix-stale-editor-contracts-dec14/gate-quick-master-f78fe98c.log`）。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
+- ADR 0013 随本批进入 master，状态保持 proposed，等 Alex 审。
