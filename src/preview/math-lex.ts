@@ -10,10 +10,10 @@
 // | 光标移动的启发式（块级 widget 边界、跨越公式的水平移动）：只要光标附近的 span | 局部窗口 | 本文件 `mathSpansInWindow`，editor.ts 两处调用 |
 //
 // 局部窗口只决定「取哪一段」，不决定「怎么配对」：配对 MUST 读全文扫描结果（docs/specs/editor-caret.md C7）。
-// 曾经的实现把窗口文本单独再扫一遍，窗口起点切进一个 >4KB 的 `$…$` 中间时，窗口外的开启 `$`
+// 曾经的实现把窗口文本单独再扫一遍，窗口起点切进一个 >4KB 的 `$$…$$` 中间时，窗口外的开启 `$$`
 // 看不见，配对整体错位（多出不存在的块级 span、丢掉真实的行内 span）。现在窗口版从
-// documentMathSpans 取全文 span 再按窗口截取：有 `$` 的文档与 mathBlockSet 共用 math-lex-cache 的
-// 同一份缓存（零额外扫描）；没有 `$` 的文档按 Text 惰性扫一次全文（1MB 约 3ms，每份 Text 至多一次）。
+// documentMathSpans 取全文 span 再按窗口截取：有 `$$` 的文档与 mathBlockSet 共用 math-lex-cache 的
+// 同一份缓存（零额外扫描）；没有 `$$` 的文档按 Text 惰性扫一次全文（1MB 约 3ms，每份 Text 至多一次）。
 //
 // 纪律：本文件不得出现 strip-only 不支持的语法，只依赖 ./lexical 与 @codemirror/state 的 Text 类型。
 

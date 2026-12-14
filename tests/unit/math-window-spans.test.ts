@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Text } from "@codemirror/state";
-import { findMathSpans, mathSpansInWindow } from "../../src/preview/math-lex.ts";
+import { analyzeMathDocument, findMathSpans, mathSpansInWindow } from "../../src/preview/math-lex.ts";
+import { mathLexAnalysisCount, mathLexFacts, resetMathLexAnalysisCount } from "../../src/preview/math-lex-cache.ts";
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -84,4 +85,25 @@ test("C7 真实窗宽：>4KB 块级公式 × 随机光标位置", () => {
       }
     }
   }
+});
+// C7 的性能半句：MUST NOT 以每次按键全文重扫为代价。计数探针 mathLexAnalysisCount 记 math-lex-cache 的分析次数。
+// math.ts 有参数属性构造器，strip-only 单测加载不了；mathBlockSet 取词法的那一句就是
+// `mathLexFacts(doc, analyzeMathDocument)`，这里原样调用它代表「先算过 mathBlockSet」。
+test("C7 缓存：同一 Text 连续移动 N 次只分析一次", () => {
+  const doc = Text.of(["pre $p$", "$$", "a".repeat(6000), "$$ b $x$ c"]);
+  resetMathLexAnalysisCount();
+  for (let k = 0; k < 50; k++) mathSpansInWindow(doc, (k * 131) % doc.length, (k * 131) % doc.length, 4096, k % 2 ? 4096 : 8192);
+  assert.equal(mathLexAnalysisCount(), 1);
+  const edited = Text.of(["pre $p$", "$$", "a".repeat(6000), "$$ b $y$ c"]);
+  mathSpansInWindow(edited, 10, 10, 4096, 4096);
+  assert.equal(mathLexAnalysisCount(), 2, "新 Text 必须重新分析");
+});
+
+test("C7 缓存：先算块级公式装饰的词法，再移动，计数不变", () => {
+  const doc = Text.of(["$$", "a".repeat(5000), "$$ b $x$ c $$ d $$"]);
+  resetMathLexAnalysisCount();
+  mathLexFacts(doc, analyzeMathDocument);
+  assert.equal(mathLexAnalysisCount(), 1);
+  for (let k = 0; k < 20; k++) mathSpansInWindow(doc, k * 250, k * 250, 4096, 8192);
+  assert.equal(mathLexAnalysisCount(), 1, "移动层必须命中装饰层的同一缓存条目");
 });
