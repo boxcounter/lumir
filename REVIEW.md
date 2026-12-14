@@ -71,16 +71,16 @@ worker 动工前、reviewer 给出 verdict 前逐条过一遍。每条按「症�
 - 防线：下次声称「跑过了」之前，用绝对路径 `ls` 一遍自己写下的证据路径再写进报告；证据落在 `.local/`（本地留存、git 外）而不是 worktree 内；写不出可 `ls` 的指针就等于没跑。
 
 **8. 同一语义两处真源，改动只落到一处**
-- 症状：frontmatter 行数上限 `src/preview/wikilinks.ts:19` 是 200、`src/preview/frontmatter.ts:19` 是 512；`src/editor.ts:878` 与 `src/preview/code.ts:46` 各有一份着色语言表（后者注释自认「与 editor.ts 同批」）；扩展名集合也漂过（`e33e10b` 收敛过一次）。跨层同理（M368，2026-10-07）：harness live 的 `done` 事件成功时 summary 是固定哨兵串「成功」，前端据此判成功 / 失败，而 M367 已把 `panel_summary` 的形状落进持久化路径（成功 = 参数摘要 / 失败 = 状态·错误码）——同一条成功语义被两端各判一次，改动只落到一处即静默改判。
+- 症状：frontmatter 行数上限曾在 `wikilinks.ts`（200）与 `frontmatter.ts`（512）各写一个值；着色语言表在 `editor.ts` 与 `preview/code.ts` 各有一份；扩展名集合也漂过（`e33e10b` 收敛过一次）。前两处已收口，现状见证据。跨层同理（M368，2026-10-07）：harness live 的 `done` 事件成功时 summary 是固定哨兵串「成功」，前端据此判成功 / 失败，而 M367 已把 `panel_summary` 的形状落进持久化路径（成功 = 参数摘要 / 失败 = 状态·错误码）——同一条成功语义被两端各判一次，改动只落到一处即静默改判。
 - 根因：没有单一来源，跨文件（或跨进程）一致性没有门禁。
-- 证据：上列 file:line（本仓现值）；提交 `e33e10b`；M368 的跨层现场，finding `.tower/comms/findings/20261007-tower-improve-live-tool-done-panel-summary.md`（落点 `src-tauri/src/harness/turn.rs` 与 `src/harness-panel.ts` 的 tool 行渲染）。
+- 证据：已收口的现值（2026-12-14 核对）：行数上限只有 `MAX_FRONTMATTER_LINES`（`src/preview/frontmatter.ts:60`），`src/preview/wikilinks.ts` 改读同一份 `scanFrontmatter`；着色语言表只有 `LANGUAGES`（`src/preview/code.ts`，`src/editor.ts:97` 导入）；收口提交 `6e8e70a5`（M152，2026-09-17）；提交 `e33e10b`。现存例子（2026-12-14 总体盘点 6.3）：「非列表块边界」的节点集合在 `src/preview/lists.ts:66`、`src/preview/containers.ts:110`、`src/enter-indent.ts:77`、`src/list-indent.ts:85`、`src/list-marker-reindent.ts:38`、`src/preview/block-geometry.ts:66`、`src/preview/code-context.ts:20` 等处各写一份且成员不一；引用前缀 `>` 的解析至少 7 份、tab 换算成列至少 6 份（报告 `.local/reviews/markdown-editing-overview-dec14/report.md` 第六节 6.3）。M368 的跨层现场，finding `.tower/comms/findings/20261007-tower-improve-live-tool-done-panel-summary.md`（落点 `src-tauri/src/harness/turn.rs` 与 `src/harness-panel.ts` 的 tool 行渲染）。
 - 证据（2026-12-11～12，change propose-popup-nav-contract-dec11）：浮层的游标移动与 ⌃N/⌃P 识别在 8 个模块里各写一份（quick-open / tabs / tree-menu / toc / vault-switcher / bindings-panel / skill-menu / link-suggest），口径恰好一致只是巧合；`⌃G` 关闭只有 4 处、其余 14 个浮层缺失，标签 / 文件树菜单没有组合期守卫，Skill 候选的守卫只看 `isComposing`。收口：`src/popup-nav.ts` 唯一实现 + `src/popup-registry.ts` 登记表 + `tests/unit/popup-nav-registry.test.ts` 双向对账（持焦列表类 / 候选类模块必须引用 helper、不得手写 `Ctrl-N` / `Ctrl-P`）。
 - 防线：下次改「语言 / 扩展名 / 上限」这类表时先 `rg` 全仓确认是否已有同类表，只改一处就不算完成；发现存量两份时写进 `docs/backlog.md` 收口，不要就地再抄一份。跨层 / 跨进程传递的语义同理（成功与否、摘要文本这类）：只应有一处产出——事件直接携带终态字段，不要让两端各判一次，也不要把「判成功」这件事建立在另一个模块的字符串字面上。
 
 **9. 值或开关声明了却没有消费者**
-- 症状：`src/preview/table.ts:37` 的 `"incomplete"` 在类型联合里、生产从不产出、`src/` 零消费者；`editor.measure` 能在 config.json 里配、还给校验 warning，但完全不生效（假开关）。
+- 症状：声明了的值或开关没有消费者。历史现场：`src/preview/table.ts` 的类型联合里曾有 `"incomplete"`，生产从不产出、`src/` 零消费者；`editor.measure` 能在 config.json 里配、还给校验 warning，但完全不生效（假开关）。两处现已清除（2026-12-14 核对），本条没有现存例子，保留作防线。
 - 根因：数据结构先于消费者落地，没有「声明即被消费」的检查。
-- 证据：`src/preview/table.ts:37`；现场 `.tower/comms/findings/20260912-worker-hygiene-improve-src-tauri-editorconfig-measure-css-measure.md`。
+- 证据：`"incomplete"` 随 `6e8e70a5`（M152，2026-09-17）移除，`src/preview/table.ts` 现零处；`editor.measure` 随 `a58c9bca`（M128，2026-09-12，「清除 editor.measure 悬挂字段」）移除，`src/`、`src-tauri/src` 现零处；现场 `.tower/comms/findings/20260912-worker-hygiene-improve-src-tauri-editorconfig-measure-css-measure.md`。
 - 防线：下次新增配置项、枚举值或字段时，同一 mission 内给出消费者或断言其功效；拿不出消费者的收进 `docs/backlog.md`，不要留在代码里冒充能力。
 
 **27. 新增 / 修改 overflow 容器没先定档，滚动条缺陷换个外壳再报一次**

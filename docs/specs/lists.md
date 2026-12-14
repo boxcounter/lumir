@@ -327,7 +327,8 @@ MUST NOT 写入纵向 padding 或改变行高。IME 组合期 SHALL
 
 **不变量**：
 
-- **结构连续性**：除 M399 空项退出外，操作后被拆分的正文与原有兄弟项 SHALL 仍留在该
+- **空项 Enter 退一级（M399，2026-10-09，Alex 裁决的主流模式；本款适用所有列表项，不限有序列表）**：空列表项（marker 之后只有空白）上按 `Enter` SHALL 删去一级列表标记，MUST NOT 续出新项，也 MUST NOT 把紧凑列表变松散：顶层空项变为普通空行（该行保留、光标留在该行行首、MUST NOT 额外新增行），嵌套空项凸一级（仍是列表项，逐层退出）。实现取上游续行命令的 `nonTightLists: false` 配置版（`src/enter-indent.ts` 的 `continueMarkupExitEmptyItem`）；上游默认配置对「tight 两 item 列表的空第二项」会插空行、保留 marker 并把列表变松，那一分支 MUST NOT 再出现。该行为 MUST NOT 随 `editor.auto_indent` 开关分叉。这是 Alex 对空项 Enter 的产品裁决，覆盖上游默认；living spec 条款在 `openspec/specs/editor-live-preview`「Enter 换行与自动缩进」的 M399 例外。Alex 当时的原话没有留在仓内（提交 `926182c8` 只写「按裁决」），本款以 living spec 的转述为准。
+- **结构连续性**：除上一条的空项退出外，操作后被拆分的正文与原有兄弟项 SHALL 仍留在该
   `OrderedList` 内，原 `Blockquote` 与外层列表容器身份 MUST 保持。MUST NOT 因新首项为空、
   失去打断段落的资格而让整棵列表降级为普通段落；该不变量 SHALL 由操作后的真 lezer 语法树
   验证，MUST NOT 只以 marker 字符串或 widget 数量代替。通用层对所有项生效，不依赖首项 /

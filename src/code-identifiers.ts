@@ -636,7 +636,7 @@ export function bindingHits(
 /**
  * 文档原文的按对象记忆：装饰重算发生在**每次选区变化**上，而缓存键是文档原文——1MB 文档上每次
  * 选区变化都 `doc.toString()` 会白白分配 1MB（与 `src/toc.ts` 的 textCache 同一考量）。
- * code 模式只读，同一个 `Text` 对象的内容不会变，因此可以按对象身份记忆。
+ * `Text` 对象不可变（编辑产生新对象），因此可以按对象身份记忆。
  */
 let lastDoc: Text | null = null;
 let lastDocText = "";
@@ -666,8 +666,8 @@ function bindingField(language: CodeLanguage): Extension {
     // create = 「文档装载」这一半：新建会话 / 换文件 / 外部重载都走 state 创建。打开文件时选区是
     // 空的（光标在 0），computeDecorations 因此直接返回空集——**不触发解析**（design §1.6 的惰性）。
     create: (state) => computeDecorations(language, state),
-    // update = 「选区变化」这一半。只读模式下没有 docChanged 带来的重算需求，但装载路径也可能带
-    // changes 进同一次 dispatch，故两个条件都认；其余事务（滚动 / 视口 / 焦点）原样返回旧值。
+    // update = 「选区变化」这一半。code 模式可编辑，键入 / 撤销重做 / 外部重载都带 docChanged，
+    // 装载路径也可能带 changes 进同一次 dispatch，故两个条件都认；其余事务（滚动 / 视口 / 焦点）原样返回旧值。
     update: (value, tr) => (tr.docChanged || tr.selection !== undefined ? computeDecorations(language, tr.state) : value),
     provide: (field) => EditorView.decorations.from(field),
   });

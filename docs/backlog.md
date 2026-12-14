@@ -16,7 +16,6 @@
 - `#fix` **两卡相邻间 IME 组合**（M457，medium）→ 下一动作：设计可编辑行内宿主；边界位只派 `beforeinput`、`Range(composer,N)` 量不出 caret。
 - `#fix` **M457 的 WebKit 探针未入 git**（medium）→ 下一动作：把 `.local/probes/m462-probe/m462-probe.spec.ts` 入库（选 `tests/unit` 或 `tests/visual` 落点并跑通）。
 - `#fix` **click / drag 坐标语义不同**（M490，low）→ 下一动作：README「已知边界」加坐标空间表（哪个动作收截图像素 / 窗口局部点、换算系数）并给 `target: {x,y}` 两种语义改名（`point` / `shotPixel`）；统一换算需先全量统计 `click {x,y}` 用法。
-- `#fix` **lazy continuation 1–3 空格一档未覆盖**（M421，low）→ 下一动作：补这一档覆盖（几何 + 归属两侧）；`docs/specs/lists.md` 已登记为 v1 已知边界。
 - `#fix` **living spec 与实现矛盾无机器防线**（M418，low）→ 下一动作：提议 `docs-check` 增加「现状断言」检查（先例：harness ctx ⓘ 已是 hover 浮层）。
 - `#fix` **decision 回填次序启发式**（M413，low）→ 下一动作：恢复路径改用面板记录的 `decision`（或按 call_id 配对），删 `src-tauri/src/harness.rs` 的 `restored_panel_messages` 里「同工具第 N 次」消费 approval sidecar 的启发式。
 - `#fix` **审批档位 / 沙箱级别闭集合前后端两份手抄**（原 M414 权限档位表，low）→ 下一动作：单一来源（Rust 生成或前端共享类型）；现值 `src/harness-panel.ts` 的 `TIERS` / `SANDBOX_LEVELS` 与 Rust 校验各一份。
@@ -33,7 +32,7 @@
 - `#check` **preview-tab 遗留**（M254）→ 下一动作：`rg "预览标签|preview tab"` 逐条确认注释 / 字段说明无旧语义。
 - `#check` **math / mermaid 显露判定**（M259）→ 下一动作：确认是否已接 `pointerPressFrame`（`src/preview/reveal-gate.ts`）。
 - `#check` **M291 in-flow 底色盖住选区带 / 场景 68 标定待判**（M514）→ 下一动作：确认真机是否仍开；finding `20260928-worker-selection-contrast-m291-bug-in-flow-code-callout-frontmatter`。
-- `#check` **历史聚合逐项对账**（M240 表格全屏 / M101–M186 编辑器·键位·shell·系统 / M144 套件表达力与文档指针 / M164 多 vault）→ 下一动作：一个对账 mission，逐子项给三分类（现覆盖 / 失效 / 转独立条目），未分类项不得删；子项明细见 git 历史。
+- `#check` **历史聚合逐项对账**（M240 表格全屏 / M101–M186 编辑器·键位·shell·系统 / M144 套件表达力与文档指针 / M164 多 vault）→ 下一动作：一个对账 mission，逐子项给三分类（现覆盖 / 失效 / 转独立条目），未分类项不得删；子项明细见 git 历史。编辑区子项已于 2026-12-14 对账一轮（`.local/reviews/fix-stale-editor-contracts-dec14/backlog-reconciliation.md`）：Alt+Shift token、`\$` 转义两项现已覆盖，移出本条；编辑区余项 mathSpanCrossed 窗口（并入总体盘点 6.3 a6）、围栏行尾 `$...$` 的 ⌃B、相邻 grid 表连排的 ⌃N/⌃P、隐藏管道符 `display:none`、cell 内容区间公式两处真源、构造函数参数属性（`tests/unit/tsconfig.json` 注释指向本条）。
 - `#hygiene` **验收套件 README 的双反斜杠示例** → 下一动作：`scripts/acceptance/README.md` 的 `(?![\\s\\S])` 示例改单反斜杠（代码跨度内无需二次转义），并核对该段其它正则示例的转义层数。
 - `#hygiene` **`run.mjs --help` 退出码** → 下一动作：加 `--help` 分支打印用法并 `exit 0`（现无该分支），本地跑一次确认退出码与用法文本。
 - `#hygiene` **日志文本语言口径**（M282 遗留）→ 下一动作：按 M267 裁决「日志固定英文、存量中文不改写」把口径写进 `src-tauri/src/logging.rs` 模块头，并核对 M282 之后新增的日志文本无中文。
