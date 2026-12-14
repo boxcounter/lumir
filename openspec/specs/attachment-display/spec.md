@@ -284,7 +284,7 @@ MIME SHALL 由既有注册表的 `mimeTypeOf` 派生并拼成 `data:` URL；webv
 md 文档内经 live preview 渲染为**可见图像**的图片引用 SHALL 支持**单击**打开应用内放大查看（lightbox
 遮罩；Alex 2026-12-12 采纳 B，原为双击），覆盖三种引用形态：标准 Markdown `![alt](vault 内相对路径)`、标准 Markdown 外部 `http(s)`
 目标、Obsidian 方言 `![[file.ext]]`。**外部 `http(s)` 形态只在它渲染成可见图像时才落在本 requirement
-的射程内**：出厂 CSP 为 `img-src 'self' asset: data:`，远程 `http(s)` 引用不发起请求、经解码失败路径落下占位，
+的射程内**：出厂 CSP 为 `img-src 'self' asset: data: blob:`（`blob:` 只承载应用自产的对象 URL，如 harness 图片缩略图与其放大查看；不放行任何远程来源），远程 `http(s)` 引用不发起请求、经解码失败路径落下占位，
 而占位没有打开路径（见本 requirement 的占位条款与「占位与加载态的引用没有打开路径」scenario）——
 该形态列在此处是为了说明「同一段渲染代码的三个分支走同一条单击路径」，MUST NOT 读成「外部图片可以在
 应用内放大查看」。单击的落点 SHALL 是该引用**终态渲染出的 `<img>` 元素自身**，
