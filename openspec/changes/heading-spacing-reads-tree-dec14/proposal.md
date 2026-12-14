@@ -47,10 +47,34 @@ Markdown 编辑盘点报告（`.local/reviews/markdown-editing-overview-dec14/re
 
 ## 节点 2：归档记录（实现完成后填写）
 
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支） | a4aa3ba3（未合并） |
-| released | 否 | 本批不打包 |
-| machine PASS | 待填 | 合并 w1 后最终 tip 的 `scripts/gate.sh visual` |
-| native PASS | 不适用 | 只改标题纵向间距，由视觉门禁覆盖 |
-| archived | 否：待归档 | — |
+| implemented | 是（合并 `4e253966`；分支 `unify-container-predicates-dec14`，最终 tip `b04d32e7`，已合入 origin/master `62da1936`） | 实现 `a4aa3ba3`；评审 r1 返修 `435eb1a5`；守卫补强 `22517cd1`；合并 w1（`fix-reveal-press-snapshot-dec14`）`b04d32e7`（math.ts / mermaid.ts 只解 import 冲突，src 里 `shapeRevealSelection` 0 处，lead 核过） |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 最终 tip `b04d32e7`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`.local/missions/heading-spacing-reads-tree-dec14/gate-quick-merge-b04d32e7.log`，EXIT=0）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`.local/reviews/unify-container-predicates-dec14/gate-visual-final.log`，lead 提供读数；master 在合并时仍是 `62da1936`，与该 tip 的基线一致，无需重跑）。等价性与反向必红读数见上文「等价性读数」 |
+| native PASS | 不适用 | 只改标题纵向间距，由视觉门禁覆盖（无真机项） |
+| 独立评审 | 是：r1 needs-changes 绑 `f004174e`（P2 × 2：C2 行为改变缺 change 记录与合同条款、单一真源守卫极易绕开；P3 × 1）→ r1-delta clean-with-nits 绑 `435eb1a5`（P3 × 1：守卫两种写法未覆盖） | `.local/reviews/unify-container-predicates-dec14-r1.md`、`…-r1-delta.md`；其后 `22517cd1`（只改 `tests/unit/single-predicate-guard.test.ts`，补 switch case 与正则交替两种写法，收评审 P3）与 merge `b04d32e7`，lead 已核 |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-14「采纳，请你安排。」（采纳盘点报告第六节 C2）；见本文件开头。
+2. **独立 reviewer**：r1 needs-changes 绑 `f004174e` → r1-delta clean-with-nits 绑 `435eb1a5`（见上表）。
+3. **tasks**：全勾（2.4、2.5 随本记录勾选）。
+4. **门禁证据**：见上表；native 不适用（视觉门禁覆盖）。整档 visual 在合并 w1 之后的最终 tip 上取得。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 同分支的其余内容
+
+- 分支 `unify-container-predicates-dec14` 的 A 段其余部分是行为不变的重构（等价性读数见上），随同一次合并进 master，不单独归档。
+- `unify-quote-prefix-reveal-dec14`（引用前缀显露规则）是等 Alex 节点 1 裁决的提案，未实现，**随分支进 master 保持 active，不在本次归档范围**。
+
+### 归档前读数（合并后）
+
+合并后的 master（`4e253966` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 54 段，无静默丢段；…）`（合计含另两份活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。
