@@ -1,8 +1,8 @@
 import type { syntaxTree } from "@codemirror/language";
 import { Facet } from "@codemirror/state";
 import type { EditorState, Line, Text } from "@codemirror/state";
-import { CONTAINER_BLOCK_NODES } from "./block-nodes";
-import { charColumns, columnSpan, quotePrefixEnd } from "../indent-columns";
+import { CODE_BLOCK_NODES, CONTAINER_BLOCK_NODES } from "./block-nodes";
+import { charColumns, columnSpan, lineQuoteDepth, quotePrefixEnd, quotePrefixIndentRuns } from "../indent-columns";
 
 // @lezer/common 不是直接依赖（见 lists.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
 type Node = ReturnType<typeof syntaxTree>["topNode"];
@@ -290,4 +290,54 @@ export function containerMathSource(
   }
   const raw = parts.join("\n").slice(0, closeAt);
   return { from: prefixOnly ? first.from : span.from, source: raw.slice(2, -2), raw };
+}
+
+/** 一行上**恒隐藏的引用容器前缀**区间（绝对位，已按文档序合并相邻 / 重叠段；change unify-quote-prefix-reveal-dec14，
+ *  Alex 2026-12-14 裁决 B：容器前缀恒渲染，任何选区下都不显露）。与 livePreview.ts 的三处隐藏一一对应：
+ *  - 每个 `QuoteMark` 与其后紧邻的一个空格（livePreview `hideMark(…, eatSpaceAfter)`）；
+ *  - 容器里的非段落块行（isContainerBlockLine）在 lazy 或带列表项层时的前缀缩进（livePreview `hideQuoteIndent`）；
+ *  - 容器里代码块首行之后的行：整段容器前缀（livePreview `hideCodeLinePrefix`），外加该行上语法树仍认的 QuoteMark（`>` 前带 tab 时
+ *    containerPrefixLength 在 tab 处停下，那个 `>` 由 livePreview 的代码行分支按 QuoteMark 补隐藏）。
+ *  水平移动把这些区间当作原子步（lists.ts `listHiddenRangeAt` 的回退分支）。引用里的列表行由 `listLineRender` 自己给区间，
+ *  不走这里。不在任何引用里的行返回空数组。纯函数：只读语法树、文档与 state 的 containerBlockLine facet。 */
+export function containerPrefixHiddenRanges(state: EditorState, tree: Tree, line: Line): { from: number; to: number }[] {
+  const chain = containerChainAt(tree, line);
+  if (chain.quotes.length === 0) return [];
+  const doc = state.doc;
+  const raw: { from: number; to: number }[] = [];
+  let inCode = false;
+  for (let node: Node | null = tree.resolveInner(line.to, -1); node; node = node.parent) {
+    if (CODE_BLOCK_NODES.has(node.name)) {
+      inCode = doc.lineAt(node.from).from !== line.from;
+      break;
+    }
+  }
+  if (inCode) {
+    const end = containerPrefixLength(doc, line, chain);
+    if (end > 0) raw.push({ from: line.from, to: line.from + end });
+  }
+  {
+    tree.iterate({
+      from: line.from,
+      to: line.to,
+      enter: (ref) => {
+        if (ref.name !== "QuoteMark" || ref.from < line.from || ref.to > line.to) return;
+        raw.push({ from: ref.from, to: doc.sliceString(ref.to, ref.to + 1) === " " ? ref.to + 1 : ref.to });
+      },
+    });
+  }
+  if (!inCode) {
+    const lazy = lineQuoteDepth(line.text) < chain.quotes.length;
+    if ((lazy || chain.items.some((item) => item !== null)) && isContainerBlockLine(state, tree, line)) {
+      for (const run of quotePrefixIndentRuns(line.text, lazy)) raw.push({ from: line.from + run.from, to: line.from + run.to });
+    }
+  }
+  raw.sort((a, b) => a.from - b.from);
+  const merged: { from: number; to: number }[] = [];
+  for (const r of raw) {
+    const last = merged[merged.length - 1];
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+    else merged.push({ ...r });
+  }
+  return merged;
 }

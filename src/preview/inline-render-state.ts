@@ -7,7 +7,8 @@
 // 某个祖先分支 `return false` 就剪掉整棵子树；落点修正从一个节点出发，必须把装饰层**全部**会剪掉
 // 这个节点的祖先 / 上下文都问一遍，否则「装饰层没隐藏、落点修正却当它隐藏了」：
 //   - 块上下文：节点完全落在 frontmatter 块内、或落在降级表格内（装饰层第一句剪枝）；
-//   - 强调祖先显露：自身含端点相接（M168），或 callout 内容行被触及（M119）；
+//   - 强调祖先显露：自身含端点相接（M168）。callout 内容行与普通段落同判、按节点显露（change
+//     unify-quote-prefix-reveal-dec14，Alex 2026-12-14 裁决 2a；此前 M119 的行级显露已退役）；
 //   - 标准链接祖先显露：标准链接（`]` 紧跟 `(target)`）被选区严格触及（M145，整条显露含显示文本内的强调标记）；
 //   - 标准图片祖先：图片整体换成 widget，alt 里的构造不装饰（无 `(target)` 的 `![S]` 不是图片、不剪枝，
 //     `![[…]]` 嵌入按 wikilink 区间剪枝；change fix-bracket-bare-url-link-dec12）；
@@ -19,8 +20,6 @@
 
 import type { EditorState, Text } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
-import { detectCallout } from "./callout";
-import type { CalloutInfo } from "./callout";
 import { detectFrontmatter, frontmatterBlockField } from "./frontmatter";
 import type { FrontmatterBlock } from "./frontmatter";
 import { standardImageTarget, standardLinkParts } from "./links";
@@ -31,9 +30,6 @@ import { withinWikilinkSpan } from "./wikilinks";
 
 // @lezer/common 不是直接依赖（livePreview.ts 同口径），SyntaxNode 类型从 syntaxTree 推导。
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
-
-/** Blockquote 节点 → callout 判定；装饰层传入带缓存的版本，其余调用方用缺省实现。 */
-export type CalloutOf = (blockquote: SyntaxNode) => CalloutInfo | null;
 
 /** 装饰层剪枝用的块上下文：装饰层每次重建算一次传入；落点修正不传，按需从 state 现算。 */
 export interface BlockContext {
@@ -65,24 +61,9 @@ function blockContextOf(state: EditorState, node: SyntaxNode): BlockContext {
   return { frontmatter, tables: [] };
 }
 
-/** 节点是否在某个 callout（Blockquote 且 detectCallout 命中）之内。 */
-function insideCallout(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf): boolean {
-  for (let p = node.parent; p; p = p.parent) {
-    if (p.name !== "Blockquote") continue;
-    if ((calloutOf ? calloutOf(p) : detectCallout(state.doc, p)) !== null) return true;
-  }
-  return false;
-}
-
-/** callout 内容行的行级显露（M119）：选区严格触及节点所跨的行，且节点在 callout 内。 */
-export function calloutLineRevealsSource(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf): boolean {
-  const { doc } = state;
-  return touchesSource(state, doc.lineAt(node.from).from, doc.lineAt(node.to).to) && insideCallout(state, node, calloutOf);
-}
-
-/** 强调范围**自身**是否显露（不看祖先）：含端点相接（M168）或 callout 内容行被触及（M119）。 */
-export function emphasisRevealsSelf(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf): boolean {
-  return rangeRevealsSource(state, node.from, node.to) || calloutLineRevealsSource(state, node, calloutOf);
+/** 强调范围**自身**是否显露（不看祖先）：含端点相接（M168）。在不在 callout 里不影响判定（裁决 2a）。 */
+export function emphasisRevealsSelf(state: EditorState, node: SyntaxNode): boolean {
+  return rangeRevealsSource(state, node.from, node.to);
 }
 
 /** 无 `(target)` 的 `Link` 节点（方括号文本 / 引用点 / wikilink 内层）是否归 wikilink 层、装饰层不进入。 */
@@ -99,11 +80,11 @@ export function imagePrunesSubtree(doc: Text, node: SyntaxNode): boolean {
 }
 
 /** 祖先链（不含 node 自身）上是否有装饰层会剪掉 node 的分支。 */
-function prunedByAncestors(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf): boolean {
+function prunedByAncestors(state: EditorState, node: SyntaxNode): boolean {
   const { doc } = state;
   for (let p = node.parent; p; p = p.parent) {
     if (isEmphasisNode(p)) {
-      if (emphasisRevealsSelf(state, p, calloutOf)) return true;
+      if (emphasisRevealsSelf(state, p)) return true;
     } else if (p.name === "Image") {
       if (imagePrunesSubtree(doc, p)) return true;
     } else if (p.name === "Link") {
@@ -118,14 +99,14 @@ function prunedByAncestors(state: EditorState, node: SyntaxNode, calloutOf?: Cal
 }
 
 /** 强调范围是否处于渲染态（定界符被隐藏）：不在剪枝的块上下文里、自身未显露、没有剪掉它的祖先。 */
-export function emphasisRendered(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf, ctx?: BlockContext): boolean {
+export function emphasisRendered(state: EditorState, node: SyntaxNode, ctx?: BlockContext): boolean {
   if (prunedByBlockContext(ctx ?? blockContextOf(state, node), node.from, node.to)) return false;
-  return !emphasisRevealsSelf(state, node, calloutOf) && !prunedByAncestors(state, node, calloutOf);
+  return !emphasisRevealsSelf(state, node) && !prunedByAncestors(state, node);
 }
 
 /** 标准链接节点是否处于渲染态（就显露而言）：不在剪枝的块上下文里、自身未被严格触及、没有剪掉它
  *  的祖先。形态（blocked / 无 `(target)`）不在此判——调用方另用 links.ts 的形态判据。 */
-export function linkRendered(state: EditorState, node: SyntaxNode, calloutOf?: CalloutOf, ctx?: BlockContext): boolean {
+export function linkRendered(state: EditorState, node: SyntaxNode, ctx?: BlockContext): boolean {
   if (prunedByBlockContext(ctx ?? blockContextOf(state, node), node.from, node.to)) return false;
-  return !touchesSource(state, node.from, node.to) && !prunedByAncestors(state, node, calloutOf);
+  return !touchesSource(state, node.from, node.to) && !prunedByAncestors(state, node);
 }

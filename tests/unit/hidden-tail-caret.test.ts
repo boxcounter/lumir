@@ -179,7 +179,7 @@ test("外层强调显露时内层强调一并显露：点内层收尾标记之�
   assert.equal(click(doc, 0, innerTail).selection.main.head, innerTo, "对照：渲染态修正到内层 * 之后");
 });
 
-test("callout 内容行被触及时（M119 行级显露）：强调与强调里的链接都不修正", () => {
+test("callout 内容行按节点显露（裁决 2a，M119 行级显露退役）：同行未触及的强调照常修正，与普通段落同判", () => {
   const doc = "> [!note] 标题\n> 前文 **粗体** 后文 **[xy](https://example.invalid/u)** 尾\n";
   const [, boldTo] = rangeOf(doc, "**粗体**");
   const boldTail = boldTo - 2;
@@ -187,10 +187,16 @@ test("callout 内容行被触及时（M119 行级显露）：强调与强调里�
   const labelTo = doc.indexOf("xy") + 2;
   const sameLine = doc.indexOf("前文") + 1; // 同一内容行、不触及任一强调范围
   const titleLine = doc.indexOf("标题") + 1; // callout 首行（另一行）
-  assert.equal(click(doc, sameLine, boldTail).selection.main.head, boldTail, "同行被触及：** 可见，不动");
-  assert.equal(click(doc, sameLine, labelTo).selection.main.head, labelTo, "同行被触及：链接源码可见，不动");
-  assert.equal(click(doc, titleLine, boldTail).selection.main.head, boldTo, "对照：快照在另一行时修正到 ** 之后");
-  assert.equal(click(doc, titleLine, labelTo).selection.main.head, outerTo, "对照：快照在另一行时修正到最外层之后");
+  assert.equal(click(doc, sameLine, boldTail).selection.main.head, boldTo, "同行但未触及该强调：渲染态，修正到 ** 之后");
+  assert.equal(click(doc, sameLine, labelTo).selection.main.head, outerTo, "同行但未触及：修正到最外层之后");
+  assert.equal(click(doc, titleLine, boldTail).selection.main.head, boldTo, "快照在另一行：同样修正");
+  assert.equal(click(doc, titleLine, labelTo).selection.main.head, outerTo, "快照在另一行：同样修正");
+  const inBold = doc.indexOf("粗体") + 1;
+  assert.equal(click(doc, inBold, boldTail).selection.main.head, boldTail, "触及该强调本身：** 可见，不动（节点范围级显露）");
+  // 普通段落同一组输入给出同一组答案（与 callout 同判）。
+  const plain = doc.replace("> [!note] 标题\n> ", "标题\n\n");
+  const [, pBoldTo] = rangeOf(plain, "**粗体**");
+  assert.equal(click(plain, plain.indexOf("前文") + 1, pBoldTo - 2).selection.main.head, pBoldTo, "普通段落对照");
 });
 
 // 装饰层在**链接 / 图片 / 块上下文**上的剪枝同样算「显露 / 原文」（评审 r1-delta P2-1）：判据出自

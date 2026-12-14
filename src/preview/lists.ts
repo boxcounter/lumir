@@ -7,7 +7,7 @@ import { EDITOR_FONT_FAMILY_TOKEN } from "../typography";
 import { pointerPressFrame, revealSelection } from "./reveal-gate";
 import { t } from "../copy";
 import { scheduleCompositionSettle } from "../composition-settle";
-import { containerChainAt, containerLineSegments, isContainerBlockLine } from "./containers";
+import { containerChainAt, containerLineSegments, containerPrefixHiddenRanges, isContainerBlockLine } from "./containers";
 import type { ContainerLine } from "./containers";
 import { detectCallout } from "./callout";
 import { LIST_LINE_STOP_NODES, SETEXT_STOP_NODES } from "./block-nodes";
@@ -355,6 +355,22 @@ export function lineTouchesSelection(state: EditorState, line: Line): boolean {
   return revealSelection(state).ranges.some((r) => r.from <= line.to && r.to >= line.from);
 }
 
+/** 一行行首恒隐藏的源码区间（合并后按文档序）：列表层的 marker / 引用列表前缀（`listLineRender`），并上引用容器前缀
+ *  （containers.ts `containerPrefixHiddenRanges`：`>` 与分隔空格等，change unify-quote-prefix-reveal-dec14）。相邻区间合并成一个
+ *  原子步（`- > a` 的 marker 与 `>` 都隐藏，跨过它们是一步）。 */
+export function lineHiddenPrefixRanges(state: EditorState, line: Line): { from: number; to: number }[] {
+  const tree = syntaxTree(state);
+  const render = listLineRender(tree, state.doc, line, lineTouchesSelection(state, line));
+  const raw = [...(render.hidden ? [render.hidden] : render.prefix ?? []), ...containerPrefixHiddenRanges(state, tree, line)].sort((a, b) => a.from - b.from);
+  const merged: { from: number; to: number }[] = [];
+  for (const r of raw) {
+    const last = merged[merged.length - 1];
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+    else merged.push({ from: r.from, to: r.to });
+  }
+  return merged;
+}
+
 /** 水平移动落在列表隐藏区间内部时的钳制落点（合同 docs/specs/editor-caret.md 的 C6：
  *  隐藏源码区间是一个原子步）。`pos` 严格落在区间内部才钳制——与 CM `atomicRanges` 的
  *  `skipAtomicRanges` 同口径（`from < pos < to`）：边界位本身是可见的停靠点，不移动。
@@ -362,8 +378,7 @@ export function lineTouchesSelection(state: EditorState, line: Line): boolean {
 export function listHiddenRangeAt(state: EditorState, pos: number, forward: boolean): number | null {
   const doc = state.doc;
   const line = doc.lineAt(pos);
-  const render = listLineRender(syntaxTree(state), doc, line, lineTouchesSelection(state, line));
-  for (const range of render.hidden ? [render.hidden] : render.prefix ?? []) {
+  for (const range of lineHiddenPrefixRanges(state, line)) {
     if (pos > range.from && pos < range.to) return forward ? range.to : range.from;
   }
   return null;

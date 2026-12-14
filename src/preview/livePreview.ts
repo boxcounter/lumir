@@ -60,7 +60,6 @@ import {
 } from "./syntax-envelope";
 import { hiddenInlineTailCaretFilter } from "./hidden-tail-caret";
 import {
-  calloutLineRevealsSource,
   emphasisRendered,
   imagePrunesSubtree,
   linkRendered,
@@ -1612,10 +1611,8 @@ function collectSyntaxDecorations(
   // 口径与 math/mermaid 的选区显露一致（空光标在行首不触发）。判据与判据选区
   // 的唯一出处是 ./reveal-gate（M259：按压期间取按下瞬间的快照）。
   const touchesSelection = (from: number, to: number): boolean => touchesSource(view.state, from, to);
-  // callout 内容行的 inline 格式源码显露（M119 真实桌面缺陷：光标进入 callout
-  // 行时该行「加粗」仍是渲染态而非编辑态）。口径同 M110 的行级显露：选区触及
-  // 节点所跨行即跳过样式与标记隐藏装饰，源码原样可见。仅 detectCallout 命中的
-  // blockquote 内的节点适用——普通引用与普通段落不受影响（保持渲染态）。
+  // callout 内容行与普通段落同判、按节点显露（change unify-quote-prefix-reveal-dec14，Alex 2026-12-14 裁决 2a）：
+  // M119 的行级显露已退役。calloutOf 只给行装饰（竖线 / 族色）与首行标记用。
   const calloutCache = new Map<number, CalloutInfo | null>();
   const calloutOf = (node: SyntaxNode): CalloutInfo | null => {
     let hit = calloutCache.get(node.from);
@@ -1625,11 +1622,9 @@ function collectSyntaxDecorations(
     }
     return hit;
   };
-  // 判据本身（callout 内容行行级显露、强调范围含端点相接、链接严格重叠，以及「强调祖先显露 ⇒ 子树
+  // 判据本身（强调范围含端点相接、链接严格重叠，以及「强调祖先显露 ⇒ 子树
   // 整段显露」）的单一出处是 ./inline-render-state——指针落点修正（hidden-tail-caret.ts）调用同一份，
   // 装饰层隐藏什么、落点修正才修什么（change fix-emphasis-nested-inline-dec12，评审 r1 P2-1）。
-  const revealInlineSource = (ref: { node: SyntaxNode }): boolean =>
-    calloutLineRevealsSource(view.state, ref.node, calloutOf);
   // 选区与节点范围相接即该范围整段显露源码（M168 真实桌面缺陷：光标放在 `**粗体**`
   // 的内容里仍是渲染态，`**` 被隐藏、进不了编辑态）。与链接整条显露同族（M145），
   // 区别是**含端点**：范围两端邻接位两侧都是隐藏标记（端点左是隐藏的定界符、右是
@@ -1694,10 +1689,10 @@ function collectSyntaxDecorations(
       }
 
       if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough") {
-        // 显露态整段显露源码、不进入子树：光标落在该范围内（含端点，M168），或 callout 内容行被触及
-        //（M119，该行显示 `**加粗**` 源码）。判据出自 ./inline-render-state（祖先显露的情形在这里
+        // 显露态整段显露源码、不进入子树：光标落在该范围内（含端点，M168）；callout 内容行与普通
+        // 段落同判（裁决 2a）。判据出自 ./inline-render-state（祖先显露的情形在这里
         // 天然不可达——显露的祖先已在本分支剪枝，判据里的祖先检查与剪枝同义）。
-        if (!emphasisRendered(view.state, ref.node, calloutOf, blockCtx)) {
+        if (!emphasisRendered(view.state, ref.node, blockCtx)) {
           // 强调里的图片随强调显露并显（change add-image-reveal-and-cmd-enter-dec12，评审 r1 P2-1；编排方裁修法一）：这里
           // return false 剪掉子树，Image / Link 分支都走不到，故就地按显露态落同一份 pushImageRef（套链接的图片挂在链接末尾）。
           // 能走到这个节点说明祖先没剪、块上下文也没剪；表格 cell 里的标准图片本就保持源码，同样跳过。
@@ -1748,12 +1743,19 @@ function collectSyntaxDecorations(
               decos.push(inBlockLineDecoration(chain, calloutOf, ref.node).range(l.from));
               // 代码块首行之后的行：其 `>` 是代码块节点的子节点（装饰遍历不进代码块），整段容器前缀
               // 在这里一次隐藏；首行的前缀由 QuoteMark 与下方的缩进隐藏承担。表格行的前缀由行首
-              // 间隙的隐藏承担（collectTableDecorations）。光标驻留时与 QuoteMark 同口径显露。
-              if (block.kind === "code" && !touchesSelection(line.from, line.to)) {
+              // 间隙的隐藏承担（collectTableDecorations）。容器前缀恒渲染、不随光标显露（change
+              // unify-quote-prefix-reveal-dec14，与 QuoteMark 同口径）；水平原子步见 containers.ts 的 containerPrefixHiddenRanges。
+              if (block.kind === "code") {
                 // 首行：`>`（及其前的缩进）由 QuoteMark / 下方的缩进隐藏承担，这里只补最后一个 `>`
                 // 之后、引用里那个列表项的项缩进（块在引用内的列表项里时）。
                 const start = line.from === block.from ? containerPrefixLength(doc, line, block.chain, false) : 0;
-                hideCodeLinePrefix(line, start, containerPrefixLength(doc, line, block.chain), decos);
+                const prefixEnd = containerPrefixLength(doc, line, block.chain);
+                hideCodeLinePrefix(line, start, prefixEnd, decos);
+                // 前缀切片在 `>` 前的 tab 处停下时，语法树仍认的 QuoteMark 补隐藏（容器前缀恒渲染；与
+                // containers.ts containerPrefixHiddenRanges 同一份区间）。
+                tree.iterate({ from: line.from + prefixEnd, to: line.to, enter: (m) => {
+                  if (m.name === "QuoteMark" && m.from >= line.from + prefixEnd && m.to <= line.to) hideMark(view, m.from, m.to, decos, true, false);
+                } });
                 if (line.from !== block.from) continue;
               }
               if (block.kind !== "code") continue;
@@ -1764,10 +1766,10 @@ function collectSyntaxDecorations(
             // 「引用与 callout 容器链里的行首空白可见与列带几何」）：列表项缩进与 lazy 行的空白由 ListLayout 的列带
             // 装饰按 X(j) 画出，这里不再隐藏。非段落块的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式、
             // ATX 与 setext 标题、分隔线）
-            // 沿用修订前的「隐藏 + 光标驻留时显露」（合同 (j)）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
+            // 隐藏容器前缀里的缩进（合同 (j)），恒隐藏、不随光标显露（change unify-quote-prefix-reveal-dec14）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
             const lazy = lineQuoteDepth(line.text) < chain.quotes.length;
             const blockLine = isContainerBlockLine(view.state, tree, line);
-            if (blockLine && (lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
+            if (blockLine && (lazy || chain.items.some((item) => item !== null))) {
               hideQuoteIndent(line, decos, lazy);
             }
           }
@@ -1785,11 +1787,10 @@ function collectSyntaxDecorations(
 
       // 续行 QuoteMark 嵌在 Paragraph 内（不是 Blockquote 直接子节点），
       // 须靠节点级 case 统一隐藏（M109 修复：此前多行引用续行的 > 会漏出）。
+      // 容器前缀恒渲染（change unify-quote-prefix-reveal-dec14，Alex 2026-12-14 裁决 B）：任何选区下都不显露 `>`，
+      // 与引用里列表行的既有口径相同；水平原子步由 containers.ts 的 containerPrefixHiddenRanges 给出（同一份区间）。
       if (name === "QuoteMark") {
-        const markLine = doc.lineAt(ref.from);
-        if (!touchesSelection(markLine.from, markLine.to)) {
-          hideMark(view, ref.from, ref.to, decos, true, false);
-        }
+        hideMark(view, ref.from, ref.to, decos, true, false);
         return;
       }
 
@@ -1836,8 +1837,6 @@ function collectSyntaxDecorations(
       }
 
       if (name === "InlineCode") {
-        // callout 内容行选区显露：跳过样式，反引号与内容按纯源码显示（M119）。
-        if (revealInlineSource(ref)) return false;
         // M295：被选区盖住的那一段换挡到 `--sel-band`（分段与几何不变量见 pushInlineCodeMarks）。
         pushInlineCodeMarks(decos, ref.from, ref.to, view.state.selection.ranges);
         return false;
@@ -1872,7 +1871,7 @@ function collectSyntaxDecorations(
         // 光标/选区落在链接上即整条显露源码（连同 label 内的强调标记），编辑态与
         // 渲染前一致；同时避免长 URL 被隐藏后在中间产生大段「按键光标不动」的死区
         //（隐藏区间里的位置只能靠 CM 映射跨过）。口径与 callout 首行的显露同款。
-        if (!linkRendered(view.state, ref.node, calloutOf, blockCtx)) {
+        if (!linkRendered(view.state, ref.node, blockCtx)) {
           // 链接里的图片随链接显露并显（change add-image-reveal-and-cmd-enter-dec12，Alex 2026-12-12：C 覆盖套在链接里的图片）：
           // 这里 return false 不再访问子节点，Image 分支走不到，故就地按显露态落同一份 pushImageRef。只在链接**自身被选区触及**时
           // 做（能走到这个节点说明祖先没有剪枝、块上下文也没剪）；表格 cell 里的标准图片本就保持源码（上方 table 放行清单不含

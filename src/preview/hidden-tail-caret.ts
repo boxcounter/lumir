@@ -78,7 +78,7 @@ export function adjustHiddenInlineTailCaret(state: EditorState, pos: number): nu
         enter(ref) {
           if (!isEmphasisNode(ref)) return undefined;
           // 显露态：标记可见，该落点是合法精确位。判据与装饰层同一份（./inline-render-state）：
-          // 自身相接（M168）或 callout 内容行被触及（M119）即显露，且显露的强调整棵子树一并显露
+          // 自身相接（M168）即显露（callout 内容行同判，裁决 2a），且显露的强调整棵子树一并显露
           //（装饰层在这里剪枝），所以这里同样剪枝、不再看子树里的内层强调。
           if (!emphasisRendered(state, ref.node)) return false;
           if (inEmphasisTail(ref.node, target)) {
