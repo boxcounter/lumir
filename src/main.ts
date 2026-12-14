@@ -5183,7 +5183,11 @@ async function switchToVaultAndReveal(session: EditorSession): Promise<void> {
     // 跨 vault 切换会复位标签集合，外部只读标签随之消失；只定位不打开会让用户正在看的文件从
     // content pane 里消失（change open-file-on-vault-reveal-dec14）。先等会话恢复收尾（其末尾的
     // activate 会重设前台），再经 "new" 意图打开：已在会话里的同一文件激活既有标签。
-    await vaultRestoreDone;
+    const restore = vaultRestoreDone;
+    const switchedRoot = loadedRoot;
+    await restore;
+    // 等待期间若又换了 vault，相对路径已不属于当前 vault：放弃打开（r2 P3-2）。
+    if (loadedRoot !== switchedRoot) return;
     try {
       await openFromNavigation(plan.relativePath, openKind(plan.relativePath), "new");
     } catch (e) {
