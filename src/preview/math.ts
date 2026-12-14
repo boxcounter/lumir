@@ -23,7 +23,7 @@ import { t } from "../copy";
 import { codeContextAt } from "./code-context";
 import { mathLexFacts, type MathLexFacts } from "./math-lex-cache";
 import { containerMathSource } from "./containers";
-import { shapeRevealSelection } from "./reveal-gate";
+import { revealSelection, touchesSource } from "./reveal-gate";
 
 export interface MathSpan {
   /** 整条公式的范围 `[from, to)`，含定界 `$` / `$$`。 */
@@ -265,8 +265,9 @@ export function collectInlineMath(
 ): void {
   const { doc } = view.state;
   const tree = syntaxTree(view.state);
-  // 选区按形状读（change propose-table-selection-shape-dec09 tasks 6.0）：cell 矩形 / 吸附行覆盖的 cell 不显露公式源码。
-  const selected = shapeRevealSelection(view.state);
+  // 判据选区走 reveal-gate 唯一入口：按压窗口内取按下瞬间的快照（M259，change fix-reveal-press-snapshot-dec14），
+  // 并按形状读（change propose-table-selection-shape-dec09 tasks 6.0：cell 矩形 / 吸附行覆盖的 cell 不显露公式源码）。
+  const selected = revealSelection(view.state);
   let line = doc.lineAt(vrFrom);
   while (line.from <= vrTo) {
     if (line.text.includes("$")) {
@@ -331,7 +332,8 @@ export function mathBlockSet(state: EditorState): DecorationSet {
     if (!span.display) continue;
     if (fm !== null && span.from >= fm.from && span.to <= fm.to) continue;
     if (codeContextAt(tree, span.from, doc.length) !== "outside") continue;
-    if (state.selection.ranges.some((r) => r.from < span.to && r.to > span.from)) continue;
+    // 显露判据走 reveal-gate（严格重叠 + M259 按压快照 + 选区形状），change fix-reveal-press-snapshot-dec14。
+    if (touchesSource(state, span.from, span.to)) continue;
     // 首个 display span 才做一次表格扫描（findTables 走语法树 Table 节点）。
     tables ??= findTables((s, e) => doc.sliceString(s, e), doc.length, tree, 0, doc.length);
     if (tableAt(tables, span.from, span.to)) continue;
