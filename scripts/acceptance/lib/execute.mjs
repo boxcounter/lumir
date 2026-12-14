@@ -39,6 +39,7 @@ import {
   injectClickWithModifiers,
   injectChordCGEvent,
   injectDrag,
+  injectPointer,
   injectHover,
   injectModifierCGEvent,
   injectWheel,
@@ -164,7 +165,7 @@ async function otherVaultSessionId(current) {
 /** 动作与断言的白名单：`--check` 用它做静态校验，避免写错 key 要等一整轮真机才发现。 */
 export const ACTIONS = new Set([
   "settle", "waitFor", "sleep", "key", "keys", "modifier", "type", "typeInNode", "click", "clickNodeText", "clickInNode", "clickEditor",
-  "doubleClick", "drag", "hover", "scroll", "focusWindow", "frontmost", "open", "configWrite", "restart", "record", "recordEditor",
+  "doubleClick", "drag", "pointer", "hover", "scroll", "focusWindow", "frontmost", "open", "configWrite", "restart", "record", "recordEditor",
   "vaultWrite", "vaultAppend", "vaultRm", "vaultSparse", "resizeWindow", "clipboardRead",
   "clipboardImage", "clipboardText", "note", "migrateHarnessSessions", "invalidate", "envWrite", "envChmod", "mockFill",
   "waitForNotification", "clickNotification", "openNotificationCenter", "closeNotificationCenter",
@@ -1222,16 +1223,16 @@ export function checkScenario(scenario) {
     if (step.do === "layoutProbe") {
       const spec = step.layout;
       if (!isPlainTable(spec)) {
-        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent?, container? }`);
+        push(`${at} do=layoutProbe 需要 layout 对象 { line, minRows?, indent?, container?, reveal? }`);
       } else {
         for (const key of Object.keys(spec)) {
-          if (!["line", "minRows", "indent", "container"].includes(key)) {
-            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent / container）`);
+          if (!["line", "minRows", "indent", "container", "reveal"].includes(key)) {
+            push(`${at} do=layoutProbe 的 layout.${key} 未知键（拼错即静默不生效，允许：line / minRows / indent / container / reveal）`);
           }
         }
         // indent 与 runner / driver 同一份校验（validateLayoutCommand），这里静态先挡一次。
-        if (spec.indent !== undefined || spec.container !== undefined) {
-          const problem = validateLayoutCommand({ id: "check", line: 1, ...(spec.indent !== undefined ? { indent: spec.indent } : {}), ...(spec.container !== undefined ? { container: spec.container } : {}) });
+        if (spec.indent !== undefined || spec.container !== undefined || spec.reveal !== undefined) {
+          const problem = validateLayoutCommand({ id: "check", line: 1, ...(spec.indent !== undefined ? { indent: spec.indent } : {}), ...(spec.container !== undefined ? { container: spec.container } : {}), ...(spec.reveal !== undefined ? { reveal: spec.reveal } : {}) });
           if (problem) push(`${at} do=layoutProbe 的 layout.${problem}`);
         }
         if (!Number.isInteger(spec.line) || spec.line < 1) push(`${at} do=layoutProbe 的 layout.line 需要正整数`);
@@ -1591,6 +1592,11 @@ export function checkScenario(scenario) {
     // 等一整轮才发现——静态这里按「拼错即静默不生效」的同一口径挡掉。
     if (step.do === "drag" && step.selection !== undefined && (typeof step.selection !== "string" || !step.selection))
       push(`${at} do=drag 的 selection 需要非空字符串（选区正观测，与 ax.has 同一 matcher 口径）`);
+    if (step.do === "pointer") {
+      if (!["down", "move", "up"].includes(step.phase)) push(`${at} do=pointer 需要 phase: down | move | up`);
+      for (const key of ["dx", "dy"]) if (!Number.isFinite(step[key])) push(`${at} do=pointer 的 ${key} 需要数值（相对编辑器 AXTextArea 左上角的窗口局部点，与 clickEditor 同一口径）`);
+      if (step.phase === "move") for (const key of ["toDx", "toDy"]) if (!Number.isFinite(step[key])) push(`${at} do=pointer phase=move 的 ${key} 需要数值（终点，同一口径）`);
+    }
     if (step.do === "resizeWindow" && typeof step.width !== "number")
       push(`${at} do=resizeWindow 需要数值 width（height 缺省保持当前）`);
     if (step.do === "vaultSparse" && (!Number.isInteger(step.size) || step.size <= 0))
@@ -5539,7 +5545,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       await waitLayoutReady(10_000);
       const tag = vars.$runTag ?? runTag();
       const id = `${tag}-layout-${Date.now().toString(36)}`;
-      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}), ...(spec.container ? { container: spec.container } : {}) });
+      await sendLayoutCommand({ id, line: spec.line, ...(spec.indent ? { indent: spec.indent } : {}), ...(spec.container ? { container: spec.container } : {}), ...(spec.reveal ? { reveal: spec.reveal } : {}) });
       const report = await waitLayoutReport(id, 20_000);
       if (report.fatal) {
         throw new InfraError(`layoutProbe fatal（探针场不成立，不是产品 FAIL）：${report.error}`);
@@ -6163,6 +6169,24 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
         }
       }
       return `窗口局部 ${Math.round(first.local.x)},${Math.round(first.local.y)} → +${step.dx ?? 0},${step.dy ?? 0}｜${first.out}`;
+    }
+    // 拆开的按压序列（change native-drag-reveal-scenario-dec14）：phase=down 按住 → move 拖动 → up 抬起，
+    // 三段之间场景可以插 layoutProbe 读数（mode 5 的 `drag` 一气呵成，中途无法采样）。落点 = 编辑器
+    // AXTextArea bbox 左上角 + (dx,dy)（窗口局部点，与 clickEditor 同一份 contentClickGeometry 换算）。
+    // 场景 MUST 用 up 收尾；动作失败时按键可能仍按住，runner 的 teardown 不替它抬起——复跑前先看现场。
+    case "pointer": {
+      const fg = await tryForeground(cu, p, { retries: step.retries ?? 2 });
+      if (!fg.frontmost) {
+        throw new InfraError(`pointer 需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）：${foregroundWhy(fg)}`);
+      }
+      const ax = await readAx(cu, p, { mode: "full" });
+      const geo = (dx, dy) => contentClickGeometry({ textarea: ax.textarea, bounds: windowBounds(ax.text), shot: screenshotSize(ax.text), dx, dy, label: "pointer" });
+      const from = geo(step.dx, step.dy);
+      const to = step.phase === "move" ? geo(step.toDx, step.toDy) : null;
+      const out = await injectPointer(step.phase, from.point, to?.point);
+      evidence.record({ kind: "note", text: `pointer ${step.phase} 自报：${out}` });
+      await sleep(step.settleMs ?? 150);
+      return `pointer ${step.phase}｜${out}`;
     }
     case "hover": {
       // 悬停（M443）：真机层驱动 hover 类 UI 的唯一通道（此前套件没有 hover 动词，hover 判据

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：383
+- 场景：384
 - 验收项（不同 item 编号）：319
-- 分档：core 39 / full 327 / bundle 5 / evidence 12（full 批 = 全部 383 个，含其余各档）
+- 分档：core 39 / full 328 / bundle 5 / evidence 12（full 批 = 全部 384 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -84,7 +84,7 @@
 | 48 | `48-vault-registry-migration` | 注册表目录更名迁移——预置旧目录 workspaces/ 与注册项，启动后整个目录被原子搬进 vault-registry/、身份不丢、vault 照常恢复打开、迁移记一条诊断事件 | core |
 | 50 | `50-tab-context-menu`<br>`50b-tab-menu-ctrl-g-dec11` | 标签右键菜单——Close / Close Other Tabs / Close Tabs to the Right / Close All Tabs 四条关闭路径，脏标签走既有确认流（取消即停手）<br>标签右键菜单的 ⌃G 与 Esc 同样关闭；Tab 离开菜单即关闭（change propose-popup-nav-contract-dec11） | full<br>full |
 | 52 | `52-dir-rename-expand` | 目录经树内右键重命名后仍可展开（子孙条目与展开态随目录搬到新路径，改回原名亦然） | full |
-| 53 | `53-bold-click-selection` | 点击粗体不产生幻影选区（M259）——指针按压期间的落点判定不跨布局 | core |
+| 53 | `53-bold-click-selection`<br>`53b-drag-through-constructs-dec14` | 点击粗体不产生幻影选区（M259）——指针按压期间的落点判定不跨布局<br>拖选经过行内公式 / 块级公式 / mermaid / 分隔线——按压中途布局不动，抬起后才显露源码（M259） | core<br>full |
 | 54 | `54-bare-url-cmd-click` | 裸 URL / 链接定义行 / 角括号自动链接的装饰与 ⌘⏎ 打开（M272） | full |
 | 55 | `55-ui-language-switch` | 界面语言运行期切换：⌘⇧L 切到 en、chrome 文案上屏英文、写回 config.json、重启后首帧即配置语言 | full |
 | 56 | `56-goto-line` | 跳转到行命令的真机链路——⌥G 打开输入条（预填当前行号 + `共 M 行`）、行号列随输入条临时出现并在收起后隐藏（`line_numbers = off` 默认档）、Enter 落到目标行（落点由 modeline 指示段与预填值双证）、越界静默钳到末行、取消不动光标与文档、[keys] 重绑通道 | full |

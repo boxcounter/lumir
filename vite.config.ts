@@ -421,7 +421,7 @@ function acceptanceLayoutProbe() {
         if (req.method === "POST" && pathname === "/command") {
           void readJson(req).then(
             (payload) => {
-              const body = payload as { id?: unknown; line?: unknown; indent?: unknown } | null;
+              const body = payload as { id?: unknown; line?: unknown; indent?: unknown; reveal?: unknown } | null;
               if (!body || typeof body.id !== "string" || !Number.isInteger(body.line) || (body.line as number) < 1) {
                 return json(res, 400, { error: "命令需要 id 与正整数 line" });
               }
@@ -433,6 +433,8 @@ function acceptanceLayoutProbe() {
                 ...(body.indent && typeof body.indent === "object" ? { indent: body.indent } : {}),
                 // 容器链行的列带读数（change show-quote-leading-whitespace-dec13）：与 indent 同一转发口径。
                 ...(body.container && typeof body.container === "object" ? { container: body.container } : {}),
+                // 按压期间布局不动的读数（change native-drag-reveal-scenario-dec14）：同一转发口径。
+                ...(body.reveal && typeof body.reveal === "object" ? { reveal: body.reveal } : {}),
               };
               return json(res, 202, { accepted: true });
             },

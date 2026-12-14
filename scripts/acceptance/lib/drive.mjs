@@ -1012,6 +1012,22 @@ export async function injectDrag(from, to) {
   }
 }
 
+/** 拆开的按压序列（change native-drag-reveal-scenario-dec14，swift mode 10 / 11 / 12）：
+ *  phase = down（在 from 按下并按住）/ move（按住状态下从 from 拖到 to）/ up（在 from 抬起）。
+ *  与 `injectDrag`（mode 5，一气呵成）同一条 CGEvent 通道、同一坐标口径，区别只是三段之间 JS 侧可以读数。 */
+export async function injectPointer(phase, from, to) {
+  const mode = { down: "10", move: "11", up: "12" }[phase];
+  if (!mode) throw new StepError(`pointer 的 phase 需要 down / move / up，实际 ${JSON.stringify(phase)}`);
+  const script = new URL("./cgevent-click.swift", import.meta.url).pathname;
+  const args = ["/usr/bin/swift", script, String(Math.round(from.x)), String(Math.round(from.y)), mode];
+  if (phase === "move") args.push(String(Math.round(to.x)), String(Math.round(to.y)));
+  try {
+    return execFileSync(args[0], args.slice(1), { encoding: "utf8" }).trim();
+  } catch (e) {
+    throw new StepError(`swift + CGEvent 指针注入（${phase}）失败（${e.message}）。`);
+  }
+}
+
 /** AXSize 写通道的有界重试口径（M764）：至多 3 次尝试、尝试间隔 400ms。
  *
  *  为什么重试：`AXUIElementSetAttributeValue(AXSize)` 会**间歇性**报 `kAXErrorFailure`（-25200）

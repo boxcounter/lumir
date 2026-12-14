@@ -134,3 +134,11 @@ test("layoutProbe 命令校验：可选 container（change show-quote-leading-wh
   assert.match(validateLayoutCommand({ id: "x", line: 3, container: { extra: -1 } }), /extra/);
   assert.match(validateLayoutCommand({ id: "x", line: 3, container: { markerline: 2 } }), /未知键/);
 });
+
+test("reveal 读数命令校验（change native-drag-reveal-scenario-dec14）", () => {
+  assert.equal(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "之后", widgets: [".cm-lp-hr"], save: "a", against: "a" } }), null);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: {} }), /anchor/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "a", bogus: 1 } }), /未知键/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "a", widgets: [""] } }), /widgets/);
+  assert.match(validateLayoutCommand({ id: "x", line: 3, reveal: { anchor: "a", save: "" } }), /save/);
+});
