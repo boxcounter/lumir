@@ -86,7 +86,7 @@
 
 ### 代价与风险
 
-- 第 3 条要求收拢的 6.3 的 9 类判定，已全部收拢（9 类）。a1–a4、a6、a7、a9、a11 由 change heading-spacing-reads-tree-dec14 与 unify-container-predicates 收拢（提交 4e253966）；a8「grid 表 = 矩形且未降级」由纯重构收拢到 `isGridTable`（`src/preview/table.ts`），消除 7 处手写副本（盘点时记 4 份，实际 `src/cell-geometry.ts` 还有 2 处、`src/preview/livePreview.ts` 还有 1 处），单一真源守卫新增 a8 规则。
+- 第 3 条要求收拢的 6.3 的 9 类判定，已全部收拢（9 类）。a1–a4、a6、a7、a9、a11 由 change heading-spacing-reads-tree-dec14 与 unify-container-predicates 收拢（提交 4e253966）；a8「grid 表 = 矩形且未降级」由纯重构收拢到 `isGridTable`（`src/preview/table.ts`），消除 14 处手写读取（盘点时记 4 份：`src/editor.ts` 2 处、`src/preview/livePreview.ts` 2 处；实际 `livePreview.ts` 共 8 处、`src/cell-geometry.ts` 2 处、`src/preview/inline-render-state.ts` 1 处、`src/preview/table.ts` 的 `fullscreenTableAt` 1 处，其中 6 处只读 `degraded`，因 `degraded` 已含 `!rectangular`，与 `isGridTable` 等价），单一真源守卫新增 a8 规则。
 - 第 2 条 (a) 暴露两处已知缺口（`⌃K`、修饰键删除），需另行裁决补救或继续登记。
 - 条文来自盘点推断，盘点未经独立评审，报告第八节已说明可信度边界。
 

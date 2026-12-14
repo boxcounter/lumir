@@ -72,7 +72,7 @@ const RULE_NAMES: Record<RuleId, string> = {
   a3: "a3 tab 列换算",
   a6: "a6 公式词法窗口（findMathSpans）",
   a7: "a7 mermaid info string 判定",
-  a8: "a8 grid 表判定（rectangular && !degraded）",
+  a8: "a8 grid 表判定（读 TableModel 的 rectangular / degraded 字段，应改用 isGridTable）",
   a9: "a9 listItemAt 手写版",
   a10: "C2 / a10 标题文本正则",
   a11: "a11 列表 marker 文本正则",
