@@ -53,7 +53,7 @@
 | machine PASS | 是 | 分支 tip `4443befa`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`；`a3549ccf`：整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码均 0（`.local/missions/fix-tab-sibling-follow-dec14/`，lead 提供读数）。合并 tip `7a3007f2`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-7a3007f2.log`）。合并后 visual 沿用 `a3549ccf`：合并时 origin/master 无新增提交（分支已含 `63959a3f`），`4443befa` 之后只改注释 / 测试 / delta 文字 / tasks / backlog（lead 核过 src 非注释改动 0） |
 | native PASS | 是 | 真机 `43-list-tab-indent`、`888-list-line-indent`、`890-logical-line-selection-tab` 3/3 PASS，在 `4443befa` 上，Alex 2026-12-14 18:49 批准时段；run 目录 `.local/acceptance/2026-12-14-fix-tab-sibling-follow-runs/`（各场景 `status.txt` = PASS）。本次未再跑真机 |
 | 独立评审 | 是：r1 clean-with-nits，绑 `a3549ccf` | `.local/reviews/fix-tab-sibling-follow-dec14-r1.md`；其后 `4443befa`（更正「空白更宽多缩一层」说法、待裁决样本保留 marker 列相同断言，反向必红 1008/2724；src 非注释改动 0，lead 核过）、`152e9c2b` 与 `7a3007f2`（tasks、backlog） |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `56b3213d`；`--archived` PASS） | `--archived` PASS（1 条 MODIFIED / 86 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -69,7 +69,6 @@
 
 ### 归档后（归档时填写）
 
-- 待归档后补。
 
 ## 待裁决的后续（不在本 change 范围）
 
@@ -88,3 +87,13 @@ tab 按 4 列制表位展开。TAB 在 marker 前插 N 个空格后，marker 后
 推荐 A：写回面扩展限定在「marker 后、内容前」的空白段，且只在宽度会变时触发，不碰 marker 与正文字符；这是让 TAB 的结果与解析器一致的最小改动。
 
 状态：已由 lead 送 Alex；裁决后另立 change 实现，届时撤掉属性测试的「待裁决」分类。
+
+### 归档后 — 2026-12-14：
+
+- 合并提交：`c469d2e8`（`git merge --no-ff`；分支已含 origin/master `63959a3f`，合并时 origin/master 未前进，无冲突）。
+- 归档提交：`56b3213d`（父提交为归档前记录）；并入后的 living spec `openspec/specs/keymap-commands/spec.md`（+11 / −1 行）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。上文「待裁决的后续」（缺陷 (1) 与 ⚠ 裁决点 1）保留为本归档件里的文字记录，不实现；Alex 裁决后另立 change。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-tab-sibling-follow-dec14`，exit 0）：`Task status: ✓ Complete`；`keymap-commands: update`（`~ 1 modified`）；`Totals: + 0, ~ 1, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-tab-sibling-follow-dec14' archived as '2026-12-14-fix-tab-sibling-follow-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-fix-tab-sibling-follow-dec14：1 条 MODIFIED，对比 86 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 18:59）。
+- 归档后 `validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `keymap-commands`）。
