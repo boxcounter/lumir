@@ -5,11 +5,15 @@
 // 公式 / mermaid 在 2026-09 首版后直接读 `state.selection` 决定显露，没接后来的按压快照闸门，
 // 而合同的适用面枚举又漏了它们，门禁因此没拦住。
 //
-// 判据反过来写：`src/preview/**` 里读 EditorState 的 `.selection` 的每一处，MUST 是
+// 判据反过来写：`src/preview/**` 里每一处选区读取（属性访问 `x.selection` / `x.newSelection`——任意接收者，
+// 故别名 `const s = view.state; s.selection` 与 `tr.selection` 都算；下标字面量 `x["selection"]`；对象解构
+// `{ selection }`），MUST 是
 // `src/preview/reveal-gate.ts` 本身，或在下面 ALLOWED 里登记为「不决定显露」并写明理由。
 // 决定显露的消费者只许经 reveal-gate 的入口（revealSelection / touchesSource / rangeRevealsSource，
-// 或转调它们的 lists.ts lineTouchesSelection）拿判据选区；新增一处直读即判红，登记条目在源码里
+// 或转调它们的 lists.ts lineTouchesSelection）拿判据选区；新增一处上述写法的读取即判红，登记条目在源码里
 // 找不到同样判红（僵尸）。定位用「文件 + 所属函数 + 次数」，不用行号。
+// 扫描边界（如实登记）：计算下标 `x[key]`、跨文件传递选区对象后再读其 `.ranges` 等不在静态判据内——
+// 已登记构造的行为底线由属性测试 tests/visual/scenes/fix-reveal-press-snapshot-dec14.spec.ts 承担。
 //
 // replace 构造一侧的对账在 tests/unit/replace-widget-registry.test.ts 的 `pressSnapshot` 栏。
 
@@ -35,6 +39,11 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   "src/preview/livePreview.ts · livePreview.mouseup": { count: 2, reason: "抬起时的空 cell 落点补正与语法包裹外扩：改写选区本身，并与解冻同事务；不判显露" },
   "src/preview/livePreview.ts · livePreview.focusin.anchor": { count: 1, reason: "横滚容器获焦时把 CM 选区写回 DOM 选区，不判显露" },
   "src/preview/livePreview.ts · livePreview.focusin.head": { count: 1, reason: "同上" },
+  "src/preview/hidden-tail-caret.ts · adjustPointerCaret": { count: 1, reason: "M539 指针落点修正读 tr.newSelection 作修正对象；渲染态与否仍经 revealSelection（按压快照）判" },
+  "src/preview/frontmatter.ts · frontmatterCaretSpecs": { count: 2, reason: "事务过滤器：tr.selection 判本事务是否设了选区、tr.newSelection 取边界光标做规范化；显露不在这里判" },
+  "src/preview/livePreview.ts · livePreview.frontmatterDecorations.update": { count: 1, reason: "StateField 重建触发（tr.selection 是否变化），判据本身在 frontmatterSet 经 touchesSource" },
+  "src/preview/livePreview.ts · mathBlockDecorations.update": { count: 1, reason: "StateField 重建触发，判据在 mathBlockSet 经 touchesSource" },
+  "src/preview/livePreview.ts · mermaidBlockDecorations.update": { count: 1, reason: "StateField 重建触发，判据在 isMermaidDiagram 经 touchesSource" },
   "src/preview/livePreview.ts · collectSyntaxDecorations.enter": {
     count: 1,
     reason: "行内代码药丸的选中段换底色（M295 pushInlineCodeMarks）：只改颜色不改布局，且须与活选区带同步；不撤隐藏、不显露源码",
@@ -61,12 +70,20 @@ function ownerOf(node: ts.Node): string {
   return names.join(".") || "(module)";
 }
 
-/** `<…state>.selection` / `<…State>.selection`：读 EditorState 的活选区（含 tr.startState / update.state）。 */
-function isStateSelection(node: ts.Node): boolean {
-  if (!ts.isPropertyAccessExpression(node) || node.name.text !== "selection") return false;
-  const e = node.expression;
-  const last = ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : "";
-  return /(^s|S)tate$/.test(last);
+const SELECTION_NAMES = new Set(["selection", "newSelection"]);
+
+/** 选区读取的四种写法，任一接收者都算（不看接收者叫不叫 state——别名 `const s = view.state; s.selection` 因此也被认出）：
+ *  属性访问 `x.selection` / `x.newSelection`（含 `tr.selection`、`tr.newSelection`、可选链）；
+ *  下标字面量 `x["selection"]`；解构 `const { selection } = x` / 参数解构。
+ *  计算下标 `x[key]` 不在静态判据内（同 replace 登记表的别名边界）。 */
+function isSelectionRead(node: ts.Node): boolean {
+  if (ts.isPropertyAccessExpression(node)) return SELECTION_NAMES.has(node.name.text);
+  if (ts.isElementAccessExpression(node)) return ts.isStringLiteralLike(node.argumentExpression) && SELECTION_NAMES.has(node.argumentExpression.text);
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const key = node.propertyName ?? node.name;
+    return (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && SELECTION_NAMES.has(key.text);
+  }
+  return false;
 }
 
 export function scanDirectReads(sources: { file: string; text: string }[], includeGate = false): Map<string, number> {
@@ -75,7 +92,7 @@ export function scanDirectReads(sources: { file: string; text: string }[], inclu
     if (file === GATE && !includeGate) continue;
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const visit = (node: ts.Node): void => {
-      if (isStateSelection(node)) {
+      if (isSelectionRead(node)) {
         const key = `${file} · ${ownerOf(node)}`;
         hits.set(key, (hits.get(key) ?? 0) + 1);
       }
@@ -106,12 +123,12 @@ test("src/preview 的选区直读全部登记为「不决定显露」，显露�
   assert.deepEqual(found, [], found.join("\n"));
 });
 
-test("反向输入：新增的直读（含 tr.startState / view.state / 解构前的 state）判红，reveal-gate 本身不计", () => {
+test("反向输入：新增的直读（含 tr.startState / view.state）判红，reveal-gate 本身不计、经闸门入口的不计", () => {
   const hits = scanDirectReads([
     { file: "src/preview/new-widget.ts", text: "export function newWidgetSet(state) { return !state.selection.ranges.some((r) => r.from < 1); }" },
     { file: "src/preview/new-plugin.ts", text: "export const p = { update(u) { return u.view.state.selection.main.head + u.startState.selection.main.head; } };" },
     { file: GATE, text: "export function revealSelection(state) { return state.selection; }" },
-    { file: "src/preview/ok.ts", text: "export function ok(state, draft) { return touchesSource(state, 0, 1) || draft.selection; }" },
+    { file: "src/preview/ok.ts", text: "export function ok(state, draft) { return touchesSource(state, 0, 1); }" },
   ]);
   assert.deepEqual([...hits.entries()].sort(), [
     ["src/preview/new-plugin.ts · update", 2],
@@ -153,4 +170,28 @@ test("反向输入：reveal-gate 新增不取快照的导出函数判红", () =>
   const text = readFileSync(path.join(root, GATE), "utf8") +
     "\nexport function shapeRevealSelection(state) { return state.selection.main.empty ? state.selection : state.selection; }\n";
   assert.deepEqual(gateProblems(text), [`reveal-gate 出现快照之外的活选区读取：${GATE} · shapeRevealSelection ×3`]);
+});
+test("反向输入：解构 / 别名 / tr.newSelection / 下标四种写法都算直读", () => {
+  const cases: [string, string][] = [
+    ["destructure", "export function a(state) { const { selection } = state; return selection.main; }"],
+    ["alias", "export function b(view) { const s = view.state; return s.selection.main; }"],
+    ["newSelection", "export function c(tr) { return tr.newSelection.main; }"],
+    ["element", "export function d(state) { return state[\"selection\"].main; }"],
+    ["renamed-destructure", "export function e({ selection: sel }) { return sel.main; }"],
+  ];
+  for (const [name, text] of cases) {
+    const hits = scanDirectReads([{ file: `src/preview/${name}.ts`, text }]);
+    assert.equal([...hits.values()].reduce((a, b) => a + b, 0), 1, `${name} 写法没被认作选区读取`);
+  }
+  assert.equal(scanDirectReads([{ file: "src/preview/k.ts", text: "export function k(state, key) { return state[key]; }" }]).size, 0, "计算下标不在判据内");
+});
+
+test("反向输入：评审变异——mermaid 改成解构直读绕开快照必须判红", () => {
+  const sources = previewSources().map((s) =>
+    s.file === "src/preview/mermaid.ts"
+      ? { ...s, text: s.text.replace("return !touchesSource(state, node.from, node.to);", "const { selection } = state;\n  return !selection.ranges.some((r) => r.from < node.to && r.to > node.from);") }
+      : s,
+  );
+  assert.notEqual(sources.find((s) => s.file === "src/preview/mermaid.ts")?.text, previewSources().find((s) => s.file === "src/preview/mermaid.ts")?.text, "变异没落上");
+  assert.ok(problems(scanDirectReads(sources)).some((p) => p.includes("src/preview/mermaid.ts · isMermaidDiagram")));
 });

@@ -22,7 +22,7 @@ living spec「live preview 装饰层」的 M259 段要求：从指针按下到�
 - 实现：三类构造改走 reveal-gate 唯一入口（行内公式 `revealSelection`，块级公式与 mermaid `touchesSource`）；删 `shapeRevealSelection`；公式与 mermaid 的 StateField 补监听 `pointerPressFrame`（抬起解冻不改选区，不监听则抬起后不补显露）。
 - 机器防线（两层）：
   1. replace 责任登记表（`tests/unit/replace-widget-registry.test.ts`）新增 `pressSnapshot` 栏：选区驱动的显露 MUST 标 `reveal-gate` 且显露锚点 MUST 落在闸门入口（`revealSelection` / `touchesSource` / `rangeRevealsSource` / 转调入口 `lineTouchesSelection`，后者由单测核实自身经 `revealSelection`）；恒渲染的标 `not-applicable`。
-  2. 源码扫描守卫 `tests/unit/reveal-press-snapshot-guard.test.ts`：`src/preview/**` 每一处读 EditorState `.selection` 的位置（文件 + 所属函数 + 次数）MUST 登记为「不决定显露」并写理由；新增未登记直读、僵尸登记、次数漂移判红；`reveal-gate.ts` 自身只许在 `revealSelection` 与 `beginPointerPress` 读活选区（拦住再出一个 `shapeRevealSelection` 式后门）。
+  2. 源码扫描守卫 `tests/unit/reveal-press-snapshot-guard.test.ts`：`src/preview/**` 每一处选区读取（任意接收者的 `.selection` / `.newSelection`、下标字面量 `["selection"]`、对象解构 `{ selection }`；别名因此也被认出，计算下标不在判据内）的位置（文件 + 所属函数 + 次数）MUST 登记为「不决定显露」并写理由；新增未登记直读、僵尸登记、次数漂移判红；`reveal-gate.ts` 自身只许在 `revealSelection` 与 `beginPointerPress` 读活选区（拦住再出一个 `shapeRevealSelection` 式后门）。
 - 合同：MODIFIED「live preview 装饰层」——M259 段的适用面改为引用登记表与守卫，不再手写枚举；补一个场景（拖选经过公式、mermaid、分隔线）。
 - 属性测试 `tests/visual/scenes/fix-reveal-press-snapshot-dec14.spec.ts`：构造（行内公式 / 块级公式 / mermaid / 分隔线）× 起拖点 × 终点矩阵，逐步断言同坐标映射不变、构造保持渲染态，抬起后显露、文档不变。
 - 核销 `docs/backlog.md` 的 `#check` math / mermaid 条。
@@ -42,7 +42,7 @@ living spec「live preview 装饰层」的 M259 段要求：从指针按下到�
 | 块级公式（math.ts mathBlockSet） | state.selection 直读 | **无快照、无形状** | touchesSource |
 | mermaid 图表态 / 块钮（mermaid.ts isMermaidDiagram） | state.selection 直读 | **无快照** | touchesSource |
 
-不决定显露、合法直读活选区的 11 处（命令目标、只读还原、抬起时外扩、行内代码药丸换底色 M295 等）逐条登记在守卫测试的 `ALLOWED`，附理由。
+不决定显露、合法直读选区的 16 处（含 3 处 StateField 重建触发 `tr.selection`、hidden-tail-caret / frontmatter 过滤器的 `tr.newSelection`）（命令目标、只读还原、抬起时外扩、行内代码药丸换底色 M295 等）逐条登记在守卫测试的 `ALLOWED`，附理由。
 
 ## 已知边界
 
