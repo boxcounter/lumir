@@ -49,7 +49,7 @@ TAB / SHIFT+TAB 把一行（及跟随移动的续行）的内容整体移动 N �
 | machine PASS | 是 | 分支：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`d8a4328f`），整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`（`87bdb9cf`），退出码均 0（`.local/missions/tab-shift-preserves-columns-dec14/`，lead 提供读数）。合并 tip `e6f634e8`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-e6f634e8.log`）。合并后 visual 沿用 `87bdb9cf`：`87bdb9cf` 起 src 未改（`git diff --quiet 87bdb9cf ad2a40c6 -- src` exit 0，lead 核过）；合入的 origin/master 新增提交（open-file-on-vault-reveal-dec14）只触 `src/main.ts`、`src-tauri/tauri.conf.json`、验收场景 898 与归档文档，不触 `src/list-indent.ts`、`src/preview/**`、`style.css`，与本 change 无文件重叠 |
 | native PASS | 是 | 真机 `43-list-tab-indent`、`888-list-line-indent`、`890-logical-line-selection-tab` 3/3 PASS，在 `87bdb9cf` 上；run 目录 `.local/acceptance/2026-12-14-tab-shift-runs/`（各场景 `status.txt` = PASS）。本次未再跑真机 |
 | 独立评审 | 是：r1 needs-changes 绑 `87bdb9cf`（P2-1 / P3-1 / P3-2，由 `d8a4328f` 收）→ r1-delta clean 绑 `ad2a40c6`（src 自 `87bdb9cf` 未改） | `.local/reviews/tab-shift-preserves-columns-dec14-r1.md`、`…-r1-delta.md` |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `d1bf38ac`；`--archived` PASS） | `--archived` PASS（1 条 MODIFIED / 88 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -64,5 +64,10 @@ TAB / SHIFT+TAB 把一行（及跟随移动的续行）的内容整体移动 N �
 合并后的 master（`9df0ef41` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 124 段，无静默丢段；…）`（合计含其他活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
 
 ### 归档后（归档时填写）
-
-- 待归档后补。
+- 合并提交：`9df0ef41`（`git merge --no-ff`；分支先合入 origin/master `de774e81` 于 `e6f634e8`，无冲突，合并时 origin/master 未再前进）。
+- 归档提交：`d1bf38ac`（父提交为归档前记录）；并入后的 living spec `openspec/specs/keymap-commands/spec.md`（+35 / −7 行）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs tab-shift-preserves-columns-dec14`，exit 0）：`Task status: ✓ Complete`；`keymap-commands: update`（`~ 1 modified`）；`Totals: + 0, ~ 1, - 0, → 0`；`Specs updated successfully.`；`Change 'tab-shift-preserves-columns-dec14' archived as '2026-12-14-tab-shift-preserves-columns-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-tab-shift-preserves-columns-dec14：1 条 MODIFIED，对比 88 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 20:22）。
+- 归档后 `validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `keymap-commands`）。
