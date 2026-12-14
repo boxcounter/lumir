@@ -4152,6 +4152,7 @@ export async function runScenario(ctx, scenario) {
   }
 
   let result = null;
+  let primaryInfra = null; // try 里抛出的 InfraError：finally 合并复位失败时作 cause 保留
   try {
     // 场景 front-matter 的 `fixtures:` **不在这里拷贝**（M516）：它是场景的**初始状态**，
     // 必须早于 app 打开 vault（否则产品的首次枚举/会话恢复看到的是缺文件的 vault，见 run.mjs
@@ -4195,6 +4196,7 @@ export async function runScenario(ctx, scenario) {
     // 基建错误：记一条并把终态钉成 INVALID（statusOverride 压过按失败项推出来的 FAIL），
     // 再原样抛给 runner——退出码分档与「请复跑」的措辞归它（M379）。
     if (e instanceof InfraError) {
+      primaryInfra = e;
       evidence.record({ kind: "assert", ok: false, label: "[运行环境无效]", detail: e.message });
       evidence.statusOverride = "INVALID";
       throw e;
@@ -4203,14 +4205,16 @@ export async function runScenario(ctx, scenario) {
     const ax = await readAx(cu, ctx.pid).catch(() => null);
     await fail(`[场景异常] ${e.message}`, String(e.stack ?? "").split("\n").slice(1, 3).join(" | "), ax);
   } finally {
+    // 复位链（评审 r1-delta P3-1′）：左键 → Command → envChmod 依次**全部尝试**，失败只收集；
+    // 末尾合并成一个 InfraError 抛出（try 里原有的 InfraError 作为 cause 保留），任何一环失败都不跳过后面的复位。
+    const resetFailures = [];
     if (vars.__heldPointer) {
       try {
         const out = await releasePointer(vars, ctx.injectPointer ?? injectPointer);
         evidence.record({ kind: "note", text: `场景收尾复位左键（pointer 异常安全兜底）｜${out}` });
       } catch (error) {
         evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] 左键复位", detail: error.message });
-        evidence.statusOverride = "INVALID";
-        throw new InfraError(`左键在场景收尾仍未抬起：${error.message}`);
+        resetFailures.push(`左键在场景收尾仍未抬起：${error.message}`);
       }
     }
     if (vars.__heldMetaSide) {
@@ -4219,16 +4223,18 @@ export async function runScenario(ctx, scenario) {
         evidence.record({ kind: "note", text: `场景收尾复位 Command（异常安全兜底）｜${out}` });
       } catch (error) {
         evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] Command 复位", detail: error.message });
-        evidence.statusOverride = "INVALID";
-        throw new InfraError(`Command 在场景收尾仍未复位：${error.message}`);
+        resetFailures.push(`Command 在场景收尾仍未复位：${error.message}`);
       }
     }
     try {
       restoreEnvChmods();
     } catch (error) {
       evidence.record({ kind: "assert", ok: false, label: "[运行环境无效] envChmod 复位", detail: error.message });
+      resetFailures.push(error.message);
+    }
+    if (resetFailures.length) {
       evidence.statusOverride = "INVALID";
-      throw new InfraError(error.message);
+      throw new InfraError(resetFailures.join("；"), primaryInfra ? { cause: primaryInfra } : undefined);
     }
     const fails = evidence.records.filter((r) => r.kind === "assert" && !r.ok);
     if (fails.length && /未取得|中途丢失/.test(ctx.foregroundNote ?? "")) {
@@ -6195,7 +6201,7 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     // AXTextArea bbox 左上角 + (dx,dy)（窗口局部点，与 clickEditor 同一份 contentClickGeometry 换算）。
     // 场景应以 up 收尾；动作失败时按键可能仍按住，场景收尾 finally 会用 `releasePointer` 补一次 up（vars.__heldPointer）。
     case "pointer": {
-      const fg = await tryForeground(cu, p, { retries: step.retries ?? 2 });
+      const fg = await (ctx.tryForeground ?? tryForeground)(cu, p, { retries: step.retries ?? 2 });
       if (!fg.frontmost) {
         throw new InfraError(`pointer 需要目标窗口在前台（当前前台 pid=${fg.frontPid ?? "未知"}）：${foregroundWhy(fg)}`);
       }
