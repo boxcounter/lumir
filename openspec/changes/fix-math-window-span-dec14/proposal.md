@@ -37,11 +37,29 @@ Markdown 编辑盘点报告（`.local/reviews/markdown-editing-overview-dec14/re
 
 ## 节点 2：归档记录（实现完成后填写）
 
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是（分支 `fix-math-window-span-dec14`，代码 tip `fd31df46`，未合并） | 本提案 What Changes |
+| implemented | 是（合并 `6e930577`；分支 `fix-math-window-span-dec14`，tip `89a29740`，代码 tip `fd31df46`，合入 origin/master `91db549d` 于 `28761fee`） | 实现 `fd31df46`；评审 r1 返修（单测 / 文档 / 注释）`89a29740` |
 | released | 否：本批不打包 | 无 |
-| machine PASS | 是 | tip `fd31df46`：quick `GATE RESULT: 15/15 PASS（SKIP 1，沿用 0）`，退出码 0（SKIP 为 tsc-visual 依赖未装，之后已装）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0；证据 `.local/missions/fix-math-window-span-dec14/` |
-| native PASS | 是 | 真机验收 `02-math-click`、`261-native-widget-deletion` 2/2 PASS（`.local/missions/fix-math-window-span-dec14/acceptance.log`） |
-| 独立评审 | 待安排 | 无 |
-| archived | 否 | 无 |
+| machine PASS | 是 | 代码 tip `fd31df46`：整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`.local/missions/fix-math-window-span-dec14/gate-visual-final.log`，lead 提供读数）。分支 tip `89a29740`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`gate-quick-r1fix.log`）。合并 tip `28761fee`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-28761fee.log`，EXIT=0）。合并后 visual 沿用 `fd31df46`：`89a29740` 相对 `fd31df46` 只改单测 / 文档 / 注释（lead 核过 src 非注释改动行 0）；合入的 origin/master 新增提交只有验收套件文件与 `vite.config.ts` 的验收中间件（场景 53b 一批），不触渲染面，与本 change 无文件重叠 |
+| native PASS | 是 | 真机验收 `02-math-click`、`261-native-widget-deletion` 2/2 PASS（`.local/missions/fix-math-window-span-dec14/acceptance.log`；各场景 run 目录已复制到 `.local/acceptance/2026-12-14-fix-math-window-runs/`，`status.txt` = PASS） |
+| 独立评审 | 是：r1 clean-with-nits，绑 `6ab84d1a` | `.local/reviews/fix-math-window-span-dec14-r1.md`；其后 `89a29740` 只改 `tests/unit/math-window-spans.test.ts`（命中词法缓存的计数测试，反向必红）、文档与注释，lead 核过 src 非注释改动行为 0 |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 由 lead 代裁、不送 Alex（新增的 C7 条款只是缺陷修复后的正确性约束），依据 Alex 2026-12-14「采纳，请你安排。」+「确定 bug 直接修」；见「节点 1：批准依据」。
+2. **独立 reviewer**：r1 clean-with-nits 绑 `6ab84d1a`（见上表）。
+3. **tasks**：全勾（2.4、2.5 随本记录勾选）。
+4. **门禁与真机证据**：见上表，machine 与 native 分列。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 归档前读数（合并后）
+
+合并后的 master（`6e930577` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，2 条 MODIFIED，对比 36 段，无静默丢段；…）`（合计含其他活跃 delta，本 change 为 1 ADDED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。
