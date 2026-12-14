@@ -20,6 +20,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Text } from "@codemirror/state";
 import { codeTextOf } from "./code-block-content";
+import { CODE_BLOCK_NODES } from "./block-nodes";
 
 // @lezer/common 不是直接依赖（callout.ts / livePreview.ts 同口径），SyntaxNode 类型从
 // syntaxTree 推导。
@@ -47,7 +48,7 @@ export function codeBlockNodeAt(state: EditorState, pos: number): SyntaxNode | n
   const at = offset < 0 ? line.from : line.from + offset;
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(at, 1);
   while (node !== null) {
-    if (node.name === "FencedCode" || node.name === "CodeBlock") return node;
+    if (CODE_BLOCK_NODES.has(node.name)) return node;
     node = node.parent;
   }
   return null;

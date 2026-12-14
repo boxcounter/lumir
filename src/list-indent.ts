@@ -13,7 +13,8 @@
 import { ChangeSet, EditorState } from "@codemirror/state";
 import type { Line, Text } from "@codemirror/state";
 import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
-import { columnAt, columnSpan, indentRegion, lineQuoteDepth, whitespaceToColumn } from "./indent-columns";
+import { columnAt, columnSpan, indentRegion, lineQuoteDepth, quotePrefixEnd, whitespaceToColumn } from "./indent-columns";
+import { listItemAt } from "./preview/block-nodes";
 
 // ---------------------------------------------------------------------------
 // 行模型（change rework-list-tab-line-model-nov27）
@@ -81,15 +82,9 @@ interface LineMove {
   delta: number;
 }
 
-/** 落在这些节点内的行一律不写（代码块 / 表格 / HTML 块），即便它们嵌在某个列表项里。 */
-const LIST_INDENT_CODE_BLOCK_NODES = new Set(["FencedCode", "CodeBlock", "Table", "HTMLBlock"]);
-
-/** 行首结构性前缀（连续 `>` / 空格 / tab）的结束位置＝该行的 marker / 内容起始位。 */
-function linePrefixEnd(text: string): number {
-  let i = 0;
-  while (i < text.length && (text[i] === ">" || text[i] === " " || text[i] === "\t")) i++;
-  return i;
-}
+/** 行首结构性前缀（连续 `>` / 空格 / tab）的结束位置＝该行的 marker / 内容起始位（indent-columns.ts 的
+ *  `quotePrefixEnd`；代码块 / 表格 / HTML 块里的行不写，判定在 ./preview/block-nodes.ts 的 `listItemAt`）。 */
+const linePrefixEnd = quotePrefixEnd;
 
 /** 一行里可被缩进 / 凸排改写的空白区间（行内偏移，`[from, to)` 的空格 / tab 串）。
  *  `to` = 行首结构性前缀结束位；`from` 不越过 `>` 之后的强制分隔空白（tab 与空格同为
@@ -133,16 +128,7 @@ function touchedLines(state: EditorState): Line[] {
  *  / HTML 块时返回 null。 */
 function listItemForLine(state: EditorState, tree: ReturnType<typeof syntaxTree>, line: Line): ListSyntaxNode | null {
   const anchor = Math.min(line.from + linePrefixEnd(line.text), line.to);
-  let node: ListSyntaxNode | null = tree.resolveInner(anchor, anchor === line.to ? -1 : 1);
-  while (node && node.name !== "Document") {
-    if (node.name === "ListItem") {
-      const list = node.parent;
-      return list && (list.name === "BulletList" || list.name === "OrderedList") ? node : null;
-    }
-    if (LIST_INDENT_CODE_BLOCK_NODES.has(node.name)) return null;
-    node = node.parent;
-  }
-  return null;
+  return listItemAt(tree, anchor, anchor === line.to ? -1 : 1);
 }
 
 /** 项的上一同级项（同组里的前一项）；没有（本项是该组第一项）返回 null。 */
@@ -167,8 +153,10 @@ function itemMarkerColumn(state: EditorState, item: ListSyntaxNode): number | nu
   return mark ? mark.from - state.doc.lineAt(mark.from).from : null;
 }
 
-/** 项 marker 之后第一个内容字符的列（marker 宽 + 其后空格，行内偏移）。 */
-function itemContentColumn(state: EditorState, item: ListSyntaxNode): number | null {
+/** 项 marker 之后第一个内容字符的列（marker 宽 + 其后空格，行内偏移）。TAB 写入侧的目标偏移：只认空格、
+ *  不按 CommonMark 的「超过 4 列取 marker + 1」封顶——与 containers.ts 的 `commonMarkItemContentColumn`、
+ *  lists.ts 的 `itemBodyColumn` 是不同问题（见前者注释），不得互相替代。 */
+function itemMarkerContentOffset(state: EditorState, item: ListSyntaxNode): number | null {
   const mark = item.getChild("ListMark");
   if (!mark) return null;
   const line = state.doc.lineAt(mark.from);
@@ -219,7 +207,7 @@ function lineDelta(
       // MUST NOT 把它单独往父项内容列收敛）。返回 0 让 0 进位移表，后代同样整条不动。
       if (parentShift === 0) return 0;
       const marker = itemMarkerColumn(state, parent);
-      const content = itemContentColumn(state, parent);
+      const content = itemMarkerContentOffset(state, parent);
       if (marker === null || content === null) return null;
       // 父项移动后的内容列 = marker 列 + 实际位移 + 内容列宽（marker 宽 + 其后空格）。
       const target = marker + parentShift + (content - marker);
@@ -228,14 +216,14 @@ function lineDelta(
     if (dir === "indent") {
       const prev = previousSiblingItem(item);
       if (!prev) return null; // 首项：没有可嵌套的父项
-      const target = itemContentColumn(state, prev);
+      const target = itemMarkerContentOffset(state, prev);
       return target === null ? null : target - own;
     }
     const ancestor = ancestorListItem(item);
     const target = ancestor ? itemMarkerColumn(state, ancestor) ?? 0 : 0;
     return own - target;
   }
-  const content = itemContentColumn(state, item);
+  const content = itemMarkerContentOffset(state, item);
   return content === null ? null : content - own;
 }
 
@@ -381,8 +369,9 @@ function collectListGroups(
 
 /** 行首 marker 数字段的兜底定位（旧树没覆盖到该行时用）：引用前缀 + 缩进之后、`\d{1,9}` + `.` / `)`。 */
 function markerDigitsInLine(text: string): { offset: number; digits: string } | null {
-  const hit = /^([ \t]*(?:>[ \t]*)*)(\d{1,9})[.)]/.exec(text);
-  return hit ? { offset: hit[1].length, digits: hit[2] } : null;
+  const offset = quotePrefixEnd(text);
+  const hit = /^(\d{1,9})[.)]/.exec(text.slice(offset));
+  return hit ? { offset, digits: hit[1] } : null;
 }
 
 /** 一行真正处于几层 Blockquote 里：按语法树从行首结构前缀之后向上数 `Blockquote` 祖先。

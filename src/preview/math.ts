@@ -16,7 +16,6 @@ import { syntaxTree } from "@codemirror/language";
 import { logEvent } from "../diagnostics";
 import { enterReplacedSource } from "./replaced-source";
 import { detectFrontmatter } from "./frontmatter";
-import { findClosingRun, runLen } from "./lexical";
 import { findTables, tableAt } from "./table";
 import type { TableModel } from "./table";
 import { t } from "../copy";
@@ -24,98 +23,11 @@ import { codeContextAt } from "./code-context";
 import { mathLexFacts, type MathLexFacts } from "./math-lex-cache";
 import { containerMathSource } from "./containers";
 import { shapeRevealSelection } from "./reveal-gate";
+import { findMathSpans } from "./math-lex";
 
-export interface MathSpan {
-  /** 整条公式的范围 `[from, to)`，含定界 `$` / `$$`。 */
-  from: number;
-  to: number;
-  /** 是否 `$$...$$` 块级形态（可跨行）。 */
-  display: boolean;
-}
-
-/**
- * 词法扫描 `$...$`（行内，不跨行）与 `$$...$$`（块级，可跨行）span。
- * 规则（Pandoc 口径）：行内开启 `$` 右侧不得为空白，闭合 `$` 左侧不得为空白、
- * 右侧不得紧跟数字（排除 `$5 and $10` 这类货币写法）；`\$` 为转义不界定；
- * 反引号 inline code run 内的 `$` 不识别（fenced code 由装饰层按语法树排除）。
- */
-export function findMathSpans(text: string): MathSpan[] {
-  const spans: MathSpan[] = [];
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    if (c === "\\" && text[i + 1] === "$") {
-      i += 2;
-      continue;
-    }
-    if (c === "`") {
-      const run = runLen(text, i, "`");
-      const end = findClosingRun(text, i + run, run);
-      i = end === null ? i + run : end;
-      continue;
-    }
-    if (c !== "$") {
-      i++;
-      continue;
-    }
-    if (text[i + 1] === "$") {
-      const end = scanBlockEnd(text, i + 2);
-      if (end !== null) {
-        spans.push({ from: i, to: end, display: true });
-        i = end;
-      } else {
-        i += 2;
-      }
-      continue;
-    }
-    const end = scanInlineEnd(text, i + 1);
-    if (end !== null) {
-      spans.push({ from: i, to: end, display: false });
-      i = end;
-    } else {
-      i++;
-    }
-  }
-  return spans;
-}
-
-/** 从 from 起找块级闭合 `$$`（允许跨行），返回闭合串之后的偏移。 */
-function scanBlockEnd(text: string, from: number): number | null {
-  let j = from;
-  while (j + 1 < text.length) {
-    if (text[j] === "\\" && text[j + 1] === "$") {
-      j += 2;
-      continue;
-    }
-    if (text[j] === "$" && text[j + 1] === "$") return j + 2;
-    j++;
-  }
-  return null;
-}
-
-/** 从 from 起找行内闭合 `$`（同行），返回闭合符之后的偏移。 */
-function scanInlineEnd(text: string, from: number): number | null {
-  const first = text[from];
-  if (first === undefined || first === " " || first === "\t" || first === "\n" || first === "$") {
-    return null;
-  }
-  let j = from;
-  while (j < text.length) {
-    const c = text[j];
-    if (c === "\n") return null;
-    if (c === "\\" && text[j + 1] === "$") {
-      j += 2;
-      continue;
-    }
-    if (c === "$") {
-      const prev = text[j - 1];
-      const next = text[j + 1];
-      if (prev !== " " && prev !== "\t" && !(next >= "0" && next <= "9")) return j + 1;
-    }
-    j++;
-  }
-  return null;
-}
+// 公式词法（findMathSpans 与窗口版 mathSpansInWindow）在 ./math-lex（change unify-container-predicates-dec14：
+// 本模块的参数属性构造器挡着零 DOM 单测，词法窗口的等价性属性测试要直接跑它）。原导出面保持不变。
+export { findMathSpans, type MathSpan } from "./math-lex";
 
 // 代码上下文判据在 ./code-context（模块头记着理由：本模块的参数属性构造器挡着零 DOM 单测，
 // 而选区图片枚举必须与装饰层共用同一份判据）。本模块只 import 局部用，不再导出。

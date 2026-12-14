@@ -82,6 +82,8 @@ import {
 } from "./block-trigger";
 import type { CodeBlockFullscreenPort } from "./block-trigger";
 import { codeBlockNodeAt, type BlockCopyRange } from "./block-copy";
+import { CODE_BLOCK_NODES } from "./block-nodes";
+import { lineQuoteDepth, quotePrefixIndentRuns } from "../indent-columns";
 import { planCodeBlockOfDocument, type CodeBlockRender } from "./code-block-content";
 import type { TableFullscreen } from "../table-fullscreen";
 import { highlightCode } from "./code";
@@ -609,7 +611,7 @@ function codeBlocksIn(view: EditorView): CodeBlockInfo[] {
     from,
     to,
     enter(ref) {
-      if (ref.name !== "FencedCode" && ref.name !== "CodeBlock") return;
+      if (!CODE_BLOCK_NODES.has(ref.name)) return;
       const start = doc.lineAt(ref.from).from;
       const end = Math.min(Math.max(doc.lineAt(Math.max(ref.from, ref.to - 1)).to, ref.to), doc.length);
       index++;
@@ -1492,36 +1494,10 @@ function hideCodeLinePrefix(line: Line, from: number, to: number, decos: Range<D
 }
 
 function hideQuoteIndent(line: Line, decos: Range<Decoration>[], lazy: boolean): void {
-  for (const run of quotePrefixIndent(line.text, lazy)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
+  for (const run of quotePrefixIndentRuns(line.text, lazy)) decos.push(Decoration.replace({}).range(line.from + run.from, line.from + run.to));
 }
 
-/** 行首引用前缀里的 `>` 个数（只数前缀：遇到第一个既非空白也非 `>` 的字符即停）。 */
-function quoteMarkCount(text: string): number {
-  let count = 0;
-  for (const ch of text) {
-    if (ch === ">") count++;
-    else if (ch !== " " && ch !== "\t") break;
-  }
-  return count;
-}
-
-/** `trailing`：最后一个 `>`（或行首）之后、正文之前的空白也算前缀缩进（段落 lazy 续行）。 */
-function quotePrefixIndent(text: string, trailing = false): { from: number; to: number }[] {
-  const runs: { from: number; to: number }[] = [];
-  let pos = 0;
-  while (pos < text.length) {
-    let start = pos;
-    if (pos > 0 && text[pos - 1] === ">" && text[pos] === " ") start = ++pos;
-    while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos++;
-    if (text[pos] !== ">") {
-      if (trailing && pos > start && pos < text.length) runs.push({ from: start, to: pos });
-      break;
-    }
-    if (pos > start) runs.push({ from: start, to: pos });
-    pos++;
-  }
-  return runs;
-}
+// 引用前缀的 `>` 计数与空白段：indent-columns.ts 的 `lineQuoteDepth` / `quotePrefixIndentRuns`（change unify-container-predicates-dec14）。
 
 function hideMark(
   view: EditorView,
@@ -1784,7 +1760,7 @@ function collectSyntaxDecorations(
             // 装饰按 X(j) 画出，这里不再隐藏。非段落块的行（代码块首行、GFM 表格行含降级为文本的表格、HTML 块、块级公式、
             // ATX 与 setext 标题、分隔线）
             // 沿用修订前的「隐藏 + 光标驻留时显露」（合同 (j)）；判据与列表层跳过列带的是同一份（isContainerBlockLine）。
-            const lazy = quoteMarkCount(line.text) < chain.quotes.length;
+            const lazy = lineQuoteDepth(line.text) < chain.quotes.length;
             const blockLine = isContainerBlockLine(view.state, tree, line);
             if (blockLine && (lazy || chain.items.some((item) => item !== null)) && !touchesSelection(line.from, line.to)) {
               hideQuoteIndent(line, decos, lazy);
@@ -1823,7 +1799,7 @@ function collectSyntaxDecorations(
         return false;
       }
 
-      if (name === "FencedCode" || name === "CodeBlock") {
+      if (CODE_BLOCK_NODES.has(name)) {
         // 块的**首行**：围栏块带 CodeMark（``` / ~~~ 行）时它是头部条（样式在 theme.ts 的
         // .cm-line.cm-lp-codeblock-head）——语言标记是围栏行自己的文字，不另造 DOM 元素。
         // 缩进代码块没有 CodeMark，也就没有头部条。

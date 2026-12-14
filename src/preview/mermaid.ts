@@ -28,6 +28,7 @@ import { logEvent } from "../diagnostics";
 import { t } from "../copy";
 import { detectFrontmatter } from "./frontmatter";
 import { enterReplacedSource } from "./replaced-source";
+import { isMermaidFence } from "./block-nodes";
 
 /** 渲染结果三态：pending 占位 / ok SVG / error 降级（消息取首行）。
  * error 带阶段：load = 渲染器（懒加载 chunk / initialize）失败，
@@ -414,8 +415,7 @@ export function mermaidBlockSet(state: EditorState): DecorationSet {
  * 不在 frontmatter 内、选区未触及该块（选区触及时显露源码，是既有的编辑进入路径）。
  */
 export function isMermaidDiagram(state: EditorState, node: { from: number; to: number; getChild(name: string): { from: number; to: number } | null }): boolean {
-  const info = node.getChild("CodeInfo");
-  if (info === null || state.doc.sliceString(info.from, info.to).trim() !== "mermaid") return false;
+  if (!isMermaidFence(state.doc, node)) return false;
   const fm = detectFrontmatter(state.doc);
   if (fm !== null && node.from >= fm.from && node.to <= fm.to) return false;
   return !state.selection.ranges.some((r) => r.from < node.to && r.to > node.from);
