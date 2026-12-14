@@ -116,7 +116,7 @@ Markdown 编辑盘点报告（2026-12-14，Alex 原话「采纳，请你安排�
 | machine PASS | 是 | 分支 tip `212a5256`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`；`d628aa6e`：整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码均 0（`.local/missions/unify-quote-prefix-reveal-dec14/gate-visual-final.log`，lead 提供读数）。合并 tip `c9e5f876`（合入 origin/master `1651c31e`，无冲突）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`gate-quick-merge-c9e5f876.log`）；整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-visual-merge-c9e5f876.log`；首次 `17/18`：端口 4273 被另一会话的 `vite preview`（fix-thumb-height-dec14 的 worktree）占用，gate 拒跑，visual-regression 0s 即失败，环境冲突、不计产品 FAIL，日志 `…-run1-port4273-conflict.log`；改用 `LUMIR_VISUAL_PORT=4373` 按队列重跑）。最终合并 tip `e99ff488`（再合入 `f4c7de26`）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`gate-quick-merge-e99ff488.log`）；visual 沿用 `c9e5f876`：之后合入的 origin/master 只触 `src/harness-panel.css` 缩略图与两张 harness 基线，与引用前缀、`src/preview/lists.ts` 无文件重叠。视觉基线零差异、零 `--update`，无需 Alex 过目 |
 | native PASS | 是 | 真机 `06c-callout-node-reveal-dec14`、`06-callout-and-width`、`120q-quote-leading-whitespace-dec13` 3/3 PASS，在 `d628aa6e` 上；`06c` 在 master 反向必红 7 FAIL（`.local/missions/unify-quote-prefix-reveal-dec14/native-06c-master-reverse-r2.log`）；run 目录 `.local/acceptance/2026-12-14-unify-quote-prefix-reveal-runs/`（`status.txt` = PASS）与 `.local/acceptance/2026-12-14-unify-quote-prefix-reveal/`。本次未再跑真机 |
 | 独立评审 | 是：r1 needs-changes 绑 `d2ff10ef` → r1-delta clean-with-nits 绑 `1f13daad` | `.local/reviews/unify-quote-prefix-reveal-dec14-r1.md`、`…-r1-delta.md`；其后 `212a5256` 只改 delta / proposal / 一处注释（lead 核过 src 非注释改动 0） |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `b09f9c58`；`--archived` PASS） | `--archived` PASS（5 条 MODIFIED / 132 段 / 0 丢段；2 ADDED 并入、1 RENAMED + 1 REMOVED 桥接已落），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -131,5 +131,10 @@ Markdown 编辑盘点报告（2026-12-14，Alex 原话「采纳，请你安排�
 合并后的 master（`a89634c6` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，7 条 MODIFIED，对比 168 段，无静默丢段；…）`（本 change 的 delta 含 MODIFIED、ADDED 与 RENAMED→REMOVED→ADDED 桥接，另一份是 add-cron-notification-relaunch）；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
 
 ### 归档后（归档时填写）
-
-- 待归档后补。
+- 合并提交：`a89634c6`（`git merge --no-ff`；分支先后合入 origin/master `1651c31e`（于 `c9e5f876`）与 `f4c7de26`（于 `e99ff488`），均无冲突，合并时 origin/master 未再前进）。
+- 归档提交：`b09f9c58`（父提交为归档前记录）；并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+131 / −84 行）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs unify-quote-prefix-reveal-dec14`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`+ 2 added`、`~ 4 modified`、`- 1 removed`、`→ 1 renamed`）；`Totals: + 2, ~ 4, - 1, → 1`；`Specs updated successfully.`；`Change 'unify-quote-prefix-reveal-dec14' archived as '2026-12-14-unify-quote-prefix-reveal-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-unify-quote-prefix-reveal-dec14：5 条 MODIFIED，对比 132 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 22:33）。living 里旧场景名「callout 的行级显露不因节点范围口径收窄」0 处，新场景名「callout 内容行按节点范围级显露」1 处。
+- 归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
