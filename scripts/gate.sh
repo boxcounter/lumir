@@ -20,7 +20,7 @@
 # src-tauri/（视觉回归只构建前端）、顶层 AGENTS.md / README.md / REVIEW.md 的提交因此不再触发整档。工作区有未提交的构建输入时
 # 不沿用。LUMIR_GATE_VISUAL_REUSE=0 强制重跑。判据见 scripts/visual/visual-fingerprint.mjs。
 #
-# visual 档的 IME settle 复核口径：visual-regression 失败集恰好只含 editing-oracle.spec.ts:1099
+# visual 档的 IME settle 复核口径：visual-regression 失败集恰好只含 editing-oracle.spec.ts:1102
 # 一条时，先等 1 分钟负载 < LOAD_AVG_THRESHOLD（最多 LOAD_WAIT_MAX_SECONDS），再单跑复核 3 次，
 # 3 次都红才判红、任一次绿判绿；等负载超时**照样复核**（不再直接判红），每次复核前后的 1/5/15
 # 分钟负载写进日志与 INFO 行。失败集含名单外用例则不复核。细节见下方常量处与 ime-settle-retry.mjs。
@@ -95,7 +95,7 @@ skip_gate() {
 # 单跑复核、判据不变（3 次都红才红、任一次绿即绿；Alex 2026-12-12「好，你可以找机会重跑。」——
 # 多 agent 并行时负载整夜 > 阈值，旧口径「等不到负载就判红」让复核一次都没起作用）。每次复核前后
 # 的 1/5/15 分钟负载写进该次重跑日志（`<visual-regression 日志>.retry.<i>` 首尾行）与 GATE 输出的
-# INFO 行，事后凭负载判断读数是否可信。名单仍只含 editing-oracle.spec.ts:1099 一条；负载达标路径不变。
+# INFO 行，事后凭负载判断读数是否可信。名单仍只含 editing-oracle.spec.ts:1102 一条；负载达标路径不变。
 LOAD_AVG_THRESHOLD=3.0
 LOAD_SAMPLE_INTERVAL_SECONDS=15
 LOAD_WAIT_MAX_SECONDS=1200
@@ -210,7 +210,7 @@ run_visual_regression() {
   local filter retry_count i rr_report rr_status rr_reading rr_before rr_after reruns=""
   filter=$(node scripts/visual/ime-settle-retry.mjs filter 2>/dev/null || true)
   retry_count=$(node scripts/visual/ime-settle-retry.mjs retry-count 2>/dev/null || true)
-  [ -n "$filter" ] || filter="scenes/editing-oracle.spec.ts:1099"
+  [ -n "$filter" ] || filter="scenes/editing-oracle.spec.ts:1102"
   [ -n "$retry_count" ] || retry_count=3
   for ((i = 0; i < retry_count; i++)); do
     rr_report=$(mktemp -t "lumir-gate-visual-retry-report")

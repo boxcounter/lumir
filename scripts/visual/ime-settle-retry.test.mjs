@@ -85,6 +85,13 @@ test("混有其它失败 → isOnlyImeSettle=false（不复核，照常 FAIL）"
   assert.equal(decideFromReport(report(imeSpec(false, { errorMessage: RED_MSG }), otherSpec())).retry, false);
 });
 
+test("名单与真实 spec 对齐：editing-oracle.spec.ts 的声明行与标题必须等于 IME_SETTLE_SPEC（行号漂移会让复核静默失效）", () => {
+  const spec = fs.readFileSync(path.join(ROOT, "tests/visual", IME_SETTLE_SPEC.file), "utf8").split("\n");
+  const decl = spec.findIndex((line) => line.startsWith(`test(${JSON.stringify(IME_SETTLE_SPEC.title)}`));
+  assert.ok(decl >= 0, "标题在 spec 里找不到");
+  assert.equal(decl + 1, IME_SETTLE_SPEC.line, `声明行已漂移到 ${decl + 1}`);
+});
+
 test("报告顶层 errors 非空（如某条跑道报告缺失）→ 即使失败集只含名单一条也不复核", () => {
   const only = report(imeSpec(false, { errorMessage: RED_MSG }));
   assert.equal(decideFromReport(only).retry, true);
