@@ -41,7 +41,7 @@
 ### 相对回归门禁（冷启动、keypress-to-paint）
 
 - **基线来源**：仅 master 分支 push 触发的 perf workflow 写基线（PR 与 workflow_dispatch 只读不写）。写回条件是 `if: always() && push && master`（2026-09-18 M174 由 `success()` 改），**是否推进逐指标裁决**：`check-thresholds.mjs` 把逐指标判据落盘到 `.local/perf/gate-status.json`（`pass`/`fail`/`skip` + 判据明细），`update-baseline.mjs` 只把「该指标判据非 `fail` 且本次读数可读」的条目追加进滚动基线文件 `.local/perf/baseline/baseline.json`，再经 `actions/cache` 持久化（cache key `perf-baseline-<run_id>`，`restore-keys: perf-baseline-` 前缀匹配取最近一次）。判据文件缺失或该指标在判据里没有条目 → fail-closed：一条都不推进。
-- **比较方法**（2026-09-05 统计口径修正 + 2026-09-18 M174 修正）：对相对模式指标，本次门禁值取当次运行的 **median**；基线值取基线文件该指标**最近 10 次**（滚动窗口）master 门禁值的 **median**——历史条目存的本身就是各次 master 运行的 median，基线值即 median of medians。回退幅度 = `(value - baseline) / baseline`，**超过该指标容忍线即拒合**。容忍线（M174）= `max(该指标 maxRegressionPct, 窗口高侧散布 × spreadHeadroom)`，「窗口高侧散布」= `(窗口 max − 窗口 median) / 窗口 median`：
+- **比较方法**（2026-09-05 统计口径修正 + 2026-09-18 M174 修正）：对相对模式指标，本次门禁值取当次运行的 **median**（keypress-to-paint 自 2026-12-15 取快模态中位数 `fastMedian`，口径见 §2「采样口径」；快模态塌缩先于本节所有基线路径判 `fail`）；基线值取基线文件该指标**最近 10 次**（滚动窗口）master 门禁值的 **median**——历史条目存的本身就是各次 master 运行的 median，基线值即 median of medians。回退幅度 = `(value - baseline) / baseline`，**超过该指标容忍线即拒合**。容忍线（M174）= `max(该指标 maxRegressionPct, 窗口高侧散布 × spreadHeadroom)`，「窗口高侧散布」= `(窗口 max − 窗口 median) / 窗口 median`：
   - `maxRegressionPct` 默认 40%（M37 依据见下条），`keypress-to-paint` 逐指标取 60%（M174 依据见其证据链）；`spreadHeadroom` 默认 1.2。
   - 浮动项只松不紧，且**只在窗口自身已含高端读数时生效**：按同一子集穷举法，k≥minRuns=5 的窗口高侧散布上界是 **57.9%**（窗口 22.35/26.75/33.70/33.90/53.20，median 33.70）×1.2 = **69.4% > 60%**，该窗口下容忍线会被抬到配置值以上；而完整 9 条窗口是 33.7%×1.2 = 40.4%、S3b 那个低端紧致角落窗口是 18.1%×1.2 = 21.7%，两者低于 60%、浮动项在那两处惰性。它是针对 runner 抖动量级的护栏：抖动变大时容忍线自动抬高、稳定后回落到配置值——静态常数在「噪 runner」与「稳 runner」两种状态下必错一边。
   - **基线样本下限 `minRuns`（默认 5）**：基线历史条数不足时，该指标本次判据**降级为 `::warning::`、不拒合**（判据记 `skip/baseline-thin`，读数照常进基线以走出重建期）。理由见 M174 证据链第 2 条：k 条窗口 median 自身就是散布里的抽样，k=1 时其可能范围等于整条散布。唯一例外：读数超基线 median `outlierMultiplier` 倍（默认 3）时仍拒合且不进基线——稀薄的是精度，不是量级判断力。
@@ -125,7 +125,7 @@
 - **短暂稳定期**：门禁通过后再等**两个渲染帧**（与指标自身同一套双 rAF 原语，不是固定 sleep），让挂载那一帧的绘制落地。帧源不派发时以 2000ms 上界收口并打 `::warning::`，随后由样本数下限校验（<90% 即失败）报缺样本——「等帧」不会变成无限等待。
 - **fail-closed**：`lumir:app-ready` 15s 内不出现即非零退出、**不写** `<metric>.json`；`check-thresholds.mjs` 因此把本次判为「结果缺失」而不是「超阈」，测量问题不伪装成产品回归（同 §4 污染轮的口径）。
 - **本次不动的东西**：指标定义（keydown → 第二帧）、样本数 N=50、按键间隔 100ms、CI 判据的 median 统计量与 60% 容忍线、ADR 0002 的 <16ms 合同值。只移动注入起点。
-- **未修的部分（另待裁决）**：median 在双峰混合分布上是「模态开关」而不是位置估计——慢样本占比跨过 50% 时读数会在两个模态之间跳变（M736 按历史 10 次窗口估计 P ≈ 14%/run）。把门禁统计量换成「快模态中位 + 慢占比单列上报」属结构性修复，**不在本条范围内**（R2，待 Alex 裁决；候选与依据见 `.local/reports/escape-keypress-perf-oct25/README.md` §4–§5）。本次只消除启动污染这一段。
+- **（2026-12-15 已由 change stabilize-keypress-to-paint-ci-dec15 收掉，门禁改取快模态中位数 + 慢占比单列上报，见「采样口径」）原未修的部分**：median 在双峰混合分布上是「模态开关」而不是位置估计——慢样本占比跨过 50% 时读数会在两个模态之间跳变（M736 按历史 10 次窗口估计 P ≈ 14%/run）。把门禁统计量换成「快模态中位 + 慢占比单列上报」属结构性修复，**不在本条范围内**（R2，待 Alex 裁决；候选与依据见 `.local/reports/escape-keypress-perf-oct25/README.md` §4–§5）。本次只消除启动污染这一段。
 - **启动污染证据链（M737 的来历；原始数据 `.local/reports/escape-keypress-perf-oct25/`，本机复跑证据 `.local/reports/keypress-startup-sampling-oct25/`，均在 git 外）**：
   1. 11 次 master run 的原始采样是**双峰**（快模态 18–28ms / 慢模态 60–120ms，两模态中心不随代码变化），而门禁取整批 median：慢占比 12%–48%（历史 10 次）时 median 落在快模态，本次 56% 就跳到慢模态（82.25ms = 第 25/26 位的两个慢样本均值）。
   2. 判红的 82.25ms **不是产品回退**：Esc 改动在测量路径上净增 1 个 window `keydown` 监听器，其非 Escape 分支是一行 `key === "Escape"` 比较；产品处理器链实测 0.0–0.1ms（Chrome `performance.now()` 的粗化粒度）；同机同工具链交替 A/B（各 8 轮 × 50 样本）run-median 10.67 vs 10.75ms = **+0.5%**。
@@ -142,9 +142,15 @@
 
 ### 采样口径
 
-- N=50 次按键，间隔 100ms（避免事件合并与帧堆积）。上报全部样本；CI 相对回归门禁取 **median**（口径见总约定「相对回归门禁」；2026-09-05 修正前为 p95——p95 在绿 run 间即有 3 倍以上散布，是 9 次 run 8 次红的结构性误报源）。绝对合同值 <16ms 在标准化环境（裁决者本机）按 ADR 0002 第 6 条裁决。
-- **注入起点**见上节「注入起点：产品挂载门禁 + 短暂稳定期」：N、间隔、统计量、容忍线都未变，只把「从哪一刻开始发第一个键」推到产品挂载且绘制落定之后。**不设 warm-up 样本**：任何「丢弃前 k 条」的写法都会改动样本集与 n，属另一条口径修订，不在本次范围。
-- **本项 CI 判据（2026-09-18 M174 修正）**：把「本次 median」与「最近 10 次 master 门禁值的 median」比较，容忍线 **60%**（总约定「相对回归门禁」的逐指标 `maxRegressionPct`；60% 的算术见该节 M174 证据链第 3 条），并受 `minRuns=5` 的薄基线降级保护（历史不足 5 条时 `::warning::` 不拒合）。**修正前的病根不在这条容忍线**：基线被冻结成单样本 28.15ms（9 次实测的 median 是 39.80ms），40% 判红线随之落在实测散布内部；容忍线 40%→60% 是为覆盖「窗口 median 落在低端（33.70ms）而本次读数落在高端（53.20ms）」这一角落，同时保留对 +100% 量级真实劣化的拒合能力。
+- N=50 次按键，间隔 100ms（避免事件合并与帧堆积）。上报全部样本；CI 相对回归门禁取 **快模态中位数 `fastMedian`**（2026-12-15 起，见下文；此前取整批 median，口径见总约定「相对回归门禁」；2026-09-05 修正前为 p95——p95 在绿 run 间即有 3 倍以上散布，是 9 次 run 8 次红的结构性误报源）。绝对合同值 <16ms 在标准化环境（裁决者本机）按 ADR 0002 第 6 条裁决。
+- **注入起点**见上节「注入起点：产品挂载门禁 + 短暂稳定期」：N、间隔、容忍线都未变，只把「从哪一刻开始发第一个键」推到产品挂载且绘制落定之后。**不设 warm-up 样本**：任何「丢弃前 k 条」的写法都会改动样本集与 n，属另一条口径修订，不在本次范围。
+- **门禁统计量：快模态中位数（2026-12-15 change stabilize-keypress-to-paint-ci-dec15）**：门禁值 `fastMedian` = 本次 50 个样本中 ≤ `fastCutMs`（45ms）部分的 median，由 `scripts/perf/lib/stats.mjs` 的 `fastModeSummary` 计算，分界与塌缩下限只在 `tests/perf/thresholds.json` 定义。结果文件另写 `fastCount`、`slowFraction`、`fastCutMs`；原有 `median` 等字段保留。
+  - **依据**：master 最近 40 次 perf run（2026-12-08 至 2026-12-14，2000 个样本）呈快约 20ms / 慢约 100ms 双峰，慢占比 4%–74%。整批 median 17.35–92.40ms 随慢占比在两峰间跳，按现行窗口规则回放 3 次假红；快模态中位数 16.0–29.3ms，回放 0 次假红。前 10 / 后 10 个样本的慢占比无趋势，runner 镜像相同，均不是原因。慢模态中心约等于按键间隔 100ms，推测与 headless 出帧时机有关（未验证）。
+  - **快模态塌缩**：快样本少于 `minFastSamples`（5）时判 `fail`、reason `fast-mode-collapsed`。该判定**先于**读数有效性与一切基线路径：基线缺失、口径切换（gate-mismatch）、薄基线期同样判 `fail`、读数不进基线；`fastMedian=null` 不得被归为 `invalid-reading` 或 `result-missing`。
+  - **慢占比只上报**：`slowFraction` / `fastCount` 进日志与 `gate-status.json` 判据明细，不参与拒合。已知盲区：只让更多按键掉进慢帧的回退不拦；+10～+25ms 的回退会把部分快样本推过分界而使快模态中位数偏低；45ms 随分布形状复核。
+  - **灵敏度**（方法：第 11–40 次 run 每样本加 d ms，窗口固定取前 10 次 run 的未加值，容忍线 = max(60%, 窗口高侧散布×1.2)，不计薄基线期，快模态塌缩计为抓住）：d = 10 / 15 / 20 / 30ms 时快模态判据抓住 2 / 7 / 21 / 30 次（共 30），整批 median 判据为 2 / 3 / 4 / 8 次。
+  - 机器夹具：`scripts/perf/keypress-fast-mode.test.mjs`（经 `check-thresholds.test.mjs` 导入，随同一条命令执行），含 40 次 run 的回放夹具 `tests/perf/fixtures/ktp-replay-dec15.json`（只含数字）。
+- **本项 CI 判据（2026-09-18 M174 修正；统计量 2026-12-15 改为快模态中位数，见上条）**：把「本次 median」与「最近 10 次 master 门禁值的 median」比较，容忍线 **60%**（总约定「相对回归门禁」的逐指标 `maxRegressionPct`；60% 的算术见该节 M174 证据链第 3 条），并受 `minRuns=5` 的薄基线降级保护（历史不足 5 条时 `::warning::` 不拒合）。**修正前的病根不在这条容忍线**：基线被冻结成单样本 28.15ms（9 次实测的 median 是 39.80ms），40% 判红线随之落在实测散布内部；容忍线 40%→60% 是为覆盖「窗口 median 落在低端（33.70ms）而本次读数落在高端（53.20ms）」这一角落，同时保留对 +100% 量级真实劣化的拒合能力。
 
 ### Fixture
 

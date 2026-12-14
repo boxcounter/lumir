@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { stubTauri } from "./tauri-stub";
 import { readDocument } from "./parity-checks";
-// Guards: unmapped:表格 cell 内同行 $$ 的行内公式渲染与跨 slot 词法保护只存在于归档 change，现行 openspec/docs 合同没有对应条款
+// Guards: openspec:editor-live-preview/表格 cell 内同行 $$ 渲染为行内公式
 
 // M119：表格 cell 内同行 $$...$$ 渲染为公式（真实桌面缺陷：M113 只放开了单美元
 // 行内数学，cell 内 $$y$$ 裸露原文）。口径：完全落在单个 slot 内的同行 $$ 按
