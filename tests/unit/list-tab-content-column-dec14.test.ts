@@ -144,8 +144,9 @@ function markCol(s: EditorState, lineNo: number): number {
 test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB 回到原结构与原 marker 列（全组合）", () => {
   const failures: string[] = [];
   let cases = 0;
-  for (const quote of QUOTES) for (const [marker, next] of MARKERS) for (const gap of GAPS) for (const lead of LEADS) for (const cont of CONTS) {
-    const lines = [quote + "- x0", quote + lead + marker + gap + "a", quote + lead + next + " b"];
+  for (const quote of QUOTES) for (const [marker, next] of MARKERS) for (const gap of GAPS) for (const lead of LEADS) for (const cont of CONTS) for (const bGap of [" ", "\t", " \t"]) {
+    // bGap：被缩进项 b 的 marker 后空白（评审 r1-delta P3-2：含 tab 时续行跟随才可观测）。
+    const lines = [quote + "- x0", quote + lead + marker + gap + "a", quote + lead + next + bGap + "b"];
     if (cont !== null) lines.push(quote + lead + cont + "c");
     const doc = lines.join("\n");
     const last = lines.length;
@@ -164,12 +165,20 @@ test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB �
     const p1 = itemOnLine(s1, 2);
     const parent = c1 ? parentItem(c1) : null;
     if (!c1 || !p1 || !parent || parent.from !== p1.from) { failures.push(label + " TAB 后不是上一项的子项 → " + JSON.stringify(s1.doc.toString())); continue; }
+    // 定义域外（另报 finding）：TAB 在 marker 前插空格会改变 marker 后 tab 的展开宽度，b 自身的内容列宽随之变化
+    //（如 `\t- \tb` 右移 2 列后 `-` 后空白从 3 列变 5 列，b 的首行正文变成缩进代码）。写回只许动行首空白，
+    // 这一类不在本不变量的定义域里。
+    const width = (s: EditorState, n: number): number => commonMarkItemContentColumn(s.doc, itemOnLine(s, n)!) - markCol(s, n);
+    if (width(s1, 3) !== width(s0, 3)) { cases--; continue; }
     const sig1 = structure(s1).split("|");
     if (cont !== null && sig1[3] !== sig1[2]) failures.push(label + " TAB 后续行脱离 b → " + JSON.stringify(s1.doc.toString()));
     const back = listIndentChange(ranged(s1.doc.toString(), 3, last), "outdent");
     const s2 = back ? completeTree(s1.update({ changes: back.changes }).state) : s1;
     if (structure(s2) !== sig0) failures.push(label + " SHIFT+TAB 未回到原结构 → " + JSON.stringify(s2.doc.toString()));
     else if (markCol(s2, 3) !== markCol(s0, 3)) failures.push(label + " SHIFT+TAB 后 marker 列 " + markCol(s2, 3) + " ≠ 原列 " + markCol(s0, 3));
+    // 评审 r1-delta P3-2：marker 后是 tab、续行与 marker 行同在选区时，续行 SHALL 跟随 marker 的实际位移——
+    // TAB → SHIFT+TAB 后续行回到原列（按内容列宽走时，tab 在移动前后展开宽度不同，回不到原列）。
+    else if (cont !== null && columnAt(s2.doc.line(4).text, s2.doc.line(4).text.search(/[^ \t>]/)) !== columnAt(s0.doc.line(4).text, s0.doc.line(4).text.search(/[^ \t>]/))) failures.push(label + " SHIFT+TAB 后续行列 " + columnAt(s2.doc.line(4).text, s2.doc.line(4).text.search(/[^ \t>]/)) + " ≠ 原列 " + columnAt(s0.doc.line(4).text, s0.doc.line(4).text.search(/[^ \t>]/)) + " → " + JSON.stringify(s2.doc.toString()));
   }
   assert.ok(cases >= 1000, "定义域内用例数 " + cases);
   assert.deepEqual(failures, [], failures.length + " / " + cases + " 条违反不变量");
