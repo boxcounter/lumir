@@ -2507,9 +2507,9 @@
   pointer-events: none;
 }
 /* 图片卡片（change harness-composer-image-paste design §8）：复用 .lumir-hp-qcard 整族
-   样式（边框/圆角/底色/边距零改动），不画引号竖条——缩略图本身是左锚。缩略图
-   object-fit: contain，高度上限取一行到三行正文的高度档（--lh-ui 行高档），宽度不超
-   卡片宽；加载中 / 失败占位按「零高度空白不接受」口径给可见回退。元信息行复用
+   样式（边框/圆角/底色/边距零改动），不画引号竖条——缩略图本身是左锚。缩略图是
+   固定 64×64 正方形、object-fit: cover（fix-thumb-height-dec14，取代原「contain + 一到三行
+   高度档」）；加载中 / 失败占位同尺寸，按「零高度空白不接受」口径给可见回退。元信息行复用
    .lumir-hp-qc-src（出处行同一档字号/颜色），文字行是 `Image N · W×H`（文件名不上屏）。 */
 .lumir-hp-imgcard {
   cursor: default;
@@ -2521,9 +2521,11 @@
 .lumir-hp-qc-thumb {
   flex: none;
   position: relative;
-  width: 96px;
-  height: calc(var(--lh-ui) * 2);
-  max-height: calc(var(--lh-ui) * 3);
+  /* 固定 64×64 正方形（Alex 2026-12-14 采纳「仿照 DSH，固定正方形、铺满裁切」）：加载中 / 失败 /
+     已加载同一尺寸，加载完成不跳；竖图不再撑高卡片。原写法 calc(var(--lh-ui) * 2) 是无单位数，
+     整条声明失效退回 auto，占位因此塌成细线。完整图看放大查看。 */
+  width: 64px;
+  height: 64px;
   border-radius: var(--r4);
   border: 1px dashed transparent;
   overflow: hidden;
@@ -2536,7 +2538,7 @@
   font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
   /* 缩略图容器是原生 button（change add-harness-image-click-view-dec08 §2.3）：UA 样式会带上
      边框 / 背景 / padding / 系统字体，逐项压平。box-sizing 保持全局 `* { box-sizing: border-box }`
-     的既有取值——MUST NOT 改成 content-box：那会把 96px 缩略图撑成 98px 并移动已有的像素基线。
+     的既有取值——MUST NOT 改成 content-box：那会把 64px 缩略图撑成 66px 并移动已有的像素基线。
      `font: inherit` 把 UA 系统字体 / 行高换回继承值；font-size 显式声明（放在 font 之后）保住
      加载中 / 失败占位 glyph 的既有字号。 */
   appearance: none;
@@ -2577,7 +2579,7 @@
 .lumir-hp-qc-img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
 }
 /* 图片卡片的元信息行与缩略图纵向居中对齐（卡片主区只有两行：缩略图 + 元信息）。 */
