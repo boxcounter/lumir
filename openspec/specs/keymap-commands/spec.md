@@ -1679,8 +1679,8 @@ token，两者 MUST 互不干扰。
 `FencedCode` / `CodeBlock` / `Table` / `HTMLBlock` 的行 MUST NOT 写；未命中 `ListItem` 的行
 （普通段落、标题、引用正文）MUST NOT 写。命中 `ListItem` 的行按其在该项中的位置取步长。
 **父项联动**：本项首行的父项（最近的祖先列表项）的 marker 行也在行集内时，目标列 SHALL 等于
-该父项移动后的内容列——父项本行 marker 列 + 父项本次实际位移 + 父项内容列宽（marker 宽 + 其后
-空格）；位移按 TAB 的插入空格数取正、SHIFT+TAB 的删除空格数取负，父项本次无编辑时记 0。父项
+该父项移动后的内容列——父项本行 marker 列 + 父项本次实际位移 + 父项内容列宽（父项内容列 − 父项 marker
+列）；位移按 TAB 的插入空格数取正、SHIFT+TAB 的删除空格数取负，父项本次无编辑时记 0。父项
 本次实际位移为 0 时，目标列 SHALL 等于本行当前所在的列——本行及其后代 MUST NOT 被单独写，
 无论本行当前是否比父项内容列缩进得更深（本就行内多缩进的子项同样整条不动）。TAB 的
 插入量 = 目标列 − 本行 marker 列，SHIFT+TAB 的删除量 = 本行 marker 列 − 目标列，任一步长 ≤ 0 时
@@ -1688,15 +1688,22 @@ token，两者 MUST 互不干扰。
 写」的现行裁决只在这里对首项 / 首子项生效；父项联动 MUST NOT 推广为「全选区统一步长」，也 MUST NOT
 对父项未在行集内的首项给步长：
 
-- **项首行**：TAB 的插入量 = 上一同级项的内容列（marker 列 + marker 宽 + 其后空格）− 本行
+- **项首行**：TAB 的插入量 = 上一同级项的内容列 − 本行
   marker 列；没有上一同级项或插入量 ≤ 0 时该行 MUST NOT 写。SHIFT+TAB 的删除量 = 本行 marker
   列 − 最近祖先项的 marker 列（无祖先项时目标列为 0），再按本行可删空白取小。
-- **项内续行**：插入 / 删除量 = 所属项的内容列宽（marker 宽 + 其后空格），删除时同样按本行
-  可删空白取小。
+- **项内续行**：所属项的 marker 行本次在行集内且有实际位移时，插入 / 删除量 SHALL 等于该位移
+  （续行跟随 marker 行，marker 后的 tab 在移动前后展开宽度不同，不能按内容列宽）；否则插入 / 删除量
+  = 所属项的内容列宽（内容列 − marker 列）。删除时同样按本行可删空白取小。
+
+**列口径（change fix-list-tab-offset-dec14）**：本节的「列」SHALL 是绝对视觉列（tab 按 4 列制表位展开）。
+「内容列」SHALL 是该项的 CommonMark 内容列（CommonMark §5.2）：marker 之后 1–4 列空白（空格或 tab）之后的列；
+marker 之后空白超过 4 列或该行 marker 后无内容时取 marker 之后一列。TAB 缩进后的项首行 SHALL 在解析树里成为
+上一同级项的子 `ListItem`，其 marker 列 MUST NOT 超过上一同级项内容列 + 3（否则成为缩进代码块）。
 
 插入点 SHALL 在行首结构前缀之后（`>` 链与其后空白之后）；删除 MUST NOT 越过最内层 `>` 之后的
 强制分隔空白，MUST NOT 触及 marker / 正文的第一个非空白字符。写入侧 MUST NOT 出现 tab 字符
-（读侧一个 tab 记一个删除单位）；纯空白行 MUST NOT 写（不留下行尾空白）。
+（删除量按视觉列计：可删空白末尾的空格够删时只删空格，否则把整段可删空白重写为到目标列的空格，
+MUST NOT 按字节截——行首含 tab 时删 N 字节可能删掉多于 N 列，层级跳级）；纯空白行 MUST NOT 写（不留下行尾空白）。
 
 写回 SHALL 遵守最小写回（ADR 0003 §3 铁律的编辑态推论）：一次命令的 changes MUST 只含行首
 空白区间、受影响有序项的 marker 数字段，以及本节的「标记宽度变化的后代同步」补偿；列表标记
@@ -1949,6 +1956,24 @@ token，两者 MUST 互不干扰。
 
 - **WHEN** 以只读 code 模式打开含列表形态文本的非 md 文件，按下 TAB / SHIFT+TAB
 - **THEN** 文档内容与之前逐字节相同（只读保证不因命令的模型调整而放宽）
+
+#### Scenario: marker 后空白超过 4 列时按 CommonMark 内容列缩进（fix-list-tab-offset-dec14）
+
+- **GIVEN** 源码 `-      a\n- b`（`-` 后 6 个空格），光标在第 2 行
+- **WHEN** 按 `Tab`
+- **THEN** 源码变为 `-      a\n  - b`：`b` 插入 2 个空格、成为 `a` 的子项（修订前插入 7 个空格，`- b` 成为缩进代码块）
+
+#### Scenario: marker 后是 tab 时按制表位展开后的内容列缩进（fix-list-tab-offset-dec14）
+
+- **GIVEN** 源码 `-\ta\n- b`，光标在第 2 行
+- **WHEN** 按 `Tab`
+- **THEN** 源码变为 `-\ta\n    - b`：`b` 插入 4 个空格、成为 `a` 的子项（修订前插入 1 个空格，两项仍同级）；紧接着按 `Shift-Tab` 源码逐字节还原
+
+#### Scenario: 行首含 tab 的子项凸排按列删到目标列（fix-list-tab-offset-dec14 r1）
+
+- **GIVEN** 源码 `- a\n  - b\n \t- c`（`c` 在第 4 列，是 `b` 的子项），光标在第 3 行
+- **WHEN** 按 `Shift-Tab`
+- **THEN** 源码变为 `- a\n  - b\n  - c`：`c` 回到 `b` 的同级（第 2 列）；MUST NOT 按字节删掉 ` \t`（4 列）而跳到顶层
 
 ### Requirement: 文档访问历史键位
 
