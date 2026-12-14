@@ -1691,11 +1691,11 @@ token，两者 MUST 互不干扰。
 - **项首行**：TAB 的插入量 = 上一同级项的内容列 − 本行
   marker 列；没有上一同级项或插入量 ≤ 0 时该行 MUST NOT 写。**同级联动**（change fix-tab-sibling-follow-dec14）：
   上一同级项的 marker 行也在行集内且本次实际右移（位移 > 0）时，目标列 SHALL 改为上一同级项**移动后的 marker 列**
-  （= 它的 marker 列 + 本次位移），两者 MUST 仍是同级项；marker 后是 tab 时（上一项移动后 tab 变窄、内容列不动）同选的同级项 MUST NOT
-  因此多缩一层成为它的子项；marker 后空白宽于上一层内容列宽时层级本就不变，联动只让两者 marker 对齐。上一同级项本次位移为 0（首项无嵌套目标）时仍按它的内容列嵌套。SHIFT+TAB 的删除量 = 本行 marker
+  （= 它的 marker 列 + 本次位移），两者 MUST 仍是同级项，同选的同级项 MUST NOT 落到上一项移动前的内容列而多缩一层；
+  marker 后空白宽于上一层内容列宽时层级本就不变，联动只让两者 marker 对齐。上一同级项本次位移为 0（首项无嵌套目标）时仍按它的内容列嵌套。SHIFT+TAB 的删除量 = 本行 marker
   列 − 最近祖先项的 marker 列（无祖先项时目标列为 0），再按本行可删空白取小。
 - **项内续行**：所属项的 marker 行本次在行集内且有实际位移时，插入 / 删除量 SHALL 等于该位移
-  （续行跟随 marker 行，marker 后的 tab 在移动前后展开宽度不同，不能按内容列宽）；否则插入 / 删除量
+  （续行跟随 marker 行，与下文「列位移定义」同一个 N）；否则插入 / 删除量
   = 所属项的内容列宽（内容列 − marker 列）。删除时同样按本行可删空白取小。
 
 **列口径（change fix-list-tab-offset-dec14）**：本节的「列」SHALL 是绝对视觉列（tab 按 4 列制表位展开）。
@@ -1708,8 +1708,17 @@ marker 之后空白超过 4 列或该行 marker 后无内容时取 marker 之后
 （删除量按视觉列计：可删空白末尾的空格够删时只删空格，否则把整段可删空白重写为到目标列的空格，
 MUST NOT 按字节截——行首含 tab 时删 N 字节可能删掉多于 N 列，层级跳级）；纯空白行 MUST NOT 写（不留下行尾空白）。
 
-写回 SHALL 遵守最小写回（ADR 0003 §3 铁律的编辑态推论）：一次命令的 changes MUST 只含行首
-空白区间、受影响有序项的 marker 数字段，以及本节的「标记宽度变化的后代同步」补偿；列表标记
+**列位移定义（change tab-shift-preserves-columns-dec14，Alex 2026-12-14 裁决 A）**：TAB / SHIFT+TAB 对一行的作用 SHALL 是把这一行
+（及跟随移动的续行）的内容整体移动 N 列（N 为上文步长，TAB 取正、SHIFT+TAB 取负；编号重排的 marker 宽度变化计入该行
+marker 之后字符的位移）。**不变量**：移动后，该行写入点（行首结构前缀末端）到正文第一个字符之间的每个字符
+（marker、任务框、它们之后的空白所占的列与正文起点）的屏幕列 SHALL 恰好等于原列 ± N；写入点之前的引用前缀与缩进 MUST
+不动。只有空格的行据此只在行首增删空格，结果与本定义之前逐字节相同；marker 之后（含任务框之后）含 tab 的空白段，
+若在新起始列展开宽度会变，SHALL 重写为与原展开宽度相同的空格，其余情况 MUST NOT 改写。推论：项自身「marker 列到
+内容列」宽度 SHALL 不变，首行正文 MUST NOT 因移动变成缩进代码块；紧接着的反向命令 SHALL 还原结构（每行 ListItem 链、
+是否缩进代码块）与每行正文起点的列，文件 MUST NOT 被要求逐字节还原（tab 已换成等宽空格）。
+
+写回 SHALL 遵守最小写回（ADR 0003 §3 铁律的编辑态推论；改写空白写法是 ADR 0013 第 4 条让步次序 2 的实例）：一次命令的 changes MUST 只含行首
+空白区间、受影响有序项的 marker 数字段、本节的「标记宽度变化的后代同步」补偿，以及「列位移定义」要求的 marker 后空白段等宽重写；列表标记
 字符、任务标记、bullet 标记与**未受影响组的源码编号 MUST NOT 改写**。有序列表的显示编号由
 渲染层按 CommonMark 计算（各组以自身首项源码数字起算、组内递增，见 editor-live-preview 的
 「有序列表显示编号遵循 CommonMark」）。
@@ -1869,9 +1878,10 @@ MUST NOT 按字节截——行首含 tab 时删 N 字节可能删掉多于 N 列
 #### Scenario: 同选的同级项一起缩进后仍是同级（marker 后是 tab）
 
 - **WHEN** 在 `- p\n-\ta\n\tac\n-\tb\n\tbc` 上全选后按 TAB
-- **THEN** 源码变为 `- p\n  -\ta\n\t  ac\n  -\tb\n\t  bc`：`a` 按 `p` 的内容列右移 2 列成为 `p` 的子项，
+- **THEN** 源码变为 `- p\n  -   a\n\t  ac\n  -   b\n\t  bc`：`a` 按 `p` 的内容列右移 2 列成为 `p` 的子项，
   `b` 落到 `a` 移动后的 marker 列、与 `a` 同级（MUST NOT 落到 `a` 移动前的内容列 4 而成为 `a` 的子项）；
-  两条续行各随所属项右移 2 列；选中第 2–5 行再按 SHIFT+TAB 回到原文
+  marker 后的 tab 右移后会从 3 列变成 1 列，按「列位移定义」重写为 3 个空格；两条续行各随所属项右移 2 列；选中第 2–5 行
+  再按 SHIFT+TAB 得 `- p\n-   a\n\tac\n-   b\n\tbc`（结构与列还原，tab 不恢复）
 
 #### Scenario: 父项与子项同选时整族缩进保持层级
 
@@ -1984,6 +1994,24 @@ MUST NOT 按字节截——行首含 tab 时删 N 字节可能删掉多于 N 列
 - **GIVEN** 源码 `- a\n  - b\n \t- c`（`c` 在第 4 列，是 `b` 的子项），光标在第 3 行
 - **WHEN** 按 `Shift-Tab`
 - **THEN** 源码变为 `- a\n  - b\n  - c`：`c` 回到 `b` 的同级（第 2 列）；MUST NOT 按字节删掉 ` \t`（4 列）而跳到顶层
+
+#### Scenario: marker 后的 tab 移动后变宽时重写为等宽空格（tab-shift-preserves-columns-dec14）
+
+- **GIVEN** 源码 `- x\n\t- a\n\t- \tb`（`b` 的 marker 在第 4 列，其后空格 + tab 共 2 列），光标在第 3 行
+- **WHEN** 按 `Tab`
+- **THEN** 源码变为 `- x\n\t- a\n\t  -   b`：`b` 右移 2 列成为 `a` 的子项，marker 后空白保持 2 列（tab 在新起始列会展开成 4 列，
+  内容列超过 marker + 4，首行正文变成缩进代码块）；紧接着按 `Shift-Tab` 得 `- x\n\t- a\n\t-   b`，结构与正文列还原
+
+#### Scenario: 编号重排改变 marker 宽度时其后的 tab 同样保持宽度
+
+- **GIVEN** 源码 `8. a\n9. b\n10.\tc`，光标在第 2 行
+- **WHEN** 按 `Tab`
+- **THEN** 源码变为 `8. a\n   1. b\n9. c`：`c` 由 `10.` 重排为 `9.`，其后 tab 原占 1 列、在新位置会展开成 2 列，重写为 1 个空格
+
+#### Scenario: 只有空格的写法逐字节不受列位移定义影响
+
+- **WHEN** 在 marker 后只有空格的列表（如 `- a\n- b`、`> 1. a\n> 2. b`）上按 TAB / SHIFT+TAB
+- **THEN** 结果与本定义引入前逐字节相同：只在行首增删空格（与编号数字段、后代宽度补偿），marker 后空白 MUST NOT 被改写
 
 ### Requirement: 文档访问历史键位
 
