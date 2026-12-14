@@ -65,7 +65,7 @@ md 模式下系统 SHALL 用 CM6 decoration 实现 live preview：标题按级�
 #### Scenario: 点击渲染内容末字之后光标落在隐藏尾标之后
 
 - **WHEN** 文档含行中档与行末档各一处 `**加粗**`、一处 `*斜体*`、一处 `~~删除线~~`、一处标准链接 `[标签](target)`，光标先停在所有这些范围之外（渲染态），指针分别点击各渲染内容的最后一个字形之后
-- **THEN** 空光标落在闭合标记之后（粗体 / 斜体 / 删除线为各自的收尾标记之后，链接为 `](target)` 之后），被点击的构造照常显露源码、`EditorState.doc` 逐字节不变。区分度对照：点击落在内容**内部**、按下前快照已在该构造内（显露态）、键盘方向键移动、拖拽 / 双击 / 三击产生的非空选区——这些输入的落点逐值不变；blocked 链接（保持原文）与非粗体行的落点也不变
+- **THEN** 空光标落在闭合标记之后（粗体 / 斜体 / 删除线为各自的收尾标记之后，链接为 `](target)` 之后），被点击的强调范围（粗体 / 斜体 / 删除线）照常显露源码；标准链接取严格重叠口径，空光标落在 `](target)` 之后就是链接末端、与链接不严格重叠，链接保持渲染态、不显露；`EditorState.doc` 逐字节不变。区分度对照：点击落在内容**内部**、按下前快照已在该构造内（显露态）、键盘方向键移动、拖拽 / 双击 / 三击产生的非空选区——这些输入的落点逐值不变；blocked 链接（保持原文）与非粗体行的落点也不变
 
 #### Scenario: 选区可见范围等于编辑器选区范围
 
@@ -102,8 +102,8 @@ json 文档里的**对象键** SHALL 以属性名配色（`--callout-note`）呈
 
 #### Scenario: .json 文件键与值分色
 
-- **WHEN** 用户打开内容为 `{"name": "lumir", "count": 3}` 的 `.json` 文件（只读 code 模式）
-- **THEN** `"name"` 以属性名色呈现、`"lumir"` 以字符串色呈现、`3` 以字面量色呈现，三者互不相同，且文件仍不可编辑
+- **WHEN** 用户打开内容为 `{"name": "lumir", "count": 3}` 的 `.json` 文件（code 模式）
+- **THEN** `"name"` 以属性名色呈现、`"lumir"` 以字符串色呈现、`3` 以字面量色呈现，三者互不相同
 
 #### Scenario: 围栏 json 代码块同口径
 
@@ -139,9 +139,9 @@ md 模式 SHALL 按 [GFM spec §4.10](https://github.github.com/gfm/#tables-exte
 md 模式下的链接判定 SHALL 取自 lezer 语法树（`src/editor.ts` 的 `markdownConfig` = `markdownLanguage` + `GFM`）里的 `URL` 节点，判定面 SHALL 覆盖四种节点形态：
 
 1. **标准链接** `[title](target)`：`Link` 节点里 `]` 之后**紧跟** `(` 的形态——两个直接子 `LinkMark` 首尾相接，目标是 `(` 之后的那个 `URL` 子节点（M144 / M145 落地；判据由 change `fix-bracket-bare-url-link-dec12` 收紧为「`]` 紧跟 `(target)`」）。「有没有 `URL` 子节点」MUST NOT 作为判据：lezer 把方括号文本里的裸 URL 也挂成该 `Link` 的 `URL` 子节点（`[甲 https://… 乙]`、引用点 `[https://…][ref]`），`[https://a](https://b)` 则有两个 `URL` 子节点、第一个在标签里。不满足本形态的 `Link` 节点是方括号文本，按「方括号文本不构成链接」requirement 处理。
-2. **裸 URL**：正文流里的 `http:` / `https:` / `mailto:` 字面 URL——GFM 的 `Autolink` 扩展把它直接产出为一个 `URL` 节点（不在标准链接内、也不在图片内；方括号文本里的裸 URL 即便被挂成该 `Link` 的 `URL` 子节点，也属于本形态），段落、列表项与引用块内一视同仁；表格 cell 内同样装饰是裁决点 D4 的推荐项（取备选时按 `openspec/changes/archive/2026-09-28-bare-url-cmd-click/proposal.md` 的改写指引收窄）。
+2. **裸 URL**：正文流里的 `http:` / `https:` / `mailto:` 字面 URL——GFM 的 `Autolink` 扩展把它直接产出为一个 `URL` 节点（不在标准链接内、也不在图片内；方括号文本里的裸 URL 即便被挂成该 `Link` 的 `URL` 子节点，也属于本形态），段落、列表项与引用块内一视同仁；表格 cell 内同样装饰（change `bare-url-cmd-click` 裁决点 D4，Alex 2026-09-27 节点 1 原话「采纳建议。」，按推荐项落地，见 `openspec/changes/archive/2026-09-28-bare-url-cmd-click/proposal.md`）。
 3. **链接定义行** `[tag]: url`：`LinkReference` 节点的 `URL` 子节点（`[tag]: ` 前缀是同一节点的 `LinkLabel` 与 `LinkMark`）。
-4. **角括号自动链接** `<https://…>`：`Autolink` 节点的 `URL` 子节点（尖括号是同一节点的两个 `LinkMark`）。判据与形态 2 同一条——这是裁决点 D1 的推荐项，取备选（排除本形态）时本款整条删除。
+4. **角括号自动链接** `<https://…>`：`Autolink` 节点的 `URL` 子节点（尖括号是同一节点的两个 `LinkMark`）。判据与形态 2 同一条——纳入本形态是 change `bare-url-cmd-click` 裁决点 D1 的裁决结果（Alex 2026-09-27「采纳建议。」，按推荐项落地）。
 
 本 requirement 的名称沿用 M144 的标题，作为 requirement 的稳定身份（归档合并按标题匹配）——标题里的「标准 Markdown 链接」是 M144 引入时的措辞，本 change 后其判定面是上面四种形态，不再限于 `[title](target)` 一种。
 
@@ -202,7 +202,7 @@ wikilink（`[[…]]`）不是本 requirement 的 `URL` 节点判定面：`[[x]]`
 
 #### Scenario: 角括号自动链接装饰为外链
 
-- **WHEN** 打开一份含 `<https://example.invalid/angle>` 的 Markdown（裁决点 D1 取推荐项时适用）
+- **WHEN** 打开一份含 `<https://example.invalid/angle>` 的 Markdown
 - **THEN** 上屏为 `https://example.invalid/angle` 加尾部 `↗︎`——两个尖括号被装饰隐藏，与标准链接隐藏 `[` / `(` 同款；光标触及该节点时尖括号随原文显露
 
 #### Scenario: 无 scheme 的字面 URL 保持原文
@@ -360,8 +360,8 @@ yaml 文档里的**映射键**（`key:` 与 `- key:` 两种形态的键）SHALL 
 
 #### Scenario: .yml 文件与围栏同色
 
-- **WHEN** 打开内容与上述围栏块相同的只读 `.yml`（或 `.yaml`）文件
-- **THEN** 键取属性名色、字符串值取字符串色，与围栏渲染逐 token 相同，且文件仍不可编辑
+- **WHEN** 打开内容与上述围栏块相同的 `.yml`（或 `.yaml`）文件
+- **THEN** 键取属性名色、字符串值取字符串色，与围栏渲染逐 token 相同
 
 #### Scenario: 键形态不影响判定
 
@@ -636,9 +636,9 @@ kotlin / lua / sql / json / html / xml）。不支持的档 SHALL 得到的处�
 按「语言 + 文档内容」缓存复用（**缓存身份 = 文档内容**，MUST NOT 依赖文件路径、标签或编辑会话身份），
 MUST NOT 在同一份内容上重复解析；③ 内容相同即命中缓存——换文件后若内容与已缓存的不同 SHALL 重新解析，
 **切回内容相同的文件 SHALL 命中已有缓存、不重新解析**（外部重载与切换标签按同一口径判定）。
-本条的前提是 **code 模式只读**（`editor-live-preview` 的只读合同）：文档在打开期间不变，内容键因此天然
-对齐当前文档；若将来 code 模式可编辑，本条的内容键口径仍成立（每次编辑即新内容、新键），须另行审视的
-只是缓存的淘汰口径。
+本条的缓存身份是 **(语言, 文档内容)**，与 code 模式是否可编辑无关：code 模式现已可编辑（见「单内核双模式与可编辑性落地」），
+文档在打开期间会随键入、撤销 / 重做与外部重载而变，每次变更即产生新内容、新键，内容键口径因此逐字成立。缓存的淘汰口径
+沿用实现现状：条数设上限，超出即整体清空、不做 LRU（`src/code-structure.ts`、`src/code-identifiers.ts`）。
 
 **着色管线 MUST NOT 因本能力改变**：code 模式的着色来源 SHALL 仍是既有语言表上的 `StreamLanguage`
 （`@codemirror/legacy-modes`），「Markdown 渲染保真」第 2 款的「同一段代码在围栏与整文件打开时得到同一
@@ -659,7 +659,7 @@ MUST NOT 在同一份内容上重复解析；③ 内容相同即命中缓存—�
 
 #### Scenario: 着色与围栏的一致性不受影响
 
-- **WHEN** 同一段 javascript 分别在只读 `.js` 文件（code 模式）与 md 围栏 ```js 代码块里渲染
+- **WHEN** 同一段 javascript 分别在 `.js` 文件（code 模式）与 md 围栏 ```js 代码块里渲染
 - **THEN** 两侧仍得到同一套 tag 与同一组色值（口径同「Markdown 渲染保真」第 2 款）；code 模式的着色来源
   仍是既有语言表上的 `StreamLanguage`，结构解析的引入 MUST NOT 改变任何 token 的取色
 
@@ -784,8 +784,8 @@ binding」：它是**语法位置 + 名字 + 容器链**的近似。
 样式上**可区分**（三者互不相同），且 MUST NOT 复用搜索匹配的类名。
 
 高亮的存在条件 SHALL 等于「触发判据成立」：选区清空、选区变为非标识符 / 跨节点选区、光标或点击移到
-别处、切换标签或文件、文档重新装载时，高亮 SHALL 立即清除。重算 SHALL 只发生在**选区变化**与**文档
-装载**两个事件上（只读模式没有键入路径）；MUST NOT 在每次选区变化时重走整棵树（SHALL 复用按文档缓存的
+别处、切换标签或文件、文档重新装载时，高亮 SHALL 立即清除。重算 SHALL 只发生在**选区变化**、**文档变化**（code 模式可编辑，键入、撤销 / 重做与外部重载都改文档）与**文档
+装载**三类事件上；MUST NOT 在每次选区变化时重走整棵树（SHALL 复用按文档缓存的
 标识符索引）。
 
 本条的高亮是**全文的**（一个变量在文件里的出现位置本身就是全文概念），与「文件内搜索只看视口」的既有
@@ -921,7 +921,7 @@ MUST NOT 出现「正文变了标题不变」的脱钩。本条 SHALL 由计算�
 
 ### Requirement: 单内核双模式与可编辑性落地
 
-编辑器 SHALL 保持单一 CM6 内核、两种模式（ADR 0002 §2）：md 模式 = 语法高亮 + live preview 装饰层；code 模式 = 仅语法高亮（纯文本形态，无装饰层）。模式切换 SHALL 经既有 Compartment 热切换完成，MUST NOT 重建 EditorView、MUST NOT 丢失文档状态。打开文件时 SHALL 按扩展名注册表（`src/preview/attachments.ts` 的单一事实源）选择模式：`.md`/`.markdown` 用 md 模式；**其余一切已打开的文件一律用 code 模式**（含未收录扩展、dotfile 与 basename 无点的文件）——有语言包则高亮、无则纯文本；只有没有文件上下文（path 缺失）的文档才回落配置 `editor.mode`。
+编辑器 SHALL 保持单一 CM6 内核、两种模式（ADR 0002 §2）：md 模式 = 语法高亮 + live preview 装饰层；code 模式 = 仅语法高亮（纯文本形态，无装饰层）。模式切换 SHALL 经既有 Compartment 热切换完成，MUST NOT 重建 EditorView、MUST NOT 丢失文档状态。打开文件时的模式 SHALL 由扩展名注册表（`src/preview/attachments.ts` 的单一事实源）裁决，裁决规则只在「模式配置来源」一条里成文（`.md`/`.markdown` 用 md 模式，其余一切已打开的文件用 code 模式，含未收录扩展、dotfile 与 basename 无点的文件，MUST NOT 回落 `editor.mode`；只有没有文件上下文的文档才用配置 `editor.mode`），本条不重复该规则；code 模式有语言包则高亮、无则纯文本。
 
 可编辑性 SHALL 按文件类裁决（editable-non-md-files，M130「非 md 即只读」的只读部分自此翻转，模式裁决语义保留）：md 模式恒可编辑；code 模式对注册表文本类（`fileClass` 为 `code` 或 `text`）文件**可编辑**——纯文本编辑 + 语法高亮，undo/redo、dirty、保存链路与 md 同口径；image/binary 类 MUST NOT 进入编辑器（分流与提示见 file-tree spec）。code 模式 MUST NOT 引入 live preview 装饰层。初始模式由配置 `editor.mode` 决定（既有接线保留）。
 
@@ -986,9 +986,9 @@ SHALL 由两侧共用同一张语言表（`src/preview/code.ts` 的 `LANGUAGES`�
 非 md 文本文件可编辑通道（change `editable-non-md-files`，M231）可编辑：编辑产生
 dirty、Cmd+S、CAS 冲突恢复、崩溃备份、外部修改重载与 md 走同一保存链路。
 可编辑性 SHALL 只由注册表文件类推导——本 capability MUST NOT 为这三类文件单设
-可编辑开关或第二份白名单（REVIEW.md 「同一语义两处真源」条双表漂移防线）。若可编辑通道按白名单
-形态落地，这三类 SHALL 在白名单内。可编辑通道落地前，三类文件维持只读 code 模式
-（着色不受影响）。
+可编辑开关或第二份白名单（REVIEW.md 「同一语义两处真源」条双表漂移防线）。可编辑通道已落地
+（editable-non-md-files，M231 / M241），按文件类裁决（`fileClass` 为 `code` 或 `text`，见「单内核双模式与可编辑性落地」），
+这三类文件是可编辑的 code 模式文件，着色不受影响。
 
 （本 change 只把「自动保存」从保存链路的列举中删掉：自动保存整条移除后，这三类文件
 与 md 的共同保存链路是 Cmd+S / CAS 冲突恢复 / 崩溃备份 / 外部修改重载。）
@@ -3172,7 +3172,8 @@ md 模式下，**容器链行**——语法树把该行归入至少一层引用�
   空光标在行首 / 行首空白内时，换行 SHALL 归一到整段空白之前：被下移的内容行保留自己的
   行首空白、新行为空，MUST NOT 拆出 `" \n prose"` 这类中间态或只含空白的行。光标所在行
   行首无空白时本行为呈现与既有实现一致（平换行）。
-- **多光标（仅限本 change 的换行回落）**：md 的普通段落 / 代码块换行回落 SHALL 按**每个
+- **多光标（当前无适用状态；启用多光标后的换行回落）**：`allowMultipleSelections` 今天关闭（同「选区形状：线性范围与 cell 矩形」一条的说明），
+  CodeMirror 把选区收成单区间，本款今天没有可触发的状态，不是现行行为的描述。将来启用多光标时，md 的普通段落 / 代码块换行回落 SHALL 按**每个
   range** 各自的结构上下文分派（主光标 MUST NOT 决定其他 range 的换行模式）；普通段落与
   代码行同时选中时，各按自己的规则换行，且为一次事务。列表 / 引用续行的混合
   多光标不在本 change 内（相关实现未改），其行为以既有 requirement / 合同为准。
