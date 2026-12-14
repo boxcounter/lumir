@@ -72,7 +72,7 @@ living spec「live preview 装饰层」的 M259 段要求：从指针按下到�
 | machine PASS | 是 | 分支 tip `f46618f4`：quick `GATE RESULT: 15/15 PASS（SKIP 0）`，整档 visual `GATE RESULT: 17/17 PASS（SKIP 0）`，退出码均 0（`.local/missions/fix-reveal-press-snapshot-dec14/gate-quick-2.log`、`gate-visual.log`，lead 提供读数）。合并 tip `c13ab08b`（合入 origin/master `c833bdd6`，无冲突）：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-c13ab08b.log`）。合并后 visual 沿用 `f46618f4` 的读数：origin/master 新增提交在 `src/` 只有 `code-identifiers.ts` / `code-structure.ts` 两处注释，`tests/visual` 只有 README / node-env.d.ts / playwright.config.ts（视觉门禁效率基建），不触渲染面，也与本 change 无文件重叠 |
 | native PASS | 是（既有场景回扫）；真机缺口：无既有公式 / mermaid 拖选场景 | 合并 tip `c13ab08b` 上，DSH 驱动，非沙箱，起跑前无跑批锁与在场 dev 实例，安装版在跑故用 `--pause-installed`：`01-mermaid-click`、`02-math-click`、`261-native-widget-deletion`、`61-block-copy` 共 `结论：4/4 PASS`（`.local/missions/fix-reveal-press-snapshot-dec14/acceptance-rescan-c13ab08b.log`，各场景 `acceptance/native-rescan-c13ab08b/<id>/status.txt` = PASS；STRAY-SCAN none）。**缺口**：`scripts/acceptance/scenarios` 里没有任何场景拖选经过公式或 mermaid，本 change 守的「拖选期间不显露」只由两引擎属性测试覆盖（`tests/visual/scenes/fix-reveal-press-snapshot-dec14.spec.ts`，反向必红见 tasks 3.3），真机层无证据，已报编排方 |
 | 独立评审 | 是：r1 clean-with-nits 绑 `5de6af20` → r1-delta clean 绑 `f46618f4` | `.local/reviews/fix-reveal-press-snapshot-dec14-r1.md`、`…-r1-delta.md` |
-| archived | 否：待归档 | 无 |
+| archived | 是（归档提交 `6bd72da9`；`--archived` PASS） | `--archived` PASS（1 条 MODIFIED / 29 段 / 0 丢段），读数见「归档后」 |
 
 ### 五要件（归档前）
 
@@ -87,5 +87,10 @@ living spec「live preview 装饰层」的 M259 段要求：从指针按下到�
 合并后的 master（`dfa96bcf` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 2 份 delta，3 条 MODIFIED，对比 65 段，无静默丢段；…）`（合计含另一份活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 34 passed, 0 failed (34 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
 
 ### 归档后（归档时填写）
-
-- 待归档后补。
+- 合并提交：`dfa96bcf`（`git merge --no-ff`；分支先合入 origin/master `c833bdd6` 于 `c13ab08b`，无冲突，合并时 origin/master 未再前进）。
+- 归档提交：`6bd72da9`（父提交为归档前记录）；并入后的 living spec `openspec/specs/editor-live-preview/spec.md`（+7 / −2 行）；`docs/backlog.md` 归档跟踪条目随归档核销删除（git 历史即台账）。
+- 包装器输出（`node scripts/openspec-archive.mjs fix-reveal-press-snapshot-dec14`，exit 0）：`Task status: ✓ Complete`；`editor-live-preview: update`（`~ 1 modified`）；`Totals: + 0, ~ 1, - 0, → 0`；`Specs updated successfully.`；`Change 'fix-reveal-press-snapshot-dec14' archived as '2026-12-14-fix-reveal-press-snapshot-dec14'.`；`openspec-links: PASS（校验 778 条相对链接，全部可达）`；`openspec-archive: PASS（归档完成，仓内相对链接门禁绿）`。
+- 修链读数：`归档后修链 0 处（扫过 3 篇 Markdown / 0 条相对链接）`。
+- `--archived`：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-14-fix-reveal-press-snapshot-dec14：1 条 MODIFIED，对比 29 段；人工恢复 0 段，声明认领 0 段）`（退出码 0，2026-12-14 12:27）。
+- 归档后 `validate --all --strict` `Totals: 33 passed, 0 failed (33 items)`，`docs-check: PASS`。
+- 新建 capability Purpose 核对：不适用（只改既有 `editor-live-preview`）。
