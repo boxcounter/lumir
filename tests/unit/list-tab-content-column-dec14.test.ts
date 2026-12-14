@@ -13,7 +13,7 @@ import { GFM } from "@lezer/markdown";
 import { syntaxTree } from "@codemirror/language";
 import { listIndentChange } from "../../src/list-indent.ts";
 import { commonMarkItemContentColumn } from "../../src/preview/containers.ts";
-import { columnAt } from "../../src/indent-columns.ts";
+import { columnAt, columnSpan } from "../../src/indent-columns.ts";
 import { completeTree } from "./syntax-tree.ts";
 
 const MD = [markdown({ base: markdownLanguage, extensions: [GFM] })];
@@ -141,6 +141,30 @@ function markCol(s: EditorState, lineNo: number): number {
   return columnAt(line.text, item.getChild("ListMark")!.from - line.from);
 }
 
+
+/** 行首结构前缀之后、正文之前的空白段（含起始列）：依次跳过 marker 与任务框，收集其后的空白段。 */
+function prefixRuns(text: string): { run: string; col: number }[] {
+  let pos = text.search(/[^ \t>]/);
+  if (pos < 0) return [];
+  const runs: { run: string; col: number }[] = [];
+  for (;;) {
+    const hit = /^(?:[-+*]|\d{1,9}[.)]|\[[ xX]\])(?=[ \t]|$)/.exec(text.slice(pos));
+    if (!hit) return runs;
+    pos += hit[0].length;
+    const ws = /^[ \t]*/.exec(text.slice(pos))![0];
+    if (ws) runs.push({ run: ws, col: columnAt(text, pos) });
+    pos += ws.length;
+  }
+}
+
+/** 列保持的另一半（评审 r1 P3-1）：移动前后展开宽度不变的空白段 SHALL 逐字节不变（MUST NOT 无谓把 tab 改成空格）。 */
+function unchangedRunsKept(before: string, after: string): boolean {
+  const a = prefixRuns(before);
+  const b = prefixRuns(after);
+  if (a.length !== b.length) return false;
+  return a.every((x, i) => columnSpan(x.run, x.col) !== columnSpan(x.run, b[i].col) || x.run === b[i].run);
+}
+
 test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB 回到原结构与原 marker 列（全组合）", () => {
   const failures: string[] = [];
   let cases = 0;
@@ -169,10 +193,12 @@ test("行首缩进含 tab × 续行：TAB 成子项、续行随项，SHIFT+TAB �
     // 的展开宽度会变时重写为等宽空格；此前这一类不在定义域里）。
     const width = (s: EditorState, n: number): number => commonMarkItemContentColumn(s.doc, itemOnLine(s, n)!) - markCol(s, n);
     if (width(s1, 3) !== width(s0, 3)) failures.push(label + " TAB 后 b 的 marker 到内容列宽度变了 → " + JSON.stringify(s1.doc.toString()));
+    if (!unchangedRunsKept(s0.doc.line(3).text, s1.doc.line(3).text)) failures.push(label + " TAB 后宽度不变的空白段被改写 → " + JSON.stringify(s1.doc.toString()));
     const sig1 = structure(s1).split("|");
     if (cont !== null && sig1[3] !== sig1[2]) failures.push(label + " TAB 后续行脱离 b → " + JSON.stringify(s1.doc.toString()));
     const back = listIndentChange(ranged(s1.doc.toString(), 3, last), "outdent");
     const s2 = back ? completeTree(s1.update({ changes: back.changes }).state) : s1;
+    if (!unchangedRunsKept(s1.doc.line(3).text, s2.doc.line(3).text)) failures.push(label + " SHIFT+TAB 后宽度不变的空白段被改写 → " + JSON.stringify(s2.doc.toString()));
     if (structure(s2) !== sig0) failures.push(label + " SHIFT+TAB 未回到原结构 → " + JSON.stringify(s2.doc.toString()));
     else if (markCol(s2, 3) !== markCol(s0, 3)) failures.push(label + " SHIFT+TAB 后 marker 列 " + markCol(s2, 3) + " ≠ 原列 " + markCol(s0, 3));
     // 评审 r1-delta P3-2：marker 后是 tab、续行与 marker 行同在选区时，续行 SHALL 跟随 marker 的实际位移——

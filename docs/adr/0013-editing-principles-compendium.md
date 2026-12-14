@@ -12,7 +12,7 @@
 
 ## 裁决记录
 
-- 2026-12-14 Alex 采纳编辑区总体盘点报告，原话：「采纳，请你安排。」报告第三节建议把 R4、R2+R5、R7 与「同一判定单一实现」写成正式条文，本文是该条文的草稿。
+- 2026-12-14 Alex 采纳编辑区总体盘点报告，原话：「采纳，请你安排。」报告第三节建议把 R4、R2+R5、R7 与「同一判定单一实现」写成正式条文，本文是该条文的草稿，待评审。
 - 2026-12-14 Alex 对列表 Tab 缺陷 (1) 的裁决点 1 选 A，原话：「选 A。」据此在第 4 条让步次序新增一档（次序 2：显示与结构都不变时允许改写空白字符的写法），首个实例为 change tab-shift-preserves-columns-dec14。本文当时仍为 proposed，按 docs/process/adr-lifecycle.md 直接改正文。
 - 2026-12-14 Alex 批准本文，原话：「通过。而且不需要发给我再审最终版。」状态改为 accepted。
 
@@ -84,7 +84,7 @@
 
 ### 代价与风险
 
-- 第 3 条要求收拢的 6.3 的 9 类判定，已由 change heading-spacing-reads-tree-dec14 与 unify-container-predicates 收拢完成（提交 4e253966）。
+- 第 3 条要求收拢的 6.3 的 9 类判定，已收拢 8 类（a1–a4、a6、a7、a9、a11，change heading-spacing-reads-tree-dec14 与 unify-container-predicates，提交 4e253966）；a8「grid 表 = 矩形且未降级」过滤仍有 4 份（`src/editor.ts:333`、`:380`，`src/preview/livePreview.ts:446`、`:1176`），已另立项收拢。
 - 第 2 条 (a) 暴露两处已知缺口（`⌃K`、修饰键删除），需另行裁决补救或继续登记。
 - 条文来自盘点推断，盘点未经独立评审，报告第八节已说明可信度边界。
 
