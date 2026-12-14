@@ -1,6 +1,6 @@
 # Change: tab-shift-preserves-columns-dec14
 
-- 状态: 节点 1 已裁决（Alex 2026-12-14 选 A），实现中（分支 tab-shift-preserves-columns-dec14）
+- 状态: 已合并并归档（节点 1 Alex 2026-12-14 选 A；合并 `9df0ef41`）
 
 ## 依据
 
@@ -38,4 +38,31 @@ TAB / SHIFT+TAB 把一行（及跟随移动的续行）的内容整体移动 N �
 - 代码：`src/list-indent.ts`。无配置、无数据迁移。
 - 视觉 / 真机：m239-list-tab-indent 视觉 spec；真机场景 43 / 888 / 890 回扫需 lead 申请时段。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
+
+口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」。
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是（合并 `9df0ef41`；分支 `tab-shift-preserves-columns-dec14`，tip `ad2a40c6`，合入 origin/master `de774e81` 于 `e6f634e8`） | 实现 `77003237`；ADR 0013 定稿 `25c142c8`；提案 `87bdb9cf`；评审 r1 返修 `d8a4328f`；tasks / backlog `06091603`、`ad2a40c6` |
+| released | 否：本批不打包 | 无 |
+| machine PASS | 是 | 分支：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`（`d8a4328f`），整档 visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`（`87bdb9cf`），退出码均 0（`.local/missions/tab-shift-preserves-columns-dec14/`，lead 提供读数）。合并 tip `e6f634e8`：quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`，退出码 0（`gate-quick-merge-e6f634e8.log`）。合并后 visual 沿用 `87bdb9cf`：`87bdb9cf` 起 src 未改（`git diff --quiet 87bdb9cf ad2a40c6 -- src` exit 0，lead 核过）；合入的 origin/master 新增提交（open-file-on-vault-reveal-dec14）只触 `src/main.ts`、`src-tauri/tauri.conf.json`、验收场景 898 与归档文档，不触 `src/list-indent.ts`、`src/preview/**`、`style.css`，与本 change 无文件重叠 |
+| native PASS | 是 | 真机 `43-list-tab-indent`、`888-list-line-indent`、`890-logical-line-selection-tab` 3/3 PASS，在 `87bdb9cf` 上；run 目录 `.local/acceptance/2026-12-14-tab-shift-runs/`（各场景 `status.txt` = PASS）。本次未再跑真机 |
+| 独立评审 | 是：r1 needs-changes 绑 `87bdb9cf`（P2-1 / P3-1 / P3-2，由 `d8a4328f` 收）→ r1-delta clean 绑 `ad2a40c6`（src 自 `87bdb9cf` 未改） | `.local/reviews/tab-shift-preserves-columns-dec14-r1.md`、`…-r1-delta.md` |
+| archived | 否：待归档 | 无 |
+
+### 五要件（归档前）
+
+1. **方案已批准**：节点 1 = Alex 2026-12-14「选 A。」（见「依据」）；ADR 0013 定稿 accepted 的 Alex 原话「通过。而且不需要发给我再审最终版。」，lead 授权的三处改动，评审已核未越界。
+2. **独立 reviewer**：r1 needs-changes 绑 `87bdb9cf` → r1-delta clean 绑 `ad2a40c6`（见上表）。
+3. **tasks**：全勾。
+4. **门禁与真机证据**：见上表，machine 与 native 分列。
+5. **规格对账（归档前读数，合并后的 master）**：见「归档前读数（合并后）」。
+
+### 归档前读数（合并后）
+
+合并后的 master（`9df0ef41` 之上）：`node scripts/openspec-archive-check.mjs` 门禁模式 `PASS（扫过 3 份 delta，3 条 MODIFIED，对比 124 段，无静默丢段；…）`（合计含其他活跃 delta，本 change 为 1 MODIFIED）；`validate --all --strict` `Totals: 35 passed, 0 failed (35 items)`；`bash scripts/docs-check.sh` `docs-check: PASS`；归档跟踪队列有且仅有一条本 change 条目。
+
+### 归档后（归档时填写）
+
+- 待归档后补。
