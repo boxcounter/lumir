@@ -372,7 +372,10 @@ export function lineHiddenPrefixRanges(state: EditorState, line: Line): { from: 
 }
 
 /** 一行「屏幕上看得见的样子」：去掉恒隐藏前缀后的可见文本、引用层数、列表嵌套层数、是否带列表 marker（删除可见性判据用；
- *  列表凸出一级改变的是嵌套层数与横向位置，可见文本可能不变）。 */
+ *  列表凸出一级改变的是嵌套层数与横向位置，可见文本可能不变）。
+ *  维护纪律：新增任何会改变行外观的渲染维度（新的隐藏区间、缩进几何、行级样式等）时，MUST 同步补进本判据——漏补的维度会让
+ *  「外观已变」被误判为「屏幕不变」，删除计划随之去删 ← 跨过的范围（嵌套层数即此前漏掉的一维）。判据由
+ *  tests/unit/quote-prefix-reveal-dec14.test.ts 的「不变量 3」属性测试钉住。 */
 export function lineScreenKey(state: EditorState, line: Line): string {
   const tree = syntaxTree(state);
   const hidden = lineHiddenPrefixRanges(state, line);
