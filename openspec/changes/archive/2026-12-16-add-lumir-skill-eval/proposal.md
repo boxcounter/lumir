@@ -42,3 +42,17 @@ lead 代裁（Alex 2026-12-15 授权原话：「可以。额度不设上限。�
 6. 不用 LLM 判官。
 
 配置口径：真实 config.json 只读复制到临时目录（副本去掉 cron.tasks、`last_vault` 指合成 vault），经显式环境变量传给运行器，跑完删除副本；api_key 不打印、不落盘；不写原件。
+
+## 节点 2 归档记录
+
+机器 + 独立评审放行（五要件）：
+
+1. 方案：节点 1 lead 代裁（见上「节点 1 代裁」节），实现期偏差（no-skill 臂评测开关、headless 下 cron 动作题撤除、判分口径修正）均已记录于 design，并经评审认可。
+2. 评审：r1 changes-requested（绑 7762ab5e）→ r1-delta clean-with-nits（绑 b230686c）→ N1/N2 已修（b016210e：design 措辞与 hedge 排除规则，判分器自测 35/35）。评审文件 `.local/reviews/add-lumir-skill-eval-review-{r1,r1-delta}.md`。
+3. tasks 全勾（5.2 豁免条目在本归档提交写入）。
+4. 门禁：b016210e 上 `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0；本 change 为开发者工具，无真机场景（不适用：无用户可见行为）；真实 provider 基线 1188 次对话存档于 `.local/evals/2026-12-15/`。
+5. 规格对账见归档输出。
+
+待 Alex：首轮隔离事故涉及的 6 个 api_key 是否轮换（不阻塞归档）。
+
+状态分列：implemented b016210e；released 否：本批不打包；machine PASS 见第 4 条；native PASS 不适用；archived 见归档提交。
