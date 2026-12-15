@@ -18,13 +18,19 @@ test("globToRegex：* 单段、** 跨段、点按字面", () => {
 test("prepareConfigCopy：去掉 cron.tasks、last_vault 改指合成 vault、权限 0600、不动原件", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "se-test-"));
   const src = path.join(dir, "src.json");
-  fs.writeFileSync(src, JSON.stringify({ last_vault: "/real/vault", cron: { tasks: [{ id: "x" }] }, harness: { provider: "p" } }));
+  fs.writeFileSync(src, JSON.stringify({ last_vault: "/real/vault", cron: { tasks: [{ id: "x" }] }, harness: { provider: "p", providers: { p: { api_key: "KEY-P" }, q: { api_key: "KEY-Q" } }, web_access: { tavily: { api_key: "KEY-T" } } } }));
   const before = fs.readFileSync(src, "utf8");
   const copy = prepareConfigCopy(src, path.join(dir, "copy.json"), "/synthetic");
   const cfg = JSON.parse(fs.readFileSync(copy, "utf8"));
   assert.deepEqual(cfg.cron.tasks, []);
   assert.equal(cfg.last_vault, "/synthetic");
   assert.equal(cfg.harness.provider, "p");
+  const text = fs.readFileSync(copy, "utf8");
+  assert.ok(text.includes("KEY-P"), "所选 provider 的 key 保留");
+  assert.ok(!text.includes("KEY-Q") && !text.includes("KEY-T"), "其余 provider 与 tavily 的 key 不进副本");
+  prepareConfigCopy(src, path.join(dir, "c2.json"), "/s", "q");
+  assert.ok(fs.readFileSync(path.join(dir, "c2.json"), "utf8").includes("KEY-Q"), "显式指定 provider 时留下它");
+  assert.throws(() => prepareConfigCopy(src, path.join(dir, "c3.json"), "/s", "zzz"));
   assert.equal(fs.statSync(copy).mode & 0o777, 0o600);
   assert.equal(fs.readFileSync(src, "utf8"), before);
   fs.rmSync(dir, { recursive: true, force: true });

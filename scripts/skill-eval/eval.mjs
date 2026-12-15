@@ -47,9 +47,20 @@ export function newRunDir(base = path.join(MAIN_LOCAL, "evals"), date = new Date
 }
 
 /** 真实 config 的只读副本：去掉 cron.tasks、last_vault 指向合成 vault。返回副本路径。 */
-export function prepareConfigCopy(source, dest, syntheticVault) {
+export function prepareConfigCopy(source, dest, syntheticVault, provider) {
   const cfg = JSON.parse(fs.readFileSync(source, "utf8"));
   if (cfg.cron) cfg.cron.tasks = [];
+  // 最小暴露：只留本次要用的 provider（缺省 = 会话 provider），其余 provider 与 tavily 的 key 不进副本。
+  const keep = provider ?? cfg.harness?.provider;
+  if (cfg.harness?.providers) {
+    if (!(keep in cfg.harness.providers)) throw new Error("配置里没有 provider：" + keep);
+    cfg.harness.providers = { [keep]: cfg.harness.providers[keep] };
+    cfg.harness.provider = keep;
+  }
+  if (cfg.harness?.web_access?.tavily) delete cfg.harness.web_access.tavily;
+  for (const sec of ["review", "session_naming", "attachment_naming"]) {
+    if (cfg.harness?.[sec]) cfg.harness[sec] = {};
+  }
   cfg.last_vault = syntheticVault;
   fs.writeFileSync(dest, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   return dest;
@@ -104,12 +115,13 @@ function run(args) {
   fs.mkdirSync(out, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lumir-skill-eval-cfg-"));
   try {
-    const copy = prepareConfigCopy(path.resolve(args.source), path.join(tmp, "config.json"), path.join(tmp, "vault"));
+    const copy = prepareConfigCopy(path.resolve(args.source), path.join(tmp, "config.json"), path.join(tmp, "vault"), args.provider);
     const env = {
       ...process.env,
       LUMIR_SKILL_EVAL_CONFIG: copy,
       LUMIR_SKILL_EVAL_OUT: out,
       LUMIR_SKILL_EVAL_MODEL_LABEL: args.label,
+      LUMIR_SKILL_EVAL_CONFIG_CONSUME: "1",
     };
     const map = { provider: "PROVIDER", arms: "ARMS", candidate: "CANDIDATE", repeat: "REPEAT", threads: "THREADS", limit: "LIMIT", ids: "IDS" };
     for (const [k, v] of Object.entries(map)) if (args[k]) env["LUMIR_SKILL_EVAL_" + v] = args[k];

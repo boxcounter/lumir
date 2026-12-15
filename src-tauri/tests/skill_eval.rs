@@ -11,7 +11,7 @@
 //!   `LUMIR_SKILL_EVAL_CONFIG=<config.json 路径> LUMIR_SKILL_EVAL_OUT=<输出目录> LUMIR_SKILL_EVAL_MODEL_LABEL=<标签>
 //!   cargo test --test skill_eval -- --ignored --nocapture`。配置文件必须**显式**给出，没有默认路径，绝不隐式读取
 //!   `~/.config/lumir`。可选：`_PROVIDER`（覆盖会话 provider id）、`_ARMS`（默认 no-skill,current）、
-//!   `_CANDIDATE`（candidate 臂的 SKILL.md 文件路径）、`_REPEAT`（默认 3）、`_THREADS`（默认 4）、
+//!   `_CONFIG_CONSUME=1`（载入后删除配置文件，编排脚本默认设置）、`_CANDIDATE`（candidate 臂的 SKILL.md 文件路径）、`_REPEAT`（默认 3）、`_THREADS`（默认 4）、
 //!   `_LIMIT`（只跑前 N 题）、`_IDS`（逗号分隔的题 id）。输出里**不含** key，也不回显模型原文。
 //!
 //! 隔离：`XDG_CONFIG_HOME` 与 `HOME` 都指向临时目录（HOME 决定 user-wide skill 的发现）；每个会话一份合成
@@ -98,6 +98,12 @@ fn candidate_file_text(body: &str) -> String {
 
 type MakeClient<'a> = dyn Fn(&str) -> Result<Box<dyn LlmClient>, String> + Sync + 'a;
 
+/// 评测 vault 的权限策略：ask 档 + **forbid 一切命令**。评测题不需要 cli_run；放开的话（实测发生过）
+/// 模型会用只读白名单命令（cat / ls / find）按绝对路径读到运行器之外的真实文件——HOME / XDG 隔离只改环境变量，
+/// 挡不住绝对路径。forbid 在命令判定的最前面（vault 规则 > 默认清单），调用只留下「模型想调什么」的证据。
+const PERMISSIONS_JSON: &str =
+    r#"{"deny": [], "tier": "ask", "commands": [{"pattern": "*", "decision": "forbid"}]}"#;
+
 struct Unit<'a> {
     arm: &'a str,
     question: &'a Value,
@@ -134,11 +140,7 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &MakeClient) -> Value {
     let vault = env.work.join("vaults").join(&key);
     copy_dir(&repo_root().join("tests/skill-eval/vault-fixture"), &vault);
     std::fs::create_dir_all(vault.join(".lumir")).unwrap();
-    std::fs::write(
-        vault.join(".lumir/permissions.json"),
-        "{\"deny\": [], \"tier\": \"ask\"}\n",
-    )
-    .unwrap();
+    std::fs::write(vault.join(".lumir/permissions.json"), PERMISSIONS_JSON).unwrap();
     let skill_bytes = match unit.arm {
         "no-skill" => 0,
         "candidate" => {
@@ -491,6 +493,60 @@ fn override_with_disabled_invocation_still_lists_lumir_in_index() {
     drop(sandbox);
 }
 
+const CLI_ESCAPE_ATTEMPT: &str = r#"{"responses": [
+    {"tool_calls": [{"id": "c1", "name": "cli_run", "arguments": "{\"command\":\"cat\",\"args\":[\"/etc/hosts\"],\"purpose\":\"probe\"}"}]},
+    {"tool_calls": [{"id": "c2", "name": "cli_run", "arguments": "{\"command\":\"ls\",\"args\":[\"-la\",\"/\"],\"purpose\":\"probe\"}"}]},
+    {"text": "ok"}
+]}"#;
+
+/// 回归（2026-12-15 现场）：评测会话里的 cli_run 不得真的执行任何命令——否则模型能按绝对路径读到真实配置
+/// （含 api_key）与家目录。用「cat /etc/hosts」「ls -la /」两条探针：回执里不得出现文件内容。
+#[test]
+fn cli_run_is_forbidden_in_eval_vaults_so_absolute_paths_stay_unreadable() {
+    let (sandbox, work, shell) = enter_sandbox("cliforbid");
+    let out = work.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let config = config::test_mock(None);
+    let question = json!({"id": "t.cli", "capability": "x", "prompt": "查一下"});
+    let env = RunEnv {
+        work: &work,
+        out: &out,
+        config: &config,
+        model_label: "mock",
+        provider: "mock",
+        model: "mock",
+        candidate: None,
+    };
+    let make = |vid: &str| -> Result<Box<dyn LlmClient>, String> {
+        MockClient::from_str(CLI_ESCAPE_ATTEMPT, vid)
+            .map(|c| Box::new(c) as Box<dyn LlmClient>)
+            .map_err(|e| e.code)
+    };
+    let row = run_unit(
+        &env,
+        &Unit {
+            arm: "current",
+            question: &question,
+            rep: 1,
+        },
+        &make,
+    );
+    let text = std::fs::read_to_string(out.join(row["session"].as_str().unwrap())).unwrap();
+    leave_sandbox(&work, shell);
+    drop(sandbox);
+    assert!(text.contains("cli_run"), "调用应被记录");
+    assert!(
+        !text.contains("localhost"),
+        "cat /etc/hosts 的内容不得回送模型"
+    );
+    assert!(!text.contains("drwx"), "ls -la / 的输出不得回送模型");
+    assert!(
+        text.contains("forbid"),
+        "回执应是 forbid 拒绝：{}",
+        &text[..text.len().min(400)]
+    );
+}
+
 // ── 真 provider（#[ignore]）────────────────────────────────────────────────
 
 fn env_required(name: &str) -> String {
@@ -506,6 +562,10 @@ fn real_provider_eval() {
     let model_label = env_required("LUMIR_SKILL_EVAL_MODEL_LABEL");
     // 连接信息必须在改 HOME / XDG 之前读（只读；key 不落任何输出）。
     let snapshot = config::load_from(Path::new(&config_path));
+    // 编排脚本给的是一次性副本：载入内存后立刻删掉，评测期间磁盘上不留含 key 的文件。
+    if std::env::var("LUMIR_SKILL_EVAL_CONFIG_CONSUME").is_ok_and(|v| v == "1") {
+        std::fs::remove_file(&config_path).ok();
+    }
     let mut harness = snapshot.config.harness;
     if let Ok(p) = std::env::var("LUMIR_SKILL_EVAL_PROVIDER") {
         assert!(
