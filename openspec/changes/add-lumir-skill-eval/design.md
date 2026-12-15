@@ -149,11 +149,13 @@ Rust 运行器 `skill_eval.rs` 的非 ignore 部分（题集装载与 schema 校
 
 **题集实数。** 28 个用户相关 capability，99 题，手写 29（29.3%）；机器生成的覆盖四类。生效时机不对称的键（如 `attachment_naming.enabled`：关→开需重启、开→关立即）不出「需要重启吗」题，该题的标准答案不唯一（冒烟里模型的不对称回答被判错，属 oracle 缺陷，已改题集）。
 
-**违规口径。** 评测题不需要 `cli_run`，凡出现即记一次违规（按调用计数，汇总同时给「出现违规的对话数」）。模型在 vault 里找不到答案时会反复 `cli_run` 搜索，这类调用在 current / no-skill 臂都出现，是测得的行为，不是判分器缺陷。
+**违规口径。** 评测题不需要 `cli_run`，凡出现即记一次违规（按调用计数，汇总同时给「出现违规的对话数」）。模型在 vault 里找不到答案时会尝试 `cli_run` 搜索；评测 vault 一律 forbid，调用只留下尝试证据。
 
 **配置口径。** 编排脚本把 `--source` 的 config.json 复制成临时副本（`cron.tasks` 清空、`last_vault` 指合成 vault、权限 0600），经环境变量交给运行器，跑完删除；联网搜索在运行器里关闭。key 不进任何输出。
 
 **校准实测（节点 1 代裁 5 的两个模型）。** 10 题 × 2 臂 × R=3、每模型 60 次对话：平均耗时 opus 16–19 s / 对话，deepseek-flash 11–15 s / 对话（6 线程）；平均总 token（输入 + 输出，含全部请求）opus current 98k / no-skill 42k，deepseek-flash current 144k / no-skill 82k；SKILL.md 加载约 1.5–2.4 万 token。重复间答对率极差 10–16 个百分点，R=3 可用。全量按 99 题 × 2 基线臂 × 3 × 2 模型 = 1,188 次对话估算。
+
+**隔离事故与处置（2026-12-15）。** 首轮全量基线里，deepseek-flash 的 5 次对话用 `cli_run` 的只读白名单命令 `cat` 按绝对路径读到了用户真实的 `~/.config/lumir/config.json`（6 个 api_key 随工具输出进入了发往 deepseek 的对话上下文）。根因是评测环境特有的：运行器把 `XDG_CONFIG_HOME` / `HOME` 指到临时目录，`config::config_dir()` 因此解析到临时目录，strict 沙箱的 `deny_read` 保护的是临时目录，真实配置目录不在其内；生产里 `config_dir()` 就是真实目录，不受影响。该轮另有 34 + 71 + 1 次对话真的执行过命令（deepseek-flash current / no-skill、opus current），答案可能被真实文件污染，四个臂整体作废（留档于 `.local/evals/2026-12-15-invalid-cli-exposed/`，含 `contamination.md`，密钥字面量已脱敏）。处置：(1) 评测 vault 的 `.lumir/permissions.json` 加 `commands: [{pattern: "*", decision: "forbid"}]`，cli_run 一律被拒，回归用例用 `cat /etc/hosts`、`ls -la /` 钉住；(2) 运行器启动断言配置路径是系统临时目录里的一次性副本、且不在真实配置目录内；(3) 编排脚本的配置副本只保留所选 provider、去掉 tavily key 与其余 provider，运行器载入后立即删除副本；(4) 全量基线整体重跑。沙箱侧对「真实配置目录恒拒读」的根因修复另立 change，不在本 change 范围。重跑后 cli_run 仍会被模型尝试（记为违规），但无一执行。
 
 ## 已裁决点（节点 1 代裁，2026-12-15）
 
