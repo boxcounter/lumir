@@ -91,6 +91,32 @@ for (const [metric, cfg] of Object.entries(metrics)) {
   const value = result[statKey];
   const unit = result.unit;
 
+  // 快模态塌缩（spec「keypress-to-paint 测量」，2026-12-15）：先于读数有效性与一切基线路径判定——
+  // 基线缺失 / 口径切换 / 薄基线期同样判 fail；它是「几乎全部按键变慢」的回退形态，不是测量缺失，
+  // 故 fastMedian=null 不得落进 invalid-reading 或 result-missing。fastCount 缺失时交给下面的有效性判据。
+  if (cfg.minFastSamples !== undefined && Number.isFinite(result.fastCount) && result.fastCount < cfg.minFastSamples) {
+    violations++;
+    record(metric, {
+      status: "fail",
+      reason: "fast-mode-collapsed",
+      mode,
+      gate: statKey,
+      value: null,
+      unit,
+      fastCount: result.fastCount,
+      slowFraction: result.slowFraction ?? null,
+      minFastSamples: cfg.minFastSamples,
+    });
+    console.log(
+      `::${enforce ? "error" : "warning"}::[perf] ${metric}: 快样本（≤${cfg.fastCutMs}ms）仅 ${result.fastCount} 个` +
+        `（< ${cfg.minFastSamples}），快模态塌缩${enforce ? "，拒合" : "（enforce=false，warn-only）"}`
+    );
+    continue;
+  }
+  // 慢占比只上报（不门禁）：附进本指标判据，供人看趋势。
+  const report =
+    result.slowFraction !== undefined ? { fastCount: result.fastCount, slowFraction: result.slowFraction } : {};
+
   // 读数有效性（2026-12-10 假绿）：0 / 非有限值不是「很好的成绩」，而是没测到东西——
   // resident-memory 归因不到进程时 max=0.00MB，`0 < 250` 直接判「通过」。测量问题一律 fail
   // （reason=invalid-reading），不得当 pass 或 skip（skip 是「本次弃权但读数仍进基线」，
@@ -121,7 +147,7 @@ for (const [metric, cfg] of Object.entries(metrics)) {
     const entry = baseline?.metrics?.[metric];
     const history = entry?.history ?? [];
     if (history.length === 0) {
-      record(metric, { status: "skip", reason: "baseline-missing", mode, gate: statKey, value, unit });
+      record(metric, { status: "skip", reason: "baseline-missing", mode, gate: statKey, value, unit, ...report });
       console.log(
         `::warning::[perf] ${metric}: ${statKey}=${value.toFixed(2)}${unit}，` +
           `基线无历史，跳过相对回归比较（不拒合）`
@@ -129,7 +155,7 @@ for (const [metric, cfg] of Object.entries(metrics)) {
       continue;
     }
     if (entry.gate && entry.gate !== statKey) {
-      record(metric, { status: "skip", reason: "gate-mismatch", mode, gate: statKey, value, unit });
+      record(metric, { status: "skip", reason: "gate-mismatch", mode, gate: statKey, value, unit, ...report });
       console.log(
         `::warning::[perf] ${metric}: ${statKey}=${value.toFixed(2)}${unit}，` +
           `基线历史的统计口径（${entry.gate}）与当前门禁口径（${statKey}）不一致，` +
@@ -158,6 +184,7 @@ for (const [metric, cfg] of Object.entries(metrics)) {
       tolerancePct: tolerance,
       configuredPct,
       observedSpreadPct: observedPct,
+      ...report,
     };
 
     if (recent.length < minRuns) {
@@ -249,7 +276,7 @@ try {
 if (!enforce) {
   console.log("[perf] enforce=false：warn-only 模式，不拒合");
 } else if (violations > 0) {
-  console.error(`[perf] ${violations} 项违规（超阈/回退超阈/结果缺失/无效读数），拒合`);
+  console.error(`[perf] ${violations} 项违规（超阈/回退超阈/结果缺失/无效读数/快模态塌缩），拒合`);
   process.exit(1);
 } else {
   console.log("[perf] 全部门禁通过");

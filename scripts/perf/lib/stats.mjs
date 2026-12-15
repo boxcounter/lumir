@@ -25,6 +25,22 @@ export function summarize(samples) {
   return { median, p95, max: sorted[n - 1], min: sorted[0], mean };
 }
 
+/**
+ * keypress-to-paint 快模态摘要（spec §2「采样口径」，2026-12-15 stabilize-keypress-to-paint-ci-dec15）：
+ * 样本呈快（约 20ms）/ 慢（约 100ms）双峰，整批 median 随慢占比在两峰间跳；门禁取 ≤cutMs 部分的 median。
+ * 快样本少于 minFast 个时 fastMedian=null（快模态塌缩，由 check-thresholds 判 fail/fast-mode-collapsed）。
+ * 分界值本身计入快模态。
+ */
+export function fastModeSummary(samples, cutMs, minFast) {
+  const fast = samples.filter((x) => x <= cutMs);
+  const fastCount = fast.length;
+  return {
+    fastMedian: fastCount >= minFast ? summarize(fast).median : null,
+    fastCount,
+    slowFraction: samples.length === 0 ? null : (samples.length - fastCount) / samples.length,
+  };
+}
+
 // 产出根：`.local/perf/`（git 外，`.local/` 已在 .gitignore 内；场景分层见 .local/README.md）。
 // `PERF_RESULTS_DIR` 覆盖能力保留（本地取数、探针复跑用）。
 export function resultsDir() {
@@ -42,13 +58,14 @@ export function baselinePath(baselineFile) {
 }
 
 // 结果 schema 见 spec 总约定：metric/unit/contract/samples/统计量/meta。
-export async function writeResult({ metric, unit, contract, samples, meta = {} }) {
+export async function writeResult({ metric, unit, contract, samples, extra = {}, meta = {} }) {
   const result = {
     metric,
     unit,
     contract,
     samples,
     ...summarize(samples),
+    ...extra,
     meta: {
       ts: new Date().toISOString(),
       platform: process.platform,
