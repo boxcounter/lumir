@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// scripts/openspec-archive.mjs —— `openspec archive` 的包装器：调真实 archive 命令，随后只修
-// 「归档把目录移深一层」造成的相对链接死链。
+// scripts/openspec-archive.mjs —— `openspec archive` 的包装器：调真实 archive 命令，修
+// 「归档把目录移深一层」造成的相对链接死链，随后重新生成内置 lumir skill 并自验。
 //
 // 背景（finding 20261028-worker-archive-harness-activit…）：`openspec archive` 把 change 目录移进
 // `openspec/changes/archive/<日期>-<id>/`（深一层）却不重写制品内的相对链接。活跃期按
@@ -17,19 +17,31 @@
 //   - 要加两层才可达：不动（最小修复，不替作者猜深度）；
 //   - 外链 / 纯锚点 / 行内代码跨度 / 围栏代码块 / 非路径占位词：不进判据。
 //
-// 「失败显式非零」：archive 命令非零、归档目录定位不到、修完仓内链接门禁仍红，都直接非零退出。
+// 归档改过 living spec 后，真源（openspec/specs 等）已变而入库的
+// src-tauri/src/harness/skills/lumir/SKILL.md 仍是旧正文，docs-check 第 10 条会判红（2026-12-15
+// 归档 add-harness-self-knowledge 实测）。故修链后调 scripts/gen-lumir-skill.mjs 重新生成
+// SKILL.md，再以 `--check` 自验；生成失败或复验不一致即非零退出。无变化时不落盘（文件字节与
+// mtime 都不动），并输出一行可抄进归档记录的读数：
+//     openspec-archive: lumir skill 已重新生成（+N/-M 行）  或  openspec-archive: lumir skill 无变化
+//
+// 「失败显式非零」：archive 命令非零、归档目录定位不到、修完仓内链接门禁仍红、lumir skill
+// 生成/自验失败，都直接非零退出。
 // 判红/判绿一律交给真门禁（最后跑 scripts/openspec-links.sh），包装器不另写一份判定，避免
 // 「同一语义两处真源」（REVIEW.md 同条）。
 //
 // 用法：node scripts/openspec-archive.mjs <change-id> [传给 openspec archive 的额外参数…]
 // 依赖：node 内置模块 + bash，不引入第三方包（与 openspec-archive-check.mjs 同口径）。
 // 判据的区分度测试：node --test scripts/openspec-archive.test.mjs（已接入 scripts/docs-check.sh）。
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { generate, SKILL_REL } from './gen-lumir-skill.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+// 与包装器同目录的生成器（测试把包装器复制进 fixture 时，同目录也放一份生成器）。
+const SKILL_GENERATOR = path.join(HERE, 'gen-lumir-skill.mjs');
 // CLI 版本是全仓唯一约定（docs/process/openspec-workflow.md 的归档步骤与 gate.sh 的 validate 同版本）。
 const ARCHIVE_CMD = ['npx', '--yes', '@fission-ai/openspec@1.12.0', 'archive'];
 const LINK_GATE = 'scripts/openspec-links.sh';
@@ -181,7 +193,70 @@ function defaultExec(args, cwd) {
   execFileSync(args[0], args.slice(1), { cwd, stdio: 'inherit' });
 }
 
-// `openspec archive` + 归档后修链。exec 可注入（测试用假 archive 命令模拟「整体移进 archive/」）。
+function splitLines(text) {
+  const lines = text.split('\n');
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+// 行级 LCS 差分计数（+新增/-删除行数），供归档记录抄录；不依赖第三方 diff 包。
+export function lineDiffStats(before, after) {
+  if (before === after) return { added: 0, removed: 0 };
+  const a = before === null ? [] : splitLines(before);
+  const b = splitLines(after);
+  const dp = new Uint32Array(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const old = dp[j];
+      if (a[i - 1] === b[j - 1]) dp[j] = prev + 1;
+      else if (dp[j - 1] > dp[j]) dp[j] = dp[j - 1];
+      prev = old;
+    }
+  }
+  const lcs = dp[b.length];
+  return { added: b.length - lcs, removed: a.length - lcs };
+}
+
+function procError(proc) {
+  const text = `${proc.stderr ?? ''}${proc.stdout ?? ''}`.trim();
+  if (text) return text;
+  if (proc.error && proc.error.message) return proc.error.message;
+  return `退出码 ${proc.status}`;
+}
+
+// 重新生成内置 lumir skill 并以 `gen-lumir-skill.mjs --check` 复验。生成失败 / 复验不一致都抛错
+// （由 main 转成非零退出）。无变化时不再调用生成器写盘，保住 SKILL.md 的字节与 mtime。
+export function regenerateLumirSkill(root = ROOT, log = console.log) {
+  const skillPath = path.join(root, SKILL_REL);
+  const before = fs.existsSync(skillPath) ? fs.readFileSync(skillPath, 'utf8') : null;
+  let expected;
+  try {
+    expected = generate(root);
+  } catch (err) {
+    throw new Error(`lumir skill 生成失败：${err && err.message ? err.message : err}`);
+  }
+  const changed = expected !== before;
+  if (changed) {
+    const gen = spawnSync(process.execPath, [SKILL_GENERATOR, '--root', root], { cwd: root, encoding: 'utf8' });
+    if (gen.status !== 0) {
+      throw new Error(`lumir skill 生成失败（gen-lumir-skill 退出码 ${gen.status}）：${procError(gen)}`);
+    }
+  }
+  const verified = spawnSync(process.execPath, [SKILL_GENERATOR, '--check', '--root', root], { cwd: root, encoding: 'utf8' });
+  if (verified.status !== 0) {
+    throw new Error(`lumir skill 复验不一致（gen-lumir-skill --check 退出码 ${verified.status}）：${procError(verified)}`);
+  }
+  const after = fs.existsSync(skillPath) ? fs.readFileSync(skillPath, 'utf8') : null;
+  const stats = changed ? lineDiffStats(before, after) : { added: 0, removed: 0 };
+  const line = changed
+    ? `openspec-archive: lumir skill 已重新生成（+${stats.added}/-${stats.removed} 行）`
+    : 'openspec-archive: lumir skill 无变化';
+  log(line);
+  return { changed, added: stats.added, removed: stats.removed, line };
+}
+
+// `openspec archive` + 归档后修链 + 重新生成 lumir skill。exec 可注入（测试用假 archive 命令模拟「整体移进 archive/」）。
 export function archiveChange({ changeId, extra = [], root = ROOT, exec = defaultExec, log = console.log }) {
   const changesRoot = path.join(root, 'openspec/changes');
   const changeDir = path.join(changesRoot, changeId);
@@ -213,13 +288,15 @@ export function archiveChange({ changeId, extra = [], root = ROOT, exec = defaul
   for (const r of result.repaired) log(`  INFO 修链 ${r.file}:${r.line}：${r.from} → ${r.to}`);
   for (const r of result.remaining) log(`  INFO 未修（规则不覆盖，留给链接门禁判）${r.file}:${r.line}：${r.target}`);
   log(`openspec-archive: 归档后修链 ${result.repaired.length} 处（扫过 ${result.files} 篇 Markdown / ${result.links} 条相对链接）`);
-  return { archivedDir, args, ...result };
+  const skill = regenerateLumirSkill(root, log);
+  return { archivedDir, args, ...result, skill };
 }
 
 function usage() {
   console.log('用法：node scripts/openspec-archive.mjs <change-id> [传给 openspec archive 的额外参数…]');
   console.log('  归档 change 并只修「当前不可达且前加一层 ../ 可达」的相对链接；修完跑 scripts/openspec-links.sh，');
-  console.log('  红即非零退出（真死链不遮蔽）。规则与背景见文件头与 docs/process/openspec-workflow.md「归档链接修复」。');
+  console.log('  红即非零退出（真死链不遮蔽）。随后重新生成 lumir skill 并 --check 自验，失败同样非零退出。');
+  console.log('  规则与背景见文件头与 docs/process/openspec-workflow.md「归档链接修复」「归档后的强制完成步骤」。');
 }
 
 function main(argv) {

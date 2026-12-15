@@ -1,5 +1,5 @@
-// scripts/openspec-archive.test.mjs —— 归档链接修复包装器（scripts/openspec-archive.mjs）的区分度测试
-// （node:test，零新增依赖）。
+// scripts/openspec-archive.test.mjs —— 归档链接修复 + lumir skill 重生成包装器
+// （scripts/openspec-archive.mjs）的区分度测试（node:test，零新增依赖）。
 //
 // 与脚本同址的理由同 openspec-archive-check.test.mjs：它守的是包装器自己的判据。跑法：
 //   node --test scripts/openspec-archive.test.mjs
@@ -13,16 +13,19 @@
 // 「不可修复死链」反着来：修链后门禁必须仍红，且文件字节不变。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { archiveArgs, archiveChange, linkGate, repairArchivedLinks, scanLineLinks, maskCodeSpans } from './openspec-archive.mjs';
+import { generate, SKILL_REL } from './gen-lumir-skill.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REAL_GATE = path.join(HERE, 'openspec-links.sh');
+const REAL_GENERATOR = path.join(HERE, 'gen-lumir-skill.mjs');
+const REAL_WRAPPER = path.join(HERE, 'openspec-archive.mjs');
 
 // 活跃期正确的写法：从 openspec/changes/<id>/ 往上是仓根。
 const ACTIVE_DOC_LINK = '../../../docs/process/openspec-workflow.md';
@@ -33,10 +36,59 @@ function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lumir-openspec-archive-'));
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.copyFileSync(REAL_GATE, path.join(root, 'scripts', 'openspec-links.sh'));
+  // CLI 测试要跑 fixture 里的包装器与生成器；两者都按自身位置定位仓根，不碰真实仓库。
+  fs.copyFileSync(REAL_GENERATOR, path.join(root, 'scripts', 'gen-lumir-skill.mjs'));
+  fs.copyFileSync(REAL_WRAPPER, path.join(root, 'scripts', 'openspec-archive.mjs'));
   fs.mkdirSync(path.join(root, 'docs/process'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/process/openspec-workflow.md'), '# 流程\n');
   fs.mkdirSync(path.join(root, 'docs/adr'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/adr/0001-demo.md'), '# ADR 0001\n');
+  // 内置 lumir skill 生成器的最小真源（合成内容）：配置键表、living spec、受保护表、豁免表。
+  const put = (rel, text) => {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  put(
+    'docs/specs/config-reference.md',
+    [
+      '# 配置参考（fixture）',
+      '',
+      '## 1. 键值表',
+      '',
+      '| 键 | 类型 | 默认 | 取值范围 | 生效时机 |',
+      '|---|---|---|---|---|',
+      '| `demo.size` | number | `15` | 闭区间 [1, 9] | 启动装载读一次 |',
+      '',
+      '## 2. 解析',
+      '',
+    ].join('\n'),
+  );
+  put(
+    'openspec/specs/demo/spec.md',
+    [
+      '# demo Specification',
+      '',
+      '## Purpose',
+      '',
+      '演示 capability。',
+      '',
+      '## Requirements',
+      '',
+      '### Requirement: 既有条目',
+      '',
+      '系统 SHALL 演示。',
+      '',
+      '#### Scenario: 演示',
+      '',
+      '- **WHEN** 演示',
+      '- **THEN** 通过',
+      '',
+    ].join('\n'),
+  );
+  put('src-tauri/src/harness/skills/lumir/protected.json', '[]\n');
+  put('scripts/lumir-skill-exempt.json', '{}\n');
+  put(SKILL_REL, generate(root));
   return root;
 }
 
@@ -62,6 +114,16 @@ const withFixture = (t) => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 };
+// macOS 的 os.tmpdir()（/var/...）是 /private/var 的符号链接：Node 会把入口脚本的
+// import.meta.url 解析成 realpath，spawn 时用未解析的路径会让脚本的 main guard 判假、静默
+// no-op 退出 0（假绿）。所以 spawn 一律用 realpath，并断言 --check 真打出 PASS。
+const realRoot = (root) => fs.realpathSync(root);
+function checkSkill(root) {
+  const real = realRoot(root);
+  return spawnSync(process.execPath, [path.join(real, 'scripts', 'gen-lumir-skill.mjs'), '--check', '--root', real], {
+    encoding: 'utf8',
+  });
+}
 const SPEC = '## ADDED Requirements\n\n### Requirement: 演示\n\n系统 SHALL 做甲。\n\n#### Scenario: 甲\n\n- **WHEN** 甲\n- **THEN** 乙\n';
 
 test('活跃期 ../../../docs 链接：归档后门禁先判红（复现现场），修一层后判绿', (t) => {
@@ -234,5 +296,120 @@ test('archiveChange：命令没产出归档目录 / change 不存在 / 命令非
   assert.throws(
     () => archiveChange({ changeId: 'demo-change', root, exec: boom, log: () => {} }),
     /openspec archive 失败：Command failed: npx exit 1（change 目录仍在原位）/,
+  );
+});
+
+test('archiveChange：归档改变 living spec 后重写 lumir SKILL.md，--check 自验通过', (t) => {
+  const root = withFixture(t);
+  const skillPath = path.join(root, SKILL_REL);
+  writeChange(root, 'demo-change', {
+    'proposal.md': '# 提案\n',
+    'specs/demo/spec.md': '## ADDED Requirements\n\n### Requirement: 新增条目\n\n系统 SHALL 新增。\n',
+  });
+  const before = read(skillPath);
+  assert.ok(!before.includes('新增条目'), '前置：旧正文还没有新条目，否则断言没有区分度');
+
+  const logs = [];
+  const result = archiveChange({
+    changeId: 'demo-change',
+    root,
+    exec: () => {
+      simulateArchive(root, 'demo-change');
+      // 模拟 archive 把 delta 的 ADDED requirement 并入 living spec。
+      fs.appendFileSync(path.join(root, 'openspec/specs/demo/spec.md'), '\n### Requirement: 新增条目\n');
+    },
+    log: (line) => logs.push(line),
+  });
+
+  const after = read(skillPath);
+  assert.notEqual(after, before, 'living spec 变了，SKILL.md 必须被重写');
+  assert.ok(after.includes('\n### demo\n'), 'SKILL.md 应含 demo capability 段');
+  assert.ok(after.includes('- 新增条目'), '新 requirement 标题必须出现在重新生成的 SKILL.md');
+  assert.equal(result.skill.changed, true);
+  assert.ok(result.skill.added > 0);
+  const readout = logs.find((line) => line.includes('lumir skill'));
+  assert.match(readout, /^openspec-archive: lumir skill 已重新生成（\+\d+\/-\d+ 行）$/);
+  assert.ok(readout.includes(`+${result.skill.added}/-${result.skill.removed} 行`), readout);
+
+  const checked = checkSkill(root);
+  assert.equal(checked.status, 0, checked.stderr || checked.stdout);
+  assert.match(checked.stdout, /gen-lumir-skill --check: PASS/, '必须是 --check 真跑过，不是 guard 没匹配的 no-op');
+});
+
+test('archiveChange：living spec 无变化时 lumir SKILL.md 字节与 mtime 都不动，读数记「无变化」', (t) => {
+  const root = withFixture(t);
+  writeChange(root, 'demo-change', { 'proposal.md': '# 提案\n' });
+  const skillPath = path.join(root, SKILL_REL);
+  const frozen = new Date('2020-01-01T00:00:00Z');
+  fs.utimesSync(skillPath, frozen, frozen);
+  const beforeBytes = fs.readFileSync(skillPath);
+  const beforeMtime = fs.statSync(skillPath).mtimeMs;
+
+  const logs = [];
+  const result = archiveChange({
+    changeId: 'demo-change',
+    root,
+    exec: () => simulateArchive(root, 'demo-change'),
+    log: (line) => logs.push(line),
+  });
+
+  assert.deepEqual(fs.readFileSync(skillPath), beforeBytes);
+  assert.equal(fs.statSync(skillPath).mtimeMs, beforeMtime, '无变化时不得重写 SKILL.md');
+  assert.equal(result.skill.changed, false);
+  assert.ok(logs.includes('openspec-archive: lumir skill 无变化'), logs.join('\n'));
+  const checked = checkSkill(root);
+  assert.equal(checked.status, 0, checked.stderr || checked.stdout);
+  assert.match(checked.stdout, /gen-lumir-skill --check: PASS/);
+});
+
+test('archiveChange：生成器 --check 复验不通过 ⇒ 抛错（显式失败，不静默放过）', (t) => {
+  const root = withFixture(t);
+  writeChange(root, 'demo-change', { 'proposal.md': '# 提案\n' });
+  // 豁免清单指向不存在的 capability：生成不报错，但 --check 会判红。
+  fs.writeFileSync(path.join(root, 'scripts/lumir-skill-exempt.json'), JSON.stringify({ ghost: '不存在的 capability' }));
+  assert.throws(
+    () =>
+      archiveChange({
+        changeId: 'demo-change',
+        root,
+        exec: () => simulateArchive(root, 'demo-change'),
+        log: () => {},
+      }),
+    /lumir skill 复验不一致（gen-lumir-skill --check 退出码 1）/,
+  );
+});
+
+test('CLI：生成器失败时非零退出并给出人话错误（归档本身已完成）', (t) => {
+  const root = withFixture(t);
+  writeChange(root, 'demo-change', { 'proposal.md': '# 提案\n' });
+  fs.rmSync(path.join(root, 'docs/specs/config-reference.md'));
+
+  // 用 fixture 里的假 npx 模拟 openspec archive（只做目录移动），其余步骤走真脚本 / 真生成器。
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lumir-fake-npx-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const fakeNpx = path.join(bin, 'npx');
+  fs.writeFileSync(
+    fakeNpx,
+    [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'mkdir -p openspec/changes/archive',
+      'mv openspec/changes/demo-change openspec/changes/archive/2026-10-28-demo-change',
+      '',
+    ].join('\n'),
+  );
+  fs.chmodSync(fakeNpx, 0o755);
+
+  const real = realRoot(root);
+  const run = spawnSync(process.execPath, [path.join(real, 'scripts/openspec-archive.mjs'), 'demo-change'], {
+    cwd: real,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` },
+  });
+  assert.equal(run.status, 1, `stdout:\n${run.stdout}\nstderr:\n${run.stderr}`);
+  assert.match(run.stdout + run.stderr, /lumir skill 生成失败/);
+  assert.ok(
+    fs.existsSync(path.join(root, 'openspec/changes/archive/2026-10-28-demo-change')),
+    '生成器失败前归档目录应已就位',
   );
 });
