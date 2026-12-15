@@ -42,7 +42,7 @@
 1. **vault 类工具不得读到 / 列出 / 搜到 Lumir 配置目录**（真缺口 A）：`fs_io::resolve_in_vault_for_agent`
    （`vault_read`、`vault_list` 的目录参数、写类工具的既有目标闸共用）与 `vault_search` / `vault_list` 的
    `DenyFilter` 增加同一个判据 `policy::in_lumir_config_dir`，命中返回与不存在同形的 `fs_not_found`，
-   不泄露存在性。配置目录取值与沙箱同一真源（`sandbox_spec::sandbox_config_dir` → `config::config_dir`）。
+   不泄露存在性。配置目录取值与沙箱同一真源（`sandbox_spec::sandbox_config_dirs()`：`config::config_dir` 的解析结果加默认的 `$HOME/.config/lumir`）。
    当前 vault 恰在配置目录里（只有合成环境才会）时不拦，与沙箱「挖掉当前 vault」同口径。
 2. **把 `cli_run` 的读保护写成规格并逐形态钉死**：spec 新增 requirement「Lumir 配置目录对命令与 vault 工具不可读」
    （此前这条只在「cli_run 沙箱」requirement 正文里顺带一句，没有独立的场景与 `settings_read` 唯一通道的表述）；
@@ -73,6 +73,7 @@
 
 ## Non-goals
 
+- 不覆盖 vault 内**预先存在**的、指向配置目录里 `config.json` 以外文件的硬链接（只对含密钥的 `config.json` 做 (dev, ino) 比对）；`cli_run` 在 strict / permissive 下建不出这类硬链接，只能由用户或沙箱外进程事先创建。
 - 不改 `off` 档行为；不改 `settings_read` / `settings_update` 的语义（`settings_read` 仍是读配置的唯一通道，密钥只回末 4 位）。
 - 不改 AGENTS.md，不放宽任何权限。
 - 不保护 `cli_run` / vault 工具之外的读通道（沙箱外已在运行的服务、用户自己的终端）；不覆盖非 macOS 平台（沙箱本身仅 macOS）。

@@ -820,25 +820,78 @@ pub fn path_denied(root: &Path, canon: &Path) -> bool {
     }
 }
 
-/// Lumir 配置目录（change protect-lumir-config-read）：已 canonicalize 的 `canon` 是否落在它里面。
-/// 配置目录与 `cli_run` 沙箱同一真源（`harness::sandbox_spec::sandbox_config_dirs`：`config::config_dir` 的解析结果，
-/// 含 `XDG_CONFIG_HOME` 分支，加上默认的 `$HOME/.config/lumir`），里面有全部 provider 的 api_key；读取配置的唯一通道是 `settings_read`
-///（密钥只回末 4 位），vault 类工具 MUST NOT 绕过它。当前 vault 恰在配置目录里（只有合成环境才会）时不拦——
-/// 否则整个 vault 都不可读，与沙箱「挖掉当前 vault」同口径。取不到配置目录 ⇒ 没有可保护的东西 ⇒ `false`。
-pub fn in_lumir_config_dir(root: &Path, canon: &Path) -> bool {
-    let canon_root = root.canonicalize().ok();
-    for config in crate::harness::sandbox_spec::sandbox_config_dirs() {
-        let Ok(config) = crate::harness::sandbox::canonicalize_lenient(&config) else {
-            return true; // 解析不了：fail-closed
-        };
-        if canon_root.as_ref().is_some_and(|r| r.starts_with(&config)) {
-            continue;
+/// Lumir 配置目录守卫（change protect-lumir-config-read）：vault 类工具用它判断一个已 canonicalize 的路径是否落在
+/// 配置目录里。目录集合取自 `harness::sandbox_spec::sandbox_config_dirs`（`config::config_dir` 的解析结果，含
+/// `XDG_CONFIG_HOME` 分支，加上默认的 `$HOME/.config/lumir`），沙箱与本守卫共用这一个集合；里面有全部 provider 的
+/// api_key，读取配置的唯一通道是 `settings_read`（密钥只回末 4 位），vault 类工具 MUST NOT 绕过它。
+///
+/// 构造时算一次（目录集合、各目录下 `config.json` 的 (dev, ino)、vault 根），列表 / 搜索逐条目判定只做前缀比较。
+/// 当前 vault 恰在某配置目录里（只有合成环境才会）时跳过该目录——否则整个 vault 都不可读，与沙箱「挖掉当前 vault」同口径。
+/// 非绝对路径的候选（例如 `XDG_CONFIG_HOME` 写成相对路径）无法可靠规范化：过滤掉并打一条诊断，不让整个 vault 静默不可读
+///（沙箱侧对同一输入装配失败，`cli_run` 报 `cli_sandbox_unavailable`，仍是 fail-closed）。
+/// 硬链接：只对含密钥的 `config.json` 做 (dev, ino) 比对（`nlink > 1` 的文件才查）；其余文件的预建硬链接不在保护范围。
+pub struct ConfigGuard {
+    dirs: Vec<PathBuf>,
+    #[cfg(unix)]
+    config_files: Vec<(u64, u64)>,
+}
+
+impl ConfigGuard {
+    pub fn load(root: &Path) -> Self {
+        let canon_root = root.canonicalize().ok();
+        let mut dirs = Vec::new();
+        #[cfg(unix)]
+        let mut config_files = Vec::new();
+        for dir in crate::harness::sandbox_spec::sandbox_config_dirs() {
+            let Ok(config) = crate::harness::sandbox::canonicalize_lenient(&dir) else {
+                eprintln!(
+                    "lumir: 配置目录无法规范化，vault 工具闸忽略它：{}",
+                    dir.display()
+                );
+                continue;
+            };
+            if canon_root.as_ref().is_some_and(|r| r.starts_with(&config)) {
+                continue;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if let Ok(meta) = std::fs::metadata(config.join("config.json")) {
+                    config_files.push((meta.dev(), meta.ino()));
+                }
+            }
+            dirs.push(config);
         }
-        if canon.starts_with(&config) {
-            return true;
+        Self {
+            dirs,
+            #[cfg(unix)]
+            config_files,
         }
     }
-    false
+
+    /// 已 canonicalize 的 `canon` 是否在配置目录里，或是 `config.json` 的硬链接。
+    pub fn hits(&self, canon: &Path) -> bool {
+        if self.dirs.iter().any(|dir| canon.starts_with(dir)) {
+            return true;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if !self.config_files.is_empty() {
+                if let Ok(meta) = std::fs::metadata(canon) {
+                    return meta.is_file()
+                        && meta.nlink() > 1
+                        && self.config_files.contains(&(meta.dev(), meta.ino()));
+                }
+            }
+        }
+        false
+    }
+}
+
+/// 单次判定的便捷入口（读取 / 目标闸用）；批量判定（列表 / 搜索）持有一个 [`ConfigGuard`]。
+pub fn in_lumir_config_dir(root: &Path, canon: &Path) -> bool {
+    ConfigGuard::load(root).hits(canon)
 }
 
 /// 与 [`path_denied`] 同判据，但**vault 之外的路径视为不受 deny 约束**（返回 `false`）——skill 目录
