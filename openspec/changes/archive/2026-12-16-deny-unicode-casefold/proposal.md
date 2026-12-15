@@ -45,3 +45,15 @@
 | machine PASS | 是 | `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0；`validate --all --strict` 36 passed 0 failed |
 | native PASS | 不适用 | 无 UI / 真机行为变化；沙箱一致性测试走真实 `sandbox-exec`，计入 machine PASS |
 | archived | 否：待归档 | — |
+
+## 节点 2 归档记录
+
+机器 + 独立评审放行（五要件）：
+
+1. 方案：节点 1 lead 代裁（收紧）；实现期 hidden 写闸同类缺口并入、P1 修法选「新旧折叠并集」均为 lead 代裁。
+2. 评审：r1 changes-requested（绑 fe7392ab，P1 glob 放宽）→ r1-delta clean（绑 dccd080e），真实 Policy::matches 300 万条随机对拍零放宽；`.local/reviews/deny-unicode-casefold-review-{r1,r1-delta}.md`。P3（仓内对拍未处理「只匹配目录」、fold_legacy 无 ASCII 快路径）lead 代裁接受不改。
+3. tasks 全勾。
+4. 门禁：dccd080e 上 `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）` 退出码 0（SKIP 为 tsc-visual 本地依赖未装）；native PASS 不适用：判定层改动由单测与对拍覆盖，seatbelt 实测见 design。
+5. 规格对账见归档输出。
+
+状态分列：implemented dccd080e；released 否：本批不打包；archived 见归档提交。
