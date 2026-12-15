@@ -85,7 +85,7 @@
 - 影响的 specs：harness（ADDED 一条 requirement）。
 - 影响的代码/系统：`src-tauri/src/policy.rs`、`fs_io.rs`、`harness/tools.rs`（vault 工具闸）；测试 `harness/sandbox_escape_tests.rs`；
   验收场景 943 与 `scripts/acceptance/COVERAGE.md`；`scripts/gen-lumir-skill.mjs` 与生成的 `SKILL.md`。
-- 关联约束：[ADR 0004](../../../docs/adr/0004-development-and-openness-strategy.md)（AI-only 开发）；REVIEW.md「测试污染真实环境」同族——测试不得读写真实 `~/.config/lumir`。
+- 关联约束：[ADR 0004](../../../../docs/adr/0004-development-and-openness-strategy.md)（AI-only 开发）；REVIEW.md「测试污染真实环境」同族——测试不得读写真实 `~/.config/lumir`。
 
 ## 节点 2：归档记录（实现完成后填写）
 
@@ -98,3 +98,15 @@
 | machine PASS | 见完工报告 | `GATE RESULT` 原文行 + 退出码随完工报告 |
 | native PASS | 是 | 场景 943，1/1 PASS（32.4s，dev flavour）；/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-15-protect-lumir-config-read/943-cli-run-config-dir-denied-dec15/status.txt |
 | archived | 否 | 待归档 |
+
+## 节点 2 归档记录
+
+机器 + 独立评审放行（五要件）：
+
+1. 方案：节点 1 lead 代裁（见上），实现期缺口 B 与 P3 口径亦为 lead 代裁并记录；全部为收紧。
+2. 评审：r1 clean-with-nits（绑 417d08ca）→ r1-delta needs-changes 仅文字（绑 b24ff15f）→ 文字已改（dcca97d3 前一提交，纯 spec/proposal 措辞）。评审文件 `.local/reviews/protect-lumir-config-read-review-{r1,r1-delta}.md`。
+3. tasks 全勾。
+4. 门禁：合并 tip `GATE RESULT: 15/15 PASS（SKIP 1，沿用 0）` 退出码 0（SKIP 为 tsc-visual 本地依赖未装）；native PASS：场景 943 1/1，证据 `.local/acceptance/2026-12-15-protect-lumir-config-read/`。
+5. 规格对账见归档输出。
+
+状态分列：implemented dcca97d3；released 否：本批不打包；machine / native PASS 见第 4 条；archived 见归档提交。
