@@ -20,10 +20,10 @@
 //!
 //! ## 匹配语义（design §2.3）
 //!
-//! 模式与目标路径都按 `/` 分段、小写比较（APFS 默认大小写折叠）。`*` 匹配段内任意字符，`**`
+//! 模式与目标路径都按 `/` 分段、折叠后比较（APFS 默认大小写折叠，口径见 [`fold`]）。`*` 匹配段内任意字符，`**`
 //! 作为独立段匹配零段或多段；`**` 夹在段内按 `*` 处理。命中一个目录即覆盖整个子树；以 `/`
 //! 结尾的模式只匹配目录；`X/**` 等价于 `X/`（连同目录自身一起覆盖——更私密的读法）。
-//! 只支持 `*` 与 `**`，`?`、`[]`、`{}` 按字面字符。路径与模式比较前统一做 NFC 归一再小写（NFC / NFD 不同形态的同名路径互相命中）。
+//! 只支持 `*` 与 `**`，`?`、`[]`、`{}` 按字面字符。路径与模式比较前统一经 [`fold`]（NFD + Unicode 完整 case folding；NFC / NFD 形态与 `σ`/`ς`、`ß`/`ss` 这类 APFS 等价名互相命中）。
 //!
 //! 策略文件本身不受 deny 约束（design §4：「读取不受限，agent 可以读它来回答『你能访问哪些
 //! 地方』」），[`Policy::matches`] 对它恒返回 false。
@@ -53,7 +53,7 @@ impl std::fmt::Display for PolicyError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Pattern {
-    /// 非空段（已小写）；`**` 段独立表示。
+    /// 非空段（已折叠，见 [`fold`]）；`**` 段独立表示。
     segments: Vec<String>,
     /// 与 `segments` 同形、保留原文大小写（沙箱规则按真实路径写字面段用）。
     raw_segments: Vec<String>,
@@ -250,7 +250,7 @@ pub struct Policy {
 /// 编译后的一条 deny 模式的只读视图（沙箱规则生成用；模式语法只在本模块定义）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatternView<'a> {
-    /// 小写的非空段；`**` 段独立表示。
+    /// 折叠后的非空段；`**` 段独立表示。
     pub segments: &'a [String],
     /// 与 `segments` 同形、保留原文大小写。
     pub raw_segments: &'a [String],
@@ -276,12 +276,47 @@ pub fn validate_pattern(pattern: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 模式与路径比较前的统一折叠：**先 NFC 再小写**。macOS 文件名可能是 NFD（HFS+ / 压缩包 / 部分应用），
+/// 模式与路径比较前的统一折叠：**NFD 规范分解 + Unicode 完整 case folding，再收成 NFC**（canonical caseless matching，
+/// 不用 NFKC：APFS 不把全角 `Ａ` 与 `A` 视同）。macOS 文件名可能是 NFD（HFS+ / 压缩包 / 部分应用），
 /// 模式多半是 NFC；APFS 与 Seatbelt 都不区分规范化形式，匹配这一侧也必须不区分，否则 `**/café*` 对 NFD 的
 /// `cafe\u{301}-x.md` 判「不命中」（评审 review-b-r1-delta1 N-P2-1）：vault 工具放行读取、沙箱的祖先链保护漏掉它。
+///
+/// 大小写口径与 APFS 逐点对齐（2026-12-16 实测，见 change `deny-unicode-casefold` 的 design）：`σ/ς`、`s/ſ`、
+/// `μ/µ`、`ß/ss`、`ﬁ/fi` 在 APFS 上是同一个文件名，而 `str::to_lowercase` 不折叠它们，deny 因此可被绕过。
+/// 标准库没有 case folding 接口，这里用「逐字符 大写→小写」近似完整折叠（`ß`→`SS`→`ss`、`ς`→`Σ`→`σ`、
+/// `ſ`→`S`→`s`、`µ`→`Μ`→`μ`、`ﬁ`→`FI`→`fi`），迭代到不动点（`ẞ`→`ß`→`ss` 要两轮）。
+/// 唯一例外是 `ı`（U+0131）：它的大写是 `I`，但 APFS 不把它与 `i` 视同，所以原样保留（逐字符处理也避免了
+/// `to_lowercase` 对整串做的词尾 `ς` 上下文判定）。
 fn fold(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    text.nfc().collect::<String>().to_lowercase()
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let mut current: String = text.nfd().collect();
+    // 不动点迭代；已知最长链是 `ẞ` 的两轮，上限 4 轮留余量。
+    for _ in 0..4 {
+        let mut next = String::with_capacity(current.len());
+        for ch in current.chars() {
+            if ch == '\u{131}' {
+                next.push(ch);
+            } else {
+                next.extend(ch.to_uppercase().flat_map(char::to_lowercase));
+            }
+        }
+        let next: String = next.nfd().collect();
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    // 收尾回到 NFC：等价关系与 NFD 输出完全相同（两侧都过同一折叠），但 `*` / 前缀按「用户看到的字」切分。
+    // 否则 `cafe*` 会因 NFD 的 cafe + U+0301 以 cafe 开头而误命中 café（见测试 nfc_and_nfd_spellings_match_each_other）。
+    current.nfc().collect()
+}
+
+/// 两段文本在 deny 口径下是否同名（经 [`fold`]）。供路径段比较点（如 `.lumir` 目录名判定）与 deny 匹配共用同一折叠。
+pub fn names_equivalent(a: &str, b: &str) -> bool {
+    fold(a) == fold(b)
 }
 
 fn compile(pattern: &str) -> Option<Pattern> {
@@ -1033,7 +1068,7 @@ pub fn subtree_has_denied(root: &Path, canon_dir: &Path) -> bool {
 pub fn is_policy_file_or_ancestor(root: &Path, rel: &str) -> bool {
     match effective_rel(root, rel) {
         Some((effective, _)) => {
-            let lowered = effective.to_lowercase();
+            let lowered = fold(&effective);
             lowered == POLICY_REL || lowered == POLICY_DIR_REL
         }
         None => false,
@@ -2298,5 +2333,69 @@ mod tests {
             "无重音的 cafe* 不应命中带重音的 café（NFC 之后是不同的字）"
         );
         assert!(!policy(&["**/cafx*"]).matches(&format!("sub/{nfd}-x.md"), false));
+    }
+    /// change deny-unicode-casefold：APFS 视同的 Unicode 大小写等价对，模式一侧与路径一侧任意写法都互相命中
+    /// （探针 2026-12-16：旧 `to_lowercase()` 折叠对这五类全部判「不命中」）。
+    #[test]
+    fn unicode_case_fold_pairs_match_in_both_directions() {
+        let pairs: [(&str, &str); 7] = [
+            ("\u{3c3}", "\u{3c2}"), // σ / ς
+            ("s", "\u{17f}"),       // s / ſ
+            ("\u{3bc}", "\u{b5}"),  // μ / µ
+            ("\u{df}", "ss"),       // ß / ss
+            ("\u{fb01}", "fi"),     // ﬁ / fi
+            ("\u{1e9e}", "ss"),     // ẞ / ss（要两轮折叠）
+            ("\u{3a3}", "\u{3c2}"), // Σ / ς
+        ];
+        for (a, b) in pairs {
+            for (deny, disk) in [(a, b), (b, a)] {
+                let dir = policy(&[format!("{deny}/").as_str()]);
+                assert!(
+                    dir.matches(&format!("{disk}/x.md"), false),
+                    "deny {deny:?} 应命中 {disk:?}/x.md"
+                );
+                assert!(dir.matches(disk, true), "deny {deny:?} 应命中目录 {disk:?}");
+                let glob = policy(&[format!("**/{deny}*.md").as_str()]);
+                assert!(
+                    glob.matches(&format!("sub/{disk}a.md"), false),
+                    "glob {deny:?}*.md 应命中 {disk:?}a.md"
+                );
+                let word = policy(&[format!("a{deny}b/").as_str()]);
+                assert!(
+                    word.matches(&format!("A{disk}B/x.md"), false),
+                    "词内 {deny:?} 应命中 {disk:?}"
+                );
+            }
+        }
+        // 与 NFD 组合：带重音的字母 + 完整折叠。
+        assert!(policy(&["\u{df}\u{e9}/"]).matches("sse\u{301}/x.md", false));
+    }
+
+    /// 区分度（正对照 + 反例）：ASCII 与中文行为不变；APFS 不视同的字符不得被并（不用 NFKC、`ı` 不并 `i`）。
+    #[test]
+    fn unicode_case_fold_keeps_ascii_cjk_and_does_not_overmerge() {
+        // 正对照：ASCII / 中文既有行为。
+        assert!(policy(&["secret/"]).matches("SECRET/X.MD", false));
+        assert!(policy(&["Secret/"]).matches("secret/x.md", false));
+        assert!(
+            policy(&["\u{79c1}\u{5bc6}/"]).matches("\u{79c1}\u{5bc6}/\u{7b14}\u{8bb0}.md", false)
+        );
+        assert!(
+            !policy(&["\u{79c1}\u{5bc6}/"]).matches("\u{516c}\u{5f00}/\u{7b14}\u{8bb0}.md", false)
+        );
+        assert!(!policy(&["secret/"]).matches("secrets/x.md", false));
+        // 反例：全角 Ａ 与 A、ı（U+0131）与 i、s 与 z 在 APFS 上都不同名。
+        assert!(!policy(&["\u{ff21}/"]).matches("a/x.md", false));
+        assert!(!policy(&["a/"]).matches("\u{ff21}/x.md", false));
+        assert!(!policy(&["\u{131}/"]).matches("i/x.md", false));
+        assert!(!policy(&["i/"]).matches("\u{131}/x.md", false));
+        assert!(!policy(&["s/"]).matches("z/x.md", false));
+    }
+
+    #[test]
+    fn names_equivalent_uses_the_deny_fold() {
+        assert!(names_equivalent(".LuMiR", POLICY_DIR_REL));
+        assert!(names_equivalent("Stra\u{df}e", "STRASSE"));
+        assert!(!names_equivalent(".lumi", POLICY_DIR_REL));
     }
 }

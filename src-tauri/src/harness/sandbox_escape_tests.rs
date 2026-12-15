@@ -873,6 +873,28 @@ fn glob_translation_agrees_with_policy_matches() {
         ("私密/*.md", "公开/笔记.md", false),
         ("x.*/", "x.a/f.md", false),
         ("x.*/", "xya/f.md", false),
+        // change deny-unicode-casefold：APFS 视同的 Unicode 大小写等价对（探针 2026-12-16），字面与通配两种形态、
+        // 模式与磁盘真名互换两个方向；沙箱必须与 Policy::matches 同判（都拒）。
+        ("\u{3c3}/", "\u{3c2}/x.md", false),
+        ("\u{3c2}/", "\u{3c3}\u{3c3}/x.md", false),
+        ("s/", "\u{17f}/x.md", false),
+        ("\u{3bc}/", "\u{b5}/x.md", false),
+        ("\u{df}/", "ss/x.md", false),
+        ("\u{fb01}/", "fi/x.md", false),
+        ("\u{3c3}*.md", "\u{3c2}a.md", false),
+        ("**/\u{3c2}*.md", "x/\u{3c3}b.md", false),
+        ("s*.md", "\u{17f}a.md", false),
+        ("\u{3bc}*.md", "\u{b5}a.md", false),
+        ("\u{df}*.md", "ssa.md", false),
+        ("ss*.md", "\u{df}b.md", false),
+        ("\u{fb01}*.md", "fia.md", false),
+        ("fi*.md", "\u{fb01}b.md", false),
+        // NFC / NFD 与折叠叠加。
+        ("caf\u{e9}*.md", "cafe\u{301}a.md", false),
+        ("CAFE\u{301}*.md", "caf\u{e9}b.md", false),
+        // 反例：APFS 不视同的字符不被并（沙箱与策略都放行）。
+        ("\u{131}*.md", "ia.md", false),
+        ("i*.md", "\u{131}a.md", false),
     ];
     let fx = Fx::new("conformance");
     for (pattern, rel, _) in rows {

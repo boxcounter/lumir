@@ -2468,9 +2468,10 @@ pub fn cli_escalation(
                 ))
             })?;
         if canonical.components().any(|c| {
-            c.as_os_str()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(crate::policy::POLICY_DIR_REL)
+            crate::policy::names_equivalent(
+                &c.as_os_str().to_string_lossy(),
+                crate::policy::POLICY_DIR_REL,
+            )
         }) {
             return Err(invalid(format!(
                 "escalate.write_paths 不能涉及 .lumir/（{text}）：策略目录对命令永远只读"
@@ -2837,8 +2838,9 @@ pub(crate) fn sandbox_write_denied_hint(
                 continue;
             };
             let component_is = |name: &str| {
-                path.components()
-                    .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(name))
+                path.components().any(|c| {
+                    crate::policy::names_equivalent(&c.as_os_str().to_string_lossy(), name)
+                })
             };
             // `.lumir/` 提权也放不开（永远只读），不指向 escalate；`.git/` 在可写根里仍只读，提示可以申请。
             if component_is(crate::policy::POLICY_DIR_REL) {
@@ -5668,6 +5670,120 @@ mod tests {
         for hidden in ["link.md", "linkdir", "finance", "finance/q3.md"] {
             assert!(!names.contains(&hidden), "{hidden} 不得出现：{names:?}");
         }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// change deny-unicode-casefold：APFS 视同的 Unicode 大小写等价对（探针 2026-12-16 五类）在 vault_read /
+    /// vault_list / vault_search / skill_load 上均被拒。断言用「磁盘真名」，不依赖卷是否大小写不敏感；
+    /// 模式写法与真名互换两个方向都测（旧 to_lowercase 折叠对全部组合判「不命中」）。
+    #[test]
+    fn deny_covers_unicode_case_fold_equivalents() {
+        let pairs: [(&str, &str, &str); 5] = [
+            ("\u{3c3}", "\u{3c2}", "sigma"),
+            ("s", "\u{17f}", "long-s"),
+            ("\u{3bc}", "\u{b5}", "micro"),
+            ("\u{df}", "ss", "sharp-s"),
+            ("\u{fb01}", "fi", "fi-ligature"),
+        ];
+        for (a, b, tag) in pairs {
+            for (deny_form, disk_form) in [(a, b), (b, a)] {
+                let (root, policy) = fixture_vault(&format!("casefold-{tag}-{}", deny_form == a));
+                let body = format!("UNICODE-{tag}-BODY");
+                std::fs::create_dir_all(root.join(disk_form)).unwrap();
+                std::fs::write(root.join(disk_form).join("x.md"), format!("{body}\n")).unwrap();
+                std::fs::write(root.join("open.md"), "public\n").unwrap();
+                let skill = vault_skill(&root, "su");
+                std::fs::create_dir_all(skill.dir.join(disk_form)).unwrap();
+                std::fs::write(
+                    skill.dir.join(disk_form).join("notes.md"),
+                    format!("{body}-SKILL\n"),
+                )
+                .unwrap();
+                write_policy(
+                    &root,
+                    &[
+                        format!("{deny_form}/").as_str(),
+                        format!(".agents/skills/su/{deny_form}/").as_str(),
+                    ],
+                );
+                let skills = vec![skill];
+                let ctx = ctx(&root, &policy, &skills);
+                let label = format!("deny {deny_form:?} / 磁盘真名 {disk_form:?}");
+
+                let read = vault_read(
+                    &serde_json::json!({"path": format!("{disk_form}/x.md")}),
+                    &ctx,
+                );
+                assert_eq!(
+                    code_of(&read),
+                    "fs_not_found",
+                    "vault_read {label}: {read:?}"
+                );
+                assert!(!read.value.to_string().contains(&body), "{label}");
+
+                let search = vault_search(&serde_json::json!({"query": body}), &ctx);
+                assert_eq!(
+                    search.value["matches"].as_array().unwrap().len(),
+                    0,
+                    "vault_search {label}: {search:?}"
+                );
+
+                let list = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+                let names: Vec<&str> = list.value["entries"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|e| e["path"].as_str().unwrap())
+                    .collect();
+                assert!(names.contains(&"open.md"), "{label}: {names:?}");
+                assert!(
+                    !names.iter().any(|n| n.split('/').next() == Some(disk_form)),
+                    "vault_list 不得出现 {label}：{names:?}"
+                );
+
+                let load = skill_load(
+                    &serde_json::json!({"name": "su", "file": format!("{disk_form}/notes.md")}),
+                    &ctx,
+                );
+                assert_eq!(
+                    code_of(&load),
+                    "skill_file_missing",
+                    "skill_load {label}: {load:?}"
+                );
+                assert!(!load.value.to_string().contains(&body), "{label}");
+                std::fs::remove_dir_all(&root).ok();
+            }
+        }
+    }
+
+    /// 正对照：ASCII 与中文路径的 deny 行为不变（命中者拒，未命中者读得到）。
+    #[test]
+    fn deny_unicode_fold_keeps_ascii_and_cjk_behaviour() {
+        let (root, policy) = fixture_vault("casefold-controls");
+        for dir in ["secret", "\u{79c1}\u{5bc6}", "public", "\u{516c}\u{5f00}"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("x.md"), format!("BODY-{dir}\n")).unwrap();
+        }
+        write_policy(&root, &["secret/", "\u{79c1}\u{5bc6}/"]);
+        let ctx = ctx(&root, &policy, &[]);
+        for denied in ["secret/x.md", "\u{79c1}\u{5bc6}/x.md"] {
+            let out = vault_read(&serde_json::json!({"path": denied}), &ctx);
+            assert_eq!(code_of(&out), "fs_not_found", "{denied}: {out:?}");
+        }
+        for open in ["public/x.md", "\u{516c}\u{5f00}/x.md"] {
+            let out = vault_read(&serde_json::json!({"path": open}), &ctx);
+            assert!(out.succeeded(), "{open}: {out:?}");
+        }
+        let list = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+        let text = list.value.to_string();
+        assert!(
+            text.contains("public/x.md") && text.contains("\u{516c}\u{5f00}/x.md"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("secret") && !text.contains("\u{79c1}\u{5bc6}"),
+            "{text}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
