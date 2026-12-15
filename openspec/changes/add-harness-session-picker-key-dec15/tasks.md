@@ -10,5 +10,5 @@
 
 - [x] 2.1 单测：绑定表无冲突、命令可经命令面板检索
 - [x] 2.2 视觉场景：空态三条 tips（结构断言）；⌘⇧H 展开 / 再按收起 / composer 持焦不插字 / pane 未开先开
-- [ ] 2.3 新增真机验收场景：WKWebView 下 ⌘⇧H 可达并能键盘恢复会话（场景 1302 已写、--check 通过；真跑被在场的安装版 Lumir 挡住，待 Alex 决定是否 --pause-installed）
-- [ ] 2.4 `scripts/gate.sh quick` 与 `visual` 全绿；空态 tips 若改变整页基线，截图送 Alex 过目后再更新
+- [x] 2.3 新增真机验收场景 1302：2026-12-15 20:17 真机 1/1 PASS（--pause-installed 暂停安装版后执行，证据 .local/acceptance/2026-12-15/1302-harness-session-picker-key）
+- [x] 2.4 `scripts/gate.sh quick` 与 `visual` 全绿；空态 tips 若改变整页基线，截图送 Alex 过目后再更新（quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`；visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`；9 张基线 Alex 2026-12-15 过目「基线更新」）
