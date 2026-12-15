@@ -3114,6 +3114,30 @@ mod tests {
         }
     }
 
+    /// vault 开在 HOME 上、XDG_CONFIG_HOME 指向别处时，默认的 `$HOME/.config/lumir`（在 vault 内）同样读不到。
+    #[test]
+    fn vault_read_denies_the_default_home_config_dir_inside_the_vault() {
+        let (root, _policy) = fixture_vault("cfg-home-default");
+        let cfg = root.join(".config/lumir");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("config.json"), "{\"api_key\":\"HOMEKEY\"}\n").unwrap();
+        std::fs::create_dir_all(root.join(".config/other")).unwrap();
+        std::fs::write(root.join(".config/other/c.toml"), "x\n").unwrap();
+        let defaults = crate::config::VaultConfig::default();
+        let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
+        let ctx = ctx(&root, &policy, &[]);
+        super::super::sandbox_spec::set_test_home_config_dir(Some(cfg.clone()));
+        let read = vault_read(
+            &serde_json::json!({"path": ".config/lumir/config.json"}),
+            &ctx,
+        );
+        let other = vault_read(&serde_json::json!({"path": ".config/other/c.toml"}), &ctx);
+        super::super::sandbox_spec::set_test_home_config_dir(None);
+        assert_eq!(read.value["code"], "fs_not_found", "{read:?}");
+        assert!(other.succeeded(), "不 deny 整个 .config：{other:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// `vault_list` 默认只列一层、按码点排序（change add-harness-vault-workspace-list design §5）。
     ///
     /// 用户规则命中的文件是**惰性可见**（与文件树同口径，出现在结果里），hidden 档命中的条目不出现

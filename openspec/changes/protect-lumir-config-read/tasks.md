@@ -6,12 +6,13 @@
 
 ## 2. 实现（只收紧）
 - [x] 2.1 `policy::in_lumir_config_dir`：与沙箱同源取配置目录，当前 vault 在其内时不拦
+- [x] 2.3 `sandbox_config_dirs()`：`config_dir()` 解析结果 + `$HOME/.config/lumir`，去重，HOME 不可解析跳过；沙箱与 vault 闸共用
 - [x] 2.2 `fs_io::resolve_in_vault_for_agent` 与 `vault_search` / `vault_list` 的 `DenyFilter` 接入，命中回 `fs_not_found`
 
 ## 3. 测试
 - [x] 3.1 `sandbox_escape_tests`：cat / ls / 符号链接 / `..` / 大小写 / 只读白名单命令 / cp / 嵌套 shell，strict 与 permissive 两级
 - [x] 3.2 XDG 分支、off 档无保护、白名单命令分类为只读（只有沙箱在守）
-- [x] 3.3 `known_gap_default_home_config_dir_…`：复现默认目录缺口（断言当前行为，待建议落地后翻转）
+- [x] 3.3 默认目录缺口：先以 `known_gap_…` 复现，lead 代裁后翻转为 `default_home_config_dir_is_denied_even_when_xdg_points_elsewhere`；集合去重与 HOME 不可解析用例 `config_dir_set_dedups_and_skips_an_unresolvable_home`；vault 工具侧 `vault_read_denies_the_default_home_config_dir_inside_the_vault`
 - [x] 3.4 `tools.rs`：vault_read / search / list 在配置目录落进 vault（可见与隐藏两种落点）时都不泄露
 - [x] 3.5 反向必红：关掉 `in_lumir_config_dir` 的命中、关掉 `sandbox_spec` 的配置目录装配，对应用例判红；恢复后判绿
 

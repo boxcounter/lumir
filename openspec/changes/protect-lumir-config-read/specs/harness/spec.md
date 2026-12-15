@@ -7,7 +7,7 @@
 
 ### Requirement: Lumir 配置目录对命令与 vault 工具不可读
 
-Lumir 配置目录（`config::config_dir()` 的解析结果：设置了 `XDG_CONFIG_HOME` 时为 `$XDG_CONFIG_HOME/lumir`，否则为 `$HOME/.config/lumir`；其中 `config.json` 含全部 provider 的 `api_key`）SHALL 对 harness 的工具不可读。沙箱级别为 `strict` 或 `permissive` 时，`cli_run` SHALL 拒绝读取该目录及其全部子项，覆盖 `cat` / `ls` / 符号链接 / `..` 绕行 / 大小写变体 / 嵌套 shell 与只读白名单内的全部命令（白名单命令不经批准执行，所以拒绝 MUST 来自沙箱规则，MUST NOT 依赖批准流程）；该目录 SHALL 与其祖先目录一起受不可改名 / 删除 / 克隆保护（复用「cli_run 沙箱」的 `deny_read` 机制）。配置目录的取值 SHALL 与 `config::config_dir()` 为同一真源，MUST NOT 另算一份。
+Lumir 配置目录（`config::config_dir()` 的解析结果：设置了 `XDG_CONFIG_HOME` 时为 `$XDG_CONFIG_HOME/lumir`，否则为 `$HOME/.config/lumir`；其中 `config.json` 含全部 provider 的 `api_key`）SHALL 对 harness 的工具不可读；默认位置 `$HOME/.config/lumir` 在 `XDG_CONFIG_HOME` 指向别处时仍是用户真实的配置目录，SHALL 同样受保护（两者规范化后相同只算一个；`HOME` 不可解析时跳过默认位置；MUST NOT 因此 deny 整个 `$HOME/.config`）。沙箱级别为 `strict` 或 `permissive` 时，`cli_run` SHALL 拒绝读取该目录及其全部子项，覆盖 `cat` / `ls` / 符号链接 / `..` 绕行 / 大小写变体 / 嵌套 shell 与只读白名单内的全部命令（白名单命令不经批准执行，所以拒绝 MUST 来自沙箱规则，MUST NOT 依赖批准流程）；该目录 SHALL 与其祖先目录一起受不可改名 / 删除 / 克隆保护（复用「cli_run 沙箱」的 `deny_read` 机制）。配置目录的取值 SHALL 与 `config::config_dir()` 为同一真源，MUST NOT 另算一份。
 
 `vault_read` / `vault_search` / `vault_list` 以及写类 vault 工具的既有目标闸 SHALL 同样不读到它：配置目录落在 vault 内时（vault 开在 `$HOME` 上，或 `XDG_CONFIG_HOME` 指进 vault，含隐藏目录与经符号链接的访问），命中 SHALL 返回与目标不存在相同的 `fs_not_found`，列表与搜索结果 SHALL NOT 出现其条目或内容。当前 vault 恰在配置目录内时 SHALL NOT 拦截（否则整个 vault 不可读）。
 
@@ -27,6 +27,11 @@ Lumir 配置目录（`config::config_dir()` 的解析结果：设置了 `XDG_CON
 
 - **WHEN** `XDG_CONFIG_HOME` 指向某目录，模型调用 `cli_run("cat", ["$XDG_CONFIG_HOME/lumir/config.json"])`
 - **THEN** 命令因权限错误失败
+
+#### Scenario: XDG 指向别处时默认配置目录同样被保护
+
+- **WHEN** `XDG_CONFIG_HOME` 指向某隔离目录，模型调用 `cli_run("cat", ["$HOME/.config/lumir/config.json"])`，或在 vault 开在 `$HOME` 上时调用 `vault_read` 读 `.config/lumir/config.json`
+- **THEN** 命令因权限错误失败、`vault_read` 返回 `fs_not_found`；`$HOME/.config` 下其他工具的配置照常可读
 
 #### Scenario: vault 工具读不到落在 vault 内的配置目录
 

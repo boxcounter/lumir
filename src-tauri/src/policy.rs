@@ -821,21 +821,24 @@ pub fn path_denied(root: &Path, canon: &Path) -> bool {
 }
 
 /// Lumir 配置目录（change protect-lumir-config-read）：已 canonicalize 的 `canon` 是否落在它里面。
-/// 配置目录与 `cli_run` 沙箱同一真源（`harness::sandbox_spec::sandbox_config_dir` → `config::config_dir`，
-/// 含 `XDG_CONFIG_HOME` 分支），里面有全部 provider 的 api_key；读取配置的唯一通道是 `settings_read`
+/// 配置目录与 `cli_run` 沙箱同一真源（`harness::sandbox_spec::sandbox_config_dirs`：`config::config_dir` 的解析结果，
+/// 含 `XDG_CONFIG_HOME` 分支，加上默认的 `$HOME/.config/lumir`），里面有全部 provider 的 api_key；读取配置的唯一通道是 `settings_read`
 ///（密钥只回末 4 位），vault 类工具 MUST NOT 绕过它。当前 vault 恰在配置目录里（只有合成环境才会）时不拦——
 /// 否则整个 vault 都不可读，与沙箱「挖掉当前 vault」同口径。取不到配置目录 ⇒ 没有可保护的东西 ⇒ `false`。
 pub fn in_lumir_config_dir(root: &Path, canon: &Path) -> bool {
-    let Some(config) = crate::harness::sandbox_spec::sandbox_config_dir() else {
-        return false;
-    };
-    let Ok(config) = crate::harness::sandbox::canonicalize_lenient(&config) else {
-        return true; // 解析不了：fail-closed
-    };
-    if root.canonicalize().is_ok_and(|r| r.starts_with(&config)) {
-        return false;
+    let canon_root = root.canonicalize().ok();
+    for config in crate::harness::sandbox_spec::sandbox_config_dirs() {
+        let Ok(config) = crate::harness::sandbox::canonicalize_lenient(&config) else {
+            return true; // 解析不了：fail-closed
+        };
+        if canon_root.as_ref().is_some_and(|r| r.starts_with(&config)) {
+            continue;
+        }
+        if canon.starts_with(&config) {
+            return true;
+        }
     }
-    canon.starts_with(&config)
+    false
 }
 
 /// 与 [`path_denied`] 同判据，但**vault 之外的路径视为不受 deny 约束**（返回 `false`）——skill 目录

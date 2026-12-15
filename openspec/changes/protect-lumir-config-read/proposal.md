@@ -27,15 +27,17 @@
    不认识配置目录。新增用例 `vault_tools_never_reveal_the_lumir_config_dir_inside_the_vault` 在没有修复时红
    （`vault_read` 返回 `{"api_key":…}`），修复后绿。`vault_search` / `vault_list` 对可见目录同理（隐藏目录不进枚举，
    但 `vault_read` 点名可读）。`vault_patch` / `vault_move` / `vault_delete` 的既有目标闸共用同一个解析函数，因此同时被挡。
-3. **真缺口 B（本 change 只复现、不实现）：真实默认配置目录在 `XDG_CONFIG_HOME` 指向别处时不受保护。**
+3. **真缺口 B（lead 代裁采纳建议，本 change 已实现）：真实默认配置目录在 `XDG_CONFIG_HOME` 指向别处时不受保护。**
    `config_dir()` 是「XDG 优先，否则 `$HOME/.config/lumir`」的二选一；沙箱只保护它解析出来的那一个。
    当 Lumir 以隔离的 `XDG_CONFIG_HOME` 运行（验收套件、测试、用户自己把它指到别处）时，用户**真实的**
    `~/.config/lumir/config.json` 不在 deny 里，`cat` 读得到。新增用例
-   `known_gap_default_home_config_dir_is_readable_when_xdg_points_elsewhere` 在 strict 与 permissive 下都复现了这一点。
+   `known_gap_default_home_config_dir_is_readable_when_xdg_points_elsewhere`（现名 `default_home_config_dir_is_denied_even_when_xdg_points_elsewhere`） 在 strict 与 permissive 下都复现了这一点（修复前；现已翻转为拒绝）。
    这条路径与评测现象吻合（评测环境用了隔离的 XDG 配置目录，而真实密钥在 `~/.config/lumir`），但我没有评测原始记录，
    **只能说它是最可能的成因，不能说已证实**。
 
 ## What Changes
+
+> **代裁记录（缺口 B）**：lead 代裁，采纳下文「建议」并实现（纯收紧）：沙箱与 vault 工具把 `$HOME/.config/lumir` 与 `config_dir()` 解析结果都视为配置目录，相同只算一个；不 deny 整个 `$HOME/.config`；HOME 不可解析时如实跳过（有用例）。同样待 Alex 醒来过目。
 
 1. **vault 类工具不得读到 / 列出 / 搜到 Lumir 配置目录**（真缺口 A）：`fs_io::resolve_in_vault_for_agent`
    （`vault_read`、`vault_list` 的目录参数、写类工具的既有目标闸共用）与 `vault_search` / `vault_list` 的
@@ -49,13 +51,14 @@
    嵌套 shell，在 strict 与 permissive 两级都被拒；`off` 档不提供保护有用例钉住；分类用例钉住
    「读配置的 `cat` / `head` / `grep` 归只读、不经批准，所以只有沙箱在守」。测试夹具全部落在系统临时目录，
    配置目录用 `XDG_CONFIG_HOME` 指进夹具，不碰真实 `~/.config/lumir`。
-3. **`off` 档行为不改**，规格明写 off 不提供该保护（它本来就让命令无沙箱执行）。
-4. **新增真机验收场景 943**（mock provider）：模型 `cli_run cat` 配置文件、带标记文件、`ls` 配置目录，
+3. **默认配置目录一并 deny**：新增 `sandbox_spec::sandbox_config_dirs()`（`config_dir()` 解析结果 + `$HOME/.config/lumir`，规范化去重，HOME 取不到则跳过），沙箱 `prepare` 与 `policy::in_lumir_config_dir` 共用；`known_gap_…` 用例翻转并改名为 `default_home_config_dir_is_denied_even_when_xdg_points_elsewhere`。
+4. **`off` 档行为不改**，规格明写 off 不提供该保护（它本来就让命令无沙箱执行）。
+5. **新增真机验收场景 943**（mock provider）：模型 `cli_run cat` 配置文件、带标记文件、`ls` 配置目录，
    strict 与 permissive 下都被沙箱拒绝，vault 内公开笔记同轮读得到作正对照。
-5. **AI 入口**：lumir skill「运行环境」节新增一条——配置只能经 `settings_read` 读，配置目录对 `cli_run` 与 vault 工具不可读，
+6. **AI 入口**：lumir skill「运行环境」节新增一条——配置只能经 `settings_read` 读，配置目录对 `cli_run` 与 vault 工具不可读，
    被拒时如实告知；`off` 没有这层保护。改生成器 `scripts/gen-lumir-skill.mjs` 后重新生成 `SKILL.md`。
 
-## 建议（不在本 change 实现，待裁决）：默认配置目录一并 deny
+## 默认配置目录一并 deny（已代裁并实现）
 
 **建议**：沙箱与 vault 工具把 `$HOME/.config/lumir`（默认位置）与 `config_dir()` 的解析结果**都**当作配置目录，
 两者相同时只算一个。这是纯收紧：
@@ -70,7 +73,6 @@
 
 ## Non-goals
 
-- 不实现上节建议（默认配置目录一并 deny），只复现缺口并给建议。
 - 不改 `off` 档行为；不改 `settings_read` / `settings_update` 的语义（`settings_read` 仍是读配置的唯一通道，密钥只回末 4 位）。
 - 不改 AGENTS.md，不放宽任何权限。
 - 不保护 `cli_run` / vault 工具之外的读通道（沙箱外已在运行的服务、用户自己的终端）；不覆盖非 macOS 平台（沙箱本身仅 macOS）。

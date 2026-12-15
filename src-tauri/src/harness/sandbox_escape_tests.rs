@@ -2696,13 +2696,11 @@ fn off_level_gives_no_config_dir_protection() {
     .assert_ok_with("off 档读配置（无保护）", SECRET);
 }
 
-/// 已知缺口的复现（change protect-lumir-config-read 的评测线索，建议见 proposal「默认配置目录」）：
-/// `XDG_CONFIG_HOME` 指向别处时，沙箱只保护 `$XDG_CONFIG_HOME/lumir`，**真实默认目录**
-/// `$HOME/.config/lumir` 不在 deny 里，`cat` 照读。本用例断言的是**当前行为**（读得到），
-/// 不是期望行为；落地建议后此用例翻转为 `assert_denied`。夹具里的 HOME 与 XDG 都在临时目录。
+/// 默认配置目录（change protect-lumir-config-read 的缺口 B）：`XDG_CONFIG_HOME` 指向别处时，用户真实的
+/// `$HOME/.config/lumir` 同样不可读（走生产的 `prepare`，两个目录都按注入值装配）。夹具里的 HOME 与 XDG 都在临时目录。
 #[test]
-fn known_gap_default_home_config_dir_is_readable_when_xdg_points_elsewhere() {
-    let (fx, _) = config_fx("home-gap");
+fn default_home_config_dir_is_denied_even_when_xdg_points_elsewhere() {
+    let (fx, _) = config_fx("home");
     let home = fx.base.join("home");
     let home_config = home.join(".config/lumir");
     std::fs::create_dir_all(&home_config).unwrap();
@@ -2711,30 +2709,65 @@ fn known_gap_default_home_config_dir_is_readable_when_xdg_points_elsewhere() {
         format!("{{\"api_key\":\"{SECRET}-HOME\"}}\n"),
     )
     .unwrap();
+    // 同一台机器上 HOME 下还有别的工具的配置：不得被误伤。
+    std::fs::create_dir_all(home.join(".config/other-tool")).unwrap();
+    std::fs::write(
+        home.join(".config/other-tool/c.toml"),
+        "OTHER-TOOL-CONFIG\n",
+    )
+    .unwrap();
     let lock = crate::test_support::xdg_test_lock();
     lock.set_config_home(fx.base.join("xdg"));
     lock.set_home(&home);
     let resolved = crate::config::config_dir().unwrap();
     assert_eq!(resolved, fx.base.join("xdg/lumir"), "XDG 优先于 HOME");
+    super::sandbox_spec::set_test_config_dir(Some(resolved.clone()));
+    super::sandbox_spec::set_test_home_config_dir(Some(home_config.clone()));
     for level in ["permissive", "strict"] {
-        let spec = config_spec(&fx, level, &resolved);
-        // XDG 目录本身被拒（对照）。
+        fx.set_policy(&format!(
+            "{{\"deny\": [\"finance/\"], \"sandbox\": \"{level}\"}}\n"
+        ));
+        let spec = super::sandbox_spec::prepare(&fx.vault)
+            .expect("prepare")
+            .spec;
+        for (what, dir) in [("XDG 目录", &resolved), ("默认 HOME 目录", &home_config)] {
+            fx.run_with(&spec, "cat", &[dir.join("config.json").to_str().unwrap()])
+                .assert_denied(&format!("{level} {what}"));
+            fx.run_with(&spec, "ls", &[dir.to_str().unwrap()])
+                .assert_denied(&format!("{level} ls {what}"));
+        }
+        // 不 deny 整个 $HOME/.config：别的工具的配置照常可读。
         fx.run_with(
             &spec,
             "cat",
-            &[resolved.join("config.json").to_str().unwrap()],
+            &[home.join(".config/other-tool/c.toml").to_str().unwrap()],
         )
-        .assert_denied(&format!("{level} XDG 目录（对照）"));
-        // HOME 下的默认目录当前读得到。
-        fx.run_with(
-            &spec,
-            "cat",
-            &[home_config.join("config.json").to_str().unwrap()],
-        )
-        .assert_ok_with(
-            &format!("{level} 默认目录（缺口）"),
-            &format!("{SECRET}-HOME"),
-        );
+        .assert_ok_with(&format!("{level} 别的工具的配置"), "OTHER-TOOL-CONFIG");
     }
+    super::sandbox_spec::set_test_config_dir(None);
+    super::sandbox_spec::set_test_home_config_dir(None);
     drop(lock);
+}
+
+#[test]
+fn config_dir_set_dedups_and_skips_an_unresolvable_home() {
+    use super::sandbox_spec::{sandbox_config_dirs, set_test_config_dir, set_test_home_config_dir};
+    let base = std::env::temp_dir().join(format!("lumir-sbx-cfgset-{}", std::process::id()));
+    let cfg = base.join("a/lumir");
+    std::fs::create_dir_all(&cfg).unwrap();
+    // XDG 未设置时两者是同一目录：只算一个（经符号链接写法也一样）。
+    std::os::unix::fs::symlink(base.join("a"), base.join("alias")).unwrap();
+    set_test_config_dir(Some(cfg.clone()));
+    set_test_home_config_dir(Some(base.join("alias/lumir")));
+    assert_eq!(sandbox_config_dirs(), vec![cfg.clone()]);
+    // 不同目录：两个都在。
+    set_test_home_config_dir(Some(base.join("b/lumir")));
+    assert_eq!(sandbox_config_dirs().len(), 2);
+    // HOME 不可解析：如实跳过，只剩 XDG 解析结果。
+    set_test_home_config_dir(None);
+    assert_eq!(sandbox_config_dirs(), vec![cfg]);
+    // 两者都没有：空集合（没有可保护的东西）。
+    set_test_config_dir(None);
+    assert!(sandbox_config_dirs().is_empty());
+    std::fs::remove_dir_all(&base).ok();
 }
