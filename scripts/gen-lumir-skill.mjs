@@ -32,7 +32,9 @@ export const SKILL_MAX_LINES = 500;
 export const SKILL_MAX_BYTES = 12 * 1024;
 const CONFIG_REF_REL = "docs/specs/config-reference.md";
 const SPECS_REL = "openspec/specs";
-const CELL_MAX = 160;
+const CELL_MAX = 110;
+/** features 每个能力的正文上限（字符）：按句号截断，至少保留首句。 */
+export const FEATURE_MAX = 300;
 
 const DESCRIPTION =
   "Lumir 自身的功能、配置键（含哪些能由 AI 修改）、快捷键与行为边界。凡涉及 Lumir 自身的功能、配置、快捷键、行为边界的问题或请求，先 skill_load lumir 再回答或动手。";
@@ -201,11 +203,22 @@ export function indexProblems(root) {
 
 // ── references ───────────────────────────────────────────────────────────────
 
+/** 按「。」「；」断句累加到不超过 max 字符；首个分句再长也保留；在「；」处截断时补句号。 */
+export function truncateSentences(text, max) {
+  const sentences = text.split(/(?<=[。；])/);
+  let out = "";
+  for (const sentence of sentences) {
+    if (out !== "" && out.length + sentence.length > max) break;
+    out += sentence;
+  }
+  return out.replace(/[；，、\s]+$/, "").replace(/(?<!。)$/, "。");
+}
+
 function featuresMd(root, caps) {
   const out = ["# Lumir 功能与边界", "", "每段 = 一个能力：用户能感知到的行为与边界。键位查 keys.md，配置键查 config.md。", ""];
   for (const cap of caps) {
     const text = purposeForFeatures(readText(root, path.join(SPECS_REL, cap, "spec.md")));
-    out.push("### " + cap, "", text, "");
+    out.push("### " + cap, "", truncateSentences(text, FEATURE_MAX), "");
   }
   return out.join("\n");
 }
