@@ -5,9 +5,8 @@ tier: full
 title: Lumir 自身知识 · 「把字号调到 18」走 settings_update：批准卡显示 15 → 18 与需重启提示，采纳后文件只改该键（change add-harness-self-knowledge task 6.1，mock provider）
 open: harness-note.md
 marker: "HNL-ALPHA"
+# 不预置 editor.font_size：默认配置的用户键缺席，卡上旧值取生效默认值 15 并标「默认」（r1 P3-1）。
 config:
-  editor:
-    font_size: 15
   harness:
     provider: mock
     fixture: "$fixtures/harness-mock-self-knowledge-settings.json"
@@ -50,8 +49,8 @@ steps:
     expect:
       - label: 卡问句（D1311）
         ax: { has: "修改 Lumir 配置" }
-      - label: 逐条「键：旧值 → 新值」（D1307）：editor.font_size：15 → 18
-        ax: { has: "editor.font_size：15 → 18" }
+      - label: 逐条「键：旧值 → 新值」（D1307 + D1314）：editor.font_size：15（默认） → 18
+        ax: { has: "editor.font_size：15（默认） → 18" }
       - label: 需重启提示（D1310）
         ax: { has: "需重启 Lumir 后生效" }
       - label: 判定依据：任何审批档位都需确认（D1306）
@@ -90,11 +89,11 @@ steps:
 
 ## 本场景在验什么
 
-`settings_update`（`editor.font_size = 18`）→ 批准卡显示「editor.font_size：15 → 18」+ 需重启提示 + 判定依据 →
+`settings_update`（`editor.font_size = 18`）→ 批准卡显示「editor.font_size：15（默认） → 18」+ 需重启提示 + 判定依据 →
 采纳 → `config.json` 里字号为 18，工具回执 `restart_required: true`。
 
 ## 区分度
 
-- 预置 `editor.font_size: 15`，卡上的「旧值」因此是 15 而不是「未设置」；
+- 不预置 `editor.font_size`（默认配置形态）：文件里没有该键，卡上旧值是生效默认值 15 并标「默认」，不是「未设置」；
 - 批准窗内文件不含 18、采纳后含 18，且 `changedSince` 基线证明发生了一次写；
 - 生效时机是回执字段（不靠模型转述）。

@@ -1301,6 +1301,7 @@ fn settings_update_preview(args: &serde_json::Value) -> Result<ApprovalPreview, 
                 "op": "set_setting",
                 "key": row.key,
                 "from": row.from,
+                "from_effective": row.from_effective,
                 "to": row.to,
                 "reset": row.reset,
                 "applies": row.applies.as_str(),
@@ -6411,6 +6412,7 @@ mod tests {
         assert_eq!(change["op"], "set_setting");
         assert_eq!(change["key"], "editor.font_size");
         assert_eq!(change["from"], 15);
+        assert_eq!(change["from_effective"].as_f64(), Some(15.0));
         assert_eq!(change["to"], 18);
         assert_eq!(change["applies"], "restart");
         // 预览不落盘。
@@ -6433,6 +6435,23 @@ mod tests {
             after,
             serde_json::json!({"version":1,"last_vault":"/tmp/synthetic","editor":{"font_size":15},"keys":{"Cmd-s":null}})
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 键缺席时旧值取生效默认值：默认配置的用户看到「15 → 18」，文件值仍是缺席（null）。
+    #[test]
+    fn settings_update_preview_reports_the_effective_default_when_the_key_is_absent() {
+        let (root, policy) = fixture_vault("su-default");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        settings_fixture(&root, r#"{"version":1}"#);
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        let args = settings_args(serde_json::json!([{"key": "editor.font_size", "value": 18}]));
+        let preview = approval_preview("settings_update", &args, &ctx).expect("预览");
+        let change = &preview.policy_change.as_ref().unwrap()["changes"][0];
+        assert!(change["from"].is_null());
+        assert_eq!(change["from_effective"].as_f64(), Some(15.0));
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -6558,11 +6577,24 @@ mod tests {
         let after: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(after["editor"].get("font_size").is_none());
+        // 清单非空而不含该 id：装载期给 harness_model_not_declared，写入时作为「新出现的诊断」整笔拒绝。
         let bad = settings_args(
             serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-z"}]),
         );
         let out = execute("settings_update", &bad, &ctx, &|| false);
         assert_eq!(code_of(&out), "settings_blocked", "{out:?}");
+        assert_eq!(
+            out.value["errors"][0]["code"], "harness_model_not_declared",
+            "{out:?}"
+        );
+        // provider 不存在：拒绝，且不创建 provider 结构。
+        let ghost = settings_args(
+            serde_json::json!([{"key": "harness.providers.ghost.model", "value": "m-a"}]),
+        );
+        let before = std::fs::read_to_string(&path).unwrap();
+        let out = execute("settings_update", &ghost, &ctx, &|| false);
+        assert_eq!(code_of(&out), "settings_blocked", "{out:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         let good = settings_args(
             serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-b"}]),
         );
@@ -6570,6 +6602,30 @@ mod tests {
         assert!(out.succeeded(), "{out:?}");
         assert_eq!(out.value["changes"][0]["applies"], "immediate");
         assert_eq!(out.value["restart_required"], false);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// provider 不写 models 时装载口径放行任意模型 id（config.rs：清单为空不告警）：工具与装载同一口径，
+    /// 不比装载更严。
+    #[test]
+    fn provider_model_switch_without_a_models_list_is_accepted_like_loading() {
+        let (root, policy) = fixture_vault("su-nomodels");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        let path = settings_fixture(
+            &root,
+            r#"{"harness":{"providers":{"gen":{"preset":"generic","base_url":"https://example.invalid/v1"}}}}"#,
+        );
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        let args = settings_args(
+            serde_json::json!([{"key": "harness.providers.gen.model", "value": "any-model"}]),
+        );
+        let out = execute("settings_update", &args, &ctx, &|| false);
+        assert!(out.succeeded(), "{out:?}");
+        let after: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["harness"]["providers"]["gen"]["model"], "any-model");
         std::fs::remove_dir_all(&root).ok();
     }
 

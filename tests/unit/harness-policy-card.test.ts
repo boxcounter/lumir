@@ -17,6 +17,7 @@ import {
   parseSandboxState,
   resultMarksNoSandbox,
   sandboxNoteLines,
+  settingOldValueText,
   settingValueText,
 } from "../../src/harness-panel.ts";
 import { ERROR_COPY } from "../../src/copy-data.ts";
@@ -317,8 +318,8 @@ test("parsePolicyChangePreview：set_setting 条目逐条解析，缺键 / 空�
   });
   assert.deepEqual(preview, {
     changes: [
-      { op: "set_setting", key: "editor.font_size", from: 15, to: 18, reset: false, applies: "restart" },
-      { op: "set_setting", key: "ui.theme", from: "dark", to: null, reset: true, applies: "immediate" },
+      { op: "set_setting", key: "editor.font_size", from: 15, fromEffective: null, to: 18, reset: false, applies: "restart" },
+      { op: "set_setting", key: "ui.theme", from: "dark", fromEffective: null, to: null, reset: true, applies: "immediate" },
     ],
   });
 });
@@ -340,4 +341,25 @@ test("配置修改卡：旧值 → 新值文案与行上摘要", () => {
     changes: [{ op: "set_setting", key: "editor.font_size", from: 15, to: 18, reset: false, applies: "restart" }],
   });
   assert.equal(approvalArgsText({ policyChange: preview }), "editor.font_size");
+});
+
+test("配置修改卡：文件缺席该键时旧值取生效默认值并标「默认」，有文件值则显示文件值", () => {
+  const absent = parsePolicyChangePreview({
+    changes: [{ op: "set_setting", key: "editor.font_size", from: null, from_effective: 15, to: 18, applies: "restart" }],
+  });
+  const present = parsePolicyChangePreview({
+    changes: [{ op: "set_setting", key: "editor.font_size", from: 20, from_effective: 20, to: 18, applies: "restart" }],
+  });
+  const unknown = parsePolicyChangePreview({
+    changes: [{ op: "set_setting", key: "editor.font_family", from: null, from_effective: null, to: "X", applies: "restart" }],
+  });
+  const only = (p: typeof absent) => p!.changes[0] as Parameters<typeof settingOldValueText>[0];
+  inLanguage("zh", () => {
+    assert.equal(settingOldValueText(only(absent)), "15（默认）");
+    assert.equal(settingOldValueText(only(present)), "20");
+    assert.equal(settingOldValueText(only(unknown)), "未设置");
+  });
+  inLanguage("en", () => {
+    assert.equal(settingOldValueText(only(absent)), "15 (default)");
+  });
 });

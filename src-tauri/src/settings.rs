@@ -2185,6 +2185,8 @@ pub struct KeyChange {
 pub struct PlannedChange {
     pub key: String,
     pub from: Value,
+    /// 变更前的**生效值**（键缺席时就是出厂默认）：批准卡在文件值缺席时拿它显示旧值。
+    pub from_effective: Value,
     pub to: Value,
     pub reset: bool,
     pub applies: crate::settings_guard::Applies,
@@ -2241,6 +2243,10 @@ pub fn plan_key_changes_at(path: &Path, changes: &[KeyChange]) -> Result<KeyPlan
     let revision = snapshot.revision.clone().ok_or_else(|| {
         KeyToolError::FileInvalid("配置文件当前不可用，无法计算 revision".to_string())
     })?;
+    let effective_before = config::validate_value(&value)
+        .ok()
+        .and_then(|(config, _)| serde_json::to_value(config).ok())
+        .unwrap_or(Value::Null);
     let mut edits = Vec::new();
     let mut rows = Vec::new();
     for (change, applies) in changes.iter().zip(applies) {
@@ -2256,6 +2262,9 @@ pub fn plan_key_changes_at(path: &Path, changes: &[KeyChange]) -> Result<KeyPlan
         });
         rows.push(PlannedChange {
             key: change.key.clone(),
+            from_effective: value_at(&effective_before, &tokens)
+                .cloned()
+                .unwrap_or(Value::Null),
             from,
             to: change.value.clone().unwrap_or(Value::Null),
             reset: change.value.is_none(),
@@ -2447,7 +2456,7 @@ fn apply_key_edits(
         }
         // provider 生效模型切换：只接受已配置 provider 清单里声明过的模型 id。
         if tokens.len() == 4 && tokens[1] == "providers" && tokens[3] == "model" && !edit.remove {
-            check_provider_model(candidate, &tokens[2], &edit.value, &edit.key)?;
+            require_provider_exists(candidate, &tokens[2], &edit.key)?;
         }
         if edit.remove {
             remove_value_at(candidate, &tokens);
@@ -2459,41 +2468,23 @@ fn apply_key_edits(
     Ok(())
 }
 
-fn check_provider_model(
-    candidate: &Value,
-    provider: &str,
-    model: &Value,
-    key: &str,
-) -> Result<(), ApplyStop> {
-    let entry = candidate
+/// provider 生效模型切换只改已存在的 provider：缺席时拒绝（`set_value_at` 会顺手建出缺失的上层，那等于经
+/// 这条路径新增 provider 结构，而 provider 的增删属于受保护键）。模型 id 是否合法**不在这里判**——
+/// 装载期的判据（`config::validate_value`：清单非空而不含该 id 时的 `harness_model_not_declared`）经
+/// 「本笔新出现的诊断即拒」兜底，只有一个校验源。
+fn require_provider_exists(candidate: &Value, provider: &str, key: &str) -> Result<(), ApplyStop> {
+    let exists = candidate
         .get("harness")
         .and_then(|harness| harness.get("providers"))
         .and_then(|providers| providers.get(provider))
-        .and_then(Value::as_object);
-    let Some(entry) = entry else {
-        return Err(ApplyStop::Blocked(vec![field_error(
-            key,
-            "settings_provider_not_found",
-            format!("provider {provider} 不存在，无法切换它的生效模型"),
-        )]));
-    };
-    let declared = model.as_str().is_some_and(|id| {
-        entry
-            .get("models")
-            .and_then(Value::as_array)
-            .is_some_and(|models| {
-                models
-                    .iter()
-                    .any(|item| item.get("id").and_then(Value::as_str) == Some(id))
-            })
-    });
-    if declared {
+        .is_some_and(Value::is_object);
+    if exists {
         Ok(())
     } else {
         Err(ApplyStop::Blocked(vec![field_error(
             key,
-            "settings_provider_model_unknown",
-            format!("模型 {model} 不在 provider {provider} 的 models 清单里"),
+            "settings_provider_not_found",
+            format!("provider {provider} 不存在，无法切换它的生效模型"),
         )]))
     }
 }

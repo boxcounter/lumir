@@ -1369,6 +1369,8 @@ export interface PolicySettingEntry {
   op: "set_setting";
   key: string;
   from: unknown;
+  /** 变更前的生效值（键缺席时是出厂默认）；`from` 缺席时卡上用它显示旧值并标「默认」。 */
+  fromEffective: unknown;
   to: unknown;
   reset: boolean;
   applies: "immediate" | "restart";
@@ -1485,6 +1487,7 @@ export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | 
         op: "set_setting",
         key: entry.key,
         from: entry.from ?? null,
+        fromEffective: entry.from_effective ?? null,
         to: entry.to ?? null,
         reset: entry.reset === true,
         applies: entry.applies === "restart" ? "restart" : "immediate",
@@ -1580,13 +1583,24 @@ export function settingValueText(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** 卡上的旧值：文件里没有该键时显示生效默认值并标「默认」（默认配置的用户看到「15（默认） → 18」，不是
+ *  「未设置 → 18」）；有文件值显示文件值；连默认都没有（如字体族缺省 null）才写「未设置」。 */
+export function settingOldValueText(change: Pick<PolicySettingEntry, "from" | "fromEffective">): string {
+  const absent = change.from === null || change.from === undefined;
+  if (absent && change.fromEffective !== null && change.fromEffective !== undefined) {
+    return t("D1314", { value: settingValueText(change.fromEffective) });
+  }
+  return settingValueText(change.from);
+}
+
 /** 配置修改条目：「键：旧值 → 新值」，需重启的键附一行提示。 */
 function renderPolicySettingItem(change: PolicySettingEntry): HTMLElement {
   const item = document.createElement("li");
   item.className = "lumir-hp-policy-switch";
+  const from = settingOldValueText(change);
   item.textContent = t(change.reset ? "D1308" : "D1307", {
     key: change.key,
-    from: settingValueText(change.from),
+    from,
     to: settingValueText(change.to),
   });
   if (change.applies === "restart") {
