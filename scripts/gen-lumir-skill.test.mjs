@@ -40,7 +40,7 @@ function fixture(opts = { exempt: { beta: "内部指标，与用户无关" } }) 
 
 test("parseConfigKeys：只收 §1 的键行，转义竖线还原，§2 之后不收", () => {
   const rows = parseConfigKeys(fs.readFileSync(path.join(fixture(), "docs/specs/config-reference.md"), "utf8"));
-  assert.deepEqual(rows.map((r) => r.key), ["demo.size", "demo.mode", "demo.secret", "demo.sym"]);
+  assert.deepEqual(rows.map((r) => r.key), ["demo.size", "demo.mode", "demo.secret", "demo.sym", "demo.ptr"]);
   assert.equal(rows[1].range, '`"a"` | `"b"`');
 });
 
@@ -64,6 +64,12 @@ test("clip：默认值 `15` 保留，整格只剩源码符号的「生效时机�
   const config = generateFiles(root)["references/config.md"];
   assert.ok(config.includes("| number | `15` |"));
   assert.ok(config.includes("| `demo.sym` | string | `\"x\"` | y | — | 仅手工 |"), config);
+});
+
+test("clip：去噪后整格为空的格写 —，不留空", () => {
+  const config = generateFiles(fixture())["references/config.md"];
+  assert.ok(config.includes("| `demo.ptr` | string | `\"y\"` | z | — | 仅手工 |"), config);
+  assert.ok(!/\|\s{2,}\|/.test(config) && !config.includes("|  |"), "不得出现空格子");
 });
 
 test("editability：受保护 / AI 可改 / 仅手工", () => {

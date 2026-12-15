@@ -99,10 +99,28 @@ export function judgeAll(out) {
   const skillSha = candidateSha(path.join(root, "src-tauri/src/harness/skills/lumir"));
   const metaFile = path.join(out, "meta.json");
   const prev = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, "utf8")) : {};
-  const meta = { ...prev, questions_sha: qsha, skill_sha: prev.skill_sha ?? skillSha, skill_sha_scope: prev.skill_sha_scope ?? (prev.skill_sha ? "SKILL.md" : "dir"), git_commit: gitHead(), errored_conversations: errors };
+  const meta = nextMeta(prev, { questionsSha: qsha, skillSha, errors, head: gitHead() });
   fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2) + "\n");
   fs.writeFileSync(path.join(out, "summary.md"), render(rows, meta) + (errors ? "\n> 另有 " + errors + " 次对话运行出错（provider 错误 / 无会话），未计入上表；原始记录见 results.raw.jsonl。\n" : ""));
   return { rows: rows.length, errors };
+}
+
+/**
+ * 判分后的 meta：run_commit = 运行当时的提交，首写后不变（prev.run_commit ?? prev.git_commit ?? HEAD；旧版 meta 只有 git_commit，
+ * 它在首次运行时写入、之后的重判会覆盖，所以旧值只在「从未被重判覆盖」时才可信，存档目录由人工核实后补 run_commit）；
+ * judge_commit = 最近一次判分时的提交，每次更新。skill_sha 同样首写后不变（change reorg-lumir-skill）。
+ */
+export function nextMeta(prev, { questionsSha, skillSha, errors, head }) {
+  const { git_commit: legacyCommit, ...rest } = prev;
+  return {
+    ...rest,
+    questions_sha: questionsSha,
+    skill_sha: prev.skill_sha ?? skillSha,
+    skill_sha_scope: prev.skill_sha_scope ?? (prev.skill_sha ? "SKILL.md" : "dir"),
+    run_commit: prev.run_commit ?? legacyCommit ?? head,
+    judge_commit: head,
+    errored_conversations: errors,
+  };
 }
 
 /** candidate 是文件时取文件 sha；是目录时取「相对路径 + 内容」按路径排序后的整体 sha。 */

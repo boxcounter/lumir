@@ -75,3 +75,10 @@ src-tauri/src/harness/skills/lumir/
 - **skill_sha 口径**：`eval.mjs` 的 `skill_sha` 改为目录整体摘要（SKILL.md + references/*，与 `candidateSha` 同实现），meta 带 `skill_sha_scope`。**口径变更时点：本提交起**；此前存档的结果（`.local/evals/2026-12-15*` 全部，scope 记为 `SKILL.md`）不追改，重判时保留其原 `skill_sha`。
 - **applies 判分**：补充说明里的反向时机不再判错（条件引导词 + 同句内的反向时机才剥；主句写反仍判错，反例自测 5 条，旧判分器下红、新判分器下绿）。基线四臂与终版两臂离线重判（不花 token）：opus current 78.3% → 78.6%（228/290），deepseek-flash current 86.9% → 87.2%（252/289）；终版 opus 93.1% → 93.4%（270/289），deepseek-flash 92.2% → 93.2%（273/293）；no-skill 两臂不变。deepseek-flash 基线 skill token 15615 → 15668：skill token 改逐轮累加后，少数基线对话多次加载的部分被计入（opus 不变 24000）。
 - **去噪规则**：源文件指针（`xxx.rs` / `.ts` …）之后紧跟的符号链一并去掉；同时修了 `CODE_REF` 常量里普通字符串吃掉反斜杠的缺陷（规则原先对不带行号的文件指针不生效）。config.md 仅 provider 行变化。
+
+## D10 复审 r1-delta 的三项补充（lead 代裁）
+
+- **meta 拆 `run_commit` / `judge_commit`**：`run_commit` 首写后不变（`prev.run_commit ?? prev.git_commit ?? HEAD`），`judge_commit` 每次判分更新；`skill_sha` 同样首写后不变。自测 `nextMeta`。存档目录的 `run_commit` 按证据恢复：`2026-12-15` = `0ef6ca36`（目录建于 23:23:25、首条 raw 于 23:24:12，与该提交时间一致，且最初的 meta 即写此值）；`2026-12-15-7` / `-8` = `9b6b5a7f`（目录建于 00:38:11，该提交时间 00:38:11；`409c4132` 是 00:40:07 的后续合并，运行已在跑）。这与 lead 口头给的 `b230686c` / `409c4132` 不同，以时间戳证据为准。
+- **applies 两头说**：「需要重启，或者不重启也行」判错——`或者` / `也可以` 不再是条件引导词，只剥 `如果|若|要是|假如|想|希望` 引导的分句。反例自测 2 条（旧引导词下红、收窄后绿）。
+- **config.md 空格子**：去噪后整格为空记「—」（`providers.<id>` 生效时机格），自测钉住不出现空格子。
+- 六臂离线重判（在本提交上）：答对数全部不变——opus current 基线 228/290、no-skill 108/280，终版 270/289；deepseek-flash current 基线 252/289、no-skill 115/260，终版 273/293。

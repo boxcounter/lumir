@@ -38,7 +38,7 @@ export function render(rows, meta = {}) {
   const lines = ["# skill-eval summary", ""];
   const sigs = new Set(rows.map((r) => [r.model_label, r.questions_sha, r.repeat, r.arm_sha ?? ""].join("|")));
   lines.push("- 对话数：" + rows.length + "；题集 sha256：" + (meta.questions_sha ?? "n/a").slice(0, 12) + "；SKILL.md sha256：" + (meta.skill_sha ?? "n/a").slice(0, 12) + (meta.candidate_sha ? "；candidate sha256：" + meta.candidate_sha.slice(0, 12) : ""));
-  lines.push("- 模型：" + [...new Set(rows.map((r) => r.model_label))].join(", ") + "；提交：" + (meta.git_commit ?? "n/a"));
+  lines.push("- 模型：" + [...new Set(rows.map((r) => r.model_label))].join(", ") + "；运行提交：" + (meta.run_commit ?? meta.git_commit ?? "n/a") + (meta.judge_commit ? "；判分提交：" + meta.judge_commit : ""));
   if (meta.comparable === false) lines.push("- **不可直接比较**：" + meta.reason);
   lines.push("- 口径：答对率分母 = 机器可判的对话数；人工复核题不计入分母，单列。token 含全部请求的输入 + 输出。", "- 无通过 / 不通过结论；阈值由 Alex 裁决。", "");
   const groups = {};

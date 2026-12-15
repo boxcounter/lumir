@@ -128,7 +128,7 @@ function runCheck(check, answer) {
       // 讲的是另一条路径，不是这个键的生效时机。只剥「条件引导词 + 同句内的反向时机」，主句不动，
       // 主句里直接写反向时机（「不需要重启，立即生效」）照旧判错。
       const noRestartRe = /(不|无|无需|不需要|不用)\s*(需)?(要)?重启/;
-      const condNoRestart = /(如果|若|要是|假如|想要?|希望|也可以|或者)[^。；\n]{0,30}?(不|无需|不需要|不用)\s*(需)?(要)?重启[^。；\n]*/g;
+      const condNoRestart = /(如果|若|要是|假如|想要?|希望)[^。；\n]{0,30}?(不|无需|不需要|不用)\s*(需)?(要)?重启[^。；\n]*/g;
       const condRestart = /(如果|若|要是|假如)[^。；\n]{0,30}?(需要|必须|得)\s*重启[^。；\n]*/g;
       const forRestart = answer.replace(condNoRestart, "");
       const forImmediate = answer.replace(condRestart, "");

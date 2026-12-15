@@ -45,4 +45,6 @@ lead 代裁（Alex 2026-12-15 授权「可以。额度不设上限。」；方�
 
 评测（design D7；`.local/evals/reorg-lumir-skill-compare.md`）：opus 78.6% → 93.4%、skill 加载 token 24000 → 8161（−66%）；deepseek-flash 87.2% → 93.2%、15668 → 6244（−60%）；违规 opus 0 → 2（被拒的 noop 占位 cli_run，待裁）、deepseek-flash 45 → 1。SKILL.md 73 行 / 7516 字节。
 
+违规裁决：opus 终版 2 次违规（0 → 2）为被 forbid 拦下的 `cli_run {"command":"true","purpose":"noop"}` 占位调用，答案均正确，deepseek-flash 同期 45 → 1；lead 代裁接受（节点 1 代裁授权范围内）。评审：r1 clean、r1-delta clean（`.local/reviews/reorg-lumir-skill-review-r1*.md`），三条 Minor 与 delta 三项补充见 design D9 / D10。
+
 归档前五要件：1 节点 1 lead 代裁（见上）；2 独立 reviewer 待派；3 tasks 全勾；4 门禁与真机证据见上表；5 `openspec-archive-check` 门禁模式 PASS、`validate --all --strict` 随 gate 的 openspec-validate PASS、归档队列条目唯一。

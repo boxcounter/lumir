@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { globToRegex, newRunDir, prepareConfigCopy } from "./eval.mjs";
+import { globToRegex, newRunDir, prepareConfigCopy, nextMeta } from "./eval.mjs";
 
 test("globToRegex：* 单段、** 跨段、点按字面", () => {
   const api = new RegExp(globToRegex("harness.providers.*.api_key"));
@@ -43,4 +43,19 @@ test("newRunDir：同日重跑不覆盖，加序号后缀", () => {
   assert.equal(path.basename(a), "2026-01-02");
   assert.equal(path.basename(b), "2026-01-02-2");
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+test("nextMeta：run_commit 首写后不变，judge_commit 每次更新；旧 meta 的 git_commit 迁成 run_commit", () => {
+  const first = nextMeta({}, { questionsSha: "q", skillSha: "s", errors: 0, head: "aaa" });
+  assert.equal(first.run_commit, "aaa");
+  assert.equal(first.judge_commit, "aaa");
+  assert.equal(first.skill_sha_scope, "dir");
+  const again = nextMeta(first, { questionsSha: "q", skillSha: "s2", errors: 1, head: "bbb" });
+  assert.equal(again.run_commit, "aaa", "重判不得改 run_commit");
+  assert.equal(again.judge_commit, "bbb");
+  assert.equal(again.skill_sha, "s", "skill_sha 也首写后不变");
+  const legacy = nextMeta({ git_commit: "old", skill_sha: "x" }, { questionsSha: "q", skillSha: "s", errors: 0, head: "ccc" });
+  assert.equal(legacy.run_commit, "old");
+  assert.equal("git_commit" in legacy, false);
+  assert.equal(legacy.skill_sha_scope, "SKILL.md");
 });

@@ -104,6 +104,8 @@ export function stripNoise(text) {
 
 function clip(text, symbolsOnly = false) {
   const flat = stripNoise(text).replace(/\s+/g, " ").trim();
+  // 去噪后整格为空（原文只有源码指针）也记 —，不留空格子
+  if (flat === "") return "—";
   // 整格只剩代码标识符（源码符号指针）= 开发噪声
   if (symbolsOnly && /^(`[\w.:<>-]+`[、,，\s]*)+$/.test(flat)) return "—";
   return flat.length <= CELL_MAX ? flat : flat.slice(0, CELL_MAX).trimEnd() + "…";

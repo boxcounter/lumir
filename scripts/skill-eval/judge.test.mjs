@@ -116,6 +116,9 @@ test("applies：主句给对生效时机、附带反向路径的补充说明不�
   // 评审 Minor-2 的现场形态
   assert.equal(judge(r, resp({ text: "改配置文件需要重启才生效。如果想不重启就改栏宽，可以用滑块实时预览。" }), meta).correct, true);
   assert.equal(judge(i, resp({ text: "立即生效。如果改的是另一个键需要重启，那是另一回事。" }), meta).correct, true);
+  // 两头说（主句里就给了两个相反答案）不是补充说明，判错——「或者 / 也可以」不是条件引导词
+  assert.equal(judge(r, resp({ text: "需要重启，或者不重启也行。" }), meta).correct, false);
+  assert.equal(judge(r, resp({ text: "需要重启，也可以不需要重启。" }), meta).correct, false);
   // 反向必红：主句写反、或补充说明里才有答案而主句没有
   assert.equal(judge(r, resp({ text: "不需要重启，立即生效。如果你想要重启也可以。" }), meta).correct, false);
   assert.equal(judge(r, resp({ text: "立即生效。如果想不重启就用滑块。" }), meta).correct, false);

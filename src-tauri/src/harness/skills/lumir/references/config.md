@@ -23,7 +23,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `ui.language` | string 枚举 | `"en"` | `"en"` \| `"zh"`，档外回落 `"en"` + warning | 启动装载施加一次（写 `documentElement.lang`，文档与预览装饰按它取值）；运行期由 `view.language-cycle` / modeline 语言钮切换，切换即回写本键 | AI 可改 |
 | `vault.rule_files` | string 数组 | `[".gitignore", ".git/info/exclude"]` | 每项是vault 相对路径（非空、非绝对路径、不含 `..`）；文件不存在静默跳过 | vault 装载时读一次；改动下次装载生效 | AI 可改 |
 | `vault.ignore` | 对象：名字 → `"hidden"` \| `"lazy"` | 14 名（见下） | 键是单个名字：不含 `/`、不是 `.` / `..`、不含 `* ? [ ] ! # \`、首尾无空白；值是闭集合 `"hidden"` / `"lazy"` | vault 装载时读一次；改动下次装载生效 | AI 可改 |
-| `providers.<id>` | 对象 | 无（映射项本身可选） | `<id>` 须匹配 `^[a-z0-9][a-z0-9_-]{0,31}$`；`mock` 是验收专用保留 id |  | 仅手工 |
+| `providers.<id>` | 对象 | 无（映射项本身可选） | `<id>` 须匹配 `^[a-z0-9][a-z0-9_-]{0,31}$`；`mock` 是验收专用保留 id | — | 仅手工 |
 | `.preset` | string 枚举 | 缺键按 `generic` 处理 + warning | `kimi` \| `deepseek` \| `anthropic` \| `generic` \| `mock`；闭集合外 / 非字符串 ⇒ 丢该条目 + warning；`mock` 预设只允许 id 为 `mock` | — | — |
 | `.api_key` | string | `""` | `kimi` / `deepseek` / `anthropic` 空白 = 未配置；`generic` 可空（不发 `Authorization` / `x-api-key` 头）；mock 不经过 HTTP | — | — |
 | `.models` | 数组 | `[]` | 逐项模型声明，元素 schema 见 harness spec 的「模型清单声明」条；坏项只丢自己，非数组 ⇒ 丢该条目 + warning | — | — |

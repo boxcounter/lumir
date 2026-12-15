@@ -20,6 +20,7 @@ export function writeSkillSources(root, opts = {}) {
     '| `demo.mode` | string 枚举 | `"a"` | `"a"` \\| `"b"` | 下一次生效 | x |',
     '| `demo.secret` | string | `""` | 任意 | 启动装载 | x |',
     '| `demo.sym` | string | `"x"` | y | `ProviderPreset`、`validate_x` | x |',
+    '| `demo.ptr` | string | `"y"` | z | `x.rs` 的 `fn_a` / `CONST_B` | x |',
     "不是表行的文字 | 也不会被收", "", "## 2. 解析", "", "| `ignored.key` | a | b | c | d | e |",
   ].join("\n"));
   for (const [name, purpose] of Object.entries(caps)) {
