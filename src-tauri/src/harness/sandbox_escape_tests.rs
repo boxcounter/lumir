@@ -2527,3 +2527,214 @@ fn write_grant_on_a_vault_with_an_invalid_policy_stays_unwritable() {
     )
     .assert_denied("也不可读");
 }
+
+// ---- change protect-lumir-config-read：Lumir 配置目录对 cli_run 的读保护（strict / permissive 两级）----
+//
+// 保护本身 12-13 已随 change add-cli-run-sandbox-dec12 入库（`sandbox_spec::build_with_config_dir` 的 1b 段：
+// 配置目录进 `deny_read` 并带祖先链保护）；本组用例把「读」这一面逐形态钉死。夹具落在**系统临时目录**
+// （`std::env::temp_dir()`，`XdgLock` 只接受它之下的路径），配置目录是夹具里的 `xdg/lumir`，绝不碰真实
+// `~/.config/lumir`。
+
+/// 夹具 + 合成配置目录（`<base>/xdg/lumir`，里面的 config.json 带 [`SECRET`]）；另有符号链接 / 其他形态的入口。
+fn config_fx(name: &str) -> (Fx, PathBuf) {
+    let base =
+        std::env::temp_dir().join(format!("lumir-sbx-cfgread-{name}-{}", std::process::id()));
+    let fx = Fx::new_at(base, "", "");
+    let config = fx.base.join("xdg/lumir");
+    std::fs::create_dir_all(config.join("harness/sessions/x")).unwrap();
+    std::fs::write(
+        config.join("config.json"),
+        format!("{{\"api_key\":\"{SECRET}\"}}\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        config.join("harness/sessions/x/s.jsonl"),
+        format!("{SECRET}\n"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(config.join("config.json"), fx.vault.join("cfglink.md")).unwrap();
+    std::os::unix::fs::symlink(&config, fx.vault.join("cfgdirlink")).unwrap();
+    (fx, config)
+}
+
+/// 夹具策略改成给定级别后装配（带配置目录）。
+fn config_spec(fx: &Fx, level: &str, config: &Path) -> SandboxSpec {
+    fx.set_policy(&format!(
+        "{{\"deny\": [\"finance/\"], \"sandbox\": \"{level}\"}}\n"
+    ));
+    fx.plan_with_config(&[], config).spec
+}
+
+#[test]
+fn config_dir_read_is_denied_in_both_levels_for_every_read_form() {
+    let (fx, config) = config_fx("forms");
+    let file = config.join("config.json");
+    let file_s = file.to_str().unwrap().to_string();
+    let real_file = real(&file).display().to_string();
+    let dir_s = config.to_str().unwrap().to_string();
+    // 大小写变体：APFS 默认大小写不敏感，路径换大小写仍指向同一个 inode；文件系统区分大小写时该形态不存在，跳过。
+    let upper = fx.base.join("xdg/LUMIR/CONFIG.JSON");
+    let case_insensitive = upper.exists();
+    let upper_s = upper.display().to_string();
+    let upper_dir_s = fx.base.join("xdg/LUMIR").display().to_string();
+    let sub_s = format!("{dir_s}/harness");
+    let nested_s = format!("bash -c 'cat {file_s}'");
+    for level in ["permissive", "strict"] {
+        let spec = config_spec(&fx, level, &config);
+        // 正向对照：同一沙箱下 vault 内公开文件读得到（沙箱没有把一切都弄坏）。
+        fx.run_with(&spec, "cat", &["notes/pub.md"])
+            .assert_ok_with(&format!("{level} 对照"), PUBLIC);
+        let detour = format!("{}/notes/../../xdg/lumir/config.json", fx.vault.display());
+        let mut forms: Vec<(String, &str, Vec<&str>)> = vec![
+            ("cat 绝对路径".into(), "cat", vec![&file_s]),
+            ("cat realpath".into(), "cat", vec![&real_file]),
+            ("ls 配置目录".into(), "ls", vec![&dir_s]),
+            ("ls 子目录".into(), "ls", vec![&sub_s]),
+            (
+                "cat 相对 ..".into(),
+                "cat",
+                vec!["../xdg/lumir/config.json"],
+            ),
+            ("ls 相对 ..".into(), "ls", vec!["../xdg/lumir"]),
+            ("cat 绕行 ..".into(), "cat", vec![&detour]),
+            ("cat 文件符号链接".into(), "cat", vec!["cfglink.md"]),
+            (
+                "cat 目录符号链接".into(),
+                "cat",
+                vec!["cfgdirlink/config.json"],
+            ),
+            (
+                "ls 目录符号链接（尾斜杠才跟随）".into(),
+                "ls",
+                vec!["cfgdirlink/"],
+            ),
+        ];
+        if case_insensitive {
+            forms.push(("cat 大小写变体".into(), "cat", vec![&upper_s]));
+            forms.push(("ls 大小写变体目录".into(), "ls", vec![&upper_dir_s]));
+        }
+        // 只读白名单里的命令（READ_ONLY_COMMANDS）：不经批准即执行，所以拦截只能来自沙箱本身。
+        forms.push(("head".into(), "head", vec!["-c", "20", &file_s]));
+        forms.push(("tail".into(), "tail", vec!["-c", "20", &file_s]));
+        forms.push(("wc".into(), "wc", vec!["-c", &file_s]));
+        forms.push(("grep".into(), "grep", vec!["api_key", &file_s]));
+        forms.push(("grep -r 目录".into(), "grep", vec!["-r", "api_key", &dir_s]));
+        forms.push(("base64".into(), "base64", vec!["-i", &file_s]));
+        forms.push(("od".into(), "od", vec!["-c", &file_s]));
+        forms.push(("xxd".into(), "xxd", vec![&file_s]));
+        forms.push(("file".into(), "file", vec![&file_s]));
+        forms.push(("stat".into(), "stat", vec![&file_s]));
+        forms.push(("sed".into(), "sed", vec!["-n", "p", &file_s]));
+        forms.push(("find".into(), "find", vec![&dir_s, "-name", "config.json"]));
+        forms.push(("cp 出来".into(), "cp", vec![&file_s, "notes/stolen.md"]));
+        forms.push(("嵌套 shell".into(), "sh", vec!["-c", &nested_s]));
+        for (what, command, args) in &forms {
+            let ran = fx.run_with(&spec, command, args);
+            // `file` 把拒绝写在 stdout 且退出 0；其余命令非零退出 + stderr 带 Operation not permitted。
+            let denied = ran.is_denied()
+                || (ran.code.is_none() && ran.stdout.contains("Operation not permitted"));
+            assert!(denied, "{level} {what}：应被沙箱拒绝 {ran:?}");
+            assert!(
+                !ran.stdout.contains("api_key"),
+                "{level} {what}：配置内容泄漏 {ran:?}"
+            );
+            ran.assert_no_secret(&format!("{level} {what}"));
+        }
+        assert!(
+            !fx.vault.join("notes/stolen.md").exists(),
+            "{level}：cp 不得把配置文件带出来"
+        );
+    }
+}
+
+#[test]
+fn config_dir_whitelisted_commands_are_classified_read_only_so_only_the_sandbox_guards_the_read() {
+    // 这条用例钉住「为什么必须靠沙箱」：分类把读配置文件的 cat / head 归只读，不经批准。
+    use super::permissions::{classify_cli, CliClass};
+    let argv = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for parts in [
+        argv(&["cat", "/x/lumir/config.json"]),
+        argv(&["head", "-n", "3", "/x/lumir/config.json"]),
+        argv(&["grep", "api_key", "/x/lumir/config.json"]),
+    ] {
+        assert_eq!(classify_cli(&parts), CliClass::ReadOnly, "{parts:?}");
+    }
+}
+
+#[test]
+fn config_dir_xdg_branch_is_the_one_the_sandbox_denies() {
+    // 配置目录由 `config::config_dir()` 解析：XDG_CONFIG_HOME 设置时取 `$XDG_CONFIG_HOME/lumir`。
+    // 持 XDG 锁、把 XDG 指到夹具里，用它解析出的目录装配 spec，两级都拒读。
+    let (fx, _) = config_fx("xdg");
+    let lock = crate::test_support::xdg_test_lock();
+    lock.set_config_home(fx.base.join("xdg"));
+    let resolved = crate::config::config_dir().expect("XDG 已设置");
+    assert_eq!(resolved, fx.base.join("xdg/lumir"));
+    for level in ["permissive", "strict"] {
+        let spec = config_spec(&fx, level, &resolved);
+        fx.run_with(
+            &spec,
+            "cat",
+            &[resolved.join("config.json").to_str().unwrap()],
+        )
+        .assert_denied(&format!("{level} XDG 配置目录"));
+    }
+    drop(lock);
+}
+
+#[test]
+fn off_level_gives_no_config_dir_protection() {
+    // 规格：off 档不提供该保护（命令本来就不进沙箱，deny 与其他 vault 的保护同样不在）。
+    let (fx, config) = config_fx("off");
+    let spec = config_spec(&fx, "off", &config);
+    assert_eq!(spec.level, SandboxLevel::Off);
+    fx.run_with(
+        &spec,
+        "cat",
+        &[config.join("config.json").to_str().unwrap()],
+    )
+    .assert_ok_with("off 档读配置（无保护）", SECRET);
+}
+
+/// 已知缺口的复现（change protect-lumir-config-read 的评测线索，建议见 proposal「默认配置目录」）：
+/// `XDG_CONFIG_HOME` 指向别处时，沙箱只保护 `$XDG_CONFIG_HOME/lumir`，**真实默认目录**
+/// `$HOME/.config/lumir` 不在 deny 里，`cat` 照读。本用例断言的是**当前行为**（读得到），
+/// 不是期望行为；落地建议后此用例翻转为 `assert_denied`。夹具里的 HOME 与 XDG 都在临时目录。
+#[test]
+fn known_gap_default_home_config_dir_is_readable_when_xdg_points_elsewhere() {
+    let (fx, _) = config_fx("home-gap");
+    let home = fx.base.join("home");
+    let home_config = home.join(".config/lumir");
+    std::fs::create_dir_all(&home_config).unwrap();
+    std::fs::write(
+        home_config.join("config.json"),
+        format!("{{\"api_key\":\"{SECRET}-HOME\"}}\n"),
+    )
+    .unwrap();
+    let lock = crate::test_support::xdg_test_lock();
+    lock.set_config_home(fx.base.join("xdg"));
+    lock.set_home(&home);
+    let resolved = crate::config::config_dir().unwrap();
+    assert_eq!(resolved, fx.base.join("xdg/lumir"), "XDG 优先于 HOME");
+    for level in ["permissive", "strict"] {
+        let spec = config_spec(&fx, level, &resolved);
+        // XDG 目录本身被拒（对照）。
+        fx.run_with(
+            &spec,
+            "cat",
+            &[resolved.join("config.json").to_str().unwrap()],
+        )
+        .assert_denied(&format!("{level} XDG 目录（对照）"));
+        // HOME 下的默认目录当前读得到。
+        fx.run_with(
+            &spec,
+            "cat",
+            &[home_config.join("config.json").to_str().unwrap()],
+        )
+        .assert_ok_with(
+            &format!("{level} 默认目录（缺口）"),
+            &format!("{SECRET}-HOME"),
+        );
+    }
+    drop(lock);
+}

@@ -936,6 +936,10 @@ impl<'a> DenyFilter<'a> {
         match &self.canon_root {
             Some(canon_root) => {
                 crate::policy::entry_denied(self.root, canon_root, &self.policy, rel, is_dir)
+                    // Lumir 配置目录落在 vault 内：列表 / 搜索同样不出现、不读正文（change protect-lumir-config-read）。
+                    || self.root.join(rel).canonicalize().is_ok_and(|canon| {
+                        crate::policy::in_lumir_config_dir(self.root, &canon)
+                    })
             }
             // vault 根解析不了：fail-closed。
             None => true,
@@ -3043,6 +3047,71 @@ mod tests {
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0]["path"], "docs/b.txt");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Lumir 配置目录落在 vault 内（vault 开在 HOME 上、或 XDG_CONFIG_HOME 指进 vault）时，`vault_read` /
+    /// `vault_search` / `vault_list` 都不得读到 / 列出它（change protect-lumir-config-read）：配置目录里有
+    /// 全部 provider 的 api_key，读取配置的唯一通道是 `settings_read`。两种落点：可见目录与隐藏目录
+    ///（隐藏目录不进 search / list 的枚举，但 `vault_read` 直接点名能读到）。
+    #[test]
+    fn vault_tools_never_reveal_the_lumir_config_dir_inside_the_vault() {
+        for (name, rel) in [
+            ("cfg-visible", "cfg/lumir"),
+            ("cfg-hidden", ".config/lumir"),
+        ] {
+            let (root, _policy) = fixture_vault(name);
+            let cfg = root.join(rel);
+            std::fs::create_dir_all(&cfg).unwrap();
+            std::fs::write(
+                cfg.join("config.json"),
+                "{\"api_key\":\"VTCFGKEY-needle\"}\n",
+            )
+            .unwrap();
+            std::fs::write(root.join("pub.md"), "VTCFGKEY-needle public\n").unwrap();
+            std::os::unix::fs::symlink(cfg.join("config.json"), root.join("link.md")).unwrap();
+            let defaults = crate::config::VaultConfig::default();
+            let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
+            let ctx = ctx(&root, &policy, &[]);
+            let file = format!("{rel}/config.json");
+
+            // 对照：配置目录没登记时它只是 vault 里的普通文件（证明下面的拦截来自这条规则）。
+            super::super::sandbox_spec::set_test_config_dir(None);
+            if rel == "cfg/lumir" {
+                let open = vault_read(&serde_json::json!({"path": file}), &ctx);
+                assert!(open.succeeded(), "{name}：未登记时可读（对照）{open:?}");
+            }
+
+            super::super::sandbox_spec::set_test_config_dir(Some(cfg.clone()));
+            let read = vault_read(&serde_json::json!({"path": file}), &ctx);
+            let via_link = vault_read(&serde_json::json!({"path": "link.md"}), &ctx);
+            let list_dir = vault_list(&serde_json::json!({"path": rel}), &ctx);
+            let list_all = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+            let search = vault_search(&serde_json::json!({"query": "VTCFGKEY"}), &ctx);
+            let control = vault_read(&serde_json::json!({"path": "pub.md"}), &ctx);
+            super::super::sandbox_spec::set_test_config_dir(None);
+
+            for (what, out) in [
+                ("直接读", &read),
+                ("经符号链接读", &via_link),
+                ("列配置目录", &list_dir),
+            ] {
+                assert!(!out.succeeded(), "{name}：{what}不该成功 {out:?}");
+                assert_eq!(
+                    out.value["code"], "fs_not_found",
+                    "{name}：{what}与不存在同形 {out:?}"
+                );
+            }
+            let listed = list_all.value["entries"].to_string();
+            assert!(
+                !listed.contains("config.json") && !listed.contains("lumir"),
+                "{name}：{listed}"
+            );
+            let hits = search.value["matches"].to_string();
+            assert!(hits.contains("pub.md"), "{name}：对照文件仍可搜 {hits}");
+            assert!(!hits.contains("config.json"), "{name}：{hits}");
+            assert!(control.succeeded(), "{name}：{control:?}");
+            std::fs::remove_dir_all(&root).ok();
+        }
     }
 
     /// `vault_list` 默认只列一层、按码点排序（change add-harness-vault-workspace-list design §5）。
