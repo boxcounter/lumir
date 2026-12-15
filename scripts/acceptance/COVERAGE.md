@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：390
-- 验收项（不同 item 编号）：324
-- 分档：core 39 / full 334 / bundle 5 / evidence 12（full 批 = 全部 390 个，含其余各档）
+- 场景：391
+- 验收项（不同 item 编号）：325
+- 分档：core 39 / full 335 / bundle 5 / evidence 12（full 批 = 全部 391 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -337,6 +337,7 @@
 | 941 | `941-self-knowledge-settings-font-size` | Lumir 自身知识 · 「把字号调到 18」走 settings_update：批准卡显示 15 → 18 与需重启提示，采纳后文件只改该键（change add-harness-self-knowledge task 6.1，mock provider） | full |
 | 942 | `942-self-knowledge-protected-review-model` | Lumir 自身知识 · 请求换审查模型得到受保护拒绝：不弹批准卡、回执带理由与手工入口、配置文件逐字节不变（change add-harness-self-knowledge task 6.1，mock provider） | full |
 | 943 | `943-cli-run-config-dir-denied-dec15` | cli_run 读 Lumir 配置目录被拒 · 严格 / 宽松两级下 cat 配置文件、cat 带标记文件、ls 配置目录都被沙箱拒绝，vault 内公开笔记作正对照（change protect-lumir-config-read，mock provider） | full |
+| 944 | `944-skill-resources-dec16` | Skill 资源清单与按路径读取 · skill_load 回执带 base 与资源清单、按相对路径读到资源、越界路径被拒、内置 lumir 的 references 可读（change reorg-lumir-skill，mock provider） | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

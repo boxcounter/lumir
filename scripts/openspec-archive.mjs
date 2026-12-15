@@ -18,9 +18,9 @@
 //   - 外链 / 纯锚点 / 行内代码跨度 / 围栏代码块 / 非路径占位词：不进判据。
 //
 // 归档改过 living spec 后，真源（openspec/specs 等）已变而入库的
-// src-tauri/src/harness/skills/lumir/SKILL.md 仍是旧正文，docs-check 第 10 条会判红（2026-12-15
+// src-tauri/src/harness/skills/lumir/（SKILL.md 与 references/*）仍是旧正文，docs-check 第 10 条会判红（2026-12-15
 // 归档 add-harness-self-knowledge 实测）。故修链后调 scripts/gen-lumir-skill.mjs 重新生成
-// SKILL.md，再以 `--check` 自验；生成失败或复验不一致即非零退出。无变化时不落盘（文件字节与
+// 该目录的全部文件，再以 `--check` 自验；生成失败或复验不一致即非零退出。无变化时不落盘（文件字节与
 // mtime 都不动），并输出一行可抄进归档记录的读数：
 //     openspec-archive: lumir skill 已重新生成（+N/-M 行）  或  openspec-archive: lumir skill 无变化
 //

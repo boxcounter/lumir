@@ -54,7 +54,7 @@ scripts/openspec-archive.mjs <id>（并入 living spec + 修链） ◄───�
 **归档后的强制完成步骤**（不属于五要件，而是归档本身的收尾；缺一步归档不算完成）：
 
 1. 执行 `node scripts/openspec-archive.mjs <change-id>`：包装器内调 `npx --yes @fission-ai/openspec@1.12.0 archive <change-id> --yes`（living spec 并入 `openspec/specs/`），随后做归档链接修复并自跑相对链接门禁（规则见下节），再重新生成内置 lumir skill 并 `--check` 自验（失败非零退出）。纯目录移动（delta 与 living 逐字相同）时记下输出 `Specs already in sync; no files changed`（1.12.0 原文）。
-2. **提交归档结果**：把归档目录（`openspec/changes/archive/<日期>-<change-id>/`）与并入后的 living spec（`openspec/specs/**`）一起提交；**归档提交必须连同包装器重新生成的 `src-tauri/src/harness/skills/lumir/SKILL.md` 一并提交**（未重新生成或正文漂移会让 docs-check 第 10 条判红）。`--archived` 不是读工作区 diff——它用 `git log --diff-filter=A` 定位归档目录 `proposal.md` 的首次加入提交，再读该提交与其父提交的 living spec（`scripts/openspec-archive-check.mjs:489-493`、`:510-518`）；**未提交时它必然 FAIL**「无法在 git 历史里定位…归档提交」。
+2. **提交归档结果**：把归档目录（`openspec/changes/archive/<日期>-<change-id>/`）与并入后的 living spec（`openspec/specs/**`）一起提交；**归档提交必须连同包装器重新生成的 `src-tauri/src/harness/skills/lumir/`（`SKILL.md` 与 `references/*`）一并提交**（未重新生成或正文漂移会让 docs-check 第 10 条判红）。`--archived` 不是读工作区 diff——它用 `git log --diff-filter=A` 定位归档目录 `proposal.md` 的首次加入提交，再读该提交与其父提交的 living spec（`scripts/openspec-archive-check.mjs:489-493`、`:510-518`）；**未提交时它必然 FAIL**「无法在 git 历史里定位…归档提交」。
 3. **归档提交后**跑 `node scripts/openspec-archive-check.mjs --archived <change-id>`，必须输出 `PASS`（用归档提交的前后快照核对 delta 的每个段落都完整落进了归档后的 living spec，无静默丢段）。
 4. `--archived` 不 PASS ⇒ **归档不算完成**：按脚本指出的缺失段落从归档提交的前后快照恢复并提交补回，复跑审计至 PASS；不得用「已归档」或「历史归档」搪塞。批次收尾宣称完成前，本批每一次归档的 `--archived` 都必须 PASS——这是归档期唯一的丢段判据，归档前要件 5 证不到这一段。
 
@@ -169,7 +169,7 @@ node scripts/openspec-archive-check.mjs --archived <change-id>
 3. **提案 PR**：提交并在 PR 描述中 @ Alex 请求节点 1 评审。未通过则按批注修订，保持 change 不进入实现。
 4. **实现**：按 `tasks.md` 逐项实现并勾选（`- [x]`）。发现 proposal 意图需要变更时，停下：更新 proposal 并重新走节点 1，不静默扩 scope。**修复类 PR（收掉某个既有 backlog 条目）MUST 同批删除 `docs/backlog.md` 对应条目，reviewer 合并前核对本批 diff 是否带删除**——不把删除留给下一批清理。
 5. **归档放行**：tasks 全部勾选（或标注放弃原因）后，同一 PR 在 `docs/backlog.md` 的归档跟踪队列落一条记录（判据见「批次收尾 checklist（归档跟踪）」下的「归档队列的机器判据」——缺条目 / 重复条目会让 docs-check 报红），逐条核对「节点 2 五要件」并把记录写进 proposal 的节点 2 块；五要件齐即由编排方归档，命中「必须找 Alex 的例外类别」才送裁。
-6. **归档与归档后审计**：五要件齐（例外项另经 Alex 裁决）后执行 `node scripts/openspec-archive.mjs <change-id>`（包装器内调 `npx --yes @fission-ai/openspec@1.12.0 archive <change-id> --yes`，living spec 自动并入 `openspec/specs/`，随后修归档链接并自跑相对链接门禁、重新生成 lumir skill——不要绕过包装器直接调 CLI）；**提交归档结果**（归档目录 + living spec + 修链改动 + 重新生成的 `src-tauri/src/harness/skills/lumir/SKILL.md`），再按上文「归档后的强制完成步骤」跑 `node scripts/openspec-archive-check.mjs --archived <change-id>` 并取得 `PASS`、把归档提交 hash 与两次读数记进归档记录——**归档提交后审计不 PASS 不算归档完成**。
+6. **归档与归档后审计**：五要件齐（例外项另经 Alex 裁决）后执行 `node scripts/openspec-archive.mjs <change-id>`（包装器内调 `npx --yes @fission-ai/openspec@1.12.0 archive <change-id> --yes`，living spec 自动并入 `openspec/specs/`，随后修归档链接并自跑相对链接门禁、重新生成 lumir skill——不要绕过包装器直接调 CLI）；**提交归档结果**（归档目录 + living spec + 修链改动 + 重新生成的 `src-tauri/src/harness/skills/lumir/` 目录（SKILL.md 与 references/*）），再按上文「归档后的强制完成步骤」跑 `node scripts/openspec-archive-check.mjs --archived <change-id>` 并取得 `PASS`、把归档提交 hash 与两次读数记进归档记录——**归档提交后审计不 PASS 不算归档完成**。
 
 **新断言的反向必红（2026-11-27 治理项）**：任何新增 / 修改的断言（单测、视觉、真机）MUST 在写完后先构造一个**必须让它 FAIL** 的输入并实测判红；恢复输入后再判绿。逐条，不是整批。反例按断言类型选：节点在场性——正向断言把标记挪走，负向断言把标记放进会被匹配到的普通节点（不是编辑器内部文本）；文本 / 文件——把目标串换成只差一字的值，或放到不该被匹配的位置；几何 / 绘制——把被测元素改回被祖先裁切的形态；通道——断开或回退被测通道。两次读数（红 / 绿）进该 change 的证据；没有反向实测的新断言不得在报告里写成「已验」。真机场景的具体做法见 [scripts/acceptance/README.md](../../scripts/acceptance/README.md)「新断言必须做反向必红实测」。
 

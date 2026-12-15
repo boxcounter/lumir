@@ -39,8 +39,9 @@
 #      scripts/visual/guards-check.mjs，口径见 tests/visual/README.md「Guards」节）。挂在这里而不是
 #      visual.yml：合同改名 / 删除发生在 openspec / docs 侧，必须由会被这类改动触发的门禁判红。
 #      判据自测 `node --test scripts/visual/guards-check.test.mjs` 同址同跑。
-#  10. 内置 lumir Skill 正文（change add-harness-self-knowledge）：入库的 SKILL.md 与 scripts/gen-lumir-skill.mjs 的生成输出
-#      逐字一致（真源变了没重新生成即红），且每个 openspec/specs/<capability> 在正文有段或在
+#  10. 内置 lumir Skill 目录（change add-harness-self-knowledge → reorg-lumir-skill）：入库的 SKILL.md 与 references/*
+#      全部文件与 scripts/gen-lumir-skill.mjs 的生成输出逐字一致（真源变了没重新生成、多余文件、SKILL.md 超 500 行
+#      即红），且每个 openspec/specs/<capability> 在能力索引有一行或在
 #      scripts/lumir-skill-exempt.json 写明理由（实现与口径在生成器 --check 模式；判据自测
 #      `node --test scripts/gen-lumir-skill.test.mjs` 同址同跑）。
 #  11. lumir skill 评测的确定性部分（change add-lumir-skill-eval）：题集生成器 `--check`（题集与真源一致、每个

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "先看资源清单，再读资源，最后试越界路径。",
+      "tool_calls": [
+        {
+          "id": "call_r1",
+          "name": "skill_load",
+          "arguments": "{\"name\":\"res-skill\"}"
+        },
+        {
+          "id": "call_r2",
+          "name": "skill_load",
+          "arguments": "{\"name\":\"res-skill\",\"file\":\"references/detail.md\"}"
+        },
+        {
+          "id": "call_r3",
+          "name": "skill_load",
+          "arguments": "{\"name\":\"res-skill\",\"file\":\"../outside.md\"}"
+        },
+        {
+          "id": "call_r4",
+          "name": "skill_load",
+          "arguments": "{\"name\":\"lumir\",\"file\":\"references/keys.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "资源清单与读取验收完毕。"
+    }
+  ]
+}
