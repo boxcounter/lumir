@@ -520,6 +520,10 @@ export const NON_TAB_GLOBAL_COMMAND_IDS = [
   // 失效（同 `toc.toggle` / `table.toggle-fullscreen`）。它**有**默认绑定（⌘⇧A，冲突核实
   // 三条独立来源写在表条目 D345 里），因此 MUST NOT 登记进 KEYLESS_COMMAND_IDS。
   "harness.toggle",
+  // harness 会话浮层的键盘入口（change add-harness-session-picker-key-dec15）：作用对象是 harness
+  // 面板的会话段，前缀同 `harness.toggle`；global 理由同上（composer 持焦时也要能按）。有默认绑定
+  // ⌘⇧H（冲突核实写在表条目 D1306 里），MUST NOT 登记进 KEYLESS_COMMAND_IDS。
+  "harness.sessions",
   // M316：双栏（pane-system-split-view 分组 3）。前缀取 `pane.`：三条命令作用的对象是
   // **分栏容器**（pane-layout 账本），不属于 `editor.*` / `view.*` 任何一族——前缀与作用域
   // 因此不互相打脸（M240 同款判词）。作用域为 global 是理由决定的：焦点在左栏 / 浮层里时
@@ -938,6 +942,8 @@ export const KEY_BINDINGS: readonly KeyBinding[] = [
   // pane 打开/收起 harness」，change move-harness-to-pane-chat-frame）。三条冲突来源的复核写在
   // 表条目 D345 的正文里（表即文档，MUST NOT 在本文件另抄一份）。
   { key: "Cmd-Shift-A", command: "harness.toggle", scope: "global", docKey: "D345" },
+  // change add-harness-session-picker-key-dec15：⌘⇧H 展开 / 收起 harness 会话浮层（来由见 D1306）。
+  { key: "Cmd-Shift-H", command: "harness.sessions", scope: "global", docKey: "D1306" },
 
   // ── 全局：pane 容器（M319，change pane-system-split-view 分组 6.1 的键位指配）
   // 三条命令的默认键位由 **Alex 节点 1 落槌**：split=⌥S / other=⌥O / close=⌥W

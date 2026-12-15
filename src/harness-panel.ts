@@ -373,6 +373,10 @@ export interface HarnessPanelHandle {
   /** 唤起 / 收起（harness.toggle 命令、标题栏 toggle 钮、面板内 Escape 共用这一条路径——
    *  实际开合经 `deps.togglePane` 交装配层执行）。 */
   toggle(): void;
+  /** 展开 / 收起会话浮层（harness.sessions 命令，change add-harness-session-picker-key-dec15）：
+   *  与点击会话段同一条 toggle 路径；展开后焦点进当前项（浮层既有的打开即持焦合同）。
+   *  pane 未打开时由装配层先打开再调用。 */
+  toggleSessions(): void;
   /** 面板是否已挂进 harness pane（= pane 在场）。 */
   isOpen(): boolean;
   /** 重新读一次 `config_get` 里的 provider / configured 读数（设置面板关闭后由装配层调用，
@@ -4623,7 +4627,17 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const emptyQuoteLabel = document.createElement("span");
   emptyQuoteLabel.className = "lumir-hp-empty-tip-label";
   emptyQuoteTip.append(emptyQuoteGesture, emptyQuoteLabel);
-  emptyTips.append(emptyHarnessTip, emptyQuoteTip);
+  // 第三条（change add-harness-session-picker-key-dec15）：⌘⇧H 会话浮层，结构同 harness 那条。
+  const emptySessionTip = document.createElement("li");
+  emptySessionTip.className = "lumir-hp-empty-tip";
+  const emptySessionKey = document.createElement("kbd");
+  emptySessionKey.className = "lumir-hp-empty-key";
+  const emptySessionLabel = document.createElement("span");
+  emptySessionLabel.className = "lumir-hp-empty-tip-label";
+  const emptySessionDesc = document.createElement("span");
+  emptySessionDesc.className = "lumir-hp-empty-tip-desc";
+  emptySessionTip.append(emptySessionKey, emptySessionLabel, emptySessionDesc);
+  emptyTips.append(emptyHarnessTip, emptySessionTip, emptyQuoteTip);
   emptyHint.append(emptyTips);
 
   // 上下文 chip（M370 移位：横线之下、composer 之上——进 composerArea 内、composerBox
@@ -6644,6 +6658,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     emptyHarnessKey.textContent = glyphForCommand("harness.toggle", true);
     emptyHarnessLabel.textContent = t("D1040");
     emptyHarnessDesc.textContent = t("D1114");
+    emptySessionKey.textContent = glyphForCommand("harness.sessions", true);
+    emptySessionLabel.textContent = t("D1308");
+    emptySessionDesc.textContent = t("D1309");
     emptyQuoteGesture.textContent = `${t("D1046")} →`;
     emptyQuoteLabel.textContent = t("D1043");
   }
@@ -10557,10 +10574,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       flushScheduled = false;
       flushChunks();
       // M644（design §3.3）：本拍已在 scroll 事件之后——following 下把本帧排队的写底就地落地
-      //（再等一帧只会让视口永远落后一帧的增量）；detached 下补一次未读扫描（纯思考帧
-      // flushChunks 早退，不经过 contentGrew，思考内容增长也要点亮未读）。
-      if (follow.phase() === "detached") follow.contentGrew();
-      else follow.flushNow();
+      //（再等一帧只会让视口永远落后一帧的增量）；detached 下补一次未读扫描。
+      // 纯思考帧 flushChunks 早退、不经过 contentGrew，但思考块结构（块头）与正文确实让
+      // transcript 变高：两态都必须先报一次增长，否则 following 下 flushNow 没有排队的写底、
+      // 视口停在思考开始前的位置，直到首个正文分片才追上（dec15 实测：发送后思考期落后 59px
+      // 且随思考块增多累积）。contentGrew 在 following 下只排队，flushNow 随即就地落地。
+      follow.contentGrew();
+      follow.flushNow();
     });
   }
 
@@ -13474,6 +13494,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   return {
     toggle: () => deps.togglePane(),
+    toggleSessions: () => {
+      if (mountEl === null) return; // 未挂载：会话段不在 DOM 里，装配层负责先打开 pane
+      if (sessPop.hidden) setSessPop(true);
+      else closeSessPop();
+    },
     isOpen: () => mountEl !== null,
     attachTo,
     focusComposer() {

@@ -3363,6 +3363,15 @@ const COPY_TABLE = {
     zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
     en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
   },
+  // change add-harness-session-picker-key-dec15（D1306–D1309）：⌘⇧H 会话浮层的绑定来由、命令标签、
+  // 空态 tips 第三条的标签与说明。
+  D1306: {
+    zh: "展开 / 收起 harness 会话浮层（change add-harness-session-picker-key-dec15）：harness pane 未打开时先打开，展开后焦点进当前会话项（无当前项取第一项），之后沿用浮层的 ↑↓ / Enter / Esc；再按收起、焦点回会话段。语义取「H = History」，与 ⌘⇧A 同族。取 global——composer 持焦时同样要能按。冲突已核（零冲突，三条独立来源）：① 表内——keys.ts 即真源，⌘⇧H 未被占用；② 原生菜单 accelerator 集合含 Hide ⌘H 与 HideOthers ⌥⌘H，不含 ⇧⌘H；③ macOS 系统级不预置 ⌘⇧H（Finder 的「个人」文件夹快捷键只在 Finder 窗口作用域）。可经 [keys] 重绑 / 解绑",
+    en: "Open / collapse the Harness session popover (change add-harness-session-picker-key-dec15): opens the Harness pane first if needed; on open focus goes to the current session item (or the first item), then the popover's ↑↓ / Enter / Esc apply; pressing again collapses it and returns focus to the session segment. The letter means H = History, same family as ⌘⇧A. Scope is global — it must also work while the composer has focus. Conflicts checked (none, three independent sources): (1) ⇧⌘H is unused in the table (keys.ts is the source of truth); (2) the native menu accelerator set has Hide ⌘H and HideOthers ⌥⌘H but not ⇧⌘H; (3) macOS presets no ⇧⌘H (Finder's Home-folder shortcut is scoped to Finder windows). Can be rebound / unbound via [keys]",
+  },
+  D1307: { zh: "展开或收起 Harness 会话列表", en: "Toggle the Harness session list" },
+  D1308: { zh: "Harness 会话", en: "Harness sessions" },
+  D1309: { zh: "选择并切换。", en: "Pick and switch." },
   // -------------------------------------------------------------------------
   // 审批档位与沙箱级别控件、批准卡新判定依据、工具卡审查结论行
   // （change replace-permission-modes-with-review-tiers-dec12，D1255–D1300；D1250–D1254 是后端 worker 的号段）

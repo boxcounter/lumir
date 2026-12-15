@@ -4629,6 +4629,12 @@ const commands: CommandRuntime = {
   // toggle 路径（面板内经 deps.togglePane 路由到装配层的 openHarnessPane/closeHarnessPane）。
   // 默认键位 ⌘⇧A 在 keys.ts 的 KEY_BINDINGS 里（冲突核实见表条目 D345）。
   "harness.toggle": () => harnessPanel.toggle(),
+  // harness 会话浮层（change add-harness-session-picker-key-dec15，⌘⇧H，来由见 D1306）：pane 未打开
+  // 先打开（不抢 composer 焦点——落点归浮层），再走面板会话段的同一条 toggle。
+  "harness.sessions": () => {
+    if (!harnessPanel.isOpen()) openHarnessPane(false);
+    harnessPanel.toggleSessions();
+  },
   // 标签（M149）：能力与切换在 editor 的会话 API，装配层只做两件它才知道的事——
   // 切换后的表现层对齐（tabs.activateTab → syncActiveDocument）与关标签的确认（都在 src/tabs.ts）。
   // `tab.close` 关的是**前台**标签；逐标签关闭钮走同一条 closeTab（同一个确认）。

@@ -66,7 +66,7 @@ function shapedSelection(state: EditorState, base: EditorSelection): EditorSelec
   return result;
 }
 
-/** 行级口径（M110 callout 首行 / M138 分隔线）：严格重叠——空光标
+/** 行级口径（M110 callout 首行；M138 分隔线自 dec15 起改用 rangeRevealsSource）：严格重叠——空光标
  *  落在行首不触发。 */
 export function touchesSource(state: EditorState, from: number, to: number): boolean {
   return revealSelection(state).ranges.some((r) => r.from < to && r.to > from);

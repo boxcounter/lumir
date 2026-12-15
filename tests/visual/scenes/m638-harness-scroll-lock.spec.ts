@@ -545,3 +545,34 @@ test("尾行布局变化：自动回合在 detached 下不拽视口、不假未�
   m = await readScroll(page);
   expect(Math.abs(m.scrollTop - m.max), "following 下尾行隐藏仍贴底").toBeLessThanOrEqual(1);
 });
+
+test("思考期跟随：回车发送后纯思考分片（无正文）也贴底；脱离态下思考点亮未读", async ({ page }) => {
+  // dec15 缺陷：rAF 尾部 following 分支只 flushNow，而纯思考帧不经过 contentGrew——没有排队的写底，
+  // 思考块出现 / 增长时视口停在发送那一刻，直到首个正文分片才追上（修前实测落后 59px）。
+  await openPanel(page);
+  await primeTranscript(page);
+  await fire(page, { type: "done" });
+  await frames(page, 3);
+  await page.locator(".lumir-hp-composer .cm-content").click();
+  await page.keyboard.type("回车发送");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(2);
+  await frames(page, 3);
+  const sent = await readScroll(page);
+  for (let i = 0; i < 5; i += 1) {
+    await fire(page, { type: "reasoning_chunk", index: i, text: `思考 ${i} `.repeat(30) });
+    await frames(page, 2);
+  }
+  let m = await readScroll(page);
+  expect(m.scrollHeight - sent.scrollHeight, "思考确实让内容变高（否则贴底是空转）").toBeGreaterThan(20);
+  expect(Math.abs(m.scrollTop - m.max), "纯思考期 following 必须贴底（±1px）").toBeLessThanOrEqual(1);
+  expect(m.buttonHidden).toBe(true);
+
+  await wheelOverTranscript(page, -300);
+  const anchored = (await readScroll(page)).scrollTop;
+  await fire(page, { type: "reasoning_chunk", index: 9, text: "脱离后的思考" });
+  await frames(page, 3);
+  m = await readScroll(page);
+  expect(Math.abs(m.scrollTop - anchored), "脱离态下思考不拽视口").toBeLessThanOrEqual(1);
+  expect(m.unread, "脱离态下思考增长点亮未读").toBe(true);
+});
