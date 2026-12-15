@@ -17,7 +17,7 @@
 - [x] 3.4 docs-check 第 10 条（漂移 + 覆盖）
 
 ## 4. 常驻 prompt
-- [ ] 4.1 cron-reference 瘦身、identity 增护栏，context.rs 断言同步
+- [x] 4.1 cron-reference 瘦身、identity 增护栏，context.rs 断言同步
 
 ## 5. 纪律
 - [x] 5.1 AGENTS.md 增「AI 入口」条（文本经 Alex 过目后落地）

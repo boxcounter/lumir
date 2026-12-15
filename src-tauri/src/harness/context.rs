@@ -255,7 +255,12 @@ fn assemble_with_identity(
             vault_local,
         );
     }
-    let skills = discover_skills(vault_root);
+    let mut skills = discover_skills(vault_root);
+    // 内置 lumir 讲的是交互会话的工具（settings_*、cron_*）与产品功能；子运行没有那些工具，索引里不列它
+    // （被 user / vault 同名覆盖后的条目不是 Builtin，照常列出）。
+    if delegation {
+        skills.retain(|skill| skill.source != SkillSource::Builtin);
+    }
     let mut index = String::new();
     for skill in &skills {
         index.push_str(&format!("- {}: {}", skill.name, skill.description));
@@ -809,11 +814,13 @@ mod tests {
             CRON_REFERENCE.contains("cron_task_remove"),
             "{CRON_REFERENCE}"
         );
-        assert!(CRON_REFERENCE.contains("自包含"), "{CRON_REFERENCE}");
-        assert!(
-            CRON_REFERENCE.contains("notify-then-run"),
-            "{CRON_REFERENCE}"
-        );
+        // 与 cron_task_create 工具描述重复的条目（查重 / 自包含 / notify-then-run）已移出常驻段
+        // （change add-harness-self-knowledge）：描述是它们的唯一居所，这里反向钉住不再复制。
+        for removed in ["自包含", "notify-then-run", "先 cron_task_list 看有没有"] {
+            assert!(!CRON_REFERENCE.contains(removed), "常驻段不应复制工具描述：{removed}");
+        }
+        assert!(CRON_REFERENCE.contains("notice"), "{CRON_REFERENCE}");
+        assert!(CRON_REFERENCE.contains("回执"), "{CRON_REFERENCE}");
         for banned in ["LaunchAgent", "launchctl", "crontab", "systemd"] {
             assert!(
                 CRON_REFERENCE.contains(banned),
@@ -1106,7 +1113,8 @@ mod tests {
                 fnv1a64(quote.as_bytes()),
                 quote.len(),
             ),
-            (0x1c010d8daacd293f, 2839, 0x5cba54b785b843b, 1170),
+            // identity 随 change add-harness-self-knowledge 增一条「Lumir 能力优先」护栏（2839 → 3279 字节）。
+            (0x92610927201247fd, 3279, 0x5cba54b785b843b, 1170),
         );
     }
 
@@ -1237,6 +1245,20 @@ mod tests {
     /// 必须写明「找文件 / 目录先 `vault_list`」与「不用 `pwd` / `ls /` / 广域 `find` 探测」。
     /// 真实模型的遵从度是抽样观察，机器能钉的只有「指引在不在」——指引不在时模型没有任何理由
     /// 改变行为，这一条因此是判据 3 的前置条件。
+    /// 能力优先护栏（change add-harness-self-knowledge）：不绕过、先加载 lumir skill、受保护回执原样转达。
+    #[test]
+    fn identity_prompt_carries_the_lumir_capability_first_guard() {
+        for needle in [
+            "不用通用手段绕过",
+            "不手改 config.json",
+            "skill_load lumir",
+            "settings_key_protected",
+            "原样转达",
+        ] {
+            assert!(IDENTITY.contains(needle), "identity 缺 {needle}");
+        }
+    }
+
     #[test]
     fn identity_prompt_prefers_vault_list_for_discovery() {
         assert!(IDENTITY.contains("vault_list"), "{IDENTITY}");
