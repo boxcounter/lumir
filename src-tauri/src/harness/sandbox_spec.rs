@@ -115,13 +115,78 @@ pub fn set_test_home_config_dir(dir: Option<PathBuf>) {
     TEST_HOME_CONFIG_DIR.with(|cell| *cell.borrow_mut() = dir);
 }
 
-/// 全部受保护的配置目录：`config_dir()` 的解析结果 + 默认的 `$HOME/.config/lumir`，规范化后相同只算一个。
+/// 系统账户数据库（`getpwuid_r(getuid())`）里的家目录下的 `.config/lumir`。进程环境变量 `HOME` 可被改写
+/// （评测运行器即如此），此时 `HOME` 推导的目录不是用户真实的配置目录；账户库不受环境变量影响
+///（change config-dir-real-home）。取不到（查询失败、家目录为空或非绝对路径、非 Unix）= `None`，如实跳过。
+/// 单测里绝不查真实账户：默认 `None`，可用 [`set_test_account_home_config_dir`] 注入。
+pub fn account_home_config_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        TEST_ACCOUNT_HOME_CONFIG_DIR.with(|cell| cell.borrow().clone())
+    }
+    #[cfg(all(not(test), unix))]
+    {
+        account_home_dir().map(|h| h.join(".config").join("lumir"))
+    }
+    #[cfg(all(not(test), not(unix)))]
+    {
+        None
+    }
+}
+
+#[cfg(all(not(test), unix))]
+fn account_home_dir() -> Option<PathBuf> {
+    use std::ffi::CStr;
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: getpwuid_r 把结果写进调用方提供的 passwd 与 buf；buf 在读取 pw_dir 期间一直存活。
+    unsafe {
+        let mut buf = vec![0u8; 4096];
+        loop {
+            let mut pwd: libc::passwd = std::mem::zeroed();
+            let mut result: *mut libc::passwd = std::ptr::null_mut();
+            let rc = libc::getpwuid_r(
+                libc::getuid(),
+                &mut pwd,
+                buf.as_mut_ptr() as *mut libc::c_char,
+                buf.len(),
+                &mut result,
+            );
+            if rc == libc::ERANGE && buf.len() < (1 << 20) {
+                buf.resize(buf.len() * 2, 0);
+                continue;
+            }
+            if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
+                return None;
+            }
+            let dir = std::ffi::OsStr::from_bytes(CStr::from_ptr(pwd.pw_dir).to_bytes());
+            let path = PathBuf::from(dir);
+            return (path.is_absolute() && !dir.is_empty()).then_some(path);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_ACCOUNT_HOME_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 测试注入：本线程内 [`account_home_config_dir`] 返回给定目录。
+#[cfg(test)]
+pub fn set_test_account_home_config_dir(dir: Option<PathBuf>) {
+    TEST_ACCOUNT_HOME_CONFIG_DIR.with(|cell| *cell.borrow_mut() = dir);
+}
+
+/// 全部受保护的配置目录：`config_dir()` 的解析结果 + 默认的 `$HOME/.config/lumir` + 账户库家目录下的 `.config/lumir`，规范化后相同只算一个。
 /// 沙箱（`prepare`）与 vault 工具闸（`policy::in_lumir_config_dir`）共用这一个集合。
 pub fn sandbox_config_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
-    for dir in [sandbox_config_dir(), default_home_config_dir()]
-        .into_iter()
-        .flatten()
+    for dir in [
+        sandbox_config_dir(),
+        default_home_config_dir(),
+        account_home_config_dir(),
+    ]
+    .into_iter()
+    .flatten()
     {
         let key = canonicalize_lenient(&dir).unwrap_or_else(|_| dir.clone());
         if !dirs.iter().any(|existing| {
