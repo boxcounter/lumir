@@ -12,6 +12,6 @@
 - [x] 3.1 无变化：lumir skill 运行环境节已写明配置目录对 `cli_run` 与 vault 工具不可读，本 change 不改模型可见的工具或行为描述，无新 capability；不重新生成 `SKILL.md`
 
 ## 4. 验证
-- [ ] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
-- [ ] 4.2 `scripts/gate.sh quick` 全绿，附 `GATE RESULT` 原文与退出码
+- [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
+- [x] 4.2 `scripts/gate.sh quick` 全绿，附 `GATE RESULT` 原文与退出码
 - [ ] 4.3 节点 2 记录按 `proposal.md` 的五态表填写
