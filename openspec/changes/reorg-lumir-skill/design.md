@@ -82,3 +82,5 @@ src-tauri/src/harness/skills/lumir/
 - **applies 两头说**：「需要重启，或者不重启也行」判错——`或者` / `也可以` 不再是条件引导词，只剥 `如果|若|要是|假如|想|希望` 引导的分句。反例自测 2 条（旧引导词下红、收窄后绿）。
 - **config.md 空格子**：去噪后整格为空记「—」（`providers.<id>` 生效时机格），自测钉住不出现空格子。
 - 六臂离线重判（在本提交上）：答对数全部不变——opus current 基线 228/290、no-skill 108/280，终版 270/289；deepseek-flash current 基线 252/289、no-skill 115/260，终版 273/293。
+
+- 基线 `.local/evals/2026-12-15/meta.json` 的 `skill_sha` 原记为 db4b2b51（旧版 eval.mjs 判分时取当前工作树，对应 b230686c 的 SKILL.md）；评审 r1-delta2 按会话内 skill_load 正文反算为 b04a8e09（= 0ef6ca36 的 SKILL.md），已手工更正。后续宜由运行器在运行时写入 skill_sha。
