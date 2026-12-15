@@ -48,7 +48,7 @@ import { appRewrite, trustedLoad } from "./editor-annotations";
 import { mathSpansInWindow } from "./preview/math-lex";
 import type { MathSpan } from "./preview/math-lex";
 import { isMermaidFence } from "./preview/block-nodes";
-import { findTables, tableAt } from "./preview/table";
+import { findTables, isGridTable, tableAt } from "./preview/table";
 import type { TableModel, TableRow } from "./preview/table";
 import { selectionNormalization } from "./selection-normalize";
 import { compositionPrefixGuard } from "./composition-prefix-guard";
@@ -330,7 +330,7 @@ function routeGridTable(
   const hi = Math.max(from, target.head);
   const tree = ensureSyntaxTree(view.state, hi, 25) ?? syntaxTree(view.state);
   const tables = findTables((s, e) => doc.sliceString(s, e), doc.length, tree, lo, hi)
-    .filter((t) => t.rectangular && !t.degraded);
+    .filter(isGridTable);
   if (tables.length === 0) return target;
   const goalColumn = main.goalColumn ?? (() => {
     // 与 moveCaretVertically 的起点归一化同理：DOM 回读后 assoc 归 0，隐藏
@@ -377,7 +377,7 @@ function touchesGridTable(state: EditorState, a: number, b: number): boolean {
   const hi = Math.max(a, b);
   const tree = ensureSyntaxTree(state, hi, 25) ?? syntaxTree(state);
   const tables = findTables((s, e) => doc.sliceString(s, e), doc.length, tree, lo, hi)
-    .filter((t) => t.rectangular && !t.degraded);
+    .filter(isGridTable);
   return tableAt(tables, a) !== undefined || tableAt(tables, b) !== undefined;
 }
 

@@ -12,7 +12,7 @@
 // 纪律：本文件不得出现 strip-only 不支持的语法（enum、构造函数参数属性等），否则单测层加载不了。
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import { findTables, tableAt } from "./preview/table";
+import { findTables, isGridTable, tableAt } from "./preview/table";
 import type { TableModel } from "./preview/table";
 
 /** 光标所在 grid 表格 cell 的可见内容区间；落点在行内但不在 cell 内容区（隐藏管道符区 /
@@ -46,10 +46,10 @@ export function gridTablesInRange(state: EditorState, from: number, to: number):
   const candidates = findTables(source, state.doc.length, tree, from, Math.max(from, to));
   const verified: TableModel[] = [];
   for (const candidate of candidates) {
-    if (!candidate.rectangular || candidate.degraded) continue;
+    if (!isGridTable(candidate)) continue;
     const full = findTables(source, state.doc.length, tree, candidate.from, candidate.to)
       .find((table) => table.from === candidate.from && table.to === candidate.to);
-    if (full && full.rectangular && !full.degraded) verified.push(full);
+    if (full && isGridTable(full)) verified.push(full);
   }
   return verified;
 }

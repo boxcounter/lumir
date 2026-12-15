@@ -24,7 +24,7 @@ import { detectFrontmatter, frontmatterBlockField } from "./frontmatter";
 import type { FrontmatterBlock } from "./frontmatter";
 import { standardImageTarget, standardLinkParts } from "./links";
 import { rangeRevealsSource, touchesSource } from "./reveal-gate";
-import { findTables, tableAt } from "./table";
+import { findTables, isGridTable, tableAt } from "./table";
 import type { TableModel } from "./table";
 import { withinWikilinkSpan } from "./wikilinks";
 
@@ -45,7 +45,8 @@ export function isEmphasisNode(node: { name: string }): boolean {
 export function prunedByBlockContext(ctx: BlockContext, from: number, to: number): boolean {
   const fm = ctx.frontmatter;
   if (fm !== null && from >= fm.from && to <= fm.to) return true;
-  return tableAt(ctx.tables, from, to)?.degraded === true;
+  const table = tableAt(ctx.tables, from, to);
+  return table !== undefined && !isGridTable(table);
 }
 
 /** 落点修正侧现算块上下文：frontmatter 取 livePreview 装的同一个 StateField（缺省时现检测），

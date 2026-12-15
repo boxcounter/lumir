@@ -72,7 +72,7 @@ import { sampleCallback } from "../diagnostics";
 import { focusPreservingReadingPosition } from "../scroll-position-view";
 import type { LinkResolveResult } from "../bindings/LinkResolveResult";
 import { BlockWrapper } from "@codemirror/view";
-import { findTables, fullscreenTableAt, tableAt, tableRowsInRange, degradationNotice, type TableModel } from "./table";
+import { findTables, fullscreenTableAt, isGridTable, tableAt, tableRowsInRange, degradationNotice, type TableModel } from "./table";
 import { TABLE_SLOT_CLASS, TableFullscreenTrigger } from "./table-trigger";
 import {
   CODEBLOCK_SLOT_CLASS,
@@ -442,7 +442,7 @@ function tableWrappers(view: EditorView) {
     }, DISCOVERY_RETRY_DELAY);
   }
   const wrappers = models
-    .filter((table) => table.rectangular && !table.degraded)
+    .filter(isGridTable)
     .flatMap((table, index) => {
       const start = view.state.doc.lineAt(table.from).from;
       const label = t("D211", { index: index + 1 });
@@ -500,7 +500,7 @@ function fullscreenTargetOf(grid: HTMLElement): TableFullscreenTarget | null {
  * 两个命中入口（spec 的命中条件 ②③）：
  *
  *   ① **表格滚动容器持焦**：容器元素本身就是「这张表当前渲染为 grid」的证据——装饰层只为
- *      `rectangular && !degraded` 的表建容器（同一个 filter，见 tableWrappers），降级表没有
+ *      `isGridTable`（矩形且未降级）的表建容器（同一个 filter，见 tableWrappers），降级表没有
  *      容器可言。这条不看 caret：滑块用户点了容器、或点了触发钮之后 caret 可能还留在原地。
  *   ② **caret 在表内**：先用模型判「落在一张当前渲染为 grid 的表内」（`fullscreenTableAt`
  *      的纯函数，判据与 ① 同源），再用 DOM 定位要克隆的元素——模型说能放大、DOM 里却还没有
@@ -880,7 +880,7 @@ export function livePreview(ctx: PreviewContext) {
         if (pos === null) return false;
         const { from, to } = tableDiscoveryRange(view);
         const table = tableAt(tableModels(view.state, from, to).models, pos);
-        if (!table || table.degraded) return false;
+        if (!table || !isGridTable(table)) return false;
         const slot = tableRowsInRange(table, pos, pos)[0]?.slots.find((s) => pos >= s.from && pos <= s.to);
         if (!slot) return false;
         const text = view.state.doc.sliceString(slot.from, slot.to);
@@ -1096,7 +1096,7 @@ function collectTableDecorations(view: EditorView, tables: readonly TableModel[]
     decos.push(Decoration.mark({ class: CELL_TEXT_SELECTED_CLASS }).range(paint.inCell.from, paint.inCell.to));
   }
   for (const table of tables) {
-    if (table.degraded || table.to < from || table.from > to) continue;
+    if (!isGridTable(table) || table.to < from || table.from > to) continue;
     const wholeTable = enclosed.has(table.from);
     for (const row of tableRowsInRange(table, from, to)) {
       const rowIndex = table.rows.indexOf(row);
@@ -1172,7 +1172,7 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
   // 降级表 / 非矩形表天然没有它们：那两类没有 `.cm-lp-table` 子树，装饰也不会走到这里。
   // 组内自左至右「复制 → 放大」——复制钮的偏移因此固定在放大钮左侧（见 style.css）。
   for (const table of tables) {
-    if (table.degraded || !table.rectangular) continue;
+    if (!isGridTable(table)) continue;
     const head = view.state.doc.lineAt(table.from).from;
     const range = { kind: "table", from: table.from, to: table.to } as const;
     decos.push(
@@ -1191,7 +1191,7 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
 
   for (const vr of view.visibleRanges) {
     for (const table of tables) {
-      if (!table.degraded || table.to < vr.from || table.from > vr.to) continue;
+      if (isGridTable(table) || table.to < vr.from || table.from > vr.to) continue;
       const line = view.state.doc.lineAt(table.from);
       // 降级文案带原因与出错行号（M138）：同一句话既上屏（style.css 的 ::after
       // 经 data 属性取用）也进 aria-label，读屏与视觉看到的是同一份归因。
@@ -1213,13 +1213,13 @@ function buildDecorations(view: EditorView, ctx: PreviewContext): DecorationSet 
       (f, t) => {
         const table = tableAt(tables, f);
         if (!table) return false;
-        if (table.degraded) return true;
+        if (!isGridTable(table)) return true;
         const slot = tableRowsInRange(table, f, f)[0]?.slots.find((s) => f >= s.from && f < s.to);
         return !slot || t > slot.to;
       },
       (f, t) => {
         const table = tableAt(tables, f);
-        if (!table || table.degraded) return false;
+        if (!table || !isGridTable(table)) return false;
         const slot = tableRowsInRange(table, f, f)[0]?.slots.find((s) => f >= s.from && f < s.to);
         return slot !== undefined && t <= slot.to;
       },
@@ -1325,7 +1325,7 @@ function containerBlocks(view: EditorView): ContainerBlock[] {
   };
   for (const block of codeBlocksIn(view)) push(block.from, block.to, "code");
   for (const table of tableModels(view.state, from, to).models) {
-    if (table.rectangular && !table.degraded) push(table.from, table.to, "table");
+    if (isGridTable(table)) push(table.from, table.to, "table");
   }
   view.state.field(mathBlockDecorations, false)?.between(from, to, (start, end) => {
     push(start, end, "math");
