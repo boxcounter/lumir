@@ -30,6 +30,15 @@
 - 产品代码零改动（候选与 no-skill 臂的注入方式见 design D3，若核实需要产品侧 seam 则属待裁决点 1）。
 - 无兼容层：无既有消费者。
 
-## 待 Alex 裁决
+## 节点 1 代裁
 
-见 design.md「待裁决点」。
+lead 代裁（Alex 2026-12-15 授权原话：「可以。额度不设上限。」，范围为 eval 与 SKILL.md 重组两个 change）：
+
+1. no-skill 臂：先按零产品改动的覆盖写法验证（索引不出现 lumir、`skill_load lumir` 不返回正文）；失败则允许加仅测试可见的开关（`cfg(test)` 或 test-only 构造参数），不得改变产品运行期行为，并在 design 记录。
+2. 重复次数 R=3（基线与 candidate 同）。
+3. 约 100 题、手写 ≤30%，接受。
+4. summary 加「答对率 / 千 token」附加列，不作通过判据。
+5. 跑两个模型：主模型 = Alex 默认会话 provider 的生效模型（配置副本里 zsxq-router / claude-opus-5-5），稳健性检查 = deepseek / deepseek-flash。基线与 candidate 逐模型同口径。
+6. 不用 LLM 判官。
+
+配置口径：真实 config.json 只读复制到临时目录（副本去掉 cron.tasks、`last_vault` 指合成 vault），经显式环境变量传给运行器，跑完删除副本；api_key 不打印、不落盘；不写原件。
