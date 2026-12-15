@@ -43,3 +43,15 @@
 | machine PASS | 见完工报告 | `GATE RESULT` 原文行 + 退出码随完工报告 |
 | native PASS | 不适用 | 账户库无法在真机改写，由 seam 单测钉住 |
 | archived | 否 | 待归档 |
+
+## 节点 2 归档记录
+
+机器 + 独立评审放行（五要件）：
+
+1. 方案：节点 1 lead 代裁（纯收紧）。
+2. 评审：r1 clean，建议 merge（绑 125fdc0c），`.local/reviews/config-dir-real-home-review-r1.md`；M1（真实 getpwuid_r 分支无测试执行，系 spec「测试不碰真实账户」的直接后果）与 N1/N2（测试写法一致性、panic 残留临时目录）lead 代裁接受不改。
+3. tasks 全勾（4.3 即本记录）。
+4. 门禁：125fdc0c 上 `GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）` 退出码 0（SKIP 为 tsc-visual 本地依赖未装）；native PASS 不适用：模型可见行为不变，沙箱拒读已由场景 943 覆盖。
+5. 规格对账见归档输出。
+
+状态分列：implemented 125fdc0c；released 否：本批不打包；archived 见归档提交。

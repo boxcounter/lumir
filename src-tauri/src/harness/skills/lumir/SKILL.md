@@ -375,6 +375,7 @@ description: Lumir 自身的功能清单、配置键表（含哪些配置能改�
 - 内置 Lumir 知识 skill
 - Lumir 能力优先护栏
 - Lumir 配置目录对命令与 vault 工具不可读
+- 系统账户家目录下的配置目录同样受保护
 
 ### harness-subagents
 

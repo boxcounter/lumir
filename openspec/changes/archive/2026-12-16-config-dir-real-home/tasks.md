@@ -14,4 +14,4 @@
 ## 4. 验证
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 4.2 `scripts/gate.sh quick` 全绿，附 `GATE RESULT` 原文与退出码
-- [ ] 4.3 节点 2 记录按 `proposal.md` 的五态表填写
+- [x] 4.3 节点 2 记录按 `proposal.md` 的五态表填写
