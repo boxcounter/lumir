@@ -920,6 +920,8 @@ struct DenyFilter<'a> {
     root: &'a Path,
     canon_root: Option<std::path::PathBuf>,
     policy: crate::policy::Policy,
+    /// 配置目录守卫：构造时算一次（目录集合 / config.json 的 inode / vault 根），逐条目只做前缀比较。
+    config: crate::policy::ConfigGuard,
 }
 
 impl<'a> DenyFilter<'a> {
@@ -929,6 +931,7 @@ impl<'a> DenyFilter<'a> {
             root,
             canon_root: root.canonicalize().ok(),
             policy,
+            config: crate::policy::ConfigGuard::load(root),
         })
     }
 
@@ -936,6 +939,12 @@ impl<'a> DenyFilter<'a> {
         match &self.canon_root {
             Some(canon_root) => {
                 crate::policy::entry_denied(self.root, canon_root, &self.policy, rel, is_dir)
+                    // Lumir 配置目录落在 vault 内：列表 / 搜索同样不出现、不读正文（change protect-lumir-config-read）。
+                    || self
+                        .root
+                        .join(rel)
+                        .canonicalize()
+                        .is_ok_and(|canon| self.config.hits(&canon))
             }
             // vault 根解析不了：fail-closed。
             None => true,
@@ -3042,6 +3051,140 @@ mod tests {
         let matches = out.value["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0]["path"], "docs/b.txt");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Lumir 配置目录落在 vault 内（vault 开在 HOME 上、或 XDG_CONFIG_HOME 指进 vault）时，`vault_read` /
+    /// `vault_search` / `vault_list` 都不得读到 / 列出它（change protect-lumir-config-read）：配置目录里有
+    /// 全部 provider 的 api_key，读取配置的唯一通道是 `settings_read`。两种落点：可见目录与隐藏目录
+    ///（隐藏目录不进 search / list 的枚举，但 `vault_read` 直接点名能读到）。
+    #[test]
+    fn vault_tools_never_reveal_the_lumir_config_dir_inside_the_vault() {
+        for (name, rel) in [
+            ("cfg-visible", "cfg/lumir"),
+            ("cfg-hidden", ".config/lumir"),
+        ] {
+            let (root, _policy) = fixture_vault(name);
+            let cfg = root.join(rel);
+            std::fs::create_dir_all(&cfg).unwrap();
+            std::fs::write(
+                cfg.join("config.json"),
+                "{\"api_key\":\"VTCFGKEY-needle\"}\n",
+            )
+            .unwrap();
+            std::fs::write(root.join("pub.md"), "VTCFGKEY-needle public\n").unwrap();
+            std::os::unix::fs::symlink(cfg.join("config.json"), root.join("link.md")).unwrap();
+            let defaults = crate::config::VaultConfig::default();
+            let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
+            let ctx = ctx(&root, &policy, &[]);
+            let file = format!("{rel}/config.json");
+
+            // 对照：配置目录没登记时它只是 vault 里的普通文件（证明下面的拦截来自这条规则）。
+            super::super::sandbox_spec::set_test_config_dir(None);
+            if rel == "cfg/lumir" {
+                let open = vault_read(&serde_json::json!({"path": file}), &ctx);
+                assert!(open.succeeded(), "{name}：未登记时可读（对照）{open:?}");
+            }
+
+            super::super::sandbox_spec::set_test_config_dir(Some(cfg.clone()));
+            let read = vault_read(&serde_json::json!({"path": file}), &ctx);
+            let via_link = vault_read(&serde_json::json!({"path": "link.md"}), &ctx);
+            let list_dir = vault_list(&serde_json::json!({"path": rel}), &ctx);
+            let list_all = vault_list(&serde_json::json!({"recursive": true}), &ctx);
+            let search = vault_search(&serde_json::json!({"query": "VTCFGKEY"}), &ctx);
+            let control = vault_read(&serde_json::json!({"path": "pub.md"}), &ctx);
+            super::super::sandbox_spec::set_test_config_dir(None);
+
+            for (what, out) in [
+                ("直接读", &read),
+                ("经符号链接读", &via_link),
+                ("列配置目录", &list_dir),
+            ] {
+                assert!(!out.succeeded(), "{name}：{what}不该成功 {out:?}");
+                assert_eq!(
+                    out.value["code"], "fs_not_found",
+                    "{name}：{what}与不存在同形 {out:?}"
+                );
+            }
+            let listed = list_all.value["entries"].to_string();
+            assert!(
+                !listed.contains("config.json") && !listed.contains("lumir"),
+                "{name}：{listed}"
+            );
+            let hits = search.value["matches"].to_string();
+            assert!(hits.contains("pub.md"), "{name}：对照文件仍可搜 {hits}");
+            assert!(!hits.contains("config.json"), "{name}：{hits}");
+            assert!(control.succeeded(), "{name}：{control:?}");
+            std::fs::remove_dir_all(&root).ok();
+        }
+    }
+
+    /// vault 开在 HOME 上、XDG_CONFIG_HOME 指向别处时，默认的 `$HOME/.config/lumir`（在 vault 内）同样读不到。
+    #[test]
+    fn vault_read_denies_the_default_home_config_dir_inside_the_vault() {
+        let (root, _policy) = fixture_vault("cfg-home-default");
+        let cfg = root.join(".config/lumir");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("config.json"), "{\"api_key\":\"HOMEKEY\"}\n").unwrap();
+        std::fs::create_dir_all(root.join(".config/other")).unwrap();
+        std::fs::write(root.join(".config/other/c.toml"), "x\n").unwrap();
+        let defaults = crate::config::VaultConfig::default();
+        let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
+        let ctx = ctx(&root, &policy, &[]);
+        super::super::sandbox_spec::set_test_home_config_dir(Some(cfg.clone()));
+        let read = vault_read(
+            &serde_json::json!({"path": ".config/lumir/config.json"}),
+            &ctx,
+        );
+        let other = vault_read(&serde_json::json!({"path": ".config/other/c.toml"}), &ctx);
+        super::super::sandbox_spec::set_test_home_config_dir(None);
+        assert_eq!(read.value["code"], "fs_not_found", "{read:?}");
+        assert!(other.succeeded(), "不 deny 整个 .config：{other:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 评审 r1 的三条边界：off 档下 vault 工具仍拦（它不看沙箱级别）、config.json 的预建硬链接按 (dev, ino) 拦、
+    /// 非绝对路径的配置目录候选被过滤（不让整个 vault 静默不可读，其余候选照常保护）。
+    #[test]
+    fn vault_config_guard_covers_off_level_hardlinks_and_relative_candidates() {
+        let (root, _policy) = fixture_vault("cfg-guard-edges");
+        let cfg = root.join("cfg/lumir");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("config.json"), "{\"api_key\":\"EDGEKEY\"}\n").unwrap();
+        std::fs::write(root.join("pub.md"), "pub\n").unwrap();
+        std::fs::create_dir_all(root.join(".lumir")).unwrap();
+        std::fs::write(
+            root.join(".lumir/permissions.json"),
+            "{\"sandbox\": \"off\"}\n",
+        )
+        .unwrap();
+        std::fs::hard_link(cfg.join("config.json"), root.join("hl.md")).unwrap();
+        let defaults = crate::config::VaultConfig::default();
+        let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
+        let ctx = ctx(&root, &policy, &[]);
+        let read = |path: &str| vault_read(&serde_json::json!({"path": path}), &ctx);
+
+        super::super::sandbox_spec::set_test_config_dir(Some(cfg.clone()));
+        // off 档：沙箱不保护，vault 工具侧仍拦（目录内路径与 config.json 的硬链接）。
+        assert_eq!(read("cfg/lumir/config.json").value["code"], "fs_not_found");
+        let linked = read("hl.md");
+        assert_eq!(linked.value["code"], "fs_not_found", "硬链接：{linked:?}");
+        assert!(read("pub.md").succeeded());
+        // 无关的多链接文件不误伤。
+        std::fs::hard_link(root.join("pub.md"), root.join("pub2.md")).unwrap();
+        assert!(read("pub2.md").succeeded());
+
+        // 相对路径候选（XDG_CONFIG_HOME 写成相对路径）：过滤掉，vault 不会整体不可读；绝对候选照常保护。
+        super::super::sandbox_spec::set_test_config_dir(Some(std::path::PathBuf::from(
+            "rel/lumir",
+        )));
+        super::super::sandbox_spec::set_test_home_config_dir(Some(cfg.clone()));
+        let pub_ok = read("pub.md");
+        let cfg_denied = read("cfg/lumir/config.json");
+        super::super::sandbox_spec::set_test_config_dir(None);
+        super::super::sandbox_spec::set_test_home_config_dir(None);
+        assert!(pub_ok.succeeded(), "{pub_ok:?}");
+        assert_eq!(cfg_denied.value["code"], "fs_not_found", "{cfg_denied:?}");
         std::fs::remove_dir_all(&root).ok();
     }
 

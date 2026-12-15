@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "CFG 占位：场景在起 app 后用 envWrite 写入真实脚本（路径含 $env，运行期才确定）。"
+    }
+  ]
+}

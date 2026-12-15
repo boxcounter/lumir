@@ -14,6 +14,7 @@ description: Lumir 自身的功能清单、配置键表（含哪些配置能改�
 - 沙箱级别：strict / permissive 由 permissions_update 切换；off 只能由用户在界面上直接操作。
 - 定时任务：只能用 cron_task_create / cron_task_list / cron_task_remove；任务只在 Lumir 运行时触发，没有系统级守护。
 - 配置：config.json 是用户配置的唯一真源。读用 settings_read，改用 settings_update（每次都弹批准卡，逐条显示「键：旧值 → 新值」）。下面「配置键表」里的键不是都能经工具修改：受保护键与白名单外的键，工具会整笔拒绝。
+- Lumir 配置目录（含 config.json 与其中的 provider 密钥）对 cli_run 与 vault 类工具不可读：配置只能经 settings_read 读（密钥只回末 4 位），不要用 cat / 读文件之类手段去读它；被拒时如实告诉用户，不要换路径重试。沙箱级别为 off 时没有这层保护，所以 off 只能由用户在界面上直接开启。
 - 无人值守运行（cron 触发的会话轮）与子运行拿不到 settings_read / settings_update / permissions_update / cron_task_*：在那些运行里遇到相关请求，如实说明做不到，不要改用手编文件或其它通用手段。
 - settings_update 回执里 applies 为 restart 的键需重启 Lumir 才生效，必须如实告诉用户。
 
@@ -373,6 +374,7 @@ description: Lumir 自身的功能清单、配置键表（含哪些配置能改�
 - 会话浮层的键盘入口
 - 内置 Lumir 知识 skill
 - Lumir 能力优先护栏
+- Lumir 配置目录对命令与 vault 工具不可读
 
 ### harness-subagents
 

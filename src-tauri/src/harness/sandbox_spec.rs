@@ -83,6 +83,56 @@ thread_local! {
     static TEST_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
+/// 默认配置目录 `$HOME/.config/lumir`（`config_dir()` 在 `XDG_CONFIG_HOME` 未设置时落的位置）。
+/// `XDG_CONFIG_HOME` 指向别处时它仍是用户真实的配置目录（里面有真实的 provider 密钥），所以也算受保护目录
+///（change protect-lumir-config-read；Windows 没有这个默认位置）。HOME 取不到 = `None`，如实跳过。
+/// 单测里不碰真实 HOME：默认 `None`，可用 [`set_test_home_config_dir`] 注入。
+pub fn default_home_config_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        TEST_HOME_CONFIG_DIR.with(|cell| cell.borrow().clone())
+    }
+    #[cfg(all(not(test), not(target_os = "windows")))]
+    {
+        std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(|h| PathBuf::from(h).join(".config").join("lumir"))
+    }
+    #[cfg(all(not(test), target_os = "windows"))]
+    {
+        None
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_HOME_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 测试注入：本线程内 [`default_home_config_dir`] 返回给定目录。
+#[cfg(test)]
+pub fn set_test_home_config_dir(dir: Option<PathBuf>) {
+    TEST_HOME_CONFIG_DIR.with(|cell| *cell.borrow_mut() = dir);
+}
+
+/// 全部受保护的配置目录：`config_dir()` 的解析结果 + 默认的 `$HOME/.config/lumir`，规范化后相同只算一个。
+/// 沙箱（`prepare`）与 vault 工具闸（`policy::in_lumir_config_dir`）共用这一个集合。
+pub fn sandbox_config_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in [sandbox_config_dir(), default_home_config_dir()]
+        .into_iter()
+        .flatten()
+    {
+        let key = canonicalize_lenient(&dir).unwrap_or_else(|_| dir.clone());
+        if !dirs.iter().any(|existing| {
+            canonicalize_lenient(existing).unwrap_or_else(|_| existing.clone()) == key
+        }) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
 /// 测试注入：本线程内 [`sandbox_config_dir`] 返回给定目录。
 #[cfg(test)]
 pub fn set_test_config_dir(dir: Option<PathBuf>) {
@@ -100,13 +150,8 @@ pub fn prepare(vault_root: &Path) -> Result<SandboxPlan, PrepareError> {
         });
     }
     let registry = registered_roots().map_err(PrepareError::Unavailable)?;
-    build_with_config_dir(
-        vault_root,
-        &policy,
-        &registry,
-        sandbox_config_dir().as_deref(),
-    )
-    .map_err(PrepareError::Unavailable)
+    build_with_config_dirs(vault_root, &policy, &registry, &sandbox_config_dirs())
+        .map_err(PrepareError::Unavailable)
 }
 
 /// 提权路径与已登记 vault 的关系检查（评审 review-c-r1 P1-1）：返回 `Some(原因)` ⇒ 拒绝这条提权路径。
@@ -184,6 +229,17 @@ pub fn build_with_config_dir(
     registry: &[PathBuf],
     config_dir: Option<&Path>,
 ) -> Result<SandboxPlan, SandboxError> {
+    let dirs: Vec<PathBuf> = config_dir.map(Path::to_path_buf).into_iter().collect();
+    build_with_config_dirs(current_root, policy, registry, &dirs)
+}
+
+/// 同 [`build_with_config_dir`]，配置目录是一个集合（`config_dir()` 解析结果 + 默认 `$HOME/.config/lumir`）。
+pub fn build_with_config_dirs(
+    current_root: &Path,
+    policy: &Policy,
+    registry: &[PathBuf],
+    config_dirs: &[PathBuf],
+) -> Result<SandboxPlan, SandboxError> {
     if policy.sandbox_mode() == SandboxMode::Off {
         return Ok(SandboxPlan {
             spec: SandboxSpec::empty(SandboxLevel::Off),
@@ -219,7 +275,7 @@ pub fn build_with_config_dir(
     spec.policy_dirs.push(current.join(POLICY_DIR_REL));
 
     // 1b. Lumir 配置目录：读写都拒（读 deny 同时带「不可改名 / 删除 / 克隆」的祖先链保护）。
-    if let Some(config_dir) = config_dir {
+    for config_dir in config_dirs {
         let config = canonicalize_lenient(config_dir)?;
         // 当前 vault 恰在配置目录里（只有合成环境才会）：挖掉它，否则连 cwd 都读不了。
         let except = if current.starts_with(&config) {
