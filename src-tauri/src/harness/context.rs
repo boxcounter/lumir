@@ -350,7 +350,16 @@ fn read_vault_agents_md(vault_root: &Path, path: &Path) -> Option<String> {
 pub enum SkillSource {
     User,
     Vault,
+    /// 编译期嵌入的内置 Skill（change add-harness-self-knowledge）：优先级最低，同名被 user / vault 覆盖。
+    Builtin,
 }
+
+/// 内置 `lumir` Skill 的正文（生成物，`scripts/gen-lumir-skill.mjs` 产出并入库，门禁比对漂移）。
+pub const BUILTIN_LUMIR_SKILL: &str = include_str!("skills/lumir/SKILL.md");
+/// 内置 Skill 的名字。
+pub const BUILTIN_LUMIR_SKILL_NAME: &str = "lumir";
+/// 内置 Skill 没有磁盘目录；`dir` 填这个占位，`skill_load` 按 `source == Builtin` 走嵌入文本，不读它。
+pub const BUILTIN_SKILL_DIR: &str = "<builtin>/lumir";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SkillInvocation {
@@ -441,6 +450,18 @@ pub fn skill_dir_without_manifest(vault_root: &Path, name: &str) -> bool {
 pub fn discover_skills(vault_root: &Path) -> Vec<SkillEntry> {
     let mut by_name: std::collections::HashMap<String, SkillEntry> =
         std::collections::HashMap::new();
+    // 第三个来源「内置」先入表：最低优先级，user-wide / vault-wide 同名整项覆盖它。
+    let (description, invocation) = parse_skill_metadata(BUILTIN_LUMIR_SKILL);
+    by_name.insert(
+        BUILTIN_LUMIR_SKILL_NAME.to_string(),
+        SkillEntry {
+            name: BUILTIN_LUMIR_SKILL_NAME.to_string(),
+            description,
+            source: SkillSource::Builtin,
+            invocation,
+            dir: PathBuf::from(BUILTIN_SKILL_DIR),
+        },
+    );
     let roots = [
         (home_dir().join(".agents").join("skills"), SkillSource::User),
         (
@@ -607,12 +628,55 @@ mod tests {
         .unwrap();
 
         let skills = discover_skills(&vault);
-        assert_eq!(skills.len(), 2);
+        assert_eq!(skills.len(), 3, "两个 vault Skill + 内置 lumir");
         let demo = skills.iter().find(|s| s.name == "demo-skill").unwrap();
         assert_eq!(demo.description, "vault demo-skill");
         assert!(demo.dir.starts_with(&vault));
         let notes = skills.iter().find(|s| s.name == "notes").unwrap();
         assert_eq!(notes.description, "no frontmatter");
+    }
+
+    /// 内置 lumir（change add-harness-self-knowledge 3.1）：第三个来源、优先级最低——vault-wide 与
+    /// user-wide 同名整项覆盖；没有覆盖时来源是 Builtin，description 取自嵌入正文的 frontmatter。
+    #[test]
+    fn builtin_lumir_is_discovered_and_overridden_by_user_and_vault() {
+        let _lock = crate::test_support::xdg_test_lock();
+        let home = tmpdir("home-builtin");
+        let vault = tmpdir("vault-builtin");
+        _lock.set_home(&home);
+
+        let skills = discover_skills(&vault);
+        let builtin = skills.iter().find(|s| s.name == "lumir").expect("内置 lumir");
+        assert_eq!(builtin.source, SkillSource::Builtin);
+        assert_eq!(builtin.description, parse_skill_metadata(BUILTIN_LUMIR_SKILL).0);
+        assert!(!builtin.description.is_empty());
+        assert!(builtin.invocation.model_invocable && builtin.invocation.valid);
+
+        // user-wide 同名覆盖内置。
+        fs::create_dir_all(home.join(".agents/skills/lumir")).unwrap();
+        fs::write(
+            home.join(".agents/skills/lumir/SKILL.md"),
+            "---\ndescription: user lumir\n---\nuser body",
+        )
+        .unwrap();
+        let skills = discover_skills(&vault);
+        let user = skills.iter().find(|s| s.name == "lumir").unwrap();
+        assert_eq!((user.source, user.description.as_str()), (SkillSource::User, "user lumir"));
+
+        // vault-wide 再覆盖 user-wide。
+        fs::create_dir_all(vault.join(".agents/skills/lumir")).unwrap();
+        fs::write(
+            vault.join(".agents/skills/lumir/SKILL.md"),
+            "---\ndescription: vault lumir\n---\nvault body",
+        )
+        .unwrap();
+        let skills = discover_skills(&vault);
+        assert_eq!(skills.iter().filter(|s| s.name == "lumir").count(), 1);
+        let vault_entry = skills.iter().find(|s| s.name == "lumir").unwrap();
+        assert_eq!(
+            (vault_entry.source, vault_entry.description.as_str()),
+            (SkillSource::Vault, "vault lumir")
+        );
     }
 
     #[test]
@@ -887,7 +951,7 @@ mod tests {
             "{vault_local:?}"
         );
         let skills = by_source("skill_index");
-        assert_eq!(skills.skills, Some(1));
+        assert_eq!(skills.skills, Some(2), "一个 vault Skill + 内置 lumir");
         assert!(skills.exists && skills.bytes > 0, "{skills:?}");
 
         // 换到「空 HOME」+ 无 AGENTS.md / 无 skills 的 vault：三层与索引静默跳过，
@@ -915,8 +979,9 @@ mod tests {
             !assembled.manifest[7].exists,
             "本地覆盖层缺失须记 exists:false"
         );
-        assert_eq!(assembled.manifest[8].skills, Some(0));
-        assert!(!assembled.manifest[8].exists);
+        // 没有任何磁盘 Skill 时索引里仍有内置 lumir（常驻，change add-harness-self-knowledge）。
+        assert_eq!(assembled.manifest[8].skills, Some(1));
+        assert!(assembled.manifest[8].exists);
     }
 
     /// 三层齐备（change `harness-agents-local-md` design §4-1）：三份文件内容都在文本中、
@@ -1087,6 +1152,11 @@ mod tests {
             PATH_REFERENCE.trim_end(),
             CRON_REFERENCE.trim_end()
         );
+        // 内置 lumir 常驻 Skill 索引：它是固定段之后唯一的一节（空环境里没有别的 Skill）。
+        let expected = format!(
+            "{expected}\n\n===== 可用 Skill 索引（skill_load 按名加载全文） =====\n- lumir: {}",
+            parse_skill_metadata(BUILTIN_LUMIR_SKILL).0
+        );
         assert_eq!(assembled.text, expected);
         assert!(!assembled.text.ends_with('\n'));
     }
@@ -1247,7 +1317,7 @@ mod tests {
         )
         .unwrap();
         let skills = discover_skills(&vault);
-        assert_eq!(skills.len(), 1);
+        assert_eq!(skills.len(), 2, "demo + 内置 lumir");
         assert_eq!(skills[0].description, "vault");
         assert_eq!(skills[0].source, SkillSource::Vault);
         assert!(skills[0].dir.starts_with(&vault));
@@ -1270,11 +1340,13 @@ mod tests {
             .unwrap();
         }
         let discovered = discover_skills(&vault);
-        assert_eq!(discovered.len(), 4);
+        assert_eq!(discovered.len(), 5, "四个 vault Skill + 内置 lumir");
         let summaries = skill_summaries(&discovered);
-        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries.len(), 2, "default + 内置 lumir 过显式语法");
         assert_eq!(summaries[0].name, "default");
         assert_eq!(summaries[0].source, SkillSource::Vault);
+        assert_eq!(summaries[1].name, "lumir");
+        assert_eq!(summaries[1].source, SkillSource::Builtin);
         let json = serde_json::to_string(&summaries).unwrap();
         assert!(!json.contains("dir"));
         let system = assemble_system(&vault).text;
@@ -1424,14 +1496,14 @@ mod deny_tests {
             .unwrap();
         }
         // 对照：无 deny 时三条都在。
-        assert_eq!(discover_skills(&vault).len(), 3);
+        assert_eq!(discover_skills(&vault).len(), 4, "三条 + 内置 lumir");
 
         set_deny(&vault, r#"[".agents/skills/private-skill/"]"#);
         let names: Vec<String> = discover_skills(&vault)
             .into_iter()
             .map(|s| s.name)
             .collect();
-        assert_eq!(names, vec!["open-skill", "user-skill"], "{names:?}");
+        assert_eq!(names, vec!["lumir", "open-skill", "user-skill"], "{names:?}");
         let system = assemble_system(&vault).text;
         assert!(
             !system.contains("private-skill") && !system.contains("私密技能说明"),

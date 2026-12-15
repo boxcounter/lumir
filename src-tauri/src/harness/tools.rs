@@ -2031,6 +2031,18 @@ pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str, vault_root: &Path)
             format!("技能 {} 里没有文件 {file}", skill.name),
         )
     };
+    // 内置 Skill 只有嵌入的 SKILL.md：没有磁盘目录，也就没有目录逃逸 / deny 面。
+    if skill.source == super::context::SkillSource::Builtin {
+        return if file == "SKILL.md" {
+            ToolOutput::ok(serde_json::json!({
+                "name": skill.name,
+                "file": file,
+                "content": super::context::BUILTIN_LUMIR_SKILL,
+            }))
+        } else {
+            missing()
+        };
+    }
     let joined = skill.dir.join(relative);
     let (Ok(target), Ok(skill_root)) = (joined.canonicalize(), skill.dir.canonicalize()) else {
         return missing();
@@ -4182,6 +4194,23 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// 内置 lumir 经 skill_load 返回嵌入正文；其它文件名一律「缺文件」，不碰磁盘。
+    #[test]
+    fn skill_load_serves_the_embedded_builtin_body_only() {
+        let _counter_lock = skill_content_test_lock();
+        let (root, policy) = fixture_vault("skill-builtin");
+        let skills = super::super::context::discover_skills(&root);
+        let ctx = ctx(&root, &policy, &skills);
+        let out = skill_load(&serde_json::json!({"name": "lumir"}), &ctx);
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["content"], super::super::context::BUILTIN_LUMIR_SKILL);
+        let out = skill_load(&serde_json::json!({"name": "lumir", "file": "protected.json"}), &ctx);
+        assert_eq!(code_of(&out), "skill_file_missing", "{out:?}");
+        let out = skill_load(&serde_json::json!({"name": "lumir", "file": "../x"}), &ctx);
+        assert_eq!(code_of(&out), "skill_path_escape", "{out:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     #[test]
     fn skill_load_confined_to_skill_root() {
         let _counter_lock = skill_content_test_lock();
@@ -5178,7 +5207,7 @@ mod tests {
         let defaults = crate::config::VaultConfig::default();
         let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
         let skills = super::super::context::discover_skills(&root);
-        assert_eq!(skills.len(), 4, "发现期必须已读取 description 与策略");
+        assert_eq!(skills.len(), 5, "发现期必须已读取 description 与策略（含内置 lumir）");
         (root, policy, skills, home)
     }
 
