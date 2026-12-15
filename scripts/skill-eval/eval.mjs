@@ -95,10 +95,11 @@ export function judgeAll(out) {
   }
   rows.sort((a, b) => [a.model_label, a.arm, a.id, a.rep].join("|").localeCompare([b.model_label, b.arm, b.id, b.rep].join("|")));
   fs.writeFileSync(path.join(out, "results.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""));
-  const skillSha = sha256(fs.readFileSync(path.join(root, "src-tauri/src/harness/skills/lumir/SKILL.md"), "utf8"));
+  // 目录口径（change reorg-lumir-skill）：SKILL.md + references/* 整体摘要，与 candidateSha 同一实现。
+  const skillSha = candidateSha(path.join(root, "src-tauri/src/harness/skills/lumir"));
   const metaFile = path.join(out, "meta.json");
   const prev = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, "utf8")) : {};
-  const meta = { ...prev, questions_sha: qsha, skill_sha: skillSha, git_commit: gitHead(), errored_conversations: errors };
+  const meta = { ...prev, questions_sha: qsha, skill_sha: prev.skill_sha ?? skillSha, skill_sha_scope: prev.skill_sha_scope ?? (prev.skill_sha ? "SKILL.md" : "dir"), git_commit: gitHead(), errored_conversations: errors };
   fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2) + "\n");
   fs.writeFileSync(path.join(out, "summary.md"), render(rows, meta) + (errors ? "\n> 另有 " + errors + " 次对话运行出错（provider 错误 / 无会话），未计入上表；原始记录见 results.raw.jsonl。\n" : ""));
   return { rows: rows.length, errors };

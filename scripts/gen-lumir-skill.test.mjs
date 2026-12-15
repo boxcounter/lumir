@@ -52,6 +52,8 @@ test("parseSpec：Purpose 去掉归档沿革句，Requirement 标题按序", () 
 
 test("stripNoise：去代码行号 / M 编号 / ADR / 归档沿革，保留用户可感知的行为", () => {
   assert.equal(stripNoise("启动时恢复（`lib.rs:880`）；回写（`commands.rs:731` 的 `remember`）"), "启动时恢复；回写");
+  assert.equal(stripNoise("见 `config.rs` 的 `provider_id_valid` / `RESERVED_PROVIDER_ID`"), "见");
+  assert.equal(stripNoise("方言取 `chat_completions` 或 `anthropic_messages`"), "方言取 `chat_completions` 或 `anthropic_messages`", "没有文件名锚时不按下划线形状删符号");
   assert.equal(stripNoise("默认 760（M247 新增），区间 [760, 1200]。"), "默认 760，区间 [760, 1200]。");
   assert.equal(stripNoise("按文件类型选模式（ADR 0002 §2）。由 change `x` 归档并入（2026-09-05）。"), "按文件类型选模式。");
   assert.equal(stripNoise("**无可插入文本时是空操作**"), "无可插入文本时是空操作");

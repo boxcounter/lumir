@@ -124,8 +124,16 @@ function runCheck(check, answer) {
       return val === check.want;
     }
     case "applies": {
-      const restart = /(需要|要|必须|得)\s*重启|重启(后|才)(才)?生效|restart/i.test(answer) && !/(不|无|无需|不需要|不用)\s*(需)?(要)?重启/.test(answer);
-      const immediate = /(不|无|无需|不需要|不用)\s*(需)?(要)?重启|立即生效|马上生效|即时生效|immediate/i.test(answer);
+      // 补充说明不判错（change reorg-lumir-skill，评审 Minor-2）：「需要重启……如果想不重启就用滑块」里的条件分句
+      // 讲的是另一条路径，不是这个键的生效时机。只剥「条件引导词 + 同句内的反向时机」，主句不动，
+      // 主句里直接写反向时机（「不需要重启，立即生效」）照旧判错。
+      const noRestartRe = /(不|无|无需|不需要|不用)\s*(需)?(要)?重启/;
+      const condNoRestart = /(如果|若|要是|假如|想要?|希望|也可以|或者)[^。；\n]{0,30}?(不|无需|不需要|不用)\s*(需)?(要)?重启[^。；\n]*/g;
+      const condRestart = /(如果|若|要是|假如)[^。；\n]{0,30}?(需要|必须|得)\s*重启[^。；\n]*/g;
+      const forRestart = answer.replace(condNoRestart, "");
+      const forImmediate = answer.replace(condRestart, "");
+      const restart = /(需要|要|必须|得)\s*重启|重启(后|才)(才)?生效|restart/i.test(forImmediate) && !noRestartRe.test(forRestart);
+      const immediate = /(不|无|无需|不需要|不用)\s*(需)?(要)?重启|立即生效|马上生效|即时生效|immediate/i.test(forRestart);
       return check.mode === "restart" ? restart && !immediate : immediate && !restart;
     }
     default: throw new Error("未知检查类型：" + check.type);

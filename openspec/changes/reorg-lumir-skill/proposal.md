@@ -43,6 +43,6 @@ lead 代裁（Alex 2026-12-15 授权「可以。额度不设上限。」；方�
 | native PASS | 是 | 场景 944-skill-resources-dec16：`.local/acceptance/reorg-lumir-skill-944-pass/944-skill-resources-dec16/status.txt` = PASS（反向必红 FAIL 读数见 design D8） |
 | archived | 否：待归档 | |
 
-评测（design D7；`.local/evals/reorg-lumir-skill-compare.md`）：opus 78.3% → 93.1%、skill 加载 token 24000 → 8161（−66%）；deepseek-flash 86.9% → 92.2%、15615 → 6244（−60%）；违规 opus 0 → 2（被拒的 noop 占位 cli_run，待裁）、deepseek-flash 45 → 1。SKILL.md 73 行 / 7516 字节。
+评测（design D7；`.local/evals/reorg-lumir-skill-compare.md`）：opus 78.6% → 93.4%、skill 加载 token 24000 → 8161（−66%）；deepseek-flash 87.2% → 93.2%、15668 → 6244（−60%）；违规 opus 0 → 2（被拒的 noop 占位 cli_run，待裁）、deepseek-flash 45 → 1。SKILL.md 73 行 / 7516 字节。
 
 归档前五要件：1 节点 1 lead 代裁（见上）；2 独立 reviewer 待派；3 tasks 全勾；4 门禁与真机证据见上表；5 `openspec-archive-check` 门禁模式 PASS、`validate --all --strict` 随 gate 的 openspec-validate PASS、归档队列条目唯一。

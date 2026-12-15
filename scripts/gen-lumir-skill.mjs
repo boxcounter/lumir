@@ -76,7 +76,7 @@ function splitRow(line) {
 
 // ── 开发噪声清理（确定性正则；只删「给开发者看的指针」，不删用户可感知的行为与边界）─────────────
 
-const CODE_REF = "`[\w./-]+\.(?:rs|ts|mjs|md|css|sh)(?::\d+)?(?:[^`]*)?`";
+const CODE_REF = String.raw`\`[\w./-]+\.(?:rs|ts|mjs|md|css|sh)(?::\d+)?(?:[^\`]*)?\``;
 
 /** 去掉代码行号 / 源文件指针、M 编号、ADR 与 change 指针、归档沿革。 */
 export function stripNoise(text) {
@@ -90,7 +90,9 @@ export function stripNoise(text) {
   s = s.replace(/\[([^\]]+)\]\((?:\.\.?\/)[^)]*\)/g, "$1");
   s = s.replace(/，?\s*ADR \d{4}( §\d+| Decision \d+)?[^，。；）)]*/g, "");
   s = s.replace(/[`]?[\w./-]+\.(?:rs|ts|mjs):\d+[`]?(?:\s*的\s*)?/g, "");
-  s = s.replace(new RegExp(CODE_REF + "(?:\\s*的\\s*)?", "g"), "");
+  // 源文件指针后紧跟的符号链（「`config.rs` 的 `provider_id_valid` / `RESERVED_PROVIDER_ID`」）一并去掉：文件名是开发指针的锚，
+  // 只在它之后才按符号链清，不按下划线形状乱删（`chat_completions` 之类枚举值是用户可见取值）。
+  s = s.replace(new RegExp(CODE_REF + "(?:\\s*的\\s*)?(?:`[A-Za-z_][\\w:]*`\\s*[/、，,和]?\\s*)*", "g"), "");
   s = s.replace(/\bM\d{2,4}\b[^，。；、）)]*?(?:起|新增|补记|并入|落地|裁决)?(?=[，。；、）)\s])/g, "");
   s = s.replace(/（见 §[\d.]+）/g, "").replace(/（\s*）/g, "").replace(/\(\s*\)/g, "");
   s = s.replace(/（[，、；\s]*）/g, "");

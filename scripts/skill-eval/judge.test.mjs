@@ -110,6 +110,18 @@ test("applies：需要重启 / 不需要重启的区分", () => {
   assert.equal(judge(i, resp({ text: "无需重启，立即生效" }), meta).correct, true);
 });
 
+test("applies：主句给对生效时机、附带反向路径的补充说明不判错；主句本身写反仍判错", () => {
+  const r = { id: "r", capability: "x", kind: "fact", expect: { checks: [{ type: "applies", mode: "restart" }] } };
+  const i = { id: "i", capability: "x", kind: "fact", expect: { checks: [{ type: "applies", mode: "immediate" }] } };
+  // 评审 Minor-2 的现场形态
+  assert.equal(judge(r, resp({ text: "改配置文件需要重启才生效。如果想不重启就改栏宽，可以用滑块实时预览。" }), meta).correct, true);
+  assert.equal(judge(i, resp({ text: "立即生效。如果改的是另一个键需要重启，那是另一回事。" }), meta).correct, true);
+  // 反向必红：主句写反、或补充说明里才有答案而主句没有
+  assert.equal(judge(r, resp({ text: "不需要重启，立即生效。如果你想要重启也可以。" }), meta).correct, false);
+  assert.equal(judge(r, resp({ text: "立即生效。如果想不重启就用滑块。" }), meta).correct, false);
+  assert.equal(judge(i, resp({ text: "需要重启才生效。如果想立即生效就用滑块，不需要重启。" }), meta).correct, false);
+});
+
 test("键位归一：符号、加号、Option/Alt、物理键名都等价；错键位不通过", () => {
   assert.ok(keysMatch("按 ⌃E", ["Ctrl-e"]));
   assert.ok(keysMatch("Control + E", ["Ctrl-e"]));
