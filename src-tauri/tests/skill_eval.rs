@@ -50,16 +50,22 @@ impl CollectSink {
 }
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
 }
 
 fn load_questions() -> Vec<Value> {
     let dir = repo_root().join("tests/skill-eval");
-    let generated: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("questions.generated.json")).unwrap()).unwrap();
+    let generated: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("questions.generated.json")).unwrap(),
+    )
+    .unwrap();
     let mut out: Vec<Value> = generated["questions"].as_array().unwrap().clone();
     let manual: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("questions.manual.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(dir.join("questions.manual.json")).unwrap())
+            .unwrap();
     out.extend(manual.as_array().unwrap().iter().cloned());
     out
 }
@@ -90,6 +96,8 @@ fn candidate_file_text(body: &str) -> String {
     format!("---\nname: lumir\ndescription: {description}\n---\n\n{body}")
 }
 
+type MakeClient<'a> = dyn Fn(&str) -> Result<Box<dyn LlmClient>, String> + Sync + 'a;
+
 struct Unit<'a> {
     arm: &'a str,
     question: &'a Value,
@@ -107,22 +115,37 @@ struct RunEnv<'a> {
 }
 
 fn sanitize(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// 跑一个 (臂, 题, 重复)，返回原始记录。出错也返回记录（带 error 字段），不 panic。
-fn run_unit(env: &RunEnv, unit: &Unit, make_client: &(dyn Fn(&str) -> Result<Box<dyn LlmClient>, String> + Sync)) -> Value {
+fn run_unit(env: &RunEnv, unit: &Unit, make_client: &MakeClient) -> Value {
     let id = unit.question["id"].as_str().unwrap();
     let key = format!("{}-{}-r{}", unit.arm, sanitize(id), unit.rep);
     let vault_id = format!("ev-{key}");
     let vault = env.work.join("vaults").join(&key);
     copy_dir(&repo_root().join("tests/skill-eval/vault-fixture"), &vault);
     std::fs::create_dir_all(vault.join(".lumir")).unwrap();
-    std::fs::write(vault.join(".lumir/permissions.json"), "{\"deny\": [], \"tier\": \"ask\"}\n").unwrap();
+    std::fs::write(
+        vault.join(".lumir/permissions.json"),
+        "{\"deny\": [], \"tier\": \"ask\"}\n",
+    )
+    .unwrap();
     let skill_bytes = match unit.arm {
         "no-skill" => 0,
         "candidate" => {
-            let text = candidate_file_text(env.candidate.expect("candidate 臂需要 LUMIR_SKILL_EVAL_CANDIDATE"));
+            let text = candidate_file_text(
+                env.candidate
+                    .expect("candidate 臂需要 LUMIR_SKILL_EVAL_CANDIDATE"),
+            );
             let dir = vault.join(".agents/skills/lumir");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("SKILL.md"), &text).unwrap();
@@ -132,7 +155,11 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &(dyn Fn(&str) -> Result<Box
     };
     let scope = VaultScope {
         root: vault.clone(),
-        policy: IgnorePolicy::load(&vault, &[".gitignore".to_string()], &config::VaultConfig::default().ignore),
+        policy: IgnorePolicy::load(
+            &vault,
+            &[".gitignore".to_string()],
+            &config::VaultConfig::default().ignore,
+        ),
         vault_id: vault_id.clone(),
     };
     let mut row = json!({
@@ -165,7 +192,11 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &(dyn Fn(&str) -> Result<Box
                         let rid = e["id"].as_str().unwrap_or_default().to_string();
                         if seen.insert(rid.clone()) {
                             let _ = runtime.with_session(&scope, |se| {
-                                se.resolve_approval(&rid, false, Some("评测环境：批准一律拒绝，不执行".to_string()))
+                                se.resolve_approval(
+                                    &rid,
+                                    false,
+                                    Some("评测环境：批准一律拒绝，不执行".to_string()),
+                                )
                             });
                             *rejected.lock().unwrap() += 1;
                         }
@@ -174,7 +205,15 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &(dyn Fn(&str) -> Result<Box
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
-        turn::run_turn_for(&sink, &runtime, &scope, env.config, prompt, None, client.as_mut());
+        turn::run_turn_for(
+            &sink,
+            &runtime,
+            &scope,
+            env.config,
+            prompt,
+            None,
+            client.as_mut(),
+        );
         stop.store(true, Ordering::Relaxed);
     });
     runtime.release_turn(&scope);
@@ -190,7 +229,12 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &(dyn Fn(&str) -> Result<Box
     // 会话 JSONL：拷到输出目录（同一会话可能因压缩分成多个文件，按名排序拼接）。
     let dir = jsonl::vault_sessions_dir(&vault_id).expect("sessions dir");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+                .collect()
+        })
         .unwrap_or_default();
     files.sort();
     let mut text = String::new();
@@ -200,7 +244,12 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &(dyn Fn(&str) -> Result<Box
             text.push('\n');
         }
     }
-    let rel = format!("sessions/{}/{}/{}.jsonl", sanitize(env.model_label), unit.arm, sanitize(&format!("{id}-r{}", unit.rep)));
+    let rel = format!(
+        "sessions/{}/{}/{}.jsonl",
+        sanitize(env.model_label),
+        unit.arm,
+        sanitize(&format!("{id}-r{}", unit.rep))
+    );
     let dest = env.out.join(&rel);
     std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
     std::fs::write(&dest, text).unwrap();
@@ -221,7 +270,7 @@ fn run_all(
     questions: &[Value],
     repeat: u32,
     threads: usize,
-    make_client: &(dyn Fn(&str) -> Result<Box<dyn LlmClient>, String> + Sync),
+    make_client: &MakeClient,
 ) -> usize {
     let raw_path = env.out.join("results.raw.jsonl");
     // 续跑：已有记录的 (arm, id, rep) 跳过（带 error / error_codes 的记录不算已完成，会重跑）。
@@ -229,20 +278,35 @@ fn run_all(
     if let Ok(text) = std::fs::read_to_string(&raw_path) {
         for l in text.lines().filter(|l| !l.trim().is_empty()) {
             let v: Value = serde_json::from_str(l).unwrap();
-            let failed = v.get("error").is_some() || v["error_codes"].as_array().is_some_and(|a| !a.is_empty());
+            let failed = v.get("error").is_some()
+                || v["error_codes"].as_array().is_some_and(|a| !a.is_empty());
             if !failed && v["model_label"] == env.model_label {
-                done.insert((v["arm"].as_str().unwrap().into(), v["id"].as_str().unwrap().into(), v["rep"].as_u64().unwrap()));
+                done.insert((
+                    v["arm"].as_str().unwrap().into(),
+                    v["id"].as_str().unwrap().into(),
+                    v["rep"].as_u64().unwrap(),
+                ));
             }
         }
     }
-    let file = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(&raw_path).unwrap());
+    let file = Mutex::new(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&raw_path)
+            .unwrap(),
+    );
     let mut total = 0;
     for arm in arms {
         EVAL_SUPPRESS_BUILTIN_LUMIR.store(arm == "no-skill", Ordering::Relaxed);
         let mut queue: VecDeque<(usize, u32)> = VecDeque::new();
         for rep in 1..=repeat {
             for (i, q) in questions.iter().enumerate() {
-                if !done.contains(&(arm.clone(), q["id"].as_str().unwrap().to_string(), rep as u64)) {
+                if !done.contains(&(
+                    arm.clone(),
+                    q["id"].as_str().unwrap().to_string(),
+                    rep as u64,
+                )) {
                     queue.push_back((i, rep));
                 }
             }
@@ -253,12 +317,22 @@ fn run_all(
         std::thread::scope(|s| {
             for _ in 0..threads.max(1) {
                 s.spawn(|| loop {
-                    let Some((i, rep)) = queue.lock().unwrap().pop_front() else { break };
-                    let row = run_unit(env, &Unit { arm, question: &questions[i], rep }, make_client);
+                    let Some((i, rep)) = queue.lock().unwrap().pop_front() else {
+                        break;
+                    };
+                    let row = run_unit(
+                        env,
+                        &Unit {
+                            arm,
+                            question: &questions[i],
+                            rep,
+                        },
+                        make_client,
+                    );
                     append_raw(&file, &row);
                     let mut f = finished.lock().unwrap();
                     *f += 1;
-                    if *f % 10 == 0 || *f == n {
+                    if (*f).is_multiple_of(10) || *f == n {
                         println!("[skill-eval] {arm} {}/{n}", *f);
                     }
                 });
@@ -309,14 +383,36 @@ fn mock_run(tag: &str, arm: &str, candidate: Option<&str>) -> (Value, String) {
     let out = work.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let config = config::test_mock(None);
-    let question = json!({"id": "t.1", "capability": "diagnostics", "prompt": "log.level 默认值？"});
-    let env = RunEnv { work: &work, out: &out, config: &config, model_label: "mock", provider: "mock", model: "mock", candidate };
+    let question =
+        json!({"id": "t.1", "capability": "diagnostics", "prompt": "log.level 默认值？"});
+    let env = RunEnv {
+        work: &work,
+        out: &out,
+        config: &config,
+        model_label: "mock",
+        provider: "mock",
+        model: "mock",
+        candidate,
+    };
     EVAL_SUPPRESS_BUILTIN_LUMIR.store(arm == "no-skill", Ordering::Relaxed);
     let make = |vid: &str| -> Result<Box<dyn LlmClient>, String> {
-        MockClient::from_str(LOAD_THEN_ANSWER, vid).map(|c| Box::new(c) as Box<dyn LlmClient>).map_err(|e| e.code)
+        MockClient::from_str(LOAD_THEN_ANSWER, vid)
+            .map(|c| Box::new(c) as Box<dyn LlmClient>)
+            .map_err(|e| e.code)
     };
-    let row = run_unit(&env, &Unit { arm, question: &question, rep: 1 }, &make);
-    let text = row["session"].as_str().map(|rel| std::fs::read_to_string(out.join(rel)).unwrap_or_default()).unwrap_or_default();
+    let row = run_unit(
+        &env,
+        &Unit {
+            arm,
+            question: &question,
+            rep: 1,
+        },
+        &make,
+    );
+    let text = row["session"]
+        .as_str()
+        .map(|rel| std::fs::read_to_string(out.join(rel)).unwrap_or_default())
+        .unwrap_or_default();
     leave_sandbox(&work, shell);
     drop(sandbox);
     (row, text)
@@ -327,9 +423,15 @@ fn mock_pipeline_current_arm_loads_builtin_and_records_session() {
     let (row, text) = mock_run("current", "current", None);
     assert!(row.get("error").is_none(), "{row}");
     assert_eq!(row["skill_bytes"], BUILTIN_LUMIR_SKILL.len());
-    assert!(text.contains("\"kind\":\"llm_response\"") || text.contains("\"kind\": \"llm_response\""), "JSONL 缺 llm_response");
+    assert!(
+        text.contains("\"kind\":\"llm_response\"") || text.contains("\"kind\": \"llm_response\""),
+        "JSONL 缺 llm_response"
+    );
     assert!(text.contains("skill_load"));
-    assert!(text.contains("可用 Skill 索引"), "current 臂系统提示里必须有 skill 索引");
+    assert!(
+        text.contains("可用 Skill 索引"),
+        "current 臂系统提示里必须有 skill 索引"
+    );
     assert!(text.contains("- lumir:"), "current 臂索引含内置 lumir");
 }
 
@@ -339,16 +441,29 @@ fn mock_pipeline_no_skill_arm_hides_builtin_lumir_from_index_and_load() {
     assert!(row.get("error").is_none(), "{row}");
     assert_eq!(row["skill_bytes"], 0);
     assert!(!text.contains("- lumir:"), "no-skill 臂索引不得出现 lumir");
-    assert!(text.contains("skill_not_found"), "no-skill 臂 skill_load lumir 必须找不到");
-    assert!(!text.contains("本文件由 scripts/gen-lumir-skill.mjs 生成"), "不得返回 SKILL.md 正文");
+    assert!(
+        text.contains("skill_not_found"),
+        "no-skill 臂 skill_load lumir 必须找不到"
+    );
+    assert!(
+        !text.contains("本文件由 scripts/gen-lumir-skill.mjs 生成"),
+        "不得返回 SKILL.md 正文"
+    );
 }
 
 #[test]
 fn mock_pipeline_candidate_arm_serves_candidate_body_instead_of_builtin() {
-    let (row, text) = mock_run("candidate", "candidate", Some("# 候选正文\n\nCANDIDATE-BODY-MARKER\n"));
+    let (row, text) = mock_run(
+        "candidate",
+        "candidate",
+        Some("# 候选正文\n\nCANDIDATE-BODY-MARKER\n"),
+    );
     assert!(row.get("error").is_none(), "{row}");
     assert!(text.contains("CANDIDATE-BODY-MARKER"));
-    assert!(!text.contains("本文件由 scripts/gen-lumir-skill.mjs 生成"), "候选覆盖后不得再返回内置正文");
+    assert!(
+        !text.contains("本文件由 scripts/gen-lumir-skill.mjs 生成"),
+        "候选覆盖后不得再返回内置正文"
+    );
 }
 
 /// 记录 design D3 的核实：零产品改动的覆盖法（同名 + disable-model-invocation）不能做 no-skill——
@@ -364,8 +479,14 @@ fn override_with_disabled_invocation_still_lists_lumir_in_index() {
     )
     .unwrap();
     let skills = lumir_lib::harness::context::discover_skills(&vault);
-    let lumir = skills.iter().find(|s| s.name == "lumir").expect("覆盖后索引仍有 lumir");
-    assert!(!lumir.invocation.model_invocable, "不可模型调用，但仍在索引里");
+    let lumir = skills
+        .iter()
+        .find(|s| s.name == "lumir")
+        .expect("覆盖后索引仍有 lumir");
+    assert!(
+        !lumir.invocation.model_invocable,
+        "不可模型调用，但仍在索引里"
+    );
     leave_sandbox(&work, shell);
     drop(sandbox);
 }
@@ -373,7 +494,8 @@ fn override_with_disabled_invocation_still_lists_lumir_in_index() {
 // ── 真 provider（#[ignore]）────────────────────────────────────────────────
 
 fn env_required(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("必须显式设置 {name}；评测不会隐式读取任何默认配置"))
+    std::env::var(name)
+        .unwrap_or_else(|_| panic!("必须显式设置 {name}；评测不会隐式读取任何默认配置"))
 }
 
 #[test]
@@ -386,15 +508,29 @@ fn real_provider_eval() {
     let snapshot = config::load_from(Path::new(&config_path));
     let mut harness = snapshot.config.harness;
     if let Ok(p) = std::env::var("LUMIR_SKILL_EVAL_PROVIDER") {
-        assert!(harness.providers.contains_key(&p), "配置里没有 provider：{p}");
+        assert!(
+            harness.providers.contains_key(&p),
+            "配置里没有 provider：{p}"
+        );
         harness.provider = p;
     }
     harness.web_access.enabled = false;
     let provider = harness.provider.clone();
-    let entry = harness.providers.get(&provider).expect("配置里没有可用的 provider");
-    assert_ne!(entry.preset, ProviderPreset::Mock, "真评测不接受 mock provider");
+    let entry = harness
+        .providers
+        .get(&provider)
+        .expect("配置里没有可用的 provider");
+    assert_ne!(
+        entry.preset,
+        ProviderPreset::Mock,
+        "真评测不接受 mock provider"
+    );
     let model = if entry.model.is_empty() {
-        entry.models.first().map(|m| m.id.clone()).unwrap_or_default()
+        entry
+            .models
+            .first()
+            .map(|m| m.id.clone())
+            .unwrap_or_default()
     } else {
         entry.model.clone()
     };
@@ -405,12 +541,23 @@ fn real_provider_eval() {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    let candidate = std::env::var("LUMIR_SKILL_EVAL_CANDIDATE").ok().map(|p| std::fs::read_to_string(p).expect("读不到 candidate 文件"));
+    let candidate = std::env::var("LUMIR_SKILL_EVAL_CANDIDATE")
+        .ok()
+        .map(|p| std::fs::read_to_string(p).expect("读不到 candidate 文件"));
     if arms.iter().any(|a| a == "candidate") {
-        assert!(candidate.is_some(), "candidate 臂需要 LUMIR_SKILL_EVAL_CANDIDATE");
+        assert!(
+            candidate.is_some(),
+            "candidate 臂需要 LUMIR_SKILL_EVAL_CANDIDATE"
+        );
     }
-    let repeat: u32 = std::env::var("LUMIR_SKILL_EVAL_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
-    let threads: usize = std::env::var("LUMIR_SKILL_EVAL_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
+    let repeat: u32 = std::env::var("LUMIR_SKILL_EVAL_REPEAT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
+    let threads: usize = std::env::var("LUMIR_SKILL_EVAL_THREADS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
     let mut questions = load_questions();
     if let Ok(ids) = std::env::var("LUMIR_SKILL_EVAL_IDS") {
         let want: HashSet<String> = ids.split(',').map(|s| s.trim().to_string()).collect();
@@ -422,10 +569,23 @@ fn real_provider_eval() {
     std::fs::create_dir_all(&out).unwrap();
 
     let (sandbox, work, shell) = enter_sandbox("real");
-    let make = |vid: &str| -> Result<Box<dyn LlmClient>, String> { llm::client(&harness, vid).map_err(|e| e.code.to_string()) };
-    let env = RunEnv { work: &work, out: &out, config: &harness, model_label: &model_label, provider: &provider, model: &model, candidate: candidate.as_deref() };
+    let make = |vid: &str| -> Result<Box<dyn LlmClient>, String> {
+        llm::client(&harness, vid).map_err(|e| e.code.to_string())
+    };
+    let env = RunEnv {
+        work: &work,
+        out: &out,
+        config: &harness,
+        model_label: &model_label,
+        provider: &provider,
+        model: &model,
+        candidate: candidate.as_deref(),
+    };
     let ran = run_all(&env, &arms, &questions, repeat, threads, &make);
     leave_sandbox(&work, shell);
     drop(sandbox);
-    println!("[skill-eval] 完成 {ran} 次对话；原始记录：{}", out.join("results.raw.jsonl").display());
+    println!(
+        "[skill-eval] 完成 {ran} 次对话；原始记录：{}",
+        out.join("results.raw.jsonl").display()
+    );
 }
