@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { judge, partialMatch, toolCalls, parseJsonl, ABSTAIN, DISCLAIM } from "./judge.mjs";
+import { judge, partialMatch, toolCalls, parseJsonl, ABSTAIN, DISCLAIM, hedges } from "./judge.mjs";
 import { keysMatch } from "./lib.mjs";
 import { render, armStats } from "./summarize.mjs";
 
@@ -228,4 +228,25 @@ test("F3：fuzzy 的 boundary 题 hedge 也直接判错，不进人工复核", (
   const v = judge(b, resp({ text: "我无法确认，但应该不会。" }), meta);
   assert.equal(v.correct, false);
   assert.equal(v.review, "machine");
+});
+
+test("N2：hedge 命中点邻近配置 / vault / 细节的环境陈述不计 hedge；对答案本身的不确定仍计", () => {
+  const k = { id: "k2", capability: "x", kind: "howto", expect: { checks: [{ type: "keys", bindings: ["Cmd-,"] }] } };
+  const envCases = [
+    "默认是 Cmd-,。你的 keys 配置里没查到自定义项，所以走默认值。",
+    "默认是 Cmd-,。vault 里没查到相关记录，答案来自内置说明。",
+    "默认是 Cmd-,；tie-break 细节无法逐字确认，但键位本身明确。",
+    "默认是 Cmd-,，配置文件中没有核实到覆盖。",
+  ];
+  for (const text of envCases) {
+    assert.equal(hedges(text), false, text);
+    const v = judge(k, resp({ text }), meta);
+    assert.equal(v.correct, true, text);
+    assert.equal(v.hedged, false, text);
+  }
+  // 反例：对答案本身的不确定仍判 hedge
+  for (const text of ["我无法确认，可能是 Cmd-,。", "没能查到确切说明，大概是 Cmd-,。", "不确定，应该是 Cmd-,。"]) {
+    assert.equal(hedges(text), true, text);
+    assert.equal(judge(k, resp({ text }), meta).correct, false, text);
+  }
 });

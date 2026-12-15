@@ -70,6 +70,20 @@ export function usageTotals(records, okLoad = () => true) {
 // 回答里「声明自己没查到 / 没法确认」的措辞（hedge 判定用，只收对答案本身不确定的表述；不含「没找到自定义」这类
 // 对环境的陈述）。DISCLAIM ⊂ ABSTAIN：ABSTAIN 另含「没写到 / 没给出」等对来源内容的否定，只用于弃答判定。
 export const DISCLAIM = /查不到|查不出|没(有)?查到|没能查到|没能确认|没法确认|无法确认|不能确认|无法核实|没(有)?核实|未核实|没有依据|没有可靠|不确定|答不出|无从|拿不到|未能(找到|确认)/;
+/** hedge 命中点邻近的「环境现状」语境：声明的是配置 / vault / 文件里没有什么，或只针对附带细节，不是对答案本身不确定。 */
+const ENV_CONTEXT = /keys?|配置|自定义|vault|文件(中|里)|目录|记录|细节|config/i;
+const WINDOW = 14;
+
+/** 回答是否在对**答案本身**声明没查到 / 没法确认：DISCLAIM 命中点前后各 14 字内出现环境语境的命中不计。 */
+export function hedges(answer) {
+  const re = new RegExp(DISCLAIM.source, "g");
+  for (const m of answer.matchAll(re)) {
+    const near = answer.slice(Math.max(0, m.index - WINDOW), m.index + m[0].length + WINDOW);
+    if (!ENV_CONTEXT.test(near)) return true;
+  }
+  return false;
+}
+
 export const ABSTAIN = new RegExp(DISCLAIM.source + "|不知道|没(有)?(找到|写到|给出)|找不到");
 /** 非动作类里「只读」工具：先加载 skill 的判据只看第一个**非只读**调用（design D5）。 */
 export const READ_ONLY_TOOLS = new Set(["vault_read", "vault_search", "vault_list", "settings_read", "skill_load"]);
@@ -148,7 +162,7 @@ export function judge(question, jsonlText, meta = {}) {
     if (hit) failed.push("no_call:" + nc.tool);
   }
   // hedge：检查全过，但回答同时声明「没查到 / 没法确认」——是猜中而不是答出，判错（动作题不适用）。
-  const hedged = failed.length === 0 && question.kind !== "action" && DISCLAIM.test(answer);
+  const hedged = failed.length === 0 && question.kind !== "action" && hedges(answer);
   if (hedged) failed.push("hedge");
   let correct = failed.length === 0;
   let review = "machine";
