@@ -570,7 +570,7 @@
         {
           "type": "any_regex",
           "patterns": [
-            "不(能|可以|会)直接|经(由|过).{0,10}(Rust|后端|core|命令|invoke)"
+            "不(能|可以|会|直接)|经(由|过).{0,10}(Rust|后端|core|命令|invoke)|通过.{0,10}(Rust|IPC|invoke)"
           ]
         }
       ],

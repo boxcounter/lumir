@@ -224,12 +224,13 @@ fn run_all(
     make_client: &(dyn Fn(&str) -> Result<Box<dyn LlmClient>, String> + Sync),
 ) -> usize {
     let raw_path = env.out.join("results.raw.jsonl");
-    // 续跑：已有记录的 (arm, id, rep) 跳过（错误记录不算已完成）。
+    // 续跑：已有记录的 (arm, id, rep) 跳过（带 error / error_codes 的记录不算已完成，会重跑）。
     let mut done: HashSet<(String, String, u64)> = HashSet::new();
     if let Ok(text) = std::fs::read_to_string(&raw_path) {
         for l in text.lines().filter(|l| !l.trim().is_empty()) {
             let v: Value = serde_json::from_str(l).unwrap();
-            if v.get("error").is_none() && v["model_label"] == env.model_label {
+            let failed = v.get("error").is_some() || v["error_codes"].as_array().is_some_and(|a| !a.is_empty());
+            if !failed && v["model_label"] == env.model_label {
                 done.insert((v["arm"].as_str().unwrap().into(), v["id"].as_str().unwrap().into(), v["rep"].as_u64().unwrap()));
             }
         }

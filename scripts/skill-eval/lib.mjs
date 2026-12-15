@@ -112,7 +112,7 @@ export function keyVariants(token) {
 
 /** 把回答里的键位写法压成统一形态：符号 → 英文修饰名，"+" / 空格分隔 → "-"。 */
 export function normalizeKeyText(text) {
-  let s = String(text).toLowerCase();
+  let s = String(text).toLowerCase().replace(/[−–—‐‑]/g, "-").replace(/减号|负号/g, "-");
   s = s.replace(/⌘/g, "cmd-").replace(/⌃/g, "ctrl-").replace(/⌥/g, "alt-").replace(/⇧/g, "shift-");
   s = s.replace(/\b(command|cmd)\b/g, "cmd").replace(/\b(control|ctrl|ctl)\b/g, "ctrl");
   s = s.replace(/\b(option|opt|alt|meta)\b/g, "alt").replace(/\bshift\b/g, "shift");

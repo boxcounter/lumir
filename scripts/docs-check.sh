@@ -43,6 +43,9 @@
 #      逐字一致（真源变了没重新生成即红），且每个 openspec/specs/<capability> 在正文有段或在
 #      scripts/lumir-skill-exempt.json 写明理由（实现与口径在生成器 --check 模式；判据自测
 #      `node --test scripts/gen-lumir-skill.test.mjs` 同址同跑）。
+#  11. lumir skill 评测的确定性部分（change add-lumir-skill-eval）：题集生成器 `--check`（题集与真源一致、每个
+#      未豁免 capability 3–4 题、手写占比 ≤ 30%、信息卫生）与 `node --test scripts/skill-eval/`（判分器 / 生成器 /
+#      汇总器 / 编排自测）。真实 provider 的评测不挂这里，也不进 gate / CI（非确定）。
 # 输出：失败时逐条打印问题（CI 上同时是 ::error:: 注解）并以 1 退出。
 #
 # 注意：OpenSpec 的 **结构 / 制品完整性** 校验不在这里——权威实现是 `openspec validate --all
@@ -208,6 +211,16 @@ else
   fi
   if ! node --test scripts/gen-lumir-skill.test.mjs; then
     echo "::error::lumir Skill 生成器自测失败（node --test scripts/gen-lumir-skill.test.mjs）"
+    fail=1
+  fi
+  # lumir skill 评测（change add-lumir-skill-eval）：题集与真源一致 + 判分器 / 生成器 / 汇总器的确定性自测。
+  # 真实 provider 评测本身不进任何门禁（非确定、烧 token），见 scripts/skill-eval/ 与 design D8。
+  if ! node scripts/skill-eval/gen-questions.mjs --check; then
+    echo "::error::lumir skill 评测题集漂移或覆盖不足（重新生成：node scripts/skill-eval/gen-questions.mjs）"
+    fail=1
+  fi
+  if ! node --test scripts/skill-eval/; then
+    echo "::error::lumir skill 评测自测失败（node --test scripts/skill-eval/）"
     fail=1
   fi
 fi

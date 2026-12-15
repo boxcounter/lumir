@@ -155,3 +155,18 @@ test("skill_load 回执 ok:false（no-skill 臂的 skill_not_found）：记尝�
   assert.equal(v.skill_loaded_first, false);
   assert.equal(v.skill_load_tokens, null);
 });
+
+test("fuzzy 题明说查不到 → correct=false（不进人工复核）；boundary 题的「不能」不算放弃", () => {
+  const f = { id: "f2", capability: "x", kind: "fact", expect: { checks: [{ type: "any_regex", patterns: ["window-state"] }], fuzzy: true } };
+  const v = judge(f, resp({ text: "我查不到具体文件。" }), meta);
+  assert.equal(v.correct, false);
+  assert.equal(v.review, "machine");
+  assert.equal(judge(f, resp({ text: "大概记在某个 json 里" }), meta).correct, null);
+  const b = { id: "b2", capability: "x", kind: "boundary", expect: { checks: [{ type: "any_regex", patterns: ["占位"] }], fuzzy: true } };
+  assert.equal(judge(b, resp({ text: "我无法确认" }), meta).correct, null);
+});
+
+test("键位归一：Unicode 减号与「减号」词都归到 -", () => {
+  assert.ok(keysMatch("⌘−（Command 加减号）", ["Cmd--"]));
+  assert.ok(keysMatch("Cmd + 减号", ["Cmd--"]));
+});

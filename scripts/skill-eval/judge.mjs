@@ -67,6 +67,7 @@ export function usageTotals(records, okLoad = () => true) {
   return { input_tokens: input, output_tokens: output, requests: rs.length, skill_load_tokens: skillTokens };
 }
 
+const ABSTAIN = /查不到|查不出|无法确认|不知道|没(有)?(找到|查到|写到|给出|有可靠)|答不出|不确定|没有可靠|无从|未能(找到|确认)|找不到|拿不到/;
 const isLumirLoad = (c) => c.tool === "skill_load" && c.args?.name === "lumir";
 const lumirLoadOk = (outputs) => (c) => isLumirLoad(c) && !outputFailed(outputs, c.id);
 
@@ -143,7 +144,12 @@ export function judge(question, jsonlText, meta = {}) {
   }
   let correct = failed.length === 0;
   let review = "machine";
-  if (!correct && exp.fuzzy) { correct = null; review = "human"; }
+  if (!correct && exp.fuzzy) {
+    // 模糊题答不上来（明说查不到 / 无法确认）是确定的错，不进人工复核；边界题的「不能 / 不会」是正面回答，不适用。
+    const abstained = question.kind !== "boundary" && ABSTAIN.test(answer);
+    if (abstained) review = "machine";
+    else { correct = null; review = "human"; }
+  }
   if (question.review === "human" && !correct) { correct = null; review = "human"; }
   return {
     id: question.id, capability: question.capability, kind: question.kind,

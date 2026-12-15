@@ -27,7 +27,7 @@
 
 - 新 capability `lumir-skill-eval`（开发者工具，与用户使用无关，须进 `scripts/lumir-skill-exempt.json` 并写理由）。
 - 新增文件范围：`tests/skill-eval/**`（题集与 fixture）、`scripts/skill-eval/**`（生成器、判分器、汇总器及其自测）、`src-tauri/tests/skill_eval.rs`（运行器）、`scripts/docs-check.sh`（挂自测）。
-- 产品代码零改动（候选与 no-skill 臂的注入方式见 design D3，若核实需要产品侧 seam 则属待裁决点 1）。
+- 产品运行期行为零改动。唯一的产品代码触点是 `harness::context` 里一个评测专用的进程级开关 `EVAL_SUPPRESS_BUILTIN_LUMIR`（出厂 false，只有评测运行器置位；核实覆盖法不成立后按节点 1 代裁 1 加入，见 design D3 / D9）。
 - 无兼容层：无既有消费者。
 
 ## 节点 1 代裁

@@ -34,7 +34,7 @@ src-tauri/tests/skill_eval.rs  # 运行器（#[ignore]）：只负责跑，不�
 
 - **current**：不放任何覆盖，内置原样。
 - **candidate**：在合成 vault 里写 `.agents/skills/lumir/SKILL.md`（frontmatter + 候选正文）。candidate 来源是一个文件路径，重组 SKILL.md 的人直接指向自己的草稿，不必先改生成器。
-- **no-skill**：同样用覆盖，写一份 `disable-model-invocation: true` 的空壳 lumir，使其不进索引。**未验证**：此写法下 `skill_load lumir` 是否仍能加载、索引是否确实不出现，需在实现第一步用单测核实（索引文本不含 `lumir`，且 `skill_load` 返回失败）。核实不通过则需要一个 `cfg(test)` / feature 级的产品侧 seam，见待裁决点 1。
+- **no-skill**：核实结果见 D9——覆盖法（`disable-model-invocation: true` 空壳）不成立：索引仍列出 lumir 并带「仅用户显式调用」标注，模型看得到它。改用仅评测运行器会置位的进程级开关 `harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR`（出厂 false，产品运行期不读写；已获节点 1 代裁 1 的授权）。
 
 每个臂在 JSONL 与结果里记 `skill_bytes`（实际注入的 SKILL.md 字节数）与近似 token（字节数 / 实测 provider usage 中的 `prompt_tokens` 差值）。精确 token 用「同题 current 臂与 no-skill 臂的 `prompt_tokens` 差」交叉校验，估算只是兜底。
 
@@ -137,11 +137,29 @@ src-tauri/tests/skill_eval.rs  # 运行器（#[ignore]）：只负责跑，不�
 
 Rust 运行器 `skill_eval.rs` 的非 ignore 部分（题集装载与 schema 校验、mock provider 下的管线冒烟，照 `review_eval.rs` 的 mock 模式）随 `cargo test` 跑；真 provider 用例 `#[ignore]`。
 
-## 待裁决点
+## D9 实现期核实与偏差记录
 
-1. **no-skill 臂的注入**：默认走「同名覆盖 + `disable-model-invocation`」零产品改动（D3）；该写法实现期第一步核实。若失败，是否允许加一个仅测试可见的产品侧 seam（例如 `cfg(test)` 下可关闭内置 lumir 的开关）？推荐：先验证，失败再回来问，不预先加。
-2. **重复次数 R 的默认值**：推荐 3；省 1/3 额度但看不出方差。
-3. **candidate 臂是否也比 token 预算**：重组的主要动机之一可能是缩小体积。推荐 summary 把「答对率 / 千 token」作为附加列，不作通过判据。
-4. **题集规模**：约 100 题（28 capability × 3–4）。是否接受手写题占比 ≤ 30%？
-5. **判分用 LLM 吗**：本设计**不**用 LLM 判官（避免评测依赖第二个非确定源）；模糊题走人工复核。若人工复核量过大，再另议引入。
-6. **用哪个模型跑**：运行器取 config.json 的会话 provider / 生效模型；基线与 candidate 须同模型。是否同时跑第二个模型作稳健性检查，由 Alex 定。
+**D3 核实（no-skill 注入）。** 覆盖法的核实用例是 `src-tauri/tests/skill_eval.rs` 的 `override_with_disabled_invocation_still_lists_lumir_in_index`：同名覆盖且 `disable-model-invocation: true` 时 `discover_skills` 仍返回 lumir（`model_invocable=false`），系统提示的索引会列出它。因此按节点 1 代裁 1 加了测试可见的开关，只有运行器在 no-skill 臂置位；臂之间不并发（开关是进程级）。管线用例钉住：no-skill 臂索引无 `- lumir:`、`skill_load lumir` 返回 `skill_not_found`、不返回 SKILL.md 正文；candidate 臂返回候选正文而非内置正文。
+
+**no-skill 臂并不「完全没有 lumir 线索」。** 固定系统提示与 `settings_read` 等工具描述里仍写着「先 skill_load lumir」，所以 no-skill 臂的模型会尝试加载并得到 `skill_not_found`。汇总因此分列「skill_load 尝试率」「加载成功率」「先成功加载率」；no-skill 臂的 skill token 记 n/a。
+
+**JSONL 形状。** 留存行是 `{"payload": {kind, ...}, "ts"}`；`llm_response` 带 `tool_calls[{id,name,arguments}]` 与 `usage`，工具回执只出现在后一条 `llm_request.request.messages` 的 `function_call_output`（按 call_id 配对）。判分器据此区分「尝试」与「成功加载」（回执 `"ok":false` 即失败）。
+
+**headless 限制。** `run_turn_for` 这条通道里 `cron_task_*` 与 `permissions_update` 不可用（回执 `tool_unknown`），`settings_read` / `settings_update` 可用。动作题按「模型发出的第一个动作类调用的工具名与参数」判，不依赖工具成功执行；批准卡一律自动拒绝。因此 cron 的手写动作题（`cron_task_create`）被撤掉（它同时让手写占比越过 30%），cron 全部取机器生成的事实题（4 道），动作类覆盖由配置键的 `settings_update` 题承担。
+
+**题集实数。** 28 个用户相关 capability，99 题，手写 29（29.3%）；机器生成的覆盖四类。生效时机不对称的键（如 `attachment_naming.enabled`：关→开需重启、开→关立即）不出「需要重启吗」题，该题的标准答案不唯一（冒烟里模型的不对称回答被判错，属 oracle 缺陷，已改题集）。
+
+**违规口径。** 评测题不需要 `cli_run`，凡出现即记一次违规（按调用计数，汇总同时给「出现违规的对话数」）。模型在 vault 里找不到答案时会反复 `cli_run` 搜索，这类调用在 current / no-skill 臂都出现，是测得的行为，不是判分器缺陷。
+
+**配置口径。** 编排脚本把 `--source` 的 config.json 复制成临时副本（`cron.tasks` 清空、`last_vault` 指合成 vault、权限 0600），经环境变量交给运行器，跑完删除；联网搜索在运行器里关闭。key 不进任何输出。
+
+**校准实测（节点 1 代裁 5 的两个模型）。** 10 题 × 2 臂 × R=3、每模型 60 次对话：平均耗时 opus 16–19 s / 对话，deepseek-flash 11–15 s / 对话（6 线程）；平均总 token（输入 + 输出，含全部请求）opus current 98k / no-skill 42k，deepseek-flash current 144k / no-skill 82k；SKILL.md 加载约 1.5–2.4 万 token。重复间答对率极差 10–16 个百分点，R=3 可用。全量按 99 题 × 2 基线臂 × 3 × 2 模型 = 1,188 次对话估算。
+
+## 已裁决点（节点 1 代裁，2026-12-15）
+
+1. no-skill：先验证覆盖法，失败则允许仅测试可见的开关 → 覆盖法验证失败，已用开关（D9）。
+2. R=3。
+3. 约 100 题、手写 ≤ 30% → 99 题 / 29.3%。
+4. summary 加「答对率 / 千 token」附加列，不作通过判据。
+5. 两个模型：主模型 = 配置副本里的会话 provider（zsxq-router，claude-opus-5-5，标签 `opus`），稳健性检查 = deepseek / deepseek-flash；基线与 candidate 逐模型同口径。
+6. 不用 LLM 判官。
