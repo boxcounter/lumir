@@ -4,12 +4,15 @@
 //! 目录并写一行原始记录（`results.raw.jsonl`）。判分与汇总在 Node 里离线完成（`scripts/skill-eval/`），
 //! 因此调判分规则不必重烧 token。
 //!
+//! 构建：本文件依赖评测开关，只在 `--features skill-eval` 下编译（`Cargo.toml` 的 `[[test]] required-features`），
+//! 默认 `cargo test` / gate 不含它：`cargo test --features skill-eval --test skill_eval` 跑 mock 管线用例。
+//!
 //! 两种运行方式（口径照 `review_eval.rs`）：
 //! - **CI 安全（默认）**：mock provider 的管线用例——不联网、不读任何用户配置；验证注入方式（no-skill 开关 /
 //!   candidate 覆盖）、JSONL 留存与原始记录形状。
 //! - **真 provider（`#[ignore]`，不进 CI / gate）**：
 //!   `LUMIR_SKILL_EVAL_CONFIG=<config.json 路径> LUMIR_SKILL_EVAL_OUT=<输出目录> LUMIR_SKILL_EVAL_MODEL_LABEL=<标签>
-//!   cargo test --test skill_eval -- --ignored --nocapture`。配置文件必须**显式**给出，没有默认路径，绝不隐式读取
+//!   cargo test --features skill-eval --test skill_eval -- --ignored --nocapture`。配置文件必须**显式**给出，没有默认路径，绝不隐式读取
 //!   `~/.config/lumir`。可选：`_PROVIDER`（覆盖会话 provider id）、`_ARMS`（默认 no-skill,current）、
 //!   `_CONFIG_CONSUME=1`（载入后删除配置文件，编排脚本默认设置）、`_CANDIDATE`（candidate 臂的 SKILL.md 文件路径）、`_REPEAT`（默认 3）、`_THREADS`（默认 4）、
 //!   `_LIMIT`（只跑前 N 题）、`_IDS`（逗号分隔的题 id）。输出里**不含** key，也不回显模型原文。

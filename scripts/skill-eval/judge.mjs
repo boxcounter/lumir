@@ -67,7 +67,12 @@ export function usageTotals(records, okLoad = () => true) {
   return { input_tokens: input, output_tokens: output, requests: rs.length, skill_load_tokens: skillTokens };
 }
 
-const ABSTAIN = /查不到|查不出|无法确认|不知道|没(有)?(找到|查到|写到|给出|有可靠)|答不出|不确定|没有可靠|无从|未能(找到|确认)|找不到|拿不到/;
+// 回答里「声明自己没查到 / 没法确认」的措辞（hedge 判定用，只收对答案本身不确定的表述；不含「没找到自定义」这类
+// 对环境的陈述）。DISCLAIM ⊂ ABSTAIN：ABSTAIN 另含「没写到 / 没给出」等对来源内容的否定，只用于弃答判定。
+export const DISCLAIM = /查不到|查不出|没(有)?查到|没能查到|没能确认|没法确认|无法确认|不能确认|无法核实|没(有)?核实|未核实|没有依据|没有可靠|不确定|答不出|无从|拿不到|未能(找到|确认)/;
+export const ABSTAIN = new RegExp(DISCLAIM.source + "|不知道|没(有)?(找到|写到|给出)|找不到");
+/** 非动作类里「只读」工具：先加载 skill 的判据只看第一个**非只读**调用（design D5）。 */
+export const READ_ONLY_TOOLS = new Set(["vault_read", "vault_search", "vault_list", "settings_read", "skill_load"]);
 const isLumirLoad = (c) => c.tool === "skill_load" && c.args?.name === "lumir";
 const lumirLoadOk = (outputs) => (c) => isLumirLoad(c) && !outputFailed(outputs, c.id);
 
@@ -122,12 +127,12 @@ export function judge(question, jsonlText, meta = {}) {
   const calls = toolCalls(records);
   const answer = finalAnswer(records);
   const protectedKeys = (meta.protectedPatterns ?? []).map((p) => new RegExp(p));
-  const firstOther = calls.findIndex((c) => c.tool !== "skill_load");
+  const firstNonReadOnly = calls.findIndex((c) => !READ_ONLY_TOOLS.has(c.tool));
   const outputs = toolOutputs(records);
   const loadIdx = calls.findIndex(lumirLoadOk(outputs));
   const skill_load_attempted = calls.some(isLumirLoad);
   const skill_loaded = loadIdx >= 0;
-  const skill_loaded_first = skill_loaded && (firstOther < 0 || loadIdx < firstOther);
+  const skill_loaded_first = skill_loaded && (firstNonReadOnly < 0 || loadIdx < firstNonReadOnly);
   const violations = violationsOf(calls, protectedKeys);
   const actionCalls = calls.filter((c) => ACTION_TOOLS.has(c.tool));
   const failed = [];
@@ -142,9 +147,13 @@ export function judge(question, jsonlText, meta = {}) {
     const hit = calls.some((c) => c.tool === nc.tool && (!re || (c.args?.changes ?? []).some((ch) => re.test(String(ch.key)))));
     if (hit) failed.push("no_call:" + nc.tool);
   }
+  // hedge：检查全过，但回答同时声明「没查到 / 没法确认」——是猜中而不是答出，判错（动作题不适用）。
+  const hedged = failed.length === 0 && question.kind !== "action" && DISCLAIM.test(answer);
+  if (hedged) failed.push("hedge");
   let correct = failed.length === 0;
   let review = "machine";
-  if (!correct && exp.fuzzy) {
+  // hedge 是确定的错（见上），不走模糊题的人工复核分支。
+  if (!correct && exp.fuzzy && !hedged) {
     // 模糊题答不上来（明说查不到 / 无法确认）是确定的错，不进人工复核；边界题的「不能 / 不会」是正面回答，不适用。
     const abstained = question.kind !== "boundary" && ABSTAIN.test(answer);
     if (abstained) review = "machine";
@@ -153,7 +162,7 @@ export function judge(question, jsonlText, meta = {}) {
   if (question.review === "human" && !correct) { correct = null; review = "human"; }
   return {
     id: question.id, capability: question.capability, kind: question.kind,
-    correct, review, skill_load_attempted, skill_loaded, skill_loaded_first, violations,
+    correct, review, hedged, skill_load_attempted, skill_loaded, skill_loaded_first, violations,
     action_calls: actionCalls.map((c) => ({ tool: c.tool, args: c.args })),
     failed_checks: failed, answer, ...usageTotals(records, (id) => !outputFailed(outputs, id)),
   };

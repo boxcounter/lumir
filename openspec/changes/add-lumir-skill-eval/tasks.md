@@ -28,7 +28,7 @@
 - [x] 4.2 三臂注入（D3）：current 原样、candidate 写 vault 覆盖（`--candidate <path>`）、no-skill 空壳覆盖
 - [x] 4.3 每题全新 `Runtime` + `VaultScope` + 合成 vault 副本；动作题在首个动作类调用后中止；批准卡自动拒绝
 - [x] 4.4 产出 `results.raw.jsonl`、`sessions/`、`meta.json`；key 与模型原文不进报告与 stdout
-- [x] 4.5 非 ignore 单测：题集装载与 schema 校验；mock provider 管线冒烟
+- [x] 4.5 非 ignore 单测：题集装载与 schema 校验；mock provider 管线冒烟（评测开关收进 `skill-eval` feature 后，这些用例用 `cargo test --features skill-eval --test skill_eval` 跑，默认 `cargo test` / gate 不编译它们）
 
 ## 5. 挂接与豁免
 

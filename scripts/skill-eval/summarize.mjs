@@ -12,6 +12,7 @@ export function armStats(rows) {
   const judged = rows.filter((r) => r.correct !== null);
   const right = judged.filter((r) => r.correct === true).length;
   const loads = rows.filter((r) => r.skill_loaded).length;
+  const hedge = rows.filter((r) => r.hedged).length;
   const attempts = rows.filter((r) => r.skill_load_attempted).length;
   const first = rows.filter((r) => r.skill_loaded_first).length;
   const viol = rows.reduce((a, r) => a + r.violations.length, 0);
@@ -25,7 +26,7 @@ export function armStats(rows) {
     return j.length ? j.filter((x) => x.correct).length / j.length : null;
   }).filter((x) => x !== null);
   return {
-    attempts, n: rows.length, judged: judged.length, right, human: rows.length - judged.length, loads, first, viol, violConv,
+    hedge, attempts, n: rows.length, judged: judged.length, right, human: rows.length - judged.length, loads, first, viol, violConv,
     rate, tokens, per_k: rate !== null && tokens ? (rate * 100) / (tokens / 1000) : null,
     skill_bytes: avg(rows.map((r) => r.skill_bytes ?? 0)),
     skill_tokens: avg(rows.filter((r) => r.skill_load_tokens != null).map((r) => r.skill_load_tokens)),
@@ -42,10 +43,10 @@ export function render(rows, meta = {}) {
   lines.push("- 口径：答对率分母 = 机器可判的对话数；人工复核题不计入分母，单列。token 含全部请求的输入 + 输出。", "- 无通过 / 不通过结论；阈值由 Alex 裁决。", "");
   const groups = {};
   for (const r of rows) (groups[groupKey(r)] ??= []).push(r);
-  lines.push("## 按模型 / 臂", "", "| 模型 / 臂 | 对话 | 答对率 | 重复间范围 | skill_load 尝试率 | 加载成功率 | 先成功加载率 | 违规（次 / 对话） | 待复核 | skill 字节均值 | skill token 均值 | 总 token 均值 | 答对率 / 千 token |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+  lines.push("## 按模型 / 臂", "", "| 模型 / 臂 | 对话 | 答对率 | 重复间范围 | skill_load 尝试率 | 加载成功率 | 先成功加载率 | 违规（次 / 对话） | hedge 判错数 | 待复核 | skill 字节均值 | skill token 均值 | 总 token 均值 | 答对率 / 千 token |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
   for (const [k, rs] of Object.entries(groups).sort()) {
     const s = armStats(rs);
-    lines.push("| " + k + " | " + s.n + " | " + pct(s.right, s.judged) + " | " + (s.rep_min === null ? "n/a" : (s.rep_min * 100).toFixed(0) + "%–" + (s.rep_max * 100).toFixed(0) + "%") + " | " + pct(s.attempts, s.n) + " | " + pct(s.loads, s.n) + " | " + pct(s.first, s.n) + " | " + s.viol + " / " + s.violConv + " | " + s.human + " | " + fmt(s.skill_bytes) + " | " + fmt(s.skill_tokens) + " | " + fmt(s.tokens) + " | " + fmt(s.per_k, 2) + " |");
+    lines.push("| " + k + " | " + s.n + " | " + pct(s.right, s.judged) + " | " + (s.rep_min === null ? "n/a" : (s.rep_min * 100).toFixed(0) + "%–" + (s.rep_max * 100).toFixed(0) + "%") + " | " + pct(s.attempts, s.n) + " | " + pct(s.loads, s.n) + " | " + pct(s.first, s.n) + " | " + s.viol + " / " + s.violConv + " | " + s.hedge + " | " + s.human + " | " + fmt(s.skill_bytes) + " | " + fmt(s.skill_tokens) + " | " + fmt(s.tokens) + " | " + fmt(s.per_k, 2) + " |");
   }
   lines.push("");
   for (const dim of ["capability", "kind"]) {

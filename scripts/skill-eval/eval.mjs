@@ -130,7 +130,7 @@ function run(args) {
       const prev = fs.existsSync(meta) ? JSON.parse(fs.readFileSync(meta, "utf8")) : {};
       fs.writeFileSync(meta, JSON.stringify({ ...prev, candidate_sha: sha256(fs.readFileSync(args.candidate, "utf8")) }, null, 2) + "\n");
     }
-    const r = spawnSync("cargo", ["test", "--test", "skill_eval", "--", "--ignored", "--nocapture", "real_provider_eval"], {
+    const r = spawnSync("cargo", ["test", "--features", "skill-eval", "--test", "skill_eval", "--", "--ignored", "--nocapture", "real_provider_eval"], {
       cwd: path.join(root, "src-tauri"), env, stdio: "inherit",
     });
     if (r.status !== 0) throw new Error("运行器退出码 " + r.status);
