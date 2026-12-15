@@ -7,6 +7,8 @@ name: perf
 # 「相对回归门禁」为准，此处不重复数字）；结果缺失即 exit 1。
 # 基线推进逐指标解耦（M174）：写回条件为 always()，是否推进由 update-baseline.mjs 读
 # .local/perf/gate-status.json 逐指标裁决——任一指标确定性超阈不再连带冻结其它指标的滚动基线。
+# ADR 0014（2026-12-15 Alex 裁决 A）：共享托管 runner 的墙钟读数噪声与容忍线同量级，阈值比较改为
+# continue-on-error——照常测量、注解、落盘与推进基线，但不让 run 变红；性能判定以本地 gate perf 档为准。
 
 on:
   pull_request:
@@ -103,6 +105,7 @@ jobs:
 
       - name: 阈值比较（enforce：超阈/相对回归超容忍线/结果缺失即红；判据落盘 .local/perf/gate-status.json）
         if: always()
+        continue-on-error: true # ADR 0014：只记录不阻塞
         run: node scripts/perf/check-thresholds.mjs
 
       # `include-hidden-files` 必须显式打开：产出根 `.local/perf/` 本身就是隐藏目录，

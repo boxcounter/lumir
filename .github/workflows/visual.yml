@@ -14,6 +14,9 @@ name: visual
 # `save-controller` 状态机等）此前只接在本地 `scripts/gate.sh quick`，于是 `src/**` 的纯逻辑
 # 回归会留下「CI 全绿、只有本地红」。步骤与本地调同一入口 `pnpm test`（= `node tests/unit/run.mjs`，
 # 秒级）。路径过滤随之补 `tests/unit/**`（与 `tests/visual/**` 同形：只动测试文件的 PR 也要跑到它）。
+#
+# ADR 0014（2026-12-15 Alex 裁决 A）：整库 Playwright 结构断言移出 CI（串行约 60 分钟、多次中途截断），
+# 只在本地 `scripts/gate.sh visual` 跑。本 job 只留确定性的快检查：隔离断言、构建、单测、tsc。
 
 on:
   pull_request:
@@ -86,23 +89,8 @@ jobs:
         # 「版本不足即报错退出、不静默跳过」的 run.mjs 共同保证。
         run: pnpm test
 
-      - name: 缓存 Playwright 浏览器
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('tests/visual/pnpm-lock.yaml') }}
-
-      - name: 安装视觉测试依赖与 chromium
-        # tests/visual 是自包含子项目（独立 lockfile，不进根 workspace）；
-        # package.json 把 @playwright/test 钉成精确版本（非 caret），锁的构建与本地一致
-        run: |
-          pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
-          pnpm --dir tests/visual exec playwright install chromium
-
-      - name: 浏览器构建自证（与本地同一份脚本）
-        # 把 playwright 版本、它要的 chromium revision、runner 缓存里实际存在的构建打进日志。
-        # 本地 scripts/visual/run.sh 调同一脚本——两侧日志逐行可对照，不一致才有据可查（M173）。
-        run: bash scripts/visual/browser-build.sh
+      - name: 安装视觉测试依赖（只供 tsc，不装浏览器）
+        run: pnpm --dir tests/visual install --ignore-workspace --frozen-lockfile
 
       - name: 视觉测试代码类型检查（堵签名漂移）
         # scenes/*.ts 此前无类型检查——mermaid 渲染器签名漂移曾靠 30s 超时暴露。
@@ -110,21 +98,3 @@ jobs:
         # tsc --noEmit；用 ../../node_modules/.bin 直取，不依赖 pnpm exec 的解析。
         working-directory: tests/visual
         run: ../../node_modules/.bin/tsc --noEmit
-
-      - name: 视觉回归对比：结构 / 计算属性断言（不通过即拒合）
-        # LUMIR_VISUAL_STRUCTURAL=1：22 处整页 / 元素像素断言不执行（只留 [pixel-skip] 日志与
-        # annotation），其余断言照跑。像素对比归本地 scripts/visual/run.sh——CI runner 与本地
-        # 渲染不等价（M172 实证：同 toolchain 下本地 254 全绿、CI 20 条像素基线红）。
-        env:
-          LUMIR_VISUAL_STRUCTURAL: "1"
-        run: pnpm --dir tests/visual test
-
-      - name: 失败时上传 diff 制品
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-diff
-          path: |
-            tests/visual/test-results/
-            tests/visual/playwright-report/
-          retention-days: 14
