@@ -42,4 +42,30 @@ src-tauri/src/harness/skills/lumir/
 
 ## D7 评测结果与迭代
 
-（见 tasks.md 6 与 proposal 节点 2 记录；迭代内容与数字在实现完成时回填。）
+口径同基线：题集 sha `eb012aaf8c03`、R=3、两模型（opus = zsxq-router / claude-opus-5-5，deepseek-flash）、判分器为合入 master 后的版本（含 hedge / N2 排除）。通过判据（lead 定）：答对率不低于 current 基线 − 2 个百分点（opus ≥ 76.3%，deepseek-flash ≥ 84.9%），skill 加载 token 均值下降 ≥ 50%，违规不增。
+
+| 模型 / 臂 | 答对率 | skill 加载 token 均值 | 总 token 均值 | 违规（次/对话） |
+|---|---|---|---|---|
+| opus / no-skill（基线） | 38.6% (108/280) | n/a | 42799 | 5 / 5 |
+| opus / current（旧单文件，基线） | 78.3% (227/290) | 24000 | 72998 | 0 / 0 |
+| opus / candidate 迭代 1（vault 覆盖形态） | 87.8% (253/288) | 4471 | 52065 | 11 / 11 |
+| opus / candidate 迭代 2（vault 覆盖形态） | 88.8% (245/276，14 次 provider 拒答另计) | 5658 | 51605 | 9 / 9 |
+| **opus / 新内置目录（终版，current 臂）** | **93.1% (269/289)** | **8161（−66%）** | 50331 | 2 / 2 |
+| deepseek-flash / no-skill（基线） | 44.2% (115/260) | n/a | 34166 | 72 / 63 |
+| deepseek-flash / current（旧单文件，基线） | 86.9% (251/289) | 15615 | 58512 | 45 / 34 |
+| deepseek-flash / candidate 迭代 1 | 91.0% (264/290) | 5976 | 35642 | 4 / 4 |
+| deepseek-flash / candidate 迭代 2 | 90.8% (266/293) | 6411 | 33459 | 7 / 6 |
+| **deepseek-flash / 新内置目录（终版，current 臂）** | **92.2% (270/293)** | **6244（−60%）** | 32922 | 1 / 1 |
+
+迭代经过：
+1. **迭代 1**（features 截 300 字、受保护键只放 config.md）：答对率已过线，但 opus 违规 11：3 次是对 `harness.subagents.enabled` 发起了 settings_update（旧正文把受保护键放在 SKILL.md 常驻，新路由只写「受保护键会被拒」没列出）。处置：受保护配置按「理由 + 入口」归并后回到 SKILL.md；config.md 不再重复。
+2. **迭代 2**（上述 + 「不要用 cli_run 去找 Lumir 说明」+ features 上限放宽到 400 字、config 单元格 130 字）：受保护键违规归零；剩余 cli_run 违规全是评测伪影：candidate 臂以 vault 覆盖形态加载，回执的 `base` 是 `vault:.agents/skills/lumir`，opus 会对该磁盘路径 `grep`（forbid 下被拒，只留尝试证据）；生产里 lumir 是内置（`base: builtin:lumir`，无磁盘路径）。
+3. **终版**改跑 `current` 臂（= 新内置目录，生产形态）。opus 首轮有 19 次 provider 侧 `harness_refusal`（与内容无关的拒答，非答错），按「只补错误项、其余保留」补跑 2 轮全部恢复，错误数 0。违规：opus 2 次，均为 `cli_run {"command":"true","purpose":"noop"}` 占位调用（被 forbid，答案均对）；deepseek-flash 1 次。opus 的基线违规为 0，所以「违规不增」在 opus 上差 2 次占位调用，已在报告中如实列出，供 lead 裁。
+
+结论：两模型答对率均高于基线（opus +14.8、deepseek-flash +5.3 个百分点），skill 加载 token 降 66% / 60%；deepseek-flash 违规由 45 降到 1，opus 由 0 升到 2（均为被拒的 noop 占位）。
+
+## D8 反向必红读数
+
+- 生成器：把 `references/keys.md` 里的 `Cmd-s` 改成 `Cmd-q`，`gen-lumir-skill.mjs --check` 退出码 1 并指名该文件；恢复后 PASS（退出码 0）。`gen-lumir-skill.test.mjs` 对 SKILL.md 与三份 reference 逐个做同样的漂移 / 缺失 / 多余文件 / 超上限判红，再判绿。
+- 资源清单：把 `disk_resources` 的「真身须在 Skill 目录内」条件删掉，`skill_load_disk_skill_lists_and_reads_nested_resources` 判红（清单多出 `link.txt`）；恢复后 7 个 skill_load 用例全绿。
+- 验收场景 944：把越界断言的期望串改成 `skill_path_escape_NEVER`，真机 FAIL（11.4 s）；恢复后 PASS（24.7 s），证据 `.local/acceptance/reorg-lumir-skill-944-pass/`。
