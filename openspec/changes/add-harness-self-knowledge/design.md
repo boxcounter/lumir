@@ -35,7 +35,7 @@
 
 拟加在 AGENTS.md「真机验收套件」节「维护权」条之后：
 
-> - **AI 入口**：新功能 mission 的 tasks 必须附带「AI 入口」一项（随实现同 PR）：harness 内模型能用上该功能的途径——工具，或重新生成 `lumir` skill 正文（`scripts/gen-lumir-skill.mjs`）；与用户无关的 capability 进豁免清单并写理由。文档门禁判「capability 无条目且未豁免」为 FAIL。
+> - **AI 入口**：新增或修改用户可见功能的 OpenSpec change，其 `tasks.md` 必须包含「AI 入口」一项：harness 里的模型能用上该功能的途径——工具，或重新生成 `lumir` skill 正文（`scripts/gen-lumir-skill.mjs`）；与用户无关的 capability 进豁免清单并写理由。文档门禁判「capability 无条目且未豁免」为 FAIL。
 
 ## 7. 验收
 

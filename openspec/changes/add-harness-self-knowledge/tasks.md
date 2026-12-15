@@ -20,7 +20,7 @@
 - [ ] 4.1 cron-reference 瘦身、identity 增护栏，context.rs 断言同步
 
 ## 5. 纪律
-- [ ] 5.1 AGENTS.md 增「AI 入口」条（文本经 Alex 过目后落地）
+- [x] 5.1 AGENTS.md 增「AI 入口」条（文本经 Alex 过目后落地）
 
 ## 6. 验收
 - [ ] 6.1 新增 3 条真机验收场景 + COVERAGE.md
