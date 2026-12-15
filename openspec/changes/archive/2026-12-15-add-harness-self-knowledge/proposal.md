@@ -82,3 +82,10 @@
 5. 规格对账：`openspec-archive-check.mjs` 门禁模式 PASS（worker 报告，合并 master 后）；`validate --strict` PASS；归档跟踪队列条目唯一。
 
 状态分列：implemented 41d65872（master）；released 否：本批不打包；machine PASS 见第 4 条；native PASS 见第 4 条；archived 见下。
+
+### 归档后
+
+- 归档提交 f34703e8；包装器输出「Change 'add-harness-self-knowledge' archived as '2026-12-15-add-harness-self-knowledge'.」；归档后修链 1 处：proposal.md:23 `../../../docs/specs/config-reference.md → ../../../../docs/specs/config-reference.md`。
+- `--archived add-harness-self-knowledge`：PASS（2026-12-15）。
+- 归档把两条 ADDED 并入 living spec，lumir skill 真源随之变化，docs-check 第 10 条判红；已重新生成 SKILL.md（+4 行），master 上 `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）` 退出码 0。
+- archived：是。
