@@ -33,4 +33,4 @@
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 4.2 `scripts/gate.sh quick` 全绿：`GATE RESULT: 16/16 PASS（SKIP 1，沿用 0）`，退出码 0（日志 /tmp/gate-quick-casefold2.log；SKIP 为 tsc-visual 依赖未装）
 - [x] 4.3 验收场景：无新增 / 更新（无 UI 与真机行为变化；回扫既有场景的闸期望：本 change 只收紧等价名，既有场景用 ASCII / 中文路径，期望不变）
-- [ ] 4.4 节点 2 记录按 `proposal.md` 五态表填写（待提交与归档）
+- [x] 4.4 节点 2 记录按 `proposal.md` 五态表填写（待提交与归档）
