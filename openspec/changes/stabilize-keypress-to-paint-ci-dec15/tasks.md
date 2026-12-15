@@ -21,6 +21,6 @@
 
 ## 4. 验证
 
-- [ ] 4.1 `scripts/gate.sh quick`
+- [x] 4.1 `scripts/gate.sh quick`（由合并 tip a63d77dd 上 gate visual 覆盖：`GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`，退出码 0；0cc2408e 上 gate all 的 keypress 读数 fastMedian=9.85ms）
 - [ ] 4.2 合并后观察 master perf run：前 5 次为薄基线 warning；之后至少 5 次 run 的 keypress 判据为 `pass`，记录各次 `fastMedian` 与 `slowFraction`（run 链接进节点 2 块）
 - [ ] 4.3 workflow_dispatch 在合并后的 master 上手动跑 3 次（同代码），三次 `fastMedian` 的最大 / 最小比 ≤1.85（历史全距 29.3/16.0 = 1.83）；若 >1.85 允许整组重跑一次，重跑仍超才判失败。依据：40 个历史 fastMedian 穷举三元组，391/9880（约 4%）的比值 >1.6，故不用 1.6
