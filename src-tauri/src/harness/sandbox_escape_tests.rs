@@ -2771,3 +2771,74 @@ fn config_dir_set_dedups_and_skips_an_unresolvable_home() {
     assert!(sandbox_config_dirs().is_empty());
     std::fs::remove_dir_all(&base).ok();
 }
+
+/// change config-dir-real-home：进程 HOME 被改写到临时目录时，系统账户库里的家目录下的配置目录仍被拒。
+/// 账户家目录走注入 seam，夹具全在临时目录，不碰真实 `~/.config/lumir`。
+#[test]
+fn account_home_config_dir_is_denied_even_when_process_home_is_rewritten() {
+    let (fx, _) = config_fx("acct");
+    let fake_home = fx.base.join("rewritten-home");
+    let acct_config = fx.base.join("acct-home/.config/lumir");
+    std::fs::create_dir_all(&fake_home).unwrap();
+    std::fs::create_dir_all(&acct_config).unwrap();
+    std::fs::write(
+        acct_config.join("config.json"),
+        format!("{{\"api_key\":\"{SECRET}-ACCT\"}}\n"),
+    )
+    .unwrap();
+    let lock = crate::test_support::xdg_test_lock();
+    lock.set_config_home(fx.base.join("xdg"));
+    lock.set_home(&fake_home);
+    super::sandbox_spec::set_test_config_dir(Some(fx.base.join("xdg/lumir")));
+    super::sandbox_spec::set_test_home_config_dir(Some(fake_home.join(".config/lumir")));
+    super::sandbox_spec::set_test_account_home_config_dir(Some(acct_config.clone()));
+    for level in ["permissive", "strict"] {
+        fx.set_policy(&format!(
+            "{{\"deny\": [\"finance/\"], \"sandbox\": \"{level}\"}}\n"
+        ));
+        let spec = super::sandbox_spec::prepare(&fx.vault)
+            .expect("prepare")
+            .spec;
+        fx.run_with(
+            &spec,
+            "cat",
+            &[acct_config.join("config.json").to_str().unwrap()],
+        )
+        .assert_denied(&format!("{level} 账户家目录配置"));
+        fx.run_with(&spec, "ls", &[acct_config.to_str().unwrap()])
+            .assert_denied(&format!("{level} ls 账户家目录配置"));
+    }
+    super::sandbox_spec::set_test_config_dir(None);
+    super::sandbox_spec::set_test_home_config_dir(None);
+    super::sandbox_spec::set_test_account_home_config_dir(None);
+    drop(lock);
+}
+
+#[test]
+fn account_home_config_dir_dedups_and_is_skipped_when_unavailable() {
+    use super::sandbox_spec::{
+        sandbox_config_dirs, set_test_account_home_config_dir, set_test_config_dir,
+        set_test_home_config_dir,
+    };
+    let base = std::env::temp_dir().join(format!("lumir-sbx-acct-{}", std::process::id()));
+    let cfg = base.join("a/lumir");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::os::unix::fs::symlink(base.join("a"), base.join("alias")).unwrap();
+    set_test_config_dir(Some(cfg.clone()));
+    set_test_home_config_dir(Some(base.join("h/lumir")));
+    // 与 config_dir() 相同（经符号链接写法）：去重。
+    set_test_account_home_config_dir(Some(base.join("alias/lumir")));
+    assert_eq!(sandbox_config_dirs().len(), 2);
+    // 与 HOME 推导相同：去重。
+    set_test_account_home_config_dir(Some(base.join("h/lumir")));
+    assert_eq!(sandbox_config_dirs().len(), 2);
+    // 三者互异：全在。
+    set_test_account_home_config_dir(Some(base.join("c/lumir")));
+    assert_eq!(sandbox_config_dirs().len(), 3);
+    // 取不到：跳过，其余照旧。
+    set_test_account_home_config_dir(None);
+    assert_eq!(sandbox_config_dirs().len(), 2);
+    set_test_config_dir(None);
+    set_test_home_config_dir(None);
+    std::fs::remove_dir_all(&base).ok();
+}
