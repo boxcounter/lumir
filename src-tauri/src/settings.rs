@@ -2454,7 +2454,7 @@ fn apply_key_edits(
         if current != edit.expect {
             return Err(ApplyStop::Conflict);
         }
-        // provider 生效模型切换：只接受已配置 provider 清单里声明过的模型 id。
+        // provider 生效模型切换：只要求 provider 已存在（不得借此新建 provider 结构）；模型 id 合法性交给装载校验。
         if tokens.len() == 4 && tokens[1] == "providers" && tokens[3] == "model" && !edit.remove {
             require_provider_exists(candidate, &tokens[2], &edit.key)?;
         }
