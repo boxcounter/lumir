@@ -50,7 +50,10 @@ fn build_matcher<'a>(lines: impl IntoIterator<Item = &'a str>) -> Gitignore {
 /// [`build_matcher`] 的**折叠**版本：名字清单先经 [`crate::policy::fold_name`]（NFD + Unicode 完整
 /// case folding，与 APFS 的名字等价关系一致），查询时路径同样先折叠，再用大小写敏感匹配器比较。
 /// 不用 `ignore` 的 `case_insensitive`：它底层是正则 `(?i)`，只做简单折叠，`.DS_ſtore` 与 `ß`/`ss`
-/// 这类等价名会漏（change deny-unicode-casefold）。唯一消费者是写入口的 `hidden` 闸
+/// 这类等价名会漏（change deny-unicode-casefold）；旧匹配器仍保留为并集的另一路（`hidden_write_legacy`）。
+/// 已知边界：折叠作用于 gitignore 模式原文，`[...]` 字符类里的 `ß` 会变成 `[ss]`（单字符类），与折叠后路径
+/// 的两字符 `ss` 不对应。默认清单（`.git`、`.DS_Store`、`.lumir-*`）不受影响，只在用户把带字符类的
+/// 非 ASCII 名字配为 hidden 时出现；此时旧匹配器那一路仍按旧口径判，不比旧实现更松。唯一消费者是写入口的 `hidden` 闸
 /// （[`IgnorePolicy::hidden_hit_for_write`]）；分类与枚举仍走大小写敏感的 [`build_matcher`]。
 fn build_matcher_folded<'a>(lines: impl IntoIterator<Item = &'a str>) -> Gitignore {
     let folded: Vec<String> = lines.into_iter().map(crate::policy::fold_name).collect();
@@ -154,6 +157,9 @@ struct IgnorePolicyInner {
     ///（[`IgnorePolicy::hidden_hit_for_write`]）：写操作判定的是**文件系统身份**，
     /// macOS 默认 APFS 上 `.GIT` 与 `.git` 是同一个目录（M656 r1 P1-1 现场）。
     hidden_write: Gitignore,
+    /// 旧写入口匹配器（`ignore` 的 `(?i)` 大小写不敏感，未折叠）：与 `hidden_write` 取并集，保证新折叠
+    /// 不比旧实现放宽（change deny-unicode-casefold；与 `policy::fold_legacy` 同一理由，可同条件删除）。
+    hidden_write_legacy: Gitignore,
     /// `lazy` 档匹配器：配置名字。
     lazy: Gitignore,
     /// 用户规则来源，**优先级从高到低**排列（深层 `.gitignore` > 浅层 > `info/exclude`）。
@@ -216,6 +222,7 @@ impl IgnorePolicy {
             .collect();
         let hidden_matcher = build_matcher(hidden_names.iter().copied());
         let hidden_write_matcher = build_matcher_folded(hidden_names.iter().copied());
+        let hidden_write_legacy = compile_matcher(hidden_names.iter().copied(), true);
         let lazy_matcher = build_matcher(
             ignore
                 .iter()
@@ -227,6 +234,7 @@ impl IgnorePolicy {
                 root: root.to_path_buf(),
                 hidden: hidden_matcher,
                 hidden_write: hidden_write_matcher,
+                hidden_write_legacy,
                 lazy: lazy_matcher,
                 sources: Mutex::new(sources),
                 nested_gitignore,
@@ -264,6 +272,11 @@ impl IgnorePolicy {
             .hidden_write
             .matched_path_or_any_parents(crate::policy::fold_name(rel), is_dir)
             .is_ignore()
+            || self
+                .inner
+                .hidden_write_legacy
+                .matched_path_or_any_parents(rel, is_dir)
+                .is_ignore()
     }
 
     /// canonical 绝对路径 → vault 相对路径（`/` 分隔；vault 根本身为 `""`）。

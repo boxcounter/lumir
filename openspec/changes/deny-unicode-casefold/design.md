@@ -29,6 +29,17 @@
 - **`ı`（U+0131）例外**：大写是 `I`，若不特殊处理会并入 `i`。APFS 实测不并，所以保留原样。
 - **收尾用 NFC 而不是 NFD**：等价关系完全相同（两侧过同一函数）。NFD 输出会让 `cafe*` 命中 `café`（分解后以 `cafe` 开头），改变既有 glob 语义，既有测试 `nfc_and_nfd_spellings_match_each_other` 判红。任务描述里的「NFD」指等价判定的规范化形式，输出形态选 NFC 以保持 `*` 与前缀按「用户看到的字」切分。
 
+### 2.1.1 有意的第二路径：新旧折叠取并集（评审 r1 P1-1，lead 代裁方案 1）
+
+NFC 收尾在 glob 下有一处比旧实现更松：`ß`/`ſ`/`ﬁ` 展开后的末字母与后随组合符被 NFC 重组（`ß\u{307}` → `sṡ`），`ß*` 折成 `ss*` 后不再是 `sṡq` 的前缀。四组反例：`ß*`/`ß\u{307}q.md`、`ſ*`/`ſ\u{301}x.md`、`ﬁ*`/`ﬁ\u{301}.md`、`**/ß*.md`/`a/ß\u{301}.md`，旧实现拒、单用新折叠放行。字面模式不受影响（评审对拍零放宽）。
+
+处置：所有 deny / 受保护判定取「旧折叠命中 ∨ 新折叠命中」。旧折叠保留为 `fold_legacy`（NFC + `to_lowercase()`），`Pattern` 多存一份 `legacy_segments`。这是对「同一语义两处真源」的有意例外：
+- 消费者：`Policy::matches`、`is_policy_file_or_ancestor`、`names_equivalent`，hidden 写闸（旧 `(?i)` 匹配器 `hidden_write_legacy` 与折叠匹配器取并集）。
+- 例外：策略文件自豁免（`.lumir/permissions.json` 恒不命中）只按旧折叠判，因为豁免是放行方向，新折叠多认的写法不扩大豁免。
+- 沙箱 `PatternView.segments` 仍是新折叠（Seatbelt 正则由内核按 APFS 口径匹配，见 §4）；祖先链枚举经 `Policy::matches`，自然取并集。
+- 可删除条件：能证明新折叠在 glob 下 ⊇ 旧折叠（例如改为按分解形态做前缀判定，并通过对拍零放宽）。
+- 测试：`legacy_fold_union_never_loosens_glob_denials`（四组反例，同时断言新折叠单独确实放行，保证用例有区分度）与 `union_matches_never_loosen_versus_legacy_fold`（固定种子随机对拍 6000 组含组合符 / 展开字符的模式与路径，旧折叠命中者并集必命中）。反向必红：删掉并集的旧路径后两条均 FAILED，恢复后绿。
+
 ### 2.2 与 APFS 的对拍
 
 用 APFS 当 oracle（不信任表）：在 `/tmp` 下，对 U+0080..U+1FFFF 里全部有大小写 / 规范分解 / 兼容分解变体的码位（18560 个）逐个创建文件 `a<c>z`，对其每个变体（小写、大写、折叠结果、NFKC、NFD）用 `existsSync` 问 APFS 是否同名，与 `fold` 的等价判定比较。脚本思路同 `/tmp/apfsprobe2.js`（JS 里 `toUpperCase`/`toLowerCase`/`normalize` 与 Rust 实现同构，含 `ı` 例外）。

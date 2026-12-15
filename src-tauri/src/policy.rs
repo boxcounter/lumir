@@ -59,6 +59,8 @@ struct Pattern {
     raw_segments: Vec<String>,
     /// 以 `/` 结尾（或 `X/**` 归一而来）：命中的必须是目录。
     dir_only: bool,
+    /// 与 `segments` 同形，但按 [`fold_legacy`] 折叠（有意的第二路径，见 [`fold_legacy`]）。
+    legacy_segments: Vec<String>,
 }
 
 /// 沙箱级别（change add-cli-run-sandbox-dec12 / replace-permission-modes-with-review-tiers-dec12）：
@@ -314,6 +316,19 @@ fn fold(text: &str) -> String {
     current.nfc().collect()
 }
 
+/// **旧折叠（NFC + 简单小写），有意保留的第二路径**。
+///
+/// 新 [`fold`] 收尾用 NFC：`ß`/`ſ`/`ﬁ` 展开后的末字母会与后随的组合符重组（`ß\u{307}` → `sṡ`），
+/// 使 `ß*` 这类 glob 对「展开字符 + 组合符」的名字比旧实现更松（评审 r1 P1-1，四组反例见
+/// `legacy_fold_union_never_loosens_glob_denials`）。为保证「纯收紧」成立，所有 deny / 受保护判定取
+/// **旧折叠命中 ∨ 新折叠命中**。这是对「同一语义两处真源」的有意例外，两条路径都只在本模块。
+/// 消费者：`Policy::matches`、`is_policy_file_or_ancestor`、`names_equivalent`。
+/// 可删除条件：能证明新折叠在 glob 下 ⊇ 旧折叠（例如新折叠改为按分解形态做前缀判定且对拍零放宽）。
+fn fold_legacy(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfc().collect::<String>().to_lowercase()
+}
+
 /// 路径 / 名字的折叠形态（同 [`fold`]）：供「先折叠、再用大小写敏感匹配器比较」的写入口闸共用同一口径。
 pub fn fold_name(text: &str) -> String {
     fold(text)
@@ -321,17 +336,22 @@ pub fn fold_name(text: &str) -> String {
 
 /// 两段文本在 deny 口径下是否同名（经 [`fold`]）。供路径段比较点（如 `.lumir` 目录名判定）与 deny 匹配共用同一折叠。
 pub fn names_equivalent(a: &str, b: &str) -> bool {
-    fold(a) == fold(b)
+    fold(a) == fold(b) || fold_legacy(a) == fold_legacy(b)
+}
+
+fn split_segments(lowered: &str) -> Vec<String> {
+    lowered
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .map(str::to_string)
+        .collect()
 }
 
 fn compile(pattern: &str) -> Option<Pattern> {
     let lowered = fold(pattern);
     let mut dir_only = lowered.ends_with('/');
-    let mut segments: Vec<String> = lowered
-        .split('/')
-        .filter(|segment| !segment.is_empty() && *segment != ".")
-        .map(str::to_string)
-        .collect();
+    let mut segments: Vec<String> = split_segments(&lowered);
+    let mut legacy_segments: Vec<String> = split_segments(&fold_legacy(pattern));
     let mut raw_segments: Vec<String> = pattern
         .split('/')
         .filter(|segment| !segment.is_empty() && *segment != ".")
@@ -343,6 +363,9 @@ fn compile(pattern: &str) -> Option<Pattern> {
         raw_segments.pop();
         dir_only = true;
     }
+    if legacy_segments.len() > 1 && legacy_segments.last().map(String::as_str) == Some("**") {
+        legacy_segments.pop();
+    }
     if segments.is_empty() {
         return None;
     }
@@ -350,6 +373,7 @@ fn compile(pattern: &str) -> Option<Pattern> {
         segments,
         raw_segments,
         dir_only,
+        legacy_segments,
     })
 }
 
@@ -518,26 +542,36 @@ impl Policy {
             return false;
         }
         let lowered = fold(rel);
+        let legacy = fold_legacy(rel);
         let path: Vec<&str> = lowered
+            .split('/')
+            .filter(|segment| !segment.is_empty() && *segment != ".")
+            .collect();
+        let legacy_path: Vec<&str> = legacy
             .split('/')
             .filter(|segment| !segment.is_empty() && *segment != ".")
             .collect();
         if path.is_empty() {
             return false;
         }
-        if path.join("/") == POLICY_REL {
+        // 策略文件自豁免只按旧折叠判：豁免是放行方向，新折叠多认的写法（`permiſſions.json`）不扩大豁免。
+        if legacy_path.join("/") == POLICY_REL {
             return false;
         }
-        self.compiled.iter().any(|pattern| {
-            (1..=path.len()).any(|take| {
-                // 前缀是目录（`take < len`）天然成立；整条路径本身要看 `is_dir`。
-                let prefix_is_dir = take < path.len() || is_dir;
-                if pattern.dir_only && !prefix_is_dir {
-                    return false;
-                }
-                segments_match(&pattern.segments, &path[..take])
+        let hit = |segments_of: &dyn Fn(&Pattern) -> &Vec<String>, path: &[&str]| {
+            self.compiled.iter().any(|pattern| {
+                (1..=path.len()).any(|take| {
+                    // 前缀是目录（`take < len`）天然成立；整条路径本身要看 `is_dir`。
+                    let prefix_is_dir = take < path.len() || is_dir;
+                    if pattern.dir_only && !prefix_is_dir {
+                        return false;
+                    }
+                    segments_match(segments_of(pattern), &path[..take])
+                })
             })
-        })
+        };
+        // 新折叠命中 ∨ 旧折叠命中（见 [`fold_legacy`]）。
+        hit(&|p| &p.segments, &path) || hit(&|p| &p.legacy_segments, &legacy_path)
     }
 
     /// 现行授权列表（文件里的原文，顺序保持）。
@@ -1072,10 +1106,9 @@ pub fn subtree_has_denied(root: &Path, canon_dir: &Path) -> bool {
 /// 大小写不敏感，符号链接折平（经 [`effective_rel`]）。
 pub fn is_policy_file_or_ancestor(root: &Path, rel: &str) -> bool {
     match effective_rel(root, rel) {
-        Some((effective, _)) => {
-            let lowered = fold(&effective);
-            lowered == POLICY_REL || lowered == POLICY_DIR_REL
-        }
+        Some((effective, _)) => [fold(&effective), fold_legacy(&effective)]
+            .iter()
+            .any(|lowered| lowered == POLICY_REL || lowered == POLICY_DIR_REL),
         None => false,
     }
 }
@@ -2395,6 +2428,114 @@ mod tests {
         assert!(!policy(&["\u{131}/"]).matches("i/x.md", false));
         assert!(!policy(&["i/"]).matches("\u{131}/x.md", false));
         assert!(!policy(&["s/"]).matches("z/x.md", false));
+    }
+
+    /// 评审 r1 P1-1 的四组反例：新折叠单独看会放宽（展开字符后紧跟组合符，NFC 重组），并集必须仍拒。
+    #[test]
+    fn legacy_fold_union_never_loosens_glob_denials() {
+        for (pattern, path) in [
+            ("\u{df}*", "\u{df}\u{307}q.md"),
+            ("\u{17f}*", "\u{17f}\u{301}x.md"),
+            ("\u{fb01}*", "\u{fb01}\u{301}.md"),
+            ("**/\u{df}*.md", "a/\u{df}\u{301}.md"),
+        ] {
+            let p = policy(&[pattern]);
+            // 反向必红的判据：新折叠单独不命中、旧折叠单独命中（否则这条用例没有区分度）。
+            let c = &p.compiled[0];
+            let new_path: Vec<String> = fold(path).split('/').map(str::to_string).collect();
+            let new_refs: Vec<&str> = new_path.iter().map(String::as_str).collect();
+            let new_only =
+                (1..=new_refs.len()).any(|t| segments_match(&c.segments, &new_refs[..t]));
+            assert!(
+                !new_only,
+                "{pattern:?} / {path:?}：新折叠单独应已放宽（用例才有区分度）"
+            );
+            assert!(p.matches(path, false), "{pattern:?} 必须仍命中 {path:?}");
+        }
+    }
+
+    /// 固定种子随机对拍：并集实现对旧实现零放宽（旧折叠命中的 (模式, 路径) 并集必须命中）。
+    #[test]
+    fn union_matches_never_loosen_versus_legacy_fold() {
+        let atoms = [
+            "a",
+            "s",
+            "ss",
+            "k",
+            "\u{df}",
+            "\u{1e9e}",
+            "\u{17f}",
+            "\u{fb01}",
+            "fi",
+            "\u{3c3}",
+            "\u{3c2}",
+            "\u{3a3}",
+            "\u{b5}",
+            "\u{3bc}",
+            "\u{131}",
+            "\u{130}",
+            "\u{e9}",
+            "e",
+            "\u{301}",
+            "\u{307}",
+            "\u{323}",
+            "\u{1f80}",
+            "\u{3b1}\u{3b9}",
+            "X",
+            "x",
+            "\u{4e2d}",
+            "-",
+            ".",
+        ];
+        let mut seed: u64 = 0x5eed_c0de_1234_5678;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut gen = |n: usize, star: bool| {
+            let mut s = String::new();
+            for _ in 0..(1 + (next() as usize % n)) {
+                if star && next() % 5 == 0 {
+                    s.push('*');
+                } else {
+                    s.push_str(atoms[next() as usize % atoms.len()]);
+                }
+            }
+            s
+        };
+        let mut checked = 0;
+        for _ in 0..6000 {
+            let pat = gen(4, true);
+            let path = gen(6, false);
+            let Ok(p) = Policy::from_deny(vec![pat.clone()]) else {
+                continue;
+            };
+            let legacy_hit = {
+                let lp = fold_legacy(&pat);
+                let lpath = fold_legacy(&path);
+                let segs: Vec<String> = lp
+                    .split('/')
+                    .filter(|s| !s.is_empty() && *s != ".")
+                    .map(str::to_string)
+                    .collect();
+                let parts: Vec<&str> = lpath
+                    .split('/')
+                    .filter(|s| !s.is_empty() && *s != ".")
+                    .collect();
+                !segs.is_empty() && !parts.is_empty() && segments_match(&segs, &parts)
+            };
+            if legacy_hit && lpath_not_policy(&path) {
+                assert!(p.matches(&path, false), "放宽：{pat:?} / {path:?}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 100, "对拍样本太少：{checked}");
+    }
+
+    fn lpath_not_policy(path: &str) -> bool {
+        fold_legacy(path) != POLICY_REL
     }
 
     #[test]
