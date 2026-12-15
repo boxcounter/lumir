@@ -1,7 +1,7 @@
 # lumir-skill-eval Specification
 
 ## Purpose
-TBD - created by archiving change add-lumir-skill-eval. Update Purpose after archive.
+定义内置 `lumir` skill 的评测口径：入库的合成题集、无界面的真实 provider 运行器、只依据会话留存与确定性规则的机器判分，以及 no-skill / current / candidate 三臂对照与度量，供 skill 内容调整做前后对比。评测是开发者工具，不进 CI 的真实 provider 运行，也不改变产品运行期行为。
 
 ## Requirements
 
