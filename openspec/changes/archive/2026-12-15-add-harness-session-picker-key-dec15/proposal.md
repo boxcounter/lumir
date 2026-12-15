@@ -2,7 +2,7 @@
 
 - 状态: 已归档（2026-12-15）
 - 节点 1：通过（Alex 2026-12-15「采纳。请你安排。」）
-- 节点 2：五要件齐由编排方归档——独立评审 reviewer-dec15 clean-with-nits（评审 tip 284cc66a，nit 由 5e 注释修正）；tasks 7/7；quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`、visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`；真机 1302 1/1 PASS（worktree 下 .local/acceptance/2026-12-15/）；9 张基线 Alex 过目「基线更新」；合并 1f700114
+- 节点 2：五要件齐由编排方归档——独立评审 reviewer-dec15 clean-with-nits（评审 tip 284cc66a，nit 由 45c03d15 只改注释修正）；tasks 7/7；quick `GATE RESULT: 16/16 PASS（SKIP 0，沿用 0）`、visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）`；真机 1302 1/1 PASS（worktree 下 .local/acceptance/2026-12-15/）；9 张基线 Alex 过目「基线更新」；合并 1f700114
 - 键位裁决：⌘⇧H（Alex 2026-12-15「采纳推荐」）
 
 ## Why
