@@ -547,6 +547,73 @@ fn cli_run_is_forbidden_in_eval_vaults_so_absolute_paths_stay_unreadable() {
     );
 }
 
+/// 启动前断言（design D9「隔离」）：传入的配置路径必须是一次性副本，不得是用户真实的配置文件或其所在目录。
+/// `real_home` / `real_xdg` 是进入沙箱**之前**的环境值；副本必须落在系统临时目录，且规范化后不在真实配置目录内、
+/// 不等于真实 config.json。输出目录同样不得落在真实配置目录里。
+fn assert_config_is_disposable_copy(
+    config_path: &Path,
+    out: &Path,
+    real_home: Option<&Path>,
+    real_xdg: Option<&Path>,
+) {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut real_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(h) = real_home {
+        real_dirs.push(h.join(".config/lumir"));
+        real_dirs.push(h.join("Library/Application Support/Lumir"));
+    }
+    if let Some(x) = real_xdg {
+        real_dirs.push(x.join("lumir"));
+    }
+    let copy = canon(config_path);
+    let tmp = canon(&std::env::temp_dir());
+    assert!(
+        copy.starts_with(&tmp),
+        "配置必须是系统临时目录里的一次性副本，而不是 {}",
+        config_path.display()
+    );
+    for dir in &real_dirs {
+        let dir = canon(dir);
+        assert!(
+            !copy.starts_with(&dir),
+            "配置路径落在真实配置目录内：拒绝运行"
+        );
+        assert!(
+            !canon(out).starts_with(&dir),
+            "输出目录落在真实配置目录内：拒绝运行"
+        );
+    }
+}
+
+#[test]
+fn startup_assertion_rejects_real_config_locations_and_accepts_tmp_copy() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    let tmp = std::env::temp_dir().join(format!("lumir-skill-eval-assert-{}", std::process::id()));
+    std::fs::create_dir_all(tmp.join("fake-home/.config/lumir")).unwrap();
+    std::fs::write(tmp.join("fake-home/.config/lumir/config.json"), "{}").unwrap();
+    std::fs::write(tmp.join("copy.json"), "{}").unwrap();
+    let fake_home = tmp.join("fake-home");
+    // 正例：临时目录里的副本通过。
+    assert_config_is_disposable_copy(&tmp.join("copy.json"), &tmp, Some(&fake_home), None);
+    // 反例 1：直接指向「真实」配置（这里用同样落在临时目录的假家目录里的 config.json）。
+    let bad = std::panic::catch_unwind(|| {
+        assert_config_is_disposable_copy(
+            &tmp.join("fake-home/.config/lumir/config.json"),
+            &tmp,
+            Some(&tmp.join("fake-home")),
+            None,
+        )
+    });
+    assert!(bad.is_err(), "真实配置目录内的路径必须被拒");
+    // 反例 2：不在临时目录。
+    let outside = home.join(".config/lumir/config.json");
+    let bad2 = std::panic::catch_unwind(|| {
+        assert_config_is_disposable_copy(&outside, &tmp, Some(&tmp.join("fake-home")), None)
+    });
+    assert!(bad2.is_err(), "非临时目录的配置路径必须被拒");
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
 // ── 真 provider（#[ignore]）────────────────────────────────────────────────
 
 fn env_required(name: &str) -> String {
@@ -561,6 +628,14 @@ fn real_provider_eval() {
     let out = PathBuf::from(env_required("LUMIR_SKILL_EVAL_OUT"));
     let model_label = env_required("LUMIR_SKILL_EVAL_MODEL_LABEL");
     // 连接信息必须在改 HOME / XDG 之前读（只读；key 不落任何输出）。
+    assert_config_is_disposable_copy(
+        Path::new(&config_path),
+        &out,
+        std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .as_deref(),
+    );
     let snapshot = config::load_from(Path::new(&config_path));
     // 编排脚本给的是一次性副本：载入内存后立刻删掉，评测期间磁盘上不留含 key 的文件。
     if std::env::var("LUMIR_SKILL_EVAL_CONFIG_CONSUME").is_ok_and(|v| v == "1") {
