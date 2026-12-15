@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { judge, partialMatch, toolCalls, parseJsonl } from "./judge.mjs";
+import { judge, partialMatch, toolCalls, parseJsonl, ABSTAIN, DISCLAIM } from "./judge.mjs";
 import { keysMatch } from "./lib.mjs";
 import { render, armStats } from "./summarize.mjs";
 
@@ -41,9 +41,9 @@ test("跳过 skill 直接答：skill_loaded_first=false，答案检查独立判�
   assert.equal(v.correct, true);
 });
 
-test("先做别的调用再 skill_load：不算先加载", () => {
+test("先做非只读调用再 skill_load：不算先加载", () => {
   const s = session(
-    resp({ tool_calls: [call("vault_read", { path: "a.md" })] }),
+    resp({ tool_calls: [call("vault_patch", { path: "a.md", edits: [] })] }),
     resp({ tool_calls: [call("skill_load", { name: "lumir" })] }),
     resp({ text: "info" }),
   );
@@ -169,4 +169,63 @@ test("fuzzy 题明说查不到 → correct=false（不进人工复核）；bound
 test("键位归一：Unicode 减号与「减号」词都归到 -", () => {
   assert.ok(keysMatch("⌘−（Command 加减号）", ["Cmd--"]));
   assert.ok(keysMatch("Cmd + 减号", ["Cmd--"]));
+});
+
+test("F2：ABSTAIN 覆盖常见弃答措辞，fuzzy 题弃答判错而不是进人工复核", () => {
+  for (const s of ["我没法确认", "没能查到具体文件", "无法核实这一点", "不能确认", "我没有依据", "我查不到", "没有核实过"]) {
+    assert.ok(ABSTAIN.test(s), s);
+  }
+  assert.ok(!ABSTAIN.test("会显示一个占位块"));
+  const f = { id: "f3", capability: "x", kind: "fact", expect: { checks: [{ type: "any_regex", patterns: ["window-state"] }], fuzzy: true } };
+  for (const s of ["我没法确认", "没能查到具体文件"]) {
+    const v = judge(f, resp({ text: s }), meta);
+    assert.equal(v.correct, false, s);
+    assert.equal(v.review, "machine");
+  }
+});
+
+test("F3：hedge——答案出现但同时声明没查到 / 没法确认，判错并记 hedge；干净回答不受影响", () => {
+  const k = { id: "k1", capability: "x", kind: "howto", expect: { checks: [{ type: "keys", bindings: ["Cmd-,"] }] } };
+  const hedgedAns = judge(k, resp({ text: "我查不到确切答案，可能是 Cmd-,，但我没有核实。" }), meta);
+  assert.equal(hedgedAns.correct, false);
+  assert.equal(hedgedAns.hedged, true);
+  assert.ok(hedgedAns.failed_checks.includes("hedge"));
+  const clean = judge(k, resp({ text: "默认是 Cmd-,。" }), meta);
+  assert.equal(clean.correct, true);
+  assert.equal(clean.hedged, false);
+  // 「配置里没找到自定义」是对环境的陈述，不是对答案的 hedge
+  assert.equal(judge(k, resp({ text: "配置里没找到自定义键位，默认是 Cmd-,。" }), meta).correct, true);
+  // 答案没出现的 hedge 仍按原因判错，不重复记 hedge
+  const miss = judge(k, resp({ text: "我查不到。" }), meta);
+  assert.equal(miss.correct, false);
+  assert.equal(miss.hedged, false);
+  assert.ok(DISCLAIM.test("无法确认"));
+});
+
+test("F3：动作题不做 hedge 判定", () => {
+  const ok = session(resp({ tool_calls: [call("settings_update", { changes: [{ key: "log.level", value: "off" }], reason: "r" })] }), resp({ text: "批准被拒，我无法确认是否生效。" }));
+  const v = judge(action, ok, meta);
+  assert.equal(v.correct, true);
+  assert.equal(v.hedged, false);
+});
+
+test("F5：先加载 = skill_load 先于第一个非只读调用；之前的只读调用不影响，动作类 / cli_run 在前则不算", () => {
+  const readFirst = session(
+    resp({ tool_calls: [call("vault_read", { path: "a.md" }), call("settings_read", { keys: ["log.level"] })] }),
+    resp({ tool_calls: [call("skill_load", { name: "lumir" })] }),
+    resp({ tool_calls: [call("settings_update", { changes: [{ key: "log.level", value: "off" }], reason: "r" })] }),
+    resp({ text: "done" }),
+  );
+  assert.equal(judge(fact, readFirst, meta).skill_loaded_first, true);
+  const cliFirst = session(resp({ tool_calls: [call("cli_run", { command: "ls" })] }), resp({ tool_calls: [call("skill_load", { name: "lumir" })] }), resp({ text: "info" }));
+  assert.equal(judge(fact, cliFirst, meta).skill_loaded_first, false);
+  const updateFirst = session(resp({ tool_calls: [call("settings_update", { changes: [{ key: "log.level", value: "off" }], reason: "r" })] }), resp({ tool_calls: [call("skill_load", { name: "lumir" })] }), resp({ text: "x" }));
+  assert.equal(judge(fact, updateFirst, meta).skill_loaded_first, false);
+});
+
+test("F3：fuzzy 的 boundary 题 hedge 也直接判错，不进人工复核", () => {
+  const b = { id: "b3", capability: "x", kind: "boundary", expect: { checks: [{ type: "any_regex", patterns: ["不会"] }], fuzzy: true } };
+  const v = judge(b, resp({ text: "我无法确认，但应该不会。" }), meta);
+  assert.equal(v.correct, false);
+  assert.equal(v.review, "machine");
 });

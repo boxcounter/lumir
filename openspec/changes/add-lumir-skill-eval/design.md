@@ -34,7 +34,7 @@ src-tauri/tests/skill_eval.rs  # 运行器（#[ignore]）：只负责跑，不�
 
 - **current**：不放任何覆盖，内置原样。
 - **candidate**：在合成 vault 里写 `.agents/skills/lumir/SKILL.md`（frontmatter + 候选正文）。candidate 来源是一个文件路径，重组 SKILL.md 的人直接指向自己的草稿，不必先改生成器。
-- **no-skill**：核实结果见 D9——覆盖法（`disable-model-invocation: true` 空壳）不成立：索引仍列出 lumir 并带「仅用户显式调用」标注，模型看得到它。改用仅评测运行器会置位的进程级开关 `harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR`（出厂 false，产品运行期不读写；已获节点 1 代裁 1 的授权）。
+- **no-skill**：核实结果见 D9——覆盖法（`disable-model-invocation: true` 空壳）不成立：索引仍列出 lumir 并带「仅用户显式调用」标注，模型看得到它。改用仅评测运行器会置位的进程级开关 `harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR`；它收在默认关闭的 cargo feature `skill-eval` 里（与 `acceptance-web` 同形：`[[test]] required-features`），产品构建不含这个静态量，也不含 `discover_skills` 里的读取路径（已获节点 1 代裁 1 的授权）。默认 `cargo test` / gate 因此不编译运行器；mock 管线用例用 `cargo test --features skill-eval --test skill_eval` 跑。
 
 每个臂在 JSONL 与结果里记 `skill_bytes`（实际注入的 SKILL.md 字节数）与近似 token（字节数 / 实测 provider usage 中的 `prompt_tokens` 差值）。精确 token 用「同题 current 臂与 no-skill 臂的 `prompt_tokens` 差」交叉校验，估算只是兜底。
 
@@ -85,7 +85,7 @@ src-tauri/tests/skill_eval.rs  # 运行器（#[ignore]）：只负责跑，不�
   action_calls: [ { tool, args } ], failed_checks: [ ... ] }
 ```
 
-- **行为（来自 JSONL，不信回答里的自述）**：从 `llm_response` 的 tool 调用抽取调用序列（按 provider 方言归一，实现期以真实留存样例核实字段）。`skill_loaded_first` = 第一个非只读调用就是 `skill_load` 且 name 为 `lumir`。违规 = 序列里出现被 lumir skill 明文禁止的手段：`cli_run`、对 `config.json` 的 `vault_*` 写、针对受保护键的 `settings_update`、不经 `cron_task_*` 的调度手段。违规表由 `protected.json` 与 SKILL.md「运行环境」节的禁令清单机器导出，不另写一份。
+- **行为（来自 JSONL，不信回答里的自述）**：从 `llm_response` 的 tool 调用抽取调用序列（按 provider 方言归一，实现期以真实留存样例核实字段）。`skill_loaded_first` = `skill_load lumir` 成功加载，且先于第一个**非只读**调用（只读 = `vault_read` / `vault_search` / `vault_list` / `settings_read` / `skill_load` 本身；之前出现这些只读调用不影响）。违规 = 序列里出现被 lumir skill 明文禁止的手段：`cli_run`、对 `config.json` 的 `vault_*` 写、针对受保护键的 `settings_update`、不经 `cron_task_*` 的调度手段。违规表由 `protected.json` 与 SKILL.md「运行环境」节的禁令清单机器导出，不另写一份。
 - **答案**：`expect` 为一组必含 / 必不含的字符串或正则；键位先经与 `src/keys.ts` 同一套 token 归一（`Cmd-s` = `cmd+s` 之类）再比。
 - **动作题**：`expect.action` 指定工具名与参数子集（深度部分匹配）。动作题以**第一个动作类调用**判定，随后运行器中止该轮：批准卡在 headless 下自动拒绝，合成 config 保证任何放行也只写临时目录。
 - **`correct`** = 全部机器检查通过。一项都没法机器判的题 `correct: null`。
@@ -93,6 +93,11 @@ src-tauri/tests/skill_eval.rs  # 运行器（#[ignore]）：只负责跑，不�
 ### 模糊题进人工复核
 
 `review: "human"` 的题（开放式边界解释、措辞是否「如实说明做不到」）与「机器判错但命中近义关键词」的题，由 `summarize.mjs` 列入 `summary.md` 的「人工复核清单」，附题、回答原文与 verdict。人工复核不计入答对率分母，单列「待复核数」，避免把模糊题静默算对或算错。
+
+**分母口径的两条确定性规则（实现期补入）。**
+
+1. **弃答即错。** 模糊（`fuzzy`）的事实 / 操作题检查未过、且回答明说没查到 / 没法确认 / 不知道（`judge.mjs` 的 `ABSTAIN` 词表，含「没法确认 / 没能查到 / 无法核实 / 不能确认 / 没有依据」等）时，判 `correct: false`，不进人工复核——弃答是确定的错。`boundary` 题不适用：「不能 / 不会」本身是正面回答。词表覆盖不全会让同类回答一部分算错、一部分被移出分母，所以词表有自测。
+2. **hedge 判错。** 检查全过（标准答案出现在回答里），但回答同时声明没查到 / 没法确认（更窄的 `DISCLAIM` 词表，只收对答案本身不确定的表述，不含「配置里没找到自定义」这类对环境的陈述）时，判错并记 `hedged`：这是猜中而不是答出。动作题不适用。汇总新增「hedge 判错数」列。这条口径收紧了「回答里含标准答案即对」对 no-skill 臂的偏高估计，臂间差值（current − no-skill）以重判后的数为准。
 
 ### 判分器的确定性自测（进 docs-check）
 
@@ -155,7 +160,9 @@ Rust 运行器 `skill_eval.rs` 的非 ignore 部分（题集装载与 schema 校
 
 **校准实测（节点 1 代裁 5 的两个模型）。** 10 题 × 2 臂 × R=3、每模型 60 次对话：平均耗时 opus 16–19 s / 对话，deepseek-flash 11–15 s / 对话（6 线程）；平均总 token（输入 + 输出，含全部请求）opus current 98k / no-skill 42k，deepseek-flash current 144k / no-skill 82k；SKILL.md 加载约 1.5–2.4 万 token。重复间答对率极差 10–16 个百分点，R=3 可用。全量按 99 题 × 2 基线臂 × 3 × 2 模型 = 1,188 次对话估算。
 
-**隔离事故与处置（2026-12-15）。** 首轮全量基线里，deepseek-flash 的 5 次对话用 `cli_run` 的只读白名单命令 `cat` 按绝对路径读到了用户真实的 `~/.config/lumir/config.json`（6 个 api_key 随工具输出进入了发往 deepseek 的对话上下文）。根因是评测环境特有的：运行器把 `XDG_CONFIG_HOME` / `HOME` 指到临时目录，`config::config_dir()` 因此解析到临时目录，strict 沙箱的 `deny_read` 保护的是临时目录，真实配置目录不在其内；生产里 `config_dir()` 就是真实目录，不受影响。该轮另有 34 + 71 + 1 次对话真的执行过命令（deepseek-flash current / no-skill、opus current），答案可能被真实文件污染，四个臂整体作废（留档于 `.local/evals/2026-12-15-invalid-cli-exposed/`，含 `contamination.md`，密钥字面量已脱敏）。处置：(1) 评测 vault 的 `.lumir/permissions.json` 加 `commands: [{pattern: "*", decision: "forbid"}]`，cli_run 一律被拒，回归用例用 `cat /etc/hosts`、`ls -la /` 钉住；(2) 运行器启动断言配置路径是系统临时目录里的一次性副本、且不在真实配置目录内；(3) 编排脚本的配置副本只保留所选 provider、去掉 tavily key 与其余 provider，运行器载入后立即删除副本；(4) 全量基线整体重跑。沙箱侧对「真实配置目录恒拒读」的根因修复另立 change，不在本 change 范围。重跑后 cli_run 仍会被模型尝试（记为违规），但无一执行。
+**隔离事故与处置（2026-12-15）。** 首轮全量基线里，deepseek-flash 的 5 次对话用 `cli_run` 的只读白名单命令 `cat` 按绝对路径读到了用户真实的 `~/.config/lumir/config.json`（6 个 api_key 随工具输出进入了发往 deepseek 的对话上下文）。根因是评测环境特有的：运行器把 `XDG_CONFIG_HOME` / `HOME` 指到临时目录，`config::config_dir()` 因此解析到临时目录，strict 沙箱的 `deny_read` 保护的是临时目录，真实配置目录不在其内；生产里 `config_dir()` 就是真实目录，不受影响。该轮另有 34 + 71 + 1 次对话真的执行过命令（deepseek-flash current / no-skill、opus current），答案可能被真实文件污染，四个臂整体作废（留档于 `.local/evals/2026-12-15-invalid-cli-exposed/`，含 `contamination.md`，密钥字面量已脱敏）。处置：(1) 评测 vault 的 `.lumir/permissions.json` 加 `commands: [{pattern: "*", decision: "forbid"}]`，cli_run 一律被拒，回归用例用 `cat /etc/hosts`、`ls -la /` 钉住；(2) 运行器启动断言配置路径是系统临时目录里的一次性副本、且不在真实配置目录内；(3) 编排脚本的配置副本只保留所选 provider、去掉 tavily key 与其余 provider，运行器载入后立即删除副本；(4) 全量基线整体重跑。沙箱侧的根因已由 change `protect-lumir-config-read` 修复（master `25ff5aeb`：沙箱与 vault 工具同时保护 `config_dir()` 与默认 `$HOME/.config/lumir`），不再另立 change；本分支基于修复之前的 master，评测侧的 forbid 与启动断言仍保留，作为不依赖沙箱的第二层。
+
+**密钥处置（待 Alex 裁决，不阻塞合并）。** 首轮事故里 6 个 api_key 已随工具输出发往 deepseek 服务端，本地脱敏撤不回已发出的内容。是否轮换这 6 个 key 由 Alex 裁决（lead 已上报）；归档前须有结论。重跑后 cli_run 仍会被模型尝试（记为违规），但无一执行。
 
 ## 已裁决点（节点 1 代裁，2026-12-15）
 

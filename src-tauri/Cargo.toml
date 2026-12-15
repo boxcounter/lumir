@@ -203,6 +203,15 @@ custom-protocol = ["tauri/custom-protocol"]
 # transport / resolver 的注入面。普通 dev / release / 单测构建都不带它，生产装配仍只有 official
 # endpoint；验收套件激活时还必须显式设 LUMIR_ACCEPTANCE_WEB_ENDPOINTS（见 web::acceptance）。
 acceptance-web = []
+# lumir skill 评测（change add-lumir-skill-eval）：只在显式 `--features skill-eval` 的评测构建里编译
+# no-skill 对照臂用的内置 lumir 抑制开关（harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR）。默认关，
+# 普通 dev / release / 单测构建不含它；真实 provider 评测本身不进 gate / CI。
+skill-eval = []
+
+[[test]]
+# lumir skill 评测运行器：mock 管线用例 + #[ignore] 的真 provider 用例，都依赖评测开关，默认 cargo test 不编译。
+name = "skill_eval"
+required-features = ["skill-eval"]
 
 [[test]]
 # 阶段5的 Web 合成 HTTP 全链路：只有验收构建带注入面；默认 cargo test 不编译本测试。
