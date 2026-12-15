@@ -58,11 +58,12 @@ export function usageTotals(records, okLoad = () => true) {
   const rs = records.filter((r) => r.kind === "llm_response");
   let input = 0, output = 0;
   for (const r of rs) { input += r.usage?.input_tokens ?? 0; output += r.usage?.output_tokens ?? 0; }
-  // skill_load 的体积 ≈ 紧随 skill_load 调用那一轮之后的 input_tokens 增量
+  // skill_load 的体积 ≈ 紧随 skill_load 调用那一轮之后的 input_tokens 增量；目录形态的 skill 会多轮加载
+  // （SKILL.md + references），逐轮累加（单次加载时与旧口径逐字相同；change reorg-lumir-skill）。
   let skillTokens = null;
   for (let i = 0; i + 1 < rs.length; i++) {
     const hit = (rs[i].tool_calls ?? []).some((c) => c.name === "skill_load" && okLoad(c.id));
-    if (hit && rs[i].usage && rs[i + 1].usage) { skillTokens = rs[i + 1].usage.input_tokens - rs[i].usage.input_tokens; break; }
+    if (hit && rs[i].usage && rs[i + 1].usage) skillTokens = (skillTokens ?? 0) + (rs[i + 1].usage.input_tokens - rs[i].usage.input_tokens);
   }
   return { input_tokens: input, output_tokens: output, requests: rs.length, skill_load_tokens: skillTokens };
 }

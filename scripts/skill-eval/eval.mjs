@@ -3,7 +3,7 @@
 //
 //   node scripts/skill-eval/eval.mjs new-dir                       打印一个未被占用的 .local/evals/<date>[-n]/ 目录并创建
 //   node scripts/skill-eval/eval.mjs run --source <config.json> --label <模型标签> --out <目录>
-//        [--provider <id>] [--arms no-skill,current,candidate] [--candidate <SKILL.md 路径>]
+//        [--provider <id>] [--arms no-skill,current,candidate] [--candidate <SKILL.md 路径 或 skill 目录>]
 //        [--repeat 3] [--threads 4] [--limit N] [--ids a,b]
 //        把 --source 只读复制成临时副本（去掉 cron.tasks、last_vault 指向合成 vault），经环境变量交给运行器，
 //        跑完删除副本；随后自动判分 + 汇总。--source 必须显式给，没有默认路径。
@@ -104,6 +104,21 @@ export function judgeAll(out) {
   return { rows: rows.length, errors };
 }
 
+/** candidate 是文件时取文件 sha；是目录时取「相对路径 + 内容」按路径排序后的整体 sha。 */
+export function candidateSha(p) {
+  if (!fs.statSync(p).isDirectory()) return sha256(fs.readFileSync(p, "utf8"));
+  const files = [];
+  const walk = (dir, rel) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const r = rel ? rel + "/" + ent.name : ent.name;
+      if (ent.isDirectory()) walk(path.join(dir, ent.name), r);
+      else files.push(r);
+    }
+  };
+  walk(p, "");
+  return sha256(files.sort().map((r) => r + "\0" + fs.readFileSync(path.join(p, r), "utf8")).join("\0\0"));
+}
+
 function gitHead() {
   const r = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim() : "unknown";
@@ -128,7 +143,7 @@ function run(args) {
     if (args.candidate) {
       const meta = path.join(out, "meta.json");
       const prev = fs.existsSync(meta) ? JSON.parse(fs.readFileSync(meta, "utf8")) : {};
-      fs.writeFileSync(meta, JSON.stringify({ ...prev, candidate_sha: sha256(fs.readFileSync(args.candidate, "utf8")) }, null, 2) + "\n");
+      fs.writeFileSync(meta, JSON.stringify({ ...prev, candidate_sha: candidateSha(args.candidate) }, null, 2) + "\n");
     }
     const r = spawnSync("cargo", ["test", "--features", "skill-eval", "--test", "skill_eval", "--", "--ignored", "--nocapture", "real_provider_eval"], {
       cwd: path.join(root, "src-tauri"), env, stdio: "inherit",

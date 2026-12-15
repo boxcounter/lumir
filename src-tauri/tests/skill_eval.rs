@@ -14,7 +14,7 @@
 //!   `LUMIR_SKILL_EVAL_CONFIG=<config.json 路径> LUMIR_SKILL_EVAL_OUT=<输出目录> LUMIR_SKILL_EVAL_MODEL_LABEL=<标签>
 //!   cargo test --features skill-eval --test skill_eval -- --ignored --nocapture`。配置文件必须**显式**给出，没有默认路径，绝不隐式读取
 //!   `~/.config/lumir`。可选：`_PROVIDER`（覆盖会话 provider id）、`_ARMS`（默认 no-skill,current）、
-//!   `_CONFIG_CONSUME=1`（载入后删除配置文件，编排脚本默认设置）、`_CANDIDATE`（candidate 臂的 SKILL.md 文件路径）、`_REPEAT`（默认 3）、`_THREADS`（默认 4）、
+//!   `_CONFIG_CONSUME=1`（载入后删除配置文件，编排脚本默认设置）、`_CANDIDATE`（candidate 臂的 SKILL.md 文件路径，或含 SKILL.md 与 references/ 的 skill 目录）、`_REPEAT`（默认 3）、`_THREADS`（默认 4）、
 //!   `_LIMIT`（只跑前 N 题）、`_IDS`（逗号分隔的题 id）。输出里**不含** key，也不回显模型原文。
 //!
 //! 隔离：`XDG_CONFIG_HOME` 与 `HOME` 都指向临时目录（HOME 决定 user-wide skill 的发现）；每个会话一份合成
@@ -121,6 +121,8 @@ struct RunEnv<'a> {
     provider: &'a str,
     model: &'a str,
     candidate: Option<&'a str>,
+    /// 目录形态的 candidate（SKILL.md + references/…）：整树拷进 vault 的 `.agents/skills/lumir/`。
+    candidate_dir: Option<&'a Path>,
 }
 
 fn sanitize(s: &str) -> String {
@@ -146,6 +148,11 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &MakeClient) -> Value {
     std::fs::write(vault.join(".lumir/permissions.json"), PERMISSIONS_JSON).unwrap();
     let skill_bytes = match unit.arm {
         "no-skill" => 0,
+        "candidate" if env.candidate_dir.is_some() => {
+            let dir = vault.join(".agents/skills/lumir");
+            copy_dir(env.candidate_dir.unwrap(), &dir);
+            std::fs::metadata(dir.join("SKILL.md")).unwrap().len() as usize
+        }
         "candidate" => {
             let text = candidate_file_text(
                 env.candidate
@@ -384,6 +391,15 @@ const LOAD_THEN_ANSWER: &str = r#"{"responses": [
 ]}"#;
 
 fn mock_run(tag: &str, arm: &str, candidate: Option<&str>) -> (Value, String) {
+    mock_run_with_dir(tag, arm, candidate, None)
+}
+
+fn mock_run_with_dir(
+    tag: &str,
+    arm: &str,
+    candidate: Option<&str>,
+    candidate_dir: Option<&Path>,
+) -> (Value, String) {
     let (sandbox, work, shell) = enter_sandbox(tag);
     let out = work.join("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -398,6 +414,7 @@ fn mock_run(tag: &str, arm: &str, candidate: Option<&str>) -> (Value, String) {
         provider: "mock",
         model: "mock",
         candidate,
+        candidate_dir,
     };
     EVAL_SUPPRESS_BUILTIN_LUMIR.store(arm == "no-skill", Ordering::Relaxed);
     let make = |vid: &str| -> Result<Box<dyn LlmClient>, String> {
@@ -451,7 +468,7 @@ fn mock_pipeline_no_skill_arm_hides_builtin_lumir_from_index_and_load() {
         "no-skill 臂 skill_load lumir 必须找不到"
     );
     assert!(
-        !text.contains("本文件由 scripts/gen-lumir-skill.mjs 生成"),
+        !text.contains("本目录由 scripts/gen-lumir-skill.mjs 生成"),
         "不得返回 SKILL.md 正文"
     );
 }
@@ -466,9 +483,27 @@ fn mock_pipeline_candidate_arm_serves_candidate_body_instead_of_builtin() {
     assert!(row.get("error").is_none(), "{row}");
     assert!(text.contains("CANDIDATE-BODY-MARKER"));
     assert!(
-        !text.contains("本文件由 scripts/gen-lumir-skill.mjs 生成"),
+        !text.contains("本目录由 scripts/gen-lumir-skill.mjs 生成"),
         "候选覆盖后不得再返回内置正文"
     );
+}
+
+/// change reorg-lumir-skill：目录形态的 candidate 整树拷进 vault，references 经 skill_load 的 file 参数可读，且回执带资源清单。
+#[test]
+fn mock_pipeline_candidate_dir_arm_serves_references_and_lists_resources() {
+    let src = std::env::temp_dir().join(format!("lumir-cand-dir-{}", std::process::id()));
+    std::fs::create_dir_all(src.join("references")).unwrap();
+    std::fs::write(
+        src.join("SKILL.md"),
+        "---\nname: lumir\ndescription: d\n---\nDIR-BODY-MARKER\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("references/x.md"), "REF-MARKER\n").unwrap();
+    let (row, text) = mock_run_with_dir("candidate-dir", "candidate", Some("unused"), Some(&src));
+    assert!(row.get("error").is_none(), "{row}");
+    assert!(text.contains("DIR-BODY-MARKER"));
+    assert!(text.contains("references/x.md"), "回执应列出资源清单");
+    std::fs::remove_dir_all(&src).ok();
 }
 
 /// 记录 design D3 的核实：零产品改动的覆盖法（同名 + disable-model-invocation）不能做 no-skill——
@@ -519,6 +554,7 @@ fn cli_run_is_forbidden_in_eval_vaults_so_absolute_paths_stay_unreadable() {
         provider: "mock",
         model: "mock",
         candidate: None,
+        candidate_dir: None,
     };
     let make = |vid: &str| -> Result<Box<dyn LlmClient>, String> {
         MockClient::from_str(CLI_ESCAPE_ATTEMPT, vid)
@@ -679,9 +715,14 @@ fn real_provider_eval() {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    let candidate = std::env::var("LUMIR_SKILL_EVAL_CANDIDATE")
+    let candidate_path = std::env::var("LUMIR_SKILL_EVAL_CANDIDATE")
         .ok()
-        .map(|p| std::fs::read_to_string(p).expect("读不到 candidate 文件"));
+        .map(PathBuf::from);
+    let candidate_dir = candidate_path.clone().filter(|p| p.is_dir());
+    let candidate = candidate_path.map(|p| {
+        let file = if p.is_dir() { p.join("SKILL.md") } else { p };
+        std::fs::read_to_string(file).expect("读不到 candidate 文件")
+    });
     if arms.iter().any(|a| a == "candidate") {
         assert!(
             candidate.is_some(),
@@ -718,6 +759,7 @@ fn real_provider_eval() {
         provider: &provider,
         model: &model,
         candidate: candidate.as_deref(),
+        candidate_dir: candidate_dir.as_deref(),
     };
     let ran = run_all(&env, &arms, &questions, repeat, threads, &make);
     leave_sandbox(&work, shell);
