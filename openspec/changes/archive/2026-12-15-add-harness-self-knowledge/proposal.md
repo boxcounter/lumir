@@ -20,7 +20,7 @@
 | 面 | 模型的入口 | 缺口 |
 |---|---|---|
 | vault 文件、cron、权限、网页、子代理、Skill | 有 tool + 描述；cron 另有常驻段 | 无 |
-| `config.json` 全部用户配置（[config-reference](../../../docs/specs/config-reference.md) §1 的 11 张表） | **无**：harness 代码里不出现配置文件路径；文件工具只到 vault 内 | 不知道键、不知道含义、改不了 |
+| `config.json` 全部用户配置（[config-reference](../../../../docs/specs/config-reference.md) §1 的 11 张表） | **无**：harness 代码里不出现配置文件路径；文件工具只到 vault 内 | 不知道键、不知道含义、改不了 |
 | openspec 32 个 capability 中约 25 个编辑器 / 界面能力（键位命令、wikilink、quick open、多标签、分栏、大纲等） | **无** | 用户问「能不能 / 怎么做」时只能猜 |
 | 模型所处环境（审批档位、沙箱级别的含义） | 仅 `permissions_update` 描述里零散提及 | 无整体说明 |
 
@@ -70,3 +70,15 @@
 - 规格：`harness`（内置 skill、两件新工具、常驻段）、`settings`（工具写通道与白名单）、`harness-tool-evaluation`（如该 spec 收工具清单）。
 - 流程：`AGENTS.md` 或 `docs/process/openspec-workflow.md` 增 AI 入口一条（硬规则修订须 Alex 过目）；`scripts/docs-check.sh` 增两项门禁。
 - 验收：真机场景至少三条——「帮我建个每天的提醒」走 cron 工具不手搓；「把字号调到 18」走 `settings_update` 且批准卡显示旧值→新值；「Lumir 怎么快速打开文件」先加载 lumir skill 再答出实际快捷键。
+
+## 节点 2 归档记录
+
+机器 + 独立评审放行（openspec-workflow「节点 2」五要件）：
+
+1. 方案已批准：节点 1 裁决见上「节点 1 裁决」节（2026-12-15）；实现期无扩 scope（偏离 8 处经评审判可接受）。
+2. 独立评审：r1 needs-changes（绑 8a8b02c4）→ r1-delta clean-with-nits（绑 53086a7f）→ merge-delta clean（绑 2cf2acb2）；其后 90485a69 纯注释、6e3f4333 / 41d65872 只并入 master 的 CI 与文档提交（无冲突）。评审文件：`.local/reviews/add-harness-self-knowledge-review-{r1,r1-delta,merge-delta}.md`。
+3. tasks：15/15 勾选。
+4. 门禁与真机：tip 6e3f4333 上 `GATE RESULT: 15/15 PASS（SKIP 1，沿用 0）` 退出码 0（quick）、`GATE RESULT: 17/17 PASS（SKIP 1，沿用 0）` 退出码 0（visual），SKIP 为 tsc-visual 本地依赖未装；native PASS：场景 940–942 3/3，证据 `.local/acceptance/2026-12-15-add-harness-self-knowledge/`；真实 provider 抽样 3/3 PASS，同目录 `real-provider-sampling/`。
+5. 规格对账：`openspec-archive-check.mjs` 门禁模式 PASS（worker 报告，合并 master 后）；`validate --strict` PASS；归档跟踪队列条目唯一。
+
+状态分列：implemented 41d65872（master）；released 否：本批不打包；machine PASS 见第 4 条；native PASS 见第 4 条；archived 见下。
