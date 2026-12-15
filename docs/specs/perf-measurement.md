@@ -218,6 +218,8 @@
 
 ## 5. CI 集成与门禁状态
 
+- **ADR 0014（2026-12-15）**：CI 上的阈值比较步骤置 `continue-on-error`，下文「CI 红 / 拒合」在 CI 侧只表现为 `::error::` 注解与 `gate-status.json` 判据，不阻塞 run；判据本身与基线写回不变，阻塞性判定以本地 `scripts/gate.sh` perf 档为准。
+
 - 工作流 `.github/workflows/perf.yml`：`macos-15` runner，先经 `actions/cache/restore` 取回滚动基线（`.local/perf/baseline/`，`restore-keys: perf-baseline-`），release 构建后依次跑四项脚本，`.local/perf/` 整目录上传为 artifact（保留 30 天），随后 `check-thresholds.mjs` 对照 `tests/perf/thresholds.json` 比较。
 - **现阶段（2026-09-05 校准 + 2026-09-18 M174 修正后）**：`thresholds.json` 的 `enforce` 为 `true`，门禁拒合已启用。绝对模式指标超阈即 CI 红（resident-memory 的门禁阈值为 250MB，见 §4）；相对模式指标回退超**该指标容忍线**（默认 40%、`keypress-to-paint` 60%，并随基线窗口实测散布浮动；基线历史不足 `minRuns=5` 时降级为 `::warning::` 不拒合）即 CI 红；任一指标的本次结果文件缺失或不可读亦 CI 红（exit 1，缺数据即红），读数 ≤0 / 非有限同样判 `fail` / `invalid-reading`（不得当作 0 参与阈值比较；本规则假设所有门禁指标都是**严格为正**的耗时 / 内存量——将来新增合法可为 0 的计数类指标时，须同时加 per-metric 豁免，否则会恒判无效）；基线缺失、薄基线、统计口径迁移只 warning 不拒合。`check-thresholds.mjs` 同时把逐指标判据落盘 `.local/perf/gate-status.json`（随 artifact 上传，可复核每次 run 用的是哪条基线、哪个容忍线）。
 - **基线写回**：`push` 到 master 时，`update-baseline.mjs` 以 `if: always()` 运行（**不再**要求整轮全绿，缘由见「基线更新规则」），按 `gate-status.json` **逐指标**把「判据非 `fail` 且读数有效（严格为正，`isValidReading`；无效读数任何 enforce 档都不追加）」的门禁值追加进 `.local/perf/baseline/baseline.json`（裁剪到最近 10 次），再由 `actions/cache/save` 以 `perf-baseline-<run_id>` 为 key 写回。某指标自身拒合、结果缺失或判据缺失时，只有该指标的历史不动（fail-closed：判据文件整体缺失则一条都不推进）。

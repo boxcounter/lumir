@@ -30,7 +30,7 @@ Lumir：本地文本工作台，当前阶段定位为 Emacs keybinding PKM（[AD
 
 统一入口：[scripts/gate.sh](scripts/gate.sh)，输出机器可读（`GATE PASS|FAIL|SKIP` 逐行 + `GATE RESULT` 汇总），任一 FAIL 退出码 1。三档（`quick` / `visual` / `all`）的逐项内容与端口隔离参数以 `scripts/gate.sh` 头部注释为准（canonical 居所），此处不复刻。
 
-与 CI 对应：`rust.yml` / `visual.yml` / `perf.yml` / `docs-check.yml`（PR 与 master push 强制）。
+与 CI 对应：`rust.yml` / `visual.yml` / `perf.yml` / `docs-check.yml`（PR 与 master push 强制）。远端 CI 只跑便宜的确定性检查：`visual.yml` 不跑 Playwright、`perf.yml` 阈值比较不判红（[ADR 0014](docs/adr/0014-ci-slimming.md)）；视觉断言与性能判定以本地 `scripts/gate.sh` 为准。
 
 `visual` 档的跑道（并行 / 串行分段）与整档结果沿用（构建输入指纹相同即不重跑）以 `scripts/gate.sh` 头部注释与 [tests/visual/README.md](tests/visual/README.md)「跑道」节为准。本地全绿才允许提交合并请求；基线数字（测试数、场景数）以最近一次全绿输出为准，不背口头值。
 
@@ -39,16 +39,15 @@ Lumir：本地文本工作台，当前阶段定位为 Emacs keybinding PKM（[AD
 `bindings-drift` 与提交纪律：改过 ts-rs 导出面的 change 会重导出 `src/bindings/**`，「先 `git add` / commit 这些重导出产物、再跑 `quick`」是**预期行为**——未进索引的漂移照旧报红并提示先 `git add`，已 `git add` 未 commit 只打一条 INFO，不再是一条假 FAIL（判据与来历见 `scripts/gate.sh` 头部注释）。
 
 视觉门禁**分层**（依据 [tests/visual/README.md](tests/visual/README.md)）：
-CI 的 `visual.yml` 跑结构 / 计算属性断言（置 `LUMIR_VISUAL_STRUCTURAL=1`，整页 / 元素像素断言跳过）
-外加前端单测（`pnpm test`）与套件隔离断言、`tests/visual` 的 tsc，
-整页 / 元素像素对比归本地 `scripts/gate.sh visual`。动过视觉相关代码（`src/style.css`、
-`src/preview/**`、`tests/visual/scenes/**`）后必须本地跑一次，**CI 绿不代表像素层没回归**。
+CI 的 `visual.yml` 只跑前端单测（`pnpm test`）、套件隔离断言与 `tests/visual` 的 tsc，不跑任何 Playwright 场景（ADR 0014）；
+结构 / 计算属性断言与整页 / 元素像素对比都归本地 `scripts/gate.sh visual`。动过前端或视觉相关代码（`src/**`、
+`tests/visual/scenes/**`）后必须本地跑一次，**CI 绿不代表视觉层没回归**。
 
 ## 真机验收套件（agent 执行，不进 CI）
 
 行为判定的下沉通道：`node scripts/acceptance/run.mjs`（用法、场景格式、证据布局、已知边界见
 [scripts/acceptance/README.md](scripts/acceptance/README.md)）。与视觉门禁分工：`tests/visual`
-守布局/配色/间距（chromium 近似；CI 只强制结构层，整页像素本地跑），本套件守
+守布局/配色/间距（chromium 近似；结构与像素都在本地跑，见 ADR 0014），本套件守
 **真实 WKWebView 下的行为正确性**（本地 agent 执行）。
 
 - **执行时机**：dogfood 批次每次合并后、Alex 验收前，由 agent 先跑一遍；Alex 只看 FAIL 项与手感项。
@@ -83,7 +82,7 @@ CI 的 `visual.yml` 跑结构 / 计算属性断言（置 `LUMIR_VISUAL_STRUCTURA
 ### 操作流程（机器 / 工具 / 协作通道的使用）
 
 - **编排操作**：worker 必须在 mission 分支提交；合并前清 `.review-worktree` 残留（`git worktree remove --force`）；规划分支 slug 须与历史分支（含 abandoned）逐一核对；resume reviewer 时核对 assigned reviewer 是否正确；批次收尾顺带 `git push origin master` 保持两端同步。harness 专有的编排命令按 harness 分文件收在 [docs/process/harness/](docs/process/harness/)。
-- **CI 观察者是编排方的批次收尾责任**（Alex 2026-10-24 裁决 A）：每次 `git push origin master` 后，编排方必须用 `gh run list --branch master`（或等价渠道）跟进该次 push 触发的**每条 workflow 的终态**——`success` / `failure` / `cancelled` / `timed_out` 都算终态，`queued` / `in_progress` 不算。任一失败须继续处理（修复重推，或查明原因并记录），并在批次报告里附 run 链接与原因；**未看到全绿前不得宣称批次完成**。本地门禁全绿（`scripts/gate.sh`）是提交合并请求的前置，远端 CI 是最终确认，两者分工不互替；Alex 不承担观察者职责。
+- **CI 观察者是编排方的批次收尾责任**（Alex 2026-10-24 裁决 A）：每次 `git push origin master` 后，编排方必须用 `gh run list --branch master`（或等价渠道）跟进该次 push 触发的**每条 workflow 的终态**——`success` / `failure` / `cancelled` / `timed_out` 都算终态，`queued` / `in_progress` 不算。任一失败须继续处理（修复重推，或查明原因并记录），并在批次报告里附 run 链接与原因；**未看到全绿前不得宣称批次完成**。分诊先定类别：日志里有具体断言 / 编译错误才是代码失败；无失败用例的中途结束、runner 故障属环境类，重跑一次并在报告注明，不当代码失败修（ADR 0014）。本地门禁全绿（`scripts/gate.sh`）是提交合并请求的前置，远端 CI 是最终确认，两者分工不互替；Alex 不承担观察者职责。
 - **worktree 即合即清**：mission 合并后立即清掉对应 worktree（`git worktree remove`，残留仅 gitignore 产物如 node_modules/target 时加 `--force`），不攒到批次 teardown；批次 teardown 只是兜底通道。磁盘占用自查按当前 harness 的 worktree 根目录（路径见 [docs/process/harness/](docs/process/harness/)）。
 - **视觉门禁卫生**：删除/移动 UI 元素后，用 `git log -1 -- <png>` 核对该元素出现过的所有整页基线是否在本次提交里更新（worktree 检出会重置文件时间戳，不能用 mtime 判断）；拿不准时用 `scripts/visual/run.sh --stale-check <spec>` 做零容差核对——容差收紧到 0.001 之前，「删左栏 UI」级变化曾静默假绿。
 - **真机复验**：`pnpm tauri dev` 起真实 app，用**当前 harness 的 computer use 能力**操作（pid 用 `ps aux | grep target/debug/lumir` 找）；桌面验收 vault：`/tmp/lumir-m102-acceptance`；用户真实 vault **只读**（真实路径按信息卫生纪律不落库，需要时由编排方在会话内提供）。该能力的入口与安装方式按 harness 分文件收在 [docs/process/harness/](docs/process/harness/)。**白屏陷阱**：`cargo test` 会把 `target/debug/lumir` 重编译为不带 `custom-protocol` 的 dev flavour，此后裸二进制起 app 会去加载 devUrl `http://127.0.0.1:1420` 而整窗白屏；起实例前须重新 `cargo build --features custom-protocol`（或直接用 `pnpm tauri dev`）。

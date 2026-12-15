@@ -257,8 +257,8 @@ LUMIR_VISUAL_STRUCTURAL=1 LUMIR_VISUAL_PORT=4273 scripts/visual/run.sh
 
 两段都跑完才合并退出码：parallel 段红不会跳过 serial 段。两段的 JSON 报告由
 `scripts/visual/merge-reports.mjs` 合成一份，`gate.sh` 的 IME settle 复核照旧只读一份报告。
-`LUMIR_VISUAL_LANES=0` 回到整库单次串行（做对照读数时用）；CI 的 `visual.yml` 直接调
-`pnpm --dir tests/visual test`、不置 `LUMIR_VISUAL_LANE`，与改动前逐项相同。
+`LUMIR_VISUAL_LANES=0` 回到整库单次串行（做对照读数时用）；CI 的 `visual.yml` 自 ADR 0014 起不跑
+Playwright 场景，跑道只在本地生效。
 
 分道判据只读源码：新增截图 / 像素断言的文件自动进 serial 段，不需要登记。两段合计零用例（过滤器
 写错、文件改名）退出码 3：单段允许零用例，合并报告时再核对总数。`SERIAL_TIMING_SPECS` 只收
