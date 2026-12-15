@@ -32,6 +32,13 @@ on:
       - "tests/visual/scenes/**"
       - "scripts/visual/guards-check.mjs"
       - "scripts/visual/guards-check.test.mjs"
+      # 内置 lumir Skill 正文（change add-harness-self-knowledge）：受保护表 / 生成器 / 豁免清单 / 入库正文
+      # 任一改动都要触发第 10 条（漂移 + capability 覆盖）。
+      - "src-tauri/src/harness/skills/lumir/**"
+      - "src-tauri/src/settings_guard.rs"
+      - "scripts/gen-lumir-skill.mjs"
+      - "scripts/gen-lumir-skill.test.mjs"
+      - "scripts/lumir-skill-exempt.json"
       - ".github/workflows/docs-check.yml"
   push:
     branches: [master]
@@ -56,6 +63,13 @@ on:
       - "tests/visual/scenes/**"
       - "scripts/visual/guards-check.mjs"
       - "scripts/visual/guards-check.test.mjs"
+      # 内置 lumir Skill 正文（change add-harness-self-knowledge）：受保护表 / 生成器 / 豁免清单 / 入库正文
+      # 任一改动都要触发第 10 条（漂移 + capability 覆盖）。
+      - "src-tauri/src/harness/skills/lumir/**"
+      - "src-tauri/src/settings_guard.rs"
+      - "scripts/gen-lumir-skill.mjs"
+      - "scripts/gen-lumir-skill.test.mjs"
+      - "scripts/lumir-skill-exempt.json"
       - ".github/workflows/docs-check.yml"
 
 permissions:
