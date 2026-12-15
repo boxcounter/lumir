@@ -51,7 +51,7 @@ grep 范围：`src-tauri/src` 下 `to_lowercase` / `to_ascii_lowercase` / `eq_ig
 | `harness/tools.rs` `cli_run` 提权路径的 `.lumir` 段判定（`eq_ignore_ascii_case(POLICY_DIR_REL)`） | 禁止提权写 `.lumir/` | **改**：`policy::names_equivalent` |
 | `harness/tools.rs` 沙箱拒绝提示里的 `component_is`（`.lumir` / `.git`） | 决定提示是否指向 escalate | **改**：同上（`.git` 也走同一函数） |
 | `harness/sandbox.rs` `glob_regex_tail`、`sandbox_spec.rs` | 把已折叠的段译成 Seatbelt 正则；字面 deny 用 `raw_segments` 写 `subpath` | 不改，见 §4 |
-| `fs_io.rs` `hidden_write_matcher`（`ignore` crate `case_insensitive(true)`） | 写入口的 hidden 档名字判定（`.git`、`.DS_Store`、`.lumir-*`） | **不改，列为后续 finding**，见 §5 |
+| `fs_io.rs` `hidden_write_matcher`（原 `ignore` crate `case_insensitive(true)`） | 写入口的 hidden 档名字判定（`.git`、`.DS_Store`、`.lumir-*`） | **改**：名字与路径先 `fold_name` 再比较，见 §5 |
 | `fs_io.rs:1668`、`2462`、`2465` | 扩展名 / 附件 hash 后缀（`to_ascii_lowercase` / `eq_ignore_ascii_case`） | 不改：不是权限判定 |
 | `link_graph.rs` 多处 `to_lowercase` | wikilink 名称解析 | 不改：非权限判定，口径由 wikilink-resolution spec 定 |
 | `tools.rs:1600` `vault_search` 的 `query.to_lowercase()` | 内容子串搜索 | 不改：匹配内容不是路径；deny 过滤在结果上由 `entry_denied` 做 |
@@ -74,19 +74,11 @@ grep 范围：`src-tauri/src` 下 `to_lowercase` / `to_ascii_lowercase` / `eq_ig
 
 通配 deny 的祖先链保护靠 `matched_entries`（用 `Policy::matches` 枚举盘上现有命中项）。`matches` 此前漏判等价名，保护链就少了这些条目；本 change 之后补齐。
 
-## 5. 发现但不在本 change 范围的 finding
+## 5. hidden 档写入口（同类缺口，已并入本 change 修复）
 
-hidden 档写入口匹配器（`fs_io.rs` `hidden_write_matcher`）用 `ignore` crate 的 `case_insensitive(true)`（底层 `(?i)`，Unicode 简单折叠）。临时探针（跑完已删，未提交）读数：
+发现过程：`fs_io.rs` 的 `hidden_write_matcher` 原用 `ignore` crate 的 `case_insensitive(true)`（底层 `(?i)`，只做简单折叠）。临时探针读数（修前）：`.DS_Store` / `.DS_STORE` 命中，`.DS_ſtore`（`ſ` 在 APFS 上等于 `s`）**不命中**；`.GİT` 不命中属正确（APFS 不视同）。lead 裁决并入本 change。
 
-```text
-hidden_write ".DS_Store"   -> true
-hidden_write ".DS_ſtore"   -> false   # ſ 在 APFS 上等于 s
-hidden_write ".DS_STORE"   -> true
-hidden_write ".G\u{130}T"   -> false   # 不是 APFS 等价名（İ 折叠成 i + U+0307），属正确
-hidden_write ".lumir-x" / ".LUMIR-x" -> true
-```
-
-即写入口对 `ſ` 写法的 `.DS_Store` 不拦。默认 hidden 名里只有 `.DS_Store` 含可被 Unicode 等价替换的字母（`s`）；用户配置的 hidden 名若含 `ss` / `fi` 等序列则同样会被完整折叠绕过。它不是 deny，价值较低，且 `.git` / `.lumir` 不受影响。按「findings 首选提议安排处理」，建议单独立项：写入口改为按路径段用 `policy::names_equivalent` 比较。本 change 不动它（避免静默扩 scope）。
+修法：名字清单经 `policy::fold_name`（即 `fold`）折叠后用大小写敏感匹配器编译，查询时路径同样先折叠（`build_matcher_folded` + `hidden_hit_for_write`），与 deny 同一口径、同一函数；分类 / 枚举的 `hidden_hit` 仍大小写敏感（呈现层，未改）。测试 `hidden_write_gate_follows_unicode_case_folding`：`.DS_ſtore`、`sub/.DS_ſtore`、`.GIT/config` 等命中，`.DS_Stor`、`.gıt` 不命中；反向必红：把实现换回 `case_insensitive(true)` 后该测试 FAILED（`.DS_ſtore`），恢复后绿。
 
 ## 6. 验证读数
 

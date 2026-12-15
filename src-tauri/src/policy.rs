@@ -314,6 +314,11 @@ fn fold(text: &str) -> String {
     current.nfc().collect()
 }
 
+/// 路径 / 名字的折叠形态（同 [`fold`]）：供「先折叠、再用大小写敏感匹配器比较」的写入口闸共用同一口径。
+pub fn fold_name(text: &str) -> String {
+    fold(text)
+}
+
 /// 两段文本在 deny 口径下是否同名（经 [`fold`]）。供路径段比较点（如 `.lumir` 目录名判定）与 deny 匹配共用同一折叠。
 pub fn names_equivalent(a: &str, b: &str) -> bool {
     fold(a) == fold(b)

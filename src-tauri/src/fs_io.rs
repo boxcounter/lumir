@@ -47,11 +47,14 @@ fn build_matcher<'a>(lines: impl IntoIterator<Item = &'a str>) -> Gitignore {
     compile_matcher(lines, false)
 }
 
-/// [`build_matcher`] 的**大小写不敏感**版本：同一份名字清单、同一个编译器，只换匹配语义。
-/// 唯一消费者是写入口的 `hidden` 闸（[`IgnorePolicy::hidden_hit_for_write`]）；分类与枚举
-/// 仍走大小写敏感的 [`build_matcher`]。
-fn build_matcher_case_insensitive<'a>(lines: impl IntoIterator<Item = &'a str>) -> Gitignore {
-    compile_matcher(lines, true)
+/// [`build_matcher`] 的**折叠**版本：名字清单先经 [`crate::policy::fold_name`]（NFD + Unicode 完整
+/// case folding，与 APFS 的名字等价关系一致），查询时路径同样先折叠，再用大小写敏感匹配器比较。
+/// 不用 `ignore` 的 `case_insensitive`：它底层是正则 `(?i)`，只做简单折叠，`.DS_ſtore` 与 `ß`/`ss`
+/// 这类等价名会漏（change deny-unicode-casefold）。唯一消费者是写入口的 `hidden` 闸
+/// （[`IgnorePolicy::hidden_hit_for_write`]）；分类与枚举仍走大小写敏感的 [`build_matcher`]。
+fn build_matcher_folded<'a>(lines: impl IntoIterator<Item = &'a str>) -> Gitignore {
+    let folded: Vec<String> = lines.into_iter().map(crate::policy::fold_name).collect();
+    compile_matcher(folded.iter().map(String::as_str), false)
 }
 
 /// 匹配器的唯一编译器：**名字清单**与**匹配语义（大小写）**是两件事，编译只在这里做一次，
@@ -212,7 +215,7 @@ impl IgnorePolicy {
             .chain(LUMIR_TMP_PATTERNS.iter().copied())
             .collect();
         let hidden_matcher = build_matcher(hidden_names.iter().copied());
-        let hidden_write_matcher = build_matcher_case_insensitive(hidden_names.iter().copied());
+        let hidden_write_matcher = build_matcher_folded(hidden_names.iter().copied());
         let lazy_matcher = build_matcher(
             ignore
                 .iter()
@@ -259,7 +262,7 @@ impl IgnorePolicy {
     fn hidden_hit_for_write(&self, rel: &str, is_dir: bool) -> bool {
         self.inner
             .hidden_write
-            .matched_path_or_any_parents(rel, is_dir)
+            .matched_path_or_any_parents(crate::policy::fold_name(rel), is_dir)
             .is_ignore()
     }
 
@@ -5386,6 +5389,29 @@ mod tests {
     ///
     /// 用例在大小写敏感的文件系统（CI 的 Linux）上同样成立：那里 `.GIT` 是独立目录，判据是
     /// 字符串级的大小写折叠，不依赖磁盘身份。
+    /// change deny-unicode-casefold：写入口 hidden 闸按 APFS 名字等价关系比较（NFD + 完整 case folding），
+    /// `ſ`/`s`、`ß`/`ss`、`ﬁ`/`fi`、NFC/NFD 写法都命中；APFS 不视同的字符不并。
+    #[test]
+    fn hidden_write_gate_follows_unicode_case_folding() {
+        let v = TempVault::with_fixture();
+        let policy = v.policy();
+        for name in [
+            ".DS_\u{17f}tore",
+            ".DS_STORE",
+            ".git/config",
+            ".GIT/config",
+            "sub/.DS_\u{17f}tore",
+        ] {
+            assert!(policy.hidden_hit_for_write(name, false), "{name:?} 应命中");
+        }
+        // 非等价名不得被并。
+        assert!(!policy.hidden_hit_for_write(".DS_Stor", false));
+        assert!(
+            !policy.hidden_hit_for_write(".g\u{131}t", false),
+            "ı 不并 i"
+        );
+    }
+
     #[test]
     fn hidden_gate_is_case_insensitive_for_write_paths() {
         let v = TempVault::with_fixture();

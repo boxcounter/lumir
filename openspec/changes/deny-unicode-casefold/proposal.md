@@ -14,6 +14,7 @@
 
 - `fold()` 改为 NFD 规范分解 + Unicode 完整 case folding（再收成 NFC），模式与路径共用，覆盖全部 deny 闸。
 - `is_policy_file_or_ancestor` 的 `to_lowercase()` 比较，以及 `tools.rs` 里两处 `.lumir` 段的 `eq_ignore_ascii_case`，改走同一个折叠（`policy::names_equivalent`）。
+- hidden 档写入口匹配器（`fs_io.rs`）同样改用该折叠（`.DS_ſtore` 此前不被拦），lead 裁决并入本 change。
 - 沙箱 Seatbelt 侧：核查结论写入 design（内核按 APFS 口径匹配，未受此缺陷影响），一致性测试追加 Unicode 行。
 - 对应 harness spec 的「vault 权限策略文件」requirement 把「大小写不敏感」写成与 APFS 一致的口径，并加两条 Scenario。
 
@@ -27,7 +28,7 @@
 ## Impact
 
 - 影响的 specs：harness（「vault 权限策略文件」requirement，纯收紧）。
-- 影响的代码/系统：`src-tauri/src/policy.rs`（`fold`、`names_equivalent`、`is_policy_file_or_ancestor`），`src-tauri/src/harness/tools.rs`（两处 `.lumir` 段比较），测试 `policy.rs` / `tools.rs` / `sandbox_escape_tests.rs`。
+- 影响的代码/系统：`src-tauri/src/policy.rs`（`fold`、`names_equivalent`、`is_policy_file_or_ancestor`），`src-tauri/src/harness/tools.rs`（两处 `.lumir` 段比较），`src-tauri/src/fs_io.rs`（hidden 写入口），测试 `policy.rs` / `tools.rs` / `sandbox_escape_tests.rs`。
 - 关联约束：ADR 0011（权限策略与沙箱）；REVIEW.md「同一语义两处真源」条。
 - 行为方向：纯收紧。唯一可观察变化是此前漏判的等价名现在被拒；已被拒的路径仍被拒（折叠是旧折叠的超集，唯一不并的 `ı` 在旧折叠里同样不并 `i`）。
 
