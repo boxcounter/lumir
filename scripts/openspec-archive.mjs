@@ -226,7 +226,7 @@ function procError(proc) {
 }
 
 // 重新生成内置 lumir skill 并以 `gen-lumir-skill.mjs --check` 复验。生成失败 / 复验不一致都抛错
-// （由 main 转成非零退出）。无变化时不再调用生成器写盘，保住 SKILL.md 的字节与 mtime。
+// （由 runArchive 捕获并转成非零退出）。无变化时不再调用生成器写盘，保住 SKILL.md 的字节与 mtime。
 export function regenerateLumirSkill(root = ROOT, log = console.log) {
   const skillPath = path.join(root, SKILL_REL);
   const before = fs.existsSync(skillPath) ? fs.readFileSync(skillPath, 'utf8') : null;
@@ -256,7 +256,7 @@ export function regenerateLumirSkill(root = ROOT, log = console.log) {
   return { changed, added: stats.added, removed: stats.removed, line };
 }
 
-// `openspec archive` + 归档后修链 + 重新生成 lumir skill。exec 可注入（测试用假 archive 命令模拟「整体移进 archive/」）。
+// `openspec archive` + 归档后修链。exec 可注入（测试用假 archive 命令模拟「整体移进 archive/」）。
 export function archiveChange({ changeId, extra = [], root = ROOT, exec = defaultExec, log = console.log }) {
   const changesRoot = path.join(root, 'openspec/changes');
   const changeDir = path.join(changesRoot, changeId);
@@ -288,8 +288,35 @@ export function archiveChange({ changeId, extra = [], root = ROOT, exec = defaul
   for (const r of result.repaired) log(`  INFO 修链 ${r.file}:${r.line}：${r.from} → ${r.to}`);
   for (const r of result.remaining) log(`  INFO 未修（规则不覆盖，留给链接门禁判）${r.file}:${r.line}：${r.target}`);
   log(`openspec-archive: 归档后修链 ${result.repaired.length} 处（扫过 ${result.files} 篇 Markdown / ${result.links} 条相对链接）`);
-  const skill = regenerateLumirSkill(root, log);
-  return { archivedDir, args, ...result, skill };
+  return { archivedDir, args, ...result };
+}
+
+// 归档后的完整收尾：先跑链接门禁并输出读数，再重新生成 lumir skill 并自验。两道检查各自独立
+// 执行、各自报告——skill 失败不再跳过链接门禁（评审 r1 nit 2）；任一失败都返回 1，且错误消息
+// 同样写明「归档已完成（目录已移到 …），本次结果不要提交」，免得操作者误以为归档没执行而重跑
+// （评审 r1 nit 1）。print 可注入（测试用，捕获链接门禁原文）。
+export function runArchive({ changeId, extra = [], root = ROOT, exec = defaultExec, log = console.log, print = (text) => process.stdout.write(text) }) {
+  const result = archiveChange({ changeId, extra, root, exec, log });
+  const gate = linkGate(root);
+  print(gate.output);
+  let skill = null;
+  let skillError = null;
+  try {
+    skill = regenerateLumirSkill(root, log);
+  } catch (err) {
+    skillError = err && err.message ? err.message : String(err);
+  }
+  let code = 0;
+  if (gate.status !== 0) {
+    log('::error::归档已完成但仓内相对链接门禁仍红（scripts/openspec-links.sh）——按上面的 file:line 修或回退本次归档，本次结果不要提交');
+    code = 1;
+  }
+  if (skillError) {
+    log(`::error::归档已完成（目录已移到 ${path.relative(root, result.archivedDir)}/），本次结果不要提交——${skillError}`);
+    code = 1;
+  }
+  if (code === 0) log('openspec-archive: PASS（归档完成，仓内相对链接门禁绿）');
+  return { code, ...result, gate, skill, skillError };
 }
 
 function usage() {
@@ -299,21 +326,13 @@ function usage() {
   console.log('  规则与背景见文件头与 docs/process/openspec-workflow.md「归档链接修复」「归档后的强制完成步骤」。');
 }
 
-function main(argv) {
+export function main(argv) {
   const args = argv.slice(2);
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
     usage();
     return args.length === 0 ? 2 : 0;
   }
-  archiveChange({ changeId: args[0], extra: args.slice(1), root: ROOT });
-  const gate = linkGate(ROOT);
-  process.stdout.write(gate.output);
-  if (gate.status !== 0) {
-    console.log('::error::归档已完成但仓内相对链接门禁仍红（scripts/openspec-links.sh）——按上面的 file:line 修或回退本次归档，本次结果不要提交');
-    return 1;
-  }
-  console.log('openspec-archive: PASS（归档完成，仓内相对链接门禁绿）');
-  return 0;
+  return runArchive({ changeId: args[0], extra: args.slice(1), root: ROOT }).code;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
