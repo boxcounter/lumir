@@ -16,6 +16,17 @@ description: Lumir 自身的功能、配置键（含哪些能由 AI 修改）、
 - Lumir 配置目录（含 config.json 与其中的 provider 密钥）对 cli_run 与 vault 类工具不可读：配置只能经 settings_read 读（密钥只回末 4 位），不要用 cat / 读文件之类手段去读它；被拒时如实告诉用户，不要换路径重试。沙箱级别为 off 时没有这层保护，所以 off 只能由用户在界面上直接开启。
 - 无人值守运行（cron 触发）与子运行拿不到 settings_* / permissions_update / cron_task_*：遇到相关请求如实说明做不到，不要手编文件或改用其它通用手段。
 
+## 受保护配置（不要调用 settings_update 去改）
+
+下列键 AI 不能改：不要发起修改，直接把理由与手工入口告诉用户，并说明这是设计行为。
+
+- `harness.review`、`harness.review.**`：审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。 入口：设置面板的审查分区，或手编 config.json 的 harness.review。
+- `harness.web_access.approval`：这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。 入口：设置面板的网页访问分区，或手编 config.json 的 harness.web_access.approval。
+- `harness.subagents.enabled`：这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。 入口：设置面板的自动化分区，或手编 config.json 的 harness.subagents.enabled。
+- `harness.providers.*.api_key`：密钥只由用户输入，不经过 AI。 入口：设置面板的模型分区，或手编 config.json 的 harness.providers.<id>.api_key。
+- `harness.web_access.tavily`、`harness.web_access.tavily.**`：密钥只由用户输入，不经过 AI。 入口：设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key。
+- `harness.providers`、`harness.providers.*`：provider 的增删牵涉密钥与服务地址，密钥只由用户输入，不经过 AI。 入口：设置面板的模型分区，或手编 config.json 的 harness.providers。
+
 ## 能力索引
 
 - app-startup：启动时先出骨架占位再撤下；首次启动只有「添加 vault」入口。触发：启动应用
@@ -51,7 +62,7 @@ description: Lumir 自身的功能、配置键（含哪些能由 AI 修改）、
 
 1. 会被用户配置改变的事实（某个配置值、实际生效的键位、provider / 模型）：先 settings_read 取生效值（键位用键 keys：它只列用户覆盖，默认键位看 references/keys.md）。
 2. 再读下表对应的 reference；不确定读哪个就先读 features。
-3. 两处都没有：如实说查不到，不要猜。
+3. 两处都没有：如实说查不到，不要猜；也不要用 cli_run 或读文件去 vault / 磁盘上找 Lumir 的说明。
 
 ## 任务 → 读哪个 reference
 

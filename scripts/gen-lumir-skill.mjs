@@ -32,9 +32,9 @@ export const SKILL_MAX_LINES = 500;
 export const SKILL_MAX_BYTES = 12 * 1024;
 const CONFIG_REF_REL = "docs/specs/config-reference.md";
 const SPECS_REL = "openspec/specs";
-const CELL_MAX = 110;
+const CELL_MAX = 130;
 /** features 每个能力的正文上限（字符）：按句号截断，至少保留首句。 */
-export const FEATURE_MAX = 300;
+export const FEATURE_MAX = 400;
 
 const DESCRIPTION =
   "Lumir 自身的功能、配置键（含哪些能由 AI 修改）、快捷键与行为边界。凡涉及 Lumir 自身的功能、配置、快捷键、行为边界的问题或请求，先 skill_load lumir 再回答或动手。";
@@ -244,11 +244,6 @@ function configMd(root) {
     const edit = row.key.startsWith(".") ? "—" : editability(row.key, writable, protectedKeys);
     out.push("| `" + row.key + "` | " + [row.type, row.def, row.range].map(cell).join(" | ") + " | " + clip(row.timing, true).replace(/\|/g, "\\|") + " | " + edit + " |");
   }
-  out.push("", "## 受保护配置", "");
-  out.push("下列键不让 AI 修改：settings_update 命中即整笔拒绝，回执携带理由与入口。用户要求改它们时，把理由和手工入口原样告诉用户。", "");
-  for (const entry of protectedKeys) {
-    out.push("- `" + entry.pattern + "`：" + entry.reason + " 入口：" + entry.manual_entry + "。");
-  }
   out.push("");
   return out.join("\n");
 }
@@ -280,19 +275,33 @@ function keysMd(root) {
 
 // ── SKILL.md 路由 ────────────────────────────────────────────────────────────
 
+/** 受保护配置按「理由 + 入口」归并成短列表（SKILL.md 常驻，模型在调用 settings_update 之前就要看到）。 */
+export function protectedSummary(protectedKeys) {
+  const groups = new Map();
+  for (const entry of protectedKeys) {
+    const key = entry.reason + "\0" + entry.manual_entry;
+    if (!groups.has(key)) groups.set(key, { reason: entry.reason, manual: entry.manual_entry, patterns: [] });
+    groups.get(key).patterns.push(entry.pattern);
+  }
+  return [...groups.values()].map((g) => "- `" + g.patterns.join("`、`") + "`：" + g.reason + " 入口：" + g.manual + "。");
+}
+
 function skillMd(root, caps) {
   const index = loadCapabilityIndex(root);
   const out = ["---", "name: lumir", "description: " + DESCRIPTION, "---", ""];
   out.push("# Lumir 自身知识（路由）", "");
   out.push("> 本目录由 scripts/gen-lumir-skill.mjs 生成，不要手改；细节在 references/，按下面的表用 skill_load 的 file 参数读取。", "");
   out.push(ENVIRONMENT, "");
+  out.push("## 受保护配置（不要调用 settings_update 去改）", "");
+  out.push("下列键 AI 不能改：不要发起修改，直接把理由与手工入口告诉用户，并说明这是设计行为。", "");
+  out.push(...protectedSummary(JSON.parse(readText(root, PROTECTED_REL))), "");
   out.push("## 能力索引", "");
   for (const cap of caps) out.push("- " + cap + "：" + (index[cap] ?? ""));
   out.push("");
   out.push("## 查事实的顺序", "");
   out.push("1. 会被用户配置改变的事实（某个配置值、实际生效的键位、provider / 模型）：先 settings_read 取生效值（键位用键 keys：它只列用户覆盖，默认键位看 references/keys.md）。");
   out.push("2. 再读下表对应的 reference；不确定读哪个就先读 features。");
-  out.push("3. 两处都没有：如实说查不到，不要猜。");
+  out.push("3. 两处都没有：如实说查不到，不要猜；也不要用 cli_run 或读文件去 vault / 磁盘上找 Lumir 的说明。");
   out.push("");
   out.push("## 任务 → 读哪个 reference", "");
   out.push("| 任务 | skill_load 的 file |", "|---|---|");

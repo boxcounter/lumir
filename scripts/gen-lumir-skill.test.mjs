@@ -89,7 +89,8 @@ test("generateFiles：确定性；SKILL.md 是短路由，references 三份各�
   const config = first["references/config.md"];
   assert.ok(config.includes("| `demo.size` | number | `15` | 闭区间 [1, 9] | 启动装载读一次 | AI 可改 |"), config);
   assert.ok(config.includes("| `demo.secret` |") && config.includes("受保护（只能手工改）"));
-  assert.ok(config.includes("`demo.secret`：只由用户输入 入口：设置面板。"));
+  assert.ok(skill.includes("- `demo.secret`：只由用户输入 入口：设置面板。"), skill);
+  assert.ok(!config.includes("## 受保护配置"));
   assert.ok(!config.includes("ignored.key") && !config.includes("demo.rs:12"));
   const keys = first["references/keys.md"];
   assert.ok(keys.includes("| `document.save` | `Cmd-s` | 保存文件 |"));
