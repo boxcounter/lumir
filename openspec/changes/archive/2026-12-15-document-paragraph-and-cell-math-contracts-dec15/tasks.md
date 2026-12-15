@@ -12,4 +12,4 @@
 ## 3. 验证与归档
 
 - [x] 3.1 `npx --yes @fission-ai/openspec@1.12.0 validate document-paragraph-and-cell-math-contracts-dec15 --strict` 与 `bash scripts/docs-check.sh` PASS
-- [ ] 3.2 `node scripts/openspec-archive.mjs document-paragraph-and-cell-math-contracts-dec15`，提交后 `--archived` 审计 PASS
+- [x] 3.2 `node scripts/openspec-archive.mjs document-paragraph-and-cell-math-contracts-dec15`，提交后 `--archived` 审计 PASS（归档提交 eff229c3；修链 0 处；`--archived` PASS：0 条 MODIFIED / 0 丢段）
