@@ -39,6 +39,10 @@
 #      scripts/visual/guards-check.mjs，口径见 tests/visual/README.md「Guards」节）。挂在这里而不是
 #      visual.yml：合同改名 / 删除发生在 openspec / docs 侧，必须由会被这类改动触发的门禁判红。
 #      判据自测 `node --test scripts/visual/guards-check.test.mjs` 同址同跑。
+#  10. 内置 lumir Skill 正文（change add-harness-self-knowledge）：入库的 SKILL.md 与 scripts/gen-lumir-skill.mjs 的生成输出
+#      逐字一致（真源变了没重新生成即红），且每个 openspec/specs/<capability> 在正文有段或在
+#      scripts/lumir-skill-exempt.json 写明理由（实现与口径在生成器 --check 模式；判据自测
+#      `node --test scripts/gen-lumir-skill.test.mjs` 同址同跑）。
 # 输出：失败时逐条打印问题（CI 上同时是 ::error:: 注解）并以 1 退出。
 #
 # 注意：OpenSpec 的 **结构 / 制品完整性** 校验不在这里——权威实现是 `openspec validate --all
@@ -197,6 +201,15 @@ else
     echo "::error::Guards 判据自测失败（node --test scripts/visual/guards-check.test.mjs）"
     fail=1
   fi
+  # 内置 lumir Skill 正文漂移 + capability 覆盖（第 10 条）与生成器自测。
+  if ! node scripts/gen-lumir-skill.mjs --check; then
+    echo "::error::lumir Skill 正文漂移或 capability 未覆盖（重新生成：node scripts/gen-lumir-skill.mjs）"
+    fail=1
+  fi
+  if ! node --test scripts/gen-lumir-skill.test.mjs; then
+    echo "::error::lumir Skill 生成器自测失败（node --test scripts/gen-lumir-skill.test.mjs）"
+    fail=1
+  fi
 fi
 
 if [ "$fail" -ne 0 ]; then
@@ -204,4 +217,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过 + 视觉 spec Guards 声明可解析（含判据自测））"
+echo "docs-check: PASS（ADR ${#files[@]} 份结构合法 + README 索引双向一致 + OpenSpec 相对链接可达（含相对链接判据与归档修链包装器自测）+ 归档对账无静默丢段 + 归档队列齐备 + 验收场景契约与覆盖表一致 + backlog 出口合规（含判据自测）+ 验收套件语法与自测通过 + 视觉 spec Guards 声明可解析（含判据自测）+ lumir Skill 正文与生成输出一致且 capability 全覆盖（含生成器自测））"

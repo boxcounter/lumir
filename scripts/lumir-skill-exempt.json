@@ -1,0 +1,6 @@
+{
+  "activatable-elements": "内部点击 / 激活契约，用户没有可调用的面",
+  "harness-tool-evaluation": "harness 工具评测方法，面向开发者",
+  "perf-measurement": "性能测量方法学，与用户使用无关",
+  "ui-design-system": "界面设计令牌与规范，开发者约束，与用户操作无关"
+}

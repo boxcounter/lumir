@@ -12,9 +12,9 @@
 
 ## 3. 内置 lumir skill
 - [x] 3.1 Skill 发现追加内置来源（最低优先级）+ 覆盖单测
-- [ ] 3.2 生成器 `scripts/gen-lumir-skill.mjs` + 豁免清单 + `node --test`
-- [ ] 3.3 生成并入库 `SKILL.md`
-- [ ] 3.4 docs-check 第 10 条（漂移 + 覆盖）
+- [x] 3.2 生成器 `scripts/gen-lumir-skill.mjs` + 豁免清单 + `node --test`
+- [x] 3.3 生成并入库 `SKILL.md`
+- [x] 3.4 docs-check 第 10 条（漂移 + 覆盖）
 
 ## 4. 常驻 prompt
 - [ ] 4.1 cron-reference 瘦身、identity 增护栏，context.rs 断言同步
