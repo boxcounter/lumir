@@ -17,6 +17,7 @@ import {
   parseSandboxState,
   resultMarksNoSandbox,
   sandboxNoteLines,
+  settingValueText,
 } from "../../src/harness-panel.ts";
 import { ERROR_COPY } from "../../src/copy-data.ts";
 import { setLanguageRoot, t, tPlural } from "../../src/copy.ts";
@@ -287,4 +288,56 @@ test("文案：新增 deny 脚注（D1250）提醒 git 历史等既有副本需�
   inLanguage("en", () => {
     assert.match(t("D1250"), /git history/);
   });
+});
+
+// ----- 配置修改卡（change add-harness-self-knowledge tasks 2.1）-----
+
+test("判定依据：settings_change 可上卡，文案双语", () => {
+  assert.deepEqual(parseDecisionReason({ kind: "settings_change" }), { kind: "settings_change" });
+  inLanguage("zh", () => {
+    assert.equal(
+      approvalReasonText({ kind: "settings_change" }),
+      "修改 Lumir 配置在任何审批档位下都需要你确认",
+    );
+  });
+  inLanguage("en", () => {
+    assert.match(approvalReasonText({ kind: "settings_change" }) ?? "", /every approval tier/);
+  });
+});
+
+test("parsePolicyChangePreview：set_setting 条目逐条解析，缺键 / 空键丢弃", () => {
+  const preview = parsePolicyChangePreview({
+    file: "config.json",
+    changes: [
+      { op: "set_setting", key: "editor.font_size", from: 15, to: 18, reset: false, applies: "restart" },
+      { op: "set_setting", key: "ui.theme", from: "dark", to: null, reset: true, applies: "bogus" },
+      { op: "set_setting", key: "", from: 1, to: 2 },
+      { op: "set_setting", from: 1, to: 2 },
+    ],
+  });
+  assert.deepEqual(preview, {
+    changes: [
+      { op: "set_setting", key: "editor.font_size", from: 15, to: 18, reset: false, applies: "restart" },
+      { op: "set_setting", key: "ui.theme", from: "dark", to: null, reset: true, applies: "immediate" },
+    ],
+  });
+});
+
+test("配置修改卡：旧值 → 新值文案与行上摘要", () => {
+  inLanguage("zh", () => {
+    assert.equal(
+      t("D1307", { key: "editor.font_size", from: settingValueText(15), to: settingValueText(18) }),
+      "editor.font_size：15 → 18",
+    );
+    assert.equal(settingValueText(null), "未设置");
+    assert.equal(settingValueText("dark"), '"dark"');
+    assert.equal(t("D1310"), "需重启 Lumir 后生效");
+  });
+  inLanguage("en", () => {
+    assert.equal(t("D1308", { key: "ui.theme", from: '"dark"' }), 'ui.theme: reset to default (was "dark")');
+  });
+  const preview = parsePolicyChangePreview({
+    changes: [{ op: "set_setting", key: "editor.font_size", from: 15, to: 18, reset: false, applies: "restart" }],
+  });
+  assert.equal(approvalArgsText({ policyChange: preview }), "editor.font_size");
 });

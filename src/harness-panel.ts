@@ -1047,6 +1047,8 @@ export function parseDecisionReason(value: unknown): DecisionReason | undefined 
       return { kind: "cron_change" };
     case "policy_change":
       return { kind: "policy_change" };
+    case "settings_change":
+      return { kind: "settings_change" };
     case "web_access_policy":
       return raw.approval === "ask" ? { kind: "web_access_policy", approval: "ask" } : undefined;
     default:
@@ -1079,6 +1081,8 @@ export function approvalReasonText(reason: DecisionReason | undefined): string |
       return t("D1013");
     case "policy_change":
       return t("D1234");
+    case "settings_change":
+      return t("D1306");
     case "tier_ask":
       return t("D1285", {
         cause: boundaryCauseText(reason.cause, reason.rule),
@@ -1359,7 +1363,22 @@ export interface PolicyCommandEntry {
   pattern: string;
   decision: string;
 }
-export type PolicyChange = PolicyChangeEntry | PolicyGrantEntry | PolicySwitchEntry | PolicyCommandEntry;
+/** 配置修改条目（change add-harness-self-knowledge，`settings_update` 的批准卡）：键 + 旧值 → 新值（JSON 原值，
+ *  `null` = 文件里没有该键）+ 生效时机；`reset` = 删键恢复默认。载体沿用 `policy_change`，逐条由后端算好，前端只呈现。 */
+export interface PolicySettingEntry {
+  op: "set_setting";
+  key: string;
+  from: unknown;
+  to: unknown;
+  reset: boolean;
+  applies: "immediate" | "restart";
+}
+export type PolicyChange =
+  | PolicyChangeEntry
+  | PolicyGrantEntry
+  | PolicySwitchEntry
+  | PolicyCommandEntry
+  | PolicySettingEntry;
 export interface PolicyChangePreview {
   changes: PolicyChange[];
 }
@@ -1422,6 +1441,9 @@ export function resultMarksNoSandbox(text: unknown): boolean {
   }
 }
 
+export function isPolicySettingEntry(change: PolicyChange): change is PolicySettingEntry {
+  return change.op === "set_setting";
+}
 export function isPolicySwitchEntry(change: PolicyChange): change is PolicySwitchEntry {
   return change.op === "set_tier" || change.op === "set_sandbox";
 }
@@ -1457,6 +1479,18 @@ export function parsePolicyChangePreview(value: unknown): PolicyChangePreview | 
   for (const item of raw.changes) {
     if (typeof item !== "object" || item === null) continue;
     const entry = item as Record<string, unknown>;
+    if (entry.op === "set_setting") {
+      if (typeof entry.key !== "string" || entry.key === "") continue;
+      changes.push({
+        op: "set_setting",
+        key: entry.key,
+        from: entry.from ?? null,
+        to: entry.to ?? null,
+        reset: entry.reset === true,
+        applies: entry.applies === "restart" ? "restart" : "immediate",
+      });
+      continue;
+    }
     if (entry.op === "set_tier" || entry.op === "set_sandbox") {
       if (typeof entry.from !== "string" || typeof entry.to !== "string") continue;
       changes.push({ op: entry.op, from: entry.from, to: entry.to, warning: typeof entry.warning === "string" && entry.warning !== "" });
@@ -1502,6 +1536,10 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
       list.append(renderPolicyGrantItem(change));
       continue;
     }
+    if (isPolicySettingEntry(change)) {
+      list.append(renderPolicySettingItem(change));
+      continue;
+    }
     if (isPolicySwitchEntry(change)) {
       list.append(renderPolicySwitchItem(change));
       continue;
@@ -1534,6 +1572,30 @@ function renderPolicyChangeBlock(el: HTMLElement, preview: PolicyChangePreview):
     nodes.push(note);
   }
   el.replaceChildren(...nodes);
+}
+
+/** 配置值的展示串：缺席 / null 写「未设置」，其余按 JSON 原样（字符串带引号，区分 `"18"` 与 `18`）。 */
+export function settingValueText(value: unknown): string {
+  if (value === null || value === undefined) return t("D1309");
+  return JSON.stringify(value);
+}
+
+/** 配置修改条目：「键：旧值 → 新值」，需重启的键附一行提示。 */
+function renderPolicySettingItem(change: PolicySettingEntry): HTMLElement {
+  const item = document.createElement("li");
+  item.className = "lumir-hp-policy-switch";
+  item.textContent = t(change.reset ? "D1308" : "D1307", {
+    key: change.key,
+    from: settingValueText(change.from),
+    to: settingValueText(change.to),
+  });
+  if (change.applies === "restart") {
+    const hint = document.createElement("div");
+    hint.className = "lumir-hp-policy-hint";
+    hint.textContent = t("D1310");
+    item.append(hint);
+  }
+  return item;
 }
 
 /** 档位 / 沙箱切换条目：「审批档位：A → B」（取值按闭集合译成全名，闭集合外原样上屏）；切到 `full` 附警示句。 */
@@ -2491,6 +2553,7 @@ export function approvalArgsText(request: {
   if (request.policyChange !== undefined) {
     return request.policyChange.changes
       .map((change) => {
+        if (isPolicySettingEntry(change)) return change.key;
         if (isPolicySwitchEntry(change)) return `${change.op === "set_tier" ? "tier" : "sandbox"}=${change.to}`;
         const sign = change.op === "add" || change.op === "add_grant" || change.op === "add_command" ? "+" : "-";
         return `${sign}${"path" in change ? change.path : change.pattern}`;
@@ -9898,6 +9961,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         ? t("D340")
         : tool === "permissions_update"
           ? t("D1230")
+        : tool === "settings_update"
+          ? t("D1311")
         : tool === "web_search"
           ? t("D1014")
           : tool === "web_fetch"

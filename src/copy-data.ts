@@ -3359,6 +3359,20 @@ const COPY_TABLE = {
     en: "Sandbox level “{sandbox}” is not valid (choose strict / permissive / off).",
   },
   // 装载期诊断（无 params 通道，模板不带占位）：origin 例外清单里有无法识别的项。
+  // 配置修改批准卡（change add-harness-self-knowledge，settings_update）：判定依据 + 逐条「键：旧值 → 新值」。
+  D1306: {
+    zh: "修改 Lumir 配置在任何审批档位下都需要你确认",
+    en: "Changing the Lumir configuration needs your confirmation in every approval tier",
+  },
+  D1307: { zh: "{key}：{from} → {to}", en: "{key}: {from} → {to}" },
+  D1308: { zh: "{key}：恢复默认（原为 {from}）", en: "{key}: reset to default (was {from})" },
+  D1309: { zh: "未设置", en: "unset" },
+  D1310: { zh: "需重启 Lumir 后生效", en: "Takes effect after restarting Lumir" },
+  D1311: { zh: "修改 Lumir 配置", en: "Change the Lumir configuration" },
+  // 设置通道对通用键编辑的三个拒绝码（`settings.rs` 的 field_error；日常经模型工具回执，面板不会触发，登记为完整性门禁所需）。
+  D1312: { zh: "这个键是受保护配置，只能由你手工修改", en: "This key is protected configuration and can only be changed by you by hand" },
+  D1313: { zh: "这个键不在设置通道开放的范围内", en: "This key is not open to the settings channel" },
+  D1314: { zh: "这个模型不在该 provider 的模型清单里", en: "This model is not in the provider's model list" },
   D1305: {
     zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
     en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
@@ -3619,6 +3633,9 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_tier_invalid: "D1303",
   harness_sandbox_invalid: "D1304",
   harness_origin_deny_invalid: "D1305",
+  settings_key_protected: "D1312",
+  settings_key_not_writable: "D1313",
+  settings_provider_model_unknown: "D1314",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",
