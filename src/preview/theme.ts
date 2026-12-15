@@ -656,18 +656,21 @@ export const livePreviewTheme = EditorView.theme({
   // 字段名列：mono 11px（--fs-label 档）+ 提示档灰 + 定宽 `--layout-fm-key-w`（104px，
   // tokens 文档 §布局尺寸）；值列 13px（--fs-ui 档）正文色。两列字号都是绝对值 ÷ 15 的 em，
   // 随 `--editor-font-size` 缩放（原口径是整块 0.85em 相对缩放，故此处逐列显式声明）。
+  // 两列字号不同 ⇒ 纵向对齐用首行基线（`baseline`；行高仍由值列决定，不改行距）：原 `top` 对齐让
+  // 小字号的字段名贴着行盒顶、比值高出约 5.5px（dec15 dogfood；判据见
+  // tests/visual/scenes/frontmatter-baseline-align.spec.ts）。值折行时字段名仍对齐首行。
   ".cm-lp-fm-key": {
     width: "var(--layout-fm-key-w)",
     fontFamily: "var(--editor-mono-family)",
     fontSize: "calc(11em / 15)",
     color: "var(--text-3)",
     paddingRight: "var(--sp-7)",
-    verticalAlign: "top",
+    verticalAlign: "baseline",
     whiteSpace: "nowrap",
     userSelect: "none",
   },
   // 行内纵向 2.5px（定稿 `.fm-row { padding: 2.5px 0 }`，index.html:394；gap 表 §2.3 #13）。
-  ".cm-lp-fm-value": { fontSize: "calc(13em / 15)", color: "var(--text)", padding: "2.5px 0", wordBreak: "break-word" },
+  ".cm-lp-fm-value": { fontSize: "calc(13em / 15)", color: "var(--text)", padding: "2.5px 0", verticalAlign: "baseline", wordBreak: "break-word" },
   // status 的值不渲染裸字符串，渲染成语义 chip（定稿屏 4：resolved = 绿，与队列「已批准」
   // 同一语义色）。取值 → 语义档的映射表在 CSS 侧（frontmatter.ts 只把原值写进
   // `data-fm-status`，不判语义）：三态 + 中性兜底，取值按真实 vault 抽样

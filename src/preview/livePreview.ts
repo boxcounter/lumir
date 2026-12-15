@@ -1802,8 +1802,11 @@ function collectSyntaxDecorations(
         // `---` / `***` / `___` 的横线渲染（M138）。源码 `---` 与横线不可能同时可见，
         // 而横线本身 0 高——光标落在该行时若仍藏源码，用户既看不到光标也看不到刚敲进去
         // 的字符（callout 标记同款问题，同款解法）：选区触及该行即显露源码。
+        // 判据取**整行含端点相接**（与标题行、强调同一口径 `rangeRevealsSource`）：严格重叠
+        // 会漏掉停在行首 / 行尾的空光标——横线 widget 吞掉整行源码，那两处恰是光标唯一能停的
+        // 位置，结果光标不可见（dec15 dogfood）。
         const ruleLine = doc.lineAt(ref.from);
-        if (touchesSelection(ruleLine.from, ruleLine.to)) return false;
+        if (rangeRevealsSource(view.state, ruleLine.from, ruleLine.to)) return false;
         decos.push(Decoration.line({ class: "cm-lp-hr-line" }).range(ruleLine.from));
         decos.push(Decoration.replace({ widget: new HorizontalRuleWidget() }).range(ref.from, ref.to));
         return false;

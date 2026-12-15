@@ -10557,10 +10557,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       flushScheduled = false;
       flushChunks();
       // M644（design §3.3）：本拍已在 scroll 事件之后——following 下把本帧排队的写底就地落地
-      //（再等一帧只会让视口永远落后一帧的增量）；detached 下补一次未读扫描（纯思考帧
-      // flushChunks 早退，不经过 contentGrew，思考内容增长也要点亮未读）。
-      if (follow.phase() === "detached") follow.contentGrew();
-      else follow.flushNow();
+      //（再等一帧只会让视口永远落后一帧的增量）；detached 下补一次未读扫描。
+      // 纯思考帧 flushChunks 早退、不经过 contentGrew，但思考块结构（块头）与正文确实让
+      // transcript 变高：两态都必须先报一次增长，否则 following 下 flushNow 没有排队的写底、
+      // 视口停在思考开始前的位置，直到首个正文分片才追上（dec15 实测：发送后思考期落后 59px
+      // 且随思考块增多累积）。contentGrew 在 following 下只排队，flushNow 随即就地落地。
+      follow.contentGrew();
+      follow.flushNow();
     });
   }
 
