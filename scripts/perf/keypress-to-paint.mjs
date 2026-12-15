@@ -19,7 +19,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
-import { repoRoot, sleep, writeResult } from "./lib/stats.mjs";
+import { fastModeSummary, repoRoot, sleep, writeResult } from "./lib/stats.mjs";
 
 /** 样本数。spec §2 的 N=50 与 median 门禁口径都不随注入起点改动（M737）。 */
 export const DEFAULT_SAMPLES = 50;
@@ -372,9 +372,20 @@ async function main() {
         `(polls=${startup.polls}, readyState complete→app-ready ${startup.readyStateToAppReadyMs.toFixed(1)}ms, ` +
         `editor=${startup.editorAtAppReady}, settle=${startup.settle.settle} ${startup.settle.ms.toFixed(1)}ms)`
     );
+    // 快模态门禁值与慢占比（spec §2「采样口径」）：分界与塌缩下限只在 thresholds.json 定义一次。
+    const ktpCfg = JSON.parse(
+      await readFile(path.join(repoRoot(), "tests/perf/thresholds.json"), "utf8")
+    ).metrics["keypress-to-paint"];
+    const fastMode = fastModeSummary(samples, ktpCfg.fastCutMs, ktpCfg.minFastSamples);
+    console.log(
+      `[perf] keypress-to-paint fast mode (≤${ktpCfg.fastCutMs}ms): fastMedian=` +
+        `${fastMode.fastMedian === null ? "null（塌缩）" : fastMode.fastMedian.toFixed(2) + "ms"}, ` +
+        `fast=${fastMode.fastCount}/${samples.length}, slowFraction=${(fastMode.slowFraction * 100).toFixed(0)}%（只上报，不门禁）`
+    );
     await writeResult({
       ...RESULT_CONTRACT,
       samples,
+      extra: { ...fastMode, fastCutMs: ktpCfg.fastCutMs },
       meta: {
         samplesRequested: N,
         chrome: await cdp("Browser.getVersion").then((v) => v.product).catch(() => "unknown"),

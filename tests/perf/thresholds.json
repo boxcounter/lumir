@@ -15,10 +15,12 @@
     "keypress-to-paint": {
       "threshold": 16,
       "unit": "ms",
-      "gate": "median",
+      "gate": "fastMedian",
       "mode": "relative",
       "maxRegressionPct": 60,
-      "_comment": "60% 依据（M174）：minRuns=5 下窗口 median 的最差组合 33.70ms 与实测最高读数 53.20ms 相距 +57.9%，取大于它的最小整十档（静态 40% 在该角落必误报）。"
+      "fastCutMs": 45,
+      "minFastSamples": 5,
+      "_comment": "2026-12-15（stabilize-keypress-to-paint-ci-dec15）gate 由 median 改 fastMedian（≤fastCutMs 样本的 median）：40 次 master run 样本为快约 20ms / 慢约 100ms 双峰，整批 median 17.35–92.40ms 随慢占比跳变、回放 3 次假红；快模态中位数 16.0–29.3ms、回放 0 次假红。快样本 < minFastSamples 判 fail/fast-mode-collapsed（先于基线比较）。60% 沿用：快模态窗口高侧散布最大 +40%，40% 回放有 1 次假红。"
     },
     "open-1mb-file": { "threshold": 100, "unit": "ms", "gate": "p95", "mode": "absolute" },
     "resident-memory": {

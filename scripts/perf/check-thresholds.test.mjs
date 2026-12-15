@@ -5,6 +5,9 @@
 // 零读数 / 缺读数必须 fail(invalid-reading) 且 exit 1；正常读数必须 pass 且 exit 0——
 // 后者是反向红，证明判据不是恒红。
 import test from "node:test";
+// keypress-to-paint 快模态判据夹具随本文件进入 gate quick 与 perf workflow 的同一条 node --test 命令
+// （stabilize-keypress-to-paint-ci-dec15；不改两处命令行）。
+import "./keypress-fast-mode.test.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +23,10 @@ const script = path.join(here, "check-thresholds.mjs");
 // 除 resident-memory 外的三个指标给正常读数：相对模式因基线缺失走 skip，绝对模式的 open-1mb-file 通过。
 const otherResults = {
   "cold-start.json": { metric: "cold-start", unit: "ms", median: 150, p95: 150, max: 160 },
-  "keypress-to-paint.json": { metric: "keypress-to-paint", unit: "ms", median: 10, p95: 10, max: 12 },
+  "keypress-to-paint.json": {
+    metric: "keypress-to-paint", unit: "ms", median: 10, p95: 10, max: 12,
+    fastMedian: 10, fastCount: 50, slowFraction: 0,
+  },
   "open-1mb-file.json": { metric: "open-1mb-file", unit: "ms", median: 1, p95: 1, max: 2 },
 };
 

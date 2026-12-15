@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { stubTauri } from './tauri-stub';
 import { assertReachable, copyFresh, readDocument } from './parity-checks';
-// Guards: unmapped:普通段落取消首行缩进并保持左对齐的裁决只记录在 docs/design-parity-contract/README.md（不在合同索引内），本文件只冻结该排版与局部选区复制回归
+// Guards: openspec:editor-live-preview/普通段落首行不缩进且左对齐
 
 const opening = '读一篇长文，总会碰到几处卡顿。一个术语没有解释，一个论断缺少出处。';
-const ordinary = '普通段落不再缩进，首行与后续行从相同位置开始。保留两端对齐与自然换行，不改变阅读源码。';
+const ordinary = '普通段落不再缩进，首行与后续行从相同位置开始。左对齐、右侧自然参差，不改变阅读源码。';
 const source = `# 段落对齐\n\n${opening}\n\n${ordinary}\n这是同一段落的第二条源码行。\n\n短段。\n\n- 一级列表\n  - 二级列表\n`;
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 640, height: 480 }]) {
