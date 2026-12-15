@@ -438,7 +438,8 @@ fn wire_shape_records_full_session() {
         .iter()
         .find(|s| s["source"] == "skill_index")
         .unwrap();
-    assert_eq!(skill_index["skills"], 0);
+    // 空环境里索引仍有内置 lumir（change add-harness-self-knowledge）。
+    assert_eq!(skill_index["skills"], 1);
 
     let pairs = conversation_pairs(&file);
     assert_eq!(pairs.len(), 2, "两轮工具循环 = 两对请求/响应");

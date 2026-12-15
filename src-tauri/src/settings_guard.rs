@@ -47,7 +47,8 @@ pub struct WritableKey {
     pub applies: Applies,
 }
 
-const REVIEW_REASON: &str = "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。";
+const REVIEW_REASON: &str =
+    "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。";
 const REVIEW_ENTRY: &str = "设置面板的审查分区，或手编 config.json 的 harness.review";
 const POLICY_REASON: &str = "这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。";
 const KEY_REASON: &str = "密钥只由用户输入，不经过 AI。";
@@ -82,12 +83,14 @@ pub const PROTECTED: &[ProtectedKey] = &[
     ProtectedKey {
         pattern: "harness.web_access.tavily",
         reason: KEY_REASON,
-        manual_entry: "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key",
+        manual_entry:
+            "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key",
     },
     ProtectedKey {
         pattern: "harness.web_access.tavily.**",
         reason: KEY_REASON,
-        manual_entry: "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key",
+        manual_entry:
+            "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key",
     },
     ProtectedKey {
         pattern: "harness.providers",
@@ -102,39 +105,138 @@ pub const PROTECTED: &[ProtectedKey] = &[
 ];
 
 pub const WRITABLE: &[WritableKey] = &[
-    WritableKey { pattern: "editor.mode", applies: Applies::Restart },
-    WritableKey { pattern: "editor.line_wrap", applies: Applies::Restart },
-    WritableKey { pattern: "editor.code_block_wrap", applies: Applies::Restart },
-    WritableKey { pattern: "editor.code_mode_line_wrap", applies: Applies::Restart },
-    WritableKey { pattern: "editor.auto_indent", applies: Applies::Restart },
-    WritableKey { pattern: "editor.font_family", applies: Applies::Restart },
-    WritableKey { pattern: "editor.mono_font_family", applies: Applies::Restart },
-    WritableKey { pattern: "editor.font_size", applies: Applies::Restart },
-    WritableKey { pattern: "ui.theme", applies: Applies::Restart },
-    WritableKey { pattern: "ui.content_width", applies: Applies::Restart },
-    WritableKey { pattern: "ui.sidebar_width", applies: Applies::Restart },
-    WritableKey { pattern: "ui.line_numbers", applies: Applies::Restart },
-    WritableKey { pattern: "ui.language", applies: Applies::Restart },
-    WritableKey { pattern: "vault.rule_files", applies: Applies::Restart },
-    WritableKey { pattern: "vault.ignore", applies: Applies::Restart },
-    WritableKey { pattern: "vault.ignore.**", applies: Applies::Restart },
-    WritableKey { pattern: "keys", applies: Applies::Restart },
-    WritableKey { pattern: "keys.**", applies: Applies::Restart },
-    WritableKey { pattern: "log.level", applies: Applies::Restart },
-    WritableKey { pattern: "harness.attachment_naming.enabled", applies: Applies::Restart },
-    WritableKey { pattern: "harness.attachment_naming.provider", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.attachment_naming.model", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.session_naming.enabled", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.session_naming.provider", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.session_naming.model", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.subagents.max_turns", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.subagents.max_tokens", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.subagents.timeout_secs", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.subagents.max_subruns_per_turn", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.subagents.max_concurrent", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.web_access.enabled", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.web_access.backend", applies: Applies::Immediate },
-    WritableKey { pattern: "harness.providers.*.model", applies: Applies::Immediate },
+    WritableKey {
+        pattern: "editor.mode",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.line_wrap",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.code_block_wrap",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.code_mode_line_wrap",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.auto_indent",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.font_family",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.mono_font_family",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "editor.font_size",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "ui.theme",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "ui.content_width",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "ui.sidebar_width",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "ui.line_numbers",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "ui.language",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "vault.rule_files",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "vault.ignore",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "vault.ignore.**",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "keys",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "keys.**",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "log.level",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "harness.attachment_naming.enabled",
+        applies: Applies::Restart,
+    },
+    WritableKey {
+        pattern: "harness.attachment_naming.provider",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.attachment_naming.model",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.session_naming.enabled",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.session_naming.provider",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.session_naming.model",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.subagents.max_turns",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.subagents.max_tokens",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.subagents.timeout_secs",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.subagents.max_subruns_per_turn",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.subagents.max_concurrent",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.web_access.enabled",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.web_access.backend",
+        applies: Applies::Immediate,
+    },
+    WritableKey {
+        pattern: "harness.providers.*.model",
+        applies: Applies::Immediate,
+    },
 ];
 
 /// 键是否命中模式（分段规则见模块文档）。
@@ -193,7 +295,10 @@ pub fn writable_for(key: &str) -> Option<(&'static WritableKey, Vec<String>)> {
 /// 一个键的准入结论。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Admission {
-    Writable { applies: Applies, tokens: Vec<String> },
+    Writable {
+        applies: Applies,
+        tokens: Vec<String>,
+    },
     Protected(&'static ProtectedKey),
     NotWritable,
 }
@@ -227,16 +332,16 @@ mod tests {
     #[test]
     fn writable_samples_do_not_intersect_protected() {
         for entry in WRITABLE {
-            let sample = entry
-                .pattern
-                .replace("**", "sample")
-                .replace('*', "sample");
+            let sample = entry.pattern.replace("**", "sample").replace('*', "sample");
             assert!(
                 protected_for(&sample).is_none(),
                 "白名单键 {} 与受保护表相交",
                 entry.pattern
             );
-            assert!(matches!(admit(&sample), Admission::Writable { .. }), "{sample}");
+            assert!(
+                matches!(admit(&sample), Admission::Writable { .. }),
+                "{sample}"
+            );
         }
     }
 
@@ -261,7 +366,10 @@ mod tests {
     fn provider_model_switch_is_writable_but_structure_is_not() {
         assert!(matches!(
             admit("harness.providers.kimi.model"),
-            Admission::Writable { applies: Applies::Immediate, .. }
+            Admission::Writable {
+                applies: Applies::Immediate,
+                ..
+            }
         ));
         assert!(matches!(
             admit("harness.providers.kimi.base_url"),
@@ -271,7 +379,15 @@ mod tests {
 
     #[test]
     fn never_open_keys_are_not_writable() {
-        for key in ["version", "last_vault", "cron.tasks", "cron", "harness", "editor", ""] {
+        for key in [
+            "version",
+            "last_vault",
+            "cron.tasks",
+            "cron",
+            "harness",
+            "editor",
+            "",
+        ] {
             assert!(matches!(admit(key), Admission::NotWritable), "{key:?}");
         }
     }
@@ -294,7 +410,8 @@ mod tests {
     #[test]
     fn applies_matches_the_config_reference_timing_column() {
         let doc = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/specs/config-reference.md"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../docs/specs/config-reference.md"),
         )
         .expect("config-reference.md");
         let restart_markers = ["启动装载", "启动时", "需重启", "装载时", "改配置需重启"];

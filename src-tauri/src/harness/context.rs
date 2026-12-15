@@ -651,9 +651,15 @@ mod tests {
         _lock.set_home(&home);
 
         let skills = discover_skills(&vault);
-        let builtin = skills.iter().find(|s| s.name == "lumir").expect("内置 lumir");
+        let builtin = skills
+            .iter()
+            .find(|s| s.name == "lumir")
+            .expect("内置 lumir");
         assert_eq!(builtin.source, SkillSource::Builtin);
-        assert_eq!(builtin.description, parse_skill_metadata(BUILTIN_LUMIR_SKILL).0);
+        assert_eq!(
+            builtin.description,
+            parse_skill_metadata(BUILTIN_LUMIR_SKILL).0
+        );
         assert!(!builtin.description.is_empty());
         assert!(builtin.invocation.model_invocable && builtin.invocation.valid);
 
@@ -666,7 +672,10 @@ mod tests {
         .unwrap();
         let skills = discover_skills(&vault);
         let user = skills.iter().find(|s| s.name == "lumir").unwrap();
-        assert_eq!((user.source, user.description.as_str()), (SkillSource::User, "user lumir"));
+        assert_eq!(
+            (user.source, user.description.as_str()),
+            (SkillSource::User, "user lumir")
+        );
 
         // vault-wide 再覆盖 user-wide。
         fs::create_dir_all(vault.join(".agents/skills/lumir")).unwrap();
@@ -817,7 +826,10 @@ mod tests {
         // 与 cron_task_create 工具描述重复的条目（查重 / 自包含 / notify-then-run）已移出常驻段
         // （change add-harness-self-knowledge）：描述是它们的唯一居所，这里反向钉住不再复制。
         for removed in ["自包含", "notify-then-run", "先 cron_task_list 看有没有"] {
-            assert!(!CRON_REFERENCE.contains(removed), "常驻段不应复制工具描述：{removed}");
+            assert!(
+                !CRON_REFERENCE.contains(removed),
+                "常驻段不应复制工具描述：{removed}"
+            );
         }
         assert!(CRON_REFERENCE.contains("notice"), "{CRON_REFERENCE}");
         assert!(CRON_REFERENCE.contains("回执"), "{CRON_REFERENCE}");
@@ -1525,7 +1537,11 @@ mod deny_tests {
             .into_iter()
             .map(|s| s.name)
             .collect();
-        assert_eq!(names, vec!["lumir", "open-skill", "user-skill"], "{names:?}");
+        assert_eq!(
+            names,
+            vec!["lumir", "open-skill", "user-skill"],
+            "{names:?}"
+        );
         let system = assemble_system(&vault).text;
         assert!(
             !system.contains("private-skill") && !system.contains("私密技能说明"),

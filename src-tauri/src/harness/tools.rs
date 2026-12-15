@@ -1286,7 +1286,8 @@ fn settings_rows_fingerprint(plan: &crate::settings::KeyPlan) -> String {
 fn settings_update_preview(args: &serde_json::Value) -> Result<ApprovalPreview, ToolOutput> {
     let (changes, reason) = settings_changes(args)?;
     let path = settings_config_path()?;
-    let plan = crate::settings::plan_key_changes_at(&path, &changes).map_err(settings_error_output)?;
+    let plan =
+        crate::settings::plan_key_changes_at(&path, &changes).map_err(settings_error_output)?;
     Ok(ApprovalPreview {
         diff: None,
         argv: None,
@@ -1353,11 +1354,15 @@ fn settings_update(args: &serde_json::Value, revision: Option<&str>) -> ToolOutp
             crate::settings::SettingsApplyStatus::Conflict => {
                 settings_error_output(crate::settings::KeyToolError::Conflict)
             }
-            crate::settings::SettingsApplyStatus::FileInvalid => settings_error_output(
-                crate::settings::KeyToolError::FileInvalid(
-                    outcome.errors.first().map(|e| e.message.clone()).unwrap_or_default(),
-                ),
-            ),
+            crate::settings::SettingsApplyStatus::FileInvalid => {
+                settings_error_output(crate::settings::KeyToolError::FileInvalid(
+                    outcome
+                        .errors
+                        .first()
+                        .map(|e| e.message.clone())
+                        .unwrap_or_default(),
+                ))
+            }
             crate::settings::SettingsApplyStatus::Blocked => {
                 settings_error_output(crate::settings::KeyToolError::Blocked(outcome.errors))
             }
@@ -4203,8 +4208,14 @@ mod tests {
         let ctx = ctx(&root, &policy, &skills);
         let out = skill_load(&serde_json::json!({"name": "lumir"}), &ctx);
         assert!(out.succeeded(), "{out:?}");
-        assert_eq!(out.value["content"], super::super::context::BUILTIN_LUMIR_SKILL);
-        let out = skill_load(&serde_json::json!({"name": "lumir", "file": "protected.json"}), &ctx);
+        assert_eq!(
+            out.value["content"],
+            super::super::context::BUILTIN_LUMIR_SKILL
+        );
+        let out = skill_load(
+            &serde_json::json!({"name": "lumir", "file": "protected.json"}),
+            &ctx,
+        );
         assert_eq!(code_of(&out), "skill_file_missing", "{out:?}");
         let out = skill_load(&serde_json::json!({"name": "lumir", "file": "../x"}), &ctx);
         assert_eq!(code_of(&out), "skill_path_escape", "{out:?}");
@@ -5207,7 +5218,11 @@ mod tests {
         let defaults = crate::config::VaultConfig::default();
         let policy = IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore);
         let skills = super::super::context::discover_skills(&root);
-        assert_eq!(skills.len(), 5, "发现期必须已读取 description 与策略（含内置 lumir）");
+        assert_eq!(
+            skills.len(),
+            5,
+            "发现期必须已读取 description 与策略（含内置 lumir）"
+        );
         (root, policy, skills, home)
     }
 
@@ -6432,23 +6447,40 @@ mod tests {
         let ctx = ctx(&root, &policy, &skills);
         for (key, value) in [
             ("harness.review.model", serde_json::json!("m2")),
-            ("harness.web_access.approval", serde_json::json!("allow_all")),
+            (
+                "harness.web_access.approval",
+                serde_json::json!("allow_all"),
+            ),
             ("harness.subagents.enabled", serde_json::json!(false)),
-            ("harness.providers.kimi.api_key", serde_json::json!("sk-synthetic")),
-            ("harness.web_access.tavily.api_key", serde_json::json!("tvly-synthetic")),
-            ("harness.providers.kimi", serde_json::json!({"preset": "kimi"})),
+            (
+                "harness.providers.kimi.api_key",
+                serde_json::json!("sk-synthetic"),
+            ),
+            (
+                "harness.web_access.tavily.api_key",
+                serde_json::json!("tvly-synthetic"),
+            ),
+            (
+                "harness.providers.kimi",
+                serde_json::json!({"preset": "kimi"}),
+            ),
         ] {
             let args = settings_args(serde_json::json!([
                 {"key": "editor.font_size", "value": 18},
                 {"key": key, "value": value}
             ]));
             // 预览阶段就整笔拒绝（连同同笔里本来合法的键）。
-            let err = approval_preview("settings_update", &args, &ctx).err().expect(key);
+            let err = approval_preview("settings_update", &args, &ctx)
+                .err()
+                .expect(key);
             assert_eq!(code_of(&err), "settings_key_protected", "{key}");
             let protected = crate::settings_guard::protected_for(key).unwrap();
             assert_eq!(err.value["reason"], protected.reason);
             assert_eq!(err.value["manual_entry"], protected.manual_entry);
-            assert!(err.value["message"].as_str().unwrap().contains(protected.reason));
+            assert!(err.value["message"]
+                .as_str()
+                .unwrap()
+                .contains(protected.reason));
             // 执行入口同样拒绝。
             let out = execute("settings_update", &args, &ctx, &|| false);
             assert_eq!(code_of(&out), "settings_key_protected", "{key}");
@@ -6526,10 +6558,14 @@ mod tests {
         let after: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(after["editor"].get("font_size").is_none());
-        let bad = settings_args(serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-z"}]));
+        let bad = settings_args(
+            serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-z"}]),
+        );
         let out = execute("settings_update", &bad, &ctx, &|| false);
         assert_eq!(code_of(&out), "settings_blocked", "{out:?}");
-        let good = settings_args(serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-b"}]));
+        let good = settings_args(
+            serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-b"}]),
+        );
         let out = execute("settings_update", &good, &ctx, &|| false);
         assert!(out.succeeded(), "{out:?}");
         assert_eq!(out.value["changes"][0]["applies"], "immediate");

@@ -2285,7 +2285,10 @@ pub fn plan_key_changes_at(path: &Path, changes: &[KeyChange]) -> Result<KeyPlan
 }
 
 /// 批准后落盘：走 [`apply_at`]（同一把锁、同一校验源）；旧值断言在锁内复核。
-pub fn apply_key_plan_at(path: &Path, plan: &KeyPlan) -> Result<SettingsApplyOutcome, CommandError> {
+pub fn apply_key_plan_at(
+    path: &Path,
+    plan: &KeyPlan,
+) -> Result<SettingsApplyOutcome, CommandError> {
     let raw = serde_json::json!({
         "base_revision": plan.revision,
         "key_edits": plan.edits,
@@ -2371,7 +2374,11 @@ pub fn read_keys_at(path: &Path, keys: Option<&[String]>) -> Result<Vec<KeyReadi
                 .and_then(|harness| harness.get("providers"))
                 .and_then(Value::as_object)
             {
-                all.extend(providers.keys().map(|id| format!("harness.providers.{id}.model")));
+                all.extend(
+                    providers
+                        .keys()
+                        .map(|id| format!("harness.providers.{id}.model")),
+                );
             }
             all.sort();
             all.dedup();
@@ -2391,8 +2398,16 @@ pub fn read_keys_at(path: &Path, keys: Option<&[String]>) -> Result<Vec<KeyReadi
         };
         let mask = |value: Value| -> Value { redact_secrets(value, is_secret_key(&key)) };
         readings.push(KeyReading {
-            effective: mask(value_at(&effective, &tokens).cloned().unwrap_or(Value::Null)),
-            file: mask(value_at(&file_value, &tokens).cloned().unwrap_or(Value::Null)),
+            effective: mask(
+                value_at(&effective, &tokens)
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            ),
+            file: mask(
+                value_at(&file_value, &tokens)
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            ),
             key,
             applies,
             protected,
@@ -2431,10 +2446,8 @@ fn apply_key_edits(
             return Err(ApplyStop::Conflict);
         }
         // provider 生效模型切换：只接受已配置 provider 清单里声明过的模型 id。
-        if tokens.len() == 4 && tokens[1] == "providers" && tokens[3] == "model" {
-            if !edit.remove {
-                check_provider_model(candidate, &tokens[2], &edit.value, &edit.key)?;
-            }
+        if tokens.len() == 4 && tokens[1] == "providers" && tokens[3] == "model" && !edit.remove {
+            check_provider_model(candidate, &tokens[2], &edit.value, &edit.key)?;
         }
         if edit.remove {
             remove_value_at(candidate, &tokens);
@@ -2530,7 +2543,10 @@ fn remove_value_at(value: &mut Value, tokens: &[String]) {
     };
     let mut cursor = value;
     for token in parents {
-        match cursor.as_object_mut().and_then(|object| object.get_mut(token)) {
+        match cursor
+            .as_object_mut()
+            .and_then(|object| object.get_mut(token))
+        {
             Some(next) => cursor = next,
             None => return,
         }
