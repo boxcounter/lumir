@@ -94,5 +94,5 @@
 | implemented | 是 | 见提交（分支 protect-lumir-config-read；hash 随完工报告） |
 | released | 否 | 本批不打包 |
 | machine PASS | 见完工报告 | `GATE RESULT` 原文行 + 退出码随完工报告 |
-| native PASS | 否 | 场景 943 已过 `run.mjs --check`，未起真机执行；待真机批次 |
+| native PASS | 是 | 场景 943，1/1 PASS（32.4s，dev flavour）；/Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-15-protect-lumir-config-read/943-cli-run-config-dir-denied-dec15/status.txt |
 | archived | 否 | 待归档 |

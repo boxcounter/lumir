@@ -18,7 +18,7 @@
 
 ## 4. 验收场景
 - [x] 4.1 新增场景 943（mock provider：cli_run cat 配置文件被拒，strict 与 permissive）并重新生成 COVERAGE.md
-- [ ] 4.2 真机执行场景 943，证据落 `.local/acceptance/`（待真机批次；本批仅过 `run.mjs --check`）
+- [x] 4.2 真机执行场景 943：1/1 PASS，证据 /Users/boxcounter/Code/Boxcounter/lumir/.local/acceptance/2026-12-15-protect-lumir-config-read/943-cli-run-config-dir-denied-dec15
 
 ## 5. AI 入口
 - [x] 5.1 更新 lumir skill 运行环境节（`scripts/gen-lumir-skill.mjs` → `SKILL.md`）：配置只能经 `settings_read` 读，配置目录对 cli_run 与 vault 工具不可读，off 无此保护
