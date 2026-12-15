@@ -25,7 +25,7 @@
 
 1. `visual.yml` 只保留秒级到分钟级的确定性步骤：套件隔离断言与入口参数自测、前端构建、`pnpm test`、`tests/visual` 的 tsc。删除 Playwright 浏览器安装、浏览器构建自证、整库结构断言与失败制品上传。
 2. `perf.yml` 照常测量、上传 artifact、推进滚动基线；阈值比较步骤置 `continue-on-error`，超阈只留 `::error::` 注解与 `gate-status.json`，不让 run 变红。夹具测试（node:test）照旧阻塞。
-3. `rust.yml` 与 `docs-check.yml` 不变。
+3. `rust.yml` 与 `docs-check.yml` 不变。`visual.yml` 的 runner 由 `macos-26` 改为 `ubuntu-latest`：不跑浏览器后不再需要 macOS 渲染环境，首轮实测 job 约 2.5 分钟、排队 macOS runner 约 10 分钟。
 4. 远端 CI 的角色收窄为「干净 checkout 下可构建、确定性检查全绿」的第二信号；视觉行为与性能的判定以本地 `scripts/gate.sh` 为准。ADR 0004 中「人不 review 代码时唯一防线是 CI 硬门禁」一句，在视觉整库断言与性能判红两处由本地门禁承接。
 5. CI 观察者纪律保留：仍须看到每条 workflow 终态。分诊时先判断红灯类别（代码失败 / 环境截断 / 取消），环境类重跑一次并在报告里注明，不当作代码失败修。
 
