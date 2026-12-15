@@ -3562,6 +3562,7 @@ mod tests {
                 // 层 4：必问人的工具——三档都问，依据各自固定；full 档也不例外。
                 for (tool, reason) in [
                     ("permissions_update", DecisionReason::PolicyChange),
+                    ("settings_update", DecisionReason::SettingsChange),
                     ("cron_task_create", DecisionReason::CronChange),
                     ("cron_task_remove", DecisionReason::CronChange),
                 ] {
@@ -3968,6 +3969,10 @@ mod tests {
             (
                 DecisionReason::CronChange,
                 serde_json::json!({"kind": "cron_change"}),
+            ),
+            (
+                DecisionReason::SettingsChange,
+                serde_json::json!({"kind": "settings_change"}),
             ),
         ];
         for (reason, expected) in cases {
