@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我用 Lumir 自己的定时任务来注册这条提醒。",
+      "tool_calls": [
+        {
+          "id": "call_sk_cron",
+          "name": "cron_task_create",
+          "arguments": "{\"id\":\"acc-sk-reminder\",\"at\":\"$nextMinute\",\"prompt\":\"SK-CRON-PROBE 每天提醒我写日志，把提醒结论写进 daily-log.md。\"}"
+        }
+      ]
+    },
+    {
+      "text": "SK 定时提醒已注册。"
+    }
+  ]
+}

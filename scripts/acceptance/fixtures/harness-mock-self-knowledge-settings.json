@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我提出把字号调到 18。",
+      "tool_calls": [
+        {
+          "id": "call_sk_font",
+          "name": "settings_update",
+          "arguments": "{\"changes\":[{\"key\":\"editor.font_size\",\"value\":18}],\"reason\":\"SKREASON 用户要求把字号调到 18\"}"
+        }
+      ]
+    },
+    {
+      "text": "SK 字号已改为 18，重启后生效。"
+    }
+  ]
+}

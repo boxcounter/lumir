@@ -23,6 +23,6 @@
 - [x] 5.1 AGENTS.md 增「AI 入口」条（文本经 Alex 过目后落地）
 
 ## 6. 验收
-- [ ] 6.1 新增 3 条真机验收场景 + COVERAGE.md
+- [x] 6.1 新增 3 条真机验收场景 + COVERAGE.md
 - [ ] 6.2 `scripts/gate.sh quick` 全绿，附 GATE RESULT 原文
 - [ ] 6.3 真机验收场景 PASS，证据落 `.local/acceptance/`

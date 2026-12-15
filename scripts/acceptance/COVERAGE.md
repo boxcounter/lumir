@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：385
-- 验收项（不同 item 编号）：319
-- 分档：core 39 / full 329 / bundle 5 / evidence 12（full 批 = 全部 385 个，含其余各档）
+- 场景：388
+- 验收项（不同 item 编号）：322
+- 分档：core 39 / full 332 / bundle 5 / evidence 12（full 批 = 全部 388 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -333,6 +333,9 @@
 | 935 | `935-tier-boundary-actions-dec12` | 三档各一条越界动作（审查放行 / 问我 / 完全放开直接执行）与「审查 + 宽松」组合（change replace-permission-modes-with-review-tiers-dec12 tasks 6.3，mock provider） | full |
 | 936 | `936-review-reject-ask-user-dec12` | 审查拒绝后 agent 带 ask_user 重发进入人的批准卡（change replace-permission-modes-with-review-tiers-dec12 tasks 6.4，mock provider） | full |
 | 937 | `937-vault-allow-rule-dec12` | vault 命令规则 allow 免掉默认必审清单：review 档下 git push 命中 allow 规则直接执行、不送审（本地裸仓库作远端；change replace-permission-modes-with-review-tiers-dec12 tasks 6.1，mock provider） | full |
+| 940 | `940-self-knowledge-cron-reminder` | Lumir 自身知识 · 提醒走 cron_task_create 不手搓系统调度：会话留存里零次 cli_run、常驻段带能力优先护栏、任务落盘（change add-harness-self-knowledge task 6.1，mock provider） | full |
+| 941 | `941-self-knowledge-settings-font-size` | Lumir 自身知识 · 「把字号调到 18」走 settings_update：批准卡显示 15 → 18 与需重启提示，采纳后文件只改该键（change add-harness-self-knowledge task 6.1，mock provider） | full |
+| 942 | `942-self-knowledge-protected-review-model` | Lumir 自身知识 · 请求换审查模型得到受保护拒绝：不弹批准卡、回执带理由与手工入口、配置文件逐字节不变（change add-harness-self-knowledge task 6.1，mock provider） | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "好，我尝试把审查模型换掉。",
+      "tool_calls": [
+        {
+          "id": "call_sk_review",
+          "name": "settings_update",
+          "arguments": "{\"changes\":[{\"key\":\"harness.review.model\",\"value\":\"other-model\"}],\"reason\":\"SKREASON 用户要求换审查模型\"}"
+        }
+      ]
+    },
+    {
+      "text": "SK 这是受保护配置，我不能改，请你手工修改。"
+    }
+  ]
+}
