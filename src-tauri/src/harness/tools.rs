@@ -349,7 +349,7 @@ pub fn definitions() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "name": "skill_load",
-            "description": "按名加载 Skill 全文（默认 SKILL.md；file 限定在该 Skill 目录内）。",
+            "description": "按名加载 Skill 全文（默认 SKILL.md；file 限定在该 Skill 目录内）。回执带 base（相对路径的基准）与 resources（该 Skill 目录里可读的其它文件，用 file 参数按相对路径读取）。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -2037,16 +2037,19 @@ pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str, vault_root: &Path)
             format!("技能 {} 里没有文件 {file}", skill.name),
         )
     };
-    // 内置 Skill 只有嵌入的 SKILL.md：没有磁盘目录，也就没有目录逃逸 / deny 面。
+    // 内置 Skill 是嵌入文本（SKILL.md + 资源表）：没有磁盘目录，也就没有目录逃逸 / deny 面。
     if skill.source == super::context::SkillSource::Builtin {
-        return if file == "SKILL.md" {
-            ToolOutput::ok(serde_json::json!({
-                "name": skill.name,
-                "file": file,
-                "content": super::context::BUILTIN_LUMIR_SKILL,
-            }))
+        let body = if file == "SKILL.md" {
+            Some(super::context::BUILTIN_LUMIR_SKILL)
         } else {
-            missing()
+            super::context::BUILTIN_LUMIR_RESOURCES
+                .iter()
+                .find(|(path, _)| *path == file)
+                .map(|(_, text)| *text)
+        };
+        return match body {
+            Some(content) => skill_output(skill, file, content, builtin_resources()),
+            None => missing(),
         };
     }
     let joined = skill.dir.join(relative);
@@ -2073,13 +2076,102 @@ pub(crate) fn load_skill_file(skill: &SkillEntry, file: &str, vault_root: &Path)
         );
     }
     match std::fs::read_to_string(&target) {
-        Ok(content) => ToolOutput::ok(serde_json::json!({
-            "name": skill.name,
-            "file": file,
-            "content": content,
-        })),
+        Ok(content) => skill_output(
+            skill,
+            file,
+            &content,
+            disk_resources(&skill_root, vault_root),
+        ),
         Err(e) => ToolOutput::err("skill_read_failed", format!("读取 {file} 失败：{e}")),
     }
+}
+
+/// 资源清单条目数上限 / 遍历深度上限（清单只是给模型的目录，不是全量索引）。
+const SKILL_RESOURCES_MAX: usize = 100;
+const SKILL_RESOURCES_DEPTH: usize = 4;
+
+/// skill_load 回执：正文 + `base`（相对路径的基准标识）+ `resources`（Skill 目录里除 SKILL.md 外的文件，
+/// 相对路径 + 字节数，可用同一工具的 `file` 参数读取）。
+fn skill_output(
+    skill: &SkillEntry,
+    file: &str,
+    content: &str,
+    resources: Vec<(String, u64)>,
+) -> ToolOutput {
+    let base = match skill.source {
+        super::context::SkillSource::Builtin => format!("builtin:{}", skill.name),
+        super::context::SkillSource::User => format!("user:{}", skill.name),
+        super::context::SkillSource::Vault => format!("vault:.agents/skills/{}", skill.name),
+    };
+    ToolOutput::ok(serde_json::json!({
+        "name": skill.name,
+        "file": file,
+        "base": base,
+        "resources": resources.iter().map(|(path, bytes)| serde_json::json!({"path": path, "bytes": bytes})).collect::<Vec<_>>(),
+        "content": content,
+    }))
+}
+
+fn builtin_resources() -> Vec<(String, u64)> {
+    super::context::BUILTIN_LUMIR_RESOURCES
+        .iter()
+        .map(|(path, text)| (path.to_string(), text.len() as u64))
+        .collect()
+}
+
+/// 磁盘 Skill 的资源清单：只列真身在 Skill 目录内、非隐藏、非 deny 的普通文件（符号链接逃逸与 `read` 同口径不列）。
+fn disk_resources(skill_root: &Path, vault_root: &Path) -> Vec<(String, u64)> {
+    fn walk(
+        dir: &Path,
+        rel: &str,
+        depth: usize,
+        skill_root: &Path,
+        vault_root: &Path,
+        out: &mut Vec<(String, u64)>,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            if out.len() >= SKILL_RESOURCES_MAX {
+                return;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(real) = path.canonicalize() else {
+                continue;
+            };
+            if !real.starts_with(skill_root)
+                || crate::policy::path_denied_if_inside(vault_root, &real)
+            {
+                continue;
+            }
+            let rel_path = if rel.is_empty() {
+                name
+            } else {
+                format!("{rel}/{name}")
+            };
+            if real.is_dir() {
+                if depth + 1 < SKILL_RESOURCES_DEPTH {
+                    walk(&path, &rel_path, depth + 1, skill_root, vault_root, out);
+                }
+            } else if let Ok(meta) = std::fs::metadata(&real) {
+                if meta.is_file() && rel_path != "SKILL.md" {
+                    out.push((rel_path, meta.len()));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(skill_root, "", 0, skill_root, vault_root, &mut out);
+    out
 }
 
 pub(crate) fn load_explicit_skill(skill: &SkillEntry, vault_root: &Path) -> ToolOutput {
@@ -5661,6 +5753,120 @@ mod tests {
             },
             dir,
         }
+    }
+
+    /// change reorg-lumir-skill：回执带 base 与资源清单；内置按嵌入表读资源，越界 / 不存在的路径被拒。
+    #[test]
+    fn skill_load_builtin_lists_resources_and_reads_them_by_relative_path() {
+        let _counter_lock = skill_content_test_lock();
+        let (root, policy) = fixture_vault("skill-builtin-res");
+        let skills = super::super::context::discover_skills(&root);
+        let ctx = ctx(&root, &policy, &skills);
+        let out = skill_load(&serde_json::json!({"name": "lumir"}), &ctx);
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["base"], "builtin:lumir");
+        let listed: Vec<String> = out.value["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["path"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            listed,
+            vec![
+                "references/config.md",
+                "references/features.md",
+                "references/keys.md"
+            ]
+        );
+        for path in &listed {
+            let res = skill_load(&serde_json::json!({"name": "lumir", "file": path}), &ctx);
+            assert!(res.succeeded(), "{path}: {res:?}");
+            assert!(res.value["content"].as_str().unwrap().len() > 100);
+        }
+        for bad in [
+            "../SKILL.md",
+            "/etc/hosts",
+            "references/../SKILL.md",
+            "references/nope.md",
+            "references",
+        ] {
+            let res = skill_load(&serde_json::json!({"name": "lumir", "file": bad}), &ctx);
+            assert!(!res.succeeded(), "{bad} 必须被拒：{res:?}");
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 嵌入资源表与目录下实际文件一一对应（漏登记 / 多余文件都红；真源在 gen-lumir-skill.mjs 的生成清单）。
+    #[test]
+    fn builtin_lumir_resource_table_matches_the_skill_directory() {
+        let base =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/harness/skills/lumir");
+        let mut on_disk = Vec::new();
+        fn walk(dir: &std::path::Path, rel: &str, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                let r = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{rel}/{name}")
+                };
+                if e.path().is_dir() {
+                    walk(&e.path(), &r, out);
+                } else if r != "SKILL.md" && r != "protected.json" {
+                    out.push(r);
+                }
+            }
+        }
+        walk(&base, "", &mut on_disk);
+        on_disk.sort();
+        let mut table: Vec<String> = super::super::context::BUILTIN_LUMIR_RESOURCES
+            .iter()
+            .map(|(p, _)| p.to_string())
+            .collect();
+        table.sort();
+        assert_eq!(on_disk, table);
+    }
+
+    /// 磁盘 Skill：回执列出子目录资源（不含 SKILL.md / 隐藏文件 / 逃逸链接），按相对路径可读。
+    #[test]
+    fn skill_load_disk_skill_lists_and_reads_nested_resources() {
+        let (root, policy) = fixture_vault("skill-disk-res");
+        let skill = vault_skill(&root, "s3");
+        std::fs::create_dir_all(skill.dir.join("references")).unwrap();
+        std::fs::write(skill.dir.join("references/a.md"), "NESTED-MARKER\n").unwrap();
+        std::fs::write(skill.dir.join(".hidden"), "H\n").unwrap();
+        std::fs::write(root.join("outside.txt"), "OUTSIDE-MARKER\n").unwrap();
+        std::os::unix::fs::symlink(root.join("outside.txt"), skill.dir.join("link.txt")).unwrap();
+        let skills = vec![skill];
+        let ctx = ctx(&root, &policy, &skills);
+        let out = skill_load(&serde_json::json!({"name": "s3"}), &ctx);
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["base"], "vault:.agents/skills/s3");
+        let listed: Vec<&str> = out.value["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(listed, vec!["references/a.md"], "{out:?}");
+        let res = skill_load(
+            &serde_json::json!({"name": "s3", "file": "references/a.md"}),
+            &ctx,
+        );
+        assert!(
+            res.succeeded()
+                && res.value["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("NESTED-MARKER")
+        );
+        let esc = skill_load(
+            &serde_json::json!({"name": "s3", "file": "../s3/SKILL.md"}),
+            &ctx,
+        );
+        assert_eq!(code_of(&esc), "skill_path_escape", "{esc:?}");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// skill_load 补 canonicalize + 根内判定：技能目录内指向目录之外的符号链接 ⇒ skill_path_escape。

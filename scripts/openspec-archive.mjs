@@ -36,7 +36,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generate, SKILL_REL } from './gen-lumir-skill.mjs';
+import { generateFiles, SKILL_DIR_REL } from './gen-lumir-skill.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -228,15 +228,19 @@ function procError(proc) {
 // 重新生成内置 lumir skill 并以 `gen-lumir-skill.mjs --check` 复验。生成失败 / 复验不一致都抛错
 // （由 runArchive 捕获并转成非零退出）。无变化时不再调用生成器写盘，保住 SKILL.md 的字节与 mtime。
 export function regenerateLumirSkill(root = ROOT, log = console.log) {
-  const skillPath = path.join(root, SKILL_REL);
-  const before = fs.existsSync(skillPath) ? fs.readFileSync(skillPath, 'utf8') : null;
-  let expected;
-  try {
-    expected = generate(root);
-  } catch (err) {
-    throw new Error(`lumir skill 生成失败：${err && err.message ? err.message : err}`);
+  // 目录形态：SKILL.md + references/*，逐文件比对（见 gen-lumir-skill.mjs 的 generateFiles / write）。
+  const dirOf = (rel) => path.join(root, SKILL_DIR_REL, rel);
+  function generateSafe() {
+    try {
+      return generateFiles(root);
+    } catch (err) {
+      throw new Error(`lumir skill 生成失败：${err && err.message ? err.message : err}`);
+    }
   }
-  const changed = expected !== before;
+  const expected = generateSafe();
+  const before = new Map(Object.keys(expected).map((rel) => [rel, fs.existsSync(dirOf(rel)) ? fs.readFileSync(dirOf(rel), 'utf8') : null]));
+  const changedFiles = Object.keys(expected).filter((rel) => expected[rel] !== before.get(rel));
+  const changed = changedFiles.length > 0;
   if (changed) {
     const gen = spawnSync(process.execPath, [SKILL_GENERATOR, '--root', root], { cwd: root, encoding: 'utf8' });
     if (gen.status !== 0) {
@@ -247,13 +251,18 @@ export function regenerateLumirSkill(root = ROOT, log = console.log) {
   if (verified.status !== 0) {
     throw new Error(`lumir skill 复验不一致（gen-lumir-skill --check 退出码 ${verified.status}）：${procError(verified)}`);
   }
-  const after = fs.existsSync(skillPath) ? fs.readFileSync(skillPath, 'utf8') : null;
-  const stats = changed ? lineDiffStats(before, after) : { added: 0, removed: 0 };
+  let added = 0;
+  let removed = 0;
+  for (const rel of changedFiles) {
+    const stats = lineDiffStats(before.get(rel), expected[rel]);
+    added += stats.added;
+    removed += stats.removed;
+  }
   const line = changed
-    ? `openspec-archive: lumir skill 已重新生成（+${stats.added}/-${stats.removed} 行）`
+    ? `openspec-archive: lumir skill 已重新生成（+${added}/-${removed} 行）`
     : 'openspec-archive: lumir skill 无变化';
   log(line);
-  return { changed, added: stats.added, removed: stats.removed, line };
+  return { changed, added, removed, line, files: changedFiles };
 }
 
 // `openspec archive` + 归档后修链。exec 可注入（测试用假 archive 命令模拟「整体移进 archive/」）。

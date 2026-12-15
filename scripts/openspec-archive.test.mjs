@@ -20,7 +20,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { archiveArgs, archiveChange, linkGate, repairArchivedLinks, runArchive, scanLineLinks, maskCodeSpans } from './openspec-archive.mjs';
-import { generate, SKILL_REL } from './gen-lumir-skill.mjs';
+import { generateFiles, SKILL_REL, SKILL_DIR_REL } from './gen-lumir-skill.mjs';
+import { writeSkillSources } from './gen-lumir-skill.fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REAL_GATE = path.join(HERE, 'openspec-links.sh');
@@ -38,57 +39,20 @@ function fixture() {
   fs.copyFileSync(REAL_GATE, path.join(root, 'scripts', 'openspec-links.sh'));
   // CLI 测试要跑 fixture 里的包装器与生成器；两者都按自身位置定位仓根，不碰真实仓库。
   fs.copyFileSync(REAL_GENERATOR, path.join(root, 'scripts', 'gen-lumir-skill.mjs'));
+  fs.copyFileSync(path.join(HERE, 'lumir-sources.mjs'), path.join(root, 'scripts', 'lumir-sources.mjs'));
   fs.copyFileSync(REAL_WRAPPER, path.join(root, 'scripts', 'openspec-archive.mjs'));
   fs.mkdirSync(path.join(root, 'docs/process'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/process/openspec-workflow.md'), '# 流程\n');
   fs.mkdirSync(path.join(root, 'docs/adr'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/adr/0001-demo.md'), '# ADR 0001\n');
-  // 内置 lumir skill 生成器的最小真源（合成内容）：配置键表、living spec、受保护表、豁免表。
   const put = (rel, text) => {
     const file = path.join(root, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   };
-  put(
-    'docs/specs/config-reference.md',
-    [
-      '# 配置参考（fixture）',
-      '',
-      '## 1. 键值表',
-      '',
-      '| 键 | 类型 | 默认 | 取值范围 | 生效时机 |',
-      '|---|---|---|---|---|',
-      '| `demo.size` | number | `15` | 闭区间 [1, 9] | 启动装载读一次 |',
-      '',
-      '## 2. 解析',
-      '',
-    ].join('\n'),
-  );
-  put(
-    'openspec/specs/demo/spec.md',
-    [
-      '# demo Specification',
-      '',
-      '## Purpose',
-      '',
-      '演示 capability。',
-      '',
-      '## Requirements',
-      '',
-      '### Requirement: 既有条目',
-      '',
-      '系统 SHALL 演示。',
-      '',
-      '#### Scenario: 演示',
-      '',
-      '- **WHEN** 演示',
-      '- **THEN** 通过',
-      '',
-    ].join('\n'),
-  );
-  put('src-tauri/src/harness/skills/lumir/protected.json', '[]\n');
-  put('scripts/lumir-skill-exempt.json', '{}\n');
-  put(SKILL_REL, generate(root));
+  // 内置 lumir skill 生成器的最小真源（合成内容，见 gen-lumir-skill.fixture.mjs）。
+  writeSkillSources(root, { caps: { demo: '演示 capability。' }, exempt: {} });
+  for (const [rel, text] of Object.entries(generateFiles(root))) put(SKILL_DIR_REL + '/' + rel, text);
   return root;
 }
 
@@ -306,8 +270,9 @@ test('runArchive：归档改变 living spec 后重写 lumir SKILL.md，--check �
     'proposal.md': '# 提案\n',
     'specs/demo/spec.md': '## ADDED Requirements\n\n### Requirement: 新增条目\n\n系统 SHALL 新增。\n',
   });
-  const before = read(skillPath);
-  assert.ok(!before.includes('新增条目'), '前置：旧正文还没有新条目，否则断言没有区分度');
+  const featuresPath = path.join(root, SKILL_DIR_REL, 'references/features.md');
+  const before = read(featuresPath);
+  assert.ok(!before.includes('新增行为XYZ'), '前置：旧正文还没有新行为，否则断言没有区分度');
 
   const logs = [];
   const result = runArchive({
@@ -316,7 +281,8 @@ test('runArchive：归档改变 living spec 后重写 lumir SKILL.md，--check �
     exec: () => {
       simulateArchive(root, 'demo-change');
       // 模拟 archive 把 delta 的 ADDED requirement 并入 living spec。
-      fs.appendFileSync(path.join(root, 'openspec/specs/demo/spec.md'), '\n### Requirement: 新增条目\n');
+      const spec = path.join(root, 'openspec/specs/demo/spec.md');
+      fs.writeFileSync(spec, read(spec).replace('演示 capability。', '演示 capability。新增行为XYZ。'));
     },
     log: (line) => logs.push(line),
     print: () => {},
@@ -324,10 +290,10 @@ test('runArchive：归档改变 living spec 后重写 lumir SKILL.md，--check �
 
   assert.equal(result.code, 0);
   assert.equal(result.gate.status, 0);
-  const after = read(skillPath);
-  assert.notEqual(after, before, 'living spec 变了，SKILL.md 必须被重写');
-  assert.ok(after.includes('\n### demo\n'), 'SKILL.md 应含 demo capability 段');
-  assert.ok(after.includes('- 新增条目'), '新 requirement 标题必须出现在重新生成的 SKILL.md');
+  const after = read(featuresPath);
+  assert.notEqual(after, before, 'living spec 变了，references/features.md 必须被重写');
+  assert.ok(after.includes('\n### demo\n'), 'features.md 应含 demo capability 段');
+  assert.ok(after.includes('新增行为XYZ'), '新行为必须出现在重新生成的 features.md');
   assert.equal(result.skill.changed, true);
   assert.ok(result.skill.added > 0);
   const readout = logs.find((line) => line.includes('lumir skill'));

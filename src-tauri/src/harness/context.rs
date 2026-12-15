@@ -361,6 +361,23 @@ pub enum SkillSource {
 
 /// 内置 `lumir` Skill 的正文（生成物，`scripts/gen-lumir-skill.mjs` 产出并入库，门禁比对漂移）。
 pub const BUILTIN_LUMIR_SKILL: &str = include_str!("skills/lumir/SKILL.md");
+/// 内置 `lumir` 的资源文件（相对 Skill 目录的路径 → 嵌入正文）；`scripts/gen-lumir-skill.mjs` 与 SKILL.md 同批生成。
+/// 选「嵌入」而非随 bundle resources 发布：与 SKILL.md 同一发布单元、测试与子运行里行为一致、无安装路径依赖。
+/// 单测钉住「表 = 目录下实际文件」，漏登记 / 多余文件都会红。
+pub const BUILTIN_LUMIR_RESOURCES: &[(&str, &str)] = &[
+    (
+        "references/config.md",
+        include_str!("skills/lumir/references/config.md"),
+    ),
+    (
+        "references/features.md",
+        include_str!("skills/lumir/references/features.md"),
+    ),
+    (
+        "references/keys.md",
+        include_str!("skills/lumir/references/keys.md"),
+    ),
+];
 /// 内置 Skill 的名字。
 pub const BUILTIN_LUMIR_SKILL_NAME: &str = "lumir";
 /// 内置 Skill 没有磁盘目录；`dir` 填这个占位，`skill_load` 按 `source == Builtin` 走嵌入文本，不读它。

@@ -1,4 +1,6 @@
 // scripts/skill-eval/lib.mjs — 评测共用的真源读取与键位归一（change add-lumir-skill-eval）。
+// 题集口径冻结（change reorg-lumir-skill）：本文件的 readKeyBindings / readCommandLabels 与基线的 questions_sha 同源，
+// 改它们会改题集、使已存档基线不可比；内置 skill 生成器读 scripts/lumir-sources.mjs 的完整版（含 ⌘1–9 模板与多行 meta 条目）。
 // 只读仓内真源，不写第二份清单：键位表 = src/keys.ts 的 KEY_BINDINGS 字面量行，命令标签 = command-meta.ts 的
 // labelKey 经 copy-data.ts 取中文列，可写键 = settings_guard.rs 的 WRITABLE 表。
 
