@@ -25,4 +25,4 @@
 ## 6. 验收
 - [x] 6.1 新增 3 条真机验收场景 + COVERAGE.md
 - [x] 6.2 `scripts/gate.sh quick` 全绿，附 GATE RESULT 原文
-- [ ] 6.3 真机验收场景 PASS，证据落 `.local/acceptance/`
+- [x] 6.3 真机验收场景 PASS，证据落 `.local/acceptance/`
