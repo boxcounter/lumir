@@ -51,7 +51,8 @@ jobs:
     name: 视觉回归
     # 显式镜像标签，不用 macos-latest：后者会静默换代（2026-09 实际落到 macos-26-arm64），
     # 渲染环境随镜像漂移而无人知道本次跑在哪套系统上；perf.yml 同样钉死（macos-15）。
-    runs-on: macos-26
+    # ADR 0014：不再跑浏览器，无需 macOS 渲染环境；macOS runner 排队实测约 10 分钟、job 本身约 2.5 分钟。
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
