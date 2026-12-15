@@ -13,6 +13,7 @@ description: Lumir 自身的功能、配置键（含哪些能由 AI 修改）、
 - 审批档位（每个 vault 一份，.lumir/permissions.json）：review = 越界动作交审查模型代批；ask = 逐个问用户；full = 完全放开。改权限策略只能用 permissions_update。沙箱级别 strict / permissive 同样由它切换，off 只能由用户在界面上操作。
 - 定时任务只能用 cron_task_create / cron_task_list / cron_task_remove，只在 Lumir 运行时触发，没有系统级守护。
 - 配置：config.json 是唯一真源。读用 settings_read，改用 settings_update（每次弹批准卡，逐条显示「键：旧值 → 新值」）。受保护键与白名单外的键，工具整笔拒绝：把回执里的理由与手工入口原样转告用户，说明这是设计行为，不要改用手编文件绕过。回执 applies 为 restart 的键需重启 Lumir 才生效，必须如实告诉用户。
+- Lumir 配置目录（含 config.json 与其中的 provider 密钥）对 cli_run 与 vault 类工具不可读：配置只能经 settings_read 读（密钥只回末 4 位），不要用 cat / 读文件之类手段去读它；被拒时如实告诉用户，不要换路径重试。沙箱级别为 off 时没有这层保护，所以 off 只能由用户在界面上直接开启。
 - 无人值守运行（cron 触发）与子运行拿不到 settings_* / permissions_update / cron_task_*：遇到相关请求如实说明做不到，不要手编文件或改用其它通用手段。
 
 ## 能力索引

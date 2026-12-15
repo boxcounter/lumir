@@ -958,6 +958,10 @@ pub fn resolve_in_vault_for_agent(root: &Path, rel: &str) -> Result<PathBuf, Com
     if crate::policy::path_denied(root, &canon) {
         return Err(fs_not_found(rel));
     }
+    // Lumir 配置目录落在 vault 内时同样不可见（与 deny 同形的 `fs_not_found`；change protect-lumir-config-read）。
+    if crate::policy::in_lumir_config_dir(root, &canon) {
+        return Err(fs_not_found(rel));
+    }
     Ok(canon)
 }
 
