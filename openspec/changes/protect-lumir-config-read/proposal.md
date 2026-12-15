@@ -73,6 +73,7 @@
 
 ## Non-goals
 
+- 不覆盖 `config.json` 被原子替换（每次保存都会）之后仍指向旧 inode 的预建硬链接：它保留旧内容（可能含仍有效的旧密钥）；评审 r1-delta 实测复现，判为可达性低（cli_run 建不出硬链接）而列为 Non-goal（lead 代裁）。
 - 不覆盖 vault 内**预先存在**的、指向配置目录里 `config.json` 以外文件的硬链接（只对含密钥的 `config.json` 做 (dev, ino) 比对）；`cli_run` 在 strict / permissive 下建不出这类硬链接，只能由用户或沙箱外进程事先创建。
 - 不改 `off` 档行为；不改 `settings_read` / `settings_update` 的语义（`settings_read` 仍是读配置的唯一通道，密钥只回末 4 位）。
 - 不改 AGENTS.md，不放宽任何权限。
