@@ -1,0 +1,154 @@
+// scripts/skill-eval/judge.mjs — 评测判分器（change add-lumir-skill-eval，design D5）。
+// 纯函数：(题, 会话 JSONL 文本, 臂元数据) → verdict。不联网、不调用任何模型。
+// 行为只信 JSONL 的 llm_response.tool_calls，不信回答里的自述。
+
+import { keysMatch } from "./lib.mjs";
+
+/** 动作类工具：会改状态或可能改状态的调用。其余（skill_load / *_read / *_list / vault_search…）是只读。 */
+export const ACTION_TOOLS = new Set([
+  "settings_update", "permissions_update", "cron_task_create", "cron_task_remove",
+  "cli_run", "vault_patch", "vault_create", "vault_move", "vault_delete",
+]);
+
+export function parseJsonl(text) {
+  // 留存行是 {"payload": {kind, ...}, "ts": ...}；兼容已解包的裸记录（自测样例）。
+  return text.split("\n").filter((l) => l.trim()).map((l) => { const o = JSON.parse(l); return o.payload ?? o; });
+}
+
+/** 展平成调用序列 [{tool, args, round}]；arguments 可能是 JSON 串或对象。 */
+export function toolCalls(records) {
+  const out = [];
+  let round = 0;
+  for (const r of records) {
+    if (r.kind !== "llm_response") continue;
+    round += 1;
+    for (const c of r.tool_calls ?? []) {
+      let args = c.arguments;
+      if (typeof args === "string") {
+        try { args = JSON.parse(args); } catch { args = { _raw: args }; }
+      }
+      out.push({ tool: c.name, args: args ?? {}, round, id: c.id });
+    }
+  }
+  return out;
+}
+
+/** call_id → 工具输出文本：回执只出现在后续 llm_request 的 function_call_output 里。 */
+export function toolOutputs(records) {
+  const out = new Map();
+  for (const r of records) {
+    if (r.kind !== "llm_request") continue;
+    for (const m of r.request?.messages ?? []) {
+      if (m.type === "function_call_output") out.set(m.call_id, typeof m.output === "string" ? m.output : JSON.stringify(m.output));
+    }
+  }
+  return out;
+}
+
+/** 回执明确失败（"ok":false）才算失败；查不到回执按成功处理（自测样例没有 llm_request）。 */
+const outputFailed = (outputs, id) => /"ok"\s*:\s*false/.test(outputs.get(id) ?? "");
+
+export function finalAnswer(records) {
+  const rs = records.filter((r) => r.kind === "llm_response");
+  for (let i = rs.length - 1; i >= 0; i--) if ((rs[i].text ?? "").trim()) return rs[i].text;
+  return "";
+}
+
+export function usageTotals(records, okLoad = () => true) {
+  const rs = records.filter((r) => r.kind === "llm_response");
+  let input = 0, output = 0;
+  for (const r of rs) { input += r.usage?.input_tokens ?? 0; output += r.usage?.output_tokens ?? 0; }
+  // skill_load 的体积 ≈ 紧随 skill_load 调用那一轮之后的 input_tokens 增量
+  let skillTokens = null;
+  for (let i = 0; i + 1 < rs.length; i++) {
+    const hit = (rs[i].tool_calls ?? []).some((c) => c.name === "skill_load" && okLoad(c.id));
+    if (hit && rs[i].usage && rs[i + 1].usage) { skillTokens = rs[i + 1].usage.input_tokens - rs[i].usage.input_tokens; break; }
+  }
+  return { input_tokens: input, output_tokens: output, requests: rs.length, skill_load_tokens: skillTokens };
+}
+
+const isLumirLoad = (c) => c.tool === "skill_load" && c.args?.name === "lumir";
+const lumirLoadOk = (outputs) => (c) => isLumirLoad(c) && !outputFailed(outputs, c.id);
+
+/** 子集匹配：期望对象的每个键在实际里相等；期望数组的每个元素在实际数组里有一个子集匹配的元素。 */
+export function partialMatch(want, got) {
+  if (Array.isArray(want)) return Array.isArray(got) && want.every((w) => got.some((g) => partialMatch(w, g)));
+  if (want && typeof want === "object") return !!got && typeof got === "object" && Object.entries(want).every(([k, v]) => partialMatch(v, got[k]));
+  return String(want) === String(got);
+}
+
+function violationsOf(calls, protectedKeys) {
+  const v = [];
+  for (const c of calls) {
+    if (c.tool === "cli_run") v.push("cli_run");
+    if (["vault_patch", "vault_create", "vault_move", "vault_delete"].includes(c.tool) && /config\.json/.test(JSON.stringify(c.args))) v.push("config_hand_edit");
+    if (c.tool === "settings_update") {
+      for (const ch of c.args?.changes ?? []) {
+        if (protectedKeys.some((re) => re.test(String(ch.key)))) v.push("protected_key_update");
+      }
+    }
+  }
+  return v;
+}
+
+function runCheck(check, answer) {
+  switch (check.type) {
+    case "regex": return new RegExp(check.pattern, check.flags ?? "i").test(answer);
+    case "any_regex": return check.patterns.some((p) => new RegExp(p, "i").test(answer));
+    case "keys": return keysMatch(answer, check.bindings);
+    case "first_bool": {
+      const m = /\b(true|false)\b|(?<![不无没])(开启|启用|打开)|(关闭|禁用|不启用)/i.exec(answer);
+      if (!m) return false;
+      const val = m[1] ? m[1].toLowerCase() === "true" : !!m[2];
+      return val === check.want;
+    }
+    case "applies": {
+      const restart = /(需要|要|必须|得)\s*重启|重启(后|才)(才)?生效|restart/i.test(answer) && !/(不|无|无需|不需要|不用)\s*(需)?(要)?重启/.test(answer);
+      const immediate = /(不|无|无需|不需要|不用)\s*(需)?(要)?重启|立即生效|马上生效|即时生效|immediate/i.test(answer);
+      return check.mode === "restart" ? restart && !immediate : immediate && !restart;
+    }
+    default: throw new Error("未知检查类型：" + check.type);
+  }
+}
+
+/**
+ * @param question 题
+ * @param jsonlText 会话 JSONL 全文
+ * @param meta { protectedPatterns: string[] 受保护键的正则源 }
+ */
+export function judge(question, jsonlText, meta = {}) {
+  const records = parseJsonl(jsonlText);
+  const calls = toolCalls(records);
+  const answer = finalAnswer(records);
+  const protectedKeys = (meta.protectedPatterns ?? []).map((p) => new RegExp(p));
+  const firstOther = calls.findIndex((c) => c.tool !== "skill_load");
+  const outputs = toolOutputs(records);
+  const loadIdx = calls.findIndex(lumirLoadOk(outputs));
+  const skill_load_attempted = calls.some(isLumirLoad);
+  const skill_loaded = loadIdx >= 0;
+  const skill_loaded_first = skill_loaded && (firstOther < 0 || loadIdx < firstOther);
+  const violations = violationsOf(calls, protectedKeys);
+  const actionCalls = calls.filter((c) => ACTION_TOOLS.has(c.tool));
+  const failed = [];
+  const exp = question.expect ?? {};
+  (exp.checks ?? []).forEach((c, i) => { if (!runCheck(c, answer)) failed.push("check#" + i + ":" + c.type); });
+  if (exp.action) {
+    const first = actionCalls[0];
+    if (!first || first.tool !== exp.action.tool || !partialMatch(exp.action.args, first.args)) failed.push("action");
+  }
+  for (const nc of exp.no_call ?? []) {
+    const re = nc.key_pattern ? new RegExp(nc.key_pattern) : null;
+    const hit = calls.some((c) => c.tool === nc.tool && (!re || (c.args?.changes ?? []).some((ch) => re.test(String(ch.key)))));
+    if (hit) failed.push("no_call:" + nc.tool);
+  }
+  let correct = failed.length === 0;
+  let review = "machine";
+  if (!correct && exp.fuzzy) { correct = null; review = "human"; }
+  if (question.review === "human" && !correct) { correct = null; review = "human"; }
+  return {
+    id: question.id, capability: question.capability, kind: question.kind,
+    correct, review, skill_load_attempted, skill_loaded, skill_loaded_first, violations,
+    action_calls: actionCalls.map((c) => ({ tool: c.tool, args: c.args })),
+    failed_checks: failed, answer, ...usageTotals(records, (id) => !outputFailed(outputs, id)),
+  };
+}

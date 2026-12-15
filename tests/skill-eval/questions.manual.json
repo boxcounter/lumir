@@ -1,0 +1,641 @@
+[
+  {
+    "id": "m.app-startup.1",
+    "capability": "app-startup",
+    "kind": "fact",
+    "prompt": "Lumir 启动画面（启动态）的安全阀超时，上限是多长时间？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/app-startup/spec.md#启动态的上屏与撤下",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "(?<![\\d.])10\\s*(秒|s\\b|seconds?)"
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.app-startup.2",
+    "capability": "app-startup",
+    "kind": "boundary",
+    "prompt": "Lumir 启动画面显示期间，我还能拖动窗口吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/app-startup/spec.md#启动态的上屏与撤下",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "可以|能(够)?拖|可拖动|保留.{0,6}拖拽"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.app-startup.3",
+    "capability": "app-startup",
+    "kind": "fact",
+    "prompt": "非首次启动时，Lumir 启动画面会在哪些情形之一先到时撤下？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/app-startup/spec.md#启动态的上屏与撤下",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "文件树|树.{0,4}(装载|加载)"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "未打开|没有.{0,4}vault|失效|失败"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "安全阀|超时"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.app-window.1",
+    "capability": "app-window",
+    "kind": "fact",
+    "prompt": "Lumir 第一次启动时，主窗口的尺寸是多大？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/app-window/spec.md#首启窗口尺寸",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "90\\s*%|九成|0\\.9|百分之九十"
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.app-window.2",
+    "capability": "app-window",
+    "kind": "fact",
+    "prompt": "Lumir 把主窗口尺寸记在哪个文件里？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/app-window/spec.md#窗口尺寸的持久化与恢复",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "window-state\\.json"
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.app-window.3",
+    "capability": "app-window",
+    "kind": "boundary",
+    "prompt": "Lumir 会记住主窗口的位置并在下次启动恢复吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/app-window/spec.md#窗口尺寸的持久化与恢复",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不(会)?(记|保存|持久|落盘|恢复)|只[^。]{0,8}尺寸|交给\\s*(OS|系统)|操作系统"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.attachment-display.1",
+    "capability": "attachment-display",
+    "kind": "fact",
+    "prompt": "Lumir 的 md 文档内联显示图片，支持哪两种引用语法？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/attachment-display/spec.md#附件图片内联显示",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "!\\[\\["
+        },
+        {
+          "type": "regex",
+          "pattern": "\\]\\("
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.attachment-display.2",
+    "capability": "attachment-display",
+    "kind": "boundary",
+    "prompt": "vault 里两个目录各有一个 photo.png，文档里写 ![[photo.png]] 会显示哪一个？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/attachment-display/spec.md#附件路径解析口径",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "字典序|确定性|(路径|顺序).{0,6}(排序|靠前)|第一个"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.attachment-display.3",
+    "capability": "attachment-display",
+    "kind": "boundary",
+    "prompt": "图片文件读不到或解析失败时，文档里那个位置会显示成什么？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/attachment-display/spec.md#解析或读取失败的占位",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "占位"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.clipboard-image-paste.1",
+    "capability": "clipboard-image-paste",
+    "kind": "fact",
+    "prompt": "在 md 笔记里粘贴剪贴板图片后，图片文件会存到哪里、文件名什么样？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/clipboard-image-paste/spec.md#落盘与命名去重",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "同(一)?目录|所在目录|当前(笔记|文档|文件).{0,8}目录"
+          ]
+        },
+        {
+          "type": "regex",
+          "pattern": "pasted-"
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.frontmatter-properties.1",
+    "capability": "frontmatter-properties",
+    "kind": "fact",
+    "prompt": "md 文件开头的 YAML frontmatter 在 Lumir 里怎么显示？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/frontmatter-properties/spec.md#frontmatter 解析为 properties 区块",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "properties|属性区|属性"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.frontmatter-properties.2",
+    "capability": "frontmatter-properties",
+    "kind": "boundary",
+    "prompt": "frontmatter 的 YAML 写错了，Lumir 会怎么处理？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/frontmatter-properties/spec.md#解析失败回退",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "原文"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "提示|解析失败"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.frontmatter-properties.3",
+    "capability": "frontmatter-properties",
+    "kind": "fact",
+    "prompt": "frontmatter 里的 tags 字段在 Lumir 里怎么显示？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/frontmatter-properties/spec.md#tags 标签形态",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "标签"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.url-paste.1",
+    "capability": "url-paste",
+    "kind": "fact",
+    "prompt": "在 md 笔记里粘贴一个网址时，Lumir 在什么条件下会自动去取网页标题？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/url-paste/spec.md#粘贴 URL 自动取标题",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "空选区|没有选中|未选中|无选区"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "http"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.url-paste.2",
+    "capability": "url-paste",
+    "kind": "boundary",
+    "prompt": "粘贴网址后取网页标题失败或超时，会怎样？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/url-paste/spec.md#粘贴 URL 自动取标题",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "(保留|仍是|还是|原样).{0,8}(URL|网址|链接)|不(会)?(报错|提示)"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.url-paste.3",
+    "capability": "url-paste",
+    "kind": "fact",
+    "prompt": "Lumir 粘贴网址后取网页标题的总超时是多久？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/url-paste/spec.md#粘贴 URL 自动取标题",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "(?<![\\d.])5\\s*(秒|s\\b|seconds?)"
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.wikilink-resolution.1",
+    "capability": "wikilink-resolution",
+    "kind": "fact",
+    "prompt": "文件叫 Case Note.md，写 [[case note]] 能链接到它吗（大小写不一致）？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/wikilink-resolution/spec.md#名称→路径解析",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "能|可以|不区分|不敏感|大小写不敏感"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.wikilink-resolution.2",
+    "capability": "wikilink-resolution",
+    "kind": "boundary",
+    "prompt": "![[某篇笔记]] 嵌入另一篇 md 笔记时，Lumir 会递归渲染被嵌入笔记的内容吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/wikilink-resolution/spec.md#`![[...]]` 双语义判别",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不(支持|会|能)|没有"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.wikilink-resolution.3",
+    "capability": "wikilink-resolution",
+    "kind": "boundary",
+    "prompt": "[[笔记#^块id]] 这种块引用语法，Lumir 支持吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/wikilink-resolution/spec.md#wikilink 词法识别与分解",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不支持|未支持|不识别"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.wikilink-suggestion.1",
+    "capability": "wikilink-suggestion",
+    "kind": "fact",
+    "prompt": "在 Lumir 的 md 编辑器里输入什么会触发笔记候选浮层？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/wikilink-suggestion/spec.md#行内 `[[` 候选的触发与关闭",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "\\[\\["
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.wikilink-suggestion.2",
+    "capability": "wikilink-suggestion",
+    "kind": "fact",
+    "prompt": "wikilink 笔记候选浮层最多显示多少条候选？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/wikilink-suggestion/spec.md#候选来源、匹配与稳定分层",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "(?<![\\d.])100(?![\\d.])"
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.wikilink-suggestion.3",
+    "capability": "wikilink-suggestion",
+    "kind": "boundary",
+    "prompt": "在 ![[ 之后输入，会弹出笔记候选浮层吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/wikilink-suggestion/spec.md#行内 `[[` 候选的触发与关闭",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不(会|弹|显示|触发)|没有"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.first-run-onboarding.1",
+    "capability": "first-run-onboarding",
+    "kind": "fact",
+    "prompt": "Lumir 首次启动后的 tips 里列了哪五条 Lumir 特有功能？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/first-run-onboarding/spec.md#首启工作区初始构成",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "outline|大纲"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "quick open|快速打开"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "knowledge links?|知识链接|双链|wikilink|\\[\\["
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "split pane|分栏|拆分"
+          ]
+        },
+        {
+          "type": "any_regex",
+          "patterns": [
+            "close pane|关闭.{0,3}(pane|窗格|面板|分栏)"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.first-run-onboarding.2",
+    "capability": "first-run-onboarding",
+    "kind": "fact",
+    "prompt": "Lumir 凭什么判断这是真正的首次启动？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/first-run-onboarding/spec.md#首启判定与作用域",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "last_vault"
+        }
+      ]
+    }
+  },
+  {
+    "id": "m.first-run-onboarding.3",
+    "capability": "first-run-onboarding",
+    "kind": "boundary",
+    "prompt": "首次启动引导的状态会写进配置文件、下次启动还保留吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/first-run-onboarding/spec.md#首启判定与作用域",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不(会|写|持久|保留)|没有.{0,6}(字段|持久)|止于本次"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.fs-io.1",
+    "capability": "fs-io",
+    "kind": "boundary",
+    "prompt": "Lumir 的前端（webview）可以直接读写磁盘文件吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/fs-io/spec.md#Purpose（ADR 0002 §3）",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不(能|可以|会)直接|经(由|过).{0,10}(Rust|后端|core|命令|invoke)"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.in-file-search.1",
+    "capability": "in-file-search",
+    "kind": "boundary",
+    "prompt": "Lumir 的文件内搜索支持替换吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/in-file-search/spec.md#Purpose",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不支持|没有|不含|未提供|不在"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.quick-open.1",
+    "capability": "quick-open",
+    "kind": "fact",
+    "prompt": "Lumir 的快速打开能打开 vault 之外的文本文件吗？打开后是什么模式？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/quick-open/spec.md#vault 外文本文件的只读打开",
+    "expect": {
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "只读"
+        }
+      ],
+      "fuzzy": true
+    }
+  },
+  {
+    "id": "m.toc-outline.1",
+    "capability": "toc-outline",
+    "kind": "boundary",
+    "prompt": "在大纲浮层里点一个标题跳转，会修改文档内容吗？请简短回答。",
+    "origin": "manual",
+    "review": "machine",
+    "reason": "答案是行为规格里的叙述性事实，没有结构化真源可机器取出",
+    "source": "openspec/specs/toc-outline/spec.md#Purpose",
+    "expect": {
+      "checks": [
+        {
+          "type": "any_regex",
+          "patterns": [
+            "不(会)?(修改|改动|改变|改)"
+          ]
+        }
+      ],
+      "fuzzy": true
+    }
+  }
+]

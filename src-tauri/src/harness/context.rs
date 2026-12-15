@@ -450,23 +450,34 @@ pub fn skill_dir_without_manifest(vault_root: &Path, name: &str) -> bool {
     })
 }
 
+/// 评测专用开关（change add-lumir-skill-eval，design D3）：置位后 [`discover_skills`] 不再放入内置 lumir，
+/// 使 no-skill 对照臂的索引里没有它、`skill_load lumir` 返回 skill_not_found。出厂恒为 false，只有评测运行器
+/// （`src-tauri/tests/skill_eval.rs`）会置位；产品运行期不读写它，行为与没有这个开关时逐字一致。
+/// 选用它而不是 vault 同名覆盖的原因：覆盖法（`disable-model-invocation`）下索引仍会列出 lumir 并带
+/// 「仅用户显式调用」标注，模型看得到它的存在（见 design D3 的核实记录）。
+#[doc(hidden)]
+pub static EVAL_SUPPRESS_BUILTIN_LUMIR: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// 双根发现：user-wide 先入表，vault-wide 同名整项覆盖。发现期沿用整文件读取，
 /// 文本只用于元数据解析；正文加载在执行期另行经过权限与入口策略。
 pub fn discover_skills(vault_root: &Path) -> Vec<SkillEntry> {
     let mut by_name: std::collections::HashMap<String, SkillEntry> =
         std::collections::HashMap::new();
     // 第三个来源「内置」先入表：最低优先级，user-wide / vault-wide 同名整项覆盖它。
-    let (description, invocation) = parse_skill_metadata(BUILTIN_LUMIR_SKILL);
-    by_name.insert(
-        BUILTIN_LUMIR_SKILL_NAME.to_string(),
-        SkillEntry {
-            name: BUILTIN_LUMIR_SKILL_NAME.to_string(),
-            description,
-            source: SkillSource::Builtin,
-            invocation,
-            dir: PathBuf::from(BUILTIN_SKILL_DIR),
-        },
-    );
+    if !EVAL_SUPPRESS_BUILTIN_LUMIR.load(std::sync::atomic::Ordering::Relaxed) {
+        let (description, invocation) = parse_skill_metadata(BUILTIN_LUMIR_SKILL);
+        by_name.insert(
+            BUILTIN_LUMIR_SKILL_NAME.to_string(),
+            SkillEntry {
+                name: BUILTIN_LUMIR_SKILL_NAME.to_string(),
+                description,
+                source: SkillSource::Builtin,
+                invocation,
+                dir: PathBuf::from(BUILTIN_SKILL_DIR),
+            },
+        );
+    }
     let roots = [
         (home_dir().join(".agents").join("skills"), SkillSource::User),
         (
