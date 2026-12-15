@@ -370,6 +370,7 @@ description: Lumir 自身的功能清单、配置键表（含哪些配置能改�
 - 审查模型
 - 批准闸呈现与决策后收敛（审批档位口径）
 - harness 面板里裸 URL 的文本边界
+- 会话浮层的键盘入口
 
 ### harness-subagents
 

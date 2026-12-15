@@ -3363,21 +3363,30 @@ const COPY_TABLE = {
     zh: "网页访问的 origin 例外清单（origin_deny）里有无法识别的项，已忽略；文件里的原文保持不动。",
     en: "The web-access origin exception list (origin_deny) has entries that could not be read; they were ignored and the file is unchanged.",
   },
-  // 配置修改批准卡（change add-harness-self-knowledge，settings_update）：判定依据 + 逐条「键：旧值 → 新值」。
+  // change add-harness-session-picker-key-dec15（D1306–D1309）：⌘⇧H 会话浮层的绑定来由、命令标签、
+  // 空态 tips 第三条的标签与说明。
   D1306: {
+    zh: "展开 / 收起 harness 会话浮层（change add-harness-session-picker-key-dec15）：harness pane 未打开时先打开，展开后焦点进当前会话项（无当前项取第一项），之后沿用浮层的 ↑↓ / Enter / Esc；再按收起、焦点回会话段。语义取「H = History」，与 ⌘⇧A 同族。取 global——composer 持焦时同样要能按。冲突已核（零冲突，三条独立来源）：① 表内——keys.ts 即真源，⌘⇧H 未被占用；② 原生菜单 accelerator 集合含 Hide ⌘H 与 HideOthers ⌥⌘H，不含 ⇧⌘H；③ macOS 系统级不预置 ⌘⇧H（Finder 的「个人」文件夹快捷键只在 Finder 窗口作用域）。可经 [keys] 重绑 / 解绑",
+    en: "Open / collapse the Harness session popover (change add-harness-session-picker-key-dec15): opens the Harness pane first if needed; on open focus goes to the current session item (or the first item), then the popover's ↑↓ / Enter / Esc apply; pressing again collapses it and returns focus to the session segment. The letter means H = History, same family as ⌘⇧A. Scope is global — it must also work while the composer has focus. Conflicts checked (none, three independent sources): (1) ⇧⌘H is unused in the table (keys.ts is the source of truth); (2) the native menu accelerator set has Hide ⌘H and HideOthers ⌥⌘H but not ⇧⌘H; (3) macOS presets no ⇧⌘H (Finder's Home-folder shortcut is scoped to Finder windows). Can be rebound / unbound via [keys]",
+  },
+  D1307: { zh: "展开或收起 Harness 会话列表", en: "Toggle the Harness session list" },
+  D1308: { zh: "Harness 会话", en: "Harness sessions" },
+  D1309: { zh: "选择并切换。", en: "Pick and switch." },
+  // 配置修改批准卡（change add-harness-self-knowledge，settings_update）：判定依据 + 逐条「键：旧值 → 新值」。
+  D1310: {
     zh: "修改 Lumir 配置在任何审批档位下都需要你确认",
     en: "Changing the Lumir configuration needs your confirmation in every approval tier",
   },
-  D1307: { zh: "{key}：{from} → {to}", en: "{key}: {from} → {to}" },
-  D1308: { zh: "{key}：恢复默认（原为 {from}）", en: "{key}: reset to default (was {from})" },
-  D1309: { zh: "未设置", en: "unset" },
-  D1310: { zh: "需重启 Lumir 后生效", en: "Takes effect after restarting Lumir" },
-  D1311: { zh: "修改 Lumir 配置", en: "Change the Lumir configuration" },
+  D1311: { zh: "{key}：{from} → {to}", en: "{key}: {from} → {to}" },
+  D1312: { zh: "{key}：恢复默认（原为 {from}）", en: "{key}: reset to default (was {from})" },
+  D1313: { zh: "未设置", en: "unset" },
+  D1314: { zh: "需重启 Lumir 后生效", en: "Takes effect after restarting Lumir" },
+  D1315: { zh: "修改 Lumir 配置", en: "Change the Lumir configuration" },
   // 设置通道对通用键编辑的两个拒绝码（`settings.rs` 的 field_error；日常经模型工具回执，面板不会触发，登记为完整性门禁所需）。
-  D1312: { zh: "这个键是受保护配置，只能由你手工修改", en: "This key is protected configuration and can only be changed by you by hand" },
-  D1313: { zh: "这个键不在设置通道开放的范围内", en: "This key is not open to the settings channel" },
+  D1316: { zh: "这个键是受保护配置，只能由你手工修改", en: "This key is protected configuration and can only be changed by you by hand" },
+  D1317: { zh: "这个键不在设置通道开放的范围内", en: "This key is not open to the settings channel" },
   // 旧值缺席时显示生效默认值，并标注它是默认（不是文件里写的）。
-  D1314: { zh: "{value}（默认）", en: "{value} (default)" },
+  D1318: { zh: "{value}（默认）", en: "{value} (default)" },
   // -------------------------------------------------------------------------
   // 审批档位与沙箱级别控件、批准卡新判定依据、工具卡审查结论行
   // （change replace-permission-modes-with-review-tiers-dec12，D1255–D1300；D1250–D1254 是后端 worker 的号段）
@@ -3634,8 +3643,8 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   harness_tier_invalid: "D1303",
   harness_sandbox_invalid: "D1304",
   harness_origin_deny_invalid: "D1305",
-  settings_key_protected: "D1312",
-  settings_key_not_writable: "D1313",
+  settings_key_protected: "D1316",
+  settings_key_not_writable: "D1317",
   harness_no_session: "D362",
   harness_thread_failed: "D363",
   harness_state_failed: "D364",

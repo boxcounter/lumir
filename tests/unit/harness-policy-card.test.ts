@@ -327,15 +327,15 @@ test("parsePolicyChangePreview：set_setting 条目逐条解析，缺键 / 空�
 test("配置修改卡：旧值 → 新值文案与行上摘要", () => {
   inLanguage("zh", () => {
     assert.equal(
-      t("D1307", { key: "editor.font_size", from: settingValueText(15), to: settingValueText(18) }),
+      t("D1311", { key: "editor.font_size", from: settingValueText(15), to: settingValueText(18) }),
       "editor.font_size：15 → 18",
     );
     assert.equal(settingValueText(null), "未设置");
     assert.equal(settingValueText("dark"), '"dark"');
-    assert.equal(t("D1310"), "需重启 Lumir 后生效");
+    assert.equal(t("D1314"), "需重启 Lumir 后生效");
   });
   inLanguage("en", () => {
-    assert.equal(t("D1308", { key: "ui.theme", from: '"dark"' }), 'ui.theme: reset to default (was "dark")');
+    assert.equal(t("D1312", { key: "ui.theme", from: '"dark"' }), 'ui.theme: reset to default (was "dark")');
   });
   const preview = parsePolicyChangePreview({
     changes: [{ op: "set_setting", key: "editor.font_size", from: 15, to: 18, reset: false, applies: "restart" }],

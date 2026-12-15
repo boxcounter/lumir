@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：388
-- 验收项（不同 item 编号）：322
-- 分档：core 39 / full 332 / bundle 5 / evidence 12（full 批 = 全部 388 个，含其余各档）
+- 场景：389
+- 验收项（不同 item 编号）：323
+- 分档：core 39 / full 333 / bundle 5 / evidence 12（full 批 = 全部 389 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -340,3 +340,4 @@
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
 | 1301 | `13b-toc-ctrl-g-dec11` | 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G） | full |
+| 1302 | `1302-harness-session-picker-key` | ⌘⇧H 会话浮层：pane 未开先开 → 浮层列出历史会话 → 键盘 Enter 恢复；再按收起 | full |

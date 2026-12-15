@@ -47,13 +47,13 @@ steps:
     waitFor:
       has: ["修改 Lumir 配置"]
     expect:
-      - label: 卡问句（D1311）
+      - label: 卡问句（D1315）
         ax: { has: "修改 Lumir 配置" }
-      - label: 逐条「键：旧值 → 新值」（D1307 + D1314）：editor.font_size：15（默认） → 18
+      - label: 逐条「键：旧值 → 新值」（D1311 + D1318）：editor.font_size：15（默认） → 18
         ax: { has: "editor.font_size：15（默认） → 18" }
-      - label: 需重启提示（D1310）
+      - label: 需重启提示（D1314）
         ax: { has: "需重启 Lumir 后生效" }
-      - label: 判定依据：任何审批档位都需确认（D1306）
+      - label: 判定依据：任何审批档位都需确认（D1310）
         ax: { has: "修改 Lumir 配置在任何审批档位下都需要你确认" }
       - label: 模型自述的理由在卡上
         ax: { has: "SKREASON 用户要求把字号调到 18" }

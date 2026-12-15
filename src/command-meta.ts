@@ -119,6 +119,7 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
   },
   "view.toggle-sidebar": { labelKey: "D647", aliases: ["sidebar", "file tree", "hide sidebar"] },
   "harness.toggle": { labelKey: "D648", aliases: ["chat", "agent", "harness"] },
+  "harness.sessions": { labelKey: "D1307", aliases: ["session", "sessions", "history", "resume"] },
   "pane.split": { labelKey: "D649", aliases: ["split"] },
   "pane.other": { labelKey: "D650", aliases: ["other pane", "switch pane"] },
   "pane.close": { labelKey: "D651", aliases: ["close pane"] },
