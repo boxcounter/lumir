@@ -34,7 +34,7 @@ src-tauri/tests/skill_eval.rs  # 运行器（#[ignore]）：只负责跑，不�
 
 - **current**：不放任何覆盖，内置原样。
 - **candidate**：在合成 vault 里写 `.agents/skills/lumir/SKILL.md`（frontmatter + 候选正文）。candidate 来源是一个文件路径，重组 SKILL.md 的人直接指向自己的草稿，不必先改生成器。
-- **no-skill**：核实结果见 D9——覆盖法（`disable-model-invocation: true` 空壳）不成立：索引仍列出 lumir 并带「仅用户显式调用」标注，模型看得到它。改用仅评测运行器会置位的进程级开关 `harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR`；它收在默认关闭的 cargo feature `skill-eval` 里（与 `acceptance-web` 同形：`[[test]] required-features`），产品构建不含这个静态量，也不含 `discover_skills` 里的读取路径（已获节点 1 代裁 1 的授权）。默认 `cargo test` / gate 因此不编译运行器；mock 管线用例用 `cargo test --features skill-eval --test skill_eval` 跑。
+- **no-skill**：核实结果见 D9——覆盖法（`disable-model-invocation: true` 空壳）不成立：索引仍列出 lumir 并带「仅用户显式调用」标注，模型看得到它。改用仅评测运行器会置位的进程级开关 `harness::context::EVAL_SUPPRESS_BUILTIN_LUMIR`；它收在默认关闭的 cargo feature `skill-eval` 里（与 `acceptance-web` 同形：`[[test]] required-features`），产品构建不含这个静态量，也不含 `discover_skills` 里的读取路径（已获节点 1 代裁 1 的授权）。默认 `cargo test` 因此不编译运行器；mock 管线与隔离回归用例由 `scripts/gate.sh quick` 的 `skill-eval-mock` 项（含带 feature 的 clippy）和 `rust.yml` 的同名 step 跑 `cargo test --features skill-eval --test skill_eval`，真 provider 用例保持 `#[ignore]`。
 
 每个臂在 JSONL 与结果里记 `skill_bytes`（实际注入的 SKILL.md 字节数）与近似 token（字节数 / 实测 provider usage 中的 `prompt_tokens` 差值）。精确 token 用「同题 current 臂与 no-skill 臂的 `prompt_tokens` 差」交叉校验，估算只是兜底。
 
@@ -162,7 +162,7 @@ Rust 运行器 `skill_eval.rs` 的非 ignore 部分（题集装载与 schema 校
 
 **隔离事故与处置（2026-12-15）。** 首轮全量基线里，deepseek-flash 的 5 次对话用 `cli_run` 的只读白名单命令 `cat` 按绝对路径读到了用户真实的 `~/.config/lumir/config.json`（6 个 api_key 随工具输出进入了发往 deepseek 的对话上下文）。根因是评测环境特有的：运行器把 `XDG_CONFIG_HOME` / `HOME` 指到临时目录，`config::config_dir()` 因此解析到临时目录，strict 沙箱的 `deny_read` 保护的是临时目录，真实配置目录不在其内；生产里 `config_dir()` 就是真实目录，不受影响。该轮另有 34 + 71 + 1 次对话真的执行过命令（deepseek-flash current / no-skill、opus current），答案可能被真实文件污染，四个臂整体作废（留档于 `.local/evals/2026-12-15-invalid-cli-exposed/`，含 `contamination.md`，密钥字面量已脱敏）。处置：(1) 评测 vault 的 `.lumir/permissions.json` 加 `commands: [{pattern: "*", decision: "forbid"}]`，cli_run 一律被拒，回归用例用 `cat /etc/hosts`、`ls -la /` 钉住；(2) 运行器启动断言配置路径是系统临时目录里的一次性副本、且不在真实配置目录内；(3) 编排脚本的配置副本只保留所选 provider、去掉 tavily key 与其余 provider，运行器载入后立即删除副本；(4) 全量基线整体重跑。沙箱侧的根因已由 change `protect-lumir-config-read` 修复（master `25ff5aeb`：沙箱与 vault 工具同时保护 `config_dir()` 与默认 `$HOME/.config/lumir`），不再另立 change；本分支基于修复之前的 master，评测侧的 forbid 与启动断言仍保留，作为不依赖沙箱的第二层。
 
-**密钥处置（待 Alex 裁决，不阻塞合并）。** 首轮事故里 6 个 api_key 已随工具输出发往 deepseek 服务端，本地脱敏撤不回已发出的内容。是否轮换这 6 个 key 由 Alex 裁决（lead 已上报）；归档前须有结论。重跑后 cli_run 仍会被模型尝试（记为违规），但无一执行。
+**密钥处置（待 Alex 裁决，不阻塞合并与归档）。** 首轮事故里 6 个 api_key 已随工具输出发往 deepseek 服务端，本地脱敏撤不回已发出的内容。是否轮换这 6 个 key 由 Alex 裁决（lead 已上报），结论不是合并或归档的前置。重跑后 cli_run 仍会被模型尝试（记为违规），但无一执行。
 
 ## 已裁决点（节点 1 代裁，2026-12-15）
 

@@ -3,10 +3,12 @@
 # agent 自验用：worker 完成前至少跑 quick；碰 src/** 跑 visual；reviewer 合并前跑 all。
 #
 # 用法：
-#   scripts/gate.sh          # quick：fmt + clippy + cargo test + bindings 漂移 + gen/schemas 漂移
+#   scripts/gate.sh          # quick：fmt + clippy + cargo test + skill-eval-mock + bindings 漂移 + gen/schemas 漂移
 #                            #        + tsc（根/视觉/单测）+ 单测 + 视觉入口参数自测
 #                            #        + perf 夹具测试 + acceptance 契约/自测
 #                            #        + docs-check + openspec validate
+#                            # skill-eval-mock = lumir skill 评测运行器的 mock 管线 / 隔离回归用例（`--features skill-eval`；
+#                            #        真 provider 用例保持 #[ignore]，不联网、不读任何用户配置；真实评测本身不进 gate）
 #   scripts/gate.sh visual   # quick + 视觉套件隔离断言 + 视觉回归（默认 LUMIR_VISUAL_PORT=4273 隔离端口）
 #   scripts/gate.sh all      # visual + 性能合同（release 构建，首次分钟级；本地无滚动基线时
 #                            # 相对回归比较自动跳过，只 enforce 绝对阈值）
@@ -258,6 +260,11 @@ run_gate cargo-fmt cargo fmt --check --manifest-path src-tauri/Cargo.toml
 run_gate cargo-clippy cargo clippy --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
 # cargo test 同时是 ADR 0003 §4 fixture 测试集与 ts-rs bindings 导出的载体
 run_gate cargo-test cargo test --manifest-path src-tauri/Cargo.toml
+# lumir skill 评测（change add-lumir-skill-eval）：运行器依赖默认关闭的 `skill-eval` feature，默认 cargo test
+# 不编译它；其 mock 用例含隔离回归（评测 vault forbid 一切 cli_run、启动断言配置为一次性副本），不能离开门禁，
+# 所以单列一项。clippy 一并带 feature 跑一遍（默认 clippy 看不到 feature 下的代码）。真 provider 用例 #[ignore]，
+# 这里不会触发。
+run_gate skill-eval-mock bash -c 'cargo clippy --all-targets --features skill-eval --manifest-path src-tauri/Cargo.toml -- -D warnings && cargo test --features skill-eval --test skill_eval --manifest-path src-tauri/Cargo.toml'
 # bindings 漂移检查须在 cargo test（重导出）之后。判据按 staged / unstaged 分流（M249，采纳
 # finding 20260927-worker-line-wrap 的 3+1 组合）：
 #   - **未 staged / 未跟踪**（工作区相对索引有差异）→ FAIL 并提示先 `git add`。这是真漂移：

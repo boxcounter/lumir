@@ -44,6 +44,11 @@ jobs:
       - name: cargo test
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      # lumir skill 评测的 mock 管线 / 隔离回归（change add-lumir-skill-eval）：feature 默认关，单独跑一遍；
+      # 真 provider 用例保持 #[ignore]，CI 不联网、不读任何配置。
+      - name: skill-eval mock（--features skill-eval）
+        run: cargo test --features skill-eval --test skill_eval --manifest-path src-tauri/Cargo.toml
+
       - name: ts-rs bindings 无漂移（cargo test 重导出后须与仓内一致，含未跟踪的新文件）
         run: |
           set -euo pipefail
