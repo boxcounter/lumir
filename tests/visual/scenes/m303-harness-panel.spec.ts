@@ -142,7 +142,8 @@ test("Harness 面板：pane 口径展开态结构 + 标题栏元素级基线", a
   const empty = page.locator(".lumir-hp-empty");
   await expect(empty).toContainText("Harness 面板");
   await expect(empty).toContainText("摘录到对话");
-  await expect(empty.locator(".lumir-hp-empty-key")).toHaveText("⇧ ⌘ A");
+  // change add-harness-session-picker-key-dec15：三条 tips，键位字形各自从绑定表派生。
+  await expect(empty.locator(".lumir-hp-empty-key")).toHaveText(["⇧ ⌘ A", "⇧ ⌘ H"]);
   await expect(empty.locator(".lumir-hp-empty-tip-desc").first()).toHaveText("展开或收起。");
   await expect(empty.locator(".lumir-hp-empty-gesture")).toHaveText("选中文本 →");
   await expect(empty).not.toContainText("与当前文档对话");

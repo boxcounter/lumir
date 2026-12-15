@@ -2,12 +2,12 @@
 
 ### Requirement: 会话浮层的键盘入口
 
-系统 SHALL 提供全局命令 `harness.sessions`，默认绑定 ⌘⇧H，作用域 global。触发时：harness pane 未打开 SHALL 先打开 pane；会话浮层未展开 SHALL 展开并把焦点交给浮层第一项；会话浮层已展开 SHALL 收起，焦点回到会话段（与点击会话段同一条 toggle 路径）。展开后的导航、恢复与关闭 SHALL 沿用会话浮层既有的键盘合同，MUST NOT 另写一套。键位字形 SHALL 从默认绑定表派生。
+系统 SHALL 提供全局命令 `harness.sessions`，默认绑定 ⌘⇧H，作用域 global。触发时：harness pane 未打开 SHALL 先打开 pane；会话浮层未展开 SHALL 展开并把焦点交给浮层的当前会话项（无当前项时取第一项，即浮层既有的打开即持焦合同）；会话浮层已展开 SHALL 收起，焦点回到会话段（与点击会话段同一条 toggle 路径）。展开后的导航、恢复与关闭 SHALL 沿用会话浮层既有的键盘合同，MUST NOT 另写一套。键位字形 SHALL 从默认绑定表派生。
 
 #### Scenario: pane 未打开时按 ⌘⇧H
 
 - **WHEN** harness pane 未打开，焦点在编辑器，用户按 ⌘⇧H
-- **THEN** pane 打开，会话浮层展开，焦点在浮层第一项；按 ↓ / Enter 可选中并恢复历史会话
+- **THEN** pane 打开，会话浮层展开，焦点在当前会话项（无当前项时为第一项）；按 ↓ / Enter 可选中并恢复历史会话
 
 #### Scenario: 浮层已展开时再按
 

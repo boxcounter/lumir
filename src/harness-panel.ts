@@ -373,6 +373,10 @@ export interface HarnessPanelHandle {
   /** 唤起 / 收起（harness.toggle 命令、标题栏 toggle 钮、面板内 Escape 共用这一条路径——
    *  实际开合经 `deps.togglePane` 交装配层执行）。 */
   toggle(): void;
+  /** 展开 / 收起会话浮层（harness.sessions 命令，change add-harness-session-picker-key-dec15）：
+   *  与点击会话段同一条 toggle 路径；展开后焦点进当前项（浮层既有的打开即持焦合同）。
+   *  pane 未打开时由装配层先打开再调用。 */
+  toggleSessions(): void;
   /** 面板是否已挂进 harness pane（= pane 在场）。 */
   isOpen(): boolean;
   /** 重新读一次 `config_get` 里的 provider / configured 读数（设置面板关闭后由装配层调用，
@@ -4623,7 +4627,17 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const emptyQuoteLabel = document.createElement("span");
   emptyQuoteLabel.className = "lumir-hp-empty-tip-label";
   emptyQuoteTip.append(emptyQuoteGesture, emptyQuoteLabel);
-  emptyTips.append(emptyHarnessTip, emptyQuoteTip);
+  // 第三条（change add-harness-session-picker-key-dec15）：⌘⇧H 会话浮层，结构同 harness 那条。
+  const emptySessionTip = document.createElement("li");
+  emptySessionTip.className = "lumir-hp-empty-tip";
+  const emptySessionKey = document.createElement("kbd");
+  emptySessionKey.className = "lumir-hp-empty-key";
+  const emptySessionLabel = document.createElement("span");
+  emptySessionLabel.className = "lumir-hp-empty-tip-label";
+  const emptySessionDesc = document.createElement("span");
+  emptySessionDesc.className = "lumir-hp-empty-tip-desc";
+  emptySessionTip.append(emptySessionKey, emptySessionLabel, emptySessionDesc);
+  emptyTips.append(emptyHarnessTip, emptySessionTip, emptyQuoteTip);
   emptyHint.append(emptyTips);
 
   // 上下文 chip（M370 移位：横线之下、composer 之上——进 composerArea 内、composerBox
@@ -6644,6 +6658,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     emptyHarnessKey.textContent = glyphForCommand("harness.toggle", true);
     emptyHarnessLabel.textContent = t("D1040");
     emptyHarnessDesc.textContent = t("D1114");
+    emptySessionKey.textContent = glyphForCommand("harness.sessions", true);
+    emptySessionLabel.textContent = t("D1308");
+    emptySessionDesc.textContent = t("D1309");
     emptyQuoteGesture.textContent = `${t("D1046")} →`;
     emptyQuoteLabel.textContent = t("D1043");
   }
@@ -13477,6 +13494,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
 
   return {
     toggle: () => deps.togglePane(),
+    toggleSessions: () => {
+      if (mountEl === null) return; // 未挂载：会话段不在 DOM 里，装配层负责先打开 pane
+      if (sessPop.hidden) setSessPop(true);
+      else closeSessPop();
+    },
     isOpen: () => mountEl !== null,
     attachTo,
     focusComposer() {
