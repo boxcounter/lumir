@@ -582,6 +582,7 @@ impl RunContext for SessionContext<'_> {
         if self.is_interactive() {
             definitions.extend(tools::cron_definitions());
             definitions.extend(tools::policy_definitions());
+            definitions.extend(tools::settings_definitions());
             if self.config.web_access.is_valid_and_enabled() {
                 definitions.extend(super::web::definitions());
             }
@@ -1096,6 +1097,7 @@ mod tests {
             tools::TOOL_NAMES.len()
                 + tools::CRON_TOOL_NAMES.len()
                 + tools::policy_definitions().len()
+                + tools::settings_definitions().len()
                 + crate::harness::web::WEB_TOOL_NAMES.len()
         );
         let names: Vec<&str> = definitions
@@ -1160,6 +1162,7 @@ mod tests {
                 + 1
                 + tools::CRON_TOOL_NAMES.len()
                 + tools::policy_definitions().len()
+                + tools::settings_definitions().len()
                 + crate::harness::web::WEB_TOOL_NAMES.len()
         );
         let task = definitions
@@ -1260,6 +1263,7 @@ mod tests {
                 + 1
                 + tools::CRON_TOOL_NAMES.len()
                 + tools::policy_definitions().len()
+                + tools::settings_definitions().len()
                 + crate::harness::web::WEB_TOOL_NAMES.len()
         );
         let _ = std::fs::remove_dir_all(&root);

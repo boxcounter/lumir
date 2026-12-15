@@ -166,6 +166,54 @@ pub const CRON_TOOL_NAMES: [&str; 3] = ["cron_task_create", "cron_task_list", "c
 /// 交接与子运行白名单的界，它因此天然拿不到本工具。
 pub const POLICY_TOOL_NAME: &str = "permissions_update";
 
+/// 设置工具的名字（change add-harness-self-knowledge design §2）：与 [`POLICY_TOOL_NAME`] 同一类——
+/// **只在交互发送路径注册**（[`settings_definitions`]、[`ToolContext::policy_tool`] 同一个判据），
+/// 不在 [`TOOL_NAMES`]，cron 交接与子运行因此天然拿不到。
+pub const SETTINGS_READ_TOOL_NAME: &str = "settings_read";
+pub const SETTINGS_UPDATE_TOOL_NAME: &str = "settings_update";
+pub const SETTINGS_TOOL_NAMES: [&str; 2] = [SETTINGS_READ_TOOL_NAME, SETTINGS_UPDATE_TOOL_NAME];
+
+/// 设置工具的定义。
+pub fn settings_definitions() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "name": SETTINGS_READ_TOOL_NAME,
+            "description": "读取 Lumir 的用户配置（config.json）：每个键返回 effective（实际生效值）、file（文件里写的值，缺席为 null）、applies（immediate 立即生效 / restart 需重启）。不传 keys 列出全部可读键。密钥只回末 4 位。键的含义与取值范围先 skill_load lumir 查「配置键表」。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "keys": {"type": "array", "items": {"type": "string"}, "description": "点分键，例如 editor.font_size；缺省 = 全部可读键"}
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "name": SETTINGS_UPDATE_TOOL_NAME,
+            "description": "修改 Lumir 的用户配置（config.json）：这是你改配置的唯一途径，不要手改配置文件。changes 里每项 {key, value}（value 为 JSON 值；reset: true 表示删键恢复默认）。只开放白名单内的键（editor.* / ui.* / vault.ignore / vault.rule_files / keys / log.level / 命名与子代理预算 / 网页访问开关与后端 / provider 的生效模型），其余键与受保护键整笔拒绝。命中 settings_key_protected 时，回执里的 reason 与 manual_entry 必须原样转达给用户，不得改用手编文件绕过。每次调用都会弹批准卡逐条展示「键：旧值 → 新值」，用户可拒绝；回执写明各键生效时机（restart = 需重启）。只在用户明确要求改配置时调用，并在 reason 里说明理由。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "changes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "key": {"type": "string", "description": "点分键，例如 editor.font_size、keys.Cmd-s、harness.providers.kimi.model"},
+                                "value": {"description": "新值（JSON 类型须符合该键的取值范围）"},
+                                "reset": {"type": "boolean", "description": "true = 删除该键、恢复默认（与 value 二选一）"}
+                            },
+                            "required": ["key"]
+                        }
+                    },
+                    "reason": {"type": "string", "description": "用一句话说明为什么要改（用户在批准卡上会看到）"}
+                },
+                "required": ["changes", "reason"]
+            }
+        }),
+    ]
+}
+
 /// 策略工具的定义（change add-vault-permission-policy-dec12 design §5.1）。
 pub fn policy_definitions() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
@@ -655,6 +703,8 @@ pub fn execute_with_revision(
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
         "permissions_update" if ctx.policy_tool => permissions_update(args, ctx, revision),
+        SETTINGS_READ_TOOL_NAME if ctx.policy_tool => settings_read(args),
+        SETTINGS_UPDATE_TOOL_NAME if ctx.policy_tool => settings_update(args, revision),
         "web_search" | "web_fetch" => super::web::execute(
             name,
             args,
@@ -772,6 +822,7 @@ pub fn approval_preview(
             })
         }
         "permissions_update" => policy_update_preview(args, ctx),
+        SETTINGS_UPDATE_TOOL_NAME => settings_update_preview(args),
         "cli_run" => {
             let input = parse_args::<CliArgs>(args)?;
             let mut argv = vec![input.command.clone()];
@@ -1088,6 +1139,230 @@ fn permissions_update(
             "policy_write_failed",
             format!("写入权限策略文件失败：{message}"),
         ),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 设置工具（change add-harness-self-knowledge）
+// ---------------------------------------------------------------------------
+
+fn settings_config_path() -> Result<std::path::PathBuf, ToolOutput> {
+    crate::config::config_dir()
+        .map(|dir| dir.join("config.json"))
+        .map_err(|e| ToolOutput::from_command_error(&e))
+}
+
+fn settings_error_output(error: crate::settings::KeyToolError) -> ToolOutput {
+    use crate::settings::KeyToolError;
+    match error {
+        KeyToolError::Protected(entry, key) => {
+            let mut out = ToolOutput::err(
+                "settings_key_protected",
+                format!(
+                    "{key} 是受保护配置，我不能改。原因：{}。请你手工修改：{}。（模型须在回复中把这段原因与入口原样转达给用户，不要改用手编文件等手段绕过。）",
+                    entry.reason, entry.manual_entry
+                ),
+            );
+            out.value["key"] = serde_json::json!(key);
+            out.value["reason"] = serde_json::json!(entry.reason);
+            out.value["manual_entry"] = serde_json::json!(entry.manual_entry);
+            out
+        }
+        KeyToolError::NotWritable(key) => ToolOutput::err(
+            "settings_key_not_writable",
+            format!("{key} 不在设置工具的开放键里，本次整笔未写入。可先 skill_load lumir 查看可改的键。"),
+        ),
+        KeyToolError::FileInvalid(message) => ToolOutput::err(
+            "settings_file_invalid",
+            format!("配置文件当前不可用，未写入：{message}"),
+        ),
+        KeyToolError::Blocked(errors) => {
+            let mut out = ToolOutput::err(
+                "settings_blocked",
+                format!(
+                    "校验未通过，整笔未写入：{}",
+                    errors
+                        .iter()
+                        .map(|e| format!("{}（{}）", e.message, e.code))
+                        .collect::<Vec<_>>()
+                        .join("；")
+                ),
+            );
+            out.value["errors"] = serde_json::json!(errors
+                .iter()
+                .map(|e| serde_json::json!({"path": e.path, "code": e.code, "message": e.message}))
+                .collect::<Vec<_>>());
+            out
+        }
+        KeyToolError::Conflict => ToolOutput::err(
+            "settings_revision_conflict",
+            "配置文件在批准期间已被改动，本次变更未写入；请重新 settings_read 后再提出。",
+        ),
+        KeyToolError::Write(e) => ToolOutput::from_command_error(&e),
+    }
+}
+
+#[derive(Deserialize)]
+struct SettingsReadArgs {
+    keys: Option<Vec<String>>,
+}
+
+fn settings_read(args: &serde_json::Value) -> ToolOutput {
+    let input = match parse_args::<SettingsReadArgs>(args) {
+        Ok(input) => input,
+        Err(output) => return output,
+    };
+    let path = match settings_config_path() {
+        Ok(path) => path,
+        Err(output) => return output,
+    };
+    match crate::settings::read_keys_at(&path, input.keys.as_deref()) {
+        Ok(readings) => ToolOutput::ok(serde_json::json!({
+            "settings": readings.iter().map(|r| serde_json::json!({
+                "key": r.key,
+                "effective": r.effective,
+                "file": r.file,
+                "applies": r.applies.map(|a| a.as_str()),
+                "protected": r.protected,
+            })).collect::<Vec<_>>(),
+        })),
+        Err(error) => settings_error_output(error),
+    }
+}
+
+#[derive(Deserialize)]
+struct SettingsChangeArg {
+    key: String,
+    #[serde(default)]
+    value: Option<serde_json::Value>,
+    #[serde(default)]
+    reset: bool,
+}
+
+#[derive(Deserialize)]
+struct SettingsUpdateArgs {
+    changes: Vec<SettingsChangeArg>,
+    reason: String,
+}
+
+fn settings_changes(
+    args: &serde_json::Value,
+) -> Result<(Vec<crate::settings::KeyChange>, String), ToolOutput> {
+    let input = parse_args::<SettingsUpdateArgs>(args)?;
+    let mut changes = Vec::new();
+    for item in input.changes {
+        let value = match (item.reset, item.value) {
+            (true, None) => None,
+            (false, Some(value)) => Some(value),
+            _ => {
+                return Err(ToolOutput::err(
+                    "tool_args_invalid",
+                    format!("{}：value 与 reset 必须二选一", item.key),
+                ))
+            }
+        };
+        changes.push(crate::settings::KeyChange {
+            key: item.key,
+            value,
+        });
+    }
+    Ok((changes, input.reason))
+}
+
+/// 预览时各键旧值的指纹：采纳后执行前复算，不同即 `settings_revision_conflict`。
+fn settings_rows_fingerprint(plan: &crate::settings::KeyPlan) -> String {
+    serde_json::to_string(
+        &plan
+            .rows
+            .iter()
+            .map(|row| (&row.key, &row.from))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_default()
+}
+
+/// `settings_update` 的批准预览：逐条「键：旧值 → 新值」。预览失败（受保护 / 白名单外 / 校验不过）
+/// 直接回送模型，不进批准闸。事件载荷沿用 `policy_change` 载体（`file` + `changes[]`），条目 `op = set_setting`。
+fn settings_update_preview(args: &serde_json::Value) -> Result<ApprovalPreview, ToolOutput> {
+    let (changes, reason) = settings_changes(args)?;
+    let path = settings_config_path()?;
+    let plan = crate::settings::plan_key_changes_at(&path, &changes).map_err(settings_error_output)?;
+    Ok(ApprovalPreview {
+        diff: None,
+        argv: None,
+        revision: Some(settings_rows_fingerprint(&plan)),
+        purpose: Some(reason),
+        cron_task: None,
+        web: None,
+        policy_change: Some(serde_json::json!({
+            "file": "config.json",
+            "changes": plan.rows.iter().map(|row| serde_json::json!({
+                "op": "set_setting",
+                "key": row.key,
+                "from": row.from,
+                "to": row.to,
+                "reset": row.reset,
+                "applies": row.applies.as_str(),
+            })).collect::<Vec<_>>(),
+        })),
+    })
+}
+
+fn settings_update(args: &serde_json::Value, revision: Option<&str>) -> ToolOutput {
+    let (changes, _reason) = match settings_changes(args) {
+        Ok(parsed) => parsed,
+        Err(output) => return output,
+    };
+    let path = match settings_config_path() {
+        Ok(path) => path,
+        Err(output) => return output,
+    };
+    let plan = match crate::settings::plan_key_changes_at(&path, &changes) {
+        Ok(plan) => plan,
+        Err(error) => return settings_error_output(error),
+    };
+    if let Some(expected) = revision {
+        if expected != settings_rows_fingerprint(&plan) {
+            return settings_error_output(crate::settings::KeyToolError::Conflict);
+        }
+    }
+    match crate::settings::apply_key_plan_at(&path, &plan) {
+        Ok(outcome) => match outcome.status {
+            crate::settings::SettingsApplyStatus::Applied => {
+                let restart = plan
+                    .rows
+                    .iter()
+                    .any(|row| row.applies == crate::settings_guard::Applies::Restart);
+                ToolOutput::ok(serde_json::json!({
+                    "file": "config.json",
+                    "changes": plan.rows.iter().map(|row| serde_json::json!({
+                        "key": row.key,
+                        "from": row.from,
+                        "to": row.to,
+                        "reset": row.reset,
+                        "applies": row.applies.as_str(),
+                    })).collect::<Vec<_>>(),
+                    "restart_required": restart,
+                    "note": if restart {
+                        "已写入。applies 为 restart 的键需重启 Lumir 才生效，请如实告诉用户。"
+                    } else {
+                        "已写入，下一次相应动作即生效。"
+                    },
+                }))
+            }
+            crate::settings::SettingsApplyStatus::Conflict => {
+                settings_error_output(crate::settings::KeyToolError::Conflict)
+            }
+            crate::settings::SettingsApplyStatus::FileInvalid => settings_error_output(
+                crate::settings::KeyToolError::FileInvalid(
+                    outcome.errors.first().map(|e| e.message.clone()).unwrap_or_default(),
+                ),
+            ),
+            crate::settings::SettingsApplyStatus::Blocked => {
+                settings_error_output(crate::settings::KeyToolError::Blocked(outcome.errors))
+            }
+        },
+        Err(e) => ToolOutput::from_command_error(&e),
     }
 }
 
@@ -6058,6 +6333,227 @@ mod tests {
         );
         assert_eq!(code_of(&out), "tool_unknown", "{out:?}");
         assert!(!root.join(".lumir/permissions.json").exists());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ----- 设置工具（change add-harness-self-knowledge）-----
+
+    /// 起合成配置目录（XDG 指向系统临时目录内），返回 config.json 路径。
+    fn settings_fixture(root: &Path, body: &str) -> std::path::PathBuf {
+        let path = root.join("xdg/lumir/config.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        path
+    }
+
+    fn settings_args(changes: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({"changes": changes, "reason": "测试"})
+    }
+
+    #[test]
+    fn settings_update_shows_old_to_new_and_writes_only_that_key() {
+        let (root, policy) = fixture_vault("su-happy");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        let path = settings_fixture(
+            &root,
+            r#"{"version":1,"last_vault":"/tmp/synthetic","editor":{"font_size":15},"keys":{"Cmd-s":null}}"#,
+        );
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        let args = settings_args(serde_json::json!([{"key": "editor.font_size", "value": 18}]));
+        let preview = approval_preview("settings_update", &args, &ctx).expect("预览");
+        let change = &preview.policy_change.as_ref().unwrap()["changes"][0];
+        assert_eq!(change["op"], "set_setting");
+        assert_eq!(change["key"], "editor.font_size");
+        assert_eq!(change["from"], 15);
+        assert_eq!(change["to"], 18);
+        assert_eq!(change["applies"], "restart");
+        // 预览不落盘。
+        assert!(std::fs::read_to_string(&path).unwrap().contains("15"));
+        let out = execute_with_revision(
+            "settings_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["restart_required"], true);
+        assert_eq!(out.value["changes"][0]["applies"], "restart");
+        let mut after: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["editor"]["font_size"], 18);
+        after["editor"]["font_size"] = serde_json::json!(15);
+        assert_eq!(
+            after,
+            serde_json::json!({"version":1,"last_vault":"/tmp/synthetic","editor":{"font_size":15},"keys":{"Cmd-s":null}})
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn settings_update_rejects_protected_keys_with_reason_and_leaves_file_bytes_unchanged() {
+        let (root, policy) = fixture_vault("su-protected");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        let body = "{\n  \"harness\": {\"review\": {\"model\": \"m1\"}}\n}";
+        let path = settings_fixture(&root, body);
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        for (key, value) in [
+            ("harness.review.model", serde_json::json!("m2")),
+            ("harness.web_access.approval", serde_json::json!("allow_all")),
+            ("harness.subagents.enabled", serde_json::json!(false)),
+            ("harness.providers.kimi.api_key", serde_json::json!("sk-synthetic")),
+            ("harness.web_access.tavily.api_key", serde_json::json!("tvly-synthetic")),
+            ("harness.providers.kimi", serde_json::json!({"preset": "kimi"})),
+        ] {
+            let args = settings_args(serde_json::json!([
+                {"key": "editor.font_size", "value": 18},
+                {"key": key, "value": value}
+            ]));
+            // 预览阶段就整笔拒绝（连同同笔里本来合法的键）。
+            let err = approval_preview("settings_update", &args, &ctx).err().expect(key);
+            assert_eq!(code_of(&err), "settings_key_protected", "{key}");
+            let protected = crate::settings_guard::protected_for(key).unwrap();
+            assert_eq!(err.value["reason"], protected.reason);
+            assert_eq!(err.value["manual_entry"], protected.manual_entry);
+            assert!(err.value["message"].as_str().unwrap().contains(protected.reason));
+            // 执行入口同样拒绝。
+            let out = execute("settings_update", &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), "settings_key_protected", "{key}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), body, "{key}");
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn settings_update_rejects_keys_outside_the_whitelist_and_invalid_values() {
+        let (root, policy) = fixture_vault("su-notwritable");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        let body = r#"{"editor":{"font_size":15}}"#;
+        let path = settings_fixture(&root, body);
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        for key in ["last_vault", "cron.tasks", "version", "editor.nonexistent"] {
+            let args = settings_args(serde_json::json!([{"key": key, "value": 1}]));
+            let out = execute("settings_update", &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), "settings_key_not_writable", "{key}");
+        }
+        // 越界值：校验只来自 config::validate_value，装载期会静默回落的值写入时整笔拒绝。
+        for (key, value) in [
+            ("editor.font_size", serde_json::json!(99)),
+            ("editor.font_size", serde_json::json!("big")),
+            ("ui.theme", serde_json::json!("neon")),
+        ] {
+            let args = settings_args(serde_json::json!([{"key": key, "value": value}]));
+            let out = execute("settings_update", &args, &ctx, &|| false);
+            assert_eq!(code_of(&out), "settings_blocked", "{key} {out:?}");
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn settings_update_gives_up_when_the_file_changed_during_the_approval_window() {
+        let (root, policy) = fixture_vault("su-conflict");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        let path = settings_fixture(&root, r#"{"editor":{"font_size":15}}"#);
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        let args = settings_args(serde_json::json!([{"key": "editor.font_size", "value": 18}]));
+        let preview = approval_preview("settings_update", &args, &ctx).expect("预览");
+        let manual = r#"{"editor":{"font_size":20}}"#;
+        std::fs::write(&path, manual).unwrap();
+        let out = execute_with_revision(
+            "settings_update",
+            &args,
+            &ctx,
+            preview.revision.as_deref(),
+            &|| false,
+        );
+        assert_eq!(code_of(&out), "settings_revision_conflict", "{out:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), manual);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn settings_update_reset_removes_the_key_and_provider_model_switch_checks_the_list() {
+        let (root, policy) = fixture_vault("su-reset");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        let path = settings_fixture(
+            &root,
+            r#"{"editor":{"font_size":20},"harness":{"providers":{"gen":{"preset":"generic","base_url":"https://example.invalid/v1","models":[{"id":"m-a"},{"id":"m-b"}],"model":"m-a"}}}}"#,
+        );
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        let reset = settings_args(serde_json::json!([{"key": "editor.font_size", "reset": true}]));
+        let out = execute("settings_update", &reset, &ctx, &|| false);
+        assert!(out.succeeded(), "{out:?}");
+        let after: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(after["editor"].get("font_size").is_none());
+        let bad = settings_args(serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-z"}]));
+        let out = execute("settings_update", &bad, &ctx, &|| false);
+        assert_eq!(code_of(&out), "settings_blocked", "{out:?}");
+        let good = settings_args(serde_json::json!([{"key": "harness.providers.gen.model", "value": "m-b"}]));
+        let out = execute("settings_update", &good, &ctx, &|| false);
+        assert!(out.succeeded(), "{out:?}");
+        assert_eq!(out.value["changes"][0]["applies"], "immediate");
+        assert_eq!(out.value["restart_required"], false);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn settings_read_returns_effective_and_file_values_and_masks_secrets() {
+        let (root, policy) = fixture_vault("sr-read");
+        let xdg = crate::test_support::xdg_test_lock();
+        xdg.set_config_home(root.join("xdg"));
+        settings_fixture(
+            &root,
+            r#"{"editor":{"font_size":18},"harness":{"providers":{"gen":{"preset":"generic","api_key":"sk-synthetic-secret-1234","base_url":"https://example.invalid/v1","models":[{"id":"m-a"}]}}}}"#,
+        );
+        let skills = Vec::<SkillEntry>::new();
+        let ctx = ctx(&root, &policy, &skills);
+        let out = execute(
+            "settings_read",
+            &serde_json::json!({"keys": ["editor.font_size", "editor.line_wrap", "harness.providers.gen.api_key"]}),
+            &ctx,
+            &|| false,
+        );
+        assert!(out.succeeded(), "{out:?}");
+        let rows = out.value["settings"].as_array().unwrap();
+        assert_eq!(rows[0]["effective"].as_f64(), Some(18.0));
+        assert_eq!(rows[0]["file"], 18);
+        assert_eq!(rows[1]["effective"], true);
+        assert!(rows[1]["file"].is_null());
+        assert_eq!(rows[2]["file"], "1234");
+        assert!(!out.value.to_string().contains("secret"));
+        let all = execute("settings_read", &serde_json::json!({}), &ctx, &|| false);
+        assert!(all.succeeded(), "{all:?}");
+        assert!(!all.value.to_string().contains("secret"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn settings_tools_do_not_exist_outside_the_interactive_registration() {
+        let (root, policy) = fixture_vault("su-unregistered");
+        let skills = Vec::<SkillEntry>::new();
+        let mut ctx = ctx(&root, &policy, &skills);
+        ctx.policy_tool = false;
+        for name in SETTINGS_TOOL_NAMES {
+            let out = execute(name, &serde_json::json!({}), &ctx, &|| false);
+            assert_eq!(code_of(&out), "tool_unknown", "{name}");
+            assert!(!TOOL_NAMES.contains(&name));
+            assert!(!definitions().iter().any(|d| d["name"] == name));
+            assert!(!cron_definitions().iter().any(|d| d["name"] == name));
+            assert!(!policy_definitions().iter().any(|d| d["name"] == name));
+            assert!(settings_definitions().iter().any(|d| d["name"] == name));
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

@@ -2269,7 +2269,9 @@ fn handle_call<C: RunContext>(
         && tctx.web_access.status == crate::harness::web::config::WebAccessConfigStatus::Invalid;
     let known = tools::TOOL_NAMES.contains(&call.name.as_str())
         || (tools::CRON_TOOL_NAMES.contains(&call.name.as_str()) && tctx.cron.is_some())
-        || (call.name == tools::POLICY_TOOL_NAME && tctx.policy_tool)
+        || ((call.name == tools::POLICY_TOOL_NAME
+            || tools::SETTINGS_TOOL_NAMES.contains(&call.name.as_str()))
+            && tctx.policy_tool)
         || (is_web && (tctx.web.is_some() || !ctx.tool_allowed(&call.name)));
 
     // 批准闸决定（面板 decision 字段的数据源，M413）：只有 ask 档批准闸产出

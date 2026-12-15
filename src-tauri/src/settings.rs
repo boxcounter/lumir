@@ -501,6 +501,29 @@ pub struct SettingsPatch {
     pub naming: Option<NamingPatch>,
     #[ts(optional)]
     pub web_access: Option<WebAccessPatch>,
+    /// 通用键编辑（change add-harness-self-knowledge）：设置工具 `settings_update` 的写入形态，
+    /// 覆盖设置面板之外的白名单键（editor / ui / vault / keys / log / 命名与子代理预算 …）。
+    /// 设置面板的 patch 从不携带它；形状与准入由 [`KeyEdit`] / [`crate::settings_guard`] 判定，
+    /// 不进 ts-rs 导出面（前端没有消费者）。
+    #[serde(default)]
+    #[ts(skip)]
+    pub key_edits: Vec<KeyEdit>,
+}
+
+/// 一条通用键编辑：`key` 是点分键（与 [`crate::settings_guard`] 的白名单同形，准入在写入锁内**再判一次**）；
+/// `remove` = 删键（恢复默认），否则写 `value`（JSON `null` 是合法取值，如 `keys` 的解绑）；
+/// `expect` 是预览时读到的旧值（缺省的 `null` 与键缺席同义），锁内比对，不符即 Conflict——
+/// 批准窗内被人手改过的键不会被静默覆盖。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyEdit {
+    pub key: String,
+    #[serde(default)]
+    pub value: Value,
+    #[serde(default)]
+    pub remove: bool,
+    #[serde(default)]
+    pub expect: Value,
 }
 
 // ---------------------------------------------------------------------------
@@ -1568,6 +1591,7 @@ fn parse_patch(value: Value) -> Result<SettingsPatch, Vec<SettingsFieldError>> {
             "automation",
             "naming",
             "web_access",
+            "key_edits",
         ],
         "",
         &mut errors,
@@ -2071,7 +2095,8 @@ fn outcome_at(
 
 fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyStop> {
     // 1–3. 严格读已在锁内完成；这里按装载同一路径解析（结构不符 = 整文件回落 → FileInvalid）。
-    config::validate_value(value).map_err(ApplyStop::FileInvalid)?;
+    let (_, baseline_diagnostics) =
+        config::validate_value(value).map_err(ApplyStop::FileInvalid)?;
     // 4–5. 锁内比对 revision（读、比、写同一把锁，没有 check-then-write 窗口）。
     if revision_of(value) != patch.base_revision {
         return Err(ApplyStop::Conflict);
@@ -2085,6 +2110,7 @@ fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyS
     apply_web_access(&mut candidate, patch, &mut changes)?;
     apply_web_origins(&mut candidate, patch, &mut changes)?;
     apply_naming(&mut candidate, patch, &mut changes)?;
+    apply_key_edits(&mut candidate, &patch.key_edits, &mut changes)?;
 
     // 7–9. 严格复解析 + 非回归判据（candidate × changed paths；不看 baseline 是否已有同一条）。
     let (effective, diagnostics) = config::validate_value(&candidate).map_err(|message| {
@@ -2109,6 +2135,31 @@ fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyS
     if !violations.is_empty() {
         return Err(ApplyStop::Blocked(violations));
     }
+    // 通用键编辑的额外判据：本笔**新出现**的任何诊断（含 warning 级的「越界回落默认」）都整笔拒绝——
+    // 否则 `editor.font_size = 99` 会被装载期静默回落 15 而文件里写着 99。校验仍只来自
+    // `config::validate_value`，这里只做「候选 vs 基线」的集合差。
+    if !patch.key_edits.is_empty() {
+        let fresh: Vec<SettingsFieldError> = diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                !baseline_diagnostics.iter().any(|known| {
+                    known.code == diagnostic.code
+                        && known.path == diagnostic.path
+                        && known.message == diagnostic.message
+                })
+            })
+            .map(|diagnostic| {
+                field_error(
+                    diagnostic.path.clone().unwrap_or_default(),
+                    diagnostic.code.clone(),
+                    diagnostic.message.clone(),
+                )
+            })
+            .collect();
+        if !fresh.is_empty() {
+            return Err(ApplyStop::Blocked(fresh));
+        }
+    }
 
     // 10. 引用完整性复核（只查本笔触碰的引用面：未改路径上的悬空是手改文件的兜底）。
     check_references(&candidate, &effective, &changes)?;
@@ -2116,6 +2167,377 @@ fn plan_and_apply(value: &mut Value, patch: &SettingsPatch) -> Result<(), ApplyS
     // 11. 写回候选值；锁与原子写在 update_json_atomic_strict 里。
     *value = candidate;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 模型设置工具的入口（change add-harness-self-knowledge）：读 / 预览 / 写
+// ---------------------------------------------------------------------------
+
+/// 工具侧的一条变更意图：`value = None` 表示删键（恢复默认）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyChange {
+    pub key: String,
+    pub value: Option<Value>,
+}
+
+/// 预览里的一行「键：旧值 → 新值」。`from` / `to` 是文件值（缺席 = `null`）；`reset` = 删键。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedChange {
+    pub key: String,
+    pub from: Value,
+    pub to: Value,
+    pub reset: bool,
+    pub applies: crate::settings_guard::Applies,
+}
+
+/// 一次预览的结果：落盘所需的 revision 与带旧值断言的编辑清单。
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyPlan {
+    pub revision: String,
+    pub edits: Vec<KeyEdit>,
+    pub rows: Vec<PlannedChange>,
+}
+
+/// 工具入口的失败形态（回执码由调用方映射）。
+#[derive(Debug)]
+pub enum KeyToolError {
+    Protected(&'static crate::settings_guard::ProtectedKey, String),
+    NotWritable(String),
+    /// 配置文件本身不可用（JSON 非法 / 结构不符 / 读失败）。
+    FileInvalid(String),
+    Blocked(Vec<SettingsFieldError>),
+    Conflict,
+    Write(CommandError),
+}
+
+/// 预览（不落盘）：准入 → 读文件值作旧值 → 在克隆上跑同一条 `plan_and_apply`（校验同源）。
+pub fn plan_key_changes_at(path: &Path, changes: &[KeyChange]) -> Result<KeyPlan, KeyToolError> {
+    use crate::settings_guard::{admit, Admission};
+    if changes.is_empty() {
+        return Err(KeyToolError::Blocked(vec![field_error(
+            "changes",
+            "settings_patch_invalid",
+            "changes 不能为空",
+        )]));
+    }
+    let mut applies = Vec::new();
+    for change in changes {
+        match admit(&change.key) {
+            Admission::Protected(entry) => {
+                return Err(KeyToolError::Protected(entry, change.key.clone()))
+            }
+            Admission::NotWritable => return Err(KeyToolError::NotWritable(change.key.clone())),
+            Admission::Writable { applies: a, .. } => applies.push(a),
+        }
+    }
+    let snapshot = snapshot_at(path);
+    let value = match &snapshot.file {
+        SettingsFileState::Valid => read_file_value(path).map_err(KeyToolError::Write)?,
+        SettingsFileState::Missing => Value::Object(Map::new()),
+        SettingsFileState::Invalid { message, .. } => {
+            return Err(KeyToolError::FileInvalid(message.clone()))
+        }
+    };
+    let revision = snapshot.revision.clone().ok_or_else(|| {
+        KeyToolError::FileInvalid("配置文件当前不可用，无法计算 revision".to_string())
+    })?;
+    let mut edits = Vec::new();
+    let mut rows = Vec::new();
+    for (change, applies) in changes.iter().zip(applies) {
+        let Admission::Writable { tokens, .. } = admit(&change.key) else {
+            unreachable!("上面已逐个判过准入");
+        };
+        let from = value_at(&value, &tokens).cloned().unwrap_or(Value::Null);
+        edits.push(KeyEdit {
+            key: change.key.clone(),
+            value: change.value.clone().unwrap_or(Value::Null),
+            remove: change.value.is_none(),
+            expect: from.clone(),
+        });
+        rows.push(PlannedChange {
+            key: change.key.clone(),
+            from,
+            to: change.value.clone().unwrap_or(Value::Null),
+            reset: change.value.is_none(),
+            applies,
+        });
+    }
+    let mut trial = value.clone();
+    let patch = SettingsPatch {
+        base_revision: revision.clone(),
+        active_provider: None,
+        providers: Vec::new(),
+        automation: AutomationPatch::default(),
+        naming: None,
+        web_access: None,
+        key_edits: edits.clone(),
+    };
+    match plan_and_apply(&mut trial, &patch) {
+        Ok(()) => Ok(KeyPlan {
+            revision,
+            edits,
+            rows,
+        }),
+        Err(ApplyStop::Blocked(errors)) => Err(KeyToolError::Blocked(errors)),
+        Err(ApplyStop::Conflict) => Err(KeyToolError::Conflict),
+        Err(ApplyStop::FileInvalid(message)) => Err(KeyToolError::FileInvalid(message)),
+    }
+}
+
+/// 批准后落盘：走 [`apply_at`]（同一把锁、同一校验源）；旧值断言在锁内复核。
+pub fn apply_key_plan_at(path: &Path, plan: &KeyPlan) -> Result<SettingsApplyOutcome, CommandError> {
+    let raw = serde_json::json!({
+        "base_revision": plan.revision,
+        "key_edits": plan.edits,
+    });
+    apply_at(path, raw)
+}
+
+fn read_file_value(path: &Path) -> Result<Value, CommandError> {
+    let text = std::fs::read_to_string(path).map_err(|error| {
+        CommandError::new("config_read_failed", format!("无法读取配置文件：{error}"))
+    })?;
+    serde_json::from_str(&text).map_err(|error| {
+        CommandError::new(
+            "config_invalid_json",
+            format!("配置文件不是合法 JSON：{error}"),
+        )
+    })
+}
+
+/// `settings_read` 的一行。
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyReading {
+    pub key: String,
+    pub effective: Value,
+    pub file: Value,
+    pub applies: Option<crate::settings_guard::Applies>,
+    pub protected: bool,
+}
+
+/// 密钥只回末 4 位（沿用设置面 `api_key_hint` 的口径）。
+fn is_secret_key(key: &str) -> bool {
+    crate::settings_guard::pattern_matches("harness.providers.*.api_key", key)
+        || key == "harness.web_access.tavily.api_key"
+}
+
+/// 密钥脱敏：叶子本身是密钥键，或对象里名为 `api_key` 的字符串，只留末 4 位（容器键如 `harness.providers`
+/// 整表读取时同样安全）。
+fn redact_secrets(value: Value, leaf_is_secret: bool) -> Value {
+    match value {
+        Value::String(text) if leaf_is_secret && !text.trim().is_empty() => {
+            Value::String(api_key_hint(&text).unwrap_or_default())
+        }
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(name, item)| {
+                    let secret = name == "api_key";
+                    (name, redact_secrets(item, secret))
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// 读若干键的「生效值 + 文件值」。`keys = None` 时列出全部可读键（具体白名单键 + 受保护键 + 每个已配置
+/// provider 的 model）。准入表之外的键（`last_vault` 等）MUST NOT 读：回 `NotWritable` 同形错误由调用方说明。
+pub fn read_keys_at(path: &Path, keys: Option<&[String]>) -> Result<Vec<KeyReading>, KeyToolError> {
+    use crate::settings_guard::{admit, Admission, PROTECTED, WRITABLE};
+    let snapshot = snapshot_at(path);
+    let file_value = match &snapshot.file {
+        SettingsFileState::Valid => read_file_value(path).map_err(KeyToolError::Write)?,
+        SettingsFileState::Missing => Value::Object(Map::new()),
+        SettingsFileState::Invalid { message, .. } => {
+            return Err(KeyToolError::FileInvalid(message.clone()))
+        }
+    };
+    let effective = config::validate_value(&file_value)
+        .map(|(config, _)| serde_json::to_value(config).unwrap_or(Value::Null))
+        .map_err(KeyToolError::FileInvalid)?;
+    let listed: Vec<String> = match keys {
+        Some(keys) => keys.to_vec(),
+        None => {
+            let mut all: Vec<String> = WRITABLE
+                .iter()
+                .map(|entry| entry.pattern)
+                .chain(PROTECTED.iter().map(|entry| entry.pattern))
+                .filter(|pattern| !pattern.contains('*'))
+                .filter(|pattern| !is_secret_key(pattern))
+                .map(str::to_string)
+                .collect();
+            if let Some(providers) = file_value
+                .get("harness")
+                .and_then(|harness| harness.get("providers"))
+                .and_then(Value::as_object)
+            {
+                all.extend(providers.keys().map(|id| format!("harness.providers.{id}.model")));
+            }
+            all.sort();
+            all.dedup();
+            all
+        }
+    };
+    let mut readings = Vec::new();
+    for key in listed {
+        let (tokens, applies, protected) = match admit(&key) {
+            Admission::Writable { applies, tokens } => (tokens, Some(applies), false),
+            Admission::Protected(_) => {
+                // 受保护键可读（只读不改）；路径段按点分，密钥键下面单独打码。
+                let tokens = key.split('.').map(str::to_string).collect();
+                (tokens, None, true)
+            }
+            Admission::NotWritable => return Err(KeyToolError::NotWritable(key)),
+        };
+        let mask = |value: Value| -> Value { redact_secrets(value, is_secret_key(&key)) };
+        readings.push(KeyReading {
+            effective: mask(value_at(&effective, &tokens).cloned().unwrap_or(Value::Null)),
+            file: mask(value_at(&file_value, &tokens).cloned().unwrap_or(Value::Null)),
+            key,
+            applies,
+            protected,
+        });
+    }
+    Ok(readings)
+}
+
+/// 应用通用键编辑到候选值（准入在这里再判一次：受保护 / 白名单外一律 Blocked）。
+fn apply_key_edits(
+    candidate: &mut Value,
+    edits: &[KeyEdit],
+    changes: &mut AppliedChanges,
+) -> Result<(), ApplyStop> {
+    use crate::settings_guard::{admit, Admission};
+    for edit in edits {
+        let tokens = match admit(&edit.key) {
+            Admission::Writable { tokens, .. } => tokens,
+            Admission::Protected(_) => {
+                return Err(ApplyStop::Blocked(vec![field_error(
+                    edit.key.clone(),
+                    "settings_key_protected",
+                    format!("{} 是受保护键，设置通道不接受", edit.key),
+                )]))
+            }
+            Admission::NotWritable => {
+                return Err(ApplyStop::Blocked(vec![field_error(
+                    edit.key.clone(),
+                    "settings_key_not_writable",
+                    format!("{} 不在设置通道的开放键里", edit.key),
+                )]))
+            }
+        };
+        let current = value_at(candidate, &tokens).cloned().unwrap_or(Value::Null);
+        if current != edit.expect {
+            return Err(ApplyStop::Conflict);
+        }
+        // provider 生效模型切换：只接受已配置 provider 清单里声明过的模型 id。
+        if tokens.len() == 4 && tokens[1] == "providers" && tokens[3] == "model" {
+            if !edit.remove {
+                check_provider_model(candidate, &tokens[2], &edit.value, &edit.key)?;
+            }
+        }
+        if edit.remove {
+            remove_value_at(candidate, &tokens);
+        } else {
+            set_value_at(candidate, &tokens, edit.value.clone(), &edit.key)?;
+        }
+        changes.field(tokens.join("."));
+    }
+    Ok(())
+}
+
+fn check_provider_model(
+    candidate: &Value,
+    provider: &str,
+    model: &Value,
+    key: &str,
+) -> Result<(), ApplyStop> {
+    let entry = candidate
+        .get("harness")
+        .and_then(|harness| harness.get("providers"))
+        .and_then(|providers| providers.get(provider))
+        .and_then(Value::as_object);
+    let Some(entry) = entry else {
+        return Err(ApplyStop::Blocked(vec![field_error(
+            key,
+            "settings_provider_not_found",
+            format!("provider {provider} 不存在，无法切换它的生效模型"),
+        )]));
+    };
+    let declared = model.as_str().is_some_and(|id| {
+        entry
+            .get("models")
+            .and_then(Value::as_array)
+            .is_some_and(|models| {
+                models
+                    .iter()
+                    .any(|item| item.get("id").and_then(Value::as_str) == Some(id))
+            })
+    });
+    if declared {
+        Ok(())
+    } else {
+        Err(ApplyStop::Blocked(vec![field_error(
+            key,
+            "settings_provider_model_unknown",
+            format!("模型 {model} 不在 provider {provider} 的 models 清单里"),
+        )]))
+    }
+}
+
+fn value_at<'a>(value: &'a Value, tokens: &[String]) -> Option<&'a Value> {
+    let mut cursor = value;
+    for token in tokens {
+        cursor = cursor.as_object()?.get(token)?;
+    }
+    Some(cursor)
+}
+
+fn set_value_at(
+    value: &mut Value,
+    tokens: &[String],
+    new: Value,
+    key: &str,
+) -> Result<(), ApplyStop> {
+    let mut cursor = value;
+    let mut new = Some(new);
+    for (index, token) in tokens.iter().enumerate() {
+        let Some(object) = cursor.as_object_mut() else {
+            return Err(ApplyStop::Blocked(vec![field_error(
+                key,
+                "settings_patch_invalid",
+                format!("{key} 的上层不是对象，无法写入"),
+            )]));
+        };
+        if index + 1 == tokens.len() {
+            object.insert(token.clone(), new.take().expect("只在末段取一次"));
+            return Ok(());
+        }
+        cursor = object
+            .entry(token.clone())
+            .or_insert_with(|| Value::Object(Map::new()));
+        if cursor.is_null() {
+            *cursor = Value::Object(Map::new());
+        }
+    }
+    Ok(())
+}
+
+/// 删键：上层缺席时什么都不做（「恢复默认」= 保持没有这个键）。
+fn remove_value_at(value: &mut Value, tokens: &[String]) {
+    let Some((last, parents)) = tokens.split_last() else {
+        return;
+    };
+    let mut cursor = value;
+    for token in parents {
+        match cursor.as_object_mut().and_then(|object| object.get_mut(token)) {
+            Some(next) => cursor = next,
+            None => return,
+        }
+    }
+    if let Some(object) = cursor.as_object_mut() {
+        object.remove(last);
+    }
 }
 
 fn harness_object_mut(value: &mut Value) -> &mut Map<String, Value> {

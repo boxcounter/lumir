@@ -1,0 +1,47 @@
+[
+  {
+    "pattern": "harness.review",
+    "reason": "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。",
+    "manual_entry": "设置面板的审查分区，或手编 config.json 的 harness.review"
+  },
+  {
+    "pattern": "harness.review.**",
+    "reason": "审查模型在 review 档代你批准越界操作；由 AI 来改它，等于 AI 改自己的审批者。",
+    "manual_entry": "设置面板的审查分区，或手编 config.json 的 harness.review"
+  },
+  {
+    "pattern": "harness.web_access.approval",
+    "reason": "这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。",
+    "manual_entry": "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.approval"
+  },
+  {
+    "pattern": "harness.subagents.enabled",
+    "reason": "这个开关约束的是 AI 自己，由 AI 来改它，等于 AI 给自己松绑。",
+    "manual_entry": "设置面板的自动化分区，或手编 config.json 的 harness.subagents.enabled"
+  },
+  {
+    "pattern": "harness.providers.*.api_key",
+    "reason": "密钥只由用户输入，不经过 AI。",
+    "manual_entry": "设置面板的模型分区，或手编 config.json 的 harness.providers.<id>.api_key"
+  },
+  {
+    "pattern": "harness.web_access.tavily",
+    "reason": "密钥只由用户输入，不经过 AI。",
+    "manual_entry": "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key"
+  },
+  {
+    "pattern": "harness.web_access.tavily.**",
+    "reason": "密钥只由用户输入，不经过 AI。",
+    "manual_entry": "设置面板的网页访问分区，或手编 config.json 的 harness.web_access.tavily.api_key"
+  },
+  {
+    "pattern": "harness.providers",
+    "reason": "provider 的增删牵涉密钥与服务地址，密钥只由用户输入，不经过 AI。",
+    "manual_entry": "设置面板的模型分区，或手编 config.json 的 harness.providers"
+  },
+  {
+    "pattern": "harness.providers.*",
+    "reason": "provider 的增删牵涉密钥与服务地址，密钥只由用户输入，不经过 AI。",
+    "manual_entry": "设置面板的模型分区，或手编 config.json 的 harness.providers"
+  }
+]

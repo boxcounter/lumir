@@ -1521,4 +1521,27 @@ mod tests {
             .iter()
             .any(|tool| tool == tools::POLICY_TOOL_NAME));
     }
+
+    /// 设置工具（change add-harness-self-knowledge）同属交互路径专属：任何子代理白名单都拿不到。
+    #[test]
+    fn settings_tools_are_outside_every_subagent_whitelist() {
+        for name in tools::SETTINGS_TOOL_NAMES {
+            let fixture = Fixture::new("deny-settings-tool");
+            fixture.write_vault(
+                "wants-settings.md",
+                &format!(
+                    "---\nname: wants-settings\ndescription: 想要设置工具\ntools: [vault_read, {name}]\n---\n"
+                ),
+            );
+            let catalog = fixture.load();
+            assert!(
+                catalog
+                    .definitions()
+                    .iter()
+                    .all(|d| d.name != "wants-settings"),
+                "声明 {name} 的定义必须因工具名非法被丢弃"
+            );
+            assert!(!general(&catalog).tools.iter().any(|tool| tool == name));
+        }
+    }
 }

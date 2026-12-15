@@ -1,11 +1,11 @@
 # Tasks: add-harness-self-knowledge
 
 ## 1. 设置护栏与工具
-- [ ] 1.1 新建受保护表与白名单（design §1），单测无交集
-- [ ] 1.2 扩展 `settings::parse_patch` / `plan_and_apply` 覆盖首批白名单键，校验只走 `config::validate_value`
-- [ ] 1.3 `settings_read` / `settings_update` 定义、注册（仅交互路径）与执行，错误码按 design §2
-- [ ] 1.4 生效时机标注 + 与 config-reference 比对单测
-- [ ] 1.5 子运行 / cron 工具集不含两件新工具的单测
+- [x] 1.1 新建受保护表与白名单（design §1），单测无交集
+- [x] 1.2 扩展 `settings::parse_patch` / `plan_and_apply` 覆盖首批白名单键，校验只走 `config::validate_value`
+- [x] 1.3 `settings_read` / `settings_update` 定义、注册（仅交互路径）与执行，错误码按 design §2
+- [x] 1.4 生效时机标注 + 与 config-reference 比对单测
+- [x] 1.5 子运行 / cron 工具集不含两件新工具的单测
 
 ## 2. 批准卡
 - [ ] 2.1 `settings_change` 卡与双语文案；前端单测

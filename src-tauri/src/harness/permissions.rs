@@ -105,6 +105,8 @@ pub enum DecisionReason {
     PolicyChange,
     /// 定时任务创建 / 删除：任何档位都需要用户确认。
     CronChange,
+    /// 配置修改（`settings_update`）：任何档位都需要用户确认。
+    SettingsChange,
     WebAccessPolicy {
         approval: super::web::config::WebApproval,
     },
@@ -144,7 +146,8 @@ impl Verdict {
 ///
 /// `vault_list`：目录 / 路径发现是读操作，无副作用。`cron_task_list` 读的是配置与去重状态、不是 vault——
 /// 「读类默认放行」依赖的是「没有副作用」，不依赖被读对象的类型。
-const READ_TOOLS: [&str; 5] = [
+const READ_TOOLS: [&str; 6] = [
+    "settings_read",
     "vault_read",
     "vault_search",
     "vault_list",
@@ -256,6 +259,9 @@ fn decide_layers(tool: &str, subject: &str, judge: &Judge) -> Verdict {
             return Verdict::ask(DecisionReason::PolicyChange)
         }
         "cron_task_create" | "cron_task_remove" => return Verdict::ask(DecisionReason::CronChange),
+        super::tools::SETTINGS_UPDATE_TOOL_NAME => {
+            return Verdict::ask(DecisionReason::SettingsChange)
+        }
         _ => {}
     }
 
