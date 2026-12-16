@@ -53,6 +53,7 @@ impl Fixture {
                 &config::VaultConfig::default().ignore,
             ),
             vault_id: "vault-test-anthropic".to_string(),
+            session: None,
         }
     }
 

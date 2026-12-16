@@ -876,6 +876,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-title-1".to_string(),
+            session: None,
         }
     }
 

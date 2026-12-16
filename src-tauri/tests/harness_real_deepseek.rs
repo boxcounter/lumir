@@ -130,6 +130,7 @@ fn real_deepseek_two_turns_tool_call_and_reasoning_replay() {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let runtime = Runtime::default();
 
@@ -272,6 +273,7 @@ fn real_deepseek_multi_call_round_replays_grouped() {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let runtime = Runtime::default();
         runtime.acquire_turn(&scope, &config).unwrap();

@@ -206,19 +206,14 @@ steps:
       - label: 已发送的恢复行读真实当前活动，只有源 A 行仍读 1月5日（沿链取最大值而非覆盖本文件新轮次）
         ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 1月5日\\)/", exact: 1 } }
       - label: 恢复行显示本轮真实活动的相对时间
-        ax: { has: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/" }
+        ax: { has: "/AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
       - shot: 02-恢复一行不置顶
 
-  - name: 行 0 的 × 进确认态——行 0 是已发送恢复行（自己的真实活动最晚，不是恢复动作钉顶）
-    do: click
-    target: { role: AXButton, name: "^删除该会话$", nth: 0 }
+  - name: 行 0 是已发送恢复行（当前会话行点 × 直接拒删提示、不进确认态——change harness-multisession-dec16——不能再靠「隐藏该行」判位；改按 AX 菜单项顺序判：第一条菜单项即行 0）
+    do: settle
     expect:
-      - label: 隐藏行 0 后恢复行的相对时间消失
-        ax: { not: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/" }
-
-  - name: 取消行 0 的确认态
-    do: click
-    target: { role: AXButton, name: "^取消$" }
+      - label: 行 0 = 恢复行（自己的真实活动最晚，不是恢复动作钉顶；相对时间前可带「已完成」状态词）
+        ax: { has: "/AXMenu actions=[^\\n]*\\n\\s*- \\[\\d+\\] AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
 
   - name: 行 1 的 × 进确认态——行 1 是 C（恢复行真实活动之后，C 的 600000 仍居其次）
     do: click
@@ -313,7 +308,7 @@ steps:
       - label: 两个已发送分叉各有真实当前活动，只有源 A 行仍读 1月5日
         ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 1月5日\\)/", exact: 1 } }
       - label: 两个分叉都有相对活动读数（本文件各自的真实轮次）
-        ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/", exact: 2 } }
+        ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/", exact: 2 } }
       - shot: 04-两次恢复三分叉
 
   # ── 删除一个分叉：只影响该行 ────────────────────────────────────────────────
@@ -384,7 +379,7 @@ steps:
     target: { role: AXButton, name: "^删除该会话$", nth: 0 }
     expect:
       - label: 行 0 仍是第一分叉的相对活动（sidecar 不参与排序）
-        ax: { not: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/" }
+        ax: { not: "/AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
       - label: 改为标题后只有源 A 行读 1月5日
         ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 1月5日\\)/", exact: 1 } }
       - shot: 06-sidecar不排序
@@ -453,26 +448,22 @@ steps:
   - name: 等 B 的恢复行带上相对时间（单次读取可能撞上退化的 AX 快照，用轮询等它可见）
     do: waitFor
     waitFor:
-      has: ["/AXMenuItem \\(活动排序乙 (\\d+(秒|分钟|小时)前|现在)\\)/"]
+      has: ["/AXMenuItem \\(活动排序乙 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/"]
     timeoutMs: 15000
-  - name: 行 0 的 × 进确认态——行 0 应是 B 的恢复行（活动 = 今天）
-    do: click
-    target: { role: AXButton, name: "^删除该会话$", nth: 0 }
+  - name: 行 0 应是 B 的恢复行（活动 = 今天）（当前会话行点 × 直接拒删提示、不进确认态——change harness-multisession-dec16——不能再靠「隐藏该行」判位；改按 AX 菜单项顺序判：第一条菜单项即行 0）
+    do: settle
     expect:
-      - label: 隐藏行 0 后相对时间行消失——证实行 0 是 B 的恢复行（transcript 含「活动排序乙」子串，不能按名字计数）
-        ax: { not: "/AXMenuItem \\(活动排序乙 (\\d+(秒|分钟|小时)前|现在)\\)/" }
-      - label: 剩下的乙行（B 源行）读它自己的 1月3日
+      - label: 第一条菜单项是 B 的恢复行（相对时间；transcript 含「活动排序乙」子串，所以按菜单项顺序判，不按名字计数）
+        ax: { has: "/AXMenu actions=[^\\n]*\\n\\s*- \\[\\d+\\] AXMenuItem \\(活动排序乙 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
+      - label: 另一条乙行（B 源行）读它自己的 1月3日
         ax: { has: "/AXMenuItem \\(活动排序乙 1月3日\\)/" }
-  - name: 取消行 0 的确认态
-    do: click
-    target: { role: AXButton, name: "^取消$" }
 
   - name: 行 1 的 × 进确认态——行 1 是第一分叉（B 的恢复行之后）
     do: click
     target: { role: AXButton, name: "^删除该会话$", nth: 1 }
     expect:
       - label: 隐藏行 1 后第一分叉的相对活动消失
-        ax: { not: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/" }
+        ax: { not: "/AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
       - label: 只有源 A 行仍读 1月5日
         ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 1月5日\\)/", exact: 1 } }
       - label: compact 仍读自己的 1月4日（不与 A 合并、不继承）
@@ -593,22 +584,18 @@ steps:
       - label: 行 0 仍是 B 的恢复行（A 没有越到最前）
         ax: { not: "/AXMenuItem \\(活动排序甲 9月9日\\)/" }
       - shot: 12-打开期间不重排
-  - name: 行 0 的 × 进确认态——行 0 仍是 B 的恢复行（A 没有 live 重排到最前）
-    do: click
-    target: { role: AXButton, name: "^删除该会话$", nth: 0 }
+  - name: 行 0 仍是 B 的恢复行（A 没有 live 重排到最前）（当前会话行点 × 直接拒删提示、不进确认态——change harness-multisession-dec16——不能再靠「隐藏该行」判位；改按 AX 菜单项顺序判：第一条菜单项即行 0）
+    do: settle
     expect:
-      - label: 隐藏行 0 后相对时间行消失——证实行 0 仍是 B 的恢复行（A 没有排到它前面）
-        ax: { not: "/AXMenuItem \\(活动排序乙 (\\d+(秒|分钟|小时)前|现在)\\)/" }
-  - name: 取消行 0 的确认态
-    do: click
-    target: { role: AXButton, name: "^取消$" }
+      - label: 第一条菜单项仍是 B 的恢复行（A 没有排到它前面）
+        ax: { has: "/AXMenu actions=[^\\n]*\\n\\s*- \\[\\d+\\] AXMenuItem \\(活动排序乙 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
 
   - name: 行 1 的 × 进确认态——行 1 仍是第一分叉（打开期间没有重排）
     do: click
     target: { role: AXButton, name: "^删除该会话$", nth: 1 }
     expect:
       - label: 隐藏行 1 后第一分叉的相对活动消失
-        ax: { not: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/" }
+        ax: { not: "/AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
       - label: 只有源 A 行仍读旧活动 1月5日（本层不因后台写入而更新）
         ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 1月5日\\)/", exact: 1 } }
   - name: 取消行 1 的确认态
@@ -634,7 +621,7 @@ steps:
     do: settle
     expect:
       - label: B 的恢复行仍最前（本轮真实发送的活动晚于 1000000000）
-        ax: { has: "/AXMenuItem \\(活动排序乙 (\\d+(秒|分钟|小时)前|现在)\\)/" }
+        ax: { has: "/AXMenuItem \\(活动排序乙 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
       - label: 重开后只有源 A 行读 9月9日；已发送分叉保留更晚的真实活动，不被祖先时间覆盖
         ax: { count: { pattern: "/AXMenuItem \\(活动排序甲 9月9日\\)/", exact: 1 } }
       - label: 1月5日 计数为 0（两条 A 行都不再显示旧活动）
@@ -644,7 +631,7 @@ steps:
     target: { role: AXButton, name: "^删除该会话$", nth: 1 }
     expect:
       - label: 隐藏行 1 后第一分叉相对活动消失；源 A 的 9月9日仍在
-        ax: { not: "/AXMenuItem \\(活动排序甲 (\\d+(秒|分钟|小时)前|现在)\\)/" }
+        ax: { not: "/AXMenuItem \\(活动排序甲 (已完成 )?(\\d+(秒|分钟|小时)前|现在)\\)/" }
       - label: 源 A 的 9月9日仍在（后台新活动沿链参与，但不覆盖分叉更晚的轮次）
         ax: { has: "/AXMenuItem \\(活动排序甲 9月9日\\)/" }
       - label: 1月5日 仍为 0（隐藏动作不制造旧读数）

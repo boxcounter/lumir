@@ -790,6 +790,22 @@ pub struct SessionSummary {
     #[ts(type = "number")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_activity_ts: Option<u64>,
+    /// 驻留会话的逻辑令牌（change harness-multisession-dec16）：该行对应一个仍在内存里的会话
+    /// （当前或后台）时带值；前端据此把清单行对上活动记录、点击时按令牌切换而不是走恢复。
+    /// 文件尚未发布的在途 / 排队会话以 `live-<令牌>` 作 `session_id` 出现（design D5）。
+    #[ts(optional)]
+    #[ts(type = "number")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_token: Option<u64>,
+    /// 驻留会话此刻是否有轮次在途 / 排队 / 待批（重载后前端账本对账用；非驻留行缺键）。
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<bool>,
+    /// 驻留会话的待批项数（同上；缺键 = 0）。
+    #[ts(optional)]
+    #[ts(type = "number")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<u64>,
 }
 
 /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：`code` 进诊断事件与回执
@@ -1061,6 +1077,8 @@ pub struct Session {
     /// 子运行用它判「父会话是否还是当初那一个」——重置 / 恢复 / 切 vault 会丢弃并重建
     /// 会话对象，令牌随之改变，仍在跑的后台 run 在下个检查点收敛为已中止。
     subagent_token: u64,
+    /// 读账本（change harness-multisession-dec16 design D6）：路径 → 读到时的内容 hash。
+    read_ledger: super::tools::ReadLedger,
     /// 子运行中枢（延迟建立在第一次出现子代理场景时）：保留表、并发许可、自动唤醒调度
     /// 都挂在**父会话**的生命周期上——会话对象被丢弃即整块随 `Drop` 收口。
     subagent_hub: Option<Arc<SubagentHub>>,
@@ -1157,6 +1175,7 @@ impl Session {
             review_cursor: 0,
             review_breaker: super::review::DenialTracker::new(),
             subagent_token,
+            read_ledger: Default::default(),
             subagent_hub: None,
             subrun_usage: BTreeMap::new(),
             subrun_runs: BTreeMap::new(),
@@ -1260,6 +1279,11 @@ impl Session {
     }
 
     /// 会话实例令牌（见字段注释）：子运行保存启动时的值，检查点比对。
+    /// 本会话的读账本（`ToolContext::reads` 借它做读时 hash 写时比对）。
+    pub fn read_ledger(&self) -> super::tools::ReadLedger {
+        self.read_ledger.clone()
+    }
+
     pub fn subagent_token(&self) -> u64 {
         self.subagent_token
     }
@@ -1430,6 +1454,11 @@ impl Session {
     /// 定义是 `phase != Idle`，因此与升级前的一位 `busy` **语义逐字相同**；
     /// 六个既有读点（在途拒绝发送 / 新会话、请求停止、会话忙探测、子运行的
     /// `parent_busy` 与唤醒合并、标题任务）一律不改。
+    /// 待批项数（会话列表「待批 N」/ 重载后账本对账用；子运行透传的卡不在这里）。
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
+    }
+
     pub fn is_busy(&self) -> bool {
         self.turn_phase != TurnPhase::Idle
     }

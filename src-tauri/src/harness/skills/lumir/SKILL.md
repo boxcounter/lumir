@@ -42,7 +42,7 @@ description: Lumir 自身的功能、配置键（含哪些能由 AI 修改）、
 - first-run-onboarding：首次启动的引导：添加 vault、tips。触发：首次启动
 - frontmatter-properties：YAML frontmatter 渲染成属性表 / 标签。触发：打开含 frontmatter 的 md
 - fs-io：vault 文件读写、监听、移动，只限 vault 内路径。触发：自动
-- harness：AI 对话面板、工具、权限档位、会话与压缩。触发：⌘⇧A；会话浮层 ⌘⇧H
+- harness：AI 对话面板、工具、权限档位、会话与压缩；同一 vault 可多会话并行（切走不中断、后台继续跑、同时最多 2 个轮次其余排队、写冲突须重读后重新审批）。触发：⌘⇧A；会话浮层 ⌘⇧H
 - harness-subagents：子代理：task 工具委派，只读默认、深度 1 层、有预算闸。触发：模型调用 task
 - in-file-search：文件内查找（无替换）。触发：⌘F
 - keymap-commands：全部键位与命令；config 的 keys 可重绑 / 解绑。触发：⌘/ 速查；查 keys 参考

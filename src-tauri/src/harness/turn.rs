@@ -377,6 +377,39 @@ fn run_turn_inner<R: tauri::Runtime>(
             return;
         }
     };
+    // 全局并发闸（change harness-multisession-dec16 design D4）：交互会话的在途轮次最多 2 个，
+    // 超出排队；无人值守运行槽（隔离 runtime）不占额度。排队期间可被停止——停止的排队轮次
+    // 没有 `llm_request`，也就不留恢复文件。
+    let turn_slot = if runtime.is_isolated() {
+        None
+    } else {
+        let was_queued = std::cell::Cell::new(false);
+        let slot = super::scheduler::TurnSlot::acquire(
+            super::scheduler::TurnGate::global(),
+            &|| {
+                runtime
+                    .with_session(&scope, |s| s.abort_requested())
+                    .unwrap_or(true)
+            },
+            &|stats| {
+                was_queued.set(true);
+                sink.emit(events::turn_queued(stats, false));
+            },
+        );
+        match slot {
+            Some(slot) => {
+                if was_queued.get() {
+                    sink.emit(events::turn_dequeued(slot.stats()));
+                }
+                Some(std::sync::Arc::new(slot))
+            }
+            None => {
+                emit_terminal_on(&runtime, &scope, &sink, events::aborted());
+                runtime.release_turn(&scope);
+                return;
+            }
+        }
+    };
     let mut title_job = None;
     // `input` / `origin` 要被 `catch_unwind` 闭包**取得所有权**（循环本体按值消费），而闭包
     // 不能是 `move`——`sink` / `runtime` / `scope` / `config` / `client` 在其后仍要用。用
@@ -390,7 +423,8 @@ fn run_turn_inner<R: tauri::Runtime>(
             SessionContext::new_with_owned_sink(&sink, Some(owned), &runtime, &scope, &config)
                 .with_cron_port(Some(std::sync::Arc::new(crate::CronToolPort::new(
                     app.clone(),
-                ))));
+                ))))
+                .with_turn_slot(turn_slot.clone());
         let input = input_slot.take().expect("回合输入只消费一次");
         title_job = run_turn_core_with_mode(&mut ctx, &config, input, origin_slot, client.as_mut());
     }))
@@ -1275,6 +1309,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         web_access: config.web_access.clone(),
         web_abort: ctx.web_abort(),
         policy_tool: ctx.policy_tool_enabled(),
+        reads: ctx.read_ledger(),
     };
 
     let mut rounds: usize = 0;
@@ -2405,6 +2440,17 @@ fn finish_call<C: RunContext>(
     {
         done_event["sandbox"] = serde_json::json!("off");
     }
+    // 写冲突（change harness-multisession-dec16 design D6）：`document_conflict` 且带读时 / 当前
+    // hash 时，done 事件附 `conflict`——面板据此在工具行下画冲突块（hash 已是缩写形，完整值不外露）。
+    if output.value["code"].as_str() == Some("document_conflict") {
+        if let (Some(read_hash), Some(current_hash)) = (
+            output.value["read_hash"].as_str(),
+            output.value["current_hash"].as_str(),
+        ) {
+            done_event["conflict"] =
+                serde_json::json!({"read_hash": read_hash, "current_hash": current_hash});
+        }
+    }
     // 审查模型参与判定的调用：done 事件带 `review`（与面板消息的 `review` 同源同形）。
     if let Some(note) = review_note {
         done_event["review"] = note.event_value();
@@ -3003,6 +3049,28 @@ pub(crate) fn run_auto_turn_acquired(
             return false;
         }
     };
+    // 自动回合同样占全局并发名额（design D4：交互会话的轮次来源包括唤醒链）；隔离运行不占。
+    let turn_slot = if runtime.is_isolated() {
+        None
+    } else {
+        let acquired = super::scheduler::TurnSlot::acquire(
+            super::scheduler::TurnGate::global(),
+            &|| {
+                runtime
+                    .with_session(&scope, |s| s.abort_requested())
+                    .unwrap_or(true)
+            },
+            &|stats| sink.emit(events::turn_queued(stats, false)),
+        );
+        match acquired {
+            Some(slot) => Some(std::sync::Arc::new(slot)),
+            None => {
+                emit_terminal_on(&runtime, &scope, sink.as_ref(), events::aborted());
+                runtime.release_turn(&scope);
+                return true;
+            }
+        }
+    };
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ctx = SessionContext::new_with_owned_sink(
             sink.as_ref(),
@@ -3010,7 +3078,8 @@ pub(crate) fn run_auto_turn_acquired(
             &runtime,
             &scope,
             &config,
-        );
+        )
+        .with_turn_slot(turn_slot.clone());
         run_turn_core_with_mode(
             &mut ctx,
             &config,
@@ -3162,6 +3231,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -3247,6 +3317,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -3443,6 +3514,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -3822,6 +3894,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: format!("vault-isolated-{name}"),
+            session: None,
         };
         let fixture_path = root.join("fixture.json");
         let fixture_path = match fixture_json {
@@ -4650,6 +4723,7 @@ mod tests {
                     IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
                 },
                 vault_id: format!("vault-activity-{tag}"),
+                session: None,
             };
             let config = match fixture {
                 Some(script) => {
@@ -5200,8 +5274,8 @@ mod tests {
         );
         assert_eq!(
             calls_of(production, "emit_terminal_on"),
-            4,
-            "无上下文的终态发射语句数变了（预期 4：交互的配置级与 panic、自动回合的配置级与 panic）"
+            6,
+            "无上下文的终态发射语句数变了（预期 6：交互的配置级、panic 与排队期间被停止，自动回合的配置级、排队期间被停止与 panic）"
         );
     }
 
@@ -5697,6 +5771,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let runtime = Runtime::default();
         runtime.acquire_turn(&scope, &config).unwrap();
@@ -5794,6 +5869,7 @@ mod tests {
                 root: root.clone(),
                 policy,
                 vault_id: format!("skill-hybrid-{name}"),
+                session: None,
             },
             config: crate::config::test_mock(Some("/tmp/skill-hybrid.json")),
             root,
@@ -6898,6 +6974,7 @@ mod tests {
                     web_access: Default::default(),
                     web_abort: std::sync::Arc::new(|| false),
                     policy_tool: true,
+                    reads: None,
                 };
                 let read = tools::execute(
                     "vault_read",

@@ -333,6 +333,7 @@ impl Fixture {
             root: root.join("vault"),
             policy,
             vault_id: format!("stage5-web-{name}"),
+            session: None,
         };
         let mut config = config::test_harness(
             "deepseek-acceptance",

@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：395
-- 验收项（不同 item 编号）：329
-- 分档：core 39 / full 339 / bundle 5 / evidence 12（full 批 = 全部 395 个，含其余各档）
+- 场景：396
+- 验收项（不同 item 编号）：330
+- 分档：core 39 / full 340 / bundle 5 / evidence 12（full 批 = 全部 396 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -130,7 +130,7 @@
 | 105 | `105-harness-wire-retention` | wire 留存：一轮含工具循环的对话后，sessions/<vault 稳定 id>/<id>.jsonl 首行装配记录（含来源存在与否）+ 每轮完整 llm_request / llm_response（思考文本 + usage） | full |
 | 106 | `106-harness-session-restore` | 会话恢复：会话浮层选择器列出历史会话 → 选中恢复续聊 → 新会话 JSONL 的 system/input 与原会话衔接 | core |
 | 107 | `107-harness-send-no-doc` | 无文件打开时 harness 发送成功：无上下文纯对话不发 error（context_json 恒为 string） | full |
-| 108 | `108-harness-session-delete` | 会话删除（M406）：活跃会话拒删（harness_session_active 错误行）→ 历史会话行内两步确认删除（取消还原 / 确认删文件） | full |
+| 108 | `108-harness-session-delete` | 会话删除（M406）：当前会话行点 × 直接拒删提示（D420，不进确认）→ 历史会话行内两步确认删除（取消还原 / 确认删文件） | full |
 | 109 | `109-harness-permission-chip`<br>`109b-permission-pop-keyboard-dec11` | 档位与沙箱 chip：读数 / 两组浮层（全名 + 一行释义）/ 选择写回 vault 策略文件 / 切到完全放开与关闭沙箱先过确认框（change replace-permission-modes-with-review-tiers-dec12 取代 M414 的权限 chip）<br>档位与沙箱浮层的键盘游标：打开即持焦于当前档，↓ + Enter 选定，⌃G 收浮层且不收面板（change propose-popup-nav-contract-dec11；档位控件 change replace-permission-modes-with-review-tiers-dec12） | full<br>full |
 | 110 | `110-harness-approval-purpose-remember` | 批准卡：purpose 用途句 + 组合命令拆段 + 没有次级动作——同一条命令再来仍要问（会话批准缓存已退役；change replace-permission-modes-with-review-tiers-dec12，mock provider） | core |
 | 111 | `111-harness-vault-move-delete` | vault 写重定向链 + vault_move / vault_delete 的面板呈现与批准卡（M414 验收面，mock provider） | full |
@@ -343,6 +343,7 @@
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
 | 993 | `993-harness-plan-progress-dec16` | 计划工具 update_plan：模型调用成功落 JSONL、回合收尾后进展条收起（变体 A） | full |
+| 994 | `994-harness-multisession-dec16` | 同 vault 多会话：A 待批时切到新会话 B 不报 busy、入口条只数非当前、点入口回 A 采纳、列表呈待批 | full |
 | 1301 | `13b-toc-ctrl-g-dec11` | 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G） | full |
 | 1302 | `1302-harness-session-picker-key` | ⌘⇧H 会话浮层：pane 未开先开 → 浮层列出历史会话 → 键盘 Enter 恢复；再按收起 | full |
 | 1303 | `1303-session-pop-focus-style-dec16` | 会话浮层游标行与输入来源焦点框：鼠标关闭无框、键盘 Esc 关闭 1px currentColor、游标行 --sel + 内描边 | full |

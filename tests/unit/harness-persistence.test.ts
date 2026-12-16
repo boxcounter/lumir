@@ -235,7 +235,7 @@ test("接线：新会话重置、恢复以完整快照为地板，切 vault 只�
     PANEL_SOURCE.indexOf("segNew.addEventListener"),
   );
   assert.ok(
-    newSession.includes("resetPersistenceView(previousToken);"),
+    newSession.includes("resetPersistenceView(retained ? null : previousToken);"),
     "resetPersistenceView 只应在 startNewSession 调用（恢复路径 MUST NOT 在回执里清告警）",
   );
   const resume = PANEL_SOURCE.slice(

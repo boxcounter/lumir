@@ -244,6 +244,8 @@ pub fn run() {
             // 历史会话列举（M395，change reshape-harness-session-recording 任务 2.1）：
             // 面板会话选择器的数据源，过滤与恢复命令同一 vault 归属口径。
             harness::harness_list_sessions,
+            harness::harness_turn_gate,
+            harness_notify_session,
             // 历史会话删除（M406）：选择器行内删除入口的后端，活跃会话拒删。
             harness::harness_delete_session,
             harness::harness_withdraw,
@@ -1802,6 +1804,18 @@ impl CronRunner {
             );
         }
         for response in responses {
+            // 会话事件通知（change harness-multisession-dec16）：不进 cron 的点击上下文，
+            // 只唤起窗口并把 (令牌, 种类) 交给前端去切会话 / 定位审批卡。
+            if let Some((token, kind)) = parse_session_notification_id(&response.request_id) {
+                if response.action == cron::NoticeAction::Tap {
+                    focus_main_window(&self.app);
+                    let _ = self.app.emit(
+                        "harness:notification_click",
+                        serde_json::json!({"session_token": token, "kind": kind}),
+                    );
+                }
+                continue;
+            }
             if response.action != cron::NoticeAction::Tap {
                 logging::config_warning(
                     "cron",
@@ -2588,6 +2602,56 @@ fn probe_notification_permission() -> cron::NotifyPermission {
     permission
 }
 
+/// 会话事件通知的请求 id 形态：`lumir-hs:<令牌>:<种类>:<毫秒>`。种类闭集合：approval / done / failed。
+const SESSION_NOTIFICATION_PREFIX: &str = "lumir-hs:";
+
+fn parse_session_notification_id(request_id: &str) -> Option<(u64, String)> {
+    let rest = request_id.strip_prefix(SESSION_NOTIFICATION_PREFIX)?;
+    let mut parts = rest.split(':');
+    let token = parts.next()?.parse::<u64>().ok()?;
+    let kind = parts.next()?;
+    matches!(kind, "approval" | "done" | "failed").then(|| (token, kind.to_string()))
+}
+
+/// 投递一条会话事件系统通知（前端判「失焦 或 非当前会话」后调用，去重也在前端）。
+/// 复用 cron 的平台层：macOS 打包实例经启动重试包装（本仓唯一的平台投递点），dev 裸二进制与
+/// 非 macOS 走各自的既有后备。授权被拒 / 平台不可用返回 Err，前端静默——pane 内入口条与列表
+/// 状态才是权威。通知只带标题与正文，没有动作按钮。
+#[tauri::command(rename_all = "snake_case")]
+fn harness_notify_session(
+    app: tauri::AppHandle,
+    session_token: u64,
+    kind: String,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    if !matches!(kind.as_str(), "approval" | "done" | "failed") {
+        return Err(format!("未知的会话通知种类：{kind}"));
+    }
+    let millis = cron::notify_millis();
+    let request_id = format!("{SESSION_NOTIFICATION_PREFIX}{session_token}:{kind}:{millis}");
+    #[cfg(target_os = "macos")]
+    {
+        let _ = &app;
+        if !notify::macos::user_notifications_enabled(tauri::is_dev()) {
+            return deliver_notification_dev(&title, &body);
+        }
+        deliver_with_startup_retry(&request_id, &title, &body)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let platform_id = cron::platform_notification_id(millis);
+        let handle = notify_rust::Notification::new()
+            .id(platform_id)
+            .summary(&title)
+            .body(&body)
+            .show()
+            .map_err(|error| error.to_string())?;
+        spawn_notification_click_waiter(&app, &request_id, handle);
+        Ok(())
+    }
+}
+
 /// 把主窗口唤起并置前（通知点击的第一步，design §4.5）。返回是否成功——失败由调用方落
 /// `cron_click(ok=false)` 并给人话提示，不静默。
 fn focus_main_window(app: &tauri::AppHandle) -> bool {
@@ -2871,6 +2935,30 @@ mod cron_runtime_tests {
             logging_calls.is_empty(),
             "安装段不允许落日志（会把配置 IO 带进冷启动路径）：{logging_calls:?}"
         );
+    }
+
+    /// 会话事件通知的 request id 往返：合法形态解析出 (令牌, 种类)，cron 的 id 与未知种类一律不认
+    /// （点击不得被误路由到会话切换，也不得吞掉 cron 的点击）。
+    #[test]
+    fn session_notification_ids_round_trip_and_never_shadow_cron_ids() {
+        use crate::parse_session_notification_id;
+        assert_eq!(
+            parse_session_notification_id("lumir-hs:42:approval:1700000000000"),
+            Some((42, "approval".to_string()))
+        );
+        assert_eq!(
+            parse_session_notification_id("lumir-hs:7:done:1"),
+            Some((7, "done".to_string()))
+        );
+        for bad in [
+            "lumir-hs:7:other:1",
+            "lumir-hs:x:done:1",
+            "lumir-hs:",
+            "cron-task-result-1",
+            "",
+        ] {
+            assert_eq!(parse_session_notification_id(bad), None, "{bad}");
+        }
     }
 
     /// 自持平台层的投递只有一个生产点（change add-cron-notification-relaunch tasks 1.4 / 1.7）：

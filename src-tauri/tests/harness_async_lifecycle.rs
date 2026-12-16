@@ -87,6 +87,7 @@ impl Fixture {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: Self::vault_id(which),
+            session: None,
         }
     }
 
@@ -308,8 +309,8 @@ fn scoped_worker(
 // 轮次 / vault 归属
 // ---------------------------------------------------------------------------
 
-/// 停止请求只作用于在途 vault：B 的停止被拒（`harness_not_running`）、B 可开新会话；A 在 bus y
-/// 期间的新会话 / 恢复一律 `harness_busy`。停止之后 provider 旧响应才到：工具不执行、内容只
+/// 停止请求只作用于在途 vault：B 的停止被拒（`harness_not_running`）、B 可开新会话；A 在途时
+/// 的新会话 / 恢复不再 busy（转后台）。停止之后 provider 旧响应才到：工具不执行、内容只
 /// 保留一份、终态只有一条 `aborted`，且所有事件都盖着 A 的 vault 信封。
 #[test]
 fn stop_targets_only_the_inflight_vault_turn() {
@@ -332,17 +333,9 @@ fn stop_targets_only_the_inflight_vault_turn() {
     runtime
         .new_session(&scope_b)
         .expect("B 无在途轮次，开新会话应成功");
-    assert_eq!(
-        runtime.new_session(&scope_a).unwrap_err().code,
-        "harness_busy"
-    );
-    assert_eq!(
-        runtime
-            .resume_session(&scope_a, &config, "s20260101-abcdef")
-            .unwrap_err()
-            .code,
-        "harness_busy"
-    );
+    // A 在途时的新会话 / 恢复不再被 busy 拦（change harness-multisession-dec16：在途会话转后台继续
+    // 跑；该语义由 `harness::multisession_tests` 钉住）。这里只判停止的作用域：B 的停止被拒、A 照旧
+    // 可停——不对 A 做换会话，保持它是该 vault 的当前会话。
 
     let sink = CollectSink::default();
     let (release, gate) = mpsc::channel();
@@ -660,11 +653,8 @@ fn withdrawn_approval_rejects_late_decisions_and_never_touches_the_next_turn() {
         })
     };
     let old_id = wait_pending(&runtime, &scope, &config);
-    // 权限询问期间 = 在途轮次：换会话 / 恢复必须被 busy 协议挡住（不与待批项抢会话）。
-    assert_eq!(
-        runtime.new_session(&scope).unwrap_err().code,
-        "harness_busy"
-    );
+    // 权限询问期间换会话 / 恢复不再被 busy 挡住（在途会话转后台，批准项随它走；见
+    // `harness::multisession_tests`）——本用例判的是「停止收回待决项、迟到决定被拒」。
     runtime.request_abort(&scope).expect("abort ok");
     worker.join().unwrap();
     runtime.release_turn(&scope);

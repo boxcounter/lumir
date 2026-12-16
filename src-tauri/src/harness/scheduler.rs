@@ -12,7 +12,7 @@
 //!
 //! 模块在 `harness.rs` 的 mod 表注册，对外路径是 `harness::scheduler`。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use serde::Serialize;
@@ -250,5 +250,330 @@ impl Drop for ConcurrencyPermit {
         let mut active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
         *active = active.saturating_sub(1);
         self.inner.condvar.notify_all();
+    }
+}
+
+// ===== 交互会话轮次的全局并发闸（change harness-multisession-dec16，design D4）=====
+
+/// 同时在途的交互轮次上限。**代码常量，不是配置键**（沿用 `AUTO_WAKE_CHAIN_MAX` 的安全绳口径：
+/// 调大会直接抬高同时烧配额的上界）。跨 vault 共用同一份额度；无人值守 cron（隔离 runtime）与
+/// 子代理各有自己的并发配置，不占这里的名额。
+pub const TURN_GATE_LIMIT: usize = 2;
+
+/// 闸的读数（排队事件与会话列表脚注用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TurnGateStats {
+    pub running: usize,
+    pub queued: usize,
+    pub limit: usize,
+}
+
+#[derive(Default)]
+struct TurnGateState {
+    running: usize,
+    /// 已被批准、等着续跑的轮次（优先于新轮次，以免被后来者饿死）。
+    resumes: VecDeque<u64>,
+    news: VecDeque<u64>,
+    next_ticket: u64,
+}
+
+/// 进程内 FIFO 计数闸：新轮次与「批准后续跑」两条队列，续跑队列优先。
+pub struct TurnGate {
+    limit: usize,
+    state: Mutex<TurnGateState>,
+    cv: Condvar,
+}
+
+impl TurnGate {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            state: Mutex::new(TurnGateState::default()),
+            cv: Condvar::new(),
+        }
+    }
+
+    /// 进程级单例（所有交互会话共用）。
+    pub fn global() -> &'static TurnGate {
+        static GATE: OnceLock<TurnGate> = OnceLock::new();
+        GATE.get_or_init(|| TurnGate::new(TURN_GATE_LIMIT))
+    }
+
+    pub fn stats(&self) -> TurnGateStats {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        TurnGateStats {
+            running: state.running,
+            queued: state.resumes.len() + state.news.len(),
+            limit: self.limit,
+        }
+    }
+
+    /// 取名额：额度内立即返回 `true`；否则先调 `on_queued`（一次，带当时读数）再 FIFO 等待。
+    /// `aborted` 在等待中被轮询（停止排队中的轮次）：返回 `false` = 没拿到名额、已退队。
+    pub fn acquire(
+        &self,
+        resume: bool,
+        aborted: &dyn Fn() -> bool,
+        on_queued: &dyn Fn(TurnGateStats),
+    ) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let ticket = state.next_ticket;
+        state.next_ticket += 1;
+        if resume {
+            state.resumes.push_back(ticket);
+        } else {
+            state.news.push_back(ticket);
+        }
+        let mut announced = false;
+        loop {
+            let head = state
+                .resumes
+                .front()
+                .or_else(|| state.news.front())
+                .copied();
+            if state.running < self.limit && head == Some(ticket) {
+                if resume {
+                    state.resumes.pop_front();
+                } else {
+                    state.news.pop_front();
+                }
+                state.running += 1;
+                self.cv.notify_all();
+                return true;
+            }
+            // 停止先于宣告排队：已被停止的轮次不再发 `turn_queued`（否则前端会留下一条没人收回的
+            // 排队说明），直接退队。
+            if aborted() {
+                state.resumes.retain(|t| *t != ticket);
+                state.news.retain(|t| *t != ticket);
+                self.cv.notify_all();
+                return false;
+            }
+            if !announced {
+                announced = true;
+                let stats = TurnGateStats {
+                    running: state.running,
+                    queued: state.resumes.len() + state.news.len(),
+                    limit: self.limit,
+                };
+                drop(state);
+                on_queued(stats);
+                state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                continue;
+            }
+            if aborted() {
+                state.resumes.retain(|t| *t != ticket);
+                state.news.retain(|t| *t != ticket);
+                self.cv.notify_all();
+                return false;
+            }
+            let (next, _) = self
+                .cv
+                .wait_timeout(state, std::time::Duration::from_millis(50))
+                .unwrap_or_else(|e| e.into_inner());
+            state = next;
+        }
+    }
+
+    pub fn release(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.running = state.running.saturating_sub(1);
+        self.cv.notify_all();
+    }
+}
+
+/// 一个轮次持有的名额（RAII）：`park` 在等待批准前让出、`resume` 批准后按续跑优先重新排队；
+/// Drop 时若仍持有则释放——任何收口路径（含 panic 展开）都不会漏还名额。
+pub struct TurnSlot {
+    gate: &'static TurnGate,
+    held: Mutex<bool>,
+}
+
+impl TurnSlot {
+    /// 开轮取名额；`None` = 排队期间被停止（没拿到名额）。
+    pub fn acquire(
+        gate: &'static TurnGate,
+        aborted: &dyn Fn() -> bool,
+        on_queued: &dyn Fn(TurnGateStats),
+    ) -> Option<Self> {
+        gate.acquire(false, aborted, on_queued).then(|| Self {
+            gate,
+            held: Mutex::new(true),
+        })
+    }
+
+    /// 等待批准期间让出名额（幂等）。
+    pub fn park(&self) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        if *held {
+            *held = false;
+            self.gate.release();
+        }
+    }
+
+    /// 批准后重新取名额（续跑优先）。停止时放弃等待并返回 `false`——这一轮正在收口，
+    /// 不再占额度。
+    pub fn resume(&self, aborted: &dyn Fn() -> bool, on_queued: &dyn Fn(TurnGateStats)) -> bool {
+        {
+            if *self.held.lock().unwrap_or_else(|e| e.into_inner()) {
+                return true;
+            }
+        }
+        let got = self.gate.acquire(true, aborted, on_queued);
+        if got {
+            *self.held.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        }
+        got
+    }
+
+    pub fn stats(&self) -> TurnGateStats {
+        self.gate.stats()
+    }
+}
+
+impl Drop for TurnSlot {
+    fn drop(&mut self) {
+        self.park();
+    }
+}
+
+#[cfg(test)]
+mod turn_gate_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    fn leak(limit: usize) -> &'static TurnGate {
+        Box::leak(Box::new(TurnGate::new(limit)))
+    }
+
+    #[test]
+    fn third_turn_queues_and_starts_when_a_slot_frees() {
+        let gate = leak(2);
+        let a = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        let _b = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 2,
+                queued: 0,
+                limit: 2
+            }
+        );
+        let queued_seen = Arc::new(AtomicUsize::new(0));
+        let seen = queued_seen.clone();
+        let handle = std::thread::spawn(move || {
+            let slot = TurnSlot::acquire(gate, &|| false, &move |stats| {
+                assert_eq!(stats.queued, 1);
+                seen.fetch_add(1, Ordering::SeqCst);
+            });
+            slot.is_some()
+        });
+        while queued_seen.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        assert_eq!(gate.stats().queued, 1);
+        drop(a);
+        assert!(handle.join().unwrap(), "名额释放后队首自动接上");
+    }
+
+    #[test]
+    fn aborting_a_queued_turn_leaves_the_queue_without_a_slot() {
+        let gate = leak(1);
+        let _a = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let handle = std::thread::spawn(move || {
+            TurnSlot::acquire(gate, &move || flag.load(Ordering::SeqCst), &|_| {}).is_none()
+        });
+        while gate.stats().queued == 0 {
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::SeqCst);
+        assert!(handle.join().unwrap(), "排队中被停止：没拿到名额");
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 1,
+                queued: 0,
+                limit: 1
+            }
+        );
+    }
+
+    /// park / resume 与停止交错：已停止的 resume 不宣告排队、不占名额；各条收口路径之后名额归零。
+    #[test]
+    fn stop_interleaved_with_park_and_resume_leaves_no_slot_behind() {
+        let gate = leak(1);
+        let a = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        a.park();
+        let b = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        // 额度被 b 占着；a 已被停止：resume 直接放弃，且没有宣告排队。
+        let announced = std::sync::atomic::AtomicBool::new(false);
+        let got = a.resume(&|| true, &|_| {
+            announced.store(true, std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(!got, "停止后的 resume 不取名额");
+        assert!(
+            !announced.load(std::sync::atomic::Ordering::SeqCst),
+            "也不残留 turn_queued"
+        );
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 1,
+                queued: 0,
+                limit: 1
+            }
+        );
+        // a 的收口 drop 不得二次释放（它已让出）；b 释放后名额归零。
+        drop(a);
+        assert_eq!(gate.stats().running, 1);
+        drop(b);
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 0,
+                queued: 0,
+                limit: 1
+            }
+        );
+    }
+
+    #[test]
+    fn parked_slot_frees_capacity_and_resume_beats_new_turns() {
+        let gate = leak(1);
+        let a = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        a.park();
+        assert_eq!(gate.stats().running, 0, "待批期间让出名额");
+        let b = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        // b 占着；一个新轮次与 a 的续跑同时排队，续跑必须先拿到。
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let o1 = order.clone();
+        let new_turn = std::thread::spawn(move || {
+            let slot = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+            o1.lock().unwrap().push("new");
+            drop(slot);
+        });
+        while gate.stats().queued < 1 {
+            std::thread::yield_now();
+        }
+        let o2 = order.clone();
+        let resumer = std::thread::spawn(move || {
+            assert!(a.resume(&|| false, &|_| {}));
+            o2.lock().unwrap().push("resume");
+            drop(a);
+        });
+        while gate.stats().queued < 2 {
+            std::thread::yield_now();
+        }
+        drop(b);
+        resumer.join().unwrap();
+        new_turn.join().unwrap();
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec!["resume", "new"],
+            "续跑优先于新轮次"
+        );
     }
 }

@@ -41,6 +41,7 @@ impl Fixture {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-lazy-restore".to_string(),
+            session: None,
         };
         Self {
             root,
@@ -1795,4 +1796,79 @@ fn seeded_marks_validate_position_role_and_status() {
         vec![(2, turn::PANEL_STATUS_STEER_INTERRUPTED.to_string())],
         "合法种子保留（位置 2 = 第二条 assistant 行）"
     );
+}
+
+/// 换入后台会话（`live-<令牌>`）与「新会话 / 恢复历史」同样受未发布批次守卫保护：当前会话有已激活
+/// 却未发布的批次时，换入被拒、当前会话与缓冲原样保留；权限恢复后才先发布再换入
+/// （change harness-multisession-dec16 评审必修 2：换入曾直接 remove 当前会话，绕过守卫）。
+#[test]
+fn live_swap_is_blocked_by_the_unpublished_batch_guard() {
+    let fixture = Fixture::new("live-swap-guard");
+    let (a_src, _) = fixture.seed("A");
+    fixture.finish_seed();
+    let (b_src, b_path) = fixture.seed("B");
+    fixture.finish_seed();
+    // A：恢复后起一轮（在途）→ 新会话把它转后台。
+    let a = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &a_src)
+        .unwrap();
+    fixture
+        .runtime
+        .acquire_turn(&fixture.scope.pinned(a.session_token), &fixture.config)
+        .unwrap();
+    fixture.runtime.new_session(&fixture.scope).unwrap();
+    // B：当前会话，已激活且发布失败（目录被移走）。
+    let b = fixture
+        .runtime
+        .resume_session(&fixture.scope, &fixture.config, &b_src)
+        .unwrap();
+    let dir = b_path.parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&dir).unwrap();
+    fixture
+        .runtime
+        .with_session(&fixture.scope, |session| {
+            let payload = serde_json::json!({
+                "kind": "llm_request",
+                "request": {"system": session.system(), "messages": session.input()}
+            });
+            session.jsonl().record(&payload);
+        })
+        .unwrap();
+
+    let error = fixture
+        .runtime
+        .resume_session(
+            &fixture.scope,
+            &fixture.config,
+            &format!("live-{}", a.session_token),
+        )
+        .expect_err("未发布批次不得被换入后台会话丢弃");
+    assert_eq!(error.code, "harness_persistence_unpublished");
+    assert_eq!(
+        fixture.runtime.session_token_of(&fixture.scope),
+        Some(b.session_token),
+        "当前会话原样保留"
+    );
+    assert!(
+        fixture
+            .runtime
+            .residents(&fixture.scope)
+            .iter()
+            .any(|r| r.token == a.session_token && !r.is_current),
+        "后台会话也没被动"
+    );
+
+    std::fs::create_dir_all(&dir).unwrap();
+    let swapped = fixture
+        .runtime
+        .resume_session(
+            &fixture.scope,
+            &fixture.config,
+            &format!("live-{}", a.session_token),
+        )
+        .expect("权限恢复后先发布再换入");
+    assert!(swapped.switched);
+    let published = dir.join(format!("{}.jsonl", b.session_id));
+    assert!(published.exists(), "B 的未发布批次已先发布");
 }

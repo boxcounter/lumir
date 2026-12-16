@@ -3497,6 +3497,26 @@ const COPY_TABLE = {
   D1325: { zh: "进展", en: "Progress" },
   D1326: { zh: "最近步骤", en: "Recent steps" },
   D1327: { zh: "被拒调用 {count} 次", en: "Denied calls: {count}" },
+  // D1328–D1345（change harness-multisession-dec16）：同 vault 多会话——列表状态词 / 入口条 / 并发脚注 / 排队说明 / 写冲突块 / 会话通知正文。
+  D1328: { zh: "运行中", en: "Running" },
+  D1329: { zh: "待批 {count}", en: "{count} pending" },
+  D1330: { zh: "完成未读", en: "Done, unread" },
+  D1331: { zh: "已完成", en: "Done" },
+  D1332: { zh: "失败", en: "Failed" },
+  D1333: { zh: "排队中 · 限速等待中", en: "Queued · waiting for a slot" },
+  D1334: { zh: "{count} 个会话等你", en: "{count} sessions waiting for you", enOne: "{count} session waiting for you" },
+  D1335: { zh: "前往", en: "Go" },
+  D1336: { zh: "{name} · {count} 项待批", en: "{name} · {count} pending" },
+  D1337: { zh: "同时运行 {running} / 上限 {limit} · 排队 {queued}", en: "Running {running} of {limit} · {queued} queued" },
+  D1338: { zh: "同时运行已达上限 {limit}，本轮限速等待中", en: "{limit} turns are already running; this one is waiting for a slot" },
+  D1339: { zh: "写入被拒 · 文件已被外部修改", en: "Write rejected · file changed since you read it" },
+  D1340: { zh: "未写入任何内容。Agent 会重新读取后再提出修改，新的修改需要重新批准。", en: "Nothing was written. The agent will re-read the file and propose again; the new change needs approval." },
+  D1341: { zh: "读取时", en: "When read" },
+  D1342: { zh: "当前", en: "Now" },
+  D1343: { zh: "等你批准 · {count} 项", en: "Approval needed · {count}" },
+  D1344: { zh: "已完成 · 查看结果", en: "Done · view the result" },
+  D1345: { zh: "运行失败 · 查看原因", en: "Run failed · see why" },
+  D1346: { zh: "找不到这个会话（可能已被替换、删除或所属 vault 已关闭）", en: "This session no longer exists (it may have been replaced, deleted, or its vault closed)" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */
@@ -3667,6 +3687,8 @@ export const ERROR_COPY: Record<string, CopyKey> = {
   // 会话删除（M406）：harness_delete_session。
   harness_session_active: "D420",
   harness_session_delete_failed: "D421",
+  // 多会话（change harness-multisession-dec16）：钉了令牌的命令找不到会话。
+  harness_session_unknown: "D1346",
   // vault 列表移除（M646，change vault-and-session-removal）：vault_remove 的两条错误。
   // `vault_remove_current` 不带占位；`vault_remove_failed` 带 path + reason（同 D421 的形）。
   vault_remove_current: "D562",

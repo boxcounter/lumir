@@ -86,14 +86,120 @@ pub struct VaultScope {
     /// vault 稳定 id（注册表 id，`vault-<pid>-<n>`）：会话留存目录名（`sessions/<id>/`）。
     /// 已打开的 vault 恒有它（`reconcile_vault` 是登记点），故会话写入路径没有「id 缺失」分支。
     pub vault_id: String,
+    /// 会话寻址（change harness-multisession-dec16）：`Some(token)` = 钉住逻辑会话令牌
+    /// （`Session::subagent_token`）；`None` = 该 vault 的**当前会话**。轮次线程、子代理中枢
+    /// 与前端命令都钉令牌，切走当前会话不会让它们漂到别的会话上。
+    pub session: Option<u64>,
 }
 
 impl VaultScope {
+    /// 钉住会话令牌的副本。
+    pub fn pinned(&self, token: u64) -> VaultScope {
+        let mut scope = self.clone();
+        scope.session = Some(token);
+        scope
+    }
+
     /// 会话映射的键：vault 根路径字符串。**归属判据用它，不是目录名**——同一 vault 的两种
     /// 路径拼写仍各成一个会话（M312 不修，见 design §3）。
     pub fn key(&self) -> String {
         self.root.display().to_string()
     }
+}
+
+/// 会话表的寻址（change harness-multisession-dec16 design D1 / D2）：**当前会话住在键 `root`**，
+/// 后台会话住在 `root#<令牌>`。未钉令牌的 scope（`session: None`）永远指当前会话——既有单会话
+/// 代码路径与测试因此不变；钉了令牌的 scope（轮次线程、前端命令）先看当前会话的令牌是否吻合，
+/// 不吻合再找后台键。切走当前会话 = 把在途会话从 `root` 挪到 `root#<令牌>`，线程钉的令牌照旧可达。
+pub(crate) trait SessionTable {
+    fn key_of(&self, scope: &VaultScope) -> SessionKey;
+    fn find(&self, scope: &VaultScope) -> Option<&session::Session>;
+    fn find_mut(&mut self, scope: &VaultScope) -> Option<&mut session::Session>;
+}
+
+/// 会话表的键（结构化，不拼字符串前缀——`root#令牌` 的字符串形态会让「以 `#` 结尾的另一个 vault
+/// 根」与后台键混淆）：`token = None` 是该 vault 的**当前会话**，`Some` 是后台会话。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SessionKey {
+    pub(crate) root: String,
+    pub(crate) token: Option<u64>,
+}
+
+impl SessionKey {
+    pub(crate) fn current(root: &str) -> Self {
+        Self {
+            root: root.to_string(),
+            token: None,
+        }
+    }
+    pub(crate) fn background(root: &str, token: u64) -> Self {
+        Self {
+            root: root.to_string(),
+            token: Some(token),
+        }
+    }
+}
+
+impl SessionTable for HashMap<SessionKey, session::Session> {
+    fn key_of(&self, scope: &VaultScope) -> SessionKey {
+        let root = scope.key();
+        let current = SessionKey::current(&root);
+        match scope.session {
+            None => current,
+            Some(token) => {
+                if self.get(&current).map(|s| s.subagent_token()) == Some(token) {
+                    current
+                } else {
+                    SessionKey::background(&root, token)
+                }
+            }
+        }
+    }
+    fn find(&self, scope: &VaultScope) -> Option<&session::Session> {
+        let key = self.key_of(scope);
+        self.get(&key)
+    }
+    fn find_mut(&mut self, scope: &VaultScope) -> Option<&mut session::Session> {
+        let key = self.key_of(scope);
+        self.get_mut(&key)
+    }
+}
+
+/// 当前会话让位（design D2）：在途 / 排队 / 待批的转后台继续跑，空闲的像从前一样退出内存。
+fn demote_current(sessions: &mut HashMap<SessionKey, session::Session>, root: &str) -> bool {
+    match sessions.remove(&SessionKey::current(root)) {
+        Some(old) => {
+            if old.is_busy() {
+                let key = SessionKey::background(root, old.subagent_token());
+                sessions.insert(key, old);
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+/// 找后台会话：按令牌（`live-<令牌>` 行）或按它持有的已发布文件 id。
+fn find_background(
+    sessions: &mut HashMap<SessionKey, session::Session>,
+    root: &str,
+    live_token: Option<u64>,
+    session_id: &str,
+) -> Option<SessionKey> {
+    if let Some(token) = live_token {
+        let key = SessionKey::background(root, token);
+        return sessions.contains_key(&key).then_some(key);
+    }
+    for (key, s) in sessions.iter_mut() {
+        if key.root == root
+            && key.token.is_some()
+            && jsonl::JsonlWriter::session_id_from_path(s.jsonl().path()).as_deref()
+                == Some(session_id)
+        {
+            return Some(key.clone());
+        }
+    }
+    None
 }
 
 /// Harness 运行时状态（tauri managed state）：vault → 会话映射 + 全局限量。
@@ -105,7 +211,7 @@ pub struct Runtime {
 }
 
 struct RuntimeInner {
-    sessions: Mutex<HashMap<String, session::Session>>,
+    sessions: Mutex<HashMap<SessionKey, session::Session>>,
     /// 「新会话」重置后，下一次建立该 vault 会话时的 `opened_from`（reset）——
     /// 文件边界口径：重置 = 旧文件封闭 + 新文件首行 opened_from=reset。懒建立语义不变
     /// （重置本身不建会话），故用这个挂起映射衔接（键随会话建立移除）。
@@ -302,6 +408,50 @@ impl Runtime {
             .cloned()
     }
 
+    /// 本 vault 的驻留会话（当前 + 后台）：给会话清单标注令牌，并为「文件尚未发布的在途 / 排队
+    /// 会话」补行（design D5）。只读，不写盘。
+    pub fn residents(&self, scope: &VaultScope) -> Vec<Resident> {
+        let mut sessions = self
+            .inner
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root = scope.key();
+        let mut out = Vec::new();
+        for (key, s) in sessions.iter_mut() {
+            if key.root != root {
+                continue;
+            }
+            let file_id = jsonl::JsonlWriter::session_id_from_path(s.jsonl().path())
+                .filter(|_| s.jsonl().path().exists());
+            let first_user_text = s
+                .panel()
+                .iter()
+                .find(|m| m.role == "user")
+                .and_then(|m| m.text.clone());
+            out.push(Resident {
+                token: s.subagent_token(),
+                file_id,
+                busy: s.is_busy(),
+                waiting: s.pending_count(),
+                is_current: key.token.is_none(),
+                title: s.title().map(str::to_string),
+                first_user_text,
+            });
+        }
+        out
+    }
+
+    /// 作用域所指会话的逻辑令牌（无会话 = `None`）。
+    pub fn session_token_of(&self, scope: &VaultScope) -> Option<u64> {
+        let sessions = self
+            .inner
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        sessions.find(scope).map(|s| s.subagent_token())
+    }
+
     /// 当前 vault 会话的留存 session id（运行回执的 `session_id`）：取自 JSONL 文件名——
     /// 与恢复 / 删除同一口径，不另维护第二份映射。
     pub fn current_session_id(&self, scope: &VaultScope) -> Option<String> {
@@ -311,7 +461,7 @@ impl Runtime {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         sessions
-            .get_mut(&scope.key())
+            .find_mut(scope)
             .and_then(|session| jsonl::JsonlWriter::session_id_from_path(session.jsonl().path()))
     }
     fn next_approval_id(&self) -> String {
@@ -326,29 +476,41 @@ impl Runtime {
     /// 占用当前 vault 的会话并开始一轮对话（`harness_send` 专用）：会话不存在则建立
     /// （首次装配系统上下文 + 打开 JSONL 句柄），已 busy 则拒绝——一轮一次，批准闸期间
     /// 会话被工具循环线程持有，第二个 send 必须得到明确错误而不是排队静默。
+    ///
+    /// 返回会话的逻辑令牌：调用侧据此把 scope **钉**到这个会话（`VaultScope::pinned`），之后切走
+    /// 当前会话不会让轮次线程漂到别的会话上。钉了令牌的 scope 找不到会话 = `harness_session_unknown`
+    /// （MUST NOT 回落到当前会话，也 MUST NOT 新建）。
     pub fn acquire_turn(
         &self,
         scope: &VaultScope,
         config: &HarnessConfig,
-    ) -> Result<(), CommandError> {
+    ) -> Result<u64, CommandError> {
         let mut sessions = self
             .inner
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(existing) = sessions.get(&scope.key()) {
-            if existing.is_busy() {
-                return Err(CommandError::new(
-                    "harness_busy",
-                    "对话正在处理中（或正等待批准），请等本轮结束后再发送",
-                ));
+        match sessions.find(scope) {
+            Some(existing) => {
+                if existing.is_busy() {
+                    return Err(CommandError::new(
+                        "harness_busy",
+                        "对话正在处理中（或正等待批准），请等本轮结束后再发送",
+                    ));
+                }
             }
+            None if scope.session.is_some() => return Err(session_unknown_error()),
+            None => {}
         }
-        let session = ensure_session(&mut sessions, self, scope, config)?;
+        let session = if scope.session.is_some() {
+            sessions.find_mut(scope).expect("checked above")
+        } else {
+            ensure_session(&mut sessions, self, scope, config)?
+        };
         session.begin_turn();
         // 新一轮复位上一轮的停止请求（中断标志不带进新轮；M348）。
         session.clear_abort();
-        Ok(())
+        Ok(session.subagent_token())
     }
 
     /// 重试的原子守卫 + 取票（change add-harness-turn-retry-nov23 design §4.2）。
@@ -372,7 +534,7 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(session) = sessions.get_mut(&scope.key()) else {
+        let Some(session) = sessions.find_mut(scope) else {
             return Err(CommandError::new(
                 "harness_no_session",
                 "当前没有会话，无法重试",
@@ -421,7 +583,7 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(session) = sessions.get_mut(&scope.key()) {
+        if let Some(session) = sessions.find_mut(scope) {
             session.rollback_turn_seq(failed.turn);
             session.restore_failed(failed);
             session.end_turn();
@@ -495,7 +657,7 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = sessions.get_mut(&scope.key()) {
+        if let Some(s) = sessions.find_mut(scope) {
             s.end_turn();
         }
     }
@@ -513,7 +675,7 @@ impl Runtime {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let session = sessions
-            .get_mut(&scope.key())
+            .find_mut(scope)
             .ok_or_else(|| CommandError::new("harness_no_session", "会话已不存在，批准请求失效"))?;
         session.park_approval(request.with_id(id.clone()));
         Ok(id)
@@ -531,9 +693,13 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let session = sessions
-            .get_mut(&scope.key())
-            .ok_or_else(|| CommandError::new("harness_no_session", "当前 vault 还没有对话会话"))?;
+        let session = sessions.find_mut(scope).ok_or_else(|| {
+            if scope.session.is_some() {
+                session_unknown_error()
+            } else {
+                CommandError::new("harness_no_session", "当前 vault 还没有对话会话")
+            }
+        })?;
         // 健康跃迁只入队；**释放 sessions 锁之后**才交给 reporter（design §4.5）。
         let transitions = session.jsonl().transitions();
         let result = f(session);
@@ -563,26 +729,21 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        match sessions.get(&scope.key()) {
+        match sessions.find(scope) {
             Some(s) => s.snapshot(config.warn_ctx_pct, supported),
             None => session::StateSnapshot::empty(&scope.key(), config.warn_ctx_pct, supported),
         }
     }
 
-    /// 当前 vault 是否有在途轮次。**无会话 = 不 busy**（M350 的宽容探测）。
-    ///
-    /// 与 [`with_session`] 的 `harness_no_session` 语义分工明确：「还没有会话」是正常状态，
-    /// 不是错误——只有确实存在于会话表里的会话才可能忙。
+    /// 测试读：作用域所指会话是否占用（无会话 = 不 busy）。
+    #[cfg(test)]
     fn session_busy(&self, scope: &VaultScope) -> bool {
         let sessions = self
             .inner
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        sessions
-            .get(&scope.key())
-            .map(|s| s.is_busy())
-            .unwrap_or(false)
+        sessions.find(scope).map(|s| s.is_busy()).unwrap_or(false)
     }
 
     fn guard_unpublished_replacement(&self, scope: &VaultScope) -> Result<(), CommandError> {
@@ -591,10 +752,11 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(session) = sessions.get_mut(&scope.key()) else {
+        let Some(session) = sessions.find_mut(scope) else {
             return Ok(());
         };
-        if !session.jsonl().has_unpublished_history() {
+        // 在途 / 排队 / 待批的当前会话切走时转后台，缓冲随会话保留，不需要这道守卫。
+        if session.is_busy() || !session.jsonl().has_unpublished_history() {
             return Ok(());
         }
         let transitions = session.jsonl().transitions();
@@ -622,12 +784,7 @@ impl Runtime {
     /// 还没有会话。故 busy 探测必须走 [`Self::session_busy`] 这条宽容路径，
     /// `with_session` 的语义保持不变（approve 等路径仍需 `harness_no_session`）。
     pub fn new_session(&self, scope: &VaultScope) -> Result<(), CommandError> {
-        if self.session_busy(scope) {
-            return Err(CommandError::new(
-                "harness_busy",
-                "对话正在处理中，请等本轮结束或完成批准后再开新会话",
-            ));
-        }
+        // 在途 / 排队 / 待批的会话不再拦「新会话」：它转后台继续跑（change harness-multisession-dec16）。
         self.reset_session(scope)
     }
 
@@ -646,7 +803,9 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let existed = sessions.remove(&scope.key()).is_some();
+        // 「新会话」永远作用于**当前会话**（住在键 root），与 scope 是否钉令牌无关。
+        let root = scope.key();
+        let existed = demote_current(&mut sessions, &root);
         drop(sessions);
         if existed {
             self.inner
@@ -676,11 +835,27 @@ impl Runtime {
         config: &HarnessConfig,
         session_id: &str,
     ) -> Result<session::SessionResumeInfo, CommandError> {
-        if !jsonl::is_valid_session_id(session_id) {
+        let live_token = session_id
+            .strip_prefix("live-")
+            .and_then(|rest| rest.parse::<u64>().ok());
+        if live_token.is_none() && !jsonl::is_valid_session_id(session_id) {
             return Err(CommandError::new(
                 "harness_session_invalid",
                 format!("非法的 session id：{session_id}"),
             ));
+        }
+        // 换入后台会话（`live-<令牌>` 行 / 后台持有的文件）会让出当前会话：先过「未发布批次」守卫，
+        // 与新会话 / 恢复历史同一道（design §3.7）——守卫要自己取 sessions 锁，所以必须在下面的锁之外。
+        let will_swap = {
+            let mut sessions = self
+                .inner
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            find_background(&mut sessions, &scope.key(), live_token, session_id).is_some()
+        };
+        if will_swap {
+            self.guard_unpublished_replacement(scope)?;
         }
         {
             let mut sessions = self
@@ -688,7 +863,41 @@ impl Runtime {
                 .sessions
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if let Some(current) = sessions.get_mut(&scope.key()) {
+            let root = scope.key();
+            let cur = SessionKey::current(&root);
+            // 同一份已发布文件在内存里只允许一个会话持有（design D2）：命中后台会话就换入它，
+            // 不 fork、不新增文件、不读源。
+            if let Some(key) = find_background(&mut sessions, &root, live_token, session_id) {
+                demote_current(&mut sessions, &root);
+                let promoted = sessions.remove(&key).expect("just found");
+                let info = session::SessionResumeInfo {
+                    session_id: session_id.to_string(),
+                    session_token: promoted.subagent_token(),
+                    restored_items: 0,
+                    messages: promoted.panel().to_vec(),
+                    switched: true,
+                    withdrawable: promoted.withdrawable(),
+                };
+                sessions.insert(cur, promoted);
+                return Ok(info);
+            }
+            if let Some(token) = live_token {
+                // 不在后台：已是当前会话 → 直切；否则令牌失效。
+                if let Some(current) = sessions.get_mut(&cur) {
+                    if current.subagent_token() == token {
+                        return Ok(session::SessionResumeInfo {
+                            session_id: session_id.to_string(),
+                            session_token: token,
+                            restored_items: 0,
+                            messages: Vec::new(),
+                            switched: false,
+                            withdrawable: current.withdrawable(),
+                        });
+                    }
+                }
+                return Err(session_unknown_error());
+            }
+            if let Some(current) = sessions.get_mut(&cur) {
                 let current_id = jsonl::JsonlWriter::session_id_from_path(current.jsonl().path());
                 let same_pending = current.jsonl().pending_restore_source() == Some(session_id);
                 if current_id.as_deref() == Some(session_id) || same_pending {
@@ -701,12 +910,7 @@ impl Runtime {
                         withdrawable: current.withdrawable(),
                     });
                 }
-                if current.is_busy() {
-                    return Err(CommandError::new(
-                        "harness_busy",
-                        "对话正在处理中，请等本轮结束后再恢复会话",
-                    ));
-                }
+                // 在途 / 排队 / 待批的当前会话不拦恢复：它在下面转后台继续跑。
             }
         }
         // 恢复占用必须在**读取源文件之前**登记（与撤回的「检查派生 + 删除 A」共用一把栅栏锁）：
@@ -975,11 +1179,16 @@ impl Runtime {
         let new_token = new_session.subagent_token();
         let withdrawable = new_session.withdrawable();
         self.guard_unpublished_replacement(scope)?;
-        self.inner
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(scope.key(), new_session);
+        {
+            let mut sessions = self
+                .inner
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let root = scope.key();
+            demote_current(&mut sessions, &root);
+            sessions.insert(SessionKey::current(&root), new_session);
+        }
         self.inner
             .pending_open
             .lock()
@@ -1016,14 +1225,28 @@ impl Runtime {
                 .sessions
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if let Some(active) = sessions.get_mut(&scope.key()) {
+            // 当前会话与全部后台会话持有的文件都拒删（运行中 / 待批 / 排队 / 未读驻留）。
+            let root = scope.key();
+            let mut idle_background: Option<SessionKey> = None;
+            for (key, active) in sessions.iter_mut() {
+                if key.root != root {
+                    continue;
+                }
                 let active_id = jsonl::JsonlWriter::session_id_from_path(active.jsonl().path());
                 if active_id.as_deref() == Some(session_id) {
-                    return Err(CommandError::new(
-                        "harness_session_active",
-                        "该会话正在进行中，不能删除",
-                    ));
+                    // 当前会话与在途 / 排队 / 待批的后台会话拒删；空闲的后台会话（完成未读 /
+                    // 失败）可删——先让它退出内存，下面照常删文件。
+                    if key.token.is_none() || active.is_busy() {
+                        return Err(CommandError::new(
+                            "harness_session_active",
+                            "该会话正在进行中，不能删除",
+                        ));
+                    }
+                    idle_background = Some(key.clone());
                 }
+            }
+            if let Some(key) = idle_background {
+                sessions.remove(&key);
             }
         }
         let path = jsonl::vault_sessions_dir(&scope.vault_id)?.join(format!("{session_id}.jsonl"));
@@ -1077,12 +1300,20 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let key = scope.key();
-        let Some(session) = sessions.get_mut(&key) else {
+        let key = sessions.key_of(scope);
+        // 撤回只作用于当前会话（住在键 root）：后台会话没有撤回入口，B 换入的槽位必须是 root。
+        if key.token.is_some() && sessions.contains_key(&key) {
             return Err(CommandError::new(
-                "harness_no_session",
-                "当前没有会话，无法撤回",
+                "harness_withdraw_not_applicable",
+                "只能撤回当前会话的最近一条用户消息；请先切到该会话",
             ));
+        }
+        let Some(session) = sessions.get_mut(&key) else {
+            return Err(if scope.session.is_some() {
+                session_unknown_error()
+            } else {
+                CommandError::new("harness_no_session", "当前没有会话，无法撤回")
+            });
         };
         if session.is_busy() {
             return Err(CommandError::new(
@@ -1373,7 +1604,7 @@ impl Runtime {
             .pending_open
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&key);
+            .remove(&key.root);
         Ok(session::WithdrawOutcome {
             needs_confirmation: false,
             tool_names,
@@ -1877,6 +2108,9 @@ pub fn list_sessions(scope: &VaultScope) -> Result<Vec<session::SessionSummary>,
             },
         );
         summaries.push(session::SessionSummary {
+            session_token: None,
+            busy: None,
+            waiting: None,
             session_id,
             first_user_text: first_user_text(&file),
             ts: file.first_ts,
@@ -2778,6 +3012,26 @@ fn withdraw_seed_marks(
     marks
 }
 
+/// 驻留会话的清单读数（见 [`Runtime::residents`]）。
+pub struct Resident {
+    pub token: u64,
+    /// 已发布文件的 session id；文件尚未落盘（排队中的首次发送等）为 `None`。
+    pub file_id: Option<String>,
+    pub busy: bool,
+    pub waiting: usize,
+    pub is_current: bool,
+    pub title: Option<String>,
+    pub first_user_text: Option<String>,
+}
+
+/// 钉了令牌的命令找不到会话（已作废 / 不属于本 vault / 已被丢弃）。
+pub(crate) fn session_unknown_error() -> CommandError {
+    CommandError::new(
+        "harness_session_unknown",
+        "找不到这个会话（可能已被替换、删除或所属 vault 已关闭）",
+    )
+}
+
 /// 取得（必要时建立）该 vault 的会话：会话不存在时装配系统上下文、开新留存文件
 /// （首行挂起 `session_open`，`opened_from` 取 pending_open 里的 reset 或 new），
 /// system 全文与 assembly 清单原样灌进首行。
@@ -2786,12 +3040,13 @@ fn withdraw_seed_marks(
 /// 一份建立逻辑必然漂移（REVIEW.md 「同一语义两处真源」条）。建立失败（留存文件打开失败）在插入之前返回，
 /// 不留下半态会话（与收拢前 `acquire_turn` 的 entry 先判后插同口径）。
 fn ensure_session<'a>(
-    sessions: &'a mut HashMap<String, session::Session>,
+    sessions: &'a mut HashMap<SessionKey, session::Session>,
     runtime: &Runtime,
     scope: &VaultScope,
     config: &HarnessConfig,
 ) -> Result<&'a mut session::Session, CommandError> {
-    let key = scope.key();
+    let root = scope.key();
+    let key = SessionKey::current(&root);
     if !sessions.contains_key(&key) {
         let assembled = context::assemble_system(&scope.root);
         let session_id = jsonl::new_session_id();
@@ -2800,7 +3055,7 @@ fn ensure_session<'a>(
             .pending_open
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&key)
+            .remove(&root)
             .unwrap_or("new");
         let open = session_open_payload(
             scope,
@@ -2913,7 +3168,20 @@ fn vault_scope(vault: &crate::commands::VaultState) -> Result<VaultScope, Comman
         root,
         policy,
         vault_id,
+        session: None,
     })
+}
+
+/// 同 [`vault_scope`]，并把会话令牌钉进作用域（`None` = 当前会话）。前端的会话级命令一律带令牌
+/// （change harness-multisession-dec16 design D1）：切走当前会话后，迟到的批准 / 停止 / 重试
+/// 仍然落在发起它们的那个会话上。
+fn vault_scope_for(
+    vault: &crate::commands::VaultState,
+    session_token: Option<u64>,
+) -> Result<VaultScope, CommandError> {
+    let mut scope = vault_scope(vault)?;
+    scope.session = session_token;
+    Ok(scope)
 }
 
 /// 当前文件是否被权限策略的 deny 保护（change add-vault-permission-policy-dec12 design §3）：
@@ -3138,8 +3406,9 @@ pub fn harness_send<R: tauri::Runtime>(
     parts_json: String,
     context_json: String,
     skills_json: String,
+    session_token: Option<u64>,
 ) -> Result<(), CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let config = config::load()?.config.harness;
     let payload = send_preflight(
         &parts_json,
@@ -3177,6 +3446,7 @@ pub fn harness_send<R: tauri::Runtime>(
 /// busy 判定与入队在**同一把会话锁**里完成：与「收口转新一轮」的取走线性化——判定之后才起的
 /// 轮次不会把这条消息漏在收件箱里（design §2.5）。
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)] // Tauri 命令的入参就是前端的具名参数；session_token 是多会话寻址的第 8 个。
 pub fn harness_steer<R: tauri::Runtime>(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
@@ -3185,8 +3455,9 @@ pub fn harness_steer<R: tauri::Runtime>(
     context_json: String,
     skills_json: String,
     request_id: String,
+    session_token: Option<u64>,
 ) -> Result<session::SteerOutcome, CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let config = config::load()?.config.harness;
     let payload = send_preflight(
         &parts_json,
@@ -3297,8 +3568,9 @@ pub fn harness_steer_cancel(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
     steer_id: u64,
+    session_token: Option<u64>,
 ) -> Result<Option<session::WithdrawnComposer>, CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let Some(pending) =
         runtime.with_session(&scope, |session| session.remove_pending_steer(steer_id))?
     else {
@@ -3337,14 +3609,19 @@ pub fn harness_retry(
     runtime: tauri::State<'_, Runtime>,
     app: tauri::AppHandle,
     turn: u64,
+    session_token: Option<u64>,
 ) -> Result<(), CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     // 策略文件非法 ⇒ 不重发失败轮次（与 `start_turn` 同一判据；放在 `begin_retry` 之前，
     // 不消费可重试状态——文件修好后「重试」钮照常可用）。
     ensure_policy_valid(&scope.root)?;
     // 配置快照只读一次：vision 前置闸与重试线程 MUST 使用同一份（不在检查后重新 load）。
     let config = config::load()?.config.harness;
     let failed = runtime.inner().begin_retry(&scope, &config, turn)?;
+    let scope = match runtime.inner().session_token_of(&scope) {
+        Some(token) => scope.pinned(token),
+        None => scope,
+    };
     let runtime_thread = runtime.inner().clone();
     let runtime_rollback = runtime.inner().clone();
     let scope_thread = scope.clone();
@@ -3391,7 +3668,9 @@ fn start_turn<R: tauri::Runtime>(
     // 策略文件非法 ⇒ 不发起新回合（fail-closed，change add-vault-permission-policy-dec12 design §2.2）：
     // 在 `acquire_turn` 之前拒绝，不占 busy、不建会话状态；文件修好后的下一次发送即恢复。
     ensure_policy_valid(&scope.root)?;
-    runtime.acquire_turn(&scope, &config)?;
+    let token = runtime.acquire_turn(&scope, &config)?;
+    // 钉住令牌：轮次线程之后的每次会话访问都落在这个会话上，用户切走当前会话不会让它漂移。
+    let scope = scope.pinned(token);
     if let Some(policy) = tool_policy {
         // 契约在拿到 busy 之后才挂上：acquire 失败（busy）不得留下本轮策略。
         runtime.set_tool_policy(&scope, policy);
@@ -3482,6 +3761,10 @@ pub(crate) fn start_turn_steer_batch<R: tauri::Runtime>(
 ) -> Result<(), CommandError> {
     let Some(items) = acquire_steer_handover(&runtime, &scope, &config)? else {
         return Ok(());
+    };
+    let scope = match runtime.session_token_of(&scope) {
+        Some(token) => scope.pinned(token),
+        None => scope,
     };
     let runtime_thread = runtime.clone();
     let runtime_release = runtime.clone();
@@ -3820,8 +4103,9 @@ pub fn harness_approve(
     request_id: String,
     approved: bool,
     reason: Option<String>,
+    session_token: Option<u64>,
 ) -> Result<(), CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     runtime.with_session(&scope, |s| {
         s.resolve_approval(&request_id, approved, reason)
     })?
@@ -3835,8 +4119,9 @@ pub fn harness_approve(
 pub fn harness_abort(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
+    session_token: Option<u64>,
 ) -> Result<(), CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     runtime.request_abort(&scope)
 }
 
@@ -3863,8 +4148,9 @@ pub fn harness_new_session(
 pub fn harness_state(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
+    session_token: Option<u64>,
 ) -> Result<String, CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let config = config::load()?.config.harness;
     let snapshot = runtime.snapshot(&scope, &config);
     serde_json::to_string(&snapshot).map_err(|e| {
@@ -3882,8 +4168,9 @@ pub fn harness_subagent_stop(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
     run_id: String,
+    session_token: Option<u64>,
 ) -> Result<bool, CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let hub = runtime
         .with_session(&scope, |s| s.subagent_hub())
         .ok()
@@ -3898,8 +4185,9 @@ pub fn harness_subagent_stop(
 pub fn harness_subagent_continue(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
+    session_token: Option<u64>,
 ) -> Result<(), CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let hub = runtime
         .with_session(&scope, |s| s.subagent_hub())
         .ok()
@@ -3919,10 +4207,17 @@ pub fn harness_set_thinking_effort(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
     effort: thinking::ThinkingEffort,
+    session_token: Option<u64>,
 ) -> Result<(), CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let config = config::load()?.config.harness;
     runtime.set_thinking_effort(&scope, &config, effort)
+}
+
+/// 全局并发闸读数（会话列表脚注「同时运行 N / 上限 · 排队 K」；列表每次打开现拉一次）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_turn_gate() -> scheduler::TurnGateStats {
+    scheduler::TurnGate::global().stats()
 }
 
 /// 从留存文件恢复会话（change reshape-harness-session-recording 的恢复入口）：
@@ -3949,9 +4244,48 @@ pub fn harness_resume_session(
 #[tauri::command(rename_all = "snake_case")]
 pub fn harness_list_sessions(
     vault: tauri::State<'_, crate::commands::VaultState>,
+    runtime: tauri::State<'_, Runtime>,
 ) -> Result<Vec<session::SessionSummary>, CommandError> {
     let scope = vault_scope(&vault)?;
-    list_sessions(&scope)
+    let mut rows = list_sessions(&scope)?;
+    decorate_with_residents(&mut rows, runtime.residents(&scope));
+    Ok(rows)
+}
+
+/// 把驻留会话标注到清单行上（change harness-multisession-dec16 design D5）：已发布文件的行带
+/// 令牌；文件未发布的在途 / 排队会话补一行 `live-<令牌>`（排在最前——它此刻正在活动）。
+/// 排序口径不变：仍由后端列举产生，前端不重排。
+pub(crate) fn decorate_with_residents(
+    rows: &mut Vec<session::SessionSummary>,
+    residents: Vec<Resident>,
+) {
+    let mut unpublished = Vec::new();
+    for resident in residents {
+        match &resident.file_id {
+            Some(file_id) => {
+                if let Some(row) = rows.iter_mut().find(|r| &r.session_id == file_id) {
+                    row.session_token = Some(resident.token);
+                    row.busy = Some(resident.busy);
+                    row.waiting = Some(resident.waiting as u64);
+                }
+            }
+            None if resident.busy => unpublished.push(session::SessionSummary {
+                session_id: format!("live-{}", resident.token),
+                first_user_text: resident.first_user_text,
+                ts: None,
+                title: resident.title,
+                last_activity_ts: Some(jsonl::unix_secs_now()),
+                session_token: Some(resident.token),
+                busy: Some(true),
+                waiting: Some(resident.waiting as u64),
+            }),
+            None => {}
+        }
+    }
+    if !unpublished.is_empty() {
+        unpublished.append(rows);
+        *rows = unpublished;
+    }
 }
 
 /// 删除一份历史会话留存（M406；面板会话选择器的行内删除入口）：`session_id` 是
@@ -3978,14 +4312,17 @@ pub fn harness_withdraw(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,
     confirm: bool,
+    session_token: Option<u64>,
 ) -> Result<session::WithdrawOutcome, CommandError> {
-    let scope = vault_scope(&vault)?;
+    let scope = vault_scope_for(&vault, session_token)?;
     let config = config::load()?.config.harness;
     runtime.inner().withdraw_last_turn(&scope, &config, confirm)
 }
 
 #[cfg(test)]
 mod lazy_restore_tests;
+#[cfg(test)]
+mod multisession_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod sandbox_escape_tests;
 #[cfg(test)]
@@ -4288,6 +4625,7 @@ mod tests {
                 &crate::config::VaultConfig::default().ignore,
             ),
             vault_id: "vault-attribution".to_string(),
+            session: None,
         };
         let recorded = |value: serde_json::Value| serde_json::json!({ "vault_root": value });
 
@@ -4311,6 +4649,7 @@ mod tests {
             root: vault.clone(),
             policy: scope.policy.clone(),
             vault_id: scope.vault_id.clone(),
+            session: None,
         };
         assert!(session_belongs_to_scope(
             &recorded(serde_json::json!(link.display().to_string())),
@@ -4725,6 +5064,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-new-session".to_string(),
+            session: None,
         };
         let config = config::test_mock(Some("/tmp/fixture.json"));
         let runtime = Runtime::default();
@@ -4759,18 +5099,24 @@ mod tests {
         // ③ 重置之后再重置：仍是成功（幂等，而不是「只能重置一次」）。
         runtime.new_session(&scope).expect("重置后再重置必须成功");
 
-        // ④ busy（在途轮次）：唯一失败态，且错误码是机器可判定的 harness_busy。
-        runtime.acquire_turn(&scope, &config).unwrap();
-        let error = runtime
+        // ④ 在途轮次（change harness-multisession-dec16）：新会话不再被拒，在途会话转后台继续跑。
+        let token = runtime.acquire_turn(&scope, &config).unwrap();
+        runtime
             .new_session(&scope)
-            .expect_err("在途轮次上重置必须被拒");
-        assert_eq!(error.code, "harness_busy");
-        // 失败不得改动会话（在途轮次的状态原样保留）。
+            .expect("在途轮次上的新会话必须成功（原会话转后台）");
         assert!(
-            runtime.current_session_id(&scope).is_some(),
-            "被拒的新会话不得把在途会话清掉"
+            runtime.current_session_id(&scope).is_none(),
+            "当前槽位是空槽：在途会话不再占着它"
         );
-        runtime.release_turn(&scope);
+        let pinned = scope.pinned(token);
+        assert!(
+            runtime.session_busy(&pinned),
+            "转后台的会话仍在途，按令牌可达"
+        );
+        let residents = runtime.residents(&scope);
+        assert_eq!(residents.len(), 1);
+        assert!(residents[0].busy && !residents[0].is_current);
+        runtime.release_turn(&pinned);
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -4797,6 +5143,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-cron-slot".to_string(),
+            session: None,
         };
         let config = config::test_mock(Some("/tmp/fixture.json"));
 
@@ -4893,6 +5240,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-subagent-region".to_string(),
+            session: None,
         };
         let config = config::test_mock(Some("/tmp/fixture.json"));
         let runtime = Runtime::default();
@@ -5104,6 +5452,7 @@ mod tests {
                 IgnorePolicy::load(&root, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-cron-gate".to_string(),
+            session: None,
         };
         let sink = NullSink;
         let isolated = Runtime::isolated();
@@ -5173,6 +5522,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-finishing".to_string(),
+            session: None,
         };
         let config = config::test_mock(Some("/tmp/fixture.json"));
         let runtime = Runtime::default();
@@ -5199,16 +5549,18 @@ mod tests {
             .acquire_turn(&scope, &config)
             .expect_err("Finishing 窗口里的第二个 send 必须被拒");
         assert_eq!(error.code, "harness_busy");
-        // 新会话同样被拒。
-        let error = runtime
+        // 新会话不再被拒：Finishing 窗口里的会话转后台，释放后才算空闲（按令牌寻址）。
+        let token = runtime.session_token_of(&scope).expect("会话在场");
+        runtime
             .new_session(&scope)
-            .expect_err("Finishing 窗口里的 new_session 必须被拒");
-        assert_eq!(error.code, "harness_busy");
+            .expect("Finishing 窗口里的 new_session 转后台，不再被拒");
+        let pinned = scope.pinned(token);
+        assert!(runtime.session_busy(&pinned), "后台会话仍占用，直到释放");
 
         // 释放之后才是真正可发送（窗口结束）。
-        runtime.release_turn(&scope);
-        assert!(!runtime.session_busy(&scope));
-        runtime.acquire_turn(&scope, &config).unwrap();
+        runtime.release_turn(&pinned);
+        assert!(!runtime.session_busy(&pinned));
+        runtime.acquire_turn(&pinned, &config).unwrap();
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -5251,6 +5603,7 @@ mod tests {
                 IgnorePolicy::load(path, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: id.to_string(),
+            session: None,
         };
         let a = scope(&vault_a, "vault-r4-a");
         let b = scope(&vault_b, "vault-r4-b");
@@ -5341,6 +5694,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-r9".to_string(),
+            session: None,
         };
         let config = config::test_mock(None);
         let runtime = Runtime::default();
@@ -5430,6 +5784,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-lock".to_string(),
+            session: None,
         };
         let config = config::test_mock(None);
         let runtime = Runtime::default();
@@ -5493,6 +5848,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-retry-guards".to_string(),
+            session: None,
         };
         let model_spec = |vision: bool| crate::config::HarnessModelSpec {
             id: "retry-probe-model".into(),

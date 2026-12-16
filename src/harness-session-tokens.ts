@@ -61,6 +61,9 @@ export interface SessionTokenLedger {
   eventAdmitted(vault: string | null, token: number | null): boolean;
   /** 快照准入：同一份水位；放行时以快照为权威（并从退役集合移除该 token）。 */
   snapshotAdmitted(vault: string | null, token: number | null): boolean;
+  /** 切换视图会话时清空该 vault 的水位（不退役任何令牌）：水位只描述「视图会话」，后台会话的
+   *  令牌可以更小（change harness-multisession-dec16）。 */
+  forget(vault: string | null): void;
   /** 退役集合的只读视图（测试与诊断用）。 */
   retired(): ReadonlySet<number>;
 }
@@ -109,6 +112,9 @@ export function createSessionTokenLedger(): SessionTokenLedger {
       if (token !== null) retired.delete(token);
       watermarks.set(bucketOf(vault), token);
       return true;
+    },
+    forget(vault) {
+      watermarks.set(bucketOf(vault), null);
     },
     retired() {
       return retired;

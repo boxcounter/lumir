@@ -196,7 +196,7 @@ test("记录写入：模型里没有第二套相位状态机（export 面只有 
 test("handleEvent：记录步骤在 vault 过滤与轮次闸门**之前**", () => {
   const account = HANDLE.indexOf("accountEventOf(event, vault)");
   const accountCall = HANDLE.indexOf("accountActivity(vault, accounted)");
-  const filter = HANDLE.indexOf("inCurrentVault(event.vault, currentVault)");
+  const filter = HANDLE.indexOf("if (!inCurrentVault(event.vault, currentVault)) return;");
   const gate = HANDLE.indexOf("GATED_EVENT_TYPES.has(event.type)");
   assert.notEqual(account, -1, "必须解析记账输入");
   assert.notEqual(accountCall, -1, "必须先写记录");
@@ -209,7 +209,7 @@ test("handleEvent：记录步骤在 vault 过滤与轮次闸门**之前**", () =
 test("handleEvent：跨 vault 的记录到此为止（projectActivity 首行按 vault 早退）", () => {
   assert.match(PROJECT, /if \(vault !== currentVault\) return;/, "别的 vault 的事件 MUST NOT 碰当前视图的闸门 / DOM");
   // 反向：`handleEvent` 的两个投影点都在 vault 过滤之后（当前 vault 才投影）。
-  const filter = HANDLE.indexOf("inCurrentVault(event.vault, currentVault)");
+  const filter = HANDLE.indexOf("if (!inCurrentVault(event.vault, currentVault)) return;");
   const firstProject = HANDLE.indexOf("projectActivity(vault, accounted, prevActivity)");
   assert.ok(firstProject > filter, "投影只可能发生在当前 vault 分支里");
 });
@@ -248,7 +248,8 @@ test("restoreSnapshot：in_flight 只在进入档位被读（对账档连读都�
   // （`fetchRetrySnapshot`）——对账路径（content 档）不读它。
   const fetchActivity = functionBodyOf(PANEL_SOURCE, "fetchActivitySnapshot");
   const fetchRetry = functionBodyOf(PANEL_SOURCE, "fetchRetrySnapshot");
-  const allowed = [RESTORE, APPLY_ENTER, fetchActivity, fetchRetry].map((body) => ({
+  const adoptSnapshot = functionBodyOf(PANEL_SOURCE, "adoptSnapshotSession");
+  const allowed = [RESTORE, APPLY_ENTER, fetchActivity, fetchRetry, adoptSnapshot].map((body) => ({
     start: PANEL_SOURCE.indexOf(body),
     end: PANEL_SOURCE.indexOf(body) + body.length,
   }));
@@ -263,10 +264,10 @@ test("会话令牌按事件所属 vault 分账（K3 复审 P1-1）", () => {
   const stale = functionBodyOf(PANEL_SOURCE, "sessionEventStale");
   assert.match(
     stale,
-    /typeof event\.vault === "string" \? event\.vault : currentVault/,
-    "准入必须按**事件所属 vault** 取水位，而不是当前视图的 vault",
+    /sessionTokens\.retired\(\)\.has\(token\)/,
+    "多会话（design D3）：准入只拦已退役令牌，不再按水位大小比较——同 vault 后台会话的令牌可以更小",
   );
-  assert.match(stale, /sessionTokens\.eventAdmitted\(vault, token\)/, "水位账本按 vault 判定");
+  assertNoMatch(stale, /eventAdmitted/, "准入不再用水位比较（会让后台会话的较小令牌被误杀）");
   assertNoMatch(stale, /persistenceSessionToken\s*=/, "MUST NOT 退回单例水位");
   assertNoMatch(stale, /retiredPersistenceTokens/, "MUST NOT 退回全局水位变量");
   // 快照落地也走同一个账本（切到 token 更小的 vault 时靠本 vault 的空水位接纳）。
@@ -545,7 +546,7 @@ test("resetView 调用点矩阵：切 vault = null；换会话 = 动作发起时
   assert.match(WITHDRAW, /resetView\(\{ clearActivityFor: actionVault \}\)/, "撤回换会话清发起 vault");
   // 六处之外没有其他调用点（防止新路径绕过矩阵）。
   const calls = [...stripComments(PANEL_SOURCE).matchAll(/resetView\(\{/g)];
-  assert.equal(calls.length, 6, `resetView 只允许这六个调用点（实际 ${calls.length} 处）`);
+  assert.equal(calls.length, 7, `resetView 只允许这七个调用点（含 switchToLive；实际 ${calls.length} 处）`);
 });
 
 test("新会话 / 恢复：回包迟到时只清发起 vault，且不重建 B 的视图", () => {
@@ -620,7 +621,8 @@ test("未读只有一个生产者：面板没有第二张按 vault 的表 / 第�
   assert.match(BADGE, /activityStatus\.textContent/, "可访问状态文本与状态点同源施加");
   assert.match(BADGE, /activityKind\(state\)/, "三态取值走共用映射（与切换器行同源）");
   assert.match(BADGE, /activityStatusKey\(state, hasPendingApprovals\(\)\)/, "状态词走共用映射（D870–D872 / 待批 D416）");
-  assert.match(BADGE, /currentActivity\(\)/, "三态读当前 vault 的记录");
+  assert.match(BADGE, /toggleReading\(\)/, "三态读 vault 级聚合读数");
+  assert.match(functionBodyOf(PANEL_SOURCE, "toggleReading"), /currentActivity\(\)/, "聚合读数以当前 vault 的记录为底");
   // 空闲态必须真的把文本清空（不残留上一次的状态描述）。
   assert.match(BADGE, /\?\s*""\s*:/, "空闲态的状态文本为空串");
   assert.match(BADGE, /t\("D327"\)/, "空闲文案逐字复用 D327（既有口径不新增文案编号）");

@@ -75,6 +75,7 @@ impl Fixture {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: VAULT_ID.to_string(),
+            session: None,
         }
     }
 
@@ -1073,6 +1074,7 @@ fn two_spellings_of_one_vault_share_a_session() {
             &lumir_lib::config::VaultConfig::default().ignore,
         ),
         vault_id: VAULT_ID.to_string(),
+        session: None,
     };
 
     // 缺陷的机制本身：两根不归一化 ⇒ 两把键 ⇒ 两个会话桶（M312「同一 vault 的两种路径拼写
@@ -1154,6 +1156,7 @@ fn vault_scoping_switch_restore_and_reset() {
         // 刻意与 A 共用同一个 vault 目录名：**归属判据是首行 vault_root、不是目录**——
         // 这一现场正是「文件被手工挪进别的 vault 目录」的形态（design §3）。
         vault_id: VAULT_ID.to_string(),
+        session: None,
     };
     let snap_b = runtime.snapshot(&scope_b, &config);
     assert!(snap_b.messages.is_empty(), "B 是空会话");
@@ -1264,16 +1267,18 @@ fn new_session_idempotent_across_session_states() {
         "连续新会话仍为空"
     );
 
-    // 3) busy 态：仍是 harness_busy 错误信封（不丢在途会话）。
-    runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
-    let err: CommandError = runtime.new_session(&f.scope()).unwrap_err();
-    assert_eq!(err.code, "harness_busy");
-    // 失败无副作用：会话对象还在、仍 busy——再 acquire 照旧被拒。
-    let again: CommandError = runtime
-        .acquire_turn(&f.scope(), &mock_config())
-        .unwrap_err();
-    assert_eq!(again.code, "harness_busy", "失败的新会话不该丢掉在途会话");
-    runtime.release_turn(&f.scope());
+    // 3) 在途态（change harness-multisession-dec16）：新会话不再被 busy 拒绝——在途会话转后台继续跑，
+    //    按令牌仍可达、仍 busy（同一会话再发送照旧 harness_busy），当前槽位是空的新会话。
+    let token = runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
+    runtime.new_session(&f.scope()).unwrap();
+    let pinned = f.scope().pinned(token);
+    let again: CommandError = runtime.acquire_turn(&pinned, &mock_config()).unwrap_err();
+    assert_eq!(again.code, "harness_busy", "转后台的会话仍在途");
+    assert!(
+        runtime.snapshot(&f.scope(), &config).messages.is_empty(),
+        "当前槽位是新的空会话"
+    );
+    runtime.release_turn(&pinned);
 }
 
 #[test]

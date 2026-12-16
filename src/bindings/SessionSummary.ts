@@ -30,4 +30,18 @@ title?: string,
  * 最大值；链上没有任何轮次时回落链上最早的首行信封 ts。None = 无任何可信时间——
  * 排序置后、界面不显示时间格（MUST NOT 用 id 前缀或其它派生值伪造）。
  */
-last_activity_ts?: number, };
+last_activity_ts?: number, 
+/**
+ * 驻留会话的逻辑令牌（change harness-multisession-dec16）：该行对应一个仍在内存里的会话
+ * （当前或后台）时带值；前端据此把清单行对上活动记录、点击时按令牌切换而不是走恢复。
+ * 文件尚未发布的在途 / 排队会话以 `live-<令牌>` 作 `session_id` 出现（design D5）。
+ */
+session_token?: number, 
+/**
+ * 驻留会话此刻是否有轮次在途 / 排队 / 待批（重载后前端账本对账用；非驻留行缺键）。
+ */
+busy?: boolean, 
+/**
+ * 驻留会话的待批项数（同上；缺键 = 0）。
+ */
+waiting?: number, };

@@ -173,6 +173,7 @@ fn run_unit(env: &RunEnv, unit: &Unit, make_client: &MakeClient) -> Value {
             &config::VaultConfig::default().ignore,
         ),
         vault_id: vault_id.clone(),
+        session: None,
     };
     let mut row = json!({
         "id": id, "arm": unit.arm, "rep": unit.rep, "model_label": env.model_label,
