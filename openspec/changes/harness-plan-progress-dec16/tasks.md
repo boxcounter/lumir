@@ -17,7 +17,7 @@
 ## 4. 验证
 - [x] 4.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [ ] 4.2 `cargo test`（src-tauri）、`scripts/gate.sh quick`、`scripts/gate.sh visual` 全绿
-- [ ] 4.3 新增 / 修改的断言逐条做反向必红实测，两次读数记进证据
+- [x] 4.3 新增 / 修改的断言逐条做反向必红实测，两次读数记进证据（读数见 `.local/missions/harness-plan-progress-dec16/mutations.md`：progressVisible 取反 → 红；shouldAutoExpand 每次渲染展开 → 红；Rust 两项 in_progress 判据放宽 → 红；均已还原转绿）
 - [x] 4.4 新增验收场景（scripts/acceptance/scenarios）并重生成 COVERAGE.md
 - [ ] 4.5 截图（新旧）放 `.local/reviews/harness-plan-progress-dec16/`，基线 `--update` 等 Alex 裁决
 - [ ] 4.6 节点 2 记录按 proposal 五态表填写（implemented / released / machine PASS / native PASS / archived）

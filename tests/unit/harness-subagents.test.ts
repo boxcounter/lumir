@@ -27,6 +27,7 @@ import {
   parsePlan,
   progressSummary,
   progressVisible,
+  shouldAutoExpand,
   attentionRunIds,
   parseSubrunRuns,
   reduceSubruns,
@@ -284,11 +285,29 @@ test("progressSummary：n 是已完成项数；折叠行主文案是进行项 ac
   assert.equal(noPlan.total, 0);
 });
 
+test("shouldAutoExpand：只有注意项出现新成员才展开；同一批注意项再渲染不顶开手动折叠", () => {
+  assert.equal(shouldAutoExpand([], new Set()), false);
+  assert.equal(shouldAutoExpand(["r1"], new Set()), true, "待批首次出现：展开");
+  assert.equal(shouldAutoExpand(["r1"], new Set(["r1"])), false, "用户折叠后同一批注意项不再顶开");
+  assert.equal(shouldAutoExpand(["r1", "r2"], new Set(["r1"])), true, "新增一个注意项：再展开一次");
+});
+
 test("progressVisible / attentionRunIds：本轮在跑或有可见 run 才出现；完成后收起；注意项 = 待批 + 未确认失败", () => {
   const plan = parsePlan([{ content: "a", active_form: "正在 a", status: "in_progress" }]);
   assert.equal(progressVisible(false, plan, []), false, "本轮结束且无 run：收起（变体 A）");
   assert.equal(progressVisible(true, plan, []), true, "本轮在跑且有计划：出现");
   assert.equal(progressVisible(true, [], []), false, "本轮在跑但无计划无子任务：只会复述阶段行，不出现");
+  const allDone = parsePlan([
+    { content: "a", active_form: "正在 a", status: "completed" },
+    { content: "b", active_form: "正在 b", status: "completed" },
+    { content: "c", active_form: "正在 c", status: "completed" },
+  ]);
+  assert.equal(
+    progressVisible(true, allDone, []),
+    false,
+    "上一轮 3/3 全完成，下一轮单问答不出现进展条",
+  );
+  assert.equal(progressVisible(true, allDone, started("r9")), true, "全完成的旧计划不压过 live 子任务");
   const running = started("r1");
   assert.equal(progressVisible(false, [], running), true, "后台 live run 常驻");
   assert.deepEqual(attentionRunIds(running, new Set()), []);

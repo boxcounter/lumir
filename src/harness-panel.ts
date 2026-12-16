@@ -3899,15 +3899,23 @@ export function progressSummary(
   };
 }
 
-/** 进展条是否出现：本轮在跑且有计划，或有 live run / 待批 / 未确认失败（`visibleRuns` 非空）。
+/** 进展条是否出现：本轮在跑且计划未全部完成，或有 live run / 待批 / 未确认失败（`visibleRuns` 非空）。
  *  全部收敛且本轮结束 → 不出现（变体 A：不常驻完成汇总）。 */
 export function progressVisible(
   inFlight: boolean,
   plan: readonly PlanItemView[],
   visibleRuns: readonly SubrunView[],
 ): boolean {
-  // 本轮在跑但既无计划也无子任务时，进展条只会复述阶段行（等待响应 / 生成中），不出现。
-  return (inFlight && plan.length > 0) || visibleRuns.length > 0;
+  // 本轮在跑但既无计划也无子任务时，进展条只会复述阶段行（等待响应 / 生成中），不出现；
+  // 上一轮留下的计划若已全部完成，下一轮的单问答也不得把它翻出来（全部完成即视为收起）。
+  const planOpen = plan.length > 0 && plan.some((item) => item.status !== "completed");
+  return (inFlight && planOpen) || visibleRuns.length > 0;
+}
+
+/** 自动展开判据：注意项里出现**新成员**才展开一次；同一批注意项在后续渲染里 MUST NOT 把用户手动折叠的
+ *  进展条再顶开。 */
+export function shouldAutoExpand(attention: readonly string[], seen: ReadonlySet<string>): boolean {
+  return attention.some((id) => !seen.has(id));
 }
 
 /** 需要自动展开的注意项 id 集（待批 run + 未确认失败 run）；出现新成员时进展条自动展开
@@ -11434,7 +11442,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     taskArea.hidden = false;
     // 待批 / 未确认失败新出现：自动展开一次；之后用户折叠不被顶开。
     const attention = attentionRunIds(visible, acknowledgedRuns);
-    if (attention.some((id) => !seenAttention.has(id))) taskCollapsed = false;
+    if (shouldAutoExpand(attention, seenAttention)) taskCollapsed = false;
     seenAttention = new Set(attention);
     const fallback = stageLine.textContent !== "" && inFlight ? (stageLine.textContent ?? "") : t("D1325");
     const summary = progressSummary(plan, visible, fallback);

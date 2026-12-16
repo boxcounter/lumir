@@ -7,6 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CommandError } from "./bindings/CommandError";
+import type { PlanItem } from "./bindings/PlanItem";
 import type { ReadSnapshot } from "./bindings/ReadSnapshot";
 import type { ExternalTextSnapshot } from "./bindings/ExternalTextSnapshot";
 import type { ExternalDirEntry } from "./bindings/ExternalDirEntry";
@@ -567,7 +568,7 @@ export type HarnessEvent = HarnessEventEnvelope &
     // 的一份序列化），加字段即两端同改、MUST NOT 各列一份键清单（REVIEW.md 「同一语义两处真源」条）。
     // 合同条款见 openspec/specs/harness/spec.md 的「usage 事件与状态快照同键同值」scenario。
     | { type: "usage"; ctx_pct: number; cache_pct_session: number; cache_pct_turn: number; cache_write_tokens: number; cache_write_tokens_session: number; cache_note: "cold_start" | "block_dilution" | null; input_tokens: number; cached_tokens: number; cached_tokens_session: number; context_window: number; has_usage: boolean }
-    | { type: "plan"; items: Array<{ content: string; active_form: string; status: "pending" | "in_progress" | "completed" }> }
+    | { type: "plan"; items: PlanItem[] }
     | { type: "compact"; summary: string }
     // title（change add-session-auto-naming，design D11）：会话标题即时更新。载荷只有标题
     // 字符串；前端只改会话名文本与 tooltip（不重渲染 transcript、不动滚动 / 焦点 / 清单
