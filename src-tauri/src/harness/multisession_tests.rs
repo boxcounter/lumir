@@ -158,6 +158,8 @@ fn list_rows_carry_tokens_and_unpublished_busy_sessions_get_a_row() {
         title: None,
         last_activity_ts: Some(1),
         session_token: None,
+        busy: None,
+        waiting: None,
     }];
     decorate_with_residents(
         &mut rows,
@@ -166,6 +168,7 @@ fn list_rows_carry_tokens_and_unpublished_busy_sessions_get_a_row() {
                 token: 7,
                 file_id: Some("s1700000000000-abcdef".into()),
                 busy: false,
+                waiting: 0,
                 is_current: true,
                 title: None,
                 first_user_text: None,
@@ -174,6 +177,7 @@ fn list_rows_carry_tokens_and_unpublished_busy_sessions_get_a_row() {
                 token: 9,
                 file_id: None,
                 busy: true,
+                waiting: 0,
                 is_current: false,
                 title: Some("排队中的会话".into()),
                 first_user_text: Some("第一句".into()),
@@ -182,6 +186,7 @@ fn list_rows_carry_tokens_and_unpublished_busy_sessions_get_a_row() {
                 token: 11,
                 file_id: None,
                 busy: false,
+                waiting: 0,
                 is_current: false,
                 title: None,
                 first_user_text: None,

@@ -341,6 +341,14 @@ impl TurnGate {
                 self.cv.notify_all();
                 return true;
             }
+            // 停止先于宣告排队：已被停止的轮次不再发 `turn_queued`（否则前端会留下一条没人收回的
+            // 排队说明），直接退队。
+            if aborted() {
+                state.resumes.retain(|t| *t != ticket);
+                state.news.retain(|t| *t != ticket);
+                self.cv.notify_all();
+                return false;
+            }
             if !announced {
                 announced = true;
                 let stats = TurnGateStats {
@@ -487,6 +495,45 @@ mod turn_gate_tests {
             gate.stats(),
             TurnGateStats {
                 running: 1,
+                queued: 0,
+                limit: 1
+            }
+        );
+    }
+
+    /// park / resume 与停止交错：已停止的 resume 不宣告排队、不占名额；各条收口路径之后名额归零。
+    #[test]
+    fn stop_interleaved_with_park_and_resume_leaves_no_slot_behind() {
+        let gate = leak(1);
+        let a = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        a.park();
+        let b = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
+        // 额度被 b 占着；a 已被停止：resume 直接放弃，且没有宣告排队。
+        let announced = std::sync::atomic::AtomicBool::new(false);
+        let got = a.resume(&|| true, &|_| {
+            announced.store(true, std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(!got, "停止后的 resume 不取名额");
+        assert!(
+            !announced.load(std::sync::atomic::Ordering::SeqCst),
+            "也不残留 turn_queued"
+        );
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 1,
+                queued: 0,
+                limit: 1
+            }
+        );
+        // a 的收口 drop 不得二次释放（它已让出）；b 释放后名额归零。
+        drop(a);
+        assert_eq!(gate.stats().running, 1);
+        drop(b);
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 0,
                 queued: 0,
                 limit: 1
             }

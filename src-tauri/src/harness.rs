@@ -112,25 +112,45 @@ impl VaultScope {
 /// 代码路径与测试因此不变；钉了令牌的 scope（轮次线程、前端命令）先看当前会话的令牌是否吻合，
 /// 不吻合再找后台键。切走当前会话 = 把在途会话从 `root` 挪到 `root#<令牌>`，线程钉的令牌照旧可达。
 pub(crate) trait SessionTable {
-    fn key_of(&self, scope: &VaultScope) -> String;
+    fn key_of(&self, scope: &VaultScope) -> SessionKey;
     fn find(&self, scope: &VaultScope) -> Option<&session::Session>;
     fn find_mut(&mut self, scope: &VaultScope) -> Option<&mut session::Session>;
 }
 
-pub(crate) fn background_key(root: &str, token: u64) -> String {
-    format!("{root}#{token}")
+/// 会话表的键（结构化，不拼字符串前缀——`root#令牌` 的字符串形态会让「以 `#` 结尾的另一个 vault
+/// 根」与后台键混淆）：`token = None` 是该 vault 的**当前会话**，`Some` 是后台会话。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SessionKey {
+    pub(crate) root: String,
+    pub(crate) token: Option<u64>,
 }
 
-impl SessionTable for HashMap<String, session::Session> {
-    fn key_of(&self, scope: &VaultScope) -> String {
+impl SessionKey {
+    pub(crate) fn current(root: &str) -> Self {
+        Self {
+            root: root.to_string(),
+            token: None,
+        }
+    }
+    pub(crate) fn background(root: &str, token: u64) -> Self {
+        Self {
+            root: root.to_string(),
+            token: Some(token),
+        }
+    }
+}
+
+impl SessionTable for HashMap<SessionKey, session::Session> {
+    fn key_of(&self, scope: &VaultScope) -> SessionKey {
         let root = scope.key();
+        let current = SessionKey::current(&root);
         match scope.session {
-            None => root,
+            None => current,
             Some(token) => {
-                if self.get(&root).map(|s| s.subagent_token()) == Some(token) {
-                    root
+                if self.get(&current).map(|s| s.subagent_token()) == Some(token) {
+                    current
                 } else {
-                    background_key(&root, token)
+                    SessionKey::background(&root, token)
                 }
             }
         }
@@ -145,6 +165,43 @@ impl SessionTable for HashMap<String, session::Session> {
     }
 }
 
+/// 当前会话让位（design D2）：在途 / 排队 / 待批的转后台继续跑，空闲的像从前一样退出内存。
+fn demote_current(sessions: &mut HashMap<SessionKey, session::Session>, root: &str) -> bool {
+    match sessions.remove(&SessionKey::current(root)) {
+        Some(old) => {
+            if old.is_busy() {
+                let key = SessionKey::background(root, old.subagent_token());
+                sessions.insert(key, old);
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+/// 找后台会话：按令牌（`live-<令牌>` 行）或按它持有的已发布文件 id。
+fn find_background(
+    sessions: &mut HashMap<SessionKey, session::Session>,
+    root: &str,
+    live_token: Option<u64>,
+    session_id: &str,
+) -> Option<SessionKey> {
+    if let Some(token) = live_token {
+        let key = SessionKey::background(root, token);
+        return sessions.contains_key(&key).then_some(key);
+    }
+    for (key, s) in sessions.iter_mut() {
+        if key.root == root
+            && key.token.is_some()
+            && jsonl::JsonlWriter::session_id_from_path(s.jsonl().path()).as_deref()
+                == Some(session_id)
+        {
+            return Some(key.clone());
+        }
+    }
+    None
+}
+
 /// Harness 运行时状态（tauri managed state）：vault → 会话映射 + 全局限量。
 ///
 /// `Clone` 是给工具循环专线程用的（`Arc` 共享同一份会话表，线程内照旧经 `Mutex` 访问）。
@@ -154,7 +211,7 @@ pub struct Runtime {
 }
 
 struct RuntimeInner {
-    sessions: Mutex<HashMap<String, session::Session>>,
+    sessions: Mutex<HashMap<SessionKey, session::Session>>,
     /// 「新会话」重置后，下一次建立该 vault 会话时的 `opened_from`（reset）——
     /// 文件边界口径：重置 = 旧文件封闭 + 新文件首行 opened_from=reset。懒建立语义不变
     /// （重置本身不建会话），故用这个挂起映射衔接（键随会话建立移除）。
@@ -360,10 +417,9 @@ impl Runtime {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let root = scope.key();
-        let bg_prefix = format!("{root}#");
         let mut out = Vec::new();
         for (key, s) in sessions.iter_mut() {
-            if key != &root && !key.starts_with(&bg_prefix) {
+            if key.root != root {
                 continue;
             }
             let file_id = jsonl::JsonlWriter::session_id_from_path(s.jsonl().path())
@@ -377,7 +433,8 @@ impl Runtime {
                 token: s.subagent_token(),
                 file_id,
                 busy: s.is_busy(),
-                is_current: key == &root,
+                waiting: s.pending_count(),
+                is_current: key.token.is_none(),
                 title: s.title().map(str::to_string),
                 first_user_text,
             });
@@ -748,16 +805,7 @@ impl Runtime {
             .unwrap_or_else(|e| e.into_inner());
         // 「新会话」永远作用于**当前会话**（住在键 root），与 scope 是否钉令牌无关。
         let root = scope.key();
-        let existed = match sessions.remove(&root) {
-            Some(old) => {
-                if old.is_busy() {
-                    let key = background_key(&root, old.subagent_token());
-                    sessions.insert(key, old);
-                }
-                true
-            }
-            None => false,
-        };
+        let existed = demote_current(&mut sessions, &root);
         drop(sessions);
         if existed {
             self.inner
@@ -796,70 +844,31 @@ impl Runtime {
                 format!("非法的 session id：{session_id}"),
             ));
         }
+        // 换入后台会话（`live-<令牌>` 行 / 后台持有的文件）会让出当前会话：先过「未发布批次」守卫，
+        // 与新会话 / 恢复历史同一道（design §3.7）——守卫要自己取 sessions 锁，所以必须在下面的锁之外。
+        let will_swap = {
+            let mut sessions = self
+                .inner
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            find_background(&mut sessions, &scope.key(), live_token, session_id).is_some()
+        };
+        if will_swap {
+            self.guard_unpublished_replacement(scope)?;
+        }
         {
             let mut sessions = self
                 .inner
                 .sessions
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            // 文件尚未发布的驻留会话（清单里的 `live-<令牌>` 行，design D5）：按令牌找后台会话。
-            if let Some(token) = live_token {
-                let root = scope.key();
-                let key = background_key(&root, token);
-                if !sessions.contains_key(&key) {
-                    // 已是当前会话：直切。
-                    if let Some(current) = sessions.get_mut(&root) {
-                        if current.subagent_token() == token {
-                            return Ok(session::SessionResumeInfo {
-                                session_id: session_id.to_string(),
-                                session_token: token,
-                                restored_items: 0,
-                                messages: Vec::new(),
-                                switched: false,
-                                withdrawable: current.withdrawable(),
-                            });
-                        }
-                    }
-                    return Err(session_unknown_error());
-                }
-                if let Some(old) = sessions.remove(&root) {
-                    if old.is_busy() {
-                        sessions.insert(background_key(&root, old.subagent_token()), old);
-                    }
-                }
-                let promoted = sessions.remove(&key).expect("just checked");
-                let info = session::SessionResumeInfo {
-                    session_id: session_id.to_string(),
-                    session_token: token,
-                    restored_items: 0,
-                    messages: promoted.panel().to_vec(),
-                    switched: true,
-                    withdrawable: promoted.withdrawable(),
-                };
-                sessions.insert(root, promoted);
-                return Ok(info);
-            }
-            // 所点文件已被某个后台会话持有：切到它（不 fork、不新增文件、不读源）。
-            // 同一份已发布文件在内存里只允许一个会话持有（design D2）。
             let root = scope.key();
-            let bg_prefix = format!("{root}#");
-            let mut held_in_background: Option<String> = None;
-            for (key, s) in sessions.iter_mut() {
-                if key.starts_with(&bg_prefix)
-                    && jsonl::JsonlWriter::session_id_from_path(s.jsonl().path()).as_deref()
-                        == Some(session_id)
-                {
-                    held_in_background = Some(key.clone());
-                    break;
-                }
-            }
-            if let Some(key) = held_in_background {
-                // 当前会话在途则转后台，空闲则像从前一样退出内存。
-                if let Some(old) = sessions.remove(&root) {
-                    if old.is_busy() {
-                        sessions.insert(background_key(&root, old.subagent_token()), old);
-                    }
-                }
+            let cur = SessionKey::current(&root);
+            // 同一份已发布文件在内存里只允许一个会话持有（design D2）：命中后台会话就换入它，
+            // 不 fork、不新增文件、不读源。
+            if let Some(key) = find_background(&mut sessions, &root, live_token, session_id) {
+                demote_current(&mut sessions, &root);
                 let promoted = sessions.remove(&key).expect("just found");
                 let info = session::SessionResumeInfo {
                     session_id: session_id.to_string(),
@@ -869,10 +878,26 @@ impl Runtime {
                     switched: true,
                     withdrawable: promoted.withdrawable(),
                 };
-                sessions.insert(root, promoted);
+                sessions.insert(cur, promoted);
                 return Ok(info);
             }
-            if let Some(current) = sessions.get_mut(&root) {
+            if let Some(token) = live_token {
+                // 不在后台：已是当前会话 → 直切；否则令牌失效。
+                if let Some(current) = sessions.get_mut(&cur) {
+                    if current.subagent_token() == token {
+                        return Ok(session::SessionResumeInfo {
+                            session_id: session_id.to_string(),
+                            session_token: token,
+                            restored_items: 0,
+                            messages: Vec::new(),
+                            switched: false,
+                            withdrawable: current.withdrawable(),
+                        });
+                    }
+                }
+                return Err(session_unknown_error());
+            }
+            if let Some(current) = sessions.get_mut(&cur) {
                 let current_id = jsonl::JsonlWriter::session_id_from_path(current.jsonl().path());
                 let same_pending = current.jsonl().pending_restore_source() == Some(session_id);
                 if current_id.as_deref() == Some(session_id) || same_pending {
@@ -1161,12 +1186,8 @@ impl Runtime {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let root = scope.key();
-            if let Some(old) = sessions.remove(&root) {
-                if old.is_busy() {
-                    sessions.insert(background_key(&root, old.subagent_token()), old);
-                }
-            }
-            sessions.insert(root, new_session);
+            demote_current(&mut sessions, &root);
+            sessions.insert(SessionKey::current(&root), new_session);
         }
         self.inner
             .pending_open
@@ -1206,17 +1227,16 @@ impl Runtime {
                 .unwrap_or_else(|e| e.into_inner());
             // 当前会话与全部后台会话持有的文件都拒删（运行中 / 待批 / 排队 / 未读驻留）。
             let root = scope.key();
-            let bg_prefix = format!("{root}#");
-            let mut idle_background: Option<String> = None;
+            let mut idle_background: Option<SessionKey> = None;
             for (key, active) in sessions.iter_mut() {
-                if key != &root && !key.starts_with(&bg_prefix) {
+                if key.root != root {
                     continue;
                 }
                 let active_id = jsonl::JsonlWriter::session_id_from_path(active.jsonl().path());
                 if active_id.as_deref() == Some(session_id) {
                     // 当前会话与在途 / 排队 / 待批的后台会话拒删；空闲的后台会话（完成未读 /
                     // 失败）可删——先让它退出内存，下面照常删文件。
-                    if key == &root || active.is_busy() {
+                    if key.token.is_none() || active.is_busy() {
                         return Err(CommandError::new(
                             "harness_session_active",
                             "该会话正在进行中，不能删除",
@@ -1282,7 +1302,7 @@ impl Runtime {
             .unwrap_or_else(|e| e.into_inner());
         let key = sessions.key_of(scope);
         // 撤回只作用于当前会话（住在键 root）：后台会话没有撤回入口，B 换入的槽位必须是 root。
-        if key != scope.key() && sessions.contains_key(&key) {
+        if key.token.is_some() && sessions.contains_key(&key) {
             return Err(CommandError::new(
                 "harness_withdraw_not_applicable",
                 "只能撤回当前会话的最近一条用户消息；请先切到该会话",
@@ -1584,7 +1604,7 @@ impl Runtime {
             .pending_open
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&key);
+            .remove(&key.root);
         Ok(session::WithdrawOutcome {
             needs_confirmation: false,
             tool_names,
@@ -2089,6 +2109,8 @@ pub fn list_sessions(scope: &VaultScope) -> Result<Vec<session::SessionSummary>,
         );
         summaries.push(session::SessionSummary {
             session_token: None,
+            busy: None,
+            waiting: None,
             session_id,
             first_user_text: first_user_text(&file),
             ts: file.first_ts,
@@ -2996,6 +3018,7 @@ pub struct Resident {
     /// 已发布文件的 session id；文件尚未落盘（排队中的首次发送等）为 `None`。
     pub file_id: Option<String>,
     pub busy: bool,
+    pub waiting: usize,
     pub is_current: bool,
     pub title: Option<String>,
     pub first_user_text: Option<String>,
@@ -3017,12 +3040,13 @@ pub(crate) fn session_unknown_error() -> CommandError {
 /// 一份建立逻辑必然漂移（REVIEW.md 「同一语义两处真源」条）。建立失败（留存文件打开失败）在插入之前返回，
 /// 不留下半态会话（与收拢前 `acquire_turn` 的 entry 先判后插同口径）。
 fn ensure_session<'a>(
-    sessions: &'a mut HashMap<String, session::Session>,
+    sessions: &'a mut HashMap<SessionKey, session::Session>,
     runtime: &Runtime,
     scope: &VaultScope,
     config: &HarnessConfig,
 ) -> Result<&'a mut session::Session, CommandError> {
-    let key = scope.key();
+    let root = scope.key();
+    let key = SessionKey::current(&root);
     if !sessions.contains_key(&key) {
         let assembled = context::assemble_system(&scope.root);
         let session_id = jsonl::new_session_id();
@@ -3031,7 +3055,7 @@ fn ensure_session<'a>(
             .pending_open
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&key)
+            .remove(&root)
             .unwrap_or("new");
         let open = session_open_payload(
             scope,
@@ -4241,6 +4265,8 @@ pub(crate) fn decorate_with_residents(
             Some(file_id) => {
                 if let Some(row) = rows.iter_mut().find(|r| &r.session_id == file_id) {
                     row.session_token = Some(resident.token);
+                    row.busy = Some(resident.busy);
+                    row.waiting = Some(resident.waiting as u64);
                 }
             }
             None if resident.busy => unpublished.push(session::SessionSummary {
@@ -4250,6 +4276,8 @@ pub(crate) fn decorate_with_residents(
                 title: resident.title,
                 last_activity_ts: Some(jsonl::unix_secs_now()),
                 session_token: Some(resident.token),
+                busy: Some(true),
+                waiting: Some(resident.waiting as u64),
             }),
             None => {}
         }

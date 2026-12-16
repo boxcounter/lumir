@@ -733,7 +733,9 @@ impl RunContext for SessionContext<'_> {
             Ok(ApprovalSignal::Withdrawn) => ApprovalOutcome::Withdrawn,
             Err(_) => ApprovalOutcome::Stale,
         };
-        // 批准后续跑：按「续跑优先」重新取名额；排队期间若被停止则放弃等待（本轮正在收口）。
+        // 批准后续跑：按「续跑优先」重新取名额；已被停止则不宣告排队、直接放弃（本轮正在收口）。
+        // `resume=false` 时这个已批准的工具调用不占名额：它随本轮的停止检查点收口（不再执行），
+        // 名额账与 `TurnSlot` 的 Drop 一致（已让出就不二次释放）。
         if let Some(slot) = self.turn_slot.clone() {
             let runtime = self.runtime;
             let scope = self.scope;

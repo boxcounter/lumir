@@ -797,6 +797,15 @@ pub struct SessionSummary {
     #[ts(type = "number")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_token: Option<u64>,
+    /// 驻留会话此刻是否有轮次在途 / 排队 / 待批（重载后前端账本对账用；非驻留行缺键）。
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<bool>,
+    /// 驻留会话的待批项数（同上；缺键 = 0）。
+    #[ts(optional)]
+    #[ts(type = "number")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<u64>,
 }
 
 /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：`code` 进诊断事件与回执
@@ -1445,6 +1454,11 @@ impl Session {
     /// 定义是 `phase != Idle`，因此与升级前的一位 `busy` **语义逐字相同**；
     /// 六个既有读点（在途拒绝发送 / 新会话、请求停止、会话忙探测、子运行的
     /// `parent_busy` 与唤醒合并、标题任务）一律不改。
+    /// 待批项数（会话列表「待批 N」/ 重载后账本对账用；子运行透传的卡不在这里）。
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
+    }
+
     pub fn is_busy(&self) -> bool {
         self.turn_phase != TurnPhase::Idle
     }

@@ -1566,8 +1566,10 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
     if let Err(e) = fs_io::resolve_in_vault_for_agent(ctx.root, &input.path) {
         return ToolOutput::from_command_error(&e);
     }
-    let content = match fs_io::read_text_file(ctx.root, &input.path) {
-        Ok(content) => content,
+    // 内容与读时 hash 取自**同一次读到的字节**（读账本的基准不能是另一次读：两次读之间文件被改，
+    // 账本就会记下模型没看到的版本，之后的写入比对因此放行过期写）。
+    let (content, read_revision) = match fs_io::read_text_snapshot(ctx.root, &input.path) {
+        Ok(pair) => pair,
         Err(e) => return ToolOutput::from_command_error(&e),
     };
     // 行切分：结尾换行不产生空尾行（total_lines 才是真实行数）。
@@ -1592,12 +1594,10 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         truncated = true;
     }
     if let Some(ledger) = &ctx.reads {
-        if let Ok(revision) = fs_io::file_revision(ctx.root, &input.path) {
-            ledger
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(ledger_key(&input.path), revision);
-        }
+        ledger
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(ledger_key(&input.path), read_revision);
     }
     ToolOutput::ok(serde_json::json!({
         "path": input.path,
@@ -3251,6 +3251,24 @@ mod tests {
         // 自己刚写过：基于同一读结果再 patch 一次（无外部修改）不误报。
         let again = serde_json::json!({"path": "a.md", "edits": [{"old_string": "外部", "new_string": "再改"}]});
         assert!(vault_patch(&again, &c, None).succeeded());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 读账本记下的 hash 就是**返回给模型的那份内容**的 hash（同一次读到的字节算出，不另读一次）。
+    #[test]
+    fn ledger_hash_is_derived_from_the_bytes_returned_to_the_model() {
+        use sha2::{Digest, Sha256};
+        let (root, policy) = fixture_vault("ledger-bytes");
+        std::fs::write(root.join("a.md"), "旧 一\n旧 二\n").unwrap();
+        let ledger = ReadLedger::default();
+        let c = ledger_ctx(&root, &policy, &ledger);
+        let out = vault_read(&serde_json::json!({"path": "a.md"}), &c);
+        assert!(out.succeeded());
+        let returned = out.value["content"].as_str().unwrap();
+        let recorded = ledger.lock().unwrap().get("a.md").cloned().unwrap();
+        // 内容无截断（短文件）时，返回内容 + 结尾换行 = 文件字节；其 SHA-256 必须等于账本记录。
+        let expected = format!("{:x}", Sha256::digest(format!("{returned}\n").as_bytes()));
+        assert_eq!(recorded, expected);
         std::fs::remove_dir_all(&root).ok();
     }
 
