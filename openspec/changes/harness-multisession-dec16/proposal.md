@@ -64,8 +64,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 是 | 〔分支 harness-multisession-dec16 提交序列，见 git log〕 |
+| implemented | 是 | 合并 `30a6d927`（分支 tip `f8681de9`）；独立评审 review-ms r1 merge-with-fixups → r2 增量 merge（绑 `e72c555d`；`f8681de9` 仅场景 724 对账 + 诊断 warn + 回归单测） |
 | released | 否 | 〔本批不打包〕 |
-| machine PASS | 是 | gate quick「GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）」退出码 0；gate visual「GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）」退出码 0 |
-| native PASS | 否 | 场景 994 已写、未跑：无 GUI 驱动，环境 INVALID（非产品 FAIL） |
-| archived | 否 | 〔待归档〕 |
+| machine PASS | 是 | tip `f8681de9`：gate quick「GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）」退出码 0；gate visual「GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）」退出码 0 |
+| native PASS | 是 | lead 2026-12-17 复跑 994 106 108 124 714 724 183 993：8/8 PASS（`.local/acceptance/2026-12-16/summary.md`，worktree harness-multisession-dec16）；首轮 4/7 的三条 FAIL：994 为产品缺陷已修（入口条重画），108/724 为场景针过时（当前会话 × 改为直接拒删，design 第 18 条）已对账 |
+| archived | 是 | 2026-12-17，归档提交与 `--archived` 读数见 docs/backlog.md 归档跟踪队列条目 |

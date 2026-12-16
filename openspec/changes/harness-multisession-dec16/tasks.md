@@ -54,5 +54,5 @@
 - [x] 7.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过（gate quick 内 openspec-validate PASS）
 - [x] 7.2 `scripts/gate.sh quick` 与 `visual` 全绿：quick 「GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）」退出码 0；visual 「GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）」退出码 0；`cargo test` 全绿（lib 1675 passed）
 - [x] 7.3 反向必红读数：写冲突比对——把 `vault_patch` 的比对条件改成 `if false && …`，`patch_after_read_is_rejected…` 判红（panicked tools.rs:3223），恢复后判绿；视觉场景——把 `routesToView` 的令牌吻合判据改成 `viewToken !== null`，「会话列表：四态读数」判红（1 failed / 4 passed），恢复后 5 passed。其余新断言（会话表寻址、闸、账本）为纯模型 / 单测，未逐条做变异，在此如实登记。
-- [ ] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；`docs/backlog.md` 归档跟踪队列落一条记录。
-- [ ] 7.5 **未完成**：本会话没有 GUI 驱动（`node scripts/acceptance/run.mjs 994` 报「没有可用的 GUI 驱动」，环境 INVALID，不计产品 FAIL），真机 native PASS 待有驱动的会话补跑。动态证据（并行运行、通知、冲突）在真机复验：`pnpm tauri dev` + 当前 harness 的 computer use，证据落 `.local/acceptance/`。
+- [x] 7.4 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写；`docs/backlog.md` 归档跟踪队列落一条记录。（lead 2026-12-17 填写）
+- [x] 7.5 真机 native：lead 2026-12-17 在有 GUI 驱动的会话复跑 994 与会话 / 子代理回归集 8/8 PASS（证据 `.local/acceptance/2026-12-16/`）。
