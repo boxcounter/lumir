@@ -848,7 +848,7 @@ modeline 边界不可读、探针退出码 2）时，该次判定 MUST NOT 记�
 
 - 错误句 SHALL 带前缀字形「✕」（对辅助技术隐藏，可见文本不依赖它）与 `--fw-semibold` 字重。
 - 块级错误（字段错误句、行级错误句、harness 错误行）SHALL 带 3px 实心 `--danger` 左条。
-- 错态输入框的边线 SHALL 为 2px 实心 `--danger`，粗于同页普通输入框的 1px。
+- 错态输入框的边线 SHALL 为视觉线宽 2px 的实心 `--danger`，可由 1px 边框加 1px inset 描边构成（状态切换不得改变布局线宽），粗于同页普通输入框的 1px。
 - 错误横幅 SHALL 带 5px `--danger` 左条，其余边 1px；底栏错误状态 SHALL 带字形与半粗字重。
 - 线宽 SHALL 取整数像素；MUST NOT 依赖 1.4px 与 1px 的差别表达错误。
 

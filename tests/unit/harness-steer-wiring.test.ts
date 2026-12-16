@@ -301,8 +301,8 @@ test("标注判据：被抢占响应没有可见正文时不挂（thinking-only 
     ),
     "去掉 has_text 判定后本判据必须如实判红",
   );
-  // ③ 落位的行为判据在同文件下一条（`steerMarkAnchor` + 最小 DOM 替身），这里不再用源码
-  //    正则冒充行为判据（评审 r1 P3-1）。
+  // ③ 落位判据在同文件下一条（`appendMessageStatus` → `ensureMessageActions` → `when.after(mark)`
+  //    并入消息底部操作行），这里不再用源码正则冒充行为判据（评审 r1 P3-1）。
   // ④ IPC 联合必须带 has_text（漏字段 ⇒ handler 收不到真值 ⇒ 标注永不出现）。
   assert.match(IPC_SOURCE, /has_text: boolean/, "steer_consumed 联合必须带 has_text");
   const withoutField = IPC_SOURCE.replace("; has_text: boolean", "");

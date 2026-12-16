@@ -11,7 +11,7 @@
 - [x] 1.4 流式 / 终态断言：流式期间（text / reasoning / tool_call 之后）该轮 assistant 消息无操作行；done / aborted / error 后出现；「已停止」「未完成」「已按你的消息转向」在操作行内且与 when 同一行容器；只调工具无正文的轮次终态仍有 when、无复制钮
 - [x] 1.5 几何 / 键盘断言：复制 / 撤回命中区 28×28、gap ≥ 2、不与任何消息文本矩形（含新增时间文本）相交；复制 success 变宽后不重叠；hover / success 前后布局稳定；`harness-action-targets-nov27.spec.ts` 既有口径继续绿
 - [x] 1.6 逐条反向必红：把 when 放回 who 行 / 隐藏改 `display:none` / 隐藏态去掉 `pointer-events:none` / 流式期提前建操作行 / 标注落回正文末尾 / 去掉 `is-latest-round` 标记 / 去掉 `:focus-within` 显形 —— 每条判红后恢复判绿，红绿读数落 `.local/missions/move-harness-message-actions-dec16/`
-- 备注：5 条变异（去 is-latest-round / 流式提前建操作行 / 标注挂回消息根 / 隐藏改 visibility:hidden / 去掉隐藏态 pointer-events:none）各判红后恢复判绿；读数 `.local/missions/move-harness-message-actions-dec16/mutations.md`。
+- 备注：7 条变异均判红后恢复判绿——原有 5 条（去 is-latest-round / 流式提前建操作行 / 标注挂回消息根 / 隐藏改 visibility:hidden / 去掉隐藏态 pointer-events:none），2026-12-16 补测 2 条：when 放回 who 行（10 failed / 6 passed，EXIT:1）、去掉 `:focus-within` 显形（2 failed / 14 passed，EXIT:1）；补测命令 `LUMIR_VISUAL_PORT=4296 scripts/visual/run.sh scenes/harness-message-action-row-dec16.spec.ts`（chromium + webkit-realua 共 16 用例），恢复后各 16 passed / EXIT:0。读数 `.local/missions/move-harness-message-actions-dec16/mutations.md`。
 - [x] 1.7 把新 spec 加入 `tests/visual/playwright.config.ts` 的 `webkit-realua` `testMatch`（CSS `:focus-within` / 命中 / Tab 序在 WebKit 有差异可能）；chromium 与 webkit-realua 各跑一次
 - 备注：chromium 与 webkit-realua 各 7 passed（chromium 7/7、webkit-realua 7/7；命令 `LUMIR_VISUAL_STRUCTURAL=1 LUMIR_VISUAL_PORT=4418/4419 pnpm --dir tests/visual exec playwright test scenes/harness-message-action-row-dec16.spec.ts --project=…`）。
 
@@ -22,7 +22,7 @@
 - [x] 2.3 `attachCopyButton` 改为把按钮放进操作行；`syncWithdrawButton` 改为挂到操作行的时间 + 复制之后（撤回仍只挂最后一条用户消息）；`--lumir-hp-copy-hit-w` / `syncCopyTargetWidth` 退场（flex gap 承担让位）
 - [x] 2.4 `attachStoppedMark` / `attachIncompleteMark` / `attachSteerInterruptedMark` 改为把标注放进操作行（when 之后、按钮之前），不再另起一行；`steerMarkAnchor` 退场；文案与判定语义不变
 - [x] 2.5 `refreshWhoLines`：重绘 who 角色 + 操作行 when（按 `data-ts` / `data-when-form`）；`applyLabels` 路径不变；`collectTranscriptMessages` / `message-quote-gesture.ts` 的 `metaOf` 改从消息根 `data-msg-ts` 取 `at`（流式期间也能归属）
-- [x] 2.6 `src/harness-panel.css`：新增 `.lumir-hp-msg-actions` 与显隐规则（opacity + pointer-events + 预留高度）；复制 / 撤回改流内 flex 项（保留 28×28 命中盒 / 底板 / padding）；去掉逐按钮 hover 显隐；保留两个 `:focus-visible` 选择器与 `.lumir-hp-withdraw:disabled` 规则原文不动
+- [x] 2.6 `src/harness-panel.css`：新增 `.lumir-hp-msg-actions` 与显隐规则（opacity + pointer-events + 预留高度）；复制 / 撤回改流内 flex 项（保留 28×28 命中盒 / 底板 / padding）；去掉逐按钮 hover 显隐；保留两个 `:focus-visible` 选择器；实现期未动 `.lumir-hp-withdraw:disabled` 规则，合并 `fix-eink-focus-shift-dec16` 后该规则为 disabled 撤回随最新一轮常驻、以 0.45 不透明度显示（编排方 2026-12-16 裁决，见 design §1 / §4）
 - [x] 2.7 全仓回扫旧假设：`grep` `lumir-hp-who .lumir-hp-when` / `lumir-hp-copy-hit-w` / `steerMarkAnchor` / 直接子节点 `lumir-hp-copy` 等，源码与注释一并改准（REVIEW.md「设定类现状断言只读一句话」）
 
 ## 3. 既有断言改准
@@ -41,18 +41,19 @@
 - 备注：场景 `1304-harness-message-action-row-dec16` 已写入（stream fixture；AX count 判复制/撤回钮数：流式中 1/3 → 终态 2/4 → 流中停止 6，撤回钮恒 1）。真机运行与证据见 5.5。
 - [x] 4.3 `scripts/acceptance/README.md` / `COVERAGE.md` 按新增场景与探针（如有）同步；`bash scripts/acceptance/check-suite.sh` 通过
 - 备注：`node scripts/acceptance/coverage.mjs` → 393 场景 / 327 item；`node scripts/acceptance/run.mjs --check` 通过（393）。未新增 probe。
-- [ ] 4.4 视觉基线：先 `scripts/visual/run.sh` 拿到受影响基线清单，把旧 / 新截图放 `.local/reviews/harness-message-action-row-dec16/` 并停下报告；Alex 过目后才 `--update` / `--update-all` 并提交；按 `git log -1 -- <png>` 核对含该元素的整页基线一并更新
+- [x] 4.4 视觉基线：先 `scripts/visual/run.sh` 拿到受影响基线清单，把旧 / 新截图放 `.local/reviews/harness-message-action-row-dec16/` 并停下报告；Alex 过目后才 `--update` / `--update-all` 并提交；按 `git log -1 -- <png>` 核对含该元素的整页基线一并更新
+- 备注：Alex 2026-12-16 授权「改进完了就可以更新基线，无需我裁定」；基线更新提交 `8f00db6b`（`test(visual): 更新操作行相关基线（Alex 2026-12-16 授权：对齐修正后直接更新）`）。
 - [x] 4.5 文档回扫：`docs/specs/pointer-targets.md` 等提及复制 / 撤回显隐的段落如有旧假设，一并改准（只改被本条推翻的句子，不扩写）
 
 ## 5. 验证
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 5.2 `bash scripts/docs-check.sh` 通过（含 Guards 解析、归档对账、lumir skill 一致性）
-- [ ] 5.3 `scripts/gate.sh quick` 绿，照抄 `GATE RESULT` 原文行 + 退出码
-  - 备注（2026-12-16，子代理沙箱）：`scripts/gate.sh quick` 最终读数 `GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1（`.local/missions/move-harness-message-actions-dec16/gate-quick-r2.log`）。2 个 FAIL 均为本会话沙箱的环境限制，不是本 change 面：cargo-test（sandbox_apply EPERM / AppleScript privilege violation 等，全部在 sandbox_escape/fs_io）、perf-fixture-tests（/bin/ps EPERM；base 9b654153 的 git archive 上同样复现）。unit-tests 已从首跑的 1 个 fake-DOM 兼容失败修到全绿（2906 pass）；docs-check / openspec-validate / tsc 全绿。需由编排方在非沙箱环境复跑确认全绿。
-- [ ] 5.4 `scripts/gate.sh visual` 绿（基线更新经 Alex 过目之后），照抄 `GATE RESULT` 原文行 + 退出码
-  - 备注：已跑 `scripts/visual/run.sh`（`visual-r2.log`）→ parallel 2150 passed；serial 1053 passed / 11 failed。10 个是预期基线差（9 `harness-typography-nov23` + 1 `m351` messages），另 1 个 `m423` 钳制前提被操作行占高打破已改（复跑 15 passed）。旧/新截图在父工作树 `.local/reviews/harness-message-action-row-dec16/README.md`，等 Alex 过目后才 `--update` / `--update-all` 并复跑至全绿。
-- [ ] 5.5 真机验收场景运行 PASS，证据 `.local/acceptance/...`（场景 id + `status.txt`）
-  - 备注：场景 `1304-harness-message-action-row-dec16` 已写、`--check` 通过；真机跑在本会话沙箱被 `spawnSync /bin/ps EPERM` 阻断（退出码 2、无证据，`.local/acceptance/acceptance-1304-run1.log`），需在非沙箱环境执行 `LUMIR_CU_BIN=$PWD/scripts/acceptance/drivers/dsh/bin.mjs node scripts/acceptance/run.mjs 1304`。
+- [x] 5.3 `scripts/gate.sh quick` 绿，照抄 `GATE RESULT` 原文行 + 退出码
+  - 备注（2026-12-16，非沙箱）：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0。（早前子代理沙箱跑 `GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1；2 个失败为沙箱环境限制，不是本 change 面：cargo-test 的 sandbox_apply EPERM / AppleScript privilege violation 等，perf-fixture-tests 的 /bin/ps EPERM；证据 `.local/missions/move-harness-message-actions-dec16/gate-quick-r2.log`。）
+- [x] 5.4 `scripts/gate.sh visual` 绿（基线更新经 Alex 过目之后），照抄 `GATE RESULT` 原文行 + 退出码
+  - 备注（2026-12-16，基线更新后）：`GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）`，退出码 1。唯一 FAIL 是 `tests/visual/scenes/editing-oracle.spec.ts:1108` 的 IME 大文档计时 `settleSliceMaxMs 74≥60`：合并前 master `419d8e8b` 的干净 worktree 上 `--repeat-each 5` 为 2 failed / 8 passed，合并后代码上 1 failed / 9 passed，判为合并前既有的计时 flake。`selection-focus-style-dec16` 的 `copy:focus-visible` 基线差为基线 `.lumir-hp-copy` opacity 过渡导致的既有采样竞态，合并后该过渡已移除、不再出现。
+- [x] 5.5 真机验收场景运行 PASS，证据 `.local/acceptance/...`（场景 id + `status.txt`）
+  - 备注（2026-12-16）：真机 6/6 PASS（`1304-harness-message-action-row-dec16` / `96-harness-transcript-restore` / `152-harness-transcript-link-and-time` / `152b-harness-bracket-link-dec12` / `152c-harness-bare-url-cjk-dec13` / `152t-harness-link-tab`）；报告 `.local/worktrees/harness-message-action-row-dec16/.local/acceptance/2026-12-16/summary.md`（1304：18 断言 / 0 失败）。
 - [x] 5.6 新增 / 修改断言逐条反向必红红绿读数落 `.local/`
 - [ ] 5.7 节点 2 记录按 proposal「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按四类归因
