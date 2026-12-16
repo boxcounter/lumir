@@ -49,7 +49,7 @@
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 5.2 `bash scripts/docs-check.sh` 通过（含 Guards 解析、归档对账、lumir skill 一致性）
 - [ ] 5.3 `scripts/gate.sh quick` 绿，照抄 `GATE RESULT` 原文行 + 退出码
-  - 备注（2026-12-16，子代理沙箱）：实跑 `scripts/gate.sh quick` → `GATE RESULT: 14/17 PASS（SKIP 0，沿用 0）`，退出码 1。3 个 FAIL 均为本会话沙箱的环境限制，不是本 change 面：cargo-test（sandbox_apply EPERM / AppleScript privilege violation 等 67 个，全部在 sandbox_escape/fs_io）、perf-fixture-tests（/bin/ps EPERM；在 base 9b654153 的 git archive 上同样复现）、unit-tests（`message-quote-gesture.ts` 的 fake DOM 兼容问题已修，此后 `pnpm test` 2906 pass 全绿）。需由编排方在非沙箱环境复跑确认全绿。
+  - 备注（2026-12-16，子代理沙箱）：`scripts/gate.sh quick` 最终读数 `GATE RESULT: 15/17 PASS（SKIP 0，沿用 0）`，退出码 1（`.local/missions/move-harness-message-actions-dec16/gate-quick-r2.log`）。2 个 FAIL 均为本会话沙箱的环境限制，不是本 change 面：cargo-test（sandbox_apply EPERM / AppleScript privilege violation 等，全部在 sandbox_escape/fs_io）、perf-fixture-tests（/bin/ps EPERM；base 9b654153 的 git archive 上同样复现）。unit-tests 已从首跑的 1 个 fake-DOM 兼容失败修到全绿（2906 pass）；docs-check / openspec-validate / tsc 全绿。需由编排方在非沙箱环境复跑确认全绿。
 - [ ] 5.4 `scripts/gate.sh visual` 绿（基线更新经 Alex 过目之后），照抄 `GATE RESULT` 原文行 + 退出码
   - 备注：已跑 `scripts/visual/run.sh`（`visual-r2.log`）→ parallel 2150 passed；serial 1053 passed / 11 failed。10 个是预期基线差（9 `harness-typography-nov23` + 1 `m351` messages），另 1 个 `m423` 钳制前提被操作行占高打破已改（复跑 15 passed）。旧/新截图在父工作树 `.local/reviews/harness-message-action-row-dec16/README.md`，等 Alex 过目后才 `--update` / `--update-all` 并复跑至全绿。
 - [ ] 5.5 真机验收场景运行 PASS，证据 `.local/acceptance/...`（场景 id + `status.txt`）
