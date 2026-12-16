@@ -6,7 +6,7 @@
 
 - 全局视觉只归 `ui-design-system`：它已经承载「设计 token 层」「三主题与主题选择」「eink 降级规则」「chrome 表面与动效纪律」「视觉基线处置」。列表游标行与默认焦点框都是**跨 capability 的全局视觉口径**，放在这里不依赖某个具体浮层。
 - 不写在 `toc-outline` / `vault-workspace`：那两处已经有「游标」相关条文，且它们关于「指针悬停游标行 MUST NOT 移除游标标记」的段落由另一个 change `popup-nav-pointer-cursor-dec16` 处理。把全局口径塞进某个具体浮层，会再造一个让其它浮层反向引用的「事实来源」。
-- 不新立 ADR：这是一项视觉口径的收敛，不改跨切面架构或技术选型；按 [AGENTS.md](../../../AGENTS.md)「只影响一个 capability 走 OpenSpec」的界线走 OpenSpec。
+- 不新立 ADR：这是一项视觉口径的收敛，不改跨切面架构或技术选型；按 [AGENTS.md](../../../../AGENTS.md)「只影响一个 capability 走 OpenSpec」的界线走 OpenSpec。
 - 本 change 只 `ADDED` 两条 requirement，**不 MODIFIED 任何 living requirement**，因此也不动 `toc-outline` / `vault-workspace` 的悬停段落。按 lead 2026-12-16 裁定，「列表游标行的统一视觉与单一来源」只定义游标行的视觉，悬停与游标的关系由各浮层规格与 `keymap-commands` 统一导航合同管辖；本 change 不对悬停作任何承诺。`popup-nav-pointer-cursor-dec16` 改的是 `keymap-commands` / `toc-outline` / `vault-workspace` 的三条 requirement；双方没有 requirement 重叠、没有基线先后依赖，**不构成有序链**，归档先后互不约束（对方原先把 `ui-design-system` 列为条件性后置 MODIFIED，前提是我方写有 hover 不变句；现已删除，无需再改本条 requirement）。
 - 不是零行为变更，不能用 `.openspec.yaml` 的 `skip_specs: true`：视觉行为确实改变（游标行补齐、焦点框随输入来源变化）。
 - 2026-12-16 节点 1 已批准（Alex 原话「按建议，批准。」）：既有组件自定 `:focus-visible` 样式也收编，但用一条 pointer 来源的高特异性全局压制规则实现，不逐条改写 56 处声明（§4.2）。
@@ -149,13 +149,13 @@
 
 ## 6. 测试、验收与基线
 
-- **视觉计算属性矩阵**（`tests/visual/scenes/`，按 [tests/visual/README.md](../../../tests/visual/README.md) 在文件头写 `// Guards: openspec:ui-design-system/列表游标行的统一视觉与单一来源` 与 `// Guards: openspec:ui-design-system/可聚焦控件的输入来源感知焦点框`）：逐面打开浮层、移动游标，读 `getComputedStyle` 的 `backgroundColor` / `boxShadow` / `color`，断言逐面同值；再读会话名钮在鼠标关闭路径与键盘 `Esc` 关闭路径下的 `outlineStyle` / `outlineWidth` / `outlineColor` / `outlineOffset`。断言只读计算值 / 可访问性状态，不读实现类名。
+- **视觉计算属性矩阵**（`tests/visual/scenes/`，按 [tests/visual/README.md](../../../../tests/visual/README.md) 在文件头写 `// Guards: openspec:ui-design-system/列表游标行的统一视觉与单一来源` 与 `// Guards: openspec:ui-design-system/可聚焦控件的输入来源感知焦点框`）：逐面打开浮层、移动游标，读 `getComputedStyle` 的 `backgroundColor` / `boxShadow` / `color`，断言逐面同值；再读会话名钮在鼠标关闭路径与键盘 `Esc` 关闭路径下的 `outlineStyle` / `outlineWidth` / `outlineColor` / `outlineOffset`。断言只读计算值 / 可访问性状态，不读实现类名。
 - **两个引擎各跑一次**：缺陷现场是 WebKit 的 `:focus-visible` 启发式，要把新 spec 加入 `tests/visual/playwright.config.ts` 的 `webkit-realua` `testMatch`（只改 chromium 等于没测真机风险分支）。
 - **既有 `:focus-visible` 全量核对**：按 §4.2 清单扫描 4 个样式文件（56 行 → 34 组规则 / 53 个选择器）：pointer 来源下 36 个声明 outline 的非排除选择器计算 `outline-style: none`，keyboard 来源下恢复各自原值（含 `:root[data-theme="eink"]` 的 `outline-color` 覆盖）；11 个排除选择器在 keyboard / pointer 两种来源下都保持原值；6 个只有显形 / 提色的选择器不算焦点框、记录其非 outline 声明不受影响；并断言 `:focus-visible` 规则里没有 `!important`（当前 0 处，新增即判红）。
 - **反向必红**：每条新断言先造必须让它 FAIL 的输入（游标底色改成别的值、去掉共享描边、把 pointer 态 outline 改回 UA 默认、把 keyboard 态改成 none、把 eink `--sel-text` 改掉、把某条既有自定 2px 描边在 pointer 下恢复、把某条排除的 input 压成 none），实测判红，恢复后判绿；两次读数留证据。没有反向实测的断言不算已验。
 - **真机验收场景**（`scripts/acceptance`）：新增会话浮层游标 / 焦点场景，覆盖「鼠标点开并关闭 → 会话名钮无框」「键盘打开后 Esc 关闭 → 1px currentColor」「键盘开浮层时游标行是 `--sel` + 内描边且不叠默认框」。当前套件的断言形态读不了 `getComputedStyle`；按既有 `layoutProbe` / `quoteProbe` 的只读 dev-only 探针先例补一个只读样式探针（返回上述计算值，不改 DOM / 焦点 / 选区），另配 AX 的 `focused` 与截图读数；补 `COVERAGE.md` 与 `--check`。探针只在验收实例的 dev 入口注入。
 - **门禁**：`scripts/gate.sh visual` 本地绿（照抄 `GATE RESULT` 原文行与退出码）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict`；`bash scripts/docs-check.sh`（含 Guards 解析、归档对账与内置 lumir skill 一致性）。
-- **视觉基线**：新增描边（键位面板、harness 菜单）与新的焦点框可能改变元素级 / 整页基线。任何 `tests/visual/baselines/**` 变化须先重截、并排过目、经 Alex 批准后才 `--update`；沿用「删 / 改 UI 后按 `git log -1 -- <png>` 核对含该元素的整页基线」的纪律（见 [tests/visual/README.md](../../../tests/visual/README.md)）。
+- **视觉基线**：新增描边（键位面板、harness 菜单）与新的焦点框可能改变元素级 / 整页基线。任何 `tests/visual/baselines/**` 变化须先重截、并排过目、经 Alex 批准后才 `--update`；沿用「删 / 改 UI 后按 `git log -1 -- <png>` 核对含该元素的整页基线」的纪律（见 [tests/visual/README.md](../../../../tests/visual/README.md)）。
 - **AI 入口**：本 change 无 AI 可见能力；`ui-design-system` 已在 `scripts/lumir-skill-exempt.json` 中豁免（理由：界面设计令牌与规范，开发者约束，与用户操作无关）。归档后仍跑 `node scripts/gen-lumir-skill.mjs --check` 确认生成物未漂移。
 
 ## 7. 风险与已知边界

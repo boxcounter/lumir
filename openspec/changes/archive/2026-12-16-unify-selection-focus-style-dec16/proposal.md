@@ -6,7 +6,7 @@
 
 ## Why
 
-**现象。** 在 harness 面板里，会话名钮与会话浮层（会话历史列表）没有自己的游标 / 焦点样式，露出 WKWebView 的默认蓝色焦点框。鼠标操作之后，会话名钮可能露出蓝框：根因是 pointer 之后的程序化聚焦被判成 `:focus-visible`——`closeSessPop` 以程序化 `sessionButton.focus()` 交还焦点（[src/harness-panel.ts](../../../src/harness-panel.ts) 约 13188–13191 行；它在 `Esc` 层与 ⌘⇧H 两条路径上调用），WKWebView 的 `:focus-visible` 启发式会把程序化聚焦判成键盘焦点，即使此前最近的操作是鼠标。如实说明：鼠标收起会话浮层的三条路径（再点会话名钮、点浮层外、选中一项）走 `setSessPop(false)`，**不**交还焦点；鼠标关闭后焦点或留在会话名钮（Chromium 点按钮即聚焦）、或不在任何元素上（WKWebView 点按钮不聚焦）。2026-12-16 独立评审 r1 P2-1 据此修订本句（原文误称鼠标关闭路径经程序化交还焦点）。
+**现象。** 在 harness 面板里，会话名钮与会话浮层（会话历史列表）没有自己的游标 / 焦点样式，露出 WKWebView 的默认蓝色焦点框。鼠标操作之后，会话名钮可能露出蓝框：根因是 pointer 之后的程序化聚焦被判成 `:focus-visible`——`closeSessPop` 以程序化 `sessionButton.focus()` 交还焦点（[src/harness-panel.ts](../../../../src/harness-panel.ts) 约 13188–13191 行；它在 `Esc` 层与 ⌘⇧H 两条路径上调用），WKWebView 的 `:focus-visible` 启发式会把程序化聚焦判成键盘焦点，即使此前最近的操作是鼠标。如实说明：鼠标收起会话浮层的三条路径（再点会话名钮、点浮层外、选中一项）走 `setSessPop(false)`，**不**交还焦点；鼠标关闭后焦点或留在会话名钮（Chromium 点按钮即聚焦）、或不在任何元素上（WKWebView 点按钮不聚焦）。2026-12-16 独立评审 r1 P2-1 据此修订本句（原文误称鼠标关闭路径经程序化交还焦点）。
 
 **根因有两条，都是「同一语义多处手写」：**
 
@@ -43,7 +43,7 @@
 - **与其他 change 的关系**：按 lead 2026-12-16 裁定，本 change 的 `ui-design-system`「列表游标行的统一视觉与单一来源」不对悬停作任何承诺（已删去 hover 不变句与「悬停结果不改写」场景，改为「本条只定义游标行的视觉，悬停与游标的关系由各浮层规格与 `keymap-commands` 统一导航合同管辖」）。`popup-nav-pointer-cursor-dec16` 改的是 `keymap-commands` / `toc-outline` / `vault-workspace` 的三条 requirement；本 change 只 `ADDED` `ui-design-system` 的两条，不 MODIFIED 它们的任何 requirement，**没有 requirement 重叠，不构成有序链**，可并行、归档先后互不约束；对方原先把 `ui-design-system` 列为条件性后置 MODIFIED 的前提（我方写有 hover 不变句）已不存在，无需再改本条 requirement。实现层两案可能触及 `src/style.css` 的同一批块（它删除行级 `:hover` 与旧例外，本 change 迁走游标行声明），合入时按真实文件冲突协调，不产生规格基线依赖。
 - **影响的代码**：`src/style.css`（游标行共用来源 + keyboard `:where` 兜底 + pointer 高特异性全局压制）、`src/harness-panel.css`（删掉与共用来源重复的声明，若有）、新增 `src/input-source.ts`、`src/main.ts` 的启动安装；不改 `src/harness-panel.ts` 的导航 / 关闭 / 焦点归还逻辑，也不逐条改写 4 个样式文件里的既有 `:focus-visible` 声明。
 - **影响的测试**：新增 / 扩展 `tests/visual/scenes/` 的计算属性矩阵场景（并登记 `webkit-realua`），新增 `tests/unit/input-source.test.ts`，并新增对 4 个样式文件 56 处自定 `:focus-visible` 的逐条扫描断言（pointer / keyboard 两态 + `!important` 扫描）；`scripts/acceptance` 新增真机场景（若现有套件没有读取计算样式的动作，按 `layoutProbe` / `quoteProbe` 的只读 dev-only 探针先例补一个只读样式探针）。元素级 / 整页视觉基线可能因新增描边与焦点样式变化，须 Alex 过目后更新。
-- **关联约束**：`docs/specs/design-tokens-v1.md` 的 token 收敛纪律（零新色值 / 零新 token；沿用既有 `--sel` / `--sel-text` / `currentColor`）；`REVIEW.md`「同一语义两处真源」条；`[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)`（先立不变量与断言，不做只补单一案例的补丁）；[tests/visual/README.md](../../../tests/visual/README.md) 的 Guards 与基线纪律。不触及性能合同与不改写源文件铁律。
+- **关联约束**：`docs/specs/design-tokens-v1.md` 的 token 收敛纪律（零新色值 / 零新 token；沿用既有 `--sel` / `--sel-text` / `currentColor`）；`REVIEW.md`「同一语义两处真源」条；`[rendering-defect-contract-first.md](../../../docs/process/rendering-defect-contract-first.md)`（先立不变量与断言，不做只补单一案例的补丁）；[tests/visual/README.md](../../../../tests/visual/README.md) 的 Guards 与基线纪律。不触及性能合同与不改写源文件铁律。
 
 ## 节点 1：提案评审（2026-12-16 已批准）
 
