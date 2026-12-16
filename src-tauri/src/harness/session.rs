@@ -1068,6 +1068,8 @@ pub struct Session {
     /// 子运行用它判「父会话是否还是当初那一个」——重置 / 恢复 / 切 vault 会丢弃并重建
     /// 会话对象，令牌随之改变，仍在跑的后台 run 在下个检查点收敛为已中止。
     subagent_token: u64,
+    /// 读账本（change harness-multisession-dec16 design D6）：路径 → 读到时的内容 hash。
+    read_ledger: super::tools::ReadLedger,
     /// 子运行中枢（延迟建立在第一次出现子代理场景时）：保留表、并发许可、自动唤醒调度
     /// 都挂在**父会话**的生命周期上——会话对象被丢弃即整块随 `Drop` 收口。
     subagent_hub: Option<Arc<SubagentHub>>,
@@ -1164,6 +1166,7 @@ impl Session {
             review_cursor: 0,
             review_breaker: super::review::DenialTracker::new(),
             subagent_token,
+            read_ledger: Default::default(),
             subagent_hub: None,
             subrun_usage: BTreeMap::new(),
             subrun_runs: BTreeMap::new(),
@@ -1267,6 +1270,11 @@ impl Session {
     }
 
     /// 会话实例令牌（见字段注释）：子运行保存启动时的值，检查点比对。
+    /// 本会话的读账本（`ToolContext::reads` 借它做读时 hash 写时比对）。
+    pub fn read_ledger(&self) -> super::tools::ReadLedger {
+        self.read_ledger.clone()
+    }
+
     pub fn subagent_token(&self) -> u64 {
         self.subagent_token
     }

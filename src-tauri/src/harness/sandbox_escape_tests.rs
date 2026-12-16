@@ -146,6 +146,7 @@ impl Fx {
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
             policy_tool: false,
+            reads: None,
         };
         let out = cli_run_sandboxed(
             &serde_json::json!({"command": command, "args": args}),
@@ -1110,6 +1111,7 @@ fn a_current_vault_nested_in_another_registered_vault_keeps_working() {
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
             policy_tool: false,
+            reads: None,
         };
         Ran::from(cli_run_sandboxed(
             &serde_json::json!({"command": command, "args": args}),
@@ -1656,6 +1658,7 @@ impl Fx {
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
             policy_tool: false,
+            reads: None,
         };
         Ran::from(cli_run_sandboxed(
             &args,

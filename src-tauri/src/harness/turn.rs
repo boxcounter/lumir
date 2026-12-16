@@ -1309,6 +1309,7 @@ pub(crate) fn run_turn_core_with_mode<C: RunContext>(
         web_access: config.web_access.clone(),
         web_abort: ctx.web_abort(),
         policy_tool: ctx.policy_tool_enabled(),
+        reads: ctx.read_ledger(),
     };
 
     let mut rounds: usize = 0;
@@ -6939,6 +6940,7 @@ mod tests {
                     web_access: Default::default(),
                     web_abort: std::sync::Arc::new(|| false),
                     policy_tool: true,
+                    reads: None,
                 };
                 let read = tools::execute(
                     "vault_read",

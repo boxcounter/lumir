@@ -364,6 +364,11 @@ pub trait RunContext {
         false
     }
 
+    /// 本会话的读账本（写冲突检测的读时 hash 来源）；子运行 / 单测上下文缺省 `None`。
+    fn read_ledger(&self) -> Option<super::tools::ReadLedger> {
+        None
+    }
+
     /// 用户回合开始（在 user 消息入队**之前**调用）：交互上下文借此把排队中的后台完成
     /// 通知并入本回合输入、取消待起唤醒并清零链计数（design §12.6.2）。
     fn begin_user_turn(&mut self) {}
@@ -613,6 +618,12 @@ impl RunContext for SessionContext<'_> {
 
     fn policy_tool_enabled(&self) -> bool {
         self.is_interactive()
+    }
+
+    fn read_ledger(&self) -> Option<super::tools::ReadLedger> {
+        self.runtime
+            .with_session(self.scope, |session| session.read_ledger())
+            .ok()
     }
 
     fn web_port(&self) -> Option<std::sync::Arc<dyn super::web::WebToolPort>> {

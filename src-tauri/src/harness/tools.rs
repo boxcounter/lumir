@@ -69,6 +69,27 @@ pub struct ToolContext<'a> {
     /// design §5.3）：**只有交互发送路径**为 true（[`super::run::RunContext::policy_tool_enabled`]）；
     /// cron 交接与子运行恒 false，那时同名调用是清单外的工具名。可见面（定义）与可执行面共用这一个判据。
     pub policy_tool: bool,
+    /// 本会话的读账本（change harness-multisession-dec16 design D6）：路径 → 最近一次读到时的
+    /// 内容 hash（`fs_io::file_revision` 的 SHA-256）。`vault_read` 成功时登记，`vault_patch`
+    /// 落盘前比对：不一致 = 文件在读后被别人改过，拒绝写入并要求重读 + 重新审批。
+    /// `None`（单测 / 子运行）= 不做读时比对，回落批准窗 CAS。
+    pub reads: Option<ReadLedger>,
+}
+
+/// 会话级读账本（见 [`ToolContext::reads`]）。`Arc` 因为账本随会话存亡、工具执行借它。
+pub type ReadLedger = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
+
+/// 账本键：去掉前导 `./`，与模型在 read / patch 里写的同一路径对得上。
+fn ledger_key(path: &str) -> String {
+    path.trim_start_matches("./").to_string()
+}
+
+/// hash 的展示形态（`3f2a…91c`）：错误信息与冲突块用，完整值不外露。
+pub fn short_hash(hash: &str) -> String {
+    if hash.len() <= 8 {
+        return hash.to_string();
+    }
+    format!("{}…{}", &hash[..4], &hash[hash.len() - 3..])
 }
 
 /// 批准预览（ask 档 approval_request 事件的载荷来源）。
@@ -1570,6 +1591,14 @@ fn vault_read(args: &serde_json::Value, ctx: &ToolContext) -> ToolOutput {
         text = text.chars().take(READ_MAX_CHARS).collect();
         truncated = true;
     }
+    if let Some(ledger) = &ctx.reads {
+        if let Ok(revision) = fs_io::file_revision(ctx.root, &input.path) {
+            ledger
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(ledger_key(&input.path), revision);
+        }
+    }
     ToolOutput::ok(serde_json::json!({
         "path": input.path,
         "content": text,
@@ -1903,18 +1932,49 @@ fn vault_patch(
     if let Err(output) = gate_existing_target(ctx, &input.path) {
         return output;
     }
-    let revision = match expected_revision {
-        Some(revision) => revision.to_string(),
-        None => match fs_io::file_revision(ctx.root, &input.path) {
-            Ok(revision) => revision,
-            Err(e) => return ToolOutput::from_command_error(&e),
-        },
+    let key = ledger_key(&input.path);
+    let read_hash = ctx
+        .reads
+        .as_ref()
+        .and_then(|ledger| ledger.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned());
+    let current = match fs_io::file_revision(ctx.root, &input.path) {
+        Ok(revision) => revision,
+        Err(e) => return ToolOutput::from_command_error(&e),
     };
-    match fs_io::fs_patch_file(ctx.root, ctx.policy, &input.path, &input.edits, &revision) {
-        Ok(new_revision) => ToolOutput::ok(serde_json::json!({
-            "path": input.path,
-            "revision": new_revision,
-        })),
+    // 读时 hash 写时比对（批准档与放行档同一规则，design D6）：基准优先取本会话读到该路径时的
+    // hash；没有读记录（凭搜索结果直接改）回落批准窗的预览基准；allow 档两者都没有时才取执行
+    // 时刻值（此时 current == revision，不会误报）。
+    let baseline = read_hash
+        .clone()
+        .or_else(|| expected_revision.map(str::to_string))
+        .unwrap_or_else(|| current.clone());
+    if read_hash.is_some() && baseline != current {
+        let mut output = ToolOutput::err(
+            "document_conflict",
+            format!(
+                "写入被拒：文件 {} 在你读取之后已被修改（读时 {} → 当前 {}），未写入任何内容。请重新读取该文件，基于最新内容重新提出修改；新的修改需要重新审批。",
+                input.path,
+                short_hash(&baseline),
+                short_hash(&current),
+            ),
+        );
+        output.value["read_hash"] = serde_json::json!(short_hash(&baseline));
+        output.value["current_hash"] = serde_json::json!(short_hash(&current));
+        return output;
+    }
+    match fs_io::fs_patch_file(ctx.root, ctx.policy, &input.path, &input.edits, &baseline) {
+        Ok(new_revision) => {
+            if let Some(ledger) = &ctx.reads {
+                ledger
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key, new_revision.clone());
+            }
+            ToolOutput::ok(serde_json::json!({
+                "path": input.path,
+                "revision": new_revision,
+            }))
+        }
         Err(e) => ToolOutput::from_command_error(&e),
     }
 }
@@ -2996,6 +3056,7 @@ mod tests {
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
             policy_tool: true,
+            reads: None,
         }
     }
 
@@ -3093,6 +3154,7 @@ mod tests {
                 abort_flag.load(std::sync::atomic::Ordering::SeqCst)
             }),
             policy_tool: false,
+            reads: None,
         };
         let args = serde_json::json!({"query": "synthetic"});
         let cancelled = execute_with_revision(
@@ -3120,6 +3182,84 @@ mod tests {
         assert!(!glob_match("*.md", "notes/a.txt"));
         assert!(glob_match("*", "anything"));
         assert!(glob_match("**/b.md", "x/y/b.md"));
+    }
+
+    /// 带读账本的上下文（写冲突检测，change harness-multisession-dec16 design D6）。
+    fn ledger_ctx<'a>(
+        root: &'a std::path::Path,
+        policy: &'a IgnorePolicy,
+        ledger: &ReadLedger,
+    ) -> ToolContext<'a> {
+        let mut c = ctx(root, policy, &[]);
+        c.reads = Some(ledger.clone());
+        c
+    }
+
+    fn patch_args() -> serde_json::Value {
+        serde_json::json!({"path": "a.md", "edits": [{"old_string": "旧", "new_string": "新"}]})
+    }
+
+    /// 读后文件被别处改写：放行档（无预览基准）与批准档（带预览基准）同样被拒，文件不变。
+    #[test]
+    fn patch_after_read_is_rejected_when_the_file_changed_in_between() {
+        let (root, policy) = fixture_vault("conflict");
+        std::fs::write(root.join("a.md"), "旧 一\n旧 二\n").unwrap();
+        let ledger = ReadLedger::default();
+        let c = ledger_ctx(&root, &policy, &ledger);
+        assert!(vault_read(&serde_json::json!({"path": "a.md"}), &c).succeeded());
+        // 另一会话 / 用户在读之后改了文件。
+        std::fs::write(root.join("a.md"), "旧 一\n旧 二\n外部追加\n").unwrap();
+        let before = std::fs::read(root.join("a.md")).unwrap();
+        for revision in [None, Some(fs_io::file_revision(&root, "a.md").unwrap())] {
+            let out = execute_with_revision(
+                "vault_patch",
+                &patch_args(),
+                &c,
+                revision.as_deref(),
+                &|| false,
+            );
+            assert!(!out.succeeded());
+            assert_eq!(out.value["code"], "document_conflict");
+            assert!(out.value["message"].as_str().unwrap().contains("重新读取"));
+            assert!(out.value["read_hash"].is_string() && out.value["current_hash"].is_string());
+            assert_ne!(out.value["read_hash"], out.value["current_hash"]);
+            assert_eq!(std::fs::read(root.join("a.md")).unwrap(), before, "未写入任何内容");
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 重读后账本更新：同一补丁基于新内容通过；自己写成功后账本随之更新，连续两次写不误报。
+    #[test]
+    fn reread_refreshes_the_ledger_and_own_writes_do_not_conflict() {
+        let (root, policy) = fixture_vault("conflict-reread");
+        std::fs::write(root.join("a.md"), "旧 一\n").unwrap();
+        let ledger = ReadLedger::default();
+        let c = ledger_ctx(&root, &policy, &ledger);
+        vault_read(&serde_json::json!({"path": "a.md"}), &c);
+        std::fs::write(root.join("a.md"), "旧 一\n外部\n").unwrap();
+        assert!(!vault_patch(&patch_args(), &c, None).succeeded());
+        // 重读 → 账本更新 → 通过。
+        vault_read(&serde_json::json!({"path": "a.md"}), &c);
+        assert!(vault_patch(&patch_args(), &c, None).succeeded());
+        // 自己刚写过：基于同一读结果再 patch 一次（无外部修改）不误报。
+        let again = serde_json::json!({"path": "a.md", "edits": [{"old_string": "外部", "new_string": "再改"}]});
+        assert!(vault_patch(&again, &c, None).succeeded());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 没有读记录（凭搜索结果直接改）回落批准窗 CAS：预览基准过期即 document_conflict。
+    #[test]
+    fn no_read_record_falls_back_to_the_preview_revision() {
+        let (root, policy) = fixture_vault("conflict-cas");
+        std::fs::write(root.join("a.md"), "旧 一\n").unwrap();
+        let ledger = ReadLedger::default();
+        let c = ledger_ctx(&root, &policy, &ledger);
+        let stale = fs_io::file_revision(&root, "a.md").unwrap();
+        std::fs::write(root.join("a.md"), "旧 一\n外部\n").unwrap();
+        let out = execute_with_revision("vault_patch", &patch_args(), &c, Some(&stale), &|| false);
+        assert!(!out.succeeded());
+        assert_eq!(out.value["code"], "document_conflict");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
@@ -4166,6 +4306,7 @@ mod tests {
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
             policy_tool: false,
+            reads: None,
         }
     }
 
@@ -5512,6 +5653,7 @@ mod tests {
             web_access: Default::default(),
             web_abort: std::sync::Arc::new(|| false),
             policy_tool: false,
+            reads: None,
         };
         let _counter_lock = skill_content_test_lock();
         reset_skill_content_load_count();
