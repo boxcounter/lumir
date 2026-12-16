@@ -2533,6 +2533,75 @@ test("clickEditor 的非 real 通道（M762，r1 评审 P2-1）：同一份窗�
   assert.ok(Math.abs(a.click.y / ay - b.click.y / by) < 1, `同一落点在两代密度下漂了：${a.click.y} vs ${b.click.y}`);
 });
 
+test("click 的 {x,y} 是窗口点（2026-12-16）：runner 自己取 mode=full 快照，2048 宽截图下折成 ×1.7067 的像素", async () => {
+  // 唯一的例外此前是：无修饰键的 `do: click {x,y}` 把坐标原样交给驱动，驱动按「上一次
+  // mode=full 快照的截图像素」解释——同一份标定在 KimiCU 0.6.8 把截图长边 1152 → 2048 后
+  // 落到另一个物理点（场景 1303 按 mode=ax 窗口点写 753,20 就点空）。现在它与 drag /
+  // doubleClick / clickEditor 同口径：{x,y} 是窗口局部点；runner 自己取所需 mode=full 快照，
+  // 用 pointToShotPx 折成驱动要的截图像素（不再要求前一步先有 shot）。
+  const clickOnceAt = async (shot) => {
+    const clicks = [];
+    const states = [];
+    const { text } = clickEditorDump({ shot });
+    const cu = {
+      state: async (_pid, opts) => {
+        states.push(opts);
+        return { text, image: null };
+      },
+      click: async (_pid, opts) => {
+        clicks.push(opts);
+        return "ok";
+      },
+    };
+    const { status } = await drive(
+      tmpRoot(`click-coords-${shot.w}`),
+      { steps: [{ name: "点窗口坐标", do: "click", target: { x: 600, y: 300 } }] },
+      { cu },
+    );
+    assert.equal(status, "PASS", `click 步骤应成功，实际 ${status}`);
+    assert.equal(clicks.length, 1, `应恰好点一次，实际 ${clicks.length} 次`);
+    assert.ok(
+      states.some((s) => s.mode === "full"),
+      `runner 必须自己取 mode=full 快照（不依赖前一步的 shot），实际 state 调用：${JSON.stringify(states)}`,
+    );
+    return clicks[0];
+  };
+  const a = await clickOnceAt({ w: 1152, h: 768 });
+  const b = await clickOnceAt({ w: 2048, h: 1365 });
+  // 1152×768：600×0.96=576，300×0.96=288。2048×1365：600×1.70667=1024，300×1.70625=511.875→512。
+  assert.equal(a.x, 576, `1152 密度的 click x 错：${a.x}`);
+  assert.equal(a.y, 288, `1152 密度的 click y 错：${a.y}`);
+  assert.equal(b.x, 1024, `2048 密度的 click x 必须是窗口点 ×1.7067：${b.x}（原样透传会是不变的 600）`);
+  assert.equal(b.y, 512, `2048 密度的 click y 必须是窗口点 ×1.70625：${b.y}（原样透传会是不变的 300）`);
+  // 折回窗口点两代密度同值 = 同一物理落点（取整误差 ≤0.5px）。
+  assert.ok(Math.abs(a.x / (1152 / 1200) - b.x / (2048 / 1200)) <= 0.5, `x 物理点漂了：${a.x} vs ${b.x}`);
+  assert.ok(Math.abs(a.y / (768 / 800) - b.y / (1365 / 800)) <= 0.5, `y 物理点漂了：${a.y} vs ${b.y}`);
+});
+
+test("click 的 {x,y} 读不到窗口几何时显式报错，不回退成未换算的裸坐标点击", async () => {
+  const clicks = [];
+  const cu = {
+    state: async () => ({
+      text: "# Lumir App State\n\n- app: Lumir\n- pid: 1\n- element_count: 1\n",
+      image: null,
+    }),
+    click: async (_pid, opts) => {
+      clicks.push(opts);
+      return "ok";
+    },
+  };
+  await assert.rejects(
+    drive(
+      tmpRoot("click-coords-degraded"),
+      { steps: [{ name: "点窗口坐标", do: "click", target: { x: 600, y: 300 } }] },
+      { cu },
+    ),
+    (e) => /窗口局部点/.test(e.message) && /截图尺寸/.test(e.message),
+    "快照缺窗口矩形 / 截图尺寸时必须报出「算不出窗口点→截图像素换算」的明确错因",
+  );
+  assert.equal(clicks.length, 0, "读不到几何时不得发出未换算的点击");
+});
+
 test("像素采样方块（M762）：patch 是窗口点，同一邻域在两代截图密度下覆盖同一物理边长", () => {
   // 与正文单击同一条纪律（M761 的 64 现场）：patch 原先是**截图像素**，7px 的物理边长从
   // 7.3pt（1152 密度）缩到 4.1pt（2048 密度），eink 的字形采样因此落进行间、亮度跨度塌到 10。

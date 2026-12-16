@@ -1583,6 +1583,8 @@ export function checkScenario(scenario) {
     }
     if (step.do === "click" && step.target?.button !== undefined && !["left", "right", "middle"].includes(step.target.button))
       push(`${at} do=click 的 target.button 只能是 left/right/middle，实际 ${JSON.stringify(step.target.button)}`);
+    if (step.do === "click" && step.target?.x !== undefined && typeof step.target.y !== "number")
+      push(`${at} do=click 的 target 给了 x 就必须给数值 y（两者都是窗口局部点）`);
     if (step.do === "click" && step.target?.modifiers !== undefined) {
       // 修饰键（M379；早期 backlog「`click` 不支持修饰键」条，原文见 git 历史，现行能力见 README 的 `click.modifiers`）：写错键名会静默变成「无修饰键的普通点击」，而场景的断言
       //（如「⌘-点击跟随链接」）会因此假红——在这里按白名单挡掉（KimiCU 之外的通道由套件自己译）。
@@ -5391,7 +5393,33 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
       // 之前只是场景层没把它接出来）。左键仍是默认值，未写 button 的行为一字不变。
       const button = t.button ? { button: t.button } : {};
       if (t.x !== undefined) {
-        return cu.click(p, { x: t.x, y: t.y, ...button, ...(t.count ? { count: t.count } : {}) });
+        // **`{x,y}` 是窗口局部点**（2026-12-16）：与 drag / doubleClick / clickEditor 的 dx/dy 同口径，
+        // 不再是驱动侧的截图像素。修复前这里原样透传给驱动，驱动按上一次 mode=full 快照的截图像素
+        // 解释：KimiCU 0.6.8 把截图长边 1152 → 2048 后，同一组数落到另一个物理点（场景 1303 按
+        // mode=ax 窗口点写 753,20 就点空）。换算只走 `pointToShotPx` 一处（与 scroll / clickEditor
+        // 同一把尺），把窗口点按同一份快照的 `截图尺寸 ÷ 窗口矩形` 折成驱动要的截图像素。
+        //
+        // 这里自己取 mode=full 快照，**不依赖前一步先有 shot**（旧隐性要求：驱动拿不到最近一次
+        // 带图快照就报 `no cached geometry`）。快照同时给换算几何与驱动侧的最近一次 full 读数；
+        // 读不到窗口矩形 / 截图尺寸就抛 InfraError，绝不退回裸坐标透传（那是坐标空间串味）。
+        const ax = await readAx(cu, p, { mode: "full" });
+        const bounds = windowBounds(ax.text);
+        const shot = screenshotSize(ax.text);
+        if (!bounds || !shot) {
+          throw new InfraError(
+            `do=click 的 {x,y} 是窗口局部点，需要一份 mode=full 快照的窗口矩形与截图尺寸来折算成截图像素；` +
+              `本次快照读不到（窗口矩形=${JSON.stringify(bounds)} / 截图尺寸=${JSON.stringify(shot)}）——` +
+              "快照退化时不能回退成未换算的裸坐标点击",
+          );
+        }
+        const shotPoint = pointToShotPx({ pt: { x: t.x, y: t.y }, bounds, shot });
+        evidence.record({
+          kind: "note",
+          text:
+            `click：窗口局部 ${t.x},${t.y} → 截图 ${shotPoint.x},${shotPoint.y}` +
+            `（窗口 ${bounds.w}×${bounds.h} / 截图 ${shot.w}×${shot.h}）`,
+        });
+        return cu.click(p, { x: shotPoint.x, y: shotPoint.y, ...button, ...(t.count ? { count: t.count } : {}) });
       }
       // 非左键且目标是**节点**时改走坐标路径（M244）：AX 索引路径发的是 AXPress——
       // 「按下这个元素」，产不出鼠标右键（DOM 的 `contextmenu` 靠真实指针事件）。
@@ -6726,7 +6754,8 @@ function patchToPx({ patch, bounds, shot }) {
  *  为什么必须有这一层：截图的密度由上游决定（KimiCU 0.6.8 把长边从 1152 提到 2048，0.96 →
  *  1.707 像素/点），同一组「截图像素」常量在上游改版后指向另一个物理点。已收口的三处消费者：
  *  `sampleWindowPx`（像素断言）、`do: scroll` 的 `target {x,y}`（KimiCU scroll 与滚轮兜底共用）、
- *  `clickEditor`（走 `contentClickGeometry` 的同一套算式）。 */
+ *  `clickEditor`（走 `contentClickGeometry` 的同一套算式）、`do: click` 的 `target {x,y}`
+ *  （2026-12-16，runner 自己取 mode=full 快照后折成驱动的截图像素）。 */
 export function pointToShotPx({ pt, bounds, shot }) {
   return {
     x: Math.round(pt.x * (shot.w / bounds.w)),
