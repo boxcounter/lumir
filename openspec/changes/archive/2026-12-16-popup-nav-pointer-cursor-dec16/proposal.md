@@ -72,7 +72,7 @@ Alex 2026-12-16 节点 1 裁决原话：「按建议，批准。」
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | `7de23ab5` 上 `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`.local/missions/popup-nav-pointer-cursor-dec16/gate-quick-lead.log`）；`scripts/gate.sh visual` → `GATE RESULT: 19/19 PASS（SKIP 0，沿用 1）` 退出码 0（`.local/missions/popup-nav-pointer-cursor-dec16/gate-visual-lead.log`）；视觉基线无变化 |
 | native PASS | 是 | 场景 `945-popup-pointer-cursor-dec16` 新实现 1/1 PASS、旧实现 0/1；`.local/acceptance/popup-nav-pointer-cursor-dec16/new-pass/status.txt` = `PASS`（同目录 `new-pass.log` / `old-fail.log`） |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `1b46f1ca`；`--archived` PASS（`openspec-archive-check: PASS（openspec/changes/archive/2026-12-16-popup-nav-pointer-cursor-dec16：3 条 MODIFIED，对比 100 段；人工恢复 0 段，声明认领 2 段）`） |
 
 ### 归档前
 
@@ -89,5 +89,8 @@ Alex 2026-12-16 节点 1 裁决原话：「按建议，批准。」
 
 ### 归档后
 
-（待归档后补）
+- 归档提交 `1b46f1ca`；`openspec archive` 实际输出：`Task status: ✓ Complete`、`keymap-commands: update`、`toc-outline: update`、`vault-workspace: update`、`~ 1 modified`（keymap-commands / toc-outline）、`+ 1 added` / `- 1 removed` / `→ 1 renamed`（vault-workspace）、`Totals: + 1, ~ 2, - 1, → 1`、`Specs updated successfully.`、`Change 'popup-nav-pointer-cursor-dec16' archived as '2026-12-16-popup-nav-pointer-cursor-dec16'.`
+- 修链：`openspec-archive: 归档后修链 0 处（扫过 6 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS（校验 785 条相对链接，全部可达）`。
+- lumir skill：`openspec-archive: lumir skill 无变化`（`src-tauri/src/harness/skills/lumir/` 无 diff）。
+- `--archived popup-nav-pointer-cursor-dec16`（2026-12-16）：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-16-popup-nav-pointer-cursor-dec16：3 条 MODIFIED，对比 100 段；人工恢复 0 段，声明认领 2 段）`，退出码 0；2 段声明认领为 `vault-workspace` 的「指针悬停不清掉游标」场景与「指针悬停在当前键盘游标行上」WHEN 句。
 
