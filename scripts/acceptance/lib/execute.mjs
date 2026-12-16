@@ -67,6 +67,7 @@ import { waitReady, sendCommand, waitReport, writeImeReport } from "./ime-driver
 import { sendVaultOpenCommand, waitVaultOpenReady, waitVaultOpenReport } from "./vault-open-driver.mjs";
 import { sendLayoutCommand, validateLayoutCommand, waitLayoutReady, waitLayoutReport, writeLayoutReport } from "./layout-probe.mjs";
 import { sendQuoteCommand, waitQuoteReady, waitQuoteReport, writeQuoteReport } from "./quote-probe.mjs";
+import { judgeStyleProbe } from "./style-probe.mjs";
 import { EDITOR_WITNESS_ROUTES, EDITOR_WITNESS_TAG_RE, sendEditorWitnessCommand, waitEditorWitnessReady, waitEditorWitnessReport, writeEditorWitnessReport } from "./editor-witness.mjs";
 import { takeFsScrollSnapshot, waitFsScrollReady } from "./fs-scroll-origin.mjs";
 import { IME_CASES, IME_CASE_NAMES, IME_NATIVE_SEQUENCES } from "../driver/ime-cases.mjs";
@@ -188,6 +189,9 @@ export const ACTIONS = new Set([
   // 消息摘录片段跳回的真实 WKWebView Range 几何（change fix-message-quote-fragment-dec02）：
   // 只读卡片摘录对应的 Range 与 transcript 客户盒的相对几何；报告写隔离 env。
   "quoteProbe",
+  // 只读样式探针（change unify-selection-focus-style-dec16）：读焦点元素的计算焦点框 / 游标行样式与
+  // `:root[data-input-source]`；AX 不暴露计算样式。
+  "styleProbe",
   // 编辑器文档见证探针（只读 CM doc 全文 + 选区 + 输入 route）：读当次 WKWebView 的
   // `view.state.doc`（⌘S 保存链路读的同一份 source of truth）；报告写隔离 env，场景用
   // file.jsonl 断言，用于区分视图 / 源码发散的三类根因。
@@ -1254,6 +1258,20 @@ export function checkScenario(scenario) {
         if (spec.minRows !== undefined && (!Number.isInteger(spec.minRows) || spec.minRows < 1)) {
           push(`${at} do=layoutProbe 的 layout.minRows 需要正整数`);
         }
+      }
+    }
+    if (step.do === "styleProbe") {
+      const spec = step.style;
+      if (!spec || typeof spec !== "object") push(`${at} do=styleProbe 需要 style 对象 { inputSource?, focusedClass?, outline?, cursorRow? }`);
+      else {
+        for (const key of Object.keys(spec)) {
+          if (!["inputSource", "focusedClass", "outline", "cursorRow"].includes(key)) {
+            push(`${at} do=styleProbe 的 style.${key} 未知键（拼错即静默不生效，允许：inputSource / focusedClass / outline / cursorRow）`);
+          }
+        }
+        if (spec.inputSource !== undefined && !["keyboard", "pointer"].includes(spec.inputSource)) push(`${at} do=styleProbe 的 style.inputSource 只能是 keyboard / pointer`);
+        if (spec.outline !== undefined && !["none", "thin-currentColor"].includes(spec.outline)) push(`${at} do=styleProbe 的 style.outline 只能是 none / thin-currentColor`);
+        if (spec.cursorRow !== undefined && spec.cursorRow !== true) push(`${at} do=styleProbe 的 style.cursorRow 只能是 true`);
       }
     }
     if (step.do === "quoteProbe") {
@@ -5658,6 +5676,33 @@ async function doAction(step, { ctx, cu, scenario, vars, pid, evidence }) {
     // 消息摘录片段跳回的真实 WKWebView Range 几何（change fix-message-quote-fragment-dec02）：
     // 只读卡片摘录对应的 Range 与 transcript 客户盒的相对几何。真机不暴露 scrollTop，AX 也不给
     // 静态文本 bbox；报告落隔离 env，动作内按场景期望判 kind / fullyVisible。
+    // 只读样式探针（change unify-selection-focus-style-dec16）：GET /__lumir-style-probe/snapshot，
+    // 用 lib/style-probe.mjs 的 judgeStyleProbe（有单测的同一条判据）判场景期望。
+    case "styleProbe": {
+      if (bundleBinary()) {
+        throw new InfraError(
+          "do=styleProbe 只在 dev flavour 可用：驱动由验收实例的 Vite dev server 注入，bundle 实例没有该端点。" +
+            "请去掉 LUMIR_ACCEPTANCE_BUNDLE 后复跑；本次读数是 INVALID，不用于判产品缺陷。",
+        );
+      }
+      const port = process.env.LUMIR_ACCEPTANCE_PORT ?? 1430;
+      const resp = await fetch(`http://127.0.0.1:${port}/__lumir-style-probe/snapshot`, { cache: "no-store" });
+      if (!resp.ok) {
+        throw new InfraError(`styleProbe 读不到快照（HTTP ${resp.status}）——驱动未注入或端点不可达，不是产品 FAIL`);
+      }
+      const sample = (await resp.json())?.sample;
+      if (!sample || typeof sample !== "object") throw new InfraError("styleProbe：快照里没有 sample（探针场不成立，不是产品 FAIL）");
+      const f = sample.focused;
+      evidence.record({
+        kind: "note",
+        text:
+          `styleProbe 来源 ${sample.inputSource}；焦点 ${f ? `${f.tag}[${f.classes.join(" ")}] outline ${f.outlineStyle} ${f.outlineWidth} ${f.outlineColor} offset ${f.outlineOffset}，` +
+            `color ${f.color}，底 ${f.backgroundColor}（--sel ${f.sel}），box-shadow ${f.boxShadow}` : "无"}`,
+      });
+      const fails = judgeStyleProbe(sample, step.style ?? {});
+      if (fails.length > 0) throw new StepError(`styleProbe：${fails.join("；")}`);
+      return `styleProbe 通过（来源 ${sample.inputSource}）`;
+    }
     case "quoteProbe": {
       if (bundleBinary()) {
         throw new InfraError(
