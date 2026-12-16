@@ -50,4 +50,4 @@
 - [x] 5.4 真机验收场景运行 PASS，证据落 `.local/acceptance/...`（场景 id + `status.txt`）
   - 1303 PASS，证据 `.local/acceptance/2026-12-16/1303-session-pop-focus-style-dec16/`（场景鼠标点击坐标修复提交 dccca985）。评审 r1 后场景追加「⌘⇧H 键盘打开 → 鼠标收起」一步，已在 fe643c6e 按新版复跑：`1/1 PASS`（日志 `.local/missions/unify-selection-focus-style-dec16/acceptance-1303-r1.log`）。
 - [x] 5.5 新增 / 修改断言逐条反向必红实测记录（红 / 绿两次读数）归档到 `.local/`
-- [ ] 5.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因
+- [x] 5.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因

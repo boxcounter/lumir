@@ -54,19 +54,30 @@ Alex 2026-12-16 原话：「按建议，批准。」（经 lead 转述）批准�
 3. **保留破坏性菜单项 `.ft-menu-item.is-danger.is-active` 的 `--danger-tint` 底色例外**（只统一描边与 eink 前景）。
 4. **视觉基线更新维持人肉裁决**：任何 `tests/visual/baselines/**` 变化须 Alex 过目后才 `--update` 提交。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+机器 + 独立评审放行（`docs/process/openspec-workflow.md`「节点 2」五要件）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：尚未实现 | — |
-| released | 不适用：本批不打包 | — |
-| machine PASS | 否：尚未实现 | — |
-| native PASS | 否：尚未实现 | — |
+| implemented | 是 | 合并提交 `377e0fae`（实现 tip `3886a7c0`） |
+| released | 否：本批不打包 | — |
+| machine PASS | 是 | `4b8b86d9` 上 `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`.local/missions/unify-selection-focus-style-dec16/gate-quick-r2.log`）；`scripts/gate.sh visual` → `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`.local/missions/unify-selection-focus-style-dec16/gate-visual-r2.log`） |
+| native PASS | 是 | 场景 `1303-session-pop-focus-style-dec16` 1/1 PASS；`.local/acceptance/2026-12-16/1303-session-pop-focus-style-dec16/status.txt` = `PASS` |
 | archived | 否：待归档 | — |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
+### 归档前
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+1. **方案已批准**：节点 1 Alex 2026-12-16「按建议，批准。」（proposal「节点 1」段）；实现期无静默扩 scope；顺带修复 `60f3900d`（验收起跑自检的安装版提示改指 `--pause-installed`，非本 change 功能面）已记入归档报告。
+2. **独立评审 clean / merge**：review-style `review-r2` clean / merge，评审 tip `3886a7c0`，`.local/reviews/unify-selection-focus-style-dec16/review-r2.md`；r1 not-clean / revise（tip `dccca985`，`.local/reviews/unify-selection-focus-style-dec16/review-r1.md`）的两个 P2 已修。评审后到 tip 只有 tasks.md 勾选（`3886a7c0`），随后合并为 `377e0fae`。
+3. **tasks**：29/29 全勾（5.6 由本记录勾选），无放弃项。
+4. **门禁与真机**：见上表 machine PASS / native PASS 两行（门禁读数在 `4b8b86d9`，其后到评审 tip 只改 tasks.md；基线更新 `43841411` 经 Alex 2026-12-16「更新。」过目）。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 5 份 delta，5 条 MODIFIED，对比 136 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列有且仅有一条 `unify-selection-focus-style-dec16` 条目。
+
+遗留 P3（不阻塞归档；已在 `docs/backlog.md` 待修 findings 登记）：
+- P3-a：`src/input-source.ts:23` 的修饰键清单不含 CapsLock / Fn / AltGraph；macOS WKWebView 上单按这几个键会把 `data-input-source` 切成 keyboard，只让已持焦按钮冒出 1px 框（review-r2 P3-a）。
+- P3-b：「非交互持焦容器」场景 pointer 一侧没有单独视觉断言；由 pointer 侧 `:where` 规则的 `[tabindex]` 成员兜住（`src/style.css:3976`），低风险（review-r2 P3-b）。
+
+### 归档后
+
+（待归档后补）
