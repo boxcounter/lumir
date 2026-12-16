@@ -2137,10 +2137,10 @@
 .lumir-hp-withdraw:disabled {
   cursor: default;
 }
-/* disabled 仍遵守 hover / focus-visible 才显形（流式中不能常驻半透明可见）；显形后用 0.45
-   表达禁用。两条规则的优先级高于上面的显形规则，否则 enabled 的 opacity:1 会把它盖回去。 */
-.lumir-hp-msg:hover .lumir-hp-withdraw:disabled,
-.lumir-hp-withdraw:disabled:focus-visible {
+/* disabled 仍遵守 hover 才显形（流式中不能常驻半透明可见）；显形后用 0.45 表达禁用。
+   本条优先级高于上面的显形规则，否则 enabled 的 opacity:1 会把它盖回去。disabled 的
+   <button> 不进 Tab 序，:focus-visible 不可达，不另写一条死规则。 */
+.lumir-hp-msg:hover .lumir-hp-withdraw:disabled {
   opacity: 0.45;
 }
 

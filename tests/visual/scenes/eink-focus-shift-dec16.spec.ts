@@ -137,6 +137,5 @@ test("流式中 disabled 撤回钮未悬停 opacity 为 0；hover 才显形为 0
   await page.mouse.move(1, 1);
   await expect.poll(() => opacityOf(page, ".lumir-hp-withdraw"), { timeout: 3000 }).toBe(0);
 
-  // disabled 的 <button> 不在 Tab 序里，:focus-visible 不可达；CSS 仍保留
-  // `.lumir-hp-withdraw:disabled:focus-visible`（与启用态的显形规则同形，不另造分支）。
+  // disabled 的 <button> 不在 Tab 序里，:focus-visible 不可达；启用态的 focus-visible 显形规则不受影响。
 });
