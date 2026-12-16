@@ -189,6 +189,7 @@ import { extensionOf, codeLanguageOfPath, isEditablePath, mimeTypeOf, resolveByN
 import { openSearch } from "./search";
 import { createHarnessPanel } from "./harness-panel";
 import { createVaultActivityStore } from "./harness-activity";
+import { createSessionBook, mergeVaultReading } from "./harness-sessions";
 import { escapeDisposition, installEscapeRouter } from "./escape-router";
 import type { HarnessBlockFullscreenPort } from "./harness-panel";
 import { linkDisposition, linkFlashesAfterOpen, openPathAtLine } from "./harness-path-link";
@@ -2595,6 +2596,9 @@ async function undoVaultRemove(entry: RemovedVault): Promise<void> {
 // 装配层创建并注入面板与切换器——**一份**记录同时服务标题栏钮与行标记（单一生产者）。
 // 它是纯内存、非持久化：应用重启 / webview 重载后从空 store 起算（未读水位不回放）。
 const vaultActivity = createVaultActivityStore();
+/** 同 vault 多会话的活动账本（change harness-multisession-dec16）：面板是唯一写者；切换器行的 vault 级
+ *  读数在**读侧**把它与 `vaultActivity` 聚合（任一会话在途 ⇒ 在途；未读失败档优先）。 */
+const sessionBook = createSessionBook();
 
 /** 各 vault 的**实际后端打开根**（稳定 id → `VaultInfo.root`）：只由 `applyVault` 写入。
  *  显式删除 / 重定位时 `drop` 必须按它（`vault_list` / `RemovedVault.path` 是注册表原值，
@@ -2631,8 +2635,15 @@ const switcher: VaultSwitcherHandle = createVaultSwitcher({
   list: () => vaultList(),
   // 行级活动标记：与标题栏钮**同一份**按 vault 键控的记录。键是后端根路径；旧拼写对不上时
   // 按无记录处理（fail-closed，不显示标记、不猜映射）。
-  activityOf: (path) => vaultActivity.of(path),
-  subscribeActivity: (listener) => vaultActivity.subscribe(listener),
+  activityOf: (path) => mergeVaultReading(vaultActivity.of(path), sessionBook.list(path)),
+  subscribeActivity: (listener) => {
+    const stopStore = vaultActivity.subscribe(listener);
+    const stopBook = sessionBook.subscribe(listener);
+    return () => {
+      stopStore();
+      stopBook();
+    };
+  },
   requestSwitch: (row) => guardVaultSwitch(() => switchToVault(row.path)),
   requestAdd: () => requestAddVault(),
   requestRelocate: (row, siblings) => guardVaultSwitch(() => requestRelocate(row, siblings)),
@@ -4054,6 +4065,7 @@ const harnessPanel = createHarnessPanel({  shell,
   editor,
   linkMenu,
   activity: vaultActivity,
+  sessions: sessionBook,
   // 块级全屏（M634）：面板里的代码块 / 表格走既有两个单实例遮罩，来源记「面板」。
   blocks: harnessBlocks,
   // 图片卡放大（change add-harness-image-click-view-dec08）：复用同一个编辑器遮罩实例

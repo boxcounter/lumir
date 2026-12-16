@@ -3049,6 +3049,28 @@ pub(crate) fn run_auto_turn_acquired(
             return false;
         }
     };
+    // 自动回合同样占全局并发名额（design D4：交互会话的轮次来源包括唤醒链）；隔离运行不占。
+    let turn_slot = if runtime.is_isolated() {
+        None
+    } else {
+        let acquired = super::scheduler::TurnSlot::acquire(
+            super::scheduler::TurnGate::global(),
+            &|| {
+                runtime
+                    .with_session(&scope, |s| s.abort_requested())
+                    .unwrap_or(true)
+            },
+            &|stats| sink.emit(events::turn_queued(stats, false)),
+        );
+        match acquired {
+            Some(slot) => Some(std::sync::Arc::new(slot)),
+            None => {
+                emit_terminal_on(&runtime, &scope, sink.as_ref(), events::aborted());
+                runtime.release_turn(&scope);
+                return true;
+            }
+        }
+    };
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ctx = SessionContext::new_with_owned_sink(
             sink.as_ref(),
@@ -3056,7 +3078,8 @@ pub(crate) fn run_auto_turn_acquired(
             &runtime,
             &scope,
             &config,
-        );
+        )
+        .with_turn_slot(turn_slot.clone());
         run_turn_core_with_mode(
             &mut ctx,
             &config,
@@ -5251,8 +5274,8 @@ mod tests {
         );
         assert_eq!(
             calls_of(production, "emit_terminal_on"),
-            5,
-            "无上下文的终态发射语句数变了（预期 5：交互的配置级、panic 与排队期间被停止，自动回合的配置级与 panic）"
+            6,
+            "无上下文的终态发射语句数变了（预期 6：交互的配置级、panic 与排队期间被停止，自动回合的配置级、排队期间被停止与 panic）"
         );
     }
 
