@@ -44,3 +44,21 @@ CI 的 keypress-to-paint 门禁现在近乎掷硬币。master 上没有产品改
 - 规格：perf-measurement 的「keypress-to-paint 测量」「门禁模式与一次性校准」MODIFIED；`docs/specs/perf-measurement.md` 第 2 节与「相对回归门禁」同步。
 - 代码：`scripts/perf/lib/stats.mjs`、`scripts/perf/keypress-to-paint.mjs`、`scripts/perf/check-thresholds.mjs`、`tests/perf/thresholds.json` 及对应 `node:test` 夹具。
 - 无产品代码改动，不涉及视觉 / 真机。属门禁统计口径修正，不占用 ADR 0002 一次性校准额度。
+
+## 节点 2 归档记录
+
+| 状态 | 值 | 证据指针 |
+|---|---|---|
+| implemented | 是 | 实现 0cc2408e，合并 0594d050（合并 tip a63d77dd） |
+| released | 是 | 0.26.0（3e697ffc） |
+| machine PASS | 是 | a63d77dd 上 gate visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）` 退出码 0；合并后 master perf run 5 次 keypress `pass`（见 tasks 4.2） |
+| native PASS | 不适用 | 只改 CI 门禁统计口径，无产品代码 / 真机行为变化 |
+| archived | 见归档后段 | — |
+
+机器 + 独立评审放行（五要件）：
+
+1. 方案：节点 1 lead 代裁 A（Alex 2026-12-15 委托），独立评审 `.local/reviews/propose-spec-gaps-ktp-dec15/node1-review.md` clean；实现期无扩 scope。
+2. 评审：`.local/reviews/propose-spec-gaps-ktp-dec15/impl-review-r1.md` clean（绑 0cc2408e）；其后只有 4d2a882d（P3-1 文档措辞）与 master 合入（版本号），未触及判定代码。
+3. tasks 全勾（4.2 读数与 run id 见 tasks.md）。
+4. 门禁：`.local/reviews/propose-spec-gaps-ktp-dec15/gate-visual-a63d77dd.log` 18/18 PASS；0cc2408e 上 gate all `24/25 PASS`（唯一红 resident-memory，standing decision 覆盖）。合并后 perf run：https://github.com/boxcounter/lumir/actions/runs/49582707354 、/49587674480 、/49599515234 、/49610262591 、/49672401050 均判 `pass`，无 `fast-mode-collapsed`。
+5. 规格对账：archive-check 门禁模式随 docs-check、`validate --all --strict` 见归档前读数。
