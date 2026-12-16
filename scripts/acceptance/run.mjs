@@ -878,6 +878,13 @@ async function main() {
       );
       if (needsQuoteProbe) process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE = "1";
       else delete process.env.LUMIR_ACCEPTANCE_QUOTE_PROBE;
+      // 只读样式探针（change unify-selection-focus-style-dec16）：只有含 `styleProbe` 的场景
+      // 才让 Vite 注入驱动 / 开 `/__lumir-style-probe`；其它场景无感。
+      const needsStyleProbe = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(
+        (step) => step.do === "styleProbe",
+      );
+      if (needsStyleProbe) process.env.LUMIR_ACCEPTANCE_STYLE_PROBE = "1";
+      else delete process.env.LUMIR_ACCEPTANCE_STYLE_PROBE;
       // 只读壳层滚动探针（change align-link-activation-dec11 的 12v）：只有含 `scrollProbe` 动作的
       // 场景才让 Vite 注入驱动 / 开 `/__lumir-scroll-probe`；其它场景无感。
       const needsScrollProbe = [...(scenario.steps ?? []), ...(scenario.teardown ?? [])].some(

@@ -50,6 +50,9 @@ const acceptanceLayout = acceptanceRun && process.env.LUMIR_ACCEPTANCE_LAYOUT ==
 // 与上面的 layout 探针互不遮蔽：两者是独立插件、独立端点（/__lumir-acceptance-layout 与
 // /__lumir-scroll-probe），各自只受自己的环境变量控制。
 const acceptanceScrollProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_SCROLL_PROBE === "1";
+// 只读样式探针（change unify-selection-focus-style-dec16）：含 `styleProbe` 的场景由 run.mjs 设
+// `LUMIR_ACCEPTANCE_STYLE_PROBE=1` 时才装（/__lumir-style-probe，协议复用 scroll-probe-server）。
+const acceptanceStyleProbe = acceptanceRun && process.env.LUMIR_ACCEPTANCE_STYLE_PROBE === "1";
 // 消息摘录片段跳回的只读几何探针（change fix-message-quote-fragment-dec02）：只有含
 // `quoteProbe` 动作的场景由 run.mjs 设 `LUMIR_ACCEPTANCE_QUOTE_PROBE=1` 时才装。生产构建不跑
 // `configureServer`，普通 1420 dev 不带该变量，端点与驱动都不存在。
@@ -681,6 +684,28 @@ function acceptanceScrollProbeDriver() {
   };
 }
 
+/** 仅验收实例：焦点元素计算焦点框 / 游标行样式的只读探针（change unify-selection-focus-style-dec16）。 */
+function acceptanceStyleProbeDriver() {
+  const probe = createScrollProbeServer({ timeoutMs: 5_000 });
+  return {
+    name: "lumir-acceptance-style-probe",
+    apply: "serve" as const,
+    transformIndexHtml() {
+      return [
+        {
+          tag: "script",
+          attrs: { type: "module", src: "/scripts/acceptance/driver/style-probe-driver.mjs" },
+          injectTo: "body" as const,
+        },
+      ];
+    },
+    configureServer(server: { middlewares: { use: (path: string, handler: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void) => void } }) {
+      server.middlewares.use("/__lumir-style-probe", (req, res) => probe.handle(req, res));
+      console.log("[vite] 验收样式探针已装入（/__lumir-style-probe）");
+    },
+  };
+}
+
 // Tauri 2 约定：固定端口、直连、相对 base（见 tauri.conf.json devUrl/frontendDist）
 export default defineConfig({
   base: "./",
@@ -689,6 +714,7 @@ export default defineConfig({
     ...(acceptanceVaultOpen ? [acceptanceVaultOpenDriver()] : []),
     ...(acceptanceLayout ? [acceptanceLayoutProbe()] : []),
     ...(acceptanceScrollProbe ? [acceptanceScrollProbeDriver()] : []),
+    ...(acceptanceStyleProbe ? [acceptanceStyleProbeDriver()] : []),
     ...(acceptanceQuoteProbe ? [acceptanceQuoteProbeDriver()] : []),
     ...(acceptancePartialTree ? [acceptancePartialTreeProbe()] : []),
     ...(acceptanceEditorWitness ? [acceptanceEditorWitnessProbe()] : []),
