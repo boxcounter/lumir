@@ -11479,8 +11479,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 行节点一律移除——map 与 DOM 曾经分家（跨 vault 切换只清 map 不删节点），这里兜住未来
     // 任何新的「只清表不清 DOM」源头。段标题节点（无 data-run）不在对账范围。
     for (const child of [...taskList.children]) {
-      if (!(child instanceof HTMLElement) || child.classList.contains("lumir-tp-sec")) continue;
-      const runId = child.dataset.run;
+      // 测试替身 DOM 没有 HTMLElement 全局：按鸭子类型读 classList / dataset。
+      const node = child as HTMLElement;
+      if (node.classList?.contains("lumir-tp-sec")) continue;
+      const runId = node.dataset?.run;
       if (runId === undefined || !visibleIds.has(runId)) child.remove();
     }
     for (const run of visible) {
@@ -12769,7 +12771,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 冻结、Stop 不隐藏、点击无效）。表与 DOM 必须同一次收走。
     // 只清行节点：计划段与段标题是进展条的常驻骨架（按 data-run 区分）。
     for (const child of [...taskList.children]) {
-      if (child instanceof HTMLElement && child.dataset.run !== undefined) child.remove();
+      if ((child as HTMLElement).dataset?.run !== undefined) child.remove();
     }
     taskRowEntries.length = 0;
     wakeNotice = null;
