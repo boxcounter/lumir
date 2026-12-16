@@ -1096,6 +1096,7 @@ mod tests {
         assert_eq!(
             definitions.len(),
             tools::TOOL_NAMES.len()
+                + 1 // update_plan（交互路径追加）
                 + tools::CRON_TOOL_NAMES.len()
                 + tools::policy_definitions().len()
                 + tools::settings_definitions().len()
@@ -1161,6 +1162,7 @@ mod tests {
             definitions.len(),
             tools::definitions().len()
                 + 1
+                + 1 // update_plan（交互路径追加）
                 + tools::CRON_TOOL_NAMES.len()
                 + tools::policy_definitions().len()
                 + tools::settings_definitions().len()
@@ -1262,6 +1264,7 @@ mod tests {
             ctx.tool_definitions().len(),
             tools::definitions().len()
                 + 1
+                + 1 // update_plan（交互路径追加）
                 + tools::CRON_TOOL_NAMES.len()
                 + tools::policy_definitions().len()
                 + tools::settings_definitions().len()

@@ -2763,6 +2763,10 @@
    - eink 降级：色块退成描边 / 无色，语义只靠字形与文字。 */
 .lumir-tp {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  /* 标题行 + 展开体合占 pane 的 40%（Alex 2026-12-16 裁决）；展开体内部滚动。 */
+  max-height: var(--lumir-tp-max, 40%);
   border-top: 1px solid var(--border);
   background: var(--agent-bg);
   font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
@@ -2771,9 +2775,10 @@
   display: none;
 }
 .lumir-tp-head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-4);
   width: 100%;
   padding: var(--sp-3) var(--sp-4);
   border: none;
@@ -2790,6 +2795,7 @@
   background: var(--hover);
 }
 .lumir-tp-title {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2797,16 +2803,53 @@
   font-weight: var(--fw-semibold);
   color: var(--text);
 }
+/* 展开指示符是文本字形 ▸ / ▾（由脚本按折叠态写入），不再靠旋转。 */
 .lumir-tp-chev {
-  margin-left: auto;
+  flex: none;
+  width: 12px;
+  justify-content: center;
+  display: flex;
+  color: var(--text-2);
+}
+.lumir-tp-chev[hidden] {
+  display: none;
+}
+.lumir-tp-head:disabled {
+  cursor: default;
+}
+.lumir-tp-counts {
   flex: none;
   display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   color: var(--text-3);
-  transform: rotate(90deg);
-  transition: transform var(--dur-ui) var(--ease-standard);
+  font-variant-numeric: tabular-nums;
 }
-.lumir-tp.is-collapsed .lumir-tp-chev {
-  transform: rotate(0deg);
+.lumir-tp-attn {
+  font-weight: var(--fw-medium);
+}
+/* 待批 / 未确认失败：整行变色 + 左侧 3px 语义条（eink 下 tint 退场，靠侧条 + 下划线承担）。 */
+.lumir-tp.is-pending {
+  background: var(--pending-tint);
+  box-shadow: inset 3px 0 0 var(--pending);
+}
+.lumir-tp.is-danger {
+  background: var(--danger-tint);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+.lumir-tp.is-pending .lumir-tp-title,
+.lumir-tp.is-pending .lumir-tp-counts {
+  color: var(--pending);
+}
+.lumir-tp.is-danger .lumir-tp-title,
+.lumir-tp.is-danger .lumir-tp-counts {
+  color: var(--danger);
+}
+:root[data-theme="eink"] .lumir-tp.is-pending .lumir-tp-title,
+:root[data-theme="eink"] .lumir-tp.is-danger .lumir-tp-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .lumir-tp.is-collapsed .lumir-tp-list {
   display: none;
@@ -2818,8 +2861,106 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: min(40vh, 320px);
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  border-top: 1px solid var(--border-soft);
+}
+.lumir-tp-sec[hidden] {
+  display: none;
+}
+.lumir-tp-sec-label {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.lumir-tp-plan {
+  padding-bottom: var(--sp-2);
+}
+.lumir-tp-plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.lumir-tp-plan-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: 1px var(--sp-3);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.lumir-tp-plan-ic {
+  flex: none;
+  width: 12px;
+  min-height: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.lumir-tp-plan-text {
+  min-width: 0;
+}
+.lumir-tp-plan-item.is-completed .lumir-tp-plan-ic {
+  color: var(--ok);
+}
+.lumir-tp-plan-item.is-in_progress .lumir-tp-plan-ic {
+  color: var(--accent);
+}
+.lumir-tp-plan-item.is-in_progress .lumir-tp-plan-text {
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
+.lumir-tp-plan-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lumir-tp-plan-ring {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: 1.2px solid currentColor;
+  border-radius: 50%;
+}
+.lumir-tp-run.is-flash {
+  animation: lumir-tp-flash 1.3s var(--ease-standard);
+}
+@keyframes lumir-tp-flash {
+  0% {
+    background: var(--accent-tint);
+  }
+  100% {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lumir-tp-run.is-flash {
+    animation: none;
+  }
+}
+/* 读数 = 状态词 · 用时：状态词与用时 flex:none 永不被截（description 是唯一可截断字段）。 */
+.lumir-tp-elapsed:not(:empty)::before {
+  content: "·";
+  margin-right: 3px;
+}
+.lumir-tp-step {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lumir-tp-denied {
+  color: var(--danger);
+}
+.lumir-tp-denied[hidden] {
+  display: none;
 }
 .lumir-tp-run {
   border-radius: var(--r5);
@@ -2898,8 +3039,20 @@
   white-space: nowrap;
 }
 .lumir-tp-state {
+  color: var(--text-2);
+}
+.lumir-tp-run.is-waiting .lumir-tp-state,
+.lumir-tp-run.is-partial .lumir-tp-state {
   color: var(--pending);
   font-weight: var(--fw-medium);
+}
+.lumir-tp-run.is-failed .lumir-tp-state,
+.lumir-tp-run.is-stopped .lumir-tp-state {
+  color: var(--danger);
+  font-weight: var(--fw-medium);
+}
+.lumir-tp-run.is-done .lumir-tp-state {
+  color: var(--ok);
 }
 .lumir-tp-flag {
   flex: none;
@@ -2932,9 +3085,6 @@
   margin-bottom: var(--sp-2);
   font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
   color: var(--text-3);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .lumir-tp-latest[hidden] {
   display: none;
