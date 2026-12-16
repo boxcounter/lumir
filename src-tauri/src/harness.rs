@@ -789,7 +789,10 @@ impl Runtime {
         config: &HarnessConfig,
         session_id: &str,
     ) -> Result<session::SessionResumeInfo, CommandError> {
-        if !jsonl::is_valid_session_id(session_id) {
+        let live_token = session_id
+            .strip_prefix("live-")
+            .and_then(|rest| rest.parse::<u64>().ok());
+        if live_token.is_none() && !jsonl::is_valid_session_id(session_id) {
             return Err(CommandError::new(
                 "harness_session_invalid",
                 format!("非法的 session id：{session_id}"),
@@ -801,6 +804,43 @@ impl Runtime {
                 .sessions
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            // 文件尚未发布的驻留会话（清单里的 `live-<令牌>` 行，design D5）：按令牌找后台会话。
+            if let Some(token) = live_token {
+                let root = scope.key();
+                let key = background_key(&root, token);
+                if !sessions.contains_key(&key) {
+                    // 已是当前会话：直切。
+                    if let Some(current) = sessions.get_mut(&root) {
+                        if current.subagent_token() == token {
+                            return Ok(session::SessionResumeInfo {
+                                session_id: session_id.to_string(),
+                                session_token: token,
+                                restored_items: 0,
+                                messages: Vec::new(),
+                                switched: false,
+                                withdrawable: current.withdrawable(),
+                            });
+                        }
+                    }
+                    return Err(session_unknown_error());
+                }
+                if let Some(old) = sessions.remove(&root) {
+                    if old.is_busy() {
+                        sessions.insert(background_key(&root, old.subagent_token()), old);
+                    }
+                }
+                let promoted = sessions.remove(&key).expect("just checked");
+                let info = session::SessionResumeInfo {
+                    session_id: session_id.to_string(),
+                    session_token: token,
+                    restored_items: 0,
+                    messages: promoted.panel().to_vec(),
+                    switched: true,
+                    withdrawable: promoted.withdrawable(),
+                };
+                sessions.insert(root, promoted);
+                return Ok(info);
+            }
             // 所点文件已被某个后台会话持有：切到它（不 fork、不新增文件、不读源）。
             // 同一份已发布文件在内存里只允许一个会话持有（design D2）。
             let root = scope.key();
@@ -1169,17 +1209,26 @@ impl Runtime {
             // 当前会话与全部后台会话持有的文件都拒删（运行中 / 待批 / 排队 / 未读驻留）。
             let root = scope.key();
             let bg_prefix = format!("{root}#");
+            let mut idle_background: Option<String> = None;
             for (key, active) in sessions.iter_mut() {
                 if key != &root && !key.starts_with(&bg_prefix) {
                     continue;
                 }
                 let active_id = jsonl::JsonlWriter::session_id_from_path(active.jsonl().path());
                 if active_id.as_deref() == Some(session_id) {
-                    return Err(CommandError::new(
-                        "harness_session_active",
-                        "该会话正在进行中，不能删除",
-                    ));
+                    // 当前会话与在途 / 排队 / 待批的后台会话拒删；空闲的后台会话（完成未读 /
+                    // 失败）可删——先让它退出内存，下面照常删文件。
+                    if key == &root || active.is_busy() {
+                        return Err(CommandError::new(
+                            "harness_session_active",
+                            "该会话正在进行中，不能删除",
+                        ));
+                    }
+                    idle_background = Some(key.clone());
                 }
+            }
+            if let Some(key) = idle_background {
+                sessions.remove(&key);
             }
         }
         let path = jsonl::vault_sessions_dir(&scope.vault_id)?.join(format!("{session_id}.jsonl"));

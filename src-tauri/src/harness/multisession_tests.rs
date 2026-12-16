@@ -193,3 +193,54 @@ fn list_rows_carry_tokens_and_unpublished_busy_sessions_get_a_row() {
     assert_eq!(rows[0].session_token, Some(9));
     assert_eq!(rows[1].session_token, Some(7));
 }
+
+/// 点击清单里的 live 行：后台在途会话换入当前，原当前（在途）转后台——不 fork、不新增会话。
+#[test]
+fn live_row_swaps_background_and_current_without_forking() {
+    let f = Fixture::new("promote");
+    let a = f.runtime.acquire_turn(&f.scope, &f.config).unwrap();
+    f.runtime.new_session(&f.scope).unwrap();
+    let b = f.runtime.acquire_turn(&f.scope, &f.config).unwrap();
+
+    let info = f
+        .runtime
+        .resume_session(&f.scope, &f.config, &format!("live-{a}"))
+        .expect("live 行直接换入");
+    assert!(info.switched);
+    assert_eq!(info.session_token, a);
+    let residents = f.runtime.residents(&f.scope);
+    assert_eq!(residents.len(), 2, "没有 fork 出第三个会话");
+    assert!(residents.iter().find(|r| r.token == a).unwrap().is_current);
+    assert!(!residents.iter().find(|r| r.token == b).unwrap().is_current);
+    // 当前会话的未钉令牌命令现在作用于 A。
+    assert_eq!(f.runtime.session_token_of(&f.scope), Some(a));
+
+    // 再点自己：直切，零副作用。
+    let again = f
+        .runtime
+        .resume_session(&f.scope, &f.config, &format!("live-{a}"))
+        .unwrap();
+    assert!(!again.switched);
+
+    let error = f
+        .runtime
+        .resume_session(&f.scope, &f.config, "live-999999")
+        .expect_err("不存在的令牌");
+    assert_eq!(error.code, "harness_session_unknown");
+}
+
+/// 切到后台会话时，空闲的原当前会话照旧退出内存（驻留集只留必要会话）。
+#[test]
+fn promoting_a_background_session_drops_the_idle_former_current() {
+    let f = Fixture::new("promote-idle");
+    let a = f.runtime.acquire_turn(&f.scope, &f.config).unwrap();
+    f.runtime.new_session(&f.scope).unwrap();
+    let b = f.runtime.acquire_turn(&f.scope, &f.config).unwrap();
+    f.runtime.release_turn(&f.scope.pinned(b));
+    f.runtime
+        .resume_session(&f.scope, &f.config, &format!("live-{a}"))
+        .unwrap();
+    let residents = f.runtime.residents(&f.scope);
+    assert_eq!(residents.len(), 1, "空闲的 B 退出内存");
+    assert_eq!(residents[0].token, a);
+}
