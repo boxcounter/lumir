@@ -3066,7 +3066,12 @@ mod tests {
         assert_eq!(bad.value["code"], "plan_invalid");
         let mut headless = ctx(&root, &policy, &[]);
         headless.policy_tool = false;
-        let denied = execute("update_plan", &serde_json::json!({"items":[]}), &headless, &|| false);
+        let denied = execute(
+            "update_plan",
+            &serde_json::json!({"items":[]}),
+            &headless,
+            &|| false,
+        );
         assert_eq!(denied.value["code"], "tool_unknown");
     }
 

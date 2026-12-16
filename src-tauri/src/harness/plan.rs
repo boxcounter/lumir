@@ -56,7 +56,12 @@ pub fn parse(args: &serde_json::Value) -> Result<Vec<PlanItem>, String> {
             status: item.status,
         });
     }
-    if out.iter().filter(|i| i.status == PlanStatus::InProgress).count() > 1 {
+    if out
+        .iter()
+        .filter(|i| i.status == PlanStatus::InProgress)
+        .count()
+        > 1
+    {
         return Err("同一时刻至多一项 in_progress".to_string());
     }
     Ok(out)

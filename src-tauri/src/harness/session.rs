@@ -2163,7 +2163,10 @@ mod tests {
             active_form: "正在整理".into(),
             status: s,
         };
-        session.set_plan(vec![item(PlanStatus::Completed), item(PlanStatus::InProgress)]);
+        session.set_plan(vec![
+            item(PlanStatus::Completed),
+            item(PlanStatus::InProgress),
+        ]);
         assert_eq!(session.snapshot(85.0, true).plan.len(), 2);
         session.set_plan(vec![item(PlanStatus::Pending)]);
         let plan = session.snapshot(85.0, true).plan;
