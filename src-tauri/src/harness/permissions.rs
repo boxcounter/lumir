@@ -146,7 +146,8 @@ impl Verdict {
 ///
 /// `vault_list`：目录 / 路径发现是读操作，无副作用。`cron_task_list` 读的是配置与去重状态、不是 vault——
 /// 「读类默认放行」依赖的是「没有副作用」，不依赖被读对象的类型。
-const READ_TOOLS: [&str; 6] = [
+const READ_TOOLS: [&str; 7] = [
+    "update_plan",
     "settings_read",
     "vault_read",
     "vault_search",

@@ -451,6 +451,7 @@ impl StateSnapshot {
             auto_wake: AutoWakeSnapshot::default(),
             subrun_usage: BTreeMap::new(),
             live_subruns: Vec::new(),
+            plan: Vec::new(),
             subrun_runs: Vec::new(),
             warn_ctx_pct,
             in_flight: false,
@@ -509,6 +510,8 @@ pub struct StateSnapshot {
     /// 任务行与「停止」能力。**只含活动表里的 run**——切走期间已收尾的不在表里，因此不会被
     /// 复活成运行中；前台 run 的读数随每回合 progress 就地更新，段收尾后整项移除。
     pub live_subruns: Vec<LiveSubrunSnapshot>,
+    /// 计划清单（change harness-plan-progress-dec16）：会话内存态，恒在场（空态 `[]`）。
+    pub plan: Vec<super::plan::PlanItem>,
     /// 已收尾 run 的逐 run 汇总（M822）：恢复出的 `task` 行在启动信封之后收尾时，靠它对账
     /// 终态（信封里的 `status: running` 是后台调用当时的快照，不是结果）。按 `run_id` 合并
     /// 多段：rounds / steps / tokens / 段数 / 用时都是求和，status 取最近一段。
@@ -1007,6 +1010,8 @@ pub struct Session {
     /// 面板渲染消息。
     panel: Vec<PanelMessage>,
     usage: UsageSnapshot,
+    /// 计划清单（内存态，见 [`super::plan`]）。
+    plan: Vec<super::plan::PlanItem>,
     /// 本逻辑会话的缓存计数累计（M443；随 [`Session::rotate`] 清零，见 [`CacheTotals`]）。
     cache_totals: CacheTotals,
     /// 会话级轮次状态（change add-harness-activity-presence §4）：协议读 [`Session::is_busy`]
@@ -1134,6 +1139,7 @@ impl Session {
             system,
             input,
             panel: Vec::new(),
+            plan: Vec::new(),
             usage: UsageSnapshot::default(),
             cache_totals: CacheTotals::default(),
             turn_phase: TurnPhase::Idle,
@@ -1370,6 +1376,11 @@ impl Session {
     /// `x` 的 `session_title` 记录**同批发生**（命名落盘 / 恢复 inherit / 压缩 inherit 三处），
     /// 因此内存态恒等于「文件内最后一条带 title 的记录」——快照出口读内存态与读
     /// [`super::jsonl::effective_title`] 同值，不构成第二份 last-wins 逻辑。
+    /// 全量替换计划（`update_plan`）。
+    pub fn set_plan(&mut self, plan: Vec<super::plan::PlanItem>) {
+        self.plan = plan;
+    }
+
     pub fn set_title(&mut self, title: Option<String>) {
         self.title = title;
     }
@@ -1617,6 +1628,7 @@ impl Session {
                 .as_ref()
                 .map(|hub| hub.live_snapshot())
                 .unwrap_or_default(),
+            plan: self.plan.clone(),
             subrun_runs: self.subrun_runs.values().cloned().collect(),
             warn_ctx_pct,
             in_flight: self.in_flight(),
@@ -2139,6 +2151,27 @@ mod tests {
                 &serde_json::json!({}),
             ),
         )
+    }
+
+    #[test]
+    fn plan_is_replaced_whole_and_exposed_in_snapshot() {
+        use super::super::plan::{PlanItem, PlanStatus};
+        let mut session = test_session();
+        assert!(session.snapshot(85.0, true).plan.is_empty());
+        let item = |s| PlanItem {
+            content: "整理".into(),
+            active_form: "正在整理".into(),
+            status: s,
+        };
+        session.set_plan(vec![
+            item(PlanStatus::Completed),
+            item(PlanStatus::InProgress),
+        ]);
+        assert_eq!(session.snapshot(85.0, true).plan.len(), 2);
+        session.set_plan(vec![item(PlanStatus::Pending)]);
+        let plan = session.snapshot(85.0, true).plan;
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].status, PlanStatus::Pending);
     }
 
     fn usage(input: u64, cached: u64, writes: u64) -> Usage {

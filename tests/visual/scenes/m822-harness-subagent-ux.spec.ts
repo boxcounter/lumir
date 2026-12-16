@@ -4,7 +4,7 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 
 // M822（change rework-harness-delegation-ux-nov02）的可见面结构断言：一个相位一个家。
 //
-//   - 单个前台 run：控制区不出现，运行态由 transcript 的 `task` 行承载（状态词 / 用时 / 停止）；
+//   - 单个前台 run：进展条出现（change harness-plan-progress-dec16 推翻旧口径），transcript 的 `task` 行只留只读指针；
 //   - ≥2 并行：控制区出现两行；
 //   - 全部完成：控制区整块消失（无「本次会话完成数」汇总）；
 //   - 后台失败：保留一行到点「知道了」；
@@ -107,6 +107,13 @@ async function startTurn(page: Page): Promise<void> {
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
 }
 
+/** 进展条默认折叠成一行：展开后才能点到子任务行（折叠态下行节点在 DOM 里但不可见）。 */
+async function expandBar(page: Page): Promise<void> {
+  const head = page.locator(".lumir-tp-head");
+  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+}
+
 function started(runId: string, description: string, background = false): Record<string, unknown> {
   return {
     type: "subagent_started",
@@ -153,7 +160,7 @@ function finished(runId: string, status: string): Record<string, unknown> {
   };
 }
 
-test("单个前台 run 只在对话流：控制区不出现，运行行带停止与用时", async ({ page }) => {
+test("单个前台 run 进进展条；对话流 task 行只留只读指针（无状态 / 用时 / 停止）", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarness(page);
   await openPane(page);
@@ -168,26 +175,34 @@ test("单个前台 run 只在对话流：控制区不出现，运行行带停止
     elapsed_ms: 12_000,
   });
 
-  // 控制区不出现（单个前台 run 不需要合并视图）。
-  await expect(page.locator(".lumir-tp")).toBeHidden();
-  // 运行态主载体是 transcript 的 task 行：状态词、description、用时、停止都在。
+  // 进展条出现（推翻旧「单个前台 run 只住对话流」）：折叠一行 = 标题 + 子任务计数 + ▸。
+  await expect(page.locator(".lumir-tp")).toBeVisible();
+  await expect(page.locator(".lumir-tp-counts")).toContainText("1 子任务");
+  await expect(page.locator(".lumir-tp-chev")).toHaveText("▸");
+  // 对话流 task 行 = 只读指针：描述 + 「委派给 X · 详情见进展」，不含状态词 / 用时 / 停止。
   const row = page.locator(".lumir-hp-taskwrap").first();
   await expect(row).toBeVisible();
-  await expect(row).toContainText("运行中");
   await expect(row).toContainText("梳理变更");
-  await expect(row).toContainText("12s");
-  await expect(row.locator(".lumir-hp-task-stop")).toBeVisible();
+  await expect(row).toContainText("委派给 research · 详情见进展");
+  await expect(row).not.toContainText("运行中");
+  await expect(row).not.toContainText("12s");
+  await expect(row.locator("button")).toHaveCount(0);
+  // 停止只在进展条的子任务详情里。
+  await expandBar(page);
+  const run = page.locator('.lumir-tp-run[data-run="r1"]');
+  await expect(run.getByRole("button", { name: "停止该任务" })).toHaveCount(0);
+  await run.locator(".lumir-tp-row").click();
+  await expect(run.getByRole("button", { name: "停止该任务" })).toBeVisible();
 
-  // 完成 ⇒ 同一行翻终态（不另起一行、不出完成汇总）。
+  // 完成 ⇒ 同一 task 行翻终态（状态词 / 用时回到行上），本轮已结束 ⇒ 进展条收起（变体 A）。
   await fire(page, finished("r1", "completed"));
   await expect(row).toContainText("已完成");
   await expect(row).toContainText("1m12s");
-  await expect(row.locator(".lumir-hp-task-stop")).toHaveCount(0);
   await expect(page.locator(".lumir-tp")).toBeHidden();
   await expect(page.locator(".lumir-hp-taskwrap")).toHaveCount(1);
 });
 
-test("≥2 并行 run 出现控制区；全部完成后整块消失", async ({ page }) => {
+test("≥2 并行 run 在进展条各一行；全部收敛后整块消失", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarness(page);
   await openPane(page);
@@ -196,23 +211,25 @@ test("≥2 并行 run 出现控制区；全部完成后整块消失", async ({ p
   await fire(page, started("r2", "复核结论"));
   await expect(page.locator(".lumir-tp")).toBeVisible();
   await expect(page.locator(".lumir-tp-run")).toHaveCount(2);
-  await expect(page.locator(".lumir-tp-title")).toHaveText("任务 1 个运行中 · 1 个后台运行中");
+  await expect(page.locator(".lumir-tp-counts")).toContainText("2 子任务");
+  // 对话流里没有第二套停止：停止只在进展条详情。
+  await expect(page.locator(".lumir-hp-task-stop")).toHaveCount(0);
 
-  // 后台行收尾后只剩一个前台 run：不需要合并视图，控制区随之消失（M822 C6）。
-  // 收尾会触发一次快照对账：桩的 live 列表必须反映「还有一个在跑」（真后端如此）。
+  // 后台行收尾：快照对账里 live 只剩 r2，进展条仍在（单个前台 run 也进进展条）。
   await setLive(page, [liveRow("r2", "复核结论", false)]);
   await fire(page, finished("r1", "completed"));
-  await expect(page.locator(".lumir-tp")).toBeHidden();
+  await expect(page.locator(".lumir-tp")).toBeVisible();
+  await expect(page.locator(".lumir-tp-run")).toHaveCount(1);
   await setLive(page, []);
   await fire(page, finished("r2", "partial"));
-  // 前台 partial 不占控制区（用户就在对话流里）；终态原因进 task 行。
+  // 前台 partial 不占进展条（本轮已结束、非后台）；终态原因进 task 行。
   await expect(page.locator(".lumir-tp")).toBeHidden();
   const partialRow = page.locator(".lumir-hp-taskwrap", { hasText: "复核结论" });
   await expect(partialRow).toContainText("部分结果");
   await expect(partialRow).toContainText("token 预算");
 });
 
-test("恢复出的运行中 task 行：单前台不进控制区，但行内有 Stop 与 live 用时", async ({ page }) => {
+test("恢复出的运行中 task 行：对话流是指针，点它定位进展条里的子任务；停止在详情里", async ({ page }) => {
   const envelope = JSON.stringify({
     ok: true,
     status: "running",
@@ -244,13 +261,18 @@ test("恢复出的运行中 task 行：单前台不进控制区，但行内有 S
   });
   await openPane(page);
 
-  // 单前台 run：控制区不出现；运行态的入口必须落在对话流里的同一行。
-  await expect(page.locator(".lumir-tp")).toBeHidden();
+  // 进展条出现；对话流同一行是只读指针（无「运行中」/ 用时 / 停止）。
+  await expect(page.locator(".lumir-tp")).toBeVisible();
   const row = page.locator(".lumir-hp-taskwrap").first();
-  await expect(row).toContainText("运行中");
-  await expect(row).toContainText("9s");
-  await expect(row.locator(".lumir-hp-task-stop")).toBeVisible();
-  await row.locator(".lumir-hp-task-stop").click();
+  await expect(row).toContainText("委派给 research · 详情见进展");
+  await expect(row).not.toContainText("运行中");
+  await expect(row.locator(".lumir-hp-task-stop")).toHaveCount(0);
+  // 点指针 ⇒ 进展条展开并展开该子任务详情；停止在那里。
+  await row.locator(".lumir-hp-tool-row").click();
+  const run = page.locator('.lumir-tp-run[data-run="r-live"]');
+  await expect(page.locator(".lumir-tp-head")).toHaveAttribute("aria-expanded", "true");
+  await expect(run).toContainText("9s");
+  await run.getByRole("button", { name: "停止该任务" }).click();
   expect(await page.evaluate(() => (window as any).__stopsOf())).toEqual(["r-live"]);
 });
 
@@ -280,7 +302,7 @@ test("resume 段的真实事件序（tool_call started → subagent_started）�
   await expect(page.locator(".lumir-hp-taskwrap")).toHaveCount(1);
   await expect(page.locator(".lumir-hp-tool-row.is-task")).toHaveCount(1);
   const row = page.locator(".lumir-hp-taskwrap").first();
-  await expect(row).toContainText("运行中");
+  await expect(row).toContainText("委派给 research · 详情见进展");
 });
 
 test("并行交错：r1 progress 不得删 r2 的未绑定行；r2 被闸拒的失败结果保留且不重排", async ({ page }) => {
@@ -498,16 +520,18 @@ test("恢复的最近段仍在 live 快照：同一恢复身份刷新为运行�
   });
   await openPane(page);
 
-  await expect(page.locator(".lumir-tp")).toBeHidden();
+  // live 段在跑：进展条出现，对话流是只读指针；读数与停止在进展条里。
+  await expect(page.locator(".lumir-tp")).toBeVisible();
   await expect(page.locator(".lumir-hp-taskwrap")).toHaveCount(1);
   const row = page.locator(".lumir-hp-taskwrap").first();
-  await expect(row).toContainText("运行中");
-  await expect(row).toContainText("7s");
-  await expect(row.locator(".lumir-hp-task-stop")).toBeVisible();
-  // 点文本区展开（行中心可能落在行内「停止」钮上）。
-  await row.locator(".lumir-hp-tool-text").click();
-  await expect(row).toContainText("8 步");
-  await expect(row).toContainText("2 段");
+  await expect(row).toContainText("委派给 research · 详情见进展");
+  // 点指针 ⇒ 进展条展开该子任务详情：累计步数与段数都在。
+  await row.locator(".lumir-hp-tool-row").click();
+  const run = page.locator('.lumir-tp-run[data-run="r-live-resume"]');
+  await expect(run).toContainText("7s");
+  await expect(run).toContainText("8 步");
+  await expect(run).toContainText("2 段");
+  await expect(run.getByRole("button", { name: "停止该任务" })).toBeVisible();
 });
 
 test("后台异常 → 知道了 → 完整重载后不再要求确认（持久化）", async ({ page }) => {
@@ -610,16 +634,18 @@ test("后台失败保留到「知道了」；多行时列表自身滚动", async
   await fire(page, started("r2", "后台乙", true));
   await fire(page, started("r3", "后台丙", true));
   await expect(page.locator(".lumir-tp-run")).toHaveCount(3);
+  // 展开体内部滚动：进展条整体有最大高度（pane 的 40%），列表自身可滚（不挤压 composer）。
+  await expandBar(page);
   const list = page.locator(".lumir-tp-list");
   await expect(list).toHaveCSS("overflow-y", "auto");
-  const maxHeight = await list.evaluate((el) => getComputedStyle(el).maxHeight);
-  expect(maxHeight, "列表必须有最大高度（不挤压 composer）").not.toBe("none");
+  const maxHeight = await page.locator(".lumir-tp").evaluate((el) => getComputedStyle(el).maxHeight);
+  expect(maxHeight, "进展条必须有最大高度（不挤压 composer）").not.toBe("none");
 
   await setLive(page, [liveRow("r2", "后台乙"), liveRow("r3", "后台丙")]);
   await fire(page, finished("r1", "failed"));
   // 失败的后台行保留（标题点名待查看），其它两行仍在跑。
   await expect(page.locator(".lumir-tp-run")).toHaveCount(3);
-  await expect(page.locator(".lumir-tp-title")).toContainText("1 个需要你查看");
+  await expect(page.locator(".lumir-tp-counts")).toContainText("1 待确认");
   const failedRow = page.locator('.lumir-tp-run[data-run="r1"]');
   await expect(failedRow).toContainText("失败");
   const dismiss = failedRow.getByRole("button", { name: "知道了" });

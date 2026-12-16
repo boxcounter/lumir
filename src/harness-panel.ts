@@ -3557,7 +3557,6 @@ interface RunRowEls {
   el: HTMLElement;
   head: HTMLButtonElement;
   icon: HTMLElement;
-  agent: HTMLElement;
   desc: HTMLElement;
   flag: HTMLElement;
   read: HTMLElement;
@@ -3566,6 +3565,8 @@ interface RunRowEls {
   meta: HTMLElement;
   latest: HTMLElement;
   summary: HTMLElement;
+  /** 被拒调用读数（D1327；0 次 hidden）。 */
+  denied: HTMLElement;
   /** 单次用量行（D876；无真读数时 hidden）。 */
   usage: HTMLElement;
   actions: HTMLElement;
@@ -3835,46 +3836,97 @@ export function isUnconfirmedFailure(
   );
 }
 
-/** 控制区可见集（唯一判据）：≥2 在跑需要合并视图；单个后台 / 待批必须可见；后台异常终态保留到
- *  用户确认。单个前台 run 不在控制区——它只住在 transcript 的 `task` 行里。 */
+/** 进展条子任务段的可见集（唯一判据）：全部在跑的 run（含单个前台 run——change
+ *  harness-plan-progress-dec16 推翻了「单前台 run 只住对话流」）+ 未确认的后台异常终态。 */
 export function taskAreaRuns(
   runs: readonly SubrunView[],
   acknowledged: ReadonlySet<string>,
 ): SubrunView[] {
-  const liveCount = runs.filter(isLiveSubrun).length;
-  return runs.filter((run) => {
-    if (isLiveSubrun(run)) {
-      return liveCount >= 2 || run.background || run.status === "waiting";
-    }
-    return isUnconfirmedFailure(run, acknowledged);
-  });
+  return runs.filter((run) => isLiveSubrun(run) || isUnconfirmedFailure(run, acknowledged));
 }
 
-/** 任务区标题（唯一读数出口）：输入是**控制区可见集**（调用方先经 {@link taskAreaRuns} 过滤）。
- *  只数 live 行的运行 / 后台 / 待批计数，外加未确认异常终态数；没有行时返回空串（整块不出现）。 */
-export function taskHeadline(
-  runs: readonly SubrunView[],
-  lang: Language = currentLanguage(),
-): string {
-  const title = t("D477", undefined, lang);
-  const live = runs.filter(isLiveSubrun);
-  const attention = runs.length - live.length;
-  const attentionPart =
-    attention > 0 ? t("D877", { count: attention }, lang) : null;
-  if (live.length === 0) {
-    return attentionPart === null ? "" : `${title} · ${attentionPart}`;
+/** 计划条目的前端视图（`plan` 事件 / 快照 `plan` 字段；与 `src/bindings/PlanItem.ts` 同形，
+ *  键名 snake_case 在这里转 camelCase）。宽容解析：形状不对的项丢弃。 */
+export interface PlanItemView {
+  content: string;
+  activeForm: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
+export function parsePlan(raw: unknown): PlanItemView[] {
+  if (!Array.isArray(raw)) return [];
+  const items: PlanItemView[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const value = entry as Record<string, unknown>;
+    const status = value.status;
+    if (status !== "pending" && status !== "in_progress" && status !== "completed") continue;
+    if (typeof value.content !== "string" || value.content === "") continue;
+    const activeForm =
+      typeof value.active_form === "string" && value.active_form !== ""
+        ? value.active_form
+        : value.content;
+    items.push({ content: value.content, activeForm, status });
   }
-  const waiting = live.filter((run) => run.status === "waiting").length;
-  const background = live.filter((run) => run.status === "running" && run.background).length;
-  const plain = live.length - waiting - background;
-  const parts: string[] = [];
-  if (plain > 0) parts.push(t("D478", { count: plain }, lang));
-  if (background > 0) parts.push(t("D479", { count: background }, lang));
-  let head = title;
-  if (parts.length > 0) head += ` ${parts.join(" · ")}`;
-  if (waiting > 0) head += ` · ${t("D480", { count: waiting }, lang)}`;
-  if (attentionPart !== null) head += ` · ${attentionPart}`;
-  return head;
+  return items;
+}
+
+/** 进展条折叠态读数（唯一出口）：`done` = 已完成项数（Alex 2026-12-16 裁决：n 是完成数）。 */
+export interface ProgressSummary {
+  /** 折叠行主文案：当前进行项的 activeForm；无计划 / 无进行项时为 `fallback`（相位文案）。 */
+  title: string;
+  done: number;
+  total: number;
+  subtasks: number;
+  pending: number;
+  unconfirmed: number;
+}
+
+export function progressSummary(
+  plan: readonly PlanItemView[],
+  visibleRuns: readonly SubrunView[],
+  fallback: string,
+): ProgressSummary {
+  const active = plan.find((item) => item.status === "in_progress");
+  const live = visibleRuns.filter(isLiveSubrun);
+  return {
+    title: active !== undefined ? active.activeForm : fallback,
+    done: plan.filter((item) => item.status === "completed").length,
+    total: plan.length,
+    subtasks: live.length,
+    pending: live.filter((run) => run.status === "waiting").length,
+    unconfirmed: visibleRuns.length - live.length,
+  };
+}
+
+/** 进展条是否出现：本轮在跑且计划未全部完成，或有 live run / 待批 / 未确认失败（`visibleRuns` 非空）。
+ *  全部收敛且本轮结束 → 不出现（变体 A：不常驻完成汇总）。 */
+export function progressVisible(
+  inFlight: boolean,
+  plan: readonly PlanItemView[],
+  visibleRuns: readonly SubrunView[],
+): boolean {
+  // 本轮在跑但既无计划也无子任务时，进展条只会复述阶段行（等待响应 / 生成中），不出现；
+  // 上一轮留下的计划若已全部完成，下一轮的单问答也不得把它翻出来（全部完成即视为收起）。
+  const planOpen = plan.length > 0 && plan.some((item) => item.status !== "completed");
+  return (inFlight && planOpen) || visibleRuns.length > 0;
+}
+
+/** 自动展开判据：注意项里出现**新成员**才展开一次；同一批注意项在后续渲染里 MUST NOT 把用户手动折叠的
+ *  进展条再顶开。 */
+export function shouldAutoExpand(attention: readonly string[], seen: ReadonlySet<string>): boolean {
+  return attention.some((id) => !seen.has(id));
+}
+
+/** 需要自动展开的注意项 id 集（待批 run + 未确认失败 run）；出现新成员时进展条自动展开
+ *  一次，之后允许用户手动折叠。 */
+export function attentionRunIds(
+  visibleRuns: readonly SubrunView[],
+  acknowledged: ReadonlySet<string>,
+): string[] {
+  return visibleRuns
+    .filter((run) => run.status === "waiting" || isUnconfirmedFailure(run, acknowledged))
+    .map((run) => run.runId);
 }
 
 /** 父会话快照的 live run 列表（`harness_state.live_subruns`）→ 任务行视图。切回 vault 时
@@ -5068,15 +5120,30 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const taskHead = document.createElement("button");
   taskHead.type = "button";
   taskHead.className = "lumir-tp-head";
+  taskArea.setAttribute("aria-label", t("D1325"));
   const taskTitle = document.createElement("span");
   taskTitle.className = "lumir-tp-title";
+  const taskCounts = document.createElement("span");
+  taskCounts.className = "lumir-tp-counts";
   const taskChev = document.createElement("span");
   taskChev.className = "lumir-tp-chev";
   taskChev.setAttribute("aria-hidden", "true");
-  taskChev.textContent = "▾"; // i18n-exempt: glyph（下指 chevron 图形，非文案）
-  taskHead.append(taskTitle, taskChev);
+  taskHead.append(taskTitle, taskCounts, taskChev);
   const taskList = document.createElement("div");
   taskList.className = "lumir-tp-list";
+  // 计划段与子任务段标题常驻在列表里（子任务行按 data-run 追加其后；纵深对账只清行节点）。
+  const planSection = document.createElement("div");
+  planSection.className = "lumir-tp-sec lumir-tp-plan";
+  const planLabel = document.createElement("div");
+  planLabel.className = "lumir-tp-sec-label";
+  planLabel.textContent = t("D1322");
+  const planListEl = document.createElement("ul");
+  planListEl.className = "lumir-tp-plan-list";
+  planSection.append(planLabel, planListEl);
+  const runsLabel = document.createElement("div");
+  runsLabel.className = "lumir-tp-sec lumir-tp-sec-label lumir-tp-runs-label";
+  runsLabel.textContent = t("D1323");
+  taskList.append(planSection, runsLabel);
   taskArea.append(taskHead, taskList);
 
   panel.append(transcriptViewport, taskArea, composerArea);
@@ -5391,8 +5458,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   let wakeNotice: { el: HTMLElement; text: HTMLElement; button: HTMLButtonElement } | null = null;
   /** 展开中的行（点击行头切换；待批行强制展开——阻塞决策不藏在折叠区里）。 */
   const openRuns = new Set<string>();
-  /** 任务区折叠态（标题行仍在；折叠只收列表与用量块）。 */
-  let taskCollapsed = false;
+  /** 进展条折叠态（标题行仍在；默认折叠成一行；待批 / 未确认失败新出现时自动展开一次，
+   *  之后用户可手动折叠——Alex 2026-12-16 裁决）。 */
+  let taskCollapsed = true;
+  /** 上一次渲染时的注意项 id 集：出现新成员才触发自动展开（折叠后不被每次渲染顶开）。 */
+  let seenAttention = new Set<string>();
+  /** 计划清单（`plan` 事件全量替换；快照 `plan` 字段重建；会话内存态）。 */
+  let plan: PlanItemView[] = [];
   /** 子运行透传的批准项（id → runId + 元素）；与父会话的 `pendingApprovals` 分表管理——
    *  两条呈现路径（transcript 卡 / 任务行卡）互不干扰。 */
   const taskApprovals = new Map<string, { runId: string; request: TaskApprovalRequest }>();
@@ -8134,6 +8206,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (segStatus.textContent !== segWord) segStatus.textContent = segWord;
     const hideSeg = segWord === "";
     if (segStatus.hidden !== hideSeg) segStatus.hidden = hideSeg;
+    // 进展条的「本轮在跑」判据与徽标同源（相位）：相位变化 / 待批变化时同步重绘进展条。
+    renderTaskArea();
   }
 
   /** 待批判据的**唯一实现**：集合非空即待批。MUST NOT 在别处再写 `pendingApprovals.size > 0`，
@@ -9336,6 +9410,27 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     const text = document.createElement("span");
     text.className = "lumir-hp-tool-text";
+    if (run !== null && isLiveSubrun(run)) {
+      // 在跑的 run：对话流只留只读指针（状态 / 用时 / 停止都在进展条里；Alex 2026-12-16 裁决）。
+      const line = document.createElement("span");
+      line.className = "lumir-hp-task-line";
+      const pointerName = document.createElement("span");
+      pointerName.className = "lumir-hp-tool-name";
+      pointerName.textContent = "task";
+      const pointerDesc = document.createElement("span");
+      pointerDesc.className = "lumir-hp-tool-args";
+      pointerDesc.textContent = run.description;
+      line.append(pointerName, document.createTextNode(" "), pointerDesc);
+      const sub = document.createElement("span");
+      sub.className = "lumir-hp-task-sub";
+      sub.textContent = t("D1324", { agent: run.agent });
+      text.append(line, sub);
+      entry.row.classList.add("is-pointer");
+      entry.row.replaceChildren(icon, text);
+      entry.wrap.hidden = false;
+      return;
+    }
+    entry.row.classList.remove("is-pointer");
     const nameEl = document.createElement("span");
     nameEl.className = "lumir-hp-tool-name";
     nameEl.textContent = "task";
@@ -9353,21 +9448,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       text.append(document.createTextNode(" "), tailEl);
     }
     entry.row.replaceChildren(icon, text);
-    // 运行中的行内停止（过程控制不用先展开）：只停该 run，点击不触发详情开合。
-    if (run !== null && (run.status === "running" || run.status === "waiting")) {
-      const stop = document.createElement("button");
-      stop.type = "button";
-      stop.className = "lumir-hp-task-stop";
-      stop.textContent = t("D490");
-      stop.setAttribute("aria-label", t("D522"));
-      stop.addEventListener("click", (event: MouseEvent) => {
-        event.stopPropagation();
-        harnessSubagentStop(run.runId).catch((e: unknown) =>
-          appendError(t("D348", { message: errorMessage(e) })),
-        );
-      });
-      entry.row.append(stop);
-    }
     // 所在工具块已折叠：终态行随块隐藏，运行中的行保持可见（M822 C2）。
     const summary =
       entry.wrap.closest(".lumir-hp-tools")?.querySelector(".lumir-hp-tool-summary") ?? null;
@@ -9608,6 +9688,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     entry.row.tabIndex = 0;
     entry.row.setAttribute("aria-expanded", String(entry.open));
     const toggle = (): void => {
+      // 在跑的 run：行是只读指针，点击定位进展条里的对应子任务（不展开行内详情）。
+      const live = subruns.find((run) => run.runId === entry.runId);
+      if (live !== undefined && isLiveSubrun(live)) {
+        focusProgressRun(live.runId);
+        return;
+      }
       entry.open = !entry.open;
       entry.row.setAttribute("aria-expanded", String(entry.open));
       entry.detail.hidden = !entry.open;
@@ -10931,18 +11017,17 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     head.className = "lumir-tp-row";
     const icon = document.createElement("span");
     icon.className = "lumir-tp-ic-slot";
-    const agent = document.createElement("span");
-    agent.className = "lumir-tp-agent";
     const desc = document.createElement("span");
     desc.className = "lumir-tp-desc";
     const flag = document.createElement("span");
     flag.className = "lumir-tp-flag";
     flag.textContent = t("D489");
-    const read = document.createElement("span");
-    read.className = "lumir-tp-read";
+    // 一行 = 图标 + 一句话 + 一个读数（状态词 · 用时）；agent / 模型 / 用量收进详情页脚。
     const stateWord = document.createElement("span");
     stateWord.className = "lumir-tp-read lumir-tp-state";
-    head.append(icon, agent, desc, flag, read, stateWord);
+    const read = document.createElement("span");
+    read.className = "lumir-tp-read lumir-tp-elapsed";
+    head.append(icon, desc, flag, stateWord, read);
     const body = document.createElement("div");
     body.className = "lumir-tp-body";
     body.hidden = true;
@@ -10962,7 +11047,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     decisions.className = "lumir-tp-decisions";
     const approvals = document.createElement("div");
     approvals.className = "lumir-tp-asks";
-    body.append(meta, latest, summary, usage, actions, decisions, approvals);
+    const denied = document.createElement("div");
+    denied.className = "lumir-tp-denied";
+    denied.hidden = true;
+    // 详情顺序：最近步骤 → 摘要 → 被拒调用 → 决策 / 批准卡 → 动作（停止 / 知道了）→ 页脚（agent · 模型 · 用量）。
+    body.append(latest, summary, denied, decisions, approvals, actions, meta, usage);
     el.append(head, body);
     taskList.append(el);
     head.addEventListener("click", () => {
@@ -10974,7 +11063,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       el,
       head,
       icon,
-      agent,
       desc,
       flag,
       read,
@@ -10983,6 +11071,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       meta,
       latest,
       summary,
+      denied,
       usage,
       actions,
       decisions,
@@ -11164,7 +11253,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       els.icon.replaceChildren(taskIcon(run.status));
       els.icon.dataset.status = run.status;
     }
-    els.agent.textContent = run.agent;
     els.desc.textContent = run.description;
     els.desc.title = run.description;
     els.flag.hidden = !run.background;
@@ -11180,6 +11268,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     els.body.hidden = !expanded;
     if (!expanded) return;
     const meta = subrunDetailMeta(run);
+    if (run.agent !== "") meta.unshift(run.agent);
     if (run.segments > 1) meta.push(t("D881", { segments: run.segments }));
     // 分隔符写成文本节点（不是只靠 flex gap）：读屏 / AX 树按空格拼接子节点，没有分隔符时
     // 「模型 mock 0 步 用时 0s」读不出字段边界（真机 201 现场）。
@@ -11191,22 +11280,26 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       metaNodes.push(span);
     });
     els.meta.replaceChildren(...metaNodes);
-    const latestStep = run.steps.length > 0 ? run.steps[run.steps.length - 1] : null;
-    const latestText =
-      latestStep !== null
-        ? `${latestStep.tool} ${latestStep.summary}`
-        : run.lastTool !== null
-          ? run.lastTool
-          : "";
-    els.latest.hidden = latestText === "";
-    if (latestText !== "") {
-      const label = document.createElement("span");
+    // 最近 4 步（后端留 20 条、前端同口径；原先只显示 1 条）。
+    const recent = run.steps.slice(-4).map((step) => `${step.tool} ${step.summary}`);
+    if (recent.length === 0 && run.lastTool !== null) recent.push(run.lastTool);
+    els.latest.hidden = recent.length === 0;
+    if (recent.length > 0) {
+      const label = document.createElement("div");
       label.className = "lumir-tp-label";
-      label.textContent = `${t("D500")} `;
-      const body = document.createElement("span");
-      body.textContent = latestText;
-      els.latest.replaceChildren(label, body);
+      label.textContent = t("D1326");
+      els.latest.replaceChildren(
+        label,
+        ...recent.map((text) => {
+          const line = document.createElement("div");
+          line.className = "lumir-tp-step";
+          line.textContent = text;
+          return line;
+        }),
+      );
     }
+    els.denied.hidden = run.deniedCalls <= 0;
+    els.denied.textContent = run.deniedCalls > 0 ? t("D1327", { count: run.deniedCalls }) : "";
     els.summary.hidden = run.summary === null || run.summary.trim() === "";
     if (run.summary !== null && run.summary.trim() !== "") {
       const label = document.createElement("span");
@@ -11290,26 +11383,105 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
   }
 
+  function planIcon(status: PlanItemView["status"]): HTMLElement {
+    const ic = document.createElement("span");
+    ic.className = `lumir-tp-plan-ic is-${status}`;
+    ic.setAttribute("aria-hidden", "true");
+    if (status === "completed") {
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("width", "11");
+      svg.setAttribute("height", "11");
+      svg.setAttribute("viewBox", "0 0 12 12");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.8");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", "M2.5 6.5l2.5 2.5 4.5-5.5");
+      svg.append(path);
+      ic.append(svg);
+    } else {
+      const shape = document.createElement("span");
+      shape.className = status === "in_progress" ? "lumir-tp-plan-dot" : "lumir-tp-plan-ring";
+      ic.append(shape);
+    }
+    return ic;
+  }
+
+  function renderPlanSection(): void {
+    planSection.hidden = plan.length === 0;
+    planListEl.replaceChildren(
+      ...plan.map((item) => {
+        const li = document.createElement("li");
+        li.className = `lumir-tp-plan-item is-${item.status}`;
+        const text = document.createElement("span");
+        text.className = "lumir-tp-plan-text";
+        text.textContent = item.content;
+        li.append(planIcon(item.status), text);
+        return li;
+      }),
+    );
+  }
+
+  /** 进展条（change harness-plan-progress-dec16）：composer 正上方唯一常驻的调度状态面。
+   *  可见集：本轮在跑 / 有 live run / 待批 / 未确认失败；全部收敛后收起（变体 A）。 */
   function renderTaskArea(): void {
     // 子代理关停由后端保证：`[harness.subagents].enabled = false` 时 `task` 工具不注册，
-    // 也就没有 run 事件——控制区自然不出现，前端不再另读开关。
-    // 可见集唯一判据在 `taskAreaRuns`：单个前台 run 只住在对话流；后台异常终态保留到确认。
+    // 也就没有 run 事件——子任务段自然为空，前端不再另读开关。
     const visible = taskAreaRuns(subruns, acknowledgedRuns);
-    const headline = taskHeadline(visible);
-    const show = visible.length > 0;
-    if (!show) {
+    const inFlight = currentActivity().phase !== "idle";
+    if (!progressVisible(inFlight, plan, visible)) {
       // 空态零占位：连同 DOM 一起收走，不留任何可被下一次渲染遗忘的孤儿行。
       for (const els of runRowEls.values()) els.el.remove();
       runRowEls.clear();
-      taskList.replaceChildren();
       taskArea.hidden = true;
+      seenAttention = new Set();
       return;
     }
     taskArea.hidden = false;
-    taskTitle.textContent = headline;
-    taskHead.hidden = false;
-    taskHead.setAttribute("aria-expanded", String(!taskCollapsed));
-    taskArea.classList.toggle("is-collapsed", taskCollapsed);
+    // 待批 / 未确认失败新出现：自动展开一次；之后用户折叠不被顶开。
+    const attention = attentionRunIds(visible, acknowledgedRuns);
+    if (shouldAutoExpand(attention, seenAttention)) taskCollapsed = false;
+    seenAttention = new Set(attention);
+    const fallback = stageLine.textContent !== "" && inFlight ? (stageLine.textContent ?? "") : t("D1325");
+    const summary = progressSummary(plan, visible, fallback);
+    const hasBody = plan.length > 0 || visible.length > 0;
+    const collapsed = taskCollapsed || !hasBody;
+    taskTitle.textContent = summary.title;
+    taskTitle.title = summary.title;
+    const parts: Array<{ text: string; attn: boolean }> = [];
+    if (summary.total > 0) parts.push({ text: `${summary.done}/${summary.total}`, attn: false });
+    if (summary.subtasks > 0) {
+      parts.push({ text: t("D1319", { count: summary.subtasks }), attn: false });
+    }
+    if (summary.pending > 0) parts.push({ text: t("D1320", { count: summary.pending }), attn: true });
+    if (summary.unconfirmed > 0) {
+      parts.push({ text: t("D1321", { count: summary.unconfirmed }), attn: true });
+    }
+    taskCounts.replaceChildren(
+      ...parts.map((part) => {
+        const span = document.createElement("span");
+        span.className = part.attn ? "lumir-tp-count lumir-tp-attn" : "lumir-tp-count";
+        span.textContent = part.text;
+        return span;
+      }),
+    );
+    taskChev.textContent = collapsed ? "▸" : "▾"; // i18n-exempt: glyph（展开指示符，非文案）
+    taskChev.hidden = !hasBody;
+    taskHead.disabled = !hasBody;
+    taskHead.setAttribute("aria-expanded", String(!collapsed));
+    taskArea.classList.toggle("is-collapsed", collapsed);
+    taskArea.classList.toggle("is-pending", summary.pending > 0);
+    taskArea.classList.toggle("is-danger", summary.pending === 0 && summary.unconfirmed > 0);
+    // 展开体上限 = pane 高度的 40%（CSS 缺省 40% 兜底；测试替身 DOM 无 style 时跳过）。
+    taskArea.style?.setProperty?.("--lumir-tp-max", `${Math.floor(panel.clientHeight * 0.4)}px`);
+    // 文案在渲染时取（界面语言可能在面板构造之后才就绪 / 切换）。
+    taskArea.setAttribute("aria-label", t("D1325"));
+    planLabel.textContent = t("D1322");
+    runsLabel.textContent = t("D1323");
+    renderPlanSection();
+    runsLabel.hidden = visible.length === 0;
     const visibleIds = new Set(visible.map((run) => run.runId));
     for (const [runId, els] of runRowEls) {
       if (visibleIds.has(runId)) continue;
@@ -11318,15 +11490,31 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     // 纵深对账（REVIEW.md「同一语义两处真源」条）：DOM 是可见集的派生面。任何不在可见集里的
     // 行节点一律移除——map 与 DOM 曾经分家（跨 vault 切换只清 map 不删节点），这里兜住未来
-    // 任何新的「只清表不清 DOM」源头。
+    // 任何新的「只清表不清 DOM」源头。段标题节点（无 data-run）不在对账范围。
     for (const child of [...taskList.children]) {
-      const runId = child instanceof HTMLElement ? child.dataset.run : undefined;
+      // 测试替身 DOM 没有 HTMLElement 全局：按鸭子类型读 classList / dataset。
+      const node = child as HTMLElement;
+      if (node.classList?.contains("lumir-tp-sec")) continue;
+      const runId = node.dataset?.run;
       if (runId === undefined || !visibleIds.has(runId)) child.remove();
     }
     for (const run of visible) {
       const els = ensureRunRow(run);
       updateRunRow(run, els);
     }
+  }
+
+  /** 对话流 `task` 行 → 进展条定位：展开进展条与该子任务详情、滚动到可见并闪一下。 */
+  function focusProgressRun(runId: string): void {
+    taskCollapsed = false;
+    openRuns.add(runId);
+    renderTaskArea();
+    const els = runRowEls.get(runId);
+    if (els === undefined) return;
+    els.el.scrollIntoView({ block: "nearest" });
+    els.el.classList.remove("is-flash");
+    void els.el.offsetWidth; // 重启动画
+    els.el.classList.add("is-flash");
   }
 
   /** 恢复行对账（M822）：快照 `subrun_runs` 是逐 run 终态的真源。恢复出的 `task` 行拿到的是
@@ -11391,6 +11579,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       if (autoWake.blocked !== null) wakeContinued = false;
     }
     subrunUsage = state.subrun_usage ?? null;
+    // 计划清单：快照恒带 `plan`（缺键 = 旧后端 / 桩，不应用）。
+    if (Array.isArray(state.plan)) plan = parsePlan(state.plan);
     // 逐 run 终态汇总：先落终态行（后台异常在切回 / 重载后仍以待确认行出现），再合并 live——
     // live 段的段基线因此能取到上一段的累计读数（评审 P1-5）。
     if (Array.isArray(state.subrun_runs)) {
@@ -11459,6 +11649,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   taskHead.addEventListener("click", () => {
+    if (taskHead.disabled) return;
     taskCollapsed = !taskCollapsed;
     renderTaskArea();
   });
@@ -11715,6 +11906,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         applyUsage();
         return;
       }
+      case "plan":
+        // 计划是全量替换语义：整体换入，进展条重绘。
+        plan = parsePlan(event.items);
+        renderTaskArea();
+        return;
       case "compact":
         // 自动压缩 = 开新逻辑会话：会话名按同口径重算（下一条用户消息成为新名，
         // 未发前显示「新会话」——design §3）。标题由紧随其后的 `title` 事件按继承口径恢复
@@ -12574,6 +12770,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     refreshApprovalSignal();
     // 任务区是**会话**的视图：换会话即清空（终态 run 的「本次会话摘要」不跨会话）。
     subruns = [];
+    plan = [];
+    seenAttention = new Set();
+    taskCollapsed = true;
     // `acknowledgedRuns` 不随会话清空：run id 全局唯一，用户确认过的后台异常不应在切 vault /
     // 重载后被重新要求确认（「同一 run 不再出现」）。集合按确认顺序淘汰，避免无界增长。
     taskApprovals.clear();
@@ -12583,7 +12782,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     runRowEls.clear();
     // 行 DOM 是 run 视图的派生面：只清表不删节点会留下永久僵尸行（M819：切 vault 后旧行
     // 冻结、Stop 不隐藏、点击无效）。表与 DOM 必须同一次收走。
-    taskList.replaceChildren();
+    // 只清行节点：计划段与段标题是进展条的常驻骨架（按 data-run 区分）。
+    for (const child of [...taskList.children]) {
+      if ((child as HTMLElement).dataset?.run !== undefined) child.remove();
+    }
     taskRowEntries.length = 0;
     wakeNotice = null;
     wakeContinued = false;

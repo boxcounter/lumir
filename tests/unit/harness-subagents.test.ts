@@ -24,6 +24,11 @@ import {
   parseApprovalSource,
   parseLiveSubruns,
   parseNoticeDisplayText,
+  parsePlan,
+  progressSummary,
+  progressVisible,
+  shouldAutoExpand,
+  attentionRunIds,
   parseSubrunRuns,
   reduceSubruns,
   subrunDetailMeta,
@@ -34,7 +39,6 @@ import {
   subrunUsageRows,
   subrunUsageSummary,
   taskAreaRuns,
-  taskHeadline,
 } from "../../src/harness-panel.ts";
 import type { SubrunView } from "../../src/harness-panel.ts";
 
@@ -178,11 +182,15 @@ test("批准关联：挂起 → 等待批准；最后一个待批项消失 → �
   assert.equal(late[0]?.status, "done", "迟到的批准事件不得把终态行翻回等待批准");
 });
 
-test("taskAreaRuns：单前台 run 不进控制区；≥2 在跑 / 后台 / 待批 / 未确认后台失败才进", () => {
+test("taskAreaRuns：全部在跑 run（含单个前台）+ 未确认后台失败进进展条；完成 / 前台失败 / 已确认不进", () => {
   const running = started("r1");
-  assert.deepEqual(taskAreaRuns(running, new Set()), [], "单个前台 run 只住在对话流");
+  assert.deepEqual(
+    taskAreaRuns(running, new Set()).map((run) => run.runId),
+    ["r1"],
+    "单个前台 run 也进进展条（推翻旧「只住对话流」口径）",
+  );
 
-  let two = reduceSubruns(running, {
+  const two = reduceSubruns(running, {
     type: "subagent_started",
     run_id: "r2",
     agent: "reviewer",
@@ -190,14 +198,9 @@ test("taskAreaRuns：单前台 run 不进控制区；≥2 在跑 / 后台 / 待�
     model: "mock-strong",
     background: false,
   });
-  assert.deepEqual(
-    taskAreaRuns(two, new Set()).map((run) => run.runId),
-    ["r1", "r2"],
-    "两个在跑时才需要合并视图",
-  );
+  assert.deepEqual(taskAreaRuns(two, new Set()).map((run) => run.runId), ["r1", "r2"]);
 
-  // 后台 run（同一条 started 事件的 background=true）单独在跑也进控制区。
-  let background = reduceSubruns([], {
+  const background = reduceSubruns([], {
     type: "subagent_started",
     run_id: "r3",
     agent: "scribe",
@@ -205,13 +208,6 @@ test("taskAreaRuns：单前台 run 不进控制区；≥2 在跑 / 后台 / 待�
     model: "mock-fast",
     background: true,
   });
-  assert.deepEqual(taskAreaRuns(background, new Set()).map((run) => run.runId), ["r3"]);
-
-  // 等待批准 = 打断级，必须进控制区（即使只有一个前台 run）。
-  let waiting = attachRunApproval(running, "r1", "apr-1");
-  assert.deepEqual(taskAreaRuns(waiting, new Set()).map((run) => run.runId), ["r1"]);
-
-  // 后台失败保留到用户确认；确认后不再出现。
   const failedBackground = reduceSubruns(background, {
     type: "subagent_finished",
     run_id: "r3",
@@ -229,65 +225,94 @@ test("taskAreaRuns：单前台 run 不进控制区；≥2 在跑 / 后台 / 待�
   assert.deepEqual(taskAreaRuns(failedBackground, new Set()).map((run) => run.runId), ["r3"]);
   assert.deepEqual(taskAreaRuns(failedBackground, new Set(["r3"])), [], "点过「知道了」就不再占位");
 
-  // 前台失败不占控制区（用户就在对话流里）；完成的后台行立即消失。
   const failedForeground = { ...failedBackground[0]!, background: false };
   assert.deepEqual(taskAreaRuns([failedForeground], new Set()), []);
   const doneBackground = { ...background[0]!, status: "done" as const };
   assert.deepEqual(taskAreaRuns([doneBackground], new Set()), []);
 });
 
-test("taskHeadline：只数控制区可见行；未确认失败单独计数；无行时为空串", () => {
-  assert.equal(taskHeadline([], "zh"), "");
+test("parsePlan：宽容解析 update_plan 形状；非法项丢弃，active_form 缺省回落 content", () => {
+  assert.deepEqual(parsePlan(undefined), []);
+  const plan = parsePlan([
+    { content: "梳理目录", active_form: "正在梳理目录", status: "completed" },
+    { content: "合并条目", status: "in_progress" },
+    { content: "", active_form: "x", status: "pending" },
+    { content: "坏状态", active_form: "x", status: "done" },
+    "junk",
+  ]);
+  assert.deepEqual(plan, [
+    { content: "梳理目录", activeForm: "正在梳理目录", status: "completed" },
+    { content: "合并条目", activeForm: "合并条目", status: "in_progress" },
+  ]);
+});
 
+test("progressSummary：n 是已完成项数；折叠行主文案是进行项 activeForm，无计划退回相位文案", () => {
+  const plan = parsePlan([
+    { content: "a", active_form: "正在 a", status: "completed" },
+    { content: "b", active_form: "正在 b", status: "completed" },
+    { content: "c", active_form: "正在 c", status: "in_progress" },
+    { content: "d", active_form: "正在 d", status: "pending" },
+  ]);
   let runs = started("r1");
+  runs = attachRunApproval(runs, "r1", "apr-1");
   runs = reduceSubruns(runs, {
     type: "subagent_started",
     run_id: "r2",
-    agent: "reviewer",
-    description: "复核结论",
-    model: "mock-strong",
-    background: false,
-  });
-  assert.equal(taskHeadline(runs, "zh"), "任务 2 个运行中");
-  assert.equal(taskHeadline(runs, "en"), "Tasks 2 running");
-
-  let background = reduceSubruns([], {
-    type: "subagent_started",
-    run_id: "r3",
     agent: "scribe",
     description: "落成笔记",
     model: "mock-fast",
     background: true,
   });
-  assert.equal(taskHeadline(background, "zh"), "任务 1 个后台运行中");
-
-  let waiting = attachRunApproval(runs, "r1", "apr-1");
-  waiting = reduceSubruns(waiting, {
+  const failed = reduceSubruns([], {
     type: "subagent_started",
-    run_id: "r3",
+    run_id: "r9",
     agent: "scribe",
-    description: "落成笔记",
-    model: "mock-fast",
+    description: "x",
+    model: "m",
     background: true,
+  }).map((run) => ({ ...run, status: "failed" as const }));
+  const summary = progressSummary(plan, [...runs, ...failed], "正在生成回复…");
+  assert.deepEqual(summary, {
+    title: "正在 c",
+    done: 2,
+    total: 4,
+    subtasks: 2,
+    pending: 1,
+    unconfirmed: 1,
   });
-  assert.equal(taskHeadline(waiting, "zh"), "任务 1 个运行中 · 1 个后台运行中 · 1 个等待批准");
+  const noPlan = progressSummary([], runs, "正在生成回复…");
+  assert.equal(noPlan.title, "正在生成回复…");
+  assert.equal(noPlan.total, 0);
+});
 
-  const failed = reduceSubruns(background, {
-    type: "subagent_finished",
-    run_id: "r3",
-    agent: "scribe",
-    status: "failed",
-    rounds: 3,
-    model: "mock-fast",
-    input_tokens: 10,
-    cached_tokens: 0,
-    output_tokens: 2,
-    denied_calls: 0,
-    duration_ms: 900,
-    summary_chars: 0,
-  });
-  assert.equal(taskHeadline(failed, "zh"), "任务 · 1 个需要你查看");
-  assert.equal(taskHeadline(failed, "en"), "Tasks · 1 to review");
+test("shouldAutoExpand：只有注意项出现新成员才展开；同一批注意项再渲染不顶开手动折叠", () => {
+  assert.equal(shouldAutoExpand([], new Set()), false);
+  assert.equal(shouldAutoExpand(["r1"], new Set()), true, "待批首次出现：展开");
+  assert.equal(shouldAutoExpand(["r1"], new Set(["r1"])), false, "用户折叠后同一批注意项不再顶开");
+  assert.equal(shouldAutoExpand(["r1", "r2"], new Set(["r1"])), true, "新增一个注意项：再展开一次");
+});
+
+test("progressVisible / attentionRunIds：本轮在跑或有可见 run 才出现；完成后收起；注意项 = 待批 + 未确认失败", () => {
+  const plan = parsePlan([{ content: "a", active_form: "正在 a", status: "in_progress" }]);
+  assert.equal(progressVisible(false, plan, []), false, "本轮结束且无 run：收起（变体 A）");
+  assert.equal(progressVisible(true, plan, []), true, "本轮在跑且有计划：出现");
+  assert.equal(progressVisible(true, [], []), false, "本轮在跑但无计划无子任务：只会复述阶段行，不出现");
+  const allDone = parsePlan([
+    { content: "a", active_form: "正在 a", status: "completed" },
+    { content: "b", active_form: "正在 b", status: "completed" },
+    { content: "c", active_form: "正在 c", status: "completed" },
+  ]);
+  assert.equal(
+    progressVisible(true, allDone, []),
+    false,
+    "上一轮 3/3 全完成，下一轮单问答不出现进展条",
+  );
+  assert.equal(progressVisible(true, allDone, started("r9")), true, "全完成的旧计划不压过 live 子任务");
+  const running = started("r1");
+  assert.equal(progressVisible(false, [], running), true, "后台 live run 常驻");
+  assert.deepEqual(attentionRunIds(running, new Set()), []);
+  const waiting = attachRunApproval(running, "r1", "apr-1");
+  assert.deepEqual(attentionRunIds(waiting, new Set()), ["r1"]);
 });
 
 test("reduceSubruns：同一 run_id 的 resume 段合并为一个身份，rounds / steps / 用量跨段累计", () => {
@@ -583,7 +608,7 @@ test("parseSubrunRuns / mergeTerminalSubruns：后台异常切回后仍进控制
   assert.equal(records[0]?.stoppedBy, "tokens");
   assert.equal(records[0]?.background, true);
 
-  // 切回后（本地视图为空）后台异常必须进入控制区并保留到确认；前台完成不进。
+  // 切回后（本地视图为空）后台异常必须进入进展条并保留到确认；前台完成不进。
   const merged = mergeTerminalSubruns([], records);
   assert.deepEqual(
     taskAreaRuns(merged, new Set()).map((run) => run.runId),

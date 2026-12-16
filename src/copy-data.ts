@@ -3487,6 +3487,16 @@ const COPY_TABLE = {
   D1298: { zh: "免审", en: "allow" },
   D1299: { zh: "新增可写授权：{path}", en: "Add write access: {path}" },
   D1300: { zh: "移除可写授权：{path}", en: "Remove write access: {path}" },
+  // D1319–D1327（change harness-plan-progress-dec16）：进展条（计划 + 子任务）。
+  D1319: { zh: "{count} 子任务", en: "{count} subtasks" },
+  D1320: { zh: "{count} 待批", en: "{count} to approve" },
+  D1321: { zh: "{count} 待确认", en: "{count} to confirm" },
+  D1322: { zh: "计划", en: "Plan" },
+  D1323: { zh: "子任务", en: "Subtasks" },
+  D1324: { zh: "委派给 {agent} · 详情见进展", en: "Delegated to {agent} · see Progress" },
+  D1325: { zh: "进展", en: "Progress" },
+  D1326: { zh: "最近步骤", en: "Recent steps" },
+  D1327: { zh: "被拒调用 {count} 次", en: "Denied calls: {count}" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

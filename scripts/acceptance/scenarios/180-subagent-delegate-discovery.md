@@ -59,7 +59,7 @@ steps:
       - label: 子运行过程不进主 transcript（可见面 ≠ 进上下文）
         ax: { not: "SGA-CHILD-ONE 子代理结论" }
       - label: 完成后面板零占位（M822：不再常驻「本次会话完成数」汇总）
-        ax: { not: "/任务.*个运行中/" }
+        ax: { not: "/[0-9]+ 子任务/" }
       - label: 终态由 transcript 的 task 行承载（行程身份只有一处）
         ax: { has: "/task research.*已完成/" }
       - label: 父会话留存里有一段 subrun sidecar（用量同源）

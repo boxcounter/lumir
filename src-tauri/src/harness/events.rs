@@ -567,6 +567,12 @@ pub fn steer_consumed(
 
 /// `{"type":"aborted"}`——本轮被用户停止（design §5：中断是「不再继续」，不是回滚；
 /// 已流式产出内容保留在 transcript 并标注「已停止」）。终态事件：面板收到后经
+/// `{"type":"plan","items":[{content,active_form,status}…]}`（change harness-plan-progress-dec16）：
+/// 全量替换语义，面板整体重绘进展条的计划段。
+pub fn plan(items: &[super::plan::PlanItem]) -> serde_json::Value {
+    serde_json::json!({"type": "plan", "items": items})
+}
+
 /// 与 done/error 同一出口回 idle，composer 立即可开新一轮。
 pub fn aborted() -> serde_json::Value {
     serde_json::json!({"type": "aborted"})
