@@ -70,6 +70,13 @@
 - 计算属性矩阵（第 5 节）逐面读 `background-color` / `box-shadow` / `color`，断言与 `var(--sel)` / `inset ... currentColor` / eink `var(--sel-text)` 的解析值**逐面同值**，而不是只断言某一个面。
 - 源码层：`inset 0 0 0 1px currentColor` 与游标行 eink 前景规则只留在共享块一处（评审按 grep 核对；视觉断言只认计算值，不读实现类名）。
 
+### 3.5 实现偏差记录（2026-12-16，lead 已接受）
+
+- **快速打开与 wikilink 候选两个成员用 `:where(...)` 降特异度**：共用块写作 `:where(.lumir-qo-item).is-active` 与 `:where(.lumir-link-suggest-item).is-active`，特异度 (0,1,0)，与 §3.1「逗号组保留原特异度」不同。理由：共用块只能放在 `src/style.css` 的一个位置，而迁移前各面「游标 vs 悬停」的胜负由源码次序决定——vault / 文件树 / 标签菜单 / 键位面板的游标规则排在 `:hover` 之后（游标胜），快速打开 / wikilink 候选排在之前（悬停胜）。共用块放在文件末尾保住前一类；后一类降到 (0,1,0) 后仍压过各自基底规则、但输给 (0,2,0) 的 `:hover`，悬停结果与迁移前逐值相同，满足「本 change 不改 hover」。
+- **还原条件**：`popup-nav-pointer-cursor-dec16` 删除行级 `:hover` 后，这两处 `:where` 可还原为普通的 `.lumir-qo-item.is-active` / `.lumir-link-suggest-item.is-active`。
+- **harness 两个菜单另登记 `.is-current:focus`**：`harness-panel.css` 后加载，其 `.lumir-hp-selpop-item.is-current` / `.lumir-hp-permpop-item.is-current`（(0,2,0)，`--accent-tint`）会压过同特异度的 `:focus`；共用块因此另列 `.is-current:focus`（(0,3,0)），让游标与当前项同列时游标底色胜出（spec「游标行与 `.is-current` 共存」）。
+- **破坏性项底色例外移到共用块之后**：`.ft-menu-item.is-danger.is-active { background: var(--danger-tint) }` 原样保留（单份），只是挪到共用块之后，避免游标底色在次序上压过它。
+
 ## 4. 最近输入来源与全局焦点框兜底
 
 ### 4.1 追踪器（`src/input-source.ts`）
