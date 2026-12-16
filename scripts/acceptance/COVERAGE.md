@@ -342,6 +342,7 @@
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |
+| 993 | `993-harness-plan-progress-dec16` | 计划工具 update_plan：模型调用成功落 JSONL、回合收尾后进展条收起（变体 A） | full |
 | 1301 | `13b-toc-ctrl-g-dec11` | 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G） | full |
 | 1302 | `1302-harness-session-picker-key` | ⌘⇧H 会话浮层：pane 未开先开 → 浮层列出历史会话 → 键盘 Enter 恢复；再按收起 | full |
 | 1303 | `1303-session-pop-focus-style-dec16` | 会话浮层游标行与输入来源焦点框：鼠标关闭无框、键盘 Esc 关闭 1px currentColor、游标行 --sel + 内描边 | full |

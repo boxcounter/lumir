@@ -9399,7 +9399,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     text.className = "lumir-hp-tool-text";
     if (run !== null && isLiveSubrun(run)) {
       // 在跑的 run：对话流只留只读指针（状态 / 用时 / 停止都在进展条里；Alex 2026-12-16 裁决）。
-      text.textContent = t("D1324", { agent: run.agent });
+      const line = document.createElement("span");
+      line.className = "lumir-hp-task-line";
+      const pointerName = document.createElement("span");
+      pointerName.className = "lumir-hp-tool-name";
+      pointerName.textContent = "task";
+      const pointerDesc = document.createElement("span");
+      pointerDesc.className = "lumir-hp-tool-args";
+      pointerDesc.textContent = run.description;
+      line.append(pointerName, document.createTextNode(" "), pointerDesc);
+      const sub = document.createElement("span");
+      sub.className = "lumir-hp-task-sub";
+      sub.textContent = t("D1324", { agent: run.agent });
+      text.append(line, sub);
       entry.row.classList.add("is-pointer");
       entry.row.replaceChildren(icon, text);
       entry.wrap.hidden = false;
@@ -11451,6 +11463,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     taskArea.classList.toggle("is-danger", summary.pending === 0 && summary.unconfirmed > 0);
     // 展开体上限 = pane 高度的 40%（CSS 缺省 40% 兜底；测试替身 DOM 无 style 时跳过）。
     taskArea.style?.setProperty?.("--lumir-tp-max", `${Math.floor(panel.clientHeight * 0.4)}px`);
+    // 文案在渲染时取（界面语言可能在面板构造之后才就绪 / 切换）。
+    taskArea.setAttribute("aria-label", t("D1325"));
+    planLabel.textContent = t("D1322");
+    runsLabel.textContent = t("D1323");
     renderPlanSection();
     runsLabel.hidden = visible.length === 0;
     const visibleIds = new Set(visible.map((run) => run.runId));
@@ -12751,7 +12767,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     runRowEls.clear();
     // 行 DOM 是 run 视图的派生面：只清表不删节点会留下永久僵尸行（M819：切 vault 后旧行
     // 冻结、Stop 不隐藏、点击无效）。表与 DOM 必须同一次收走。
-    taskList.replaceChildren();
+    // 只清行节点：计划段与段标题是进展条的常驻骨架（按 data-run 区分）。
+    for (const child of [...taskList.children]) {
+      if (child instanceof HTMLElement && child.dataset.run !== undefined) child.remove();
+    }
     taskRowEntries.length = 0;
     wakeNotice = null;
     wakeContinued = false;

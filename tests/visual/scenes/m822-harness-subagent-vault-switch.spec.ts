@@ -234,7 +234,8 @@ test("切走清 DOM、切回按 live 快照重建；切走期间收尾不复活"
   await expect(page.locator(".lumir-tp-run")).toHaveCount(1);
   await expect(page.locator('.lumir-tp-run[data-run="r2"]')).toContainText("切回仍在跑");
   await expect(page.locator('.lumir-tp-run[data-run="r2"]')).toContainText("21s");
-  // 停止在行的展开区里（控制区沿用「点击行头展开」）：展开后可见、读屏名可区分。
+  // 停止在行的展开区里：先展开进展条，再点行头展开详情；展开后可见、读屏名可区分。
+  await page.locator(".lumir-tp-head").click();
   await page.locator('.lumir-tp-run[data-run="r2"] .lumir-tp-row').click();
   await expect(
     page.locator('.lumir-tp-run[data-run="r2"]').getByRole("button", { name: "停止该任务" }),

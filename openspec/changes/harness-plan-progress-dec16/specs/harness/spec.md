@@ -2,7 +2,7 @@
 
 ### Requirement: 计划工具与计划状态
 
-系统 SHALL 提供 `update_plan` 工具：每次调用以**全量替换**方式提交条目列表，每项含 `content`（祈使句）、`activeForm`（进行时文案）与 `status`（`pending` / `in_progress` / `completed` 三态）。工具 MUST 校验：至多一项 `in_progress`、条目数不超过 20、文案非空且不超过长度上限；违规返回可读错误，不改既有计划。计划 SHALL 属于会话：作为 `plan` 事件推送前端、写入会话快照与持久化，重载与切 vault 后可恢复；新会话计划为空；提交空列表即清空。`update_plan` 为只读元工具，MUST NOT 触发批准、MUST NOT 写 vault，子代理工具集默认不含它。ts-rs 导出面 SHALL 含计划条目与 `plan` 事件类型。
+系统 SHALL 提供 `update_plan` 工具：每次调用以**全量替换**方式提交条目列表，每项含 `content`（祈使句）、`activeForm`（进行时文案）与 `status`（`pending` / `in_progress` / `completed` 三态）。工具 MUST 校验：至多一项 `in_progress`、条目数不超过 20、文案非空且不超过长度上限；违规返回可读错误，不改既有计划。计划 SHALL 属于会话，只存在于会话内存：作为 `plan` 事件推送前端并写入会话快照，webview 重载与切 vault 再切回后据快照恢复；新会话计划为空；提交空列表即清空。计划 MUST NOT 写入 JSONL 留存，应用重启 / 从历史恢复的会话不带计划（零读者，陈旧计划只会误导）。`update_plan` 为只读元工具，MUST NOT 触发批准、MUST NOT 写 vault，子代理工具集默认不含它。ts-rs 导出面 SHALL 含计划条目与 `plan` 事件类型。
 
 #### Scenario: 全量替换并推送
 
