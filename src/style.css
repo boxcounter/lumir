@@ -2389,9 +2389,6 @@ body {
 .lumir-bindings-row:hover {
   background: var(--hover);
 }
-.lumir-bindings-row.is-active {
-  background: var(--sel);
-}
 .lumir-bindings-label {
   flex: 1;
   min-width: 0;
@@ -2904,10 +2901,6 @@ body {
   overflow: hidden;
   cursor: pointer;
 }
-.lumir-link-suggest-item.is-active {
-  background: var(--sel);
-  box-shadow: inset 0 0 0 1px currentColor;
-}
 .lumir-link-suggest-item:hover {
   background: var(--hover);
 }
@@ -2929,9 +2922,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-:root[data-theme="eink"] .lumir-link-suggest-item.is-active {
-  color: var(--sel-text);
 }
 
 /* TOC 与 Quick Open 共用 modeline 锚点、浮层 token 和行样式，不再共用宽度/高度布局。
@@ -3067,11 +3057,6 @@ body {
   background: var(--sel);
   font-weight: var(--fw-emphasis);
 }
-.lumir-toc-item.is-active,
-.lumir-qo-item.is-active {
-  background: var(--sel);
-  box-shadow: inset 0 0 0 1px currentColor;
-}
 /* hover 与选中同族（design §2.7 #1 的类推行：is-active = 树选中态、hover = --hover）——
    声明在选中态之后，与 .ft-row 的次序一致（同一心智模型：悬停反馈压过常驻选中底色）。 */
 .lumir-toc-item:hover,
@@ -3122,9 +3107,7 @@ body {
 }
 /* eink：选中项的前景取 `--sel-text`（当前段与键盘游标同底色，同一条规则）。
    M291 起不再排除 `:hover`（理由同 .ft-row.is-current：黑字下两种状态都可读）。 */
-:root[data-theme="eink"] .lumir-toc-item.is-current,
-:root[data-theme="eink"] .lumir-toc-item.is-active,
-:root[data-theme="eink"] .lumir-qo-item.is-active {
+:root[data-theme="eink"] .lumir-toc-item.is-current {
   color: var(--sel-text);
 }
 /* eink 规则⑧：filter 输入的聚焦强调走**线宽**档（下划线形态在 eink 无颜色可用）——
@@ -3302,12 +3285,6 @@ body {
    描边由 .is-active 规则提供。当前项（is-current）的悬停口径不变——它另有 ✓ / 「当前」标记。 */
 .vault-row.is-active:hover {
   background: var(--sel);
-}
-/* 键盘游标（is-active）：--sel 底色 + inset 1px 描边（currentColor）——与当前项同底色时
-   仍指得出游标位置（共存规则同 .lumir-toc-item，M217 worker 定并记录）。 */
-.vault-row.is-active {
-  background: var(--sel);
-  box-shadow: inset 0 0 0 1px currentColor;
 }
 /* 当前项（定稿 .pop-row.cur，index.html:705-707）：常驻 --sel + 名 550 + ✓ 槽位 +
    「当前」flag 右对齐——accent 实心点与非当前行灰点退场，非当前行留空槽对齐。 */
@@ -3496,13 +3473,7 @@ body {
 :root[data-theme="eink"] .vault-row.is-current .vault-dot,
 :root[data-theme="eink"] .vault-row.is-current .vault-row-name,
 :root[data-theme="eink"] .vault-row.is-current .vault-row-flag,
-:root[data-theme="eink"] .vault-row.is-current .vault-row-sub,
-:root[data-theme="eink"] .vault-row.is-active,
-:root[data-theme="eink"] .vault-row.is-active .vault-dot,
-:root[data-theme="eink"] .vault-row.is-active .vault-row-name,
-:root[data-theme="eink"] .vault-row.is-active .vault-row-flag,
-:root[data-theme="eink"] .vault-row.is-active .vault-row-sub,
-:root[data-theme="eink"] .vault-row.is-active .vault-row-act {
+:root[data-theme="eink"] .vault-row.is-current .vault-row-sub {
   color: var(--sel-text);
 }
 
@@ -3562,32 +3533,14 @@ body {
 .tab-menu-item:hover {
   background: var(--hover);
 }
-/* 键盘游标（与 .vault-row.is-active / .lumir-toc-item.is-active 同形）：底色 + 内描边，
-   悬停规则排在它之前，选中压过悬停。 */
-.ft-menu-item.is-active,
-.tab-menu-item.is-active {
-  background: var(--sel);
-  box-shadow: inset 0 0 0 1px currentColor;
-}
 /* 破坏性项（移到废纸篓）：固定尾部、以分隔线隔开，颜色用 --danger。标签菜单没有这一档，
    因此下面这条不给 .tab-menu-item 加对。 */
 .ft-menu-item.is-danger {
   color: var(--danger);
 }
-.ft-menu-item.is-danger.is-active {
-  background: var(--danger-tint);
-}
 .ft-menu-sep {
   margin: var(--sp-2) 0;
   border-top: 1px solid var(--border-soft);
-}
-/* eink：选中项的前景取 `--sel-text`（菜单项没有子元素写自己的颜色，单条规则即可）。 */
-:root[data-theme="eink"] .ft-menu-item.is-active,
-:root[data-theme="eink"] .tab-menu-item.is-active {
-  color: var(--sel-text);
-}
-:root[data-theme="eink"] .ft-menu-item.is-danger.is-active {
-  color: var(--sel-text);
 }
 /* eink 规则⑧：焦点 / 选中用线宽表达，不用色差——浮层边框加粗到 1.4px。 */
 :root[data-theme="eink"] .ft-menu,
@@ -3938,4 +3891,86 @@ body {
 :root[data-theme="eink"] .lumir-link-menu-item:hover .lumir-link-menu-hint,
 :root[data-theme="eink"] .lumir-link-menu-item.is-current .lumir-link-menu-hint {
   color: inherit;
+}
+
+/* ===========================================================================
+   列表游标行：唯一共用来源（change unify-selection-focus-style-dec16，ui-design-system
+   「列表游标行的统一视觉与单一来源」）。所有列表浮层的键盘游标行在这里取 `--sel` 底 +
+   `inset 0 0 0 1px currentColor` 内描边、eink 前景 `--sel-text`；各面 MUST NOT 再写自己的一份。
+   新游标面在这两组里登记（tests/visual/scenes/selection-focus-style-dec16.spec.ts 逐面核对计算值）。
+
+   为什么放在文件末尾、为什么两条用 :where 降特异度：本块只迁走游标声明，hover 规则一条不动
+   （hover 与游标的关系归各浮层规格与 keymap-commands 统一导航合同，见 popup-nav-pointer-cursor-dec16）。
+   迁移前各面的「游标 vs 悬停」胜负由源码次序决定，有的游标在 hover 之后（vault / 文件树 / 标签菜单 /
+   键位面板：游标胜），有的在之前（快速打开 / wikilink 候选：悬停胜）。块放在末尾保住前一类；后一类
+   用 `:where(...)` 把选择器降到 (0,1,0)，仍压过各自基底规则、但输给 (0,2,0) 的 :hover——与迁移前
+   的悬停结果逐值相同（大纲另有 `.is-active:hover` 例外保持 --sel，次序变化不影响结果）。
+   harness 三个持焦菜单的游标 = DOM 焦点（focusMenuCursor / bindMenuCursor），以 `:focus` 接入；
+   harness-panel.css 后加载，其 `.is-current` (0,2,0) 会压过同特异度的 `:focus`，所以另登记
+   `.is-current:focus` (0,3,0)：游标与当前项同列时游标底色胜出，✓ 标记不受影响。
+   破坏性项 `.ft-menu-item.is-danger.is-active` 的 `--danger-tint` 底色例外 (0,3,0) 保留在原处，
+   只共享本块的描边与 eink 前景。`outline: none`：游标行不叠加下方的默认焦点框。 */
+.lumir-toc-item.is-active,
+:where(.lumir-qo-item).is-active,
+.vault-row.is-active,
+.ft-menu-item.is-active,
+.tab-menu-item.is-active,
+:where(.lumir-link-suggest-item).is-active,
+.lumir-bindings-row.is-active,
+.lumir-hp-sesspop-history:focus,
+.lumir-hp-selpop-item:focus,
+.lumir-hp-selpop-item.is-current:focus,
+.lumir-hp-permpop-item:focus,
+.lumir-hp-permpop-item.is-current:focus {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 1px currentColor;
+  outline: none;
+}
+/* 破坏性项的底色例外（节点 1 裁决保留）：同特异度下排在共用块之后才压得住它。 */
+.ft-menu-item.is-danger.is-active {
+  background: var(--danger-tint);
+}
+/* eink：游标行前景（含行内各自写了颜色的次级元素：vault 行的 5 个子元素、会话行时间读数）。 */
+:root[data-theme="eink"] .lumir-toc-item.is-active,
+:root[data-theme="eink"] .lumir-qo-item.is-active,
+:root[data-theme="eink"] .vault-row.is-active,
+:root[data-theme="eink"] .vault-row.is-active .vault-dot,
+:root[data-theme="eink"] .vault-row.is-active .vault-row-name,
+:root[data-theme="eink"] .vault-row.is-active .vault-row-flag,
+:root[data-theme="eink"] .vault-row.is-active .vault-row-sub,
+:root[data-theme="eink"] .vault-row.is-active .vault-row-act,
+:root[data-theme="eink"] .ft-menu-item.is-active,
+:root[data-theme="eink"] .tab-menu-item.is-active,
+:root[data-theme="eink"] .lumir-link-suggest-item.is-active,
+:root[data-theme="eink"] .lumir-bindings-row.is-active,
+:root[data-theme="eink"] .lumir-hp-sesspop-history:focus,
+:root[data-theme="eink"] .lumir-hp-sesspop-history:focus .lumir-hp-sesspop-when,
+:root[data-theme="eink"] .lumir-hp-selpop-item:focus,
+:root[data-theme="eink"] .lumir-hp-permpop-item:focus {
+  color: var(--sel-text);
+  outline: none;
+}
+
+/* ===========================================================================
+   输入来源感知焦点框（ui-design-system「可聚焦控件的输入来源感知焦点框」；来源由
+   src/input-source.ts 写到 :root[data-input-source]）。候选 = 按钮类可聚焦控件；排除文本输入类
+   （input / textarea / select / [contenteditable]）与编辑器正文（.cm-content 及其后代）。
+   - keyboard 兜底：整条 :where，特异度 0——组件自定的 :focus-visible 样式一律压过它，兜底只服务
+     没有自定焦点样式的控件；author 层仍压过 UA 默认焦点环。
+   - pointer 兜底：同样 :where，压掉 UA 默认焦点环。
+   - pointer 全局压制：特异度 (0,7,2) = :root (0,1,0) + [data-input-source] (0,1,0) + body (0,0,1)
+     + :is(...) 取最高参数 a[href] (0,1,1) + 三个 :not 各 (0,1,0) + :focus-visible (0,1,0)；4 个样式
+     文件里自定 :focus-visible 选择器现行最高 (0,4,0)，故不用 !important 也压得住全部既有焦点框；
+     只在 pointer 来源下命中，keyboard 来源下既有自定样式原样生效。自定规则若新增 !important
+     会压不住它——视觉 spec 的静态扫描对 !important 判红（处理口径见 change design §4.2）。 */
+:where(:root[data-input-source="keyboard"] :is(button, a[href], summary, [role], [tabindex], [data-lumir-act]):not(input, textarea, select, [contenteditable]):not(.cm-content *):focus) {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+:where(:root[data-input-source="pointer"] :is(button, a[href], summary, [role], [tabindex], [data-lumir-act]):not(input, textarea, select, [contenteditable]):not(.cm-content *):focus) {
+  outline: none;
+}
+:root[data-input-source="pointer"] body :is(button, a[href], summary, [role], [tabindex], [data-lumir-act]):not(input, textarea, select, [contenteditable]):not(.cm-content):not(.cm-content *):focus-visible {
+  outline: none;
+  outline-offset: 0;
 }

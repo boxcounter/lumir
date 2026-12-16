@@ -19,6 +19,11 @@ import type { UiTheme } from "./bindings/UiTheme";
 import { handOffConfig } from "./config-handoff";
 import { configGet } from "./ipc";
 import { mountStartupSurface, startupSurface } from "./startup-surface";
+import { installInputSourceTracker } from "./input-source";
+
+// 最近输入来源（keydown / pointerdown 捕获阶段）：最早入口安装一次，先于任何首屏交互（change
+// unify-selection-focus-style-dec16）。默认焦点框按它画，不靠引擎的 :focus-visible 启发式。
+installInputSourceTracker();
 
 /** 双 rAF 的兜底上界（ms）。窗口仍不可见时 WebKit 可能不派发渲染帧（design §3.6），
  *  没有上界就等于让主模块装载押在一次可能永远不来的回调上。它只保证「不会卡死」，
