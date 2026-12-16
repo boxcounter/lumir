@@ -45,9 +45,9 @@
 
 - [x] 5.1 `npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` 通过
 - [x] 5.2 `bash scripts/docs-check.sh` 通过（含 Guards 解析、归档对账与内置 lumir skill 一致性）
-- [ ] 5.3 `scripts/gate.sh visual` 本地绿，照抄 `GATE RESULT` 原文行与退出码；`pnpm test`（含新增 tracker 单测）通过
-  - 未勾：worker 沙箱内 gate visual 的 visual-regression 在 `playwright install` 处 EPERM（`~/Library/Caches/ms-playwright`），另有 cargo-test / perf-fixture-tests 沙箱失败；直接跑 Playwright 全库：parallel 段 2148 passed / 5 skipped，serial 段 4 条像素基线差异（待 Alex 过目）+ typography 监听计数（已修为 6 条并单跑绿）。
+- [x] 5.3 `scripts/gate.sh visual` 本地绿，照抄 `GATE RESULT` 原文行与退出码；`pnpm test`（含新增 tracker 单测）通过
+  - 2026-12-16 lead 在 tip 4b8b86d9（danger-full-access）：`scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）`，退出码 0；`scripts/gate.sh visual` → `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）`，退出码 0。日志 `.local/missions/unify-selection-focus-style-dec16/gate-{quick,visual}-r2.log`。
 - [x] 5.4 真机验收场景运行 PASS，证据落 `.local/acceptance/...`（场景 id + `status.txt`）
-  - 1303 PASS，证据 `.local/acceptance/2026-12-16/1303-session-pop-focus-style-dec16/`（场景鼠标点击坐标修复提交 dccca985）。评审 r1 后场景追加「⌘⇧H 键盘打开 → 鼠标收起」一步，需按新版复跑。
+  - 1303 PASS，证据 `.local/acceptance/2026-12-16/1303-session-pop-focus-style-dec16/`（场景鼠标点击坐标修复提交 dccca985）。评审 r1 后场景追加「⌘⇧H 键盘打开 → 鼠标收起」一步，已在 fe643c6e 按新版复跑：`1/1 PASS`（日志 `.local/missions/unify-selection-focus-style-dec16/acceptance-1303-r1.log`）。
 - [x] 5.5 新增 / 修改断言逐条反向必红实测记录（红 / 绿两次读数）归档到 `.local/`
 - [ ] 5.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因
