@@ -7,7 +7,7 @@
 
 - 只影响 `harness` capability：新增「消息底部操作行」并 MODIFIED 五条相关 requirement，不新立 ADR。
 - 不动撤回后端语义、复制源、命中区数值（28×28 / 图标 14 / 12 / 底板 24×20 / 20×20）、工具行 / 思考块排版、滚动跟随。
-- `.lumir-hp-withdraw:disabled`（`src/harness-panel.css` 约 2149–2152 行）一字不改：另一 worker 在 `fix-eink-focus-shift-dec16` 修它。
+- `.lumir-hp-withdraw:disabled`（`src/harness-panel.css` 约 2170–2173 行）：合并 `fix-eink-focus-shift-dec16` 后，disabled 撤回随最新一轮操作行常驻、以 0.45 不透明度显示（编排方 2026-12-16 裁决）；原「流式中撤回半透明常驻」矛盾在新显隐模型下消解。
 - 不新增 CSS token / 色值 / 文案 key：时间继续消费 `--text-3`、micro 字号（10.5px）；操作行沿用既有间距 token。
 
 ## 2. 现状读数（改前）
@@ -66,7 +66,7 @@
 - 行始终在文档流内（含 min-height 28px + 上距），显隐只改 opacity / pointer-events → **零布局抖动**；`is-copied` 的文案变宽只改行内宽度、不改行高。
 - 旧 `.lumir-hp-msg:hover .lumir-hp-copy` / `... .lumir-hp-withdraw { opacity:1 }` 的逐按钮显隐退场；保留两个 `:focus-visible` 选择器（不再写 outline，保持 `selection-focus-style-dec16.spec.ts` 的 53 条静态扫描计数不变）。
 - 复制 / 撤回按钮从绝对定位改为 flex 流内项：去掉 `position:absolute; top:-8px; right:...`，保留 28×28 命中盒、padding 与 `::before` 底板（`right:0; bottom:0`）→ `readActionInk` 的底板几何与图标居中口径不变；`--lumir-hp-copy-hit-w` / `syncCopyTargetWidth` 退场（flex gap 承担让位）。
-- `.lumir-hp-withdraw:disabled` 规则本 change 不动。`pending-steer` 的 `.lumir-hp-steer-cancel` 覆写（`position:relative; width:20px; height:20px; padding:0`）继续生效。
+- `.lumir-hp-withdraw:disabled`：合并后 disabled 撤回随最新一轮常驻 0.45（编排方 2026-12-16 裁决）——原「流式中撤回半透明常驻」矛盾在新显隐模型下消解。`pending-steer` 的 `.lumir-hp-steer-cancel` 覆写（`position:relative; width:20px; height:20px; padding:0`）继续生效。
 
 ### 4.1 pending steer 气泡
 

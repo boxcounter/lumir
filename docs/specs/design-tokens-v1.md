@@ -201,7 +201,8 @@ r10 = 文件卡、**浮层壳**（popover / modal：`.ovl-pop` :685、`.kbpanel`
   traffic 点 1.2、composer focus 1.6）——eink 没有颜色，`border-width` 是它的
   「强调档」；**状态切换（`:focus` / `:focus-within` / `:hover` / `:active`）不得改
   `border-width` 等布局属性**（WebKit DPR2 把 1.6px 取整成 1.5px，状态切换会移动布局）。
-  状态强调用不占盒尺寸的描边表达：1px 边框 + 0.6px `box-shadow` 外描边 ≈ 1.6px 观感。
+  状态强调用不占盒尺寸的描边表达：外描边或 inset 描边（`box-shadow`），按原线宽补差：composer / reason
+  0.6px 外描边、qcard hover 0.4px、下划线类输入 `inset 0 -0.6px` / `inset 0 -1px`。
 - 引用块竖线 2px `--border`、队列选中条 2.5px `--accent`、进度条 2.5px 高：
   三处「粗 hairline」是装饰性结构线的全部，不再新增。
 - 编辑器光标（**依赖的默认值，非 token 也非组件常量**；change
