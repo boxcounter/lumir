@@ -56,4 +56,4 @@
 - [x] 5.5 真机验收场景运行 PASS，证据 `.local/acceptance/...`（场景 id + `status.txt`）
   - 备注（2026-12-16）：真机 6/6 PASS（`1304-harness-message-action-row-dec16` / `96-harness-transcript-restore` / `152-harness-transcript-link-and-time` / `152b-harness-bracket-link-dec12` / `152c-harness-bare-url-cjk-dec13` / `152t-harness-link-tab`）；报告 `.local/worktrees/harness-message-action-row-dec16/.local/acceptance/2026-12-16/summary.md`（1304：18 断言 / 0 失败）。
 - [x] 5.6 新增 / 修改断言逐条反向必红红绿读数落 `.local/`
-- [ ] 5.7 节点 2 记录按 proposal「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按四类归因
+- [x] 5.7 节点 2 记录按 proposal「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按四类归因 —— implemented：合并 `cd3db31a`（含 fix-eink-focus-shift-dec16）+ 评审修补 `17e0f73c`；released：否（待下一版）；machine：gate quick `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0，gate visual `GATE RESULT: 18/19 PASS（SKIP 0，沿用 0）` 退出码 1，唯一失败 editing-oracle.spec.ts:1108 为合并前 master `419d8e8b` 既有计时 flake（环境类）；native：1304/96/152 6/6 PASS；评审 review-ar merge-with-fixups，fixup 全部落地 `17e0f73c`；archived：2026-12-17，归档提交见 docs/backlog.md 归档跟踪队列条目。
