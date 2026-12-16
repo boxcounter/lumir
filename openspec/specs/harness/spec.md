@@ -502,210 +502,6 @@ warning。审查调用的独立 client、无工具、低推理档与独立超时
 - **THEN** 启动不失败；审查调用分别回落当前使用项与该 provider 的生效模型，并各产生一条点名的人话
   warning；审查的判定行为不因回落改变
 
-### Requirement: 会话边界
-
-会话 SHALL 绑定 vault：内存态一个 vault 一个活跃会话（`RuntimeInner.sessions` 按 vault 键控；resume 在真正切换时铸新 id 替换槽位，同一份未发布的 pending 恢复复用已铸身份）；盘上按 vault 分目录并存多份历史会话 JSONL 留存，浮层可切换 / 新建 / 恢复（M433）。切 vault SHALL 切到该 vault 的会话，切回时恢复；关闭 vault 丢弃其会话；app 重启清空全部会话。每个逻辑会话 SHALL 有稳定 session id（`s<unix_millis>-<6 位随机>`，落 JSONL 文件名与 `session_open`）；会话建立、「新会话」重置、自动压缩、从历史会话恢复，四者 SHALL 各开一个 JSONL 文件（从历史恢复在首次真实请求时开），旧文件封闭不再追加（压缩前历史完整留存在旧文件，压缩摘要随新文件 `session_open` 留存；恢复新文件以 `opened_from=restore` + `restored_from` 标记源会话）。标题栏 harness 段 SHALL 提供「新会话」动作（面板在场时）：清空当前 vault 会话的消息历史并重新装配系统上下文（AGENTS.md / Skill 索引不变），旧会话 JSONL 文件不受影响。harness 段 SHALL 显示会话名——取**有效标题**（「会话本地留存」条的 last-wins 口径：最后一条带 `title` 的 `session_title` 记录），无标题记录时回落首条用户消息截断（约 20 字），两者皆无时显示「新会话」；生成标题的硬上限（20 码点）与显示截断长度相同，故标题显示不带省略号。会话标题变化 SHALL 即时反映到标题栏会话名与已打开的历史浮层行名，MUST NOT 要求 webview 重载；标题变化 MUST NOT 改变 transcript、session id、历史清单顺序或会话内容。自动压缩与从历史会话恢复开新逻辑会话时，源会话的有效标题 SHALL 随新文件继承（见「会话本地留存」条），使会话名在轮换后保持连续；「新会话」显式开始新对话，MUST NOT 继承。探针期 SHALL 提供**最小恢复入口**：标题栏 harness 段的会话浮层 SHALL 列出本 vault 的历史会话（极简选择器，按最后活动时间倒序、会话名取该会话的有效标题、无标题记录时回落该会话首条用户消息截断约 20 字；仅本 vault，只列不管理），选中一项 SHALL 只读该会话 JSONL、把恢复结果重建到内存（**查看零写盘**：MUST NOT 创建目录 / 临时文件 / JSONL / sidecar，MUST NOT 改动源文件字节与 mtime），首次真实 `llm_request` 才原子发布一份新的恢复文件——恢复 = 读文件最后一条 `llm_request` 的完整请求体，并折叠其后未入请求的末尾响应（算法见 change `reshape-harness-session-recording` 的 design §6.2「恢复算法（重建 Session）」），system 与 input 原样灌回（**不重新装配**系统上下文）、不跨 provider 重写回放项。探针期 SHALL NOT 提供完整多会话管理 UI（会话重命名 / 搜索 / 分组等）与历史回看列表的完整形态；自动命名不属本禁令的「完整多会话管理 UI」——仍无手动重命名入口、无搜索、无分组。会话浮层每行已提供**单条删除**入口（行内两步确认、活跃会话拒删，M406 面板批次落地），它不属上述「完整管理 UI」。
-
-会话清单 SHALL 以一份 JSONL 文件为一行（行身份 = `session_id`）；MUST NOT 折叠、合并、隐藏或去重源文件——恢复 / 压缩产生的多份文件各占一行。每行的最后活动时间 SHALL 是：该文件及其 `session_open.restored_from` 祖先链上 `llm_request` / `llm_response` 记录信封 `ts` 的最大值；链上没有任何轮次时，回落链上最早的首行 `session_open` 信封 ts；都没有时为无值——无值者排在有值者之后、按 session id 倒序，且行时间格不显示读数（MUST NOT 用 id 前缀或其它派生值伪造）。`session_title`（含 `inherit`）、`notice_delivered`、`approval`、`turn_aborted`、`error`、`loop_limit`、`subrun` 等 sidecar MUST NOT 计入活动时间。被拒的发送（没有 `llm_request`）与无人值守 cron（不写交互会话文件）MUST NOT 改变排序。
-
-会话清单的顺序 SHALL 只由后端列举产生：`last_activity_ts` 倒序 → 同值按 session id 倒序 → 无值者最后。前端 MUST NOT 重排、MUST NOT 维护第二份排序口径；行时间格 SHALL 显示最后活动时间（该时间本身取真实信封 ts；链上与文件自身都没有可信 ts 时不显示读数）。标题变化 MUST NOT 改变顺序（沿用既有条款）。
-
-从历史会话恢复 SHALL 只在首次真实 `llm_request` 时开新文件并因此新增一行（查看阶段零新增、清单行数不变）；源文件行 MUST 保留，MUST NOT 被折叠或隐藏。新行的活动时间 SHALL 沿 `restored_from` 链继承：没有自己的轮次时不得越过任何活动更晚的会话；与源行同值时按 session id 倒序相邻。源行与恢复行 SHALL 各自可恢复、可删除（活跃会话拒删不变）；用户 MAY 从源行再次恢复形成分支。
-
-当前活跃会话 SHALL 按同一条排序自然落位，MUST NOT 钉顶、MUST NOT 单独加「当前」标记；待发布恢复（`activated=false`，或 `activated=true` 而尚未发布）SHALL NOT 出现在清单里——清单行身份是一份文件，没有文件就没有行，MUST NOT 为它伪造行或读数；首次真实请求发布文件后，它沿用链上的活动时间落位，行位置 MUST NOT 因恢复动作而越过活动更晚的会话。
-
-会话浮层 SHALL 在每次打开时现拉现建；打开期间 MUST NOT 实时重排、MUST NOT 轮询或订阅活动变化。改名仍 SHALL 原地更新已打开行的行名，MUST NOT 触发重排。
-
-列举 MUST NOT 写 JSONL、MUST NOT 创建文件、MUST NOT 迁移、MUST NOT 改变文件 mtime。同名但无谱系关系的会话 MUST NOT 合并，各占一行，行时间格承担区分。自动压缩文件只标 `opened_from=compact`、没有 `restored_from`，MUST NOT 被当作任何文件的续写链：它按自身活动时间 / 创建时刻独立落位，MUST NOT 继承源文件的活动时间。
-
-查看历史会话 SHALL 与列举同一纪律：MUST NOT 创建目录、临时文件、JSONL 或任何 sidecar，MUST NOT 改动源文件字节与 mtime；查看 MAY 在内存中分配恢复身份（session id / token），但该身份 MUST NOT 产生任何持久化副作用。所点文件就是当前活跃会话的已发布文件时，系统 SHALL 直接返回 `switched=false`（不 fork、不新增文件、不重放 transcript；busy 下也成功）。同一份未发布的 pending 恢复被重复点击时（无论 `activated=false` 还是 `activated=true`），系统 SHALL 复用查看阶段已分配的 session id 与持久化 token，MUST NOT 重新铸 id、MUST NOT 重新读源、MUST NOT 重复重建 transcript 或通知。
-
-查看另一份历史会话（A→B→A）SHALL 只替换内存投影，零新增文件；未发送即退出不留下任何新文件，重启后 MUST NOT 自动复活空恢复文件。待发布恢复（无论是否已激活）MUST NOT 出现在会话清单里：清单行身份是一份文件，没有发布就没有行。
-
-跨 vault、非法 id、不可读或缺 `system` 的损坏源，以及需要真正切换时的 busy，SHALL 在替换当前会话之前失败：当前的会话、pending、token 与目录内容都不变；目录不存在时 MUST NOT 被创建。空源 SHALL 允许查看为空 transcript，零新增；其首次真实请求同样只发布一份恢复文件。查看成功后源被外部删除时，发送 SHALL 使用查看阶段捕获的内存快照，MUST NOT 重读或改用别的历史。
-
-替换 pending 恢复时：若其尚未激活（`activated=false`，从未发生首次真实 `llm_request`），SHALL 直接丢弃、零写盘、不触碰临时文件；若已激活（`activated=true`）且仍未发布，任何丢弃或轮换它的操作（查看另一历史、显式「新会话」及走同一入口的 cron 会话新建 / 恢复回落新建）SHALL 先以完整缓冲批次尝试一次发布，仍失败则拒绝该操作并返回可见错误，保留当前会话、input、writer、缓冲、token 与健康，MUST NOT 静默丢弃已产生的对话。自动压缩走同一发布尝试，但其失败是内部「跳过压缩」结果，不返回用户可见的持久化错误（两个调用点的收尾见「会话本地留存」条）。判据 MUST NOT 用「批次空 / 非空」——`session_open` 恒在，唯一判据是「是否已激活」。
-
-#### Scenario: 切 vault 切会话
-
-- **WHEN** 在 vault A 有进行中的会话，切到 vault B 再切回
-- **THEN** B 呈现其自身会话（或空会话），工具与上下文注入均解析到 B；切回 A 时 A 的会话原样恢复
-
-#### Scenario: 新会话重置
-
-- **WHEN** 在一段关于旧话题的对话后点击标题栏 harness 段的「新会话」
-- **THEN** 消息历史清空、系统上下文重新装配，随后提问不受旧话题影响；旧会话 JSONL 文件完整保留且不再追加
-
-#### Scenario: 新会话动作的幂等性
-
-- **WHEN** 在任意会话状态（含尚无会话——首条提问未发出）下触发「新会话」，或连续触发多次
-- **THEN** 除「pending 恢复已 `activated=true` 且仍有未发布 history、发布仍失败」这一态返回可见的持久化错误（当前会话与健康不变）外，每次调用均成功，结果恒为新空会话；尚无会话时为平凡成功（不报错——「没有会话」正是目标状态）
-
-#### Scenario: 处理中触发新会话
-
-- **WHEN** 一轮对话正在处理中（busy）时触发「新会话」
-- **THEN** 返回「对话正在处理中」错误信封，在途会话不丢失、不产生副作用；待本轮结束或停止后可再次触发
-
-#### Scenario: 压缩开新文件
-
-- **WHEN** 自动压缩触发、开新逻辑会话
-- **THEN** 新逻辑会话落新 session id 的新 JSONL 文件，其 `session_open` 携带压缩摘要；压缩前历史在旧 JSONL 文件中完整留存且不再追加
-
-#### Scenario: 历史会话列举
-
-- **WHEN** 打开标题栏 harness 段的会话浮层
-- **THEN** 列出本 vault 的历史会话（极简选择器，按最后活动时间倒序、会话名取该会话的有效标题、无标题记录时回落该会话首条用户消息截断约 20 字），不列其他 vault 的会话；「新建会话」动作是 harness 段段首的 ＋ 钮、不在浮层内（浮层只剩历史行，M406 起；空清单时浮层整层不开）
-
-#### Scenario: 从历史会话恢复续聊
-
-- **WHEN** 在会话浮层选择一个历史会话
-- **THEN** 该会话的 system 与 input（最后一条 `llm_request` 的完整请求体，并折叠其后未入请求的末尾响应，算法见 change `reshape-harness-session-recording` 的 design §6.2「恢复算法（重建 Session）」）原样灌回内存态、不重新装配系统上下文；查看阶段零新增文件、源文件字节与 mtime 不变，清单行数与顺序不变；首次真实发送才发布一份新 JSONL 文件（首行 `session_open` 标 `opened_from=restore`、`restored_from`=源会话 id），旧文件封闭；源会话有有效标题时新文件的初始批次随之继承，会话名保持连续；其后提问按恢复的历史续写；读数随留存重算灌回新会话（控制行显示源会话最近一次真实读数），并以读数种子（`usage` + `cache_totals`）落进新文件首行，供链式恢复起算；清单新增一行（新文件），源会话行仍保留；新行按链上活动时间落位、不越过活动更晚的会话，并与源行同值时按 session id 倒序相邻
-
-#### Scenario: 标题优先于首条消息
-
-- **WHEN** 某会话已有有效标题，另一会话没有标题记录但已有首条用户消息
-- **THEN** 前者在标题栏与历史浮层中显示标题（不带省略号）；后者显示首条用户消息截断约 20 字；两者均无时显示「新会话」
-
-#### Scenario: 标题更新不重排历史
-
-- **WHEN** 会话空闲时一次 rename 生效，历史浮层正打开
-- **THEN** 标题栏会话名与该行行名原地更新，浮层不重开、不跳位置、清单顺序不变；transcript 不变
-
-#### Scenario: 按最后活动排序
-
-- **WHEN** 本 vault 有两份历史会话，A 创建更早但最后活动更晚，B 创建更晚但最后活动更早
-- **THEN** 浮层把 A 排在 B 前；顺序按最后活动时间，不按文件创建时刻
-
-#### Scenario: sidecar 不计入活动时间
-
-- **WHEN** 一份会话只追加了 `session_title` / `notice_delivered` / `approval` 等 sidecar，没有新的 `llm_request` / `llm_response`
-- **THEN** 它的最后活动时间不变、清单位置不变；改名仍只改行名
-
-#### Scenario: 恢复新增一行且不置顶
-
-- **WHEN** 查看一份最后活动早于其它会话的历史会话，并在其恢复上下文里发出首次真实请求
-- **THEN** 发布时才新增一行（恢复文件），查看阶段与发送前清单行数不变；源会话行仍保留；新行按链上活动时间落位，不越过活动更晚的会话，并与源行同值时按 session id 倒序相邻
-
-#### Scenario: 源行与恢复行独立操作
-
-- **WHEN** 源会话与恢复文件同时存在于清单
-- **THEN** 两行各自可恢复、可删除；从源行再次恢复并真实发送会新增一个分支行（仅查看不新增）；删除其中一行只影响该文件，不联动隐藏或删除其它行
-
-#### Scenario: 缺时间安静回落
-
-- **WHEN** 列举一份 `llm_request` / `llm_response` / `session_open` 信封全部缺 ts 的旧会话文件
-- **THEN** 它排在有时间值的会话之后、按 session id 兜底；行时间格不显示读数；不告警、不改写文件
-
-#### Scenario: 同名但无谱系关系各占一行
-
-- **WHEN** 两份无谱系关系的会话拥有相同的有效标题或回落名
-- **THEN** 两行都出现、不合并，按最后活动时间排序；行时间格可区分
-
-#### Scenario: 当前会话自然排序
-
-- **WHEN** 当前活跃会话不是最近活动的那一条
-- **THEN** 它在清单中按最后活动时间落位，不被钉顶、不显示「当前」标记；清单顺序与打开浮层的动作无关
-
-#### Scenario: 打开期间不重排
-
-- **WHEN** 浮层打开期间后台完成一轮对话或产生新的会话活动
-- **THEN** 已打开的行不移动、不重排；关闭后重开才按新读数排序
-
-#### Scenario: 列举只读
-
-- **WHEN** 打开会话浮层并列出一份历史会话
-- **THEN** 该 JSONL 的字节与 mtime 不变，目录不新增文件
-
-#### Scenario: 被拒的发送不改变排序
-
-- **WHEN** 一次发送被 `harness_busy` / 缺 provider / 图片能力闸拒绝
-- **THEN** 没有 `llm_request` 落盘，该会话的最后活动时间与清单位置不变；若这是 pending 恢复的首次发送，MUST NOT 发布恢复文件（零新增）
-
-#### Scenario: compact 文件不沿链继承
-
-- **WHEN** 自动压缩开出一份 `opened_from=compact` 的新文件，源文件仍在
-- **THEN** 两份文件各占一行；compact 文件没有 `restored_from`，不继承源文件的活动时间；同名或压缩模板名不合并
-
-#### Scenario: 纯环谱系不挂起
-
-- **WHEN** 两个文件的 `restored_from` 互相指向
-- **THEN** 列举正常返回，两份文件各一行（精确 session id 集），链遍历终止；不丢行、不重复
-
-#### Scenario: 查看历史零写盘
-
-- **WHEN** 查看一份带有效标题、且带未消费通知的历史会话
-- **THEN** 会话目录的 `.jsonl` 文件数不变、无临时文件；源文件 sha256 与 mtime 不变；transcript 与通知照常重建
-
-#### Scenario: 重复查看复用同一身份
-
-- **WHEN** 连续点击同一历史项三次，期间未发送
-- **THEN** 首次返回 `switched=true`，其后每次 `switched=false`；session id 与持久化 token 不变；transcript 与通知各只重建一份；目录零新增
-
-#### Scenario: A 与 B 来回查看零新增
-
-- **WHEN** 依次查看历史会话 A、B、A，期间未发送
-- **THEN** 三次都零新增文件；每次 transcript 内容属于所选源；退出并重启后目录仍零新增
-
-#### Scenario: 当前项直切
-
-- **WHEN** 当前活跃会话的已发布文件正是所点行
-- **THEN** 返回 `switched=false`；不 fork、不新增、不重放 transcript、不改持久化 token
-
-#### Scenario: busy 下只允许当前项直切
-
-- **WHEN** 一轮对话处理中（busy），分别点击当前会话行与另一历史会话行
-- **THEN** 前者返回 `switched=false` 且零副作用；后者返回 `harness_busy`，当前会话、文件与 pending 都不动
-
-#### Scenario: 未发布的 pending 恢复不占清单行
-
-- **WHEN** 查看一份历史会话但尚未发送
-- **THEN** 清单行数与顺序不变，不出现指向未发布文件的伪行；重复打开浮层仍只列既有文件
-
-#### Scenario: 空源查看零新增
-
-- **WHEN** 查看一份没有任何会话轮次的历史会话
-- **THEN** 面板为空、零新增文件；发出首次真实消息后才恰好多出一份恢复文件
-
-#### Scenario: 首次真实发送唯一文件
-
-- **WHEN** 查看一份有标题、有未消费通知的历史会话并发出首条真实消息
-- **THEN** 目录 `.jsonl` 文件数恰好 +1；新文件 `opened_from=restore`、`restored_from`=所选源 id；`inherit` 与 `notice_delivered` 各恰好一条且在首条 `llm_request` 之前；源文件字节与 mtime 不变；清单此时新增一行
-
-#### Scenario: 查看后退出不复活
-
-- **WHEN** 查看 A 再查看 B，未发送即退出并重启
-- **THEN** 重启后目录文件数与退出前相同，MUST NOT 出现空恢复文件或自动复活的清单行
-
-#### Scenario: 查看失败零副作用
-
-- **WHEN** 查看跨 vault / 非法 id / 缺 `system` 的损坏源，或 busy 下查看另一历史会话
-- **THEN** 返回明确错误；当前会话、pending、token、目录文件数都不变；不创建目录或临时文件
-
-#### Scenario: 未发布批次阻止静默丢弃
-
-- **WHEN** 一份恢复已激活（发生过首次真实 `llm_request`）且因发布失败仍未发布（该轮已结束），用户点击另一历史会话
-- **THEN** 系统先尝试一次发布；仍失败则拒绝切换，旧会话、input、writer、缓冲、token 与健康不变，返回可见的持久化错误；MUST NOT 丢弃缓冲记录
-
-#### Scenario: 纯查看 A 与 B 来回零发布
-
-- **WHEN** 查看一份带有效标题、且带未消费通知的历史会话 A，再查看另一份同样带标题 / 通知的 B，期间从未发送
-- **THEN** 两次查看都零新增、无临时文件；MUST NOT 因 A 的 view 元数据非空而尝试发布 A；每次 transcript 属于所选源
-
-#### Scenario: 未发布批次阻止显式新会话
-
-- **WHEN** 一份恢复已激活且发布失败，用户点击「新会话」
-- **THEN** 系统先尝试一次发布；仍失败则返回可见的持久化错误，当前会话、transcript、缓冲与健康不变；MUST NOT 重置会话、MUST NOT 清缺口 / `history_written`
-
-#### Scenario: 阈值触发的压缩被跳过
-
-- **WHEN** 一份恢复已激活且发布失败，一轮回答完成时达到自动压缩阈值，压缩请求 / 响应已产生
-- **THEN** 轮换前先以完整批次尝试发布；仍失败则跳过轮换：不创建 compact 文件、不替换 input / system / writer、不采用摘要；本轮回答照常完成、对话继续；既有 persistence 告警可见，MUST NOT 产生新的持久化错误
-
-#### Scenario: context overflow 的压缩被跳过
-
-- **WHEN** 一份恢复已激活且发布失败，provider 返回 context overflow，压缩请求 / 响应已产生
-- **THEN** 轮换前先尝试发布；仍失败则 MUST NOT 在未压缩上下文上重试，MUST NOT 新增持久化错误，按本轮既有 overflow 错误落回终态；原 pending、未压缩 input 与完整批次保留
-
 ### Requirement: 会话本地留存
 
 会话 SHALL 以 wire/input 形态落配置目录（MUST NOT 写入 vault），作为 ADR 0007 双向记录机制的一侧：每会话一个 append-only JSONL 文件（`<config_dir>/harness/sessions/<vault 稳定 id>/<session_id>.jsonl`），文件首行 SHALL 为 `session_open` 记录——含 session id、vault 根路径、provider / 模型 / 思考档位 / **wire 方言（`wire_api`，缺省值同样在场）**、**完整装配后 system prompt 全文**与装配清单（每个来源的路径、存在与否、字节数；不存在的来源 SHALL 同样在场）、**读数种子**（M526：恢复 / 压缩开文件时在场——`usage` 读数快照 + `cache_totals` 累计四元组；链式恢复从这里起算，全新会话不落这两键）。`<vault 稳定 id>` SHALL 是 vault 注册表 id（与 `vault-sessions/<id>.json`、`reading-positions/<id>.json` 同一份身份），MUST NOT 用 vault 路径派生的消毒名（消毒名有撞名面且无长度 / 字符集保证，M309 现场）。每次发给模型的**会话请求**（含工具循环的每次迭代与压缩调用）SHALL 落一条 `llm_request` 记录（完整请求体：system + messages + 参数，**另带本次实际发送体的字节数 `request_bytes`**——按 wire 展开后的尺寸算，省掉「按字节比外推请求多大」；不具备真实 HTTP body 的 mock 档省略该键），**另带本次暴露给模型的工具名清单 `tool_names`**（按请求中工具定义的顺序、只记名字，MUST NOT 记录工具 schema / 描述 / 参数——`task` 的描述里含用户写的定义描述，属用户内容；该键恒在场，无工具的请求记空数组 `[]`——`[]` 表示「这一请求不带任何工具」，与「没有记录」区分；本 change 之前的文件缺该键，读取方 MUST NOT 把它当作空数组），每次响应 SHALL 落一条 `llm_response` 记录（正文 / 思考归一回放项与展示文本 / 工具调用 / usage（SHALL 含 input / cached / output 与**缓存写入 `cache_write_tokens`**——provider 不提供时按 0 记录）/ 错误；思考 MUST 落盘——**回放项归一回放形状**（`{"type":"reasoning", summary, [content], [encrypted_content]}`：kimi 的明文载体是 `summary`、deepseek 的是 `content`，各按在场项保留；`encrypted_content` 有则在场），`id` 字段 MUST NOT 进入回放项（`store:false` 下重放 `rs_*` id 属非标用法），展示文本另存）；请求侧在 **Responses 方言**且模型声明支持思考档位时（判据 `HarnessConfig::effort_supported`，读配置 schema 的 per-model `effort` 声明）SHALL 带 `include:["reasoning.encrypted_content"]`（store:false 官方回放模式的前提——让服务端在 reasoning item 里回传密文，重放时无需 id 即可还原）；未声明 effort 的模型（含 deepseek 现役形态）MUST NOT 发该字段；**Chat Completions 方言 MUST NOT 发 `include` / `store`**，其 wire 形态与思考回放字段见「Chat Completions 方言」条；wire 不可推导的决策与事件（批准 / 拒绝、停止中断、LLM 错误、循环上限）SHALL 以 sidecar 记录留存——其中 **LLM 错误的 sidecar 记录 SHALL 另带 HTTP 面诊断**（非 2xx 时的 HTTP 状态码、原始响应 body——按固定上限截断防巨型 body 撑爆留存、服务端 request id 若响应头或 body 提供；不具备 HTTP 面的错误省略这些键），且**错误事件的既有形态（`type`/`code`/`message`）不变**（新诊断只进留存，不破坏既有消费方），被 wire 覆盖或失去意义的 11 类事件 kind（`user_message` / `assistant_text` / `tool_call` / `tool_result` / `usage` / `tool_denied` / `compact` / `session_reset` / `approval_overwritten` / `approval_withdrawn` / `turn_abort_requested`）SHALL NOT 再记（重复记录即第二事实源）。记录点 SHALL 与发送点同点，MUST NOT 经二次序列化产生第二事实源。验收口径 SHALL 为恢复充分性：仅凭 JSONL 能逐字节重建任意一轮发给模型的请求——wire 体由留存 + 代码版本 + `wire_api` 方言共同推导，`session_open` 的方言键是推导依据之一；重建 MUST 忽略全部 sidecar 记录（含 `session_title`），旧文件缺失标题记录不改变重建结果。
@@ -2820,8 +2616,8 @@ MUST NOT 另立第二套表。
 
 ### Requirement: 面板收起与跨 vault 的活动在场
 
-harness 面板的活动状态 MUST NOT 只存在于面板内部。活动 SHALL 按 vault 根路径记账：标题栏 harness toggle 钮
-（`harness.toggle` 的可见入口）呈现**当前 vault 会话**的活动；vault 切换器浮层的非当前行呈现**该行 vault**
+harness 面板的活动状态 MUST NOT 只存在于面板内部。活动 SHALL 以会话为最小记账单位（键 = vault 根路径 + 逻辑会话令牌），vault 级读数是该 vault 全部会话记录的聚合（任一会话在途 ⇒ 在途；否则任一会话有未读 ⇒ 有未读，失败档优先于回复档）：标题栏 harness toggle 钮
+（`harness.toggle` 的可见入口）呈现**当前 vault** 的聚合活动；vault 切换器浮层的非当前行呈现**该行 vault**
 的活动（行级呈现的完整合同见 `vault-workspace` 的「vault 列表行的活动状态」条）。标题栏三态可辨：空闲 /
 在途 / 有未读结果；三态 SHALL 同时在钮的可访问描述上可读（MUST NOT 只靠颜色承载语义）：状态词 SHALL 同时
 写进该钮的 `title`——WKWebView 把钮当叶子节点，钮内文本不进 AX 树、`aria-describedby` 指向的隐藏文本在
@@ -2830,8 +2626,8 @@ harness 面板的活动状态 MUST NOT 只存在于面板内部。活动 SHALL �
 承载）。活动提示 MUST NOT 自动展开面板、MUST NOT 抢焦点、MUST NOT 切换 vault、MUST NOT 触发系统通知，
 也 MUST NOT 引入新的全局键位；行级标记 MUST NOT 在浮层收起时可见（不得变成常驻角标）。
 
-**在途**的判据 SHALL 只有一个：该 vault 的轮次状态；同一份按 vault 键控的活动记录 SHALL 同时服务标题栏钮
-与切换器行，两处 MUST NOT 各存一份。当前 vault 的呈现读 SHALL 取后端会话的轮次状态。后端 SHALL 把「轮次
+**在途**的判据 SHALL 只有一个：该会话的轮次状态（vault 级读数由会话聚合而来）；同一份按会话键控的活动记录 SHALL 同时服务标题栏钮、会话列表行
+与切换器行，两处 MUST NOT 各存一份。当前 vault 当前会话的呈现读 SHALL 取后端会话的轮次状态，其余会话取事件派生。后端 SHALL 把「轮次
 在跑」与「终态已发、会话尚未释放」区分成两个状态，`harness_state` 快照 SHALL 携带**呈现读** `in_flight`
 ——它只在「轮次在跑、终态未发」时为真，在「终态已发、尚未释放」窗口里 MUST 为假。用于协议判定（在途拒绝
 新的发送 / 新会话）的**协议读** SHALL 保持今天的语义（终态已发、尚未释放时仍视为占用），两读 MUST 由同
@@ -2845,9 +2641,9 @@ harness 面板的活动状态 MUST NOT 只存在于面板内部。活动 SHALL �
 述「终态已发、尚未释放」窗口或本地假空闲，处置 SHALL 是重取一次快照并按 `in_flight` 应用，MUST NOT 直接
 改相位。
 
-非当前 vault 的轮次状态 SHALL 由该 vault 的 `harness:event` 信封派生：轮次开始取本地发送的乐观起点（同步
+非当前 vault 与当前 vault 内非当前会话的轮次状态 SHALL 由其 `harness:event` 信封（vault + 会话令牌）派生：轮次开始取本地发送的乐观起点（同步
 拒绝时按发送前的记录回滚）或后端 `auto_turn_started`，轮次结束取该 vault 的 `done` / `error` / `aborted`
-终态。派生理由 SHALL 是 `harness_state` 只服务当前 vault、非当前 vault 没有快照可读；切回该 vault 后的进入
+终态。派生理由 SHALL 是 `harness_state` 只服务当前会话、其余会话没有快照可读；切回该会话后的进入
 快照 SHALL 以 `in_flight` 与事件记录对账一次，MUST NOT 让两读长期分叉。事件派生只是同一记录的输入，
 MUST NOT 引入第二张未读表、第二个相位状态机或第二份后端真源。
 
@@ -2863,19 +2659,19 @@ MUST NOT 引入第二张未读表、第二个相位状态机或第二份后端�
 完整回答留在 transcript 里。
 
 **未读结果** SHALL 只由轮次终态产生，并按终态种类分档：正常结束 = 有新的回复；错误终态 = 有失败结果；
-用户主动停止（`aborted`）MUST NOT 产生未读，也 MUST NOT 清除既有未读。未读只在该 vault 的 transcript
-不在屏幕上期间产生；**已读 = 该 vault 的 transcript 真的在屏幕上**，判据 SHALL 是「该 vault 是当前 vault、
+用户主动停止（`aborted`）MUST NOT 产生未读，也 MUST NOT 清除既有未读。未读只在该会话的 transcript
+不在屏幕上期间产生；**已读 = 该会话的 transcript 真的在屏幕上**，判据 SHALL 是「该会话是其 vault 的当前会话、该 vault 是当前 vault、
 且 harness pane 对它在场（布局已落定）」——不看窗口焦点、不看应用是否前台。重新打开面板 SHALL 清除当前
-vault 的未读（已读清算的入口之一）；切到一个布局里有 harness pane 的 vault、面板随布局在场时 SHALL 清除
-该 vault 的未读；切过去但面板收起（或目标布局没有 harness pane）MUST NOT 清除，标记保留并转由标题栏钮
+vault 当前会话的未读（已读清算的入口之一；该 vault 其余会话的未读不受影响）；切到一个布局里有 harness pane 的 vault、面板随布局在场时 SHALL 清除
+该 vault 当前会话的未读；切过去但面板收起（或目标布局没有 harness pane）MUST NOT 清除，标记保留并转由标题栏钮
 承载。切换 vault 本身是视图复位口径，MUST NOT 被当作已读（见下）。MUST NOT 使用数字计数，MUST NOT 为同一
-vault 累计多条未读。
+会话累计多条未读。同一 vault 内切到某个有未读的会话（其 transcript 随之上屏）SHALL 清除该会话的未读。
 
-**作用域与来源**：活动记录 SHALL 按 vault 根路径键控，覆盖该 vault 的用户发送、点击发起的 cron 运行与唤
+**作用域与来源**：活动记录 SHALL 按 vault 根路径与逻辑会话令牌键控，覆盖该 vault 的用户发送、点击发起的 cron 运行与唤
 醒链的自动回合；标题栏钮 SHALL 只呈现当前 vault 的记录，切换器行 SHALL 只呈现**非当前 vault** 的行，当前
 vault 的行 MUST NOT 重复呈现（当前行由标题栏钮承载，避免同一状态两处出现）。切换 vault MUST NOT 清空任一
 vault 的未读；视图复位（新会话 / 恢复历史会话 / cron 点击运行切屏 / cron 发起失败回滚 / cron 通知打开会话）
-SHALL 只清**动作发起时捕获的 vault** 的记录（换会话即换视图）；MUST NOT 按异步回包到达时的当前 vault
+SHALL 只清**动作发起时捕获的 vault** 内被换出视图且已空闲的那个会话的记录（换会话即换视图；仍在途的原会话记录 MUST 保留，它转为后台会话继续运行）；MUST NOT 按异步回包到达时的当前 vault
 清除——在 A 发起
 新会话 / 恢复、回包到达前切到 B 时，只清 A，B 的记录 MUST NOT 被误清。显式删除 / 重定位 vault 时 SHALL
 按后端实际打开根丢弃该 vault 的记录；实际根不可得时 MUST NOT 改用注册表原值 `path` 猜键，记录 MAY 留到
@@ -2884,7 +2680,7 @@ SHALL 只清**动作发起时捕获的 vault** 的记录（换会话即换视图
 「已读 / 未读」的可见状态。无人值守 / 后台 cron 运行（隔离 runtime、事件不进当前 transcript）MUST NOT
 参与该记录——它们的完成走 cron 自己的通知通道；点击发起的 cron 运行走交互槽位，按普通轮次呈现。后台子
 代理完成通知（`notice`）不单独产生未读，其未读由所属轮次的终态承担。审批等待（`approval_request` 挂起）
-归「在途」档，MUST NOT 单独成为一档未读（它等待处置，不是「已完成、待你看」的结果）。未读水位 MUST NOT 跨应用重启或 webview 重载回放：应用重启后所有
+归「在途」档，MUST NOT 单独成为一档未读（它等待处置，不是「已完成、待你看」的结果）；会话列表行层面另有「待批」读数，不属未读档，见「会话列表的后台状态与入口」条，vault 级读数仍把待批归入在途。未读水位 MUST NOT 跨应用重启或 webview 重载回放：应用重启后所有
 vault 从空闲开始；webview 重载后未读同样不回放，但当前 vault 的真实在途 SHALL 仍按进入快照的 `in_flight`
 恢复（MUST NOT 因此把在途呈现为空闲），非当前 vault 没有快照、重载后其相位与未读暂时未知，直到该 vault
 的后续事件到达或用户切回它并读快照。
@@ -3093,6 +2889,16 @@ MUST NOT 引入常态动画（因此 `prefers-reduced-motion` 无分支）。状
 - **WHEN** 会话空闲且面板收起
 - **THEN** toggle 钮的上屏像素与本次改动前逐像素相同（既有整页基线不更新）；三态的「在场」由结构断言守卫，
   MUST NOT 依赖整页像素容差（6px 级元素落在容差预算之内，像素对比对它没有区分度）
+
+#### Scenario: 后台会话聚合进 vault 级读数
+
+- **WHEN** vault A 内会话 X 为当前会话且空闲、会话 Y 在后台运行，面板收起并切到 vault B
+- **THEN** vault A 的切换器行呈「处理中」（聚合）；Y 完成后 A 行转为「有新的回复」；同一 vault 的两个会话 MUST NOT 在切换器行上各占一枚标记
+
+#### Scenario: 切到有未读的会话即清除该会话的未读
+
+- **WHEN** vault A 内后台会话 Y 完成并有未读，用户在同一 vault 内经会话列表切到 Y
+- **THEN** Y 的未读清除；该 vault 其余会话的未读（若有）保留，vault 级读数据此重算
 
 ### Requirement: vault 根拼写统一与会话归属的目录身份判据
 
@@ -7309,3 +7115,394 @@ assistant 消息的操作行出现即表示该轮已结束。在途期间最后�
 - **WHEN** 用键盘 Tab 进入更早消息的操作行、聚焦并激活复制钮；读取复制 / 撤回的真实矩形与命中点
 - **THEN** 更早消息的操作行随键盘焦点显示、按钮可 Tab 聚焦；复制 / 撤回实际命中区保持 28×28 CSS px、
   相邻间隔 ≥ 2px、不覆盖正文文本，可访问名保持既有文案
+
+### Requirement: 会话边界
+
+会话 SHALL 绑定 vault：内存态一个 vault 可并存多个会话（`RuntimeInner.sessions` 按 vault 与逻辑会话令牌双键控），其中恰一个是**当前会话**（面板展示并接收输入的那个），其余为后台会话；切换当前会话 MUST NOT 中断任何会话（并行合同见「同一 vault 内多会话并行」条）；resume 在真正切换时铸新 id，同一份未发布的 pending 恢复复用已铸身份，所点文件已由某个驻留会话持有时改为切到该会话、不铸新 id；盘上按 vault 分目录并存多份历史会话 JSONL 留存，浮层可切换 / 新建 / 恢复（M433）。切 vault SHALL 切到该 vault 的会话，切回时恢复；关闭 vault 丢弃其会话；app 重启清空全部会话。每个逻辑会话 SHALL 有稳定 session id（`s<unix_millis>-<6 位随机>`，落 JSONL 文件名与 `session_open`）；会话建立、「新会话」重置、自动压缩、从历史会话恢复，四者 SHALL 各开一个 JSONL 文件（从历史恢复在首次真实请求时开），旧文件封闭不再追加（压缩前历史完整留存在旧文件，压缩摘要随新文件 `session_open` 留存；恢复新文件以 `opened_from=restore` + `restored_from` 标记源会话）。标题栏 harness 段 SHALL 提供「新会话」动作（面板在场时）：切到一个新的空会话并重新装配系统上下文（AGENTS.md / Skill 索引不变）：原会话仍在途（含排队、等待批准）时转为后台会话继续运行，MUST NOT 被中断或丢弃；原会话已空闲时与从前一样退出内存；旧会话 JSONL 文件不受影响。harness 段 SHALL 显示会话名——取**有效标题**（「会话本地留存」条的 last-wins 口径：最后一条带 `title` 的 `session_title` 记录），无标题记录时回落首条用户消息截断（约 20 字），两者皆无时显示「新会话」；生成标题的硬上限（20 码点）与显示截断长度相同，故标题显示不带省略号。会话标题变化 SHALL 即时反映到标题栏会话名与已打开的历史浮层行名，MUST NOT 要求 webview 重载；标题变化 MUST NOT 改变 transcript、session id、历史清单顺序或会话内容。自动压缩与从历史会话恢复开新逻辑会话时，源会话的有效标题 SHALL 随新文件继承（见「会话本地留存」条），使会话名在轮换后保持连续；「新会话」显式开始新对话，MUST NOT 继承。探针期 SHALL 提供**最小恢复入口**：标题栏 harness 段的会话浮层 SHALL 列出本 vault 的历史会话（极简选择器，按最后活动时间倒序、会话名取该会话的有效标题、无标题记录时回落该会话首条用户消息截断约 20 字；仅本 vault，只列不管理），选中一项 SHALL 只读该会话 JSONL、把恢复结果重建到内存（**查看零写盘**：MUST NOT 创建目录 / 临时文件 / JSONL / sidecar，MUST NOT 改动源文件字节与 mtime），首次真实 `llm_request` 才原子发布一份新的恢复文件——恢复 = 读文件最后一条 `llm_request` 的完整请求体，并折叠其后未入请求的末尾响应（算法见 change `reshape-harness-session-recording` 的 design §6.2「恢复算法（重建 Session）」），system 与 input 原样灌回（**不重新装配**系统上下文）、不跨 provider 重写回放项。探针期 SHALL NOT 提供完整多会话管理 UI（会话重命名 / 搜索 / 分组等）与历史回看列表的完整形态；自动命名不属本禁令的「完整多会话管理 UI」——仍无手动重命名入口、无搜索、无分组。会话浮层每行已提供**单条删除**入口（行内两步确认、活跃会话拒删，M406 面板批次落地），它不属上述「完整管理 UI」。
+
+会话清单 SHALL 以一份 JSONL 文件为一行（行身份 = `session_id`）；MUST NOT 折叠、合并、隐藏或去重源文件——恢复 / 压缩产生的多份文件各占一行。每行的最后活动时间 SHALL 是：该文件及其 `session_open.restored_from` 祖先链上 `llm_request` / `llm_response` 记录信封 `ts` 的最大值；链上没有任何轮次时，回落链上最早的首行 `session_open` 信封 ts；都没有时为无值——无值者排在有值者之后、按 session id 倒序，且行时间格不显示读数（MUST NOT 用 id 前缀或其它派生值伪造）。`session_title`（含 `inherit`）、`notice_delivered`、`approval`、`turn_aborted`、`error`、`loop_limit`、`subrun` 等 sidecar MUST NOT 计入活动时间。被拒的发送（没有 `llm_request`）与无人值守 cron（不写交互会话文件）MUST NOT 改变排序。
+
+会话清单的顺序 SHALL 只由后端列举产生：`last_activity_ts` 倒序 → 同值按 session id 倒序 → 无值者最后。前端 MUST NOT 重排、MUST NOT 维护第二份排序口径；行时间格 SHALL 显示最后活动时间（该时间本身取真实信封 ts；链上与文件自身都没有可信 ts 时不显示读数）。标题变化 MUST NOT 改变顺序（沿用既有条款）。
+
+从历史会话恢复 SHALL 只在首次真实 `llm_request` 时开新文件并因此新增一行（查看阶段零新增、清单行数不变）；源文件行 MUST 保留，MUST NOT 被折叠或隐藏。新行的活动时间 SHALL 沿 `restored_from` 链继承：没有自己的轮次时不得越过任何活动更晚的会话；与源行同值时按 session id 倒序相邻。源行与恢复行 SHALL 各自可恢复、可删除（活跃会话拒删不变）；用户 MAY 从源行再次恢复形成分支。
+
+当前活跃会话 SHALL 按同一条排序自然落位，MUST NOT 钉顶；当前会话行以选中底色、加粗字重与 `aria-current=true` 标示（不加「当前」文字标记）；待发布恢复（`activated=false`，或 `activated=true` 而尚未发布）SHALL NOT 出现在清单里——清单行身份是一份文件，没有文件就没有行，MUST NOT 为它伪造行或读数；首次真实请求发布文件后，它沿用链上的活动时间落位，行位置 MUST NOT 因恢复动作而越过活动更晚的会话。例外：驻留且正持有排队 / 在途轮次的会话（含首次发送仍在排队、文件尚未发布者）SHALL 以其逻辑会话令牌为行身份出现在清单里，使用户能切回它；该行在文件发布前按轮次开始时刻落位，发布后改按链上活动时间落位。
+
+会话浮层 SHALL 在每次打开时现拉现建；打开期间 MUST NOT 实时重排；行内状态读数（见「会话列表的后台状态与入口」条）取自前端已维护的会话活动记录，MAY 就地更新，MUST NOT 为此轮询后端或订阅清单变化。改名仍 SHALL 原地更新已打开行的行名，MUST NOT 触发重排。
+
+列举 MUST NOT 写 JSONL、MUST NOT 创建文件、MUST NOT 迁移、MUST NOT 改变文件 mtime。同名但无谱系关系的会话 MUST NOT 合并，各占一行，行时间格承担区分。自动压缩文件只标 `opened_from=compact`、没有 `restored_from`，MUST NOT 被当作任何文件的续写链：它按自身活动时间 / 创建时刻独立落位，MUST NOT 继承源文件的活动时间。
+
+查看历史会话 SHALL 与列举同一纪律：MUST NOT 创建目录、临时文件、JSONL 或任何 sidecar，MUST NOT 改动源文件字节与 mtime；查看 MAY 在内存中分配恢复身份（session id / token），但该身份 MUST NOT 产生任何持久化副作用。所点文件就是当前活跃会话的已发布文件时，系统 SHALL 直接返回 `switched=false`（不 fork、不新增文件、不重放 transcript；该会话在途时同样成功）。所点文件属于某个驻留的后台会话时，系统 SHALL 切到该会话（`switched=true`，不 fork、不新增文件、不读源重建，内容取该会话的内存快照）。同一份未发布的 pending 恢复被重复点击时（无论 `activated=false` 还是 `activated=true`），系统 SHALL 复用查看阶段已分配的 session id 与持久化 token，MUST NOT 重新铸 id、MUST NOT 重新读源、MUST NOT 重复重建 transcript 或通知。
+
+查看另一份历史会话（A→B→A）SHALL 只替换内存投影，零新增文件；未发送即退出不留下任何新文件，重启后 MUST NOT 自动复活空恢复文件。待发布恢复（无论是否已激活）MUST NOT 出现在会话清单里：清单行身份是一份文件，没有发布就没有行。
+
+跨 vault、非法 id、不可读或缺 `system` 的损坏源，SHALL 在替换当前会话之前失败：当前的会话、pending、token 与目录内容都不变；目录不存在时 MUST NOT 被创建。空源 SHALL 允许查看为空 transcript，零新增；其首次真实请求同样只发布一份恢复文件。查看成功后源被外部删除时，发送 SHALL 使用查看阶段捕获的内存快照，MUST NOT 重读或改用别的历史。
+
+替换 pending 恢复时：若其尚未激活（`activated=false`，从未发生首次真实 `llm_request`），SHALL 直接丢弃、零写盘、不触碰临时文件；若已激活（`activated=true`）且仍未发布，任何丢弃或轮换它的操作（查看另一历史、显式「新会话」及走同一入口的 cron 会话新建 / 恢复回落新建）SHALL 先以完整缓冲批次尝试一次发布，仍失败则拒绝该操作并返回可见错误，保留当前会话、input、writer、缓冲、token 与健康，MUST NOT 静默丢弃已产生的对话。自动压缩走同一发布尝试，但其失败是内部「跳过压缩」结果，不返回用户可见的持久化错误（两个调用点的收尾见「会话本地留存」条）。判据 MUST NOT 用「批次空 / 非空」——`session_open` 恒在，唯一判据是「是否已激活」。
+
+#### Scenario: 切 vault 切会话
+
+- **WHEN** 在 vault A 有进行中的会话，切到 vault B 再切回
+- **THEN** B 呈现其自身会话（或空会话），工具与上下文注入均解析到 B；切回 A 时 A 的会话原样恢复
+
+#### Scenario: 新会话重置
+
+- **WHEN** 在一段关于旧话题的对话后点击标题栏 harness 段的「新会话」
+- **THEN** 消息历史清空、系统上下文重新装配，随后提问不受旧话题影响；旧会话 JSONL 文件完整保留且不再追加
+
+#### Scenario: 新会话动作的幂等性
+
+- **WHEN** 在任意会话状态（含尚无会话——首条提问未发出）下触发「新会话」，或连续触发多次
+- **THEN** 除「pending 恢复已 `activated=true` 且仍有未发布 history、发布仍失败」这一态返回可见的持久化错误（当前会话与健康不变）外，每次调用均成功，结果恒为新空会话；尚无会话时为平凡成功（不报错——「没有会话」正是目标状态）
+
+#### Scenario: 处理中触发新会话不中断原会话
+
+- **WHEN** 一轮对话正在处理中（含排队、等待批准）时触发「新会话」
+- **THEN** 新的空会话成为当前会话；原会话继续在后台运行直至终态，不丢失、不产生副作用，会话列表里可随时切回
+
+#### Scenario: 压缩开新文件
+
+- **WHEN** 自动压缩触发、开新逻辑会话
+- **THEN** 新逻辑会话落新 session id 的新 JSONL 文件，其 `session_open` 携带压缩摘要；压缩前历史在旧 JSONL 文件中完整留存且不再追加
+
+#### Scenario: 历史会话列举
+
+- **WHEN** 打开标题栏 harness 段的会话浮层
+- **THEN** 列出本 vault 的历史会话（极简选择器，按最后活动时间倒序、会话名取该会话的有效标题、无标题记录时回落该会话首条用户消息截断约 20 字），不列其他 vault 的会话；「新建会话」动作是 harness 段段首的 ＋ 钮、不在浮层内（浮层只剩历史行，M406 起；空清单时浮层整层不开）
+
+#### Scenario: 从历史会话恢复续聊
+
+- **WHEN** 在会话浮层选择一个历史会话
+- **THEN** 该会话的 system 与 input（最后一条 `llm_request` 的完整请求体，并折叠其后未入请求的末尾响应，算法见 change `reshape-harness-session-recording` 的 design §6.2「恢复算法（重建 Session）」）原样灌回内存态、不重新装配系统上下文；查看阶段零新增文件、源文件字节与 mtime 不变，清单行数与顺序不变；首次真实发送才发布一份新 JSONL 文件（首行 `session_open` 标 `opened_from=restore`、`restored_from`=源会话 id），旧文件封闭；源会话有有效标题时新文件的初始批次随之继承，会话名保持连续；其后提问按恢复的历史续写；读数随留存重算灌回新会话（控制行显示源会话最近一次真实读数），并以读数种子（`usage` + `cache_totals`）落进新文件首行，供链式恢复起算；清单新增一行（新文件），源会话行仍保留；新行按链上活动时间落位、不越过活动更晚的会话，并与源行同值时按 session id 倒序相邻
+
+#### Scenario: 标题优先于首条消息
+
+- **WHEN** 某会话已有有效标题，另一会话没有标题记录但已有首条用户消息
+- **THEN** 前者在标题栏与历史浮层中显示标题（不带省略号）；后者显示首条用户消息截断约 20 字；两者均无时显示「新会话」
+
+#### Scenario: 标题更新不重排历史
+
+- **WHEN** 会话空闲时一次 rename 生效，历史浮层正打开
+- **THEN** 标题栏会话名与该行行名原地更新，浮层不重开、不跳位置、清单顺序不变；transcript 不变
+
+#### Scenario: 按最后活动排序
+
+- **WHEN** 本 vault 有两份历史会话，A 创建更早但最后活动更晚，B 创建更晚但最后活动更早
+- **THEN** 浮层把 A 排在 B 前；顺序按最后活动时间，不按文件创建时刻
+
+#### Scenario: sidecar 不计入活动时间
+
+- **WHEN** 一份会话只追加了 `session_title` / `notice_delivered` / `approval` 等 sidecar，没有新的 `llm_request` / `llm_response`
+- **THEN** 它的最后活动时间不变、清单位置不变；改名仍只改行名
+
+#### Scenario: 恢复新增一行且不置顶
+
+- **WHEN** 查看一份最后活动早于其它会话的历史会话，并在其恢复上下文里发出首次真实请求
+- **THEN** 发布时才新增一行（恢复文件），查看阶段与发送前清单行数不变；源会话行仍保留；新行按链上活动时间落位，不越过活动更晚的会话，并与源行同值时按 session id 倒序相邻
+
+#### Scenario: 源行与恢复行独立操作
+
+- **WHEN** 源会话与恢复文件同时存在于清单
+- **THEN** 两行各自可恢复、可删除；从源行再次恢复并真实发送会新增一个分支行（仅查看不新增）；删除其中一行只影响该文件，不联动隐藏或删除其它行
+
+#### Scenario: 缺时间安静回落
+
+- **WHEN** 列举一份 `llm_request` / `llm_response` / `session_open` 信封全部缺 ts 的旧会话文件
+- **THEN** 它排在有时间值的会话之后、按 session id 兜底；行时间格不显示读数；不告警、不改写文件
+
+#### Scenario: 同名但无谱系关系各占一行
+
+- **WHEN** 两份无谱系关系的会话拥有相同的有效标题或回落名
+- **THEN** 两行都出现、不合并，按最后活动时间排序；行时间格可区分
+
+#### Scenario: 当前会话自然排序
+
+- **WHEN** 当前活跃会话不是最近活动的那一条
+- **THEN** 它在清单中按最后活动时间落位，不被钉顶、不显示「当前」标记；清单顺序与打开浮层的动作无关
+
+#### Scenario: 打开期间不重排
+
+- **WHEN** 浮层打开期间后台完成一轮对话或产生新的会话活动
+- **THEN** 已打开的行不移动、不重排；关闭后重开才按新读数排序
+
+#### Scenario: 列举只读
+
+- **WHEN** 打开会话浮层并列出一份历史会话
+- **THEN** 该 JSONL 的字节与 mtime 不变，目录不新增文件
+
+#### Scenario: 被拒的发送不改变排序
+
+- **WHEN** 一次发送被 `harness_busy` / 缺 provider / 图片能力闸拒绝
+- **THEN** 没有 `llm_request` 落盘，该会话的最后活动时间与清单位置不变；若这是 pending 恢复的首次发送，MUST NOT 发布恢复文件（零新增）
+
+#### Scenario: compact 文件不沿链继承
+
+- **WHEN** 自动压缩开出一份 `opened_from=compact` 的新文件，源文件仍在
+- **THEN** 两份文件各占一行；compact 文件没有 `restored_from`，不继承源文件的活动时间；同名或压缩模板名不合并
+
+#### Scenario: 纯环谱系不挂起
+
+- **WHEN** 两个文件的 `restored_from` 互相指向
+- **THEN** 列举正常返回，两份文件各一行（精确 session id 集），链遍历终止；不丢行、不重复
+
+#### Scenario: 查看历史零写盘
+
+- **WHEN** 查看一份带有效标题、且带未消费通知的历史会话
+- **THEN** 会话目录的 `.jsonl` 文件数不变、无临时文件；源文件 sha256 与 mtime 不变；transcript 与通知照常重建
+
+#### Scenario: 重复查看复用同一身份
+
+- **WHEN** 连续点击同一历史项三次，期间未发送
+- **THEN** 首次返回 `switched=true`，其后每次 `switched=false`；session id 与持久化 token 不变；transcript 与通知各只重建一份；目录零新增
+
+#### Scenario: A 与 B 来回查看零新增
+
+- **WHEN** 依次查看历史会话 A、B、A，期间未发送
+- **THEN** 三次都零新增文件；每次 transcript 内容属于所选源；退出并重启后目录仍零新增
+
+#### Scenario: 当前项直切
+
+- **WHEN** 当前活跃会话的已发布文件正是所点行
+- **THEN** 返回 `switched=false`；不 fork、不新增、不重放 transcript、不改持久化 token
+
+#### Scenario: 处理中切到另一历史会话照常成功
+
+- **WHEN** 一轮对话处理中，分别点击当前会话行与另一历史会话行
+- **THEN** 前者返回 `switched=false` 且零副作用；后者照常切换（查看零写盘不变），原会话转为后台继续运行，MUST NOT 返回 `harness_busy`
+
+#### Scenario: 未发布的 pending 恢复不占清单行
+
+- **WHEN** 查看一份历史会话但尚未发送
+- **THEN** 清单行数与顺序不变，不出现指向未发布文件的伪行；重复打开浮层仍只列既有文件
+
+#### Scenario: 空源查看零新增
+
+- **WHEN** 查看一份没有任何会话轮次的历史会话
+- **THEN** 面板为空、零新增文件；发出首次真实消息后才恰好多出一份恢复文件
+
+#### Scenario: 首次真实发送唯一文件
+
+- **WHEN** 查看一份有标题、有未消费通知的历史会话并发出首条真实消息
+- **THEN** 目录 `.jsonl` 文件数恰好 +1；新文件 `opened_from=restore`、`restored_from`=所选源 id；`inherit` 与 `notice_delivered` 各恰好一条且在首条 `llm_request` 之前；源文件字节与 mtime 不变；清单此时新增一行
+
+#### Scenario: 查看后退出不复活
+
+- **WHEN** 查看 A 再查看 B，未发送即退出并重启
+- **THEN** 重启后目录文件数与退出前相同，MUST NOT 出现空恢复文件或自动复活的清单行
+
+#### Scenario: 查看失败零副作用
+
+- **WHEN** 查看跨 vault / 非法 id / 缺 `system` 的损坏源
+- **THEN** 返回明确错误；当前会话、pending、token、目录文件数都不变；不创建目录或临时文件
+
+#### Scenario: 未发布批次阻止静默丢弃
+
+- **WHEN** 一份恢复已激活（发生过首次真实 `llm_request`）且因发布失败仍未发布（该轮已结束），用户点击另一历史会话
+- **THEN** 系统先尝试一次发布；仍失败则拒绝切换，旧会话、input、writer、缓冲、token 与健康不变，返回可见的持久化错误；MUST NOT 丢弃缓冲记录
+
+#### Scenario: 纯查看 A 与 B 来回零发布
+
+- **WHEN** 查看一份带有效标题、且带未消费通知的历史会话 A，再查看另一份同样带标题 / 通知的 B，期间从未发送
+- **THEN** 两次查看都零新增、无临时文件；MUST NOT 因 A 的 view 元数据非空而尝试发布 A；每次 transcript 属于所选源
+
+#### Scenario: 未发布批次阻止显式新会话
+
+- **WHEN** 一份恢复已激活且发布失败，用户点击「新会话」
+- **THEN** 系统先尝试一次发布；仍失败则返回可见的持久化错误，当前会话、transcript、缓冲与健康不变；MUST NOT 重置会话、MUST NOT 清缺口 / `history_written`
+
+#### Scenario: 阈值触发的压缩被跳过
+
+- **WHEN** 一份恢复已激活且发布失败，一轮回答完成时达到自动压缩阈值，压缩请求 / 响应已产生
+- **THEN** 轮换前先以完整批次尝试发布；仍失败则跳过轮换：不创建 compact 文件、不替换 input / system / writer、不采用摘要；本轮回答照常完成、对话继续；既有 persistence 告警可见，MUST NOT 产生新的持久化错误
+
+#### Scenario: context overflow 的压缩被跳过
+
+- **WHEN** 一份恢复已激活且发布失败，provider 返回 context overflow，压缩请求 / 响应已产生
+- **THEN** 轮换前先尝试发布；仍失败则 MUST NOT 在未压缩上下文上重试，MUST NOT 新增持久化错误，按本轮既有 overflow 错误落回终态；原 pending、未压缩 input 与完整批次保留
+
+### Requirement: 同一 vault 内多会话并行
+
+同一 vault 内 SHALL 允许多个会话同时存在并并行运行：会话 A 在途时用户 MAY 切到会话 B（新建、从历史恢复或切到另一后台会话），A 在后台继续跑完，用户 MAY 随时切回。切走 MUST NOT 中断、暂停或丢弃任何会话；「切走」与「停止」是两个动作，停止只来自该会话的停止钮。`harness_busy` 的语义收窄为**同一会话内**的互斥：同一会话上第二次发送 / 重试 / 撤回 / 转向仍按各自既有条款被拒，不同会话之间 MUST NOT 互相返回 `harness_busy`。
+
+会话级命令 SHALL 以逻辑会话令牌（后端 `Session::subagent_token`，进程内单调、事件信封已携带）显式寻址，覆盖发送、转向、停止、批准、重试、撤回、子代理停止 / 继续、快照读取与思考档位变更；后端 MUST NOT 再把「当前 vault 的那个会话」当作隐式目标。令牌缺失、已作废或不属于该 vault 时，命令 SHALL 以 `harness_session_unknown` 失败，MUST NOT 回落到当前会话。逻辑会话令牌是**唯一**的会话身份；`harness:event` 信封继续携带 vault + 令牌，前端 SHALL 按令牌把事件路由到对应会话的活动记录，**只有当前会话的事件渲染进 transcript**，后台会话的事件只更新活动记录（相位、待批数、未读、排队状态）。前端 MUST NOT 因切走而作废（retire）被切走会话的令牌；令牌只在该会话被「新会话」替换、被撤回 fork 替换、被删除或所属 vault 关闭时作废。
+
+当前会话 SHALL 恰有一个（每个 vault 内）。切换当前会话 SHALL 以目标会话的后端快照重建 transcript 并递增视图世代（一份视图只绑定一个会话，MUST NOT 为每个会话常驻一棵 transcript DOM）；目标会话仍在途时，快照之后的增量继续上屏，到达终态时以快照对账一次（沿用「面板收起与跨 vault 的活动在场」条对切回在途 vault 的口径，作用域由 vault 细化到会话）。输入区草稿跨会话切换保留（沿用既有口径），MUST NOT 因切换重置。批准卡 SHALL 只在其所属会话的 transcript 里渲染；批准 / 拒绝命令携带所属会话令牌与批准 id，MUST NOT 在非所属会话里出现、也 MUST NOT 经系统通知或会话列表直接处理。
+
+后端 SHALL 只驻留必要的会话：当前会话、持有排队 / 在途 / 等待批准轮次的会话，以及已终态但结果尚未被查看（未读）的会话。已空闲且已查看的非当前会话 SHALL 与从前一样退出内存，再次点击其行走既有「从历史会话恢复」路径（查看零写盘、首次真实请求才发布恢复文件）；驻留会话被点击时 SHALL 直接切到该会话，MUST NOT 为同一份已发布文件再恢复出第二个会话。同一份已发布 JSONL 文件在内存里 MUST NOT 同时有两个会话持有。
+
+后台会话的子代理 SHALL 按所属会话工作：后台子代理完成通知、自动唤醒回合、`parent_busy` 判定、批准透传都属于发起它们的会话，MUST NOT 因用户切走而挂起、串到当前会话或把别的会话误判为忙。停止钮只作用于**当前会话**；要停后台会话须先切到它。
+
+关闭 vault、删除 vault 或应用退出 SHALL 停止并丢弃该 vault 的全部会话（含后台在途轮次，沿用「会话边界」条）；仅切换 vault MUST NOT 停止任何会话。
+
+#### Scenario: 运行中切到另一会话不中断
+
+- **WHEN** 会话 A 正在处理中，用户在会话列表点击会话 B
+- **THEN** B 成为当前会话并可发送；A 继续在后台运行，MUST NOT 出现 `harness_busy` 错误行；切回 A 时 transcript 为跑到一半的样子，不重启、不重复消息
+
+#### Scenario: 不同会话互不阻塞，同一会话仍互斥
+
+- **WHEN** A 在途时在 B 发送消息，随后在 A 再次点发送
+- **THEN** B 的发送成功；A 上的第二次发送得到 `harness_busy`，A 的会话与文件不变
+
+#### Scenario: 命令不回落到当前会话
+
+- **WHEN** 前端以已作废或不属于本 vault 的会话令牌调用批准 / 停止 / 发送
+- **THEN** 命令以 `harness_session_unknown` 失败，当前会话与所有后台会话不受影响
+
+#### Scenario: 批准卡只在所属会话渲染
+
+- **WHEN** 后台会话 A 挂起一张批准卡，用户停留在会话 B
+- **THEN** B 的 transcript 里没有该卡；经入口切到 A 后卡在 A 的 transcript 里，采纳 / 拒绝只在那里发生
+
+#### Scenario: 切走不作废令牌
+
+- **WHEN** 从 A 切到 B，随后 A 的文本增量、批准请求与终态事件陆续到达
+- **THEN** 这些事件被路由到 A 的活动记录（待批数、相位、未读随之更新）而不是被丢弃；B 的 transcript 不出现 A 的内容
+
+#### Scenario: 已空闲会话切走后退出内存
+
+- **WHEN** 会话 A 空闲且已查看，用户切到 B 再点 A 的行
+- **THEN** A 按既有「从历史会话恢复」路径恢复，查看零写盘、首次真实请求才发布恢复文件；不出现两份同时驻留的 A
+
+#### Scenario: 撤回只作用于当前会话
+
+- **WHEN** 会话 B 为当前会话且 A 在后台运行，用户在 B 撤回最近一条用户消息
+- **THEN** 只有 B 被撤回 fork 替换（令牌作废只涉及 B）；A 的运行、令牌与待批项不受影响，恢复占用栅栏只对被撤回的源文件生效
+
+#### Scenario: 后台会话的子代理通知归属不串
+
+- **WHEN** 会话 A 的后台子代理在用户停留于 B 时完成
+- **THEN** 完成通知与可能的自动唤醒回合属于 A；B 的 transcript、`parent_busy` 与自动唤醒链计数不受影响
+
+#### Scenario: 切 vault 不停会话，关闭 vault 停会话
+
+- **WHEN** vault A 内有后台在途会话，用户切到 vault B；随后关闭 vault A
+- **THEN** 切换时 A 的会话照常运行；关闭 A 时其在途轮次被停止、全部会话被丢弃
+
+### Requirement: 会话列表的后台状态与入口
+
+会话浮层每一行 SHALL 在既有「会话名 + 最后活动时间 + 行内两步删除」之外呈现该会话的状态：**运行中**（旋转环 + 状态词）、**待批 N**（强调色暂停图标 + 状态词 + 待批项数 N + 浅强调底）、**完成未读**（6px 强调色实心圆点 + 状态词；查看后改呈「已完成」，text-3 灰 + ✓）、**失败**（错误色 ✕ + 状态词）、**排队中**（时钟图标 + 状态词，限速等待时词面为「排队中 · 限速等待中」）。每个状态 SHALL 以**形状 + 文字**双通道承载，MUST NOT 只靠颜色；eink 主题无 tint 时待批行 SHALL 用 +1px 内框兜底。当前会话行 SHALL 以选中底色（`--sel`）、600 字重与 `aria-current=true` 标示。列表排序 MUST NOT 因状态改变：仍只由后端按最后活动时间列举，待批会话 MUST NOT 置顶，前端 MUST NOT 维护第二份排序口径。点击行 = 切到该会话（未读会话随之清除未读）。
+
+存在后台待批会话时，pane 顶部 SHALL 出现入口条「N 个会话等你」：N 只数**非当前**且有待批项的会话（当前会话的待批已由标题栏「等待批准」承担，MUST NOT 重复计数），入口条附第一个待批会话名与待批项数；点击入口 SHALL 切到该会话并把第一张待批卡滚入视口并以 2px 强调描边定位。没有非当前待批会话时入口条 MUST NOT 出现。「待批 N」的 N 是待批项数，「N 个会话等你」的 N 是会话数，两者 MUST NOT 混用。
+
+运行中、待批、排队、当前会话的行 MUST 拒绝删除并提示「该会话正在进行中，不能删除」（沿用既有口径）；空闲会话（含完成未读与失败）仍走行内两步确认。会话列表在有排队会话时 SHALL 在底部显示脚注「同时运行 N / 上限（上限 M）· 排队 K」，无排队时 MUST NOT 出现。失败原因 MUST NOT 进列表行（行内只写「失败」，原因在该会话的 transcript 里）。**失败 MUST NOT 自动重试**：失败会话停在失败态，唯一出口是切到它之后经既有「失败轮次显式重试」入口重试；通知只报一次。未决批准项不超时（沿用既有口径）。
+
+状态词 SHALL 走文案表 zh / en 双档并随界面语言重绘；状态读数取自前端的会话活动记录（见「面板收起与跨 vault 的活动在场」条），MUST NOT 为列表另存一份状态机。浮层键盘与焦点口径不变（↓ 打开、↑↓ Home End 移动、Esc 关闭并还焦）；`aria-expanded` 与浮层可见同源。
+
+#### Scenario: 列表四态与排序
+
+- **WHEN** 会话 B 当前运行中、A 待批 2、C 完成未读、D 失败，打开会话浮层
+- **THEN** 四行各呈对应形状 + 状态词，B 行有选中底色与 `aria-current=true`；行序仍是后端按最后活动时间的顺序，A 没有因待批置顶
+
+#### Scenario: 「N 个会话等你」只数非当前
+
+- **WHEN** 当前会话 B 自己待批，后台会话 A 待批 2
+- **THEN** pane 顶部入口条为「1 个会话等你」（只数 A），B 的待批只由标题栏「等待批准」呈现；A 与 B 都待批以外无其它待批时入口条里不含 B
+
+#### Scenario: 入口跳转并定位审批卡
+
+- **WHEN** 点击入口条（或点击对应系统通知）
+- **THEN** 切到 A，第一张待批卡滚入视口并带 2px 强调描边；采纳 / 拒绝后卡收敛为「已采纳 / 已拒绝」，待批清零后入口条消失
+
+#### Scenario: 失败不自动重试
+
+- **WHEN** 后台会话 A 因模型服务错误进入失败终态
+- **THEN** A 不自动发起任何新请求；列表行呈「失败」，切到 A 看到错误行与「重试」入口；只有用户点击重试才发请求
+
+#### Scenario: 运行中与待批的会话拒删
+
+- **WHEN** 对运行中、待批、排队或当前会话点击行内 ×
+- **THEN** 提示「该会话正在进行中，不能删除」，不进入确认态；空闲会话仍两步确认后删除
+
+#### Scenario: eink 与双语
+
+- **WHEN** 在 eink 主题或英文界面下查看四态与排队行
+- **THEN** 各态靠形状 + 文字可辨，待批行有 +1px 内框，不依赖彩色或中间调；状态词随语言重绘
+
+### Requirement: 会话并发上限与排队
+
+整个进程 SHALL 对**交互会话**的在途轮次设一个全局并发上限，值为代码常量 2（不是配置键，沿用 scheduler 安全绳先例；调大会抬高同时烧配额的上界），跨 vault 共用同一份额度。计入额度的是点击发起的 cron 运行与用户 / 自动唤醒发起的交互轮次；无人值守 cron（隔离 runtime）与子代理各有自己的并发配置，MUST NOT 计入此额度。一个轮次从开始运行到终态占用一个名额；轮次因等待批准而挂起期间 SHALL 释放名额，批准后重新按队列取名额（排在已排队者之前，以免已被批准的调用被后来的新轮次饿死）。
+
+额度用尽时新到的轮次 SHALL 进入先进先出的队列：会话状态呈「排队中 · 限速等待中」，transcript 末尾显示一条排队说明（「同时运行已达上限 2，本轮限速等待中」）；名额释放时队首自动接上并转「运行中」，MUST NOT 要求用户重发。排队中的轮次 MAY 被停止（停止钮点击即从队列移除并收口为「已停止」，MUST NOT 产生未读）；排队本身 MUST NOT 产生 `llm_request`，因此被停止或被删除的排队轮次不留恢复文件。排队 MUST NOT 引起 `harness_busy`：同一会话的排队轮次仍按「同一会话内互斥」处理。「排队中」与「限速等待中」是同一行状态的两种触发语义（额度满 / 批准后等待续跑），合并呈现一行。
+
+#### Scenario: 超出上限的会话排队并自动接上
+
+- **WHEN** 会话 A、B 运行中，在 C 发送消息
+- **THEN** C 呈「排队中 · 限速等待中」，列表脚注为「同时运行 2 / 上限 2 · 排队 1」；A 完成后 C 自动转「运行中」，脚注在无排队时消失，用户无需重发
+
+#### Scenario: 停止排队中的轮次
+
+- **WHEN** C 排队期间用户在 C 点击停止
+- **THEN** C 从队列移除，状态为已停止、无未读，未产生任何 `llm_request` 与恢复文件；A、B 不受影响
+
+#### Scenario: 等待批准释放名额
+
+- **WHEN** A、B 均因批准挂起，在 C 发送消息
+- **THEN** C 直接取得名额开始运行；A 被批准后重新排队，C 或其它在途轮次释放名额后 A 续跑，期间 A 呈「排队中 · 限速等待中」
+
+#### Scenario: 无人值守 cron 与子代理不占额度
+
+- **WHEN** 额度已满时一个无人值守 cron 运行到点，或某会话的子代理启动
+- **THEN** 它们按各自既有并发配置运行，交互排队队列与脚注读数不变
+
+### Requirement: 写冲突检测与重新审批
+
+多个会话 MAY 并行修改同一 vault，写工具（`vault_patch`、`vault_create` 覆盖、`vault_move` 等会改写既有文件的工具）因此 SHALL 以**读时内容 hash 写时比对**拒绝过期写入：每个会话 SHALL 记录自己最近一次读到每个路径时的内容 hash（即既有 `file_revision` 的 SHA-256）；写入落盘前 SHALL 把该路径当前内容的 hash 与会话记录的读时 hash 比对，不一致即返回 `document_conflict`，**不写入任何内容**。会话没有该路径的读记录（例如模型凭搜索结果直接改）时，基准取预览时刻的 revision（既有批准窗 CAS），两者同一错误码。该规则同时适用于批准档与放行档：放行档 MUST NOT 以「取执行时刻当前 revision」绕过比对。会话自己成功写入后 SHALL 把该路径的读记录更新为写后 hash。
+
+冲突结果 SHALL 作为工具错误回给模型，错误信息写明：文件在读取后已被修改（读时 hash 与当前 hash）、未写入任何内容、须重新读取后基于新内容重新提出修改。**重新提出的修改 MUST 重新走审批**：此前已采纳的批准只对那一次调用有效，不得沿用；transcript 里 SHALL 以冲突块呈现（「写入被拒 · 文件已被外部修改」+ `document_conflict` + 读时 / 当前两个 hash 与「未写入任何内容」），重读结果与新的审批卡随后出现在同一会话。编辑器保存冲突沿用既有 `document_conflict` 与 D41 文案，不因本条改变。系统 MUST NOT 自动合并、MUST NOT 自动重读后直接写入、MUST NOT 在批准卡上叠加「期间谁改了什么」的冲突详情。
+
+#### Scenario: 读后文件被改，批准后写入被拒
+
+- **WHEN** 会话 A 读取文件 F 后，用户或另一会话改写 F；A 提出 `vault_patch` 并被采纳
+- **THEN** 落盘前比对发现 hash 不符，返回 `document_conflict`，F 不被写入；transcript 出现冲突块，列出读时与当前 hash 并写明未写入任何内容
+
+#### Scenario: 冲突后须重读并重新审批
+
+- **WHEN** 冲突结果回给模型后，模型重新读取 F 并提出新的 `vault_patch`
+- **THEN** 新的修改生成新的审批卡（diff 基于新内容），必须再次采纳才落盘；前一次的采纳不沿用
+
+#### Scenario: 放行档同样比对
+
+- **WHEN** 权限档位对该写工具自动放行，且 F 在会话读取后被另一会话改写
+- **THEN** 写入照样因 hash 不符被拒；放行档 MUST NOT 以执行时刻的 revision 通过
+
+#### Scenario: 自己的写入更新读记录
+
+- **WHEN** 会话 A 读取 F、成功 patch 一次，随后基于同一读结果再 patch 一次且其间无外部修改
+- **THEN** 第二次写入通过比对（读记录已更新为第一次写后 hash），不误报冲突
+
+#### Scenario: 无读记录回落批准窗 CAS
+
+- **WHEN** 会话没有 F 的读记录而直接提出 `vault_patch`，批准期间 F 被改
+- **THEN** 以预览时刻 revision 比对，不符即 `document_conflict`，与既有批准窗 CAS 一致
+
+### Requirement: 后台会话事件的系统通知
+
+当会话出现**待批**、**完成**或**失败**事件，且「应用失焦 或 事件所属会话不是当前会话」时，系统 SHALL 发出一条系统通知；两个条件都不满足（应用在前台且事件属于当前会话）时 MUST NOT 发通知，pane 内已有的审批卡 / 完成呈现照旧。用户主动停止（`aborted`）MUST NOT 触发通知。通知标题 SHALL 为会话名，正文为事件摘要（「等你批准 · N 项」/「已完成 · 查看结果」/「运行失败 · 查看原因」）；通知 MUST NOT 携带采纳 / 拒绝等动作按钮——审批只在所属会话处理。点击通知 SHALL 唤起应用、切到所属会话，待批通知并定位到第一张待批卡；点击算「打开」，清除该会话的未读并撤销同会话同类通知。同一会话同一事件种类 SHALL 去重（sid + kind），不合并不同种类；已撤销的通知 MUST NOT 复活。
+
+通知通道 SHALL 复用既有的系统通知层（cron 通知的平台层与点击唤起路径），不新增第二套通知实现；通知授权被拒或平台不可用时 SHALL 静默跳过，pane 内入口条与会话列表状态照常。通知授权与静音开关不在本 change 范围。
+
+#### Scenario: 后台会话待批触发通知
+
+- **WHEN** 用户在会话 B，后台会话 A 因审批挂起
+- **THEN** 发出标题为 A 的会话名、正文「等你批准 · N 项」的系统通知，无动作按钮；点击后切到 A 并定位第一张待批卡
+
+#### Scenario: 前台当前会话不发通知
+
+- **WHEN** 应用在前台，当前会话自己撞上审批或完成
+- **THEN** 不发系统通知，只有 pane 内审批卡 / 完成呈现
+
+#### Scenario: 失焦时当前会话也通知
+
+- **WHEN** 应用失焦，当前会话撞上审批
+- **THEN** 发出系统通知；用户回到前台后通知被撤销，审批卡仍在
+
+#### Scenario: 停止与重复事件不通知
+
+- **WHEN** 后台会话被用户停止，或同一会话同一种类的事件再次到达
+- **THEN** 停止不触发通知；同 sid + kind 的重复事件不再发第二条
+
+#### Scenario: 点击通知清未读
+
+- **WHEN** 后台会话完成并发出通知，用户点击通知
+- **THEN** 切到该会话，未读清除，同会话同类通知被撤销
