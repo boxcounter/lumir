@@ -1,0 +1,211 @@
+import { expect, test, type Page } from "@playwright/test";
+import { stubTauri, type VaultFixture } from "./tauri-stub";
+// Guards: openspec:harness/会话列表的后台状态与入口
+// Guards: openspec:harness/同一 vault 内多会话并行
+// Guards: openspec:harness/写冲突检测与重新审批
+
+// change harness-multisession-dec16：会话列表状态读数、入口条、排队说明、冲突块的结构断言。
+// 事件经 `__fireHarnessEvent` 注入（带 session_token；视图会话令牌 = 快照的 session_token = 1）。
+// 设 LUMIR_MULTISESSION_SHOTS=<目录> 时额外落截图（给 Alex 过目；不是基线）。
+
+const DOC = "# 多会话\n\n第一段。\n";
+const VAULT: VaultFixture = {
+  entries: [{ path: "harness-note.md", kind: "file", size: DOC.length, mtime_ms: 0 }],
+  files: { "harness-note.md": DOC },
+  links: {},
+};
+
+const LIST = [
+  { session_id: "live-2", session_token: 2, title: "规范变更梳理", last_activity_ts: 1759912400 },
+  { session_id: "s1759912345678-k3x9ab", session_token: 1, title: "当前会话", last_activity_ts: 1759912345 },
+  { session_id: "s1759912000000-a1b2c3", first_user_text: "旧会话草稿", last_activity_ts: 1759912000 },
+];
+
+async function stubHarness(page: Page): Promise<void> {
+  await page.addInitScript((rows) => {
+    const w = window as unknown as Record<string, any>;
+    const internals = w.__TAURI_INTERNALS__;
+    const origInvoke = internals.invoke;
+    w.__harnessEventHandlerIds = [] as number[];
+    w.__resumeArgs = [] as string[];
+    w.__deleted = [] as string[];
+    internals.invoke = async (cmd: string, args: any) => {
+      if (cmd === "harness_state") {
+        return JSON.stringify({
+          session_token: 1,
+          messages: [],
+          usage: { ctx_pct: 0, cache_pct_session: 0 },
+          pending_approvals: [],
+          auto_wake: { chain: 0, max: 3, blocked: null },
+          in_flight: false,
+          subrun_usage: null,
+          live_subruns: [],
+          subrun_runs: [],
+          plan: [],
+          warn_ctx_pct: 85,
+        });
+      }
+      if (cmd === "harness_send") return null;
+      if (cmd === "harness_list_sessions") return rows;
+      if (cmd === "harness_turn_gate") return { running: 2, queued: 1, limit: 2 };
+      if (cmd === "harness_resume_session") {
+        w.__resumeArgs.push(args.session_id);
+        return { session_id: args.session_id, session_token: 2, restored_items: 0, messages: [], switched: true, withdrawable: false };
+      }
+      if (cmd === "harness_delete_session") {
+        w.__deleted.push(args.session_id);
+        return null;
+      }
+      if (cmd === "plugin:event|listen" && args.event === "harness:event") {
+        w.__harnessEventHandlerIds.push(args.handler ?? 0);
+      }
+      return origInvoke(cmd, args);
+    };
+    w.__fireHarnessEvent = (payload: any) => {
+      for (const id of w.__harnessEventHandlerIds) {
+        internals.runCallback(id, { event: "harness:event", id, payload });
+      }
+    };
+  }, LIST);
+}
+
+async function fire(page: Page, payload: Record<string, unknown>): Promise<void> {
+  await page.evaluate(
+    (body) => (window as unknown as { __fireHarnessEvent: (p: unknown) => void }).__fireHarnessEvent(body),
+    payload,
+  );
+}
+
+async function openPane(page: Page): Promise<void> {
+  await stubTauri(page, VAULT);
+  await stubHarness(page);
+  await page.goto("/");
+  await page.locator('.ft-row[title="harness-note.md"]').click();
+  await page.locator(".lumir-hp-toggle").click();
+  await expect(page.locator(".lumir-harness")).toBeVisible();
+  // 进入快照落地：视图会话令牌 = 1。
+  await page.waitForTimeout(100);
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.LUMIR_MULTISESSION_SHOTS;
+  if (dir === undefined || dir === "") return;
+  await page.locator(".lumir-harness").screenshot({ path: `${dir}/${name}.png` });
+}
+
+const approval = (session: number, id: string): Record<string, unknown> => ({
+  type: "approval_request",
+  id,
+  tool: "vault_delete",
+  argv: ["notes/a.md"],
+  session_token: session,
+});
+
+test("入口条：只数非当前且待批的会话；N 是会话数；当前会话的事件不进入口条", async ({ page }) => {
+  await openPane(page);
+  const strip = page.locator(".lumir-hp-attn");
+  await expect(strip).toBeHidden();
+  await fire(page, approval(2, "ap-2a"));
+  await fire(page, approval(2, "ap-2b"));
+  await expect(strip).toBeVisible();
+  await expect(strip.locator("b")).toHaveText("1 个会话等你");
+  await expect(strip.locator(".lumir-hp-attn-sub")).toContainText("2 项待批");
+  // 后台会话的批准卡不进当前 transcript。
+  await expect(page.locator(".lumir-hp-approval")).toHaveCount(0);
+  await fire(page, approval(3, "ap-3"));
+  await expect(strip.locator("b")).toHaveText("2 个会话等你");
+  // 会话 2 完成（终态收口待批）→ 只剩会话 3。
+  await fire(page, { type: "done", session_token: 2 });
+  await expect(strip.locator("b")).toHaveText("1 个会话等你");
+  await shot(page, "attn-strip");
+});
+
+test("会话列表：四态读数（形状 + 文字）、当前行 aria-current、历史行无状态节点、顺序不变", async ({ page }) => {
+  await openPane(page);
+  await fire(page, approval(2, "ap-2a"));
+  await page.locator(".lumir-hp-session").click();
+  const rows = page.locator(".lumir-hp-sesspop-row");
+  await expect(rows).toHaveCount(3);
+  // 后端顺序原样：待批的会话 2 排第一是后端给的顺序（最近活动），不是前端置顶。
+  await expect(rows.nth(0).locator(".lumir-hp-sesspop-name")).toHaveText("规范变更梳理");
+  await expect(rows.nth(0)).toHaveClass(/is-waiting/);
+  await expect(rows.nth(0).locator(".lumir-hp-sesspop-st")).toHaveText("待批 1");
+  await expect(rows.nth(0).locator(".lumir-hp-sesspop-ic svg")).toHaveCount(1);
+  await expect(rows.nth(1)).toHaveClass(/is-current/);
+  await expect(rows.nth(1).locator(".lumir-hp-sesspop-item")).toHaveAttribute("aria-current", "true");
+  await expect(rows.nth(2).locator(".lumir-hp-sesspop-st")).toBeHidden();
+  await shot(page, "list-waiting");
+  // 状态变化就地更新（不重排、不重开）：会话 2 完成未读。
+  await fire(page, { type: "done", session_token: 2 });
+  await expect(rows.nth(0)).toHaveClass(/is-unread/);
+  await expect(rows.nth(0).locator(".lumir-hp-sesspop-st")).toHaveText("完成未读");
+  await expect(rows.nth(0).locator(".lumir-hp-dot")).toHaveCount(1);
+  await fire(page, { type: "error", code: "harness_http_failed", message: "x", session_token: 2 });
+  await expect(rows.nth(0)).toHaveClass(/is-failed/);
+  await expect(rows.nth(0).locator(".lumir-hp-sesspop-st")).toHaveText("失败");
+  await shot(page, "list-failed");
+});
+
+test("会话列表：排队中读数 + 并发脚注只在有排队时出现", async ({ page }) => {
+  await openPane(page);
+  await fire(page, { type: "turn_queued", running: 2, queued: 1, limit: 2, resumed: false, session_token: 2 });
+  await page.locator(".lumir-hp-session").click();
+  const rows = page.locator(".lumir-hp-sesspop-row");
+  await expect(rows.nth(0)).toHaveClass(/is-queued/);
+  await expect(rows.nth(0).locator(".lumir-hp-sesspop-st")).toHaveText("排队中 · 限速等待中");
+  await expect(page.locator(".lumir-hp-sesspop-cap")).toBeVisible();
+  await expect(page.locator(".lumir-hp-sesspop-cap")).toHaveText("同时运行 2 / 上限 2 · 排队 1");
+  await shot(page, "list-queued");
+});
+
+test("点击驻留行：按令牌换入（live-<令牌>），不走文件恢复；运行中 / 待批 / 当前行拒删", async ({ page }) => {
+  await openPane(page);
+  await fire(page, approval(2, "ap-2a"));
+  await page.locator(".lumir-hp-session").click();
+  const rows = page.locator(".lumir-hp-sesspop-row");
+  // 待批行的 × 直接提示、不进两步确认、不调后端删除。
+  await rows.nth(0).locator(".lumir-hp-sesspop-del").click();
+  await expect(page.locator(".lumir-hp-sesspop-confirm-yes")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__deleted)).toEqual([]);
+  // 当前行同样拒删。
+  await rows.nth(1).locator(".lumir-hp-sesspop-del").click();
+  await expect(page.locator(".lumir-hp-sesspop-confirm-yes")).toHaveCount(0);
+  // 历史行（无令牌）仍是两步确认。
+  await rows.nth(2).locator(".lumir-hp-sesspop-del").click();
+  await expect(page.locator(".lumir-hp-sesspop-confirm-yes")).toHaveCount(1);
+  await page.locator(".lumir-hp-sesspop-confirm-no").click();
+  // 点击驻留行：换入走 live-2。
+  await rows.nth(0).locator(".lumir-hp-sesspop-item").click();
+  await expect.poll(() => page.evaluate(() => (window as any).__resumeArgs)).toEqual(["live-2"]);
+});
+
+test("排队说明与冲突块：视图会话的排队行出现 / 拿到名额后撤掉；冲突块带两个 hash 与副句", async ({ page }) => {
+  await openPane(page);
+  await page.locator(".lumir-hp-composer .cm-content").fill("整理");
+  await page.locator(".lumir-hp-send").click();
+  await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
+  await fire(page, { type: "turn_queued", running: 2, queued: 1, limit: 2, resumed: false, session_token: 1 });
+  const note = page.locator(".lumir-hp-queue-note");
+  await expect(note).toHaveText("同时运行已达上限 2，本轮限速等待中");
+  await shot(page, "queue-note");
+  await fire(page, { type: "turn_dequeued", running: 2, queued: 0, limit: 2, session_token: 1 });
+  await expect(note).toHaveCount(0);
+  await fire(page, { type: "tool_call", name: "vault_read", status: "started", summary: "", call_id: "c1", session_token: 1 });
+  await fire(page, {
+    type: "tool_call",
+    name: "vault_patch",
+    status: "done",
+    summary: "error·document_conflict",
+    call_id: "c2",
+    conflict: { read_hash: "3f2a…91c", current_hash: "7bd4…20e" },
+    session_token: 1,
+  });
+  const conflict = page.locator(".lumir-hp-conflict");
+  await expect(conflict).toHaveCount(1);
+  await expect(conflict).toContainText("写入被拒 · 文件已被外部修改");
+  await expect(conflict).toContainText("document_conflict");
+  await expect(conflict).toContainText("3f2a…91c");
+  await expect(conflict).toContainText("7bd4…20e");
+  await expect(conflict).toContainText("未写入任何内容");
+  await shot(page, "conflict-block");
+});
