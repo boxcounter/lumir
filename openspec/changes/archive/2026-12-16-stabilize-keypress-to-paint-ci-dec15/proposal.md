@@ -53,7 +53,7 @@ CI 的 keypress-to-paint 门禁现在近乎掷硬币。master 上没有产品改
 | released | 是 | 0.26.0（3e697ffc） |
 | machine PASS | 是 | a63d77dd 上 gate visual `GATE RESULT: 18/18 PASS（SKIP 0，沿用 0）` 退出码 0；合并后 master perf run 5 次 keypress `pass`（见 tasks 4.2） |
 | native PASS | 不适用 | 只改 CI 门禁统计口径，无产品代码 / 真机行为变化 |
-| archived | 见归档后段 | — |
+| archived | 是 | 归档提交 b2b01767；`--archived` PASS |
 
 机器 + 独立评审放行（五要件）：
 
@@ -62,3 +62,10 @@ CI 的 keypress-to-paint 门禁现在近乎掷硬币。master 上没有产品改
 3. tasks 全勾（4.2 读数与 run id 见 tasks.md）。
 4. 门禁：`.local/reviews/propose-spec-gaps-ktp-dec15/gate-visual-a63d77dd.log` 18/18 PASS；0cc2408e 上 gate all `24/25 PASS`（唯一红 resident-memory，standing decision 覆盖）。合并后 perf run：https://github.com/boxcounter/lumir/actions/runs/49582707354 、/49587674480 、/49599515234 、/49610262591 、/49672401050 均判 `pass`，无 `fast-mode-collapsed`。
 5. 规格对账：archive-check 门禁模式随 docs-check、`validate --all --strict` 见归档前读数。
+
+归档后：
+
+- 归档提交 `b2b01767`；包装器输出 `perf-measurement: update`、`~ 2 modified`、`Specs updated successfully.`
+- 修链：`归档后修链 0 处（扫过 4 篇 Markdown / 0 条相对链接）`；`openspec-links: PASS`
+- lumir skill：包装器复验因本地未跟踪的 `.DS_Store` 判红（非本 change 内容），删除后 `gen-lumir-skill --check: PASS`，skill 正文无变化
+- `--archived`（2026-12-16）：`openspec-archive-check: PASS（…：2 条 MODIFIED，对比 20 段；人工恢复 0 段，声明认领 0 段）`
