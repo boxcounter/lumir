@@ -13922,7 +13922,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           });
         }
       })
-      .catch(() => {});
+      .catch((e: unknown) => {
+        // 对账失败不打断面板，但不静默吞：账本缺驻留会话时，后台会话的事件会被当作未知令牌（窗口外
+        // 不收养），读数要等它们自己的事件 / 切到它们时才补齐——留一条诊断便于排查。
+        console.warn(`lumir: 驻留会话清单对账失败：${errorMessage(e)}`); // i18n-exempt: log
+      });
   }
 
   /** 行的状态读数（驻留会话才有）：形状 + 文字双通道、当前行标记。纯历史文件行（无令牌）不加节点。 */

@@ -46,7 +46,10 @@ async function stubHarness(page: Page): Promise<void> {
         });
       }
       if (cmd === "harness_send" || cmd === "harness_new_session") return null;
-      if (cmd === "harness_list_sessions") return rows;
+      if (cmd === "harness_list_sessions") {
+        if (w.__failList === true) throw { code: "harness_session_unreadable", message: "boom" };
+        return rows;
+      }
       if (cmd === "harness_turn_gate") return { running: 2, queued: 1, limit: 2 };
       if (cmd === "harness_resume_session") {
         w.__resumeArgs.push(args.session_id);
@@ -221,6 +224,24 @@ test("评审必修 1：收养窗口外账本里没见过的更大令牌不改写
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
   await fire(page, { type: "error", code: "harness_http_failed", message: "视图会话 5 的失败", session_token: 5 });
   await expect(page.locator(".lumir-hp-error")).toHaveCount(1);
+  // 视图已有令牌时发送不开收养窗口：发送之后令牌 9 仍是后台会话，不渲染、不劫持视图。
+  await fire(page, { type: "error", code: "harness_http_failed", message: "后台会话 9 再次失败", session_token: 9 });
+  await expect(page.locator(".lumir-hp-error")).toHaveCount(1);
+  await fire(page, { type: "text_chunk", text: "来自 9 的正文", session_token: 9 });
+  await expect(page.locator(".lumir-hp-transcript")).not.toContainText("来自 9 的正文");
+});
+
+test("驻留清单对账失败不静默：留一条诊断，面板照常可用", async ({ page }) => {
+  const warnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "warning") warnings.push(message.text());
+  });
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>).__failList = true;
+  });
+  await openPane(page);
+  await expect.poll(() => warnings.some((w) => w.includes("驻留会话清单对账失败"))).toBe(true);
+  await expect(page.locator(".lumir-harness")).toBeVisible();
 });
 
 test("评审必修 1b：窗口内（空槽首发 / 新会话后发送）未见过的更大令牌被收养", async ({ page }) => {
