@@ -636,15 +636,13 @@ impl Runtime {
             .sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let session = sessions
-            .find_mut(scope)
-            .ok_or_else(|| {
-                if scope.session.is_some() {
-                    session_unknown_error()
-                } else {
-                    CommandError::new("harness_no_session", "当前 vault 还没有对话会话")
-                }
-            })?;
+        let session = sessions.find_mut(scope).ok_or_else(|| {
+            if scope.session.is_some() {
+                session_unknown_error()
+            } else {
+                CommandError::new("harness_no_session", "当前 vault 还没有对话会话")
+            }
+        })?;
         // 健康跃迁只入队；**释放 sessions 锁之后**才交给 reporter（design §4.5）。
         let transitions = session.jsonl().transitions();
         let result = f(session);
@@ -3424,6 +3422,7 @@ pub fn harness_send<R: tauri::Runtime>(
 /// busy 判定与入队在**同一把会话锁**里完成：与「收口转新一轮」的取走线性化——判定之后才起的
 /// 轮次不会把这条消息漏在收件箱里（design §2.5）。
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)] // Tauri 命令的入参就是前端的具名参数；session_token 是多会话寻址的第 8 个。
 pub fn harness_steer<R: tauri::Runtime>(
     vault: tauri::State<'_, crate::commands::VaultState>,
     runtime: tauri::State<'_, Runtime>,

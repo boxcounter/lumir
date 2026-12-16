@@ -1267,16 +1267,18 @@ fn new_session_idempotent_across_session_states() {
         "连续新会话仍为空"
     );
 
-    // 3) busy 态：仍是 harness_busy 错误信封（不丢在途会话）。
-    runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
-    let err: CommandError = runtime.new_session(&f.scope()).unwrap_err();
-    assert_eq!(err.code, "harness_busy");
-    // 失败无副作用：会话对象还在、仍 busy——再 acquire 照旧被拒。
-    let again: CommandError = runtime
-        .acquire_turn(&f.scope(), &mock_config())
-        .unwrap_err();
-    assert_eq!(again.code, "harness_busy", "失败的新会话不该丢掉在途会话");
-    runtime.release_turn(&f.scope());
+    // 3) 在途态（change harness-multisession-dec16）：新会话不再被 busy 拒绝——在途会话转后台继续跑，
+    //    按令牌仍可达、仍 busy（同一会话再发送照旧 harness_busy），当前槽位是空的新会话。
+    let token = runtime.acquire_turn(&f.scope(), &mock_config()).unwrap();
+    runtime.new_session(&f.scope()).unwrap();
+    let pinned = f.scope().pinned(token);
+    let again: CommandError = runtime.acquire_turn(&pinned, &mock_config()).unwrap_err();
+    assert_eq!(again.code, "harness_busy", "转后台的会话仍在途");
+    assert!(
+        runtime.snapshot(&f.scope(), &config).messages.is_empty(),
+        "当前槽位是新的空会话"
+    );
+    runtime.release_turn(&pinned);
 }
 
 #[test]

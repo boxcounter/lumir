@@ -1933,10 +1933,13 @@ fn vault_patch(
         return output;
     }
     let key = ledger_key(&input.path);
-    let read_hash = ctx
-        .reads
-        .as_ref()
-        .and_then(|ledger| ledger.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned());
+    let read_hash = ctx.reads.as_ref().and_then(|ledger| {
+        ledger
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .cloned()
+    });
     let current = match fs_io::file_revision(ctx.root, &input.path) {
         Ok(revision) => revision,
         Err(e) => return ToolOutput::from_command_error(&e),
@@ -3223,7 +3226,11 @@ mod tests {
             assert!(out.value["message"].as_str().unwrap().contains("重新读取"));
             assert!(out.value["read_hash"].is_string() && out.value["current_hash"].is_string());
             assert_ne!(out.value["read_hash"], out.value["current_hash"]);
-            assert_eq!(std::fs::read(root.join("a.md")).unwrap(), before, "未写入任何内容");
+            assert_eq!(
+                std::fs::read(root.join("a.md")).unwrap(),
+                before,
+                "未写入任何内容"
+            );
         }
         std::fs::remove_dir_all(&root).ok();
     }

@@ -326,7 +326,11 @@ impl TurnGate {
         }
         let mut announced = false;
         loop {
-            let head = state.resumes.front().or_else(|| state.news.front()).copied();
+            let head = state
+                .resumes
+                .front()
+                .or_else(|| state.news.front())
+                .copied();
             if state.running < self.limit && head == Some(ticket) {
                 if resume {
                     state.resumes.pop_front();
@@ -401,11 +405,7 @@ impl TurnSlot {
 
     /// 批准后重新取名额（续跑优先）。停止时放弃等待并返回 `false`——这一轮正在收口，
     /// 不再占额度。
-    pub fn resume(
-        &self,
-        aborted: &dyn Fn() -> bool,
-        on_queued: &dyn Fn(TurnGateStats),
-    ) -> bool {
+    pub fn resume(&self, aborted: &dyn Fn() -> bool, on_queued: &dyn Fn(TurnGateStats)) -> bool {
         {
             if *self.held.lock().unwrap_or_else(|e| e.into_inner()) {
                 return true;
@@ -444,7 +444,14 @@ mod turn_gate_tests {
         let gate = leak(2);
         let a = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
         let _b = TurnSlot::acquire(gate, &|| false, &|_| {}).unwrap();
-        assert_eq!(gate.stats(), TurnGateStats { running: 2, queued: 0, limit: 2 });
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 2,
+                queued: 0,
+                limit: 2
+            }
+        );
         let queued_seen = Arc::new(AtomicUsize::new(0));
         let seen = queued_seen.clone();
         let handle = std::thread::spawn(move || {
@@ -476,7 +483,14 @@ mod turn_gate_tests {
         }
         stop.store(true, Ordering::SeqCst);
         assert!(handle.join().unwrap(), "排队中被停止：没拿到名额");
-        assert_eq!(gate.stats(), TurnGateStats { running: 1, queued: 0, limit: 1 });
+        assert_eq!(
+            gate.stats(),
+            TurnGateStats {
+                running: 1,
+                queued: 0,
+                limit: 1
+            }
+        );
     }
 
     #[test]
@@ -509,6 +523,10 @@ mod turn_gate_tests {
         drop(b);
         resumer.join().unwrap();
         new_turn.join().unwrap();
-        assert_eq!(*order.lock().unwrap(), vec!["resume", "new"], "续跑优先于新轮次");
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec!["resume", "new"],
+            "续跑优先于新轮次"
+        );
     }
 }
