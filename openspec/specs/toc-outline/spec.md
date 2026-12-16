@@ -491,8 +491,8 @@ ARIA 关系 SHALL 闭合：持焦点的输入框是 `role=combobox` 且 `aria-co
 指向当前游标 option 的 `id`，没有游标时 MUST NOT 出现该属性。没有键盘游标空间的条目（无命中态等）
 MUST NOT 被写进 `aria-activedescendant`。
 
-`Tab` MUST NOT 被浮层消费（仍走原生焦点遍历）；指针悬停游标行 MUST NOT 移除该行的游标标记——选中
-底色与内描边 SHALL 保持不变。
+`Tab` MUST NOT 被浮层消费（仍走原生焦点遍历）；指针移动的游标口径 SHALL 遵循`keymap-commands` 的
+「浮层的统一导航合同」（登记名 `toc`）。
 
 关闭路径的焦点口径 SHALL 按主动 / 被动区分（与「大纲浮层」的关闭路径同一条）：主动关闭交还编辑器
 并保持阅读位置，被动关闭不抢焦点。本条与 `docs/specs/selector-contract.md` 的选择器交互合同同源；

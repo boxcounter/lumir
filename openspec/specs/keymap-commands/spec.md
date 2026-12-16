@@ -2343,6 +2343,13 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 - 游标初态由登记决定（首项或标记项，例如大纲取当前段）；列表非空时 SHALL 恒有一个游标（`docs/specs/selector-contract.md` 的 C1 / C4）。
 - 这些键 MUST NOT 进 `KEY_BINDINGS`（「一个 token 一条绑定」不变量不变）；它们由共用 helper 在浮层就地消费，候选类经既有的 `editor.cursor-up` / `editor.cursor-down` 命令内分派。
 
+**指针接管游标**（持焦列表类）：
+
+- 指针**真实移动**到一条可作为游标的行上 SHALL 把游标移到指针所在的那一行，结果落在与键盘移动同一份游标状态上（`is-active` / `aria-selected` / `aria-activedescendant`；「焦点即游标」的菜单同时把 DOM 焦点移到该项）。指针移动只改游标：MUST NOT 触发点击 / 接受 / 关闭浮层，MUST NOT 移动编辑器光标或改动文档。指针落在不可作为游标的行（被禁用的项、分隔线、空态 / 标题等非 option 元素）或浮层内的非行区域（输入框、提示行等）上时 MUST NOT 改游标。vault 的失效行按既有口径仍属键盘游标空间，指针移到它上面 SHALL 照常接管。
+- **真实移动** SHALL 以指针坐标（`clientX` / `clientY`）相对已知坐标的**变化**为判据；`mouseenter` / `mouseover` 与坐标没变的 `mousemove` MUST NOT 改游标（WKWebView 在滚动或重排后会对静止指针补发同坐标 `mousemove`）。浮层打开时已经静止在某行上的指针 MUST NOT 改变登记的游标初态（初态仍按登记的首项或标记项）；打开后发生坐标变化的指针移动才接管游标。没有已知坐标时，第一次观察到的坐标只建立基线，不改游标。
+- 键盘导航或揭示滚动（`scrollTop` 改变 / 重排）把另一行搬到静止指针下面时 MUST NOT 改游标。列表行 MUST NOT 再用行级 `:hover` 底色标出第二个「悬停标记」：游标是列表里唯一的标记；行内可交互件（如 vault 行的删除钮、会话行的删除钮）保留各自的悬停反馈。
+- 带筛选输入框的持焦列表类（`quick-open`、`bindings-panel`、`toc`、`vault-switcher`）在输入 / 查询变化后 SHALL 继续按各自 requirement 刷新结果并把游标摆到规定的起点（首条命中 / 全量态起点等）；这次摆放不是指针事件，静止指针 MUST NOT 覆盖它。指针真实移动到某条结果上才再次接管游标；之后的查询变化仍按查询规则重排游标。输入法组合期不刷新结果集，键盘导航仍按「组合期」条让路；指针真实移动不是输入法按键，仍按本条的坐标判据接管（不改变输入框内容或组合状态）；组合结束后的唯一一次刷新按最终查询串摆放游标。
+
 **关闭**：
 
 - `Esc` 与 `⌃G` SHALL 等价：同一份准入（仅无修饰；输入法组合期不关、不消费；已被消费的事件让路——即 `escapeDisposition` 的同一份判断，MUST NOT 为 `⌃G` 另写一份）、同一个层栈（一次只关最上层）、同一个关闭函数与焦点归还。`⌃G` **只作用于焦点所在 pane 的浮层**：每个层在登记表里有归属（`editor`：查找 / 跳转行 / wikilink 候选；`harness`：harness 面板内与标题栏段上的浮层 / 候选 / hover 提示；`global`：其余），焦点所在 pane 取自事件目标（在 harness 面板或其标题栏段里即 harness，否则即编辑器 / 全局面）；`⌃G` 关闭层栈里**最上面的、归属为焦点所在 pane 或 global 的非 pane 层**，永远不关别的 pane 的浮层（先开编辑器的查找、再开 harness 面板，焦点在 composer 里按 `⌃G` 不得关掉查找；焦点在查找输入框里按 `⌃G` 关查找，pane 层即使压在栈顶也被跳过）。pane 层（harness 面板本体）MUST NOT 响应 `⌃G`。没有符合条件的层时，`⌃G` MUST 保持它的既有归属（编辑器的 `editor.keyboard-quit` 折叠选区、composer 里无动作等），MUST NOT 被消费、MUST NOT 收起 harness 面板。编辑器作用域里的 `⌃G`（`editor.keyboard-quit`）同理：编辑器 pane 或 global 的最上面一层先被关、不折叠选区（与 `Esc` 在编辑器里让给层栈同一口径，但不含 harness 的浮层）；没有可关的层时才折叠选区。`Esc` 不看归属，仍只关栈顶。
@@ -2362,9 +2369,9 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 
 **共用实现与机器强制**：
 
-- 登记为持焦列表类或候选类的模块 SHALL 使用 `src/popup-nav.ts` 的共用 helper（键位识别含组合期准入的 `popupNavIntent`、钳制移动 `moveCursor`；DOM 浮层用 `bindPopupNav` 装配 `keydown`），MUST NOT 在浮层模块里手写 `Ctrl-N` / `Ctrl-P` 判断或第二套下标逻辑。
-- 登记表单测（`tests/unit/popup-nav-registry.test.ts`）SHALL 双向对账并在下列任一情形判红：源码里出现登记表没有的 `registerEscapeLayer` id；登记的 id 在源码里查不到；持焦列表类 / 候选类模块没有引用 helper 或含手写的 `Ctrl-N` / `Ctrl-P` 判断；`hint` 字段既不是「提示行选择器」也不是带理由的 `exempt`；某条显式例外没有测试指针。
-- 视觉矩阵场景（`tests/visual/scenes/popup-nav-matrix.spec.ts`）SHALL 遍历登记表，对每个登记浮层实测本合同适用的各项（`↑↓` ≡ `⌃N`/`⌃P`、到端钳制、`Enter`、`Esc` 与 `⌃G` 关闭并归还焦点、组合期让路、焦点离开即关闭、提示行覆盖）；登记表里每条都 MUST 有对应的开场函数，缺一即判红。
+- 登记为持焦列表类或候选类的模块 SHALL 使用 `src/popup-nav.ts` 的共用 helper（键位识别含组合期准入的 `popupNavIntent`、钳制移动 `moveCursor`、指针真实移动的坐标判据；DOM 浮层用 `bindPopupNav` 装配 `keydown` 与指针接管），MUST NOT 在浮层模块里手写 `Ctrl-N` / `Ctrl-P` 判断、第二套下标逻辑或第二套指针坐标判据。持焦列表类模块 MUST NOT 自行用 `mousemove` / `mouseenter` / `mouseover` 改游标；`harness-skill-menu` 候选已有的同坐标守卫 SHALL 复用该共用判据（行为不变）。
+- 登记表单测（`tests/unit/popup-nav-registry.test.ts`）SHALL 双向对账并在下列任一情形判红：源码里出现登记表没有的 `registerEscapeLayer` id；登记的 id 在源码里查不到；持焦列表类 / 候选类模块没有引用 helper 或含手写的 `Ctrl-N` / `Ctrl-P` 判断；持焦列表类模块没有接入指针接管 helper，或含手写的行级 `mousemove` / `mouseenter` / `mouseover` 游标改派；`hint` 字段既不是「提示行选择器」也不是带理由的 `exempt`；某条显式例外没有测试指针。
+- 视觉矩阵场景（`tests/visual/scenes/popup-nav-matrix.spec.ts`）SHALL 遍历登记表，对每个登记浮层实测本合同适用的各项（`↑↓` ≡ `⌃N`/`⌃P`、到端钳制、`Enter`、`Esc` 与 `⌃G` 关闭并归还焦点、组合期让路、焦点离开即关闭、提示行覆盖、持焦列表类的指针列：真实指针移动接管游标、指针移动不触发主动作或关闭、打开时静止指针不跳初态、键盘 / 揭示滚动把另一行搬到静止指针下不改游标、带筛选输入框的浮层查询刷新后静止指针不夺回游标）；登记表里每条都 MUST 有对应的开场函数，缺一即判红。
 
 **显式例外**（登记表逐条写明并带测试指针；除此之外 MUST NOT 有例外）：
 
@@ -2442,3 +2449,28 @@ SHALL 在表格全屏模块（`src/table-fullscreen.ts`）及其求解模块里�
 
 - **WHEN** 在源码里新增一处 `registerEscapeLayer("some-new-popup", …)` 但不在浮层登记表登记；或把某个登记为持焦列表类的模块改成手写 `case "Ctrl-N"`
 - **THEN** 登记表单测判红并指出该 id 或该模块；补上登记并改用共用 helper 后转绿；删去源码里的某个登记 id 但不改登记表同样判红
+
+#### Scenario: 指针真实移动把游标移到指针所在行
+
+- **WHEN** 打开浮层后把指针真实移动到另一条可进入游标的行上
+- **THEN** 游标落到指针所在的那一行，游标的各个观测位（`aria-selected` / `aria-activedescendant`；「焦点即游标」的菜单是 DOM 焦点）指向同一项，至多一条 `aria-selected="true"`；浮层保持打开，没有执行该项的主动作，文档与编辑器选区不变
+
+#### Scenario: 指针移到不可作为游标的行不改游标
+
+- **WHEN** 指针从游标行真实移到一个被禁用的项、分隔线或空态行上，再移回一条可进入游标的行
+- **THEN** 停在禁用项 / 分隔线 / 空态行上时游标仍在原行、仍是唯一一条 `aria-selected="true"`；移回可进入游标的行后游标才落到该行
+
+#### Scenario: 浮层打开时已静止在行上的指针不改游标初态
+
+- **WHEN** 指针先停在浮层将要覆盖的一行上，用键盘打开浮层（如大纲，游标初态为当前段），随后引擎在指针未动时补发一条同坐标 `mousemove`
+- **THEN** 游标仍在登记的初态行，不跳到指针下的行；之后指针坐标真正变化才移到指针下的那一行
+
+#### Scenario: 静止指针下滚动不改游标
+
+- **WHEN** 长列表里指针停在一行上，用键盘 `↓` / `⌃N` 把游标移到别处并由揭示滚动把另一行搬到静止指针下（或用户滚轮滚动列表）；引擎补发同坐标 `mousemove`
+- **THEN** 游标保持键盘所在的那一行；静止指针下的行不获得第二条标记，游标行仍是唯一 `aria-selected="true"` 的项
+
+#### Scenario: 带筛选输入框的浮层输入时静止指针不夺回游标
+
+- **WHEN** 指针静止在结果列表的某一行上，在大纲 / vault 切换器 / Quick Open / 键位面板的筛选框键入查询使结果集刷新，随后再按键盘移动游标；另在输入法组合期真实移动指针
+- **THEN** 查询每次刷新都把游标按该浮层的既有规则摆放（首条命中或全量态起点），静止指针不改它；键盘仍按既有规则移动；组合期的键盘让路与结果集不刷新不变，指针真实移动按坐标判据接管，组合结束后的唯一一次刷新再按最终查询串摆放游标
