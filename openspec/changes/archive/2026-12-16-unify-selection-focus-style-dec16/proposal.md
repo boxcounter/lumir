@@ -64,12 +64,12 @@ Alex 2026-12-16 原话：「按建议，批准。」（经 lead 转述）批准�
 | released | 否：本批不打包 | — |
 | machine PASS | 是 | `4b8b86d9` 上 `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`.local/missions/unify-selection-focus-style-dec16/gate-quick-r2.log`）；`scripts/gate.sh visual` → `GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0（`.local/missions/unify-selection-focus-style-dec16/gate-visual-r2.log`） |
 | native PASS | 是 | 场景 `1303-session-pop-focus-style-dec16` 1/1 PASS；`.local/acceptance/2026-12-16/1303-session-pop-focus-style-dec16/status.txt` = `PASS` |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `d3ba4f54`；`--archived` PASS（`openspec-archive-check: PASS（openspec/changes/archive/2026-12-16-unify-selection-focus-style-dec16：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`） |
 
 ### 归档前
 
 1. **方案已批准**：节点 1 Alex 2026-12-16「按建议，批准。」（proposal「节点 1」段）；实现期无静默扩 scope；顺带修复 `60f3900d`（验收起跑自检的安装版提示改指 `--pause-installed`，非本 change 功能面）已记入归档报告。
-2. **独立评审 clean / merge**：review-style `review-r2` clean / merge，评审 tip `3886a7c0`，`.local/reviews/unify-selection-focus-style-dec16/review-r2.md`；r1 not-clean / revise（tip `dccca985`，`.local/reviews/unify-selection-focus-style-dec16/review-r1.md`）的两个 P2 已修。评审后到 tip 只有 tasks.md 勾选（`3886a7c0`），随后合并为 `377e0fae`。
+2. **独立评审 clean / merge**：review-style `review-r2` clean / merge，评审 tip `3886a7c0`，`.local/reviews/unify-selection-focus-style-dec16/review-r2.md`；r1 not-clean / revise（tip `dccca985`，`.local/reviews/unify-selection-focus-style-dec16/review-r1.md`）的两个 P2 已修。自门禁 tip `4b8b86d9` 到评审 tip `3886a7c0` 只改 tasks.md；合并 `377e0fae` 未改本 change 内容。
 3. **tasks**：29/29 全勾（5.6 由本记录勾选），无放弃项。
 4. **门禁与真机**：见上表 machine PASS / native PASS 两行（门禁读数在 `4b8b86d9`，其后到评审 tip 只改 tasks.md；基线更新 `43841411` 经 Alex 2026-12-16「更新。」过目）。
 5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS（扫过 5 份 delta，5 条 MODIFIED，对比 136 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 36 passed, 0 failed (36 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列有且仅有一条 `unify-selection-focus-style-dec16` 条目。
@@ -80,4 +80,12 @@ Alex 2026-12-16 原话：「按建议，批准。」（经 lead 转述）批准�
 
 ### 归档后
 
-（待归档后补）
+- 归档提交 `d3ba4f54`；`openspec archive` 实际输出：`Task status: ✓ Complete`、`ui-design-system: update`、`+ 2 added`、`Totals: + 2, ~ 0, - 0, → 0`、`Specs updated successfully.`、`Change 'unify-selection-focus-style-dec16' archived as '2026-12-16-unify-selection-focus-style-dec16'.`
+- 修链：`openspec-archive: 归档后修链 5 处（扫过 4 篇 Markdown / 5 条相对链接）`；`openspec-links: PASS（校验 785 条相对链接，全部可达）`。逐条：
+  - design.md:9：`../../../AGENTS.md` → `../../../../AGENTS.md`
+  - design.md:152：`../../../tests/visual/README.md` → `../../../../tests/visual/README.md`
+  - design.md:158：`../../../tests/visual/README.md` → `../../../../tests/visual/README.md`
+  - proposal.md:9：`../../../src/harness-panel.ts` → `../../../../src/harness-panel.ts`
+  - proposal.md:46：`../../../tests/visual/README.md` → `../../../../tests/visual/README.md`
+- lumir skill：`openspec-archive: lumir skill 无变化`（`src-tauri/src/harness/skills/lumir/` 无 diff）。
+- `--archived unify-selection-focus-style-dec16`（2026-12-16）：`openspec-archive-check: PASS（openspec/changes/archive/2026-12-16-unify-selection-focus-style-dec16：0 条 MODIFIED，对比 0 段；人工恢复 0 段，声明认领 0 段）`，退出码 0。
