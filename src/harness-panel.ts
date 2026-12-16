@@ -2063,6 +2063,10 @@ export interface SessionEntry {
   /** 驻留会话的逻辑令牌（change harness-multisession-dec16）：非 null = 该行对应一个仍在内存里的
    *  会话（当前或后台），状态读数按它查会话账本；null = 纯历史文件行。 */
   sessionToken: number | null;
+  /** 驻留会话此刻是否有轮次在途 / 排队 / 待批（重载后账本对账用）；缺键 = false。 */
+  busy: boolean;
+  /** 驻留会话的待批项数；缺键 = 0。 */
+  waiting: number;
 }
 
 /**
@@ -2104,6 +2108,9 @@ export function sessionEntriesOf(payload: unknown): SessionEntry[] {
       lastActivityTs:
         typeof activity === "number" && Number.isFinite(activity) && activity > 0 ? activity : null,
       sessionToken: persistenceSessionTokenOf(rec.session_token),
+      busy: rec.busy === true,
+      waiting:
+        typeof rec.waiting === "number" && Number.isFinite(rec.waiting) && rec.waiting > 0 ? rec.waiting : 0,
     });
   }
   return out;
@@ -5343,6 +5350,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   let viewToken: number | null = null;
   /** 空槽里刚发出首条消息、尚未得知令牌的窗口（保留作诊断；收养判据见 `routesToView`）。 */
   let adoptWindow = false;
+  /** 视图会话令牌的唯一写点：改了令牌，入口条的「非当前」口径随之变，必须重画（账本没变化时订阅不会触发）。 */
+  function setViewToken(next: number | null): void {
+    if (viewToken === next) return;
+    viewToken = next;
+    renderAttention();
+    refreshOpenSessRows();
+  }
   setHarnessSessionTokenSource(() => viewToken);
   // 账本变化 → 入口条、标题栏聚合读数、已打开的会话浮层行（函数声明提升，晚于此处定义的面板元素
   // 在首次回调时已就绪：订阅只在事件到达后才触发）。
@@ -5387,11 +5401,16 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   function routesToView(vault: string, token: number | null, eventType: HarnessEvent["type"]): boolean {
     if (!inCurrentVault(vault, currentVault)) return false;
     if (token === null || viewToken === token) return true;
-    // 收养：账本里没见过的令牌——空槽里的首条事件，或比视图令牌更新的新会话（令牌进程内单调；
-    // 新会话只可能由视图自己的动作 / cron 点击运行产生，回执可能晚于它的第一条事件，V6 的现场）。
-    // 后台会话一旦见过就在账本里，令牌再小再大都不会被收养。
-    if (sessionBook.vaultOf(token) === null && (viewToken === null || token > viewToken)) {
-      viewToken = token;
+    // 收养只发生在**视图自己发起的动作窗口内**（`adoptWindow`：空槽首发 / 发送 / 恢复 / 新会话 /
+    // 撤回 / cron 点击运行在途）：账本里没见过的令牌，且比视图令牌更新（令牌进程内单调；回执可能晚
+    // 于新会话的第一条事件，V6 的现场）。窗口外的未知令牌一律按后台会话处理——重载 / 切 vault 后
+    // 先用驻留清单把账本填满（`seedSessionBook`），后台会话的事件因此不会改写视图会话。
+    if (
+      adoptWindow &&
+      sessionBook.vaultOf(token) === null &&
+      (viewToken === null || token > viewToken)
+    ) {
+      setViewToken(token);
       adoptWindow = false;
       // 只有轮次内容类事件才表示「这个会话在跑」；留存健康等旁路事件不改账本档位。
       const turnEvent =
@@ -8811,7 +8830,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     sessionTokens.adopt(actionVault, persistenceSessionTokenOf(info.session_token));
     // 撤回把视图会话换成 fork：旧令牌已退役，账本丢弃它，视图改认 fork。
     if (previousToken !== null) sessionBook.drop(previousToken);
-    viewToken = persistenceSessionTokenOf(info.session_token);
+    setViewToken(persistenceSessionTokenOf(info.session_token));
     persistenceSnapshotSeq += 1;
     resetView({ clearActivityFor: actionVault });
     preserveComposerAcrossSessionSwitch();
@@ -12859,7 +12878,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** 进入快照 → 视图会话令牌 + 账本对账（`in_flight` 与待批数是权威）；看到的会话即已读。 */
   function adoptSnapshotSession(state: ReturnType<typeof parseSnapshot> & object): void {
     const token = persistenceSessionTokenOf((state as Record<string, unknown>).session_token);
-    viewToken = token;
+    setViewToken(token);
     if (token === null || currentVault === null) return;
     const pending = (state as Record<string, unknown>).pending_approvals;
     sessionBook.dispatch(currentVault, token, {
@@ -13275,6 +13294,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     imageThumbCache.clear();
     refreshChip();
     fetchSnapshot();
+    seedSessionBook();
     void restoreDraft();
     // 沙箱状态属于 vault：先藏旧 vault 的提示，再取新 vault 的。
     // 档位与沙箱控件同理：档位按 vault 记住，切走的瞬间不显示旧 vault 的读数。
@@ -13317,6 +13337,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // 发送时才会报「发送失败」。挂载这一次拉取在「后端已经开着某个 vault」时会被快照准入
   // 判据挡下（此时 currentVault 还是 null），随后那次 vaultChanged 的拉取承担首帧渲染。
   fetchSnapshot();
+  seedSessionBook();
 
   // ── 发送与新会话 ─────────────────────────────────────────────────────────
   /**
@@ -13526,7 +13547,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         }
         adoptWindow = false;
         // 视图会话令牌失效（被替换 / 删除）：前端身份回空槽，下面按普通同步拒绝收口。
-        if (errorCodeOf(e) === "harness_session_unknown") viewToken = null;
+        if (errorCodeOf(e) === "harness_session_unknown") setViewToken(null);
         // 视图世代守卫（P1-1）：换代（切 vault / 新会话 / cron 切屏）之后到达的旧回包属于
         // 上一段会话——**整条 no-op**。否则 A 的拒绝会关掉 B 的轮次闸门（后续分片被当迟到
         // 产出丢弃）、把 A 的错误行 / toast 写进新视图、把 A 的输入区灌回新 composer。
@@ -13710,7 +13731,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 在途 / 排队 / 待批的原会话转后台继续跑（design D2）：令牌不退役、账本保留；空闲的原会话
         // 退出内存，令牌随之退役、账本丢弃。视图改认空槽。
         if (!retained && previousView !== null) sessionBook.drop(previousView);
-        viewToken = null;
+        setViewToken(null);
         adoptWindow = false;
         sessionTokens.forget(actionVault);
         // 输入区**保留**（change preserve-composer-across-sessions-nov26）：新建会话只换消息列表，
@@ -13764,6 +13785,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 快照可能还没回来，迟到的响应会把它的消息追加进刚清空的渲染面（与乐观上屏的 prompt
     // 重复 / 串台）。
     resetView({ clearActivityFor: cronVault });
+    adoptWindow = true;
     const blocks: ComposerBlock[] = [{ kind: "paragraph", text: prompt }];
     appendUserMessage(blocks, prompt, Date.now());
     firstUserText = firstUserTextOf(blocks);
@@ -13877,6 +13899,30 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 纵向：钮下沿之下，下端不越出视口（长历史清单由 .lumir-hp-sesspop-list 的 max-height 兜住）。
     const top = Math.min(rect.bottom + gap, Math.max(margin, window.innerHeight - h - margin));
     sessPop.style.top = `${top}px`;
+  }
+
+  /**
+   * 用后端驻留清单填满会话账本（重载 / 切 vault / 挂载后调用）：账本里没有的驻留会话先登记成
+   * 「已知后台会话」，其事件才不会被误当成新会话收养进视图；顺带把重载前就在途 / 待批的后台
+   * 会话读数找回来（入口条 / 列表状态不依赖重载前的事件历史）。只读、不写盘。
+   */
+  function seedSessionBook(): void {
+    const vault = currentVault;
+    if (vault === null) return;
+    void harnessListSessions()
+      .then((list) => {
+        if (vault !== currentVault) return;
+        for (const entry of sessionEntriesOf(list)) {
+          if (entry.sessionToken === null) continue;
+          if (sessionBook.vaultOf(entry.sessionToken) !== null) continue;
+          sessionBook.dispatch(vault, entry.sessionToken, {
+            type: "snapshot",
+            inFlight: entry.busy,
+            waiting: entry.waiting,
+          });
+        }
+      })
+      .catch(() => {});
   }
 
   /** 行的状态读数（驻留会话才有）：形状 + 文字双通道、当前行标记。纯历史文件行（无令牌）不加节点。 */
@@ -14193,7 +14239,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           if (previousView !== null) sessionBook.drop(previousView);
         }
         sessionTokens.forget(actionVault);
-        viewToken = token;
+        setViewToken(token);
         adoptWindow = false;
         resetView({ clearActivityFor: actionVault });
         preserveComposerAcrossSessionSwitch();
@@ -14256,7 +14302,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           if (previousView !== null) sessionBook.drop(previousView);
         }
         sessionTokens.forget(actionVault);
-        viewToken = persistenceSessionTokenOf(info.session_token);
+        setViewToken(persistenceSessionTokenOf(info.session_token));
         adoptWindow = false;
         sessionTokens.adopt(actionVault, persistenceSessionTokenOf(info.session_token));
         persistenceSnapshotSeq += 1;

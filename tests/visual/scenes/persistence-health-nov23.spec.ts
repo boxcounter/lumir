@@ -92,6 +92,12 @@ interface HarnessStubOptions {
 
 /** harness_state + recovery_* 的合成桩：面板只读可观测面（快照 / 事件），恢复目录不进真实
  *  config。`__fireHarnessEvent` 与 m383 同机制（listen 回调 id 经 init script 收集）。 */
+/** 在当前会话里发送一条消息（视图自己的动作：开收养窗口，新会话的首条事件随后被收养）。 */
+async function sendMessage(page: Page): Promise<void> {
+  await page.locator(".lumir-hp-composer .cm-content").fill("hi");
+  await page.locator(".lumir-hp-send").click();
+}
+
 async function stubHealth(page: Page, options: HarnessStubOptions = {}): Promise<void> {
   await page.addInitScript((opts) => {
     const w = window as unknown as Record<string, any>;
@@ -939,7 +945,8 @@ test("V7 新会话后旧会话的迟到事件不复活告警；新会话自己�
   await fire(page, degradedGap(41));
   await expect(note).toBeHidden();
 
-  // 新会话自己的事件（token 43）照常显示。
+  // 新会话自己的事件（token 43）照常显示：用户先在新会话里发送（视图收养窗口），首条事件随后到。
+  await sendMessage(page);
   await fire(page, degradedGap(43));
   await expect(note).toBeVisible();
   await expect(note).toContainText("此前部分记录也未能保存");
@@ -963,7 +970,8 @@ test("V8 空会话快照晚于新 token 事件：旧快照不得清掉已接纳�
     )
     .toBeGreaterThan(0);
 
-  // 新会话自己的 token 43 写失败事件先到：状态行正确显示。
+  // 新会话自己的 token 43 写失败事件先到：状态行正确显示（用户已在新会话里发送，收养窗口开着）。
+  await sendMessage(page);
   await fire(page, degradedGap(43));
   await expect(note).toBeVisible();
 
@@ -992,7 +1000,7 @@ test("V9 history sticky：不抢焦点；Tab 到原生关闭钮、Enter 关闭�
     (window as unknown as Record<string, unknown>).__focusBeforeSticky = document.activeElement;
   });
   const focusedBefore = await page.evaluate(() => document.activeElement?.className ?? "");
-  await fire(page, degradedGapUnwritten(43));
+  await fire(page, degradedGapUnwritten(41));
   await expect(note).toBeVisible();
   await expect(toast).toBeVisible();
   await expect(close).toHaveCount(1);
@@ -1020,6 +1028,7 @@ test("V9 history sticky：不抢焦点；Tab 到原生关闭钮、Enter 关闭�
   // 关闭不是静音：新逻辑会话的 history 失败仍会给一条新的 sticky。
   await page.locator(".lumir-hp-seg-new").click();
   await expect(page.locator(".lumir-hp-sname")).toHaveText("新会话");
+  await sendMessage(page);
   await fire(page, degradedGapUnwritten(44));
   await expect(note).toBeVisible();
   await expect(toast).toBeVisible();
@@ -1038,7 +1047,7 @@ test("V10 history sticky：Escape 在关闭钮上关闭；不抢焦点；警示�
     (window as unknown as Record<string, unknown>).__focusBeforeSticky = document.activeElement;
   });
   const focusedBefore = await page.evaluate(() => document.activeElement?.className ?? "");
-  await fire(page, degradedGapUnwritten(43));
+  await fire(page, degradedGapUnwritten(41));
   await expect(toast).toBeVisible();
   const focusedAfter = await page.evaluate(() => document.activeElement?.className ?? "");
   expect(focusedAfter).toBe(focusedBefore);
@@ -1072,7 +1081,7 @@ test("V11 history sticky：鼠标点关闭钮关闭后焦点回到出现前的�
   await page.evaluate(() => {
     (window as unknown as Record<string, unknown>).__focusBeforeSticky = document.activeElement;
   });
-  await fire(page, degradedGapUnwritten(43));
+  await fire(page, degradedGapUnwritten(41));
   await expect(toast).toBeVisible();
   await page.locator(".toast-close").click();
   await expect(toast).toHaveCount(0);
@@ -1104,7 +1113,7 @@ test("V12 history sticky：出现前焦点已失效时，关闭后回落到 comp
     tmp.remove();
   });
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-  await fire(page, degradedGapUnwritten(43));
+  await fire(page, degradedGapUnwritten(41));
   await expect(toast).toBeVisible();
   await page.locator(".toast-close").click();
   await expect(toast).toHaveCount(0);
@@ -1124,7 +1133,7 @@ test("V13 history sticky：Escape 准入复用 escapeDisposition（组合期 / k
   const note = page.locator("[data-persistence-health]");
   const toast = page.locator(".lumir-toast[data-sticky-text]");
 
-  await fire(page, degradedGapUnwritten(43));
+  await fire(page, degradedGapUnwritten(41));
   await expect(toast).toBeVisible();
 
   const results = await page.evaluate(() => {

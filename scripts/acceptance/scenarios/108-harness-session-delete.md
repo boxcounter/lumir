@@ -2,7 +2,7 @@
 id: "108-harness-session-delete"
 item: 108
 tier: full
-title: 会话删除（M406）：活跃会话拒删（harness_session_active 错误行）→ 历史会话行内两步确认删除（取消还原 / 确认删文件）
+title: 会话删除（M406）：当前会话行点 × 直接拒删提示（D420，不进确认）→ 历史会话行内两步确认删除（取消还原 / 确认删文件）
 open: harness-note.md
 marker: "HNL-ALPHA"
 # mock 只有一条响应且每轮从脚本头重放（场景 104 记过这条重放语义）——两轮回答文案相同，
@@ -105,43 +105,25 @@ steps:
         ax: { count: { pattern: "/AXButton \\(删除该会话\\)/", exact: 2 } }
       - shot: 01-浮层两行
 
-  # ── 第一步：删活跃会话 deltwo（行 0，清单按最后活动倒序 = 最近聊过在前）——后端必拒 ────────
-  - name: 点活跃会话行的 ×（行内两步确认的第一段）
+  # ── 第一步：点活跃会话 deltwo（行 0，清单按最后活动倒序 = 最近聊过在前）的 × ——当前会话拒删 ────────
+  # change harness-multisession-dec16 起：当前 / 运行中 / 待批 / 排队的会话行**不进两步确认**，点 ×
+  # 直接提示 D420（旧口径是先确认、后端再以 harness_session_active 拒绝，多一步必败的确认）。
+  # 后端对活跃文件的拒删（harness_session_active）仍在，由 Rust 单测与场景 994 之外的回归兜底。
+  - name: 点活跃会话行的 ×（当前会话拒删：直接提示，不进确认态）
     do: click
     target: { role: AXButton, name: "^删除该会话$", nth: 0 }
     expect:
-      - label: 行内确认态出现（D418 确认句）
-        ax: { has: "删除这段会话的本地留存？" }
-
-  - name: 确认删除活跃会话——后端拒绝（harness_session_active）
-    do: click
-    target: { role: AXButton, name: "^删除$" }
-
-  - name: 等拒绝错误行上屏（失败 = 收浮层 + transcript 错误行，D348 包 D420）
-    do: waitFor
-    waitFor:
-      has: ["该会话正在进行中，不能删除"]
-    timeoutMs: 15000
-    expect:
-      - label: 活跃会话拒删的错误文案上屏（errorText 按 code 映射 D420）
+      - label: 拒删提示上屏（D420）
         ax: { has: "该会话正在进行中，不能删除" }
+      - label: 没有进入行内确认态（D418 确认句不出现）
+        ax: { not: "删除这段会话的本地留存？" }
       - label: 两份留存都还在（拒删 = 零副作用）
         glob: { dir: "env:harness/sessions", pattern: "\\.jsonl$", exact: 2 }
       - label: 活跃会话名钮未变（会话本身没被删）
         ax: { has: "/AXPopUpButton \\(deltwo/" }
       - shot: 02-活跃拒删
 
-  # ── 第二步：删历史会话 delone（行 1）——取消先还原，再确认真删 ────────────────────
-  - name: 重新打开会话浮层（失败收过浮层，清单重拉）
-    do: click
-    target: { role: AXPopUpButton, name: "deltwo" }
-
-  - name: 等历史清单重新出现
-    do: waitFor
-    waitFor:
-      has: ["delone"]
-    timeoutMs: 15000
-
+  # ── 第二步：删历史会话 delone（行 1）——取消先还原，再确认真删（浮层仍开着：拒删不收浮层）──────────
   - name: 点历史会话行的 ×（行 1 = delone）
     do: click
     target: { role: AXButton, name: "^删除该会话$", nth: 1 }

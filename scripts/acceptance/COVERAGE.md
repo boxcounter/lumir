@@ -130,7 +130,7 @@
 | 105 | `105-harness-wire-retention` | wire 留存：一轮含工具循环的对话后，sessions/<vault 稳定 id>/<id>.jsonl 首行装配记录（含来源存在与否）+ 每轮完整 llm_request / llm_response（思考文本 + usage） | full |
 | 106 | `106-harness-session-restore` | 会话恢复：会话浮层选择器列出历史会话 → 选中恢复续聊 → 新会话 JSONL 的 system/input 与原会话衔接 | core |
 | 107 | `107-harness-send-no-doc` | 无文件打开时 harness 发送成功：无上下文纯对话不发 error（context_json 恒为 string） | full |
-| 108 | `108-harness-session-delete` | 会话删除（M406）：活跃会话拒删（harness_session_active 错误行）→ 历史会话行内两步确认删除（取消还原 / 确认删文件） | full |
+| 108 | `108-harness-session-delete` | 会话删除（M406）：当前会话行点 × 直接拒删提示（D420，不进确认）→ 历史会话行内两步确认删除（取消还原 / 确认删文件） | full |
 | 109 | `109-harness-permission-chip`<br>`109b-permission-pop-keyboard-dec11` | 档位与沙箱 chip：读数 / 两组浮层（全名 + 一行释义）/ 选择写回 vault 策略文件 / 切到完全放开与关闭沙箱先过确认框（change replace-permission-modes-with-review-tiers-dec12 取代 M414 的权限 chip）<br>档位与沙箱浮层的键盘游标：打开即持焦于当前档，↓ + Enter 选定，⌃G 收浮层且不收面板（change propose-popup-nav-contract-dec11；档位控件 change replace-permission-modes-with-review-tiers-dec12） | full<br>full |
 | 110 | `110-harness-approval-purpose-remember` | 批准卡：purpose 用途句 + 组合命令拆段 + 没有次级动作——同一条命令再来仍要问（会话批准缓存已退役；change replace-permission-modes-with-review-tiers-dec12，mock provider） | core |
 | 111 | `111-harness-vault-move-delete` | vault 写重定向链 + vault_move / vault_delete 的面板呈现与批准卡（M414 验收面，mock provider） | full |

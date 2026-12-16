@@ -39,6 +39,14 @@ REVIEW.md「现状断言只读了 requirement 的一句话」条的防线已执�
 
 transcript DOM 只有一份，绑定当前会话；切换 = 取目标会话快照重建 + `viewGeneration++`（沿用现有「切回在途 vault」的对账路径，作用域从 vault 细化到会话）。事件按 `(vault, token)` 路由：当前会话 → 渲染；其余 → 只更新活动记录。`sessionTokens` 的 retire 只在「新会话 / 撤回 fork / 删除 / 关闭 vault」时调用，切走不再 retire。活动 store 键改为 `(vault, token)`，vault 级读数（标题栏钮、切换器行）是聚合函数，**不新增第二套相位机**（`reduceSendPhase` 仍是唯一转移规则）。
 
+### D3b 会话键与收养规则（实现期定稿，评审后修订）
+
+- 会话表键是结构化的 `SessionKey { root, token: Option<u64> }`：`None` = 该 vault 的当前会话，`Some` = 后台会话。不拼 `root#令牌` 字符串前缀——字符串形态会让「以 `#` 结尾的另一个 vault 根」与后台键混淆。
+- 换入后台会话（`live-<令牌>` 行 / 后台持有的文件）会让出当前会话，因此与「新会话 / 恢复历史」同走未发布批次守卫（`guard_unpublished_replacement`），在取 sessions 锁之前执行。
+- 前端**收养**（视图改认一个账本里没见过的令牌）只在视图自己发起的动作窗口（`adoptWindow`：空槽首发 / 发送 / 恢复 / 新会话 / 撤回 / cron 点击运行在途）内、且令牌比视图令牌更新时发生。窗口外的未知令牌一律按后台会话处理；重载 / 切 vault 后先用驻留清单（`harness_list_sessions` 带 `session_token` / `busy` / `waiting`）填满账本（`seedSessionBook`），后台会话因此「已知」，不会被收养、其在途 / 待批读数也能在重载后找回。
+- `viewToken` 只有一个写点（`setViewToken`）：令牌变了，入口条的「非当前」口径随之变，必须重画。
+- 读账本的 hash 与返回给模型的内容取自同一次读到的字节；已被停止的 `resume` 不宣告排队、不占名额（`TurnSlot` 的 Drop 只释放仍持有的名额）。
+
 ### D4 并发上限：全局常量 2，等待批准释放名额
 
 实现位置放在 `scheduler.rs` 旁新增一个进程内单例计数闸（FIFO、`Condvar`），名字区别于 `ProviderGate`（按 provider、给子请求用）和 `ConcurrencyGate`（会话级子代理许可）：三者关心的资源不同，不合并。轮次线程在 `begin_turn` 之后、首次 `llm_request` 之前取名额，终态释放；批准闸 park 前释放、被批准后以「续跑优先」重新取。

@@ -45,7 +45,7 @@ async function stubHarness(page: Page): Promise<void> {
           warn_ctx_pct: 85,
         });
       }
-      if (cmd === "harness_send") return null;
+      if (cmd === "harness_send" || cmd === "harness_new_session") return null;
       if (cmd === "harness_list_sessions") return rows;
       if (cmd === "harness_turn_gate") return { running: 2, queued: 1, limit: 2 };
       if (cmd === "harness_resume_session") {
@@ -208,4 +208,40 @@ test("排队说明与冲突块：视图会话的排队行出现 / 拿到名额�
   await expect(conflict).toContainText("7bd4…20e");
   await expect(conflict).toContainText("未写入任何内容");
   await shot(page, "conflict-block");
+});
+
+test("评审必修 1：收养窗口外账本里没见过的更大令牌不改写视图会话（也不渲染进视图）", async ({ page }) => {
+  await openPane(page);
+  // 视图会话令牌 = 5；令牌 9 从未见过、窗口外：按后台会话处理。
+  await fire(page, { type: "error", code: "harness_http_failed", message: "后台会话 9 的失败", session_token: 9 });
+  await expect(page.locator(".lumir-hp-error")).toHaveCount(0);
+  // 视图会话自己的事件仍然渲染（令牌没被 9 劫持）：先发一条再收视图会话 5 的错误。
+  await page.locator(".lumir-hp-composer .cm-content").fill("整理");
+  await page.locator(".lumir-hp-send").click();
+  await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
+  await fire(page, { type: "error", code: "harness_http_failed", message: "视图会话 5 的失败", session_token: 5 });
+  await expect(page.locator(".lumir-hp-error")).toHaveCount(1);
+});
+
+test("评审必修 1b：窗口内（空槽首发 / 新会话后发送）未见过的更大令牌被收养", async ({ page }) => {
+  await openPane(page);
+  await page.locator(".lumir-hp-seg-new").click();
+  await page.locator(".lumir-hp-composer .cm-content").fill("新会话首条");
+  await page.locator(".lumir-hp-send").click();
+  await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
+  await fire(page, { type: "error", code: "harness_http_failed", message: "新会话 9", session_token: 9 });
+  await expect(page.locator(".lumir-hp-error")).toHaveCount(1);
+});
+
+test("A 待批时点新会话：A 转后台，入口条随即出现（视图令牌变化也要重画）", async ({ page }) => {
+  await openPane(page);
+  await page.locator(".lumir-hp-composer .cm-content").fill("整理");
+  await page.locator(".lumir-hp-send").click();
+  await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
+  await fire(page, approval(5, "ap-view"));
+  await expect(page.locator(".lumir-hp-attn")).toBeHidden(); // 视图会话自己的待批不进入口条
+  await page.locator(".lumir-hp-seg-new").click();
+  await expect(page.locator(".lumir-hp-attn")).toBeVisible();
+  await expect(page.locator(".lumir-hp-attn b")).toHaveText("1 个会话等你");
+  await shot(page, "attn-after-new-session");
 });
