@@ -580,7 +580,7 @@ test("bindPopupPointer：单独装配（键位面板这类自己处理 keydown �
   bindPopupPointer(fake.host, {
     cursor: () => cursor,
     setCursor: (i) => { cursor = i; },
-    pointerTarget: (t) => (t === "r" ? 2 : null),
+    pointerTarget: (t) => ((t as unknown) === "r" ? 2 : null),
   });
   fake.fire("mousemove", mouse(0, 0, "x"));
   fake.fire("mousemove", mouse(0, 5, "r"));
@@ -596,7 +596,7 @@ test("全局指针跟踪：同一事件只比较一次——全局捕获监听�
   bindPopupPointer(popup.host, {
     cursor: () => cursor,
     setCursor: (i) => { cursor = i; },
-    pointerTarget: (t) => (t === "r1" ? 1 : null),
+    pointerTarget: (t) => ((t as unknown) === "r1" ? 1 : null),
   });
   const deliver = (m: FakeMouse): void => {
     win.fire("mousemove", m); // 捕获阶段：全局先收
