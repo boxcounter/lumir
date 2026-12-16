@@ -6,20 +6,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { INPUT_SOURCE_ATTR, installInputSourceTracker } from "../../src/input-source.ts";
 
+type Ev = { key?: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean };
+type Listener = (ev: Ev) => void;
+
 function fakeTarget() {
-  const listeners = new Map<string, Set<(ev?: unknown) => void>>();
+  const listeners = new Map<string, Set<Listener>>();
   const captures: boolean[] = [];
   return {
     captures,
-    addEventListener(type: string, fn: (ev?: unknown) => void, opts: { capture: boolean }) {
+    addEventListener(type: string, fn: Listener, opts: { capture: boolean }) {
       captures.push(opts.capture);
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type)!.add(fn);
     },
-    removeEventListener(type: string, fn: (ev?: unknown) => void) {
+    removeEventListener(type: string, fn: Listener) {
       listeners.get(type)?.delete(fn);
     },
-    fire(type: string, ev: unknown = { key: "a" }) {
+    fire(type: string, ev: Ev = { key: "a" }) {
       for (const fn of listeners.get(type) ?? []) fn(ev);
     },
     count() {
