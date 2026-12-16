@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "text": "MSES-01 我准备删掉这份草稿。",
+      "tool_calls": [
+        {
+          "id": "call_ms_1",
+          "name": "vault_delete",
+          "arguments": "{\"path\":\"notes/ms1.md\"}"
+        }
+      ]
+    },
+    {
+      "text": "MSES-02 草稿已处理，本会话收尾。"
+    }
+  ]
+}
