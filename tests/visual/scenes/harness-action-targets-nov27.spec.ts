@@ -249,7 +249,7 @@ for (const item of ICON_CASES) {
     await fireHarnessEvent(page, { type: "auto_turn_started" });
     await expect(withdraw).toBeDisabled();
     await user.hover({ position: { x: 20, y: 12 } });
-    // disabled 仍只在 hover 时显形，显形后用 0.45 表达禁用（fix-eink-focus-shift-dec16）。
+    // 在途 disabled 撤回随最新一轮操作行常驻，以 0.45 表达禁用。
     await expectActionVisual(withdraw, `${item.name} withdraw disabled`, "0.45");
   });
 }

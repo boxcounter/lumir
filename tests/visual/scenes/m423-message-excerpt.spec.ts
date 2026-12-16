@@ -642,9 +642,18 @@ test("钳制：选区贴 transcript 可视区底缘时，钮收进可视滚动�
   expect(scrolled.scrollHeight, "前置：transcript 必须真的可滚（否则本条判据空转）").toBeGreaterThan(
     scrolled.clientHeight,
   );
-  // 末条 assistant 正文：选区底缘因此贴近可视区底缘（钮的候选落点越出可视带）。
-  const lastAssistant = (await page.locator(".lumir-hp-msg-assistant .lumir-hp-body").count()) - 1;
-  await selectTextIn(page, ".lumir-hp-msg-assistant .lumir-hp-body", lastAssistant);
+  // 操作行移到底部后，末条正文下方还有一条 28px 操作行——末条正文底缘离可视区底缘约 30px，
+  // 旧前提（选区底缘 + 按钮高 + 4 必越界）因此不再成立。改选倒数第二条正文（其后仍有内容可以
+  // 滚动），先把滚动位调到「选区底缘距可视区底缘 8px」再触发选区，前提与钳制判据都照旧成立。
+  const targetAssistant = (await page.locator(".lumir-hp-msg-assistant .lumir-hp-body").count()) - 2;
+  await page.evaluate((idx) => {
+    const transcript = document.querySelector(".lumir-hp-transcript") as HTMLElement;
+    const body = document.querySelectorAll(".lumir-hp-msg-assistant .lumir-hp-body")[idx] as HTMLElement;
+    const t = transcript.getBoundingClientRect();
+    const bottom = body.getBoundingClientRect().bottom - t.top;
+    transcript.scrollTop += bottom - (transcript.clientHeight - 8);
+  }, targetAssistant);
+  await selectTextIn(page, ".lumir-hp-msg-assistant .lumir-hp-body", targetAssistant);
 
   const btn = transcript.locator("> .quote-gesture-btn");
   await expect(btn).toBeVisible();

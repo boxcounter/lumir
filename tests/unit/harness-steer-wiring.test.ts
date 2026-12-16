@@ -2,9 +2,9 @@
 // tasks §2.1–2.4）。
 //
 // 这一层判的是「面板有没有按合同接上后端」——零 DOM 单测跑不起 `createHarnessPanel`
-//（见 tests/unit/README.md），因此**绝大多数**对源码做结构对账；少数纯函数 / 纯 DOM 读取
-//（change fix-steer-mark-dec08 的 `steerMarkAnchor`）用最小 DOM 替身驱动真实结构形态
-//（评审 r1 P3-1：落位不能只有源码文本形状判据）。
+//（见 tests/unit/README.md），因此**绝大多数**对源码做结构对账；落位的真实结构形态由
+// tests/visual/scenes/harness-message-action-row-dec16.spec.ts 的浏览器用例守
+//（change move-harness-message-actions-dec16：标注并入消息底部操作行）。
 //
 // 反向纪律（REVIEW.md「断言等价于子串」条）：每条断言都要能对「实现退回旧形态」判红——
 // 注释里点名的那种旧写法就是它的反例输入。
@@ -13,7 +13,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { COPY } from "../../src/copy.ts";
-import { steerMarkAnchor } from "../../src/harness-panel.ts";
 
 const PANEL_SOURCE = readFileSync(new URL("../../src/harness-panel.ts", import.meta.url), "utf8");
 const PANEL_CSS = readFileSync(new URL("../../src/harness-panel.css", import.meta.url), "utf8");
@@ -311,83 +310,15 @@ test("标注判据：被抢占响应没有可见正文时不挂（thinking-only 
   assert.ok(!/has_text: boolean/.test(withoutField), "去掉 has_text 字段后本判据必须判红");
 });
 
-test("标注落位（行为）：插在最后一个正文段之后、其后的工具块之前", () => {
-  /** 只覆盖本用例用到的 DOM 面：children / append / after / 兄弟访问 / `:scope > .class` 查询。 */
-  class PlacementEl {
-    readonly children: PlacementEl[] = [];
-    parent: PlacementEl | null = null;
-    readonly classNames = new Set<string>();
-    get className(): string {
-      return [...this.classNames].join(" ");
-    }
-    set className(value: string) {
-      this.classNames.clear();
-      for (const name of value.split(/\s+/)) if (name !== "") this.classNames.add(name);
-    }
-    append(...nodes: PlacementEl[]): void {
-      for (const node of nodes) {
-        node.parent = this;
-        this.children.push(node);
-      }
-    }
-    after(node: PlacementEl): void {
-      const parent = this.parent;
-      if (parent === null) throw new Error("after() 需要已挂载的节点");
-      node.parent = parent;
-      parent.children.splice(parent.children.indexOf(this) + 1, 0, node);
-    }
-    get previousElementSibling(): PlacementEl | null {
-      const parent = this.parent;
-      if (parent === null) return null;
-      const at = parent.children.indexOf(this);
-      return at > 0 ? (parent.children[at - 1] ?? null) : null;
-    }
-    get nextElementSibling(): PlacementEl | null {
-      const parent = this.parent;
-      if (parent === null) return null;
-      const at = parent.children.indexOf(this);
-      return at >= 0 ? (parent.children[at + 1] ?? null) : null;
-    }
-    querySelectorAll(selector: string): PlacementEl[] {
-      const match = /^:scope > \.([A-Za-z0-9_-]+)$/.exec(selector);
-      if (match === null) throw new Error(`替身只服务 :scope > .class，收到 ${selector}`);
-      const name = match[1] ?? "";
-      return this.children.filter((child) => child.classNames.has(name));
-    }
-  }
-  const body = (): PlacementEl => {
-    const el = new PlacementEl();
-    el.className = "lumir-hp-body";
-    return el;
-  };
-  const tools = (): PlacementEl => {
-    const el = new PlacementEl();
-    el.className = "lumir-hp-tools";
-    return el;
-  };
-
-  // 真实结构形态：第 1 轮正文 → 已完成工具块 → 被抢占轮正文 → 未执行工具块。
-  const root = new PlacementEl();
-  root.append(body(), tools());
-  const preemptBody = body();
-  const notRunTools = tools();
-  root.append(preemptBody, notRunTools);
-
-  const anchorEl = steerMarkAnchor(root as unknown as HTMLElement);
-  assert.equal(anchorEl, preemptBody, "落点是最后一个正文段（不是消息尾、不是工具块）");
-  const mark = new PlacementEl();
-  anchorEl!.after(mark as unknown as HTMLElement);
-  assert.equal(mark.previousElementSibling, preemptBody, "标注紧跟在最后一个正文段之后");
-  assert.equal(
-    mark.nextElementSibling,
-    notRunTools,
-    "标注在其后的工具块之前（MUST NOT 落在其后的工具行之下）",
-  );
-
-  // 无正文段的残形（旧快照 / 理论形态）：返回 null，调用方退回消息尾。
-  const noBody = new PlacementEl();
-  noBody.append(tools());
-  assert.equal(steerMarkAnchor(noBody as unknown as HTMLElement), null);
+test("标注落位：转向标注经 appendMessageStatus 并入消息底部操作行（不再插在正文段之后）", () => {
+  const mark = functionBodyOf(PANEL_SOURCE, "attachSteerInterruptedMark");
+  assert.match(stripComments(mark), /appendMessageStatus\(el, mark\)/, "转向标注落进底部操作行");
+  assertNoMatch(stripComments(mark), /el\.append\(mark\)|anchor\.after\(mark\)/, "MUST NOT 另起一行挂在消息 / 正文末尾");
+  const place = functionBodyOf(PANEL_SOURCE, "appendMessageStatus");
+  assert.match(stripComments(place), /ensureMessageActions\(el\)/, "落点唯一来源 = 底部操作行");
+  assert.match(stripComments(place), /when\.after\(mark\)/, "紧跟时间节点之后（同一行容器）");
+  assertNoMatch(PANEL_SOURCE, /function steerMarkAnchor/, "旧「最后一个正文段之后」的落位函数已退场");
+  assertNoMatch(stripComments(PANEL_SOURCE), /steerMarkAnchor\(/, "旧落位函数的调用点已退场");
 });
 
 // ── 判别键 withdraw_target（评审 F2）─────────────────────────────────────────

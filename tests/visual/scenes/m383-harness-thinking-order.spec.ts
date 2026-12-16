@@ -239,10 +239,10 @@ for (const c of CASES) {
 
     if (c.assertAfterDone) {
       await fire(page, DONE);
-      // 定稿挂复制钮（消息子节点末尾），交错位置不动 = 期望序 + 复制钮。
+      // 定稿才建底部操作行（消息子节点末尾；复制钮在操作行内），交错位置不动 = 期望序 + 操作行。
       await expect
         .poll(() => msgChildClasses(page), { message: "定稿后交错位置不动" })
-        .toEqual([...c.expectClasses, "lumir-hp-copy"]);
+        .toEqual([...c.expectClasses, "lumir-hp-msg-actions"]);
       // 复制源 = 正文拼接，顺序与内容不受思考块/分段影响（M363 边界不破）。
       await page.locator(".lumir-hp-msg-assistant").hover();
       await page.locator(".lumir-hp-msg-assistant .lumir-hp-copy").click();

@@ -343,7 +343,8 @@ for (const viewport of VIEWPORTS) {
       const who = page.locator(".lumir-hp-msg-assistant .lumir-hp-who").first();
       expect(await style(who)).toMatchObject({ fontSize: "10.5px", marginBottom: "4px" });
       const role = who.locator(".lumir-hp-role");
-      const when = who.locator(".lumir-hp-when");
+      // 时间读数已移到底部操作行（change move-harness-message-actions-dec16）。
+      const when = page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions .lumir-hp-when").first();
       expect(await style(role)).toMatchObject({ color: text2, fontSize: "10.5px" });
       expect(await style(when)).toMatchObject({ color: text3, fontSize: "10.5px" });
       await expectContrast(role, agentBg, 4.5);

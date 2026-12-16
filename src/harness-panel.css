@@ -567,8 +567,8 @@
 .lumir-hp-empty-tip-desc {
   color: var(--text-3);
 }
-/* who meta 行（M351，原型 .who/.when）：角色 + 相对时间同行，micro 字号 + semibold +
-   宽字距；角色取二级色保证任务身份可读，when 回常规字重字距并保留三级色。 */
+/* who 行（M351）：顶部只留角色名（micro 字号 + semibold + 宽字距，角色取二级色）；
+   时间读数已移到底部操作行（change move-harness-message-actions-dec16）。 */
 .lumir-hp-who {
   display: flex;
   align-items: center;
@@ -586,6 +586,44 @@
   color: var(--text-3);
   font-weight: var(--fw-regular);
   letter-spacing: 0;
+}
+/* ── 消息底部操作行（change move-harness-message-actions-dec16）：时间读数 + 复制 [+ 撤回] / 终态词。
+   位置在消息底部（最后一个正文 / 工具块之后）；最新一轮（.is-latest-round）常驻，更早消息只在
+   hover 或消息内获得键盘焦点时显形。隐藏用 opacity 而不是 visibility:hidden——后者会把按钮移出
+   Tab 序，「键盘聚焦才显示」永远到不了；pointer-events:none 使隐藏态不截获指针命中，但按钮仍在
+   Tab 序内（Tab 聚焦 → :focus-within 显形）。行始终占高（min-height:28px）：显隐 / hover / success
+   均不改变消息行高，也不位移正文或相邻消息。 ── */
+.lumir-hp-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 28px;
+  margin-top: var(--sp-1);
+  font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  color: var(--text-3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-ui) var(--ease-standard);
+}
+.lumir-hp-msg.is-latest-round > .lumir-hp-msg-actions,
+.lumir-hp-msg:hover > .lumir-hp-msg-actions,
+.lumir-hp-msg:focus-within > .lumir-hp-msg-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.lumir-hp-msg-actions > .lumir-hp-when {
+  color: var(--text-3);
+  font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  white-space: nowrap;
+}
+/* 终态标注并入操作行：紧跟时间之后、同一行；沿用 .lumir-hp-stopped 族既有颜色，只收掉独立
+   行时的上距与外挂字号（行内 micro 档）。 */
+.lumir-hp-msg-actions > .lumir-hp-stopped,
+.lumir-hp-msg-actions > .lumir-hp-incomplete,
+.lumir-hp-msg-actions > .lumir-hp-steer-interrupted {
+  margin-top: 0;
+  font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  white-space: nowrap;
 }
 .lumir-hp-msg-user {
   align-self: stretch;
@@ -2016,17 +2054,17 @@
   max-inline-size: var(--layout-review-measure);
 }
 
-/* ── 消息复制钮（M347）：hover 浮现在消息右上角与 who 行同高（键盘可达：focus 也显形）。
-   复制源 = Markdown 源文本 / 发送前原始输入，非渲染后 HTML（源经 copySources 单挂）。
-   三层尺寸：14px 图标 / 24×20 可见底板 / 28×28 真实命中盒；透明扩展在命中盒上侧与左侧，
-   让 flex 内容盒与右下底板重合。底板位于图标 / success 文案之后，不得遮住实际墨迹。 ── */
+/* ── 消息复制钮（M347）：现位于消息底部操作行（flex 流内项；显隐由操作行整体承担——最新一轮
+   常驻、更早消息 hover / 键盘聚焦显形）。复制源 = Markdown 源文本 / 发送前原始输入，非渲染后
+   HTML（源经 copySources 单挂）。三层尺寸：14px 图标 / 24×20 可见底板 / 28×28 真实命中盒；
+   透明扩展在命中盒上侧与左侧，让 flex 内容盒与右下底板重合。底板位于图标 / success 文案之后，
+   不得遮住实际墨迹。 ── */
 .lumir-hp-msg {
   position: relative;
 }
 .lumir-hp-copy {
-  position: absolute;
-  top: -8px;
-  right: 0;
+  position: relative;
+  flex: none;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -2042,8 +2080,6 @@
   font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
   line-height: 1;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-ui) var(--ease-standard);
 }
 .lumir-hp-copy::before {
   content: "";
@@ -2062,7 +2098,6 @@
   flex: none;
   pointer-events: none;
 }
-.lumir-hp-msg:hover .lumir-hp-copy,
 .lumir-hp-copy:focus-visible {
   opacity: 1;
 }
@@ -2085,13 +2120,12 @@
 }
 
 /* ── 撤回钮：保留 12px 撤销图标与 20×20 可见底板，真实命中盒独立扩为 28×28。
-   透明扩展同样在上 / 左侧，底板在图标之后。只在最后一条用户消息 hover / 入口 focus 才显形；
-   复制 success 变宽时经 --lumir-hp-copy-hit-w 向左让位。双激活源预览、tail notice 不预览与
-   在途 disabled 语义不变。 */
+   透明扩展同样在上 / 左侧，底板在图标之后。现挂在最后一条用户消息底部操作行（时间 + 复制
+   之后），随最新一轮操作行常驻；复制 success 变宽时同一 flex 行的 gap 负责让位。
+   双激活源预览、tail notice 不预览与在途 disabled 语义不变。 */
 .lumir-hp-withdraw {
-  position: absolute;
-  top: -8px;
-  right: calc(var(--lumir-hp-copy-hit-w, 28px) + 2px);
+  position: relative;
+  flex: none;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -2105,8 +2139,6 @@
   color: var(--text-3);
   line-height: 1;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-ui) var(--ease-standard);
 }
 .lumir-hp-withdraw::before {
   content: "";
@@ -2124,7 +2156,6 @@
   flex: none;
   pointer-events: none;
 }
-.lumir-hp-msg:hover .lumir-hp-withdraw,
 .lumir-hp-withdraw:focus-visible {
   opacity: 1;
 }
@@ -2136,13 +2167,11 @@
 }
 .lumir-hp-withdraw:disabled {
   cursor: default;
-}
-/* disabled 仍遵守 hover 才显形（流式中不能常驻半透明可见）；显形后用 0.45 表达禁用。
-   本条优先级高于上面的显形规则，否则 enabled 的 opacity:1 会把它盖回去。disabled 的
-   <button> 不进 Tab 序，:focus-visible 不可达，不另写一条死规则。 */
-.lumir-hp-msg:hover .lumir-hp-withdraw:disabled {
   opacity: 0.45;
 }
+/* 显隐由操作行整体承担（change move-harness-message-actions-dec16）：撤回只挂在最新一轮的
+   用户消息上，而最新一轮操作行常驻，所以在途 disabled 撤回以 0.45 常驻是这一显隐模型的
+   一致结果（title 解释「先停止本轮，再撤回」）；旧「hover 才显形」模型下的常驻半透明矛盾随之消失。 */
 
 /* 撤回预览（change clarify-harness-withdraw-scope-nov27）：hover / 键盘聚焦撤回入口时，
    对将被移除的那一段（本条用户消息 + 其后的回答 / 工具块 / 错误行）施加同一套轻微轮廓 +

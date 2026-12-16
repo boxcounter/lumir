@@ -345,3 +345,4 @@
 | 1301 | `13b-toc-ctrl-g-dec11` | 大纲浮层的 ⌃G 与 Esc 同样关闭，键位提示补上 ⌃G（change propose-popup-nav-contract-dec11：Esc ≡ ⌃G） | full |
 | 1302 | `1302-harness-session-picker-key` | ⌘⇧H 会话浮层：pane 未开先开 → 浮层列出历史会话 → 键盘 Enter 恢复；再按收起 | full |
 | 1303 | `1303-session-pop-focus-style-dec16` | 会话浮层游标行与输入来源焦点框：鼠标关闭无框、键盘 Esc 关闭 1px currentColor、游标行 --sel + 内描边 | full |
+| 1304 | `1304-harness-message-action-row-dec16` | 消息操作行在消息底部：终态才出现时间 + 复制（+ 最后一条用户消息的撤回），流式中无该轮操作行 | full |

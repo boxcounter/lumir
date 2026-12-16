@@ -12,8 +12,9 @@ import { fireHarnessEvent, lastUserMessage, openActionPanel } from "./harness-ac
 // WebKit + deviceScaleFactor:2 下判（playwright.config.ts 的 webkit-realua 行登记）；
 // chromium 这一支的 border 取整不同、看不见原缺陷，但同一份断言照样跑。
 //
-// 另：流式输出时 disabled 撤回钮曾以 opacity:.45 常驻可见（盖过 hover 才显形）。判它
-// 未悬停不可见，悬停 / 键盘 focus-visible 才显现且仍以 0.45 表达禁用。
+// 另：撤回钮的显隐随 change move-harness-message-actions-dec16 改由底部操作行承担——最新一轮
+// 常驻，所以在途 disabled 撤回以 0.45 常驻（与 hover 无关）。旧「hover 才显形」模型下
+// 常驻半透明的矛盾由此消解；本文件判 hover 前后都是 0.45、不随指针跳变。
 test.use({ deviceScaleFactor: 2 });
 
 const ELEMENTS = {
@@ -119,7 +120,7 @@ async function opacityOf(page: Page, selector: string): Promise<number> {
   return page.locator(selector).evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
 }
 
-test("流式中 disabled 撤回钮未悬停 opacity 为 0；hover 才显形为 0.45", async ({ page }) => {
+test("流式中 disabled 撤回钮随最新一轮操作行常驻，hover 前后恒为 0.45", async ({ page }) => {
   await openActionPanel(page);
   const user = lastUserMessage(page);
   const withdraw = user.locator(".lumir-hp-withdraw");
@@ -129,13 +130,11 @@ test("流式中 disabled 撤回钮未悬停 opacity 为 0；hover 才显形为 0
   // 等 opacity 过渡（--dur-ui .12s）走完再判：否则 poll 会撞上过渡起点 0 而假绿。
   await settled(page);
 
-  await expect.poll(() => opacityOf(page, ".lumir-hp-withdraw"), { timeout: 3000 }).toBe(0);
+  await expect.poll(() => opacityOf(page, ".lumir-hp-withdraw"), { timeout: 3000 }).toBe(0.45);
 
   await user.hover({ position: { x: 20, y: 12 } });
   await expect.poll(() => opacityOf(page, ".lumir-hp-withdraw"), { timeout: 3000 }).toBe(0.45);
 
   await page.mouse.move(1, 1);
-  await expect.poll(() => opacityOf(page, ".lumir-hp-withdraw"), { timeout: 3000 }).toBe(0);
-
-  // disabled 的 <button> 不在 Tab 序里，:focus-visible 不可达；启用态的 focus-visible 显形规则不受影响。
+  await expect.poll(() => opacityOf(page, ".lumir-hp-withdraw"), { timeout: 3000 }).toBe(0.45);
 });
