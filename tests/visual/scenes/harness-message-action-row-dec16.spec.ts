@@ -461,3 +461,37 @@ test("命中区与布局：复制 / 撤回 28×28 不重叠不盖正文，succes
     .poll(async () => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied))
     .toContain("SECOND-ROUND-Q");
 });
+
+test("横向对齐：时间读数、复制 / 撤回图标与可见底板的垂直中线一致（±1px）", async ({ page }) => {
+  await openPanel(page);
+  const rows = page.locator(".lumir-hp-msg.is-latest-round > .lumir-hp-msg-actions");
+  await expect(rows).toHaveCount(2);
+  const readings = await rows.evaluateAll((els) =>
+    els.map((row) => {
+      const mid = (r: DOMRect): number => r.top + r.height / 2;
+      const when = row.querySelector(":scope > .lumir-hp-when")!;
+      const range = document.createRange();
+      range.selectNodeContents(when);
+      const out: Record<string, number> = { when: mid(range.getBoundingClientRect()) };
+      for (const sel of [".lumir-hp-copy", ".lumir-hp-withdraw"]) {
+        const btn = row.querySelector(`:scope > ${sel}`);
+        if (btn === null) continue;
+        out[`${sel}-svg`] = mid(btn.querySelector("svg")!.getBoundingClientRect());
+        const b = btn.getBoundingClientRect();
+        const plate = getComputedStyle(btn, "::before");
+        // 底板居中判据：底板（right/bottom 锚定）上下余量相等 => 底板中线 = 命中盒中线。
+        const pb = parseFloat(plate.bottom);
+        const ph = parseFloat(plate.height);
+        out[`${sel}-plate-centered`] = Math.abs(b.height - pb - ph - pb) <= 0.5 ? 1 : 0;
+        out[`${sel}-box`] = mid(b);
+      }
+      return out;
+    }),
+  );
+  for (const r of readings) {
+    for (const [k, v] of Object.entries(r)) {
+      if (k.endsWith("-plate-centered")) expect(v, k).toBe(1);
+      else expect(Math.abs(v - r.when), `${k} 中线 ${v} vs 时间 ${r.when}`).toBeLessThanOrEqual(1);
+    }
+  }
+});

@@ -2057,8 +2057,9 @@
 /* ── 消息复制钮（M347）：现位于消息底部操作行（flex 流内项；显隐由操作行整体承担——最新一轮
    常驻、更早消息 hover / 键盘聚焦显形）。复制源 = Markdown 源文本 / 发送前原始输入，非渲染后
    HTML（源经 copySources 单挂）。三层尺寸：14px 图标 / 24×20 可见底板 / 28×28 真实命中盒；
-   透明扩展在命中盒上侧与左侧，让 flex 内容盒与右下底板重合。底板位于图标 / success 文案之后，
-   不得遮住实际墨迹。 ── */
+   图标与底板都在命中盒内居中：操作行 align-items:center，命中盒居中即图标中线与时间读数中线
+   对齐（右上角浮层时代「透明扩展在上 / 左」的偏置会让图标比时间低 4px，已切断）。底板位于
+   图标 / success 文案之后，不得遮住实际墨迹。 ── */
 .lumir-hp-msg {
   position: relative;
 }
@@ -2072,7 +2073,7 @@
   width: 28px;
   min-width: 28px;
   height: 28px;
-  padding: 8px 0 0 4px;
+  padding: 0;
   isolation: isolate;
   border: none;
   background: none;
@@ -2085,8 +2086,8 @@
   content: "";
   position: absolute;
   z-index: -1;
-  right: 0;
-  bottom: 0;
+  right: 2px;
+  bottom: 4px;
   width: 24px;
   height: 20px;
   border-radius: var(--r4);
@@ -2109,18 +2110,19 @@
 }
 .lumir-hp-copy.is-copied {
   width: auto;
-  padding: 8px var(--sp-1) 0;
+  padding: 0 var(--sp-1);
   color: var(--ok);
   opacity: 1;
   white-space: nowrap;
 }
 .lumir-hp-copy.is-copied::before {
   left: 0;
+  right: 0;
   width: auto;
 }
 
 /* ── 撤回钮：保留 12px 撤销图标与 20×20 可见底板，真实命中盒独立扩为 28×28。
-   透明扩展同样在上 / 左侧，底板在图标之后。现挂在最后一条用户消息底部操作行（时间 + 复制
+   图标与底板在命中盒内居中（同复制钮），底板在图标之后。现挂在最后一条用户消息底部操作行（时间 + 复制
    之后），随最新一轮操作行常驻；复制 success 变宽时同一 flex 行的 gap 负责让位。
    双激活源预览、tail notice 不预览与在途 disabled 语义不变。 */
 .lumir-hp-withdraw {
@@ -2132,7 +2134,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  padding: 8px 0 0 8px;
+  padding: 0;
   isolation: isolate;
   border: none;
   background: none;
@@ -2144,8 +2146,8 @@
   content: "";
   position: absolute;
   z-index: -1;
-  right: 0;
-  bottom: 0;
+  right: 4px;
+  bottom: 4px;
   width: 20px;
   height: 20px;
   border-radius: var(--r4);
