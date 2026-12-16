@@ -45,30 +45,38 @@ steps:
     do: key
     key: enter
 
-  - name: 等两个 run 都出现在任务区
+  - name: 等进展条标题行给出两个子任务的计数
     do: waitFor
     waitFor:
-      has: ["任务 2 个运行中"]
+      has: ["2 子任务"]
     timeoutMs: 20000
     expect:
-      - label: 任务区标题给出运行中计数
-        ax: { has: "/任务 2 个运行中/" }
-      - label: 两行各自点名 agent 与 description
-        ax: { has: "/alpha.*慢任务甲/" }
-      - label: 第二行同样在场
-        ax: { has: "/beta.*慢任务乙/" }
+      - label: 进展条折叠标题行（一个 AXButton）给出子任务计数
+        ax: { has: '/AXButton \([^)]*2 子任务\)/' }
       - label: 子运行自己的工具行不进主 transcript（父会话只看见 task 调用）
         ax: { not: '/vault_read\s*harness-note\.md/' }
-      - shot: 01-两行运行中
+      - shot: 01-进展条折叠
 
-  - name: 展开第一个 run 的行详情（目标限定任务区的行：以 agent 名开头，transcript 行以 task 开头）
+  - name: 点标题行展开进展条（整行可点）
     do: click
-    target: { role: AXButton, name: "^alpha .*慢任务甲" }
+    target: { role: AXButton, name: "2 子任务" }
+    expect:
+      - label: 两个子任务行各自点名 description
+        ax: { has: "/慢任务甲/" }
+      - label: 第二行同样在场
+        ax: { has: "/慢任务乙/" }
+      - shot: 01b-两行运行中
+
+  - name: 展开第一个子任务的详情（目标限定进展条的行：以 description 开头，transcript 指针行以 task 开头）
+    do: click
+    target: { role: AXButton, name: "^慢任务甲" }
     expect:
       - label: 行内状态词可见（不只靠图例）
         ax: { has: "/运行中/" }
-      - label: 运行中的行提供「停止」
-        ax: { has: '/AXButton \(停止\)/' }
+      - label: 详情页脚点名 agent（agent 收进详情，不在行上）
+        ax: { has: "/alpha/" }
+      - label: 运行中的子任务在详情里提供「停止」（行上不放）
+        ax: { has: '/AXButton \(停止该任务\)/' }
       - shot: 02-行详情
 
   # 用时是**进度读数**：产品只在 `elapsedMs > 0` 时渲染（harness-panel.ts 的 subrunDetailMeta），
@@ -100,8 +108,8 @@ steps:
       has: ["SGP-PANEL-PARENT 父会话：本轮结束。"]
     timeoutMs: 30000
     expect:
-      - label: 停止后任务区不再有运行中行
-        ax: { not: "/任务.*个运行中/" }
+      - label: 停止后进展条收起（本轮结束且无子任务）
+        ax: { not: "/[0-9]+ 子任务/" }
       - shot: 03-停止后
 
   # 日志断言必须钉住 **agent**（file.jsonl 判据，字段序无关）：只断「有一条 aborted、有一条
@@ -122,7 +130,7 @@ steps:
 两个前台 run 并行（各自先做一次 `vault_read`：首响应 `delay_ms: 8000` 撑出可见窗口；**最终
 回复也 `delay_ms: 8000`**——「用时」只在第 2 轮开头的进度事件之后才渲染，没有这段延迟时第 2 轮
 毫秒级完成、等到达「用时」已无 run 可停（2026-12-09 sweep 的 201 现场 + 评审 r1 P1-2 的推导））。
-判据：控制区标题与两行读数（AX）、子运行工具行不进主 transcript、展开行给出详情与「停止」、
+判据：进展条标题行与两行读数（AX）、子运行工具行不进主 transcript、展开行给出详情与「停止」、
 停止**alpha**只让它自己 `aborted` 而**beta** 照常 `completed`（日志断言钉住 agent，字段序无关——
 只断「有一条 aborted、有一条 completed」会让「点错行停了 beta」也 PASS）。M822 起行读数为
 「状态词 + 用时」，轮次不再当进度读数。

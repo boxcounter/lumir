@@ -58,7 +58,7 @@ steps:
       - label: 强模型桶同样独立
         file: { path: "env:harness/sessions/*/*.jsonl", count: { pattern: '/"kind":"subrun".*"model":"mock-strong"/', exact: 1 } }
       - label: 完成后任务控制区整块消失（无「本次会话完成数」汇总，M822 C1）
-        ax: { not: "/任务.*个运行中/" }
+        ax: { not: "/[0-9]+ 子任务/" }
       - label: 不出现常驻按模型用量表（M822：用量改按需查看）
         ax: { not: "子任务用量（按模型）" }
 
@@ -127,7 +127,7 @@ steps:
     timeoutMs: 30000
     expect:
       - label: 恢复后空闲态任务控制区不出现（存量用量不占位）
-        ax: { not: "/任务.*个运行中/" }
+        ax: { not: "/[0-9]+ 子任务/" }
 
   - name: 打开会话浮层查看按需用量段
     do: click

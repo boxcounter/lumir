@@ -36,8 +36,9 @@ steps:
         ax: { has: "PLN1-先列计划。" }
       - label: JSONL 记下 update_plan 调用（wire 口径）
         file: { path: "env:harness/sessions/*/*.jsonl", has: '/^.*"kind":"llm_response".*"id":"call_plan_1","name":"update_plan".*$/' }
-      - label: 本轮结束且无子任务：进展条收起（不留常驻完成汇总）
-        ax: { not: "读取笔记" }
+      - label: 本轮结束且无子任务：进展条收起（不留常驻完成汇总）。断言针选进展条独有的 n/m 计数「0/2」——
+          计划条目文案「读取笔记」也出现在 update_plan 工具行的参数摘要里，不能作针
+        ax: { not: "0/2" }
 ---
 
 # 993-harness-plan-progress-dec16 —— update_plan 与进展条收起
