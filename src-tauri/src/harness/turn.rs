@@ -2269,6 +2269,7 @@ fn handle_call<C: RunContext>(
         && tctx.web_access.status == crate::harness::web::config::WebAccessConfigStatus::Invalid;
     let known = tools::TOOL_NAMES.contains(&call.name.as_str())
         || (tools::CRON_TOOL_NAMES.contains(&call.name.as_str()) && tctx.cron.is_some())
+        || (call.name == tools::PLAN_TOOL_NAME && tctx.policy_tool)
         || ((call.name == tools::POLICY_TOOL_NAME
             || tools::SETTINGS_TOOL_NAMES.contains(&call.name.as_str()))
             && tctx.policy_tool)
@@ -2384,6 +2385,14 @@ fn finish_call<C: RunContext>(
     // 事件 status 只发契约内的 started|done（m303 面板按非 done 即 started 归并——
     // 发细分值会产生永不完结的「正在执行」幻影行）；细分状态放 summary（D344 展示）。
     let result_summary = summarize_result(status, &output);
+    if call.name == tools::PLAN_TOOL_NAME && output.succeeded() {
+        if let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) {
+            if let Ok(items) = super::plan::parse(&args) {
+                let _ = ctx.with_session(|session| session.set_plan(items.clone()));
+                ctx.sink().emit(events::plan(&items));
+            }
+        }
+    }
     let web = super::web::operation(&call.name).map(|operation| {
         let input = serde_json::from_str(&call.arguments).unwrap_or(serde_json::Value::Null);
         super::web::output::audit_metadata(operation, &output.value, &input)

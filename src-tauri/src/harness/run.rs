@@ -580,6 +580,7 @@ impl RunContext for SessionContext<'_> {
         // 三件调度工具只在**交互发送路径**追加（change add-cron-conversational-registration
         // design §2.2）：交接契约槽位（cron 定时 / 点击）与子运行拿到的定义里没有它们。
         if self.is_interactive() {
+            definitions.push(super::plan::definition());
             definitions.extend(tools::cron_definitions());
             definitions.extend(tools::policy_definitions());
             definitions.extend(tools::settings_definitions());

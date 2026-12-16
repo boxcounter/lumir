@@ -161,6 +161,8 @@ pub const TOOL_NAMES: [&str; 9] = [
 /// 交接的工具白名单与子运行定义白名单都以它为界，三件调度工具因此拿不到无人值守运行与子运行。
 pub const CRON_TOOL_NAMES: [&str; 3] = ["cron_task_create", "cron_task_list", "cron_task_remove"];
 
+pub const PLAN_TOOL_NAME: &str = super::plan::PLAN_TOOL_NAME;
+
 /// 策略工具的名字（ADR 0007 Decision 7 第四类「策略工具」，首件）：**只在交互发送路径注册**
 /// （[`policy_definitions`]、[`ToolContext::policy_tool`]）。不在 [`TOOL_NAMES`]：9 件清单是 cron
 /// 交接与子运行白名单的界，它因此天然拿不到本工具。
@@ -702,6 +704,10 @@ pub fn execute_with_revision(
         "cron_task_create" => cron_task_create(args, ctx),
         "cron_task_list" => cron_task_list(ctx),
         "cron_task_remove" => cron_task_remove(args, ctx),
+        PLAN_TOOL_NAME if ctx.policy_tool => match super::plan::parse(args) {
+            Ok(items) => ToolOutput::ok(serde_json::json!({"count": items.len()})),
+            Err(message) => ToolOutput::err("plan_invalid", message),
+        },
         "permissions_update" if ctx.policy_tool => permissions_update(args, ctx, revision),
         SETTINGS_READ_TOOL_NAME if ctx.policy_tool => settings_read(args),
         SETTINGS_UPDATE_TOOL_NAME if ctx.policy_tool => settings_update(args, revision),
@@ -3037,6 +3043,31 @@ mod tests {
                 WebEnvelope::search_success(None, 0, "synthetic".to_string(), Vec::new())
             }
         }
+    }
+
+    #[test]
+    fn update_plan_executes_only_for_interactive_ctx_and_validates() {
+        let (root, policy) = fixture_vault("update-plan");
+        let mut interactive = ctx(&root, &policy, &[]);
+        interactive.policy_tool = true;
+        let ok = execute(
+            "update_plan",
+            &serde_json::json!({"items":[{"content":"a","active_form":"b","status":"in_progress"}]}),
+            &interactive,
+            &|| false,
+        );
+        assert!(ok.succeeded(), "{:?}", ok.value);
+        let bad = execute(
+            "update_plan",
+            &serde_json::json!({"items":[{"content":"a","active_form":"b","status":"nope"}]}),
+            &interactive,
+            &|| false,
+        );
+        assert_eq!(bad.value["code"], "plan_invalid");
+        let mut headless = ctx(&root, &policy, &[]);
+        headless.policy_tool = false;
+        let denied = execute("update_plan", &serde_json::json!({"items":[]}), &headless, &|| false);
+        assert_eq!(denied.value["code"], "tool_unknown");
     }
 
     #[test]

@@ -50,6 +50,7 @@ pub mod events;
 pub mod jsonl;
 pub mod llm;
 pub mod permissions;
+pub mod plan;
 pub mod review;
 pub mod review_gate;
 pub mod run;
