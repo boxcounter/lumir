@@ -17,7 +17,7 @@ import { decodeScreenshot, dominantColor, formatColor } from "../../../scripts/a
 //   ⑤ 浅底区块翻白底黑框（代码块 / fm）         → 「规则⑤」
 //   ⑥ chip 描边化                              → 「规则⑥」
 //   ⑦ 阴影退场                                  → 「规则⑦」
-//   ⑧ 强调档改由线宽承担（1.2–1.6px）           → 「规则⑧」
+//   ⑧ 强调档改由线宽承担（1.2–1.6px；状态切换用不占布局的描边）→ 「规则⑧」
 //   ⑨ wikilink 药丸降级为下划线                 → 「规则⑨」
 
 const DOC = [
@@ -365,18 +365,36 @@ test("规则⑦：阴影全退场（两档 token 均为 none，且没有别的�
   expect(shadows.tab).toBe("none");
 });
 
-test("规则⑧：强调档改由线宽承担（eink 块里的 1.4px / 1.6px 声明）", async ({ page }) => {
+test("规则⑧：强调档改由线宽承担（eink 1.4px 边框 + 不占布局的 focus 描边）", async ({ page }) => {
   await openEink(page);
   // **判声明不判计算值**：chromium 在 deviceScaleFactor=1（本套件与 CI runner 的口径）下把
   // 亚像素 border-width 向下取整到整数设备像素——实测 1.2 / 1.4 / 1.6 / 1.8px 全部计算为 1px
   // （2.4px → 2px）。也就是说 1.4px 与 1px 在这个环境下**不可区分**，拿计算值判会让这条规则
   // 既无法验证也无法反证。CSSOM 同源可读，因此判据是「eink 作用域里存在该线宽声明」，
   // 并配一条「阴影不存在」的下半条（强调靠线宽而非投影）。
-  const hits = await einkBorderWidthDeclarations(page, ["1.4px", "1.6px"]);
+  //
+  // 1.6px 那一档（composer focus / reason focus / 下划线输入框 focus）改为**不占布局的
+  // box-shadow 描边**：状态切换改 border-width 会在 WebKit DPR2 下取整成 1.5px 并移动布局
+  // （fix-eink-focus-shift-dec16）。1.4px 的静态边框（active tab 等）不动。
+  const hits = await einkBorderWidthDeclarations(page, ["1.4px"]);
   expect(hits.some((text) => text.includes("1.4px")), `1.4px 声明：${hits.join(" | ") || "未命中"}`).toBe(true);
-  expect(hits.some((text) => text.includes("1.6px")), `1.6px 声明：${hits.join(" | ") || "未命中"}`).toBe(true);
+  const focusRing = await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.className = "lumir-hp-composer-box";
+    const child = document.createElement("button");
+    child.textContent = "focus";
+    box.append(child);
+    document.body.append(box);
+    child.focus();
+    const cs = getComputedStyle(box);
+    const out = { shadow: cs.boxShadow, borderWidth: cs.borderTopWidth };
+    box.remove();
+    return out;
+  });
+  expect(focusRing.borderWidth, "focus 前后边框宽度不变（1px）").toBe("1px");
+  expect(focusRing.shadow, "focus 的强调档用非布局描边表达（≈1.6px 观感）").toContain("0.6px");
   const shadow = await page.locator(".tab.is-active").evaluate((el) => getComputedStyle(el).boxShadow);
-  expect(shadow, "强调不能靠投影（规则⑦）").toBe("none");
+  expect(shadow, "静态强调不能靠投影（规则⑦）").toBe("none");
   // 反证：light 主题下没有这两条声明（否则「有声明」这条判据在任何主题下都恒真）
   const lightHits = await page.evaluate(() => {
     const hits: string[] = [];

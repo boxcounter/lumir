@@ -121,7 +121,9 @@ eink 主题 SHALL 按 tokens 文档 §eink 规则 的 9 条系统性降级（不
 承担（语法高亮 keyword 700 纯黑、comment 降灰）；③hairline 结构档实心黑、层次档保留灰；
 ④选中态取**明度带 + 黑字**（M291 起「黑底反白」整条退场，见 docs/specs/design-tokens-v1.md §选区族），组件内次级元素（badge / chip / ghost 项）SHALL 同步取选中前景 `--sel-text`；⑤浅底区块
 （代码块 / frontmatter 区）翻转为白底黑框；⑥chip 描边化；⑦阴影全退场；⑧强调档改由线宽
-承担（1.2–1.6px）；⑨wikilink 从药丸降级为下划线。eink 下组件内的字面色值 SHALL 只出现在
+承担（1.2–1.6px）；状态切换（`:focus` / `:focus-within` / `:hover` / `:active`）的强调
+SHALL 用不占盒尺寸的描边（`box-shadow` / `outline`）表达，MUST NOT 改 `border-width` 等
+布局属性（WebKit DPR2 取整会让布局移动）；⑨wikilink 从药丸降级为下划线。eink 下组件内的字面色值 SHALL 只出现在
 这套选中/降级规则里，MUST NOT 散落成各组件自造的灰。
 
 #### Scenario: eink 下信息不依赖色相
@@ -133,7 +135,8 @@ eink 主题 SHALL 按 tokens 文档 §eink 规则 的 9 条系统性降级（不
 #### Scenario: eink 的强调档是线宽
 
 - **WHEN** eink 主题下查看 active tab 与 focus 态输入框
-- **THEN** 其边线粗于常规 hairline（1.4px / 1.6px），且阴影不存在
+- **THEN** 其边线粗于常规 hairline（1.4px / 1.6px），且 elevation 阴影不存在；状态强调可经
+  不占布局的 box-shadow 描边呈现，但 border-width 在状态前后保持不变
 
 ### Requirement: 应用骨架布局
 

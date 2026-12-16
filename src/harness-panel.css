@@ -1361,7 +1361,9 @@
 }
 :root[data-theme="eink"] .lumir-hp-reason:focus {
   border-color: var(--border);
-  border-width: 1.6px;
+  /* 状态切换不改 border-width：WebKit DPR2 把 1.6px 取整成 1.5px，会让盒高 +0.5px 并移动后续
+     布局（fix-eink-focus-shift-dec16）。1px 边框 + 不占盒尺寸的 0.6px 外描边 ≈ 原 1.6px 观感。 */
+  box-shadow: 0 0 0 0.6px var(--border);
 }
 .lumir-hp-approval-actions {
   display: flex;
@@ -1490,7 +1492,7 @@
 
 /* ── composer 区（M351 视觉还原，原型 .h-composer / .h-box / .h-ctl）：外区 =
    顶部 hairline + padding；卡片容器 = content-bg + 边框 + r8，focus-within 出 accent 框
-   （eink 改加粗线宽，规则⑧）；输入区自身无边框（容器承担）；控制行在容器底 =
+   （eink 用非布局的外描边加粗，规则⑧）；输入区自身无边框（容器承担）；控制行在容器底 =
    [合并选择器 chip][ctx 读数][spacer][图标发送钮]（M373 起双 chip 合一——空间账见
    原型 NOTES：一格 224px 比双格各 96px + gap 反而略省）。空间紧（原型实测约 346px）：
    chip 与读数都是小体量只读件（ellipsis、不吃弹性宽），composer 吃剩余。 ─────────── */
@@ -1511,7 +1513,9 @@
 }
 :root[data-theme="eink"] .lumir-hp-composer-box:focus-within {
   border-color: var(--border);
-  border-width: 1.6px;
+  /* 状态切换不改 border-width：WebKit DPR2 把 1.6px 取整成 1.5px，focus-within 时盒高 +1px、
+     整块 composer 上移（fix-eink-focus-shift-dec16）。不动布局用 0.6px 外描边叠在 1px 边框上。 */
+  box-shadow: 0 0 0 0.6px var(--border);
 }
 .lumir-hp-ctl {
   display: flex;
@@ -2132,6 +2136,11 @@
 }
 .lumir-hp-withdraw:disabled {
   cursor: default;
+}
+/* disabled 仍遵守 hover / focus-visible 才显形（流式中不能常驻半透明可见）；显形后用 0.45
+   表达禁用。两条规则的优先级高于上面的显形规则，否则 enabled 的 opacity:1 会把它盖回去。 */
+.lumir-hp-msg:hover .lumir-hp-withdraw:disabled,
+.lumir-hp-withdraw:disabled:focus-visible {
   opacity: 0.45;
 }
 
@@ -2313,7 +2322,8 @@
   background: var(--hover);
 }
 :root[data-theme="eink"] .lumir-hp-qcard:hover {
-  border-width: 1.4px;
+  /* 同 composer focus：状态切换不占布局，用 0.4px 外描边补到原 1.4px 观感。 */
+  box-shadow: 0 0 0 0.4px var(--border);
 }
 .lumir-hp-qc-bar {
   flex: none;

@@ -199,7 +199,9 @@ r10 = 文件卡、**浮层壳**（popover / modal：`.ovl-pop` :685、`.kbpanel`
   eink = none。
 - hairline 宽度统一 1px；eink 下强调态允许加粗到 1.2–1.6px（tab.active 1.4、
   traffic 点 1.2、composer focus 1.6）——eink 没有颜色，`border-width` 是它的
-  「强调档」。
+  「强调档」；**状态切换（`:focus` / `:focus-within` / `:hover` / `:active`）不得改
+  `border-width` 等布局属性**（WebKit DPR2 把 1.6px 取整成 1.5px，状态切换会移动布局）。
+  状态强调用不占盒尺寸的描边表达：1px 边框 + 0.6px `box-shadow` 外描边 ≈ 1.6px 观感。
 - 引用块竖线 2px `--border`、队列选中条 2.5px `--accent`、进度条 2.5px 高：
   三处「粗 hairline」是装饰性结构线的全部，不再新增。
 - 编辑器光标（**依赖的默认值，非 token 也非组件常量**；change
@@ -301,7 +303,8 @@ eink 不是「换一套色板」，是一组系统性降级规则。实现时逐
 7. **阴影全退场**：`--shadow-pop` 与 `--shadow-raise`（v1.1）= none；浮层在 eink 的
    分层改由白底 + 实心黑框承担（见「浮层 elevation 与遮罩」），遮罩以明度差保留。
 8. **强调 = 加粗线宽**：tab.active 边框 1.4px、composer focus 1.6px、
-   traffic 描边 1.2px——`border-width` 是 eink 唯一的「强调色」。
+   traffic 描边 1.2px——视觉线宽是 eink 唯一的「强调色」；状态切换的强调（focus / hover）
+   用不占布局的 `box-shadow` 描边表达，不动态改 `border-width`。
 9. **wikilink 从药丸降级为下划线**：浅底 accent 药丸在黑白下不成立，
    改 `text-decoration: underline` + 3px offset。
 
