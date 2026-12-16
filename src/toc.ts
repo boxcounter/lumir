@@ -64,7 +64,7 @@ import type { EditorMode } from "./bindings/EditorMode";
 import { itemIndexAt, itemPath, peekStructureEntries, structureEntries, supportsStructure } from "./code-structure";
 import type { StructureEntry } from "./code-structure";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { bindPopupNav } from "./popup-nav";
+import { bindPopupNav, pointerRowIndex } from "./popup-nav";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
 import { FILTER_LABEL, FILTER_PLACEHOLDER, NO_MATCH_TEXT, createListFilter } from "./list-filter";
 import { onRelabel, t } from "./copy";
@@ -401,6 +401,8 @@ class Toc implements TocHandle {
       setCursor: (index) => this.setActive(index),
       accept: (index) => this.jumpTo(index),
       blocks: (event) => this.ime.blocks(event),
+      // 指针真实移动接管游标（change popup-nav-pointer-cursor-dec16）。
+      pointerTarget: (target) => pointerRowIndex(target, this.items, ".lumir-toc-item"),
     });
     // 输入即筛。组合期不刷新（见 composing 的说明）；组合结束按**最终串**刷一次——真实引擎在
     // `compositionend` 之后还会补发一次同值 `input`，按 `lastRenderedQuery` 去重，MUST NOT 刷两次。

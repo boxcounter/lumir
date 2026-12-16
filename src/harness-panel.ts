@@ -197,7 +197,7 @@ import type {
 } from "./harness-activity";
 import { createFollowController } from "./harness-scroll-lock";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { bindFocusLeave, bindPopupNav, isCtrlLineKey } from "./popup-nav";
+import { bindFocusLeave, bindPopupNav, isCtrlLineKey, pointerCoordsChanged, pointerRowIndex } from "./popup-nav";
 import type { FollowState } from "./harness-scroll-lock";
 import {
   applyOverlayPlacement,
@@ -5654,7 +5654,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  mousemove——只认目标就会在那一刻改掉键盘刚选中的游标（合同 C6「hover 不得抹掉游标」）。
    *  整表只挂一个监听，option 重建时不重复注册。 */
   skillMenuEl.addEventListener("mousemove", (event) => {
-    if (event.clientX === skillPointerX && event.clientY === skillPointerY) return;
+    // 「真实移动」的坐标判据与持焦列表类同一份（popup-nav.ts pointerCoordsChanged；行为逐字不变）。
+    if (!pointerCoordsChanged(skillPointerX, skillPointerY, event.clientX, event.clientY)) return;
     skillPointerX = event.clientX;
     skillPointerY = event.clientY;
     const target = event.target;
@@ -7682,6 +7683,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         item.click();
         return true;
       },
+      // 指针真实移动接管游标 = 把 DOM 焦点移到指针所在项（焦点即游标；change popup-nav-pointer-cursor-dec16）。
+      // 被禁用的项不在 menuCursorItems 里，指针移上去不接管；焦点仍在浮层内，bindFocusLeave 不会关闭它。
+      pointerTarget: (target) => pointerRowIndex(target, menuCursorItems(pop, selector), selector),
     });
     bindFocusLeave(pop, passiveClose, { trigger });
   }

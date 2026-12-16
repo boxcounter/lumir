@@ -97,3 +97,9 @@
 - `:hover` 删除会让「刚把指针移到某行、但接管事件尚未进入浮层时的瞬时反馈」消失；接管生效后该行已经是游标行，有 `--sel` 样式，因此没有功能缺口。**节点 1 已批准彻底删除行级 `:hover` 底色**（只保留行内操作钮的 hover），见 proposal「节点 1：已批准」第 1 点。
 - 输入法组合期指针接管、候选类边界已由节点 1（2026-12-16）按本稿默认落定，见 proposal「节点 1：已批准」；与样式 change 的实现先后见 §6（样式 change 先合）。
 - WKWebView 同坐标补发 `mousemove` 是 Skill 候选实测过的行为；列表浮层要在真机验收里重复验证，不能只靠 Chromium。
+
+## 8. 实现记录（2026-12-16）
+
+- 共用块 `:where` 还原：`.lumir-qo-item.is-active` 已还原为普通选择器（快速打开行级 :hover 已删）。`.lumir-link-suggest-item` 的 `:where(...).is-active` **不还原**：wikilink 候选不在指针接管范围，其 `.lumir-link-suggest-item:hover` 保留，`:where` 降特异度仍是保住「悬停压过游标」旧结果的手段。
+- 指针基线用事件级判定缓存（WeakMap），全局捕获监听先写坐标、浮层监听读同一判定。vault 按行外壳 `.vault-row-wrap` 映射，指针走到行内 × 钮仍算在该行上。
+- 未做：长列表真滚动夹具（矩阵用同坐标合成 mousemove + 键盘移动游标复现「静止指针下换行」）。

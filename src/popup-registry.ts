@@ -10,7 +10,8 @@
 //     每条登记必须有对应的开场函数（tests/visual/scenes/popup-nav-openers.ts）。
 //
 // 形态四类（决定哪些条款适用，见合同正文）：
-//   list      持焦列表类：打开即持焦、内含游标列表（↑↓ ≡ ⌃N/⌃P、Enter、Esc ≡ ⌃G、焦点离开即关）；
+//   list      持焦列表类：打开即持焦、内含游标列表（↑↓ ≡ ⌃N/⌃P、Enter、Esc ≡ ⌃G、焦点离开即关；指针真实移动接管游标，
+//             经 popup-nav 的 `pointerTarget` / `bindPopupPointer` 接入，change popup-nav-pointer-cursor-dec16）；
 //   candidate 候选类：贴靠光标、焦点始终留在编辑器 / composer；
 //   non-list  输入条 / 面板 / 模态 / 全屏遮罩 / popover / hover 提示：只适用「关闭」「焦点」「组合期」；
 //   pane      面板本体（harness 面板）：登记在同一层栈里，但 MUST NOT 响应 ⌃G。
@@ -98,6 +99,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     module: "src/bindings-panel.ts",
     kind: "list",
     owner: "global",
+    markers: ["bindPopupPointer(body,"],
     enter: "expand the details (the panel stays open)",
     cursorInit: "first",
     focusReturn: "the editor",
@@ -179,7 +181,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     module: "src/harness-panel.ts",
     kind: "list",
     owner: "harness",
-    markers: ["bindMenuCursor(selPop,"],
+    markers: ["bindMenuCursor(selPop,", "pointerRowIndex(target, menuCursorItems("],
     enter: "select the focused item (the popover stays open)",
     cursorInit: "marker",
     focusReturn: "the model chip",
@@ -191,7 +193,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     module: "src/harness-panel.ts",
     kind: "list",
     owner: "harness",
-    markers: ["bindMenuCursor(permPop,"],
+    markers: ["bindMenuCursor(permPop,", "pointerRowIndex(target, menuCursorItems("],
     enter: "select the focused tier or sandbox level (the popover stays open; switching to the full tier or turning the sandbox off asks for confirmation first)",
     cursorInit: "marker",
     focusReturn: "the tier chip",
@@ -203,7 +205,7 @@ export const POPUP_REGISTRY: readonly PopupEntry[] = [
     module: "src/harness-panel.ts",
     kind: "list",
     owner: "harness",
-    markers: ["bindMenuCursor(sessPop,"],
+    markers: ["bindMenuCursor(sessPop,", "pointerRowIndex(target, menuCursorItems("],
     enter: "resume the focused session",
     cursorInit: "first",
     focusReturn: "the session button",

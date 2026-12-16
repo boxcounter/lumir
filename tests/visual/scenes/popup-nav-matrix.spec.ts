@@ -17,6 +17,12 @@ import { EDITOR_CONTENT, OPENERS, boot, focusEditor, type Opener } from "./popup
 //   pane 层：⌃G 不收面板（既有归属），浮层之上的 ⌃G 只收浮层。
 // 登记表与开场函数（popup-nav-openers.ts）双向对账：登记了没有开场函数、有开场函数没登记，都判红。
 //
+// 指针列（change popup-nav-pointer-cursor-dec16，keymap-commands「浮层的统一导航合同」的「指针接管游标」）：对每个持焦列表类，
+//   指针真实移动 → 游标移到指针所在行（浮层仍开、未执行主动作、不碰编辑器）；键盘移动游标后静止指针（含补发的同坐标
+//   mousemove）不夺游标，且静止指针下的非游标行没有 `--hover` 底色（行级 :hover 已删，只剩游标一个标记）；禁用项 / 非行区
+//   不接管（vault 失效行除外，它属键盘游标空间）；带筛选框的条目键入查询后游标按既有查询规则落位、静止指针不夺回，
+//   再真实移动才接管；键盘打开时指针早已静止在某行上，初态不跳。
+
 // oracle 只读 aria-selected / aria-activedescendant / 焦点，不读实现类名。组合期读数是合成 keydown
 // （isComposing / keyCode 229），不是真实输入法——真机 WKWebView 的真实事件序归真机验收场景；
 // 本场景因此在 chromium 与 webkit-realua 两个 project 各跑一遍。
@@ -129,6 +135,99 @@ function listLike(entry: PopupEntry): boolean {
   return entry.kind === "list" || entry.kind === "candidate";
 }
 
+// ---------------------------------------------------------------------------
+// 指针列：读数与动作
+// ---------------------------------------------------------------------------
+
+interface RowPoint {
+  index: number;
+  x: number;
+  y: number;
+  disabled: boolean;
+}
+
+/** 列表里**真正可见且未被遮挡**的行（中心点上 elementFromPoint 落在该行内）及其中心坐标。 */
+async function rowPoints(page: Page, opener: Opener): Promise<RowPoint[]> {
+  return page.evaluate((items) => {
+    const out: RowPoint[] = [];
+    Array.from(document.querySelectorAll<HTMLElement>(items)).forEach((el, index) => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return;
+      const x = Math.round(r.left + r.width / 2);
+      const y = Math.round(r.top + r.height / 2);
+      if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return;
+      const hit = document.elementFromPoint(x, y);
+      if (hit === null || !el.contains(hit)) return;
+      out.push({ index, x, y, disabled: el.getAttribute("aria-disabled") === "true" });
+    });
+    return out;
+  }, opener.items ?? "#__none__");
+}
+
+/** `--hover` 解析后的计算色（用一个探针元素读，不依赖实现类名）。 */
+const hoverColor = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.background = "var(--hover)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+
+const backgroundOf = (page: Page, opener: Opener, index: number): Promise<string> =>
+  page.evaluate(
+    ({ items, at }) => getComputedStyle(Array.from(document.querySelectorAll<HTMLElement>(items))[at] as HTMLElement).backgroundColor,
+    { items: opener.items ?? "#__none__", at: index },
+  );
+
+/** 在 (x, y) 处向第 `index` 行派发一条**同坐标**的合成 mousemove（WKWebView 在滚动 / 重排后对静止指针补发的形态）。 */
+function replayMove(page: Page, opener: Opener, index: number, at: { x: number; y: number }): Promise<void> {
+  return page.evaluate(
+    ({ items, i, x, y }) => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>(items))[i];
+      el?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    },
+    { items: opener.items ?? "#__none__", i: index, x: at.x, y: at.y },
+  );
+}
+
+/** 先在远离浮层的 (1, 1) 建立指针基线，再真实移动到 (x, y)（几步，过程中途经的行也会接管，终点以终点行为准）。 */
+async function pointerTo(page: Page, at: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(1, 1);
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+}
+
+/** 浮层里不属于任何行的一个点（空白 / 提示行 / 输入框 / 分隔线）；找不到返回 null。 */
+function nonRowPoint(page: Page, opener: Opener): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(
+    ({ items, root }) => {
+      const rootEl = document.querySelector<HTMLElement>(root);
+      if (rootEl === null) return null;
+      const r = rootEl.getBoundingClientRect();
+      for (let gy = 0; gy < 12; gy += 1) {
+        for (let gx = 0; gx < 12; gx += 1) {
+          const x = Math.round(r.left + 2 + ((r.width - 4) * gx) / 11);
+          const y = Math.round(r.top + 2 + ((r.height - 4) * gy) / 11);
+          const hit = document.elementFromPoint(x, y);
+          if (hit === null || !rootEl.contains(hit)) continue;
+          if (hit.closest(items) !== null) continue;
+          // 行内的按钮（vault 行的删除钮）不在 items 里却属于行：按行外壳排除。
+          if (hit.closest(".vault-row-wrap") !== null) continue;
+          return { x, y };
+        }
+      }
+      return null;
+    },
+    { items: opener.items ?? "#__none__", root: opener.root.split(",")[0] ?? opener.root },
+  );
+}
+
+/** 键盘打开的筛选类浮层 / 要输入的字符（保证至少两条命中，指针才有可换的行）。 */
+const FILTER_QUERIES: Record<string, string> = { "quick-open": "l", "bindings-panel": "e", toc: "o", "vault-switcher": "o" };
+/** 由快捷键打开的（打开前指针不在任何浮层元素上，可以在打开前把指针停到将出现的行位置）。 */
+const KEYBOARD_OPENED = new Set(["quick-open", "bindings-panel", "toc"]);
+
 for (const entry of POPUP_REGISTRY) {
   const opener = OPENERS[entry.id];
   if (opener === undefined) continue; // 缺开场函数已由对账用例判红
@@ -210,6 +309,137 @@ for (const entry of POPUP_REGISTRY) {
   }
 
   if (entry.kind === "list") {
+    test(`[list] ${entry.id}：指针真实移动把游标移到指针所在行（浮层仍开、不执行主动作、不碰编辑器）`, async ({ page }) => {
+      await opener.prepare(page);
+      await opener.open(page);
+      const editorBefore = await editorReading(page);
+      const points = (await rowPoints(page, opener)).filter((p) => !p.disabled);
+      const start = (await cursorOf(page, opener)).active;
+      const target = [...points].reverse().find((p) => p.index !== start);
+      expect(target, "至少有一条可见、可接管、且不是游标的行").toBeDefined();
+      await pointerTo(page, target as RowPoint);
+      await expect.poll(async () => (await cursorOf(page, opener)).active, { message: "游标跟到指针所在行" }).toBe((target as RowPoint).index);
+      expect(await isOpen(page, opener), "指针移动不关闭浮层、不执行主动作").toBe(true);
+      expect(await editorReading(page), "指针移动不碰编辑器光标 / 文档").toEqual(editorBefore);
+    });
+
+    test(`[list] ${entry.id}：键盘移动游标后静止指针不夺游标（含同坐标补发 mousemove），静止指针下的非游标行没有 --hover 底色`, async ({ page }) => {
+      await opener.prepare(page);
+      await opener.open(page);
+      const points = (await rowPoints(page, opener)).filter((p) => !p.disabled);
+      expect(points.length, "至少两条可接管行").toBeGreaterThan(1);
+      const under = points[0] as RowPoint;
+      await pointerTo(page, under); // 指针停在 under 行上（游标随之到这一行）
+      await expect.poll(async () => (await cursorOf(page, opener)).active).toBe(under.index);
+      // 键盘把游标挪走：under 是首项时 ↓，否则 ↑（保证游标真的变了）。
+      await page.keyboard.press("ArrowDown");
+      const afterKey = (await cursorOf(page, opener)).active;
+      expect(afterKey, "键盘移动游标").not.toBe(under.index);
+      // 静止指针 + 同坐标补发的 mousemove（目标是另一行）：游标不动。
+      const other = points.find((p) => p.index !== under.index && p.index !== afterKey) ?? (points[points.length - 1] as RowPoint);
+      await replayMove(page, opener, other.index, under);
+      await replayMove(page, opener, under.index, under);
+      await page.waitForTimeout(80);
+      expect((await cursorOf(page, opener)).active, "静止指针不夺游标").toBe(afterKey);
+      // 行级 :hover 底色已删：指针静止停着的非游标行不亮 --hover（列表里只有游标一个标记）。
+      const hovered = await page.evaluate(
+        ({ items, at }) => Array.from(document.querySelectorAll<HTMLElement>(items))[at]?.matches(":hover") ?? false,
+        { items: opener.items ?? "#__none__", at: under.index },
+      );
+      expect(hovered, "前提：指针确实停在这一行上").toBe(true);
+      expect(await backgroundOf(page, opener, under.index), "静止指针下的非游标行不是 --hover 底色").not.toBe(await hoverColor(page));
+      expect(await isOpen(page, opener)).toBe(true);
+    });
+
+    test(`[list] ${entry.id}：指针移到非行区域不改游标${entry.id === "harness-sel-pop" ? "；移到禁用项不接管" : ""}${entry.id === "vault-switcher" ? "；失效行属游标空间，照常接管" : ""}`, async ({ page }) => {
+      await opener.prepare(page);
+      await opener.open(page);
+      const start = (await cursorOf(page, opener)).active;
+      const gap = await nonRowPoint(page, opener);
+      if (gap !== null) {
+        await pointerTo(page, gap);
+        await page.waitForTimeout(80);
+        expect((await cursorOf(page, opener)).active, "非行区不改游标").toBe(start);
+      }
+      const disabled = (await rowPoints(page, opener)).find((p) => p.disabled);
+      if (entry.id === "harness-sel-pop") expect(disabled, "夹具里有禁用项（effort 段不支持）").toBeDefined();
+      if (entry.id === "vault-switcher") expect(disabled, "夹具里有失效行").toBeDefined();
+      if (disabled !== undefined) {
+        await pointerTo(page, disabled);
+        await page.waitForTimeout(80);
+        if (entry.id === "vault-switcher") {
+          expect((await cursorOf(page, opener)).active, "失效行属键盘游标空间，指针照常接管").toBe(disabled.index);
+        } else {
+          expect((await cursorOf(page, opener)).active, "禁用项不接管").toBe(start);
+        }
+      }
+      expect(await isOpen(page, opener)).toBe(true);
+    });
+
+    const query = FILTER_QUERIES[entry.id];
+    if (query !== undefined) {
+      test(`[list] ${entry.id}：键入查询后游标按查询规则落位，静止指针不夺回；再真实移动才接管`, async ({ page }) => {
+        // 对照组：没有指针参与时，键入后游标落在哪。
+        await opener.prepare(page);
+        await opener.open(page);
+        await page.keyboard.type(query);
+        await page.waitForTimeout(400);
+        const control = await cursorOf(page, opener);
+        expect(control.count, "查询之后至少两条命中，指针才有可换的行").toBeGreaterThan(1);
+
+        // 实验组：指针先停在某一行上（游标随之接管），再键入同一个字符。
+        await opener.prepare(page);
+        await opener.open(page);
+        const points = (await rowPoints(page, opener)).filter((p) => !p.disabled);
+        const first = (await cursorOf(page, opener)).active;
+        const parked = [...points].reverse().find((p) => p.index !== first) as RowPoint;
+        await pointerTo(page, parked);
+        await expect.poll(async () => (await cursorOf(page, opener)).active).toBe(parked.index);
+        await page.keyboard.type(query);
+        await page.waitForTimeout(400);
+        expect((await cursorOf(page, opener)).active, "查询刷新把游标摆到查询规则的位置，静止指针不覆盖").toBe(control.active);
+
+        // 再真实移动（同一位置挪 3px）：指针下若是另一行，游标交给它。
+        const rows = await rowPoints(page, opener);
+        const under = await page.evaluate(
+          ({ items, x, y }) => {
+            const hit = document.elementFromPoint(x, y);
+            const row = hit?.closest(items) ?? null;
+            return row === null ? -1 : Array.from(document.querySelectorAll(items)).indexOf(row);
+          },
+          { items: opener.items ?? "#__none__", x: parked.x, y: parked.y },
+        );
+        if (under >= 0 && under !== control.active && rows.some((r) => r.index === under)) {
+          await page.mouse.move(parked.x + 3, parked.y + 1, { steps: 2 });
+          await expect.poll(async () => (await cursorOf(page, opener)).active, { message: "真实移动才接管" }).toBe(under);
+        }
+      });
+    }
+
+    if (KEYBOARD_OPENED.has(entry.id)) {
+      test(`[list] ${entry.id}：打开时指针早已静止在某行上——初态不跳，同坐标补发不接管，真实移动才接管`, async ({ page }) => {
+        await opener.prepare(page);
+        await opener.open(page);
+        const initial = (await cursorOf(page, opener)).active;
+        const points = (await rowPoints(page, opener)).filter((p) => !p.disabled);
+        const parked = [...points].reverse().find((p) => p.index !== initial) as RowPoint;
+        expect(parked, "有一条不是初态游标的可见行").toBeDefined();
+        await page.keyboard.press("Escape");
+        await expect.poll(() => isOpen(page, opener)).toBe(false);
+        // 浮层关着时把指针停到「它再打开时那一行所在的位置」，随后用键盘重开。
+        await page.mouse.move(1, 1);
+        await page.mouse.move(parked.x, parked.y, { steps: 3 });
+        await opener.open(page);
+        await page.waitForTimeout(200);
+        expect((await cursorOf(page, opener)).active, "静止指针不改初态").toBe(initial);
+        await replayMove(page, opener, parked.index, parked);
+        await page.waitForTimeout(80);
+        expect((await cursorOf(page, opener)).active, "同坐标补发不接管").toBe(initial);
+        await page.mouse.move(parked.x + 3, parked.y + 1, { steps: 2 });
+        await expect.poll(async () => (await cursorOf(page, opener)).active, { message: "真实移动才接管" }).not.toBe(initial);
+      });
+    }
+
     if (!hasModalException) {
       test(`[list] ${entry.id}：焦点离开即关闭（Tab 走开），且不抢焦点`, async ({ page }) => {
         await opener.prepare(page);

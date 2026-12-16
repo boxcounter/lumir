@@ -30,7 +30,7 @@
 import { NO_MATCH_TEXT, filterIndices, foldCase } from "./list-filter";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
-import { bindPopupNav } from "./popup-nav";
+import { bindPopupNav, pointerRowIndex } from "./popup-nav";
 import { t, tPlural } from "./copy";
 import { lineSuffixAt } from "./harness-path-link";
 
@@ -1248,6 +1248,8 @@ export function createQuickOpen(options: QuickOpenOptions): QuickOpenHandle {
       void confirm();
     },
     blocks: (event) => ime.blocks(event),
+    // 指针真实移动把游标交给指针所在行（与键盘移动同一份状态；change popup-nav-pointer-cursor-dec16）。
+    pointerTarget: (target) => pointerRowIndex(target, items, ".lumir-qo-item"),
   });
 
   // 组合期不刷新（中间串必然零命中），组合结束后补一次。

@@ -50,7 +50,7 @@ import type { CommandId, KeyBinding, KeyScope } from "./keys";
 import { t, onRelabel, interpolate } from "./copy";
 import { escapeDisposition, escapeRouter, isCloseKey, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 import { isImeKeydown } from "./ime-keys";
-import { moveCursor, popupNavIntent } from "./popup-nav";
+import { bindPopupPointer, moveCursor, pointerRowIndex, popupNavIntent } from "./popup-nav";
 import type { CopyKey } from "./copy-data";
 import { COPY } from "./copy-data";
 import { COMMAND_META, SCOPE_DESCRIPTION_KEYS, SCOPE_LABEL_KEYS } from "./command-meta";
@@ -1039,6 +1039,17 @@ export function createBindingsPanel(options: BindingsPanelOptions): BindingsPane
   captureButton.addEventListener("click", () => {
     if (capture.kind === "waiting") cancelCapture();
     else enterCapture();
+  });
+
+  // 指针接管游标（change popup-nav-pointer-cursor-dec16）：键位面板自己处理 keydown，指针部分直接用共用装配。
+  // 行集合是当前可见（未折叠）的命令行；组头、详情行、空态不在其中，指针移到那里不改游标。
+  bindPopupPointer(body, {
+    cursor: () => activeIndex,
+    setCursor: (index) => {
+      activeIndex = index;
+      updateActive();
+    },
+    pointerTarget: (target) => pointerRowIndex(target, rowElements, ".lumir-bindings-row"),
   });
 
   // 点击遮罩关闭；点在面板本身上不关（面板内要能选中文本）。

@@ -475,12 +475,12 @@ test("大纲：aria-selected 只表示键盘游标，当前段用 aria-current�
   await expect(input).toHaveAttribute("aria-activedescendant", movedId as string);
 });
 
-test("大纲：点浮层外是被动关闭（不抢焦点）、Esc 是主动关闭；hover 不清掉游标标记", async ({ page }) => {
+test("大纲：点浮层外是被动关闭（不抢焦点）、Esc 是主动关闭；指针移到游标行不改游标（与键盘移动同一份游标状态）", async ({ page }) => {
   await openToc(page);
   const popover = page.locator(".lumir-toc");
   const active = page.locator(".lumir-toc-item.is-active");
 
-  // hover 游标行：底色仍是选中带（--sel），不是 hover 底色（--hover）
+  // 指针移到游标行（change popup-nav-pointer-cursor-dec16）：游标不变，底色仍是选中带（--sel），行级 :hover 底色已删
   const background = () => active.evaluate((el) => getComputedStyle(el).backgroundColor);
   const before = await background();
   await active.hover();
@@ -883,7 +883,7 @@ test("vault：Esc 第一次只撤确认、第二次关浮层；游标移动取�
   await expect(page.locator(".cm-content")).not.toBeFocused();
 });
 
-test("vault：行与删除钮不进 Tab 遍历、Tab 不被消费；hover 不清掉游标；关闭的焦点口径", async ({ page }) => {
+test("vault：行与删除钮不进 Tab 遍历、Tab 不被消费；指针移到游标行不改游标；关闭的焦点口径", async ({ page }) => {
   await openSwitcher(page);
   const popover = page.locator(".vault-pop");
   const input = page.locator(".vault-filter");
@@ -897,7 +897,7 @@ test("vault：行与删除钮不进 Tab 遍历、Tab 不被消费；hover 不清
     await expect(del).toHaveAttribute("tabindex", "-1");
   }
 
-  // hover 游标行：底色仍是选中带，不是 hover 底色
+  // 指针移到游标行：游标不变，底色仍是选中带（行级 :hover 底色已删）
   const background = () => active.evaluate((el) => getComputedStyle(el).backgroundColor);
   const before = await background();
   await active.hover();
