@@ -11,7 +11,13 @@ import { createEscapeRouter } from "../../src/escape-router.ts";
 import {
   bindFocusLeave,
   bindPopupNav,
+  bindPopupPointer,
+  installPointerTracker,
   moveCursor,
+  pointerCoordsChanged,
+  pointerMoved,
+  pointerRowIndex,
+  resetPointerTracker,
   popupNavIntent,
   type PopupNavKeyEvent,
   type PopupNavSpec,
@@ -439,4 +445,190 @@ test("bindFocusLeave：浮层已开时鼠标按触发钮（mousedown → focusou
   fake.fire("focusout", { relatedTarget: trigger });
   docFake.fire("click", { target: trigger });
   assert.equal(left, 0);
+});
+
+// ---------------------------------------------------------------------------
+// 指针接管游标（change popup-nav-pointer-cursor-dec16）
+// ---------------------------------------------------------------------------
+
+interface FakeMouse {
+  clientX: number;
+  clientY: number;
+  target: unknown;
+}
+const mouse = (clientX: number, clientY: number, target: unknown = "row-0"): FakeMouse => ({ clientX, clientY, target });
+
+/** 目标是字符串 "row-N" 的行映射；其他（"gap" / "disabled-2"）不是可接管行。 */
+function pointerHarness(init: { cursor?: number; enabled?: PopupNavSpec["enabled"] } = {}) {
+  resetPointerTracker();
+  const state = { cursor: init.cursor ?? 0, sets: [] as number[], before: 0, accepted: 0 };
+  const fake = fakeHost();
+  const spec: PopupNavSpec = {
+    count: () => 5,
+    cursor: () => state.cursor,
+    setCursor(i) {
+      state.cursor = i;
+      state.sets.push(i);
+    },
+    accept() {
+      state.accepted += 1;
+    },
+    beforeMove() {
+      state.before += 1;
+    },
+    enabled: init.enabled,
+    pointerTarget: (target) => {
+      const m = /^row-(\d)$/.exec(String(target));
+      return m === null ? null : Number(m[1]);
+    },
+  };
+  const unbind = bindPopupNav(fake.host, spec, createEscapeRouter());
+  return { state, fake, unbind, move: (m: FakeMouse) => fake.fire("mousemove", m) };
+}
+
+test("pointerCoordsChanged：x / y 任一不同才算变化；没有上一次坐标（null）算变化（harness Skill 候选的既有口径）", () => {
+  assert.equal(pointerCoordsChanged(10, 20, 10, 20), false);
+  assert.equal(pointerCoordsChanged(10, 20, 11, 20), true);
+  assert.equal(pointerCoordsChanged(10, 20, 10, 21), true);
+  assert.equal(pointerCoordsChanged(null, null, 0, 0), true);
+});
+
+test("指针接管：坐标真实变化 → 游标移到指针所在行，不 accept", () => {
+  const h = pointerHarness();
+  h.move(mouse(5, 5, "row-0")); // 首拍只建基线
+  h.move(mouse(5, 40, "row-3"));
+  assert.deepEqual(h.state.sets, [3]);
+  assert.equal(h.state.accepted, 0, "指针移动不是接受");
+});
+
+test("指针接管：同坐标 mousemove（WKWebView 在滚动 / 重排后对静止指针补发）不改游标", () => {
+  const h = pointerHarness();
+  h.move(mouse(5, 5, "row-0"));
+  h.move(mouse(5, 5, "row-4"));
+  h.move(mouse(5, 5, "row-2"));
+  assert.deepEqual(h.state.sets, []);
+});
+
+test("指针接管：首拍（没有已知坐标）只建基线、不接管；之后的真实移动才接管", () => {
+  const h = pointerHarness();
+  h.move(mouse(7, 7, "row-4"));
+  assert.deepEqual(h.state.sets, [], "浮层打开时静止指针所在行不抢初态");
+  h.move(mouse(7, 8, "row-4"));
+  assert.deepEqual(h.state.sets, [4]);
+});
+
+test("指针接管：不注册 mouseenter / mouseover（它们会在重排把行放到静止指针下时触发）", () => {
+  const h = pointerHarness();
+  assert.equal(h.fake.count("mouseenter"), 0);
+  assert.equal(h.fake.count("mouseover"), 0);
+  assert.equal(h.fake.count("mousemove"), 1);
+});
+
+test("指针接管：目标不是可接管行（空白 / 分隔线 / 非行区）不改游标，但仍更新坐标基线", () => {
+  const h = pointerHarness();
+  h.move(mouse(1, 1, "gap"));
+  h.move(mouse(1, 2, "gap"));
+  assert.deepEqual(h.state.sets, []);
+  // 基线已是 (1,2)：同坐标落到行上不算移动
+  h.move(mouse(1, 2, "row-3"));
+  assert.deepEqual(h.state.sets, []);
+});
+
+test("指针接管：被 enabled 跳过的禁用项不接管", () => {
+  const h = pointerHarness({ enabled: (i) => i !== 2 });
+  h.move(mouse(1, 1, "row-0"));
+  h.move(mouse(1, 9, "row-2"));
+  assert.deepEqual(h.state.sets, []);
+  h.move(mouse(1, 19, "row-3"));
+  assert.deepEqual(h.state.sets, [3]);
+});
+
+test("指针接管：目标行就是当前游标行（含同一行内移动）→ 无操作，不调 setCursor 也不调 beforeMove（vault 确认态不被误取消）", () => {
+  const h = pointerHarness({ cursor: 1 });
+  h.move(mouse(1, 1, "row-1"));
+  h.move(mouse(2, 3, "row-1"));
+  h.move(mouse(4, 6, "row-1"));
+  assert.deepEqual(h.state.sets, []);
+  assert.equal(h.state.before, 0);
+});
+
+test("指针接管：移到另一行时先 beforeMove 再 setCursor", () => {
+  const h = pointerHarness({ cursor: 1 });
+  h.move(mouse(1, 1, "row-1"));
+  h.move(mouse(1, 30, "row-3"));
+  assert.equal(h.state.before, 1);
+  assert.deepEqual(h.state.sets, [3]);
+});
+
+test("指针接管：解绑后卸掉 mousemove 监听", () => {
+  const h = pointerHarness();
+  h.unbind();
+  assert.equal(h.fake.count("mousemove"), 0);
+  assert.equal(h.fake.count("keydown"), 0);
+});
+
+test("指针接管：没有 pointerTarget 的浮层（候选类 / 旧形态）不挂 mousemove", () => {
+  const fake = fakeHost();
+  bindPopupNav(fake.host, { count: () => 1, cursor: () => 0, setCursor() {}, accept() {} }, createEscapeRouter());
+  assert.equal(fake.count("mousemove"), 0);
+});
+
+test("bindPopupPointer：单独装配（键位面板这类自己处理 keydown 的浮层）", () => {
+  resetPointerTracker();
+  const fake = fakeHost();
+  let cursor = 0;
+  bindPopupPointer(fake.host, {
+    cursor: () => cursor,
+    setCursor: (i) => { cursor = i; },
+    pointerTarget: (t) => (t === "r" ? 2 : null),
+  });
+  fake.fire("mousemove", mouse(0, 0, "x"));
+  fake.fire("mousemove", mouse(0, 5, "r"));
+  assert.equal(cursor, 2);
+});
+
+test("全局指针跟踪：同一事件只比较一次——全局捕获监听先写坐标，浮层监听读到的仍是『是否真实移动』的同一判定", () => {
+  resetPointerTracker();
+  const win = fakeHost();
+  const dispose = installPointerTracker(win.host);
+  const popup = fakeHost();
+  let cursor = 0;
+  bindPopupPointer(popup.host, {
+    cursor: () => cursor,
+    setCursor: (i) => { cursor = i; },
+    pointerTarget: (t) => (t === "r1" ? 1 : null),
+  });
+  const deliver = (m: FakeMouse): void => {
+    win.fire("mousemove", m); // 捕获阶段：全局先收
+    popup.fire("mousemove", m);
+  };
+  deliver(mouse(3, 3, "x"));
+  deliver(mouse(3, 9, "r1"));
+  assert.equal(cursor, 1, "真实移动不会因全局监听先写坐标而被吃掉");
+  cursor = 0;
+  deliver(mouse(3, 9, "r1"));
+  assert.equal(cursor, 0, "同坐标补发被忽略");
+  dispose();
+  assert.equal(win.count("mousemove"), 0);
+});
+
+test("全局指针跟踪：浮层打开前指针就有基线——打开后补发同坐标事件不接管；没有基线的首拍才只建基线", () => {
+  resetPointerTracker();
+  const win = fakeHost();
+  installPointerTracker(win.host);
+  win.fire("mousemove", mouse(10, 10, "x")); // 浮层还没开，指针已在这里
+  assert.equal(pointerMoved(mouse(10, 10)), false);
+  assert.equal(pointerMoved(mouse(11, 10)), true);
+});
+
+test("pointerRowIndex：目标在行内（后代也算）→ 行下标；不在任何行 → null", () => {
+  const rowEls = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const inner = { closest: (sel: string) => (sel === ".row" ? rowEls[1] : null) };
+  const outside = { closest: () => null };
+  assert.equal(pointerRowIndex(inner, rowEls, ".row"), 1);
+  assert.equal(pointerRowIndex(outside, rowEls, ".row"), null);
+  assert.equal(pointerRowIndex(null, rowEls, ".row"), null);
+  assert.equal(pointerRowIndex("text", rowEls, ".row"), null);
+  // closest 命中了但不在登记行集合里（例如另一个浮层的同名类）→ null
+  assert.equal(pointerRowIndex({ closest: () => ({ id: "z" }) }, rowEls, ".row"), null);
 });

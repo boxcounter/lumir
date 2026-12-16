@@ -39,7 +39,7 @@ import type { EditorHandle, EditorSession } from "./editor";
 import { isDocSession } from "./session-kind";
 import { TAB_GOTO_IDS } from "./keys";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { bindFocusLeave, bindPopupNav } from "./popup-nav";
+import { bindFocusLeave, bindPopupNav, pointerRowIndex } from "./popup-nav";
 import type { CommandRunner } from "./keys";
 import { NAVIGATION_HIGHLIGHT_MS } from "./navigation-highlight";
 import { baseName } from "./tree";
@@ -942,6 +942,8 @@ class TabContextMenu implements TabContextMenuHandle {
       cursor: () => this.activeIndex,
       setCursor: (index) => this.setActive(index),
       accept: (index) => this.activate(index),
+      // 指针真实移动接管游标（change popup-nav-pointer-cursor-dec16）。
+      pointerTarget: (target) => pointerRowIndex(target, this.items, ".ft-menu-item"),
     });
     bindFocusLeave(menu, () => this.close(false));
     // 菜单里的项不夺焦点（与树菜单同一手法）：mousedown 一旦夺焦，随后的 click 落在已

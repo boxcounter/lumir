@@ -21,7 +21,7 @@
 
 import { keyToken } from "./keys";
 import { escapeRouter, registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { bindFocusLeave, bindPopupNav } from "./popup-nav";
+import { bindFocusLeave, bindPopupNav, pointerRowIndex } from "./popup-nav";
 
 // ---------------------------------------------------------------------------
 // 文案（编号见 文案-Copy.md 的 D125 起；本模块是它们唯一一份字面量）
@@ -183,6 +183,8 @@ class TreeContextMenu implements TreeContextMenuHandle {
       cursor: () => this.activeIndex,
       setCursor: (index) => this.setActive(index),
       accept: (index) => this.activate(index),
+      // 指针真实移动接管游标（change popup-nav-pointer-cursor-dec16）；分隔线不在 items 里，不接管。
+      pointerTarget: (target) => pointerRowIndex(target, this.items, ".ft-menu-item"),
     });
     bindFocusLeave(menu, () => this.close(false));
     // 菜单内的项不夺焦点（与 vault 浮层的行同一手法）：mousedown 一旦夺焦，随后的 click

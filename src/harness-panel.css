@@ -314,10 +314,6 @@
   cursor: pointer;
   transition: background var(--dur-ui) var(--ease-standard);
 }
-.lumir-hp-sesspop-item:hover {
-  background: var(--hover);
-  color: var(--text);
-}
 /* 历史会话清单（M392，design §6.1 极简选择器；M406 起浮层只有它——「新建会话」动作项
    退场，新建归首行加号钮）：每行 = 恢复钮（会话名 ellipsis + 时间读数 micro 灰）+ 删除钮
    （×，行内两步确认）。 */
@@ -1681,10 +1677,6 @@
   cursor: pointer;
   transition: background var(--dur-ui) var(--ease-standard);
 }
-.lumir-hp-selpop-item:hover {
-  background: var(--hover);
-  color: var(--text);
-}
 .lumir-hp-selpop-item .lumir-hp-selpop-check {
   flex: none;
   width: 14px;
@@ -1715,10 +1707,6 @@
 .lumir-hp-selpop-sec.is-disabled .lumir-hp-selpop-item {
   color: var(--text-3);
   cursor: default;
-}
-.lumir-hp-selpop-sec.is-disabled .lumir-hp-selpop-item:hover {
-  background: none;
-  color: var(--text-3);
 }
 .lumir-hp-selpop-hint {
   padding: var(--sp-1) var(--sp-3) var(--sp-2);
@@ -1826,10 +1814,6 @@
   text-align: left;
   cursor: pointer;
   transition: background var(--dur-ui) var(--ease-standard);
-}
-.lumir-hp-permpop-item:hover {
-  background: var(--hover);
-  color: var(--text);
 }
 /* check 格与合并浮层同一配方：14px 固定宽，未勾选留空保证纵对齐（释义换行也不影响
    左缘对齐——check 格 flex:none）。 */

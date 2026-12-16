@@ -11,6 +11,10 @@
 //      逐条目核对登记的 `markers`（该条目接入 helper 的那处调用片段）出现在模块代码里——评审 r1 P3-8：只判模块级时，
 //      三个 harness 菜单里任何一个回退成手写都不会红；
 //      仍然存在的盲区（行为层由矩阵场景兜底）：手写判断换成扫描器认不出的形态（拆成变量、查表）时本判据不红。
+//   ③b 指针接管（change popup-nav-pointer-cursor-dec16）：kind 为 list 的模块必须接入共用的指针接管（`pointerTarget` 字段或
+//      `bindPopupPointer(`），且不得手写行级 `mousemove` / `mouseenter` / `mouseover` 监听改游标（第二份「指针悬停」真源）；
+//      `src/harness-panel.ts` 例外于「不得手写」那半：该模块同时有 hover 提示泡（mouseenter）与候选类的坐标判据监听，
+//      由逐条目 markers 钉住三个菜单的接入。候选类 / 非列表类不要求；
 //   ④ 声明：list / candidate 必须有 hint（row 的选择器在源码里查得到；exempt 带非空理由）；每条显式例外的测试指针文件存在；
 //   ⑤ pane：kind 为 pane 的 id 恰是源码里以 `"pane"` 登记的那些；
 //   ⑥ owner：登记表的 owner 与源码里 `registerEscapeLayer` 的第四参一致（⌃G 只关焦点所在 pane 的层）。
@@ -104,6 +108,9 @@ const HAND_CTRL_KEY = /["'`]Ctrl-[NnPp]["'`]/;
 /** 手写的按字母键判断（旧 skill-menu 的 `ctrlKey && key === "n"` 形态）：`key === "n"` / `key.toLowerCase() === "p"`。 */
 const HAND_KEY_LETTER = /\bkey(?:\.toLowerCase\(\))?\s*={2,3}\s*["'`][np]["'`]/;
 
+/** 手写的行级指针监听（旧 link-menu 的 `mouseenter` 改游标形态）。 */
+const HAND_POINTER_LISTENER = /addEventListener\(\s*["'`](?:mousemove|mouseenter|mouseover)["'`]/;
+
 /** 全部判据：返回违规列表（空 = 通过）。纯函数，反向输入直接喂变异体。 */
 function check(registry: readonly PopupEntry[], sources: Sources, fileExists: (p: string) => boolean): string[] {
   const violations: string[] = [];
@@ -130,6 +137,12 @@ function check(registry: readonly PopupEntry[], sources: Sources, fileExists: (p
       if (HAND_KEY_LETTER.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含手写的按字母键判断（key === "n" / "p"，用 popupNavIntent / isCtrlLineKey）`);
       for (const marker of entry.markers ?? []) {
         if (!code.includes(marker)) violations.push(`③ ${entry.id}：${entry.module} 里找不到该条目接入 helper 的调用 ${marker}`);
+      }
+      if (entry.kind === "list") {
+        if (!/\bpointerTarget\b|\bbindPopupPointer\(/.test(code)) violations.push(`③b ${entry.id}：${entry.module} 没有接入指针接管（pointerTarget / bindPopupPointer）`);
+        if (entry.module !== "src/harness-panel.ts" && HAND_POINTER_LISTENER.test(code)) {
+          violations.push(`③b ${entry.id}：${entry.module} 含手写的行级 mousemove / mouseenter / mouseover 监听（用 pointerTarget 声明，判据在 popup-nav）`);
+        }
       }
       if (HAND_CLAMP.test(code)) violations.push(`③ ${entry.id}：${entry.module} 含自写的钳制下标运算（用 moveCursor）`);
     }
@@ -286,4 +299,42 @@ test("反向⑥：把 search 的 owner 从 editor 改回缺省（global）/ 把 
   assert.ok(check(POPUP_REGISTRY, a, exists).some((v) => v.startsWith("⑥") && v.includes("search")));
   const b = withSource("src/harness-panel.ts", (t) => t.replace('closePermPop, "popup", "harness"', "closePermPop"));
   assert.ok(check(POPUP_REGISTRY, b, exists).some((v) => v.startsWith("⑥") && v.includes("harness-perm-pop")));
+});
+
+test("反向③b：持焦列表类去掉 pointerTarget 接入 → 判红并指出条目", () => {
+  const sources = withSource("src/tabs.ts", (text) => text.replace("pointerTarget:", "pointerTargetRemoved:"));
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  assert.ok(violations.some((v) => v.startsWith("③b") && v.includes("tab-menu") && v.includes("没有接入指针接管")), violations.join("\n"));
+});
+
+test("反向③b：换回手写 mouseenter / mousemove / mouseover 改游标 → 判红", () => {
+  for (const type of ["mouseenter", "mousemove", "mouseover"]) {
+    const sources = withSource("src/link-menu.ts", (text) => text + `\nfunction hand(el: HTMLElement) { el.addEventListener("${type}", () => {}); }\n`);
+    const violations = check(POPUP_REGISTRY, sources, exists);
+    assert.ok(violations.some((v) => v.startsWith("③b") && v.includes("link-menu") && v.includes("手写")), type + "\n" + violations.join("\n"));
+  }
+});
+
+test("反向③b：注释里提到 mouseenter 不算手写（只看代码）", () => {
+  const sources = withSource("src/link-menu.ts", (text) => text + '\n// 以前这里是 el.addEventListener("mouseenter", …)\n');
+  assert.deepEqual(check(POPUP_REGISTRY, sources, exists), []);
+});
+
+test("反向③b：键位面板（自己处理 keydown，用 bindPopupPointer）去掉接入 → 判红", () => {
+  const sources = withSource("src/bindings-panel.ts", (text) => text.replace("bindPopupPointer(body", "legacyPointer(body"));
+  assert.ok(check(POPUP_REGISTRY, sources, exists).some((v) => v.startsWith("③") && v.includes("bindings-panel") && v.includes("bindPopupPointer")));
+});
+
+test("反向③b（逐条目）：把 bindMenuCursor 共享函数体里的指针接入拿掉 → 三个 harness 菜单条目都判红", () => {
+  // 三个菜单共用 bindMenuCursor 的 pointerTarget；marker 钉「共享函数体里有接入」，拿掉时三条都红；
+  // 把某一个菜单退回手写时只有该条红（反向③逐条目用例已覆盖）。
+  const sources = withSource("src/harness-panel.ts", (text) => text.replace("pointerRowIndex(target, menuCursorItems(pop, selector), selector)", "null"));
+  const violations = check(POPUP_REGISTRY, sources, exists);
+  for (const id of ["harness-sel-pop", "harness-perm-pop", "harness-sess-pop"]) {
+    assert.ok(violations.some((v) => v.includes(id) && v.includes("pointerRowIndex")), id + "\n" + violations.join("\n"));
+  }
+});
+
+test("harness-panel 里的 hover 提示泡 mouseenter 与候选类 mousemove 不触发③b（该模块只靠 markers 钉三个菜单）", () => {
+  assert.deepEqual(check(POPUP_REGISTRY, real, exists), []);
 });

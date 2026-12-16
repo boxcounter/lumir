@@ -2386,9 +2386,7 @@ body {
 .lumir-bindings-capture-state[hidden] {
   display: none;
 }
-.lumir-bindings-row:hover {
-  background: var(--hover);
-}
+/* 行级 :hover 底色已删（change popup-nav-pointer-cursor-dec16）：指针真实移动接管游标，列表里只有游标一个标记。 */
 .lumir-bindings-label {
   flex: 1;
   min-width: 0;
@@ -3057,17 +3055,9 @@ body {
   background: var(--sel);
   font-weight: var(--fw-emphasis);
 }
-/* hover 与选中同族（design §2.7 #1 的类推行：is-active = 树选中态、hover = --hover）——
-   声明在选中态之后，与 .ft-row 的次序一致（同一心智模型：悬停反馈压过常驻选中底色）。 */
-.lumir-toc-item:hover,
-.lumir-qo-item:hover {
-  background: var(--hover);
-}
-/* 游标行悬停不得丢掉游标标记（change fix-selector-ime-aria-nov25）：底色保持 --sel，inset 1px
-   描边由上面的 .is-active 规则提供。只覆盖 TOC；Quick Open 的 hover 口径不在本 change 面内。 */
-.lumir-toc-item.is-active:hover {
-  background: var(--sel);
-}
+/* 大纲 / 快速打开的行没有行级 :hover 底色（change popup-nav-pointer-cursor-dec16）：指针真实移动把游标交给
+   指针所在行，游标行的底色与描边由文件末尾的列表游标行共用块给出；原先的 :hover 底色与
+   .is-active:hover 例外随之删除。 */
 /* 快速打开行的路径两段（M702，change overlay-width-contract-oct24 design §4 / W5）：
    目录前缀先收缩、**文件名整体不先裁**——旧的单行尾省略会把文件名（路径的身份主体）
    整段吃掉（M698 实测：77 字符深层路径裁 42.5%，文件名消失）。两段拼接后的 textContent
@@ -3278,14 +3268,8 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.vault-row:hover {
-  background: var(--hover);
-}
-/* 游标行悬停不得丢掉游标标记（change fix-selector-ime-aria-nov25）：底色保持 --sel，inset 1px
-   描边由 .is-active 规则提供。当前项（is-current）的悬停口径不变——它另有 ✓ / 「当前」标记。 */
-.vault-row.is-active:hover {
-  background: var(--sel);
-}
+/* vault 行没有行级 :hover 底色，也不再需要 .is-active:hover 例外（change popup-nav-pointer-cursor-dec16）：
+   指针真实移动接管游标，游标行的底色与描边由文件末尾的共用块给出。行内的删除钮 / 确认钮保留各自的 :hover。 */
 /* 当前项（定稿 .pop-row.cur，index.html:705-707）：常驻 --sel + 名 550 + ✓ 槽位 +
    「当前」flag 右对齐——accent 实心点与非当前行灰点退场，非当前行留空槽对齐。 */
 .vault-row.is-current {
@@ -3529,10 +3513,7 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.ft-menu-item:hover,
-.tab-menu-item:hover {
-  background: var(--hover);
-}
+/* 文件树 / 标签菜单项没有行级 :hover 底色（change popup-nav-pointer-cursor-dec16）：游标行样式见文件末尾的共用块。 */
 /* 破坏性项（移到废纸篓）：固定尾部、以分隔线隔开，颜色用 --danger。标签菜单没有这一档，
    因此下面这条不给 .tab-menu-item 加对。 */
 .ft-menu-item.is-danger {
@@ -3870,7 +3851,6 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.lumir-link-menu-item:hover,
 .lumir-link-menu-item.is-current {
   background: var(--hover);
   color: var(--text);
@@ -3883,12 +3863,10 @@ body {
   color: var(--text-3);
   white-space: nowrap;
 }
-:root[data-theme="eink"] .lumir-link-menu-item:hover,
 :root[data-theme="eink"] .lumir-link-menu-item.is-current {
   background: var(--sel);
   color: var(--sel-text);
 }
-:root[data-theme="eink"] .lumir-link-menu-item:hover .lumir-link-menu-hint,
 :root[data-theme="eink"] .lumir-link-menu-item.is-current .lumir-link-menu-hint {
   color: inherit;
 }
@@ -3899,8 +3877,10 @@ body {
    `inset 0 0 0 1px currentColor` 内描边、eink 前景 `--sel-text`；各面 MUST NOT 再写自己的一份。
    新游标面在这两组里登记（tests/visual/scenes/selection-focus-style-dec16.spec.ts 逐面核对计算值）。
 
-   为什么放在文件末尾、为什么两条用 :where 降特异度：本块只迁走游标声明，hover 规则一条不动
-   （hover 与游标的关系归各浮层规格与 keymap-commands 统一导航合同，见 popup-nav-pointer-cursor-dec16）。
+   为什么放在文件末尾、为什么 wikilink 候选一条仍用 :where 降特异度：hover 与游标的关系归各浮层规格与
+   keymap-commands 统一导航合同。popup-nav-pointer-cursor-dec16 已删持焦列表类的行级 :hover，快速打开
+   因此还原为普通选择器；wikilink 候选（link-suggest）不在指针接管范围、:hover 底色保留，它的 :where
+   降特异度仍是保住「悬停压过游标」旧结果的手段，不还原。（以下为迁移时的原说明。）
    迁移前各面的「游标 vs 悬停」胜负由源码次序决定，有的游标在 hover 之后（vault / 文件树 / 标签菜单 /
    键位面板：游标胜），有的在之前（快速打开 / wikilink 候选：悬停胜）。块放在末尾保住前一类；后一类
    用 `:where(...)` 把选择器降到 (0,1,0)，仍压过各自基底规则、但输给 (0,2,0) 的 :hover——与迁移前
@@ -3911,7 +3891,7 @@ body {
    破坏性项 `.ft-menu-item.is-danger.is-active` 的 `--danger-tint` 底色例外 (0,3,0) 保留在原处，
    只共享本块的描边与 eink 前景。`outline: none`：游标行不叠加下方的默认焦点框。 */
 .lumir-toc-item.is-active,
-:where(.lumir-qo-item).is-active,
+.lumir-qo-item.is-active,
 .vault-row.is-active,
 .ft-menu-item.is-active,
 .tab-menu-item.is-active,

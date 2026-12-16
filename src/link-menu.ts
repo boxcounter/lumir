@@ -20,7 +20,7 @@
 
 import { t } from "./copy";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
-import { bindFocusLeave, bindPopupNav } from "./popup-nav";
+import { bindFocusLeave, bindPopupNav, pointerRowIndex } from "./popup-nav";
 
 /** 打开项的措辞类别：决定文案，不决定能不能开（打开许可只由 Rust 侧判定）。 */
 export type LinkOpenKind = "browser" | "mail" | "default-app";
@@ -219,7 +219,6 @@ class LinkMenu implements LinkMenuHandle {
       // 点项不夺焦点（click 要活到执行）；只挂在项上，不挂容器（目标行要能选中文字）。
       el.addEventListener("mousedown", (event) => event.preventDefault());
       el.addEventListener("click", () => row.run());
-      el.addEventListener("mouseenter", () => this.setCursor(index, false));
       menu.append(el);
       return { el, run: row.run };
     });
@@ -229,6 +228,10 @@ class LinkMenu implements LinkMenuHandle {
       cursor: () => this.cursor,
       setCursor: (index) => this.setCursor(index, true),
       accept: (index) => this.items[index]?.run(),
+      // 指针真实移动接管游标（取代此前的 mouseenter：目标一进入就换游标，不区分静止指针；
+      // change popup-nav-pointer-cursor-dec16）。
+      pointerTarget: (target) =>
+        pointerRowIndex(target, this.items.map((item) => item.el), ".lumir-link-menu-item"),
       // Tab 与 Esc / ⌃G 同为主动关闭：焦点回发起处（链接菜单 requirement），默认焦点遍历不再走。
       extra: (_event, token) => {
         if (token !== "Tab" && token !== "Shift-Tab") return false;

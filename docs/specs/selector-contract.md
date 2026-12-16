@@ -135,16 +135,16 @@ Skill 候选允许向上覆盖 transcript；垂直夹取宿主 SHALL 是**面板
 `compositionend` 之后 SHALL 按**最终文档**重算一次（CM 的 pending MutationRecord 清空后），MUST NOT
 在 `compositionend` 的同步路径里抢确认 `Enter`——确认拍归输入法，候选只看组合结束后的文档。
 
-### C6 — 游标呈现：两种已登记变体，hover 不抹掉标记
+### C6 — 游标呈现：两种已登记变体，列表里只有一个游标标记
 
-同一时刻至多一个游标标记，且该标记 SHALL 在 hover 下仍然可辨。允许两种已登记呈现，按行形状选择，
+同一时刻至多一个游标标记。持焦列表类浮层的行没有行级 `:hover` 底色：指针真实移动接管游标，静止指针不夺游标（`keymap-commands`「浮层的统一导航合同」的指针接管条款）；候选类（Skill / wikilink）不在该强制范围，其悬停仍按各自规格。允许两种已登记呈现，按行形状选择，
 MUST NOT 为了「统一」强行改成一种：
 
 - **band**：单行行（Quick Open / TOC / wikilink）——`--sel` 底 + inset 1px `currentColor`；
 - **bar**：两列密集行（Skill）——`--hover` 底 + 2px `--accent` 左条，eink 下另加 1px outline。
 
-两种变体都必须满足「eink 靠线宽 / 明度而不是色相」「hover 不得移除游标标记」「当前项（标记）与
-游标可区分」。悬停底色与游标底色叠加时，游标标记的线宽 / 描边 MUST 保留。
+两种变体都必须满足「eink 靠线宽 / 明度而不是色相」「当前项（标记）与游标可区分」。仍保留悬停底色的候选类，
+悬停底色与游标底色叠加时，游标标记的线宽 / 描边 MUST 保留。
 
 ### C7 — 键盘等价与消费口径
 

@@ -37,7 +37,7 @@ import type { VaultListEntry } from "./bindings/VaultListEntry";
 import type { VaultSession } from "./bindings/VaultSession";
 import type { EditorSession, ScrollSnapshot } from "./editor";
 import { bindImeLifecycle, imeEnterAdmission } from "./ime-keys";
-import { bindPopupNav, type PopupNavSpec } from "./popup-nav";
+import { bindPopupNav, pointerRowIndex, type PopupNavSpec } from "./popup-nav";
 import {
   escapeRouter,
   isCloseKey,
@@ -1789,6 +1789,15 @@ class VaultSwitcher implements VaultSwitcherHandle {
         return true;
       },
       extra: (_event, token) => (token === "Delete" || token === "Backspace") && this.removeFromKeyboard(),
+      // 指针真实移动接管游标（change popup-nav-pointer-cursor-dec16）。按行外壳匹配：行右侧的删除钮不在
+      // `.vault-row` 里、却在行的视觉范围内，指针走到 × 上仍是「在这一行上」。失效行（aria-disabled）属游标空间，
+      // 照常接管；游标移动前的 `beforeMove` 取消确认态，与键盘移动同口径。
+      pointerTarget: (target) =>
+        pointerRowIndex(
+          target,
+          this.rows.map((row) => row.parentElement),
+          ".vault-row-wrap",
+        ),
     };
   }
 }
