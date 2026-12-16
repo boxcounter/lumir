@@ -439,6 +439,9 @@ pub struct SessionContext<'a> {
     /// **只在交互路径**（`tool_policy = None`）对模型可见 / 可执行（[`Self::cron_port`] 的判据）。
     /// 单测直接构造上下文时缺省 `None`。
     cron: Option<std::sync::Arc<dyn crate::cron::CronPort>>,
+    /// 本轮持有的全局并发名额（change harness-multisession-dec16）：等待批准期间让出、批准后续跑
+    /// 优先重取。单测直接构造上下文时缺省 `None`（不占额度）。
+    turn_slot: Option<std::sync::Arc<super::scheduler::TurnSlot>>,
     /// 验收构建（`acceptance-web` feature）的 Web 端口覆盖：普通构建没有这个字段，
     /// 生产装配始终从官方 provider 现建。只在合成 HTTP 集成测试里注入。
     #[cfg(feature = "acceptance-web")]
@@ -529,6 +532,7 @@ impl<'a> SessionContext<'a> {
             hub,
             tool_policy,
             cron: None,
+            turn_slot: None,
             #[cfg(feature = "acceptance-web")]
             web_port_override: None,
         }
@@ -546,6 +550,15 @@ impl<'a> SessionContext<'a> {
 
     /// 注入调度工具端口（`turn::run_turn` 的接线点）：交互路径持有一个，
     /// [`Self::cron_port`] 在交接契约槽位仍返回 `None`——可见面与可执行面共用一个判据。
+    /// 挂上本轮的并发名额（`turn::run_turn_inner` 在取到名额后调用）。
+    pub fn with_turn_slot(
+        mut self,
+        slot: Option<std::sync::Arc<super::scheduler::TurnSlot>>,
+    ) -> Self {
+        self.turn_slot = slot;
+        self
+    }
+
     pub fn with_cron_port(
         mut self,
         port: Option<std::sync::Arc<dyn crate::cron::CronPort>>,
@@ -700,11 +713,37 @@ impl RunContext for SessionContext<'_> {
             escalate.as_ref(),
         ));
         // 未决批准项不自动超时通过：通道失效（会话重置 / vault 切换）⇒ 判过期，不执行。
-        match rx.recv() {
+        // 等待批准期间让出并发名额：两张没处理的批准卡不能把额度占满（design D4）。
+        if let Some(slot) = &self.turn_slot {
+            slot.park();
+        }
+        let outcome = match rx.recv() {
             Ok(ApprovalSignal::Decided(decision)) => ApprovalOutcome::Decided(decision),
             Ok(ApprovalSignal::Withdrawn) => ApprovalOutcome::Withdrawn,
             Err(_) => ApprovalOutcome::Stale,
+        };
+        // 批准后续跑：按「续跑优先」重新取名额；排队期间若被停止则放弃等待（本轮正在收口）。
+        if let Some(slot) = self.turn_slot.clone() {
+            let runtime = self.runtime;
+            let scope = self.scope;
+            let sink = self.sink;
+            let queued = std::cell::Cell::new(false);
+            let got = slot.resume(
+                &|| {
+                    runtime
+                        .with_session(scope, |s| s.abort_requested())
+                        .unwrap_or(true)
+                },
+                &|stats| {
+                    queued.set(true);
+                    sink.emit(events::turn_queued(stats, true));
+                },
+            );
+            if got && queued.get() {
+                sink.emit(events::turn_dequeued(slot.stats()));
+            }
         }
+        outcome
     }
 
     fn approval_policy(&self) -> ApprovalPolicy {

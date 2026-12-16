@@ -4142,6 +4142,12 @@ pub fn harness_set_thinking_effort(
     runtime.set_thinking_effort(&scope, &config, effort)
 }
 
+/// 全局并发闸读数（会话列表脚注「同时运行 N / 上限 · 排队 K」；列表每次打开现拉一次）。
+#[tauri::command(rename_all = "snake_case")]
+pub fn harness_turn_gate() -> scheduler::TurnGateStats {
+    scheduler::TurnGate::global().stats()
+}
+
 /// 从留存文件恢复会话（change reshape-harness-session-recording 的恢复入口）：
 /// `session_id` 是 `sessions/<vault 稳定 id>/<id>.jsonl` 的文件名（形态校验防目录穿越）。读源文件
 /// 最后一条会话轮次 `llm_request` 的完整请求体，system + messages 原样灌进新会话并

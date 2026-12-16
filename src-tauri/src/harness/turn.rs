@@ -377,6 +377,39 @@ fn run_turn_inner<R: tauri::Runtime>(
             return;
         }
     };
+    // 全局并发闸（change harness-multisession-dec16 design D4）：交互会话的在途轮次最多 2 个，
+    // 超出排队；无人值守运行槽（隔离 runtime）不占额度。排队期间可被停止——停止的排队轮次
+    // 没有 `llm_request`，也就不留恢复文件。
+    let turn_slot = if runtime.is_isolated() {
+        None
+    } else {
+        let was_queued = std::cell::Cell::new(false);
+        let slot = super::scheduler::TurnSlot::acquire(
+            super::scheduler::TurnGate::global(),
+            &|| {
+                runtime
+                    .with_session(&scope, |s| s.abort_requested())
+                    .unwrap_or(true)
+            },
+            &|stats| {
+                was_queued.set(true);
+                sink.emit(events::turn_queued(stats, false));
+            },
+        );
+        match slot {
+            Some(slot) => {
+                if was_queued.get() {
+                    sink.emit(events::turn_dequeued(slot.stats()));
+                }
+                Some(std::sync::Arc::new(slot))
+            }
+            None => {
+                emit_terminal_on(&runtime, &scope, &sink, events::aborted());
+                runtime.release_turn(&scope);
+                return;
+            }
+        }
+    };
     let mut title_job = None;
     // `input` / `origin` 要被 `catch_unwind` 闭包**取得所有权**（循环本体按值消费），而闭包
     // 不能是 `move`——`sink` / `runtime` / `scope` / `config` / `client` 在其后仍要用。用
@@ -390,7 +423,8 @@ fn run_turn_inner<R: tauri::Runtime>(
             SessionContext::new_with_owned_sink(&sink, Some(owned), &runtime, &scope, &config)
                 .with_cron_port(Some(std::sync::Arc::new(crate::CronToolPort::new(
                     app.clone(),
-                ))));
+                ))))
+                .with_turn_slot(turn_slot.clone());
         let input = input_slot.take().expect("回合输入只消费一次");
         title_job = run_turn_core_with_mode(&mut ctx, &config, input, origin_slot, client.as_mut());
     }))
@@ -5205,8 +5239,8 @@ mod tests {
         );
         assert_eq!(
             calls_of(production, "emit_terminal_on"),
-            4,
-            "无上下文的终态发射语句数变了（预期 4：交互的配置级与 panic、自动回合的配置级与 panic）"
+            5,
+            "无上下文的终态发射语句数变了（预期 5：交互的配置级、panic 与排队期间被停止，自动回合的配置级与 panic）"
         );
     }
 

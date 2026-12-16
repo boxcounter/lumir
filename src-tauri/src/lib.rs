@@ -244,6 +244,7 @@ pub fn run() {
             // 历史会话列举（M395，change reshape-harness-session-recording 任务 2.1）：
             // 面板会话选择器的数据源，过滤与恢复命令同一 vault 归属口径。
             harness::harness_list_sessions,
+            harness::harness_turn_gate,
             // 历史会话删除（M406）：选择器行内删除入口的后端，活跃会话拒删。
             harness::harness_delete_session,
             harness::harness_withdraw,

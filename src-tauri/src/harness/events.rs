@@ -574,6 +574,28 @@ pub fn plan(items: &[super::plan::PlanItem]) -> serde_json::Value {
 }
 
 /// 与 done/error 同一出口回 idle，composer 立即可开新一轮。
+/// `{"type":"turn_queued",running,queued,limit,resumed}`：全局并发闸额度已满，本轮（或批准后的续跑）
+/// 进入排队（change harness-multisession-dec16）。`resumed=true` 是批准后等续跑名额。
+pub fn turn_queued(stats: super::scheduler::TurnGateStats, resumed: bool) -> serde_json::Value {
+    serde_json::json!({
+        "type": "turn_queued",
+        "running": stats.running,
+        "queued": stats.queued,
+        "limit": stats.limit,
+        "resumed": resumed,
+    })
+}
+
+/// `{"type":"turn_dequeued",running,queued,limit}`：排队的轮次拿到名额，开始（继续）运行。
+pub fn turn_dequeued(stats: super::scheduler::TurnGateStats) -> serde_json::Value {
+    serde_json::json!({
+        "type": "turn_dequeued",
+        "running": stats.running,
+        "queued": stats.queued,
+        "limit": stats.limit,
+    })
+}
+
 pub fn aborted() -> serde_json::Value {
     serde_json::json!({"type": "aborted"})
 }
