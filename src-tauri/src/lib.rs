@@ -2941,6 +2941,7 @@ mod cron_runtime_tests {
     /// （点击不得被误路由到会话切换，也不得吞掉 cron 的点击）。
     #[test]
     fn session_notification_ids_round_trip_and_never_shadow_cron_ids() {
+        use crate::parse_session_notification_id;
         assert_eq!(
             parse_session_notification_id("lumir-hs:42:approval:1700000000000"),
             Some((42, "approval".to_string()))
