@@ -5341,8 +5341,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** 视图绑定的逻辑会话令牌（一份视图只绑定一个会话）。`null` = 还没有会话（空槽）。会话级命令
    *  经 `setHarnessSessionTokenSource` 带上它，后端据此钉住会话；切走当前会话不改变在途会话。 */
   let viewToken: number | null = null;
-  /** 空槽里刚发出首条消息、尚未得知令牌的窗口：此间到达的第一条带令牌的当前 vault 事件即本视图
-   *  会话的令牌（`adoptViewToken`）。窗口外令牌未知的事件一律按后台会话处理，MUST NOT 被空视图收养。 */
+  /** 空槽里刚发出首条消息、尚未得知令牌的窗口（保留作诊断；收养判据见 `routesToView`）。 */
   let adoptWindow = false;
   setHarnessSessionTokenSource(() => viewToken);
   // 账本变化 → 入口条、标题栏聚合读数、已打开的会话浮层行（函数声明提升，晚于此处定义的面板元素
@@ -5385,13 +5384,26 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
   /** 事件是否属于视图会话（design D3）：当前 vault + 令牌吻合；令牌缺失（旧后端 / 单测）按视图会话；
    *  空槽里刚发出首条消息的窗口内，第一条**账本里没见过**的令牌被收养为视图会话。 */
-  function routesToView(vault: string, token: number | null): boolean {
+  function routesToView(vault: string, token: number | null, eventType: HarnessEvent["type"]): boolean {
     if (!inCurrentVault(vault, currentVault)) return false;
     if (token === null || viewToken === token) return true;
-    if (viewToken === null && adoptWindow && sessionBook.vaultOf(token) === null) {
+    // 收养：账本里没见过的令牌——空槽里的首条事件，或比视图令牌更新的新会话（令牌进程内单调；
+    // 新会话只可能由视图自己的动作 / cron 点击运行产生，回执可能晚于它的第一条事件，V6 的现场）。
+    // 后台会话一旦见过就在账本里，令牌再小再大都不会被收养。
+    if (sessionBook.vaultOf(token) === null && (viewToken === null || token > viewToken)) {
       viewToken = token;
       adoptWindow = false;
-      if (currentVault !== null) sessionBook.dispatch(currentVault, token, { type: "turn_started" });
+      // 只有轮次内容类事件才表示「这个会话在跑」；留存健康等旁路事件不改账本档位。
+      const turnEvent =
+        eventType === "text_chunk" ||
+        eventType === "reasoning_chunk" ||
+        eventType === "tool_call" ||
+        eventType === "approval_request" ||
+        eventType === "turn_queued" ||
+        eventType === "auto_turn_started";
+      if (turnEvent && currentVault !== null) {
+        sessionBook.dispatch(currentVault, token, { type: "turn_started" });
+      }
       return true;
     }
     return false;
@@ -8709,6 +8721,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 旧会话身份在**发起时**定格：回执落地时水位可能已被 B 的事件推进，退役必须只针对旧值。
     const previousToken = sessionTokens.watermark(actionVault);
     withdrawInFlight = true;
+    adoptWindow = true;
     syncWithdrawButton();
     let info: SessionWithdrawInfo | null = null;
     try {
@@ -8726,6 +8739,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       return;
     } finally {
       withdrawInFlight = false;
+      adoptWindow = false;
       syncWithdrawButton();
     }
     if (info !== null) applyWithdraw(info, actionVault, previousToken);
@@ -8796,7 +8810,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     sessionTokens.retire(actionVault, previousToken);
     sessionTokens.adopt(actionVault, persistenceSessionTokenOf(info.session_token));
     // 撤回把视图会话换成 fork：旧令牌已退役，账本丢弃它，视图改认 fork。
-    if (viewToken !== null) sessionBook.drop(viewToken);
+    if (previousToken !== null) sessionBook.drop(previousToken);
     viewToken = persistenceSessionTokenOf(info.session_token);
     persistenceSnapshotSeq += 1;
     resetView({ clearActivityFor: actionVault });
@@ -12075,7 +12089,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 多会话路由（design D3）：视图会话的事件走既有渲染路径；同 vault 的后台会话只记账 + 通知，
     // 不渲染、不碰视图与按 vault 的 store；别的 vault 的事件照旧只经 store 记账。
     const eventToken = persistenceSessionTokenOf(event.session_token);
-    const onView = routesToView(vault, eventToken);
+    const onView = routesToView(vault, eventToken, event.type);
     bookEvent(event, vault, eventToken, onView);
     if (!onView && inCurrentVault(event.vault, currentVault)) return;
     // **先记账**（change extend-harness-activity-across-vaults-nov23 design §5.1）：终态与
@@ -13680,8 +13694,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const previousView = viewToken;
     const retained =
       actionVault !== null && previousView !== null && isLiveRec(sessionBook.of(actionVault, previousView));
+    adoptWindow = true;
     harnessNewSession()
       .then(() => {
+        adoptWindow = false;
         if (actionToken !== viewGeneration || (actionVault !== null && actionVault !== currentVault)) {
           // 回包到达前切到了 B：只清 A 的记录（A 从新会话起算），B 的视图 / 在途 / 未读
           // MUST NOT 被这次回包重建。无 vault 时也必须用视图世代挡住旧回包。
@@ -13714,6 +13730,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         refreshThinkingState();
       })
       .catch((e: unknown) => {
+        adoptWindow = false;
         // 错误行只写回发起视图（切走后不写进 B）。
         if (actionVault !== null && actionVault !== currentVault) return;
         if (actionToken !== viewGeneration) return;
@@ -14219,8 +14236,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 旧会话身份在**发起时**定格：恢复期间新会话的写失败事件可能先于回执到达并把水位推进
     // 到新 token（V6 的现场）。回执 / 迟到旧回包只退役发起时那一个，MUST NOT 退役新 token。
     const previousToken = sessionTokens.watermark(actionVault);
+    adoptWindow = true;
     harnessResumeSession(entry.sessionId)
       .then((info) => {
+        if (info.switched === false) adoptWindow = false;
         if (actionVault !== null && (actionVault !== currentVault || actionToken !== viewGeneration)) {
           if (info.switched !== false) {
             if (!retained) sessionTokens.retire(actionVault, previousToken);
@@ -14264,6 +14283,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         fetchActivitySnapshot();
       })
       .catch((e: unknown) => {
+        adoptWindow = false;
         if (actionVault !== null && actionVault !== currentVault) return;
         if (actionToken !== viewGeneration) return;
         appendError(t("D348", { message: errorText(e) }));

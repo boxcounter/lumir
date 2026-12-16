@@ -5,7 +5,7 @@ import { stubTauri, type VaultFixture } from "./tauri-stub";
 // Guards: openspec:harness/写冲突检测与重新审批
 
 // change harness-multisession-dec16：会话列表状态读数、入口条、排队说明、冲突块的结构断言。
-// 事件经 `__fireHarnessEvent` 注入（带 session_token；视图会话令牌 = 快照的 session_token = 1）。
+// 事件经 `__fireHarnessEvent` 注入（带 session_token；视图会话令牌 = 快照的 session_token = 5；后台会话令牌更小（2 / 3），账本里没见过的更大令牌会被当作新会话收养）。
 // 设 LUMIR_MULTISESSION_SHOTS=<目录> 时额外落截图（给 Alex 过目；不是基线）。
 
 const DOC = "# 多会话\n\n第一段。\n";
@@ -17,7 +17,7 @@ const VAULT: VaultFixture = {
 
 const LIST = [
   { session_id: "live-2", session_token: 2, title: "规范变更梳理", last_activity_ts: 1759912400 },
-  { session_id: "s1759912345678-k3x9ab", session_token: 1, title: "当前会话", last_activity_ts: 1759912345 },
+  { session_id: "s1759912345678-k3x9ab", session_token: 5, title: "当前会话", last_activity_ts: 1759912345 },
   { session_id: "s1759912000000-a1b2c3", first_user_text: "旧会话草稿", last_activity_ts: 1759912000 },
 ];
 
@@ -32,7 +32,7 @@ async function stubHarness(page: Page): Promise<void> {
     internals.invoke = async (cmd: string, args: any) => {
       if (cmd === "harness_state") {
         return JSON.stringify({
-          session_token: 1,
+          session_token: 5,
           messages: [],
           usage: { ctx_pct: 0, cache_pct_session: 0 },
           pending_approvals: [],
@@ -184,13 +184,13 @@ test("排队说明与冲突块：视图会话的排队行出现 / 拿到名额�
   await page.locator(".lumir-hp-composer .cm-content").fill("整理");
   await page.locator(".lumir-hp-send").click();
   await expect(page.locator(".lumir-hp-msg-user")).toHaveCount(1);
-  await fire(page, { type: "turn_queued", running: 2, queued: 1, limit: 2, resumed: false, session_token: 1 });
+  await fire(page, { type: "turn_queued", running: 2, queued: 1, limit: 2, resumed: false, session_token: 5 });
   const note = page.locator(".lumir-hp-queue-note");
   await expect(note).toHaveText("同时运行已达上限 2，本轮限速等待中");
   await shot(page, "queue-note");
-  await fire(page, { type: "turn_dequeued", running: 2, queued: 0, limit: 2, session_token: 1 });
+  await fire(page, { type: "turn_dequeued", running: 2, queued: 0, limit: 2, session_token: 5 });
   await expect(note).toHaveCount(0);
-  await fire(page, { type: "tool_call", name: "vault_read", status: "started", summary: "", call_id: "c1", session_token: 1 });
+  await fire(page, { type: "tool_call", name: "vault_read", status: "started", summary: "", call_id: "c1", session_token: 5 });
   await fire(page, {
     type: "tool_call",
     name: "vault_patch",
@@ -198,7 +198,7 @@ test("排队说明与冲突块：视图会话的排队行出现 / 拿到名额�
     summary: "error·document_conflict",
     call_id: "c2",
     conflict: { read_hash: "3f2a…91c", current_hash: "7bd4…20e" },
-    session_token: 1,
+    session_token: 5,
   });
   const conflict = page.locator(".lumir-hp-conflict");
   await expect(conflict).toHaveCount(1);
