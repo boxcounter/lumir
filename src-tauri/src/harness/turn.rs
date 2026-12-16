@@ -3162,6 +3162,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -3247,6 +3248,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -3443,6 +3445,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -3822,6 +3825,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: format!("vault-isolated-{name}"),
+            session: None,
         };
         let fixture_path = root.join("fixture.json");
         let fixture_path = match fixture_json {
@@ -4650,6 +4654,7 @@ mod tests {
                     IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
                 },
                 vault_id: format!("vault-activity-{tag}"),
+                session: None,
             };
             let config = match fixture {
                 Some(script) => {
@@ -5697,6 +5702,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let runtime = Runtime::default();
         runtime.acquire_turn(&scope, &config).unwrap();
@@ -5794,6 +5800,7 @@ mod tests {
                 root: root.clone(),
                 policy,
                 vault_id: format!("skill-hybrid-{name}"),
+                session: None,
             },
             config: crate::config::test_mock(Some("/tmp/skill-hybrid.json")),
             root,

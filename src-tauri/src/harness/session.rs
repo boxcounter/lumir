@@ -790,6 +790,13 @@ pub struct SessionSummary {
     #[ts(type = "number")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_activity_ts: Option<u64>,
+    /// 驻留会话的逻辑令牌（change harness-multisession-dec16）：该行对应一个仍在内存里的会话
+    /// （当前或后台）时带值；前端据此把清单行对上活动记录、点击时按令牌切换而不是走恢复。
+    /// 文件尚未发布的在途 / 排队会话以 `live-<令牌>` 作 `session_id` 出现（design D5）。
+    #[ts(optional)]
+    #[ts(type = "number")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_token: Option<u64>,
 }
 
 /// 程序性中止的原因（change add-cron-runtime-daemon §3.5）：`code` 进诊断事件与回执

@@ -56,6 +56,7 @@ impl Fixture {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-withdraw".to_string(),
+            session: None,
         };
         Self {
             root,

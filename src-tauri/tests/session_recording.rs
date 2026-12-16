@@ -73,6 +73,7 @@ impl Fixture {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: VAULT_ID.to_string(),
+            session: None,
         }
     }
 
@@ -712,6 +713,7 @@ fn resume_rebuilds_session_and_continues_in_new_file() {
         // 与 A 共用同一个 vault 目录名：本用例构造的是「文件被手工挪进别的 vault 目录」的现场
         // ——归属判据是首行 vault_root、不是目录（design §3），所以这里仍须撞 mismatch。
         vault_id: VAULT_ID.to_string(),
+        session: None,
     };
     let err = runtime
         .resume_session(&scope_b, &config, &source_id)
@@ -1498,6 +1500,7 @@ fn sessions_are_partitioned_per_vault_and_flat_leftovers_are_invisible() {
             &lumir_lib::config::VaultConfig::default().ignore,
         ),
         vault_id: "vault-test-2".to_string(),
+        session: None,
     };
     let runtime = Runtime::default();
     let scope_a = f.scope();

@@ -192,6 +192,13 @@ impl SubagentHub {
         parent_token: u64,
     ) -> Self {
         let limit = config.subagents.max_concurrent;
+        // 中枢属于**这个会话**：scope 钉住父会话令牌（change harness-multisession-dec16 design §3.6），
+        // 父会话转后台后 `parent_busy` / 唤醒 / 批准透传仍读它自己，不读新的当前会话。
+        let scope = if parent_token > 0 {
+            scope.pinned(parent_token)
+        } else {
+            scope
+        };
         Self {
             inner: Arc::new(HubInner {
                 runtime: runtime.downgrade(),
@@ -3184,6 +3191,7 @@ mod tests {
                 root: vault.clone(),
                 policy: IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore),
                 vault_id: format!("vault-test-subagents-{tag}"),
+                session: None,
             };
             let runtime = if isolated {
                 Runtime::isolated()
@@ -4756,6 +4764,8 @@ mod tests {
             wake.deadline = Some(Instant::now() - Duration::from_millis(1));
         }
         let hook_hub = hub.clone();
+        // 钉了旧令牌的 hub scope 不能再触达新会话（design §3.6）：换会话的动作走未钉令牌的当前会话 scope。
+        let swap_scope = f.scope.clone();
         *AFTER_BLOCKED_MARK_HOOK
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move || {
@@ -4771,11 +4781,9 @@ mod tests {
                 .runtime
                 .upgrade()
                 .expect("夹具的 Runtime 仍活着");
-            runtime.new_session(&hook_hub.inner.scope).unwrap();
-            runtime
-                .acquire_turn(&hook_hub.inner.scope, &config)
-                .unwrap();
-            runtime.release_turn(&hook_hub.inner.scope);
+            runtime.new_session(&swap_scope).unwrap();
+            runtime.acquire_turn(&swap_scope, &config).unwrap();
+            runtime.release_turn(&swap_scope);
         }));
         process_wake(&hub.inner);
         let new_session_input = f

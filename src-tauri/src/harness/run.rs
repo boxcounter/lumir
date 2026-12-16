@@ -1078,6 +1078,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-1".to_string(),
+            session: None,
         };
         let mut config = crate::config::test_mock(Some("/tmp/fixture.json"));
         config.subagents.enabled = false;
@@ -1149,6 +1150,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-2".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
         assert!(config.subagents.enabled);
@@ -1206,6 +1208,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-test-3".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
         assert!(config.subagents.enabled);
@@ -1307,6 +1310,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-cron-workspace".to_string(),
+            session: None,
         };
         let config = crate::config::test_mock(Some("/tmp/fixture.json"));
 
@@ -1431,6 +1435,7 @@ mod tests {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-web-registry".to_string(),
+            session: None,
         };
         let runtime = Runtime::default();
         let sink = NullSink;

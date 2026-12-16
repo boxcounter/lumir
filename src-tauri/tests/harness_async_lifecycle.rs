@@ -87,6 +87,7 @@ impl Fixture {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: Self::vault_id(which),
+            session: None,
         }
     }
 

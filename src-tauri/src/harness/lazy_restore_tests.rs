@@ -41,6 +41,7 @@ impl Fixture {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-lazy-restore".to_string(),
+            session: None,
         };
         Self {
             root,

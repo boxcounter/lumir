@@ -459,6 +459,7 @@ fn harness_send_rejects_invalid_skill_json_without_changing_session() {
         root,
         policy,
         vault_id,
+        session: None,
     };
     let runtime = crate::harness::Runtime::default();
     let config = crate::config::test_mock(None);

@@ -46,6 +46,7 @@ impl Fixture {
                 IgnorePolicy::load(&vault, &[".gitignore".to_string()], &defaults.ignore)
             },
             vault_id: "vault-steer".to_string(),
+            session: None,
         };
         Self {
             root,

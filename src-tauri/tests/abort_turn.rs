@@ -65,6 +65,7 @@ impl Fixture {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: VAULT_ID.to_string(),
+            session: None,
         }
     }
 

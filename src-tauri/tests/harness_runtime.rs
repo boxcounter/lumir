@@ -75,6 +75,7 @@ impl Fixture {
                 &lumir_lib::config::VaultConfig::default().ignore,
             ),
             vault_id: VAULT_ID.to_string(),
+            session: None,
         }
     }
 
@@ -1073,6 +1074,7 @@ fn two_spellings_of_one_vault_share_a_session() {
             &lumir_lib::config::VaultConfig::default().ignore,
         ),
         vault_id: VAULT_ID.to_string(),
+        session: None,
     };
 
     // 缺陷的机制本身：两根不归一化 ⇒ 两把键 ⇒ 两个会话桶（M312「同一 vault 的两种路径拼写
@@ -1154,6 +1156,7 @@ fn vault_scoping_switch_restore_and_reset() {
         // 刻意与 A 共用同一个 vault 目录名：**归属判据是首行 vault_root、不是目录**——
         // 这一现场正是「文件被手工挪进别的 vault 目录」的形态（design §3）。
         vault_id: VAULT_ID.to_string(),
+        session: None,
     };
     let snap_b = runtime.snapshot(&scope_b, &config);
     assert!(snap_b.messages.is_empty(), "B 是空会话");
