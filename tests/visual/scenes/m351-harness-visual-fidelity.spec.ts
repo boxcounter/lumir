@@ -126,9 +126,11 @@ test("消息区：who/when meta 行 + 用户气泡计算样式 + agent 平铺", 
   const userWho = userMsg.locator(".lumir-hp-who");
   await expect(userWho).toHaveCount(1);
   await expect(userWho.locator(".lumir-hp-role")).toHaveText("你");
-  const userWhen = userWho.locator(".lumir-hp-when");
+  // 时间读数已移到底部操作行（change move-harness-message-actions-dec16）；who 行只剩角色。
+  await expect(userWho.locator(".lumir-hp-when")).toHaveCount(0);
+  const userWhen = userMsg.locator(".lumir-hp-msg-actions .lumir-hp-when");
   await expect(userWhen).toHaveCount(1);
-  await expect(userWhen).toHaveText(/· (刚刚|\d+秒前)/);
+  await expect(userWhen).toHaveText(/^(刚刚|\d+秒前)$/);
   await expect(userWhen).toHaveAttribute("data-ts", /^\d+$/);
   // 气泡挂 body（不挂消息元素）：M351 = content-bg 底 / border-soft 边 / r6 / 正文 text-2
   // （探针对照）；M370 底色改挂 --sel（选中底色一族）——content-bg 与面板 --agent-bg 的
@@ -163,7 +165,8 @@ test("消息区：who/when meta 行 + 用户气泡计算样式 + agent 平铺", 
   await expect(agentMsg).toHaveCount(1);
   const agentWho = agentMsg.locator(".lumir-hp-who");
   await expect(agentWho.locator(".lumir-hp-role")).toHaveText("Agent");
-  await expect(agentWho.locator(".lumir-hp-when")).toHaveAttribute("data-ts", /^\d+$/);
+  await expect(agentWho.locator(".lumir-hp-when")).toHaveCount(0);
+  await expect(agentMsg.locator(".lumir-hp-msg-actions .lumir-hp-when")).toHaveAttribute("data-ts", /^\d+$/);
   const agentBody = agentMsg.locator(".lumir-hp-body");
   await expect(agentBody).toContainText("这是回答。");
   const flat = await agentBody.evaluate((el) => {
@@ -186,7 +189,7 @@ test("消息区：who/when meta 行 + 用户气泡计算样式 + agent 平铺", 
   expect(await agentWho.locator(".lumir-hp-role").evaluate((el) => getComputedStyle(el).color)).toBe(
     await probeColor(page, "color", "--text-2"),
   );
-  expect(await agentWho.locator(".lumir-hp-when").evaluate((el) => getComputedStyle(el).color)).toBe(
+  expect(await agentMsg.locator(".lumir-hp-msg-actions .lumir-hp-when").evaluate((el) => getComputedStyle(el).color)).toBe(
     await probeColor(page, "color", "--text-3"),
   );
 
@@ -209,11 +212,12 @@ test("快照恢复：按后端 ts 显示相对时间；无 ts 的旧快照只有
 
   const userWho = page.locator(".lumir-hp-msg-user .lumir-hp-who");
   await expect(userWho.locator(".lumir-hp-role")).toHaveText("你");
-  await expect(userWho.locator(".lumir-hp-when")).toHaveText(/· 1分钟前/);
+  await expect(userWho.locator(".lumir-hp-when")).toHaveCount(0);
+  await expect(page.locator(".lumir-hp-msg-user .lumir-hp-msg-actions .lumir-hp-when")).toHaveText(/^1分钟前$/);
   const agentMsg = page.locator(".lumir-hp-msg-assistant");
   const agentWho = agentMsg.locator(".lumir-hp-who");
   await expect(agentWho.locator(".lumir-hp-role")).toHaveText("Agent");
-  await expect(agentWho.locator(".lumir-hp-when")).toHaveCount(0); // 无 ts 不伪造
+  await expect(agentMsg.locator(".lumir-hp-msg-actions .lumir-hp-when")).toHaveCount(0); // 无 ts 不伪造
   // 恢复的工具记录：挂进最近一条 assistant 消息的清单块，done 行（单行保持展开）。
   // summary 取 M367 之后的真实形状（成功 = 调用参数摘要；M367 之前恒 None、恢复后是空摘要）。
   // M406 起行文本是三段式：工具名徽章 + 人话化参数（vault_read → 路径提取），JSON 原文不上屏。

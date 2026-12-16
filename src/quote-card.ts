@@ -54,7 +54,7 @@ export interface QuoteCard {
 export interface MessageQuoteCard {
   /** 来源消息角色：`"user" | "assistant"`。必选，进序列化。 */
   role: "user" | "assistant";
-  /** 来源消息上屏戳（ms）。可缺（null）：快照恢复无 ts 的旧消息（who 行本就不显示时间）。 */
+  /** 来源消息上屏戳（ms）。可缺（null）：快照恢复无 ts 的旧消息（没有时间节点，不伪造读数）。 */
   at: number | null;
   /** 摘录原文——所见文本（`selection.toString()` 口径，渲染形态照录），与源 Markdown 可能不同形。 */
   text: string;

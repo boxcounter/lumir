@@ -2223,7 +2223,9 @@ body {
   border-bottom-color: var(--accent);
 }
 :root[data-theme="eink"] .lumir-bindings-input:focus {
-  border-bottom-width: 2px;
+  /* 状态切换不改 border-width（WebKit DPR2 取整会移动布局）；inset 描边向内补 1px，
+     与原来的 2px 底线同外观且不占盒尺寸（fix-eink-focus-shift-dec16）。 */
+  box-shadow: inset 0 -1px 0 0 var(--accent);
 }
 .lumir-bindings-input::placeholder {
   color: var(--text-3);
@@ -3101,12 +3103,14 @@ body {
   color: var(--sel-text);
 }
 /* eink 规则⑧：filter 输入的聚焦强调走**线宽**档（下划线形态在 eink 无颜色可用）——
-   取三档里的最强档 1.6px（与 composer focus 同值，见 design §2.7 #1 的偏差记录）。 */
+   取三档里的最强档 1.6px（与 composer focus 同值，见 design §2.7 #1 的偏差记录）。
+   状态切换不改 border-width：WebKit DPR2 把 1.6px 取整成 1.5px 会移动布局；用向内 0.6px
+   的 inset 描边叠在 1px 底线上，不占盒尺寸（fix-eink-focus-shift-dec16）。 */
 :root[data-theme="eink"] .lumir-toc-input:focus,
 :root[data-theme="eink"] .lumir-qo-input:focus,
 :root[data-theme="eink"] .vault-filter:focus,
 :root[data-theme="eink"] .lumir-goto-input:focus {
-  border-bottom-width: 1.6px;
+  box-shadow: inset 0 -0.6px 0 0 var(--accent);
 }
 /* 提示常驻可见是 requirement（不是观感偏好）：flex 会压缩它，故不允许收缩。 */
 .lumir-toc-hint,
@@ -3558,10 +3562,11 @@ body {
 }
 /* 非法名（空 / 含斜杠 / 忽略集 / 撞名）即时标红：只改这一行，MUST NOT 弹 toast 轰炸。
    错态底边 2px（change add-eink-error-markers-dec11：三主题同构、整数线宽，取代旧的 eink 1.4px——
-   1x 屏上 1.4px 取整成 1px，与普通输入框无从区分）。 */
+   1x 屏上 1.4px 取整成 1px，与普通输入框无从区分）。线宽用向内 1px 的 inset 描边补在 1px
+   底线上：改 border-bottom-width 会让输入框与行高跳 1px，状态切换不得改布局属性。 */
 .ft-edit.is-invalid {
   border-bottom-color: var(--danger);
-  border-bottom-width: 2px;
+  box-shadow: inset 0 -1px 0 0 var(--danger);
   background: var(--danger-tint);
 }
 /* 行内错误说明：整行独占第二行（flex 基础尺寸 100%），整句可见、可折行——

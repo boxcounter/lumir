@@ -167,14 +167,14 @@ export function createMessageQuoteGesture(deps: MessageQuoteGestureDeps): { disp
     return null;
   }
 
-  /** 消息体 → 来源 role / at（who 行是 role + 可选 when；role 缺失或非法即不产出卡片）。 */
+  /** 消息体 → 来源 role / at（who 行是 role；at 取消息根上的时刻戳——时间读数已移到消息底部
+   *  操作行且在流式期间不渲染，所以不读 when 节点。role 缺失或非法即不产出卡片）。 */
   function metaOf(body: HTMLElement): { role: "user" | "assistant"; at: number | null } | null {
     const message = body.closest(".lumir-hp-msg");
     const who = message?.querySelector<HTMLElement>(".lumir-hp-who");
     const role = who?.dataset.role;
     if (role !== "user" && role !== "assistant") return null;
-    const when = who?.querySelector<HTMLElement>(".lumir-hp-when");
-    const raw = when?.dataset.ts;
+    const raw = (message as HTMLElement | null)?.dataset.msgTs;
     const at = raw === undefined ? null : Number(raw);
     return { role, at: at !== null && Number.isFinite(at) ? at : null };
   }

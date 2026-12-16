@@ -4491,16 +4491,6 @@ import {
 } from "./harness-session-tokens";
 export { persistenceEventAdmitted, persistenceSessionTokenOf, persistenceSnapshotAdmitted };
 
-/**
- * 半截回答转向标注的落点（change fix-steer-mark-dec08）：**最后一个正文段**；无正文段时返回
- * `null`（调用方退回消息尾）。纯 DOM 读取、不建节点——单测可用最小替身驱动真实结构形态
- *（REVIEW.md「断言要跑在真实数据形态上」条；评审 r1 P3-1：落位不能只有源码文本形状判据）。
- */
-export function steerMarkAnchor(el: HTMLElement): HTMLElement | null {
-  const bodies = el.querySelectorAll<HTMLElement>(":scope > .lumir-hp-body");
-  return bodies.length === 0 ? null : (bodies[bodies.length - 1] ?? null);
-}
-
 export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const { shell, editor } = deps;
   linkMenuPort = deps.linkMenu ?? null;
@@ -6628,8 +6618,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     for (const element of transcript.querySelectorAll<HTMLElement>(".lumir-hp-msg")) {
       const who = element.querySelector<HTMLElement>(".lumir-hp-who");
       const role = who?.dataset.role ?? "";
-      const when = who?.querySelector<HTMLElement>(".lumir-hp-when");
-      const raw = when?.dataset.ts;
+      // 时间读数已移到底部操作行且流式期间不渲染；at 取消息根上的时刻戳（stampMessageMoment 唯一写点）。
+      const raw = element.dataset.msgTs;
       const at = raw === undefined ? null : Number(raw);
       out.push({
         role,
@@ -6793,7 +6783,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 已决策的终态记录同口径：结果词 / 原因句 / 详情摘要重取文案（正文性质的时间戳由
     // refreshWhoLines 按当前语言与时刻重算）。
     for (const rec of decidedApprovals.values()) relabelDecided(rec);
-    // who/when meta 行与工具折叠摘要是 meta chrome（非消息正文）：随语言重绘——消息正文
+    // who 角色行 / 操作行 when / 工具折叠摘要都是 meta chrome（非消息正文）：随语言重绘——消息正文
     // 不改写（已上屏内容不随语言翻，与徽标同口径）。
     refreshWhoLines();
     relabelToolSummaries();
@@ -8219,11 +8209,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     return icon;
   }
 
-  function syncCopyTargetWidth(host: HTMLElement, btn: HTMLButtonElement): void {
-    host.style.setProperty("--lumir-hp-copy-hit-w", `${btn.getBoundingClientRect().width}px`);
-  }
-
-  /** hover 浮现的复制钮：点击写剪贴板，成功把钮面就地换成 ✓ 反馈（约 1.5s 消退，D380）。 */
+  /** 消息底部操作行里的复制钮：点击写剪贴板，成功把钮面就地换成 ✓ 反馈（约 1.5s 消退，D380）。
+   *  显隐由操作行整体承担（最新一轮常驻、更早消息 hover / 键盘聚焦显形），钮自身不再 hover 显现。 */
   function attachCopyButton(el: HTMLElement, source: string): void {
     copySources.set(el, source);
     const btn = document.createElement("button");
@@ -8239,15 +8226,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         window.clearTimeout(revertTimer);
         btn.textContent = t("D380");
         btn.classList.add("is-copied");
-        syncCopyTargetWidth(el, btn);
         revertTimer = window.setTimeout(() => {
           btn.replaceChildren(createCopyIcon());
           btn.classList.remove("is-copied");
-          syncCopyTargetWidth(el, btn);
         }, 1500);
       }).catch(() => {}); // 剪贴板不可用：钮面不动，不伪造成功反馈。
     });
-    el.append(btn);
+    ensureMessageActions(el).append(btn);
   }
 
   // ── 撤回最近一条用户消息（change add-harness-message-withdraw-nov26；
@@ -8306,6 +8291,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   /** 撤回钮与确认条的重施（相位 / 可撤回性 / 最后一条用户消息变化时调用）。
    *  `renderActivity` 会被每个流式分片走到——已有钮且宿主未变时只更新可用性，MUST NOT 重建。 */
   function syncWithdrawButton(): void {
+    // 宿主改名（新用户消息 / steer 批次首条 / 回滚）时操作行常驻判定随之更新——所有
+    // lastUserMessageEl 变更点都经这里（syncLatestRound 的唯一调用面之一）。
+    syncLatestRound();
     const host = withdrawable ? lastUserMessageEl : null;
     if (host === null) {
       clearWithdrawPreview();
@@ -8315,7 +8303,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       return;
     }
     const busy = currentActivity().phase !== "idle" || withdrawInFlight;
-    if (withdrawButtonEl !== null && withdrawButtonEl.parentElement === host) {
+    // 撤回钮挂在消息底部操作行（时间 + 复制之后），不再直接挂消息根。
+    const actions = ensureMessageActions(host);
+    if (withdrawButtonEl !== null && withdrawButtonEl.parentElement === actions) {
       // 在途 / 撤回命令在飞：预览先撤（按钮此刻也点不动）。
       if (busy) clearWithdrawPreview();
       if (withdrawButtonEl.disabled !== busy) {
@@ -8361,7 +8351,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       }
       void withdrawTurn(false);
     });
-    host.append(btn);
+    actions.append(btn);
     withdrawButtonEl = btn;
   }
 
@@ -8524,16 +8514,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     else if (hasContent && transcript.contains(emptyHint)) emptyHint.remove();
   }
 
-  // ── 消息 meta 行（M351，design §3.1/§4）：who（角色）+ when（时间读数）─────────────
-  /** 建 who 行：角色 span + 可选 when span（at = 消息时间戳 ms；null = 无戳不建——缺 ts 的
-   *  旧快照只显示角色，不伪造读数）。when 文本 = 「· 」间隔号（i18n-exempt 标点）+ 读数，
-   *  读数形态按 `form`（M460：live = 上屏打戳、restored = 恢复重放）经 [`whenTextOf`] 取值；
-   *  初始值立即算一次（不等 30s 刷新拍），形态落 dataset 供重绘读回（两处同源）。 */
-  function createWhoLine(
-    role: "user" | "assistant",
-    at: number | null,
-    form: WhenForm = "live",
-  ): HTMLElement {
+  // ── 消息 meta 行（M351，design §3.1/§4）：顶部 who（只留角色）+ 底部操作行（时间 / 动作 / 终态词）──
+  //    change move-harness-message-actions-dec16：时间读数从 who 行移到底部操作行；who 行只留角色。
+  /** 建 who 行：只含角色 span（时间读数见底部操作行，不再与角色同行）。 */
+  function createWhoLine(role: "user" | "assistant"): HTMLElement {
     const who = document.createElement("div");
     who.className = "lumir-hp-who";
     who.dataset.role = role;
@@ -8541,31 +8525,104 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     roleEl.className = "lumir-hp-role";
     roleEl.textContent = t(role === "user" ? "D385" : "D386");
     who.append(roleEl);
-    if (at !== null) {
-      const when = document.createElement("span");
-      when.className = "lumir-hp-when";
-      when.dataset.ts = String(at);
-      when.dataset.whenForm = form;
-      when.textContent = whenTextOf(at, Date.now(), form);
-      who.append(when);
-    }
     return who;
   }
 
+  /** 消息时刻（at = ms；null = 无戳）的唯一落点：写在消息根 dataset 上。操作行要到终态才建、
+   *  流式期间不渲染；消息摘录的 at 仍须在流式期可归属，因此时刻不等于 when 节点。when 节点
+   *  从这份数据生成，data-ts / data-when-form 也供 30s 刷新与既有选择器读回。 */
+  function stampMessageMoment(el: HTMLElement, at: number | null, form: WhenForm = "live"): void {
+    if (at === null) {
+      delete el.dataset.msgTs;
+      delete el.dataset.msgWhenForm;
+      return;
+    }
+    el.dataset.msgTs = String(at);
+    el.dataset.msgWhenForm = form;
+  }
+
+  /** 操作行时间读数的文本：沿用 whenTextOf 的 live / restored 两档与 formatter，但不带
+   *  「角色 · 时间」同行的 `· ` 分隔号（操作行里时间独立成节点）。 */
+  function whenLabelOf(at: number, now: number, form: WhenForm = "live"): string {
+    return whenTextOf(at, now, form).replace(/^· /, "");
+  }
+
+  function messageActionsOf(el: HTMLElement): HTMLElement | null {
+    return el.querySelector<HTMLElement>(":scope > .lumir-hp-msg-actions");
+  }
+
+  /** 取 / 建消息底部操作行并置尾（恢复路径的工具块可能在操作行建成之后才追加进消息——每次取
+   *  都置尾，保证操作行始终是消息的最后一项）。when 从消息根的 msgTs 生成；无戳不建 when。 */
+  function ensureMessageActions(el: HTMLElement): HTMLElement {
+    let actions = messageActionsOf(el);
+    if (actions === null) {
+      actions = document.createElement("div");
+      actions.className = "lumir-hp-msg-actions";
+      const rawTs = el.dataset.msgTs;
+      if (rawTs !== undefined) {
+        const at = Number(rawTs);
+        if (Number.isFinite(at)) {
+          const form: WhenForm = el.dataset.msgWhenForm === "restored" ? "restored" : "live";
+          const when = document.createElement("span");
+          when.className = "lumir-hp-when";
+          when.dataset.ts = rawTs;
+          when.dataset.whenForm = form;
+          when.textContent = whenLabelOf(at, Date.now(), form);
+          actions.append(when);
+        }
+      }
+    }
+    el.append(actions);
+    return actions;
+  }
+
+  /** 终态标注（已停止 / 未完成 / 已按你的消息转向）并入操作行：紧跟时间节点之后、动作按钮之前
+   *  （同一行）。既有标注文案与判定语义不变，只改落位。 */
+  function appendMessageStatus(el: HTMLElement, mark: HTMLElement): void {
+    const actions = ensureMessageActions(el);
+    const when = actions.querySelector<HTMLElement>(":scope > .lumir-hp-when");
+    if (when !== null) when.after(mark);
+    else actions.prepend(mark);
+  }
+
+  /** 「最新一轮」= 最后一条用户消息（lastUserMessageEl；不在树中则回落到最后一条非待注入的
+   *  用户消息）及其后的全部消息。只有这一轮的操作行常驻；其余靠 hover / 键盘焦点显形。
+   *  判定唯一写点：CSS 只读 `is-latest-round`，MUST NOT 另存一份状态。 */
+  function syncLatestRound(): void {
+    const messages = Array.from(transcript.querySelectorAll<HTMLElement>(".lumir-hp-msg"));
+    let anchor = -1;
+    if (lastUserMessageEl !== null && transcript.contains(lastUserMessageEl)) {
+      anchor = messages.indexOf(lastUserMessageEl);
+    }
+    if (anchor < 0) {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const el = messages[i];
+        if (el.classList.contains("lumir-hp-msg-user") && !el.classList.contains("is-pending-steer")) {
+          anchor = i;
+          break;
+        }
+      }
+    }
+    for (let i = 0; i < messages.length; i += 1) {
+      messages[i].classList.toggle("is-latest-round", anchor >= 0 && i >= anchor);
+    }
+  }
+
   /** who/when 重绘共用出口：30s 定时器与 applyLabels（语言切换）都走这里——角色名随语言、
-   *  when 随时间与语言重算（读数形态按 dataset 里那份读回，不重算——M460）；消息正文不改写。 */
+   *  操作行的 when 随时间与语言重算（读数形态按 dataset 里那份读回，不重算——M460）；消息正文不改写。 */
   function refreshWhoLines(): void {
     const now = Date.now();
     for (const who of transcript.querySelectorAll<HTMLElement>(".lumir-hp-who")) {
       const roleEl = who.querySelector(".lumir-hp-role");
       if (roleEl !== null) roleEl.textContent = t(who.dataset.role === "user" ? "D385" : "D386");
-      const when = who.querySelector<HTMLElement>(".lumir-hp-when");
-      if (when?.dataset.ts !== undefined) {
+    }
+    for (const when of transcript.querySelectorAll<HTMLElement>(".lumir-hp-msg-actions > .lumir-hp-when")) {
+      if (when.dataset.ts !== undefined) {
         const form: WhenForm = when.dataset.whenForm === "restored" ? "restored" : "live";
-        when.textContent = whenTextOf(Number(when.dataset.ts), now, form);
+        when.textContent = whenLabelOf(Number(when.dataset.ts), now, form);
       }
     }
-    // 批准决策记录的相对时间戳同口径（M384）：30s 定时器驱动，与 who 行的 when 一致重算。
+    // 批准决策记录的相对时间戳同口径（M384）：30s 定时器驱动，与操作行的 when 一致重算。
     for (const rec of decidedApprovals.values()) {
       rec.whenEl.textContent = `· ${relativeWhen(rec.ts, now)}`;
     }
@@ -8588,7 +8645,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     collapseTools(); // 新用户消息 = 上一轮终态（幂等，无在途块时无操作）
     const el = document.createElement("div");
     el.className = "lumir-hp-msg lumir-hp-msg-user";
-    el.append(createWhoLine("user", at, form));
+    stampMessageMoment(el, at, form);
+    el.append(createWhoLine("user"));
     const body = document.createElement("div");
     body.className = "lumir-hp-body";
     // 编号一次算出（与 composer 侧同源）：transcript 上每条消息各按自己的图序显示编号——
@@ -8610,6 +8668,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       body.textContent = "";
     }
     el.append(body);
+    ensureMessageActions(el);
     if (source !== "") attachCopyButton(el, source);
     appendTranscriptNode(el);
     lastAssistantEl = null; // 用户消息开新轮：恢复路径的工具记录挂点作废
@@ -8618,6 +8677,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 撤回钮只挂最后一条用户消息（每来一条用户消息就搬家一次，重放路径同样收敛到最后一条）。
     lastUserMessageEl = el;
     syncWithdrawButton();
+    syncLatestRound();
     // 元素即回滚把手：发送被同步拒绝时只撤这一条（`rollbackRejectedSend`），不碰历史。
     return el;
   }
@@ -8673,7 +8733,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   ): HTMLElement {
     const el = document.createElement("div");
     el.className = "lumir-hp-msg lumir-hp-msg-user is-pending-steer";
-    el.append(createWhoLine("user", at, form));
+    stampMessageMoment(el, at, form);
+    el.append(createWhoLine("user"));
     const body = document.createElement("div");
     body.className = "lumir-hp-body";
     const ordinals = imageOrdinals(blocks);
@@ -8690,7 +8751,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     }
     if (body.childElementCount === 0) body.textContent = "";
     el.append(body);
-    if (source !== "") attachCopyButton(el, source);
     const meta = document.createElement("div");
     meta.className = "lumir-hp-pending-meta";
     const metaText = document.createElement("span");
@@ -8710,8 +8770,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     });
     meta.append(metaText, cancel);
     el.append(meta);
+    ensureMessageActions(el);
+    if (source !== "") attachCopyButton(el, source);
     appendTranscriptNode(el);
     syncEmptyHint();
+    syncLatestRound();
     return el;
   }
 
@@ -8773,6 +8836,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     forgetPendingSteerBubble(el);
     el.classList.remove("is-pending-steer");
     el.querySelector(".lumir-hp-pending-meta")?.remove();
+    syncLatestRound();
   }
 
   /** 待注入气泡的文案重施（语言切换）：meta 行 + 撤回钮读屏名 / 提示。 */
@@ -8819,9 +8883,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const mark = document.createElement("span");
     mark.className = "lumir-hp-stopped lumir-hp-steer-interrupted";
     mark.textContent = t("D1131");
-    const anchor = steerMarkAnchor(el);
-    if (anchor !== null) anchor.after(mark);
-    else el.append(mark);
+    appendMessageStatus(el, mark);
   }
 
   // ── 工具调用清单（M351 还原原型屏 4 形态，design §2.4/§3.3；Alex 2026-10-06 裁决）──
@@ -8977,8 +9039,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const el = document.createElement("div");
     el.className = "lumir-hp-tools";
     const host = streamingEl ?? lastAssistantEl;
-    if (host !== null) host.append(el);
-    else appendTranscriptNode(el);
+    if (host !== null) {
+      host.append(el);
+      // 恢复路径的消息在创建时就建了底部操作行；工具块后到 ⇒ 把操作行再置尾（始终是最后一项）。
+      const actions = messageActionsOf(host);
+      if (actions !== null) host.append(actions);
+    } else {
+      appendTranscriptNode(el);
+    }
     activeTools = { el, rows: [], running: null, extras: [], collapsed: false };
     // 工具块落位后，其后的正文必须开新段（留在工具块之后）——currentSeg 封在这里：
     // 不清的话下一轮正文会继续追加进工具块之前的旧段，工具行被埋回消息末尾（M374 的
@@ -10619,11 +10687,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (streamingEl !== null) return;
     streamingEl = document.createElement("div");
     streamingEl.className = "lumir-hp-msg lumir-hp-msg-assistant";
-    streamingEl.append(createWhoLine("assistant", Date.now()));
+    // 流式期间不渲染操作行：只记时刻（终态 finalize 时建带 when 的操作行）；who 只剩角色。
+    stampMessageMoment(streamingEl, Date.now(), "live");
+    streamingEl.append(createWhoLine("assistant"));
     // 正文段与工具块按到达序懒建追加（who 行之后），见 textSegments 的注释。
     appendTranscriptNode(streamingEl);
     streamingText = "";
     syncEmptyHint();
+    syncLatestRound();
   }
 
   /** 当前文本段（无则建）——正文 chunk 的落点；开出新段时把在途工具块封板（其后的
@@ -10714,7 +10785,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       seg.el.replaceChildren();
       renderMarkdownInto(seg.el, seg.source, pathLinks, blockOpeners);
     }
-    // 纯工具轮（模型零正文产出）不挂复制钮——空源复制无意义（与 appendUserMessage 同口径）。
+    // 终态才建操作行（流式期间不渲染 ⇒ 操作行出现即该轮结束信号）；纯工具轮（模型零正文产出）
+    // 不挂复制钮——空源复制无意义，但操作行仍保留时间读数（与 appendUserMessage 同口径）。
+    ensureMessageActions(el);
     if (streamingText !== "") attachCopyButton(el, streamingText);
     streamingEl = null;
     currentSeg = null;
@@ -10727,6 +10800,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     pendingThinkCreates = [];
     pendingSegSeq = null;
     follow.contentGrew(); // 分流表 #11：轮次终态不强制回底（D6）
+    syncLatestRound();
     return el;
   }
 
@@ -10737,7 +10811,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const mark = document.createElement("span");
     mark.className = "lumir-hp-stopped";
     mark.textContent = t("D383");
-    el.append(mark);
+    appendMessageStatus(el, mark);
   }
 
   /** 失败轮半截正文的「未完成」标记（change add-harness-turn-retry-nov23 design §9.2）：
@@ -10766,7 +10840,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const mark = document.createElement("span");
     mark.className = "lumir-hp-incomplete";
     mark.textContent = t("D964");
-    el.append(mark);
+    appendMessageStatus(el, mark);
   }
 
   // ── 事件流 ───────────────────────────────────────────────────────────────
@@ -11882,10 +11956,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         } else {
           const marker = document.createElement("div");
           marker.className = "lumir-hp-msg lumir-hp-msg-assistant";
-          marker.append(createWhoLine("assistant", Date.now()));
+          stampMessageMoment(marker, Date.now(), "live");
+          marker.append(createWhoLine("assistant"));
+          ensureMessageActions(marker);
           attachStoppedMark(marker);
           appendTranscriptNode(marker);
           syncEmptyHint();
+          syncLatestRound();
           follow.contentGrew(); // 分流表 #14：中断收口不拽视口
         }
         if (takeover || steerReconcileNeeded) fetchSnapshot("content");
@@ -11964,6 +12041,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       appendSnapshotMessage(message as Record<string, unknown>, index);
     }
     collapseTools(); // 恢复尾部可能吊着未收尾的清单块（最后一条记录是 tool 时）
+    syncLatestRound();
   }
 
   /** 面板下标 → 该记录上屏出的用户气泡（`renderSnapshotMessages` 期间有效，见其注释）。 */
@@ -12007,15 +12085,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       } else {
         const el = document.createElement("div");
         el.className = "lumir-hp-msg lumir-hp-msg-assistant";
-        el.append(createWhoLine("assistant", messageTs(record), "restored")); // 无 ts 的旧快照：只显示角色（不伪造）
+        stampMessageMoment(el, messageTs(record), "restored"); // 无 ts 的旧快照：不建 when（不伪造）
+        el.append(createWhoLine("assistant"));
         if (reasoning !== null) el.append(createRestoredThinking(reasoning));
         if (text !== null) {
           const body = document.createElement("div");
           body.className = "lumir-hp-body";
           renderMarkdownInto(body, text, pathLinks, blockOpeners);
           el.append(body);
-          attachCopyButton(el, text); // 复制源 = 模型原始输出（留存原文）
         }
+        // 恢复消息即终态：操作行现在建（时间 + 可选终态标注），再挂复制钮；随后工具记录
+        // 经 ensureToolsBlock 追加时会把操作行重新置尾。
+        ensureMessageActions(el);
+        if (text !== null) attachCopyButton(el, text); // 复制源 = 模型原始输出（留存原文）
         // 中断轮留存的产出：标注「已停止」（M348，D383；status 缺省 = 正常完成不标）。
         // 被 steer 转向的半截回答（change add-harness-steer-message-dec06，文案按
         // fix-steer-mark-dec08 更新）：同一处 meta 行位，只换文案（D1131）——`stopped` 是用户

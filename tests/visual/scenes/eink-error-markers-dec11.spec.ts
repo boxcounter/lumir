@@ -30,6 +30,7 @@ interface Readout {
   borderLeftStyle: string;
   borderLeftColor: string;
   borderBottomWidth: string;
+  boxShadow: string;
   fontWeight: string;
   before: string;
   color: string;
@@ -45,6 +46,7 @@ async function readout(page: Page, selector: string): Promise<Readout> {
       borderLeftStyle: style.borderLeftStyle,
       borderLeftColor: style.borderLeftColor,
       borderBottomWidth: style.borderBottomWidth,
+      boxShadow: style.boxShadow,
       fontWeight: style.fontWeight,
       before: getComputedStyle(el, "::before").content,
       color: style.color,
@@ -362,7 +364,7 @@ async function openRenameInvalid(page: Page): Promise<void> {
 }
 
 for (const theme of THEMES) {
-  test("文件树重命名非法名 / " + theme + "：错误句 3px 左条 + 600 + ✕，输入框底边 2px；合法时都不画", async ({ page }) => {
+  test("文件树重命名非法名 / " + theme + "：错误句 3px 左条 + 600 + ✕，输入框底边 2px 观感；合法时都不画", async ({ page }) => {
     await openRenameInvalid(page);
     await setTheme(page, theme);
     const input = page.locator(".ft-edit");
@@ -371,6 +373,7 @@ for (const theme of THEMES) {
     expect(valid.borderLeftWidth).toBe("0px");
     expect(valid.before).toBe("none");
     expect((await readout(page, ".ft-edit")).borderBottomWidth).toBe("1px");
+    expect((await readout(page, ".ft-edit")).boxShadow).toBe("none");
     await input.fill("a/b");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     const danger = await dangerColor(page);
@@ -379,7 +382,12 @@ for (const theme of THEMES) {
     expect(error.borderLeftColor).toBe(danger);
     expect(error.fontWeight).toBe("600");
     expect(error.before).toContain("✕");
-    expect((await readout(page, ".ft-edit")).borderBottomWidth).toBe("2px");
+    const invalidInput = await readout(page, ".ft-edit");
+    // 2px 观感 = 1px border-bottom + 向内 1px 的 inset 描边：不改 border-width，避免状态切换时
+    // 输入框 / 行高跳 1px（fix-eink-focus-shift-dec16）。
+    expect(invalidInput.borderBottomWidth).toBe("1px");
+    expect(invalidInput.boxShadow).toContain("inset");
+    expect(invalidInput.boxShadow).toContain(danger);
   });
 }
 

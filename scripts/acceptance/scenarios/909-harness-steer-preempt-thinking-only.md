@@ -127,9 +127,8 @@ steps:
 
 - **不判「重载后」**：重载后的面板行重建不在本场景的驱动面内；判据在 Rust 单测（事件
   `has_text` 与恢复路径落面板行同一事实）与前端单测。
-- **不判标注的 DOM 落位**：AX 文本不暴露消息内节点顺序；落位判据在前端**行为**单测
-  （`steerMarkAnchor` + 最小 DOM 替身：标注插在最后一个正文段之后、其后的工具块之前，
-  评审 r1 P3-1）。
+- **不判标注的 DOM 落位**：AX 文本不暴露消息内节点顺序；落位判据在 `tests/visual/scenes/harness-message-action-row-dec16.spec.ts`
+  （change move-harness-message-actions-dec16：标注并入消息底部同一操作行，与时间、复制钮同行）。
 
 ## 环境与副作用
 
