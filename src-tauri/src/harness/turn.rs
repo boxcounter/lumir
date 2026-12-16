@@ -2440,6 +2440,17 @@ fn finish_call<C: RunContext>(
     {
         done_event["sandbox"] = serde_json::json!("off");
     }
+    // 写冲突（change harness-multisession-dec16 design D6）：`document_conflict` 且带读时 / 当前
+    // hash 时，done 事件附 `conflict`——面板据此在工具行下画冲突块（hash 已是缩写形，完整值不外露）。
+    if output.value["code"].as_str() == Some("document_conflict") {
+        if let (Some(read_hash), Some(current_hash)) = (
+            output.value["read_hash"].as_str(),
+            output.value["current_hash"].as_str(),
+        ) {
+            done_event["conflict"] =
+                serde_json::json!({"read_hash": read_hash, "current_hash": current_hash});
+        }
+    }
     // 审查模型参与判定的调用：done 事件带 `review`（与面板消息的 `review` 同源同形）。
     if let Some(note) = review_note {
         done_event["review"] = note.event_value();

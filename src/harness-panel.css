@@ -3343,3 +3343,236 @@
   opacity: 0.55;
   text-decoration: line-through;
 }
+
+/* ── 同 vault 多会话（change harness-multisession-dec16；取值逐项来自原型 harness-multisession）── */
+
+/* 会话列表行：状态图标 14×14 + 状态词（label-s）；纯历史文件行不挂这两个节点的内容。 */
+.lumir-hp-sesspop-ic {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.lumir-hp-sesspop-ic[hidden],
+.lumir-hp-sesspop-st[hidden] {
+  display: none;
+}
+.lumir-hp-sesspop-st {
+  flex: none;
+  color: var(--text-3);
+  font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
+  white-space: nowrap;
+}
+.lumir-hp-sesspop-history .lumir-hp-sesspop-name {
+  flex: 1 1 auto;
+}
+/* 当前行：选中底色 + 600 字重（aria-current 同步；eink 靠明度 / 字重）。 */
+.lumir-hp-sesspop-row.is-current .lumir-hp-sesspop-item {
+  background: var(--sel);
+}
+.lumir-hp-sesspop-row.is-current .lumir-hp-sesspop-name {
+  font-weight: var(--fw-semibold);
+}
+.lumir-hp-sesspop-row.is-running .lumir-hp-sesspop-st {
+  color: var(--text-2);
+}
+/* 待批行：强调色 + 浅底；eink 无 tint → +1px 内框兜底。 */
+.lumir-hp-sesspop-row.is-waiting:not(.is-current) .lumir-hp-sesspop-item {
+  background: var(--accent-tint);
+}
+.lumir-hp-sesspop-row.is-waiting .lumir-hp-sesspop-ic,
+.lumir-hp-sesspop-row.is-waiting .lumir-hp-sesspop-st {
+  color: var(--accent);
+}
+.lumir-hp-sesspop-row.is-waiting .lumir-hp-sesspop-st {
+  font-weight: var(--fw-semibold);
+}
+:root[data-theme="eink"] .lumir-hp-sesspop-row.is-waiting .lumir-hp-sesspop-item {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.lumir-hp-sesspop-row.is-unread .lumir-hp-sesspop-ic,
+.lumir-hp-sesspop-row.is-unread .lumir-hp-sesspop-st {
+  color: var(--accent);
+}
+.lumir-hp-sesspop-row.is-unread .lumir-hp-sesspop-st {
+  font-weight: var(--fw-medium);
+}
+.lumir-hp-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.lumir-hp-sesspop-row.is-failed .lumir-hp-sesspop-ic,
+.lumir-hp-sesspop-row.is-failed .lumir-hp-sesspop-st {
+  color: var(--danger);
+}
+.lumir-hp-sesspop-row.is-queued .lumir-hp-sesspop-ic,
+.lumir-hp-sesspop-row.is-queued .lumir-hp-sesspop-st {
+  color: var(--pending);
+  font-weight: var(--fw-medium);
+}
+:root[data-theme="eink"] .lumir-hp-sesspop-row.is-queued .lumir-hp-sesspop-st {
+  color: var(--text-2);
+}
+.lumir-hp-spin {
+  animation: lumir-hp-spin 1s linear infinite;
+}
+@keyframes lumir-hp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lumir-hp-spin {
+    animation: none;
+  }
+}
+/* 并发脚注：只在有排队会话时出现。 */
+.lumir-hp-sesspop-cap {
+  margin-top: 2px;
+  padding: 5px var(--sp-3) 3px;
+  border-top: 1px solid var(--border-soft);
+  font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  color: var(--text-3);
+}
+.lumir-hp-sesspop-cap[hidden] {
+  display: none;
+}
+:root[data-theme="eink"] .lumir-hp-sesspop-cap {
+  border-top-color: var(--border);
+}
+
+/* 「N 个会话等你」入口条：pane 顶部整宽，只在有非当前待批会话时出现。 */
+.lumir-hp-attn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  padding: 7px var(--sp-6);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font: inherit;
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-ui) var(--ease-standard);
+}
+.lumir-hp-attn[hidden] {
+  display: none;
+}
+.lumir-hp-attn:hover {
+  background: var(--sel);
+  color: var(--text);
+}
+:root[data-theme="eink"] .lumir-hp-attn {
+  background: var(--content-bg);
+  border-bottom-width: 1.5px;
+}
+.lumir-hp-attn-ic {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.lumir-hp-attn-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-4);
+}
+.lumir-hp-attn-txt b {
+  font-size: calc(var(--fs-ui-s) * var(--lumir-hp-scale, 1));
+  font-weight: var(--fw-semibold);
+}
+.lumir-hp-attn-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
+  color: var(--text-2);
+}
+.lumir-hp-attn-go {
+  flex: none;
+  font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
+  white-space: nowrap;
+}
+
+/* 排队说明（transcript 内）：左条 2px --pending。 */
+.lumir-hp-queue-note {
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-left: 2px solid var(--pending);
+  background: var(--pending-tint);
+  color: var(--text-2);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+  line-height: 1.5;
+}
+:root[data-theme="eink"] .lumir-hp-queue-note {
+  background: transparent;
+  border-left-width: 3px;
+  border-left-color: var(--border);
+}
+
+/* 审批卡定位描边（入口条 / 待批通知跳转后短暂出现）。 */
+.lumir-hp-approval.is-landed {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+/* 写冲突块：与工具行同轴缩进，左条 3px --danger。 */
+.lumir-hp-conflict {
+  margin: 6px 0 4px 17px;
+  padding: 6px 8px 7px 10px;
+  border-left: 3px solid var(--danger);
+  border-radius: 0 4px 4px 0;
+  background: var(--danger-tint);
+  font-size: calc(var(--fs-meta) * var(--lumir-hp-scale, 1));
+  line-height: 1.5;
+}
+:root[data-theme="eink"] .lumir-hp-conflict {
+  background: var(--preview-bg);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+}
+.lumir-hp-conflict-head {
+  font-weight: var(--fw-semibold);
+  color: var(--danger);
+}
+.lumir-hp-conflict-code {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-micro) * var(--lumir-hp-scale, 1));
+  font-weight: var(--fw-regular);
+}
+.lumir-hp-conflict-sub {
+  margin-top: 1px;
+  color: var(--text-2);
+  font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
+}
+.lumir-hp-conflict-kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1px 8px;
+  margin: 4px 0 0;
+  font-size: calc(var(--fs-label-s) * var(--lumir-hp-scale, 1));
+}
+.lumir-hp-conflict-kv dt {
+  color: var(--text-3);
+}
+.lumir-hp-conflict-kv dd {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

@@ -39,6 +39,7 @@ test("合同数组原样提取：四项键齐全 → 字段直取", () => {
     ts: 1759912345,
     title: null,
     lastActivityTs: null,
+    sessionToken: null,
   });
   assert.deepEqual(entries[1], {
     sessionId: "s1759912000000-a1b2c3",
@@ -46,6 +47,7 @@ test("合同数组原样提取：四项键齐全 → 字段直取", () => {
     ts: null,
     title: null,
     lastActivityTs: null,
+    sessionToken: null,
   });
 });
 

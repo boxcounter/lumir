@@ -256,8 +256,8 @@ test("harnessApprove 只带 request_id / approved / reason（不再带 remember 
   await harnessApprove("ap-1", true);
   await harnessApprove("ap-2", false, "不要");
   assert.deepEqual(backend.argsOf("harness_approve"), [
-    { request_id: "ap-1", approved: true, reason: null },
-    { request_id: "ap-2", approved: false, reason: "不要" },
+    { request_id: "ap-1", approved: true, reason: null, session_token: null },
+    { request_id: "ap-2", approved: false, reason: "不要", session_token: null },
   ]);
 });
 

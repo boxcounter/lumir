@@ -118,6 +118,8 @@ import {
   harnessDraftPut,
   harnessListSessions,
   harnessNewSession,
+  harnessNotifySession,
+  harnessTurnGate,
   harnessPathDenied,
   harnessSandboxState,
   harnessReadImage,
@@ -136,9 +138,19 @@ import {
   harnessWithdraw,
   harnessWriteImage,
   onHarnessEvent,
+  onHarnessNotificationClick,
   openExternalUrl,
+  setHarnessSessionTokenSource,
   uncoveredEventType,
 } from "./ipc";
+import type { TurnGateStats } from "./ipc";
+import {
+  createSessionBook,
+  isLiveRec,
+  mergeVaultReading,
+  rowStatusOf,
+} from "./harness-sessions";
+import type { RowStatus, SessionBook, SessionEvent } from "./harness-sessions";
 import type { HarnessEvent, HarnessSandboxState } from "./ipc";
 import { createConfirmDialog } from "./tree-menu";
 import type { ConfirmDialogHandle } from "./tree-menu";
@@ -300,6 +312,13 @@ export interface HarnessPanelDeps {
    * 都只读它。由装配层创建并注入——切换器读的是**同一份**（单一生产者，MUST NOT 两处各写）。
    */
   activity: VaultActivityStore;
+  /**
+   * 按会话键控的活动账本（change harness-multisession-dec16 design D3）：同一 vault 内多会话的
+   * 在途 / 待批 / 排队 / 未读 / 失败读数，面板是唯一写者；vault 级读数（标题栏钮、切换器行）在
+   * **读侧**把它与 `activity` 聚合（`mergeVaultReading`）。装配层注入同一份给切换器；未注入时
+   * 面板自建一份（单测 / 预览）。
+   */
+  sessions?: SessionBook;
   /** 块级全屏（代码块 / 表格）的接线面（change add-harness-block-fullscreen）：面板负责块的
    *  定位容器与悬停钮，遮罩本体、来源与焦点归还全在装配层（复用既有两个单实例遮罩）。
    *  未注入时钮照常渲染、点击无动作——与触发钮 widget 的「opener 未接线返回 null」同口径。 */
@@ -2041,6 +2060,9 @@ export interface SessionEntry {
    *  后端沿 `restored_from` 链算好的 `last_activity_ts`；null = 链上与文件自身都没有可信
    *  信封 ts（行时间格退回 `ts`，两者皆空则不渲染）。 */
   lastActivityTs: number | null;
+  /** 驻留会话的逻辑令牌（change harness-multisession-dec16）：非 null = 该行对应一个仍在内存里的
+   *  会话（当前或后台），状态读数按它查会话账本；null = 纯历史文件行。 */
+  sessionToken: number | null;
 }
 
 /**
@@ -2081,6 +2103,7 @@ export function sessionEntriesOf(payload: unknown): SessionEntry[] {
       title: typeof title === "string" && title.trim() !== "" ? title : null,
       lastActivityTs:
         typeof activity === "number" && Number.isFinite(activity) && activity > 0 ? activity : null,
+      sessionToken: persistenceSessionTokenOf(rec.session_token),
     });
   }
   return out;
@@ -3092,6 +3115,72 @@ function buildCodeBlock(code: string, info: string): HTMLElement {
 
 /** SVG 命名空间（模块无 innerHTML 的渲染纪律：全部图标经 DOM API 内联构建）。 */
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** 会话状态图标（形状承载语义；颜色只做增强，eink 靠形状 + 状态词）：14×14，`currentColor`。 */
+function createStatusIcon(status: RowStatus): SVGSVGElement | HTMLElement {
+  if (status === "unread") {
+    const dot = document.createElement("span");
+    dot.className = "lumir-hp-dot";
+    return dot;
+  }
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("viewBox", "0 0 14 14");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const add = (tag: string, attrs: Record<string, string>): void => {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    svg.append(node);
+  };
+  switch (status) {
+    case "running":
+      svg.classList.add("lumir-hp-spin");
+      add("circle", { cx: "7", cy: "7", r: "5", "stroke-opacity": "0.3" });
+      add("path", { d: "M7 2a5 5 0 0 1 5 5" });
+      break;
+    case "waiting":
+      add("path", { d: "M5 3.5v7M9 3.5v7" });
+      break;
+    case "queued":
+      add("circle", { cx: "7", cy: "7", r: "5" });
+      add("path", { d: "M7 4.2V7l2 1.4" });
+      break;
+    case "failed":
+      add("path", { d: "M4 4l6 6M10 4l-6 6" });
+      break;
+    case "done":
+      add("path", { d: "M3.5 7.5l2.5 2.5 4.5-5" });
+      break;
+    default:
+      break;
+  }
+  return svg;
+}
+
+/** 状态词文案键与参数（会话列表行）；`idle` 无状态词。 */
+function rowStatusWord(status: RowStatus, waiting: number): string | null {
+  switch (status) {
+    case "running":
+      return t("D1328");
+    case "waiting":
+      return t("D1329", { count: String(waiting) });
+    case "unread":
+      return t("D1330");
+    case "done":
+      return t("D1331");
+    case "failed":
+      return t("D1332");
+    case "queued":
+      return t("D1333");
+    default:
+      return null;
+  }
+}
 
 /** 面板实例序号：`aria-describedby` 要指向**唯一** id，面板在测试里可以造多份。 */
 let panelSeq = 0;
@@ -4651,7 +4740,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   const sessList = document.createElement("div");
   sessList.className = "lumir-hp-sesspop-list";
   sessList.hidden = true;
-  sessPop.append(sessList);
+  // 并发脚注（change harness-multisession-dec16）：只在有排队会话时出现。
+  const sessFoot = document.createElement("div");
+  sessFoot.className = "lumir-hp-sesspop-cap";
+  sessFoot.hidden = true;
+  sessPop.append(sessList, sessFoot);
   sessionWrap.append(sessionButton, sessPop);
   // 位置合同（design §6.1）：会话名 → 状态词 → 加号钮。状态词 `flex: none`，让会话名链路先
   // 收缩 / 省略（窄段下状态词与加号钮 MUST NOT 被段的 overflow 裁掉）。
@@ -5146,7 +5239,47 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   taskList.append(planSection, runsLabel);
   taskArea.append(taskHead, taskList);
 
-  panel.append(transcriptViewport, taskArea, composerArea);
+  // 「N 个会话等你」入口条（change harness-multisession-dec16 design D8）：只数**非当前**且有待批的
+  // 会话；当前会话的待批由标题栏「等待批准」承担，不重复计数。
+  const attnStrip = document.createElement("button");
+  attnStrip.type = "button";
+  attnStrip.className = "lumir-hp-attn";
+  attnStrip.hidden = true;
+  const attnIcon = document.createElement("span");
+  attnIcon.className = "lumir-hp-attn-ic";
+  attnIcon.setAttribute("aria-hidden", "true");
+  attnIcon.append(createStatusIcon("waiting"));
+  const attnText = document.createElement("span");
+  attnText.className = "lumir-hp-attn-txt";
+  const attnTitle = document.createElement("b");
+  const attnSub = document.createElement("span");
+  attnSub.className = "lumir-hp-attn-sub";
+  attnText.append(attnTitle, attnSub);
+  const attnGo = document.createElement("span");
+  attnGo.className = "lumir-hp-attn-go";
+  attnStrip.append(attnIcon, attnText, attnGo);
+  let attnTarget: number | null = null;
+  attnStrip.addEventListener("click", () => {
+    if (attnTarget !== null) switchToLive(attnTarget, true);
+  });
+  function renderAttention(): void {
+    const waiting = currentVault === null ? [] : sessionBook.awaiting(currentVault, viewToken);
+    if (waiting.length === 0) {
+      attnTarget = null;
+      if (!attnStrip.hidden) attnStrip.hidden = true;
+      return;
+    }
+    const first = waiting[0];
+    attnTarget = first.token;
+    attnTitle.textContent = tPlural("D1334", waiting.length, { count: String(waiting.length) });
+    attnSub.textContent = t("D1336", {
+      name: nameOfSession(first.token),
+      count: String(first.waiting),
+    });
+    attnGo.textContent = t("D1335") + " →"; // i18n-exempt: glyph（箭头图形）
+    attnStrip.hidden = false;
+  }
+  panel.append(attnStrip, transcriptViewport, taskArea, composerArea);
 
   // ── 跟随滚动控制器（M644，change improve-harness-streaming-scroll design §2/§3）──────────
   // 判据与写底编排全在 `src/harness-scroll-lock.ts`（纯模型层，单一真源）：这里只是适配器——
@@ -5203,6 +5336,137 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  `projectActivity`（当前视图的闸门 / DOM 投影）。相位的定义仍是 M347 的三态机
    *  （idle / running / stopping），模型逐条委托 `reduceSendPhase`。 */
   const activity = deps.activity;
+  /** 会话账本（change harness-multisession-dec16 design D3）：同 vault 多会话各自的档位。 */
+  const sessionBook: SessionBook = deps.sessions ?? createSessionBook();
+  /** 视图绑定的逻辑会话令牌（一份视图只绑定一个会话）。`null` = 还没有会话（空槽）。会话级命令
+   *  经 `setHarnessSessionTokenSource` 带上它，后端据此钉住会话；切走当前会话不改变在途会话。 */
+  let viewToken: number | null = null;
+  /** 空槽里刚发出首条消息、尚未得知令牌的窗口：此间到达的第一条带令牌的当前 vault 事件即本视图
+   *  会话的令牌（`adoptViewToken`）。窗口外令牌未知的事件一律按后台会话处理，MUST NOT 被空视图收养。 */
+  let adoptWindow = false;
+  setHarnessSessionTokenSource(() => viewToken);
+  // 账本变化 → 入口条、标题栏聚合读数、已打开的会话浮层行（函数声明提升，晚于此处定义的面板元素
+  // 在首次回调时已就绪：订阅只在事件到达后才触发）。
+  sessionBook.subscribe(() => {
+    renderAttention();
+    applyActivityBadge();
+    refreshOpenSessRows();
+  });
+  /** 当前并发闸读数（`turn_queued` / `turn_dequeued` 事件携带；会话列表脚注用，列表打开时另行现拉）。 */
+  let gateStats: TurnGateStats | null = null;
+  /** 通知去重（design D7）：同一会话同一事件种类只通知一次；点击 / 查看后撤销。键 = `令牌:种类`。 */
+  const notified = new Set<string>();
+  /** 排队说明行（transcript 内，排队中的轮次拿到名额 / 收口时撤掉）。 */
+  let queueNoteEl: HTMLElement | null = null;
+  function clearQueueNote(): void {
+    queueNoteEl?.remove();
+    queueNoteEl = null;
+  }
+  function showQueueNote(limit: number, resumed: boolean): void {
+    clearQueueNote();
+    const note = document.createElement("div");
+    note.className = "lumir-hp-queue-note";
+    note.setAttribute("role", "status");
+    note.dataset.resumed = resumed ? "1" : "0";
+    note.textContent = t("D1338", { limit: String(limit) });
+    queueNoteEl = note;
+    appendTranscriptNode(note);
+    follow.contentGrew();
+  }
+  /** 已知会话名（令牌 → 展示名）：通知标题与入口条用。视图会话在 `applySessionName` 更新，
+   *  清单取数时批量更新；未知回落 D330。 */
+  const sessionNames = new Map<number, string>();
+  function nameOfSession(token: number): string {
+    return sessionNames.get(token) ?? t("D330");
+  }
+  /** 应用是否在前台（失焦判据）：窗口无焦点或页面不可见都算失焦。 */
+  function appInForeground(): boolean {
+    return document.hasFocus() && document.visibilityState === "visible";
+  }
+  /** 事件是否属于视图会话（design D3）：当前 vault + 令牌吻合；令牌缺失（旧后端 / 单测）按视图会话；
+   *  空槽里刚发出首条消息的窗口内，第一条**账本里没见过**的令牌被收养为视图会话。 */
+  function routesToView(vault: string, token: number | null): boolean {
+    if (!inCurrentVault(vault, currentVault)) return false;
+    if (token === null || viewToken === token) return true;
+    if (viewToken === null && adoptWindow && sessionBook.vaultOf(token) === null) {
+      viewToken = token;
+      adoptWindow = false;
+      if (currentVault !== null) sessionBook.dispatch(currentVault, token, { type: "turn_started" });
+      return true;
+    }
+    return false;
+  }
+  /** 事件 → 会话账本（所有会话，含后台与别的 vault）+ 系统通知。视图会话的相位仍由既有 store
+   *  经 `accountEventOf` 记账，账本只管「每个会话处在哪一档」。 */
+  function bookEvent(event: HarnessEvent, vault: string, token: number | null, onView: boolean): void {
+    if (token === null) return;
+    const displayed = onView && activityDisplayed(vault, currentVault, panePresent);
+    const dispatch = (e: SessionEvent): void => sessionBook.dispatch(vault, token, e);
+    switch (event.type) {
+      case "auto_turn_started":
+        dispatch({ type: "turn_started" });
+        break;
+      case "turn_queued":
+        gateStats = { running: event.running, queued: event.queued, limit: event.limit };
+        dispatch({ type: "queued", resumed: event.resumed === true });
+        break;
+      case "turn_dequeued":
+        gateStats = { running: event.running, queued: event.queued, limit: event.limit };
+        dispatch({ type: "turn_started" });
+        break;
+      case "approval_request":
+        dispatch({ type: "approval_request" });
+        maybeNotify(vault, token, "approval", onView);
+        break;
+      case "done":
+        dispatch({ type: "terminal", kind: "done", displayed });
+        maybeNotify(vault, token, "done", onView);
+        break;
+      case "error":
+        dispatch({ type: "terminal", kind: "error", displayed });
+        maybeNotify(vault, token, "failed", onView);
+        break;
+      case "aborted":
+        dispatch({ type: "terminal", kind: "aborted", displayed });
+        break;
+      default:
+        break;
+    }
+  }
+  /** 系统通知触发（design D7）：应用失焦 **或** 事件不属于当前会话；同会话同种类只发一次
+   *  （点击 / 查看后撤销）。停止（aborted）不通知。授权被拒 / 平台不可用静默——入口条与列表
+   *  状态才是权威。 */
+  function maybeNotify(
+    vault: string,
+    token: number,
+    kind: "approval" | "done" | "failed",
+    onView: boolean,
+  ): void {
+    const onScreen = onView && vault === currentVault;
+    if (onScreen && appInForeground()) return;
+    const key = `${token}:${kind}`;
+    if (notified.has(key)) return;
+    notified.add(key);
+    const rec = sessionBook.of(vault, token);
+    const body =
+      kind === "approval"
+        ? t("D1343", { count: String(Math.max(1, rec.waiting)) })
+        : kind === "done"
+          ? t("D1344")
+          : t("D1345");
+    void harnessNotifySession(token, kind, nameOfSession(token), body).catch(() => {});
+  }
+  /** 撤销某会话的待发通知标记（查看 / 点击后同种类可再次通知）。 */
+  function clearNotified(token: number): void {
+    for (const key of [...notified]) if (key.startsWith(`${token}:`)) notified.delete(key);
+  }
+  /** vault 级聚合读数（标题栏钮）：视图会话的 store 记录 ∪ 同 vault 其余会话的账本。 */
+  function toggleReading(): ActivityState {
+    const base = currentActivity();
+    if (currentVault === null) return base;
+    const others = sessionBook.list(currentVault).filter((entry) => entry.token !== viewToken);
+    return mergeVaultReading(base, others);
+  }
   /** 当前视图已投影的相位（`renderActivity` 的差分基准）：与 `activity.of(当前 vault).phase`
    *  可能短暂不同——切 vault 后由进入快照回填，投影只落一次 DOM。 */
   let renderedPhase: ActivityState["phase"] = INITIAL_ACTIVITY.phase;
@@ -6894,6 +7158,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   function applySessionName(): void {
     const shown = sessionNameShown(sessionTitle, firstUserText);
     sname.textContent = shown;
+    if (viewToken !== null) sessionNames.set(viewToken, shown);
     const name = sessionNameSource(sessionTitle, firstUserText);
     if (name === null) sessionButton.removeAttribute("title");
     else sessionButton.title = name;
@@ -8194,7 +8459,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    * 期间的重复投递 / 工具行更新 / 流式分片不得触发重复播报（文本值不变即不重播）。
    */
   function applyActivityBadge(): void {
-    const state = currentActivity();
+    const state = toggleReading();
     toggleButton.dataset.activity = activityKind(state);
     const key = activityStatusKey(state, hasPendingApprovals());
     const status = key === null ? "" : t(key);
@@ -8530,6 +8795,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   ): void {
     sessionTokens.retire(actionVault, previousToken);
     sessionTokens.adopt(actionVault, persistenceSessionTokenOf(info.session_token));
+    // 撤回把视图会话换成 fork：旧令牌已退役，账本丢弃它，视图改认 fork。
+    if (viewToken !== null) sessionBook.drop(viewToken);
+    viewToken = persistenceSessionTokenOf(info.session_token);
     persistenceSnapshotSeq += 1;
     resetView({ clearActivityFor: actionVault });
     preserveComposerAcrossSessionSwitch();
@@ -10590,7 +10858,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       settleApprovalRecord(pending, approved, reasonText === "" ? undefined : reasonText, Date.now());
       // 决策后同一同步批次内退出待批（最后一项决策才退场；多项时集合仍非空，判据自然维持）。
       refreshApprovalSignal();
-      harnessApprove(
+      approveInView(
         request.id,
         approved,
         reasonText === "" ? undefined : reasonText,
@@ -11182,6 +11450,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     return card;
   }
 
+  /** 批准 / 拒绝一张卡：命令钉在视图会话上（`ipc` 的令牌来源），并让账本把待批数减一。 */
+  function approveInView(id: string, approved: boolean, reason?: string): Promise<void> {
+    if (currentVault !== null && viewToken !== null) {
+      sessionBook.dispatch(currentVault, viewToken, { type: "approval_decided" });
+    }
+    return harnessApprove(id, approved, reason);
+  }
+
   /** 子运行批准项的决策入口：卡片退场 → 行内终态记录 → 行状态从「等待批准」回「运行中」。
    *  后端通道仍是 `harness_approve`（决策只回给发起者，Rust 侧按请求 id 找到通道）。 */
   function decideTaskApproval(
@@ -11199,7 +11475,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     list.push({ tool: entry.request.tool, approved, reason: reasonText });
     taskDecisions.set(entry.runId, list);
     subruns = detachRunApproval(subruns, id);
-    harnessApprove(id, approved, reasonText).catch((e: unknown) =>
+    approveInView(id, approved, reasonText).catch((e: unknown) =>
       appendError(t("D348", { message: errorMessage(e) })),
     );
     renderTaskArea();
@@ -11779,9 +12055,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   function sessionEventStale(event: HarnessEvent): boolean {
     // 按**事件所属 vault** 的水位判定：每个 vault 只跟自己的会话比，跨 vault 的令牌大小互不
     // 相干（K3 复审 P1-1）。没有该 vault 的水位（刚切过去 / 新会话首事件）⇒ 先接纳。
-    const vault = typeof event.vault === "string" ? event.vault : currentVault;
+    // 多会话（design D3）：同 vault 的后台会话令牌可以比视图会话小，水位比较不再适用——只拦
+    // 已退役的令牌（新会话 / 撤回 / 删除之后被替换掉的会话）。
     const token = persistenceSessionTokenOf(event.session_token);
-    return !sessionTokens.eventAdmitted(vault, token);
+    return token !== null && sessionTokens.retired().has(token);
   }
 
   function handleEvent(event: HarnessEvent): void {
@@ -11795,6 +12072,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 令牌；缺令牌 = 旧后端，放行。准入实现见 `sessionEventStale`（只拦当前 vault 的事件：
     // 跨 vault 事件只更新各自那份记录，不能被当前 vault 的令牌水位误杀）。
     if (sessionEventStale(event)) return;
+    // 多会话路由（design D3）：视图会话的事件走既有渲染路径；同 vault 的后台会话只记账 + 通知，
+    // 不渲染、不碰视图与按 vault 的 store；别的 vault 的事件照旧只经 store 记账。
+    const eventToken = persistenceSessionTokenOf(event.session_token);
+    const onView = routesToView(vault, eventToken);
+    bookEvent(event, vault, eventToken, onView);
+    if (!onView && inCurrentVault(event.vault, currentVault)) return;
     // **先记账**（change extend-harness-activity-across-vaults-nov23 design §5.1）：终态与
     // 自动回合必须在 vault 过滤与轮次闸门**之前**写进按 vault 的 store——否则非当前 vault 的
     // 终态在这里就被丢掉了（本 change 的核心接线）。记录写完后，跨 vault 的事件到此为止：
@@ -11868,6 +12151,11 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         );
         // 策略变更（含人手改文件后的下一次工具调用）之后重取沙箱状态。
         if (event.status === "done" && event.name === "permissions_update") refreshSandboxState();
+        // 写冲突（change harness-multisession-dec16 design D6）：读后文件被改、写入被拒——工具行下
+        // 画冲突块（两个 hash 缩写 + 「未写入任何内容」）；重读与新审批卡随后在同一会话出现。
+        if (event.status === "done" && event.conflict !== undefined) {
+          appendConflictBlock(event.conflict.read_hash, event.conflict.current_hash);
+        }
         return;
       case "approval_request":
         if (typeof event.id === "string") {
@@ -12087,6 +12375,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         }
         return;
       }
+      case "turn_queued":
+        // 全局并发闸排队（design D4）：只在视图会话上画一条说明；会话列表状态来自账本。
+        showQueueNote(event.limit, event.resumed === true);
+        return;
+      case "turn_dequeued":
+        clearQueueNote();
+        return;
       case "auto_turn_started":
         // 自动回合（design §12.6）：没有用户发送动作，面板必须自己打开轮次闸门与处理中相位，
         // 否则随后的 text_chunk 会被当成「已结束轮次的迟到产出」丢弃；`done` 照常收口。
@@ -12108,6 +12403,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         const takeover = midTakeover;
         const adopted = cronRunAdopted;
         cronRunAdopted = false;
+        clearQueueNote();
         finalizeStreamingMessage();
         // 成功收尾：旧的失败动作失效（可重试失败只活在「最近一次失败仍是当前轮」时）。
         removeRetryActions();
@@ -12128,6 +12424,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 中断不是 done（turn.rs 的 abort 收口直接返回，不再发 done）：点击运行的切屏态在此
         // 清掉，避免下一次无关回合的 done 误触发快照重载。
         cronRunAdopted = false;
+        clearQueueNote();
         const takeover = midTakeover;
         // 停止不是失败：任何残留的重试动作都随这一轮一起失效（begin_turn 已清空后端 failed）。
         removeRetryActions();
@@ -12167,6 +12464,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       case "error": {
         // 同 aborted：错误轮次不发 done，切屏态在此清掉（不再等一次不会来的 done）。
         cronRunAdopted = false;
+        clearQueueNote();
         const takeover = midTakeover;
         // 失败轮的半截正文（design §9.2）：流式已上屏的内容保留，在终态时标注「未完成」。
         // 只有在**本轮真的产出了正文**时才标注——首字节之前就失败（网络失败）不产生空标记。
@@ -12213,6 +12511,14 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   }
 
   void onHarnessEvent(handleEvent).catch(() => {});
+  // 系统通知被点击（后端已唤起窗口）：只跳转——切到所属会话；待批通知另把第一张卡滚入视口。
+  // 通知不带采纳 / 拒绝动作，审批只在所属会话里处理。
+  void onHarnessNotificationClick(({ session_token, kind }) => {
+    const vault = sessionBook.vaultOf(session_token);
+    if (vault === null || vault !== currentVault) return;
+    clearNotified(session_token);
+    switchToLive(session_token, kind === "approval");
+  }).catch(() => {});
 
   /** 快照消息的上屏时刻（M353 起后端 PanelMessage 带 ts，UNIX 秒 → ms；缺字段 / 0 的
    *  旧快照 = 无戳，when 不显示——不伪造读数，design §4）。 */
@@ -12536,6 +12842,21 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    * 与闸门，消息 / usage 等照旧应用）；**只内容档整条丢弃**（清面 + 重放会清掉请求之后乐观上屏
    * 的新消息）。
    */
+  /** 进入快照 → 视图会话令牌 + 账本对账（`in_flight` 与待批数是权威）；看到的会话即已读。 */
+  function adoptSnapshotSession(state: ReturnType<typeof parseSnapshot> & object): void {
+    const token = persistenceSessionTokenOf((state as Record<string, unknown>).session_token);
+    viewToken = token;
+    if (token === null || currentVault === null) return;
+    const pending = (state as Record<string, unknown>).pending_approvals;
+    sessionBook.dispatch(currentVault, token, {
+      type: "snapshot",
+      inFlight: (state as Record<string, unknown>).in_flight === true,
+      waiting: Array.isArray(pending) ? pending.length : 0,
+    });
+    sessionBook.dispatch(currentVault, token, { type: "viewed" });
+    clearNotified(token);
+  }
+
   function restoreSnapshot(
     json: string,
     mode: "enter" | "content",
@@ -12544,6 +12865,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   ): void {
     const state = parseSnapshot(json);
     if (state === null) return;
+    // 视图会话身份以进入快照为准（design D3）；对账档不改身份。
+    if (mode === "enter") adoptSnapshotSession(state);
     // 相位回填只属于进入档位（tasks 2.1 / 2.3）：对账快照（`content`）连 `in_flight` 都不读。
     // 进入档的世代守卫**只作用于相位**（`applyEnterSnapshot` 内部按 epoch 丢弃）：迟到的内容最多
     // 让消息 / 读数旧一拍，而把相位按旧读数打回去才是真错——两条通道的取舍不同，因此两档的过期
@@ -12656,6 +12979,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     if (mode === "enter") {
       // 分流表 #15：进入快照收尾必须看到末尾（白名单动作，既有语义）。
       follow.jumpToBottom();
+      if (landOnApprovalNext) {
+        landOnApprovalNext = false;
+        landOnApproval();
+      }
     } else {
       // 对账**不是**白名单动作（终态不在白名单里）：按既有跟随态决定滚动位——following
       // 才排一次写底，detached 只点亮未读、MUST NOT 把正在阅读的视口拽回底部（design §5）。
@@ -12742,6 +13069,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 内容换代 = 全屏遮罩里的快照已不存在（spec「内容换代时遮罩自动关闭」）：显式经既有遮罩
     // 关闭入口（`document` 径，交还焦点），MUST NOT 让遮罩停在一份已不存在的消息上。
     deps.blocks?.close();
+    queueNoteEl = null;
     transcript.replaceChildren();
     // 同上一条代际口径（change add-harness-image-click-view-dec08）：放大遮罩里的图属于上一代
     // 渲染面。**清面之后**关（焦点归还据此重查：旧缩略图已离场 → 回落 composer，而不是把焦点
@@ -13157,6 +13485,10 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const sendDraftEditVersion = draft.editVersion();
     // 发送即重取沙箱状态：本轮命令将按此刻的策略文件执行，提示与之同步（人手改过 sandbox / grants 后的第一次发送）。
     refreshSandboxState();
+    // 多会话寻址（design D1 / D3）：已有视图会话 → 账本记新一轮开始；空槽 → 开收养窗口，
+    // 第一条没见过的令牌事件就是本会话。
+    if (viewToken === null) adoptWindow = true;
+    else if (sendVault !== null) sessionBook.dispatch(sendVault, viewToken, { type: "turn_started" });
     harnessSend(JSON.stringify(parts), block !== null ? serializeHarnessContext(block) : "", skillsJson)
       .then(() => {
         // 成功回执按**发送时**的 vault + 编辑版本清草稿：切走之后 A 的草稿仍要清（否则切回 A
@@ -13178,6 +13510,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             renderActivity();
           }
         }
+        adoptWindow = false;
+        // 视图会话令牌失效（被替换 / 删除）：前端身份回空槽，下面按普通同步拒绝收口。
+        if (errorCodeOf(e) === "harness_session_unknown") viewToken = null;
         // 视图世代守卫（P1-1）：换代（切 vault / 新会话 / cron 切屏）之后到达的旧回包属于
         // 上一段会话——**整条 no-op**。否则 A 的拒绝会关掉 B 的轮次闸门（后续分片被当迟到
         // 产出丢弃）、把 A 的错误行 / toast 写进新视图、把 A 的输入区灌回新 composer。
@@ -13342,6 +13677,9 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     const actionToken = viewGeneration;
     // 旧会话身份同样在发起时定格（见 resumeSession 的同名捕获）。
     const previousToken = sessionTokens.watermark(actionVault);
+    const previousView = viewToken;
+    const retained =
+      actionVault !== null && previousView !== null && isLiveRec(sessionBook.of(actionVault, previousView));
     harnessNewSession()
       .then(() => {
         if (actionToken !== viewGeneration || (actionVault !== null && actionVault !== currentVault)) {
@@ -13353,6 +13691,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 清空的是**渲染面**：会话真源在 Rust，重置成功后本地视图随之清空；待决批准项随
         // 会话失效，一并撤下（它们的 id 已不属于任何会话）——口径见 resetView 的注释。
         resetView({ clearActivityFor: actionVault });
+        // 在途 / 排队 / 待批的原会话转后台继续跑（design D2）：令牌不退役、账本保留；空闲的原会话
+        // 退出内存，令牌随之退役、账本丢弃。视图改认空槽。
+        if (!retained && previousView !== null) sessionBook.drop(previousView);
+        viewToken = null;
+        adoptWindow = false;
+        sessionTokens.forget(actionVault);
         // 输入区**保留**（change preserve-composer-across-sessions-nov26）：新建会话只换消息列表，
         // 文字 / 卡片 / Skill / 光标 / 撤销历史与盘上草稿都不动；在途的草稿恢复作废，免得迟到的
         // 读回把保留下来的内容换成切换前的盘上草稿。下一次发送进入新会话。
@@ -13361,7 +13705,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         // 切 vault 与历史恢复路径都在此之前返回，MUST NOT 抢焦点。
         composerView.focus();
         // 新逻辑会话：旧会话的 token 与「已提示」标记作废；完整快照是空健康的地板。
-        resetPersistenceView(previousToken);
+        resetPersistenceView(retained ? null : previousToken);
         fetchPersistenceSnapshot();
         // resetView 只清渲染面、不碰 chip 读数：档位随会话对象一起被丢弃（M362 裁决点 1），
         // 不重取快照的话 chip 会停在上一段会话的档位，与后端「无会话 = 默认 High」分叉
@@ -13518,6 +13862,75 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     sessPop.style.top = `${top}px`;
   }
 
+  /** 行的状态读数（驻留会话才有）：形状 + 文字双通道、当前行标记。纯历史文件行（无令牌）不加节点。 */
+  function applyRowStatus(
+    row: HTMLElement,
+    item: HTMLElement,
+    icon: HTMLElement,
+    word: HTMLElement,
+    token: number | null,
+  ): void {
+    const rec =
+      token !== null && currentVault !== null ? sessionBook.of(currentVault, token) : undefined;
+    const status: RowStatus = rowStatusOf(rec);
+    const current = token !== null && token === viewToken;
+    for (const cls of ["is-running", "is-waiting", "is-unread", "is-failed", "is-queued", "is-done", "is-current"]) {
+      row.classList.remove(cls);
+    }
+    if (status !== "idle") row.classList.add(`is-${status}`);
+    if (current) row.classList.add("is-current");
+    if (current) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
+    icon.replaceChildren();
+    const text = rowStatusWord(status, rec?.waiting ?? 0);
+    if (status === "idle" || text === null) {
+      icon.hidden = true;
+      word.hidden = true;
+      word.textContent = "";
+      return;
+    }
+    icon.hidden = false;
+    icon.append(createStatusIcon(status));
+    word.hidden = false;
+    word.textContent = text;
+  }
+
+  /** 会话行是否受保护（拒删）：当前会话 + 运行中 / 待批 / 排队。 */
+  function rowIsProtected(token: number | null): boolean {
+    if (token === null) return false;
+    if (token === viewToken) return true;
+    return currentVault !== null && isLiveRec(sessionBook.of(currentVault, token));
+  }
+
+  /** 账本变化时就地更新已打开浮层里的行（不重排、不重开）。 */
+  function refreshOpenSessRows(): void {
+    if (sessList.hidden) return;
+    for (const row of Array.from(sessList.querySelectorAll<HTMLElement>(".lumir-hp-sesspop-row[data-token]"))) {
+      const token = Number(row.dataset.token);
+      const item = row.querySelector<HTMLElement>(".lumir-hp-sesspop-item");
+      const icon = row.querySelector<HTMLElement>(".lumir-hp-sesspop-ic");
+      const word = row.querySelector<HTMLElement>(".lumir-hp-sesspop-st");
+      if (item === null || icon === null || word === null || !Number.isFinite(token)) continue;
+      applyRowStatus(row, item, icon, word, token);
+    }
+    renderGateFooter();
+  }
+
+  /** 列表脚注：只在有排队会话时出现（D1337）；读数来自打开时现拉与排队事件。 */
+  function renderGateFooter(): void {
+    if (gateStats === null || gateStats.queued === 0) {
+      sessFoot.hidden = true;
+      sessFoot.textContent = "";
+      return;
+    }
+    sessFoot.textContent = t("D1337", {
+      running: String(gateStats.running),
+      limit: String(gateStats.limit),
+      queued: String(gateStats.queued),
+    });
+    sessFoot.hidden = false;
+  }
+
   /** 历史会话清单现建（每次打开现拉——会话文件随对话增长，不囤旧清单）：每行 =
    *  恢复钮（会话名 + 时间读数，点击即恢复续聊）+ 删除钮（×，M406 会话删除——行内
    *  两步确认，确认后调 harness_delete_session）。行是临时 DOM（浮层关即弃），不注册
@@ -13532,6 +13945,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     sessList.replaceChildren();
     sessList.hidden = true;
     const usage = subrunUsageSummary(subrunUsage);
+    sessFoot.hidden = true;
+    const gatePromise = harnessTurnGate().catch(() => null);
     harnessListSessions()
       .then((list) => {
         if (seq !== sessPopSeq) return; // 期间已收起 / 又点了一次：这次取数作废
@@ -13579,6 +13994,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           item.className = "lumir-hp-sesspop-item lumir-hp-sesspop-history";
           item.tabIndex = -1;
           item.setAttribute("role", "menuitem");
+          if (entry.sessionToken !== null) row.dataset.token = String(entry.sessionToken);
           const name = document.createElement("span");
           name.className = "lumir-hp-sesspop-name";
           // 会话名优先级（change add-session-auto-naming，design D11）：有效标题 → 首条用户
@@ -13589,7 +14005,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           name.textContent = text;
           name.dataset.name = text;
           name.title = rawName ?? text;
-          item.append(name);
+          if (entry.sessionToken !== null) sessionNames.set(entry.sessionToken, text);
+          // 状态图标 + 状态词（change harness-multisession-dec16）：驻留会话才有；纯历史文件行不加
+          // 任何节点，既有行的 DOM 与像素不变。
+          const statusIc = document.createElement("span");
+          statusIc.className = "lumir-hp-sesspop-ic";
+          statusIc.setAttribute("aria-hidden", "true");
+          const statusWord = document.createElement("span");
+          statusWord.className = "lumir-hp-sesspop-st";
+          item.append(statusIc, name, statusWord);
           // 行时间格：最后活动时间（change rank-harness-sessions-by-last-activity-nov23）。
           // 旧载荷 / 桩缺 `last_activity_ts` 时退回文件创建时刻（不改变旧行为）；两者皆空
           // 则不渲染时间格（不伪造读数）。
@@ -13600,6 +14024,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             when.textContent = sessionWhen(whenTs, Date.now());
             item.append(when);
           }
+          applyRowStatus(row, item, statusIc, statusWord, entry.sessionToken);
           item.addEventListener("click", (event) => {
             event.stopPropagation();
             setSessPop(false);
@@ -13613,6 +14038,12 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           del.textContent = "×"; // i18n-exempt: glyph（乘号图形，非文案）
           del.addEventListener("click", (event) => {
             event.stopPropagation();
+            // 运行中 / 待批 / 排队 / 当前会话拒删：直接提示，不进确认态（design「会话列表」条；
+            // 后端对在途与当前文件同样拒绝，这里只是省一次必败的两步确认）。
+            if (rowIsProtected(entry.sessionToken)) {
+              deps.toast(t("D420"));
+              return;
+            }
             // 行内两步确认（M406）：第一次点 × 把行换成确认态，确认才删；取消还原行。
             const promptEl = document.createElement("span");
             promptEl.className = "lumir-hp-sesspop-confirm-text";
@@ -13657,11 +14088,107 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         applySessPop(true);
         placeSessPop();
         focusMenuCursor(sessPop, SESS_ITEMS);
+        void gatePromise.then((stats) => {
+          if (seq !== sessPopSeq || stats === null) return;
+          gateStats = stats;
+          renderGateFooter();
+          placeSessPop();
+        });
       })
       .catch((e: unknown) => {
         if (seq !== sessPopSeq) return; // 期间已收起 / 又点了一次：这次取数作废
         // 取数失败（后端不可用 / 命令未注册 / 读取报错）：不揭示 + 可感知反馈，不得静默（O5）。
         if (sessPopDecision({ kind: "failed" }).notify) deps.toast(errorText(e), "error");
+      });
+  }
+
+  /** 写冲突块：挂在刚收尾的工具块之后。标题 + `document_conflict` 码 + 副句 + 读时 / 当前 hash。 */
+  function appendConflictBlock(readHash: string, currentHash: string): void {
+    const block = ensureToolsBlock();
+    const el = document.createElement("div");
+    el.className = "lumir-hp-conflict";
+    el.setAttribute("role", "group");
+    const head = document.createElement("div");
+    head.className = "lumir-hp-conflict-head";
+    head.textContent = t("D1339");
+    const code = document.createElement("span");
+    code.className = "lumir-hp-conflict-code";
+    code.textContent = "document_conflict";
+    head.append(code);
+    const sub = document.createElement("div");
+    sub.className = "lumir-hp-conflict-sub";
+    sub.textContent = t("D1340");
+    const kv = document.createElement("dl");
+    kv.className = "lumir-hp-conflict-kv";
+    for (const [label, value] of [
+      [t("D1341"), readHash],
+      [t("D1342"), currentHash],
+    ] as const) {
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      kv.append(dt, dd);
+    }
+    el.append(head, sub, kv);
+    block.el.insertAdjacentElement("afterend", el);
+    syncEmptyHint();
+    follow.contentGrew();
+  }
+
+  /** 请求落地到第一张待批卡（入口条 / 待批通知跳转）：进入快照落地后消费一次。 */
+  let landOnApprovalNext = false;
+
+  /** 第一张待批卡滚入视口并加 2px 强调描边（`.is-landed`，短暂停留后撤掉）。 */
+  function landOnApproval(): void {
+    const card = transcript.querySelector<HTMLElement>(".lumir-hp-approval");
+    if (card === null) return;
+    card.scrollIntoView({ block: "center" });
+    card.classList.add("is-landed");
+    window.setTimeout(() => card.classList.remove("is-landed"), 2400);
+  }
+
+  /**
+   * 切到一个驻留会话（design D3 / D8）：列表行 / 入口条 / 系统通知三个入口共用这**一个**函数。
+   * 后端把它换入当前会话（原当前在途则转后台，空闲则退出内存），前端换视图并取进入快照；
+   * `land` = 快照落地后把第一张待批卡滚入视口。切走在途会话不退役令牌、不丢账本。
+   */
+  function switchToLive(token: number, land: boolean): void {
+    const actionVault = currentVault;
+    if (actionVault === null) return;
+    if (token === viewToken) {
+      setSessPop(false);
+      if (land) landOnApproval();
+      return;
+    }
+    const actionToken = viewGeneration;
+    const previousView = viewToken;
+    const previousWatermark = sessionTokens.watermark(actionVault);
+    const retained =
+      previousView !== null && isLiveRec(sessionBook.of(actionVault, previousView));
+    harnessResumeSession(`live-${token}`)
+      .then(() => {
+        if (actionVault !== currentVault || actionToken !== viewGeneration) return;
+        if (!retained) {
+          if (previousWatermark !== null && previousWatermark !== token) {
+            sessionTokens.retire(actionVault, previousWatermark);
+          }
+          if (previousView !== null) sessionBook.drop(previousView);
+        }
+        sessionTokens.forget(actionVault);
+        viewToken = token;
+        adoptWindow = false;
+        resetView({ clearActivityFor: actionVault });
+        preserveComposerAcrossSessionSwitch();
+        hidePersistenceLine();
+        landOnApprovalNext = land;
+        fetchSnapshot("enter");
+        refreshThinkingState();
+        refreshTaskState();
+      })
+      .catch((e: unknown) => {
+        if (actionVault !== currentVault || actionToken !== viewGeneration) return;
+        appendError(t("D348", { message: errorText(e) }));
       });
   }
 
@@ -13679,8 +14206,16 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
    *  （留存重算：最近一次真实读数 + 会话累计），经 harness_state 快照应用——控制行/气泡恢复后
    *  即有真值；从未发过请求的会话快照 has_usage=false，读数区保持隐藏（不假读数）。 */
   function resumeSession(entry: SessionEntry): void {
+    // 驻留会话（当前 / 后台 / 文件未发布的在途会话）：按令牌换入，不走文件恢复（不 fork、不新增文件）。
+    if (entry.sessionToken !== null) {
+      switchToLive(entry.sessionToken, false);
+      return;
+    }
     const actionVault = currentVault;
     const actionToken = viewGeneration;
+    const previousView = viewToken;
+    const retained =
+      actionVault !== null && previousView !== null && isLiveRec(sessionBook.of(actionVault, previousView));
     // 旧会话身份在**发起时**定格：恢复期间新会话的写失败事件可能先于回执到达并把水位推进
     // 到新 token（V6 的现场）。回执 / 迟到旧回包只退役发起时那一个，MUST NOT 退役新 token。
     const previousToken = sessionTokens.watermark(actionVault);
@@ -13688,7 +14223,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       .then((info) => {
         if (actionVault !== null && (actionVault !== currentVault || actionToken !== viewGeneration)) {
           if (info.switched !== false) {
-            sessionTokens.retire(actionVault, previousToken);
+            if (!retained) sessionTokens.retire(actionVault, previousToken);
             activity.reset(actionVault);
           }
           return;
@@ -13697,7 +14232,13 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           setSessPop(false);
           return;
         }
-        sessionTokens.retire(actionVault, previousToken);
+        if (!retained) {
+          sessionTokens.retire(actionVault, previousToken);
+          if (previousView !== null) sessionBook.drop(previousView);
+        }
+        sessionTokens.forget(actionVault);
+        viewToken = persistenceSessionTokenOf(info.session_token);
+        adoptWindow = false;
         sessionTokens.adopt(actionVault, persistenceSessionTokenOf(info.session_token));
         persistenceSnapshotSeq += 1;
         resetView({ clearActivityFor: actionVault });

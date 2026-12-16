@@ -538,7 +538,7 @@ export type HarnessEvent = HarnessEventEnvelope &
     // review（change replace-permission-modes-with-review-tiers-dec12）：审查模型参与判定的调用，`done` 事件带
     // 它（`decision` = allow / deny，`rationale` = 理由全文；与面板消息的 `review` 同源同形，ts-rs 导出
     // `PanelReview`）；没有审查参与的调用缺席。形状不合一律当缺席（宽容解析）。
-    | { type: "tool_call"; name: string; status: "started" | "done" | "not_run"; summary: string ; call_id: string; web?: unknown; review?: unknown }
+    | { type: "tool_call"; name: string; status: "started" | "done" | "not_run"; summary: string ; call_id: string; web?: unknown; review?: unknown; conflict?: { read_hash: string; current_hash: string } }
     // approval_request 的 argv 是**数组**（后端 events.rs 发完整 argv 的 JSON 数组；
     // M406 修类型错配——此前这里声明 string，live 渲染成逗号拼接、快照恢复整段丢弃）。
     // purpose 是 M407 契约的可选字段（模型自述的用途句，阅读辅助——卡片展示用，
@@ -599,6 +599,11 @@ export type HarnessEvent = HarnessEventEnvelope &
     // `auto_turn_started`（tasks §10.4）：自动回合开始。面板据此打开轮次闸门 / 处理中相位——
     // 自动回合没有用户发送动作，`done` 之前的所有内容事件否则会被轮次闸门丢弃。
     | { type: "auto_turn_started"; chain_index: number }
+    // 全局并发闸（change harness-multisession-dec16 design D4）：额度满进入排队 / 拿到名额。
+    // `resumed` = 批准之后等续跑名额（「限速等待中」）。两个 type 属生命周期事件，MUST NOT
+    // 进轮次闸门的丢弃集——它们可能在闸门关闭的窗口到达。
+    | { type: "turn_queued"; running: number; queued: number; limit: number; resumed: boolean }
+    | { type: "turn_dequeued"; running: number; queued: number; limit: number }
     // 运行中消息注入（change add-harness-steer-message-dec06，design §2.6）：入队 / 消费两个
     // 可见面。**正文不在事件里**——正文真源是收件箱项 / 会话项，事件只带元数据。
     // 两个 type MUST NOT 进 harness-panel.ts 的 `GATED_EVENT_TYPES`：消息可能在轮次闸门关闭的
@@ -640,7 +645,18 @@ export type HarnessEvent = HarnessEventEnvelope &
  *  这么发——后端 `turn::parse_context` 对空串返回默认块，参数类型恒为 string；传 null 会
  *  触发 `invalid type: null, expected a string`，M398）。 */
 export function harnessSend(parts_json: string, context_json: string, skills_json: string): Promise<void> {
-  return invoke<void>("harness_send", { parts_json, context_json, skills_json });
+  return invoke<void>("harness_send", { parts_json, context_json, skills_json, ...sessionArg() });
+}
+
+/** 会话级命令的寻址（change harness-multisession-dec16 design D1）：面板注册「当前视图会话的令牌」
+ *  来源，每个会话级命令都带上它，后端据此把命令钉在发起它的那个会话上——切走当前会话之后迟到的
+ *  批准 / 停止 / 重试仍落在原会话。令牌为 null（空槽 / 旧后端 / 单测）= 后端按当前会话处理。 */
+let sessionTokenSource: () => number | null = () => null;
+export function setHarnessSessionTokenSource(source: () => number | null): void {
+  sessionTokenSource = source;
+}
+function sessionArg(): { session_token: number | null } {
+  return { session_token: sessionTokenSource() };
 }
 
 /** 运行中消息注入（change add-harness-steer-message-dec06）。`parts_json` / `context_json` /
@@ -656,7 +672,7 @@ export function harnessSteer(
   skills_json: string,
   request_id: string,
 ): Promise<SteerOutcome> {
-  return invoke<SteerOutcome>("harness_steer", { parts_json, context_json, skills_json, request_id });
+  return invoke<SteerOutcome>("harness_steer", { parts_json, context_json, skills_json, request_id, ...sessionArg() });
 }
 
 /** 撤回一条**尚未被轮首消费**的待注入消息（design §3）：只从收件箱移除，不碰 `input` / 面板 /
@@ -664,7 +680,7 @@ export function harnessSteer(
  *  **幂等**：收件箱里已经没有这条（已被消费 / 已撤回过）时 resolve `null`——目标状态已成立，
  *  调用方按「无事可做」处理。 */
 export function harnessSteerCancel(steer_id: number): Promise<WithdrawnComposer | null> {
-  return invoke<WithdrawnComposer | null>("harness_steer_cancel", { steer_id });
+  return invoke<WithdrawnComposer | null>("harness_steer_cancel", { steer_id, ...sessionArg() });
 }
 
 /** `harness_state` 快照的 `pending_steer` 字段类型（待注入气泡的重放素材；恒在场，空态为 `[]`）。
@@ -725,7 +741,7 @@ export function harnessSetSandbox(sandbox: HarnessSandboxLevel): Promise<void> {
  *  `harness_image_unsupported`——前端对它们**不**本地强制 idle，相位由 `harness_state.in_flight`
  *  收口（设计 §9.1）。 */
 export function harnessRetry(turn: number): Promise<void> {
-  return invoke<void>("harness_retry", { turn });
+  return invoke<void>("harness_retry", { turn, ...sessionArg() });
 }
 
 /** 落盘一张 composer 粘贴的剪贴板图片（change harness-composer-image-paste design §5）：
@@ -775,6 +791,7 @@ export function harnessApprove(request_id: string, approved: boolean, reason?: s
     request_id,
     approved,
     reason: reason ?? null,
+    ...sessionArg(),
   });
 }
 
@@ -783,7 +800,7 @@ export function harnessApprove(request_id: string, approved: boolean, reason?: s
  *  停止检查点完成，本调用立即返回；无在途轮次 reject `harness_not_running`
  *  （竞态：轮次刚好结束——终态事件随后就到，调用方按「等事件」降级）。 */
 export function harnessAbort(): Promise<void> {
-  return invoke<void>("harness_abort");
+  return invoke<void>("harness_abort", { ...sessionArg() });
 }
 
 /** 「新会话」：清空当前 vault 会话的消息历史并重新装配系统上下文。 */
@@ -795,13 +812,13 @@ export function harnessNewSession(): Promise<void> {
  *  收敛为 `aborted`、不触发唤醒）。返回是否找到该 run——与收敛事件赛跑（run 刚好结束）是
  *  常态，false 不当作错误。 */
 export function harnessSubagentStop(run_id: string): Promise<boolean> {
-  return invoke<boolean>("harness_subagent_stop", { run_id });
+  return invoke<boolean>("harness_subagent_stop", { run_id, ...sessionArg() });
 }
 
 /** 任务区触顶提示行的「继续」（tasks §10.8；design §12.6.3）：等价一次用户发言——链清零、
  *  `blocked` 清空，并按待处理通知起一个回合。 */
 export function harnessSubagentContinue(): Promise<void> {
-  return invoke<void>("harness_subagent_continue");
+  return invoke<void>("harness_subagent_continue", { ...sessionArg() });
 }
 
 /**
@@ -813,7 +830,7 @@ export function harnessSubagentContinue(): Promise<void> {
  * `harness_state` 快照的 `thinking.supported` 字段。
  */
 export function harnessSetThinkingEffort(effort: ThinkingEffort): Promise<void> {
-  return invoke<void>("harness_set_thinking_effort", { effort });
+  return invoke<void>("harness_set_thinking_effort", { effort, ...sessionArg() });
 }
 
 /**
@@ -845,7 +862,28 @@ export function harnessSetThinkingEffort(effort: ThinkingEffort): Promise<void> 
  * live 面，快照重建的是尾部通用动作行。
  */
 export function harnessState(): Promise<string> {
-  return invoke<string>("harness_state");
+  return invoke<string>("harness_state", { ...sessionArg() });
+}
+
+/** 全局并发闸读数（会话列表脚注；change harness-multisession-dec16 design D4）。 */
+export interface TurnGateStats {
+  running: number;
+  queued: number;
+  limit: number;
+}
+export function harnessTurnGate(): Promise<TurnGateStats> {
+  return invoke<TurnGateStats>("harness_turn_gate");
+}
+
+/** 会话事件系统通知（待批 / 完成 / 失败）：触发判据与去重在调用侧，平台层只负责投递。
+ *  授权被拒 / 平台不可用 reject，调用方静默（入口条与列表状态才是权威）。 */
+export function harnessNotifySession(
+  session_token: number,
+  kind: "approval" | "done" | "failed",
+  title: string,
+  body: string,
+): Promise<void> {
+  return invoke<void>("harness_notify_session", { session_token, kind, title, body });
 }
 
 /**
@@ -895,7 +933,7 @@ export function harnessDeleteSession(session_id: string): Promise<void> {
  *  执行过工具，后端**什么都不做**、只回执工具名（`needs_confirmation`）；确认后再以 `true` 调
  *  一次，届时全部校验与派生会话检测重新复跑。 */
 export function harnessWithdraw(confirm: boolean): Promise<WithdrawOutcome> {
-  return invoke<WithdrawOutcome>("harness_withdraw", { confirm });
+  return invoke<WithdrawOutcome>("harness_withdraw", { confirm, ...sessionArg() });
 }
 
 /** harness:event 的 type 白名单（**单一真源**：`parseHarnessEvent` 不再各列一份）。
@@ -928,6 +966,8 @@ function isHarnessEventType(type: string): boolean {
     case "steer_queued":
     case "steer_consumed":
     case "auto_turn_started":
+    case "turn_queued":
+    case "turn_dequeued":
     case "done":
     case "error":
     case "aborted":
@@ -961,6 +1001,16 @@ export function parseHarnessEvent(payload: unknown): HarnessEvent | null {
   const type = (value as { type?: unknown }).type;
   if (typeof type !== "string" || !isHarnessEventType(type)) return null;
   return value as HarnessEvent;
+}
+
+/** 会话事件系统通知被点击（后端已唤起窗口）：前端据令牌切会话；待批通知另行定位审批卡。 */
+export function onHarnessNotificationClick(
+  handler: (click: { session_token: number; kind: "approval" | "done" | "failed" }) => void,
+): Promise<() => void> {
+  return listen<{ session_token: number; kind: "approval" | "done" | "failed" }>(
+    "harness:notification_click",
+    (e) => handler(e.payload),
+  );
 }
 
 /** 订阅 harness 事件流；返回退订函数。 */

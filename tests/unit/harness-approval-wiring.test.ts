@@ -185,7 +185,7 @@ test("decide：delete + settle 之后、回送后端之前重施（幂等早退�
   const del = decide.indexOf("pendingApprovals.delete(request.id)");
   const settle = decide.indexOf("settleApprovalRecord(");
   const refresh = decide.indexOf("refreshApprovalSignal()");
-  const send = decide.indexOf("harnessApprove(");
+  const send = decide.indexOf("approveInView(");
   assert.ok(del !== -1 && settle !== -1 && refresh !== -1 && send !== -1, "决策闭包的四步都在");
   assert.ok(del < settle && settle < refresh && refresh < send, "顺序：delete → settle → refresh → 后端");
 });
