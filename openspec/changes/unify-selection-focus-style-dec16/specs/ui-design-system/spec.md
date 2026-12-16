@@ -23,14 +23,14 @@
 
 ### Requirement: 可聚焦控件的输入来源感知焦点框
 
-应用 SHALL 在根元素上记录最近一次输入来源：捕获阶段的 `keydown` 记为 `keyboard`，捕获阶段的 `pointerdown` 记为 `pointer`，写到 `:root` 的 `data-input-source` 属性；启动时尚未发生输入前 SHALL 视为 `pointer`。该记录 MUST NOT 改变焦点落点、选区或任何键盘命令的行为。默认焦点框 MUST 由该输入来源决定，MUST NOT 依赖引擎的 `:focus-visible` 启发式来判定程序化聚焦。
+应用 SHALL 在根元素上记录最近一次输入来源：捕获阶段的 `keydown` 记为 `keyboard`（只按修饰键 Meta / Control / Alt / Shift 的 `keydown` 不改变来源），捕获阶段的 `pointerdown` 记为 `pointer`，写到 `:root` 的 `data-input-source` 属性；启动时尚未发生输入前 SHALL 视为 `pointer`。该记录 MUST NOT 改变焦点落点、选区或任何键盘命令的行为。`pointer` 来源下默认焦点框 MUST 由该输入来源决定，MUST NOT 依赖引擎的 `:focus-visible` 启发式来判定程序化聚焦（引擎可能把指针之后的程序化聚焦判成 `:focus-visible`）。
 
-对可聚焦按钮类控件（不含 `input`、`textarea`、`select`、`[contenteditable]` 与编辑器正文）：`data-input-source` 为 `keyboard` 时，组件自定的 `:focus-visible` 样式（例如 2px `--accent` 描边）SHALL 原样生效，未自定的控件 SHALL 由低特异性 `:where(...)` 选择器兜底显示 `outline: 1px solid currentColor`、`outline-offset: 1px`；`data-input-source` 为 `pointer` 时，所有可聚焦按钮类控件——包括已有组件自定 `:focus-visible` 样式的控件，以及浮层经鼠标关闭后由程序化把焦点交还的触发钮——MUST NOT 显示任何焦点框（`outline: none`），既有自定焦点框 MUST 被压掉。pointer 来源的压制 SHALL 由一条特异性高于既有组件 `.x:focus-visible` 规则的全局规则完成（不逐条改写那些声明），且只在 pointer 来源下生效；`keyboard` 来源下既有自定样式 MUST 保持原值。仅用于显形 / 提色、不声明 `outline` 的非轮廓 `:focus-visible` 声明不属本条的压制对象。文本输入类控件与编辑器正文的焦点样式 MUST NOT 被本条改变。
+对可聚焦按钮类控件（不含 `input`、`textarea`、`select`、`[contenteditable]` 与编辑器正文）：`data-input-source` 为 `keyboard` 时，组件自定的 `:focus-visible` 样式（例如 2px `--accent` 描边）SHALL 原样生效，未自定的控件 SHALL 由低特异性 `:where(...)` 选择器兜底显示 `outline: 1px solid currentColor`、`outline-offset: 1px`——该兜底只作用于按钮类交互控件（`button`、`a[href]`、`summary`、交互 role、非 `-1` 的 `tabindex`）的 `:focus-visible`；`tabindex="-1"` 的非交互持焦容器（程序化焦点目标、面板根）在两种来源下都 MUST NOT 显示默认焦点框；`data-input-source` 为 `pointer` 时，所有可聚焦按钮类控件——包括已有组件自定 `:focus-visible` 样式的控件，以及浮层经鼠标关闭后由程序化把焦点交还的触发钮——MUST NOT 显示任何焦点框（`outline: none`），既有自定焦点框 MUST 被压掉。pointer 来源的压制 SHALL 由一条特异性高于既有组件 `.x:focus-visible` 规则的全局规则完成（不逐条改写那些声明），且只在 pointer 来源下生效；`keyboard` 来源下既有自定样式 MUST 保持原值。仅用于显形 / 提色、不声明 `outline` 的非轮廓 `:focus-visible` 声明不属本条的压制对象。文本输入类控件与编辑器正文的焦点样式 MUST NOT 被本条改变。
 
 #### Scenario: 鼠标关闭会话浮层后触发钮无焦点框
 
-- **WHEN** 用鼠标点击会话名钮打开 harness 会话浮层，再用鼠标关闭它（点击浮层外或选中一项），焦点经程序化 `focus()` 交还会话名钮
-- **THEN** 焦点确实在会话名钮（`.lumir-hp-session`）上，其计算 `outline-style` 为 `none`，不出现任何可见焦点框
+- **WHEN** 用鼠标点击会话名钮打开 harness 会话浮层，再用鼠标关闭它（再点会话名钮、点击浮层外或选中一项）
+- **THEN** 无论焦点留在会话名钮（`.lumir-hp-session`）上、随后被程序化交还到会话名钮、还是不在任何元素上，会话名钮都不显示焦点框（在其上时计算 `outline-style` 为 `none`）
 
 #### Scenario: 键盘关闭会话浮层后触发钮为 1px currentColor 细描边
 
@@ -51,6 +51,16 @@
 
 - **WHEN** 同一个未自定焦点样式的可聚焦按钮先经键盘聚焦、再被 `pointerdown` 操作、随后按 `Tab` 重新以键盘聚焦
 - **THEN** 第一次有 `1px solid currentColor` 焦点框；`pointerdown` 后焦点框消失（`outline-style` 为 `none`）；再次键盘聚焦时恢复 `1px solid currentColor`；`:root` 的 `data-input-source` 相应为 `keyboard` / `pointer`
+
+#### Scenario: 非交互持焦容器不画默认焦点框
+
+- **WHEN** 键盘操作之后，焦点被程序化放到一个 `tabindex="-1"` 的非交互容器（如空态 tips 区、面板根）上
+- **THEN** 该容器的计算 `outline-style` 为 `none`；指针操作之后同样为 `none`
+
+#### Scenario: 只按修饰键不切换输入来源
+
+- **WHEN** 指针操作之后只按下修饰键（Meta / Control / Alt / Shift）
+- **THEN** `:root` 的 `data-input-source` 仍为 `pointer`，已持焦按钮不出现焦点框；随后按下普通键（含带修饰的组合，如 ⇧Tab）则记为 `keyboard`
 
 #### Scenario: 启动初始态不画焦点框
 

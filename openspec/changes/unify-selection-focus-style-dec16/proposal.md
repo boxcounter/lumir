@@ -6,7 +6,7 @@
 
 ## Why
 
-**现象。** 在 harness 面板里，会话名钮与会话浮层（会话历史列表）没有自己的游标 / 焦点样式，露出 WKWebView 的默认蓝色焦点框。鼠标点开会话浮层再关闭后，蓝框还留在焦点被交还的会话名钮上：`closeSessPop` 以程序化 `sessionButton.focus()` 交还焦点（[src/harness-panel.ts](../../../src/harness-panel.ts) 约 13188–13191 行），而 WKWebView 的 `:focus-visible` 启发式会把这次程序化聚焦判成键盘焦点，即使刚才的操作是鼠标。
+**现象。** 在 harness 面板里，会话名钮与会话浮层（会话历史列表）没有自己的游标 / 焦点样式，露出 WKWebView 的默认蓝色焦点框。鼠标操作之后，会话名钮可能露出蓝框：根因是 pointer 之后的程序化聚焦被判成 `:focus-visible`——`closeSessPop` 以程序化 `sessionButton.focus()` 交还焦点（[src/harness-panel.ts](../../../src/harness-panel.ts) 约 13188–13191 行；它在 `Esc` 层与 ⌘⇧H 两条路径上调用），WKWebView 的 `:focus-visible` 启发式会把程序化聚焦判成键盘焦点，即使此前最近的操作是鼠标。如实说明：鼠标收起会话浮层的三条路径（再点会话名钮、点浮层外、选中一项）走 `setSessPop(false)`，**不**交还焦点；鼠标关闭后焦点或留在会话名钮（Chromium 点按钮即聚焦）、或不在任何元素上（WKWebView 点按钮不聚焦）。2026-12-16 独立评审 r1 P2-1 据此修订本句（原文误称鼠标关闭路径经程序化交还焦点）。
 
 **根因有两条，都是「同一语义多处手写」：**
 

@@ -83,6 +83,7 @@
 
 - 状态：`:root`（`document.documentElement`）的 `data-input-source`，值 `"keyboard"` / `"pointer"`；启动时（应用入口、UI 可交互之前）写初始值 `"pointer"`——还没有任何输入时按 pointer 处理，不画框。
 - 监听：捕获阶段的 `keydown` → `"keyboard"`；捕获阶段的 `pointerdown` → `"pointer"`。用 window 捕获，保证在同一个 `keydown` / `pointerdown` 引发的焦点迁移、click 之前就写好（例如鼠标 click 的 pointerdown 早于关闭浮层与 `sessionButton.focus()`，键盘 `Esc` 的 keydown 早于把焦点还回按钮）。
+- 只按修饰键（`Meta` / `Control` / `Alt` / `Shift`）的 `keydown` 不改来源（与 WICG focus-visible polyfill 同口径；2026-12-16 评审 r1 P3-1 采纳）：单按 ⌘ 看链接提示、⌃ 状态镜像不应让鼠标聚焦的按钮冒框；带修饰的普通键照常记 keyboard。
 - 只用这两个事件，不用 `mousemove` / `click` / `focus` / `blur` 改来源；`keydown` / `pointerdown` 无论是否被 `preventDefault`、是否发生在输入框里都记（来源是「刚才用的是键盘还是指针」，与焦点落在哪无关）。
 - 只写属性：MUST NOT `preventDefault` / `stopPropagation`，MUST NOT 移动焦点、改选区、改任何命令行为。
 - 形态：一个可注入 target 的安装函数（返回 dispose 供单测）；在 `src/boot.ts` 或 `src/main.ts` 的最早入口调用一次，先于首屏交互。

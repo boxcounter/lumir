@@ -91,6 +91,24 @@ steps:
     style: { inputSource: keyboard, focusedClass: lumir-hp-session, outline: thin-currentColor }
     expect:
       - shot: 03-键盘关闭后
+
+  - name: ⌘⇧H 键盘再展开会话浮层（来源先是 keyboard）
+    do: keys
+    keys: ["cmd+shift+h"]
+  - name: 等历史会话行出现（键盘再开）
+    do: waitFor
+    waitFor:
+      has: ["hfocusalpha"]
+    timeoutMs: 15000
+  - name: 鼠标点会话名钮收起（截图像素坐标，同 dccca985）
+    do: click
+    target: { x: 1286, y: 35 }
+    settleMs: 400
+  - name: 键盘→鼠标切换后：来源 pointer，焦点元素（若有）无焦点框
+    do: styleProbe
+    style: { inputSource: pointer, outline: none }
+    expect:
+      - shot: 04-键盘开鼠标关
 ---
 
 # 1303-session-pop-focus-style-dec16 —— 会话浮层的游标行与输入来源焦点框（真实 WKWebView）
@@ -112,7 +130,13 @@ change unify-selection-focus-style-dec16 的真机半边。缺陷现场是 WKWeb
   判据 `scripts/acceptance/lib/style-probe.mjs` 的 `judgeStyleProbe`，单测含反向必红）；期望值由页面内
   探针元素现场解析 token，不写死色值。
 - 鼠标收起走 `setSessPop(false)`（不程序化交还焦点）；WKWebView 点按钮不聚焦它，焦点可能落在 body——
-  此时「无元素可画框」即成立，所以该步只判来源与「焦点元素若有则无框」。
+  此时「无元素可画框」即成立，所以鼠标关闭的两步只判来源与「焦点元素若有则无框」。
+- 两个鼠标关闭步骤各覆盖一个分支：
+  - 「鼠标点开 → 鼠标收起」（01）：从未有键盘输入，覆盖「焦点不在任何元素上 / 留在钮上」且来源一直是 pointer 的分支；
+    真机读数焦点为无，本步单独区分度弱（评审 r1 P2-1）。
+  - 「⌘⇧H 键盘打开 → 鼠标收起」（04）：收起前来源是 keyboard、焦点在游标行（有框判据可失败的输入），
+    鼠标按下必须把来源切到 pointer——若追踪器漏记 pointerdown，来源判据在此判红；焦点若仍留在某元素上，
+    它也不得有框。被程序化交还到会话名钮的分支由视觉场景（`selection-focus-style-dec16.spec.ts` 的鼠标关闭用例）覆盖。
 
 ## 环境与副作用
 

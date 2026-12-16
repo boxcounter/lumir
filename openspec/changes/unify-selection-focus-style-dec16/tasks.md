@@ -37,7 +37,8 @@
 - [x] 4.3 **AI 入口**：本 change 只收敛视觉呈现，不新增 harness 模型可调用的工具，也不新增用户可经对话触发的能力；capability `ui-design-system` 已在 `scripts/lumir-skill-exempt.json` 豁免（理由：界面设计令牌与规范，开发者约束，与用户操作无关），故按流程豁免、不重生成 lumir skill；归档后仍跑 `node scripts/gen-lumir-skill.mjs --check`
 - [x] 4.4 **新增/更新验收场景**：在 `scripts/acceptance/scenarios/` 新增真实 WKWebView 场景（会话浮层游标行 / 焦点框）：鼠标点开并关闭后会话名钮无焦点框、键盘打开后 `Esc` 关闭为 1px currentColor、键盘开浮层时游标行是 `--sel` + 内描边且不叠默认框。若套件尚无读取计算样式的动作，按 `layoutProbe` / `quoteProbe` 的只读 dev-only 探针先例补一个只读样式探针（不改 DOM / 焦点 / 选区），同步 `COVERAGE.md` 与 `--check`，并做反向必红
   - 备注：场景 `1303-session-pop-focus-style-dec16` + 只读 dev-only 探针 `do=styleProbe`（`scripts/acceptance/{driver/style-probe-driver.mjs,lib/style-probe.mjs}`，判据单测含反向必红）；COVERAGE.md 已重生成、`--check` 通过。真机运行见 5.4。
-- [ ] 4.5 视觉基线：新增描边 / 输入来源焦点带来的任何 `tests/visual/baselines/**` 变化，先重截并并排过目；须 Alex 过目后才 `--update` 提交；按 `git log -1 -- <png>` 核对含该元素的整页基线一并更新，新旧截图留 `.local/`
+- [x] 4.5 视觉基线：新增描边 / 输入来源焦点带来的任何 `tests/visual/baselines/**` 变化，先重截并并排过目；须 Alex 过目后才 `--update` 提交；按 `git log -1 -- <png>` 核对含该元素的整页基线一并更新，新旧截图留 `.local/`
+  - 备注：Alex 2026-12-16 过目批准「更新。」，基线更新提交 43841411（首启 tips 三张 + 键位面板一张）。
 - [x] 4.6 节点 1 已于 2026-12-16 批准（Alex 原话「按建议，批准。」）：按批准的最终取舍执行（全局压制收编既有自定焦点样式、纳入模型 / 权限菜单、保留 danger 底色例外、基线过目）；如实现期发现 scope 变化，回 proposal 更新并重新走节点 1
 
 ## 5. 验证
@@ -46,7 +47,7 @@
 - [x] 5.2 `bash scripts/docs-check.sh` 通过（含 Guards 解析、归档对账与内置 lumir skill 一致性）
 - [ ] 5.3 `scripts/gate.sh visual` 本地绿，照抄 `GATE RESULT` 原文行与退出码；`pnpm test`（含新增 tracker 单测）通过
   - 未勾：worker 沙箱内 gate visual 的 visual-regression 在 `playwright install` 处 EPERM（`~/Library/Caches/ms-playwright`），另有 cargo-test / perf-fixture-tests 沙箱失败；直接跑 Playwright 全库：parallel 段 2148 passed / 5 skipped，serial 段 4 条像素基线差异（待 Alex 过目）+ typography 监听计数（已修为 6 条并单跑绿）。
-- [ ] 5.4 真机验收场景运行 PASS，证据落 `.local/acceptance/...`（场景 id + `status.txt`）
-  - 未勾：worker 沙箱内 `run.mjs` 起跑即被挡——无驱动时报「没有可用的 GUI 驱动」，配 `LUMIR_CU_BIN=scripts/acceptance/drivers/dsh/bin.mjs` 后报 `spawnSync /bin/ps EPERM`（日志 `.local/missions/unify-selection-focus-style-dec16/acceptance-1303.log`），未绕过，待非沙箱环境复跑。
+- [x] 5.4 真机验收场景运行 PASS，证据落 `.local/acceptance/...`（场景 id + `status.txt`）
+  - 1303 PASS，证据 `.local/acceptance/2026-12-16/1303-session-pop-focus-style-dec16/`（场景鼠标点击坐标修复提交 dccca985）。评审 r1 后场景追加「⌘⇧H 键盘打开 → 鼠标收起」一步，需按新版复跑。
 - [x] 5.5 新增 / 修改断言逐条反向必红实测记录（红 / 绿两次读数）归档到 `.local/`
 - [ ] 5.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因

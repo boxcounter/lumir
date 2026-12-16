@@ -7,20 +7,20 @@ import assert from "node:assert/strict";
 import { INPUT_SOURCE_ATTR, installInputSourceTracker } from "../../src/input-source.ts";
 
 function fakeTarget() {
-  const listeners = new Map<string, Set<() => void>>();
+  const listeners = new Map<string, Set<(ev?: unknown) => void>>();
   const captures: boolean[] = [];
   return {
     captures,
-    addEventListener(type: string, fn: () => void, opts: { capture: boolean }) {
+    addEventListener(type: string, fn: (ev?: unknown) => void, opts: { capture: boolean }) {
       captures.push(opts.capture);
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type)!.add(fn);
     },
-    removeEventListener(type: string, fn: () => void) {
+    removeEventListener(type: string, fn: (ev?: unknown) => void) {
       listeners.get(type)?.delete(fn);
     },
-    fire(type: string) {
-      for (const fn of listeners.get(type) ?? []) fn();
+    fire(type: string, ev: unknown = { key: "a" }) {
+      for (const fn of listeners.get(type) ?? []) fn(ev);
     },
     count() {
       let n = 0;
@@ -78,12 +78,28 @@ test("安装幂等：同一 target 重复安装不重复挂监听、返回同一
   d3();
 });
 
-test("只写来源属性：不触碰其它属性（焦点 / 选区由调用面不变保证——监听体不接收事件对象）", () => {
+test("只写来源属性：不触碰其它属性（监听体只读 event.key，不调 preventDefault / stopPropagation、不动焦点 / 选区）", () => {
   const t = fakeTarget();
   const root = fakeRoot();
   const dispose = installInputSourceTracker(t, root);
   t.fire("keydown");
   t.fire("pointerdown");
   assert.deepEqual([...new Set(root.writes)], [INPUT_SOURCE_ATTR]);
+  dispose();
+});
+
+test("只按修饰键（Meta / Control / Alt / Shift）的 keydown 不切换来源；带修饰的普通键照常记 keyboard", () => {
+  const t = fakeTarget();
+  const root = fakeRoot();
+  const dispose = installInputSourceTracker(t, root);
+  for (const key of ["Meta", "Control", "Alt", "Shift"]) {
+    t.fire("keydown", { key });
+    assert.equal(root.attrs[INPUT_SOURCE_ATTR], "pointer", `${key} 单按不得改成 keyboard`);
+  }
+  t.fire("keydown", { key: "Tab", shiftKey: true });
+  assert.equal(root.attrs[INPUT_SOURCE_ATTR], "keyboard");
+  t.fire("pointerdown", {});
+  t.fire("keydown", { key: "Meta" });
+  assert.equal(root.attrs[INPUT_SOURCE_ATTR], "pointer");
   dispose();
 });

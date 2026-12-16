@@ -146,15 +146,15 @@ async function outlineOf(page: Page, selector: string) {
 
 const SESSION = ".lumir-hp-session";
 
-test("鼠标点开并鼠标关闭会话浮层：焦点交还会话名钮，无焦点框", async ({ page }) => {
+test("鼠标点开并鼠标关闭会话浮层：会话名钮无焦点框（含焦点被程序化交还到它的分支）", async ({ page }) => {
   await OPENERS["harness-sess-pop"].prepare(page);
   await page.locator(SESSION).click();
   await page.locator(".lumir-hp-sesspop").waitFor({ state: "visible" });
   await page.locator(SESSION).click();
   await expect(page.locator(".lumir-hp-sesspop")).toBeHidden();
-  // 鼠标收起走 setSessPop(false)，焦点归属随引擎：chromium 点按钮即聚焦它；WebKit（macOS 惯例）点按钮
-  // 不聚焦。焦点还没回到会话名钮时，按 closeSessPop 的同一动作程序化交还（`sessionButton.focus()`），
-  // 判的是「指针来源 + 程序化聚焦」这个缺陷现场本身；关闭路径不在本 change 改动面内。
+  // 鼠标收起走 setSessPop(false)，不交还焦点；焦点归属随引擎：chromium 点按钮即聚焦它，WebKit（macOS 惯例）
+  // 点按钮不聚焦。焦点不在钮上时这里手动 focus()——覆盖「被程序化交还」的分支（closeSessPop 同一动作，
+  // 指针来源之后的程序化聚焦），判它也不画框；关闭路径不在本 change 改动面内。
   await page.locator(SESSION).evaluate((el) => { if (document.activeElement !== el) (el as HTMLElement).focus(); });
   const o = await outlineOf(page, SESSION);
   expect(o.focused).toBe(true);
@@ -436,7 +436,8 @@ test("持焦容器（tabindex=-1 的程序化焦点目标）经键盘操作后�
     box.style.cssText = "position:fixed;left:0;top:0;width:80px;height:40px;z-index:99999";
     document.body.append(box);
   });
-  await page.keyboard.press("Shift");
+  // 修饰键单按不改来源（input-source.ts），用一个普通键记 keyboard。
+  await page.keyboard.press("KeyZ");
   const o = await page.evaluate(() => {
     const box = document.querySelector<HTMLElement>("[data-fv-box]")!;
     box.focus();
