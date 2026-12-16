@@ -3899,10 +3899,15 @@ export function progressSummary(
   };
 }
 
-/** 进展条是否出现：本轮在跑，或有 live run / 待批 / 未确认失败（`visibleRuns` 非空）。
+/** 进展条是否出现：本轮在跑且有计划，或有 live run / 待批 / 未确认失败（`visibleRuns` 非空）。
  *  全部收敛且本轮结束 → 不出现（变体 A：不常驻完成汇总）。 */
-export function progressVisible(inFlight: boolean, visibleRuns: readonly SubrunView[]): boolean {
-  return inFlight || visibleRuns.length > 0;
+export function progressVisible(
+  inFlight: boolean,
+  plan: readonly PlanItemView[],
+  visibleRuns: readonly SubrunView[],
+): boolean {
+  // 本轮在跑但既无计划也无子任务时，进展条只会复述阶段行（等待响应 / 生成中），不出现。
+  return (inFlight && plan.length > 0) || visibleRuns.length > 0;
 }
 
 /** 需要自动展开的注意项 id 集（待批 run + 未确认失败 run）；出现新成员时进展条自动展开
@@ -11418,7 +11423,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     // 也就没有 run 事件——子任务段自然为空，前端不再另读开关。
     const visible = taskAreaRuns(subruns, acknowledgedRuns);
     const inFlight = currentActivity().phase !== "idle";
-    if (!progressVisible(inFlight, visible)) {
+    if (!progressVisible(inFlight, plan, visible)) {
       // 空态零占位：连同 DOM 一起收走，不留任何可被下一次渲染遗忘的孤儿行。
       for (const els of runRowEls.values()) els.el.remove();
       runRowEls.clear();

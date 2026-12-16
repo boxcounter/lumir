@@ -285,10 +285,12 @@ test("progressSummary：n 是已完成项数；折叠行主文案是进行项 ac
 });
 
 test("progressVisible / attentionRunIds：本轮在跑或有可见 run 才出现；完成后收起；注意项 = 待批 + 未确认失败", () => {
-  assert.equal(progressVisible(false, []), false, "本轮结束且无 run：收起（变体 A）");
-  assert.equal(progressVisible(true, []), true, "本轮在跑：即使无计划无子任务也出现");
+  const plan = parsePlan([{ content: "a", active_form: "正在 a", status: "in_progress" }]);
+  assert.equal(progressVisible(false, plan, []), false, "本轮结束且无 run：收起（变体 A）");
+  assert.equal(progressVisible(true, plan, []), true, "本轮在跑且有计划：出现");
+  assert.equal(progressVisible(true, [], []), false, "本轮在跑但无计划无子任务：只会复述阶段行，不出现");
   const running = started("r1");
-  assert.equal(progressVisible(false, running), true, "后台 live run 常驻");
+  assert.equal(progressVisible(false, [], running), true, "后台 live run 常驻");
   assert.deepEqual(attentionRunIds(running, new Set()), []);
   const waiting = attachRunApproval(running, "r1", "apr-1");
   assert.deepEqual(attentionRunIds(waiting, new Set()), ["r1"]);
