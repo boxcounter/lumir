@@ -253,7 +253,7 @@ function scan(): ScanEntry[] {
       const head = m[1].trim();
       if (!head.includes(":focus-visible") || head.startsWith("@")) continue;
       // 本 change 自己的全局规则（输入来源门控）不是组件自定样式，不进扫描面。
-      if (head.startsWith(":root[data-input-source")) continue;
+      if (/^(:where\()?:root\[data-input-source/.test(head)) continue;
       const decls = m[2].split(";").map((d) => d.trim()).filter(Boolean);
       const props = decls.map((d) => d.slice(0, d.indexOf(":")).trim());
       const important = decls.some((d) => /!\s*important/i.test(d));
@@ -423,4 +423,26 @@ test("范围边界：文本输入类与编辑器正文两态焦点样式不变�
   const pt = await focusRead(page, "pointer");
   if (!pt.outline.startsWith("none ")) failures.push(`未自定按钮 pointer: ${pt.outline}`);
   expect(failures).toEqual([]);
+});
+
+test("持焦容器（tabindex=-1 的程序化焦点目标）经键盘操作后聚焦：不画焦点框", async ({ page }) => {
+  await boot(page);
+  await focusEditor(page);
+  await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.setAttribute("data-fv-box", "");
+    box.tabIndex = -1;
+    box.textContent = "container";
+    box.style.cssText = "position:fixed;left:0;top:0;width:80px;height:40px;z-index:99999";
+    document.body.append(box);
+  });
+  await page.keyboard.press("Shift");
+  const o = await page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>("[data-fv-box]")!;
+    box.focus();
+    return { focused: document.activeElement === box, source: document.documentElement.getAttribute("data-input-source"), style: getComputedStyle(box).outlineStyle };
+  });
+  expect(o.focused).toBe(true);
+  expect(o.source).toBe("keyboard");
+  expect(o.style).toBe("none");
 });

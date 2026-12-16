@@ -92,7 +92,7 @@
 
 `src/style.css` 增加以下全局规则（形状示意；实际选择器名可按实现微调，但成员与特异性下限不变）：
 
-- **keyboard 兜底（低特异性，`:where` 零特异度）**：`data-input-source="keyboard"` 时，对 `:is(button, a[href], summary, [role], [tabindex], [data-lumir-act])` 中不在排除面内的 `:focus` 元素声明 `outline: 1px solid currentColor; outline-offset: 1px;`。`:where(...)` 包住的整条选择器特异度为 0，所以任何组件既有的 `:focus-visible` / `:focus` 自定规则都压过它，兜底只服务**没有自定焦点样式**的按钮类控件；author origin 仍压过 UA 默认焦点环。
+- **keyboard 兜底（低特异性，`:where` 零特异度）**：`data-input-source="keyboard"` 时，对交互控件 `:is(button, a[href], summary, [role="button"], [role="option"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [tabindex]:not([tabindex="-1"]))` 中不在排除面内的 `:focus-visible` 元素（2026-12-16 实现期修订：原写 `:focus` + `[role]` / `[tabindex]` 全集，会给 `tabindex="-1"` 的持焦容器、面板根画框——首启 tips 整块外框即此；lead 判定为缺陷，收窄到交互控件且只认 `:focus-visible`；pointer 侧两条规则范围不变）声明 `outline: 1px solid currentColor; outline-offset: 1px;`。`:where(...)` 包住的整条选择器特异度为 0，所以任何组件既有的 `:focus-visible` / `:focus` 自定规则都压过它，兜底只服务**没有自定焦点样式**的按钮类控件；author origin 仍压过 UA 默认焦点环。
 - **pointer 默认兜底（低特异性）**：同一组候选与排除条件下 `:where(:root[data-input-source="pointer"] ... :focus) { outline: none; }`，压掉 UA 默认焦点环。
 - **pointer 全局压制（高特异性，收编既有自定样式）**：`:root[data-input-source="pointer"] body :is(button, a[href], summary, [role], [tabindex], [data-lumir-act]):not(input, textarea, select, [contenteditable]):not(.cm-content):not(.cm-content *):focus-visible { outline: none; outline-offset: 0; }`。
 

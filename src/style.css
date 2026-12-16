@@ -3956,16 +3956,22 @@ body {
    src/input-source.ts 写到 :root[data-input-source]）。候选 = 按钮类可聚焦控件；排除文本输入类
    （input / textarea / select / [contenteditable]）与编辑器正文（.cm-content 及其后代）。
    - keyboard 兜底：整条 :where，特异度 0——组件自定的 :focus-visible 样式一律压过它，兜底只服务
-     没有自定焦点样式的控件；author 层仍压过 UA 默认焦点环。
+     没有自定焦点样式的控件；author 层仍压过 UA 默认焦点环。只命中 :focus-visible，候选限定为交互控件
+     （button / a[href] / summary / 交互 role / 非 -1 的 tabindex）：tabindex=-1 的持焦容器、面板根这类
+     程序化焦点目标不是「按钮类可聚焦控件」，不画框（lead 2026-12-16 判定）。
    - pointer 兜底：同样 :where，压掉 UA 默认焦点环。
    - pointer 全局压制：特异度 (0,7,2) = :root (0,1,0) + [data-input-source] (0,1,0) + body (0,0,1)
      + :is(...) 取最高参数 a[href] (0,1,1) + 三个 :not 各 (0,1,0) + :focus-visible (0,1,0)；4 个样式
      文件里自定 :focus-visible 选择器现行最高 (0,4,0)，故不用 !important 也压得住全部既有焦点框；
      只在 pointer 来源下命中，keyboard 来源下既有自定样式原样生效。自定规则若新增 !important
      会压不住它——视觉 spec 的静态扫描对 !important 判红（处理口径见 change design §4.2）。 */
-:where(:root[data-input-source="keyboard"] :is(button, a[href], summary, [role], [tabindex], [data-lumir-act]):not(input, textarea, select, [contenteditable]):not(.cm-content *):focus) {
+:where(:root[data-input-source="keyboard"] :is(button, a[href], summary, [role="button"], [role="option"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [tabindex]:not([tabindex="-1"])):not(input, textarea, select, [contenteditable]):not(.cm-content *):focus-visible) {
   outline: 1px solid currentColor;
   outline-offset: 1px;
+}
+/* keyboard 来源下的非交互持焦目标（tabindex=-1 容器、面板根等）：压掉 UA 默认焦点环；特异度 0，组件自定样式照旧胜出。 */
+:where(:root[data-input-source="keyboard"] :not(button, a[href], summary, [role="button"], [role="option"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [tabindex]:not([tabindex="-1"]), input, textarea, select, [contenteditable], .cm-content, .cm-content *):focus-visible) {
+  outline: none;
 }
 :where(:root[data-input-source="pointer"] :is(button, a[href], summary, [role], [tabindex], [data-lumir-act]):not(input, textarea, select, [contenteditable]):not(.cm-content *):focus) {
   outline: none;
