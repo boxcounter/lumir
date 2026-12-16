@@ -64,8 +64,8 @@
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 〔起草期，未实现〕 |
+| implemented | 是 | 〔分支 harness-multisession-dec16 提交序列，见 git log〕 |
 | released | 否 | 〔本批不打包〕 |
-| machine PASS | 否 | 〔待实现〕 |
-| native PASS | 否 | 〔待实现〕 |
+| machine PASS | 是 | gate quick「GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）」退出码 0；gate visual「GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）」退出码 0 |
+| native PASS | 否 | 场景 994 已写、未跑：无 GUI 驱动，环境 INVALID（非产品 FAIL） |
 | archived | 否 | 〔待归档〕 |
