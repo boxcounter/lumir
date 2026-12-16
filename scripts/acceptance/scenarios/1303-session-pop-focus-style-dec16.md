@@ -41,18 +41,28 @@ steps:
     waitFor:
       has: ["选择并切换。"]
     timeoutMs: 15000
+    expect:
+      - shot: 00-点会话名钮前
 
+  # 节点形态的 click 走 AXPress，不产生 pointerdown，测不到「鼠标操作」；这里用 {x,y} 真实鼠标坐标。
+  # 坐标空间：无修饰键的 click {x,y} 透传给驱动，其 x,y 是**截图像素**（与 shot 后的 mode=full 快照同一空间；
+  # header 的 coords: 行自述 "click/scroll/drag x,y are screenshot pixels"）。mode=ax 的 bbox 是窗口局部点，
+  # 喂给 click 会落到别处（2026-12-16 用 (753,20) 落在标题栏空白拖拽区，浮层没开）。
+  # 1200×800 钉窗、2048×1365 截图下 mode=full 读数：AXPopUpButton(新会话) @1236,12 99×46，取中心 (1286,35)；
+  # 改标题栏布局 / 窗口尺寸 / 截图密度须重取（前面的 shot 步骤保证有一份 mode=full 读数）。
   - name: 鼠标点开会话浮层
     do: click
-    target: { role: AXPopUpButton, name: "^新会话" }
+    target: { x: 1286, y: 35 }
   - name: 等历史会话行出现
     do: waitFor
     waitFor:
       has: ["hfocusalpha"]
     timeoutMs: 15000
+    expect:
+      - shot: 00b-浮层已开
   - name: 鼠标再点会话名钮收起浮层
     do: click
-    target: { role: AXPopUpButton, name: "^新会话" }
+    target: { x: 1286, y: 35 }
     settleMs: 400
   - name: 鼠标关闭后：来源 pointer，焦点元素（若有）无焦点框
     do: styleProbe
