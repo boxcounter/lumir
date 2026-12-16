@@ -62,16 +62,32 @@ Alex 2026-12-16 节点 1 裁决原话：「按建议，批准。」
 2. **输入法组合期指针真实移动仍接管游标**：按「指针不是输入法按键」处理——组合期键盘让路、结果集不刷新，但指针坐标真实变化仍接管游标，组合结束后的唯一一次刷新再按最终查询串摆游标。
 3. **候选类不纳入强制范围**：只让候选类中的 `harness-skill-menu` 复用坐标判据（行为不变），不把候选类纳入指针接管强制范围，也不改 `link-suggest`。
 
-## 节点 2：归档记录（实现完成后填写）
+## 节点 2：归档记录
 
-口径见 `docs/process/openspec-workflow.md`「状态分列」与「失败与 finding 归类」；五要件与归档后强制完成步骤照 workflow 正文逐条填写。
+机器 + 独立评审放行（`docs/process/openspec-workflow.md`「节点 2」五要件）。
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待实现 | — |
+| implemented | 是 | 合并提交 `1141ea58`（实现 tip `7de23ab5`） |
 | released | 否：本批不打包 | — |
-| machine PASS | 否：待实现后跑 gate | — |
-| native PASS | 否：待实现后跑验收场景 | — |
+| machine PASS | 是 | `7de23ab5` 上 `scripts/gate.sh quick` → `GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（`.local/missions/popup-nav-pointer-cursor-dec16/gate-quick-lead.log`）；`scripts/gate.sh visual` → `GATE RESULT: 19/19 PASS（SKIP 0，沿用 1）` 退出码 0（`.local/missions/popup-nav-pointer-cursor-dec16/gate-visual-lead.log`）；视觉基线无变化 |
+| native PASS | 是 | 场景 `945-popup-pointer-cursor-dec16` 新实现 1/1 PASS、旧实现 0/1；`.local/acceptance/popup-nav-pointer-cursor-dec16/new-pass/status.txt` = `PASS`（同目录 `new-pass.log` / `old-fail.log`） |
 | archived | 否：待归档 | — |
 
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。
+### 归档前
+
+1. **方案已批准**：节点 1 Alex 2026-12-16「按建议，批准。」（proposal「节点 1：已批准」段，三项取舍见该段）。
+2. **独立评审 clean / merge**：review-nav `review-r1` clean / merge，评审 tip `7de23ab5`，`.local/reviews/popup-nav-pointer-cursor-dec16/review-r1.md`；无 P1 / P2；评审复跑 `node tests/unit/run.mjs` 2927/2927 pass、archive-check 门禁模式 PASS，未复跑 gate（取 lead 读数）。`7de23ab5..1141ea58` 未改本 change 的任何内容。
+3. **tasks**：全勾（6.1–6.3 由本记录勾选），无放弃项。
+4. **门禁与真机**：见上表 machine PASS / native PASS 两行；视觉基线无变化。
+5. **规格对账（归档前读数）**：`node scripts/openspec-archive-check.mjs` 门禁模式 PASS → `openspec-archive-check: PASS（扫过 4 份 delta，5 条 MODIFIED，对比 136 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）`；`npx --yes @fission-ai/openspec@1.12.0 validate --all --strict` → `Totals: 35 passed, 0 failed (35 items)`，退出码 0；`docs/backlog.md` 归档跟踪队列有且仅有一条 `popup-nav-pointer-cursor-dec16` 条目。delta = `keymap-commands` / `toc-outline` 各 1 条 MODIFIED + `vault-workspace` 1 条 requirement 走 RENAMED→REMOVED→ADDED 桥接（含 2 条 `归档对账声明`）。
+
+遗留 P3（不阻塞归档）：
+- P3-1：指针基线首拍只建基线（`src/popup-nav.ts:180`）——应用启动后从未有 mousemove 时第一拍只建基线，连续移动下一帧即接管；评审建议不改。已登记 `docs/backlog.md`。
+- P3-2：真机 945 只覆盖大纲浮层；筛选键入 / vault 删除确认 / harness 三菜单 / 长列表真滚动无真机证据（design §8 已记「未做长列表真滚动夹具」）。已登记 `docs/backlog.md`。
+- P3-3：harness 三菜单 markers 相同（`pointerRowIndex(target, menuCursorItems(`），只证明共享函数体有接入，单个菜单绕开 `bindMenuCursor` 由第一枚 marker 兜住；测试注释已写明，可接受。仅记归档记录。
+
+### 归档后
+
+（待归档后补）
+

@@ -38,6 +38,6 @@
 
 ## 6. 归档
 
-- [ ] 6.1 实现 PR 合并时在 `docs/backlog.md` 归档跟踪队列落且仅落一条本 change 的记录（已完成后才落）
-- [ ] 6.2 按 `proposal.md`「节点 2：归档记录」五态表填写 implemented / released / machine PASS / native PASS / archived，并按 workflow 写归档前后两段；失败项按四类归因
-- [ ] 6.3 独立评审 clean / merge、五要件齐后由编排方归档（与 `unify-selection-focus-style-dec16` 无 requirement 级重叠、无强制先后；实现顺序建议样式 change 先合），归档后跑 `node scripts/openspec-archive-check.mjs --archived popup-nav-pointer-cursor-dec16` 须 PASS
+- [x] 6.1 实现 PR 合并时在 `docs/backlog.md` 归档跟踪队列落且仅落一条本 change 的记录（已完成后才落）
+- [x] 6.2 按 `proposal.md`「节点 2：归档记录」五态表填写 implemented / released / machine PASS / native PASS / archived，并按 workflow 写归档前后两段；失败项按四类归因
+- [x] 6.3 独立评审 clean / merge、五要件齐后由编排方归档（与 `unify-selection-focus-style-dec16` 无 requirement 级重叠、无强制先后；实现顺序建议样式 change 先合），归档后跑 `node scripts/openspec-archive-check.mjs --archived popup-nav-pointer-cursor-dec16` 须 PASS
