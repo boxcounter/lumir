@@ -91,6 +91,23 @@ export function linearSegments(state: EditorState, range: { from: number; to: nu
   return segments;
 }
 
+/**
+ * 选区层几何合同（docs/specs/editor-caret.md C8）：选区矩形左缘 MUST >= 行号 gutter 右缘。
+ * md 的列模板固定左轨道最小 24px（正文居中合同，m281），而 2–3 位行号的 gutter 盒约 34px，
+ * 窄视口下 gutter 盒溢出到正文列左缘；CM 对跨行选区的中间行 / 末行从内容元素左缘起画，
+ * 于是选区盖住行号。这里按 gutter 实测右缘裁掉矩形左侧的越界部分，不动列模板。
+ */
+function clampToGutter(view: EditorView, m: RectangleMarker): RectangleMarker {
+  const gutters = view.scrollDOM.querySelector(".cm-gutters");
+  if (!gutters) return m;
+  const base = view.scrollDOM.getBoundingClientRect().left - view.scrollDOM.scrollLeft;
+  const minLeft = gutters.getBoundingClientRect().right - base;
+  if (m.left >= minLeft) return m;
+  const cut = minLeft - m.left;
+  const width = m.width === null ? null : Math.max(0, m.width - cut);
+  return new RectangleMarker("cm-selectionBackground", minLeft, m.top, width, m.height);
+}
+
 export const shapeSelectionLayer: Extension = layer({
   above: false,
   class: "cm-selectionLayer",
@@ -100,13 +117,13 @@ export const shapeSelectionLayer: Extension = layer({
     const { from, to } = view.viewport;
     for (const r of paint.linear) {
       for (const s of linearSegments(view.state, r, from, to)) {
-        for (const m of RectangleMarker.forRange(view, "cm-selectionBackground", EditorSelection.range(s.from, s.to))) markers.push(m);
+        for (const m of RectangleMarker.forRange(view, "cm-selectionBackground", EditorSelection.range(s.from, s.to))) markers.push(clampToGutter(view, m));
       }
     }
     return markers;
   },
   update(update) {
-    return update.docChanged || update.selectionSet || update.viewportChanged;
+    return update.docChanged || update.selectionSet || update.viewportChanged || update.geometryChanged;
   },
 });
 
