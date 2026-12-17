@@ -1,4 +1,7 @@
 ---
+# change harness-composer-and-tips-dec17：Harness 空态现在也有「使用小贴士」标题（共用同一份列表）——harness 在场且空 transcript
+# 时，标题不再能区分「内容 pane 的 tips 在 / 不在」。本场景里「tips 已消失」的负向判据改读内容 pane 独有的条目
+# 「知识链接」（Harness 空态只有 Harness 面板 / Harness 会话两条）；正向 has「使用小贴士」仍成立。
 # M851（0.13.0 初装验证，M849 报告 §B / §E 的 #4 / #5 / #6）：首启空态合同与空 vault 新建入口。
 # change add-first-run-onboarding-nov25 起，无 last_vault 的首启由启动态首启模式承接（唯一
 # 「添加 vault」）；本场景第一段改判首启模式，第二段是**老用户**空 vault（last_vault 非 null）
@@ -124,7 +127,7 @@ steps:
       - label: 新建即自动打开（正文 / 标签 / 树都点名 note.md）
         ax: { has: "note.md" }
       - label: 空态引导已撤下（有打开的文件就不再盖引导）
-        ax: { not: "使用小贴士" }
+        ax: { not: "知识链接" }
       - shot: 04-新建note.md已打开
 
   - name: 编辑正文（标记串不含小写 e：键盘注入通道的已知边界）
@@ -152,7 +155,7 @@ steps:
     do: restart
   - name: 等重启恢复的标签与正文落定（就绪门早于恢复段，见 README 的 M516 条）
     do: waitFor
-    waitFor: { has: ["关闭 note.md", "M851-FIRST-RUN-NOTE"], not: ["使用小贴士"] }
+    waitFor: { has: ["关闭 note.md", "M851-FIRST-RUN-NOTE"], not: ["知识链接"] }
     expect:
       - label: vault 自动恢复（last_vault）
         ax: { has: "vault：lumir-m102-acceptance-b（点击查看全部 vault）" }
@@ -163,7 +166,7 @@ steps:
       - label: 盘上字节与重启前一致
         file: { path: "$vault-b/note.md", exact: "M851-FIRST-RUN-NOTE" }
       - label: 不残留空工作区标题（有恢复出来的标签）
-        ax: { not: "使用小贴士" }
+        ax: { not: "知识链接" }
       - label: 不残留 SAMPLE 伪文档（重启路径同样不许回来）
         ax: { not: "i18n-exempt" }
       - shot: 05-重启恢复

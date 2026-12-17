@@ -1,4 +1,7 @@
 ---
+# change harness-composer-and-tips-dec17：Harness 空态现在也有「使用小贴士」标题（共用同一份列表）——harness 在场且空 transcript
+# 时，标题不再能区分「内容 pane 的 tips 在 / 不在」。本场景里「tips 已消失」的负向判据改读内容 pane 独有的条目
+# 「知识链接」（Harness 空态只有 Harness 面板 / Harness 会话两条）；正向 has「使用小贴士」仍成立。
 id: "18-vault-session-restore"
 item: 18
 tier: full
@@ -26,7 +29,7 @@ steps:
       - label: 树里是 A 的条目（装载的是 last_vault 那个 vault）
         ax: { has: "tabs-a.md" }
       - label: 恢复完毕后不残留空 vault 引导（有标签就不该再盖着正文）
-        ax: { not: "使用小贴士" }
+        ax: { not: "知识链接" }
 ---
 
 说明：本条对应 change `multi-vault-workspaces` 的任务 6.1 ②。与 M159 的 `16-startup-restore`

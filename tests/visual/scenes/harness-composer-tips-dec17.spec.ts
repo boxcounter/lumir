@@ -386,6 +386,7 @@ test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线�
   await summary.click();
   const rotate = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el.querySelector("svg")!).transform);
   await think.click();
+  await page.waitForTimeout(400); // 等 --dur-ui 旋转过渡落定
   expect(await rotate(".lumir-hp-tool-summary")).toBe(await rotate(".lumir-hp-think-head"));
 });
 

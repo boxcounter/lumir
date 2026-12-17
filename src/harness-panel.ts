@@ -6,7 +6,7 @@
 // （网格第三列 / .dock-open）随本 change 移除。面板不再有头部栏：会话身份（名下拉）与
 // 新建会话钮上移进标题栏的 harness 段（.lumir-hp-seg，仅 harness 在场时出现，宽度由装配层
 // 按 pane 比分宽、与分隔条像素对齐）；ctx% 读数与常驻警示句随头部栏移除（读数迁入 composer
-// 控制行是后续 mission 的面——M347 已迁入：控制行 = [模型 chip][composer][ctx 读数][发送钮]，
+// 控制行是后续 mission 的面——M347 已迁入：控制行 = [模型 chip][模式 chip][上下文标签][ctx 读数][展开钮][发送钮]，
 // 超阈值读数高亮 + 警示说明浮层；M370 起读数 = 「XX% · YY%」（+cache hit rate，分隔符小圆点
 // 按 Alex 复裁决改 U+00B7、与 modeline 同款——原话写作 •，以复裁决为准）、ⓘ 钮移除
 // 改 hover 浮层（Alex 2026-10-07），常驻警示句按 Alex 2026-10-06 裁决移除；M378 起浮层改
@@ -4840,16 +4840,15 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
   // createWorkspaceTips 的结构 / 样式，只放 Harness 面板与 Harness 会话两条；内容在 applyEmptyTips
   // 里按当前语言整块重建。
 
-  // 上下文 chip（M370 移位：横线之下、composer 之上——进 composerArea 内、composerBox
-  // 上方；横线是 composerArea 的 border-top。发送前可核对的读数与它的消费场景同区）。
+  // 上下文标签（chip）：change harness-composer-and-tips-dec17 起挂在 composer 底栏（.lumir-hp-ctl）里，
+  // 与模型 / 模式选择器同一行（此前 M370 起是 composerBox 上方独立一行）。发送前可核对的读数仍与输入同区。
   const chip = document.createElement("div");
   chip.className = "lumir-hp-chip";
 
   // ── composer 区（M351 视觉还原，change harness-pane-visual-fidelity design §2.5/§3.2）──
   // 原型形态：输入区与控制行收进同一个圆角卡片容器（.lumir-hp-composer-box，原型 .h-box），
   // 控制行在容器底 = [模型 chip][ctx 读数][spacer][图标发送钮]。空间紧（原型实测约
-  // 346px）：chip 与读数都是小体量只读件，输入区吃剩余弹性宽。M370：上下文 chip 移进
-  // 本区顶部（横线之下、composerBox 之上，Alex「放在横线之下、composer 之上更符合逻辑」）。
+  // 346px）：chip 与读数都是小体量只读件，输入区吃剩余弹性宽。上下文 chip 现已在控制行内。
   const composerArea = document.createElement("div");
   composerArea.className = "lumir-hp-composer-area";
   const composerBox = document.createElement("div");
