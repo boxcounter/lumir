@@ -185,6 +185,21 @@ test("动作命中区：小图标 / 可见底板 / 可访问名保持分层", as
     withdrawSvgHidden: "true",
   });
 
+  // change harness-message-clock-dec17：底板默认透明，只有 hover 按钮时才显出。
+  const plateBg = (selector: string) =>
+    page.evaluate((s) => getComputedStyle(document.querySelector(s)!, "::before").backgroundColor, selector);
+  expect(await plateBg(".lumir-hp-msg-user .lumir-hp-copy")).toBe("rgba(0, 0, 0, 0)");
+  expect(await plateBg(".lumir-hp-withdraw")).toBe("rgba(0, 0, 0, 0)");
+  await copy.hover();
+  await expect
+    .poll(() => copy.evaluate((el) => getComputedStyle(el, "::before").backgroundColor))
+    .not.toBe("rgba(0, 0, 0, 0)");
+  await withdraw.hover();
+  await expect
+    .poll(() => withdraw.evaluate((el) => getComputedStyle(el, "::before").backgroundColor))
+    .not.toBe("rgba(0, 0, 0, 0)");
+  await user.hover();
+
   const quote = quoteCard(page);
   await quote.scrollIntoViewIfNeeded();
   const quoteRemove = quote.locator(".lumir-hp-qc-x");

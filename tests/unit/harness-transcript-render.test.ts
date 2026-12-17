@@ -27,6 +27,7 @@ import { formatDate, t } from "../../src/copy.ts";
 import {
   finalizedBoundaryFromTop,
   finalizedUpTo,
+  messageClock,
   renderMarkdownInto,
   whenTextOf,
 } from "../../src/harness-panel.ts";
@@ -312,6 +313,13 @@ test("restored 形态：同日窄相对、跨天短日期（与 sessionWhen 同�
     `· ${formatDate(new Date(threeDaysAgo), "short")}`,
   );
   assert.equal(whenTextOf(NOW - 3 * 86_400_000, NOW, "live"), "· 昨天", "live 档不受本改动影响");
+});
+
+test("操作行时间读数：MM-DD HH:mm（24 小时制），跨年前缀年份（change harness-message-clock-dec17）", () => {
+  const now = new Date(2026, 11, 17, 9, 9).getTime();
+  assert.equal(messageClock(new Date(2026, 11, 17, 9, 8, 59).getTime(), now), "12-17 09:08");
+  assert.equal(messageClock(new Date(2026, 0, 3, 21, 5).getTime(), now), "01-03 21:05");
+  assert.equal(messageClock(new Date(2025, 11, 31, 23, 59).getTime(), now), "2025-12-31 23:59");
 });
 
 // ---------------------------------------------------------------------------

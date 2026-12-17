@@ -130,7 +130,7 @@ test("消息区：who/when meta 行 + 用户气泡计算样式 + agent 平铺", 
   await expect(userWho.locator(".lumir-hp-when")).toHaveCount(0);
   const userWhen = userMsg.locator(".lumir-hp-msg-actions .lumir-hp-when");
   await expect(userWhen).toHaveCount(1);
-  await expect(userWhen).toHaveText(/^(刚刚|\d+秒前)$/);
+  await expect(userWhen).toHaveText(/^\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(userWhen).toHaveAttribute("data-ts", /^\d+$/);
   // 气泡挂 body（不挂消息元素）：M351 = content-bg 底 / border-soft 边 / r6 / 正文 text-2
   // （探针对照）；M370 底色改挂 --sel（选中底色一族）——content-bg 与面板 --agent-bg 的
@@ -213,7 +213,7 @@ test("快照恢复：按后端 ts 显示相对时间；无 ts 的旧快照只有
   const userWho = page.locator(".lumir-hp-msg-user .lumir-hp-who");
   await expect(userWho.locator(".lumir-hp-role")).toHaveText("你");
   await expect(userWho.locator(".lumir-hp-when")).toHaveCount(0);
-  await expect(page.locator(".lumir-hp-msg-user .lumir-hp-msg-actions .lumir-hp-when")).toHaveText(/^1分钟前$/);
+  await expect(page.locator(".lumir-hp-msg-user .lumir-hp-msg-actions .lumir-hp-when")).toHaveText(/^\d{2}-\d{2} \d{2}:\d{2}$/);
   const agentMsg = page.locator(".lumir-hp-msg-assistant");
   const agentWho = agentMsg.locator(".lumir-hp-who");
   await expect(agentWho.locator(".lumir-hp-role")).toHaveText("Agent");
