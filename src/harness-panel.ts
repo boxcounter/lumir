@@ -6906,6 +6906,30 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     applyComposerCap();
     syncExpandButton();
   }
+  // 上下文标签的可读性守卫（change harness-composer-and-tips-dec17 评审）：底栏可用宽度不足以显示一段可读
+  // 内容（< CHIP_MIN_READABLE）时整枚标签不渲染（hidden），而不是缩成一条空边框挤压 ctx 读数。
+  // 只在底栏 / 其子项尺寸变化时重算（ResizeObserver，布局事件），不进编辑器 keypress 路径。
+  const CHIP_MIN_READABLE = 96;
+  function syncChipFit(): void {
+    const style = getComputedStyle(ctl);
+    const gap = parseFloat(style.columnGap) || 0;
+    const inner = ctl.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    let used = 0;
+    let count = 0;
+    for (const child of Array.from(ctl.children) as HTMLElement[]) {
+      if (child === chip || child.hidden || child === ctlSpacer) continue;
+      used += child.offsetWidth;
+      count += 1;
+    }
+    // 子项 = 其余 count 个 + 弹性间隔 + 标签，共 count + 1 个 gap（间隔收缩到 0 时 gap 仍在）。
+    const free = inner - used - gap * (count + 1);
+    const fits = free >= CHIP_MIN_READABLE;
+    if (chip.hidden === fits) chip.hidden = !fits;
+  }
+  const chipFitObserver = new ResizeObserver(() => syncChipFit());
+  chipFitObserver.observe(ctl);
+  for (const child of Array.from(ctl.children)) if (child !== chip) chipFitObserver.observe(child);
+
   expandButton.addEventListener("mousedown", (event) => event.preventDefault());
   expandButton.addEventListener("click", () => setComposerExpanded(!composerExpanded));
   new ResizeObserver(() => applyComposerCap()).observe(panel);
@@ -9436,7 +9460,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     el.className = "lumir-hp-tools";
     // 工具块永远挂在当前 Agent 消息里（change harness-composer-and-tips-dec17）：工具先于正文到达
     // （live）或工具记录开头的恢复段，都先立一条 Agent 消息，不再有 transcript 根孤儿块。
-    ensureStreamingMessage(null);
+    // live 工具先于正文到达时在此立块，取当前时刻（操作行时间读数）；恢复路径在调用前已自己立块（ts 取记录值 / 无戳）。
+    ensureStreamingMessage();
     const host = streamingEl!;
     host.append(el);
     // 操作行（若已建）始终是消息的最后一项。

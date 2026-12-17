@@ -28,11 +28,11 @@ const PROVIDERS = { mock: providerEntry("mock", { fixture: "f.json" }) };
 
 type PanelMessage = Record<string, unknown>;
 
-async function stubHarness(page: Page, messages: PanelMessage[] = []): Promise<void> {
+async function stubHarness(page: Page, messages: PanelMessage[] = [], inFlight = false): Promise<void> {
   await page.addInitScript((providers) => {
     (window as unknown as Record<string, unknown>).__VISUAL_PROVIDERS = providers;
   }, PROVIDERS);
-  await page.addInitScript((panelMessages) => {
+  await page.addInitScript(({ panelMessages, flight }) => {
     const w = window as unknown as Record<string, any>;
     const internals = w.__TAURI_INTERNALS__;
     const origInvoke = internals.invoke;
@@ -49,6 +49,8 @@ async function stubHarness(page: Page, messages: PanelMessage[] = []): Promise<v
       if (cmd === "harness_state") {
         return JSON.stringify({
           messages: panelMessages,
+          in_flight: flight,
+          pending_approvals: [],
           usage: { ctx_pct: 0, cache_pct_session: 0 },
           pending_approval: null,
           warn_ctx_pct: 85,
@@ -83,12 +85,12 @@ async function stubHarness(page: Page, messages: PanelMessage[] = []): Promise<v
         return Promise.resolve();
       },
     });
-  }, messages);
+  }, { panelMessages: messages, flight: inFlight });
 }
 
-async function openPanel(page: Page, messages: PanelMessage[] = []): Promise<void> {
+async function openPanel(page: Page, messages: PanelMessage[] = [], inFlight = false): Promise<void> {
   await stubTauri(page, VAULT);
-  await stubHarness(page, messages);
+  await stubHarness(page, messages, inFlight);
   await page.goto("/");
   await page.locator('.ft-row[title="harness-note.md"]').click();
   await expect(page.locator(".cm-content").first()).toContainText("第一段");
@@ -239,10 +241,12 @@ test("上下文标签：进底栏与模型 / 模式选择器同排；无溢出�
       boxRight: box.right,
       items: ids.map((sel) => ({ sel, ...centre(sel) })),
       white: getComputedStyle(document.querySelector(".lumir-hp-chip")!).whiteSpace,
+      ellipsis: getComputedStyle(document.querySelector(".lumir-hp-chip")!).textOverflow,
     };
   });
   expect(geo.overflow, "控制行无横向溢出").toBeLessThanOrEqual(0);
   expect(geo.white).toBe("nowrap");
+  expect(geo.ellipsis).toBe("ellipsis");
   const model = geo.items[0];
   for (const item of geo.items.slice(1)) expect(Math.abs(item.cy - model.cy), `${item.sel} 与模型 chip 同一中心线`).toBeLessThanOrEqual(1);
   const sorted = [...geo.items].sort((a, b) => a.left - b.left);
@@ -325,6 +329,8 @@ test("live：同一轮正文→工具→正文→工具→正文只有一个 Age
   await fire(page, tool("started", "a.md"));
   await fire(page, tool("done", "a.md"));
   await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  // 工具先到的 live 轮次：消息根必须带时刻戳（操作行时间读数的来源），不得被 null 戳抹掉。
+  expect(await page.locator(".lumir-hp-msg-assistant").first().getAttribute("data-msg-ts")).not.toBeNull();
   await fire(page, { type: "text_chunk", text: "正文段A。" });
   await fire(page, tool("started", "b.md"));
   await fire(page, tool("done", "b.md"));
@@ -335,6 +341,7 @@ test("live：同一轮正文→工具→正文→工具→正文只有一个 Age
   await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
   expect(await page.locator(".lumir-hp-who").count()).toBe(1);
   expect(await childSequence(page)).toEqual(["who", "tools", "body:正文段A。", "tools", "body:正文段B。", "actions"]);
+  await expect(page.locator(".lumir-hp-msg-assistant .lumir-hp-msg-actions .lumir-hp-when")).toHaveCount(1);
   expect(await page.locator(".lumir-hp-transcript > .lumir-hp-tools").count()).toBe(0);
 });
 
@@ -390,6 +397,82 @@ test("工具折叠行与 Thinking 折叠行同式；工具块无上下分隔线�
   await think.click();
   await page.waitForTimeout(400); // 等 --dur-ui 旋转过渡落定
   expect(await rotate(".lumir-hp-tool-summary")).toBe(await rotate(".lumir-hp-think-head"));
+});
+
+// ── 窄板：标签要么可读、要么不渲染，且不挤出 / 遮挡 ctx 读数与发送钮 ─────────────────────
+
+test("底栏窄宽度：标签可读（≥96px 且有文字）或整枚不渲染；ctx 读数 / 展开 / 发送不被挤压、不重叠、不溢出", async ({ page }) => {
+  await openPanel(page);
+  await fire(page, { type: "auto_turn_started" });
+  await fire(page, { type: "usage", ctx_pct: 6, cache_pct_session: 5, cache_pct_turn: 50, input_tokens: 7864, cached_tokens: 500, cached_tokens_session: 10300, context_window: 131072, has_usage: true });
+  await expect(page.locator(".lumir-hp-ctxwrap")).toBeVisible();
+  const seen: Record<string, string> = {};
+  // 900 以下 harness pane 本身窄到非标签件就放不下（标签已整枚隐藏仍溢出），属既有窄板行为，不在本用例范围。
+  for (const width of [900, 1000, 1060, 1100, 1150, 1200, 1600]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(150); // ResizeObserver 落定
+    const g = await page.evaluate(() => {
+      const rect = (sel: string) => {
+        const el = document.querySelector(sel) as HTMLElement | null;
+        if (el === null || el.hidden || getComputedStyle(el).display === "none") return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, w: r.width };
+      };
+      const box = document.querySelector(".lumir-hp-composer-box")!.getBoundingClientRect();
+      const ctl = document.querySelector(".lumir-hp-ctl") as HTMLElement;
+      const chip = document.querySelector(".lumir-hp-chip") as HTMLElement;
+      const ctxRead = document.querySelector(".lumir-hp-ctx") as HTMLElement;
+      return {
+        overflow: ctl.scrollWidth - ctl.clientWidth,
+        box: { left: box.left, right: box.right },
+        chip: rect(".lumir-hp-chip"),
+        chipText: (chip.textContent ?? "").trim().length,
+        ctx: rect(".lumir-hp-ctxwrap"),
+        ctxNeeded: ctxRead.scrollWidth,
+        send: rect(".lumir-hp-send"),
+        expand: rect(".lumir-hp-expand"),
+      };
+    });
+    seen[String(width)] = g.chip === null ? "hidden" : `${Math.round(g.chip.w)}px`;
+    expect(g.overflow, `${width}：控制行无横向溢出`).toBeLessThanOrEqual(0);
+    if (g.chip !== null) {
+      expect(g.chip.w, `${width}：标签在场就必须可读（≥96px）`).toBeGreaterThanOrEqual(96 - 1);
+      expect(g.chipText).toBeGreaterThan(0);
+    }
+    const visible = [g.chip, g.ctx, g.expand, g.send].filter((x): x is { left: number; right: number; w: number } => x !== null).sort((a, b) => a.left - b.left);
+    for (let i = 1; i < visible.length; i += 1) expect(visible[i].left, `${width}：相邻件不重叠`).toBeGreaterThanOrEqual(visible[i - 1].right - 1);
+    for (const item of visible) {
+      expect(item.left).toBeGreaterThanOrEqual(g.box.left - 1);
+      expect(item.right).toBeLessThanOrEqual(g.box.right + 1);
+    }
+    expect(g.ctx!.w, `${width}：ctx 读数不被挤压到小于内容宽`).toBeGreaterThanOrEqual(g.ctxNeeded - 1);
+  }
+  test.info().annotations.push({ type: "chip-by-viewport", description: JSON.stringify(seen) });
+  expect(Object.values(seen).includes("hidden"), "窄端必须真有隐藏分支（否则本用例空转）").toBe(true);
+  expect(Object.values(seen).some((v) => v !== "hidden"), "宽端标签在场").toBe(true);
+});
+
+// ── 会话运行中恢复快照后接续 live 事件：同一轮的块数 ───────────────────────────────
+
+test("运行中恢复快照后接续 live 事件：流式期间两块、终态对账后一块（既有行为，finding）", async ({ page }) => {
+  await openPanel(
+    page,
+    [
+      { role: "user", text: "续写测试", ts: 1765900000 },
+      { role: "assistant", text: "快照里的前半段。", ts: 1765900001 },
+    ],
+    true,
+  );
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  await fire(page, { type: "text_chunk", text: "live 接续的后半段。" });
+  await page.waitForTimeout(500);
+  await expect(page.locator(".lumir-hp-transcript")).toContainText("live 接续的后半段。");
+  // FINDING（旧实现同样如此，本 change 不修）：运行中恢复的快照把已有半轮收口成一块，接续的 live 分片另开一块——
+  // 流式期间同一轮显示两个 Agent 块；终态事件后面板按留存快照对账重建，回到一块。下面钉的是这两个现状读数，
+  // 哪天恢复路径能接续在途块，这里改成 1 / 1。
+  expect(await page.locator(".lumir-hp-msg-assistant").count(), "流式期间：快照块 + live 块").toBe(2);
+  await fire(page, { type: "done" });
+  await expect(page.locator(".lumir-hp-msg-assistant"), "终态对账后：按留存快照重建为一块").toHaveCount(1);
 });
 
 // ── 1.7 tips ────────────────────────────────────────────────────────────────
