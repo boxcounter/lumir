@@ -2375,6 +2375,74 @@ mod tests {
         assert!(text.contains("\"future_field\""), "{text}");
     }
 
+    /// 取消勾选 Harness「Agent 单独设置」写入 JSON null（change widen-harness-reading-column-dec17）：
+    /// config_set_ui_value 走既有合并写（原子替换）把该键写成显式 null，其余键 / 表逐键保留，
+    /// 下次装载读回 None（跟随）且无 warning；再写回数值同样读得回。
+    #[test]
+    fn write_ui_value_harness_content_width_null_round_trips_and_preserves_fields() {
+        let dir = TempDir::new();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"last_vault":"/tmp/vault","ui":{"theme":"dark","content_width":920,"harness_content_width":1100},"future_field":7}"#,
+        )
+        .expect("seed config");
+        write_config_value_to(
+            &path,
+            "ui",
+            "harness_content_width",
+            &serde_json::json!(null),
+        )
+        .expect("写回 null");
+        let text = std::fs::read_to_string(&path).expect("读回文件");
+        let stored: serde_json::Value = serde_json::from_str(&text).expect("合法 JSON");
+        assert!(
+            stored["ui"]
+                .as_object()
+                .expect("ui 是对象")
+                .contains_key("harness_content_width"),
+            "必须写入显式 null 键而不是删键"
+        );
+        assert_eq!(
+            stored["ui"]["harness_content_width"],
+            serde_json::Value::Null
+        );
+        assert_eq!(stored["ui"]["theme"], serde_json::json!("dark"));
+        assert_eq!(stored["ui"]["content_width"], serde_json::json!(920));
+        assert_eq!(stored["last_vault"], serde_json::json!("/tmp/vault"));
+        assert_eq!(stored["future_field"], serde_json::json!(7));
+        let snap = config::load_from(&path);
+        assert_eq!(snap.config.ui.harness_content_width, None, "null = 跟随");
+        assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
+        let mut entries: Vec<String> = std::fs::read_dir(dir.path())
+            .expect("读目录")
+            .map(|entry| {
+                entry
+                    .expect("目录项")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        entries.sort();
+        assert_eq!(
+            entries,
+            vec!["config.json".to_string()],
+            "原子写不留 tmp 残留"
+        );
+        write_config_value_to(
+            &path,
+            "ui",
+            "harness_content_width",
+            &serde_json::json!(1100),
+        )
+        .expect("写回数值");
+        let snap = config::load_from(&path);
+        assert_eq!(snap.config.ui.harness_content_width, Some(1100.0));
+        assert_eq!(snap.config.ui.content_width, 920.0, "其它 ui 键保留");
+        assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
+    }
+
     /// 写回的三档都是合法的闭集合取值：写哪一档，load 就认哪一档（不做「只对 dark 成立」的
     /// 单点假设，MUST NOT 只测一档就把三档算作覆盖）。
     #[test]

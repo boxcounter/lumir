@@ -1,5 +1,14 @@
 import { onRelabel, t } from "./copy";
-import { CONTENT_WIDTH_MAX, CONTENT_WIDTH_MIN, WIDTH_POPOVER_TITLE, WIDTH_PREVIEW_HINT } from "./content-width";
+import {
+  CONTENT_WIDTH_MAX,
+  CONTENT_WIDTH_MIN,
+  HARNESS_WIDTH_LABEL,
+  HARNESS_WIDTH_MAX,
+  HARNESS_WIDTH_MIN,
+  HARNESS_WIDTH_TOGGLE_LABEL,
+  WIDTH_POPOVER_TITLE,
+  WIDTH_PREVIEW_HINT,
+} from "./content-width";
 import type { ContentWidthControls } from "./content-width";
 import { registerEscapeLayer, unregisterEscapeLayer } from "./escape-router";
 
@@ -51,9 +60,56 @@ export function createContentWidthPopover(deps: ContentWidthPopoverDeps): Conten
   const max = document.createElement("span");
   max.textContent = String(CONTENT_WIDTH_MAX);
   ends.append(min, max);
-  popover.append(title, hint, row, ends);
+  // Harness 栏宽（change widen-harness-reading-column-dec17）：既有编辑器 range 下方一个复选框，
+  // 勾选后才显示第二条 range（760–1200，可见 label + px 读数）；不新增 modeline 按钮。
+  const harnessToggleLabel = document.createElement("label");
+  harnessToggleLabel.className = "content-width-harness-toggle";
+  const harnessToggle = document.createElement("input");
+  harnessToggle.id = "lumir-modeline-harness-content-width-toggle";
+  harnessToggle.name = "harness_content_width_separate";
+  harnessToggle.type = "checkbox";
+  const harnessToggleText = document.createElement("span");
+  harnessToggleLabel.append(harnessToggle, harnessToggleText);
+  const harnessDetails = document.createElement("div");
+  harnessDetails.id = "lumir-modeline-harness-content-width-details";
+  harnessDetails.className = "content-width-harness";
+  harnessDetails.hidden = true;
+  const harnessLabel = document.createElement("label");
+  harnessLabel.id = "lumir-modeline-harness-content-width-label";
+  harnessLabel.htmlFor = "lumir-modeline-harness-content-width";
+  const harnessRow = document.createElement("div");
+  harnessRow.className = "content-width-range-row";
+  const harnessRange = document.createElement("input");
+  harnessRange.id = "lumir-modeline-harness-content-width";
+  harnessRange.name = "harness_content_width";
+  harnessRange.type = "range";
+  harnessRange.min = String(HARNESS_WIDTH_MIN);
+  harnessRange.max = String(HARNESS_WIDTH_MAX);
+  harnessRange.step = "1";
+  harnessRange.setAttribute("aria-describedby", hint.id);
+  const harnessOutput = document.createElement("output");
+  harnessOutput.id = "lumir-modeline-harness-content-width-value";
+  harnessOutput.className = "content-width-range-value";
+  harnessOutput.htmlFor = harnessRange.id;
+  harnessRow.append(harnessRange, harnessOutput);
+  const harnessEnds = document.createElement("div");
+  harnessEnds.className = "content-width-range-ends";
+  harnessEnds.setAttribute("aria-hidden", "true");
+  const harnessMin = document.createElement("span");
+  harnessMin.textContent = String(HARNESS_WIDTH_MIN);
+  const harnessMax = document.createElement("span");
+  harnessMax.textContent = String(HARNESS_WIDTH_MAX);
+  harnessEnds.append(harnessMin, harnessMax);
+  harnessDetails.append(harnessLabel, harnessRow, harnessEnds);
+  popover.append(title, hint, row, ends, harnessToggleLabel, harnessDetails);
   deps.mount.append(popover);
   deps.controls.register(range, output);
+  deps.controls.registerHarness({
+    checkbox: harnessToggle,
+    range: harnessRange,
+    output: harnessOutput,
+    details: harnessDetails,
+  });
 
   let open = false;
   function close(): void {
@@ -96,6 +152,8 @@ export function createContentWidthPopover(deps: ContentWidthPopoverDeps): Conten
     title.textContent = WIDTH_POPOVER_TITLE();
     hint.textContent = WIDTH_PREVIEW_HINT();
     label.textContent = t("D1097");
+    harnessToggleText.textContent = HARNESS_WIDTH_TOGGLE_LABEL();
+    harnessLabel.textContent = HARNESS_WIDTH_LABEL();
     deps.controls.sync();
   };
   relabel();

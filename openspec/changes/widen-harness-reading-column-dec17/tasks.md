@@ -6,10 +6,10 @@
 
 ## 1. 配置与 token
 
-- [ ] 1.1 Rust `ui.harness_content_width: Option<f64>`：默认 None、validate 越界回落 None + warning、类型不符整文件回落单测
-- [ ] 1.2 `config_set_ui_value` 支持写 `null`（若当前不支持），单测覆盖「写 null 后其余字段逐键保留」
-- [ ] 1.3 ts-rs 重导出 `src/bindings/**` 并 `git add`
-- [ ] 1.4 `src/content-width.ts`：`--layout-harness-measure` 唯一写入点；跟随态随编辑器施加同步；删除 `--layout-review-measure`
+- [x] 1.1 Rust `ui.harness_content_width: Option<f64>`：默认 None、validate 越界回落 None + warning、类型不符整文件回落单测
+- [x] 1.2 `config_set_ui_value` 支持写 `null`（若当前不支持），单测覆盖「写 null 后其余字段逐键保留」
+- [x] 1.3 ts-rs 重导出 `src/bindings/**` 并 `git add`
+- [x] 1.4 `src/content-width.ts`：`--layout-harness-measure` 唯一写入点；跟随态随编辑器施加同步；删除 `--layout-review-measure`
 
 ## 2. 布局
 
@@ -19,13 +19,13 @@
 
 ## 3. 入口
 
-- [ ] 3.1 modeline 栏宽浮层：复选框「Agent 单独设置」+ 条件 range + 读数；不新增 modeline 按钮
-- [ ] 3.2 设置「阅读」节同结构；不进 Draft / 脏判定 / `settings_apply`
-- [ ] 3.3 `src/copy.ts` 三语文案
+- [x] 3.1 modeline 栏宽浮层：复选框「Agent 单独设置」+ 条件 range + 读数；不新增 modeline 按钮
+- [x] 3.2 设置「阅读」节同结构；不进 Draft / 脏判定 / `settings_apply`
+- [x] 3.3 `src/copy.ts` 三语文案
 
 ## 4. 测试与验收
 
-- [ ] 4.1 单测：跟随 / 单独 / 越界 / 取消勾选写 null；两入口同步
+- [x] 4.1 单测：跟随 / 单独 / 越界 / 取消勾选写 null；两入口同步
 - [ ] 4.2 视觉场景：回改依赖 720 与左对齐的既有断言（harness-typography-nov23、m347、m351、m628、m703 等，逐个 grep 核对）；
       新增居中 / 不伸出 / 用户右缘 / composer 对齐的结构断言（三宽度 × 三主题）
 - [ ] 4.3 整页基线重截：截图先送 Alex 过目再 `--update`（人肉裁决点）

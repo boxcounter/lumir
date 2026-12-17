@@ -38,8 +38,8 @@
 //! ## ui 表（restyle-ui-tokens-v1，M237 起含运行期切换）
 //!
 //! `{"ui": {"theme": "light" | "dark" | "eink", "content_width": 760,` +
-//! `"sidebar_width": 236, "line_numbers": "on" | "off",` +
-//! `"language": "en" | "zh"}}`，默认 `light` / `760` / `236` / `off` / `en`。取值校验照 `editor.mode`
+//! `"harness_content_width": 760 | null, "sidebar_width": 236, "line_numbers": "on" | "off",` +
+//! `"language": "en" | "zh"}}`，默认 `light` / `760` / `null`（跟随编辑器栏宽）/ `236` / `off` / `en`。取值校验照 `editor.mode`
 //! 模板：表内 `theme` 缺失 → 默认；取值不在表内 → warning + 回落默认（ADR 0002 §5：非法
 //! 配置不导致启动失败）。它与 `editor` 一样是**结构化表**（`RawUiConfig`），不是 keys / log
 //! 那种「整表收成 Value」——因此 `{"ui": "dark"}` 这种表的错形状与表内 `"theme": 2` 同路，
@@ -447,6 +447,13 @@ pub struct UiConfig {
     /// 类型不符（`"content_width": "760"`）与 `font_size` 同路：serde 解析期失败 →
     /// 整文件回落。
     pub content_width: f64,
+    /// Harness 阅读栏宽上限（px，change widen-harness-reading-column-dec17）：`None`（字段缺省或显式
+    /// `null`）= **跟随**编辑器栏宽 `content_width`；`Some(v)` = 单独设置，合法区间与 `content_width`
+    /// 相同（`[CONTENT_WIDTH_MIN, CONTENT_WIDTH_MAX]`）。越界回落 `None`（跟随）+ warning
+    /// （`ui_harness_content_width_range`）；类型不符（`"harness_content_width": "760"`）与
+    /// `content_width` 同路：serde 解析期失败 → 整文件回落。运行期写回走同一条
+    /// `config_set_ui_value` 合并写通道（取消勾选写 JSON `null`）。
+    pub harness_content_width: Option<f64>,
     /// 侧栏宽度（px，change add-sidebar-resize-hide-and-root-create 的 D1 裁决 2026-10-23）：
     /// 默认 236、合法区间 `[180, 480]`（越界回落默认 + warning）。启动时装配一次；运行期由
     /// 左栏分隔条拖拽推进并回写（`config_set_ui_value`，与 `content_width` 同一条合并写通道）。
@@ -474,6 +481,7 @@ impl Default for UiConfig {
         Self {
             theme: UiTheme::Light,
             content_width: DEFAULT_CONTENT_WIDTH,
+            harness_content_width: None,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             line_numbers: LineNumbers::Off,
             language: UiLanguage::En,
@@ -1912,6 +1920,10 @@ struct RawUiConfig {
     /// 栏宽（content-width-drag，M228）：数值字段，类型不符（`"content_width": "760"`）
     /// 在解析期失败 → 整文件回落（与 `font_size` 先例同型同路，不发明逐字段容忍）。
     content_width: Option<f64>,
+    /// Harness 阅读栏宽（change widen-harness-reading-column-dec17）：`None`（字段缺省或显式 `null`）
+    /// = 跟随编辑器栏宽；`Some(v)` = 单独设置。类型不符（`"harness_content_width": "760"`）在解析期
+    /// 失败 → 整文件回落（与 `content_width` 同型同路）。
+    harness_content_width: Option<f64>,
     /// 侧栏宽度（change add-sidebar-resize-hide-and-root-create）：数值字段，类型不符
     /// （`"sidebar_width": "236"`）在解析期失败 → 整文件回落（与 `content_width` 同型同路）。
     sidebar_width: Option<f64>,
@@ -2828,6 +2840,23 @@ fn validate(raw: RawConfig) -> (AppConfig, Vec<ConfigDiagnostic>, Vec<CronTaskIs
         }
     }
 
+    // Harness 阅读栏宽（change widen-harness-reading-column-dec17）：缺省 / 显式 null = 跟随（None），
+    // 不告警；Some 越界回落 None（跟随）+ warning。类型不符走解析期整文件回落（单测钉住）。
+    let mut harness_content_width: Option<f64> = None;
+    if let Some(value) = raw.ui.harness_content_width {
+        if (CONTENT_WIDTH_MIN..=CONTENT_WIDTH_MAX).contains(&value) {
+            harness_content_width = Some(value);
+        } else {
+            sink.warn_at(
+                "ui_harness_content_width_range",
+                "ui.harness_content_width",
+                format!(
+                    "配置项 ui.harness_content_width 取值 {value} 超出合法区间 [{CONTENT_WIDTH_MIN}, {CONTENT_WIDTH_MAX}]，已回落为跟随编辑器栏宽"
+                ),
+            );
+        }
+    }
+
     // 行号 gutter 的全局开关（change global-line-numbers-toggle-nov23）：取值校验照 `theme`
     // 模板——缺字段回落默认（不告警）、取值不在两档内回落默认 + 人话 warning；类型不符到不了
     // 这里（解析期整文件回落，见 `RawUiConfig` 的注释）。
@@ -2905,6 +2934,7 @@ fn validate(raw: RawConfig) -> (AppConfig, Vec<ConfigDiagnostic>, Vec<CronTaskIs
             ui: UiConfig {
                 theme,
                 content_width,
+                harness_content_width,
                 sidebar_width,
                 line_numbers,
                 language,
@@ -5083,6 +5113,79 @@ mod tests {
         assert_eq!(snap.config, AppConfig::default(), "应整份落回默认");
         assert_eq!(snap.config.ui.sidebar_width, DEFAULT_SIDEBAR_WIDTH);
         assert_eq!(snap.config.ui.theme, UiTheme::Light);
+        assert_eq!(snap.config.last_vault, None, "合法字段同样落回默认");
+        assert_eq!(snap.warnings.len(), 1, "{:?}", snap.warnings);
+        assert!(
+            snap.warnings[0].contains("不是合法 JSON"),
+            "{:?}",
+            snap.warnings
+        );
+    }
+
+    #[test]
+    fn missing_or_null_ui_harness_content_width_follows_without_warning() {
+        // 字段缺省或显式 null = 跟随编辑器栏宽（None），不告警；与 content_width 缺字段同路。
+        assert_eq!(AppConfig::default().ui.harness_content_width, None);
+        for (raw, theme) in [
+            (r#"{"version":1,"ui":{"theme":"dark"}}"#, UiTheme::Dark),
+            (
+                r#"{"version":1,"ui":{"theme":"dark","harness_content_width":null}}"#,
+                UiTheme::Dark,
+            ),
+            (r#"{"version":1}"#, UiTheme::Light),
+        ] {
+            let snap = load_from(&TempFile::new(raw).0);
+            assert_eq!(snap.config.ui.harness_content_width, None, "{raw}");
+            assert_eq!(snap.config.ui.theme, theme, "{raw}: 同表其它字段不受影响");
+            assert!(snap.warnings.is_empty(), "{raw}: {:?}", snap.warnings);
+        }
+    }
+
+    #[test]
+    fn explicit_ui_harness_content_width_is_loaded() {
+        let f = TempFile::new(r#"{"ui":{"content_width":760,"harness_content_width":1100}}"#);
+        let snap = load_from(&f.0);
+        assert_eq!(snap.config.ui.harness_content_width, Some(1100.0));
+        assert_eq!(snap.config.ui.content_width, 760.0, "编辑器栏宽不随之改写");
+        assert!(snap.warnings.is_empty(), "{:?}", snap.warnings);
+    }
+
+    #[test]
+    fn out_of_range_ui_harness_content_width_falls_back_to_follow_with_warning() {
+        // 合法区间与 ui.content_width 相同 [760, 1200]；越界回落 None（跟随）+ 恰一条 warning。
+        for raw in [
+            r#"{"ui":{"content_width":800,"harness_content_width":300}}"#,
+            r#"{"ui":{"harness_content_width":2000}}"#,
+        ] {
+            let snap = load_from(&TempFile::new(raw).0);
+            assert_eq!(snap.config.ui.harness_content_width, None, "{raw}");
+            assert_eq!(snap.warnings.len(), 1, "{raw}: {:?}", snap.warnings);
+            assert!(
+                snap.warnings[0].contains("ui.harness_content_width"),
+                "{raw}: {:?}",
+                snap.warnings
+            );
+        }
+        // 端点值合法（含端点）。
+        for edge in [760, 1200] {
+            let f = TempFile::new(&format!(r#"{{"ui":{{"harness_content_width":{edge}}}}}"#));
+            let snap = load_from(&f.0);
+            assert_eq!(snap.config.ui.harness_content_width, Some(f64::from(edge)));
+            assert!(snap.warnings.is_empty(), "{edge}: {:?}", snap.warnings);
+        }
+    }
+
+    #[test]
+    fn wrong_type_ui_harness_content_width_falls_back_entire_file() {
+        // 类型不符与 content_width 同路：serde 解析期失败 → 整文件回落，不引入逐字段类型容忍。
+        let f = TempFile::new(
+            r#"{"last_vault":"/tmp/vault","ui":{"harness_content_width":"760","theme":"dark"},"editor":{"mode":"code"}}"#,
+        );
+        let snap = load_from(&f.0);
+        assert_eq!(snap.config, AppConfig::default(), "应整份落回默认");
+        assert_eq!(snap.config.ui.harness_content_width, None);
+        assert_eq!(snap.config.ui.theme, UiTheme::Light);
+        assert_eq!(snap.config.editor.mode, EditorMode::Md);
         assert_eq!(snap.config.last_vault, None, "合法字段同样落回默认");
         assert_eq!(snap.warnings.len(), 1, "{:?}", snap.warnings);
         assert!(

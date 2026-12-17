@@ -393,6 +393,7 @@ const LOG_ONLY_DIAGNOSTIC_CODES = new Set([
   "log_invalid",
   "log_level_invalid",
   "ui_content_width_range",
+  "ui_harness_content_width_range",
   "ui_language_invalid",
   "ui_line_numbers_invalid",
   "ui_markdown_line_numbers_retired",

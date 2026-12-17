@@ -1009,6 +1009,21 @@ test("结构：单页三节——阅读 / 模型接入 / 自动化，栏宽不�
   assert.doesNotMatch(draftBody, /content_width/);
 });
 
+test("结构：Harness 栏宽在设置「阅读」节与 modeline 浮层各有一入口，且不进 Draft / settings_apply", () => {
+  const settingsSource = readFileSync(path.join(root, "src/settings-panel.ts"), "utf8");
+  const popoverSource = readFileSync(path.join(root, "src/content-width-popover.ts"), "utf8");
+  for (const [name, source] of [["settings", settingsSource], ["popover", popoverSource]] as const) {
+    assert.match(source, /registerHarness\(/, `${name} 入口必须注册共享的 Harness 栏宽控件`);
+    assert.match(source, /harness_content_width_separate/, `${name} 必须有「Agent 单独设置」复选框`);
+    assert.match(source, /type = "checkbox"/, `${name} 的复选框是原生 checkbox`);
+  }
+  assert.match(settingsSource, /lumir-settings-harness-content-width-toggle/);
+  assert.match(popoverSource, /lumir-modeline-harness-content-width-toggle/);
+  const draftBody = settingsSource.slice(settingsSource.indexOf("export function createDraft"), settingsSource.indexOf("export function defaultSelection"));
+  assert.doesNotMatch(draftBody, /harness_content_width/);
+  assert.doesNotMatch(draftBody, /harnessWidth|HARNESS_WIDTH/);
+});
+
 test("draftIsDirty：配置里本来就有显式开关 → 打开即干净（基线比较，不把既有显式值当 dirty）", () => {
   const base = snapshot();
   base.automation.auto_compact = { value: false, explicit: true };
