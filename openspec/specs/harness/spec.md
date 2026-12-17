@@ -3955,10 +3955,13 @@ assistant 正文里的段落、普通列表、代码、引用、表格与块级 
 用户气泡 padding SHALL 为 8/12px；底色、边框、圆角与正文档配色不变。角色 meta 行 SHALL 保持 10.5px，
 下距 SHALL 为 4px。角色与时间的颜色分层按「消息呈现」执行。
 
-transcript 的直接消息子项 SHALL 以 `max-inline-size:var(--layout-review-measure)` 限制阅读宽，默认 token
-值为 720px。该值是**上限而非固定宽**：可用宽不足 720px 时消息仍占满可用宽；达到上限后消息 SHALL 左对齐，
-左缘与 transcript 内容左缘一致（±1px），MUST NOT 居中或把用户消息右对齐。该上限 MUST NOT 作用于 pane、
-Harness 容器、composer 外侧或 composer 输入区，MUST NOT 引入第二份 720px 配置或字面值真源。
+transcript 的消息 SHALL 排在一根**阅读栏**里，栏宽取 Harness 有效栏宽 token `--layout-harness-measure`：
+`ui.harness_content_width` 缺省时跟随编辑器栏宽 `ui.content_width`（默认 760px），单独设置时取该值（见 content-width
+「Harness 栏宽配置项与跟随语义」）。该值是**上限而非固定宽**：transcript 内容区不足栏宽时阅读栏占满内容区；
+超出时阅读栏 SHALL 在内容区水平居中，左右余量差 ≤1px。agent 消息、工具行、批准卡、代码块与表格 SHALL 以阅读栏
+为包含块，MUST NOT 伸出阅读栏；超出栏宽的代码与表格继续由各自既有局部横滚承担。用户消息 SHALL 贴阅读栏右缘：
+气泡按内容收缩、不超过栏宽，其角色 meta 行同样右对齐。该上限 MUST NOT 作用于 pane 或 Harness 容器；
+`--layout-review-measure` token SHALL 退役，MUST NOT 另立第二份 Harness 栏宽真源。
 
 #### Scenario: 默认缩放档的阅读节奏
 
@@ -3969,15 +3972,17 @@ Harness 容器、composer 外侧或 composer 输入区，MUST NOT 引入第二�
 
 #### Scenario: 三宽度下的消息上限与左缘
 
-- **WHEN** 同一合成消息分别在 1200×800、1800×900、2400×1000 视口的默认 1:1 Harness pane 中呈现
-- **THEN** 三组消息宽分别约为 448.5px、720px、720px（容差 1px）；三组左缘均与 transcript 内容左缘
-  一致（±1px）；窄组与无 720 上限候选的宽度差 ≤1px，宽 / 超宽组只收窄消息，不改变 pane 或 composer 宽度
+- **WHEN** 同一合成消息（含用户消息、agent 段落、超宽代码块与宽表）在默认跟随、编辑器栏宽 760 下，分别于
+  1200×800、1800×900、2400×1000 视口的默认 1:1 Harness pane 中呈现
+- **THEN** 1200 与 1800 组内容区不足栏宽，阅读栏占满 transcript 内容区（约 448.5px、748.5px，容差 1px）；2400 组
+  阅读栏为 760px（容差 1px）且左右余量差 ≤1px；三组中代码块与表格滚动容器的左右缘都不越出阅读栏（±1px），超宽代码 `scrollWidth > clientWidth`；
+  用户气泡右缘与阅读栏右缘一致（±1px）且其 who 行右对齐；pane 宽不随之改变
 
 #### Scenario: 共享缩放比仍然生效
 
 - **WHEN** 通过既有字号命令把编辑器与 Harness 同步调到非默认缩放档，再按 ⌘0
 - **THEN** transcript 与 composer 字号随 `--lumir-hp-scale` 同步变化且行高比仍为 1.58；间距、控件最小尺寸
-  和 720px 上限不二次缩放；⌘0 后两个内容面回各自基线，全程不新增 Harness 独立字号状态
+  和阅读栏宽上限不二次缩放；⌘0 后两个内容面回各自基线，全程不新增 Harness 独立字号状态
 
 #### Scenario: 长正文不撑宽 transcript
 
@@ -4070,7 +4075,8 @@ cell 的上 / 左 / 右边框为 0，只保留 1px 底边；表头底边取 `var
 composer 输入 SHALL 以 `calc(var(--fs-body) * var(--lumir-hp-scale, 1))` 与 `var(--lh-chat)` 呈现，默认
 计算值为 15px/1.58；min-height SHALL 为 48px，padding SHALL 为 10/12/4px。placeholder SHALL 取
 `--text-2`，top / left 分别为 10/12px，与首行输入位置一致。既有 max-height、纵滚、控制行、焦点、CodeMirror
-文本 / 选区 / IME 与发送行为 MUST NOT 改变。composer 与其外侧 MUST NOT 获得 720px 固定宽或阅读宽上限。
+文本 / 选区 / IME 与发送行为 MUST NOT 改变。composer 外侧 padding 不变；composer 输入区 SHALL 与 transcript 阅读栏同宽同位（左右缘各 ±1px），内容区不足栏宽时
+随 pane 可用宽伸缩。
 
 空态容器 SHALL 为 13px/1.58、`--text-2`、24px padding；现有居中方式与容器几何不变。空态内容 SHALL
 是紧凑的动作 tips（至少 ⌘⇧A 展开 / 收起 Harness 面板与 Quote to chat 两条），MUST NOT 引入大卡片、
@@ -4098,9 +4104,11 @@ padding 取 `top/right/left:var(--sp-8); bottom:var(--sp-6)`，并继承 13px/1.
 
 #### Scenario: composer 不被 720px 封顶
 
-- **WHEN** 分别在 1200×800、1800×900、2400×1000 视口打开 Harness
-- **THEN** composer 外侧 padding 为 12px 16px 16px，composer 随 pane 可用宽伸缩；超宽组 composer 实际宽
-  >720px，且输入、模型 chip、ctx 读数与发送钮均在 Harness 内，无横向控制行溢出或遮挡
+- **WHEN** 分别在 1200×800、1800×900、2400×1000 视口打开 Harness（默认跟随，编辑器栏宽 760），再把编辑器栏宽
+  调到 1000
+- **THEN** composer 外侧 padding 为 12px 16px 16px；1200 组 composer 随 pane 可用宽伸缩，宽 / 超宽组 composer 输入区
+  左右缘与阅读栏左右缘一致（±1px），栏宽 1000 时同步变为 1000px；输入、模型 chip、ctx 读数与发送钮均在 composer
+  内，无横向控制行溢出或遮挡
 
 #### Scenario: 空态与运行提示只改指定排版
 
