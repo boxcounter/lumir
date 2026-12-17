@@ -18,6 +18,7 @@ config.json 的全部键（真源：config-reference §1）。点开头的键（
 | `editor.font_size` | number | `15` | 闭区间 `[12, 32]`，区间外回落 `15` + warning | 启动装载读一次；运行期由三条 `view.text-scale-*` 命令步进，不回写 | AI 可改 |
 | `ui.theme` | string 枚举 | `"light"` | `"light"` \| `"dark"` \| `"eink"` | 启动装载施加一次（写 `documentElement.dataset.theme`）；运行期由 `view.theme-cycle` / modeline 主题钮切换，切换即回写本键 | AI 可改 |
 | `ui.content_width` | number | `760` | 闭区间 `[760, 1200]`，区间外回落 `760` + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”原生滑块实时预览，松手回写本键一次；pane 容量钳制不回写 | AI 可改 |
+| `ui.harness_content_width` | number \| null | 缺省（跟随） | 缺省或 `null` = 跟随 `ui.content_width`；整数取闭区间 `[760, 1200]`，区间外回落为跟随 + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”浮层的「Agent 单独设置」复选框与 Agent 滑块写入：勾选写一次当前编辑器栏宽，滑块松手回写一次，取消勾选写 `null` | 仅手工 |
 | `ui.sidebar_width` | number | `236` | 闭区间 `[180, 480]`，区间外回落 `236` + warning | 启动时装配一次；运行期由左栏分隔条拖拽推进，松手回写本键；窗口过窄时的「按窗口四成再钳」是显示口径（前端做、不落盘） | AI 可改 |
 | `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮切换，切换即回写本键 | AI 可改 |
 | `ui.language` | string 枚举 | `"en"` | `"en"` \| `"zh"`，档外回落 `"en"` + warning | 启动装载施加一次（写 `documentElement.lang`，文档与预览装饰按它取值）；运行期由 `view.language-cycle` / modeline 语言钮切换，切换即回写本键 | AI 可改 |

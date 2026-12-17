@@ -30,7 +30,7 @@
       新增居中 / 不伸出 / 用户右缘 / composer 对齐的结构断言（三宽度 × 三主题）
 - [ ] 4.3 整页基线重截：截图先送 Alex 过目再 `--update`（人肉裁决点）
 - [ ] 4.4 新增 / 更新验收场景：真机 WKWebView 下解绑、调宽、重启持久化、恢复跟随
-- [ ] 4.5 AI 入口：重新生成 `lumir` skill 正文（`scripts/gen-lumir-skill.mjs`），写明 `ui.harness_content_width` 的跟随语义
+- [x] 4.5 AI 入口：重新生成 `lumir` skill 正文（`scripts/gen-lumir-skill.mjs`），写明 `ui.harness_content_width` 的跟随语义
 - [ ] 4.6 `scripts/gate.sh all` 全绿
 
 ## 5. 验证
