@@ -138,7 +138,7 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
 | released | 否 | 本批不打包（未发版，本批未做版本 bump） |
 | machine PASS | 是 | 分支 tip `e41e0ed9` `scripts/gate.sh visual`：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；合并后 master `2c41b750` `scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（编排方会话输出，未落盘） |
 | native PASS | 是 | 核心批 39/39 PASS + 新增场景 1305 / 1306 / 1307 3/3 PASS（提交 e41e0ed9）；`/Users/boxcounter/Code/Boxcounter/lumir/.agents/worktrees/dsh-d23f022d-be91/.local/worktrees/harness-composer-and-tips-dec17/.local/acceptance/2026-12-17/summary.md`，各场景 `status.txt` = PASS |
-| archived | 否：待归档 | — |
+| archived | 是 | 归档提交 `91444699`；`--archived` PASS（8 条 MODIFIED，对比 99 段） |
 
 归档前五要件：
 1. 方案已批准：Alex 2026-12-17 节点 1 批准（节点 1 修订：tips 标题改「使用小贴士 / Tips」，提交 1c3d738b）；实现期窄宽度按 Alex 2026-12-17 裁决 A 改为降级为文件名（受保护 / 无文件态任何宽度可见，提交 1e93ae3b）。
@@ -146,3 +146,5 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
 3. tasks：全部勾选（6.3 / 7.x / 9.x 本次按证据勾选）；无放弃项。
 4. 门禁与真机：见上表；视觉基线 28 张（a2a80739）+ 5 张（974a5a75）经 Alex 2026-12-17 过目通过；反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/harness-composer-and-tips-dec17/mutations.md`（13 + 4 条变异）。
 5. 规格对账：`openspec-archive-check` 门禁模式 PASS（扫过 4 份 delta，10 条 MODIFIED，对比 135 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）；`validate --all --strict` PASS（35 passed, 0 failed）。
+
+归档后：master 合并 `2c41b750`；归档提交 `91444699`；包装器输出「Specs updated successfully.」（Totals: + 1, ~ 8, - 0, → 0）；归档后修链 0 处（扫过 6 篇 Markdown / 0 条相对链接；openspec-links PASS 787 条）；lumir skill 无变化；`--archived harness-composer-and-tips-dec17` PASS（2026-12-17，8 条 MODIFIED，对比 99 段，人工恢复 0 段，声明认领 0 段）。放行依据：机器 + 独立评审放行（本节五要件）。
