@@ -134,13 +134,15 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否：待实现 | — |
-| released | 否：待实现 | — |
-| machine PASS | 否：待实现 | — |
-| native PASS | 否：待实现 | — |
+| implemented | 是 | 分支 tip `e41e0ed9`（提案 0392c8dc；实现 17d65dd3、1a26b01c、f51cb938、485bd5d1、1e93ae3b 等；合并 master `2c41b750`） |
+| released | 否 | 本批不打包（未发版，本批未做版本 bump） |
+| machine PASS | 是 | 分支 tip `e41e0ed9` `scripts/gate.sh visual`：`GATE RESULT: 19/19 PASS（SKIP 0，沿用 0）` 退出码 0；合并后 master `2c41b750` `scripts/gate.sh quick`：`GATE RESULT: 17/17 PASS（SKIP 0，沿用 0）` 退出码 0（编排方会话输出，未落盘） |
+| native PASS | 是 | 核心批 39/39 PASS + 新增场景 1305 / 1306 / 1307 3/3 PASS（提交 e41e0ed9）；`/Users/boxcounter/Code/Boxcounter/lumir/.agents/worktrees/dsh-d23f022d-be91/.local/worktrees/harness-composer-and-tips-dec17/.local/acceptance/2026-12-17/summary.md`，各场景 `status.txt` = PASS |
 | archived | 否：待归档 | — |
 
-未发生项写「否」/「不适用」+ 原因，不留空；失败项按四类归因，不混算。
-
-本表只覆盖五态；workflow「归档记录要求」的两段仍须写进本节：归档前列五要件事实与指针，
-归档后列归档提交 hash、包装器输出、修链读数与 `--archived` 读数。只填表不等于完成归档记录。
+归档前五要件：
+1. 方案已批准：Alex 2026-12-17 节点 1 批准（节点 1 修订：tips 标题改「使用小贴士 / Tips」，提交 1c3d738b）；实现期窄宽度按 Alex 2026-12-17 裁决 A 改为降级为文件名（受保护 / 无文件态任何宽度可见，提交 1e93ae3b）。
+2. 独立评审：强档子代理 reviewer 三轮，最终 verdict clean（第 3 轮绑定 974a5a75，原话「harness-composer-and-tips-dec17：clean。有一处文档措辞前后不一致，可以顺手改，不阻塞合并。」）；其后 e41e0ed9 只多 design.md 一行措辞修正（reviewer 自己提的）；评审记录 `/Users/boxcounter/Code/Boxcounter/lumir/.local/reviews/harness-composer-and-tips-dec17/reviewer-verdict.md`（第 3 轮经 fix-inflight 分支 f94844f9 一并审）。
+3. tasks：全部勾选（6.3 / 7.x / 9.x 本次按证据勾选）；无放弃项。
+4. 门禁与真机：见上表；视觉基线 28 张（a2a80739）+ 5 张（974a5a75）经 Alex 2026-12-17 过目通过；反向必红读数 `/Users/boxcounter/Code/Boxcounter/lumir/.local/missions/harness-composer-and-tips-dec17/mutations.md`（13 + 4 条变异）。
+5. 规格对账：`openspec-archive-check` 门禁模式 PASS（扫过 4 份 delta，10 条 MODIFIED，对比 135 段，无静默丢段；归档队列 1 项已完成 change 均有唯一条目）；`validate --all --strict` PASS（35 passed, 0 failed）。

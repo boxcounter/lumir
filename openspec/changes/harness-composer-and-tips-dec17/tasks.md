@@ -46,14 +46,14 @@
 
 - [x] 6.1 **新增 / 更新验收场景（真实 WKWebView）**：在 `scripts/acceptance/scenarios/` 新增条目（编号按当时 COVERAGE 取号，建议 1305+）——(a) composer 行数增长至 40% 封顶后盒内滚动、点展开到 80%、再点收回，且草稿 / 焦点保持；底栏上下文标签与模型 / 模式选择器同排、可随文件切换更新；(b) mock 工具循环恢复后同一轮一个 Agent 消息块、工具与正文按时间序穿插、工具摘要行与 Thinking 同缩进且无分隔线；(c) Harness 空态两条同类 tips、content pane 六条含 File tree `⌘ B`
 - [x] 6.2 若 AX 读不到高度 / 计算样式，扩展现有只读 dev-only `styleProbe` / `layoutProbe`（不改 DOM / 焦点 / 选区），照既有先例给探针判据做反向必红；同步 `scripts/acceptance/COVERAGE.md`，`node scripts/acceptance/run.mjs --check` / `bash scripts/acceptance/check-suite.sh` 通过
-- [ ] 6.3 回扫既有验收场景：`263-first-run-empty-vault`、`946-harness-content-width` 等里对旧 tips 数量 / 旧「摘录到对话」空态 / 旧 chip 位置的假设逐条改准；真机运行新增场景并落 `.local/acceptance/<日期>/<场景>/status.txt` 的 PASS 证据（合成 fixture，不触碰真实 vault）
+- [x] 6.3 回扫既有验收场景：`263-first-run-empty-vault`、`946-harness-content-width` 等里对旧 tips 数量 / 旧「摘录到对话」空态 / 旧 chip 位置的假设逐条改准；真机运行新增场景并落 `.local/acceptance/<日期>/<场景>/status.txt` 的 PASS 证据（合成 fixture，不触碰真实 vault）
 
 ## 7. 视觉门禁与基线（基线更新须 Alex 过目）
 
-- [ ] 7.1 实现后本地跑 `scripts/gate.sh visual`（或 `scripts/visual/run.sh` 对应 spec）列出受影响基线；先把旧 / 新截图放 `.local/reviews/harness-composer-and-tips-dec17/` 并停下报告，**Alex 过目并批准前禁止 `--update` / `--update-all`**
-- [ ] 7.2 回扫被删除 / 移动元素（旧独立一行上下文 chip、旧三条 Harness tips、工具块上下 hairline、五条 workspace tips）出现过的所有整页基线：对每张 `git log -1 -- <png>` 核对是否在本批更新范围内，拿不准时 `scripts/visual/run.sh --stale-check <spec>`；不许只改新增 spec 的局部断言
-- [ ] 7.3 Alex 批准后只对列出的 spec 执行 `--update` / `--update-all`，提交信息写明 Alex 批准原话与日期与受影响基线清单；再跑 `scripts/gate.sh visual` 全绿并照抄 `GATE RESULT` 原文行加退出码
-- [ ] 7.4 候选受影响面（实现时以 runner 实际清单为准）：`m303-harness-panel`、`m347-harness-composer`、`m351-harness-visual-fidelity`、`m383-harness-thinking-order`、`m363-harness-thinking`、`harness-typography-nov23`、`harness-session-picker-key-dec15`、`no-tab-empty-workspace-nov28`、`first-run-onboarding-nov25`、`first-run-empty-state`、`m320-pane-split`、`m149-tabs` 等
+- [x] 7.1 实现后本地跑 `scripts/gate.sh visual`（或 `scripts/visual/run.sh` 对应 spec）列出受影响基线；先把旧 / 新截图放 `.local/reviews/harness-composer-and-tips-dec17/` 并停下报告，**Alex 过目并批准前禁止 `--update` / `--update-all`**
+- [x] 7.2 回扫被删除 / 移动元素（旧独立一行上下文 chip、旧三条 Harness tips、工具块上下 hairline、五条 workspace tips）出现过的所有整页基线：对每张 `git log -1 -- <png>` 核对是否在本批更新范围内，拿不准时 `scripts/visual/run.sh --stale-check <spec>`；不许只改新增 spec 的局部断言
+- [x] 7.3 Alex 批准后只对列出的 spec 执行 `--update` / `--update-all`，提交信息写明 Alex 批准原话与日期与受影响基线清单；再跑 `scripts/gate.sh visual` 全绿并照抄 `GATE RESULT` 原文行加退出码
+- [x] 7.4 候选受影响面（实现时以 runner 实际清单为准）：`m303-harness-panel`、`m347-harness-composer`、`m351-harness-visual-fidelity`、`m383-harness-thinking-order`、`m363-harness-thinking`、`harness-typography-nov23`、`harness-session-picker-key-dec15`、`no-tab-empty-workspace-nov28`、`first-run-onboarding-nov25`、`first-run-empty-state`、`m320-pane-split`、`m149-tabs` 等
 
 ## 8. AI 入口
 
@@ -65,6 +65,6 @@
 - [x] 9.2 `bash scripts/docs-check.sh` 通过（含归档对账、Guards、lumir skill 一致性）
 - [x] 9.3 `scripts/gate.sh quick` 绿（照抄 `GATE RESULT` 原文行与退出码；不可用「X/Y PASS」复述）
 - [x] 9.4 新增 / 修改断言逐条反向必红读数落 `.local/`（见 1.9）
-- [ ] 9.5 真机验收场景 PASS 证据落 `.local/acceptance/...`；基线按 7.2–7.3 经 Alex 过目后更新
-- [ ] 9.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算
-- [ ] 9.7 信息卫生：新增 / 修改的 fixture、截图、文档只用合成名称与合成正文；提交前对改动面做 text 级 grep 清扫
+- [x] 9.5 真机验收场景 PASS 证据落 `.local/acceptance/...`；基线按 7.2–7.3 经 Alex 过目后更新
+- [x] 9.6 节点 2 记录按 `proposal.md` 的「节点 2：归档记录」五态表填写（implemented / released / machine PASS / native PASS / archived）；失败项按「失败与 finding 归类」四类归因，不混算
+- [x] 9.7 信息卫生：新增 / 修改的 fixture、截图、文档只用合成名称与合成正文；提交前对改动面做 text 级 grep 清扫
