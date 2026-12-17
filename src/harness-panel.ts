@@ -5537,6 +5537,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         turnOpen = activity.of(stopVault).phase !== "idle";
         midTakeover = false;
         renderActivity();
+        closeOrphanedTail();
       }
       if (stopViewGeneration !== viewGeneration) return;
       appendError(t("D348", { message: errorMessage(e) }));
@@ -8936,6 +8937,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     historyStickyShown.delete(currentVault ?? "");
     hidePersistenceLine();
     fetchPersistenceSnapshot();
+    // 撤回得到的是 fork 会话 B（从留存文件重建、尚未起任何轮次）：不会是仍在运行的会话，
+    // 回执也没有 in_flight——不传 keepTailOpen，尾段照常收口。
     renderSnapshotMessages(Array.isArray(info.messages) ? info.messages : []);
     firstUserText = info.first_user_text ?? null;
     sessionTitle = info.title ?? null;
@@ -13190,6 +13193,19 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
       epochAtRequest,
       epoch: phaseEpoch,
     });
+    closeOrphanedTail();
+  }
+
+  /**
+   * 运行中恢复留下的在途块（见 `renderSnapshotMessages` 的 keepTailOpen）依赖终态事件收口。
+   * 终态若在「快照读取」与「订阅生效」之间发出而没送达，相位只能由本地路径收回 idle——
+   * 进入快照 `in_flight=false`、停止被后端回「没有在途轮次」、发送回滚——此时在途块必须就地收口
+   * （建操作行 / 复制钮），否则永远悬着。选「就地收口」而不是补发 content 对账：对账会清面重放，
+   * 把同时上屏的错误行（如停止失败的 D348）一并抹掉；收口只补终态修饰、不动其他 DOM。
+   * 以相位为准：仍在途（快照被世代闸丢弃等）不收口；幂等（无在途块时什么都不做）。
+   */
+  function closeOrphanedTail(): void {
+    if (streamingEl !== null && currentActivity().phase === "idle") finishRestoredRun();
   }
 
   /** 清空渲染面与本地流式态（「新会话」与「切 vault」共用：两者都是「换了一个会话」）。
@@ -13650,6 +13666,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
             turnOpen = activity.of(sendVault).phase !== "idle";
             midTakeover = false;
             renderActivity();
+            closeOrphanedTail();
           }
         }
         adoptWindow = false;
@@ -14424,6 +14441,8 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
         historyStickyShown.delete(currentVault ?? "");
         hidePersistenceLine();
         fetchPersistenceSnapshot();
+        // 恢复历史会话 = 从留存文件重建一个新会话（`SessionResumeInfo` 无 in_flight，忙时后端拒绝切换）：
+        // 不会是运行中的会话，不传 keepTailOpen，尾段照常收口。
         renderSnapshotMessages(Array.isArray(info.messages) ? info.messages : []);
         // 可撤回性随恢复回执落地（change withdraw-restored-user-message-nov27）：恢复流程不重取
         // `harness_state`，不回填这一项的话钮要等下一次内容快照才出现。只做可见性，判定仍在

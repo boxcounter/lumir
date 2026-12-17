@@ -38,18 +38,24 @@ async function stubHarness(page: Page, messages: PanelMessage[] = [], inFlight =
     const origInvoke = internals.invoke;
     w.__harnessEventHandlerIds = [];
     w.__sent = [];
+    // 可变的后端读数（用例按需改写：模拟后端状态在快照之后推进）。
+    w.__panelMessages = panelMessages;
+    w.__flight = flight;
     internals.invoke = async (cmd: string, args: any) => {
       if (cmd === "harness_send") {
         w.__sent.push(args);
         if (w.__rejectSend === true) throw { code: "harness_busy", message: "busy" };
         return null;
       }
-      if (cmd === "harness_abort") return null;
+      if (cmd === "harness_abort") {
+        if (w.__abortNotRunning === true) throw { code: "harness_not_running", message: "no turn" };
+        return null;
+      }
       if (cmd === "harness_list_sessions") return JSON.stringify([]);
       if (cmd === "harness_state") {
         return JSON.stringify({
-          messages: panelMessages,
-          in_flight: flight,
+          messages: w.__panelMessages,
+          in_flight: w.__flight,
           pending_approvals: [],
           usage: { ctx_pct: 0, cache_pct_session: 0 },
           pending_approval: null,
@@ -529,6 +535,72 @@ test("运行中恢复快照后接续 live 事件：流式期间与终态都是�
   await expect(blocks.locator(".lumir-hp-msg-actions")).toHaveCount(1);
   await expect(blocks.locator(".lumir-hp-msg-actions .lumir-hp-when")).toHaveCount(1);
   await expect(blocks.locator(".lumir-hp-copy")).toHaveCount(1);
+});
+
+test("运行中恢复后终态事件丢失：停止被后端回「没有在途轮次」、相位本地收回 idle 时，在途块收口（操作行 / 复制钮出现）", async ({ page }) => {
+  await openPanel(
+    page,
+    [
+      { role: "user", text: "续写测试", ts: 1765900000 },
+      { role: "assistant", text: "快照里的前半段。", ts: 1765900001 },
+    ],
+    true,
+  );
+  const blocks = page.locator(".lumir-hp-msg-assistant");
+  await expect(blocks).toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-msg-actions")).toHaveCount(0);
+  // 后端已结束该轮，终态事件没有送达前端；用户点停止，后端回「没有在途轮次」，相位本地收回 idle。
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__abortNotRunning = true;
+  });
+  await page.locator(".lumir-hp-stop").click();
+  await expect(page.locator(".lumir-hp-error").first()).toBeVisible();
+  await expect(blocks).toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-msg-actions"), "相位收口后在途块必须收口").toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-copy")).toHaveCount(1);
+});
+
+test("运行中恢复后 live 工具 + 正文：一块，顺序 A → 工具块（2 行）→ 正文；终态一条操作行；复制源与时刻", async ({ page }) => {
+  await openPanel(
+    page,
+    [
+      { role: "user", text: "问题乙", ts: 1765900000 },
+      { role: "assistant", text: "快照正文A。", ts: 1765900001 },
+      TOOL_RECORDS("vault_read", "a.md"),
+    ],
+    true,
+  );
+  const blocks = page.locator(".lumir-hp-msg-assistant");
+  await expect(blocks).toHaveCount(1);
+  const tool = (status: "started" | "done") => ({ type: "tool_call", name: "vault_read", status, summary: "b.md", call_id: "live-1" });
+  await fire(page, tool("started"));
+  await fire(page, tool("done"));
+  await fire(page, { type: "text_chunk", text: "live 正文。" });
+  await page.waitForTimeout(500);
+  await expect(blocks).toHaveCount(1);
+  expect(await childSequence(page), "流式期间：无操作行").toEqual(["who", "body:快照正文A。", "tools", "body:live 正文。"]);
+  await expect(blocks.locator(".lumir-hp-tools .lumir-hp-tool-row")).toHaveCount(2);
+  // 终态：后端留存此时含 live 产出（对账快照据此重建）。
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__flight = false;
+    w.__panelMessages = [
+      { role: "user", text: "问题乙", ts: 1765900000 },
+      { role: "assistant", text: "快照正文A。", ts: 1765900001 },
+      { role: "tool", name: "vault_read", summary: "a.md", status: "done" },
+      { role: "tool", name: "vault_read", summary: "b.md", status: "done" },
+      { role: "assistant", text: "live 正文。", ts: 1765900005 },
+    ];
+  });
+  await fire(page, { type: "done" });
+  await expect(blocks).toHaveCount(1);
+  await expect(blocks.locator(".lumir-hp-msg-actions")).toHaveCount(1);
+  expect(await childSequence(page)).toEqual(["who", "body:快照正文A。", "tools", "body:live 正文。", "actions"]);
+  await expect(blocks.locator(".lumir-hp-tools .lumir-hp-tool-row")).toHaveCount(2);
+  expect(await blocks.first().getAttribute("data-msg-ts")).toBe(String(1765900001 * 1000));
+  await blocks.locator(".lumir-hp-copy").click();
+  const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+  expect(copied).toEqual(["快照正文A。live 正文。"]);
 });
 
 // ── 1.7 tips ────────────────────────────────────────────────────────────────
