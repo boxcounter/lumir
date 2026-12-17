@@ -1,4 +1,4 @@
-# Proposal: Harness 输入框自适应并可展开、工具折叠归入 Agent 区块、tips 统一为 Get started 列表
+# Proposal: Harness 输入框自适应并可展开、工具折叠归入 Agent 区块、tips 统一为「使用小贴士」列表
 
 - Change ID: harness-composer-and-tips-dec17
 - 日期: 2026-12-17
@@ -16,7 +16,7 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
   `Agent` 区块，工具折叠行横在它们之间，读起来像轮次分隔线。
 - Harness 空态的 tips 是定制的居中三行（`src/harness-panel.ts:4837-4870`，含 Quote to chat），与 content pane 的
   `workspace-tips` 编号 / 标题 / 说明 / 右侧快捷键列表不是同一形态（`src/workspace-tips.ts:26-57`）。
-- content pane 的「开始使用」列表只有五条，没有文件树开合；`view.toggle-sidebar` 与 ⌘B 已在 `src/keys.ts:940`、
+- content pane 的「使用小贴士」列表只有五条，没有文件树开合；`view.toggle-sidebar` 与 ⌘B 已在 `src/keys.ts:940`、
   `src/command-meta.ts:120` 就绪。
 
 同型交互的参照是 Zed Agent Panel 的 “Make the message editor expandable”（[zed#28420](https://github.com/zed-industries/zed/pull/28420)）：
@@ -30,9 +30,9 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
 2. **工具调用折叠行**（如 `3 tool calls · all done`）：不再横跨 pane、不带上下分隔线、不位于 `Agent` 标签之上；
    改为放进 Agent 区块内，与 Thinking 折叠项同缩进同样式；一条回复里多段工具调用与正文按时间顺序穿插；
    分隔线只留给轮次之间。
-3. **Harness 空态 tips**：改为与 content pane「Get started」列表同样式（编号、标题、说明、右侧快捷键），只保留
+3. **Harness 空态 tips**：改为与 content pane「使用小贴士」列表同样式（编号、标题、说明、右侧快捷键），只保留
    `Harness pane`（⇧⌘A，打开或收起）与 `Harness sessions`（⇧⌘H，选择与切换）两条；删除 `Select text → Quote to chat`。
-4. **content pane「Get started」tips**：新增一条「收起 / 展开文件树」，快捷键 ⌘B（命令 `view.toggle-sidebar`，
+4. **content pane「使用小贴士」列表**：新增一条「收起 / 展开文件树」，快捷键 ⌘B（命令 `view.toggle-sidebar`，
    见 `src/keys.ts:940`、`src/command-meta.ts:120`）。
 
 ## What Changes
@@ -65,15 +65,15 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
 - 摘要的计数、单行不折叠、Web 审计不计入、展开回看、运行中 `task` 行不被隐藏等既有语义全部不变。
 - 涉及 requirement：`harness` 的「工具调用呈现」MODIFIED；新增「一轮回复的单一 Agent 消息块与时间顺序」ADDED。
 
-### 3. Harness 空态 tips 与 content pane「Get started」同式
+### 3. Harness 空态 tips 与 content pane「使用小贴士」同式
 
-- Harness 空态改用共享的「开始使用」列表：可见 `h2` 标题 + 有序列表，每项 = 两位编号 + 标题 + 说明 + 右侧快捷键
+- Harness 空态改用共享的「使用小贴士」列表：可见 `h2` 标题 + 有序列表，每项 = 两位编号 + 标题 + 说明 + 右侧快捷键
   token，沿用 content pane tips 的同一份结构 / 样式 / 容器查询退让与读屏语义。
 - 只保留两条，顺序固定：`01`「Harness 面板」（⇧⌘A，`harness.toggle`，说明「展开或收起。」）、`02`「Harness 会话」
   （⇧⌘H，`harness.sessions`，说明「选择并切换。」）；删除 Quote to chat 条目及它的零消费者文案。
 - 涉及 requirement：`harness` 的「Harness 空态 tips 与显式新建会话焦点」MODIFIED。
 
-### 4. content pane「Get started」：新增文件树条目
+### 4. content pane「使用小贴士」：新增文件树条目
 
 - 在既有五条之后追加第 6 条：`06`「文件树」/「File tree」——「收起或展开左侧文件树。」/「Collapse or expand the file tree.」，
   右侧快捷键由 `view.toggle-sidebar` 的默认绑定派生（⌘B，不硬编码字形）。既有五条的内容、顺序、语义不动；
@@ -101,7 +101,7 @@ Alex 在 2026-12-17 的界面走查里对 Harness 输入区、工具调用折叠
 2. **展开钮位置 / 键位**：放输入框底栏最右、发送钮左侧（停止钮之前）；只做按钮，不新增全局快捷键（不引入 Zed 的 Shift-Esc）。
 3. **发送后的展开态**：发送成功后自动回常规自适应高度（与 Zed 相同）；发送被拒、草稿仍在时保持原态。
 4. **上下文标签**：文案不变（D332 / D373 / D333 / D1235），只改位置与呈现；顺序放在模式选择器之后、ctx 读数之前。
-5. **空态标题**：Harness 空态也显示共享标题「开始使用」/「Get started」（D1035）。
+5. **空态标题**：Harness 空态也显示共享标题「使用小贴士」/「Tips」（D1035）。Alex 2026-12-17 节点 1 修订：原「开始使用 / Get started」改此名（这不是 tutorial，更像使用小贴士）；content pane 与 Harness 空态共用同一标题，D1035 就地改文案。
 6. **文件树条目**：追加为第 6 条（末位），标题「文件树」/「File tree」，说明「收起或展开左侧文件树。」/「Collapse or expand the file tree.」。
 7. **轮次分隔线**：本 change 不新增任何轮次分隔线，只移除工具块的上下 hairline；轮次间距保持既有 16px gap。
 

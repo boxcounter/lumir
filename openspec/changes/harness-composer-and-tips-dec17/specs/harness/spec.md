@@ -151,7 +151,7 @@ composer 外侧 padding 不变；composer 输入区 SHALL 与 transcript 阅读�
 省略，完整文本保留在悬停提示；MUST NOT 挤出、遮挡或换行拆开同一行的其它控件。
 
 空态容器 SHALL 保持既有居中位置与 24px padding，空态内容的字号、颜色与排布 SHALL 采用与 content pane
-「开始使用」列表同一份样式来源和结构（可见标题、两位编号、标题、说明、右侧快捷键 token），MUST NOT
+「使用小贴士」列表同一份样式来源和结构（可见标题、两位编号、标题、说明、右侧快捷键 token），MUST NOT
 另立第二份平行样式数值。空态只显示「Harness 空态 tips 与显式新建会话焦点」规定的两条 tips；MUST NOT
 引入大卡片、按钮、输入框或新的视觉层。运行阶段提示 `.lumir-hp-stage` SHALL 取 `--text-2`；其位置、
 既有不定态进度、动画与交互不变，进度区移动明确不属于本 requirement。
@@ -185,7 +185,7 @@ padding 取 `top/right/left:var(--sp-8); bottom:var(--sp-6)`，并继承 13px/1.
 #### Scenario: 空态与运行提示只改指定排版
 
 - **WHEN** 分别查看空会话与工具循环进行中的 Harness
-- **THEN** 空态容器保持既有居中位置与 24px padding；容器内只显示共享「开始使用」列表样式的两条 tips（无按钮 /
+- **THEN** 空态容器保持既有居中位置与 24px padding；容器内只显示共享「使用小贴士」列表样式的两条 tips（无按钮 /
   输入框、旧长提示文字与 Quote to chat 不在场），各项计算样式与 content pane tips 对应项一致；阶段提示为
   `--text-2`，不定态进度与阶段位置、动画和运行行为保持原样
 
@@ -222,8 +222,8 @@ padding 取 `top/right/left:var(--sp-8); bottom:var(--sp-6)`，并继承 13px/1.
 
 ### Requirement: Harness 空态 tips 与显式新建会话焦点
 
-Harness 面板在空 transcript 时 SHALL 显示与 content pane「开始使用」列表同样式、同结构的动作 tips：
-可见标题「开始使用」+ 有序列表，每项含两位编号、标题、说明与右侧快捷键 token；只保留两条，顺序固定为
+Harness 面板在空 transcript 时 SHALL 显示与 content pane「使用小贴士」列表同样式、同结构的动作 tips：
+可见标题「使用小贴士」+ 有序列表，每项含两位编号、标题、说明与右侧快捷键 token；只保留两条，顺序固定为
 「Harness 面板」（⌘⇧A，`harness.toggle`；说明「展开或收起。」）与「Harness 会话」（⌘⇧H，`harness.sessions`；
 说明「选择并切换。」），MUST NOT 再出现「Select text → Quote to chat」条目或其他 tips。键位字形 SHALL
 从产品默认绑定表派生（tips 展示档可用修饰键间距），MUST NOT 在面板源码硬编码字形。结构 / 样式 SHALL
@@ -241,13 +241,13 @@ vault 仍匹配、且既有 `preserveComposerAcrossSessionSwitch` 执行后，�
 #### Scenario: Harness 空态显示紧凑 tips
 
 - **WHEN** 打开 Harness 面板且 transcript 为空
-- **THEN** 空态显示「开始使用」标题与恰好两条列表项（01 Harness 面板、02 Harness 会话）：两位编号、标题、
+- **THEN** 空态显示「使用小贴士」标题与恰好两条列表项（01 Harness 面板、02 Harness 会话）：两位编号、标题、
   说明与右侧快捷键 token 的结构和计算样式与 content pane 的 tips 对应项一致；键位由默认绑定表派生为
   ⌘⇧A 与 ⌘⇧H；Quote to chat 条目不在场；没有按钮、输入框或大卡片
 
 #### Scenario: 空态 tips 与 content pane tips 逐项同样式
 
-- **WHEN** 在同一主题与缩放档下分别渲染 Harness 空态两条 tips 与 content pane 的「开始使用」列表
+- **WHEN** 在同一主题与缩放档下分别渲染 Harness 空态两条 tips 与 content pane 的「使用小贴士」列表
 - **THEN** 两处标题、编号、条目标题、说明、快捷键的计算字号、字重、颜色、行高、对齐与窄宽退让一致；
   Harness 空态只有两条，content pane 为六条
 

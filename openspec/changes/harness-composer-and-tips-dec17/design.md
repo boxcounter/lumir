@@ -83,7 +83,7 @@ keypress-to-paint 路径加轮询 / scroll 监听。
   按 record 序拼接（不含思考 / 工具文本）；`syncLatestRound`、消息摘录 `at` 归属、撤回钮仍只挂最后一条用户消息。
   `m383` / `恢复渲染与默认渲染一致` 的思考默认折叠、工具单行不折叠、Web 审计不计入等全部沿用。
 
-## 4. 空态 tips 与 content「开始使用」
+## 4. 空态 tips 与 content「使用小贴士」
 
 ### 4.1 共享一份列表
 
@@ -97,7 +97,7 @@ Harness 空态的可访问性同构：`role=region` 由可见 `h2` 命名、列�
 | 01 | D1040「Harness 面板」/「Harness pane」 | D1114「展开或收起。」/「Open or collapse.」 | `glyphForCommand('harness.toggle', true)`（⇧⌘A） |
 | 02 | D1308「Harness 会话」/「Harness sessions」 | D1309「选择并切换。」/「Pick and switch.」 | `glyphForCommand('harness.sessions', true)`（⇧⌘H） |
 
-标题取共享的 D1035「开始使用」/「Get started」。旧的 `emptyHarnessTip` / `emptySessionTip` / `emptyQuoteTip` 结构、
+标题取共享的 D1035「使用小贴士」/「Tips」。旧的 `emptyHarnessTip` / `emptySessionTip` / `emptyQuoteTip` 结构、
 `.lumir-hp-empty-tips` / `.lumir-hp-empty-tip*` 样式一并删除；D1043 / D1046 为零消费者，按「变更默认直接切断」删除。
 空态原本的无按钮 / 无输入框 / 无大卡片、随语言重取等约束保留。
 
@@ -158,7 +158,7 @@ Harness 空态的可访问性同构：`role=region` 由可见 `h2` 命名、列�
 
 ### 7.3 空态 / tips / i18n
 
-15. **Harness 空态两条**（C）：空 transcript 的 `.lumir-hp-empty` 内有可见「开始使用」h2 与恰好 2 个 `.workspace-tips-item`；item 01 标题 / 说明 = D1040 / D1114、token = `glyphForCommand('harness.toggle', true)`；item 02 = D1308 / D1309、token = `glyphForCommand('harness.sessions', true)`；条目标记为两位编号 `01` / `02`；无 `Quote to chat` / `Select text` 文案、无按钮 / 输入框 / 大卡片。
+15. **Harness 空态两条**（C）：空 transcript 的 `.lumir-hp-empty` 内有可见「使用小贴士」h2 与恰好 2 个 `.workspace-tips-item`；item 01 标题 / 说明 = D1040 / D1114、token = `glyphForCommand('harness.toggle', true)`；item 02 = D1308 / D1309、token = `glyphForCommand('harness.sessions', true)`；条目标记为两位编号 `01` / `02`；无 `Quote to chat` / `Select text` 文案、无按钮 / 输入框 / 大卡片。
 16. **两处 tips 同样式**（C）：同一主题、同一缩放下，Harness 空态与 content pane 的 `.workspace-tips-title`、`.workspace-tips-index`、`.workspace-tips-label`、`.workspace-tips-description`、`.workspace-tips-token` 的计算 `fontSize` / `fontWeight` / `color` / `lineHeight` / `gap` / 对齐值逐项相等；窄 pane 容器查询的退让结果也相等。
 17. **content tips 六条**（W/U）：首启、普通无 Tab、空 vault、双 pane 四处 `.workspace-tips-item` 数量 = 6，前五条顺序与文字不变，最后一条 id / 标题「文件树」/ 说明 / token `⌘ B` 正确；`tests/unit/workspace-tips.test.ts` 的 id 列表含 `toggle-sidebar`、命令列表含 `view.toggle-sidebar`，其余负向断言（通用快捷键不回流）保持。
 18. **i18n 键**（U）：`D1350`–`D1353` 在 COPY 与 deck 双列逐字相等（`copy.test.ts`）；切换 en 后空态两条与展开钮读屏名换成英文；`D1043` / `D1046` 不在 COPY、不在 `src/**` 消费点；`tests/unit/copy.test.ts` 的 CJK 字面量门禁仍绿。
@@ -167,7 +167,7 @@ Harness 空态的可访问性同构：`role=region` 由可见 `h2` 命名、列�
 
 19. **A — composer**（新场景，编号按 COVERAGE 取）：打开合成 harness-note fixture → 在 composer 输入多行直到超过 40% → 只读 `styleProbe` / `layoutProbe` 读 H 与 `.lumir-hp-composer` 高度：高度增至 (0.40H±1) 封顶、`scrollHeight > clientHeight`；点展开钮 → (0.80H±1) 且 `aria-expanded=true`；再点 → 回 ≤0.40H 且 `aria-expanded=false`；切换前后草稿文本不变；上下文标签的 AX 文本仍在、且在同排底栏（几何探针）。
 20. **A — 一轮一块 / 工具折叠**（新场景）：「正文→工具→正文」的 mock 工具循环回复经恢复 / 重新加载后，transcript 只有一个「Agent」角色行；工具摘要与 Thinking 折叠头几何 / 样式一致；无 hairline；空态两条 tips 文字在场。
-21. **A — tips**（新场景）：content pane 空工作区的 AX 可见六条含「文件树」与「⌘ B」；Harness 空态只有两条 tips、无「摘录到对话」；标题「开始使用」在场。若 AX 无法读几何，使用既有只读 style probe（不改 DOM / 焦点 / 选区），按先例做反向必红。
+21. **A — tips**（新场景）：content pane 空工作区的 AX 可见六条含「文件树」与「⌘ B」；Harness 空态只有两条 tips、无「摘录到对话」；标题「使用小贴士」在场。若 AX 无法读几何，使用既有只读 style probe（不改 DOM / 焦点 / 选区），按先例做反向必红。
 
 ### 7.5 反向必红清单（每条都要有实测读数）
 

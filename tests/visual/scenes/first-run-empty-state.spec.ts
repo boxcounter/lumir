@@ -220,7 +220,7 @@ pageTest("首启空工作区：tips + 默认 harness，空工作区标题与动�
 
   const tips = page.locator(".workspace-tips:not(.pane-empty-workspace)");
   await expect(tips).toBeVisible();
-  await expect(tips).toContainText("Get started");
+  await expect(tips).toContainText("Tips");
   await expect(tips.locator(".workspace-tips-item")).toHaveCount(5);
   await expect(tips).toContainText("Knowledge links");
   await expect(tips).toContainText("Quick open");
@@ -288,7 +288,7 @@ pageTest("首 vault restore 延迟、第二空 vault 先完成：第二不继承
   await expect(page.locator(".workspace-tips:not(.pane-empty-workspace)")).toHaveCount(0);
   await expect(page.locator(".pane-divider")).toHaveCount(0);
   await expect(page.locator(".pane-empty-workspace")).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("Get started", { timeout: 10_000 });
+  await expect(page.locator(".pane-empty-workspace .workspace-tips-title")).toHaveText("Tips", { timeout: 10_000 });
 
   // 等过第一个 restore 的延迟窗：迟到的首个 restore 也不得把 tips / harness 补到第二个。
   await page.waitForTimeout(2400);
@@ -305,7 +305,7 @@ pageTest("老用户空 vault：共享 tips 无按钮；vault 右键新建默认 
   // 空 vault 与普通无 Tab、首启共用同一组五条 tips；不再提供 Open / New 按钮。
   const surface = page.locator(".editor-pane").first().locator(".pane-empty-workspace");
   await expect(surface).toBeVisible();
-  await expect(surface.locator(".workspace-tips-title")).toHaveText("Get started");
+  await expect(surface.locator(".workspace-tips-title")).toHaveText("Tips");
   await expect(surface.locator(".workspace-tips-item")).toHaveCount(5);
   await expect(surface.locator("button")).toHaveCount(0);
   await expect(page.locator(".editor-notice")).toBeHidden();

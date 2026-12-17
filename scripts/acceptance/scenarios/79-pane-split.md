@@ -30,11 +30,11 @@ steps:
       - label: 新 pane 成为活跃 pane——空 pane 无前台文件 ⇒ modeline 回「无当前文件」（原文案 D207）
         ax: { has: "无当前文件" }
       - label: 空 pane 显示同一组共享 tips
-        ax: { has: "开始使用" }
+        ax: { has: "使用小贴士" }
       - label: 不再有打开 / 新建按钮
         ax: { not: "/AXButton[^\\n]*(新建笔记|打开笔记…)/" }
       - label: 焦点在空 pane 的静态 region
-        ax: { focused: { role: "AXGroup", name: "开始使用" } }
+        ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - label: 标签没有被复制到新 pane（原标签仍在，只此一个）
         ax: { count: { pattern: "关闭 ", exact: 1 } }
 
@@ -96,7 +96,7 @@ steps:
       - label: 分隔条消失（回到单 pane 常态）
         ax: { not: "分隔条" }
       - label: 空工作区随之离场（单 pane 有文档 ⇒ 标题不在）
-        ax: { not: "开始使用" }
+        ax: { not: "使用小贴士" }
       - label: 标签仍在（收起是并入，不丢标签）
         ax: { count: { pattern: "关闭 ", exact: 1 } }
       - label: 单 pane 有当前文件

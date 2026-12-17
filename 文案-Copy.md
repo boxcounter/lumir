@@ -980,7 +980,7 @@
 | D1032 | 会话工具行 · Web 搜索结果健康摘要（字段截断） | 作者 | {count} 条结果 · 文本 {size} · 已截断 | {count} results · text {size} · truncated | 同 change：`truncated=true` 且 `truncated_fields` 不含 `results` 时为字段截断，追加「已截断」；英文单数档在运行时表。 |
 | D1033 | 会话工具行 · Web 搜索结果健康摘要（结果裁剪） | 作者 | 保留 {count} 条结果 · 文本 {size} · 已截断 | Kept {count} results · text {size} · truncated | 同 change：`truncated_fields` 含 `results` 时整条移除过结果，N 是移除后仍保留并回送模型的条数；英文单数档在运行时表。 |
 | D1034 | 启动态首启模式 · 主按钮 | 作者 | 添加 vault | Add vault | change add-first-run-onboarding-nov25：无 vault 时的唯一主操作；非首启启动态与老用户树空态仍用 D6「打开 vault」。 |
-| D1035 | 共享空态 tips · 标题 | 作者 | 开始使用 | Get started | change make-no-tab-empty-workspace-nov28：首启与普通 / 双 pane 共用；可见 h2 同时命名 region，不增加第二动作。 |
+| D1035 | 共享空态 tips · 标题 | 作者 | 使用小贴士 | Tips | change harness-composer-and-tips-dec17（Alex 2026-12-17）：原「开始使用 / Get started」改名，因其不是 tutorial；content pane 与 Harness 空态共用。change make-no-tab-empty-workspace-nov28：首启与普通 / 双 pane 共用；可见 h2 同时命名 region，不增加第二动作。 |
 | D1038 | 共享空态 tips · 大纲 | 作者 | 大纲 | Outline | 同 change：键位字形由 `toc.toggle` 派生。 |
 | D1040 | 共享空态 tips · Harness | 作者 | Harness 面板 | Harness pane | 同 change：键位字形由 `harness.toggle` 派生。 |
 | D1042 | 共享空态 tips · 知识链接 | 作者 | 知识链接 | Knowledge links | 同 change：`[[` 是触发形态，不冒充快捷键。 |

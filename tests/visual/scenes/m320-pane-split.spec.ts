@@ -153,7 +153,7 @@ test("空右 pane 形态 + 收拢复原单 pane（整页 + 标题栏元素级基
   await expect(rightContent).toHaveText("");
   const surface = page.locator(".editor-pane").nth(1).locator(".pane-empty-workspace");
   await expect(surface).toBeVisible();
-  await expect(surface.locator(".workspace-tips-title")).toHaveText("开始使用");
+  await expect(surface.locator(".workspace-tips-title")).toHaveText("使用小贴士");
   await expect(page.locator(".editor-pane").nth(0).locator(".pane-empty-workspace")).toBeHidden();
   await expect(page.locator(".editor-pane").nth(0).locator(".cm-content")).toContainText("Alpha 的第一段");
   await expectChromeRetreat(page);

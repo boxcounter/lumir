@@ -65,7 +65,7 @@ SHALL 呈**空工作区**，MUST NOT 呈一份可编辑文档：
 - **WHEN** 空工作区在场时从文件树打开 `a.md`
 - **THEN** 空工作区离场，标签出现，`a.md` 的正文可编辑、光标可见，编辑器宿主不再 inert，行号按
   当前 `line_numbers` 档恢复；焦点落在正文
-#### Scenario: Get started 列表新增文件树快捷键条目
+#### Scenario: Tips 列表新增文件树快捷键条目
 
 - **WHEN** 分别在有普通空工作区、空 vault、双 pane 空 pane 与首启空工作区时查看共享 tips
 - **THEN** 每处 `.workspace-tips-item` 都为六条，顺序为 Outline、Quick open、Knowledge links、Split pane、Close pane、File tree；第 6 条的标题为「文件树」/「File tree」、带一句说明，右侧快捷键为从默认绑定表派生的 `⌘ B`（命令 `view.toggle-sidebar`）；按该快捷键可收起 / 展开文件树

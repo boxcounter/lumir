@@ -69,7 +69,7 @@ steps:
       - label: 树头部点名第二个合成 vault（装载的是 $vault2）
         ax: { has: "vault：lumir-m102-acceptance-b（点击查看全部 vault）" }
       - label: 空 vault 显示共享 tips（不再有 D107 覆盖层）
-        ax: { has: "开始使用" }
+        ax: { has: "使用小贴士" }
       - label: 四条中的大纲与 Harness 在场
         ax: { has: "大纲" }
       - label: Harness 面板在场
@@ -124,7 +124,7 @@ steps:
       - label: 新建即自动打开（正文 / 标签 / 树都点名 note.md）
         ax: { has: "note.md" }
       - label: 空态引导已撤下（有打开的文件就不再盖引导）
-        ax: { not: "开始使用" }
+        ax: { not: "使用小贴士" }
       - shot: 04-新建note.md已打开
 
   - name: 编辑正文（标记串不含小写 e：键盘注入通道的已知边界）
@@ -152,7 +152,7 @@ steps:
     do: restart
   - name: 等重启恢复的标签与正文落定（就绪门早于恢复段，见 README 的 M516 条）
     do: waitFor
-    waitFor: { has: ["关闭 note.md", "M851-FIRST-RUN-NOTE"], not: ["开始使用"] }
+    waitFor: { has: ["关闭 note.md", "M851-FIRST-RUN-NOTE"], not: ["使用小贴士"] }
     expect:
       - label: vault 自动恢复（last_vault）
         ax: { has: "vault：lumir-m102-acceptance-b（点击查看全部 vault）" }
@@ -163,7 +163,7 @@ steps:
       - label: 盘上字节与重启前一致
         file: { path: "$vault-b/note.md", exact: "M851-FIRST-RUN-NOTE" }
       - label: 不残留空工作区标题（有恢复出来的标签）
-        ax: { not: "开始使用" }
+        ax: { not: "使用小贴士" }
       - label: 不残留 SAMPLE 伪文档（重启路径同样不许回来）
         ax: { not: "i18n-exempt" }
       - shot: 05-重启恢复

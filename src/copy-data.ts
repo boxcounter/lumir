@@ -2875,7 +2875,7 @@ const COPY_TABLE = {
   // D1034–D1047：首启与共享空态引导。D1036 / D1037 / D1039 / D1041 / D1044 / D1047
   // 的通用快捷键、查看全部与右键新建提示已按 Alex 2026-11-28 裁决删除，编号不复用。
   D1034: { zh: "添加 vault", en: "Add vault" },
-  D1035: { zh: "开始使用", en: "Get started" },
+  D1035: { zh: "使用小贴士", en: "Tips" },
   D1038: { zh: "大纲", en: "Outline" },
   D1040: { zh: "Harness 面板", en: "Harness pane" },
   D1042: { zh: "知识链接", en: "Knowledge links" },

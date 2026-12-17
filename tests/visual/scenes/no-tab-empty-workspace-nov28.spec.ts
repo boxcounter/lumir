@@ -101,12 +101,12 @@ async function expectEditorIsolated(pane: Locator): Promise<void> {
 }
 
 async function expectWorkspaceTips(surface: Locator, language: "en" | "zh" = "en"): Promise<void> {
-  const regionName = language === "en" ? "Get started" : "开始使用";
+  const regionName = language === "en" ? "Tips" : "使用小贴士";
   await expect(surface).toBeVisible();
   await expect(surface).toHaveAttribute("role", "region");
   await expect(surface).toHaveAttribute("tabindex", "-1");
   await expect(surface).toHaveAccessibleName(regionName);
-  await expect(surface.locator("h2")).toHaveText(language === "en" ? "Get started" : "开始使用");
+  await expect(surface.locator("h2")).toHaveText(language === "en" ? "Tips" : "使用小贴士");
   const items = surface.locator(".workspace-tips-item");
   await expect(items).toHaveCount(5);
   const identities = await items.evaluateAll((rows) =>

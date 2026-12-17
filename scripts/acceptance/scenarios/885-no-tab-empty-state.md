@@ -24,7 +24,7 @@ steps:
       - label: 文档已装载（正观测）
         editor: { has: "第 2 行：填充段落" }
       - label: 有文档时没有共享空态标题
-        ax: { not: "开始使用" }
+        ax: { not: "使用小贴士" }
       - shot: 01-有文档
 
   - name: 关掉最后一个标签，回到共享空工作区
@@ -32,7 +32,7 @@ steps:
     key: "cmd+w"
     expect:
       - label: 共享 tips 标题在场
-        ax: { has: "开始使用" }
+        ax: { has: "使用小贴士" }
       - label: 四条中的大纲与知识链接在场
         ax: { has: "大纲" }
       - label: 知识链接在场
@@ -46,7 +46,7 @@ steps:
       - label: modeline 显示无当前文件
         ax: { has: "无当前文件" }
       - label: 焦点落在命名静态 region（不是正文 / body / 伪按钮）
-        ax: { focused: { role: "AXGroup", name: "开始使用" } }
+        ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - shot: 02-空工作区
 
   - name: 空工作区按 ⌥G（region 持焦）：不打开跳转输入条
@@ -56,14 +56,14 @@ steps:
       - label: 跳转输入条不打开（可观察形态：没有「共 N 行」）
         ax: { not: "共 1 行" }
       - label: 焦点仍在空工作区 region
-        ax: { focused: { role: "AXGroup", name: "开始使用" } }
+        ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - shot: 03-空工作区-altg
 
   - name: 向当前聚焦 region 注入文本（不定位 inert 正文；未变才接受且不重试）
     # 已持焦的 region 不需要也不允许点击。type_text 会拒绝静态 region，press_key 序列又会
     # 误开 vault 浮层；显式 cgevent 复用真实 Unicode 注入，目标值未变才接受，partial / target-lost 仍失败。
     do: typeInNode
-    target: { role: AXGroup, name: "开始使用", nth: 0 }
+    target: { role: AXGroup, name: "使用小贴士", nth: 0 }
     text: "NO-TAB-LAND"
     allowNoLanding: true
     channel: cgevent
@@ -71,7 +71,7 @@ steps:
       - label: 键入没有落进任何文档
         ax: { not: "NO-TAB-LAND" }
       - label: 焦点没有转入 inert 正文，仍在命名 region
-        ax: { focused: { role: "AXGroup", name: "开始使用" } }
+        ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - label: 没有未保存修改标记
         ax: { not: "（未保存）" }
       - shot: 04-空工作区-键入无效
@@ -94,7 +94,7 @@ steps:
       - label: 文档回到前台
         editor: { has: "第 2 行：填充段落" }
       - label: 空工作区标题离场
-        ax: { not: "开始使用" }
+        ax: { not: "使用小贴士" }
       - shot: 06-重开文档
 
   - name: 分栏得到空的右 pane（同一组共享 tips）
@@ -104,9 +104,9 @@ steps:
       - label: 分栏已发生（分隔条在场）
         ax: { has: "分隔条" }
       - label: 空 pane 显示同一组 tips
-        ax: { has: "开始使用" }
+        ax: { has: "使用小贴士" }
       - label: 焦点在右 pane 的静态 region
-        ax: { focused: { role: "AXGroup", name: "开始使用" } }
+        ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - shot: 07-分栏空工作区
 
   - name: 经既有 ⌘P 在右 pane 打开 Quick Open
@@ -125,9 +125,9 @@ steps:
       - label: 浮层收起
         ax: { not: "按路径快速打开文件" }
       - label: 空工作区标题仍在
-        ax: { has: "开始使用" }
+        ax: { has: "使用小贴士" }
       - label: 焦点回静态 region（不落正文 / 不串到左 pane）
-        ax: { focused: { role: "AXGroup", name: "开始使用" } }
+        ax: { focused: { role: "AXGroup", name: "使用小贴士" } }
       - label: 左 pane 的文档原样在场
         editor: { has: "第 2 行：填充段落" }
       - shot: 09-空工作区-取消回焦点

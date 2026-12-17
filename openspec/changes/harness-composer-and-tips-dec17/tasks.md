@@ -11,7 +11,7 @@
 - [ ] 1.4 **上下文标签断言**：上下文标签（`.lumir-hp-chip`）的 `closest('.lumir-hp-ctl')` 命中、与 `.lumir-hp-model` / 模式 chip 在同一控制行的中心线（±1px）；它不再是 `composerBox` 上方的独立一行；1200×800 默认 1:1 pane 下 `.lumir-hp-ctl` 无横向溢出，模型 / 模式 / 标签 / ctx / 展开 / 发送都不重叠、不溢出 composer；标签保持单行省略且 `title` 是完整路径，文本仍含文件路径与视口行范围；切文件、无文件（D333）、受保护（D1235）三态仍正确更新
 - [ ] 1.5 **工具折叠行断言**：同一 Agent 消息内同时有 `.lumir-hp-think-head` 与 `.lumir-hp-tool-summary` 时，二者左缘差 ≤1px、计算高度同为 22px、字号 / 文字色 / gap / chevron 尺寸与折叠旋转样式一致、hover 提色一致；`.lumir-hp-tools` 的 `border-top-width` / `border-bottom-width` 为 0，Agent 消息内部无水平分隔线；`.lumir-hp-tool-summary` 宽度按内容收缩不铺满阅读栏
 - [ ] 1.6 **轮次块与顺序断言**：live 与快照恢复两组 fixture 均覆盖「正文→工具→正文→工具→正文」；每轮只有一个 `.lumir-hp-msg-assistant`、一个 `Agent` 角色行；直接内容子项按发生序交错；恢复 `user, assistant(A), tool, tool, assistant(B)` 得到一个块、一条 `.lumir-hp-msg-actions`、复制源 A+B、`data-msg-ts` 取首个 assistant 记录时间；`user` / `compact` 边界不合并；纯工具回复也生成 Agent 消息块（工具块不得成 transcript 根孤儿）
-- [ ] 1.7 **空态 / tips 断言**：Harness 空态内是「开始使用」标题 + 恰好两条 `.workspace-tips-item`（01 Harness 面板 / 02 Harness 会话）：结构、两位编号、说明、右侧快捷键与 content pane tips 对应项的计算样式逐项一致（同主题同缩放档）；键位由默认绑定表派生为 ⇧⌘A / ⇧⌘H；Quote to chat / Select text 条目不在场；没有按钮、输入框或大卡片。content pane 四处（首启、普通无 Tab、空 vault、双 pane）均为六条，顺序末位为 File tree，右侧 token 为 ⌘ B（`view.toggle-sidebar`）
+- [ ] 1.7 **空态 / tips 断言**：Harness 空态内是「使用小贴士」标题 + 恰好两条 `.workspace-tips-item`（01 Harness 面板 / 02 Harness 会话）：结构、两位编号、说明、右侧快捷键与 content pane tips 对应项的计算样式逐项一致（同主题同缩放档）；键位由默认绑定表派生为 ⇧⌘A / ⇧⌘H；Quote to chat / Select text 条目不在场；没有按钮、输入框或大卡片。content pane 四处（首启、普通无 Tab、空 vault、双 pane）均为六条，顺序末位为 File tree，右侧 token 为 ⌘ B（`view.toggle-sidebar`）
 - [ ] 1.8 **既有断言回改**：`tests/unit/workspace-tips.test.ts` 的 5 条 / 4 条 command 列表加为 6 条 / 5 条（加 `toggle-sidebar`、`view.toggle-sidebar`）；`tests/visual/scenes/{no-tab-empty-workspace-nov28,first-run-onboarding-nov25,first-run-empty-state}.spec.ts` 的 `toHaveCount(5)` / 矩阵数组加第 6 条；`tests/unit/harness-restore-block-defaults.test.ts` 等恢复路径单测按「一轮一块」改准；全仓 grep `lumir-hp-empty-tip` / `lumir-hp-chip` / `lumir-hp-tool-summary` / 「摘录到对话」旧空态断言，逐条按新合同改准
 - [ ] 1.9 **每条新增 / 修改的断言都做反向必红实测**：如把 40% 上限改回 150px、把展开高度改回 40%、把 aria-expanded 不翻转、把 chip 放回 composerBox 上方、把工具块边框加回、把工具摘要加左 padding、让恢复回到「每个 assistant 记录一条消息」、空态加回第三条 quote tip、content tips 去掉 File tree、把 D1043/D1046 仍留在 COPY —— 每条实测判红后恢复判绿，红绿两次读数落 `.local/missions/harness-composer-and-tips-dec17/mutations.md`
 
@@ -32,14 +32,14 @@
 
 ## 4. Harness 空态 tips 与 content pane 文件树 tip
 
-- [ ] 4.1 把 content pane tips 的列表结构 / 样式抽成共享来源（标题、有序列表、两位编号、h3、说明、右侧快捷键 token、容器查询退让）；Harness 空态在 `.lumir-hp-empty` 内复用同一份结构 / 类与 `h2` 命名 `role=region`，标题为「开始使用」，只放两条：Harness 面板（`harness.toggle`，说明 D1114）与 Harness 会话（`harness.sessions`，说明 D1309）；删除旧 `emptyQuoteTip` 与旧 `.lumir-hp-empty-tip` 专用样式，不复制第二份平行数值
+- [ ] 4.1 把 content pane tips 的列表结构 / 样式抽成共享来源（标题、有序列表、两位编号、h3、说明、右侧快捷键 token、容器查询退让）；Harness 空态在 `.lumir-hp-empty` 内复用同一份结构 / 类与 `h2` 命名 `role=region`，标题为「使用小贴士」，只放两条：Harness 面板（`harness.toggle`，说明 D1114）与 Harness 会话（`harness.sessions`，说明 D1309）；删除旧 `emptyQuoteTip` 与旧 `.lumir-hp-empty-tip` 专用样式，不复制第二份平行数值
 - [ ] 4.2 `src/workspace-tips.ts`：`TipFeature.id` 联合加 `toggle-sidebar`；`FEATURES` 末尾（第 06 条）加 `{ title: 新键「文件树」, description: 新键「收起或展开左侧文件树。」, token: { kind: "key", command: "view.toggle-sidebar" } }`；字形继续由 `glyphForCommand(..., true)` 从默认绑定表派生，不在源码硬编码 ⌘B
 - [ ] 4.3 `tests/unit/workspace-tips.test.ts` / content tips 视觉断言更新为六条；确认首启、普通无 Tab、空 vault、双 pane 四处共用 `createWorkspaceTips` 自动获得第 6 条；保留「通用快捷键不回流」的既有负向断言
 
 ## 5. i18n 文案键
 
 - [ ] 5.1 在 `src/copy-data.ts` 与 `文案-Copy.md` 同步新增 D1350–D1353（本分支基准最高 D1349 之后连续编号）：D1350「展开输入框」/「Expand composer」、D1351「收起输入框」/「Collapse composer」、D1352「文件树」/「File tree」、D1353「收起或展开左侧文件树。」/「Collapse or expand the file tree.」；deck 表的两列与文案表逐字一致（`tests/unit/copy.test.ts` 漂移门禁）
-- [ ] 5.2 复用既有键：D1035「开始使用」、D1040「Harness 面板」、D1114「展开或收起。」、D1308「Harness 会话」、D1309「选择并切换。」；D647 仍是 `view.toggle-sidebar` 的命令标签，不改作 tip 标题
+- [ ] 5.2 复用既有键：D1035「使用小贴士」、D1040「Harness 面板」、D1114「展开或收起。」、D1308「Harness 会话」、D1309「选择并切换。」；D647 仍是 `view.toggle-sidebar` 的命令标签，不改作 tip 标题
 - [ ] 5.3 删除 `src/copy-data.ts` 与 deck 中零消费者的 D1043「摘录到对话」、D1046「选中文本」及旧注释；源码 / 测试不再引用；新键在 zh/en 切换时逐项重取（展开钮、空态两条、content tips 第 6 条），不得残留旧语言文字
 
 ## 6. 新增 / 更新验收场景
