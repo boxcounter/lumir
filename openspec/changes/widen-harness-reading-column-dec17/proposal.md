@@ -55,8 +55,15 @@ Alex 在原型（5 个布局方案 × 对齐 × 宽代码块 × 用户消息位�
 
 | 状态 | 值 | 证据指针 |
 |---|---|---|
-| implemented | 否 | 待实现 |
-| released | 否 | 待实现 |
-| machine PASS | 否 | 待实现 |
-| native PASS | 否 | 待实现 |
+| implemented | 是 | 分支 dsh-5e2bfa73-17f3 tip `2429a0d3`（实现 4ef0d619、f15d3be4；合并 master 47656084）；master merge hash 见归档后段 |
+| released | 否 | 本批不打包 |
+| machine PASS | 否（归因环境 / 既有问题） | 合并后 `gate.sh all`：`GATE RESULT: 25/26 PASS（SKIP 0，沿用 0）` 退出码 1，唯一 FAIL `perf-thresholds`（resident-memory 267MB > 250MB）；同机 A/B 3e7da710 同值（tasks 4.6）；Alex 2026-12-17「接受归因，现在合并。」。日志 `.local/reviews/widen-harness-reading-column-dec17/gate-all-merged.log`（worktree 清理后不可复核） |
+| native PASS | 是 | 场景 946：`.local/acceptance/2026-12-17/946-harness-content-width-dec17/status.txt` = PASS；反向必红 `…-reverse-fail/status.txt` = FAIL（worktree 清理后不可复核） |
 | archived | 否：待归档 | — |
+
+归档前五要件：
+1. 方案已批准：Alex 2026-12-17「proposal 通过，请你安排。」；裁决点 1、2 按推荐；实现期 1800 组场景数值修正（48f239ea，属起草笔误，不改意图）。
+2. 独立评审：claude-opus-5-5 clean / merge，绑 `16f559b1`，`.local/reviews/widen-harness-reading-column-dec17/review-opus.md`；其后改动为合并 master、基线重截、文案一句与 tasks/backlog 记账，无逻辑改动。
+3. tasks：除 4.6 外全勾；4.6 就地写明归因与 Alex 裁决。
+4. 门禁与真机：见上表；基线经 Alex 2026-12-17「可以更新。」，合并后容差内重截 16e28d9d。
+5. 规格对账：`openspec-archive-check` 门禁模式 PASS；`validate --all --strict` PASS（gate openspec-validate PASS）；本 change tasks 未全勾，归档队列无需条目。
