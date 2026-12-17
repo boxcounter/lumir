@@ -135,6 +135,7 @@ import {
   WIDTH_VALUE_TEXT,
   bindContentWidthRange,
   createContentWidthGesture,
+  createHarnessWidthControls,
 } from "./content-width";
 import type { ContentWidthControls } from "./content-width";
 import { createContentWidthPopover } from "./content-width-popover";
@@ -1173,6 +1174,8 @@ const editor: EditorHandle = {
       handle.setContentWidth(width);
       handle.view.requestMeasure();
     });
+    // 跟随态的 Harness 栏宽与编辑器栏宽「同一调用」同步（design §2：不靠 CSS var() 互引）。
+    harnessWidthControls.editorWidthChanged();
   },
   contentWidth: () => activeEditor().contentWidth(),
   // 新会话落在**活跃 pane**（tasks 2.10 / 4.2 的打开落点）。
@@ -1796,6 +1799,23 @@ function commitContentWidth(width: number): void {
   });
 }
 
+/** Harness 栏宽的唯一配置写通道（change widen-harness-reading-column-dec17）：取消勾选写 JSON null。 */
+function commitHarnessContentWidth(value: number | null): void {
+  configSetUiValue("harness_content_width", value).catch((e: unknown) => {
+    // 写失败只降级为提示、不回滚运行期值（与编辑器栏宽同一手势合同）。
+    errorToast(WIDTH_SAVE_FAILED_TEXT(errorMessage(e)));
+    logEvent("config_warning", { source: "harness-content-width", message: errorMessage(e) });
+  });
+}
+
+// Harness 栏宽运行期状态（null = 跟随编辑器栏宽）；浮层与设置「阅读」节共用这一份，
+// 两个入口只登记 DOM，不各存当前值或草稿（spec「Harness 栏宽的入口与持久化」）。
+const harnessWidthControls = createHarnessWidthControls({
+  getEditorWidth: () => editor.contentWidth(),
+  onCommit: commitHarnessContentWidth,
+  onSync: () => contentWidthControls.sync(),
+});
+
 const contentWidthRanges: Array<{ range: HTMLInputElement; output: HTMLOutputElement }> = [];
 const contentWidthControls: ContentWidthControls = {
   register(range, output) {
@@ -1809,6 +1829,9 @@ const contentWidthControls: ContentWidthControls = {
     contentWidthRanges.push({ range, output });
     contentWidthControls.sync();
   },
+  registerHarness(entry) {
+    harnessWidthControls.register(entry);
+  },
   sync() {
     const width = editor.contentWidth();
     for (const { range, output } of contentWidthRanges) {
@@ -1816,6 +1839,7 @@ const contentWidthControls: ContentWidthControls = {
       range.setAttribute("aria-valuetext", WIDTH_VALUE_TEXT(width));
       output.value = t("D1101", { width });
     }
+    harnessWidthControls.sync();
   },
 };
 const contentWidthPopover = createContentWidthPopover({
@@ -5664,6 +5688,9 @@ consumeConfigSnapshot().then((snapshot) => {
   }
   // 阅读栏宽：配置给启动初值；设置与 modeline 的 range 推进并回写同一配置键。
   // 前端不判区间（Rust 侧 validate 已越界回落默认 + warning，与主题同口径）。
+  // Harness 栏宽（widen-harness-reading-column-dec17）：缺省 / null = 跟随编辑器栏宽；
+  // 必须在 setContentWidth 之前装入，后续同一调用的 setContentWidth 才会按该态施加 token。
+  harnessWidthControls.restore(snapshot.config.ui.harness_content_width ?? null);
   editor.setContentWidth(snapshot.config.ui.content_width);
   contentWidthControls.sync();
   shell.modelineContentWidth.hidden = false;

@@ -117,6 +117,11 @@ export const CONTROLS: readonly Control[] = [
     ".content-width-range-row input[type=\"range\"]", ".lumir-set-close", ".lumir-set-provider-row", ".lumir-set-add", ".lumir-set-range", ".lumir-set-btn",
     ".lumir-set-btn-link", ".lumir-set-icon-btn", ".lumir-set-preset", ".lumir-set-adv-toggle", ".lumir-set-switch", ".lumir-set-summary-link", ".lumir-set-web-backend",
   ]),
+  // Harness 栏宽入口（change widen-harness-reading-column-dec17）：栏宽浮层与设置「阅读」节的
+  // 复选框标签（原生 label，点击切换 checkbox；非内容元素，ADR 0010 范围外的普通 UI 控件）。
+  ...controls("栏宽浮层与设置「阅读」节的复选框标签", [
+    ".content-width-harness-toggle", ".lumir-set-harness-toggle",
+  ]),
   ...controls("harness 面板的会话 / 模型 / 权限 / 发送 / 停止等 chrome 按钮与浮层条目", [
     ".lumir-hp-session", ".lumir-hp-seg-new", ".lumir-hp-sesspop-item", ".lumir-hp-sesspop-del", ".lumir-hp-sesspop-confirm-yes", ".lumir-hp-sesspop-confirm-no", ".lumir-hp-attn",
     ".lumir-hp-jumpbottom", ".lumir-hp-model", ".lumir-hp-selpop-item", ".lumir-hp-perm", ".lumir-hp-permpop-item",

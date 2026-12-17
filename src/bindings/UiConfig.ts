@@ -26,6 +26,15 @@ theme: UiTheme,
  */
 content_width: number, 
 /**
+ * Harness 阅读栏宽上限（px，change widen-harness-reading-column-dec17）：`None`（字段缺省或显式
+ * `null`）= **跟随**编辑器栏宽 `content_width`；`Some(v)` = 单独设置，合法区间与 `content_width`
+ * 相同（`[CONTENT_WIDTH_MIN, CONTENT_WIDTH_MAX]`）。越界回落 `None`（跟随）+ warning
+ * （`ui_harness_content_width_range`）；类型不符（`"harness_content_width": "760"`）与
+ * `content_width` 同路：serde 解析期失败 → 整文件回落。运行期写回走同一条
+ * `config_set_ui_value` 合并写通道（取消勾选写 JSON `null`）。
+ */
+harness_content_width: number | null, 
+/**
  * 侧栏宽度（px，change add-sidebar-resize-hide-and-root-create 的 D1 裁决 2026-10-23）：
  * 默认 236、合法区间 `[180, 480]`（越界回落默认 + warning）。启动时装配一次；运行期由
  * 左栏分隔条拖拽推进并回写（`config_set_ui_value`，与 `content_width` 同一条合并写通道）。

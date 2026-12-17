@@ -232,7 +232,11 @@
      「配置到达前」的起步值，三处同值（Rust DEFAULT_CONTENT_WIDTH /
      TS DEFAULT_CONTENT_WIDTH / 本行）。 */
   --layout-doc-measure: 760px;
-  --layout-review-measure: 720px;
+  /* Harness 阅读栏宽上限（change widen-harness-reading-column-dec17）：默认 760，与
+     --layout-doc-measure 同值。运行期由 src/content-width.ts 按 ui.harness_content_width
+     （缺省跟随 ui.content_width）统一写在 documentElement 上；此处是配置到达前的起步值，
+     Harness 阅读栏的宽度真源只有 --layout-harness-measure 这一处。 */
+  --layout-harness-measure: 760px;
   --layout-tab-h: 29px;
   --layout-tb-btn-w: 30px;
   --layout-tb-btn-h: 28px;
@@ -1170,6 +1174,34 @@ body {
   justify-content: space-between;
   color: var(--text-3);
   font-size: 10px;
+}
+/* Harness 单独栏宽入口（change widen-harness-reading-column-dec17）：既有编辑器 range 下方
+   一个复选框，勾选后才出现第二条 range。复用既有 range 行 / 读数 / 端点配方，只补两段新
+   wrapper 的排布。 */
+.content-width-harness-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.content-width-harness-toggle input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent-fill);
+}
+.content-width-harness {
+  margin-top: 8px;
+}
+.content-width-harness[hidden] {
+  display: none;
+}
+.content-width-harness > label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--text-2);
 }
 :root[data-theme="eink"] .content-width-popover {
   border-width: 1.4px;

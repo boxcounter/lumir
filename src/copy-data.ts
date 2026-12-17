@@ -3027,8 +3027,8 @@ const COPY_TABLE = {
   D1096: { zh: "阅读", en: "Reading" },
   D1097: { zh: "内容区域宽度", en: "Content area width" },
   D1098: {
-    zh: "所有 Markdown 与所有 pane 共用同一栏宽。窗口不足时只收缩实际列宽，不改配置。",
-    en: "All Markdown documents and panes share one width. Limited space only narrows the visible column; it does not change the config.",
+    zh: "所有 Markdown 与所有 pane 共用同一栏宽；Agent 默认跟随，也可单独设置。窗口不足时只收缩实际列宽，不改配置。",
+    en: "All Markdown documents and panes share one width; Agent follows it unless set separately. Limited space only narrows the visible column; it does not change the config.",
   },
   D1099: {
     zh: "拖动时实时预览；松手保存一次。文档内容不变。",
@@ -3517,6 +3517,10 @@ const COPY_TABLE = {
   D1344: { zh: "已完成 · 查看结果", en: "Done · view the result" },
   D1345: { zh: "运行失败 · 查看原因", en: "Run failed · see why" },
   D1346: { zh: "找不到这个会话（可能已被替换、删除或所属 vault 已关闭）", en: "This session no longer exists (it may have been replaced, deleted, or its vault closed)" },
+  // Harness 阅读栏宽单独设置（change widen-harness-reading-column-dec17）：勾选框、第二条 range 的可见 label、读数。
+  D1347: { zh: "Agent 单独设置", en: "Set Agent width separately" },
+  D1348: { zh: "Agent 阅读栏宽", en: "Agent reading width" },
+  D1349: { zh: "{width} px", en: "{width} px" },
 } satisfies Record<string, CopyEntry>;
 
 /** 文案表的键（D 编号，多串格带 `.N` 后缀）——由表数据推导，加一条即多一个键。 */

@@ -89,6 +89,7 @@ token 形态注意：含 Alt 的组合按物理键 `KeyboardEvent.code` 判定�
 |---|---|---|---|---|---|
 | `ui.theme` | string 枚举 | `"light"` | `"light"` \| `"dark"` \| `"eink"` | 启动装载施加一次（写 `documentElement.dataset.theme`）；运行期由 `view.theme-cycle` / modeline 主题钮切换，**切换即回写本键** | `config.rs:428`、`:2139-2149` |
 | `ui.content_width` | number | `760` | 闭区间 `[760, 1200]`，区间外回落 `760` + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”原生滑块实时预览，**松手回写本键一次**；pane 容量钳制不回写 | `config.rs:435`、`:2152-2161` |
+| `ui.harness_content_width` | number \| null | 缺省（跟随） | 缺省或 `null` = 跟随 `ui.content_width`；整数取闭区间 `[760, 1200]`，区间外回落为跟随 + warning | 启动时装配一次；运行期由设置“阅读”或 modeline“栏宽”浮层的「Agent 单独设置」复选框与 Agent 滑块写入：勾选写一次当前编辑器栏宽，滑块**松手回写一次**，取消勾选写 `null` | `config.rs:456`、`:2845-2851` |
 | `ui.sidebar_width` | number | `236` | 闭区间 `[180, 480]`，区间外回落 `236` + warning | 启动时装配一次；运行期由左栏分隔条拖拽推进，**松手回写本键**；窗口过窄时的「按窗口四成再钳」是显示口径（前端做、不落盘） | `config.rs:441`、`:2166-2175` |
 | `ui.line_numbers` | string 枚举 | `"off"` | `"on"` \| `"off"`，档外回落 `"off"` + warning | 启动装载施加一次（写 `documentElement.dataset.lineNumbers`，md 与只读 code 共用）；运行期由 `view.toggle-line-numbers`（⌘⇧N）/ modeline 行号钮切换，**切换即回写本键** | `config.rs` 的 `LineNumbers` / `UiConfig::line_numbers` / `validate` |
 | `ui.language` | string 枚举 | `"en"` | `"en"` \| `"zh"`，档外回落 `"en"` + warning | 启动装载施加一次（写 `documentElement.lang`，文档与预览装饰按它取值）；运行期由 `view.language-cycle` / modeline 语言钮切换，**切换即回写本键** | `config.rs:454`、`:2195-2208` |
@@ -578,6 +579,7 @@ patch，MUST NOT 用打开时的旧快照整份覆盖。
 - `last_vault` → 打开 vault 成功（`commands.rs:731` 的 `remember_last_vault`；remap 短路不算打开）；
 - `ui.theme` → 主题切换（`view.theme-cycle` / modeline 主题钮，`src/main.ts:2912` 的 `configSetUiValue`）；
 - `ui.content_width` → 设置“阅读”或 modeline“栏宽”原生滑块松手（`src/main.ts` 的 `commitContentWidth`）；
+- `ui.harness_content_width` → 栏宽浮层 / 设置“阅读”的「Agent 单独设置」勾选、取消勾选（写 `null`）与 Agent 滑块松手（`src/main.ts` 的 `commitHarnessContentWidth`）；
 - `ui.sidebar_width` → 左栏分隔条拖拽松手（`src/main.ts:1571`）；
 - `ui.language` → 语言切换（`view.language-cycle` / modeline 语言钮，`src/main.ts` 的 `cycleLanguage`）；
 - `ui.line_numbers` → 行号开关切换（`view.toggle-line-numbers` / modeline 行号钮，`src/main.ts` 的

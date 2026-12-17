@@ -628,6 +628,11 @@
 .lumir-hp-msg-user {
   align-self: stretch;
   min-width: 0;
+  /* 阅读栏内用户消息贴栏右缘（change widen-harness-reading-column-dec17）：气泡按内容收缩、
+     不超过栏宽，who 行与底部操作行随列右对齐。 */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
 }
 /* 用户消息气泡（原型 .msg.user .body）：挂 body 体——who 行在气泡外上方。
    底色沿革：M351 = content-bg（与面板 --agent-bg 只差一档明度）→ M370 改挂 --sel（选中
@@ -642,6 +647,7 @@
    （light/dark = --sel 实底，M370 裁决不动；eink 见下一条），不再靠压暗正文——正文
    是内容本体，降档是 meta 文本的手段，用在这里正是「看不清」的根因。 */
 .lumir-hp-msg-user > .lumir-hp-body {
+  max-inline-size: 100%;
   padding: var(--sp-4) var(--sp-6);
   background: var(--sel);
   border: 1px solid var(--border-soft);
@@ -1506,7 +1512,10 @@
    eink 只把描边提到结构档）；单行省略，全文在 title。水平余量归零（composerArea 自带
    sp-8 侧 padding），底部留 sp-2 与 composerBox 的间距。 ─────────────────────────── */
 .lumir-hp-chip {
-  margin: 0 0 var(--sp-2);
+  /* 与 composer 输入区同栏（change widen-harness-reading-column-dec17）：上下文读数不悬在
+     栏外，宽度上限与左右位置跟 composer-box 一致。 */
+  inline-size: min(100%, var(--layout-harness-measure));
+  margin: 0 auto var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--border-soft);
   border-radius: var(--r4);
@@ -1541,6 +1550,10 @@
   border-top: 1px solid var(--border);
 }
 .lumir-hp-composer-box {
+  /* composer 输入区与 transcript 阅读栏同宽同位（change widen-harness-reading-column-dec17，
+     裁决点 1）：上限取同一 token，外侧 padding 仍由 .lumir-hp-composer-area 承担。 */
+  inline-size: min(100%, var(--layout-harness-measure));
+  margin-inline: auto;
   background: var(--content-bg);
   border: 1px solid var(--border);
   border-radius: var(--r8);
@@ -2048,10 +2061,12 @@
   width: max-content;
 }
 
-/* 720px 只限制 transcript 的直接消息子项；窄 pane 自然占满，宽 pane 左对齐不居中。
-   pane、composer 与其外侧不获得该上限。 */
+/* 阅读栏（change widen-harness-reading-column-dec17）：transcript 的直接消息子项排在一根
+   居中的阅读栏里，栏宽取 --layout-harness-measure 上限——内容区不足时占满（min(100%, …)），
+   宽 pane 下左右余量对称。pane、composer 与其外侧不获得该上限。 */
 .lumir-hp-transcript > .lumir-hp-msg {
-  max-inline-size: var(--layout-review-measure);
+  inline-size: min(100%, var(--layout-harness-measure));
+  margin-inline: auto;
 }
 
 /* ── 消息复制钮（M347）：现位于消息底部操作行（flex 流内项；显隐由操作行整体承担——最新一轮
@@ -2189,6 +2204,7 @@
 
 /* 工具确认条：插在用户消息下方（与消息同宽），列出本轮已执行的工具；副作用不回滚。 */
 .lumir-hp-withdraw-confirm {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: var(--sp-2);

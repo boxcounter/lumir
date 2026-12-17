@@ -4,9 +4,9 @@
      （挂在 scripts/docs-check.sh 与 node scripts/acceptance/run.mjs --check 上）
      唯一真源 = scripts/acceptance/scenarios/*.md 的 front-matter（id / item / title / tier）。 -->
 
-- 场景：396
-- 验收项（不同 item 编号）：330
-- 分档：core 39 / full 340 / bundle 5 / evidence 12（full 批 = 全部 396 个，含其余各档）
+- 场景：397
+- 验收项（不同 item 编号）：331
+- 分档：core 39 / full 341 / bundle 5 / evidence 12（full 批 = 全部 397 个，含其余各档）
 
 `item` 是验收项号，也是 `node scripts/acceptance/run.mjs <item>` 的筛选键。一个验收项拆成多个场景
 文件是既有设计（如 item 7 = `07` / `07c` 两条恢复路径，`07b` 于 M750 下沉退役），故表里一项一行、行内列出全部场景；
@@ -339,6 +339,7 @@
 | 943 | `943-cli-run-config-dir-denied-dec15` | cli_run 读 Lumir 配置目录被拒 · 严格 / 宽松两级下 cat 配置文件、cat 带标记文件、ls 配置目录都被沙箱拒绝，vault 内公开笔记作正对照（change protect-lumir-config-read，mock provider） | full |
 | 944 | `944-skill-resources-dec16` | Skill 资源清单与按路径读取 · skill_load 回执带 base 与资源清单、按相对路径读到资源、越界路径被拒、内置 lumir 的 references 可读（change reorg-lumir-skill，mock provider） | full |
 | 945 | `945-popup-pointer-cursor-dec16` | 浮层列表只有一个游标：指针真实移动接管游标，Enter 作用于指针所在行；键盘移动后静止指针不夺游标（大纲浮层；change popup-nav-pointer-cursor-dec16） | full |
+| 946 | `946-harness-content-width-dec17` | Harness 阅读栏宽：modeline 浮层「Agent 单独设置」解绑写编辑器栏宽 / 键盘调宽 1100 / 重启两入口保持 / 取消勾选写 null 隐藏第二条 range | full |
 | 990 | `990-partial-tree-deep-dec05` | 大文档恢复位置：部分语法树下缩进 / HTML 块公式不误装饰，树覆盖后合法公式收敛 | full |
 | 991 | `991-partial-tree-top-dec05` | 大文档篇首：已覆盖的围栏内公式不误装饰，围栏外公式正常渲染 | full |
 | 992 | `992-ime-undo-grouping-paragraph` | 探针——普通段落拼音提交后无空撤销步、Esc 恢复被替换词（单行/多行）、中文接拉丁、Chatterfly（dev-only，人工拼音） | evidence |

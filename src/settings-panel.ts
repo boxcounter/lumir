@@ -51,7 +51,14 @@ import type { WebAccessPatch } from "./bindings/WebAccessPatch";
 import type { WebApproval } from "./bindings/WebApproval";
 import type { WebBackend } from "./bindings/WebBackend";
 import type { WebProviderStatus } from "./bindings/WebProviderStatus";
-import { CONTENT_WIDTH_MAX, CONTENT_WIDTH_MIN } from "./content-width";
+import {
+  CONTENT_WIDTH_MAX,
+  CONTENT_WIDTH_MIN,
+  HARNESS_WIDTH_LABEL,
+  HARNESS_WIDTH_MAX,
+  HARNESS_WIDTH_MIN,
+  HARNESS_WIDTH_TOGGLE_LABEL,
+} from "./content-width";
 import type { ContentWidthControls } from "./content-width";
 
 // ---------------------------------------------------------------------------
@@ -1872,7 +1879,39 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   const widthEnds = element("div", "lumir-set-range-ends");
   widthEnds.setAttribute("aria-hidden", "true");
   widthEnds.append(element("span", undefined, String(CONTENT_WIDTH_MIN)), element("span", undefined, String(CONTENT_WIDTH_MAX)));
-  readingPane.append(widthLabel, widthHint, widthRow, widthEnds);
+  // Harness 栏宽（change widen-harness-reading-column-dec17）：既有编辑器 range 下方一个复选框，
+  // 勾选后才显示第二条 range（760–1200，可见 label + px 读数）。走与 modeline 浮层同一状态与
+  // 写通道，**不进** Draft / 脏判定 / `settings_apply`（即时预览、松手保存）。
+  const harnessToggleLabel = element("label", "lumir-set-harness-toggle");
+  const harnessToggle = element("input", "lumir-set-cb");
+  harnessToggle.id = "lumir-settings-harness-content-width-toggle";
+  harnessToggle.name = "harness_content_width_separate";
+  harnessToggle.type = "checkbox";
+  const harnessToggleText = element("span");
+  harnessToggleLabel.append(harnessToggle, harnessToggleText);
+  const harnessDetails = element("div", "lumir-set-harness");
+  harnessDetails.id = "lumir-settings-harness-content-width-details";
+  harnessDetails.hidden = true;
+  const harnessLabel = element("label", "lumir-set-label");
+  harnessLabel.id = "lumir-settings-harness-content-width-label";
+  harnessLabel.htmlFor = "lumir-settings-harness-content-width";
+  const harnessRow = element("div", "lumir-set-range-row");
+  const harnessRange = element("input", "lumir-set-range");
+  harnessRange.id = "lumir-settings-harness-content-width";
+  harnessRange.name = "harness_content_width";
+  harnessRange.type = "range";
+  harnessRange.min = String(HARNESS_WIDTH_MIN);
+  harnessRange.max = String(HARNESS_WIDTH_MAX);
+  harnessRange.step = "1";
+  const harnessOutput = element("output", "lumir-set-range-value");
+  harnessOutput.id = "lumir-settings-harness-content-width-value";
+  harnessOutput.htmlFor = harnessRange.id;
+  harnessRow.append(harnessRange, harnessOutput);
+  const harnessEnds = element("div", "lumir-set-range-ends");
+  harnessEnds.setAttribute("aria-hidden", "true");
+  harnessEnds.append(element("span", undefined, String(HARNESS_WIDTH_MIN)), element("span", undefined, String(HARNESS_WIDTH_MAX)));
+  harnessDetails.append(harnessLabel, harnessRow, harnessEnds);
+  readingPane.append(widthLabel, widthHint, widthRow, widthEnds, harnessToggleLabel, harnessDetails);
   readingSection.append(readingHead, readingPane);
 
   const modelSection = element("section", "lumir-set-section");
@@ -1941,6 +1980,12 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
   overlay.append(card);
   deps.mount.append(overlay);
   deps.contentWidth.register(widthRange, widthOutput);
+  deps.contentWidth.registerHarness({
+    checkbox: harnessToggle,
+    range: harnessRange,
+    output: harnessOutput,
+    details: harnessDetails,
+  });
 
   // ── 状态 ────────────────────────────────────────────────────────────────
   interface AutomationRow {
@@ -1984,6 +2029,8 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     readingNote.textContent = t(C.contentWidthNote);
     widthLabel.textContent = t(C.contentWidthLabel);
     widthHint.textContent = t(C.contentWidthHint);
+    harnessToggleText.textContent = HARNESS_WIDTH_TOGGLE_LABEL();
+    harnessLabel.textContent = HARNESS_WIDTH_LABEL();
     deps.contentWidth.sync();
     modelTitle.textContent = t(C.sectionModel);
     modelNote.textContent = t(C.modelNote);
@@ -2040,6 +2087,9 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelHandl
     // 读取失败也允许关——那时草稿还没有内容，没有什么可丢弃的。
     cancelButton.disabled = mode === "saving";
     widthRange.disabled = locked();
+    // Harness 栏宽入口与编辑器 range 同一锁定口径（保存中 / 读取失败时禁用全部编辑控件）。
+    harnessToggle.disabled = locked();
+    harnessRange.disabled = locked();
     if (snapshot === null) {
       const failed = lastError !== null;
       statusLine.textContent = failed ? t(C.statusLoadFailed) : t(C.statusLoading);

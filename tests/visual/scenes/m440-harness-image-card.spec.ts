@@ -279,14 +279,17 @@ test("transcript 态：快照带图消息按原交错还原（无 ×、读屏名
       padding: style.padding,
     };
   });
+  // change widen-harness-reading-column-dec17：1200 视口下阅读栏占满内容区（448.5px），用户气泡
+  // 在栏内按内容收缩（shrink-to-fit），所以气泡宽不再是栏宽、而是内容宽；卡片只随气泡内容盒走。
   expect(geometry).toEqual({
-    cardWidth: 422.5,
-    bubbleWidth: 448.5,
+    cardWidth: 196.34375,
+    bubbleWidth: 222.34375,
     fontSize: "13px",
     lineHeight: "19.5px",
     padding: "4px 8px 4px 6px",
   });
-  // 24px 减少量全部来自 transcript 外侧与气泡 padding；卡片自身配方不变，不设固定宽。
+  expect(geometry.bubbleWidth).toBeLessThan(448.5);
+  // 26px 减少量 = 气泡左右 padding 24px + 两侧 border 2px；卡片自身配方不变，不设固定宽。
   expect(geometry.bubbleWidth - geometry.cardWidth).toBeCloseTo(26, 1);
 
 

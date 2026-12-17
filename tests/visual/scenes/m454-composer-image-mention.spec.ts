@@ -262,9 +262,11 @@ test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽�
       contentBgToken: token("--content-bg", "color"),
     };
   });
+  // change widen-harness-reading-column-dec17：1200 视口下阅读栏 448.5px；用户气泡按内容收缩
+  // （222.34375），不再撑满栏宽，卡片只随气泡内容盒走（body − 26）。
   expect(metrics).toEqual({
-    cardWidth: 422.5,
-    bodyWidth: 448.5,
+    cardWidth: 196.34375,
+    bodyWidth: 222.34375,
     bodyPadding: "8px 12px",
     cardFontSize: "13px",
     cardLineHeight: "19.5px",
@@ -279,7 +281,8 @@ test("transcript 态：图片卡片可访问名含编号（D447 改形）+ 徽�
     textToken: metrics.textToken,
     contentBgToken: metrics.contentBgToken,
   });
-  // 卡片只随已批准的气泡内容盒自然收窄（左右 padding 24px + 两侧 border 2px），不设置固定宽。
+  expect(metrics.bodyWidth).toBeLessThan(448.5);
+  // 卡片只随气泡内容盒自然收窄（左右 padding 24px + 两侧 border 2px），不设置固定宽。
   expect(metrics.bodyWidth - metrics.cardWidth).toBeCloseTo(26, 1);
 
   // 像素区分：可见 glyph 必须真实贡献像素；撤掉伪元素前后若相同，就是“DOM 有 1、画面没 1”。
