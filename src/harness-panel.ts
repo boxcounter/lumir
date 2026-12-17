@@ -9222,7 +9222,6 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
     syncEmptyHint();
     if (withdrawn === null) return;
     const restored = composerContentFromMessage(withdrawn.text, withdrawn.skills);
-    setComposerExpanded(expandedBeforeSend);
     resetComposer(mergeRejectedComposerContent(restored, composerContentOf(composerView.state)));
     markDraft();
     composerView.focus();
@@ -13472,7 +13471,7 @@ export function createHarnessPanel(deps: HarnessPanelDeps): HarnessPanelHandle {
           appendError(t("D347", { reason: errorText(e) }));
         }
         setComposerExpanded(expandedBeforeSend);
-    resetComposer(mergeRejectedComposerContent(args.content, composerContentOf(composerView.state)));
+        resetComposer(mergeRejectedComposerContent(args.content, composerContentOf(composerView.state)));
         markDraft();
         composerView.focus();
       });
