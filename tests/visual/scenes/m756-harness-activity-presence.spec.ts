@@ -717,7 +717,7 @@ test("进入快照在途但无待批：不出现待批状态（对照组）", as
   expect(await page.locator(".lumir-hp-progress").evaluate((el) => el.parentElement?.lastElementChild === el)).toBe(true);
 });
 
-test("快照孤儿工具：空 assistant 不建宿主，顶层工具块之后仍是输出尾行", async ({ page }) => {
+test("快照孤儿工具：空 assistant 不单独建块，工具记录自己立 Agent 块（不再是 transcript 根孤儿），其后仍是输出尾行", async ({ page }) => {
   await stubTauri(page, VAULT);
   await stubHarnessActivity(page, {
     inFlight: true,
@@ -729,11 +729,13 @@ test("快照孤儿工具：空 assistant 不建宿主，顶层工具块之后仍
   });
   await openActivityPanel(page);
 
-  const tools = page.locator(".lumir-hp-transcript > .lumir-hp-tools");
+  // change harness-composer-and-tips-dec17：工具块 MUST NOT 成 transcript 根孤儿——纯工具回复也先立 Agent 块。
+  await expect(page.locator(".lumir-hp-transcript > .lumir-hp-tools")).toHaveCount(0);
+  const tools = page.locator(".lumir-hp-msg-assistant > .lumir-hp-tools");
   await expect(tools).toHaveCount(1);
   await expect(tools.locator(".lumir-hp-tool-row")).toHaveCount(1);
-  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(0);
-  expect(await tools.evaluate((el) => el.parentElement?.classList.contains("lumir-hp-transcript") ?? false)).toBe(true);
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(1);
+  await expect(page.locator(".lumir-hp-msg-assistant .lumir-hp-body")).toHaveCount(0);
   expect(await page.locator(".lumir-hp-progress").evaluate((el) => el.parentElement?.lastElementChild === el)).toBe(true);
 });
 

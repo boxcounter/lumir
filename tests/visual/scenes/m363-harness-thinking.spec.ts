@@ -123,8 +123,10 @@ test("思考程度：合并 chip 读数 / 三裸档浮层 + 当前勾选 / 档�
   expect(ctlOrder).toEqual([
     "lumir-hp-modelwrap",
     "lumir-hp-permwrap",
+    "lumir-hp-chip", // change harness-composer-and-tips-dec17：上下文标签进底栏
     "lumir-hp-ctxwrap",
     "lumir-hp-ctl-spacer",
+    "lumir-hp-expand",
     "lumir-hp-stop",
     "lumir-hp-send",
   ]);

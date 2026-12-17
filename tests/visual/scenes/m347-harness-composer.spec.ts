@@ -668,6 +668,9 @@ test("ctx hover 泡边界收编：窄面板下完整可见（三主题），不�
   await page.locator(".lumir-hp-toggle").click();
   const panel = page.locator(".lumir-harness");
   await expect(panel).toBeVisible();
+  // change harness-composer-and-tips-dec17：上下文标签进底栏后会把 ctx 读数推右约 14px，吃掉本测约 8px 的窄板复现裕量；
+  // 本测的几何对象是 ctx 浮层的边界收编，与上下文标签无关，故隐去标签还原当时的读数位置。
+  await page.addStyleTag({ content: ".lumir-hp-chip { display: none; }" });
   const ctxWrap = page.locator(".lumir-hp-ctxwrap");
   const ctxPop = page.locator(".lumir-hp-ctxpop");
 
@@ -1236,7 +1239,9 @@ test("语言重绘零布局测量：真实切换只换文案，identity / phase 
 });
 
 // 施工前由排版归档后的实现实测回填；不得按印象改这个对账基准。
-const PRE_CHANGE_IDLE_CENTER = { cx: 959.75, cy: 338 };
+// change harness-composer-and-tips-dec17：上下文标签进底栏后 composer 区矮一行，transcript 视口随之变高，
+// 空态盒（absolute inset）中心下移 15px：cy 338 → 353；cx 不变。盒几何的「不随显隐移动」判据照旧。
+const PRE_CHANGE_IDLE_CENTER = { cx: 959.75, cy: 353 };
 
 test("空态尾行：提示不被误撤且中心不随显隐移动，idle 与排版后施工前中心一致", async ({ page }) => {
   await openProgressTailPanel(page);
