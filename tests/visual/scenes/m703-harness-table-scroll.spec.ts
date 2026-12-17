@@ -292,7 +292,7 @@ test("宽 pane：同一张表不再溢出，仍按固有宽呈现、不被拉满
   await openPanel(page);
   const g = await tableGeometry(page, "WIDE-甲");
   expect(g.wrapperScrollWidth, "宽 pane 下不应有横向溢出").toBe(g.wrapperClientWidth);
-  // 固有宽而非拉伸：三者同宽且小于 720px 正文上限；无溢出已经排除被拉满的形态。
+  // 固有宽而非拉伸：三者同宽且小于阅读栏宽（1800 组内容区 748.5，占满）；无溢出已经排除被拉满的形态。
   expect(Math.abs(g.wrapper.width - g.table.width)).toBeLessThanOrEqual(1);
   expect(Math.abs(g.slot.width - g.table.width)).toBeLessThanOrEqual(1);
   expect(g.table.width).toBeLessThan(g.body.width);

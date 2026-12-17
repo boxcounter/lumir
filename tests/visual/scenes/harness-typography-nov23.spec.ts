@@ -13,8 +13,8 @@ const PROVIDERS = standardProviders();
 const THEMES = ["light", "dark", "eink"] as const;
 const VIEWPORTS = [
   { name: "narrow", width: 1200, height: 800, measure: 448.5 },
-  { name: "wide", width: 1800, height: 900, measure: 720 },
-  { name: "ultrawide", width: 2400, height: 1000, measure: 720 },
+  { name: "wide", width: 1800, height: 900, measure: 748.5 },
+  { name: "ultrawide", width: 2400, height: 1000, measure: 760 },
 ] as const;
 
 type Theme = (typeof THEMES)[number];
@@ -133,8 +133,13 @@ async function stubHarness(page: Page, state: unknown): Promise<void> {
   }, state);
 }
 
-async function openPanel(page: Page, theme: Theme, state: unknown = STATE): Promise<void> {
-  await stubTauri(page, { ...VAULT, config: { theme } });
+async function openPanel(
+  page: Page,
+  theme: Theme,
+  state: unknown = STATE,
+  config: Record<string, unknown> = {},
+): Promise<void> {
+  await stubTauri(page, { ...VAULT, config: { theme, ...config } });
   await stubHarness(page, state);
   await page.goto("/");
   await page.locator('.ft-row[title="typography-fixture.md"]').click();
@@ -411,18 +416,105 @@ for (const viewport of VIEWPORTS) {
       const transcriptBox = await transcript.boundingBox();
       expect(bodyBox).not.toBeNull();
       expect(transcriptBox).not.toBeNull();
+      // 阅读栏几何（change widen-harness-reading-column-dec17）：上限 min(内容区, --layout-harness-measure)；
+      // 内容区不足栏宽时占满（1200 → 448.5 / 1800 → 748.5），超出时居中（2400 → 760）。
       expect(bodyBox!.width).toBeCloseTo(viewport.measure, 0);
-      expect(Math.abs(bodyBox!.x - (transcriptBox!.x + 16))).toBeLessThanOrEqual(1);
-      expect((await style(page.locator(".lumir-hp-msg-assistant").first())).maxInlineSize).toBe("720px");
-      const narrowTableBox = await narrowSlot.locator("table").boundingBox();
+      const contentWidth = transcriptBox!.width - 32; // transcript padding: 16px 16px 12px
+      const contentLeft = transcriptBox!.x + 16;
+      const contentRight = transcriptBox!.x + transcriptBox!.width - 16;
+      expect(bodyBox!.width, "阅读栏宽 = min(内容区, 760)").toBeCloseTo(Math.min(contentWidth, 760), 0);
+      const marginLeft = bodyBox!.x - contentLeft;
+      const marginRight = contentRight - (bodyBox!.x + bodyBox!.width);
+      expect(marginLeft, "消息不得越出阅读栏左缘").toBeGreaterThanOrEqual(-1);
+      expect(marginRight, "消息不得越出阅读栏右缘").toBeGreaterThanOrEqual(-1);
+      expect(Math.abs(marginLeft - marginRight), "宽 pane 下阅读栏居中：左右余量对称 ≤1px").toBeLessThanOrEqual(1);
+      if (viewport.name === "ultrawide") {
+        expect(marginLeft, "2400 组是居中的 760px 栏（不是占满内容区）").toBeGreaterThan(10);
+      } else {
+        expect(Math.abs(marginLeft), "内容区不足 760 时占满内容区，无水平余量").toBeLessThanOrEqual(1);
+      }
+      // 有效栏宽 token 是唯一真源；退役的 --layout-review-measure 不再有计算值。
+      const columnTokens = await page.evaluate(() => {
+        const s = getComputedStyle(document.documentElement);
+        return {
+          harness: s.getPropertyValue("--layout-harness-measure").trim(),
+          review: s.getPropertyValue("--layout-review-measure").trim(),
+        };
+      });
+      expect(columnTokens).toEqual({ harness: "760px", review: "" });
+      // pane 宽不随阅读栏改变：harness 与文档 pane 仍是默认 1:1 分栏（列宽不参与 pane 宽度计算）。
+      const paneWidths = await page.locator(".editor-pane-row > .editor-pane").evaluateAll((els) =>
+        els.map((el) => el.getBoundingClientRect().width),
+      );
+      expect(paneWidths.length).toBe(2);
+      expect(Math.abs(paneWidths[0] - paneWidths[1]), "pane 宽不随阅读栏改变（1:1）").toBeLessThanOrEqual(1);
+      // 每条直接消息子项同宽同位（同一根阅读栏）；用户气泡贴右缘、who 行右对齐。
+      const messageBoxes = await page.locator(".lumir-hp-transcript > .lumir-hp-msg").evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, width: r.width };
+        }),
+      );
+      expect(messageBoxes.length).toBeGreaterThan(0);
+      for (const box of messageBoxes) {
+        expect(Math.abs(box.x - bodyBox!.x), "消息盒左缘 = 阅读栏左缘").toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - bodyBox!.width), "消息盒宽 = 阅读栏宽").toBeLessThanOrEqual(1);
+      }
+      const userBubbleBox = await userBody.first().boundingBox();
+      const userWhoBox = await page.locator(".lumir-hp-msg-user .lumir-hp-who").first().boundingBox();
+      const userRoleBox = await page.locator(".lumir-hp-msg-user .lumir-hp-who .lumir-hp-role").first().boundingBox();
+      expect(userBubbleBox).not.toBeNull();
+      expect(userWhoBox).not.toBeNull();
+      expect(userRoleBox).not.toBeNull();
+      const readingRight = bodyBox!.x + bodyBox!.width;
+      expect(Math.abs(userBubbleBox!.x + userBubbleBox!.width - readingRight), "用户气泡右缘 = 阅读栏右缘").toBeLessThanOrEqual(1);
+      expect(userBubbleBox!.width, "用户气泡不超过栏宽").toBeLessThanOrEqual(bodyBox!.width + 1);
+      expect(Math.abs(userWhoBox!.x + userWhoBox!.width - readingRight), "用户 who 行右对齐").toBeLessThanOrEqual(1);
+      expect(Math.abs(userRoleBox!.x + userRoleBox!.width - readingRight), "用户 who 行角色文字右对齐").toBeLessThanOrEqual(1);
+      expect(userWhoBox!.width, "用户 who 行按内容收缩").toBeLessThan(bodyBox!.width - 20);
+      if (viewport.name !== "narrow") {
+        // 宽 / 超宽组：气泡按内容收缩（不是把整根栏填满）。
+        expect(userBubbleBox!.width, "用户气泡按内容收缩").toBeLessThan(bodyBox!.width - 20);
+      }
+      // 消息内块以阅读栏为包含块、不伸出：代码块与表格滚动容器都落在栏内。
+      const codeBox = await code.boundingBox();
+      expect(codeBox).not.toBeNull();
+      expect(codeBox!.x, "代码块左缘 = 阅读栏左缘").toBeCloseTo(bodyBox!.x, 0);
+      expect(codeBox!.x + codeBox!.width, "代码块右缘 = 阅读栏右缘").toBeCloseTo(bodyBox!.x + bodyBox!.width, 0);
+      const wideScrollBox = await wideTableScroll.boundingBox();
       const narrowBodyBox = await narrowSlot.locator(".lumir-hp-table-scroll").boundingBox();
-      expect(narrowTableBox).not.toBeNull();
+      expect(wideScrollBox).not.toBeNull();
       expect(narrowBodyBox).not.toBeNull();
+      for (const [label, box] of [["宽表滚动容器", wideScrollBox!], ["窄表滚动容器", narrowBodyBox!]] as const) {
+        expect(box.x, label + "左缘越出阅读栏").toBeGreaterThanOrEqual(bodyBox!.x - 1);
+        expect(box.x + box.width, label + "右缘越出阅读栏").toBeLessThanOrEqual(bodyBox!.x + bodyBox!.width + 1);
+      }
+      const narrowTableBox = await narrowSlot.locator("table").boundingBox();
+      expect(narrowTableBox).not.toBeNull();
       expect(Math.abs(narrowTableBox!.width - narrowBodyBox!.width)).toBeLessThanOrEqual(1);
       expect(narrowTableBox!.width).toBeLessThan(bodyBox!.width - 100);
+      // composer 输入区与阅读栏同宽同位；外侧 padding 不变（上面 style 断言 12px 16px 16px）。
+      const composerCardBox = await page.locator(".lumir-hp-composer-box").boundingBox();
+      expect(composerCardBox).not.toBeNull();
+      expect(Math.abs(composerCardBox!.x - bodyBox!.x), "composer 左缘 = 阅读栏左缘").toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(composerCardBox!.x + composerCardBox!.width - (bodyBox!.x + bodyBox!.width)),
+        "composer 右缘 = 阅读栏右缘",
+      ).toBeLessThanOrEqual(1);
       const composerBox = await composer.boundingBox();
-      expect(composerBox!.width).toBeGreaterThanOrEqual(bodyBox!.width - 2);
-      if (viewport.name === "ultrawide") expect(composerBox!.width).toBeGreaterThan(720);
+      expect(composerBox).not.toBeNull();
+      expect(composerBox!.x).toBeGreaterThanOrEqual(composerCardBox!.x - 1);
+      expect(composerBox!.x + composerBox!.width).toBeLessThanOrEqual(composerCardBox!.x + composerCardBox!.width + 1);
+      const chipBox = await page.locator(".lumir-hp-chip").boundingBox();
+      expect(chipBox).not.toBeNull();
+      expect(Math.abs(chipBox!.x - bodyBox!.x), "上下文 chip 与阅读栏同栏").toBeLessThanOrEqual(1);
+      expect(Math.abs(chipBox!.x + chipBox!.width - (bodyBox!.x + bodyBox!.width))).toBeLessThanOrEqual(1);
+      // 控制行不横溢：发送钮 / 模型 chip / ctx 读数都在 composer 卡内。
+      const ctlOverflow = await page.locator(".lumir-hp-ctl").evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(ctlOverflow, "composer 控制行不得横向溢出").toBeLessThanOrEqual(0);
+      for (const selector of [".lumir-hp-composer", ".lumir-hp-model", ".lumir-hp-ctx", ".lumir-hp-send"]) {
+        await expectElementWithin(page.locator(".lumir-hp-composer-box"), page.locator(selector).first());
+      }
 
       await approval.scrollIntoViewIfNeeded();
       await expectElementWithin(harness, approval);
@@ -482,7 +574,10 @@ for (const kind of ["patch-sub", "delete-note"] as const) {
 }
 
 test("Harness 阅读排版：共享非默认缩放只变字号与行高，⌘0 回基线", async ({ page }) => {
-  await openFixture(page, "light", VIEWPORTS[1]);
+  await openFixture(page, "light", VIEWPORTS[2]);
+  const columnWidth = async () =>
+    (await page.locator(".lumir-hp-msg-assistant .lumir-hp-body").first().boundingBox())!.width;
+  expect(await columnWidth(), "2400 宽下阅读栏上限为 760px").toBeCloseTo(760, 0);
   const composer = page.locator(".lumir-hp-composer");
   await composer.click();
   await page.keyboard.press("Meta+=");
@@ -501,13 +596,42 @@ test("Harness 阅读排版：共享非默认缩放只变字号与行高，⌘0 �
     if (ratio > 0) expect(parseFloat(current.lineHeight) / parseFloat(current.fontSize)).toBeCloseTo(ratio, 2);
   }
   expect(await style(page.locator(".lumir-hp-transcript"))).toMatchObject({ padding: "16px 16px 12px", gap: "16px" });
-  expect((await style(page.locator(".lumir-hp-msg-assistant").first())).maxInlineSize).toBe("720px");
+  expect(await columnWidth(), "阅读栏宽上限不随共享缩放二次缩放").toBeCloseTo(760, 0);
   expect((await style(page.locator(".lumir-hp-composer"))).minHeight).toBe("48px");
   expect((await style(page.locator(".lumir-hp-tool-row.is-done"))).minHeight).toBe("28px");
   expect((await style(page.locator('button[data-act="approve"]'))).minHeight).toBe("32px");
   await page.keyboard.press("Meta+0");
   await expect.poll(() => composer.evaluate((el) => getComputedStyle(el).fontSize)).toBe("15px");
   await expect.poll(() => page.locator(".lumir-hp-transcript").evaluate((el) => getComputedStyle(el).fontSize)).toBe("15px");
+  expect(await columnWidth(), "⌘0 后阅读栏宽回到基线").toBeCloseTo(760, 0);
+});
+
+test("Harness 阅读排版：编辑器栏宽 1000 时阅读栏与 composer 同宽同位同步变宽", async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 1000 });
+  await openPanel(page, "light", STATE, { content_width: 1000 });
+  await expect(page.locator(".lumir-hp-msg-assistant")).toHaveCount(2);
+  const bodyBox = await page.locator(".lumir-hp-msg-assistant .lumir-hp-body").first().boundingBox();
+  const transcriptBox = await page.locator(".lumir-hp-transcript").boundingBox();
+  expect(bodyBox).not.toBeNull();
+  expect(transcriptBox).not.toBeNull();
+  expect(bodyBox!.width, "跟随编辑器栏宽 1000（不是 760）").toBeCloseTo(1000, 0);
+  const marginLeft = bodyBox!.x - (transcriptBox!.x + 16);
+  const marginRight = transcriptBox!.x + transcriptBox!.width - 16 - (bodyBox!.x + bodyBox!.width);
+  expect(Math.abs(marginLeft - marginRight), "1000 栏仍居中").toBeLessThanOrEqual(1);
+  expect(marginLeft).toBeGreaterThan(10);
+  const composerCardBox = await page.locator(".lumir-hp-composer-box").boundingBox();
+  expect(composerCardBox).not.toBeNull();
+  expect(Math.abs(composerCardBox!.x - bodyBox!.x), "composer 左缘随栏宽同步").toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(composerCardBox!.x + composerCardBox!.width - (bodyBox!.x + bodyBox!.width)),
+    "composer 右缘随栏宽同步",
+  ).toBeLessThanOrEqual(1);
+  // 控制行仍不横溢，操作件都在 composer 卡内。
+  const ctlOverflow = await page.locator(".lumir-hp-ctl").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(ctlOverflow, "composer 控制行不得横向溢出").toBeLessThanOrEqual(0);
+  for (const selector of [".lumir-hp-composer", ".lumir-hp-model", ".lumir-hp-ctx", ".lumir-hp-send"]) {
+    await expectElementWithin(page.locator(".lumir-hp-composer-box"), page.locator(selector).first());
+  }
 });
 
 test("Harness 阅读排版：空态与输出尾行继承排版并留独立候选图", async ({ page }) => {

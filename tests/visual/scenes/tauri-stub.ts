@@ -255,6 +255,10 @@ export interface VaultFixture {
      *  `DEFAULT_CONTENT_WIDTH` 同值，D1 落槌值 2026-09-26 修订）——不传的场景天然跑默认栏宽，
      *  不会因为桩扩了形状而变宽。越界值的回落 + warning 归 Rust 侧（cargo test），桩只负责送达。 */
     content_width?: number;
+    /** Harness 阅读栏宽（change widen-harness-reading-column-dec17）：缺省 / null = 跟随编辑器
+     *  栏宽（与 Rust `UiConfig::harness_content_width: None` 同值）。桩只负责送达；越界回落与
+     *  warning 归 Rust 侧（cargo test）。 */
+    harness_content_width?: number | null;
     /** 左栏宽度 px（M631，change add-sidebar-resize-hide-and-root-create）：缺省 236 = 出厂
      *  口径（与 Rust `DEFAULT_SIDEBAR_WIDTH` 同值）——不传的场景天然跑默认宽度，不会因为桩
      *  扩了形状而变宽。静态区间的越界回落 + warning 归 Rust 侧（cargo test），桩只负责送达。 */
@@ -669,6 +673,8 @@ export async function stubTauri(
               theme: current?.config?.theme ?? stubOptions?.theme ?? "light",
               // 阅读栏宽（M228）：缺省 760 = Rust `UiConfig::default()` 同值（2026-09-26 修订）。
               content_width: current?.config?.content_width ?? 760,
+              // Harness 栏宽（change widen-harness-reading-column-dec17）：缺省 / null = 跟随编辑器栏宽。
+              harness_content_width: current?.config?.harness_content_width ?? null,
               // 左栏宽度（M631，change add-sidebar-resize-hide-and-root-create）：缺省 236 =
               // Rust `UiConfig::default()` 同值。桩必须带上这个键——启动装配层的读取顺序在
               // `ui.content_width` 之后，缺键会让 `setSidebarWidth(undefined)` 落回默认值

@@ -486,6 +486,29 @@
   color: var(--text-3);
 }
 
+/* Harness 单独栏宽入口（change widen-harness-reading-column-dec17）：既有编辑器 range 下方
+   一个复选框，勾选后才出现第二条 range（可见 label + 读数 + 端点）。复用既有 range 行配方，
+   这里只补两段新 wrapper 的排布。 */
+.lumir-set-harness-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.lumir-set-harness-toggle .lumir-set-cb {
+  margin: 0;
+}
+.lumir-set-harness {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lumir-set-harness[hidden] {
+  display: none;
+}
+
 /* 字段错误句（含行级 .lumir-set-row-error，两类同挂）：3px --danger 左条 + 左内边距 8、上下 2；
    ✕ 前缀与半粗字重在 style.css 的共享层（change add-eink-error-markers-dec11）。 */
 .lumir-set-field-error {
