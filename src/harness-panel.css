@@ -2091,7 +2091,8 @@
   width: 24px;
   height: 20px;
   border-radius: var(--r4);
-  background: var(--agent-bg);
+  /* 默认无底板（change harness-message-clock-dec17）：只有 hover 才显出底板。 */
+  background: transparent;
   pointer-events: none;
 }
 .lumir-hp-copy svg {
@@ -2151,7 +2152,7 @@
   width: 20px;
   height: 20px;
   border-radius: var(--r4);
-  background: var(--agent-bg);
+  background: transparent;
   pointer-events: none;
 }
 .lumir-hp-withdraw svg {

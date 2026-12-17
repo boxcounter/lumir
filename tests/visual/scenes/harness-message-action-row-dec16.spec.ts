@@ -187,7 +187,7 @@ test("操作行结构：底部一行按消息类型给时间 + 复制 (+ 撤回)
     expect(item.lastChildIsActions, JSON.stringify(item)).toBe(true);
     expect(item.actionsCount).toBe(1);
     expect(item.whenForm).toBe("restored");
-    expect(item.whenText).toMatch(/^\d+(分钟前|秒前|小时前)$/);
+    expect(item.whenText).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
     expect(item.whenText, "操作行时间不再带「角色 · 时间」的间隔号前缀").not.toMatch(/·/);
   }
   expect(structure.map((s) => s.copies)).toEqual([1, 1, 1, 1]);
@@ -316,7 +316,7 @@ test("流式期间不渲染该轮操作行；done / aborted / error 终态才出
   await expect(doneMsg.locator(".lumir-hp-who .lumir-hp-when")).toHaveCount(0);
   await fire(page, { type: "done" });
   await expect(doneMsg.locator(".lumir-hp-msg-actions")).toHaveCount(1);
-  await expect(doneMsg.locator(".lumir-hp-msg-actions > .lumir-hp-when")).toHaveText("刚刚");
+  await expect(doneMsg.locator(".lumir-hp-msg-actions > .lumir-hp-when")).toHaveText(/^\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(doneMsg.locator(".lumir-hp-msg-actions > .lumir-hp-copy")).toHaveCount(1);
   await expect(doneMsg.locator(".lumir-hp-msg-actions > .lumir-hp-withdraw")).toHaveCount(0);
 
@@ -373,7 +373,7 @@ test("只调工具、没有正文的一轮：终态仍有带时间的操作行�
   await expect(msg.locator(".lumir-hp-msg-actions")).toHaveCount(0);
   await fire(page, { type: "done" });
   await expect(msg.locator(".lumir-hp-msg-actions")).toHaveCount(1);
-  await expect(msg.locator(".lumir-hp-msg-actions > .lumir-hp-when")).toHaveText("刚刚");
+  await expect(msg.locator(".lumir-hp-msg-actions > .lumir-hp-when")).toHaveText(/^\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(msg.locator(".lumir-hp-msg-actions > .lumir-hp-copy")).toHaveCount(0);
   await expect(msg.locator(".lumir-hp-body")).toHaveCount(0);
   await expect(msg.locator(".lumir-hp-tools")).toHaveCount(1);

@@ -218,8 +218,8 @@ steps:
         # 「角色节点的紧邻同级」。用 node 断言：AXStaticText 的值命中时间读数，nth: 2 要求至少三条
         # assistant 记录都带读数（另有用户一条，合计 4 条）。数字与「秒/分钟/小时」之间的空格两体兼容
         # （M501）：产品经 Intl narrow 渲染「3秒前」；「秒钟前」长体一并兼容。
-        # 取值集合与旧断言逐字一致（刚刚 / N秒·分钟·小时前 / 昨天）。
-        node: { role: AXStaticText, name: '^(刚刚|[0-9]+ ?秒钟?前|[0-9]+ ?分钟前|[0-9]+ ?小时前|昨天)(?![\s\S])', present: true, nth: 2 }
+        # change harness-message-clock-dec17：操作行读数改为绝对时刻 MM-DD HH:mm（跨年加年份）。
+        node: { role: AXStaticText, name: '^([0-9]{4}-)?[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(?![\s\S])', present: true, nth: 2 }
       - shot: 05-A-恢复内容
 ---
 

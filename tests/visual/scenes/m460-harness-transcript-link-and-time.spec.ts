@@ -196,17 +196,16 @@ test("会话恢复重放：who 行带留存 ts 的时间读数（同日窄相对
   // 重放消息逐条带时间读数。判据顺序：先判**用户可见**的读数（跨天短日期），再判形态标记。
   const userWhen = page.locator(".lumir-hp-msg-user .lumir-hp-when");
   await expect(userWhen).toHaveCount(1);
-  await expect(userWhen).toHaveText(/^1分钟前$/);
-  // 秒档读数与真实时间竞态：ts 在用例开头取 NOW_S-30，渲染时已过 0–2s，读数在 30/31 之间摆动
-  // （实测 3 连跑 = 通过/失败/通过）。断言放宽到相邻两秒，仍钉住「restored 档给 N秒前」这一形态。
+  // change harness-message-clock-dec17：操作行读数统一为绝对时刻 MM-DD HH:mm（跨年加年份，单测钉）。
+  await expect(userWhen).toHaveText(/^\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(
     page.locator(".lumir-hp-msg", { hasText: "恢复的历史回答" }).locator(".lumir-hp-when"),
-  ).toHaveText(/^3[01]秒前$/);
+  ).toHaveText(/^\d{2}-\d{2} \d{2}:\d{2}$/);
 
-  // 跨天那条是区分度判据：一周前的消息给短日期，**不是** live 档的「昨天」。
+  // 跨天那条：同样给绝对时刻，不是相对档的「昨天」。
   const older = page.locator(".lumir-hp-msg", { hasText: "三天前的回答" }).locator(".lumir-hp-when");
   await expect(older).toHaveCount(1);
-  await expect(older).toHaveText(/^\d+月\d+日$/);
+  await expect(older).toHaveText(/^(\d{4}-)?\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(older).not.toHaveText(/昨天/);
   // 形态标记落 dataset：30s 刷新与语言切换读它重算（不回落 live 档）。
   await expect(userWhen).toHaveAttribute("data-when-form", "restored");

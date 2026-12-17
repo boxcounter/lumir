@@ -98,9 +98,9 @@ steps:
       - label: transcript 重建出源会话的正文（该文案只可能来自恢复出来的历史）
         ax: { has: "段落里的裸链接" }
       - label: 恢复的用户消息底部操作行带时间读数（时间从 who 行移到底部操作行；修复前 ts=0 ⇒ 无时间节点）
-        node: { role: AXStaticText, name: '^[0-9]+ ?(秒|分钟|小时)前(?![\s\S])', present: true }
+        node: { role: AXStaticText, name: '^([0-9]{4}-)?[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(?![\s\S])', present: true }
       - label: 恢复的助手回复底部操作行同样带时间读数
-        node: { role: AXStaticText, name: '^[0-9]+ ?(秒|分钟|小时)前(?![\s\S])', present: true, nth: 1 }
+        node: { role: AXStaticText, name: '^([0-9]{4}-)?[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(?![\s\S])', present: true, nth: 1 }
       - label: 空态提示已摘掉（transcript 非空的构造性正观测，与场景 96 同口径）
         ax: { not: "展开或收起" }
       - label: 恢复的正文里裸 URL 仍上屏（重放走同一份渲染器，两类宿主都不例外）
